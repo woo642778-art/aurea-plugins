@@ -1,15 +1,15 @@
 {
   "aureaPlugin": 3,
   "id": "community.ccfx.particle-world",
-  "version": "1.0.0",
+  "version": "2.0.0",
   "author": "aurea-plugins (CC compatible, independent implementation)",
   "name": {
     "en": "CC Particle World",
     "pt-BR": "CC Particle World"
   },
   "description": {
-    "en": "3D particle system with producer depth and its own camera rotation, field of view and distance. Independent re-implementation of the After Effects effect \"CC Particle World\" for AUREA. Not affiliated with or endorsed by Cycore Systems, Boris FX or Adobe.",
-    "pt-BR": "3D particle system with producer depth and its own camera rotation, field of view and distance. Reimplementacao independente do efeito \"CC Particle World\" do After Effects para o AUREA. Sem vinculo com Cycore Systems, Boris FX ou Adobe."
+    "en": "3D particle system seen through its own camera (rotation, field of view, distance): exact closed-form trajectories in 3D, perspective sizes, anti-aliased shapes and weighted order-independent transparency, so overlapping particles blend correctly without sorting. Independent re-implementation of the After Effects effect \"CC Particle World\" for AUREA. Not affiliated with or endorsed by Cycore Systems, Boris FX or Adobe.",
+    "pt-BR": "3D particle system seen through its own camera (rotation, field of view, distance): exact closed-form trajectories in 3D, perspective sizes, anti-aliased shapes and weighted order-independent transparency, so overlapping particles blend correctly without sorting. Reimplementacao independente do efeito \"CC Particle World\" do After Effects para o AUREA. Sem vinculo com Cycore Systems, Boris FX ou Adobe."
   },
   "category": "CC Simulation",
   "kind": "shader",
@@ -20,20 +20,20 @@
       "label": "Birth Rate",
       "default": 2,
       "min": 0,
-      "max": 4
+      "max": 30
     },
     {
       "id": "longevity",
       "type": "float",
       "label": "Longevity (sec)",
       "default": 1.5,
-      "min": 0.05,
-      "max": 30
+      "min": 0.02,
+      "max": 20
     },
     {
       "id": "producerPosition",
       "type": "point",
-      "label": "Producer Position",
+      "label": "Position",
       "default": [
         0.5,
         0.5
@@ -42,7 +42,7 @@
     {
       "id": "producerZ",
       "type": "float",
-      "label": "Producer Z",
+      "label": "Position Z",
       "default": 0,
       "min": -5000,
       "max": 5000
@@ -50,7 +50,7 @@
     {
       "id": "producerRadiusX",
       "type": "float",
-      "label": "Producer Radius X",
+      "label": "Radius X",
       "default": 10,
       "min": 0,
       "max": 2000
@@ -58,7 +58,7 @@
     {
       "id": "producerRadiusY",
       "type": "float",
-      "label": "Producer Radius Y",
+      "label": "Radius Y",
       "default": 10,
       "min": 0,
       "max": 2000
@@ -66,7 +66,7 @@
     {
       "id": "producerRadiusZ",
       "type": "float",
-      "label": "Producer Radius Z",
+      "label": "Radius Z",
       "default": 10,
       "min": 0,
       "max": 2000
@@ -92,7 +92,7 @@
       "label": "Velocity",
       "default": 0.6,
       "min": 0,
-      "max": 10
+      "max": 20
     },
     {
       "id": "gravity",
@@ -108,7 +108,7 @@
       "label": "Resistance",
       "default": 0,
       "min": 0,
-      "max": 10
+      "max": 100
     },
     {
       "id": "direction",
@@ -146,7 +146,7 @@
       "label": "Birth Size",
       "default": 10,
       "min": 0,
-      "max": 200
+      "max": 400
     },
     {
       "id": "deathSize",
@@ -154,12 +154,12 @@
       "label": "Death Size",
       "default": 3,
       "min": 0,
-      "max": 200
+      "max": 400
     },
     {
       "id": "sizeVariation",
       "type": "float",
-      "label": "Size Variation (%)",
+      "label": "Size Variation",
       "default": 30,
       "min": 0,
       "max": 100
@@ -167,7 +167,7 @@
     {
       "id": "maxOpacity",
       "type": "float",
-      "label": "Max Opacity (%)",
+      "label": "Max Opacity",
       "default": 90,
       "min": 0,
       "max": 100
@@ -235,8 +235,8 @@
       "type": "angle",
       "label": "Camera FOV",
       "default": 50,
-      "min": 1,
-      "max": 170
+      "min": -360,
+      "max": 360
     },
     {
       "id": "cameraDistance",
@@ -249,8 +249,15 @@
   ],
   "passes": [
     {
-      "shader": "main.frag"
+      "shader": "pass1.frag",
+      "target": "ptc",
+      "scale": 0.125
+    },
+    {
+      "shader": "pass2.frag",
+      "inputs": {
+        "ptc": "ptc"
+      }
     }
-  ],
-  "margin": 400
+  ]
 }

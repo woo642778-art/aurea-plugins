@@ -1,15 +1,15 @@
 {
   "aureaPlugin": 3,
   "id": "community.ccfx.warpomatic",
-  "version": "1.0.0",
+  "version": "2.0.0",
   "author": "aurea-plugins (CC compatible, independent implementation)",
   "name": {
     "en": "CC WarpoMatic",
     "pt-BR": "CC WarpoMatic"
   },
   "description": {
-    "en": "Warping transition to another layer driven by brightness, contrast or difference. Independent re-implementation of the After Effects effect \"CC WarpoMatic\" for AUREA. Not affiliated with or endorsed by Cycore Systems, Boris FX or Adobe.",
-    "pt-BR": "Warping transition to another layer driven by brightness, contrast or difference. Reimplementacao independente do efeito \"CC WarpoMatic\" do After Effects para o AUREA. Sem vinculo com Cycore Systems, Boris FX ou Adobe."
+    "en": "Transitions to the reveal layer in the order of a reactor map (brightness, contrast or the difference of the two layers, softened by an exact gaussian of the Smoothness), warping both images along the map's continuous gradient while they cross (Joint, Opposing or Twisting). Independent re-implementation of the After Effects effect \"CC WarpoMatic\" for AUREA. Not affiliated with or endorsed by Cycore Systems, Boris FX or Adobe.",
+    "pt-BR": "Transitions to the reveal layer in the order of a reactor map (brightness, contrast or the difference of the two layers, softened by an exact gaussian of the Smoothness), warping both images along the map's continuous gradient while they cross (Joint, Opposing or Twisting). Reimplementacao independente do efeito \"CC WarpoMatic\" do After Effects para o AUREA. Sem vinculo com Cycore Systems, Boris FX ou Adobe."
   },
   "category": "CC Transition",
   "kind": "shader",
@@ -70,13 +70,37 @@
       "type": "float",
       "label": "Blend Span",
       "default": 20,
-      "min": 0,
+      "min": 1,
       "max": 100
     }
   ],
   "passes": [
     {
-      "shader": "main.frag"
+      "shader": "pass1.frag",
+      "target": "wr",
+      "scale": 0.5
+    },
+    {
+      "shader": "pass2.frag",
+      "target": "wsh",
+      "scale": 0.5,
+      "inputs": {
+        "wr": "wr"
+      }
+    },
+    {
+      "shader": "pass3.frag",
+      "target": "wsv",
+      "scale": 0.5,
+      "inputs": {
+        "wsh": "wsh"
+      }
+    },
+    {
+      "shader": "pass4.frag",
+      "inputs": {
+        "wsv": "wsv"
+      }
     }
   ]
 }

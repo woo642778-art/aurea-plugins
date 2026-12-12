@@ -155,8 +155,14 @@ window.renderPlugin = async function(pl, TIME, overrides){
   const cv = document.createElement('canvas'); cv.width = RW; cv.height = RH;
   const gl = cv.getContext('webgl2', {premultipliedAlpha:false, preserveDrawingBuffer:true, antialias:false});
   gl.getExtension('EXT_color_buffer_float'); gl.getExtension('OES_texture_float_linear');
-  const data = new Float32Array(RW*RH*4);
-  for (let y=0;y<H;y++) data.set(IMG.subarray(y*W*4, (y+1)*W*4), ((y+margin)*RW + margin)*4);
+  function makeData(shx, shy){  // the test layer placed in the region, optionally moved by (shx, shy) px
+    const d = new Float32Array(RW*RH*4);
+    for (let y=0;y<H;y++){ const ty = y + margin + shy; if (ty < 0 || ty >= RH) continue;
+      for (let x=0;x<W;x++){ const tx = x + margin + shx; if (tx < 0 || tx >= RW) continue;
+        const si = (y*W + x)*4, di = (ty*RW + tx)*4; d[di]=IMG[si]; d[di+1]=IMG[si+1]; d[di+2]=IMG[si+2]; d[di+3]=IMG[si+3]; } }
+    return d;
+  }
+  const data = makeData(0, 0);
   function tex(w,h,d){ const t=gl.createTexture(); gl.activeTexture(gl.TEXTURE15); gl.bindTexture(gl.TEXTURE_2D,t);
     gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA32F,w,h,0,gl.RGBA,gl.FLOAT,d);
     gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.LINEAR); gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MAG_FILTER,gl.LINEAR);
@@ -204,6 +210,8 @@ window.renderPlugin = async function(pl, TIME, overrides){
     else if (t==='gradient') { for(let k=0;k<32;k++) vals.push([0,0,0,0]); }
   }
   if (!vals.length) vals.push([0,0,0,0]);
+  const progs = [];
+  function runPasses(srcTex, histTex, TIME){
   let outTex = null;
   for (let idx = 0; idx < m.passes.length; idx++){
     const ps = m.passes[idx];
@@ -233,13 +241,31 @@ window.renderPlugin = async function(pl, TIME, overrides){
     for (const n of inputs) { const tn = ps.inputs[n]; if (!(tn in targets) && tn !== 'source') throw new Error(ps.shader+': input '+tn+' not rendered yet'); bind(n, tn==='source' ? srcTex : targets[tn]); }
     for (const n of hd.texNames) bind(n, pkg[n]);
     for (const n of hd.layerImgs) bind(n, dstTex);
-    bind('aurea_history', srcTex);
+    bind('aurea_history', histTex);
     const t = tex(pw, ph, null);
     const fb = gl.createFramebuffer(); gl.bindFramebuffer(gl.FRAMEBUFFER, fb);
     gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, t, 0);
     gl.viewport(0,0,pw,ph); gl.drawArrays(gl.TRIANGLE_STRIP,0,4);
     gl.deleteFramebuffer(fb); gl.deleteProgram(prog);
-    if (ps.target) targets[ps.target] = t; else outTex = t;
+    if (ps.target) { if (targets[ps.target]) gl.deleteTexture(targets[ps.target]); targets[ps.target] = t; } else outTex = t;
+  }
+  return outTex;
+  }
+  let outTex;
+  const mo = overrides && overrides.__motion;
+  if (mo && (m.uses||[]).includes('history')) {
+    // Frame sequence: the layer moves by (dx, dy) px per frame, the history is the previous output.
+    const [dx, dy, nf] = mo; let hist = null;
+    for (let f = 0; f < nf; f++) {
+      const k = f - (nf - 1);
+      const st = tex(RW, RH, makeData(Math.round(dx*k), Math.round(dy*k)));
+      const o = runPasses(st, hist || st, TIME + k/30);
+      if (hist) gl.deleteTexture(hist);
+      if (f < nf - 1) gl.deleteTexture(st);
+      hist = o; outTex = o;
+    }
+  } else {
+    outTex = runPasses(srcTex, srcTex, TIME);
   }
   const DFS = `#version 300 es
 precision highp float; in vec2 v_uv; out vec4 o; uniform sampler2D s; uniform vec2 sz;
@@ -345,6 +371,7 @@ def main():
     ap.add_argument("--sheet", help="contact sheet path (jpg)")
     ap.add_argument("--tag", default="", help="suffix appended to output file names")
     ap.add_argument("--dest", action="store_true", help="connect layerImage params to a destination test image")
+    ap.add_argument("--motion", help="dx,dy,frames: for history effects, render a sequence where the layer moves")
     args = ap.parse_args()
     outdir = (Path(args.out) if args.out else ROOT / args.suite / "_preview").resolve()
     outdir.mkdir(parents=True, exist_ok=True)
@@ -372,6 +399,9 @@ def main():
         ov[k] = True if v == "true" else False if v == "false" else float(v)
     if args.dest:
         ov["__dest"] = True
+    if args.motion:
+        dx, dy, nf = args.motion.split(",")
+        ov["__motion"] = [float(dx), float(dy), int(nf)]
     plist = work / "list.json"
     plist.write_text(json.dumps(lists))
     html = work / "page.html"

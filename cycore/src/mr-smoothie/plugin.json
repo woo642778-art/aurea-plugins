@@ -1,15 +1,15 @@
 {
   "aureaPlugin": 3,
   "id": "community.ccfx.mr-smoothie",
-  "version": "1.0.0",
+  "version": "2.0.0",
   "author": "aurea-plugins (CC compatible, independent implementation)",
   "name": {
     "en": "CC Mr. Smoothie",
     "pt-BR": "CC Mr. Smoothie"
   },
   "description": {
-    "en": "Paints smooth colour loops: colours sampled between two points mapped onto a flow layer's property. Independent re-implementation of the After Effects effect \"CC Mr. Smoothie\" for AUREA. Not affiliated with or endorsed by Cycore Systems, Boris FX or Adobe.",
-    "pt-BR": "Paints smooth colour loops: colours sampled between two points mapped onto a flow layer's property. Reimplementacao independente do efeito \"CC Mr. Smoothie\" do After Effects para o AUREA. Sem vinculo com Cycore Systems, Boris FX ou Adobe."
+    "en": "Repaints the layer with a smooth colour loop: a softened property of the flow layer (exact gaussian of the Softness) picks colours from the line between Sample A and Sample B, looped Color Loop times (ping-pong, so there are no seams) and shifted by Phase. Independent re-implementation of the After Effects effect \"CC Mr. Smoothie\" for AUREA. Not affiliated with or endorsed by Cycore Systems, Boris FX or Adobe.",
+    "pt-BR": "Repaints the layer with a smooth colour loop: a softened property of the flow layer (exact gaussian of the Softness) picks colours from the line between Sample A and Sample B, looped Color Loop times (ping-pong, so there are no seams) and shifted by Phase. Reimplementacao independente do efeito \"CC Mr. Smoothie\" do After Effects para o AUREA. Sem vinculo com Cycore Systems, Boris FX ou Adobe."
   },
   "category": "CC Stylize",
   "kind": "shader",
@@ -71,24 +71,38 @@
     },
     {
       "id": "colorLoop",
-      "type": "int",
+      "type": "float",
       "label": "Color Loop",
       "default": 3,
       "min": 1,
-      "max": 16
+      "max": 20
     }
   ],
   "passes": [
     {
       "shader": "pass1.frag",
-      "target": "hmap",
-      "scale": 0.5
+      "target": "bh"
     },
     {
       "shader": "pass2.frag",
+      "target": "bbh",
       "inputs": {
-        "hmap": "hmap"
+        "bh": "bh"
+      }
+    },
+    {
+      "shader": "pass3.frag",
+      "target": "bbv",
+      "inputs": {
+        "bbh": "bbh"
+      }
+    },
+    {
+      "shader": "pass4.frag",
+      "inputs": {
+        "bbv": "bbv"
       }
     }
-  ]
+  ],
+  "margin": 40
 }

@@ -1,15 +1,15 @@
 {
   "aureaPlugin": 3,
   "id": "community.ccfx.block-load",
-  "version": "1.0.0",
+  "version": "2.0.0",
   "author": "aurea-plugins (CC compatible, independent implementation)",
   "name": {
     "en": "CC Block Load",
     "pt-BR": "CC Block Load"
   },
   "description": {
-    "en": "Progressive block-by-block image loading, like an interlaced download. Independent re-implementation of the After Effects effect \"CC Block Load\" for AUREA. Not affiliated with or endorsed by Cycore Systems, Boris FX or Adobe.",
-    "pt-BR": "Progressive block-by-block image loading, like an interlaced download. Reimplementacao independente do efeito \"CC Block Load\" do After Effects para o AUREA. Sem vinculo com Cycore Systems, Boris FX ou Adobe."
+    "en": "Loads the image progressively like an interlaced download: exact block averages from 64 px down to single pixels (2x2 box pyramid, no resampling blur), each level sweeping in by scanlines. Bilinear smooths the blocks; Start Cleared begins from nothing. Independent re-implementation of the After Effects effect \"CC Block Load\" for AUREA. Not affiliated with or endorsed by Cycore Systems, Boris FX or Adobe.",
+    "pt-BR": "Loads the image progressively like an interlaced download: exact block averages from 64 px down to single pixels (2x2 box pyramid, no resampling blur), each level sweeping in by scanlines. Bilinear smooths the blocks; Start Cleared begins from nothing. Reimplementacao independente do efeito \"CC Block Load\" do After Effects para o AUREA. Sem vinculo com Cycore Systems, Boris FX ou Adobe."
   },
   "category": "CC Stylize",
   "kind": "shader",
@@ -43,7 +43,33 @@
   ],
   "passes": [
     {
-      "shader": "main.frag"
+      "shader": "pass1.frag",
+      "target": "bk1",
+      "scale": 0.5
+    },
+    {
+      "shader": "pass2.frag",
+      "target": "bk2",
+      "scale": 0.25,
+      "inputs": {
+        "bk1": "bk1"
+      }
+    },
+    {
+      "shader": "pass3.frag",
+      "target": "bk3",
+      "scale": 0.125,
+      "inputs": {
+        "bk2": "bk2"
+      }
+    },
+    {
+      "shader": "pass4.frag",
+      "inputs": {
+        "bk1": "bk1",
+        "bk2": "bk2",
+        "bk3": "bk3"
+      }
     }
   ]
 }

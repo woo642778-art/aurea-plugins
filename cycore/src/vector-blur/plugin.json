@@ -1,15 +1,15 @@
 {
   "aureaPlugin": 3,
   "id": "community.ccfx.vector-blur",
-  "version": "1.0.0",
+  "version": "2.0.0",
   "author": "aurea-plugins (CC compatible, independent implementation)",
   "name": {
     "en": "CC Vector Blur",
     "pt-BR": "CC Vector Blur"
   },
   "description": {
-    "en": "Blurs along the contours or gradient of a property map (the layer itself or another layer). Independent re-implementation of the After Effects effect \"CC Vector Blur\" for AUREA. Not affiliated with or endorsed by Cycore Systems, Boris FX or Adobe.",
-    "pt-BR": "Blurs along the contours or gradient of a property map (the layer itself or another layer). Reimplementacao independente do efeito \"CC Vector Blur\" do After Effects para o AUREA. Sem vinculo com Cycore Systems, Boris FX ou Adobe."
+    "en": "Blurs along the contours or the gradient of a property map (the layer itself or another layer). The map is blurred by Map Softness, turned into a vector field, and the image is integrated along curved streamlines (line integral convolution, RK2, 48 steps plus a gap-filling pass), so strokes follow the shapes smoothly. Natural scales the length by the local gradient; Direction types read the property as an angle. Independent re-implementation of the After Effects effect \"CC Vector Blur\" for AUREA. Not affiliated with or endorsed by Cycore Systems, Boris FX or Adobe.",
+    "pt-BR": "Blurs along the contours or the gradient of a property map (the layer itself or another layer). The map is blurred by Map Softness, turned into a vector field, and the image is integrated along curved streamlines (line integral convolution, RK2, 48 steps plus a gap-filling pass), so strokes follow the shapes smoothly. Natural scales the length by the local gradient; Direction types read the property as an angle. Reimplementacao independente do efeito \"CC Vector Blur\" do After Effects para o AUREA. Sem vinculo com Cycore Systems, Boris FX ou Adobe."
   },
   "category": "CC Blur & Sharpen",
   "kind": "shader",
@@ -33,7 +33,7 @@
       "label": "Amount",
       "default": 10,
       "min": 0,
-      "max": 200
+      "max": 300
     },
     {
       "id": "angleOffset",
@@ -42,6 +42,14 @@
       "default": 0,
       "min": -360,
       "max": 360
+    },
+    {
+      "id": "revolutions",
+      "type": "float",
+      "label": "Revolutions",
+      "default": 1,
+      "min": 0,
+      "max": 10
     },
     {
       "id": "ridgeSmoothness",
@@ -83,8 +91,44 @@
   ],
   "passes": [
     {
-      "shader": "main.frag"
+      "shader": "pass1.frag",
+      "target": "vbm"
+    },
+    {
+      "shader": "pass2.frag",
+      "target": "vbsh",
+      "inputs": {
+        "vbm": "vbm"
+      }
+    },
+    {
+      "shader": "pass3.frag",
+      "target": "vbsv",
+      "inputs": {
+        "vbsh": "vbsh"
+      }
+    },
+    {
+      "shader": "pass4.frag",
+      "target": "vbf",
+      "inputs": {
+        "vbsv": "vbsv"
+      }
+    },
+    {
+      "shader": "pass5.frag",
+      "target": "vbl",
+      "inputs": {
+        "vbf": "vbf"
+      }
+    },
+    {
+      "shader": "pass6.frag",
+      "inputs": {
+        "vbl": "vbl",
+        "vbf": "vbf"
+      }
     }
   ],
-  "margin": 60
+  "margin": 320
 }

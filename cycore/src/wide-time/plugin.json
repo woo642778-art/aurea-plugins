@@ -1,15 +1,15 @@
 {
   "aureaPlugin": 3,
   "id": "community.ccfx.wide-time",
-  "version": "1.0.0",
+  "version": "2.0.0",
   "author": "aurea-plugins (CC compatible, independent implementation)",
   "name": {
     "en": "CC Wide Time",
     "pt-BR": "CC Wide Time"
   },
   "description": {
-    "en": "Echo of neighbouring frames blended into the current one. Independent re-implementation of the After Effects effect \"CC Wide Time\" for AUREA. Not affiliated with or endorsed by Cycore Systems, Boris FX or Adobe.",
-    "pt-BR": "Echo of neighbouring frames blended into the current one. Reimplementacao independente do efeito \"CC Wide Time\" do After Effects para o AUREA. Sem vinculo com Cycore Systems, Boris FX ou Adobe."
+    "en": "Blends echoes of the frames before and after the current one. Past frames come from the fed-back previous result (exact frames, discrete ghost copies on fast motion, weights fading with age); following frames are the current frame moved along the optical flow (3-level Lucas-Kanade, matched to the echo kernel so the feedback loop stays stable). Independent re-implementation of the After Effects effect \"CC Wide Time\" for AUREA. Not affiliated with or endorsed by Cycore Systems, Boris FX or Adobe.",
+    "pt-BR": "Blends echoes of the frames before and after the current one. Past frames come from the fed-back previous result (exact frames, discrete ghost copies on fast motion, weights fading with age); following frames are the current frame moved along the optical flow (3-level Lucas-Kanade, matched to the echo kernel so the feedback loop stays stable). Reimplementacao independente do efeito \"CC Wide Time\" do After Effects para o AUREA. Sem vinculo com Cycore Systems, Boris FX ou Adobe."
   },
   "category": "CC Time",
   "kind": "shader",
@@ -36,7 +36,140 @@
   ],
   "passes": [
     {
-      "shader": "main.frag"
+      "shader": "pass1.frag",
+      "target": "tl2",
+      "scale": 0.5
+    },
+    {
+      "shader": "pass2.frag",
+      "target": "tl4",
+      "scale": 0.25,
+      "inputs": {
+        "tl2": "tl2"
+      }
+    },
+    {
+      "shader": "pass3.frag",
+      "target": "tl8",
+      "scale": 0.125,
+      "inputs": {
+        "tl4": "tl4"
+      }
+    },
+    {
+      "shader": "pass4.frag",
+      "target": "tl8b",
+      "scale": 0.125,
+      "inputs": {
+        "tl8": "tl8"
+      }
+    },
+    {
+      "shader": "pass5.frag",
+      "target": "tl8c",
+      "scale": 0.125,
+      "inputs": {
+        "tl8b": "tl8b"
+      }
+    },
+    {
+      "shader": "pass6.frag",
+      "target": "tf8m",
+      "scale": 0.125,
+      "inputs": {
+        "tl8c": "tl8c"
+      }
+    },
+    {
+      "shader": "pass7.frag",
+      "target": "tf8h",
+      "scale": 0.125,
+      "inputs": {
+        "tf8m": "tf8m"
+      }
+    },
+    {
+      "shader": "pass8.frag",
+      "target": "tf8v",
+      "scale": 0.125,
+      "inputs": {
+        "tf8h": "tf8h"
+      }
+    },
+    {
+      "shader": "pass9.frag",
+      "target": "tf8",
+      "scale": 0.125,
+      "inputs": {
+        "tf8m": "tf8m",
+        "tf8v": "tf8v",
+        "tl8b": "tl8b"
+      }
+    },
+    {
+      "shader": "pass10.frag",
+      "target": "tf4",
+      "scale": 0.25,
+      "inputs": {
+        "tf8": "tf8",
+        "tl4": "tl4"
+      }
+    },
+    {
+      "shader": "pass11.frag",
+      "target": "tf2",
+      "scale": 0.5,
+      "inputs": {
+        "tf4": "tf4",
+        "tl2": "tl2"
+      }
+    },
+    {
+      "shader": "pass12.frag",
+      "target": "tfa",
+      "scale": 0.5,
+      "inputs": {
+        "tf2": "tf2"
+      }
+    },
+    {
+      "shader": "pass13.frag",
+      "target": "tfs",
+      "scale": 0.5,
+      "inputs": {
+        "tfa": "tfa"
+      }
+    },
+    {
+      "shader": "pass14.frag",
+      "target": "ttm",
+      "scale": 0.125,
+      "inputs": {
+        "tfs": "tfs"
+      }
+    },
+    {
+      "shader": "pass15.frag",
+      "target": "tdh",
+      "scale": 0.125,
+      "inputs": {
+        "ttm": "ttm"
+      }
+    },
+    {
+      "shader": "pass16.frag",
+      "target": "tdv",
+      "scale": 0.125,
+      "inputs": {
+        "tdh": "tdh"
+      }
+    },
+    {
+      "shader": "pass17.frag",
+      "inputs": {
+        "tfs": "tfs",
+        "tdv": "tdv"
+      }
     }
   ]
 }

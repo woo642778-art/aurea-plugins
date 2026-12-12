@@ -1,15 +1,15 @@
 {
   "aureaPlugin": 3,
   "id": "community.ccfx.radial-blur",
-  "version": "1.0.0",
+  "version": "2.0.0",
   "author": "aurea-plugins (CC compatible, independent implementation)",
   "name": {
     "en": "CC Radial Blur",
     "pt-BR": "CC Radial Blur"
   },
   "description": {
-    "en": "Zoom, centered, rotate and scratch radial blurs around a center point. Independent re-implementation of the After Effects effect \"CC Radial Blur\" for AUREA. Not affiliated with or endorsed by Cycore Systems, Boris FX or Adobe.",
-    "pt-BR": "Zoom, centered, rotate and scratch radial blurs around a center point. Reimplementacao independente do efeito \"CC Radial Blur\" do After Effects para o AUREA. Sem vinculo com Cycore Systems, Boris FX ou Adobe."
+    "en": "Zoom, centred, rotate and scratch blurs around a centre. Three passes of 16 taps on geometric zoom or rotation steps compose exactly into 4096 positions, so even 100% amount gives continuous streaks with no rings. Fading types weight the samples exponentially, Scratch varies the length per angle. Independent re-implementation of the After Effects effect \"CC Radial Blur\" for AUREA. Not affiliated with or endorsed by Cycore Systems, Boris FX or Adobe.",
+    "pt-BR": "Zoom, centred, rotate and scratch blurs around a centre. Three passes of 16 taps on geometric zoom or rotation steps compose exactly into 4096 positions, so even 100% amount gives continuous streaks with no rings. Fading types weight the samples exponentially, Scratch varies the length per angle. Reimplementacao independente do efeito \"CC Radial Blur\" do After Effects para o AUREA. Sem vinculo com Cycore Systems, Boris FX ou Adobe."
   },
   "category": "CC Blur & Sharpen",
   "kind": "shader",
@@ -37,14 +37,6 @@
       "max": 100
     },
     {
-      "id": "quality",
-      "type": "float",
-      "label": "Quality",
-      "default": 50,
-      "min": 1,
-      "max": 100
-    },
-    {
       "id": "center",
       "type": "point",
       "label": "Center",
@@ -56,8 +48,29 @@
   ],
   "passes": [
     {
-      "shader": "main.frag"
+      "shader": "pass1.frag",
+      "target": "rb0"
+    },
+    {
+      "shader": "pass2.frag",
+      "target": "rb1",
+      "inputs": {
+        "rb0": "rb0"
+      }
+    },
+    {
+      "shader": "pass3.frag",
+      "target": "rb2",
+      "inputs": {
+        "rb1": "rb1"
+      }
+    },
+    {
+      "shader": "pass4.frag",
+      "inputs": {
+        "rb2": "rb2"
+      }
     }
   ],
-  "margin": 100
+  "margin": 200
 }

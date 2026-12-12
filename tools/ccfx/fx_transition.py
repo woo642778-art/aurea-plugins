@@ -1,293 +1,371 @@
-from lib import F, I, A, PT, C, B, E, LI, PROPERTY_OPTIONS
+"""CC Transition (v2).
 
-GLASS_WIPE = r"""
-float gw_g(vec2 q_uv) {
-    vec4 c = gradientLayer_connected ? texture(gradientLayer, q_uv) : cc_tex(q_uv);
-    return cc_prop(aurea_unpremultiply(c), 5.0);
-}
+Every transition edge is a signed distance (or a value with its screen derivative) turned into exact coverage,
+so wipes are anti-aliased at any angle and speed. Gradient-driven wipes (Glass Wipe, Image Wipe, Warpomatic)
+read their maps through an exact gaussian, and their refractive warps follow the continuous gradient of that
+map. Twister is a closed-form ribbon: each slice across the axis turns by its own angle, seen in perspective,
+with the back side, shading and anti-aliased ribbon edges.
+"""
+from lib import F, A, PT, C, B, E, LI, PROPERTY_OPTIONS
+from qlib import gauss_hv
+from cc_common import G, fx, bump_graph, BUMP_READ
+
+
+def _cv():
+    return "clamp(completion * 0.01, 0.0, 1.0)"
+
+
+# ---------------------------------------------------------------- Glass Wipe
+def glass_wipe():
+    g, h = bump_graph("gradientLayer", prop_id="4.0", soft_expr="softness * 0.5 + 0.8")
+    body = BUMP_READ + rf"""
+vec4 aurea_main(vec2 uv) {{
+    float q_c = {_cv()};
+    vec3 q_b = cc_bump({h}, uv);
+    float q_w = 0.12;
+    float q_t = q_c * (1.0 + 2.0 * q_w) - q_w;
+    float q_m = smoothstep(q_t - q_w, q_t + q_w, q_b.x);
+    float q_band = 1.0 - abs(2.0 * q_m - 1.0);
+    vec2 q_n = q_b.yz / max(length(q_b.yz), 1e-4) * min(length(q_b.yz) * 40.0, 1.0);
+    vec2 q_d = q_n * displacementAmount * 2.0 * q_band;
+    vec4 q_src = q_warp(aurea_source, uv + aurea_px_to_uv(q_d));
+    vec4 q_rev = layerToReveal_connected ? texture(layerToReveal, uv - aurea_px_to_uv(q_d)) : vec4(0.0);
+    return mix(q_rev, q_src, q_m);
+}}"""
+    return fx("glass-wipe", "CC Glass Wipe", "Transition",
+              "Wipes to the reveal layer in the order of a gradient layer's luminance (the layer itself when none), "
+              "melting through glass: along the moving edge both images are refracted by the continuous gradient "
+              "of the softened map (exact gaussian of the Softness).",
+              [F("completion", "Completion", 50, 0, 100), LI("layerToReveal", "Layer to Reveal"),
+               LI("gradientLayer", "Gradient Layer"), F("softness", "Softness", 20, 0, 100),
+               F("displacementAmount", "Displacement Amount", 10, 0, 100)],
+              g.final(body, [h]), margin=40)
+
+
+# ---------------------------------------------------------------- Grid Wipe
+GRID = r"""
 vec4 aurea_main(vec2 uv) {
-    float c = clamp(completion / 100.0, 0.0, 1.0);
-    float w = softness / 100.0 * 0.3 + 0.005;
-    float t = c * (1.0 + 2.0 * w) - w;
-    float g = gw_g(uv);
-    float keep = smoothstep(t - w, t + w, g);
-    vec2 o = cc_uv(vec2(2.0));
-    vec2 grad = vec2(gw_g(uv + vec2(o.x, 0.0)) - gw_g(uv - vec2(o.x, 0.0)), gw_g(uv + vec2(0.0, o.y)) - gw_g(uv - vec2(0.0, o.y)));
-    float edge = 4.0 * keep * (1.0 - keep);
-    vec2 disp = cc_uv(grad * displacementAmount * 10.0 * edge);
-    vec4 src = cc_tex(uv + disp);
-    vec4 rev = layerToReveal_connected ? texture(layerToReveal, uv - disp) : vec4(0.0);
-    return mix(rev, src, keep);
+    vec4 q_s = texture(aurea_source, uv);
+    float q_c = clamp(completion * 0.01, 0.0, 1.0);
+    if (q_c <= 0.0) return q_s;
+    vec2 q_p = cc_lp(uv); vec2 q_ctr = cc_lp(center);
+    float q_cs = cos(rotation); float q_sn = sin(rotation);
+    vec2 q_q = mat2(q_cs, -q_sn, q_sn, q_cs) * (q_p - q_ctr);
+    float q_ts = max(aurea.layer.x / max(tiles, 1.0), 2.0);
+    vec2 q_cell = floor(q_q / q_ts + 0.5);
+    vec2 q_l = q_q - q_cell * q_ts;
+    // delay by the tile's distance from the centre (normalised to the farthest corner)
+    float q_md = length(aurea.layer.xy) * 0.5;
+    float q_dn = clamp(length(q_cell * q_ts) / q_md, 0.0, 1.0);
+    if (reverseTransition > 0.5) q_dn = 1.0 - q_dn;
+    const float q_sp = 0.6;
+    float q_lp = clamp((q_c * (1.0 + q_sp) - q_dn * q_sp), 0.0, 1.0);
+    float q_h = q_ts * 0.5;
+    int q_sh = cc_i(shape);
+    float q_d;
+    if (q_sh == 0) q_d = abs(q_l.x) - q_h * q_lp * 1.0001;
+    else if (q_sh == 1) q_d = length(q_l) - q_h * 1.4143 * q_lp;
+    else q_d = max(abs(q_l.x), abs(q_l.y)) - q_h * q_lp * 1.0001;
+    float q_feather = max(border, 0.0) + 1.0 / aurea.layer.z;
+    float q_keep = clamp(0.5 + q_d / q_feather, 0.0, 1.0);
+    if (q_lp >= 1.0) q_keep = 0.0;
+    return q_s * q_keep;
 }
 """
 
-GRID_WIPE = r"""
-vec4 aurea_main(vec2 uv) {
-    vec2 P = cc_px(uv);
-    vec2 Cp = cc_px(center);
-    float ts = max(aurea.layer.x / max(tiles, 1.0), 2.0);
-    vec2 q = cc_rot(P - Cp, -rotation);
-    vec2 cell = floor(q / ts + 0.5);
-    vec2 f = q / ts - cell;
-    float maxd = length(aurea.layer.xy) / ts * 0.5;
-    float dn = clamp(length(cell) / max(maxd, 1.0), 0.0, 1.0);
-    if (reverseTransition > 0.5) dn = 1.0 - dn;
-    float c = clamp(completion / 100.0, 0.0, 1.0);
-    float p = clamp(c * 2.0 - dn, 0.0, 1.0);
-    int sh = cc_i(shape);
-    float m;
-    float soft = max(border, 0.5) / ts;
-    if (sh == 0) m = smoothstep(p * 0.5 - soft, p * 0.5 + soft, abs(f.x));
-    else if (sh == 1) m = smoothstep(p * 0.7072 - soft, p * 0.7072 + soft, length(f));
-    else m = smoothstep(p * 0.5 - soft, p * 0.5 + soft, max(abs(f.x), abs(f.y)));
-    if (p <= 0.0) m = 1.0;
-    if (p >= 1.0) m = 0.0;
-    return cc_tex(uv) * m;
-}
-"""
 
-IMAGE_WIPE = r"""
-float iw_g(vec2 q_uv) {
-    vec4 c = gradientLayer_connected ? texture(gradientLayer, q_uv) : cc_tex(q_uv);
-    return cc_prop(aurea_unpremultiply(c), property);
-}
-vec4 aurea_main(vec2 uv) {
-    vec2 o = cc_uv(vec2(max(blur, 0.0) * 0.5));
-    float g = 0.0;
-    for (int j = -1; j <= 1; ++j)
-        for (int i = -1; i <= 1; ++i)
-            g += iw_g(uv + vec2(float(i), float(j)) * o);
-    g /= 9.0;
-    if (inverseGradient > 0.5) g = 1.0 - g;
-    float c = clamp(completion / 100.0, 0.0, 1.0);
-    float w = autoSoftness > 0.5 ? 0.05 + 0.15 * sin(c * AUREA_PI) : borderSoftness / 100.0 * 0.5 + 0.001;
-    float t = c * (1.0 + 2.0 * w) - w;
-    return cc_tex(uv) * smoothstep(t - w, t + w, g);
-}
-"""
+# ---------------------------------------------------------------- Image Wipe
+def image_wipe():
+    g, h = bump_graph("gradientLayer", soft_expr="blur * 0.5 + 0.35")
+    body = rf"""
+vec4 aurea_main(vec2 uv) {{
+    vec4 q_s = texture(aurea_source, uv);
+    float q_c = clamp(completion * 0.01, 0.0, 1.0);
+    float q_v = texture({h}, uv).r;
+    if (inverseGradient > 0.5) q_v = 1.0 - q_v;
+    float q_sf = borderSoftness * 0.01;
+    if (autoSoftness > 0.5) q_sf *= 4.0 * q_c * (1.0 - q_c) + 0.05;
+    float q_t = q_c * (1.0 + q_sf);
+    float q_aa = fwidth(q_v);
+    float q_keep = smoothstep(q_t - q_sf - q_aa, q_t + q_aa, q_v);
+    return q_s * q_keep;
+}}"""
+    return fx("image-wipe", "CC Image Wipe", "Transition",
+              "Wipes the layer away in the order of a gradient layer's property (the layer itself when none). The "
+              "map is softened by an exact gaussian (Blur); the edge has the Border Softness (scaled over the "
+              "transition with Auto Softness) and is anti-aliased from the map's screen derivative.",
+              [F("completion", "Completion", 50, 0, 100), F("borderSoftness", "Border Softness", 20, 0, 100),
+               B("autoSoftness", "Auto Softness", False), LI("gradientLayer", "Gradient Layer"),
+               E("property", "Property", PROPERTY_OPTIONS, 4), F("blur", "Blur", 0, 0, 100),
+               B("inverseGradient", "Inverse Gradient", False)],
+              g.final(body, [h]), margin=40)
 
+
+# ---------------------------------------------------------------- Jaws
 JAWS = r"""
-float jw_edge(float q_u, float q_w, float q_h, int q_shape) {
-    float x = fract(q_u / q_w);
-    if (q_shape == 0) return (abs(x - 0.5) * 4.0 - 1.0) * q_h;
-    if (q_shape == 1) return clamp((abs(x - 0.5) * 4.0 - 1.0) * 2.0, -1.0, 1.0) * q_h;
-    if (q_shape == 2) return (x < 0.5 ? 1.0 : -1.0) * q_h;
-    return sin(x * 2.0 * AUREA_PI) * q_h;
+float jw_prof(float q_s, float q_W, float q_H, int q_sh) {
+    float q_x = q_s / max(q_W, 1.0);
+    float q_f = fract(q_x);
+    if (q_sh == 0) return q_H * (abs(q_f - 0.5) * 2.0 - 0.5);                              // spikes
+    if (q_sh == 1) return q_H * (clamp((abs(q_f - 0.5) * 2.0 - 0.5) * 3.0, -0.5, 0.5));    // robo jaw (bevelled)
+    if (q_sh == 2) return q_H * (q_f < 0.5 ? -0.5 : 0.5);                                  // block
+    return q_H * 0.5 * cos(6.2831853 * q_x);                                              // waves
 }
 vec4 aurea_main(vec2 uv) {
-    vec2 P = cc_px(uv);
-    vec2 Cp = cc_px(center);
-    vec2 n = cc_dir(direction);
-    vec2 a = vec2(-n.y, n.x);
-    float wpx = max(width / 100.0 * aurea.layer.x * 0.25, 2.0);
-    float hpx = height / 100.0 * aurea.layer.y * 0.25;
-    int sh = cc_i(shape);
-    float c = clamp(completion / 100.0, 0.0, 1.0);
-    float dm = c * (length(aurea.layer.xy) * 0.6 + hpx);
-    float u = dot(P - Cp, a);
-    float e = jw_edge(u, wpx, hpx, sh);
-    vec2 sA = P - n * dm;
-    if (dot(sA - Cp, n) > e) { vec2 q = cc_uv(sA); return cc_tex(q) * cc_inlayer(q); }
-    vec2 sB = P + n * dm;
-    if (dot(sB - Cp, n) <= e) { vec2 q = cc_uv(sB); return cc_tex(q) * cc_inlayer(q); }
-    return vec4(0.0);
-}
-"""
-
-LIGHT_WIPE = r"""
-vec4 aurea_main(vec2 uv) {
-    vec2 P = cc_px(uv);
-    vec2 Cp = cc_px(center);
-    vec2 d = P - Cp;
-    float hd = 0.5 * length(aurea.layer.xy);
-    int sh = cc_i(shape);
-    float dist;
-    if (sh == 0) dist = abs(dot(d, cc_dir(direction + 1.5707963)));
-    else if (sh == 1) dist = length(d);
-    else { vec2 r = cc_rot(d, -direction); dist = max(abs(r.x), abs(r.y)) * 1.2; }
-    float dn = dist / hd;
-    if (reverseTransition > 0.5) dn = 1.0 - dn;
-    float c = clamp(completion / 100.0, 0.0, 1.0);
-    float w = 0.08;
-    float front = c * (1.0 + 2.0 * w) - w;
-    float keep = smoothstep(front - w * 0.3, front + w * 0.3, dn);
-    vec4 base = cc_tex(uv);
-    vec4 s = aurea_unpremultiply(base);
-    float glow = exp(-pow((dn - front) / w, 2.0)) * intensity / 100.0 * step(0.001, c) * step(c, 0.999);
-    vec3 lc = colorFromSource > 0.5 ? s.rgb * 2.0 : color.rgb;
-    vec3 rgb = base.rgb * keep + lc * glow * max(base.a, 0.0);
-    return vec4(rgb, base.a * max(keep, min(glow, 1.0)));
+    vec2 q_p = cc_lp(uv); vec2 q_c = cc_lp(center);
+    vec2 q_t = vec2(cos(direction), sin(direction)); vec2 q_n = vec2(-q_t.y, q_t.x);
+    float q_s = dot(q_p - q_c, q_t); float q_d = dot(q_p - q_c, q_n);
+    float q_H = height * 0.01 * min(aurea.layer.x, aurea.layer.y) * 0.25;
+    float q_W = width * 0.01 * aurea.layer.x * 0.25;
+    int q_sh = cc_i(shape);
+    vec2 q_hl = aurea.layer.xy * 0.5;
+    float q_en = abs(q_n.x) * q_hl.x + abs(q_n.y) * q_hl.y + abs(dot(q_c - q_hl, q_n));
+    float q_O = clamp(completion * 0.01, 0.0, 1.0) * (q_en + q_H);
+    float q_f = jw_prof(q_s, q_W, q_H, q_sh);
+    float q_z = aurea.layer.z;
+    // upper jaw moved by -O, lower jaw by +O; coverage from the profile distance in output pixels
+    float q_du = (q_d + q_O) - q_f; float q_dl = (q_d - q_O) - q_f;
+    float q_gu = max(fwidth(q_du), 1.0 / q_z); float q_gl = max(fwidth(q_dl), 1.0 / q_z);
+    float q_cu = clamp(0.5 - q_du / q_gu, 0.0, 1.0);
+    float q_cl = clamp(0.5 + q_dl / q_gl, 0.0, 1.0);
+    vec4 q_U = q_warp(aurea_source, uv + aurea_px_to_uv(q_n * q_O));
+    vec4 q_L = q_warp(aurea_source, uv - aurea_px_to_uv(q_n * q_O));
+    vec2 q_lu = (q_p + q_n * q_O) / aurea.layer.xy; vec2 q_ll = (q_p - q_n * q_O) / aurea.layer.xy;
+    return q_U * q_cu * cc_cover(q_lu) + q_L * q_cl * cc_cover(q_ll) * (1.0 - q_cu);
 }
 """
 
-LINE_SWEEP = r"""
+# ---------------------------------------------------------------- Light Wipe
+LIGHTW = r"""
 vec4 aurea_main(vec2 uv) {
-    vec2 P = cc_px(uv);
-    vec2 Lc = cc_px(aurea_uv_from_layer(vec2(0.5)));
-    vec2 d = cc_dir(direction);
-    vec2 pp = vec2(-d.y, d.x);
-    float ext = 0.5 * (abs(d.x) * aurea.layer.x + abs(d.y) * aurea.layer.y) + 1.0;
-    float u = dot(P - Lc, d) / ext * 0.5 + 0.5;
-    if (flipDirection > 0.5) u = 1.0 - u;
-    float th = max(thickness, 1.0);
-    float v = dot(P - Lc, pp) / th;
-    float fv = fract(v);
-    float sl = slant / 100.0 * 0.3;
-    float e = u + sl * fv;
-    float c = clamp(completion / 100.0, 0.0, 1.0) * (1.0 + sl + 0.01);
-    float keep = step(c, e);
-    return cc_tex(uv) * keep;
+    vec4 q_s = texture(aurea_source, uv);
+    vec2 q_p = cc_lp(uv); vec2 q_c = cc_lp(center);
+    float q_cs = cos(direction); float q_sn = sin(direction);
+    vec2 q_q = mat2(q_cs, -q_sn, q_sn, q_cs) * (q_p - q_c);
+    int q_sh = cc_i(shape);
+    float q_d = q_sh == 0 ? abs(q_q.x) : (q_sh == 1 ? length(q_q) : max(abs(q_q.x), abs(q_q.y)));
+    vec2 q_hl = aurea.layer.xy * 0.5;
+    float q_md = q_sh == 0 ? length(q_hl) : (q_sh == 1 ? length(q_hl) + length(q_c - q_hl) : max(q_hl.x, q_hl.y) * 1.5 + length(q_c - q_hl));
+    float q_c0 = clamp(completion * 0.01, 0.0, 1.0);
+    bool q_rev = reverseTransition > 0.5;
+    float q_R = (q_rev ? 1.0 - q_c0 : q_c0) * (q_md + 40.0);
+    float q_e = q_d - q_R;
+    float q_keep = clamp(0.5 + (q_rev ? -q_e : q_e) * aurea.layer.z, 0.0, 1.0);
+    // light along the edge: a sharp core with a wide glow, fading in and out with the transition
+    float q_w = 6.0 + 40.0 * intensity * 0.01;
+    float q_ae = abs(q_e);
+    float q_gl = (exp(-q_ae / (q_w * 0.15)) * 1.6 + exp(-q_ae / q_w) * 0.6) * intensity * 0.01;
+    q_gl *= smoothstep(0.0, 0.05, q_c0) * smoothstep(1.0, 0.92, q_c0);
+    vec4 q_u = aurea_unpremultiply(q_s);
+    vec3 q_lc = colorFromSource > 0.5 ? q_u.rgb * 1.5 : color.rgb;
+    float q_ga = clamp(q_gl, 0.0, 1.0) * max(q_s.a, 0.0);
+    vec4 q_o = q_s * q_keep;
+    q_o.rgb += q_lc * q_gl * q_s.a;
+    q_o.a = max(q_o.a, q_ga * 0.85);
+    return q_o;
 }
 """
 
-RADIAL_SCALEWIPE = r"""
+# ---------------------------------------------------------------- Line Sweep
+LINES = r"""
 vec4 aurea_main(vec2 uv) {
-    vec2 P = cc_px(uv);
-    vec2 Cp = cc_px(center);
-    vec2 d = P - Cp;
-    float r = length(d);
-    vec2 corners = max(abs(cc_px(aurea_uv_from_layer(vec2(0.0))) - Cp), abs(cc_px(aurea_uv_from_layer(vec2(1.0))) - Cp));
-    float maxD = length(corners) + 1.0;
-    float c = clamp(completion / 100.0, 0.0, 1.0);
-    vec2 dir = r > 1e-4 ? d / r : vec2(0.0);
-    float rs;
+    vec4 q_s = texture(aurea_source, uv);
+    vec2 q_p = cc_lp(uv) - aurea.layer.xy * 0.5;
+    vec2 q_t = vec2(sin(direction), -cos(direction)); vec2 q_n = vec2(-q_t.y, q_t.x);
+    float q_u = dot(q_p, q_t); float q_v = dot(q_p, q_n);
+    if (flipDirection > 0.5) q_u = -q_u;
+    float q_T = max(thickness, 1.0);
+    float q_k = floor(q_v / q_T);
+    float q_fv = q_v - q_k * q_T;
+    float q_sl = slant * 0.01;
+    float q_ext = dot(aurea.layer.xy * 0.5, abs(q_t));
+    float q_span = 2.0 * q_ext + q_T * q_sl * 2.0;
+    float q_E = -q_ext - q_T * q_sl + clamp(completion * 0.01, 0.0, 1.0) * (q_span + 2.0);
+    // the cut in each line is slanted across its thickness (sawtooth edge)
+    float q_e = q_u - (q_E - (q_fv - q_T * 0.5) * q_sl * 2.0);
+    float q_g = max(fwidth(q_e), 1e-4);
+    return q_s * clamp(0.5 + q_e / q_g, 0.0, 1.0);
+}
+"""
+
+# ---------------------------------------------------------------- Radial ScaleWipe
+RSW = r"""
+vec4 aurea_main(vec2 uv) {
+    vec2 q_p = cc_lp(uv); vec2 q_c = cc_lp(center);
+    vec2 q_d = q_p - q_c; float q_r = length(q_d);
+    vec2 q_hl = aurea.layer.xy * 0.5;
+    float q_md = length(q_hl) + length(q_c - q_hl);
+    float q_cc = clamp(completion * 0.01, 0.0, 1.0);
+    vec2 q_dir = q_r > 1e-4 ? q_d / q_r : vec2(0.0);
+    float q_W = 0.25 * q_md;
     if (reverseTransition < 0.5) {
-        float R = c * maxD;
-        if (r < R) return vec4(0.0);
-        rs = maxD * (r - R) / max(maxD - R, 1e-3);
-    } else {
-        float R = (1.0 - c) * maxD;
-        if (r > R) return vec4(0.0);
-        rs = r * maxD / max(R, 1e-3);
+        // a hole opens at the centre and pushes the image outwards (monotone, never folds)
+        float q_R0 = q_cc * q_md * 1.05;
+        float q_x = q_r - q_R0;
+        float q_rs = q_x > 0.0 ? q_r - q_R0 * exp(-q_x / q_W) : 0.0;
+        vec2 q_luv = (q_c + q_dir * q_rs) / aurea.layer.xy;
+        float q_cov = clamp(0.5 + q_x * aurea.layer.z, 0.0, 1.0);
+        return q_warp(aurea_source, aurea_uv_from_layer(q_luv)) * cc_cover(q_luv) * q_cov;
     }
-    vec2 q = cc_uv(Cp + dir * rs);
-    return cc_tex(q) * cc_inlayer(q);
+    // reverse: the image shrinks into the centre and vanishes there
+    float q_R1 = (1.0 - q_cc) * q_md * 1.05;
+    float q_x = q_R1 - q_r;
+    float q_k = q_R1 > 1e-3 ? q_md / q_R1 : 1e6;
+    vec2 q_luv = (q_c + q_d * q_k) / aurea.layer.xy;
+    float q_cov = clamp(0.5 + q_x * aurea.layer.z, 0.0, 1.0);
+    return q_warp(aurea_source, aurea_uv_from_layer(q_luv)) * cc_cover(q_luv) * q_cov;
 }
 """
 
-SCALE_WIPE = r"""
+# ---------------------------------------------------------------- Scale Wipe
+SCALEW = r"""
 vec4 aurea_main(vec2 uv) {
-    vec2 P = cc_px(uv);
-    vec2 Cp = cc_px(center);
-    vec2 d = cc_dir(direction);
-    float s = dot(P - Cp, d);
-    if (s <= 0.0) return cc_tex(uv);
-    float k = 1.0 + max(stretch, 0.0) / 10.0;
-    vec2 src = P - d * s * (1.0 - 1.0 / k);
-    return cc_tex(cc_uv(src));
+    vec2 q_p = cc_lp(uv); vec2 q_c = cc_lp(center);
+    vec2 q_n = vec2(sin(direction), -cos(direction));
+    float q_d = dot(q_p - q_c, q_n);
+    float q_k = 1.0 + max(stretch, 0.0) * 0.1;
+    vec2 q_src = q_d > 0.0 ? q_p - q_n * (q_d - q_d / q_k) : q_p;
+    vec2 q_luv = q_src / aurea.layer.xy;
+    return q_warp(aurea_source, aurea_uv_from_layer(q_luv)) * cc_cover(q_luv);
 }
 """
 
-TWISTER = r"""
+# ---------------------------------------------------------------- Twister
+TWIST = r"""
+vec4 tw_tex(sampler2D q_t, vec2 q_l) { return q_bicubic(q_t, aurea_uv_from_layer(q_l / aurea.layer.xy)); }
 vec4 aurea_main(vec2 uv) {
-    vec2 P = cc_px(uv);
-    vec2 Cp = cc_px(center);
-    vec2 a = cc_dir(axis);
-    vec2 n = vec2(-a.y, a.x);
-    float t = dot(P - Cp, a);
-    float s = dot(P - Cp, n);
-    float ext = 0.5 * (abs(a.x) * aurea.layer.x + abs(a.y) * aurea.layer.y) + 1.0;
-    float tn = clamp(t / ext * 0.5 + 0.5, 0.0, 1.0);
-    float c = clamp(completion / 100.0, 0.0, 1.0);
-    float k = clamp(c * 2.0 - (1.0 - tn), 0.0, 1.0);
-    float phi = AUREA_PI * k * k * (3.0 - 2.0 * k);
-    float cp = cos(phi);
-    if (abs(cp) < 1e-3) return vec4(0.0);
-    float s0 = s / cp;
-    vec2 src = Cp + a * t + n * s0;
-    vec2 q = cc_uv(src);
-    float inside = cc_inlayer(q);
-    float shade = shading > 0.5 ? (0.35 + 0.65 * abs(cp)) : 1.0;
-    if (cp > 0.0) { vec4 f = cc_tex(q) * inside; return vec4(f.rgb * shade, f.a); }
-    vec2 qm = cc_uv(Cp + a * t - n * s0);
-    vec4 b = backside_connected ? texture(backside, qm) * cc_inlayer(qm) : cc_tex(q) * inside;
-    return vec4(b.rgb * shade, b.a);
+    vec2 q_p = cc_lp(uv); vec2 q_c = cc_lp(center);
+    vec2 q_a = vec2(cos(axis), sin(axis)); vec2 q_n = vec2(-q_a.y, q_a.x);
+    float q_s = dot(q_p - q_c, q_a); float q_y = dot(q_p - q_c, q_n);
+    // extent of the layer along and across the axis
+    vec2 q_hl = aurea.layer.xy * 0.5;
+    float q_ea = abs(q_a.x) * q_hl.x + abs(q_a.y) * q_hl.y;
+    float q_en = abs(q_n.x) * q_hl.x + abs(q_n.y) * q_hl.y;
+    float q_ca = dot(q_hl - q_c, q_a);
+    float q_u = clamp((q_s - (q_ca - q_ea)) / (2.0 * q_ea), 0.0, 1.0);
+    const float q_SP = 0.8;
+    float q_cc = clamp(completion * 0.01, 0.0, 1.0);
+    float q_th = 3.14159265 * smoothstep(0.0, 1.0, q_cc * (1.0 + q_SP) - q_u * q_SP);
+    // each slice across the axis turns by th; perspective from a camera 3 extents away
+    float q_P = 3.0 * max(q_en, q_ea);
+    float q_ct = cos(q_th); float q_st = sin(q_th);
+    float q_den = q_P * q_ct + q_y * q_st;
+    float q_d = abs(q_den) > 1e-4 ? q_y * q_P / q_den : 1e9;
+    float q_z = q_d * q_st;
+    float q_sc = q_P / max(q_P - q_z, 1e-3);
+    vec2 q_src = q_c + q_a * q_s + q_n * q_d;
+    vec2 q_luv = q_src / aurea.layer.xy;
+    bool q_front = q_ct >= 0.0;
+    vec4 q_col;
+    if (q_front) q_col = tw_tex(aurea_source, q_src);
+    else {
+        // the back side shows the backside layer (or the layer itself) as seen from behind
+        vec2 q_bs = q_c + q_a * q_s - q_n * q_d;
+        q_col = backside_connected ? tw_tex(backside, q_bs) : tw_tex(aurea_source, q_src);
+    }
+    float q_cov = cc_coverj(q_luv, vec2(1.0 / aurea.layer.z) * vec2(1.0, 1.0 / max(abs(q_ct), 0.05)));
+    if (q_sc <= 0.0 || abs(q_d) > 4.0 * q_en + 4.0 * q_ea) q_cov = 0.0;
+    if (shading > 0.5) {
+        float q_lam = 0.35 + 0.65 * abs(q_ct);
+        float q_sp = pow(abs(q_ct), 40.0) * 0.25;
+        q_col.rgb = q_col.rgb * q_lam + q_sp * q_col.a;
+    }
+    return q_col * q_cov;
 }
 """
 
-WARPOMATIC = r"""
-float wm_v(vec2 q_uv) {
-    vec4 a = aurea_unpremultiply(cc_tex(q_uv));
-    vec4 b = layerToReveal_connected ? aurea_unpremultiply(texture(layerToReveal, q_uv)) : vec4(0.0);
-    int r = cc_i(reactor);
-    float la = cc_prop(a, 4.0);
-    float lb = cc_prop(b, 4.0);
-    if (r == 1) return clamp(abs(la - 0.5) * 2.0, 0.0, 1.0);
-    if (r == 2) return clamp(abs(la - lb) * 2.0, 0.0, 1.0);
-    return la;
-}
+
+# ---------------------------------------------------------------- Warpomatic
+def warpomatic():
+    g = G()
+    g.add(r"""
 vec4 aurea_main(vec2 uv) {
-    float c = clamp(completion / 100.0, 0.0, 1.0);
-    vec2 o = cc_uv(vec2(max(smoothness, 1.0)));
-    float v = wm_v(uv);
-    vec2 g = vec2(wm_v(uv + vec2(o.x, 0.0)) - wm_v(uv - vec2(o.x, 0.0)), wm_v(uv + vec2(0.0, o.y)) - wm_v(uv - vec2(0.0, o.y)));
-    int wd = cc_i(warpDirection);
-    if (wd == 2) g = vec2(-g.y, g.x);
-    float amt = warpAmount * sin(c * AUREA_PI);
-    vec2 dA = cc_uv(g * amt * c);
-    vec2 dB = cc_uv(g * amt * (1.0 - c)) * (wd == 1 ? -1.0 : 1.0);
-    vec4 A0 = cc_tex(uv - dA);
-    vec4 B0 = layerToReveal_connected ? texture(layerToReveal, uv + dB) : vec4(0.0);
-    float span = max(blendSpan / 100.0, 0.01);
-    float t = c * (1.0 + 2.0 * span) - span;
-    float w = smoothstep(t - span, t + span, v);
-    return mix(B0, A0, w);
-}
-"""
+    vec4 q_a = aurea_unpremultiply(texture(aurea_source, uv));
+    vec4 q_b = layerToReveal_connected ? aurea_unpremultiply(texture(layerToReveal, uv)) : vec4(0.0);
+    float q_la = cc_lum(cc_enc(q_a.rgb)); float q_lb = cc_lum(cc_enc(q_b.rgb));
+    int q_r = cc_i(reactor);
+    float q_v = q_r == 0 ? q_la : (q_r == 1 ? abs(q_la - 0.5) * 2.0 : abs(q_la - q_lb));
+    return vec4(clamp(q_v, 0.0, 1.0), 0.0, 0.0, 1.0);
+}""", "wr", 0.5, None)
+    sm = gauss_hv(g, "ws", "wr", "smoothness * 2.0 + 0.8", 0.5)
+    body = rf"""
+vec4 aurea_main(vec2 uv) {{
+    float q_c = clamp(completion * 0.01, 0.0, 1.0);
+    vec2 q_t = q_texel({sm});
+    float q_v = q_up({sm}, uv).r;
+    vec2 q_g = vec2(texture({sm}, uv + vec2(q_t.x, 0.0)).r - texture({sm}, uv - vec2(q_t.x, 0.0)).r,
+                    texture({sm}, uv + vec2(0.0, q_t.y)).r - texture({sm}, uv - vec2(0.0, q_t.y)).r);
+    vec2 q_n = q_g / max(length(q_g), 1e-4) * min(length(q_g) * 25.0, 1.0);
+    int q_wd = cc_i(warpDirection);
+    if (q_wd == 2) q_n = vec2(-q_n.y, q_n.x);
+    float q_bs = max(blendSpan * 0.01, 0.01);
+    float q_m = smoothstep(0.0, 1.0, (q_c * (1.0 + q_bs) - q_v * q_bs - 0.0) / q_bs);
+    float q_amt = warpAmount * 1.5 * 4.0 * q_m * (1.0 - q_m);
+    vec2 q_d1 = q_n * q_amt;
+    vec2 q_d2 = q_wd == 1 ? -q_d1 : q_d1;
+    vec4 q_a = q_warp(aurea_source, uv + aurea_px_to_uv(q_d1 * (1.0 - q_m)));
+    vec4 q_b = layerToReveal_connected ? texture(layerToReveal, uv - aurea_px_to_uv(q_d2 * q_m)) : vec4(0.0);
+    return mix(q_a, q_b, q_m);
+}}"""
+    return fx("warpomatic", "CC WarpoMatic", "Transition",
+              "Transitions to the reveal layer in the order of a reactor map (brightness, contrast or the difference "
+              "of the two layers, softened by an exact gaussian of the Smoothness), warping both images along the "
+              "map's continuous gradient while they cross (Joint, Opposing or Twisting).",
+              [F("completion", "Completion", 50, 0, 100), LI("layerToReveal", "Layer to Reveal"),
+               E("reactor", "Reactor", ["Brightness", "Contrast", "Difference"]), F("smoothness", "Smoothness", 6, 0, 100),
+               F("warpAmount", "Warp Amount", 40, 0, 400), E("warpDirection", "Warp Direction", ["Joint", "Opposing", "Twisting"]),
+               F("blendSpan", "Blend Span", 20, 1, 100)],
+              g.final(body, [sm]))
+
 
 EFFECTS = [
-    dict(slug="glass-wipe", name="CC Glass Wipe", cat="Transition", desc="Wipe driven by a gradient layer with a glassy, refracting edge.",
-         params=[F("completion", "Completion", 50, 0, 100), LI("layerToReveal", "Layer to Reveal"),
-                 LI("gradientLayer", "Gradient Layer"), F("softness", "Softness", 20, 0, 100),
-                 F("displacementAmount", "Displacement Amount", 10, 0, 100)],
-         frag=GLASS_WIPE),
-    dict(slug="grid-wipe", name="CC Grid Wipe", cat="Transition", desc="Wipes the layer away as a grid of shrinking tiles.",
-         params=[F("completion", "Completion", 50, 0, 100), PT("center", "Center"), A("rotation", "Rotation", 0),
-                 F("border", "Border", 1, 0, 100), F("tiles", "Tiles", 10, 1, 100),
-                 E("shape", "Shape", ["Doors", "Radial", "Rectangular"], 1),
-                 B("reverseTransition", "Reverse Transition", False)],
-         frag=GRID_WIPE),
-    dict(slug="image-wipe", name="CC Image Wipe", cat="Transition", desc="Luminance (gradient) wipe using a property of a layer.",
-         params=[F("completion", "Completion", 50, 0, 100), F("borderSoftness", "Border Softness", 20, 0, 100),
-                 B("autoSoftness", "Auto Softness", False), LI("gradientLayer", "Gradient Layer"),
-                 E("property", "Property", PROPERTY_OPTIONS, 4), F("blur", "Blur", 0, 0, 100),
-                 B("inverseGradient", "Inverse Gradient", False)],
-         frag=IMAGE_WIPE),
-    dict(slug="jaws", name="CC Jaws", cat="Transition", margin=0,
-         desc="Splits the layer along a jagged edge (spikes, robo jaw, blocks, waves) that opens apart.",
-         params=[F("completion", "Completion", 30, 0, 100), PT("center", "Center"), A("direction", "Direction", 0),
-                 F("height", "Height", 40, 0, 100), F("width", "Width", 20, 1, 100),
-                 E("shape", "Shape", ["Spikes", "RoboJaw", "Block", "Waves"])],
-         frag=JAWS),
-    dict(slug="light-wipe", name="CC Light Wipe", cat="Transition", desc="Wipe with a glowing light front (doors, round or square).",
-         params=[F("completion", "Completion", 50, 0, 100), PT("center", "Center"), F("intensity", "Intensity", 100, 0, 400),
-                 E("shape", "Shape", ["Doors", "Round", "Square"], 1), A("direction", "Direction", 0),
-                 B("colorFromSource", "Color from Source", False), C("color", "Color", "#FFFFFF"),
-                 B("reverseTransition", "Reverse Transition", False)],
-         frag=LIGHT_WIPE),
-    dict(slug="line-sweep", name="CC Line Sweep", cat="Transition", desc="Wipes the layer with slanted, stepped lines.",
-         params=[F("completion", "Completion", 50, 0, 100), A("direction", "Direction", 90),
-                 F("thickness", "Thickness", 20, 1, 500), F("slant", "Slant", 50, 0, 100),
-                 B("flipDirection", "Flip Direction", False)],
-         frag=LINE_SWEEP),
-    dict(slug="radial-scalewipe", name="CC Radial ScaleWipe", cat="Transition", desc="A hole opens from the center and pushes the image outward.",
-         params=[F("completion", "Completion", 40, 0, 100), PT("center", "Center"),
-                 B("reverseTransition", "Reverse Transition", False)],
-         frag=RADIAL_SCALEWIPE),
-    dict(slug="scale-wipe", name="CC Scale Wipe", cat="Transition", desc="Stretches the pixels beyond a center line in a direction.",
-         params=[F("stretch", "Stretch", 30, 0, 1000), PT("center", "Center"), A("direction", "Direction", 90)],
-         frag=SCALE_WIPE),
-    dict(slug="twister", name="CC Twister", cat="Transition", margin=0,
-         desc="Twists the layer around an axis like a ribbon, revealing its back side.",
-         params=[F("completion", "Completion", 50, 0, 100), LI("backside", "Backside"), B("shading", "Shading", True),
-                 PT("center", "Center"), A("axis", "Axis", 0)],
-         frag=TWISTER),
-    dict(slug="warpomatic", name="CC WarpoMatic", cat="Transition",
-         desc="Warping transition to another layer driven by brightness, contrast or difference.",
-         params=[F("completion", "Completion", 50, 0, 100), LI("layerToReveal", "Layer to Reveal"),
-                 E("reactor", "Reactor", ["Brightness", "Contrast", "Difference"]), F("smoothness", "Smoothness", 6, 0, 100),
-                 F("warpAmount", "Warp Amount", 40, 0, 400),
-                 E("warpDirection", "Warp Direction", ["Joint", "Opposing", "Twisting"]),
-                 F("blendSpan", "Blend Span", 20, 0, 100)],
-         frag=WARPOMATIC),
+    glass_wipe(),
+    fx("grid-wipe", "CC Grid Wipe", "Transition",
+       "Wipes the layer away through a rotatable grid of tiles, each opening as Doors, a Radial hole or a Rectangle, "
+       "staggered by the tile's distance from the centre (outside first with Reverse). Exact signed distances with "
+       "a Border feather; anti-aliased at any size.",
+       [F("completion", "Completion", 50, 0, 100), PT("center", "Center"), A("rotation", "Rotation", 0),
+        F("border", "Border", 1, 0, 100), F("tiles", "Tiles", 10, 1, 100),
+        E("shape", "Shape", ["Doors", "Radial", "Rectangular"], 1), B("reverseTransition", "Reverse Transition", False)],
+       G().final(GRID)),
+    image_wipe(),
+    fx("jaws", "CC Jaws", "Transition",
+       "Splits the layer into two jaws along a line through the centre that open apart: Spikes, RoboJaw, Block or "
+       "Waves teeth (Height, Width). The tooth profile is anti-aliased from its exact distance.",
+       [F("completion", "Completion", 30, 0, 100), PT("center", "Center"), A("direction", "Direction", 0),
+        F("height", "Height", 40, 0, 100), F("width", "Width", 20, 0.5, 100),
+        E("shape", "Shape", ["Spikes", "RoboJaw", "Block", "Waves"])],
+       G().final(JAWS), margin=200),
+    fx("light-wipe", "CC Light Wipe", "Transition",
+       "Wipes the layer away from the centre (Doors, Round or Square) behind a burning edge of light: a sharp core "
+       "and a wide glow in the set colour or the layer's own colour. Exact, anti-aliased edge.",
+       [F("completion", "Completion", 50, 0, 100), PT("center", "Center"), F("intensity", "Intensity", 100, 0, 400),
+        E("shape", "Shape", ["Doors", "Round", "Square"], 1), A("direction", "Direction", 0),
+        B("colorFromSource", "Color from Source", False), C("color", "Color", "#FFFFFF"),
+        B("reverseTransition", "Reverse Transition", False)],
+       G().final(LIGHTW)),
+    fx("line-sweep", "CC Line Sweep", "Transition",
+       "Sweeps the layer away in lines of the given Thickness, each cut with a slanted (sawtooth) edge, in any "
+       "direction. Anti-aliased edges.",
+       [F("completion", "Completion", 50, 0, 100), A("direction", "Direction", 90), F("thickness", "Thickness", 20, 1, 400),
+        F("slant", "Slant", 50, 0, 400), B("flipDirection", "Flip Direction", False)],
+       G().final(LINES)),
+    fx("radial-scalewipe", "CC Radial ScaleWipe", "Transition",
+       "A hole opens at the centre and pushes the image outwards with a smooth, never-folding falloff (Reverse: "
+       "the image shrinks into the centre). Anti-aliased edge, anisotropic resampling.",
+       [F("completion", "Completion", 40, 0, 100), PT("center", "Center"), B("reverseTransition", "Reverse", False)],
+       G().final(RSW)),
+    fx("scale-wipe", "CC Scale Wipe", "Transition",
+       "Stretches the image beyond a line through the centre in the given direction; high Stretch smears the line's "
+       "pixels across the rest of the layer.",
+       [F("stretch", "Stretch", 30, 0, 1000), PT("center", "Center"), A("direction", "Direction", 90)],
+       G().final(SCALEW)),
+    fx("twister", "CC Twister", "Transition",
+       "Twists the layer like a ribbon around an axis: each slice across the axis turns half a turn in sequence, "
+       "seen in perspective, showing the backside layer (or the layer itself) behind, with shading and "
+       "anti-aliased ribbon edges. Closed form, no stepping.",
+       [F("completion", "Completion", 50, 0, 100), LI("backside", "Backside"), B("shading", "Shading", True),
+        PT("center", "Center"), A("axis", "Axis", 0)],
+       G().final(TWIST), margin=200),
+    warpomatic(),
 ]

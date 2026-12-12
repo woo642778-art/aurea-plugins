@@ -1,388 +1,517 @@
-from lib import F, I, A, PT, C, B, E, LI
-import bump
+"""CC Distort (v2).
 
+Every warp is written as an exact inverse mapping in layer pixels and resampled with q_warp (sharp Catmull-Rom
+where the mapping magnifies, up to 16 anisotropic taps where it minifies) or, where the mapping is piecewise
+(tiles), with cc_warpj and its analytic Jacobian. Layer edges, gaps and tile borders are anti-aliased from their
+distance in output pixels (cc_cover / cc_aa), so nothing is jagged at any angle.
+
+Bend It solves the arc exactly (polar inverse around the centre of curvature, rigid continuation past the end
+point); Page Turn is a cylinder curl with four layers composited front to back (flipped flat back, back and
+front of the cylinder, flat page) with shading and a contact shadow; Power Pin inverts the exact homography
+(or the bilinear patch); Smear inverts its displacement by damped fixed-point iteration so the drag never
+tears; Tiler minifies through a gaussian pyramid. Blobbylize uses the shared height-field pipeline.
+"""
+from lib import F, A, PT, C, B, E, LI, PROPERTY_OPTIONS
+from qlib import blur_pyramid
+from cc_common import G, fx, light_params, LIGHT_EVAL, bump_graph, BUMP_READ
+
+
+def single(body, margin=0):
+    return G().final(body)
+
+
+# ---------------------------------------------------------------- Bend It
 BEND_IT = r"""
 vec4 aurea_main(vec2 uv) {
-    vec2 P = cc_px(uv);
-    vec2 S = cc_px(startPoint);
-    vec2 Ep = cc_px(endPoint);
-    vec2 ax = Ep - S;
-    float L = max(length(ax), 1.0);
-    vec2 a = ax / L;
-    vec2 n = vec2(-a.y, a.x);
-    vec2 loc = vec2(dot(P - S, a), dot(P - S, n));
-    float maxA = cc_i(distortMode) == 0 ? AUREA_PI : 2.0 * AUREA_PI * 0.999;
-    float theta = clamp(bend / 100.0 * AUREA_PI, -maxA, maxA);
-    vec2 srcLoc = loc;
-    bool valid = true;
-    if (abs(theta) > 1e-4) {
-        float R = L / theta;
-        float k = sign(R);
-        vec2 v = loc - vec2(0.0, R);
-        float r = length(v);
-        float phi = atan(k * v.x, -k * v.y);
-        float t = phi * R;
-        float s = R - k * r;
-        vec2 endPt = vec2(0.0, R) + R * vec2(sin(theta), -cos(theta));
-        vec2 T = vec2(cos(theta), sin(theta));
-        vec2 Nn = vec2(-sin(theta), cos(theta));
-        float t2 = L + dot(loc - endPt, T);
-        float s2 = dot(loc - endPt, Nn);
-        int pre = cc_i(renderPrestart);
-        if (t >= 0.0 && t <= L && k * (R - s) > 0.0) srcLoc = vec2(t, s);
-        else if (t2 > L && dot(loc - endPt, T) > 0.0) srcLoc = vec2(t2, s2);
-        else if (loc.x < 0.0) {
-            if (pre == 0) valid = false;
-            else if (pre == 1) srcLoc = loc;
-            else srcLoc = vec2(t, s);
-        } else valid = false;
+    vec2 q_q = cc_lp(uv);
+    vec2 q_S = cc_lp(startPoint); vec2 q_E = cc_lp(endPoint);
+    float q_L = max(length(q_E - q_S), 1.0);
+    vec2 q_a = (q_E - q_S) / q_L; vec2 q_n = vec2(-q_a.y, q_a.x);
+    float q_th = bend / 100.0 * 1.5707963;
+    if (cc_i(distortMode) == 0) q_th = clamp(q_th, -3.1415, 3.1415);
+    if (q_th < 0.0) { q_n = -q_n; q_th = -q_th; }
+    int q_pre = cc_i(renderPrestart);
+    float q_us = dot(q_q - q_S, q_a);
+    vec2 q_src = q_q;
+    float q_keep = 1.0;
+    if (q_th > 1e-4) {
+        float q_R = q_L / q_th;
+        vec2 q_C = q_S + q_n * q_R;
+        vec2 q_w = q_q - q_C;
+        float q_rho = length(q_w);
+        float q_ph = atan(dot(q_w, q_a), -dot(q_w, q_n));
+        vec2 q_PE = q_S + q_R * (q_a * sin(q_th) + q_n * (1.0 - cos(q_th)));
+        vec2 q_TE = q_a * cos(q_th) + q_n * sin(q_th);
+        vec2 q_NE = -q_a * sin(q_th) + q_n * cos(q_th);
+        float q_ue = dot(q_q - q_PE, q_TE);
+        if (q_ph >= 0.0 && q_ph <= q_th) {
+            q_src = q_S + q_a * (q_ph * q_R) + q_n * (q_R - q_rho);
+        } else if (q_ue > 0.0) {
+            q_src = q_S + q_a * (q_L + q_ue) + q_n * dot(q_q - q_PE, q_NE);
+        } else if (q_us <= 0.0) {
+            if (q_pre == 2) q_src = q_S + q_a * (q_ph * q_R) + q_n * (q_R - q_rho);
+            else if (q_pre == 0) q_keep = 0.0;
+        } else {
+            q_keep = 0.0;
+        }
+    } else if (q_us < 0.0 && q_pre == 0) {
+        q_keep = 0.0;
     }
-    if (!valid) return vec4(0.0);
-    vec2 src = S + a * srcLoc.x + n * srcLoc.y;
-    vec2 suv = cc_uv(src);
-    return cc_tex(suv) * cc_inlayer(suv);
+    vec2 q_luv = q_src / aurea.layer.xy;
+    float q_pk = q_pre == 0 ? cc_aa(-q_us * aurea.layer.z) : 1.0;
+    return q_warp(aurea_source, aurea_uv_from_layer(q_luv)) * cc_cover(q_luv) * q_keep * mix(1.0, q_pk, step(0.5, q_keep));
 }
 """
 
+# ---------------------------------------------------------------- Bender
 BENDER = r"""
+float bd_f(float q_t, int q_s) {
+    if (q_s == 0) return q_t <= 0.0 ? 0.0 : (q_t <= 1.0 ? q_t * q_t : 1.0 + 2.0 * (q_t - 1.0));
+    if (q_s == 1) { float q_c = clamp(q_t, 0.0, 1.0); return 0.5 - 0.5 * cos(6.2831853 * q_c); }
+    if (q_s == 2) return q_t <= 0.0 ? 0.0 : q_t;
+    float q_c = clamp(q_t, 0.0, 1.0); return q_c * q_c * (3.0 - 2.0 * q_c);
+}
 vec4 aurea_main(vec2 uv) {
-    vec2 P = cc_px(uv);
-    vec2 Bp = cc_px(basePoint);
-    vec2 Tp = cc_px(topPoint);
-    vec2 ax = Tp - Bp;
-    float L = max(length(ax), 1.0);
-    vec2 a = ax / L;
-    vec2 n = vec2(-a.y, a.x);
-    float t = clamp(dot(P - Bp, a) / L, 0.0, 1.0);
-    int st = cc_i(style);
-    float f;
-    if (st == 0) f = t * t;
-    else if (st == 1) f = sin(t * AUREA_PI);
-    else if (st == 2) f = t;
-    else { float q = max(t - 0.5, 0.0) * 2.0; f = q * q * (3.0 - 2.0 * q); }
-    float span = adjustToDistance > 0.5 ? L : aurea.layer.y;
-    vec2 src = P - n * (amount / 100.0) * span * 0.5 * f;
-    vec2 suv = cc_uv(src);
-    return cc_tex(suv) * cc_inlayer(suv);
+    vec2 q_q = cc_lp(uv);
+    vec2 q_B = cc_lp(basePoint); vec2 q_T = cc_lp(topPoint);
+    float q_L = max(length(q_T - q_B), 1.0);
+    vec2 q_a = (q_T - q_B) / q_L; vec2 q_n = vec2(-q_a.y, q_a.x);
+    float q_t = dot(q_q - q_B, q_a) / q_L;
+    float q_D = amount / 100.0 * (adjustToDistance > 0.5 ? q_L * 0.5 : 400.0);
+    vec2 q_src = q_q + q_n * q_D * bd_f(q_t, cc_i(style));
+    vec2 q_luv = q_src / aurea.layer.xy;
+    return q_warp(aurea_source, aurea_uv_from_layer(q_luv)) * cc_cover(q_luv);
 }
 """
 
-FLO_MOTION = r"""
-vec2 fm_pull(vec2 q_p, vec2 q_k, float q_amt, float q_sigma) {
-    vec2 d = q_p - q_k;
-    float g = exp(-dot(d, d) / (2.0 * q_sigma * q_sigma));
-    return q_k + d * (1.0 + q_amt * g);
+
+def bender():
+    return fx("bender", "CC Bender", "Distort",
+              "Bends the layer sideways between a base and a top point. Bend (parabolic, continues straight past "
+              "the top), Marilyn (bulges between fixed ends), Sharp (kink at the base) and Boxer (smooth S). Exact "
+              "inverse shear with high-quality resampling and anti-aliased edges.",
+              [F("amount", "Amount", 25, -100, 100), E("style", "Style", ["Bend", "Marilyn", "Sharp", "Boxer"]),
+               B("adjustToDistance", "Adjust To Distance", True), PT("topPoint", "Top", (0.5, 0.05)),
+               PT("basePoint", "Base", (0.5, 0.95))],
+              single(BENDER), margin=400)
+
+
+# ---------------------------------------------------------------- Blobbylize
+BLOB_FINAL = BUMP_READ + LIGHT_EVAL + r"""
+vec4 aurea_main(vec2 uv) {
+    float q_sig = softness * 0.6 + 0.7;
+    vec3 q_b = cc_bump(bbv, uv);
+    float q_H = q_sig * 2.6;
+    vec3 q_n = normalize(vec3(-q_b.yz * q_H, 1.0));
+    vec2 q_off = -q_n.xy * q_sig * 1.6;
+    vec2 q_su = uv + aurea_px_to_uv(q_off);
+    vec4 q_c = q_warp(aurea_source, q_su);
+    vec4 q_s = aurea_unpremultiply(q_c);
+    float q_cut = cutAway * 0.01;
+    float q_d = q_b.x - q_cut;
+    float q_al = q_cut <= 0.0 ? 1.0 : cc_aa(-q_d / max(fwidth(q_d), 1e-5));
+    vec3 q_lit = cc_light(q_s.rgb, q_n, cc_lp(uv));
+    float q_a = q_s.a * q_al;
+    return vec4(max(q_lit, 0.0) * q_a, q_a);
+}
+"""
+
+
+def blobbylize():
+    g, h = bump_graph("blobLayer")
+    passes = g.final(BLOB_FINAL, [h])
+    return fx("blobbylize", "CC Blobbylize", "Distort",
+              "Turns the layer (or a blob layer's property) into shiny liquid blobs. The property map is blurred "
+              "by an exact gaussian of the Softness, its continuous gradient bends the surface normals, refracts "
+              "the layer and lights it with an energy-normalised GGX model; Cut Away trims the thin parts with an "
+              "anti-aliased edge.",
+              [LI("blobLayer", "Blob Layer"), E("property", "Property", PROPERTY_OPTIONS, 3),
+               F("softness", "Softness", 20, 0, 100), F("cutAway", "Cut Away", 0, 0, 100)]
+              + light_params(), passes, margin=60)
+
+
+# ---------------------------------------------------------------- Flo Motion
+FLO = r"""
+vec2 fm_knot(vec2 q_p, vec2 q_k, float q_amt) {
+    vec2 q_d = q_p - q_k; float q_r = length(q_d);
+    float q_R0 = 0.35 * min(aurea.layer.x, aurea.layer.y);
+    float q_g = pow(1.0 / (1.0 + (q_r / q_R0) * (q_r / q_R0)), max(falloff, 0.05));
+    float q_s = 1.0 + clamp(q_amt * 0.01, -0.95, 4.0) * q_g;
+    return q_k + q_d * q_s;
 }
 vec4 aurea_main(vec2 uv) {
-    vec2 P = cc_px(uv);
-    float sigma = max(falloff, 0.01) * 0.25 * length(aurea.layer.xy);
-    vec2 s = fm_pull(P, cc_px(knot1), amount1 / 100.0, sigma);
-    s = fm_pull(s, cc_px(knot2), amount2 / 100.0, sigma);
-    vec2 suv = cc_uv(s);
+    vec2 q_p = cc_lp(uv);
+    q_p = fm_knot(q_p, cc_lp(knot2), amount2);
+    q_p = fm_knot(q_p, cc_lp(knot1), amount1);
+    vec2 q_luv = q_p / aurea.layer.xy;
     if (tileEdges > 0.5) {
-        vec2 l = fract(aurea_layer_uv(suv));
-        suv = aurea_uv_from_layer(l);
-        return cc_tex(suv);
+        vec2 q_m = 1.0 - abs(1.0 - mod(q_luv, 2.0));
+        q_m = clamp(q_m, 0.5 / aurea.layer.xy, 1.0 - 0.5 / aurea.layer.xy);
+        return q_warp(aurea_source, aurea_uv_from_layer(q_m));
     }
-    return cc_tex(suv) * cc_inlayer(suv);
+    return q_warp(aurea_source, aurea_uv_from_layer(q_luv)) * cc_cover(q_luv);
 }
 """
 
+# ---------------------------------------------------------------- Griddler
 GRIDDLER = r"""
 vec4 aurea_main(vec2 uv) {
-    vec2 P = cc_px(uv);
-    float ts = max(tileSize / 100.0 * aurea.layer.x, 2.0);
-    vec2 cell = floor(P / ts);
-    vec2 Cc = (cell + 0.5) * ts;
-    vec2 local = P - Cc;
-    vec2 sc = max(vec2(horizontalScale, verticalScale) / 100.0, vec2(0.01));
-    vec2 l2 = cc_rot(local, -rotation) / sc;
-    if (cutTiles > 0.5 && (abs(local.x) > ts * 0.5 * min(sc.x, 1.0) - 0.5 || abs(local.y) > ts * 0.5 * min(sc.y, 1.0) - 0.5))
-        return vec4(0.0);
-    vec2 suv = cc_uv(Cc + l2);
-    return cc_tex(suv) * cc_inlayer(suv);
+    vec2 q_q = cc_lp(uv);
+    float q_ts = max(tileSize * 0.01 * aurea.layer.x, 2.0);
+    vec2 q_c = (floor(q_q / q_ts) + 0.5) * q_ts;
+    vec2 q_sc = max(vec2(horizontalScale, verticalScale) * 0.01, vec2(0.01));
+    float q_cs = cos(rotation); float q_sn = sin(rotation);
+    mat2 q_Ri = mat2(q_cs, -q_sn, q_sn, q_cs);
+    vec2 q_l = (q_Ri * (q_q - q_c)) / q_sc;
+    vec2 q_src = q_c + q_l;
+    float q_o = 1.0 / aurea.layer.z;
+    vec2 q_jx = (q_Ri * vec2(q_o, 0.0)) / q_sc; vec2 q_jy = (q_Ri * vec2(0.0, q_o)) / q_sc;
+    vec2 q_luv = q_src / aurea.layer.xy;
+    vec4 q_col = cc_warpj(aurea_source, aurea_uv_from_layer(q_luv), aurea_px_to_uv(q_jx), aurea_px_to_uv(q_jy));
+    float q_cov = cc_coverj(q_luv, abs(q_jx) + abs(q_jy));
+    float q_in = 1.0;
+    if (cutTiles > 0.5) {
+        vec2 q_dd = abs(q_l) - vec2(q_ts * 0.5);
+        float q_sd = (length(max(q_dd, 0.0)) + min(max(q_dd.x, q_dd.y), 0.0)) * min(q_sc.x, q_sc.y);
+        vec2 q_dc = abs(q_q - q_c) - vec2(q_ts * 0.5);
+        q_in = cc_aa(q_sd * aurea.layer.z) * cc_aa(max(q_dc.x, q_dc.y) * aurea.layer.z + 0.5);
+    }
+    return q_col * q_cov * q_in;
 }
 """
 
+# ---------------------------------------------------------------- Lens
 LENS = r"""
 vec4 aurea_main(vec2 uv) {
-    vec2 P = cc_px(uv);
-    vec2 Cp = cc_px(center);
-    float R = max(size / 100.0 * 0.5 * min(aurea.layer.x, aurea.layer.y), 1.0);
-    vec2 d = P - Cp;
-    float r = length(d) / R;
-    if (r > 1.0) return vec4(0.0);
-    float e = exp(convergence / 100.0 * 1.2);
-    float rs = pow(r, e);
-    vec2 dir = r > 1e-6 ? d / (r * R) : vec2(0.0);
-    vec2 suv = cc_uv(Cp + dir * rs * R);
-    float edge = smoothstep(1.0, 1.0 - 1.5 / R, r);
-    return cc_tex(suv) * edge;
-}
-"""
-
-PAGE_TURN = r"""
-vec4 pt_front(vec2 q_px) { vec2 q = cc_uv(q_px); return cc_tex(q) * cc_inlayer(q); }
-float pt_valid(vec2 q_px) { return cc_inlayer(cc_uv(q_px)); }
-vec4 pt_back(vec2 q_px, float q_shade) {
-    vec2 q = cc_uv(q_px);
-    vec4 img = cc_tex(q);
-    vec4 paper = backPage_connected ? texture(backPage, q) : vec4(paperColor.rgb, 1.0);
-    vec4 c = mix(img, paper, backOpacity / 100.0);
-    c.a = 1.0;
-    return vec4(c.rgb * q_shade, 1.0) * cc_inlayer(q);
-}
-vec4 aurea_main(vec2 uv) {
-    vec2 P = cc_px(uv);
-    vec2 Fp = cc_px(foldPosition);
-    vec2 n = cc_dir(foldDirection);
-    float r = max(foldRadius, 0.5);
-    float d = dot(P - Fp, n);
-    vec2 base = P - n * d;
-    vec3 Lv = normalize(vec3(cc_dir(lightDirection), 1.2));
-    int mode = cc_i(renderMode);
-    bool showBack = mode != 2;
-    bool showFront = mode != 1;
-    vec4 top = vec4(0.0);
-    vec4 under = vec4(0.0);
-    if (d < 0.0) {
-        vec2 s3 = base + n * (AUREA_PI * r - d);
-        if (showBack && pt_valid(s3) > 0.0) top = pt_back(s3, 0.35 + 0.65 * Lv.z);
-        if (showFront) {
-            vec4 f = pt_front(P);
-            float shadow = 1.0 - 0.35 * exp(d / r) * step(0.0, -d);
-            under = vec4(f.rgb * shadow, f.a);
-        }
-    } else if (d <= r) {
-        float th1 = asin(clamp(d / r, 0.0, 1.0));
-        float th2 = AUREA_PI - th1;
-        vec2 s2 = base + n * (r * th2);
-        vec2 s1 = base + n * (r * th1);
-        vec3 o2 = vec3(sin(th2) * n, -cos(th2));
-        vec3 o1 = -vec3(sin(th1) * n, -cos(th1));
-        if (showBack && pt_valid(s2) > 0.0) top = pt_back(s2, 0.35 + 0.65 * max(dot(o2, Lv), 0.0));
-        if (showFront) {
-            vec4 f = pt_front(s1);
-            under = vec4(f.rgb * (0.25 + 0.6 * max(dot(o1, Lv), 0.0)), f.a);
-        }
-    }
-    return cc_over(top, under);
-}
-"""
-
-POWER_PIN = r"""
-float pp_cross(vec2 q_a, vec2 q_b) { return q_a.x * q_b.y - q_a.y * q_b.x; }
-vec2 pp_bilinear(vec2 q_p, vec2 q_a, vec2 q_b, vec2 q_c, vec2 q_d) {
-    vec2 e = q_b - q_a; vec2 f = q_d - q_a; vec2 g = q_a - q_b + q_c - q_d; vec2 h = q_p - q_a;
-    float k2 = pp_cross(g, f);
-    float k1 = pp_cross(e, f) + pp_cross(h, g);
-    float k0 = pp_cross(h, e);
-    float v;
-    if (abs(k2) < 1e-7) {
-        v = -k0 / k1;
+    vec2 q_q = cc_lp(uv);
+    vec2 q_c = cc_lp(center);
+    float q_R = max(size * 0.01 * 0.5 * min(aurea.layer.x, aurea.layer.y), 1.0);
+    vec2 q_d = q_q - q_c; float q_r = length(q_d);
+    float q_x = min(q_r / q_R, 1.0);
+    float q_cv = clamp(convergence * 0.01, -1.0, 1.0);
+    float q_xs;
+    if (q_cv >= 0.0) {
+        // ball lens: refraction through a sphere (small x magnified, rim compressed); exact at cv = 1
+        float q_k = 1.0 + 2.2 * q_cv;
+        q_xs = mix(q_x, (exp(q_k * q_x) - 1.0) / (exp(q_k) - 1.0), q_cv);
     } else {
-        float w = k1 * k1 - 4.0 * k0 * k2;
-        if (w < 0.0) return vec2(-1.0);
-        w = sqrt(w);
-        float ik2 = 0.5 / k2;
-        v = (-k1 - w) * ik2;
-        float den0 = abs(e.x + g.x * v) > abs(e.y + g.y * v) ? (h.x - f.x * v) / (e.x + g.x * v) : (h.y - f.y * v) / (e.y + g.y * v);
-        if (den0 < 0.0 || den0 > 1.0 || v < 0.0 || v > 1.0) v = (-k1 + w) * ik2;
+        q_xs = pow(q_x, 1.0 / (1.0 - 0.75 * q_cv));
     }
-    float u = abs(e.x + g.x * v) > abs(e.y + g.y * v) ? (h.x - f.x * v) / (e.x + g.x * v) : (h.y - f.y * v) / (e.y + g.y * v);
-    return vec2(u, v);
-}
-vec2 pp_project(vec2 q_p, vec2 q_p0, vec2 q_p1, vec2 q_p2, vec2 q_p3) {
-    float dx1 = q_p1.x - q_p2.x; float dx2 = q_p3.x - q_p2.x; float dx3 = q_p0.x - q_p1.x + q_p2.x - q_p3.x;
-    float dy1 = q_p1.y - q_p2.y; float dy2 = q_p3.y - q_p2.y; float dy3 = q_p0.y - q_p1.y + q_p2.y - q_p3.y;
-    float den = dx1 * dy2 - dx2 * dy1;
-    float g = abs(den) < 1e-9 ? 0.0 : (dx3 * dy2 - dx2 * dy3) / den;
-    float h = abs(den) < 1e-9 ? 0.0 : (dx1 * dy3 - dx3 * dy1) / den;
-    mat3 M = mat3(vec3(q_p1.x - q_p0.x + g * q_p1.x, q_p1.y - q_p0.y + g * q_p1.y, g),
-                  vec3(q_p3.x - q_p0.x + h * q_p3.x, q_p3.y - q_p0.y + h * q_p3.y, h),
-                  vec3(q_p0.x, q_p0.y, 1.0));
-    vec3 r = inverse(M) * vec3(q_p, 1.0);
-    if (r.z <= 0.0) return vec2(-1.0);
-    return r.xy / r.z;
-}
-vec4 aurea_main(vec2 uv) {
-    vec2 p = aurea_layer_uv(uv);
-    vec2 a = aurea_layer_uv(topLeft);
-    vec2 b = aurea_layer_uv(topRight);
-    vec2 c = aurea_layer_uv(bottomRight);
-    vec2 d = aurea_layer_uv(bottomLeft);
-    vec2 pr = pp_project(p, a, b, c, d);
-    vec2 bl = pp_bilinear(p, a, b, c, d);
-    vec2 s = mix(bl, pr, clamp(perspective / 100.0, 0.0, 1.0));
-    if (s.x < 0.0 || s.x > 1.0 || s.y < 0.0 || s.y > 1.0) return vec4(0.0);
-    return cc_tex(aurea_uv_from_layer(s));
+    vec2 q_src = q_c + (q_r > 1e-4 ? q_d / q_r : vec2(0.0)) * q_xs * q_R;
+    vec2 q_luv = q_src / aurea.layer.xy;
+    vec4 q_col = q_warp(aurea_source, aurea_uv_from_layer(q_luv));
+    return q_col * cc_cover(q_luv) * cc_aa((q_r - q_R) * aurea.layer.z);
 }
 """
 
-RIPPLE_PULSE = r"""
+# ---------------------------------------------------------------- Page Turn
+PAGE = r"""
+vec4 pt_tex(vec2 q_p) { return q_warp(aurea_source, aurea_uv_from_layer(q_p / aurea.layer.xy)); }
+float pt_cov(vec2 q_p) { return cc_cover(q_p / aurea.layer.xy); }
+vec4 pt_back(vec2 q_p, vec2 q_bp, vec4 q_front) {
+    vec4 q_b = backPage_connected ? texture(backPage, aurea_uv_from_layer(q_bp / aurea.layer.xy)) : vec4(paperColor.rgb, 1.0);
+    vec4 q_bs = q_b.a > 1e-5 ? q_b / q_b.a : vec4(paperColor.rgb, 1.0);
+    vec4 q_fs = q_front.a > 1e-5 ? q_front / q_front.a : vec4(0.0);
+    vec3 q_c = mix(q_fs.rgb, q_bs.rgb, clamp(backOpacity * 0.01, 0.0, 1.0));
+    return vec4(q_c * q_front.a, q_front.a);
+}
 vec4 aurea_main(vec2 uv) {
-    vec2 P = cc_px(uv);
-    vec2 Cp = cc_px(center);
-    vec2 dv = P - Cp;
-    float d = length(dv);
-    float diag = length(aurea.layer.xy);
-    float wl = max(diag * 0.04, 4.0);
-    float span = max(timeSpan, 0.05);
-    float front = aurea.time.x / span * diag * 0.5;
-    float env = exp(-d / (diag * 0.6)) * smoothstep(front + wl * 2.0, front - wl, d);
-    float w = sin(2.0 * AUREA_PI * (d / wl - aurea.time.x / span * 4.0));
-    float disp = amplitude * (pulseLevel / 100.0) * w * env;
-    vec2 dir = d > 1e-4 ? dv / d : vec2(0.0);
-    vec2 suv = cc_uv(P - dir * disp);
-    return cc_tex(suv);
+    const float q_PI = 3.14159265;
+    vec2 q_q = cc_lp(uv);
+    vec2 q_F = cc_lp(foldPosition);
+    vec2 q_n = vec2(sin(foldDirection), -cos(foldDirection));
+    float q_R = max(foldRadius, 1.0);
+    float q_d = dot(q_q - q_F, q_n);
+    float q_z = aurea.layer.z;
+    vec3 q_L3 = normalize(vec3(sin(lightDirection), -cos(lightDirection), 1.1));
+    vec3 q_H = normalize(q_L3 + vec3(0.0, 0.0, 1.0));
+    int q_mode = cc_i(renderMode);
+    // flat side (d <= 0): flipped back on top (z = 2R) over the flat page
+    float q_wFlat = cc_aa(q_d * q_z);
+    vec4 q_o = vec4(0.0);
+    if (q_wFlat > 0.0) {
+        vec2 q_pA = q_q + q_n * (q_PI * q_R - 2.0 * q_d);
+        vec4 q_A = pt_back(q_pA, q_q - q_n * q_PI * q_R, pt_tex(q_pA)) * pt_cov(q_pA);
+        q_A.rgb *= 0.88 + 0.12 * q_L3.z;
+        // flat page with the shadow of the flipped part and a contact darkening at the crease
+        vec2 q_l2 = normalize(q_L3.xy + 1e-6) ;
+        vec2 q_qs = q_q + q_l2 * (2.0 * q_R) * (length(q_L3.xy) / q_L3.z);
+        float q_ds = dot(q_qs - q_F, q_n);
+        vec2 q_pS = q_qs + q_n * (q_PI * q_R - 2.0 * q_ds);
+        float q_sh = pt_tex(q_pS).a * pt_cov(q_pS) * step(q_ds, 0.0);
+        float q_ao = 1.0 - 0.35 * exp(q_d / (0.6 * q_R));
+        vec4 q_D = pt_tex(q_q) * pt_cov(q_q);
+        q_D.rgb *= (1.0 - 0.45 * q_sh) * q_ao;
+        if (q_mode == 1) q_D = vec4(0.0);
+        if (q_mode == 2) q_A = vec4(0.0);
+        q_o += (q_A + q_D * (1.0 - q_A.a)) * q_wFlat;
+    }
+    // curl (0 < d < R): back half of the cylinder over the front half
+    float q_wCurl = (1.0 - q_wFlat) * cc_aa((q_d - q_R) * q_z);
+    if (q_wCurl > 0.0) {
+        float q_as = asin(clamp(q_d / q_R, 0.0, 1.0));
+        float q_phB = q_PI - q_as; float q_phC = q_as;
+        vec2 q_pB = q_q + q_n * (q_R * q_phB - q_d);
+        vec2 q_pC = q_q + q_n * (q_R * q_phC - q_d);
+        vec3 q_nB = vec3(q_n * sin(q_phB), -cos(q_phB));
+        vec3 q_nC = vec3(-q_n * sin(q_phC), cos(q_phC));
+        float q_sB = (0.35 + 0.65 * max(dot(q_nB, q_L3), 0.0) / q_L3.z) + 0.35 * pow(max(dot(q_nB, q_H), 0.0), 40.0);
+        float q_sC = (0.35 + 0.65 * max(dot(q_nC, q_L3), 0.0) / q_L3.z) + 0.20 * pow(max(dot(q_nC, q_H), 0.0), 40.0);
+        vec4 q_fB = pt_tex(q_pB);
+        vec4 q_B = pt_back(q_pB, q_pB - 2.0 * q_n * dot(q_pB - q_F, q_n), q_fB) * pt_cov(q_pB);
+        vec4 q_C = pt_tex(q_pC) * pt_cov(q_pC);
+        q_B.rgb *= q_sB; q_C.rgb *= q_sC;
+        if (q_mode == 1) q_C = vec4(0.0);
+        if (q_mode == 2) q_B = vec4(0.0);
+        q_o += (q_B + q_C * (1.0 - q_B.a)) * q_wCurl;
+    }
+    return q_o;
 }
 """
 
+# ---------------------------------------------------------------- Power Pin
+POWER = r"""
+// Homography H mapping the unit square to the quad (p0 p1 p2 p3 = TL TR BR BL); returns the inverse applied to q.
+vec2 pp_hinv(vec2 q_q, vec2 q_p0, vec2 q_p1, vec2 q_p2, vec2 q_p3, out float q_ok) {
+    vec2 q_s = q_p0 - q_p1 + q_p2 - q_p3;
+    vec2 q_d1 = q_p1 - q_p2; vec2 q_d2 = q_p3 - q_p2;
+    float q_den = q_d1.x * q_d2.y - q_d2.x * q_d1.y;
+    float q_g = abs(q_den) > 1e-9 ? (q_s.x * q_d2.y - q_d2.x * q_s.y) / q_den : 0.0;
+    float q_h = abs(q_den) > 1e-9 ? (q_d1.x * q_s.y - q_s.x * q_d1.y) / q_den : 0.0;
+    mat3 q_M = mat3(q_p1.x - q_p0.x + q_g * q_p1.x, q_p1.y - q_p0.y + q_g * q_p1.y, q_g,
+                    q_p3.x - q_p0.x + q_h * q_p3.x, q_p3.y - q_p0.y + q_h * q_p3.y, q_h,
+                    q_p0.x, q_p0.y, 1.0);
+    vec3 q_r = inverse(q_M) * vec3(q_q, 1.0);
+    q_ok = q_r.z > 0.0 ? 1.0 : 0.0;
+    return q_r.xy / q_r.z;
+}
+// Inverse of the bilinear patch (closed form).
+vec2 pp_binv(vec2 q_q, vec2 q_p0, vec2 q_p1, vec2 q_p2, vec2 q_p3) {
+    vec2 q_e = q_p1 - q_p0; vec2 q_f = q_p3 - q_p0; vec2 q_g = q_p0 - q_p1 + q_p2 - q_p3; vec2 q_h = q_q - q_p0;
+    float q_k2 = q_g.x * q_f.y - q_g.y * q_f.x;
+    float q_k1 = q_e.x * q_f.y - q_e.y * q_f.x + q_h.x * q_g.y - q_h.y * q_g.x;
+    float q_k0 = q_h.x * q_e.y - q_h.y * q_e.x;
+    float q_v;
+    if (abs(q_k2) < 1e-6) q_v = -q_k0 / q_k1;
+    else {
+        float q_w = q_k1 * q_k1 - 4.0 * q_k0 * q_k2;
+        q_w = sqrt(max(q_w, 0.0));
+        float q_v1 = (-q_k1 - q_w) / (2.0 * q_k2); float q_v2 = (-q_k1 + q_w) / (2.0 * q_k2);
+        q_v = abs(q_v1 - 0.5) < abs(q_v2 - 0.5) ? q_v1 : q_v2;
+    }
+    vec2 q_den = q_e + q_g * q_v;
+    float q_u = abs(q_den.x) > abs(q_den.y) ? (q_h.x - q_f.x * q_v) / q_den.x : (q_h.y - q_f.y * q_v) / q_den.y;
+    return vec2(q_u, q_v);
+}
+vec4 aurea_main(vec2 uv) {
+    vec2 q_q = cc_lp(uv);
+    vec2 q_p0 = cc_lp(topLeft); vec2 q_p1 = cc_lp(topRight); vec2 q_p2 = cc_lp(bottomRight); vec2 q_p3 = cc_lp(bottomLeft);
+    float q_ok;
+    vec2 q_h = pp_hinv(q_q, q_p0, q_p1, q_p2, q_p3, q_ok);
+    vec2 q_b = pp_binv(q_q, q_p0, q_p1, q_p2, q_p3);
+    vec2 q_luv = mix(q_b, q_h, clamp(perspective * 0.01, 0.0, 1.0));
+    vec4 q_c = q_warp(aurea_source, aurea_uv_from_layer(q_luv));
+    return q_c * cc_cover(q_luv) * q_ok;
+}
+"""
+
+# ---------------------------------------------------------------- Ripple Pulse
+RIPPLE = r"""
+float rp_h(float q_r, float q_lam, float q_T) {
+    float q_ph = 6.2831853 * (q_r / q_lam - aurea.time.x / q_T);
+    float q_env = exp(-q_r / (q_lam * 6.0)) * (1.0 - exp(-q_r / (q_lam * 0.35)));
+    return sin(q_ph) * q_env;
+}
+vec4 aurea_main(vec2 uv) {
+    vec2 q_q = cc_lp(uv); vec2 q_c = cc_lp(center);
+    vec2 q_d = q_q - q_c; float q_r = length(q_d);
+    float q_T = max(timeSpan, 0.05);
+    float q_lam = 0.09 * min(aurea.layer.x, aurea.layer.y);
+    float q_A = amplitude * 0.3 * clamp(pulseLevel * 0.02, 0.0, 2.0);
+    float q_e = 0.25;
+    float q_dh = (rp_h(q_r + q_e, q_lam, q_T) - rp_h(max(q_r - q_e, 0.0), q_lam, q_T)) / (q_r + q_e - max(q_r - q_e, 0.0));
+    vec2 q_dir = q_r > 1e-4 ? q_d / q_r : vec2(0.0);
+    vec2 q_src = q_q - q_dir * q_A * q_dh * q_lam * 0.5;
+    vec2 q_luv = q_src / aurea.layer.xy;
+    vec4 q_col = q_warp(aurea_source, aurea_uv_from_layer(q_luv)) * cc_cover(q_luv);
+    if (renderBumpMap > 0.5) {
+        float q_h = 0.5 + 0.5 * rp_h(q_r, q_lam, q_T) * clamp(q_A / 3.0, 0.0, 1.0);
+        float q_a = texture(aurea_source, uv).a;
+        return vec4(vec3(q_h) * q_a, q_a);
+    }
+    return q_col;
+}
+"""
+
+# ---------------------------------------------------------------- Slant
 SLANT = r"""
 vec4 aurea_main(vec2 uv) {
-    vec2 lp = aurea_layer_uv(uv) * aurea.layer.xy;
-    float y0 = floorLevel / 100.0 * aurea.layer.y;
-    float hs = max(height / 100.0, 0.01);
-    float sy = y0 + (lp.y - y0) / hs;
-    float shear = slant / 100.0;
-    float sx = lp.x - (y0 - sy) * shear;
-    if (stretching > 0.5) {
-        float k = 1.0 + abs(shear) * aurea.layer.y / max(aurea.layer.x, 1.0);
-        float cx = aurea.layer.x * 0.5 + (y0 - aurea.layer.y * 0.5) * shear;
-        sx = cx + (lp.x - cx) * k - (y0 - sy) * shear * k;
-    }
-    vec2 suv = aurea_uv_from_layer(vec2(sx, sy) / aurea.layer.xy);
-    return cc_tex(suv) * cc_inlayer(suv);
+    vec2 q_q = cc_lp(uv);
+    float q_fy = floorLevel * 0.01 * aurea.layer.y;
+    float q_hs = max(height * 0.01, 0.01);
+    float q_s = slant * 0.01;
+    float q_up = (q_fy - q_q.y);
+    float q_k = stretching > 0.5 ? 1.0 / sqrt(1.0 + q_s * q_s) : 1.0;
+    float q_hsrc = q_up / (q_hs * q_k);
+    vec2 q_src = vec2(q_q.x - q_s * q_up, q_fy - q_hsrc);
+    vec2 q_luv = q_src / aurea.layer.xy;
+    return q_warp(aurea_source, aurea_uv_from_layer(q_luv)) * cc_cover(q_luv);
 }
 """
 
+# ---------------------------------------------------------------- Smear
 SMEAR = r"""
+vec2 sm_v(vec2 q_x, vec2 q_c, vec2 q_drag, float q_R) {
+    vec2 q_d = (q_x - q_c) / q_R;
+    return q_drag * exp(-dot(q_d, q_d));
+}
 vec4 aurea_main(vec2 uv) {
-    vec2 P = cc_px(uv);
-    vec2 A = cc_px(fromPoint);
-    vec2 delta = (cc_px(toPoint) - A) * (reach / 100.0);
-    float r = max(radius, 1.0);
-    vec2 s = P;
-    for (int i = 0; i < 6; ++i) {
-        vec2 q = s - A;
-        float w = exp(-dot(q, q) / (r * r));
-        s = P - delta * w;
+    vec2 q_p = cc_lp(uv);
+    vec2 q_f = cc_lp(fromPoint); vec2 q_to = cc_lp(toPoint);
+    vec2 q_drag = (q_to - q_f) * reach * 0.01;
+    float q_R = max(radius, 1.0);
+    // the brush moves from From to To over t = 0..1 and carries the pixels under it (a smooth flow, so the
+    // mapping is a diffeomorphism and never folds); integrate it backwards from t = 1 with RK2
+    vec2 q_x = q_p;
+    const int q_N = 40;
+    float q_dt = 1.0 / float(q_N);
+    for (int q_i = 0; q_i < q_N; ++q_i) {
+        float q_t = 1.0 - float(q_i) * q_dt;
+        vec2 q_k1 = sm_v(q_x, q_f + q_drag * q_t, q_drag, q_R);
+        vec2 q_xm = q_x - 0.5 * q_dt * q_k1;
+        vec2 q_k2 = sm_v(q_xm, q_f + q_drag * (q_t - 0.5 * q_dt), q_drag, q_R);
+        q_x -= q_dt * q_k2;
     }
-    return cc_tex(cc_uv(s));
+    vec2 q_luv = q_x / aurea.layer.xy;
+    return q_warp(aurea_source, aurea_uv_from_layer(q_luv)) * cc_cover(q_luv);
 }
 """
 
+# ---------------------------------------------------------------- Split / Split 2
 SPLIT = r"""
 vec4 aurea_main(vec2 uv) {
-    vec2 P = cc_px(uv);
-    vec2 A = cc_px(pointA);
-    vec2 Bp = cc_px(pointB);
-    vec2 ax = Bp - A;
-    float L = max(length(ax), 1.0);
-    vec2 a = ax / L;
-    vec2 n = vec2(-a.y, a.x);
-    float t = dot(P - A, a) / L;
-    float s = dot(P - A, n);
-    float shape = (t > 0.0 && t < 1.0) ? sin(AUREA_PI * t) : 0.0;
-    float h = (s < 0.0 ? SPLIT_LEFT : SPLIT_RIGHT) * 0.5 * shape;
-    if (abs(s) < h) return vec4(0.0);
-    vec2 suv = cc_uv(P - n * sign(s) * h);
-    return cc_tex(suv) * cc_inlayer(suv);
+    vec2 q_q = cc_lp(uv);
+    vec2 q_A = cc_lp(pointA); vec2 q_B = cc_lp(pointB);
+    float q_L = max(length(q_B - q_A), 1.0);
+    vec2 q_a = (q_B - q_A) / q_L; vec2 q_n = vec2(-q_a.y, q_a.x);
+    float q_t = dot(q_q - q_A, q_a) / q_L; float q_v = dot(q_q - q_A, q_n);
+    float q_e = sqrt(max(1.0 - (2.0 * q_t - 1.0) * (2.0 * q_t - 1.0), 0.0));
+    float q_h = 0.5 * (q_v >= 0.0 ? SPLIT_POS : SPLIT_NEG) * q_e;
+    float q_W = q_L * 0.5;
+    float q_av = abs(q_v);
+    float q_vs = sign(q_v) * max(q_av - q_h * exp(-max(q_av - q_h, 0.0) / q_W), 0.0);
+    vec2 q_src = q_A + q_a * (q_t * q_L) + q_n * q_vs;
+    vec2 q_luv = q_src / aurea.layer.xy;
+    vec4 q_c = q_warp(aurea_source, aurea_uv_from_layer(q_luv)) * cc_cover(q_luv);
+    return q_c * cc_aa((q_h - q_av) * aurea.layer.z);
 }
 """
 
-TILER = r"""
+
+def tiler():
+    g = G()
+    glsl, ins = blur_pyramid(g, "tp", "aurea_source", 1.0, 7)
+    body = glsl + r"""
 vec4 aurea_main(vec2 uv) {
-    vec2 P = aurea_layer_uv(uv) * aurea.layer.xy;
-    vec2 Cl = aurea_layer_uv(center) * aurea.layer.xy;
-    float sc = max(scale / 100.0, 0.01);
-    vec2 q = (P - Cl) / sc + Cl;
-    vec2 l = fract(q / aurea.layer.xy);
-    vec4 tiled = cc_tex(aurea_uv_from_layer(l));
-    vec4 orig = cc_tex(uv);
-    return mix(tiled * cc_inlayer(uv), orig, blendWithOriginal / 100.0);
+    vec2 q_q = cc_lp(uv); vec2 q_c = cc_lp(center);
+    float q_s = max(scale * 0.01, 0.01);
+    vec2 q_src = (q_q - q_c) / q_s + q_c;
+    vec2 q_l = mod(q_src, aurea.layer.xy);
+    q_l = clamp(q_l, vec2(0.5), aurea.layer.xy - 0.5);
+    float q_sig = max(0.5 / q_s - 0.45, 0.0);
+    vec4 q_t = tp_var(aurea_uv_from_layer(q_l / aurea.layer.xy), q_sig);
+    vec4 q_o = texture(aurea_source, uv);
+    return mix(q_t, q_o, clamp(blendWithOriginal * 0.01, 0.0, 1.0));
 }
 """
+    return fx("tiler", "CC Tiler", "Distort",
+              "Repeats a scaled copy of the layer as tiles around a centre. Minified tiles are read from a gaussian "
+              "pyramid matched to the scale (no shimmering or moire at small sizes), and the tile seams sample "
+              "exactly at the layer edge.",
+              [F("scale", "Scale", 50, 1, 100), PT("center", "Center"), F("blendWithOriginal", "Blend w. Original", 0, 0, 100)],
+              g.final(body, ins))
 
-blob_params, blob_passes = bump.make("blobbylize")
+
+def split(two):
+    body = SPLIT.replace("SPLIT_POS", "split1" if two else "split").replace("SPLIT_NEG", "split2" if two else "split")
+    params = [PT("pointA", "Point A", (0.5, 0.2)), PT("pointB", "Point B", (0.5, 0.8))]
+    params += ([F("split1", "Split 1", 60, 0, 2000), F("split2", "Split 2", 30, 0, 2000)] if two
+               else [F("split", "Split", 60, 0, 2000)])
+    return fx("split-2" if two else "split", "CC Split 2" if two else "CC Split", "Distort",
+              ("Splits the layer along a line with an independent opening on each side." if two else
+               "Splits the layer open along a line between two points.")
+              + " The opening is elliptical between the points, the pixels beside it are pushed aside by a monotone "
+              "falloff (never folding), and the gap edge is anti-aliased.",
+              params, single(body))
+
 
 EFFECTS = [
-    dict(slug="bend-it", name="CC Bend It", cat="Distort", margin=400,
-         desc="Bends the layer along an arc defined by a start and an end point.",
-         params=[F("bend", "Bend", 30, -200, 200), PT("startPoint", "Start", (0.5, 0.95)),
-                 PT("endPoint", "End", (0.5, 0.35)),
-                 E("renderPrestart", "Render Prestart", ["None", "Static", "Bend"], 1),
-                 E("distortMode", "Distort", ["Legal", "Extended"])],
-         frag=BEND_IT),
-    dict(slug="bender", name="CC Bender", cat="Distort", margin=300,
-         desc="Bends the layer sideways between a base and a top point (Bend, Marilyn, Sharp, Boxer styles).",
-         params=[F("amount", "Amount", 25, -100, 100), E("style", "Style", ["Bend", "Marilyn", "Sharp", "Boxer"]),
-                 B("adjustToDistance", "Adjust To Distance", True),
-                 PT("topPoint", "Top", (0.5, 0.05)), PT("basePoint", "Base", (0.5, 0.95))],
-         frag=BENDER),
-    dict(slug="blobbylize", name="CC Blobbylize", cat="Distort", margin=40,
-         desc="Turns the layer (or a blob layer) into shiny, liquid-looking blobs with lighting.",
-         params=blob_params, passes=blob_passes),
-    dict(slug="flo-motion", name="CC Flo Motion", cat="Distort", margin=0,
-         desc="Pulls or pushes the image around two knots with a smooth falloff.",
-         params=[PT("knot1", "Knot 1", (0.3, 0.5)), F("amount1", "Amount 1", 50, -100, 100),
-                 PT("knot2", "Knot 2", (0.7, 0.5)), F("amount2", "Amount 2", -30, -100, 100),
-                 B("tileEdges", "Tile Edges", True), F("falloff", "Falloff", 1, 0.05, 4)],
-         frag=FLO_MOTION),
-    dict(slug="griddler", name="CC Griddler", cat="Distort",
-         desc="Cuts the image into a grid of tiles, each scaled and rotated around its own center.",
-         params=[F("horizontalScale", "Horizontal Scale", 100, 1, 400),
-                 F("verticalScale", "Vertical Scale", 100, 1, 400),
-                 F("tileSize", "Tile Size", 10, 1, 100), A("rotation", "Rotation", 0),
-                 B("cutTiles", "Cut Tiles", False)],
-         frag=GRIDDLER),
-    dict(slug="lens", name="CC Lens", cat="Distort",
-         desc="Spherical lens distortion inside a circle, with positive (bulge) or negative convergence.",
-         params=[PT("center", "Center"), F("size", "Size", 100, 0, 500),
-                 F("convergence", "Convergence", 50, -100, 100)],
-         frag=LENS),
-    dict(slug="page-turn", name="CC Page Turn", cat="Distort", margin=300,
-         desc="Curls the layer like a turning page around a fold line, with a back page and paper colour.",
-         params=[PT("foldPosition", "Fold Position", (0.62, 0.55)), A("foldDirection", "Fold Direction", 135),
-                 F("foldRadius", "Fold Radius", 60, 1, 500), A("lightDirection", "Light Direction", -45),
-                 E("renderMode", "Render", ["Front & Back Page", "Back Page", "Front Page"]),
-                 LI("backPage", "Back Page"), F("backOpacity", "Back Opacity", 90, 0, 100),
-                 C("paperColor", "Paper Color", "#F2F0EA")],
-         frag=PAGE_TURN),
-    dict(slug="power-pin", name="CC Power Pin", cat="Distort", margin=1024,
-         desc="Pins the four corners of the layer anywhere, with perspective-correct mapping.",
-         params=[PT("topLeft", "Top Left", (0.0, 0.0)), PT("topRight", "Top Right", (1.0, 0.0)),
-                 PT("bottomLeft", "Bottom Left", (0.0, 1.0)), PT("bottomRight", "Bottom Right", (1.0, 1.0)),
-                 F("perspective", "Perspective", 100, 0, 100)],
-         frag=POWER_PIN),
-    dict(slug="ripple-pulse", name="CC Ripple Pulse", cat="Distort",
-         desc="Ripples that travel out from a center; animate Pulse Level to drive them.",
-         params=[PT("center", "Center"), F("pulseLevel", "Pulse Level", 50, 0, 100),
-                 F("timeSpan", "Time Span (sec)", 1, 0.05, 10), F("amplitude", "Amplitude", 10, 0, 100)],
-         frag=RIPPLE_PULSE),
-    dict(slug="slant", name="CC Slant", cat="Distort", margin=400,
-         desc="Slants (shears) the layer above a floor line, with height scaling.",
-         params=[F("slant", "Slant", 20, -100, 100), B("stretching", "Stretching", False),
-                 F("height", "Height", 100, 1, 400), F("floorLevel", "Floor", 100, -100, 200)],
-         frag=SLANT),
-    dict(slug="smear", name="CC Smear", cat="Distort",
-         desc="Smears the pixels around one point towards another, like dragging wet paint.",
-         params=[PT("fromPoint", "From", (0.4, 0.5)), PT("toPoint", "To", (0.6, 0.5)),
-                 F("reach", "Reach", 100, 0, 200), F("radius", "Radius", 80, 1, 1000)],
-         frag=SMEAR),
-    dict(slug="split", name="CC Split", cat="Distort",
-         desc="Splits the layer open along a line between two points.",
-         params=[PT("pointA", "Point A", (0.5, 0.2)), PT("pointB", "Point B", (0.5, 0.8)),
-                 F("split", "Split", 60, 0, 2000)],
-         frag=SPLIT.replace("SPLIT_LEFT", "split").replace("SPLIT_RIGHT", "split")),
-    dict(slug="split-2", name="CC Split 2", cat="Distort",
-         desc="Splits the layer along a line with independent opening on each side.",
-         params=[PT("pointA", "Point A", (0.5, 0.2)), PT("pointB", "Point B", (0.5, 0.8)),
-                 F("split1", "Split 1", 60, 0, 2000), F("split2", "Split 2", 30, 0, 2000)],
-         frag=SPLIT.replace("SPLIT_LEFT", "split1").replace("SPLIT_RIGHT", "split2")),
-    dict(slug="tiler", name="CC Tiler", cat="Distort",
-         desc="Repeats a scaled copy of the layer as tiles around a center.",
-         params=[F("scale", "Scale", 50, 1, 100), PT("center", "Center"),
-                 F("blendWithOriginal", "Blend w. Original", 0, 0, 100)],
-         frag=TILER),
+    fx("bend-it", "CC Bend It", "Distort",
+       "Bends the layer along an exact circular arc from the start to the end point (polar inverse around the centre "
+       "of curvature), with rigid continuation past the end point and None / Static / Bend handling before the "
+       "start. Legal limits the bend to half a turn.",
+       [F("bend", "Bend", 30, -400, 400), PT("startPoint", "Start", (0.5, 0.95)), PT("endPoint", "End", (0.5, 0.35)),
+        E("renderPrestart", "Render Prestart", ["None", "Static", "Bend"], 1),
+        E("distortMode", "Distort", ["Legal", "Extended"])],
+       single(BEND_IT), margin=600),
+    bender(),
+    blobbylize(),
+    fx("flo-motion", "CC Flo Motion", "Distort",
+       "Pulls (positive) or pushes (negative) the image around two knots with a smooth, monotone falloff. Tile Edges "
+       "mirrors the layer so the warp never shows its border.",
+       [PT("knot1", "Knot 1", (0.3, 0.5)), F("amount1", "Amount 1", 50, -100, 400),
+        PT("knot2", "Knot 2", (0.7, 0.5)), F("amount2", "Amount 2", -30, -100, 400),
+        B("tileEdges", "Tile Edges", True), F("falloff", "Falloff", 1, 0.05, 4)],
+       single(FLO)),
+    fx("griddler", "CC Griddler", "Distort",
+       "Cuts the image into a grid of tiles, each scaled and rotated around its own centre. Each tile is resampled "
+       "with its analytic footprint (no seams from screen derivatives), and with Cut Tiles each piece has "
+       "anti-aliased edges.",
+       [F("horizontalScale", "Horizontal Scale", 100, 1, 400), F("verticalScale", "Vertical Scale", 100, 1, 400),
+        F("tileSize", "Tile Size", 10, 1, 100), A("rotation", "Rotation", 0), B("cutTiles", "Cut Tiles", False)],
+       single(GRIDDLER)),
+    fx("lens", "CC Lens", "Distort",
+       "Spherical lens inside a circle: positive convergence is a ball lens (strong magnification at the centre, the "
+       "rest of the image compressed towards the rim), negative pinches. Resampled anisotropically at the rim, "
+       "anti-aliased circle edge.",
+       [PT("center", "Center"), F("size", "Size", 100, 0, 500), F("convergence", "Convergence", 50, -100, 100)],
+       single(LENS)),
+    fx("page-turn", "CC Page Turn", "Distort",
+       "Curls the layer like a turning page around a cylinder of the Fold Radius: the flipped back, the back and "
+       "front of the curl and the flat page are resolved exactly and composited front to back with anti-aliased "
+       "edges, cylinder shading, a specular sheen and a contact shadow. The back shows a back page layer or the "
+       "paper colour, with the front showing through by Back Opacity.",
+       [PT("foldPosition", "Fold Position", (0.74, 0.66)), A("foldDirection", "Fold Direction", 135),
+        F("foldRadius", "Fold Radius", 60, 1, 500), A("lightDirection", "Light Direction", -45),
+        E("renderMode", "Render", ["Front & Back Page", "Back Page", "Front Page"]),
+        LI("backPage", "Back Page"), F("backOpacity", "Back Opacity", 90, 0, 100),
+        C("paperColor", "Paper Color", "#F2F0EA")],
+       single(PAGE), margin=600),
+    fx("power-pin", "CC Power Pin", "Distort",
+       "Pins the four corners anywhere: exact inverse homography (Perspective 100) or inverse bilinear patch "
+       "(Perspective 0), resampled anisotropically so receding areas stay clean, with anti-aliased edges.",
+       [PT("topLeft", "Top Left", (0.0, 0.0)), PT("topRight", "Top Right", (1.0, 0.0)),
+        PT("bottomLeft", "Bottom Left", (0.0, 1.0)), PT("bottomRight", "Bottom Right", (1.0, 1.0)),
+        F("perspective", "Perspective", 100, 0, 100)],
+       single(POWER), margin=2048),
+    fx("ripple-pulse", "CC Ripple Pulse", "Distort",
+       "Ripples travelling out from a centre (period = Time Span). The displacement is the analytic slope of a damped "
+       "wave train, so the refraction is smooth at any amplitude. Render Bump Map shows the height field.",
+       [PT("center", "Center"), F("pulseLevel", "Pulse Level", 50, 0, 100), F("timeSpan", "Time Span (sec)", 1, 0.05, 10),
+        F("amplitude", "Amplitude", 10, 0, 100), B("renderBumpMap", "Render Bump Map", False)],
+       single(RIPPLE)),
+    fx("slant", "CC Slant", "Distort",
+       "Slants (shears) the layer above a floor line and scales its height; Stretching keeps the slanted length. "
+       "Exact affine inverse with anti-aliased edges.",
+       [F("slant", "Slant", 20, -100, 100), B("stretching", "Stretching", False), F("height", "Height", 100, 1, 400),
+        F("floorLevel", "Floor", 100, -100, 200)],
+       single(SLANT), margin=800),
+    fx("smear", "CC Smear", "Distort",
+       "Drags the pixels around one point towards another like wet paint. The gaussian displacement is inverted by "
+       "a damped fixed-point solve, so the smear stretches smoothly and never tears or folds.",
+       [PT("fromPoint", "From", (0.4, 0.5)), PT("toPoint", "To", (0.6, 0.5)), F("reach", "Reach", 100, 0, 200),
+        F("radius", "Radius", 80, 1, 1000)],
+       single(SMEAR)),
+    split(False), split(True),
+    tiler(),
 ]
