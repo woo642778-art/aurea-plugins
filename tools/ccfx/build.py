@@ -46,6 +46,14 @@ SUITES = {
                    "scratch. Not affiliated with or endorsed by Boris FX."),
         notice_pt=("Equivalente independente do filtro \"{orig}\" do Boris FX Continuum para o AUREA, escrito do "
                    "zero. Sem vinculo com a Boris FX.")),
+    "sapphire": dict(
+        modules=["sx_light", "sx_style", "sx_distort", "sx_render"],
+        id_prefix="community.sxfx.", out="sapphire", cat_prefix="SX ", bundle="sx-all.zip",
+        author="aurea-plugins (independent implementation)",
+        notice_en=("Independent counterpart of the Boris FX Sapphire effect \"{orig}\" for AUREA, written from "
+                   "scratch. Not affiliated with or endorsed by Boris FX."),
+        notice_pt=("Equivalente independente do efeito \"{orig}\" do Boris FX Sapphire para o AUREA, escrito do "
+                   "zero. Sem vinculo com a Boris FX.")),
 }
 SUITE = SUITES["cycore"]
 
