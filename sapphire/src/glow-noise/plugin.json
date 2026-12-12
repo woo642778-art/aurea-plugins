@@ -1,15 +1,15 @@
 {
   "aureaPlugin": 3,
   "id": "community.sxfx.glow-noise",
-  "version": "1.0.0",
+  "version": "2.0.0",
   "author": "aurea-plugins (independent implementation)",
   "name": {
     "en": "SX Glow Noise",
     "pt-BR": "SX Glow Noise"
   },
   "description": {
-    "en": "Glow modulated by drifting fractal noise for a smoky, flickering bloom. Independent counterpart of the Boris FX Sapphire effect \"S_GlowNoise\" for AUREA, written from scratch. Not affiliated with or endorsed by Boris FX.",
-    "pt-BR": "Glow modulated by drifting fractal noise for a smoky, flickering bloom. Equivalente independente do efeito \"S_GlowNoise\" do Boris FX Sapphire para o AUREA, escrito do zero. Sem vinculo com a Boris FX."
+    "en": "Smoky glow: the pyramid glow is displaced and modulated by a drifting fractal noise with adjustable detail, so the bloom breaks up like light through haze. Independent counterpart of the Boris FX Sapphire effect \"S_GlowNoise\" for AUREA, written from scratch. Not affiliated with or endorsed by Boris FX.",
+    "pt-BR": "Smoky glow: the pyramid glow is displaced and modulated by a drifting fractal noise with adjustable detail, so the bloom breaks up like light through haze. Equivalente independente do efeito \"S_GlowNoise\" do Boris FX Sapphire para o AUREA, escrito do zero. Sem vinculo com a Boris FX."
   },
   "category": "SX Lighting",
   "kind": "shader",
@@ -18,7 +18,7 @@
       "id": "brightness",
       "type": "float",
       "label": "Brightness",
-      "default": 1.0,
+      "default": 2.0,
       "min": 0,
       "max": 10
     },
@@ -26,23 +26,39 @@
       "id": "width",
       "type": "float",
       "label": "Width",
-      "default": 30,
-      "min": 0,
+      "default": 50,
+      "min": 1,
       "max": 1000
-    },
-    {
-      "id": "widthX",
-      "type": "float",
-      "label": "Width X/Y Bias",
-      "default": 0,
-      "min": -2,
-      "max": 2
     },
     {
       "id": "threshold",
       "type": "float",
       "label": "Threshold",
       "default": 0.6,
+      "min": 0,
+      "max": 1.5
+    },
+    {
+      "id": "softness",
+      "type": "float",
+      "label": "Threshold Softness",
+      "default": 0.3,
+      "min": 0,
+      "max": 1
+    },
+    {
+      "id": "falloff",
+      "type": "float",
+      "label": "Long Falloff",
+      "default": 0.4,
+      "min": 0,
+      "max": 1
+    },
+    {
+      "id": "srcColor",
+      "type": "float",
+      "label": "Source Color",
+      "default": 1.0,
       "min": 0,
       "max": 1
     },
@@ -56,7 +72,7 @@
       "id": "noiseScale",
       "type": "float",
       "label": "Noise Scale",
-      "default": 50,
+      "default": 60,
       "min": 1,
       "max": 1000
     },
@@ -77,12 +93,12 @@
       "max": 1
     },
     {
-      "id": "srcColor",
+      "id": "noiseDetail",
       "type": "float",
-      "label": "Source Color",
-      "default": 1,
-      "min": 0,
-      "max": 1
+      "label": "Noise Detail",
+      "default": 5,
+      "min": 1,
+      "max": 8
     },
     {
       "id": "combine",
@@ -92,7 +108,7 @@
         "Add",
         "Screen",
         "Lighten",
-        "Glow Only"
+        "Effect Only"
       ],
       "default": 0
     }
@@ -100,46 +116,149 @@
   "passes": [
     {
       "shader": "pass1.frag",
-      "target": "br",
-      "scale": 0.25
+      "target": "bme",
+      "scale": 0.5
     },
     {
       "shader": "pass2.frag",
-      "target": "bh",
-      "scale": 0.25,
+      "target": "bmh1",
+      "scale": 0.5,
       "inputs": {
-        "br": "br"
+        "bme": "bme"
       }
     },
     {
       "shader": "pass3.frag",
-      "target": "bv",
-      "scale": 0.25,
+      "target": "bmv1",
+      "scale": 0.5,
       "inputs": {
-        "bh": "bh"
+        "bmh1": "bmh1"
       }
     },
     {
       "shader": "pass4.frag",
-      "target": "wh",
-      "scale": 0.125,
+      "target": "bmh2",
+      "scale": 0.25,
       "inputs": {
-        "bv": "bv"
+        "bmv1": "bmv1"
       }
     },
     {
       "shader": "pass5.frag",
-      "target": "wv",
-      "scale": 0.125,
+      "target": "bmv2",
+      "scale": 0.25,
       "inputs": {
-        "wh": "wh"
+        "bmh2": "bmh2"
       }
     },
     {
       "shader": "pass6.frag",
+      "target": "bmh3",
+      "scale": 0.125,
       "inputs": {
-        "bv": "bv",
-        "wv": "wv"
+        "bmv2": "bmv2"
+      }
+    },
+    {
+      "shader": "pass7.frag",
+      "target": "bmv3",
+      "scale": 0.125,
+      "inputs": {
+        "bmh3": "bmh3"
+      }
+    },
+    {
+      "shader": "pass8.frag",
+      "target": "bmh4",
+      "scale": 0.125,
+      "inputs": {
+        "bmv3": "bmv3"
+      }
+    },
+    {
+      "shader": "pass9.frag",
+      "target": "bmv4",
+      "scale": 0.125,
+      "inputs": {
+        "bmh4": "bmh4"
+      }
+    },
+    {
+      "shader": "pass10.frag",
+      "target": "bmh5",
+      "scale": 0.125,
+      "inputs": {
+        "bmv4": "bmv4"
+      }
+    },
+    {
+      "shader": "pass11.frag",
+      "target": "bmv5",
+      "scale": 0.125,
+      "inputs": {
+        "bmh5": "bmh5"
+      }
+    },
+    {
+      "shader": "pass12.frag",
+      "target": "bmh6",
+      "scale": 0.125,
+      "inputs": {
+        "bmv5": "bmv5"
+      }
+    },
+    {
+      "shader": "pass13.frag",
+      "target": "bmv6",
+      "scale": 0.125,
+      "inputs": {
+        "bmh6": "bmh6"
+      }
+    },
+    {
+      "shader": "pass14.frag",
+      "target": "bmh7",
+      "scale": 0.125,
+      "inputs": {
+        "bmv6": "bmv6"
+      }
+    },
+    {
+      "shader": "pass15.frag",
+      "target": "bmv7",
+      "scale": 0.125,
+      "inputs": {
+        "bmh7": "bmh7"
+      }
+    },
+    {
+      "shader": "pass16.frag",
+      "target": "bmh8",
+      "scale": 0.125,
+      "inputs": {
+        "bmv7": "bmv7"
+      }
+    },
+    {
+      "shader": "pass17.frag",
+      "target": "bmv8",
+      "scale": 0.125,
+      "inputs": {
+        "bmh8": "bmh8"
+      }
+    },
+    {
+      "shader": "pass18.frag",
+      "inputs": {
+        "bme": "bme",
+        "bmv1": "bmv1",
+        "bmv2": "bmv2",
+        "bmv3": "bmv3",
+        "bmv4": "bmv4",
+        "bmv5": "bmv5",
+        "bmv6": "bmv6",
+        "bmv7": "bmv7",
+        "bmv8": "bmv8"
       }
     }
   ],

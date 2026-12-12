@@ -1,34 +1,50 @@
 {
   "aureaPlugin": 3,
   "id": "community.sxfx.glint-rainbow",
-  "version": "1.0.0",
+  "version": "2.0.0",
   "author": "aurea-plugins (independent implementation)",
   "name": {
     "en": "SX Glint Rainbow",
     "pt-BR": "SX Glint Rainbow"
   },
   "description": {
-    "en": "Star glints whose rays run through the spectrum. Independent counterpart of the Boris FX Sapphire effect \"S_GlintRainbow\" for AUREA, written from scratch. Not affiliated with or endorsed by Boris FX.",
-    "pt-BR": "Star glints whose rays run through the spectrum. Equivalente independente do efeito \"S_GlintRainbow\" do Boris FX Sapphire para o AUREA, escrito do zero. Sem vinculo com a Boris FX."
+    "en": "Star glints whose rays run through the spectrum along their length: a complex exponential is carried through the exact two-pass ray kernel, so the colour bands stay smooth at any length. 2 to 14 rays, rotation, falloff, random length, center glow and twinkle. Independent counterpart of the Boris FX Sapphire effect \"S_GlintRainbow\" for AUREA, written from scratch. Not affiliated with or endorsed by Boris FX.",
+    "pt-BR": "Star glints whose rays run through the spectrum along their length: a complex exponential is carried through the exact two-pass ray kernel, so the colour bands stay smooth at any length. 2 to 14 rays, rotation, falloff, random length, center glow and twinkle. Equivalente independente do efeito \"S_GlintRainbow\" do Boris FX Sapphire para o AUREA, escrito do zero. Sem vinculo com a Boris FX."
   },
   "category": "SX Lighting",
   "kind": "shader",
   "params": [
+    {
+      "id": "brightness",
+      "type": "float",
+      "label": "Brightness",
+      "default": 1.0,
+      "min": 0,
+      "max": 10
+    },
+    {
+      "id": "glintSize",
+      "type": "float",
+      "label": "Glint Size",
+      "default": 220,
+      "min": 2,
+      "max": 3000
+    },
     {
       "id": "threshold",
       "type": "float",
       "label": "Threshold",
       "default": 0.8,
       "min": 0,
-      "max": 1
+      "max": 1.5
     },
     {
-      "id": "rayLength",
+      "id": "softness",
       "type": "float",
-      "label": "Ray Length",
-      "default": 60,
-      "min": 1,
-      "max": 1000
+      "label": "Threshold Softness",
+      "default": 0.2,
+      "min": 0,
+      "max": 1
     },
     {
       "id": "numRays",
@@ -36,7 +52,7 @@
       "label": "Num Rays",
       "default": 6,
       "min": 2,
-      "max": 16
+      "max": 14
     },
     {
       "id": "raysRotate",
@@ -47,34 +63,44 @@
       "max": 360
     },
     {
+      "id": "rotateSpeed",
+      "type": "float",
+      "label": "Rotate Speed (deg/s)",
+      "default": 0,
+      "min": -360,
+      "max": 360
+    },
+    {
       "id": "rayFalloff",
       "type": "float",
       "label": "Ray Falloff",
-      "default": 1.5,
-      "min": 0.1,
-      "max": 8
+      "default": 0.5,
+      "min": 0,
+      "max": 1
     },
     {
       "id": "randomLength",
       "type": "float",
       "label": "Random Length",
-      "default": 0,
+      "default": 0.0,
       "min": 0,
       "max": 1
     },
     {
-      "id": "brightness",
-      "type": "float",
-      "label": "Brightness",
-      "default": 1,
+      "id": "randomSeed",
+      "type": "int",
+      "label": "Random Seed",
+      "default": 0,
       "min": 0,
-      "max": 10
+      "max": 999
     },
     {
-      "id": "rayColor",
-      "type": "color",
-      "label": "Ray Color",
-      "default": "#FFFFFF"
+      "id": "rayBrightness",
+      "type": "float",
+      "label": "Ray Brightness",
+      "default": 3.0,
+      "min": 0,
+      "max": 20
     },
     {
       "id": "centerGlow",
@@ -82,31 +108,77 @@
       "label": "Center Glow",
       "default": 0.5,
       "min": 0,
-      "max": 4
+      "max": 5
     },
     {
-      "id": "rainbowAmount",
+      "id": "centerSize",
       "type": "float",
-      "label": "Rainbow Amount",
-      "default": 1,
+      "label": "Center Size",
+      "default": 0.25,
       "min": 0,
       "max": 1
+    },
+    {
+      "id": "highlightCompress",
+      "type": "float",
+      "label": "Large Highlight Compress",
+      "default": 0.6,
+      "min": 0,
+      "max": 1
+    },
+    {
+      "id": "twinkle",
+      "type": "float",
+      "label": "Twinkle",
+      "default": 0.0,
+      "min": 0,
+      "max": 1
+    },
+    {
+      "id": "twinkleSpeed",
+      "type": "float",
+      "label": "Twinkle Speed",
+      "default": 2.0,
+      "min": 0,
+      "max": 20
     },
     {
       "id": "rainbowFreq",
       "type": "float",
       "label": "Rainbow Frequency",
-      "default": 1,
-      "min": 0.1,
-      "max": 10
+      "default": 1.0,
+      "min": 0,
+      "max": 8
     },
     {
-      "id": "rainbowShift",
+      "id": "rainbowPhase",
       "type": "float",
-      "label": "Rainbow Shift",
-      "default": 0,
+      "label": "Rainbow Phase",
+      "default": 0.0,
       "min": 0,
       "max": 1
+    },
+    {
+      "id": "rainbowSpeed",
+      "type": "float",
+      "label": "Rainbow Speed",
+      "default": 0.0,
+      "min": -5,
+      "max": 5
+    },
+    {
+      "id": "saturation",
+      "type": "float",
+      "label": "Saturation",
+      "default": 1.0,
+      "min": 0,
+      "max": 2
+    },
+    {
+      "id": "glowColor",
+      "type": "color",
+      "label": "Color",
+      "default": "#FFFFFF"
     },
     {
       "id": "combine",
@@ -116,7 +188,7 @@
         "Add",
         "Screen",
         "Lighten",
-        "Glow Only"
+        "Effect Only"
       ],
       "default": 0
     }
@@ -124,22 +196,281 @@
   "passes": [
     {
       "shader": "pass1.frag",
-      "target": "br",
+      "target": "se",
       "scale": 0.5
     },
     {
       "shader": "pass2.frag",
-      "target": "st",
-      "scale": 0.5,
+      "target": "coh",
+      "scale": 0.25,
       "inputs": {
-        "br": "br"
+        "se": "se"
       }
     },
     {
       "shader": "pass3.frag",
+      "target": "cov",
+      "scale": 0.25,
       "inputs": {
-        "st": "st",
-        "br": "br"
+        "coh": "coh"
+      }
+    },
+    {
+      "shader": "pass4.frag",
+      "target": "r0a",
+      "scale": 0.5,
+      "inputs": {
+        "se": "se",
+        "cov": "cov"
+      }
+    },
+    {
+      "shader": "pass5.frag",
+      "target": "r0b",
+      "scale": 0.5,
+      "inputs": {
+        "r0a": "r0a"
+      }
+    },
+    {
+      "shader": "pass6.frag",
+      "target": "r1a",
+      "scale": 0.5,
+      "inputs": {
+        "se": "se",
+        "cov": "cov"
+      }
+    },
+    {
+      "shader": "pass7.frag",
+      "target": "r1b",
+      "scale": 0.5,
+      "inputs": {
+        "r1a": "r1a",
+        "r0b": "r0b"
+      }
+    },
+    {
+      "shader": "pass8.frag",
+      "target": "r2a",
+      "scale": 0.5,
+      "inputs": {
+        "se": "se",
+        "cov": "cov"
+      }
+    },
+    {
+      "shader": "pass9.frag",
+      "target": "r2b",
+      "scale": 0.5,
+      "inputs": {
+        "r2a": "r2a",
+        "r1b": "r1b"
+      }
+    },
+    {
+      "shader": "pass10.frag",
+      "target": "r3a",
+      "scale": 0.5,
+      "inputs": {
+        "se": "se",
+        "cov": "cov"
+      }
+    },
+    {
+      "shader": "pass11.frag",
+      "target": "r3b",
+      "scale": 0.5,
+      "inputs": {
+        "r3a": "r3a",
+        "r2b": "r2b"
+      }
+    },
+    {
+      "shader": "pass12.frag",
+      "target": "r4a",
+      "scale": 0.5,
+      "inputs": {
+        "se": "se",
+        "cov": "cov"
+      }
+    },
+    {
+      "shader": "pass13.frag",
+      "target": "r4b",
+      "scale": 0.5,
+      "inputs": {
+        "r4a": "r4a",
+        "r3b": "r3b"
+      }
+    },
+    {
+      "shader": "pass14.frag",
+      "target": "r5a",
+      "scale": 0.5,
+      "inputs": {
+        "se": "se",
+        "cov": "cov"
+      }
+    },
+    {
+      "shader": "pass15.frag",
+      "target": "r5b",
+      "scale": 0.5,
+      "inputs": {
+        "r5a": "r5a",
+        "r4b": "r4b"
+      }
+    },
+    {
+      "shader": "pass16.frag",
+      "target": "r6a",
+      "scale": 0.5,
+      "inputs": {
+        "se": "se",
+        "cov": "cov"
+      }
+    },
+    {
+      "shader": "pass17.frag",
+      "target": "r6b",
+      "scale": 0.5,
+      "inputs": {
+        "r6a": "r6a",
+        "r5b": "r5b"
+      }
+    },
+    {
+      "shader": "pass18.frag",
+      "target": "r7a",
+      "scale": 0.5,
+      "inputs": {
+        "se": "se",
+        "cov": "cov"
+      }
+    },
+    {
+      "shader": "pass19.frag",
+      "target": "r7b",
+      "scale": 0.5,
+      "inputs": {
+        "r7a": "r7a",
+        "r6b": "r6b"
+      }
+    },
+    {
+      "shader": "pass20.frag",
+      "target": "r8a",
+      "scale": 0.5,
+      "inputs": {
+        "se": "se",
+        "cov": "cov"
+      }
+    },
+    {
+      "shader": "pass21.frag",
+      "target": "r8b",
+      "scale": 0.5,
+      "inputs": {
+        "r8a": "r8a",
+        "r7b": "r7b"
+      }
+    },
+    {
+      "shader": "pass22.frag",
+      "target": "r9a",
+      "scale": 0.5,
+      "inputs": {
+        "se": "se",
+        "cov": "cov"
+      }
+    },
+    {
+      "shader": "pass23.frag",
+      "target": "r9b",
+      "scale": 0.5,
+      "inputs": {
+        "r9a": "r9a",
+        "r8b": "r8b"
+      }
+    },
+    {
+      "shader": "pass24.frag",
+      "target": "r10a",
+      "scale": 0.5,
+      "inputs": {
+        "se": "se",
+        "cov": "cov"
+      }
+    },
+    {
+      "shader": "pass25.frag",
+      "target": "r10b",
+      "scale": 0.5,
+      "inputs": {
+        "r10a": "r10a",
+        "r9b": "r9b"
+      }
+    },
+    {
+      "shader": "pass26.frag",
+      "target": "r11a",
+      "scale": 0.5,
+      "inputs": {
+        "se": "se",
+        "cov": "cov"
+      }
+    },
+    {
+      "shader": "pass27.frag",
+      "target": "r11b",
+      "scale": 0.5,
+      "inputs": {
+        "r11a": "r11a",
+        "r10b": "r10b"
+      }
+    },
+    {
+      "shader": "pass28.frag",
+      "target": "r12a",
+      "scale": 0.5,
+      "inputs": {
+        "se": "se",
+        "cov": "cov"
+      }
+    },
+    {
+      "shader": "pass29.frag",
+      "target": "r12b",
+      "scale": 0.5,
+      "inputs": {
+        "r12a": "r12a",
+        "r11b": "r11b"
+      }
+    },
+    {
+      "shader": "pass30.frag",
+      "target": "r13a",
+      "scale": 0.5,
+      "inputs": {
+        "se": "se",
+        "cov": "cov"
+      }
+    },
+    {
+      "shader": "pass31.frag",
+      "target": "r13b",
+      "scale": 0.5,
+      "inputs": {
+        "r13a": "r13a",
+        "r12b": "r12b"
+      }
+    },
+    {
+      "shader": "pass32.frag",
+      "inputs": {
+        "r13b": "r13b",
+        "cov": "cov"
       }
     }
   ],

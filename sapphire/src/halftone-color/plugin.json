@@ -1,15 +1,15 @@
 {
   "aureaPlugin": 3,
   "id": "community.sxfx.halftone-color",
-  "version": "1.0.0",
+  "version": "2.0.0",
   "author": "aurea-plugins (independent implementation)",
   "name": {
     "en": "SX Halftone Color",
     "pt-BR": "SX Halftone Color"
   },
   "description": {
-    "en": "Four-ink CMYK halftone with per-ink screen angles. Independent counterpart of the Boris FX Sapphire effect \"S_HalftoneColor\" for AUREA, written from scratch. Not affiliated with or endorsed by Boris FX.",
-    "pt-BR": "Four-ink CMYK halftone with per-ink screen angles. Equivalente independente do efeito \"S_HalftoneColor\" do Boris FX Sapphire para o AUREA, escrito do zero. Sem vinculo com a Boris FX."
+    "en": "Four-ink CMYK halftone with an independent screen angle per ink (rosettes), black generation, ink spread and dot softness: each dot takes the prefiltered colour of its cell, neighbouring dots merge correctly and edges are box-filtered. Independent counterpart of the Boris FX Sapphire effect \"S_HalftoneColor\" for AUREA, written from scratch. Not affiliated with or endorsed by Boris FX.",
+    "pt-BR": "Four-ink CMYK halftone with an independent screen angle per ink (rosettes), black generation, ink spread and dot softness: each dot takes the prefiltered colour of its cell, neighbouring dots merge correctly and edges are box-filtered. Equivalente independente do efeito \"S_HalftoneColor\" do Boris FX Sapphire para o AUREA, escrito do zero. Sem vinculo com a Boris FX."
   },
   "category": "SX Stylize",
   "kind": "shader",
@@ -20,13 +20,13 @@
       "label": "Dot Size (px)",
       "default": 7,
       "min": 2,
-      "max": 100
+      "max": 120
     },
     {
       "id": "screenAngle",
       "type": "angle",
-      "label": "Angle",
-      "default": 15,
+      "label": "Rotate All",
+      "default": 0,
       "min": -360,
       "max": 360
     },
@@ -38,9 +38,66 @@
         "Round",
         "Square",
         "Line",
-        "Diamond"
+        "Diamond",
+        "Ellipse"
       ],
       "default": 0
+    },
+    {
+      "id": "dotGain",
+      "type": "float",
+      "label": "Ink Spread",
+      "default": 0.0,
+      "min": -0.5,
+      "max": 0.5
+    },
+    {
+      "id": "dotSoftness",
+      "type": "float",
+      "label": "Dot Softness (px)",
+      "default": 0.0,
+      "min": 0,
+      "max": 20
+    },
+    {
+      "id": "blackGeneration",
+      "type": "float",
+      "label": "Black Generation",
+      "default": 0.7,
+      "min": 0,
+      "max": 1
+    },
+    {
+      "id": "angleC",
+      "type": "angle",
+      "label": "Cyan Angle",
+      "default": 15,
+      "min": -360,
+      "max": 360
+    },
+    {
+      "id": "angleM",
+      "type": "angle",
+      "label": "Magenta Angle",
+      "default": 75,
+      "min": -360,
+      "max": 360
+    },
+    {
+      "id": "angleY",
+      "type": "angle",
+      "label": "Yellow Angle",
+      "default": 0,
+      "min": -360,
+      "max": 360
+    },
+    {
+      "id": "angleK",
+      "type": "angle",
+      "label": "Black Angle",
+      "default": 45,
+      "min": -360,
+      "max": 360
     },
     {
       "id": "colorMode",
@@ -48,7 +105,8 @@
       "label": "Mode",
       "options": [
         "Mono",
-        "CMYK"
+        "CMYK",
+        "Color Dots"
       ],
       "default": 1
     },
@@ -56,7 +114,7 @@
       "id": "inkColor",
       "type": "color",
       "label": "Ink Color (Mono)",
-      "default": "#111111"
+      "default": "#141414"
     },
     {
       "id": "paperColor",
@@ -75,7 +133,23 @@
   ],
   "passes": [
     {
-      "shader": "main.frag"
+      "shader": "pass1.frag",
+      "target": "hbh",
+      "scale": 0.5
+    },
+    {
+      "shader": "pass2.frag",
+      "target": "hbv",
+      "scale": 0.5,
+      "inputs": {
+        "hbh": "hbh"
+      }
+    },
+    {
+      "shader": "pass3.frag",
+      "inputs": {
+        "hbv": "hbv"
+      }
     }
   ]
 }

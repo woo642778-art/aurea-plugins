@@ -1,15 +1,15 @@
 {
   "aureaPlugin": 3,
   "id": "community.sxfx.film-effect",
-  "version": "1.0.0",
+  "version": "2.0.0",
   "author": "aurea-plugins (independent implementation)",
   "name": {
     "en": "SX Film Effect",
     "pt-BR": "SX Film Effect"
   },
   "description": {
-    "en": "Old film in one effect: scratches, dust, hairs, flicker, gate weave, sepia, grain and vignette. Independent counterpart of the Boris FX Sapphire effect \"S_FilmEffect\" for AUREA, written from scratch. Not affiliated with or endorsed by Boris FX.",
-    "pt-BR": "Old film in one effect: scratches, dust, hairs, flicker, gate weave, sepia, grain and vignette. Equivalente independente do efeito \"S_FilmEffect\" do Boris FX Sapphire para o AUREA, escrito do zero. Sem vinculo com a Boris FX."
+    "en": "Old film in one effect, on real dust/hair/scratch and grain plates: persistent analytic scratches, dust (dark, light or mixed), hairs held in the gate, stains, exposure flicker, gate weave and frame jitter, breathing defocus, colour fade to a sepia tint, grain and projector vignette. Independent counterpart of the Boris FX Sapphire effect \"S_FilmEffect\" for AUREA, written from scratch. Not affiliated with or endorsed by Boris FX.",
+    "pt-BR": "Old film in one effect, on real dust/hair/scratch and grain plates: persistent analytic scratches, dust (dark, light or mixed), hairs held in the gate, stains, exposure flicker, gate weave and frame jitter, breathing defocus, colour fade to a sepia tint, grain and projector vignette. Equivalente independente do efeito \"S_FilmEffect\" do Boris FX Sapphire para o AUREA, escrito do zero. Sem vinculo com a Boris FX."
   },
   "category": "SX Stylize",
   "kind": "shader",
@@ -18,9 +18,25 @@
       "id": "scratches",
       "type": "float",
       "label": "Scratches",
-      "default": 50,
+      "default": 40,
       "min": 0,
       "max": 100
+    },
+    {
+      "id": "scratchWidth",
+      "type": "float",
+      "label": "Scratch Width (px)",
+      "default": 1.5,
+      "min": 0.25,
+      "max": 12
+    },
+    {
+      "id": "scratchLife",
+      "type": "float",
+      "label": "Scratch Life (frames)",
+      "default": 18,
+      "min": 1,
+      "max": 200
     },
     {
       "id": "dirt",
@@ -31,6 +47,25 @@
       "max": 100
     },
     {
+      "id": "dustSize",
+      "type": "float",
+      "label": "Dust Size",
+      "default": 1.0,
+      "min": 0.25,
+      "max": 4
+    },
+    {
+      "id": "dustTone",
+      "type": "enum",
+      "label": "Dust Tone",
+      "options": [
+        "Dark",
+        "Light",
+        "Mixed"
+      ],
+      "default": 2
+    },
+    {
       "id": "hairs",
       "type": "float",
       "label": "Hairs",
@@ -39,15 +74,31 @@
       "max": 100
     },
     {
+      "id": "stains",
+      "type": "float",
+      "label": "Stains",
+      "default": 10,
+      "min": 0,
+      "max": 100
+    },
+    {
       "id": "flicker",
       "type": "float",
       "label": "Flicker",
-      "default": 40,
+      "default": 35,
       "min": 0,
       "max": 100
     },
     {
       "id": "jitter",
+      "type": "float",
+      "label": "Frame Jitter (px)",
+      "default": 0.8,
+      "min": 0,
+      "max": 20
+    },
+    {
+      "id": "weave",
       "type": "float",
       "label": "Gate Weave (px)",
       "default": 1.5,
@@ -55,12 +106,26 @@
       "max": 20
     },
     {
-      "id": "sepia",
+      "id": "defocus",
+      "type": "float",
+      "label": "Defocus (px)",
+      "default": 0.0,
+      "min": 0,
+      "max": 16
+    },
+    {
+      "id": "colorFade",
       "type": "float",
       "label": "Color Fade",
-      "default": 50,
+      "default": 40,
       "min": 0,
       "max": 100
+    },
+    {
+      "id": "sepiaColor",
+      "type": "color",
+      "label": "Fade Color",
+      "default": "#E9C89B"
     },
     {
       "id": "grain",
@@ -68,7 +133,15 @@
       "label": "Grain",
       "default": 40,
       "min": 0,
-      "max": 100
+      "max": 150
+    },
+    {
+      "id": "grainSize",
+      "type": "float",
+      "label": "Grain Size",
+      "default": 1.0,
+      "min": 0.3,
+      "max": 6
     },
     {
       "id": "vignette",
@@ -97,7 +170,91 @@
   ],
   "passes": [
     {
-      "shader": "main.frag"
+      "shader": "pass1.frag",
+      "target": "fv1h"
+    },
+    {
+      "shader": "pass2.frag",
+      "target": "fv1v",
+      "inputs": {
+        "fv1h": "fv1h"
+      }
+    },
+    {
+      "shader": "pass3.frag",
+      "target": "fv2h",
+      "inputs": {
+        "fv1v": "fv1v"
+      }
+    },
+    {
+      "shader": "pass4.frag",
+      "target": "fv2v",
+      "inputs": {
+        "fv2h": "fv2h"
+      }
+    },
+    {
+      "shader": "pass5.frag",
+      "target": "fv3h",
+      "scale": 0.5,
+      "inputs": {
+        "fv2v": "fv2v"
+      }
+    },
+    {
+      "shader": "pass6.frag",
+      "target": "fv3v",
+      "scale": 0.5,
+      "inputs": {
+        "fv3h": "fv3h"
+      }
+    },
+    {
+      "shader": "pass7.frag",
+      "target": "fv4h",
+      "scale": 0.5,
+      "inputs": {
+        "fv3v": "fv3v"
+      }
+    },
+    {
+      "shader": "pass8.frag",
+      "target": "fv4v",
+      "scale": 0.5,
+      "inputs": {
+        "fv4h": "fv4h"
+      }
+    },
+    {
+      "shader": "pass9.frag",
+      "inputs": {
+        "fv1v": "fv1v",
+        "fv2v": "fv2v",
+        "fv3v": "fv3v",
+        "fv4v": "fv4v"
+      }
     }
-  ]
+  ],
+  "margin": 24,
+  "textures": {
+    "dustTex": {
+      "file": "textures/dust_2048.png",
+      "colorSpace": "data",
+      "filter": "linear",
+      "wrap": "repeat"
+    },
+    "grainTex": {
+      "file": "textures/grain_1024.png",
+      "colorSpace": "data",
+      "filter": "linear",
+      "wrap": "repeat"
+    },
+    "bnTex": {
+      "file": "textures/bluenoise_128.png",
+      "colorSpace": "data",
+      "filter": "nearest",
+      "wrap": "repeat"
+    }
+  }
 }

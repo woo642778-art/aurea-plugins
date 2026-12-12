@@ -1,15 +1,15 @@
 {
   "aureaPlugin": 3,
   "id": "community.sxfx.vignette",
-  "version": "1.0.0",
+  "version": "2.0.0",
   "author": "aurea-plugins (independent implementation)",
   "name": {
     "en": "SX Vignette",
     "pt-BR": "SX Vignette"
   },
   "description": {
-    "en": "Elliptical vignette: tint, solid colour or desaturate, with size, softness and rotation. Independent counterpart of the Boris FX Sapphire effect \"S_Vignette\" for AUREA, written from scratch. Not affiliated with or endorsed by Boris FX.",
-    "pt-BR": "Elliptical vignette: tint, solid colour or desaturate, with size, softness and rotation. Equivalente independente do efeito \"S_Vignette\" do Boris FX Sapphire para o AUREA, escrito do zero. Sem vinculo com a Boris FX."
+    "en": "Elliptical vignette with a quintic falloff (no visible edge): darken/tint, solid colour, desaturate, lighten or blur only, size, softness, roundness, aspect and rotation, blur that grows into the vignette, invert, blue-noise dither. Independent counterpart of the Boris FX Sapphire effect \"S_Vignette\" for AUREA, written from scratch. Not affiliated with or endorsed by Boris FX.",
+    "pt-BR": "Elliptical vignette with a quintic falloff (no visible edge): darken/tint, solid colour, desaturate, lighten or blur only, size, softness, roundness, aspect and rotation, blur that grows into the vignette, invert, blue-noise dither. Equivalente independente do efeito \"S_Vignette\" do Boris FX Sapphire para o AUREA, escrito do zero. Sem vinculo com a Boris FX."
   },
   "category": "SX Adjust",
   "kind": "shader",
@@ -37,7 +37,7 @@
       "label": "Softness",
       "default": 60,
       "min": 0,
-      "max": 100
+      "max": 200
     },
     {
       "id": "amount",
@@ -61,7 +61,7 @@
       "label": "Aspect",
       "default": 1,
       "min": 0.1,
-      "max": 5
+      "max": 10
     },
     {
       "id": "rotation",
@@ -78,7 +78,9 @@
       "options": [
         "Darken (Tint)",
         "Solid Color",
-        "Desaturate"
+        "Desaturate",
+        "Lighten",
+        "Blur Only"
       ],
       "default": 0
     },
@@ -87,11 +89,131 @@
       "type": "color",
       "label": "Color",
       "default": "#000000"
+    },
+    {
+      "id": "blurAmount",
+      "type": "float",
+      "label": "Blur (px)",
+      "default": 0,
+      "min": 0,
+      "max": 64
+    },
+    {
+      "id": "invert",
+      "type": "bool",
+      "label": "Invert",
+      "default": false
     }
   ],
   "passes": [
     {
-      "shader": "main.frag"
+      "shader": "pass1.frag",
+      "target": "vb1h"
+    },
+    {
+      "shader": "pass2.frag",
+      "target": "vb1v",
+      "inputs": {
+        "vb1h": "vb1h"
+      }
+    },
+    {
+      "shader": "pass3.frag",
+      "target": "vb2h",
+      "inputs": {
+        "vb1v": "vb1v"
+      }
+    },
+    {
+      "shader": "pass4.frag",
+      "target": "vb2v",
+      "inputs": {
+        "vb2h": "vb2h"
+      }
+    },
+    {
+      "shader": "pass5.frag",
+      "target": "vb3h",
+      "scale": 0.5,
+      "inputs": {
+        "vb2v": "vb2v"
+      }
+    },
+    {
+      "shader": "pass6.frag",
+      "target": "vb3v",
+      "scale": 0.5,
+      "inputs": {
+        "vb3h": "vb3h"
+      }
+    },
+    {
+      "shader": "pass7.frag",
+      "target": "vb4h",
+      "scale": 0.5,
+      "inputs": {
+        "vb3v": "vb3v"
+      }
+    },
+    {
+      "shader": "pass8.frag",
+      "target": "vb4v",
+      "scale": 0.5,
+      "inputs": {
+        "vb4h": "vb4h"
+      }
+    },
+    {
+      "shader": "pass9.frag",
+      "target": "vb5h",
+      "scale": 0.25,
+      "inputs": {
+        "vb4v": "vb4v"
+      }
+    },
+    {
+      "shader": "pass10.frag",
+      "target": "vb5v",
+      "scale": 0.25,
+      "inputs": {
+        "vb5h": "vb5h"
+      }
+    },
+    {
+      "shader": "pass11.frag",
+      "target": "vb6h",
+      "scale": 0.25,
+      "inputs": {
+        "vb5v": "vb5v"
+      }
+    },
+    {
+      "shader": "pass12.frag",
+      "target": "vb6v",
+      "scale": 0.25,
+      "inputs": {
+        "vb6h": "vb6h"
+      }
+    },
+    {
+      "shader": "pass13.frag",
+      "inputs": {
+        "vb1v": "vb1v",
+        "vb2v": "vb2v",
+        "vb3v": "vb3v",
+        "vb4v": "vb4v",
+        "vb5v": "vb5v",
+        "vb6v": "vb6v"
+      }
     }
-  ]
+  ],
+  "margin": 64,
+  "textures": {
+    "bnTex": {
+      "file": "textures/bluenoise_128.png",
+      "colorSpace": "data",
+      "filter": "nearest",
+      "wrap": "repeat"
+    }
+  }
 }

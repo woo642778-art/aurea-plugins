@@ -1,15 +1,15 @@
 {
   "aureaPlugin": 3,
   "id": "community.sxfx.wipe-pixelate",
-  "version": "1.0.0",
+  "version": "2.0.0",
   "author": "aurea-plugins (independent implementation)",
   "name": {
     "en": "SX Wipe Pixelate",
     "pt-BR": "SX Wipe Pixelate"
   },
   "description": {
-    "en": "Pixelates A up to large blocks, switches to B and resolves back to full detail. Independent counterpart of the Boris FX Sapphire effect \"S_WipePixelate\" for AUREA, written from scratch. Not affiliated with or endorsed by Boris FX.",
-    "pt-BR": "Pixelates A up to large blocks, switches to B and resolves back to full detail. Equivalente independente do efeito \"S_WipePixelate\" do Boris FX Sapphire para o AUREA, escrito do zero. Sem vinculo com a Boris FX."
+    "en": "A pixelates into ever larger blocks, crossfades to B at the coarsest point and resolves back: every block takes the area-averaged colour of its footprint (gaussian pyramid, since a uniform crossfade commutes with averaging only one pyramid is needed), block growth curve and mix width. Independent counterpart of the Boris FX Sapphire effect \"S_WipePixelate\" for AUREA, written from scratch. Not affiliated with or endorsed by Boris FX.",
+    "pt-BR": "A pixelates into ever larger blocks, crossfades to B at the coarsest point and resolves back: every block takes the area-averaged colour of its footprint (gaussian pyramid, since a uniform crossfade commutes with averaging only one pyramid is needed), block growth curve and mix width. Equivalente independente do efeito \"S_WipePixelate\" do Boris FX Sapphire para o AUREA, escrito do zero. Sem vinculo com a Boris FX."
   },
   "category": "SX Transitions",
   "kind": "shader",
@@ -17,7 +17,7 @@
     {
       "id": "completion",
       "type": "float",
-      "label": "Transition Percent",
+      "label": "Transition Completion",
       "default": 0,
       "min": 0,
       "max": 100
@@ -33,7 +33,7 @@
       "label": "Max Block (px)",
       "default": 48,
       "min": 2,
-      "max": 1000
+      "max": 400
     },
     {
       "id": "curve",
@@ -54,7 +54,129 @@
   ],
   "passes": [
     {
-      "shader": "main.frag"
+      "shader": "pass1.frag",
+      "target": "pm"
+    },
+    {
+      "shader": "pass2.frag",
+      "target": "pp1h",
+      "inputs": {
+        "pm": "pm"
+      }
+    },
+    {
+      "shader": "pass3.frag",
+      "target": "pp1v",
+      "inputs": {
+        "pp1h": "pp1h"
+      }
+    },
+    {
+      "shader": "pass4.frag",
+      "target": "pp2h",
+      "inputs": {
+        "pp1v": "pp1v"
+      }
+    },
+    {
+      "shader": "pass5.frag",
+      "target": "pp2v",
+      "inputs": {
+        "pp2h": "pp2h"
+      }
+    },
+    {
+      "shader": "pass6.frag",
+      "target": "pp3h",
+      "scale": 0.5,
+      "inputs": {
+        "pp2v": "pp2v"
+      }
+    },
+    {
+      "shader": "pass7.frag",
+      "target": "pp3v",
+      "scale": 0.5,
+      "inputs": {
+        "pp3h": "pp3h"
+      }
+    },
+    {
+      "shader": "pass8.frag",
+      "target": "pp4h",
+      "scale": 0.5,
+      "inputs": {
+        "pp3v": "pp3v"
+      }
+    },
+    {
+      "shader": "pass9.frag",
+      "target": "pp4v",
+      "scale": 0.5,
+      "inputs": {
+        "pp4h": "pp4h"
+      }
+    },
+    {
+      "shader": "pass10.frag",
+      "target": "pp5h",
+      "scale": 0.25,
+      "inputs": {
+        "pp4v": "pp4v"
+      }
+    },
+    {
+      "shader": "pass11.frag",
+      "target": "pp5v",
+      "scale": 0.25,
+      "inputs": {
+        "pp5h": "pp5h"
+      }
+    },
+    {
+      "shader": "pass12.frag",
+      "target": "pp6h",
+      "scale": 0.25,
+      "inputs": {
+        "pp5v": "pp5v"
+      }
+    },
+    {
+      "shader": "pass13.frag",
+      "target": "pp6v",
+      "scale": 0.25,
+      "inputs": {
+        "pp6h": "pp6h"
+      }
+    },
+    {
+      "shader": "pass14.frag",
+      "target": "pp7h",
+      "scale": 0.125,
+      "inputs": {
+        "pp6v": "pp6v"
+      }
+    },
+    {
+      "shader": "pass15.frag",
+      "target": "pp7v",
+      "scale": 0.125,
+      "inputs": {
+        "pp7h": "pp7h"
+      }
+    },
+    {
+      "shader": "pass16.frag",
+      "inputs": {
+        "pp1v": "pp1v",
+        "pp2v": "pp2v",
+        "pp3v": "pp3v",
+        "pp4v": "pp4v",
+        "pp5v": "pp5v",
+        "pp6v": "pp6v",
+        "pp7v": "pp7v",
+        "pm": "pm"
+      }
     }
   ]
 }

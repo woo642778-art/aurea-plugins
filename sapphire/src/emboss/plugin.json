@@ -1,15 +1,15 @@
 {
   "aureaPlugin": 3,
   "id": "community.sxfx.emboss",
-  "version": "1.0.0",
+  "version": "2.0.0",
   "author": "aurea-plugins (independent implementation)",
   "name": {
     "en": "SX Emboss",
     "pt-BR": "SX Emboss"
   },
   "description": {
-    "en": "Relief from luminance and alpha with light angle, elevation, height and colour mix. Independent counterpart of the Boris FX Sapphire effect \"S_Emboss\" for AUREA, written from scratch. Not affiliated with or endorsed by Boris FX.",
-    "pt-BR": "Relief from luminance and alpha with light angle, elevation, height and colour mix. Equivalente independente do efeito \"S_Emboss\" do Boris FX Sapphire para o AUREA, escrito do zero. Sem vinculo com a Boris FX."
+    "en": "Relief from luminance and alpha: the height field is smoothed by an exact gaussian of the chosen width, normals come from central differences, lit by a directional light with angle and elevation, grey or mixed with the source colour. Independent counterpart of the Boris FX Sapphire effect \"S_Emboss\" for AUREA, written from scratch. Not affiliated with or endorsed by Boris FX.",
+    "pt-BR": "Relief from luminance and alpha: the height field is smoothed by an exact gaussian of the chosen width, normals come from central differences, lit by a directional light with angle and elevation, grey or mixed with the source colour. Equivalente independente do efeito \"S_Emboss\" do Boris FX Sapphire para o AUREA, escrito do zero. Sem vinculo com a Boris FX."
   },
   "category": "SX Stylize",
   "kind": "shader",
@@ -20,21 +20,21 @@
       "label": "Height",
       "default": 6,
       "min": 0,
-      "max": 50
+      "max": 60
     },
     {
       "id": "width",
       "type": "float",
-      "label": "Width",
+      "label": "Width (px)",
       "default": 1.5,
-      "min": 0.5,
-      "max": 20
+      "min": 0.3,
+      "max": 30
     },
     {
       "id": "lightAngle",
       "type": "angle",
       "label": "Light Angle",
-      "default": -45,
+      "default": 135,
       "min": -360,
       "max": 360
     },
@@ -73,8 +73,29 @@
   ],
   "passes": [
     {
-      "shader": "main.frag"
+      "shader": "pass1.frag",
+      "target": "eh"
+    },
+    {
+      "shader": "pass2.frag",
+      "target": "ebh",
+      "inputs": {
+        "eh": "eh"
+      }
+    },
+    {
+      "shader": "pass3.frag",
+      "target": "ebv",
+      "inputs": {
+        "ebh": "ebh"
+      }
+    },
+    {
+      "shader": "pass4.frag",
+      "inputs": {
+        "ebv": "ebv"
+      }
     }
   ],
-  "margin": 8
+  "margin": 16
 }

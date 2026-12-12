@@ -1,15 +1,15 @@
 {
   "aureaPlugin": 3,
   "id": "community.sxfx.halftone",
-  "version": "1.0.0",
+  "version": "2.0.0",
   "author": "aurea-plugins (independent implementation)",
   "name": {
     "en": "SX Halftone",
     "pt-BR": "SX Halftone"
   },
   "description": {
-    "en": "One-ink halftone screen with dot size, angle and shape. Independent counterpart of the Boris FX Sapphire effect \"S_Halftone\" for AUREA, written from scratch. Not affiliated with or endorsed by Boris FX.",
-    "pt-BR": "One-ink halftone screen with dot size, angle and shape. Equivalente independente do efeito \"S_Halftone\" do Boris FX Sapphire para o AUREA, escrito do zero. Sem vinculo com a Boris FX."
+    "en": "One-ink halftone screen (or colour dots / CMYK) with dot size, angle, round, square, line, diamond or ellipse dots, ink spread and softness; anti-aliased, merged dots from the prefiltered image. Independent counterpart of the Boris FX Sapphire effect \"S_Halftone\" for AUREA, written from scratch. Not affiliated with or endorsed by Boris FX.",
+    "pt-BR": "One-ink halftone screen (or colour dots / CMYK) with dot size, angle, round, square, line, diamond or ellipse dots, ink spread and softness; anti-aliased, merged dots from the prefiltered image. Equivalente independente do efeito \"S_Halftone\" do Boris FX Sapphire para o AUREA, escrito do zero. Sem vinculo com a Boris FX."
   },
   "category": "SX Stylize",
   "kind": "shader",
@@ -20,7 +20,7 @@
       "label": "Dot Size (px)",
       "default": 8,
       "min": 2,
-      "max": 100
+      "max": 120
     },
     {
       "id": "screenAngle",
@@ -38,9 +38,34 @@
         "Round",
         "Square",
         "Line",
-        "Diamond"
+        "Diamond",
+        "Ellipse"
       ],
       "default": 0
+    },
+    {
+      "id": "dotGain",
+      "type": "float",
+      "label": "Ink Spread",
+      "default": 0.0,
+      "min": -0.5,
+      "max": 0.5
+    },
+    {
+      "id": "dotSoftness",
+      "type": "float",
+      "label": "Dot Softness (px)",
+      "default": 0.0,
+      "min": 0,
+      "max": 20
+    },
+    {
+      "id": "blackGeneration",
+      "type": "float",
+      "label": "Black Generation",
+      "default": 0.7,
+      "min": 0,
+      "max": 1
     },
     {
       "id": "colorMode",
@@ -48,7 +73,8 @@
       "label": "Mode",
       "options": [
         "Mono",
-        "CMYK"
+        "CMYK",
+        "Color Dots"
       ],
       "default": 0
     },
@@ -75,7 +101,23 @@
   ],
   "passes": [
     {
-      "shader": "main.frag"
+      "shader": "pass1.frag",
+      "target": "hbh",
+      "scale": 0.5
+    },
+    {
+      "shader": "pass2.frag",
+      "target": "hbv",
+      "scale": 0.5,
+      "inputs": {
+        "hbh": "hbh"
+      }
+    },
+    {
+      "shader": "pass3.frag",
+      "inputs": {
+        "hbv": "hbv"
+      }
     }
   ]
 }

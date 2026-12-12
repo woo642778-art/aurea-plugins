@@ -1,15 +1,15 @@
 {
   "aureaPlugin": 3,
   "id": "community.sxfx.digital-damage",
-  "version": "1.0.0",
+  "version": "2.0.0",
   "author": "aurea-plugins (independent implementation)",
   "name": {
     "en": "SX Digital Damage",
     "pt-BR": "SX Digital Damage"
   },
   "description": {
-    "en": "Compression damage: displaced macroblocks, quantised and channel-swapped blocks, repeated lines, RGB shift. Independent counterpart of the Boris FX Sapphire effect \"S_DigitalDamage\" for AUREA, written from scratch. Not affiliated with or endorsed by Boris FX.",
-    "pt-BR": "Compression damage: displaced macroblocks, quantised and channel-swapped blocks, repeated lines, RGB shift. Equivalente independente do efeito \"S_DigitalDamage\" do Boris FX Sapphire para o AUREA, escrito do zero. Sem vinculo com a Boris FX."
+    "en": "Compression damage from a real 8x8 DCT codec in YCbCr with the standard JPEG quantisation tables: global quantisation (ringing and blocking), plus clustered damaged blocks that jump, tear by rows, lose their AC coefficients (flat fill), repeat a row, swap channels or quantise heavily, and an RGB row shift. Blocks re-randomise at the chosen rate. Independent counterpart of the Boris FX Sapphire effect \"S_DigitalDamage\" for AUREA, written from scratch. Not affiliated with or endorsed by Boris FX.",
+    "pt-BR": "Compression damage from a real 8x8 DCT codec in YCbCr with the standard JPEG quantisation tables: global quantisation (ringing and blocking), plus clustered damaged blocks that jump, tear by rows, lose their AC coefficients (flat fill), repeat a row, swap channels or quantise heavily, and an RGB row shift. Blocks re-randomise at the chosen rate. Equivalente independente do efeito \"S_DigitalDamage\" do Boris FX Sapphire para o AUREA, escrito do zero. Sem vinculo com a Boris FX."
   },
   "category": "SX Stylize",
   "kind": "shader",
@@ -18,7 +18,7 @@
       "id": "amount",
       "type": "float",
       "label": "Amount",
-      "default": 0.5,
+      "default": 0.4,
       "min": 0,
       "max": 1
     },
@@ -27,14 +27,14 @@
       "type": "float",
       "label": "Block Size (px)",
       "default": 16,
-      "min": 2,
-      "max": 200
+      "min": 8,
+      "max": 128
     },
     {
       "id": "displace",
       "type": "float",
       "label": "Displace (px)",
-      "default": 40,
+      "default": 60,
       "min": 0,
       "max": 1000
     },
@@ -42,7 +42,7 @@
       "id": "quantize",
       "type": "float",
       "label": "Quantize",
-      "default": 0.6,
+      "default": 0.45,
       "min": 0,
       "max": 1
     },
@@ -50,7 +50,7 @@
       "id": "blockFill",
       "type": "float",
       "label": "Block Fill",
-      "default": 0.7,
+      "default": 0.5,
       "min": 0,
       "max": 1
     },
@@ -58,7 +58,7 @@
       "id": "lineRepeat",
       "type": "float",
       "label": "Line Repeat",
-      "default": 0.3,
+      "default": 0.4,
       "min": 0,
       "max": 1
     },
@@ -73,9 +73,9 @@
     {
       "id": "rate",
       "type": "float",
-      "label": "Rate",
+      "label": "Rate (changes/s)",
       "default": 8,
-      "min": 0.1,
+      "min": 0,
       "max": 60
     },
     {
@@ -89,8 +89,22 @@
   ],
   "passes": [
     {
-      "shader": "main.frag"
+      "shader": "pass1.frag",
+      "target": "ddc"
+    },
+    {
+      "shader": "pass2.frag",
+      "target": "ddr",
+      "inputs": {
+        "ddc": "ddc"
+      }
+    },
+    {
+      "shader": "pass3.frag",
+      "inputs": {
+        "ddr": "ddr"
+      }
     }
   ],
-  "margin": 60
+  "margin": 64
 }

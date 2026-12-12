@@ -1,15 +1,15 @@
 {
   "aureaPlugin": 3,
   "id": "community.sxfx.distort",
-  "version": "1.0.0",
+  "version": "2.0.0",
   "author": "aurea-plugins (independent implementation)",
   "name": {
     "en": "SX Distort",
     "pt-BR": "SX Distort"
   },
   "description": {
-    "en": "Refraction by the gradient of a distort source layer (built-in fractal noise when none), with highlights. Independent counterpart of the Boris FX Sapphire effect \"S_Distort\" for AUREA, written from scratch. Not affiliated with or endorsed by Boris FX.",
-    "pt-BR": "Refraction by the gradient of a distort source layer (built-in fractal noise when none), with highlights. Equivalente independente do efeito \"S_Distort\" do Boris FX Sapphire para o AUREA, escrito do zero. Sem vinculo com a Boris FX."
+    "en": "Refraction through the luminance of a distort layer (or animated noise / the source itself): the height field is smoothed by an exact gaussian, its gradient displaces the image (with a shift angle) and lights it as a glassy surface. Resampled with sharp/anisotropic filtering. Independent counterpart of the Boris FX Sapphire effect \"S_Distort\" for AUREA, written from scratch. Not affiliated with or endorsed by Boris FX.",
+    "pt-BR": "Refraction through the luminance of a distort layer (or animated noise / the source itself): the height field is smoothed by an exact gaussian, its gradient displaces the image (with a shift angle) and lights it as a glassy surface. Resampled with sharp/anisotropic filtering. Equivalente independente do efeito \"S_Distort\" do Boris FX Sapphire para o AUREA, escrito do zero. Sem vinculo com a Boris FX."
   },
   "category": "SX Distort",
   "kind": "shader",
@@ -20,20 +20,30 @@
       "label": "Distort Source"
     },
     {
+      "id": "mapFallback",
+      "type": "enum",
+      "label": "Without Distort Source",
+      "options": [
+        "Noise",
+        "Source Luminance"
+      ],
+      "default": 0
+    },
+    {
       "id": "amount",
       "type": "float",
-      "label": "Amount",
-      "default": 4,
-      "min": -100,
-      "max": 100
+      "label": "Amount (px)",
+      "default": 12,
+      "min": -300,
+      "max": 300
     },
     {
       "id": "smoothness",
       "type": "float",
       "label": "Smoothness (px)",
-      "default": 3,
+      "default": 6,
       "min": 0.5,
-      "max": 50
+      "max": 100
     },
     {
       "id": "shiftAngle",
@@ -54,10 +64,10 @@
     {
       "id": "noiseScale",
       "type": "float",
-      "label": "Noise Scale",
-      "default": 80,
+      "label": "Noise Scale (px)",
+      "default": 160,
       "min": 1,
-      "max": 1000
+      "max": 2000
     },
     {
       "id": "noiseSpeed",
@@ -70,8 +80,32 @@
   ],
   "passes": [
     {
-      "shader": "main.frag"
+      "shader": "pass1.frag",
+      "target": "dp",
+      "scale": 0.5
+    },
+    {
+      "shader": "pass2.frag",
+      "target": "dbh",
+      "scale": 0.5,
+      "inputs": {
+        "dp": "dp"
+      }
+    },
+    {
+      "shader": "pass3.frag",
+      "target": "dbv",
+      "scale": 0.5,
+      "inputs": {
+        "dbh": "dbh"
+      }
+    },
+    {
+      "shader": "pass4.frag",
+      "inputs": {
+        "dbv": "dbv"
+      }
     }
   ],
-  "margin": 100
+  "margin": 200
 }

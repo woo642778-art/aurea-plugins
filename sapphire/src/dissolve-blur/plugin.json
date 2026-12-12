@@ -1,15 +1,15 @@
 {
   "aureaPlugin": 3,
   "id": "community.sxfx.dissolve-blur",
-  "version": "1.0.0",
+  "version": "2.0.0",
   "author": "aurea-plugins (independent implementation)",
   "name": {
     "en": "SX Dissolve Blur",
     "pt-BR": "SX Dissolve Blur"
   },
   "description": {
-    "en": "A blurs out while B sharpens in, crossfaded mid-way. Independent counterpart of the Boris FX Sapphire effect \"S_DissolveBlur\" for AUREA, written from scratch. Not affiliated with or endorsed by Boris FX.",
-    "pt-BR": "A blurs out while B sharpens in, crossfaded mid-way. Equivalente independente do efeito \"S_DissolveBlur\" do Boris FX Sapphire para o AUREA, escrito do zero. Sem vinculo com a Boris FX."
+    "en": "A blurs away while B comes into focus, each through the exact-sigma gaussian stack (any radius, no steps), crossfaded over the dissolve width, with an optional brightness bump mid-way; edges can repeat so full-frame layers do not darken at the border. Independent counterpart of the Boris FX Sapphire effect \"S_DissolveBlur\" for AUREA, written from scratch. Not affiliated with or endorsed by Boris FX.",
+    "pt-BR": "A blurs away while B comes into focus, each through the exact-sigma gaussian stack (any radius, no steps), crossfaded over the dissolve width, with an optional brightness bump mid-way; edges can repeat so full-frame layers do not darken at the border. Equivalente independente do efeito \"S_DissolveBlur\" do Boris FX Sapphire para o AUREA, escrito do zero. Sem vinculo com a Boris FX."
   },
   "category": "SX Transitions",
   "kind": "shader",
@@ -17,7 +17,7 @@
     {
       "id": "completion",
       "type": "float",
-      "label": "Transition Percent",
+      "label": "Transition Completion",
       "default": 0,
       "min": 0,
       "max": 100
@@ -30,54 +30,251 @@
     {
       "id": "maxBlur",
       "type": "float",
-      "label": "Max Blur",
+      "label": "Max Blur (px)",
       "default": 40,
       "min": 0,
-      "max": 400
+      "max": 800
     },
     {
       "id": "dissolveWidth",
       "type": "float",
       "label": "Dissolve Width",
-      "default": 60,
+      "default": 0.6,
       "min": 0,
-      "max": 100
+      "max": 1
+    },
+    {
+      "id": "brightness",
+      "type": "float",
+      "label": "Mid Brightness (stops)",
+      "default": 0,
+      "min": -2,
+      "max": 2
+    },
+    {
+      "id": "repeatEdges",
+      "type": "bool",
+      "label": "Repeat Edges",
+      "default": true
     }
   ],
   "passes": [
     {
       "shader": "pass1.frag",
-      "target": "ah",
+      "target": "bad1",
       "scale": 0.5
     },
     {
       "shader": "pass2.frag",
-      "target": "av",
-      "scale": 0.5,
+      "target": "bad2",
+      "scale": 0.25,
       "inputs": {
-        "ah": "ah"
+        "bad1": "bad1"
       }
     },
     {
       "shader": "pass3.frag",
-      "target": "bh",
-      "scale": 0.5
+      "target": "bad3",
+      "scale": 0.125,
+      "inputs": {
+        "bad2": "bad2"
+      }
     },
     {
       "shader": "pass4.frag",
-      "target": "bv",
-      "scale": 0.5,
-      "inputs": {
-        "bh": "bh"
-      }
+      "target": "bah0"
     },
     {
       "shader": "pass5.frag",
+      "target": "bav0",
       "inputs": {
-        "av": "av",
-        "bv": "bv"
+        "bah0": "bah0"
+      }
+    },
+    {
+      "shader": "pass6.frag",
+      "target": "bah1",
+      "scale": 0.5,
+      "inputs": {
+        "bad1": "bad1"
+      }
+    },
+    {
+      "shader": "pass7.frag",
+      "target": "bav1",
+      "scale": 0.5,
+      "inputs": {
+        "bah1": "bah1"
+      }
+    },
+    {
+      "shader": "pass8.frag",
+      "target": "bah2",
+      "scale": 0.25,
+      "inputs": {
+        "bad2": "bad2"
+      }
+    },
+    {
+      "shader": "pass9.frag",
+      "target": "bav2",
+      "scale": 0.25,
+      "inputs": {
+        "bah2": "bah2"
+      }
+    },
+    {
+      "shader": "pass10.frag",
+      "target": "bah3",
+      "scale": 0.125,
+      "inputs": {
+        "bad3": "bad3"
+      }
+    },
+    {
+      "shader": "pass11.frag",
+      "target": "bav3",
+      "scale": 0.125,
+      "inputs": {
+        "bah3": "bah3"
+      }
+    },
+    {
+      "shader": "pass12.frag",
+      "target": "bah3b",
+      "scale": 0.125,
+      "inputs": {
+        "bav3": "bav3"
+      }
+    },
+    {
+      "shader": "pass13.frag",
+      "target": "bav3b",
+      "scale": 0.125,
+      "inputs": {
+        "bah3b": "bah3b"
+      }
+    },
+    {
+      "shader": "pass14.frag",
+      "target": "bdst"
+    },
+    {
+      "shader": "pass15.frag",
+      "target": "bbd1",
+      "scale": 0.5,
+      "inputs": {
+        "bdst": "bdst"
+      }
+    },
+    {
+      "shader": "pass16.frag",
+      "target": "bbd2",
+      "scale": 0.25,
+      "inputs": {
+        "bbd1": "bbd1"
+      }
+    },
+    {
+      "shader": "pass17.frag",
+      "target": "bbd3",
+      "scale": 0.125,
+      "inputs": {
+        "bbd2": "bbd2"
+      }
+    },
+    {
+      "shader": "pass18.frag",
+      "target": "bbh0",
+      "inputs": {
+        "bdst": "bdst"
+      }
+    },
+    {
+      "shader": "pass19.frag",
+      "target": "bbv0",
+      "inputs": {
+        "bbh0": "bbh0"
+      }
+    },
+    {
+      "shader": "pass20.frag",
+      "target": "bbh1",
+      "scale": 0.5,
+      "inputs": {
+        "bbd1": "bbd1"
+      }
+    },
+    {
+      "shader": "pass21.frag",
+      "target": "bbv1",
+      "scale": 0.5,
+      "inputs": {
+        "bbh1": "bbh1"
+      }
+    },
+    {
+      "shader": "pass22.frag",
+      "target": "bbh2",
+      "scale": 0.25,
+      "inputs": {
+        "bbd2": "bbd2"
+      }
+    },
+    {
+      "shader": "pass23.frag",
+      "target": "bbv2",
+      "scale": 0.25,
+      "inputs": {
+        "bbh2": "bbh2"
+      }
+    },
+    {
+      "shader": "pass24.frag",
+      "target": "bbh3",
+      "scale": 0.125,
+      "inputs": {
+        "bbd3": "bbd3"
+      }
+    },
+    {
+      "shader": "pass25.frag",
+      "target": "bbv3",
+      "scale": 0.125,
+      "inputs": {
+        "bbh3": "bbh3"
+      }
+    },
+    {
+      "shader": "pass26.frag",
+      "target": "bbh3b",
+      "scale": 0.125,
+      "inputs": {
+        "bbv3": "bbv3"
+      }
+    },
+    {
+      "shader": "pass27.frag",
+      "target": "bbv3b",
+      "scale": 0.125,
+      "inputs": {
+        "bbh3b": "bbh3b"
+      }
+    },
+    {
+      "shader": "pass28.frag",
+      "inputs": {
+        "bav0": "bav0",
+        "bav1": "bav1",
+        "bav2": "bav2",
+        "bav3b": "bav3b",
+        "bbv0": "bbv0",
+        "bbv1": "bbv1",
+        "bbv2": "bbv2",
+        "bbv3b": "bbv3b",
+        "bdst": "bdst"
       }
     }
   ],
-  "margin": 200
+  "margin": 128
 }

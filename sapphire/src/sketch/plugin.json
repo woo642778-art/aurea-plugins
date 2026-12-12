@@ -1,15 +1,15 @@
 {
   "aureaPlugin": 3,
   "id": "community.sxfx.sketch",
-  "version": "1.0.0",
+  "version": "2.0.0",
   "author": "aurea-plugins (independent implementation)",
   "name": {
     "en": "SX Sketch",
     "pt-BR": "SX Sketch"
   },
   "description": {
-    "en": "Pencil sketch: edge lines and cross-hatching on paper, optional colourise. Independent counterpart of the Boris FX Sapphire effect \"S_Sketch\" for AUREA, written from scratch. Not affiliated with or endorsed by Boris FX.",
-    "pt-BR": "Pencil sketch: edge lines and cross-hatching on paper, optional colourise. Equivalente independente do efeito \"S_Sketch\" do Boris FX Sapphire para o AUREA, escrito do zero. Sem vinculo com a Boris FX."
+    "en": "Pencil sketch: DoG outlines plus three layers of LIC pencil streaks (line integrals of a grain plate along the stroke angle) that build up with darkness, graphite catching on a 2048 px paper plate, optional colourise. Independent counterpart of the Boris FX Sapphire effect \"S_Sketch\" for AUREA, written from scratch. Not affiliated with or endorsed by Boris FX.",
+    "pt-BR": "Pencil sketch: DoG outlines plus three layers of LIC pencil streaks (line integrals of a grain plate along the stroke angle) that build up with darkness, graphite catching on a 2048 px paper plate, optional colourise. Equivalente independente do efeito \"S_Sketch\" do Boris FX Sapphire para o AUREA, escrito do zero. Sem vinculo com a Boris FX."
   },
   "category": "SX Stylize",
   "kind": "shader",
@@ -17,9 +17,9 @@
     {
       "id": "lineWidth",
       "type": "float",
-      "label": "Line Width",
+      "label": "Line Width (px)",
       "default": 1.2,
-      "min": 0.5,
+      "min": 0.3,
       "max": 8
     },
     {
@@ -34,7 +34,7 @@
       "id": "shading",
       "type": "float",
       "label": "Shading",
-      "default": 70,
+      "default": 55,
       "min": 0,
       "max": 100
     },
@@ -49,10 +49,10 @@
     {
       "id": "strokeLength",
       "type": "float",
-      "label": "Stroke Length",
+      "label": "Stroke Length (px)",
       "default": 20,
-      "min": 1,
-      "max": 100
+      "min": 2,
+      "max": 120
     },
     {
       "id": "pencilColor",
@@ -93,7 +93,68 @@
   ],
   "passes": [
     {
-      "shader": "main.frag"
+      "shader": "pass1.frag",
+      "target": "pah"
+    },
+    {
+      "shader": "pass2.frag",
+      "target": "pav",
+      "inputs": {
+        "pah": "pah"
+      }
+    },
+    {
+      "shader": "pass3.frag",
+      "target": "pbh",
+      "inputs": {
+        "pav": "pav"
+      }
+    },
+    {
+      "shader": "pass4.frag",
+      "target": "pbv",
+      "inputs": {
+        "pbh": "pbh"
+      }
+    },
+    {
+      "shader": "pass5.frag",
+      "target": "pth",
+      "scale": 0.5,
+      "inputs": {
+        "pbv": "pbv"
+      }
+    },
+    {
+      "shader": "pass6.frag",
+      "target": "ptv",
+      "scale": 0.5,
+      "inputs": {
+        "pth": "pth"
+      }
+    },
+    {
+      "shader": "pass7.frag",
+      "inputs": {
+        "pav": "pav",
+        "pbv": "pbv",
+        "ptv": "ptv"
+      }
     }
-  ]
+  ],
+  "margin": 24,
+  "textures": {
+    "grainTex": {
+      "file": "textures/grain_1024.png",
+      "colorSpace": "data",
+      "filter": "linear",
+      "wrap": "repeat"
+    },
+    "paperTex": {
+      "file": "textures/paper_2048.png",
+      "colorSpace": "data",
+      "filter": "linear",
+      "wrap": "repeat"
+    }
+  }
 }

@@ -1,15 +1,15 @@
 {
   "aureaPlugin": 3,
   "id": "community.sxfx.sharpen",
-  "version": "1.0.0",
+  "version": "2.0.0",
   "author": "aurea-plugins (independent implementation)",
   "name": {
     "en": "SX Sharpen",
     "pt-BR": "SX Sharpen"
   },
   "description": {
-    "en": "Unsharp-mask sharpening with radius, amount and threshold, on luma or RGB. Independent counterpart of the Boris FX Sapphire effect \"S_Sharpen\" for AUREA, written from scratch. Not affiliated with or endorsed by Boris FX.",
-    "pt-BR": "Unsharp-mask sharpening with radius, amount and threshold, on luma or RGB. Equivalente independente do efeito \"S_Sharpen\" do Boris FX Sapphire para o AUREA, escrito do zero. Sem vinculo com a Boris FX."
+    "en": "Unsharp-mask sharpening with an exact gaussian of the chosen width, in display space on straight colour, luminance-only or RGB, a threshold in 8-bit levels that leaves flat areas and grain alone, and a halo limit that clamps the overshoot to the local range so edges get crisp without bright or dark outlines. Independent counterpart of the Boris FX Sapphire effect \"S_Sharpen\" for AUREA, written from scratch. Not affiliated with or endorsed by Boris FX.",
+    "pt-BR": "Unsharp-mask sharpening with an exact gaussian of the chosen width, in display space on straight colour, luminance-only or RGB, a threshold in 8-bit levels that leaves flat areas and grain alone, and a halo limit that clamps the overshoot to the local range so edges get crisp without bright or dark outlines. Equivalente independente do efeito \"S_Sharpen\" do Boris FX Sapphire para o AUREA, escrito do zero. Sem vinculo com a Boris FX."
   },
   "category": "SX Blur+Sharpen",
   "kind": "shader",
@@ -25,7 +25,7 @@
     {
       "id": "radius",
       "type": "float",
-      "label": "Width",
+      "label": "Width (px)",
       "default": 2,
       "min": 0.1,
       "max": 50
@@ -37,6 +37,14 @@
       "default": 0,
       "min": 0,
       "max": 255
+    },
+    {
+      "id": "haloLimit",
+      "type": "float",
+      "label": "Halo Limit",
+      "default": 0.3,
+      "min": 0,
+      "max": 1
     },
     {
       "id": "sharpenChannel",
@@ -52,21 +60,109 @@
   "passes": [
     {
       "shader": "pass1.frag",
-      "target": "sh"
+      "target": "usd1",
+      "scale": 0.5
     },
     {
       "shader": "pass2.frag",
-      "target": "sv",
+      "target": "usd2",
+      "scale": 0.25,
       "inputs": {
-        "sh": "sh"
+        "usd1": "usd1"
       }
     },
     {
       "shader": "pass3.frag",
+      "target": "usd3",
+      "scale": 0.125,
       "inputs": {
-        "sv": "sv"
+        "usd2": "usd2"
+      }
+    },
+    {
+      "shader": "pass4.frag",
+      "target": "ush0"
+    },
+    {
+      "shader": "pass5.frag",
+      "target": "usv0",
+      "inputs": {
+        "ush0": "ush0"
+      }
+    },
+    {
+      "shader": "pass6.frag",
+      "target": "ush1",
+      "scale": 0.5,
+      "inputs": {
+        "usd1": "usd1"
+      }
+    },
+    {
+      "shader": "pass7.frag",
+      "target": "usv1",
+      "scale": 0.5,
+      "inputs": {
+        "ush1": "ush1"
+      }
+    },
+    {
+      "shader": "pass8.frag",
+      "target": "ush2",
+      "scale": 0.25,
+      "inputs": {
+        "usd2": "usd2"
+      }
+    },
+    {
+      "shader": "pass9.frag",
+      "target": "usv2",
+      "scale": 0.25,
+      "inputs": {
+        "ush2": "ush2"
+      }
+    },
+    {
+      "shader": "pass10.frag",
+      "target": "ush3",
+      "scale": 0.125,
+      "inputs": {
+        "usd3": "usd3"
+      }
+    },
+    {
+      "shader": "pass11.frag",
+      "target": "usv3",
+      "scale": 0.125,
+      "inputs": {
+        "ush3": "ush3"
+      }
+    },
+    {
+      "shader": "pass12.frag",
+      "target": "ush3b",
+      "scale": 0.125,
+      "inputs": {
+        "usv3": "usv3"
+      }
+    },
+    {
+      "shader": "pass13.frag",
+      "target": "usv3b",
+      "scale": 0.125,
+      "inputs": {
+        "ush3b": "ush3b"
+      }
+    },
+    {
+      "shader": "pass14.frag",
+      "inputs": {
+        "usv0": "usv0",
+        "usv1": "usv1",
+        "usv2": "usv2",
+        "usv3b": "usv3b"
       }
     }
   ],
-  "margin": 20
+  "margin": 64
 }

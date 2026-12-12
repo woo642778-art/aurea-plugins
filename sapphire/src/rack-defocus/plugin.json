@@ -1,15 +1,15 @@
 {
   "aureaPlugin": 3,
   "id": "community.sxfx.rack-defocus",
-  "version": "1.0.0",
+  "version": "2.0.0",
   "author": "aurea-plugins (independent implementation)",
   "name": {
     "en": "SX Rack Defocus",
     "pt-BR": "SX Rack Defocus"
   },
   "description": {
-    "en": "Lens defocus with polygonal bokeh, highlight bloom, ring emphasis and anamorphic squeeze; animate Radius to rack. Independent counterpart of the Boris FX Sapphire effect \"S_RackDefocus\" for AUREA, written from scratch. Not affiliated with or endorsed by Boris FX.",
-    "pt-BR": "Lens defocus with polygonal bokeh, highlight bloom, ring emphasis and anamorphic squeeze; animate Radius to rack. Equivalente independente do efeito \"S_RackDefocus\" do Boris FX Sapphire para o AUREA, escrito do zero. Sem vinculo com a Boris FX."
+    "en": "Lens defocus with real bokeh: an exact uniform 12-sided (round) or hexagonal kernel built from skewed line convolutions, or a bladed iris (3 to 12 blades, curvature, ring emphasis) gathered with 192 area-weighted samples. Highlights above the threshold are expanded before the blur and compressed after it, so bright points open into crisp bokeh discs. Anamorphic squeeze, iris rotation. Independent counterpart of the Boris FX Sapphire effect \"S_RackDefocus\" for AUREA, written from scratch. Not affiliated with or endorsed by Boris FX.",
+    "pt-BR": "Lens defocus with real bokeh: an exact uniform 12-sided (round) or hexagonal kernel built from skewed line convolutions, or a bladed iris (3 to 12 blades, curvature, ring emphasis) gathered with 192 area-weighted samples. Highlights above the threshold are expanded before the blur and compressed after it, so bright points open into crisp bokeh discs. Anamorphic squeeze, iris rotation. Equivalente independente do efeito \"S_RackDefocus\" do Boris FX Sapphire para o AUREA, escrito do zero. Sem vinculo com a Boris FX."
   },
   "category": "SX Blur+Sharpen",
   "kind": "shader",
@@ -17,22 +17,37 @@
     {
       "id": "blurRadius",
       "type": "float",
-      "label": "Radius",
-      "default": 12,
+      "label": "Defocus (px)",
+      "default": 14,
       "min": 0,
-      "max": 150
+      "max": 300
     },
     {
       "id": "irisShape",
       "type": "enum",
       "label": "Bokeh Shape",
       "options": [
-        "Disc",
-        "Pentagon",
+        "Round",
         "Hexagon",
-        "Octagon"
+        "Bladed Iris"
       ],
-      "default": 2
+      "default": 0
+    },
+    {
+      "id": "blades",
+      "type": "float",
+      "label": "Iris Blades",
+      "default": 6,
+      "min": 3,
+      "max": 12
+    },
+    {
+      "id": "curvature",
+      "type": "float",
+      "label": "Blade Curvature",
+      "default": 0.15,
+      "min": 0,
+      "max": 1
     },
     {
       "id": "irisRotation",
@@ -43,69 +58,280 @@
       "max": 360
     },
     {
+      "id": "ringEmphasis",
+      "type": "float",
+      "label": "Ring Emphasis",
+      "default": 25,
+      "min": 0,
+      "max": 100
+    },
+    {
       "id": "highlightThreshold",
       "type": "float",
       "label": "Bloom Threshold",
       "default": 75,
       "min": 0,
-      "max": 100
+      "max": 150
     },
     {
       "id": "highlightGain",
       "type": "float",
       "label": "Bloom",
-      "default": 40,
+      "default": 60,
       "min": 0,
-      "max": 200
-    },
-    {
-      "id": "ringEmphasis",
-      "type": "float",
-      "label": "Ring Emphasis",
-      "default": 30,
-      "min": 0,
-      "max": 100
+      "max": 300
     },
     {
       "id": "anamorphic",
       "type": "float",
       "label": "Anamorphic",
       "default": 0,
-      "min": -100,
-      "max": 100
+      "min": -1,
+      "max": 1
     },
     {
-      "id": "depthMap",
-      "type": "layerImage",
-      "label": "Depth Map (optional)"
-    },
-    {
-      "id": "focusDistance",
+      "id": "brightness",
       "type": "float",
-      "label": "Focus Depth",
-      "default": 50,
-      "min": 0,
-      "max": 100
-    },
-    {
-      "id": "focusRange",
-      "type": "float",
-      "label": "Focus Range",
-      "default": 20,
-      "min": 1,
-      "max": 100
-    },
-    {
-      "id": "invertDepth",
-      "type": "bool",
-      "label": "Invert Depth",
-      "default": false
+      "label": "Brightness (stops)",
+      "default": 0,
+      "min": -3,
+      "max": 3
     }
   ],
   "passes": [
     {
-      "shader": "main.frag"
+      "shader": "pass1.frag",
+      "target": "rdp",
+      "scale": 0.5
+    },
+    {
+      "shader": "pass2.frag",
+      "target": "hbAl0a",
+      "scale": 0.5,
+      "inputs": {
+        "rdp": "rdp"
+      }
+    },
+    {
+      "shader": "pass3.frag",
+      "target": "hbAl0b",
+      "scale": 0.5,
+      "inputs": {
+        "hbAl0a": "hbAl0a"
+      }
+    },
+    {
+      "shader": "pass4.frag",
+      "target": "hbAl1a",
+      "scale": 0.5,
+      "inputs": {
+        "rdp": "rdp"
+      }
+    },
+    {
+      "shader": "pass5.frag",
+      "target": "hbAl1b",
+      "scale": 0.5,
+      "inputs": {
+        "hbAl1a": "hbAl1a"
+      }
+    },
+    {
+      "shader": "pass6.frag",
+      "target": "hbAl2a",
+      "scale": 0.5,
+      "inputs": {
+        "rdp": "rdp"
+      }
+    },
+    {
+      "shader": "pass7.frag",
+      "target": "hbAl2b",
+      "scale": 0.5,
+      "inputs": {
+        "hbAl2a": "hbAl2a"
+      }
+    },
+    {
+      "shader": "pass8.frag",
+      "target": "hbAr0a",
+      "scale": 0.5,
+      "inputs": {
+        "hbAl0b": "hbAl0b"
+      }
+    },
+    {
+      "shader": "pass9.frag",
+      "target": "hbAr0b",
+      "scale": 0.5,
+      "inputs": {
+        "hbAr0a": "hbAr0a"
+      }
+    },
+    {
+      "shader": "pass10.frag",
+      "target": "hbAr1a",
+      "scale": 0.5,
+      "inputs": {
+        "hbAl1b": "hbAl1b"
+      }
+    },
+    {
+      "shader": "pass11.frag",
+      "target": "hbAr1b",
+      "scale": 0.5,
+      "inputs": {
+        "hbAr1a": "hbAr1a"
+      }
+    },
+    {
+      "shader": "pass12.frag",
+      "target": "hbAr2a",
+      "scale": 0.5,
+      "inputs": {
+        "hbAl2b": "hbAl2b"
+      }
+    },
+    {
+      "shader": "pass13.frag",
+      "target": "hbAr2b",
+      "scale": 0.5,
+      "inputs": {
+        "hbAr2a": "hbAr2a"
+      }
+    },
+    {
+      "shader": "pass14.frag",
+      "target": "hbBl0a",
+      "scale": 0.5,
+      "inputs": {
+        "rdp": "rdp"
+      }
+    },
+    {
+      "shader": "pass15.frag",
+      "target": "hbBl0b",
+      "scale": 0.5,
+      "inputs": {
+        "hbBl0a": "hbBl0a"
+      }
+    },
+    {
+      "shader": "pass16.frag",
+      "target": "hbBl1a",
+      "scale": 0.5,
+      "inputs": {
+        "rdp": "rdp"
+      }
+    },
+    {
+      "shader": "pass17.frag",
+      "target": "hbBl1b",
+      "scale": 0.5,
+      "inputs": {
+        "hbBl1a": "hbBl1a"
+      }
+    },
+    {
+      "shader": "pass18.frag",
+      "target": "hbBl2a",
+      "scale": 0.5,
+      "inputs": {
+        "rdp": "rdp"
+      }
+    },
+    {
+      "shader": "pass19.frag",
+      "target": "hbBl2b",
+      "scale": 0.5,
+      "inputs": {
+        "hbBl2a": "hbBl2a"
+      }
+    },
+    {
+      "shader": "pass20.frag",
+      "target": "hbBr0a",
+      "scale": 0.5,
+      "inputs": {
+        "hbBl0b": "hbBl0b"
+      }
+    },
+    {
+      "shader": "pass21.frag",
+      "target": "hbBr0b",
+      "scale": 0.5,
+      "inputs": {
+        "hbBr0a": "hbBr0a"
+      }
+    },
+    {
+      "shader": "pass22.frag",
+      "target": "hbBr1a",
+      "scale": 0.5,
+      "inputs": {
+        "hbBl1b": "hbBl1b"
+      }
+    },
+    {
+      "shader": "pass23.frag",
+      "target": "hbBr1b",
+      "scale": 0.5,
+      "inputs": {
+        "hbBr1a": "hbBr1a"
+      }
+    },
+    {
+      "shader": "pass24.frag",
+      "target": "hbBr2a",
+      "scale": 0.5,
+      "inputs": {
+        "hbBl2b": "hbBl2b"
+      }
+    },
+    {
+      "shader": "pass25.frag",
+      "target": "hbBr2b",
+      "scale": 0.5,
+      "inputs": {
+        "hbBr2a": "hbBr2a"
+      }
+    },
+    {
+      "shader": "pass26.frag",
+      "target": "rbh",
+      "scale": 0.5,
+      "inputs": {
+        "rdp": "rdp"
+      }
+    },
+    {
+      "shader": "pass27.frag",
+      "target": "rbv",
+      "scale": 0.5,
+      "inputs": {
+        "rbh": "rbh"
+      }
+    },
+    {
+      "shader": "pass28.frag",
+      "target": "rdg",
+      "scale": 0.5,
+      "inputs": {
+        "rbv": "rbv"
+      }
+    },
+    {
+      "shader": "pass29.frag",
+      "inputs": {
+        "hbAr0b": "hbAr0b",
+        "hbAr1b": "hbAr1b",
+        "hbAr2b": "hbAr2b",
+        "hbBr0b": "hbBr0b",
+        "hbBr1b": "hbBr1b",
+        "hbBr2b": "hbBr2b",
+        "rdg": "rdg"
+      }
     }
   ],
-  "margin": 200
+  "margin": 300
 }

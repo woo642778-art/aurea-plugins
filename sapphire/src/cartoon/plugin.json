@@ -1,15 +1,15 @@
 {
   "aureaPlugin": 3,
   "id": "community.sxfx.cartoon",
-  "version": "1.0.0",
+  "version": "2.0.0",
   "author": "aurea-plugins (independent implementation)",
   "name": {
     "en": "SX Cartoon",
     "pt-BR": "SX Cartoon"
   },
   "description": {
-    "en": "Cartoon: edge-preserving smoothing (two bilateral passes), posterised shading and ink lines. Independent counterpart of the Boris FX Sapphire effect \"S_Cartoon\" for AUREA, written from scratch. Not affiliated with or endorsed by Boris FX.",
-    "pt-BR": "Cartoon: edge-preserving smoothing (two bilateral passes), posterised shading and ink lines. Equivalente independente do efeito \"S_Cartoon\" do Boris FX Sapphire para o AUREA, escrito do zero. Sem vinculo com a Boris FX."
+    "en": "Cartoon: two 2D bilateral passes for flat, edge-preserving colour, posterised lightness with anti-aliased band edges (hue kept) and XDoG ink lines composited over the colour. Independent counterpart of the Boris FX Sapphire effect \"S_Cartoon\" for AUREA, written from scratch. Not affiliated with or endorsed by Boris FX.",
+    "pt-BR": "Cartoon: two 2D bilateral passes for flat, edge-preserving colour, posterised lightness with anti-aliased band edges (hue kept) and XDoG ink lines composited over the colour. Equivalente independente do efeito \"S_Cartoon\" do Boris FX Sapphire para o AUREA, escrito do zero. Sem vinculo com a Boris FX."
   },
   "category": "SX Stylize",
   "kind": "shader",
@@ -17,10 +17,10 @@
     {
       "id": "smoothRadius",
       "type": "float",
-      "label": "Smoothing",
-      "default": 4,
+      "label": "Smoothing (px)",
+      "default": 5,
       "min": 0.5,
-      "max": 20
+      "max": 30
     },
     {
       "id": "colorTolerance",
@@ -39,6 +39,14 @@
       "max": 16
     },
     {
+      "id": "bandHardness",
+      "type": "float",
+      "label": "Band Hardness",
+      "default": 0.85,
+      "min": 0,
+      "max": 1
+    },
+    {
       "id": "saturationBoost",
       "type": "float",
       "label": "Saturation",
@@ -49,10 +57,10 @@
     {
       "id": "edgeWidth",
       "type": "float",
-      "label": "Line Width",
-      "default": 1.2,
+      "label": "Line Width (px)",
+      "default": 1.4,
       "min": 0.5,
-      "max": 8
+      "max": 10
     },
     {
       "id": "edgeThreshold",
@@ -74,27 +82,57 @@
       "id": "edgeColor",
       "type": "color",
       "label": "Line Color",
-      "default": "#101010"
+      "default": "#121212"
     }
   ],
   "passes": [
     {
       "shader": "pass1.frag",
-      "target": "sm1"
+      "target": "cs1"
     },
     {
       "shader": "pass2.frag",
-      "target": "sm2",
+      "target": "cs2",
       "inputs": {
-        "sm1": "sm1"
+        "cs1": "cs1"
       }
     },
     {
       "shader": "pass3.frag",
+      "target": "ce1h",
       "inputs": {
-        "sm2": "sm2"
+        "cs2": "cs2"
+      }
+    },
+    {
+      "shader": "pass4.frag",
+      "target": "ce1v",
+      "inputs": {
+        "ce1h": "ce1h"
+      }
+    },
+    {
+      "shader": "pass5.frag",
+      "target": "ce2h",
+      "inputs": {
+        "ce1v": "ce1v"
+      }
+    },
+    {
+      "shader": "pass6.frag",
+      "target": "ce2v",
+      "inputs": {
+        "ce2h": "ce2h"
+      }
+    },
+    {
+      "shader": "pass7.frag",
+      "inputs": {
+        "cs2": "cs2",
+        "ce1v": "ce1v",
+        "ce2v": "ce2v"
       }
     }
   ],
-  "margin": 8
+  "margin": 24
 }

@@ -1,15 +1,15 @@
 {
   "aureaPlugin": 3,
   "id": "community.sxfx.z-blur",
-  "version": "1.0.0",
+  "version": "2.0.0",
   "author": "aurea-plugins (independent implementation)",
   "name": {
     "en": "SX Z Blur",
     "pt-BR": "SX Z Blur"
   },
   "description": {
-    "en": "Depth-of-field from a depth layer (vertical gradient when none), graded two-level blur and depth view. Independent counterpart of the Boris FX Sapphire effect \"S_ZBlur\" for AUREA, written from scratch. Not affiliated with or endorsed by Boris FX.",
-    "pt-BR": "Depth-of-field from a depth layer (vertical gradient when none), graded two-level blur and depth view. Equivalente independente do efeito \"S_ZBlur\" do Boris FX Sapphire para o AUREA, escrito do zero. Sem vinculo com a Boris FX."
+    "en": "Depth of field from a depth layer (white = near), the source luminance or a vertical gradient: a per-pixel circle of confusion around the focus depth and range, tile-max dilation, and a 128-sample scatter-as-gather lens blur with separate foreground and background layers, so out-of-focus foreground spills softly over sharp areas while the background never bleeds onto them. Bokeh bloom for highlights, blur-amount view. Independent counterpart of the Boris FX Sapphire effect \"S_ZBlur\" for AUREA, written from scratch. Not affiliated with or endorsed by Boris FX.",
+    "pt-BR": "Depth of field from a depth layer (white = near), the source luminance or a vertical gradient: a per-pixel circle of confusion around the focus depth and range, tile-max dilation, and a 128-sample scatter-as-gather lens blur with separate foreground and background layers, so out-of-focus foreground spills softly over sharp areas while the background never bleeds onto them. Bokeh bloom for highlights, blur-amount view. Equivalente independente do efeito \"S_ZBlur\" do Boris FX Sapphire para o AUREA, escrito do zero. Sem vinculo com a Boris FX."
   },
   "category": "SX Blur+Sharpen",
   "kind": "shader",
@@ -18,6 +18,17 @@
       "id": "depthMap",
       "type": "layerImage",
       "label": "Depth Layer"
+    },
+    {
+      "id": "depthFrom",
+      "type": "enum",
+      "label": "Depth From",
+      "options": [
+        "Depth Layer",
+        "Source Luminance",
+        "Vertical Gradient"
+      ],
+      "default": 0
     },
     {
       "id": "focusDepth",
@@ -46,10 +57,18 @@
     {
       "id": "maxBlur",
       "type": "float",
-      "label": "Max Blur",
+      "label": "Max Blur (px)",
       "default": 24,
       "min": 0,
       "max": 300
+    },
+    {
+      "id": "bokehBloom",
+      "type": "float",
+      "label": "Bokeh Bloom",
+      "default": 0.4,
+      "min": 0,
+      "max": 4
     },
     {
       "id": "invertDepth",
@@ -67,35 +86,62 @@
   "passes": [
     {
       "shader": "pass1.frag",
-      "target": "ah",
+      "target": "zs",
       "scale": 0.5
     },
     {
       "shader": "pass2.frag",
-      "target": "av",
-      "scale": 0.5,
-      "inputs": {
-        "ah": "ah"
-      }
+      "target": "zc",
+      "scale": 0.5
     },
     {
       "shader": "pass3.frag",
-      "target": "bh",
-      "scale": 0.25
+      "target": "zt",
+      "scale": 0.125,
+      "inputs": {
+        "zc": "zc"
+      }
     },
     {
       "shader": "pass4.frag",
-      "target": "bv",
-      "scale": 0.25,
+      "target": "zdh",
+      "scale": 0.125,
       "inputs": {
-        "bh": "bh"
+        "zt": "zt"
       }
     },
     {
       "shader": "pass5.frag",
+      "target": "zdv",
+      "scale": 0.125,
       "inputs": {
-        "av": "av",
-        "bv": "bv"
+        "zdh": "zdh"
+      }
+    },
+    {
+      "shader": "pass6.frag",
+      "target": "zg",
+      "scale": 0.5,
+      "inputs": {
+        "zdv": "zdv",
+        "zc": "zc",
+        "zs": "zs"
+      }
+    },
+    {
+      "shader": "pass7.frag",
+      "target": "zf",
+      "scale": 0.5,
+      "inputs": {
+        "zdv": "zdv",
+        "zc": "zc"
+      }
+    },
+    {
+      "shader": "pass8.frag",
+      "inputs": {
+        "zg": "zg",
+        "zf": "zf"
       }
     }
   ],
