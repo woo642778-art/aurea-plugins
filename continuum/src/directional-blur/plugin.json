@@ -1,15 +1,15 @@
 {
   "aureaPlugin": 3,
   "id": "community.cxfx.directional-blur",
-  "version": "1.0.0",
+  "version": "2.0.0",
   "author": "aurea-plugins (independent implementation)",
   "name": {
     "en": "CX Directional Blur",
     "pt-BR": "CX Directional Blur"
   },
   "description": {
-    "en": "Smooth motion-style blur along an angle in two passes (49 x 9 taps), box or gaussian weighting. Independent counterpart of the Boris FX Continuum filter \"BCC Directional Blur\" for AUREA, written from scratch. Not affiliated with or endorsed by Boris FX.",
-    "pt-BR": "Smooth motion-style blur along an angle in two passes (49 x 9 taps), box or gaussian weighting. Equivalente independente do filtro \"BCC Directional Blur\" do Boris FX Continuum para o AUREA, escrito do zero. Sem vinculo com a Boris FX."
+    "en": "Motion-style blur along an angle: 4 log-step passes of 8 jittered taps (4096 effective samples), so long blurs are continuous streaks instead of repeated copies. Box or gaussian weighting. Independent counterpart of the Boris FX Continuum filter \"BCC Directional Blur\" for AUREA, written from scratch. Not affiliated with or endorsed by Boris FX.",
+    "pt-BR": "Motion-style blur along an angle: 4 log-step passes of 8 jittered taps (4096 effective samples), so long blurs are continuous streaks instead of repeated copies. Box or gaussian weighting. Equivalente independente do filtro \"BCC Directional Blur\" do Boris FX Continuum para o AUREA, escrito do zero. Sem vinculo com a Boris FX."
   },
   "category": "CX Blurs",
   "kind": "shader",
@@ -26,9 +26,9 @@
       "id": "blurLength",
       "type": "float",
       "label": "Blur Length",
-      "default": 40,
+      "default": 60,
       "min": 0,
-      "max": 2000
+      "max": 3000
     },
     {
       "id": "weighting",
@@ -44,14 +44,28 @@
   "passes": [
     {
       "shader": "pass1.frag",
-      "target": "d1"
+      "target": "dc0"
     },
     {
       "shader": "pass2.frag",
+      "target": "dc1",
       "inputs": {
-        "d1": "d1"
+        "dc0": "dc0"
+      }
+    },
+    {
+      "shader": "pass3.frag",
+      "target": "dc2",
+      "inputs": {
+        "dc1": "dc1"
+      }
+    },
+    {
+      "shader": "pass4.frag",
+      "inputs": {
+        "dc2": "dc2"
       }
     }
   ],
-  "margin": 500
+  "margin": 256
 }

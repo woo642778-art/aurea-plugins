@@ -1,127 +1,180 @@
 {
   "aureaPlugin": 3,
   "id": "community.cxfx.rays-ring",
-  "version": "1.0.0",
+  "version": "2.0.0",
   "author": "aurea-plugins (independent implementation)",
   "name": {
     "en": "CX Rays Ring",
     "pt-BR": "CX Rays Ring"
   },
   "description": {
-    "en": "Rays cast outward from a glowing ring around the center. Independent counterpart of the Boris FX Continuum filter \"BCC Rays Ring\" for AUREA, written from scratch. Not affiliated with or endorsed by Boris FX.",
-    "pt-BR": "Rays cast outward from a glowing ring around the center. Equivalente independente do filtro \"BCC Rays Ring\" do Boris FX Continuum para o AUREA, escrito do zero. Sem vinculo com a Boris FX."
+    "en": "Rays streaming outward from a glowing ring around the centre, optionally mixed with the image highlights; ring radius, width and angular breakup. Independent counterpart of the Boris FX Continuum filter \"BCC Rays Ring\" for AUREA, written from scratch. Not affiliated with or endorsed by Boris FX.",
+    "pt-BR": "Rays streaming outward from a glowing ring around the centre, optionally mixed with the image highlights; ring radius, width and angular breakup. Equivalente independente do filtro \"BCC Rays Ring\" do Boris FX Continuum para o AUREA, escrito do zero. Sem vinculo com a Boris FX."
   },
   "category": "CX Lights",
   "kind": "shader",
   "params": [
     {
-      "id": "center",
+      "id": "rayCenter",
       "type": "point",
       "label": "Center",
       "default": [
-        0.5,
-        0.4
+        0.7,
+        0.35
       ]
-    },
-    {
-      "id": "rayLength",
-      "type": "float",
-      "label": "Ray Length",
-      "default": 50,
-      "min": 0,
-      "max": 100
-    },
-    {
-      "id": "rayIntensity",
-      "type": "float",
-      "label": "Ray Intensity",
-      "default": 80,
-      "min": 0,
-      "max": 600
     },
     {
       "id": "threshold",
       "type": "float",
       "label": "Threshold",
-      "default": 68,
+      "default": 0.6,
       "min": 0,
-      "max": 100
+      "max": 1.5
     },
     {
-      "id": "rayColor",
-      "type": "color",
-      "label": "Ray Color",
-      "default": "#FFE6B8"
+      "id": "softness",
+      "type": "float",
+      "label": "Threshold Softness",
+      "default": 0.3,
+      "min": 0,
+      "max": 1
     },
     {
-      "id": "colorFromSource",
-      "type": "bool",
-      "label": "Color From Source",
-      "default": true
+      "id": "rayLength",
+      "type": "float",
+      "label": "Ray Length",
+      "default": 0.6,
+      "min": 0,
+      "max": 0.99
     },
     {
-      "id": "blendMode",
-      "type": "enum",
-      "label": "Blend Mode",
-      "options": [
-        "Add",
-        "Screen",
-        "Lighten",
-        "Normal"
-      ],
-      "default": 0
+      "id": "decay",
+      "type": "float",
+      "label": "Falloff",
+      "default": 2.0,
+      "min": 0,
+      "max": 8
     },
     {
-      "id": "raysOnly",
-      "type": "bool",
-      "label": "Rays Only",
-      "default": false
+      "id": "intensity",
+      "type": "float",
+      "label": "Intensity",
+      "default": 1.5,
+      "min": 0,
+      "max": 20
     },
     {
       "id": "ringRadius",
       "type": "float",
       "label": "Ring Radius",
-      "default": 60,
-      "min": 0,
+      "default": 180,
+      "min": 1,
       "max": 2000
     },
     {
       "id": "ringWidth",
       "type": "float",
       "label": "Ring Width",
-      "default": 6,
+      "default": 10,
       "min": 0.5,
+      "max": 300
+    },
+    {
+      "id": "ringBrightness",
+      "type": "float",
+      "label": "Ring Brightness",
+      "default": 2.0,
+      "min": 0,
+      "max": 20
+    },
+    {
+      "id": "imageMix",
+      "type": "float",
+      "label": "Image Highlights",
+      "default": 0.3,
+      "min": 0,
+      "max": 1
+    },
+    {
+      "id": "breakup",
+      "type": "float",
+      "label": "Breakup",
+      "default": 0.5,
+      "min": 0,
+      "max": 1
+    },
+    {
+      "id": "breakupDensity",
+      "type": "float",
+      "label": "Breakup Density",
+      "default": 24,
+      "min": 1,
       "max": 200
+    },
+    {
+      "id": "saturation",
+      "type": "float",
+      "label": "Saturation",
+      "default": 1.0,
+      "min": 0,
+      "max": 3
+    },
+    {
+      "id": "tint",
+      "type": "color",
+      "label": "Tint",
+      "default": "#FFF1D6"
+    },
+    {
+      "id": "applyMode",
+      "type": "enum",
+      "label": "Apply Mode",
+      "options": [
+        "Add",
+        "Screen",
+        "Lighten",
+        "Normal",
+        "Effect Only"
+      ],
+      "default": 0
     }
   ],
   "passes": [
     {
       "shader": "pass1.frag",
-      "target": "rs",
+      "target": "rx",
       "scale": 0.5
     },
     {
       "shader": "pass2.frag",
-      "target": "rr",
+      "target": "rz0",
       "scale": 0.5,
       "inputs": {
-        "rs": "rs"
+        "rx": "rx"
       }
     },
     {
       "shader": "pass3.frag",
-      "target": "rr2",
+      "target": "rz1",
       "scale": 0.5,
       "inputs": {
-        "rr": "rr"
+        "rz0": "rz0"
       }
     },
     {
       "shader": "pass4.frag",
+      "target": "rz2",
+      "scale": 0.5,
       "inputs": {
-        "rr2": "rr2"
+        "rz1": "rz1"
+      }
+    },
+    {
+      "shader": "pass5.frag",
+      "inputs": {
+        "rz2": "rz2"
       }
     }
   ],
-  "margin": 200
+  "margin": 128
 }

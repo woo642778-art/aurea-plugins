@@ -1,55 +1,143 @@
 {
   "aureaPlugin": 3,
   "id": "community.cxfx.lens-flare",
-  "version": "1.0.0",
+  "version": "2.0.0",
   "author": "aurea-plugins (independent implementation)",
   "name": {
     "en": "CX Lens Flare",
     "pt-BR": "CX Lens Flare"
   },
   "description": {
-    "en": "Procedural lens flare with core, halo, streaks, ghosts and rainbow ring (classic, anamorphic, star, hex). Independent counterpart of the Boris FX Continuum filter \"BCC Lens Flare\" for AUREA, written from scratch. Not affiliated with or endorsed by Boris FX.",
-    "pt-BR": "Procedural lens flare with core, halo, streaks, ghosts and rainbow ring (classic, anamorphic, star, hex). Equivalente independente do filtro \"BCC Lens Flare\" do Boris FX Continuum para o AUREA, escrito do zero. Sem vinculo com a Boris FX."
+    "en": "Analytic multi-element lens flare: core and glow, blade diffraction spikes with fine streaks, dispersive halo, anamorphic streak, ten aperture-shaped ghosts with chromatic fringes along the optical axis and a large rainbow ring, plus a 2K lens-dirt texture lit by the flare. Crisp at any resolution. Independent counterpart of the Boris FX Continuum filter \"BCC Lens Flare\" for AUREA, written from scratch. Not affiliated with or endorsed by Boris FX.",
+    "pt-BR": "Analytic multi-element lens flare: core and glow, blade diffraction spikes with fine streaks, dispersive halo, anamorphic streak, ten aperture-shaped ghosts with chromatic fringes along the optical axis and a large rainbow ring, plus a 2K lens-dirt texture lit by the flare. Crisp at any resolution. Equivalente independente do filtro \"BCC Lens Flare\" do Boris FX Continuum para o AUREA, escrito do zero. Sem vinculo com a Boris FX."
   },
   "category": "CX Lights",
   "kind": "shader",
   "params": [
     {
-      "id": "lightPosition",
+      "id": "flareCenter",
       "type": "point",
-      "label": "Light Position",
+      "label": "Flare Center",
       "default": [
-        0.25,
-        0.25
+        0.7,
+        0.32
       ]
+    },
+    {
+      "id": "flareType",
+      "type": "enum",
+      "label": "Lens Type",
+      "options": [
+        "35mm Prime",
+        "50-300mm Zoom",
+        "Anamorphic",
+        "Bright Sun"
+      ],
+      "default": 0
     },
     {
       "id": "brightness",
       "type": "float",
       "label": "Brightness",
-      "default": 100,
+      "default": 1.0,
       "min": 0,
-      "max": 400
+      "max": 10
     },
     {
       "id": "flareScale",
       "type": "float",
       "label": "Scale",
-      "default": 100,
-      "min": 10,
-      "max": 500
+      "default": 1.0,
+      "min": 0.1,
+      "max": 5
     },
     {
-      "id": "flareType",
-      "type": "enum",
-      "label": "Flare Type",
-      "options": [
-        "Classic",
-        "Anamorphic",
-        "Star",
-        "Hex Ghosts"
-      ],
-      "default": 0
+      "id": "blades",
+      "type": "int",
+      "label": "Aperture Blades",
+      "default": 6,
+      "min": 3,
+      "max": 9
+    },
+    {
+      "id": "rotation",
+      "type": "angle",
+      "label": "Rotation",
+      "default": 10,
+      "min": -360,
+      "max": 360
+    },
+    {
+      "id": "glowIntensity",
+      "type": "float",
+      "label": "Glow",
+      "default": 1.0,
+      "min": 0,
+      "max": 5
+    },
+    {
+      "id": "raysIntensity",
+      "type": "float",
+      "label": "Rays",
+      "default": 0.6,
+      "min": 0,
+      "max": 5
+    },
+    {
+      "id": "rayLength",
+      "type": "float",
+      "label": "Ray Length",
+      "default": 1.0,
+      "min": 0,
+      "max": 5
+    },
+    {
+      "id": "haloIntensity",
+      "type": "float",
+      "label": "Halo",
+      "default": 1.0,
+      "min": 0,
+      "max": 5
+    },
+    {
+      "id": "streakIntensity",
+      "type": "float",
+      "label": "Streak",
+      "default": 1.0,
+      "min": 0,
+      "max": 5
+    },
+    {
+      "id": "ghostIntensity",
+      "type": "float",
+      "label": "Ghosts",
+      "default": 1.0,
+      "min": 0,
+      "max": 5
+    },
+    {
+      "id": "dispersion",
+      "type": "float",
+      "label": "Ghost Dispersion",
+      "default": 1.0,
+      "min": 0,
+      "max": 4
+    },
+    {
+      "id": "dirtAmount",
+      "type": "float",
+      "label": "Lens Dirt",
+      "default": 0.4,
+      "min": 0,
+      "max": 3
+    },
+    {
+      "id": "seed",
+      "type": "int",
+      "label": "Random Seed",
+      "default": 0,
+      "min": 0,
+      "max": 999
     },
     {
       "id": "tint",
@@ -58,45 +146,15 @@
       "default": "#FFFFFF"
     },
     {
-      "id": "ghostIntensity",
-      "type": "float",
-      "label": "Ghost Intensity",
-      "default": 100,
-      "min": 0,
-      "max": 400
-    },
-    {
-      "id": "streakIntensity",
-      "type": "float",
-      "label": "Streak Intensity",
-      "default": 100,
-      "min": 0,
-      "max": 400
-    },
-    {
-      "id": "haloIntensity",
-      "type": "float",
-      "label": "Halo Intensity",
-      "default": 100,
-      "min": 0,
-      "max": 400
-    },
-    {
-      "id": "rotation",
-      "type": "angle",
-      "label": "Rotation",
-      "default": 0,
-      "min": -360,
-      "max": 360
-    },
-    {
-      "id": "blendMode",
+      "id": "applyMode",
       "type": "enum",
-      "label": "Blend Mode",
+      "label": "Apply Mode",
       "options": [
         "Add",
         "Screen",
-        "Flare Only"
+        "Lighten",
+        "Normal",
+        "Effect Only"
       ],
       "default": 0
     }
@@ -105,5 +163,11 @@
     {
       "shader": "main.frag"
     }
-  ]
+  ],
+  "textures": {
+    "dirtTex": {
+      "file": "textures/lensdirt_2048.png",
+      "colorSpace": "data"
+    }
+  }
 }

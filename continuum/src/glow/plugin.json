@@ -1,15 +1,15 @@
 {
   "aureaPlugin": 3,
   "id": "community.cxfx.glow",
-  "version": "1.0.0",
+  "version": "2.0.0",
   "author": "aurea-plugins (independent implementation)",
   "name": {
     "en": "CX Glow",
     "pt-BR": "CX Glow"
   },
   "description": {
-    "en": "Two-scale gaussian glow from luminance or a channel, with threshold, aspect, colourise and blend modes. Independent counterpart of the Boris FX Continuum filter \"BCC Glow\" for AUREA, written from scratch. Not affiliated with or endorsed by Boris FX.",
-    "pt-BR": "Two-scale gaussian glow from luminance or a channel, with threshold, aspect, colourise and blend modes. Equivalente independente do filtro \"BCC Glow\" do Boris FX Continuum para o AUREA, escrito do zero. Sem vinculo com a Boris FX."
+    "en": "Multi-scale photographic glow: a 9-level pyramid from 1.5 px to 512 px blended by radius with a long falloff tail, soft-knee threshold, anti-flicker extraction and aspect control. Smooth at any radius. Independent counterpart of the Boris FX Continuum filter \"BCC Glow\" for AUREA, written from scratch. Not affiliated with or endorsed by Boris FX.",
+    "pt-BR": "Multi-scale photographic glow: a 9-level pyramid from 1.5 px to 512 px blended by radius with a long falloff tail, soft-knee threshold, anti-flicker extraction and aspect control. Smooth at any radius. Equivalente independente do filtro \"BCC Glow\" do Boris FX Continuum para o AUREA, escrito do zero. Sem vinculo com a Boris FX."
   },
   "category": "CX Lights",
   "kind": "shader",
@@ -20,10 +20,11 @@
       "label": "Glow Source",
       "options": [
         "Luminance",
+        "Alpha",
         "Red",
         "Green",
         "Blue",
-        "Alpha"
+        "Max RGB"
       ],
       "default": 0
     },
@@ -31,136 +32,226 @@
       "id": "threshold",
       "type": "float",
       "label": "Threshold",
-      "default": 65,
+      "default": 0.5,
       "min": 0,
-      "max": 100
+      "max": 1.5
     },
     {
       "id": "softness",
       "type": "float",
       "label": "Threshold Softness",
-      "default": 25,
+      "default": 0.35,
       "min": 0,
-      "max": 100
+      "max": 1
     },
     {
-      "id": "glowRadius",
+      "id": "radius",
       "type": "float",
-      "label": "Glow Radius",
-      "default": 30,
-      "min": 0,
-      "max": 500
-    },
-    {
-      "id": "glowIntensity",
-      "type": "float",
-      "label": "Glow Intensity",
-      "default": 80,
-      "min": 0,
+      "label": "Radius",
+      "default": 50,
+      "min": 1,
       "max": 1000
+    },
+    {
+      "id": "intensity",
+      "type": "float",
+      "label": "Intensity",
+      "default": 1.5,
+      "min": 0,
+      "max": 10
     },
     {
       "id": "falloff",
       "type": "float",
-      "label": "Wide Falloff",
-      "default": 40,
+      "label": "Long Falloff",
+      "default": 0.35,
       "min": 0,
-      "max": 100
+      "max": 1
+    },
+    {
+      "id": "saturation",
+      "type": "float",
+      "label": "Saturation",
+      "default": 1.0,
+      "min": 0,
+      "max": 3
+    },
+    {
+      "id": "tint",
+      "type": "color",
+      "label": "Tint",
+      "default": "#FFFFFF"
     },
     {
       "id": "aspect",
       "type": "float",
       "label": "Aspect",
-      "default": 0,
-      "min": -100,
-      "max": 100
+      "default": 0.0,
+      "min": -1,
+      "max": 1
     },
     {
-      "id": "saturation",
-      "type": "float",
-      "label": "Glow Saturation",
-      "default": 100,
-      "min": 0,
-      "max": 200
-    },
-    {
-      "id": "glowColor",
-      "type": "color",
-      "label": "Glow Color",
-      "default": "#FFD9A0"
-    },
-    {
-      "id": "colorize",
-      "type": "float",
-      "label": "Colorize",
-      "default": 0,
-      "min": 0,
-      "max": 100
-    },
-    {
-      "id": "blendMode",
+      "id": "applyMode",
       "type": "enum",
-      "label": "Blend Mode",
+      "label": "Apply Mode",
       "options": [
         "Add",
         "Screen",
         "Lighten",
-        "Normal"
+        "Normal",
+        "Effect Only"
       ],
       "default": 0
-    },
-    {
-      "id": "glowOnly",
-      "type": "bool",
-      "label": "Glow Only",
-      "default": false
     }
   ],
   "passes": [
     {
       "shader": "pass1.frag",
-      "target": "br",
-      "scale": 0.25
+      "target": "bme",
+      "scale": 0.5
     },
     {
       "shader": "pass2.frag",
-      "target": "bh",
-      "scale": 0.25,
+      "target": "bmh1",
+      "scale": 0.5,
       "inputs": {
-        "br": "br"
+        "bme": "bme"
       }
     },
     {
       "shader": "pass3.frag",
-      "target": "bv",
-      "scale": 0.25,
+      "target": "bmv1",
+      "scale": 0.5,
       "inputs": {
-        "bh": "bh"
+        "bmh1": "bmh1"
       }
     },
     {
       "shader": "pass4.frag",
-      "target": "wh",
-      "scale": 0.125,
+      "target": "bmh2",
+      "scale": 0.25,
       "inputs": {
-        "bv": "bv"
+        "bmv1": "bmv1"
       }
     },
     {
       "shader": "pass5.frag",
-      "target": "wv",
-      "scale": 0.125,
+      "target": "bmv2",
+      "scale": 0.25,
       "inputs": {
-        "wh": "wh"
+        "bmh2": "bmh2"
       }
     },
     {
       "shader": "pass6.frag",
+      "target": "bmh3",
+      "scale": 0.125,
       "inputs": {
-        "bv": "bv",
-        "wv": "wv"
+        "bmv2": "bmv2"
+      }
+    },
+    {
+      "shader": "pass7.frag",
+      "target": "bmv3",
+      "scale": 0.125,
+      "inputs": {
+        "bmh3": "bmh3"
+      }
+    },
+    {
+      "shader": "pass8.frag",
+      "target": "bmh4",
+      "scale": 0.125,
+      "inputs": {
+        "bmv3": "bmv3"
+      }
+    },
+    {
+      "shader": "pass9.frag",
+      "target": "bmv4",
+      "scale": 0.125,
+      "inputs": {
+        "bmh4": "bmh4"
+      }
+    },
+    {
+      "shader": "pass10.frag",
+      "target": "bmh5",
+      "scale": 0.125,
+      "inputs": {
+        "bmv4": "bmv4"
+      }
+    },
+    {
+      "shader": "pass11.frag",
+      "target": "bmv5",
+      "scale": 0.125,
+      "inputs": {
+        "bmh5": "bmh5"
+      }
+    },
+    {
+      "shader": "pass12.frag",
+      "target": "bmh6",
+      "scale": 0.125,
+      "inputs": {
+        "bmv5": "bmv5"
+      }
+    },
+    {
+      "shader": "pass13.frag",
+      "target": "bmv6",
+      "scale": 0.125,
+      "inputs": {
+        "bmh6": "bmh6"
+      }
+    },
+    {
+      "shader": "pass14.frag",
+      "target": "bmh7",
+      "scale": 0.125,
+      "inputs": {
+        "bmv6": "bmv6"
+      }
+    },
+    {
+      "shader": "pass15.frag",
+      "target": "bmv7",
+      "scale": 0.125,
+      "inputs": {
+        "bmh7": "bmh7"
+      }
+    },
+    {
+      "shader": "pass16.frag",
+      "target": "bmh8",
+      "scale": 0.125,
+      "inputs": {
+        "bmv7": "bmv7"
+      }
+    },
+    {
+      "shader": "pass17.frag",
+      "target": "bmv8",
+      "scale": 0.125,
+      "inputs": {
+        "bmh8": "bmh8"
+      }
+    },
+    {
+      "shader": "pass18.frag",
+      "inputs": {
+        "bme": "bme",
+        "bmv1": "bmv1",
+        "bmv2": "bmv2",
+        "bmv3": "bmv3",
+        "bmv4": "bmv4",
+        "bmv5": "bmv5",
+        "bmv6": "bmv6",
+        "bmv7": "bmv7",
+        "bmv8": "bmv8"
       }
     }
   ],
-  "margin": 300
+  "margin": 256
 }

@@ -1,15 +1,15 @@
 {
   "aureaPlugin": 3,
   "id": "community.cxfx.tilt-shift",
-  "version": "1.0.0",
+  "version": "2.0.0",
   "author": "aurea-plugins (independent implementation)",
   "name": {
     "en": "CX Tilt-Shift",
     "pt-BR": "CX Tilt-Shift"
   },
   "description": {
-    "en": "Miniature look: sharp focus band (or circle) with graded two-level blur, saturation and contrast. Independent counterpart of the Boris FX Continuum filter \"BCC Tilt-Shift\" for AUREA, written from scratch. Not affiliated with or endorsed by Boris FX.",
-    "pt-BR": "Miniature look: sharp focus band (or circle) with graded two-level blur, saturation and contrast. Equivalente independente do filtro \"BCC Tilt-Shift\" do Boris FX Continuum para o AUREA, escrito do zero. Sem vinculo com a Boris FX."
+    "en": "Miniature look with a continuously varying blur: 7 exact gaussian levels (2 to 128 px) blended per pixel by distance from a focus band or circle, plus saturation and contrast. Independent counterpart of the Boris FX Continuum filter \"BCC Tilt-Shift\" for AUREA, written from scratch. Not affiliated with or endorsed by Boris FX.",
+    "pt-BR": "Miniature look with a continuously varying blur: 7 exact gaussian levels (2 to 128 px) blended per pixel by distance from a focus band or circle, plus saturation and contrast. Equivalente independente do filtro \"BCC Tilt-Shift\" do Boris FX Continuum para o AUREA, escrito do zero. Sem vinculo com a Boris FX."
   },
   "category": "CX Blurs",
   "kind": "shader",
@@ -20,7 +20,7 @@
       "label": "Focus Center",
       "default": [
         0.5,
-        0.55
+        0.6
       ]
     },
     {
@@ -45,7 +45,7 @@
       "id": "focusWidth",
       "type": "float",
       "label": "Focus Width",
-      "default": 60,
+      "default": 160,
       "min": 0,
       "max": 4000
     },
@@ -53,7 +53,7 @@
       "id": "falloff",
       "type": "float",
       "label": "Falloff",
-      "default": 120,
+      "default": 320,
       "min": 1,
       "max": 4000
     },
@@ -61,25 +61,25 @@
       "id": "maxBlur",
       "type": "float",
       "label": "Max Blur",
-      "default": 24,
+      "default": 40,
       "min": 0,
-      "max": 300
+      "max": 256
     },
     {
       "id": "saturation",
       "type": "float",
       "label": "Saturation",
-      "default": 25,
-      "min": -100,
-      "max": 200
+      "default": 0.25,
+      "min": -1,
+      "max": 2
     },
     {
       "id": "contrast",
       "type": "float",
       "label": "Contrast",
-      "default": 10,
-      "min": -100,
-      "max": 100
+      "default": 0.1,
+      "min": -1,
+      "max": 1
     },
     {
       "id": "showFocus",
@@ -91,37 +91,121 @@
   "passes": [
     {
       "shader": "pass1.frag",
-      "target": "ah",
-      "scale": 0.5
+      "target": "tp1h"
     },
     {
       "shader": "pass2.frag",
-      "target": "av",
-      "scale": 0.5,
+      "target": "tp1v",
       "inputs": {
-        "ah": "ah"
+        "tp1h": "tp1h"
       }
     },
     {
       "shader": "pass3.frag",
-      "target": "bh",
-      "scale": 0.25
+      "target": "tp2h",
+      "inputs": {
+        "tp1v": "tp1v"
+      }
     },
     {
       "shader": "pass4.frag",
-      "target": "bv",
-      "scale": 0.25,
+      "target": "tp2v",
       "inputs": {
-        "bh": "bh"
+        "tp2h": "tp2h"
       }
     },
     {
       "shader": "pass5.frag",
+      "target": "tp3h",
+      "scale": 0.5,
       "inputs": {
-        "av": "av",
-        "bv": "bv"
+        "tp2v": "tp2v"
+      }
+    },
+    {
+      "shader": "pass6.frag",
+      "target": "tp3v",
+      "scale": 0.5,
+      "inputs": {
+        "tp3h": "tp3h"
+      }
+    },
+    {
+      "shader": "pass7.frag",
+      "target": "tp4h",
+      "scale": 0.5,
+      "inputs": {
+        "tp3v": "tp3v"
+      }
+    },
+    {
+      "shader": "pass8.frag",
+      "target": "tp4v",
+      "scale": 0.5,
+      "inputs": {
+        "tp4h": "tp4h"
+      }
+    },
+    {
+      "shader": "pass9.frag",
+      "target": "tp5h",
+      "scale": 0.25,
+      "inputs": {
+        "tp4v": "tp4v"
+      }
+    },
+    {
+      "shader": "pass10.frag",
+      "target": "tp5v",
+      "scale": 0.25,
+      "inputs": {
+        "tp5h": "tp5h"
+      }
+    },
+    {
+      "shader": "pass11.frag",
+      "target": "tp6h",
+      "scale": 0.25,
+      "inputs": {
+        "tp5v": "tp5v"
+      }
+    },
+    {
+      "shader": "pass12.frag",
+      "target": "tp6v",
+      "scale": 0.25,
+      "inputs": {
+        "tp6h": "tp6h"
+      }
+    },
+    {
+      "shader": "pass13.frag",
+      "target": "tp7h",
+      "scale": 0.125,
+      "inputs": {
+        "tp6v": "tp6v"
+      }
+    },
+    {
+      "shader": "pass14.frag",
+      "target": "tp7v",
+      "scale": 0.125,
+      "inputs": {
+        "tp7h": "tp7h"
+      }
+    },
+    {
+      "shader": "pass15.frag",
+      "inputs": {
+        "tp1v": "tp1v",
+        "tp2v": "tp2v",
+        "tp3v": "tp3v",
+        "tp4v": "tp4v",
+        "tp5v": "tp5v",
+        "tp6v": "tp6v",
+        "tp7v": "tp7v"
       }
     }
   ],
-  "margin": 300
+  "margin": 128
 }

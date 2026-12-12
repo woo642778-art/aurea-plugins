@@ -192,6 +192,12 @@ def emulated_header(manifest, pass_index, inputs):
     for name in inputs:
         lines.append(f"layout(binding = {binding}) uniform sampler2D {name};")
         binding += 1
+    textures = list((manifest.get("textures") or {}).keys())
+    for name in textures:
+        lines.append(f"layout(binding = {binding}) uniform sampler2D {name};")
+        binding += 1
+    lines.append("#define getFile(n) n")
+    lines.append(f"#define AUREA_TEXTURE_COUNT {len(textures)}")
     slots = []
     macros = []
     funcs = []
@@ -302,3 +308,6 @@ float cx_ease(float q_t) { q_t = clamp(q_t, 0.0, 1.0); return q_t * q_t * (3.0 -
 // Transition helpers: destination layer (or transparent) at uv.
 """
 LIBS["cx"] = GLSL_CX
+
+from qlib import GLSL_Q  # noqa: E402
+LIBS["q"] = GLSL_Q

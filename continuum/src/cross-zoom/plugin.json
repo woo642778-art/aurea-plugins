@@ -1,15 +1,15 @@
 {
   "aureaPlugin": 3,
   "id": "community.cxfx.cross-zoom",
-  "version": "1.0.0",
+  "version": "2.0.0",
   "author": "aurea-plugins (independent implementation)",
   "name": {
     "en": "CX Cross Zoom",
     "pt-BR": "CX Cross Zoom"
   },
   "description": {
-    "en": "Zooms into A with radial blur and lands on B, with a brightness flash at the cut. Independent counterpart of the Boris FX Continuum filter \"BCC Cross Zoom\" for AUREA, written from scratch. Not affiliated with or endorsed by Boris FX.",
-    "pt-BR": "Zooms into A with radial blur and lands on B, with a brightness flash at the cut. Equivalente independente do filtro \"BCC Cross Zoom\" do Boris FX Continuum para o AUREA, escrito do zero. Sem vinculo com a Boris FX."
+    "en": "Zooms into A (exponential zoom, eased) with a growing radial zoom blur, cuts on a flash and lands on B as it zooms back out; the blur is the 3-pass radial chain (4096 effective samples, no rings). Independent counterpart of the Boris FX Continuum filter \"BCC Cross Zoom\" for AUREA, written from scratch. Not affiliated with or endorsed by Boris FX.",
+    "pt-BR": "Zooms into A (exponential zoom, eased) with a growing radial zoom blur, cuts on a flash and lands on B as it zooms back out; the blur is the 3-pass radial chain (4096 effective samples, no rings). Equivalente independente do filtro \"BCC Cross Zoom\" do Boris FX Continuum para o AUREA, escrito do zero. Sem vinculo com a Boris FX."
   },
   "category": "CX Transitions",
   "kind": "shader",
@@ -39,31 +39,85 @@
     {
       "id": "zoomAmount",
       "type": "float",
-      "label": "Zoom Amount",
-      "default": 100,
+      "label": "Zoom (stops)",
+      "default": 2.0,
       "min": 0,
-      "max": 1000
+      "max": 8
     },
     {
       "id": "blurStrength",
       "type": "float",
       "label": "Blur Strength",
-      "default": 80,
+      "default": 0.8,
       "min": 0,
-      "max": 100
+      "max": 1.6
     },
     {
       "id": "flashAmount",
       "type": "float",
       "label": "Flash",
-      "default": 30,
+      "default": 0.4,
       "min": 0,
-      "max": 200
+      "max": 3
     }
   ],
   "passes": [
     {
-      "shader": "main.frag"
+      "shader": "pass1.frag",
+      "target": "cza"
+    },
+    {
+      "shader": "pass2.frag",
+      "target": "czb"
+    },
+    {
+      "shader": "pass3.frag",
+      "target": "rza0",
+      "inputs": {
+        "cza": "cza"
+      }
+    },
+    {
+      "shader": "pass4.frag",
+      "target": "rza1",
+      "inputs": {
+        "rza0": "rza0"
+      }
+    },
+    {
+      "shader": "pass5.frag",
+      "target": "rza2",
+      "inputs": {
+        "rza1": "rza1"
+      }
+    },
+    {
+      "shader": "pass6.frag",
+      "target": "rzb0",
+      "inputs": {
+        "czb": "czb"
+      }
+    },
+    {
+      "shader": "pass7.frag",
+      "target": "rzb1",
+      "inputs": {
+        "rzb0": "rzb0"
+      }
+    },
+    {
+      "shader": "pass8.frag",
+      "target": "rzb2",
+      "inputs": {
+        "rzb1": "rzb1"
+      }
+    },
+    {
+      "shader": "pass9.frag",
+      "inputs": {
+        "rza2": "rza2",
+        "rzb2": "rzb2"
+      }
     }
   ]
 }

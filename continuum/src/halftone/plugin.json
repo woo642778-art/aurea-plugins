@@ -1,15 +1,15 @@
 {
   "aureaPlugin": 3,
   "id": "community.cxfx.halftone",
-  "version": "1.0.0",
+  "version": "2.0.0",
   "author": "aurea-plugins (independent implementation)",
   "name": {
     "en": "CX Halftone",
     "pt-BR": "CX Halftone"
   },
   "description": {
-    "en": "Print halftone screen, mono or CMYK with per-ink angles; round, square, line or diamond dots. Independent counterpart of the Boris FX Continuum filter \"BCC Halftone\" for AUREA, written from scratch. Not affiliated with or endorsed by Boris FX.",
-    "pt-BR": "Print halftone screen, mono or CMYK with per-ink angles; round, square, line or diamond dots. Equivalente independente do filtro \"BCC Halftone\" do Boris FX Continuum para o AUREA, escrito do zero. Sem vinculo com a Boris FX."
+    "en": "Print halftone: each dot takes the prefiltered colour at its cell centre, dots of neighbouring cells merge correctly, edges are box-filtered (no stair-steps), CMYK separation with black generation and 15/75/0/45 degree screens, mono or colour dots; round, square, line, diamond or ellipse. Independent counterpart of the Boris FX Continuum filter \"BCC Halftone\" for AUREA, written from scratch. Not affiliated with or endorsed by Boris FX.",
+    "pt-BR": "Print halftone: each dot takes the prefiltered colour at its cell centre, dots of neighbouring cells merge correctly, edges are box-filtered (no stair-steps), CMYK separation with black generation and 15/75/0/45 degree screens, mono or colour dots; round, square, line, diamond or ellipse. Equivalente independente do filtro \"BCC Halftone\" do Boris FX Continuum para o AUREA, escrito do zero. Sem vinculo com a Boris FX."
   },
   "category": "CX Art Looks",
   "kind": "shader",
@@ -20,13 +20,13 @@
       "label": "Dot Size (px)",
       "default": 8,
       "min": 2,
-      "max": 100
+      "max": 120
     },
     {
       "id": "screenAngle",
       "type": "angle",
       "label": "Screen Angle",
-      "default": 45,
+      "default": 0,
       "min": -360,
       "max": 360
     },
@@ -38,7 +38,8 @@
         "Round",
         "Square",
         "Line",
-        "Diamond"
+        "Diamond",
+        "Ellipse"
       ],
       "default": 0
     },
@@ -48,34 +49,67 @@
       "label": "Color Mode",
       "options": [
         "Mono",
-        "CMYK"
+        "CMYK",
+        "Color Dots"
       ],
-      "default": 0
+      "default": 1
+    },
+    {
+      "id": "blackGeneration",
+      "type": "float",
+      "label": "Black Generation",
+      "default": 0.7,
+      "min": 0,
+      "max": 1
+    },
+    {
+      "id": "dotGain",
+      "type": "float",
+      "label": "Dot Gain",
+      "default": 0.0,
+      "min": -0.5,
+      "max": 0.5
     },
     {
       "id": "inkColor",
       "type": "color",
       "label": "Ink Color",
-      "default": "#111111"
+      "default": "#141414"
     },
     {
       "id": "paperColor",
       "type": "color",
       "label": "Paper Color",
-      "default": "#F4F0E6"
+      "default": "#F5F1E6"
     },
     {
       "id": "mixAmount",
       "type": "float",
-      "label": "Mix With Original",
-      "default": 100,
+      "label": "Mix",
+      "default": 1.0,
       "min": 0,
-      "max": 100
+      "max": 1
     }
   ],
   "passes": [
     {
-      "shader": "main.frag"
+      "shader": "pass1.frag",
+      "target": "hbh",
+      "scale": 0.5
+    },
+    {
+      "shader": "pass2.frag",
+      "target": "hbv",
+      "scale": 0.5,
+      "inputs": {
+        "hbh": "hbh"
+      }
+    },
+    {
+      "shader": "pass3.frag",
+      "inputs": {
+        "hbv": "hbv"
+      }
     }
   ]
 }

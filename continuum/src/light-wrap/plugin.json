@@ -1,91 +1,182 @@
 {
   "aureaPlugin": 3,
   "id": "community.cxfx.light-wrap",
-  "version": "1.0.0",
+  "version": "2.0.0",
   "author": "aurea-plugins (independent implementation)",
   "name": {
     "en": "CX Light Wrap",
     "pt-BR": "CX Light Wrap"
   },
   "description": {
-    "en": "Wraps light from a background layer around the edges of the foreground. Independent counterpart of the Boris FX Continuum filter \"BCC Light Wrap\" for AUREA, written from scratch. Not affiliated with or endorsed by Boris FX.",
-    "pt-BR": "Wraps light from a background layer around the edges of the foreground. Equivalente independente do filtro \"BCC Light Wrap\" do Boris FX Continuum para o AUREA, escrito do zero. Sem vinculo com a Boris FX."
+    "en": "Wraps background light around the edges of the foreground layer: exact-width gaussian of the masked background (any width without steps), normalised so the wrap keeps the background's colour. Independent counterpart of the Boris FX Continuum filter \"BCC Light Wrap\" for AUREA, written from scratch. Not affiliated with or endorsed by Boris FX.",
+    "pt-BR": "Wraps background light around the edges of the foreground layer: exact-width gaussian of the masked background (any width without steps), normalised so the wrap keeps the background's colour. Equivalente independente do filtro \"BCC Light Wrap\" do Boris FX Continuum para o AUREA, escrito do zero. Sem vinculo com a Boris FX."
   },
   "category": "CX Lights",
   "kind": "shader",
   "params": [
     {
-      "id": "background",
+      "id": "bgLayer",
       "type": "layerImage",
       "label": "Background Layer"
+    },
+    {
+      "id": "bgColor",
+      "type": "color",
+      "label": "Background Color (no layer)",
+      "default": "#FFD9A0"
     },
     {
       "id": "wrapWidth",
       "type": "float",
       "label": "Wrap Width",
-      "default": 20,
-      "min": 0,
-      "max": 300
+      "default": 30,
+      "min": 1,
+      "max": 600
     },
     {
-      "id": "wrapIntensity",
+      "id": "intensity",
       "type": "float",
-      "label": "Wrap Intensity",
-      "default": 100,
+      "label": "Intensity",
+      "default": 1.0,
       "min": 0,
-      "max": 300
+      "max": 5
     },
     {
-      "id": "wrapColor",
-      "type": "color",
-      "label": "Wrap Color (no background)",
-      "default": "#FFF2D9"
+      "id": "edgeSoftness",
+      "type": "float",
+      "label": "Edge Softness",
+      "default": 0.5,
+      "min": 0,
+      "max": 1
     },
     {
-      "id": "blendMode",
+      "id": "wrapMode",
       "type": "enum",
-      "label": "Blend Mode",
+      "label": "Wrap Mode",
       "options": [
-        "Normal",
-        "Screen",
         "Add",
-        "Lighten"
+        "Screen",
+        "Normal",
+        "Wrap Only"
       ],
       "default": 1
-    },
-    {
-      "id": "wrapOnly",
-      "type": "bool",
-      "label": "Wrap Only",
-      "default": false
     }
   ],
   "passes": [
     {
       "shader": "pass1.frag",
-      "target": "pk",
-      "scale": 0.5
+      "target": "lwp"
     },
     {
       "shader": "pass2.frag",
-      "target": "bh",
+      "target": "lwd1",
       "scale": 0.5,
       "inputs": {
-        "pk": "pk"
+        "lwp": "lwp"
       }
     },
     {
       "shader": "pass3.frag",
-      "target": "bv",
-      "scale": 0.5,
+      "target": "lwd2",
+      "scale": 0.25,
       "inputs": {
-        "bh": "bh"
+        "lwd1": "lwd1"
       }
     },
     {
       "shader": "pass4.frag",
+      "target": "lwd3",
+      "scale": 0.125,
       "inputs": {
-        "bv": "bv"
+        "lwd2": "lwd2"
+      }
+    },
+    {
+      "shader": "pass5.frag",
+      "target": "lwh0",
+      "inputs": {
+        "lwp": "lwp"
+      }
+    },
+    {
+      "shader": "pass6.frag",
+      "target": "lwv0",
+      "inputs": {
+        "lwh0": "lwh0"
+      }
+    },
+    {
+      "shader": "pass7.frag",
+      "target": "lwh1",
+      "scale": 0.5,
+      "inputs": {
+        "lwd1": "lwd1"
+      }
+    },
+    {
+      "shader": "pass8.frag",
+      "target": "lwv1",
+      "scale": 0.5,
+      "inputs": {
+        "lwh1": "lwh1"
+      }
+    },
+    {
+      "shader": "pass9.frag",
+      "target": "lwh2",
+      "scale": 0.25,
+      "inputs": {
+        "lwd2": "lwd2"
+      }
+    },
+    {
+      "shader": "pass10.frag",
+      "target": "lwv2",
+      "scale": 0.25,
+      "inputs": {
+        "lwh2": "lwh2"
+      }
+    },
+    {
+      "shader": "pass11.frag",
+      "target": "lwh3",
+      "scale": 0.125,
+      "inputs": {
+        "lwd3": "lwd3"
+      }
+    },
+    {
+      "shader": "pass12.frag",
+      "target": "lwv3",
+      "scale": 0.125,
+      "inputs": {
+        "lwh3": "lwh3"
+      }
+    },
+    {
+      "shader": "pass13.frag",
+      "target": "lwh3b",
+      "scale": 0.125,
+      "inputs": {
+        "lwv3": "lwv3"
+      }
+    },
+    {
+      "shader": "pass14.frag",
+      "target": "lwv3b",
+      "scale": 0.125,
+      "inputs": {
+        "lwh3b": "lwh3b"
+      }
+    },
+    {
+      "shader": "pass15.frag",
+      "inputs": {
+        "lwp": "lwp",
+        "lwv0": "lwv0",
+        "lwv1": "lwv1",
+        "lwv2": "lwv2",
+        "lwv3b": "lwv3b"
       }
     }
   ]

@@ -1,454 +1,410 @@
-"""CX Blurs / Distortion: counterparts of Continuum blur and warp filters."""
+"""CX Blurs and Distortion (v2), rebuilt on the qlib engine.
+
+Blurs use exact-sigma multi-level gaussians, log-step directional/radial chains and a true uniform-hexagon
+bokeh, so any radius is smooth. Distortions resample with q_warp (sharp Catmull-Rom where the warp magnifies,
+anisotropic multi-tap where it minifies) and use gradient noise, so edges stay crisp and nothing shimmers.
+"""
 from lib import F, I, A, PT, C, B, E, LI
+from qlib import Graph, gauss_stack, dir_chain, radial_chain, hex_bokeh, blur_pyramid
 
-EDGE_HELPER = r"""
-vec4 bx_tex(sampler2D q_s, vec2 q_uv) {
-    if (repeatEdges > 0.5) q_uv = aurea_uv_from_layer(clamp(aurea_layer_uv(q_uv), vec2(0.0005), vec2(0.9995)));
-    return texture(q_s, q_uv);
+# ---------------------------------------------------------------- Gaussian Blur
+def gaussian_blur():
+    g = Graph()
+    cons, ins = gauss_stack(g, "gs", "blurAmount * 0.5", clamp_expr="repeatEdges > 0.5", aspect="aspect * 1.5")
+    final = cons + r"""
+vec4 aurea_main(vec2 uv) {
+    vec4 q_b = gs_blur(uv);
+    if (repeatEdges > 0.5) q_b *= q_inl(uv);
+    if (blurAlpha < 0.5) { vec4 q_o = texture(aurea_source, uv); q_b = q_o.a > 0.0 ? vec4(q_b.rgb / max(q_b.a, 1e-4) * q_o.a, q_o.a) : vec4(0.0); }
+    return q_b;
 }
-vec4 bx_g1(sampler2D q_s, vec2 q_uv, vec2 q_sig) {
-    vec4 acc = vec4(0.0);
-    float ws = 0.0;
-    for (int i = -16; i <= 16; ++i) {
-        float t = float(i) / 16.0 * 3.0;
-        float w = exp(-0.5 * t * t);
-        acc += bx_tex(q_s, q_uv + q_sig * t) * w;
-        ws += w;
-    }
-    return acc / ws;
+"""
+    return dict(
+        slug="gaussian-blur", name="CX Gaussian Blur", orig="BCC Gaussian Blur", cat="Blurs", margin=256,
+        desc="Exact gaussian blur at any radius: separable kernels on a 4-level resolution stack with the "
+             "accumulated variance subtracted, so the result matches a true gaussian of the requested size without "
+             "steps. Aspect, repeat edges and blur-alpha option.",
+        params=[F("blurAmount", "Blur Amount", 20, 0, 2000), F("aspect", "Aspect", 0.0, -1, 1),
+                B("repeatEdges", "Repeat Edges", False), B("blurAlpha", "Blur Alpha", True)],
+        passes=g.final(final, ins))
+
+
+# ---------------------------------------------------------------- Directional Blur
+def directional_blur():
+    g = Graph()
+    out = dir_chain(g, "dc", "aurea_source", "vec2(sin(direction), -cos(direction))", "blurLength",
+                    gauss_expr="weighting > 0.5", scale=1.0, centered=True)
+    passes = g.passes
+    passes[-1].pop("target", None)
+    return dict(
+        slug="directional-blur", name="CX Directional Blur", orig="BCC Directional Blur", cat="Blurs", margin=256,
+        desc="Motion-style blur along an angle: 4 log-step passes of 8 jittered taps (4096 effective samples), so "
+             "long blurs are continuous streaks instead of repeated copies. Box or gaussian weighting.",
+        params=[A("direction", "Direction", 90), F("blurLength", "Blur Length", 60, 0, 3000),
+                E("weighting", "Weighting", ["Box", "Gaussian"], 1)],
+        passes=passes)
+
+
+# ---------------------------------------------------------------- Lens Blur (uniform hexagon / round bokeh)
+LB_PREP = r"""
+vec4 aurea_main(vec2 uv) {
+    vec4 q_c = q_down(aurea_source, uv);
+    float q_t = aurea_srgb_to_linear(highlightThreshold) * max(q_c.a, 1e-4);
+    float q_k = highlightGain * 4.0;
+    return vec4(q_c.rgb + q_k * max(q_c.rgb - q_t, 0.0), q_c.a);
 }
 """
 
 
-def gauss_passes(sig_expr, prefix, scale, src="aurea_source", dims=True):
-    hx = f"(cc_i(dimensions) == 2 ? 0.0 : {sig_expr})" if dims else sig_expr
-    vy = f"(cc_i(dimensions) == 1 ? 0.0 : {sig_expr})" if dims else sig_expr
-    h = {"body": EDGE_HELPER + f"vec4 aurea_main(vec2 uv) {{ return bx_g1({src}, uv, cc_uv(vec2({hx}, 0.0))); }}",
-         "target": prefix + "h", "scale": scale, "libs": ["cx"]}
-    if src != "aurea_source":
-        h["inputs"] = {src: src}
-    v = {"body": EDGE_HELPER + f"vec4 aurea_main(vec2 uv) {{ return bx_g1({prefix}h, uv, cc_uv(vec2(0.0, {vy}))); }}",
-         "target": prefix + "v", "scale": scale, "inputs": {prefix + "h": prefix + "h"}, "libs": ["cx"]}
-    return [h, v]
-
-
-GAUSS_FINAL = r"""
+def lens_blur():
+    g = Graph()
+    g.add(LB_PREP, "lbp", 0.5)
+    rad = "blurRadius"
+    cons, ins = hex_bokeh(g, "hb", "lbp", rad, "irisRotation", active_b="irisShape > 0.5",
+                          aniso="exp(anamorphic)", scale=0.5)
+    final = cons + r"""
 vec4 aurea_main(vec2 uv) {
-    float sig = blurriness * 0.5;
-    vec4 fine = texture(fv, uv);
-    vec4 coarse = texture(cv, uv);
-    vec4 b = mix(fine, coarse, smoothstep(10.0, 24.0, sig));
-    vec4 src = cc_tex(uv);
-    if (blurAlpha < 0.5) { vec4 s = aurea_unpremultiply(b); b = vec4(s.rgb * src.a, src.a); }
-    return b;
+    vec4 q_o = texture(aurea_source, uv);
+    vec4 q_b = hb_hex(uv, irisShape > 0.5);
+    float q_th = aurea_srgb_to_linear(highlightThreshold) * max(q_b.a, 1e-4);
+    float q_k = highlightGain * 4.0;
+    q_b.rgb = mix(q_b.rgb, q_th + (q_b.rgb - q_th) / (1.0 + q_k), step(q_th, q_b.rgb));
+    float q_t = clamp((blurRadius - 0.75) / 3.0, 0.0, 1.0);
+    return mix(q_o, q_b, q_t);
 }
 """
+    return dict(
+        slug="lens-blur", name="CX Lens Blur", orig="BCC Lens Blur", cat="Blurs", margin=128,
+        desc="Defocus with a true uniform bokeh kernel: a hexagon built from three skewed one-sided box "
+             "convolutions (or a near-round 12-sided iris from two hexagons), with highlight boost so bright "
+             "points open into crisp bokeh shapes, iris rotation and anamorphic squeeze. Cost does not grow with radius.",
+        params=[F("blurRadius", "Blur Radius", 18, 0, 400), E("irisShape", "Iris Shape", ["Hexagon", "Round (12-sided)"], 1),
+                A("irisRotation", "Iris Rotation", 0), F("highlightThreshold", "Highlight Threshold", 0.75, 0, 1.5),
+                F("highlightGain", "Highlight Gain", 1.0, 0, 10), F("anamorphic", "Anamorphic", 0.0, -1, 1)],
+        passes=g.final(final, ins))
 
-DIR_P1 = r"""
+
+# ---------------------------------------------------------------- Radial Blur
+def radial_blur():
+    g = Graph()
+    z = radial_chain(g, "rz", "aurea_source", "center", "blurType < 0.5 ? blurAmount : 0.0", "zoom", 1.0,
+                     active="blurType < 0.5", centered=True)
+    s = radial_chain(g, "rs", z, "center", "blurAmount * 3.14159265", "spin", 1.0, active="blurType > 0.5")
+    g.passes[-1].pop("target", None)
+    return dict(
+        slug="radial-blur", name="CX Radial Blur", orig="BCC Radial Blur", cat="Blurs", margin=64,
+        desc="Zoom (geometric steps, exact coverage) or spin blur around a centre, 3 passes x 16 jittered taps "
+             "(4096 effective samples) at full resolution: smooth even at large amounts.",
+        params=[PT("center", "Center", (0.5, 0.5)), E("blurType", "Type", ["Zoom", "Spin"]),
+                F("blurAmount", "Amount", 0.12, 0, 0.95)],
+        passes=g.passes)
+
+
+# ---------------------------------------------------------------- Tilt-Shift (variable blur)
+def tilt_shift():
+    g = Graph()
+    cons, ins = blur_pyramid(g, "tp", "aurea_source", levels=7)
+    final = cons + r"""
 vec4 aurea_main(vec2 uv) {
-    vec2 d = cc_uv(cc_dir(direction) * blurLength * 0.5);
-    vec4 acc = vec4(0.0); float ws = 0.0;
-    bool gauss = cc_i(weighting) == 1;
-    for (int i = -24; i <= 24; ++i) {
-        float t = float(i) / 24.0;
-        float w = gauss ? exp(-4.5 * t * t) : 1.0;
-        acc += texture(aurea_source, uv + d * t) * w; ws += w;
-    }
-    return acc / ws;
+    vec2 q_p = aurea_layer_uv(uv) * aurea.layer.xy;
+    vec2 q_c = aurea_layer_uv(focusCenter) * aurea.layer.xy;
+    vec2 q_n = vec2(sin(focusAngle), -cos(focusAngle));
+    float q_d = focusShape < 0.5 ? abs(dot(q_p - q_c, q_n)) : length(q_p - q_c);
+    float q_t = clamp((q_d - focusWidth * 0.5) / max(falloff, 1.0), 0.0, 1.0);
+    q_t = q_t * q_t * (3.0 - 2.0 * q_t);
+    vec4 q_b = tp_var(uv, maxBlur * 0.5 * q_t);
+    vec4 q_s = aurea_unpremultiply(q_b);
+    float q_l = aurea_luma(q_s.rgb);
+    q_s.rgb = max(mix(vec3(q_l), q_s.rgb, 1.0 + saturation), 0.0);
+    q_s.rgb = max((q_s.rgb - 0.18) * (1.0 + contrast) + 0.18, 0.0);
+    vec4 q_o = aurea_premultiply(q_s);
+    if (showFocus > 0.5) q_o.rgb = mix(q_o.rgb, vec3(1.0, 0.2, 0.2) * q_o.a, 0.35 * (1.0 - q_t));
+    return q_o;
 }
 """
-DIR_P2 = r"""
+    return dict(
+        slug="tilt-shift", name="CX Tilt-Shift", orig="BCC Tilt-Shift", cat="Blurs", margin=128,
+        desc="Miniature look with a continuously varying blur: 7 exact gaussian levels (2 to 128 px) blended per "
+             "pixel by distance from a focus band or circle, plus saturation and contrast.",
+        params=[PT("focusCenter", "Focus Center", (0.5, 0.6)), A("focusAngle", "Focus Angle", 0),
+                E("focusShape", "Focus Shape", ["Band", "Circle"]), F("focusWidth", "Focus Width", 160, 0, 4000),
+                F("falloff", "Falloff", 320, 1, 4000), F("maxBlur", "Max Blur", 40, 0, 256),
+                F("saturation", "Saturation", 0.25, -1, 2), F("contrast", "Contrast", 0.1, -1, 1),
+                B("showFocus", "Show Focus Area", False)],
+        passes=g.final(final, ins))
+
+
+# ---------------------------------------------------------------- Unsharp Mask
+def unsharp_mask():
+    g = Graph()
+    cons, ins = gauss_stack(g, "us", "radius", clamp_expr="true")
+    final = cons + r"""
 vec4 aurea_main(vec2 uv) {
-    vec2 d = cc_uv(cc_dir(direction) * blurLength * 0.5 / 24.0);
-    vec4 acc = vec4(0.0);
-    for (int i = -4; i <= 4; ++i) acc += texture(d1, uv + d * float(i) / 4.0);
-    return acc / 9.0;
+    vec4 q_o = texture(aurea_source, uv);
+    vec4 q_b = us_blur(uv);
+    vec4 q_so = aurea_unpremultiply(q_o); vec4 q_sb = aurea_unpremultiply(q_b);
+    vec3 q_lin = q_so.rgb;
+    q_so.rgb = q_tosrgb(min(q_so.rgb, vec3(1.0))); q_sb.rgb = q_tosrgb(min(q_sb.rgb, vec3(1.0)));
+    vec3 q_d;
+    if (sharpenChannel < 0.5) { float q_dl = aurea_luma(q_so.rgb) - aurea_luma(q_sb.rgb); q_d = vec3(q_dl); }
+    else q_d = q_so.rgb - q_sb.rgb;
+    float q_m = max(abs(q_d.r), max(abs(q_d.g), abs(q_d.b)));
+    float q_k = smoothstep(threshold, threshold * 1.5 + 1e-4, q_m);
+    vec3 q_r = q_tolin(clamp(q_so.rgb + q_d * amount * q_k, 0.0, 1.0)) + max(q_lin - 1.0, 0.0);
+    return vec4(q_r * q_o.a, q_o.a);
 }
 """
+    return dict(
+        slug="unsharp-mask", name="CX Unsharp Mask", orig="BCC Unsharp Mask", cat="Blurs",
+        desc="Unsharp mask with an exact gaussian of any radius, amount, threshold (no halo on flat areas) and "
+             "luminance-only or RGB sharpening, computed on straight colour.",
+        params=[F("amount", "Amount", 0.6, 0, 10), F("radius", "Radius", 1.5, 0.1, 200), F("threshold", "Threshold", 0.0, 0, 0.5),
+                E("sharpenChannel", "Channel", ["Luminance", "RGB"])],
+        passes=g.final(final, ins))
 
-LENS_BLUR = r"""
-float lb_poly(float q_a, float q_n, float q_rot) {
-    if (q_n < 3.0) return 1.0;
-    float seg = 2.0 * AUREA_PI / q_n;
-    float a = mod(q_a - q_rot, seg) - seg * 0.5;
-    return cos(seg * 0.5) / cos(a);
-}
-vec4 aurea_main(vec2 uv) {
-    float radius = blurRadius;
-    if (depthMap_connected) {
-        float dep = aurea_luma(texture(depthMap, uv).rgb);
-        if (invertDepth > 0.5) dep = 1.0 - dep;
-        radius *= clamp(abs(dep - focusDistance / 100.0) * 2.0 / max(focusRange / 100.0, 0.01), 0.0, 1.0);
-    }
-    if (radius < 0.3) return cc_tex(uv);
-    int sh = cc_i(irisShape);
-    float n = sh == 0 ? 0.0 : (sh == 1 ? 5.0 : (sh == 2 ? 6.0 : 8.0));
-    vec4 acc = vec4(0.0); float ws = 0.0;
-    float ga = 2.39996323;
-    for (int i = 0; i < 128; ++i) {
-        float fi = float(i) + 0.5;
-        float r = sqrt(fi / 128.0);
-        float a = fi * ga;
-        float pr = r * lb_poly(a, n, irisRotation);
-        vec2 o = vec2(cos(a), sin(a)) * pr * radius;
-        o.x *= mix(1.0, 0.5, max(anamorphic, 0.0) / 100.0);
-        o.y *= mix(1.0, 0.5, max(-anamorphic, 0.0) / 100.0);
-        vec4 s = texture(aurea_source, uv + cc_uv(o));
-        float l = aurea_luma(aurea_unpremultiply(s).rgb);
-        float boost = 1.0 + smoothstep(highlightThreshold / 100.0, highlightThreshold / 100.0 + 0.2, l) * highlightGain / 10.0;
-        float ring = mix(1.0, 0.6 + 0.8 * r * r, ringEmphasis / 100.0);
-        float w = boost * ring;
-        acc += s * w; ws += w;
-    }
-    vec4 b = acc / ws;
-    return b;
-}
-"""
 
-RADIAL_P1 = r"""
-vec4 rb_s(sampler2D q_s, vec2 q_uv, float q_t, float q_amt) {
-    vec2 C0 = cc_px(center);
-    vec2 d = cc_px(q_uv) - C0;
-    if (cc_i(blurType) == 0) {
-        return texture(q_s, cc_uv(C0 + d * (1.0 - q_amt * q_t)));
-    }
-    return texture(q_s, cc_uv(C0 + cc_rot(d, q_amt * q_t)));
-}
-vec4 aurea_main(vec2 uv) {
-    float amt = cc_i(blurType) == 0 ? blurAmount / 100.0 * 0.5 : radians(blurAmount * 0.5);
-    vec4 acc = vec4(0.0);
-    for (int i = 0; i < 40; ++i) {
-        float t = float(i) / 39.0 - (cc_i(blurType) == 0 ? 0.0 : 0.5);
-        acc += rb_s(aurea_source, uv, t, amt);
-    }
-    return acc / 40.0;
-}
-"""
-RADIAL_P2 = RADIAL_P1.replace("aurea_source, uv, t, amt", "r1, uv, t, amt / 39.0").replace("i < 40", "i < 8").replace(
-    "float(i) / 39.0", "float(i) / 7.0").replace("acc / 40.0", "acc / 8.0")
-
-TILT_FINAL = r"""
-vec4 aurea_main(vec2 uv) {
-    vec2 P = cc_px(uv);
-    vec2 Cc = cc_px(focusCenter);
-    vec2 n = vec2(-sin(focusAngle), cos(focusAngle));
-    float dist = abs(dot(P - Cc, n));
-    if (cc_i(focusShape) == 1) dist = length(P - Cc);
-    float hw = focusWidth * 0.5;
-    float m = clamp((dist - hw) / max(falloff, 1.0), 0.0, 1.0);
-    m = m * m * (3.0 - 2.0 * m);
-    vec4 src = cc_tex(uv);
-    vec4 b1 = texture(av, uv);
-    vec4 b2 = texture(bv, uv);
-    vec4 o = m < 0.5 ? mix(src, b1, m * 2.0) : mix(b1, b2, m * 2.0 - 1.0);
-    vec4 s = aurea_unpremultiply(o);
-    vec3 c = cc_to_srgb(s.rgb);
-    float l = dot(c, vec3(0.299, 0.587, 0.114));
-    c = mix(vec3(l), c, 1.0 + saturation / 100.0);
-    c = (c - 0.5) * (1.0 + contrast / 100.0) + 0.5;
-    if (showFocus > 0.5) c = mix(c, vec3(1.0, 0.2, 0.2), (1.0 - m) * 0.35);
-    return vec4(cc_to_lin(clamp(c, 0.0, 1.0)) * s.a, s.a);
-}
-"""
-
-SHARP_FINAL = r"""
-vec4 aurea_main(vec2 uv) {
-    vec4 src = aurea_unpremultiply(cc_tex(uv));
-    vec4 bl = aurea_unpremultiply(texture(sv, uv));
-    vec3 s = cc_to_srgb(src.rgb);
-    vec3 b = cc_to_srgb(bl.rgb);
-    vec3 d = s - b;
-    float mag = cc_i(sharpenChannel) == 0 ? abs(dot(d, vec3(0.299, 0.587, 0.114))) : max(abs(d.r), max(abs(d.g), abs(d.b)));
-    float gate = smoothstep(threshold / 255.0, threshold / 255.0 + 0.02, mag);
-    vec3 o;
-    if (cc_i(sharpenChannel) == 0) {
-        float dl = dot(d, vec3(0.299, 0.587, 0.114));
-        o = s + vec3(dl) * amount / 100.0 * gate;
-    } else o = s + d * amount / 100.0 * gate;
-    return vec4(cc_to_lin(clamp(o, 0.0, 1.0)) * src.a, src.a);
-}
+# ---------------------------------------------------------------- Distortions (single pass, q_warp resampling)
+WARP_FINAL = r"""
+    vec4 q_wc = q_warp(aurea_source, q_suv);
+    return q_wc * q_keep;
 """
 
 TURBULENCE = r"""
 vec4 aurea_main(vec2 uv) {
-    vec2 lp = aurea_layer_uv(uv);
-    float t = aurea.time.x * evolveSpeed * 0.3 + evolution / 360.0;
-    vec2 p = lp * aurea.layer.xy / max(size, 1.0) + offsetTurbulence * aurea.layer.xy / max(size, 1.0);
-    vec2 w = vec2(0.0);
-    if (cc_i(turbulenceType) == 1) w = vec2(cc_fbm(p + vec2(t, 1.7)), cc_fbm(p + vec2(5.2, t))) - 0.5;
-    else if (cc_i(turbulenceType) == 2) {
-        vec2 q = vec2(cc_fbm(p + t), cc_fbm(p + 5.2 - t));
-        w = vec2(cc_fbm(p + 4.0 * q + 1.7), cc_fbm(p + 4.0 * q + 9.2)) - 0.5;
-    } else w = vec2(cc_noise(p + vec2(t, 0.0)), cc_noise(p + vec2(3.1, t))) - 0.5;
-    w = cc_rot(w, 0.0) * 2.0 * amount;
-    if (cc_i(displaceDirection) == 1) w.y = 0.0;
-    if (cc_i(displaceDirection) == 2) w.x = 0.0;
-    return cc_tex(uv + cc_uv(w));
-}
-"""
+    vec2 q_p = aurea_layer_uv(uv) * aurea.layer.xy;
+    float q_t = evolution + aurea.time.x * evolveSpeed * 0.25;
+    vec2 q_q = (q_p - offsetTurbulence * aurea.layer.xy) / max(turbSize, 1.0);
+    int q_oct = int(clamp(complexity, 1.0, 8.0));
+    vec2 q_d;
+    if (turbulenceType < 0.5) q_d = vec2(q_noise(vec3(q_q, q_t)), q_noise(vec3(q_q + 31.7, q_t)));
+    else if (turbulenceType < 1.5) q_d = vec2(q_fbm(vec3(q_q, q_t), q_oct, 0.5, 2.0), q_fbm(vec3(q_q + 31.7, q_t), q_oct, 0.5, 2.0)) * 1.4;
+    else {
+        vec2 q_w = vec2(q_fbm(vec3(q_q, q_t), q_oct, 0.5, 2.0), q_fbm(vec3(q_q + 5.2, q_t), q_oct, 0.5, 2.0));
+        q_d = vec2(q_fbm(vec3(q_q + 2.0 * q_w, q_t), q_oct, 0.5, 2.0), q_fbm(vec3(q_q + 2.0 * q_w + 31.7, q_t), q_oct, 0.5, 2.0)) * 1.4;
+    }
+    if (displaceDirection > 0.5 && displaceDirection < 1.5) q_d.y = 0.0;
+    if (displaceDirection > 1.5) q_d.x = 0.0;
+    float q_pin = 1.0;
+    if (pinEdges > 0.5) { vec2 q_l = aurea_layer_uv(uv); vec2 q_e = min(q_l, 1.0 - q_l) * aurea.layer.xy; q_pin = smoothstep(0.0, max(amount, 1.0) * 2.0, min(q_e.x, q_e.y)); }
+    vec2 q_suv = uv - aurea_px_to_uv(q_d * amount * q_pin);
+    float q_keep = 1.0;
+""" + WARP_FINAL + "}\n"
 
 RIPPLE = r"""
+float rp_h(float q_r, float q_t) {
+    float q_k = 6.2831853 / max(wavelength, 1.0);
+    float q_ph = q_r * q_k - q_t;
+    float q_env = exp(-q_r / max(decay, 1.0));
+    if (rippleMode > 0.5) { float q_x = (q_r - ringRadius) / max(wavelength * ringWidth, 1.0); q_env = exp(-q_x * q_x); }
+    return sin(q_ph) * q_env;
+}
 vec4 aurea_main(vec2 uv) {
-    vec2 P = cc_px(uv);
-    vec2 Cc = cc_px(center);
-    vec2 d = P - Cc;
-    float r = length(d);
-    float k = 2.0 * AUREA_PI / max(wavelength, 1.0);
-    float ph = r * k - aurea.time.x * speed * 6.2831853 - phase;
-    float env = exp(-r / max(decay, 1.0));
-    if (cc_i(rippleMode) == 1) env *= smoothstep(radius + wavelength, radius, r) * smoothstep(radius - wavelength * 3.0, radius - wavelength * 2.0, r);
-    float h = sin(ph) * env;
-    vec2 dir = r > 0.001 ? d / r : vec2(0.0);
-    vec2 off = dir * h * amplitude;
-    vec4 c = cc_tex(cc_uv(P - off));
-    float sl = cos(ph) * env;
-    float spec = clamp(sl * highlights / 100.0, -1.0, 1.0);
-    vec4 s = aurea_unpremultiply(c);
-    s.rgb = max(s.rgb + vec3(spec * 0.35), 0.0);
-    return vec4(s.rgb * s.a, s.a);
+    vec2 q_p = aurea_layer_uv(uv) * aurea.layer.xy;
+    vec2 q_c = aurea_layer_uv(center) * aurea.layer.xy;
+    vec2 q_v = q_p - q_c; float q_r = length(q_v); vec2 q_n = q_v / max(q_r, 1e-3);
+    float q_t = aurea.time.x * speed * 6.2831853 + phase;
+    float q_e = 0.5;
+    float q_g = (rp_h(q_r + q_e, q_t) - rp_h(max(q_r - q_e, 0.0), q_t)) / (2.0 * q_e);
+    float q_h = rp_h(q_r, q_t);
+    vec2 q_suv = uv - aurea_px_to_uv(q_n * q_h * amplitude);
+    vec4 q_c4 = q_warp(aurea_source, q_suv);
+    float q_spec = clamp(q_g * amplitude, -1.0, 1.0);
+    float q_hl = pow(max(q_spec, 0.0), 3.0) * highlights * 1.2 - pow(max(-q_spec, 0.0), 2.0) * highlights * 0.35;
+    q_c4.rgb = max(q_c4.rgb * (1.0 + min(q_hl, 0.0)) + vec3(max(q_hl, 0.0)) * q_c4.a, 0.0);
+    return max(q_c4, vec4(0.0));
 }
 """
 
 WAVE = r"""
-float wv_f(float q_x, int q_t) {
-    if (q_t == 1) return 2.0 * abs(2.0 * fract(q_x / 6.2831853 + 0.25) - 1.0) - 1.0;
-    if (q_t == 2) return sign(sin(q_x));
-    if (q_t == 3) return 2.0 * fract(q_x / 6.2831853) - 1.0;
+float wv_f(float q_x, int q_ty) {
+    float q_f = fract(q_x / 6.2831853);
+    if (q_ty == 1) return 1.0 - 4.0 * abs(q_f - 0.5);
+    if (q_ty == 2) return clamp(sin(q_x) * 6.0, -1.0, 1.0);
+    if (q_ty == 3) return 2.0 * smoothstep(0.0, 0.92, q_f) - 1.0 - 2.0 * smoothstep(0.92, 1.0, q_f) + 0.0;
     return sin(q_x);
 }
 vec4 aurea_main(vec2 uv) {
-    vec2 P = cc_px(uv);
-    vec2 dir = cc_dir(waveDirection);
-    vec2 perp = vec2(-dir.y, dir.x);
-    float along = dot(P - cc_px(pinCenter), perp);
-    float ph = along * 2.0 * AUREA_PI / max(wavelength, 1.0) - aurea.time.x * speed * 6.2831853 + phase;
-    float a = wv_f(ph, cc_i(waveType)) * amplitude;
-    return cc_tex(cc_uv(P - dir * a));
-}
-"""
+    vec2 q_p = aurea_layer_uv(uv) * aurea.layer.xy - aurea_layer_uv(pinCenter) * aurea.layer.xy;
+    vec2 q_dir = vec2(sin(waveDirection), -cos(waveDirection));
+    vec2 q_perp = vec2(-q_dir.y, q_dir.x);
+    float q_x = dot(q_p, q_perp) / max(wavelength, 1.0) * 6.2831853 - aurea.time.x * speed * 6.2831853 + phase;
+    float q_d = wv_f(q_x, int(waveType + 0.5)) * amplitude;
+    vec2 q_suv = uv - aurea_px_to_uv(q_dir * q_d);
+    float q_keep = 1.0;
+""" + WARP_FINAL + "}\n"
 
 BULGE = r"""
 vec4 aurea_main(vec2 uv) {
-    vec2 P = cc_px(uv);
-    vec2 Cc = cc_px(center);
-    vec2 d = (P - Cc) / vec2(max(radiusX, 1.0), max(radiusY, 1.0));
-    float r = length(d);
-    if (r >= 1.0) return cc_tex(uv);
-    float k = amount / 100.0;
-    float sf = 1.0 - r * r;
-    sf *= sf;
-    float f = k >= 0.0 ? 1.0 / (1.0 + k * sf) : 1.0 + (-k) * sf;
-    vec2 q = Cc + (P - Cc) * f;
-    return cc_tex(cc_uv(q));
-}
-"""
+    vec2 q_p = aurea_layer_uv(uv) * aurea.layer.xy;
+    vec2 q_c = aurea_layer_uv(center) * aurea.layer.xy;
+    vec2 q_r = vec2(max(radiusX, 1.0), max(radiusY, 1.0));
+    vec2 q_q = (q_p - q_c) / q_r;
+    float q_d = length(q_q);
+    vec2 q_s = q_q;
+    if (q_d < 1.0) {
+        float q_f = 1.0 - q_d * q_d; q_f = q_f * q_f;
+        float q_k = amount >= 0.0 ? 1.0 / (1.0 + amount * q_f) : 1.0 - amount * q_f * 0.9;
+        q_s = q_q * q_k;
+    }
+    vec2 q_suv = aurea_uv_from_layer((q_c + q_s * q_r) / aurea.layer.xy);
+    float q_keep = 1.0;
+""" + WARP_FINAL + "}\n"
 
-FISHEYE = r"""
+FISH_EYE = r"""
 vec4 aurea_main(vec2 uv) {
-    vec2 lp = aurea_layer_uv(uv);
-    vec2 cen = aurea_layer_uv(center);
-    float asp = aurea.layer.x / max(aurea.layer.y, 1.0);
-    vec2 d = (lp - cen) * vec2(asp, 1.0);
-    float diag = length(vec2(asp, 1.0)) * 0.5;
-    float r = length(d) / diag;
-    float k = amount / 100.0;
-    float rr;
-    if (k >= 0.0) rr = r * (1.0 + k * r * r) / (1.0 + k);
-    else rr = r / (1.0 - k * r * r) * (1.0 - k);
-    rr /= max(zoom / 100.0, 0.05);
-    vec2 q = r > 1e-5 ? d / r * rr * diag : d;
-    q = q / vec2(asp, 1.0) + cen;
-    vec4 c = cc_tex(aurea_uv_from_layer(q));
-    if (cc_i(edgeMode) == 1 && (q.x < 0.0 || q.y < 0.0 || q.x > 1.0 || q.y > 1.0)) c = vec4(fillColor.rgb, 1.0) * fillColor.a;
-    return c;
+    vec2 q_p = aurea_layer_uv(uv) * aurea.layer.xy;
+    vec2 q_c = aurea_layer_uv(center) * aurea.layer.xy;
+    float q_R = length(aurea.layer.xy) * 0.5;
+    vec2 q_q = (q_p - q_c) / q_R / max(zoom, 0.05);
+    float q_r2 = dot(q_q, q_q);
+    vec3 q_k = vec3(1.0 - chroma * 0.02, 1.0, 1.0 + chroma * 0.02);
+    vec4 q_out = vec4(0.0);
+    for (int q_i = 0; q_i < 3; ++q_i) {
+        float q_f = 1.0 + amount * q_k[q_i] * q_r2 + amount * amount * 0.25 * q_r2 * q_r2;
+        vec2 q_suv = aurea_uv_from_layer((q_c + q_q * q_f * q_R) / aurea.layer.xy);
+        vec4 q_s = q_warp(aurea_source, q_suv);
+        if (q_i == 0) q_out.r = q_s.r; else if (q_i == 1) { q_out.g = q_s.g; q_out.a = q_s.a; } else q_out.b = q_s.b;
+    }
+    if (edgeMode > 0.5) q_out = q_out + vec4(fillColor.rgb, 1.0) * (1.0 - q_out.a);
+    return q_out;
 }
 """
 
 PRISM = r"""
-vec3 pr_spec(float q_t) {
-    vec3 c = clamp(vec3(1.5 - abs(4.0 * q_t - 3.0), 1.5 - abs(4.0 * q_t - 2.0), 1.5 - abs(4.0 * q_t - 1.0)), 0.0, 1.0);
-    return c;
+vec3 pr_w(float q_t) {
+    vec3 q_c = clamp(vec3(1.5 - abs(4.0 * q_t - 1.0), 1.5 - abs(4.0 * q_t - 2.0), 1.5 - abs(4.0 * q_t - 3.0)), 0.0, 1.0);
+    return q_c * q_c * (3.0 - 2.0 * q_c);
 }
 vec4 aurea_main(vec2 uv) {
-    vec2 P = cc_px(uv);
-    vec2 axis;
-    if (cc_i(dispersionMode) == 0) {
-        vec2 d = P - cc_px(center);
-        axis = d / max(length(aurea.layer.xy) * 0.5, 1.0);
-    } else axis = cc_dir(direction);
-    vec3 acc = vec3(0.0); vec3 ws = vec3(0.0); float aa = 0.0;
-    for (int i = 0; i < 16; ++i) {
-        float t = (float(i) + 0.5) / 16.0;
-        vec3 w = pr_spec(t);
-        vec2 off = axis * (t - 0.5) * spread;
-        vec4 s = texture(aurea_source, cc_uv(P - off));
-        acc += s.rgb * w; ws += w; aa += s.a;
+    vec2 q_p = aurea_layer_uv(uv) * aurea.layer.xy;
+    vec2 q_c = aurea_layer_uv(center) * aurea.layer.xy;
+    vec2 q_dir = prismMode < 0.5 ? vec2(sin(prismAngle), -cos(prismAngle)) : (q_p - q_c) / max(length(aurea.layer.xy) * 0.5, 1.0);
+    vec3 q_acc = vec3(0.0); vec3 q_ws = vec3(0.0); float q_a = 0.0;
+    float q_j = q_jit0();
+    for (int q_i = 0; q_i < 24; ++q_i) {
+        float q_t = (float(q_i) + q_j) / 24.0;
+        vec3 q_w = pr_w(q_t);
+        vec2 q_off = q_dir * (q_t - 0.5) * spread;
+        vec4 q_s = texture(aurea_source, uv - aurea_px_to_uv(q_off));
+        q_acc += q_s.rgb * q_w; q_ws += q_w; q_a += q_s.a;
     }
-    vec3 rgb = acc / ws;
-    float a = aa / 16.0;
-    vec4 o = vec4(rgb, max(a, max(rgb.r, max(rgb.g, rgb.b))));
-    o.a = clamp(o.a, 0.0, 1.0);
-    vec4 src = cc_tex(uv);
-    return mix(src, o, mixAmount / 100.0);
+    vec3 q_rgb = q_acc / q_ws;
+    vec4 q_o = texture(aurea_source, uv);
+    vec4 q_r = vec4(q_rgb, max(q_a / 24.0, max(q_rgb.r, max(q_rgb.g, q_rgb.b)) * 0.0 + q_a / 24.0));
+    q_r.a = clamp(max(q_r.a, max(q_r.r, max(q_r.g, q_r.b))), 0.0, 1.0);
+    return mix(q_o, q_r, mixAmount);
 }
 """
 
 POLAR = r"""
 vec4 aurea_main(vec2 uv) {
-    vec2 lp = aurea_layer_uv(uv);
-    vec2 cen = aurea_layer_uv(center);
-    float asp = aurea.layer.x / max(aurea.layer.y, 1.0);
-    vec2 q;
-    if (cc_i(conversion) == 0) {
-        vec2 d = (lp - cen) * vec2(asp, 1.0);
-        float ang = atan(d.x, -d.y) - rotation;
-        float r = length(d) / (0.5 * max(radius / 100.0, 0.01));
-        q = vec2(fract(ang / (2.0 * AUREA_PI) + 0.5), r);
-    } else {
-        float ang = (lp.x - 0.5) * 2.0 * AUREA_PI + rotation;
-        float r = lp.y * 0.5 * max(radius / 100.0, 0.01);
-        q = cen + vec2(sin(ang), -cos(ang)) * r / vec2(asp, 1.0);
-    }
-    vec2 fin = mix(lp, q, interpolation / 100.0);
-    return cc_tex(aurea_uv_from_layer(fin));
-}
-"""
+    vec2 q_p = aurea_layer_uv(uv) * aurea.layer.xy;
+    vec2 q_c = aurea_layer_uv(center) * aurea.layer.xy;
+    vec2 q_v = q_p - q_c; float q_r = length(q_v); float q_a = atan(q_v.y, q_v.x);
+    float q_m;
+    if (mapSource < 0.5) q_m = aurea_luma(aurea_unpremultiply(texture(aurea_source, uv)).rgb) * 2.0 - 1.0;
+    else q_m = q_fbm(vec3(q_p / max(noiseSize, 1.0), aurea.time.x * 0.3), 5, 0.5, 2.0) * 1.4;
+    q_r = max(q_r + q_m * radialAmount, 0.0);
+    q_a += q_m * angularAmount * 0.01745329;
+    vec2 q_s = q_c + vec2(cos(q_a), sin(q_a)) * q_r;
+    vec2 q_suv = aurea_uv_from_layer(q_s / aurea.layer.xy);
+    float q_keep = 1.0;
+""" + WARP_FINAL + "}\n"
 
-DISPLACE = r"""
-float dm_get(vec4 q_c, int q_m) {
-    vec4 s = aurea_unpremultiply(q_c);
-    vec3 g = cc_to_srgb(s.rgb);
-    if (q_m == 0) return dot(g, vec3(0.299, 0.587, 0.114));
-    if (q_m == 1) return g.r;
-    if (q_m == 2) return g.g;
-    if (q_m == 3) return g.b;
-    if (q_m == 4) return q_c.a;
+DISPMAP = r"""
+float dm_ch(vec4 q_s, float q_c) {
+    int q_i = int(q_c + 0.5);
+    vec4 q_u = aurea_unpremultiply(q_s);
+    if (q_i == 0) return q_u.r; if (q_i == 1) return q_u.g; if (q_i == 2) return q_u.b;
+    if (q_i == 3) return q_s.a; if (q_i == 4) return aurea_luma(q_u.rgb);
     return 0.5;
 }
 vec4 aurea_main(vec2 uv) {
-    vec4 m;
-    if (displacementMap_connected) {
-        vec2 mu = uv;
-        if (cc_i(mapPlacement) == 1) mu = fract(aurea_layer_uv(uv) * mapTile);
-        m = texture(displacementMap, mu);
-    } else {
-        vec2 lp = aurea_layer_uv(uv) * aurea.layer.xy / 80.0;
-        float n = cc_fbm(lp + aurea.time.x * 0.2);
-        m = vec4(vec3(cc_to_lin(vec3(n))), 1.0);
+    vec2 q_lu = aurea_layer_uv(uv);
+    vec2 q_mu = q_lu;
+    if (mapBehavior > 0.5) q_mu = fract(q_lu * max(mapTile, 1.0));
+    vec4 q_m = mapLayer_connected ? texture(mapLayer, q_mu) : texture(aurea_source, aurea_uv_from_layer(q_mu));
+    if (mapBlurSmooth > 0.5) {
+        vec2 q_t = aurea_px_to_uv(vec2(2.0));
+        vec4 q_a = mapLayer_connected ? texture(mapLayer, q_mu + vec2(q_t.x, 0.0)) : texture(aurea_source, aurea_uv_from_layer(q_mu) + vec2(q_t.x, 0.0));
+        vec4 q_b = mapLayer_connected ? texture(mapLayer, q_mu - vec2(q_t.x, 0.0)) : texture(aurea_source, aurea_uv_from_layer(q_mu) - vec2(q_t.x, 0.0));
+        vec4 q_cc = mapLayer_connected ? texture(mapLayer, q_mu + vec2(0.0, q_t.y)) : texture(aurea_source, aurea_uv_from_layer(q_mu) + vec2(0.0, q_t.y));
+        vec4 q_d = mapLayer_connected ? texture(mapLayer, q_mu - vec2(0.0, q_t.y)) : texture(aurea_source, aurea_uv_from_layer(q_mu) - vec2(0.0, q_t.y));
+        q_m = (q_m * 2.0 + q_a + q_b + q_cc + q_d) / 6.0;
     }
-    float hx = dm_get(m, cc_i(horizontalSource)) - 0.5;
-    float vy = dm_get(m, cc_i(verticalSource)) - 0.5;
-    vec2 off = vec2(hx * horizontalAmount, vy * verticalAmount) * 2.0;
-    vec2 q = uv + cc_uv(off);
-    if (wrapEdges > 0.5) q = aurea_uv_from_layer(fract(aurea_layer_uv(q)));
-    return cc_tex(q);
-}
-"""
+    float q_dx = (dm_ch(q_m, horizontalChannel) - 0.5) * 2.0 * maxHorizontal;
+    float q_dy = (dm_ch(q_m, verticalChannel) - 0.5) * 2.0 * maxVertical;
+    vec2 q_suv = uv - aurea_px_to_uv(vec2(q_dx, q_dy));
+    if (wrapPixels > 0.5) q_suv = aurea_uv_from_layer(fract(aurea_layer_uv(q_suv)));
+    float q_keep = 1.0;
+""" + WARP_FINAL + "}\n"
 
-GAUSS_PARAMS = [F("blurriness", "Blurriness", 20, 0, 1000), E("dimensions", "Blur Dimensions", ["Both", "Horizontal", "Vertical"]),
-                B("repeatEdges", "Repeat Edge Pixels", False), B("blurAlpha", "Blur Alpha", True)]
+CHANNELS = ["Red", "Green", "Blue", "Alpha", "Luminance", "Off"]
 
-EFFECTS = [
-    dict(slug="gaussian-blur", name="CX Gaussian Blur", orig="BCC Gaussian Blur", cat="Blurs", margin=600,
-         desc="True separable gaussian blur, two resolution levels blended by radius, with edge repeat and alpha option.",
-         params=GAUSS_PARAMS,
-         passes=gauss_passes("max(blurriness * 0.5, 0.01)", "f", 1.0)
-                + gauss_passes("max(blurriness * 0.5, 0.01)", "c", 0.25)
-                + [{"body": GAUSS_FINAL, "inputs": {"fv": "fv", "cv": "cv"}, "libs": ["cx"]}]),
-    dict(slug="directional-blur", name="CX Directional Blur", orig="BCC Directional Blur", cat="Blurs", margin=500,
-         desc="Smooth motion-style blur along an angle in two passes (49 x 9 taps), box or gaussian weighting.",
-         params=[A("direction", "Direction", 90), F("blurLength", "Blur Length", 40, 0, 2000),
-                 E("weighting", "Weighting", ["Box", "Gaussian"], 1)],
-         passes=[{"body": DIR_P1, "target": "d1", "scale": 1.0, "libs": ["cx"]},
-                 {"body": DIR_P2, "inputs": {"d1": "d1"}, "libs": ["cx"]}]),
-    dict(slug="lens-blur", name="CX Lens Blur", orig="BCC Lens Blur", cat="Blurs", margin=200,
-         desc="Bokeh defocus with disc or polygonal iris, highlight bloom, ring emphasis, anamorphic squeeze and optional depth map.",
-         params=[F("blurRadius", "Blur Radius", 12, 0, 150),
-                 E("irisShape", "Iris Shape", ["Disc", "Pentagon", "Hexagon", "Octagon"], 2),
-                 A("irisRotation", "Iris Rotation", 0), F("highlightThreshold", "Highlight Threshold", 75, 0, 100),
-                 F("highlightGain", "Highlight Gain", 40, 0, 200), F("ringEmphasis", "Ring Emphasis", 30, 0, 100),
-                 F("anamorphic", "Anamorphic", 0, -100, 100), LI("depthMap", "Depth Map"),
-                 F("focusDistance", "Focus Distance", 50, 0, 100), F("focusRange", "Focus Range", 20, 1, 100),
-                 B("invertDepth", "Invert Depth", False)],
-         frag=LENS_BLUR, libs=["cx"]),
-    dict(slug="radial-blur", name="CX Radial Blur", orig="BCC Radial Blur", cat="Blurs", margin=200,
-         desc="Zoom or spin blur around a center, two passes (40 x 8 taps) for a smooth result.",
-         params=[PT("center", "Center", (0.5, 0.5)), E("blurType", "Type", ["Zoom", "Spin"]),
-                 F("blurAmount", "Amount", 20, 0, 100)],
-         passes=[{"body": RADIAL_P1, "target": "r1", "scale": 1.0, "libs": ["cx"]},
-                 {"body": RADIAL_P2, "inputs": {"r1": "r1"}, "libs": ["cx"]}]),
-    dict(slug="tilt-shift", name="CX Tilt-Shift", orig="BCC Tilt-Shift", cat="Blurs", margin=300,
-         desc="Miniature look: sharp focus band (or circle) with graded two-level blur, saturation and contrast.",
-         params=[PT("focusCenter", "Focus Center", (0.5, 0.55)), A("focusAngle", "Focus Angle", 0),
-                 E("focusShape", "Focus Shape", ["Band", "Circle"]), F("focusWidth", "Focus Width", 60, 0, 4000),
-                 F("falloff", "Falloff", 120, 1, 4000), F("maxBlur", "Max Blur", 24, 0, 300),
-                 F("saturation", "Saturation", 25, -100, 200), F("contrast", "Contrast", 10, -100, 100),
-                 B("showFocus", "Show Focus Area", False)],
-         passes=[dict(p, body=p["body"].replace("repeatEdges > 0.5", "false")) for p in
-                 gauss_passes("max(maxBlur * 0.17, 0.01)", "a", 0.5, dims=False)
-                 + gauss_passes("max(maxBlur * 0.5, 0.01)", "b", 0.25, dims=False)]
-                + [{"body": TILT_FINAL, "inputs": {"av": "av", "bv": "bv"}, "libs": ["cx"]}]),
-    dict(slug="unsharp-mask", name="CX Unsharp Mask", orig="BCC Unsharp Mask", cat="Blurs", margin=20,
-         desc="Gaussian unsharp mask with radius, amount and threshold, on luminance or RGB.",
-         params=[F("amount", "Amount", 80, 0, 500), F("radius", "Radius", 2, 0.1, 50), F("threshold", "Threshold", 0, 0, 255),
-                 E("sharpenChannel", "Channel", ["Luminance", "RGB"])],
-         passes=[dict(p, body=p["body"].replace("repeatEdges > 0.5", "true")) for p in
-                 gauss_passes("max(radius, 0.01)", "s", 1.0, dims=False)]
-                + [{"body": SHARP_FINAL, "inputs": {"sv": "sv"}, "libs": ["cx"]}]),
-    dict(slug="turbulence", name="CX Turbulence", orig="BCC Turbulence", cat="Distortion", margin=100,
-         desc="Animated noise displacement: smooth, fractal or warped turbulence.",
-         params=[F("amount", "Amount (px)", 20, 0, 500), F("size", "Size", 100, 2, 2000),
-                 E("turbulenceType", "Type", ["Smooth", "Fractal", "Warped"], 1),
-                 E("displaceDirection", "Direction", ["Both", "Horizontal", "Vertical"]),
-                 PT("offsetTurbulence", "Offset", (0.0, 0.0)), A("evolution", "Evolution", 0, -3600, 3600),
-                 F("evolveSpeed", "Evolve Speed", 1, 0, 20)],
-         frag=TURBULENCE, libs=["cx"]),
-    dict(slug="ripple", name="CX Ripple", orig="BCC Ripple", cat="Distortion", margin=60,
-         desc="Concentric water ripples with decay, travelling animation, single-ring mode and specular shading.",
-         params=[PT("center", "Center", (0.5, 0.5)), F("amplitude", "Amplitude (px)", 8, 0, 200),
-                 F("wavelength", "Wavelength (px)", 30, 2, 1000), F("speed", "Speed", 1, -10, 10),
-                 A("phase", "Phase", 0), F("decay", "Decay (px)", 300, 1, 5000),
-                 E("rippleMode", "Mode", ["Continuous", "Single Ring"]), F("radius", "Ring Radius", 100, 0, 5000),
-                 F("highlights", "Highlights", 25, 0, 200)],
-         frag=RIPPLE, libs=["cx"]),
-    dict(slug="wave", name="CX Wave", orig="BCC Wave", cat="Distortion", margin=60,
-         desc="Travelling wave warp with sine, triangle, square or sawtooth profile in any direction.",
-         params=[E("waveType", "Wave Type", ["Sine", "Triangle", "Square", "Sawtooth"]),
-                 F("amplitude", "Amplitude (px)", 10, 0, 500), F("wavelength", "Wavelength (px)", 80, 2, 4000),
-                 A("waveDirection", "Direction", 90), F("speed", "Speed", 1, -10, 10), A("phase", "Phase", 0),
-                 PT("pinCenter", "Origin", (0.5, 0.5))],
-         frag=WAVE, libs=["cx"]),
-    dict(slug="bulge", name="CX Bulge", orig="BCC Bulge", cat="Distortion",
-         desc="Elliptical bulge (positive) or pinch (negative) with smooth falloff.",
-         params=[PT("center", "Center", (0.5, 0.5)), F("radiusX", "Radius X", 120, 1, 4000),
-                 F("radiusY", "Radius Y", 120, 1, 4000), F("amount", "Amount", 60, -99, 400)],
-         frag=BULGE, libs=["cx"]),
-    dict(slug="fish-eye", name="CX Fish Eye", orig="BCC Fish Eye", cat="Distortion",
-         desc="Barrel (positive) or pincushion (negative) lens distortion with zoom compensation.",
-         params=[PT("center", "Center", (0.5, 0.5)), F("amount", "Amount", 50, -90, 300),
-                 F("zoom", "Zoom", 100, 10, 400), E("edgeMode", "Outside", ["Transparent", "Fill Color"]),
-                 C("fillColor", "Fill Color", "#000000")],
-         frag=FISHEYE, libs=["cx"]),
-    dict(slug="prism", name="CX Prism", orig="BCC Prism", cat="Distortion", margin=60,
-         desc="Spectral dispersion: 16 wavelength samples spread radially or along a direction.",
-         params=[E("dispersionMode", "Mode", ["Radial", "Directional"]), PT("center", "Center", (0.5, 0.5)),
-                 A("direction", "Direction", 90), F("spread", "Spread (px)", 20, 0, 400),
-                 F("mixAmount", "Mix", 100, 0, 100)],
-         frag=PRISM, libs=["cx"]),
-    dict(slug="polar-displacement", name="CX Polar Displacement", orig="BCC Polar Displacement", cat="Distortion",
-         desc="Rectangular to polar and back, with interpolation, radius and rotation.",
-         params=[E("conversion", "Conversion", ["Rect to Polar", "Polar to Rect"]),
-                 F("interpolation", "Interpolation", 100, 0, 100), PT("center", "Center", (0.5, 0.5)),
-                 F("radius", "Radius", 100, 1, 400), A("rotation", "Rotation", 0)],
-         frag=POLAR, libs=["cx"]),
-    dict(slug="displacement-map", name="CX Displacement Map", orig="BCC Displacement Map", cat="Distortion", margin=100,
-         desc="Displace by a map layer's channels (built-in noise map when none is connected), stretch or tile, wrap.",
-         params=[LI("displacementMap", "Map Layer"),
-                 E("horizontalSource", "Horizontal From", ["Luminance", "Red", "Green", "Blue", "Alpha", "Off"], 1),
-                 F("horizontalAmount", "Horizontal Amount (px)", 20, -1000, 1000),
-                 E("verticalSource", "Vertical From", ["Luminance", "Red", "Green", "Blue", "Alpha", "Off"], 2),
-                 F("verticalAmount", "Vertical Amount (px)", 20, -1000, 1000),
-                 E("mapPlacement", "Map Placement", ["Stretch", "Tile"]), F("mapTile", "Tiles", 1, 0.1, 20),
-                 B("wrapEdges", "Wrap Edges", False)],
-         frag=DISPLACE, libs=["cx"]),
-]
+
+def distortions():
+    return [
+        dict(slug="turbulence", name="CX Turbulence", orig="BCC Turbulence", cat="Distortion", margin=100,
+             desc="Animated noise displacement with gradient noise (smooth, fractal with rotated octaves, or "
+                  "domain-warped), edge pinning and high-quality resampling.",
+             params=[F("amount", "Amount (px)", 20, 0, 1000), F("turbSize", "Size (px)", 120, 2, 4000),
+                     E("turbulenceType", "Type", ["Smooth", "Fractal", "Warped"], 1), F("complexity", "Complexity", 5, 1, 8),
+                     E("displaceDirection", "Direction", ["Both", "Horizontal", "Vertical"]),
+                     PT("offsetTurbulence", "Offset", (0.0, 0.0)), F("evolution", "Evolution", 0, -1000, 1000),
+                     F("evolveSpeed", "Evolve Speed", 1, 0, 20), B("pinEdges", "Pin Edges", False)],
+             frag=TURBULENCE, libs=["q"]),
+        dict(slug="ripple", name="CX Ripple", orig="BCC Ripple", cat="Distortion", margin=60,
+             desc="Concentric water ripples with decay or a single travelling ring, refraction-style displacement, "
+                  "slope-based highlights and sharp resampling.",
+             params=[PT("center", "Center", (0.5, 0.5)), F("amplitude", "Amplitude (px)", 8, 0, 300),
+                     F("wavelength", "Wavelength (px)", 40, 2, 2000), F("speed", "Speed", 1, -10, 10),
+                     A("phase", "Phase", 0), F("decay", "Decay (px)", 500, 1, 10000),
+                     E("rippleMode", "Mode", ["Continuous", "Single Ring"]), F("ringRadius", "Ring Radius", 200, 0, 5000),
+                     F("ringWidth", "Ring Width (wavelengths)", 1.5, 0.2, 20), F("highlights", "Highlights", 0.25, 0, 3)],
+             frag=RIPPLE, libs=["q"]),
+        dict(slug="wave", name="CX Wave", orig="BCC Wave", cat="Distortion", margin=60,
+             desc="Travelling wave warp with sine, triangle, square or sawtooth profile in any direction.",
+             params=[E("waveType", "Wave Type", ["Sine", "Triangle", "Square", "Sawtooth"]),
+                     F("amplitude", "Amplitude (px)", 12, 0, 1000), F("wavelength", "Wavelength (px)", 120, 2, 8000),
+                     A("waveDirection", "Direction", 90), F("speed", "Speed", 0.5, -10, 10), A("phase", "Phase", 0),
+                     PT("pinCenter", "Origin", (0.5, 0.5))],
+             frag=WAVE, libs=["q"]),
+        dict(slug="bulge", name="CX Bulge", orig="BCC Bulge", cat="Distortion",
+             desc="Elliptical bulge (positive) or pinch (negative) with a smooth C1 falloff and sharp bicubic "
+                  "resampling inside the magnified area.",
+             params=[PT("center", "Center", (0.5, 0.5)), F("radiusX", "Radius X", 260, 1, 8000),
+                     F("radiusY", "Radius Y", 260, 1, 8000), F("amount", "Amount", 0.8, -1, 4)],
+             frag=BULGE, libs=["q"]),
+        dict(slug="fish-eye", name="CX Fish Eye", orig="BCC Fish Eye", cat="Distortion",
+             desc="Barrel (positive) or pincushion (negative) lens distortion with a 4th-order term, zoom "
+                  "compensation and optional lateral chromatic aberration.",
+             params=[PT("center", "Center", (0.5, 0.5)), F("amount", "Amount", 0.35, -0.9, 3),
+                     F("zoom", "Zoom", 1.0, 0.1, 4), F("chroma", "Chromatic Aberration", 0.0, 0, 5),
+                     E("edgeMode", "Outside", ["Transparent", "Fill Color"]), C("fillColor", "Fill Color", "#000000")],
+             frag=FISH_EYE, libs=["q"]),
+        dict(slug="prism", name="CX Prism", orig="BCC Prism", cat="Distortion", margin=60,
+             desc="Spectral dispersion: 24 jittered spectral samples spread linearly or radially and weighted by a "
+                  "smooth spectrum, so edges split into continuous rainbows rather than three ghost copies.",
+             params=[E("prismMode", "Mode", ["Linear", "Radial"]), F("spread", "Spread (px)", 24, 0, 500),
+                     A("prismAngle", "Angle", 90), PT("center", "Center", (0.5, 0.5)), F("mixAmount", "Mix", 1.0, 0, 1)],
+             frag=PRISM, libs=["q"]),
+        dict(slug="polar-displacement", name="CX Polar Displacement", orig="BCC Polar Displacement", cat="Distortion",
+             desc="Displaces pixels in polar coordinates around a centre (radially and angularly), driven by the "
+                  "layer's luminance or by animated fractal noise.",
+             params=[PT("center", "Center", (0.5, 0.5)), E("mapSource", "Map", ["Layer Luminance", "Fractal Noise"], 1),
+                     F("radialAmount", "Radial Amount (px)", 30, -1000, 1000),
+                     F("angularAmount", "Angular Amount (deg)", 6, -180, 180), F("noiseSize", "Noise Size", 200, 2, 4000)],
+             frag=POLAR, libs=["q"]),
+        dict(slug="displacement-map", name="CX Displacement Map", orig="BCC Displacement Map", cat="Distortion",
+             desc="Displacement driven by a map layer (or the layer itself): any channel per axis, maximum shift, "
+                  "optional smoothing, tile or stretch the map and wrap pixels around.",
+             params=[LI("mapLayer", "Map Layer"), E("horizontalChannel", "Horizontal From", CHANNELS, 4),
+                     F("maxHorizontal", "Max Horizontal (px)", 12, -2000, 2000),
+                     E("verticalChannel", "Vertical From", CHANNELS, 4), F("maxVertical", "Max Vertical (px)", 12, -2000, 2000),
+                     E("mapBehavior", "Map Behavior", ["Stretch", "Tile"]), F("mapTile", "Tiles", 2, 1, 50),
+                     B("mapBlurSmooth", "Smooth Map", True), B("wrapPixels", "Wrap Pixels Around", False)],
+             frag=DISPMAP, libs=["q"]),
+    ]
+
+
+EFFECTS = [gaussian_blur(), directional_blur(), lens_blur(), radial_blur(), tilt_shift(), unsharp_mask()] + distortions()

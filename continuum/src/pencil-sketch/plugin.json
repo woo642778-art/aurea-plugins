@@ -1,15 +1,15 @@
 {
   "aureaPlugin": 3,
   "id": "community.cxfx.pencil-sketch",
-  "version": "1.0.0",
+  "version": "2.0.0",
   "author": "aurea-plugins (independent implementation)",
   "name": {
     "en": "CX Pencil Sketch",
     "pt-BR": "CX Pencil Sketch"
   },
   "description": {
-    "en": "Graphite sketch: edge lines plus cross-hatching by darkness on textured paper. Independent counterpart of the Boris FX Continuum filter \"BCC Pencil Sketch\" for AUREA, written from scratch. Not affiliated with or endorsed by Boris FX.",
-    "pt-BR": "Graphite sketch: edge lines plus cross-hatching by darkness on textured paper. Equivalente independente do filtro \"BCC Pencil Sketch\" do Boris FX Continuum para o AUREA, escrito do zero. Sem vinculo com a Boris FX."
+    "en": "Graphite drawing: DoG outlines, shading built from three layers of LIC pencil streaks (line integrals of a grain plate along the stroke angle) by darkness, graphite catching on the paper tooth of a 2048 px paper plate, optional colourise. Independent counterpart of the Boris FX Continuum filter \"BCC Pencil Sketch\" for AUREA, written from scratch. Not affiliated with or endorsed by Boris FX.",
+    "pt-BR": "Graphite drawing: DoG outlines, shading built from three layers of LIC pencil streaks (line integrals of a grain plate along the stroke angle) by darkness, graphite catching on the paper tooth of a 2048 px paper plate, optional colourise. Equivalente independente do filtro \"BCC Pencil Sketch\" do Boris FX Continuum para o AUREA, escrito do zero. Sem vinculo com a Boris FX."
   },
   "category": "CX Art Looks",
   "kind": "shader",
@@ -17,26 +17,26 @@
     {
       "id": "lineWidth",
       "type": "float",
-      "label": "Line Width",
-      "default": 1.2,
-      "min": 0.5,
+      "label": "Line Width (px)",
+      "default": 1.0,
+      "min": 0.3,
       "max": 8
     },
     {
       "id": "edgeStrength",
       "type": "float",
       "label": "Edge Strength",
-      "default": 100,
+      "default": 1.0,
       "min": 0,
-      "max": 400
+      "max": 4
     },
     {
       "id": "shading",
       "type": "float",
-      "label": "Hatch Shading",
-      "default": 70,
+      "label": "Shading",
+      "default": 0.5,
       "min": 0,
-      "max": 100
+      "max": 1
     },
     {
       "id": "strokeAngle",
@@ -49,16 +49,16 @@
     {
       "id": "strokeLength",
       "type": "float",
-      "label": "Stroke Length",
-      "default": 20,
-      "min": 1,
-      "max": 100
+      "label": "Stroke Length (px)",
+      "default": 22,
+      "min": 2,
+      "max": 120
     },
     {
       "id": "pencilColor",
       "type": "color",
       "label": "Pencil Color",
-      "default": "#2A2A2E"
+      "default": "#2B2B30"
     },
     {
       "id": "paperColor",
@@ -70,30 +70,91 @@
       "id": "paperTexture",
       "type": "float",
       "label": "Paper Texture",
-      "default": 50,
+      "default": 0.6,
       "min": 0,
-      "max": 100
+      "max": 1
     },
     {
       "id": "colorize",
       "type": "float",
       "label": "Colorize",
-      "default": 0,
+      "default": 0.0,
       "min": 0,
-      "max": 100
+      "max": 1
     },
     {
       "id": "mixAmount",
       "type": "float",
-      "label": "Mix With Original",
-      "default": 100,
+      "label": "Mix",
+      "default": 1.0,
       "min": 0,
-      "max": 100
+      "max": 1
     }
   ],
   "passes": [
     {
-      "shader": "main.frag"
+      "shader": "pass1.frag",
+      "target": "pah"
+    },
+    {
+      "shader": "pass2.frag",
+      "target": "pav",
+      "inputs": {
+        "pah": "pah"
+      }
+    },
+    {
+      "shader": "pass3.frag",
+      "target": "pbh",
+      "inputs": {
+        "pav": "pav"
+      }
+    },
+    {
+      "shader": "pass4.frag",
+      "target": "pbv",
+      "inputs": {
+        "pbh": "pbh"
+      }
+    },
+    {
+      "shader": "pass5.frag",
+      "target": "pth",
+      "scale": 0.5,
+      "inputs": {
+        "pbv": "pbv"
+      }
+    },
+    {
+      "shader": "pass6.frag",
+      "target": "ptv",
+      "scale": 0.5,
+      "inputs": {
+        "pth": "pth"
+      }
+    },
+    {
+      "shader": "pass7.frag",
+      "inputs": {
+        "pav": "pav",
+        "pbv": "pbv",
+        "ptv": "ptv"
+      }
     }
-  ]
+  ],
+  "margin": 24,
+  "textures": {
+    "grainTex": {
+      "file": "textures/grain_1024.png",
+      "colorSpace": "data",
+      "filter": "linear",
+      "wrap": "repeat"
+    },
+    "paperTex": {
+      "file": "textures/paper_2048.png",
+      "colorSpace": "data",
+      "filter": "linear",
+      "wrap": "repeat"
+    }
+  }
 }

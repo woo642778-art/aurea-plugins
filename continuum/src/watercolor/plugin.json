@@ -1,15 +1,15 @@
 {
   "aureaPlugin": 3,
   "id": "community.cxfx.watercolor",
-  "version": "1.0.0",
+  "version": "2.0.0",
   "author": "aurea-plugins (independent implementation)",
   "name": {
     "en": "CX Watercolor",
     "pt-BR": "CX Watercolor"
   },
   "description": {
-    "en": "Watercolour: two Kuwahara passes for flat pigment areas, darkened wet edges and paper texture. Independent counterpart of the Boris FX Continuum filter \"BCC Watercolor\" for AUREA, written from scratch. Not affiliated with or endorsed by Boris FX.",
-    "pt-BR": "Watercolour: two Kuwahara passes for flat pigment areas, darkened wet edges and paper texture. Equivalente independente do filtro \"BCC Watercolor\" do Boris FX Continuum para o AUREA, escrito do zero. Sem vinculo com a Boris FX."
+    "en": "Watercolour after Bousseau et al. (2006): bilateral abstraction, hand-tremor wobble from the paper relief, wet-in-wet bleeding in patches, edge darkening, pigment turbulence and paper granulation through the density model C' = C - (C - C^2)(d - 1), transparent pigment over a 2048 px paper plate. Independent counterpart of the Boris FX Continuum filter \"BCC Watercolor\" for AUREA, written from scratch. Not affiliated with or endorsed by Boris FX.",
+    "pt-BR": "Watercolour after Bousseau et al. (2006): bilateral abstraction, hand-tremor wobble from the paper relief, wet-in-wet bleeding in patches, edge darkening, pigment turbulence and paper granulation through the density model C' = C - (C - C^2)(d - 1), transparent pigment over a 2048 px paper plate. Equivalente independente do filtro \"BCC Watercolor\" do Boris FX Continuum para o AUREA, escrito do zero. Sem vinculo com a Boris FX."
   },
   "category": "CX Art Looks",
   "kind": "shader",
@@ -17,70 +17,133 @@
     {
       "id": "brushSize",
       "type": "float",
-      "label": "Brush Size",
-      "default": 4,
+      "label": "Brush Size (px)",
+      "default": 6,
       "min": 1,
-      "max": 30
+      "max": 40
+    },
+    {
+      "id": "colorMerge",
+      "type": "float",
+      "label": "Color Merge",
+      "default": 0.3,
+      "min": 0,
+      "max": 1
     },
     {
       "id": "edgeDarkening",
       "type": "float",
       "label": "Edge Darkening",
-      "default": 60,
+      "default": 0.6,
       "min": 0,
-      "max": 100
+      "max": 2
+    },
+    {
+      "id": "turbulence",
+      "type": "float",
+      "label": "Pigment Turbulence",
+      "default": 0.5,
+      "min": 0,
+      "max": 2
     },
     {
       "id": "paperTexture",
       "type": "float",
       "label": "Paper Texture",
-      "default": 60,
+      "default": 0.6,
       "min": 0,
-      "max": 100
+      "max": 2
+    },
+    {
+      "id": "bleed",
+      "type": "float",
+      "label": "Bleeding",
+      "default": 0.4,
+      "min": 0,
+      "max": 1
+    },
+    {
+      "id": "wobble",
+      "type": "float",
+      "label": "Wobble",
+      "default": 1.0,
+      "min": 0,
+      "max": 4
     },
     {
       "id": "density",
       "type": "float",
       "label": "Pigment Density",
-      "default": 60,
+      "default": 0.9,
       "min": 0,
-      "max": 100
+      "max": 1
     },
     {
       "id": "saturationBoost",
       "type": "float",
       "label": "Saturation Boost",
-      "default": 10,
-      "min": -100,
-      "max": 100
+      "default": 0.1,
+      "min": -1,
+      "max": 1
+    },
+    {
+      "id": "paperColor",
+      "type": "color",
+      "label": "Paper Color",
+      "default": "#FAF7F0"
     },
     {
       "id": "mixAmount",
       "type": "float",
-      "label": "Mix With Original",
-      "default": 100,
+      "label": "Mix",
+      "default": 1.0,
       "min": 0,
-      "max": 100
+      "max": 1
     }
   ],
   "passes": [
     {
       "shader": "pass1.frag",
-      "target": "kw1"
+      "target": "wb1"
     },
     {
       "shader": "pass2.frag",
-      "target": "kw2",
+      "target": "wb2",
       "inputs": {
-        "kw1": "kw1"
+        "wb1": "wb1"
       }
     },
     {
       "shader": "pass3.frag",
+      "target": "wlh",
+      "scale": 0.5,
       "inputs": {
-        "kw2": "kw2"
+        "wb2": "wb2"
+      }
+    },
+    {
+      "shader": "pass4.frag",
+      "target": "wlv",
+      "scale": 0.5,
+      "inputs": {
+        "wlh": "wlh"
+      }
+    },
+    {
+      "shader": "pass5.frag",
+      "inputs": {
+        "wb2": "wb2",
+        "wlv": "wlv"
       }
     }
   ],
-  "margin": 30
+  "margin": 48,
+  "textures": {
+    "paperTex": {
+      "file": "textures/paper_2048.png",
+      "colorSpace": "data",
+      "filter": "linear",
+      "wrap": "repeat"
+    }
+  }
 }

@@ -1,15 +1,15 @@
 {
   "aureaPlugin": 3,
   "id": "community.cxfx.lightning",
-  "version": "1.0.0",
+  "version": "2.0.0",
   "author": "aurea-plugins (independent implementation)",
   "name": {
     "en": "CX Lightning",
     "pt-BR": "CX Lightning"
   },
   "description": {
-    "en": "Animated branching lightning bolt between two points with core and glow. Independent counterpart of the Boris FX Continuum filter \"BCC Lightning\" for AUREA, written from scratch. Not affiliated with or endorsed by Boris FX.",
-    "pt-BR": "Animated branching lightning bolt between two points with core and glow. Equivalente independente do filtro \"BCC Lightning\" do Boris FX Continuum para o AUREA, escrito do zero. Sem vinculo com a Boris FX."
+    "en": "Procedural lightning between two points: fractal 64-segment bolt with up to six branches, tapered anti-aliased core, physically falling-off glow, strike rate re-seeding and flicker. Independent counterpart of the Boris FX Continuum filter \"BCC Lightning\" for AUREA, written from scratch. Not affiliated with or endorsed by Boris FX.",
+    "pt-BR": "Procedural lightning between two points: fractal 64-segment bolt with up to six branches, tapered anti-aliased core, physically falling-off glow, strike rate re-seeding and flicker. Equivalente independente do filtro \"BCC Lightning\" do Boris FX Continuum para o AUREA, escrito do zero. Sem vinculo com a Boris FX."
   },
   "category": "CX Lights",
   "kind": "shader",
@@ -19,8 +19,8 @@
       "type": "point",
       "label": "Start Point",
       "default": [
-        0.2,
-        0.1
+        0.25,
+        0.08
       ]
     },
     {
@@ -28,41 +28,89 @@
       "type": "point",
       "label": "End Point",
       "default": [
-        0.75,
-        0.9
+        0.62,
+        0.8
       ]
-    },
-    {
-      "id": "wiggle",
-      "type": "float",
-      "label": "Wiggle",
-      "default": 40,
-      "min": 0,
-      "max": 100
-    },
-    {
-      "id": "branching",
-      "type": "float",
-      "label": "Branching",
-      "default": 66,
-      "min": 0,
-      "max": 100
     },
     {
       "id": "coreWidth",
       "type": "float",
       "label": "Core Width",
-      "default": 1.5,
-      "min": 0,
-      "max": 20
+      "default": 3.0,
+      "min": 0.5,
+      "max": 40
     },
     {
-      "id": "glowWidth",
+      "id": "glowRadius",
       "type": "float",
-      "label": "Glow Width",
-      "default": 8,
-      "min": 0.5,
-      "max": 100
+      "label": "Glow Radius",
+      "default": 18,
+      "min": 1,
+      "max": 300
+    },
+    {
+      "id": "glowIntensity",
+      "type": "float",
+      "label": "Glow Intensity",
+      "default": 1.2,
+      "min": 0,
+      "max": 5
+    },
+    {
+      "id": "chaos",
+      "type": "float",
+      "label": "Chaos",
+      "default": 0.18,
+      "min": 0,
+      "max": 0.6
+    },
+    {
+      "id": "detail",
+      "type": "float",
+      "label": "Detail",
+      "default": 7,
+      "min": 1,
+      "max": 9
+    },
+    {
+      "id": "branches",
+      "type": "float",
+      "label": "Branches",
+      "default": 3,
+      "min": 0,
+      "max": 6
+    },
+    {
+      "id": "taper",
+      "type": "float",
+      "label": "Taper",
+      "default": 0.6,
+      "min": 0,
+      "max": 1
+    },
+    {
+      "id": "strikeRate",
+      "type": "float",
+      "label": "Strikes per Second",
+      "default": 4,
+      "min": 0,
+      "max": 30
+    },
+    {
+      "id": "flicker",
+      "type": "float",
+      "label": "Flicker",
+      "default": 0.6,
+      "min": 0,
+      "max": 1
+    },
+    {
+      "id": "intensity",
+      "type": "float",
+      "label": "Intensity",
+      "default": 1.5,
+      "min": 0,
+      "max": 10
     },
     {
       "id": "coreColor",
@@ -74,37 +122,28 @@
       "id": "glowColor",
       "type": "color",
       "label": "Glow Color",
-      "default": "#6FA8FF"
+      "default": "#6A8CFF"
     },
     {
-      "id": "intensity",
-      "type": "float",
-      "label": "Intensity",
-      "default": 100,
-      "min": 0,
-      "max": 400
-    },
-    {
-      "id": "speed",
-      "type": "float",
-      "label": "Speed",
-      "default": 1,
-      "min": 0,
-      "max": 10
-    },
-    {
-      "id": "randomSeed",
-      "type": "float",
+      "id": "seed",
+      "type": "int",
       "label": "Random Seed",
-      "default": 0,
+      "default": 3,
       "min": 0,
-      "max": 1000
+      "max": 9999
     },
     {
-      "id": "lightningOnly",
-      "type": "bool",
-      "label": "Lightning Only",
-      "default": false
+      "id": "applyMode",
+      "type": "enum",
+      "label": "Apply Mode",
+      "options": [
+        "Add",
+        "Screen",
+        "Lighten",
+        "Normal",
+        "Effect Only"
+      ],
+      "default": 0
     }
   ],
   "passes": [

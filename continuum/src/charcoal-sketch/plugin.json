@@ -1,15 +1,15 @@
 {
   "aureaPlugin": 3,
   "id": "community.cxfx.charcoal-sketch",
-  "version": "1.0.0",
+  "version": "2.0.0",
   "author": "aurea-plugins (independent implementation)",
   "name": {
     "en": "CX Charcoal Sketch",
     "pt-BR": "CX Charcoal Sketch"
   },
   "description": {
-    "en": "Charcoal drawing: smudged directional strokes, dark fills and paper tooth. Independent counterpart of the Boris FX Continuum filter \"BCC Charcoal Sketch\" for AUREA, written from scratch. Not affiliated with or endorsed by Boris FX.",
-    "pt-BR": "Charcoal drawing: smudged directional strokes, dark fills and paper tooth. Equivalente independente do filtro \"BCC Charcoal Sketch\" do Boris FX Continuum para o AUREA, escrito do zero. Sem vinculo com a Boris FX."
+    "en": "Charcoal drawing: broad smudged LIC strokes along two close angles, dark fills, thick DoG edges, and deposition thresholded against the paper tooth so the grain of the sheet shows through. Independent counterpart of the Boris FX Continuum filter \"BCC Charcoal Sketch\" for AUREA, written from scratch. Not affiliated with or endorsed by Boris FX.",
+    "pt-BR": "Charcoal drawing: broad smudged LIC strokes along two close angles, dark fills, thick DoG edges, and deposition thresholded against the paper tooth so the grain of the sheet shows through. Equivalente independente do filtro \"BCC Charcoal Sketch\" do Boris FX Continuum para o AUREA, escrito do zero. Sem vinculo com a Boris FX."
   },
   "category": "CX Art Looks",
   "kind": "shader",
@@ -17,7 +17,7 @@
     {
       "id": "strokeWidth",
       "type": "float",
-      "label": "Stroke Width",
+      "label": "Stroke Width (px)",
       "default": 2.5,
       "min": 0.5,
       "max": 20
@@ -25,16 +25,16 @@
     {
       "id": "strokeLength",
       "type": "float",
-      "label": "Stroke Length",
-      "default": 30,
-      "min": 1,
-      "max": 200
+      "label": "Stroke Length (px)",
+      "default": 40,
+      "min": 2,
+      "max": 300
     },
     {
       "id": "strokeAngle",
       "type": "angle",
       "label": "Stroke Angle",
-      "default": 45,
+      "default": 50,
       "min": -360,
       "max": 360
     },
@@ -42,31 +42,31 @@
       "id": "edgeStrength",
       "type": "float",
       "label": "Edge Strength",
-      "default": 100,
+      "default": 1.0,
       "min": 0,
-      "max": 400
+      "max": 4
     },
     {
       "id": "lightBalance",
       "type": "float",
       "label": "Light Balance",
-      "default": 50,
+      "default": 0.5,
       "min": 0,
-      "max": 100
+      "max": 1
     },
     {
       "id": "paperTexture",
       "type": "float",
       "label": "Paper Texture",
-      "default": 60,
+      "default": 0.7,
       "min": 0,
-      "max": 100
+      "max": 1
     },
     {
       "id": "charcoalColor",
       "type": "color",
       "label": "Charcoal Color",
-      "default": "#1A1A1A"
+      "default": "#1A1A1C"
     },
     {
       "id": "paperColor",
@@ -77,15 +77,76 @@
     {
       "id": "mixAmount",
       "type": "float",
-      "label": "Mix With Original",
-      "default": 100,
+      "label": "Mix",
+      "default": 1.0,
       "min": 0,
-      "max": 100
+      "max": 1
     }
   ],
   "passes": [
     {
-      "shader": "main.frag"
+      "shader": "pass1.frag",
+      "target": "pah"
+    },
+    {
+      "shader": "pass2.frag",
+      "target": "pav",
+      "inputs": {
+        "pah": "pah"
+      }
+    },
+    {
+      "shader": "pass3.frag",
+      "target": "pbh",
+      "inputs": {
+        "pav": "pav"
+      }
+    },
+    {
+      "shader": "pass4.frag",
+      "target": "pbv",
+      "inputs": {
+        "pbh": "pbh"
+      }
+    },
+    {
+      "shader": "pass5.frag",
+      "target": "pth",
+      "scale": 0.5,
+      "inputs": {
+        "pbv": "pbv"
+      }
+    },
+    {
+      "shader": "pass6.frag",
+      "target": "ptv",
+      "scale": 0.5,
+      "inputs": {
+        "pth": "pth"
+      }
+    },
+    {
+      "shader": "pass7.frag",
+      "inputs": {
+        "pav": "pav",
+        "pbv": "pbv",
+        "ptv": "ptv"
+      }
     }
-  ]
+  ],
+  "margin": 32,
+  "textures": {
+    "grainTex": {
+      "file": "textures/grain_1024.png",
+      "colorSpace": "data",
+      "filter": "linear",
+      "wrap": "repeat"
+    },
+    "paperTex": {
+      "file": "textures/paper_2048.png",
+      "colorSpace": "data",
+      "filter": "linear",
+      "wrap": "repeat"
+    }
+  }
 }

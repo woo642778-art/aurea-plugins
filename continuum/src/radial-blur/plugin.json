@@ -1,15 +1,15 @@
 {
   "aureaPlugin": 3,
   "id": "community.cxfx.radial-blur",
-  "version": "1.0.0",
+  "version": "2.0.0",
   "author": "aurea-plugins (independent implementation)",
   "name": {
     "en": "CX Radial Blur",
     "pt-BR": "CX Radial Blur"
   },
   "description": {
-    "en": "Zoom or spin blur around a center, two passes (40 x 8 taps) for a smooth result. Independent counterpart of the Boris FX Continuum filter \"BCC Radial Blur\" for AUREA, written from scratch. Not affiliated with or endorsed by Boris FX.",
-    "pt-BR": "Zoom or spin blur around a center, two passes (40 x 8 taps) for a smooth result. Equivalente independente do filtro \"BCC Radial Blur\" do Boris FX Continuum para o AUREA, escrito do zero. Sem vinculo com a Boris FX."
+    "en": "Zoom (geometric steps, exact coverage) or spin blur around a centre, 3 passes x 16 jittered taps (4096 effective samples) at full resolution: smooth even at large amounts. Independent counterpart of the Boris FX Continuum filter \"BCC Radial Blur\" for AUREA, written from scratch. Not affiliated with or endorsed by Boris FX.",
+    "pt-BR": "Zoom (geometric steps, exact coverage) or spin blur around a centre, 3 passes x 16 jittered taps (4096 effective samples) at full resolution: smooth even at large amounts. Equivalente independente do filtro \"BCC Radial Blur\" do Boris FX Continuum para o AUREA, escrito do zero. Sem vinculo com a Boris FX."
   },
   "category": "CX Blurs",
   "kind": "shader",
@@ -37,22 +37,50 @@
       "id": "blurAmount",
       "type": "float",
       "label": "Amount",
-      "default": 20,
+      "default": 0.12,
       "min": 0,
-      "max": 100
+      "max": 0.95
     }
   ],
   "passes": [
     {
       "shader": "pass1.frag",
-      "target": "r1"
+      "target": "rz0"
     },
     {
       "shader": "pass2.frag",
+      "target": "rz1",
       "inputs": {
-        "r1": "r1"
+        "rz0": "rz0"
+      }
+    },
+    {
+      "shader": "pass3.frag",
+      "target": "rz2",
+      "inputs": {
+        "rz1": "rz1"
+      }
+    },
+    {
+      "shader": "pass4.frag",
+      "target": "rs0",
+      "inputs": {
+        "rz2": "rz2"
+      }
+    },
+    {
+      "shader": "pass5.frag",
+      "target": "rs1",
+      "inputs": {
+        "rs0": "rs0"
+      }
+    },
+    {
+      "shader": "pass6.frag",
+      "inputs": {
+        "rs1": "rs1"
       }
     }
   ],
-  "margin": 200
+  "margin": 64
 }

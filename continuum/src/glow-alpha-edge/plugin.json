@@ -1,129 +1,236 @@
 {
   "aureaPlugin": 3,
   "id": "community.cxfx.glow-alpha-edge",
-  "version": "1.0.0",
+  "version": "2.0.0",
   "author": "aurea-plugins (independent implementation)",
   "name": {
     "en": "CX Glow Alpha Edge",
     "pt-BR": "CX Glow Alpha Edge"
   },
   "description": {
-    "en": "Glows along the alpha edge of the layer, outside, inside or both. Independent counterpart of the Boris FX Continuum filter \"BCC Glow Alpha Edge\" for AUREA, written from scratch. Not affiliated with or endorsed by Boris FX.",
-    "pt-BR": "Glows along the alpha edge of the layer, outside, inside or both. Equivalente independente do filtro \"BCC Glow Alpha Edge\" do Boris FX Continuum para o AUREA, escrito do zero. Sem vinculo com a Boris FX."
+    "en": "Glow generated from the edges of the layer's alpha channel, inside, outside or both, with the same multi-scale pyramid as CX Glow. Good for neon outlines on text and logos. Independent counterpart of the Boris FX Continuum filter \"BCC Glow Alpha Edge\" for AUREA, written from scratch. Not affiliated with or endorsed by Boris FX.",
+    "pt-BR": "Glow generated from the edges of the layer's alpha channel, inside, outside or both, with the same multi-scale pyramid as CX Glow. Good for neon outlines on text and logos. Equivalente independente do filtro \"BCC Glow Alpha Edge\" do Boris FX Continuum para o AUREA, escrito do zero. Sem vinculo com a Boris FX."
   },
   "category": "CX Lights",
   "kind": "shader",
   "params": [
     {
+      "id": "edgeMode",
+      "type": "enum",
+      "label": "Edge Mode",
+      "options": [
+        "Both",
+        "Outside",
+        "Inside"
+      ],
+      "default": 1
+    },
+    {
       "id": "edgeWidth",
       "type": "float",
       "label": "Edge Width",
-      "default": 8,
-      "min": 0,
-      "max": 200
-    },
-    {
-      "id": "edgeSide",
-      "type": "enum",
-      "label": "Edge",
-      "options": [
-        "Outside",
-        "Inside",
-        "Both"
-      ],
-      "default": 0
-    },
-    {
-      "id": "glowRadius",
-      "type": "float",
-      "label": "Glow Radius",
-      "default": 20,
-      "min": 0,
-      "max": 300
-    },
-    {
-      "id": "glowIntensity",
-      "type": "float",
-      "label": "Glow Intensity",
-      "default": 100,
-      "min": 0,
-      "max": 1000
+      "default": 3,
+      "min": 0.5,
+      "max": 40
     },
     {
       "id": "glowColor",
       "type": "color",
       "label": "Glow Color",
-      "default": "#7FD4FF"
+      "default": "#59B8FF"
     },
     {
-      "id": "colorFromSource",
+      "id": "useLayerColor",
       "type": "bool",
-      "label": "Color From Source",
+      "label": "Use Layer Color",
       "default": false
     },
     {
-      "id": "blendMode",
+      "id": "radius",
+      "type": "float",
+      "label": "Radius",
+      "default": 30,
+      "min": 1,
+      "max": 1000
+    },
+    {
+      "id": "intensity",
+      "type": "float",
+      "label": "Intensity",
+      "default": 2.0,
+      "min": 0,
+      "max": 10
+    },
+    {
+      "id": "falloff",
+      "type": "float",
+      "label": "Long Falloff",
+      "default": 0.4,
+      "min": 0,
+      "max": 1
+    },
+    {
+      "id": "applyMode",
       "type": "enum",
-      "label": "Blend Mode",
+      "label": "Apply Mode",
       "options": [
         "Add",
         "Screen",
         "Lighten",
-        "Normal"
+        "Normal",
+        "Effect Only"
       ],
       "default": 0
-    },
-    {
-      "id": "glowOnly",
-      "type": "bool",
-      "label": "Glow Only",
-      "default": false
     }
   ],
   "passes": [
     {
       "shader": "pass1.frag",
-      "target": "ah",
+      "target": "bme",
       "scale": 0.5
     },
     {
       "shader": "pass2.frag",
-      "target": "av",
+      "target": "bmh1",
       "scale": 0.5,
       "inputs": {
-        "ah": "ah"
+        "bme": "bme"
       }
     },
     {
       "shader": "pass3.frag",
-      "target": "br",
-      "scale": 0.25,
+      "target": "bmv1",
+      "scale": 0.5,
       "inputs": {
-        "av": "av"
+        "bmh1": "bmh1"
       }
     },
     {
       "shader": "pass4.frag",
-      "target": "bh",
+      "target": "bmh2",
       "scale": 0.25,
       "inputs": {
-        "br": "br"
+        "bmv1": "bmv1"
       }
     },
     {
       "shader": "pass5.frag",
-      "target": "bv",
+      "target": "bmv2",
       "scale": 0.25,
       "inputs": {
-        "bh": "bh"
+        "bmh2": "bmh2"
       }
     },
     {
       "shader": "pass6.frag",
+      "target": "bmh3",
+      "scale": 0.125,
       "inputs": {
-        "bv": "bv"
+        "bmv2": "bmv2"
+      }
+    },
+    {
+      "shader": "pass7.frag",
+      "target": "bmv3",
+      "scale": 0.125,
+      "inputs": {
+        "bmh3": "bmh3"
+      }
+    },
+    {
+      "shader": "pass8.frag",
+      "target": "bmh4",
+      "scale": 0.125,
+      "inputs": {
+        "bmv3": "bmv3"
+      }
+    },
+    {
+      "shader": "pass9.frag",
+      "target": "bmv4",
+      "scale": 0.125,
+      "inputs": {
+        "bmh4": "bmh4"
+      }
+    },
+    {
+      "shader": "pass10.frag",
+      "target": "bmh5",
+      "scale": 0.125,
+      "inputs": {
+        "bmv4": "bmv4"
+      }
+    },
+    {
+      "shader": "pass11.frag",
+      "target": "bmv5",
+      "scale": 0.125,
+      "inputs": {
+        "bmh5": "bmh5"
+      }
+    },
+    {
+      "shader": "pass12.frag",
+      "target": "bmh6",
+      "scale": 0.125,
+      "inputs": {
+        "bmv5": "bmv5"
+      }
+    },
+    {
+      "shader": "pass13.frag",
+      "target": "bmv6",
+      "scale": 0.125,
+      "inputs": {
+        "bmh6": "bmh6"
+      }
+    },
+    {
+      "shader": "pass14.frag",
+      "target": "bmh7",
+      "scale": 0.125,
+      "inputs": {
+        "bmv6": "bmv6"
+      }
+    },
+    {
+      "shader": "pass15.frag",
+      "target": "bmv7",
+      "scale": 0.125,
+      "inputs": {
+        "bmh7": "bmh7"
+      }
+    },
+    {
+      "shader": "pass16.frag",
+      "target": "bmh8",
+      "scale": 0.125,
+      "inputs": {
+        "bmv7": "bmv7"
+      }
+    },
+    {
+      "shader": "pass17.frag",
+      "target": "bmv8",
+      "scale": 0.125,
+      "inputs": {
+        "bmh8": "bmh8"
+      }
+    },
+    {
+      "shader": "pass18.frag",
+      "inputs": {
+        "bme": "bme",
+        "bmv1": "bmv1",
+        "bmv2": "bmv2",
+        "bmv3": "bmv3",
+        "bmv4": "bmv4",
+        "bmv5": "bmv5",
+        "bmv6": "bmv6",
+        "bmv7": "bmv7",
+        "bmv8": "bmv8"
       }
     }
   ],
-  "margin": 200
+  "margin": 256
 }

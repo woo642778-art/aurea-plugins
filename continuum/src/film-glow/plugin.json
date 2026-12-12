@@ -1,15 +1,15 @@
 {
   "aureaPlugin": 3,
   "id": "community.cxfx.film-glow",
-  "version": "1.0.0",
+  "version": "2.0.0",
   "author": "aurea-plugins (independent implementation)",
   "name": {
     "en": "CX Film Glow",
     "pt-BR": "CX Film Glow"
   },
   "description": {
-    "en": "Soft film halation: screen-blended diffusion of the highlights with tint, contrast and saturation. Independent counterpart of the Boris FX Continuum filter \"BCC Film Glow\" for AUREA, written from scratch. Not affiliated with or endorsed by Boris FX.",
-    "pt-BR": "Soft film halation: screen-blended diffusion of the highlights with tint, contrast and saturation. Equivalente independente do filtro \"BCC Film Glow\" do Boris FX Continuum para o AUREA, escrito do zero. Sem vinculo com a Boris FX."
+    "en": "Film diffusion glow: the 9-level multi-scale pyramid (1.5 px to 512 px) on soft-knee highlights, a wide red-orange halation term, screen/add/lighten blending, then print contrast and saturation. Smooth at any radius, no banding (blue-noise dither). Independent counterpart of the Boris FX Continuum filter \"BCC Film Glow\" for AUREA, written from scratch. Not affiliated with or endorsed by Boris FX.",
+    "pt-BR": "Film diffusion glow: the 9-level multi-scale pyramid (1.5 px to 512 px) on soft-knee highlights, a wide red-orange halation term, screen/add/lighten blending, then print contrast and saturation. Smooth at any radius, no banding (blue-noise dither). Equivalente independente do filtro \"BCC Film Glow\" do Boris FX Continuum para o AUREA, escrito do zero. Sem vinculo com a Boris FX."
   },
   "category": "CX Film Style",
   "kind": "shader",
@@ -18,94 +18,232 @@
       "id": "threshold",
       "type": "float",
       "label": "Threshold",
-      "default": 62,
+      "default": 0.6,
       "min": 0,
-      "max": 100
+      "max": 1.5
+    },
+    {
+      "id": "softness",
+      "type": "float",
+      "label": "Threshold Softness",
+      "default": 0.4,
+      "min": 0,
+      "max": 1
     },
     {
       "id": "glowRadius",
       "type": "float",
       "label": "Glow Radius",
-      "default": 20,
-      "min": 0,
-      "max": 300
+      "default": 40,
+      "min": 1,
+      "max": 1000
     },
     {
       "id": "glowAmount",
       "type": "float",
       "label": "Glow Amount",
-      "default": 40,
+      "default": 0.8,
       "min": 0,
-      "max": 400
+      "max": 8
     },
     {
       "id": "glowTint",
       "type": "color",
       "label": "Glow Tint",
-      "default": "#FFE2C2"
+      "default": "#FFE6CC"
+    },
+    {
+      "id": "halation",
+      "type": "float",
+      "label": "Halation",
+      "default": 0.3,
+      "min": 0,
+      "max": 4
+    },
+    {
+      "id": "applyMode",
+      "type": "enum",
+      "label": "Apply Mode",
+      "options": [
+        "Screen",
+        "Add",
+        "Lighten"
+      ],
+      "default": 0
     },
     {
       "id": "contrast",
       "type": "float",
       "label": "Contrast",
-      "default": 0,
-      "min": -100,
-      "max": 100
+      "default": 0.0,
+      "min": -1,
+      "max": 1
     },
     {
       "id": "saturation",
       "type": "float",
       "label": "Saturation",
-      "default": 100,
+      "default": 1.0,
       "min": 0,
-      "max": 200
+      "max": 2
     }
   ],
   "passes": [
     {
       "shader": "pass1.frag",
-      "target": "br",
-      "scale": 0.25
+      "target": "fge",
+      "scale": 0.5
     },
     {
       "shader": "pass2.frag",
-      "target": "bh",
-      "scale": 0.25,
+      "target": "fgh1",
+      "scale": 0.5,
       "inputs": {
-        "br": "br"
+        "fge": "fge"
       }
     },
     {
       "shader": "pass3.frag",
-      "target": "bv",
-      "scale": 0.25,
+      "target": "fgv1",
+      "scale": 0.5,
       "inputs": {
-        "bh": "bh"
+        "fgh1": "fgh1"
       }
     },
     {
       "shader": "pass4.frag",
-      "target": "wh",
-      "scale": 0.125,
+      "target": "fgh2",
+      "scale": 0.25,
       "inputs": {
-        "bv": "bv"
+        "fgv1": "fgv1"
       }
     },
     {
       "shader": "pass5.frag",
-      "target": "wv",
-      "scale": 0.125,
+      "target": "fgv2",
+      "scale": 0.25,
       "inputs": {
-        "wh": "wh"
+        "fgh2": "fgh2"
       }
     },
     {
       "shader": "pass6.frag",
+      "target": "fgh3",
+      "scale": 0.125,
       "inputs": {
-        "bv": "bv",
-        "wv": "wv"
+        "fgv2": "fgv2"
+      }
+    },
+    {
+      "shader": "pass7.frag",
+      "target": "fgv3",
+      "scale": 0.125,
+      "inputs": {
+        "fgh3": "fgh3"
+      }
+    },
+    {
+      "shader": "pass8.frag",
+      "target": "fgh4",
+      "scale": 0.125,
+      "inputs": {
+        "fgv3": "fgv3"
+      }
+    },
+    {
+      "shader": "pass9.frag",
+      "target": "fgv4",
+      "scale": 0.125,
+      "inputs": {
+        "fgh4": "fgh4"
+      }
+    },
+    {
+      "shader": "pass10.frag",
+      "target": "fgh5",
+      "scale": 0.125,
+      "inputs": {
+        "fgv4": "fgv4"
+      }
+    },
+    {
+      "shader": "pass11.frag",
+      "target": "fgv5",
+      "scale": 0.125,
+      "inputs": {
+        "fgh5": "fgh5"
+      }
+    },
+    {
+      "shader": "pass12.frag",
+      "target": "fgh6",
+      "scale": 0.125,
+      "inputs": {
+        "fgv5": "fgv5"
+      }
+    },
+    {
+      "shader": "pass13.frag",
+      "target": "fgv6",
+      "scale": 0.125,
+      "inputs": {
+        "fgh6": "fgh6"
+      }
+    },
+    {
+      "shader": "pass14.frag",
+      "target": "fgh7",
+      "scale": 0.125,
+      "inputs": {
+        "fgv6": "fgv6"
+      }
+    },
+    {
+      "shader": "pass15.frag",
+      "target": "fgv7",
+      "scale": 0.125,
+      "inputs": {
+        "fgh7": "fgh7"
+      }
+    },
+    {
+      "shader": "pass16.frag",
+      "target": "fgh8",
+      "scale": 0.125,
+      "inputs": {
+        "fgv7": "fgv7"
+      }
+    },
+    {
+      "shader": "pass17.frag",
+      "target": "fgv8",
+      "scale": 0.125,
+      "inputs": {
+        "fgh8": "fgh8"
+      }
+    },
+    {
+      "shader": "pass18.frag",
+      "inputs": {
+        "fge": "fge",
+        "fgv1": "fgv1",
+        "fgv2": "fgv2",
+        "fgv3": "fgv3",
+        "fgv4": "fgv4",
+        "fgv5": "fgv5",
+        "fgv6": "fgv6",
+        "fgv7": "fgv7",
+        "fgv8": "fgv8"
       }
     }
   ],
-  "margin": 200
+  "margin": 256,
+  "textures": {
+    "bnTex": {
+      "file": "textures/bluenoise_128.png",
+      "colorSpace": "data",
+      "filter": "nearest",
+      "wrap": "repeat"
+    }
+  }
 }

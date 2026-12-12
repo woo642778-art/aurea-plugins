@@ -1,15 +1,15 @@
 {
   "aureaPlugin": 3,
   "id": "community.cxfx.swish-pan",
-  "version": "1.0.0",
+  "version": "2.0.0",
   "author": "aurea-plugins (independent implementation)",
   "name": {
     "en": "CX Swish Pan",
     "pt-BR": "CX Swish Pan"
   },
   "description": {
-    "en": "Whip-pan: A slides out and B slides in along a direction with heavy motion blur. Independent counterpart of the Boris FX Continuum filter \"BCC Swish Pan\" for AUREA, written from scratch. Not affiliated with or endorsed by Boris FX.",
-    "pt-BR": "Whip-pan: A slides out and B slides in along a direction with heavy motion blur. Equivalente independente do filtro \"BCC Swish Pan\" do Boris FX Continuum para o AUREA, escrito do zero. Sem vinculo com a Boris FX."
+    "en": "Whip pan: A slides out and B slides in along any direction (eased), with a motion blur whose length follows the speed, from the 4-pass directional chain (4096 effective samples, smooth at any length). Independent counterpart of the Boris FX Continuum filter \"BCC Swish Pan\" for AUREA, written from scratch. Not affiliated with or endorsed by Boris FX.",
+    "pt-BR": "Whip pan: A slides out and B slides in along any direction (eased), with a motion blur whose length follows the speed, from the 4-pass directional chain (4096 effective samples, smooth at any length). Equivalente independente do filtro \"BCC Swish Pan\" do Boris FX Continuum para o AUREA, escrito do zero. Sem vinculo com a Boris FX."
   },
   "category": "CX Transitions",
   "kind": "shader",
@@ -39,30 +39,65 @@
       "id": "blurAmount",
       "type": "float",
       "label": "Blur Amount",
-      "default": 80,
+      "default": 0.8,
       "min": 0,
-      "max": 200
+      "max": 3
     },
     {
       "id": "easing",
       "type": "float",
       "label": "Easing",
-      "default": 100,
+      "default": 1.0,
       "min": 0,
-      "max": 100
+      "max": 1
     },
     {
       "id": "gap",
       "type": "float",
       "label": "Gap",
-      "default": 0,
+      "default": 0.0,
       "min": 0,
-      "max": 100
+      "max": 1
     }
   ],
   "passes": [
     {
-      "shader": "main.frag"
+      "shader": "pass1.frag",
+      "target": "sw"
+    },
+    {
+      "shader": "pass2.frag",
+      "target": "swb0",
+      "inputs": {
+        "sw": "sw"
+      }
+    },
+    {
+      "shader": "pass3.frag",
+      "target": "swb1",
+      "inputs": {
+        "swb0": "swb0"
+      }
+    },
+    {
+      "shader": "pass4.frag",
+      "target": "swb2",
+      "inputs": {
+        "swb1": "swb1"
+      }
+    },
+    {
+      "shader": "pass5.frag",
+      "target": "swb3",
+      "inputs": {
+        "swb2": "swb2"
+      }
+    },
+    {
+      "shader": "pass6.frag",
+      "inputs": {
+        "swb3": "swb3"
+      }
     }
   ]
 }

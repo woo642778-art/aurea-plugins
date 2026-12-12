@@ -1,63 +1,114 @@
 #!/usr/bin/env python3
-"""Render every generated plugin on a test image in headless Chromium (WebGL2).
+"""Render generated plugins at 1920x1080 in headless Chromium (WebGL2) and save one PNG per effect.
 
-    python3 tools/ccfx/preview.py [--only slug,slug] [--time 1.0] [--out preview.png]
+    python3 tools/ccfx/preview.py --suite continuum [--only slug,slug] [--time 1.0]
+                                  [--set radius=40,amount=2] [--out DIR] [--sheet sheet.jpg]
 
-The passes are translated to GLSL ES 3.00 with an emulated AUREA header, so this
-is a visual approximation of what the app renders (linear premultiplied
-working space, margins, points, colours and angles converted like the engine).
+The passes are translated to GLSL ES 3.00 with an emulated AUREA header (linear premultiplied
+float working space, margins, pass scales, package textures, points/colours/angles converted as
+the engine does). The test image is a 1920x1080 layer with rounded transparent corners, HDR
+highlights (sun x8, city lights x5), large/small/tiny text, a 1 px grid, colour bars and a gray
+ramp, a shaded sphere and a half-transparent hole, so steps, banding, aliasing and alpha errors
+show up at 1:1.
+
+Outputs (in --out, default <suite>/_preview): <slug>.png at full size (margin capped at 128 px),
+crops/<slug>.png (four 1:1 crops: sun, text, grid, ramp) and the optional contact sheet.
 """
 import argparse
+import base64
 import json
+import os
 import subprocess
 import sys
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent.parent
+W, H = 1920, 1080
+MARGIN_CAP = 128
 
-PAGE = r"""<!DOCTYPE html><html><head><meta charset="utf-8"><style>
-body{margin:0;background:#222;color:#ddd;font:12px sans-serif;display:flex;flex-wrap:wrap;gap:6px;padding:6px}
-.c{display:flex;flex-direction:column;align-items:center} canvas{background:#000} .e{color:#f66;max-width:320px;white-space:pre-wrap;font-size:10px}
-</style></head><body><script>
-const PLUGINS = __PLUGINS__;
-const TIME = __TIME__;
-const W = 320, H = 200;
-const errors = [];
+PAGE = r"""<!DOCTYPE html><html><head><meta charset="utf-8"></head><body><script>
+const W = __W__, H = __H__, MARGIN_CAP = __MCAP__;
 function srgb2lin(c){ return c <= 0.04045 ? c/12.92 : Math.pow((c+0.055)/1.055, 2.4); }
 function hexColor(v){
   if (Array.isArray(v)) return [srgb2lin(v[0]), srgb2lin(v[1]), srgb2lin(v[2]), v.length>3?v[3]:1];
   const h = v.replace('#',''); const n = i => parseInt(h.substr(i,2),16)/255;
   return [srgb2lin(n(0)), srgb2lin(n(2)), srgb2lin(n(4)), h.length>=8?n(6):1];
 }
+function rng(seed){ let s = seed>>>0; return () => { s = (Math.imul(s,1664525) + 1013904223)>>>0; return s/4294967296; }; }
 function makeTestImage(){
   const cv = document.createElement('canvas'); cv.width=W; cv.height=H; const g = cv.getContext('2d');
-  g.clearRect(0,0,W,H);
-  g.save(); g.beginPath(); g.roundRect(4,4,W-8,H-8,26); g.clip();
-  const gr = g.createLinearGradient(0,0,W,H); gr.addColorStop(0,'#1d4e89'); gr.addColorStop(0.5,'#f2a541'); gr.addColorStop(1,'#c3423f');
+  const hv = document.createElement('canvas'); hv.width=W; hv.height=H; const hg = hv.getContext('2d');
+  const R = rng(7);
+  g.save(); g.beginPath(); g.roundRect(6,6,W-12,H-12,70); g.clip();
+  let gr = g.createLinearGradient(0,0,0,700); gr.addColorStop(0,'#0b1d48'); gr.addColorStop(0.55,'#3c5fa0'); gr.addColorStop(0.85,'#e59a5b'); gr.addColorStop(1,'#f6c27a');
   g.fillStyle=gr; g.fillRect(0,0,W,H);
-  g.strokeStyle='rgba(255,255,255,0.35)'; g.lineWidth=1;
-  for(let x=0;x<W;x+=20){g.beginPath();g.moveTo(x,0);g.lineTo(x,H);g.stroke();}
-  for(let y=0;y<H;y+=20){g.beginPath();g.moveTo(0,y);g.lineTo(W,y);g.stroke();}
-  g.fillStyle='#55dd88'; g.beginPath(); g.arc(80,70,34,0,7); g.fill();
-  g.fillStyle='#ffffff'; g.beginPath(); g.arc(240,130,22,0,7); g.fill();
-  g.fillStyle='#111'; g.font='bold 54px sans-serif'; g.fillText('AUREA', 92, 150);
+  for (let i=0;i<40;i++){ const x=R()*W, y=80+R()*380, r=40+R()*120; const cg=g.createRadialGradient(x,y,0,x,y,r);
+    cg.addColorStop(0,'rgba(255,235,220,0.18)'); cg.addColorStop(1,'rgba(255,235,220,0)'); g.fillStyle=cg; g.beginPath(); g.arc(x,y,r,0,7); g.fill(); }
+  g.fillStyle='#fff6dc'; g.beginPath(); g.arc(1350,380,58,0,7); g.fill();
+  hg.fillStyle='#fff'; hg.beginPath(); hg.arc(1350,380,52,0,7); hg.fill();
+  g.fillStyle='#3d5a6c'; g.beginPath(); g.moveTo(0,640);
+  for (let x=0;x<=W;x+=20) g.lineTo(x, 600 - 60*Math.sin(x*0.004) - 30*Math.sin(x*0.011+1.3)); g.lineTo(W,H); g.lineTo(0,H); g.fill();
+  g.fillStyle='#2a4b2c'; g.beginPath(); g.moveTo(0,760);
+  for (let x=0;x<=W;x+=10) g.lineTo(x, 700 - 50*Math.sin(x*0.006+0.5) - 18*Math.sin(x*0.03)); g.lineTo(W,H); g.lineTo(0,H); g.fill();
+  for (let i=0;i<9000;i++){ const x=R()*W, y=690+R()*390; const r=1+R()*4; const v=40+R()*90;
+    g.fillStyle=`rgb(${(v*0.45)|0},${v|0},${(v*0.35)|0})`; g.beginPath(); g.arc(x,y,r,0,7); g.fill(); }
+  const R2 = rng(11);
+  for (let i=0;i<18;i++){ const bx=40+i*34, bw=28+R2()*10, bh=120+R2()*220; g.fillStyle='#14161f'; g.fillRect(bx, 760-bh, bw, bh+10);
+    for (let k=0;k<10;k++){ if (R2()<0.45) continue; const wx=bx+4+((k%2)*12), wy=760-bh+12+Math.floor(k/2)*22; if (wy>750) continue;
+      g.fillStyle='#ffd27a'; g.fillRect(wx,wy,5,7); hg.fillStyle='rgba(255,255,255,0.6)'; hg.fillRect(wx,wy,5,7); } }
+  gr = g.createRadialGradient(860,760,10,900,800,130); gr.addColorStop(0,'#ffffff'); gr.addColorStop(0.25,'#ff5a5a'); gr.addColorStop(1,'#3a0610');
+  g.fillStyle=gr; g.beginPath(); g.arc(900,800,125,0,7); g.fill();
+  hg.fillStyle='rgba(255,255,255,0.5)'; hg.beginPath(); hg.arc(866,764,9,0,7); hg.fill();
+  g.fillStyle='#ffffff'; g.font='bold 210px sans-serif'; g.fillText('AUREA', 90, 300);
+  g.fillStyle='#101010'; g.strokeStyle='#ffffff'; g.lineWidth=3; g.font='bold 64px serif'; g.strokeText('Motion Graphics 2026', 100, 400); g.fillText('Motion Graphics 2026', 100, 400);
+  g.fillStyle='#ffffff'; g.font='22px sans-serif'; g.fillText('The quick brown fox jumps over the lazy dog 0123456789', 100, 450);
+  g.font='12px sans-serif'; for (let k=0;k<3;k++) g.fillText('Fine print line '+(k+1)+' - small detail must stay crisp after any effect at 1:1 scale.', 100, 478+k*15);
+  g.fillStyle='#202020'; g.fillRect(1480,690,400,330);
+  for (let y=0;y<330;y+=40) for (let x=0;x<400;x+=40) if (((x+y)/40)%2===0){ g.fillStyle='#3a3a3a'; g.fillRect(1480+x,690+y,40,40); }
+  g.strokeStyle='#ffffff'; g.lineWidth=1;
+  for (let x=0;x<=400;x+=10){ g.globalAlpha = x%50===0?1:0.5; g.beginPath(); g.moveTo(1480.5+x,690); g.lineTo(1480.5+x,1020); g.stroke(); }
+  for (let y=0;y<=330;y+=10){ g.globalAlpha = y%50===0?1:0.5; g.beginPath(); g.moveTo(1480,690.5+y); g.lineTo(1880,690.5+y); g.stroke(); }
+  g.globalAlpha=1;
+  g.strokeStyle='#00e0ff'; g.lineWidth=2; g.beginPath(); for (let k=0;k<12;k++){ g.moveTo(1500,700+k*27); g.lineTo(1860,712+k*27); } g.stroke();
+  g.strokeStyle='#ff3070'; g.beginPath(); g.arc(1680,855,120,0,7); g.moveTo(1740,855); g.arc(1680,855,60,0,7); g.stroke();
+  const bars=['#c0c0c0','#c0c000','#00c0c0','#00c000','#c000c0','#c00000','#0000c0','#101010'];
+  bars.forEach((c,i)=>{ g.fillStyle=c; g.fillRect(560+i*100, 960, 100, 50); });
+  gr = g.createLinearGradient(560,0,1360,0); gr.addColorStop(0,'#000'); gr.addColorStop(1,'#fff'); g.fillStyle=gr; g.fillRect(560,1012,800,40);
   g.restore();
-  return g.getImageData(0,0,W,H).data;
+  g.save(); g.globalCompositeOperation='destination-out';
+  g.fillStyle='rgba(0,0,0,0.5)'; g.beginPath(); g.roundRect(80,560,330,150,24); g.fill();
+  g.fillStyle='rgba(0,0,0,1)'; g.beginPath(); g.arc(1180,1080,70,0,7); g.fill();
+  g.restore();
+  const d = g.getImageData(0,0,W,H).data, hd = hg.getImageData(0,0,W,H).data;
+  const out = new Float32Array(W*H*4);
+  for (let i=0;i<W*H;i++){
+    const a = d[i*4+3]/255; const boost = 1 + 7*(hd[i*4]/255);
+    for (let c=0;c<3;c++) out[i*4+c] = srgb2lin(d[i*4+c]/255)*a*boost;
+    out[i*4+3] = a;
+  }
+  return out;
 }
 const IMG = makeTestImage();
 function compile(gl, type, src){
   const s = gl.createShader(type); gl.shaderSource(s, src); gl.compileShader(s);
-  if(!gl.getShaderParameter(s, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(s));
+  if(!gl.getShaderParameter(s, gl.COMPILE_STATUS)) {
+    const log = gl.getShaderInfoLog(s) || ''; const m = /0:(\d+)/.exec(log);
+    let ctx=''; if (m){ const ln=+m[1]; ctx = src.split('\n').slice(Math.max(0,ln-3), ln+1).join('\n'); }
+    throw new Error(log + '\n' + ctx);
+  }
   return s;
 }
 const VS = `#version 300 es
 in vec2 p; out vec2 v_uv; void main(){ v_uv = p*0.5+0.5; gl_Position = vec4(p,0,1); }`;
 function header(m, inputs, passIndex){
-  const L = ['#version 300 es','precision highp float;','precision highp int;','#define AUREA_PLUGIN 1',
+  const L = ['#version 300 es','precision highp float;','precision highp int;','precision highp sampler2D;','#define AUREA_PLUGIN 1',
     '#define AUREA_PASS_INDEX '+passIndex,'#define AUREA_PASS_COUNT '+m.passes.length,'#define AUREA_COLOR_SRGB 0',
     'in vec2 v_uv;','out vec4 o_color;','uniform sampler2D aurea_source;'];
   for (const n of inputs) L.push('uniform sampler2D '+n+';');
+  const texNames = Object.keys(m.textures||{});
+  for (const n of texNames) L.push('uniform sampler2D '+n+';');
+  L.push('#define getFile(n) n', '#define AUREA_TEXTURE_COUNT '+texNames.length);
   let slot = 0; const mac = [], fns = [], layerImgs = [];
   for (const p of m.params){
     const t = p.type, id = p.id;
@@ -67,7 +118,7 @@ function header(m, inputs, passIndex){
     else if (t==='layer') { mac.push(`#define ${id} ${slot}`); slot++; }
     else if (t==='curve') { fns.push(`float ${id}(float q_t){ return q_t; }`); slot+=16; }
     else if (t==='gradient') { fns.push(`vec4 ${id}(float q_t){ return vec4(vec3(q_t),1.0); }`); slot+=32; }
-    else if (t==='layerImage') { L.push('uniform sampler2D '+id+';'); mac.push(`#define ${id}_connected false`); layerImgs.push(id); }
+    else if (t==='layerImage') { L.push('uniform sampler2D '+id+';'); mac.push(`#define ${id}_connected ${window.__DEST ? 'true' : 'false'}`); layerImgs.push(id); }
   }
   const n = Math.max(slot,1);
   const is3d = m.kind === 'shader3d';
@@ -83,6 +134,7 @@ function header(m, inputs, passIndex){
     'float aurea_luma(vec3 c){ return dot(c, vec3(0.2126,0.7152,0.0722)); }',
     'vec4 aurea_unpremultiply(vec4 c){ return c.a > 0.0 ? vec4(c.rgb/c.a, c.a) : vec4(0.0); }',
     'vec4 aurea_premultiply(vec4 c){ return vec4(c.rgb*c.a, c.a); }',
+    'float aurea_hash(vec2 p){ return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453); }',
     'vec2 aurea_px_to_uv(vec2 px){ return px * aurea.layer.zw * aurea.resolution.zw; }',
     'vec2 aurea_uv_to_px(vec2 uv){ return uv * aurea.resolution.xy / aurea.layer.zw; }',
     'vec2 aurea_layer_uv(vec2 uv){ return (aurea.region.xy + uv*aurea.region.zw) / aurea.layer.xy; }',
@@ -92,37 +144,56 @@ function header(m, inputs, passIndex){
     'vec2 aurea_comp_px(vec2 uv){ return uv*aurea.comp.xy; }',
     'void aurea_ray(vec2 uv, out vec3 ro, out vec3 rd){ ro = aurea.camera.xyz; vec2 px = uv*aurea.comp.xy; rd = normalize(vec3(px - aurea.comp.xy*0.5, aurea.lens.w)); }',
     'vec3 aurea_camera_position(){ return aurea.camera.xyz; }');
-  return {src: L.join('\n') + '\n', layerImgs};
+  return {src: L.join('\n') + '\n', layerImgs, texNames};
 }
-function renderPlugin(pl){
+function loadImage(b64){ return new Promise((res, rej) => { const im = new Image(); im.onload = () => res(im); im.onerror = rej; im.src = 'data:image/png;base64,' + b64; }); }
+window.renderPlugin = async function(pl, TIME, overrides){
+  const t0 = performance.now();
   const m = pl.manifest;
-  const margin = Math.min(m.margin||0, 60);
+  const margin = Math.min(m.margin||0, MARGIN_CAP);
   const RW = W + 2*margin, RH = H + 2*margin;
-  const box = document.createElement('div'); box.className='c';
-  const cv = document.createElement('canvas'); cv.width = RW; cv.height = RH; cv.style.width = (RW)+'px';
-  const lab = document.createElement('div'); lab.textContent = m.name.en;
-  const shown = document.createElement('canvas'); shown.width = RW; shown.height = RH;
-  box.appendChild(shown); box.appendChild(lab); document.body.appendChild(box);
-  const gl = cv.getContext('webgl2', {premultipliedAlpha:false, preserveDrawingBuffer:true});
+  const cv = document.createElement('canvas'); cv.width = RW; cv.height = RH;
+  const gl = cv.getContext('webgl2', {premultipliedAlpha:false, preserveDrawingBuffer:true, antialias:false});
   gl.getExtension('EXT_color_buffer_float'); gl.getExtension('OES_texture_float_linear');
-  // source texture (linear, premultiplied) with the transparent margin
   const data = new Float32Array(RW*RH*4);
-  for (let y=0;y<H;y++) for(let x=0;x<W;x++){
-    const i=(y*W+x)*4, o=((y+margin)*RW + x+margin)*4, a=IMG[i+3]/255;
-    data[o]=srgb2lin(IMG[i]/255)*a; data[o+1]=srgb2lin(IMG[i+1]/255)*a; data[o+2]=srgb2lin(IMG[i+2]/255)*a; data[o+3]=a;
-  }
+  for (let y=0;y<H;y++) data.set(IMG.subarray(y*W*4, (y+1)*W*4), ((y+margin)*RW + margin)*4);
   function tex(w,h,d){ const t=gl.createTexture(); gl.activeTexture(gl.TEXTURE15); gl.bindTexture(gl.TEXTURE_2D,t);
     gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA32F,w,h,0,gl.RGBA,gl.FLOAT,d);
     gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.LINEAR); gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MAG_FILTER,gl.LINEAR);
     gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_S,gl.CLAMP_TO_EDGE); gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_T,gl.CLAMP_TO_EDGE); return t; }
   const srcTex = tex(RW,RH,data);
+  window.__DEST = !!(overrides && overrides.__dest);
+  let dstTex = srcTex;
+  if (window.__DEST) {  // destination layer: the test image mirrored, colours rotated, made opaque
+    const d = new Float32Array(W*H*4);
+    for (let y=0;y<H;y++) for (let x=0;x<W;x++) {
+      const si = (y*W + (W-1-x))*4, di = (y*W + x)*4, a = IMG[si+3];
+      d[di] = IMG[si+2] + (1-a)*0.03; d[di+1] = IMG[si] + (1-a)*0.01; d[di+2] = IMG[si+1] + (1-a)*0.06; d[di+3] = 1;
+    }
+    dstTex = tex(W,H,d);
+  }
+  const pkg = {};
+  for (const [name, spec0] of Object.entries(m.textures||{})){
+    const spec = typeof spec0 === 'string' ? {file: spec0} : spec0;
+    const im = await loadImage(pl.files[spec.file]);
+    const t = gl.createTexture(); gl.activeTexture(gl.TEXTURE15); gl.bindTexture(gl.TEXTURE_2D, t);
+    gl.pixelStorei(gl.UNPACK_COLORSPACE_CONVERSION_WEBGL, gl.NONE); gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false);
+    const srgb = (spec.colorSpace||'color') === 'color';
+    gl.texImage2D(gl.TEXTURE_2D, 0, srgb ? gl.SRGB8_ALPHA8 : gl.RGBA8, gl.RGBA, gl.UNSIGNED_BYTE, im);
+    const f = spec.filter === 'nearest' ? gl.NEAREST : gl.LINEAR;
+    gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,f); gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MAG_FILTER,f);
+    const wr = spec.wrap === 'repeat' ? gl.REPEAT : (spec.wrap === 'mirror' ? gl.MIRRORED_REPEAT : gl.CLAMP_TO_EDGE);
+    gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_S,wr); gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_T,wr);
+    pkg[name] = t;
+  }
   const vb = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, vb);
   gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1,-1,1,-1,-1,1,1,1]), gl.STATIC_DRAW);
   const targets = {};
-  // parameter values
   const vals = [];
   for (const p of m.params){
-    const t=p.type, d=(p.id==='completion') ? 50 : p.default;
+    const t=p.type; let d = p.default;
+    if (p.id==='completion') d = 50;
+    if (overrides && p.id in overrides) d = overrides[p.id];
     if (['float','int','angle'].includes(t)) { let v = d===undefined ? (t==='angle'?0:(p.min||0)) : d; if (t==='angle') v = v*Math.PI/180; vals.push([v,0,0,0]); }
     else if (t==='bool') vals.push([d?1:0,0,0,0]);
     else if (t==='enum') vals.push([d||0,0,0,0]);
@@ -134,7 +205,8 @@ function renderPlugin(pl){
   }
   if (!vals.length) vals.push([0,0,0,0]);
   let outTex = null;
-  m.passes.forEach((ps, idx) => {
+  for (let idx = 0; idx < m.passes.length; idx++){
+    const ps = m.passes[idx];
     const scale = ps.scale||1; const pw = Math.max(1, Math.round(RW*scale)), ph = Math.max(1, Math.round(RH*scale));
     const inputs = Object.keys(ps.inputs||{});
     const hd = header(m, inputs, idx);
@@ -143,69 +215,124 @@ function renderPlugin(pl){
     const fs = hd.src + body + '\nvoid main(){ o_color = aurea_main(v_uv); }\n';
     const prog = gl.createProgram();
     gl.attachShader(prog, compile(gl, gl.VERTEX_SHADER, VS));
-    gl.attachShader(prog, compile(gl, gl.FRAGMENT_SHADER, fs));
+    try { gl.attachShader(prog, compile(gl, gl.FRAGMENT_SHADER, fs)); } catch(e) { throw new Error(ps.shader + ': ' + e.message); }
     gl.linkProgram(prog);
-    if(!gl.getProgramParameter(prog, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(prog));
+    if(!gl.getProgramParameter(prog, gl.LINK_STATUS)) throw new Error(ps.shader + ' link: ' + gl.getProgramInfoLog(prog));
     gl.useProgram(prog);
     const loc = gl.getAttribLocation(prog,'p'); gl.enableVertexAttribArray(loc); gl.vertexAttribPointer(loc,2,gl.FLOAT,false,0,0);
     const u = n => gl.getUniformLocation(prog, n);
     gl.uniform4f(u('aurea.resolution'), pw, ph, 1/pw, 1/ph);
     gl.uniform4f(u('aurea.time'), TIME, TIME*30, 30, 0);
-    gl.uniform4f(u('aurea.layer'), W, H, scale, scale);
+    gl.uniform4f(u('aurea.layer'), W, H, pw/RW, ph/RH);
     gl.uniform4f(u('aurea.region'), -margin, -margin, RW, RH);
     gl.uniform4fv(u('aurea.params'), new Float32Array(vals.flat()));
     if (m.kind==='shader3d') { gl.uniform4f(u('aurea.camera'), W/2, H/2, -W*1.4, 0); gl.uniform4f(u('aurea.lens'), 0.8, 1, W/H, W*1.4); gl.uniform4f(u('aurea.comp'), W, H, 1/W, 1/H); }
     let unit = 0;
     const bind = (name, t) => { const l = u(name); if (l===null) return; gl.activeTexture(gl.TEXTURE0+unit); gl.bindTexture(gl.TEXTURE_2D,t); gl.uniform1i(l,unit); unit++; };
     bind('aurea_source', srcTex);
-    for (const n of inputs) bind(n, ps.inputs[n]==='source' ? srcTex : targets[ps.inputs[n]]);
-    for (const n of hd.layerImgs) bind(n, srcTex);
+    for (const n of inputs) { const tn = ps.inputs[n]; if (!(tn in targets) && tn !== 'source') throw new Error(ps.shader+': input '+tn+' not rendered yet'); bind(n, tn==='source' ? srcTex : targets[tn]); }
+    for (const n of hd.texNames) bind(n, pkg[n]);
+    for (const n of hd.layerImgs) bind(n, dstTex);
     bind('aurea_history', srcTex);
     const t = tex(pw, ph, null);
     const fb = gl.createFramebuffer(); gl.bindFramebuffer(gl.FRAMEBUFFER, fb);
     gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, t, 0);
     gl.viewport(0,0,pw,ph); gl.drawArrays(gl.TRIANGLE_STRIP,0,4);
+    gl.deleteFramebuffer(fb); gl.deleteProgram(prog);
     if (ps.target) targets[ps.target] = t; else outTex = t;
-  });
-  // display: linear premultiplied -> sRGB over a checkerboard
+  }
   const DFS = `#version 300 es
 precision highp float; in vec2 v_uv; out vec4 o; uniform sampler2D s; uniform vec2 sz;
-void main(){ vec4 c = texture(s, v_uv); vec2 q = floor(v_uv*sz/10.0); float ck = mod(q.x+q.y,2.0)<1.0?0.18:0.28;
+void main(){ vec4 c = texture(s, vec2(v_uv.x, 1.0 - v_uv.y)); vec2 q = floor(v_uv*sz/16.0); float ck = mod(q.x+q.y,2.0)<1.0?0.18:0.28;
+ if (isnan(c.r+c.g+c.b+c.a) || isinf(c.r+c.g+c.b+c.a)) { o = vec4(1,0,1,1); return; }
  vec3 lin = c.rgb + vec3(ck*ck)*(1.0-clamp(c.a,0.0,1.0)); vec3 sr = mix(lin*12.92, 1.055*pow(max(lin,0.0),vec3(1.0/2.4))-0.055, step(0.0031308, lin));
  o = vec4(sr, 1.0); }`;
   const dp = gl.createProgram();
-  gl.attachShader(dp, compile(gl, gl.VERTEX_SHADER, VS.replace('v_uv = p*0.5+0.5;','v_uv = p*0.5+0.5; v_uv.y = 1.0 - v_uv.y;')));
+  gl.attachShader(dp, compile(gl, gl.VERTEX_SHADER, VS));
   gl.attachShader(dp, compile(gl, gl.FRAGMENT_SHADER, DFS)); gl.linkProgram(dp); gl.useProgram(dp);
   const l2 = gl.getAttribLocation(dp,'p'); gl.enableVertexAttribArray(l2); gl.vertexAttribPointer(l2,2,gl.FLOAT,false,0,0);
   gl.bindFramebuffer(gl.FRAMEBUFFER, null); gl.viewport(0,0,RW,RH);
   gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, outTex); gl.uniform1i(gl.getUniformLocation(dp,'s'),0);
   gl.uniform2f(gl.getUniformLocation(dp,'sz'), RW, RH);
   gl.drawArrays(gl.TRIANGLE_STRIP,0,4);
-  shown.getContext('2d').drawImage(cv, 0, 0);
+  const url = cv.toDataURL('image/png');
   const lose = gl.getExtension('WEBGL_lose_context'); if (lose) lose.loseContext();
-  return box;
-}
-for (const pl of PLUGINS){
-  try { renderPlugin(pl); }
-  catch(e){ errors.push(pl.manifest.id+': '+e.message); const d=document.createElement('div'); d.className='e'; d.textContent=pl.manifest.name.en+'\n'+e.message.slice(0,600); document.body.appendChild(d); }
-}
-window.__done = true; window.__errors = errors;
+  return {url, margin, ms: Math.round(performance.now() - t0)};
+};
+window.__ready = true;
 </script></body></html>"""
 
 RUNNER = r"""
 const { chromium } = require('playwright');
+const fs = require('fs'); const path = require('path');
 (async () => {
-  const browser = await chromium.launch({ args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'] });
-  const page = await browser.newPage({ viewport: { width: 1500, height: 900 }, deviceScaleFactor: 1 });
+  const [page_html, plist, outdir, time, overrides] = process.argv.slice(2);
+  const plugins = JSON.parse(fs.readFileSync(plist, 'utf8'));
+  const ov = JSON.parse(overrides);
+  const browser = await chromium.launch({ args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--js-flags=--max-old-space-size=8192'] });
+  const page = await browser.newPage({ viewport: { width: 400, height: 300 }, deviceScaleFactor: 1 });
+  page.setDefaultTimeout(900000);
   page.on('console', m => console.log('console:', m.text()));
-  await page.goto('file://' + process.argv[2]);
-  await page.waitForFunction(() => window.__done === true, null, { timeout: 600000 });
-  const errs = await page.evaluate(() => window.__errors);
-  for (const e of errs) console.log('ERROR', e);
-  await page.screenshot({ path: process.argv[3], fullPage: true });
+  await page.goto('file://' + page_html);
+  await page.waitForFunction(() => window.__ready === true, null, { timeout: 120000 });
+  for (const f of plugins) {
+    const pl = JSON.parse(fs.readFileSync(f, 'utf8'));
+    const slug = path.basename(f, '.json');
+    try {
+      const r = await page.evaluate(([pl, t, ov]) => window.renderPlugin(pl, t, ov), [pl, parseFloat(time), ov]);
+      fs.writeFileSync(path.join(outdir, slug + '.png'), Buffer.from(r.url.split(',')[1], 'base64'));
+      console.log('OK', slug, r.ms + 'ms', 'margin', r.margin);
+    } catch (e) {
+      console.log('ERROR', slug, String(e.message).slice(0, 3000));
+    }
+  }
   await browser.close();
 })();
 """
+
+CROPS = {  # name: (x, y, w, h) in layer px
+    "sun": (1110, 200, 480, 360),
+    "text": (80, 120, 480, 360),
+    "grid": (1440, 670, 480, 360),
+    "ramp": (540, 760, 480, 300),
+}
+
+
+def sheet(outdir, slugs, names, path, cols=4, tw=480):
+    from PIL import Image, ImageDraw
+    th = int(tw * H / W)
+    rows = (len(slugs) + cols - 1) // cols
+    img = Image.new("RGB", (cols * tw, rows * (th + 18)), (24, 24, 24))
+    d = ImageDraw.Draw(img)
+    for i, s in enumerate(slugs):
+        p = outdir / f"{s}.png"
+        x, y = (i % cols) * tw, (i // cols) * (th + 18)
+        if p.exists():
+            im = Image.open(p)
+            mg = (im.width - W) // 2
+            im = im.crop((mg, mg, mg + W, mg + H)).resize((tw, th), Image.LANCZOS)
+            img.paste(im, (x, y))
+        else:
+            d.rectangle((x, y, x + tw - 1, y + th - 1), outline=(200, 40, 40))
+        d.text((x + 4, y + th + 2), names.get(s, s), fill=(220, 220, 220))
+    img.save(path, quality=90)
+
+
+def crops(outdir, slug):
+    from PIL import Image
+    p = outdir / f"{slug}.png"
+    if not p.exists():
+        return
+    im = Image.open(p)
+    mg = (im.width - W) // 2
+    parts = [im.crop((mg + x, mg + y, mg + x + w, mg + y + h)) for (x, y, w, h) in CROPS.values()]
+    out = Image.new("RGB", (sum(c.width for c in parts), max(c.height for c in parts)), (0, 0, 0))
+    x = 0
+    for c in parts:
+        out.paste(c, (x, 0))
+        x += c.width
+    (outdir / "crops").mkdir(exist_ok=True)
+    out.save(outdir / "crops" / f"{slug}.png")
 
 
 def main():
@@ -214,30 +341,57 @@ def main():
     ap.add_argument("--time", type=float, default=1.0)
     ap.add_argument("--suite", default="cycore")
     ap.add_argument("--out")
+    ap.add_argument("--set", default="", help="param overrides: id=value,id=value (numbers or true/false)")
+    ap.add_argument("--sheet", help="contact sheet path (jpg)")
+    ap.add_argument("--tag", default="", help="suffix appended to output file names")
+    ap.add_argument("--dest", action="store_true", help="connect layerImage params to a destination test image")
     args = ap.parse_args()
-    if not args.out:
-        args.out = str(ROOT / args.suite / "preview.png")
+    outdir = (Path(args.out) if args.out else ROOT / args.suite / "_preview").resolve()
+    outdir.mkdir(parents=True, exist_ok=True)
     src = ROOT / args.suite / "src"
-    plugins = []
-    wanted = set(args.only.split(",")) if args.only else None
-    for folder in sorted(src.iterdir()):
-        if wanted and folder.name not in wanted:
-            continue
+    wanted = args.only.split(",") if args.only else None
+    folders = sorted(p for p in src.iterdir() if p.is_dir()) if not wanted else [src / w for w in wanted]
+    work = outdir / "_work"
+    work.mkdir(exist_ok=True)
+    lists, names, slugs = [], {}, []
+    for folder in folders:
         m = json.loads((folder / "plugin.json").read_text(encoding="utf-8"))
         sources = {p["shader"]: (folder / p["shader"]).read_text(encoding="utf-8") for p in m["passes"]}
-        plugins.append({"manifest": m, "sources": sources})
-    work = Path(args.out).with_suffix("")
-    html = work.with_name(work.name + "_page.html")
-    html.write_text(PAGE.replace("__PLUGINS__", json.dumps(plugins)).replace("__TIME__", str(args.time)),
+        files = {}
+        for spec in (m.get("textures") or {}).values():
+            f = spec if isinstance(spec, str) else spec["file"]
+            files[f] = base64.b64encode((folder / f).read_bytes()).decode()
+        slug = folder.name + args.tag
+        (work / f"{slug}.json").write_text(json.dumps({"manifest": m, "sources": sources, "files": files}))
+        lists.append(str(work / f"{slug}.json"))
+        names[slug] = m["name"]["en"]
+        slugs.append(slug)
+    ov = {}
+    for kv in filter(None, args.set.split(",")):
+        k, v = kv.split("=")
+        ov[k] = True if v == "true" else False if v == "false" else float(v)
+    if args.dest:
+        ov["__dest"] = True
+    plist = work / "list.json"
+    plist.write_text(json.dumps(lists))
+    html = work / "page.html"
+    html.write_text(PAGE.replace("__W__", str(W)).replace("__H__", str(H)).replace("__MCAP__", str(MARGIN_CAP)),
                     encoding="utf-8")
-    runner = work.with_name(work.name + "_run.js")
+    runner = work / "run.js"
     runner.write_text(RUNNER, encoding="utf-8")
-    r = subprocess.run(["node", str(runner), str(html), args.out], capture_output=True, text=True, timeout=900,
-                       env={**__import__("os").environ, "NODE_PATH": subprocess.run(["npm", "root", "-g"], capture_output=True, text=True).stdout.strip()})
-    print(r.stdout[-6000:])
-    print(r.stderr[-3000:])
-    html.unlink(missing_ok=True)
-    runner.unlink(missing_ok=True)
+    npm_root = subprocess.run(["npm", "root", "-g"], capture_output=True, text=True).stdout.strip()
+    r = subprocess.run(["node", str(runner), str(html), str(plist), str(outdir), str(args.time), json.dumps(ov)],
+                       capture_output=True, text=True, timeout=7200, env={**os.environ, "NODE_PATH": npm_root})
+    print(r.stdout[-12000:])
+    if r.stderr.strip():
+        print(r.stderr[-3000:])
+    for s in slugs:
+        crops(outdir, s)
+    if args.sheet:
+        sheet(outdir, slugs, names, Path(args.sheet).resolve())
+    for f in work.glob("*"):
+        f.unlink()
+    work.rmdir()
     return r.returncode
 
 

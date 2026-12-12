@@ -1,42 +1,39 @@
 {
   "aureaPlugin": 3,
   "id": "community.cxfx.gaussian-blur",
-  "version": "1.0.0",
+  "version": "2.0.0",
   "author": "aurea-plugins (independent implementation)",
   "name": {
     "en": "CX Gaussian Blur",
     "pt-BR": "CX Gaussian Blur"
   },
   "description": {
-    "en": "True separable gaussian blur, two resolution levels blended by radius, with edge repeat and alpha option. Independent counterpart of the Boris FX Continuum filter \"BCC Gaussian Blur\" for AUREA, written from scratch. Not affiliated with or endorsed by Boris FX.",
-    "pt-BR": "True separable gaussian blur, two resolution levels blended by radius, with edge repeat and alpha option. Equivalente independente do filtro \"BCC Gaussian Blur\" do Boris FX Continuum para o AUREA, escrito do zero. Sem vinculo com a Boris FX."
+    "en": "Exact gaussian blur at any radius: separable kernels on a 4-level resolution stack with the accumulated variance subtracted, so the result matches a true gaussian of the requested size without steps. Aspect, repeat edges and blur-alpha option. Independent counterpart of the Boris FX Continuum filter \"BCC Gaussian Blur\" for AUREA, written from scratch. Not affiliated with or endorsed by Boris FX.",
+    "pt-BR": "Exact gaussian blur at any radius: separable kernels on a 4-level resolution stack with the accumulated variance subtracted, so the result matches a true gaussian of the requested size without steps. Aspect, repeat edges and blur-alpha option. Equivalente independente do filtro \"BCC Gaussian Blur\" do Boris FX Continuum para o AUREA, escrito do zero. Sem vinculo com a Boris FX."
   },
   "category": "CX Blurs",
   "kind": "shader",
   "params": [
     {
-      "id": "blurriness",
+      "id": "blurAmount",
       "type": "float",
-      "label": "Blurriness",
+      "label": "Blur Amount",
       "default": 20,
       "min": 0,
-      "max": 1000
+      "max": 2000
     },
     {
-      "id": "dimensions",
-      "type": "enum",
-      "label": "Blur Dimensions",
-      "options": [
-        "Both",
-        "Horizontal",
-        "Vertical"
-      ],
-      "default": 0
+      "id": "aspect",
+      "type": "float",
+      "label": "Aspect",
+      "default": 0.0,
+      "min": -1,
+      "max": 1
     },
     {
       "id": "repeatEdges",
       "type": "bool",
-      "label": "Repeat Edge Pixels",
+      "label": "Repeat Edges",
       "default": false
     },
     {
@@ -49,35 +46,109 @@
   "passes": [
     {
       "shader": "pass1.frag",
-      "target": "fh"
+      "target": "gsd1",
+      "scale": 0.5
     },
     {
       "shader": "pass2.frag",
-      "target": "fv",
+      "target": "gsd2",
+      "scale": 0.25,
       "inputs": {
-        "fh": "fh"
+        "gsd1": "gsd1"
       }
     },
     {
       "shader": "pass3.frag",
-      "target": "ch",
-      "scale": 0.25
+      "target": "gsd3",
+      "scale": 0.125,
+      "inputs": {
+        "gsd2": "gsd2"
+      }
     },
     {
       "shader": "pass4.frag",
-      "target": "cv",
-      "scale": 0.25,
-      "inputs": {
-        "ch": "ch"
-      }
+      "target": "gsh0"
     },
     {
       "shader": "pass5.frag",
+      "target": "gsv0",
       "inputs": {
-        "fv": "fv",
-        "cv": "cv"
+        "gsh0": "gsh0"
+      }
+    },
+    {
+      "shader": "pass6.frag",
+      "target": "gsh1",
+      "scale": 0.5,
+      "inputs": {
+        "gsd1": "gsd1"
+      }
+    },
+    {
+      "shader": "pass7.frag",
+      "target": "gsv1",
+      "scale": 0.5,
+      "inputs": {
+        "gsh1": "gsh1"
+      }
+    },
+    {
+      "shader": "pass8.frag",
+      "target": "gsh2",
+      "scale": 0.25,
+      "inputs": {
+        "gsd2": "gsd2"
+      }
+    },
+    {
+      "shader": "pass9.frag",
+      "target": "gsv2",
+      "scale": 0.25,
+      "inputs": {
+        "gsh2": "gsh2"
+      }
+    },
+    {
+      "shader": "pass10.frag",
+      "target": "gsh3",
+      "scale": 0.125,
+      "inputs": {
+        "gsd3": "gsd3"
+      }
+    },
+    {
+      "shader": "pass11.frag",
+      "target": "gsv3",
+      "scale": 0.125,
+      "inputs": {
+        "gsh3": "gsh3"
+      }
+    },
+    {
+      "shader": "pass12.frag",
+      "target": "gsh3b",
+      "scale": 0.125,
+      "inputs": {
+        "gsv3": "gsv3"
+      }
+    },
+    {
+      "shader": "pass13.frag",
+      "target": "gsv3b",
+      "scale": 0.125,
+      "inputs": {
+        "gsh3b": "gsh3b"
+      }
+    },
+    {
+      "shader": "pass14.frag",
+      "inputs": {
+        "gsv0": "gsv0",
+        "gsv1": "gsv1",
+        "gsv2": "gsv2",
+        "gsv3b": "gsv3b"
       }
     }
   ],
-  "margin": 600
+  "margin": 256
 }
