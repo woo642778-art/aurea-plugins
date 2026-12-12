@@ -259,3 +259,46 @@ def emulated_header(manifest, pass_index, inputs):
 
 
 EMULATED_MAIN = "\nvoid main() { o_color = aurea_main(v_uv); }\n"
+
+
+# --------------------------------------------------------------------------
+# CX (Continuum-style) helpers: separable gaussian, prefilter, film tone.
+# --------------------------------------------------------------------------
+GLSL_CX = r"""
+// ---- CX helpers ----
+// 33-tap gaussian along q_sig (one sigma, in uv), covering +-3 sigma.
+vec4 cx_gauss(sampler2D q_s, vec2 q_uv, vec2 q_sig) {
+    vec4 q_acc = vec4(0.0); float q_w = 0.0;
+    for (int q_i = -16; q_i <= 16; ++q_i) {
+        float q_x = float(q_i) / 16.0 * 3.0;
+        float q_k = exp(-0.5 * q_x * q_x);
+        q_acc += texture(q_s, q_uv + q_sig * q_x) * q_k;
+        q_w += q_k;
+    }
+    return q_acc / q_w;
+}
+// 4 bilinear taps = 4x4 texel box (anti-aliased downsample).
+vec4 cx_box(sampler2D q_s, vec2 q_uv, vec2 q_t) {
+    return 0.25 * (texture(q_s, q_uv + q_t * vec2(-1.0, -1.0)) + texture(q_s, q_uv + q_t * vec2(1.0, -1.0))
+                 + texture(q_s, q_uv + q_t * vec2(-1.0, 1.0)) + texture(q_s, q_uv + q_t * vec2(1.0, 1.0)));
+}
+// Bright-pass mask on a straight colour (sRGB-measured luminance), soft knee.
+float cx_bright(vec4 q_s, float q_thr, float q_soft) {
+    float q_l = dot(clamp(cc_to_srgb(q_s.rgb), 0.0, 4.0), vec3(0.2126, 0.7152, 0.0722));
+    return smoothstep(q_thr - q_soft * 0.5, q_thr + q_soft * 0.5 + 1e-4, q_l) * q_s.a;
+}
+// Combine premultiplied glow onto premultiplied base. 0 Add 1 Screen 2 Lighten 3 Normal(over).
+vec4 cx_apply(vec4 q_base, vec4 q_g, float q_mode, bool q_only) {
+    if (q_only) return q_g;
+    int q_m = cc_i(q_mode);
+    vec3 q_c;
+    if (q_m == 1) q_c = q_base.rgb + q_g.rgb - q_base.rgb * clamp(q_g.rgb, 0.0, 1.0);
+    else if (q_m == 2) q_c = max(q_base.rgb, q_g.rgb);
+    else if (q_m == 3) return cc_over(q_g, q_base);
+    else q_c = q_base.rgb + q_g.rgb;
+    return vec4(q_c, clamp(max(q_base.a, q_g.a), 0.0, 1.0));
+}
+float cx_ease(float q_t) { q_t = clamp(q_t, 0.0, 1.0); return q_t * q_t * (3.0 - 2.0 * q_t); }
+// Transition helpers: destination layer (or transparent) at uv.
+"""
+LIBS["cx"] = GLSL_CX

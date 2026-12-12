@@ -122,7 +122,7 @@ function renderPlugin(pl){
   // parameter values
   const vals = [];
   for (const p of m.params){
-    const t=p.type, d=p.default;
+    const t=p.type, d=(p.id==='completion') ? 50 : p.default;
     if (['float','int','angle'].includes(t)) { let v = d===undefined ? (t==='angle'?0:(p.min||0)) : d; if (t==='angle') v = v*Math.PI/180; vals.push([v,0,0,0]); }
     else if (t==='bool') vals.push([d?1:0,0,0,0]);
     else if (t==='enum') vals.push([d||0,0,0,0]);
@@ -212,9 +212,12 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--only")
     ap.add_argument("--time", type=float, default=1.0)
-    ap.add_argument("--out", default=str(ROOT / "cycore" / "preview.png"))
+    ap.add_argument("--suite", default="cycore")
+    ap.add_argument("--out")
     args = ap.parse_args()
-    src = ROOT / "cycore" / "src"
+    if not args.out:
+        args.out = str(ROOT / args.suite / "preview.png")
+    src = ROOT / args.suite / "src"
     plugins = []
     wanted = set(args.only.split(",")) if args.only else None
     for folder in sorted(src.iterdir()):
