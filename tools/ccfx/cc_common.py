@@ -17,6 +17,7 @@ the bump layer at full resolution, an exact gaussian of the Softness, and a shad
 gradient with 1-texel central differences (continuous, no facets) and lights it with cc_brdf.
 """
 import lib
+import prolib  # noqa: F401  registers LIBS["pro"]
 from lib import F, A, PT, C, E, B, LI, LY, PROPERTY_OPTIONS, vis
 from qlib import Graph, gauss_hv
 
@@ -237,7 +238,7 @@ def mode_table(name, options):
     arr = ", ".join(str(c) for c in codes)
     return (f"int {name}(float q_sel) {{ int q_t[{len(codes)}] = int[{len(codes)}]({arr}); "
             f"return q_t[clamp(int(q_sel + 0.5), 0, {len(codes) - 1})]; }}\n")
-LIBS = ("q", "ccq")
+LIBS = ("q", "ccq", "pro")
 
 
 def G():

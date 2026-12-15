@@ -1,4 +1,4 @@
-# CC 호환 이펙트 플러그인 for AUREA (71종, v3)
+# CC 호환 이펙트 플러그인 for AUREA (71종, v4)
 
 After Effects에 기본 포함된 Cycore(CC) 이펙트 71종을 AUREA 플러그인(GLSL 셰이더)으로 독자 구현한 패키지입니다. Cycore Systems, Boris FX, Adobe의 코드, 프리셋, 이미지 자산은 사용하지 않았고 이들과 무관합니다. 이펙트 이름과 파라미터 이름은 AE 메뉴와 같게 맞췄습니다.
 
@@ -106,6 +106,14 @@ Generate의 Light Burst, Light Rays는 밝은 영역 추출 후 방사 체인, L
 Simulation의 Particle Systems II, Particle World, Mr. Mercury는 입자별 닫힌 형식 궤적(발사, 중력, 공기 저항, 회전, 소용돌이)과 블록 단위 컬링 패스를 사용하며 최대 2048개의 입자를 그립니다. Particle Systems II는 생성 순서대로 겹치고, Particle World는 순서 무관 가중 투명도(WBOIT)로 3D 카메라 투영을 합성하며, Mr. Mercury는 메타볼 장에 환경 반사와 조명을 적용합니다. Rainfall, Snowfall, Star Burst는 깊이 층을 나눈 셀 기반 생성이고, Ball Action은 격자 광선 순회로 구를 그리며, Pixel Polly는 조각마다 정확한 아핀 역변환을 씁니다.
 
 Stylize의 Block Load는 박스 피라미드(1/8 이후는 2x2 오프셋 평균)로 256 px 블록까지 정확한 평균을 구하고, Glass/Plastic/Mr. Smoothie는 범프 맵 기반 굴절과 조명(Effect Light 또는 연결한 AE 라이트), HexTile/Kaleida/RepeTile은 대칭 군별 닫힌 형식 좌표 접기와 경계 안티에일리어싱, Threshold는 화면 도함수 기반 안티에일리어싱, Vignette는 cos^4 법칙입니다. Time 4종은 AUREA 프레임 히스토리(이전 결과)를 사용합니다. Force Motion Blur와 Wide Time은 이전 프레임과 현재 프레임 사이 움직임을 추정해 시간 커널을 적용합니다.
+
+### v4 품질 개선(3.1.0)
+
+공통 셰이딩 라이브러리 `tools/ccfx/prolib.py`를 추가했습니다. 스튜디오 HDR 환경(하늘, 지면, 소프트박스 키/필/림 라이트), 슐릭 프레넬, 박막 간섭(두께 nm 기준 RGB 위상), 3D 심플렉스 노이즈와 fBm, 도메인 워프, 컬 노이즈, 흑체 색온도, 하이라이트 숄더 압축을 제공합니다.
+
+Bubbles는 크기 분포와 두 깊이 층, 아래로 흘러내리며 소용돌이치는 박막 두께, 프레넬 반사, 굴절(Inverse Reflection), 두 개의 하이라이트를 갖는 비누 거품으로 다시 썼습니다. Burn Film은 도메인 워프 경계, 흑체 색의 불씨 선과 구멍 쪽 번짐, 그을음 질감의 탄화 띠, 둥근 불티로 다시 썼습니다. Mr. Mercury는 금속 프레넬과 환경 반사, Star Burst는 방사 방향 늘림과 구 셰이딩, Hair는 두 번째 스펙큘러 로브와 뿌리 차폐, Rainfall은 굴절 코어와 노출, Glue Gun은 환경 반사와 가장자리 감쇠, Particle Systems II와 Particle World의 구 형태 입자는 환경 반사와 코어/헤일로를 갖습니다.
+
+외부 기법 출처(코드 복사 없음, 알고리즘만 참고): 3D 심플렉스 노이즈는 Stefan Gustavson과 Ashima Arts의 webgl-noise(MIT)와 같은 알고리즘, 흑체 색 근사는 Tanner Helland의 공개 근사식, 박막 간섭과 슐릭 프레넬은 교과서 공식입니다. Shadertoy 코드는 대부분 CC BY-NC-SA라 가져오지 않았습니다.
 
 ## AE와 다른 점
 

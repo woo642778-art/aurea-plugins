@@ -91,35 +91,54 @@ vec4 aurea_main(vec2 uv) {
 
 # ---------------------------------------------------------------- Burn Film
 BURN = r"""
+// v4: an organic burn front from domain-warped simplex noise with a ragged fibre edge; a blackbody ember line that
+// flickers, heat glow spilling into the burnt hole, a sooty char band with scattered sparks and heat browning
+// ahead of it. All widths are fractions of the layer's short side, so the look holds at any resolution.
+float bf_sz() { return min(aurea.layer.x, aurea.layer.y); }
 float bf_field(vec2 q_p) {
-    float q_sz = min(aurea.layer.x, aurea.layer.y);
-    vec2 q_d = (q_p - cc_lp(center)) / q_sz;
+    vec2 q_d = (q_p - cc_lp(center)) / bf_sz();
     float q_sd = randomSeed * 7.31;
-    float q_n = q_fbm(vec3(q_p / q_sz * 3.2, q_sd), 6, 0.55, 2.03);
-    float q_n2 = q_fbm(vec3(q_p / q_sz * 11.0, q_sd + 5.0), 3, 0.5, 2.0);
-    return length(q_d) * 1.15 + q_n * 0.42 + q_n2 * 0.05;
+    float q_n = pr_dwarp(vec3(q_p / bf_sz() * 1.8, q_sd), 0.12, 5);
+    float q_n2 = pr_sfbm(vec3(q_p / bf_sz() * 20.0, q_sd + 5.0), 3);
+    return length(q_d) * 1.05 + q_n * 0.26 + q_n2 * 0.018;
 }
 vec4 aurea_main(vec2 uv) {
     vec4 q_s = texture(aurea_source, uv);
     vec2 q_p = cc_lp(uv);
     float q_b = clamp(burn * 0.01, 0.0, 1.0);
-    float q_T = mix(-0.35, 1.35, q_b);
+    float q_T = mix(-0.25, 1.3, q_b);
     float q_v = bf_field(q_p) - q_T;
     float q_fw = max(fwidth(q_v), 1e-5);
     float q_cov = clamp(q_v / q_fw + 0.5, 0.0, 1.0);
-    if (q_cov <= 0.0) return vec4(0.0);
-    // char band, heat browning ahead of it, glowing embers on the very edge
-    float q_char = 1.0 - smoothstep(0.0, 0.028, q_v);
-    float q_heat = 1.0 - smoothstep(0.0, 0.16, q_v);
-    float q_flick = 0.75 + 0.25 * q_noise01(vec3(q_p * 0.05, aurea.time.x * 6.0));
-    float q_ember = exp(-q_v / 0.006) * q_flick;
+    float q_t = aurea.time.x;
+    vec2 q_u = q_p / bf_sz();
+    float q_fl = clamp(0.62 + 0.38 * pr_snoise(vec3(q_u * 9.0, q_t * 2.2 + randomSeed)), 0.0, 1.0);
+    // ember line (both sides of the front) and the glow it throws into the hole
+    float q_e = exp(-abs(q_v) / 0.0032);
+    float q_g = q_v < 0.0 ? exp(q_v / 0.009) : 0.0;
+    vec3 q_emit = pr_bb(mix(1300.0, 3300.0, q_e * q_fl)) * (q_e * 4.5 * q_fl);
+    vec3 q_spill = pr_bb(1600.0) * q_g * 1.1 * (0.5 + 0.5 * q_fl);
+    // film: heat browning ahead of the front, sooty char band, sparks in the char
+    float q_soot = pr_sfbm(vec3(q_u * 45.0, randomSeed), 2) * 0.5 + 0.5;
+    float q_wob = pr_sfbm(vec3(q_u * 6.0, randomSeed + 3.0), 3);
+    float q_char = 1.0 - smoothstep(0.004, 0.03 + 0.02 * q_soot, q_v);
+    float q_heat = 1.0 - smoothstep(0.0, 0.13 + 0.05 * q_wob, q_v);
     vec4 q_st = aurea_unpremultiply(q_s);
     vec3 q_c = q_st.rgb;
-    q_c = mix(q_c, q_c * vec3(0.78, 0.55, 0.32), q_heat * 0.75);
-    q_c = mix(q_c, vec3(0.035, 0.022, 0.012), q_char * 0.92);
-    q_c += vec3(4.0, 1.25, 0.25) * q_ember;
+    q_c = mix(q_c, q_c * vec3(0.82, 0.57, 0.33), q_heat * q_heat * 0.85);
+    q_c = mix(q_c, mix(vec3(0.06, 0.035, 0.02), vec3(0.012, 0.01, 0.009), q_soot), q_char * 0.96);
+    float q_cs = max(9.0 / aurea.layer.z, 6.0);
+    vec2 q_gc = floor(q_p / q_cs);
+    vec3 q_hs = q_hash3(vec3(q_gc, 13.0 + floor(q_t * 10.0)));
+    float q_sr = q_cs * (0.12 + 0.2 * q_hs.z);
+    float q_sd2 = length(q_p - (q_gc + 0.25 + 0.5 * q_hs.yz) * q_cs);
+    float q_spark = step(0.965, q_hs.x) * q_char * smoothstep(0.0, 0.008, q_v) * clamp((q_sr - q_sd2) * aurea.layer.z + 0.5, 0.0, 1.0);
+    q_c += pr_bb(2200.0) * q_spark * 3.0 * q_hs.y;
+    q_c += q_emit;
     float q_a = q_st.a * q_cov;
-    return vec4(q_c * q_a, q_a);
+    vec3 q_rgb = q_c * q_a + q_spill * q_st.a * (1.0 - q_cov);
+    float q_ga = clamp(dot(q_spill, vec3(0.3, 0.5, 0.2)), 0.0, 1.0) * q_st.a * (1.0 - q_cov);
+    return vec4(q_rgb, max(q_a, q_ga));
 }
 """
 

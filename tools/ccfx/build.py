@@ -35,7 +35,7 @@ SUITES = {
         modules=["fx_blur", "fx_color", "fx_distort", "fx_generate", "fx_perspective",
                  "fx_simulation", "fx_stylize", "fx_time", "fx_transition", "fx_utility"],
         id_prefix="community.ccfx.", out="cycore", cat_prefix="CC ", bundle="cycore-cc-all.zip",
-        format=3.1, version="3.0.0",
+        format=3.1, version="3.1.0",
         author="aurea-plugins (CC compatible, independent implementation)",
         notice_en=("Independent re-implementation of the After Effects effect \"{name}\" for AUREA. "
                    "Not affiliated with or endorsed by Cycore Systems, Boris FX or Adobe."),

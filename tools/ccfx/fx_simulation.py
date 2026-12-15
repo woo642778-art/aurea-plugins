@@ -351,15 +351,25 @@ vec4 pt_shape(vec2 q_p, PtP q_q, int q_ty, vec3 q_l) {
         float q_nl = max(dot(q_n, q_l), 0.0);
         float q_spc = pow(max(dot(reflect(-q_l, q_n), vec3(0.0, 0.0, 1.0)), 0.0), 28.0) * 0.8;
         float q_x2 = min(q_x * q_x, 1.0);
-        if (q_ty == 2) { q_cov = q_edge; q_c3 = q_q.col * (0.22 + 0.78 * q_nl) + vec3(q_spc); }
-        else if (q_ty == 3) { q_cov = q_edge * (1.0 - q_x2) * (1.0 - q_x2); }
-        else if (q_ty == 4) { q_cov = q_edge * (1.0 - q_x2); q_c3 = q_q.col * (0.22 + 0.78 * q_nl) * (1.0 - 0.6 * q_x2); }
+        // v4: studio reflections on the solid spheres, a hot core and a soft halo on the faded ones, a thin
+        // film on the bubbles
+        vec3 q_rv = reflect(vec3(0.0, 0.0, -1.0), q_n);
+        float q_fr = pr_fres(q_n.z, 0.04);
+        if (q_ty == 2) { q_cov = q_edge; q_c3 = q_q.col * (0.18 + 0.82 * q_nl) + vec3(q_spc) + pr_envr(q_rv, 0.2) * q_fr * 0.6; }
+        else if (q_ty == 3) {
+            float q_core = (1.0 - q_x2) * (1.0 - q_x2);
+            float q_halo = exp(-max(q_x - 0.6, 0.0) * 5.0) * 0.16 * clamp(1.45 - q_x, 0.0, 1.0) / 0.45;
+            q_cov = clamp(q_edge * q_core + q_halo * min(q_r / q_pw, 1.0), 0.0, 1.0);
+            q_c3 = q_q.col * (1.0 + 1.4 * q_core * q_core);
+        }
+        else if (q_ty == 4) { q_cov = q_edge * (1.0 - q_x2); q_c3 = (q_q.col * (0.18 + 0.82 * q_nl) + pr_envr(q_rv, 0.35) * q_fr * 0.4) * (1.0 - 0.6 * q_x2); }
         else {
             float q_rim = smoothstep(0.62, 0.97, q_x);
             vec2 q_hl = q_xy - vec2(-0.35, -0.38);
             float q_spot = exp(-dot(q_hl, q_hl) / 0.018);
-            q_cov = q_edge * clamp(0.12 + 0.75 * q_rim + q_spot, 0.0, 1.0);
-            q_c3 = q_q.col * (0.6 + 0.6 * q_rim) + vec3(q_spot * 1.2);
+            vec3 q_film = pr_thinfilm(q_n.z, mix(300.0, 700.0, 0.5 + 0.5 * q_xy.y));
+            q_cov = q_edge * clamp(0.1 + 0.75 * q_rim + q_spot + q_fr, 0.0, 1.0);
+            q_c3 = q_q.col * (0.55 + 0.5 * q_rim) * mix(vec3(1.0), q_film * 2.0, 0.6) + vec3(q_spot * 1.4) + pr_envr(q_rv, 0.05) * q_fr;
         }
     } else if (q_ty == 6 || q_ty == 7) {
         float q_vl = length(q_q.v);
@@ -904,11 +914,19 @@ vec4 aurea_main(vec2 uv) {
     float q_H = q_rmax * 0.9;
     vec2 q_gh = q_H * 0.5 / sqrt(max(q_G, 0.012)) * 3.0 * exp(-3.0 * q_x) * q_F.yz;
     vec3 q_nrm = normalize(vec3(-q_gh, 1.0));
-    // liquid metal: the light model plus the layer reflected with Fresnel weighting (scaled by Metal)
+    // liquid metal (v4): the CycoreFX light model for the diffuse part, a sharp studio environment plus the layer
+    // around the blob for the reflection, coloured by the layer for Metal and white at grazing angles
     vec3 q_rr = reflect(vec3(0.0, 0.0, -1.0), q_nrm);
-    vec3 q_env = aurea_unpremultiply(texture(aurea_source, uv + aurea_px_to_uv(q_rr.xy * q_H * 3.0))).rgb;
-    float q_fr = 0.25 + 0.75 * pow(1.0 - max(q_nrm.z, 0.0), 3.0);
-    vec3 q_col = cc_light(q_base, q_nrm, q_p) + mix(q_base, q_env, 0.5) * q_fr * 0.6 * metal * 0.01;
+    vec3 q_lay = aurea_unpremultiply(texture(aurea_source, uv + aurea_px_to_uv(q_rr.xy * q_H * 3.0))).rgb;
+    float q_rough = clamp(roughness * 0.01, 0.0, 1.0);
+    vec3 q_env = mix(pr_envr(q_rr, q_rough * 0.6), q_lay * 1.3, 0.3);
+    float q_mt = clamp(metal * 0.01, 0.0, 1.0);
+    vec3 q_f0 = mix(vec3(0.04), mix(vec3(0.82), q_base, 0.55), q_mt);
+    vec3 q_fr = pr_fres3(max(q_nrm.z, 0.0), q_f0);
+    vec3 q_dif = cc_light(q_base, q_nrm, q_p) * (1.0 - 0.93 * q_mt);
+    vec3 q_k = normalize(vec3(-0.55, -0.62, 0.56));
+    float q_gl = pow(max(dot(q_rr, q_k), 0.0), mix(400.0, 20.0, q_rough)) * mix(6.0, 0.6, q_rough);
+    vec3 q_col = q_dif + q_env * q_fr * specular * 0.0125 + vec3(q_gl) * specular * 0.01;
     return vec4(q_col, 1.0) * q_cov;
 }
 """
@@ -926,46 +944,72 @@ def mr_mercury():
 
 # ====================================================================== field effects
 BUBBLES = r"""
+// v4: soap / glass bubbles with refraction, Fresnel reflection of a studio environment plus the layer around the
+// bubble, thin-film interference whose thickness drains downward and swirls, two-lobe highlights and a contact
+// shadow-free analytic edge. Radius and spacing follow Bubble Size; Bubble Amount is the fill probability.
+float bb_r0() { return max(bubbleSize, 0.05) * 30.0 * aurea.layer.x / 1920.0; }
 vec4 bb_one(vec2 q_p, vec2 q_cell, float q_cs, float q_layer, float q_rise) {
     vec3 q_h = q_hash3(vec3(q_cell, 71.0 + q_layer * 13.0));
     vec3 q_h2 = q_hash3(vec3(q_cell, 191.0 + q_layer * 7.0));
-    if (q_h.z > clamp(bubbleAmount * 0.01, 0.0, 1.0) * 0.85) return vec4(0.0);
+    if (q_h.z > clamp(bubbleAmount * 0.01, 0.0, 1.0) * 0.8) return vec4(0.0);
     float q_s = aurea.layer.x / 1920.0;
-    float q_r = bubbleSize * 12.0 * q_s * mix(0.45, 1.0, q_h2.x) * (q_layer > 0.5 ? 0.6 : 1.0);
+    float q_r = bb_r0() * mix(0.35, 1.0, q_h2.x * q_h2.x) * (q_layer > 0.5 ? 0.55 : 1.0);
     float q_t = aurea.time.x;
-    float q_wob = wobbleAmplitude * q_s * sin(6.2831853 * (wobbleFrequency * q_t + q_h2.y));
-    vec2 q_c = (q_cell + 0.5 + (q_h.xy - 0.5) * 0.5) * q_cs + vec2(q_wob, 0.0);
+    float q_ph = 6.2831853 * (wobbleFrequency * q_t * mix(0.7, 1.3, q_h.x) + q_h2.y);
+    vec2 q_wob = vec2(sin(q_ph), 0.35 * sin(q_ph * 1.7 + 1.3)) * wobbleAmplitude * q_s;
+    vec2 q_c = (q_cell + 0.5 + (q_h.xy - 0.5) * 0.55) * q_cs + q_wob;
     q_c.y -= q_rise;
     vec2 q_d = q_p - q_c;
+    // gentle shape wobble (squash along the motion, two-lobe ripple)
+    float q_an = atan(q_d.y, q_d.x);
+    float q_rr = q_r * (1.0 + 0.035 * clamp(wobbleAmplitude / 20.0, 0.0, 2.0) * sin(2.0 * q_an + q_ph * 2.0));
     float q_dl = length(q_d);
-    if (q_dl > q_r + 2.0) return vec4(0.0);
+    if (q_dl > q_rr + 2.0) return vec4(0.0);
     float q_pw = 1.0 / aurea.layer.z;
-    float q_x = min(q_dl / q_r, 1.0);
-    float q_edge = clamp((q_r - q_dl) / q_pw + 0.5, 0.0, 1.0);
-    vec2 q_xy = q_d / q_r;
-    vec3 q_n = vec3(q_xy, sqrt(max(1.0 - dot(q_xy, q_xy), 0.0)));
+    float q_edge = clamp((q_rr - q_dl) / q_pw + 0.5, 0.0, 1.0);
+    vec2 q_xy = q_d / q_rr;
+    float q_x2 = min(dot(q_xy, q_xy), 1.0);
+    vec3 q_n = vec3(q_xy, sqrt(max(1.0 - q_x2, 0.0)));
+    float q_nv = q_n.z;
     vec4 q_under = texture(aurea_source, cc_pu(q_c));
     if (q_under.a <= 0.001) return vec4(0.0);
     vec3 q_base = aurea_unpremultiply(q_under).rgb;
-    vec3 q_l = normalize(vec3(-0.5, -0.8, 1.0));
-    float q_spot = pow(max(dot(reflect(-q_l, q_n), vec3(0.0, 0.0, 1.0)), 0.0), 60.0) * 1.6;
+    // film thickness: thick at the bottom (drainage), thin at the top, with a slow swirl
+    float q_sw = pr_snoise(vec3(q_xy * 1.6 + q_h.xy * 7.0, q_t * 0.35 + q_h.z * 9.0));
+    float q_nm = mix(260.0, 820.0, clamp(0.5 + 0.45 * q_xy.y + 0.22 * q_sw, 0.0, 1.0));
+    vec3 q_film = pr_thinfilm(q_nv, q_nm);
+    float q_F = pr_fres(q_nv, 0.04);
+    vec3 q_rv = reflect(vec3(0.0, 0.0, -1.0), q_n);
+    vec3 q_env = pr_envr(q_rv, 0.04);
     vec3 q_col;
+    float q_a;
     if (cc_i(reflectionType) == 0) {
-        // inverse reflection: a self-contained, inverted view of the layer, like refraction
-        vec3 q_ref = aurea_unpremultiply(texture(aurea_source, cc_pu(q_c - q_d * 0.6))).rgb;
-        q_col = mix(q_ref, q_base, 0.35) + vec3(q_spot);
+        // Inverse Reflection: a small, inverted view of the layer through the bubble (thick-lens refraction)
+        vec3 q_ref = aurea_unpremultiply(texture(aurea_source, cc_pu(q_c - q_d * 0.75))).rgb;
+        q_col = mix(q_ref, q_base, 0.25) * (1.0 - q_F) + q_env * q_F * mix(vec3(1.0), q_film * 2.0, 0.7);
+        q_a = 1.0;
     } else {
-        // world reflection: the layer around the bubble mirrored on its surface
-        vec3 q_rr = reflect(vec3(0.0, 0.0, -1.0), q_n);
-        vec3 q_env = aurea_unpremultiply(texture(aurea_source, cc_pu(q_c + q_rr.xy * q_r * 2.5))).rgb;
-        q_col = q_env * (0.55 + 0.45 * q_base) * (0.5 + 0.5 * q_n.z) + vec3(q_spot);
+        // World Reflection: the layer around the bubble mirrored on its surface, mixed with the studio light
+        vec3 q_wr = aurea_unpremultiply(texture(aurea_source, cc_pu(q_c + q_rv.xy * q_rr * 2.2))).rgb;
+        vec3 q_refl = mix(q_wr, q_env, 0.45);
+        q_col = q_refl * mix(vec3(1.0), q_film * 2.0, 0.75) * (0.35 + 0.65 * q_F) + q_base * 0.12 * q_nv;
+        q_a = 1.0;
     }
-    float q_a = 1.0;
+    // highlights from the key softbox and a small bounce from below
+    vec3 q_k = normalize(vec3(-0.55, -0.62, 0.56));
+    float q_sp = pow(max(dot(q_rv, q_k), 0.0), 220.0) * 9.0 + pow(max(dot(q_rv, normalize(vec3(0.45, 0.7, 0.55))), 0.0), 60.0) * 1.2;
+    q_col += vec3(q_sp);
+    float q_x = sqrt(q_x2);
     int q_sh = cc_i(shadingType);
-    if (q_sh == 1) q_col = mix(q_col, vec3(1.0), q_x * q_x);
-    else if (q_sh == 2) q_col = mix(q_col, vec3(0.0), q_x * q_x);
-    else if (q_sh == 3) q_a = clamp(pow(q_x, 3.0) + q_spot, 0.0, 1.0);
-    else if (q_sh == 4) q_a = 1.0 - q_x;
+    if (q_sh == 1) q_col = mix(q_col, vec3(1.0), q_x2 * q_x2 * 0.8);
+    else if (q_sh == 2) q_col = mix(q_col, vec3(0.0), q_x2 * q_x2 * 0.85);
+    else if (q_sh == 3) {
+        // Fade Inwards: a clear soap bubble, only the rim, the film and the highlights carry opacity
+        float q_lum = dot(q_col, vec3(0.2126, 0.7152, 0.0722));
+        q_a = clamp(0.06 + q_F * 1.6 + pow(q_x, 6.0) * 0.6 + q_sp, 0.0, 1.0);
+        q_col = q_env * q_F * q_film * 2.4 + vec3(q_sp) + mix(q_col, vec3(q_lum), 0.3) * 0.15;
+        q_col /= max(q_a, 1e-3);
+    } else if (q_sh == 4) q_a = 1.0 - q_x;
     q_a *= q_edge * q_under.a;
     return vec4(q_col * q_a, q_a);
 }
@@ -975,7 +1019,7 @@ vec4 aurea_main(vec2 uv) {
     vec4 q_acc = vec4(0.0);
     for (int q_l = 1; q_l >= 0; --q_l) {
         float q_lay = float(q_l);
-        float q_cs = max(bubbleSize * 12.0 * q_s * (q_l == 1 ? 1.6 : 2.6), 2.0);
+        float q_cs = max(bb_r0() * (q_l == 1 ? 1.7 : 3.0), 2.0);
         float q_rise = bubbleSpeed * 400.0 * q_s * aurea.time.x * (q_l == 1 ? 0.6 : 1.0);
         vec2 q_g = vec2(q_p.x, q_p.y + q_rise) / q_cs;
         vec2 q_base = floor(q_g);
@@ -1117,7 +1161,13 @@ vec4 aurea_main(vec2 uv) {
             vec3 q_hv = normalize(q_l + q_v);
             float q_th = dot(q_tan, q_hv);
             float q_ks = pow(sqrt(max(1.0 - q_th * q_th, 0.0)), q_exp);
-            q_col = q_col * (ambient * 0.01 + diffuse * 0.01 * q_kd) * mix(0.75, 1.0, q_bt) + vec3(q_ks * specular * 0.01);
+            // v4: second, broader lobe shifted toward the root and tinted by the hair (light that crossed the
+            // strand), plus root occlusion so the coat gains depth
+            float q_th2 = dot(normalize(q_tan + vec3(0.0, 0.0, 0.25)), q_hv);
+            float q_ks2 = pow(sqrt(max(1.0 - q_th2 * q_th2, 0.0)), q_exp * 0.25);
+            float q_ao = mix(0.38, 1.0, smoothstep(0.0, 0.85, q_bt));
+            q_col = q_col * (ambient * 0.01 + diffuse * 0.01 * q_kd) * q_ao + vec3(q_ks * specular * 0.01)
+                  + q_col * q_ks2 * specular * 0.006 * q_ao;
             float q_a = q_cov * opacity * 0.01;
             q_acc = vec4(q_col * q_a, q_a) + q_acc * (1.0 - q_a);
         }
@@ -1174,7 +1224,7 @@ vec4 aurea_main(vec2 uv) {
         float q_sa = (q_hk.y - 0.5) * 2.0 * spread * 0.017453;
         vec2 q_vel = vec2(q_wv, speed) * q_s * q_ps;
         q_vel = vec2(cos(q_sa) * q_vel.x - sin(q_sa) * q_vel.y, sin(q_sa) * q_vel.x + cos(q_sa) * q_vel.y);
-        vec2 q_len = q_vel * 0.025;
+        vec2 q_len = q_vel * 0.033;  // v4: a 1/30 s exposure, as rain reads on film
         vec2 q_q = q_p - q_off * q_ps - q_vel * aurea.time.x;
         vec2 q_base = floor(q_q / q_cs);
         // far drops keep a visible minimum width (thin drops fade by coverage, not by vanishing)
@@ -1207,7 +1257,9 @@ vec4 aurea_main(vec2 uv) {
                     vec3 q_bg = aurea_unpremultiply(texture(aurea_source, cc_pu(q_spx))).rgb;
                     q_col = mix(q_col, q_bg * 1.4 + 0.1, clamp(influence * 0.01, 0.0, 1.0));
                 }
-                float q_al = q_cov * q_prof * opacity * 0.01 * mix(0.6, 1.0, clamp(q_ps, 0.0, 1.0));
+                // v4: the drop refracts the bright sky into a thin core, brighter near the head of the streak
+                q_col = mix(q_col, vec3(1.0), 0.35 * (1.0 - q_x) * (1.0 - q_t * 0.7));
+                float q_al = q_cov * q_prof * opacity * 0.01 * mix(0.6, 1.0, clamp(q_ps, 0.0, 1.0)) * 1.35;
                 q_acc = vec4(q_col * q_al, q_al) + q_acc * (1.0 - q_al);
             }
         }
@@ -1331,13 +1383,23 @@ vec4 aurea_main(vec2 uv) {
                 vec2 q_c = q_C + (q_c0 - q_C) * q_sc;
                 float q_r = 0.5 * q_gs * size * 0.01 * q_sc;
                 float q_rr = max(q_r, 0.5 * q_pw);
-                float q_d = length(q_p - q_c);
+                // v4: shaded spheres, stretched along their flight (speed x perspective growth) for motion blur
+                vec2 q_u = q_c - q_C; float q_ul = length(q_u); q_u = q_ul > 1e-3 ? q_u / q_ul : vec2(1.0, 0.0);
+                float q_k = 1.0 + clamp(abs(speed) * 0.9 * q_z * q_z * q_ul / max(aurea.layer.x * 0.5, 1.0), 0.0, 3.0);
+                vec2 q_dd = q_p - q_c;
+                vec2 q_lo = vec2(dot(q_dd, q_u) / q_k, dot(q_dd, vec2(-q_u.y, q_u.x)));
+                float q_d = length(q_lo);
                 float q_cov = clamp((q_rr - q_d) / q_pw + 0.5, 0.0, 1.0) * min(q_r / q_rr, 1.0);
                 if (q_cov <= 0.0) continue;
-                vec2 q_xy = (q_p - q_c) / q_rr;
-                float q_sh = 0.55 + 0.45 * sqrt(max(1.0 - dot(q_xy, q_xy), 0.0));
+                vec2 q_xy = q_lo / q_rr;
+                vec3 q_n;
+                q_n.xy = q_xy.x * q_u + q_xy.y * vec2(-q_u.y, q_u.x);
+                q_n.z = sqrt(max(1.0 - dot(q_xy, q_xy), 0.0));
+                vec3 q_bc = aurea_unpremultiply(q_cc).rgb;
+                vec3 q_col = pr_studio(q_bc, q_n, 0.35, 0.0, 0.6);
+                // nearer dots brighten slightly, far ones sink into the depth haze
+                q_col *= mix(0.55, 1.15, q_z);
                 float q_al = q_cov * q_fade;
-                vec3 q_col = aurea_unpremultiply(q_cc).rgb * q_sh;
                 q_acc = vec4(q_col * q_al, q_al) * q_cc.a + q_acc * (1.0 - q_al * q_cc.a);
             }
         }

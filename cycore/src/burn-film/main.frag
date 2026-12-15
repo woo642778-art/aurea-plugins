@@ -471,34 +471,184 @@ mat3 cc_rx(float q_a) { float q_c = cos(q_a); float q_s = sin(q_a); return mat3(
 mat3 cc_ry(float q_a) { float q_c = cos(q_a); float q_s = sin(q_a); return mat3(q_c, 0, -q_s, 0, 1, 0, q_s, 0, q_c); }
 mat3 cc_rz(float q_a) { float q_c = cos(q_a); float q_s = sin(q_a); return mat3(q_c, q_s, 0, -q_s, q_c, 0, 0, 0, 1); }
 
+// ---- PRO: look-development helpers ----
+float pr_sat(float q_x) { return clamp(q_x, 0.0, 1.0); }
+// softbox: a rounded rectangle of light seen in direction q_d, centred on q_c (unit), half size q_hs (radians),
+// edge softness q_sf (radians)
+float pr_box(vec3 q_d, vec3 q_c, vec3 q_upv, vec2 q_hs, float q_sf) {
+    float q_ct = dot(q_d, q_c);
+    if (q_ct <= 0.0) return 0.0;
+    vec3 q_x = normalize(cross(q_upv, q_c)); vec3 q_y = cross(q_c, q_x);
+    vec2 q_a = vec2(atan(dot(q_d, q_x), q_ct), atan(dot(q_d, q_y), q_ct));
+    vec2 q_q = abs(q_a) - q_hs + q_sf;
+    float q_sd = length(max(q_q, 0.0)) + min(max(q_q.x, q_q.y), 0.0) - q_sf;
+    return 1.0 - smoothstep(-q_sf, q_sf, q_sd);
+}
+// Studio environment in the layer frame; q_rough widens the light sources (0 sharp .. 1 very soft).
+vec3 pr_envr(vec3 q_d, float q_rough) {
+    q_d = normalize(q_d);
+    float q_up = -q_d.y;
+    float q_sf = 0.02 + q_rough * 0.45;
+    vec3 q_sky = mix(vec3(0.78, 0.83, 0.9), vec3(0.18, 0.26, 0.42), pr_sat(q_up * 1.4));
+    vec3 q_gnd = mix(vec3(0.13, 0.115, 0.1), vec3(0.02, 0.02, 0.022), pr_sat(-q_up * 3.0));
+    float q_hz = smoothstep(-0.015 - q_rough * 0.3, 0.015 + q_rough * 0.3, q_up);
+    vec3 q_c = mix(q_gnd, q_sky, q_hz);
+    float q_amp = 1.0 / (1.0 + q_rough * 5.0);
+    q_c += vec3(1.0, 0.97, 0.92) * 7.0 * q_amp * pr_box(q_d, normalize(vec3(-0.55, -0.62, 0.56)), vec3(0.0, -1.0, 0.0), vec2(0.30, 0.20), q_sf);
+    q_c += vec3(0.85, 0.92, 1.0) * 2.6 * q_amp * pr_box(q_d, normalize(vec3(0.78, -0.18, 0.6)), vec3(0.0, -1.0, 0.0), vec2(0.09, 0.42), q_sf);
+    q_c += vec3(1.0) * 3.5 * q_amp * pr_box(q_d, normalize(vec3(0.1, -0.85, -0.52)), vec3(0.0, 0.0, 1.0), vec2(0.6, 0.05), q_sf);
+    return q_c;
+}
+vec3 pr_env(vec3 q_d) { return pr_envr(q_d, 0.0); }
+float pr_fres(float q_c, float q_f0) { return q_f0 + (1.0 - q_f0) * pow(1.0 - pr_sat(q_c), 5.0); }
+vec3 pr_fres3(float q_c, vec3 q_f0) { return q_f0 + (1.0 - q_f0) * pow(1.0 - pr_sat(q_c), 5.0); }
+// Surface lighting in the studio: base colour (linear), normal, roughness 0..1, metal 0..1, specular scale.
+vec3 pr_studio(vec3 q_base, vec3 q_n, float q_rough, float q_metal, float q_spec) {
+    vec3 q_v = vec3(0.0, 0.0, 1.0);
+    float q_nv = max(dot(q_n, q_v), 1e-3);
+    vec3 q_r = reflect(-q_v, q_n);
+    vec3 q_key = normalize(vec3(-0.55, -0.62, 0.56));
+    float q_nl = max(dot(q_n, q_key), 0.0);
+    float q_wrap = pr_sat((dot(q_n, q_key) + 0.3) / 1.3);
+    float q_sky = 0.5 + 0.5 * -q_n.y;
+    float q_rim = pow(1.0 - q_nv, 3.0) * pr_sat(0.4 - q_n.y);
+    vec3 q_dif = q_base * (q_wrap * 0.9 + q_sky * 0.22 + q_rim * 0.25);
+    vec3 q_f0 = mix(vec3(0.04), q_base, q_metal);
+    vec3 q_F = pr_fres3(q_nv, q_f0);
+    vec3 q_env = pr_envr(q_r, q_rough);
+    float q_hor = pr_sat(1.0 + dot(q_r, q_n));
+    return q_dif * (1.0 - q_metal) + q_env * q_F * q_spec * q_hor * q_hor;
+}
+// Soap film: reflectance colour for incidence cosine q_c and film thickness q_nm (nanometres).
+vec3 pr_thinfilm(float q_c, float q_nm) {
+    float q_ct = sqrt(max(1.0 - (1.0 - q_c * q_c) / 1.7689, 0.0));
+    float q_opd = 2.0 * 1.33 * q_nm * q_ct;
+    vec3 q_ph = 6.2831853 * q_opd / vec3(650.0, 540.0, 450.0);
+    return 0.5 - 0.5 * cos(q_ph);
+}
+float pr_glow(float q_d, float q_r) {
+    float q_x = q_d / max(q_r, 1e-4);
+    return 1.0 / (1.0 + q_x * q_x * 4.0) * 0.7 + exp(-q_x * 1.2) * 0.3;
+}
+// 3D simplex noise, range about -1..1 (independent implementation of the skewed-simplex lattice).
+vec4 pr_perm(vec4 q_x) { return mod(((q_x * 34.0) + 10.0) * q_x, 289.0); }
+float pr_snoise(vec3 q_v) {
+    const vec2 q_C = vec2(1.0 / 6.0, 1.0 / 3.0);
+    vec3 q_i = floor(q_v + dot(q_v, q_C.yyy));
+    vec3 q_x0 = q_v - q_i + dot(q_i, q_C.xxx);
+    vec3 q_g = step(q_x0.yzx, q_x0.xyz); vec3 q_l = 1.0 - q_g;
+    vec3 q_i1 = min(q_g.xyz, q_l.zxy); vec3 q_i2 = max(q_g.xyz, q_l.zxy);
+    vec3 q_x1 = q_x0 - q_i1 + q_C.xxx; vec3 q_x2 = q_x0 - q_i2 + q_C.yyy; vec3 q_x3 = q_x0 - 0.5;
+    q_i = mod(q_i, 289.0);
+    vec4 q_p = pr_perm(pr_perm(pr_perm(q_i.z + vec4(0.0, q_i1.z, q_i2.z, 1.0)) + q_i.y + vec4(0.0, q_i1.y, q_i2.y, 1.0))
+                       + q_i.x + vec4(0.0, q_i1.x, q_i2.x, 1.0));
+    vec4 q_j = q_p - 49.0 * floor(q_p / 49.0);
+    vec4 q_xx = floor(q_j / 7.0) / 7.0 * 2.0 - 1.0 + 1.0 / 7.0;
+    vec4 q_yy = mod(q_j, 7.0) / 7.0 * 2.0 - 1.0 + 1.0 / 7.0;
+    vec4 q_h = 1.0 - abs(q_xx) - abs(q_yy);
+    vec4 q_b0 = vec4(q_xx.xy, q_yy.xy); vec4 q_b1 = vec4(q_xx.zw, q_yy.zw);
+    vec4 q_s0 = floor(q_b0) * 2.0 + 1.0; vec4 q_s1 = floor(q_b1) * 2.0 + 1.0;
+    vec4 q_sh = -step(q_h, vec4(0.0));
+    vec4 q_a0 = q_b0.xzyw + q_s0.xzyw * q_sh.xxyy; vec4 q_a1 = q_b1.xzyw + q_s1.xzyw * q_sh.zzww;
+    vec3 q_p0 = vec3(q_a0.xy, q_h.x); vec3 q_p1 = vec3(q_a0.zw, q_h.y);
+    vec3 q_p2 = vec3(q_a1.xy, q_h.z); vec3 q_p3 = vec3(q_a1.zw, q_h.w);
+    vec4 q_nr = inversesqrt(vec4(dot(q_p0, q_p0), dot(q_p1, q_p1), dot(q_p2, q_p2), dot(q_p3, q_p3)));
+    q_p0 *= q_nr.x; q_p1 *= q_nr.y; q_p2 *= q_nr.z; q_p3 *= q_nr.w;
+    vec4 q_m = max(0.6 - vec4(dot(q_x0, q_x0), dot(q_x1, q_x1), dot(q_x2, q_x2), dot(q_x3, q_x3)), 0.0);
+    q_m = q_m * q_m;
+    return 42.0 * dot(q_m * q_m, vec4(dot(q_p0, q_x0), dot(q_p1, q_x1), dot(q_p2, q_x2), dot(q_p3, q_x3)));
+}
+float pr_sfbm(vec3 q_p, int q_oct) {
+    float q_s = 0.0; float q_a = 0.5; float q_n = 0.0;
+    for (int q_k = 0; q_k < 8; ++q_k) {
+        if (q_k >= q_oct) break;
+        q_s += q_a * pr_snoise(q_p); q_n += q_a;
+        q_p = vec3(mat2(0.8, -0.6, 0.6, 0.8) * q_p.xy, q_p.z * 1.1) * 2.02 + vec3(11.3, 7.1, 3.7);
+        q_a *= 0.5;
+    }
+    return q_s / max(q_n, 1e-4);
+}
+// Domain-warped fractal noise: f(p + k * fbm2(p + fbm2(p))), the classic organic look.
+float pr_dwarp(vec3 q_p, float q_k, int q_oct) {
+    vec2 q_q = vec2(pr_sfbm(q_p, 4), pr_sfbm(q_p + vec3(5.2, 1.3, 0.0), 4));
+    vec2 q_r = vec2(pr_sfbm(q_p + vec3(q_q * 4.0 * q_k, 0.0) + vec3(1.7, 9.2, 0.0), 4),
+                    pr_sfbm(q_p + vec3(q_q * 4.0 * q_k, 0.0) + vec3(8.3, 2.8, 0.0), 4));
+    return pr_sfbm(q_p + vec3(q_r * 4.0 * q_k, 0.0), q_oct);
+}
+vec2 pr_curl(vec3 q_p) {
+    const float q_e = 0.01;
+    float q_a = pr_snoise(q_p + vec3(0.0, q_e, 0.0)); float q_b = pr_snoise(q_p - vec3(0.0, q_e, 0.0));
+    float q_c = pr_snoise(q_p + vec3(q_e, 0.0, 0.0)); float q_d = pr_snoise(q_p - vec3(q_e, 0.0, 0.0));
+    return vec2(q_a - q_b, -(q_c - q_d)) / (2.0 * q_e);
+}
+// Blackbody colour (linear, luminance about 1) for a temperature in kelvin (fit of the Planck locus).
+vec3 pr_bb(float q_k) {
+    float q_t = clamp(q_k, 1000.0, 12000.0) / 100.0;
+    vec3 q_c;
+    q_c.r = q_t <= 66.0 ? 1.0 : clamp(1.2929 * pow(q_t - 60.0, -0.1332), 0.0, 1.0);
+    q_c.g = q_t <= 66.0 ? clamp(0.3901 * log(q_t) - 0.6318, 0.0, 1.0) : clamp(1.1299 * pow(q_t - 60.0, -0.0755), 0.0, 1.0);
+    q_c.b = q_t >= 66.0 ? 1.0 : (q_t <= 19.0 ? 0.0 : clamp(0.5432 * log(q_t - 10.0) - 1.1963, 0.0, 1.0));
+    q_c = aurea_srgb_to_linear(q_c);
+    return q_c / max(dot(q_c, vec3(0.2126, 0.7152, 0.0722)), 1e-3);
+}
+// Hue-preserving shoulder: values below q_k pass, the excess approaches q_k + q_room.
+vec3 pr_shoulder(vec3 q_c, float q_k, float q_room) {
+    float q_m = max(q_c.r, max(q_c.g, q_c.b));
+    if (q_m <= q_k) return q_c;
+    float q_n = q_k + q_room * (1.0 - exp(-(q_m - q_k) / max(q_room, 1e-4)));
+    vec3 q_o = q_c * (q_n / q_m);
+    // desaturate towards white as the light saturates (how film and sensors render hot cores)
+    float q_w = pr_sat((q_m - q_k) / (q_room * 4.0));
+    return mix(q_o, vec3(q_n), q_w * 0.6);
+}
+
 // ---- effect ----
+// v4: an organic burn front from domain-warped simplex noise with a ragged fibre edge; a blackbody ember line that
+// flickers, heat glow spilling into the burnt hole, a sooty char band with scattered sparks and heat browning
+// ahead of it. All widths are fractions of the layer's short side, so the look holds at any resolution.
+float bf_sz() { return min(aurea.layer.x, aurea.layer.y); }
 float bf_field(vec2 q_p) {
-    float q_sz = min(aurea.layer.x, aurea.layer.y);
-    vec2 q_d = (q_p - cc_lp(center)) / q_sz;
+    vec2 q_d = (q_p - cc_lp(center)) / bf_sz();
     float q_sd = randomSeed * 7.31;
-    float q_n = q_fbm(vec3(q_p / q_sz * 3.2, q_sd), 6, 0.55, 2.03);
-    float q_n2 = q_fbm(vec3(q_p / q_sz * 11.0, q_sd + 5.0), 3, 0.5, 2.0);
-    return length(q_d) * 1.15 + q_n * 0.42 + q_n2 * 0.05;
+    float q_n = pr_dwarp(vec3(q_p / bf_sz() * 1.8, q_sd), 0.12, 5);
+    float q_n2 = pr_sfbm(vec3(q_p / bf_sz() * 20.0, q_sd + 5.0), 3);
+    return length(q_d) * 1.05 + q_n * 0.26 + q_n2 * 0.018;
 }
 vec4 aurea_main(vec2 uv) {
     vec4 q_s = texture(aurea_source, uv);
     vec2 q_p = cc_lp(uv);
     float q_b = clamp(burn * 0.01, 0.0, 1.0);
-    float q_T = mix(-0.35, 1.35, q_b);
+    float q_T = mix(-0.25, 1.3, q_b);
     float q_v = bf_field(q_p) - q_T;
     float q_fw = max(fwidth(q_v), 1e-5);
     float q_cov = clamp(q_v / q_fw + 0.5, 0.0, 1.0);
-    if (q_cov <= 0.0) return vec4(0.0);
-    // char band, heat browning ahead of it, glowing embers on the very edge
-    float q_char = 1.0 - smoothstep(0.0, 0.028, q_v);
-    float q_heat = 1.0 - smoothstep(0.0, 0.16, q_v);
-    float q_flick = 0.75 + 0.25 * q_noise01(vec3(q_p * 0.05, aurea.time.x * 6.0));
-    float q_ember = exp(-q_v / 0.006) * q_flick;
+    float q_t = aurea.time.x;
+    vec2 q_u = q_p / bf_sz();
+    float q_fl = clamp(0.62 + 0.38 * pr_snoise(vec3(q_u * 9.0, q_t * 2.2 + randomSeed)), 0.0, 1.0);
+    // ember line (both sides of the front) and the glow it throws into the hole
+    float q_e = exp(-abs(q_v) / 0.0032);
+    float q_g = q_v < 0.0 ? exp(q_v / 0.009) : 0.0;
+    vec3 q_emit = pr_bb(mix(1300.0, 3300.0, q_e * q_fl)) * (q_e * 4.5 * q_fl);
+    vec3 q_spill = pr_bb(1600.0) * q_g * 1.1 * (0.5 + 0.5 * q_fl);
+    // film: heat browning ahead of the front, sooty char band, sparks in the char
+    float q_soot = pr_sfbm(vec3(q_u * 45.0, randomSeed), 2) * 0.5 + 0.5;
+    float q_wob = pr_sfbm(vec3(q_u * 6.0, randomSeed + 3.0), 3);
+    float q_char = 1.0 - smoothstep(0.004, 0.03 + 0.02 * q_soot, q_v);
+    float q_heat = 1.0 - smoothstep(0.0, 0.13 + 0.05 * q_wob, q_v);
     vec4 q_st = aurea_unpremultiply(q_s);
     vec3 q_c = q_st.rgb;
-    q_c = mix(q_c, q_c * vec3(0.78, 0.55, 0.32), q_heat * 0.75);
-    q_c = mix(q_c, vec3(0.035, 0.022, 0.012), q_char * 0.92);
-    q_c += vec3(4.0, 1.25, 0.25) * q_ember;
+    q_c = mix(q_c, q_c * vec3(0.82, 0.57, 0.33), q_heat * q_heat * 0.85);
+    q_c = mix(q_c, mix(vec3(0.06, 0.035, 0.02), vec3(0.012, 0.01, 0.009), q_soot), q_char * 0.96);
+    float q_cs = max(9.0 / aurea.layer.z, 6.0);
+    vec2 q_gc = floor(q_p / q_cs);
+    vec3 q_hs = q_hash3(vec3(q_gc, 13.0 + floor(q_t * 10.0)));
+    float q_sr = q_cs * (0.12 + 0.2 * q_hs.z);
+    float q_sd2 = length(q_p - (q_gc + 0.25 + 0.5 * q_hs.yz) * q_cs);
+    float q_spark = step(0.965, q_hs.x) * q_char * smoothstep(0.0, 0.008, q_v) * clamp((q_sr - q_sd2) * aurea.layer.z + 0.5, 0.0, 1.0);
+    q_c += pr_bb(2200.0) * q_spark * 3.0 * q_hs.y;
+    q_c += q_emit;
     float q_a = q_st.a * q_cov;
-    return vec4(q_c * q_a, q_a);
+    vec3 q_rgb = q_c * q_a + q_spill * q_st.a * (1.0 - q_cov);
+    float q_ga = clamp(dot(q_spill, vec3(0.3, 0.5, 0.2)), 0.0, 1.0) * q_st.a * (1.0 - q_cov);
+    return vec4(q_rgb, max(q_a, q_ga));
 }

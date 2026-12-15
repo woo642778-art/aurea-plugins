@@ -211,12 +211,14 @@ vec4 aurea_main(vec2 uv) {
     vec4 q_ref = q_warp(aurea_source, uv + aurea_px_to_uv(q_off));
     // reflection of the layer in the mirrored direction, Fresnel weighted (Reflection)
     vec3 q_rr = reflect(-q_v, q_n);
-    vec4 q_env = texture(aurea_source, uv + aurea_px_to_uv(q_rr.xy * q_w * 1.5));
+    vec4 q_envl = texture(aurea_source, uv + aurea_px_to_uv(q_rr.xy * q_w * 1.5));
+    // v4: the layer around the bead mixed with a studio environment, so the glue reads as a glossy solid
+    vec4 q_env = vec4(mix(aurea_unpremultiply(q_envl).rgb, pr_envr(q_rr, roughness * 0.006), 0.6), 1.0);
     float q_cos = max(q_n.z, 0.0);
     float q_fr = 0.04 + 0.96 * pow(1.0 - q_cos, 5.0);
     // body: transmitted light, absorbed with thickness and darkened where the surface is steep
-    vec3 q_body = q_ref.rgb * exp(-q_h / q_H * 0.18) * mix(0.45, 1.0, q_cos * q_cos);
-    float q_rf = clamp(q_fr * (0.4 + reflection * 0.012), 0.0, 1.0);
+    vec3 q_body = q_ref.rgb * exp(-q_h / q_H * 0.18) * mix(0.3, 1.0, q_cos * q_cos);
+    float q_rf = clamp(q_fr * (0.6 + reflection * 0.016) + reflection * 0.0012, 0.0, 1.0);
     vec3 q_lc; float q_li; vec3 q_l = cc_lightvec(q_p, q_lc, q_li);
     float q_nl = max(dot(q_n, q_l), 0.0);
     vec3 q_hv = normalize(q_l + q_v);
