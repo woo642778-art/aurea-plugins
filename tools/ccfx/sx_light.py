@@ -835,7 +835,7 @@ vec4 aurea_main(vec2 uv) {
         float q_sp = 0.0;
         for (int q_k = 0; q_k < 32; ++q_k) {
             if (float(q_k) >= q_nr) break;
-            float q_a0 = radians(raysRotate) + float(q_k) * 6.2831853 / q_nr;
+            float q_a0 = raysRotate + float(q_k) * 6.2831853 / q_nr;
             float q_da = abs(mod(q_ang - q_a0 + 3.14159265, 6.2831853) - 3.14159265);
             float q_wd = (q_u * 0.25 * q_B.y * raysThickness + q_aa) / max(q_dl, 1.0);
             q_sp += exp(-q_da * q_da / (q_wd * q_wd)) * (mod(float(q_k), 2.0) < 0.5 ? 1.0 : 0.55);
@@ -845,7 +845,7 @@ vec4 aurea_main(vec2 uv) {
     }
     // horizontal streak
     if (q_B.z > 0.0) {
-        float q_ra = radians(raysRotate);
+        float q_ra = raysRotate;
         vec2 q_sr = vec2(q_d.x * cos(q_ra) + q_d.y * sin(q_ra), -q_d.x * sin(q_ra) + q_d.y * cos(q_ra));
         float q_sw = q_u * 0.3 * raysThickness + q_aa * 0.5; float q_sl = q_u * 45.0 * q_B.w * raysLength;
         float q_st = exp(-abs(q_sr.y) / q_sw) * (exp(-abs(q_sr.x) / q_sl) + 0.35 * exp(-abs(q_sr.x) / (q_sl * 0.12)));
@@ -875,7 +875,7 @@ vec4 aurea_main(vec2 uv) {
             float q_ew = max(q_u * 0.12, q_aa);
             for (int q_c = 0; q_c < 3; ++q_c) {
                 float q_sc = 1.0 + (float(q_c) - 1.0) * 0.05 * q_D.z;
-                float q_sd = lf_ngon(q_gd, q_rk * q_sc, q_D.w, radians(raysRotate) + q_h.x * 0.5);
+                float q_sd = lf_ngon(q_gd, q_rk * q_sc, q_D.w, raysRotate + q_h.x * 0.5);
                 float q_fill = 1.0 - smoothstep(-q_ew, q_ew, q_sd);
                 float q_edge = exp(-q_sd * q_sd / (q_ew * q_ew * 2.0));
                 q_g[q_c] = q_ring ? q_edge * 0.8 + q_fill * 0.06 : q_fill * (0.3 + 0.7 * smoothstep(-q_rk, 0.0, q_sd)) + q_edge * 0.25;
