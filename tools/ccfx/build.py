@@ -44,6 +44,7 @@ SUITES = {
     "continuum": dict(
         modules=["cx_lights", "cx_film", "cx_blur", "cx_trans"],
         id_prefix="community.cxfx.", out="continuum", cat_prefix="CX ", bundle="cx-all.zip",
+        format=3.1, version="3.0.0",
         author="aurea-plugins (independent implementation)",
         notice_en=("Independent counterpart of the Boris FX Continuum filter \"{orig}\" for AUREA, written from "
                    "scratch. Not affiliated with or endorsed by Boris FX."),
