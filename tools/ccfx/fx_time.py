@@ -1,4 +1,4 @@
-"""CC Time (v2): motion-compensated time effects on top of AUREA's frame history.
+"""CC Time (v3: AE parameter parity): motion-compensated time effects on top of AUREA's frame history.
 
 AUREA gives a plugin one previous frame (`uses: ["history"]`, the previous result). Force Motion Blur and Wide
 Time estimate real motion from it: a coarse-to-fine Lucas-Kanade optical flow (pyramid 1/2, 1/4, 1/8, iterative
@@ -8,8 +8,8 @@ over the background, the rest follow their own motion). Force Motion Blur integr
 (32 jittered samples); Wide Time adds discrete echoes of the frames before and after, as the original does.
 Time Blend and Time Blend FX are feedback accumulators with transfer modes and a clear point.
 """
-from lib import F, I, E
-from cc_common import G, fx
+from lib import F, I, E, B, vis
+from cc_common import G, fx, mode_table
 
 HIST_NOTE = ("Uses AUREA frame history (uses: history), which holds the previous result. Motion is estimated "
              "between that frame and the current one, with the effect's own temporal kernel applied to the "
@@ -222,6 +222,8 @@ vec4 aurea_main(vec2 uv) {{
     return g, "tfs", "tdv"
 
 
+SA = "(overrideNativeShutter > 0.5 ? shutterAngle : 180.0)"
+
 FMB_FINAL = r"""
 vec4 aurea_main(vec2 uv) {
     vec4 q_cur = texture(aurea_source, uv);
@@ -231,16 +233,19 @@ vec4 aurea_main(vec2 uv) {
     if (length(q_vn) < 0.5 || q_s <= 0.0) return q_cur;
     float q_tol = 0.35 * length(q_vn) + 0.75;
     float q_j = q_jit0();
+    // Motion Blur Samples intermediate positions over the shutter (jittered per pixel so low counts dither)
+    int q_n = clamp(cc_i(motionBlurSamples), 2, 64);
     vec4 q_acc = vec4(0.0);
-    for (int q_i = 0; q_i < 32; ++q_i) {
-        float q_t = (float(q_i) + q_j) / 32.0 - 0.5;
+    for (int q_i = 0; q_i < 64; ++q_i) {
+        if (q_i >= q_n) break;
+        float q_t = (float(q_i) + q_j) / float(q_n) - 0.5;
         vec2 q_y = uv + aurea_px_to_uv(q_vn * q_t);
         vec2 q_vy = -texture(tfs, q_y).xy * q_s;
         q_acc += length(q_vy - q_vn) < q_tol ? texture(aurea_source, q_y) : texture(aurea_source, uv + aurea_px_to_uv(q_vx * q_t));
     }
-    return q_acc / 32.0;
+    return q_acc / float(q_n);
 }
-"""
+""".replace("shutterAngle", SA)
 
 WIDE_FINAL = r"""
 // Backward echoes come from the fed-back previous result (exact past frames, weights w^k, mean lag B / 2);
@@ -279,7 +284,7 @@ float tf_cur(sampler2D q_T, vec2 q_p, vec2 q_v) {
     for (int q_k = 0; q_k < 5; ++q_k) q_a += texture(q_T, q_p + aurea_px_to_uv(q_m * (float(q_k) / 4.0 - 0.5))).r;
     return q_a * 0.2;
 }
-"""
+""".replace("shutterAngle", SA)
 
 WT_CUR = r"""
 float tf_cur(sampler2D q_T, vec2 q_p, vec2 q_v) {
@@ -293,37 +298,58 @@ float tf_cur(sampler2D q_T, vec2 q_p, vec2 q_v) {
 }
 """
 
-TIME_BLEND = r"""
+TB_MODES = ["Blend", "Composite Over", "Composite Under", "Screen", "Add", "Soft Light", "Hard Light", "Lighten",
+            "Darken", "Multiply", "Difference", "Color", "Overlay", "Luminosity", "Blend Classic",
+            "Composite Over Classic", "Composite Under Classic"]
+NATIVE_MB = E("nativeMotionBlur", "Native Motion Blur", ["On", "Off"], 0)
+TIME_BLEND = mode_table("tb_mode", TB_MODES) + r"""
+// The output is the accumulation buffer: the fed-back previous result is the buffer of the last frame.
 vec4 aurea_main(vec2 uv) {
     vec4 q_cur = texture(aurea_source, uv);
+    if (PASTECOND) return q_cur;
     float q_dt = 1.0 / max(aurea.time.z, 1.0);
-    if (aurea.time.x <= CLEARCOND + 0.5 * q_dt) return q_cur;
-    float q_acc = clamp(accumulation * 0.01, 0.0, 1.0);
-    vec4 q_h = texture(aurea_history, uv);
-    vec4 q_hd = q_h * q_acc;
     int q_m = cc_i(transferMode);
-    vec4 q_r;
-    if (q_m == 0) q_r = mix(q_cur, q_h, q_acc);
-    else if (q_m == 1) q_r = vec4(q_cur.rgb + q_hd.rgb, clamp(q_cur.a + q_hd.a, 0.0, 1.0));
-    else if (q_m == 2) q_r = cc_compS(q_hd, q_cur, 3);
-    else if (q_m == 3) q_r = cc_compS(q_hd, q_cur, 8);
-    else if (q_m == 4) q_r = q_hd.a > 0.0 ? cc_compS(q_hd, q_cur, 7) : q_cur;
-    else if (q_m == 5) q_r = cc_compS(q_hd, q_cur, 9);
-    else q_r = q_cur + q_hd * (1.0 - q_cur.a);
-    return q_r;
+    vec4 q_h = texture(aurea_history, uv);
+    // Clear (held on, or the first frame) empties the buffer; with Blend, Clear To may load the current frame
+    if (clearBuffer > 0.5 || aurea.time.x <= 0.5 * q_dt)
+        q_h = (q_m == 0 && cc_i(clearTo) == 1) ? q_cur : vec4(0.0);
+    float q_acc = clamp(accumulation * 0.01, 0.0, 1.0);
+    vec4 q_hd = q_h * q_acc;
+    if (q_m == 0) return mix(q_cur, q_h, q_acc);
+    if (q_m == 1) return q_cur + q_hd * (1.0 - q_cur.a);
+    if (q_m == 2) return q_hd + q_cur * (1.0 - q_hd.a);
+    if (q_m >= 14) {
+        // Classic: the same operations on straight colour (the pre-premultiplied behaviour)
+        vec4 q_cs = aurea_unpremultiply(q_cur); vec4 q_hs = aurea_unpremultiply(q_h);
+        vec4 q_r;
+        if (q_m == 14) q_r = mix(q_cs, q_hs, q_acc);
+        else if (q_m == 15) { q_r.rgb = mix(q_hs.rgb, q_cs.rgb, q_cs.a); q_r.a = max(q_cs.a, q_hs.a * q_acc); }
+        else { q_r.rgb = mix(q_cs.rgb, q_hs.rgb, q_hs.a * q_acc); q_r.a = max(q_cs.a, q_hs.a * q_acc); }
+        return vec4(q_r.rgb * q_r.a, q_r.a);
+    }
+    // standard transfer modes: this frame over the faded buffer
+    return cc_aecomp(q_cur, q_hd, tb_mode(transferMode));
 }
 """
 
 
 def force_mb():
-    g, fs, nm = flow_graph("clamp(shutterAngle / 360.0, 0.0, 2.0) * 0.5", FMB_CUR)
+    g, fs, nm = flow_graph(f"clamp({SA} / 360.0, 0.0, 2.0) * 0.5", FMB_CUR)
     return fx("force-motion-blur", "CC Force Motion Blur", "Time",
               "Real motion blur from the movement between the previous and the current frame: coarse-to-fine "
               "Lucas-Kanade optical flow (3 levels, iterative warping), smoothed flow, tile-max velocity with a "
-              "reach-aware dilation, and a two-layer reconstruction over the shutter angle with 32 jittered "
-              "samples, so moving objects smear over a still background and the background stays sharp.",
-              [F("shutterAngle", "Shutter Angle", 180, 0, 720)], g.final(FMB_FINAL, [fs, nm]),
-              uses=["history"], notes=HIST_NOTE)
+              "reach-aware dilation, and a two-layer reconstruction over the shutter with Motion Blur Samples "
+              "jittered positions, so moving objects smear over a still background and the background stays sharp. "
+              "Without Override Native Shutter the standard 180 degree shutter is used.",
+              [I("motionBlurSamples", "Motion Blur Samples", 8, 2, 64),
+               B("overrideNativeShutter", "Override Native Shutter", True),
+               vis(F("shutterAngle", "Shutter Angle", 180, 0, 720), "overrideNativeShutter", True), NATIVE_MB],
+              g.final(FMB_FINAL, [fs, nm]), uses=["history"],
+              presets=[{"id": "film", "name": "Film 180", "set": {"motionBlurSamples": 16, "shutterAngle": 180}},
+                       {"id": "long", "name": "Long Exposure", "set": {"motionBlurSamples": 48, "shutterAngle": 540}},
+                       {"id": "crisp", "name": "Crisp 90", "set": {"motionBlurSamples": 12, "shutterAngle": 90}}],
+              notes=HIST_NOTE + " Native Motion Blur has no effect: AUREA plugins cannot reach nested comp motion "
+                                "blur; the native shutter is taken as 180 degrees.")
 
 
 def wide_time():
@@ -333,24 +359,36 @@ def wide_time():
               "previous result (exact frames, discrete ghost copies on fast motion, weights fading with age); "
               "following frames are the current frame moved along the optical flow (3-level Lucas-Kanade, matched "
               "to the echo kernel so the feedback loop stays stable).",
-              [I("forwardSteps", "Forward Steps", 3, 0, 32), I("backwardSteps", "Backward Steps", 3, 0, 32)],
-              g.final(WIDE_FINAL, [fs, nm]), uses=["history"], notes=HIST_NOTE)
+              [I("forwardSteps", "Forward Steps", 3, 0, 32), I("backwardSteps", "Backward Steps", 3, 0, 32), NATIVE_MB],
+              g.final(WIDE_FINAL, [fs, nm]), uses=["history"],
+              presets=[{"id": "trail", "name": "Trailing Echo", "set": {"forwardSteps": 0, "backwardSteps": 8}},
+                       {"id": "wide", "name": "Wide Smear", "set": {"forwardSteps": 6, "backwardSteps": 6}}],
+              notes=HIST_NOTE + " Native Motion Blur has no effect in AUREA.")
 
 
 def time_blend(fxv):
     g = G()
-    body = TIME_BLEND.replace("CLEARCOND", "clearAt" if fxv else "-1.0")
-    params = [E("transferMode", "Transfer Mode", ["Blend", "Add", "Screen", "Lighten", "Darken", "Difference",
-                                                  "Composite"], 0),
-              F("accumulation", "Accumulation", 90, 0, 100)]
+    body = TIME_BLEND.replace("PASTECOND", "cc_i(instance) == 1" if fxv else "false")
+    params = [B("clearBuffer", "Clear", False)]
     if fxv:
-        params.append(F("clearAt", "Clear At (sec)", 0, 0, 3600))
-    desc = ("Time Blend with a clear point: accumulation restarts at the chosen time." if fxv else
-            "Accumulates frames over time with a transfer mode (trails, light painting). The previous result is fed "
-            "back each frame, so trails build up and decay exponentially by Accumulation.")
+        params.append(E("instance", "Instance", ["Paste", "Copy"], 0))
+    params += [E("transferMode", "Transfer", TB_MODES, 0), F("accumulation", "Accumulation", 90, 0, 100),
+               vis(E("clearTo", "Clear To", ["Transparent", "Current Frame"], 0), "transferMode", 0)]
+    desc = ("Echo accumulator: every rendered frame is kept in a buffer that is composited with the next frame "
+            "(Blend, Composite Over / Under, eleven AE transfer modes and the Classic variants) and retained by "
+            "Accumulation, so animated layers leave fading trails. Clear empties the buffer while it is on (key it "
+            "on for one frame), to transparent or, with Blend, to the current frame.")
+    if fxv:
+        desc += " Instance Paste accumulates; Copy passes the frame through."
     return fx("time-blend-fx" if fxv else "time-blend", "CC Time Blend FX" if fxv else "CC Time Blend", "Time",
-              desc + " Blend modes act on sRGB values like AE.", params, g.final(body), uses=["history"],
-              notes="Uses AUREA frame history (uses: history): the previous result is fed back every frame.")
+              desc, params, g.final(body), uses=["history"],
+              presets=[{"id": "light-paint", "name": "Light Painting", "set": {"transferMode": 4, "accumulation": 97}},
+                       {"id": "ghost", "name": "Ghost Trail", "set": {"transferMode": 1, "accumulation": 85}},
+                       {"id": "screen", "name": "Screen Echo", "set": {"transferMode": 3, "accumulation": 92}}],
+              notes="Uses AUREA frame history (uses: history): the previous result of this instance is the buffer. "
+                    + ("AUREA instances cannot share a buffer, so a Copy instance does not feed a Paste instance; "
+                       "Paste alone works like Time Blend. " if fxv else "")
+                    + "Render sequentially, as in AE.")
 
 
 EFFECTS = [force_mb(), wide_time(), time_blend(False), time_blend(True)]

@@ -1,18 +1,18 @@
 {
-  "aureaPlugin": 3,
+  "aureaPlugin": 3.1,
   "id": "community.ccfx.mr-mercury",
-  "version": "2.0.0",
+  "version": "3.0.0",
   "author": "aurea-plugins (CC compatible, independent implementation)",
   "name": {
     "en": "CC Mr. Mercury",
     "pt-BR": "CC Mr. Mercury"
   },
   "description": {
-    "en": "Liquid-metal blobs that stream out of the producer area of the layer and take its colours: an analytic particle stream merged into a metaball field with exact gradients, reflecting the layer with Fresnel weighting and lit with the ambient, diffuse and specular controls. Culled per tile, anti-aliased surface. Independent re-implementation of the After Effects effect \"CC Mr. Mercury\" for AUREA. Not affiliated with or endorsed by Cycore Systems, Boris FX or Adobe.",
-    "pt-BR": "Liquid-metal blobs that stream out of the producer area of the layer and take its colours: an analytic particle stream merged into a metaball field with exact gradients, reflecting the layer with Fresnel weighting and lit with the ambient, diffuse and specular controls. Culled per tile, anti-aliased surface. Reimplementacao independente do efeito \"CC Mr. Mercury\" do After Effects para o AUREA. Sem vinculo com Cycore Systems, Boris FX ou Adobe."
+    "en": "Liquid-metal blobs streaming out of the producer area and taking the layer's colours: the analytic particle stream (all twelve animation systems) merged into a metaball field with exact gradients; the Influence Map shapes each blob's influence over its life. Lit by the Effect Light or the linked AE light with the CycoreFX shading controls, plus the layer reflected with Fresnel weighting scaled by Metal. Independent re-implementation of the After Effects effect \"CC Mr. Mercury\" for AUREA. Not affiliated with or endorsed by Cycore Systems, Boris FX or Adobe.",
+    "pt-BR": "Liquid-metal blobs streaming out of the producer area and taking the layer's colours: the analytic particle stream (all twelve animation systems) merged into a metaball field with exact gradients; the Influence Map shapes each blob's influence over its life. Lit by the Effect Light or the linked AE light with the CycoreFX shading controls, plus the layer reflected with Fresnel weighting scaled by Metal. Reimplementacao independente do efeito \"CC Mr. Mercury\" do After Effects para o AUREA. Sem vinculo com Cycore Systems, Boris FX ou Adobe."
   },
   "category": "CC Simulation",
-  "kind": "shader",
+  "kind": "shader3d",
   "params": [
     {
       "id": "radiusX",
@@ -52,7 +52,7 @@
       "type": "float",
       "label": "Velocity",
       "default": 1,
-      "min": 0,
+      "min": -20,
       "max": 20
     },
     {
@@ -61,7 +61,7 @@
       "label": "Birth Rate",
       "default": 1.5,
       "min": 0,
-      "max": 30
+      "max": 50
     },
     {
       "id": "longevity",
@@ -69,15 +69,8 @@
       "label": "Longevity (sec)",
       "default": 2,
       "min": 0.02,
-      "max": 20
-    },
-    {
-      "id": "gravity",
-      "type": "float",
-      "label": "Gravity",
-      "default": 0.5,
-      "min": -10,
-      "max": 10
+      "max": 30,
+      "animatable": false
     },
     {
       "id": "resistance",
@@ -88,24 +81,61 @@
       "max": 100
     },
     {
+      "id": "gravity",
+      "type": "float",
+      "label": "Gravity",
+      "default": 0.5,
+      "min": -10,
+      "max": 10
+    },
+    {
+      "id": "extra",
+      "type": "float",
+      "label": "Extra",
+      "default": 1,
+      "min": 0,
+      "max": 10
+    },
+    {
       "id": "animation",
       "type": "enum",
       "label": "Animation",
       "options": [
         "Explosive",
+        "Fractal Explosive",
+        "Twirl",
+        "Twirly",
+        "Vortex",
+        "Fire",
         "Direction",
-        "Cone",
-        "Jet"
+        "Direction Normalized",
+        "Bi-Directional",
+        "Bi-Directional Normalized",
+        "Jet",
+        "Jet Sideways"
       ],
-      "default": 0
+      "default": 6
     },
     {
       "id": "blobInfluence",
       "type": "float",
-      "label": "Influence Map",
+      "label": "Blob Influence",
       "default": 100,
       "min": 0,
       "max": 400
+    },
+    {
+      "id": "influenceMap",
+      "type": "enum",
+      "label": "Influence Map",
+      "options": [
+        "Blob out",
+        "Blob in",
+        "Blob in & out",
+        "Blob out sharp",
+        "Constant Blobs"
+      ],
+      "default": 0
     },
     {
       "id": "blobBirthSize",
@@ -124,12 +154,58 @@
       "max": 400
     },
     {
-      "id": "lightDirection",
-      "type": "angle",
-      "label": "Light Direction",
-      "default": -45,
-      "min": -360,
-      "max": 360
+      "id": "lightUsing",
+      "type": "enum",
+      "label": "Using",
+      "options": [
+        "Effect Light",
+        "AE Lights"
+      ],
+      "default": 0
+    },
+    {
+      "id": "lightLayer",
+      "type": "layer",
+      "label": "AE Light Layer",
+      "accept": [
+        "light"
+      ],
+      "visible_if": {
+        "param": "lightUsing",
+        "equals": 1
+      }
+    },
+    {
+      "id": "lightIntensity",
+      "type": "float",
+      "label": "Light Intensity",
+      "default": 100,
+      "min": 0,
+      "max": 200,
+      "visible_if": {
+        "param": "lightUsing",
+        "equals": 0
+      }
+    },
+    {
+      "id": "lightColor",
+      "type": "color",
+      "label": "Light Color",
+      "default": "#FFFFFF",
+      "visible_if": {
+        "param": "lightUsing",
+        "equals": 0
+      }
+    },
+    {
+      "id": "lightType",
+      "type": "enum",
+      "label": "Light Type",
+      "options": [
+        "Distant Light",
+        "Point Light"
+      ],
+      "default": 0
     },
     {
       "id": "lightHeight",
@@ -137,7 +213,36 @@
       "label": "Light Height",
       "default": 50,
       "min": -100,
-      "max": 100
+      "max": 100,
+      "visible_if": {
+        "param": "lightUsing",
+        "equals": 0
+      }
+    },
+    {
+      "id": "lightPosition",
+      "type": "point",
+      "label": "Light Position",
+      "default": [
+        0.25,
+        0.25
+      ],
+      "visible_if": {
+        "param": "lightType",
+        "equals": 1
+      }
+    },
+    {
+      "id": "lightDirection",
+      "type": "angle",
+      "label": "Light Direction",
+      "default": -45,
+      "min": -360,
+      "max": 360,
+      "visible_if": {
+        "param": "lightType",
+        "equals": 0
+      }
     },
     {
       "id": "ambient",
@@ -151,7 +256,7 @@
       "id": "diffuse",
       "type": "float",
       "label": "Diffuse",
-      "default": 80,
+      "default": 70,
       "min": 0,
       "max": 200
     },
@@ -164,14 +269,44 @@
       "max": 200
     },
     {
-      "id": "transferMode",
-      "type": "enum",
-      "label": "Transfer Mode",
-      "options": [
-        "Blobs Only",
-        "Composite"
-      ],
-      "default": 0
+      "id": "roughness",
+      "type": "float",
+      "label": "Roughness",
+      "default": 10,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "metal",
+      "type": "float",
+      "label": "Metal",
+      "default": 100,
+      "min": 0,
+      "max": 100
+    }
+  ],
+  "presets": [
+    {
+      "id": "drip",
+      "name": "Mercury Drip",
+      "set": {
+        "animation": 6,
+        "direction": 180,
+        "velocity": 0.3,
+        "gravity": 1.5,
+        "radiusX": 120,
+        "radiusY": 10
+      }
+    },
+    {
+      "id": "fountain",
+      "name": "Fountain",
+      "set": {
+        "animation": 6,
+        "velocity": 2.5,
+        "gravity": 2,
+        "extra": 2
+      }
     }
   ],
   "passes": [

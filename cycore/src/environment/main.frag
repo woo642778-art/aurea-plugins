@@ -393,45 +393,142 @@ vec3 cc_brdf(vec3 q_base, vec3 q_n, vec3 q_l, vec3 q_v, vec3 q_lc, float q_li,
     vec3 q_kd = (1.0 - q_F) * (1.0 - q_metal * 0.85);
     return q_base * q_amb + (q_kd * q_base * q_dif * q_nl + q_sp * q_spec * 0.25) * q_lc * q_li;
 }
+// ---- AE transfer modes (v3): q_b backdrop, q_s source, sRGB-encoded straight colour ----
+// 0 Normal 1 Darken 2 Multiply 3 Color Burn 4 Classic Color Burn 5 Linear Burn 6 Darker Color 7 Add 8 Lighten
+// 9 Screen 10 Color Dodge 11 Classic Color Dodge 12 Linear Dodge 13 Lighter Color 14 Overlay 15 Soft Light
+// 16 Hard Light 17 Linear Light 18 Vivid Light 19 Pin Light 20 Hard Mix 21 Difference 22 Classic Difference
+// 23 Exclusion 24 Subtract 25 Divide 26 Hue 27 Saturation 28 Color 29 Luminosity
+// 30 Stencil Alpha 31 Stencil Luma 32 Silhouette Alpha 33 Silhouette Luma 34 Alpha Add 35 Luminescent Premul
+float cc_burn1(float q_b, float q_s) { return q_b >= 1.0 ? 1.0 : (q_s <= 0.0 ? 0.0 : 1.0 - min(1.0, (1.0 - q_b) / q_s)); }
+float cc_dodge1(float q_b, float q_s) { return q_b <= 0.0 ? 0.0 : (q_s >= 1.0 ? 1.0 : min(1.0, q_b / (1.0 - q_s))); }
+float cc_soft1(float q_b, float q_s) {
+    return q_s < 0.5 ? 2.0 * q_b * q_s + q_b * q_b * (1.0 - 2.0 * q_s)
+                     : 2.0 * q_b * (1.0 - q_s) + sqrt(max(q_b, 0.0)) * (2.0 * q_s - 1.0);
+}
+float cc_sep1(float q_b, float q_s, int q_m) {
+    if (q_m == 1) return min(q_b, q_s);
+    if (q_m == 2) return q_b * q_s;
+    if (q_m == 3) return cc_burn1(q_b, q_s);
+    if (q_m == 4) return clamp(1.0 - (1.0 - q_b) / max(q_s, 1e-4), 0.0, 1.0);
+    if (q_m == 5) return max(q_b + q_s - 1.0, 0.0);
+    if (q_m == 7 || q_m == 12) return q_b + q_s;
+    if (q_m == 8) return max(q_b, q_s);
+    if (q_m == 9) return q_b + q_s - q_b * q_s;
+    if (q_m == 10) return cc_dodge1(q_b, q_s);
+    if (q_m == 11) return clamp(q_b / max(1.0 - q_s, 1e-4), 0.0, 1.0);
+    if (q_m == 14) return q_b < 0.5 ? 2.0 * q_b * q_s : 1.0 - 2.0 * (1.0 - q_b) * (1.0 - q_s);
+    if (q_m == 15) return cc_soft1(q_b, q_s);
+    if (q_m == 16) return q_s < 0.5 ? 2.0 * q_b * q_s : 1.0 - 2.0 * (1.0 - q_b) * (1.0 - q_s);
+    if (q_m == 17) return clamp(q_b + 2.0 * q_s - 1.0, 0.0, 1.0);
+    if (q_m == 18) return q_s < 0.5 ? cc_burn1(q_b, 2.0 * q_s) : cc_dodge1(q_b, 2.0 * q_s - 1.0);
+    if (q_m == 19) return q_s < 0.5 ? min(q_b, 2.0 * q_s) : max(q_b, 2.0 * q_s - 1.0);
+    if (q_m == 20) return q_b + q_s >= 1.0 ? 1.0 : 0.0;
+    if (q_m == 21 || q_m == 22) return abs(q_b - q_s);
+    if (q_m == 23) return q_b + q_s - 2.0 * q_b * q_s;
+    if (q_m == 24) return max(q_b - q_s, 0.0);
+    if (q_m == 25) return q_s <= 0.0 ? (q_b > 0.0 ? 1.0 : 0.0) : q_b / q_s;
+    return q_s;
+}
+float cc_l601(vec3 q_c) { return dot(q_c, vec3(0.3, 0.59, 0.11)); }
+vec3 cc_clipcol(vec3 q_c) {
+    float q_l = cc_l601(q_c); float q_n = min(min(q_c.r, q_c.g), q_c.b); float q_x = max(max(q_c.r, q_c.g), q_c.b);
+    if (q_n < 0.0) q_c = q_l + (q_c - q_l) * q_l / max(q_l - q_n, 1e-6);
+    if (q_x > 1.0) q_c = q_l + (q_c - q_l) * (1.0 - q_l) / max(q_x - q_l, 1e-6);
+    return q_c;
+}
+vec3 cc_setlum(vec3 q_c, float q_l) { return cc_clipcol(q_c + (q_l - cc_l601(q_c))); }
+float cc_sat3(vec3 q_c) { return max(max(q_c.r, q_c.g), q_c.b) - min(min(q_c.r, q_c.g), q_c.b); }
+vec3 cc_setsat(vec3 q_c, float q_s) {
+    float q_n = min(min(q_c.r, q_c.g), q_c.b); float q_x = max(max(q_c.r, q_c.g), q_c.b);
+    return q_x > q_n ? (q_c - q_n) * q_s / (q_x - q_n) : vec3(0.0);
+}
+vec3 cc_aemode(vec3 q_b, vec3 q_s, int q_m) {
+    if (q_m == 6) return cc_l601(q_s) < cc_l601(q_b) ? q_s : q_b;
+    if (q_m == 13) return cc_l601(q_s) > cc_l601(q_b) ? q_s : q_b;
+    if (q_m == 26) return cc_setlum(cc_setsat(q_s, cc_sat3(q_b)), cc_l601(q_b));
+    if (q_m == 27) return cc_setlum(cc_setsat(q_b, cc_sat3(q_s)), cc_l601(q_b));
+    if (q_m == 28) return cc_setlum(q_s, cc_l601(q_b));
+    if (q_m == 29) return cc_setlum(q_b, cc_l601(q_s));
+    vec3 q_bc = clamp(q_b, 0.0, 1.0); vec3 q_sc = clamp(q_s, 0.0, 1.0);
+    bool q_hdr = q_m == 0 || q_m == 7 || q_m == 12 || q_m == 8 || q_m == 1 || q_m == 2;
+    vec3 q_x = q_hdr ? q_b : q_bc; vec3 q_y = q_hdr ? q_s : q_sc;
+    return vec3(cc_sep1(q_x.r, q_y.r, q_m), cc_sep1(q_x.g, q_y.g, q_m), cc_sep1(q_x.b, q_y.b, q_m));
+}
+// Premultiplied linear top composited on premultiplied linear bottom with AE transfer mode q_m.
+vec4 cc_aecomp(vec4 q_top, vec4 q_bot, int q_m) {
+    if (q_m == 30) return q_bot * q_top.a;
+    if (q_m == 31) return q_bot * clamp(cc_l601(cc_enc(aurea_unpremultiply(q_top).rgb)), 0.0, 1.0) * q_top.a;
+    if (q_m == 32) return q_bot * (1.0 - q_top.a);
+    if (q_m == 33) return q_bot * (1.0 - clamp(cc_l601(cc_enc(aurea_unpremultiply(q_top).rgb)), 0.0, 1.0) * q_top.a);
+    if (q_m == 34) return vec4(q_top.rgb + q_bot.rgb, min(q_top.a + q_bot.a, 1.0));
+    if (q_m == 35) return vec4(q_top.rgb + q_bot.rgb * (1.0 - q_top.a), q_top.a + q_bot.a * (1.0 - q_top.a));
+    vec4 q_t = aurea_unpremultiply(q_top); vec4 q_b = aurea_unpremultiply(q_bot);
+    vec3 q_bl = cc_dec(cc_aemode(cc_enc(q_b.rgb), cc_enc(q_t.rgb), q_m));
+    vec3 q_mx = mix(q_t.rgb, q_bl, q_b.a);
+    return vec4(q_mx * q_t.a + q_b.rgb * q_b.a * (1.0 - q_t.a), q_t.a + q_b.a * (1.0 - q_t.a));
+}
 mat3 cc_rx(float q_a) { float q_c = cos(q_a); float q_s = sin(q_a); return mat3(1, 0, 0, 0, q_c, q_s, 0, -q_s, q_c); }
 mat3 cc_ry(float q_a) { float q_c = cos(q_a); float q_s = sin(q_a); return mat3(q_c, 0, -q_s, 0, 1, 0, q_s, 0, q_c); }
 mat3 cc_rz(float q_a) { float q_c = cos(q_a); float q_s = sin(q_a); return mat3(q_c, q_s, 0, -q_s, q_c, 0, 0, 0, 1); }
 
 // ---- effect ----
-vec2 en_map(vec3 q_d) {
-    float q_ho = horizontalOffset;
-    if (cc_i(mapping) == 0) {
-        float q_lon = atan(q_d.x, q_d.z) + q_ho;
+// AE world directions (x right, y down, z forward); Horizontal Pan turns the map around the vertical axis
+vec3 en_pan(vec3 q_d) { float q_cs = cos(horizontalPan); float q_sn = sin(horizontalPan);
+    return vec3(q_cs * q_d.x + q_sn * q_d.z, q_d.y, -q_sn * q_d.x + q_cs * q_d.z); }
+// returns the map uv; q_face is the cube face for the vertical cross (-1 otherwise)
+vec2 en_map(vec3 q_d0, out float q_face) {
+    vec3 q_d = en_pan(q_d0);
+    int q_m = cc_i(mapping);
+    q_face = -1.0;
+    if (q_m == 0) {
+        float q_lon = atan(q_d.x, q_d.z);
         float q_lat = asin(clamp(q_d.y, -1.0, 1.0));
         return vec2(fract(0.5 + q_lon / 6.2831853), 0.5 + q_lat / 3.14159265);
     }
-    // angular light probe: the centre looks forward (+z), the rim backwards
-    float q_cs = cos(q_ho); float q_sn = sin(q_ho);
-    vec3 q_r = vec3(q_cs * q_d.x + q_sn * q_d.z, q_d.y, -q_sn * q_d.x + q_cs * q_d.z);
-    float q_l = length(q_r.xy);
-    float q_rr = q_l > 1e-6 ? acos(clamp(q_r.z, -1.0, 1.0)) / 3.14159265 / q_l : 0.0;
-    return 0.5 + 0.5 * q_r.xy * q_rr;
-}
-vec2 en_wrap(vec2 q_d) { return cc_i(mapping) == 0 ? vec2(q_d.x - floor(q_d.x + 0.5), q_d.y) : q_d; }
-vec4 en_tex(vec2 q_ru, vec2 q_dx, vec2 q_dy) {
-    if (environment_connected) {
-        return cc_warpj(environment, q_ru, q_dx, q_dy);
+    if (q_m == 1) {
+        // angular light probe: the centre looks forward, the rim backwards
+        float q_l = length(q_d.xy);
+        float q_rr = q_l > 1e-6 ? acos(clamp(q_d.z, -1.0, 1.0)) / 3.14159265 / q_l : 0.0;
+        return 0.5 + 0.5 * q_d.xy * q_rr;
     }
-    return cc_warpj(aurea_source, q_ru, q_dx, q_dy);
+    // vertical cross (3 x 4): +Y top, -X +Z +X middle row, -Y, then -Z (upside down) at the bottom
+    vec3 q_s = vec3(q_d.x, -q_d.y, q_d.z);
+    vec3 q_a = abs(q_s);
+    vec2 q_f; vec2 q_cell;
+    if (q_a.z >= q_a.x && q_a.z >= q_a.y) {
+        if (q_s.z > 0.0) { q_f = vec2(q_s.x, -q_s.y) / q_a.z; q_cell = vec2(1.0, 1.0); q_face = 0.0; }
+        else { q_f = vec2(q_s.x, q_s.y) / q_a.z; q_cell = vec2(1.0, 3.0); q_face = 1.0; }
+    } else if (q_a.x >= q_a.y) {
+        if (q_s.x > 0.0) { q_f = vec2(-q_s.z, -q_s.y) / q_a.x; q_cell = vec2(2.0, 1.0); q_face = 2.0; }
+        else { q_f = vec2(q_s.z, -q_s.y) / q_a.x; q_cell = vec2(0.0, 1.0); q_face = 3.0; }
+    } else {
+        if (q_s.y > 0.0) { q_f = vec2(q_s.x, q_s.z) / q_a.y; q_cell = vec2(1.0, 0.0); q_face = 4.0; }
+        else { q_f = vec2(q_s.x, -q_s.z) / q_a.y; q_cell = vec2(1.0, 2.0); q_face = 5.0; }
+    }
+    vec2 q_in = clamp(q_f * 0.5 + 0.5, vec2(0.5 / 512.0), vec2(1.0 - 0.5 / 512.0));
+    return (q_cell + q_in) / vec2(3.0, 4.0);
+}
+vec4 en_tex(vec2 q_ru, vec2 q_dx, vec2 q_dy) {
+    bool q_filt = cc_i(mapping) != 0 || filterEnvironment > 0.5;
+    if (environment_connected) return q_filt ? cc_warpj(environment, q_ru, q_dx, q_dy) : texture(environment, q_ru);
+    return q_filt ? cc_warpj(aurea_source, q_ru, q_dx, q_dy) : texture(aurea_source, q_ru);
 }
 vec4 aurea_main(vec2 uv) {
     vec3 q_ro, q_rd;
     aurea_ray(uv, q_ro, q_rd);
-    vec2 q_m = en_map(q_rd);
+    float q_f0, q_fx, q_fy;
+    vec2 q_m = en_map(q_rd, q_f0);
     vec2 q_px = vec2(1.0) / vec2(textureSize(aurea_source, 0));
     vec3 q_ro2, q_rdx, q_rdy;
     aurea_ray(uv + vec2(q_px.x, 0.0), q_ro2, q_rdx);
     aurea_ray(uv + vec2(0.0, q_px.y), q_ro2, q_rdy);
-    vec2 q_dx = en_wrap(en_map(q_rdx) - q_m); vec2 q_dy = en_wrap(en_map(q_rdy) - q_m);
+    vec2 q_dx = en_map(q_rdx, q_fx) - q_m; vec2 q_dy = en_map(q_rdy, q_fy) - q_m;
+    if (cc_i(mapping) == 0) { q_dx.x -= floor(q_dx.x + 0.5); q_dy.x -= floor(q_dy.x + 0.5); }
+    // across a cube-face edge the neighbour lands elsewhere in the cross: fall back to a point footprint
+    if (q_fx != q_f0) q_dx = vec2(0.0);
+    if (q_fy != q_f0) q_dy = vec2(0.0);
     vec2 q_ru = aurea_uv_from_layer(q_m);
     vec2 q_rdx2 = aurea_uv_from_layer(q_m + q_dx) - q_ru; vec2 q_rdy2 = aurea_uv_from_layer(q_m + q_dy) - q_ru;
-    vec4 q_e = en_tex(q_ru, q_rdx2, q_rdy2);
-    if (useLayerAlpha > 0.5) return q_e;
-    vec4 q_s = aurea_unpremultiply(q_e);
+    vec4 q_s = aurea_unpremultiply(en_tex(q_ru, q_rdx2, q_rdy2));
     return vec4(q_s.rgb, 1.0);
 }

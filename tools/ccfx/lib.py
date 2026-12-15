@@ -44,6 +44,41 @@ def LI(pid, label):
     return {"id": pid, "type": "layerImage", "label": label}
 
 
+def LY(pid, label, accept=("any",)):
+    """shader3d linked layer (camera, null, light). Never animatable."""
+    return {"id": pid, "type": "layer", "label": label, "accept": list(accept)}
+
+
+def CV(pid, label):
+    return {"id": pid, "type": "curve", "label": label}
+
+
+def GR(pid, label):
+    return {"id": pid, "type": "gradient", "label": label}
+
+
+def vis(p, ctrl, equals):
+    """Format 3.1 visible_if: show p only while bool/enum `ctrl` equals `equals` (a supervised control)."""
+    p = dict(p)
+    p["visible_if"] = {"param": ctrl, "equals": equals}
+    return p
+
+
+def visall(params, ctrl, equals):
+    return [vis(p, ctrl, equals) for p in params]
+
+
+def static(p):
+    p = dict(p)
+    p["animatable"] = False
+    return p
+
+
+def param_slots(params, uses=()):
+    return sum(16 if p["type"] == "curve" else 32 if p["type"] == "gradient" else 0 if p["type"] == "layerImage"
+               else 1 for p in params) + (1 if "audio" in uses else 0)
+
+
 PROPERTY_OPTIONS = ["Red", "Green", "Blue", "Alpha", "Luminance", "Lightness", "Hue", "Saturation"]
 BLEND_OPTIONS = ["Normal", "Add", "Multiply", "Screen", "Overlay", "Soft Light", "Hard Light",
                  "Darken", "Lighten", "Difference", "Exclusion", "Subtract"]
@@ -202,6 +237,7 @@ def emulated_header(manifest, pass_index, inputs):
     macros = []
     funcs = []
     slot = 0
+    nlayer = 0
     for p in params:
         t = p["type"]
         pid = p["id"]
@@ -215,7 +251,8 @@ def emulated_header(manifest, pass_index, inputs):
             macros.append(f"#define {pid} (aurea.params[{slot}].xy)")
             slot += 1
         elif t == "layer":
-            macros.append(f"#define {pid} {slot}")
+            macros.append(f"#define {pid} {nlayer}")
+            nlayer += 1
             slot += 1
         elif t == "curve":
             funcs.append(f"float {pid}(float q_t) {{ return q_t * aurea.params[{slot}].x; }}")
@@ -239,6 +276,7 @@ def emulated_header(manifest, pass_index, inputs):
         lines.append("#define AUREA_HISTORY 1")
         binding += 1
     lines += macros
+    lines += funcs
     lines += [
         "const float AUREA_PI = 3.14159265358979;",
         "float aurea_srgb_to_linear(float x) { return x <= 0.04045 ? x / 12.92 : pow((x + 0.055) / 1.055, 2.4); }",
@@ -257,10 +295,31 @@ def emulated_header(manifest, pass_index, inputs):
     if kind == "shader3d":
         lines += [
             "#define AUREA_SCENE3D 1",
-            "vec2 aurea_comp_px(vec2 uv) { return uv * aurea.comp.xy; }",
-            "void aurea_ray(vec2 uv, out vec3 ro, out vec3 rd) { ro = aurea.camera.xyz; rd = normalize(vec3(uv - 0.5, 1.0)); }",
+            "vec2 aurea_comp_px(vec2 uv) { return (aurea.compFromLayer * vec4(aurea.region.xy + uv * aurea.region.zw, 0.0, 1.0)).xy; }",
             "vec3 aurea_camera_position() { return aurea.camera.xyz; }",
+            "vec3 aurea_camera_right() { return normalize(vec3(aurea.view[0][0], aurea.view[1][0], aurea.view[2][0])); }",
+            "vec3 aurea_camera_down() { return normalize(vec3(aurea.view[0][1], aurea.view[1][1], aurea.view[2][1])); }",
+            "vec3 aurea_camera_forward() { return normalize(vec3(aurea.view[0][2], aurea.view[1][2], aurea.view[2][2])); }",
+            "void aurea_ray(vec2 uv, out vec3 ro, out vec3 rd) { ro = aurea.camera.xyz; vec2 q_p = aurea_comp_px(uv) - aurea.comp.xy * 0.5;"
+            " rd = normalize(aurea_camera_right() * q_p.x + aurea_camera_down() * q_p.y + aurea_camera_forward() * aurea.lens.w); }",
+            "vec3 aurea_world_to_view(vec3 p) { return (aurea.view * vec4(p, 1.0)).xyz; }",
+            "vec3 aurea_world_to_comp(vec3 p) { vec4 q_h = aurea.compFromWorld * vec4(p, 1.0); return vec3(q_h.xy / q_h.w, q_h.w); }",
+            "bool aurea_layer_valid(int i) { return aurea.layerPos[i].w > 0.5; }",
+            "vec3 aurea_layer_position(int i) { return aurea.layerPos[i].xyz; }",
+            "mat4 aurea_layer_matrix(int i) { return aurea.layerWorld[i]; }",
+            "vec3 aurea_layer_axis(int i, int a) { return normalize(aurea.layerWorld[i][a].xyz); }",
+            "int aurea_layer_kind(int i) { return int(aurea.layerInfo[i].x); }",
+            "float aurea_layer_fov(int i) { return aurea.layerInfo[i].y; }",
         ]
+        if manifest.get("sceneDepth"):
+            lines += [
+                f"layout(binding = {binding}) uniform sampler2D aurea_depth_tex;",
+                "#define AUREA_DEPTH_VALID (aurea.lens.y > 0.0)",
+                "const float AUREA_DEPTH_SKY = 1e20;",
+                "float aurea_depth(vec2 uv) { return texture(aurea_depth_tex, uv).r; }",
+                "vec3 aurea_world_pos(vec2 uv) { vec3 q_o, q_d; aurea_ray(uv, q_o, q_d); return q_o + q_d * aurea_depth(uv); }",
+                "vec3 aurea_normal(vec2 uv) { return normalize(cross(dFdx(aurea_world_pos(uv)), dFdy(aurea_world_pos(uv)))); }",
+            ]
     return "\n".join(lines) + "\n"
 
 

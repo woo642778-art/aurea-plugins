@@ -393,56 +393,180 @@ vec3 cc_brdf(vec3 q_base, vec3 q_n, vec3 q_l, vec3 q_v, vec3 q_lc, float q_li,
     vec3 q_kd = (1.0 - q_F) * (1.0 - q_metal * 0.85);
     return q_base * q_amb + (q_kd * q_base * q_dif * q_nl + q_sp * q_spec * 0.25) * q_lc * q_li;
 }
+// ---- AE transfer modes (v3): q_b backdrop, q_s source, sRGB-encoded straight colour ----
+// 0 Normal 1 Darken 2 Multiply 3 Color Burn 4 Classic Color Burn 5 Linear Burn 6 Darker Color 7 Add 8 Lighten
+// 9 Screen 10 Color Dodge 11 Classic Color Dodge 12 Linear Dodge 13 Lighter Color 14 Overlay 15 Soft Light
+// 16 Hard Light 17 Linear Light 18 Vivid Light 19 Pin Light 20 Hard Mix 21 Difference 22 Classic Difference
+// 23 Exclusion 24 Subtract 25 Divide 26 Hue 27 Saturation 28 Color 29 Luminosity
+// 30 Stencil Alpha 31 Stencil Luma 32 Silhouette Alpha 33 Silhouette Luma 34 Alpha Add 35 Luminescent Premul
+float cc_burn1(float q_b, float q_s) { return q_b >= 1.0 ? 1.0 : (q_s <= 0.0 ? 0.0 : 1.0 - min(1.0, (1.0 - q_b) / q_s)); }
+float cc_dodge1(float q_b, float q_s) { return q_b <= 0.0 ? 0.0 : (q_s >= 1.0 ? 1.0 : min(1.0, q_b / (1.0 - q_s))); }
+float cc_soft1(float q_b, float q_s) {
+    return q_s < 0.5 ? 2.0 * q_b * q_s + q_b * q_b * (1.0 - 2.0 * q_s)
+                     : 2.0 * q_b * (1.0 - q_s) + sqrt(max(q_b, 0.0)) * (2.0 * q_s - 1.0);
+}
+float cc_sep1(float q_b, float q_s, int q_m) {
+    if (q_m == 1) return min(q_b, q_s);
+    if (q_m == 2) return q_b * q_s;
+    if (q_m == 3) return cc_burn1(q_b, q_s);
+    if (q_m == 4) return clamp(1.0 - (1.0 - q_b) / max(q_s, 1e-4), 0.0, 1.0);
+    if (q_m == 5) return max(q_b + q_s - 1.0, 0.0);
+    if (q_m == 7 || q_m == 12) return q_b + q_s;
+    if (q_m == 8) return max(q_b, q_s);
+    if (q_m == 9) return q_b + q_s - q_b * q_s;
+    if (q_m == 10) return cc_dodge1(q_b, q_s);
+    if (q_m == 11) return clamp(q_b / max(1.0 - q_s, 1e-4), 0.0, 1.0);
+    if (q_m == 14) return q_b < 0.5 ? 2.0 * q_b * q_s : 1.0 - 2.0 * (1.0 - q_b) * (1.0 - q_s);
+    if (q_m == 15) return cc_soft1(q_b, q_s);
+    if (q_m == 16) return q_s < 0.5 ? 2.0 * q_b * q_s : 1.0 - 2.0 * (1.0 - q_b) * (1.0 - q_s);
+    if (q_m == 17) return clamp(q_b + 2.0 * q_s - 1.0, 0.0, 1.0);
+    if (q_m == 18) return q_s < 0.5 ? cc_burn1(q_b, 2.0 * q_s) : cc_dodge1(q_b, 2.0 * q_s - 1.0);
+    if (q_m == 19) return q_s < 0.5 ? min(q_b, 2.0 * q_s) : max(q_b, 2.0 * q_s - 1.0);
+    if (q_m == 20) return q_b + q_s >= 1.0 ? 1.0 : 0.0;
+    if (q_m == 21 || q_m == 22) return abs(q_b - q_s);
+    if (q_m == 23) return q_b + q_s - 2.0 * q_b * q_s;
+    if (q_m == 24) return max(q_b - q_s, 0.0);
+    if (q_m == 25) return q_s <= 0.0 ? (q_b > 0.0 ? 1.0 : 0.0) : q_b / q_s;
+    return q_s;
+}
+float cc_l601(vec3 q_c) { return dot(q_c, vec3(0.3, 0.59, 0.11)); }
+vec3 cc_clipcol(vec3 q_c) {
+    float q_l = cc_l601(q_c); float q_n = min(min(q_c.r, q_c.g), q_c.b); float q_x = max(max(q_c.r, q_c.g), q_c.b);
+    if (q_n < 0.0) q_c = q_l + (q_c - q_l) * q_l / max(q_l - q_n, 1e-6);
+    if (q_x > 1.0) q_c = q_l + (q_c - q_l) * (1.0 - q_l) / max(q_x - q_l, 1e-6);
+    return q_c;
+}
+vec3 cc_setlum(vec3 q_c, float q_l) { return cc_clipcol(q_c + (q_l - cc_l601(q_c))); }
+float cc_sat3(vec3 q_c) { return max(max(q_c.r, q_c.g), q_c.b) - min(min(q_c.r, q_c.g), q_c.b); }
+vec3 cc_setsat(vec3 q_c, float q_s) {
+    float q_n = min(min(q_c.r, q_c.g), q_c.b); float q_x = max(max(q_c.r, q_c.g), q_c.b);
+    return q_x > q_n ? (q_c - q_n) * q_s / (q_x - q_n) : vec3(0.0);
+}
+vec3 cc_aemode(vec3 q_b, vec3 q_s, int q_m) {
+    if (q_m == 6) return cc_l601(q_s) < cc_l601(q_b) ? q_s : q_b;
+    if (q_m == 13) return cc_l601(q_s) > cc_l601(q_b) ? q_s : q_b;
+    if (q_m == 26) return cc_setlum(cc_setsat(q_s, cc_sat3(q_b)), cc_l601(q_b));
+    if (q_m == 27) return cc_setlum(cc_setsat(q_b, cc_sat3(q_s)), cc_l601(q_b));
+    if (q_m == 28) return cc_setlum(q_s, cc_l601(q_b));
+    if (q_m == 29) return cc_setlum(q_b, cc_l601(q_s));
+    vec3 q_bc = clamp(q_b, 0.0, 1.0); vec3 q_sc = clamp(q_s, 0.0, 1.0);
+    bool q_hdr = q_m == 0 || q_m == 7 || q_m == 12 || q_m == 8 || q_m == 1 || q_m == 2;
+    vec3 q_x = q_hdr ? q_b : q_bc; vec3 q_y = q_hdr ? q_s : q_sc;
+    return vec3(cc_sep1(q_x.r, q_y.r, q_m), cc_sep1(q_x.g, q_y.g, q_m), cc_sep1(q_x.b, q_y.b, q_m));
+}
+// Premultiplied linear top composited on premultiplied linear bottom with AE transfer mode q_m.
+vec4 cc_aecomp(vec4 q_top, vec4 q_bot, int q_m) {
+    if (q_m == 30) return q_bot * q_top.a;
+    if (q_m == 31) return q_bot * clamp(cc_l601(cc_enc(aurea_unpremultiply(q_top).rgb)), 0.0, 1.0) * q_top.a;
+    if (q_m == 32) return q_bot * (1.0 - q_top.a);
+    if (q_m == 33) return q_bot * (1.0 - clamp(cc_l601(cc_enc(aurea_unpremultiply(q_top).rgb)), 0.0, 1.0) * q_top.a);
+    if (q_m == 34) return vec4(q_top.rgb + q_bot.rgb, min(q_top.a + q_bot.a, 1.0));
+    if (q_m == 35) return vec4(q_top.rgb + q_bot.rgb * (1.0 - q_top.a), q_top.a + q_bot.a * (1.0 - q_top.a));
+    vec4 q_t = aurea_unpremultiply(q_top); vec4 q_b = aurea_unpremultiply(q_bot);
+    vec3 q_bl = cc_dec(cc_aemode(cc_enc(q_b.rgb), cc_enc(q_t.rgb), q_m));
+    vec3 q_mx = mix(q_t.rgb, q_bl, q_b.a);
+    return vec4(q_mx * q_t.a + q_b.rgb * q_b.a * (1.0 - q_t.a), q_t.a + q_b.a * (1.0 - q_t.a));
+}
 mat3 cc_rx(float q_a) { float q_c = cos(q_a); float q_s = sin(q_a); return mat3(1, 0, 0, 0, q_c, q_s, 0, -q_s, q_c); }
 mat3 cc_ry(float q_a) { float q_c = cos(q_a); float q_s = sin(q_a); return mat3(q_c, 0, -q_s, 0, 1, 0, q_s, 0, q_c); }
 mat3 cc_rz(float q_a) { float q_c = cos(q_a); float q_s = sin(q_a); return mat3(q_c, q_s, 0, -q_s, q_c, 0, 0, 0, 1); }
 
 // ---- effect ----
+// perspective volume shared by Rainfall and Snowfall: a camera looking at the horizon (layer centre), depth
+// slices from near to Scene Depth holding drops in proportion to their frustum area (uniform world density)
+float vo_f() { return aurea.layer.x * 0.8; }
+float vo_zn() { return vo_f() * 0.25; }
+float vo_zf() { return max(sceneDepth * aurea.layer.x / 1920.0, vo_zn() * 1.5); }
+float vo_z(int q_k, int q_K) { return mix(vo_zn(), vo_zf(), (float(q_k) + 0.5) / float(q_K)); }
+float vo_ground(float q_z) {
+    float q_gl = clamp(groundLevel * 0.01, 0.0, 1.0);
+    float q_Hg = (1.0 - q_gl) * aurea.layer.y * 0.5 * vo_zf() / vo_f();
+    return aurea.layer.y * 0.5 + q_Hg * vo_f() / q_z;
+}
+vec4 vo_finish(vec4 q_src, vec4 q_front, vec4 q_back) {
+    if (compositeWithOriginal < 0.5) return q_front + q_back * (1.0 - q_front.a);
+    if (cc_i(transferMode) == 1) {
+        vec4 q_dr = q_front + q_back * (1.0 - q_src.a) * (1.0 - q_front.a);
+        return vec4(max(q_src.rgb, q_dr.rgb), max(q_src.a, q_dr.a));
+    }
+    vec4 q_mid = q_src + q_back * (1.0 - q_src.a);
+    return q_front + q_mid * (1.0 - q_front.a);
+}
+
 vec4 aurea_main(vec2 uv) {
     vec4 q_src = texture(aurea_source, uv);
     vec2 q_p = cc_lp(uv);
     float q_s = aurea.layer.x / 1920.0;
     float q_pw = 1.0 / aurea.layer.z;
     const int q_K = 12;
-    float q_f = 1000.0 * q_s;
-    float q_area = aurea.layer.x * aurea.layer.y;
-    vec4 q_acc = vec4(0.0);
+    float q_f = vo_f();
+    float q_ze = mix(vo_zn(), vo_zf(), clamp(embedDepth * 0.01, 0.0, 1.0));
+    vec2 q_off = cc_lp(offset) - aurea.layer.xy * 0.5;
     float q_t = aurea.time.x;
+    float q_sum = 0.0;
+    for (int q_k = 0; q_k < q_K; ++q_k) { float q_z = vo_z(q_k, q_K); q_sum += q_z * q_z; }
+    float q_area = aurea.layer.x * aurea.layer.y;
+    vec4 q_front = vec4(0.0); vec4 q_back = vec4(0.0);
     for (int q_k = q_K - 1; q_k >= 0; --q_k) {
-        float q_z = (float(q_k) + 0.5) / float(q_K) * max(sceneDepth, 1.0) * q_s;
-        float q_ps = q_f / (q_f + q_z);
-        float q_n = max(flakes, 0.0) / float(q_K);
-        float q_cs = sqrt(q_area / max(q_n, 1.0)) * mix(1.0, 0.55, q_ps) * max(spread, 0.1);
-        float q_sv = 1.0 + (q_hash3(vec3(float(q_k), 7.0, 3.0)).x - 0.5) * variationSpeed * 0.02;
-        vec2 q_vel = vec2(wind, speed * q_sv) * q_s * q_ps;
-        vec2 q_q = q_p - q_vel * q_t;
+        float q_z = vo_z(q_k, q_K);
+        float q_ps = q_f / q_z;
+        float q_n = max(flakes, 0.0) * q_z * q_z / q_sum;
+        if (q_n < 0.5) continue;
+        float q_cs = sqrt(q_area / q_n);
+        vec3 q_hk = q_hash3(vec3(float(q_k), 7.0 + randomSeed, 3.0));
+        float q_sv = 1.0 + (q_hk.x - 0.5) * 2.0 * variationSpeed * 0.01;
+        float q_wv = wind * (1.0 + (q_hk.y - 0.5) * 2.0 * variationWind * 0.01);
+        float q_sa = (q_hk.z - 0.5) * 2.0 * spread * 0.017453;
+        vec2 q_vel = vec2(q_wv, speed * q_sv) * q_s * q_ps;
+        q_vel = vec2(cos(q_sa) * q_vel.x - sin(q_sa) * q_vel.y, sin(q_sa) * q_vel.x + cos(q_sa) * q_vel.y);
+        vec2 q_q = q_p - q_off * q_ps - q_vel * q_t;
         vec2 q_base = floor(q_q / q_cs);
-        // depth of field: the nearest and farthest layers are soft
         float q_dof = 1.0 + 3.0 * pow(abs(float(q_k) / float(q_K - 1) - 0.35) / 0.65, 2.0);
+        float q_gy = vo_ground(q_z);
+        float q_gcov = clamp((q_gy - q_p.y) / q_pw + 0.5, 0.0, 1.0);
+        if (q_gcov <= 0.0) continue;
+        float q_wa = wiggleAmount * 6.0 * q_s * q_ps;
+        int q_rx = int(min(ceil(q_wa * 1.5 / q_cs), 2.0));
+        vec4 q_acc = vec4(0.0);
         for (int q_j = -1; q_j <= 1; ++q_j) {
-            for (int q_i = -1; q_i <= 1; ++q_i) {
+            for (int q_i = -2; q_i <= 2; ++q_i) {
+                if (abs(q_i) > max(q_rx, 1)) continue;
                 vec2 q_cell = q_base + vec2(q_i, q_j);
-                vec3 q_h = q_hash3(vec3(q_cell, 57.0 + float(q_k) * 11.0));
-                vec3 q_h2 = q_hash3(vec3(q_cell, 101.0 + float(q_k) * 5.0));
+                vec3 q_h = q_hash3(vec3(q_cell, 57.0 + float(q_k) * 11.0 + randomSeed * 3.1));
+                vec3 q_h2 = q_hash3(vec3(q_cell, 101.0 + float(q_k) * 5.0 + randomSeed * 1.7));
                 vec2 q_c = (q_cell + q_h.xy) * q_cs;
-                q_c.x += wiggleAmount * 6.0 * q_s * q_ps * sin(6.2831853 * (wiggleFrequency * q_t + q_h2.y));
-                float q_r = max(size, 0.1) * q_s * q_ps * (1.0 + (q_h.z - 0.5) * variationSize * 0.02);
+                float q_amp = q_wa * (1.0 + (q_h2.x - 0.5) * 2.0 * variationAmount * 0.01);
+                float q_fq = wiggleFrequency * (1.0 + (q_h2.z - 0.5) * 2.0 * variationFrequency * 0.01);
+                float q_ph = q_fq * q_t + q_h2.y;
+                q_c.x += q_amp * (stochasticWiggle > 0.5 ? q_noise(vec3(q_ph * 1.7, q_h.z * 37.0, 3.0)) * 1.4 : sin(6.2831853 * q_ph));
+                float q_r = max(size, 0.1) * q_s * q_ps * (1.0 + (q_h.z - 0.5) * 2.0 * variationSize * 0.01);
+                // flat flakes tumble: an ellipse whose minor axis follows the flake's tilt
+                float q_tum = 6.2831853 * (q_h2.y + q_t * (0.2 + 0.4 * q_h.x));
+                float q_asp = mix(1.0, max(abs(cos(q_tum)), 0.08), clamp(flakeFlatness * 0.01, 0.0, 1.0));
+                float q_ro = 6.2831853 * q_h.x;
+                vec2 q_dd = q_q - q_c;
+                vec2 q_e = vec2(cos(q_ro) * q_dd.x + sin(q_ro) * q_dd.y, (-sin(q_ro) * q_dd.x + cos(q_ro) * q_dd.y) / q_asp);
+                float q_d = length(q_e);
                 float q_soft = max(q_pw, q_r * 0.35 * q_dof);
-                float q_d = length(q_q - q_c);
                 float q_cov = q_r > 0.0 ? clamp((q_r - q_d) / q_soft + 0.5, 0.0, 1.0) : 0.0;
-                q_cov *= min(q_r * q_r / (q_soft * q_soft * 0.25 + 1e-6), 1.0) * 0.5 + 0.5 * min(q_r / q_soft, 1.0);
+                q_cov *= min(q_r / q_soft, 1.0) * q_asp;
                 if (q_cov <= 0.0) continue;
                 vec3 q_col = color.rgb;
-                if (backgroundIllumination > 0.0) {
-                    vec3 q_bgc = aurea_unpremultiply(texture(aurea_source, uv)).rgb;
-                    q_col = mix(q_col, q_col * (0.3 + 1.4 * cc_lum(q_bgc)), clamp(backgroundIllumination * 0.01, 0.0, 1.0));
+                if (influence > 0.0) {
+                    vec2 q_sw = vec2(spreadWidth, spreadHeight) * q_s * 2.0;
+                    vec2 q_cp = q_p - q_dd;
+                    vec3 q_bi = 0.25 * (aurea_unpremultiply(texture(aurea_source, cc_pu(q_cp + vec2(q_sw.x, 0.0)))).rgb
+                                      + aurea_unpremultiply(texture(aurea_source, cc_pu(q_cp - vec2(q_sw.x, 0.0)))).rgb
+                                      + aurea_unpremultiply(texture(aurea_source, cc_pu(q_cp + vec2(0.0, q_sw.y)))).rgb
+                                      + aurea_unpremultiply(texture(aurea_source, cc_pu(q_cp - vec2(0.0, q_sw.y)))).rgb);
+                    q_col = mix(q_col, q_col * (0.25 + 1.5 * q_bi), clamp(influence * 0.01, 0.0, 1.0));
                 }
-                float q_al = clamp(q_cov * opacity * 0.01 * mix(0.5, 1.0, q_ps), 0.0, 1.0);
+                float q_al = clamp(q_cov * opacity * 0.01 * mix(0.5, 1.0, clamp(q_ps, 0.0, 1.0)), 0.0, 1.0);
                 q_acc = vec4(q_col * q_al, q_al) + q_acc * (1.0 - q_al);
             }
         }
+        q_acc *= q_gcov;
+        if (q_z < q_ze) q_front = q_acc + q_front * (1.0 - q_acc.a); else q_back = q_acc + q_back * (1.0 - q_acc.a);
     }
-    vec4 q_bg = compositeWithOriginal > 0.5 ? q_src : vec4(0.0);
-    if (cc_i(transferMode) == 0) return vec4(max(q_bg.rgb, q_acc.rgb), max(q_bg.a, q_acc.a));
-    return q_acc + q_bg * (1.0 - q_acc.a);
+    return vo_finish(q_src, q_front, q_back);
 }

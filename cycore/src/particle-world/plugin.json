@@ -1,75 +1,101 @@
 {
-  "aureaPlugin": 3,
+  "aureaPlugin": 3.1,
   "id": "community.ccfx.particle-world",
-  "version": "2.0.0",
+  "version": "3.0.0",
   "author": "aurea-plugins (CC compatible, independent implementation)",
   "name": {
     "en": "CC Particle World",
     "pt-BR": "CC Particle World"
   },
   "description": {
-    "en": "3D particle system seen through its own camera (rotation, field of view, distance): exact closed-form trajectories in 3D, perspective sizes, anti-aliased shapes and weighted order-independent transparency, so overlapping particles blend correctly without sorting. Independent re-implementation of the After Effects effect \"CC Particle World\" for AUREA. Not affiliated with or endorsed by Cycore Systems, Boris FX or Adobe.",
-    "pt-BR": "3D particle system seen through its own camera (rotation, field of view, distance): exact closed-form trajectories in 3D, perspective sizes, anti-aliased shapes and weighted order-independent transparency, so overlapping particles blend correctly without sorting. Reimplementacao independente do efeito \"CC Particle World\" do After Effects para o AUREA. Sem vinculo com Cycore Systems, Boris FX ou Adobe."
+    "en": "3D particle system with Particle World's controls and Options settings: eleven animation systems along settable gravity and direction axes, twenty-two particle types (including textured squares and discs from the Texture Layer with Scatter, aligned to their motion), custom colour and opacity maps, volume shade, depth cue (fade or fog), a floor (Ice, Glue or Bounce trains solved exactly), render above / under the floor, reflected or projected on it, and Delay Particle Release. Seen through its own orbit camera (Distance, Rotation, FOV with dolly-zoom) or the linked AE camera, optionally occluded by the scene depth. Weighted order-independent transparency; Grid shows the floor, horizon and producer. Independent re-implementation of the After Effects effect \"CC Particle World\" for AUREA. Not affiliated with or endorsed by Cycore Systems, Boris FX or Adobe.",
+    "pt-BR": "3D particle system with Particle World's controls and Options settings: eleven animation systems along settable gravity and direction axes, twenty-two particle types (including textured squares and discs from the Texture Layer with Scatter, aligned to their motion), custom colour and opacity maps, volume shade, depth cue (fade or fog), a floor (Ice, Glue or Bounce trains solved exactly), render above / under the floor, reflected or projected on it, and Delay Particle Release. Seen through its own orbit camera (Distance, Rotation, FOV with dolly-zoom) or the linked AE camera, optionally occluded by the scene depth. Weighted order-independent transparency; Grid shows the floor, horizon and producer. Reimplementacao independente do efeito \"CC Particle World\" do After Effects para o AUREA. Sem vinculo com Cycore Systems, Boris FX ou Adobe."
   },
   "category": "CC Simulation",
-  "kind": "shader",
+  "kind": "shader3d",
   "params": [
+    {
+      "id": "grid",
+      "type": "enum",
+      "label": "Grid",
+      "options": [
+        "Off",
+        "On"
+      ],
+      "default": 0
+    },
+    {
+      "id": "floorLevel",
+      "type": "float",
+      "label": "Floor",
+      "default": 0.5,
+      "min": -10,
+      "max": 10
+    },
     {
       "id": "birthRate",
       "type": "float",
       "label": "Birth Rate",
-      "default": 2,
+      "default": 0.5,
       "min": 0,
-      "max": 30
+      "max": 50
     },
     {
       "id": "longevity",
       "type": "float",
       "label": "Longevity (sec)",
-      "default": 1.5,
+      "default": 1,
       "min": 0.02,
-      "max": 20
+      "max": 30,
+      "animatable": false
     },
     {
-      "id": "producerPosition",
-      "type": "point",
-      "label": "Position",
-      "default": [
-        0.5,
-        0.5
-      ]
+      "id": "producerX",
+      "type": "float",
+      "label": "Position X",
+      "default": 0,
+      "min": -10,
+      "max": 10
+    },
+    {
+      "id": "producerY",
+      "type": "float",
+      "label": "Position Y",
+      "default": 0,
+      "min": -10,
+      "max": 10
     },
     {
       "id": "producerZ",
       "type": "float",
       "label": "Position Z",
       "default": 0,
-      "min": -5000,
-      "max": 5000
+      "min": -10,
+      "max": 10
     },
     {
-      "id": "producerRadiusX",
+      "id": "radiusX",
       "type": "float",
       "label": "Radius X",
-      "default": 10,
+      "default": 0.025,
       "min": 0,
-      "max": 2000
+      "max": 10
     },
     {
-      "id": "producerRadiusY",
+      "id": "radiusY",
       "type": "float",
       "label": "Radius Y",
-      "default": 10,
+      "default": 0.025,
       "min": 0,
-      "max": 2000
+      "max": 10
     },
     {
-      "id": "producerRadiusZ",
+      "id": "radiusZ",
       "type": "float",
       "label": "Radius Z",
-      "default": 10,
+      "default": 0.025,
       "min": 0,
-      "max": 2000
+      "max": 10
     },
     {
       "id": "animation",
@@ -77,12 +103,16 @@
       "label": "Animation",
       "options": [
         "Explosive",
-        "Direction",
-        "Cone",
+        "Direction Axis",
+        "Cone Axis",
+        "Viscouse",
         "Twirl",
+        "Twirly",
         "Vortex",
+        "Fire",
         "Jet Sideways",
-        "Fire"
+        "Fractal Omni",
+        "Fractal Uni"
       ],
       "default": 0
     },
@@ -90,9 +120,17 @@
       "id": "velocity",
       "type": "float",
       "label": "Velocity",
-      "default": 0.6,
-      "min": 0,
+      "default": 1,
+      "min": -20,
       "max": 20
+    },
+    {
+      "id": "inheritVelocity",
+      "type": "float",
+      "label": "Inherit Velocity %",
+      "default": 0,
+      "min": -100,
+      "max": 100
     },
     {
       "id": "gravity",
@@ -111,20 +149,20 @@
       "max": 100
     },
     {
-      "id": "direction",
-      "type": "angle",
-      "label": "Direction",
-      "default": 0,
-      "min": -360,
-      "max": 360
-    },
-    {
-      "id": "extraRandom",
+      "id": "extra",
       "type": "float",
       "label": "Extra",
-      "default": 50,
+      "default": 0.5,
       "min": 0,
-      "max": 100
+      "max": 10
+    },
+    {
+      "id": "extraAngle",
+      "type": "angle",
+      "label": "Extra Angle",
+      "default": 0,
+      "min": -3600,
+      "max": 3600
     },
     {
       "id": "particleType",
@@ -132,35 +170,97 @@
       "label": "Particle Type",
       "options": [
         "Line",
+        "Star",
         "Shaded Sphere",
         "Faded Sphere",
-        "Star",
+        "Darkened & Faded Sphere",
         "Bubble",
-        "Square"
+        "Motion Polygon",
+        "Motion Square",
+        "TriPolygon",
+        "QuadPolygon",
+        "Textured TriPolygon",
+        "Textured QuadPolygon",
+        "Tetrahedron",
+        "Cube",
+        "Lens Convex",
+        "Lens Concave",
+        "Lens Fade",
+        "Lens Darken Fade",
+        "Lens Bubble",
+        "Textured Square",
+        "Textured Disc",
+        "Textured Faded Disc"
       ],
-      "default": 2
+      "default": 0
+    },
+    {
+      "id": "textureLayer",
+      "type": "layerImage",
+      "label": "Texture Layer"
+    },
+    {
+      "id": "scatter",
+      "type": "float",
+      "label": "Scatter",
+      "default": 0,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "textureTime",
+      "type": "enum",
+      "label": "Texture Time",
+      "options": [
+        "Birth",
+        "Current",
+        "From Start"
+      ],
+      "default": 1
+    },
+    {
+      "id": "alignToDirection",
+      "type": "bool",
+      "label": "Align to direction",
+      "default": false
+    },
+    {
+      "id": "rotationSpeed",
+      "type": "float",
+      "label": "Rotation Speed",
+      "default": 2,
+      "min": -100,
+      "max": 100
+    },
+    {
+      "id": "initialRotation",
+      "type": "float",
+      "label": "Initial Rotation",
+      "default": 100,
+      "min": 0,
+      "max": 100
     },
     {
       "id": "birthSize",
       "type": "float",
       "label": "Birth Size",
-      "default": 10,
+      "default": 0.025,
       "min": 0,
-      "max": 400
+      "max": 2
     },
     {
       "id": "deathSize",
       "type": "float",
       "label": "Death Size",
-      "default": 3,
+      "default": 0.025,
       "min": 0,
-      "max": 400
+      "max": 2
     },
     {
       "id": "sizeVariation",
       "type": "float",
       "label": "Size Variation",
-      "default": 30,
+      "default": 50,
       "min": 0,
       "max": 100
     },
@@ -168,7 +268,7 @@
       "id": "maxOpacity",
       "type": "float",
       "label": "Max Opacity",
-      "default": 90,
+      "default": 75,
       "min": 0,
       "max": 100
     },
@@ -177,22 +277,42 @@
       "type": "enum",
       "label": "Color Map",
       "options": [
+        "Custom",
         "Birth to Death",
-        "Origin"
+        "Origin to Death",
+        "Birth to Origin",
+        "Origin Constant"
       ],
-      "default": 0
+      "default": 1
+    },
+    {
+      "id": "customColorMap",
+      "type": "gradient",
+      "label": "Custom Color Map",
+      "visible_if": {
+        "param": "colorMap",
+        "equals": 0
+      }
     },
     {
       "id": "birthColor",
       "type": "color",
       "label": "Birth Color",
-      "default": "#FFE14D"
+      "default": "#FFD24D"
     },
     {
       "id": "deathColor",
       "type": "color",
       "label": "Death Color",
-      "default": "#B3200A"
+      "default": "#B31A00"
+    },
+    {
+      "id": "volumeShade",
+      "type": "float",
+      "label": "Volume Shade (approx.)",
+      "default": 0,
+      "min": 0,
+      "max": 100
     },
     {
       "id": "transferMode",
@@ -202,14 +322,30 @@
         "Composite",
         "Screen",
         "Add",
-        "Particles Only"
+        "Black Matte"
       ],
       "default": 0
     },
     {
+      "id": "aeCamera",
+      "type": "layer",
+      "label": "AE Camera",
+      "accept": [
+        "camera"
+      ]
+    },
+    {
+      "id": "cameraDistance",
+      "type": "float",
+      "label": "Distance",
+      "default": 2,
+      "min": 0.05,
+      "max": 50
+    },
+    {
       "id": "cameraRotationX",
       "type": "angle",
-      "label": "Camera Rotation X",
+      "label": "Rotation X",
       "default": 0,
       "min": -360,
       "max": 360
@@ -217,7 +353,7 @@
     {
       "id": "cameraRotationY",
       "type": "angle",
-      "label": "Camera Rotation Y",
+      "label": "Rotation Y",
       "default": 0,
       "min": -360,
       "max": 360
@@ -225,7 +361,7 @@
     {
       "id": "cameraRotationZ",
       "type": "angle",
-      "label": "Camera Rotation Z",
+      "label": "Rotation Z",
       "default": 0,
       "min": -360,
       "max": 360
@@ -233,18 +369,316 @@
     {
       "id": "cameraFov",
       "type": "angle",
-      "label": "Camera FOV",
+      "label": "FOV",
       "default": 50,
-      "min": -360,
-      "max": 360
+      "min": 1,
+      "max": 170
     },
     {
-      "id": "cameraDistance",
+      "id": "opacityMap",
+      "type": "enum",
+      "label": "Opacity Map",
+      "options": [
+        "Custom",
+        "Constant",
+        "Fade Out Sharp",
+        "Fade Out",
+        "Fade In",
+        "Fade In and Out",
+        "Oscillate"
+      ],
+      "default": 3,
+      "animatable": false
+    },
+    {
+      "id": "customOpacityMap",
+      "type": "curve",
+      "label": "Custom Opacity Map",
+      "visible_if": {
+        "param": "opacityMap",
+        "equals": 0
+      }
+    },
+    {
+      "id": "renderParticles",
+      "type": "enum",
+      "label": "Render Particles",
+      "options": [
+        "Full Render",
+        "Above Floor",
+        "On/Under Floor"
+      ],
+      "default": 0,
+      "animatable": false
+    },
+    {
+      "id": "renderAnimation",
+      "type": "enum",
+      "label": "Render Animation",
+      "options": [
+        "Standard",
+        "Reflected on Floor",
+        "Projected on Floor"
+      ],
+      "default": 0,
+      "animatable": false
+    },
+    {
+      "id": "depthCue",
+      "type": "enum",
+      "label": "Depth Cue",
+      "options": [
+        "Disabled",
+        "Fade",
+        "Fog"
+      ],
+      "default": 0,
+      "animatable": false
+    },
+    {
+      "id": "fogColor",
+      "type": "color",
+      "label": "Fog Color",
+      "default": "#808A99",
+      "animatable": false,
+      "visible_if": {
+        "param": "depthCue",
+        "equals": 2
+      }
+    },
+    {
+      "id": "depthCueDistance",
       "type": "float",
-      "label": "Camera Distance",
-      "default": 800,
-      "min": 10,
-      "max": 10000
+      "label": "Depth Cue Distance",
+      "default": 1,
+      "min": 0,
+      "max": 20,
+      "animatable": false
+    },
+    {
+      "id": "floorIs",
+      "type": "enum",
+      "label": "Floor is",
+      "options": [
+        "Ignored",
+        "Ice",
+        "Glue",
+        "Bounce"
+      ],
+      "default": 0,
+      "animatable": false
+    },
+    {
+      "id": "bounceAmount",
+      "type": "float",
+      "label": "Bounce Amount",
+      "default": 50,
+      "min": 0,
+      "max": 100,
+      "animatable": false,
+      "visible_if": {
+        "param": "floorIs",
+        "equals": 3
+      }
+    },
+    {
+      "id": "bounceRandom",
+      "type": "float",
+      "label": "Bounce Random",
+      "default": 20,
+      "min": 0,
+      "max": 100,
+      "animatable": false,
+      "visible_if": {
+        "param": "floorIs",
+        "equals": 3
+      }
+    },
+    {
+      "id": "bounceSpread",
+      "type": "float",
+      "label": "Bounce Spread",
+      "default": 20,
+      "min": 0,
+      "max": 100,
+      "animatable": false,
+      "visible_if": {
+        "param": "floorIs",
+        "equals": 3
+      }
+    },
+    {
+      "id": "delayParticleRelease",
+      "type": "float",
+      "label": "Delay Particle Release",
+      "default": 0,
+      "min": 0,
+      "max": 100,
+      "animatable": false
+    },
+    {
+      "id": "compositeWithOriginal",
+      "type": "bool",
+      "label": "Composite with Original (2D)",
+      "default": false,
+      "animatable": false
+    },
+    {
+      "id": "gravityX",
+      "type": "float",
+      "label": "Gravity Direction X",
+      "default": 0,
+      "min": -1,
+      "max": 1,
+      "animatable": false
+    },
+    {
+      "id": "gravityY",
+      "type": "float",
+      "label": "Gravity Direction Y",
+      "default": 1,
+      "min": -1,
+      "max": 1,
+      "animatable": false
+    },
+    {
+      "id": "gravityZ",
+      "type": "float",
+      "label": "Gravity Direction Z",
+      "default": 0,
+      "min": -1,
+      "max": 1,
+      "animatable": false
+    },
+    {
+      "id": "directionX",
+      "type": "float",
+      "label": "Direction Axis X",
+      "default": 0,
+      "min": -1,
+      "max": 1,
+      "animatable": false
+    },
+    {
+      "id": "directionY",
+      "type": "float",
+      "label": "Direction Axis Y",
+      "default": -1,
+      "min": -1,
+      "max": 1,
+      "animatable": false
+    },
+    {
+      "id": "directionZ",
+      "type": "float",
+      "label": "Direction Axis Z",
+      "default": 0,
+      "min": -1,
+      "max": 1,
+      "animatable": false
+    },
+    {
+      "id": "lightX",
+      "type": "float",
+      "label": "Light Direction X",
+      "default": -0.5,
+      "min": -1,
+      "max": 1,
+      "animatable": false
+    },
+    {
+      "id": "lightY",
+      "type": "float",
+      "label": "Light Direction Y",
+      "default": -1,
+      "min": -1,
+      "max": 1,
+      "animatable": false
+    },
+    {
+      "id": "lightZ",
+      "type": "float",
+      "label": "Light Direction Z",
+      "default": -0.6,
+      "min": -1,
+      "max": 1,
+      "animatable": false
+    },
+    {
+      "id": "rotationAxisX",
+      "type": "float",
+      "label": "Rotation Axis X",
+      "default": 1,
+      "min": -1,
+      "max": 1,
+      "animatable": false
+    },
+    {
+      "id": "rotationAxisY",
+      "type": "float",
+      "label": "Rotation Axis Y",
+      "default": 1,
+      "min": -1,
+      "max": 1,
+      "animatable": false
+    },
+    {
+      "id": "rotationAxisZ",
+      "type": "float",
+      "label": "Rotation Axis Z",
+      "default": 1,
+      "min": -1,
+      "max": 1,
+      "animatable": false
+    },
+    {
+      "id": "occludeWithSceneDepth",
+      "type": "bool",
+      "label": "Occlude with Scene Depth",
+      "default": false,
+      "animatable": false
+    }
+  ],
+  "sceneDepth": "half",
+  "presets": [
+    {
+      "id": "fountain",
+      "name": "Fountain",
+      "set": {
+        "animation": 2,
+        "extraAngle": 20,
+        "velocity": 2,
+        "gravity": 1.2,
+        "floorIs": 3,
+        "particleType": 3
+      }
+    },
+    {
+      "id": "snow-globe",
+      "name": "Snow Globe",
+      "set": {
+        "animation": 0,
+        "velocity": 0.2,
+        "gravity": 0.05,
+        "radiusX": 0.5,
+        "radiusY": 0.3,
+        "radiusZ": 0.5,
+        "particleType": 3,
+        "birthColor": "#FFFFFF",
+        "deathColor": "#DDE8FF",
+        "longevity": 4
+      }
+    },
+    {
+      "id": "vortex",
+      "name": "Vortex",
+      "set": {
+        "animation": 6,
+        "extraAngle": 180,
+        "velocity": 0.6,
+        "particleType": 2,
+        "cameraRotationY": 20
+      }
     }
   ],
   "passes": [

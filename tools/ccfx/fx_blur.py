@@ -1,8 +1,8 @@
-"""CC Blur & Sharpen (v2).
+"""CC Blur & Sharpen (v3: full CycoreFX HD control set).
 
 Cross Blur is the sum of two exact box blurs (3-pass line kernels, 2048 sample positions each), so long radii stay
 continuous. Radial Blur and Radial Fast Blur accumulate along geometric zoom or rotation steps in three passes of
-16 taps (4096 positions, exact composition); Brightest and Darkest are exact max / min accumulations with an
+up to 16 taps (Radial Blur's Quality sets the count; 4096 positions at most, exact composition); Brightest and Darkest are exact max / min accumulations with an
 exponential falloff, which composes across passes. Vector Blur is a line integral convolution: the property map
 is blurred by Map Softness, its gradient becomes a vector field and the image is integrated along curved
 streamlines (RK2, 48 steps) followed by a short gap-filling pass along the same field.
@@ -26,7 +26,7 @@ vec4 aurea_main(vec2 uv) {{
     if (repeatEdgePixels > 0.5) q_b *= q_inl(uv);
     int q_m = cc_i(transferMode);
     if (q_m == 0) return q_b;
-    int q_bm = q_m == 1 ? 1 : (q_m == 2 ? 3 : (q_m == 3 ? 8 : 7));
+    int q_bm = q_m == 1 ? 1 : (q_m == 2 ? 3 : (q_m == 3 ? 2 : (q_m == 4 ? 8 : 7)));
     return cc_compS(q_b, q_base, q_bm);
 }}"""
     return fx("cross-blur", "CC Cross Blur", "Blur & Sharpen",
@@ -34,20 +34,22 @@ vec4 aurea_main(vec2 uv) {{
               "axis is an exact box made of 32 taps smeared by two jittered passes (2048 positions), so large radii "
               "never break into copies. Transfer modes blend the blur back onto the layer in sRGB like AE.",
               [F("radiusX", "Radius X", 10, 0, 500), F("radiusY", "Radius Y", 10, 0, 500),
-               E("transferMode", "Transfer Mode", ["Blend", "Add", "Screen", "Lighten", "Darken"]),
+               E("transferMode", "Transfer Mode", ["Blend", "Add", "Screen", "Multiply", "Lighten", "Darken"]),
                B("repeatEdgePixels", "Repeat Edge Pixels", True)],
               g.final(body, [bx, by]), margin=520)
 
 
 # ---------------------------------------------------------------- radial accumulation chain
 def radial_chain2(g, p, active, amt_expr, shift_expr, decay_expr, spin_expr, op="avg", scale=1.0, prelude="",
-                  src="aurea_source", center="center"):
-    """3 passes x 16 taps. Zoom: samples at c + (p - c) * exp(-a t); spin: rotation by a t (aspect corrected).
-    op avg = weighted mean with exp(-decay t) (pass 0); max / min = exact max / min of src * exp(-+k t)."""
+                  src="aurea_source", center="center", taps_expr=None, gates=None):
+    """3 passes x N taps (N = 16, or taps_expr clamped to 2..16). Zoom: samples at c + (p - c) * exp(-a t); spin:
+    rotation by a t (aspect corrected). Pass n covers 1 / N^n of the range, so the passes compose exactly into N^3
+    positions. op avg = weighted mean with exp(-decay t) (pass 0); max / min = exact max / min of src * exp(-+k t)."""
     outs = []
+    taps = taps_expr or "16.0"
     for n in range(3):
         inp = src if n == 0 else f"{p}{n - 1}"
-        frac = 1.0 / (16 ** n)
+        frac = f"pow(q_N, {-float(n):.1f})"
         first = n == 0
         if op == "avg":
             acc_init = "vec4 q_acc = vec4(0.0); float q_ws = 0.0;"
@@ -69,16 +71,18 @@ vec2 rc_rot(vec2 q_v, float q_an) {{ float q_cs = cos(q_an); float q_sn = sin(q_
     vec2 q_asp = vec2(aurea.layer.x / max(aurea.layer.y, 1.0), 1.0);
     vec2 q_w = q_v * q_asp; return vec2(q_cs * q_w.x - q_sn * q_w.y, q_sn * q_w.x + q_cs * q_w.y) / q_asp; }}
 vec4 aurea_main(vec2 uv) {{
-    if (!({active})) return texture({inp}, uv);
+    if (!({active}) || !({gates[n] if gates else "true"})) return texture({inp}, uv);
     vec2 q_c0 = aurea_layer_uv({center}); vec2 q_lp = aurea_layer_uv(uv);
-    float q_a = ({amt_expr}) * {frac:.8f};
+    float q_N = clamp(floor({taps}), 2.0, 16.0);
+    float q_a = ({amt_expr}) * {frac};
     bool q_spin = {spin_expr};
     float q_j = {"q_jit0()" if first else "0.5"};
     float q_sh = {"(" + shift_expr + ")" if first else "0.0"};
-    float q_dc = ({decay_expr}) * {frac:.8f};
+    float q_dc = ({decay_expr}) * {frac};
     {acc_init}
     for (int q_i = 0; q_i < 16; ++q_i) {{
-        float q_t = (float(q_i) + q_j) / 16.0 - q_sh;
+        if (float(q_i) >= q_N) break;
+        float q_t = (float(q_i) + q_j) / q_N - q_sh;
         vec2 q_d = q_spin ? rc_rot(q_lp - q_c0, q_a * q_t) : (q_lp - q_c0) * exp(-q_a * q_t);
         vec4 q_c = texture({inp}, aurea_uv_from_layer(q_c0 + q_d));
         float q_w = {wexp};
@@ -90,31 +94,27 @@ vec4 aurea_main(vec2 uv) {{
     return outs[-1]
 
 
-SCRATCH = r"""
-float rb_scratch(vec2 uv) {
-    vec2 q_d = (aurea_layer_uv(uv) - aurea_layer_uv(center)) * aurea.layer.xy;
-    float q_an = atan(q_d.y, q_d.x);
-    float q_n = q_fbm01(vec3(cos(q_an) * 24.0, sin(q_an) * 24.0, 3.7), 3);
-    return pow(clamp(q_n * 1.6 - 0.3, 0.0, 1.0), 2.0);
-}
-"""
-
-
 def radial_blur():
     g = G()
     t = "cc_i(blurType)"
-    amt = (f"({t} == 3 || {t} == 5) ? amount * 0.012 : "
-           f"(-log(max(1.0 - amount * 0.006 * ({t} == 4 ? rb_scratch(uv) : 1.0), 0.02)))")
-    out = radial_chain2(g, "rb", "amount > 0.0", amt, f"({t} == 2 || {t} == 3) ? 0.5 : 0.0",
-                        f"({t} == 1 || {t} == 5) ? 3.0 : 0.0", f"({t} == 3 || {t} == 5)", prelude=SCRATCH)
+    spin = f"({t} >= 3)"
+    amt = f"{spin} ? amount * 0.012 : -log(max(1.0 - amount * 0.006, 0.02))"
+    out = radial_chain2(g, "rb", "abs(amount) > 0.0", amt, f"({t} == 2 || {t} == 4) ? 0.5 : 0.0",
+                        f"({t} == 1 || {t} == 5) ? 3.0 : 0.0", spin, taps_expr="4.0 + quality * 0.12",
+                        gates=("true", "quality >= 15.0", "quality >= 45.0"))
     return fx("radial-blur", "CC Radial Blur", "Blur & Sharpen",
-              "Zoom, centred, rotate and scratch blurs around a centre. Three passes of 16 taps on geometric zoom or "
-              "rotation steps compose exactly into 4096 positions, so even 100% amount gives continuous streaks with "
-              "no rings. Fading types weight the samples exponentially, Scratch varies the length per angle.",
-              [E("blurType", "Type", ["Straight Zoom", "Fading Zoom", "Centered", "Rotate", "Scratch",
+              "Zoom and rotation blurs around a centre: Straight, Fading and Centered Zoom, Rotate (positive amount "
+              "clockwise), Scratch (back and forth, both directions evenly) and Rotate Fading. Up to three passes on "
+              "geometric zoom or rotation steps compose exactly; Quality sets the taps per pass (4 to 16) and the "
+              "pass count (1 below 15, 2 below 45), from 4 to 4096 positions, so low values show steps and 100 "
+              "gives continuous streaks. Fading types weight the "
+              "samples exponentially.",
+              [E("blurType", "Type", ["Straight Zoom", "Fading Zoom", "Centered Zoom", "Rotate", "Scratch",
                                       "Rotate Fading"], 1),
-               F("amount", "Amount", 30, 0, 100), PT("center", "Center")],
-              g.final(f"vec4 aurea_main(vec2 uv) {{ return texture({out}, uv); }}", [out]), margin=200)
+               F("amount", "Amount", 30, -100, 100), F("quality", "Quality", 50, 0, 100), PT("center", "Center")],
+              g.final(f"vec4 aurea_main(vec2 uv) {{ return texture({out}, uv); }}", [out]), margin=200,
+              presets=[{"id": "camera-zoom", "name": "Camera Zoom", "set": {"blurType": 2, "amount": 40, "quality": 80}},
+                       {"id": "wheel-spin", "name": "Wheel Spin", "set": {"blurType": 4, "amount": 25, "quality": 90}}])
 
 
 def radial_fast_blur():
@@ -149,14 +149,14 @@ vec4 aurea_main(vec2 uv) {
                     texture(vbsv, uv + vec2(0.0, q_t.y)).r - texture(vbsv, uv - vec2(0.0, q_t.y)).r) * 0.5 * aurea.layer.z;
     float q_sig = mapSoftness * 0.5 + 0.6;
     float q_m = length(q_g) * (2.0 * q_sig + 2.0);
-    float q_s = q_m / (q_m + 0.08 + ridgeSmoothness * 0.006);
+    float q_s = q_m / (q_m + 0.08 + ridgeSmoothness * 0.06);
     vec2 q_n = q_g / max(length(q_g), 1e-7);
     int q_ty = cc_i(blurType);
     vec2 q_d;
     if (q_ty == 0) q_d = vec2(-q_n.y, q_n.x) * q_s;
     else if (q_ty == 1) q_d = vec2(-q_n.y, q_n.x) * smoothstep(0.0, 0.02, q_m);
     else if (q_ty == 2) q_d = q_n * q_s;
-    else { float q_an = q_v * 6.2831853 * revolutions; q_d = vec2(cos(q_an), sin(q_an)); }
+    else { float q_an = q_v * 6.2831853 * ridgeSmoothness; q_d = vec2(cos(q_an), sin(q_an)); }
     return vec4(cc_rot(q_d, angleOffset), q_v, 1.0);
 }
 """
@@ -218,12 +218,11 @@ vec4 aurea_main(vec2 uv) {
               "is blurred by Map Softness, turned into a vector field, and the image is integrated along curved "
               "streamlines (line integral convolution, RK2, 48 steps plus a gap-filling pass), so strokes follow the "
               "shapes smoothly. Natural scales the length by the local gradient; Direction types read the property as "
-              "an angle.",
+              "an angle, and Ridge Smoothness/Revolutions then sets how many turns the field makes.",
               [E("blurType", "Type", ["Natural", "Constant Length", "Perpendicular", "Direction Center",
                                       "Direction Fading"]),
                F("amount", "Amount", 10, 0, 300), A("angleOffset", "Angle Offset", 0),
-               F("revolutions", "Revolutions", 1, 0, 10),
-               F("ridgeSmoothness", "Ridge Smoothness", 10, 0, 100),
+               F("ridgeSmoothness", "Ridge Smoothness/Revolutions", 1, 0, 100),
                LI("vectorMap", "Vector Map"), E("property", "Property", PROPERTY_OPTIONS, 4),
                F("mapSoftness", "Map Softness", 4, 0, 100)],
               passes, margin=320)

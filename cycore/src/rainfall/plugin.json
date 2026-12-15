@@ -1,15 +1,15 @@
 {
-  "aureaPlugin": 3,
+  "aureaPlugin": 3.1,
   "id": "community.ccfx.rainfall",
-  "version": "2.0.0",
+  "version": "3.0.0",
   "author": "aurea-plugins (CC compatible, independent implementation)",
   "name": {
     "en": "CC Rainfall",
     "pt-BR": "CC Rainfall"
   },
   "description": {
-    "en": "Rain in depth: ten parallax layers of motion-blurred streaks from near to far (Scene Depth), falling at Speed with Wind and per-drop variation, anti-aliased even when thinner than a pixel, refracting the layer behind them (Influence). Lighten or composite over the original. Independent re-implementation of the After Effects effect \"CC Rainfall\" for AUREA. Not affiliated with or endorsed by Cycore Systems, Boris FX or Adobe.",
-    "pt-BR": "Rain in depth: ten parallax layers of motion-blurred streaks from near to far (Scene Depth), falling at Speed with Wind and per-drop variation, anti-aliased even when thinner than a pixel, refracting the layer behind them (Influence). Lighten or composite over the original. Reimplementacao independente do efeito \"CC Rainfall\" do After Effects para o AUREA. Sem vinculo com Cycore Systems, Boris FX ou Adobe."
+    "en": "Rain as a perspective volume: twelve depth slices from the camera to Scene Depth with uniform world density, drops falling at Speed with Wind, per-slice Variation and Spread, anti-aliased streaks even when thinner than a pixel. Background Reflection refracts the layer inside the drops (Influence, Spread Width / Height); Appearance chooses Refracting (clear centres) or Soft Solid. Extras: Offset pans the volume with parallax, Ground Level raises a ground where drops end, Embed Depth places the layer inside the rain, Random Seed. Independent re-implementation of the After Effects effect \"CC Rainfall\" for AUREA. Not affiliated with or endorsed by Cycore Systems, Boris FX or Adobe.",
+    "pt-BR": "Rain as a perspective volume: twelve depth slices from the camera to Scene Depth with uniform world density, drops falling at Speed with Wind, per-slice Variation and Spread, anti-aliased streaks even when thinner than a pixel. Background Reflection refracts the layer inside the drops (Influence, Spread Width / Height); Appearance chooses Refracting (clear centres) or Soft Solid. Extras: Offset pans the volume with parallax, Ground Level raises a ground where drops end, Embed Depth places the layer inside the rain, Random Seed. Reimplementacao independente do efeito \"CC Rainfall\" do After Effects para o AUREA. Sem vinculo com Cycore Systems, Boris FX ou Adobe."
   },
   "category": "CC Simulation",
   "kind": "shader",
@@ -20,7 +20,7 @@
       "label": "Drops",
       "default": 5000,
       "min": 0,
-      "max": 50000
+      "max": 100000
     },
     {
       "id": "size",
@@ -35,14 +35,14 @@
       "type": "float",
       "label": "Scene Depth",
       "default": 5000,
-      "min": 1,
+      "min": 100,
       "max": 50000
     },
     {
       "id": "speed",
       "type": "float",
       "label": "Speed",
-      "default": 2500,
+      "default": 4000,
       "min": 0,
       "max": 20000
     },
@@ -50,7 +50,7 @@
       "id": "wind",
       "type": "float",
       "label": "Wind",
-      "default": 400,
+      "default": 0,
       "min": -5000,
       "max": 5000
     },
@@ -58,7 +58,7 @@
       "id": "variationWind",
       "type": "float",
       "label": "Variation % (Wind)",
-      "default": 20,
+      "default": 0,
       "min": 0,
       "max": 100
     },
@@ -66,21 +66,21 @@
       "id": "spread",
       "type": "float",
       "label": "Spread",
-      "default": 1,
-      "min": 0.1,
-      "max": 10
+      "default": 15,
+      "min": 0,
+      "max": 90
     },
     {
       "id": "color",
       "type": "color",
       "label": "Color",
-      "default": "#E6EEF5"
+      "default": "#AFAFAF"
     },
     {
       "id": "opacity",
       "type": "float",
       "label": "Opacity",
-      "default": 50,
+      "default": 25,
       "min": 0,
       "max": 100
     },
@@ -90,13 +90,21 @@
       "label": "Influence %",
       "default": 50,
       "min": 0,
-      "max": 400
+      "max": 100
     },
     {
       "id": "spreadWidth",
       "type": "float",
       "label": "Spread Width",
-      "default": 50,
+      "default": 0,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "spreadHeight",
+      "type": "float",
+      "label": "Spread Height",
+      "default": 0,
       "min": 0,
       "max": 100
     },
@@ -105,16 +113,85 @@
       "type": "enum",
       "label": "Transfer Mode",
       "options": [
-        "Lighten",
-        "Composite"
+        "Composite",
+        "Lighten"
       ],
-      "default": 0
+      "default": 1
     },
     {
       "id": "compositeWithOriginal",
       "type": "bool",
       "label": "Composite With Original",
       "default": true
+    },
+    {
+      "id": "appearance",
+      "type": "enum",
+      "label": "Appearance",
+      "options": [
+        "Refracting",
+        "Soft Solid"
+      ],
+      "default": 0
+    },
+    {
+      "id": "offset",
+      "type": "point",
+      "label": "Offset",
+      "default": [
+        0.5,
+        0.5
+      ]
+    },
+    {
+      "id": "groundLevel",
+      "type": "float",
+      "label": "Ground Level %",
+      "default": 0,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "embedDepth",
+      "type": "float",
+      "label": "Embed Depth %",
+      "default": 100,
+      "min": 0,
+      "max": 100,
+      "visible_if": {
+        "param": "compositeWithOriginal",
+        "equals": true
+      }
+    },
+    {
+      "id": "randomSeed",
+      "type": "float",
+      "label": "Random Seed",
+      "default": 0,
+      "min": 0,
+      "max": 10000,
+      "animatable": false
+    }
+  ],
+  "presets": [
+    {
+      "id": "storm",
+      "name": "Storm",
+      "set": {
+        "drops": 20000,
+        "wind": 1500,
+        "variationWind": 40,
+        "opacity": 40
+      }
+    },
+    {
+      "id": "drizzle",
+      "name": "Light Drizzle",
+      "set": {
+        "drops": 2000,
+        "size": 1.2,
+        "speed": 2500
+      }
     }
   ],
   "passes": [

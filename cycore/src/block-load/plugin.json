@@ -1,15 +1,15 @@
 {
-  "aureaPlugin": 3,
+  "aureaPlugin": 3.1,
   "id": "community.ccfx.block-load",
-  "version": "2.0.0",
+  "version": "3.0.0",
   "author": "aurea-plugins (CC compatible, independent implementation)",
   "name": {
     "en": "CC Block Load",
     "pt-BR": "CC Block Load"
   },
   "description": {
-    "en": "Loads the image progressively like an interlaced download: exact block averages from 64 px down to single pixels (2x2 box pyramid, no resampling blur), each level sweeping in by scanlines. Bilinear smooths the blocks; Start Cleared begins from nothing. Independent re-implementation of the After Effects effect \"CC Block Load\" for AUREA. Not affiliated with or endorsed by Cycore Systems, Boris FX or Adobe.",
-    "pt-BR": "Loads the image progressively like an interlaced download: exact block averages from 64 px down to single pixels (2x2 box pyramid, no resampling blur), each level sweeping in by scanlines. Bilinear smooths the blocks; Start Cleared begins from nothing. Reimplementacao independente do efeito \"CC Block Load\" do After Effects para o AUREA. Sem vinculo com Cycore Systems, Boris FX ou Adobe."
+    "en": "Loads the image progressively like an interlaced download: Scans sets how many refinements run from 2^Scans px blocks down to single pixels (exact box averages, no resampling blur), each scan sweeping down the layer. Start Cleared begins from nothing (one extra scan); Bilinear smooths the blocks. Independent re-implementation of the After Effects effect \"CC Block Load\" for AUREA. Not affiliated with or endorsed by Cycore Systems, Boris FX or Adobe.",
+    "pt-BR": "Loads the image progressively like an interlaced download: Scans sets how many refinements run from 2^Scans px blocks down to single pixels (exact box averages, no resampling blur), each scan sweeping down the layer. Start Cleared begins from nothing (one extra scan); Bilinear smooths the blocks. Reimplementacao independente do efeito \"CC Block Load\" do After Effects para o AUREA. Sem vinculo com Cycore Systems, Boris FX ou Adobe."
   },
   "category": "CC Stylize",
   "kind": "shader",
@@ -23,10 +23,12 @@
       "max": 100
     },
     {
-      "id": "scanlines",
-      "type": "bool",
-      "label": "Scanlines",
-      "default": true
+      "id": "scans",
+      "type": "int",
+      "label": "Scans",
+      "default": 5,
+      "min": 1,
+      "max": 8
     },
     {
       "id": "startCleared",
@@ -39,6 +41,34 @@
       "type": "bool",
       "label": "Bilinear",
       "default": false
+    }
+  ],
+  "presets": [
+    {
+      "id": "dialup",
+      "name": "Dial-up Load",
+      "set": {
+        "completion": 50,
+        "scans": 6
+      }
+    },
+    {
+      "id": "soft-load",
+      "name": "Soft Load",
+      "set": {
+        "completion": 50,
+        "scans": 5,
+        "bilinear": true
+      }
+    },
+    {
+      "id": "quick",
+      "name": "Quick Refine",
+      "set": {
+        "completion": 50,
+        "scans": 3,
+        "startCleared": false
+      }
     }
   ],
   "passes": [
@@ -65,10 +95,55 @@
     },
     {
       "shader": "pass4.frag",
+      "target": "bk4",
+      "scale": 0.125,
+      "inputs": {
+        "bk3": "bk3"
+      }
+    },
+    {
+      "shader": "pass5.frag",
+      "target": "bk5",
+      "scale": 0.125,
+      "inputs": {
+        "bk4": "bk4"
+      }
+    },
+    {
+      "shader": "pass6.frag",
+      "target": "bk6",
+      "scale": 0.125,
+      "inputs": {
+        "bk5": "bk5"
+      }
+    },
+    {
+      "shader": "pass7.frag",
+      "target": "bk7",
+      "scale": 0.125,
+      "inputs": {
+        "bk6": "bk6"
+      }
+    },
+    {
+      "shader": "pass8.frag",
+      "target": "bk8",
+      "scale": 0.125,
+      "inputs": {
+        "bk7": "bk7"
+      }
+    },
+    {
+      "shader": "pass9.frag",
       "inputs": {
         "bk1": "bk1",
         "bk2": "bk2",
-        "bk3": "bk3"
+        "bk3": "bk3",
+        "bk4": "bk4",
+        "bk5": "bk5",
+        "bk6": "bk6",
+        "bk7": "bk7",
+        "bk8": "bk8"
       }
     }
   ]

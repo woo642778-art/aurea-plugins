@@ -393,68 +393,206 @@ vec3 cc_brdf(vec3 q_base, vec3 q_n, vec3 q_l, vec3 q_v, vec3 q_lc, float q_li,
     vec3 q_kd = (1.0 - q_F) * (1.0 - q_metal * 0.85);
     return q_base * q_amb + (q_kd * q_base * q_dif * q_nl + q_sp * q_spec * 0.25) * q_lc * q_li;
 }
+// ---- AE transfer modes (v3): q_b backdrop, q_s source, sRGB-encoded straight colour ----
+// 0 Normal 1 Darken 2 Multiply 3 Color Burn 4 Classic Color Burn 5 Linear Burn 6 Darker Color 7 Add 8 Lighten
+// 9 Screen 10 Color Dodge 11 Classic Color Dodge 12 Linear Dodge 13 Lighter Color 14 Overlay 15 Soft Light
+// 16 Hard Light 17 Linear Light 18 Vivid Light 19 Pin Light 20 Hard Mix 21 Difference 22 Classic Difference
+// 23 Exclusion 24 Subtract 25 Divide 26 Hue 27 Saturation 28 Color 29 Luminosity
+// 30 Stencil Alpha 31 Stencil Luma 32 Silhouette Alpha 33 Silhouette Luma 34 Alpha Add 35 Luminescent Premul
+float cc_burn1(float q_b, float q_s) { return q_b >= 1.0 ? 1.0 : (q_s <= 0.0 ? 0.0 : 1.0 - min(1.0, (1.0 - q_b) / q_s)); }
+float cc_dodge1(float q_b, float q_s) { return q_b <= 0.0 ? 0.0 : (q_s >= 1.0 ? 1.0 : min(1.0, q_b / (1.0 - q_s))); }
+float cc_soft1(float q_b, float q_s) {
+    return q_s < 0.5 ? 2.0 * q_b * q_s + q_b * q_b * (1.0 - 2.0 * q_s)
+                     : 2.0 * q_b * (1.0 - q_s) + sqrt(max(q_b, 0.0)) * (2.0 * q_s - 1.0);
+}
+float cc_sep1(float q_b, float q_s, int q_m) {
+    if (q_m == 1) return min(q_b, q_s);
+    if (q_m == 2) return q_b * q_s;
+    if (q_m == 3) return cc_burn1(q_b, q_s);
+    if (q_m == 4) return clamp(1.0 - (1.0 - q_b) / max(q_s, 1e-4), 0.0, 1.0);
+    if (q_m == 5) return max(q_b + q_s - 1.0, 0.0);
+    if (q_m == 7 || q_m == 12) return q_b + q_s;
+    if (q_m == 8) return max(q_b, q_s);
+    if (q_m == 9) return q_b + q_s - q_b * q_s;
+    if (q_m == 10) return cc_dodge1(q_b, q_s);
+    if (q_m == 11) return clamp(q_b / max(1.0 - q_s, 1e-4), 0.0, 1.0);
+    if (q_m == 14) return q_b < 0.5 ? 2.0 * q_b * q_s : 1.0 - 2.0 * (1.0 - q_b) * (1.0 - q_s);
+    if (q_m == 15) return cc_soft1(q_b, q_s);
+    if (q_m == 16) return q_s < 0.5 ? 2.0 * q_b * q_s : 1.0 - 2.0 * (1.0 - q_b) * (1.0 - q_s);
+    if (q_m == 17) return clamp(q_b + 2.0 * q_s - 1.0, 0.0, 1.0);
+    if (q_m == 18) return q_s < 0.5 ? cc_burn1(q_b, 2.0 * q_s) : cc_dodge1(q_b, 2.0 * q_s - 1.0);
+    if (q_m == 19) return q_s < 0.5 ? min(q_b, 2.0 * q_s) : max(q_b, 2.0 * q_s - 1.0);
+    if (q_m == 20) return q_b + q_s >= 1.0 ? 1.0 : 0.0;
+    if (q_m == 21 || q_m == 22) return abs(q_b - q_s);
+    if (q_m == 23) return q_b + q_s - 2.0 * q_b * q_s;
+    if (q_m == 24) return max(q_b - q_s, 0.0);
+    if (q_m == 25) return q_s <= 0.0 ? (q_b > 0.0 ? 1.0 : 0.0) : q_b / q_s;
+    return q_s;
+}
+float cc_l601(vec3 q_c) { return dot(q_c, vec3(0.3, 0.59, 0.11)); }
+vec3 cc_clipcol(vec3 q_c) {
+    float q_l = cc_l601(q_c); float q_n = min(min(q_c.r, q_c.g), q_c.b); float q_x = max(max(q_c.r, q_c.g), q_c.b);
+    if (q_n < 0.0) q_c = q_l + (q_c - q_l) * q_l / max(q_l - q_n, 1e-6);
+    if (q_x > 1.0) q_c = q_l + (q_c - q_l) * (1.0 - q_l) / max(q_x - q_l, 1e-6);
+    return q_c;
+}
+vec3 cc_setlum(vec3 q_c, float q_l) { return cc_clipcol(q_c + (q_l - cc_l601(q_c))); }
+float cc_sat3(vec3 q_c) { return max(max(q_c.r, q_c.g), q_c.b) - min(min(q_c.r, q_c.g), q_c.b); }
+vec3 cc_setsat(vec3 q_c, float q_s) {
+    float q_n = min(min(q_c.r, q_c.g), q_c.b); float q_x = max(max(q_c.r, q_c.g), q_c.b);
+    return q_x > q_n ? (q_c - q_n) * q_s / (q_x - q_n) : vec3(0.0);
+}
+vec3 cc_aemode(vec3 q_b, vec3 q_s, int q_m) {
+    if (q_m == 6) return cc_l601(q_s) < cc_l601(q_b) ? q_s : q_b;
+    if (q_m == 13) return cc_l601(q_s) > cc_l601(q_b) ? q_s : q_b;
+    if (q_m == 26) return cc_setlum(cc_setsat(q_s, cc_sat3(q_b)), cc_l601(q_b));
+    if (q_m == 27) return cc_setlum(cc_setsat(q_b, cc_sat3(q_s)), cc_l601(q_b));
+    if (q_m == 28) return cc_setlum(q_s, cc_l601(q_b));
+    if (q_m == 29) return cc_setlum(q_b, cc_l601(q_s));
+    vec3 q_bc = clamp(q_b, 0.0, 1.0); vec3 q_sc = clamp(q_s, 0.0, 1.0);
+    bool q_hdr = q_m == 0 || q_m == 7 || q_m == 12 || q_m == 8 || q_m == 1 || q_m == 2;
+    vec3 q_x = q_hdr ? q_b : q_bc; vec3 q_y = q_hdr ? q_s : q_sc;
+    return vec3(cc_sep1(q_x.r, q_y.r, q_m), cc_sep1(q_x.g, q_y.g, q_m), cc_sep1(q_x.b, q_y.b, q_m));
+}
+// Premultiplied linear top composited on premultiplied linear bottom with AE transfer mode q_m.
+vec4 cc_aecomp(vec4 q_top, vec4 q_bot, int q_m) {
+    if (q_m == 30) return q_bot * q_top.a;
+    if (q_m == 31) return q_bot * clamp(cc_l601(cc_enc(aurea_unpremultiply(q_top).rgb)), 0.0, 1.0) * q_top.a;
+    if (q_m == 32) return q_bot * (1.0 - q_top.a);
+    if (q_m == 33) return q_bot * (1.0 - clamp(cc_l601(cc_enc(aurea_unpremultiply(q_top).rgb)), 0.0, 1.0) * q_top.a);
+    if (q_m == 34) return vec4(q_top.rgb + q_bot.rgb, min(q_top.a + q_bot.a, 1.0));
+    if (q_m == 35) return vec4(q_top.rgb + q_bot.rgb * (1.0 - q_top.a), q_top.a + q_bot.a * (1.0 - q_top.a));
+    vec4 q_t = aurea_unpremultiply(q_top); vec4 q_b = aurea_unpremultiply(q_bot);
+    vec3 q_bl = cc_dec(cc_aemode(cc_enc(q_b.rgb), cc_enc(q_t.rgb), q_m));
+    vec3 q_mx = mix(q_t.rgb, q_bl, q_b.a);
+    return vec4(q_mx * q_t.a + q_b.rgb * q_b.a * (1.0 - q_t.a), q_t.a + q_b.a * (1.0 - q_t.a));
+}
 mat3 cc_rx(float q_a) { float q_c = cos(q_a); float q_s = sin(q_a); return mat3(1, 0, 0, 0, q_c, q_s, 0, -q_s, q_c); }
 mat3 cc_ry(float q_a) { float q_c = cos(q_a); float q_s = sin(q_a); return mat3(q_c, 0, -q_s, 0, 1, 0, q_s, 0, q_c); }
 mat3 cc_rz(float q_a) { float q_c = cos(q_a); float q_s = sin(q_a); return mat3(q_c, q_s, 0, -q_s, q_c, 0, 0, 0, 1); }
 
 // ---- effect ----
-mat3 ba_rot(float q_a) {
-    int q_ax = cc_i(rotationAxis);
-    return q_ax == 0 ? cc_rx(q_a) : (q_ax == 1 ? cc_ry(q_a) : cc_rz(q_a));
+vec3 pt_rotax(vec3 q_v, vec3 q_k, float q_t) {
+    float q_c = cos(q_t); float q_s = sin(q_t);
+    return q_v * q_c + cross(q_k, q_v) * q_s + q_k * dot(q_k, q_v) * (1.0 - q_c);
+}
+mat3 pt_rmat(vec3 q_k, float q_a) {
+    q_k = normalize(q_k); float q_c = cos(q_a); float q_s = sin(q_a); float q_t = 1.0 - q_c;
+    return mat3(q_t * q_k.x * q_k.x + q_c, q_t * q_k.x * q_k.y + q_s * q_k.z, q_t * q_k.x * q_k.z - q_s * q_k.y,
+                q_t * q_k.x * q_k.y - q_s * q_k.z, q_t * q_k.y * q_k.y + q_c, q_t * q_k.y * q_k.z + q_s * q_k.x,
+                q_t * q_k.x * q_k.z + q_s * q_k.y, q_t * q_k.y * q_k.z - q_s * q_k.x, q_t * q_k.z * q_k.z + q_c);
+}
+
+mat3 ba_rmat(float q_th) {
+    int q_a = cc_i(rotationAxis);
+    vec3 q_t[9] = vec3[9](vec3(1.0, 0.0, 0.0), vec3(0.0, 1.0, 0.0), vec3(0.0, 0.0, 1.0), vec3(1.0, 1.0, 0.0),
+                          vec3(1.0, 0.0, 1.0), vec3(0.0, 1.0, 1.0), vec3(1.0, 1.0, 1.0), vec3(1.0, 0.0, 0.0),
+                          vec3(1.0, 1.0, 0.0));
+    mat3 q_R = pt_rmat(q_t[clamp(q_a, 0, 8)], q_th);
+    // X15Z / XY15Z: 15 turns about Z for every turn about the base axis
+    if (q_a >= 7) q_R = pt_rmat(vec3(0.0, 0.0, 1.0), 15.0 * q_th) * q_R;
+    return q_R;
+}
+mat3 ba_cls(float q_tw) {
+    if (cc_i(twistProperty) == 12)
+        return ba_rmat(rotation) * pt_rmat(vec3(0.0, 1.0, 0.0), 3.0 * q_tw) * pt_rmat(vec3(1.0, 0.0, 0.0), q_tw);
+    return ba_rmat(rotation + q_tw);
+}
+float ba_prop(vec2 q_gp, vec4 q_u, float q_hh) {
+    vec2 q_n = clamp(q_gp / aurea.layer.xy, 0.0, 1.0);
+    vec2 q_c = (q_n - 0.5) * 2.0;
+    vec3 q_s = clamp(cc_enc(q_u.rgb), 0.0, 1.0);
+    int q_m = cc_i(twistProperty);
+    if (q_m == 0) return q_n.x;
+    if (q_m == 1) return q_n.y;
+    if (q_m == 2) return abs(q_c.x);
+    if (q_m == 3) return abs(q_c.y);
+    if (q_m == 5) return q_hh;
+    if (q_m == 6) return 1.0 - q_s.r;
+    if (q_m == 7) return 1.0 - q_s.g;
+    if (q_m == 8) return 1.0 - q_s.b;
+    if (q_m == 9) return 1.0 - dot(q_s, vec3(0.2126, 0.7152, 0.0722));
+    if (q_m == 10) return 1.0 - clamp((abs(q_c.x) + abs(q_c.y)) * 0.5, 0.0, 1.0);
+    if (q_m == 11) return 1.0 - max(abs(q_c.x), abs(q_c.y));
+    return 1.0 - clamp(length(q_c) * 0.70710678, 0.0, 1.0);
+}
+void ba_ray(vec2 q_p, out vec3 q_ro, out vec3 q_rd) {
+#ifdef AUREA_SCENE3D
+    vec3 q_wo, q_wd;
+    aurea_ray(aurea_uv_from_layer(q_p / aurea.layer.xy), q_wo, q_wd);
+    vec2 q_c0 = aurea_comp_px(vec2(0.0));
+    mat2 q_J = mat2(aurea_comp_px(vec2(1.0, 0.0)) - q_c0, aurea_comp_px(vec2(0.0, 1.0)) - q_c0);
+    mat2 q_Ji = mat2(aurea.region.z, 0.0, 0.0, aurea.region.w) * inverse(q_J);
+    float q_sz = sqrt(abs(determinant(q_Ji)));
+    q_ro = vec3(q_Ji * (q_wo.xy - q_c0) + cc_lp(vec2(0.0)), -q_wo.z * q_sz);
+    q_rd = normalize(vec3(q_Ji * q_wd.xy, -q_wd.z * q_sz));
+#else
+    float q_D = 1.3889 * aurea.layer.x;
+    q_ro = vec3(aurea.layer.xy * 0.5, q_D);
+    q_rd = normalize(vec3(q_p, 0.0) - q_ro);
+#endif
 }
 vec4 aurea_main(vec2 uv) {
     vec2 q_p = cc_lp(uv);
     float q_s = aurea.layer.x / 1920.0;
     float q_gs = max(gridSpacing, 2.0) * q_s;
     float q_r = 0.5 * q_gs * ballSize * 0.01;
-    vec2 q_C = aurea.layer.xy * 0.5;
-    mat3 q_R = ba_rot(rotation); mat3 q_Ri = transpose(q_R);
+    vec3 q_C3 = vec3(aurea.layer.xy * 0.5, 0.0);
     float q_pw = 1.0 / aurea.layer.z;
-    // depth relief from the twist property (twist angle 90 = 6 grid cells) and scatter, both bounded
-    float q_zr = 6.0 * q_gs * sin(clamp(twistAngle, -1.5707963, 1.5707963));
-    float q_sct = scatter * 0.01 * q_gs * 2.0;
-    float q_ins = instabilityState * q_s;
-    // the pixel's view ray in grid space: o + s d
-    vec3 q_o = q_Ri * vec3(q_p - q_C, 0.0);
-    vec3 q_d = q_Ri * vec3(0.0, 0.0, 1.0);
-    float q_zlo = min(q_zr, 0.0) - q_sct; float q_zhi = max(q_zr, 0.0) + q_sct;
-    vec2 q_a, q_b;
-    if (abs(q_d.z) > 1e-3) {
-        q_a = (q_o + q_d * ((q_zlo - q_o.z) / q_d.z)).xy; q_b = (q_o + q_d * ((q_zhi - q_o.z) / q_d.z)).xy;
-    } else { q_a = q_o.xy; q_b = q_o.xy; }
-    float q_len = length(q_b - q_a) / q_gs;
-    int q_steps = int(min(ceil(q_len) + 1.0, 40.0));
-    // two nearest hits (front to back)
-    vec4 q_h0 = vec4(0.0); float q_z0 = -1e9; vec4 q_h1 = vec4(0.0); float q_z1 = -1e9; vec2 q_id0 = vec2(1e9);
-    for (int q_st = 0; q_st < 40; ++q_st) {
-        if (q_st >= q_steps) break;
-        vec2 q_g = mix(q_a, q_b, q_steps > 1 ? float(q_st) / float(q_steps - 1) : 0.0);
-        vec2 q_base = floor((q_g + q_C) / q_gs - 0.5);
-        for (int q_j = 0; q_j <= 1; ++q_j) for (int q_i = 0; q_i <= 1; ++q_i) {
-            vec2 q_cell = q_base + vec2(q_i, q_j);
-            vec2 q_gp = (q_cell + 0.5) * q_gs;
-            vec4 q_c = texture(aurea_source, cc_pu(q_gp));
-            if (q_c.a < 0.01) continue;
-            vec3 q_hh = q_hash3(vec3(q_cell, 61.0));
-            vec4 q_u = aurea_unpremultiply(q_c);
-            float q_prop = cc_prop(q_u, twistProperty);
-            vec3 q_wig = (q_hash3(vec3(q_cell, floor(aurea.time.x * 12.0))) - 0.5) * q_ins;
-            vec3 q_P = vec3(q_gp - q_C, q_prop * q_zr) + (q_hh - 0.5) * q_sct + q_wig;
-            vec3 q_W = q_R * q_P;
-            vec2 q_sp = q_W.xy + q_C;
-            float q_dd = length(q_p - q_sp);
-            float q_cov = clamp((q_r - q_dd) / q_pw + 0.5, 0.0, 1.0);
-            if (q_cov <= 0.0) continue;
-            vec2 q_xy = (q_p - q_sp) / max(q_r, 1e-3);
-            vec3 q_n = vec3(q_xy, sqrt(max(1.0 - dot(q_xy, q_xy), 0.0)));
-            vec3 q_l = normalize(vec3(-0.5, -0.7, 1.0));
-            float q_sh = 0.25 + 0.75 * max(dot(q_n, q_l), 0.0);
-            float q_sp2 = pow(max(dot(reflect(-q_l, q_n), vec3(0.0, 0.0, 1.0)), 0.0), 30.0) * 0.5;
-            vec4 q_col = vec4((q_u.rgb * q_sh + q_sp2) * q_u.a, q_u.a) * q_cov;
-            float q_zz = q_W.z;
-            if (q_cell == q_id0) continue;
-            if (q_zz > q_z0) { q_h1 = q_h0; q_z1 = q_z0; q_h0 = q_col; q_z0 = q_zz; q_id0 = q_cell; }
-            else if (q_zz > q_z1) { q_h1 = q_col; q_z1 = q_zz; }
+    float q_sct = scatter * q_s;
+    vec3 q_ro, q_rd; ba_ray(q_p, q_ro, q_rd);
+    float q_tpl = abs(q_rd.z) > 1e-4 ? max(-q_ro.z / q_rd.z, 1.0) : 1.0;
+    vec3 q_l = normalize(vec3(-0.5, -0.7, 1.0));
+    int q_K = twistAngle != 0.0 ? 8 : 1;
+    int q_nb = q_sct > 0.3 * q_gs ? 1 : 0;
+    int q_cap = q_nb == 1 ? 12 : 20;
+    vec4 q_h0 = vec4(0.0); float q_t0 = 1e30; vec4 q_h1 = vec4(0.0); float q_t1 = 1e30;
+    vec2 q_id0 = vec2(1e9); vec2 q_id1 = vec2(1e9);
+    for (int q_k = 0; q_k < 8; ++q_k) {
+        if (q_k >= q_K) break;
+        float q_tw = q_K == 1 ? 0.0 : twistAngle * (float(q_k) + 0.5) / float(q_K);
+        mat3 q_R = ba_cls(q_tw); mat3 q_Rt = transpose(q_R);
+        vec3 q_o = q_Rt * (q_ro - q_C3); vec3 q_d = q_Rt * q_rd;
+        float q_zr = q_sct + q_r;
+        vec2 q_a, q_b;
+        if (abs(q_d.z) > 1e-4) {
+            float q_ta = (-q_zr - q_o.z) / q_d.z; float q_tb = (q_zr - q_o.z) / q_d.z;
+            q_a = (q_o + q_d * q_ta).xy; q_b = (q_o + q_d * q_tb).xy;
+        } else { if (abs(q_o.z) > q_zr) continue; q_a = q_o.xy; q_b = q_o.xy; }
+        float q_len = length(q_b - q_a) / q_gs;
+        int q_steps = int(min(ceil(q_len) + 1.0, float(q_cap)));
+        for (int q_st = 0; q_st < 20; ++q_st) {
+            if (q_st >= q_steps) break;
+            vec2 q_g = mix(q_a, q_b, q_steps > 1 ? float(q_st) / float(q_steps - 1) : 0.0);
+            vec2 q_base = floor((q_g + q_C3.xy) / q_gs - 0.5);
+            for (int q_j = -1; q_j <= 2; ++q_j) for (int q_i = -1; q_i <= 2; ++q_i) {
+                if (q_nb == 0 && (q_i < 0 || q_j < 0 || q_i > 1 || q_j > 1)) continue;
+                vec2 q_cell = q_base + vec2(q_i, q_j);
+                if (q_cell == q_id0 || q_cell == q_id1) continue;
+                vec2 q_gp = (q_cell + 0.5) * q_gs;
+                vec4 q_c = texture(aurea_source, cc_pu(q_gp));
+                if (q_c.a < 0.99) continue;
+                vec3 q_hh = q_hash3(vec3(q_cell, 61.0));
+                vec4 q_u = aurea_unpremultiply(q_c);
+                if (q_K > 1 && min(int(ba_prop(q_gp, q_u, q_hh.x) * float(q_K)), q_K - 1) != q_k) continue;
+                vec3 q_off = (q_hash3(vec3(q_cell, 17.0)) - 0.5) * 2.0 * q_sct;
+                q_off = pt_rotax(q_off, normalize(q_hh - 0.5 + vec3(1e-4)), instabilityState);
+                vec3 q_W = q_C3 + q_R * (vec3(q_gp - q_C3.xy, 0.0) + q_off);
+                vec3 q_oc = q_ro - q_W; float q_bb = dot(q_oc, q_rd);
+                float q_d2 = dot(q_oc, q_oc) - q_bb * q_bb;
+                float q_tc = -q_bb;
+                if (q_tc <= 0.0) continue;
+                float q_fw = q_pw * q_tc / q_tpl;
+                float q_cov = clamp((q_r - sqrt(max(q_d2, 0.0))) / q_fw + 0.5, 0.0, 1.0);
+                if (q_cov <= 0.0) continue;
+                float q_th = q_tc - sqrt(max(q_r * q_r - q_d2, 0.0));
+                vec3 q_n = normalize(q_ro + q_rd * q_th - q_W);
+                float q_sh = 0.25 + 0.75 * max(dot(q_n, q_l), 0.0);
+                float q_sp = pow(max(dot(reflect(-q_l, q_n), -q_rd), 0.0), 30.0) * 0.5;
+                vec4 q_col = vec4(q_u.rgb * q_sh + q_sp, 1.0) * q_cov;
+                if (q_th < q_t0) { q_h1 = q_h0; q_t1 = q_t0; q_id1 = q_id0; q_h0 = q_col; q_t0 = q_th; q_id0 = q_cell; }
+                else if (q_th < q_t1) { q_h1 = q_col; q_t1 = q_th; q_id1 = q_cell; }
+            }
         }
     }
     return q_h0 + q_h1 * (1.0 - q_h0.a);

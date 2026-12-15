@@ -1,15 +1,15 @@
 {
-  "aureaPlugin": 3,
+  "aureaPlugin": 3.1,
   "id": "community.ccfx.particle-systems-ii",
-  "version": "2.0.0",
+  "version": "3.0.0",
   "author": "aurea-plugins (CC compatible, independent implementation)",
   "name": {
     "en": "CC Particle Systems II",
     "pt-BR": "CC Particle Systems II"
   },
   "description": {
-    "en": "2D particle system: up to 2048 live particles, each an exact closed-form trajectory (launch, gravity, air resistance, swirl or fire turbulence), sized and coloured from birth to death (or by the layer at the birth point), drawn as anti-aliased lines, shaded or faded spheres, stars, bubbles or squares. A 1/8 culling pass keeps it fast. Independent re-implementation of the After Effects effect \"CC Particle Systems II\" for AUREA. Not affiliated with or endorsed by Cycore Systems, Boris FX or Adobe.",
-    "pt-BR": "2D particle system: up to 2048 live particles, each an exact closed-form trajectory (launch, gravity, air resistance, swirl or fire turbulence), sized and coloured from birth to death (or by the layer at the birth point), drawn as anti-aliased lines, shaded or faded spheres, stars, bubbles or squares. A 1/8 culling pass keeps it fast. Reimplementacao independente do efeito \"CC Particle Systems II\" do After Effects para o AUREA. Sem vinculo com Cycore Systems, Boris FX ou Adobe."
+    "en": "2D particle system: up to 2048 live particles, each an exact closed-form trajectory for nine animation systems (launch, gravity, air resistance, twirl, vortex, fire oscillation, fractal models), eighteen particle types (anti-aliased lines, stars, spheres, bubbles, motion polygons, 3D-rotating polygons, ray-cast cubes and tetrahedra, polygons textured from the layer, refracting lenses), opacity maps, Source Alpha Inheritance, four colour maps and Composite / Screen / Add / Black Matte between particles. A 1/8 culling pass keeps it fast. Independent re-implementation of the After Effects effect \"CC Particle Systems II\" for AUREA. Not affiliated with or endorsed by Cycore Systems, Boris FX or Adobe.",
+    "pt-BR": "2D particle system: up to 2048 live particles, each an exact closed-form trajectory for nine animation systems (launch, gravity, air resistance, twirl, vortex, fire oscillation, fractal models), eighteen particle types (anti-aliased lines, stars, spheres, bubbles, motion polygons, 3D-rotating polygons, ray-cast cubes and tetrahedra, polygons textured from the layer, refracting lenses), opacity maps, Source Alpha Inheritance, four colour maps and Composite / Screen / Add / Black Matte between particles. A 1/8 culling pass keeps it fast. Reimplementacao independente do efeito \"CC Particle Systems II\" do After Effects para o AUREA. Sem vinculo com Cycore Systems, Boris FX ou Adobe."
   },
   "category": "CC Simulation",
   "kind": "shader",
@@ -20,7 +20,7 @@
       "label": "Birth Rate",
       "default": 2,
       "min": 0,
-      "max": 30
+      "max": 50
     },
     {
       "id": "longevity",
@@ -28,7 +28,8 @@
       "label": "Longevity (sec)",
       "default": 1.5,
       "min": 0.02,
-      "max": 20
+      "max": 30,
+      "animatable": false
     },
     {
       "id": "producerPosition",
@@ -40,7 +41,7 @@
       ]
     },
     {
-      "id": "producerRadiusX",
+      "id": "radiusX",
       "type": "float",
       "label": "Radius X",
       "default": 10,
@@ -48,7 +49,7 @@
       "max": 2000
     },
     {
-      "id": "producerRadiusY",
+      "id": "radiusY",
       "type": "float",
       "label": "Radius Y",
       "default": 10,
@@ -61,12 +62,14 @@
       "label": "Animation",
       "options": [
         "Explosive",
-        "Direction",
-        "Cone",
+        "Fractal Explosive",
         "Twirl",
+        "Twirly",
         "Vortex",
-        "Jet Sideways",
-        "Fire"
+        "Fire",
+        "Direction",
+        "Direction Normalized",
+        "Jet Sideways"
       ],
       "default": 0
     },
@@ -74,9 +77,17 @@
       "id": "velocity",
       "type": "float",
       "label": "Velocity",
-      "default": 0.6,
-      "min": 0,
+      "default": 1,
+      "min": -20,
       "max": 20
+    },
+    {
+      "id": "inheritVelocity",
+      "type": "float",
+      "label": "Inherit Velocity %",
+      "default": 0,
+      "min": -100,
+      "max": 100
     },
     {
       "id": "gravity",
@@ -103,12 +114,12 @@
       "max": 360
     },
     {
-      "id": "extraRandom",
+      "id": "extra",
       "type": "float",
       "label": "Extra",
-      "default": 50,
+      "default": 1,
       "min": 0,
-      "max": 100
+      "max": 10
     },
     {
       "id": "particleType",
@@ -116,13 +127,25 @@
       "label": "Particle Type",
       "options": [
         "Line",
+        "Star",
         "Shaded Sphere",
         "Faded Sphere",
-        "Star",
+        "Shaded & Faded Sphere",
         "Bubble",
-        "Square"
+        "Motion Polygon",
+        "TriPolygon",
+        "QuadPolygon",
+        "Cube",
+        "TetraHedron",
+        "Textured TriPolygon",
+        "Textured QuadPolygon",
+        "Lens Convex",
+        "Lens Concave",
+        "Lens Fade",
+        "Lens Darken Fade",
+        "Lens Bubble"
       ],
-      "default": 2
+      "default": 3
     },
     {
       "id": "birthSize",
@@ -149,12 +172,32 @@
       "max": 100
     },
     {
+      "id": "opacityMap",
+      "type": "enum",
+      "label": "Opacity Map",
+      "options": [
+        "Constant",
+        "Fade Out Sharp",
+        "Fade Out",
+        "Fade In",
+        "Fade In and Out",
+        "Oscillate"
+      ],
+      "default": 2
+    },
+    {
       "id": "maxOpacity",
       "type": "float",
       "label": "Max Opacity",
-      "default": 90,
+      "default": 75,
       "min": 0,
       "max": 100
+    },
+    {
+      "id": "sourceAlphaInheritance",
+      "type": "bool",
+      "label": "Source Alpha Inheritance",
+      "default": false
     },
     {
       "id": "colorMap",
@@ -162,7 +205,9 @@
       "label": "Color Map",
       "options": [
         "Birth to Death",
-        "Origin"
+        "Origin to Death",
+        "Birth to Origin",
+        "Origin Constant"
       ],
       "default": 0
     },
@@ -186,9 +231,47 @@
         "Composite",
         "Screen",
         "Add",
-        "Particles Only"
+        "Black Matte"
       ],
       "default": 0
+    }
+  ],
+  "presets": [
+    {
+      "id": "fireworks",
+      "name": "Fireworks",
+      "set": {
+        "animation": 0,
+        "velocity": 2.5,
+        "gravity": 1,
+        "particleType": 1,
+        "opacityMap": 1,
+        "birthRate": 6
+      }
+    },
+    {
+      "id": "fire",
+      "name": "Fire",
+      "set": {
+        "animation": 5,
+        "gravity": 0.8,
+        "particleType": 3,
+        "birthColor": "#FFD45A",
+        "deathColor": "#A11000",
+        "extra": 2,
+        "transferMode": 2
+      }
+    },
+    {
+      "id": "shatter",
+      "name": "Glass Shards",
+      "set": {
+        "particleType": 11,
+        "animation": 0,
+        "colorMap": 3,
+        "birthSize": 40,
+        "deathSize": 40
+      }
     }
   ],
   "passes": [

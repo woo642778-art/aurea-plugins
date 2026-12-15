@@ -393,183 +393,544 @@ vec3 cc_brdf(vec3 q_base, vec3 q_n, vec3 q_l, vec3 q_v, vec3 q_lc, float q_li,
     vec3 q_kd = (1.0 - q_F) * (1.0 - q_metal * 0.85);
     return q_base * q_amb + (q_kd * q_base * q_dif * q_nl + q_sp * q_spec * 0.25) * q_lc * q_li;
 }
+// ---- AE transfer modes (v3): q_b backdrop, q_s source, sRGB-encoded straight colour ----
+// 0 Normal 1 Darken 2 Multiply 3 Color Burn 4 Classic Color Burn 5 Linear Burn 6 Darker Color 7 Add 8 Lighten
+// 9 Screen 10 Color Dodge 11 Classic Color Dodge 12 Linear Dodge 13 Lighter Color 14 Overlay 15 Soft Light
+// 16 Hard Light 17 Linear Light 18 Vivid Light 19 Pin Light 20 Hard Mix 21 Difference 22 Classic Difference
+// 23 Exclusion 24 Subtract 25 Divide 26 Hue 27 Saturation 28 Color 29 Luminosity
+// 30 Stencil Alpha 31 Stencil Luma 32 Silhouette Alpha 33 Silhouette Luma 34 Alpha Add 35 Luminescent Premul
+float cc_burn1(float q_b, float q_s) { return q_b >= 1.0 ? 1.0 : (q_s <= 0.0 ? 0.0 : 1.0 - min(1.0, (1.0 - q_b) / q_s)); }
+float cc_dodge1(float q_b, float q_s) { return q_b <= 0.0 ? 0.0 : (q_s >= 1.0 ? 1.0 : min(1.0, q_b / (1.0 - q_s))); }
+float cc_soft1(float q_b, float q_s) {
+    return q_s < 0.5 ? 2.0 * q_b * q_s + q_b * q_b * (1.0 - 2.0 * q_s)
+                     : 2.0 * q_b * (1.0 - q_s) + sqrt(max(q_b, 0.0)) * (2.0 * q_s - 1.0);
+}
+float cc_sep1(float q_b, float q_s, int q_m) {
+    if (q_m == 1) return min(q_b, q_s);
+    if (q_m == 2) return q_b * q_s;
+    if (q_m == 3) return cc_burn1(q_b, q_s);
+    if (q_m == 4) return clamp(1.0 - (1.0 - q_b) / max(q_s, 1e-4), 0.0, 1.0);
+    if (q_m == 5) return max(q_b + q_s - 1.0, 0.0);
+    if (q_m == 7 || q_m == 12) return q_b + q_s;
+    if (q_m == 8) return max(q_b, q_s);
+    if (q_m == 9) return q_b + q_s - q_b * q_s;
+    if (q_m == 10) return cc_dodge1(q_b, q_s);
+    if (q_m == 11) return clamp(q_b / max(1.0 - q_s, 1e-4), 0.0, 1.0);
+    if (q_m == 14) return q_b < 0.5 ? 2.0 * q_b * q_s : 1.0 - 2.0 * (1.0 - q_b) * (1.0 - q_s);
+    if (q_m == 15) return cc_soft1(q_b, q_s);
+    if (q_m == 16) return q_s < 0.5 ? 2.0 * q_b * q_s : 1.0 - 2.0 * (1.0 - q_b) * (1.0 - q_s);
+    if (q_m == 17) return clamp(q_b + 2.0 * q_s - 1.0, 0.0, 1.0);
+    if (q_m == 18) return q_s < 0.5 ? cc_burn1(q_b, 2.0 * q_s) : cc_dodge1(q_b, 2.0 * q_s - 1.0);
+    if (q_m == 19) return q_s < 0.5 ? min(q_b, 2.0 * q_s) : max(q_b, 2.0 * q_s - 1.0);
+    if (q_m == 20) return q_b + q_s >= 1.0 ? 1.0 : 0.0;
+    if (q_m == 21 || q_m == 22) return abs(q_b - q_s);
+    if (q_m == 23) return q_b + q_s - 2.0 * q_b * q_s;
+    if (q_m == 24) return max(q_b - q_s, 0.0);
+    if (q_m == 25) return q_s <= 0.0 ? (q_b > 0.0 ? 1.0 : 0.0) : q_b / q_s;
+    return q_s;
+}
+float cc_l601(vec3 q_c) { return dot(q_c, vec3(0.3, 0.59, 0.11)); }
+vec3 cc_clipcol(vec3 q_c) {
+    float q_l = cc_l601(q_c); float q_n = min(min(q_c.r, q_c.g), q_c.b); float q_x = max(max(q_c.r, q_c.g), q_c.b);
+    if (q_n < 0.0) q_c = q_l + (q_c - q_l) * q_l / max(q_l - q_n, 1e-6);
+    if (q_x > 1.0) q_c = q_l + (q_c - q_l) * (1.0 - q_l) / max(q_x - q_l, 1e-6);
+    return q_c;
+}
+vec3 cc_setlum(vec3 q_c, float q_l) { return cc_clipcol(q_c + (q_l - cc_l601(q_c))); }
+float cc_sat3(vec3 q_c) { return max(max(q_c.r, q_c.g), q_c.b) - min(min(q_c.r, q_c.g), q_c.b); }
+vec3 cc_setsat(vec3 q_c, float q_s) {
+    float q_n = min(min(q_c.r, q_c.g), q_c.b); float q_x = max(max(q_c.r, q_c.g), q_c.b);
+    return q_x > q_n ? (q_c - q_n) * q_s / (q_x - q_n) : vec3(0.0);
+}
+vec3 cc_aemode(vec3 q_b, vec3 q_s, int q_m) {
+    if (q_m == 6) return cc_l601(q_s) < cc_l601(q_b) ? q_s : q_b;
+    if (q_m == 13) return cc_l601(q_s) > cc_l601(q_b) ? q_s : q_b;
+    if (q_m == 26) return cc_setlum(cc_setsat(q_s, cc_sat3(q_b)), cc_l601(q_b));
+    if (q_m == 27) return cc_setlum(cc_setsat(q_b, cc_sat3(q_s)), cc_l601(q_b));
+    if (q_m == 28) return cc_setlum(q_s, cc_l601(q_b));
+    if (q_m == 29) return cc_setlum(q_b, cc_l601(q_s));
+    vec3 q_bc = clamp(q_b, 0.0, 1.0); vec3 q_sc = clamp(q_s, 0.0, 1.0);
+    bool q_hdr = q_m == 0 || q_m == 7 || q_m == 12 || q_m == 8 || q_m == 1 || q_m == 2;
+    vec3 q_x = q_hdr ? q_b : q_bc; vec3 q_y = q_hdr ? q_s : q_sc;
+    return vec3(cc_sep1(q_x.r, q_y.r, q_m), cc_sep1(q_x.g, q_y.g, q_m), cc_sep1(q_x.b, q_y.b, q_m));
+}
+// Premultiplied linear top composited on premultiplied linear bottom with AE transfer mode q_m.
+vec4 cc_aecomp(vec4 q_top, vec4 q_bot, int q_m) {
+    if (q_m == 30) return q_bot * q_top.a;
+    if (q_m == 31) return q_bot * clamp(cc_l601(cc_enc(aurea_unpremultiply(q_top).rgb)), 0.0, 1.0) * q_top.a;
+    if (q_m == 32) return q_bot * (1.0 - q_top.a);
+    if (q_m == 33) return q_bot * (1.0 - clamp(cc_l601(cc_enc(aurea_unpremultiply(q_top).rgb)), 0.0, 1.0) * q_top.a);
+    if (q_m == 34) return vec4(q_top.rgb + q_bot.rgb, min(q_top.a + q_bot.a, 1.0));
+    if (q_m == 35) return vec4(q_top.rgb + q_bot.rgb * (1.0 - q_top.a), q_top.a + q_bot.a * (1.0 - q_top.a));
+    vec4 q_t = aurea_unpremultiply(q_top); vec4 q_b = aurea_unpremultiply(q_bot);
+    vec3 q_bl = cc_dec(cc_aemode(cc_enc(q_b.rgb), cc_enc(q_t.rgb), q_m));
+    vec3 q_mx = mix(q_t.rgb, q_bl, q_b.a);
+    return vec4(q_mx * q_t.a + q_b.rgb * q_b.a * (1.0 - q_t.a), q_t.a + q_b.a * (1.0 - q_t.a));
+}
 mat3 cc_rx(float q_a) { float q_c = cos(q_a); float q_s = sin(q_a); return mat3(1, 0, 0, 0, q_c, q_s, 0, -q_s, q_c); }
 mat3 cc_ry(float q_a) { float q_c = cos(q_a); float q_s = sin(q_a); return mat3(q_c, 0, -q_s, 0, 1, 0, q_s, 0, q_c); }
 mat3 cc_rz(float q_a) { float q_c = cos(q_a); float q_s = sin(q_a); return mat3(q_c, q_s, 0, -q_s, q_c, 0, 0, 0, 1); }
 
 // ---- effect ----
-#define PT_RATE birthRate
+#define PT_RATE (birthRate * 60.0)
 #define PT_LIFE longevity
 #define PT_PROD vec3(cc_lp(producerPosition), 0.0)
-#define PT_PRAD vec3(producerRadiusX, producerRadiusY, 0.0)
-#define PT_EXTRA (extraRandom * 0.01)
-#define PT_VEL velocity
-#define PT_DIR direction
-#define PT_ANIM cc_i(animation)
-#define PT_GRAV gravity
+#define PT_PRAD (vec3(radiusX, radiusY, 0.0) * aurea.layer.x / 1920.0)
+#define PT_EXTRA extra
+#define PT_EXA 0.0
+#define PT_VEL (velocity * 0.3125 * aurea.layer.x)
+#define PT_GRAV (gravity * 0.46875 * aurea.layer.x)
 #define PT_RES resistance
+#define PT_DIR direction
+#define PT_ANIM pt_anim(animation)
+#define PT_TW (1.5 + direction)
+#define PT_TWK (resistance * 0.06)
+#define PT_3D 0
+#define PT_DELAY 0.0
+#define PT_GAX vec3(0.0, 1.0, 0.0)
+#define PT_DAX vec3(0.0, -1.0, 0.0)
+#define PT_SEED 0.0
+#define PT_OSC (0.02 * aurea.layer.x)
+#define PT_ALPHA_INHERIT (sourceAlphaInheritance > 0.5 && cc_i(colorMap) != 3)
 #define PT_BSIZE birthSize
 #define PT_DSIZE deathSize
 #define PT_SVAR (sizeVariation * 0.01)
-#define PT_3D 0
-#define PT_RSCALE 0.8
+#define PT_RSCALE (aurea.layer.x / 1920.0)
+#define PT_CMAP cc_i(colorMap)
+#define PT_OPMAP cc_i(opacityMap)
+#define PT_MATTE (cc_i(transferMode) == 3)
+int pt_anim(float q_sel) { int q_t[9] = int[9](0, 1, 2, 3, 4, 5, 6, 7, 11); return q_t[clamp(int(q_sel + 0.5), 0, 8)]; }
+int pt_type(float q_sel) { int q_t[18] = int[18](0, 1, 2, 3, 4, 5, 6, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18); return q_t[clamp(int(q_sel + 0.5), 0, 17)]; }
 
 const int PT_BLOCK = 64;
 const int PT_NB = 32;
-float pt_scale() { return aurea.layer.x / 1920.0; }
-float pt_rate() { return max(PT_RATE, 0.0) * 60.0; }
 float pt_life() { return max(PT_LIFE, 0.02); }
+float pt_rate() { return max(PT_RATE, 0.0); }
 int pt_count() { return int(min(ceil(pt_rate() * pt_life()) + 1.0, float(PT_BLOCK * PT_NB))); }
-float pt_i0() { return floor((aurea.time.x - pt_life()) * pt_rate()); }
+// the newest pt_count() particles (when more are alive than can be drawn, the oldest are dropped)
+float pt_i0() { return floor(aurea.time.x * pt_rate()) - float(pt_count()) + 1.0; }
 vec3 pt_sph(vec2 q_u) {
     float q_z = q_u.x * 2.0 - 1.0; float q_ph = 6.2831853 * q_u.y; float q_r = sqrt(max(1.0 - q_z * q_z, 0.0));
     return vec3(q_r * cos(q_ph), q_r * sin(q_ph), q_z);
 }
-// Closed-form state of particle i. Returns false when it is not alive.
+vec3 pt_perp(vec3 q_a) {
+    vec3 q_t = abs(q_a.z) < 0.9 ? vec3(0.0, 0.0, 1.0) : vec3(1.0, 0.0, 0.0);
+    return normalize(cross(q_a, q_t));
+}
+vec3 pt_rotax(vec3 q_v, vec3 q_k, float q_t) {
+    float q_c = cos(q_t); float q_s = sin(q_t);
+    return q_v * q_c + cross(q_k, q_v) * q_s + q_k * dot(q_k, q_v) * (1.0 - q_c);
+}
+mat3 pt_rmat(vec3 q_k, float q_a) {
+    q_k = normalize(q_k); float q_c = cos(q_a); float q_s = sin(q_a); float q_t = 1.0 - q_c;
+    return mat3(q_t * q_k.x * q_k.x + q_c, q_t * q_k.x * q_k.y + q_s * q_k.z, q_t * q_k.x * q_k.z - q_s * q_k.y,
+                q_t * q_k.x * q_k.y - q_s * q_k.z, q_t * q_k.y * q_k.y + q_c, q_t * q_k.y * q_k.z + q_s * q_k.x,
+                q_t * q_k.x * q_k.z + q_s * q_k.y, q_t * q_k.y * q_k.z - q_s * q_k.x, q_t * q_k.z * q_k.z + q_c);
+}
+float pt_kdrag() { return max(PT_RES, 0.0) * 0.06; }
+// integrals of linear drag: position factor of v0, of gravity, and the velocity decay
+void pt_drag(float q_t, out float q_f, out float q_gg, out float q_e) {
+    float q_k = pt_kdrag(); q_e = exp(-q_k * q_t);
+    q_f = q_k > 1e-4 ? (1.0 - q_e) / q_k : q_t;
+    q_gg = q_k > 1e-4 ? (q_t - q_f) / q_k : 0.5 * q_t * q_t;
+}
+// Closed-form state of particle i (layer px). Returns false when it is not alive (or not emitted).
 bool pt_state(float q_i, out vec3 q_pos, out vec3 q_vel, out float q_a01, out vec3 q_p0, out vec4 q_h) {
     float q_rate = pt_rate(); float q_life = pt_life();
     float q_age = aurea.time.x - q_i / max(q_rate, 1e-4);
     q_pos = vec3(0.0); q_vel = vec3(0.0); q_a01 = 0.0; q_p0 = vec3(0.0); q_h = vec4(0.0);
     if (q_rate <= 0.0 || q_i < 0.0 || q_age < 0.0 || q_age > q_life) return false;
     q_a01 = q_age / q_life;
-    vec3 q_h1 = q_hash3(vec3(q_i, 11.0, 3.0)); vec3 q_h2 = q_hash3(vec3(q_i, 29.0, 7.0));
-    vec3 q_h3 = q_hash3(vec3(q_i, 47.0, 13.0));
+    float q_sd = PT_SEED * 7.31;
+    vec3 q_h1 = q_hash3(vec3(q_i, 11.0 + q_sd, 3.0)); vec3 q_h2 = q_hash3(vec3(q_i, 29.0 + q_sd, 7.0));
+    vec3 q_h3 = q_hash3(vec3(q_i, 47.0 + q_sd, 13.0));
     q_h = vec4(q_h1.x, q_h2.y, q_h3.z, q_h3.x);
-    float q_s = pt_scale();
-    vec3 q_P = PT_PROD;
-    vec3 q_R = PT_PRAD * q_s;
+    vec3 q_P = PT_PROD; vec3 q_R = PT_PRAD;
 #if PT_3D
     q_p0 = q_P + pt_sph(q_h1.xy) * pow(q_h1.z, 1.0 / 3.0) * q_R;
     vec3 q_rnd = pt_sph(q_h2.xz);
+    vec3 q_up = -PT_GAX; vec3 q_d0 = PT_DAX; vec3 q_tax = q_up;
 #else
     float q_ba = 6.2831853 * q_h1.y;
     q_p0 = q_P + vec3(cos(q_ba), sin(q_ba), 0.0) * sqrt(q_h1.x) * q_R;
     float q_ra = 6.2831853 * q_h2.x;
     vec3 q_rnd = vec3(cos(q_ra), sin(q_ra), 0.0);
+    vec3 q_up = vec3(0.0, -1.0, 0.0); vec3 q_d0 = vec3(sin(PT_DIR), -cos(PT_DIR), 0.0); vec3 q_tax = vec3(0.0, 0.0, 1.0);
 #endif
-    float q_ex = clamp(PT_EXTRA, 0.0, 1.0);
-    float q_sp = PT_VEL * 600.0 * q_s * (1.0 + (q_h2.y - 0.5) * q_ex);
-    vec3 q_d0 = vec3(sin(PT_DIR), -cos(PT_DIR), 0.0);
+#ifdef PT_ALPHA_INHERIT
+    if (PT_ALPHA_INHERIT && texture(aurea_source, cc_pu(q_p0.xy)).a <= q_h3.y * 0.98 + 0.01) return false;
+#endif
+    float q_t = max(q_age - PT_DELAY * q_life, 0.0);
+    float q_ex = max(PT_EXTRA, 0.0);
+    float q_sp = PT_VEL;
+    vec3 q_g = PT_GAX * PT_GRAV;
     int q_an = PT_ANIM;
-    vec3 q_g = vec3(0.0, PT_GRAV * 900.0 * q_s, 0.0);
-    vec3 q_v0;
-    if (q_an == 0) q_v0 = q_rnd * q_sp * (0.35 + 0.65 * q_h3.z);
-    else if (q_an == 1) q_v0 = normalize(q_d0 + q_rnd * 0.12 * (0.25 + q_ex)) * q_sp;
-    else if (q_an == 2) q_v0 = normalize(q_d0 + q_rnd * 0.6 * (0.25 + q_ex)) * q_sp;
-    else if (q_an == 3 || q_an == 4) {
-        vec3 q_o = q_p0 - q_P + q_rnd * 0.5 * q_s;
-        vec3 q_tg = normalize(vec3(-q_o.y, q_o.x, 0.0) + vec3(1e-4, 0.0, 0.0));
-        q_v0 = (q_tg * 0.25 + normalize(q_o + vec3(1e-4)) * 0.9 + q_rnd * 0.2 * q_ex) * q_sp;
+    float q_rs = 0.35 + 0.65 * q_h3.z;
+    vec3 q_v0 = q_rnd * q_sp * q_rs;
+    float q_w0 = 0.0; float q_wk = 0.0; bool q_log = false;
+    if (q_an == 1) {
+        // fractal model chosen by Direction (whole degrees: not interpolated)
+        float q_m = floor(PT_DIR * 57.2957795 + 0.5);
+        float q_fr = q_noise(q_rnd * 2.2 + vec3(q_m * 1.37, q_m * 0.71, q_m * 0.29));
+        q_v0 = q_rnd * q_sp * clamp(0.55 + 1.2 * q_fr, 0.05, 2.0);
+    } else if (q_an == 14) {
+        q_v0 = q_rnd * q_sp * q_rs / (1.0 + 2.0 * q_ex);
+    } else if (q_an == 15 || q_an == 16) {
+        // fractal omni / uni: frequency = Extra, model = Extra Angle (interpolated)
+        vec3 q_dir = q_an == 16 ? normalize(q_up * 1.3 + q_rnd * 0.55) : q_rnd;
+        vec3 q_np = q_dir * (0.6 + q_ex * 2.0) + vec3(PT_EXA * 0.61, PT_EXA * 0.37, PT_EXA * 0.23);
+        vec3 q_dv = vec3(q_noise(q_np + 11.0), q_noise(q_np + 23.0), q_noise(q_np + 37.0));
+#if !PT_3D
+        q_dv.z = 0.0;
+#endif
+        q_v0 = normalize(q_dir + q_dv * 0.4 + vec3(1e-5)) * q_sp * clamp(0.6 + 1.3 * q_noise(q_np), 0.05, 2.2);
+    } else if (q_an == 2 || q_an == 3) {
+        q_w0 = PT_TW * (q_an == 3 ? (q_h2.z - 0.5) * 3.0 : 1.0);
+        q_wk = PT_TWK;
+    } else if (q_an == 4) {
+        vec3 q_o = q_p0 - q_P; vec3 q_rad = q_o - q_tax * dot(q_o, q_tax);
+        vec3 q_rr = q_rnd - q_up * dot(q_rnd, q_up);
+        q_rad = dot(q_rad, q_rad) > 1e-4 ? normalize(q_rad) : (dot(q_rr, q_rr) > 1e-6 ? normalize(q_rr) : pt_perp(q_up));
+        q_v0 = q_up * q_sp * (0.6 + 0.4 * q_h3.z) + q_rad * q_sp * 0.12;
+        q_g = q_rad * abs(PT_GRAV) * 0.8;
+        q_w0 = PT_TW * 2.0; q_wk = PT_TWK + 1.0; q_log = true;
+    } else if (q_an == 5) {
+        q_v0 = (q_up * 0.55 + q_rnd * 0.25) * q_sp * q_rs;
+        q_g = -q_g;
+    } else if (q_an >= 6 && q_an <= 10) {
+        float q_sg = ((q_an == 8 || q_an == 9) && q_h2.z < 0.5) ? -1.0 : 1.0;
+        bool q_nm = q_an == 7 || q_an == 9;
+        float q_cone = q_an == 10 ? 0.08 : 0.3;
+        q_v0 = normalize(q_d0 * q_sg + q_rnd * q_cone * q_ex + vec3(1e-5)) * q_sp * (q_nm ? 1.0 : q_rs);
+    } else if (q_an == 11) {
+#if PT_3D
+        vec3 q_sw = pt_rotax(pt_perp(q_d0), q_d0, 6.2831853 * q_h3.y);
+#else
+        vec3 q_sw = vec3(-q_d0.y, q_d0.x, 0.0) * (q_h2.z < 0.5 ? -1.0 : 1.0);
+#endif
+        q_v0 = normalize(q_sw + q_rnd * 0.2 * q_ex + vec3(1e-5)) * q_sp * q_rs;
+    } else if (q_an == 12) {
+        vec3 q_dir = pt_rotax(q_d0, pt_perp(q_d0), PT_EXA);
+        q_v0 = normalize(q_dir + q_rnd * 0.3 * q_ex + vec3(1e-5)) * q_sp * q_rs;
+    } else if (q_an == 13) {
+        vec3 q_bx = pt_perp(q_d0); vec3 q_by = cross(q_d0, q_bx);
+        float q_ph = 6.2831853 * q_h3.y;
+        vec3 q_dir = q_d0 * cos(PT_EXA) + (q_bx * cos(q_ph) + q_by * sin(q_ph)) * sin(PT_EXA);
+        q_v0 = normalize(q_dir + q_rnd * 0.3 * q_ex + vec3(1e-5)) * q_sp * q_rs;
     }
-    else if (q_an == 5) q_v0 = normalize(vec3(q_h2.z < 0.5 ? -1.0 : 1.0, -0.2, 0.0) + q_rnd * 0.15 * (0.25 + q_ex)) * q_sp;
-    else { q_v0 = normalize(vec3(0.0, -1.0, 0.0) + q_rnd * 0.45 * (0.25 + q_ex)) * q_sp * 0.55; q_g = -q_g * 0.35; }
-    float q_k = PT_RES * 0.06;
-    float q_e = exp(-q_k * q_age);
-    float q_f = q_k > 1e-4 ? (1.0 - q_e) / q_k : q_age;
-    float q_gg = q_k > 1e-4 ? (q_age - q_f) / q_k : 0.5 * q_age * q_age;
+    float q_f, q_gg, q_e; pt_drag(q_t, q_f, q_gg, q_e);
     q_pos = q_p0 + q_v0 * q_f + q_g * q_gg;
     q_vel = q_v0 * q_e + q_g * q_f;
-    if (q_an == 3 || q_an == 4) {
-        float q_rot = q_an == 3 ? 2.4 * q_age : 5.0 * log(1.0 + 1.5 * q_age) / 1.5;
-        float q_w = q_an == 3 ? 2.4 : 5.0 / (1.0 + 1.5 * q_age);
-        float q_cs = cos(q_rot); float q_sn = sin(q_rot);
-        vec2 q_o = q_pos.xy - q_P.xy;
-        q_pos.xy = q_P.xy + vec2(q_cs * q_o.x - q_sn * q_o.y, q_sn * q_o.x + q_cs * q_o.y);
-        vec2 q_v = vec2(q_cs * q_vel.x - q_sn * q_vel.y, q_sn * q_vel.x + q_cs * q_vel.y);
-        q_vel.xy = q_v + q_w * vec2(-(q_pos.y - q_P.y), q_pos.x - q_P.x);
+    if (q_w0 != 0.0) {
+        float q_th; float q_w;
+        if (q_log) { q_th = q_w0 * log(1.0 + q_wk * q_t) / max(q_wk, 1e-4); q_w = q_w0 / (1.0 + q_wk * q_t); }
+        else if (q_wk > 1e-4) { float q_e2 = exp(-q_wk * q_t); q_th = q_w0 * (1.0 - q_e2) / q_wk; q_w = q_w0 * q_e2; }
+        else { q_th = q_w0 * q_t; q_w = q_w0; }
+        q_pos = q_P + pt_rotax(q_pos - q_P, q_tax, q_th);
+        q_vel = pt_rotax(q_vel, q_tax, q_th) + q_w * cross(q_tax, q_pos - q_P);
     }
-    if (q_an == 6) {
-        vec3 q_np = vec3(q_pos.xy * 0.004 / q_s, q_age * 1.3 + q_h1.z * 10.0);
-        q_pos.xy += vec2(q_noise(q_np), q_noise(q_np + 17.3)) * 45.0 * q_s * q_age;
+    if (q_an == 5) {
+#if PT_3D
+        vec3 q_side = pt_rotax(pt_perp(q_up), q_up, 6.2831853 * q_h1.x);
+#else
+        vec3 q_side = vec3(1.0, 0.0, 0.0);
+#endif
+        float q_fq = 2.0 + 2.0 * q_h2.y; float q_ph = 6.2831853 * q_h3.x;
+        float q_amp = q_ex * PT_OSC * sqrt(q_t);
+        q_pos += q_side * q_amp * sin(6.2831853 * q_fq * q_t + q_ph);
+        q_vel += q_side * q_amp * 6.2831853 * q_fq * cos(6.2831853 * q_fq * q_t + q_ph);
     }
+#ifdef PT_FLOOR
+    int q_fm = PT_FLOOR;
+    float q_Fy = PT_FLOOR_Y;
+    bool q_fok = q_fm != 0 && q_w0 == 0.0 && q_an != 5 && q_an != 14 && q_p0.y < q_Fy;
+    if (q_fm == 3 && pt_kdrag() > 1e-4) q_fok = false;
+    if (q_fok) {
+        float q_th = -1.0;
+        float q_y0 = q_p0.y - q_Fy;
+        if (pt_kdrag() <= 1e-4) {
+            float q_qa = 0.5 * q_g.y; float q_qb = q_v0.y;
+            if (abs(q_qa) < 1e-6) { if (q_qb > 0.0) q_th = -q_y0 / q_qb; }
+            else {
+                float q_disc = q_qb * q_qb - 4.0 * q_qa * q_y0;
+                if (q_disc >= 0.0) {
+                    float q_sq = sqrt(q_disc);
+                    float q_r1 = (-q_qb - q_sq) / (2.0 * q_qa); float q_r2 = (-q_qb + q_sq) / (2.0 * q_qa);
+                    float q_lo = min(q_r1, q_r2); float q_hi = max(q_r1, q_r2);
+                    q_th = q_lo > 0.0 ? q_lo : (q_hi > 0.0 ? q_hi : -1.0);
+                }
+            }
+        } else {
+            float q_prev = 0.0;
+            for (int q_s = 1; q_s <= 16; ++q_s) {
+                float q_tt = q_t * float(q_s) / 16.0;
+                float q_f2, q_g2, q_e2; pt_drag(q_tt, q_f2, q_g2, q_e2);
+                if (q_p0.y + q_v0.y * q_f2 + q_g.y * q_g2 >= q_Fy) {
+                    float q_lo = q_prev; float q_hi = q_tt;
+                    for (int q_b2 = 0; q_b2 < 10; ++q_b2) {
+                        float q_md = 0.5 * (q_lo + q_hi); pt_drag(q_md, q_f2, q_g2, q_e2);
+                        if (q_p0.y + q_v0.y * q_f2 + q_g.y * q_g2 >= q_Fy) q_hi = q_md; else q_lo = q_md;
+                    }
+                    q_th = q_hi; break;
+                }
+                q_prev = q_tt;
+            }
+        }
+        if (q_th >= 0.0 && q_th <= q_t) {
+            float q_fh, q_gh, q_eh; pt_drag(q_th, q_fh, q_gh, q_eh);
+            vec3 q_ph = q_p0 + q_v0 * q_fh + q_g * q_gh; q_ph.y = q_Fy;
+            vec3 q_vh = q_v0 * q_eh + q_g * q_fh;
+            float q_tau = q_t - q_th;
+            if (q_fm == 2) { q_pos = q_ph; q_vel = vec3(0.0); }
+            else if (q_fm == 1) { q_pos.y = q_Fy; q_vel.y = 0.0; }
+            else {
+                // bounce train: restitution per bounce, flight times form a geometric series
+                float q_rst = clamp(PT_BOUNCE * (1.0 - PT_BRAND * q_h2.x), 0.0, 0.98);
+                vec2 q_sj = (q_hash3(vec3(q_i, 61.0, 5.0)).xy - 0.5) * 2.0 * PT_BSPREAD * max(q_vh.y, 0.0);
+                vec3 q_v1 = vec3(q_vh.x + q_sj.x, 0.0, q_vh.z + q_sj.y);
+                float q_u0 = max(q_vh.y, 0.0) * q_rst;
+                float q_gy = q_g.y; float q_y; float q_vy;
+                if (q_gy <= 1e-4) { q_y = q_Fy - q_u0 * q_tau + 0.5 * q_gy * q_tau * q_tau; q_vy = -q_u0 + q_gy * q_tau; }
+                else {
+                    float q_d0b = 2.0 * q_u0 / q_gy;
+                    float q_tinf = q_d0b / max(1.0 - q_rst, 1e-3);
+                    if (q_u0 <= 1e-3 || q_tau >= q_tinf) { q_y = q_Fy; q_vy = 0.0; }
+                    else {
+                        float q_nb = q_rst > 1e-3 ? floor(log(max(1.0 - q_tau * (1.0 - q_rst) / q_d0b, 1e-6)) / log(q_rst)) : 0.0;
+                        float q_en = pow(q_rst, q_nb);
+                        float q_tn = q_tau - q_d0b * (1.0 - q_en) / (1.0 - q_rst);
+                        float q_un = q_u0 * q_en;
+                        q_y = min(q_Fy - q_un * q_tn + 0.5 * q_gy * q_tn * q_tn, q_Fy); q_vy = -q_un + q_gy * q_tn;
+                    }
+                }
+                q_pos = vec3(q_ph.x + q_v1.x * q_tau + 0.5 * q_g.x * q_tau * q_tau, q_y,
+                             q_ph.z + q_v1.z * q_tau + 0.5 * q_g.z * q_tau * q_tau);
+                q_vel = vec3(q_v1.x + q_g.x * q_tau, q_vy, q_v1.z + q_g.z * q_tau);
+            }
+        }
+    }
+#endif
+#ifdef PT_POST
+    if (!pt_post(q_pos, q_vel)) return false;
+#endif
     return true;
 }
 float pt_size(float q_a01, vec4 q_h) {
-    float q_sz = mix(PT_BSIZE, PT_DSIZE, q_a01) * (1.0 + (q_h.y - 0.5) * PT_SVAR);
-    return max(q_sz, 0.0) * PT_RSCALE * pt_scale();
+    float q_sz = mix(PT_BSIZE, PT_DSIZE, q_a01) * (1.0 + (q_h.y - 0.5) * 2.0 * PT_SVAR);
+    return max(q_sz, 0.0) * PT_RSCALE;
+}
+float pt_opmap(float q_t) {
+    int q_m = PT_OPMAP;
+#ifdef PT_OPCURVE
+    if (q_m < 0) return clamp(PT_OPCURVE(q_t), 0.0, 1.0);
+#endif
+    if (q_m == 1) return 1.0 - smoothstep(0.8, 1.0, q_t);
+    if (q_m == 2) return 1.0 - q_t;
+    if (q_m == 3) return q_t;
+    if (q_m == 4) return sin(3.14159265 * q_t);
+    if (q_m == 5) return 0.5 + 0.5 * cos(6.2831853 * 4.0 * q_t);
+    return 1.0;
+}
+#ifndef PT_NO_COLOR
+vec4 pt_color(float q_a01, vec3 q_p0) {
+    int q_m = PT_CMAP;
+#ifdef PT_CUSTOM
+    if (q_m < 0) return vec4(PT_CUSTOM(q_a01).rgb, 1.0);
+#endif
+    vec4 q_o = vec4(1.0);
+    if (q_m >= 1) q_o = aurea_unpremultiply(texture(aurea_source, cc_pu(q_p0.xy)));
+    vec4 q_b = vec4(birthColor.rgb, 1.0); vec4 q_dc = vec4(deathColor.rgb, 1.0);
+    if (q_m == 1) return mix(q_o, q_dc, q_a01);
+    if (q_m == 2) return mix(q_b, q_o, q_a01);
+    if (q_m == 3) return q_o;
+    return mix(q_b, q_dc, q_a01);
+}
+#endif
+// transfer between overlapping particles (premultiplied, new particle on top)
+vec4 pt_mix(vec4 q_acc, vec4 q_c, int q_m) {
+    if (q_m == 1) return vec4(q_acc.rgb + q_c.rgb - q_acc.rgb * min(q_c.rgb, vec3(1.0)), q_acc.a + q_c.a - q_acc.a * q_c.a);
+    if (q_m == 2) return vec4(q_acc.rgb + q_c.rgb, q_acc.a + q_c.a - q_acc.a * q_c.a);
+    return q_c + q_acc * (1.0 - q_c.a);
 }
 
-vec4 pt_shape(vec2 q_p, vec2 q_c, vec2 q_v, float q_r, vec3 q_col, float q_al, int q_ty, float q_spin) {
+struct PtP { vec2 c; vec2 v; float r; vec3 col; float al; mat3 R; vec2 p0; vec4 h; float z; float dist; };
+
+vec4 pt_tex(vec2 q_u, PtP q_q) { return texture(aurea_source, cc_pu(q_q.p0 + q_u * q_q.r)); }
+bool pt_get(float q_i, out PtP q_q, bool q_full) {
+    vec3 q_pos, q_vel, q_p0; float q_a01; vec4 q_h;
+    q_q.c = vec2(0.0); q_q.v = vec2(0.0); q_q.r = 0.0; q_q.col = vec3(0.0); q_q.al = 0.0; q_q.R = mat3(1.0);
+    q_q.p0 = vec2(0.0); q_q.h = vec4(0.0); q_q.z = 0.0; q_q.dist = 0.0;
+    if (!pt_state(q_i, q_pos, q_vel, q_a01, q_p0, q_h)) return false;
+    q_q.c = q_pos.xy; q_q.v = q_vel.xy; q_q.r = pt_size(q_a01, q_h); q_q.p0 = q_p0.xy; q_q.h = q_h;
+    if (!q_full) return true;
+    vec4 q_cl = pt_color(q_a01, q_p0);
+    q_q.col = q_cl.rgb; q_q.al = maxOpacity * 0.01 * pt_opmap(q_a01) * q_cl.a;
+    float q_age = q_a01 * pt_life();
+    q_q.R = pt_rmat(pt_sph(q_h.zw), q_h.x * 6.2831853 + (q_h.y - 0.5) * 6.0 * q_age);
+    return true;
+}
+
+float pt_cr(vec2 q_a, vec2 q_b) { return q_a.x * q_b.y - q_a.y * q_b.x; }
+float pt_polysd(vec2 q_d, vec2 q_v[4], int q_n) {
+    float q_or = pt_cr(q_v[1] - q_v[0], q_v[2] - q_v[0]) >= 0.0 ? 1.0 : -1.0;
+    float q_sd = -1e9;
+    for (int q_k = 0; q_k < 4; ++q_k) {
+        if (q_k >= q_n) break;
+        vec2 q_a = q_v[q_k]; vec2 q_b = q_v[(q_k + 1) % q_n];
+        vec2 q_e = q_b - q_a; float q_l = length(q_e);
+        if (q_l < 1e-5) continue;
+        q_sd = max(q_sd, -q_or * pt_cr(q_e / q_l, q_d - q_a));
+    }
+    return q_sd;
+}
+// orthographic ray through a convex polyhedron in the particle frame (cube: 6 planes, tetrahedron: 4)
+bool pt_hull(vec2 q_d, mat3 q_R, bool q_cube, float q_r, out vec3 q_nw) {
+    mat3 q_Rt = transpose(q_R);
+    vec3 q_o = q_Rt * vec3(q_d, 4.0 * q_r); vec3 q_dir = q_Rt * vec3(0.0, 0.0, -1.0);
+    float q_t0 = -1e9; float q_t1 = 1e9; vec3 q_ne = vec3(0.0, 0.0, 1.0);
+    for (int q_k = 0; q_k < 6; ++q_k) {
+        if (!q_cube && q_k >= 4) break;
+        vec3 q_n; float q_hh;
+        if (q_cube) { q_n = vec3(0.0); q_n[q_k / 2] = (q_k % 2 == 0) ? 1.0 : -1.0; q_hh = 0.6 * q_r; }
+        else {
+            q_n = normalize(vec3((q_k == 0 || q_k == 1) ? 1.0 : -1.0, (q_k == 0 || q_k == 2) ? 1.0 : -1.0,
+                                 (q_k == 0 || q_k == 3) ? 1.0 : -1.0));
+            q_hh = 0.42 * q_r;
+        }
+        float q_dn = dot(q_n, q_dir); float q_num = q_hh - dot(q_n, q_o);
+        if (abs(q_dn) < 1e-6) { if (q_num < 0.0) return false; continue; }
+        float q_t = q_num / q_dn;
+        if (q_dn < 0.0) { if (q_t > q_t0) { q_t0 = q_t; q_ne = q_n; } }
+        else q_t1 = min(q_t1, q_t);
+    }
+    q_nw = q_R * q_ne;
+    return q_t0 <= q_t1;
+}
+vec4 pt_shape(vec2 q_p, PtP q_q, int q_ty, vec3 q_l) {
     float q_pw = 1.0 / aurea.layer.z;
-    vec2 q_d = q_p - q_c;
-    float q_cov = 0.0; vec3 q_c3 = q_col;
+    vec2 q_d = q_p - q_q.c; float q_r = q_q.r;
+    float q_cov = 0.0; vec3 q_c3 = q_q.col;
+    float q_spin = atan(q_q.R[0].y, q_q.R[0].x);
     if (q_ty == 0) {
-        vec2 q_tail = -q_v * (1.0 / 30.0);
+        vec2 q_tail = -q_q.v * (1.0 / 30.0);
         float q_l2 = dot(q_tail, q_tail);
         float q_t = q_l2 > 1e-6 ? clamp(dot(q_d, q_tail) / q_l2, 0.0, 1.0) : 0.0;
         float q_dist = length(q_d - q_tail * q_t);
         float q_wt = q_r * 0.3; float q_w = max(q_wt, 0.5 * q_pw);
         q_cov = clamp((q_w - q_dist) / q_pw + 0.5, 0.0, 1.0) * (q_wt / q_w) * (1.0 - 0.75 * q_t);
     } else if (q_ty == 1) {
-        float q_rr = max(q_r, 0.5 * q_pw);
+        float q_cs = cos(q_spin); float q_sn = sin(q_spin);
+        vec2 q_s = abs(vec2(q_cs * q_d.x + q_sn * q_d.y, -q_sn * q_d.x + q_cs * q_d.y)) / max(q_r, q_pw);
+        float q_core = exp(-length(q_s) * 5.0);
+        float q_ray = exp(-q_s.y * 14.0) * max(1.0 - q_s.x, 0.0) + exp(-q_s.x * 14.0) * max(1.0 - q_s.y, 0.0);
+        q_cov = clamp(q_core * 1.5 + q_ray, 0.0, 1.0) * min(q_r / q_pw, 1.0);
+        q_c3 = q_q.col + vec3(q_core * 1.5);
+    } else if (q_ty >= 2 && q_ty <= 5) {
+        float q_rr = max(q_r, 0.6 * q_pw);
         float q_x = length(q_d) / q_rr;
-        q_cov = clamp((q_rr - length(q_d)) / q_pw + 0.5, 0.0, 1.0) * min(q_r / q_rr, 1.0);
+        float q_edge = clamp((q_rr - length(q_d)) / q_pw + 0.5, 0.0, 1.0) * min(q_r / q_rr, 1.0);
         vec2 q_xy = q_d / q_rr;
         vec3 q_n = vec3(q_xy, sqrt(max(1.0 - dot(q_xy, q_xy), 0.0)));
-        vec3 q_l = normalize(vec3(-0.6, -0.8, 1.2));
-        float q_sh = 0.22 + 0.78 * max(dot(q_n, q_l), 0.0);
+        float q_nl = max(dot(q_n, q_l), 0.0);
         float q_spc = pow(max(dot(reflect(-q_l, q_n), vec3(0.0, 0.0, 1.0)), 0.0), 28.0) * 0.8;
-        q_c3 = q_col * q_sh + vec3(q_spc);
-    } else if (q_ty == 2) {
-        float q_rr = max(q_r, 0.7 * q_pw);
-        float q_x2 = dot(q_d, q_d) / (q_rr * q_rr);
-        q_cov = q_x2 < 1.0 ? (1.0 - q_x2) * (1.0 - q_x2) * min(q_r / q_rr, 1.0) : 0.0;
-    } else if (q_ty == 3) {
-        float q_cs = cos(q_spin); float q_sn = sin(q_spin);
-        vec2 q_q = abs(vec2(q_cs * q_d.x + q_sn * q_d.y, -q_sn * q_d.x + q_cs * q_d.y)) / max(q_r, q_pw);
-        float q_core = exp(-length(q_q) * 5.0);
-        float q_ray = exp(-q_q.y * 14.0) * max(1.0 - q_q.x, 0.0) + exp(-q_q.x * 14.0) * max(1.0 - q_q.y, 0.0);
-        q_cov = clamp(q_core * 1.5 + q_ray, 0.0, 1.0);
-        q_c3 = q_col + vec3(q_core * 1.5);
-    } else if (q_ty == 4) {
+        float q_x2 = min(q_x * q_x, 1.0);
+        if (q_ty == 2) { q_cov = q_edge; q_c3 = q_q.col * (0.22 + 0.78 * q_nl) + vec3(q_spc); }
+        else if (q_ty == 3) { q_cov = q_edge * (1.0 - q_x2) * (1.0 - q_x2); }
+        else if (q_ty == 4) { q_cov = q_edge * (1.0 - q_x2); q_c3 = q_q.col * (0.22 + 0.78 * q_nl) * (1.0 - 0.6 * q_x2); }
+        else {
+            float q_rim = smoothstep(0.62, 0.97, q_x);
+            vec2 q_hl = q_xy - vec2(-0.35, -0.38);
+            float q_spot = exp(-dot(q_hl, q_hl) / 0.018);
+            q_cov = q_edge * clamp(0.12 + 0.75 * q_rim + q_spot, 0.0, 1.0);
+            q_c3 = q_q.col * (0.6 + 0.6 * q_rim) + vec3(q_spot * 1.2);
+        }
+    } else if (q_ty == 6 || q_ty == 7) {
+        float q_vl = length(q_q.v);
+        vec2 q_u = q_vl > 1e-3 ? q_q.v / q_vl : vec2(0.0, -1.0); vec2 q_pp = vec2(-q_u.y, q_u.x);
+        float q_L = q_r + q_vl / 30.0;
+        vec2 q_v[4];
+        if (q_ty == 6) { q_v[0] = q_u * q_L; q_v[1] = -q_u * q_L * 0.45 + q_pp * q_r * 0.8; q_v[2] = -q_u * q_L * 0.45 - q_pp * q_r * 0.8; q_v[3] = q_v[2]; }
+        else { q_v[0] = q_u * q_L * 0.75; q_v[1] = q_pp * q_r * 0.7; q_v[2] = -q_u * q_L * 0.75; q_v[3] = -q_pp * q_r * 0.7; }
+        float q_sd = pt_polysd(q_d, q_v, q_ty == 6 ? 3 : 4);
+        q_cov = clamp(0.5 - q_sd / q_pw, 0.0, 1.0);
+    } else if (q_ty == 8 || q_ty == 9 || q_ty == 12 || q_ty == 13) {
+        bool q_tri = q_ty == 8 || q_ty == 12;
+        vec3 q_l3[4];
+        if (q_tri) { q_l3[0] = vec3(0.0, -1.0, 0.0); q_l3[1] = vec3(-0.866, 0.5, 0.0); q_l3[2] = vec3(0.866, 0.5, 0.0); q_l3[3] = q_l3[2]; }
+        else { q_l3[0] = vec3(-0.75, -0.75, 0.0); q_l3[1] = vec3(0.75, -0.75, 0.0); q_l3[2] = vec3(0.75, 0.75, 0.0); q_l3[3] = vec3(-0.75, 0.75, 0.0); }
+        vec2 q_v[4];
+        for (int q_k = 0; q_k < 4; ++q_k) q_v[q_k] = (q_q.R * q_l3[q_k]).xy * q_r;
+        float q_sd = pt_polysd(q_d, q_v, q_tri ? 3 : 4);
+        q_cov = clamp(0.5 - q_sd / q_pw, 0.0, 1.0);
+        vec3 q_n = q_q.R * vec3(0.0, 0.0, 1.0);
+        float q_sh = 0.3 + 0.7 * abs(dot(q_n, q_l));
+        if (q_ty >= 12 && q_cov > 0.0) {
+            mat2 q_M = mat2(q_q.R[0].xy, q_q.R[1].xy) * q_r;
+            if (abs(determinant(q_M)) > 1e-4 * q_r * q_r) {
+                vec4 q_tx = pt_tex(inverse(q_M) * q_d, q_q);
+                vec4 q_tu = aurea_unpremultiply(q_tx);
+                q_c3 = q_tu.rgb * q_q.col; q_cov *= q_tu.a;
+            } else q_cov = 0.0;
+        }
+        q_c3 *= q_sh;
+    } else if (q_ty == 10 || q_ty == 11) {
+        // 4 rotated-grid sub-samples for anti-aliased silhouettes
+        vec3 q_sum = vec3(0.0); float q_hit = 0.0;
+        for (int q_k = 0; q_k < 4; ++q_k) {
+            vec2 q_o = vec2(q_k == 0 ? 0.125 : (q_k == 1 ? 0.375 : (q_k == 2 ? -0.125 : -0.375)),
+                            q_k == 0 ? 0.375 : (q_k == 1 ? -0.125 : (q_k == 2 ? -0.375 : 0.125))) * q_pw;
+            vec3 q_nw;
+            if (pt_hull(q_d + q_o, q_q.R, q_ty == 10, q_r, q_nw)) {
+                q_sum += q_q.col * (0.25 + 0.75 * max(dot(q_nw, q_l), 0.0)); q_hit += 1.0;
+            }
+        }
+        q_cov = q_hit * 0.25; q_c3 = q_hit > 0.0 ? q_sum / q_hit : q_q.col;
+    } else if (q_ty >= 14 && q_ty <= 18) {
         float q_rr = max(q_r, q_pw);
-        float q_x = length(q_d) / q_rr;
-        float q_edge = clamp((q_rr - length(q_d)) / q_pw + 0.5, 0.0, 1.0);
-        float q_rim = smoothstep(0.62, 0.97, q_x);
-        vec2 q_hl = q_d / q_rr - vec2(-0.35, -0.38);
-        float q_spot = exp(-dot(q_hl, q_hl) / 0.018);
-        q_cov = q_edge * clamp(0.12 + 0.75 * q_rim + q_spot, 0.0, 1.0);
-        q_c3 = q_col * (0.6 + 0.6 * q_rim) + vec3(q_spot * 1.2);
+        float q_x = length(q_d) / q_rr; float q_x2 = min(q_x * q_x, 1.0);
+        float q_edge = clamp((q_rr - length(q_d)) / q_pw + 0.5, 0.0, 1.0) * min(q_r / q_rr, 1.0);
+        bool q_vex = q_ty == 14 || q_ty == 18;
+        vec2 q_sp = q_q.c + q_d * (q_vex ? mix(0.35, 1.0, q_x2) : mix(2.2, 1.0, q_x2));
+        vec4 q_bg = aurea_unpremultiply(texture(aurea_source, cc_pu(q_sp)));
+        q_c3 = q_bg.rgb; q_cov = q_edge * q_bg.a;
+        if (q_ty == 16) q_cov *= 1.0 - q_x2;
+        else if (q_ty == 17) { q_cov *= 1.0 - q_x2; q_c3 *= 1.0 - 0.7 * q_x2; }
+        else if (q_ty == 18) q_cov *= q_x2;
     } else {
-        float q_cs = cos(q_spin); float q_sn = sin(q_spin);
-        vec2 q_q = abs(vec2(q_cs * q_d.x + q_sn * q_d.y, -q_sn * q_d.x + q_cs * q_d.y));
-        float q_h = max(q_r * 0.8, 0.5 * q_pw);
-        q_cov = clamp((q_h - max(q_q.x, q_q.y)) / q_pw + 0.5, 0.0, 1.0) * min(q_r * 0.8 / q_h, 1.0);
+        float q_an = q_ty == 19 ? 0.0 : q_spin;
+#ifdef PT_ALIGN
+        if (q_ty != 19 && PT_ALIGN && dot(q_q.v, q_q.v) > 1e-4) q_an += atan(q_q.v.y, q_q.v.x) + 1.5707963;
+#endif
+        float q_cs = cos(q_an); float q_sn = sin(q_an);
+        vec2 q_u = vec2(q_cs * q_d.x + q_sn * q_d.y, -q_sn * q_d.x + q_cs * q_d.y) / max(q_r, 1e-3);
+        float q_sd = q_ty == 19 ? max(abs(q_u.x), abs(q_u.y)) - 1.0 : length(q_u) - 1.0;
+        q_cov = clamp(0.5 - q_sd * q_r / q_pw, 0.0, 1.0);
+        if (q_ty == 21) q_cov *= clamp(1.0 - dot(q_u, q_u), 0.0, 1.0);
+        if (q_cov > 0.0) {
+            vec4 q_tu = aurea_unpremultiply(pt_tex(q_u, q_q));
+            q_c3 = q_tu.rgb * q_q.col; q_cov *= q_tu.a;
+        }
     }
-    float q_a = clamp(q_cov * q_al, 0.0, 1.0);
+#ifdef PT_MATTE
+    if (PT_MATTE) q_c3 = vec3(0.0);
+#endif
+    float q_a = clamp(q_cov * q_q.al, 0.0, 1.0);
     return vec4(q_c3 * q_a, q_a);
 }
-float pt_bound(float q_r, vec3 q_v, int q_ty) { return (q_ty == 0 ? q_r * 0.3 + length(q_v.xy) / 30.0 : q_r) + 2.0; }
-
+float pt_bound(float q_r, vec2 q_v, int q_ty) {
+    return (q_ty == 0 ? q_r * 0.3 + length(q_v) / 30.0 : ((q_ty == 6 || q_ty == 7) ? q_r + length(q_v) / 30.0 : q_r * 1.45)) + 2.0;
+}
 bool pt_block_on(vec4 q_bits, int q_b) {
     float q_ch = q_bits[q_b / 8];
     return mod(floor(q_ch / exp2(float(q_b % 8)) + 1e-3), 2.0) > 0.5;
 }
 
-bool pt_project(vec3 q_pos, out vec2 q_sp, out float q_sc, out float q_z) { q_sp = q_pos.xy; q_sc = 1.0; q_z = 0.0; return true; }
-
-vec3 pt_color(float q_a01, vec3 q_p0) {
-    if (cc_i(colorMap) == 1) {
-        vec4 q_o = aurea_unpremultiply(texture(aurea_source, cc_pu(q_p0.xy)));
-        return q_o.rgb;
-    }
-    return mix(birthColor.rgb, deathColor.rgb, q_a01);
-}
-float pt_fade(float q_a01) { return smoothstep(0.0, 0.04, q_a01) * (1.0 - smoothstep(0.7, 1.0, q_a01)); }
-vec4 pt_transfer(vec4 q_src, vec4 q_pt) {
-    int q_m = cc_i(transferMode);
-    if (q_m == 0) return q_pt + q_src * (1.0 - q_pt.a);
-    if (q_m == 1) return vec4(q_src.rgb + q_pt.rgb - q_src.rgb * min(q_pt.rgb, vec3(1.0)), q_src.a + q_pt.a * (1.0 - q_src.a));
-    if (q_m == 2) return vec4(q_src.rgb + q_pt.rgb, q_src.a + q_pt.a * (1.0 - q_src.a));
-    return q_pt;
-}
-
 vec4 aurea_main(vec2 uv) {
-    vec4 q_src = texture(aurea_source, uv);
     vec2 q_p = cc_lp(uv);
     vec4 q_bits = texelFetch(ptc, ivec2(uv * vec2(textureSize(ptc, 0))), 0);
     int q_n = pt_count(); float q_i0 = pt_i0();
-    int q_ty = cc_i(particleType);
+    int q_ty = pt_type(particleType); int q_tm = cc_i(transferMode);
+    vec3 q_l = normalize(vec3(-0.6, -0.8, 1.2));
     vec4 q_acc = vec4(0.0);
     for (int q_b = 0; q_b < PT_NB; ++q_b) {
         if (q_b * PT_BLOCK >= q_n) break;
@@ -577,15 +938,12 @@ vec4 aurea_main(vec2 uv) {
         for (int q_k = 0; q_k < PT_BLOCK; ++q_k) {
             int q_j = q_b * PT_BLOCK + q_k;
             if (q_j >= q_n) break;
-            vec3 q_pos, q_vel, q_p0; float q_a01; vec4 q_h;
-            if (!pt_state(q_i0 + float(q_j), q_pos, q_vel, q_a01, q_p0, q_h)) continue;
-            float q_r = pt_size(q_a01, q_h);
-            if (length(q_p - q_pos.xy) > pt_bound(q_r, q_vel, q_ty)) continue;
-            float q_al = maxOpacity * 0.01 * pt_fade(q_a01);
-            float q_spin = (q_h.z - 0.5) * 6.0 * q_a01 * pt_life() + q_h.w * 6.2831853;
-            vec4 q_c = pt_shape(q_p, q_pos.xy, q_vel.xy, q_r, pt_color(q_a01, q_p0), q_al, q_ty, q_spin);
-            q_acc = q_c + q_acc * (1.0 - q_c.a);
+            PtP q_q;
+            if (!pt_get(q_i0 + float(q_j), q_q, false)) continue;
+            if (length(q_p - q_q.c) > pt_bound(q_q.r, q_q.v, q_ty)) continue;
+            pt_get(q_i0 + float(q_j), q_q, true);
+            q_acc = pt_mix(q_acc, pt_shape(q_p, q_q, q_ty, q_l), q_tm);
         }
     }
-    return pt_transfer(q_src, q_acc);
+    return q_acc;
 }

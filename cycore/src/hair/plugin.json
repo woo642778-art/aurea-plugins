@@ -1,15 +1,15 @@
 {
-  "aureaPlugin": 3,
+  "aureaPlugin": 3.1,
   "id": "community.ccfx.hair",
-  "version": "2.0.0",
+  "version": "3.0.0",
   "author": "aurea-plugins (CC compatible, independent implementation)",
   "name": {
     "en": "CC Hair",
     "pt-BR": "CC Hair"
   },
   "description": {
-    "en": "Grows hair from the layer: strands rooted on a jittered grid (Density), Hair Length long, drooping under their Weight, tapering, coloured by the root pixel mixed with the hair colour and shaded with a strand-tangent (Kajiya-Kay) model. Each strand is an anti-aliased curve. Independent re-implementation of the After Effects effect \"CC Hair\" for AUREA. Not affiliated with or endorsed by Cycore Systems, Boris FX or Adobe.",
-    "pt-BR": "Grows hair from the layer: strands rooted on a jittered grid (Density), Hair Length long, drooping under their Weight, tapering, coloured by the root pixel mixed with the hair colour and shaded with a strand-tangent (Kajiya-Kay) model. Each strand is an anti-aliased curve. Reimplementacao independente do efeito \"CC Hair\" do After Effects para o AUREA. Sem vinculo com Cycore Systems, Boris FX ou Adobe."
+    "en": "Grows hair from the opaque parts of the layer: strands rooted on a jittered grid (Density), Length long, tapering, drooping under their Weight (heavier when longer and thicker unless Constant Mass). The Hairfall Map (a height map of the Map Layer's property, softened by Map Softness, with Add Noise after the softening) tilts each hair by its slope (Map Strength); flat areas send hair straight toward the viewer. Colour from the root pixel mixed with Color, Kajiya-Kay strand shading from the light, always with ambient light. Independent re-implementation of the After Effects effect \"CC Hair\" for AUREA. Not affiliated with or endorsed by Cycore Systems, Boris FX or Adobe.",
+    "pt-BR": "Grows hair from the opaque parts of the layer: strands rooted on a jittered grid (Density), Length long, tapering, drooping under their Weight (heavier when longer and thicker unless Constant Mass). The Hairfall Map (a height map of the Map Layer's property, softened by Map Softness, with Add Noise after the softening) tilts each hair by its slope (Map Strength); flat areas send hair straight toward the viewer. Colour from the root pixel mixed with Color, Kajiya-Kay strand shading from the light, always with ambient light. Reimplementacao independente do efeito \"CC Hair\" do After Effects para o AUREA. Sem vinculo com Cycore Systems, Boris FX ou Adobe."
   },
   "category": "CC Simulation",
   "kind": "shader",
@@ -20,7 +20,7 @@
       "label": "Length",
       "default": 30,
       "min": 1,
-      "max": 300
+      "max": 500
     },
     {
       "id": "thickness",
@@ -36,7 +36,7 @@
       "label": "Weight",
       "default": 0.4,
       "min": 0,
-      "max": 2
+      "max": 4
     },
     {
       "id": "constantMass",
@@ -53,9 +53,54 @@
       "max": 100
     },
     {
+      "id": "mapStrength",
+      "type": "float",
+      "label": "Map Strength",
+      "default": 0,
+      "min": -500,
+      "max": 500
+    },
+    {
+      "id": "mapLayer",
+      "type": "layerImage",
+      "label": "Map Layer"
+    },
+    {
+      "id": "mapProperty",
+      "type": "enum",
+      "label": "Map Property",
+      "options": [
+        "Red",
+        "Green",
+        "Blue",
+        "Alpha",
+        "Luminance",
+        "Lightness",
+        "Hue",
+        "Saturation"
+      ],
+      "default": 4
+    },
+    {
+      "id": "mapSoftness",
+      "type": "float",
+      "label": "Map Softness",
+      "default": 10,
+      "min": 0,
+      "max": 200
+    },
+    {
+      "id": "addNoise",
+      "type": "float",
+      "label": "Add Noise",
+      "default": 0,
+      "min": 0,
+      "max": 100
+    },
+    {
       "id": "hairColor",
       "type": "color",
-      "label": "Hair Color",
+      "label": "Color",
       "default": "#FFFFFF"
     },
     {
@@ -67,19 +112,19 @@
       "max": 100
     },
     {
-      "id": "brightness",
-      "type": "float",
-      "label": "Brightness",
-      "default": 100,
-      "min": 0,
-      "max": 400
-    },
-    {
       "id": "opacity",
       "type": "float",
       "label": "Opacity",
       "default": 100,
       "min": 0,
+      "max": 100
+    },
+    {
+      "id": "lightHeight",
+      "type": "float",
+      "label": "Light Height",
+      "default": 45,
+      "min": -100,
       "max": 100
     },
     {
@@ -91,18 +136,84 @@
       "max": 360
     },
     {
-      "id": "shading",
+      "id": "ambient",
       "type": "float",
-      "label": "Shading",
+      "label": "Ambient",
+      "default": 100,
+      "min": 0,
+      "max": 200
+    },
+    {
+      "id": "diffuse",
+      "type": "float",
+      "label": "Diffuse",
       "default": 50,
+      "min": 0,
+      "max": 200
+    },
+    {
+      "id": "specular",
+      "type": "float",
+      "label": "Specular",
+      "default": 40,
+      "min": 0,
+      "max": 200
+    },
+    {
+      "id": "roughness",
+      "type": "float",
+      "label": "Roughness",
+      "default": 20,
       "min": 0,
       "max": 100
     }
   ],
-  "passes": [
+  "presets": [
     {
-      "shader": "main.frag"
+      "id": "fur",
+      "name": "Short Fur",
+      "set": {
+        "hairLength": 12,
+        "thickness": 0.6,
+        "density": 100,
+        "weight": 0.2
+      }
+    },
+    {
+      "id": "wet",
+      "name": "Wet Hair",
+      "set": {
+        "weight": 1.6,
+        "specular": 120,
+        "roughness": 8
+      }
     }
   ],
-  "margin": 120
+  "passes": [
+    {
+      "shader": "pass1.frag",
+      "target": "bh"
+    },
+    {
+      "shader": "pass2.frag",
+      "target": "bbh",
+      "inputs": {
+        "bh": "bh"
+      }
+    },
+    {
+      "shader": "pass3.frag",
+      "target": "bbv",
+      "inputs": {
+        "bbh": "bbh"
+      }
+    },
+    {
+      "shader": "pass4.frag",
+      "inputs": {
+        "bbv": "bbv"
+      }
+    }
+  ],
+  "margin": 160
 }

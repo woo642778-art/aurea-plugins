@@ -17,7 +17,7 @@ the bump layer at full resolution, an exact gaussian of the Softness, and a shad
 gradient with 1-texel central differences (continuous, no facets) and lights it with cc_brdf.
 """
 import lib
-from lib import F, A, PT, C, E, LI, PROPERTY_OPTIONS
+from lib import F, A, PT, C, E, B, LI, LY, PROPERTY_OPTIONS, vis
 from qlib import Graph, gauss_hv
 
 CCQ = r"""
@@ -142,11 +142,101 @@ vec3 cc_brdf(vec3 q_base, vec3 q_n, vec3 q_l, vec3 q_v, vec3 q_lc, float q_li,
     vec3 q_kd = (1.0 - q_F) * (1.0 - q_metal * 0.85);
     return q_base * q_amb + (q_kd * q_base * q_dif * q_nl + q_sp * q_spec * 0.25) * q_lc * q_li;
 }
+// ---- AE transfer modes (v3): q_b backdrop, q_s source, sRGB-encoded straight colour ----
+// 0 Normal 1 Darken 2 Multiply 3 Color Burn 4 Classic Color Burn 5 Linear Burn 6 Darker Color 7 Add 8 Lighten
+// 9 Screen 10 Color Dodge 11 Classic Color Dodge 12 Linear Dodge 13 Lighter Color 14 Overlay 15 Soft Light
+// 16 Hard Light 17 Linear Light 18 Vivid Light 19 Pin Light 20 Hard Mix 21 Difference 22 Classic Difference
+// 23 Exclusion 24 Subtract 25 Divide 26 Hue 27 Saturation 28 Color 29 Luminosity
+// 30 Stencil Alpha 31 Stencil Luma 32 Silhouette Alpha 33 Silhouette Luma 34 Alpha Add 35 Luminescent Premul
+float cc_burn1(float q_b, float q_s) { return q_b >= 1.0 ? 1.0 : (q_s <= 0.0 ? 0.0 : 1.0 - min(1.0, (1.0 - q_b) / q_s)); }
+float cc_dodge1(float q_b, float q_s) { return q_b <= 0.0 ? 0.0 : (q_s >= 1.0 ? 1.0 : min(1.0, q_b / (1.0 - q_s))); }
+float cc_soft1(float q_b, float q_s) {
+    return q_s < 0.5 ? 2.0 * q_b * q_s + q_b * q_b * (1.0 - 2.0 * q_s)
+                     : 2.0 * q_b * (1.0 - q_s) + sqrt(max(q_b, 0.0)) * (2.0 * q_s - 1.0);
+}
+float cc_sep1(float q_b, float q_s, int q_m) {
+    if (q_m == 1) return min(q_b, q_s);
+    if (q_m == 2) return q_b * q_s;
+    if (q_m == 3) return cc_burn1(q_b, q_s);
+    if (q_m == 4) return clamp(1.0 - (1.0 - q_b) / max(q_s, 1e-4), 0.0, 1.0);
+    if (q_m == 5) return max(q_b + q_s - 1.0, 0.0);
+    if (q_m == 7 || q_m == 12) return q_b + q_s;
+    if (q_m == 8) return max(q_b, q_s);
+    if (q_m == 9) return q_b + q_s - q_b * q_s;
+    if (q_m == 10) return cc_dodge1(q_b, q_s);
+    if (q_m == 11) return clamp(q_b / max(1.0 - q_s, 1e-4), 0.0, 1.0);
+    if (q_m == 14) return q_b < 0.5 ? 2.0 * q_b * q_s : 1.0 - 2.0 * (1.0 - q_b) * (1.0 - q_s);
+    if (q_m == 15) return cc_soft1(q_b, q_s);
+    if (q_m == 16) return q_s < 0.5 ? 2.0 * q_b * q_s : 1.0 - 2.0 * (1.0 - q_b) * (1.0 - q_s);
+    if (q_m == 17) return clamp(q_b + 2.0 * q_s - 1.0, 0.0, 1.0);
+    if (q_m == 18) return q_s < 0.5 ? cc_burn1(q_b, 2.0 * q_s) : cc_dodge1(q_b, 2.0 * q_s - 1.0);
+    if (q_m == 19) return q_s < 0.5 ? min(q_b, 2.0 * q_s) : max(q_b, 2.0 * q_s - 1.0);
+    if (q_m == 20) return q_b + q_s >= 1.0 ? 1.0 : 0.0;
+    if (q_m == 21 || q_m == 22) return abs(q_b - q_s);
+    if (q_m == 23) return q_b + q_s - 2.0 * q_b * q_s;
+    if (q_m == 24) return max(q_b - q_s, 0.0);
+    if (q_m == 25) return q_s <= 0.0 ? (q_b > 0.0 ? 1.0 : 0.0) : q_b / q_s;
+    return q_s;
+}
+float cc_l601(vec3 q_c) { return dot(q_c, vec3(0.3, 0.59, 0.11)); }
+vec3 cc_clipcol(vec3 q_c) {
+    float q_l = cc_l601(q_c); float q_n = min(min(q_c.r, q_c.g), q_c.b); float q_x = max(max(q_c.r, q_c.g), q_c.b);
+    if (q_n < 0.0) q_c = q_l + (q_c - q_l) * q_l / max(q_l - q_n, 1e-6);
+    if (q_x > 1.0) q_c = q_l + (q_c - q_l) * (1.0 - q_l) / max(q_x - q_l, 1e-6);
+    return q_c;
+}
+vec3 cc_setlum(vec3 q_c, float q_l) { return cc_clipcol(q_c + (q_l - cc_l601(q_c))); }
+float cc_sat3(vec3 q_c) { return max(max(q_c.r, q_c.g), q_c.b) - min(min(q_c.r, q_c.g), q_c.b); }
+vec3 cc_setsat(vec3 q_c, float q_s) {
+    float q_n = min(min(q_c.r, q_c.g), q_c.b); float q_x = max(max(q_c.r, q_c.g), q_c.b);
+    return q_x > q_n ? (q_c - q_n) * q_s / (q_x - q_n) : vec3(0.0);
+}
+vec3 cc_aemode(vec3 q_b, vec3 q_s, int q_m) {
+    if (q_m == 6) return cc_l601(q_s) < cc_l601(q_b) ? q_s : q_b;
+    if (q_m == 13) return cc_l601(q_s) > cc_l601(q_b) ? q_s : q_b;
+    if (q_m == 26) return cc_setlum(cc_setsat(q_s, cc_sat3(q_b)), cc_l601(q_b));
+    if (q_m == 27) return cc_setlum(cc_setsat(q_b, cc_sat3(q_s)), cc_l601(q_b));
+    if (q_m == 28) return cc_setlum(q_s, cc_l601(q_b));
+    if (q_m == 29) return cc_setlum(q_b, cc_l601(q_s));
+    vec3 q_bc = clamp(q_b, 0.0, 1.0); vec3 q_sc = clamp(q_s, 0.0, 1.0);
+    bool q_hdr = q_m == 0 || q_m == 7 || q_m == 12 || q_m == 8 || q_m == 1 || q_m == 2;
+    vec3 q_x = q_hdr ? q_b : q_bc; vec3 q_y = q_hdr ? q_s : q_sc;
+    return vec3(cc_sep1(q_x.r, q_y.r, q_m), cc_sep1(q_x.g, q_y.g, q_m), cc_sep1(q_x.b, q_y.b, q_m));
+}
+// Premultiplied linear top composited on premultiplied linear bottom with AE transfer mode q_m.
+vec4 cc_aecomp(vec4 q_top, vec4 q_bot, int q_m) {
+    if (q_m == 30) return q_bot * q_top.a;
+    if (q_m == 31) return q_bot * clamp(cc_l601(cc_enc(aurea_unpremultiply(q_top).rgb)), 0.0, 1.0) * q_top.a;
+    if (q_m == 32) return q_bot * (1.0 - q_top.a);
+    if (q_m == 33) return q_bot * (1.0 - clamp(cc_l601(cc_enc(aurea_unpremultiply(q_top).rgb)), 0.0, 1.0) * q_top.a);
+    if (q_m == 34) return vec4(q_top.rgb + q_bot.rgb, min(q_top.a + q_bot.a, 1.0));
+    if (q_m == 35) return vec4(q_top.rgb + q_bot.rgb * (1.0 - q_top.a), q_top.a + q_bot.a * (1.0 - q_top.a));
+    vec4 q_t = aurea_unpremultiply(q_top); vec4 q_b = aurea_unpremultiply(q_bot);
+    vec3 q_bl = cc_dec(cc_aemode(cc_enc(q_b.rgb), cc_enc(q_t.rgb), q_m));
+    vec3 q_mx = mix(q_t.rgb, q_bl, q_b.a);
+    return vec4(q_mx * q_t.a + q_b.rgb * q_b.a * (1.0 - q_t.a), q_t.a + q_b.a * (1.0 - q_t.a));
+}
 mat3 cc_rx(float q_a) { float q_c = cos(q_a); float q_s = sin(q_a); return mat3(1, 0, 0, 0, q_c, q_s, 0, -q_s, q_c); }
 mat3 cc_ry(float q_a) { float q_c = cos(q_a); float q_s = sin(q_a); return mat3(q_c, 0, -q_s, 0, 1, 0, q_s, 0, q_c); }
 mat3 cc_rz(float q_a) { float q_c = cos(q_a); float q_s = sin(q_a); return mat3(q_c, q_s, 0, -q_s, q_c, 0, 0, 0, 1); }
 """
 lib.LIBS["ccq"] = CCQ
+
+AE_MODES = ["Normal", "Darken", "Multiply", "Color Burn", "Classic Color Burn", "Linear Burn", "Darker Color", "Add",
+            "Lighten", "Screen", "Color Dodge", "Classic Color Dodge", "Linear Dodge", "Lighter Color", "Overlay",
+            "Soft Light", "Hard Light", "Linear Light", "Vivid Light", "Pin Light", "Hard Mix", "Difference",
+            "Classic Difference", "Exclusion", "Subtract", "Divide", "Hue", "Saturation", "Color", "Luminosity",
+            "Stencil Alpha", "Stencil Luma", "Silhouette Alpha", "Silhouette Luma", "Alpha Add",
+            "Luminescent Premul"]
+
+
+def mode_table(name, options):
+    """GLSL function int name(float sel) mapping an enum of AE mode names to cc_aemode / cc_aecomp codes (-1 when the
+    option is not an AE transfer mode, e.g. Copy / In Front)."""
+    codes = [AE_MODES.index(o) if o in AE_MODES else -1 for o in options]
+    arr = ", ".join(str(c) for c in codes)
+    return (f"int {name}(float q_sel) {{ int q_t[{len(codes)}] = int[{len(codes)}]({arr}); "
+            f"return q_t[clamp(int(q_sel + 0.5), 0, {len(codes) - 1})]; }}\n")
 LIBS = ("q", "ccq")
 
 
@@ -162,23 +252,76 @@ def fx(slug, name, cat, desc, params, passes, margin=0, **kw):
     return d
 
 
-def light_params(height=35, rough=8, metal=100):
-    return [F("lightIntensity", "Light Intensity", 100, 0, 200), C("lightColor", "Light Color", "#FFFFFF"),
-            E("lightType", "Light Type", ["Distant Light", "Point Light"], 0),
-            F("lightHeight", "Light Height", height, -100, 100), PT("lightPosition", "Light Position", (0.25, 0.25)),
-            A("lightDirection", "Light Direction", -45),
-            F("ambient", "Ambient", 40, 0, 200), F("diffuse", "Diffuse", 60, 0, 200),
-            F("specular", "Specular", 60, 0, 200), F("roughness", "Roughness", rough, 0, 100),
-            F("metal", "Metal", metal, 0, 100)]
+def light_params(height=35, rough=8, metal=100, using=True, typed=True, ambient_color=False, dust=None,
+                 intensity=100, ambient=40, diffuse=60, specular=60, direction=-45, prefix=""):
+    """CycoreFX light + shading groups in manual order. using: Using (Effect Light / AE Lights) with an AUREA light
+    link; typed: Light Type with Light Position (point) / Light Direction (distant) shown by type; ambient_color:
+    Plastic's Ambient Light Color; dust: Plastic's Dust default. Every effect using it must be kind shader3d when
+    using is True (the light link reads the scene)."""
+    p = []
+    if using:
+        p += [E("lightUsing", "Using", ["Effect Light", "AE Lights"]),
+              vis(LY("lightLayer", "AE Light Layer", accept=("light",)), "lightUsing", 1)]
+    eff = [F("lightIntensity", "Light Intensity", intensity, 0, 200), C("lightColor", "Light Color", "#FFFFFF")]
+    if typed:
+        eff.append(E("lightType", "Light Type", ["Distant Light", "Point Light"], 0))
+    eff.append(F("lightHeight", "Light Height", height, -100, 100))
+    if using:
+        eff = [vis(q, "lightUsing", 0) for q in eff if q["id"] != "lightType"][:2] + \
+              ([q for q in eff if q["id"] == "lightType"]) + [vis(eff[-1], "lightUsing", 0)]
+    if typed:
+        eff += [vis(PT("lightPosition", "Light Position", (0.25, 0.25)), "lightType", 1),
+                vis(A("lightDirection", "Light Direction", direction), "lightType", 0)]
+    else:
+        eff.append(A("lightDirection", "Light Direction", direction))
+    if ambient_color:
+        eff.append(C("ambientLightColor", "Ambient Light Color", "#FFFFFF"))
+    sh = [F("ambient", "Ambient", ambient, 0, 200), F("diffuse", "Diffuse", diffuse, 0, 200)]
+    if dust is not None:
+        sh.append(F("dust", "Dust", dust, 0, 200))
+    sh += [F("specular", "Specular", specular, 0, 200), F("roughness", "Roughness", rough, 0, 100),
+           F("metal", "Metal", metal, 0, 100)]
+    return p + eff + sh
 
 
-LIGHT_EVAL = r"""
-vec3 cc_light(vec3 q_base, vec3 q_n, vec2 q_ppx) {
-    vec3 q_l = cc_lvec(lightType, lightDirection, lightHeight, cc_lp(lightPosition), q_ppx);
-    return cc_brdf(q_base, q_n, q_l, vec3(0.0, 0.0, 1.0), lightColor.rgb, lightIntensity * 0.01,
-                   ambient * 0.01, diffuse * 0.01, specular * 0.01, max(roughness * 0.01, 0.03), metal * 0.01);
-}
+def light_eval(using=True, typed=True, ambient_color=False, dust=False):
+    """GLSL: vec3 cc_light(base, n, layer px) for the controls made by light_params with the same flags.
+    AE Lights: the linked light layer is a point light at its position (layer px from compFromLayer, height = its
+    distance in front of the layer plane), white, full intensity; with no link the Effect Light controls apply."""
+    ty = "lightType" if typed else "0.0"
+    pos = "cc_lp(lightPosition)" if typed else "vec2(0.0)"
+    g = "// light vector at a layer pixel, with the light's colour and intensity\n"
+    g += "vec3 cc_lightvec(vec2 q_ppx, out vec3 q_lc, out float q_li) {\n"
+    g += f"    vec3 q_l = cc_lvec({ty}, lightDirection, lightHeight, {pos}, q_ppx);\n"
+    g += "    q_lc = lightColor.rgb; q_li = lightIntensity * 0.01;\n"
+    if using:
+        g += """#ifdef AUREA_SCENE3D
+    if (cc_i(lightUsing) == 1 && aurea_layer_valid(lightLayer)) {
+        vec3 q_w = aurea_layer_position(lightLayer);
+        // comp px -> layer px through the documented aurea_comp_px (affine for the layer plane)
+        vec2 q_c0 = aurea_comp_px(vec2(0.0));
+        mat2 q_J = mat2(aurea_comp_px(vec2(1.0, 0.0)) - q_c0, aurea_comp_px(vec2(0.0, 1.0)) - q_c0);
+        vec2 q_lp = cc_lp(inverse(q_J) * (q_w.xy - q_c0));
+        q_l = normalize(vec3(q_lp - q_ppx, max(-q_w.z, 1.0)));
+        q_lc = vec3(1.0); q_li = 1.0;
+    }
+#endif
 """
+    g += "    return q_l;\n}\n"
+    g += "vec3 cc_light(vec3 q_base, vec3 q_n, vec2 q_ppx) {\n"
+    g += "    vec3 q_lc; float q_li; vec3 q_l = cc_lightvec(q_ppx, q_lc, q_li);\n"
+    amb = "0.0" if ambient_color else "ambient * 0.01"
+    g += (f"    vec3 q_o = cc_brdf(q_base, q_n, q_l, vec3(0.0, 0.0, 1.0), q_lc, q_li, {amb}, diffuse * 0.01, "
+          "specular * 0.01, max(roughness * 0.01, 0.03), metal * 0.01);\n")
+    if ambient_color:
+        g += "    q_o += q_base * ambientLightColor.rgb * ambient * 0.01;\n"
+    if dust:
+        g += ("    float q_nl = max(dot(q_n, q_l), 0.0); float q_rim = 1.0 - max(q_n.z, 0.0);\n"
+              "    q_o += q_base * q_lc * q_li * dust * 0.01 * (0.25 * q_nl + 0.75 * q_rim * q_rim * sqrt(q_nl));\n")
+    return g + "    return q_o;\n}\n"
+
+
+LIGHT_EVAL = light_eval(using=False)
 
 
 def bump_graph(map_id, prop_id="property", soft_expr="softness * 0.6 + 0.7", src_expr=None):

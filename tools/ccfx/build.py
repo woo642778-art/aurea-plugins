@@ -35,6 +35,7 @@ SUITES = {
         modules=["fx_blur", "fx_color", "fx_distort", "fx_generate", "fx_perspective",
                  "fx_simulation", "fx_stylize", "fx_time", "fx_transition", "fx_utility"],
         id_prefix="community.ccfx.", out="cycore", cat_prefix="CC ", bundle="cycore-cc-all.zip",
+        format=3.1, version="3.0.0",
         author="aurea-plugins (CC compatible, independent implementation)",
         notice_en=("Independent re-implementation of the After Effects effect \"{name}\" for AUREA. "
                    "Not affiliated with or endorsed by Cycore Systems, Boris FX or Adobe."),
@@ -80,9 +81,9 @@ def collect():
 def manifest_for(e):
     passes = e.get("passes") or [{"body": e["frag"]}]
     m = {
-        "aureaPlugin": e.get("format", 3),
+        "aureaPlugin": e.get("format", SUITE.get("format", 3)),
         "id": SUITE["id_prefix"] + e["slug"],
-        "version": e.get("version", VERSION),
+        "version": e.get("version", SUITE.get("version", VERSION)),
         "author": SUITE["author"],
         "name": {"en": e["name"], "pt-BR": e["name"]},
         "description": {
@@ -95,6 +96,17 @@ def manifest_for(e):
     }
     if e.get("uses"):
         m["uses"] = e["uses"]
+    # Format 3.1: texture parameter storage when the uniform block would overflow (252 / 189 slots).
+    slots = lib.param_slots(e["params"], e.get("uses") or ())
+    limit = 189 - (5 if e.get("depth") else 0) if m["kind"] == "shader3d" else 252
+    if m["aureaPlugin"] >= 3.1 and (slots > limit or e.get("texture_params")):
+        m["parameterStorage"] = "texture"
+    elif slots > limit:
+        raise SystemExit(f"{e['slug']}: {slots} parameter slots over {limit} (needs format 3.1)")
+    if e.get("depth"):
+        m["sceneDepth"] = e["depth"]
+    if e.get("presets"):
+        m["presets"] = e["presets"]
     out_passes = []
     for i, p in enumerate(passes):
         fname = p.get("file") or ("main.frag" if len(passes) == 1 else f"pass{i + 1}.frag")
@@ -107,6 +119,10 @@ def manifest_for(e):
             entry["inputs"] = p["inputs"]
         out_passes.append((entry, p))
     m["passes"] = [x[0] for x in out_passes]
+    extra = (1 if m.get("parameterStorage") == "texture" else 0) + len(e.get("textures") or {})
+    for entry, _ in out_passes:
+        if len(entry.get("inputs", {})) + extra > 11:
+            raise SystemExit(f"{e['slug']} {entry['shader']}: inputs + textures + parameter texture over 11")
     if e.get("margin"):
         m["margin"] = e["margin"]
     if e.get("textures"):

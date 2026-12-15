@@ -1,4 +1,4 @@
-"""CC Generate (v2): Glue Gun, Light Burst 2.5, Light Rays, Light Sweep, Threads.
+"""CC Generate (v3, full CycoreFX HD control set): Glue Gun, Light Burst 2.5, Light Rays, Light Sweep, Threads.
 
 Light Burst and Light Rays accumulate along exact radial lines in three passes of 16 jittered taps
 (4096 samples per pixel, geometric spacing so the streaks have no gaps at any length). Light Sweep lights
@@ -7,9 +7,9 @@ resolution-independent thickness. Glue Gun is an analytic metaball height field 
 refracts and reflects the layer. Threads is a procedural weave with cylindrical thread profiles, weave
 shadowing and fibre texture, coloured by a gaussian of the layer.
 """
-from lib import F, A, PT, C, B, E
+from lib import F, A, PT, C, B, E, vis, static
 from qlib import gauss_hv
-from cc_common import G, fx
+from cc_common import G, fx, light_params, light_eval
 from fx_blur import radial_chain2
 
 
@@ -30,7 +30,7 @@ vec4 aurea_main(vec2 uv) {
 vec4 aurea_main(vec2 uv) {{
     vec4 q_s = texture(aurea_source, uv);
     vec4 q_r = q_up({ray}, uv) * intensity * 0.016;
-    if (setColor > 0.5) q_r.rgb = color.rgb * cc_lum(q_r.rgb);
+    if (replaceColors > 0.5) q_r.rgb = color.rgb * cc_lum(q_r.rgb);
     if (haloAlpha < 0.5) q_r *= q_s.a;
     vec3 q_rgb = q_s.rgb + max(q_r.rgb - q_s.rgb, 0.0);
     float q_a = q_s.a;
@@ -41,11 +41,14 @@ vec4 aurea_main(vec2 uv) {{
               "Bursts the bright parts of the image into light rays streaming out of a centre. Straight keeps the "
               "rays at full strength, Fade lets them die out, Center spreads them both ways. 4096 radial samples "
               "per pixel on exact geometric spacing (no stepping), highlights weighted so light dominates; Halo "
-              "Alpha lets the rays reach beyond the layer's alpha, Set Color tints them.",
+              "Alpha casts the rays through the alpha silhouette, Replace Colors gives them one colour.",
               [PT("center", "Center"), F("intensity", "Intensity", 100, 0, 1000), F("rayLength", "Ray Length", 50, 0, 100),
                E("burst", "Burst", ["Straight", "Fade", "Center"], 1), B("haloAlpha", "Halo Alpha", False),
-               B("setColor", "Set Color", False), C("color", "Color", "#FFFFFF")],
-              g.final(body, [ray]))
+               B("replaceColors", "Replace Colors", False), vis(C("color", "Color", "#FFFFFF"), "replaceColors", True)],
+              g.final(body, [ray]),
+              presets=[{"id": "sunburst", "name": "Sunburst", "set": {"intensity": 180, "rayLength": 70, "burst": 1}},
+                       {"id": "warp-flash", "name": "Warp Flash", "set": {"intensity": 300, "rayLength": 90, "burst": 0,
+                                                                         "replaceColors": True, "color": "#9EC8FF"}}])
 
 
 # ---------------------------------------------------------------- Light Rays
@@ -55,7 +58,7 @@ def light_rays():
 vec4 aurea_main(vec2 uv) {
     vec2 q_p = cc_lp(uv); vec2 q_c = cc_lp(center);
     float q_R = max(radius * 0.005 * min(aurea.layer.x, aurea.layer.y), 1.0);
-    vec2 q_d = q_p - q_c;
+    vec2 q_d = cc_rot(q_p - q_c, -direction);
     float q_r = cc_i(shape) == 0 ? length(q_d) : max(abs(q_d.x), abs(q_d.y));
     float q_sf = max(warpSoftness * 0.01 * q_R, 1.0 / aurea.layer.z);
     float q_spot = 1.0 - smoothstep(q_R - q_sf, q_R + q_sf, q_r);
@@ -72,8 +75,9 @@ vec4 aurea_main(vec2 uv) {{
     float q_ra = clamp(max(q_r.r, max(q_r.g, q_r.b)), 0.0, 1.0);
     int q_m = cc_i(transferMode);
     vec4 q_o;
-    if (q_m == 1) q_o = vec4(q_r.rgb, q_ra);
-    else if (q_m == 2) q_o = vec4(q_s.rgb + q_r.rgb - q_s.rgb * min(q_r.rgb, vec3(1.0)), q_s.a + q_ra * (1.0 - q_s.a));
+    if (q_m == 0) q_o = vec4(q_r.rgb, q_ra);
+    else if (q_m == 2) q_o = vec4(max(q_s.rgb, q_r.rgb), q_s.a + q_ra * (1.0 - q_s.a));
+    else if (q_m == 3) q_o = vec4(q_s.rgb + q_r.rgb - q_s.rgb * min(q_r.rgb, vec3(1.0)), q_s.a + q_ra * (1.0 - q_s.a));
     else q_o = vec4(q_s.rgb + q_r.rgb, q_s.a + q_ra * (1.0 - q_s.a));
     if (allowBrightening < 0.5) q_o.rgb = min(q_o.rgb, vec3(q_o.a));
     return q_o;
@@ -81,13 +85,19 @@ vec4 aurea_main(vec2 uv) {{
     return fx("light-rays", "CC Light Rays", "Generate",
               "A light source (round or square, Radius in % of the layer) shining through the image: the source "
               "picks up the colour of the image (or a set colour from its luminance) and casts rays outwards "
-              "that fade with distance. 4096 radial samples per pixel; Add, Screen or rays only; with Allow "
-              "Brightening off nothing exceeds white.",
+              "that fade with distance; Direction rotates the square source. 4096 radial samples per pixel; None "
+              "(rays only), Add, Lighten or Screen; with Allow Brightening off nothing exceeds white.",
               [F("intensity", "Intensity", 100, 0, 1000), PT("center", "Center"), F("radius", "Radius", 40, 0, 400),
-               F("warpSoftness", "Warp Softness", 50, 0, 100), E("shape", "Shape", ["Round", "Square"]),
+               F("warpSoftness", "Warp Softness", 50, 0, 400), E("shape", "Shape", ["Round", "Square"]),
+               vis(A("direction", "Direction", 0), "shape", 1),
                B("colorFromSource", "Color from Source", True), B("allowBrightening", "Allow Brightening", True),
-               C("color", "Color", "#FFFFFF"), E("transferMode", "Transfer Mode", ["Add", "None", "Screen"])],
-              g.final(body, [ray]))
+               vis(C("color", "Color", "#FFFFFF"), "colorFromSource", False),
+               E("transferMode", "Transfer Mode", ["None", "Add", "Lighten", "Screen"], 1)],
+              g.final(body, [ray]),
+              presets=[{"id": "spotlight-haze", "name": "Hazy Beams", "set": {"intensity": 160, "radius": 25,
+                                                                             "warpSoftness": 120}},
+                       {"id": "flashing-square", "name": "Square Flash", "set": {"shape": 1, "direction": 30,
+                                                                                "intensity": 220, "radius": 18}}])
 
 
 # ---------------------------------------------------------------- Light Sweep
@@ -137,22 +147,36 @@ vec4 aurea_main(vec2 uv) {{
 
 # ---------------------------------------------------------------- Glue Gun
 GLUE = r"""
-// metaball field of blobs placed along the stroke from Start to the Brush
+// Metaball field of blobs laid along the stroke from Stroke Start to the Brush. The brush is taken to have moved
+// at constant speed from Stroke Start (layer time 0) to its current position, so blob i (fraction f along the
+// stroke) is (1 - f) * t old; Time Span > 0 shrinks blobs away at the end of their life.
 vec3 gg_field(vec2 q_p, out float q_cnt) {
-    vec2 q_a = cc_lp(startPoint); vec2 q_b = cc_lp(brushPosition);
+    vec2 q_a = cc_lp(strokeStart); vec2 q_b = cc_lp(brushPosition);
     float q_w = max(strokeWidth, 1.0);
-    float q_len = length(q_b - q_a) * clamp(timeSpan * 0.01, 0.0, 1.0);
-    vec2 q_dir = length(q_b - q_a) > 1e-3 ? normalize(q_b - q_a) : vec2(1.0, 0.0);
+    float q_len = length(q_b - q_a);
+    vec2 q_dir = q_len > 1e-3 ? (q_b - q_a) / q_len : vec2(1.0, 0.0);
     float q_sp = q_w * mix(0.95, 0.22, clamp(density * 0.01, 0.0, 1.0));
     int q_n = int(min(floor(q_len / q_sp) + 1.0, 160.0));
+    float q_t = max(aurea.time.x, 0.0);
+    bool q_wob = cc_i(paintStyle) == 1;
     vec3 q_f = vec3(0.0);
     for (int q_i = 0; q_i < 160; ++q_i) {
         if (q_i >= q_n) break;
         float q_fi = float(q_i);
         vec3 q_h = q_hash3(vec3(q_fi, 17.0, 3.0));
+        float q_fr = q_len > 1e-3 ? clamp(q_fi * q_sp / q_len, 0.0, 1.0) : 1.0;
+        float q_life = 1.0;
+        if (timeSpan > 0.0) { float q_age = (1.0 - q_fr) * q_t; q_life = smoothstep(timeSpan, timeSpan * 0.75, q_age); }
+        if (q_life <= 0.0) continue;
         vec2 q_ci = q_a + q_dir * (q_fi * q_sp + (q_h.x - 0.5) * q_sp * 0.6)
                   + vec2(-q_dir.y, q_dir.x) * (q_h.y - 0.5) * q_w * 0.25;
-        float q_ri = q_w * 0.5 * mix(0.75, 1.15, q_h.z);
+        if (q_wob) {
+            float q_ph = q_t * wobbleSpeed * 0.06;
+            q_ci += vec2(wobbleWidth, wobbleHeight) * 0.01 * q_w
+                  * vec2(q_noise01(vec3(q_fi * 0.37, q_ph, 1.3)) - 0.5, q_noise01(vec3(q_fi * 0.37, q_ph, 7.9)) - 0.5) * 2.0;
+        }
+        float q_ri = q_w * 0.5 * mix(0.75, 1.15, q_h.z) * q_life;
+        if (q_ri < 0.05) continue;
         vec2 q_dv = q_p - q_ci;
         float q_e = exp(-dot(q_dv, q_dv) / (q_ri * q_ri));
         q_f += vec3(q_e, -2.0 * q_e * q_dv / (q_ri * q_ri));
@@ -164,12 +188,12 @@ vec4 aurea_main(vec2 uv) {
     vec2 q_p = cc_lp(uv);
     float q_cnt;
     vec3 q_f = gg_field(q_p, q_cnt);
-    const float q_T = 0.45;
+    // Strength = how strongly the blobs merge: a lower iso level joins them into one bead
+    float q_T = mix(0.75, 0.25, clamp(strength * 0.005, 0.0, 1.0));
     float q_w = max(strokeWidth, 1.0);
     vec4 q_bg = texture(aurea_source, uv);
     float q_cov = cc_aa(-(q_f.x - q_T) / max(fwidth(q_f.x), 1e-6));
     if (q_cov <= 0.0) {
-        // soft contact shadow around the bead
         float q_sh = smoothstep(0.0, q_T, q_f.x) * 0.25;
         return q_bg * (1.0 - q_sh);
     }
@@ -182,27 +206,29 @@ vec4 aurea_main(vec2 uv) {
     vec3 q_n = normalize(vec3(-q_gh, 1.0));
     vec3 q_v = vec3(0.0, 0.0, 1.0);
     // refraction: the view ray bends at the surface (n = 1.5) and crosses the bead down to the layer
-    vec3 q_t = refract(-q_v, q_n, 1.0 / 1.5);
-    vec2 q_off = q_t.xy / max(-q_t.z, 0.2) * q_h * strength / 30.0;
+    vec3 q_tr = refract(-q_v, q_n, 1.0 / 1.5);
+    vec2 q_off = q_tr.xy / max(-q_tr.z, 0.2) * q_h;
     vec4 q_ref = q_warp(aurea_source, uv + aurea_px_to_uv(q_off));
-    // reflection of the layer in the mirrored direction, Fresnel weighted
+    // reflection of the layer in the mirrored direction, Fresnel weighted (Reflection)
     vec3 q_rr = reflect(-q_v, q_n);
     vec4 q_env = texture(aurea_source, uv + aurea_px_to_uv(q_rr.xy * q_w * 1.5));
     float q_cos = max(q_n.z, 0.0);
     float q_fr = 0.04 + 0.96 * pow(1.0 - q_cos, 5.0);
-    vec3 q_l = normalize(vec3(-0.5, -0.7, 0.9));
-    vec3 q_hv = normalize(q_l + q_v);
-    float q_nh = max(dot(q_n, q_hv), 0.0);
-    float q_spec = pow(q_nh, 120.0) * 4.0 + pow(q_nh, 18.0) * 0.35;
-    vec3 q_l2 = normalize(vec3(0.6, 0.6, 0.5));
-    float q_rim = pow(max(dot(q_n, normalize(q_l2 + q_v)), 0.0), 30.0) * 0.6;
-    // body: transmitted light, slightly absorbed with thickness and darkened where the surface is steep
+    // body: transmitted light, absorbed with thickness and darkened where the surface is steep
     vec3 q_body = q_ref.rgb * exp(-q_h / q_H * 0.18) * mix(0.45, 1.0, q_cos * q_cos);
     float q_rf = clamp(q_fr * (0.4 + reflection * 0.012), 0.0, 1.0);
-    vec3 q_rgb = mix(q_body, q_env.rgb, q_rf) + vec3(q_spec + q_rim) * reflection * 0.012;
+    vec3 q_lc; float q_li; vec3 q_l = cc_lightvec(q_p, q_lc, q_li);
+    float q_nl = max(dot(q_n, q_l), 0.0);
+    vec3 q_hv = normalize(q_l + q_v);
+    float q_nh = max(dot(q_n, q_hv), 0.0);
+    // normalised Blinn-Phong lobe from Roughness plus a broad sheen, both scaled by Specular
+    float q_r = max(roughness * 0.01, 0.02);
+    float q_e = 2.0 / (q_r * q_r) - 2.0;
+    float q_spec = (q_e + 8.0) / 25.13 * pow(q_nh, q_e) * q_nl * 0.12 + pow(q_nh, 18.0) * 0.35;
+    vec3 q_lit = q_body * (ambient * 0.01 + diffuse * 0.01 * q_nl * q_lc * q_li);
+    vec3 q_rgb = mix(q_lit, q_env.rgb, q_rf) + q_lc * q_li * q_spec * specular * 0.01 * mix(1.0, 0.6, metal * 0.01);
     float q_a = max(q_ref.a, clamp(0.55 + q_rf + q_spec, 0.0, 1.0));
-    vec4 q_glue = vec4(q_rgb, q_a);
-    return mix(q_bg, q_glue, q_cov);
+    return mix(q_bg, vec4(q_rgb, q_a), q_cov);
 }
 """
 
@@ -213,7 +239,7 @@ def threads():
     bl = gauss_hv(g, "thb", "aurea_source", "min(threadWidth, threadHeight) * 0.3 + 0.5", 0.5)
     body = rf"""
 vec4 aurea_main(vec2 uv) {{
-    vec2 q_p0 = cc_lp(uv);
+    vec2 q_p0 = cc_lp(uv) - cc_lp(center);
     float q_cs = cos(direction); float q_sn = sin(direction);
     vec2 q_p = vec2(q_cs * q_p0.x + q_sn * q_p0.y, -q_sn * q_p0.x + q_cs * q_p0.y);
     float q_W = max(threadWidth, 2.0); float q_Hh = max(threadHeight, 2.0);
@@ -230,7 +256,6 @@ vec4 aurea_main(vec2 uv) {{
     float q_warpTop = mod(floor((q_cell.x + q_cell.y) / q_ov), 2.0);
     vec4 q_col = q_up({bl}, uv);
     vec3 q_c = q_col.a > 1e-5 ? q_col.rgb / q_col.a : vec3(0.0);
-    q_c = mix(q_c, tint.rgb * max(cc_lum(q_c), 0.05) * 1.6, clamp(tintAmount * 0.01, 0.0, 1.0));
     float q_shd = clamp(shadowing * 0.01, 0.0, 1.0);
     float q_tx = clamp(texture_amt * 0.01, 0.0, 1.0);
     // warp thread
@@ -263,25 +288,42 @@ vec4 aurea_main(vec2 uv) {{
     return fx("threads", "CC Threads", "Generate",
               "Weaves the image into threads: warp and weft with cylindrical profiles, a weave of Overlaps threads, "
               "arcs over and under each crossing, shadowing of the lower thread and fibre texture, coloured by a "
-              "gaussian of the layer and optionally tinted. Coverage below 100 leaves anti-aliased gaps.",
+              "gaussian of the layer. Center offsets the pattern and is the pivot for Direction; Coverage below 100 "
+              "leaves anti-aliased gaps. Overlaps is not animatable, as in the original.",
               [F("threadWidth", "Width", 16, 2, 200), F("threadHeight", "Height", 16, 2, 200),
-               F("overlaps", "Overlaps", 1, 1, 8), A("direction", "Direction", 0), C("tint", "Tint", "#FFFFFF"),
-               F("tintAmount", "Tint Amount", 0, 0, 100), F("coverage", "Coverage", 90, 5, 100),
+               static(F("overlaps", "Overlaps", 1, 1, 8)), A("direction", "Direction", 0), PT("center", "Center"),
+               F("coverage", "Coverage", 90, 5, 100),
                F("shadowing", "Shadowing", 50, 0, 100), F("texture_amt", "Texture", 30, 0, 100)],
-              g.final(body, [bl]))
+              g.final(body, [bl]),
+              presets=[{"id": "twill", "name": "Twill", "set": {"overlaps": 2, "direction": 45, "coverage": 95}},
+                       {"id": "coarse-burlap", "name": "Coarse Weave", "set": {"threadWidth": 28, "threadHeight": 28,
+                                                                              "coverage": 70, "texture_amt": 80}}])
 
 
 EFFECTS = [
     fx("glue-gun", "CC Glue Gun", "Generate",
-       "Lays a bead of glue from the Start point to the Brush position (Time Span = how much of the stroke is "
-       "drawn, Density = blob spacing). An analytic metaball height field with exact gradients refracts the layer "
-       "(Strength), reflects it with Fresnel weighting (Reflection) and catches a sharp specular highlight; the bead "
-       "edge is anti-aliased and casts a soft contact shadow.",
-       [PT("brushPosition", "Brush Position", (0.75, 0.55)), PT("startPoint", "Start Point", (0.2, 0.45)),
+       "Paints a bead of glue with blobby particles. AUREA effects cannot read a parameter's past values, so the "
+       "stroke runs from Stroke Start (an AUREA addition) to the Brush Position, as if the brush had moved there "
+       "at constant speed since the layer's start; Time Span (sec) is each blob's life (0 = permanent). Density "
+       "sets the blob spacing, Strength how strongly they merge, Paint Style Wobbly keeps them moving (Wobble "
+       "Width / Height / Speed). An analytic metaball height field with exact gradients refracts the layer, "
+       "reflects it with Fresnel weighting (Reflection) and is lit by the effect light or a linked AE light; the "
+       "bead edge is anti-aliased and casts a soft contact shadow.",
+       [PT("brushPosition", "Brush Position", (0.75, 0.55)),
         F("strokeWidth", "Stroke Width", 30, 1, 400), F("density", "Density", 60, 0, 100),
-        F("timeSpan", "Time Span (%)", 100, 0, 100), F("reflection", "Reflection", 60, 0, 100),
-        F("strength", "Strength", 30, 0, 200)],
-       G().final(GLUE)),
+        F("timeSpan", "Time Span (sec)", 0, 0, 60), F("reflection", "Reflection", 60, 0, 100),
+        F("strength", "Strength", 60, 0, 200),
+        E("paintStyle", "Paint Style", ["Plain", "Wobbly"]),
+        vis(F("wobbleWidth", "Wobble Width", 30, 0, 200), "paintStyle", 1),
+        vis(F("wobbleHeight", "Wobble Height", 30, 0, 200), "paintStyle", 1),
+        vis(F("wobbleSpeed", "Wobble Speed", 50, 0, 400), "paintStyle", 1)]
+       + light_params(height=45, rough=6, metal=0, ambient=80, diffuse=40, specular=100)
+       + [PT("strokeStart", "Stroke Start", (0.2, 0.45))],
+       G().final(light_eval() + GLUE), kind="shader3d",
+       presets=[{"id": "toothpaste", "name": "Toothpaste", "set": {"strokeWidth": 40, "density": 90, "strength": 120,
+                                                                  "reflection": 30}},
+                {"id": "liquid-wobble", "name": "Liquid Wobble", "set": {"paintStyle": 1, "wobbleWidth": 60,
+                                                                        "wobbleHeight": 40, "wobbleSpeed": 120}}]),
     light_burst(),
     light_rays(),
     light_sweep(),

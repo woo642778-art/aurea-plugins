@@ -1,30 +1,84 @@
 {
-  "aureaPlugin": 3,
+  "aureaPlugin": 3.1,
   "id": "community.ccfx.force-motion-blur",
-  "version": "2.0.0",
+  "version": "3.0.0",
   "author": "aurea-plugins (CC compatible, independent implementation)",
   "name": {
     "en": "CC Force Motion Blur",
     "pt-BR": "CC Force Motion Blur"
   },
   "description": {
-    "en": "Real motion blur from the movement between the previous and the current frame: coarse-to-fine Lucas-Kanade optical flow (3 levels, iterative warping), smoothed flow, tile-max velocity with a reach-aware dilation, and a two-layer reconstruction over the shutter angle with 32 jittered samples, so moving objects smear over a still background and the background stays sharp. Independent re-implementation of the After Effects effect \"CC Force Motion Blur\" for AUREA. Not affiliated with or endorsed by Cycore Systems, Boris FX or Adobe.",
-    "pt-BR": "Real motion blur from the movement between the previous and the current frame: coarse-to-fine Lucas-Kanade optical flow (3 levels, iterative warping), smoothed flow, tile-max velocity with a reach-aware dilation, and a two-layer reconstruction over the shutter angle with 32 jittered samples, so moving objects smear over a still background and the background stays sharp. Reimplementacao independente do efeito \"CC Force Motion Blur\" do After Effects para o AUREA. Sem vinculo com Cycore Systems, Boris FX ou Adobe."
+    "en": "Real motion blur from the movement between the previous and the current frame: coarse-to-fine Lucas-Kanade optical flow (3 levels, iterative warping), smoothed flow, tile-max velocity with a reach-aware dilation, and a two-layer reconstruction over the shutter with Motion Blur Samples jittered positions, so moving objects smear over a still background and the background stays sharp. Without Override Native Shutter the standard 180 degree shutter is used. Independent re-implementation of the After Effects effect \"CC Force Motion Blur\" for AUREA. Not affiliated with or endorsed by Cycore Systems, Boris FX or Adobe.",
+    "pt-BR": "Real motion blur from the movement between the previous and the current frame: coarse-to-fine Lucas-Kanade optical flow (3 levels, iterative warping), smoothed flow, tile-max velocity with a reach-aware dilation, and a two-layer reconstruction over the shutter with Motion Blur Samples jittered positions, so moving objects smear over a still background and the background stays sharp. Without Override Native Shutter the standard 180 degree shutter is used. Reimplementacao independente do efeito \"CC Force Motion Blur\" do After Effects para o AUREA. Sem vinculo com Cycore Systems, Boris FX ou Adobe."
   },
   "category": "CC Time",
   "kind": "shader",
   "params": [
+    {
+      "id": "motionBlurSamples",
+      "type": "int",
+      "label": "Motion Blur Samples",
+      "default": 8,
+      "min": 2,
+      "max": 64
+    },
+    {
+      "id": "overrideNativeShutter",
+      "type": "bool",
+      "label": "Override Native Shutter",
+      "default": true
+    },
     {
       "id": "shutterAngle",
       "type": "float",
       "label": "Shutter Angle",
       "default": 180,
       "min": 0,
-      "max": 720
+      "max": 720,
+      "visible_if": {
+        "param": "overrideNativeShutter",
+        "equals": true
+      }
+    },
+    {
+      "id": "nativeMotionBlur",
+      "type": "enum",
+      "label": "Native Motion Blur",
+      "options": [
+        "On",
+        "Off"
+      ],
+      "default": 0
     }
   ],
   "uses": [
     "history"
+  ],
+  "presets": [
+    {
+      "id": "film",
+      "name": "Film 180",
+      "set": {
+        "motionBlurSamples": 16,
+        "shutterAngle": 180
+      }
+    },
+    {
+      "id": "long",
+      "name": "Long Exposure",
+      "set": {
+        "motionBlurSamples": 48,
+        "shutterAngle": 540
+      }
+    },
+    {
+      "id": "crisp",
+      "name": "Crisp 90",
+      "set": {
+        "motionBlurSamples": 12,
+        "shutterAngle": 90
+      }
+    }
   ],
   "passes": [
     {

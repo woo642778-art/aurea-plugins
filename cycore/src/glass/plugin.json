@@ -1,18 +1,18 @@
 {
-  "aureaPlugin": 3,
+  "aureaPlugin": 3.1,
   "id": "community.ccfx.glass",
-  "version": "2.0.0",
+  "version": "3.0.0",
   "author": "aurea-plugins (CC compatible, independent implementation)",
   "name": {
     "en": "CC Glass",
     "pt-BR": "CC Glass"
   },
   "description": {
-    "en": "Glass surface from a bump map: the softened property (exact gaussian) is a height field whose continuous gradient refracts the layer (Displacement) and lights it with the energy-normalised GGX model. Independent re-implementation of the After Effects effect \"CC Glass\" for AUREA. Not affiliated with or endorsed by Cycore Systems, Boris FX or Adobe.",
-    "pt-BR": "Glass surface from a bump map: the softened property (exact gaussian) is a height field whose continuous gradient refracts the layer (Displacement) and lights it with the energy-normalised GGX model. Reimplementacao independente do efeito \"CC Glass\" do After Effects para o AUREA. Sem vinculo com Cycore Systems, Boris FX ou Adobe."
+    "en": "Glass surface from a bump map: the softened property (exact gaussian) is a height field whose continuous gradient refracts the layer (Displacement, relative to Height) and is lit by the Effect Light or a linked AE light with the energy-normalised GGX model (Ambient, Diffuse, Specular, Roughness, Metal). Independent re-implementation of the After Effects effect \"CC Glass\" for AUREA. Not affiliated with or endorsed by Cycore Systems, Boris FX or Adobe.",
+    "pt-BR": "Glass surface from a bump map: the softened property (exact gaussian) is a height field whose continuous gradient refracts the layer (Displacement, relative to Height) and is lit by the Effect Light or a linked AE light with the energy-normalised GGX model (Ambient, Diffuse, Specular, Roughness, Metal). Reimplementacao independente do efeito \"CC Glass\" do After Effects para o AUREA. Sem vinculo com Cycore Systems, Boris FX ou Adobe."
   },
   "category": "CC Stylize",
-  "kind": "shader",
+  "kind": "shader3d",
   "params": [
     {
       "id": "bumpMap",
@@ -60,18 +60,48 @@
       "max": 500
     },
     {
+      "id": "lightUsing",
+      "type": "enum",
+      "label": "Using",
+      "options": [
+        "Effect Light",
+        "AE Lights"
+      ],
+      "default": 0
+    },
+    {
+      "id": "lightLayer",
+      "type": "layer",
+      "label": "AE Light Layer",
+      "accept": [
+        "light"
+      ],
+      "visible_if": {
+        "param": "lightUsing",
+        "equals": 1
+      }
+    },
+    {
       "id": "lightIntensity",
       "type": "float",
       "label": "Light Intensity",
       "default": 100,
       "min": 0,
-      "max": 200
+      "max": 200,
+      "visible_if": {
+        "param": "lightUsing",
+        "equals": 0
+      }
     },
     {
       "id": "lightColor",
       "type": "color",
       "label": "Light Color",
-      "default": "#FFFFFF"
+      "default": "#FFFFFF",
+      "visible_if": {
+        "param": "lightUsing",
+        "equals": 0
+      }
     },
     {
       "id": "lightType",
@@ -89,7 +119,11 @@
       "label": "Light Height",
       "default": 35,
       "min": -100,
-      "max": 100
+      "max": 100,
+      "visible_if": {
+        "param": "lightUsing",
+        "equals": 0
+      }
     },
     {
       "id": "lightPosition",
@@ -98,7 +132,11 @@
       "default": [
         0.25,
         0.25
-      ]
+      ],
+      "visible_if": {
+        "param": "lightType",
+        "equals": 1
+      }
     },
     {
       "id": "lightDirection",
@@ -106,7 +144,11 @@
       "label": "Light Direction",
       "default": -45,
       "min": -360,
-      "max": 360
+      "max": 360,
+      "visible_if": {
+        "param": "lightType",
+        "equals": 0
+      }
     },
     {
       "id": "ambient",
@@ -147,6 +189,36 @@
       "default": 100,
       "min": 0,
       "max": 100
+    }
+  ],
+  "presets": [
+    {
+      "id": "thick-glass",
+      "name": "Thick Glass",
+      "set": {
+        "softness": 25,
+        "height": 60,
+        "displacement": 200
+      }
+    },
+    {
+      "id": "frosted",
+      "name": "Frosted Relief",
+      "set": {
+        "softness": 4,
+        "height": 15,
+        "displacement": 40,
+        "roughness": 40
+      }
+    },
+    {
+      "id": "point-lit",
+      "name": "Point Lit",
+      "set": {
+        "lightType": 1,
+        "lightHeight": 30,
+        "specular": 90
+      }
     }
   ],
   "passes": [

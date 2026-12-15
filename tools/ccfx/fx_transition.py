@@ -1,4 +1,4 @@
-"""CC Transition (v2).
+"""CC Transition (v3: AE parameter parity).
 
 Every transition edge is a signed distance (or a value with its screen derivative) turned into exact coverage,
 so wipes are anti-aliased at any angle and speed. Gradient-driven wipes (Glass Wipe, Image Wipe, Warpomatic)
@@ -6,7 +6,7 @@ read their maps through an exact gaussian, and their refractive warps follow the
 map. Twister is a closed-form ribbon: each slice across the axis turns by its own angle, seen in perspective,
 with the back side, shading and anti-aliased ribbon edges.
 """
-from lib import F, A, PT, C, B, E, LI, PROPERTY_OPTIONS
+from lib import F, A, PT, C, B, E, LI, PROPERTY_OPTIONS, vis, static
 from qlib import gauss_hv
 from cc_common import G, fx, bump_graph, BUMP_READ
 
@@ -39,7 +39,9 @@ vec4 aurea_main(vec2 uv) {{
               [F("completion", "Completion", 50, 0, 100), LI("layerToReveal", "Layer to Reveal"),
                LI("gradientLayer", "Gradient Layer"), F("softness", "Softness", 20, 0, 100),
                F("displacementAmount", "Displacement Amount", 10, 0, 100)],
-              g.final(body, [h]), margin=40)
+              g.final(body, [h]), margin=40,
+              presets=[{"id": "melt", "name": "Glass Melt", "set": {"softness": 40, "displacementAmount": 30}},
+                       {"id": "crisp", "name": "Crisp Glass", "set": {"softness": 8, "displacementAmount": 15}}])
 
 
 # ---------------------------------------------------------------- Grid Wipe
@@ -98,7 +100,10 @@ vec4 aurea_main(vec2 uv) {{
                B("autoSoftness", "Auto Softness", False), LI("gradientLayer", "Gradient Layer"),
                E("property", "Property", PROPERTY_OPTIONS, 4), F("blur", "Blur", 0, 0, 100),
                B("inverseGradient", "Inverse Gradient", False)],
-              g.final(body, [h]), margin=40)
+              g.final(body, [h]), margin=40,
+              presets=[{"id": "soft-dissolve", "name": "Soft Luma Dissolve", "set": {"borderSoftness": 60, "blur": 10}},
+                       {"id": "hard-edge", "name": "Hard Edge", "set": {"borderSoftness": 2}},
+                       {"id": "hue-wipe", "name": "Hue Wipe", "set": {"property": 6, "borderSoftness": 25}}])
 
 
 # ---------------------------------------------------------------- Jaws
@@ -223,7 +228,7 @@ vec4 aurea_main(vec2 uv) {
     vec2 q_p = cc_lp(uv); vec2 q_c = cc_lp(center);
     vec2 q_n = vec2(sin(direction), -cos(direction));
     float q_d = dot(q_p - q_c, q_n);
-    float q_k = 1.0 + max(stretch, 0.0) * 0.1;
+    float q_k = 1.0 + max(scale, 0.0) * 0.1;
     vec2 q_src = q_d > 0.0 ? q_p - q_n * (q_d - q_d / q_k) : q_p;
     vec2 q_luv = q_src / aurea.layer.xy;
     return q_warp(aurea_source, aurea_uv_from_layer(q_luv)) * cc_cover(q_luv);
@@ -284,7 +289,23 @@ vec4 aurea_main(vec2 uv) {
     vec4 q_b = layerToReveal_connected ? aurea_unpremultiply(texture(layerToReveal, uv)) : vec4(0.0);
     float q_la = cc_lum(cc_enc(q_a.rgb)); float q_lb = cc_lum(cc_enc(q_b.rgb));
     int q_r = cc_i(reactor);
-    float q_v = q_r == 0 ? q_la : (q_r == 1 ? abs(q_la - 0.5) * 2.0 : abs(q_la - q_lb));
+    if (q_r == 0) return vec4(clamp(q_la, 0.0, 1.0), 0.0, 0.0, 1.0);
+    if (q_r == 2) return vec4(clamp(abs(q_la - q_lb), 0.0, 1.0), 0.0, 0.0, 1.0);
+    // local statistics on a 5x5 grid (radius 6 output px): contrast = deviation from the local mean,
+    // local structure = luminance gradient
+    vec2 q_px = aurea_px_to_uv(vec2(3.0));
+    float q_ma = 0.0; float q_mb = 0.0; float q_va = 0.0; float q_vb = 0.0;
+    for (int q_j = -2; q_j <= 2; ++q_j) for (int q_i = -2; q_i <= 2; ++q_i) {
+        vec2 q_o = vec2(q_i, q_j) * q_px;
+        float q_sa = cc_lum(cc_enc(aurea_unpremultiply(texture(aurea_source, uv + q_o)).rgb));
+        float q_sb = layerToReveal_connected ? cc_lum(cc_enc(aurea_unpremultiply(texture(layerToReveal, uv + q_o)).rgb)) : 0.0;
+        q_ma += q_sa; q_mb += q_sb; q_va += q_sa * q_sa; q_vb += q_sb * q_sb;
+    }
+    q_ma /= 25.0; q_mb /= 25.0;
+    float q_ca = sqrt(max(q_va / 25.0 - q_ma * q_ma, 0.0)); float q_cb = sqrt(max(q_vb / 25.0 - q_mb * q_mb, 0.0));
+    if (q_r == 1) return vec4(clamp(abs(q_ca - q_cb) * 3.0, 0.0, 1.0), 0.0, 0.0, 1.0);
+    // Local Differences: each layer's deviation from its own neighbourhood, compared
+    float q_v = abs((q_la - q_ma) - (q_lb - q_mb)) * 2.0 + abs(q_ca - q_cb);
     return vec4(clamp(q_v, 0.0, 1.0), 0.0, 0.0, 1.0);
 }""", "wr", 0.5, None)
     sm = gauss_hv(g, "ws", "wr", "smoothness * 2.0 + 0.8", 0.5)
@@ -299,7 +320,8 @@ vec4 aurea_main(vec2 uv) {{
     int q_wd = cc_i(warpDirection);
     if (q_wd == 2) q_n = vec2(-q_n.y, q_n.x);
     float q_bs = max(blendSpan * 0.01, 0.01);
-    float q_m = smoothstep(0.0, 1.0, (q_c * (1.0 + q_bs) - q_v * q_bs - 0.0) / q_bs);
+    // each pixel crosses over during its own Blend Span window, in the order of the reactor value
+    float q_m = smoothstep(0.0, 1.0, (q_c * (1.0 + q_bs) - q_v) / q_bs);
     float q_amt = warpAmount * 1.5 * 4.0 * q_m * (1.0 - q_m);
     vec2 q_d1 = q_n * q_amt;
     vec2 q_d2 = q_wd == 1 ? -q_d1 : q_d1;
@@ -308,14 +330,19 @@ vec4 aurea_main(vec2 uv) {{
     return mix(q_a, q_b, q_m);
 }}"""
     return fx("warpomatic", "CC WarpoMatic", "Transition",
-              "Transitions to the reveal layer in the order of a reactor map (brightness, contrast or the difference "
-              "of the two layers, softened by an exact gaussian of the Smoothness), warping both images along the "
+              "Transitions to the reveal layer in the order of a reactor map (brightness, contrast differences, "
+              "brightness differences or local differences of the two layers, softened by an exact gaussian of the Smoothness), warping both images along the "
               "map's continuous gradient while they cross (Joint, Opposing or Twisting).",
               [F("completion", "Completion", 50, 0, 100), LI("layerToReveal", "Layer to Reveal"),
-               E("reactor", "Reactor", ["Brightness", "Contrast", "Difference"]), F("smoothness", "Smoothness", 6, 0, 100),
-               F("warpAmount", "Warp Amount", 40, 0, 400), E("warpDirection", "Warp Direction", ["Joint", "Opposing", "Twisting"]),
+               E("reactor", "Reactor", ["Brightness", "Contrast Differences", "Brightness Differences",
+                                        "Local Differences"]), F("smoothness", "Smoothness", 6, 0, 100),
+               F("warpAmount", "Warp Amount", 40, -400, 400),
+               E("warpDirection", "Warp Direction", ["Joint", "Opposing", "Twisting"]),
                F("blendSpan", "Blend Span", 20, 1, 100)],
-              g.final(body, [sm]))
+              g.final(body, [sm]),
+              presets=[{"id": "liquid", "name": "Liquid Morph", "set": {"reactor": 2, "warpAmount": 80, "smoothness": 20}},
+                       {"id": "twist", "name": "Twisting Warp", "set": {"warpDirection": 2, "warpAmount": 60}},
+                       {"id": "self-warp", "name": "Self Warp", "set": {"reactor": 0, "warpAmount": -50, "blendSpan": 60}}])
 
 
 EFFECTS = [
@@ -326,46 +353,62 @@ EFFECTS = [
        "a Border feather; anti-aliased at any size.",
        [F("completion", "Completion", 50, 0, 100), PT("center", "Center"), A("rotation", "Rotation", 0),
         F("border", "Border", 1, 0, 100), F("tiles", "Tiles", 10, 1, 100),
-        E("shape", "Shape", ["Doors", "Radial", "Rectangular"], 1), B("reverseTransition", "Reverse Transition", False)],
-       G().final(GRID)),
+        E("shape", "Shape", ["Doors", "Radial", "Rectangle"], 1), B("reverseTransition", "Reverse Transition", False)],
+       G().final(GRID),
+       presets=[{"id": "doors", "name": "Grid Doors", "set": {"shape": 0, "tiles": 8}},
+                {"id": "pixels", "name": "Fine Squares", "set": {"shape": 2, "tiles": 40, "rotation": 45}}]),
     image_wipe(),
     fx("jaws", "CC Jaws", "Transition",
-       "Splits the layer into two jaws along a line through the centre that open apart: Spikes, RoboJaw, Block or "
+       "Splits the layer into two jaws along a line through the centre that open apart: Spikes, Robo Jaw, Block or "
        "Waves teeth (Height, Width). The tooth profile is anti-aliased from its exact distance.",
        [F("completion", "Completion", 30, 0, 100), PT("center", "Center"), A("direction", "Direction", 0),
         F("height", "Height", 40, 0, 100), F("width", "Width", 20, 0.5, 100),
-        E("shape", "Shape", ["Spikes", "RoboJaw", "Block", "Waves"])],
-       G().final(JAWS), margin=200),
+        E("shape", "Shape", ["Spikes", "Robo Jaw", "Block", "Waves"])],
+       G().final(JAWS), margin=200,
+       presets=[{"id": "shark", "name": "Shark Bite", "set": {"shape": 0, "height": 60, "width": 12}},
+                {"id": "blast-door", "name": "Blast Door", "set": {"shape": 1, "height": 30, "width": 30}}]),
     fx("light-wipe", "CC Light Wipe", "Transition",
        "Wipes the layer away from the centre (Doors, Round or Square) behind a burning edge of light: a sharp core "
        "and a wide glow in the set colour or the layer's own colour. Exact, anti-aliased edge.",
        [F("completion", "Completion", 50, 0, 100), PT("center", "Center"), F("intensity", "Intensity", 100, 0, 400),
         E("shape", "Shape", ["Doors", "Round", "Square"], 1), A("direction", "Direction", 0),
-        B("colorFromSource", "Color from Source", False), C("color", "Color", "#FFFFFF"),
+        B("colorFromSource", "Color from Source", False), vis(C("color", "Color", "#FFFFFF"), "colorFromSource", False),
         B("reverseTransition", "Reverse Transition", False)],
-       G().final(LIGHTW)),
+       G().final(LIGHTW),
+       presets=[{"id": "flash-doors", "name": "Flash Doors", "set": {"shape": 0, "intensity": 200}},
+                {"id": "source-glow", "name": "Source Glow", "set": {"shape": 1, "colorFromSource": True, "intensity": 150}}],
+       notes="Direction is not used by the Round shape."),
     fx("line-sweep", "CC Line Sweep", "Transition",
        "Sweeps the layer away in lines of the given Thickness, each cut with a slanted (sawtooth) edge, in any "
        "direction. Anti-aliased edges.",
-       [F("completion", "Completion", 50, 0, 100), A("direction", "Direction", 90), F("thickness", "Thickness", 20, 1, 400),
-        F("slant", "Slant", 50, 0, 400), B("flipDirection", "Flip Direction", False)],
-       G().final(LINES)),
+       [F("completion", "Completion", 50, 0, 100), static(A("direction", "Direction", 90)),
+        static(F("thickness", "Thickness", 20, 1, 400)), F("slant", "Slant", 50, 0, 400),
+        B("flipDirection", "Flip Direction", False)],
+       G().final(LINES),
+       presets=[{"id": "venetian", "name": "Venetian", "set": {"direction": 0, "thickness": 40, "slant": 0}},
+                {"id": "rain-lines", "name": "Rain Lines", "set": {"direction": 180, "thickness": 6, "slant": 90}}]),
     fx("radial-scalewipe", "CC Radial ScaleWipe", "Transition",
        "A hole opens at the centre and pushes the image outwards with a smooth, never-folding falloff (Reverse: "
        "the image shrinks into the centre). Anti-aliased edge, anisotropic resampling.",
-       [F("completion", "Completion", 40, 0, 100), PT("center", "Center"), B("reverseTransition", "Reverse", False)],
-       G().final(RSW)),
+       [F("completion", "Completion", 40, 0, 100), PT("center", "Center"),
+        B("reverseTransition", "Reverse Transition", False)],
+       G().final(RSW),
+       presets=[{"id": "implode", "name": "Implode", "set": {"reverseTransition": True}}]),
     fx("scale-wipe", "CC Scale Wipe", "Transition",
-       "Stretches the image beyond a line through the centre in the given direction; high Stretch smears the line's "
-       "pixels across the rest of the layer.",
-       [F("stretch", "Stretch", 30, 0, 1000), PT("center", "Center"), A("direction", "Direction", 90)],
-       G().final(SCALEW)),
+       "Stretches the image beyond a line through the centre in the given direction (the scale centre moves the "
+       "layer off or onto the screen); a high Scale smears the line's pixels across the rest of the layer.",
+       [F("scale", "Scale", 30, 0, 1000), PT("center", "Center"), A("direction", "Direction", 90)],
+       G().final(SCALEW),
+       presets=[{"id": "smear-off", "name": "Smear Off", "set": {"scale": 400, "direction": 90}},
+                {"id": "drip", "name": "Drip Down", "set": {"scale": 120, "direction": 180, "center": [0.5, 0.6]}}]),
     fx("twister", "CC Twister", "Transition",
        "Twists the layer like a ribbon around an axis: each slice across the axis turns half a turn in sequence, "
        "seen in perspective, showing the backside layer (or the layer itself) behind, with shading and "
        "anti-aliased ribbon edges. Closed form, no stepping.",
        [F("completion", "Completion", 50, 0, 100), LI("backside", "Backside"), B("shading", "Shading", True),
         PT("center", "Center"), A("axis", "Axis", 0)],
-       G().final(TWIST), margin=200),
+       G().final(TWIST), margin=200,
+       presets=[{"id": "diagonal", "name": "Diagonal Twist", "set": {"axis": 45}},
+                {"id": "flat", "name": "Flat Twist", "set": {"shading": False}}]),
     warpomatic(),
 ]

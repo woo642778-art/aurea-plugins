@@ -1,31 +1,47 @@
 {
-  "aureaPlugin": 3,
+  "aureaPlugin": 3.1,
   "id": "community.ccfx.time-blend",
-  "version": "2.0.0",
+  "version": "3.0.0",
   "author": "aurea-plugins (CC compatible, independent implementation)",
   "name": {
     "en": "CC Time Blend",
     "pt-BR": "CC Time Blend"
   },
   "description": {
-    "en": "Accumulates frames over time with a transfer mode (trails, light painting). The previous result is fed back each frame, so trails build up and decay exponentially by Accumulation. Blend modes act on sRGB values like AE. Independent re-implementation of the After Effects effect \"CC Time Blend\" for AUREA. Not affiliated with or endorsed by Cycore Systems, Boris FX or Adobe.",
-    "pt-BR": "Accumulates frames over time with a transfer mode (trails, light painting). The previous result is fed back each frame, so trails build up and decay exponentially by Accumulation. Blend modes act on sRGB values like AE. Reimplementacao independente do efeito \"CC Time Blend\" do After Effects para o AUREA. Sem vinculo com Cycore Systems, Boris FX ou Adobe."
+    "en": "Echo accumulator: every rendered frame is kept in a buffer that is composited with the next frame (Blend, Composite Over / Under, eleven AE transfer modes and the Classic variants) and retained by Accumulation, so animated layers leave fading trails. Clear empties the buffer while it is on (key it on for one frame), to transparent or, with Blend, to the current frame. Independent re-implementation of the After Effects effect \"CC Time Blend\" for AUREA. Not affiliated with or endorsed by Cycore Systems, Boris FX or Adobe.",
+    "pt-BR": "Echo accumulator: every rendered frame is kept in a buffer that is composited with the next frame (Blend, Composite Over / Under, eleven AE transfer modes and the Classic variants) and retained by Accumulation, so animated layers leave fading trails. Clear empties the buffer while it is on (key it on for one frame), to transparent or, with Blend, to the current frame. Reimplementacao independente do efeito \"CC Time Blend\" do After Effects para o AUREA. Sem vinculo com Cycore Systems, Boris FX ou Adobe."
   },
   "category": "CC Time",
   "kind": "shader",
   "params": [
     {
+      "id": "clearBuffer",
+      "type": "bool",
+      "label": "Clear",
+      "default": false
+    },
+    {
       "id": "transferMode",
       "type": "enum",
-      "label": "Transfer Mode",
+      "label": "Transfer",
       "options": [
         "Blend",
-        "Add",
+        "Composite Over",
+        "Composite Under",
         "Screen",
+        "Add",
+        "Soft Light",
+        "Hard Light",
         "Lighten",
         "Darken",
+        "Multiply",
         "Difference",
-        "Composite"
+        "Color",
+        "Overlay",
+        "Luminosity",
+        "Blend Classic",
+        "Composite Over Classic",
+        "Composite Under Classic"
       ],
       "default": 0
     },
@@ -36,10 +52,50 @@
       "default": 90,
       "min": 0,
       "max": 100
+    },
+    {
+      "id": "clearTo",
+      "type": "enum",
+      "label": "Clear To",
+      "options": [
+        "Transparent",
+        "Current Frame"
+      ],
+      "default": 0,
+      "visible_if": {
+        "param": "transferMode",
+        "equals": 0
+      }
     }
   ],
   "uses": [
     "history"
+  ],
+  "presets": [
+    {
+      "id": "light-paint",
+      "name": "Light Painting",
+      "set": {
+        "transferMode": 4,
+        "accumulation": 97
+      }
+    },
+    {
+      "id": "ghost",
+      "name": "Ghost Trail",
+      "set": {
+        "transferMode": 1,
+        "accumulation": 85
+      }
+    },
+    {
+      "id": "screen",
+      "name": "Screen Echo",
+      "set": {
+        "transferMode": 3,
+        "accumulation": 92
+      }
+    }
   ],
   "passes": [
     {

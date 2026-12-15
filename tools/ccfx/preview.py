@@ -109,20 +109,20 @@ function header(m, inputs, passIndex){
   const texNames = Object.keys(m.textures||{});
   for (const n of texNames) L.push('uniform sampler2D '+n+';');
   L.push('#define getFile(n) n', '#define AUREA_TEXTURE_COUNT '+texNames.length);
-  let slot = 0; const mac = [], fns = [], layerImgs = [];
+  let slot = 0, nLayer = 0; const mac = [], fns = [], layerImgs = [];
   for (const p of m.params){
     const t = p.type, id = p.id;
     if (['float','int','bool','enum','angle'].includes(t)) { mac.push(`#define ${id} (aurea.params[${slot}].x)`); slot++; }
     else if (t==='color') { mac.push(`#define ${id} (aurea.params[${slot}])`); slot++; }
     else if (t==='point') { mac.push(`#define ${id} (aurea.params[${slot}].xy)`); slot++; }
-    else if (t==='layer') { mac.push(`#define ${id} ${slot}`); slot++; }
+    else if (t==='layer') { mac.push(`#define ${id} ${nLayer}`); nLayer++; slot++; }
     else if (t==='curve') { fns.push(`float ${id}(float q_t){ return q_t; }`); slot+=16; }
     else if (t==='gradient') { fns.push(`vec4 ${id}(float q_t){ return vec4(vec3(q_t),1.0); }`); slot+=32; }
     else if (t==='layerImage') { L.push('uniform sampler2D '+id+';'); mac.push(`#define ${id}_connected ${window.__DEST ? 'true' : 'false'}`); layerImgs.push(id); }
   }
   const n = Math.max(slot,1);
   const is3d = m.kind === 'shader3d';
-  L.push(`struct AureaBlock { vec4 resolution; vec4 time; vec4 layer; vec4 region; vec4 params[${n}];${is3d?' vec4 camera; vec4 lens; vec4 comp;':''} };`);
+  L.push(`struct AureaBlock { vec4 resolution; vec4 time; vec4 layer; vec4 region; vec4 params[${n}];${is3d?' vec4 camera; vec4 lens; vec4 comp; vec4 camR; vec4 camD; vec4 camF; vec4 layerPos[8]; vec4 layerInfo[8]; vec4 layerAx[24];':''} };`);
   L.push('uniform AureaBlock aurea;');
   if ((m.uses||[]).includes('history')) { L.push('uniform sampler2D aurea_history;','#define AUREA_HISTORY 1'); }
   L.push(...mac, ...fns);
@@ -140,10 +140,25 @@ function header(m, inputs, passIndex){
     'vec2 aurea_layer_uv(vec2 uv){ return (aurea.region.xy + uv*aurea.region.zw) / aurea.layer.xy; }',
     'vec2 aurea_uv_from_layer(vec2 p){ return (p*aurea.layer.xy - aurea.region.xy) / aurea.region.zw; }',
     'vec4 cc_border_tex(sampler2D s, vec2 c){ return (c.x<0.0||c.y<0.0||c.x>1.0||c.y>1.0) ? vec4(0.0) : texture(s,c); }');
-  if (is3d) L.push('#define AUREA_SCENE3D 1',
-    'vec2 aurea_comp_px(vec2 uv){ return uv*aurea.comp.xy; }',
-    'void aurea_ray(vec2 uv, out vec3 ro, out vec3 rd){ ro = aurea.camera.xyz; vec2 px = uv*aurea.comp.xy; rd = normalize(vec3(px - aurea.comp.xy*0.5, aurea.lens.w)); }',
-    'vec3 aurea_camera_position(){ return aurea.camera.xyz; }');
+  if (is3d) { L.push('#define AUREA_SCENE3D 1',
+    'vec2 aurea_comp_px(vec2 uv){ return aurea.region.xy + uv*aurea.region.zw; }',
+    'vec3 aurea_camera_position(){ return aurea.camera.xyz; }',
+    'vec3 aurea_camera_right(){ return aurea.camR.xyz; }', 'vec3 aurea_camera_down(){ return aurea.camD.xyz; }',
+    'vec3 aurea_camera_forward(){ return aurea.camF.xyz; }',
+    'void aurea_ray(vec2 uv, out vec3 ro, out vec3 rd){ ro = aurea.camera.xyz; vec2 q = aurea_comp_px(uv) - aurea.comp.xy*0.5; rd = normalize(aurea.camR.xyz*q.x + aurea.camD.xyz*q.y + aurea.camF.xyz*aurea.lens.w); }',
+    'vec3 aurea_world_to_view(vec3 p){ vec3 v = p - aurea.camera.xyz; return vec3(dot(v,aurea.camR.xyz), dot(v,aurea.camD.xyz), dot(v,aurea.camF.xyz)); }',
+    'vec3 aurea_world_to_comp(vec3 p){ vec3 v = aurea_world_to_view(p); return vec3(v.xy*aurea.lens.w/max(abs(v.z),1e-4)*sign(v.z) + aurea.comp.xy*0.5, v.z); }',
+    'bool aurea_layer_valid(int i){ return aurea.layerPos[i].w > 0.5; }',
+    'vec3 aurea_layer_position(int i){ return aurea.layerPos[i].xyz; }',
+    'vec3 aurea_layer_axis(int i, int a){ return aurea.layerAx[i*3+a].xyz; }',
+    'mat4 aurea_layer_matrix(int i){ return mat4(vec4(aurea.layerAx[i*3].xyz,0.0), vec4(aurea.layerAx[i*3+1].xyz,0.0), vec4(aurea.layerAx[i*3+2].xyz,0.0), vec4(aurea.layerPos[i].xyz,1.0)); }',
+    'int aurea_layer_kind(int i){ return int(aurea.layerInfo[i].x); }',
+    'float aurea_layer_fov(int i){ return aurea.layerInfo[i].y; }');
+    if (m.sceneDepth) L.push('uniform sampler2D aurea_depth_tex;', 'uniform float aurea_depth_on;', '#define AUREA_DEPTH_VALID (aurea_depth_on > 0.5)',
+      'const float AUREA_DEPTH_SKY = 1e20;', 'float aurea_depth(vec2 uv){ float d = texture(aurea_depth_tex, uv).r; return d <= 0.0 ? AUREA_DEPTH_SKY : d; }',
+      'vec3 aurea_world_pos(vec2 uv){ vec3 o, d; aurea_ray(uv, o, d); float z = aurea_depth(uv); return z >= AUREA_DEPTH_SKY ? vec3(0.0) : o + d*z; }',
+      'vec3 aurea_normal(vec2 uv){ vec3 p = aurea_world_pos(uv); return normalize(cross(dFdx(p), dFdy(p))); }');
+  }
   return {src: L.join('\n') + '\n', layerImgs, texNames};
 }
 function loadImage(b64){ return new Promise((res, rej) => { const im = new Image(); im.onload = () => res(im); im.onerror = rej; im.src = 'data:image/png;base64,' + b64; }); }
@@ -211,6 +226,24 @@ window.renderPlugin = async function(pl, TIME, overrides){
   }
   if (!vals.length) vals.push([0,0,0,0]);
   const progs = [];
+  const bindLater = [];
+  // Scene camera: AE default camera (z = 0 plane 1:1), optionally orbited about the comp centre (__cam = [rx, ry, zoom]).
+  const CAM = (() => { const focal = W*1.3889; const c = overrides && overrides.__cam;
+    const rx = c ? c[0]*Math.PI/180 : 0, ry = c ? c[1]*Math.PI/180 : 0, dist = focal*(c && c[2] ? c[2] : 1);
+    const f = [Math.sin(ry)*Math.cos(rx), Math.sin(rx), Math.cos(ry)*Math.cos(rx)];
+    const r = [Math.cos(ry), 0, -Math.sin(ry)];
+    const d = [f[1]*r[2]-f[2]*r[1], f[2]*r[0]-f[0]*r[2], f[0]*r[1]-f[1]*r[0]];
+    return {focal, f, r, d, pos: [W/2 - f[0]*dist, H/2 - f[1]*dist, -f[2]*dist], layer: c ? 1 : 0}; })();
+  // Linked layers (__layers = [[x, y, z, kind], ...] in comp px; kind 6 null, 8 camera, 9 light).
+  const LAYERS = (overrides && overrides.__layers) || [];
+  // Synthetic scene depth (__depth): a floor plane at y = 0.8 H seen by the camera, sky elsewhere.
+  let DEPTH = null;
+  if (overrides && overrides.__depth) { const d = new Float32Array(RW*RH*4);
+    for (let y=0;y<RH;y++) for (let x=0;x<RW;x++) { const px=x-margin, py=y-margin; const qx=px-W/2, qy=py-H/2;
+      const rd=[CAM.r[0]*qx+CAM.d[0]*qy+CAM.f[0]*CAM.focal, CAM.r[1]*qx+CAM.d[1]*qy+CAM.f[1]*CAM.focal, CAM.r[2]*qx+CAM.d[2]*qy+CAM.f[2]*CAM.focal];
+      const ln=Math.hypot(...rd); const ry=rd[1]/ln; const t = ry>1e-4 ? (H*0.8-CAM.pos[1])/ry : -1;
+      d[(y*RW+x)*4] = t>0 ? t : 0; }
+    DEPTH = tex(RW, RH, d); }
   function runPasses(srcTex, histTex, TIME){
   let outTex = null;
   for (let idx = 0; idx < m.passes.length; idx++){
@@ -234,7 +267,17 @@ window.renderPlugin = async function(pl, TIME, overrides){
     gl.uniform4f(u('aurea.layer'), W, H, pw/RW, ph/RH);
     gl.uniform4f(u('aurea.region'), -margin, -margin, RW, RH);
     gl.uniform4fv(u('aurea.params'), new Float32Array(vals.flat()));
-    if (m.kind==='shader3d') { gl.uniform4f(u('aurea.camera'), W/2, H/2, -W*1.4, 0); gl.uniform4f(u('aurea.lens'), 0.8, 1, W/H, W*1.4); gl.uniform4f(u('aurea.comp'), W, H, 1/W, 1/H); }
+    if (m.kind==='shader3d') {
+      gl.uniform4f(u('aurea.camera'), CAM.pos[0], CAM.pos[1], CAM.pos[2], CAM.layer);
+      gl.uniform4f(u('aurea.lens'), 2*Math.atan(H/2/CAM.focal), 1, W/H, CAM.focal); gl.uniform4f(u('aurea.comp'), W, H, 1/W, 1/H);
+      gl.uniform4f(u('aurea.camR'), ...CAM.r, 0); gl.uniform4f(u('aurea.camD'), ...CAM.d, 0); gl.uniform4f(u('aurea.camF'), ...CAM.f, 0);
+      for (let i = 0; i < 8; i++) { const L = LAYERS[i];
+        gl.uniform4f(u(`aurea.layerPos[${i}]`), L ? L[0] : 0, L ? L[1] : 0, L ? L[2] : 0, L ? 1 : 0);
+        gl.uniform4f(u(`aurea.layerInfo[${i}]`), L ? L[3] : 0, L ? 0.8 : 0, 1, 0);
+        const ax = L && L[4] ? L[4] : [[1,0,0],[0,1,0],[0,0,1]];
+        for (let a = 0; a < 3; a++) gl.uniform4f(u(`aurea.layerAx[${i*3+a}]`), ax[a][0], ax[a][1], ax[a][2], 0); }
+      if (m.sceneDepth) { const dl = u('aurea_depth_on'); if (dl !== null) gl.uniform1f(dl, DEPTH ? 1 : 0); if (DEPTH) bindLater.push(['aurea_depth_tex', DEPTH]); }
+    }
     let unit = 0;
     const bind = (name, t) => { const l = u(name); if (l===null) return; gl.activeTexture(gl.TEXTURE0+unit); gl.bindTexture(gl.TEXTURE_2D,t); gl.uniform1i(l,unit); unit++; };
     bind('aurea_source', srcTex);
@@ -242,6 +285,7 @@ window.renderPlugin = async function(pl, TIME, overrides){
     for (const n of hd.texNames) bind(n, pkg[n]);
     for (const n of hd.layerImgs) bind(n, dstTex);
     bind('aurea_history', histTex);
+    for (const [bn, bt] of bindLater) bind(bn, bt); bindLater.length = 0;
     const t = tex(pw, ph, null);
     const fb = gl.createFramebuffer(); gl.bindFramebuffer(gl.FRAMEBUFFER, fb);
     gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, t, 0);
@@ -372,6 +416,9 @@ def main():
     ap.add_argument("--tag", default="", help="suffix appended to output file names")
     ap.add_argument("--dest", action="store_true", help="connect layerImage params to a destination test image")
     ap.add_argument("--motion", help="dx,dy,frames: for history effects, render a sequence where the layer moves")
+    ap.add_argument("--cam", help="rx,ry[,zoom]: orbit the scene camera (degrees) for shader3d effects")
+    ap.add_argument("--layers", help="x,y,z,kind;...: linked layers in comp px (kind 6 null, 8 camera, 9 light)")
+    ap.add_argument("--depth", action="store_true", help="synthetic scene depth (floor plane) for sceneDepth effects")
     args = ap.parse_args()
     outdir = (Path(args.out) if args.out else ROOT / args.suite / "_preview").resolve()
     outdir.mkdir(parents=True, exist_ok=True)
@@ -396,9 +443,16 @@ def main():
     ov = {}
     for kv in filter(None, args.set.split(",")):
         k, v = kv.split("=")
-        ov[k] = True if v == "true" else False if v == "false" else float(v)
+        ov[k] = (True if v == "true" else False if v == "false" else [float(c) for c in v.split(":")] if ":" in v
+                 else v if v.startswith("#") else float(v))
     if args.dest:
         ov["__dest"] = True
+    if args.cam:
+        ov["__cam"] = [float(v) for v in args.cam.split(",")]
+    if args.layers:
+        ov["__layers"] = [[float(v) for v in L.split(",")] for L in args.layers.split(";")]
+    if args.depth:
+        ov["__depth"] = True
     if args.motion:
         dx, dy, nf = args.motion.split(",")
         ov["__motion"] = [float(dx), float(dy), int(nf)]
