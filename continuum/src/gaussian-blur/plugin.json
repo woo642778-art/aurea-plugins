@@ -1,46 +1,214 @@
 {
-  "aureaPlugin": 3,
+  "aureaPlugin": 3.1,
   "id": "community.cxfx.gaussian-blur",
-  "version": "2.0.0",
+  "version": "3.0.0",
   "author": "aurea-plugins (independent implementation)",
   "name": {
     "en": "CX Gaussian Blur",
     "pt-BR": "CX Gaussian Blur"
   },
   "description": {
-    "en": "Exact gaussian blur at any radius: separable kernels on a 4-level resolution stack with the accumulated variance subtracted, so the result matches a true gaussian of the requested size without steps. Aspect, repeat edges and blur-alpha option. Independent counterpart of the Boris FX Continuum filter \"BCC Gaussian Blur\" for AUREA, written from scratch. Not affiliated with or endorsed by Boris FX.",
-    "pt-BR": "Exact gaussian blur at any radius: separable kernels on a 4-level resolution stack with the accumulated variance subtracted, so the result matches a true gaussian of the requested size without steps. Aspect, repeat edges and blur-alpha option. Equivalente independente do filtro \"BCC Gaussian Blur\" do Boris FX Continuum para o AUREA, escrito do zero. Sem vinculo com a Boris FX."
+    "en": "Exact gaussian blur at any size with independent horizontal / vertical amounts (lockable), iterations, spread, blur threshold and maximum deviation (edge-preserving), avoid clipping, opaque source, channel selection, 32 apply modes, split compare views and mix with original. Independent counterpart of the Boris FX Continuum filter \"BCC Gaussian Blur\" for AUREA, written from scratch. Not affiliated with or endorsed by Boris FX.",
+    "pt-BR": "Exact gaussian blur at any size with independent horizontal / vertical amounts (lockable), iterations, spread, blur threshold and maximum deviation (edge-preserving), avoid clipping, opaque source, channel selection, 32 apply modes, split compare views and mix with original. Equivalente independente do filtro \"BCC Gaussian Blur\" do Boris FX Continuum para o AUREA, escrito do zero. Sem vinculo com a Boris FX."
   },
   "category": "CX Blurs",
   "kind": "shader",
   "params": [
     {
-      "id": "blurAmount",
+      "id": "compareMode",
+      "type": "enum",
+      "label": "Compare Mode",
+      "options": [
+        "Off",
+        "Split Vertical",
+        "Split Horizontal"
+      ],
+      "default": 0
+    },
+    {
+      "id": "opaqueSrc",
+      "type": "bool",
+      "label": "Opaque Source",
+      "default": false
+    },
+    {
+      "id": "hBlur",
       "type": "float",
-      "label": "Blur Amount",
+      "label": "Horizontal Blur",
       "default": 20,
       "min": 0,
       "max": 2000
     },
     {
-      "id": "aspect",
+      "id": "vBlur",
       "type": "float",
-      "label": "Aspect",
-      "default": 0.0,
-      "min": -1,
-      "max": 1
+      "label": "Vertical Blur",
+      "default": 20,
+      "min": 0,
+      "max": 2000
     },
     {
-      "id": "repeatEdges",
+      "id": "lockBlur",
       "type": "bool",
-      "label": "Repeat Edges",
-      "default": false
-    },
-    {
-      "id": "blurAlpha",
-      "type": "bool",
-      "label": "Blur Alpha",
+      "label": "Lock Blur",
       "default": true
+    },
+    {
+      "id": "spread",
+      "type": "float",
+      "label": "Spread",
+      "default": 0,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "blurThr",
+      "type": "float",
+      "label": "Blur Threshold",
+      "default": 0,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "maxDev",
+      "type": "float",
+      "label": "Maximum Deviation",
+      "default": 100,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "avoidClip",
+      "type": "bool",
+      "label": "Avoid Clipping",
+      "default": true
+    },
+    {
+      "id": "blurQual",
+      "type": "enum",
+      "label": "Quality",
+      "options": [
+        "Normal",
+        "High"
+      ],
+      "default": 1
+    },
+    {
+      "id": "iterations",
+      "type": "int",
+      "label": "Iterations",
+      "default": 1,
+      "min": 1,
+      "max": 4
+    },
+    {
+      "id": "applyMode",
+      "type": "enum",
+      "label": "Apply Mode",
+      "options": [
+        "Normal",
+        "Lighten",
+        "Darken",
+        "Multiply",
+        "Screen",
+        "Difference",
+        "Lighter",
+        "Darker",
+        "Scale Multiply",
+        "Scale Screen",
+        "Difference X 2",
+        "Difference X 4",
+        "Add",
+        "Subtract",
+        "Overlay",
+        "Soft Light",
+        "Hard Light",
+        "Hue",
+        "Saturation",
+        "Color",
+        "Luminosity",
+        "Transparency",
+        "Opacity",
+        "Boost Expo 1",
+        "Boost Expo 2",
+        "Boost Eq Power +",
+        "Boost Eq Power -",
+        "Boost Bias",
+        "50-50 Mix",
+        "Behind",
+        "In Front",
+        "None"
+      ],
+      "default": 0
+    },
+    {
+      "id": "applyMix",
+      "type": "float",
+      "label": "Apply Mix",
+      "default": 100,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "channels",
+      "type": "enum",
+      "label": "Channels",
+      "options": [
+        "RGBA",
+        "RGB",
+        "Alpha",
+        "Red",
+        "Green",
+        "Blue"
+      ],
+      "default": 0
+    },
+    {
+      "id": "mixOrig",
+      "type": "float",
+      "label": "Mix with Original",
+      "default": 0,
+      "min": 0,
+      "max": 100
+    }
+  ],
+  "presets": [
+    {
+      "id": "soft",
+      "name": "Soft Focus",
+      "set": {
+        "hBlur": 8,
+        "vBlur": 8,
+        "mixOrig": 40
+      }
+    },
+    {
+      "id": "smart",
+      "name": "Smart Blur",
+      "set": {
+        "hBlur": 12,
+        "vBlur": 12,
+        "maxDev": 12
+      }
+    },
+    {
+      "id": "horizontal",
+      "name": "Horizontal Smear",
+      "set": {
+        "lockBlur": false,
+        "hBlur": 120,
+        "vBlur": 2
+      }
+    },
+    {
+      "id": "glow-screen",
+      "name": "Screen Bloom",
+      "set": {
+        "hBlur": 40,
+        "vBlur": 40,
+        "applyMode": 4,
+        "applyMix": 60
+      }
     }
   ],
   "passes": [

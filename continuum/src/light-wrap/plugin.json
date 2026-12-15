@@ -1,71 +1,164 @@
 {
-  "aureaPlugin": 3,
+  "aureaPlugin": 3.1,
   "id": "community.cxfx.light-wrap",
-  "version": "2.0.0",
+  "version": "3.0.0",
   "author": "aurea-plugins (independent implementation)",
   "name": {
     "en": "CX Light Wrap",
     "pt-BR": "CX Light Wrap"
   },
   "description": {
-    "en": "Wraps background light around the edges of the foreground layer: exact-width gaussian of the masked background (any width without steps), normalised so the wrap keeps the background's colour. Independent counterpart of the Boris FX Continuum filter \"BCC Light Wrap\" for AUREA, written from scratch. Not affiliated with or endorsed by Boris FX.",
-    "pt-BR": "Wraps background light around the edges of the foreground layer: exact-width gaussian of the masked background (any width without steps), normalised so the wrap keeps the background's colour. Equivalente independente do filtro \"BCC Light Wrap\" do Boris FX Continuum para o AUREA, escrito do zero. Sem vinculo com a Boris FX."
+    "en": "Wraps background light around the foreground's edges: the background (layer or solid colour) masked outside the layer is blurred with an exact gaussian of any width and normalised so it keeps its colour, shaped by softness and lightness, and applied with any blend mode. Views for wrap only, wrap on black and the edge map. Independent counterpart of the Boris FX Continuum filter \"BCC+ Light Wrap\" for AUREA, written from scratch. Not affiliated with or endorsed by Boris FX.",
+    "pt-BR": "Wraps background light around the foreground's edges: the background (layer or solid colour) masked outside the layer is blurred with an exact gaussian of any width and normalised so it keeps its colour, shaped by softness and lightness, and applied with any blend mode. Views for wrap only, wrap on black and the edge map. Equivalente independente do filtro \"BCC+ Light Wrap\" do Boris FX Continuum para o AUREA, escrito do zero. Sem vinculo com a Boris FX."
   },
   "category": "CX Lights",
   "kind": "shader",
   "params": [
     {
+      "id": "view",
+      "type": "enum",
+      "label": "View",
+      "options": [
+        "Output",
+        "Wrap Only",
+        "Wrap on Black",
+        "Edge Map"
+      ],
+      "default": 0
+    },
+    {
+      "id": "wrapSource",
+      "type": "enum",
+      "label": "Wrap Source",
+      "options": [
+        "Background Layer",
+        "Solid Color"
+      ],
+      "default": 0
+    },
+    {
       "id": "bgLayer",
       "type": "layerImage",
-      "label": "Background Layer"
+      "label": "Background",
+      "visible_if": {
+        "param": "wrapSource",
+        "equals": 0
+      }
     },
     {
-      "id": "bgColor",
+      "id": "wrapColor",
       "type": "color",
-      "label": "Background Color (no layer)",
-      "default": "#FFD9A0"
+      "label": "Wrap Color",
+      "default": "#FFD9A0",
+      "visible_if": {
+        "param": "wrapSource",
+        "equals": 1
+      }
     },
     {
-      "id": "wrapWidth",
+      "id": "softness",
       "type": "float",
-      "label": "Wrap Width",
+      "label": "Softness",
+      "default": 50,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "lightness",
+      "type": "float",
+      "label": "Lightness",
+      "default": 100,
+      "min": 0,
+      "max": 400
+    },
+    {
+      "id": "width",
+      "type": "float",
+      "label": "Width",
       "default": 30,
-      "min": 1,
+      "min": 0,
       "max": 600
     },
     {
-      "id": "intensity",
-      "type": "float",
-      "label": "Intensity",
-      "default": 1.0,
-      "min": 0,
-      "max": 5
-    },
-    {
-      "id": "edgeSoftness",
-      "type": "float",
-      "label": "Edge Softness",
-      "default": 0.5,
-      "min": 0,
-      "max": 1
-    },
-    {
-      "id": "wrapMode",
+      "id": "blendMode",
       "type": "enum",
-      "label": "Wrap Mode",
+      "label": "Blend Mode",
       "options": [
-        "Add",
-        "Screen",
         "Normal",
-        "Wrap Only"
+        "Lighten",
+        "Darken",
+        "Multiply",
+        "Screen",
+        "Difference",
+        "Lighter",
+        "Darker",
+        "Scale Multiply",
+        "Scale Screen",
+        "Difference X 2",
+        "Difference X 4",
+        "Add",
+        "Subtract",
+        "Overlay",
+        "Soft Light",
+        "Hard Light",
+        "Hue",
+        "Saturation",
+        "Color",
+        "Luminosity",
+        "Transparency",
+        "Opacity",
+        "Boost Expo 1",
+        "Boost Expo 2",
+        "Boost Eq Power +",
+        "Boost Eq Power -",
+        "Boost Bias",
+        "50-50 Mix",
+        "Behind",
+        "In Front",
+        "None"
       ],
-      "default": 1
+      "default": 4
+    },
+    {
+      "id": "mixOrig",
+      "type": "float",
+      "label": "Mix with Original",
+      "default": 0,
+      "min": 0,
+      "max": 100
+    }
+  ],
+  "presets": [
+    {
+      "id": "subtle",
+      "name": "Subtle Wrap",
+      "set": {
+        "width": 18,
+        "lightness": 70
+      }
+    },
+    {
+      "id": "strong",
+      "name": "Strong Wrap",
+      "set": {
+        "width": 70,
+        "lightness": 160,
+        "softness": 70
+      }
+    },
+    {
+      "id": "edge-check",
+      "name": "Edge Map",
+      "set": {
+        "view": 3
+      }
     }
   ],
   "passes": [
     {
       "shader": "pass1.frag",
-      "target": "lwp"
+      "target": "lwp",
+      "scale": 0.5
     },
     {
       "shader": "pass2.frag",

@@ -1,136 +1,478 @@
 {
-  "aureaPlugin": 3,
+  "aureaPlugin": 3.1,
   "id": "community.cxfx.cartoon-look",
-  "version": "2.0.0",
+  "version": "3.0.0",
   "author": "aurea-plugins (independent implementation)",
   "name": {
     "en": "CX Cartoon Look",
     "pt-BR": "CX Cartoon Look"
   },
   "description": {
-    "en": "Cel shading: two 2D bilateral passes for flat, edge-preserving colour, posterised lightness with anti-aliased band edges (hue kept), and XDoG ink lines (difference of gaussians, tanh threshold) that stay smooth at any resolution. Independent counterpart of the Boris FX Continuum filter \"BCC Cartoon Look\" for AUREA, written from scratch. Not affiliated with or endorsed by Boris FX.",
-    "pt-BR": "Cel shading: two 2D bilateral passes for flat, edge-preserving colour, posterised lightness with anti-aliased band edges (hue kept), and XDoG ink lines (difference of gaussians, tanh threshold) that stay smooth at any resolution. Equivalente independente do filtro \"BCC Cartoon Look\" do Boris FX Continuum para o AUREA, escrito do zero. Sem vinculo com a Boris FX."
+    "en": "Cel look: generalised Kuwahara abstraction (8 gaussian sectors) as the soften stage before, after or both, posterised lightness with anti-aliased band edges, optional detail matte with minimum mix, XDoG ink lines with threshold, detail, softness, intensity, gamma, thicken, median, contract/expand, invert, colour, opacity and apply mode; background, lines and matte views; temporal smoothing against the previous frame. Independent counterpart of the Boris FX Continuum filter \"BCC Cartoon Look\" for AUREA, written from scratch. Not affiliated with or endorsed by Boris FX.",
+    "pt-BR": "Cel look: generalised Kuwahara abstraction (8 gaussian sectors) as the soften stage before, after or both, posterised lightness with anti-aliased band edges, optional detail matte with minimum mix, XDoG ink lines with threshold, detail, softness, intensity, gamma, thicken, median, contract/expand, invert, colour, opacity and apply mode; background, lines and matte views; temporal smoothing against the previous frame. Equivalente independente do filtro \"BCC Cartoon Look\" do Boris FX Continuum para o AUREA, escrito do zero. Sem vinculo com a Boris FX."
   },
   "category": "CX Art Looks",
   "kind": "shader",
   "params": [
     {
-      "id": "smoothRadius",
-      "type": "float",
-      "label": "Smoothing Radius (px)",
-      "default": 5,
-      "min": 0.5,
-      "max": 30
+      "id": "ctView",
+      "type": "enum",
+      "label": "View",
+      "options": [
+        "Output",
+        "Background",
+        "Lines",
+        "Cartoon Matte"
+      ],
+      "default": 0
     },
     {
-      "id": "colorTolerance",
-      "type": "float",
-      "label": "Color Tolerance",
-      "default": 0.3,
-      "min": 0.01,
-      "max": 1
+      "id": "temporal",
+      "type": "enum",
+      "label": "Temporal Smoothing",
+      "options": [
+        "Off",
+        "On",
+        "Lines Only"
+      ],
+      "default": 0
     },
     {
-      "id": "levels",
+      "id": "soften",
       "type": "float",
-      "label": "Shading Levels",
+      "label": "Soften",
+      "default": 30,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "cartoonOn",
+      "type": "bool",
+      "label": "Cartoon On",
+      "default": true
+    },
+    {
+      "id": "cartoonMix",
+      "type": "float",
+      "label": "Cartoon Mix",
+      "default": 100,
+      "min": 0,
+      "max": 100,
+      "visible_if": {
+        "param": "cartoonOn",
+        "equals": true
+      }
+    },
+    {
+      "id": "cartoonLevels",
+      "type": "float",
+      "label": "Cartoon Levels",
       "default": 5,
       "min": 2,
-      "max": 16
+      "max": 16,
+      "visible_if": {
+        "param": "cartoonOn",
+        "equals": true
+      }
     },
     {
-      "id": "bandHardness",
+      "id": "linesOn",
+      "type": "bool",
+      "label": "Lines On",
+      "default": true
+    },
+    {
+      "id": "lineThr",
       "type": "float",
-      "label": "Band Hardness",
-      "default": 0.85,
+      "label": "Line Threshold",
+      "default": 50,
       "min": 0,
-      "max": 1
+      "max": 100,
+      "visible_if": {
+        "param": "linesOn",
+        "equals": true
+      }
     },
     {
-      "id": "saturationBoost",
+      "id": "lineWidth",
       "type": "float",
-      "label": "Saturation Boost",
-      "default": 0.2,
-      "min": -1,
-      "max": 2
+      "label": "Line Width",
+      "default": 2,
+      "min": 0.3,
+      "max": 12,
+      "visible_if": {
+        "param": "linesOn",
+        "equals": true
+      }
     },
     {
-      "id": "edgeWidth",
+      "id": "lineSoften",
       "type": "float",
-      "label": "Edge Width (px)",
-      "default": 1.4,
-      "min": 0.5,
-      "max": 10
-    },
-    {
-      "id": "edgeThreshold",
-      "type": "float",
-      "label": "Edge Threshold",
-      "default": 0.25,
+      "label": "Line Soften",
+      "default": 40,
       "min": 0,
-      "max": 1
+      "max": 100,
+      "visible_if": {
+        "param": "linesOn",
+        "equals": true
+      }
     },
     {
-      "id": "edgeStrength",
+      "id": "boostContrast",
       "type": "float",
-      "label": "Edge Strength",
+      "label": "Boost Contrast",
+      "default": 0,
+      "min": -100,
+      "max": 100
+    },
+    {
+      "id": "softenDev",
+      "type": "float",
+      "label": "Soften Max Deviation",
+      "default": 40,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "softenIter",
+      "type": "float",
+      "label": "Soften Iterations",
+      "default": 2,
+      "min": 1,
+      "max": 4
+    },
+    {
+      "id": "softenOrder",
+      "type": "enum",
+      "label": "Soften Order",
+      "options": [
+        "Before Cartoon",
+        "After Cartoon",
+        "Both"
+      ],
+      "default": 0
+    },
+    {
+      "id": "useMatte",
+      "type": "bool",
+      "label": "Use Matte",
+      "default": false
+    },
+    {
+      "id": "minMix",
+      "type": "float",
+      "label": "Minimum Mix",
+      "default": 0,
+      "min": 0,
+      "max": 100,
+      "visible_if": {
+        "param": "useMatte",
+        "equals": true
+      }
+    },
+    {
+      "id": "matteThr",
+      "type": "float",
+      "label": "Matte Threshold",
+      "default": 50,
+      "min": 0,
+      "max": 100,
+      "visible_if": {
+        "param": "useMatte",
+        "equals": true
+      }
+    },
+    {
+      "id": "expandMatte",
+      "type": "float",
+      "label": "Expand Matte",
+      "default": 0,
+      "min": -100,
+      "max": 100,
+      "visible_if": {
+        "param": "useMatte",
+        "equals": true
+      }
+    },
+    {
+      "id": "hardenMatte",
+      "type": "float",
+      "label": "Harden Matte",
+      "default": 50,
+      "min": 0,
+      "max": 100,
+      "visible_if": {
+        "param": "useMatte",
+        "equals": true
+      }
+    },
+    {
+      "id": "softerCartoon",
+      "type": "float",
+      "label": "Softer Cartoon",
+      "default": 20,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "lineDetail",
+      "type": "float",
+      "label": "Line Detail",
+      "default": 40,
+      "min": 0,
+      "max": 100,
+      "visible_if": {
+        "param": "linesOn",
+        "equals": true
+      }
+    },
+    {
+      "id": "lineIntensity",
+      "type": "float",
+      "label": "Line Intensity",
+      "default": 100,
+      "min": 0,
+      "max": 300,
+      "visible_if": {
+        "param": "linesOn",
+        "equals": true
+      }
+    },
+    {
+      "id": "lineGamma",
+      "type": "float",
+      "label": "Line Gamma",
       "default": 1.0,
-      "min": 0,
-      "max": 1
+      "min": 0.1,
+      "max": 4,
+      "visible_if": {
+        "param": "linesOn",
+        "equals": true
+      }
     },
     {
-      "id": "edgeColor",
+      "id": "thicken",
+      "type": "float",
+      "label": "Thicken",
+      "default": 0,
+      "min": 0,
+      "max": 4,
+      "visible_if": {
+        "param": "linesOn",
+        "equals": true
+      }
+    },
+    {
+      "id": "lineBlur",
+      "type": "float",
+      "label": "Line Blur",
+      "default": 0,
+      "min": 0,
+      "max": 10,
+      "visible_if": {
+        "param": "linesOn",
+        "equals": true
+      }
+    },
+    {
+      "id": "lineMedian",
+      "type": "float",
+      "label": "Line Median",
+      "default": 0,
+      "min": 0,
+      "max": 4,
+      "visible_if": {
+        "param": "linesOn",
+        "equals": true
+      }
+    },
+    {
+      "id": "contractExpand",
+      "type": "float",
+      "label": "Contract/Expand",
+      "default": 0,
+      "min": -20,
+      "max": 20,
+      "visible_if": {
+        "param": "linesOn",
+        "equals": true
+      }
+    },
+    {
+      "id": "invertLines",
+      "type": "bool",
+      "label": "Invert Lines",
+      "default": false,
+      "visible_if": {
+        "param": "linesOn",
+        "equals": true
+      }
+    },
+    {
+      "id": "lineColor",
       "type": "color",
-      "label": "Edge Color",
-      "default": "#141414"
+      "label": "Line Color",
+      "default": "#141414",
+      "visible_if": {
+        "param": "linesOn",
+        "equals": true
+      }
+    },
+    {
+      "id": "lineOpacity",
+      "type": "float",
+      "label": "Line Opacity",
+      "default": 100,
+      "min": 0,
+      "max": 100,
+      "visible_if": {
+        "param": "linesOn",
+        "equals": true
+      }
+    },
+    {
+      "id": "lineApply",
+      "type": "enum",
+      "label": "Line Apply Mode",
+      "options": [
+        "Normal",
+        "Lighten",
+        "Darken",
+        "Multiply",
+        "Screen",
+        "Difference",
+        "Lighter",
+        "Darker",
+        "Scale Multiply",
+        "Scale Screen",
+        "Difference X 2",
+        "Difference X 4",
+        "Add",
+        "Subtract",
+        "Overlay",
+        "Soft Light",
+        "Hard Light",
+        "Hue",
+        "Saturation",
+        "Color",
+        "Luminosity",
+        "Transparency",
+        "Opacity",
+        "Boost Expo 1",
+        "Boost Expo 2",
+        "Boost Eq Power +",
+        "Boost Eq Power -",
+        "Boost Bias",
+        "50-50 Mix",
+        "Behind",
+        "In Front",
+        "None"
+      ],
+      "default": 0,
+      "visible_if": {
+        "param": "linesOn",
+        "equals": true
+      }
+    },
+    {
+      "id": "lineApplyMix",
+      "type": "float",
+      "label": "Line Apply Mix",
+      "default": 100,
+      "min": 0,
+      "max": 100,
+      "visible_if": {
+        "param": "linesOn",
+        "equals": true
+      }
+    },
+    {
+      "id": "mixOrig",
+      "type": "float",
+      "label": "Mix with Original",
+      "default": 0,
+      "min": 0,
+      "max": 100
+    }
+  ],
+  "uses": [
+    "history"
+  ],
+  "presets": [
+    {
+      "id": "comic",
+      "name": "Comic Ink",
+      "set": {
+        "cartoonLevels": 4,
+        "lineWidth": 2.5,
+        "lineThr": 60
+      }
+    },
+    {
+      "id": "flat-anime",
+      "name": "Flat Cel",
+      "set": {
+        "cartoonLevels": 3,
+        "soften": 60,
+        "lineWidth": 1.5
+      }
+    },
+    {
+      "id": "ink-only",
+      "name": "Ink Only",
+      "set": {
+        "ctView": 2
+      }
+    },
+    {
+      "id": "soft-paint",
+      "name": "Soft Paint",
+      "set": {
+        "linesOn": false,
+        "soften": 80,
+        "cartoonLevels": 8
+      }
     }
   ],
   "passes": [
     {
       "shader": "pass1.frag",
-      "target": "cs1"
+      "target": "ck"
     },
     {
       "shader": "pass2.frag",
-      "target": "cs2",
+      "target": "eah",
       "inputs": {
-        "cs1": "cs1"
+        "ck": "ck"
       }
     },
     {
       "shader": "pass3.frag",
-      "target": "ce1h",
+      "target": "eav",
       "inputs": {
-        "cs2": "cs2"
+        "eah": "eah"
       }
     },
     {
       "shader": "pass4.frag",
-      "target": "ce1v",
+      "target": "ebh",
       "inputs": {
-        "ce1h": "ce1h"
+        "eav": "eav"
       }
     },
     {
       "shader": "pass5.frag",
-      "target": "ce2h",
+      "target": "ebv",
       "inputs": {
-        "ce1v": "ce1v"
+        "ebh": "ebh"
       }
     },
     {
       "shader": "pass6.frag",
-      "target": "ce2v",
       "inputs": {
-        "ce2h": "ce2h"
-      }
-    },
-    {
-      "shader": "pass7.frag",
-      "inputs": {
-        "cs2": "cs2",
-        "ce1v": "ce1v",
-        "ce2v": "ce2v"
+        "ck": "ck",
+        "eav": "eav",
+        "ebv": "ebv"
       }
     }
   ],

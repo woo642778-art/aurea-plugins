@@ -1,15 +1,15 @@
 {
-  "aureaPlugin": 3,
+  "aureaPlugin": 3.1,
   "id": "community.cxfx.tilt-shift",
-  "version": "2.0.0",
+  "version": "3.0.0",
   "author": "aurea-plugins (independent implementation)",
   "name": {
     "en": "CX Tilt-Shift",
     "pt-BR": "CX Tilt-Shift"
   },
   "description": {
-    "en": "Miniature look with a continuously varying blur: 7 exact gaussian levels (2 to 128 px) blended per pixel by distance from a focus band or circle, plus saturation and contrast. Independent counterpart of the Boris FX Continuum filter \"BCC Tilt-Shift\" for AUREA, written from scratch. Not affiliated with or endorsed by Boris FX.",
-    "pt-BR": "Miniature look with a continuously varying blur: 7 exact gaussian levels (2 to 128 px) blended per pixel by distance from a focus band or circle, plus saturation and contrast. Equivalente independente do filtro \"BCC Tilt-Shift\" do Boris FX Continuum para o AUREA, escrito do zero. Sem vinculo com a Boris FX."
+    "en": "Miniature look with a continuously varying blur: 7 exact gaussian levels (2 to 128 px) blended per pixel by quintic distance from a focus band, circle or ellipse, highlight boost in the blurred zone, saturation, contrast, brightness, vignette and a focus overlay. Independent counterpart of the Boris FX Continuum filter \"BCC Tilt-Shift\" for AUREA, written from scratch. Not affiliated with or endorsed by Boris FX.",
+    "pt-BR": "Miniature look with a continuously varying blur: 7 exact gaussian levels (2 to 128 px) blended per pixel by quintic distance from a focus band, circle or ellipse, highlight boost in the blurred zone, saturation, contrast, brightness, vignette and a focus overlay. Equivalente independente do filtro \"BCC Tilt-Shift\" do Boris FX Continuum para o AUREA, escrito do zero. Sem vinculo com a Boris FX."
   },
   "category": "CX Blurs",
   "kind": "shader",
@@ -37,9 +37,22 @@
       "label": "Focus Shape",
       "options": [
         "Band",
-        "Circle"
+        "Circle",
+        "Ellipse"
       ],
       "default": 0
+    },
+    {
+      "id": "ellAspect",
+      "type": "float",
+      "label": "Ellipse Aspect",
+      "default": 200,
+      "min": 10,
+      "max": 1000,
+      "visible_if": {
+        "param": "focusShape",
+        "equals": 2
+      }
     },
     {
       "id": "focusWidth",
@@ -66,26 +79,92 @@
       "max": 256
     },
     {
+      "id": "hiThr",
+      "type": "float",
+      "label": "Highlight Threshold",
+      "default": 80,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "hiBoost",
+      "type": "float",
+      "label": "Highlight Boost",
+      "default": 20,
+      "min": 0,
+      "max": 100
+    },
+    {
       "id": "saturation",
       "type": "float",
       "label": "Saturation",
-      "default": 0.25,
-      "min": -1,
-      "max": 2
+      "default": 25,
+      "min": -100,
+      "max": 200
     },
     {
       "id": "contrast",
       "type": "float",
       "label": "Contrast",
-      "default": 0.1,
-      "min": -1,
-      "max": 1
+      "default": 10,
+      "min": -100,
+      "max": 100
+    },
+    {
+      "id": "brightness",
+      "type": "float",
+      "label": "Brightness",
+      "default": 0,
+      "min": -100,
+      "max": 100
+    },
+    {
+      "id": "vignette",
+      "type": "float",
+      "label": "Vignette",
+      "default": 0,
+      "min": 0,
+      "max": 100
     },
     {
       "id": "showFocus",
       "type": "bool",
       "label": "Show Focus Area",
       "default": false
+    },
+    {
+      "id": "mixOrig",
+      "type": "float",
+      "label": "Mix with Original",
+      "default": 0,
+      "min": 0,
+      "max": 100
+    }
+  ],
+  "presets": [
+    {
+      "id": "miniature",
+      "name": "Miniature",
+      "set": {
+        "saturation": 45,
+        "contrast": 20
+      }
+    },
+    {
+      "id": "spot",
+      "name": "Spot Focus",
+      "set": {
+        "focusShape": 1,
+        "focusWidth": 300,
+        "vignette": 30
+      }
+    },
+    {
+      "id": "diagonal",
+      "name": "Diagonal Band",
+      "set": {
+        "focusAngle": 30
+      }
     }
   ],
   "passes": [

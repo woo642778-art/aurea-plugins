@@ -1,44 +1,178 @@
 {
-  "aureaPlugin": 3,
+  "aureaPlugin": 3.1,
   "id": "community.cxfx.directional-blur",
-  "version": "2.0.0",
+  "version": "3.0.0",
   "author": "aurea-plugins (independent implementation)",
   "name": {
     "en": "CX Directional Blur",
     "pt-BR": "CX Directional Blur"
   },
   "description": {
-    "en": "Motion-style blur along an angle: 4 log-step passes of 8 jittered taps (4096 effective samples), so long blurs are continuous streaks instead of repeated copies. Box or gaussian weighting. Independent counterpart of the Boris FX Continuum filter \"BCC Directional Blur\" for AUREA, written from scratch. Not affiliated with or endorsed by Boris FX.",
-    "pt-BR": "Motion-style blur along an angle: 4 log-step passes of 8 jittered taps (4096 effective samples), so long blurs are continuous streaks instead of repeated copies. Box or gaussian weighting. Equivalente independente do filtro \"BCC Directional Blur\" do Boris FX Continuum para o AUREA, escrito do zero. Sem vinculo com a Boris FX."
+    "en": "Blur along an angle in 4 log-step passes of 8 jittered taps (4096 effective samples): continuous streaks at any length, box or thin (gaussian) profile, spread, displace pixels (one-sided trailing smear), threshold, maximum deviation, avoid clipping, channels and apply modes. Independent counterpart of the Boris FX Continuum filter \"BCC Directional Blur\" for AUREA, written from scratch. Not affiliated with or endorsed by Boris FX.",
+    "pt-BR": "Blur along an angle in 4 log-step passes of 8 jittered taps (4096 effective samples): continuous streaks at any length, box or thin (gaussian) profile, spread, displace pixels (one-sided trailing smear), threshold, maximum deviation, avoid clipping, channels and apply modes. Equivalente independente do filtro \"BCC Directional Blur\" do Boris FX Continuum para o AUREA, escrito do zero. Sem vinculo com a Boris FX."
   },
   "category": "CX Blurs",
   "kind": "shader",
   "params": [
     {
-      "id": "direction",
-      "type": "angle",
-      "label": "Direction",
-      "default": 90,
-      "min": -360,
-      "max": 360
+      "id": "opaqueSrc",
+      "type": "bool",
+      "label": "Opaque Source",
+      "default": false
     },
     {
-      "id": "blurLength",
+      "id": "blurAmount",
       "type": "float",
-      "label": "Blur Length",
+      "label": "Blur Amount",
       "default": 60,
       "min": 0,
       "max": 3000
     },
     {
-      "id": "weighting",
+      "id": "blurAngle",
+      "type": "angle",
+      "label": "Angle",
+      "default": 90,
+      "min": -360,
+      "max": 360
+    },
+    {
+      "id": "thin",
+      "type": "bool",
+      "label": "Thin",
+      "default": false
+    },
+    {
+      "id": "spread",
+      "type": "float",
+      "label": "Spread",
+      "default": 0,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "blurThr",
+      "type": "float",
+      "label": "Blur Threshold",
+      "default": 0,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "maxDev",
+      "type": "float",
+      "label": "Maximum Deviation",
+      "default": 100,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "avoidClip",
+      "type": "bool",
+      "label": "Avoid Clipping",
+      "default": true
+    },
+    {
+      "id": "displace",
+      "type": "bool",
+      "label": "Displace Pixels",
+      "default": false
+    },
+    {
+      "id": "applyMode",
       "type": "enum",
-      "label": "Weighting",
+      "label": "Apply Mode",
       "options": [
-        "Box",
-        "Gaussian"
+        "Normal",
+        "Lighten",
+        "Darken",
+        "Multiply",
+        "Screen",
+        "Difference",
+        "Lighter",
+        "Darker",
+        "Scale Multiply",
+        "Scale Screen",
+        "Difference X 2",
+        "Difference X 4",
+        "Add",
+        "Subtract",
+        "Overlay",
+        "Soft Light",
+        "Hard Light",
+        "Hue",
+        "Saturation",
+        "Color",
+        "Luminosity",
+        "Transparency",
+        "Opacity",
+        "Boost Expo 1",
+        "Boost Expo 2",
+        "Boost Eq Power +",
+        "Boost Eq Power -",
+        "Boost Bias",
+        "50-50 Mix",
+        "Behind",
+        "In Front",
+        "None"
       ],
-      "default": 1
+      "default": 0
+    },
+    {
+      "id": "applyMix",
+      "type": "float",
+      "label": "Apply Mix",
+      "default": 100,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "channels",
+      "type": "enum",
+      "label": "Channels",
+      "options": [
+        "RGBA",
+        "RGB",
+        "Alpha",
+        "Red",
+        "Green",
+        "Blue"
+      ],
+      "default": 0
+    },
+    {
+      "id": "mixOrig",
+      "type": "float",
+      "label": "Mix with Original",
+      "default": 0,
+      "min": 0,
+      "max": 100
+    }
+  ],
+  "presets": [
+    {
+      "id": "motion",
+      "name": "Motion Streak",
+      "set": {
+        "blurAmount": 120
+      }
+    },
+    {
+      "id": "trail",
+      "name": "Trailing Smear",
+      "set": {
+        "displace": true,
+        "blurAmount": 200
+      }
+    },
+    {
+      "id": "rain",
+      "name": "Rain Angle",
+      "set": {
+        "blurAmount": 80,
+        "blurAngle": 170,
+        "thin": true
+      }
     }
   ],
   "passes": [
@@ -62,8 +196,41 @@
     },
     {
       "shader": "pass4.frag",
+      "target": "dc3",
       "inputs": {
         "dc2": "dc2"
+      }
+    },
+    {
+      "shader": "pass5.frag",
+      "target": "dd0"
+    },
+    {
+      "shader": "pass6.frag",
+      "target": "dd1",
+      "inputs": {
+        "dd0": "dd0"
+      }
+    },
+    {
+      "shader": "pass7.frag",
+      "target": "dd2",
+      "inputs": {
+        "dd1": "dd1"
+      }
+    },
+    {
+      "shader": "pass8.frag",
+      "target": "dd3",
+      "inputs": {
+        "dd2": "dd2"
+      }
+    },
+    {
+      "shader": "pass9.frag",
+      "inputs": {
+        "dc3": "dc3",
+        "dd3": "dd3"
       }
     }
   ],

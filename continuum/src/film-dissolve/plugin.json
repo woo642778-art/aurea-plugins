@@ -1,47 +1,178 @@
 {
-  "aureaPlugin": 3,
+  "aureaPlugin": 3.1,
   "id": "community.cxfx.film-dissolve",
-  "version": "2.0.0",
+  "version": "3.0.0",
   "author": "aurea-plugins (independent implementation)",
   "name": {
     "en": "CX Film Dissolve",
     "pt-BR": "CX Film Dissolve"
   },
   "description": {
-    "en": "Optical-printer dissolve: the two exposures are mixed in a power domain (film response) so the highlights of B print through first and A's shadows hold, with an optional mid-point exposure bump. Independent counterpart of the Boris FX Continuum filter \"BCC Film Dissolve\" for AUREA, written from scratch. Not affiliated with or endorsed by Boris FX.",
-    "pt-BR": "Optical-printer dissolve: the two exposures are mixed in a power domain (film response) so the highlights of B print through first and A's shadows hold, with an optional mid-point exposure bump. Equivalente independente do filtro \"BCC Film Dissolve\" do Boris FX Continuum para o AUREA, escrito do zero. Sem vinculo com a Boris FX."
+    "en": "Optical-printer dissolve: the two exposures are mixed in a power domain (film response) so the highlights of B print through first and A's shadows hold, with mid-point brightness, desaturation, tint, grain and flicker that peak half-way. Independent counterpart of the Boris FX Continuum filter \"BCC Film Dissolve\" for AUREA, written from scratch. Not affiliated with or endorsed by Boris FX.",
+    "pt-BR": "Optical-printer dissolve: the two exposures are mixed in a power domain (film response) so the highlights of B print through first and A's shadows hold, with mid-point brightness, desaturation, tint, grain and flicker that peak half-way. Equivalente independente do filtro \"BCC Film Dissolve\" do Boris FX Continuum para o AUREA, escrito do zero. Sem vinculo com a Boris FX."
   },
   "category": "CX Transitions",
   "kind": "shader",
   "params": [
     {
+      "id": "animMode",
+      "type": "enum",
+      "label": "Animation",
+      "options": [
+        "Auto",
+        "Manual"
+      ],
+      "default": 1
+    },
+    {
+      "id": "destination",
+      "type": "layerImage",
+      "label": "Layer to Reveal"
+    },
+    {
+      "id": "autoStart",
+      "type": "float",
+      "label": "Auto Start (s)",
+      "default": 0,
+      "min": 0,
+      "max": 3600,
+      "visible_if": {
+        "param": "animMode",
+        "equals": 0
+      }
+    },
+    {
+      "id": "autoDur",
+      "type": "float",
+      "label": "Auto Duration (s)",
+      "default": 1,
+      "min": 0.05,
+      "max": 600,
+      "visible_if": {
+        "param": "animMode",
+        "equals": 0
+      }
+    },
+    {
       "id": "completion",
       "type": "float",
-      "label": "Transition Completion",
+      "label": "Percent Done",
+      "default": 0,
+      "min": 0,
+      "max": 100,
+      "visible_if": {
+        "param": "animMode",
+        "equals": 1
+      }
+    },
+    {
+      "id": "reverseT",
+      "type": "bool",
+      "label": "Reverse",
+      "default": false
+    },
+    {
+      "id": "easeIn",
+      "type": "float",
+      "label": "Ease In",
       "default": 0,
       "min": 0,
       "max": 100
     },
     {
-      "id": "destination",
-      "type": "layerImage",
-      "label": "Destination Layer"
+      "id": "easeOut",
+      "type": "float",
+      "label": "Ease Out",
+      "default": 0,
+      "min": 0,
+      "max": 100
     },
     {
       "id": "filmResponse",
       "type": "float",
       "label": "Film Response",
-      "default": 0.6,
+      "default": 60,
       "min": 0,
-      "max": 1
+      "max": 100
     },
     {
       "id": "midBrightness",
       "type": "float",
-      "label": "Mid Brightness (stops)",
-      "default": 0.0,
+      "label": "Mid Brightness",
+      "default": 0,
       "min": -2,
       "max": 2
+    },
+    {
+      "id": "midDesat",
+      "type": "float",
+      "label": "Mid Desaturation",
+      "default": 0,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "midTint",
+      "type": "color",
+      "label": "Mid Tint Color",
+      "default": "#FFD8A8"
+    },
+    {
+      "id": "midTintAmt",
+      "type": "float",
+      "label": "Mid Tint Amount",
+      "default": 0,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "grainAmt",
+      "type": "float",
+      "label": "Grain",
+      "default": 0,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "grainSize",
+      "type": "float",
+      "label": "Grain Size",
+      "default": 1.2,
+      "min": 0.5,
+      "max": 8
+    },
+    {
+      "id": "flicker",
+      "type": "float",
+      "label": "Flicker",
+      "default": 0,
+      "min": 0,
+      "max": 100
+    }
+  ],
+  "presets": [
+    {
+      "id": "optical",
+      "name": "Optical Printer",
+      "set": {
+        "grainAmt": 30,
+        "flicker": 20
+      }
+    },
+    {
+      "id": "bright",
+      "name": "Bright Mid",
+      "set": {
+        "midBrightness": 0.6
+      }
+    },
+    {
+      "id": "sepia",
+      "name": "Sepia Pass",
+      "set": {
+        "midTintAmt": 60,
+        "midDesat": 50
+      }
     }
   ],
   "passes": [

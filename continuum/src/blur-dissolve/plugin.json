@@ -1,53 +1,259 @@
 {
-  "aureaPlugin": 3,
+  "aureaPlugin": 3.1,
   "id": "community.cxfx.blur-dissolve",
-  "version": "2.0.0",
+  "version": "3.0.0",
   "author": "aurea-plugins (independent implementation)",
   "name": {
     "en": "CX Blur Dissolve",
     "pt-BR": "CX Blur Dissolve"
   },
   "description": {
-    "en": "A blurs out while B comes into focus, each with the exact-sigma gaussian stack (any radius, no steps), crossfaded mid-way; edges can repeat so full-frame layers do not darken at the border. Independent counterpart of the Boris FX Continuum filter \"BCC Blur Dissolve\" for AUREA, written from scratch. Not affiliated with or endorsed by Boris FX.",
-    "pt-BR": "A blurs out while B comes into focus, each with the exact-sigma gaussian stack (any radius, no steps), crossfaded mid-way; edges can repeat so full-frame layers do not darken at the border. Equivalente independente do filtro \"BCC Blur Dissolve\" do Boris FX Continuum para o AUREA, escrito do zero. Sem vinculo com a Boris FX."
+    "en": "A blurs out while B comes into focus, each with the exact-sigma gaussian stack (any radius, X / Y aspect), crossfaded over an adjustable dissolve duration with ease in / mid / out, edge modes so full-frame layers keep their borders, and a colour correction group that peaks mid-way. Independent counterpart of the Boris FX Continuum filter \"BCC Blur Dissolve\" for AUREA, written from scratch. Not affiliated with or endorsed by Boris FX.",
+    "pt-BR": "A blurs out while B comes into focus, each with the exact-sigma gaussian stack (any radius, X / Y aspect), crossfaded over an adjustable dissolve duration with ease in / mid / out, edge modes so full-frame layers keep their borders, and a colour correction group that peaks mid-way. Equivalente independente do filtro \"BCC Blur Dissolve\" do Boris FX Continuum para o AUREA, escrito do zero. Sem vinculo com a Boris FX."
   },
   "category": "CX Transitions",
   "kind": "shader",
   "params": [
     {
+      "id": "animMode",
+      "type": "enum",
+      "label": "Animation",
+      "options": [
+        "Auto",
+        "Manual"
+      ],
+      "default": 1
+    },
+    {
+      "id": "destination",
+      "type": "layerImage",
+      "label": "Layer to Reveal"
+    },
+    {
+      "id": "autoStart",
+      "type": "float",
+      "label": "Auto Start (s)",
+      "default": 0,
+      "min": 0,
+      "max": 3600,
+      "visible_if": {
+        "param": "animMode",
+        "equals": 0
+      }
+    },
+    {
+      "id": "autoDur",
+      "type": "float",
+      "label": "Auto Duration (s)",
+      "default": 1,
+      "min": 0.05,
+      "max": 600,
+      "visible_if": {
+        "param": "animMode",
+        "equals": 0
+      }
+    },
+    {
       "id": "completion",
       "type": "float",
-      "label": "Transition Completion",
+      "label": "Percent Done",
+      "default": 0,
+      "min": 0,
+      "max": 100,
+      "visible_if": {
+        "param": "animMode",
+        "equals": 1
+      }
+    },
+    {
+      "id": "reverseT",
+      "type": "bool",
+      "label": "Reverse",
+      "default": false
+    },
+    {
+      "id": "easeIn",
+      "type": "float",
+      "label": "Ease In",
       "default": 0,
       "min": 0,
       "max": 100
     },
     {
-      "id": "destination",
-      "type": "layerImage",
-      "label": "Destination Layer"
+      "id": "easeOut",
+      "type": "float",
+      "label": "Ease Out",
+      "default": 0,
+      "min": 0,
+      "max": 100
     },
     {
-      "id": "maxBlur",
+      "id": "blurQuality",
+      "type": "enum",
+      "label": "Blur Quality",
+      "options": [
+        "Box",
+        "Pyramid",
+        "Pyramid Smoother",
+        "Gaussian"
+      ],
+      "default": 3
+    },
+    {
+      "id": "blurAmt",
       "type": "float",
-      "label": "Max Blur (px)",
+      "label": "Blur",
       "default": 40,
       "min": 0,
       "max": 800
     },
     {
-      "id": "dissolveWidth",
+      "id": "blurX",
       "type": "float",
-      "label": "Dissolve Width",
-      "default": 0.6,
-      "min": 0,
-      "max": 1
+      "label": "Blur X",
+      "default": 100,
+      "min": 1,
+      "max": 400
     },
     {
-      "id": "repeatEdges",
-      "type": "bool",
-      "label": "Repeat Edges",
-      "default": true
+      "id": "blurY",
+      "type": "float",
+      "label": "Blur Y",
+      "default": 100,
+      "min": 1,
+      "max": 400
+    },
+    {
+      "id": "edgeMode",
+      "type": "enum",
+      "label": "Edge Mode",
+      "options": [
+        "Transparent",
+        "Repeat",
+        "Reflect"
+      ],
+      "default": 1
+    },
+    {
+      "id": "ccHue",
+      "type": "angle",
+      "label": "Hue",
+      "default": 0,
+      "min": -180,
+      "max": 180
+    },
+    {
+      "id": "ccSat",
+      "type": "float",
+      "label": "Saturation",
+      "default": 0,
+      "min": -100,
+      "max": 100
+    },
+    {
+      "id": "ccBri",
+      "type": "float",
+      "label": "Brightness",
+      "default": 0,
+      "min": -100,
+      "max": 100
+    },
+    {
+      "id": "ccCon",
+      "type": "float",
+      "label": "Contrast",
+      "default": 0,
+      "min": -100,
+      "max": 100
+    },
+    {
+      "id": "ccGam",
+      "type": "float",
+      "label": "Gamma",
+      "default": 1.0,
+      "min": 0.1,
+      "max": 5
+    },
+    {
+      "id": "ccTmp",
+      "type": "float",
+      "label": "Temperature",
+      "default": 0,
+      "min": -100,
+      "max": 100
+    },
+    {
+      "id": "ccCm",
+      "type": "float",
+      "label": "Cyan/Magenta",
+      "default": 0,
+      "min": -100,
+      "max": 100
+    },
+    {
+      "id": "ccR",
+      "type": "float",
+      "label": "Red",
+      "default": 0,
+      "min": -100,
+      "max": 100
+    },
+    {
+      "id": "ccG",
+      "type": "float",
+      "label": "Green",
+      "default": 0,
+      "min": -100,
+      "max": 100
+    },
+    {
+      "id": "ccB",
+      "type": "float",
+      "label": "Blue",
+      "default": 0,
+      "min": -100,
+      "max": 100
+    },
+    {
+      "id": "easeMid",
+      "type": "float",
+      "label": "Ease Mid",
+      "default": 0,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "dissolveDur",
+      "type": "float",
+      "label": "Dissolve Duration",
+      "default": 60,
+      "min": 1,
+      "max": 100
+    }
+  ],
+  "presets": [
+    {
+      "id": "dreamy",
+      "name": "Dreamy",
+      "set": {
+        "blurAmt": 80,
+        "ccBri": 15
+      }
+    },
+    {
+      "id": "quick",
+      "name": "Quick Cut Blur",
+      "set": {
+        "dissolveDur": 15
+      }
+    },
+    {
+      "id": "horizontal",
+      "name": "Horizontal Smear",
+      "set": {
+        "blurX": 300,
+        "blurY": 20
+      }
     }
   ],
   "passes": [

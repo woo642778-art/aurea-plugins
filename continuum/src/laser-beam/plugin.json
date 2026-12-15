@@ -1,141 +1,609 @@
 {
-  "aureaPlugin": 3,
+  "aureaPlugin": 3.1,
   "id": "community.cxfx.laser-beam",
-  "version": "2.0.0",
+  "version": "3.0.0",
   "author": "aurea-plugins (independent implementation)",
   "name": {
     "en": "CX Laser Beam",
     "pt-BR": "CX Laser Beam"
   },
   "description": {
-    "en": "Analytic laser beam between two points with animatable start/end, anti-aliased core, gaussian plus long-tail glow, taper, travelling shimmer, flicker and an impact glow. Independent counterpart of the Boris FX Continuum filter \"BCC Laser Beam\" for AUREA, written from scratch. Not affiliated with or endorsed by Boris FX.",
-    "pt-BR": "Analytic laser beam between two points with animatable start/end, anti-aliased core, gaussian plus long-tail glow, taper, travelling shimmer, flicker and an impact glow. Equivalente independente do filtro \"BCC Laser Beam\" do Boris FX Continuum para o AUREA, escrito do zero. Sem vinculo com a Boris FX."
+    "en": "Up to three 3D laser beams, each with colour, intensity, XYZ position and target, start and end width, outside glow, length and strobe, seen through a built-in perspective camera or the composition camera (3D). White-hot anti-aliased core, gaussian plus long-tail glow, source and impact flares, strobe and a target layer that hides the beams. Independent counterpart of the Boris FX Continuum filter \"BCC Laser Beam\" for AUREA, written from scratch. Not affiliated with or endorsed by Boris FX.",
+    "pt-BR": "Up to three 3D laser beams, each with colour, intensity, XYZ position and target, start and end width, outside glow, length and strobe, seen through a built-in perspective camera or the composition camera (3D). White-hot anti-aliased core, gaussian plus long-tail glow, source and impact flares, strobe and a target layer that hides the beams. Equivalente independente do filtro \"BCC Laser Beam\" do Boris FX Continuum para o AUREA, escrito do zero. Sem vinculo com a Boris FX."
   },
   "category": "CX Lights",
-  "kind": "shader",
+  "kind": "shader3d",
   "params": [
     {
-      "id": "startPoint",
-      "type": "point",
-      "label": "Start Point",
-      "default": [
-        0.1,
-        0.85
-      ]
+      "id": "compOnSource",
+      "type": "bool",
+      "label": "Composite on Source",
+      "default": true
     },
     {
-      "id": "endPoint",
-      "type": "point",
-      "label": "End Point",
-      "default": [
-        0.85,
-        0.2
-      ]
-    },
-    {
-      "id": "beamStart",
-      "type": "float",
-      "label": "Beam Start",
-      "default": 0.0,
-      "min": 0,
-      "max": 1
-    },
-    {
-      "id": "beamEnd",
-      "type": "float",
-      "label": "Beam End",
-      "default": 1.0,
-      "min": 0,
-      "max": 1
-    },
-    {
-      "id": "coreWidth",
-      "type": "float",
-      "label": "Core Width",
-      "default": 4,
-      "min": 0.5,
-      "max": 60
-    },
-    {
-      "id": "glowWidth",
-      "type": "float",
-      "label": "Glow Width",
-      "default": 22,
-      "min": 1,
-      "max": 400
-    },
-    {
-      "id": "glowIntensity",
-      "type": "float",
-      "label": "Glow Intensity",
-      "default": 1.3,
-      "min": 0,
-      "max": 5
-    },
-    {
-      "id": "taper",
-      "type": "float",
-      "label": "Taper",
-      "default": 0.0,
-      "min": 0,
-      "max": 1
-    },
-    {
-      "id": "shimmer",
-      "type": "float",
-      "label": "Shimmer",
-      "default": 0.4,
-      "min": 0,
-      "max": 1
-    },
-    {
-      "id": "flicker",
-      "type": "float",
-      "label": "Flicker",
-      "default": 0.2,
-      "min": 0,
-      "max": 1
-    },
-    {
-      "id": "endGlow",
-      "type": "float",
-      "label": "Impact Glow",
-      "default": 0.8,
-      "min": 0,
-      "max": 5
-    },
-    {
-      "id": "intensity",
-      "type": "float",
-      "label": "Intensity",
-      "default": 1.5,
-      "min": 0,
-      "max": 10
-    },
-    {
-      "id": "coreColor",
-      "type": "color",
-      "label": "Core Color",
-      "default": "#FFFFFF"
-    },
-    {
-      "id": "glowColor",
-      "type": "color",
-      "label": "Glow Color",
-      "default": "#FF2A2A"
+      "id": "useSrcAlpha",
+      "type": "bool",
+      "label": "Use Source Alpha",
+      "default": false
     },
     {
       "id": "applyMode",
       "type": "enum",
       "label": "Apply Mode",
       "options": [
-        "Add",
-        "Screen",
-        "Lighten",
         "Normal",
-        "Effect Only"
+        "Lighten",
+        "Darken",
+        "Multiply",
+        "Screen",
+        "Difference",
+        "Lighter",
+        "Darker",
+        "Scale Multiply",
+        "Scale Screen",
+        "Difference X 2",
+        "Difference X 4",
+        "Add",
+        "Subtract",
+        "Overlay",
+        "Soft Light",
+        "Hard Light",
+        "Hue",
+        "Saturation",
+        "Color",
+        "Luminosity",
+        "Transparency",
+        "Opacity",
+        "Boost Expo 1",
+        "Boost Expo 2",
+        "Boost Eq Power +",
+        "Boost Eq Power -",
+        "Boost Bias",
+        "50-50 Mix",
+        "Behind",
+        "In Front",
+        "None"
+      ],
+      "default": 12
+    },
+    {
+      "id": "applyMix",
+      "type": "float",
+      "label": "Apply Mix",
+      "default": 100,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "cameraMode",
+      "type": "enum",
+      "label": "Camera",
+      "options": [
+        "Built-In",
+        "Comp"
       ],
       "default": 0
+    },
+    {
+      "id": "aeCamera",
+      "type": "layer",
+      "label": "Comp Camera",
+      "accept": [
+        "camera"
+      ],
+      "visible_if": {
+        "param": "cameraMode",
+        "equals": 1
+      }
+    },
+    {
+      "id": "strobeOn",
+      "type": "bool",
+      "label": "Light Strobe On",
+      "default": false
+    },
+    {
+      "id": "strobeAmt",
+      "type": "float",
+      "label": "Strobe Amount",
+      "default": 100,
+      "min": 0,
+      "max": 100,
+      "visible_if": {
+        "param": "strobeOn",
+        "equals": true
+      }
+    },
+    {
+      "id": "strobeSpeed",
+      "type": "float",
+      "label": "Strobe Speed",
+      "default": 6,
+      "min": 0,
+      "max": 60,
+      "visible_if": {
+        "param": "strobeOn",
+        "equals": true
+      }
+    },
+    {
+      "id": "strobeRandom",
+      "type": "float",
+      "label": "Strobe Random",
+      "default": 50,
+      "min": 0,
+      "max": 100,
+      "visible_if": {
+        "param": "strobeOn",
+        "equals": true
+      }
+    },
+    {
+      "id": "strobeSeed",
+      "type": "int",
+      "label": "Strobe Seed",
+      "default": 1,
+      "min": 0,
+      "max": 9999,
+      "visible_if": {
+        "param": "strobeOn",
+        "equals": true
+      }
+    },
+    {
+      "id": "l1On",
+      "type": "bool",
+      "label": "Light 1 On",
+      "default": true
+    },
+    {
+      "id": "l1Color",
+      "type": "color",
+      "label": "Light 1 Color",
+      "default": "#FF2626",
+      "visible_if": {
+        "param": "l1On",
+        "equals": true
+      }
+    },
+    {
+      "id": "l1Int",
+      "type": "float",
+      "label": "Light 1 Intensity",
+      "default": 100,
+      "min": 0,
+      "max": 1000,
+      "visible_if": {
+        "param": "l1On",
+        "equals": true
+      }
+    },
+    {
+      "id": "l1Pos",
+      "type": "point",
+      "label": "Light 1 Position XY",
+      "default": [
+        0.08,
+        0.86
+      ],
+      "visible_if": {
+        "param": "l1On",
+        "equals": true
+      }
+    },
+    {
+      "id": "l1Z",
+      "type": "float",
+      "label": "Light 1 Position Z",
+      "default": 0,
+      "min": -5000,
+      "max": 5000,
+      "visible_if": {
+        "param": "l1On",
+        "equals": true
+      }
+    },
+    {
+      "id": "l1Tgt",
+      "type": "point",
+      "label": "Light 1 Target XY",
+      "default": [
+        0.86,
+        0.22
+      ],
+      "visible_if": {
+        "param": "l1On",
+        "equals": true
+      }
+    },
+    {
+      "id": "l1TZ",
+      "type": "float",
+      "label": "Light 1 Target Z",
+      "default": 0,
+      "min": -5000,
+      "max": 5000,
+      "visible_if": {
+        "param": "l1On",
+        "equals": true
+      }
+    },
+    {
+      "id": "l1SW",
+      "type": "float",
+      "label": "Light 1 Start Width",
+      "default": 3,
+      "min": 0,
+      "max": 200,
+      "visible_if": {
+        "param": "l1On",
+        "equals": true
+      }
+    },
+    {
+      "id": "l1EW",
+      "type": "float",
+      "label": "Light 1 End Width",
+      "default": 6,
+      "min": 0,
+      "max": 200,
+      "visible_if": {
+        "param": "l1On",
+        "equals": true
+      }
+    },
+    {
+      "id": "l1Glow",
+      "type": "float",
+      "label": "Light 1 Outside Glow Amount",
+      "default": 100,
+      "min": 0,
+      "max": 1000,
+      "visible_if": {
+        "param": "l1On",
+        "equals": true
+      }
+    },
+    {
+      "id": "l1Len",
+      "type": "float",
+      "label": "Light 1 Length",
+      "default": 100,
+      "min": 0,
+      "max": 100,
+      "visible_if": {
+        "param": "l1On",
+        "equals": true
+      }
+    },
+    {
+      "id": "l1Strobe",
+      "type": "bool",
+      "label": "Light 1 Strobe On",
+      "default": false,
+      "visible_if": {
+        "param": "l1On",
+        "equals": true
+      }
+    },
+    {
+      "id": "l2On",
+      "type": "bool",
+      "label": "Light 2 On",
+      "default": false
+    },
+    {
+      "id": "l2Color",
+      "type": "color",
+      "label": "Light 2 Color",
+      "default": "#25FF5A",
+      "visible_if": {
+        "param": "l2On",
+        "equals": true
+      }
+    },
+    {
+      "id": "l2Int",
+      "type": "float",
+      "label": "Light 2 Intensity",
+      "default": 100,
+      "min": 0,
+      "max": 1000,
+      "visible_if": {
+        "param": "l2On",
+        "equals": true
+      }
+    },
+    {
+      "id": "l2Pos",
+      "type": "point",
+      "label": "Light 2 Position XY",
+      "default": [
+        0.5,
+        0.95
+      ],
+      "visible_if": {
+        "param": "l2On",
+        "equals": true
+      }
+    },
+    {
+      "id": "l2Z",
+      "type": "float",
+      "label": "Light 2 Position Z",
+      "default": -200,
+      "min": -5000,
+      "max": 5000,
+      "visible_if": {
+        "param": "l2On",
+        "equals": true
+      }
+    },
+    {
+      "id": "l2Tgt",
+      "type": "point",
+      "label": "Light 2 Target XY",
+      "default": [
+        0.3,
+        0.1
+      ],
+      "visible_if": {
+        "param": "l2On",
+        "equals": true
+      }
+    },
+    {
+      "id": "l2TZ",
+      "type": "float",
+      "label": "Light 2 Target Z",
+      "default": 600,
+      "min": -5000,
+      "max": 5000,
+      "visible_if": {
+        "param": "l2On",
+        "equals": true
+      }
+    },
+    {
+      "id": "l2SW",
+      "type": "float",
+      "label": "Light 2 Start Width",
+      "default": 3,
+      "min": 0,
+      "max": 200,
+      "visible_if": {
+        "param": "l2On",
+        "equals": true
+      }
+    },
+    {
+      "id": "l2EW",
+      "type": "float",
+      "label": "Light 2 End Width",
+      "default": 3,
+      "min": 0,
+      "max": 200,
+      "visible_if": {
+        "param": "l2On",
+        "equals": true
+      }
+    },
+    {
+      "id": "l2Glow",
+      "type": "float",
+      "label": "Light 2 Outside Glow Amount",
+      "default": 100,
+      "min": 0,
+      "max": 1000,
+      "visible_if": {
+        "param": "l2On",
+        "equals": true
+      }
+    },
+    {
+      "id": "l2Len",
+      "type": "float",
+      "label": "Light 2 Length",
+      "default": 100,
+      "min": 0,
+      "max": 100,
+      "visible_if": {
+        "param": "l2On",
+        "equals": true
+      }
+    },
+    {
+      "id": "l2Strobe",
+      "type": "bool",
+      "label": "Light 2 Strobe On",
+      "default": false,
+      "visible_if": {
+        "param": "l2On",
+        "equals": true
+      }
+    },
+    {
+      "id": "l3On",
+      "type": "bool",
+      "label": "Light 3 On",
+      "default": false
+    },
+    {
+      "id": "l3Color",
+      "type": "color",
+      "label": "Light 3 Color",
+      "default": "#2A7BFF",
+      "visible_if": {
+        "param": "l3On",
+        "equals": true
+      }
+    },
+    {
+      "id": "l3Int",
+      "type": "float",
+      "label": "Light 3 Intensity",
+      "default": 100,
+      "min": 0,
+      "max": 1000,
+      "visible_if": {
+        "param": "l3On",
+        "equals": true
+      }
+    },
+    {
+      "id": "l3Pos",
+      "type": "point",
+      "label": "Light 3 Position XY",
+      "default": [
+        0.92,
+        0.9
+      ],
+      "visible_if": {
+        "param": "l3On",
+        "equals": true
+      }
+    },
+    {
+      "id": "l3Z",
+      "type": "float",
+      "label": "Light 3 Position Z",
+      "default": -200,
+      "min": -5000,
+      "max": 5000,
+      "visible_if": {
+        "param": "l3On",
+        "equals": true
+      }
+    },
+    {
+      "id": "l3Tgt",
+      "type": "point",
+      "label": "Light 3 Target XY",
+      "default": [
+        0.62,
+        0.05
+      ],
+      "visible_if": {
+        "param": "l3On",
+        "equals": true
+      }
+    },
+    {
+      "id": "l3TZ",
+      "type": "float",
+      "label": "Light 3 Target Z",
+      "default": 900,
+      "min": -5000,
+      "max": 5000,
+      "visible_if": {
+        "param": "l3On",
+        "equals": true
+      }
+    },
+    {
+      "id": "l3SW",
+      "type": "float",
+      "label": "Light 3 Start Width",
+      "default": 3,
+      "min": 0,
+      "max": 200,
+      "visible_if": {
+        "param": "l3On",
+        "equals": true
+      }
+    },
+    {
+      "id": "l3EW",
+      "type": "float",
+      "label": "Light 3 End Width",
+      "default": 3,
+      "min": 0,
+      "max": 200,
+      "visible_if": {
+        "param": "l3On",
+        "equals": true
+      }
+    },
+    {
+      "id": "l3Glow",
+      "type": "float",
+      "label": "Light 3 Outside Glow Amount",
+      "default": 100,
+      "min": 0,
+      "max": 1000,
+      "visible_if": {
+        "param": "l3On",
+        "equals": true
+      }
+    },
+    {
+      "id": "l3Len",
+      "type": "float",
+      "label": "Light 3 Length",
+      "default": 100,
+      "min": 0,
+      "max": 100,
+      "visible_if": {
+        "param": "l3On",
+        "equals": true
+      }
+    },
+    {
+      "id": "l3Strobe",
+      "type": "bool",
+      "label": "Light 3 Strobe On",
+      "default": false,
+      "visible_if": {
+        "param": "l3On",
+        "equals": true
+      }
+    },
+    {
+      "id": "useTarget",
+      "type": "bool",
+      "label": "Use Target Layer",
+      "default": false
+    },
+    {
+      "id": "targetMap",
+      "type": "layerImage",
+      "label": "Target Layer Map",
+      "visible_if": {
+        "param": "useTarget",
+        "equals": true
+      }
+    }
+  ],
+  "presets": [
+    {
+      "id": "rgb-show",
+      "name": "RGB Show",
+      "set": {
+        "l2On": true,
+        "l3On": true,
+        "strobeOn": true,
+        "l2Strobe": true,
+        "l3Strobe": true
+      }
+    },
+    {
+      "id": "sniper",
+      "name": "Thin Sight",
+      "set": {
+        "l1SW": 1,
+        "l1EW": 1,
+        "l1Glow": 60
+      }
+    },
+    {
+      "id": "blaster",
+      "name": "Fat Blaster",
+      "set": {
+        "l1SW": 10,
+        "l1EW": 18,
+        "l1Glow": 220,
+        "l1Len": 60
+      }
     }
   ],
   "passes": [

@@ -1,19 +1,52 @@
 {
-  "aureaPlugin": 3,
+  "aureaPlugin": 3.1,
   "id": "community.cxfx.polar-displacement",
-  "version": "2.0.0",
+  "version": "3.0.0",
   "author": "aurea-plugins (independent implementation)",
   "name": {
     "en": "CX Polar Displacement",
     "pt-BR": "CX Polar Displacement"
   },
   "description": {
-    "en": "Displaces pixels in polar coordinates around a centre (radially and angularly), driven by the layer's luminance or by animated fractal noise. Independent counterpart of the Boris FX Continuum filter \"BCC Polar Displacement\" for AUREA, written from scratch. Not affiliated with or endorsed by Boris FX.",
-    "pt-BR": "Displaces pixels in polar coordinates around a centre (radially and angularly), driven by the layer's luminance or by animated fractal noise. Equivalente independente do filtro \"BCC Polar Displacement\" do Boris FX Continuum para o AUREA, escrito do zero. Sem vinculo com a Boris FX."
+    "en": "Displacement in polar coordinates around a centre: radial and angular amounts from any map channel, twist growing with the radius, the same map processing as Displacement Map (scale, offset, tile, edges, blur, contrast, invert, zero point), block damage glitches, edge modes, pinning and grid views. Independent counterpart of the Boris FX Continuum filter \"BCC Polar Displacement\" for AUREA, written from scratch. Not affiliated with or endorsed by Boris FX.",
+    "pt-BR": "Displacement in polar coordinates around a centre: radial and angular amounts from any map channel, twist growing with the radius, the same map processing as Displacement Map (scale, offset, tile, edges, blur, contrast, invert, zero point), block damage glitches, edge modes, pinning and grid views. Equivalente independente do filtro \"BCC Polar Displacement\" do Boris FX Continuum para o AUREA, escrito do zero. Sem vinculo com a Boris FX."
   },
   "category": "CX Distortion",
   "kind": "shader",
   "params": [
+    {
+      "id": "dView",
+      "type": "enum",
+      "label": "Output",
+      "options": [
+        "Normal",
+        "Grid",
+        "Grid over Source"
+      ],
+      "default": 0
+    },
+    {
+      "id": "gridSize",
+      "type": "float",
+      "label": "Grid Size",
+      "default": 40,
+      "min": 4,
+      "max": 400
+    },
+    {
+      "id": "gridWidth",
+      "type": "float",
+      "label": "Grid Width",
+      "default": 1.5,
+      "min": 0.5,
+      "max": 10
+    },
+    {
+      "id": "gridColor",
+      "type": "color",
+      "label": "Grid Color",
+      "default": "#FFFFFF"
+    },
     {
       "id": "center",
       "type": "point",
@@ -24,38 +57,375 @@
       ]
     },
     {
-      "id": "mapSource",
-      "type": "enum",
-      "label": "Map",
-      "options": [
-        "Layer Luminance",
-        "Fractal Noise"
-      ],
-      "default": 1
+      "id": "mapLayer",
+      "type": "layerImage",
+      "label": "Map Layer"
     },
     {
-      "id": "radialAmount",
+      "id": "mapScale",
       "type": "float",
-      "label": "Radial Amount (px)",
-      "default": 30,
-      "min": -1000,
+      "label": "Map Scale",
+      "default": 100,
+      "min": 1,
       "max": 1000
     },
     {
-      "id": "angularAmount",
-      "type": "float",
-      "label": "Angular Amount (deg)",
-      "default": 6,
-      "min": -180,
-      "max": 180
+      "id": "mapOffset",
+      "type": "point",
+      "label": "Map Offset",
+      "default": [
+        0.0,
+        0.0
+      ]
     },
     {
-      "id": "noiseSize",
+      "id": "mapBehavior",
+      "type": "enum",
+      "label": "Map Behavior",
+      "options": [
+        "Stretch",
+        "Tile"
+      ],
+      "default": 0
+    },
+    {
+      "id": "mapTile",
       "type": "float",
-      "label": "Noise Size",
-      "default": 200,
+      "label": "Tiles",
+      "default": 2,
+      "min": 1,
+      "max": 50
+    },
+    {
+      "id": "mapEdge",
+      "type": "enum",
+      "label": "Map Edges",
+      "options": [
+        "Tile",
+        "Reflect",
+        "Clamp"
+      ],
+      "default": 2
+    },
+    {
+      "id": "mapBlur",
+      "type": "float",
+      "label": "Map Blur",
+      "default": 2,
+      "min": 0,
+      "max": 50
+    },
+    {
+      "id": "mapContrast",
+      "type": "float",
+      "label": "Map Contrast",
+      "default": 0,
+      "min": -100,
+      "max": 300
+    },
+    {
+      "id": "mapBright",
+      "type": "float",
+      "label": "Map Brightness",
+      "default": 0,
+      "min": -100,
+      "max": 100
+    },
+    {
+      "id": "mapInvert",
+      "type": "bool",
+      "label": "Invert Map",
+      "default": false
+    },
+    {
+      "id": "zeroPoint",
+      "type": "enum",
+      "label": "Zero Point",
+      "options": [
+        "Middle Gray",
+        "Black",
+        "White"
+      ],
+      "default": 0
+    },
+    {
+      "id": "rChannel",
+      "type": "enum",
+      "label": "Radial From",
+      "options": [
+        "Red",
+        "Green",
+        "Blue",
+        "Alpha",
+        "Luminance",
+        "Saturation",
+        "Off"
+      ],
+      "default": 4
+    },
+    {
+      "id": "radialAmt",
+      "type": "float",
+      "label": "Radial Amount",
+      "default": 10,
+      "min": -2000,
+      "max": 2000
+    },
+    {
+      "id": "aChannel",
+      "type": "enum",
+      "label": "Angular From",
+      "options": [
+        "Red",
+        "Green",
+        "Blue",
+        "Alpha",
+        "Luminance",
+        "Saturation",
+        "Off"
+      ],
+      "default": 4
+    },
+    {
+      "id": "angularAmt",
+      "type": "float",
+      "label": "Angular Amount",
+      "default": 2,
+      "min": -360,
+      "max": 360
+    },
+    {
+      "id": "twist",
+      "type": "float",
+      "label": "Twist",
+      "default": 0,
+      "min": -720,
+      "max": 720
+    },
+    {
+      "id": "dispScale",
+      "type": "float",
+      "label": "Displacement Scale",
+      "default": 100,
+      "min": 0,
+      "max": 400
+    },
+    {
+      "id": "glitchOn",
+      "type": "bool",
+      "label": "Block Damage",
+      "default": false
+    },
+    {
+      "id": "glitchAmt",
+      "type": "float",
+      "label": "Block Damage Amount",
+      "default": 20,
+      "min": 0,
+      "max": 100,
+      "visible_if": {
+        "param": "glitchOn",
+        "equals": true
+      }
+    },
+    {
+      "id": "blockW",
+      "type": "float",
+      "label": "Block Width",
+      "default": 48,
       "min": 2,
-      "max": 4000
+      "max": 1000,
+      "visible_if": {
+        "param": "glitchOn",
+        "equals": true
+      }
+    },
+    {
+      "id": "blockH",
+      "type": "float",
+      "label": "Block Height",
+      "default": 16,
+      "min": 2,
+      "max": 1000,
+      "visible_if": {
+        "param": "glitchOn",
+        "equals": true
+      }
+    },
+    {
+      "id": "glitchShiftX",
+      "type": "float",
+      "label": "Shift X",
+      "default": 30,
+      "min": 0,
+      "max": 1000,
+      "visible_if": {
+        "param": "glitchOn",
+        "equals": true
+      }
+    },
+    {
+      "id": "glitchShiftY",
+      "type": "float",
+      "label": "Shift Y",
+      "default": 0,
+      "min": 0,
+      "max": 1000,
+      "visible_if": {
+        "param": "glitchOn",
+        "equals": true
+      }
+    },
+    {
+      "id": "glitchRate",
+      "type": "float",
+      "label": "Glitch Rate",
+      "default": 12,
+      "min": 0,
+      "max": 60,
+      "visible_if": {
+        "param": "glitchOn",
+        "equals": true
+      }
+    },
+    {
+      "id": "glitchSeed",
+      "type": "int",
+      "label": "Glitch Seed",
+      "default": 0,
+      "min": 0,
+      "max": 9999,
+      "visible_if": {
+        "param": "glitchOn",
+        "equals": true
+      }
+    },
+    {
+      "id": "edgeMode",
+      "type": "enum",
+      "label": "Edge Mode",
+      "options": [
+        "Transparent",
+        "Repeat",
+        "Reflect",
+        "Wrap"
+      ],
+      "default": 0
+    },
+    {
+      "id": "pinEdges",
+      "type": "bool",
+      "label": "Pin Edges",
+      "default": false
+    },
+    {
+      "id": "pinEdgeW",
+      "type": "float",
+      "label": "Edge Pin Width",
+      "default": 60,
+      "min": 1,
+      "max": 1000,
+      "visible_if": {
+        "param": "pinEdges",
+        "equals": true
+      }
+    },
+    {
+      "id": "pin1On",
+      "type": "bool",
+      "label": "Point Pin 1",
+      "default": false
+    },
+    {
+      "id": "pin1",
+      "type": "point",
+      "label": "Pin 1 Position",
+      "default": [
+        0.25,
+        0.5
+      ],
+      "visible_if": {
+        "param": "pin1On",
+        "equals": true
+      }
+    },
+    {
+      "id": "pin1R",
+      "type": "float",
+      "label": "Pin 1 Radius",
+      "default": 150,
+      "min": 1,
+      "max": 4000,
+      "visible_if": {
+        "param": "pin1On",
+        "equals": true
+      }
+    },
+    {
+      "id": "pin2On",
+      "type": "bool",
+      "label": "Point Pin 2",
+      "default": false
+    },
+    {
+      "id": "pin2",
+      "type": "point",
+      "label": "Pin 2 Position",
+      "default": [
+        0.5,
+        0.5
+      ],
+      "visible_if": {
+        "param": "pin2On",
+        "equals": true
+      }
+    },
+    {
+      "id": "pin2R",
+      "type": "float",
+      "label": "Pin 2 Radius",
+      "default": 150,
+      "min": 1,
+      "max": 4000,
+      "visible_if": {
+        "param": "pin2On",
+        "equals": true
+      }
+    },
+    {
+      "id": "mixOrig",
+      "type": "float",
+      "label": "Mix with Original",
+      "default": 0,
+      "min": 0,
+      "max": 100
+    }
+  ],
+  "presets": [
+    {
+      "id": "vortex",
+      "name": "Vortex",
+      "set": {
+        "twist": 180,
+        "radialAmt": 0,
+        "angularAmt": 0
+      }
+    },
+    {
+      "id": "radial-ripple",
+      "name": "Radial Relief",
+      "set": {
+        "radialAmt": 40,
+        "angularAmt": 0
+      }
+    },
+    {
+      "id": "shatter",
+      "name": "Radial Shatter",
+      "set": {
+        "glitchOn": true,
+        "angularAmt": 10
+      }
     }
   ],
   "passes": [

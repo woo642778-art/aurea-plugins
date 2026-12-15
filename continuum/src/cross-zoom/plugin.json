@@ -1,64 +1,229 @@
 {
-  "aureaPlugin": 3,
+  "aureaPlugin": 3.1,
   "id": "community.cxfx.cross-zoom",
-  "version": "2.0.0",
+  "version": "3.0.0",
   "author": "aurea-plugins (independent implementation)",
   "name": {
     "en": "CX Cross Zoom",
     "pt-BR": "CX Cross Zoom"
   },
   "description": {
-    "en": "Zooms into A (exponential zoom, eased) with a growing radial zoom blur, cuts on a flash and lands on B as it zooms back out; the blur is the 3-pass radial chain (4096 effective samples, no rings). Independent counterpart of the Boris FX Continuum filter \"BCC Cross Zoom\" for AUREA, written from scratch. Not affiliated with or endorsed by Boris FX.",
-    "pt-BR": "Zooms into A (exponential zoom, eased) with a growing radial zoom blur, cuts on a flash and lands on B as it zooms back out; the blur is the 3-pass radial chain (4096 effective samples, no rings). Equivalente independente do filtro \"BCC Cross Zoom\" do Boris FX Continuum para o AUREA, escrito do zero. Sem vinculo com a Boris FX."
+    "en": "Zooms into A (eased exponential zoom) and back out onto B: master, outgoing and incoming zoom, aspects, overlap, separate or locked centres, radial motion blur that follows the zoom speed with a shutter angle (3-pass chain, 4096 effective samples), dissolve duration and a flash at the cut. Independent counterpart of the Boris FX Continuum filter \"BCC Cross Zoom\" for AUREA, written from scratch. Not affiliated with or endorsed by Boris FX.",
+    "pt-BR": "Zooms into A (eased exponential zoom) and back out onto B: master, outgoing and incoming zoom, aspects, overlap, separate or locked centres, radial motion blur that follows the zoom speed with a shutter angle (3-pass chain, 4096 effective samples), dissolve duration and a flash at the cut. Equivalente independente do filtro \"BCC Cross Zoom\" do Boris FX Continuum para o AUREA, escrito do zero. Sem vinculo com a Boris FX."
   },
   "category": "CX Transitions",
   "kind": "shader",
   "params": [
     {
+      "id": "animMode",
+      "type": "enum",
+      "label": "Animation",
+      "options": [
+        "Auto",
+        "Manual"
+      ],
+      "default": 1
+    },
+    {
+      "id": "destination",
+      "type": "layerImage",
+      "label": "Layer to Reveal"
+    },
+    {
+      "id": "autoStart",
+      "type": "float",
+      "label": "Auto Start (s)",
+      "default": 0,
+      "min": 0,
+      "max": 3600,
+      "visible_if": {
+        "param": "animMode",
+        "equals": 0
+      }
+    },
+    {
+      "id": "autoDur",
+      "type": "float",
+      "label": "Auto Duration (s)",
+      "default": 1,
+      "min": 0.05,
+      "max": 600,
+      "visible_if": {
+        "param": "animMode",
+        "equals": 0
+      }
+    },
+    {
       "id": "completion",
       "type": "float",
-      "label": "Transition Completion",
+      "label": "Percent Done",
+      "default": 0,
+      "min": 0,
+      "max": 100,
+      "visible_if": {
+        "param": "animMode",
+        "equals": 1
+      }
+    },
+    {
+      "id": "reverseT",
+      "type": "bool",
+      "label": "Reverse",
+      "default": false
+    },
+    {
+      "id": "easeIn",
+      "type": "float",
+      "label": "Ease In",
       "default": 0,
       "min": 0,
       "max": 100
     },
     {
-      "id": "destination",
-      "type": "layerImage",
-      "label": "Destination Layer"
+      "id": "easeOut",
+      "type": "float",
+      "label": "Ease Out",
+      "default": 0,
+      "min": 0,
+      "max": 100
     },
     {
-      "id": "center",
+      "id": "masterZoom",
+      "type": "float",
+      "label": "Master Zoom",
+      "default": 100,
+      "min": 0,
+      "max": 400
+    },
+    {
+      "id": "outZoom",
+      "type": "float",
+      "label": "Outgoing Zoom",
+      "default": 50,
+      "min": 0,
+      "max": 400
+    },
+    {
+      "id": "inZoom",
+      "type": "float",
+      "label": "Incoming Zoom",
+      "default": 50,
+      "min": 0,
+      "max": 400
+    },
+    {
+      "id": "outAspect",
+      "type": "float",
+      "label": "Outgoing Aspect",
+      "default": 0,
+      "min": -100,
+      "max": 100
+    },
+    {
+      "id": "inAspect",
+      "type": "float",
+      "label": "Incoming Aspect",
+      "default": 0,
+      "min": -100,
+      "max": 100
+    },
+    {
+      "id": "zoomOverlap",
+      "type": "float",
+      "label": "Zoom Overlap",
+      "default": 0,
+      "min": 0,
+      "max": 90
+    },
+    {
+      "id": "lockCenters",
+      "type": "bool",
+      "label": "Lock Centers to Outgoing",
+      "default": true
+    },
+    {
+      "id": "outCenter",
       "type": "point",
-      "label": "Center",
+      "label": "Outgoing Zoom Center",
       "default": [
         0.5,
         0.5
       ]
     },
     {
-      "id": "zoomAmount",
-      "type": "float",
-      "label": "Zoom (stops)",
-      "default": 2.0,
-      "min": 0,
-      "max": 8
+      "id": "inCenter",
+      "type": "point",
+      "label": "Incoming Zoom Center",
+      "default": [
+        0.5,
+        0.5
+      ],
+      "visible_if": {
+        "param": "lockCenters",
+        "equals": false
+      }
     },
     {
-      "id": "blurStrength",
+      "id": "motionBlur",
+      "type": "bool",
+      "label": "Motion Blur",
+      "default": true
+    },
+    {
+      "id": "shutterAngle",
       "type": "float",
-      "label": "Blur Strength",
-      "default": 0.8,
+      "label": "Shutter Angle",
+      "default": 180,
       "min": 0,
-      "max": 1.6
+      "max": 720
+    },
+    {
+      "id": "adaptiveMB",
+      "type": "bool",
+      "label": "Adaptive Motion Blur",
+      "default": true
+    },
+    {
+      "id": "dissolveDur",
+      "type": "float",
+      "label": "Dissolve Duration",
+      "default": 8,
+      "min": 0,
+      "max": 100
     },
     {
       "id": "flashAmount",
       "type": "float",
       "label": "Flash",
-      "default": 0.4,
+      "default": 40,
       "min": 0,
-      "max": 3
+      "max": 300
+    }
+  ],
+  "presets": [
+    {
+      "id": "punch",
+      "name": "Punch In",
+      "set": {
+        "masterZoom": 150,
+        "flashAmount": 80
+      }
+    },
+    {
+      "id": "soft",
+      "name": "Soft Zoom",
+      "set": {
+        "dissolveDur": 40,
+        "flashAmount": 0
+      }
+    },
+    {
+      "id": "stretch",
+      "name": "Stretch Zoom",
+      "set": {
+        "outAspect": 40,
+        "inAspect": -40
+      }
     }
   ],
   "passes": [

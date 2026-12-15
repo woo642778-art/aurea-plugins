@@ -1,15 +1,15 @@
 {
-  "aureaPlugin": 3,
+  "aureaPlugin": 3.1,
   "id": "community.cxfx.vignette",
-  "version": "2.0.0",
+  "version": "3.0.0",
   "author": "aurea-plugins (independent implementation)",
   "name": {
     "en": "CX Vignette",
     "pt-BR": "CX Vignette"
   },
   "description": {
-    "en": "Vignette with a quintic falloff (no visible edge), frame-shaped to round, aspect and rotation, modes darken/tint, solid colour, desaturate and lighten, optional blur that grows into the vignette (gaussian pyramid up to 64 px), invert, and blue-noise dither against banding. Independent counterpart of the Boris FX Continuum filter \"BCC Vignette\" for AUREA, written from scratch. Not affiliated with or endorsed by Boris FX.",
-    "pt-BR": "Vignette with a quintic falloff (no visible edge), frame-shaped to round, aspect and rotation, modes darken/tint, solid colour, desaturate and lighten, optional blur that grows into the vignette (gaussian pyramid up to 64 px), invert, and blue-noise dither against banding. Equivalente independente do filtro \"BCC Vignette\" do Boris FX Continuum para o AUREA, escrito do zero. Sem vinculo com a Boris FX."
+    "en": "Vignette with a quintic falloff: colour, blur (gaussian pyramid up to 64 px) or both, with blur offset, radius, squareness from ellipse to rounded rectangle, softness, stretch, rotation, source intensity, five combine modes and blue-noise dither against banding. Independent counterpart of the Boris FX Continuum filter \"BCC Vignette\" for AUREA, written from scratch. Not affiliated with or endorsed by Boris FX.",
+    "pt-BR": "Vignette with a quintic falloff: colour, blur (gaussian pyramid up to 64 px) or both, with blur offset, radius, squareness from ellipse to rounded rectangle, softness, stretch, rotation, source intensity, five combine modes and blue-noise dither against banding. Equivalente independente do filtro \"BCC Vignette\" do Boris FX Continuum para o AUREA, escrito do zero. Sem vinculo com a Boris FX."
   },
   "category": "CX Film Style",
   "kind": "shader",
@@ -24,85 +24,150 @@
       ]
     },
     {
-      "id": "size",
+      "id": "vgStyle",
+      "type": "enum",
+      "label": "Style",
+      "options": [
+        "Color",
+        "Blur",
+        "Color and Blur"
+      ],
+      "default": 0
+    },
+    {
+      "id": "radius",
       "type": "float",
-      "label": "Size",
-      "default": 1.0,
-      "min": 0.05,
-      "max": 3
+      "label": "Radius",
+      "default": 80,
+      "min": 0,
+      "max": 300
+    },
+    {
+      "id": "vigColor",
+      "type": "color",
+      "label": "Vignette Color",
+      "default": "#000000"
+    },
+    {
+      "id": "vigOpacity",
+      "type": "float",
+      "label": "Vignette Color Opacity",
+      "default": 75,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "blurOffset",
+      "type": "float",
+      "label": "Blur Offset",
+      "default": 0,
+      "min": -100,
+      "max": 100
+    },
+    {
+      "id": "blurAmount",
+      "type": "float",
+      "label": "Blur Amount",
+      "default": 16,
+      "min": 0,
+      "max": 64
+    },
+    {
+      "id": "squareness",
+      "type": "float",
+      "label": "Squareness",
+      "default": 0,
+      "min": 0,
+      "max": 100
     },
     {
       "id": "softness",
       "type": "float",
       "label": "Softness",
-      "default": 0.6,
+      "default": 70,
       "min": 0,
-      "max": 2
+      "max": 100
     },
     {
-      "id": "amount",
+      "id": "stretch",
       "type": "float",
-      "label": "Amount",
-      "default": 0.7,
-      "min": 0,
-      "max": 1
+      "label": "Stretch",
+      "default": 0,
+      "min": -100,
+      "max": 100
     },
     {
-      "id": "roundness",
-      "type": "float",
-      "label": "Roundness",
-      "default": 0.0,
-      "min": 0,
-      "max": 1
-    },
-    {
-      "id": "aspectRatio",
-      "type": "float",
-      "label": "Aspect Ratio",
-      "default": 1.0,
-      "min": 0.1,
-      "max": 10
-    },
-    {
-      "id": "rotation",
+      "id": "rotate",
       "type": "angle",
-      "label": "Rotation",
+      "label": "Rotate",
       "default": 0,
       "min": -360,
       "max": 360
     },
     {
-      "id": "vignetteMode",
+      "id": "srcIntensity",
+      "type": "float",
+      "label": "Source Intensity",
+      "default": 100,
+      "min": 0,
+      "max": 200
+    },
+    {
+      "id": "combine",
       "type": "enum",
-      "label": "Mode",
+      "label": "Combine",
       "options": [
-        "Darken (Tint)",
-        "Solid Color",
-        "Desaturate",
-        "Lighten",
-        "Blur Only"
+        "Composite",
+        "Mult",
+        "Add",
+        "Screen",
+        "Subtract Inv."
       ],
       "default": 0
     },
     {
-      "id": "vignetteColor",
-      "type": "color",
-      "label": "Color",
-      "default": "#000000"
-    },
-    {
-      "id": "blurAmount",
+      "id": "mixOrig",
       "type": "float",
-      "label": "Blur (px)",
+      "label": "Mix with Original",
       "default": 0,
       "min": 0,
-      "max": 64
+      "max": 100
+    }
+  ],
+  "presets": [
+    {
+      "id": "classic",
+      "name": "Classic Dark",
+      "set": {}
     },
     {
-      "id": "invert",
-      "type": "bool",
-      "label": "Invert",
-      "default": false
+      "id": "dream-blur",
+      "name": "Dream Blur",
+      "set": {
+        "vgStyle": 2,
+        "blurAmount": 32,
+        "vigColor": "#FFFFFF",
+        "vigOpacity": 35,
+        "combine": 3
+      }
+    },
+    {
+      "id": "letterbox-soft",
+      "name": "Wide Soft",
+      "set": {
+        "stretch": 60,
+        "squareness": 50,
+        "radius": 95
+      }
+    },
+    {
+      "id": "warm-burn",
+      "name": "Warm Burn",
+      "set": {
+        "vigColor": "#6A2A08",
+        "combine": 1,
+        "vigOpacity": 90
+      }
     }
   ],
   "passes": [

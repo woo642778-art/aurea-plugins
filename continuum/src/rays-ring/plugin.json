@@ -1,142 +1,471 @@
 {
-  "aureaPlugin": 3,
+  "aureaPlugin": 3.1,
   "id": "community.cxfx.rays-ring",
-  "version": "2.0.0",
+  "version": "3.0.0",
   "author": "aurea-plugins (independent implementation)",
   "name": {
     "en": "CX Rays Ring",
     "pt-BR": "CX Rays Ring"
   },
   "description": {
-    "en": "Rays streaming outward from a glowing ring around the centre, optionally mixed with the image highlights; ring radius, width and angular breakup. Independent counterpart of the Boris FX Continuum filter \"BCC Rays Ring\" for AUREA, written from scratch. Not affiliated with or endorsed by Boris FX.",
-    "pt-BR": "Rays streaming outward from a glowing ring around the centre, optionally mixed with the image highlights; ring radius, width and angular breakup. Equivalente independente do filtro \"BCC Rays Ring\" do Boris FX Continuum para o AUREA, escrito do zero. Sem vinculo com a Boris FX."
+    "en": "Rays streaming from a glowing ring around the light source, optionally mixed with the image's light: ring scale, aspect, radius, thickness and softness plus the full Rays control set. Independent counterpart of the Boris FX Continuum filter \"BCC Rays Ring\" for AUREA, written from scratch. Not affiliated with or endorsed by Boris FX.",
+    "pt-BR": "Rays streaming from a glowing ring around the light source, optionally mixed with the image's light: ring scale, aspect, radius, thickness and softness plus the full Rays control set. Equivalente independente do filtro \"BCC Rays Ring\" do Boris FX Continuum para o AUREA, escrito do zero. Sem vinculo com a Boris FX."
   },
   "category": "CX Lights",
   "kind": "shader",
   "params": [
     {
-      "id": "rayCenter",
+      "id": "lightSource",
       "type": "point",
-      "label": "Center",
+      "label": "Light Source",
       "default": [
-        0.7,
-        0.35
+        0.68,
+        0.3
       ]
-    },
-    {
-      "id": "threshold",
-      "type": "float",
-      "label": "Threshold",
-      "default": 0.6,
-      "min": 0,
-      "max": 1.5
-    },
-    {
-      "id": "softness",
-      "type": "float",
-      "label": "Threshold Softness",
-      "default": 0.3,
-      "min": 0,
-      "max": 1
-    },
-    {
-      "id": "rayLength",
-      "type": "float",
-      "label": "Ray Length",
-      "default": 0.6,
-      "min": 0,
-      "max": 0.99
-    },
-    {
-      "id": "decay",
-      "type": "float",
-      "label": "Falloff",
-      "default": 2.0,
-      "min": 0,
-      "max": 8
     },
     {
       "id": "intensity",
       "type": "float",
       "label": "Intensity",
-      "default": 1.5,
+      "default": 80,
       "min": 0,
-      "max": 20
+      "max": 1000
     },
     {
-      "id": "ringRadius",
+      "id": "rayLength",
       "type": "float",
-      "label": "Ring Radius",
-      "default": 180,
-      "min": 1,
-      "max": 2000
-    },
-    {
-      "id": "ringWidth",
-      "type": "float",
-      "label": "Ring Width",
-      "default": 10,
-      "min": 0.5,
-      "max": 300
-    },
-    {
-      "id": "ringBrightness",
-      "type": "float",
-      "label": "Ring Brightness",
-      "default": 2.0,
+      "label": "Ray Length",
+      "default": 50,
       "min": 0,
-      "max": 20
+      "max": 400
     },
     {
-      "id": "imageMix",
+      "id": "rayStyle",
+      "type": "enum",
+      "label": "Ray Style",
+      "options": [
+        "Detailed",
+        "Fat"
+      ],
+      "default": 0
+    },
+    {
+      "id": "look",
+      "type": "enum",
+      "label": "Look",
+      "options": [
+        "Default",
+        "Custom",
+        "Extended 1",
+        "Extended 2",
+        "Extended Bloom",
+        "Extend and Contract",
+        "Tight",
+        "Tight and Extend",
+        "Tight Bloom"
+      ],
+      "default": 0
+    },
+    {
+      "id": "extendRays",
       "type": "float",
-      "label": "Image Highlights",
-      "default": 0.3,
+      "label": "Extend Rays",
+      "default": 25.0,
       "min": 0,
-      "max": 1
+      "max": 100,
+      "visible_if": {
+        "param": "look",
+        "equals": 1
+      }
     },
     {
-      "id": "breakup",
+      "id": "contractRays",
       "type": "float",
-      "label": "Breakup",
-      "default": 0.5,
+      "label": "Contract Rays",
+      "default": 15.0,
       "min": 0,
-      "max": 1
+      "max": 100,
+      "visible_if": {
+        "param": "look",
+        "equals": 1
+      }
     },
     {
-      "id": "breakupDensity",
+      "id": "holdout",
       "type": "float",
-      "label": "Breakup Density",
-      "default": 24,
-      "min": 1,
-      "max": 200
+      "label": "Holdout Radius",
+      "default": 0,
+      "min": -50,
+      "max": 100,
+      "visible_if": {
+        "param": "look",
+        "equals": 1
+      }
     },
     {
-      "id": "saturation",
-      "type": "float",
-      "label": "Saturation",
-      "default": 1.0,
-      "min": 0,
-      "max": 3
+      "id": "colorMode",
+      "type": "enum",
+      "label": "Color",
+      "options": [
+        "Colorize",
+        "Image",
+        "Light Matte",
+        "Inverse Light Matte",
+        "Alpha",
+        "View Source"
+      ],
+      "default": 0
     },
     {
-      "id": "tint",
-      "type": "color",
-      "label": "Tint",
-      "default": "#FFF1D6"
+      "id": "colorLayer",
+      "type": "layerImage",
+      "label": "Color Source Layer"
+    },
+    {
+      "id": "colorPreset",
+      "type": "enum",
+      "label": "Color Preset",
+      "options": [
+        "Custom Gradient",
+        "Sunlight",
+        "Fire",
+        "Ice",
+        "Gold",
+        "Neon",
+        "Sunset",
+        "Mono"
+      ],
+      "default": 1
+    },
+    {
+      "id": "rayGradient",
+      "type": "gradient",
+      "label": "Gradient",
+      "visible_if": {
+        "param": "colorPreset",
+        "equals": 0
+      }
     },
     {
       "id": "applyMode",
       "type": "enum",
       "label": "Apply Mode",
       "options": [
-        "Add",
-        "Screen",
-        "Lighten",
         "Normal",
-        "Effect Only"
+        "Lighten",
+        "Darken",
+        "Multiply",
+        "Screen",
+        "Difference",
+        "Lighter",
+        "Darker",
+        "Scale Multiply",
+        "Scale Screen",
+        "Difference X 2",
+        "Difference X 4",
+        "Add",
+        "Subtract",
+        "Overlay",
+        "Soft Light",
+        "Hard Light",
+        "Hue",
+        "Saturation",
+        "Color",
+        "Luminosity",
+        "Transparency",
+        "Opacity",
+        "Boost Expo 1",
+        "Boost Expo 2",
+        "Boost Eq Power +",
+        "Boost Eq Power -",
+        "Boost Bias",
+        "50-50 Mix",
+        "Behind",
+        "In Front",
+        "None"
+      ],
+      "default": 12
+    },
+    {
+      "id": "srcThr",
+      "type": "float",
+      "label": "Source Threshold",
+      "default": 60,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "lightThr",
+      "type": "float",
+      "label": "Light Threshold",
+      "default": 0,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "sourceOpacity",
+      "type": "float",
+      "label": "Source Opacity",
+      "default": 100,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "lightOpacity",
+      "type": "float",
+      "label": "Light Opacity",
+      "default": 100,
+      "min": 0,
+      "max": 400
+    },
+    {
+      "id": "reduceFlicker",
+      "type": "enum",
+      "label": "Reduce Flicker",
+      "options": [
+        "Off",
+        "1-2-1",
+        "2-3-2",
+        "1-1-1"
       ],
       "default": 0
+    },
+    {
+      "id": "mixOrig",
+      "type": "float",
+      "label": "Mix with Original",
+      "default": 0,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "lightFrom",
+      "type": "enum",
+      "label": "Light From",
+      "options": [
+        "Luma",
+        "Red",
+        "Green",
+        "Blue",
+        "Luma Inverse",
+        "Unmultiplied Luma",
+        "Alpha",
+        "Luma Cartoon Edges",
+        "Alpha Cartoon Edges",
+        "Luma Edges",
+        "Alpha Edges"
+      ],
+      "default": 0
+    },
+    {
+      "id": "edgeThick",
+      "type": "float",
+      "label": "Thickness/Intensity",
+      "default": 50,
+      "min": 0,
+      "max": 200
+    },
+    {
+      "id": "cartoonThr",
+      "type": "float",
+      "label": "Cartoon Threshold",
+      "default": 30,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "edgeFloor",
+      "type": "float",
+      "label": "Edge Floor",
+      "default": 10,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "smoothDetails",
+      "type": "float",
+      "label": "Smooth Details",
+      "default": 10,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "edgeBloom",
+      "type": "float",
+      "label": "Edge Bloom",
+      "default": 0,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "rayTexture",
+      "type": "enum",
+      "label": "Texture",
+      "options": [
+        "Off",
+        "Strings",
+        "Contracted Strings",
+        "Shimmer",
+        "Shimmer and Strings",
+        "Shimmer and Contracted Strings"
+      ],
+      "default": 4
+    },
+    {
+      "id": "texInt",
+      "type": "float",
+      "label": "Texture Intensity",
+      "default": 100,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "stringiness",
+      "type": "float",
+      "label": "Stringiness",
+      "default": 70,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "stringSoft",
+      "type": "float",
+      "label": "String Softness",
+      "default": 40,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "stringSeed",
+      "type": "int",
+      "label": "String Seed",
+      "default": 1,
+      "min": 0,
+      "max": 9999
+    },
+    {
+      "id": "stringMorph",
+      "type": "float",
+      "label": "String Morph Rate",
+      "default": 2,
+      "min": 0,
+      "max": 50
+    },
+    {
+      "id": "shimmerInt",
+      "type": "float",
+      "label": "Shimmer Intensity",
+      "default": 60,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "shimmerDetail",
+      "type": "float",
+      "label": "Shimmer Detail",
+      "default": 30,
+      "min": 1,
+      "max": 200
+    },
+    {
+      "id": "shimmerRotate",
+      "type": "angle",
+      "label": "Shimmer Rotate",
+      "default": 0,
+      "min": -360,
+      "max": 360
+    },
+    {
+      "id": "shimmerSeed",
+      "type": "int",
+      "label": "Shimmer Seed",
+      "default": 1,
+      "min": 0,
+      "max": 9999
+    },
+    {
+      "id": "shimmerMorph",
+      "type": "float",
+      "label": "Shimmer Morph Rate",
+      "default": 2,
+      "min": 0,
+      "max": 50
+    },
+    {
+      "id": "expandSrc",
+      "type": "float",
+      "label": "Expand Source %",
+      "default": 100,
+      "min": 10,
+      "max": 400
+    },
+    {
+      "id": "ringScale",
+      "type": "float",
+      "label": "Ring Scale",
+      "default": 100,
+      "min": 0,
+      "max": 1000
+    },
+    {
+      "id": "ringAspect",
+      "type": "float",
+      "label": "Ring Aspect",
+      "default": 0,
+      "min": -100,
+      "max": 100
+    },
+    {
+      "id": "ringRadius",
+      "type": "float",
+      "label": "Ring Radius",
+      "default": 30,
+      "min": 0,
+      "max": 200
+    },
+    {
+      "id": "ringThick",
+      "type": "float",
+      "label": "Ring Thickness",
+      "default": 4,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "ringSoft",
+      "type": "float",
+      "label": "Ring Softness",
+      "default": 30,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "ringImage",
+      "type": "float",
+      "label": "Ring Image Mix",
+      "default": 20,
+      "min": 0,
+      "max": 100
+    }
+  ],
+  "presets": [
+    {
+      "id": "portal",
+      "name": "Portal",
+      "set": {
+        "colorPreset": 5,
+        "ringRadius": 40,
+        "rayLength": 70
+      }
+    },
+    {
+      "id": "eclipse",
+      "name": "Eclipse",
+      "set": {
+        "colorPreset": 1,
+        "ringImage": 0,
+        "ringThick": 2
+      }
     }
   ],
   "passes": [

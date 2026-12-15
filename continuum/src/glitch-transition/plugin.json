@@ -1,52 +1,224 @@
 {
-  "aureaPlugin": 3,
+  "aureaPlugin": 3.1,
   "id": "community.cxfx.glitch-transition",
-  "version": "2.0.0",
+  "version": "3.0.0",
   "author": "aurea-plugins (independent implementation)",
   "name": {
     "en": "CX Glitch Transition",
     "pt-BR": "CX Glitch Transition"
   },
   "description": {
-    "en": "Digital glitch transition: displaced macroblocks at two sizes, row tearing, per-block switch from A to B, RGB split, bit-crushed and inverted blocks, scanlines and noise rows, peaking mid-way. Independent counterpart of the Boris FX Continuum filter \"BCC Glitch Transition\" for AUREA, written from scratch. Not affiliated with or endorsed by Boris FX.",
-    "pt-BR": "Digital glitch transition: displaced macroblocks at two sizes, row tearing, per-block switch from A to B, RGB split, bit-crushed and inverted blocks, scanlines and noise rows, peaking mid-way. Equivalente independente do filtro \"BCC Glitch Transition\" do Boris FX Continuum para o AUREA, escrito do zero. Sem vinculo com a Boris FX."
+    "en": "Digital glitch transition: intensity with randomness and an adjustable peak, automatic or threshold triggering, glitch events with interval / duration randomness and seeds, edge handling, displaced macroblocks in runs, row tearing, per-block switch from A to B, RGB split, block damage (saturation, bit crush, patterns, four blend modes), scanlines and noise rows. Independent counterpart of the Boris FX Continuum filter \"BCC Glitch Transition\" for AUREA, written from scratch. Not affiliated with or endorsed by Boris FX.",
+    "pt-BR": "Digital glitch transition: intensity with randomness and an adjustable peak, automatic or threshold triggering, glitch events with interval / duration randomness and seeds, edge handling, displaced macroblocks in runs, row tearing, per-block switch from A to B, RGB split, block damage (saturation, bit crush, patterns, four blend modes), scanlines and noise rows. Equivalente independente do filtro \"BCC Glitch Transition\" do Boris FX Continuum para o AUREA, escrito do zero. Sem vinculo com a Boris FX."
   },
   "category": "CX Transitions",
   "kind": "shader",
   "params": [
     {
+      "id": "animMode",
+      "type": "enum",
+      "label": "Animation",
+      "options": [
+        "Auto",
+        "Manual"
+      ],
+      "default": 1
+    },
+    {
+      "id": "destination",
+      "type": "layerImage",
+      "label": "Layer to Reveal"
+    },
+    {
+      "id": "autoStart",
+      "type": "float",
+      "label": "Auto Start (s)",
+      "default": 0,
+      "min": 0,
+      "max": 3600,
+      "visible_if": {
+        "param": "animMode",
+        "equals": 0
+      }
+    },
+    {
+      "id": "autoDur",
+      "type": "float",
+      "label": "Auto Duration (s)",
+      "default": 1,
+      "min": 0.05,
+      "max": 600,
+      "visible_if": {
+        "param": "animMode",
+        "equals": 0
+      }
+    },
+    {
       "id": "completion",
       "type": "float",
-      "label": "Transition Completion",
+      "label": "Percent Done",
+      "default": 0,
+      "min": 0,
+      "max": 100,
+      "visible_if": {
+        "param": "animMode",
+        "equals": 1
+      }
+    },
+    {
+      "id": "reverseT",
+      "type": "bool",
+      "label": "Reverse",
+      "default": false
+    },
+    {
+      "id": "easeIn",
+      "type": "float",
+      "label": "Ease In",
       "default": 0,
       "min": 0,
       "max": 100
     },
     {
-      "id": "destination",
-      "type": "layerImage",
-      "label": "Destination Layer"
-    },
-    {
-      "id": "intensity",
+      "id": "easeOut",
       "type": "float",
-      "label": "Intensity",
-      "default": 1.0,
+      "label": "Ease Out",
+      "default": 0,
       "min": 0,
-      "max": 3
+      "max": 100
     },
     {
-      "id": "blockSize",
+      "id": "triggerMode",
+      "type": "enum",
+      "label": "Trigger Mode",
+      "options": [
+        "Automatic",
+        "Intensity Threshold"
+      ],
+      "default": 0
+    },
+    {
+      "id": "intensityThr",
       "type": "float",
-      "label": "Block Size (px)",
-      "default": 24,
-      "min": 2,
-      "max": 400
+      "label": "Intensity Trigger Threshold",
+      "default": 30,
+      "min": 0,
+      "max": 100,
+      "visible_if": {
+        "param": "triggerMode",
+        "equals": 1
+      }
+    },
+    {
+      "id": "globalSeed",
+      "type": "int",
+      "label": "Global Seed",
+      "default": 0,
+      "min": 0,
+      "max": 9999
+    },
+    {
+      "id": "glitchIntensity",
+      "type": "float",
+      "label": "Glitch Intensity",
+      "default": 70,
+      "min": 0,
+      "max": 300
+    },
+    {
+      "id": "intensityRand",
+      "type": "float",
+      "label": "Intensity Randomness",
+      "default": 30,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "intensitySeed",
+      "type": "int",
+      "label": "Intensity Seed",
+      "default": 1,
+      "min": 0,
+      "max": 9999
+    },
+    {
+      "id": "glitchInterval",
+      "type": "float",
+      "label": "Glitch Interval",
+      "default": 0.3,
+      "min": 0,
+      "max": 10
+    },
+    {
+      "id": "intervalRand",
+      "type": "float",
+      "label": "Interval Randomness",
+      "default": 40,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "intervalSeed",
+      "type": "int",
+      "label": "Interval Seed",
+      "default": 2,
+      "min": 0,
+      "max": 9999
+    },
+    {
+      "id": "startAtZero",
+      "type": "bool",
+      "label": "Start at 0",
+      "default": true
+    },
+    {
+      "id": "glitchDuration",
+      "type": "float",
+      "label": "Glitch Duration",
+      "default": 0.12,
+      "min": 0.01,
+      "max": 5
+    },
+    {
+      "id": "durationRand",
+      "type": "float",
+      "label": "Duration Randomness",
+      "default": 40,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "durationSeed",
+      "type": "int",
+      "label": "Duration Seed",
+      "default": 3,
+      "min": 0,
+      "max": 9999
+    },
+    {
+      "id": "edgeHandling",
+      "type": "enum",
+      "label": "Edge Handling",
+      "options": [
+        "Zero",
+        "Tile",
+        "Reflect",
+        "Clamp"
+      ],
+      "default": 3
+    },
+    {
+      "id": "peakPos",
+      "type": "float",
+      "label": "Peak Position",
+      "default": 50,
+      "min": 5,
+      "max": 95
     },
     {
       "id": "displacement",
       "type": "float",
-      "label": "Displacement (px)",
+      "label": "Displacement",
       "default": 120,
       "min": 0,
       "max": 2000
@@ -54,7 +226,7 @@
     {
       "id": "rgbSplit",
       "type": "float",
-      "label": "RGB Split (px)",
+      "label": "RGB Split",
       "default": 10,
       "min": 0,
       "max": 300
@@ -63,25 +235,150 @@
       "id": "scanlines",
       "type": "float",
       "label": "Scanlines",
-      "default": 0.4,
+      "default": 40,
       "min": 0,
-      "max": 1
+      "max": 100
     },
     {
-      "id": "glitchRate",
-      "type": "float",
-      "label": "Glitch Rate (per s)",
-      "default": 12,
-      "min": 0.1,
-      "max": 60
+      "id": "blockDamageOn",
+      "type": "bool",
+      "label": "Enable Block Damage",
+      "default": true
     },
     {
-      "id": "randomSeed",
+      "id": "blockIntensity",
       "type": "float",
-      "label": "Random Seed",
+      "label": "Block Damage Intensity",
+      "default": 60,
+      "min": 0,
+      "max": 300,
+      "visible_if": {
+        "param": "blockDamageOn",
+        "equals": true
+      }
+    },
+    {
+      "id": "minIntensity",
+      "type": "float",
+      "label": "Minimum Intensity",
       "default": 0,
       "min": 0,
-      "max": 1000
+      "max": 100,
+      "visible_if": {
+        "param": "blockDamageOn",
+        "equals": true
+      }
+    },
+    {
+      "id": "runLength",
+      "type": "float",
+      "label": "Block Run Length",
+      "default": 4,
+      "min": 1,
+      "max": 32,
+      "visible_if": {
+        "param": "blockDamageOn",
+        "equals": true
+      }
+    },
+    {
+      "id": "blockSize",
+      "type": "float",
+      "label": "Block Size",
+      "default": 24,
+      "min": 2,
+      "max": 400,
+      "visible_if": {
+        "param": "blockDamageOn",
+        "equals": true
+      }
+    },
+    {
+      "id": "blockSat",
+      "type": "float",
+      "label": "Block Saturation",
+      "default": 40,
+      "min": -100,
+      "max": 200,
+      "visible_if": {
+        "param": "blockDamageOn",
+        "equals": true
+      }
+    },
+    {
+      "id": "blockBlend",
+      "type": "enum",
+      "label": "Block Blend Mode",
+      "options": [
+        "Normal",
+        "Invert",
+        "Difference",
+        "Channel Swap"
+      ],
+      "default": 1,
+      "visible_if": {
+        "param": "blockDamageOn",
+        "equals": true
+      }
+    },
+    {
+      "id": "patternAmt",
+      "type": "float",
+      "label": "Pattern Amount",
+      "default": 20,
+      "min": 0,
+      "max": 100,
+      "visible_if": {
+        "param": "blockDamageOn",
+        "equals": true
+      }
+    },
+    {
+      "id": "patternComplexity",
+      "type": "float",
+      "label": "Pattern Complexity",
+      "default": 4,
+      "min": 1,
+      "max": 32,
+      "visible_if": {
+        "param": "blockDamageOn",
+        "equals": true
+      }
+    },
+    {
+      "id": "patternOpacity",
+      "type": "float",
+      "label": "Pattern Opacity",
+      "default": 60,
+      "min": 0,
+      "max": 100,
+      "visible_if": {
+        "param": "blockDamageOn",
+        "equals": true
+      }
+    }
+  ],
+  "presets": [
+    {
+      "id": "digital",
+      "name": "Digital Break",
+      "set": {}
+    },
+    {
+      "id": "heavy",
+      "name": "Heavy Corruption",
+      "set": {
+        "glitchIntensity": 200,
+        "blockSize": 48
+      }
+    },
+    {
+      "id": "subtle",
+      "name": "Subtle Jitter",
+      "set": {
+        "glitchIntensity": 40,
+        "blockDamageOn": false
+      }
     }
   ],
   "passes": [

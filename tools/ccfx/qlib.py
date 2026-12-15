@@ -242,13 +242,13 @@ def _src_read(src, clamp_expr):
     return f"texture({src}, q_uv)"
 
 
-def gauss_stack(g, p, sigma_px, src="aurea_source", clamp_expr="false", consumer_scale=1.0, aspect="0.0"):
+def gauss_stack(g, p, sigma_px, src="aurea_source", clamp_expr="false", consumer_scale=1.0, aspect="0.0", prelude=""):
     """Gaussian of exactly sigma_px (layer px) for any size. Returns (glsl, inputs).
 
     glsl defines  vec4 {p}_blur(vec2 uv)  for the consuming pass (which must list `inputs`).
     aspect: GLSL expression, >0 widens horizontally (sigma_x = s*exp(a), sigma_y = s*exp(-a)).
     """
-    common = f"""
+    common = prelude + f"""
 float {p}_sf(float q_ps) {{ return max({sigma_px}, 0.0) * aurea.layer.z / q_ps; }}
 float {p}_lv(float q_ps) {{ return clamp(log2(max({p}_sf(q_ps), 1e-4) / 4.0), 0.0, 3.0); }}
 bool {p}_on(int q_k, float q_ps) {{ int q_k0 = int(floor({p}_lv(q_ps))); return q_k == q_k0 || q_k == min(q_k0 + 1, 3); }}

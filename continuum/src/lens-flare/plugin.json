@@ -1,173 +1,991 @@
 {
-  "aureaPlugin": 3,
+  "aureaPlugin": 3.1,
   "id": "community.cxfx.lens-flare",
-  "version": "2.0.0",
+  "version": "3.0.0",
   "author": "aurea-plugins (independent implementation)",
   "name": {
     "en": "CX Lens Flare",
     "pt-BR": "CX Lens Flare"
   },
   "description": {
-    "en": "Analytic multi-element lens flare: core and glow, blade diffraction spikes with fine streaks, dispersive halo, anamorphic streak, ten aperture-shaped ghosts with chromatic fringes along the optical axis and a large rainbow ring, plus a 2K lens-dirt texture lit by the flare. Crisp at any resolution. Independent counterpart of the Boris FX Continuum filter \"BCC Lens Flare\" for AUREA, written from scratch. Not affiliated with or endorsed by Boris FX.",
-    "pt-BR": "Analytic multi-element lens flare: core and glow, blade diffraction spikes with fine streaks, dispersive halo, anamorphic streak, ten aperture-shaped ghosts with chromatic fringes along the optical axis and a large rainbow ring, plus a 2K lens-dirt texture lit by the flare. Crisp at any resolution. Equivalente independente do filtro \"BCC Lens Flare\" do Boris FX Continuum para o AUREA, escrito do zero. Sem vinculo com a Boris FX."
+    "en": "Analytic multi-element lens flare built from element groups: hot spot, disc glow, star, random spikes, anamorphic stripe, ring, spectral chroma ring, circle and polygon ghosts along the optical axis with chromatic dispersion and colour variance, and chroma bands. Flare position, pivot, scale, aspect, angle and softness; occlusion by the source or a layer; flicker; edge flare; angular noise. Crisp at any size. Independent counterpart of the Boris FX Continuum filter \"BCC Lens Flare\" for AUREA, written from scratch. Not affiliated with or endorsed by Boris FX.",
+    "pt-BR": "Analytic multi-element lens flare built from element groups: hot spot, disc glow, star, random spikes, anamorphic stripe, ring, spectral chroma ring, circle and polygon ghosts along the optical axis with chromatic dispersion and colour variance, and chroma bands. Flare position, pivot, scale, aspect, angle and softness; occlusion by the source or a layer; flicker; edge flare; angular noise. Crisp at any size. Equivalente independente do filtro \"BCC Lens Flare\" do Boris FX Continuum para o AUREA, escrito do zero. Sem vinculo com a Boris FX."
   },
   "category": "CX Lights",
   "kind": "shader",
   "params": [
     {
-      "id": "flareCenter",
-      "type": "point",
-      "label": "Flare Center",
-      "default": [
-        0.7,
-        0.32
-      ]
+      "id": "inputLinear",
+      "type": "bool",
+      "label": "Input is Linear",
+      "default": false
     },
     {
-      "id": "flareType",
+      "id": "flareBlend",
       "type": "enum",
-      "label": "Lens Type",
+      "label": "Blend",
       "options": [
-        "35mm Prime",
-        "50-300mm Zoom",
-        "Anamorphic",
-        "Bright Sun"
+        "Add",
+        "Screen"
       ],
       "default": 0
+    },
+    {
+      "id": "flareColor",
+      "type": "color",
+      "label": "Color",
+      "default": "#FFFFFF"
     },
     {
       "id": "brightness",
       "type": "float",
       "label": "Brightness",
-      "default": 1.0,
+      "default": 100,
       "min": 0,
-      "max": 10
+      "max": 1000
+    },
+    {
+      "id": "position",
+      "type": "point",
+      "label": "Position",
+      "default": [
+        0.72,
+        0.3
+      ]
+    },
+    {
+      "id": "pivot",
+      "type": "point",
+      "label": "Pivot",
+      "default": [
+        0.5,
+        0.5
+      ]
     },
     {
       "id": "flareScale",
       "type": "float",
       "label": "Scale",
-      "default": 1.0,
-      "min": 0.1,
-      "max": 5
+      "default": 100,
+      "min": 0,
+      "max": 1000
     },
     {
-      "id": "blades",
-      "type": "int",
-      "label": "Aperture Blades",
-      "default": 6,
-      "min": 3,
-      "max": 9
+      "id": "flareAspect",
+      "type": "float",
+      "label": "Aspect",
+      "default": 0,
+      "min": -100,
+      "max": 100
     },
     {
-      "id": "rotation",
+      "id": "flareAngle",
       "type": "angle",
-      "label": "Rotation",
-      "default": 10,
+      "label": "Angle",
+      "default": 0,
       "min": -360,
       "max": 360
     },
     {
-      "id": "glowIntensity",
+      "id": "flareSoft",
       "type": "float",
-      "label": "Glow",
-      "default": 1.0,
-      "min": 0,
-      "max": 5
-    },
-    {
-      "id": "raysIntensity",
-      "type": "float",
-      "label": "Rays",
-      "default": 0.6,
-      "min": 0,
-      "max": 5
-    },
-    {
-      "id": "rayLength",
-      "type": "float",
-      "label": "Ray Length",
-      "default": 1.0,
-      "min": 0,
-      "max": 5
-    },
-    {
-      "id": "haloIntensity",
-      "type": "float",
-      "label": "Halo",
-      "default": 1.0,
-      "min": 0,
-      "max": 5
-    },
-    {
-      "id": "streakIntensity",
-      "type": "float",
-      "label": "Streak",
-      "default": 1.0,
-      "min": 0,
-      "max": 5
-    },
-    {
-      "id": "ghostIntensity",
-      "type": "float",
-      "label": "Ghosts",
-      "default": 1.0,
-      "min": 0,
-      "max": 5
-    },
-    {
-      "id": "dispersion",
-      "type": "float",
-      "label": "Ghost Dispersion",
-      "default": 1.0,
-      "min": 0,
-      "max": 4
-    },
-    {
-      "id": "dirtAmount",
-      "type": "float",
-      "label": "Lens Dirt",
-      "default": 0.4,
-      "min": 0,
-      "max": 3
-    },
-    {
-      "id": "seed",
-      "type": "int",
-      "label": "Random Seed",
+      "label": "Softness",
       "default": 0,
       "min": 0,
-      "max": 999
+      "max": 100
     },
     {
-      "id": "tint",
-      "type": "color",
-      "label": "Tint",
-      "default": "#FFFFFF"
-    },
-    {
-      "id": "applyMode",
+      "id": "occSource",
       "type": "enum",
-      "label": "Apply Mode",
+      "label": "Occlusion Source",
       "options": [
-        "Add",
-        "Screen",
-        "Lighten",
-        "Normal",
-        "Effect Only"
+        "None",
+        "Source",
+        "Occlusion Layer"
       ],
       "default": 0
+    },
+    {
+      "id": "occLayer",
+      "type": "layerImage",
+      "label": "Occlusion Layer",
+      "visible_if": {
+        "param": "occSource",
+        "equals": 2
+      }
+    },
+    {
+      "id": "occChannel",
+      "type": "enum",
+      "label": "Occlusion Channel",
+      "options": [
+        "Alpha",
+        "Luma"
+      ],
+      "default": 0
+    },
+    {
+      "id": "occInvert",
+      "type": "bool",
+      "label": "Invert Occlusion",
+      "default": false
+    },
+    {
+      "id": "occThr",
+      "type": "float",
+      "label": "Occlusion Threshold",
+      "default": 50,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "flickerAmt",
+      "type": "float",
+      "label": "Flicker Amount",
+      "default": 0,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "flickerSpeed",
+      "type": "float",
+      "label": "Flicker Speed",
+      "default": 2,
+      "min": 0,
+      "max": 30
+    },
+    {
+      "id": "flickerSeed",
+      "type": "int",
+      "label": "Flicker Seed",
+      "default": 1,
+      "min": 0,
+      "max": 9999
+    },
+    {
+      "id": "edgeOn",
+      "type": "bool",
+      "label": "Edge Flare",
+      "default": false
+    },
+    {
+      "id": "edgeInt",
+      "type": "float",
+      "label": "Edge Flare Intensity",
+      "default": 60,
+      "min": 0,
+      "max": 400,
+      "visible_if": {
+        "param": "edgeOn",
+        "equals": true
+      }
+    },
+    {
+      "id": "edgeWidth",
+      "type": "float",
+      "label": "Edge Flare Width",
+      "default": 50,
+      "min": 0,
+      "max": 400,
+      "visible_if": {
+        "param": "edgeOn",
+        "equals": true
+      }
+    },
+    {
+      "id": "noiseAmt",
+      "type": "float",
+      "label": "Noise Amount",
+      "default": 0,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "noiseScale",
+      "type": "float",
+      "label": "Noise Scale",
+      "default": 100,
+      "min": 0,
+      "max": 1000
+    },
+    {
+      "id": "noiseSpeed",
+      "type": "float",
+      "label": "Noise Speed",
+      "default": 0.5,
+      "min": 0,
+      "max": 20
+    },
+    {
+      "id": "hsOn",
+      "type": "bool",
+      "label": "Hot Spot",
+      "default": true
+    },
+    {
+      "id": "hsBright",
+      "type": "float",
+      "label": "Hot Spot Brightness",
+      "default": 100,
+      "min": 0,
+      "max": 1000,
+      "visible_if": {
+        "param": "hsOn",
+        "equals": true
+      }
+    },
+    {
+      "id": "hsSize",
+      "type": "float",
+      "label": "Hot Spot Size",
+      "default": 100,
+      "min": 0,
+      "max": 1000,
+      "visible_if": {
+        "param": "hsOn",
+        "equals": true
+      }
+    },
+    {
+      "id": "hsColor",
+      "type": "color",
+      "label": "Hot Spot Color",
+      "default": "#FFFFFF",
+      "visible_if": {
+        "param": "hsOn",
+        "equals": true
+      }
+    },
+    {
+      "id": "discOn",
+      "type": "bool",
+      "label": "Disc",
+      "default": true
+    },
+    {
+      "id": "discBright",
+      "type": "float",
+      "label": "Disc Brightness",
+      "default": 60,
+      "min": 0,
+      "max": 1000,
+      "visible_if": {
+        "param": "discOn",
+        "equals": true
+      }
+    },
+    {
+      "id": "discSize",
+      "type": "float",
+      "label": "Disc Size",
+      "default": 100,
+      "min": 0,
+      "max": 1000,
+      "visible_if": {
+        "param": "discOn",
+        "equals": true
+      }
+    },
+    {
+      "id": "discColor",
+      "type": "color",
+      "label": "Disc Color",
+      "default": "#FFD9A6",
+      "visible_if": {
+        "param": "discOn",
+        "equals": true
+      }
+    },
+    {
+      "id": "starOn",
+      "type": "bool",
+      "label": "Star",
+      "default": true
+    },
+    {
+      "id": "starBright",
+      "type": "float",
+      "label": "Star Brightness",
+      "default": 70,
+      "min": 0,
+      "max": 1000,
+      "visible_if": {
+        "param": "starOn",
+        "equals": true
+      }
+    },
+    {
+      "id": "starLen",
+      "type": "float",
+      "label": "Star Length",
+      "default": 100,
+      "min": 0,
+      "max": 1000,
+      "visible_if": {
+        "param": "starOn",
+        "equals": true
+      }
+    },
+    {
+      "id": "starCount",
+      "type": "int",
+      "label": "Star Count",
+      "default": 6,
+      "min": 2,
+      "max": 16,
+      "visible_if": {
+        "param": "starOn",
+        "equals": true
+      }
+    },
+    {
+      "id": "starThick",
+      "type": "float",
+      "label": "Star Thickness",
+      "default": 100,
+      "min": 0,
+      "max": 1000,
+      "visible_if": {
+        "param": "starOn",
+        "equals": true
+      }
+    },
+    {
+      "id": "starAngle",
+      "type": "angle",
+      "label": "Star Angle",
+      "default": 15,
+      "min": -360,
+      "max": 360,
+      "visible_if": {
+        "param": "starOn",
+        "equals": true
+      }
+    },
+    {
+      "id": "starColor",
+      "type": "color",
+      "label": "Star Color",
+      "default": "#FFF2E0",
+      "visible_if": {
+        "param": "starOn",
+        "equals": true
+      }
+    },
+    {
+      "id": "spikeOn",
+      "type": "bool",
+      "label": "Random Spikes",
+      "default": true
+    },
+    {
+      "id": "spikeBright",
+      "type": "float",
+      "label": "Spikes Brightness",
+      "default": 50,
+      "min": 0,
+      "max": 1000,
+      "visible_if": {
+        "param": "spikeOn",
+        "equals": true
+      }
+    },
+    {
+      "id": "spikeLen",
+      "type": "float",
+      "label": "Spikes Length",
+      "default": 100,
+      "min": 0,
+      "max": 1000,
+      "visible_if": {
+        "param": "spikeOn",
+        "equals": true
+      }
+    },
+    {
+      "id": "spikeCount",
+      "type": "int",
+      "label": "Spikes Count",
+      "default": 24,
+      "min": 0,
+      "max": 48,
+      "visible_if": {
+        "param": "spikeOn",
+        "equals": true
+      }
+    },
+    {
+      "id": "spikeThick",
+      "type": "float",
+      "label": "Spikes Thickness",
+      "default": 100,
+      "min": 0,
+      "max": 1000,
+      "visible_if": {
+        "param": "spikeOn",
+        "equals": true
+      }
+    },
+    {
+      "id": "spikeSeed",
+      "type": "int",
+      "label": "Spikes Seed",
+      "default": 4,
+      "min": 0,
+      "max": 9999,
+      "visible_if": {
+        "param": "spikeOn",
+        "equals": true
+      }
+    },
+    {
+      "id": "spikeColor",
+      "type": "color",
+      "label": "Spikes Color",
+      "default": "#FFFFFF",
+      "visible_if": {
+        "param": "spikeOn",
+        "equals": true
+      }
+    },
+    {
+      "id": "stripeOn",
+      "type": "bool",
+      "label": "Stripe",
+      "default": true
+    },
+    {
+      "id": "stripeBright",
+      "type": "float",
+      "label": "Stripe Brightness",
+      "default": 60,
+      "min": 0,
+      "max": 1000,
+      "visible_if": {
+        "param": "stripeOn",
+        "equals": true
+      }
+    },
+    {
+      "id": "stripeLen",
+      "type": "float",
+      "label": "Stripe Length",
+      "default": 100,
+      "min": 0,
+      "max": 1000,
+      "visible_if": {
+        "param": "stripeOn",
+        "equals": true
+      }
+    },
+    {
+      "id": "stripeThick",
+      "type": "float",
+      "label": "Stripe Thickness",
+      "default": 100,
+      "min": 0,
+      "max": 1000,
+      "visible_if": {
+        "param": "stripeOn",
+        "equals": true
+      }
+    },
+    {
+      "id": "stripeAngle",
+      "type": "angle",
+      "label": "Stripe Angle",
+      "default": 90,
+      "min": -360,
+      "max": 360,
+      "visible_if": {
+        "param": "stripeOn",
+        "equals": true
+      }
+    },
+    {
+      "id": "stripeColor",
+      "type": "color",
+      "label": "Stripe Color",
+      "default": "#7FB2FF",
+      "visible_if": {
+        "param": "stripeOn",
+        "equals": true
+      }
+    },
+    {
+      "id": "ringOn",
+      "type": "bool",
+      "label": "Ring",
+      "default": true
+    },
+    {
+      "id": "ringBright",
+      "type": "float",
+      "label": "Ring Brightness",
+      "default": 50,
+      "min": 0,
+      "max": 1000,
+      "visible_if": {
+        "param": "ringOn",
+        "equals": true
+      }
+    },
+    {
+      "id": "ringRad",
+      "type": "float",
+      "label": "Ring Radius",
+      "default": 100,
+      "min": 0,
+      "max": 1000,
+      "visible_if": {
+        "param": "ringOn",
+        "equals": true
+      }
+    },
+    {
+      "id": "ringThick",
+      "type": "float",
+      "label": "Ring Thickness",
+      "default": 100,
+      "min": 0,
+      "max": 1000,
+      "visible_if": {
+        "param": "ringOn",
+        "equals": true
+      }
+    },
+    {
+      "id": "ringColor",
+      "type": "color",
+      "label": "Ring Color",
+      "default": "#BFD8FF",
+      "visible_if": {
+        "param": "ringOn",
+        "equals": true
+      }
+    },
+    {
+      "id": "chromaOn",
+      "type": "bool",
+      "label": "Chroma Ring",
+      "default": true
+    },
+    {
+      "id": "chromaBright",
+      "type": "float",
+      "label": "Chroma Ring Brightness",
+      "default": 40,
+      "min": 0,
+      "max": 1000,
+      "visible_if": {
+        "param": "chromaOn",
+        "equals": true
+      }
+    },
+    {
+      "id": "chromaRad",
+      "type": "float",
+      "label": "Chroma Ring Radius",
+      "default": 100,
+      "min": 0,
+      "max": 1000,
+      "visible_if": {
+        "param": "chromaOn",
+        "equals": true
+      }
+    },
+    {
+      "id": "chromaThick",
+      "type": "float",
+      "label": "Chroma Ring Thickness",
+      "default": 100,
+      "min": 0,
+      "max": 1000,
+      "visible_if": {
+        "param": "chromaOn",
+        "equals": true
+      }
+    },
+    {
+      "id": "chromaSpread",
+      "type": "float",
+      "label": "Chroma Ring Spread",
+      "default": 60,
+      "min": 0,
+      "max": 400,
+      "visible_if": {
+        "param": "chromaOn",
+        "equals": true
+      }
+    },
+    {
+      "id": "circOn",
+      "type": "bool",
+      "label": "Circles",
+      "default": true
+    },
+    {
+      "id": "circBright",
+      "type": "float",
+      "label": "Circles Brightness",
+      "default": 100,
+      "min": 0,
+      "max": 1000,
+      "visible_if": {
+        "param": "circOn",
+        "equals": true
+      }
+    },
+    {
+      "id": "circCount",
+      "type": "int",
+      "label": "Circles Count",
+      "default": 8,
+      "min": 0,
+      "max": 24,
+      "visible_if": {
+        "param": "circOn",
+        "equals": true
+      }
+    },
+    {
+      "id": "circSize",
+      "type": "float",
+      "label": "Circles Size",
+      "default": 100,
+      "min": 0,
+      "max": 1000,
+      "visible_if": {
+        "param": "circOn",
+        "equals": true
+      }
+    },
+    {
+      "id": "circVar",
+      "type": "float",
+      "label": "Circles Size Variance",
+      "default": 60,
+      "min": 0,
+      "max": 100,
+      "visible_if": {
+        "param": "circOn",
+        "equals": true
+      }
+    },
+    {
+      "id": "circSpread",
+      "type": "float",
+      "label": "Circles Spread",
+      "default": 100,
+      "min": 0,
+      "max": 200,
+      "visible_if": {
+        "param": "circOn",
+        "equals": true
+      }
+    },
+    {
+      "id": "circSeed",
+      "type": "int",
+      "label": "Circles Seed",
+      "default": 7,
+      "min": 0,
+      "max": 9999,
+      "visible_if": {
+        "param": "circOn",
+        "equals": true
+      }
+    },
+    {
+      "id": "circColor",
+      "type": "color",
+      "label": "Circles Color",
+      "default": "#9FD1FF",
+      "visible_if": {
+        "param": "circOn",
+        "equals": true
+      }
+    },
+    {
+      "id": "circColVar",
+      "type": "float",
+      "label": "Circles Color Variance",
+      "default": 60,
+      "min": 0,
+      "max": 100,
+      "visible_if": {
+        "param": "circOn",
+        "equals": true
+      }
+    },
+    {
+      "id": "circDisp",
+      "type": "float",
+      "label": "Circles Dispersion",
+      "default": 100,
+      "min": 0,
+      "max": 400,
+      "visible_if": {
+        "param": "circOn",
+        "equals": true
+      }
+    },
+    {
+      "id": "circSoft",
+      "type": "float",
+      "label": "Circles Softness",
+      "default": 20,
+      "min": 0,
+      "max": 100,
+      "visible_if": {
+        "param": "circOn",
+        "equals": true
+      }
+    },
+    {
+      "id": "polyOn",
+      "type": "bool",
+      "label": "Polygons",
+      "default": true
+    },
+    {
+      "id": "polyBright",
+      "type": "float",
+      "label": "Polygons Brightness",
+      "default": 100,
+      "min": 0,
+      "max": 1000,
+      "visible_if": {
+        "param": "polyOn",
+        "equals": true
+      }
+    },
+    {
+      "id": "polyCount",
+      "type": "int",
+      "label": "Polygons Count",
+      "default": 6,
+      "min": 0,
+      "max": 24,
+      "visible_if": {
+        "param": "polyOn",
+        "equals": true
+      }
+    },
+    {
+      "id": "polySize",
+      "type": "float",
+      "label": "Polygons Size",
+      "default": 100,
+      "min": 0,
+      "max": 1000,
+      "visible_if": {
+        "param": "polyOn",
+        "equals": true
+      }
+    },
+    {
+      "id": "polySides",
+      "type": "int",
+      "label": "Polygons Sides",
+      "default": 6,
+      "min": 3,
+      "max": 12,
+      "visible_if": {
+        "param": "polyOn",
+        "equals": true
+      }
+    },
+    {
+      "id": "polyRot",
+      "type": "angle",
+      "label": "Polygons Rotation",
+      "default": 10,
+      "min": -360,
+      "max": 360,
+      "visible_if": {
+        "param": "polyOn",
+        "equals": true
+      }
+    },
+    {
+      "id": "polySpread",
+      "type": "float",
+      "label": "Polygons Spread",
+      "default": 100,
+      "min": 0,
+      "max": 200,
+      "visible_if": {
+        "param": "polyOn",
+        "equals": true
+      }
+    },
+    {
+      "id": "polySeed",
+      "type": "int",
+      "label": "Polygons Seed",
+      "default": 3,
+      "min": 0,
+      "max": 9999,
+      "visible_if": {
+        "param": "polyOn",
+        "equals": true
+      }
+    },
+    {
+      "id": "polyColor",
+      "type": "color",
+      "label": "Polygons Color",
+      "default": "#FFC48A",
+      "visible_if": {
+        "param": "polyOn",
+        "equals": true
+      }
+    },
+    {
+      "id": "polyDisp",
+      "type": "float",
+      "label": "Polygons Dispersion",
+      "default": 100,
+      "min": 0,
+      "max": 400,
+      "visible_if": {
+        "param": "polyOn",
+        "equals": true
+      }
+    },
+    {
+      "id": "polySoft",
+      "type": "float",
+      "label": "Polygons Softness",
+      "default": 10,
+      "min": 0,
+      "max": 100,
+      "visible_if": {
+        "param": "polyOn",
+        "equals": true
+      }
+    },
+    {
+      "id": "bandOn",
+      "type": "bool",
+      "label": "Chroma Bands",
+      "default": false
+    },
+    {
+      "id": "bandBright",
+      "type": "float",
+      "label": "Chroma Bands Brightness",
+      "default": 60,
+      "min": 0,
+      "max": 1000,
+      "visible_if": {
+        "param": "bandOn",
+        "equals": true
+      }
+    },
+    {
+      "id": "bandOffset",
+      "type": "float",
+      "label": "Chroma Bands Offset",
+      "default": 180,
+      "min": -200,
+      "max": 400,
+      "visible_if": {
+        "param": "bandOn",
+        "equals": true
+      }
+    },
+    {
+      "id": "bandSize",
+      "type": "float",
+      "label": "Chroma Bands Size",
+      "default": 100,
+      "min": 0,
+      "max": 1000,
+      "visible_if": {
+        "param": "bandOn",
+        "equals": true
+      }
+    },
+    {
+      "id": "bandThick",
+      "type": "float",
+      "label": "Chroma Bands Thickness",
+      "default": 100,
+      "min": 0,
+      "max": 1000,
+      "visible_if": {
+        "param": "bandOn",
+        "equals": true
+      }
+    },
+    {
+      "id": "mixOrig",
+      "type": "float",
+      "label": "Mix with Original",
+      "default": 0,
+      "min": 0,
+      "max": 100
+    }
+  ],
+  "presets": [
+    {
+      "id": "prime-35",
+      "name": "35mm Prime",
+      "set": {}
+    },
+    {
+      "id": "anamorphic",
+      "name": "Anamorphic Blue",
+      "set": {
+        "stripeBright": 260,
+        "stripeLen": 260,
+        "stripeThick": 60,
+        "starOn": false,
+        "polyOn": false,
+        "circColor": "#6FA8FF",
+        "flareColor": "#CFE2FF"
+      }
+    },
+    {
+      "id": "bright-sun",
+      "name": "Bright Sun",
+      "set": {
+        "hsSize": 260,
+        "discBright": 140,
+        "discSize": 220,
+        "starCount": 10,
+        "starLen": 180,
+        "spikeCount": 40,
+        "flareColor": "#FFF0D6"
+      }
+    },
+    {
+      "id": "zoom-lens",
+      "name": "Zoom Lens Ghosts",
+      "set": {
+        "circCount": 14,
+        "polyCount": 12,
+        "bandOn": true,
+        "polySides": 7,
+        "circSpread": 140
+      }
+    },
+    {
+      "id": "subtle",
+      "name": "Subtle",
+      "set": {
+        "brightness": 45,
+        "starOn": false,
+        "spikeOn": false,
+        "stripeOn": false
+      }
     }
   ],
   "passes": [
     {
       "shader": "main.frag"
     }
-  ],
-  "textures": {
-    "dirtTex": {
-      "file": "textures/lensdirt_2048.png",
-      "colorSpace": "data"
-    }
-  }
+  ]
 }

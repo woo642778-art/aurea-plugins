@@ -1,107 +1,288 @@
 {
-  "aureaPlugin": 3,
+  "aureaPlugin": 3.1,
   "id": "community.cxfx.glow",
-  "version": "2.0.0",
+  "version": "3.0.0",
   "author": "aurea-plugins (independent implementation)",
   "name": {
     "en": "CX Glow",
     "pt-BR": "CX Glow"
   },
   "description": {
-    "en": "Multi-scale photographic glow: a 9-level pyramid from 1.5 px to 512 px blended by radius with a long falloff tail, soft-knee threshold, anti-flicker extraction and aspect control. Smooth at any radius. Independent counterpart of the Boris FX Continuum filter \"BCC Glow\" for AUREA, written from scratch. Not affiliated with or endorsed by Boris FX.",
-    "pt-BR": "Multi-scale photographic glow: a 9-level pyramid from 1.5 px to 512 px blended by radius with a long falloff tail, soft-knee threshold, anti-flicker extraction and aspect control. Smooth at any radius. Equivalente independente do filtro \"BCC Glow\" do Boris FX Continuum para o AUREA, escrito do zero. Sem vinculo com a Boris FX."
+    "en": "Photographic glow from a luminance or channel matte: a 9-level pyramid from 1.5 px to 512 px with independent X/Y blur, colour correction of the glow, Add or Screen blend, glow from alpha and glow under the source. Smooth at any radius. Independent counterpart of the Boris FX Continuum filter \"BCC+ Glow\" for AUREA, written from scratch. Not affiliated with or endorsed by Boris FX.",
+    "pt-BR": "Photographic glow from a luminance or channel matte: a 9-level pyramid from 1.5 px to 512 px with independent X/Y blur, colour correction of the glow, Add or Screen blend, glow from alpha and glow under the source. Smooth at any radius. Equivalente independente do filtro \"BCC+ Glow\" do Boris FX Continuum para o AUREA, escrito do zero. Sem vinculo com a Boris FX."
   },
   "category": "CX Lights",
   "kind": "shader",
   "params": [
     {
-      "id": "glowSource",
+      "id": "view",
       "type": "enum",
-      "label": "Glow Source",
+      "label": "View",
       "options": [
-        "Luminance",
-        "Alpha",
-        "Red",
-        "Green",
-        "Blue",
-        "Max RGB"
+        "Output",
+        "Matte"
       ],
       "default": 0
     },
     {
-      "id": "threshold",
-      "type": "float",
-      "label": "Threshold",
-      "default": 0.5,
-      "min": 0,
-      "max": 1.5
+      "id": "blend",
+      "type": "enum",
+      "label": "Blend",
+      "options": [
+        "Add",
+        "Screen"
+      ],
+      "default": 0
     },
     {
-      "id": "softness",
+      "id": "brightness",
       "type": "float",
-      "label": "Threshold Softness",
-      "default": 0.35,
+      "label": "Brightness",
+      "default": 100,
       "min": 0,
-      "max": 1
-    },
-    {
-      "id": "radius",
-      "type": "float",
-      "label": "Radius",
-      "default": 50,
-      "min": 1,
       "max": 1000
     },
     {
-      "id": "intensity",
-      "type": "float",
-      "label": "Intensity",
-      "default": 1.5,
-      "min": 0,
-      "max": 10
+      "id": "blurGang",
+      "type": "bool",
+      "label": "Blur Gang",
+      "default": true
     },
     {
-      "id": "falloff",
+      "id": "blur",
       "type": "float",
-      "label": "Long Falloff",
-      "default": 0.35,
+      "label": "Blur",
+      "default": 40,
       "min": 0,
-      "max": 1
+      "max": 1000,
+      "visible_if": {
+        "param": "blurGang",
+        "equals": true
+      }
     },
     {
-      "id": "saturation",
+      "id": "blurX",
       "type": "float",
-      "label": "Saturation",
-      "default": 1.0,
+      "label": "Blur X",
+      "default": 40,
       "min": 0,
-      "max": 3
+      "max": 1000,
+      "visible_if": {
+        "param": "blurGang",
+        "equals": false
+      }
     },
     {
-      "id": "tint",
+      "id": "blurY",
+      "type": "float",
+      "label": "Blur Y",
+      "default": 40,
+      "min": 0,
+      "max": 1000,
+      "visible_if": {
+        "param": "blurGang",
+        "equals": false
+      }
+    },
+    {
+      "id": "glowColor",
       "type": "color",
-      "label": "Tint",
+      "label": "Color",
       "default": "#FFFFFF"
     },
     {
-      "id": "aspect",
-      "type": "float",
-      "label": "Aspect",
-      "default": 0.0,
-      "min": -1,
-      "max": 1
+      "id": "ccHue",
+      "type": "angle",
+      "label": "Hue",
+      "default": 0,
+      "min": -180,
+      "max": 180
     },
     {
-      "id": "applyMode",
+      "id": "ccSat",
+      "type": "float",
+      "label": "Saturation",
+      "default": 0,
+      "min": -100,
+      "max": 100
+    },
+    {
+      "id": "ccBri",
+      "type": "float",
+      "label": "Brightness",
+      "default": 0,
+      "min": -100,
+      "max": 100
+    },
+    {
+      "id": "ccCon",
+      "type": "float",
+      "label": "Contrast",
+      "default": 0,
+      "min": -100,
+      "max": 100
+    },
+    {
+      "id": "ccGam",
+      "type": "float",
+      "label": "Gamma",
+      "default": 1.0,
+      "min": 0.1,
+      "max": 5
+    },
+    {
+      "id": "ccTmp",
+      "type": "float",
+      "label": "Temperature",
+      "default": 0,
+      "min": -100,
+      "max": 100
+    },
+    {
+      "id": "ccCm",
+      "type": "float",
+      "label": "Cyan/Magenta",
+      "default": 0,
+      "min": -100,
+      "max": 100
+    },
+    {
+      "id": "ccR",
+      "type": "float",
+      "label": "Red",
+      "default": 0,
+      "min": -100,
+      "max": 100
+    },
+    {
+      "id": "ccG",
+      "type": "float",
+      "label": "Green",
+      "default": 0,
+      "min": -100,
+      "max": 100
+    },
+    {
+      "id": "ccB",
+      "type": "float",
+      "label": "Blue",
+      "default": 0,
+      "min": -100,
+      "max": 100
+    },
+    {
+      "id": "matteChannel",
       "type": "enum",
-      "label": "Apply Mode",
+      "label": "Matte Channel",
       "options": [
-        "Add",
-        "Screen",
-        "Lighten",
-        "Normal",
-        "Effect Only"
+        "Luma",
+        "Red",
+        "Green",
+        "Blue",
+        "Alpha"
       ],
       "default": 0
+    },
+    {
+      "id": "mattePos",
+      "type": "float",
+      "label": "Position",
+      "default": 55,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "matteRange",
+      "type": "float",
+      "label": "Range",
+      "default": 50,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "matteBlur",
+      "type": "float",
+      "label": "Matte Blur",
+      "default": 0,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "glowFromAlpha",
+      "type": "bool",
+      "label": "Glow From Alpha",
+      "default": false
+    },
+    {
+      "id": "glowUnderSource",
+      "type": "bool",
+      "label": "Glow Under Source",
+      "default": false
+    },
+    {
+      "id": "mixOrig",
+      "type": "float",
+      "label": "Mix with Original",
+      "default": 0,
+      "min": 0,
+      "max": 100
+    }
+  ],
+  "presets": [
+    {
+      "id": "soft-bloom",
+      "name": "Soft Bloom",
+      "set": {
+        "blur": 90,
+        "brightness": 90,
+        "mattePos": 50,
+        "matteRange": 70
+      }
+    },
+    {
+      "id": "hot-highlights",
+      "name": "Hot Highlights",
+      "set": {
+        "blur": 25,
+        "brightness": 220,
+        "mattePos": 78,
+        "matteRange": 20
+      }
+    },
+    {
+      "id": "dream",
+      "name": "Dream",
+      "set": {
+        "blur": 220,
+        "brightness": 70,
+        "mattePos": 30,
+        "matteRange": 80,
+        "ccSat": -25,
+        "blend": 1
+      }
+    },
+    {
+      "id": "neon-alpha",
+      "name": "Neon From Alpha",
+      "set": {
+        "glowFromAlpha": true,
+        "glowColor": "#2EC8FF",
+        "blur": 30,
+        "brightness": 300,
+        "glowUnderSource": true
+      }
+    },
+    {
+      "id": "anamorphic",
+      "name": "Wide Anamorphic",
+      "set": {
+        "blurGang": false,
+        "blurX": 260,
+        "blurY": 18,
+        "brightness": 160,
+        "glowColor": "#9CC8FF",
+        "mattePos": 70
+      }
     }
   ],
   "passes": [

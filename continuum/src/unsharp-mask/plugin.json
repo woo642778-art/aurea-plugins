@@ -1,29 +1,29 @@
 {
-  "aureaPlugin": 3,
+  "aureaPlugin": 3.1,
   "id": "community.cxfx.unsharp-mask",
-  "version": "2.0.0",
+  "version": "3.0.0",
   "author": "aurea-plugins (independent implementation)",
   "name": {
     "en": "CX Unsharp Mask",
     "pt-BR": "CX Unsharp Mask"
   },
   "description": {
-    "en": "Unsharp mask with an exact gaussian of any radius, amount, threshold (no halo on flat areas) and luminance-only or RGB sharpening, computed on straight colour. Independent counterpart of the Boris FX Continuum filter \"BCC Unsharp Mask\" for AUREA, written from scratch. Not affiliated with or endorsed by Boris FX.",
-    "pt-BR": "Unsharp mask with an exact gaussian of any radius, amount, threshold (no halo on flat areas) and luminance-only or RGB sharpening, computed on straight colour. Equivalente independente do filtro \"BCC Unsharp Mask\" do Boris FX Continuum para o AUREA, escrito do zero. Sem vinculo com a Boris FX."
+    "en": "Unsharp mask on straight colour with an exact gaussian of any radius, threshold, luminance or RGB sharpening, halo limit (result kept within the local min / max), separate highlight and shadow amounts, apply modes and mix with original. Independent counterpart of the Boris FX Continuum filter \"BCC Unsharp Mask\" for AUREA, written from scratch. Not affiliated with or endorsed by Boris FX.",
+    "pt-BR": "Unsharp mask on straight colour with an exact gaussian of any radius, threshold, luminance or RGB sharpening, halo limit (result kept within the local min / max), separate highlight and shadow amounts, apply modes and mix with original. Equivalente independente do filtro \"BCC Unsharp Mask\" do Boris FX Continuum para o AUREA, escrito do zero. Sem vinculo com a Boris FX."
   },
   "category": "CX Blurs",
   "kind": "shader",
   "params": [
     {
-      "id": "amount",
+      "id": "usmAmount",
       "type": "float",
       "label": "Amount",
-      "default": 0.6,
+      "default": 80,
       "min": 0,
-      "max": 10
+      "max": 1000
     },
     {
-      "id": "radius",
+      "id": "usmRadius",
       "type": "float",
       "label": "Radius",
       "default": 1.5,
@@ -31,22 +31,128 @@
       "max": 200
     },
     {
-      "id": "threshold",
+      "id": "usmThr",
       "type": "float",
       "label": "Threshold",
-      "default": 0.0,
+      "default": 0,
       "min": 0,
-      "max": 0.5
+      "max": 100
     },
     {
-      "id": "sharpenChannel",
+      "id": "usmChannel",
       "type": "enum",
-      "label": "Channel",
+      "label": "Sharpen Channel",
       "options": [
         "Luminance",
         "RGB"
       ],
       "default": 0
+    },
+    {
+      "id": "haloLimit",
+      "type": "float",
+      "label": "Halo Limit",
+      "default": 100,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "highlightAmt",
+      "type": "float",
+      "label": "Highlight Amount",
+      "default": 100,
+      "min": 0,
+      "max": 200
+    },
+    {
+      "id": "shadowAmt",
+      "type": "float",
+      "label": "Shadow Amount",
+      "default": 100,
+      "min": 0,
+      "max": 200
+    },
+    {
+      "id": "applyMode",
+      "type": "enum",
+      "label": "Apply Mode",
+      "options": [
+        "Normal",
+        "Lighten",
+        "Darken",
+        "Multiply",
+        "Screen",
+        "Difference",
+        "Lighter",
+        "Darker",
+        "Scale Multiply",
+        "Scale Screen",
+        "Difference X 2",
+        "Difference X 4",
+        "Add",
+        "Subtract",
+        "Overlay",
+        "Soft Light",
+        "Hard Light",
+        "Hue",
+        "Saturation",
+        "Color",
+        "Luminosity",
+        "Transparency",
+        "Opacity",
+        "Boost Expo 1",
+        "Boost Expo 2",
+        "Boost Eq Power +",
+        "Boost Eq Power -",
+        "Boost Bias",
+        "50-50 Mix",
+        "Behind",
+        "In Front",
+        "None"
+      ],
+      "default": 0
+    },
+    {
+      "id": "applyMix",
+      "type": "float",
+      "label": "Apply Mix",
+      "default": 100,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "mixOrig",
+      "type": "float",
+      "label": "Mix with Original",
+      "default": 0,
+      "min": 0,
+      "max": 100
+    }
+  ],
+  "presets": [
+    {
+      "id": "crisp",
+      "name": "Crisp",
+      "set": {
+        "usmAmount": 120,
+        "usmRadius": 1.0
+      }
+    },
+    {
+      "id": "local-contrast",
+      "name": "Local Contrast",
+      "set": {
+        "usmAmount": 30,
+        "usmRadius": 40
+      }
+    },
+    {
+      "id": "no-halo",
+      "name": "No Halo",
+      "set": {
+        "usmAmount": 200,
+        "haloLimit": 15
+      }
     }
   ],
   "passes": [

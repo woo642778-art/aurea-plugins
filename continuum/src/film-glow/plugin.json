@@ -1,91 +1,387 @@
 {
-  "aureaPlugin": 3,
+  "aureaPlugin": 3.1,
   "id": "community.cxfx.film-glow",
-  "version": "2.0.0",
+  "version": "3.0.0",
   "author": "aurea-plugins (independent implementation)",
   "name": {
     "en": "CX Film Glow",
     "pt-BR": "CX Film Glow"
   },
   "description": {
-    "en": "Film diffusion glow: the 9-level multi-scale pyramid (1.5 px to 512 px) on soft-knee highlights, a wide red-orange halation term, screen/add/lighten blending, then print contrast and saturation. Smooth at any radius, no banding (blue-noise dither). Independent counterpart of the Boris FX Continuum filter \"BCC Film Glow\" for AUREA, written from scratch. Not affiliated with or endorsed by Boris FX.",
-    "pt-BR": "Film diffusion glow: the 9-level multi-scale pyramid (1.5 px to 512 px) on soft-knee highlights, a wide red-orange halation term, screen/add/lighten blending, then print contrast and saturation. Smooth at any radius, no banding (blue-noise dither). Equivalente independente do filtro \"BCC Film Glow\" do Boris FX Continuum para o AUREA, escrito do zero. Sem vinculo com a Boris FX."
+    "en": "Film diffusion glow on a 9-level pyramid (1.5 px to 512 px): per-channel threshold colour, matte layer with six matte types, X/Y width, glow desaturation, box or triangle falloff, independent red / green / blue glow scales, glow from alpha (blend or add) with alpha boost, glow under / over the source, source opacity, 32 apply modes and threshold views. Avoid Clipping lets the glow pass the layer edge. Independent counterpart of the Boris FX Continuum filter \"BCC Film Glow\" for AUREA, written from scratch. Not affiliated with or endorsed by Boris FX.",
+    "pt-BR": "Film diffusion glow on a 9-level pyramid (1.5 px to 512 px): per-channel threshold colour, matte layer with six matte types, X/Y width, glow desaturation, box or triangle falloff, independent red / green / blue glow scales, glow from alpha (blend or add) with alpha boost, glow under / over the source, source opacity, 32 apply modes and threshold views. Avoid Clipping lets the glow pass the layer edge. Equivalente independente do filtro \"BCC Film Glow\" do Boris FX Continuum para o AUREA, escrito do zero. Sem vinculo com a Boris FX."
   },
   "category": "CX Film Style",
   "kind": "shader",
   "params": [
     {
-      "id": "threshold",
-      "type": "float",
-      "label": "Threshold",
-      "default": 0.6,
-      "min": 0,
-      "max": 1.5
+      "id": "avoidClip",
+      "type": "bool",
+      "label": "Avoid Clipping",
+      "default": true
     },
     {
-      "id": "softness",
+      "id": "view",
+      "type": "enum",
+      "label": "View",
+      "options": [
+        "Output",
+        "Glow",
+        "Threshold",
+        "Threshold w Boost + Desat"
+      ],
+      "default": 0
+    },
+    {
+      "id": "glowInt",
       "type": "float",
-      "label": "Threshold Softness",
-      "default": 0.4,
+      "label": "Glow Intensity",
+      "default": 100,
       "min": 0,
-      "max": 1
+      "max": 1000
+    },
+    {
+      "id": "glowColor",
+      "type": "color",
+      "label": "Glow Color",
+      "default": "#FFFFFF"
     },
     {
       "id": "glowRadius",
       "type": "float",
       "label": "Glow Radius",
       "default": 40,
-      "min": 1,
+      "min": 0,
       "max": 1000
     },
     {
-      "id": "glowAmount",
+      "id": "xWidth",
       "type": "float",
-      "label": "Glow Amount",
-      "default": 0.8,
-      "min": 0,
-      "max": 8
+      "label": "X Width",
+      "default": 100,
+      "min": 1,
+      "max": 400
     },
     {
-      "id": "glowTint",
+      "id": "yWidth",
+      "type": "float",
+      "label": "Y Width",
+      "default": 100,
+      "min": 1,
+      "max": 400
+    },
+    {
+      "id": "glowDesat",
+      "type": "float",
+      "label": "Glow Desaturation",
+      "default": 0,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "glowThr",
+      "type": "float",
+      "label": "Glow Threshold",
+      "default": 55,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "thrColor",
       "type": "color",
-      "label": "Glow Tint",
-      "default": "#FFE6CC"
+      "label": "Threshold Color",
+      "default": "#000000"
     },
     {
-      "id": "halation",
+      "id": "matteLayer",
+      "type": "layerImage",
+      "label": "Matte Layer"
+    },
+    {
+      "id": "matteType",
+      "type": "enum",
+      "label": "Matte Type",
+      "options": [
+        "Color",
+        "Color Inverted",
+        "Luma",
+        "Luma Inverted",
+        "Alpha",
+        "Alpha Inverted"
+      ],
+      "default": 2
+    },
+    {
+      "id": "blurType",
+      "type": "enum",
+      "label": "Blur Type",
+      "options": [
+        "Box",
+        "Triangle"
+      ],
+      "default": 1
+    },
+    {
+      "id": "triIter",
       "type": "float",
-      "label": "Halation",
-      "default": 0.3,
+      "label": "Triangle Blur Iterations",
+      "default": 2,
+      "min": 1,
+      "max": 8,
+      "visible_if": {
+        "param": "blurType",
+        "equals": 1
+      }
+    },
+    {
+      "id": "rgbIndep",
+      "type": "bool",
+      "label": "RGB Independent Glows",
+      "default": false
+    },
+    {
+      "id": "redScale",
+      "type": "float",
+      "label": "Red Scale",
+      "default": 100,
       "min": 0,
-      "max": 4
+      "max": 400,
+      "visible_if": {
+        "param": "rgbIndep",
+        "equals": true
+      }
+    },
+    {
+      "id": "redSX",
+      "type": "float",
+      "label": "Red X",
+      "default": 100,
+      "min": 0,
+      "max": 400,
+      "visible_if": {
+        "param": "rgbIndep",
+        "equals": true
+      }
+    },
+    {
+      "id": "redSY",
+      "type": "float",
+      "label": "Red Y",
+      "default": 100,
+      "min": 0,
+      "max": 400,
+      "visible_if": {
+        "param": "rgbIndep",
+        "equals": true
+      }
+    },
+    {
+      "id": "greenScale",
+      "type": "float",
+      "label": "Green Scale",
+      "default": 100,
+      "min": 0,
+      "max": 400,
+      "visible_if": {
+        "param": "rgbIndep",
+        "equals": true
+      }
+    },
+    {
+      "id": "greenSX",
+      "type": "float",
+      "label": "Green X",
+      "default": 100,
+      "min": 0,
+      "max": 400,
+      "visible_if": {
+        "param": "rgbIndep",
+        "equals": true
+      }
+    },
+    {
+      "id": "greenSY",
+      "type": "float",
+      "label": "Green Y",
+      "default": 100,
+      "min": 0,
+      "max": 400,
+      "visible_if": {
+        "param": "rgbIndep",
+        "equals": true
+      }
+    },
+    {
+      "id": "blueScale",
+      "type": "float",
+      "label": "Blue Scale",
+      "default": 100,
+      "min": 0,
+      "max": 400,
+      "visible_if": {
+        "param": "rgbIndep",
+        "equals": true
+      }
+    },
+    {
+      "id": "blueSX",
+      "type": "float",
+      "label": "Blue X",
+      "default": 100,
+      "min": 0,
+      "max": 400,
+      "visible_if": {
+        "param": "rgbIndep",
+        "equals": true
+      }
+    },
+    {
+      "id": "blueSY",
+      "type": "float",
+      "label": "Blue Y",
+      "default": 100,
+      "min": 0,
+      "max": 400,
+      "visible_if": {
+        "param": "rgbIndep",
+        "equals": true
+      }
+    },
+    {
+      "id": "glowFromAlpha",
+      "type": "float",
+      "label": "Glow From Alpha",
+      "default": 0,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "glowAlphaMode",
+      "type": "enum",
+      "label": "Glow Alpha Mode",
+      "options": [
+        "Blend",
+        "Add"
+      ],
+      "default": 0
+    },
+    {
+      "id": "glowBoostAlpha",
+      "type": "float",
+      "label": "Glow Boost Alpha",
+      "default": 0,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "glowUnder",
+      "type": "float",
+      "label": "Glow Under Source",
+      "default": 100,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "sourceOpacity",
+      "type": "float",
+      "label": "Source Opacity",
+      "default": 100,
+      "min": 0,
+      "max": 100
     },
     {
       "id": "applyMode",
       "type": "enum",
       "label": "Apply Mode",
       "options": [
+        "Normal",
+        "Lighten",
+        "Darken",
+        "Multiply",
         "Screen",
+        "Difference",
+        "Lighter",
+        "Darker",
+        "Scale Multiply",
+        "Scale Screen",
+        "Difference X 2",
+        "Difference X 4",
         "Add",
-        "Lighten"
+        "Subtract",
+        "Overlay",
+        "Soft Light",
+        "Hard Light",
+        "Hue",
+        "Saturation",
+        "Color",
+        "Luminosity",
+        "Transparency",
+        "Opacity",
+        "Boost Expo 1",
+        "Boost Expo 2",
+        "Boost Eq Power +",
+        "Boost Eq Power -",
+        "Boost Bias",
+        "50-50 Mix",
+        "Behind",
+        "In Front",
+        "None"
       ],
-      "default": 0
+      "default": 4
     },
     {
-      "id": "contrast",
+      "id": "applyMix",
       "type": "float",
-      "label": "Contrast",
-      "default": 0.0,
-      "min": -1,
-      "max": 1
-    },
-    {
-      "id": "saturation",
-      "type": "float",
-      "label": "Saturation",
-      "default": 1.0,
+      "label": "Apply Mix",
+      "default": 100,
       "min": 0,
-      "max": 2
+      "max": 100
+    },
+    {
+      "id": "mixOrig",
+      "type": "float",
+      "label": "Mix with Original",
+      "default": 0,
+      "min": 0,
+      "max": 100
+    }
+  ],
+  "presets": [
+    {
+      "id": "promist",
+      "name": "Soft Diffusion",
+      "set": {
+        "glowRadius": 60,
+        "glowThr": 35,
+        "glowInt": 70
+      }
+    },
+    {
+      "id": "halation",
+      "name": "Warm Halation",
+      "set": {
+        "glowColor": "#FFB07A",
+        "glowRadius": 90,
+        "glowThr": 65,
+        "glowInt": 140
+      }
+    },
+    {
+      "id": "cold",
+      "name": "Cold Glow",
+      "set": {
+        "glowDesat": 70,
+        "glowColor": "#BFD9FF"
+      }
+    },
+    {
+      "id": "chromatic",
+      "name": "Chromatic Spread",
+      "set": {
+        "rgbIndep": true,
+        "redScale": 160,
+        "blueScale": 70
+      }
     }
   ],
   "passes": [

@@ -1,39 +1,107 @@
 {
-  "aureaPlugin": 3,
+  "aureaPlugin": 3.1,
   "id": "community.cxfx.pixel-dissolve",
-  "version": "2.0.0",
+  "version": "3.0.0",
   "author": "aurea-plugins (independent implementation)",
   "name": {
     "en": "CX Pixel Dissolve",
     "pt-BR": "CX Pixel Dissolve"
   },
   "description": {
-    "en": "Blocks switch from A to B in random, left-to-right, radial or diagonal order (with a random spread), hard or softly fading per block; block size in layer px. Independent counterpart of the Boris FX Continuum filter \"BCC Pixel Dissolve\" for AUREA, written from scratch. Not affiliated with or endorsed by Boris FX.",
-    "pt-BR": "Blocks switch from A to B in random, left-to-right, radial or diagonal order (with a random spread), hard or softly fading per block; block size in layer px. Equivalente independente do filtro \"BCC Pixel Dissolve\" do Boris FX Continuum para o AUREA, escrito do zero. Sem vinculo com a Boris FX."
+    "en": "Blocks switch from A to B in random, directional, radial, diagonal or luma order with a random spread, block size and aspect, hard or soft per-block fades, a colour flash and edge darkening while each block switches, and a seed. Independent counterpart of the Boris FX Continuum filter \"BCC Pixel Dissolve\" for AUREA, written from scratch. Not affiliated with or endorsed by Boris FX.",
+    "pt-BR": "Blocks switch from A to B in random, directional, radial, diagonal or luma order with a random spread, block size and aspect, hard or soft per-block fades, a colour flash and edge darkening while each block switches, and a seed. Equivalente independente do filtro \"BCC Pixel Dissolve\" do Boris FX Continuum para o AUREA, escrito do zero. Sem vinculo com a Boris FX."
   },
   "category": "CX Transitions",
   "kind": "shader",
   "params": [
     {
+      "id": "animMode",
+      "type": "enum",
+      "label": "Animation",
+      "options": [
+        "Auto",
+        "Manual"
+      ],
+      "default": 1
+    },
+    {
+      "id": "destination",
+      "type": "layerImage",
+      "label": "Layer to Reveal"
+    },
+    {
+      "id": "autoStart",
+      "type": "float",
+      "label": "Auto Start (s)",
+      "default": 0,
+      "min": 0,
+      "max": 3600,
+      "visible_if": {
+        "param": "animMode",
+        "equals": 0
+      }
+    },
+    {
+      "id": "autoDur",
+      "type": "float",
+      "label": "Auto Duration (s)",
+      "default": 1,
+      "min": 0.05,
+      "max": 600,
+      "visible_if": {
+        "param": "animMode",
+        "equals": 0
+      }
+    },
+    {
       "id": "completion",
       "type": "float",
-      "label": "Transition Completion",
+      "label": "Percent Done",
+      "default": 0,
+      "min": 0,
+      "max": 100,
+      "visible_if": {
+        "param": "animMode",
+        "equals": 1
+      }
+    },
+    {
+      "id": "reverseT",
+      "type": "bool",
+      "label": "Reverse",
+      "default": false
+    },
+    {
+      "id": "easeIn",
+      "type": "float",
+      "label": "Ease In",
       "default": 0,
       "min": 0,
       "max": 100
     },
     {
-      "id": "destination",
-      "type": "layerImage",
-      "label": "Destination Layer"
+      "id": "easeOut",
+      "type": "float",
+      "label": "Ease Out",
+      "default": 0,
+      "min": 0,
+      "max": 100
     },
     {
       "id": "blockSize",
       "type": "float",
-      "label": "Block Size (px)",
+      "label": "Block Size",
       "default": 12,
       "min": 1,
       "max": 800
+    },
+    {
+      "id": "blockAspect",
+      "type": "float",
+      "label": "Block Aspect",
+      "default": 0,
+      "min": -200,
+      "max": 200
     },
     {
       "id": "pattern",
@@ -42,26 +110,86 @@
       "options": [
         "Random",
         "Left to Right",
+        "Right to Left",
+        "Top to Bottom",
         "Radial",
-        "Diagonal"
+        "Diagonal",
+        "Luma"
       ],
       "default": 0
+    },
+    {
+      "id": "randomSpread",
+      "type": "float",
+      "label": "Random Spread",
+      "default": 15,
+      "min": 0,
+      "max": 100
     },
     {
       "id": "softness",
       "type": "float",
       "label": "Softness",
-      "default": 0.05,
+      "default": 5,
       "min": 0,
-      "max": 1
+      "max": 100
+    },
+    {
+      "id": "flashColor",
+      "type": "color",
+      "label": "Flash Color",
+      "default": "#FFFFFF"
+    },
+    {
+      "id": "flashAmt",
+      "type": "float",
+      "label": "Flash Amount",
+      "default": 0,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "blockBorder",
+      "type": "float",
+      "label": "Block Border",
+      "default": 0,
+      "min": 0,
+      "max": 100
     },
     {
       "id": "randomSeed",
-      "type": "float",
+      "type": "int",
       "label": "Random Seed",
       "default": 0,
       "min": 0,
-      "max": 1000
+      "max": 9999
+    }
+  ],
+  "presets": [
+    {
+      "id": "digital",
+      "name": "Digital Dissolve",
+      "set": {
+        "blockSize": 6
+      }
+    },
+    {
+      "id": "mosaic-sweep",
+      "name": "Mosaic Sweep",
+      "set": {
+        "pattern": 1,
+        "blockSize": 40,
+        "softness": 20
+      }
+    },
+    {
+      "id": "luma",
+      "name": "Luma Blocks",
+      "set": {
+        "pattern": 6,
+        "blockSize": 16,
+        "flashAmt": 40
+      }
     }
   ],
   "passes": [

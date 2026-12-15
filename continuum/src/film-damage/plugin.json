@@ -1,179 +1,628 @@
 {
-  "aureaPlugin": 3,
+  "aureaPlugin": 3.1,
   "id": "community.cxfx.film-damage",
-  "version": "2.0.0",
+  "version": "3.0.0",
   "author": "aurea-plugins (independent implementation)",
   "name": {
     "en": "CX Film Damage",
     "pt-BR": "CX Film Damage"
   },
   "description": {
-    "en": "Aged film print: plate-based dust (dark, light or mixed), hairs that stay in the gate, analytic scratches that persist, drift and break up, fine scratches, stains, flicker, gate weave and jitter, faded dyes, sepia, real grain plates and a projector vignette. Animated per frame; Speed 0 holds it. Independent counterpart of the Boris FX Continuum filter \"BCC Film Damage\" for AUREA, written from scratch. Not affiliated with or endorsed by Boris FX.",
-    "pt-BR": "Aged film print: plate-based dust (dark, light or mixed), hairs that stay in the gate, analytic scratches that persist, drift and break up, fine scratches, stains, flicker, gate weave and jitter, faded dyes, sepia, real grain plates and a projector vignette. Animated per frame; Speed 0 holds it. Equivalente independente do filtro \"BCC Film Damage\" do Boris FX Continuum para o AUREA, escrito do zero. Sem vinculo com a Boris FX."
+    "en": "Aged film print in groups like the original: colour (brightness, contrast, saturation, tint), flicker with brightness clamp, shake with four edge types, per-channel grain from real plates, dirt specks with radius range, complexity, gradient and black / white colours, hairs that stay in the gate, and analytic scratches with random lifetimes, widths and opacities. Every group can be switched off. Independent counterpart of the Boris FX Continuum filter \"BCC Film Damage\" for AUREA, written from scratch. Not affiliated with or endorsed by Boris FX.",
+    "pt-BR": "Aged film print in groups like the original: colour (brightness, contrast, saturation, tint), flicker with brightness clamp, shake with four edge types, per-channel grain from real plates, dirt specks with radius range, complexity, gradient and black / white colours, hairs that stay in the gate, and analytic scratches with random lifetimes, widths and opacities. Every group can be switched off. Equivalente independente do filtro \"BCC Film Damage\" do Boris FX Continuum para o AUREA, escrito do zero. Sem vinculo com a Boris FX."
   },
   "category": "CX Film Style",
   "kind": "shader",
   "params": [
     {
-      "id": "dustAmount",
-      "type": "float",
-      "label": "Dust",
-      "default": 0.5,
-      "min": 0,
-      "max": 1
+      "id": "colorOn",
+      "type": "bool",
+      "label": "Color On",
+      "default": true
     },
     {
-      "id": "dustSize",
+      "id": "brightness",
       "type": "float",
-      "label": "Dust Size",
+      "label": "Brightness",
+      "default": 0,
+      "min": -100,
+      "max": 100,
+      "visible_if": {
+        "param": "colorOn",
+        "equals": true
+      }
+    },
+    {
+      "id": "contrast",
+      "type": "float",
+      "label": "Contrast",
+      "default": 10,
+      "min": -100,
+      "max": 100,
+      "visible_if": {
+        "param": "colorOn",
+        "equals": true
+      }
+    },
+    {
+      "id": "saturation",
+      "type": "float",
+      "label": "Saturation",
+      "default": -30,
+      "min": -100,
+      "max": 100,
+      "visible_if": {
+        "param": "colorOn",
+        "equals": true
+      }
+    },
+    {
+      "id": "tintColor",
+      "type": "color",
+      "label": "Tint Color",
+      "default": "#E9C89B",
+      "visible_if": {
+        "param": "colorOn",
+        "equals": true
+      }
+    },
+    {
+      "id": "tintAmount",
+      "type": "float",
+      "label": "Tint Amount",
+      "default": 30,
+      "min": 0,
+      "max": 100,
+      "visible_if": {
+        "param": "colorOn",
+        "equals": true
+      }
+    },
+    {
+      "id": "flickerOn",
+      "type": "bool",
+      "label": "Flicker On",
+      "default": true
+    },
+    {
+      "id": "flickerAmount",
+      "type": "float",
+      "label": "Flicker Amount",
+      "default": 25,
+      "min": 0,
+      "max": 100,
+      "visible_if": {
+        "param": "flickerOn",
+        "equals": true
+      }
+    },
+    {
+      "id": "flickerSpeed",
+      "type": "float",
+      "label": "Flicker Speed",
+      "default": 1,
+      "min": 0,
+      "max": 10,
+      "visible_if": {
+        "param": "flickerOn",
+        "equals": true
+      }
+    },
+    {
+      "id": "brightClamp",
+      "type": "bool",
+      "label": "Brightness Clamp",
+      "default": true,
+      "visible_if": {
+        "param": "flickerOn",
+        "equals": true
+      }
+    },
+    {
+      "id": "shakeOn",
+      "type": "bool",
+      "label": "Shake On",
+      "default": true
+    },
+    {
+      "id": "shakeX",
+      "type": "float",
+      "label": "Shake X",
+      "default": 1.0,
+      "min": 0,
+      "max": 100,
+      "visible_if": {
+        "param": "shakeOn",
+        "equals": true
+      }
+    },
+    {
+      "id": "shakeY",
+      "type": "float",
+      "label": "Shake Y",
+      "default": 1.5,
+      "min": 0,
+      "max": 100,
+      "visible_if": {
+        "param": "shakeOn",
+        "equals": true
+      }
+    },
+    {
+      "id": "shakeSpeed",
+      "type": "float",
+      "label": "Shake Speed",
+      "default": 1,
+      "min": 0,
+      "max": 10,
+      "visible_if": {
+        "param": "shakeOn",
+        "equals": true
+      }
+    },
+    {
+      "id": "edgeType",
+      "type": "enum",
+      "label": "Edge Type",
+      "options": [
+        "Mirror",
+        "Black",
+        "Transparent",
+        "Smear"
+      ],
+      "default": 0,
+      "visible_if": {
+        "param": "shakeOn",
+        "equals": true
+      }
+    },
+    {
+      "id": "posClamp",
+      "type": "bool",
+      "label": "Position Clamp",
+      "default": false,
+      "visible_if": {
+        "param": "shakeOn",
+        "equals": true
+      }
+    },
+    {
+      "id": "grainOn",
+      "type": "bool",
+      "label": "Grain On",
+      "default": true
+    },
+    {
+      "id": "mono",
+      "type": "bool",
+      "label": "Monochromatic",
+      "default": false,
+      "visible_if": {
+        "param": "grainOn",
+        "equals": true
+      }
+    },
+    {
+      "id": "redAmt",
+      "type": "float",
+      "label": "Red Amount",
+      "default": 30,
+      "min": 0,
+      "max": 100,
+      "visible_if": {
+        "param": "grainOn",
+        "equals": true
+      }
+    },
+    {
+      "id": "greenAmt",
+      "type": "float",
+      "label": "Green Amount",
+      "default": 30,
+      "min": 0,
+      "max": 100,
+      "visible_if": {
+        "param": "grainOn",
+        "equals": true
+      }
+    },
+    {
+      "id": "blueAmt",
+      "type": "float",
+      "label": "Blue Amount",
+      "default": 40,
+      "min": 0,
+      "max": 100,
+      "visible_if": {
+        "param": "grainOn",
+        "equals": true
+      }
+    },
+    {
+      "id": "redSize",
+      "type": "float",
+      "label": "Red Grain Size",
+      "default": 1.0,
+      "min": 0.3,
+      "max": 8,
+      "visible_if": {
+        "param": "grainOn",
+        "equals": true
+      }
+    },
+    {
+      "id": "greenSize",
+      "type": "float",
+      "label": "Green Grain Size",
+      "default": 1.0,
+      "min": 0.3,
+      "max": 8,
+      "visible_if": {
+        "param": "grainOn",
+        "equals": true
+      }
+    },
+    {
+      "id": "blueSize",
+      "type": "float",
+      "label": "Blue Grain Size",
+      "default": 1.3,
+      "min": 0.3,
+      "max": 8,
+      "visible_if": {
+        "param": "grainOn",
+        "equals": true
+      }
+    },
+    {
+      "id": "dirtOn",
+      "type": "bool",
+      "label": "Dirt On",
+      "default": true
+    },
+    {
+      "id": "dirtDensity",
+      "type": "float",
+      "label": "Dirt Density",
+      "default": 40,
+      "min": 0,
+      "max": 100,
+      "visible_if": {
+        "param": "dirtOn",
+        "equals": true
+      }
+    },
+    {
+      "id": "dirtSeed",
+      "type": "int",
+      "label": "Dirt Random Seed",
+      "default": 1,
+      "min": 0,
+      "max": 9999,
+      "visible_if": {
+        "param": "dirtOn",
+        "equals": true
+      }
+    },
+    {
+      "id": "minDirtR",
+      "type": "float",
+      "label": "Min Dirt Radius",
+      "default": 1.0,
+      "min": 0,
+      "max": 50,
+      "visible_if": {
+        "param": "dirtOn",
+        "equals": true
+      }
+    },
+    {
+      "id": "maxDirtR",
+      "type": "float",
+      "label": "Max Dirt Radius",
+      "default": 6,
+      "min": 0,
+      "max": 100,
+      "visible_if": {
+        "param": "dirtOn",
+        "equals": true
+      }
+    },
+    {
+      "id": "dirtComplexity",
+      "type": "float",
+      "label": "Dirt Complexity",
+      "default": 50,
+      "min": 0,
+      "max": 100,
+      "visible_if": {
+        "param": "dirtOn",
+        "equals": true
+      }
+    },
+    {
+      "id": "dirtGradient",
+      "type": "float",
+      "label": "Dirt Gradient",
+      "default": 30,
+      "min": 0,
+      "max": 100,
+      "visible_if": {
+        "param": "dirtOn",
+        "equals": true
+      }
+    },
+    {
+      "id": "dirtOpacity",
+      "type": "float",
+      "label": "Dirt Opacity",
+      "default": 85,
+      "min": 0,
+      "max": 100,
+      "visible_if": {
+        "param": "dirtOn",
+        "equals": true
+      }
+    },
+    {
+      "id": "dirtBlack",
+      "type": "color",
+      "label": "Dirt Black Color",
+      "default": "#0B0A09",
+      "visible_if": {
+        "param": "dirtOn",
+        "equals": true
+      }
+    },
+    {
+      "id": "dirtWhite",
+      "type": "color",
+      "label": "Dirt White Color",
+      "default": "#F4F1E8",
+      "visible_if": {
+        "param": "dirtOn",
+        "equals": true
+      }
+    },
+    {
+      "id": "hairOn",
+      "type": "bool",
+      "label": "Hair On",
+      "default": true
+    },
+    {
+      "id": "hairDensity",
+      "type": "float",
+      "label": "Hair Density",
+      "default": 30,
+      "min": 0,
+      "max": 100,
+      "visible_if": {
+        "param": "hairOn",
+        "equals": true
+      }
+    },
+    {
+      "id": "hairSeed",
+      "type": "int",
+      "label": "Hair Random Seed",
+      "default": 2,
+      "min": 0,
+      "max": 9999,
+      "visible_if": {
+        "param": "hairOn",
+        "equals": true
+      }
+    },
+    {
+      "id": "hairThick",
+      "type": "float",
+      "label": "Hair Thickness",
       "default": 1.0,
       "min": 0.25,
-      "max": 4
+      "max": 5,
+      "visible_if": {
+        "param": "hairOn",
+        "equals": true
+      }
     },
     {
-      "id": "dustTone",
-      "type": "enum",
-      "label": "Dust Tone",
-      "options": [
-        "Dark",
-        "Light",
-        "Mixed"
-      ],
-      "default": 2
-    },
-    {
-      "id": "hairAmount",
+      "id": "hairLength",
       "type": "float",
-      "label": "Hair",
-      "default": 0.35,
-      "min": 0,
-      "max": 1
+      "label": "Hair Length",
+      "default": 60,
+      "min": 5,
+      "max": 600,
+      "visible_if": {
+        "param": "hairOn",
+        "equals": true
+      }
     },
     {
-      "id": "scratchAmount",
+      "id": "hairWidth",
       "type": "float",
-      "label": "Scratches",
-      "default": 0.5,
+      "label": "Hair Width",
+      "default": 15,
       "min": 0,
-      "max": 1
+      "max": 100,
+      "visible_if": {
+        "param": "hairOn",
+        "equals": true
+      }
+    },
+    {
+      "id": "hairOpacity",
+      "type": "float",
+      "label": "Hair Opacity",
+      "default": 85,
+      "min": 0,
+      "max": 100,
+      "visible_if": {
+        "param": "hairOn",
+        "equals": true
+      }
+    },
+    {
+      "id": "scratchOn",
+      "type": "bool",
+      "label": "Scratches On",
+      "default": true
+    },
+    {
+      "id": "scratchDensity",
+      "type": "float",
+      "label": "Scratch Density",
+      "default": 20,
+      "min": 0,
+      "max": 100,
+      "visible_if": {
+        "param": "scratchOn",
+        "equals": true
+      }
+    },
+    {
+      "id": "minLife",
+      "type": "float",
+      "label": "Min Lifetime",
+      "default": 8,
+      "min": 1,
+      "max": 300,
+      "visible_if": {
+        "param": "scratchOn",
+        "equals": true
+      }
+    },
+    {
+      "id": "maxLife",
+      "type": "float",
+      "label": "Max Lifetime",
+      "default": 40,
+      "min": 1,
+      "max": 600,
+      "visible_if": {
+        "param": "scratchOn",
+        "equals": true
+      }
+    },
+    {
+      "id": "scratchSeed",
+      "type": "int",
+      "label": "Scratch Random Seed",
+      "default": 3,
+      "min": 0,
+      "max": 9999,
+      "visible_if": {
+        "param": "scratchOn",
+        "equals": true
+      }
     },
     {
       "id": "scratchWidth",
       "type": "float",
-      "label": "Scratch Width (px)",
+      "label": "Scratch Width",
       "default": 1.5,
       "min": 0.25,
-      "max": 12
+      "max": 20,
+      "visible_if": {
+        "param": "scratchOn",
+        "equals": true
+      }
     },
     {
-      "id": "scratchLife",
+      "id": "minScratchOp",
       "type": "float",
-      "label": "Scratch Life (frames)",
-      "default": 18,
-      "min": 1,
-      "max": 200
-    },
-    {
-      "id": "fineScratches",
-      "type": "float",
-      "label": "Fine Scratches",
-      "default": 0.3,
+      "label": "Min Scratch Opacity",
+      "default": 30,
       "min": 0,
-      "max": 1
+      "max": 100,
+      "visible_if": {
+        "param": "scratchOn",
+        "equals": true
+      }
     },
     {
-      "id": "stains",
+      "id": "maxScratchOp",
       "type": "float",
-      "label": "Stains",
-      "default": 0.15,
+      "label": "Max Scratch Opacity",
+      "default": 85,
       "min": 0,
-      "max": 1
+      "max": 100,
+      "visible_if": {
+        "param": "scratchOn",
+        "equals": true
+      }
     },
     {
-      "id": "flicker",
-      "type": "float",
-      "label": "Flicker",
-      "default": 0.3,
-      "min": 0,
-      "max": 1
-    },
-    {
-      "id": "jitter",
-      "type": "float",
-      "label": "Frame Jitter (px)",
-      "default": 0.8,
-      "min": 0,
-      "max": 20
-    },
-    {
-      "id": "weave",
-      "type": "float",
-      "label": "Gate Weave (px)",
-      "default": 1.2,
-      "min": 0,
-      "max": 20
-    },
-    {
-      "id": "grainAmount",
-      "type": "float",
-      "label": "Grain",
-      "default": 0.35,
-      "min": 0,
-      "max": 1.5
-    },
-    {
-      "id": "grainSize",
-      "type": "float",
-      "label": "Grain Size",
-      "default": 1.0,
-      "min": 0.3,
-      "max": 6
-    },
-    {
-      "id": "fade",
-      "type": "float",
-      "label": "Fade",
-      "default": 0.25,
-      "min": 0,
-      "max": 1
-    },
-    {
-      "id": "sepia",
-      "type": "float",
-      "label": "Sepia",
-      "default": 0.35,
-      "min": 0,
-      "max": 1
-    },
-    {
-      "id": "sepiaColor",
+      "id": "scratchWhite",
       "type": "color",
-      "label": "Sepia Color",
-      "default": "#E9C89B"
+      "label": "Scratch White Color",
+      "default": "#F2EFE6",
+      "visible_if": {
+        "param": "scratchOn",
+        "equals": true
+      }
     },
     {
-      "id": "vignette",
-      "type": "float",
-      "label": "Vignette",
-      "default": 0.35,
-      "min": 0,
-      "max": 1
+      "id": "scratchBlack",
+      "type": "color",
+      "label": "Scratch Black Color",
+      "default": "#121212",
+      "visible_if": {
+        "param": "scratchOn",
+        "equals": true
+      }
     },
     {
-      "id": "speed",
+      "id": "mixOrig",
       "type": "float",
-      "label": "Speed",
-      "default": 1,
-      "min": 0,
-      "max": 4
-    },
-    {
-      "id": "randomSeed",
-      "type": "float",
-      "label": "Random Seed",
+      "label": "Mix with Original",
       "default": 0,
       "min": 0,
-      "max": 1000
+      "max": 100
+    }
+  ],
+  "presets": [
+    {
+      "id": "old-reel",
+      "name": "Old Reel",
+      "set": {
+        "tintAmount": 60,
+        "dirtDensity": 60,
+        "scratchDensity": 40,
+        "flickerAmount": 40
+      }
+    },
+    {
+      "id": "light-wear",
+      "name": "Light Wear",
+      "set": {
+        "dirtDensity": 15,
+        "hairOn": false,
+        "scratchDensity": 8,
+        "flickerAmount": 10,
+        "tintAmount": 0
+      }
+    },
+    {
+      "id": "bw-newsreel",
+      "name": "B&W Newsreel",
+      "set": {
+        "saturation": -100,
+        "tintAmount": 0,
+        "mono": true,
+        "contrast": 30,
+        "shakeY": 3
+      }
+    },
+    {
+      "id": "shaky-gate",
+      "name": "Shaky Gate",
+      "set": {
+        "shakeX": 4,
+        "shakeY": 6,
+        "shakeSpeed": 2,
+        "edgeType": 1
+      }
     }
   ],
   "passes": [

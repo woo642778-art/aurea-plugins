@@ -1,146 +1,345 @@
 {
-  "aureaPlugin": 3,
+  "aureaPlugin": 3.1,
   "id": "community.cxfx.damaged-tv",
-  "version": "2.0.0",
+  "version": "3.0.0",
   "author": "aurea-plugins (independent implementation)",
   "name": {
     "en": "CX Damaged TV",
     "pt-BR": "CX Damaged TV"
   },
   "description": {
-    "en": "Broken analogue TV built as a signal chain: sync tearing and torn bands, wobble, vertical roll with blanking bar, band-limited and delayed chroma (YIQ), ghost echo, rolling hum bar, alias-free scanlines, snow and interference streaks, CRT curvature and vignette. Independent counterpart of the Boris FX Continuum filter \"BCC Damaged TV\" for AUREA, written from scratch. Not affiliated with or endorsed by Boris FX.",
-    "pt-BR": "Broken analogue TV built as a signal chain: sync tearing and torn bands, wobble, vertical roll with blanking bar, band-limited and delayed chroma (YIQ), ghost echo, rolling hum bar, alias-free scanlines, snow and interference streaks, CRT curvature and vignette. Equivalente independente do filtro \"BCC Damaged TV\" do Boris FX Continuum para o AUREA, escrito do zero. Sem vinculo com a Boris FX."
+    "en": "Broken analogue TV as a signal chain: automatic signal strength that wanders and breaks or manual control, distorted edges (noise, triangle, sawtooth) with jaggedness, degraded colour, red / green / blue gun offsets, multipath ghosts, snow, interference lines, alias-free scanlines with thickness, spacing, smoothness and alpha, and vertical / horizontal rolling. Independent counterpart of the Boris FX Continuum filter \"BCC Damaged TV\" for AUREA, written from scratch. Not affiliated with or endorsed by Boris FX.",
+    "pt-BR": "Broken analogue TV as a signal chain: automatic signal strength that wanders and breaks or manual control, distorted edges (noise, triangle, sawtooth) with jaggedness, degraded colour, red / green / blue gun offsets, multipath ghosts, snow, interference lines, alias-free scanlines with thickness, spacing, smoothness and alpha, and vertical / horizontal rolling. Equivalente independente do filtro \"BCC Damaged TV\" do Boris FX Continuum para o AUREA, escrito do zero. Sem vinculo com a Boris FX."
   },
   "category": "CX Film Style",
   "kind": "shader",
   "params": [
     {
-      "id": "tearing",
-      "type": "float",
-      "label": "Tearing",
-      "default": 0.4,
+      "id": "controlType",
+      "type": "enum",
+      "label": "Control Type",
+      "options": [
+        "Automatic",
+        "Manual"
+      ],
+      "default": 0
+    },
+    {
+      "id": "tvSeed",
+      "type": "int",
+      "label": "Seed",
+      "default": 1,
       "min": 0,
-      "max": 2
+      "max": 9999
     },
     {
-      "id": "wobble",
+      "id": "signalStrength",
       "type": "float",
-      "label": "Wobble",
-      "default": 0.3,
+      "label": "Signal Strength",
+      "default": 70,
       "min": 0,
-      "max": 2
+      "max": 100
     },
     {
-      "id": "verticalRoll",
+      "id": "breakFreq",
       "type": "float",
-      "label": "Vertical Roll (frames/s)",
-      "default": 0,
-      "min": -5,
-      "max": 5
-    },
-    {
-      "id": "rollBrightness",
-      "type": "float",
-      "label": "Hum Bar",
-      "default": 0.5,
+      "label": "Breaking Frequency",
+      "default": 20,
       "min": 0,
-      "max": 2
+      "max": 100,
+      "visible_if": {
+        "param": "controlType",
+        "equals": 0
+      }
     },
     {
-      "id": "colorShift",
+      "id": "maxSigThr",
       "type": "float",
-      "label": "Chroma Delay (px)",
-      "default": 3,
-      "min": -40,
-      "max": 40
-    },
-    {
-      "id": "chromaBlur",
-      "type": "float",
-      "label": "Chroma Blur (px)",
-      "default": 6,
+      "label": "Max Signal Threshold",
+      "default": 95,
       "min": 0,
-      "max": 60
+      "max": 100,
+      "visible_if": {
+        "param": "controlType",
+        "equals": 0
+      }
     },
     {
-      "id": "ghost",
+      "id": "minSigThr",
       "type": "float",
-      "label": "Ghost",
-      "default": 0.25,
+      "label": "Min Signal Threshold",
+      "default": 55,
       "min": 0,
-      "max": 1
+      "max": 100,
+      "visible_if": {
+        "param": "controlType",
+        "equals": 0
+      }
     },
     {
-      "id": "ghostOffset",
+      "id": "distAmount",
       "type": "float",
-      "label": "Ghost Offset (px)",
-      "default": 14,
-      "min": -200,
+      "label": "Distorted Amount",
+      "default": 10,
+      "min": 0,
       "max": 200
     },
     {
-      "id": "scanlines",
+      "id": "edgeShape",
+      "type": "enum",
+      "label": "Edge Shapes",
+      "options": [
+        "Noise",
+        "Triangle",
+        "Sawtooth"
+      ],
+      "default": 0
+    },
+    {
+      "id": "edgeJag",
       "type": "float",
-      "label": "Scanlines",
-      "default": 0.5,
+      "label": "Edge Jaggedness",
+      "default": 30,
       "min": 0,
-      "max": 1
+      "max": 100
+    },
+    {
+      "id": "degAmount",
+      "type": "float",
+      "label": "Degraded Amount",
+      "default": 20,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "degradedTo",
+      "type": "enum",
+      "label": "Degraded To",
+      "options": [
+        "Gray",
+        "Color"
+      ],
+      "default": 0
+    },
+    {
+      "id": "degColor",
+      "type": "color",
+      "label": "Color",
+      "default": "#7FB0FF",
+      "visible_if": {
+        "param": "degradedTo",
+        "equals": 1
+      }
+    },
+    {
+      "id": "redOff",
+      "type": "float",
+      "label": "Red Offset",
+      "default": 2,
+      "min": -100,
+      "max": 100
+    },
+    {
+      "id": "greenOff",
+      "type": "float",
+      "label": "Green Offset",
+      "default": 0,
+      "min": -100,
+      "max": 100
+    },
+    {
+      "id": "blueOff",
+      "type": "float",
+      "label": "Blue Offset",
+      "default": -2,
+      "min": -100,
+      "max": 100
+    },
+    {
+      "id": "ghostStrength",
+      "type": "float",
+      "label": "Ghost Strength",
+      "default": 20,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "ghostCount",
+      "type": "float",
+      "label": "Ghost Count",
+      "default": 2,
+      "min": 1,
+      "max": 6
+    },
+    {
+      "id": "ghostDist",
+      "type": "float",
+      "label": "Ghost Distance",
+      "default": 14,
+      "min": -300,
+      "max": 300
+    },
+    {
+      "id": "noiseAmt",
+      "type": "float",
+      "label": "Noise Amount",
+      "default": 12,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "noiseSize",
+      "type": "float",
+      "label": "Noise Size",
+      "default": 1,
+      "min": 0.5,
+      "max": 20
+    },
+    {
+      "id": "lineStrength",
+      "type": "float",
+      "label": "Lines Strength",
+      "default": 8,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "lineDir",
+      "type": "enum",
+      "label": "Lines Direction",
+      "options": [
+        "Horizontal",
+        "Vertical"
+      ],
+      "default": 0
     },
     {
       "id": "lineSpacing",
       "type": "float",
-      "label": "Line Spacing (px)",
-      "default": 3,
-      "min": 1,
+      "label": "Lines Spacing",
+      "default": 60,
+      "min": 2,
+      "max": 1000
+    },
+    {
+      "id": "slThick",
+      "type": "float",
+      "label": "Scanline Thickness",
+      "default": 1.4,
+      "min": 0.2,
       "max": 20
     },
     {
-      "id": "snow",
+      "id": "slSpacing",
       "type": "float",
-      "label": "Snow",
-      "default": 0.15,
-      "min": 0,
-      "max": 1
+      "label": "Scanline Spacing",
+      "default": 3,
+      "min": 1,
+      "max": 40
     },
     {
-      "id": "saturation",
+      "id": "slSmooth",
       "type": "float",
-      "label": "Saturation",
-      "default": 0.9,
+      "label": "Scanline Smoothness",
+      "default": 50,
       "min": 0,
-      "max": 2
+      "max": 100
     },
     {
-      "id": "curvature",
+      "id": "slAlpha",
       "type": "float",
-      "label": "Curvature",
-      "default": 0.0,
+      "label": "Scanline Alpha",
+      "default": 45,
       "min": 0,
-      "max": 1
+      "max": 100
     },
     {
-      "id": "vignette",
+      "id": "vRollSpeed",
       "type": "float",
-      "label": "Vignette",
-      "default": 0.4,
-      "min": 0,
-      "max": 1
+      "label": "V-Rolling Speed",
+      "default": 0,
+      "min": -50,
+      "max": 50
     },
     {
-      "id": "speed",
+      "id": "vRollOffset",
       "type": "float",
-      "label": "Speed",
-      "default": 1,
-      "min": 0,
-      "max": 4
+      "label": "V-Rolling Offset",
+      "default": 0,
+      "min": -100,
+      "max": 100
     },
     {
-      "id": "randomSeed",
+      "id": "hRollSpeed",
       "type": "float",
-      "label": "Random Seed",
+      "label": "H-Rolling Speed",
+      "default": 0,
+      "min": -50,
+      "max": 50
+    },
+    {
+      "id": "hRollOffset",
+      "type": "float",
+      "label": "H-Rolling Offset",
+      "default": 0,
+      "min": -100,
+      "max": 100
+    },
+    {
+      "id": "interference",
+      "type": "float",
+      "label": "Interference",
+      "default": 30,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "mixOrig",
+      "type": "float",
+      "label": "Mix with Original",
       "default": 0,
       "min": 0,
-      "max": 1000
+      "max": 100
+    }
+  ],
+  "presets": [
+    {
+      "id": "weak-signal",
+      "name": "Weak Signal",
+      "set": {
+        "signalStrength": 35,
+        "breakFreq": 50
+      }
+    },
+    {
+      "id": "vhs-rolling",
+      "name": "Rolling Picture",
+      "set": {
+        "vRollSpeed": 6,
+        "controlType": 1
+      }
+    },
+    {
+      "id": "clean-crt",
+      "name": "Clean CRT",
+      "set": {
+        "controlType": 1,
+        "signalStrength": 100,
+        "distAmount": 0,
+        "noiseAmt": 3,
+        "ghostStrength": 0,
+        "slAlpha": 55
+      }
+    },
+    {
+      "id": "broken",
+      "name": "Broken Set",
+      "set": {
+        "signalStrength": 10,
+        "breakFreq": 80,
+        "edgeShape": 2,
+        "distAmount": 80
+      }
     }
   ],
   "passes": [

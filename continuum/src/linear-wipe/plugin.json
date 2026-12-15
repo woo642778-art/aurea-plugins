@@ -1,61 +1,534 @@
 {
-  "aureaPlugin": 3,
+  "aureaPlugin": 3.1,
   "id": "community.cxfx.linear-wipe",
-  "version": "2.0.0",
+  "version": "3.0.0",
   "author": "aurea-plugins (independent implementation)",
   "name": {
     "en": "CX Linear Wipe",
     "pt-BR": "CX Linear Wipe"
   },
   "description": {
-    "en": "Straight wipe at any angle: a signed distance in layer px that travels exactly across the layer, feather down to one pixel (always anti-aliased) and an anti-aliased coloured border. Independent counterpart of the Boris FX Continuum filter \"BCC Linear Wipe\" for AUREA, written from scratch. Not affiliated with or endorsed by Boris FX.",
-    "pt-BR": "Straight wipe at any angle: a signed distance in layer px that travels exactly across the layer, feather down to one pixel (always anti-aliased) and an anti-aliased coloured border. Equivalente independente do filtro \"BCC Linear Wipe\" do Boris FX Continuum para o AUREA, escrito do zero. Sem vinculo com a Boris FX."
+    "en": "Straight wipe at any direction (with a rotation rate): a signed distance in layer px that travels exactly across the layer, softness down to one pixel, three stacked borders with thickness, opacity, colour, softness, balance and offset under master controls, edge patterns, an influence map, background layer / colour / transparent and a matte output. Independent counterpart of the Boris FX Continuum filter \"BCC Linear Wipe\" for AUREA, written from scratch. Not affiliated with or endorsed by Boris FX.",
+    "pt-BR": "Straight wipe at any direction (with a rotation rate): a signed distance in layer px that travels exactly across the layer, softness down to one pixel, three stacked borders with thickness, opacity, colour, softness, balance and offset under master controls, edge patterns, an influence map, background layer / colour / transparent and a matte output. Equivalente independente do filtro \"BCC Linear Wipe\" do Boris FX Continuum para o AUREA, escrito do zero. Sem vinculo com a Boris FX."
   },
   "category": "CX Transitions",
   "kind": "shader",
   "params": [
     {
+      "id": "animMode",
+      "type": "enum",
+      "label": "Animation",
+      "options": [
+        "Auto",
+        "Manual"
+      ],
+      "default": 1
+    },
+    {
+      "id": "destination",
+      "type": "layerImage",
+      "label": "Layer to Reveal"
+    },
+    {
+      "id": "autoStart",
+      "type": "float",
+      "label": "Auto Start (s)",
+      "default": 0,
+      "min": 0,
+      "max": 3600,
+      "visible_if": {
+        "param": "animMode",
+        "equals": 0
+      }
+    },
+    {
+      "id": "autoDur",
+      "type": "float",
+      "label": "Auto Duration (s)",
+      "default": 1,
+      "min": 0.05,
+      "max": 600,
+      "visible_if": {
+        "param": "animMode",
+        "equals": 0
+      }
+    },
+    {
       "id": "completion",
       "type": "float",
-      "label": "Transition Completion",
+      "label": "Percent Done",
+      "default": 0,
+      "min": 0,
+      "max": 100,
+      "visible_if": {
+        "param": "animMode",
+        "equals": 1
+      }
+    },
+    {
+      "id": "reverseT",
+      "type": "bool",
+      "label": "Reverse",
+      "default": false
+    },
+    {
+      "id": "easeIn",
+      "type": "float",
+      "label": "Ease In",
       "default": 0,
       "min": 0,
       "max": 100
     },
     {
-      "id": "destination",
-      "type": "layerImage",
-      "label": "Destination Layer"
+      "id": "easeOut",
+      "type": "float",
+      "label": "Ease Out",
+      "default": 0,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "invertWipe",
+      "type": "bool",
+      "label": "Invert Wipe",
+      "default": false
     },
     {
       "id": "wipeAngle",
       "type": "angle",
-      "label": "Wipe Angle",
+      "label": "Wipe Direction",
       "default": 90,
       "min": -360,
       "max": 360
     },
     {
-      "id": "feather",
+      "id": "rotRate",
       "type": "float",
-      "label": "Feather (px)",
+      "label": "Rotation Rate",
+      "default": 0,
+      "min": -720,
+      "max": 720
+    },
+    {
+      "id": "softness",
+      "type": "float",
+      "label": "Softness",
       "default": 20,
       "min": 0,
       "max": 4000
     },
     {
-      "id": "borderWidth",
-      "type": "float",
-      "label": "Border Width (px)",
-      "default": 0,
-      "min": 0,
-      "max": 400
+      "id": "bgMode",
+      "type": "enum",
+      "label": "Background",
+      "options": [
+        "Layer",
+        "Color",
+        "Transparent"
+      ],
+      "default": 0
     },
     {
-      "id": "borderColor",
+      "id": "bgColor",
       "type": "color",
-      "label": "Border Color",
-      "default": "#FFFFFF"
+      "label": "Background Color",
+      "default": "#000000",
+      "visible_if": {
+        "param": "bgMode",
+        "equals": 1
+      }
+    },
+    {
+      "id": "wipeOutput",
+      "type": "enum",
+      "label": "Output",
+      "options": [
+        "Normal",
+        "Matte"
+      ],
+      "default": 0
+    },
+    {
+      "id": "bordersOn",
+      "type": "bool",
+      "label": "Borders On",
+      "default": false
+    },
+    {
+      "id": "bMasterT",
+      "type": "float",
+      "label": "Master Thickness",
+      "default": 100,
+      "min": 0,
+      "max": 1000,
+      "visible_if": {
+        "param": "bordersOn",
+        "equals": true
+      }
+    },
+    {
+      "id": "bMasterOp",
+      "type": "float",
+      "label": "Master Opacity",
+      "default": 100,
+      "min": 0,
+      "max": 100,
+      "visible_if": {
+        "param": "bordersOn",
+        "equals": true
+      }
+    },
+    {
+      "id": "bMasterOff",
+      "type": "float",
+      "label": "Master Offset",
+      "default": 0,
+      "min": -500,
+      "max": 500,
+      "visible_if": {
+        "param": "bordersOn",
+        "equals": true
+      }
+    },
+    {
+      "id": "b1On",
+      "type": "bool",
+      "label": "Border 1 On",
+      "default": true,
+      "visible_if": {
+        "param": "bordersOn",
+        "equals": true
+      }
+    },
+    {
+      "id": "b1T",
+      "type": "float",
+      "label": "Border 1 Thickness",
+      "default": 8,
+      "min": 0,
+      "max": 1000,
+      "visible_if": {
+        "param": "b1On",
+        "equals": true
+      }
+    },
+    {
+      "id": "b1Op",
+      "type": "float",
+      "label": "Border 1 Opacity",
+      "default": 100,
+      "min": 0,
+      "max": 100,
+      "visible_if": {
+        "param": "b1On",
+        "equals": true
+      }
+    },
+    {
+      "id": "b1Col",
+      "type": "color",
+      "label": "Border 1 Color",
+      "default": "#FFFFFF",
+      "visible_if": {
+        "param": "b1On",
+        "equals": true
+      }
+    },
+    {
+      "id": "b1Soft",
+      "type": "float",
+      "label": "Border 1 Softness",
+      "default": 1,
+      "min": 0,
+      "max": 200,
+      "visible_if": {
+        "param": "b1On",
+        "equals": true
+      }
+    },
+    {
+      "id": "b1Bal",
+      "type": "float",
+      "label": "Border 1 Balance",
+      "default": 50,
+      "min": 0,
+      "max": 100,
+      "visible_if": {
+        "param": "b1On",
+        "equals": true
+      }
+    },
+    {
+      "id": "b1Off",
+      "type": "float",
+      "label": "Border 1 Offset",
+      "default": 0,
+      "min": -500,
+      "max": 500,
+      "visible_if": {
+        "param": "b1On",
+        "equals": true
+      }
+    },
+    {
+      "id": "b2On",
+      "type": "bool",
+      "label": "Border 2 On",
+      "default": false,
+      "visible_if": {
+        "param": "bordersOn",
+        "equals": true
+      }
+    },
+    {
+      "id": "b2T",
+      "type": "float",
+      "label": "Border 2 Thickness",
+      "default": 4,
+      "min": 0,
+      "max": 1000,
+      "visible_if": {
+        "param": "b2On",
+        "equals": true
+      }
+    },
+    {
+      "id": "b2Op",
+      "type": "float",
+      "label": "Border 2 Opacity",
+      "default": 100,
+      "min": 0,
+      "max": 100,
+      "visible_if": {
+        "param": "b2On",
+        "equals": true
+      }
+    },
+    {
+      "id": "b2Col",
+      "type": "color",
+      "label": "Border 2 Color",
+      "default": "#FF8A2A",
+      "visible_if": {
+        "param": "b2On",
+        "equals": true
+      }
+    },
+    {
+      "id": "b2Soft",
+      "type": "float",
+      "label": "Border 2 Softness",
+      "default": 1,
+      "min": 0,
+      "max": 200,
+      "visible_if": {
+        "param": "b2On",
+        "equals": true
+      }
+    },
+    {
+      "id": "b2Bal",
+      "type": "float",
+      "label": "Border 2 Balance",
+      "default": 50,
+      "min": 0,
+      "max": 100,
+      "visible_if": {
+        "param": "b2On",
+        "equals": true
+      }
+    },
+    {
+      "id": "b2Off",
+      "type": "float",
+      "label": "Border 2 Offset",
+      "default": 0,
+      "min": -500,
+      "max": 500,
+      "visible_if": {
+        "param": "b2On",
+        "equals": true
+      }
+    },
+    {
+      "id": "b3On",
+      "type": "bool",
+      "label": "Border 3 On",
+      "default": false,
+      "visible_if": {
+        "param": "bordersOn",
+        "equals": true
+      }
+    },
+    {
+      "id": "b3T",
+      "type": "float",
+      "label": "Border 3 Thickness",
+      "default": 4,
+      "min": 0,
+      "max": 1000,
+      "visible_if": {
+        "param": "b3On",
+        "equals": true
+      }
+    },
+    {
+      "id": "b3Op",
+      "type": "float",
+      "label": "Border 3 Opacity",
+      "default": 100,
+      "min": 0,
+      "max": 100,
+      "visible_if": {
+        "param": "b3On",
+        "equals": true
+      }
+    },
+    {
+      "id": "b3Col",
+      "type": "color",
+      "label": "Border 3 Color",
+      "default": "#2A7BFF",
+      "visible_if": {
+        "param": "b3On",
+        "equals": true
+      }
+    },
+    {
+      "id": "b3Soft",
+      "type": "float",
+      "label": "Border 3 Softness",
+      "default": 1,
+      "min": 0,
+      "max": 200,
+      "visible_if": {
+        "param": "b3On",
+        "equals": true
+      }
+    },
+    {
+      "id": "b3Bal",
+      "type": "float",
+      "label": "Border 3 Balance",
+      "default": 50,
+      "min": 0,
+      "max": 100,
+      "visible_if": {
+        "param": "b3On",
+        "equals": true
+      }
+    },
+    {
+      "id": "b3Off",
+      "type": "float",
+      "label": "Border 3 Offset",
+      "default": 0,
+      "min": -500,
+      "max": 500,
+      "visible_if": {
+        "param": "b3On",
+        "equals": true
+      }
+    },
+    {
+      "id": "patType",
+      "type": "enum",
+      "label": "Pattern",
+      "options": [
+        "None",
+        "Noise",
+        "Turbulence",
+        "Ripple",
+        "Sawtooth"
+      ],
+      "default": 0
+    },
+    {
+      "id": "patAmt",
+      "type": "float",
+      "label": "Pattern Amount",
+      "default": 30,
+      "min": 0,
+      "max": 1000
+    },
+    {
+      "id": "patDetail",
+      "type": "float",
+      "label": "Pattern Detail",
+      "default": 4,
+      "min": 1,
+      "max": 8
+    },
+    {
+      "id": "patScale",
+      "type": "float",
+      "label": "Pattern Scale",
+      "default": 120,
+      "min": 2,
+      "max": 4000
+    },
+    {
+      "id": "patRot",
+      "type": "angle",
+      "label": "Pattern Rotation",
+      "default": 0,
+      "min": -360,
+      "max": 360
+    },
+    {
+      "id": "patVar",
+      "type": "float",
+      "label": "Pattern Variation",
+      "default": 0,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "patMotion",
+      "type": "float",
+      "label": "Pattern Motion",
+      "default": 0,
+      "min": -20,
+      "max": 20
+    },
+    {
+      "id": "infMap",
+      "type": "layerImage",
+      "label": "Influence Map"
+    },
+    {
+      "id": "infInt",
+      "type": "float",
+      "label": "Influence Intensity",
+      "default": 0,
+      "min": -2000,
+      "max": 2000
+    }
+  ],
+  "presets": [
+    {
+      "id": "soft",
+      "name": "Soft Edge",
+      "set": {
+        "softness": 200
+      }
+    },
+    {
+      "id": "bordered",
+      "name": "Bordered",
+      "set": {
+        "bordersOn": true,
+        "b2On": true
+      }
+    },
+    {
+      "id": "ragged",
+      "name": "Ragged Edge",
+      "set": {
+        "patType": 2,
+        "patAmt": 60,
+        "softness": 4
+      }
     }
   ],
   "passes": [

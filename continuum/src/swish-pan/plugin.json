@@ -1,63 +1,267 @@
 {
-  "aureaPlugin": 3,
+  "aureaPlugin": 3.1,
   "id": "community.cxfx.swish-pan",
-  "version": "2.0.0",
+  "version": "3.0.0",
   "author": "aurea-plugins (independent implementation)",
   "name": {
     "en": "CX Swish Pan",
     "pt-BR": "CX Swish Pan"
   },
   "description": {
-    "en": "Whip pan: A slides out and B slides in along any direction (eased), with a motion blur whose length follows the speed, from the 4-pass directional chain (4096 effective samples, smooth at any length). Independent counterpart of the Boris FX Continuum filter \"BCC Swish Pan\" for AUREA, written from scratch. Not affiliated with or endorsed by Boris FX.",
-    "pt-BR": "Whip pan: A slides out and B slides in along any direction (eased), with a motion blur whose length follows the speed, from the 4-pass directional chain (4096 effective samples, smooth at any length). Equivalente independente do filtro \"BCC Swish Pan\" do Boris FX Continuum para o AUREA, escrito do zero. Sem vinculo com a Boris FX."
+    "en": "Whip pan: A slides out and B slides in along any direction (eased, invertible) with separation, optional coloured background and roll, a motion blur whose length follows the speed (4-pass directional chain, 4096 effective samples) plus perpendicular blur, and a mid-way colour correction. Independent counterpart of the Boris FX Continuum filter \"BCC Swish Pan\" for AUREA, written from scratch. Not affiliated with or endorsed by Boris FX.",
+    "pt-BR": "Whip pan: A slides out and B slides in along any direction (eased, invertible) with separation, optional coloured background and roll, a motion blur whose length follows the speed (4-pass directional chain, 4096 effective samples) plus perpendicular blur, and a mid-way colour correction. Equivalente independente do filtro \"BCC Swish Pan\" do Boris FX Continuum para o AUREA, escrito do zero. Sem vinculo com a Boris FX."
   },
   "category": "CX Transitions",
   "kind": "shader",
   "params": [
     {
-      "id": "completion",
-      "type": "float",
-      "label": "Transition Completion",
-      "default": 0,
-      "min": 0,
-      "max": 100
+      "id": "animMode",
+      "type": "enum",
+      "label": "Animation",
+      "options": [
+        "Auto",
+        "Manual"
+      ],
+      "default": 1
     },
     {
       "id": "destination",
       "type": "layerImage",
-      "label": "Destination Layer"
+      "label": "Layer to Reveal"
     },
     {
-      "id": "swishDirection",
+      "id": "autoStart",
+      "type": "float",
+      "label": "Auto Start (s)",
+      "default": 0,
+      "min": 0,
+      "max": 3600,
+      "visible_if": {
+        "param": "animMode",
+        "equals": 0
+      }
+    },
+    {
+      "id": "autoDur",
+      "type": "float",
+      "label": "Auto Duration (s)",
+      "default": 1,
+      "min": 0.05,
+      "max": 600,
+      "visible_if": {
+        "param": "animMode",
+        "equals": 0
+      }
+    },
+    {
+      "id": "completion",
+      "type": "float",
+      "label": "Percent Done",
+      "default": 0,
+      "min": 0,
+      "max": 100,
+      "visible_if": {
+        "param": "animMode",
+        "equals": 1
+      }
+    },
+    {
+      "id": "reverseT",
+      "type": "bool",
+      "label": "Reverse",
+      "default": false
+    },
+    {
+      "id": "easeIn",
+      "type": "float",
+      "label": "Ease In",
+      "default": 100,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "easeOut",
+      "type": "float",
+      "label": "Ease Out",
+      "default": 100,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "invertWipe",
+      "type": "bool",
+      "label": "Invert Wipe",
+      "default": false
+    },
+    {
+      "id": "panDir",
       "type": "angle",
-      "label": "Direction",
+      "label": "Pan Direction",
       "default": 90,
       "min": -360,
       "max": 360
     },
     {
-      "id": "blurAmount",
+      "id": "rollSpeed",
       "type": "float",
-      "label": "Blur Amount",
-      "default": 0.8,
-      "min": 0,
-      "max": 3
+      "label": "Roll Speed",
+      "default": 0,
+      "min": -100,
+      "max": 100
     },
     {
-      "id": "easing",
+      "id": "separation",
       "type": "float",
-      "label": "Easing",
-      "default": 1.0,
+      "label": "Separation",
+      "default": 0,
       "min": 0,
-      "max": 1
+      "max": 100
+    },
+    {
+      "id": "useBg",
+      "type": "bool",
+      "label": "Use Colored Background",
+      "default": false
+    },
+    {
+      "id": "bgColor",
+      "type": "color",
+      "label": "Background Color",
+      "default": "#000000",
+      "visible_if": {
+        "param": "useBg",
+        "equals": true
+      }
+    },
+    {
+      "id": "blurQuality",
+      "type": "enum",
+      "label": "Blur Quality",
+      "options": [
+        "Box",
+        "Pyramid",
+        "Pyramid Smoother",
+        "Gaussian"
+      ],
+      "default": 3
+    },
+    {
+      "id": "blurAmt",
+      "type": "float",
+      "label": "Blur",
+      "default": 80,
+      "min": 0,
+      "max": 300
+    },
+    {
+      "id": "perpBlur",
+      "type": "float",
+      "label": "Perpendicular Blur",
+      "default": 0,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "ccHue",
+      "type": "angle",
+      "label": "Hue",
+      "default": 0,
+      "min": -180,
+      "max": 180
+    },
+    {
+      "id": "ccSat",
+      "type": "float",
+      "label": "Saturation",
+      "default": 0,
+      "min": -100,
+      "max": 100
+    },
+    {
+      "id": "ccBri",
+      "type": "float",
+      "label": "Brightness",
+      "default": 0,
+      "min": -100,
+      "max": 100
+    },
+    {
+      "id": "ccCon",
+      "type": "float",
+      "label": "Contrast",
+      "default": 0,
+      "min": -100,
+      "max": 100
+    },
+    {
+      "id": "ccGam",
+      "type": "float",
+      "label": "Gamma",
+      "default": 1.0,
+      "min": 0.1,
+      "max": 5
+    },
+    {
+      "id": "ccTmp",
+      "type": "float",
+      "label": "Temperature",
+      "default": 0,
+      "min": -100,
+      "max": 100
+    },
+    {
+      "id": "ccCm",
+      "type": "float",
+      "label": "Cyan/Magenta",
+      "default": 0,
+      "min": -100,
+      "max": 100
+    },
+    {
+      "id": "ccR",
+      "type": "float",
+      "label": "Red",
+      "default": 0,
+      "min": -100,
+      "max": 100
+    },
+    {
+      "id": "ccG",
+      "type": "float",
+      "label": "Green",
+      "default": 0,
+      "min": -100,
+      "max": 100
+    },
+    {
+      "id": "ccB",
+      "type": "float",
+      "label": "Blue",
+      "default": 0,
+      "min": -100,
+      "max": 100
+    }
+  ],
+  "presets": [
+    {
+      "id": "whip",
+      "name": "Whip Pan",
+      "set": {}
+    },
+    {
+      "id": "vertical",
+      "name": "Vertical Whip",
+      "set": {
+        "panDir": 0
+      }
     },
     {
       "id": "gap",
-      "type": "float",
-      "label": "Gap",
-      "default": 0.0,
-      "min": 0,
-      "max": 1
+      "name": "Gap Pan",
+      "set": {
+        "separation": 30,
+        "useBg": true
+      }
     }
   ],
   "passes": [
@@ -95,8 +299,22 @@
     },
     {
       "shader": "pass6.frag",
+      "target": "swp0",
       "inputs": {
         "swb3": "swb3"
+      }
+    },
+    {
+      "shader": "pass7.frag",
+      "target": "swp1",
+      "inputs": {
+        "swp0": "swp0"
+      }
+    },
+    {
+      "shader": "pass8.frag",
+      "inputs": {
+        "swp1": "swp1"
       }
     }
   ]

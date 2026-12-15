@@ -1,31 +1,252 @@
 {
-  "aureaPlugin": 3,
+  "aureaPlugin": 3.1,
   "id": "community.cxfx.flash",
-  "version": "2.0.0",
+  "version": "3.0.0",
   "author": "aurea-plugins (independent implementation)",
   "name": {
     "en": "CX Flash",
     "pt-BR": "CX Flash"
   },
   "description": {
-    "en": "Photographic flash: A is over-exposed in stops into a coloured flash and B settles out of it, with a bell-shaped flash envelope and a crossfade hidden at the peak; can fill transparent areas. Independent counterpart of the Boris FX Continuum filter \"BCC Flash\" for AUREA, written from scratch. Not affiliated with or endorsed by Boris FX.",
-    "pt-BR": "Photographic flash: A is over-exposed in stops into a coloured flash and B settles out of it, with a bell-shaped flash envelope and a crossfade hidden at the peak; can fill transparent areas. Equivalente independente do filtro \"BCC Flash\" do Boris FX Continuum para o AUREA, escrito do zero. Sem vinculo com a Boris FX."
+    "en": "Photographic flash: A is over-exposed in stops into a coloured flash and B settles out of it, start / end modes, a bell envelope with duration and hidden crossfade, straight or spreading rays from a flash centre, a chroma fan, lens spots along the flare axis, and fill of transparent areas. Independent counterpart of the Boris FX Continuum filter \"BCC Flash\" for AUREA, written from scratch. Not affiliated with or endorsed by Boris FX.",
+    "pt-BR": "Photographic flash: A is over-exposed in stops into a coloured flash and B settles out of it, start / end modes, a bell envelope with duration and hidden crossfade, straight or spreading rays from a flash centre, a chroma fan, lens spots along the flare axis, and fill of transparent areas. Equivalente independente do filtro \"BCC Flash\" do Boris FX Continuum para o AUREA, escrito do zero. Sem vinculo com a Boris FX."
   },
   "category": "CX Transitions",
   "kind": "shader",
   "params": [
     {
+      "id": "animMode",
+      "type": "enum",
+      "label": "Animation",
+      "options": [
+        "Auto",
+        "Manual"
+      ],
+      "default": 1
+    },
+    {
+      "id": "destination",
+      "type": "layerImage",
+      "label": "Layer to Reveal"
+    },
+    {
+      "id": "autoStart",
+      "type": "float",
+      "label": "Auto Start (s)",
+      "default": 0,
+      "min": 0,
+      "max": 3600,
+      "visible_if": {
+        "param": "animMode",
+        "equals": 0
+      }
+    },
+    {
+      "id": "autoDur",
+      "type": "float",
+      "label": "Auto Duration (s)",
+      "default": 1,
+      "min": 0.05,
+      "max": 600,
+      "visible_if": {
+        "param": "animMode",
+        "equals": 0
+      }
+    },
+    {
       "id": "completion",
       "type": "float",
-      "label": "Transition Completion",
+      "label": "Percent Done",
+      "default": 0,
+      "min": 0,
+      "max": 100,
+      "visible_if": {
+        "param": "animMode",
+        "equals": 1
+      }
+    },
+    {
+      "id": "reverseT",
+      "type": "bool",
+      "label": "Reverse",
+      "default": false
+    },
+    {
+      "id": "easeIn",
+      "type": "float",
+      "label": "Ease In",
       "default": 0,
       "min": 0,
       "max": 100
     },
     {
-      "id": "destination",
-      "type": "layerImage",
-      "label": "Destination Layer"
+      "id": "easeOut",
+      "type": "float",
+      "label": "Ease Out",
+      "default": 0,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "transMode",
+      "type": "enum",
+      "label": "Transition Mode",
+      "options": [
+        "Start -> End",
+        "End -> Start",
+        "Start",
+        "End"
+      ],
+      "default": 0
+    },
+    {
+      "id": "flashCenter",
+      "type": "point",
+      "label": "Flash Center",
+      "default": [
+        0.5,
+        0.5
+      ]
+    },
+    {
+      "id": "raysOn",
+      "type": "bool",
+      "label": "Rays On",
+      "default": true
+    },
+    {
+      "id": "rayType",
+      "type": "enum",
+      "label": "Ray Type",
+      "options": [
+        "Straight",
+        "Spreading"
+      ],
+      "default": 1,
+      "visible_if": {
+        "param": "raysOn",
+        "equals": true
+      }
+    },
+    {
+      "id": "rayCount",
+      "type": "float",
+      "label": "Ray Count",
+      "default": 12,
+      "min": 2,
+      "max": 64,
+      "visible_if": {
+        "param": "raysOn",
+        "equals": true
+      }
+    },
+    {
+      "id": "rayLength",
+      "type": "float",
+      "label": "Ray Length",
+      "default": 60,
+      "min": 1,
+      "max": 400,
+      "visible_if": {
+        "param": "raysOn",
+        "equals": true
+      }
+    },
+    {
+      "id": "rayInt",
+      "type": "float",
+      "label": "Ray Intensity",
+      "default": 60,
+      "min": 0,
+      "max": 400,
+      "visible_if": {
+        "param": "raysOn",
+        "equals": true
+      }
+    },
+    {
+      "id": "rayAngle",
+      "type": "angle",
+      "label": "Ray Angle",
+      "default": 0,
+      "min": -360,
+      "max": 360,
+      "visible_if": {
+        "param": "raysOn",
+        "equals": true
+      }
+    },
+    {
+      "id": "chromaOn",
+      "type": "bool",
+      "label": "Chroma Fan On",
+      "default": false
+    },
+    {
+      "id": "chromaAmt",
+      "type": "float",
+      "label": "Chroma Amount",
+      "default": 40,
+      "min": 0,
+      "max": 200,
+      "visible_if": {
+        "param": "chromaOn",
+        "equals": true
+      }
+    },
+    {
+      "id": "chromaSpread",
+      "type": "float",
+      "label": "Chroma Spread",
+      "default": 3,
+      "min": 0.5,
+      "max": 12,
+      "visible_if": {
+        "param": "chromaOn",
+        "equals": true
+      }
+    },
+    {
+      "id": "spotsOn",
+      "type": "bool",
+      "label": "Lens Spots On",
+      "default": false
+    },
+    {
+      "id": "spotCount",
+      "type": "float",
+      "label": "Spot Count",
+      "default": 5,
+      "min": 1,
+      "max": 8,
+      "visible_if": {
+        "param": "spotsOn",
+        "equals": true
+      }
+    },
+    {
+      "id": "spotSize",
+      "type": "float",
+      "label": "Spot Size",
+      "default": 40,
+      "min": 2,
+      "max": 600,
+      "visible_if": {
+        "param": "spotsOn",
+        "equals": true
+      }
+    },
+    {
+      "id": "spotInt",
+      "type": "float",
+      "label": "Spot Intensity",
+      "default": 60,
+      "min": 0,
+      "max": 300,
+      "visible_if": {
+        "param": "spotsOn",
+        "equals": true
+      }
     },
     {
       "id": "flashColor",
@@ -37,9 +258,9 @@
       "id": "flashIntensity",
       "type": "float",
       "label": "Flash Intensity",
-      "default": 1.0,
+      "default": 100,
       "min": 0,
-      "max": 4
+      "max": 400
     },
     {
       "id": "exposureBoost",
@@ -53,23 +274,48 @@
       "id": "flashDuration",
       "type": "float",
       "label": "Flash Duration",
-      "default": 0.5,
-      "min": 0.02,
-      "max": 1
+      "default": 50,
+      "min": 2,
+      "max": 100
     },
     {
       "id": "crossWidth",
       "type": "float",
       "label": "Crossfade Width",
-      "default": 0.3,
+      "default": 30,
       "min": 0,
-      "max": 1
+      "max": 100
     },
     {
       "id": "fillFrame",
       "type": "bool",
       "label": "Fill Transparent Areas",
       "default": true
+    }
+  ],
+  "presets": [
+    {
+      "id": "camera",
+      "name": "Camera Flash",
+      "set": {
+        "raysOn": false
+      }
+    },
+    {
+      "id": "warm-burst",
+      "name": "Warm Burst",
+      "set": {
+        "flashColor": "#FFC27A",
+        "rayCount": 24
+      }
+    },
+    {
+      "id": "spectral",
+      "name": "Spectral Flash",
+      "set": {
+        "chromaOn": true,
+        "spotsOn": true
+      }
     }
   ],
   "passes": [

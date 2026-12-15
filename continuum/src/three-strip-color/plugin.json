@@ -1,79 +1,286 @@
 {
-  "aureaPlugin": 3,
+  "aureaPlugin": 3.1,
   "id": "community.cxfx.three-strip-color",
-  "version": "2.0.0",
+  "version": "3.0.0",
   "author": "aurea-plugins (independent implementation)",
   "name": {
     "en": "CX Three Strip Color",
     "pt-BR": "CX Three Strip Color"
   },
   "description": {
-    "en": "Three-strip dye-transfer look modelled in density: separation records with adjustable separation, printed in cyan, magenta and yellow dyes with realistic unwanted absorptions. Independent counterpart of the Boris FX Continuum filter \"BCC Three Strip\" for AUREA, written from scratch. Not affiliated with or endorsed by Boris FX.",
-    "pt-BR": "Three-strip dye-transfer look modelled in density: separation records with adjustable separation, printed in cyan, magenta and yellow dyes with realistic unwanted absorptions. Equivalente independente do filtro \"BCC Three Strip\" do Boris FX Continuum para o AUREA, escrito do zero. Sem vinculo com a Boris FX."
+    "en": "Three-strip dye transfer modelled in density: red, green and blue separation records with per-strip intensity and smoothing (gaussian pyramid), printed in cyan, magenta and yellow dyes with unwanted absorptions, strip views, opacity and the colour correction group. Independent counterpart of the Boris FX Continuum filter \"BCC Three Strip\" for AUREA, written from scratch. Not affiliated with or endorsed by Boris FX.",
+    "pt-BR": "Three-strip dye transfer modelled in density: red, green and blue separation records with per-strip intensity and smoothing (gaussian pyramid), printed in cyan, magenta and yellow dyes with unwanted absorptions, strip views, opacity and the colour correction group. Equivalente independente do filtro \"BCC Three Strip\" do Boris FX Continuum para o AUREA, escrito do zero. Sem vinculo com a Boris FX."
   },
   "category": "CX Film Style",
   "kind": "shader",
   "params": [
     {
-      "id": "amount",
+      "id": "tsView",
+      "type": "enum",
+      "label": "View",
+      "options": [
+        "Output",
+        "Red",
+        "Green",
+        "Blue"
+      ],
+      "default": 0
+    },
+    {
+      "id": "tsOpacity",
       "type": "float",
-      "label": "Amount",
-      "default": 1.0,
+      "label": "Opacity",
+      "default": 100,
       "min": 0,
-      "max": 1
+      "max": 100
     },
     {
-      "id": "redSep",
+      "id": "redInt",
       "type": "float",
-      "label": "Red Separation",
-      "default": 0.35,
-      "min": -0.5,
-      "max": 2
+      "label": "Red Intensity",
+      "default": 100,
+      "min": 0,
+      "max": 300
     },
     {
-      "id": "greenSep",
+      "id": "redSmooth",
       "type": "float",
-      "label": "Green Separation",
-      "default": 0.2,
-      "min": -0.5,
-      "max": 2
+      "label": "Red Smooth",
+      "default": 0,
+      "min": 0,
+      "max": 100
     },
     {
-      "id": "blueSep",
+      "id": "greenInt",
       "type": "float",
-      "label": "Blue Separation",
-      "default": 0.25,
-      "min": -0.5,
-      "max": 2
+      "label": "Green Intensity",
+      "default": 100,
+      "min": 0,
+      "max": 300
     },
     {
-      "id": "saturation",
+      "id": "greenSmooth",
+      "type": "float",
+      "label": "Green Smooth",
+      "default": 0,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "blueInt",
+      "type": "float",
+      "label": "Blue Intensity",
+      "default": 100,
+      "min": 0,
+      "max": 300
+    },
+    {
+      "id": "blueSmooth",
+      "type": "float",
+      "label": "Blue Smooth",
+      "default": 0,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "ccHue",
+      "type": "angle",
+      "label": "Hue",
+      "default": 0,
+      "min": -180,
+      "max": 180
+    },
+    {
+      "id": "ccSat",
       "type": "float",
       "label": "Saturation",
-      "default": 0.1,
-      "min": -1,
-      "max": 1
+      "default": 0,
+      "min": -100,
+      "max": 100
     },
     {
-      "id": "contrast",
+      "id": "ccBri",
+      "type": "float",
+      "label": "Brightness",
+      "default": 0,
+      "min": -100,
+      "max": 100
+    },
+    {
+      "id": "ccCon",
       "type": "float",
       "label": "Contrast",
-      "default": 1.0,
-      "min": 0.3,
-      "max": 2.5
+      "default": 0,
+      "min": -100,
+      "max": 100
     },
     {
-      "id": "exposure",
+      "id": "ccGam",
       "type": "float",
-      "label": "Exposure (stops)",
+      "label": "Gamma",
+      "default": 1.0,
+      "min": 0.1,
+      "max": 5
+    },
+    {
+      "id": "ccTmp",
+      "type": "float",
+      "label": "Temperature",
       "default": 0,
-      "min": -4,
-      "max": 4
+      "min": -100,
+      "max": 100
+    },
+    {
+      "id": "ccCm",
+      "type": "float",
+      "label": "Cyan/Magenta",
+      "default": 0,
+      "min": -100,
+      "max": 100
+    },
+    {
+      "id": "ccR",
+      "type": "float",
+      "label": "Red",
+      "default": 0,
+      "min": -100,
+      "max": 100
+    },
+    {
+      "id": "ccG",
+      "type": "float",
+      "label": "Green",
+      "default": 0,
+      "min": -100,
+      "max": 100
+    },
+    {
+      "id": "ccB",
+      "type": "float",
+      "label": "Blue",
+      "default": 0,
+      "min": -100,
+      "max": 100
+    },
+    {
+      "id": "mixOrig",
+      "type": "float",
+      "label": "Mix with Original",
+      "default": 0,
+      "min": 0,
+      "max": 100
+    }
+  ],
+  "presets": [
+    {
+      "id": "classic",
+      "name": "Classic Dye Transfer",
+      "set": {}
+    },
+    {
+      "id": "vivid",
+      "name": "Vivid",
+      "set": {
+        "redInt": 120,
+        "greenInt": 110,
+        "blueInt": 115,
+        "ccSat": 15
+      }
+    },
+    {
+      "id": "soft-print",
+      "name": "Soft Print",
+      "set": {
+        "redSmooth": 20,
+        "greenSmooth": 10,
+        "blueSmooth": 30,
+        "ccCon": -10
+      }
     }
   ],
   "passes": [
     {
-      "shader": "main.frag"
+      "shader": "pass1.frag",
+      "target": "ts1h"
+    },
+    {
+      "shader": "pass2.frag",
+      "target": "ts1v",
+      "inputs": {
+        "ts1h": "ts1h"
+      }
+    },
+    {
+      "shader": "pass3.frag",
+      "target": "ts2h",
+      "inputs": {
+        "ts1v": "ts1v"
+      }
+    },
+    {
+      "shader": "pass4.frag",
+      "target": "ts2v",
+      "inputs": {
+        "ts2h": "ts2h"
+      }
+    },
+    {
+      "shader": "pass5.frag",
+      "target": "ts3h",
+      "scale": 0.5,
+      "inputs": {
+        "ts2v": "ts2v"
+      }
+    },
+    {
+      "shader": "pass6.frag",
+      "target": "ts3v",
+      "scale": 0.5,
+      "inputs": {
+        "ts3h": "ts3h"
+      }
+    },
+    {
+      "shader": "pass7.frag",
+      "target": "ts4h",
+      "scale": 0.5,
+      "inputs": {
+        "ts3v": "ts3v"
+      }
+    },
+    {
+      "shader": "pass8.frag",
+      "target": "ts4v",
+      "scale": 0.5,
+      "inputs": {
+        "ts4h": "ts4h"
+      }
+    },
+    {
+      "shader": "pass9.frag",
+      "target": "ts5h",
+      "scale": 0.25,
+      "inputs": {
+        "ts4v": "ts4v"
+      }
+    },
+    {
+      "shader": "pass10.frag",
+      "target": "ts5v",
+      "scale": 0.25,
+      "inputs": {
+        "ts5h": "ts5h"
+      }
+    },
+    {
+      "shader": "pass11.frag",
+      "inputs": {
+        "ts1v": "ts1v",
+        "ts2v": "ts2v",
+        "ts3v": "ts3v",
+        "ts4v": "ts4v",
+        "ts5v": "ts5v"
+      }
     }
   ]
 }

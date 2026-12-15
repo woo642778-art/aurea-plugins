@@ -1,19 +1,30 @@
 {
-  "aureaPlugin": 3,
+  "aureaPlugin": 3.1,
   "id": "community.cxfx.radial-blur",
-  "version": "2.0.0",
+  "version": "3.0.0",
   "author": "aurea-plugins (independent implementation)",
   "name": {
     "en": "CX Radial Blur",
     "pt-BR": "CX Radial Blur"
   },
   "description": {
-    "en": "Zoom (geometric steps, exact coverage) or spin blur around a centre, 3 passes x 16 jittered taps (4096 effective samples) at full resolution: smooth even at large amounts. Independent counterpart of the Boris FX Continuum filter \"BCC Radial Blur\" for AUREA, written from scratch. Not affiliated with or endorsed by Boris FX.",
-    "pt-BR": "Zoom (geometric steps, exact coverage) or spin blur around a centre, 3 passes x 16 jittered taps (4096 effective samples) at full resolution: smooth even at large amounts. Equivalente independente do filtro \"BCC Radial Blur\" do Boris FX Continuum para o AUREA, escrito do zero. Sem vinculo com a Boris FX."
+    "en": "Zoom, spin or both around a centre: 3 passes x 16 jittered taps each (4096 effective samples) at full resolution, geometric zoom steps, smear falloff that keeps the centre sharp, threshold, maximum deviation, channels and apply modes. Independent counterpart of the Boris FX Continuum filter \"BCC Radial Blur\" for AUREA, written from scratch. Not affiliated with or endorsed by Boris FX.",
+    "pt-BR": "Zoom, spin or both around a centre: 3 passes x 16 jittered taps each (4096 effective samples) at full resolution, geometric zoom steps, smear falloff that keeps the centre sharp, threshold, maximum deviation, channels and apply modes. Equivalente independente do filtro \"BCC Radial Blur\" do Boris FX Continuum para o AUREA, escrito do zero. Sem vinculo com a Boris FX."
   },
   "category": "CX Blurs",
   "kind": "shader",
   "params": [
+    {
+      "id": "blurType",
+      "type": "enum",
+      "label": "Blur Type",
+      "options": [
+        "Zoom",
+        "Spin",
+        "Zoom and Spin"
+      ],
+      "default": 0
+    },
     {
       "id": "center",
       "type": "point",
@@ -24,22 +35,132 @@
       ]
     },
     {
-      "id": "blurType",
+      "id": "blurAmount",
+      "type": "float",
+      "label": "Blur Amount",
+      "default": 12,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "smearFalloff",
+      "type": "float",
+      "label": "Smear Falloff",
+      "default": 0,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "blurThr",
+      "type": "float",
+      "label": "Blur Threshold",
+      "default": 0,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "maxDev",
+      "type": "float",
+      "label": "Maximum Deviation",
+      "default": 100,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "applyMode",
       "type": "enum",
-      "label": "Type",
+      "label": "Apply Mode",
       "options": [
-        "Zoom",
-        "Spin"
+        "Normal",
+        "Lighten",
+        "Darken",
+        "Multiply",
+        "Screen",
+        "Difference",
+        "Lighter",
+        "Darker",
+        "Scale Multiply",
+        "Scale Screen",
+        "Difference X 2",
+        "Difference X 4",
+        "Add",
+        "Subtract",
+        "Overlay",
+        "Soft Light",
+        "Hard Light",
+        "Hue",
+        "Saturation",
+        "Color",
+        "Luminosity",
+        "Transparency",
+        "Opacity",
+        "Boost Expo 1",
+        "Boost Expo 2",
+        "Boost Eq Power +",
+        "Boost Eq Power -",
+        "Boost Bias",
+        "50-50 Mix",
+        "Behind",
+        "In Front",
+        "None"
       ],
       "default": 0
     },
     {
-      "id": "blurAmount",
+      "id": "applyMix",
       "type": "float",
-      "label": "Amount",
-      "default": 0.12,
+      "label": "Apply Mix",
+      "default": 100,
       "min": 0,
-      "max": 0.95
+      "max": 100
+    },
+    {
+      "id": "channels",
+      "type": "enum",
+      "label": "Channels",
+      "options": [
+        "RGBA",
+        "RGB",
+        "Alpha",
+        "Red",
+        "Green",
+        "Blue"
+      ],
+      "default": 0
+    },
+    {
+      "id": "mixOrig",
+      "type": "float",
+      "label": "Mix with Original",
+      "default": 0,
+      "min": 0,
+      "max": 100
+    }
+  ],
+  "presets": [
+    {
+      "id": "warp",
+      "name": "Warp Speed",
+      "set": {
+        "blurAmount": 40
+      }
+    },
+    {
+      "id": "spin",
+      "name": "Spin",
+      "set": {
+        "blurType": 1,
+        "blurAmount": 15
+      }
+    },
+    {
+      "id": "vortex",
+      "name": "Vortex",
+      "set": {
+        "blurType": 2,
+        "blurAmount": 25,
+        "smearFalloff": 40
+      }
     }
   ],
   "passes": [
@@ -77,8 +198,15 @@
     },
     {
       "shader": "pass6.frag",
+      "target": "rs2",
       "inputs": {
         "rs1": "rs1"
+      }
+    },
+    {
+      "shader": "pass7.frag",
+      "inputs": {
+        "rs2": "rs2"
       }
     }
   ],

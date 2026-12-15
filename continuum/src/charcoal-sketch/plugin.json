@@ -1,124 +1,285 @@
 {
-  "aureaPlugin": 3,
+  "aureaPlugin": 3.1,
   "id": "community.cxfx.charcoal-sketch",
-  "version": "2.0.0",
+  "version": "3.0.0",
   "author": "aurea-plugins (independent implementation)",
   "name": {
     "en": "CX Charcoal Sketch",
     "pt-BR": "CX Charcoal Sketch"
   },
   "description": {
-    "en": "Charcoal drawing: broad smudged LIC strokes along two close angles, dark fills, thick DoG edges, and deposition thresholded against the paper tooth so the grain of the sheet shows through. Independent counterpart of the Boris FX Continuum filter \"BCC Charcoal Sketch\" for AUREA, written from scratch. Not affiliated with or endorsed by Boris FX.",
-    "pt-BR": "Charcoal drawing: broad smudged LIC strokes along two close angles, dark fills, thick DoG edges, and deposition thresholded against the paper tooth so the grain of the sheet shows through. Equivalente independente do filtro \"BCC Charcoal Sketch\" do Boris FX Continuum para o AUREA, escrito do zero. Sem vinculo com a Boris FX."
+    "en": "Charcoal drawing: thick XDoG edges with sensitivity, thicken, median and contract/expand, broad LIC strokes along two close angles filling the darks, deposition thresholded against the paper tooth so the sheet shows through, foreground / background colour and opacity, reverse colours, apply modes and temporal smoothing. Independent counterpart of the Boris FX Continuum filter \"BCC Charcoal Sketch\" for AUREA, written from scratch. Not affiliated with or endorsed by Boris FX.",
+    "pt-BR": "Charcoal drawing: thick XDoG edges with sensitivity, thicken, median and contract/expand, broad LIC strokes along two close angles filling the darks, deposition thresholded against the paper tooth so the sheet shows through, foreground / background colour and opacity, reverse colours, apply modes and temporal smoothing. Equivalente independente do filtro \"BCC Charcoal Sketch\" do Boris FX Continuum para o AUREA, escrito do zero. Sem vinculo com a Boris FX."
   },
   "category": "CX Art Looks",
   "kind": "shader",
   "params": [
     {
-      "id": "strokeWidth",
+      "id": "temporal",
+      "type": "enum",
+      "label": "Temporal Smoothing",
+      "options": [
+        "Off",
+        "On",
+        "Lines Only"
+      ],
+      "default": 0
+    },
+    {
+      "id": "soften",
       "type": "float",
-      "label": "Stroke Width (px)",
+      "label": "Soften",
+      "default": 30,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "lineStyle",
+      "type": "enum",
+      "label": "Line Style",
+      "options": [
+        "Light",
+        "Medium",
+        "Heavy"
+      ],
+      "default": 1
+    },
+    {
+      "id": "lineThr",
+      "type": "float",
+      "label": "Line Threshold",
+      "default": 50,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "lineWidth",
+      "type": "float",
+      "label": "Line Width",
       "default": 2.5,
-      "min": 0.5,
+      "min": 0.3,
       "max": 20
     },
     {
-      "id": "strokeLength",
+      "id": "softenDev",
       "type": "float",
-      "label": "Stroke Length (px)",
+      "label": "Soften Max Deviation",
       "default": 40,
-      "min": 2,
-      "max": 300
+      "min": 0,
+      "max": 100
     },
     {
-      "id": "strokeAngle",
-      "type": "angle",
-      "label": "Stroke Angle",
-      "default": 50,
-      "min": -360,
-      "max": 360
-    },
-    {
-      "id": "edgeStrength",
+      "id": "softenIter",
       "type": "float",
-      "label": "Edge Strength",
-      "default": 1.0,
+      "label": "Soften Iterations",
+      "default": 1,
+      "min": 1,
+      "max": 4
+    },
+    {
+      "id": "sensitivity",
+      "type": "float",
+      "label": "Sensitivity",
+      "default": 50,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "thicken",
+      "type": "float",
+      "label": "Thicken",
+      "default": 0.5,
       "min": 0,
       "max": 4
     },
     {
-      "id": "lightBalance",
+      "id": "blurAmt",
       "type": "float",
-      "label": "Light Balance",
-      "default": 0.5,
+      "label": "Blur",
+      "default": 2,
       "min": 0,
-      "max": 1
+      "max": 10
     },
     {
-      "id": "paperTexture",
+      "id": "median",
       "type": "float",
-      "label": "Paper Texture",
-      "default": 0.7,
+      "label": "Median",
+      "default": 1,
       "min": 0,
-      "max": 1
+      "max": 4
     },
     {
-      "id": "charcoalColor",
+      "id": "contractExpand",
+      "type": "float",
+      "label": "Contract/Expand",
+      "default": 0,
+      "min": -20,
+      "max": 20
+    },
+    {
+      "id": "fgOpacity",
+      "type": "float",
+      "label": "Foreground Opacity",
+      "default": 100,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "fgColor",
       "type": "color",
-      "label": "Charcoal Color",
+      "label": "Foreground Color",
       "default": "#1A1A1C"
     },
     {
-      "id": "paperColor",
+      "id": "bgOpacity",
+      "type": "float",
+      "label": "Background Opacity",
+      "default": 100,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "bgColor",
       "type": "color",
-      "label": "Paper Color",
+      "label": "Background Color",
       "default": "#EFEBE2"
     },
     {
-      "id": "mixAmount",
+      "id": "reverseColors",
+      "type": "bool",
+      "label": "Reverse Colors",
+      "default": false
+    },
+    {
+      "id": "applyMode",
+      "type": "enum",
+      "label": "Apply Mode",
+      "options": [
+        "Normal",
+        "Lighten",
+        "Darken",
+        "Multiply",
+        "Screen",
+        "Difference",
+        "Lighter",
+        "Darker",
+        "Scale Multiply",
+        "Scale Screen",
+        "Difference X 2",
+        "Difference X 4",
+        "Add",
+        "Subtract",
+        "Overlay",
+        "Soft Light",
+        "Hard Light",
+        "Hue",
+        "Saturation",
+        "Color",
+        "Luminosity",
+        "Transparency",
+        "Opacity",
+        "Boost Expo 1",
+        "Boost Expo 2",
+        "Boost Eq Power +",
+        "Boost Eq Power -",
+        "Boost Bias",
+        "50-50 Mix",
+        "Behind",
+        "In Front",
+        "None"
+      ],
+      "default": 0
+    },
+    {
+      "id": "applyMix",
       "type": "float",
-      "label": "Mix",
-      "default": 1.0,
+      "label": "Apply Mix",
+      "default": 100,
       "min": 0,
-      "max": 1
+      "max": 100
+    },
+    {
+      "id": "mixOrig",
+      "type": "float",
+      "label": "Mix with Original",
+      "default": 0,
+      "min": 0,
+      "max": 100
+    }
+  ],
+  "uses": [
+    "history"
+  ],
+  "presets": [
+    {
+      "id": "soft-charcoal",
+      "name": "Soft Charcoal",
+      "set": {
+        "lineStyle": 0,
+        "blurAmt": 5
+      }
+    },
+    {
+      "id": "bold",
+      "name": "Bold Strokes",
+      "set": {
+        "lineStyle": 2,
+        "lineWidth": 4
+      }
+    },
+    {
+      "id": "white-chalk",
+      "name": "White Chalk",
+      "set": {
+        "reverseColors": true,
+        "bgColor": "#202022",
+        "fgColor": "#F2F0EA"
+      }
     }
   ],
   "passes": [
     {
       "shader": "pass1.frag",
-      "target": "pah"
+      "target": "sb"
     },
     {
       "shader": "pass2.frag",
-      "target": "pav",
+      "target": "eah",
       "inputs": {
-        "pah": "pah"
+        "sb": "sb"
       }
     },
     {
       "shader": "pass3.frag",
-      "target": "pbh",
+      "target": "eav",
       "inputs": {
-        "pav": "pav"
+        "eah": "eah"
       }
     },
     {
       "shader": "pass4.frag",
-      "target": "pbv",
+      "target": "ebh",
       "inputs": {
-        "pbh": "pbh"
+        "eav": "eav"
       }
     },
     {
       "shader": "pass5.frag",
-      "target": "pth",
-      "scale": 0.5,
+      "target": "ebv",
       "inputs": {
-        "pbv": "pbv"
+        "ebh": "ebh"
       }
     },
     {
       "shader": "pass6.frag",
+      "target": "pth",
+      "scale": 0.5,
+      "inputs": {
+        "ebv": "ebv"
+      }
+    },
+    {
+      "shader": "pass7.frag",
       "target": "ptv",
       "scale": 0.5,
       "inputs": {
@@ -126,10 +287,10 @@
       }
     },
     {
-      "shader": "pass7.frag",
+      "shader": "pass8.frag",
       "inputs": {
-        "pav": "pav",
-        "pbv": "pbv",
+        "eav": "eav",
+        "ebv": "ebv",
         "ptv": "ptv"
       }
     }

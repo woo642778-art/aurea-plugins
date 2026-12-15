@@ -1,115 +1,403 @@
 {
-  "aureaPlugin": 3,
+  "aureaPlugin": 3.1,
   "id": "community.cxfx.film-process",
-  "version": "2.0.0",
+  "version": "3.0.0",
   "author": "aurea-plugins (independent implementation)",
   "name": {
     "en": "CX Film Process",
     "pt-BR": "CX Film Process"
   },
   "description": {
-    "en": "Film stock and print emulation on scene-linear light: exposure in stops, white balance, dye saturation, a print curve with highlight shoulder (HDR rolls off smoothly), logit contrast with a soft toe, dye crossover (warm highlights, cool shadows), split toning and fade. Independent counterpart of the Boris FX Continuum filter \"BCC Film Process\" for AUREA, written from scratch. Not affiliated with or endorsed by Boris FX.",
-    "pt-BR": "Film stock and print emulation on scene-linear light: exposure in stops, white balance, dye saturation, a print curve with highlight shoulder (HDR rolls off smoothly), logit contrast with a soft toe, dye crossover (warm highlights, cool shadows), split toning and fade. Equivalente independente do filtro \"BCC Film Process\" do Boris FX Continuum para o AUREA, escrito do zero. Sem vinculo com a Boris FX."
+    "en": "Film process emulation in stages: pre-process (gamma compensation, saturation in five saturation models, brightness, contrast), lens misting (highlight bloom and shadow veil from a gaussian pyramid with spread and threshold), a film print curve with shoulder, overall / highlight / shadow tinting with thresholds, and post-process warm/cool balance and hue, saturation, brightness, contrast, gamma. Independent counterpart of the Boris FX Continuum filter \"BCC Film Process\" for AUREA, written from scratch. Not affiliated with or endorsed by Boris FX.",
+    "pt-BR": "Film process emulation in stages: pre-process (gamma compensation, saturation in five saturation models, brightness, contrast), lens misting (highlight bloom and shadow veil from a gaussian pyramid with spread and threshold), a film print curve with shoulder, overall / highlight / shadow tinting with thresholds, and post-process warm/cool balance and hue, saturation, brightness, contrast, gamma. Equivalente independente do filtro \"BCC Film Process\" do Boris FX Continuum para o AUREA, escrito do zero. Sem vinculo com a Boris FX."
   },
   "category": "CX Film Style",
   "kind": "shader",
   "params": [
     {
-      "id": "exposure",
-      "type": "float",
-      "label": "Exposure (stops)",
-      "default": 0,
-      "min": -6,
-      "max": 6
+      "id": "fpQuality",
+      "type": "enum",
+      "label": "Quality",
+      "options": [
+        "Draft",
+        "Normal",
+        "High"
+      ],
+      "default": 1
     },
     {
-      "id": "filmContrast",
-      "type": "float",
-      "label": "Contrast",
-      "default": 1.15,
-      "min": 0.2,
-      "max": 3
+      "id": "operation",
+      "type": "enum",
+      "label": "Operation",
+      "options": [
+        "Normal",
+        "PreProcess Only"
+      ],
+      "default": 0
     },
     {
-      "id": "toe",
-      "type": "float",
-      "label": "Toe",
-      "default": 0.3,
-      "min": 0,
-      "max": 1
+      "id": "satMode",
+      "type": "enum",
+      "label": "Saturation Mode",
+      "options": [
+        "HSV",
+        "HSL",
+        "HSI",
+        "HSP",
+        "HSLuma"
+      ],
+      "default": 4
     },
     {
-      "id": "shoulder",
+      "id": "gammaComp",
       "type": "float",
-      "label": "Shoulder",
-      "default": 0.35,
-      "min": 0,
-      "max": 1
+      "label": "Gamma Compensation",
+      "default": 1.0,
+      "min": 0.1,
+      "max": 4
     },
     {
-      "id": "saturation",
+      "id": "preSat",
       "type": "float",
       "label": "Saturation",
-      "default": 1.1,
-      "min": 0,
-      "max": 3
+      "default": 10,
+      "min": -100,
+      "max": 100
     },
     {
-      "id": "temperature",
+      "id": "preBright",
       "type": "float",
-      "label": "Temperature",
+      "label": "Brightness",
       "default": 0,
-      "min": -1,
-      "max": 1
+      "min": -100,
+      "max": 100
     },
     {
-      "id": "tintShift",
+      "id": "preCon",
       "type": "float",
-      "label": "Tint",
+      "label": "Contrast",
+      "default": 10,
+      "min": -100,
+      "max": 100
+    },
+    {
+      "id": "shadowMist",
+      "type": "float",
+      "label": "Shadow Mist",
       "default": 0,
-      "min": -1,
-      "max": 1
-    },
-    {
-      "id": "crossover",
-      "type": "float",
-      "label": "Crossover",
-      "default": 0.3,
       "min": 0,
-      "max": 1
+      "max": 100
     },
     {
-      "id": "shadowColor",
-      "type": "color",
-      "label": "Shadow Tint",
-      "default": "#2E5A73"
+      "id": "shadowSpread",
+      "type": "float",
+      "label": "Shadow Spread",
+      "default": 20,
+      "min": 0,
+      "max": 128
     },
     {
-      "id": "highlightColor",
+      "id": "shadowThr",
+      "type": "float",
+      "label": "Shadow Threshold",
+      "default": 30,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "highlightMist",
+      "type": "float",
+      "label": "Highlight Mist",
+      "default": 25,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "highlightSpread",
+      "type": "float",
+      "label": "Highlight Spread",
+      "default": 30,
+      "min": 0,
+      "max": 128
+    },
+    {
+      "id": "highlightThr",
+      "type": "float",
+      "label": "Highlight Threshold",
+      "default": 70,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "overallTint",
+      "type": "float",
+      "label": "Overall Tint",
+      "default": 0,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "overallTintColor",
       "type": "color",
+      "label": "Overall Tint Color",
+      "default": "#F0D2A8"
+    },
+    {
+      "id": "highlightTint",
+      "type": "float",
       "label": "Highlight Tint",
+      "default": 15,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "highlightTintColor",
+      "type": "color",
+      "label": "Highlight Tint Color",
       "default": "#F2C38A"
     },
     {
-      "id": "tintAmount",
+      "id": "shadowTint",
       "type": "float",
-      "label": "Tint Amount",
-      "default": 0.15,
+      "label": "Shadow Tint",
+      "default": 20,
       "min": 0,
-      "max": 1
+      "max": 100
     },
     {
-      "id": "fade",
+      "id": "shadowTintColor",
+      "type": "color",
+      "label": "Shadow Tint Color",
+      "default": "#2E5A73"
+    },
+    {
+      "id": "tintHiThr",
       "type": "float",
-      "label": "Fade",
-      "default": 0.05,
+      "label": "Highlight Tint Threshold",
+      "default": 60,
       "min": 0,
-      "max": 1
+      "max": 100
+    },
+    {
+      "id": "tintShThr",
+      "type": "float",
+      "label": "Shadow Tint Threshold",
+      "default": 40,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "warmCool",
+      "type": "float",
+      "label": "Warm/Cool Balance",
+      "default": 0,
+      "min": -100,
+      "max": 100
+    },
+    {
+      "id": "warmCoolHue",
+      "type": "angle",
+      "label": "Warm/Cool Hue",
+      "default": 0,
+      "min": -360,
+      "max": 360
+    },
+    {
+      "id": "postSat",
+      "type": "float",
+      "label": "Post Saturation",
+      "default": 0,
+      "min": -100,
+      "max": 100
+    },
+    {
+      "id": "postBright",
+      "type": "float",
+      "label": "Post Brightness",
+      "default": 0,
+      "min": -100,
+      "max": 100
+    },
+    {
+      "id": "postCon",
+      "type": "float",
+      "label": "Post Contrast",
+      "default": 0,
+      "min": -100,
+      "max": 100
+    },
+    {
+      "id": "outGamma",
+      "type": "float",
+      "label": "Output Gamma",
+      "default": 1.0,
+      "min": 0.1,
+      "max": 4
+    },
+    {
+      "id": "mixOrig",
+      "type": "float",
+      "label": "Mix with Original",
+      "default": 0,
+      "min": 0,
+      "max": 100
+    }
+  ],
+  "presets": [
+    {
+      "id": "teal-orange",
+      "name": "Teal and Orange",
+      "set": {
+        "highlightTint": 35,
+        "shadowTint": 45,
+        "preSat": 15
+      }
+    },
+    {
+      "id": "dreamy",
+      "name": "Dreamy Mist",
+      "set": {
+        "highlightMist": 70,
+        "shadowMist": 40,
+        "highlightSpread": 60
+      }
+    },
+    {
+      "id": "faded-print",
+      "name": "Faded Print",
+      "set": {
+        "postCon": -25,
+        "postSat": -30,
+        "overallTint": 25
+      }
+    },
+    {
+      "id": "cool-night",
+      "name": "Cool Night",
+      "set": {
+        "warmCool": -60,
+        "postBright": -10,
+        "shadowTint": 50
+      }
     }
   ],
   "passes": [
     {
-      "shader": "main.frag"
+      "shader": "pass1.frag",
+      "target": "fm1h"
+    },
+    {
+      "shader": "pass2.frag",
+      "target": "fm1v",
+      "inputs": {
+        "fm1h": "fm1h"
+      }
+    },
+    {
+      "shader": "pass3.frag",
+      "target": "fm2h",
+      "inputs": {
+        "fm1v": "fm1v"
+      }
+    },
+    {
+      "shader": "pass4.frag",
+      "target": "fm2v",
+      "inputs": {
+        "fm2h": "fm2h"
+      }
+    },
+    {
+      "shader": "pass5.frag",
+      "target": "fm3h",
+      "scale": 0.5,
+      "inputs": {
+        "fm2v": "fm2v"
+      }
+    },
+    {
+      "shader": "pass6.frag",
+      "target": "fm3v",
+      "scale": 0.5,
+      "inputs": {
+        "fm3h": "fm3h"
+      }
+    },
+    {
+      "shader": "pass7.frag",
+      "target": "fm4h",
+      "scale": 0.5,
+      "inputs": {
+        "fm3v": "fm3v"
+      }
+    },
+    {
+      "shader": "pass8.frag",
+      "target": "fm4v",
+      "scale": 0.5,
+      "inputs": {
+        "fm4h": "fm4h"
+      }
+    },
+    {
+      "shader": "pass9.frag",
+      "target": "fm5h",
+      "scale": 0.25,
+      "inputs": {
+        "fm4v": "fm4v"
+      }
+    },
+    {
+      "shader": "pass10.frag",
+      "target": "fm5v",
+      "scale": 0.25,
+      "inputs": {
+        "fm5h": "fm5h"
+      }
+    },
+    {
+      "shader": "pass11.frag",
+      "target": "fm6h",
+      "scale": 0.25,
+      "inputs": {
+        "fm5v": "fm5v"
+      }
+    },
+    {
+      "shader": "pass12.frag",
+      "target": "fm6v",
+      "scale": 0.25,
+      "inputs": {
+        "fm6h": "fm6h"
+      }
+    },
+    {
+      "shader": "pass13.frag",
+      "target": "fm7h",
+      "scale": 0.125,
+      "inputs": {
+        "fm6v": "fm6v"
+      }
+    },
+    {
+      "shader": "pass14.frag",
+      "target": "fm7v",
+      "scale": 0.125,
+      "inputs": {
+        "fm7h": "fm7h"
+      }
+    },
+    {
+      "shader": "pass15.frag",
+      "inputs": {
+        "fm1v": "fm1v",
+        "fm2v": "fm2v",
+        "fm3v": "fm3v",
+        "fm4v": "fm4v",
+        "fm5v": "fm5v",
+        "fm6v": "fm6v",
+        "fm7v": "fm7v"
+      }
     }
   ],
   "textures": {

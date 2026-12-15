@@ -1,132 +1,515 @@
 {
-  "aureaPlugin": 3,
+  "aureaPlugin": 3.1,
   "id": "community.cxfx.pencil-sketch",
-  "version": "2.0.0",
+  "version": "3.0.0",
   "author": "aurea-plugins (independent implementation)",
   "name": {
     "en": "CX Pencil Sketch",
     "pt-BR": "CX Pencil Sketch"
   },
   "description": {
-    "en": "Graphite drawing: DoG outlines, shading built from three layers of LIC pencil streaks (line integrals of a grain plate along the stroke angle) by darkness, graphite catching on the paper tooth of a 2048 px paper plate, optional colourise. Independent counterpart of the Boris FX Continuum filter \"BCC Pencil Sketch\" for AUREA, written from scratch. Not affiliated with or endorsed by Boris FX.",
-    "pt-BR": "Graphite drawing: DoG outlines, shading built from three layers of LIC pencil streaks (line integrals of a grain plate along the stroke angle) by darkness, graphite catching on the paper tooth of a 2048 px paper plate, optional colourise. Equivalente independente do filtro \"BCC Pencil Sketch\" do Boris FX Continuum para o AUREA, escrito do zero. Sem vinculo com a Boris FX."
+    "en": "Pencil drawing: XDoG outlines on a bilateral-softened image with light / medium / heavy styles, thicken, contract/expand, intensity and gamma; dark pixels boosted with LIC graphite hatching that catches on a 2048 px paper plate; a line matte from local contrast and luma ranges; foreground and background colour and opacity, reverse colours, apply modes, five views and temporal smoothing. Independent counterpart of the Boris FX Continuum filter \"BCC Pencil Sketch\" for AUREA, written from scratch. Not affiliated with or endorsed by Boris FX.",
+    "pt-BR": "Pencil drawing: XDoG outlines on a bilateral-softened image with light / medium / heavy styles, thicken, contract/expand, intensity and gamma; dark pixels boosted with LIC graphite hatching that catches on a 2048 px paper plate; a line matte from local contrast and luma ranges; foreground and background colour and opacity, reverse colours, apply modes, five views and temporal smoothing. Equivalente independente do filtro \"BCC Pencil Sketch\" do Boris FX Continuum para o AUREA, escrito do zero. Sem vinculo com a Boris FX."
   },
   "category": "CX Art Looks",
   "kind": "shader",
   "params": [
     {
-      "id": "lineWidth",
-      "type": "float",
-      "label": "Line Width (px)",
-      "default": 1.0,
-      "min": 0.3,
-      "max": 8
+      "id": "ctView",
+      "type": "enum",
+      "label": "View",
+      "options": [
+        "Output",
+        "Background",
+        "Lines",
+        "UnMasked Lines",
+        "Cartoon Matte"
+      ],
+      "default": 0
     },
     {
-      "id": "edgeStrength",
+      "id": "temporal",
+      "type": "enum",
+      "label": "Temporal Smoothing",
+      "options": [
+        "Off",
+        "On",
+        "Lines Only"
+      ],
+      "default": 0
+    },
+    {
+      "id": "soften",
       "type": "float",
-      "label": "Edge Strength",
+      "label": "Soften",
+      "default": 20,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "lineStyle",
+      "type": "enum",
+      "label": "Line Style",
+      "options": [
+        "Light",
+        "Medium",
+        "Heavy"
+      ],
+      "default": 1
+    },
+    {
+      "id": "lineThr",
+      "type": "float",
+      "label": "Line Threshold",
+      "default": 55,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "lineWidth",
+      "type": "float",
+      "label": "Line Width",
+      "default": 1.5,
+      "min": 0.3,
+      "max": 12
+    },
+    {
+      "id": "lineSoften",
+      "type": "float",
+      "label": "Line Soften",
+      "default": 40,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "boostContrast",
+      "type": "float",
+      "label": "Boost Contrast",
+      "default": 0,
+      "min": -100,
+      "max": 100
+    },
+    {
+      "id": "softenDev",
+      "type": "float",
+      "label": "Soften Max Deviation",
+      "default": 40,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "softenIter",
+      "type": "float",
+      "label": "Soften Iterations",
+      "default": 1,
+      "min": 1,
+      "max": 4
+    },
+    {
+      "id": "lineIntensity",
+      "type": "float",
+      "label": "Line Intensity",
+      "default": 100,
+      "min": 0,
+      "max": 300
+    },
+    {
+      "id": "lineGamma",
+      "type": "float",
+      "label": "Line Gamma",
       "default": 1.0,
+      "min": 0.1,
+      "max": 4
+    },
+    {
+      "id": "thicken",
+      "type": "float",
+      "label": "Thicken",
+      "default": 0,
       "min": 0,
       "max": 4
     },
     {
-      "id": "shading",
+      "id": "lineBlur",
       "type": "float",
-      "label": "Shading",
-      "default": 0.5,
+      "label": "Line Blur",
+      "default": 0,
       "min": 0,
-      "max": 1
+      "max": 10
     },
     {
-      "id": "strokeAngle",
-      "type": "angle",
-      "label": "Stroke Angle",
-      "default": 35,
-      "min": -360,
-      "max": 360
-    },
-    {
-      "id": "strokeLength",
+      "id": "contractExpand",
       "type": "float",
-      "label": "Stroke Length (px)",
-      "default": 22,
-      "min": 2,
-      "max": 120
+      "label": "Contract/Expand",
+      "default": 0,
+      "min": -20,
+      "max": 20
     },
     {
-      "id": "pencilColor",
+      "id": "boostDarkOn",
+      "type": "bool",
+      "label": "Boost Dark Pixels On",
+      "default": true
+    },
+    {
+      "id": "darkCutoff",
+      "type": "float",
+      "label": "Dark Pixel Cutoff",
+      "default": 35,
+      "min": 0,
+      "max": 100,
+      "visible_if": {
+        "param": "boostDarkOn",
+        "equals": true
+      }
+    },
+    {
+      "id": "darkSoften",
+      "type": "float",
+      "label": "Dark Pixel Soften",
+      "default": 30,
+      "min": 0,
+      "max": 100,
+      "visible_if": {
+        "param": "boostDarkOn",
+        "equals": true
+      }
+    },
+    {
+      "id": "addToLines",
+      "type": "float",
+      "label": "Add to Lines",
+      "default": 70,
+      "min": 0,
+      "max": 100,
+      "visible_if": {
+        "param": "boostDarkOn",
+        "equals": true
+      }
+    },
+    {
+      "id": "boostLines",
+      "type": "float",
+      "label": "Boost Lines",
+      "default": 100,
+      "min": 0,
+      "max": 300
+    },
+    {
+      "id": "matteOn",
+      "type": "bool",
+      "label": "Line Matte On",
+      "default": false
+    },
+    {
+      "id": "localDiffOn",
+      "type": "bool",
+      "label": "Local Diffs On",
+      "default": true,
+      "visible_if": {
+        "param": "matteOn",
+        "equals": true
+      }
+    },
+    {
+      "id": "applyWhen",
+      "type": "enum",
+      "label": "Apply When",
+      "options": [
+        "Inside Matte",
+        "Outside Matte"
+      ],
+      "default": 0,
+      "visible_if": {
+        "param": "matteOn",
+        "equals": true
+      }
+    },
+    {
+      "id": "diffThr",
+      "type": "float",
+      "label": "Diff Threshold",
+      "default": 10,
+      "min": 0,
+      "max": 100,
+      "visible_if": {
+        "param": "matteOn",
+        "equals": true
+      }
+    },
+    {
+      "id": "diffScale",
+      "type": "float",
+      "label": "Diff Scale",
+      "default": 10,
+      "min": 0,
+      "max": 100,
+      "visible_if": {
+        "param": "matteOn",
+        "equals": true
+      }
+    },
+    {
+      "id": "lumaOn",
+      "type": "bool",
+      "label": "Luma On",
+      "default": false,
+      "visible_if": {
+        "param": "matteOn",
+        "equals": true
+      }
+    },
+    {
+      "id": "lumaThr",
+      "type": "float",
+      "label": "Luma Threshold",
+      "default": 50,
+      "min": 0,
+      "max": 100,
+      "visible_if": {
+        "param": "matteOn",
+        "equals": true
+      }
+    },
+    {
+      "id": "lumaMode",
+      "type": "enum",
+      "label": "Luma Mode",
+      "options": [
+        "Below Threshold",
+        "Above Threshold"
+      ],
+      "default": 0,
+      "visible_if": {
+        "param": "matteOn",
+        "equals": true
+      }
+    },
+    {
+      "id": "lumaDist",
+      "type": "float",
+      "label": "Luma Distance",
+      "default": 0,
+      "min": 0,
+      "max": 100,
+      "visible_if": {
+        "param": "matteOn",
+        "equals": true
+      }
+    },
+    {
+      "id": "lumaScale",
+      "type": "float",
+      "label": "Luma Scale",
+      "default": 100,
+      "min": 0,
+      "max": 400,
+      "visible_if": {
+        "param": "matteOn",
+        "equals": true
+      }
+    },
+    {
+      "id": "smoothMatte",
+      "type": "float",
+      "label": "Smooth Matte",
+      "default": 10,
+      "min": 0,
+      "max": 100,
+      "visible_if": {
+        "param": "matteOn",
+        "equals": true
+      }
+    },
+    {
+      "id": "chokeMatte",
+      "type": "float",
+      "label": "Choke Matte",
+      "default": 0,
+      "min": 0,
+      "max": 100,
+      "visible_if": {
+        "param": "matteOn",
+        "equals": true
+      }
+    },
+    {
+      "id": "fgOpacity",
+      "type": "float",
+      "label": "Foreground Opacity",
+      "default": 100,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "fgColor",
       "type": "color",
-      "label": "Pencil Color",
+      "label": "Foreground Color",
       "default": "#2B2B30"
     },
     {
-      "id": "paperColor",
+      "id": "bgOpacity",
+      "type": "float",
+      "label": "Background Opacity",
+      "default": 100,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "bgColor",
       "type": "color",
-      "label": "Paper Color",
+      "label": "Background Color",
       "default": "#F6F3EC"
     },
     {
-      "id": "paperTexture",
-      "type": "float",
-      "label": "Paper Texture",
-      "default": 0.6,
-      "min": 0,
-      "max": 1
+      "id": "reverseColors",
+      "type": "bool",
+      "label": "Reverse Colors",
+      "default": false
     },
     {
-      "id": "colorize",
-      "type": "float",
-      "label": "Colorize",
-      "default": 0.0,
-      "min": 0,
-      "max": 1
+      "id": "applyMode",
+      "type": "enum",
+      "label": "Apply Mode",
+      "options": [
+        "Normal",
+        "Lighten",
+        "Darken",
+        "Multiply",
+        "Screen",
+        "Difference",
+        "Lighter",
+        "Darker",
+        "Scale Multiply",
+        "Scale Screen",
+        "Difference X 2",
+        "Difference X 4",
+        "Add",
+        "Subtract",
+        "Overlay",
+        "Soft Light",
+        "Hard Light",
+        "Hue",
+        "Saturation",
+        "Color",
+        "Luminosity",
+        "Transparency",
+        "Opacity",
+        "Boost Expo 1",
+        "Boost Expo 2",
+        "Boost Eq Power +",
+        "Boost Eq Power -",
+        "Boost Bias",
+        "50-50 Mix",
+        "Behind",
+        "In Front",
+        "None"
+      ],
+      "default": 0
     },
     {
-      "id": "mixAmount",
+      "id": "applyMix",
       "type": "float",
-      "label": "Mix",
-      "default": 1.0,
+      "label": "Apply Mix",
+      "default": 100,
       "min": 0,
-      "max": 1
+      "max": 100
+    },
+    {
+      "id": "mixOrig",
+      "type": "float",
+      "label": "Mix with Original",
+      "default": 0,
+      "min": 0,
+      "max": 100
+    }
+  ],
+  "uses": [
+    "history"
+  ],
+  "presets": [
+    {
+      "id": "graphite",
+      "name": "Graphite",
+      "set": {}
+    },
+    {
+      "id": "light-sketch",
+      "name": "Light Sketch",
+      "set": {
+        "lineStyle": 0,
+        "boostDarkOn": false
+      }
+    },
+    {
+      "id": "heavy-ink",
+      "name": "Heavy Ink",
+      "set": {
+        "lineStyle": 2,
+        "thicken": 1,
+        "fgColor": "#0A0A0A"
+      }
+    },
+    {
+      "id": "over-color",
+      "name": "Pencil over Color",
+      "set": {
+        "bgOpacity": 25
+      }
+    },
+    {
+      "id": "chalkboard",
+      "name": "Chalkboard",
+      "set": {
+        "reverseColors": true,
+        "bgColor": "#1E2B22",
+        "fgColor": "#EDEDE6"
+      }
     }
   ],
   "passes": [
     {
       "shader": "pass1.frag",
-      "target": "pah"
+      "target": "sb"
     },
     {
       "shader": "pass2.frag",
-      "target": "pav",
+      "target": "eah",
       "inputs": {
-        "pah": "pah"
+        "sb": "sb"
       }
     },
     {
       "shader": "pass3.frag",
-      "target": "pbh",
+      "target": "eav",
       "inputs": {
-        "pav": "pav"
+        "eah": "eah"
       }
     },
     {
       "shader": "pass4.frag",
-      "target": "pbv",
+      "target": "ebh",
       "inputs": {
-        "pbh": "pbh"
+        "eav": "eav"
       }
     },
     {
       "shader": "pass5.frag",
-      "target": "pth",
-      "scale": 0.5,
+      "target": "ebv",
       "inputs": {
-        "pbv": "pbv"
+        "ebh": "ebh"
       }
     },
     {
       "shader": "pass6.frag",
+      "target": "pth",
+      "scale": 0.5,
+      "inputs": {
+        "ebv": "ebv"
+      }
+    },
+    {
+      "shader": "pass7.frag",
       "target": "ptv",
       "scale": 0.5,
       "inputs": {
@@ -134,10 +517,10 @@
       }
     },
     {
-      "shader": "pass7.frag",
+      "shader": "pass8.frag",
       "inputs": {
-        "pav": "pav",
-        "pbv": "pbv",
+        "eav": "eav",
+        "ebv": "ebv",
         "ptv": "ptv"
       }
     }

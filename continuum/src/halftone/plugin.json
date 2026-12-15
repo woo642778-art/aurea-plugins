@@ -1,80 +1,148 @@
 {
-  "aureaPlugin": 3,
+  "aureaPlugin": 3.1,
   "id": "community.cxfx.halftone",
-  "version": "2.0.0",
+  "version": "3.0.0",
   "author": "aurea-plugins (independent implementation)",
   "name": {
     "en": "CX Halftone",
     "pt-BR": "CX Halftone"
   },
   "description": {
-    "en": "Print halftone: each dot takes the prefiltered colour at its cell centre, dots of neighbouring cells merge correctly, edges are box-filtered (no stair-steps), CMYK separation with black generation and 15/75/0/45 degree screens, mono or colour dots; round, square, line, diamond or ellipse. Independent counterpart of the Boris FX Continuum filter \"BCC Halftone\" for AUREA, written from scratch. Not affiliated with or endorsed by Boris FX.",
-    "pt-BR": "Print halftone: each dot takes the prefiltered colour at its cell centre, dots of neighbouring cells merge correctly, edges are box-filtered (no stair-steps), CMYK separation with black generation and 15/75/0/45 degree screens, mono or colour dots; round, square, line, diamond or ellipse. Equivalente independente do filtro \"BCC Halftone\" do Boris FX Continuum para o AUREA, escrito do zero. Sem vinculo com a Boris FX."
+    "en": "Print halftone: each dot takes the prefiltered colour at its cell centre and neighbouring dots merge correctly with box-filtered edges; round or line screens with aspect and smoothing, black and white (any channel), RGB, CMY or CMYK schemes with per-ink colour and screen angle, pre / post blur, low and high limits, brightness, contrast, screen origin, paper colour, transparent or original-image paper. Independent counterpart of the Boris FX Continuum filter \"BCC Halftone\" for AUREA, written from scratch. Not affiliated with or endorsed by Boris FX.",
+    "pt-BR": "Print halftone: each dot takes the prefiltered colour at its cell centre and neighbouring dots merge correctly with box-filtered edges; round or line screens with aspect and smoothing, black and white (any channel), RGB, CMY or CMYK schemes with per-ink colour and screen angle, pre / post blur, low and high limits, brightness, contrast, screen origin, paper colour, transparent or original-image paper. Equivalente independente do filtro \"BCC Halftone\" do Boris FX Continuum para o AUREA, escrito do zero. Sem vinculo com a Boris FX."
   },
   "category": "CX Art Looks",
   "kind": "shader",
   "params": [
     {
-      "id": "dotSize",
+      "id": "htShape",
+      "type": "enum",
+      "label": "Shape",
+      "options": [
+        "Round",
+        "Line"
+      ],
+      "default": 0
+    },
+    {
+      "id": "paperMode",
+      "type": "enum",
+      "label": "Paper Color Mode",
+      "options": [
+        "Color",
+        "Transparent",
+        "Original Image"
+      ],
+      "default": 0
+    },
+    {
+      "id": "colorScheme",
+      "type": "enum",
+      "label": "Color Scheme",
+      "options": [
+        "Black and White",
+        "RGB",
+        "CMY",
+        "CMYK"
+      ],
+      "default": 3
+    },
+    {
+      "id": "bwChannel",
+      "type": "enum",
+      "label": "Channel for B&W",
+      "options": [
+        "Luminance",
+        "Red",
+        "Green",
+        "Blue"
+      ],
+      "default": 0,
+      "visible_if": {
+        "param": "colorScheme",
+        "equals": 0
+      }
+    },
+    {
+      "id": "preBlur",
       "type": "float",
-      "label": "Dot Size (px)",
+      "label": "Pre Blur",
+      "default": 0,
+      "min": 0,
+      "max": 50
+    },
+    {
+      "id": "postBlur",
+      "type": "float",
+      "label": "Post Blur",
+      "default": 0,
+      "min": 0,
+      "max": 10
+    },
+    {
+      "id": "htScale",
+      "type": "float",
+      "label": "HT Scale",
       "default": 8,
       "min": 2,
       "max": 120
     },
     {
-      "id": "screenAngle",
-      "type": "angle",
-      "label": "Screen Angle",
-      "default": 0,
-      "min": -360,
-      "max": 360
-    },
-    {
-      "id": "dotShape",
-      "type": "enum",
-      "label": "Dot Shape",
-      "options": [
-        "Round",
-        "Square",
-        "Line",
-        "Diamond",
-        "Ellipse"
-      ],
-      "default": 0
-    },
-    {
-      "id": "colorMode",
-      "type": "enum",
-      "label": "Color Mode",
-      "options": [
-        "Mono",
-        "CMYK",
-        "Color Dots"
-      ],
-      "default": 1
-    },
-    {
-      "id": "blackGeneration",
+      "id": "htAspect",
       "type": "float",
-      "label": "Black Generation",
-      "default": 0.7,
+      "label": "HT Aspect",
+      "default": 100,
+      "min": 10,
+      "max": 400
+    },
+    {
+      "id": "htSmooth",
+      "type": "float",
+      "label": "HT Smoothing",
+      "default": 20,
       "min": 0,
-      "max": 1
+      "max": 100
     },
     {
-      "id": "dotGain",
+      "id": "lowLimit",
       "type": "float",
-      "label": "Dot Gain",
-      "default": 0.0,
-      "min": -0.5,
-      "max": 0.5
+      "label": "Low Limit",
+      "default": 0,
+      "min": 0,
+      "max": 100
     },
     {
-      "id": "inkColor",
-      "type": "color",
-      "label": "Ink Color",
-      "default": "#141414"
+      "id": "highLimit",
+      "type": "float",
+      "label": "High Limit",
+      "default": 100,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "htBright",
+      "type": "float",
+      "label": "Brightness",
+      "default": 0,
+      "min": -100,
+      "max": 100
+    },
+    {
+      "id": "htContrast",
+      "type": "float",
+      "label": "Contrast",
+      "default": 0,
+      "min": -100,
+      "max": 100
+    },
+    {
+      "id": "screenOrigin",
+      "type": "point",
+      "label": "Screen Origin",
+      "default": [
+        0.5,
+        0.5
+      ]
     },
     {
       "id": "paperColor",
@@ -83,12 +151,168 @@
       "default": "#F5F1E6"
     },
     {
-      "id": "mixAmount",
+      "id": "redColor",
+      "type": "color",
+      "label": "Red Color",
+      "default": "#FF2A1A"
+    },
+    {
+      "id": "redAngle",
+      "type": "angle",
+      "label": "Red Angle",
+      "default": 15,
+      "min": -360,
+      "max": 360
+    },
+    {
+      "id": "greenColor",
+      "type": "color",
+      "label": "Green Color",
+      "default": "#22D04A"
+    },
+    {
+      "id": "greenAngle",
+      "type": "angle",
+      "label": "Green Angle",
+      "default": 75,
+      "min": -360,
+      "max": 360
+    },
+    {
+      "id": "blueColor",
+      "type": "color",
+      "label": "Blue Color",
+      "default": "#2A5BFF"
+    },
+    {
+      "id": "blueAngle",
+      "type": "angle",
+      "label": "Blue Angle",
+      "default": 0,
+      "min": -360,
+      "max": 360
+    },
+    {
+      "id": "cyanColor",
+      "type": "color",
+      "label": "Cyan Color",
+      "default": "#00A3E0"
+    },
+    {
+      "id": "cyanAngle",
+      "type": "angle",
+      "label": "Cyan Angle",
+      "default": 15,
+      "min": -360,
+      "max": 360
+    },
+    {
+      "id": "magentaColor",
+      "type": "color",
+      "label": "Magenta Color",
+      "default": "#E0007A"
+    },
+    {
+      "id": "magentaAngle",
+      "type": "angle",
+      "label": "Magenta Angle",
+      "default": 75,
+      "min": -360,
+      "max": 360
+    },
+    {
+      "id": "yellowColor",
+      "type": "color",
+      "label": "Yellow Color",
+      "default": "#FFE100"
+    },
+    {
+      "id": "yellowAngle",
+      "type": "angle",
+      "label": "Yellow Angle",
+      "default": 0,
+      "min": -360,
+      "max": 360
+    },
+    {
+      "id": "blackColor",
+      "type": "color",
+      "label": "Black Color",
+      "default": "#111111"
+    },
+    {
+      "id": "blackAngle",
+      "type": "angle",
+      "label": "Black Angle",
+      "default": 45,
+      "min": -360,
+      "max": 360
+    },
+    {
+      "id": "preserveAlpha",
+      "type": "bool",
+      "label": "Preserve Alpha",
+      "default": true
+    },
+    {
+      "id": "premultiply",
+      "type": "bool",
+      "label": "Premultiply",
+      "default": true
+    },
+    {
+      "id": "deflicker",
+      "type": "enum",
+      "label": "Deflicker",
+      "options": [
+        "Off",
+        "1-2-1",
+        "2-3-2",
+        "1-1-1"
+      ],
+      "default": 0
+    },
+    {
+      "id": "mixOrig",
       "type": "float",
-      "label": "Mix",
-      "default": 1.0,
+      "label": "Mix with Original",
+      "default": 0,
       "min": 0,
-      "max": 1
+      "max": 100
+    }
+  ],
+  "presets": [
+    {
+      "id": "newsprint",
+      "name": "Newsprint",
+      "set": {
+        "colorScheme": 0,
+        "htScale": 6
+      }
+    },
+    {
+      "id": "pop-cmyk",
+      "name": "Pop CMYK",
+      "set": {
+        "htScale": 14
+      }
+    },
+    {
+      "id": "lines",
+      "name": "Line Screen",
+      "set": {
+        "htShape": 1,
+        "colorScheme": 0,
+        "htScale": 7
+      }
+    },
+    {
+      "id": "rgb-led",
+      "name": "RGB Dots",
+      "set": {
+        "colorScheme": 1,
+        "htScale": 10
+      }
     }
   ],
   "passes": [

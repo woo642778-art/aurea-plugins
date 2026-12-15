@@ -1,79 +1,574 @@
 {
-  "aureaPlugin": 3,
+  "aureaPlugin": 3.1,
   "id": "community.cxfx.wave",
-  "version": "2.0.0",
+  "version": "3.0.0",
   "author": "aurea-plugins (independent implementation)",
   "name": {
     "en": "CX Wave",
     "pt-BR": "CX Wave"
   },
   "description": {
-    "en": "Travelling wave warp with sine, triangle, square or sawtooth profile in any direction. Independent counterpart of the Boris FX Continuum filter \"BCC Wave\" for AUREA, written from scratch. Not affiliated with or endorsed by Boris FX.",
-    "pt-BR": "Travelling wave warp with sine, triangle, square or sawtooth profile in any direction. Equivalente independente do filtro \"BCC Wave\" do Boris FX Continuum para o AUREA, escrito do zero. Sem vinculo com a Boris FX."
+    "en": "Three independent travelling waves (sine, triangle, square, sawtooth, noise) with amplitude, wavelength, direction, speed, phase and transverse / longitudinal mix, a global amplitude and origin, lighting from the wave relief, chromatic separation, edge modes, pinning and grid views. Independent counterpart of the Boris FX Continuum filter \"BCC Wave\" for AUREA, written from scratch. Not affiliated with or endorsed by Boris FX.",
+    "pt-BR": "Three independent travelling waves (sine, triangle, square, sawtooth, noise) with amplitude, wavelength, direction, speed, phase and transverse / longitudinal mix, a global amplitude and origin, lighting from the wave relief, chromatic separation, edge modes, pinning and grid views. Equivalente independente do filtro \"BCC Wave\" do Boris FX Continuum para o AUREA, escrito do zero. Sem vinculo com a Boris FX."
   },
   "category": "CX Distortion",
   "kind": "shader",
   "params": [
     {
-      "id": "waveType",
+      "id": "dView",
       "type": "enum",
-      "label": "Wave Type",
+      "label": "Output",
       "options": [
-        "Sine",
-        "Triangle",
-        "Square",
-        "Sawtooth"
+        "Normal",
+        "Grid",
+        "Grid over Source"
       ],
       "default": 0
     },
     {
-      "id": "amplitude",
+      "id": "gridSize",
       "type": "float",
-      "label": "Amplitude (px)",
-      "default": 12,
-      "min": 0,
-      "max": 1000
+      "label": "Grid Size",
+      "default": 40,
+      "min": 4,
+      "max": 400
     },
     {
-      "id": "wavelength",
+      "id": "gridWidth",
       "type": "float",
-      "label": "Wavelength (px)",
-      "default": 120,
-      "min": 2,
-      "max": 8000
-    },
-    {
-      "id": "waveDirection",
-      "type": "angle",
-      "label": "Direction",
-      "default": 90,
-      "min": -360,
-      "max": 360
-    },
-    {
-      "id": "speed",
-      "type": "float",
-      "label": "Speed",
-      "default": 0.5,
-      "min": -10,
+      "label": "Grid Width",
+      "default": 1.5,
+      "min": 0.5,
       "max": 10
     },
     {
-      "id": "phase",
-      "type": "angle",
-      "label": "Phase",
-      "default": 0,
-      "min": -360,
-      "max": 360
+      "id": "gridColor",
+      "type": "color",
+      "label": "Grid Color",
+      "default": "#FFFFFF"
     },
     {
-      "id": "pinCenter",
+      "id": "globalAmp",
+      "type": "float",
+      "label": "Global Amplitude",
+      "default": 100,
+      "min": 0,
+      "max": 400
+    },
+    {
+      "id": "wvOrigin",
       "type": "point",
       "label": "Origin",
       "default": [
         0.5,
         0.5
       ]
+    },
+    {
+      "id": "w1On",
+      "type": "bool",
+      "label": "Wave 1 On",
+      "default": true
+    },
+    {
+      "id": "w1Type",
+      "type": "enum",
+      "label": "Wave 1 Waveform",
+      "options": [
+        "Sine",
+        "Triangle",
+        "Square",
+        "Sawtooth",
+        "Noise"
+      ],
+      "default": 0,
+      "visible_if": {
+        "param": "w1On",
+        "equals": true
+      }
+    },
+    {
+      "id": "w1Amp",
+      "type": "float",
+      "label": "Wave 1 Amplitude",
+      "default": 12,
+      "min": 0,
+      "max": 1000,
+      "visible_if": {
+        "param": "w1On",
+        "equals": true
+      }
+    },
+    {
+      "id": "w1Len",
+      "type": "float",
+      "label": "Wave 1 Wavelength",
+      "default": 120,
+      "min": 2,
+      "max": 8000,
+      "visible_if": {
+        "param": "w1On",
+        "equals": true
+      }
+    },
+    {
+      "id": "w1Dir",
+      "type": "angle",
+      "label": "Wave 1 Direction",
+      "default": 0,
+      "min": -360,
+      "max": 360,
+      "visible_if": {
+        "param": "w1On",
+        "equals": true
+      }
+    },
+    {
+      "id": "w1Speed",
+      "type": "float",
+      "label": "Wave 1 Speed",
+      "default": 0.5,
+      "min": -10,
+      "max": 10,
+      "visible_if": {
+        "param": "w1On",
+        "equals": true
+      }
+    },
+    {
+      "id": "w1Phase",
+      "type": "angle",
+      "label": "Wave 1 Phase",
+      "default": 0,
+      "min": -360,
+      "max": 360,
+      "visible_if": {
+        "param": "w1On",
+        "equals": true
+      }
+    },
+    {
+      "id": "w1Perp",
+      "type": "float",
+      "label": "Wave 1 Longitudinal",
+      "default": 0,
+      "min": 0,
+      "max": 1,
+      "visible_if": {
+        "param": "w1On",
+        "equals": true
+      }
+    },
+    {
+      "id": "w2On",
+      "type": "bool",
+      "label": "Wave 2 On",
+      "default": false
+    },
+    {
+      "id": "w2Type",
+      "type": "enum",
+      "label": "Wave 2 Waveform",
+      "options": [
+        "Sine",
+        "Triangle",
+        "Square",
+        "Sawtooth",
+        "Noise"
+      ],
+      "default": 0,
+      "visible_if": {
+        "param": "w2On",
+        "equals": true
+      }
+    },
+    {
+      "id": "w2Amp",
+      "type": "float",
+      "label": "Wave 2 Amplitude",
+      "default": 6,
+      "min": 0,
+      "max": 1000,
+      "visible_if": {
+        "param": "w2On",
+        "equals": true
+      }
+    },
+    {
+      "id": "w2Len",
+      "type": "float",
+      "label": "Wave 2 Wavelength",
+      "default": 60,
+      "min": 2,
+      "max": 8000,
+      "visible_if": {
+        "param": "w2On",
+        "equals": true
+      }
+    },
+    {
+      "id": "w2Dir",
+      "type": "angle",
+      "label": "Wave 2 Direction",
+      "default": 90,
+      "min": -360,
+      "max": 360,
+      "visible_if": {
+        "param": "w2On",
+        "equals": true
+      }
+    },
+    {
+      "id": "w2Speed",
+      "type": "float",
+      "label": "Wave 2 Speed",
+      "default": 0.5,
+      "min": -10,
+      "max": 10,
+      "visible_if": {
+        "param": "w2On",
+        "equals": true
+      }
+    },
+    {
+      "id": "w2Phase",
+      "type": "angle",
+      "label": "Wave 2 Phase",
+      "default": 0,
+      "min": -360,
+      "max": 360,
+      "visible_if": {
+        "param": "w2On",
+        "equals": true
+      }
+    },
+    {
+      "id": "w2Perp",
+      "type": "float",
+      "label": "Wave 2 Longitudinal",
+      "default": 0,
+      "min": 0,
+      "max": 1,
+      "visible_if": {
+        "param": "w2On",
+        "equals": true
+      }
+    },
+    {
+      "id": "w3On",
+      "type": "bool",
+      "label": "Wave 3 On",
+      "default": false
+    },
+    {
+      "id": "w3Type",
+      "type": "enum",
+      "label": "Wave 3 Waveform",
+      "options": [
+        "Sine",
+        "Triangle",
+        "Square",
+        "Sawtooth",
+        "Noise"
+      ],
+      "default": 0,
+      "visible_if": {
+        "param": "w3On",
+        "equals": true
+      }
+    },
+    {
+      "id": "w3Amp",
+      "type": "float",
+      "label": "Wave 3 Amplitude",
+      "default": 3,
+      "min": 0,
+      "max": 1000,
+      "visible_if": {
+        "param": "w3On",
+        "equals": true
+      }
+    },
+    {
+      "id": "w3Len",
+      "type": "float",
+      "label": "Wave 3 Wavelength",
+      "default": 30,
+      "min": 2,
+      "max": 8000,
+      "visible_if": {
+        "param": "w3On",
+        "equals": true
+      }
+    },
+    {
+      "id": "w3Dir",
+      "type": "angle",
+      "label": "Wave 3 Direction",
+      "default": 45,
+      "min": -360,
+      "max": 360,
+      "visible_if": {
+        "param": "w3On",
+        "equals": true
+      }
+    },
+    {
+      "id": "w3Speed",
+      "type": "float",
+      "label": "Wave 3 Speed",
+      "default": 0.5,
+      "min": -10,
+      "max": 10,
+      "visible_if": {
+        "param": "w3On",
+        "equals": true
+      }
+    },
+    {
+      "id": "w3Phase",
+      "type": "angle",
+      "label": "Wave 3 Phase",
+      "default": 0,
+      "min": -360,
+      "max": 360,
+      "visible_if": {
+        "param": "w3On",
+        "equals": true
+      }
+    },
+    {
+      "id": "w3Perp",
+      "type": "float",
+      "label": "Wave 3 Longitudinal",
+      "default": 0,
+      "min": 0,
+      "max": 1,
+      "visible_if": {
+        "param": "w3On",
+        "equals": true
+      }
+    },
+    {
+      "id": "ltOn",
+      "type": "bool",
+      "label": "Light On",
+      "default": false
+    },
+    {
+      "id": "ltAngle",
+      "type": "angle",
+      "label": "Light Angle",
+      "default": -45,
+      "min": -360,
+      "max": 360,
+      "visible_if": {
+        "param": "ltOn",
+        "equals": true
+      }
+    },
+    {
+      "id": "ltElev",
+      "type": "angle",
+      "label": "Light Elevation",
+      "default": 45,
+      "min": 0,
+      "max": 90,
+      "visible_if": {
+        "param": "ltOn",
+        "equals": true
+      }
+    },
+    {
+      "id": "ltInt",
+      "type": "float",
+      "label": "Light Intensity",
+      "default": 50,
+      "min": 0,
+      "max": 200,
+      "visible_if": {
+        "param": "ltOn",
+        "equals": true
+      }
+    },
+    {
+      "id": "ltColor",
+      "type": "color",
+      "label": "Light Color",
+      "default": "#FFFFFF",
+      "visible_if": {
+        "param": "ltOn",
+        "equals": true
+      }
+    },
+    {
+      "id": "ltAmb",
+      "type": "float",
+      "label": "Ambient Light",
+      "default": 20,
+      "min": 0,
+      "max": 100,
+      "visible_if": {
+        "param": "ltOn",
+        "equals": true
+      }
+    },
+    {
+      "id": "ltSpec",
+      "type": "float",
+      "label": "Light Focus",
+      "default": 50,
+      "min": 0,
+      "max": 100,
+      "visible_if": {
+        "param": "ltOn",
+        "equals": true
+      }
+    },
+    {
+      "id": "chromaOn",
+      "type": "bool",
+      "label": "Chromatic Separation",
+      "default": false
+    },
+    {
+      "id": "chromaAmt",
+      "type": "float",
+      "label": "Separation Amount",
+      "default": 10,
+      "min": 0,
+      "max": 100,
+      "visible_if": {
+        "param": "chromaOn",
+        "equals": true
+      }
+    },
+    {
+      "id": "edgeMode",
+      "type": "enum",
+      "label": "Edge Mode",
+      "options": [
+        "Transparent",
+        "Repeat",
+        "Reflect",
+        "Wrap"
+      ],
+      "default": 0
+    },
+    {
+      "id": "pinEdges",
+      "type": "bool",
+      "label": "Pin Edges",
+      "default": false
+    },
+    {
+      "id": "pinEdgeW",
+      "type": "float",
+      "label": "Edge Pin Width",
+      "default": 60,
+      "min": 1,
+      "max": 1000,
+      "visible_if": {
+        "param": "pinEdges",
+        "equals": true
+      }
+    },
+    {
+      "id": "pin1On",
+      "type": "bool",
+      "label": "Point Pin 1",
+      "default": false
+    },
+    {
+      "id": "pin1",
+      "type": "point",
+      "label": "Pin 1 Position",
+      "default": [
+        0.25,
+        0.5
+      ],
+      "visible_if": {
+        "param": "pin1On",
+        "equals": true
+      }
+    },
+    {
+      "id": "pin1R",
+      "type": "float",
+      "label": "Pin 1 Radius",
+      "default": 150,
+      "min": 1,
+      "max": 4000,
+      "visible_if": {
+        "param": "pin1On",
+        "equals": true
+      }
+    },
+    {
+      "id": "pin2On",
+      "type": "bool",
+      "label": "Point Pin 2",
+      "default": false
+    },
+    {
+      "id": "pin2",
+      "type": "point",
+      "label": "Pin 2 Position",
+      "default": [
+        0.5,
+        0.5
+      ],
+      "visible_if": {
+        "param": "pin2On",
+        "equals": true
+      }
+    },
+    {
+      "id": "pin2R",
+      "type": "float",
+      "label": "Pin 2 Radius",
+      "default": 150,
+      "min": 1,
+      "max": 4000,
+      "visible_if": {
+        "param": "pin2On",
+        "equals": true
+      }
+    },
+    {
+      "id": "mixOrig",
+      "type": "float",
+      "label": "Mix with Original",
+      "default": 0,
+      "min": 0,
+      "max": 100
+    }
+  ],
+  "presets": [
+    {
+      "id": "flag",
+      "name": "Flag",
+      "set": {
+        "w2On": true,
+        "ltOn": true
+      }
+    },
+    {
+      "id": "cross",
+      "name": "Cross Waves",
+      "set": {
+        "w2On": true,
+        "w2Amp": 12,
+        "w2Len": 120
+      }
+    },
+    {
+      "id": "jelly",
+      "name": "Jelly",
+      "set": {
+        "w1Type": 4,
+        "w1Amp": 20
+      }
     }
   ],
   "passes": [
@@ -81,5 +576,5 @@
       "shader": "main.frag"
     }
   ],
-  "margin": 60
+  "margin": 80
 }

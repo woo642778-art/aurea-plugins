@@ -1,31 +1,107 @@
 {
-  "aureaPlugin": 3,
+  "aureaPlugin": 3.1,
   "id": "community.cxfx.burnt-film",
-  "version": "2.0.0",
+  "version": "3.0.0",
   "author": "aurea-plugins (independent implementation)",
   "name": {
     "en": "CX Burnt Film",
     "pt-BR": "CX Burnt Film"
   },
   "description": {
-    "en": "Film burn-through: a domain-warped fractal burn front (optionally weighted from an origin) measured in layer px, with blackbody embers on the edge, sparks in a charred band, and browned scorch ahead of it, revealing B through clean anti-aliased holes. Independent counterpart of the Boris FX Continuum filter \"BCC Burnt Film\" for AUREA, written from scratch. Not affiliated with or endorsed by Boris FX.",
-    "pt-BR": "Film burn-through: a domain-warped fractal burn front (optionally weighted from an origin) measured in layer px, with blackbody embers on the edge, sparks in a charred band, and browned scorch ahead of it, revealing B through clean anti-aliased holes. Equivalente independente do filtro \"BCC Burnt Film\" do Boris FX Continuum para o AUREA, escrito do zero. Sem vinculo com a Boris FX."
+    "en": "Film burn-through: a domain-warped fractal burn front, optionally steered by an origin, an alpha layer or a luma gradient, measured in layer px, with blackbody embers, sparks in a charred band and a browned scorch zone ahead, detail, evolution and seed, revealing B through anti-aliased holes. Independent counterpart of the Boris FX Continuum filter \"BCC Burnt Film\" for AUREA, written from scratch. Not affiliated with or endorsed by Boris FX.",
+    "pt-BR": "Film burn-through: a domain-warped fractal burn front, optionally steered by an origin, an alpha layer or a luma gradient, measured in layer px, with blackbody embers, sparks in a charred band and a browned scorch zone ahead, detail, evolution and seed, revealing B through anti-aliased holes. Equivalente independente do filtro \"BCC Burnt Film\" do Boris FX Continuum para o AUREA, escrito do zero. Sem vinculo com a Boris FX."
   },
   "category": "CX Transitions",
   "kind": "shader",
   "params": [
     {
+      "id": "animMode",
+      "type": "enum",
+      "label": "Animation",
+      "options": [
+        "Auto",
+        "Manual"
+      ],
+      "default": 1
+    },
+    {
+      "id": "destination",
+      "type": "layerImage",
+      "label": "Layer to Reveal"
+    },
+    {
+      "id": "autoStart",
+      "type": "float",
+      "label": "Auto Start (s)",
+      "default": 0,
+      "min": 0,
+      "max": 3600,
+      "visible_if": {
+        "param": "animMode",
+        "equals": 0
+      }
+    },
+    {
+      "id": "autoDur",
+      "type": "float",
+      "label": "Auto Duration (s)",
+      "default": 1,
+      "min": 0.05,
+      "max": 600,
+      "visible_if": {
+        "param": "animMode",
+        "equals": 0
+      }
+    },
+    {
       "id": "completion",
       "type": "float",
-      "label": "Transition Completion",
+      "label": "Percent Done",
+      "default": 0,
+      "min": 0,
+      "max": 100,
+      "visible_if": {
+        "param": "animMode",
+        "equals": 1
+      }
+    },
+    {
+      "id": "reverseT",
+      "type": "bool",
+      "label": "Reverse",
+      "default": false
+    },
+    {
+      "id": "easeIn",
+      "type": "float",
+      "label": "Ease In",
       "default": 0,
       "min": 0,
       "max": 100
     },
     {
-      "id": "destination",
+      "id": "easeOut",
+      "type": "float",
+      "label": "Ease Out",
+      "default": 0,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "burnMap",
+      "type": "enum",
+      "label": "Burn Map",
+      "options": [
+        "None",
+        "Alpha Layer",
+        "Luma Gradient"
+      ],
+      "default": 0
+    },
+    {
+      "id": "burnLayer",
       "type": "layerImage",
-      "label": "Destination Layer"
+      "label": "Burn Map Layer"
     },
     {
       "id": "burnOrigin",
@@ -40,22 +116,38 @@
       "id": "originWeight",
       "type": "float",
       "label": "Origin Weight",
-      "default": 0.5,
+      "default": 50,
       "min": 0,
-      "max": 1
+      "max": 100
     },
     {
       "id": "burnScale",
       "type": "float",
-      "label": "Burn Scale (px)",
+      "label": "Burn Scale",
       "default": 260,
       "min": 5,
       "max": 4000
     },
     {
+      "id": "burnDetail",
+      "type": "float",
+      "label": "Burn Detail",
+      "default": 6,
+      "min": 1,
+      "max": 8
+    },
+    {
+      "id": "burnEvolve",
+      "type": "float",
+      "label": "Burn Evolution",
+      "default": 0,
+      "min": 0,
+      "max": 10
+    },
+    {
       "id": "edgeWidth",
       "type": "float",
-      "label": "Edge Width (px)",
+      "label": "Edge Width",
       "default": 8,
       "min": 0.2,
       "max": 200
@@ -67,26 +159,82 @@
       "default": "#FF8A2A"
     },
     {
+      "id": "glowIntensity",
+      "type": "float",
+      "label": "Glow Intensity",
+      "default": 100,
+      "min": 0,
+      "max": 600
+    },
+    {
+      "id": "sparks",
+      "type": "float",
+      "label": "Sparks",
+      "default": 100,
+      "min": 0,
+      "max": 200
+    },
+    {
       "id": "charColor",
       "type": "color",
       "label": "Char Color",
       "default": "#2E1D10"
     },
     {
-      "id": "glowIntensity",
+      "id": "scorchColor",
+      "type": "color",
+      "label": "Scorch Color",
+      "default": "#8C5226"
+    },
+    {
+      "id": "scorchAmt",
       "type": "float",
-      "label": "Glow Intensity",
-      "default": 1.0,
+      "label": "Scorch Amount",
+      "default": 100,
       "min": 0,
-      "max": 6
+      "max": 100
+    },
+    {
+      "id": "scorchWidth",
+      "type": "float",
+      "label": "Scorch Width",
+      "default": 100,
+      "min": 1,
+      "max": 400
     },
     {
       "id": "randomSeed",
-      "type": "float",
+      "type": "int",
       "label": "Random Seed",
       "default": 0,
       "min": 0,
-      "max": 1000
+      "max": 9999
+    }
+  ],
+  "presets": [
+    {
+      "id": "projector",
+      "name": "Projector Burn",
+      "set": {
+        "originWeight": 70
+      }
+    },
+    {
+      "id": "embers",
+      "name": "Wild Embers",
+      "set": {
+        "glowIntensity": 250,
+        "sparks": 200,
+        "edgeWidth": 14
+      }
+    },
+    {
+      "id": "fine",
+      "name": "Fine Edge",
+      "set": {
+        "burnScale": 120,
+        "edgeWidth": 4
+      }
     }
   ],
   "passes": [

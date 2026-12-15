@@ -1,128 +1,361 @@
 {
-  "aureaPlugin": 3,
+  "aureaPlugin": 3.1,
   "id": "community.cxfx.watercolor",
-  "version": "2.0.0",
+  "version": "3.0.0",
   "author": "aurea-plugins (independent implementation)",
   "name": {
     "en": "CX Watercolor",
     "pt-BR": "CX Watercolor"
   },
   "description": {
-    "en": "Watercolour after Bousseau et al. (2006): bilateral abstraction, hand-tremor wobble from the paper relief, wet-in-wet bleeding in patches, edge darkening, pigment turbulence and paper granulation through the density model C' = C - (C - C^2)(d - 1), transparent pigment over a 2048 px paper plate. Independent counterpart of the Boris FX Continuum filter \"BCC Watercolor\" for AUREA, written from scratch. Not affiliated with or endorsed by Boris FX.",
-    "pt-BR": "Watercolour after Bousseau et al. (2006): bilateral abstraction, hand-tremor wobble from the paper relief, wet-in-wet bleeding in patches, edge darkening, pigment turbulence and paper granulation through the density model C' = C - (C - C^2)(d - 1), transparent pigment over a 2048 px paper plate. Equivalente independente do filtro \"BCC Watercolor\" do Boris FX Continuum para o AUREA, escrito do zero. Sem vinculo com a Boris FX."
+    "en": "Watercolour after Bousseau et al. (2006): Kuwahara abstraction with soften, hand-tremor wobble from the paper relief, wet-in-wet bleeding in patches, optional cartoon banding of the washes, edge darkening, pigment turbulence and paper granulation through C' = C - (C - C^2)(d - 1), white boost, paint mix, XDoG ink lines with style, threshold, detail, intensity, gamma, thicken, colour and opacity, views and temporal smoothing. Independent counterpart of the Boris FX Continuum filter \"BCC Watercolor\" for AUREA, written from scratch. Not affiliated with or endorsed by Boris FX.",
+    "pt-BR": "Watercolour after Bousseau et al. (2006): Kuwahara abstraction with soften, hand-tremor wobble from the paper relief, wet-in-wet bleeding in patches, optional cartoon banding of the washes, edge darkening, pigment turbulence and paper granulation through C' = C - (C - C^2)(d - 1), white boost, paint mix, XDoG ink lines with style, threshold, detail, intensity, gamma, thicken, colour and opacity, views and temporal smoothing. Equivalente independente do filtro \"BCC Watercolor\" do Boris FX Continuum para o AUREA, escrito do zero. Sem vinculo com a Boris FX."
   },
   "category": "CX Art Looks",
   "kind": "shader",
   "params": [
     {
-      "id": "brushSize",
+      "id": "ctView",
+      "type": "enum",
+      "label": "View",
+      "options": [
+        "Output",
+        "Background",
+        "Lines",
+        "Edge Map"
+      ],
+      "default": 0
+    },
+    {
+      "id": "temporal",
+      "type": "enum",
+      "label": "Temporal Smoothing",
+      "options": [
+        "Off",
+        "On",
+        "Lines Only"
+      ],
+      "default": 0
+    },
+    {
+      "id": "boostContrast",
       "type": "float",
-      "label": "Brush Size (px)",
+      "label": "Boost Contrast",
+      "default": 0,
+      "min": -100,
+      "max": 100
+    },
+    {
+      "id": "soften",
+      "type": "float",
+      "label": "Soften",
+      "default": 40,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "cartoonOn",
+      "type": "bool",
+      "label": "Cartoon On",
+      "default": false
+    },
+    {
+      "id": "cartoonMix",
+      "type": "float",
+      "label": "Cartoon Mix",
+      "default": 60,
+      "min": 0,
+      "max": 100,
+      "visible_if": {
+        "param": "cartoonOn",
+        "equals": true
+      }
+    },
+    {
+      "id": "cartoonLevels",
+      "type": "float",
+      "label": "Cartoon Levels",
       "default": 6,
+      "min": 2,
+      "max": 16,
+      "visible_if": {
+        "param": "cartoonOn",
+        "equals": true
+      }
+    },
+    {
+      "id": "softerCartoon",
+      "type": "float",
+      "label": "Softer Cartoon",
+      "default": 40,
+      "min": 0,
+      "max": 100,
+      "visible_if": {
+        "param": "cartoonOn",
+        "equals": true
+      }
+    },
+    {
+      "id": "linesOn",
+      "type": "bool",
+      "label": "Lines On",
+      "default": true
+    },
+    {
+      "id": "lineStyle",
+      "type": "enum",
+      "label": "Line Style",
+      "options": [
+        "Light",
+        "Medium",
+        "Heavy"
+      ],
+      "default": 0,
+      "visible_if": {
+        "param": "linesOn",
+        "equals": true
+      }
+    },
+    {
+      "id": "lineThr",
+      "type": "float",
+      "label": "Line Threshold",
+      "default": 50,
+      "min": 0,
+      "max": 100,
+      "visible_if": {
+        "param": "linesOn",
+        "equals": true
+      }
+    },
+    {
+      "id": "lineWidth",
+      "type": "float",
+      "label": "Line Width",
+      "default": 1.2,
+      "min": 0.3,
+      "max": 12,
+      "visible_if": {
+        "param": "linesOn",
+        "equals": true
+      }
+    },
+    {
+      "id": "lineSoften",
+      "type": "float",
+      "label": "Line Soften",
+      "default": 50,
+      "min": 0,
+      "max": 100,
+      "visible_if": {
+        "param": "linesOn",
+        "equals": true
+      }
+    },
+    {
+      "id": "paintMix",
+      "type": "float",
+      "label": "Paint Mix",
+      "default": 90,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "whiteBoost",
+      "type": "float",
+      "label": "White Boost",
+      "default": 30,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "softenDev",
+      "type": "float",
+      "label": "Soften Max Deviation",
+      "default": 40,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "softenIter",
+      "type": "float",
+      "label": "Soften Iterations",
+      "default": 1,
       "min": 1,
-      "max": 40
-    },
-    {
-      "id": "colorMerge",
-      "type": "float",
-      "label": "Color Merge",
-      "default": 0.3,
-      "min": 0,
-      "max": 1
-    },
-    {
-      "id": "edgeDarkening",
-      "type": "float",
-      "label": "Edge Darkening",
-      "default": 0.6,
-      "min": 0,
-      "max": 2
-    },
-    {
-      "id": "turbulence",
-      "type": "float",
-      "label": "Pigment Turbulence",
-      "default": 0.5,
-      "min": 0,
-      "max": 2
-    },
-    {
-      "id": "paperTexture",
-      "type": "float",
-      "label": "Paper Texture",
-      "default": 0.6,
-      "min": 0,
-      "max": 2
-    },
-    {
-      "id": "bleed",
-      "type": "float",
-      "label": "Bleeding",
-      "default": 0.4,
-      "min": 0,
-      "max": 1
-    },
-    {
-      "id": "wobble",
-      "type": "float",
-      "label": "Wobble",
-      "default": 1.0,
-      "min": 0,
       "max": 4
     },
     {
-      "id": "density",
+      "id": "lineDetail",
       "type": "float",
-      "label": "Pigment Density",
-      "default": 0.9,
+      "label": "Line Detail",
+      "default": 30,
       "min": 0,
-      "max": 1
+      "max": 100,
+      "visible_if": {
+        "param": "linesOn",
+        "equals": true
+      }
     },
     {
-      "id": "saturationBoost",
+      "id": "lineIntensity",
       "type": "float",
-      "label": "Saturation Boost",
-      "default": 0.1,
-      "min": -1,
-      "max": 1
+      "label": "Line Intensity",
+      "default": 80,
+      "min": 0,
+      "max": 300,
+      "visible_if": {
+        "param": "linesOn",
+        "equals": true
+      }
     },
     {
-      "id": "paperColor",
-      "type": "color",
-      "label": "Paper Color",
-      "default": "#FAF7F0"
-    },
-    {
-      "id": "mixAmount",
+      "id": "lineGamma",
       "type": "float",
-      "label": "Mix",
+      "label": "Line Gamma",
       "default": 1.0,
+      "min": 0.1,
+      "max": 4,
+      "visible_if": {
+        "param": "linesOn",
+        "equals": true
+      }
+    },
+    {
+      "id": "thicken",
+      "type": "float",
+      "label": "Thicken",
+      "default": 0,
       "min": 0,
-      "max": 1
+      "max": 4,
+      "visible_if": {
+        "param": "linesOn",
+        "equals": true
+      }
+    },
+    {
+      "id": "contractExpand",
+      "type": "float",
+      "label": "Contract/Expand",
+      "default": 0,
+      "min": -20,
+      "max": 20,
+      "visible_if": {
+        "param": "linesOn",
+        "equals": true
+      }
+    },
+    {
+      "id": "invertLines",
+      "type": "bool",
+      "label": "Invert Lines",
+      "default": false,
+      "visible_if": {
+        "param": "linesOn",
+        "equals": true
+      }
+    },
+    {
+      "id": "lineColor",
+      "type": "color",
+      "label": "Line Color",
+      "default": "#3A3229",
+      "visible_if": {
+        "param": "linesOn",
+        "equals": true
+      }
+    },
+    {
+      "id": "lineOpacity",
+      "type": "float",
+      "label": "Line Opacity",
+      "default": 70,
+      "min": 0,
+      "max": 100,
+      "visible_if": {
+        "param": "linesOn",
+        "equals": true
+      }
+    },
+    {
+      "id": "mixOrig",
+      "type": "float",
+      "label": "Mix with Original",
+      "default": 0,
+      "min": 0,
+      "max": 100
+    }
+  ],
+  "uses": [
+    "history"
+  ],
+  "presets": [
+    {
+      "id": "wash",
+      "name": "Loose Wash",
+      "set": {
+        "linesOn": false,
+        "soften": 70
+      }
+    },
+    {
+      "id": "ink-wash",
+      "name": "Ink and Wash",
+      "set": {
+        "lineStyle": 2,
+        "lineOpacity": 100
+      }
+    },
+    {
+      "id": "banded",
+      "name": "Banded Washes",
+      "set": {
+        "cartoonOn": true
+      }
     }
   ],
   "passes": [
     {
       "shader": "pass1.frag",
-      "target": "wb1"
+      "target": "ck"
     },
     {
       "shader": "pass2.frag",
-      "target": "wb2",
+      "target": "eah",
       "inputs": {
-        "wb1": "wb1"
+        "ck": "ck"
       }
     },
     {
       "shader": "pass3.frag",
-      "target": "wlh",
-      "scale": 0.5,
+      "target": "eav",
       "inputs": {
-        "wb2": "wb2"
+        "eah": "eah"
       }
     },
     {
       "shader": "pass4.frag",
+      "target": "ebh",
+      "inputs": {
+        "eav": "eav"
+      }
+    },
+    {
+      "shader": "pass5.frag",
+      "target": "ebv",
+      "inputs": {
+        "ebh": "ebh"
+      }
+    },
+    {
+      "shader": "pass6.frag",
+      "target": "wlh",
+      "scale": 0.5,
+      "inputs": {
+        "ck": "ck"
+      }
+    },
+    {
+      "shader": "pass7.frag",
       "target": "wlv",
       "scale": 0.5,
       "inputs": {
@@ -130,9 +363,11 @@
       }
     },
     {
-      "shader": "pass5.frag",
+      "shader": "pass8.frag",
       "inputs": {
-        "wb2": "wb2",
+        "ck": "ck",
+        "eav": "eav",
+        "ebv": "ebv",
         "wlv": "wlv"
       }
     }

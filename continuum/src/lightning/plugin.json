@@ -1,128 +1,40 @@
 {
-  "aureaPlugin": 3,
+  "aureaPlugin": 3.1,
   "id": "community.cxfx.lightning",
-  "version": "2.0.0",
+  "version": "3.0.0",
   "author": "aurea-plugins (independent implementation)",
   "name": {
     "en": "CX Lightning",
     "pt-BR": "CX Lightning"
   },
   "description": {
-    "en": "Procedural lightning between two points: fractal 64-segment bolt with up to six branches, tapered anti-aliased core, physically falling-off glow, strike rate re-seeding and flicker. Independent counterpart of the Boris FX Continuum filter \"BCC Lightning\" for AUREA, written from scratch. Not affiliated with or endorsed by Boris FX.",
-    "pt-BR": "Procedural lightning between two points: fractal 64-segment bolt with up to six branches, tapered anti-aliased core, physically falling-off glow, strike rate re-seeding and flicker. Equivalente independente do filtro \"BCC Lightning\" do Boris FX Continuum para o AUREA, escrito do zero. Sem vinculo com a Boris FX."
+    "en": "Procedural lightning: six bolt types (source to destination, direction, strike, two-way strike, vertical, bouncing), several bolts with jittered end points, strikes that grow and fade or a continuously oscillating arc, two levels of forks, taper, anti-aliased core with inner and outer glow, flash, alpha or luma obstacles and the full apply-mode set. Independent counterpart of the Boris FX Continuum filter \"BCC Lightning\" for AUREA, written from scratch. Not affiliated with or endorsed by Boris FX.",
+    "pt-BR": "Procedural lightning: six bolt types (source to destination, direction, strike, two-way strike, vertical, bouncing), several bolts with jittered end points, strikes that grow and fade or a continuously oscillating arc, two levels of forks, taper, anti-aliased core with inner and outer glow, flash, alpha or luma obstacles and the full apply-mode set. Equivalente independente do filtro \"BCC Lightning\" do Boris FX Continuum para o AUREA, escrito do zero. Sem vinculo com a Boris FX."
   },
   "category": "CX Lights",
   "kind": "shader",
   "params": [
     {
-      "id": "startPoint",
-      "type": "point",
-      "label": "Start Point",
-      "default": [
-        0.25,
-        0.08
-      ]
+      "id": "boltType",
+      "type": "enum",
+      "label": "Lightning Type",
+      "options": [
+        "Source to Dest",
+        "Direction",
+        "Strike",
+        "Two Way Strike",
+        "Vertical",
+        "Bouncing"
+      ],
+      "default": 0
     },
     {
-      "id": "endPoint",
-      "type": "point",
-      "label": "End Point",
-      "default": [
-        0.62,
-        0.8
-      ]
-    },
-    {
-      "id": "coreWidth",
-      "type": "float",
-      "label": "Core Width",
-      "default": 3.0,
-      "min": 0.5,
-      "max": 40
-    },
-    {
-      "id": "glowRadius",
-      "type": "float",
-      "label": "Glow Radius",
-      "default": 18,
+      "id": "boltCount",
+      "type": "int",
+      "label": "Lightning Number",
+      "default": 1,
       "min": 1,
-      "max": 300
-    },
-    {
-      "id": "glowIntensity",
-      "type": "float",
-      "label": "Glow Intensity",
-      "default": 1.2,
-      "min": 0,
-      "max": 5
-    },
-    {
-      "id": "chaos",
-      "type": "float",
-      "label": "Chaos",
-      "default": 0.18,
-      "min": 0,
-      "max": 0.6
-    },
-    {
-      "id": "detail",
-      "type": "float",
-      "label": "Detail",
-      "default": 7,
-      "min": 1,
-      "max": 9
-    },
-    {
-      "id": "branches",
-      "type": "float",
-      "label": "Branches",
-      "default": 3,
-      "min": 0,
-      "max": 6
-    },
-    {
-      "id": "taper",
-      "type": "float",
-      "label": "Taper",
-      "default": 0.6,
-      "min": 0,
-      "max": 1
-    },
-    {
-      "id": "strikeRate",
-      "type": "float",
-      "label": "Strikes per Second",
-      "default": 4,
-      "min": 0,
-      "max": 30
-    },
-    {
-      "id": "flicker",
-      "type": "float",
-      "label": "Flicker",
-      "default": 0.6,
-      "min": 0,
-      "max": 1
-    },
-    {
-      "id": "intensity",
-      "type": "float",
-      "label": "Intensity",
-      "default": 1.5,
-      "min": 0,
-      "max": 10
-    },
-    {
-      "id": "coreColor",
-      "type": "color",
-      "label": "Core Color",
-      "default": "#FFFFFF"
-    },
-    {
-      "id": "glowColor",
-      "type": "color",
-      "label": "Glow Color",
-      "default": "#6A8CFF"
+      "max": 8
     },
     {
       "id": "seed",
@@ -133,17 +45,402 @@
       "max": 9999
     },
     {
+      "id": "srcPt",
+      "type": "point",
+      "label": "Source XY",
+      "default": [
+        0.22,
+        0.12
+      ]
+    },
+    {
+      "id": "srcRadius",
+      "type": "float",
+      "label": "Source Radius",
+      "default": 0,
+      "min": 0,
+      "max": 1000
+    },
+    {
+      "id": "dstPt",
+      "type": "point",
+      "label": "Dest XY",
+      "default": [
+        0.66,
+        0.84
+      ]
+    },
+    {
+      "id": "dstRadius",
+      "type": "float",
+      "label": "Dest Radius",
+      "default": 0,
+      "min": 0,
+      "max": 1000
+    },
+    {
+      "id": "bounceLen",
+      "type": "float",
+      "label": "Bouncing Length",
+      "default": 250,
+      "min": 1,
+      "max": 4000
+    },
+    {
+      "id": "bounceCount",
+      "type": "int",
+      "label": "Bouncing Count",
+      "default": 4,
+      "min": 1,
+      "max": 8
+    },
+    {
+      "id": "width",
+      "type": "float",
+      "label": "Width",
+      "default": 3,
+      "min": 0,
+      "max": 60
+    },
+    {
+      "id": "boltColor",
+      "type": "color",
+      "label": "Color",
+      "default": "#FFFFFF"
+    },
+    {
+      "id": "flashSpeed",
+      "type": "float",
+      "label": "Flash Speed",
+      "default": 4,
+      "min": 0,
+      "max": 60
+    },
+    {
+      "id": "flashAmt",
+      "type": "float",
+      "label": "Flash Amount",
+      "default": 40,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "wiggliness",
+      "type": "float",
+      "label": "Core Wiggliness",
+      "default": 100,
+      "min": 0,
+      "max": 400
+    },
+    {
+      "id": "wigglyAmt",
+      "type": "float",
+      "label": "Core Wiggly Amount",
+      "default": 45,
+      "min": 0,
+      "max": 200
+    },
+    {
+      "id": "detail",
+      "type": "float",
+      "label": "Detail",
+      "default": 7,
+      "min": 1,
+      "max": 9
+    },
+    {
+      "id": "taperPct",
+      "type": "float",
+      "label": "Taper Percent",
+      "default": 30,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "taperAmt",
+      "type": "float",
+      "label": "Taper Amount",
+      "default": 60,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "oscillation",
+      "type": "float",
+      "label": "Oscillation",
+      "default": 30,
+      "min": 0,
+      "max": 200
+    },
+    {
+      "id": "motionSpeed",
+      "type": "float",
+      "label": "Speed",
+      "default": 3,
+      "min": 0,
+      "max": 60
+    },
+    {
+      "id": "strikeOn",
+      "type": "bool",
+      "label": "Strike On",
+      "default": true
+    },
+    {
+      "id": "strikeDur",
+      "type": "float",
+      "label": "Duration",
+      "default": 0.25,
+      "min": 0.01,
+      "max": 5,
+      "visible_if": {
+        "param": "strikeOn",
+        "equals": true
+      }
+    },
+    {
+      "id": "forkLevels",
+      "type": "int",
+      "label": "Fork Max Level",
+      "default": 1,
+      "min": 0,
+      "max": 2
+    },
+    {
+      "id": "forkLen",
+      "type": "float",
+      "label": "Fork Max Length",
+      "default": 40,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "forkWidth",
+      "type": "float",
+      "label": "Fork Max Width",
+      "default": 60,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "forkDensity",
+      "type": "float",
+      "label": "Fork Density",
+      "default": 40,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "forkAngle",
+      "type": "angle",
+      "label": "Fork Angle",
+      "default": 35,
+      "min": 0,
+      "max": 180
+    },
+    {
+      "id": "forkWig",
+      "type": "float",
+      "label": "Fork Wiggliness",
+      "default": 120,
+      "min": 0,
+      "max": 400
+    },
+    {
+      "id": "forkWigAmt",
+      "type": "float",
+      "label": "Fork Wiggly Amount",
+      "default": 40,
+      "min": 0,
+      "max": 200
+    },
+    {
+      "id": "innerWidth",
+      "type": "float",
+      "label": "Inner Glow Width",
+      "default": 6,
+      "min": 0,
+      "max": 200
+    },
+    {
+      "id": "innerColor",
+      "type": "color",
+      "label": "Inner Glow Color",
+      "default": "#B8C8FF"
+    },
+    {
+      "id": "innerOpacity",
+      "type": "float",
+      "label": "Inner Glow Opacity",
+      "default": 80,
+      "min": 0,
+      "max": 200
+    },
+    {
+      "id": "outerWidth",
+      "type": "float",
+      "label": "Outer Glow Width",
+      "default": 26,
+      "min": 0,
+      "max": 600
+    },
+    {
+      "id": "outerColor",
+      "type": "color",
+      "label": "Outer Glow Color",
+      "default": "#4A64FF"
+    },
+    {
+      "id": "outerOpacity",
+      "type": "float",
+      "label": "Outer Glow Opacity",
+      "default": 60,
+      "min": 0,
+      "max": 200
+    },
+    {
+      "id": "obstType",
+      "type": "enum",
+      "label": "Obstacle Type",
+      "options": [
+        "None",
+        "Alpha",
+        "Luma"
+      ],
+      "default": 0
+    },
+    {
+      "id": "obstAmount",
+      "type": "float",
+      "label": "Obstacle Amount",
+      "default": 100,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "obstLumaThr",
+      "type": "float",
+      "label": "Obstacle Luma Threshold",
+      "default": 50,
+      "min": 0,
+      "max": 100,
+      "visible_if": {
+        "param": "obstType",
+        "equals": 2
+      }
+    },
+    {
+      "id": "obstLayer",
+      "type": "layerImage",
+      "label": "Obstacle Layer"
+    },
+    {
+      "id": "mixOrig",
+      "type": "float",
+      "label": "Mix with Original",
+      "default": 0,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "useSrcAlpha",
+      "type": "bool",
+      "label": "Use Source Alpha",
+      "default": false
+    },
+    {
       "id": "applyMode",
       "type": "enum",
       "label": "Apply Mode",
       "options": [
-        "Add",
-        "Screen",
-        "Lighten",
         "Normal",
-        "Effect Only"
+        "Lighten",
+        "Darken",
+        "Multiply",
+        "Screen",
+        "Difference",
+        "Lighter",
+        "Darker",
+        "Scale Multiply",
+        "Scale Screen",
+        "Difference X 2",
+        "Difference X 4",
+        "Add",
+        "Subtract",
+        "Overlay",
+        "Soft Light",
+        "Hard Light",
+        "Hue",
+        "Saturation",
+        "Color",
+        "Luminosity",
+        "Transparency",
+        "Opacity",
+        "Boost Expo 1",
+        "Boost Expo 2",
+        "Boost Eq Power +",
+        "Boost Eq Power -",
+        "Boost Bias",
+        "50-50 Mix",
+        "Behind",
+        "In Front",
+        "None"
       ],
-      "default": 0
+      "default": 12
+    },
+    {
+      "id": "applyMix",
+      "type": "float",
+      "label": "Apply Mix",
+      "default": 100,
+      "min": 0,
+      "max": 100
+    }
+  ],
+  "presets": [
+    {
+      "id": "storm",
+      "name": "Storm Strike",
+      "set": {
+        "boltType": 2,
+        "boltCount": 2,
+        "forkLevels": 2,
+        "forkDensity": 70,
+        "motionSpeed": 1.5
+      }
+    },
+    {
+      "id": "tesla",
+      "name": "Tesla Arc",
+      "set": {
+        "strikeOn": false,
+        "wiggliness": 220,
+        "wigglyAmt": 30,
+        "oscillation": 120,
+        "outerColor": "#9A4AFF",
+        "boltCount": 3,
+        "srcRadius": 10,
+        "dstRadius": 30
+      }
+    },
+    {
+      "id": "bouncing",
+      "name": "Bouncing Energy",
+      "set": {
+        "boltType": 5,
+        "bounceCount": 6,
+        "bounceLen": 160,
+        "strikeOn": false,
+        "oscillation": 80
+      }
+    },
+    {
+      "id": "red-bolt",
+      "name": "Red Bolt",
+      "set": {
+        "outerColor": "#FF2A2A",
+        "innerColor": "#FFB0A0"
+      }
     }
   ],
   "passes": [

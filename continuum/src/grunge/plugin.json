@@ -1,15 +1,15 @@
 {
-  "aureaPlugin": 3,
+  "aureaPlugin": 3.1,
   "id": "community.cxfx.grunge",
-  "version": "2.0.0",
+  "version": "3.0.0",
   "author": "aurea-plugins (independent implementation)",
   "name": {
     "en": "CX Grunge",
     "pt-BR": "CX Grunge"
   },
   "description": {
-    "en": "Grime composited from high-resolution plates: soft stains, dirt specks, scratches in a random direction, paper mottling with a large-scale variation, ragged worn edges (optionally eroding alpha), multiply / burn / overlay / normal blending; can evolve over time. Independent counterpart of the Boris FX Continuum filter \"BCC Grunge\" for AUREA, written from scratch. Not affiliated with or endorsed by Boris FX.",
-    "pt-BR": "Grime composited from high-resolution plates: soft stains, dirt specks, scratches in a random direction, paper mottling with a large-scale variation, ragged worn edges (optionally eroding alpha), multiply / burn / overlay / normal blending; can evolve over time. Equivalente independente do filtro \"BCC Grunge\" do Boris FX Continuum para o AUREA, escrito do zero. Sem vinculo com a Boris FX."
+    "en": "Grunge compositor in groups: grunge texture (mixed, dirt, stains, paper, concrete; scale, offset, rotation, contrast, invert, evolve) applied in five modes, displacement from the composite, texture, source or a layer with tile / mirror edges, bump map with point, distance or spot light, alpha erosion, shake, flicker, scratches, orbs (circle, polygon or a custom layer; spectrum, global, custom or gradient colour), dust, scan lines (normal, stencil, add), spotlight, vignette, chromatic aberration, noise, grain, blur, glow and colour. Independent counterpart of the Boris FX Continuum filter \"BCC Grunge\" for AUREA, written from scratch. Not affiliated with or endorsed by Boris FX.",
+    "pt-BR": "Grunge compositor in groups: grunge texture (mixed, dirt, stains, paper, concrete; scale, offset, rotation, contrast, invert, evolve) applied in five modes, displacement from the composite, texture, source or a layer with tile / mirror edges, bump map with point, distance or spot light, alpha erosion, shake, flicker, scratches, orbs (circle, polygon or a custom layer; spectrum, global, custom or gradient colour), dust, scan lines (normal, stencil, add), spotlight, vignette, chromatic aberration, noise, grain, blur, glow and colour. Equivalente independente do filtro \"BCC Grunge\" do Boris FX Continuum para o AUREA, escrito do zero. Sem vinculo com a Boris FX."
   },
   "category": "CX Film Style",
   "kind": "shader",
@@ -17,66 +17,23 @@
     {
       "id": "grungeAmount",
       "type": "float",
-      "label": "Amount",
-      "default": 0.8,
+      "label": "Grunge Amount",
+      "default": 70,
       "min": 0,
-      "max": 1
+      "max": 100
     },
     {
-      "id": "stains",
-      "type": "float",
-      "label": "Stains",
-      "default": 0.45,
-      "min": 0,
-      "max": 1
-    },
-    {
-      "id": "dirt",
-      "type": "float",
-      "label": "Dirt",
-      "default": 0.5,
-      "min": 0,
-      "max": 1
-    },
-    {
-      "id": "scratches",
-      "type": "float",
-      "label": "Scratches",
-      "default": 0.4,
-      "min": 0,
-      "max": 1
-    },
-    {
-      "id": "mottling",
-      "type": "float",
-      "label": "Mottling",
-      "default": 0.4,
-      "min": 0,
-      "max": 1
-    },
-    {
-      "id": "edgeWear",
-      "type": "float",
-      "label": "Edge Wear",
-      "default": 0.3,
-      "min": 0,
-      "max": 1
-    },
-    {
-      "id": "wearWidth",
-      "type": "float",
-      "label": "Wear Width (px)",
-      "default": 60,
-      "min": 1,
-      "max": 600
-    },
-    {
-      "id": "scale",
-      "type": "float",
-      "label": "Scale",
-      "default": 1.0,
-      "min": 0.25,
-      "max": 6
+      "id": "grApply",
+      "type": "enum",
+      "label": "Apply Mode",
+      "options": [
+        "Multiply",
+        "Color Burn",
+        "Overlay",
+        "Screen",
+        "Normal"
+      ],
+      "default": 0
     },
     {
       "id": "grungeColor",
@@ -85,45 +42,1121 @@
       "default": "#3F3022"
     },
     {
-      "id": "blendMode",
+      "id": "grBright",
+      "type": "float",
+      "label": "Brightness",
+      "default": 0,
+      "min": -100,
+      "max": 100
+    },
+    {
+      "id": "grContrast",
+      "type": "float",
+      "label": "Contrast",
+      "default": 0,
+      "min": -100,
+      "max": 100
+    },
+    {
+      "id": "grSat",
+      "type": "float",
+      "label": "Saturation",
+      "default": -15,
+      "min": -100,
+      "max": 100
+    },
+    {
+      "id": "tintColor",
+      "type": "color",
+      "label": "Tint Color",
+      "default": "#D9BF94"
+    },
+    {
+      "id": "tintAmount",
+      "type": "float",
+      "label": "Tint Amount",
+      "default": 15,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "texScale",
+      "type": "float",
+      "label": "Scale",
+      "default": 100,
+      "min": 10,
+      "max": 600
+    },
+    {
+      "id": "texOffset",
+      "type": "point",
+      "label": "Offset",
+      "default": [
+        0.0,
+        0.0
+      ]
+    },
+    {
+      "id": "texRotate",
+      "type": "angle",
+      "label": "Rotate",
+      "default": 0,
+      "min": -360,
+      "max": 360
+    },
+    {
+      "id": "texType",
       "type": "enum",
-      "label": "Blend",
+      "label": "Texture Type",
       "options": [
-        "Multiply",
-        "Burn",
-        "Overlay",
-        "Normal"
+        "Mixed",
+        "Dirt",
+        "Stains",
+        "Paper",
+        "Concrete"
       ],
       "default": 0
     },
     {
-      "id": "wearAlpha",
+      "id": "texBright",
+      "type": "float",
+      "label": "Texture Brightness",
+      "default": 0,
+      "min": -100,
+      "max": 100
+    },
+    {
+      "id": "texContrast",
+      "type": "float",
+      "label": "Texture Contrast",
+      "default": 0,
+      "min": -100,
+      "max": 200
+    },
+    {
+      "id": "texInvert",
       "type": "bool",
-      "label": "Wear Alpha",
+      "label": "Invert Texture",
       "default": false
+    },
+    {
+      "id": "grSeed",
+      "type": "int",
+      "label": "Random Seed",
+      "default": 1,
+      "min": 0,
+      "max": 9999
     },
     {
       "id": "evolveRate",
       "type": "float",
-      "label": "Evolve (changes/s)",
+      "label": "Evolve Rate",
       "default": 0,
       "min": 0,
       "max": 30
     },
     {
-      "id": "randomSeed",
+      "id": "dispOn",
+      "type": "bool",
+      "label": "Displacement On",
+      "default": false
+    },
+    {
+      "id": "dispSource",
+      "type": "enum",
+      "label": "Displacement Source",
+      "options": [
+        "Composited",
+        "Texture",
+        "Source",
+        "Layer"
+      ],
+      "default": 1,
+      "visible_if": {
+        "param": "dispOn",
+        "equals": true
+      }
+    },
+    {
+      "id": "dispLayer",
+      "type": "layerImage",
+      "label": "Displacement Layer",
+      "visible_if": {
+        "param": "dispOn",
+        "equals": true
+      }
+    },
+    {
+      "id": "dispAmount",
       "type": "float",
-      "label": "Random Seed",
+      "label": "Displacement Amount",
+      "default": 12,
+      "min": -200,
+      "max": 200,
+      "visible_if": {
+        "param": "dispOn",
+        "equals": true
+      }
+    },
+    {
+      "id": "dispAngle",
+      "type": "angle",
+      "label": "Displacement Angle",
+      "default": 45,
+      "min": -360,
+      "max": 360,
+      "visible_if": {
+        "param": "dispOn",
+        "equals": true
+      }
+    },
+    {
+      "id": "dispEdge",
+      "type": "enum",
+      "label": "Displacement Edges",
+      "options": [
+        "None",
+        "Tile",
+        "Mirror"
+      ],
+      "default": 2,
+      "visible_if": {
+        "param": "dispOn",
+        "equals": true
+      }
+    },
+    {
+      "id": "bumpOn",
+      "type": "bool",
+      "label": "Bump Map On",
+      "default": false
+    },
+    {
+      "id": "lightType",
+      "type": "enum",
+      "label": "Light Type",
+      "options": [
+        "Point",
+        "Distance",
+        "Spot"
+      ],
+      "default": 1,
+      "visible_if": {
+        "param": "bumpOn",
+        "equals": true
+      }
+    },
+    {
+      "id": "lightPos",
+      "type": "point",
+      "label": "Light Position",
+      "default": [
+        0.3,
+        0.25
+      ],
+      "visible_if": {
+        "param": "bumpOn",
+        "equals": true
+      }
+    },
+    {
+      "id": "lightAngle",
+      "type": "angle",
+      "label": "Light Angle",
+      "default": -45,
+      "min": -360,
+      "max": 360,
+      "visible_if": {
+        "param": "bumpOn",
+        "equals": true
+      }
+    },
+    {
+      "id": "bumpHeight",
+      "type": "float",
+      "label": "Bump Height",
+      "default": 40,
+      "min": 0,
+      "max": 100,
+      "visible_if": {
+        "param": "bumpOn",
+        "equals": true
+      }
+    },
+    {
+      "id": "bumpInt",
+      "type": "float",
+      "label": "Bump Intensity",
+      "default": 60,
+      "min": 0,
+      "max": 100,
+      "visible_if": {
+        "param": "bumpOn",
+        "equals": true
+      }
+    },
+    {
+      "id": "erosionOn",
+      "type": "bool",
+      "label": "Erosion On",
+      "default": false
+    },
+    {
+      "id": "erosionAmount",
+      "type": "float",
+      "label": "Erosion Amount",
+      "default": 40,
+      "min": 0,
+      "max": 100,
+      "visible_if": {
+        "param": "erosionOn",
+        "equals": true
+      }
+    },
+    {
+      "id": "erosionWidth",
+      "type": "float",
+      "label": "Erosion Width",
+      "default": 60,
+      "min": 1,
+      "max": 600,
+      "visible_if": {
+        "param": "erosionOn",
+        "equals": true
+      }
+    },
+    {
+      "id": "erosionSoft",
+      "type": "float",
+      "label": "Erosion Softness",
+      "default": 30,
+      "min": 0,
+      "max": 100,
+      "visible_if": {
+        "param": "erosionOn",
+        "equals": true
+      }
+    },
+    {
+      "id": "shakeOn",
+      "type": "bool",
+      "label": "Shake On",
+      "default": false
+    },
+    {
+      "id": "shakeAmount",
+      "type": "float",
+      "label": "Shake Amount",
+      "default": 4,
+      "min": 0,
+      "max": 100,
+      "visible_if": {
+        "param": "shakeOn",
+        "equals": true
+      }
+    },
+    {
+      "id": "shakeSpeed",
+      "type": "float",
+      "label": "Shake Speed",
+      "default": 6,
+      "min": 0,
+      "max": 40,
+      "visible_if": {
+        "param": "shakeOn",
+        "equals": true
+      }
+    },
+    {
+      "id": "shakeEdge",
+      "type": "enum",
+      "label": "Shake Edges",
+      "options": [
+        "None",
+        "Mirror"
+      ],
+      "default": 1,
+      "visible_if": {
+        "param": "shakeOn",
+        "equals": true
+      }
+    },
+    {
+      "id": "flickerOn",
+      "type": "bool",
+      "label": "Flicker On",
+      "default": false
+    },
+    {
+      "id": "flickerMode",
+      "type": "enum",
+      "label": "Flicker Mode",
+      "options": [
+        "Brighter",
+        "Darker",
+        "Both"
+      ],
+      "default": 2,
+      "visible_if": {
+        "param": "flickerOn",
+        "equals": true
+      }
+    },
+    {
+      "id": "flickerAmount",
+      "type": "float",
+      "label": "Flicker Amount",
+      "default": 15,
+      "min": 0,
+      "max": 100,
+      "visible_if": {
+        "param": "flickerOn",
+        "equals": true
+      }
+    },
+    {
+      "id": "flickerSpeed",
+      "type": "float",
+      "label": "Flicker Speed",
+      "default": 3,
+      "min": 0,
+      "max": 30,
+      "visible_if": {
+        "param": "flickerOn",
+        "equals": true
+      }
+    },
+    {
+      "id": "scratchOn",
+      "type": "bool",
+      "label": "Scratches On",
+      "default": true
+    },
+    {
+      "id": "scratchCount",
+      "type": "float",
+      "label": "Scratch Count",
+      "default": 4,
+      "min": 0,
+      "max": 12,
+      "visible_if": {
+        "param": "scratchOn",
+        "equals": true
+      }
+    },
+    {
+      "id": "scratchWidth",
+      "type": "float",
+      "label": "Scratch Width",
+      "default": 1.2,
+      "min": 0.2,
+      "max": 10,
+      "visible_if": {
+        "param": "scratchOn",
+        "equals": true
+      }
+    },
+    {
+      "id": "scratchOpacity",
+      "type": "float",
+      "label": "Scratch Opacity",
+      "default": 60,
+      "min": 0,
+      "max": 100,
+      "visible_if": {
+        "param": "scratchOn",
+        "equals": true
+      }
+    },
+    {
+      "id": "scratchAngleVar",
+      "type": "float",
+      "label": "Scratch Angle Variation",
+      "default": 6,
+      "min": 0,
+      "max": 90,
+      "visible_if": {
+        "param": "scratchOn",
+        "equals": true
+      }
+    },
+    {
+      "id": "scratchHold",
+      "type": "float",
+      "label": "Scratch Hold Frames",
+      "default": 3,
+      "min": 1,
+      "max": 60,
+      "visible_if": {
+        "param": "scratchOn",
+        "equals": true
+      }
+    },
+    {
+      "id": "scratchColor",
+      "type": "color",
+      "label": "Scratch Color",
+      "default": "#EDE7DA",
+      "visible_if": {
+        "param": "scratchOn",
+        "equals": true
+      }
+    },
+    {
+      "id": "orbsOn",
+      "type": "bool",
+      "label": "Orbs On",
+      "default": false
+    },
+    {
+      "id": "orbCount",
+      "type": "float",
+      "label": "Orb Count",
+      "default": 8,
+      "min": 0,
+      "max": 24,
+      "visible_if": {
+        "param": "orbsOn",
+        "equals": true
+      }
+    },
+    {
+      "id": "orbSize",
+      "type": "float",
+      "label": "Orb Size",
+      "default": 40,
+      "min": 2,
+      "max": 400,
+      "visible_if": {
+        "param": "orbsOn",
+        "equals": true
+      }
+    },
+    {
+      "id": "orbSoft",
+      "type": "float",
+      "label": "Orb Softness",
+      "default": 60,
+      "min": 0,
+      "max": 100,
+      "visible_if": {
+        "param": "orbsOn",
+        "equals": true
+      }
+    },
+    {
+      "id": "orbSpeed",
+      "type": "float",
+      "label": "Orb Speed",
+      "default": 1,
+      "min": 0,
+      "max": 10,
+      "visible_if": {
+        "param": "orbsOn",
+        "equals": true
+      }
+    },
+    {
+      "id": "orbShape",
+      "type": "enum",
+      "label": "Orb Shape",
+      "options": [
+        "Circle",
+        "Polygon",
+        "Custom Layer"
+      ],
+      "default": 0,
+      "visible_if": {
+        "param": "orbsOn",
+        "equals": true
+      }
+    },
+    {
+      "id": "orbSides",
+      "type": "float",
+      "label": "Orb Sides",
+      "default": 6,
+      "min": 3,
+      "max": 12,
+      "visible_if": {
+        "param": "orbShape",
+        "equals": 1
+      }
+    },
+    {
+      "id": "orbLayer",
+      "type": "layerImage",
+      "label": "Orb Layer",
+      "visible_if": {
+        "param": "orbShape",
+        "equals": 2
+      }
+    },
+    {
+      "id": "orbColorMode",
+      "type": "enum",
+      "label": "Orb Color",
+      "options": [
+        "Spectrum",
+        "Global",
+        "Custom",
+        "Gradient"
+      ],
+      "default": 0,
+      "visible_if": {
+        "param": "orbsOn",
+        "equals": true
+      }
+    },
+    {
+      "id": "orbColor",
+      "type": "color",
+      "label": "Orb Color 1",
+      "default": "#FFD9A0",
+      "visible_if": {
+        "param": "orbsOn",
+        "equals": true
+      }
+    },
+    {
+      "id": "orbColor2",
+      "type": "color",
+      "label": "Orb Color 2",
+      "default": "#A0C8FF",
+      "visible_if": {
+        "param": "orbsOn",
+        "equals": true
+      }
+    },
+    {
+      "id": "orbGradient",
+      "type": "gradient",
+      "label": "Orb Gradient",
+      "visible_if": {
+        "param": "orbsOn",
+        "equals": true
+      }
+    },
+    {
+      "id": "orbOpacity",
+      "type": "float",
+      "label": "Orb Opacity",
+      "default": 35,
+      "min": 0,
+      "max": 100,
+      "visible_if": {
+        "param": "orbsOn",
+        "equals": true
+      }
+    },
+    {
+      "id": "dustOn",
+      "type": "bool",
+      "label": "Dust On",
+      "default": true
+    },
+    {
+      "id": "dustDensity",
+      "type": "float",
+      "label": "Dust Density",
+      "default": 30,
+      "min": 0,
+      "max": 100,
+      "visible_if": {
+        "param": "dustOn",
+        "equals": true
+      }
+    },
+    {
+      "id": "dustSize",
+      "type": "float",
+      "label": "Dust Size",
+      "default": 3,
+      "min": 0.5,
+      "max": 30,
+      "visible_if": {
+        "param": "dustOn",
+        "equals": true
+      }
+    },
+    {
+      "id": "dustOpacity",
+      "type": "float",
+      "label": "Dust Opacity",
+      "default": 70,
+      "min": 0,
+      "max": 100,
+      "visible_if": {
+        "param": "dustOn",
+        "equals": true
+      }
+    },
+    {
+      "id": "dustColor",
+      "type": "color",
+      "label": "Dust Color",
+      "default": "#1A1612",
+      "visible_if": {
+        "param": "dustOn",
+        "equals": true
+      }
+    },
+    {
+      "id": "slOn",
+      "type": "bool",
+      "label": "Scan Lines On",
+      "default": false
+    },
+    {
+      "id": "slMode",
+      "type": "enum",
+      "label": "Scan Lines Mode",
+      "options": [
+        "Normal",
+        "Stencil",
+        "Add"
+      ],
+      "default": 0,
+      "visible_if": {
+        "param": "slOn",
+        "equals": true
+      }
+    },
+    {
+      "id": "slSpacing",
+      "type": "float",
+      "label": "Scan Line Spacing",
+      "default": 4,
+      "min": 1,
+      "max": 100,
+      "visible_if": {
+        "param": "slOn",
+        "equals": true
+      }
+    },
+    {
+      "id": "slThick",
+      "type": "float",
+      "label": "Scan Line Thickness",
+      "default": 1.5,
+      "min": 0.2,
+      "max": 50,
+      "visible_if": {
+        "param": "slOn",
+        "equals": true
+      }
+    },
+    {
+      "id": "slOpacity",
+      "type": "float",
+      "label": "Scan Line Opacity",
+      "default": 35,
+      "min": 0,
+      "max": 100,
+      "visible_if": {
+        "param": "slOn",
+        "equals": true
+      }
+    },
+    {
+      "id": "slSpeed",
+      "type": "float",
+      "label": "Scan Line Speed",
+      "default": 0,
+      "min": -20,
+      "max": 20,
+      "visible_if": {
+        "param": "slOn",
+        "equals": true
+      }
+    },
+    {
+      "id": "spotOn",
+      "type": "bool",
+      "label": "Spotlight On",
+      "default": false
+    },
+    {
+      "id": "spotCenter",
+      "type": "point",
+      "label": "Spotlight Center",
+      "default": [
+        0.5,
+        0.45
+      ],
+      "visible_if": {
+        "param": "spotOn",
+        "equals": true
+      }
+    },
+    {
+      "id": "spotRadius",
+      "type": "float",
+      "label": "Spotlight Radius",
+      "default": 30,
+      "min": 0,
+      "max": 200,
+      "visible_if": {
+        "param": "spotOn",
+        "equals": true
+      }
+    },
+    {
+      "id": "spotSoft",
+      "type": "float",
+      "label": "Spotlight Softness",
+      "default": 40,
+      "min": 0,
+      "max": 200,
+      "visible_if": {
+        "param": "spotOn",
+        "equals": true
+      }
+    },
+    {
+      "id": "spotInt",
+      "type": "float",
+      "label": "Spotlight Intensity",
+      "default": 50,
+      "min": 0,
+      "max": 100,
+      "visible_if": {
+        "param": "spotOn",
+        "equals": true
+      }
+    },
+    {
+      "id": "vigOn",
+      "type": "bool",
+      "label": "Vignette On",
+      "default": true
+    },
+    {
+      "id": "vigAmount",
+      "type": "float",
+      "label": "Vignette Amount",
+      "default": 45,
+      "min": 0,
+      "max": 100,
+      "visible_if": {
+        "param": "vigOn",
+        "equals": true
+      }
+    },
+    {
+      "id": "vigSize",
+      "type": "float",
+      "label": "Vignette Size",
+      "default": 55,
+      "min": 0,
+      "max": 200,
+      "visible_if": {
+        "param": "vigOn",
+        "equals": true
+      }
+    },
+    {
+      "id": "vigSoft",
+      "type": "float",
+      "label": "Vignette Softness",
+      "default": 60,
+      "min": 1,
+      "max": 200,
+      "visible_if": {
+        "param": "vigOn",
+        "equals": true
+      }
+    },
+    {
+      "id": "caOn",
+      "type": "bool",
+      "label": "Chromatic Aberration On",
+      "default": false
+    },
+    {
+      "id": "caAmount",
+      "type": "float",
+      "label": "Aberration Amount",
+      "default": 2,
+      "min": 0,
+      "max": 50,
+      "visible_if": {
+        "param": "caOn",
+        "equals": true
+      }
+    },
+    {
+      "id": "caAngle",
+      "type": "angle",
+      "label": "Aberration Angle",
+      "default": 0,
+      "min": -360,
+      "max": 360,
+      "visible_if": {
+        "param": "caOn",
+        "equals": true
+      }
+    },
+    {
+      "id": "noiseOn",
+      "type": "bool",
+      "label": "Noise On",
+      "default": false
+    },
+    {
+      "id": "noiseAmount",
+      "type": "float",
+      "label": "Noise Amount",
+      "default": 15,
+      "min": 0,
+      "max": 100,
+      "visible_if": {
+        "param": "noiseOn",
+        "equals": true
+      }
+    },
+    {
+      "id": "noiseSize",
+      "type": "float",
+      "label": "Noise Size",
+      "default": 1,
+      "min": 0.5,
+      "max": 20,
+      "visible_if": {
+        "param": "noiseOn",
+        "equals": true
+      }
+    },
+    {
+      "id": "grainOn",
+      "type": "bool",
+      "label": "Grain On",
+      "default": true
+    },
+    {
+      "id": "grainAmount",
+      "type": "float",
+      "label": "Grain Amount",
+      "default": 30,
+      "min": 0,
+      "max": 100,
+      "visible_if": {
+        "param": "grainOn",
+        "equals": true
+      }
+    },
+    {
+      "id": "grainSize",
+      "type": "float",
+      "label": "Grain Size",
+      "default": 1.2,
+      "min": 0.3,
+      "max": 8,
+      "visible_if": {
+        "param": "grainOn",
+        "equals": true
+      }
+    },
+    {
+      "id": "blurOn",
+      "type": "bool",
+      "label": "Blur On",
+      "default": false
+    },
+    {
+      "id": "blurAmount",
+      "type": "float",
+      "label": "Blur Amount",
+      "default": 2,
+      "min": 0,
+      "max": 32,
+      "visible_if": {
+        "param": "blurOn",
+        "equals": true
+      }
+    },
+    {
+      "id": "glowOn",
+      "type": "bool",
+      "label": "Glow On",
+      "default": false
+    },
+    {
+      "id": "glowThr",
+      "type": "float",
+      "label": "Glow Threshold",
+      "default": 70,
+      "min": 0,
+      "max": 100,
+      "visible_if": {
+        "param": "glowOn",
+        "equals": true
+      }
+    },
+    {
+      "id": "glowRadius",
+      "type": "float",
+      "label": "Glow Radius",
+      "default": 16,
+      "min": 1,
+      "max": 32,
+      "visible_if": {
+        "param": "glowOn",
+        "equals": true
+      }
+    },
+    {
+      "id": "glowInt",
+      "type": "float",
+      "label": "Glow Intensity",
+      "default": 50,
+      "min": 0,
+      "max": 200,
+      "visible_if": {
+        "param": "glowOn",
+        "equals": true
+      }
+    },
+    {
+      "id": "mixOrig",
+      "type": "float",
+      "label": "Mix with Original",
       "default": 0,
       "min": 0,
-      "max": 1000
+      "max": 100
+    }
+  ],
+  "presets": [
+    {
+      "id": "dusty",
+      "name": "Dusty Print",
+      "set": {}
+    },
+    {
+      "id": "concrete",
+      "name": "Concrete Wall",
+      "set": {
+        "texType": 4,
+        "bumpOn": true,
+        "grungeAmount": 85
+      }
+    },
+    {
+      "id": "vhs-grime",
+      "name": "Grimy Monitor",
+      "set": {
+        "slOn": true,
+        "caOn": true,
+        "noiseOn": true,
+        "flickerOn": true,
+        "scratchOn": false
+      }
+    },
+    {
+      "id": "dream-orbs",
+      "name": "Dream Orbs",
+      "set": {
+        "orbsOn": true,
+        "glowOn": true,
+        "grungeAmount": 30,
+        "tintAmount": 35
+      }
+    },
+    {
+      "id": "eroded",
+      "name": "Eroded Edges",
+      "set": {
+        "erosionOn": true,
+        "erosionAmount": 70
+      }
     }
   ],
   "passes": [
     {
-      "shader": "main.frag"
+      "shader": "pass1.frag",
+      "target": "gb1h"
+    },
+    {
+      "shader": "pass2.frag",
+      "target": "gb1v",
+      "inputs": {
+        "gb1h": "gb1h"
+      }
+    },
+    {
+      "shader": "pass3.frag",
+      "target": "gb2h",
+      "inputs": {
+        "gb1v": "gb1v"
+      }
+    },
+    {
+      "shader": "pass4.frag",
+      "target": "gb2v",
+      "inputs": {
+        "gb2h": "gb2h"
+      }
+    },
+    {
+      "shader": "pass5.frag",
+      "target": "gb3h",
+      "scale": 0.5,
+      "inputs": {
+        "gb2v": "gb2v"
+      }
+    },
+    {
+      "shader": "pass6.frag",
+      "target": "gb3v",
+      "scale": 0.5,
+      "inputs": {
+        "gb3h": "gb3h"
+      }
+    },
+    {
+      "shader": "pass7.frag",
+      "target": "gb4h",
+      "scale": 0.5,
+      "inputs": {
+        "gb3v": "gb3v"
+      }
+    },
+    {
+      "shader": "pass8.frag",
+      "target": "gb4v",
+      "scale": 0.5,
+      "inputs": {
+        "gb4h": "gb4h"
+      }
+    },
+    {
+      "shader": "pass9.frag",
+      "target": "gb5h",
+      "scale": 0.25,
+      "inputs": {
+        "gb4v": "gb4v"
+      }
+    },
+    {
+      "shader": "pass10.frag",
+      "target": "gb5v",
+      "scale": 0.25,
+      "inputs": {
+        "gb5h": "gb5h"
+      }
+    },
+    {
+      "shader": "pass11.frag",
+      "inputs": {
+        "gb1v": "gb1v",
+        "gb2v": "gb2v",
+        "gb3v": "gb3v",
+        "gb4v": "gb4v",
+        "gb5v": "gb5v"
+      }
     }
   ],
+  "margin": 32,
   "textures": {
     "dustTex": {
       "file": "textures/dust_2048.png",
@@ -133,6 +1166,12 @@
     },
     "paperTex": {
       "file": "textures/paper_2048.png",
+      "colorSpace": "data",
+      "filter": "linear",
+      "wrap": "repeat"
+    },
+    "grainTex": {
+      "file": "textures/grain_1024.png",
       "colorSpace": "data",
       "filter": "linear",
       "wrap": "repeat"

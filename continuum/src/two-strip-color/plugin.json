@@ -1,55 +1,234 @@
 {
-  "aureaPlugin": 3,
+  "aureaPlugin": 3.1,
   "id": "community.cxfx.two-strip-color",
-  "version": "2.0.0",
+  "version": "3.0.0",
   "author": "aurea-plugins (independent implementation)",
   "name": {
     "en": "CX Two Strip Color",
     "pt-BR": "CX Two Strip Color"
   },
   "description": {
-    "en": "Two-colour subtractive process modelled in density: red and green camera records printed in blue-green and red-orange dyes (skin and reds warm, greens teal, blues dark cyan). Independent counterpart of the Boris FX Continuum filter \"BCC Two Strip\" for AUREA, written from scratch. Not affiliated with or endorsed by Boris FX.",
-    "pt-BR": "Two-colour subtractive process modelled in density: red and green camera records printed in blue-green and red-orange dyes (skin and reds warm, greens teal, blues dark cyan). Equivalente independente do filtro \"BCC Two Strip\" do Boris FX Continuum para o AUREA, escrito do zero. Sem vinculo com a Boris FX."
+    "en": "Two-colour process: red and blue-green camera records through adjustable filters, printed additively (two dye colours of light) or subtractively (dye densities over a bulb colour), with per-record gamma and intensity, record views, grain, saturation, brightness and exposure. Independent counterpart of the Boris FX Continuum filter \"BCC Two Strip\" for AUREA, written from scratch. Not affiliated with or endorsed by Boris FX.",
+    "pt-BR": "Two-colour process: red and blue-green camera records through adjustable filters, printed additively (two dye colours of light) or subtractively (dye densities over a bulb colour), with per-record gamma and intensity, record views, grain, saturation, brightness and exposure. Equivalente independente do filtro \"BCC Two Strip\" do Boris FX Continuum para o AUREA, escrito do zero. Sem vinculo com a Boris FX."
   },
   "category": "CX Film Style",
   "kind": "shader",
   "params": [
     {
-      "id": "amount",
-      "type": "float",
-      "label": "Amount",
-      "default": 1.0,
-      "min": 0,
-      "max": 1
+      "id": "method",
+      "type": "enum",
+      "label": "Method",
+      "options": [
+        "Additive",
+        "Subtractive"
+      ],
+      "default": 1
     },
     {
-      "id": "warmth",
-      "type": "float",
-      "label": "Warmth",
-      "default": 0.5,
-      "min": 0,
-      "max": 1
+      "id": "tsView",
+      "type": "enum",
+      "label": "View",
+      "options": [
+        "Output",
+        "Red Record",
+        "Blue-Green Record"
+      ],
+      "default": 0
     },
     {
-      "id": "contrast",
+      "id": "bulbColor",
+      "type": "color",
+      "label": "Bulb Color (Sub)",
+      "default": "#FFF6E8",
+      "visible_if": {
+        "param": "method",
+        "equals": 1
+      }
+    },
+    {
+      "id": "redFilter",
+      "type": "color",
+      "label": "Red Filter Color",
+      "default": "#FF2A1A"
+    },
+    {
+      "id": "redDyeAdd",
+      "type": "color",
+      "label": "Red Dye (Add)",
+      "default": "#FF5A36",
+      "visible_if": {
+        "param": "method",
+        "equals": 0
+      }
+    },
+    {
+      "id": "redDyeSub",
+      "type": "color",
+      "label": "Red Dye (Sub)",
+      "default": "#2ACFD6",
+      "visible_if": {
+        "param": "method",
+        "equals": 1
+      }
+    },
+    {
+      "id": "bgFilter",
+      "type": "color",
+      "label": "Blue-Green Filter Color",
+      "default": "#20D9A6"
+    },
+    {
+      "id": "bgDyeAdd",
+      "type": "color",
+      "label": "Blue-Green Dye (Add)",
+      "default": "#22C6C2",
+      "visible_if": {
+        "param": "method",
+        "equals": 0
+      }
+    },
+    {
+      "id": "bgDyeSub",
+      "type": "color",
+      "label": "Blue-Green Dye (Sub)",
+      "default": "#FF5B3C",
+      "visible_if": {
+        "param": "method",
+        "equals": 1
+      }
+    },
+    {
+      "id": "grainOn",
+      "type": "bool",
+      "label": "Grain On",
+      "default": false
+    },
+    {
+      "id": "grainAmount",
       "type": "float",
-      "label": "Contrast",
+      "label": "Grain Amount",
+      "default": 30,
+      "min": 0,
+      "max": 100,
+      "visible_if": {
+        "param": "grainOn",
+        "equals": true
+      }
+    },
+    {
+      "id": "grainSize",
+      "type": "float",
+      "label": "Grain Size",
       "default": 1.0,
       "min": 0.3,
-      "max": 2.5
+      "max": 8,
+      "visible_if": {
+        "param": "grainOn",
+        "equals": true
+      }
+    },
+    {
+      "id": "saturation",
+      "type": "float",
+      "label": "Saturation",
+      "default": 0,
+      "min": -100,
+      "max": 100
+    },
+    {
+      "id": "brightness",
+      "type": "float",
+      "label": "Brightness",
+      "default": 0,
+      "min": -100,
+      "max": 100
     },
     {
       "id": "exposure",
       "type": "float",
-      "label": "Exposure (stops)",
+      "label": "Exposure",
       "default": 0,
       "min": -4,
       "max": 4
+    },
+    {
+      "id": "mixOrig",
+      "type": "float",
+      "label": "Mix with Original",
+      "default": 0,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "redGamma",
+      "type": "float",
+      "label": "Red Gamma",
+      "default": 1.0,
+      "min": 0.1,
+      "max": 4
+    },
+    {
+      "id": "redInt",
+      "type": "float",
+      "label": "Red Intensity",
+      "default": 100,
+      "min": 0,
+      "max": 300
+    },
+    {
+      "id": "bgGamma",
+      "type": "float",
+      "label": "Blue-Green Gamma",
+      "default": 1.0,
+      "min": 0.1,
+      "max": 4
+    },
+    {
+      "id": "bgInt",
+      "type": "float",
+      "label": "Blue-Green Intensity",
+      "default": 100,
+      "min": 0,
+      "max": 300
+    }
+  ],
+  "presets": [
+    {
+      "id": "process-1930",
+      "name": "Early Process",
+      "set": {
+        "grainOn": true,
+        "saturation": -10
+      }
+    },
+    {
+      "id": "additive",
+      "name": "Additive Projection",
+      "set": {
+        "method": 0
+      }
+    },
+    {
+      "id": "punchy",
+      "name": "Punchy",
+      "set": {
+        "redInt": 120,
+        "bgInt": 115,
+        "saturation": 20
+      }
     }
   ],
   "passes": [
     {
       "shader": "main.frag"
     }
-  ]
+  ],
+  "textures": {
+    "grainTex": {
+      "file": "textures/grain_1024.png",
+      "colorSpace": "data",
+      "filter": "linear",
+      "wrap": "repeat"
+    }
+  }
 }

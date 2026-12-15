@@ -1,118 +1,439 @@
 {
-  "aureaPlugin": 3,
+  "aureaPlugin": 3.1,
   "id": "community.cxfx.rays-streaky",
-  "version": "2.0.0",
+  "version": "3.0.0",
   "author": "aurea-plugins (independent implementation)",
   "name": {
     "en": "CX Rays Streaky",
     "pt-BR": "CX Rays Streaky"
   },
   "description": {
-    "en": "Volumetric light rays from the highlights toward a centre point, broken into fine streaks by a seamless angular noise. 4096-sample geometric zoom kernel: smooth at any ray length. Independent counterpart of the Boris FX Continuum filter \"BCC Rays Streaky\" for AUREA, written from scratch. Not affiliated with or endorsed by Boris FX.",
-    "pt-BR": "Volumetric light rays from the highlights toward a centre point, broken into fine streaks by a seamless angular noise. 4096-sample geometric zoom kernel: smooth at any ray length. Equivalente independente do filtro \"BCC Rays Streaky\" do Boris FX Continuum para o AUREA, escrito do zero. Sem vinculo com a Boris FX."
+    "en": "Volumetric light rays from a light source, broken into fine strings: Light From any of eleven channels including edge and cartoon-edge detection, nine Look presets or custom extend / contract / holdout, Strings and Shimmer textures, colorize gradients or image colour, composite thresholds and opacities, and a geometric zoom kernel that stays smooth at any ray length. Independent counterpart of the Boris FX Continuum filter \"BCC Rays Streaky\" for AUREA, written from scratch. Not affiliated with or endorsed by Boris FX.",
+    "pt-BR": "Volumetric light rays from a light source, broken into fine strings: Light From any of eleven channels including edge and cartoon-edge detection, nine Look presets or custom extend / contract / holdout, Strings and Shimmer textures, colorize gradients or image colour, composite thresholds and opacities, and a geometric zoom kernel that stays smooth at any ray length. Equivalente independente do filtro \"BCC Rays Streaky\" do Boris FX Continuum para o AUREA, escrito do zero. Sem vinculo com a Boris FX."
   },
   "category": "CX Lights",
   "kind": "shader",
   "params": [
     {
-      "id": "rayCenter",
+      "id": "lightSource",
       "type": "point",
-      "label": "Center",
+      "label": "Light Source",
       "default": [
-        0.7,
-        0.35
+        0.68,
+        0.3
       ]
-    },
-    {
-      "id": "threshold",
-      "type": "float",
-      "label": "Threshold",
-      "default": 0.6,
-      "min": 0,
-      "max": 1.5
-    },
-    {
-      "id": "softness",
-      "type": "float",
-      "label": "Threshold Softness",
-      "default": 0.3,
-      "min": 0,
-      "max": 1
-    },
-    {
-      "id": "rayLength",
-      "type": "float",
-      "label": "Ray Length",
-      "default": 0.75,
-      "min": 0,
-      "max": 0.99
-    },
-    {
-      "id": "decay",
-      "type": "float",
-      "label": "Falloff",
-      "default": 1.5,
-      "min": 0,
-      "max": 8
     },
     {
       "id": "intensity",
       "type": "float",
       "label": "Intensity",
-      "default": 2.0,
+      "default": 100,
       "min": 0,
-      "max": 20
+      "max": 1000
     },
     {
-      "id": "streakDensity",
+      "id": "rayLength",
       "type": "float",
-      "label": "Streak Density",
-      "default": 40,
-      "min": 2,
-      "max": 200
-    },
-    {
-      "id": "streakContrast",
-      "type": "float",
-      "label": "Streak Contrast",
-      "default": 2.5,
+      "label": "Ray Length",
+      "default": 70,
       "min": 0,
-      "max": 8
+      "max": 400
     },
     {
-      "id": "streakSpeed",
+      "id": "rayStyle",
+      "type": "enum",
+      "label": "Ray Style",
+      "options": [
+        "Detailed",
+        "Fat"
+      ],
+      "default": 0
+    },
+    {
+      "id": "look",
+      "type": "enum",
+      "label": "Look",
+      "options": [
+        "Default",
+        "Custom",
+        "Extended 1",
+        "Extended 2",
+        "Extended Bloom",
+        "Extend and Contract",
+        "Tight",
+        "Tight and Extend",
+        "Tight Bloom"
+      ],
+      "default": 0
+    },
+    {
+      "id": "extendRays",
       "type": "float",
-      "label": "Streak Animation",
-      "default": 0.3,
+      "label": "Extend Rays",
+      "default": 20.0,
       "min": 0,
-      "max": 5
+      "max": 100,
+      "visible_if": {
+        "param": "look",
+        "equals": 1
+      }
     },
     {
-      "id": "saturation",
+      "id": "contractRays",
       "type": "float",
-      "label": "Saturation",
-      "default": 1.0,
+      "label": "Contract Rays",
+      "default": 5.0,
       "min": 0,
-      "max": 3
+      "max": 100,
+      "visible_if": {
+        "param": "look",
+        "equals": 1
+      }
     },
     {
-      "id": "tint",
-      "type": "color",
-      "label": "Tint",
-      "default": "#FFF1D6"
+      "id": "holdout",
+      "type": "float",
+      "label": "Holdout Radius",
+      "default": 0,
+      "min": -50,
+      "max": 100,
+      "visible_if": {
+        "param": "look",
+        "equals": 1
+      }
+    },
+    {
+      "id": "colorMode",
+      "type": "enum",
+      "label": "Color",
+      "options": [
+        "Colorize",
+        "Image",
+        "Light Matte",
+        "Inverse Light Matte",
+        "Alpha",
+        "View Source"
+      ],
+      "default": 0
+    },
+    {
+      "id": "colorLayer",
+      "type": "layerImage",
+      "label": "Color Source Layer"
+    },
+    {
+      "id": "colorPreset",
+      "type": "enum",
+      "label": "Color Preset",
+      "options": [
+        "Custom Gradient",
+        "Sunlight",
+        "Fire",
+        "Ice",
+        "Gold",
+        "Neon",
+        "Sunset",
+        "Mono"
+      ],
+      "default": 1
+    },
+    {
+      "id": "rayGradient",
+      "type": "gradient",
+      "label": "Gradient",
+      "visible_if": {
+        "param": "colorPreset",
+        "equals": 0
+      }
     },
     {
       "id": "applyMode",
       "type": "enum",
       "label": "Apply Mode",
       "options": [
-        "Add",
-        "Screen",
-        "Lighten",
         "Normal",
-        "Effect Only"
+        "Lighten",
+        "Darken",
+        "Multiply",
+        "Screen",
+        "Difference",
+        "Lighter",
+        "Darker",
+        "Scale Multiply",
+        "Scale Screen",
+        "Difference X 2",
+        "Difference X 4",
+        "Add",
+        "Subtract",
+        "Overlay",
+        "Soft Light",
+        "Hard Light",
+        "Hue",
+        "Saturation",
+        "Color",
+        "Luminosity",
+        "Transparency",
+        "Opacity",
+        "Boost Expo 1",
+        "Boost Expo 2",
+        "Boost Eq Power +",
+        "Boost Eq Power -",
+        "Boost Bias",
+        "50-50 Mix",
+        "Behind",
+        "In Front",
+        "None"
+      ],
+      "default": 12
+    },
+    {
+      "id": "srcThr",
+      "type": "float",
+      "label": "Source Threshold",
+      "default": 55,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "lightThr",
+      "type": "float",
+      "label": "Light Threshold",
+      "default": 0,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "sourceOpacity",
+      "type": "float",
+      "label": "Source Opacity",
+      "default": 100,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "lightOpacity",
+      "type": "float",
+      "label": "Light Opacity",
+      "default": 100,
+      "min": 0,
+      "max": 400
+    },
+    {
+      "id": "reduceFlicker",
+      "type": "enum",
+      "label": "Reduce Flicker",
+      "options": [
+        "Off",
+        "1-2-1",
+        "2-3-2",
+        "1-1-1"
       ],
       "default": 0
+    },
+    {
+      "id": "mixOrig",
+      "type": "float",
+      "label": "Mix with Original",
+      "default": 0,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "lightFrom",
+      "type": "enum",
+      "label": "Light From",
+      "options": [
+        "Luma",
+        "Red",
+        "Green",
+        "Blue",
+        "Luma Inverse",
+        "Unmultiplied Luma",
+        "Alpha",
+        "Luma Cartoon Edges",
+        "Alpha Cartoon Edges",
+        "Luma Edges",
+        "Alpha Edges"
+      ],
+      "default": 0
+    },
+    {
+      "id": "edgeThick",
+      "type": "float",
+      "label": "Thickness/Intensity",
+      "default": 50,
+      "min": 0,
+      "max": 200
+    },
+    {
+      "id": "cartoonThr",
+      "type": "float",
+      "label": "Cartoon Threshold",
+      "default": 30,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "edgeFloor",
+      "type": "float",
+      "label": "Edge Floor",
+      "default": 10,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "smoothDetails",
+      "type": "float",
+      "label": "Smooth Details",
+      "default": 10,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "edgeBloom",
+      "type": "float",
+      "label": "Edge Bloom",
+      "default": 0,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "rayTexture",
+      "type": "enum",
+      "label": "Texture",
+      "options": [
+        "Off",
+        "Strings",
+        "Contracted Strings",
+        "Shimmer",
+        "Shimmer and Strings",
+        "Shimmer and Contracted Strings"
+      ],
+      "default": 1
+    },
+    {
+      "id": "texInt",
+      "type": "float",
+      "label": "Texture Intensity",
+      "default": 100,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "stringiness",
+      "type": "float",
+      "label": "Stringiness",
+      "default": 70,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "stringSoft",
+      "type": "float",
+      "label": "String Softness",
+      "default": 40,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "stringSeed",
+      "type": "int",
+      "label": "String Seed",
+      "default": 1,
+      "min": 0,
+      "max": 9999
+    },
+    {
+      "id": "stringMorph",
+      "type": "float",
+      "label": "String Morph Rate",
+      "default": 2,
+      "min": 0,
+      "max": 50
+    },
+    {
+      "id": "shimmerInt",
+      "type": "float",
+      "label": "Shimmer Intensity",
+      "default": 60,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "shimmerDetail",
+      "type": "float",
+      "label": "Shimmer Detail",
+      "default": 30,
+      "min": 1,
+      "max": 200
+    },
+    {
+      "id": "shimmerRotate",
+      "type": "angle",
+      "label": "Shimmer Rotate",
+      "default": 0,
+      "min": -360,
+      "max": 360
+    },
+    {
+      "id": "shimmerSeed",
+      "type": "int",
+      "label": "Shimmer Seed",
+      "default": 1,
+      "min": 0,
+      "max": 9999
+    },
+    {
+      "id": "shimmerMorph",
+      "type": "float",
+      "label": "Shimmer Morph Rate",
+      "default": 2,
+      "min": 0,
+      "max": 50
+    },
+    {
+      "id": "expandSrc",
+      "type": "float",
+      "label": "Expand Source %",
+      "default": 100,
+      "min": 10,
+      "max": 400
+    }
+  ],
+  "presets": [
+    {
+      "id": "sun-shafts",
+      "name": "Sun Shafts",
+      "set": {
+        "colorPreset": 1,
+        "rayLength": 110,
+        "intensity": 130
+      }
+    },
+    {
+      "id": "edge-rays",
+      "name": "Edge Rays",
+      "set": {
+        "lightFrom": 9,
+        "colorPreset": 3,
+        "rayLength": 90
+      }
+    },
+    {
+      "id": "image-rays",
+      "name": "Image Colour Rays",
+      "set": {
+        "colorMode": 1,
+        "rayTexture": 2
+      }
+    },
+    {
+      "id": "tight-gold",
+      "name": "Tight Gold",
+      "set": {
+        "look": 6,
+        "colorPreset": 4
+      }
     }
   ],
   "passes": [

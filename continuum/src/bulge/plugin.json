@@ -1,19 +1,62 @@
 {
-  "aureaPlugin": 3,
+  "aureaPlugin": 3.1,
   "id": "community.cxfx.bulge",
-  "version": "2.0.0",
+  "version": "3.0.0",
   "author": "aurea-plugins (independent implementation)",
   "name": {
     "en": "CX Bulge",
     "pt-BR": "CX Bulge"
   },
   "description": {
-    "en": "Elliptical bulge (positive) or pinch (negative) with a smooth C1 falloff and sharp bicubic resampling inside the magnified area. Independent counterpart of the Boris FX Continuum filter \"BCC Bulge\" for AUREA, written from scratch. Not affiliated with or endorsed by Boris FX.",
-    "pt-BR": "Elliptical bulge (positive) or pinch (negative) with a smooth C1 falloff and sharp bicubic resampling inside the magnified area. Equivalente independente do filtro \"BCC Bulge\" do Boris FX Continuum para o AUREA, escrito do zero. Sem vinculo com a Boris FX."
+    "en": "Elliptical bulge or pinch with a C1 falloff, or spherize (refraction through a sphere cap), with rotation, lighting from the surface (highlight and ambient), chromatic separation, edge modes, pinning and grid views; sharp bicubic resampling where it magnifies. Independent counterpart of the Boris FX Continuum filter \"BCC Bulge\" for AUREA, written from scratch. Not affiliated with or endorsed by Boris FX.",
+    "pt-BR": "Elliptical bulge or pinch with a C1 falloff, or spherize (refraction through a sphere cap), with rotation, lighting from the surface (highlight and ambient), chromatic separation, edge modes, pinning and grid views; sharp bicubic resampling where it magnifies. Equivalente independente do filtro \"BCC Bulge\" do Boris FX Continuum para o AUREA, escrito do zero. Sem vinculo com a Boris FX."
   },
   "category": "CX Distortion",
   "kind": "shader",
   "params": [
+    {
+      "id": "dView",
+      "type": "enum",
+      "label": "Output",
+      "options": [
+        "Normal",
+        "Grid",
+        "Grid over Source"
+      ],
+      "default": 0
+    },
+    {
+      "id": "gridSize",
+      "type": "float",
+      "label": "Grid Size",
+      "default": 40,
+      "min": 4,
+      "max": 400
+    },
+    {
+      "id": "gridWidth",
+      "type": "float",
+      "label": "Grid Width",
+      "default": 1.5,
+      "min": 0.5,
+      "max": 10
+    },
+    {
+      "id": "gridColor",
+      "type": "color",
+      "label": "Grid Color",
+      "default": "#FFFFFF"
+    },
+    {
+      "id": "bulgeMode",
+      "type": "enum",
+      "label": "Bulge Mode",
+      "options": [
+        "Bulge",
+        "Spherize"
+      ],
+      "default": 0
+    },
     {
       "id": "center",
       "type": "point",
@@ -40,12 +83,241 @@
       "max": 8000
     },
     {
+      "id": "bulgeRot",
+      "type": "angle",
+      "label": "Rotation",
+      "default": 0,
+      "min": -360,
+      "max": 360
+    },
+    {
       "id": "amount",
       "type": "float",
       "label": "Amount",
-      "default": 0.8,
-      "min": -1,
-      "max": 4
+      "default": 80,
+      "min": -100,
+      "max": 400
+    },
+    {
+      "id": "ltOn",
+      "type": "bool",
+      "label": "Light On",
+      "default": false
+    },
+    {
+      "id": "ltAngle",
+      "type": "angle",
+      "label": "Light Angle",
+      "default": -45,
+      "min": -360,
+      "max": 360,
+      "visible_if": {
+        "param": "ltOn",
+        "equals": true
+      }
+    },
+    {
+      "id": "ltElev",
+      "type": "angle",
+      "label": "Light Elevation",
+      "default": 45,
+      "min": 0,
+      "max": 90,
+      "visible_if": {
+        "param": "ltOn",
+        "equals": true
+      }
+    },
+    {
+      "id": "ltInt",
+      "type": "float",
+      "label": "Light Intensity",
+      "default": 50,
+      "min": 0,
+      "max": 200,
+      "visible_if": {
+        "param": "ltOn",
+        "equals": true
+      }
+    },
+    {
+      "id": "ltColor",
+      "type": "color",
+      "label": "Light Color",
+      "default": "#FFFFFF",
+      "visible_if": {
+        "param": "ltOn",
+        "equals": true
+      }
+    },
+    {
+      "id": "ltAmb",
+      "type": "float",
+      "label": "Ambient Light",
+      "default": 20,
+      "min": 0,
+      "max": 100,
+      "visible_if": {
+        "param": "ltOn",
+        "equals": true
+      }
+    },
+    {
+      "id": "ltSpec",
+      "type": "float",
+      "label": "Light Focus",
+      "default": 50,
+      "min": 0,
+      "max": 100,
+      "visible_if": {
+        "param": "ltOn",
+        "equals": true
+      }
+    },
+    {
+      "id": "chromaOn",
+      "type": "bool",
+      "label": "Chromatic Separation",
+      "default": false
+    },
+    {
+      "id": "chromaAmt",
+      "type": "float",
+      "label": "Separation Amount",
+      "default": 10,
+      "min": 0,
+      "max": 100,
+      "visible_if": {
+        "param": "chromaOn",
+        "equals": true
+      }
+    },
+    {
+      "id": "edgeMode",
+      "type": "enum",
+      "label": "Edge Mode",
+      "options": [
+        "Transparent",
+        "Repeat",
+        "Reflect",
+        "Wrap"
+      ],
+      "default": 0
+    },
+    {
+      "id": "pinEdges",
+      "type": "bool",
+      "label": "Pin Edges",
+      "default": false
+    },
+    {
+      "id": "pinEdgeW",
+      "type": "float",
+      "label": "Edge Pin Width",
+      "default": 60,
+      "min": 1,
+      "max": 1000,
+      "visible_if": {
+        "param": "pinEdges",
+        "equals": true
+      }
+    },
+    {
+      "id": "pin1On",
+      "type": "bool",
+      "label": "Point Pin 1",
+      "default": false
+    },
+    {
+      "id": "pin1",
+      "type": "point",
+      "label": "Pin 1 Position",
+      "default": [
+        0.25,
+        0.5
+      ],
+      "visible_if": {
+        "param": "pin1On",
+        "equals": true
+      }
+    },
+    {
+      "id": "pin1R",
+      "type": "float",
+      "label": "Pin 1 Radius",
+      "default": 150,
+      "min": 1,
+      "max": 4000,
+      "visible_if": {
+        "param": "pin1On",
+        "equals": true
+      }
+    },
+    {
+      "id": "pin2On",
+      "type": "bool",
+      "label": "Point Pin 2",
+      "default": false
+    },
+    {
+      "id": "pin2",
+      "type": "point",
+      "label": "Pin 2 Position",
+      "default": [
+        0.5,
+        0.5
+      ],
+      "visible_if": {
+        "param": "pin2On",
+        "equals": true
+      }
+    },
+    {
+      "id": "pin2R",
+      "type": "float",
+      "label": "Pin 2 Radius",
+      "default": 150,
+      "min": 1,
+      "max": 4000,
+      "visible_if": {
+        "param": "pin2On",
+        "equals": true
+      }
+    },
+    {
+      "id": "mixOrig",
+      "type": "float",
+      "label": "Mix with Original",
+      "default": 0,
+      "min": 0,
+      "max": 100
+    }
+  ],
+  "presets": [
+    {
+      "id": "lens",
+      "name": "Magnifier",
+      "set": {
+        "amount": 150,
+        "ltOn": true
+      }
+    },
+    {
+      "id": "pinch",
+      "name": "Pinch",
+      "set": {
+        "amount": -80
+      }
+    },
+    {
+      "id": "sphere",
+      "name": "Glass Sphere",
+      "set": {
+        "bulgeMode": 1,
+        "amount": 90,
+        "ltOn": true,
+        "chromaOn": true
+      }
     }
   ],
   "passes": [
