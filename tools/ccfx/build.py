@@ -53,6 +53,7 @@ SUITES = {
     "sapphire": dict(
         modules=["sx_light", "sx_style", "sx_distort", "sx_render"],
         id_prefix="community.sxfx.", out="sapphire", cat_prefix="SX ", bundle="sx-all.zip",
+        format=3.1, version="3.0.0",
         author="aurea-plugins (independent implementation)",
         notice_en=("Independent counterpart of the Boris FX Sapphire effect \"{orig}\" for AUREA, written from "
                    "scratch. Not affiliated with or endorsed by Boris FX."),
