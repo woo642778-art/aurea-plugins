@@ -1,0 +1,252 @@
+{
+  "aureaPlugin": 3.1,
+  "id": "community.rxfx.re-fill",
+  "version": "1.0.0",
+  "author": "aurea-plugins (independent implementation)",
+  "name": {
+    "en": "RX RE:Fill",
+    "pt-BR": "RX RE:Fill"
+  },
+  "description": {
+    "en": "Fills transparent or masked areas from their surroundings by pull-push interpolation over a 9-level gaussian pyramid (gaps up to about 1000 px), with smoothness, grain and a fill-area view. Independent counterpart of the RE:Vision Effects tool \"RE:Vision RE:Fill\" for AUREA, written from scratch. Not affiliated with or endorsed by RE:Vision Effects.",
+    "pt-BR": "Fills transparent or masked areas from their surroundings by pull-push interpolation over a 9-level gaussian pyramid (gaps up to about 1000 px), with smoothness, grain and a fill-area view. Equivalente independente da ferramenta \"RE:Vision RE:Fill\" da RE:Vision Effects para o AUREA, escrito do zero. Sem vinculo com a RE:Vision Effects."
+  },
+  "category": "RX Utility",
+  "kind": "shader",
+  "params": [
+    {
+      "id": "holeSource",
+      "type": "enum",
+      "label": "Fill",
+      "options": [
+        "Transparent Areas",
+        "Mask Layer Areas"
+      ],
+      "default": 0
+    },
+    {
+      "id": "threshold",
+      "type": "float",
+      "label": "Alpha Threshold",
+      "default": 50,
+      "min": 1,
+      "max": 99
+    },
+    {
+      "id": "maskLayer",
+      "type": "layerImage",
+      "label": "Mask Layer"
+    },
+    {
+      "id": "maskChannel",
+      "type": "enum",
+      "label": "Mask Channel",
+      "options": [
+        "Alpha",
+        "Luminance"
+      ],
+      "default": 0
+    },
+    {
+      "id": "invertMask",
+      "type": "bool",
+      "label": "Invert Mask",
+      "default": false
+    },
+    {
+      "id": "smoothness",
+      "type": "float",
+      "label": "Smoothness",
+      "default": 0,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "grain",
+      "type": "float",
+      "label": "Add Grain",
+      "default": 0,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "opacity",
+      "type": "float",
+      "label": "Opacity",
+      "default": 100,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "view",
+      "type": "enum",
+      "label": "View",
+      "options": [
+        "Result",
+        "Fill Area"
+      ],
+      "default": 0
+    }
+  ],
+  "passes": [
+    {
+      "shader": "pass1.frag",
+      "target": "rfp"
+    },
+    {
+      "shader": "pass2.frag",
+      "target": "rp1h",
+      "inputs": {
+        "rfp": "rfp"
+      }
+    },
+    {
+      "shader": "pass3.frag",
+      "target": "rp1v",
+      "inputs": {
+        "rp1h": "rp1h"
+      }
+    },
+    {
+      "shader": "pass4.frag",
+      "target": "rp2h",
+      "inputs": {
+        "rp1v": "rp1v"
+      }
+    },
+    {
+      "shader": "pass5.frag",
+      "target": "rp2v",
+      "inputs": {
+        "rp2h": "rp2h"
+      }
+    },
+    {
+      "shader": "pass6.frag",
+      "target": "rp3h",
+      "scale": 0.5,
+      "inputs": {
+        "rp2v": "rp2v"
+      }
+    },
+    {
+      "shader": "pass7.frag",
+      "target": "rp3v",
+      "scale": 0.5,
+      "inputs": {
+        "rp3h": "rp3h"
+      }
+    },
+    {
+      "shader": "pass8.frag",
+      "target": "rp4h",
+      "scale": 0.5,
+      "inputs": {
+        "rp3v": "rp3v"
+      }
+    },
+    {
+      "shader": "pass9.frag",
+      "target": "rp4v",
+      "scale": 0.5,
+      "inputs": {
+        "rp4h": "rp4h"
+      }
+    },
+    {
+      "shader": "pass10.frag",
+      "target": "rp5h",
+      "scale": 0.25,
+      "inputs": {
+        "rp4v": "rp4v"
+      }
+    },
+    {
+      "shader": "pass11.frag",
+      "target": "rp5v",
+      "scale": 0.25,
+      "inputs": {
+        "rp5h": "rp5h"
+      }
+    },
+    {
+      "shader": "pass12.frag",
+      "target": "rp6h",
+      "scale": 0.25,
+      "inputs": {
+        "rp5v": "rp5v"
+      }
+    },
+    {
+      "shader": "pass13.frag",
+      "target": "rp6v",
+      "scale": 0.25,
+      "inputs": {
+        "rp6h": "rp6h"
+      }
+    },
+    {
+      "shader": "pass14.frag",
+      "target": "rp7h",
+      "scale": 0.125,
+      "inputs": {
+        "rp6v": "rp6v"
+      }
+    },
+    {
+      "shader": "pass15.frag",
+      "target": "rp7v",
+      "scale": 0.125,
+      "inputs": {
+        "rp7h": "rp7h"
+      }
+    },
+    {
+      "shader": "pass16.frag",
+      "target": "rp8h",
+      "scale": 0.125,
+      "inputs": {
+        "rp7v": "rp7v"
+      }
+    },
+    {
+      "shader": "pass17.frag",
+      "target": "rp8v",
+      "scale": 0.125,
+      "inputs": {
+        "rp8h": "rp8h"
+      }
+    },
+    {
+      "shader": "pass18.frag",
+      "target": "rp9h",
+      "scale": 0.125,
+      "inputs": {
+        "rp8v": "rp8v"
+      }
+    },
+    {
+      "shader": "pass19.frag",
+      "target": "rp9v",
+      "scale": 0.125,
+      "inputs": {
+        "rp9h": "rp9h"
+      }
+    },
+    {
+      "shader": "pass20.frag",
+      "inputs": {
+        "rp1v": "rp1v",
+        "rp2v": "rp2v",
+        "rp3v": "rp3v",
+        "rp4v": "rp4v",
+        "rp5v": "rp5v",
+        "rp6v": "rp6v",
+        "rp7v": "rp7v",
+        "rp8v": "rp8v",
+        "rp9v": "rp9v",
+        "rfp": "rfp"
+      }
+    }
+  ]
+}

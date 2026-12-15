@@ -1,0 +1,261 @@
+{
+  "aureaPlugin": 3.1,
+  "id": "community.rxfx.pv-feather",
+  "version": "1.0.0",
+  "author": "aurea-plugins (independent implementation)",
+  "name": {
+    "en": "RX PV Feather",
+    "pt-BR": "RX PV Feather"
+  },
+  "description": {
+    "en": "Feathers the layer alpha centred, inward or outward with a width up to 512 px from an 8-level gaussian pyramid, choke / spread, falloff profiles or a custom curve, and edge colours extended from the source. Independent counterpart of the RE:Vision Effects tool \"RE:Vision PV Feather\" for AUREA, written from scratch. Not affiliated with or endorsed by RE:Vision Effects.",
+    "pt-BR": "Feathers the layer alpha centred, inward or outward with a width up to 512 px from an 8-level gaussian pyramid, choke / spread, falloff profiles or a custom curve, and edge colours extended from the source. Equivalente independente da ferramenta \"RE:Vision PV Feather\" da RE:Vision Effects para o AUREA, escrito do zero. Sem vinculo com a RE:Vision Effects."
+  },
+  "category": "RX Matte",
+  "kind": "shader",
+  "params": [
+    {
+      "id": "featherType",
+      "type": "enum",
+      "label": "Feather",
+      "options": [
+        "Centered on Edge",
+        "Inward",
+        "Outward"
+      ],
+      "default": 0
+    },
+    {
+      "id": "width",
+      "type": "float",
+      "label": "Feather Width",
+      "default": 20,
+      "min": 0,
+      "max": 512
+    },
+    {
+      "id": "choke",
+      "type": "float",
+      "label": "Choke / Spread",
+      "default": 0,
+      "min": -50,
+      "max": 50
+    },
+    {
+      "id": "falloff",
+      "type": "enum",
+      "label": "Falloff Profile",
+      "options": [
+        "Linear",
+        "Smooth",
+        "Ease In",
+        "Ease Out",
+        "Custom Curve"
+      ],
+      "default": 1
+    },
+    {
+      "id": "featherCurve",
+      "type": "curve",
+      "label": "Feather Curve",
+      "visible_if": {
+        "param": "falloff",
+        "equals": 4
+      }
+    },
+    {
+      "id": "keepInside",
+      "type": "bool",
+      "label": "Keep Inside Solid",
+      "default": false
+    },
+    {
+      "id": "edgeColor",
+      "type": "enum",
+      "label": "Edge Color",
+      "options": [
+        "Extend Source Colors",
+        "Solid Color"
+      ],
+      "default": 0
+    },
+    {
+      "id": "color",
+      "type": "color",
+      "label": "Solid Color",
+      "default": "#000000"
+    },
+    {
+      "id": "view",
+      "type": "enum",
+      "label": "View",
+      "options": [
+        "Result",
+        "Alpha"
+      ],
+      "default": 0
+    }
+  ],
+  "presets": [
+    {
+      "id": "soft",
+      "name": "Soft Edge",
+      "set": {
+        "width": 30
+      }
+    },
+    {
+      "id": "in",
+      "name": "Inner Vignette",
+      "set": {
+        "featherType": 1,
+        "width": 80
+      }
+    },
+    {
+      "id": "glow",
+      "name": "Outer Halo",
+      "set": {
+        "featherType": 2,
+        "width": 60,
+        "falloff": 3
+      }
+    }
+  ],
+  "passes": [
+    {
+      "shader": "pass1.frag",
+      "target": "pf1h"
+    },
+    {
+      "shader": "pass2.frag",
+      "target": "pf1v",
+      "inputs": {
+        "pf1h": "pf1h"
+      }
+    },
+    {
+      "shader": "pass3.frag",
+      "target": "pf2h",
+      "inputs": {
+        "pf1v": "pf1v"
+      }
+    },
+    {
+      "shader": "pass4.frag",
+      "target": "pf2v",
+      "inputs": {
+        "pf2h": "pf2h"
+      }
+    },
+    {
+      "shader": "pass5.frag",
+      "target": "pf3h",
+      "scale": 0.5,
+      "inputs": {
+        "pf2v": "pf2v"
+      }
+    },
+    {
+      "shader": "pass6.frag",
+      "target": "pf3v",
+      "scale": 0.5,
+      "inputs": {
+        "pf3h": "pf3h"
+      }
+    },
+    {
+      "shader": "pass7.frag",
+      "target": "pf4h",
+      "scale": 0.5,
+      "inputs": {
+        "pf3v": "pf3v"
+      }
+    },
+    {
+      "shader": "pass8.frag",
+      "target": "pf4v",
+      "scale": 0.5,
+      "inputs": {
+        "pf4h": "pf4h"
+      }
+    },
+    {
+      "shader": "pass9.frag",
+      "target": "pf5h",
+      "scale": 0.25,
+      "inputs": {
+        "pf4v": "pf4v"
+      }
+    },
+    {
+      "shader": "pass10.frag",
+      "target": "pf5v",
+      "scale": 0.25,
+      "inputs": {
+        "pf5h": "pf5h"
+      }
+    },
+    {
+      "shader": "pass11.frag",
+      "target": "pf6h",
+      "scale": 0.25,
+      "inputs": {
+        "pf5v": "pf5v"
+      }
+    },
+    {
+      "shader": "pass12.frag",
+      "target": "pf6v",
+      "scale": 0.25,
+      "inputs": {
+        "pf6h": "pf6h"
+      }
+    },
+    {
+      "shader": "pass13.frag",
+      "target": "pf7h",
+      "scale": 0.125,
+      "inputs": {
+        "pf6v": "pf6v"
+      }
+    },
+    {
+      "shader": "pass14.frag",
+      "target": "pf7v",
+      "scale": 0.125,
+      "inputs": {
+        "pf7h": "pf7h"
+      }
+    },
+    {
+      "shader": "pass15.frag",
+      "target": "pf8h",
+      "scale": 0.125,
+      "inputs": {
+        "pf7v": "pf7v"
+      }
+    },
+    {
+      "shader": "pass16.frag",
+      "target": "pf8v",
+      "scale": 0.125,
+      "inputs": {
+        "pf8h": "pf8h"
+      }
+    },
+    {
+      "shader": "pass17.frag",
+      "inputs": {
+        "pf1v": "pf1v",
+        "pf2v": "pf2v",
+        "pf3v": "pf3v",
+        "pf4v": "pf4v",
+        "pf5v": "pf5v",
+        "pf6v": "pf6v",
+        "pf7v": "pf7v",
+        "pf8v": "pf8v"
+      }
+    }
+  ]
+}

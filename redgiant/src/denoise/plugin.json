@@ -1,0 +1,182 @@
+{
+  "aureaPlugin": 3.1,
+  "id": "community.gxfx.denoise",
+  "version": "1.0.0",
+  "author": "aurea-plugins (independent implementation)",
+  "name": {
+    "en": "GX Denoise",
+    "pt-BR": "GX Denoise"
+  },
+  "description": {
+    "en": "Noise reduction: non-local means on luma with a quality-dependent search window, separate chroma reduction, recursive temporal reduction from the frame history with motion rejection, detail recovery and edge-safe sharpening. Independent counterpart of the Red Giant tool \"Magic Bullet Denoiser\" for AUREA, written from scratch. Not affiliated with or endorsed by Maxon or Red Giant.",
+    "pt-BR": "Noise reduction: non-local means on luma with a quality-dependent search window, separate chroma reduction, recursive temporal reduction from the frame history with motion rejection, detail recovery and edge-safe sharpening. Equivalente independente da ferramenta \"Magic Bullet Denoiser\" da Red Giant para o AUREA, escrito do zero. Sem vinculo com a Maxon ou a Red Giant."
+  },
+  "category": "GX Color",
+  "kind": "shader",
+  "params": [
+    {
+      "id": "noiseLevel",
+      "type": "float",
+      "label": "Noise Level",
+      "default": 1,
+      "min": 0.1,
+      "max": 5
+    },
+    {
+      "id": "lumaAmt",
+      "type": "float",
+      "label": "Luma Reduction",
+      "default": 60,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "chromaAmt",
+      "type": "float",
+      "label": "Chroma Reduction",
+      "default": 80,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "detail",
+      "type": "float",
+      "label": "Detail Recovery",
+      "default": 10,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "quality",
+      "type": "enum",
+      "label": "Quality",
+      "options": [
+        "Fast",
+        "Balanced",
+        "Best"
+      ],
+      "default": 1
+    },
+    {
+      "id": "temporal",
+      "type": "float",
+      "label": "Temporal Reduction",
+      "default": 50,
+      "min": 0,
+      "max": 95
+    },
+    {
+      "id": "motionThr",
+      "type": "float",
+      "label": "Motion Sensitivity",
+      "default": 1,
+      "min": 0.1,
+      "max": 5
+    },
+    {
+      "id": "sharpenAmt",
+      "type": "float",
+      "label": "Sharpen",
+      "default": 0,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "sharpenRadius",
+      "type": "float",
+      "label": "Sharpen Radius",
+      "default": 1,
+      "min": 0.5,
+      "max": 4
+    },
+    {
+      "id": "view",
+      "type": "enum",
+      "label": "View",
+      "options": [
+        "Result",
+        "Removed Noise",
+        "Source"
+      ],
+      "default": 0
+    },
+    {
+      "id": "strength",
+      "type": "float",
+      "label": "Strength",
+      "default": 100,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "maskLayer",
+      "type": "layerImage",
+      "label": "Mask Layer"
+    },
+    {
+      "id": "maskChannel",
+      "type": "enum",
+      "label": "Mask Channel",
+      "options": [
+        "Alpha",
+        "Luma",
+        "Inverted Alpha",
+        "Inverted Luma"
+      ],
+      "default": 0
+    }
+  ],
+  "uses": [
+    "history"
+  ],
+  "presets": [
+    {
+      "id": "light",
+      "name": "Light",
+      "set": {
+        "lumaAmt": 35,
+        "chromaAmt": 60,
+        "temporal": 30
+      }
+    },
+    {
+      "id": "heavy",
+      "name": "Low Light Heavy",
+      "set": {
+        "noiseLevel": 2.2,
+        "lumaAmt": 85,
+        "chromaAmt": 95,
+        "temporal": 70,
+        "quality": 2
+      }
+    },
+    {
+      "id": "chroma-only",
+      "name": "Chroma Only",
+      "set": {
+        "lumaAmt": 0,
+        "chromaAmt": 100
+      }
+    },
+    {
+      "id": "static-shot",
+      "name": "Locked-Off Shot",
+      "set": {
+        "temporal": 90,
+        "motionThr": 0.6
+      }
+    }
+  ],
+  "passes": [
+    {
+      "shader": "pass1.frag",
+      "target": "dn"
+    },
+    {
+      "shader": "pass2.frag",
+      "inputs": {
+        "dn": "dn"
+      }
+    }
+  ]
+}

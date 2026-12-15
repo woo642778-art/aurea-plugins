@@ -1,0 +1,230 @@
+{
+  "aureaPlugin": 3.1,
+  "id": "community.rxfx.retime",
+  "version": "1.0.0",
+  "author": "aurea-plugins (independent implementation)",
+  "name": {
+    "en": "RX Retime",
+    "pt-BR": "RX Retime"
+  },
+  "description": {
+    "en": "Optical-flow frame interpolation between this frame and a next-frame layer (the same clip offset by one frame): nearest, blend, motion-weighted blend or motion warp with occlusion handling, optional motion blur and a vector view. Animate Frame Position to create any in-between frame for slow motion. Independent counterpart of the RE:Vision Effects tool \"Twixtor\" for AUREA, written from scratch. Not affiliated with or endorsed by RE:Vision Effects.",
+    "pt-BR": "Optical-flow frame interpolation between this frame and a next-frame layer (the same clip offset by one frame): nearest, blend, motion-weighted blend or motion warp with occlusion handling, optional motion blur and a vector view. Animate Frame Position to create any in-between frame for slow motion. Equivalente independente da ferramenta \"Twixtor\" da RE:Vision Effects para o AUREA, escrito do zero. Sem vinculo com a RE:Vision Effects."
+  },
+  "category": "RX Time",
+  "kind": "shader",
+  "params": [
+    {
+      "id": "nextLayer",
+      "type": "layerImage",
+      "label": "Next Frame Layer"
+    },
+    {
+      "id": "framePos",
+      "type": "float",
+      "label": "Frame Position (0 = this, 1 = next)",
+      "default": 0.5,
+      "min": 0,
+      "max": 1
+    },
+    {
+      "id": "interp",
+      "type": "enum",
+      "label": "Frame Interpolation",
+      "options": [
+        "Nearest",
+        "Blend",
+        "Motion Weighted Blend",
+        "Motion Warp with Occlusion"
+      ],
+      "default": 3
+    },
+    {
+      "id": "occlusion",
+      "type": "float",
+      "label": "Occlusion Sensitivity",
+      "default": 50,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "motionBlurOn",
+      "type": "bool",
+      "label": "Motion Blur",
+      "default": false
+    },
+    {
+      "id": "shutter",
+      "type": "float",
+      "label": "Shutter (fraction of a frame)",
+      "default": 0.5,
+      "min": 0,
+      "max": 1,
+      "visible_if": {
+        "param": "motionBlurOn",
+        "equals": true
+      }
+    },
+    {
+      "id": "maxDisplace",
+      "type": "float",
+      "label": "Maximum Displacement",
+      "default": 48,
+      "min": 4,
+      "max": 512
+    },
+    {
+      "id": "vectorDetail",
+      "type": "float",
+      "label": "Vector Detail",
+      "default": 100,
+      "min": 10,
+      "max": 200
+    },
+    {
+      "id": "smoothing",
+      "type": "float",
+      "label": "Vector Smoothing",
+      "default": 8,
+      "min": 0,
+      "max": 64
+    },
+    {
+      "id": "edgeAware",
+      "type": "float",
+      "label": "Edge-Aware Smoothing",
+      "default": 60,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "motionBias",
+      "type": "float",
+      "label": "Zero Motion Bias",
+      "default": 0,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "imagePrep",
+      "type": "enum",
+      "label": "Image Prep",
+      "options": [
+        "None",
+        "Contrast Enhance"
+      ],
+      "default": 0
+    },
+    {
+      "id": "view",
+      "type": "enum",
+      "label": "View",
+      "options": [
+        "Result",
+        "Motion Vectors"
+      ],
+      "default": 0
+    }
+  ],
+  "presets": [
+    {
+      "id": "half",
+      "name": "Midpoint Frame",
+      "set": {
+        "framePos": 0.5
+      }
+    },
+    {
+      "id": "smooth",
+      "name": "Smooth Vectors",
+      "set": {
+        "smoothing": 20
+      }
+    },
+    {
+      "id": "sharp",
+      "name": "Detailed Motion",
+      "set": {
+        "smoothing": 3,
+        "vectorDetail": 160
+      }
+    },
+    {
+      "id": "blur",
+      "name": "Retime With Motion Blur",
+      "set": {
+        "motionBlurOn": true,
+        "shutter": 0.5
+      }
+    }
+  ],
+  "passes": [
+    {
+      "shader": "pass1.frag",
+      "target": "tfl",
+      "scale": 0.25
+    },
+    {
+      "shader": "pass2.frag",
+      "target": "tfgh",
+      "scale": 0.25,
+      "inputs": {
+        "tfl": "tfl"
+      }
+    },
+    {
+      "shader": "pass3.frag",
+      "target": "tfgv",
+      "scale": 0.25,
+      "inputs": {
+        "tfgh": "tfgh"
+      }
+    },
+    {
+      "shader": "pass4.frag",
+      "target": "tfh",
+      "scale": 0.5
+    },
+    {
+      "shader": "pass5.frag",
+      "target": "tf0",
+      "scale": 0.125,
+      "inputs": {
+        "tfgv": "tfgv"
+      }
+    },
+    {
+      "shader": "pass6.frag",
+      "target": "tf1",
+      "scale": 0.25,
+      "inputs": {
+        "tf0": "tf0",
+        "tfgv": "tfgv"
+      }
+    },
+    {
+      "shader": "pass7.frag",
+      "target": "tf2",
+      "scale": 0.5,
+      "inputs": {
+        "tf1": "tf1",
+        "tfh": "tfh"
+      }
+    },
+    {
+      "shader": "pass8.frag",
+      "target": "tfs",
+      "scale": 0.5,
+      "inputs": {
+        "tf2": "tf2",
+        "tfh": "tfh"
+      }
+    },
+    {
+      "shader": "pass9.frag",
+      "inputs": {
+        "tfs": "tfs"
+      }
+    }
+  ]
+}

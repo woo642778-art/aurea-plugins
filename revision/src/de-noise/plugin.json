@@ -1,0 +1,168 @@
+{
+  "aureaPlugin": 3.1,
+  "id": "community.rxfx.de-noise",
+  "version": "1.0.0",
+  "author": "aurea-plugins (independent implementation)",
+  "name": {
+    "en": "RX DE:Noise",
+    "pt-BR": "RX DE:Noise"
+  },
+  "description": {
+    "en": "Separate luma and chroma noise reduction (two bilateral scales in Y'CbCr), detail preservation, sharpening, motion-gated temporal recursion against the previous output, grain re-injection and a removed-noise view. Independent counterpart of the RE:Vision Effects tool \"RE:Vision DE:Noise\" for AUREA, written from scratch. Not affiliated with or endorsed by RE:Vision Effects.",
+    "pt-BR": "Separate luma and chroma noise reduction (two bilateral scales in Y'CbCr), detail preservation, sharpening, motion-gated temporal recursion against the previous output, grain re-injection and a removed-noise view. Equivalente independente da ferramenta \"RE:Vision DE:Noise\" da RE:Vision Effects para o AUREA, escrito do zero. Sem vinculo com a RE:Vision Effects."
+  },
+  "category": "RX Noise & Grain",
+  "kind": "shader",
+  "params": [
+    {
+      "id": "spatialRadius",
+      "type": "float",
+      "label": "Spatial Radius",
+      "default": 3,
+      "min": 0,
+      "max": 30
+    },
+    {
+      "id": "lumaThr",
+      "type": "float",
+      "label": "Luma Threshold",
+      "default": 15,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "lumaAmount",
+      "type": "float",
+      "label": "Luma Reduction",
+      "default": 80,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "chromaThr",
+      "type": "float",
+      "label": "Chroma Threshold",
+      "default": 25,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "chromaAmount",
+      "type": "float",
+      "label": "Chroma Reduction",
+      "default": 100,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "detailKeep",
+      "type": "float",
+      "label": "Detail Preservation",
+      "default": 20,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "sharpen",
+      "type": "float",
+      "label": "Sharpen",
+      "default": 0,
+      "min": 0,
+      "max": 300
+    },
+    {
+      "id": "temporal",
+      "type": "float",
+      "label": "Temporal Reduction",
+      "default": 50,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "motionThr",
+      "type": "float",
+      "label": "Motion Threshold",
+      "default": 20,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "grainAdd",
+      "type": "float",
+      "label": "Add Grain",
+      "default": 0,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "view",
+      "type": "enum",
+      "label": "View",
+      "options": [
+        "Result",
+        "Removed Noise"
+      ],
+      "default": 0
+    }
+  ],
+  "uses": [
+    "history"
+  ],
+  "presets": [
+    {
+      "id": "light",
+      "name": "Light",
+      "set": {
+        "lumaAmount": 50,
+        "temporal": 30
+      }
+    },
+    {
+      "id": "night",
+      "name": "Low Light",
+      "set": {
+        "spatialRadius": 5,
+        "lumaThr": 30,
+        "chromaThr": 45,
+        "temporal": 70
+      }
+    },
+    {
+      "id": "chroma",
+      "name": "Chroma Only",
+      "set": {
+        "lumaAmount": 0,
+        "chromaAmount": 100
+      }
+    },
+    {
+      "id": "fine",
+      "name": "Fine Detail",
+      "set": {
+        "detailKeep": 45,
+        "sharpen": 40
+      }
+    }
+  ],
+  "passes": [
+    {
+      "shader": "pass1.frag",
+      "target": "dn1"
+    },
+    {
+      "shader": "pass2.frag",
+      "target": "dn2",
+      "scale": 0.5,
+      "inputs": {
+        "dn1": "dn1"
+      }
+    },
+    {
+      "shader": "pass3.frag",
+      "inputs": {
+        "dn1": "dn1",
+        "dn2": "dn2"
+      }
+    }
+  ]
+}

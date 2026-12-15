@@ -1,0 +1,654 @@
+{
+  "aureaPlugin": 3.1,
+  "id": "community.gxfx.supercomp",
+  "version": "1.0.0",
+  "author": "aurea-plugins (independent implementation)",
+  "name": {
+    "en": "GX Supercomp",
+    "pt-BR": "GX Supercomp"
+  },
+  "description": {
+    "en": "Places the layer over a background plate and integrates it: light wrap from the blurred plate, plate highlight glow, colour and brightness matching, edge choke / spread and edge blur, background blur, a soft shadow and haze, with separate views of each component. Independent counterpart of the Red Giant tool \"Red Giant Supercomp\" for AUREA, written from scratch. Not affiliated with or endorsed by Maxon or Red Giant.",
+    "pt-BR": "Places the layer over a background plate and integrates it: light wrap from the blurred plate, plate highlight glow, colour and brightness matching, edge choke / spread and edge blur, background blur, a soft shadow and haze, with separate views of each component. Equivalente independente da ferramenta \"Red Giant Supercomp\" da Red Giant para o AUREA, escrito do zero. Sem vinculo com a Maxon ou a Red Giant."
+  },
+  "category": "GX Composite",
+  "kind": "shader",
+  "params": [
+    {
+      "id": "bgLayer",
+      "type": "layerImage",
+      "label": "Background Layer"
+    },
+    {
+      "id": "bgColorOn",
+      "type": "bool",
+      "label": "Fill Empty Background",
+      "default": false
+    },
+    {
+      "id": "bgColor",
+      "type": "color",
+      "label": "Background Color",
+      "default": "#202020"
+    },
+    {
+      "id": "bgBlur",
+      "type": "float",
+      "label": "Background Blur",
+      "default": 0,
+      "min": 0,
+      "max": 200
+    },
+    {
+      "id": "bgExposure",
+      "type": "float",
+      "label": "Background Exposure",
+      "default": 0,
+      "min": -4,
+      "max": 4
+    },
+    {
+      "id": "fgExposure",
+      "type": "float",
+      "label": "Foreground Exposure",
+      "default": 0,
+      "min": -4,
+      "max": 4
+    },
+    {
+      "id": "fgSat",
+      "type": "float",
+      "label": "Foreground Saturation",
+      "default": 100,
+      "min": 0,
+      "max": 200
+    },
+    {
+      "id": "colorMatch",
+      "type": "float",
+      "label": "Color Match to Background",
+      "default": 0,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "lumMatch",
+      "type": "float",
+      "label": "Brightness Match",
+      "default": 0,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "choke",
+      "type": "float",
+      "label": "Edge Choke",
+      "default": 0,
+      "min": -20,
+      "max": 20
+    },
+    {
+      "id": "edgeBlur",
+      "type": "float",
+      "label": "Edge Blur Radius",
+      "default": 0,
+      "min": 0,
+      "max": 50
+    },
+    {
+      "id": "edgeBlurAmt",
+      "type": "float",
+      "label": "Edge Blur Amount",
+      "default": 100,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "wrapOn",
+      "type": "bool",
+      "label": "Light Wrap",
+      "default": true
+    },
+    {
+      "id": "wrapWidth",
+      "type": "float",
+      "label": "Light Wrap Width",
+      "default": 20,
+      "min": 0.5,
+      "max": 300,
+      "visible_if": {
+        "param": "wrapOn",
+        "equals": true
+      }
+    },
+    {
+      "id": "wrapIntensity",
+      "type": "float",
+      "label": "Light Wrap Intensity",
+      "default": 60,
+      "min": 0,
+      "max": 400,
+      "visible_if": {
+        "param": "wrapOn",
+        "equals": true
+      }
+    },
+    {
+      "id": "wrapFalloff",
+      "type": "float",
+      "label": "Light Wrap Falloff",
+      "default": 1,
+      "min": 0.1,
+      "max": 5,
+      "visible_if": {
+        "param": "wrapOn",
+        "equals": true
+      }
+    },
+    {
+      "id": "wrapMode",
+      "type": "enum",
+      "label": "Light Wrap Mode",
+      "options": [
+        "Screen",
+        "Add",
+        "Normal"
+      ],
+      "default": 0,
+      "visible_if": {
+        "param": "wrapOn",
+        "equals": true
+      }
+    },
+    {
+      "id": "glowOn",
+      "type": "bool",
+      "label": "Background Glow",
+      "default": false
+    },
+    {
+      "id": "glowThreshold",
+      "type": "float",
+      "label": "Glow Threshold",
+      "default": 70,
+      "min": 0,
+      "max": 100,
+      "visible_if": {
+        "param": "glowOn",
+        "equals": true
+      }
+    },
+    {
+      "id": "glowSize",
+      "type": "float",
+      "label": "Glow Size",
+      "default": 60,
+      "min": 1,
+      "max": 500,
+      "visible_if": {
+        "param": "glowOn",
+        "equals": true
+      }
+    },
+    {
+      "id": "glowIntensity",
+      "type": "float",
+      "label": "Glow Intensity",
+      "default": 50,
+      "min": 0,
+      "max": 400,
+      "visible_if": {
+        "param": "glowOn",
+        "equals": true
+      }
+    },
+    {
+      "id": "glowColor",
+      "type": "color",
+      "label": "Glow Color",
+      "default": "#FFFFFF",
+      "visible_if": {
+        "param": "glowOn",
+        "equals": true
+      }
+    },
+    {
+      "id": "glowFgOnly",
+      "type": "bool",
+      "label": "Glow Over Foreground Only",
+      "default": true,
+      "visible_if": {
+        "param": "glowOn",
+        "equals": true
+      }
+    },
+    {
+      "id": "shadowOn",
+      "type": "bool",
+      "label": "Shadow",
+      "default": false
+    },
+    {
+      "id": "shadowAngle",
+      "type": "angle",
+      "label": "Shadow Direction",
+      "default": 45,
+      "min": -360,
+      "max": 360,
+      "visible_if": {
+        "param": "shadowOn",
+        "equals": true
+      }
+    },
+    {
+      "id": "shadowDist",
+      "type": "float",
+      "label": "Shadow Distance",
+      "default": 20,
+      "min": 0,
+      "max": 2000,
+      "visible_if": {
+        "param": "shadowOn",
+        "equals": true
+      }
+    },
+    {
+      "id": "shadowSoft",
+      "type": "float",
+      "label": "Shadow Softness",
+      "default": 15,
+      "min": 0,
+      "max": 300,
+      "visible_if": {
+        "param": "shadowOn",
+        "equals": true
+      }
+    },
+    {
+      "id": "shadowOpacity",
+      "type": "float",
+      "label": "Shadow Opacity",
+      "default": 60,
+      "min": 0,
+      "max": 100,
+      "visible_if": {
+        "param": "shadowOn",
+        "equals": true
+      }
+    },
+    {
+      "id": "shadowColor",
+      "type": "color",
+      "label": "Shadow Color",
+      "default": "#000000",
+      "visible_if": {
+        "param": "shadowOn",
+        "equals": true
+      }
+    },
+    {
+      "id": "hazeOn",
+      "type": "bool",
+      "label": "Haze",
+      "default": false
+    },
+    {
+      "id": "hazeAmount",
+      "type": "float",
+      "label": "Haze Amount",
+      "default": 20,
+      "min": 0,
+      "max": 100,
+      "visible_if": {
+        "param": "hazeOn",
+        "equals": true
+      }
+    },
+    {
+      "id": "hazeColor",
+      "type": "color",
+      "label": "Haze Color",
+      "default": "#B4C4D8",
+      "visible_if": {
+        "param": "hazeOn",
+        "equals": true
+      }
+    },
+    {
+      "id": "hazeFgOnly",
+      "type": "bool",
+      "label": "Haze Foreground Only",
+      "default": true,
+      "visible_if": {
+        "param": "hazeOn",
+        "equals": true
+      }
+    },
+    {
+      "id": "view",
+      "type": "enum",
+      "label": "View",
+      "options": [
+        "Composite",
+        "Foreground",
+        "Background",
+        "Light Wrap Only",
+        "Matte"
+      ],
+      "default": 0
+    }
+  ],
+  "presets": [
+    {
+      "id": "sub",
+      "name": "Subtle Integration",
+      "set": {
+        "wrapIntensity": 40,
+        "colorMatch": 25,
+        "edgeBlur": 1.5
+      }
+    },
+    {
+      "id": "bright",
+      "name": "Bright Backlight",
+      "set": {
+        "wrapIntensity": 140,
+        "wrapWidth": 45,
+        "glowOn": true,
+        "glowThreshold": 60
+      }
+    },
+    {
+      "id": "dof",
+      "name": "Shallow Depth",
+      "set": {
+        "bgBlur": 25,
+        "wrapWidth": 30
+      }
+    },
+    {
+      "id": "fog",
+      "name": "Foggy Day",
+      "set": {
+        "hazeOn": true,
+        "hazeAmount": 30,
+        "colorMatch": 40
+      }
+    },
+    {
+      "id": "shadow",
+      "name": "Grounded Shadow",
+      "set": {
+        "shadowOn": true,
+        "shadowDist": 35,
+        "shadowSoft": 25
+      }
+    },
+    {
+      "id": "night",
+      "name": "Night Plate",
+      "set": {
+        "fgExposure": -0.8,
+        "colorMatch": 60,
+        "lumMatch": 40,
+        "wrapIntensity": 80
+      }
+    }
+  ],
+  "passes": [
+    {
+      "shader": "pass1.frag",
+      "target": "bg",
+      "scale": 0.5
+    },
+    {
+      "shader": "pass2.frag",
+      "target": "bwh",
+      "scale": 0.5,
+      "inputs": {
+        "bg": "bg"
+      }
+    },
+    {
+      "shader": "pass3.frag",
+      "target": "bwv",
+      "scale": 0.5,
+      "inputs": {
+        "bwh": "bwh"
+      }
+    },
+    {
+      "shader": "pass4.frag",
+      "target": "bbh",
+      "scale": 0.5,
+      "inputs": {
+        "bg": "bg"
+      }
+    },
+    {
+      "shader": "pass5.frag",
+      "target": "bbv",
+      "scale": 0.5,
+      "inputs": {
+        "bbh": "bbh"
+      }
+    },
+    {
+      "shader": "pass6.frag",
+      "target": "fah",
+      "scale": 0.5
+    },
+    {
+      "shader": "pass7.frag",
+      "target": "fav",
+      "scale": 0.5,
+      "inputs": {
+        "fah": "fah"
+      }
+    },
+    {
+      "shader": "pass8.frag",
+      "target": "ebh"
+    },
+    {
+      "shader": "pass9.frag",
+      "target": "ebv",
+      "inputs": {
+        "ebh": "ebh"
+      }
+    },
+    {
+      "shader": "pass10.frag",
+      "target": "sdh",
+      "scale": 0.5
+    },
+    {
+      "shader": "pass11.frag",
+      "target": "sdv",
+      "scale": 0.5,
+      "inputs": {
+        "sdh": "sdh"
+      }
+    },
+    {
+      "shader": "pass12.frag",
+      "target": "bmh",
+      "scale": 0.125,
+      "inputs": {
+        "bg": "bg"
+      }
+    },
+    {
+      "shader": "pass13.frag",
+      "target": "bmv",
+      "scale": 0.125,
+      "inputs": {
+        "bmh": "bmh"
+      }
+    },
+    {
+      "shader": "pass14.frag",
+      "target": "gwe",
+      "scale": 0.5,
+      "inputs": {
+        "bg": "bg"
+      }
+    },
+    {
+      "shader": "pass15.frag",
+      "target": "gwh1",
+      "scale": 0.5,
+      "inputs": {
+        "gwe": "gwe"
+      }
+    },
+    {
+      "shader": "pass16.frag",
+      "target": "gwv1",
+      "scale": 0.5,
+      "inputs": {
+        "gwh1": "gwh1"
+      }
+    },
+    {
+      "shader": "pass17.frag",
+      "target": "gwh2",
+      "scale": 0.25,
+      "inputs": {
+        "gwv1": "gwv1"
+      }
+    },
+    {
+      "shader": "pass18.frag",
+      "target": "gwv2",
+      "scale": 0.25,
+      "inputs": {
+        "gwh2": "gwh2"
+      }
+    },
+    {
+      "shader": "pass19.frag",
+      "target": "gwh3",
+      "scale": 0.125,
+      "inputs": {
+        "gwv2": "gwv2"
+      }
+    },
+    {
+      "shader": "pass20.frag",
+      "target": "gwv3",
+      "scale": 0.125,
+      "inputs": {
+        "gwh3": "gwh3"
+      }
+    },
+    {
+      "shader": "pass21.frag",
+      "target": "gwh4",
+      "scale": 0.125,
+      "inputs": {
+        "gwv3": "gwv3"
+      }
+    },
+    {
+      "shader": "pass22.frag",
+      "target": "gwv4",
+      "scale": 0.125,
+      "inputs": {
+        "gwh4": "gwh4"
+      }
+    },
+    {
+      "shader": "pass23.frag",
+      "target": "gwh5",
+      "scale": 0.125,
+      "inputs": {
+        "gwv4": "gwv4"
+      }
+    },
+    {
+      "shader": "pass24.frag",
+      "target": "gwv5",
+      "scale": 0.125,
+      "inputs": {
+        "gwh5": "gwh5"
+      }
+    },
+    {
+      "shader": "pass25.frag",
+      "target": "gwh6",
+      "scale": 0.125,
+      "inputs": {
+        "gwv5": "gwv5"
+      }
+    },
+    {
+      "shader": "pass26.frag",
+      "target": "gwv6",
+      "scale": 0.125,
+      "inputs": {
+        "gwh6": "gwh6"
+      }
+    },
+    {
+      "shader": "pass27.frag",
+      "target": "gwh7",
+      "scale": 0.125,
+      "inputs": {
+        "gwv6": "gwv6"
+      }
+    },
+    {
+      "shader": "pass28.frag",
+      "target": "gwv7",
+      "scale": 0.125,
+      "inputs": {
+        "gwh7": "gwh7"
+      }
+    },
+    {
+      "shader": "pass29.frag",
+      "target": "gwh8",
+      "scale": 0.125,
+      "inputs": {
+        "gwv7": "gwv7"
+      }
+    },
+    {
+      "shader": "pass30.frag",
+      "target": "gwv8",
+      "scale": 0.125,
+      "inputs": {
+        "gwh8": "gwh8"
+      }
+    },
+    {
+      "shader": "pass31.frag",
+      "target": "glc",
+      "scale": 0.5,
+      "inputs": {
+        "gwe": "gwe",
+        "gwv1": "gwv1",
+        "gwv2": "gwv2",
+        "gwv3": "gwv3",
+        "gwv4": "gwv4",
+        "gwv5": "gwv5",
+        "gwv6": "gwv6",
+        "gwv7": "gwv7",
+        "gwv8": "gwv8"
+      }
+    },
+    {
+      "shader": "pass32.frag",
+      "inputs": {
+        "bwv": "bwv",
+        "bbv": "bbv",
+        "fav": "fav",
+        "ebv": "ebv",
+        "sdv": "sdv",
+        "bmv": "bmv",
+        "glc": "glc"
+      }
+    }
+  ]
+}

@@ -1,0 +1,382 @@
+{
+  "aureaPlugin": 3.1,
+  "id": "community.gxfx.shine",
+  "version": "1.0.0",
+  "author": "aurea-plugins (independent implementation)",
+  "name": {
+    "en": "GX Shine",
+    "pt-BR": "GX Shine"
+  },
+  "description": {
+    "en": "Volumetric light rays from a source point: threshold and circular mask pre-process, accumulation along rays with exact geometric steps, angular shimmer with a loopable phase, boost, colourise palettes on seven base channels and 18 transfer modes. Independent counterpart of the Red Giant tool \"Trapcode Shine\" for AUREA, written from scratch. Not affiliated with or endorsed by Maxon or Red Giant.",
+    "pt-BR": "Volumetric light rays from a source point: threshold and circular mask pre-process, accumulation along rays with exact geometric steps, angular shimmer with a loopable phase, boost, colourise palettes on seven base channels and 18 transfer modes. Equivalente independente da ferramenta \"Trapcode Shine\" da Red Giant para o AUREA, escrito do zero. Sem vinculo com a Maxon ou a Red Giant."
+  },
+  "category": "GX Light",
+  "kind": "shader",
+  "params": [
+    {
+      "id": "threshold",
+      "type": "float",
+      "label": "Threshold",
+      "default": 0,
+      "min": 0,
+      "max": 255
+    },
+    {
+      "id": "useMask",
+      "type": "bool",
+      "label": "Use Mask",
+      "default": false
+    },
+    {
+      "id": "maskRadius",
+      "type": "float",
+      "label": "Mask Radius",
+      "default": 100,
+      "min": 0,
+      "max": 4000,
+      "visible_if": {
+        "param": "useMask",
+        "equals": true
+      }
+    },
+    {
+      "id": "maskFeather",
+      "type": "float",
+      "label": "Mask Feather",
+      "default": 50,
+      "min": 0,
+      "max": 4000,
+      "visible_if": {
+        "param": "useMask",
+        "equals": true
+      }
+    },
+    {
+      "id": "sourcePoint",
+      "type": "point",
+      "label": "Source Point",
+      "default": [
+        0.5,
+        0.5
+      ]
+    },
+    {
+      "id": "rayLength",
+      "type": "float",
+      "label": "Ray Length",
+      "default": 4,
+      "min": 0,
+      "max": 20
+    },
+    {
+      "id": "shimmerAmt",
+      "type": "float",
+      "label": "Shimmer Amount",
+      "default": 100,
+      "min": 0,
+      "max": 1000
+    },
+    {
+      "id": "detail",
+      "type": "float",
+      "label": "Shimmer Detail",
+      "default": 10,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "pointAffects",
+      "type": "bool",
+      "label": "Source Point Affects Shimmer",
+      "default": false
+    },
+    {
+      "id": "shimmerRadius",
+      "type": "float",
+      "label": "Shimmer Radius",
+      "default": 50,
+      "min": 0,
+      "max": 4000
+    },
+    {
+      "id": "reduceFlicker",
+      "type": "bool",
+      "label": "Reduce Flickering",
+      "default": false
+    },
+    {
+      "id": "phase",
+      "type": "angle",
+      "label": "Shimmer Phase",
+      "default": 0,
+      "min": -3600,
+      "max": 3600
+    },
+    {
+      "id": "useLoop",
+      "type": "bool",
+      "label": "Use Loop",
+      "default": false
+    },
+    {
+      "id": "revolutions",
+      "type": "int",
+      "label": "Revolutions in Loop",
+      "default": 1,
+      "min": 1,
+      "max": 50,
+      "visible_if": {
+        "param": "useLoop",
+        "equals": true
+      }
+    },
+    {
+      "id": "boostLight",
+      "type": "float",
+      "label": "Boost Light",
+      "default": 0,
+      "min": 0,
+      "max": 10
+    },
+    {
+      "id": "colorize",
+      "type": "enum",
+      "label": "Colorize",
+      "options": [
+        "None",
+        "One Color",
+        "3-Color Gradient",
+        "5-Color Gradient",
+        "Fire",
+        "Mars",
+        "Chemistry",
+        "Deepsea",
+        "Electric",
+        "Spirit",
+        "Aura",
+        "Heaven",
+        "Romance",
+        "Magic",
+        "Stars And Stripes",
+        "Tricolor",
+        "Enlightenment",
+        "Radioactive",
+        "IR Vision",
+        "Lysergic",
+        "Rainbow",
+        "RGB",
+        "Technicolor",
+        "Chess",
+        "Pastel",
+        "Desert"
+      ],
+      "default": 0
+    },
+    {
+      "id": "pc0",
+      "type": "color",
+      "label": "Highlights",
+      "default": "#FFFFFF"
+    },
+    {
+      "id": "pc1",
+      "type": "color",
+      "label": "Mid High",
+      "default": "#FFE8A8"
+    },
+    {
+      "id": "pc2",
+      "type": "color",
+      "label": "Midtones",
+      "default": "#FFB04A"
+    },
+    {
+      "id": "pc3",
+      "type": "color",
+      "label": "Mid Low",
+      "default": "#C2501E"
+    },
+    {
+      "id": "pc4",
+      "type": "color",
+      "label": "Shadows",
+      "default": "#3A0A00"
+    },
+    {
+      "id": "baseOn",
+      "type": "enum",
+      "label": "Base On",
+      "options": [
+        "Lightness",
+        "Luminance",
+        "Alpha",
+        "Alpha Edges",
+        "Red",
+        "Green",
+        "Blue"
+      ],
+      "default": 0
+    },
+    {
+      "id": "edgeThickness",
+      "type": "float",
+      "label": "Edge Thickness",
+      "default": 1,
+      "min": 0.5,
+      "max": 20
+    },
+    {
+      "id": "sourceOpacity",
+      "type": "float",
+      "label": "Source Opacity",
+      "default": 100,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "shineOpacity",
+      "type": "float",
+      "label": "Shine Opacity",
+      "default": 100,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "transferMode",
+      "type": "enum",
+      "label": "Transfer Mode",
+      "options": [
+        "None",
+        "Normal",
+        "Add",
+        "Multiply",
+        "Screen",
+        "Overlay",
+        "Soft Light",
+        "Hard Light",
+        "Color Dodge",
+        "Color Burn",
+        "Darken",
+        "Lighten",
+        "Difference",
+        "Exclusion",
+        "Hue",
+        "Saturation",
+        "Color",
+        "Luminosity"
+      ],
+      "default": 4
+    }
+  ],
+  "presets": [
+    {
+      "id": "sun-rays",
+      "name": "Sun Rays",
+      "set": {
+        "threshold": 180,
+        "rayLength": 6,
+        "colorize": 16
+      }
+    },
+    {
+      "id": "fire-text",
+      "name": "Fire Rays",
+      "set": {
+        "colorize": 4,
+        "rayLength": 5,
+        "boostLight": 1.5
+      }
+    },
+    {
+      "id": "electric",
+      "name": "Electric Rays",
+      "set": {
+        "colorize": 8,
+        "rayLength": 7,
+        "shimmerAmt": 250
+      }
+    },
+    {
+      "id": "deep-sea",
+      "name": "Deep Sea",
+      "set": {
+        "colorize": 7,
+        "rayLength": 5
+      }
+    },
+    {
+      "id": "heaven",
+      "name": "Heavenly",
+      "set": {
+        "colorize": 11,
+        "rayLength": 9,
+        "boostLight": 1
+      }
+    },
+    {
+      "id": "edge-rays",
+      "name": "Alpha Edge Rays",
+      "set": {
+        "baseOn": 3,
+        "edgeThickness": 3,
+        "colorize": 13
+      }
+    },
+    {
+      "id": "subtle",
+      "name": "Subtle Glow Rays",
+      "set": {
+        "rayLength": 2,
+        "shineOpacity": 60,
+        "shimmerAmt": 40
+      }
+    },
+    {
+      "id": "radioactive",
+      "name": "Radioactive",
+      "set": {
+        "colorize": 17,
+        "rayLength": 8,
+        "boostLight": 2
+      }
+    }
+  ],
+  "passes": [
+    {
+      "shader": "pass1.frag",
+      "target": "sx",
+      "scale": 0.5
+    },
+    {
+      "shader": "pass2.frag",
+      "target": "rz0",
+      "scale": 0.5,
+      "inputs": {
+        "sx": "sx"
+      }
+    },
+    {
+      "shader": "pass3.frag",
+      "target": "rz1",
+      "scale": 0.5,
+      "inputs": {
+        "rz0": "rz0"
+      }
+    },
+    {
+      "shader": "pass4.frag",
+      "target": "rz2",
+      "scale": 0.5,
+      "inputs": {
+        "rz1": "rz1"
+      }
+    },
+    {
+      "shader": "pass5.frag",
+      "inputs": {
+        "rz2": "rz2"
+      }
+    }
+  ]
+}

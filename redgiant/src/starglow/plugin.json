@@ -1,0 +1,856 @@
+{
+  "aureaPlugin": 3.1,
+  "id": "community.gxfx.starglow",
+  "version": "1.0.0",
+  "author": "aurea-plugins (independent implementation)",
+  "name": {
+    "en": "GX Starglow",
+    "pt-BR": "GX Starglow"
+  },
+  "description": {
+    "en": "Star-shaped glints: eight one-sided exponential streaks with their own length, boost and colour map, a soft-knee threshold on the chosen channel, a circular mask, shimmer and transfer modes. Independent counterpart of the Red Giant tool \"Trapcode Starglow\" for AUREA, written from scratch. Not affiliated with or endorsed by Maxon or Red Giant.",
+    "pt-BR": "Star-shaped glints: eight one-sided exponential streaks with their own length, boost and colour map, a soft-knee threshold on the chosen channel, a circular mask, shimmer and transfer modes. Equivalente independente da ferramenta \"Trapcode Starglow\" da Red Giant para o AUREA, escrito do zero. Sem vinculo com a Maxon ou a Red Giant."
+  },
+  "category": "GX Light",
+  "kind": "shader",
+  "params": [
+    {
+      "id": "inputChannel",
+      "type": "enum",
+      "label": "Input Channel",
+      "options": [
+        "Lightness",
+        "Luminance",
+        "Red",
+        "Green",
+        "Blue",
+        "Alpha"
+      ],
+      "default": 0
+    },
+    {
+      "id": "threshold",
+      "type": "float",
+      "label": "Threshold",
+      "default": 160,
+      "min": 0,
+      "max": 255
+    },
+    {
+      "id": "thresholdSoft",
+      "type": "float",
+      "label": "Threshold Soft",
+      "default": 10,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "useMask",
+      "type": "bool",
+      "label": "Use Mask",
+      "default": false
+    },
+    {
+      "id": "maskRadius",
+      "type": "float",
+      "label": "Mask Radius",
+      "default": 100,
+      "min": 0,
+      "max": 4000,
+      "visible_if": {
+        "param": "useMask",
+        "equals": true
+      }
+    },
+    {
+      "id": "maskFeather",
+      "type": "float",
+      "label": "Mask Feather",
+      "default": 50,
+      "min": 0,
+      "max": 4000,
+      "visible_if": {
+        "param": "useMask",
+        "equals": true
+      }
+    },
+    {
+      "id": "maskPos",
+      "type": "point",
+      "label": "Mask Position",
+      "default": [
+        0.5,
+        0.5
+      ],
+      "visible_if": {
+        "param": "useMask",
+        "equals": true
+      }
+    },
+    {
+      "id": "streakLength",
+      "type": "float",
+      "label": "Streak Length",
+      "default": 20,
+      "min": 0,
+      "max": 300
+    },
+    {
+      "id": "boostLight",
+      "type": "float",
+      "label": "Boost Light",
+      "default": 0,
+      "min": 0,
+      "max": 10
+    },
+    {
+      "id": "upLen",
+      "type": "float",
+      "label": "Up Length",
+      "default": 1,
+      "min": 0,
+      "max": 10
+    },
+    {
+      "id": "upBoost",
+      "type": "float",
+      "label": "Up Boost",
+      "default": 0,
+      "min": 0,
+      "max": 10
+    },
+    {
+      "id": "upCol",
+      "type": "enum",
+      "label": "Up Color",
+      "options": [
+        "Colormap A",
+        "Colormap B",
+        "Colormap C"
+      ],
+      "default": 0
+    },
+    {
+      "id": "dnLen",
+      "type": "float",
+      "label": "Down Length",
+      "default": 1,
+      "min": 0,
+      "max": 10
+    },
+    {
+      "id": "dnBoost",
+      "type": "float",
+      "label": "Down Boost",
+      "default": 0,
+      "min": 0,
+      "max": 10
+    },
+    {
+      "id": "dnCol",
+      "type": "enum",
+      "label": "Down Color",
+      "options": [
+        "Colormap A",
+        "Colormap B",
+        "Colormap C"
+      ],
+      "default": 0
+    },
+    {
+      "id": "lfLen",
+      "type": "float",
+      "label": "Left Length",
+      "default": 1,
+      "min": 0,
+      "max": 10
+    },
+    {
+      "id": "lfBoost",
+      "type": "float",
+      "label": "Left Boost",
+      "default": 0,
+      "min": 0,
+      "max": 10
+    },
+    {
+      "id": "lfCol",
+      "type": "enum",
+      "label": "Left Color",
+      "options": [
+        "Colormap A",
+        "Colormap B",
+        "Colormap C"
+      ],
+      "default": 1
+    },
+    {
+      "id": "rtLen",
+      "type": "float",
+      "label": "Right Length",
+      "default": 1,
+      "min": 0,
+      "max": 10
+    },
+    {
+      "id": "rtBoost",
+      "type": "float",
+      "label": "Right Boost",
+      "default": 0,
+      "min": 0,
+      "max": 10
+    },
+    {
+      "id": "rtCol",
+      "type": "enum",
+      "label": "Right Color",
+      "options": [
+        "Colormap A",
+        "Colormap B",
+        "Colormap C"
+      ],
+      "default": 1
+    },
+    {
+      "id": "ulLen",
+      "type": "float",
+      "label": "Up Left Length",
+      "default": 1,
+      "min": 0,
+      "max": 10
+    },
+    {
+      "id": "ulBoost",
+      "type": "float",
+      "label": "Up Left Boost",
+      "default": 0,
+      "min": 0,
+      "max": 10
+    },
+    {
+      "id": "ulCol",
+      "type": "enum",
+      "label": "Up Left Color",
+      "options": [
+        "Colormap A",
+        "Colormap B",
+        "Colormap C"
+      ],
+      "default": 2
+    },
+    {
+      "id": "urLen",
+      "type": "float",
+      "label": "Up Right Length",
+      "default": 1,
+      "min": 0,
+      "max": 10
+    },
+    {
+      "id": "urBoost",
+      "type": "float",
+      "label": "Up Right Boost",
+      "default": 0,
+      "min": 0,
+      "max": 10
+    },
+    {
+      "id": "urCol",
+      "type": "enum",
+      "label": "Up Right Color",
+      "options": [
+        "Colormap A",
+        "Colormap B",
+        "Colormap C"
+      ],
+      "default": 2
+    },
+    {
+      "id": "dlLen",
+      "type": "float",
+      "label": "Down Left Length",
+      "default": 1,
+      "min": 0,
+      "max": 10
+    },
+    {
+      "id": "dlBoost",
+      "type": "float",
+      "label": "Down Left Boost",
+      "default": 0,
+      "min": 0,
+      "max": 10
+    },
+    {
+      "id": "dlCol",
+      "type": "enum",
+      "label": "Down Left Color",
+      "options": [
+        "Colormap A",
+        "Colormap B",
+        "Colormap C"
+      ],
+      "default": 2
+    },
+    {
+      "id": "drLen",
+      "type": "float",
+      "label": "Down Right Length",
+      "default": 1,
+      "min": 0,
+      "max": 10
+    },
+    {
+      "id": "drBoost",
+      "type": "float",
+      "label": "Down Right Boost",
+      "default": 0,
+      "min": 0,
+      "max": 10
+    },
+    {
+      "id": "drCol",
+      "type": "enum",
+      "label": "Down Right Color",
+      "options": [
+        "Colormap A",
+        "Colormap B",
+        "Colormap C"
+      ],
+      "default": 2
+    },
+    {
+      "id": "Acolorize",
+      "type": "enum",
+      "label": "Colormap A Colorize",
+      "options": [
+        "None",
+        "One Color",
+        "3-Color Gradient",
+        "5-Color Gradient",
+        "Fire",
+        "Mars",
+        "Chemistry",
+        "Deepsea",
+        "Electric",
+        "Spirit",
+        "Aura",
+        "Heaven",
+        "Romance",
+        "Magic",
+        "Stars And Stripes",
+        "Tricolor",
+        "Enlightenment",
+        "Radioactive",
+        "IR Vision",
+        "Lysergic",
+        "Rainbow",
+        "RGB",
+        "Technicolor",
+        "Chess",
+        "Pastel",
+        "Desert"
+      ],
+      "default": 2
+    },
+    {
+      "id": "Apc0",
+      "type": "color",
+      "label": "Colormap A Highlights",
+      "default": "#FFFFFF"
+    },
+    {
+      "id": "Apc2",
+      "type": "color",
+      "label": "Colormap A Midtones",
+      "default": "#FFF0B0"
+    },
+    {
+      "id": "Apc4",
+      "type": "color",
+      "label": "Colormap A Shadows",
+      "default": "#FFB040"
+    },
+    {
+      "id": "Bcolorize",
+      "type": "enum",
+      "label": "Colormap B Colorize",
+      "options": [
+        "None",
+        "One Color",
+        "3-Color Gradient",
+        "5-Color Gradient",
+        "Fire",
+        "Mars",
+        "Chemistry",
+        "Deepsea",
+        "Electric",
+        "Spirit",
+        "Aura",
+        "Heaven",
+        "Romance",
+        "Magic",
+        "Stars And Stripes",
+        "Tricolor",
+        "Enlightenment",
+        "Radioactive",
+        "IR Vision",
+        "Lysergic",
+        "Rainbow",
+        "RGB",
+        "Technicolor",
+        "Chess",
+        "Pastel",
+        "Desert"
+      ],
+      "default": 2
+    },
+    {
+      "id": "Bpc0",
+      "type": "color",
+      "label": "Colormap B Highlights",
+      "default": "#FFFFFF"
+    },
+    {
+      "id": "Bpc2",
+      "type": "color",
+      "label": "Colormap B Midtones",
+      "default": "#9ACBFF"
+    },
+    {
+      "id": "Bpc4",
+      "type": "color",
+      "label": "Colormap B Shadows",
+      "default": "#2A5AE6"
+    },
+    {
+      "id": "Ccolorize",
+      "type": "enum",
+      "label": "Colormap C Colorize",
+      "options": [
+        "None",
+        "One Color",
+        "3-Color Gradient",
+        "5-Color Gradient",
+        "Fire",
+        "Mars",
+        "Chemistry",
+        "Deepsea",
+        "Electric",
+        "Spirit",
+        "Aura",
+        "Heaven",
+        "Romance",
+        "Magic",
+        "Stars And Stripes",
+        "Tricolor",
+        "Enlightenment",
+        "Radioactive",
+        "IR Vision",
+        "Lysergic",
+        "Rainbow",
+        "RGB",
+        "Technicolor",
+        "Chess",
+        "Pastel",
+        "Desert"
+      ],
+      "default": 2
+    },
+    {
+      "id": "Cpc0",
+      "type": "color",
+      "label": "Colormap C Highlights",
+      "default": "#FFFFFF"
+    },
+    {
+      "id": "Cpc2",
+      "type": "color",
+      "label": "Colormap C Midtones",
+      "default": "#FFC8E8"
+    },
+    {
+      "id": "Cpc4",
+      "type": "color",
+      "label": "Colormap C Shadows",
+      "default": "#C24AA8"
+    },
+    {
+      "id": "shimmerAmt",
+      "type": "float",
+      "label": "Shimmer Amount",
+      "default": 0,
+      "min": 0,
+      "max": 1000
+    },
+    {
+      "id": "detail",
+      "type": "float",
+      "label": "Shimmer Detail",
+      "default": 10,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "phase",
+      "type": "angle",
+      "label": "Shimmer Phase",
+      "default": 0,
+      "min": -3600,
+      "max": 3600
+    },
+    {
+      "id": "useLoop",
+      "type": "bool",
+      "label": "Use Loop",
+      "default": false
+    },
+    {
+      "id": "revolutions",
+      "type": "int",
+      "label": "Revolutions in Loop",
+      "default": 1,
+      "min": 1,
+      "max": 50,
+      "visible_if": {
+        "param": "useLoop",
+        "equals": true
+      }
+    },
+    {
+      "id": "sourceOpacity",
+      "type": "float",
+      "label": "Source Opacity",
+      "default": 100,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "starglowOpacity",
+      "type": "float",
+      "label": "Starglow Opacity",
+      "default": 100,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "transferMode",
+      "type": "enum",
+      "label": "Transfer Mode",
+      "options": [
+        "None",
+        "Normal",
+        "Add",
+        "Multiply",
+        "Screen",
+        "Overlay",
+        "Soft Light",
+        "Hard Light",
+        "Color Dodge",
+        "Color Burn",
+        "Darken",
+        "Lighten",
+        "Difference",
+        "Exclusion",
+        "Hue",
+        "Saturation",
+        "Color",
+        "Luminosity"
+      ],
+      "default": 4
+    }
+  ],
+  "presets": [
+    {
+      "id": "warm-star",
+      "name": "Warm Star",
+      "set": {
+        "Acolorize": 4,
+        "Bcolorize": 4,
+        "Ccolorize": 25
+      }
+    },
+    {
+      "id": "cross",
+      "name": "Cross Only",
+      "set": {
+        "ulLen": 0,
+        "urLen": 0,
+        "dlLen": 0,
+        "drLen": 0
+      }
+    },
+    {
+      "id": "x-star",
+      "name": "X Star",
+      "set": {
+        "upLen": 0,
+        "dnLen": 0,
+        "lfLen": 0,
+        "rtLen": 0
+      }
+    },
+    {
+      "id": "horizontal",
+      "name": "Horizontal Streak",
+      "set": {
+        "upLen": 0,
+        "dnLen": 0,
+        "ulLen": 0,
+        "urLen": 0,
+        "dlLen": 0,
+        "drLen": 0,
+        "lfLen": 3,
+        "rtLen": 3,
+        "Bcolorize": 7
+      }
+    },
+    {
+      "id": "electric",
+      "name": "Electric",
+      "set": {
+        "Acolorize": 8,
+        "Bcolorize": 8,
+        "Ccolorize": 9,
+        "boostLight": 1
+      }
+    },
+    {
+      "id": "romance",
+      "name": "Romance",
+      "set": {
+        "Acolorize": 12,
+        "Bcolorize": 12,
+        "Ccolorize": 13
+      }
+    },
+    {
+      "id": "long-glint",
+      "name": "Long Glint",
+      "set": {
+        "streakLength": 60,
+        "threshold": 200
+      }
+    },
+    {
+      "id": "shimmer",
+      "name": "Shimmering",
+      "set": {
+        "shimmerAmt": 300,
+        "detail": 20
+      }
+    }
+  ],
+  "passes": [
+    {
+      "shader": "pass1.frag",
+      "target": "se",
+      "scale": 0.5
+    },
+    {
+      "shader": "pass2.frag",
+      "target": "s00",
+      "scale": 0.25,
+      "inputs": {
+        "se": "se"
+      }
+    },
+    {
+      "shader": "pass3.frag",
+      "target": "s01",
+      "scale": 0.25,
+      "inputs": {
+        "s00": "s00"
+      }
+    },
+    {
+      "shader": "pass4.frag",
+      "target": "s02",
+      "scale": 0.25,
+      "inputs": {
+        "s01": "s01"
+      }
+    },
+    {
+      "shader": "pass5.frag",
+      "target": "s10",
+      "scale": 0.25,
+      "inputs": {
+        "se": "se"
+      }
+    },
+    {
+      "shader": "pass6.frag",
+      "target": "s11",
+      "scale": 0.25,
+      "inputs": {
+        "s10": "s10"
+      }
+    },
+    {
+      "shader": "pass7.frag",
+      "target": "s12",
+      "scale": 0.25,
+      "inputs": {
+        "s11": "s11"
+      }
+    },
+    {
+      "shader": "pass8.frag",
+      "target": "s20",
+      "scale": 0.25,
+      "inputs": {
+        "se": "se"
+      }
+    },
+    {
+      "shader": "pass9.frag",
+      "target": "s21",
+      "scale": 0.25,
+      "inputs": {
+        "s20": "s20"
+      }
+    },
+    {
+      "shader": "pass10.frag",
+      "target": "s22",
+      "scale": 0.25,
+      "inputs": {
+        "s21": "s21"
+      }
+    },
+    {
+      "shader": "pass11.frag",
+      "target": "s30",
+      "scale": 0.25,
+      "inputs": {
+        "se": "se"
+      }
+    },
+    {
+      "shader": "pass12.frag",
+      "target": "s31",
+      "scale": 0.25,
+      "inputs": {
+        "s30": "s30"
+      }
+    },
+    {
+      "shader": "pass13.frag",
+      "target": "s32",
+      "scale": 0.25,
+      "inputs": {
+        "s31": "s31"
+      }
+    },
+    {
+      "shader": "pass14.frag",
+      "target": "s40",
+      "scale": 0.25,
+      "inputs": {
+        "se": "se"
+      }
+    },
+    {
+      "shader": "pass15.frag",
+      "target": "s41",
+      "scale": 0.25,
+      "inputs": {
+        "s40": "s40"
+      }
+    },
+    {
+      "shader": "pass16.frag",
+      "target": "s42",
+      "scale": 0.25,
+      "inputs": {
+        "s41": "s41"
+      }
+    },
+    {
+      "shader": "pass17.frag",
+      "target": "s50",
+      "scale": 0.25,
+      "inputs": {
+        "se": "se"
+      }
+    },
+    {
+      "shader": "pass18.frag",
+      "target": "s51",
+      "scale": 0.25,
+      "inputs": {
+        "s50": "s50"
+      }
+    },
+    {
+      "shader": "pass19.frag",
+      "target": "s52",
+      "scale": 0.25,
+      "inputs": {
+        "s51": "s51"
+      }
+    },
+    {
+      "shader": "pass20.frag",
+      "target": "s60",
+      "scale": 0.25,
+      "inputs": {
+        "se": "se"
+      }
+    },
+    {
+      "shader": "pass21.frag",
+      "target": "s61",
+      "scale": 0.25,
+      "inputs": {
+        "s60": "s60"
+      }
+    },
+    {
+      "shader": "pass22.frag",
+      "target": "s62",
+      "scale": 0.25,
+      "inputs": {
+        "s61": "s61"
+      }
+    },
+    {
+      "shader": "pass23.frag",
+      "target": "s70",
+      "scale": 0.25,
+      "inputs": {
+        "se": "se"
+      }
+    },
+    {
+      "shader": "pass24.frag",
+      "target": "s71",
+      "scale": 0.25,
+      "inputs": {
+        "s70": "s70"
+      }
+    },
+    {
+      "shader": "pass25.frag",
+      "target": "s72",
+      "scale": 0.25,
+      "inputs": {
+        "s71": "s71"
+      }
+    },
+    {
+      "shader": "pass26.frag",
+      "inputs": {
+        "s02": "s02",
+        "s12": "s12",
+        "s22": "s22",
+        "s32": "s32",
+        "s42": "s42",
+        "s52": "s52",
+        "s62": "s62",
+        "s72": "s72"
+      }
+    }
+  ]
+}

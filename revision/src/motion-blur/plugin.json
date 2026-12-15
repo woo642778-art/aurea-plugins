@@ -1,0 +1,243 @@
+{
+  "aureaPlugin": 3.1,
+  "id": "community.rxfx.motion-blur",
+  "version": "1.0.0",
+  "author": "aurea-plugins (independent implementation)",
+  "name": {
+    "en": "RX Motion Blur",
+    "pt-BR": "RX Motion Blur"
+  },
+  "description": {
+    "en": "Adds natural motion blur from tracked motion: coarse-to-fine optical flow against the previous frame (or a vector layer), edge-aware vector smoothing, and a gather blur along each pixel's vector that only uses samples whose own motion reaches the pixel, with shutter amount, quality, foreground matte and a vector view. Needs sequential playback. Independent counterpart of the RE:Vision Effects tool \"ReelSmart Motion Blur\" for AUREA, written from scratch. Not affiliated with or endorsed by RE:Vision Effects.",
+    "pt-BR": "Adds natural motion blur from tracked motion: coarse-to-fine optical flow against the previous frame (or a vector layer), edge-aware vector smoothing, and a gather blur along each pixel's vector that only uses samples whose own motion reaches the pixel, with shutter amount, quality, foreground matte and a vector view. Needs sequential playback. Equivalente independente da ferramenta \"ReelSmart Motion Blur\" da RE:Vision Effects para o AUREA, escrito do zero. Sem vinculo com a RE:Vision Effects."
+  },
+  "category": "RX Time",
+  "kind": "shader",
+  "params": [
+    {
+      "id": "blurAmount",
+      "type": "float",
+      "label": "Blur Amount (shutter)",
+      "default": 0.5,
+      "min": 0,
+      "max": 4
+    },
+    {
+      "id": "quality",
+      "type": "float",
+      "label": "Sample Quality",
+      "default": 100,
+      "min": 10,
+      "max": 200
+    },
+    {
+      "id": "maxDisplace",
+      "type": "float",
+      "label": "Maximum Displacement",
+      "default": 64,
+      "min": 4,
+      "max": 512
+    },
+    {
+      "id": "vectorDetail",
+      "type": "float",
+      "label": "Vector Detail",
+      "default": 100,
+      "min": 10,
+      "max": 200
+    },
+    {
+      "id": "smoothing",
+      "type": "float",
+      "label": "Vector Smoothing",
+      "default": 8,
+      "min": 0,
+      "max": 64
+    },
+    {
+      "id": "edgeAware",
+      "type": "float",
+      "label": "Edge-Aware Smoothing",
+      "default": 60,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "motionBias",
+      "type": "float",
+      "label": "Zero Motion Bias",
+      "default": 0,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "imagePrep",
+      "type": "enum",
+      "label": "Image Prep",
+      "options": [
+        "None",
+        "Contrast Enhance"
+      ],
+      "default": 0
+    },
+    {
+      "id": "vecSource",
+      "type": "enum",
+      "label": "Motion Vectors",
+      "options": [
+        "Estimate From Frames",
+        "From Vector Layer"
+      ],
+      "default": 0
+    },
+    {
+      "id": "vecLayer",
+      "type": "layerImage",
+      "label": "Vector Layer (RG = XY)",
+      "visible_if": {
+        "param": "vecSource",
+        "equals": 1
+      }
+    },
+    {
+      "id": "vecScale",
+      "type": "float",
+      "label": "Vector Max Displacement",
+      "default": 64,
+      "min": 1,
+      "max": 2048,
+      "visible_if": {
+        "param": "vecSource",
+        "equals": 1
+      }
+    },
+    {
+      "id": "vecInvertY",
+      "type": "bool",
+      "label": "Invert Y",
+      "default": false,
+      "visible_if": {
+        "param": "vecSource",
+        "equals": 1
+      }
+    },
+    {
+      "id": "fgLayer",
+      "type": "layerImage",
+      "label": "Foreground Matte (separate motion)"
+    },
+    {
+      "id": "view",
+      "type": "enum",
+      "label": "View",
+      "options": [
+        "Result",
+        "Motion Vectors"
+      ],
+      "default": 0
+    }
+  ],
+  "uses": [
+    "history"
+  ],
+  "presets": [
+    {
+      "id": "film",
+      "name": "Film Shutter (180)",
+      "set": {
+        "blurAmount": 0.5
+      }
+    },
+    {
+      "id": "long",
+      "name": "Long Shutter (360)",
+      "set": {
+        "blurAmount": 1.0
+      }
+    },
+    {
+      "id": "fast",
+      "name": "Fast Action",
+      "set": {
+        "blurAmount": 0.75,
+        "maxDisplace": 160
+      }
+    },
+    {
+      "id": "cgi",
+      "name": "CG Vectors",
+      "set": {
+        "vecSource": 1
+      }
+    }
+  ],
+  "passes": [
+    {
+      "shader": "pass1.frag",
+      "target": "rfl",
+      "scale": 0.25
+    },
+    {
+      "shader": "pass2.frag",
+      "target": "rfgh",
+      "scale": 0.25,
+      "inputs": {
+        "rfl": "rfl"
+      }
+    },
+    {
+      "shader": "pass3.frag",
+      "target": "rfgv",
+      "scale": 0.25,
+      "inputs": {
+        "rfgh": "rfgh"
+      }
+    },
+    {
+      "shader": "pass4.frag",
+      "target": "rfh",
+      "scale": 0.5
+    },
+    {
+      "shader": "pass5.frag",
+      "target": "rf0",
+      "scale": 0.125,
+      "inputs": {
+        "rfgv": "rfgv"
+      }
+    },
+    {
+      "shader": "pass6.frag",
+      "target": "rf1",
+      "scale": 0.25,
+      "inputs": {
+        "rf0": "rf0",
+        "rfgv": "rfgv"
+      }
+    },
+    {
+      "shader": "pass7.frag",
+      "target": "rf2",
+      "scale": 0.5,
+      "inputs": {
+        "rf1": "rf1",
+        "rfh": "rfh"
+      }
+    },
+    {
+      "shader": "pass8.frag",
+      "target": "rfs",
+      "scale": 0.5,
+      "inputs": {
+        "rf2": "rf2",
+        "rfh": "rfh"
+      }
+    },
+    {
+      "shader": "pass9.frag",
+      "inputs": {
+        "rfs": "rfs"
+      }
+    }
+  ]
+}

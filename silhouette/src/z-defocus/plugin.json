@@ -1,0 +1,213 @@
+{
+  "aureaPlugin": 3.1,
+  "id": "community.hxfx.z-defocus",
+  "version": "1.0.0",
+  "author": "aurea-plugins (independent implementation)",
+  "name": {
+    "en": "HX Z Defocus",
+    "pt-BR": "HX Z Defocus"
+  },
+  "description": {
+    "en": "Depth-driven defocus: a depth layer (or a vertical ramp when none is connected) sets the blur per pixel from a focal plane, depth of field and transition, with separate near and far amounts, near edge bleed over the sharp background and focus-map / depth views. Independent counterpart of the Boris FX Silhouette node \"Z Defocus\" for AUREA, written from scratch. Not affiliated with or endorsed by Boris FX.",
+    "pt-BR": "Depth-driven defocus: a depth layer (or a vertical ramp when none is connected) sets the blur per pixel from a focal plane, depth of field and transition, with separate near and far amounts, near edge bleed over the sharp background and focus-map / depth views. Equivalente independente do no \"Z Defocus\" do Boris FX Silhouette para o AUREA, escrito do zero. Sem vinculo com a Boris FX."
+  },
+  "category": "HX Filter",
+  "kind": "shader",
+  "params": [
+    {
+      "id": "depthLayer",
+      "type": "layerImage",
+      "label": "Depth Layer"
+    },
+    {
+      "id": "invertDepth",
+      "type": "bool",
+      "label": "Invert Depth (white = near)",
+      "default": false
+    },
+    {
+      "id": "focalPlane",
+      "type": "float",
+      "label": "Focal Plane",
+      "default": 50,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "dofRange",
+      "type": "float",
+      "label": "Depth of Field",
+      "default": 10,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "transition",
+      "type": "float",
+      "label": "Focus Transition",
+      "default": 30,
+      "min": 1,
+      "max": 100
+    },
+    {
+      "id": "maxRadius",
+      "type": "float",
+      "label": "Maximum Radius",
+      "default": 40,
+      "min": 0,
+      "max": 250
+    },
+    {
+      "id": "nearAmt",
+      "type": "float",
+      "label": "Near Amount",
+      "default": 100,
+      "min": 0,
+      "max": 200
+    },
+    {
+      "id": "farAmt",
+      "type": "float",
+      "label": "Far Amount",
+      "default": 100,
+      "min": 0,
+      "max": 200
+    },
+    {
+      "id": "nearBleed",
+      "type": "bool",
+      "label": "Near Edge Bleed",
+      "default": true
+    },
+    {
+      "id": "view",
+      "type": "enum",
+      "label": "View",
+      "options": [
+        "Result",
+        "Focus Map",
+        "Depth"
+      ],
+      "default": 0
+    }
+  ],
+  "passes": [
+    {
+      "shader": "pass1.frag",
+      "target": "zd1h"
+    },
+    {
+      "shader": "pass2.frag",
+      "target": "zd1v",
+      "inputs": {
+        "zd1h": "zd1h"
+      }
+    },
+    {
+      "shader": "pass3.frag",
+      "target": "zd2h",
+      "inputs": {
+        "zd1v": "zd1v"
+      }
+    },
+    {
+      "shader": "pass4.frag",
+      "target": "zd2v",
+      "inputs": {
+        "zd2h": "zd2h"
+      }
+    },
+    {
+      "shader": "pass5.frag",
+      "target": "zd3h",
+      "scale": 0.5,
+      "inputs": {
+        "zd2v": "zd2v"
+      }
+    },
+    {
+      "shader": "pass6.frag",
+      "target": "zd3v",
+      "scale": 0.5,
+      "inputs": {
+        "zd3h": "zd3h"
+      }
+    },
+    {
+      "shader": "pass7.frag",
+      "target": "zd4h",
+      "scale": 0.5,
+      "inputs": {
+        "zd3v": "zd3v"
+      }
+    },
+    {
+      "shader": "pass8.frag",
+      "target": "zd4v",
+      "scale": 0.5,
+      "inputs": {
+        "zd4h": "zd4h"
+      }
+    },
+    {
+      "shader": "pass9.frag",
+      "target": "zd5h",
+      "scale": 0.25,
+      "inputs": {
+        "zd4v": "zd4v"
+      }
+    },
+    {
+      "shader": "pass10.frag",
+      "target": "zd5v",
+      "scale": 0.25,
+      "inputs": {
+        "zd5h": "zd5h"
+      }
+    },
+    {
+      "shader": "pass11.frag",
+      "target": "zd6h",
+      "scale": 0.25,
+      "inputs": {
+        "zd5v": "zd5v"
+      }
+    },
+    {
+      "shader": "pass12.frag",
+      "target": "zd6v",
+      "scale": 0.25,
+      "inputs": {
+        "zd6h": "zd6h"
+      }
+    },
+    {
+      "shader": "pass13.frag",
+      "target": "zd7h",
+      "scale": 0.125,
+      "inputs": {
+        "zd6v": "zd6v"
+      }
+    },
+    {
+      "shader": "pass14.frag",
+      "target": "zd7v",
+      "scale": 0.125,
+      "inputs": {
+        "zd7h": "zd7h"
+      }
+    },
+    {
+      "shader": "pass15.frag",
+      "inputs": {
+        "zd1v": "zd1v",
+        "zd2v": "zd2v",
+        "zd3v": "zd3v",
+        "zd4v": "zd4v",
+        "zd5v": "zd5v",
+        "zd6v": "zd6v",
+        "zd7v": "zd7v"
+      }
+    }
+  ]
+}

@@ -1,0 +1,350 @@
+{
+  "aureaPlugin": 3.1,
+  "id": "community.hxfx.defocus",
+  "version": "1.0.0",
+  "author": "aurea-plugins (independent implementation)",
+  "name": {
+    "en": "HX Defocus",
+    "pt-BR": "HX Defocus"
+  },
+  "description": {
+    "en": "Physically shaped lens defocus: a uniform hexagon kernel built from rhombus line convolutions (or two rotated hexagons for a round iris, or a gaussian), with rotation, aspect, and highlight boost so bright points bloom into crisp bokeh discs. Independent counterpart of the Boris FX Silhouette node \"Defocus\" for AUREA, written from scratch. Not affiliated with or endorsed by Boris FX.",
+    "pt-BR": "Physically shaped lens defocus: a uniform hexagon kernel built from rhombus line convolutions (or two rotated hexagons for a round iris, or a gaussian), with rotation, aspect, and highlight boost so bright points bloom into crisp bokeh discs. Equivalente independente do no \"Defocus\" do Boris FX Silhouette para o AUREA, escrito do zero. Sem vinculo com a Boris FX."
+  },
+  "category": "HX Filter",
+  "kind": "shader",
+  "params": [
+    {
+      "id": "amount",
+      "type": "float",
+      "label": "Defocus Radius",
+      "default": 20,
+      "min": 0,
+      "max": 250
+    },
+    {
+      "id": "shape",
+      "type": "enum",
+      "label": "Shape",
+      "options": [
+        "Hexagon",
+        "Round",
+        "Gaussian"
+      ],
+      "default": 1
+    },
+    {
+      "id": "rotation",
+      "type": "angle",
+      "label": "Rotation",
+      "default": 0,
+      "min": -180,
+      "max": 180
+    },
+    {
+      "id": "aspectR",
+      "type": "float",
+      "label": "Aspect Ratio",
+      "default": 1,
+      "min": 0.25,
+      "max": 4
+    },
+    {
+      "id": "boostThresh",
+      "type": "float",
+      "label": "Highlight Threshold",
+      "default": 75,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "boostGain",
+      "type": "float",
+      "label": "Highlight Boost",
+      "default": 3,
+      "min": 0,
+      "max": 50
+    },
+    {
+      "id": "boostSat",
+      "type": "float",
+      "label": "Highlight Saturation",
+      "default": 100,
+      "min": 0,
+      "max": 300
+    },
+    {
+      "id": "mixAmt",
+      "type": "float",
+      "label": "Mix",
+      "default": 100,
+      "min": 0,
+      "max": 100
+    }
+  ],
+  "presets": [
+    {
+      "id": "soft",
+      "name": "Soft Background",
+      "set": {
+        "amount": 10,
+        "boostGain": 1
+      }
+    },
+    {
+      "id": "night",
+      "name": "Night Bokeh",
+      "set": {
+        "amount": 60,
+        "boostThresh": 60,
+        "boostGain": 12
+      }
+    },
+    {
+      "id": "anam",
+      "name": "Anamorphic Oval",
+      "set": {
+        "amount": 40,
+        "aspectR": 0.5,
+        "boostGain": 6
+      }
+    },
+    {
+      "id": "hexa",
+      "name": "Hexagonal Iris",
+      "set": {
+        "shape": 0,
+        "amount": 45,
+        "rotation": 15,
+        "boostGain": 8
+      }
+    }
+  ],
+  "passes": [
+    {
+      "shader": "pass1.frag",
+      "target": "dfp",
+      "scale": 0.5
+    },
+    {
+      "shader": "pass2.frag",
+      "target": "dfAl0a",
+      "scale": 0.5,
+      "inputs": {
+        "dfp": "dfp"
+      }
+    },
+    {
+      "shader": "pass3.frag",
+      "target": "dfAl0b",
+      "scale": 0.5,
+      "inputs": {
+        "dfAl0a": "dfAl0a"
+      }
+    },
+    {
+      "shader": "pass4.frag",
+      "target": "dfAl1a",
+      "scale": 0.5,
+      "inputs": {
+        "dfp": "dfp"
+      }
+    },
+    {
+      "shader": "pass5.frag",
+      "target": "dfAl1b",
+      "scale": 0.5,
+      "inputs": {
+        "dfAl1a": "dfAl1a"
+      }
+    },
+    {
+      "shader": "pass6.frag",
+      "target": "dfAl2a",
+      "scale": 0.5,
+      "inputs": {
+        "dfp": "dfp"
+      }
+    },
+    {
+      "shader": "pass7.frag",
+      "target": "dfAl2b",
+      "scale": 0.5,
+      "inputs": {
+        "dfAl2a": "dfAl2a"
+      }
+    },
+    {
+      "shader": "pass8.frag",
+      "target": "dfAr0a",
+      "scale": 0.5,
+      "inputs": {
+        "dfAl0b": "dfAl0b"
+      }
+    },
+    {
+      "shader": "pass9.frag",
+      "target": "dfAr0b",
+      "scale": 0.5,
+      "inputs": {
+        "dfAr0a": "dfAr0a"
+      }
+    },
+    {
+      "shader": "pass10.frag",
+      "target": "dfAr1a",
+      "scale": 0.5,
+      "inputs": {
+        "dfAl1b": "dfAl1b"
+      }
+    },
+    {
+      "shader": "pass11.frag",
+      "target": "dfAr1b",
+      "scale": 0.5,
+      "inputs": {
+        "dfAr1a": "dfAr1a"
+      }
+    },
+    {
+      "shader": "pass12.frag",
+      "target": "dfAr2a",
+      "scale": 0.5,
+      "inputs": {
+        "dfAl2b": "dfAl2b"
+      }
+    },
+    {
+      "shader": "pass13.frag",
+      "target": "dfAr2b",
+      "scale": 0.5,
+      "inputs": {
+        "dfAr2a": "dfAr2a"
+      }
+    },
+    {
+      "shader": "pass14.frag",
+      "target": "dfBl0a",
+      "scale": 0.5,
+      "inputs": {
+        "dfp": "dfp"
+      }
+    },
+    {
+      "shader": "pass15.frag",
+      "target": "dfBl0b",
+      "scale": 0.5,
+      "inputs": {
+        "dfBl0a": "dfBl0a"
+      }
+    },
+    {
+      "shader": "pass16.frag",
+      "target": "dfBl1a",
+      "scale": 0.5,
+      "inputs": {
+        "dfp": "dfp"
+      }
+    },
+    {
+      "shader": "pass17.frag",
+      "target": "dfBl1b",
+      "scale": 0.5,
+      "inputs": {
+        "dfBl1a": "dfBl1a"
+      }
+    },
+    {
+      "shader": "pass18.frag",
+      "target": "dfBl2a",
+      "scale": 0.5,
+      "inputs": {
+        "dfp": "dfp"
+      }
+    },
+    {
+      "shader": "pass19.frag",
+      "target": "dfBl2b",
+      "scale": 0.5,
+      "inputs": {
+        "dfBl2a": "dfBl2a"
+      }
+    },
+    {
+      "shader": "pass20.frag",
+      "target": "dfBr0a",
+      "scale": 0.5,
+      "inputs": {
+        "dfBl0b": "dfBl0b"
+      }
+    },
+    {
+      "shader": "pass21.frag",
+      "target": "dfBr0b",
+      "scale": 0.5,
+      "inputs": {
+        "dfBr0a": "dfBr0a"
+      }
+    },
+    {
+      "shader": "pass22.frag",
+      "target": "dfBr1a",
+      "scale": 0.5,
+      "inputs": {
+        "dfBl1b": "dfBl1b"
+      }
+    },
+    {
+      "shader": "pass23.frag",
+      "target": "dfBr1b",
+      "scale": 0.5,
+      "inputs": {
+        "dfBr1a": "dfBr1a"
+      }
+    },
+    {
+      "shader": "pass24.frag",
+      "target": "dfBr2a",
+      "scale": 0.5,
+      "inputs": {
+        "dfBl2b": "dfBl2b"
+      }
+    },
+    {
+      "shader": "pass25.frag",
+      "target": "dfBr2b",
+      "scale": 0.5,
+      "inputs": {
+        "dfBr2a": "dfBr2a"
+      }
+    },
+    {
+      "shader": "pass26.frag",
+      "target": "dfgh",
+      "scale": 0.5,
+      "inputs": {
+        "dfp": "dfp"
+      }
+    },
+    {
+      "shader": "pass27.frag",
+      "target": "dfgv",
+      "scale": 0.5,
+      "inputs": {
+        "dfgh": "dfgh"
+      }
+    },
+    {
+      "shader": "pass28.frag",
+      "inputs": {
+        "dfAr0b": "dfAr0b",
+        "dfAr1b": "dfAr1b",
+        "dfAr2b": "dfAr2b",
+        "dfBr0b": "dfBr0b",
+        "dfBr1b": "dfBr1b",
+        "dfBr2b": "dfBr2b",
+        "dfgv": "dfgv"
+      }
+    }
+  ]
+}

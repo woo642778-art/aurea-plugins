@@ -1,0 +1,159 @@
+{
+  "aureaPlugin": 3.1,
+  "id": "community.rxfx.de-flicker",
+  "version": "1.0.0",
+  "author": "aurea-plugins (independent implementation)",
+  "name": {
+    "en": "RX DE:Flicker",
+    "pt-BR": "RX DE:Flicker"
+  },
+  "description": {
+    "en": "Removes brightness and colour flicker by matching each frame to the previous corrected frame, globally or per region, with strength, a rate for following real exposure changes, maximum correction and per-channel mode. Needs sequential playback. Independent counterpart of the RE:Vision Effects tool \"RE:Vision DE:Flicker\" for AUREA, written from scratch. Not affiliated with or endorsed by RE:Vision Effects.",
+    "pt-BR": "Removes brightness and colour flicker by matching each frame to the previous corrected frame, globally or per region, with strength, a rate for following real exposure changes, maximum correction and per-channel mode. Needs sequential playback. Equivalente independente da ferramenta \"RE:Vision DE:Flicker\" da RE:Vision Effects para o AUREA, escrito do zero. Sem vinculo com a RE:Vision Effects."
+  },
+  "category": "RX Time",
+  "kind": "shader",
+  "params": [
+    {
+      "id": "mode",
+      "type": "enum",
+      "label": "Mode",
+      "options": [
+        "Global (whole frame)",
+        "Local (regions)"
+      ],
+      "default": 0
+    },
+    {
+      "id": "strength",
+      "type": "float",
+      "label": "Strength",
+      "default": 100,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "adapt",
+      "type": "float",
+      "label": "Follow Real Changes",
+      "default": 10,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "maxCorr",
+      "type": "float",
+      "label": "Maximum Correction",
+      "default": 50,
+      "min": 0,
+      "max": 400
+    },
+    {
+      "id": "perChannel",
+      "type": "bool",
+      "label": "Per-Channel (color flicker)",
+      "default": true
+    },
+    {
+      "id": "analysisArea",
+      "type": "float",
+      "label": "Analysis Area",
+      "default": 90,
+      "min": 10,
+      "max": 100
+    },
+    {
+      "id": "regionSize",
+      "type": "float",
+      "label": "Region Size",
+      "default": 120,
+      "min": 4,
+      "max": 1000,
+      "visible_if": {
+        "param": "mode",
+        "equals": 1
+      }
+    }
+  ],
+  "uses": [
+    "history"
+  ],
+  "presets": [
+    {
+      "id": "timelapse",
+      "name": "Timelapse",
+      "set": {
+        "mode": 0,
+        "strength": 100,
+        "adapt": 5
+      }
+    },
+    {
+      "id": "lights",
+      "name": "Mains Light Flicker",
+      "set": {
+        "mode": 1,
+        "regionSize": 200,
+        "adapt": 0
+      }
+    },
+    {
+      "id": "film",
+      "name": "Old Film",
+      "set": {
+        "mode": 1,
+        "regionSize": 80,
+        "maxCorr": 100
+      }
+    }
+  ],
+  "passes": [
+    {
+      "shader": "pass1.frag",
+      "target": "dfs",
+      "scale": 0.125
+    },
+    {
+      "shader": "pass2.frag",
+      "target": "dfch",
+      "scale": 0.125
+    },
+    {
+      "shader": "pass3.frag",
+      "target": "dfcv",
+      "scale": 0.125,
+      "inputs": {
+        "dfch": "dfch"
+      }
+    },
+    {
+      "shader": "pass4.frag",
+      "target": "dfr",
+      "scale": 0.25
+    },
+    {
+      "shader": "pass5.frag",
+      "target": "dfhh",
+      "scale": 0.125,
+      "inputs": {
+        "dfr": "dfr"
+      }
+    },
+    {
+      "shader": "pass6.frag",
+      "target": "dfhv",
+      "scale": 0.125,
+      "inputs": {
+        "dfhh": "dfhh"
+      }
+    },
+    {
+      "shader": "pass7.frag",
+      "inputs": {
+        "dfs": "dfs",
+        "dfcv": "dfcv",
+        "dfhv": "dfhv"
+      }
+    }
+  ]
+}

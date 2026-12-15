@@ -1,0 +1,287 @@
+{
+  "aureaPlugin": 3.1,
+  "id": "community.gxfx.reflection",
+  "version": "1.0.0",
+  "author": "aurea-plugins (independent implementation)",
+  "name": {
+    "en": "GX Reflection",
+    "pt-BR": "GX Reflection"
+  },
+  "description": {
+    "en": "Mirror reflection about a floor line at any angle with offset, vertical squash, fade with distance, blur that grows away from the contact line, animated ripples and tint. Independent counterpart of the Red Giant tool \"Red Giant Reflection\" for AUREA, written from scratch. Not affiliated with or endorsed by Maxon or Red Giant.",
+    "pt-BR": "Mirror reflection about a floor line at any angle with offset, vertical squash, fade with distance, blur that grows away from the contact line, animated ripples and tint. Equivalente independente da ferramenta \"Red Giant Reflection\" da Red Giant para o AUREA, escrito do zero. Sem vinculo com a Maxon ou a Red Giant."
+  },
+  "category": "GX Composite",
+  "kind": "shader",
+  "params": [
+    {
+      "id": "floorPoint",
+      "type": "point",
+      "label": "Floor Position",
+      "default": [
+        0.5,
+        0.75
+      ]
+    },
+    {
+      "id": "floorAngle",
+      "type": "angle",
+      "label": "Floor Angle",
+      "default": 0,
+      "min": -360,
+      "max": 360
+    },
+    {
+      "id": "offset",
+      "type": "float",
+      "label": "Offset",
+      "default": 0,
+      "min": -2000,
+      "max": 2000
+    },
+    {
+      "id": "opacity",
+      "type": "float",
+      "label": "Opacity",
+      "default": 50,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "falloff",
+      "type": "float",
+      "label": "Fade Distance",
+      "default": 300,
+      "min": 1,
+      "max": 10000
+    },
+    {
+      "id": "squash",
+      "type": "float",
+      "label": "Vertical Scale",
+      "default": 100,
+      "min": 5,
+      "max": 400
+    },
+    {
+      "id": "blur",
+      "type": "float",
+      "label": "Blur",
+      "default": 0,
+      "min": 0,
+      "max": 128
+    },
+    {
+      "id": "blurGrow",
+      "type": "float",
+      "label": "Blur Growth",
+      "default": 15,
+      "min": 0,
+      "max": 200
+    },
+    {
+      "id": "ripple",
+      "type": "float",
+      "label": "Ripple Amount",
+      "default": 0,
+      "min": 0,
+      "max": 200
+    },
+    {
+      "id": "rippleSize",
+      "type": "float",
+      "label": "Ripple Size",
+      "default": 12,
+      "min": 0.5,
+      "max": 500
+    },
+    {
+      "id": "rippleSpeed",
+      "type": "float",
+      "label": "Ripple Speed",
+      "default": 3,
+      "min": -50,
+      "max": 50
+    },
+    {
+      "id": "tint",
+      "type": "color",
+      "label": "Tint",
+      "default": "#8EA8C8"
+    },
+    {
+      "id": "tintAmt",
+      "type": "float",
+      "label": "Tint Amount",
+      "default": 0,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "reflOnly",
+      "type": "bool",
+      "label": "Reflection Only",
+      "default": false
+    }
+  ],
+  "presets": [
+    {
+      "id": "glossy",
+      "name": "Glossy Floor",
+      "set": {
+        "opacity": 40,
+        "falloff": 220,
+        "blurGrow": 8
+      }
+    },
+    {
+      "id": "mirror",
+      "name": "Mirror",
+      "set": {
+        "opacity": 90,
+        "falloff": 5000,
+        "blurGrow": 0
+      }
+    },
+    {
+      "id": "water",
+      "name": "Water",
+      "set": {
+        "ripple": 6,
+        "rippleSize": 6,
+        "tintAmt": 40,
+        "opacity": 60,
+        "blurGrow": 6
+      }
+    },
+    {
+      "id": "satin",
+      "name": "Satin",
+      "set": {
+        "opacity": 30,
+        "blur": 6,
+        "blurGrow": 35,
+        "falloff": 160
+      }
+    }
+  ],
+  "passes": [
+    {
+      "shader": "pass1.frag",
+      "target": "rp1h"
+    },
+    {
+      "shader": "pass2.frag",
+      "target": "rp1v",
+      "inputs": {
+        "rp1h": "rp1h"
+      }
+    },
+    {
+      "shader": "pass3.frag",
+      "target": "rp2h",
+      "inputs": {
+        "rp1v": "rp1v"
+      }
+    },
+    {
+      "shader": "pass4.frag",
+      "target": "rp2v",
+      "inputs": {
+        "rp2h": "rp2h"
+      }
+    },
+    {
+      "shader": "pass5.frag",
+      "target": "rp3h",
+      "scale": 0.5,
+      "inputs": {
+        "rp2v": "rp2v"
+      }
+    },
+    {
+      "shader": "pass6.frag",
+      "target": "rp3v",
+      "scale": 0.5,
+      "inputs": {
+        "rp3h": "rp3h"
+      }
+    },
+    {
+      "shader": "pass7.frag",
+      "target": "rp4h",
+      "scale": 0.5,
+      "inputs": {
+        "rp3v": "rp3v"
+      }
+    },
+    {
+      "shader": "pass8.frag",
+      "target": "rp4v",
+      "scale": 0.5,
+      "inputs": {
+        "rp4h": "rp4h"
+      }
+    },
+    {
+      "shader": "pass9.frag",
+      "target": "rp5h",
+      "scale": 0.25,
+      "inputs": {
+        "rp4v": "rp4v"
+      }
+    },
+    {
+      "shader": "pass10.frag",
+      "target": "rp5v",
+      "scale": 0.25,
+      "inputs": {
+        "rp5h": "rp5h"
+      }
+    },
+    {
+      "shader": "pass11.frag",
+      "target": "rp6h",
+      "scale": 0.25,
+      "inputs": {
+        "rp5v": "rp5v"
+      }
+    },
+    {
+      "shader": "pass12.frag",
+      "target": "rp6v",
+      "scale": 0.25,
+      "inputs": {
+        "rp6h": "rp6h"
+      }
+    },
+    {
+      "shader": "pass13.frag",
+      "target": "rp7h",
+      "scale": 0.125,
+      "inputs": {
+        "rp6v": "rp6v"
+      }
+    },
+    {
+      "shader": "pass14.frag",
+      "target": "rp7v",
+      "scale": 0.125,
+      "inputs": {
+        "rp7h": "rp7h"
+      }
+    },
+    {
+      "shader": "pass15.frag",
+      "inputs": {
+        "rp1v": "rp1v",
+        "rp2v": "rp2v",
+        "rp3v": "rp3v",
+        "rp4v": "rp4v",
+        "rp5v": "rp5v",
+        "rp6v": "rp6v",
+        "rp7v": "rp7v"
+      }
+    }
+  ]
+}

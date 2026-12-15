@@ -1,0 +1,351 @@
+{
+  "aureaPlugin": 3.1,
+  "id": "community.gxfx.optical-glow",
+  "version": "1.0.0",
+  "author": "aurea-plugins (independent implementation)",
+  "name": {
+    "en": "GX Optical Glow",
+    "pt-BR": "GX Optical Glow"
+  },
+  "description": {
+    "en": "Physically shaped glow: threshold extraction, a 17-pass multi-scale gaussian sum with a long tail and aspect, chromatic radius spread per channel, tint, gradient or original colour, screen or add. Independent counterpart of the Red Giant tool \"Red Giant Optical Glow\" for AUREA, written from scratch. Not affiliated with or endorsed by Maxon or Red Giant.",
+    "pt-BR": "Physically shaped glow: threshold extraction, a 17-pass multi-scale gaussian sum with a long tail and aspect, chromatic radius spread per channel, tint, gradient or original colour, screen or add. Equivalente independente da ferramenta \"Red Giant Optical Glow\" da Red Giant para o AUREA, escrito do zero. Sem vinculo com a Maxon ou a Red Giant."
+  },
+  "category": "GX Light",
+  "kind": "shader",
+  "params": [
+    {
+      "id": "glowSource",
+      "type": "enum",
+      "label": "Glow Source",
+      "options": [
+        "Luminance Threshold",
+        "Whole Image",
+        "Alpha",
+        "Brightest Channel"
+      ],
+      "default": 0
+    },
+    {
+      "id": "threshold",
+      "type": "float",
+      "label": "Threshold",
+      "default": 60,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "softness",
+      "type": "float",
+      "label": "Threshold Softness",
+      "default": 15,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "radius",
+      "type": "float",
+      "label": "Size",
+      "default": 80,
+      "min": 1,
+      "max": 1000
+    },
+    {
+      "id": "intensity",
+      "type": "float",
+      "label": "Intensity",
+      "default": 100,
+      "min": 0,
+      "max": 1000
+    },
+    {
+      "id": "tail",
+      "type": "float",
+      "label": "Long Tail",
+      "default": 50,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "glowAspect",
+      "type": "float",
+      "label": "Aspect",
+      "default": 1,
+      "min": 0.05,
+      "max": 20
+    },
+    {
+      "id": "chroma",
+      "type": "float",
+      "label": "Chromatic Spread",
+      "default": 0,
+      "min": 0,
+      "max": 90
+    },
+    {
+      "id": "colorMode",
+      "type": "enum",
+      "label": "Color",
+      "options": [
+        "Original",
+        "Tint",
+        "Multiply Tint",
+        "Gradient"
+      ],
+      "default": 0
+    },
+    {
+      "id": "tint",
+      "type": "color",
+      "label": "Tint Color",
+      "default": "#FFC48A"
+    },
+    {
+      "id": "glowGrad",
+      "type": "gradient",
+      "label": "Glow Gradient"
+    },
+    {
+      "id": "glowSat",
+      "type": "float",
+      "label": "Glow Saturation",
+      "default": 100,
+      "min": 0,
+      "max": 300
+    },
+    {
+      "id": "compMode",
+      "type": "enum",
+      "label": "Composite",
+      "options": [
+        "Screen",
+        "Add"
+      ],
+      "default": 0
+    },
+    {
+      "id": "glowOnly",
+      "type": "bool",
+      "label": "Glow Only",
+      "default": false
+    }
+  ],
+  "presets": [
+    {
+      "id": "soft",
+      "name": "Soft Bloom",
+      "set": {
+        "threshold": 40,
+        "radius": 120,
+        "intensity": 60
+      }
+    },
+    {
+      "id": "hot",
+      "name": "Hot Highlights",
+      "set": {
+        "threshold": 80,
+        "radius": 40,
+        "intensity": 220,
+        "compMode": 1
+      }
+    },
+    {
+      "id": "neon",
+      "name": "Neon",
+      "set": {
+        "glowSource": 1,
+        "radius": 30,
+        "intensity": 180,
+        "glowSat": 160
+      }
+    },
+    {
+      "id": "anam",
+      "name": "Anamorphic Glow",
+      "set": {
+        "glowAspect": 6,
+        "colorMode": 2,
+        "tint": "#8CB4FF",
+        "radius": 150
+      }
+    },
+    {
+      "id": "prism",
+      "name": "Prism Glow",
+      "set": {
+        "chroma": 45,
+        "radius": 100,
+        "intensity": 140
+      }
+    },
+    {
+      "id": "warm",
+      "name": "Warm Diffusion",
+      "set": {
+        "colorMode": 1,
+        "tint": "#FFB070",
+        "threshold": 30,
+        "radius": 200,
+        "intensity": 70
+      }
+    }
+  ],
+  "passes": [
+    {
+      "shader": "pass1.frag",
+      "target": "oge",
+      "scale": 0.5
+    },
+    {
+      "shader": "pass2.frag",
+      "target": "ogh1",
+      "scale": 0.5,
+      "inputs": {
+        "oge": "oge"
+      }
+    },
+    {
+      "shader": "pass3.frag",
+      "target": "ogv1",
+      "scale": 0.5,
+      "inputs": {
+        "ogh1": "ogh1"
+      }
+    },
+    {
+      "shader": "pass4.frag",
+      "target": "ogh2",
+      "scale": 0.25,
+      "inputs": {
+        "ogv1": "ogv1"
+      }
+    },
+    {
+      "shader": "pass5.frag",
+      "target": "ogv2",
+      "scale": 0.25,
+      "inputs": {
+        "ogh2": "ogh2"
+      }
+    },
+    {
+      "shader": "pass6.frag",
+      "target": "ogh3",
+      "scale": 0.125,
+      "inputs": {
+        "ogv2": "ogv2"
+      }
+    },
+    {
+      "shader": "pass7.frag",
+      "target": "ogv3",
+      "scale": 0.125,
+      "inputs": {
+        "ogh3": "ogh3"
+      }
+    },
+    {
+      "shader": "pass8.frag",
+      "target": "ogh4",
+      "scale": 0.125,
+      "inputs": {
+        "ogv3": "ogv3"
+      }
+    },
+    {
+      "shader": "pass9.frag",
+      "target": "ogv4",
+      "scale": 0.125,
+      "inputs": {
+        "ogh4": "ogh4"
+      }
+    },
+    {
+      "shader": "pass10.frag",
+      "target": "ogh5",
+      "scale": 0.125,
+      "inputs": {
+        "ogv4": "ogv4"
+      }
+    },
+    {
+      "shader": "pass11.frag",
+      "target": "ogv5",
+      "scale": 0.125,
+      "inputs": {
+        "ogh5": "ogh5"
+      }
+    },
+    {
+      "shader": "pass12.frag",
+      "target": "ogh6",
+      "scale": 0.125,
+      "inputs": {
+        "ogv5": "ogv5"
+      }
+    },
+    {
+      "shader": "pass13.frag",
+      "target": "ogv6",
+      "scale": 0.125,
+      "inputs": {
+        "ogh6": "ogh6"
+      }
+    },
+    {
+      "shader": "pass14.frag",
+      "target": "ogh7",
+      "scale": 0.125,
+      "inputs": {
+        "ogv6": "ogv6"
+      }
+    },
+    {
+      "shader": "pass15.frag",
+      "target": "ogv7",
+      "scale": 0.125,
+      "inputs": {
+        "ogh7": "ogh7"
+      }
+    },
+    {
+      "shader": "pass16.frag",
+      "target": "ogh8",
+      "scale": 0.125,
+      "inputs": {
+        "ogv7": "ogv7"
+      }
+    },
+    {
+      "shader": "pass17.frag",
+      "target": "ogv8",
+      "scale": 0.125,
+      "inputs": {
+        "ogh8": "ogh8"
+      }
+    },
+    {
+      "shader": "pass18.frag",
+      "target": "ogc",
+      "scale": 0.5,
+      "inputs": {
+        "oge": "oge",
+        "ogv1": "ogv1",
+        "ogv2": "ogv2",
+        "ogv3": "ogv3",
+        "ogv4": "ogv4",
+        "ogv5": "ogv5",
+        "ogv6": "ogv6",
+        "ogv7": "ogv7",
+        "ogv8": "ogv8"
+      }
+    },
+    {
+      "shader": "pass19.frag",
+      "inputs": {
+        "ogc": "ogc"
+      }
+    }
+  ]
+}

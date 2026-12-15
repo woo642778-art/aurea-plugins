@@ -1,0 +1,759 @@
+{
+  "aureaPlugin": 3.1,
+  "id": "community.gxfx.stroke-3d",
+  "version": "1.0.0",
+  "author": "aurea-plugins (independent implementation)",
+  "name": {
+    "en": "GX 3D Stroke",
+    "pt-BR": "GX 3D Stroke"
+  },
+  "description": {
+    "en": "Procedural paths drawn as 3D strokes: 12 path shapes including eight custom points with smoothing, start / end / offset / loop, taper, bend, 3D rotation and position, a repeater with symmetric doubler, perspective camera with z clip and fade, adjust step beads, internal opacity and transfer modes. Independent counterpart of the Red Giant tool \"Trapcode 3D Stroke\" for AUREA, written from scratch. Not affiliated with or endorsed by Maxon or Red Giant.",
+    "pt-BR": "Procedural paths drawn as 3D strokes: 12 path shapes including eight custom points with smoothing, start / end / offset / loop, taper, bend, 3D rotation and position, a repeater with symmetric doubler, perspective camera with z clip and fade, adjust step beads, internal opacity and transfer modes. Equivalente independente da ferramenta \"Trapcode 3D Stroke\" da Red Giant para o AUREA, escrito do zero. Sem vinculo com a Maxon ou a Red Giant."
+  },
+  "category": "GX Generate",
+  "kind": "shader",
+  "params": [
+    {
+      "id": "pathShape",
+      "type": "enum",
+      "label": "Path",
+      "options": [
+        "Circle",
+        "Ellipse",
+        "Rectangle",
+        "Rounded Rectangle",
+        "Polygon",
+        "Star",
+        "Spiral",
+        "Sine Wave",
+        "Infinity",
+        "Line",
+        "Heart",
+        "Custom Points"
+      ],
+      "default": 0
+    },
+    {
+      "id": "position",
+      "type": "point",
+      "label": "XY Position",
+      "default": [
+        0.5,
+        0.5
+      ]
+    },
+    {
+      "id": "shapeW",
+      "type": "float",
+      "label": "Path Width",
+      "default": 600,
+      "min": 1,
+      "max": 8000
+    },
+    {
+      "id": "shapeH",
+      "type": "float",
+      "label": "Path Height",
+      "default": 400,
+      "min": 1,
+      "max": 8000
+    },
+    {
+      "id": "cornerRadius",
+      "type": "float",
+      "label": "Corner Radius",
+      "default": 60,
+      "min": 0,
+      "max": 2000,
+      "visible_if": {
+        "param": "pathShape",
+        "equals": 3
+      }
+    },
+    {
+      "id": "sides",
+      "type": "float",
+      "label": "Sides / Points",
+      "default": 5,
+      "min": 3,
+      "max": 32
+    },
+    {
+      "id": "innerRatio",
+      "type": "float",
+      "label": "Star Inner Radius",
+      "default": 0.45,
+      "min": 0.01,
+      "max": 1
+    },
+    {
+      "id": "turns",
+      "type": "float",
+      "label": "Spiral Turns",
+      "default": 4,
+      "min": 0.1,
+      "max": 40
+    },
+    {
+      "id": "cycles",
+      "type": "float",
+      "label": "Wave Cycles",
+      "default": 3,
+      "min": 0.1,
+      "max": 40
+    },
+    {
+      "id": "pathPhase",
+      "type": "angle",
+      "label": "Path Phase",
+      "default": 0,
+      "min": -3600,
+      "max": 3600
+    },
+    {
+      "id": "customCount",
+      "type": "int",
+      "label": "Custom Point Count",
+      "default": 4,
+      "min": 2,
+      "max": 8
+    },
+    {
+      "id": "customClosed",
+      "type": "bool",
+      "label": "Custom Closed",
+      "default": false
+    },
+    {
+      "id": "smoothPath",
+      "type": "bool",
+      "label": "Smooth Custom Path",
+      "default": true
+    },
+    {
+      "id": "cp1",
+      "type": "point",
+      "label": "Point 1",
+      "default": [
+        0.3,
+        0.5
+      ],
+      "visible_if": {
+        "param": "pathShape",
+        "equals": 11
+      }
+    },
+    {
+      "id": "cp2",
+      "type": "point",
+      "label": "Point 2",
+      "default": [
+        0.45,
+        0.3
+      ],
+      "visible_if": {
+        "param": "pathShape",
+        "equals": 11
+      }
+    },
+    {
+      "id": "cp3",
+      "type": "point",
+      "label": "Point 3",
+      "default": [
+        0.6,
+        0.7
+      ],
+      "visible_if": {
+        "param": "pathShape",
+        "equals": 11
+      }
+    },
+    {
+      "id": "cp4",
+      "type": "point",
+      "label": "Point 4",
+      "default": [
+        0.75,
+        0.4
+      ],
+      "visible_if": {
+        "param": "pathShape",
+        "equals": 11
+      }
+    },
+    {
+      "id": "cp5",
+      "type": "point",
+      "label": "Point 5",
+      "default": [
+        0.8,
+        0.6
+      ],
+      "visible_if": {
+        "param": "pathShape",
+        "equals": 11
+      }
+    },
+    {
+      "id": "cp6",
+      "type": "point",
+      "label": "Point 6",
+      "default": [
+        0.6,
+        0.85
+      ],
+      "visible_if": {
+        "param": "pathShape",
+        "equals": 11
+      }
+    },
+    {
+      "id": "cp7",
+      "type": "point",
+      "label": "Point 7",
+      "default": [
+        0.4,
+        0.8
+      ],
+      "visible_if": {
+        "param": "pathShape",
+        "equals": 11
+      }
+    },
+    {
+      "id": "cp8",
+      "type": "point",
+      "label": "Point 8",
+      "default": [
+        0.25,
+        0.65
+      ],
+      "visible_if": {
+        "param": "pathShape",
+        "equals": 11
+      }
+    },
+    {
+      "id": "strokeColor",
+      "type": "color",
+      "label": "Color",
+      "default": "#FFFFFF"
+    },
+    {
+      "id": "thickness",
+      "type": "float",
+      "label": "Thickness",
+      "default": 10,
+      "min": 0,
+      "max": 500
+    },
+    {
+      "id": "feather",
+      "type": "float",
+      "label": "Feather",
+      "default": 0,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "startP",
+      "type": "float",
+      "label": "Start",
+      "default": 0,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "endP",
+      "type": "float",
+      "label": "End",
+      "default": 100,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "offsetP",
+      "type": "float",
+      "label": "Offset",
+      "default": 0,
+      "min": -1000,
+      "max": 1000
+    },
+    {
+      "id": "loopOn",
+      "type": "bool",
+      "label": "Loop",
+      "default": false
+    },
+    {
+      "id": "taperOn",
+      "type": "bool",
+      "label": "Taper Enable",
+      "default": false
+    },
+    {
+      "id": "startThick",
+      "type": "float",
+      "label": "Start Thickness",
+      "default": 0,
+      "min": 0,
+      "max": 100,
+      "visible_if": {
+        "param": "taperOn",
+        "equals": true
+      }
+    },
+    {
+      "id": "endThick",
+      "type": "float",
+      "label": "End Thickness",
+      "default": 0,
+      "min": 0,
+      "max": 100,
+      "visible_if": {
+        "param": "taperOn",
+        "equals": true
+      }
+    },
+    {
+      "id": "startShape",
+      "type": "float",
+      "label": "Taper Start Shape",
+      "default": 1,
+      "min": 0.05,
+      "max": 10,
+      "visible_if": {
+        "param": "taperOn",
+        "equals": true
+      }
+    },
+    {
+      "id": "endShape",
+      "type": "float",
+      "label": "Taper End Shape",
+      "default": 1,
+      "min": 0.05,
+      "max": 10,
+      "visible_if": {
+        "param": "taperOn",
+        "equals": true
+      }
+    },
+    {
+      "id": "bend",
+      "type": "float",
+      "label": "Bend",
+      "default": 0,
+      "min": -10,
+      "max": 10
+    },
+    {
+      "id": "bendAxis",
+      "type": "angle",
+      "label": "Bend Axis",
+      "default": 0,
+      "min": -360,
+      "max": 360
+    },
+    {
+      "id": "bendCenter",
+      "type": "bool",
+      "label": "Bend Around Center",
+      "default": false
+    },
+    {
+      "id": "zPos",
+      "type": "float",
+      "label": "Z Position",
+      "default": 0,
+      "min": -10000,
+      "max": 10000
+    },
+    {
+      "id": "rotX",
+      "type": "angle",
+      "label": "X Rotation",
+      "default": 0,
+      "min": -3600,
+      "max": 3600
+    },
+    {
+      "id": "rotY",
+      "type": "angle",
+      "label": "Y Rotation",
+      "default": 0,
+      "min": -3600,
+      "max": 3600
+    },
+    {
+      "id": "rotZ",
+      "type": "angle",
+      "label": "Z Rotation",
+      "default": 0,
+      "min": -3600,
+      "max": 3600
+    },
+    {
+      "id": "rotOrder",
+      "type": "enum",
+      "label": "Order",
+      "options": [
+        "Rotate Translate",
+        "Translate Rotate"
+      ],
+      "default": 0
+    },
+    {
+      "id": "repeaterOn",
+      "type": "bool",
+      "label": "Repeater Enable",
+      "default": false
+    },
+    {
+      "id": "doubler",
+      "type": "bool",
+      "label": "Symmetric Doubler",
+      "default": false,
+      "visible_if": {
+        "param": "repeaterOn",
+        "equals": true
+      }
+    },
+    {
+      "id": "instances",
+      "type": "int",
+      "label": "Instances",
+      "default": 3,
+      "min": 1,
+      "max": 10,
+      "visible_if": {
+        "param": "repeaterOn",
+        "equals": true
+      }
+    },
+    {
+      "id": "repOpacity",
+      "type": "float",
+      "label": "Repeater Opacity",
+      "default": 100,
+      "min": 0,
+      "max": 100,
+      "visible_if": {
+        "param": "repeaterOn",
+        "equals": true
+      }
+    },
+    {
+      "id": "repScale",
+      "type": "float",
+      "label": "Repeater Scale",
+      "default": 100,
+      "min": 1,
+      "max": 300,
+      "visible_if": {
+        "param": "repeaterOn",
+        "equals": true
+      }
+    },
+    {
+      "id": "repDispX",
+      "type": "float",
+      "label": "X Displace",
+      "default": 0,
+      "min": -2000,
+      "max": 2000,
+      "visible_if": {
+        "param": "repeaterOn",
+        "equals": true
+      }
+    },
+    {
+      "id": "repDispY",
+      "type": "float",
+      "label": "Y Displace",
+      "default": 0,
+      "min": -2000,
+      "max": 2000,
+      "visible_if": {
+        "param": "repeaterOn",
+        "equals": true
+      }
+    },
+    {
+      "id": "repDispZ",
+      "type": "float",
+      "label": "Z Displace",
+      "default": 30,
+      "min": -2000,
+      "max": 2000,
+      "visible_if": {
+        "param": "repeaterOn",
+        "equals": true
+      }
+    },
+    {
+      "id": "repRotX",
+      "type": "angle",
+      "label": "X Rotate",
+      "default": 0,
+      "min": -3600,
+      "max": 3600,
+      "visible_if": {
+        "param": "repeaterOn",
+        "equals": true
+      }
+    },
+    {
+      "id": "repRotY",
+      "type": "angle",
+      "label": "Y Rotate",
+      "default": 0,
+      "min": -3600,
+      "max": 3600,
+      "visible_if": {
+        "param": "repeaterOn",
+        "equals": true
+      }
+    },
+    {
+      "id": "repRotZ",
+      "type": "angle",
+      "label": "Z Rotate",
+      "default": 0,
+      "min": -3600,
+      "max": 3600,
+      "visible_if": {
+        "param": "repeaterOn",
+        "equals": true
+      }
+    },
+    {
+      "id": "adjustStep",
+      "type": "float",
+      "label": "Adjust Step",
+      "default": 100,
+      "min": 1,
+      "max": 2000
+    },
+    {
+      "id": "internalOpacity",
+      "type": "float",
+      "label": "Internal Opacity",
+      "default": 100,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "lowSatBoost",
+      "type": "float",
+      "label": "Low Alpha Sat Boost",
+      "default": 0,
+      "min": -100,
+      "max": 100
+    },
+    {
+      "id": "lowHueRot",
+      "type": "float",
+      "label": "Low Alpha Hue Rotation",
+      "default": 0,
+      "min": -180,
+      "max": 180
+    },
+    {
+      "id": "hiAlphaBoost",
+      "type": "float",
+      "label": "Hi Alpha Bright Boost",
+      "default": 0,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "camZoom",
+      "type": "float",
+      "label": "Camera Zoom",
+      "default": 2000,
+      "min": 50,
+      "max": 20000
+    },
+    {
+      "id": "camRotX",
+      "type": "angle",
+      "label": "Camera X Rotation",
+      "default": 0,
+      "min": -3600,
+      "max": 3600
+    },
+    {
+      "id": "camRotY",
+      "type": "angle",
+      "label": "Camera Y Rotation",
+      "default": 0,
+      "min": -3600,
+      "max": 3600
+    },
+    {
+      "id": "camRotZ",
+      "type": "angle",
+      "label": "Camera Z Rotation",
+      "default": 0,
+      "min": -3600,
+      "max": 3600
+    },
+    {
+      "id": "zClipFront",
+      "type": "float",
+      "label": "Z Clip Front",
+      "default": -1900,
+      "min": -10000,
+      "max": 10000
+    },
+    {
+      "id": "zClipBack",
+      "type": "float",
+      "label": "Z Clip Back",
+      "default": 10000,
+      "min": -10000,
+      "max": 100000
+    },
+    {
+      "id": "startFade",
+      "type": "float",
+      "label": "Start Fade",
+      "default": 0,
+      "min": 0,
+      "max": 5000
+    },
+    {
+      "id": "opacity",
+      "type": "float",
+      "label": "Opacity",
+      "default": 100,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "transferMode",
+      "type": "enum",
+      "label": "Transfer Mode",
+      "options": [
+        "None",
+        "Normal",
+        "Add",
+        "Multiply",
+        "Screen",
+        "Overlay",
+        "Soft Light",
+        "Hard Light",
+        "Color Dodge",
+        "Color Burn",
+        "Darken",
+        "Lighten",
+        "Difference",
+        "Exclusion",
+        "Hue",
+        "Saturation",
+        "Color",
+        "Luminosity"
+      ],
+      "default": 1
+    }
+  ],
+  "presets": [
+    {
+      "id": "ring-repeat",
+      "name": "Ring Tunnel",
+      "set": {
+        "repeaterOn": true,
+        "instances": 8,
+        "repDispZ": 250,
+        "repOpacity": 85,
+        "rotX": 30
+      }
+    },
+    {
+      "id": "dotted-circle",
+      "name": "Dotted Circle",
+      "set": {
+        "adjustStep": 400,
+        "thickness": 14
+      }
+    },
+    {
+      "id": "star-draw",
+      "name": "Star Draw-On",
+      "set": {
+        "pathShape": 5,
+        "endP": 60,
+        "taperOn": true
+      }
+    },
+    {
+      "id": "spiral",
+      "name": "Spiral Taper",
+      "set": {
+        "pathShape": 6,
+        "taperOn": true,
+        "startThick": 0,
+        "endThick": 100,
+        "thickness": 20
+      }
+    },
+    {
+      "id": "wave-ribbon",
+      "name": "Wave Ribbons",
+      "set": {
+        "pathShape": 7,
+        "repeaterOn": true,
+        "instances": 6,
+        "repDispY": 30,
+        "repOpacity": 80,
+        "rotY": 35
+      }
+    },
+    {
+      "id": "heart",
+      "name": "Heart",
+      "set": {
+        "pathShape": 10,
+        "strokeColor": "#FF4A6A",
+        "thickness": 16
+      }
+    },
+    {
+      "id": "infinity-orbit",
+      "name": "Infinity Orbit",
+      "set": {
+        "pathShape": 8,
+        "rotX": 60,
+        "taperOn": true
+      }
+    },
+    {
+      "id": "bent-line",
+      "name": "Bent Lines",
+      "set": {
+        "pathShape": 9,
+        "bend": 3,
+        "repeaterOn": true,
+        "doubler": true,
+        "instances": 5,
+        "repDispZ": 60
+      }
+    }
+  ],
+  "passes": [
+    {
+      "shader": "pass1.frag",
+      "target": "sv",
+      "scale": 0.5
+    },
+    {
+      "shader": "pass2.frag",
+      "inputs": {
+        "sv": "sv"
+      }
+    }
+  ]
+}

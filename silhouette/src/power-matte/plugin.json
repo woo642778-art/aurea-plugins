@@ -1,0 +1,215 @@
+{
+  "aureaPlugin": 3.1,
+  "id": "community.hxfx.power-matte",
+  "version": "1.0.0",
+  "author": "aurea-plugins (independent implementation)",
+  "name": {
+    "en": "HX Power Matte",
+    "pt-BR": "HX Power Matte"
+  },
+  "description": {
+    "en": "Sample-driven keyer for any background: foreground and background colour samples define a probability matte in an opponent colour space, refined by an image-guided filter that snaps soft edges to detail, with clipping, choke, blur, gamma, garbage / holdout layers and an overlay view. Independent counterpart of the Boris FX Silhouette node \"Power Matte\" for AUREA, written from scratch. Not affiliated with or endorsed by Boris FX.",
+    "pt-BR": "Sample-driven keyer for any background: foreground and background colour samples define a probability matte in an opponent colour space, refined by an image-guided filter that snaps soft edges to detail, with clipping, choke, blur, gamma, garbage / holdout layers and an overlay view. Equivalente independente do no \"Power Matte\" do Boris FX Silhouette para o AUREA, escrito do zero. Sem vinculo com a Boris FX."
+  },
+  "category": "HX Keying",
+  "kind": "shader",
+  "params": [
+    {
+      "id": "fgCount",
+      "type": "int",
+      "label": "Foreground Samples",
+      "default": 3,
+      "min": 1,
+      "max": 4
+    },
+    {
+      "id": "fg1",
+      "type": "color",
+      "label": "Foreground 1",
+      "default": "#E0B49A"
+    },
+    {
+      "id": "fg2",
+      "type": "color",
+      "label": "Foreground 2",
+      "default": "#F0F0F0"
+    },
+    {
+      "id": "fg3",
+      "type": "color",
+      "label": "Foreground 3",
+      "default": "#303030"
+    },
+    {
+      "id": "fg4",
+      "type": "color",
+      "label": "Foreground 4",
+      "default": "#806040"
+    },
+    {
+      "id": "bgCount",
+      "type": "int",
+      "label": "Background Samples",
+      "default": 2,
+      "min": 1,
+      "max": 4
+    },
+    {
+      "id": "bg1",
+      "type": "color",
+      "label": "Background 1",
+      "default": "#1BB43C"
+    },
+    {
+      "id": "bg2",
+      "type": "color",
+      "label": "Background 2",
+      "default": "#127A2A"
+    },
+    {
+      "id": "bg3",
+      "type": "color",
+      "label": "Background 3",
+      "default": "#3CD860"
+    },
+    {
+      "id": "bg4",
+      "type": "color",
+      "label": "Background 4",
+      "default": "#0A4018"
+    },
+    {
+      "id": "sharpness",
+      "type": "float",
+      "label": "Matte Sharpness",
+      "default": 3,
+      "min": 0.2,
+      "max": 20
+    },
+    {
+      "id": "lumaWeight",
+      "type": "float",
+      "label": "Luma Weight",
+      "default": 40,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "bgClip",
+      "type": "float",
+      "label": "Clip Background",
+      "default": 10,
+      "min": 0,
+      "max": 49
+    },
+    {
+      "id": "fgClip",
+      "type": "float",
+      "label": "Clip Foreground",
+      "default": 10,
+      "min": 0,
+      "max": 49
+    },
+    {
+      "id": "refine",
+      "type": "float",
+      "label": "Edge Refinement Radius",
+      "default": 4,
+      "min": 0,
+      "max": 40
+    },
+    {
+      "id": "edgeSnap",
+      "type": "float",
+      "label": "Edge Snap to Image",
+      "default": 50,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "choke",
+      "type": "float",
+      "label": "Choke",
+      "default": 0,
+      "min": -20,
+      "max": 20
+    },
+    {
+      "id": "matteBlur",
+      "type": "float",
+      "label": "Matte Blur",
+      "default": 0,
+      "min": 0,
+      "max": 40
+    },
+    {
+      "id": "matteGamma",
+      "type": "float",
+      "label": "Matte Gamma",
+      "default": 1,
+      "min": 0.1,
+      "max": 5
+    },
+    {
+      "id": "invert",
+      "type": "bool",
+      "label": "Invert",
+      "default": false
+    },
+    {
+      "id": "garbageLayer",
+      "type": "layerImage",
+      "label": "Garbage Matte"
+    },
+    {
+      "id": "holdoutLayer",
+      "type": "layerImage",
+      "label": "Holdout Matte"
+    },
+    {
+      "id": "view",
+      "type": "enum",
+      "label": "View",
+      "options": [
+        "Foreground",
+        "Matte",
+        "Overlay"
+      ],
+      "default": 0
+    }
+  ],
+  "passes": [
+    {
+      "shader": "pass1.frag",
+      "target": "pmr"
+    },
+    {
+      "shader": "pass2.frag",
+      "target": "pmf",
+      "inputs": {
+        "pmr": "pmr"
+      }
+    },
+    {
+      "shader": "pass3.frag",
+      "target": "pmbh",
+      "inputs": {
+        "pmf": "pmf"
+      }
+    },
+    {
+      "shader": "pass4.frag",
+      "target": "pmbv",
+      "inputs": {
+        "pmbh": "pmbh"
+      }
+    },
+    {
+      "shader": "pass5.frag",
+      "inputs": {
+        "pmf": "pmf",
+        "pmbv": "pmbv"
+      }
+    }
+  ]
+}

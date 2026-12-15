@@ -1,0 +1,144 @@
+{
+  "aureaPlugin": 3.1,
+  "id": "community.rxfx.re-match",
+  "version": "1.0.0",
+  "author": "aurea-plugins (independent implementation)",
+  "name": {
+    "en": "RX RE:Match",
+    "pt-BR": "RX RE:Match"
+  },
+  "description": {
+    "en": "Matches this layer's colour to a reference layer: per-channel mean and standard deviation in Y'CbCr over a selectable analysis area, separate luminance and colour amounts, and an optional local match of regional averages. Independent counterpart of the RE:Vision Effects tool \"RE:Vision RE:Match\" for AUREA, written from scratch. Not affiliated with or endorsed by RE:Vision Effects.",
+    "pt-BR": "Matches this layer's colour to a reference layer: per-channel mean and standard deviation in Y'CbCr over a selectable analysis area, separate luminance and colour amounts, and an optional local match of regional averages. Equivalente independente da ferramenta \"RE:Vision RE:Match\" da RE:Vision Effects para o AUREA, escrito do zero. Sem vinculo com a RE:Vision Effects."
+  },
+  "category": "RX Color",
+  "kind": "shader",
+  "params": [
+    {
+      "id": "refLayer",
+      "type": "layerImage",
+      "label": "Reference Layer"
+    },
+    {
+      "id": "amount",
+      "type": "float",
+      "label": "Amount",
+      "default": 100,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "matchMode",
+      "type": "enum",
+      "label": "Match",
+      "options": [
+        "Average Color",
+        "Average and Contrast"
+      ],
+      "default": 1
+    },
+    {
+      "id": "lumaAmt",
+      "type": "float",
+      "label": "Luminance Match",
+      "default": 100,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "chromaAmt",
+      "type": "float",
+      "label": "Color Match",
+      "default": 100,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "area",
+      "type": "float",
+      "label": "Analysis Area",
+      "default": 100,
+      "min": 10,
+      "max": 100
+    },
+    {
+      "id": "localOn",
+      "type": "bool",
+      "label": "Local Match",
+      "default": false
+    },
+    {
+      "id": "localSize",
+      "type": "float",
+      "label": "Local Region Size",
+      "default": 200,
+      "min": 10,
+      "max": 2000,
+      "visible_if": {
+        "param": "localOn",
+        "equals": true
+      }
+    },
+    {
+      "id": "localAmt",
+      "type": "float",
+      "label": "Local Amount",
+      "default": 50,
+      "min": 0,
+      "max": 100,
+      "visible_if": {
+        "param": "localOn",
+        "equals": true
+      }
+    }
+  ],
+  "passes": [
+    {
+      "shader": "pass1.frag",
+      "target": "mst",
+      "scale": 0.125
+    },
+    {
+      "shader": "pass2.frag",
+      "target": "mrf",
+      "scale": 0.25
+    },
+    {
+      "shader": "pass3.frag",
+      "target": "mlsh",
+      "scale": 0.125
+    },
+    {
+      "shader": "pass4.frag",
+      "target": "mlsv",
+      "scale": 0.125,
+      "inputs": {
+        "mlsh": "mlsh"
+      }
+    },
+    {
+      "shader": "pass5.frag",
+      "target": "mlrh",
+      "scale": 0.125,
+      "inputs": {
+        "mrf": "mrf"
+      }
+    },
+    {
+      "shader": "pass6.frag",
+      "target": "mlrv",
+      "scale": 0.125,
+      "inputs": {
+        "mlrh": "mlrh"
+      }
+    },
+    {
+      "shader": "pass7.frag",
+      "inputs": {
+        "mst": "mst",
+        "mlsv": "mlsv",
+        "mlrv": "mlrv"
+      }
+    }
+  ]
+}

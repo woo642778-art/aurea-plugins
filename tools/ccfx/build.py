@@ -59,6 +59,33 @@ SUITES = {
                    "scratch. Not affiliated with or endorsed by Boris FX."),
         notice_pt=("Equivalente independente do efeito \"{orig}\" do Boris FX Sapphire para o AUREA, escrito do "
                    "zero. Sem vinculo com a Boris FX.")),
+    "redgiant": dict(
+        modules=["gx_mb", "gx_tc", "gx_part", "gx_vfx", "gx_uni"],
+        id_prefix="community.gxfx.", out="redgiant", cat_prefix="GX ", bundle="gx-all.zip",
+        format=3.1, version="1.0.0",
+        author="aurea-plugins (independent implementation)",
+        notice_en=("Independent counterpart of the Red Giant tool \"{orig}\" for AUREA, written from scratch. "
+                   "Not affiliated with or endorsed by Maxon or Red Giant."),
+        notice_pt=("Equivalente independente da ferramenta \"{orig}\" da Red Giant para o AUREA, escrito do zero. "
+                   "Sem vinculo com a Maxon ou a Red Giant.")),
+    "revision": dict(
+        modules=["rx_motion", "rx_tools"],
+        id_prefix="community.rxfx.", out="revision", cat_prefix="RX ", bundle="rx-all.zip",
+        format=3.1, version="1.0.0",
+        author="aurea-plugins (independent implementation)",
+        notice_en=("Independent counterpart of the RE:Vision Effects tool \"{orig}\" for AUREA, written from scratch. "
+                   "Not affiliated with or endorsed by RE:Vision Effects."),
+        notice_pt=("Equivalente independente da ferramenta \"{orig}\" da RE:Vision Effects para o AUREA, escrito do "
+                   "zero. Sem vinculo com a RE:Vision Effects.")),
+    "silhouette": dict(
+        modules=["hx_key", "hx_paint"],
+        id_prefix="community.hxfx.", out="silhouette", cat_prefix="HX ", bundle="hx-all.zip",
+        format=3.1, version="1.0.0",
+        author="aurea-plugins (independent implementation)",
+        notice_en=("Independent counterpart of the Boris FX Silhouette node \"{orig}\" for AUREA, written from "
+                   "scratch. Not affiliated with or endorsed by Boris FX."),
+        notice_pt=("Equivalente independente do no \"{orig}\" do Boris FX Silhouette para o AUREA, escrito do zero. "
+                   "Sem vinculo com a Boris FX.")),
 }
 SUITE = SUITES["cycore"]
 

@@ -1,0 +1,147 @@
+{
+  "aureaPlugin": 3.1,
+  "id": "community.gxfx.point-zoom",
+  "version": "1.0.0",
+  "author": "aurea-plugins (independent implementation)",
+  "name": {
+    "en": "GX Point Zoom",
+    "pt-BR": "GX Point Zoom"
+  },
+  "description": {
+    "en": "Zoom blur toward any point accumulated geometrically over three passes (4096 effective samples), with falloff, threshold for light rays, brightness, tint and composite modes. Independent counterpart of the Red Giant tool \"Red Giant Universe Point Zoom\" for AUREA, written from scratch. Not affiliated with or endorsed by Maxon or Red Giant.",
+    "pt-BR": "Zoom blur toward any point accumulated geometrically over three passes (4096 effective samples), with falloff, threshold for light rays, brightness, tint and composite modes. Equivalente independente da ferramenta \"Red Giant Universe Point Zoom\" da Red Giant para o AUREA, escrito do zero. Sem vinculo com a Maxon ou a Red Giant."
+  },
+  "category": "GX Blur",
+  "kind": "shader",
+  "params": [
+    {
+      "id": "center",
+      "type": "point",
+      "label": "Zoom Point",
+      "default": [
+        0.5,
+        0.5
+      ]
+    },
+    {
+      "id": "zoomLen",
+      "type": "float",
+      "label": "Length",
+      "default": 20,
+      "min": 0,
+      "max": 98.5
+    },
+    {
+      "id": "decay",
+      "type": "float",
+      "label": "Falloff",
+      "default": 0,
+      "min": 0,
+      "max": 8
+    },
+    {
+      "id": "threshold",
+      "type": "float",
+      "label": "Threshold",
+      "default": 0,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "brightness",
+      "type": "float",
+      "label": "Brightness",
+      "default": 100,
+      "min": 0,
+      "max": 800
+    },
+    {
+      "id": "tint",
+      "type": "color",
+      "label": "Tint",
+      "default": "#FFFFFF"
+    },
+    {
+      "id": "compMode",
+      "type": "enum",
+      "label": "Composite",
+      "options": [
+        "Replace (mix)",
+        "Add Over Source",
+        "Zoom Only"
+      ],
+      "default": 0
+    },
+    {
+      "id": "mixAmt",
+      "type": "float",
+      "label": "Mix",
+      "default": 100,
+      "min": 0,
+      "max": 100
+    }
+  ],
+  "presets": [
+    {
+      "id": "speed",
+      "name": "Speed Zoom",
+      "set": {
+        "zoomLen": 50
+      }
+    },
+    {
+      "id": "rays",
+      "name": "Light Rays",
+      "set": {
+        "threshold": 60,
+        "compMode": 1,
+        "brightness": 250,
+        "decay": 1.5
+      }
+    },
+    {
+      "id": "punch",
+      "name": "Punch In",
+      "set": {
+        "zoomLen": 20
+      }
+    }
+  ],
+  "passes": [
+    {
+      "shader": "pass1.frag",
+      "target": "pze",
+      "scale": 0.5
+    },
+    {
+      "shader": "pass2.frag",
+      "target": "pzr0",
+      "scale": 0.5,
+      "inputs": {
+        "pze": "pze"
+      }
+    },
+    {
+      "shader": "pass3.frag",
+      "target": "pzr1",
+      "scale": 0.5,
+      "inputs": {
+        "pzr0": "pzr0"
+      }
+    },
+    {
+      "shader": "pass4.frag",
+      "target": "pzr2",
+      "scale": 0.5,
+      "inputs": {
+        "pzr1": "pzr1"
+      }
+    },
+    {
+      "shader": "pass5.frag",
+      "inputs": {
+        "pzr2": "pzr2"
+      }
+    }
+  ]
+}

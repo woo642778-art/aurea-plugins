@@ -1,0 +1,306 @@
+{
+  "aureaPlugin": 3.1,
+  "id": "community.gxfx.shadow",
+  "version": "1.0.0",
+  "author": "aurea-plugins (independent implementation)",
+  "name": {
+    "en": "GX Shadow",
+    "pt-BR": "GX Shadow"
+  },
+  "description": {
+    "en": "Drop shadow, or a shadow cast on a ground line with direction and length, softness that grows with the distance from the contact point and an exponential fade. Independent counterpart of the Red Giant tool \"Red Giant Shadow\" for AUREA, written from scratch. Not affiliated with or endorsed by Maxon or Red Giant.",
+    "pt-BR": "Drop shadow, or a shadow cast on a ground line with direction and length, softness that grows with the distance from the contact point and an exponential fade. Equivalente independente da ferramenta \"Red Giant Shadow\" da Red Giant para o AUREA, escrito do zero. Sem vinculo com a Maxon ou a Red Giant."
+  },
+  "category": "GX Composite",
+  "kind": "shader",
+  "params": [
+    {
+      "id": "shadowType",
+      "type": "enum",
+      "label": "Shadow Type",
+      "options": [
+        "Drop",
+        "Cast on Ground"
+      ],
+      "default": 0
+    },
+    {
+      "id": "shadowColor",
+      "type": "color",
+      "label": "Color",
+      "default": "#000000"
+    },
+    {
+      "id": "opacity",
+      "type": "float",
+      "label": "Opacity",
+      "default": 60,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "softness",
+      "type": "float",
+      "label": "Softness",
+      "default": 8,
+      "min": 0,
+      "max": 128
+    },
+    {
+      "id": "angle",
+      "type": "angle",
+      "label": "Direction",
+      "default": 135,
+      "min": -360,
+      "max": 360,
+      "visible_if": {
+        "param": "shadowType",
+        "equals": 0
+      }
+    },
+    {
+      "id": "dropDist",
+      "type": "float",
+      "label": "Distance",
+      "default": 20,
+      "min": 0,
+      "max": 4000,
+      "visible_if": {
+        "param": "shadowType",
+        "equals": 0
+      }
+    },
+    {
+      "id": "groundPoint",
+      "type": "point",
+      "label": "Ground Level",
+      "default": [
+        0.5,
+        0.85
+      ],
+      "visible_if": {
+        "param": "shadowType",
+        "equals": 1
+      }
+    },
+    {
+      "id": "castAngle",
+      "type": "angle",
+      "label": "Cast Direction",
+      "default": 30,
+      "min": -180,
+      "max": 180,
+      "visible_if": {
+        "param": "shadowType",
+        "equals": 1
+      }
+    },
+    {
+      "id": "castLength",
+      "type": "float",
+      "label": "Cast Length",
+      "default": 60,
+      "min": 1,
+      "max": 400,
+      "visible_if": {
+        "param": "shadowType",
+        "equals": 1
+      }
+    },
+    {
+      "id": "softGrow",
+      "type": "float",
+      "label": "Softness Growth",
+      "default": 20,
+      "min": 0,
+      "max": 200,
+      "visible_if": {
+        "param": "shadowType",
+        "equals": 1
+      }
+    },
+    {
+      "id": "fade",
+      "type": "float",
+      "label": "Fade Distance",
+      "default": 600,
+      "min": 1,
+      "max": 10000,
+      "visible_if": {
+        "param": "shadowType",
+        "equals": 1
+      }
+    },
+    {
+      "id": "shadowOnly",
+      "type": "bool",
+      "label": "Shadow Only",
+      "default": false
+    }
+  ],
+  "presets": [
+    {
+      "id": "drop",
+      "name": "Soft Drop",
+      "set": {
+        "dropDist": 15,
+        "softness": 12
+      }
+    },
+    {
+      "id": "hard",
+      "name": "Hard Drop",
+      "set": {
+        "dropDist": 8,
+        "softness": 0,
+        "opacity": 80
+      }
+    },
+    {
+      "id": "sun",
+      "name": "Long Sun Shadow",
+      "set": {
+        "shadowType": 1,
+        "castAngle": 60,
+        "castLength": 120
+      }
+    },
+    {
+      "id": "noon",
+      "name": "Short Noon Shadow",
+      "set": {
+        "shadowType": 1,
+        "castAngle": 10,
+        "castLength": 25
+      }
+    },
+    {
+      "id": "front",
+      "name": "Front Light",
+      "set": {
+        "shadowType": 1,
+        "castAngle": 170,
+        "castLength": 70
+      }
+    }
+  ],
+  "passes": [
+    {
+      "shader": "pass1.frag",
+      "target": "sp1h"
+    },
+    {
+      "shader": "pass2.frag",
+      "target": "sp1v",
+      "inputs": {
+        "sp1h": "sp1h"
+      }
+    },
+    {
+      "shader": "pass3.frag",
+      "target": "sp2h",
+      "inputs": {
+        "sp1v": "sp1v"
+      }
+    },
+    {
+      "shader": "pass4.frag",
+      "target": "sp2v",
+      "inputs": {
+        "sp2h": "sp2h"
+      }
+    },
+    {
+      "shader": "pass5.frag",
+      "target": "sp3h",
+      "scale": 0.5,
+      "inputs": {
+        "sp2v": "sp2v"
+      }
+    },
+    {
+      "shader": "pass6.frag",
+      "target": "sp3v",
+      "scale": 0.5,
+      "inputs": {
+        "sp3h": "sp3h"
+      }
+    },
+    {
+      "shader": "pass7.frag",
+      "target": "sp4h",
+      "scale": 0.5,
+      "inputs": {
+        "sp3v": "sp3v"
+      }
+    },
+    {
+      "shader": "pass8.frag",
+      "target": "sp4v",
+      "scale": 0.5,
+      "inputs": {
+        "sp4h": "sp4h"
+      }
+    },
+    {
+      "shader": "pass9.frag",
+      "target": "sp5h",
+      "scale": 0.25,
+      "inputs": {
+        "sp4v": "sp4v"
+      }
+    },
+    {
+      "shader": "pass10.frag",
+      "target": "sp5v",
+      "scale": 0.25,
+      "inputs": {
+        "sp5h": "sp5h"
+      }
+    },
+    {
+      "shader": "pass11.frag",
+      "target": "sp6h",
+      "scale": 0.25,
+      "inputs": {
+        "sp5v": "sp5v"
+      }
+    },
+    {
+      "shader": "pass12.frag",
+      "target": "sp6v",
+      "scale": 0.25,
+      "inputs": {
+        "sp6h": "sp6h"
+      }
+    },
+    {
+      "shader": "pass13.frag",
+      "target": "sp7h",
+      "scale": 0.125,
+      "inputs": {
+        "sp6v": "sp6v"
+      }
+    },
+    {
+      "shader": "pass14.frag",
+      "target": "sp7v",
+      "scale": 0.125,
+      "inputs": {
+        "sp7h": "sp7h"
+      }
+    },
+    {
+      "shader": "pass15.frag",
+      "inputs": {
+        "sp1v": "sp1v",
+        "sp2v": "sp2v",
+        "sp3v": "sp3v",
+        "sp4v": "sp4v",
+        "sp5v": "sp5v",
+        "sp6v": "sp6v",
+        "sp7v": "sp7v"
+      }
+    }
+  ]
+}

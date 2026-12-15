@@ -1,0 +1,121 @@
+{
+  "aureaPlugin": 3.1,
+  "id": "community.hxfx.light-wrap",
+  "version": "1.0.0",
+  "author": "aurea-plugins (independent implementation)",
+  "name": {
+    "en": "HX Light Wrap",
+    "pt-BR": "HX Light Wrap"
+  },
+  "description": {
+    "en": "Wraps the blurred light of a background layer onto the foreground edges (masked by the inverse of the blurred foreground alpha) with width, intensity, spread, saturation and screen / add / normal modes. Independent counterpart of the Boris FX Silhouette node \"Light Wrap\" for AUREA, written from scratch. Not affiliated with or endorsed by Boris FX.",
+    "pt-BR": "Wraps the blurred light of a background layer onto the foreground edges (masked by the inverse of the blurred foreground alpha) with width, intensity, spread, saturation and screen / add / normal modes. Equivalente independente do no \"Light Wrap\" do Boris FX Silhouette para o AUREA, escrito do zero. Sem vinculo com a Boris FX."
+  },
+  "category": "HX Composite",
+  "kind": "shader",
+  "params": [
+    {
+      "id": "bgLayer",
+      "type": "layerImage",
+      "label": "Background Layer"
+    },
+    {
+      "id": "width",
+      "type": "float",
+      "label": "Width",
+      "default": 20,
+      "min": 0.5,
+      "max": 300
+    },
+    {
+      "id": "intensity",
+      "type": "float",
+      "label": "Intensity",
+      "default": 70,
+      "min": 0,
+      "max": 400
+    },
+    {
+      "id": "spread",
+      "type": "float",
+      "label": "Spread",
+      "default": 1,
+      "min": 0.05,
+      "max": 5
+    },
+    {
+      "id": "saturation",
+      "type": "float",
+      "label": "Saturation",
+      "default": 100,
+      "min": 0,
+      "max": 200
+    },
+    {
+      "id": "mode",
+      "type": "enum",
+      "label": "Mode",
+      "options": [
+        "Screen",
+        "Add",
+        "Normal"
+      ],
+      "default": 0
+    },
+    {
+      "id": "compBg",
+      "type": "bool",
+      "label": "Composite Over Background",
+      "default": true
+    },
+    {
+      "id": "wrapOnly",
+      "type": "bool",
+      "label": "Wrap Only",
+      "default": false
+    }
+  ],
+  "passes": [
+    {
+      "shader": "pass1.frag",
+      "target": "lwb",
+      "scale": 0.5
+    },
+    {
+      "shader": "pass2.frag",
+      "target": "lwgh",
+      "scale": 0.5,
+      "inputs": {
+        "lwb": "lwb"
+      }
+    },
+    {
+      "shader": "pass3.frag",
+      "target": "lwgv",
+      "scale": 0.5,
+      "inputs": {
+        "lwgh": "lwgh"
+      }
+    },
+    {
+      "shader": "pass4.frag",
+      "target": "lwah",
+      "scale": 0.5
+    },
+    {
+      "shader": "pass5.frag",
+      "target": "lwav",
+      "scale": 0.5,
+      "inputs": {
+        "lwah": "lwah"
+      }
+    },
+    {
+      "shader": "pass6.frag",
+      "inputs": {
+        "lwgv": "lwgv",
+        "lwav": "lwav"
+      }
+    }
+  ]
+}

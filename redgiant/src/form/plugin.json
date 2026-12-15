@@ -1,0 +1,1052 @@
+{
+  "aureaPlugin": 3.1,
+  "id": "community.gxfx.form",
+  "version": "1.0.0",
+  "author": "aurea-plugins (independent implementation)",
+  "name": {
+    "en": "GX Form",
+    "pt-BR": "GX Form"
+  },
+  "description": {
+    "en": "Particle grids and spheres (up to 4096 particles) shaped by a fractal field (normal, linked or individual XYZ displacement, size and opacity, flow, looping evolution, gamma, add / subtract, min / max), layer maps for colour / alpha, displacement and size, disperse, twist, spherical field, kaleidospace mirror, strings drawn between neighbours, quick maps along an axis, eight particle types with glow, perspective camera, depth of field and fades. Independent counterpart of the Red Giant tool \"Trapcode Form\" for AUREA, written from scratch. Not affiliated with or endorsed by Maxon or Red Giant.",
+    "pt-BR": "Particle grids and spheres (up to 4096 particles) shaped by a fractal field (normal, linked or individual XYZ displacement, size and opacity, flow, looping evolution, gamma, add / subtract, min / max), layer maps for colour / alpha, displacement and size, disperse, twist, spherical field, kaleidospace mirror, strings drawn between neighbours, quick maps along an axis, eight particle types with glow, perspective camera, depth of field and fades. Equivalente independente da ferramenta \"Trapcode Form\" da Red Giant para o AUREA, escrito do zero. Sem vinculo com a Maxon ou a Red Giant."
+  },
+  "category": "GX Particles",
+  "kind": "shader",
+  "params": [
+    {
+      "id": "baseForm",
+      "type": "enum",
+      "label": "Base Form",
+      "options": [
+        "Box - Grid",
+        "Box - Strings",
+        "Sphere - Layered",
+        "Sphere - Strings",
+        "Sphere - Even"
+      ],
+      "default": 0
+    },
+    {
+      "id": "sizeX",
+      "type": "float",
+      "label": "Size X",
+      "default": 900,
+      "min": 0,
+      "max": 20000
+    },
+    {
+      "id": "sizeY",
+      "type": "float",
+      "label": "Size Y",
+      "default": 900,
+      "min": 0,
+      "max": 20000
+    },
+    {
+      "id": "sizeZ",
+      "type": "float",
+      "label": "Size Z",
+      "default": 400,
+      "min": 0,
+      "max": 20000
+    },
+    {
+      "id": "partX",
+      "type": "int",
+      "label": "Particles in X",
+      "default": 48,
+      "min": 1,
+      "max": 4096
+    },
+    {
+      "id": "partY",
+      "type": "int",
+      "label": "Particles in Y",
+      "default": 48,
+      "min": 1,
+      "max": 4096
+    },
+    {
+      "id": "partZ",
+      "type": "int",
+      "label": "Particles in Z",
+      "default": 1,
+      "min": 1,
+      "max": 64
+    },
+    {
+      "id": "sphereInner",
+      "type": "float",
+      "label": "Sphere Inner Radius",
+      "default": 30,
+      "min": 0,
+      "max": 100,
+      "visible_if": {
+        "param": "baseForm",
+        "equals": 2
+      }
+    },
+    {
+      "id": "formCenter",
+      "type": "point",
+      "label": "Center XY",
+      "default": [
+        0.5,
+        0.5
+      ]
+    },
+    {
+      "id": "formZ",
+      "type": "float",
+      "label": "Center Z",
+      "default": 0,
+      "min": -20000,
+      "max": 20000
+    },
+    {
+      "id": "formRotX",
+      "type": "angle",
+      "label": "X Rotation",
+      "default": 0,
+      "min": -3600,
+      "max": 3600
+    },
+    {
+      "id": "formRotY",
+      "type": "angle",
+      "label": "Y Rotation",
+      "default": 0,
+      "min": -3600,
+      "max": 3600
+    },
+    {
+      "id": "formRotZ",
+      "type": "angle",
+      "label": "Z Rotation",
+      "default": 0,
+      "min": -3600,
+      "max": 3600
+    },
+    {
+      "id": "stringWidth",
+      "type": "float",
+      "label": "String Width",
+      "default": 60,
+      "min": 1,
+      "max": 400
+    },
+    {
+      "id": "stringDots",
+      "type": "bool",
+      "label": "Show Particles on Strings",
+      "default": false
+    },
+    {
+      "id": "mapOver",
+      "type": "enum",
+      "label": "Map Over",
+      "options": [
+        "XY",
+        "XZ",
+        "YZ"
+      ],
+      "default": 0
+    },
+    {
+      "id": "colorMap",
+      "type": "layerImage",
+      "label": "Color and Alpha Map"
+    },
+    {
+      "id": "colorMapFn",
+      "type": "enum",
+      "label": "Color and Alpha Functionality",
+      "options": [
+        "Off",
+        "RGB to RGB",
+        "RGBA to RGBA",
+        "A to A",
+        "Lightness to A"
+      ],
+      "default": 0
+    },
+    {
+      "id": "dispMap",
+      "type": "layerImage",
+      "label": "Displacement Map"
+    },
+    {
+      "id": "dispMapFn",
+      "type": "enum",
+      "label": "Displacement Functionality",
+      "options": [
+        "Off",
+        "Lightness to Z",
+        "RGB to XYZ"
+      ],
+      "default": 0
+    },
+    {
+      "id": "dispMapStrength",
+      "type": "float",
+      "label": "Map Displacement Strength",
+      "default": 100,
+      "min": -5000,
+      "max": 5000
+    },
+    {
+      "id": "sizeMap",
+      "type": "layerImage",
+      "label": "Size Map"
+    },
+    {
+      "id": "sizeMapOn",
+      "type": "bool",
+      "label": "Lightness Scales Size",
+      "default": false
+    },
+    {
+      "id": "disperse",
+      "type": "float",
+      "label": "Disperse",
+      "default": 0,
+      "min": 0,
+      "max": 5000
+    },
+    {
+      "id": "disperseSeed",
+      "type": "int",
+      "label": "Disperse Seed",
+      "default": 1,
+      "min": 0,
+      "max": 9999
+    },
+    {
+      "id": "twist",
+      "type": "float",
+      "label": "Twist",
+      "default": 0,
+      "min": -20,
+      "max": 20
+    },
+    {
+      "id": "affectSize",
+      "type": "float",
+      "label": "Fractal Affect Size",
+      "default": 0,
+      "min": -500,
+      "max": 500
+    },
+    {
+      "id": "affectOpacity",
+      "type": "float",
+      "label": "Fractal Affect Opacity",
+      "default": 0,
+      "min": -500,
+      "max": 500
+    },
+    {
+      "id": "displaceMode",
+      "type": "enum",
+      "label": "Displacement Mode",
+      "options": [
+        "Normal",
+        "XYZ Linked",
+        "XYZ Individual"
+      ],
+      "default": 0
+    },
+    {
+      "id": "displace",
+      "type": "float",
+      "label": "Displace",
+      "default": 0,
+      "min": -5000,
+      "max": 5000
+    },
+    {
+      "id": "yDisplace",
+      "type": "float",
+      "label": "Y Displace",
+      "default": 0,
+      "min": -5000,
+      "max": 5000,
+      "visible_if": {
+        "param": "displaceMode",
+        "equals": 2
+      }
+    },
+    {
+      "id": "zDisplace",
+      "type": "float",
+      "label": "Z Displace",
+      "default": 0,
+      "min": -5000,
+      "max": 5000,
+      "visible_if": {
+        "param": "displaceMode",
+        "equals": 2
+      }
+    },
+    {
+      "id": "flowX",
+      "type": "float",
+      "label": "Flow X",
+      "default": 0,
+      "min": -5000,
+      "max": 5000
+    },
+    {
+      "id": "flowY",
+      "type": "float",
+      "label": "Flow Y",
+      "default": 0,
+      "min": -5000,
+      "max": 5000
+    },
+    {
+      "id": "flowZ",
+      "type": "float",
+      "label": "Flow Z",
+      "default": 0,
+      "min": -5000,
+      "max": 5000
+    },
+    {
+      "id": "flowEvo",
+      "type": "float",
+      "label": "Flow Evolution",
+      "default": 25,
+      "min": -1000,
+      "max": 1000
+    },
+    {
+      "id": "offsetEvo",
+      "type": "float",
+      "label": "Offset Evolution",
+      "default": 0,
+      "min": -10000,
+      "max": 10000
+    },
+    {
+      "id": "flowLoop",
+      "type": "bool",
+      "label": "Flow Loop",
+      "default": false
+    },
+    {
+      "id": "loopTime",
+      "type": "float",
+      "label": "Loop Time [sec]",
+      "default": 5,
+      "min": 0.1,
+      "max": 120,
+      "visible_if": {
+        "param": "flowLoop",
+        "equals": true
+      }
+    },
+    {
+      "id": "fractalSum",
+      "type": "enum",
+      "label": "Fractal Sum",
+      "options": [
+        "Noise",
+        "abs(Noise)"
+      ],
+      "default": 0
+    },
+    {
+      "id": "fGamma",
+      "type": "float",
+      "label": "Gamma",
+      "default": 1,
+      "min": 0.1,
+      "max": 10
+    },
+    {
+      "id": "addSub",
+      "type": "float",
+      "label": "Add/Subtract",
+      "default": 0,
+      "min": -100,
+      "max": 100
+    },
+    {
+      "id": "minV",
+      "type": "float",
+      "label": "Min",
+      "default": -1,
+      "min": -1,
+      "max": 1
+    },
+    {
+      "id": "maxV",
+      "type": "float",
+      "label": "Max",
+      "default": 1,
+      "min": -1,
+      "max": 1
+    },
+    {
+      "id": "fScale",
+      "type": "float",
+      "label": "F Scale",
+      "default": 10,
+      "min": 0.1,
+      "max": 200
+    },
+    {
+      "id": "complexity",
+      "type": "int",
+      "label": "Complexity",
+      "default": 3,
+      "min": 1,
+      "max": 8
+    },
+    {
+      "id": "octMult",
+      "type": "float",
+      "label": "Octave Multiplier",
+      "default": 0.5,
+      "min": 0,
+      "max": 1
+    },
+    {
+      "id": "octScale",
+      "type": "float",
+      "label": "Octave Scale",
+      "default": 1.5,
+      "min": 1,
+      "max": 4
+    },
+    {
+      "id": "sphOn",
+      "type": "bool",
+      "label": "Spherical Field",
+      "default": false
+    },
+    {
+      "id": "sphStrength",
+      "type": "float",
+      "label": "Field Strength",
+      "default": 100,
+      "min": 0,
+      "max": 100,
+      "visible_if": {
+        "param": "sphOn",
+        "equals": true
+      }
+    },
+    {
+      "id": "sphPos",
+      "type": "point",
+      "label": "Field Position",
+      "default": [
+        0.5,
+        0.5
+      ],
+      "visible_if": {
+        "param": "sphOn",
+        "equals": true
+      }
+    },
+    {
+      "id": "sphZ",
+      "type": "float",
+      "label": "Field Z",
+      "default": 0,
+      "min": -10000,
+      "max": 10000,
+      "visible_if": {
+        "param": "sphOn",
+        "equals": true
+      }
+    },
+    {
+      "id": "sphRadius",
+      "type": "float",
+      "label": "Field Radius",
+      "default": 200,
+      "min": 0,
+      "max": 10000,
+      "visible_if": {
+        "param": "sphOn",
+        "equals": true
+      }
+    },
+    {
+      "id": "sphFeather",
+      "type": "float",
+      "label": "Field Feather",
+      "default": 50,
+      "min": 0,
+      "max": 100,
+      "visible_if": {
+        "param": "sphOn",
+        "equals": true
+      }
+    },
+    {
+      "id": "kaleido",
+      "type": "enum",
+      "label": "Kaleidospace Mirror",
+      "options": [
+        "Off",
+        "Horizontal",
+        "Vertical",
+        "Horizontal and Vertical"
+      ],
+      "default": 0
+    },
+    {
+      "id": "kaleidoCenter",
+      "type": "point",
+      "label": "Kaleidospace Center",
+      "default": [
+        0.5,
+        0.5
+      ],
+      "visible_if": {
+        "param": "kaleido",
+        "equals": 1
+      }
+    },
+    {
+      "id": "ptype",
+      "type": "enum",
+      "label": "Particle Type",
+      "options": [
+        "Sphere",
+        "Glow Sphere",
+        "Star",
+        "Cloudlet",
+        "Streaklet",
+        "Sprite",
+        "Sprite Colorize",
+        "Square"
+      ],
+      "default": 0
+    },
+    {
+      "id": "sphereFeather",
+      "type": "float",
+      "label": "Sphere Feather",
+      "default": 50,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "spriteLayer",
+      "type": "layerImage",
+      "label": "Sprite Layer"
+    },
+    {
+      "id": "streakCount",
+      "type": "int",
+      "label": "Number of Streaks",
+      "default": 7,
+      "min": 1,
+      "max": 8,
+      "visible_if": {
+        "param": "ptype",
+        "equals": 4
+      }
+    },
+    {
+      "id": "streakSize",
+      "type": "float",
+      "label": "Streak Size",
+      "default": 15,
+      "min": 1,
+      "max": 100,
+      "visible_if": {
+        "param": "ptype",
+        "equals": 4
+      }
+    },
+    {
+      "id": "streakSeed",
+      "type": "int",
+      "label": "Streaklet Random Seed",
+      "default": 1,
+      "min": 0,
+      "max": 9999,
+      "visible_if": {
+        "param": "ptype",
+        "equals": 4
+      }
+    },
+    {
+      "id": "glowOn",
+      "type": "bool",
+      "label": "Glow",
+      "default": false
+    },
+    {
+      "id": "glowSize",
+      "type": "float",
+      "label": "Glow Size",
+      "default": 300,
+      "min": 100,
+      "max": 1000,
+      "visible_if": {
+        "param": "glowOn",
+        "equals": true
+      }
+    },
+    {
+      "id": "glowOpacity",
+      "type": "float",
+      "label": "Glow Opacity",
+      "default": 25,
+      "min": 0,
+      "max": 100,
+      "visible_if": {
+        "param": "glowOn",
+        "equals": true
+      }
+    },
+    {
+      "id": "glowFeather",
+      "type": "float",
+      "label": "Glow Feather",
+      "default": 100,
+      "min": 0,
+      "max": 100,
+      "visible_if": {
+        "param": "glowOn",
+        "equals": true
+      }
+    },
+    {
+      "id": "glowMode",
+      "type": "enum",
+      "label": "Glow Transfer Mode",
+      "options": [
+        "Normal",
+        "Add",
+        "Screen"
+      ],
+      "default": 1,
+      "visible_if": {
+        "param": "glowOn",
+        "equals": true
+      }
+    },
+    {
+      "id": "transferMode",
+      "type": "enum",
+      "label": "Particle Transfer Mode",
+      "options": [
+        "Normal",
+        "Add",
+        "Screen",
+        "Lighten"
+      ],
+      "default": 0
+    },
+    {
+      "id": "size",
+      "type": "float",
+      "label": "Size",
+      "default": 4,
+      "min": 0,
+      "max": 4000
+    },
+    {
+      "id": "sizeRandom",
+      "type": "float",
+      "label": "Size Random",
+      "default": 0,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "opacity_p",
+      "type": "float",
+      "label": "Opacity",
+      "default": 100,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "opacityRandom",
+      "type": "float",
+      "label": "Opacity Random",
+      "default": 0,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "color",
+      "type": "color",
+      "label": "Color",
+      "default": "#FFFFFF"
+    },
+    {
+      "id": "colorRandom",
+      "type": "float",
+      "label": "Color Random",
+      "default": 0,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "rotZ",
+      "type": "angle",
+      "label": "Rotation",
+      "default": 0,
+      "min": -3600,
+      "max": 3600
+    },
+    {
+      "id": "randomRot",
+      "type": "float",
+      "label": "Random Rotation",
+      "default": 0,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "seed",
+      "type": "int",
+      "label": "Random Seed",
+      "default": 1,
+      "min": 0,
+      "max": 1000000
+    },
+    {
+      "id": "opacityMapAxis",
+      "type": "enum",
+      "label": "Quick Map: Opacity Over",
+      "options": [
+        "Off",
+        "X",
+        "Y",
+        "Z",
+        "Radial"
+      ],
+      "default": 0
+    },
+    {
+      "id": "opacityMap",
+      "type": "curve",
+      "label": "Opacity Map"
+    },
+    {
+      "id": "colorMapAxis",
+      "type": "enum",
+      "label": "Quick Map: Color Over",
+      "options": [
+        "Off",
+        "X",
+        "Y",
+        "Z",
+        "Radial",
+        "Random"
+      ],
+      "default": 0
+    },
+    {
+      "id": "colorMapGrad",
+      "type": "gradient",
+      "label": "Color Map"
+    },
+    {
+      "id": "worldRotX",
+      "type": "angle",
+      "label": "World X Rotation",
+      "default": 0,
+      "min": -3600,
+      "max": 3600
+    },
+    {
+      "id": "worldRotY",
+      "type": "angle",
+      "label": "World Y Rotation",
+      "default": 0,
+      "min": -3600,
+      "max": 3600
+    },
+    {
+      "id": "worldRotZ",
+      "type": "angle",
+      "label": "World Z Rotation",
+      "default": 0,
+      "min": -3600,
+      "max": 3600
+    },
+    {
+      "id": "worldOffX",
+      "type": "float",
+      "label": "World X Offset",
+      "default": 0,
+      "min": -20000,
+      "max": 20000
+    },
+    {
+      "id": "worldOffY",
+      "type": "float",
+      "label": "World Y Offset",
+      "default": 0,
+      "min": -20000,
+      "max": 20000
+    },
+    {
+      "id": "worldOffZ",
+      "type": "float",
+      "label": "World Z Offset",
+      "default": 0,
+      "min": -20000,
+      "max": 20000
+    },
+    {
+      "id": "camZoom",
+      "type": "float",
+      "label": "Camera Zoom",
+      "default": 2666.7,
+      "min": 50,
+      "max": 20000
+    },
+    {
+      "id": "dofOn",
+      "type": "bool",
+      "label": "Depth of Field",
+      "default": false
+    },
+    {
+      "id": "focusDist",
+      "type": "float",
+      "label": "Focus Distance",
+      "default": 2666.7,
+      "min": 1,
+      "max": 50000,
+      "visible_if": {
+        "param": "dofOn",
+        "equals": true
+      }
+    },
+    {
+      "id": "aperture",
+      "type": "float",
+      "label": "Aperture",
+      "default": 25,
+      "min": 0,
+      "max": 500,
+      "visible_if": {
+        "param": "dofOn",
+        "equals": true
+      }
+    },
+    {
+      "id": "nearVanish",
+      "type": "float",
+      "label": "Near Vanish",
+      "default": 10,
+      "min": 1,
+      "max": 10000
+    },
+    {
+      "id": "nearFade",
+      "type": "float",
+      "label": "Near Start Fade",
+      "default": 200,
+      "min": 1,
+      "max": 10000
+    },
+    {
+      "id": "farFade",
+      "type": "float",
+      "label": "Far Start Fade",
+      "default": 10000,
+      "min": 1,
+      "max": 100000
+    },
+    {
+      "id": "farVanish",
+      "type": "float",
+      "label": "Far Vanish",
+      "default": 15000,
+      "min": 1,
+      "max": 100000
+    },
+    {
+      "id": "opacity",
+      "type": "float",
+      "label": "Master Opacity",
+      "default": 100,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "composite",
+      "type": "enum",
+      "label": "Composite",
+      "options": [
+        "Over Original",
+        "Particles Only",
+        "Under Original",
+        "Add to Original"
+      ],
+      "default": 0
+    }
+  ],
+  "presets": [
+    {
+      "id": "terrain",
+      "name": "Fractal Terrain",
+      "set": {
+        "formRotX": 70,
+        "sizeX": 2400,
+        "sizeY": 2400,
+        "partX": 64,
+        "partY": 64,
+        "displace": 260,
+        "fScale": 6,
+        "size": 5,
+        "colorMapAxis": 4,
+        "formZ": 400
+      }
+    },
+    {
+      "id": "wave",
+      "name": "String Waves",
+      "set": {
+        "baseForm": 1,
+        "partX": 120,
+        "partY": 30,
+        "sizeY": 700,
+        "displace": 180,
+        "displaceMode": 1,
+        "flowX": 120,
+        "formRotX": 55,
+        "stringWidth": 40,
+        "transferMode": 1
+      }
+    },
+    {
+      "id": "planet",
+      "name": "Particle Planet",
+      "set": {
+        "baseForm": 4,
+        "partX": 64,
+        "partY": 64,
+        "sizeX": 800,
+        "sizeY": 800,
+        "sizeZ": 800,
+        "size": 4,
+        "ptype": 1,
+        "transferMode": 1,
+        "formRotY": 25,
+        "displace": 80,
+        "displaceMode": 1
+      }
+    },
+    {
+      "id": "globe",
+      "name": "Wire Globe",
+      "set": {
+        "baseForm": 3,
+        "partX": 64,
+        "partY": 24,
+        "sizeX": 900,
+        "sizeY": 900,
+        "sizeZ": 900,
+        "stringWidth": 30,
+        "formRotX": 20,
+        "formRotY": 30
+      }
+    },
+    {
+      "id": "cloud",
+      "name": "Soft Cloud Volume",
+      "set": {
+        "partX": 24,
+        "partY": 16,
+        "partZ": 10,
+        "sizeZ": 900,
+        "ptype": 3,
+        "size": 70,
+        "opacity_p": 25,
+        "displace": 200,
+        "displaceMode": 1,
+        "affectOpacity": 120,
+        "disperse": 40
+      }
+    },
+    {
+      "id": "dna",
+      "name": "Twisted Ribbon",
+      "set": {
+        "baseForm": 1,
+        "partX": 160,
+        "partY": 6,
+        "sizeY": 260,
+        "twist": 2,
+        "stringWidth": 50,
+        "formRotY": 30,
+        "colorMapAxis": 1
+      }
+    },
+    {
+      "id": "kaleid",
+      "name": "Kaleido Grid",
+      "set": {
+        "kaleido": 3,
+        "displace": 220,
+        "displaceMode": 2,
+        "yDisplace": 220,
+        "zDisplace": 0,
+        "ptype": 2,
+        "size": 9,
+        "transferMode": 1
+      }
+    },
+    {
+      "id": "dots",
+      "name": "Halftone Dot Field",
+      "set": {
+        "partX": 64,
+        "partY": 36,
+        "sizeX": 1920,
+        "sizeY": 1080,
+        "size": 22,
+        "sphereFeather": 5,
+        "affectSize": 90,
+        "fScale": 4
+      }
+    }
+  ],
+  "passes": [
+    {
+      "shader": "pass1.frag",
+      "target": "pp"
+    },
+    {
+      "shader": "pass2.frag",
+      "target": "tm0",
+      "scale": 0.125,
+      "inputs": {
+        "pp": "pp"
+      }
+    },
+    {
+      "shader": "pass3.frag",
+      "target": "tm1",
+      "scale": 0.125,
+      "inputs": {
+        "pp": "pp"
+      }
+    },
+    {
+      "shader": "pass4.frag",
+      "inputs": {
+        "pp": "pp",
+        "tm0": "tm0",
+        "tm1": "tm1"
+      }
+    }
+  ]
+}

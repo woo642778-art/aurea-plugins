@@ -1,0 +1,236 @@
+{
+  "aureaPlugin": 3.1,
+  "id": "community.rxfx.smoothkit",
+  "version": "1.0.0",
+  "author": "aurea-plugins (independent implementation)",
+  "name": {
+    "en": "RX SmoothKit",
+    "pt-BR": "RX SmoothKit"
+  },
+  "description": {
+    "en": "Gaussian (8-level pyramid, any size), directional, radial and spin blurs whose amount can vary per pixel from a blur map layer, with sample count and gaussian weighting. Independent counterpart of the RE:Vision Effects tool \"RE:Vision SmoothKit\" for AUREA, written from scratch. Not affiliated with or endorsed by RE:Vision Effects.",
+    "pt-BR": "Gaussian (8-level pyramid, any size), directional, radial and spin blurs whose amount can vary per pixel from a blur map layer, with sample count and gaussian weighting. Equivalente independente da ferramenta \"RE:Vision SmoothKit\" da RE:Vision Effects para o AUREA, escrito do zero. Sem vinculo com a RE:Vision Effects."
+  },
+  "category": "RX Blur",
+  "kind": "shader",
+  "params": [
+    {
+      "id": "mode",
+      "type": "enum",
+      "label": "Blur Type",
+      "options": [
+        "Gaussian",
+        "Directional",
+        "Radial (Zoom)",
+        "Spin"
+      ],
+      "default": 0
+    },
+    {
+      "id": "amount",
+      "type": "float",
+      "label": "Blur Amount",
+      "default": 20,
+      "min": 0,
+      "max": 1000
+    },
+    {
+      "id": "angle",
+      "type": "angle",
+      "label": "Direction",
+      "default": 0,
+      "min": -360,
+      "max": 360
+    },
+    {
+      "id": "center",
+      "type": "point",
+      "label": "Center",
+      "default": [
+        0.5,
+        0.5
+      ]
+    },
+    {
+      "id": "samples",
+      "type": "int",
+      "label": "Samples",
+      "default": 32,
+      "min": 4,
+      "max": 64
+    },
+    {
+      "id": "gaussian",
+      "type": "float",
+      "label": "Gaussian Weighting",
+      "default": 50,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "mapLayer",
+      "type": "layerImage",
+      "label": "Blur Map Layer"
+    },
+    {
+      "id": "mapChannel",
+      "type": "enum",
+      "label": "Map Channel",
+      "options": [
+        "Luminance",
+        "Alpha"
+      ],
+      "default": 0
+    },
+    {
+      "id": "mapInvert",
+      "type": "bool",
+      "label": "Invert Map",
+      "default": false
+    },
+    {
+      "id": "mapMin",
+      "type": "float",
+      "label": "Minimum Blur (map black)",
+      "default": 0,
+      "min": 0,
+      "max": 100
+    }
+  ],
+  "passes": [
+    {
+      "shader": "pass1.frag",
+      "target": "sk1h"
+    },
+    {
+      "shader": "pass2.frag",
+      "target": "sk1v",
+      "inputs": {
+        "sk1h": "sk1h"
+      }
+    },
+    {
+      "shader": "pass3.frag",
+      "target": "sk2h",
+      "inputs": {
+        "sk1v": "sk1v"
+      }
+    },
+    {
+      "shader": "pass4.frag",
+      "target": "sk2v",
+      "inputs": {
+        "sk2h": "sk2h"
+      }
+    },
+    {
+      "shader": "pass5.frag",
+      "target": "sk3h",
+      "scale": 0.5,
+      "inputs": {
+        "sk2v": "sk2v"
+      }
+    },
+    {
+      "shader": "pass6.frag",
+      "target": "sk3v",
+      "scale": 0.5,
+      "inputs": {
+        "sk3h": "sk3h"
+      }
+    },
+    {
+      "shader": "pass7.frag",
+      "target": "sk4h",
+      "scale": 0.5,
+      "inputs": {
+        "sk3v": "sk3v"
+      }
+    },
+    {
+      "shader": "pass8.frag",
+      "target": "sk4v",
+      "scale": 0.5,
+      "inputs": {
+        "sk4h": "sk4h"
+      }
+    },
+    {
+      "shader": "pass9.frag",
+      "target": "sk5h",
+      "scale": 0.25,
+      "inputs": {
+        "sk4v": "sk4v"
+      }
+    },
+    {
+      "shader": "pass10.frag",
+      "target": "sk5v",
+      "scale": 0.25,
+      "inputs": {
+        "sk5h": "sk5h"
+      }
+    },
+    {
+      "shader": "pass11.frag",
+      "target": "sk6h",
+      "scale": 0.25,
+      "inputs": {
+        "sk5v": "sk5v"
+      }
+    },
+    {
+      "shader": "pass12.frag",
+      "target": "sk6v",
+      "scale": 0.25,
+      "inputs": {
+        "sk6h": "sk6h"
+      }
+    },
+    {
+      "shader": "pass13.frag",
+      "target": "sk7h",
+      "scale": 0.125,
+      "inputs": {
+        "sk6v": "sk6v"
+      }
+    },
+    {
+      "shader": "pass14.frag",
+      "target": "sk7v",
+      "scale": 0.125,
+      "inputs": {
+        "sk7h": "sk7h"
+      }
+    },
+    {
+      "shader": "pass15.frag",
+      "target": "sk8h",
+      "scale": 0.125,
+      "inputs": {
+        "sk7v": "sk7v"
+      }
+    },
+    {
+      "shader": "pass16.frag",
+      "target": "sk8v",
+      "scale": 0.125,
+      "inputs": {
+        "sk8h": "sk8h"
+      }
+    },
+    {
+      "shader": "pass17.frag",
+      "inputs": {
+        "sk1v": "sk1v",
+        "sk2v": "sk2v",
+        "sk3v": "sk3v",
+        "sk4v": "sk4v",
+        "sk5v": "sk5v",
+        "sk6v": "sk6v",
+        "sk7v": "sk7v",
+        "sk8v": "sk8v"
+      }
+    }
+  ]
+}

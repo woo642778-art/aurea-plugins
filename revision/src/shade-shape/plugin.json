@@ -1,0 +1,286 @@
+{
+  "aureaPlugin": 3.1,
+  "id": "community.rxfx.shade-shape",
+  "version": "1.0.0",
+  "author": "aurea-plugins (independent implementation)",
+  "name": {
+    "en": "RX Shade/Shape",
+    "pt-BR": "RX Shade/Shape"
+  },
+  "description": {
+    "en": "Inflates the layer's alpha into a lit 3D surface: height from a gaussian-pyramid distance profile (round, bevel, plateau, ridge), Blinn-Phong lighting with direction, elevation, ambient, diffuse and specular, surface colour and a sphere-mapped reflection layer. Independent counterpart of the RE:Vision Effects tool \"RE:Vision Shade/Shape\" for AUREA, written from scratch. Not affiliated with or endorsed by RE:Vision Effects.",
+    "pt-BR": "Inflates the layer's alpha into a lit 3D surface: height from a gaussian-pyramid distance profile (round, bevel, plateau, ridge), Blinn-Phong lighting with direction, elevation, ambient, diffuse and specular, surface colour and a sphere-mapped reflection layer. Equivalente independente da ferramenta \"RE:Vision Shade/Shape\" da RE:Vision Effects para o AUREA, escrito do zero. Sem vinculo com a RE:Vision Effects."
+  },
+  "category": "RX Stylize",
+  "kind": "shader",
+  "params": [
+    {
+      "id": "bevel",
+      "type": "float",
+      "label": "Bevel Width",
+      "default": 24,
+      "min": 1,
+      "max": 256
+    },
+    {
+      "id": "height",
+      "type": "float",
+      "label": "Height",
+      "default": 100,
+      "min": 0,
+      "max": 1000
+    },
+    {
+      "id": "profile",
+      "type": "enum",
+      "label": "Profile",
+      "options": [
+        "Round",
+        "Linear Bevel",
+        "Plateau",
+        "Ridge"
+      ],
+      "default": 0
+    },
+    {
+      "id": "lightAngle",
+      "type": "angle",
+      "label": "Light Direction",
+      "default": -135,
+      "min": -360,
+      "max": 360
+    },
+    {
+      "id": "elevation",
+      "type": "float",
+      "label": "Light Elevation",
+      "default": 40,
+      "min": 1,
+      "max": 90
+    },
+    {
+      "id": "lightColor",
+      "type": "color",
+      "label": "Light Color",
+      "default": "#FFFFFF"
+    },
+    {
+      "id": "ambient",
+      "type": "float",
+      "label": "Ambient",
+      "default": 30,
+      "min": 0,
+      "max": 200
+    },
+    {
+      "id": "diffuse",
+      "type": "float",
+      "label": "Diffuse",
+      "default": 90,
+      "min": 0,
+      "max": 300
+    },
+    {
+      "id": "specular",
+      "type": "float",
+      "label": "Specular",
+      "default": 60,
+      "min": 0,
+      "max": 500
+    },
+    {
+      "id": "shininess",
+      "type": "float",
+      "label": "Shininess",
+      "default": 24,
+      "min": 1,
+      "max": 256
+    },
+    {
+      "id": "surface",
+      "type": "enum",
+      "label": "Surface Color",
+      "options": [
+        "From Layer",
+        "Solid Color"
+      ],
+      "default": 0
+    },
+    {
+      "id": "surfColor",
+      "type": "color",
+      "label": "Solid Color",
+      "default": "#C8A050"
+    },
+    {
+      "id": "envLayer",
+      "type": "layerImage",
+      "label": "Reflection Map"
+    },
+    {
+      "id": "reflection",
+      "type": "float",
+      "label": "Reflection",
+      "default": 0,
+      "min": 0,
+      "max": 100
+    }
+  ],
+  "presets": [
+    {
+      "id": "gold",
+      "name": "Gold Emboss",
+      "set": {
+        "surface": 1,
+        "surfColor": "#D4A848",
+        "specular": 140,
+        "shininess": 60
+      }
+    },
+    {
+      "id": "pillow",
+      "name": "Pillow",
+      "set": {
+        "bevel": 60,
+        "profile": 0,
+        "specular": 20
+      }
+    },
+    {
+      "id": "chisel",
+      "name": "Chisel",
+      "set": {
+        "profile": 1,
+        "bevel": 12,
+        "specular": 90
+      }
+    },
+    {
+      "id": "ridge",
+      "name": "Ridge",
+      "set": {
+        "profile": 3,
+        "bevel": 30
+      }
+    }
+  ],
+  "passes": [
+    {
+      "shader": "pass1.frag",
+      "target": "ss1h"
+    },
+    {
+      "shader": "pass2.frag",
+      "target": "ss1v",
+      "inputs": {
+        "ss1h": "ss1h"
+      }
+    },
+    {
+      "shader": "pass3.frag",
+      "target": "ss2h",
+      "inputs": {
+        "ss1v": "ss1v"
+      }
+    },
+    {
+      "shader": "pass4.frag",
+      "target": "ss2v",
+      "inputs": {
+        "ss2h": "ss2h"
+      }
+    },
+    {
+      "shader": "pass5.frag",
+      "target": "ss3h",
+      "scale": 0.5,
+      "inputs": {
+        "ss2v": "ss2v"
+      }
+    },
+    {
+      "shader": "pass6.frag",
+      "target": "ss3v",
+      "scale": 0.5,
+      "inputs": {
+        "ss3h": "ss3h"
+      }
+    },
+    {
+      "shader": "pass7.frag",
+      "target": "ss4h",
+      "scale": 0.5,
+      "inputs": {
+        "ss3v": "ss3v"
+      }
+    },
+    {
+      "shader": "pass8.frag",
+      "target": "ss4v",
+      "scale": 0.5,
+      "inputs": {
+        "ss4h": "ss4h"
+      }
+    },
+    {
+      "shader": "pass9.frag",
+      "target": "ss5h",
+      "scale": 0.25,
+      "inputs": {
+        "ss4v": "ss4v"
+      }
+    },
+    {
+      "shader": "pass10.frag",
+      "target": "ss5v",
+      "scale": 0.25,
+      "inputs": {
+        "ss5h": "ss5h"
+      }
+    },
+    {
+      "shader": "pass11.frag",
+      "target": "ss6h",
+      "scale": 0.25,
+      "inputs": {
+        "ss5v": "ss5v"
+      }
+    },
+    {
+      "shader": "pass12.frag",
+      "target": "ss6v",
+      "scale": 0.25,
+      "inputs": {
+        "ss6h": "ss6h"
+      }
+    },
+    {
+      "shader": "pass13.frag",
+      "target": "ss7h",
+      "scale": 0.125,
+      "inputs": {
+        "ss6v": "ss6v"
+      }
+    },
+    {
+      "shader": "pass14.frag",
+      "target": "ss7v",
+      "scale": 0.125,
+      "inputs": {
+        "ss7h": "ss7h"
+      }
+    },
+    {
+      "shader": "pass15.frag",
+      "inputs": {
+        "ss1v": "ss1v",
+        "ss2v": "ss2v",
+        "ss3v": "ss3v",
+        "ss4v": "ss4v",
+        "ss5v": "ss5v",
+        "ss6v": "ss6v",
+        "ss7v": "ss7v"
+      }
+    }
+  ]
+}
