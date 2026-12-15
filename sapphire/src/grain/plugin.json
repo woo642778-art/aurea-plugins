@@ -1,106 +1,144 @@
 {
-  "aureaPlugin": 3,
+  "aureaPlugin": 3.1,
   "id": "community.sxfx.grain",
-  "version": "2.0.0",
+  "version": "3.0.0",
   "author": "aurea-plugins (independent implementation)",
   "name": {
     "en": "SX Grain",
     "pt-BR": "SX Grain"
   },
   "description": {
-    "en": "Film grain from real 1024 px grain plates (three partially correlated dye layers plus a coarse clumping plate), repositioned every frame, sized in layer px, with colour grain, per-channel strength, softness, clumping and a midtone response that keeps blacks and whites clean. Independent counterpart of the Boris FX Sapphire effect \"S_Grain\" for AUREA, written from scratch. Not affiliated with or endorsed by Boris FX.",
-    "pt-BR": "Film grain from real 1024 px grain plates (three partially correlated dye layers plus a coarse clumping plate), repositioned every frame, sized in layer px, with colour grain, per-channel strength, softness, clumping and a midtone response that keeps blacks and whites clean. Equivalente independente do efeito \"S_Grain\" do Boris FX Sapphire para o AUREA, escrito do zero. Sem vinculo com a Boris FX."
+    "en": "Grain from real 1024 px grain plates: colour grain with an overall frequency, per-channel frequency ratios and colour scale, plus a separate black-and-white grain layer, new pattern every frame, mask input. Independent counterpart of the Boris FX Sapphire effect \"S_Grain\" for AUREA, written from scratch. Not affiliated with or endorsed by Boris FX.",
+    "pt-BR": "Grain from real 1024 px grain plates: colour grain with an overall frequency, per-channel frequency ratios and colour scale, plus a separate black-and-white grain layer, new pattern every frame, mask input. Equivalente independente do efeito \"S_Grain\" do Boris FX Sapphire para o AUREA, escrito do zero. Sem vinculo com a Boris FX."
   },
   "category": "SX Stylize",
   "kind": "shader",
   "params": [
     {
-      "id": "grainAmount",
+      "id": "colorScale",
+      "type": "color",
+      "label": "Color Scale",
+      "default": "#FFFFFF"
+    },
+    {
+      "id": "colorAmp",
       "type": "float",
-      "label": "Grain Amount",
-      "default": 40,
+      "label": "Color Amplitude",
+      "default": 0.1,
       "min": 0,
-      "max": 300
+      "max": 2
     },
     {
-      "id": "grainSize",
+      "id": "colorFreq",
       "type": "float",
-      "label": "Grain Size",
-      "default": 1.0,
-      "min": 0.3,
-      "max": 8
-    },
-    {
-      "id": "softness",
-      "type": "float",
-      "label": "Softness",
-      "default": 0.2,
-      "min": 0,
-      "max": 1
-    },
-    {
-      "id": "clumping",
-      "type": "float",
-      "label": "Clumping",
-      "default": 0.25,
-      "min": 0,
-      "max": 1
-    },
-    {
-      "id": "colorGrain",
-      "type": "float",
-      "label": "Color Grain",
-      "default": 35,
-      "min": 0,
-      "max": 100
-    },
-    {
-      "id": "redAmount",
-      "type": "float",
-      "label": "Red Strength",
+      "label": "Color Frequency",
       "default": 100,
-      "min": 0,
-      "max": 200
+      "min": 0.1,
+      "max": 1000
     },
     {
-      "id": "greenAmount",
+      "id": "redFreq",
       "type": "float",
-      "label": "Green Strength",
-      "default": 100,
-      "min": 0,
-      "max": 200
-    },
-    {
-      "id": "blueAmount",
-      "type": "float",
-      "label": "Blue Strength",
-      "default": 125,
-      "min": 0,
-      "max": 200
-    },
-    {
-      "id": "midtoneBias",
-      "type": "float",
-      "label": "Midtone Response",
-      "default": 60,
-      "min": 0,
-      "max": 100
-    },
-    {
-      "id": "animationSpeed",
-      "type": "float",
-      "label": "Speed",
+      "label": "Red Freq",
       "default": 1,
-      "min": 0,
-      "max": 4
+      "min": 0.01,
+      "max": 10
     },
     {
-      "id": "randomSeed",
+      "id": "greenFreq",
       "type": "float",
-      "label": "Seed",
+      "label": "Green Freq",
+      "default": 1,
+      "min": 0.01,
+      "max": 10
+    },
+    {
+      "id": "blueFreq",
+      "type": "float",
+      "label": "Blue Freq",
+      "default": 1,
+      "min": 0.01,
+      "max": 10
+    },
+    {
+      "id": "bwAmp",
+      "type": "float",
+      "label": "Bw Amplitude",
       "default": 0,
       "min": 0,
+      "max": 2
+    },
+    {
+      "id": "bwFreq",
+      "type": "float",
+      "label": "Bw Frequency",
+      "default": 100,
+      "min": 0.1,
       "max": 1000
+    },
+    {
+      "id": "seed",
+      "type": "float",
+      "label": "Seed",
+      "default": 0.123,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "maskLayer",
+      "type": "layerImage",
+      "label": "Mask"
+    },
+    {
+      "id": "maskUse",
+      "type": "enum",
+      "label": "Mask Use",
+      "options": [
+        "Luma",
+        "Alpha"
+      ],
+      "default": 0
+    },
+    {
+      "id": "maskBlur",
+      "type": "float",
+      "label": "Blur Mask",
+      "default": 0.05,
+      "min": 0,
+      "max": 2
+    },
+    {
+      "id": "maskInvert",
+      "type": "bool",
+      "label": "Invert Mask",
+      "default": false
+    }
+  ],
+  "presets": [
+    {
+      "id": "fine",
+      "name": "Fine Colour",
+      "set": {
+        "colorAmp": 0.06,
+        "colorFreq": 180
+      }
+    },
+    {
+      "id": "coarse",
+      "name": "Coarse 16mm",
+      "set": {
+        "colorAmp": 0.16,
+        "colorFreq": 45,
+        "blueFreq": 0.8
+      }
+    },
+    {
+      "id": "bw",
+      "name": "B&W Grain",
+      "set": {
+        "colorAmp": 0,
+        "bwAmp": 0.15
+      }
     }
   ],
   "passes": [

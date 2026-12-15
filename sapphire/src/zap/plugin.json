@@ -1,110 +1,515 @@
 {
-  "aureaPlugin": 3,
+  "aureaPlugin": 3.1,
   "id": "community.sxfx.zap",
-  "version": "2.0.0",
+  "version": "3.0.0",
   "author": "aurea-plugins (independent implementation)",
   "name": {
     "en": "SX Zap",
     "pt-BR": "SX Zap"
   },
   "description": {
-    "en": "Animated electric bolt between two points: 96-segment fractal path that evolves continuously in time, up to 8 tapered branches, box-filtered anti-aliased core, physically falling-off glow, flicker. Independent counterpart of the Boris FX Sapphire effect \"S_Zap\" for AUREA, written from scratch. Not affiliated with or endorsed by Boris FX.",
-    "pt-BR": "Animated electric bolt between two points: 96-segment fractal path that evolves continuously in time, up to 8 tapered branches, box-filtered anti-aliased core, physically falling-off glow, flicker. Equivalente independente do efeito \"S_Zap\" do Boris FX Sapphire para o AUREA, escrito do zero. Sem vinculo com a Boris FX."
+    "en": "Electric bolt along a Catmull-Rom spline through Start, up to four enabled control points and End: multi-octave wrinkle and curve displacement that evolves in time, up to 12 branches with their own wiggle, tapered ends, width variation, box-filtered core, per-channel glow width, start offset / length for draw-on, 3D swivel / tilt with depth glow fade and Z view, matte and atmosphere. Independent counterpart of the Boris FX Sapphire effect \"S_Zap\" for AUREA, written from scratch. Not affiliated with or endorsed by Boris FX.",
+    "pt-BR": "Electric bolt along a Catmull-Rom spline through Start, up to four enabled control points and End: multi-octave wrinkle and curve displacement that evolves in time, up to 12 branches with their own wiggle, tapered ends, width variation, box-filtered core, per-channel glow width, start offset / length for draw-on, 3D swivel / tilt with depth glow fade and Z view, matte and atmosphere. Equivalente independente do efeito \"S_Zap\" do Boris FX Sapphire para o AUREA, escrito do zero. Sem vinculo com a Boris FX."
   },
   "category": "SX Lighting",
   "kind": "shader",
   "params": [
     {
-      "id": "startPoint",
+      "id": "zapMode",
+      "type": "enum",
+      "label": "Mode",
+      "options": [
+        "2D",
+        "3D"
+      ],
+      "default": 0
+    },
+    {
+      "id": "startPt",
       "type": "point",
       "label": "Start",
       "default": [
-        0.15,
-        0.2
+        0.0,
+        -0.096
       ]
     },
     {
-      "id": "endPoint",
+      "id": "cp1On",
+      "type": "bool",
+      "label": "Point 1 Enable",
+      "default": false
+    },
+    {
+      "id": "cp1",
+      "type": "point",
+      "label": "Control Point 1",
+      "default": [
+        0.17,
+        0.1
+      ],
+      "visible_if": {
+        "param": "cp1On",
+        "equals": true
+      }
+    },
+    {
+      "id": "cp2On",
+      "type": "bool",
+      "label": "Point 2 Enable",
+      "default": false
+    },
+    {
+      "id": "cp2",
+      "type": "point",
+      "label": "Control Point 2",
+      "default": [
+        0.6,
+        0.25
+      ],
+      "visible_if": {
+        "param": "cp2On",
+        "equals": true
+      }
+    },
+    {
+      "id": "cp3On",
+      "type": "bool",
+      "label": "Point 3 Enable",
+      "default": true
+    },
+    {
+      "id": "cp3",
+      "type": "point",
+      "label": "Control Point 3",
+      "default": [
+        0.9,
+        0.5
+      ],
+      "visible_if": {
+        "param": "cp3On",
+        "equals": true
+      }
+    },
+    {
+      "id": "cp4On",
+      "type": "bool",
+      "label": "Point 4 Enable",
+      "default": false
+    },
+    {
+      "id": "cp4",
+      "type": "point",
+      "label": "Control Point 4",
+      "default": [
+        0.95,
+        0.83
+      ],
+      "visible_if": {
+        "param": "cp4On",
+        "equals": true
+      }
+    },
+    {
+      "id": "endPt",
       "type": "point",
       "label": "End",
       "default": [
-        0.85,
-        0.8
+        1.0,
+        1.096
       ]
     },
     {
-      "id": "wiggle",
+      "id": "varyEndpoint",
       "type": "float",
-      "label": "Wiggle",
-      "default": 45,
+      "label": "Vary Endpoint",
+      "default": 0,
+      "min": 0,
+      "max": 4
+    },
+    {
+      "id": "boltWidth",
+      "type": "float",
+      "label": "Bolt Width",
+      "default": 0.07,
+      "min": 0,
+      "max": 2
+    },
+    {
+      "id": "varyWidth",
+      "type": "float",
+      "label": "Vary Width",
+      "default": 0,
+      "min": 0,
+      "max": 1
+    },
+    {
+      "id": "endPointiness",
+      "type": "float",
+      "label": "End Pointiness",
+      "default": 0.1,
+      "min": 0,
+      "max": 1
+    },
+    {
+      "id": "wiggleStart",
+      "type": "float",
+      "label": "Wiggle Start",
+      "default": 0,
+      "min": 0,
+      "max": 1000
+    },
+    {
+      "id": "wiggleSpeed",
+      "type": "float",
+      "label": "Wiggle Speed",
+      "default": 1,
+      "min": 0,
+      "max": 20
+    },
+    {
+      "id": "randSeed",
+      "type": "float",
+      "label": "Rand Seed",
+      "default": 0.123,
       "min": 0,
       "max": 100
     },
     {
-      "id": "branching",
+      "id": "wrinkleAmp",
       "type": "float",
-      "label": "Branches",
-      "default": 50,
-      "min": 0,
-      "max": 100
-    },
-    {
-      "id": "coreWidth",
-      "type": "float",
-      "label": "Core Width",
-      "default": 2.0,
-      "min": 0,
-      "max": 30
-    },
-    {
-      "id": "glowWidth",
-      "type": "float",
-      "label": "Glow Width",
-      "default": 12,
-      "min": 0.5,
-      "max": 200
-    },
-    {
-      "id": "coreColor",
-      "type": "color",
-      "label": "Core Color",
-      "default": "#FFFFFF"
-    },
-    {
-      "id": "glowColor",
-      "type": "color",
-      "label": "Glow Color",
-      "default": "#8A5CFF"
-    },
-    {
-      "id": "intensity",
-      "type": "float",
-      "label": "Brightness",
-      "default": 100,
-      "min": 0,
-      "max": 400
-    },
-    {
-      "id": "speed",
-      "type": "float",
-      "label": "Speed",
+      "label": "Wrinkle Amp",
       "default": 1,
       "min": 0,
       "max": 10
     },
     {
-      "id": "randomSeed",
-      "type": "int",
-      "label": "Seed",
-      "default": 0,
+      "id": "curveAmp",
+      "type": "float",
+      "label": "Curve Amp",
+      "default": 0.5,
       "min": 0,
-      "max": 999
+      "max": 10
     },
     {
-      "id": "lightningOnly",
+      "id": "branchiness",
+      "type": "float",
+      "label": "Branchiness",
+      "default": 1,
+      "min": 0,
+      "max": 20
+    },
+    {
+      "id": "branchAngle",
+      "type": "float",
+      "label": "Branch Angle",
+      "default": 65,
+      "min": 0,
+      "max": 180
+    },
+    {
+      "id": "branchLength",
+      "type": "float",
+      "label": "Branch Length",
+      "default": 0.5,
+      "min": 0,
+      "max": 3
+    },
+    {
+      "id": "glowBright",
+      "type": "float",
+      "label": "Glow Bright",
+      "default": 2,
+      "min": 0,
+      "max": 20
+    },
+    {
+      "id": "glowColor",
+      "type": "color",
+      "label": "Glow Color",
+      "default": "#8080FF"
+    },
+    {
+      "id": "glowWidth",
+      "type": "float",
+      "label": "Glow Width",
+      "default": 0.224,
+      "min": 0,
+      "max": 4
+    },
+    {
+      "id": "glowWidthR",
+      "type": "float",
+      "label": "Glow Width Red",
+      "default": 0.5,
+      "min": 0,
+      "max": 10
+    },
+    {
+      "id": "glowWidthG",
+      "type": "float",
+      "label": "Glow Width Grn",
+      "default": 1,
+      "min": 0,
+      "max": 10
+    },
+    {
+      "id": "glowWidthB",
+      "type": "float",
+      "label": "Glow Width Blue",
+      "default": 1.5,
+      "min": 0,
+      "max": 10
+    },
+    {
+      "id": "affectAlpha",
+      "type": "float",
+      "label": "Affect Alpha",
+      "default": 1,
+      "min": 0,
+      "max": 4
+    },
+    {
+      "id": "zapBright",
+      "type": "float",
+      "label": "Zap Bright",
+      "default": 1,
+      "min": 0,
+      "max": 20
+    },
+    {
+      "id": "zapColor",
+      "type": "color",
+      "label": "Zap Color",
+      "default": "#FFFFFF"
+    },
+    {
+      "id": "startOffset",
+      "type": "float",
+      "label": "Start Offset",
+      "default": 0,
+      "min": 0,
+      "max": 1
+    },
+    {
+      "id": "zLength",
+      "type": "float",
+      "label": "Length",
+      "default": 1,
+      "min": 0,
+      "max": 1
+    },
+    {
+      "id": "bgBright",
+      "type": "float",
+      "label": "Bg Brightness",
+      "default": 1,
+      "min": 0,
+      "max": 4
+    },
+    {
+      "id": "combine",
+      "type": "enum",
+      "label": "Combine",
+      "options": [
+        "Screen",
+        "Add",
+        "Zap Only"
+      ],
+      "default": 0
+    },
+    {
+      "id": "atmoAmp",
+      "type": "float",
+      "label": "Atmosphere Amp",
+      "default": 0,
+      "min": 0,
+      "max": 4
+    },
+    {
+      "id": "atmoFreq",
+      "type": "float",
+      "label": "Atmosphere Freq",
+      "default": 2,
+      "min": 0.1,
+      "max": 20
+    },
+    {
+      "id": "atmoDetail",
+      "type": "float",
+      "label": "Atmosphere Detail",
+      "default": 0.7,
+      "min": 0,
+      "max": 1
+    },
+    {
+      "id": "atmoSeed",
+      "type": "float",
+      "label": "Atmosphere Seed",
+      "default": 0.123,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "atmoSpeed",
+      "type": "float",
+      "label": "Atmosphere Speed",
+      "default": 1,
+      "min": -20,
+      "max": 20
+    },
+    {
+      "id": "opacityMode",
+      "type": "enum",
+      "label": "Opacity",
+      "options": [
+        "All Opaque",
+        "Normal",
+        "As Premult"
+      ],
+      "default": 1
+    },
+    {
+      "id": "show",
+      "type": "enum",
+      "label": "Show",
+      "options": [
+        "Result",
+        "ZBuffer"
+      ],
+      "default": 0,
+      "visible_if": {
+        "param": "zapMode",
+        "equals": 1
+      }
+    },
+    {
+      "id": "swivel",
+      "type": "float",
+      "label": "Swivel Zap",
+      "default": -45,
+      "min": -360,
+      "max": 360,
+      "visible_if": {
+        "param": "zapMode",
+        "equals": 1
+      }
+    },
+    {
+      "id": "tilt",
+      "type": "float",
+      "label": "Tilt Zap",
+      "default": -15,
+      "min": -360,
+      "max": 360,
+      "visible_if": {
+        "param": "zapMode",
+        "equals": 1
+      }
+    },
+    {
+      "id": "cameraZoom",
+      "type": "float",
+      "label": "Camera Zoom",
+      "default": 0,
+      "min": -5,
+      "max": 1,
+      "visible_if": {
+        "param": "zapMode",
+        "equals": 1
+      }
+    },
+    {
+      "id": "glowFade",
+      "type": "float",
+      "label": "Glow Fade",
+      "default": 0.2,
+      "min": 0,
+      "max": 4,
+      "visible_if": {
+        "param": "zapMode",
+        "equals": 1
+      }
+    },
+    {
+      "id": "maskLayer",
+      "type": "layerImage",
+      "label": "Matte"
+    },
+    {
+      "id": "maskUse",
+      "type": "enum",
+      "label": "Matte Use",
+      "options": [
+        "Luma",
+        "Alpha"
+      ],
+      "default": 0
+    },
+    {
+      "id": "maskBlur",
+      "type": "float",
+      "label": "Blur Matte",
+      "default": 0.05,
+      "min": 0,
+      "max": 2
+    },
+    {
+      "id": "maskInvert",
       "type": "bool",
-      "label": "Zap Only",
+      "label": "Invert Matte",
       "default": false
+    }
+  ],
+  "presets": [
+    {
+      "id": "storm",
+      "name": "Storm Bolt",
+      "set": {
+        "branchiness": 8,
+        "wrinkleAmp": 1.4,
+        "glowBright": 3
+      }
+    },
+    {
+      "id": "arc",
+      "name": "Electric Arc",
+      "set": {
+        "startPt": [
+          0.2,
+          0.5
+        ],
+        "endPt": [
+          0.8,
+          0.5
+        ],
+        "cp3On": false,
+        "wiggleSpeed": 4,
+        "branchiness": 0,
+        "curveAmp": 0.2
+      }
+    },
+    {
+      "id": "magic",
+      "name": "Magic Beam",
+      "set": {
+        "glowColor": "#FF5CF0",
+        "zapColor": "#FFE6FF",
+        "wrinkleAmp": 0.4
+      }
+    },
+    {
+      "id": "draw-on",
+      "name": "Draw On",
+      "set": {
+        "zLength": 0.5
+      }
+    },
+    {
+      "id": "swivel",
+      "name": "3D Swivel",
+      "set": {
+        "zapMode": 1
+      }
     }
   ],
   "passes": [

@@ -1,19 +1,29 @@
 {
-  "aureaPlugin": 3,
+  "aureaPlugin": 3.1,
   "id": "community.sxfx.kaleido",
-  "version": "2.0.0",
+  "version": "3.0.0",
   "author": "aurea-plugins (independent implementation)",
   "name": {
-    "en": "SX Kaleido",
-    "pt-BR": "SX Kaleido"
+    "en": "SX Kaleido Polar",
+    "pt-BR": "SX Kaleido Polar"
   },
   "description": {
-    "en": "Kaleidoscope: mirrored wedge segments around a center (seamless mirror folds), rotation and spin, segment rotation, zoom and source offset, transparent, reflected or wrapped edges; resampled with sharp bicubic or anisotropic filtering. Independent counterpart of the Boris FX Sapphire effect \"S_Kaleido\" for AUREA, written from scratch. Not affiliated with or endorsed by Boris FX.",
-    "pt-BR": "Kaleidoscope: mirrored wedge segments around a center (seamless mirror folds), rotation and spin, segment rotation, zoom and source offset, transparent, reflected or wrapped edges; resampled with sharp bicubic or anisotropic filtering. Equivalente independente do efeito \"S_Kaleido\" do Boris FX Sapphire para o AUREA, escrito do zero. Sem vinculo com a Boris FX."
+    "en": "Polar kaleidoscope: the image is folded into mirrored angular segments around a centre, with angle repeats (fractional values allowed), z distance (zoom), rotation, X/Y stretch, inside shift, a blend amount, bicubic filtering and pre- or post-effect masking. Independent counterpart of the Boris FX Sapphire effect \"S_KaleidoPolar\" for AUREA, written from scratch. Not affiliated with or endorsed by Boris FX.",
+    "pt-BR": "Polar kaleidoscope: the image is folded into mirrored angular segments around a centre, with angle repeats (fractional values allowed), z distance (zoom), rotation, X/Y stretch, inside shift, a blend amount, bicubic filtering and pre- or post-effect masking. Equivalente independente do efeito \"S_KaleidoPolar\" do Boris FX Sapphire para o AUREA, escrito do zero. Sem vinculo com a Boris FX."
   },
   "category": "SX Stylize",
   "kind": "shader",
   "params": [
+    {
+      "id": "applyMask",
+      "type": "enum",
+      "label": "Apply Mask",
+      "options": [
+        "Post-effect",
+        "Pre-effect"
+      ],
+      "default": 0
+    },
     {
       "id": "center",
       "type": "point",
@@ -24,64 +34,123 @@
       ]
     },
     {
-      "id": "segments",
+      "id": "zDist",
       "type": "float",
-      "label": "Segments",
-      "default": 6,
-      "min": 1,
-      "max": 64
-    },
-    {
-      "id": "rotate",
-      "type": "angle",
-      "label": "Rotate",
-      "default": 0,
-      "min": -360,
-      "max": 360
-    },
-    {
-      "id": "spin",
-      "type": "float",
-      "label": "Spin (deg/s)",
-      "default": 0,
-      "min": -360,
-      "max": 360
-    },
-    {
-      "id": "segRotate",
-      "type": "angle",
-      "label": "Segment Rotate",
-      "default": 0,
-      "min": -360,
-      "max": 360
-    },
-    {
-      "id": "zoom",
-      "type": "float",
-      "label": "Zoom",
+      "label": "Z Dist",
       "default": 1,
-      "min": 0.05,
+      "min": 0.001,
       "max": 20
     },
     {
-      "id": "offset",
+      "id": "kRotate",
+      "type": "angle",
+      "label": "Rotate",
+      "default": 0,
+      "min": -3600,
+      "max": 3600
+    },
+    {
+      "id": "stretch",
       "type": "point",
-      "label": "Source Offset",
+      "label": "Stretch",
       "default": [
-        0.5,
-        0.5
+        1,
+        1
       ]
     },
     {
-      "id": "edgeMode",
+      "id": "insideShiftY",
+      "type": "float",
+      "label": "Inside Shift Y",
+      "default": 0,
+      "min": -10,
+      "max": 10
+    },
+    {
+      "id": "angleRepeats",
+      "type": "float",
+      "label": "Angle Repeats",
+      "default": 6,
+      "min": 0.01,
+      "max": 64
+    },
+    {
+      "id": "kAmount",
+      "type": "float",
+      "label": "Kaleido Amount",
+      "default": 1,
+      "min": 0,
+      "max": 1
+    },
+    {
+      "id": "filterOn",
+      "type": "bool",
+      "label": "Filter",
+      "default": true
+    },
+    {
+      "id": "opacityMode",
       "type": "enum",
-      "label": "Edges",
+      "label": "Opacity",
       "options": [
-        "Transparent",
-        "Reflect",
-        "Wrap"
+        "All Opaque",
+        "Normal",
+        "As Premult"
       ],
       "default": 1
+    },
+    {
+      "id": "maskLayer",
+      "type": "layerImage",
+      "label": "Mask"
+    },
+    {
+      "id": "maskUse",
+      "type": "enum",
+      "label": "Mask Use",
+      "options": [
+        "Luma",
+        "Alpha"
+      ],
+      "default": 0
+    },
+    {
+      "id": "maskBlur",
+      "type": "float",
+      "label": "Blur Mask",
+      "default": 0.05,
+      "min": 0,
+      "max": 2
+    },
+    {
+      "id": "maskInvert",
+      "type": "bool",
+      "label": "Invert Mask",
+      "default": false
+    }
+  ],
+  "presets": [
+    {
+      "id": "eight",
+      "name": "Eight Fold",
+      "set": {
+        "angleRepeats": 8
+      }
+    },
+    {
+      "id": "mandala",
+      "name": "Mandala",
+      "set": {
+        "angleRepeats": 12,
+        "zDist": 0.6
+      }
+    },
+    {
+      "id": "half",
+      "name": "Half Mirror",
+      "set": {
+        "angleRepeats": 2
+      }
     }
   ],
   "passes": [

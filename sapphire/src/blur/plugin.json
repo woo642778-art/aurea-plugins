@@ -1,54 +1,171 @@
 {
-  "aureaPlugin": 3,
+  "aureaPlugin": 3.1,
   "id": "community.sxfx.blur",
-  "version": "2.0.0",
+  "version": "3.0.0",
   "author": "aurea-plugins (independent implementation)",
   "name": {
     "en": "SX Blur",
     "pt-BR": "SX Blur"
   },
   "description": {
-    "en": "Exact gaussian blur of any width: a 4-level resolution stack with the accumulated variance subtracted (no steps or ringing at any size), separate X and Y width scales, and a 3-pass line kernel with 2048 sample positions when one axis is zero. Repeat edges and blur-alpha option. Independent counterpart of the Boris FX Sapphire effect \"S_Blur\" for AUREA, written from scratch. Not affiliated with or endorsed by Boris FX.",
-    "pt-BR": "Exact gaussian blur of any width: a 4-level resolution stack with the accumulated variance subtracted (no steps or ringing at any size), separate X and Y width scales, and a 3-pass line kernel with 2048 sample positions when one axis is zero. Repeat edges and blur-alpha option. Equivalente independente do efeito \"S_Blur\" do Boris FX Sapphire para o AUREA, escrito do zero. Sem vinculo com a Boris FX."
+    "en": "Exact gaussian-family blur of any size: a 4-level resolution stack with the accumulated variance subtracted (no steps or ringing), independent X / Y extent (Blur Rel), Box / Triangle / Gauss filter by equal variance, colour or mono, brightness, opacity scale, offset darks, mix with source, soft (transparent) or clamped borders and a Matte input that limits where the blur shows. Independent counterpart of the Boris FX Sapphire effect \"S_Blur\" for AUREA, written from scratch. Not affiliated with or endorsed by Boris FX.",
+    "pt-BR": "Exact gaussian-family blur of any size: a 4-level resolution stack with the accumulated variance subtracted (no steps or ringing), independent X / Y extent (Blur Rel), Box / Triangle / Gauss filter by equal variance, colour or mono, brightness, opacity scale, offset darks, mix with source, soft (transparent) or clamped borders and a Matte input that limits where the blur shows. Equivalente independente do efeito \"S_Blur\" do Boris FX Sapphire para o AUREA, escrito do zero. Sem vinculo com a Boris FX."
   },
   "category": "SX Blur+Sharpen",
   "kind": "shader",
   "params": [
     {
-      "id": "blurriness",
-      "type": "float",
-      "label": "Width",
-      "default": 20,
-      "min": 0,
-      "max": 1000
+      "id": "matteLayer",
+      "type": "layerImage",
+      "label": "Matte"
     },
     {
-      "id": "widthX",
+      "id": "mode",
+      "type": "enum",
+      "label": "Mode",
+      "options": [
+        "Blur Color",
+        "Blur Mono"
+      ],
+      "default": 0
+    },
+    {
+      "id": "blurAmt",
       "type": "float",
-      "label": "Width X",
+      "label": "Blur Amount",
+      "default": 0.4,
+      "min": 0,
+      "max": 10
+    },
+    {
+      "id": "blurRel",
+      "type": "point",
+      "label": "Blur Rel",
+      "default": [
+        1,
+        1
+      ]
+    },
+    {
+      "id": "brightness",
+      "type": "float",
+      "label": "Brightness",
+      "default": 1,
+      "min": 0,
+      "max": 10
+    },
+    {
+      "id": "scaleOpacity",
+      "type": "float",
+      "label": "Scale Opacity",
       "default": 1,
       "min": 0,
       "max": 4
     },
     {
-      "id": "widthY",
+      "id": "offsetDarks",
       "type": "float",
-      "label": "Width Y",
-      "default": 1,
-      "min": 0,
+      "label": "Offset Darks",
+      "default": 0,
+      "min": -4,
       "max": 4
     },
     {
-      "id": "repeatEdges",
+      "id": "mixSrc",
+      "type": "float",
+      "label": "Mix With Source",
+      "default": 0,
+      "min": 0,
+      "max": 1
+    },
+    {
+      "id": "filterType",
+      "type": "enum",
+      "label": "Filter",
+      "options": [
+        "Box",
+        "Triangle",
+        "Gauss"
+      ],
+      "default": 2
+    },
+    {
+      "id": "subpixel",
       "type": "bool",
-      "label": "Repeat Edges",
+      "label": "Subpixel",
+      "default": true
+    },
+    {
+      "id": "invertMatte",
+      "type": "bool",
+      "label": "Invert Matte",
       "default": false
     },
     {
-      "id": "blurAlpha",
+      "id": "matteUse",
+      "type": "enum",
+      "label": "Matte Use",
+      "options": [
+        "Luma",
+        "Alpha"
+      ],
+      "default": 0
+    },
+    {
+      "id": "softBorders",
       "type": "bool",
-      "label": "Blur Alpha",
-      "default": true
+      "label": "Soft Borders",
+      "default": false
+    },
+    {
+      "id": "opacityMode",
+      "type": "enum",
+      "label": "Opacity",
+      "options": [
+        "All Opaque",
+        "Normal",
+        "As Premult"
+      ],
+      "default": 1
+    }
+  ],
+  "presets": [
+    {
+      "id": "soft",
+      "name": "Soft Focus",
+      "set": {
+        "blurAmt": 0.15,
+        "mixSrc": 0.4,
+        "brightness": 1.05
+      }
+    },
+    {
+      "id": "frost",
+      "name": "Frosted Glass",
+      "set": {
+        "blurAmt": 0.8,
+        "brightness": 1.1,
+        "offsetDarks": 0.3
+      }
+    },
+    {
+      "id": "streak-h",
+      "name": "Horizontal Smear",
+      "set": {
+        "blurAmt": 0.6,
+        "blurRel": [
+          2.5,
+          0.1
+        ]
+      }
+    },
+    {
+      "id": "mono",
+      "name": "Mono Haze",
+      "set": {
+        "mode": 1,
+        "blurAmt": 0.3
+      }
     }
   ],
   "passes": [
@@ -150,30 +267,11 @@
     },
     {
       "shader": "pass14.frag",
-      "target": "gl0"
-    },
-    {
-      "shader": "pass15.frag",
-      "target": "gl1",
-      "inputs": {
-        "gl0": "gl0"
-      }
-    },
-    {
-      "shader": "pass16.frag",
-      "target": "gl2",
-      "inputs": {
-        "gl1": "gl1"
-      }
-    },
-    {
-      "shader": "pass17.frag",
       "inputs": {
         "gsv0": "gsv0",
         "gsv1": "gsv1",
         "gsv2": "gsv2",
-        "gsv3b": "gsv3b",
-        "gl2": "gl2"
+        "gsv3b": "gsv3b"
       }
     }
   ],

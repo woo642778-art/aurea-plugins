@@ -1,161 +1,545 @@
 {
-  "aureaPlugin": 3,
+  "aureaPlugin": 3.1,
   "id": "community.sxfx.lens-flare",
-  "version": "2.0.0",
+  "version": "3.0.0",
   "author": "aurea-plugins (independent implementation)",
   "name": {
     "en": "SX Lens Flare",
     "pt-BR": "SX Lens Flare"
   },
   "description": {
-    "en": "Analytic lens flare with four lens types (Classic, Anamorphic, Star, Hex Ghosts): core and glow, diffraction spikes with fine streaks, horizontal streak, dispersive halo, 10 to 14 aperture ghosts with chromatic fringes along the optical axis, a rainbow hoop and a 2K lens-dirt texture lit by the flare. Crisp at any resolution. Independent counterpart of the Boris FX Sapphire effect \"S_LensFlare\" for AUREA, written from scratch. Not affiliated with or endorsed by Boris FX.",
-    "pt-BR": "Analytic lens flare with four lens types (Classic, Anamorphic, Star, Hex Ghosts): core and glow, diffraction spikes with fine streaks, horizontal streak, dispersive halo, 10 to 14 aperture ghosts with chromatic fringes along the optical axis, a rainbow hoop and a 2K lens-dirt texture lit by the flare. Crisp at any resolution. Equivalente independente do efeito \"S_LensFlare\" do Boris FX Sapphire para o AUREA, escrito do zero. Sem vinculo com a Boris FX."
+    "en": "Analytic lens flare with eight lens designs (core, glow, diffraction rays, streak, dispersive halo, aperture ghosts with chromatic fringes, rainbow hoop) on the hotspot to pivot axis. Hotspot and Other element groups, rays count / length / thickness, scale widths and relative heights, edge and center triggers, occlusion from a Matte input with diffraction glow, flicker, atmosphere, gamma, saturation, hue shift and Tint Bg Whites. Crisp at any resolution. Independent counterpart of the Boris FX Sapphire effect \"S_LensFlare\" for AUREA, written from scratch. Not affiliated with or endorsed by Boris FX.",
+    "pt-BR": "Analytic lens flare with eight lens designs (core, glow, diffraction rays, streak, dispersive halo, aperture ghosts with chromatic fringes, rainbow hoop) on the hotspot to pivot axis. Hotspot and Other element groups, rays count / length / thickness, scale widths and relative heights, edge and center triggers, occlusion from a Matte input with diffraction glow, flicker, atmosphere, gamma, saturation, hue shift and Tint Bg Whites. Crisp at any resolution. Equivalente independente do efeito \"S_LensFlare\" do Boris FX Sapphire para o AUREA, escrito do zero. Sem vinculo com a Boris FX."
   },
   "category": "SX Lighting",
   "kind": "shader",
   "params": [
     {
-      "id": "lightPosition",
+      "id": "matteLayer",
+      "type": "layerImage",
+      "label": "Matte"
+    },
+    {
+      "id": "lens",
+      "type": "enum",
+      "label": "Lens",
+      "options": [
+        "Classic 35mm",
+        "Anamorphic Blue",
+        "Star Burst",
+        "Hex Ghosts",
+        "Warm Sun",
+        "Rainbow Halo",
+        "Space Glint",
+        "Soft Glow"
+      ],
+      "default": 0
+    },
+    {
+      "id": "scaleWidths",
+      "type": "float",
+      "label": "Scale Widths",
+      "default": 1.15,
+      "min": 0,
+      "max": 10
+    },
+    {
+      "id": "relHeights",
+      "type": "float",
+      "label": "Rel Heights",
+      "default": 1,
+      "min": 0,
+      "max": 10
+    },
+    {
+      "id": "raysRotate",
+      "type": "angle",
+      "label": "Rays Rotate",
+      "default": 0,
+      "min": -3600,
+      "max": 3600
+    },
+    {
+      "id": "hotspot",
       "type": "point",
-      "label": "Position",
+      "label": "Hotspot",
       "default": [
-        0.28,
-        0.28
+        0.056,
+        0.324
+      ]
+    },
+    {
+      "id": "pivot",
+      "type": "point",
+      "label": "Pivot",
+      "default": [
+        0.5,
+        0.5
       ]
     },
     {
       "id": "brightness",
       "type": "float",
       "label": "Brightness",
-      "default": 100,
+      "default": 1,
       "min": 0,
-      "max": 400
+      "max": 20
     },
     {
-      "id": "flareScale",
-      "type": "float",
-      "label": "Scale",
-      "default": 100,
-      "min": 10,
-      "max": 500
-    },
-    {
-      "id": "flareType",
-      "type": "enum",
-      "label": "Flare Type",
-      "options": [
-        "Classic",
-        "Anamorphic",
-        "Star",
-        "Hex Ghosts"
-      ],
-      "default": 0
-    },
-    {
-      "id": "tint",
+      "id": "flareColor",
       "type": "color",
       "label": "Color",
       "default": "#FFFFFF"
     },
     {
-      "id": "glowIntensity",
+      "id": "gamma",
       "type": "float",
-      "label": "Glow",
-      "default": 100,
-      "min": 0,
-      "max": 400
-    },
-    {
-      "id": "ghostIntensity",
-      "type": "float",
-      "label": "Ghosts",
-      "default": 100,
-      "min": 0,
-      "max": 400
-    },
-    {
-      "id": "ghostSize",
-      "type": "float",
-      "label": "Ghost Size",
-      "default": 1.0,
-      "min": 0.2,
-      "max": 4
-    },
-    {
-      "id": "dispersion",
-      "type": "float",
-      "label": "Ghost Dispersion",
-      "default": 1.0,
-      "min": 0,
-      "max": 4
-    },
-    {
-      "id": "irisBlades",
-      "type": "int",
-      "label": "Iris Blades",
-      "default": 7,
-      "min": 3,
-      "max": 9
-    },
-    {
-      "id": "streakIntensity",
-      "type": "float",
-      "label": "Streaks",
-      "default": 100,
-      "min": 0,
-      "max": 400
-    },
-    {
-      "id": "rayLength",
-      "type": "float",
-      "label": "Ray Length",
-      "default": 1.0,
+      "label": "Gamma",
+      "default": 1,
       "min": 0.1,
       "max": 5
     },
     {
-      "id": "haloIntensity",
+      "id": "saturation",
       "type": "float",
-      "label": "Halo",
-      "default": 100,
-      "min": 0,
-      "max": 400
+      "label": "Saturation",
+      "default": 1,
+      "min": -2,
+      "max": 8
     },
     {
-      "id": "dirtAmount",
+      "id": "hueShift",
       "type": "float",
-      "label": "Lens Dirt",
-      "default": 0.3,
-      "min": 0,
-      "max": 3
+      "label": "Hue Shift",
+      "default": 0,
+      "min": -4,
+      "max": 4
     },
     {
-      "id": "rotation",
-      "type": "angle",
-      "label": "Rotate",
-      "default": 0,
-      "min": -360,
-      "max": 360
+      "id": "hotspotBright",
+      "type": "float",
+      "label": "Hotspot Bright",
+      "default": 1,
+      "min": 0,
+      "max": 20
     },
     {
-      "id": "randomSeed",
-      "type": "int",
-      "label": "Random Seed",
+      "id": "hotspotColor",
+      "type": "color",
+      "label": "Hotspot Color",
+      "default": "#FFFFFF"
+    },
+    {
+      "id": "raysBright",
+      "type": "float",
+      "label": "Rays Brightness",
+      "default": 1,
+      "min": 0,
+      "max": 20
+    },
+    {
+      "id": "raysNumScale",
+      "type": "float",
+      "label": "Rays Num Scale",
+      "default": 1,
+      "min": 0,
+      "max": 4
+    },
+    {
+      "id": "raysLength",
+      "type": "float",
+      "label": "Rays Length",
+      "default": 1,
+      "min": 0,
+      "max": 10
+    },
+    {
+      "id": "raysThickness",
+      "type": "float",
+      "label": "Rays Thickness",
+      "default": 1,
+      "min": 0,
+      "max": 10
+    },
+    {
+      "id": "otherBright",
+      "type": "float",
+      "label": "Other Brightness",
+      "default": 1,
+      "min": 0,
+      "max": 20
+    },
+    {
+      "id": "otherColor",
+      "type": "color",
+      "label": "Other Color",
+      "default": "#FFFFFF"
+    },
+    {
+      "id": "otherWidth",
+      "type": "float",
+      "label": "Other Width",
+      "default": 1,
+      "min": 0,
+      "max": 10
+    },
+    {
+      "id": "atmoAmp",
+      "type": "float",
+      "label": "Atmosphere Amp",
       "default": 0,
       "min": 0,
-      "max": 999
+      "max": 4
+    },
+    {
+      "id": "atmoFreq",
+      "type": "float",
+      "label": "Atmosphere Freq",
+      "default": 1.0,
+      "min": 0.1,
+      "max": 20
+    },
+    {
+      "id": "atmoDetail",
+      "type": "float",
+      "label": "Atmosphere Detail",
+      "default": 0.6,
+      "min": 0,
+      "max": 1
+    },
+    {
+      "id": "atmoSeed",
+      "type": "float",
+      "label": "Atmosphere Seed",
+      "default": 0.123,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "atmoSpeed",
+      "type": "float",
+      "label": "Atmosphere Speed",
+      "default": 1,
+      "min": -20,
+      "max": 20
+    },
+    {
+      "id": "flickerAmp",
+      "type": "float",
+      "label": "Flicker Amp",
+      "default": 0,
+      "min": 0,
+      "max": 4
+    },
+    {
+      "id": "flickerSpeed",
+      "type": "float",
+      "label": "Flicker Speed",
+      "default": 1,
+      "min": 0,
+      "max": 20
+    },
+    {
+      "id": "flickerRand",
+      "type": "float",
+      "label": "Flicker Randomness",
+      "default": 0.6,
+      "min": 0,
+      "max": 1
+    },
+    {
+      "id": "blurFlare",
+      "type": "float",
+      "label": "Blur Flare",
+      "default": 0,
+      "min": 0,
+      "max": 2
+    },
+    {
+      "id": "bgBright",
+      "type": "float",
+      "label": "Bg Brightness",
+      "default": 1,
+      "min": 0,
+      "max": 4
     },
     {
       "id": "combine",
       "type": "enum",
       "label": "Combine",
       "options": [
-        "Add",
         "Screen",
-        "Lighten",
-        "Effect Only"
+        "Add",
+        "Flare Only"
       ],
       "default": 0
+    },
+    {
+      "id": "tintWhites",
+      "type": "bool",
+      "label": "Tint Bg Whites",
+      "default": false
+    },
+    {
+      "id": "affectAlpha",
+      "type": "float",
+      "label": "Affect Alpha",
+      "default": 1,
+      "min": 0,
+      "max": 4
+    },
+    {
+      "id": "edgeWidth",
+      "type": "float",
+      "label": "Edge Width",
+      "default": 0.3,
+      "min": 0,
+      "max": 2
+    },
+    {
+      "id": "edgeFalloff",
+      "type": "float",
+      "label": "Edge Falloff",
+      "default": 2,
+      "min": 0.01,
+      "max": 10
+    },
+    {
+      "id": "shiftOut",
+      "type": "float",
+      "label": "Shift Out",
+      "default": 0,
+      "min": -4,
+      "max": 4
+    },
+    {
+      "id": "oneWay",
+      "type": "bool",
+      "label": "One Way",
+      "default": false
+    },
+    {
+      "id": "edgeScaleBright",
+      "type": "float",
+      "label": "Edge Scale Brightness",
+      "default": 1.5,
+      "min": 0,
+      "max": 10
+    },
+    {
+      "id": "edgeScaleWidths",
+      "type": "float",
+      "label": "Edge Scale Widths",
+      "default": 1.2,
+      "min": 0,
+      "max": 10
+    },
+    {
+      "id": "centerRadius",
+      "type": "float",
+      "label": "Center Radius",
+      "default": 0.3,
+      "min": 0,
+      "max": 2
+    },
+    {
+      "id": "centerFalloff",
+      "type": "float",
+      "label": "Center Falloff",
+      "default": 1,
+      "min": 0.01,
+      "max": 10
+    },
+    {
+      "id": "centerScaleBright",
+      "type": "float",
+      "label": "Center Scale Brightness",
+      "default": 1.5,
+      "min": 0,
+      "max": 10
+    },
+    {
+      "id": "centerScaleWidths",
+      "type": "float",
+      "label": "Center Scale Widths",
+      "default": 1.2,
+      "min": 0,
+      "max": 10
+    },
+    {
+      "id": "occSoft",
+      "type": "float",
+      "label": "Occlusion Softness",
+      "default": 0.0224,
+      "min": 0,
+      "max": 0.5
+    },
+    {
+      "id": "occFrom",
+      "type": "enum",
+      "label": "Occlusion From",
+      "options": [
+        "None",
+        "Luma",
+        "Alpha"
+      ],
+      "default": 2
+    },
+    {
+      "id": "invertOcc",
+      "type": "bool",
+      "label": "Invert Occlusion",
+      "default": false
+    },
+    {
+      "id": "useColor",
+      "type": "bool",
+      "label": "Use Color",
+      "default": true
+    },
+    {
+      "id": "diffGlow",
+      "type": "float",
+      "label": "Diffraction Glow",
+      "default": 0,
+      "min": 0,
+      "max": 10
+    },
+    {
+      "id": "glowWidth",
+      "type": "float",
+      "label": "Glow Width",
+      "default": 0.4,
+      "min": 0,
+      "max": 4
+    },
+    {
+      "id": "glowColor",
+      "type": "color",
+      "label": "Glow Color",
+      "default": "#FFFFFF"
+    },
+    {
+      "id": "glowRadius",
+      "type": "float",
+      "label": "Glow Radius",
+      "default": 0.2,
+      "min": 0,
+      "max": 2
+    },
+    {
+      "id": "occScaleBright",
+      "type": "float",
+      "label": "Occlusion Scale Brightness",
+      "default": 1,
+      "min": 0,
+      "max": 10
+    },
+    {
+      "id": "occScaleWidths",
+      "type": "float",
+      "label": "Occlusion Scale Widths",
+      "default": 1,
+      "min": 0,
+      "max": 10
+    },
+    {
+      "id": "performance",
+      "type": "enum",
+      "label": "Performance",
+      "options": [
+        "full flare",
+        "priority only"
+      ],
+      "default": 0
+    },
+    {
+      "id": "opacityMode",
+      "type": "enum",
+      "label": "Opacity",
+      "options": [
+        "All Opaque",
+        "Normal",
+        "As Premult"
+      ],
+      "default": 1
+    }
+  ],
+  "presets": [
+    {
+      "id": "lens-0",
+      "name": "Classic 35mm",
+      "set": {
+        "lens": 0
+      }
+    },
+    {
+      "id": "lens-1",
+      "name": "Anamorphic Blue",
+      "set": {
+        "lens": 1
+      }
+    },
+    {
+      "id": "lens-2",
+      "name": "Star Burst",
+      "set": {
+        "lens": 2
+      }
+    },
+    {
+      "id": "lens-3",
+      "name": "Hex Ghosts",
+      "set": {
+        "lens": 3
+      }
+    },
+    {
+      "id": "lens-4",
+      "name": "Warm Sun",
+      "set": {
+        "lens": 4
+      }
+    },
+    {
+      "id": "lens-5",
+      "name": "Rainbow Halo",
+      "set": {
+        "lens": 5
+      }
+    },
+    {
+      "id": "lens-6",
+      "name": "Space Glint",
+      "set": {
+        "lens": 6
+      }
+    },
+    {
+      "id": "lens-7",
+      "name": "Soft Glow",
+      "set": {
+        "lens": 7
+      }
+    },
+    {
+      "id": "edge-burst",
+      "name": "Edge Burst",
+      "set": {
+        "hotspot": [
+          0.97,
+          0.2
+        ],
+        "edgeScaleBright": 3
+      }
+    },
+    {
+      "id": "flicker",
+      "name": "Flickering Bulb",
+      "set": {
+        "flickerAmp": 0.4,
+        "flickerSpeed": 3
+      }
     }
   ],
   "passes": [
@@ -164,11 +548,11 @@
     }
   ],
   "textures": {
-    "dirtTex": {
-      "file": "textures/lensdirt_2048.png",
+    "bnTex": {
+      "file": "textures/bluenoise_128.png",
       "colorSpace": "data",
-      "filter": "linear",
-      "wrap": "clamp"
+      "filter": "nearest",
+      "wrap": "repeat"
     }
   }
 }

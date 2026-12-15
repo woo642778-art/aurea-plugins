@@ -272,10 +272,435 @@ vec4 q_apply(vec4 q_base, vec4 q_g, int q_m) {
 // Package textures are read with textureLod so the wrap/filter of the texture applies.
 vec4 q_ftex(sampler2D q_s, vec2 q_uv) { return textureLod(q_s, q_uv, 0.0); }
 
+// ---- CCQ: CC suite helpers (v2) ----
+vec2 cc_lp(vec2 q_uv) { return aurea_layer_uv(q_uv) * aurea.layer.xy; }
+vec2 cc_pu(vec2 q_p) { return aurea_uv_from_layer(q_p / aurea.layer.xy); }
+// Warp sampling with a known footprint: q_dx/q_dy = change of the source uv per output pixel.
+vec4 cc_warpj(sampler2D q_s, vec2 q_uv, vec2 q_dx, vec2 q_dy) {
+    vec2 q_ts = vec2(textureSize(q_s, 0));
+    float q_lx = length(q_dx * q_ts); float q_ly = length(q_dy * q_ts);
+    vec2 q_maj = q_lx > q_ly ? q_dx : q_dy; vec2 q_min = q_lx > q_ly ? q_dy : q_dx;
+    float q_len = max(q_lx, q_ly); float q_wid = min(q_lx, q_ly);
+    if (q_len <= 1.25) return q_bicubic(q_s, q_uv);
+    int q_n = int(min(ceil(q_len), 24.0));
+    int q_m = q_wid > 2.0 ? 3 : 1;
+    vec4 q_acc = vec4(0.0);
+    for (int q_j = 0; q_j < 3; ++q_j) {
+        if (q_j >= q_m) break;
+        vec2 q_o = q_m == 1 ? vec2(0.0) : q_min * ((float(q_j) + 0.5) / 3.0 - 0.5);
+        for (int q_i = 0; q_i < 24; ++q_i) {
+            if (q_i >= q_n) break;
+            q_acc += texture(q_s, q_uv + q_o + q_maj * ((float(q_i) + 0.5) / float(q_n) - 0.5));
+        }
+    }
+    return q_acc / float(q_n * q_m);
+}
+// Coverage (0..1) of the layer rectangle at a warped layer uv, anti-aliased over one output pixel.
+// Call in uniform control flow (uses derivatives).
+float cc_cover(vec2 q_luv) {
+    vec2 q_p = q_luv * aurea.layer.xy;
+    vec2 q_fw = max(fwidth(q_p), vec2(1e-4));
+    vec2 q_d = min(q_p, aurea.layer.xy - q_p) / q_fw;
+    return clamp(q_d.x + 0.5, 0.0, 1.0) * clamp(q_d.y + 0.5, 0.0, 1.0);
+}
+// Same with an explicit footprint (layer px per output px).
+float cc_coverj(vec2 q_luv, vec2 q_fw) {
+    vec2 q_p = q_luv * aurea.layer.xy;
+    vec2 q_d = min(q_p, aurea.layer.xy - q_p) / max(q_fw, vec2(1e-4));
+    return clamp(q_d.x + 0.5, 0.0, 1.0) * clamp(q_d.y + 0.5, 0.0, 1.0);
+}
+// Anti-aliased inside test of a signed distance given in output pixels (negative = inside).
+float cc_aa(float q_dpx) { return clamp(0.5 - q_dpx, 0.0, 1.0); }
+// Signed distance (any unit) to output-pixel units using its own screen derivative.
+float cc_aad(float q_d) { return cc_aa(q_d / max(fwidth(q_d), 1e-6)); }
+vec3 cc_enc(vec3 q_c) { return aurea_linear_to_srgb(max(q_c, vec3(0.0))); }
+vec3 cc_dec(vec3 q_c) { return aurea_srgb_to_linear(max(q_c, vec3(0.0))); }
+float cc_lum(vec3 q_c) { return dot(q_c, vec3(0.2126, 0.7152, 0.0722)); }
+// Blend modes on sRGB-encoded straight colours (b = backdrop, s = source).
+// 0 Normal 1 Add 2 Multiply 3 Screen 4 Overlay 5 Soft Light 6 Hard Light 7 Darken 8 Lighten
+// 9 Difference 10 Exclusion 11 Subtract
+vec3 cc_blendS(vec3 q_b, vec3 q_s, int q_m) {
+    if (q_m == 0) return q_s;
+    if (q_m == 1) return q_b + q_s;
+    if (q_m == 2) return q_b * q_s;
+    if (q_m == 3) return q_b + q_s - q_b * q_s;
+    if (q_m == 4) return mix(2.0 * q_b * q_s, 1.0 - 2.0 * (1.0 - q_b) * (1.0 - q_s), step(0.5, q_b));
+    if (q_m == 5) {
+        vec3 q_d = mix(((16.0 * q_b - 12.0) * q_b + 4.0) * q_b, sqrt(max(q_b, 0.0)), step(0.25, q_b));
+        return mix(q_b - (1.0 - 2.0 * q_s) * q_b * (1.0 - q_b), q_b + (2.0 * q_s - 1.0) * (q_d - q_b), step(0.5, q_s));
+    }
+    if (q_m == 6) return mix(2.0 * q_b * q_s, 1.0 - 2.0 * (1.0 - q_b) * (1.0 - q_s), step(0.5, q_s));
+    if (q_m == 7) return min(q_b, q_s);
+    if (q_m == 8) return max(q_b, q_s);
+    if (q_m == 9) return abs(q_b - q_s);
+    if (q_m == 10) return q_b + q_s - 2.0 * q_b * q_s;
+    return max(q_b - q_s, 0.0);
+}
+// W3C compositing: premultiplied top over premultiplied bottom with blend mode q_m (linear in/out).
+vec4 cc_compS(vec4 q_top, vec4 q_bot, int q_m) {
+    vec4 q_t = aurea_unpremultiply(q_top); vec4 q_b = aurea_unpremultiply(q_bot);
+    vec3 q_bl = cc_dec(cc_blendS(cc_enc(q_b.rgb), cc_enc(q_t.rgb), q_m));
+    vec3 q_mx = mix(q_t.rgb, q_bl, q_b.a);
+    return vec4(q_mx * q_t.a + q_b.rgb * q_b.a * (1.0 - q_t.a), q_t.a + q_b.a * (1.0 - q_t.a));
+}
+// Triangular dither of 1/255 in sRGB space (premultiplied colour in, out).
+vec4 cc_dith(vec4 q_c) {
+    if (q_c.a <= 0.0) return q_c;
+    float q_n = q_ign(gl_FragCoord.xy) + q_ign(gl_FragCoord.xy + vec2(47.0, 13.0)) - 1.0;
+    vec3 q_s = cc_enc(q_c.rgb / q_c.a) + q_n / 255.0;
+    return vec4(cc_dec(q_s) * q_c.a, q_c.a);
+}
+vec3 cc_oklab(vec3 q_c) {
+    q_c = max(q_c, vec3(0.0));
+    vec3 q_l = vec3(0.4122214708 * q_c.r + 0.5363325363 * q_c.g + 0.0514459929 * q_c.b,
+                    0.2119034982 * q_c.r + 0.6806995451 * q_c.g + 0.1073969566 * q_c.b,
+                    0.0883024619 * q_c.r + 0.2817188376 * q_c.g + 0.6299787005 * q_c.b);
+    q_l = pow(q_l, vec3(1.0 / 3.0));
+    return vec3(0.2104542553 * q_l.x + 0.7936177850 * q_l.y - 0.0040720468 * q_l.z,
+                1.9779984951 * q_l.x - 2.4285922050 * q_l.y + 0.4505937099 * q_l.z,
+                0.0259040371 * q_l.x + 0.7827717662 * q_l.y - 0.8086757660 * q_l.z);
+}
+vec3 cc_oklabinv(vec3 q_c) {
+    vec3 q_l = vec3(q_c.x + 0.3963377774 * q_c.y + 0.2158037573 * q_c.z,
+                    q_c.x - 0.1055613458 * q_c.y - 0.0638541728 * q_c.z,
+                    q_c.x - 0.0894841775 * q_c.y - 1.2914855480 * q_c.z);
+    q_l = q_l * q_l * q_l;
+    return max(vec3(4.0767416621 * q_l.x - 3.3077115913 * q_l.y + 0.2309699292 * q_l.z,
+                   -1.2684380046 * q_l.x + 2.6097574011 * q_l.y - 0.3413193965 * q_l.z,
+                   -0.0041960863 * q_l.x - 0.7034186147 * q_l.y + 1.7076147010 * q_l.z), vec3(0.0));
+}
+vec3 cc_okmix(vec3 q_a, vec3 q_b, float q_t) { return cc_oklabinv(mix(cc_oklab(q_a), cc_oklab(q_b), q_t)); }
+// AE light controls: type 0 distant (direction 0 = up, clockwise; height -100..100 = elevation), 1 point.
+vec3 cc_lvec(float q_type, float q_dir, float q_height, vec2 q_lpos, vec2 q_p) {
+    if (cc_i(q_type) == 1) return normalize(vec3(q_lpos - q_p, max(abs(q_height), 1.0) * 6.0 * sign(q_height + 1e-4)));
+    float q_el = clamp(q_height, -100.0, 100.0) / 100.0 * 1.5707963;
+    return normalize(vec3(sin(q_dir) * cos(q_el), -cos(q_dir) * cos(q_el), sin(q_el)));
+}
+// Energy-normalised GGX specular + Lambert diffuse with Schlick Fresnel. q_rough 0..1, q_metal 0..1.
+vec3 cc_brdf(vec3 q_base, vec3 q_n, vec3 q_l, vec3 q_v, vec3 q_lc, float q_li,
+             float q_amb, float q_dif, float q_spec, float q_rough, float q_metal) {
+    vec3 q_h = normalize(q_l + q_v);
+    float q_nl = max(dot(q_n, q_l), 0.0); float q_nv = max(dot(q_n, q_v), 1e-3);
+    float q_nh = max(dot(q_n, q_h), 0.0); float q_vh = max(dot(q_v, q_h), 0.0);
+    float q_a = max(q_rough * q_rough, 0.002); float q_a2 = q_a * q_a;
+    float q_dd = q_nh * q_nh * (q_a2 - 1.0) + 1.0;
+    float q_D = q_a2 / (3.14159265 * q_dd * q_dd);
+    float q_k = q_a * 0.5;
+    float q_G = (q_nl / (q_nl * (1.0 - q_k) + q_k)) * (q_nv / (q_nv * (1.0 - q_k) + q_k));
+    vec3 q_f0 = mix(vec3(0.04), clamp(q_base, 0.0, 1.0), q_metal);
+    vec3 q_F = q_f0 + (1.0 - q_f0) * pow(1.0 - q_vh, 5.0);
+    vec3 q_sp = q_D * q_G * q_F / max(4.0 * q_nl * q_nv, 1e-3) * q_nl;
+    vec3 q_kd = (1.0 - q_F) * (1.0 - q_metal * 0.85);
+    return q_base * q_amb + (q_kd * q_base * q_dif * q_nl + q_sp * q_spec * 0.25) * q_lc * q_li;
+}
+// ---- AE transfer modes (v3): q_b backdrop, q_s source, sRGB-encoded straight colour ----
+// 0 Normal 1 Darken 2 Multiply 3 Color Burn 4 Classic Color Burn 5 Linear Burn 6 Darker Color 7 Add 8 Lighten
+// 9 Screen 10 Color Dodge 11 Classic Color Dodge 12 Linear Dodge 13 Lighter Color 14 Overlay 15 Soft Light
+// 16 Hard Light 17 Linear Light 18 Vivid Light 19 Pin Light 20 Hard Mix 21 Difference 22 Classic Difference
+// 23 Exclusion 24 Subtract 25 Divide 26 Hue 27 Saturation 28 Color 29 Luminosity
+// 30 Stencil Alpha 31 Stencil Luma 32 Silhouette Alpha 33 Silhouette Luma 34 Alpha Add 35 Luminescent Premul
+float cc_burn1(float q_b, float q_s) { return q_b >= 1.0 ? 1.0 : (q_s <= 0.0 ? 0.0 : 1.0 - min(1.0, (1.0 - q_b) / q_s)); }
+float cc_dodge1(float q_b, float q_s) { return q_b <= 0.0 ? 0.0 : (q_s >= 1.0 ? 1.0 : min(1.0, q_b / (1.0 - q_s))); }
+float cc_soft1(float q_b, float q_s) {
+    return q_s < 0.5 ? 2.0 * q_b * q_s + q_b * q_b * (1.0 - 2.0 * q_s)
+                     : 2.0 * q_b * (1.0 - q_s) + sqrt(max(q_b, 0.0)) * (2.0 * q_s - 1.0);
+}
+float cc_sep1(float q_b, float q_s, int q_m) {
+    if (q_m == 1) return min(q_b, q_s);
+    if (q_m == 2) return q_b * q_s;
+    if (q_m == 3) return cc_burn1(q_b, q_s);
+    if (q_m == 4) return clamp(1.0 - (1.0 - q_b) / max(q_s, 1e-4), 0.0, 1.0);
+    if (q_m == 5) return max(q_b + q_s - 1.0, 0.0);
+    if (q_m == 7 || q_m == 12) return q_b + q_s;
+    if (q_m == 8) return max(q_b, q_s);
+    if (q_m == 9) return q_b + q_s - q_b * q_s;
+    if (q_m == 10) return cc_dodge1(q_b, q_s);
+    if (q_m == 11) return clamp(q_b / max(1.0 - q_s, 1e-4), 0.0, 1.0);
+    if (q_m == 14) return q_b < 0.5 ? 2.0 * q_b * q_s : 1.0 - 2.0 * (1.0 - q_b) * (1.0 - q_s);
+    if (q_m == 15) return cc_soft1(q_b, q_s);
+    if (q_m == 16) return q_s < 0.5 ? 2.0 * q_b * q_s : 1.0 - 2.0 * (1.0 - q_b) * (1.0 - q_s);
+    if (q_m == 17) return clamp(q_b + 2.0 * q_s - 1.0, 0.0, 1.0);
+    if (q_m == 18) return q_s < 0.5 ? cc_burn1(q_b, 2.0 * q_s) : cc_dodge1(q_b, 2.0 * q_s - 1.0);
+    if (q_m == 19) return q_s < 0.5 ? min(q_b, 2.0 * q_s) : max(q_b, 2.0 * q_s - 1.0);
+    if (q_m == 20) return q_b + q_s >= 1.0 ? 1.0 : 0.0;
+    if (q_m == 21 || q_m == 22) return abs(q_b - q_s);
+    if (q_m == 23) return q_b + q_s - 2.0 * q_b * q_s;
+    if (q_m == 24) return max(q_b - q_s, 0.0);
+    if (q_m == 25) return q_s <= 0.0 ? (q_b > 0.0 ? 1.0 : 0.0) : q_b / q_s;
+    return q_s;
+}
+float cc_l601(vec3 q_c) { return dot(q_c, vec3(0.3, 0.59, 0.11)); }
+vec3 cc_clipcol(vec3 q_c) {
+    float q_l = cc_l601(q_c); float q_n = min(min(q_c.r, q_c.g), q_c.b); float q_x = max(max(q_c.r, q_c.g), q_c.b);
+    if (q_n < 0.0) q_c = q_l + (q_c - q_l) * q_l / max(q_l - q_n, 1e-6);
+    if (q_x > 1.0) q_c = q_l + (q_c - q_l) * (1.0 - q_l) / max(q_x - q_l, 1e-6);
+    return q_c;
+}
+vec3 cc_setlum(vec3 q_c, float q_l) { return cc_clipcol(q_c + (q_l - cc_l601(q_c))); }
+float cc_sat3(vec3 q_c) { return max(max(q_c.r, q_c.g), q_c.b) - min(min(q_c.r, q_c.g), q_c.b); }
+vec3 cc_setsat(vec3 q_c, float q_s) {
+    float q_n = min(min(q_c.r, q_c.g), q_c.b); float q_x = max(max(q_c.r, q_c.g), q_c.b);
+    return q_x > q_n ? (q_c - q_n) * q_s / (q_x - q_n) : vec3(0.0);
+}
+vec3 cc_aemode(vec3 q_b, vec3 q_s, int q_m) {
+    if (q_m == 6) return cc_l601(q_s) < cc_l601(q_b) ? q_s : q_b;
+    if (q_m == 13) return cc_l601(q_s) > cc_l601(q_b) ? q_s : q_b;
+    if (q_m == 26) return cc_setlum(cc_setsat(q_s, cc_sat3(q_b)), cc_l601(q_b));
+    if (q_m == 27) return cc_setlum(cc_setsat(q_b, cc_sat3(q_s)), cc_l601(q_b));
+    if (q_m == 28) return cc_setlum(q_s, cc_l601(q_b));
+    if (q_m == 29) return cc_setlum(q_b, cc_l601(q_s));
+    vec3 q_bc = clamp(q_b, 0.0, 1.0); vec3 q_sc = clamp(q_s, 0.0, 1.0);
+    bool q_hdr = q_m == 0 || q_m == 7 || q_m == 12 || q_m == 8 || q_m == 1 || q_m == 2;
+    vec3 q_x = q_hdr ? q_b : q_bc; vec3 q_y = q_hdr ? q_s : q_sc;
+    return vec3(cc_sep1(q_x.r, q_y.r, q_m), cc_sep1(q_x.g, q_y.g, q_m), cc_sep1(q_x.b, q_y.b, q_m));
+}
+// Premultiplied linear top composited on premultiplied linear bottom with AE transfer mode q_m.
+vec4 cc_aecomp(vec4 q_top, vec4 q_bot, int q_m) {
+    if (q_m == 30) return q_bot * q_top.a;
+    if (q_m == 31) return q_bot * clamp(cc_l601(cc_enc(aurea_unpremultiply(q_top).rgb)), 0.0, 1.0) * q_top.a;
+    if (q_m == 32) return q_bot * (1.0 - q_top.a);
+    if (q_m == 33) return q_bot * (1.0 - clamp(cc_l601(cc_enc(aurea_unpremultiply(q_top).rgb)), 0.0, 1.0) * q_top.a);
+    if (q_m == 34) return vec4(q_top.rgb + q_bot.rgb, min(q_top.a + q_bot.a, 1.0));
+    if (q_m == 35) return vec4(q_top.rgb + q_bot.rgb * (1.0 - q_top.a), q_top.a + q_bot.a * (1.0 - q_top.a));
+    vec4 q_t = aurea_unpremultiply(q_top); vec4 q_b = aurea_unpremultiply(q_bot);
+    vec3 q_bl = cc_dec(cc_aemode(cc_enc(q_b.rgb), cc_enc(q_t.rgb), q_m));
+    vec3 q_mx = mix(q_t.rgb, q_bl, q_b.a);
+    return vec4(q_mx * q_t.a + q_b.rgb * q_b.a * (1.0 - q_t.a), q_t.a + q_b.a * (1.0 - q_t.a));
+}
+mat3 cc_rx(float q_a) { float q_c = cos(q_a); float q_s = sin(q_a); return mat3(1, 0, 0, 0, q_c, q_s, 0, -q_s, q_c); }
+mat3 cc_ry(float q_a) { float q_c = cos(q_a); float q_s = sin(q_a); return mat3(q_c, 0, -q_s, 0, 1, 0, q_s, 0, q_c); }
+mat3 cc_rz(float q_a) { float q_c = cos(q_a); float q_s = sin(q_a); return mat3(q_c, q_s, 0, -q_s, q_c, 0, 0, 0, 1); }
+
+// ---- PRO: look-development helpers ----
+float pr_sat(float q_x) { return clamp(q_x, 0.0, 1.0); }
+// softbox: a rounded rectangle of light seen in direction q_d, centred on q_c (unit), half size q_hs (radians),
+// edge softness q_sf (radians)
+float pr_box(vec3 q_d, vec3 q_c, vec3 q_upv, vec2 q_hs, float q_sf) {
+    float q_ct = dot(q_d, q_c);
+    if (q_ct <= 0.0) return 0.0;
+    vec3 q_x = normalize(cross(q_upv, q_c)); vec3 q_y = cross(q_c, q_x);
+    vec2 q_a = vec2(atan(dot(q_d, q_x), q_ct), atan(dot(q_d, q_y), q_ct));
+    vec2 q_q = abs(q_a) - q_hs + q_sf;
+    float q_sd = length(max(q_q, 0.0)) + min(max(q_q.x, q_q.y), 0.0) - q_sf;
+    return 1.0 - smoothstep(-q_sf, q_sf, q_sd);
+}
+// Studio environment in the layer frame; q_rough widens the light sources (0 sharp .. 1 very soft).
+vec3 pr_envr(vec3 q_d, float q_rough) {
+    q_d = normalize(q_d);
+    float q_up = -q_d.y;
+    float q_sf = 0.02 + q_rough * 0.45;
+    vec3 q_sky = mix(vec3(0.78, 0.83, 0.9), vec3(0.18, 0.26, 0.42), pr_sat(q_up * 1.4));
+    vec3 q_gnd = mix(vec3(0.13, 0.115, 0.1), vec3(0.02, 0.02, 0.022), pr_sat(-q_up * 3.0));
+    float q_hz = smoothstep(-0.015 - q_rough * 0.3, 0.015 + q_rough * 0.3, q_up);
+    vec3 q_c = mix(q_gnd, q_sky, q_hz);
+    float q_amp = 1.0 / (1.0 + q_rough * 5.0);
+    q_c += vec3(1.0, 0.97, 0.92) * 7.0 * q_amp * pr_box(q_d, normalize(vec3(-0.55, -0.62, 0.56)), vec3(0.0, -1.0, 0.0), vec2(0.30, 0.20), q_sf);
+    q_c += vec3(0.85, 0.92, 1.0) * 2.6 * q_amp * pr_box(q_d, normalize(vec3(0.78, -0.18, 0.6)), vec3(0.0, -1.0, 0.0), vec2(0.09, 0.42), q_sf);
+    q_c += vec3(1.0) * 3.5 * q_amp * pr_box(q_d, normalize(vec3(0.1, -0.85, -0.52)), vec3(0.0, 0.0, 1.0), vec2(0.6, 0.05), q_sf);
+    return q_c;
+}
+vec3 pr_env(vec3 q_d) { return pr_envr(q_d, 0.0); }
+float pr_fres(float q_c, float q_f0) { return q_f0 + (1.0 - q_f0) * pow(1.0 - pr_sat(q_c), 5.0); }
+vec3 pr_fres3(float q_c, vec3 q_f0) { return q_f0 + (1.0 - q_f0) * pow(1.0 - pr_sat(q_c), 5.0); }
+// Surface lighting in the studio: base colour (linear), normal, roughness 0..1, metal 0..1, specular scale.
+vec3 pr_studio(vec3 q_base, vec3 q_n, float q_rough, float q_metal, float q_spec) {
+    vec3 q_v = vec3(0.0, 0.0, 1.0);
+    float q_nv = max(dot(q_n, q_v), 1e-3);
+    vec3 q_r = reflect(-q_v, q_n);
+    vec3 q_key = normalize(vec3(-0.55, -0.62, 0.56));
+    float q_nl = max(dot(q_n, q_key), 0.0);
+    float q_wrap = pr_sat((dot(q_n, q_key) + 0.3) / 1.3);
+    float q_sky = 0.5 + 0.5 * -q_n.y;
+    float q_rim = pow(1.0 - q_nv, 3.0) * pr_sat(0.4 - q_n.y);
+    vec3 q_dif = q_base * (q_wrap * 0.9 + q_sky * 0.22 + q_rim * 0.25);
+    vec3 q_f0 = mix(vec3(0.04), q_base, q_metal);
+    vec3 q_F = pr_fres3(q_nv, q_f0);
+    vec3 q_env = pr_envr(q_r, q_rough);
+    float q_hor = pr_sat(1.0 + dot(q_r, q_n));
+    return q_dif * (1.0 - q_metal) + q_env * q_F * q_spec * q_hor * q_hor;
+}
+// Soap film: reflectance colour for incidence cosine q_c and film thickness q_nm (nanometres).
+vec3 pr_thinfilm(float q_c, float q_nm) {
+    float q_ct = sqrt(max(1.0 - (1.0 - q_c * q_c) / 1.7689, 0.0));
+    float q_opd = 2.0 * 1.33 * q_nm * q_ct;
+    vec3 q_ph = 6.2831853 * q_opd / vec3(650.0, 540.0, 450.0);
+    return 0.5 - 0.5 * cos(q_ph);
+}
+float pr_glow(float q_d, float q_r) {
+    float q_x = q_d / max(q_r, 1e-4);
+    return 1.0 / (1.0 + q_x * q_x * 4.0) * 0.7 + exp(-q_x * 1.2) * 0.3;
+}
+// 3D simplex noise, range about -1..1 (independent implementation of the skewed-simplex lattice).
+vec4 pr_perm(vec4 q_x) { return mod(((q_x * 34.0) + 10.0) * q_x, 289.0); }
+float pr_snoise(vec3 q_v) {
+    const vec2 q_C = vec2(1.0 / 6.0, 1.0 / 3.0);
+    vec3 q_i = floor(q_v + dot(q_v, q_C.yyy));
+    vec3 q_x0 = q_v - q_i + dot(q_i, q_C.xxx);
+    vec3 q_g = step(q_x0.yzx, q_x0.xyz); vec3 q_l = 1.0 - q_g;
+    vec3 q_i1 = min(q_g.xyz, q_l.zxy); vec3 q_i2 = max(q_g.xyz, q_l.zxy);
+    vec3 q_x1 = q_x0 - q_i1 + q_C.xxx; vec3 q_x2 = q_x0 - q_i2 + q_C.yyy; vec3 q_x3 = q_x0 - 0.5;
+    q_i = mod(q_i, 289.0);
+    vec4 q_p = pr_perm(pr_perm(pr_perm(q_i.z + vec4(0.0, q_i1.z, q_i2.z, 1.0)) + q_i.y + vec4(0.0, q_i1.y, q_i2.y, 1.0))
+                       + q_i.x + vec4(0.0, q_i1.x, q_i2.x, 1.0));
+    vec4 q_j = q_p - 49.0 * floor(q_p / 49.0);
+    vec4 q_xx = floor(q_j / 7.0) / 7.0 * 2.0 - 1.0 + 1.0 / 7.0;
+    vec4 q_yy = mod(q_j, 7.0) / 7.0 * 2.0 - 1.0 + 1.0 / 7.0;
+    vec4 q_h = 1.0 - abs(q_xx) - abs(q_yy);
+    vec4 q_b0 = vec4(q_xx.xy, q_yy.xy); vec4 q_b1 = vec4(q_xx.zw, q_yy.zw);
+    vec4 q_s0 = floor(q_b0) * 2.0 + 1.0; vec4 q_s1 = floor(q_b1) * 2.0 + 1.0;
+    vec4 q_sh = -step(q_h, vec4(0.0));
+    vec4 q_a0 = q_b0.xzyw + q_s0.xzyw * q_sh.xxyy; vec4 q_a1 = q_b1.xzyw + q_s1.xzyw * q_sh.zzww;
+    vec3 q_p0 = vec3(q_a0.xy, q_h.x); vec3 q_p1 = vec3(q_a0.zw, q_h.y);
+    vec3 q_p2 = vec3(q_a1.xy, q_h.z); vec3 q_p3 = vec3(q_a1.zw, q_h.w);
+    vec4 q_nr = inversesqrt(vec4(dot(q_p0, q_p0), dot(q_p1, q_p1), dot(q_p2, q_p2), dot(q_p3, q_p3)));
+    q_p0 *= q_nr.x; q_p1 *= q_nr.y; q_p2 *= q_nr.z; q_p3 *= q_nr.w;
+    vec4 q_m = max(0.6 - vec4(dot(q_x0, q_x0), dot(q_x1, q_x1), dot(q_x2, q_x2), dot(q_x3, q_x3)), 0.0);
+    q_m = q_m * q_m;
+    return 42.0 * dot(q_m * q_m, vec4(dot(q_p0, q_x0), dot(q_p1, q_x1), dot(q_p2, q_x2), dot(q_p3, q_x3)));
+}
+float pr_sfbm(vec3 q_p, int q_oct) {
+    float q_s = 0.0; float q_a = 0.5; float q_n = 0.0;
+    for (int q_k = 0; q_k < 8; ++q_k) {
+        if (q_k >= q_oct) break;
+        q_s += q_a * pr_snoise(q_p); q_n += q_a;
+        q_p = vec3(mat2(0.8, -0.6, 0.6, 0.8) * q_p.xy, q_p.z * 1.1) * 2.02 + vec3(11.3, 7.1, 3.7);
+        q_a *= 0.5;
+    }
+    return q_s / max(q_n, 1e-4);
+}
+// Domain-warped fractal noise: f(p + k * fbm2(p + fbm2(p))), the classic organic look.
+float pr_dwarp(vec3 q_p, float q_k, int q_oct) {
+    vec2 q_q = vec2(pr_sfbm(q_p, 4), pr_sfbm(q_p + vec3(5.2, 1.3, 0.0), 4));
+    vec2 q_r = vec2(pr_sfbm(q_p + vec3(q_q * 4.0 * q_k, 0.0) + vec3(1.7, 9.2, 0.0), 4),
+                    pr_sfbm(q_p + vec3(q_q * 4.0 * q_k, 0.0) + vec3(8.3, 2.8, 0.0), 4));
+    return pr_sfbm(q_p + vec3(q_r * 4.0 * q_k, 0.0), q_oct);
+}
+vec2 pr_curl(vec3 q_p) {
+    const float q_e = 0.01;
+    float q_a = pr_snoise(q_p + vec3(0.0, q_e, 0.0)); float q_b = pr_snoise(q_p - vec3(0.0, q_e, 0.0));
+    float q_c = pr_snoise(q_p + vec3(q_e, 0.0, 0.0)); float q_d = pr_snoise(q_p - vec3(q_e, 0.0, 0.0));
+    return vec2(q_a - q_b, -(q_c - q_d)) / (2.0 * q_e);
+}
+// Blackbody colour (linear, luminance about 1) for a temperature in kelvin (fit of the Planck locus).
+vec3 pr_bb(float q_k) {
+    float q_t = clamp(q_k, 1000.0, 12000.0) / 100.0;
+    vec3 q_c;
+    q_c.r = q_t <= 66.0 ? 1.0 : clamp(1.2929 * pow(q_t - 60.0, -0.1332), 0.0, 1.0);
+    q_c.g = q_t <= 66.0 ? clamp(0.3901 * log(q_t) - 0.6318, 0.0, 1.0) : clamp(1.1299 * pow(q_t - 60.0, -0.0755), 0.0, 1.0);
+    q_c.b = q_t >= 66.0 ? 1.0 : (q_t <= 19.0 ? 0.0 : clamp(0.5432 * log(q_t - 10.0) - 1.1963, 0.0, 1.0));
+    q_c = aurea_srgb_to_linear(q_c);
+    return q_c / max(dot(q_c, vec3(0.2126, 0.7152, 0.0722)), 1e-3);
+}
+// Hue-preserving shoulder: values below q_k pass, the excess approaches q_k + q_room.
+vec3 pr_shoulder(vec3 q_c, float q_k, float q_room) {
+    float q_m = max(q_c.r, max(q_c.g, q_c.b));
+    if (q_m <= q_k) return q_c;
+    float q_n = q_k + q_room * (1.0 - exp(-(q_m - q_k) / max(q_room, 1e-4)));
+    vec3 q_o = q_c * (q_n / q_m);
+    // desaturate towards white as the light saturates (how film and sensors render hot cores)
+    float q_w = pr_sat((q_m - q_k) / (q_room * 4.0));
+    return mix(q_o, vec3(q_n), q_w * 0.6);
+}
+
+// ---- SX shared ----
+const vec3 SX_Y = vec3(0.2126, 0.7152, 0.0722);
+float sx_l(vec3 q_c) { return dot(q_c, SX_Y); }
+float sx_mx(vec3 q_c) { return max(q_c.r, max(q_c.g, q_c.b)); }
+vec2 sx_px(vec2 uv) { return aurea_layer_uv(uv) * aurea.layer.xy; }
+float sx_fp() { return 1.0 / max(aurea.layer.z, 1e-4); }
+// Sapphire-style width unit: 0.1 of the layer width, in layer px.
+float sx_w(float q_w) { return max(q_w, 0.0) * 0.1 * aurea.layer.x; }
+// Centred frame coordinates, +Y up, x in [-0.5, 0.5], y scaled by the frame aspect.
+vec2 sx_fc(vec2 uv) { vec2 q_l = aurea_layer_uv(uv); return vec2(q_l.x - 0.5, (0.5 - q_l.y) * aurea.layer.y / max(aurea.layer.x, 1.0)); }
+float sx_inside(vec2 uv) {
+    vec2 q_l = aurea_layer_uv(uv); vec2 q_e = 1.0 / max(aurea.layer.xy, vec2(1.0));
+    vec2 q_m = smoothstep(-q_e, q_e, q_l) * smoothstep(-q_e, q_e, 1.0 - q_l);
+    return q_m.x * q_m.y;
+}
+// Edge Mode for reads near/outside the layer: 0 Transparent, 1 Reflect, 2 Repeat, 3 Clamp.
+vec2 sx_edge(vec2 uv, int q_m) {
+    vec2 q_l = aurea_layer_uv(uv);
+    if (q_m == 1) q_l = 1.0 - abs(1.0 - mod(q_l, 2.0));
+    else if (q_m == 2) q_l = fract(q_l);
+    else if (q_m == 3) q_l = clamp(q_l, 0.0, 1.0);
+    return aurea_uv_from_layer(q_l);
+}
+vec4 sx_read(sampler2D q_s, vec2 uv, int q_m) {
+    vec4 q_c = texture(q_s, sx_edge(uv, q_m));
+    if (q_m == 0) q_c *= sx_inside(uv);
+    return q_c;
+}
+// Soft-knee per-channel threshold (0 = everything non-black glows).
+vec3 sx_thr(vec3 q_c, float q_t, vec3 q_add) {
+    vec3 q_tt = max(vec3(q_t) + q_add, 0.0);
+    vec3 q_q = q_c - q_tt; float q_k = 0.06;
+    vec3 q_s = clamp(q_q + q_k, 0.0, 2.0 * q_k); q_s = q_s * q_s / (4.0 * q_k);
+    vec3 q_r = max(q_s, q_q);
+    return q_r / max(1.0 - 0.6 * min(q_tt, vec3(1.0)), 0.25);
+}
+// Matte as a colour scale: 0 Luma, 1 Color, 2 Alpha.
+vec3 sx_matte(vec4 q_m, int q_type, bool q_inv) {
+    vec4 q_s = aurea_unpremultiply(q_m);
+    vec3 q_v = q_type == 2 ? vec3(q_m.a) : (q_type == 1 ? q_s.rgb * q_m.a : vec3(sx_l(q_s.rgb) * q_m.a));
+    q_v = clamp(q_v, 0.0, 1.0);
+    return q_inv ? 1.0 - q_v : q_v;
+}
+// Atmosphere: fractal haze modulation of a light (amp 0 = none).
+float sx_atmo(vec2 uv, float q_amp, float q_freq, float q_det, float q_seed, float q_spd) {
+    if (q_amp <= 0.0) return 1.0;
+    vec2 q_p = sx_fc(uv) * max(q_freq, 0.1) * 5.0;
+    int q_o = 1 + int(clamp(q_det, 0.0, 1.0) * 6.0 + 0.5);
+    float q_n = q_fbm(vec3(q_p + q_seed * 37.0, aurea.time.x * q_spd * 0.35 + q_seed * 11.0), q_o, mix(0.3, 0.7, q_det), 2.03);
+    return max(1.0 + q_amp * q_n * 1.6, 0.0);
+}
+vec3 sx_hue(vec3 q_c, float q_cyc) {
+    float q_a = q_cyc * 6.2831853;
+    vec3 q_k = vec3(0.57735); float q_co = cos(q_a); float q_si = sin(q_a);
+    return max(q_c * q_co + cross(q_k, q_c) * q_si + q_k * dot(q_k, q_c) * (1.0 - q_co), 0.0);
+}
+vec3 sx_sat(vec3 q_c, float q_s) { float q_l = sx_l(q_c); return max(mix(vec3(q_l), q_c, q_s), 0.0); }
+vec3 sx_ovl(vec3 q_b, vec3 q_s) {
+    vec3 q_e = cc_enc(clamp(q_b, 0.0, 1.0)); vec3 q_f = cc_enc(clamp(q_s, 0.0, 1.0));
+    vec3 q_o = mix(2.0 * q_e * q_f, 1.0 - 2.0 * (1.0 - q_e) * (1.0 - q_f), step(0.5, q_e));
+    return cc_dec(q_o) + max(q_b - 1.0, 0.0);
+}
+// Combine light q_g (linear, additive) with premultiplied base q_b. Codes: 0 Mult 1 Add 2 Screen 3 Difference
+// 4 Overlay 5 Effect Only 6 Lighten 7 Subtract.
+vec3 sx_comb(vec3 q_b, vec3 q_g, int q_m) {
+    if (q_m == 0) return q_b * q_g;
+    if (q_m == 1) return q_b + q_g;
+    if (q_m == 2) return q_b + q_g - min(q_b, vec3(1.0)) * min(q_g, vec3(1.0));
+    if (q_m == 3) return abs(q_b - q_g);
+    if (q_m == 4) return sx_ovl(q_b, q_g);
+    if (q_m == 6) return max(q_b, q_g);
+    if (q_m == 7) return max(q_b - q_g, 0.0);
+    return q_g;
+}
+// Base image: source over the Background input (or the source alone), Source Opacity and Bg Brightness.
+vec4 sx_base(vec4 q_src, vec4 q_bg, bool q_has, float q_sop, float q_bgb) {
+    q_sop = clamp(q_sop, 0.0, 1.0);
+    if (q_has) { vec4 q_s = q_src * q_sop; return q_s + vec4(q_bg.rgb * q_bgb, q_bg.a) * (1.0 - q_s.a); }
+    return vec4(q_src.rgb * q_bgb * q_sop, q_src.a * q_sop);
+}
+// Full output: under-source, combine, light background, affect alpha, opacity mode
+// (0 All Opaque, 1 Normal, 2 As Premult).
+vec4 sx_out(vec4 q_src, vec4 q_base, vec3 q_g, int q_cm, float q_under, float q_lbg, float q_aa, float q_om) {
+    q_g = max(q_g, 0.0) * (1.0 - clamp(q_under, 0.0, 1.0) * q_src.a);
+    vec3 q_rgb = sx_comb(q_base.rgb, q_g, q_cm);
+    q_rgb = mix(q_rgb, q_base.rgb * (1.0 + q_g), clamp(q_lbg, 0.0, 1.0));
+    float q_ga = clamp(sx_mx(q_g) * max(q_aa, 0.0), 0.0, 1.0);
+    float q_a = q_cm == 5 ? q_ga : q_base.a + q_ga * (1.0 - q_base.a);
+    if (q_cm == 0) q_a = q_base.a;
+    int q_o = int(q_om + 0.5);
+    if (q_o == 0) q_a = 1.0;
+    else if (q_o == 2) q_a = max(q_a, clamp(sx_mx(q_rgb), 0.0, 1.0));
+    return vec4(q_rgb, clamp(q_a, 0.0, 1.0));
+}
+
 // ---- effect ----
 vec4 dg_vs(vec2 q_uv) { vec2 q_t = q_texel(dgv2); return 0.5 * (texture(dgv2, q_uv - vec2(0.0, q_t.y)) + texture(dgv2, q_uv + vec2(0.0, q_t.y))); }
 vec4 aurea_main(vec2 uv) {
-    float q_s = 13.8564 * aurea.layer.z * 2.0 * exp(0.0);
+    float q_s = 13.8564 * aurea.layer.z * 2.0 * exp(0.5 * log(max(widthX, 0.01) / max(widthY, 0.01)));
     vec2 q_st = vec2(q_texel(dgv2).x, 0.0);
     float q_r = ceil(3.0 * q_s); int q_n = int(min(ceil(q_r), 24.0)); float q_i2 = 0.5 / max(q_s * q_s, 1e-4);
     vec4 q_acc = dg_vs(uv); float q_ws = 1.0;

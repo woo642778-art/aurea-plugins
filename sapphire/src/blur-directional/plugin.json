@@ -1,90 +1,238 @@
 {
-  "aureaPlugin": 3,
+  "aureaPlugin": 3.1,
   "id": "community.sxfx.blur-directional",
-  "version": "2.0.0",
+  "version": "3.0.0",
   "author": "aurea-plugins (independent implementation)",
   "name": {
     "en": "SX Blur Directional",
     "pt-BR": "SX Blur Directional"
   },
   "description": {
-    "en": "Blur along one angle with a box, gaussian or trailing-fade kernel: 32 weighted taps smeared by two jittered box passes (2048 positions), so long blurs are continuous streaks. Shift moves the kernel ahead of or behind the pixel. Independent counterpart of the Boris FX Sapphire effect \"S_BlurDirectional\" for AUREA, written from scratch. Not affiliated with or endorsed by Boris FX.",
-    "pt-BR": "Blur along one angle with a box, gaussian or trailing-fade kernel: 32 weighted taps smeared by two jittered box passes (2048 positions), so long blurs are continuous streaks. Shift moves the kernel ahead of or behind the pixel. Equivalente independente do efeito \"S_BlurDirectional\" do Boris FX Sapphire para o AUREA, escrito do zero. Sem vinculo com a Boris FX."
+    "en": "Directional blur with independent length and shift per colour channel: 32 weighted taps (box, triangle or gauss) smeared by two jittered passes (2048 positions per channel), bias toward the leading or trailing side, global shift, edge mode, brightness, offset darks, mix and Matte input. Independent counterpart of the Boris FX Sapphire effect \"S_BlurDirectional\" for AUREA, written from scratch. Not affiliated with or endorsed by Boris FX.",
+    "pt-BR": "Directional blur with independent length and shift per colour channel: 32 weighted taps (box, triangle or gauss) smeared by two jittered passes (2048 positions per channel), bias toward the leading or trailing side, global shift, edge mode, brightness, offset darks, mix and Matte input. Equivalente independente do efeito \"S_BlurDirectional\" do Boris FX Sapphire para o AUREA, escrito do zero. Sem vinculo com a Boris FX."
   },
   "category": "SX Blur+Sharpen",
   "kind": "shader",
   "params": [
     {
-      "id": "direction",
+      "id": "matteLayer",
+      "type": "layerImage",
+      "label": "Matte"
+    },
+    {
+      "id": "blurAmt",
+      "type": "float",
+      "label": "Blur Amount",
+      "default": 0.4,
+      "min": 0,
+      "max": 10
+    },
+    {
+      "id": "angle",
       "type": "angle",
       "label": "Angle",
-      "default": 90,
-      "min": -360,
-      "max": 360
-    },
-    {
-      "id": "blurLength",
-      "type": "float",
-      "label": "Length",
-      "default": 40,
-      "min": 0,
-      "max": 3000
-    },
-    {
-      "id": "weighting",
-      "type": "enum",
-      "label": "Weighting",
-      "options": [
-        "Box",
-        "Gaussian",
-        "Fade (Trailing)"
-      ],
-      "default": 1
+      "default": 45,
+      "min": -3600,
+      "max": 3600
     },
     {
       "id": "shift",
       "type": "float",
       "label": "Shift",
       "default": 0,
-      "min": -1,
+      "min": -4,
+      "max": 4
+    },
+    {
+      "id": "bias",
+      "type": "float",
+      "label": "Bias",
+      "default": 0.5,
+      "min": 0,
       "max": 1
     },
     {
-      "id": "repeatEdges",
+      "id": "blurRed",
+      "type": "float",
+      "label": "Blur Red",
+      "default": 1,
+      "min": 0,
+      "max": 4
+    },
+    {
+      "id": "blurGreen",
+      "type": "float",
+      "label": "Blur Green",
+      "default": 1,
+      "min": 0,
+      "max": 4
+    },
+    {
+      "id": "blurBlue",
+      "type": "float",
+      "label": "Blur Blue",
+      "default": 1,
+      "min": 0,
+      "max": 4
+    },
+    {
+      "id": "shiftRed",
+      "type": "float",
+      "label": "Shift Red",
+      "default": 0,
+      "min": -4,
+      "max": 4
+    },
+    {
+      "id": "shiftGreen",
+      "type": "float",
+      "label": "Shift Green",
+      "default": 0,
+      "min": -4,
+      "max": 4
+    },
+    {
+      "id": "shiftBlue",
+      "type": "float",
+      "label": "Shift Blue",
+      "default": 0,
+      "min": -4,
+      "max": 4
+    },
+    {
+      "id": "brightness",
+      "type": "float",
+      "label": "Brightness",
+      "default": 1,
+      "min": 0,
+      "max": 10
+    },
+    {
+      "id": "offsetDarks",
+      "type": "float",
+      "label": "Offset Darks",
+      "default": 0,
+      "min": -8,
+      "max": 2
+    },
+    {
+      "id": "mixSrc",
+      "type": "float",
+      "label": "Mix With Source",
+      "default": 0,
+      "min": 0,
+      "max": 1
+    },
+    {
+      "id": "edgeMode",
+      "type": "enum",
+      "label": "Edge Mode",
+      "options": [
+        "Transparent",
+        "Repeat",
+        "Reflect"
+      ],
+      "default": 2
+    },
+    {
+      "id": "filterType",
+      "type": "enum",
+      "label": "Filter",
+      "options": [
+        "Box",
+        "Triangle",
+        "Gauss"
+      ],
+      "default": 0
+    },
+    {
+      "id": "invertMatte",
       "type": "bool",
-      "label": "Repeat Edges",
+      "label": "Invert Matte",
       "default": false
     },
     {
-      "id": "blurAlpha",
+      "id": "matteUse",
+      "type": "enum",
+      "label": "Matte Use",
+      "options": [
+        "Luma",
+        "Alpha"
+      ],
+      "default": 0
+    },
+    {
+      "id": "softBorders",
       "type": "bool",
-      "label": "Blur Alpha",
-      "default": true
+      "label": "Soft Borders",
+      "default": false
+    },
+    {
+      "id": "opacityMode",
+      "type": "enum",
+      "label": "Opacity",
+      "options": [
+        "All Opaque",
+        "Normal",
+        "As Premult"
+      ],
+      "default": 1
+    }
+  ],
+  "presets": [
+    {
+      "id": "speed",
+      "name": "Speed Streak",
+      "set": {
+        "blurAmt": 1.2,
+        "angle": 0,
+        "bias": 0.15,
+        "filterType": 1
+      }
+    },
+    {
+      "id": "prism",
+      "name": "Prism Smear",
+      "set": {
+        "blurRed": 1.4,
+        "blurBlue": 0.6,
+        "shiftRed": 0.15,
+        "shiftBlue": -0.15
+      }
+    },
+    {
+      "id": "rain",
+      "name": "Rain Streaks",
+      "set": {
+        "angle": -75,
+        "blurAmt": 0.5,
+        "filterType": 2
+      }
     }
   ],
   "passes": [
     {
       "shader": "pass1.frag",
-      "target": "dl0"
+      "target": "bd0"
     },
     {
       "shader": "pass2.frag",
-      "target": "dl1",
+      "target": "bd1",
       "inputs": {
-        "dl0": "dl0"
+        "bd0": "bd0"
       }
     },
     {
       "shader": "pass3.frag",
-      "target": "dl2",
+      "target": "bd2",
       "inputs": {
-        "dl1": "dl1"
+        "bd1": "bd1"
       }
     },
     {
       "shader": "pass4.frag",
       "inputs": {
-        "dl2": "dl2"
+        "bd2": "bd2"
       }
     }
   ],

@@ -1,51 +1,64 @@
 {
-  "aureaPlugin": 3,
+  "aureaPlugin": 3.1,
   "id": "community.sxfx.light-leak",
-  "version": "2.0.0",
+  "version": "3.0.0",
   "author": "aurea-plugins (independent implementation)",
   "name": {
     "en": "SX Light Leak",
     "pt-BR": "SX Light Leak"
   },
   "description": {
-    "en": "Organic film light leaks from a chosen position and direction: six drifting, fractal-edged, elongated light sources in three colours with hot cores, spread, scale, speed and an Overlay mode that never darkens. Blue-noise dithered. Independent counterpart of the Boris FX Sapphire effect \"S_LightLeak\" for AUREA, written from scratch. Not affiliated with or endorsed by Boris FX.",
-    "pt-BR": "Organic film light leaks from a chosen position and direction: six drifting, fractal-edged, elongated light sources in three colours with hot cores, spread, scale, speed and an Overlay mode that never darkens. Blue-noise dithered. Equivalente independente do efeito \"S_LightLeak\" do Boris FX Sapphire para o AUREA, escrito do zero. Sem vinculo com a Boris FX."
+    "en": "Film light leaks from three independent elements, each an elliptical outer / mid / center colour gradient distorted by boiling fractal noise with its own size, height, angle, speed and centre; global scale, darks offset, hue, saturation, gamma, flicker and random motion, plus a thresholded glow of the leak itself and a mask input. Blue-noise dithered. Independent counterpart of the Boris FX Sapphire effect \"S_LightLeak\" for AUREA, written from scratch. Not affiliated with or endorsed by Boris FX.",
+    "pt-BR": "Film light leaks from three independent elements, each an elliptical outer / mid / center colour gradient distorted by boiling fractal noise with its own size, height, angle, speed and centre; global scale, darks offset, hue, saturation, gamma, flicker and random motion, plus a thresholded glow of the leak itself and a mask input. Blue-noise dithered. Equivalente independente do efeito \"S_LightLeak\" do Boris FX Sapphire para o AUREA, escrito do zero. Sem vinculo com a Boris FX."
   },
   "category": "SX Lighting",
   "kind": "shader",
   "params": [
     {
-      "id": "leakPosition",
-      "type": "point",
-      "label": "Position",
-      "default": [
-        0.12,
-        0.3
-      ]
-    },
-    {
-      "id": "leakSpread",
+      "id": "scaleLights",
       "type": "float",
-      "label": "Spread",
-      "default": 60,
-      "min": 1,
-      "max": 400
+      "label": "Scale Lights",
+      "default": 1,
+      "min": 0,
+      "max": 10
     },
     {
-      "id": "leakScale",
+      "id": "offsetDarks",
       "type": "float",
-      "label": "Scale",
-      "default": 100,
-      "min": 5,
-      "max": 500
+      "label": "Offset Darks",
+      "default": 0,
+      "min": -8,
+      "max": 2
     },
     {
-      "id": "leakAngle",
-      "type": "angle",
-      "label": "Angle",
-      "default": 20,
-      "min": -360,
-      "max": 360
+      "id": "leakColor",
+      "type": "color",
+      "label": "Color",
+      "default": "#FFFFFF"
+    },
+    {
+      "id": "hueShift",
+      "type": "float",
+      "label": "Hue Shift",
+      "default": 0,
+      "min": -4,
+      "max": 4
+    },
+    {
+      "id": "saturation",
+      "type": "float",
+      "label": "Saturation",
+      "default": 1,
+      "min": -2,
+      "max": 8
+    },
+    {
+      "id": "gamma",
+      "type": "float",
+      "label": "Gamma",
+      "default": 1,
+      "min": 0.1,
+      "max": 5
     },
     {
       "id": "speed",
@@ -56,55 +69,807 @@
       "max": 20
     },
     {
-      "id": "leakIntensity",
+      "id": "shift",
+      "type": "point",
+      "label": "Shift",
+      "default": [
+        0,
+        0
+      ]
+    },
+    {
+      "id": "flickerAmp",
       "type": "float",
-      "label": "Brightness",
-      "default": 100,
+      "label": "Flicker Amp",
+      "default": 0.2,
       "min": 0,
-      "max": 400
+      "max": 4
     },
     {
-      "id": "color1",
-      "type": "color",
-      "label": "Color 1",
-      "default": "#FF6A00"
+      "id": "flickerFreq",
+      "type": "float",
+      "label": "Flicker Freq",
+      "default": 4,
+      "min": 0,
+      "max": 40
     },
     {
-      "id": "color2",
-      "type": "color",
-      "label": "Color 2",
-      "default": "#FFC24A"
-    },
-    {
-      "id": "color3",
-      "type": "color",
-      "label": "Color 3",
-      "default": "#FF2D6F"
-    },
-    {
-      "id": "randomSeed",
-      "type": "int",
-      "label": "Seed",
+      "id": "randomMotion",
+      "type": "float",
+      "label": "Random Motion",
       "default": 0,
       "min": 0,
-      "max": 999
+      "max": 10
     },
     {
-      "id": "blendMode",
+      "id": "randomFreq",
+      "type": "float",
+      "label": "Random Frequency",
+      "default": 4,
+      "min": 0,
+      "max": 40
+    },
+    {
+      "id": "seed",
+      "type": "float",
+      "label": "Seed",
+      "default": 0.123,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "bgBright",
+      "type": "float",
+      "label": "Bg Brightness",
+      "default": 1,
+      "min": 0,
+      "max": 4
+    },
+    {
+      "id": "combine",
       "type": "enum",
       "label": "Combine",
       "options": [
-        "Add",
         "Screen",
-        "Overlay",
+        "Add",
         "Leaks Only"
       ],
+      "default": 0
+    },
+    {
+      "id": "affectAlpha",
+      "type": "float",
+      "label": "Affect Alpha",
+      "default": 1,
+      "min": 0,
+      "max": 4
+    },
+    {
+      "id": "glowBright",
+      "type": "float",
+      "label": "Glow Brightness",
+      "default": 1,
+      "min": 0,
+      "max": 10
+    },
+    {
+      "id": "glowWidth",
+      "type": "float",
+      "label": "Glow Width",
+      "default": 0.4,
+      "min": 0,
+      "max": 4
+    },
+    {
+      "id": "glowThr",
+      "type": "float",
+      "label": "Glow Threshold",
+      "default": 0.8,
+      "min": 0,
+      "max": 4
+    },
+    {
+      "id": "en1",
+      "type": "bool",
+      "label": "Element1 Enable",
+      "default": true
+    },
+    {
+      "id": "size1",
+      "type": "float",
+      "label": "Size1",
+      "default": 2,
+      "min": 0,
+      "max": 20,
+      "visible_if": {
+        "param": "en1",
+        "equals": true
+      }
+    },
+    {
+      "id": "rel1",
+      "type": "float",
+      "label": "Rel Height1",
+      "default": 2,
+      "min": 0,
+      "max": 10,
+      "visible_if": {
+        "param": "en1",
+        "equals": true
+      }
+    },
+    {
+      "id": "bright1",
+      "type": "float",
+      "label": "Brightness1",
+      "default": 0.2,
+      "min": 0,
+      "max": 10,
+      "visible_if": {
+        "param": "en1",
+        "equals": true
+      }
+    },
+    {
+      "id": "speed1",
+      "type": "float",
+      "label": "Speed1",
+      "default": 1,
+      "min": 0,
+      "max": 20,
+      "visible_if": {
+        "param": "en1",
+        "equals": true
+      }
+    },
+    {
+      "id": "angle1",
+      "type": "float",
+      "label": "Angle1",
+      "default": 175,
+      "min": -3600,
+      "max": 3600,
+      "visible_if": {
+        "param": "en1",
+        "equals": true
+      }
+    },
+    {
+      "id": "center1",
+      "type": "point",
+      "label": "Center1",
+      "default": [
+        0.5,
+        0.5
+      ],
+      "visible_if": {
+        "param": "en1",
+        "equals": true
+      }
+    },
+    {
+      "id": "outer1",
+      "type": "color",
+      "label": "Outer Color1",
+      "default": "#FFFF26",
+      "visible_if": {
+        "param": "en1",
+        "equals": true
+      }
+    },
+    {
+      "id": "mid1",
+      "type": "color",
+      "label": "Mid Color1",
+      "default": "#FFB24C",
+      "visible_if": {
+        "param": "en1",
+        "equals": true
+      }
+    },
+    {
+      "id": "cen1",
+      "type": "color",
+      "label": "Center Color1",
+      "default": "#FF1A00",
+      "visible_if": {
+        "param": "en1",
+        "equals": true
+      }
+    },
+    {
+      "id": "midp1",
+      "type": "float",
+      "label": "Midpoint1",
+      "default": 0.5,
+      "min": 0,
+      "max": 1,
+      "visible_if": {
+        "param": "en1",
+        "equals": true
+      }
+    },
+    {
+      "id": "soft1",
+      "type": "float",
+      "label": "Softness1",
+      "default": 0.4,
+      "min": 0,
+      "max": 4,
+      "visible_if": {
+        "param": "en1",
+        "equals": true
+      }
+    },
+    {
+      "id": "namp1",
+      "type": "float",
+      "label": "Noise Amp1",
+      "default": 2,
+      "min": 0,
+      "max": 10,
+      "visible_if": {
+        "param": "en1",
+        "equals": true
+      }
+    },
+    {
+      "id": "nfreq1",
+      "type": "float",
+      "label": "Noise Freq1",
+      "default": 1.5,
+      "min": 0,
+      "max": 20,
+      "visible_if": {
+        "param": "en1",
+        "equals": true
+      }
+    },
+    {
+      "id": "nrel1",
+      "type": "float",
+      "label": "Noise Freq Rel Y1",
+      "default": 1,
+      "min": 0,
+      "max": 10,
+      "visible_if": {
+        "param": "en1",
+        "equals": true
+      }
+    },
+    {
+      "id": "ndet1",
+      "type": "float",
+      "label": "Noise Detail1",
+      "default": 0,
+      "min": 0,
+      "max": 1,
+      "visible_if": {
+        "param": "en1",
+        "equals": true
+      }
+    },
+    {
+      "id": "nboil1",
+      "type": "float",
+      "label": "Noise Boil Speed1",
+      "default": 1,
+      "min": 0,
+      "max": 20,
+      "visible_if": {
+        "param": "en1",
+        "equals": true
+      }
+    },
+    {
+      "id": "en2",
+      "type": "bool",
+      "label": "Element2 Enable",
+      "default": false
+    },
+    {
+      "id": "size2",
+      "type": "float",
+      "label": "Size2",
+      "default": 2,
+      "min": 0,
+      "max": 20,
+      "visible_if": {
+        "param": "en2",
+        "equals": true
+      }
+    },
+    {
+      "id": "rel2",
+      "type": "float",
+      "label": "Rel Height2",
+      "default": 2,
+      "min": 0,
+      "max": 10,
+      "visible_if": {
+        "param": "en2",
+        "equals": true
+      }
+    },
+    {
+      "id": "bright2",
+      "type": "float",
+      "label": "Brightness2",
+      "default": 1,
+      "min": 0,
+      "max": 10,
+      "visible_if": {
+        "param": "en2",
+        "equals": true
+      }
+    },
+    {
+      "id": "speed2",
+      "type": "float",
+      "label": "Speed2",
+      "default": 1,
+      "min": 0,
+      "max": 20,
+      "visible_if": {
+        "param": "en2",
+        "equals": true
+      }
+    },
+    {
+      "id": "angle2",
+      "type": "float",
+      "label": "Angle2",
+      "default": 175,
+      "min": -3600,
+      "max": 3600,
+      "visible_if": {
+        "param": "en2",
+        "equals": true
+      }
+    },
+    {
+      "id": "center2",
+      "type": "point",
+      "label": "Center2",
+      "default": [
+        0.0,
+        1.0
+      ],
+      "visible_if": {
+        "param": "en2",
+        "equals": true
+      }
+    },
+    {
+      "id": "outer2",
+      "type": "color",
+      "label": "Outer Color2",
+      "default": "#40261A",
+      "visible_if": {
+        "param": "en2",
+        "equals": true
+      }
+    },
+    {
+      "id": "mid2",
+      "type": "color",
+      "label": "Mid Color2",
+      "default": "#B21F38",
+      "visible_if": {
+        "param": "en2",
+        "equals": true
+      }
+    },
+    {
+      "id": "cen2",
+      "type": "color",
+      "label": "Center Color2",
+      "default": "#FFFFFF",
+      "visible_if": {
+        "param": "en2",
+        "equals": true
+      }
+    },
+    {
+      "id": "midp2",
+      "type": "float",
+      "label": "Midpoint2",
+      "default": 0.5,
+      "min": 0,
+      "max": 1,
+      "visible_if": {
+        "param": "en2",
+        "equals": true
+      }
+    },
+    {
+      "id": "soft2",
+      "type": "float",
+      "label": "Softness2",
+      "default": 0.4,
+      "min": 0,
+      "max": 4,
+      "visible_if": {
+        "param": "en2",
+        "equals": true
+      }
+    },
+    {
+      "id": "namp2",
+      "type": "float",
+      "label": "Noise Amp2",
+      "default": 1,
+      "min": 0,
+      "max": 10,
+      "visible_if": {
+        "param": "en2",
+        "equals": true
+      }
+    },
+    {
+      "id": "nfreq2",
+      "type": "float",
+      "label": "Noise Freq2",
+      "default": 3,
+      "min": 0,
+      "max": 20,
+      "visible_if": {
+        "param": "en2",
+        "equals": true
+      }
+    },
+    {
+      "id": "nrel2",
+      "type": "float",
+      "label": "Noise Freq Rel Y2",
+      "default": 1,
+      "min": 0,
+      "max": 10,
+      "visible_if": {
+        "param": "en2",
+        "equals": true
+      }
+    },
+    {
+      "id": "ndet2",
+      "type": "float",
+      "label": "Noise Detail2",
+      "default": 0,
+      "min": 0,
+      "max": 1,
+      "visible_if": {
+        "param": "en2",
+        "equals": true
+      }
+    },
+    {
+      "id": "nboil2",
+      "type": "float",
+      "label": "Noise Boil Speed2",
+      "default": 0,
+      "min": 0,
+      "max": 20,
+      "visible_if": {
+        "param": "en2",
+        "equals": true
+      }
+    },
+    {
+      "id": "en3",
+      "type": "bool",
+      "label": "Element3 Enable",
+      "default": false
+    },
+    {
+      "id": "size3",
+      "type": "float",
+      "label": "Size3",
+      "default": 0.25,
+      "min": 0,
+      "max": 20,
+      "visible_if": {
+        "param": "en3",
+        "equals": true
+      }
+    },
+    {
+      "id": "rel3",
+      "type": "float",
+      "label": "Rel Height3",
+      "default": 1,
+      "min": 0,
+      "max": 10,
+      "visible_if": {
+        "param": "en3",
+        "equals": true
+      }
+    },
+    {
+      "id": "bright3",
+      "type": "float",
+      "label": "Brightness3",
+      "default": 1,
+      "min": 0,
+      "max": 10,
+      "visible_if": {
+        "param": "en3",
+        "equals": true
+      }
+    },
+    {
+      "id": "speed3",
+      "type": "float",
+      "label": "Speed3",
+      "default": 1,
+      "min": 0,
+      "max": 20,
+      "visible_if": {
+        "param": "en3",
+        "equals": true
+      }
+    },
+    {
+      "id": "angle3",
+      "type": "float",
+      "label": "Angle3",
+      "default": 175,
+      "min": -3600,
+      "max": 3600,
+      "visible_if": {
+        "param": "en3",
+        "equals": true
+      }
+    },
+    {
+      "id": "center3",
+      "type": "point",
+      "label": "Center3",
+      "default": [
+        1.0,
+        0.0
+      ],
+      "visible_if": {
+        "param": "en3",
+        "equals": true
+      }
+    },
+    {
+      "id": "outer3",
+      "type": "color",
+      "label": "Outer Color3",
+      "default": "#333300",
+      "visible_if": {
+        "param": "en3",
+        "equals": true
+      }
+    },
+    {
+      "id": "mid3",
+      "type": "color",
+      "label": "Mid Color3",
+      "default": "#8C6600",
+      "visible_if": {
+        "param": "en3",
+        "equals": true
+      }
+    },
+    {
+      "id": "cen3",
+      "type": "color",
+      "label": "Center Color3",
+      "default": "#FFB200",
+      "visible_if": {
+        "param": "en3",
+        "equals": true
+      }
+    },
+    {
+      "id": "midp3",
+      "type": "float",
+      "label": "Midpoint3",
+      "default": 0.5,
+      "min": 0,
+      "max": 1,
+      "visible_if": {
+        "param": "en3",
+        "equals": true
+      }
+    },
+    {
+      "id": "soft3",
+      "type": "float",
+      "label": "Softness3",
+      "default": 0.4,
+      "min": 0,
+      "max": 4,
+      "visible_if": {
+        "param": "en3",
+        "equals": true
+      }
+    },
+    {
+      "id": "namp3",
+      "type": "float",
+      "label": "Noise Amp3",
+      "default": 0.5,
+      "min": 0,
+      "max": 10,
+      "visible_if": {
+        "param": "en3",
+        "equals": true
+      }
+    },
+    {
+      "id": "nfreq3",
+      "type": "float",
+      "label": "Noise Freq3",
+      "default": 1,
+      "min": 0,
+      "max": 20,
+      "visible_if": {
+        "param": "en3",
+        "equals": true
+      }
+    },
+    {
+      "id": "nrel3",
+      "type": "float",
+      "label": "Noise Freq Rel Y3",
+      "default": 1,
+      "min": 0,
+      "max": 10,
+      "visible_if": {
+        "param": "en3",
+        "equals": true
+      }
+    },
+    {
+      "id": "ndet3",
+      "type": "float",
+      "label": "Noise Detail3",
+      "default": 0,
+      "min": 0,
+      "max": 1,
+      "visible_if": {
+        "param": "en3",
+        "equals": true
+      }
+    },
+    {
+      "id": "nboil3",
+      "type": "float",
+      "label": "Noise Boil Speed3",
+      "default": 0,
+      "min": 0,
+      "max": 20,
+      "visible_if": {
+        "param": "en3",
+        "equals": true
+      }
+    },
+    {
+      "id": "opacityMode",
+      "type": "enum",
+      "label": "Opacity",
+      "options": [
+        "All Opaque",
+        "Normal",
+        "As Premult"
+      ],
       "default": 1
+    },
+    {
+      "id": "maskLayer",
+      "type": "layerImage",
+      "label": "Mask"
+    },
+    {
+      "id": "maskUse",
+      "type": "enum",
+      "label": "Mask Use",
+      "options": [
+        "Luma",
+        "Alpha"
+      ],
+      "default": 0
+    },
+    {
+      "id": "maskBlur",
+      "type": "float",
+      "label": "Blur Mask",
+      "default": 0.05,
+      "min": 0,
+      "max": 2
+    },
+    {
+      "id": "maskInvert",
+      "type": "bool",
+      "label": "Invert Mask",
+      "default": false
+    }
+  ],
+  "presets": [
+    {
+      "id": "warm-burn",
+      "name": "Warm Burn",
+      "set": {
+        "bright1": 0.5,
+        "en2": true,
+        "bright2": 0.6
+      }
+    },
+    {
+      "id": "three-leaks",
+      "name": "Three Leaks",
+      "set": {
+        "en2": true,
+        "en3": true,
+        "bright1": 0.4,
+        "bright3": 1.5
+      }
+    },
+    {
+      "id": "cool",
+      "name": "Cool Leak",
+      "set": {
+        "hueShift": 0.5,
+        "bright1": 0.5
+      }
+    },
+    {
+      "id": "flicker",
+      "name": "Projector Flicker",
+      "set": {
+        "flickerAmp": 0.8,
+        "flickerFreq": 10,
+        "randomMotion": 1
+      }
     }
   ],
   "passes": [
     {
-      "shader": "main.frag"
+      "shader": "pass1.frag",
+      "target": "lke",
+      "scale": 0.25
+    },
+    {
+      "shader": "pass2.frag",
+      "target": "lgh",
+      "scale": 0.25,
+      "inputs": {
+        "lke": "lke"
+      }
+    },
+    {
+      "shader": "pass3.frag",
+      "target": "lgv",
+      "scale": 0.25,
+      "inputs": {
+        "lgh": "lgh"
+      }
+    },
+    {
+      "shader": "pass4.frag",
+      "target": "lwh",
+      "scale": 0.125,
+      "inputs": {
+        "lgv": "lgv"
+      }
+    },
+    {
+      "shader": "pass5.frag",
+      "target": "lwv",
+      "scale": 0.125,
+      "inputs": {
+        "lwh": "lwh"
+      }
+    },
+    {
+      "shader": "pass6.frag",
+      "inputs": {
+        "lgv": "lgv",
+        "lwv": "lwv"
+      }
     }
   ],
   "textures": {

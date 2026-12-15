@@ -1,182 +1,155 @@
 {
-  "aureaPlugin": 3,
+  "aureaPlugin": 3.1,
   "id": "community.sxfx.wipe-pixelate",
-  "version": "2.0.0",
+  "version": "3.0.0",
   "author": "aurea-plugins (independent implementation)",
   "name": {
     "en": "SX Wipe Pixelate",
     "pt-BR": "SX Wipe Pixelate"
   },
   "description": {
-    "en": "A pixelates into ever larger blocks, crossfades to B at the coarsest point and resolves back: every block takes the area-averaged colour of its footprint (gaussian pyramid, since a uniform crossfade commutes with averaging only one pyramid is needed), block growth curve and mix width. Independent counterpart of the Boris FX Sapphire effect \"S_WipePixelate\" for AUREA, written from scratch. Not affiliated with or endorsed by Boris FX.",
-    "pt-BR": "A pixelates into ever larger blocks, crossfades to B at the coarsest point and resolves back: every block takes the area-averaged colour of its footprint (gaussian pyramid, since a uniform crossfade commutes with averaging only one pyramid is needed), block growth curve and mix width. Equivalente independente do efeito \"S_WipePixelate\" do Boris FX Sapphire para o AUREA, escrito do zero. Sem vinculo com a Boris FX."
+    "en": "Pixelating wipe: a band around the moving edge turns into blocks (each the true average of its area, from whichever clip the block belongs to) that switch block by block, optionally out of order (Chunky); edge band width, angle, block frequency and aspect, seed. Independent counterpart of the Boris FX Sapphire effect \"S_WipePixelate\" for AUREA, written from scratch. Not affiliated with or endorsed by Boris FX.",
+    "pt-BR": "Pixelating wipe: a band around the moving edge turns into blocks (each the true average of its area, from whichever clip the block belongs to) that switch block by block, optionally out of order (Chunky); edge band width, angle, block frequency and aspect, seed. Equivalente independente do efeito \"S_WipePixelate\" do Boris FX Sapphire para o AUREA, escrito do zero. Sem vinculo com a Boris FX."
   },
   "category": "SX Transitions",
   "kind": "shader",
   "params": [
     {
-      "id": "completion",
+      "id": "bgLayer",
+      "type": "layerImage",
+      "label": "Back"
+    },
+    {
+      "id": "transDir",
+      "type": "enum",
+      "label": "Transition Dir",
+      "options": [
+        "Wipe Off to Bg",
+        "Wipe On from Bg",
+        "Auto Trans"
+      ],
+      "default": 0
+    },
+    {
+      "id": "percent",
       "type": "float",
-      "label": "Transition Completion",
+      "label": "Wipe Percent",
       "default": 0,
+      "min": 0,
+      "max": 1
+    },
+    {
+      "id": "autoStart",
+      "type": "float",
+      "label": "Auto Start (s)",
+      "default": 0,
+      "min": 0,
+      "max": 3600,
+      "visible_if": {
+        "param": "transDir",
+        "equals": 2
+      }
+    },
+    {
+      "id": "autoDur",
+      "type": "float",
+      "label": "Auto Duration (s)",
+      "default": 1,
+      "min": 0.01,
+      "max": 600,
+      "visible_if": {
+        "param": "transDir",
+        "equals": 2
+      }
+    },
+    {
+      "id": "edgeWidth",
+      "type": "float",
+      "label": "Edge Width",
+      "default": 1,
+      "min": 0.0138,
+      "max": 10
+    },
+    {
+      "id": "angle",
+      "type": "angle",
+      "label": "Angle",
+      "default": 0,
+      "min": -3600,
+      "max": 3600
+    },
+    {
+      "id": "pixFreq",
+      "type": "float",
+      "label": "Pixel Frequency",
+      "default": 20,
+      "min": 0.1,
+      "max": 400
+    },
+    {
+      "id": "pixRelW",
+      "type": "float",
+      "label": "Pixel Rel Width",
+      "default": 1,
+      "min": 0.01,
+      "max": 10
+    },
+    {
+      "id": "chunky",
+      "type": "float",
+      "label": "Chunky",
+      "default": 0,
+      "min": 0,
+      "max": 4
+    },
+    {
+      "id": "seed",
+      "type": "float",
+      "label": "Seed",
+      "default": 0.23,
       "min": 0,
       "max": 100
     },
     {
-      "id": "destination",
-      "type": "layerImage",
-      "label": "Destination Layer"
+      "id": "opacityMode",
+      "type": "enum",
+      "label": "Opacity",
+      "options": [
+        "All Opaque",
+        "Normal",
+        "As Premult"
+      ],
+      "default": 1
+    }
+  ],
+  "presets": [
+    {
+      "id": "chunky",
+      "name": "Chunky",
+      "set": {
+        "chunky": 1.5,
+        "pixFreq": 12
+      }
     },
     {
-      "id": "maxBlock",
-      "type": "float",
-      "label": "Max Block (px)",
-      "default": 48,
-      "min": 2,
-      "max": 400
+      "id": "fine",
+      "name": "Fine Mosaic",
+      "set": {
+        "pixFreq": 60,
+        "edgeWidth": 0.5
+      }
     },
     {
-      "id": "curve",
-      "type": "float",
-      "label": "Curve",
-      "default": 1,
-      "min": 0.2,
-      "max": 5
-    },
-    {
-      "id": "mixWidth",
-      "type": "float",
-      "label": "Mix Width",
-      "default": 0.2,
-      "min": 0,
-      "max": 1
+      "id": "down",
+      "name": "Top Down",
+      "set": {
+        "angle": -90
+      }
     }
   ],
   "passes": [
     {
-      "shader": "pass1.frag",
-      "target": "pm"
-    },
-    {
-      "shader": "pass2.frag",
-      "target": "pp1h",
-      "inputs": {
-        "pm": "pm"
-      }
-    },
-    {
-      "shader": "pass3.frag",
-      "target": "pp1v",
-      "inputs": {
-        "pp1h": "pp1h"
-      }
-    },
-    {
-      "shader": "pass4.frag",
-      "target": "pp2h",
-      "inputs": {
-        "pp1v": "pp1v"
-      }
-    },
-    {
-      "shader": "pass5.frag",
-      "target": "pp2v",
-      "inputs": {
-        "pp2h": "pp2h"
-      }
-    },
-    {
-      "shader": "pass6.frag",
-      "target": "pp3h",
-      "scale": 0.5,
-      "inputs": {
-        "pp2v": "pp2v"
-      }
-    },
-    {
-      "shader": "pass7.frag",
-      "target": "pp3v",
-      "scale": 0.5,
-      "inputs": {
-        "pp3h": "pp3h"
-      }
-    },
-    {
-      "shader": "pass8.frag",
-      "target": "pp4h",
-      "scale": 0.5,
-      "inputs": {
-        "pp3v": "pp3v"
-      }
-    },
-    {
-      "shader": "pass9.frag",
-      "target": "pp4v",
-      "scale": 0.5,
-      "inputs": {
-        "pp4h": "pp4h"
-      }
-    },
-    {
-      "shader": "pass10.frag",
-      "target": "pp5h",
-      "scale": 0.25,
-      "inputs": {
-        "pp4v": "pp4v"
-      }
-    },
-    {
-      "shader": "pass11.frag",
-      "target": "pp5v",
-      "scale": 0.25,
-      "inputs": {
-        "pp5h": "pp5h"
-      }
-    },
-    {
-      "shader": "pass12.frag",
-      "target": "pp6h",
-      "scale": 0.25,
-      "inputs": {
-        "pp5v": "pp5v"
-      }
-    },
-    {
-      "shader": "pass13.frag",
-      "target": "pp6v",
-      "scale": 0.25,
-      "inputs": {
-        "pp6h": "pp6h"
-      }
-    },
-    {
-      "shader": "pass14.frag",
-      "target": "pp7h",
-      "scale": 0.125,
-      "inputs": {
-        "pp6v": "pp6v"
-      }
-    },
-    {
-      "shader": "pass15.frag",
-      "target": "pp7v",
-      "scale": 0.125,
-      "inputs": {
-        "pp7h": "pp7h"
-      }
-    },
-    {
-      "shader": "pass16.frag",
-      "inputs": {
-        "pp1v": "pp1v",
-        "pp2v": "pp2v",
-        "pp3v": "pp3v",
-        "pp4v": "pp4v",
-        "pp5v": "pp5v",
-        "pp6v": "pp6v",
-        "pp7v": "pp7v",
-        "pm": "pm"
-      }
+      "shader": "main.frag"
     }
   ]
 }

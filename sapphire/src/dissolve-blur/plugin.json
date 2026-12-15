@@ -1,61 +1,151 @@
 {
-  "aureaPlugin": 3,
+  "aureaPlugin": 3.1,
   "id": "community.sxfx.dissolve-blur",
-  "version": "2.0.0",
+  "version": "3.0.0",
   "author": "aurea-plugins (independent implementation)",
   "name": {
     "en": "SX Dissolve Blur",
     "pt-BR": "SX Dissolve Blur"
   },
   "description": {
-    "en": "A blurs away while B comes into focus, each through the exact-sigma gaussian stack (any radius, no steps), crossfaded over the dissolve width, with an optional brightness bump mid-way; edges can repeat so full-frame layers do not darken at the border. Independent counterpart of the Boris FX Sapphire effect \"S_DissolveBlur\" for AUREA, written from scratch. Not affiliated with or endorsed by Boris FX.",
-    "pt-BR": "A blurs away while B comes into focus, each through the exact-sigma gaussian stack (any radius, no steps), crossfaded over the dissolve width, with an optional brightness bump mid-way; edges can repeat so full-frame layers do not darken at the border. Equivalente independente do efeito \"S_DissolveBlur\" do Boris FX Sapphire para o AUREA, escrito do zero. Sem vinculo com a Boris FX."
+    "en": "The outgoing clip blurs away and the incoming one resolves out of blur through the exact-sigma gaussian stack: blur amount, X / Y extent (horizontal smear by default), separate from / to scales and box, triangle or gauss filter by equal variance. Independent counterpart of the Boris FX Sapphire effect \"S_DissolveBlur\" for AUREA, written from scratch. Not affiliated with or endorsed by Boris FX.",
+    "pt-BR": "The outgoing clip blurs away and the incoming one resolves out of blur through the exact-sigma gaussian stack: blur amount, X / Y extent (horizontal smear by default), separate from / to scales and box, triangle or gauss filter by equal variance. Equivalente independente do efeito \"S_DissolveBlur\" do Boris FX Sapphire para o AUREA, escrito do zero. Sem vinculo com a Boris FX."
   },
   "category": "SX Transitions",
   "kind": "shader",
   "params": [
     {
-      "id": "completion",
-      "type": "float",
-      "label": "Transition Completion",
-      "default": 0,
-      "min": 0,
-      "max": 100
-    },
-    {
-      "id": "destination",
+      "id": "bgLayer",
       "type": "layerImage",
-      "label": "Destination Layer"
+      "label": "Back"
     },
     {
-      "id": "maxBlur",
-      "type": "float",
-      "label": "Max Blur (px)",
-      "default": 40,
-      "min": 0,
-      "max": 800
+      "id": "transDir",
+      "type": "enum",
+      "label": "Transition Dir",
+      "options": [
+        "Dissolve Off to Bg",
+        "Dissolve On from Bg",
+        "Auto Trans"
+      ],
+      "default": 0
     },
     {
-      "id": "dissolveWidth",
+      "id": "percent",
       "type": "float",
-      "label": "Dissolve Width",
-      "default": 0.6,
+      "label": "Dissolve Percent",
+      "default": 0,
       "min": 0,
       "max": 1
     },
     {
-      "id": "brightness",
+      "id": "autoStart",
       "type": "float",
-      "label": "Mid Brightness (stops)",
+      "label": "Auto Start (s)",
       "default": 0,
-      "min": -2,
-      "max": 2
+      "min": 0,
+      "max": 3600,
+      "visible_if": {
+        "param": "transDir",
+        "equals": 2
+      }
     },
     {
-      "id": "repeatEdges",
-      "type": "bool",
-      "label": "Repeat Edges",
-      "default": true
+      "id": "autoDur",
+      "type": "float",
+      "label": "Auto Duration (s)",
+      "default": 1,
+      "min": 0.01,
+      "max": 600,
+      "visible_if": {
+        "param": "transDir",
+        "equals": 2
+      }
+    },
+    {
+      "id": "blurAmt",
+      "type": "float",
+      "label": "Blur Amount",
+      "default": 2,
+      "min": 0,
+      "max": 20
+    },
+    {
+      "id": "blurRel",
+      "type": "point",
+      "label": "Blur Rel",
+      "default": [
+        1,
+        0
+      ]
+    },
+    {
+      "id": "blurRelFrom",
+      "type": "float",
+      "label": "Blur Rel From",
+      "default": 1,
+      "min": 0,
+      "max": 10
+    },
+    {
+      "id": "blurRelTo",
+      "type": "float",
+      "label": "Blur Rel To",
+      "default": 1,
+      "min": 0,
+      "max": 10
+    },
+    {
+      "id": "blurFilter",
+      "type": "enum",
+      "label": "Blur Filter",
+      "options": [
+        "Box",
+        "Triangle",
+        "Gauss"
+      ],
+      "default": 2
+    },
+    {
+      "id": "opacityMode",
+      "type": "enum",
+      "label": "Opacity",
+      "options": [
+        "All Opaque",
+        "Normal",
+        "As Premult"
+      ],
+      "default": 1
+    }
+  ],
+  "presets": [
+    {
+      "id": "defocus",
+      "name": "Defocus Swap",
+      "set": {
+        "blurRel": [
+          1,
+          1
+        ],
+        "blurAmt": 0.6
+      }
+    },
+    {
+      "id": "vertical",
+      "name": "Vertical Smear",
+      "set": {
+        "blurRel": [
+          0,
+          1
+        ]
+      }
+    },
+    {
+      "id": "in-focus",
+      "name": "Sharp Arrival",
+      "set": {
+        "blurRelTo": 0.2
+      }
     }
   ],
   "passes": [

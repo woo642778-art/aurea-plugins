@@ -1,19 +1,29 @@
 {
-  "aureaPlugin": 3,
+  "aureaPlugin": 3.1,
   "id": "community.sxfx.edge-rays",
-  "version": "2.0.0",
+  "version": "3.0.0",
   "author": "aurea-plugins (independent implementation)",
   "name": {
     "en": "SX Edge Rays",
     "pt-BR": "SX Edge Rays"
   },
   "description": {
-    "en": "Rays streaming from the luma and alpha edges of the layer away from a center, with the same 4096-sample zoom kernel; separate luma and alpha edge gains and edge width. Independent counterpart of the Boris FX Sapphire effect \"S_EdgeRays\" for AUREA, written from scratch. Not affiliated with or endorsed by Boris FX.",
-    "pt-BR": "Rays streaming from the luma and alpha edges of the layer away from a center, with the same 4096-sample zoom kernel; separate luma and alpha edge gains and edge width. Equivalente independente do efeito \"S_EdgeRays\" do Boris FX Sapphire para o AUREA, escrito do zero. Sem vinculo com a Boris FX."
+    "en": "Rays cast from the luma and alpha edges of the layer through the same 4096-sample signed zoom kernel as SX Rays: edge thickness and brightness, optional dark rays from the dark side of each edge, per-channel length, reverse rays, shimmer, atmosphere and Show Edges / Rays views. Independent counterpart of the Boris FX Sapphire effect \"S_EdgeRays\" for AUREA, written from scratch. Not affiliated with or endorsed by Boris FX.",
+    "pt-BR": "Rays cast from the luma and alpha edges of the layer through the same 4096-sample signed zoom kernel as SX Rays: edge thickness and brightness, optional dark rays from the dark side of each edge, per-channel length, reverse rays, shimmer, atmosphere and Show Edges / Rays views. Equivalente independente do efeito \"S_EdgeRays\" do Boris FX Sapphire para o AUREA, escrito do zero. Sem vinculo com a Boris FX."
   },
   "category": "SX Lighting",
   "kind": "shader",
   "params": [
+    {
+      "id": "bgLayer",
+      "type": "layerImage",
+      "label": "Background"
+    },
+    {
+      "id": "matteLayer",
+      "type": "layerImage",
+      "label": "Matte"
+    },
     {
       "id": "center",
       "type": "point",
@@ -24,118 +34,311 @@
       ]
     },
     {
-      "id": "rayLength",
+      "id": "raysLength",
       "type": "float",
-      "label": "Ray Length",
-      "default": 0.4,
-      "min": 0,
-      "max": 0.99
+      "label": "Rays Length",
+      "default": 0.25,
+      "min": -5,
+      "max": 3
     },
     {
-      "id": "brightness",
+      "id": "lengthRed",
       "type": "float",
-      "label": "Brightness",
-      "default": 1.2,
+      "label": "Length Red",
+      "default": 1,
+      "min": 0,
+      "max": 4
+    },
+    {
+      "id": "lengthGreen",
+      "type": "float",
+      "label": "Length Green",
+      "default": 1,
+      "min": 0,
+      "max": 4
+    },
+    {
+      "id": "lengthBlue",
+      "type": "float",
+      "label": "Length Blue",
+      "default": 1,
+      "min": 0,
+      "max": 4
+    },
+    {
+      "id": "reverseRays",
+      "type": "float",
+      "label": "Reverse Rays",
+      "default": 0,
+      "min": 0,
+      "max": 4
+    },
+    {
+      "id": "raysBright",
+      "type": "float",
+      "label": "Rays Brightness",
+      "default": 2,
+      "min": 0,
+      "max": 20
+    },
+    {
+      "id": "blurRays",
+      "type": "float",
+      "label": "Blur Rays",
+      "default": 0,
+      "min": 0,
+      "max": 2
+    },
+    {
+      "id": "blurRel",
+      "type": "point",
+      "label": "Blur Rays Rel",
+      "default": [
+        1,
+        1
+      ]
+    },
+    {
+      "id": "raysColor",
+      "type": "color",
+      "label": "Rays Color",
+      "default": "#FFFFFF"
+    },
+    {
+      "id": "darkRays",
+      "type": "bool",
+      "label": "Enable Dark Rays",
+      "default": false
+    },
+    {
+      "id": "biasOuter",
+      "type": "float",
+      "label": "Bias Outer Bright",
+      "default": 0,
+      "min": 0,
+      "max": 1
+    },
+    {
+      "id": "raysRes",
+      "type": "enum",
+      "label": "Rays Res",
+      "options": [
+        "Full",
+        "Half",
+        "Quarter"
+      ],
+      "default": 0
+    },
+    {
+      "id": "show",
+      "type": "enum",
+      "label": "Show",
+      "options": [
+        "Result",
+        "Edges",
+        "Rays"
+      ],
+      "default": 0
+    },
+    {
+      "id": "edgeThick",
+      "type": "float",
+      "label": "Edge Thickness",
+      "default": 0.022,
+      "min": 0,
+      "max": 1
+    },
+    {
+      "id": "edgeBright",
+      "type": "float",
+      "label": "Edge Brightness",
+      "default": 1,
       "min": 0,
       "max": 10
     },
     {
-      "id": "threshold",
-      "type": "float",
-      "label": "Edge Threshold",
-      "default": 0.25,
-      "min": 0,
-      "max": 1
+      "id": "edgeSubpixel",
+      "type": "bool",
+      "label": "Edge Subpixel",
+      "default": true
     },
     {
-      "id": "softness",
+      "id": "shimmerAmp",
       "type": "float",
-      "label": "Edge Softness",
-      "default": 0.25,
-      "min": 0,
-      "max": 1
-    },
-    {
-      "id": "edgeWidth",
-      "type": "float",
-      "label": "Edge Width",
-      "default": 1.5,
-      "min": 0.5,
-      "max": 20
-    },
-    {
-      "id": "lumaEdges",
-      "type": "float",
-      "label": "Luma Edges",
-      "default": 0.6,
-      "min": 0,
-      "max": 4
-    },
-    {
-      "id": "alphaEdges",
-      "type": "float",
-      "label": "Alpha Edges",
-      "default": 1.0,
-      "min": 0,
-      "max": 4
-    },
-    {
-      "id": "srcColor",
-      "type": "float",
-      "label": "Source Color",
-      "default": 0.7,
-      "min": 0,
-      "max": 1
-    },
-    {
-      "id": "shimmer",
-      "type": "float",
-      "label": "Shimmer",
+      "label": "Shimmer Amp",
       "default": 0.5,
       "min": 0,
-      "max": 1
+      "max": 4
     },
     {
       "id": "shimmerFreq",
       "type": "float",
-      "label": "Shimmer Frequency",
-      "default": 80,
-      "min": 1,
-      "max": 300
+      "label": "Shimmer Freq",
+      "default": 40,
+      "min": 0.1,
+      "max": 400
+    },
+    {
+      "id": "shimmerSeed",
+      "type": "float",
+      "label": "Shimmer Seed",
+      "default": 0.123,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "shimmerShift",
+      "type": "point",
+      "label": "Shimmer Shift",
+      "default": [
+        0,
+        0
+      ]
     },
     {
       "id": "shimmerSpeed",
-      "type": "float",
+      "type": "point",
       "label": "Shimmer Speed",
-      "default": 0.5,
-      "min": 0,
-      "max": 10
+      "default": [
+        0,
+        0
+      ]
     },
     {
-      "id": "falloff",
+      "id": "atmoAmp",
       "type": "float",
-      "label": "Ray Falloff",
-      "default": 1.2,
+      "label": "Atmosphere Amp",
+      "default": 0,
       "min": 0,
-      "max": 8
+      "max": 4
     },
     {
-      "id": "rayColor",
-      "type": "color",
-      "label": "Color",
-      "default": "#FFE8C0"
+      "id": "atmoFreq",
+      "type": "float",
+      "label": "Atmosphere Freq",
+      "default": 1.0,
+      "min": 0.1,
+      "max": 20
     },
     {
-      "id": "combine",
+      "id": "atmoDetail",
+      "type": "float",
+      "label": "Atmosphere Detail",
+      "default": 0.6,
+      "min": 0,
+      "max": 1
+    },
+    {
+      "id": "atmoSpeed",
+      "type": "float",
+      "label": "Atmosphere Speed",
+      "default": 1,
+      "min": -20,
+      "max": 20
+    },
+    {
+      "id": "affectAlpha",
+      "type": "float",
+      "label": "Affect Alpha",
+      "default": 1,
+      "min": 0,
+      "max": 4
+    },
+    {
+      "id": "fromAlpha",
+      "type": "float",
+      "label": "Rays From Alpha",
+      "default": 0,
+      "min": 0,
+      "max": 1
+    },
+    {
+      "id": "underSource",
+      "type": "float",
+      "label": "Rays Under Source",
+      "default": 0,
+      "min": 0,
+      "max": 1
+    },
+    {
+      "id": "srcOpacity",
+      "type": "float",
+      "label": "Source Opacity",
+      "default": 1,
+      "min": 0,
+      "max": 1
+    },
+    {
+      "id": "bgBright",
+      "type": "float",
+      "label": "Bg Brightness",
+      "default": 1,
+      "min": 0,
+      "max": 4
+    },
+    {
+      "id": "matteType",
       "type": "enum",
-      "label": "Combine",
+      "label": "Matte Type",
       "options": [
-        "Add",
-        "Screen",
-        "Lighten",
-        "Effect Only"
+        "Luma",
+        "Color",
+        "Alpha"
       ],
       "default": 0
+    },
+    {
+      "id": "blurMatte",
+      "type": "float",
+      "label": "Blur Matte",
+      "default": 0,
+      "min": 0,
+      "max": 2
+    },
+    {
+      "id": "invertMatte",
+      "type": "bool",
+      "label": "Invert Matte",
+      "default": false
+    },
+    {
+      "id": "opacityMode",
+      "type": "enum",
+      "label": "Opacity",
+      "options": [
+        "All Opaque",
+        "Normal",
+        "As Premult"
+      ],
+      "default": 1
+    }
+  ],
+  "presets": [
+    {
+      "id": "title-burst",
+      "name": "Title Burst",
+      "set": {
+        "raysLength": 0.6,
+        "raysBright": 3,
+        "raysColor": "#FFD9A0"
+      }
+    },
+    {
+      "id": "neon-edge",
+      "name": "Neon Edges",
+      "set": {
+        "raysColor": "#38D6FF",
+        "edgeThick": 0.04,
+        "raysLength": 0.3
+      }
+    },
+    {
+      "id": "shadowed",
+      "name": "Light and Shadow",
+      "set": {
+        "darkRays": true,
+        "raysLength": 0.45
+      }
     }
   ],
   "passes": [
@@ -170,10 +373,28 @@
     },
     {
       "shader": "pass5.frag",
+      "target": "rbh",
+      "scale": 0.5,
       "inputs": {
         "rz2": "rz2"
       }
+    },
+    {
+      "shader": "pass6.frag",
+      "target": "rbv",
+      "scale": 0.5,
+      "inputs": {
+        "rbh": "rbh"
+      }
+    },
+    {
+      "shader": "pass7.frag",
+      "inputs": {
+        "rz2": "rz2",
+        "rbv": "rbv",
+        "rx": "rx"
+      }
     }
   ],
-  "margin": 300
+  "margin": 320
 }

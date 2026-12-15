@@ -1,171 +1,454 @@
 {
-  "aureaPlugin": 3,
+  "aureaPlugin": 3.1,
   "id": "community.sxfx.film-effect",
-  "version": "2.0.0",
+  "version": "3.0.0",
   "author": "aurea-plugins (independent implementation)",
   "name": {
     "en": "SX Film Effect",
     "pt-BR": "SX Film Effect"
   },
   "description": {
-    "en": "Old film in one effect, on real dust/hair/scratch and grain plates: persistent analytic scratches, dust (dark, light or mixed), hairs held in the gate, stains, exposure flicker, gate weave and frame jitter, breathing defocus, colour fade to a sepia tint, grain and projector vignette. Independent counterpart of the Boris FX Sapphire effect \"S_FilmEffect\" for AUREA, written from scratch. Not affiliated with or endorsed by Boris FX.",
-    "pt-BR": "Old film in one effect, on real dust/hair/scratch and grain plates: persistent analytic scratches, dust (dark, light or mixed), hairs held in the gate, stains, exposure flicker, gate weave and frame jitter, breathing defocus, colour fade to a sepia tint, grain and projector vignette. Equivalente independente do efeito \"S_FilmEffect\" do Boris FX Sapphire para o AUREA, escrito do zero. Sem vinculo com a Boris FX."
+    "en": "Film negative and print emulation: per-stock contrast, toe, shoulder, saturation and balance for the negative and the print, input and output gamma, negative and print exposure, printer lights in points, scale brights and offset darks, halation glow with per-channel width and soft focus, plate grain with dark / bright / midtone response and per-channel blur and 3:2 hold, vignette, field handling and a mask input. Independent counterpart of the Boris FX Sapphire effect \"S_FilmEffect\" for AUREA, written from scratch. Not affiliated with or endorsed by Boris FX.",
+    "pt-BR": "Film negative and print emulation: per-stock contrast, toe, shoulder, saturation and balance for the negative and the print, input and output gamma, negative and print exposure, printer lights in points, scale brights and offset darks, halation glow with per-channel width and soft focus, plate grain with dark / bright / midtone response and per-channel blur and 3:2 hold, vignette, field handling and a mask input. Equivalente independente do efeito \"S_FilmEffect\" do Boris FX Sapphire para o AUREA, escrito do zero. Sem vinculo com a Boris FX."
   },
   "category": "SX Stylize",
   "kind": "shader",
   "params": [
     {
-      "id": "scratches",
-      "type": "float",
-      "label": "Scratches",
-      "default": 40,
-      "min": 0,
-      "max": 100
-    },
-    {
-      "id": "scratchWidth",
-      "type": "float",
-      "label": "Scratch Width (px)",
-      "default": 1.5,
-      "min": 0.25,
-      "max": 12
-    },
-    {
-      "id": "scratchLife",
-      "type": "float",
-      "label": "Scratch Life (frames)",
-      "default": 18,
-      "min": 1,
-      "max": 200
-    },
-    {
-      "id": "dirt",
-      "type": "float",
-      "label": "Dust",
-      "default": 50,
-      "min": 0,
-      "max": 100
-    },
-    {
-      "id": "dustSize",
-      "type": "float",
-      "label": "Dust Size",
-      "default": 1.0,
-      "min": 0.25,
-      "max": 4
-    },
-    {
-      "id": "dustTone",
+      "id": "negFilm",
       "type": "enum",
-      "label": "Dust Tone",
+      "label": "Neg Film",
       "options": [
-        "Dark",
-        "Light",
-        "Mixed"
+        "None",
+        "Daylight 50D",
+        "Daylight 250D",
+        "Tungsten 200T",
+        "Tungsten 500T",
+        "Fine Grain 100T",
+        "Vivid 50D",
+        "Low Contrast 320T",
+        "Night 800T",
+        "Pan B&W 100",
+        "Pan B&W 250",
+        "Reversal 100D"
       ],
-      "default": 2
+      "default": 1
     },
     {
-      "id": "hairs",
+      "id": "printFilm",
+      "type": "enum",
+      "label": "Print Film",
+      "options": [
+        "None",
+        "Standard Print",
+        "High Contrast Print",
+        "Low Contrast Print",
+        "Warm Print",
+        "Reversal Print",
+        "Cool Print"
+      ],
+      "default": 1
+    },
+    {
+      "id": "blurInput",
       "type": "float",
-      "label": "Hairs",
-      "default": 30,
+      "label": "Blur Input",
+      "default": 0,
       "min": 0,
-      "max": 100
+      "max": 2
     },
     {
-      "id": "stains",
+      "id": "scaleCC",
       "type": "float",
-      "label": "Stains",
-      "default": 10,
+      "label": "Scale CC",
+      "default": 1,
       "min": 0,
-      "max": 100
+      "max": 5
     },
     {
-      "id": "flicker",
+      "id": "inGamma",
       "type": "float",
-      "label": "Flicker",
-      "default": 35,
+      "label": "Input Gamma",
+      "default": 2.2,
+      "min": 0.1,
+      "max": 10
+    },
+    {
+      "id": "outGamma",
+      "type": "float",
+      "label": "Output Gamma",
+      "default": 2.2,
+      "min": 0.1,
+      "max": 10
+    },
+    {
+      "id": "negExp",
+      "type": "float",
+      "label": "Neg Exposure",
+      "default": 0,
+      "min": -8,
+      "max": 8
+    },
+    {
+      "id": "printExp",
+      "type": "float",
+      "label": "Print Exposure",
+      "default": 0,
+      "min": -8,
+      "max": 8
+    },
+    {
+      "id": "printR",
+      "type": "float",
+      "label": "Print Lights Red",
+      "default": 25,
       "min": 0,
-      "max": 100
+      "max": 50
     },
     {
-      "id": "jitter",
+      "id": "printG",
       "type": "float",
-      "label": "Frame Jitter (px)",
-      "default": 0.8,
+      "label": "Print Lights Green",
+      "default": 25,
       "min": 0,
-      "max": 20
+      "max": 50
     },
     {
-      "id": "weave",
+      "id": "printB",
       "type": "float",
-      "label": "Gate Weave (px)",
-      "default": 1.5,
+      "label": "Print Lights Blue",
+      "default": 25,
       "min": 0,
-      "max": 20
+      "max": 50
     },
     {
-      "id": "defocus",
+      "id": "scaleBrights",
       "type": "float",
-      "label": "Defocus (px)",
-      "default": 0.0,
-      "min": 0,
-      "max": 16
-    },
-    {
-      "id": "colorFade",
-      "type": "float",
-      "label": "Color Fade",
-      "default": 40,
-      "min": 0,
-      "max": 100
-    },
-    {
-      "id": "sepiaColor",
-      "type": "color",
-      "label": "Fade Color",
-      "default": "#E9C89B"
-    },
-    {
-      "id": "grain",
-      "type": "float",
-      "label": "Grain",
-      "default": 40,
-      "min": 0,
-      "max": 150
-    },
-    {
-      "id": "grainSize",
-      "type": "float",
-      "label": "Grain Size",
-      "default": 1.0,
-      "min": 0.3,
-      "max": 6
-    },
-    {
-      "id": "vignette",
-      "type": "float",
-      "label": "Vignette",
-      "default": 40,
-      "min": 0,
-      "max": 100
-    },
-    {
-      "id": "speed",
-      "type": "float",
-      "label": "Speed",
+      "label": "Scale Brights",
       "default": 1,
       "min": 0,
       "max": 4
     },
     {
-      "id": "randomSeed",
+      "id": "offsetDarks",
       "type": "float",
-      "label": "Seed",
+      "label": "Offset Darks",
+      "default": 0,
+      "min": -8,
+      "max": 2
+    },
+    {
+      "id": "glowBright",
+      "type": "float",
+      "label": "Glow Brightness",
       "default": 0,
       "min": 0,
-      "max": 1000
+      "max": 10
+    },
+    {
+      "id": "glowSoft",
+      "type": "float",
+      "label": "Glow Soft Focus",
+      "default": 0,
+      "min": 0,
+      "max": 1
+    },
+    {
+      "id": "glowWidth",
+      "type": "float",
+      "label": "Glow Width",
+      "default": 0.224,
+      "min": 0,
+      "max": 4
+    },
+    {
+      "id": "glowWR",
+      "type": "float",
+      "label": "Glow Width Red",
+      "default": 1,
+      "min": 0,
+      "max": 10
+    },
+    {
+      "id": "glowWG",
+      "type": "float",
+      "label": "Glow Width Green",
+      "default": 1,
+      "min": 0,
+      "max": 10
+    },
+    {
+      "id": "glowWB",
+      "type": "float",
+      "label": "Glow Width Blue",
+      "default": 1,
+      "min": 0,
+      "max": 10
+    },
+    {
+      "id": "grainAmp",
+      "type": "float",
+      "label": "Grain Amp",
+      "default": 1.0,
+      "min": 0,
+      "max": 10
+    },
+    {
+      "id": "grainAmpR",
+      "type": "float",
+      "label": "Grain Amp Red",
+      "default": 0.9,
+      "min": 0,
+      "max": 10
+    },
+    {
+      "id": "grainAmpG",
+      "type": "float",
+      "label": "Grain Amp Green",
+      "default": 1,
+      "min": 0,
+      "max": 10
+    },
+    {
+      "id": "grainAmpB",
+      "type": "float",
+      "label": "Grain Amp Blue",
+      "default": 1.6,
+      "min": 0,
+      "max": 10
+    },
+    {
+      "id": "grainDarks",
+      "type": "float",
+      "label": "Grain Amp Darks",
+      "default": 0.2,
+      "min": 0,
+      "max": 2
+    },
+    {
+      "id": "grainBrights",
+      "type": "float",
+      "label": "Grain Amp Brights",
+      "default": 0,
+      "min": 0,
+      "max": 2
+    },
+    {
+      "id": "midR",
+      "type": "float",
+      "label": "Midtone Pos Red",
+      "default": 0.5,
+      "min": 0,
+      "max": 1
+    },
+    {
+      "id": "midG",
+      "type": "float",
+      "label": "Midtone Pos Green",
+      "default": 0.5,
+      "min": 0,
+      "max": 1
+    },
+    {
+      "id": "midB",
+      "type": "float",
+      "label": "Midtone Pos Blue",
+      "default": 0.5,
+      "min": 0,
+      "max": 1
+    },
+    {
+      "id": "grainBlur",
+      "type": "float",
+      "label": "Grain Blur",
+      "default": 0,
+      "min": 0,
+      "max": 4
+    },
+    {
+      "id": "grainBlurR",
+      "type": "float",
+      "label": "Grain Blur Red",
+      "default": 1,
+      "min": 0,
+      "max": 10
+    },
+    {
+      "id": "grainBlurG",
+      "type": "float",
+      "label": "Grain Blur Green",
+      "default": 0.9,
+      "min": 0,
+      "max": 10
+    },
+    {
+      "id": "grainBlurB",
+      "type": "float",
+      "label": "Grain Blur Blue",
+      "default": 1.2,
+      "min": 0,
+      "max": 10
+    },
+    {
+      "id": "grainMono",
+      "type": "bool",
+      "label": "Grain Mono",
+      "default": false
+    },
+    {
+      "id": "grainHold",
+      "type": "enum",
+      "label": "Grain Hold",
+      "options": [
+        "Field",
+        "Frame",
+        "3:2 Stutter at 0",
+        "3:2 Stutter at 1",
+        "3:2 Stutter at 2",
+        "3:2 Stutter at 3",
+        "3:2 Stutter at 4"
+      ],
+      "default": 1
+    },
+    {
+      "id": "grainSeed",
+      "type": "float",
+      "label": "Grain Seed",
+      "default": 0.123,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "vigDark",
+      "type": "float",
+      "label": "Vignette Darkness",
+      "default": 0,
+      "min": 0,
+      "max": 1
+    },
+    {
+      "id": "vigRadius",
+      "type": "float",
+      "label": "Vignette Radius",
+      "default": 1,
+      "min": 0,
+      "max": 4
+    },
+    {
+      "id": "vigSoft",
+      "type": "float",
+      "label": "Vignette Edge Softness",
+      "default": 0.5,
+      "min": 0,
+      "max": 4
+    },
+    {
+      "id": "vigRel",
+      "type": "float",
+      "label": "Vignette Rel Height",
+      "default": 0.75,
+      "min": 0.1,
+      "max": 4
+    },
+    {
+      "id": "fields",
+      "type": "enum",
+      "label": "Fields",
+      "options": [
+        "As Is",
+        "Keep Lower Only",
+        "Keep Upper Only",
+        "Merge Fields"
+      ],
+      "default": 0
+    },
+    {
+      "id": "fieldDom",
+      "type": "enum",
+      "label": "Field Dominance",
+      "options": [
+        "Lower First",
+        "Upper First"
+      ],
+      "default": 0
+    },
+    {
+      "id": "maskLayer",
+      "type": "layerImage",
+      "label": "Mask"
+    },
+    {
+      "id": "maskUse",
+      "type": "enum",
+      "label": "Mask Use",
+      "options": [
+        "Luma",
+        "Alpha"
+      ],
+      "default": 0
+    },
+    {
+      "id": "maskBlur",
+      "type": "float",
+      "label": "Blur Mask",
+      "default": 0.05,
+      "min": 0,
+      "max": 2
+    },
+    {
+      "id": "maskInvert",
+      "type": "bool",
+      "label": "Invert Mask",
+      "default": false
+    }
+  ],
+  "presets": [
+    {
+      "id": "night-push",
+      "name": "Night Push",
+      "set": {
+        "negFilm": 8,
+        "negExp": 0.7,
+        "grainAmp": 2.2,
+        "glowBright": 0.6
+      }
+    },
+    {
+      "id": "vivid-day",
+      "name": "Vivid Daylight",
+      "set": {
+        "negFilm": 6,
+        "printFilm": 2
+      }
+    },
+    {
+      "id": "faded",
+      "name": "Faded Print",
+      "set": {
+        "printFilm": 3,
+        "offsetDarks": 1.2,
+        "printB": 28
+      }
+    },
+    {
+      "id": "bw",
+      "name": "Pan B&W",
+      "set": {
+        "negFilm": 10,
+        "grainAmp": 1.8,
+        "grainMono": true,
+        "vigDark": 0.35
+      }
+    },
+    {
+      "id": "warm-halation",
+      "name": "Warm Halation",
+      "set": {
+        "glowBright": 1.2,
+        "glowWR": 1.6,
+        "glowWB": 0.6,
+        "printR": 22
+      }
     }
   ],
   "passes": [
@@ -228,22 +511,49 @@
     },
     {
       "shader": "pass9.frag",
+      "target": "fv5h",
+      "scale": 0.25,
+      "inputs": {
+        "fv4v": "fv4v"
+      }
+    },
+    {
+      "shader": "pass10.frag",
+      "target": "fv5v",
+      "scale": 0.25,
+      "inputs": {
+        "fv5h": "fv5h"
+      }
+    },
+    {
+      "shader": "pass11.frag",
+      "target": "fv6h",
+      "scale": 0.25,
+      "inputs": {
+        "fv5v": "fv5v"
+      }
+    },
+    {
+      "shader": "pass12.frag",
+      "target": "fv6v",
+      "scale": 0.25,
+      "inputs": {
+        "fv6h": "fv6h"
+      }
+    },
+    {
+      "shader": "pass13.frag",
       "inputs": {
         "fv1v": "fv1v",
         "fv2v": "fv2v",
         "fv3v": "fv3v",
-        "fv4v": "fv4v"
+        "fv4v": "fv4v",
+        "fv5v": "fv5v",
+        "fv6v": "fv6v"
       }
     }
   ],
-  "margin": 24,
   "textures": {
-    "dustTex": {
-      "file": "textures/dust_2048.png",
-      "colorSpace": "data",
-      "filter": "linear",
-      "wrap": "repeat"
-    },
     "grainTex": {
       "file": "textures/grain_1024.png",
       "colorSpace": "data",

@@ -1,123 +1,315 @@
 {
-  "aureaPlugin": 3,
+  "aureaPlugin": 3.1,
   "id": "community.sxfx.texture-spots",
-  "version": "2.0.0",
+  "version": "3.0.0",
   "author": "aurea-plugins (independent implementation)",
   "name": {
     "en": "SX Texture Spots",
     "pt-BR": "SX Texture Spots"
   },
   "description": {
-    "en": "Random spots on a jittered grid: size and size variance, randomness, drifting motion, edge softness with a one-pixel minimum (always anti-aliased), a spot colour blended toward random hues, overlapping spots composited in a stable order, optional background. Independent counterpart of the Boris FX Sapphire effect \"S_TextureSpots\" for AUREA, written from scratch. Not affiliated with or endorsed by Boris FX.",
-    "pt-BR": "Random spots on a jittered grid: size and size variance, randomness, drifting motion, edge softness with a one-pixel minimum (always anti-aliased), a spot colour blended toward random hues, overlapping spots composited in a stable order, optional background. Equivalente independente do efeito \"S_TextureSpots\" do Boris FX Sapphire para o AUREA, escrito do zero. Sem vinculo com a Boris FX."
+    "en": "Spot texture: one randomly placed and sized soft spot per cell of a jittered lattice (neighbour search, anti-aliased), the lattice bent by an animated random warp; radius, frequency, seed, invert and the shared colour ramp and tone controls; combine with the source. Independent counterpart of the Boris FX Sapphire effect \"S_TextureSpots\" for AUREA, written from scratch. Not affiliated with or endorsed by Boris FX.",
+    "pt-BR": "Spot texture: one randomly placed and sized soft spot per cell of a jittered lattice (neighbour search, anti-aliased), the lattice bent by an animated random warp; radius, frequency, seed, invert and the shared colour ramp and tone controls; combine with the source. Equivalente independente do efeito \"S_TextureSpots\" do Boris FX Sapphire para o AUREA, escrito do zero. Sem vinculo com a Boris FX."
   },
   "category": "SX Render",
   "kind": "shader",
   "params": [
     {
-      "id": "spotSpacing",
+      "id": "frequency",
       "type": "float",
-      "label": "Spacing (px)",
-      "default": 48,
-      "min": 2,
-      "max": 1000
+      "label": "Frequency",
+      "default": 8,
+      "min": 0.01,
+      "max": 200
     },
     {
-      "id": "spotSize",
+      "id": "radius",
       "type": "float",
-      "label": "Spot Size",
-      "default": 0.32,
-      "min": 0.02,
-      "max": 1.2
-    },
-    {
-      "id": "sizeVariance",
-      "type": "float",
-      "label": "Size Variance",
-      "default": 0.5,
-      "min": 0,
-      "max": 1
-    },
-    {
-      "id": "randomness",
-      "type": "float",
-      "label": "Randomness",
-      "default": 0.8,
-      "min": 0,
-      "max": 1
-    },
-    {
-      "id": "edgeSoft",
-      "type": "float",
-      "label": "Edge Softness",
-      "default": 0.15,
-      "min": 0,
-      "max": 1
-    },
-    {
-      "id": "spotColor",
-      "type": "color",
-      "label": "Spot Color",
-      "default": "#FFFFFF"
-    },
-    {
-      "id": "randomColor",
-      "type": "float",
-      "label": "Random Color",
-      "default": 0.6,
-      "min": 0,
-      "max": 1
-    },
-    {
-      "id": "bgColor",
-      "type": "color",
-      "label": "Background",
-      "default": "#101018"
-    },
-    {
-      "id": "bgOpacity",
-      "type": "float",
-      "label": "Background Opacity",
+      "label": "Radius",
       "default": 1,
       "min": 0,
-      "max": 1
+      "max": 2
     },
     {
-      "id": "speed",
+      "id": "seed",
       "type": "float",
-      "label": "Drift Speed",
-      "default": 0.5,
+      "label": "Seed",
+      "default": 0.23,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "randWarpAmp",
+      "type": "float",
+      "label": "Rand Warp Amp",
+      "default": 0.2,
+      "min": 0,
+      "max": 4
+    },
+    {
+      "id": "randWarpFreq",
+      "type": "float",
+      "label": "Rand Warp Freq",
+      "default": 1,
+      "min": 0.01,
+      "max": 20
+    },
+    {
+      "id": "shift",
+      "type": "point",
+      "label": "Shift",
+      "default": [
+        0,
+        0
+      ]
+    },
+    {
+      "id": "warpStart",
+      "type": "point",
+      "label": "Warp Start",
+      "default": [
+        0,
+        0
+      ]
+    },
+    {
+      "id": "warpSpeed",
+      "type": "point",
+      "label": "Warp Speed",
+      "default": [
+        0.5,
+        0
+      ]
+    },
+    {
+      "id": "preScale",
+      "type": "float",
+      "label": "Pre Scale Lights",
+      "default": 1,
       "min": 0,
       "max": 10
     },
     {
-      "id": "randomSeed",
+      "id": "preOffset",
       "type": "float",
-      "label": "Seed",
+      "label": "Pre Offset Darks",
       "default": 0,
+      "min": -4,
+      "max": 4
+    },
+    {
+      "id": "brightness1",
+      "type": "float",
+      "label": "Brightness1",
+      "default": 1,
       "min": 0,
-      "max": 1000
+      "max": 10
+    },
+    {
+      "id": "color1",
+      "type": "color",
+      "label": "Color1",
+      "default": "#FFFFFF"
+    },
+    {
+      "id": "midEn1",
+      "type": "bool",
+      "label": "Mid Color1 Enable",
+      "default": false
+    },
+    {
+      "id": "midColor1",
+      "type": "color",
+      "label": "Mid Color1",
+      "default": "#B2B2B2",
+      "visible_if": {
+        "param": "midEn1",
+        "equals": true
+      }
+    },
+    {
+      "id": "midEn2",
+      "type": "bool",
+      "label": "Mid Color2 Enable",
+      "default": false
+    },
+    {
+      "id": "midColor2",
+      "type": "color",
+      "label": "Mid Color2",
+      "default": "#808080",
+      "visible_if": {
+        "param": "midEn2",
+        "equals": true
+      }
+    },
+    {
+      "id": "midEn3",
+      "type": "bool",
+      "label": "Mid Color3 Enable",
+      "default": false
+    },
+    {
+      "id": "midColor3",
+      "type": "color",
+      "label": "Mid Color3",
+      "default": "#333333",
+      "visible_if": {
+        "param": "midEn3",
+        "equals": true
+      }
+    },
+    {
+      "id": "color0",
+      "type": "color",
+      "label": "Color0",
+      "default": "#000000"
+    },
+    {
+      "id": "offset0",
+      "type": "float",
+      "label": "Offset0",
+      "default": 0,
+      "min": -4,
+      "max": 1
+    },
+    {
+      "id": "scaleLights",
+      "type": "float",
+      "label": "Scale Lights",
+      "default": 1,
+      "min": 0,
+      "max": 10
+    },
+    {
+      "id": "offsetDarks",
+      "type": "float",
+      "label": "Offset Darks",
+      "default": 0,
+      "min": -8,
+      "max": 2
+    },
+    {
+      "id": "hueShift",
+      "type": "float",
+      "label": "Hue Shift",
+      "default": 0,
+      "min": -10,
+      "max": 10
+    },
+    {
+      "id": "saturation",
+      "type": "float",
+      "label": "Saturation",
+      "default": 1,
+      "min": -2,
+      "max": 8
+    },
+    {
+      "id": "invert",
+      "type": "bool",
+      "label": "Invert",
+      "default": false
+    },
+    {
+      "id": "bgBright",
+      "type": "float",
+      "label": "Bg Brightness",
+      "default": 1,
+      "min": 0,
+      "max": 4
     },
     {
       "id": "combine",
       "type": "enum",
       "label": "Combine",
       "options": [
-        "Replace",
-        "Over",
+        "Texture Only",
+        "Mult",
         "Add",
         "Screen",
-        "Multiply"
+        "Difference",
+        "Overlay"
       ],
       "default": 0
     },
     {
-      "id": "mixAmount",
+      "id": "inOpacity",
+      "type": "enum",
+      "label": "Input Opacity",
+      "options": [
+        "All Opaque",
+        "Normal",
+        "As Premult"
+      ],
+      "default": 1
+    },
+    {
+      "id": "outOpacity",
+      "type": "enum",
+      "label": "Output Opacity",
+      "options": [
+        "All Opaque",
+        "Copy From Input"
+      ],
+      "default": 1
+    },
+    {
+      "id": "maskLayer",
+      "type": "layerImage",
+      "label": "Mask"
+    },
+    {
+      "id": "maskUse",
+      "type": "enum",
+      "label": "Mask Use",
+      "options": [
+        "Luma",
+        "Alpha"
+      ],
+      "default": 0
+    },
+    {
+      "id": "maskBlur",
       "type": "float",
-      "label": "Mix",
-      "default": 1,
+      "label": "Blur Mask",
+      "default": 0.05,
       "min": 0,
-      "max": 1
+      "max": 2
+    },
+    {
+      "id": "maskInvert",
+      "type": "bool",
+      "label": "Invert Mask",
+      "default": false
+    }
+  ],
+  "presets": [
+    {
+      "id": "leopard",
+      "name": "Spots Warm",
+      "set": {
+        "color1": "#3A2410",
+        "color0": "#E0B060",
+        "radius": 1.3
+      }
+    },
+    {
+      "id": "bubbles",
+      "name": "Bubbles",
+      "set": {
+        "frequency": 14,
+        "randWarpAmp": 0.05,
+        "combine": 3
+      }
+    },
+    {
+      "id": "holes",
+      "name": "Holes",
+      "set": {
+        "invert": true,
+        "frequency": 5
+      }
     }
   ],
   "passes": [

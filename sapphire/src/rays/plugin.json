@@ -1,117 +1,389 @@
 {
-  "aureaPlugin": 3,
+  "aureaPlugin": 3.1,
   "id": "community.sxfx.rays",
-  "version": "2.0.0",
+  "version": "3.0.0",
   "author": "aurea-plugins (independent implementation)",
   "name": {
     "en": "SX Rays",
     "pt-BR": "SX Rays"
   },
   "description": {
-    "en": "Volumetric light rays cast from the bright parts of the image away from a center: 4096-sample geometric zoom kernel (smooth at any length), soft-knee threshold, angular shimmer. Independent counterpart of the Boris FX Sapphire effect \"S_Rays\" for AUREA, written from scratch. Not affiliated with or endorsed by Boris FX.",
-    "pt-BR": "Volumetric light rays cast from the bright parts of the image away from a center: 4096-sample geometric zoom kernel (smooth at any length), soft-knee threshold, angular shimmer. Equivalente independente do efeito \"S_Rays\" do Boris FX Sapphire para o AUREA, escrito do zero. Sem vinculo com a Boris FX."
+    "en": "Volumetric light rays from the bright (or, in Dark Rays mode, the dark) parts of the image: a 3-pass geometric zoom kernel (4096 effective samples, no steps at any length) with signed length, reverse rays, per-channel length for prismatic rays, outer bias, angular shimmer with shift and speed, ray blur with X/Y ratio, atmosphere, Background and Matte inputs. Independent counterpart of the Boris FX Sapphire effect \"S_Rays\" for AUREA, written from scratch. Not affiliated with or endorsed by Boris FX.",
+    "pt-BR": "Volumetric light rays from the bright (or, in Dark Rays mode, the dark) parts of the image: a 3-pass geometric zoom kernel (4096 effective samples, no steps at any length) with signed length, reverse rays, per-channel length for prismatic rays, outer bias, angular shimmer with shift and speed, ray blur with X/Y ratio, atmosphere, Background and Matte inputs. Equivalente independente do efeito \"S_Rays\" do Boris FX Sapphire para o AUREA, escrito do zero. Sem vinculo com a Boris FX."
   },
   "category": "SX Lighting",
   "kind": "shader",
   "params": [
+    {
+      "id": "bgLayer",
+      "type": "layerImage",
+      "label": "Background"
+    },
+    {
+      "id": "matteLayer",
+      "type": "layerImage",
+      "label": "Matte"
+    },
+    {
+      "id": "raysMode",
+      "type": "enum",
+      "label": "Mode",
+      "options": [
+        "Light Rays",
+        "Dark Rays"
+      ],
+      "default": 0
+    },
     {
       "id": "center",
       "type": "point",
       "label": "Center",
       "default": [
         0.5,
-        0.35
+        0.5
       ]
     },
     {
-      "id": "rayLength",
+      "id": "raysLength",
       "type": "float",
-      "label": "Ray Length",
-      "default": 0.45,
-      "min": 0,
-      "max": 0.99
+      "label": "Rays Length",
+      "default": 0.25,
+      "min": -5,
+      "max": 3
     },
     {
-      "id": "brightness",
+      "id": "lengthRed",
       "type": "float",
-      "label": "Brightness",
-      "default": 1.5,
+      "label": "Length Red",
+      "default": 1,
       "min": 0,
-      "max": 10
+      "max": 4
+    },
+    {
+      "id": "lengthGreen",
+      "type": "float",
+      "label": "Length Green",
+      "default": 1,
+      "min": 0,
+      "max": 4
+    },
+    {
+      "id": "lengthBlue",
+      "type": "float",
+      "label": "Length Blue",
+      "default": 1,
+      "min": 0,
+      "max": 4
+    },
+    {
+      "id": "reverseRays",
+      "type": "float",
+      "label": "Reverse Rays",
+      "default": 0,
+      "min": 0,
+      "max": 4
+    },
+    {
+      "id": "raysBright",
+      "type": "float",
+      "label": "Rays Brightness",
+      "default": 3,
+      "min": 0,
+      "max": 20,
+      "visible_if": {
+        "param": "raysMode",
+        "equals": 0
+      }
+    },
+    {
+      "id": "raysDarkness",
+      "type": "float",
+      "label": "Rays Darkness",
+      "default": 3,
+      "min": 0,
+      "max": 20,
+      "visible_if": {
+        "param": "raysMode",
+        "equals": 1
+      }
+    },
+    {
+      "id": "blurRays",
+      "type": "float",
+      "label": "Blur Rays",
+      "default": 0,
+      "min": 0,
+      "max": 2
+    },
+    {
+      "id": "blurRel",
+      "type": "point",
+      "label": "Blur Rays Rel",
+      "default": [
+        1,
+        1
+      ]
+    },
+    {
+      "id": "raysColor",
+      "type": "color",
+      "label": "Rays Color",
+      "default": "#FFFFFF",
+      "visible_if": {
+        "param": "raysMode",
+        "equals": 0
+      }
+    },
+    {
+      "id": "darkColor",
+      "type": "color",
+      "label": "Rays Color",
+      "default": "#000000",
+      "visible_if": {
+        "param": "raysMode",
+        "equals": 1
+      }
+    },
+    {
+      "id": "biasOuter",
+      "type": "float",
+      "label": "Bias Outer Bright",
+      "default": 0,
+      "min": 0,
+      "max": 1
+    },
+    {
+      "id": "raysRes",
+      "type": "enum",
+      "label": "Rays Res",
+      "options": [
+        "Full",
+        "Half",
+        "Quarter"
+      ],
+      "default": 0
     },
     {
       "id": "threshold",
       "type": "float",
       "label": "Threshold",
-      "default": 0.65,
-      "min": 0,
-      "max": 1.5
-    },
-    {
-      "id": "softness",
-      "type": "float",
-      "label": "Threshold Softness",
-      "default": 0.3,
-      "min": 0,
-      "max": 1
-    },
-    {
-      "id": "srcColor",
-      "type": "float",
-      "label": "Source Color",
-      "default": 1.0,
-      "min": 0,
-      "max": 1
-    },
-    {
-      "id": "shimmer",
-      "type": "float",
-      "label": "Shimmer",
       "default": 0.5,
       "min": 0,
-      "max": 1
+      "max": 4
+    },
+    {
+      "id": "thrAdd",
+      "type": "color",
+      "label": "Threshold Add Color",
+      "default": "#000000"
+    },
+    {
+      "id": "shimmerAmp",
+      "type": "float",
+      "label": "Shimmer Amp",
+      "default": 0.5,
+      "min": 0,
+      "max": 4
     },
     {
       "id": "shimmerFreq",
       "type": "float",
-      "label": "Shimmer Frequency",
-      "default": 80,
-      "min": 1,
-      "max": 300
+      "label": "Shimmer Freq",
+      "default": 40,
+      "min": 0.1,
+      "max": 400
+    },
+    {
+      "id": "shimmerSeed",
+      "type": "float",
+      "label": "Shimmer Seed",
+      "default": 0.123,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "shimmerShift",
+      "type": "point",
+      "label": "Shimmer Shift",
+      "default": [
+        0,
+        0
+      ]
     },
     {
       "id": "shimmerSpeed",
-      "type": "float",
+      "type": "point",
       "label": "Shimmer Speed",
-      "default": 0.5,
-      "min": 0,
-      "max": 10
+      "default": [
+        0,
+        0
+      ]
     },
     {
-      "id": "falloff",
+      "id": "atmoAmp",
       "type": "float",
-      "label": "Ray Falloff",
-      "default": 1.2,
+      "label": "Atmosphere Amp",
+      "default": 0,
       "min": 0,
-      "max": 8
+      "max": 4
     },
     {
-      "id": "rayColor",
-      "type": "color",
-      "label": "Color",
-      "default": "#FFFFFF"
+      "id": "atmoFreq",
+      "type": "float",
+      "label": "Atmosphere Freq",
+      "default": 1.0,
+      "min": 0.1,
+      "max": 20
     },
     {
-      "id": "combine",
+      "id": "atmoDetail",
+      "type": "float",
+      "label": "Atmosphere Detail",
+      "default": 0.6,
+      "min": 0,
+      "max": 1
+    },
+    {
+      "id": "atmoSpeed",
+      "type": "float",
+      "label": "Atmosphere Speed",
+      "default": 1,
+      "min": -20,
+      "max": 20
+    },
+    {
+      "id": "affectAlpha",
+      "type": "float",
+      "label": "Affect Alpha",
+      "default": 1,
+      "min": 0,
+      "max": 4
+    },
+    {
+      "id": "fromAlpha",
+      "type": "float",
+      "label": "Rays From Alpha",
+      "default": 0,
+      "min": 0,
+      "max": 1
+    },
+    {
+      "id": "underSource",
+      "type": "float",
+      "label": "Rays Under Source",
+      "default": 0,
+      "min": 0,
+      "max": 1
+    },
+    {
+      "id": "srcOpacity",
+      "type": "float",
+      "label": "Source Opacity",
+      "default": 1,
+      "min": 0,
+      "max": 1
+    },
+    {
+      "id": "bgBright",
+      "type": "float",
+      "label": "Bg Brightness",
+      "default": 1,
+      "min": 0,
+      "max": 4
+    },
+    {
+      "id": "useChroma",
+      "type": "float",
+      "label": "Use Source Chroma",
+      "default": 1,
+      "min": 0,
+      "max": 2
+    },
+    {
+      "id": "matteType",
       "type": "enum",
-      "label": "Combine",
+      "label": "Matte Type",
       "options": [
-        "Add",
-        "Screen",
-        "Lighten",
-        "Effect Only"
+        "Luma",
+        "Color",
+        "Alpha"
       ],
       "default": 0
+    },
+    {
+      "id": "blurMatte",
+      "type": "float",
+      "label": "Blur Matte",
+      "default": 0,
+      "min": 0,
+      "max": 2
+    },
+    {
+      "id": "invertMatte",
+      "type": "bool",
+      "label": "Invert Matte",
+      "default": false
+    },
+    {
+      "id": "opacityMode",
+      "type": "enum",
+      "label": "Opacity",
+      "options": [
+        "All Opaque",
+        "Normal",
+        "As Premult"
+      ],
+      "default": 1
+    }
+  ],
+  "presets": [
+    {
+      "id": "god-rays",
+      "name": "God Rays",
+      "set": {
+        "center": [
+          0.5,
+          0.15
+        ],
+        "raysLength": 0.5,
+        "threshold": 0.6,
+        "raysColor": "#FFE4B8"
+      }
+    },
+    {
+      "id": "burst",
+      "name": "Burst",
+      "set": {
+        "raysLength": 0.9,
+        "shimmerAmp": 1.2,
+        "raysBright": 4
+      }
+    },
+    {
+      "id": "prism",
+      "name": "Prism Rays",
+      "set": {
+        "lengthRed": 1.25,
+        "lengthBlue": 0.8,
+        "raysLength": 0.5
+      }
+    },
+    {
+      "id": "shadow",
+      "name": "Shadow Rays",
+      "set": {
+        "raysMode": 1,
+        "raysLength": 0.4,
+        "threshold": 0.3
+      }
+    },
+    {
+      "id": "outward",
+      "name": "Outward Spray",
+      "set": {
+        "raysLength": -0.6,
+        "raysBright": 2
+      }
     }
   ],
   "passes": [
@@ -146,10 +418,27 @@
     },
     {
       "shader": "pass5.frag",
+      "target": "rbh",
+      "scale": 0.5,
       "inputs": {
         "rz2": "rz2"
       }
+    },
+    {
+      "shader": "pass6.frag",
+      "target": "rbv",
+      "scale": 0.5,
+      "inputs": {
+        "rbh": "rbh"
+      }
+    },
+    {
+      "shader": "pass7.frag",
+      "inputs": {
+        "rz2": "rz2",
+        "rbv": "rbv"
+      }
     }
   ],
-  "margin": 300
+  "margin": 320
 }

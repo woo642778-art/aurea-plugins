@@ -1,17 +1,17 @@
 {
-  "aureaPlugin": 3,
+  "aureaPlugin": 3.1,
   "id": "community.sxfx.vignette",
-  "version": "2.0.0",
+  "version": "3.0.0",
   "author": "aurea-plugins (independent implementation)",
   "name": {
     "en": "SX Vignette",
     "pt-BR": "SX Vignette"
   },
   "description": {
-    "en": "Elliptical vignette with a quintic falloff (no visible edge): darken/tint, solid colour, desaturate, lighten or blur only, size, softness, roundness, aspect and rotation, blur that grows into the vignette, invert, blue-noise dither. Independent counterpart of the Boris FX Sapphire effect \"S_Vignette\" for AUREA, written from scratch. Not affiliated with or endorsed by Boris FX.",
-    "pt-BR": "Elliptical vignette with a quintic falloff (no visible edge): darken/tint, solid colour, desaturate, lighten or blur only, size, softness, roundness, aspect and rotation, blur that grows into the vignette, invert, blue-noise dither. Equivalente independente do efeito \"S_Vignette\" do Boris FX Sapphire para o AUREA, escrito do zero. Sem vinculo com a Boris FX."
+    "en": "Shaped vignette: ellipse to rounded rectangle (squareness), radius, relative width and height, rotation, edge softness with a smooth curve blend, colour and opacity, optional blur of the vignetted (or inside) area from a 6-level pyramid, source brightness and seven combine modes. Independent counterpart of the Boris FX Sapphire effect \"S_Vignette\" for AUREA, written from scratch. Not affiliated with or endorsed by Boris FX.",
+    "pt-BR": "Shaped vignette: ellipse to rounded rectangle (squareness), radius, relative width and height, rotation, edge softness with a smooth curve blend, colour and opacity, optional blur of the vignetted (or inside) area from a 6-level pyramid, source brightness and seven combine modes. Equivalente independente do efeito \"S_Vignette\" do Boris FX Sapphire para o AUREA, escrito do zero. Sem vinculo com a Boris FX."
   },
-  "category": "SX Adjust",
+  "category": "SX Stylize",
   "kind": "shader",
   "params": [
     {
@@ -24,85 +24,148 @@
       ]
     },
     {
-      "id": "size",
+      "id": "squareness",
       "type": "float",
-      "label": "Size",
-      "default": 85,
-      "min": 1,
-      "max": 300
-    },
-    {
-      "id": "softness",
-      "type": "float",
-      "label": "Softness",
-      "default": 60,
-      "min": 0,
-      "max": 200
-    },
-    {
-      "id": "amount",
-      "type": "float",
-      "label": "Amount",
-      "default": 70,
-      "min": 0,
-      "max": 100
-    },
-    {
-      "id": "roundness",
-      "type": "float",
-      "label": "Roundness",
+      "label": "Squareness",
       "default": 0,
       "min": 0,
-      "max": 100
+      "max": 1
     },
     {
-      "id": "aspectRatio",
+      "id": "radius",
       "type": "float",
-      "label": "Aspect",
-      "default": 1,
-      "min": 0.1,
+      "label": "Radius",
+      "default": 0.9,
+      "min": 0,
       "max": 10
     },
     {
-      "id": "rotation",
+      "id": "relHeight",
+      "type": "float",
+      "label": "Rel Height",
+      "default": 0.75,
+      "min": 0.05,
+      "max": 10
+    },
+    {
+      "id": "relWidth",
+      "type": "float",
+      "label": "Rel Width",
+      "default": 1,
+      "min": 0.05,
+      "max": 10
+    },
+    {
+      "id": "vRotate",
       "type": "angle",
       "label": "Rotate",
       "default": 0,
-      "min": -360,
-      "max": 360
+      "min": -3600,
+      "max": 3600
     },
     {
-      "id": "vignetteMode",
-      "type": "enum",
-      "label": "Mode",
-      "options": [
-        "Darken (Tint)",
-        "Solid Color",
-        "Desaturate",
-        "Lighten",
-        "Blur Only"
-      ],
-      "default": 0
+      "id": "edgeSoft",
+      "type": "float",
+      "label": "Edge Softness",
+      "default": 1,
+      "min": 0,
+      "max": 10
     },
     {
-      "id": "vignetteColor",
+      "id": "smoothCurve",
+      "type": "float",
+      "label": "Smooth Curve",
+      "default": 0.4,
+      "min": 0,
+      "max": 1
+    },
+    {
+      "id": "vColor",
       "type": "color",
       "label": "Color",
       "default": "#000000"
     },
     {
-      "id": "blurAmount",
+      "id": "vOpacity",
       "type": "float",
-      "label": "Blur (px)",
-      "default": 0,
+      "label": "Opacity",
+      "default": 1,
       "min": 0,
-      "max": 64
+      "max": 4
     },
     {
-      "id": "invert",
+      "id": "blurAmount",
+      "type": "float",
+      "label": "Blur Amount",
+      "default": 0,
+      "min": 0,
+      "max": 2
+    },
+    {
+      "id": "blurInside",
       "type": "bool",
-      "label": "Invert",
+      "label": "Blur Inside",
       "default": false
+    },
+    {
+      "id": "srcBright",
+      "type": "float",
+      "label": "Source Brightness",
+      "default": 1,
+      "min": 0,
+      "max": 4
+    },
+    {
+      "id": "combine",
+      "type": "enum",
+      "label": "Combine",
+      "options": [
+        "Composite",
+        "Mult",
+        "Add",
+        "Screen",
+        "Subtract Inv",
+        "Vignette Only",
+        "Vignette Only Inv"
+      ],
+      "default": 0
+    }
+  ],
+  "presets": [
+    {
+      "id": "classic",
+      "name": "Classic Dark",
+      "set": {
+        "radius": 1.1,
+        "edgeSoft": 1.2,
+        "vOpacity": 0.8
+      }
+    },
+    {
+      "id": "lens-blur",
+      "name": "Blurred Edges",
+      "set": {
+        "blurAmount": 0.3,
+        "vOpacity": 0.4
+      }
+    },
+    {
+      "id": "white",
+      "name": "White Vignette",
+      "set": {
+        "vColor": "#FFFFFF",
+        "vOpacity": 0.7
+      }
+    },
+    {
+      "id": "letterbox",
+      "name": "Soft Letterbox",
+      "set": {
+        "squareness": 1,
+        "relHeight": 0.5,
+        "radius": 1.6,
+        "edgeSoft": 0.2
+      }
     }
   ],
   "passes": [
@@ -206,14 +269,5 @@
         "vb6v": "vb6v"
       }
     }
-  ],
-  "margin": 64,
-  "textures": {
-    "bnTex": {
-      "file": "textures/bluenoise_128.png",
-      "colorSpace": "data",
-      "filter": "nearest",
-      "wrap": "repeat"
-    }
-  }
+  ]
 }

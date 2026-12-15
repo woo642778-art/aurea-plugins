@@ -1,130 +1,369 @@
 {
-  "aureaPlugin": 3,
+  "aureaPlugin": 3.1,
   "id": "community.sxfx.aurora",
-  "version": "2.0.0",
+  "version": "3.0.0",
   "author": "aurea-plugins (independent implementation)",
   "name": {
     "en": "SX Aurora",
     "pt-BR": "SX Aurora"
   },
   "description": {
-    "en": "Rendered aurora: three wavy curtains, each sampled through its depth (48 slices with blue-noise offsets, no banding), sharp glowing lower edge, upward fade, vertical ray striations and a two-colour height gradient. Independent counterpart of the Boris FX Sapphire effect \"S_Aurora\" for AUREA, written from scratch. Not affiliated with or endorsed by Boris FX.",
-    "pt-BR": "Rendered aurora: three wavy curtains, each sampled through its depth (48 slices with blue-noise offsets, no banding), sharp glowing lower edge, upward fade, vertical ray striations and a two-colour height gradient. Equivalente independente do efeito \"S_Aurora\" do Boris FX Sapphire para o AUREA, escrito do zero. Sem vinculo com a Boris FX."
+    "en": "Aurora curtain hung on a spline through Start, up to four control points and End: 12 depth slices with blue-noise offsets, domain-warped swirl with X/Y magnitude and frequency ratios, fine vertical striations, sharp lower edge with upward fade, start-to-end colour gradient with phase, a positional light with radius and softness, ambient light, mask input. Independent counterpart of the Boris FX Sapphire effect \"S_Aurora\" for AUREA, written from scratch. Not affiliated with or endorsed by Boris FX.",
+    "pt-BR": "Aurora curtain hung on a spline through Start, up to four control points and End: 12 depth slices with blue-noise offsets, domain-warped swirl with X/Y magnitude and frequency ratios, fine vertical striations, sharp lower edge with upward fade, start-to-end colour gradient with phase, a positional light with radius and softness, ambient light, mask input. Equivalente independente do efeito \"S_Aurora\" do Boris FX Sapphire para o AUREA, escrito do zero. Sem vinculo com a Boris FX."
   },
   "category": "SX Lighting",
   "kind": "shader",
   "params": [
     {
-      "id": "brightness",
+      "id": "startPt",
+      "type": "point",
+      "label": "Start",
+      "default": [
+        -0.2,
+        0.1
+      ]
+    },
+    {
+      "id": "cp1On",
+      "type": "bool",
+      "label": "Point 1 Enable",
+      "default": false
+    },
+    {
+      "id": "cp1",
+      "type": "point",
+      "label": "Control Point 1",
+      "default": [
+        0.17,
+        0.1
+      ],
+      "visible_if": {
+        "param": "cp1On",
+        "equals": true
+      }
+    },
+    {
+      "id": "cp2On",
+      "type": "bool",
+      "label": "Point 2 Enable",
+      "default": true
+    },
+    {
+      "id": "cp2",
+      "type": "point",
+      "label": "Control Point 2",
+      "default": [
+        0.54,
+        0.3
+      ],
+      "visible_if": {
+        "param": "cp2On",
+        "equals": true
+      }
+    },
+    {
+      "id": "cp3On",
+      "type": "bool",
+      "label": "Point 3 Enable",
+      "default": true
+    },
+    {
+      "id": "cp3",
+      "type": "point",
+      "label": "Control Point 3",
+      "default": [
+        0.4,
+        0.9
+      ],
+      "visible_if": {
+        "param": "cp3On",
+        "equals": true
+      }
+    },
+    {
+      "id": "cp4On",
+      "type": "bool",
+      "label": "Point 4 Enable",
+      "default": false
+    },
+    {
+      "id": "cp4",
+      "type": "point",
+      "label": "Control Point 4",
+      "default": [
+        0.95,
+        0.83
+      ],
+      "visible_if": {
+        "param": "cp4On",
+        "equals": true
+      }
+    },
+    {
+      "id": "endPt",
+      "type": "point",
+      "label": "End",
+      "default": [
+        1.3,
+        1.0
+      ]
+    },
+    {
+      "id": "startColor",
+      "type": "color",
+      "label": "Start Color",
+      "default": "#00CC4C"
+    },
+    {
+      "id": "endColor",
+      "type": "color",
+      "label": "End Color",
+      "default": "#9933CC"
+    },
+    {
+      "id": "colorPhase",
       "type": "float",
-      "label": "Brightness",
-      "default": 1.6,
+      "label": "Color Phase",
+      "default": 0,
       "min": 0,
       "max": 10
     },
     {
-      "id": "height",
+      "id": "strokeSize",
       "type": "float",
-      "label": "Height",
-      "default": 0.45,
-      "min": -0.5,
-      "max": 1.5
-    },
-    {
-      "id": "curtainLength",
-      "type": "float",
-      "label": "Curtain Length",
-      "default": 0.2,
-      "min": 0.01,
-      "max": 2
-    },
-    {
-      "id": "edgeSoftness",
-      "type": "float",
-      "label": "Edge Softness",
-      "default": 0.5,
-      "min": 0.05,
-      "max": 4
-    },
-    {
-      "id": "waviness",
-      "type": "float",
-      "label": "Waviness",
-      "default": 0.7,
+      "label": "Stroke Size",
+      "default": 0.25,
       "min": 0,
       "max": 2
     },
     {
-      "id": "depth",
+      "id": "brightness",
       "type": "float",
-      "label": "Fold Depth",
-      "default": 1.0,
+      "label": "Brightness",
+      "default": 0.3,
       "min": 0,
-      "max": 4
+      "max": 10
     },
     {
-      "id": "streakFreq",
+      "id": "softness",
       "type": "float",
-      "label": "Streak Frequency",
-      "default": 24,
-      "min": 0.5,
-      "max": 200
-    },
-    {
-      "id": "streakAmount",
-      "type": "float",
-      "label": "Streaks",
-      "default": 0.85,
+      "label": "Softness",
+      "default": 0.075,
       "min": 0,
       "max": 1
     },
     {
-      "id": "scale",
+      "id": "softRelY",
       "type": "float",
-      "label": "Scale",
-      "default": 1,
-      "min": 0.05,
-      "max": 10
+      "label": "Softness Rel Y",
+      "default": 10,
+      "min": 0,
+      "max": 50
     },
     {
-      "id": "speed",
+      "id": "swirlMag",
       "type": "float",
-      "label": "Speed",
-      "default": 1,
+      "label": "Swirl Magnitude",
+      "default": 0.7,
       "min": 0,
       "max": 10
     },
     {
-      "id": "colorBottom",
-      "type": "color",
-      "label": "Bottom Color",
-      "default": "#2CFF8E"
+      "id": "magRelY",
+      "type": "float",
+      "label": "Magnitude Rel Y",
+      "default": 1.25,
+      "min": 0,
+      "max": 10
     },
     {
-      "id": "colorTop",
-      "type": "color",
-      "label": "Top Color",
-      "default": "#8A3CFF"
+      "id": "swirlFreq",
+      "type": "float",
+      "label": "Swirl Frequency",
+      "default": 2,
+      "min": 0,
+      "max": 50
     },
     {
-      "id": "randomSeed",
-      "type": "int",
-      "label": "Seed",
+      "id": "freqRelY",
+      "type": "float",
+      "label": "Frequency Rel Y",
+      "default": 10,
+      "min": 0,
+      "max": 50
+    },
+    {
+      "id": "swirlSpeedX",
+      "type": "float",
+      "label": "Swirl Speed X",
+      "default": 0.1,
+      "min": -10,
+      "max": 10
+    },
+    {
+      "id": "swirlSpeedY",
+      "type": "float",
+      "label": "Swirl Speed Y",
       "default": 0,
+      "min": -10,
+      "max": 10
+    },
+    {
+      "id": "lightBright",
+      "type": "float",
+      "label": "Light Brightness",
+      "default": 1,
       "min": 0,
-      "max": 999
+      "max": 10
+    },
+    {
+      "id": "lightPos",
+      "type": "point",
+      "label": "Light Pos",
+      "default": [
+        0.2,
+        1.0
+      ]
+    },
+    {
+      "id": "lightColor",
+      "type": "color",
+      "label": "Light Color",
+      "default": "#FFFFFF"
+    },
+    {
+      "id": "ambientLight",
+      "type": "float",
+      "label": "Ambient Light",
+      "default": 1,
+      "min": 0,
+      "max": 10
+    },
+    {
+      "id": "lightRadius",
+      "type": "float",
+      "label": "Light Radius",
+      "default": 1,
+      "min": 0,
+      "max": 10
+    },
+    {
+      "id": "lightSoft",
+      "type": "float",
+      "label": "Light Softness",
+      "default": 2,
+      "min": 0,
+      "max": 10
+    },
+    {
+      "id": "seed",
+      "type": "float",
+      "label": "Seed",
+      "default": 0.123,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "bgBright",
+      "type": "float",
+      "label": "Bg Brightness",
+      "default": 1,
+      "min": 0,
+      "max": 4
     },
     {
       "id": "combine",
       "type": "enum",
       "label": "Combine",
       "options": [
-        "Add",
         "Screen",
-        "Lighten",
+        "Add",
         "Aurora Only"
       ],
+      "default": 0
+    },
+    {
+      "id": "affectAlpha",
+      "type": "float",
+      "label": "Affect Alpha",
+      "default": 1,
+      "min": 0,
+      "max": 4
+    },
+    {
+      "id": "opacityMode",
+      "type": "enum",
+      "label": "Opacity",
+      "options": [
+        "All Opaque",
+        "Normal",
+        "As Premult"
+      ],
       "default": 1
+    },
+    {
+      "id": "maskLayer",
+      "type": "layerImage",
+      "label": "Mask"
+    },
+    {
+      "id": "maskUse",
+      "type": "enum",
+      "label": "Mask Use",
+      "options": [
+        "Luma",
+        "Alpha"
+      ],
+      "default": 0
+    },
+    {
+      "id": "maskBlur",
+      "type": "float",
+      "label": "Blur Mask",
+      "default": 0.05,
+      "min": 0,
+      "max": 2
+    },
+    {
+      "id": "maskInvert",
+      "type": "bool",
+      "label": "Invert Mask",
+      "default": false
+    }
+  ],
+  "presets": [
+    {
+      "id": "northern",
+      "name": "Northern Lights",
+      "set": {
+        "brightness": 0.45,
+        "swirlMag": 1.2
+      }
+    },
+    {
+      "id": "violet",
+      "name": "Violet Veil",
+      "set": {
+        "startColor": "#7A3CFF",
+        "endColor": "#FF5CC8"
+      }
+    },
+    {
+      "id": "calm",
+      "name": "Calm Ribbon",
+      "set": {
+        "swirlMag": 0.3,
+        "swirlSpeedX": 0.03
+      }
+    },
+    {
+      "id": "storm",
+      "name": "Storm Aurora",
+      "set": {
+        "swirlMag": 2.5,
+        "swirlFreq": 4,
+        "swirlSpeedX": 0.4
+      }
     }
   ],
   "passes": [

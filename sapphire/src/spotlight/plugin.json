@@ -1,113 +1,560 @@
 {
-  "aureaPlugin": 3,
+  "aureaPlugin": 3.1,
   "id": "community.sxfx.spotlight",
-  "version": "2.0.0",
+  "version": "3.0.0",
   "author": "aurea-plugins (independent implementation)",
   "name": {
     "en": "SX Spotlight",
     "pt-BR": "SX Spotlight"
   },
   "description": {
-    "en": "Elliptical spotlight: lights a pool, dims the rest to the ambient level, coloured light, hotspot, soft scattered beam glow and optional gobo-like edge breakup. Blue-noise dithered. Independent counterpart of the Boris FX Sapphire effect \"S_Spotlight\" for AUREA, written from scratch. Not affiliated with or endorsed by Boris FX.",
-    "pt-BR": "Elliptical spotlight: lights a pool, dims the rest to the ambient level, coloured light, hotspot, soft scattered beam glow and optional gobo-like edge breakup. Blue-noise dithered. Equivalente independente do efeito \"S_Spotlight\" do Boris FX Sapphire para o AUREA, escrito do zero. Sem vinculo com a Boris FX."
+    "en": "Up to four physically placed spot lights above the image: each has a position, height Z, aim point, cone spread angle, soft edge and distance falloff power, with Lambert shading on the image plane, plus ambient light, global brightness / colour / shifts, five combine modes and a mask input. Blue-noise dithered. Independent counterpart of the Boris FX Sapphire effect \"S_Spotlight\" for AUREA, written from scratch. Not affiliated with or endorsed by Boris FX.",
+    "pt-BR": "Up to four physically placed spot lights above the image: each has a position, height Z, aim point, cone spread angle, soft edge and distance falloff power, with Lambert shading on the image plane, plus ambient light, global brightness / colour / shifts, five combine modes and a mask input. Blue-noise dithered. Equivalente independente do efeito \"S_Spotlight\" do Boris FX Sapphire para o AUREA, escrito do zero. Sem vinculo com a Boris FX."
   },
   "category": "SX Lighting",
   "kind": "shader",
   "params": [
     {
-      "id": "center",
+      "id": "l1On",
+      "type": "bool",
+      "label": "Light1 Enable",
+      "default": true
+    },
+    {
+      "id": "l1Br",
+      "type": "float",
+      "label": "Light1 Bright",
+      "default": 0.8,
+      "min": -4,
+      "max": 10,
+      "visible_if": {
+        "param": "l1On",
+        "equals": true
+      }
+    },
+    {
+      "id": "l1Col",
+      "type": "color",
+      "label": "Light1 Color",
+      "default": "#FFFFFF",
+      "visible_if": {
+        "param": "l1On",
+        "equals": true
+      }
+    },
+    {
+      "id": "l1Pos",
       "type": "point",
-      "label": "Center",
+      "label": "Light1",
       "default": [
-        0.5,
+        0.0,
+        0.139
+      ],
+      "visible_if": {
+        "param": "l1On",
+        "equals": true
+      }
+    },
+    {
+      "id": "l1Z",
+      "type": "float",
+      "label": "Light1 Z",
+      "default": 0.5,
+      "min": 0.028,
+      "max": 10,
+      "visible_if": {
+        "param": "l1On",
+        "equals": true
+      }
+    },
+    {
+      "id": "l1Aim",
+      "type": "point",
+      "label": "Aim1",
+      "default": [
+        0.333,
         0.5
-      ]
+      ],
+      "visible_if": {
+        "param": "l1On",
+        "equals": true
+      }
     },
     {
-      "id": "spotWidth",
+      "id": "l1Spread",
       "type": "float",
-      "label": "Width",
-      "default": 700,
-      "min": 1,
-      "max": 8000
+      "label": "Spread Angle1",
+      "default": 45,
+      "min": 0,
+      "max": 360,
+      "visible_if": {
+        "param": "l1On",
+        "equals": true
+      }
     },
     {
-      "id": "spotAspect",
+      "id": "l1Soft",
       "type": "float",
-      "label": "Aspect",
-      "default": 0.7,
-      "min": 0.05,
+      "label": "Softness1",
+      "default": 0.3,
+      "min": 0.01,
+      "max": 1,
+      "visible_if": {
+        "param": "l1On",
+        "equals": true
+      }
+    },
+    {
+      "id": "l1Fall",
+      "type": "float",
+      "label": "Falloff Power1",
+      "default": 0,
+      "min": 0,
+      "max": 10,
+      "visible_if": {
+        "param": "l1On",
+        "equals": true
+      }
+    },
+    {
+      "id": "l2On",
+      "type": "bool",
+      "label": "Light2 Enable",
+      "default": false
+    },
+    {
+      "id": "l2Br",
+      "type": "float",
+      "label": "Light2 Bright",
+      "default": 0.8,
+      "min": -4,
+      "max": 10,
+      "visible_if": {
+        "param": "l2On",
+        "equals": true
+      }
+    },
+    {
+      "id": "l2Col",
+      "type": "color",
+      "label": "Light2 Color",
+      "default": "#FFE0B0",
+      "visible_if": {
+        "param": "l2On",
+        "equals": true
+      }
+    },
+    {
+      "id": "l2Pos",
+      "type": "point",
+      "label": "Light2",
+      "default": [
+        1.0,
+        0.139
+      ],
+      "visible_if": {
+        "param": "l2On",
+        "equals": true
+      }
+    },
+    {
+      "id": "l2Z",
+      "type": "float",
+      "label": "Light2 Z",
+      "default": 0.5,
+      "min": 0.028,
+      "max": 10,
+      "visible_if": {
+        "param": "l2On",
+        "equals": true
+      }
+    },
+    {
+      "id": "l2Aim",
+      "type": "point",
+      "label": "Aim2",
+      "default": [
+        0.667,
+        0.5
+      ],
+      "visible_if": {
+        "param": "l2On",
+        "equals": true
+      }
+    },
+    {
+      "id": "l2Spread",
+      "type": "float",
+      "label": "Spread Angle2",
+      "default": 45,
+      "min": 0,
+      "max": 360,
+      "visible_if": {
+        "param": "l2On",
+        "equals": true
+      }
+    },
+    {
+      "id": "l2Soft",
+      "type": "float",
+      "label": "Softness2",
+      "default": 0.3,
+      "min": 0.01,
+      "max": 1,
+      "visible_if": {
+        "param": "l2On",
+        "equals": true
+      }
+    },
+    {
+      "id": "l2Fall",
+      "type": "float",
+      "label": "Falloff Power2",
+      "default": 0,
+      "min": 0,
+      "max": 10,
+      "visible_if": {
+        "param": "l2On",
+        "equals": true
+      }
+    },
+    {
+      "id": "l3On",
+      "type": "bool",
+      "label": "Light3 Enable",
+      "default": false
+    },
+    {
+      "id": "l3Br",
+      "type": "float",
+      "label": "Light3 Bright",
+      "default": 0.8,
+      "min": -4,
+      "max": 10,
+      "visible_if": {
+        "param": "l3On",
+        "equals": true
+      }
+    },
+    {
+      "id": "l3Col",
+      "type": "color",
+      "label": "Light3 Color",
+      "default": "#B0D0FF",
+      "visible_if": {
+        "param": "l3On",
+        "equals": true
+      }
+    },
+    {
+      "id": "l3Pos",
+      "type": "point",
+      "label": "Light3",
+      "default": [
+        0.0,
+        0.861
+      ],
+      "visible_if": {
+        "param": "l3On",
+        "equals": true
+      }
+    },
+    {
+      "id": "l3Z",
+      "type": "float",
+      "label": "Light3 Z",
+      "default": 0.5,
+      "min": 0.028,
+      "max": 10,
+      "visible_if": {
+        "param": "l3On",
+        "equals": true
+      }
+    },
+    {
+      "id": "l3Aim",
+      "type": "point",
+      "label": "Aim3",
+      "default": [
+        0.333,
+        0.5
+      ],
+      "visible_if": {
+        "param": "l3On",
+        "equals": true
+      }
+    },
+    {
+      "id": "l3Spread",
+      "type": "float",
+      "label": "Spread Angle3",
+      "default": 45,
+      "min": 0,
+      "max": 360,
+      "visible_if": {
+        "param": "l3On",
+        "equals": true
+      }
+    },
+    {
+      "id": "l3Soft",
+      "type": "float",
+      "label": "Softness3",
+      "default": 0.3,
+      "min": 0.01,
+      "max": 1,
+      "visible_if": {
+        "param": "l3On",
+        "equals": true
+      }
+    },
+    {
+      "id": "l3Fall",
+      "type": "float",
+      "label": "Falloff Power3",
+      "default": 0,
+      "min": 0,
+      "max": 10,
+      "visible_if": {
+        "param": "l3On",
+        "equals": true
+      }
+    },
+    {
+      "id": "l4On",
+      "type": "bool",
+      "label": "Light4 Enable",
+      "default": false
+    },
+    {
+      "id": "l4Br",
+      "type": "float",
+      "label": "Light4 Bright",
+      "default": 0.8,
+      "min": -4,
+      "max": 10,
+      "visible_if": {
+        "param": "l4On",
+        "equals": true
+      }
+    },
+    {
+      "id": "l4Col",
+      "type": "color",
+      "label": "Light4 Color",
+      "default": "#FFB0E0",
+      "visible_if": {
+        "param": "l4On",
+        "equals": true
+      }
+    },
+    {
+      "id": "l4Pos",
+      "type": "point",
+      "label": "Light4",
+      "default": [
+        1.0,
+        0.861
+      ],
+      "visible_if": {
+        "param": "l4On",
+        "equals": true
+      }
+    },
+    {
+      "id": "l4Z",
+      "type": "float",
+      "label": "Light4 Z",
+      "default": 0.5,
+      "min": 0.028,
+      "max": 10,
+      "visible_if": {
+        "param": "l4On",
+        "equals": true
+      }
+    },
+    {
+      "id": "l4Aim",
+      "type": "point",
+      "label": "Aim4",
+      "default": [
+        0.667,
+        0.5
+      ],
+      "visible_if": {
+        "param": "l4On",
+        "equals": true
+      }
+    },
+    {
+      "id": "l4Spread",
+      "type": "float",
+      "label": "Spread Angle4",
+      "default": 45,
+      "min": 0,
+      "max": 360,
+      "visible_if": {
+        "param": "l4On",
+        "equals": true
+      }
+    },
+    {
+      "id": "l4Soft",
+      "type": "float",
+      "label": "Softness4",
+      "default": 0.3,
+      "min": 0.01,
+      "max": 1,
+      "visible_if": {
+        "param": "l4On",
+        "equals": true
+      }
+    },
+    {
+      "id": "l4Fall",
+      "type": "float",
+      "label": "Falloff Power4",
+      "default": 0,
+      "min": 0,
+      "max": 10,
+      "visible_if": {
+        "param": "l4On",
+        "equals": true
+      }
+    },
+    {
+      "id": "ambientBright",
+      "type": "float",
+      "label": "Ambient Bright",
+      "default": 0.2,
+      "min": -4,
       "max": 10
     },
     {
-      "id": "spotRotate",
-      "type": "angle",
-      "label": "Rotate",
-      "default": 0,
-      "min": -360,
-      "max": 360
-    },
-    {
-      "id": "edgeSoftness",
-      "type": "float",
-      "label": "Edge Softness",
-      "default": 0.4,
-      "min": 0.005,
-      "max": 1
-    },
-    {
-      "id": "ambient",
-      "type": "float",
-      "label": "Ambient",
-      "default": 0.25,
-      "min": 0,
-      "max": 1
-    },
-    {
-      "id": "brightness",
-      "type": "float",
-      "label": "Brightness",
-      "default": 1.3,
-      "min": 0,
-      "max": 5
-    },
-    {
-      "id": "hotspot",
-      "type": "float",
-      "label": "Hotspot",
-      "default": 0.3,
-      "min": 0,
-      "max": 3
-    },
-    {
-      "id": "lightColor",
+      "id": "ambientColor",
       "type": "color",
-      "label": "Color",
-      "default": "#FFF2D8"
+      "label": "Ambient Color",
+      "default": "#FFFFFF"
     },
     {
-      "id": "beamGlow",
+      "id": "allBright",
       "type": "float",
-      "label": "Beam Glow",
-      "default": 0.3,
-      "min": 0,
-      "max": 4
+      "label": "All Lights Bright",
+      "default": 1,
+      "min": -4,
+      "max": 10
     },
     {
-      "id": "edgeNoise",
+      "id": "allColor",
+      "type": "color",
+      "label": "All Lights Color",
+      "default": "#FFFFFF"
+    },
+    {
+      "id": "allAimShift",
+      "type": "point",
+      "label": "All Aims Shift",
+      "default": [
+        0,
+        0
+      ]
+    },
+    {
+      "id": "allShift",
+      "type": "point",
+      "label": "All Shift",
+      "default": [
+        0,
+        0
+      ]
+    },
+    {
+      "id": "combine",
+      "type": "enum",
+      "label": "Combine",
+      "options": [
+        "Lights Only",
+        "Mult",
+        "Add",
+        "Screen",
+        "Overlay"
+      ],
+      "default": 1
+    },
+    {
+      "id": "maskLayer",
+      "type": "layerImage",
+      "label": "Mask"
+    },
+    {
+      "id": "maskUse",
+      "type": "enum",
+      "label": "Mask Use",
+      "options": [
+        "Luma",
+        "Alpha"
+      ],
+      "default": 0
+    },
+    {
+      "id": "maskBlur",
       "type": "float",
-      "label": "Edge Breakup",
-      "default": 0.0,
+      "label": "Blur Mask",
+      "default": 0.05,
       "min": 0,
-      "max": 1
+      "max": 2
     },
     {
-      "id": "randomSeed",
-      "type": "int",
-      "label": "Seed",
-      "default": 0,
-      "min": 0,
-      "max": 999
+      "id": "maskInvert",
+      "type": "bool",
+      "label": "Invert Mask",
+      "default": false
+    }
+  ],
+  "presets": [
+    {
+      "id": "stage",
+      "name": "Stage Spot",
+      "set": {
+        "l1Pos": [
+          0.5,
+          -0.2
+        ],
+        "l1Aim": [
+          0.5,
+          0.55
+        ],
+        "l1Spread": 30,
+        "ambientBright": 0.08
+      }
+    },
+    {
+      "id": "two",
+      "name": "Two Colour Spots",
+      "set": {
+        "l2On": true,
+        "l1Col": "#FF8040",
+        "l2Col": "#40A0FF"
+      }
+    },
+    {
+      "id": "four",
+      "name": "Four Corners",
+      "set": {
+        "l2On": true,
+        "l3On": true,
+        "l4On": true,
+        "ambientBright": 0.1
+      }
+    },
+    {
+      "id": "soft-pool",
+      "name": "Soft Pool",
+      "set": {
+        "l1Soft": 1,
+        "l1Spread": 70,
+        "ambientBright": 0.35
+      }
     }
   ],
   "passes": [

@@ -1,101 +1,288 @@
 {
-  "aureaPlugin": 3,
+  "aureaPlugin": 3.1,
   "id": "community.sxfx.rack-defocus",
-  "version": "2.0.0",
+  "version": "3.0.0",
   "author": "aurea-plugins (independent implementation)",
   "name": {
     "en": "SX Rack Defocus",
     "pt-BR": "SX Rack Defocus"
   },
   "description": {
-    "en": "Lens defocus with real bokeh: an exact uniform 12-sided (round) or hexagonal kernel built from skewed line convolutions, or a bladed iris (3 to 12 blades, curvature, ring emphasis) gathered with 192 area-weighted samples. Highlights above the threshold are expanded before the blur and compressed after it, so bright points open into crisp bokeh discs. Anamorphic squeeze, iris rotation. Independent counterpart of the Boris FX Sapphire effect \"S_RackDefocus\" for AUREA, written from scratch. Not affiliated with or endorsed by Boris FX.",
-    "pt-BR": "Lens defocus with real bokeh: an exact uniform 12-sided (round) or hexagonal kernel built from skewed line convolutions, or a bladed iris (3 to 12 blades, curvature, ring emphasis) gathered with 192 area-weighted samples. Highlights above the threshold are expanded before the blur and compressed after it, so bright points open into crisp bokeh discs. Anamorphic squeeze, iris rotation. Equivalente independente do efeito \"S_RackDefocus\" do Boris FX Sapphire para o AUREA, escrito do zero. Sem vinculo com a Boris FX."
+    "en": "Lens defocus gathered with 160 area-weighted samples per pixel over a circle or 3 to 7 sided iris with roundness and rotation, rim / centre weighting (Bokeh), textured lens noise, per-channel kernel size (Chroma Distort) and rim tint (Color Fringing), gamma-space blur, highlight boost with threshold, extra gaussian, aspect (Rel Height), shape preview, edge modes and Mask input. Independent counterpart of the Boris FX Sapphire effect \"S_RackDefocus\" for AUREA, written from scratch. Not affiliated with or endorsed by Boris FX.",
+    "pt-BR": "Lens defocus gathered with 160 area-weighted samples per pixel over a circle or 3 to 7 sided iris with roundness and rotation, rim / centre weighting (Bokeh), textured lens noise, per-channel kernel size (Chroma Distort) and rim tint (Color Fringing), gamma-space blur, highlight boost with threshold, extra gaussian, aspect (Rel Height), shape preview, edge modes and Mask input. Equivalente independente do efeito \"S_RackDefocus\" do Boris FX Sapphire para o AUREA, escrito do zero. Sem vinculo com a Boris FX."
   },
   "category": "SX Blur+Sharpen",
   "kind": "shader",
   "params": [
     {
-      "id": "blurRadius",
-      "type": "float",
-      "label": "Defocus (px)",
-      "default": 14,
-      "min": 0,
-      "max": 300
-    },
-    {
-      "id": "irisShape",
+      "id": "mode",
       "type": "enum",
-      "label": "Bokeh Shape",
+      "label": "Mode",
       "options": [
-        "Round",
-        "Hexagon",
-        "Bladed Iris"
+        "Defocus Color",
+        "Defocus Mono"
       ],
       "default": 0
     },
     {
-      "id": "blades",
+      "id": "defocusWidth",
       "type": "float",
-      "label": "Iris Blades",
-      "default": 6,
-      "min": 3,
-      "max": 12
-    },
-    {
-      "id": "curvature",
-      "type": "float",
-      "label": "Blade Curvature",
-      "default": 0.15,
+      "label": "Defocus Width",
+      "default": 0.088,
       "min": 0,
-      "max": 1
+      "max": 2
     },
     {
-      "id": "irisRotation",
-      "type": "angle",
-      "label": "Bokeh Rotate",
-      "default": 0,
-      "min": -360,
-      "max": 360
-    },
-    {
-      "id": "ringEmphasis",
+      "id": "relHeight",
       "type": "float",
-      "label": "Ring Emphasis",
-      "default": 25,
-      "min": 0,
-      "max": 100
+      "label": "Rel Height",
+      "default": 1,
+      "min": 0.01,
+      "max": 4
     },
     {
-      "id": "highlightThreshold",
-      "type": "float",
-      "label": "Bloom Threshold",
-      "default": 75,
-      "min": 0,
-      "max": 150
+      "id": "shape",
+      "type": "enum",
+      "label": "Shape",
+      "options": [
+        "Circle",
+        "3 sides",
+        "4 sides",
+        "5 sides",
+        "6 sides",
+        "7 sides"
+      ],
+      "default": 0
     },
     {
-      "id": "highlightGain",
-      "type": "float",
-      "label": "Bloom",
-      "default": 60,
-      "min": 0,
-      "max": 300
+      "id": "showShape",
+      "type": "bool",
+      "label": "Show Shape",
+      "default": false
     },
     {
-      "id": "anamorphic",
+      "id": "roundness",
       "type": "float",
-      "label": "Anamorphic",
+      "label": "Roundness",
       "default": 0,
       "min": -1,
       "max": 1
     },
     {
+      "id": "rotate",
+      "type": "angle",
+      "label": "Rotate",
+      "default": 0,
+      "min": -3600,
+      "max": 3600
+    },
+    {
+      "id": "bokeh",
+      "type": "float",
+      "label": "Bokeh",
+      "default": 0,
+      "min": -1,
+      "max": 4
+    },
+    {
+      "id": "lensNoise",
+      "type": "float",
+      "label": "Lens Noise",
+      "default": 0,
+      "min": 0,
+      "max": 2
+    },
+    {
+      "id": "noiseFreq",
+      "type": "float",
+      "label": "Noise Freq",
+      "default": 40,
+      "min": 0.01,
+      "max": 400
+    },
+    {
+      "id": "noiseRelX",
+      "type": "float",
+      "label": "Noise Freq Rel X",
+      "default": 1,
+      "min": 0.01,
+      "max": 10
+    },
+    {
+      "id": "noiseSeed",
+      "type": "float",
+      "label": "Noise Seed",
+      "default": 0.123,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "gaussBlur",
+      "type": "float",
+      "label": "Gauss Blur",
+      "default": 0,
+      "min": 0,
+      "max": 2
+    },
+    {
+      "id": "useGamma",
+      "type": "float",
+      "label": "Use Gamma",
+      "default": 1,
+      "min": 0.1,
+      "max": 4
+    },
+    {
+      "id": "boostHi",
+      "type": "float",
+      "label": "Boost Highlights",
+      "default": 0,
+      "min": 0,
+      "max": 10
+    },
+    {
+      "id": "hiThr",
+      "type": "float",
+      "label": "Hilight Threshold",
+      "default": 0.9,
+      "min": 0,
+      "max": 2
+    },
+    {
+      "id": "chromaDist",
+      "type": "float",
+      "label": "Chroma Distort",
+      "default": 0,
+      "min": -4,
+      "max": 4
+    },
+    {
+      "id": "colorFringe",
+      "type": "float",
+      "label": "Color Fringing",
+      "default": 0,
+      "min": -4,
+      "max": 4
+    },
+    {
       "id": "brightness",
       "type": "float",
-      "label": "Brightness (stops)",
+      "label": "Brightness",
+      "default": 1,
+      "min": 0,
+      "max": 10
+    },
+    {
+      "id": "offsetDarks",
+      "type": "float",
+      "label": "Offset Darks",
       "default": 0,
-      "min": -3,
-      "max": 3
+      "min": -4,
+      "max": 4
+    },
+    {
+      "id": "mixSrc",
+      "type": "float",
+      "label": "Mix With Source",
+      "default": 0,
+      "min": 0,
+      "max": 1
+    },
+    {
+      "id": "edgeMode",
+      "type": "enum",
+      "label": "Edge Mode",
+      "options": [
+        "Transparent",
+        "Repeat",
+        "Reflect"
+      ],
+      "default": 2
+    },
+    {
+      "id": "softBorders",
+      "type": "bool",
+      "label": "Soft Borders",
+      "default": false
+    },
+    {
+      "id": "opacityMode",
+      "type": "enum",
+      "label": "Opacity",
+      "options": [
+        "All Opaque",
+        "Normal",
+        "As Premult"
+      ],
+      "default": 1
+    },
+    {
+      "id": "maskLayer",
+      "type": "layerImage",
+      "label": "Mask"
+    },
+    {
+      "id": "maskUse",
+      "type": "enum",
+      "label": "Mask Use",
+      "options": [
+        "Luma",
+        "Alpha"
+      ],
+      "default": 0
+    },
+    {
+      "id": "maskBlur",
+      "type": "float",
+      "label": "Blur Mask",
+      "default": 0.05,
+      "min": 0,
+      "max": 2
+    },
+    {
+      "id": "maskInvert",
+      "type": "bool",
+      "label": "Invert Mask",
+      "default": false
+    }
+  ],
+  "presets": [
+    {
+      "id": "hex",
+      "name": "Hex Iris",
+      "set": {
+        "shape": 4,
+        "bokeh": 0.6,
+        "boostHi": 2
+      }
+    },
+    {
+      "id": "cat-eye",
+      "name": "Anamorphic Oval",
+      "set": {
+        "relHeight": 1.8,
+        "bokeh": 0.8,
+        "boostHi": 3
+      }
+    },
+    {
+      "id": "vintage",
+      "name": "Vintage Lens",
+      "set": {
+        "lensNoise": 0.4,
+        "colorFringe": 1.2,
+        "chromaDist": 0.5,
+        "bokeh": 1.2
+      }
+    },
+    {
+      "id": "creamy",
+      "name": "Creamy Background",
+      "set": {
+        "defocusWidth": 0.2,
+        "useGamma": 2.2,
+        "bokeh": -0.3
+      }
     }
   ],
   "passes": [
@@ -106,7 +293,7 @@
     },
     {
       "shader": "pass2.frag",
-      "target": "hbAl0a",
+      "target": "rdbh",
       "scale": 0.5,
       "inputs": {
         "rdp": "rdp"
@@ -114,222 +301,41 @@
     },
     {
       "shader": "pass3.frag",
-      "target": "hbAl0b",
+      "target": "rdbv",
       "scale": 0.5,
       "inputs": {
-        "hbAl0a": "hbAl0a"
+        "rdbh": "rdbh"
       }
     },
     {
       "shader": "pass4.frag",
-      "target": "hbAl1a",
+      "target": "rdg",
       "scale": 0.5,
       "inputs": {
-        "rdp": "rdp"
+        "rdbv": "rdbv"
       }
     },
     {
       "shader": "pass5.frag",
-      "target": "hbAl1b",
+      "target": "rgh",
       "scale": 0.5,
       "inputs": {
-        "hbAl1a": "hbAl1a"
+        "rdg": "rdg"
       }
     },
     {
       "shader": "pass6.frag",
-      "target": "hbAl2a",
+      "target": "rgv",
       "scale": 0.5,
       "inputs": {
-        "rdp": "rdp"
+        "rgh": "rgh"
       }
     },
     {
       "shader": "pass7.frag",
-      "target": "hbAl2b",
-      "scale": 0.5,
       "inputs": {
-        "hbAl2a": "hbAl2a"
-      }
-    },
-    {
-      "shader": "pass8.frag",
-      "target": "hbAr0a",
-      "scale": 0.5,
-      "inputs": {
-        "hbAl0b": "hbAl0b"
-      }
-    },
-    {
-      "shader": "pass9.frag",
-      "target": "hbAr0b",
-      "scale": 0.5,
-      "inputs": {
-        "hbAr0a": "hbAr0a"
-      }
-    },
-    {
-      "shader": "pass10.frag",
-      "target": "hbAr1a",
-      "scale": 0.5,
-      "inputs": {
-        "hbAl1b": "hbAl1b"
-      }
-    },
-    {
-      "shader": "pass11.frag",
-      "target": "hbAr1b",
-      "scale": 0.5,
-      "inputs": {
-        "hbAr1a": "hbAr1a"
-      }
-    },
-    {
-      "shader": "pass12.frag",
-      "target": "hbAr2a",
-      "scale": 0.5,
-      "inputs": {
-        "hbAl2b": "hbAl2b"
-      }
-    },
-    {
-      "shader": "pass13.frag",
-      "target": "hbAr2b",
-      "scale": 0.5,
-      "inputs": {
-        "hbAr2a": "hbAr2a"
-      }
-    },
-    {
-      "shader": "pass14.frag",
-      "target": "hbBl0a",
-      "scale": 0.5,
-      "inputs": {
-        "rdp": "rdp"
-      }
-    },
-    {
-      "shader": "pass15.frag",
-      "target": "hbBl0b",
-      "scale": 0.5,
-      "inputs": {
-        "hbBl0a": "hbBl0a"
-      }
-    },
-    {
-      "shader": "pass16.frag",
-      "target": "hbBl1a",
-      "scale": 0.5,
-      "inputs": {
-        "rdp": "rdp"
-      }
-    },
-    {
-      "shader": "pass17.frag",
-      "target": "hbBl1b",
-      "scale": 0.5,
-      "inputs": {
-        "hbBl1a": "hbBl1a"
-      }
-    },
-    {
-      "shader": "pass18.frag",
-      "target": "hbBl2a",
-      "scale": 0.5,
-      "inputs": {
-        "rdp": "rdp"
-      }
-    },
-    {
-      "shader": "pass19.frag",
-      "target": "hbBl2b",
-      "scale": 0.5,
-      "inputs": {
-        "hbBl2a": "hbBl2a"
-      }
-    },
-    {
-      "shader": "pass20.frag",
-      "target": "hbBr0a",
-      "scale": 0.5,
-      "inputs": {
-        "hbBl0b": "hbBl0b"
-      }
-    },
-    {
-      "shader": "pass21.frag",
-      "target": "hbBr0b",
-      "scale": 0.5,
-      "inputs": {
-        "hbBr0a": "hbBr0a"
-      }
-    },
-    {
-      "shader": "pass22.frag",
-      "target": "hbBr1a",
-      "scale": 0.5,
-      "inputs": {
-        "hbBl1b": "hbBl1b"
-      }
-    },
-    {
-      "shader": "pass23.frag",
-      "target": "hbBr1b",
-      "scale": 0.5,
-      "inputs": {
-        "hbBr1a": "hbBr1a"
-      }
-    },
-    {
-      "shader": "pass24.frag",
-      "target": "hbBr2a",
-      "scale": 0.5,
-      "inputs": {
-        "hbBl2b": "hbBl2b"
-      }
-    },
-    {
-      "shader": "pass25.frag",
-      "target": "hbBr2b",
-      "scale": 0.5,
-      "inputs": {
-        "hbBr2a": "hbBr2a"
-      }
-    },
-    {
-      "shader": "pass26.frag",
-      "target": "rbh",
-      "scale": 0.5,
-      "inputs": {
-        "rdp": "rdp"
-      }
-    },
-    {
-      "shader": "pass27.frag",
-      "target": "rbv",
-      "scale": 0.5,
-      "inputs": {
-        "rbh": "rbh"
-      }
-    },
-    {
-      "shader": "pass28.frag",
-      "target": "rdg",
-      "scale": 0.5,
-      "inputs": {
-        "rbv": "rbv"
-      }
-    },
-    {
-      "shader": "pass29.frag",
-      "inputs": {
-        "hbAr0b": "hbAr0b",
-        "hbAr1b": "hbAr1b",
-        "hbAr2b": "hbAr2b",
-        "hbBr0b": "hbBr0b",
-        "hbBr1b": "hbBr1b",
-        "hbBr2b": "hbBr2b",
-        "rdg": "rdg"
+        "rdg": "rdg",
+        "rgv": "rgv"
       }
     }
   ],

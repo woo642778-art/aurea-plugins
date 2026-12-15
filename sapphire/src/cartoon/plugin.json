@@ -1,138 +1,251 @@
 {
-  "aureaPlugin": 3,
+  "aureaPlugin": 3.1,
   "id": "community.sxfx.cartoon",
-  "version": "2.0.0",
+  "version": "3.0.0",
   "author": "aurea-plugins (independent implementation)",
   "name": {
     "en": "SX Cartoon",
     "pt-BR": "SX Cartoon"
   },
   "description": {
-    "en": "Cartoon: two 2D bilateral passes for flat, edge-preserving colour, posterised lightness with anti-aliased band edges (hue kept) and XDoG ink lines composited over the colour. Independent counterpart of the Boris FX Sapphire effect \"S_Cartoon\" for AUREA, written from scratch. Not affiliated with or endorsed by Boris FX.",
-    "pt-BR": "Cartoon: two 2D bilateral passes for flat, edge-preserving colour, posterised lightness with anti-aliased band edges (hue kept) and XDoG ink lines composited over the colour. Equivalente independente do efeito \"S_Cartoon\" do Boris FX Sapphire para o AUREA, escrito do zero. Sem vinculo com a Boris FX."
+    "en": "Cartoon: an 8-sector Kuwahara filter flattens regions while keeping edges sharp, an edge-only XDoG draws ink lines (width, strength, threshold, colour, small-edge suppression, sharpen), smooth posterisation with phase, saturation, lights / darks tint and mix with source. Independent counterpart of the Boris FX Sapphire effect \"S_Cartoon\" for AUREA, written from scratch. Not affiliated with or endorsed by Boris FX.",
+    "pt-BR": "Cartoon: an 8-sector Kuwahara filter flattens regions while keeping edges sharp, an edge-only XDoG draws ink lines (width, strength, threshold, colour, small-edge suppression, sharpen), smooth posterisation with phase, saturation, lights / darks tint and mix with source. Equivalente independente do efeito \"S_Cartoon\" do Boris FX Sapphire para o AUREA, escrito do zero. Sem vinculo com a Boris FX."
   },
   "category": "SX Stylize",
   "kind": "shader",
   "params": [
     {
-      "id": "smoothRadius",
-      "type": "float",
-      "label": "Smoothing (px)",
-      "default": 5,
-      "min": 0.5,
-      "max": 30
-    },
-    {
-      "id": "colorTolerance",
-      "type": "float",
-      "label": "Color Tolerance",
-      "default": 30,
-      "min": 1,
-      "max": 100
-    },
-    {
-      "id": "levels",
-      "type": "float",
-      "label": "Levels",
-      "default": 5,
-      "min": 2,
-      "max": 16
-    },
-    {
-      "id": "bandHardness",
-      "type": "float",
-      "label": "Band Hardness",
-      "default": 0.85,
-      "min": 0,
-      "max": 1
-    },
-    {
-      "id": "saturationBoost",
-      "type": "float",
-      "label": "Saturation",
-      "default": 20,
-      "min": -100,
-      "max": 200
-    },
-    {
       "id": "edgeWidth",
       "type": "float",
-      "label": "Line Width (px)",
-      "default": 1.4,
-      "min": 0.5,
-      "max": 10
-    },
-    {
-      "id": "edgeThreshold",
-      "type": "float",
-      "label": "Line Threshold",
-      "default": 25,
+      "label": "Edge Width",
+      "default": 0.02,
       "min": 0,
-      "max": 100
+      "max": 0.5
     },
     {
       "id": "edgeStrength",
       "type": "float",
-      "label": "Line Strength",
-      "default": 100,
+      "label": "Edge Strength",
+      "default": 2,
       "min": 0,
-      "max": 100
+      "max": 10
+    },
+    {
+      "id": "edgeThr",
+      "type": "float",
+      "label": "Edge Threshold",
+      "default": 0.1,
+      "min": 0,
+      "max": 1
     },
     {
       "id": "edgeColor",
       "type": "color",
-      "label": "Line Color",
-      "default": "#121212"
+      "label": "Edge Color",
+      "default": "#000000"
+    },
+    {
+      "id": "suppress",
+      "type": "float",
+      "label": "Suppress Small Edges",
+      "default": 0.5,
+      "min": 0,
+      "max": 1
+    },
+    {
+      "id": "edgeSharpen",
+      "type": "float",
+      "label": "Edge Sharpen",
+      "default": 0,
+      "min": 0,
+      "max": 2
+    },
+    {
+      "id": "smoothAmt",
+      "type": "float",
+      "label": "Smooth",
+      "default": 0.1,
+      "min": 0,
+      "max": 1
+    },
+    {
+      "id": "postAmt",
+      "type": "float",
+      "label": "Posterize Amount",
+      "default": 0,
+      "min": 0,
+      "max": 1
+    },
+    {
+      "id": "postSmooth",
+      "type": "float",
+      "label": "Posterize Smooth",
+      "default": 0.1,
+      "min": 0,
+      "max": 1
+    },
+    {
+      "id": "postPhase",
+      "type": "float",
+      "label": "Posterize Phase",
+      "default": 0,
+      "min": -4,
+      "max": 4
+    },
+    {
+      "id": "saturation",
+      "type": "float",
+      "label": "Saturation",
+      "default": 1,
+      "min": -2,
+      "max": 8
+    },
+    {
+      "id": "scaleLights",
+      "type": "float",
+      "label": "Scale Lights",
+      "default": 1,
+      "min": 0,
+      "max": 4
+    },
+    {
+      "id": "tintLights",
+      "type": "color",
+      "label": "Tint Lights",
+      "default": "#FFFFFF"
+    },
+    {
+      "id": "tintDarks",
+      "type": "color",
+      "label": "Tint Darks",
+      "default": "#000000"
+    },
+    {
+      "id": "offsetDarks",
+      "type": "float",
+      "label": "Offset Darks",
+      "default": 0,
+      "min": -4,
+      "max": 4
+    },
+    {
+      "id": "mixSrc",
+      "type": "float",
+      "label": "Mix With Source",
+      "default": 0,
+      "min": 0,
+      "max": 1
+    },
+    {
+      "id": "opacityMode",
+      "type": "enum",
+      "label": "Opacity",
+      "options": [
+        "All Opaque",
+        "Normal",
+        "As Premult"
+      ],
+      "default": 1
+    },
+    {
+      "id": "maskLayer",
+      "type": "layerImage",
+      "label": "Mask"
+    },
+    {
+      "id": "maskUse",
+      "type": "enum",
+      "label": "Mask Use",
+      "options": [
+        "Luma",
+        "Alpha"
+      ],
+      "default": 0
+    },
+    {
+      "id": "maskBlur",
+      "type": "float",
+      "label": "Blur Mask",
+      "default": 0.05,
+      "min": 0,
+      "max": 2
+    },
+    {
+      "id": "maskInvert",
+      "type": "bool",
+      "label": "Invert Mask",
+      "default": false
+    }
+  ],
+  "presets": [
+    {
+      "id": "comic",
+      "name": "Comic",
+      "set": {
+        "postAmt": 0.6,
+        "saturation": 1.4,
+        "edgeStrength": 3
+      }
+    },
+    {
+      "id": "anime",
+      "name": "Cel Shaded",
+      "set": {
+        "postAmt": 0.8,
+        "postSmooth": 0.05,
+        "smoothAmt": 0.2
+      }
+    },
+    {
+      "id": "ink",
+      "name": "Ink Only",
+      "set": {
+        "saturation": 0,
+        "postAmt": 1,
+        "edgeStrength": 4
+      }
     }
   ],
   "passes": [
     {
       "shader": "pass1.frag",
-      "target": "cs1"
+      "target": "kw"
     },
     {
       "shader": "pass2.frag",
-      "target": "cs2",
+      "target": "eah",
       "inputs": {
-        "cs1": "cs1"
+        "kw": "kw"
       }
     },
     {
       "shader": "pass3.frag",
-      "target": "ce1h",
+      "target": "eav",
       "inputs": {
-        "cs2": "cs2"
+        "eah": "eah"
       }
     },
     {
       "shader": "pass4.frag",
-      "target": "ce1v",
+      "target": "ebh",
       "inputs": {
-        "ce1h": "ce1h"
+        "eav": "eav"
       }
     },
     {
       "shader": "pass5.frag",
-      "target": "ce2h",
+      "target": "ebv",
       "inputs": {
-        "ce1v": "ce1v"
+        "ebh": "ebh"
       }
     },
     {
       "shader": "pass6.frag",
-      "target": "ce2v",
       "inputs": {
-        "ce2h": "ce2h"
-      }
-    },
-    {
-      "shader": "pass7.frag",
-      "inputs": {
-        "cs2": "cs2",
-        "ce1v": "ce1v",
-        "ce2v": "ce2v"
+        "kw": "kw",
+        "eav": "eav",
+        "ebv": "ebv"
       }
     }
-  ],
-  "margin": 24
+  ]
 }

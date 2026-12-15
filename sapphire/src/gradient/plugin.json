@@ -1,131 +1,276 @@
 {
-  "aureaPlugin": 3,
+  "aureaPlugin": 3.1,
   "id": "community.sxfx.gradient",
-  "version": "2.0.0",
+  "version": "3.0.0",
   "author": "aurea-plugins (independent implementation)",
   "name": {
     "en": "SX Gradient",
     "pt-BR": "SX Gradient"
   },
   "description": {
-    "en": "Three-colour gradient (linear, radial, angular, box or diamond) interpolated in OKLab, so ramps stay vivid and even with no muddy midpoints; midpoint, bias, smooth easing, repeat or mirror, blue-noise dither against banding. Independent counterpart of the Boris FX Sapphire effect \"S_Gradient\" for AUREA, written from scratch. Not affiliated with or endorsed by Boris FX.",
-    "pt-BR": "Three-colour gradient (linear, radial, angular, box or diamond) interpolated in OKLab, so ramps stay vivid and even with no muddy midpoints; midpoint, bias, smooth easing, repeat or mirror, blue-noise dither against banding. Equivalente independente do efeito \"S_Gradient\" do Boris FX Sapphire para o AUREA, escrito do zero. Sem vinculo com a Boris FX."
+    "en": "Linear gradient between Start and End points through the shared colour ramp (Start Color, up to three mid colours, End Color) in display space, smooth-curve easing, swap, brightness, dithered or added noise against banding, tone controls and combine with the source. Independent counterpart of the Boris FX Sapphire effect \"S_Gradient\" for AUREA, written from scratch. Not affiliated with or endorsed by Boris FX.",
+    "pt-BR": "Linear gradient between Start and End points through the shared colour ramp (Start Color, up to three mid colours, End Color) in display space, smooth-curve easing, swap, brightness, dithered or added noise against banding, tone controls and combine with the source. Equivalente independente do efeito \"S_Gradient\" do Boris FX Sapphire para o AUREA, escrito do zero. Sem vinculo com a Boris FX."
   },
   "category": "SX Render",
   "kind": "shader",
   "params": [
     {
-      "id": "shape",
-      "type": "enum",
-      "label": "Shape",
-      "options": [
-        "Linear",
-        "Radial",
-        "Angular",
-        "Box",
-        "Diamond"
-      ],
-      "default": 0
-    },
-    {
-      "id": "startPoint",
+      "id": "startPt",
       "type": "point",
       "label": "Start",
       "default": [
-        0.2,
-        0.5
+        0.5,
+        0.1648
       ]
     },
     {
-      "id": "endPoint",
+      "id": "endPt",
       "type": "point",
       "label": "End",
       "default": [
-        0.8,
-        0.5
+        0.5,
+        0.8353
       ]
     },
     {
-      "id": "color0",
-      "type": "color",
-      "label": "Color 1",
-      "default": "#10203A"
-    },
-    {
-      "id": "colorMid",
-      "type": "color",
-      "label": "Color Mid",
-      "default": "#C04870"
-    },
-    {
-      "id": "color1",
-      "type": "color",
-      "label": "Color 2",
-      "default": "#FFD58A"
-    },
-    {
-      "id": "midPoint",
+      "id": "preScale",
       "type": "float",
-      "label": "Mid Point",
-      "default": 0.5,
-      "min": 0.01,
-      "max": 0.99
+      "label": "Pre Scale Lights",
+      "default": 1,
+      "min": 0,
+      "max": 10
     },
     {
-      "id": "bias",
+      "id": "preOffset",
       "type": "float",
-      "label": "Bias",
+      "label": "Pre Offset Darks",
       "default": 0,
-      "min": -3,
-      "max": 3
+      "min": -4,
+      "max": 4
     },
     {
-      "id": "smoothness",
+      "id": "startColor",
+      "type": "color",
+      "label": "Start Color",
+      "default": "#FFFFFF"
+    },
+    {
+      "id": "midEn1",
+      "type": "bool",
+      "label": "Mid Color1 Enable",
+      "default": false
+    },
+    {
+      "id": "midColor1",
+      "type": "color",
+      "label": "Mid Color1",
+      "default": "#B2B2B2",
+      "visible_if": {
+        "param": "midEn1",
+        "equals": true
+      }
+    },
+    {
+      "id": "midEn2",
+      "type": "bool",
+      "label": "Mid Color2 Enable",
+      "default": false
+    },
+    {
+      "id": "midColor2",
+      "type": "color",
+      "label": "Mid Color2",
+      "default": "#808080",
+      "visible_if": {
+        "param": "midEn2",
+        "equals": true
+      }
+    },
+    {
+      "id": "midEn3",
+      "type": "bool",
+      "label": "Mid Color3 Enable",
+      "default": false
+    },
+    {
+      "id": "midColor3",
+      "type": "color",
+      "label": "Mid Color3",
+      "default": "#333333",
+      "visible_if": {
+        "param": "midEn3",
+        "equals": true
+      }
+    },
+    {
+      "id": "endColor",
+      "type": "color",
+      "label": "End Color",
+      "default": "#000000"
+    },
+    {
+      "id": "scaleLights",
       "type": "float",
-      "label": "Smooth Ends",
+      "label": "Scale Lights",
+      "default": 1,
+      "min": 0,
+      "max": 10
+    },
+    {
+      "id": "offsetDarks",
+      "type": "float",
+      "label": "Offset Darks",
+      "default": 0,
+      "min": -8,
+      "max": 2
+    },
+    {
+      "id": "hueShift",
+      "type": "float",
+      "label": "Hue Shift",
+      "default": 0,
+      "min": -10,
+      "max": 10
+    },
+    {
+      "id": "saturation",
+      "type": "float",
+      "label": "Saturation",
+      "default": 1,
+      "min": -2,
+      "max": 8
+    },
+    {
+      "id": "swapColors",
+      "type": "bool",
+      "label": "Swap Colors",
+      "default": false
+    },
+    {
+      "id": "brightness",
+      "type": "float",
+      "label": "Brightness",
+      "default": 1,
+      "min": 0,
+      "max": 10
+    },
+    {
+      "id": "addNoise",
+      "type": "float",
+      "label": "Add Noise",
+      "default": 0,
+      "min": 0,
+      "max": 4
+    },
+    {
+      "id": "smoothCurve",
+      "type": "float",
+      "label": "Smooth Curve",
       "default": 0,
       "min": 0,
       "max": 1
     },
     {
-      "id": "repeatMode",
-      "type": "enum",
-      "label": "Repeat",
-      "options": [
-        "None",
-        "Repeat",
-        "Mirror"
-      ],
-      "default": 0
-    },
-    {
-      "id": "repeats",
+      "id": "bgBright",
       "type": "float",
-      "label": "Repeats",
-      "default": 2,
-      "min": 1,
-      "max": 50
+      "label": "Bg Brightness",
+      "default": 1,
+      "min": 0,
+      "max": 4
     },
     {
       "id": "combine",
       "type": "enum",
       "label": "Combine",
       "options": [
-        "Replace",
-        "Over",
+        "Grad Only",
+        "Mult",
         "Add",
         "Screen",
-        "Multiply"
+        "Difference",
+        "Overlay"
       ],
       "default": 0
     },
     {
-      "id": "mixAmount",
+      "id": "inOpacity",
+      "type": "enum",
+      "label": "Input Opacity",
+      "options": [
+        "All Opaque",
+        "Normal",
+        "As Premult"
+      ],
+      "default": 1
+    },
+    {
+      "id": "outOpacity",
+      "type": "enum",
+      "label": "Output Opacity",
+      "options": [
+        "All Opaque",
+        "Copy From Input"
+      ],
+      "default": 1
+    },
+    {
+      "id": "maskLayer",
+      "type": "layerImage",
+      "label": "Mask"
+    },
+    {
+      "id": "maskUse",
+      "type": "enum",
+      "label": "Mask Use",
+      "options": [
+        "Luma",
+        "Alpha"
+      ],
+      "default": 0
+    },
+    {
+      "id": "maskBlur",
       "type": "float",
-      "label": "Mix",
-      "default": 1,
+      "label": "Blur Mask",
+      "default": 0.05,
       "min": 0,
-      "max": 1
+      "max": 2
+    },
+    {
+      "id": "maskInvert",
+      "type": "bool",
+      "label": "Invert Mask",
+      "default": false
+    }
+  ],
+  "presets": [
+    {
+      "id": "sky",
+      "name": "Sky Ramp",
+      "set": {
+        "startColor": "#3B6FC2",
+        "endColor": "#F7D9A8"
+      }
+    },
+    {
+      "id": "vignette-top",
+      "name": "Darken Top",
+      "set": {
+        "combine": 1,
+        "startColor": "#202020",
+        "endColor": "#FFFFFF"
+      }
+    },
+    {
+      "id": "duotone",
+      "name": "Sunset Tri-tone",
+      "set": {
+        "midEn2": true,
+        "midColor2": "#E0603A",
+        "startColor": "#24124A",
+        "endColor": "#FFD27A",
+        "smoothCurve": 1
+      }
     }
   ],
   "passes": [

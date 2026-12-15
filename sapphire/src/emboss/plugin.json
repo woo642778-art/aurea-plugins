@@ -1,101 +1,163 @@
 {
-  "aureaPlugin": 3,
+  "aureaPlugin": 3.1,
   "id": "community.sxfx.emboss",
-  "version": "2.0.0",
+  "version": "3.0.0",
   "author": "aurea-plugins (independent implementation)",
   "name": {
     "en": "SX Emboss",
     "pt-BR": "SX Emboss"
   },
   "description": {
-    "en": "Relief from luminance and alpha: the height field is smoothed by an exact gaussian of the chosen width, normals come from central differences, lit by a directional light with angle and elevation, grey or mixed with the source colour. Independent counterpart of the Boris FX Sapphire effect \"S_Emboss\" for AUREA, written from scratch. Not affiliated with or endorsed by Boris FX.",
-    "pt-BR": "Relief from luminance and alpha: the height field is smoothed by an exact gaussian of the chosen width, normals come from central differences, lit by a directional light with angle and elevation, grey or mixed with the source colour. Equivalente independente do efeito \"S_Emboss\" do Boris FX Sapphire para o AUREA, escrito do zero. Sem vinculo com a Boris FX."
+    "en": "Lit relief: a Sobel normal map from the luminance of the source or of a separate Bumps input, lit by a directional light with colour and brightness (normalised so flat areas keep their level), bump scale and sign, threshold and smoothing, Matte input. Independent counterpart of the Boris FX Sapphire effect \"S_Emboss\" for AUREA, written from scratch. Not affiliated with or endorsed by Boris FX.",
+    "pt-BR": "Lit relief: a Sobel normal map from the luminance of the source or of a separate Bumps input, lit by a directional light with colour and brightness (normalised so flat areas keep their level), bump scale and sign, threshold and smoothing, Matte input. Equivalente independente do efeito \"S_Emboss\" do Boris FX Sapphire para o AUREA, escrito do zero. Sem vinculo com a Boris FX."
   },
   "category": "SX Stylize",
   "kind": "shader",
   "params": [
     {
-      "id": "height",
-      "type": "float",
-      "label": "Height",
-      "default": 6,
-      "min": 0,
-      "max": 60
+      "id": "bumpLayer",
+      "type": "layerImage",
+      "label": "Bumps"
     },
     {
-      "id": "width",
-      "type": "float",
-      "label": "Width (px)",
-      "default": 1.5,
-      "min": 0.3,
-      "max": 30
+      "id": "matteLayer",
+      "type": "layerImage",
+      "label": "Matte"
     },
     {
-      "id": "lightAngle",
-      "type": "angle",
-      "label": "Light Angle",
-      "default": 135,
-      "min": -360,
-      "max": 360
+      "id": "lightDir",
+      "type": "point",
+      "label": "Light Dir",
+      "default": [
+        0.0,
+        0.139
+      ]
     },
     {
-      "id": "lightElevation",
+      "id": "brightness",
       "type": "float",
-      "label": "Light Elevation",
-      "default": 0.8,
-      "min": 0.05,
-      "max": 4
-    },
-    {
-      "id": "contrast",
-      "type": "float",
-      "label": "Contrast",
+      "label": "Brightness",
       "default": 1,
       "min": 0,
-      "max": 4
+      "max": 10
     },
     {
-      "id": "colorMix",
+      "id": "lightColor",
+      "type": "color",
+      "label": "Light Color",
+      "default": "#FFFFFF"
+    },
+    {
+      "id": "bumpsScale",
       "type": "float",
-      "label": "Color Mix",
-      "default": 0.3,
+      "label": "Bumps Scale",
+      "default": 1,
+      "min": -20,
+      "max": 20
+    },
+    {
+      "id": "bumpsThr",
+      "type": "float",
+      "label": "Bumps Threshold",
+      "default": 0,
       "min": 0,
       "max": 1
     },
     {
-      "id": "alphaWeight",
+      "id": "bumpsSmooth",
       "type": "float",
-      "label": "Alpha Weight",
-      "default": 0.3,
+      "label": "Bumps Smooth",
+      "default": 0,
       "min": 0,
-      "max": 1
+      "max": 2
+    },
+    {
+      "id": "subpixel",
+      "type": "bool",
+      "label": "Subpixel Smooth",
+      "default": true
+    },
+    {
+      "id": "blurMatte",
+      "type": "float",
+      "label": "Blur Matte",
+      "default": 0,
+      "min": 0,
+      "max": 2
+    },
+    {
+      "id": "invertMatte",
+      "type": "bool",
+      "label": "Invert Matte",
+      "default": false
+    },
+    {
+      "id": "matteUse",
+      "type": "enum",
+      "label": "Matte Use",
+      "options": [
+        "Luma",
+        "Alpha"
+      ],
+      "default": 0
+    },
+    {
+      "id": "opacityMode",
+      "type": "enum",
+      "label": "Opacity",
+      "options": [
+        "All Opaque",
+        "Normal",
+        "As Premult"
+      ],
+      "default": 1
+    }
+  ],
+  "presets": [
+    {
+      "id": "deep",
+      "name": "Deep Relief",
+      "set": {
+        "bumpsScale": 4
+      }
+    },
+    {
+      "id": "soft",
+      "name": "Soft Relief",
+      "set": {
+        "bumpsSmooth": 0.15,
+        "bumpsScale": 2
+      }
+    },
+    {
+      "id": "warm-light",
+      "name": "Warm Side Light",
+      "set": {
+        "lightColor": "#FFD7A0",
+        "lightDir": [
+          0.05,
+          0.45
+        ]
+      }
     }
   ],
   "passes": [
     {
       "shader": "pass1.frag",
-      "target": "eh"
+      "target": "esh"
     },
     {
       "shader": "pass2.frag",
-      "target": "ebh",
+      "target": "esv",
       "inputs": {
-        "eh": "eh"
+        "esh": "esh"
       }
     },
     {
       "shader": "pass3.frag",
-      "target": "ebv",
       "inputs": {
-        "ebh": "ebh"
-      }
-    },
-    {
-      "shader": "pass4.frag",
-      "inputs": {
-        "ebv": "ebv"
+        "esv": "esv"
       }
     }
-  ],
-  "margin": 16
+  ]
 }

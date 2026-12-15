@@ -1,166 +1,265 @@
 {
-  "aureaPlugin": 3,
+  "aureaPlugin": 3.1,
   "id": "community.sxfx.sharpen",
-  "version": "2.0.0",
+  "version": "3.0.0",
   "author": "aurea-plugins (independent implementation)",
   "name": {
     "en": "SX Sharpen",
     "pt-BR": "SX Sharpen"
   },
   "description": {
-    "en": "Unsharp-mask sharpening with an exact gaussian of the chosen width, in display space on straight colour, luminance-only or RGB, a threshold in 8-bit levels that leaves flat areas and grain alone, and a halo limit that clamps the overshoot to the local range so edges get crisp without bright or dark outlines. Independent counterpart of the Boris FX Sapphire effect \"S_Sharpen\" for AUREA, written from scratch. Not affiliated with or endorsed by Boris FX.",
-    "pt-BR": "Unsharp-mask sharpening with an exact gaussian of the chosen width, in display space on straight colour, luminance-only or RGB, a threshold in 8-bit levels that leaves flat areas and grain alone, and a halo limit that clamps the overshoot to the local range so edges get crisp without bright or dark outlines. Equivalente independente do efeito \"S_Sharpen\" do Boris FX Sapphire para o AUREA, escrito do zero. Sem vinculo com a Boris FX."
+    "en": "Multi-band sharpening: the image is split into tiny, small, medium and large detail bands by a chain of exact gaussians (Small Detail Size and Sharpen Width set the band edges), each band scaled separately, soft coring and an edge gate (Edge Threshold) keep noise and flat areas clean, luma / chroma and per-channel amounts, Best or Fast quality and Mask input. Independent counterpart of the Boris FX Sapphire effect \"S_Sharpen\" for AUREA, written from scratch. Not affiliated with or endorsed by Boris FX.",
+    "pt-BR": "Multi-band sharpening: the image is split into tiny, small, medium and large detail bands by a chain of exact gaussians (Small Detail Size and Sharpen Width set the band edges), each band scaled separately, soft coring and an edge gate (Edge Threshold) keep noise and flat areas clean, luma / chroma and per-channel amounts, Best or Fast quality and Mask input. Equivalente independente do efeito \"S_Sharpen\" do Boris FX Sapphire para o AUREA, escrito do zero. Sem vinculo com a Boris FX."
   },
   "category": "SX Blur+Sharpen",
   "kind": "shader",
   "params": [
     {
-      "id": "amount",
-      "type": "float",
-      "label": "Amount",
-      "default": 80,
-      "min": 0,
-      "max": 500
+      "id": "quality",
+      "type": "enum",
+      "label": "Quality",
+      "options": [
+        "Best",
+        "Fast"
+      ],
+      "default": 0
     },
     {
-      "id": "radius",
+      "id": "sharpAmp",
       "type": "float",
-      "label": "Width (px)",
+      "label": "Sharpen Amp",
+      "default": 1,
+      "min": -4,
+      "max": 20
+    },
+    {
+      "id": "edgeThr",
+      "type": "float",
+      "label": "Edge Threshold",
+      "default": 0.15,
+      "min": 0,
+      "max": 2
+    },
+    {
+      "id": "smallSize",
+      "type": "float",
+      "label": "Small Detail Size",
+      "default": 0.01,
+      "min": 0,
+      "max": 0.2
+    },
+    {
+      "id": "scaleTiny",
+      "type": "float",
+      "label": "Scale Tiny Details",
+      "default": 3,
+      "min": 0,
+      "max": 10
+    },
+    {
+      "id": "scaleSmall",
+      "type": "float",
+      "label": "Scale Small Details",
+      "default": 1.5,
+      "min": 0,
+      "max": 10
+    },
+    {
+      "id": "scaleMedium",
+      "type": "float",
+      "label": "Scale Medium Details",
+      "default": 1,
+      "min": 0,
+      "max": 10
+    },
+    {
+      "id": "scaleLarge",
+      "type": "float",
+      "label": "Scale Large Details",
       "default": 2,
-      "min": 0.1,
-      "max": 50
-    },
-    {
-      "id": "threshold",
-      "type": "float",
-      "label": "Threshold",
-      "default": 0,
       "min": 0,
-      "max": 255
+      "max": 10
     },
     {
-      "id": "haloLimit",
+      "id": "sharpWidth",
       "type": "float",
-      "label": "Halo Limit",
-      "default": 0.3,
+      "label": "Sharpen Width",
+      "default": 0.112,
       "min": 0,
       "max": 1
     },
     {
-      "id": "sharpenChannel",
+      "id": "sharpLuma",
+      "type": "float",
+      "label": "Sharpen Luma",
+      "default": 1,
+      "min": 0,
+      "max": 4
+    },
+    {
+      "id": "sharpChroma",
+      "type": "float",
+      "label": "Sharpen Chroma",
+      "default": 1,
+      "min": 0,
+      "max": 4
+    },
+    {
+      "id": "sharpRed",
+      "type": "float",
+      "label": "Sharpen Red",
+      "default": 1,
+      "min": -4,
+      "max": 4
+    },
+    {
+      "id": "sharpGreen",
+      "type": "float",
+      "label": "Sharpen Green",
+      "default": 1,
+      "min": -4,
+      "max": 4
+    },
+    {
+      "id": "sharpBlue",
+      "type": "float",
+      "label": "Sharpen Blue",
+      "default": 1,
+      "min": -4,
+      "max": 4
+    },
+    {
+      "id": "opacityMode",
       "type": "enum",
-      "label": "Channel",
+      "label": "Opacity",
       "options": [
-        "Luminance",
-        "RGB"
+        "All Opaque",
+        "Normal",
+        "As Premult"
+      ],
+      "default": 1
+    },
+    {
+      "id": "maskLayer",
+      "type": "layerImage",
+      "label": "Mask"
+    },
+    {
+      "id": "maskUse",
+      "type": "enum",
+      "label": "Mask Use",
+      "options": [
+        "Luma",
+        "Alpha"
       ],
       "default": 0
+    },
+    {
+      "id": "maskBlur",
+      "type": "float",
+      "label": "Blur Mask",
+      "default": 0.05,
+      "min": 0,
+      "max": 2
+    },
+    {
+      "id": "maskInvert",
+      "type": "bool",
+      "label": "Invert Mask",
+      "default": false
+    }
+  ],
+  "presets": [
+    {
+      "id": "crisp",
+      "name": "Crisp Detail",
+      "set": {
+        "sharpAmp": 1.6,
+        "scaleLarge": 0.5
+      }
+    },
+    {
+      "id": "clarity",
+      "name": "Clarity",
+      "set": {
+        "scaleTiny": 0.5,
+        "scaleSmall": 0.8,
+        "scaleLarge": 4
+      }
+    },
+    {
+      "id": "luma",
+      "name": "Luma Only",
+      "set": {
+        "sharpChroma": 0
+      }
     }
   ],
   "passes": [
     {
       "shader": "pass1.frag",
-      "target": "usd1",
-      "scale": 0.5
+      "target": "s1h"
     },
     {
       "shader": "pass2.frag",
-      "target": "usd2",
-      "scale": 0.25,
+      "target": "s1v",
       "inputs": {
-        "usd1": "usd1"
+        "s1h": "s1h"
       }
     },
     {
       "shader": "pass3.frag",
-      "target": "usd3",
-      "scale": 0.125,
+      "target": "s2h",
       "inputs": {
-        "usd2": "usd2"
+        "s1v": "s1v"
       }
     },
     {
       "shader": "pass4.frag",
-      "target": "ush0"
+      "target": "s2v",
+      "inputs": {
+        "s2h": "s2h"
+      }
     },
     {
       "shader": "pass5.frag",
-      "target": "usv0",
+      "target": "s3h",
+      "scale": 0.5,
       "inputs": {
-        "ush0": "ush0"
+        "s2v": "s2v"
       }
     },
     {
       "shader": "pass6.frag",
-      "target": "ush1",
+      "target": "s3v",
       "scale": 0.5,
       "inputs": {
-        "usd1": "usd1"
+        "s3h": "s3h"
       }
     },
     {
       "shader": "pass7.frag",
-      "target": "usv1",
+      "target": "s4h",
       "scale": 0.5,
       "inputs": {
-        "ush1": "ush1"
+        "s3v": "s3v"
       }
     },
     {
       "shader": "pass8.frag",
-      "target": "ush2",
-      "scale": 0.25,
+      "target": "s4v",
+      "scale": 0.5,
       "inputs": {
-        "usd2": "usd2"
+        "s4h": "s4h"
       }
     },
     {
       "shader": "pass9.frag",
-      "target": "usv2",
-      "scale": 0.25,
       "inputs": {
-        "ush2": "ush2"
-      }
-    },
-    {
-      "shader": "pass10.frag",
-      "target": "ush3",
-      "scale": 0.125,
-      "inputs": {
-        "usd3": "usd3"
-      }
-    },
-    {
-      "shader": "pass11.frag",
-      "target": "usv3",
-      "scale": 0.125,
-      "inputs": {
-        "ush3": "ush3"
-      }
-    },
-    {
-      "shader": "pass12.frag",
-      "target": "ush3b",
-      "scale": 0.125,
-      "inputs": {
-        "usv3": "usv3"
-      }
-    },
-    {
-      "shader": "pass13.frag",
-      "target": "usv3b",
-      "scale": 0.125,
-      "inputs": {
-        "ush3b": "ush3b"
-      }
-    },
-    {
-      "shader": "pass14.frag",
-      "inputs": {
-        "usv0": "usv0",
-        "usv1": "usv1",
-        "usv2": "usv2",
-        "usv3b": "usv3b"
+        "s1v": "s1v",
+        "s2v": "s2v",
+        "s3v": "s3v",
+        "s4v": "s4v"
       }
     }
   ],

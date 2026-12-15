@@ -1,58 +1,185 @@
 {
-  "aureaPlugin": 3,
+  "aureaPlugin": 3.1,
   "id": "community.sxfx.warp-bubble",
-  "version": "2.0.0",
+  "version": "3.0.0",
   "author": "aurea-plugins (independent implementation)",
   "name": {
     "en": "SX Warp Bubble",
     "pt-BR": "SX Warp Bubble"
   },
   "description": {
-    "en": "Liquid bubbles: drifting, breathing metaball domes (smooth compact profiles that add up where they meet) refract the image through their exact analytic slope and catch a soft light with a specular glint; surface and displacement are smooth everywhere, so nothing tears or aliases. Independent counterpart of the Boris FX Sapphire effect \"S_WarpBubble\" for AUREA, written from scratch. Not affiliated with or endorsed by Boris FX.",
-    "pt-BR": "Liquid bubbles: drifting, breathing metaball domes (smooth compact profiles that add up where they meet) refract the image through their exact analytic slope and catch a soft light with a specular glint; surface and displacement are smooth everywhere, so nothing tears or aliases. Equivalente independente do efeito \"S_WarpBubble\" do Boris FX Sapphire para o AUREA, escrito do zero. Sem vinculo com a Boris FX."
+    "en": "Bubbly refraction: two smooth compact domes per cell (random size and position) add into a height field whose exact analytic slope displaces the image; frequency and X ratio, seed, warp direction rotation, start offset and drift speed, Z distance, wrap modes, filter and Matte input. Independent counterpart of the Boris FX Sapphire effect \"S_WarpBubble\" for AUREA, written from scratch. Not affiliated with or endorsed by Boris FX.",
+    "pt-BR": "Bubbly refraction: two smooth compact domes per cell (random size and position) add into a height field whose exact analytic slope displaces the image; frequency and X ratio, seed, warp direction rotation, start offset and drift speed, Z distance, wrap modes, filter and Matte input. Equivalente independente do efeito \"S_WarpBubble\" do Boris FX Sapphire para o AUREA, escrito do zero. Sem vinculo com a Boris FX."
   },
   "category": "SX Distort",
   "kind": "shader",
   "params": [
     {
-      "id": "bubbleSize",
+      "id": "amplitude",
       "type": "float",
-      "label": "Bubble Size (px)",
-      "default": 140,
-      "min": 4,
-      "max": 1000
+      "label": "Amplitude",
+      "default": 0.25,
+      "min": -4,
+      "max": 4
     },
     {
-      "id": "amount",
+      "id": "frequency",
       "type": "float",
-      "label": "Amount",
-      "default": 0.3,
-      "min": -2,
-      "max": 2
+      "label": "Frequency",
+      "default": 16,
+      "min": 0.01,
+      "max": 200
     },
     {
-      "id": "speed",
+      "id": "freqRelX",
       "type": "float",
-      "label": "Speed",
+      "label": "Frequency Rel X",
       "default": 1,
-      "min": 0,
+      "min": 0.01,
       "max": 10
     },
     {
-      "id": "highlights",
+      "id": "seed",
       "type": "float",
-      "label": "Highlights",
-      "default": 0.2,
+      "label": "Seed",
+      "default": 0.23,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "rotWarp",
+      "type": "angle",
+      "label": "Rotate Warp Dir",
+      "default": 0,
+      "min": -3600,
+      "max": 3600
+    },
+    {
+      "id": "shiftStart",
+      "type": "point",
+      "label": "Shift Start",
+      "default": [
+        0,
+        0
+      ]
+    },
+    {
+      "id": "shiftSpeed",
+      "type": "point",
+      "label": "Shift Speed",
+      "default": [
+        0.1,
+        0
+      ]
+    },
+    {
+      "id": "zDist",
+      "type": "float",
+      "label": "Z Dist",
+      "default": 1,
+      "min": 0.001,
+      "max": 10
+    },
+    {
+      "id": "wrapX",
+      "type": "enum",
+      "label": "Wrap X",
+      "options": [
+        "No",
+        "Tile",
+        "Reflect"
+      ],
+      "default": 2
+    },
+    {
+      "id": "wrapY",
+      "type": "enum",
+      "label": "Wrap Y",
+      "options": [
+        "No",
+        "Tile",
+        "Reflect"
+      ],
+      "default": 2
+    },
+    {
+      "id": "filterOn",
+      "type": "bool",
+      "label": "Filter",
+      "default": true
+    },
+    {
+      "id": "matteLayer",
+      "type": "layerImage",
+      "label": "Matte"
+    },
+    {
+      "id": "blurMatte",
+      "type": "float",
+      "label": "Blur Matte",
+      "default": 0,
       "min": 0,
       "max": 2
     },
     {
-      "id": "randomSeed",
-      "type": "float",
-      "label": "Seed",
-      "default": 0,
-      "min": 0,
-      "max": 1000
+      "id": "invertMatte",
+      "type": "bool",
+      "label": "Invert Matte",
+      "default": false
+    },
+    {
+      "id": "matteUse",
+      "type": "enum",
+      "label": "Matte Use",
+      "options": [
+        "Luma",
+        "Alpha"
+      ],
+      "default": 0
+    },
+    {
+      "id": "opacityMode",
+      "type": "enum",
+      "label": "Opacity",
+      "options": [
+        "All Opaque",
+        "Normal",
+        "As Premult"
+      ],
+      "default": 1
+    }
+  ],
+  "presets": [
+    {
+      "id": "boil",
+      "name": "Boiling",
+      "set": {
+        "frequency": 30,
+        "amplitude": 0.4,
+        "shiftSpeed": [
+          0,
+          0.3
+        ]
+      }
+    },
+    {
+      "id": "lens-array",
+      "name": "Lens Array",
+      "set": {
+        "frequency": 8,
+        "amplitude": 0.6,
+        "shiftSpeed": [
+          0,
+          0
+        ]
+      }
+    },
+    {
+      "id": "swirl",
+      "name": "Swirling Bubbles",
+      "set": {
+        "rotWarp": 90
+      }
     }
   ],
   "passes": [

@@ -1,90 +1,209 @@
 {
-  "aureaPlugin": 3,
+  "aureaPlugin": 3.1,
   "id": "community.sxfx.glow-darks",
-  "version": "2.0.0",
+  "version": "3.0.0",
   "author": "aurea-plugins (independent implementation)",
   "name": {
     "en": "SX Glow Darks",
     "pt-BR": "SX Glow Darks"
   },
   "description": {
-    "en": "Inverse glow: the dark parts of the image bleed outward over the bright parts like a dark bloom, through the same 9-level pyramid as SX Glow, multiplied toward a tint colour. Independent counterpart of the Boris FX Sapphire effect \"S_GlowDarks\" for AUREA, written from scratch. Not affiliated with or endorsed by Boris FX.",
-    "pt-BR": "Inverse glow: the dark parts of the image bleed outward over the bright parts like a dark bloom, through the same 9-level pyramid as SX Glow, multiplied toward a tint colour. Equivalente independente do efeito \"S_GlowDarks\" do Boris FX Sapphire para o AUREA, escrito do zero. Sem vinculo com a Boris FX."
+    "en": "Dark glow: areas below the threshold spread outward over brighter areas and darken them multiplicatively through the same 9-level pyramid, with saturation control of the darkening colour, X/Y width, atmosphere and Background input. Independent counterpart of the Boris FX Sapphire effect \"S_GlowDarks\" for AUREA, written from scratch. Not affiliated with or endorsed by Boris FX.",
+    "pt-BR": "Dark glow: areas below the threshold spread outward over brighter areas and darken them multiplicatively through the same 9-level pyramid, with saturation control of the darkening colour, X/Y width, atmosphere and Background input. Equivalente independente do efeito \"S_GlowDarks\" do Boris FX Sapphire para o AUREA, escrito do zero. Sem vinculo com a Boris FX."
   },
   "category": "SX Lighting",
   "kind": "shader",
   "params": [
     {
+      "id": "bgLayer",
+      "type": "layerImage",
+      "label": "Background"
+    },
+    {
+      "id": "matteLayer",
+      "type": "layerImage",
+      "label": "Matte"
+    },
+    {
       "id": "darkness",
       "type": "float",
       "label": "Darkness",
-      "default": 1.5,
+      "default": 0.5,
       "min": 0,
-      "max": 5
-    },
-    {
-      "id": "width",
-      "type": "float",
-      "label": "Width",
-      "default": 60,
-      "min": 1,
-      "max": 1000
+      "max": 10
     },
     {
       "id": "threshold",
       "type": "float",
       "label": "Threshold",
-      "default": 0.35,
+      "default": 0.5,
       "min": 0,
       "max": 1
     },
     {
-      "id": "softness",
+      "id": "glowSat",
       "type": "float",
-      "label": "Threshold Softness",
-      "default": 0.25,
-      "min": 0,
-      "max": 1
+      "label": "Glow Saturation",
+      "default": 1,
+      "min": -2,
+      "max": 8
     },
     {
-      "id": "falloff",
+      "id": "glowWidth",
       "type": "float",
-      "label": "Long Falloff",
-      "default": 0.4,
+      "label": "Glow Width",
+      "default": 1,
       "min": 0,
-      "max": 1
-    },
-    {
-      "id": "tint",
-      "type": "color",
-      "label": "Tint",
-      "default": "#0A0A1C"
+      "max": 10
     },
     {
       "id": "widthX",
       "type": "float",
       "label": "Width X",
-      "default": 1.0,
-      "min": 0.05,
+      "default": 1,
+      "min": 0,
       "max": 10
     },
     {
       "id": "widthY",
       "type": "float",
       "label": "Width Y",
-      "default": 1.0,
-      "min": 0.05,
+      "default": 1,
+      "min": 0,
       "max": 10
     },
     {
-      "id": "output",
+      "id": "subpixel",
+      "type": "bool",
+      "label": "Subpixel",
+      "default": true
+    },
+    {
+      "id": "fromAlpha",
+      "type": "float",
+      "label": "Glow From Alpha",
+      "default": 0,
+      "min": 0,
+      "max": 1
+    },
+    {
+      "id": "underSource",
+      "type": "float",
+      "label": "Glow Under Source",
+      "default": 0,
+      "min": 0,
+      "max": 1
+    },
+    {
+      "id": "srcOpacity",
+      "type": "float",
+      "label": "Source Opacity",
+      "default": 1,
+      "min": 0,
+      "max": 1
+    },
+    {
+      "id": "bgBright",
+      "type": "float",
+      "label": "Bg Brightness",
+      "default": 1,
+      "min": 0,
+      "max": 4
+    },
+    {
+      "id": "show",
       "type": "enum",
-      "label": "Output",
+      "label": "Show",
       "options": [
-        "Darken Image",
-        "Dark Glow Only"
+        "Result",
+        "Threshold"
       ],
       "default": 0
+    },
+    {
+      "id": "invertMatte",
+      "type": "bool",
+      "label": "Invert Matte",
+      "default": false
+    },
+    {
+      "id": "atmoAmp",
+      "type": "float",
+      "label": "Atmosphere Amp",
+      "default": 0,
+      "min": 0,
+      "max": 4
+    },
+    {
+      "id": "atmoFreq",
+      "type": "float",
+      "label": "Atmosphere Freq",
+      "default": 1.0,
+      "min": 0.1,
+      "max": 20
+    },
+    {
+      "id": "atmoDetail",
+      "type": "float",
+      "label": "Atmosphere Detail",
+      "default": 0.6,
+      "min": 0,
+      "max": 1
+    },
+    {
+      "id": "atmoSeed",
+      "type": "float",
+      "label": "Atmosphere Seed",
+      "default": 0.123,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "atmoSpeed",
+      "type": "float",
+      "label": "Atmosphere Speed",
+      "default": 1,
+      "min": -20,
+      "max": 20
+    },
+    {
+      "id": "opacityMode",
+      "type": "enum",
+      "label": "Opacity",
+      "options": [
+        "All Opaque",
+        "Normal",
+        "As Premult"
+      ],
+      "default": 1
+    }
+  ],
+  "presets": [
+    {
+      "id": "shadow-bleed",
+      "name": "Shadow Bleed",
+      "set": {
+        "darkness": 1.2,
+        "glowWidth": 1.5
+      }
+    },
+    {
+      "id": "ink",
+      "name": "Ink Spread",
+      "set": {
+        "darkness": 2.5,
+        "threshold": 0.35,
+        "glowWidth": 0.4
+      }
+    },
+    {
+      "id": "smoky",
+      "name": "Smoky Darks",
+      "set": {
+        "atmoAmp": 1,
+        "atmoFreq": 2.5,
+        "darkness": 1
+      }
     }
   ],
   "passes": [
@@ -236,5 +355,5 @@
       }
     }
   ],
-  "margin": 400
+  "margin": 480
 }

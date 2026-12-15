@@ -1,31 +1,100 @@
 {
-  "aureaPlugin": 3,
+  "aureaPlugin": 3.1,
   "id": "community.sxfx.wipe-circle",
-  "version": "2.0.0",
+  "version": "3.0.0",
   "author": "aurea-plugins (independent implementation)",
   "name": {
     "en": "SX Wipe Circle",
     "pt-BR": "SX Wipe Circle"
   },
   "description": {
-    "en": "Circular or elliptical iris from any centre, sized to reach the farthest corner exactly, feather down to one pixel, anti-aliased border and invert (closing iris). Independent counterpart of the Boris FX Sapphire effect \"S_WipeCircle\" for AUREA, written from scratch. Not affiliated with or endorsed by Boris FX.",
-    "pt-BR": "Circular or elliptical iris from any centre, sized to reach the farthest corner exactly, feather down to one pixel, anti-aliased border and invert (closing iris). Equivalente independente do efeito \"S_WipeCircle\" do Boris FX Sapphire para o AUREA, escrito do zero. Sem vinculo com a Boris FX."
+    "en": "Circular wipe that closes in toward or opens out from a centre, as an ellipse (Rel Width) at any rotation, timed so the last frame corner is reached exactly at 100 %; soft edge, border band and analytic glow with noise flicker. Independent counterpart of the Boris FX Sapphire effect \"S_WipeCircle\" for AUREA, written from scratch. Not affiliated with or endorsed by Boris FX.",
+    "pt-BR": "Circular wipe that closes in toward or opens out from a centre, as an ellipse (Rel Width) at any rotation, timed so the last frame corner is reached exactly at 100 %; soft edge, border band and analytic glow with noise flicker. Equivalente independente do efeito \"S_WipeCircle\" do Boris FX Sapphire para o AUREA, escrito do zero. Sem vinculo com a Boris FX."
   },
   "category": "SX Transitions",
   "kind": "shader",
   "params": [
     {
-      "id": "completion",
-      "type": "float",
-      "label": "Transition Completion",
-      "default": 0,
-      "min": 0,
-      "max": 100
+      "id": "bgLayer",
+      "type": "layerImage",
+      "label": "Back"
     },
     {
-      "id": "destination",
-      "type": "layerImage",
-      "label": "Destination Layer"
+      "id": "transDir",
+      "type": "enum",
+      "label": "Transition Dir",
+      "options": [
+        "Wipe Off to Bg",
+        "Wipe On from Bg",
+        "Auto Trans"
+      ],
+      "default": 0
+    },
+    {
+      "id": "percent",
+      "type": "float",
+      "label": "Wipe Percent",
+      "default": 0,
+      "min": 0,
+      "max": 1
+    },
+    {
+      "id": "autoStart",
+      "type": "float",
+      "label": "Auto Start (s)",
+      "default": 0,
+      "min": 0,
+      "max": 3600,
+      "visible_if": {
+        "param": "transDir",
+        "equals": 2
+      }
+    },
+    {
+      "id": "autoDur",
+      "type": "float",
+      "label": "Auto Duration (s)",
+      "default": 1,
+      "min": 0.01,
+      "max": 600,
+      "visible_if": {
+        "param": "transDir",
+        "equals": 2
+      }
+    },
+    {
+      "id": "edgeSoft",
+      "type": "float",
+      "label": "Edge Softness",
+      "default": 0,
+      "min": 0,
+      "max": 4
+    },
+    {
+      "id": "wipeDir",
+      "type": "enum",
+      "label": "Wipe Direction",
+      "options": [
+        "Circle In",
+        "Circle Out"
+      ],
+      "default": 0
+    },
+    {
+      "id": "relWidth",
+      "type": "float",
+      "label": "Rel Width",
+      "default": 1,
+      "min": 0.1,
+      "max": 10
+    },
+    {
+      "id": "rotate",
+      "type": "angle",
+      "label": "Rotate",
+      "default": 0,
+      "min": -3600,
+      "max": 3600
     },
     {
       "id": "center",
@@ -37,40 +106,161 @@
       ]
     },
     {
-      "id": "aspect",
+      "id": "borderW",
       "type": "float",
-      "label": "Aspect",
-      "default": 1,
-      "min": 0.05,
-      "max": 20
-    },
-    {
-      "id": "feather",
-      "type": "float",
-      "label": "Feather (px)",
-      "default": 10,
-      "min": 0,
-      "max": 1000
-    },
-    {
-      "id": "invertWipe",
-      "type": "bool",
-      "label": "Invert (close in)",
-      "default": false
-    },
-    {
-      "id": "borderWidth",
-      "type": "float",
-      "label": "Border Width (px)",
+      "label": "Border Width",
       "default": 0,
       "min": 0,
-      "max": 400
+      "max": 4
     },
     {
       "id": "borderColor",
       "type": "color",
       "label": "Border Color",
+      "default": "#BF0000"
+    },
+    {
+      "id": "borderOpacity",
+      "type": "float",
+      "label": "Border Opacity",
+      "default": 1,
+      "min": 0,
+      "max": 1
+    },
+    {
+      "id": "borderSoft",
+      "type": "float",
+      "label": "Border Softness",
+      "default": 0,
+      "min": 0,
+      "max": 4
+    },
+    {
+      "id": "borderShift",
+      "type": "float",
+      "label": "Border Shift",
+      "default": 0,
+      "min": -4,
+      "max": 4
+    },
+    {
+      "id": "borderGlow",
+      "type": "float",
+      "label": "Border Glow",
+      "default": 0,
+      "min": 0,
+      "max": 20
+    },
+    {
+      "id": "glowWidth",
+      "type": "float",
+      "label": "Glow Width",
+      "default": 0.1,
+      "min": 0,
+      "max": 4
+    },
+    {
+      "id": "widthR",
+      "type": "float",
+      "label": "Width Red",
+      "default": 1,
+      "min": 0,
+      "max": 10
+    },
+    {
+      "id": "widthG",
+      "type": "float",
+      "label": "Width Green",
+      "default": 1.2,
+      "min": 0,
+      "max": 10
+    },
+    {
+      "id": "widthB",
+      "type": "float",
+      "label": "Width Blue",
+      "default": 1.4,
+      "min": 0,
+      "max": 10
+    },
+    {
+      "id": "glowColor",
+      "type": "color",
+      "label": "Glow Color",
       "default": "#FFFFFF"
+    },
+    {
+      "id": "noiseAmp",
+      "type": "float",
+      "label": "Noise Amp",
+      "default": 1,
+      "min": 0,
+      "max": 10
+    },
+    {
+      "id": "noiseFreq",
+      "type": "float",
+      "label": "Noise Freq",
+      "default": 16,
+      "min": 0.1,
+      "max": 20
+    },
+    {
+      "id": "noiseSpeed",
+      "type": "float",
+      "label": "Noise Speed",
+      "default": 2,
+      "min": -20,
+      "max": 20
+    },
+    {
+      "id": "opacityMode",
+      "type": "enum",
+      "label": "Opacity",
+      "options": [
+        "All Opaque",
+        "Normal",
+        "As Premult"
+      ],
+      "default": 1
+    }
+  ],
+  "presets": [
+    {
+      "id": "iris",
+      "name": "Iris Out",
+      "set": {
+        "wipeDir": 1,
+        "borderW": 0.01,
+        "borderColor": "#000000"
+      }
+    },
+    {
+      "id": "hot-edge",
+      "name": "Hot Edge",
+      "set": {
+        "borderGlow": 3,
+        "glowColor": "#FFB050",
+        "borderW": 0.02,
+        "borderColor": "#FFE0A0"
+      }
+    },
+    {
+      "id": "soft",
+      "name": "Soft Edge",
+      "set": {
+        "edgeSoft": 0.3
+      }
+    },
+    {
+      "id": "neon",
+      "name": "Neon Line",
+      "set": {
+        "borderW": 0.01,
+        "borderColor": "#80F0FF",
+        "borderGlow": 4,
+        "glowColor": "#40A0FF"
+      }
     }
   ],
   "passes": [

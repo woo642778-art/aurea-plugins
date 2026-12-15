@@ -1,85 +1,285 @@
 {
-  "aureaPlugin": 3,
+  "aureaPlugin": 3.1,
   "id": "community.sxfx.wipe-blobs",
-  "version": "2.0.0",
+  "version": "3.0.0",
   "author": "aurea-plugins (independent implementation)",
   "name": {
     "en": "SX Wipe Blobs",
     "pt-BR": "SX Wipe Blobs"
   },
   "description": {
-    "en": "Organic blobs of B appear at random places and times and grow until they merge (smooth-union signed distance in px, wobbling with animated noise), with feathered, anti-aliased edges and an optional coloured rim. Independent counterpart of the Boris FX Sapphire effect \"S_WipeBlobs\" for AUREA, written from scratch. Not affiliated with or endorsed by Boris FX.",
-    "pt-BR": "Organic blobs of B appear at random places and times and grow until they merge (smooth-union signed distance in px, wobbling with animated noise), with feathered, anti-aliased edges and an optional coloured rim. Equivalente independente do efeito \"S_WipeBlobs\" do Boris FX Sapphire para o AUREA, escrito do zero. Sem vinculo com a Boris FX."
+    "en": "Organic blob wipe: the back clip grows through the low regions of a fractal noise field (frequency, width ratio, seed, shift), optionally swept across the frame by an added gradient; edge softness, border band with softness and shift, analytic per-channel border glow and noise flicker. Independent counterpart of the Boris FX Sapphire effect \"S_WipeBlobs\" for AUREA, written from scratch. Not affiliated with or endorsed by Boris FX.",
+    "pt-BR": "Organic blob wipe: the back clip grows through the low regions of a fractal noise field (frequency, width ratio, seed, shift), optionally swept across the frame by an added gradient; edge softness, border band with softness and shift, analytic per-channel border glow and noise flicker. Equivalente independente do efeito \"S_WipeBlobs\" do Boris FX Sapphire para o AUREA, escrito do zero. Sem vinculo com a Boris FX."
   },
   "category": "SX Transitions",
   "kind": "shader",
   "params": [
     {
-      "id": "completion",
-      "type": "float",
-      "label": "Transition Completion",
-      "default": 0,
-      "min": 0,
-      "max": 100
-    },
-    {
-      "id": "destination",
+      "id": "bgLayer",
       "type": "layerImage",
-      "label": "Destination Layer"
+      "label": "Back"
     },
     {
-      "id": "blobSize",
-      "type": "float",
-      "label": "Blob Size (px)",
-      "default": 160,
-      "min": 4,
-      "max": 4000
+      "id": "transDir",
+      "type": "enum",
+      "label": "Transition Dir",
+      "options": [
+        "Wipe Off to Bg",
+        "Wipe On from Bg",
+        "Auto Trans"
+      ],
+      "default": 0
     },
     {
-      "id": "softness",
+      "id": "percent",
       "type": "float",
-      "label": "Softness",
-      "default": 0.02,
+      "label": "Wipe Percent",
+      "default": 0,
       "min": 0,
       "max": 1
     },
     {
-      "id": "edgeWidth",
+      "id": "autoStart",
       "type": "float",
-      "label": "Edge Width",
-      "default": 0.03,
+      "label": "Auto Start (s)",
+      "default": 0,
       "min": 0,
-      "max": 0.5
+      "max": 3600,
+      "visible_if": {
+        "param": "transDir",
+        "equals": 2
+      }
     },
     {
-      "id": "edgeColor",
-      "type": "color",
-      "label": "Edge Color",
-      "default": "#80D0FF"
-    },
-    {
-      "id": "edgeBrightness",
+      "id": "autoDur",
       "type": "float",
-      "label": "Edge Brightness",
+      "label": "Auto Duration (s)",
+      "default": 1,
+      "min": 0.01,
+      "max": 600,
+      "visible_if": {
+        "param": "transDir",
+        "equals": 2
+      }
+    },
+    {
+      "id": "edgeSoft",
+      "type": "float",
+      "label": "Edge Softness",
+      "default": 0,
+      "min": 0,
+      "max": 4
+    },
+    {
+      "id": "frequency",
+      "type": "float",
+      "label": "Frequency",
+      "default": 6,
+      "min": 0.1,
+      "max": 200
+    },
+    {
+      "id": "relWidth",
+      "type": "float",
+      "label": "Rel Width",
+      "default": 1,
+      "min": 0.01,
+      "max": 10
+    },
+    {
+      "id": "seed",
+      "type": "float",
+      "label": "Seed",
+      "default": 0.432,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "shift",
+      "type": "point",
+      "label": "Shift",
+      "default": [
+        0,
+        0
+      ]
+    },
+    {
+      "id": "gradAdd",
+      "type": "float",
+      "label": "Grad Add",
+      "default": 0,
+      "min": -10,
+      "max": 10
+    },
+    {
+      "id": "gradAngle",
+      "type": "angle",
+      "label": "Grad Angle",
+      "default": 0,
+      "min": -3600,
+      "max": 3600
+    },
+    {
+      "id": "borderW",
+      "type": "float",
+      "label": "Border Width",
+      "default": 0,
+      "min": 0,
+      "max": 4
+    },
+    {
+      "id": "borderColor",
+      "type": "color",
+      "label": "Border Color",
+      "default": "#BF0000"
+    },
+    {
+      "id": "borderOpacity",
+      "type": "float",
+      "label": "Border Opacity",
+      "default": 1,
+      "min": 0,
+      "max": 1
+    },
+    {
+      "id": "borderSoft",
+      "type": "float",
+      "label": "Border Softness",
+      "default": 0,
+      "min": 0,
+      "max": 4
+    },
+    {
+      "id": "borderShift",
+      "type": "float",
+      "label": "Border Shift",
+      "default": 0,
+      "min": -4,
+      "max": 4
+    },
+    {
+      "id": "borderGlow",
+      "type": "float",
+      "label": "Border Glow",
+      "default": 0,
+      "min": 0,
+      "max": 20
+    },
+    {
+      "id": "glowWidth",
+      "type": "float",
+      "label": "Glow Width",
+      "default": 0.1,
+      "min": 0,
+      "max": 4
+    },
+    {
+      "id": "widthR",
+      "type": "float",
+      "label": "Width Red",
       "default": 1,
       "min": 0,
       "max": 10
     },
     {
-      "id": "speed",
+      "id": "widthG",
       "type": "float",
-      "label": "Wobble Speed",
-      "default": 0.5,
+      "label": "Width Green",
+      "default": 1.2,
       "min": 0,
       "max": 10
     },
     {
-      "id": "randomSeed",
+      "id": "widthB",
       "type": "float",
-      "label": "Seed",
-      "default": 0,
+      "label": "Width Blue",
+      "default": 1.4,
       "min": 0,
-      "max": 1000
+      "max": 10
+    },
+    {
+      "id": "glowColor",
+      "type": "color",
+      "label": "Glow Color",
+      "default": "#FFFFFF"
+    },
+    {
+      "id": "noiseAmp",
+      "type": "float",
+      "label": "Noise Amp",
+      "default": 1,
+      "min": 0,
+      "max": 10
+    },
+    {
+      "id": "noiseFreq",
+      "type": "float",
+      "label": "Noise Freq",
+      "default": 16,
+      "min": 0.1,
+      "max": 20
+    },
+    {
+      "id": "noiseSpeed",
+      "type": "float",
+      "label": "Noise Speed",
+      "default": 2,
+      "min": -20,
+      "max": 20
+    },
+    {
+      "id": "opacityMode",
+      "type": "enum",
+      "label": "Opacity",
+      "options": [
+        "All Opaque",
+        "Normal",
+        "As Premult"
+      ],
+      "default": 1
+    }
+  ],
+  "presets": [
+    {
+      "id": "big",
+      "name": "Big Blobs",
+      "set": {
+        "frequency": 2.5
+      }
+    },
+    {
+      "id": "sweep",
+      "name": "Sweeping Blobs",
+      "set": {
+        "gradAdd": 1.5
+      }
+    },
+    {
+      "id": "hot-edge",
+      "name": "Hot Edge",
+      "set": {
+        "borderGlow": 3,
+        "glowColor": "#FFB050",
+        "borderW": 0.02,
+        "borderColor": "#FFE0A0"
+      }
+    },
+    {
+      "id": "soft",
+      "name": "Soft Edge",
+      "set": {
+        "edgeSoft": 0.3
+      }
+    },
+    {
+      "id": "neon",
+      "name": "Neon Line",
+      "set": {
+        "borderW": 0.01,
+        "borderColor": "#80F0FF",
+        "borderGlow": 4,
+        "glowColor": "#40A0FF"
+      }
     }
   ],
   "passes": [

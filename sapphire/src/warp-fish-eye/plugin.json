@@ -1,19 +1,27 @@
 {
-  "aureaPlugin": 3,
+  "aureaPlugin": 3.1,
   "id": "community.sxfx.warp-fish-eye",
-  "version": "2.0.0",
+  "version": "3.0.0",
   "author": "aurea-plugins (independent implementation)",
   "name": {
     "en": "SX Warp Fish Eye",
     "pt-BR": "SX Warp Fish Eye"
   },
   "description": {
-    "en": "Lens projection warp: positive amounts map the image through an equidistant fisheye (centre magnified, edges compressed, true field-of-view limit), negative amounts through the inverse pincushion. Zoom, centre, transparent / colour / mirrored outside; resampled anisotropically so compressed edges do not alias. Independent counterpart of the Boris FX Sapphire effect \"S_WarpFishEye\" for AUREA, written from scratch. Not affiliated with or endorsed by Boris FX.",
-    "pt-BR": "Lens projection warp: positive amounts map the image through an equidistant fisheye (centre magnified, edges compressed, true field-of-view limit), negative amounts through the inverse pincushion. Zoom, centre, transparent / colour / mirrored outside; resampled anisotropically so compressed edges do not alias. Equivalente independente do efeito \"S_WarpFishEye\" do Boris FX Sapphire para o AUREA, escrito do zero. Sem vinculo com a Boris FX."
+    "en": "Lens projection warp: positive amounts map the image through an equidistant fisheye (centre magnified, edges compressed, true field-of-view limit), negative amounts through the inverse pincushion; centre, Z distance (lens radius), rotation, source shift, wrap modes, filter and Matte. Independent counterpart of the Boris FX Sapphire effect \"S_WarpFishEye\" for AUREA, written from scratch. Not affiliated with or endorsed by Boris FX.",
+    "pt-BR": "Lens projection warp: positive amounts map the image through an equidistant fisheye (centre magnified, edges compressed, true field-of-view limit), negative amounts through the inverse pincushion; centre, Z distance (lens radius), rotation, source shift, wrap modes, filter and Matte. Equivalente independente do efeito \"S_WarpFishEye\" do Boris FX Sapphire para o AUREA, escrito do zero. Sem vinculo com a Boris FX."
   },
   "category": "SX Distort",
   "kind": "shader",
   "params": [
+    {
+      "id": "amount",
+      "type": "float",
+      "label": "Amount",
+      "default": 1,
+      "min": -1,
+      "max": 10
+    },
     {
       "id": "center",
       "type": "point",
@@ -24,37 +32,121 @@
       ]
     },
     {
-      "id": "amount",
+      "id": "zDist",
       "type": "float",
-      "label": "Amount",
-      "default": 60,
-      "min": -90,
-      "max": 300
+      "label": "Z Dist",
+      "default": 1,
+      "min": 0.001,
+      "max": 10
     },
     {
-      "id": "zoom",
-      "type": "float",
-      "label": "Zoom",
-      "default": 100,
-      "min": 10,
-      "max": 400
+      "id": "rotate",
+      "type": "angle",
+      "label": "Rotate",
+      "default": 0,
+      "min": -3600,
+      "max": 3600
     },
     {
-      "id": "edgeMode",
+      "id": "shiftOrig",
+      "type": "point",
+      "label": "Shift Orig",
+      "default": [
+        0,
+        0
+      ]
+    },
+    {
+      "id": "wrapX",
       "type": "enum",
-      "label": "Outside",
+      "label": "Wrap X",
       "options": [
-        "Transparent",
-        "Fill Color",
-        "Mirror"
+        "No",
+        "Tile",
+        "Reflect"
+      ],
+      "default": 2
+    },
+    {
+      "id": "wrapY",
+      "type": "enum",
+      "label": "Wrap Y",
+      "options": [
+        "No",
+        "Tile",
+        "Reflect"
+      ],
+      "default": 2
+    },
+    {
+      "id": "filterOn",
+      "type": "bool",
+      "label": "Filter",
+      "default": true
+    },
+    {
+      "id": "matteLayer",
+      "type": "layerImage",
+      "label": "Matte"
+    },
+    {
+      "id": "blurMatte",
+      "type": "float",
+      "label": "Blur Matte",
+      "default": 0,
+      "min": 0,
+      "max": 2
+    },
+    {
+      "id": "invertMatte",
+      "type": "bool",
+      "label": "Invert Matte",
+      "default": false
+    },
+    {
+      "id": "matteUse",
+      "type": "enum",
+      "label": "Matte Use",
+      "options": [
+        "Luma",
+        "Alpha"
       ],
       "default": 0
     },
     {
-      "id": "fillColor",
-      "type": "color",
-      "label": "Fill Color",
-      "default": "#000000"
+      "id": "opacityMode",
+      "type": "enum",
+      "label": "Opacity",
+      "options": [
+        "All Opaque",
+        "Normal",
+        "As Premult"
+      ],
+      "default": 1
+    }
+  ],
+  "presets": [
+    {
+      "id": "peephole",
+      "name": "Peephole",
+      "set": {
+        "amount": 3,
+        "zDist": 0.7
+      }
+    },
+    {
+      "id": "pincushion",
+      "name": "Pincushion",
+      "set": {
+        "amount": -0.6
+      }
+    },
+    {
+      "id": "subtle",
+      "name": "Subtle Barrel",
+      "set": {
+        "amount": 0.3
+      }
     }
   ],
   "passes": [

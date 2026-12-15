@@ -1,19 +1,43 @@
 {
-  "aureaPlugin": 3,
+  "aureaPlugin": 3.1,
   "id": "community.sxfx.warp-twist",
-  "version": "2.0.0",
+  "version": "3.0.0",
   "author": "aurea-plugins (independent implementation)",
   "name": {
-    "en": "SX Warp Twist",
-    "pt-BR": "SX Warp Twist"
+    "en": "SX Warp Vortex",
+    "pt-BR": "SX Warp Vortex"
   },
   "description": {
-    "en": "Twirl around a centre: rotation that falls off to zero at the radius (power or smooth falloff), any number of turns, resampled with sharp/anisotropic filtering so the tight centre stays clean. Independent counterpart of the Boris FX Sapphire effect \"S_WarpTwist\" for AUREA, written from scratch. Not affiliated with or endorsed by Boris FX.",
-    "pt-BR": "Twirl around a centre: rotation that falls off to zero at the radius (power or smooth falloff), any number of turns, resampled with sharp/anisotropic filtering so the tight centre stays clean. Equivalente independente do efeito \"S_WarpTwist\" do Boris FX Sapphire para o AUREA, escrito do zero. Sem vinculo com a Boris FX."
+    "en": "Vortex warp: rotation that falls off as 1/r from the centre like a real fluid vortex, solid rotation inside the inner radius, twist that can grow over time (start and speed), constant angle offset, Z distance, wrap modes, filter and Matte input. Independent counterpart of the Boris FX Sapphire effect \"S_WarpVortex\" for AUREA, written from scratch. Not affiliated with or endorsed by Boris FX.",
+    "pt-BR": "Vortex warp: rotation that falls off as 1/r from the centre like a real fluid vortex, solid rotation inside the inner radius, twist that can grow over time (start and speed), constant angle offset, Z distance, wrap modes, filter and Matte input. Equivalente independente do efeito \"S_WarpVortex\" do Boris FX Sapphire para o AUREA, escrito do zero. Sem vinculo com a Boris FX."
   },
   "category": "SX Distort",
   "kind": "shader",
   "params": [
+    {
+      "id": "vortexStart",
+      "type": "float",
+      "label": "Vortex Start",
+      "default": 36,
+      "min": -36000,
+      "max": 36000
+    },
+    {
+      "id": "vortexSpeed",
+      "type": "float",
+      "label": "Vortex Speed",
+      "default": 0,
+      "min": -36000,
+      "max": 36000
+    },
+    {
+      "id": "angleOffset",
+      "type": "angle",
+      "label": "Angle Offset",
+      "default": 0,
+      "min": -3600,
+      "max": 3600
+    },
     {
       "id": "center",
       "type": "point",
@@ -24,38 +48,114 @@
       ]
     },
     {
-      "id": "twistAmount",
-      "type": "angle",
-      "label": "Twist",
-      "default": 180,
-      "min": -3600,
-      "max": 3600
-    },
-    {
-      "id": "radius",
+      "id": "zDist",
       "type": "float",
-      "label": "Radius (px)",
-      "default": 300,
-      "min": 1,
-      "max": 5000
-    },
-    {
-      "id": "falloff",
-      "type": "float",
-      "label": "Falloff",
-      "default": 2,
-      "min": 0.1,
+      "label": "Z Dist",
+      "default": 1,
+      "min": 0.001,
       "max": 10
     },
     {
-      "id": "twistMode",
+      "id": "innerRadius",
+      "type": "float",
+      "label": "Inner Radius",
+      "default": 0.042,
+      "min": 0,
+      "max": 2
+    },
+    {
+      "id": "wrapX",
       "type": "enum",
-      "label": "Falloff Shape",
+      "label": "Wrap X",
       "options": [
-        "Power",
-        "Smooth"
+        "No",
+        "Tile",
+        "Reflect"
+      ],
+      "default": 2
+    },
+    {
+      "id": "wrapY",
+      "type": "enum",
+      "label": "Wrap Y",
+      "options": [
+        "No",
+        "Tile",
+        "Reflect"
+      ],
+      "default": 2
+    },
+    {
+      "id": "filterOn",
+      "type": "bool",
+      "label": "Filter",
+      "default": true
+    },
+    {
+      "id": "matteLayer",
+      "type": "layerImage",
+      "label": "Matte"
+    },
+    {
+      "id": "blurMatte",
+      "type": "float",
+      "label": "Blur Matte",
+      "default": 0,
+      "min": 0,
+      "max": 2
+    },
+    {
+      "id": "invertMatte",
+      "type": "bool",
+      "label": "Invert Matte",
+      "default": false
+    },
+    {
+      "id": "matteUse",
+      "type": "enum",
+      "label": "Matte Use",
+      "options": [
+        "Luma",
+        "Alpha"
       ],
       "default": 0
+    },
+    {
+      "id": "opacityMode",
+      "type": "enum",
+      "label": "Opacity",
+      "options": [
+        "All Opaque",
+        "Normal",
+        "As Premult"
+      ],
+      "default": 1
+    }
+  ],
+  "presets": [
+    {
+      "id": "drain",
+      "name": "Drain",
+      "set": {
+        "vortexStart": 90,
+        "innerRadius": 0.02
+      }
+    },
+    {
+      "id": "spin-up",
+      "name": "Spin Up",
+      "set": {
+        "vortexStart": 0,
+        "vortexSpeed": 60
+      }
+    },
+    {
+      "id": "gentle",
+      "name": "Gentle Swirl",
+      "set": {
+        "vortexStart": 15,
+        "innerRadius": 0.15
+      }
     }
   ],
   "passes": [

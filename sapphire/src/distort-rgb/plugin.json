@@ -1,105 +1,189 @@
 {
-  "aureaPlugin": 3,
+  "aureaPlugin": 3.1,
   "id": "community.sxfx.distort-rgb",
-  "version": "2.0.0",
+  "version": "3.0.0",
   "author": "aurea-plugins (independent implementation)",
   "name": {
     "en": "SX Distort RGB",
     "pt-BR": "SX Distort RGB"
   },
   "description": {
-    "en": "Refraction through the luminance of a distort layer (or animated noise / the source itself), smoothed by an exact gaussian, displacing red, green and blue by separate amounts for colour separation along the gradient, with optional surface lighting. Independent counterpart of the Boris FX Sapphire effect \"S_DistortRGB\" for AUREA, written from scratch. Not affiliated with or endorsed by Boris FX.",
-    "pt-BR": "Refraction through the luminance of a distort layer (or animated noise / the source itself), smoothed by an exact gaussian, displacing red, green and blue by separate amounts for colour separation along the gradient, with optional surface lighting. Equivalente independente do efeito \"S_DistortRGB\" do Boris FX Sapphire para o AUREA, escrito do zero. Sem vinculo com a Boris FX."
+    "en": "Refraction through the luminance of a Lens input (the source itself when none is connected): the lens is smoothed by an exact gaussian (Blur Lens, optional Fine detail), its gradient displaces red, green and blue by their own amounts for colour separation, with warp direction rotation, X / Y amount, wrap modes, filter and Matte input. Independent counterpart of the Boris FX Sapphire effect \"S_DistortRGB\" for AUREA, written from scratch. Not affiliated with or endorsed by Boris FX.",
+    "pt-BR": "Refraction through the luminance of a Lens input (the source itself when none is connected): the lens is smoothed by an exact gaussian (Blur Lens, optional Fine detail), its gradient displaces red, green and blue by their own amounts for colour separation, with warp direction rotation, X / Y amount, wrap modes, filter and Matte input. Equivalente independente do efeito \"S_DistortRGB\" do Boris FX Sapphire para o AUREA, escrito do zero. Sem vinculo com a Boris FX."
   },
   "category": "SX Distort",
   "kind": "shader",
   "params": [
     {
-      "id": "distortSource",
+      "id": "lensLayer",
       "type": "layerImage",
-      "label": "Distort Source"
-    },
-    {
-      "id": "mapFallback",
-      "type": "enum",
-      "label": "Without Distort Source",
-      "options": [
-        "Noise",
-        "Source Luminance"
-      ],
-      "default": 0
+      "label": "Lens"
     },
     {
       "id": "amount",
       "type": "float",
-      "label": "Amount (px)",
-      "default": 12,
-      "min": -300,
-      "max": 300
+      "label": "Amount",
+      "default": 1,
+      "min": -10,
+      "max": 10
     },
     {
-      "id": "smoothness",
+      "id": "blurLens",
       "type": "float",
-      "label": "Smoothness (px)",
-      "default": 6,
-      "min": 0.5,
-      "max": 100
+      "label": "Blur Lens",
+      "default": 0.4,
+      "min": 0,
+      "max": 4
     },
     {
-      "id": "shiftAngle",
+      "id": "rotWarp",
       "type": "angle",
-      "label": "Shift Angle",
+      "label": "Rotate Warp Dir",
       "default": 0,
-      "min": -360,
-      "max": 360
+      "min": -3600,
+      "max": 3600
     },
     {
-      "id": "ampRed",
+      "id": "warpRed",
       "type": "float",
-      "label": "Red Scale",
-      "default": 1.3,
+      "label": "Warp Red",
+      "default": 0.5,
       "min": -4,
       "max": 4
     },
     {
-      "id": "ampGreen",
+      "id": "warpGreen",
       "type": "float",
-      "label": "Green Scale",
+      "label": "Warp Green",
+      "default": 0.75,
+      "min": -4,
+      "max": 4
+    },
+    {
+      "id": "warpBlue",
+      "type": "float",
+      "label": "Warp Blue",
       "default": 1,
       "min": -4,
       "max": 4
     },
     {
-      "id": "ampBlue",
-      "type": "float",
-      "label": "Blue Scale",
-      "default": 0.7,
-      "min": -4,
-      "max": 4
+      "id": "amountRel",
+      "type": "point",
+      "label": "Amount Rel",
+      "default": [
+        1,
+        1
+      ]
     },
     {
-      "id": "highlights",
+      "id": "wrapX",
+      "type": "enum",
+      "label": "Wrap X",
+      "options": [
+        "No",
+        "Tile",
+        "Reflect"
+      ],
+      "default": 2
+    },
+    {
+      "id": "wrapY",
+      "type": "enum",
+      "label": "Wrap Y",
+      "options": [
+        "No",
+        "Tile",
+        "Reflect"
+      ],
+      "default": 2
+    },
+    {
+      "id": "filterOn",
+      "type": "bool",
+      "label": "Filter",
+      "default": true
+    },
+    {
+      "id": "matteLayer",
+      "type": "layerImage",
+      "label": "Matte"
+    },
+    {
+      "id": "blurMatte",
       "type": "float",
-      "label": "Highlights",
-      "default": 0.0,
+      "label": "Blur Matte",
+      "default": 0,
       "min": 0,
       "max": 2
     },
     {
-      "id": "noiseScale",
-      "type": "float",
-      "label": "Noise Scale (px)",
-      "default": 160,
-      "min": 1,
-      "max": 2000
+      "id": "invertMatte",
+      "type": "bool",
+      "label": "Invert Matte",
+      "default": false
     },
     {
-      "id": "noiseSpeed",
-      "type": "float",
-      "label": "Noise Speed",
-      "default": 0.2,
-      "min": 0,
-      "max": 10
+      "id": "matteUse",
+      "type": "enum",
+      "label": "Matte Use",
+      "options": [
+        "Luma",
+        "Alpha"
+      ],
+      "default": 0
+    },
+    {
+      "id": "opacityMode",
+      "type": "enum",
+      "label": "Opacity",
+      "options": [
+        "All Opaque",
+        "Normal",
+        "As Premult"
+      ],
+      "default": 1
+    },
+    {
+      "id": "fine",
+      "type": "bool",
+      "label": "Fine",
+      "default": false
+    },
+    {
+      "id": "maskLens",
+      "type": "bool",
+      "label": "Mask Lens",
+      "default": false
+    },
+    {
+      "id": "applyMask",
+      "type": "enum",
+      "label": "Apply Mask",
+      "options": [
+        "Post-effect",
+        "Pre-effect"
+      ],
+      "default": 0
+    }
+  ],
+  "presets": [
+    {
+      "id": "prism",
+      "name": "Prism Glass",
+      "set": {
+        "amount": 1.6,
+        "warpRed": 0.2,
+        "warpBlue": 1.4
+      }
+    },
+    {
+      "id": "oil",
+      "name": "Oily Film",
+      "set": {
+        "blurLens": 0.15,
+        "fine": true
+      }
     }
   ],
   "passes": [
@@ -126,8 +210,25 @@
     },
     {
       "shader": "pass4.frag",
+      "target": "dfh",
+      "scale": 0.5,
       "inputs": {
-        "dbv": "dbv"
+        "dp": "dp"
+      }
+    },
+    {
+      "shader": "pass5.frag",
+      "target": "dfv",
+      "scale": 0.5,
+      "inputs": {
+        "dfh": "dfh"
+      }
+    },
+    {
+      "shader": "pass6.frag",
+      "inputs": {
+        "dbv": "dbv",
+        "dfv": "dfv"
       }
     }
   ],

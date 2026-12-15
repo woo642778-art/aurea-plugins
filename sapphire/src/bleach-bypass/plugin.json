@@ -1,15 +1,15 @@
 {
-  "aureaPlugin": 3,
+  "aureaPlugin": 3.1,
   "id": "community.sxfx.bleach-bypass",
-  "version": "2.0.0",
+  "version": "3.0.0",
   "author": "aurea-plugins (independent implementation)",
   "name": {
     "en": "SX Bleach Bypass",
     "pt-BR": "SX Bleach Bypass"
   },
   "description": {
-    "en": "Skip-bleach print: retained silver modelled as a neutral density image over the dyes (luminance contrast in stops plus desaturation), then a print curve with a highlight shoulder. Independent counterpart of the Boris FX Sapphire effect \"S_BleachBypass\" for AUREA, written from scratch. Not affiliated with or endorsed by Boris FX.",
-    "pt-BR": "Skip-bleach print: retained silver modelled as a neutral density image over the dyes (luminance contrast in stops plus desaturation), then a print curve with a highlight shoulder. Equivalente independente do efeito \"S_BleachBypass\" do Boris FX Sapphire para o AUREA, escrito do zero. Sem vinculo com a Boris FX."
+    "en": "Bleach bypass: the image is overlaid with its own luminance as if the silver were left in the print (higher contrast, lower saturation), with soft focus or sharpen from a 5-level pyramid, saturation, scale lights, offset darks, colour scale and plate grain with per-channel amount and blur. Independent counterpart of the Boris FX Sapphire effect \"S_BleachBypass\" for AUREA, written from scratch. Not affiliated with or endorsed by Boris FX.",
+    "pt-BR": "Bleach bypass: the image is overlaid with its own luminance as if the silver were left in the print (higher contrast, lower saturation), with soft focus or sharpen from a 5-level pyramid, saturation, scale lights, offset darks, colour scale and plate grain with per-channel amount and blur. Equivalente independente do efeito \"S_BleachBypass\" do Boris FX Sapphire para o AUREA, escrito do zero. Sem vinculo com a Boris FX."
   },
   "category": "SX Adjust",
   "kind": "shader",
@@ -18,49 +18,309 @@
       "id": "amount",
       "type": "float",
       "label": "Amount",
-      "default": 80,
+      "default": 1,
       "min": 0,
-      "max": 100
+      "max": 2
     },
     {
-      "id": "silver",
+      "id": "softFocus",
       "type": "float",
-      "label": "Silver Density",
-      "default": 1.0,
-      "min": 0,
-      "max": 3
-    },
-    {
-      "id": "desaturate",
-      "type": "float",
-      "label": "Desaturate",
-      "default": 40,
-      "min": 0,
-      "max": 100
-    },
-    {
-      "id": "contrast",
-      "type": "float",
-      "label": "Contrast",
-      "default": 20,
-      "min": -80,
-      "max": 200
-    },
-    {
-      "id": "brightness",
-      "type": "float",
-      "label": "Brightness",
+      "label": "Soft Focus",
       "default": 0,
-      "min": -100,
+      "min": 0,
+      "max": 2
+    },
+    {
+      "id": "sharpen",
+      "type": "float",
+      "label": "Sharpen",
+      "default": 0,
+      "min": -4,
+      "max": 4
+    },
+    {
+      "id": "saturation",
+      "type": "float",
+      "label": "Saturation",
+      "default": 1,
+      "min": 0,
+      "max": 10
+    },
+    {
+      "id": "scaleLights",
+      "type": "float",
+      "label": "Scale Lights",
+      "default": 1,
+      "min": 0,
+      "max": 4
+    },
+    {
+      "id": "offsetDarks",
+      "type": "float",
+      "label": "Offset Darks",
+      "default": 0,
+      "min": -8,
+      "max": 2
+    },
+    {
+      "id": "grainAmp",
+      "type": "float",
+      "label": "Grain Amp",
+      "default": 0,
+      "min": 0,
+      "max": 10
+    },
+    {
+      "id": "grainAmpR",
+      "type": "float",
+      "label": "Grain Amp Red",
+      "default": 0.9,
+      "min": 0,
+      "max": 10
+    },
+    {
+      "id": "grainAmpG",
+      "type": "float",
+      "label": "Grain Amp Green",
+      "default": 1,
+      "min": 0,
+      "max": 10
+    },
+    {
+      "id": "grainAmpB",
+      "type": "float",
+      "label": "Grain Amp Blue",
+      "default": 1.6,
+      "min": 0,
+      "max": 10
+    },
+    {
+      "id": "grainDarks",
+      "type": "float",
+      "label": "Grain Amp Darks",
+      "default": 0.2,
+      "min": 0,
+      "max": 2
+    },
+    {
+      "id": "grainBrights",
+      "type": "float",
+      "label": "Grain Amp Brights",
+      "default": 0,
+      "min": 0,
+      "max": 2
+    },
+    {
+      "id": "grainBlur",
+      "type": "float",
+      "label": "Grain Blur",
+      "default": 0,
+      "min": 0,
+      "max": 4
+    },
+    {
+      "id": "grainBlurR",
+      "type": "float",
+      "label": "Grain Blur Red",
+      "default": 1,
+      "min": 0,
+      "max": 10
+    },
+    {
+      "id": "grainBlurG",
+      "type": "float",
+      "label": "Grain Blur Green",
+      "default": 0.9,
+      "min": 0,
+      "max": 10
+    },
+    {
+      "id": "grainBlurB",
+      "type": "float",
+      "label": "Grain Blur Blue",
+      "default": 1.2,
+      "min": 0,
+      "max": 10
+    },
+    {
+      "id": "grainMono",
+      "type": "bool",
+      "label": "Grain Mono",
+      "default": false
+    },
+    {
+      "id": "grainSeed",
+      "type": "float",
+      "label": "Grain Seed",
+      "default": 0,
+      "min": 0,
       "max": 100
+    },
+    {
+      "id": "scaleColors",
+      "type": "color",
+      "label": "Scale Colors",
+      "default": "#FFFFFF"
+    },
+    {
+      "id": "opacityMode",
+      "type": "enum",
+      "label": "Opacity",
+      "options": [
+        "All Opaque",
+        "Normal",
+        "As Premult"
+      ],
+      "default": 1
+    },
+    {
+      "id": "maskLayer",
+      "type": "layerImage",
+      "label": "Mask"
+    },
+    {
+      "id": "maskUse",
+      "type": "enum",
+      "label": "Mask Use",
+      "options": [
+        "Luma",
+        "Alpha"
+      ],
+      "default": 0
+    },
+    {
+      "id": "maskBlur",
+      "type": "float",
+      "label": "Blur Mask",
+      "default": 0.05,
+      "min": 0,
+      "max": 2
+    },
+    {
+      "id": "maskInvert",
+      "type": "bool",
+      "label": "Invert Mask",
+      "default": false
+    }
+  ],
+  "presets": [
+    {
+      "id": "strong",
+      "name": "Strong Silver",
+      "set": {
+        "amount": 1.5,
+        "grainAmp": 0.8
+      }
+    },
+    {
+      "id": "half",
+      "name": "Half Bypass",
+      "set": {
+        "amount": 0.5
+      }
+    },
+    {
+      "id": "cold-war",
+      "name": "Cold Steel",
+      "set": {
+        "scaleColors": "#D8E6FF",
+        "amount": 1.2,
+        "sharpen": 0.6
+      }
     }
   ],
   "passes": [
     {
-      "shader": "main.frag"
+      "shader": "pass1.frag",
+      "target": "bb1h"
+    },
+    {
+      "shader": "pass2.frag",
+      "target": "bb1v",
+      "inputs": {
+        "bb1h": "bb1h"
+      }
+    },
+    {
+      "shader": "pass3.frag",
+      "target": "bb2h",
+      "inputs": {
+        "bb1v": "bb1v"
+      }
+    },
+    {
+      "shader": "pass4.frag",
+      "target": "bb2v",
+      "inputs": {
+        "bb2h": "bb2h"
+      }
+    },
+    {
+      "shader": "pass5.frag",
+      "target": "bb3h",
+      "scale": 0.5,
+      "inputs": {
+        "bb2v": "bb2v"
+      }
+    },
+    {
+      "shader": "pass6.frag",
+      "target": "bb3v",
+      "scale": 0.5,
+      "inputs": {
+        "bb3h": "bb3h"
+      }
+    },
+    {
+      "shader": "pass7.frag",
+      "target": "bb4h",
+      "scale": 0.5,
+      "inputs": {
+        "bb3v": "bb3v"
+      }
+    },
+    {
+      "shader": "pass8.frag",
+      "target": "bb4v",
+      "scale": 0.5,
+      "inputs": {
+        "bb4h": "bb4h"
+      }
+    },
+    {
+      "shader": "pass9.frag",
+      "target": "bb5h",
+      "scale": 0.25,
+      "inputs": {
+        "bb4v": "bb4v"
+      }
+    },
+    {
+      "shader": "pass10.frag",
+      "target": "bb5v",
+      "scale": 0.25,
+      "inputs": {
+        "bb5h": "bb5h"
+      }
+    },
+    {
+      "shader": "pass11.frag",
+      "inputs": {
+        "bb1v": "bb1v",
+        "bb2v": "bb2v",
+        "bb3v": "bb3v",
+        "bb4v": "bb4v",
+        "bb5v": "bb5v"
+      }
     }
   ],
   "textures": {
+    "grainTex": {
+      "file": "textures/grain_1024.png",
+      "colorSpace": "data",
+      "filter": "linear",
+      "wrap": "repeat"
+    },
     "bnTex": {
       "file": "textures/bluenoise_128.png",
       "colorSpace": "data",

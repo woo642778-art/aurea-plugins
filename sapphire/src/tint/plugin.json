@@ -1,89 +1,116 @@
 {
-  "aureaPlugin": 3,
+  "aureaPlugin": 3.1,
   "id": "community.sxfx.tint",
-  "version": "2.0.0",
+  "version": "3.0.0",
   "author": "aurea-plugins (independent implementation)",
   "name": {
     "en": "SX Tint",
     "pt-BR": "SX Tint"
   },
   "description": {
-    "en": "Three-way tint: the image lightness (OKLab) is mapped through a smooth curve passing exactly through the shadow, midtone and highlight colours, interpolated in OKLab so the ramp has no muddy or banded steps; optional luma preservation, balance, black and white points, blue-noise dither. Independent counterpart of the Boris FX Sapphire effect \"S_Tint\" for AUREA, written from scratch. Not affiliated with or endorsed by Boris FX.",
-    "pt-BR": "Three-way tint: the image lightness (OKLab) is mapped through a smooth curve passing exactly through the shadow, midtone and highlight colours, interpolated in OKLab so the ramp has no muddy or banded steps; optional luma preservation, balance, black and white points, blue-noise dither. Equivalente independente do efeito \"S_Tint\" do Boris FX Sapphire para o AUREA, escrito do zero. Sem vinculo com a Boris FX."
+    "en": "Duotone-style tint: the source (with adjustable saturation) is scaled by a lights colour and gets a darks colour added where it is dark, with scale lights, offset darks and a mask input. Independent counterpart of the Boris FX Sapphire effect \"S_Tint\" for AUREA, written from scratch. Not affiliated with or endorsed by Boris FX.",
+    "pt-BR": "Duotone-style tint: the source (with adjustable saturation) is scaled by a lights colour and gets a darks colour added where it is dark, with scale lights, offset darks and a mask input. Equivalente independente do efeito \"S_Tint\" do Boris FX Sapphire para o AUREA, escrito do zero. Sem vinculo com a Boris FX."
   },
   "category": "SX Adjust",
   "kind": "shader",
   "params": [
     {
-      "id": "amount",
+      "id": "tintLights",
+      "type": "color",
+      "label": "Tint Lights",
+      "default": "#FFFFFF"
+    },
+    {
+      "id": "tintDarks",
+      "type": "color",
+      "label": "Tint Darks",
+      "default": "#000000"
+    },
+    {
+      "id": "srcSat",
       "type": "float",
-      "label": "Amount",
+      "label": "Source Saturation",
       "default": 1,
-      "min": 0,
-      "max": 1
-    },
-    {
-      "id": "tintShadows",
-      "type": "color",
-      "label": "Shadows Color",
-      "default": "#1B2440"
-    },
-    {
-      "id": "tintMidtones",
-      "type": "color",
-      "label": "Midtones Color",
-      "default": "#8A7A6A"
-    },
-    {
-      "id": "tintHighlights",
-      "type": "color",
-      "label": "Highlights Color",
-      "default": "#FFF1D6"
-    },
-    {
-      "id": "preserveLuma",
-      "type": "float",
-      "label": "Preserve Luma",
-      "default": 1,
-      "min": 0,
-      "max": 1
-    },
-    {
-      "id": "balance",
-      "type": "float",
-      "label": "Balance",
-      "default": 0,
       "min": -2,
-      "max": 2
+      "max": 8
     },
     {
-      "id": "blackPoint",
+      "id": "scaleLights",
       "type": "float",
-      "label": "Black Point",
-      "default": 0.0,
+      "label": "Scale Lights",
+      "default": 1,
       "min": 0,
-      "max": 0.9
+      "max": 4
     },
     {
-      "id": "whitePoint",
+      "id": "offsetDarks",
       "type": "float",
-      "label": "White Point",
-      "default": 1.0,
-      "min": 0.1,
+      "label": "Offset Darks",
+      "default": 0,
+      "min": -8,
       "max": 2
+    },
+    {
+      "id": "maskLayer",
+      "type": "layerImage",
+      "label": "Mask"
+    },
+    {
+      "id": "maskUse",
+      "type": "enum",
+      "label": "Mask Use",
+      "options": [
+        "Luma",
+        "Alpha"
+      ],
+      "default": 0
+    },
+    {
+      "id": "maskBlur",
+      "type": "float",
+      "label": "Blur Mask",
+      "default": 0.05,
+      "min": 0,
+      "max": 2
+    },
+    {
+      "id": "maskInvert",
+      "type": "bool",
+      "label": "Invert Mask",
+      "default": false
+    }
+  ],
+  "presets": [
+    {
+      "id": "sepia",
+      "name": "Sepia",
+      "set": {
+        "srcSat": 0,
+        "tintLights": "#FFE2B4",
+        "tintDarks": "#2A1606"
+      }
+    },
+    {
+      "id": "teal-orange",
+      "name": "Teal and Orange",
+      "set": {
+        "tintLights": "#FFD2A8",
+        "tintDarks": "#003040"
+      }
+    },
+    {
+      "id": "cyanotype",
+      "name": "Cyanotype",
+      "set": {
+        "srcSat": 0,
+        "tintLights": "#D8F0FF",
+        "tintDarks": "#002A66"
+      }
     }
   ],
   "passes": [
     {
       "shader": "main.frag"
     }
-  ],
-  "textures": {
-    "bnTex": {
-      "file": "textures/bluenoise_128.png",
-      "colorSpace": "data",
-      "filter": "nearest",
-      "wrap": "repeat"
-    }
-  }
+  ]
 }

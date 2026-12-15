@@ -1,160 +1,200 @@
 {
-  "aureaPlugin": 3,
+  "aureaPlugin": 3.1,
   "id": "community.sxfx.sketch",
-  "version": "2.0.0",
+  "version": "3.0.0",
   "author": "aurea-plugins (independent implementation)",
   "name": {
     "en": "SX Sketch",
     "pt-BR": "SX Sketch"
   },
   "description": {
-    "en": "Pencil sketch: DoG outlines plus three layers of LIC pencil streaks (line integrals of a grain plate along the stroke angle) that build up with darkness, graphite catching on a 2048 px paper plate, optional colourise. Independent counterpart of the Boris FX Sapphire effect \"S_Sketch\" for AUREA, written from scratch. Not affiliated with or endorsed by Boris FX.",
-    "pt-BR": "Pencil sketch: DoG outlines plus three layers of LIC pencil streaks (line integrals of a grain plate along the stroke angle) that build up with darkness, graphite catching on a 2048 px paper plate, optional colourise. Equivalente independente do efeito \"S_Sketch\" do Boris FX Sapphire para o AUREA, escrito do zero. Sem vinculo com a Boris FX."
+    "en": "Coloured pencil sketch: strokes are a line-integral convolution of stroke-sized noise along the smoothed structure-tensor flow of the image (along edges, or across them for Bumpy Sketch), with stroke frequency, length and alignment, colour smoothing, paper colour and dark edge lines. Independent counterpart of the Boris FX Sapphire effect \"S_Sketch\" for AUREA, written from scratch. Not affiliated with or endorsed by Boris FX.",
+    "pt-BR": "Coloured pencil sketch: strokes are a line-integral convolution of stroke-sized noise along the smoothed structure-tensor flow of the image (along edges, or across them for Bumpy Sketch), with stroke frequency, length and alignment, colour smoothing, paper colour and dark edge lines. Equivalente independente do efeito \"S_Sketch\" do Boris FX Sapphire para o AUREA, escrito do zero. Sem vinculo com a Boris FX."
   },
   "category": "SX Stylize",
   "kind": "shader",
   "params": [
     {
-      "id": "lineWidth",
+      "id": "style",
+      "type": "enum",
+      "label": "Style",
+      "options": [
+        "Sketch",
+        "Bumpy Sketch"
+      ],
+      "default": 0
+    },
+    {
+      "id": "frequency",
       "type": "float",
-      "label": "Line Width (px)",
-      "default": 1.2,
-      "min": 0.3,
-      "max": 8
-    },
-    {
-      "id": "edgeStrength",
-      "type": "float",
-      "label": "Edge Strength",
-      "default": 100,
-      "min": 0,
-      "max": 400
-    },
-    {
-      "id": "shading",
-      "type": "float",
-      "label": "Shading",
-      "default": 55,
-      "min": 0,
-      "max": 100
-    },
-    {
-      "id": "strokeAngle",
-      "type": "angle",
-      "label": "Stroke Angle",
-      "default": 35,
-      "min": -360,
-      "max": 360
-    },
-    {
-      "id": "strokeLength",
-      "type": "float",
-      "label": "Stroke Length (px)",
-      "default": 20,
-      "min": 2,
-      "max": 120
-    },
-    {
-      "id": "pencilColor",
-      "type": "color",
-      "label": "Line Color",
-      "default": "#2A2A2E"
-    },
-    {
-      "id": "paperColor",
-      "type": "color",
-      "label": "Paper Color",
-      "default": "#F6F3EC"
-    },
-    {
-      "id": "paperTexture",
-      "type": "float",
-      "label": "Paper Texture",
+      "label": "Frequency",
       "default": 50,
-      "min": 0,
-      "max": 100
+      "min": 1,
+      "max": 500
     },
     {
-      "id": "colorize",
+      "id": "strokeLen",
       "type": "float",
-      "label": "Colorize",
+      "label": "Stroke Length",
+      "default": 2,
+      "min": -20,
+      "max": 20
+    },
+    {
+      "id": "strokeAlign",
+      "type": "float",
+      "label": "Stroke Align",
+      "default": 0.2,
+      "min": 0,
+      "max": 4
+    },
+    {
+      "id": "smoothColors",
+      "type": "float",
+      "label": "Smooth Colors",
+      "default": 0,
+      "min": 0,
+      "max": 2
+    },
+    {
+      "id": "seed",
+      "type": "float",
+      "label": "Seed",
       "default": 0,
       "min": 0,
       "max": 100
     },
     {
-      "id": "mixAmount",
+      "id": "bgColor",
+      "type": "color",
+      "label": "Background Color",
+      "default": "#CCCCCC"
+    },
+    {
+      "id": "lineThick",
       "type": "float",
-      "label": "Mix With Source",
-      "default": 100,
+      "label": "Line Thickness",
+      "default": 0.04,
       "min": 0,
-      "max": 100
+      "max": 1
+    },
+    {
+      "id": "lineStrength",
+      "type": "float",
+      "label": "Line Strength",
+      "default": 0.3,
+      "min": 0,
+      "max": 4
+    },
+    {
+      "id": "opacityMode",
+      "type": "enum",
+      "label": "Opacity",
+      "options": [
+        "All Opaque",
+        "Normal",
+        "As Premult"
+      ],
+      "default": 1
+    },
+    {
+      "id": "maskLayer",
+      "type": "layerImage",
+      "label": "Mask"
+    },
+    {
+      "id": "maskUse",
+      "type": "enum",
+      "label": "Mask Use",
+      "options": [
+        "Luma",
+        "Alpha"
+      ],
+      "default": 0
+    },
+    {
+      "id": "maskBlur",
+      "type": "float",
+      "label": "Blur Mask",
+      "default": 0.05,
+      "min": 0,
+      "max": 2
+    },
+    {
+      "id": "maskInvert",
+      "type": "bool",
+      "label": "Invert Mask",
+      "default": false
+    }
+  ],
+  "presets": [
+    {
+      "id": "pencil",
+      "name": "Coloured Pencil",
+      "set": {
+        "frequency": 80,
+        "strokeLen": 3
+      }
+    },
+    {
+      "id": "bumpy",
+      "name": "Bumpy Crayon",
+      "set": {
+        "style": 1,
+        "frequency": 40
+      }
+    },
+    {
+      "id": "inked",
+      "name": "Inked Sketch",
+      "set": {
+        "lineStrength": 1.2,
+        "lineThick": 0.02
+      }
     }
   ],
   "passes": [
     {
       "shader": "pass1.frag",
-      "target": "pah"
+      "target": "sch"
     },
     {
       "shader": "pass2.frag",
-      "target": "pav",
+      "target": "scv",
       "inputs": {
-        "pah": "pah"
+        "sch": "sch"
       }
     },
     {
       "shader": "pass3.frag",
-      "target": "pbh",
+      "target": "stt",
+      "scale": 0.5,
       "inputs": {
-        "pav": "pav"
+        "scv": "scv"
       }
     },
     {
       "shader": "pass4.frag",
-      "target": "pbv",
+      "target": "stsh",
+      "scale": 0.5,
       "inputs": {
-        "pbh": "pbh"
+        "stt": "stt"
       }
     },
     {
       "shader": "pass5.frag",
-      "target": "pth",
+      "target": "stsv",
       "scale": 0.5,
       "inputs": {
-        "pbv": "pbv"
+        "stsh": "stsh"
       }
     },
     {
       "shader": "pass6.frag",
-      "target": "ptv",
-      "scale": 0.5,
       "inputs": {
-        "pth": "pth"
-      }
-    },
-    {
-      "shader": "pass7.frag",
-      "inputs": {
-        "pav": "pav",
-        "pbv": "pbv",
-        "ptv": "ptv"
+        "scv": "scv",
+        "stsv": "stsv"
       }
     }
-  ],
-  "margin": 24,
-  "textures": {
-    "grainTex": {
-      "file": "textures/grain_1024.png",
-      "colorSpace": "data",
-      "filter": "linear",
-      "wrap": "repeat"
-    },
-    "paperTex": {
-      "file": "textures/paper_2048.png",
-      "colorSpace": "data",
-      "filter": "linear",
-      "wrap": "repeat"
-    }
-  }
+  ]
 }

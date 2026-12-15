@@ -1,66 +1,36 @@
 {
-  "aureaPlugin": 3,
+  "aureaPlugin": 3.1,
   "id": "community.sxfx.glow-noise",
-  "version": "2.0.0",
+  "version": "3.0.0",
   "author": "aurea-plugins (independent implementation)",
   "name": {
     "en": "SX Glow Noise",
     "pt-BR": "SX Glow Noise"
   },
   "description": {
-    "en": "Smoky glow: the pyramid glow is displaced and modulated by a drifting fractal noise with adjustable detail, so the bloom breaks up like light through haze. Independent counterpart of the Boris FX Sapphire effect \"S_GlowNoise\" for AUREA, written from scratch. Not affiliated with or endorsed by Boris FX.",
-    "pt-BR": "Smoky glow: the pyramid glow is displaced and modulated by a drifting fractal noise with adjustable detail, so the bloom breaks up like light through haze. Equivalente independente do efeito \"S_GlowNoise\" do Boris FX Sapphire para o AUREA, escrito do zero. Sem vinculo com a Boris FX."
+    "en": "Glow broken up by drifting fractal noise: the bloom is displaced by a flow field and modulated by a second noise with adjustable frequency, vertical ratio, shift and spread speed, keeping the per-channel widths and composite controls of SX Glow. Independent counterpart of the Boris FX Sapphire effect \"S_GlowNoise\" for AUREA, written from scratch. Not affiliated with or endorsed by Boris FX.",
+    "pt-BR": "Glow broken up by drifting fractal noise: the bloom is displaced by a flow field and modulated by a second noise with adjustable frequency, vertical ratio, shift and spread speed, keeping the per-channel widths and composite controls of SX Glow. Equivalente independente do efeito \"S_GlowNoise\" do Boris FX Sapphire para o AUREA, escrito do zero. Sem vinculo com a Boris FX."
   },
   "category": "SX Lighting",
   "kind": "shader",
   "params": [
     {
+      "id": "bgLayer",
+      "type": "layerImage",
+      "label": "Background"
+    },
+    {
+      "id": "matteLayer",
+      "type": "layerImage",
+      "label": "Matte"
+    },
+    {
       "id": "brightness",
       "type": "float",
       "label": "Brightness",
-      "default": 2.0,
+      "default": 2,
       "min": 0,
-      "max": 10
-    },
-    {
-      "id": "width",
-      "type": "float",
-      "label": "Width",
-      "default": 50,
-      "min": 1,
-      "max": 1000
-    },
-    {
-      "id": "threshold",
-      "type": "float",
-      "label": "Threshold",
-      "default": 0.6,
-      "min": 0,
-      "max": 1.5
-    },
-    {
-      "id": "softness",
-      "type": "float",
-      "label": "Threshold Softness",
-      "default": 0.3,
-      "min": 0,
-      "max": 1
-    },
-    {
-      "id": "falloff",
-      "type": "float",
-      "label": "Long Falloff",
-      "default": 0.4,
-      "min": 0,
-      "max": 1
-    },
-    {
-      "id": "srcColor",
-      "type": "float",
-      "label": "Source Color",
-      "default": 1.0,
-      "min": 0,
-      "max": 1
+      "max": 20
     },
     {
       "id": "glowColor",
@@ -69,48 +39,257 @@
       "default": "#FFFFFF"
     },
     {
-      "id": "noiseScale",
+      "id": "threshold",
       "type": "float",
-      "label": "Noise Scale",
-      "default": 60,
-      "min": 1,
-      "max": 1000
+      "label": "Threshold",
+      "default": 0.5,
+      "min": 0,
+      "max": 4
     },
     {
-      "id": "noiseSpeed",
+      "id": "thrAdd",
+      "type": "color",
+      "label": "Threshold Add Color",
+      "default": "#000000"
+    },
+    {
+      "id": "glowWidth",
       "type": "float",
-      "label": "Noise Speed",
-      "default": 0.5,
+      "label": "Glow Width",
+      "default": 0.4,
       "min": 0,
       "max": 10
     },
     {
-      "id": "noiseAmount",
+      "id": "widthX",
       "type": "float",
-      "label": "Noise Amount",
-      "default": 0.8,
+      "label": "Width X",
+      "default": 1,
       "min": 0,
-      "max": 1
+      "max": 10
     },
     {
-      "id": "noiseDetail",
+      "id": "widthY",
       "type": "float",
-      "label": "Noise Detail",
-      "default": 5,
-      "min": 1,
-      "max": 8
+      "label": "Width Y",
+      "default": 1,
+      "min": 0,
+      "max": 10
+    },
+    {
+      "id": "widthRed",
+      "type": "float",
+      "label": "Width Red",
+      "default": 1.0,
+      "min": 0,
+      "max": 10
+    },
+    {
+      "id": "widthGreen",
+      "type": "float",
+      "label": "Width Green",
+      "default": 1.2,
+      "min": 0,
+      "max": 10
+    },
+    {
+      "id": "widthBlue",
+      "type": "float",
+      "label": "Width Blue",
+      "default": 1.4,
+      "min": 0,
+      "max": 10
+    },
+    {
+      "id": "subpixel",
+      "type": "bool",
+      "label": "Subpixel",
+      "default": true
+    },
+    {
+      "id": "noiseAmp",
+      "type": "float",
+      "label": "Noise Amplitude",
+      "default": 1,
+      "min": 0,
+      "max": 4
+    },
+    {
+      "id": "noiseFreq",
+      "type": "float",
+      "label": "Noise Frequency",
+      "default": 40,
+      "min": 0.1,
+      "max": 400
+    },
+    {
+      "id": "noiseRelY",
+      "type": "float",
+      "label": "Noise Freq Rel Y",
+      "default": 1,
+      "min": 0.02,
+      "max": 20
+    },
+    {
+      "id": "noiseSeed",
+      "type": "float",
+      "label": "Noise Seed",
+      "default": 0.123,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "noiseShift",
+      "type": "point",
+      "label": "Noise Shift",
+      "default": [
+        0,
+        0
+      ]
+    },
+    {
+      "id": "spreadSpeed",
+      "type": "point",
+      "label": "Spread Speed",
+      "default": [
+        0.1,
+        0
+      ]
+    },
+    {
+      "id": "show",
+      "type": "enum",
+      "label": "Show",
+      "options": [
+        "Result",
+        "Threshold"
+      ],
+      "default": 0
     },
     {
       "id": "combine",
       "type": "enum",
       "label": "Combine",
       "options": [
+        "Mult",
         "Add",
         "Screen",
-        "Lighten",
-        "Effect Only"
+        "Difference",
+        "Overlay"
       ],
-      "default": 0
+      "default": 2
+    },
+    {
+      "id": "edgeMode",
+      "type": "enum",
+      "label": "Edge Mode",
+      "options": [
+        "Transparent",
+        "Reflect"
+      ],
+      "default": 1
+    },
+    {
+      "id": "affectAlpha",
+      "type": "float",
+      "label": "Affect Alpha",
+      "default": 1,
+      "min": 0,
+      "max": 4
+    },
+    {
+      "id": "fromAlpha",
+      "type": "float",
+      "label": "Glow From Alpha",
+      "default": 0,
+      "min": 0,
+      "max": 1
+    },
+    {
+      "id": "underSource",
+      "type": "float",
+      "label": "Glow Under Source",
+      "default": 0,
+      "min": 0,
+      "max": 1
+    },
+    {
+      "id": "lightBg",
+      "type": "float",
+      "label": "Light Background",
+      "default": 0,
+      "min": 0,
+      "max": 1
+    },
+    {
+      "id": "srcOpacity",
+      "type": "float",
+      "label": "Source Opacity",
+      "default": 1,
+      "min": 0,
+      "max": 1
+    },
+    {
+      "id": "bgBright",
+      "type": "float",
+      "label": "Bg Brightness",
+      "default": 1,
+      "min": 0,
+      "max": 4
+    },
+    {
+      "id": "invertMatte",
+      "type": "bool",
+      "label": "Invert Matte",
+      "default": false
+    },
+    {
+      "id": "expandBorders",
+      "type": "bool",
+      "label": "Expand Borders",
+      "default": false
+    },
+    {
+      "id": "opacityMode",
+      "type": "enum",
+      "label": "Opacity",
+      "options": [
+        "All Opaque",
+        "Normal",
+        "As Premult"
+      ],
+      "default": 1
+    }
+  ],
+  "presets": [
+    {
+      "id": "smoke",
+      "name": "Smoky Glow",
+      "set": {
+        "noiseFreq": 20,
+        "noiseAmp": 1.2,
+        "glowWidth": 0.7
+      }
+    },
+    {
+      "id": "fine-grit",
+      "name": "Fine Grit",
+      "set": {
+        "noiseFreq": 120,
+        "noiseAmp": 0.8
+      }
+    },
+    {
+      "id": "wind",
+      "name": "Wind Streaks",
+      "set": {
+        "noiseRelY": 6,
+        "spreadSpeed": [
+          0.4,
+          0
+        ],
+        "noiseAmp": 1.5
+      }
     }
   ],
   "passes": [
@@ -262,5 +441,5 @@
       }
     }
   ],
-  "margin": 400
+  "margin": 480
 }

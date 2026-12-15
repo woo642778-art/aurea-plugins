@@ -1,154 +1,202 @@
 {
-  "aureaPlugin": 3,
+  "aureaPlugin": 3.1,
   "id": "community.sxfx.halftone-color",
-  "version": "2.0.0",
+  "version": "3.0.0",
   "author": "aurea-plugins (independent implementation)",
   "name": {
     "en": "SX Halftone Color",
     "pt-BR": "SX Halftone Color"
   },
   "description": {
-    "en": "Four-ink CMYK halftone with an independent screen angle per ink (rosettes), black generation, ink spread and dot softness: each dot takes the prefiltered colour of its cell, neighbouring dots merge correctly and edges are box-filtered. Independent counterpart of the Boris FX Sapphire effect \"S_HalftoneColor\" for AUREA, written from scratch. Not affiliated with or endorsed by Boris FX.",
-    "pt-BR": "Four-ink CMYK halftone with an independent screen angle per ink (rosettes), black generation, ink spread and dot softness: each dot takes the prefiltered colour of its cell, neighbouring dots merge correctly and edges are box-filtered. Equivalente independente do efeito \"S_HalftoneColor\" do Boris FX Sapphire para o AUREA, escrito do zero. Sem vinculo com a Boris FX."
+    "en": "Colour halftone: three rotated screens (CMY subtractive or RGB additive) with area-true dots, 3x3 neighbour coverage so dark areas merge smoothly, sharpness, lighten, elliptical dots, source smoothing, saturation and per-ink screen shifts for misregistration. Independent counterpart of the Boris FX Sapphire effect \"S_HalftoneColor\" for AUREA, written from scratch. Not affiliated with or endorsed by Boris FX.",
+    "pt-BR": "Colour halftone: three rotated screens (CMY subtractive or RGB additive) with area-true dots, 3x3 neighbour coverage so dark areas merge smoothly, sharpness, lighten, elliptical dots, source smoothing, saturation and per-ink screen shifts for misregistration. Equivalente independente do efeito \"S_HalftoneColor\" do Boris FX Sapphire para o AUREA, escrito do zero. Sem vinculo com a Boris FX."
   },
   "category": "SX Stylize",
   "kind": "shader",
   "params": [
     {
-      "id": "dotSize",
-      "type": "float",
-      "label": "Dot Size (px)",
-      "default": 7,
-      "min": 2,
-      "max": 120
-    },
-    {
-      "id": "screenAngle",
-      "type": "angle",
-      "label": "Rotate All",
-      "default": 0,
-      "min": -360,
-      "max": 360
-    },
-    {
-      "id": "dotShape",
+      "id": "dotsColor",
       "type": "enum",
-      "label": "Dot Shape",
+      "label": "Dots Color",
       "options": [
-        "Round",
-        "Square",
-        "Line",
-        "Diamond",
-        "Ellipse"
+        "CMY",
+        "RGB"
       ],
       "default": 0
     },
     {
-      "id": "dotGain",
+      "id": "dotsFreq",
       "type": "float",
-      "label": "Ink Spread",
-      "default": 0.0,
-      "min": -0.5,
-      "max": 0.5
+      "label": "Dots Frequency",
+      "default": 50,
+      "min": 1,
+      "max": 500
     },
     {
-      "id": "dotSoftness",
+      "id": "dotsAngle",
       "type": "float",
-      "label": "Dot Softness (px)",
-      "default": 0.0,
-      "min": 0,
+      "label": "Dots Angle",
+      "default": 30,
+      "min": -360,
+      "max": 360
+    },
+    {
+      "id": "dotsRelW",
+      "type": "float",
+      "label": "Dots Rel Width",
+      "default": 1,
+      "min": 0.01,
       "max": 20
     },
     {
-      "id": "blackGeneration",
+      "id": "dotsSharp",
       "type": "float",
-      "label": "Black Generation",
-      "default": 0.7,
+      "label": "Dots Sharpness",
+      "default": 4,
       "min": 0,
-      "max": 1
+      "max": 40
     },
     {
-      "id": "angleC",
-      "type": "angle",
-      "label": "Cyan Angle",
-      "default": 15,
-      "min": -360,
-      "max": 360
-    },
-    {
-      "id": "angleM",
-      "type": "angle",
-      "label": "Magenta Angle",
-      "default": 75,
-      "min": -360,
-      "max": 360
-    },
-    {
-      "id": "angleY",
-      "type": "angle",
-      "label": "Yellow Angle",
+      "id": "dotsLighten",
+      "type": "float",
+      "label": "Dots Lighten",
       "default": 0,
-      "min": -360,
-      "max": 360
+      "min": -2,
+      "max": 2
     },
     {
-      "id": "angleK",
-      "type": "angle",
-      "label": "Black Angle",
-      "default": 45,
-      "min": -360,
-      "max": 360
+      "id": "smoothSrc",
+      "type": "float",
+      "label": "Smooth Source",
+      "default": 0,
+      "min": 0,
+      "max": 2
     },
     {
-      "id": "colorMode",
+      "id": "saturation",
+      "type": "float",
+      "label": "Saturation",
+      "default": 1,
+      "min": -2,
+      "max": 10
+    },
+    {
+      "id": "dotsShift",
+      "type": "point",
+      "label": "Dots Shift",
+      "default": [
+        0,
+        0
+      ]
+    },
+    {
+      "id": "shiftRed",
+      "type": "point",
+      "label": "Shift Red",
+      "default": [
+        0,
+        0.5
+      ]
+    },
+    {
+      "id": "shiftGreen",
+      "type": "point",
+      "label": "Shift Green",
+      "default": [
+        0,
+        0
+      ]
+    },
+    {
+      "id": "shiftBlue",
+      "type": "point",
+      "label": "Shift Blue",
+      "default": [
+        0,
+        -0.5
+      ]
+    },
+    {
+      "id": "opacityMode",
       "type": "enum",
-      "label": "Mode",
+      "label": "Opacity",
       "options": [
-        "Mono",
-        "CMYK",
-        "Color Dots"
+        "All Opaque",
+        "Normal",
+        "As Premult"
       ],
       "default": 1
     },
     {
-      "id": "inkColor",
-      "type": "color",
-      "label": "Ink Color (Mono)",
-      "default": "#141414"
+      "id": "maskLayer",
+      "type": "layerImage",
+      "label": "Mask"
     },
     {
-      "id": "paperColor",
-      "type": "color",
-      "label": "Paper Color",
-      "default": "#FFFFFF"
+      "id": "maskUse",
+      "type": "enum",
+      "label": "Mask Use",
+      "options": [
+        "Luma",
+        "Alpha"
+      ],
+      "default": 0
     },
     {
-      "id": "mixAmount",
+      "id": "maskBlur",
       "type": "float",
-      "label": "Mix With Source",
-      "default": 100,
+      "label": "Blur Mask",
+      "default": 0.05,
       "min": 0,
-      "max": 100
+      "max": 2
+    },
+    {
+      "id": "maskInvert",
+      "type": "bool",
+      "label": "Invert Mask",
+      "default": false
+    }
+  ],
+  "presets": [
+    {
+      "id": "comic",
+      "name": "Comic Print",
+      "set": {
+        "dotsFreq": 70,
+        "saturation": 1.5
+      }
+    },
+    {
+      "id": "coarse",
+      "name": "Coarse Poster",
+      "set": {
+        "dotsFreq": 25
+      }
+    },
+    {
+      "id": "rgb",
+      "name": "RGB Screen",
+      "set": {
+        "dotsColor": 1
+      }
     }
   ],
   "passes": [
     {
       "shader": "pass1.frag",
-      "target": "hbh",
-      "scale": 0.5
+      "target": "hsh"
     },
     {
       "shader": "pass2.frag",
-      "target": "hbv",
-      "scale": 0.5,
+      "target": "hsv",
       "inputs": {
-        "hbh": "hbh"
+        "hsh": "hsh"
       }
     },
     {
       "shader": "pass3.frag",
       "inputs": {
-        "hbv": "hbv"
+        "hsv": "hsv"
       }
     }
   ]

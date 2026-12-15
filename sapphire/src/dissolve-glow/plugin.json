@@ -1,77 +1,241 @@
 {
-  "aureaPlugin": 3,
+  "aureaPlugin": 3.1,
   "id": "community.sxfx.dissolve-glow",
-  "version": "2.0.0",
+  "version": "3.0.0",
   "author": "aurea-plugins (independent implementation)",
   "name": {
     "en": "SX Dissolve Glow",
     "pt-BR": "SX Dissolve Glow"
   },
   "description": {
-    "en": "Dissolve through light: the bright parts of the crossfading images bloom (multi-scale glow with a long tail) and flare to a peak mid-way while the exposure lifts, then settle on B; glow threshold, width, brightness and tint. Independent counterpart of the Boris FX Sapphire effect \"S_DissolveGlow\" for AUREA, written from scratch. Not affiliated with or endorsed by Boris FX.",
-    "pt-BR": "Dissolve through light: the bright parts of the crossfading images bloom (multi-scale glow with a long tail) and flare to a peak mid-way while the exposure lifts, then settle on B; glow threshold, width, brightness and tint. Equivalente independente do efeito \"S_DissolveGlow\" do Boris FX Sapphire para o AUREA, escrito do zero. Sem vinculo com a Boris FX."
+    "en": "Dissolve through light: the bright parts of the outgoing and incoming clips (each with its own brightness, width, threshold offset and tint) bloom through a 9-level glow with per-channel widths and X / Y extent, peaking mid-way while the crossfade runs at Dissolve Speed. Independent counterpart of the Boris FX Sapphire effect \"S_DissolveGlow\" for AUREA, written from scratch. Not affiliated with or endorsed by Boris FX.",
+    "pt-BR": "Dissolve through light: the bright parts of the outgoing and incoming clips (each with its own brightness, width, threshold offset and tint) bloom through a 9-level glow with per-channel widths and X / Y extent, peaking mid-way while the crossfade runs at Dissolve Speed. Equivalente independente do efeito \"S_DissolveGlow\" do Boris FX Sapphire para o AUREA, escrito do zero. Sem vinculo com a Boris FX."
   },
   "category": "SX Transitions",
   "kind": "shader",
   "params": [
     {
-      "id": "completion",
+      "id": "bgLayer",
+      "type": "layerImage",
+      "label": "Back"
+    },
+    {
+      "id": "transDir",
+      "type": "enum",
+      "label": "Transition Dir",
+      "options": [
+        "Dissolve Off to Bg",
+        "Dissolve On from Bg",
+        "Auto Trans"
+      ],
+      "default": 0
+    },
+    {
+      "id": "percent",
       "type": "float",
-      "label": "Transition Completion",
+      "label": "Dissolve Percent",
       "default": 0,
       "min": 0,
-      "max": 100
+      "max": 1
     },
     {
-      "id": "destination",
-      "type": "layerImage",
-      "label": "Destination Layer"
-    },
-    {
-      "id": "threshold",
+      "id": "autoStart",
       "type": "float",
-      "label": "Glow Threshold",
-      "default": 0.5,
+      "label": "Auto Start (s)",
+      "default": 0,
       "min": 0,
-      "max": 1.5
+      "max": 3600,
+      "visible_if": {
+        "param": "transDir",
+        "equals": 2
+      }
     },
     {
-      "id": "glowWidth",
+      "id": "autoDur",
       "type": "float",
-      "label": "Glow Width (px)",
-      "default": 60,
-      "min": 1,
-      "max": 600
+      "label": "Auto Duration (s)",
+      "default": 1,
+      "min": 0.01,
+      "max": 600,
+      "visible_if": {
+        "param": "transDir",
+        "equals": 2
+      }
     },
     {
-      "id": "glowBrightness",
+      "id": "dissolveSpeed",
+      "type": "float",
+      "label": "Dissolve Speed",
+      "default": 3,
+      "min": 1,
+      "max": 20
+    },
+    {
+      "id": "glowBright",
       "type": "float",
       "label": "Glow Brightness",
-      "default": 1.2,
+      "default": 6,
       "min": 0,
-      "max": 10
+      "max": 40
+    },
+    {
+      "id": "glowThr",
+      "type": "float",
+      "label": "Glow Threshold",
+      "default": 0.2,
+      "min": 0,
+      "max": 2
     },
     {
       "id": "glowColor",
       "type": "color",
       "label": "Glow Color",
-      "default": "#FFF0D8"
+      "default": "#FFFFFF"
     },
     {
-      "id": "exposure",
+      "id": "glowWidth",
       "type": "float",
-      "label": "Exposure Lift",
-      "default": 0.6,
+      "label": "Glow Width",
+      "default": 0.4,
       "min": 0,
       "max": 4
     },
     {
-      "id": "dissolveWidth",
+      "id": "widthX",
       "type": "float",
-      "label": "Dissolve Width",
-      "default": 0.6,
+      "label": "Width X",
+      "default": 1,
       "min": 0,
-      "max": 1
+      "max": 10
+    },
+    {
+      "id": "widthY",
+      "type": "float",
+      "label": "Width Y",
+      "default": 1,
+      "min": 0,
+      "max": 10
+    },
+    {
+      "id": "widthR",
+      "type": "float",
+      "label": "Width Red",
+      "default": 1,
+      "min": 0,
+      "max": 10
+    },
+    {
+      "id": "widthG",
+      "type": "float",
+      "label": "Width Green",
+      "default": 1.2,
+      "min": 0,
+      "max": 10
+    },
+    {
+      "id": "widthB",
+      "type": "float",
+      "label": "Width Blue",
+      "default": 1.4,
+      "min": 0,
+      "max": 10
+    },
+    {
+      "id": "relFromBright",
+      "type": "float",
+      "label": "Rel From Brightness",
+      "default": 1,
+      "min": 0,
+      "max": 10
+    },
+    {
+      "id": "relFromWidth",
+      "type": "float",
+      "label": "Rel From Width",
+      "default": 1,
+      "min": 0,
+      "max": 10
+    },
+    {
+      "id": "fromOffThr",
+      "type": "float",
+      "label": "From Offset Threshold",
+      "default": 0,
+      "min": -2,
+      "max": 2
+    },
+    {
+      "id": "relFromColor",
+      "type": "color",
+      "label": "Rel From Color",
+      "default": "#FFFFFF"
+    },
+    {
+      "id": "relToBright",
+      "type": "float",
+      "label": "Rel To Brightness",
+      "default": 1,
+      "min": 0,
+      "max": 10
+    },
+    {
+      "id": "relToWidth",
+      "type": "float",
+      "label": "Rel To Width",
+      "default": 1,
+      "min": 0,
+      "max": 10
+    },
+    {
+      "id": "toOffThr",
+      "type": "float",
+      "label": "To Offset Threshold",
+      "default": 0,
+      "min": -2,
+      "max": 2
+    },
+    {
+      "id": "relToColor",
+      "type": "color",
+      "label": "Rel To Color",
+      "default": "#FFFFFF"
+    },
+    {
+      "id": "opacityMode",
+      "type": "enum",
+      "label": "Opacity",
+      "options": [
+        "All Opaque",
+        "Normal",
+        "As Premult"
+      ],
+      "default": 1
+    }
+  ],
+  "presets": [
+    {
+      "id": "warm",
+      "name": "Warm Flash",
+      "set": {
+        "glowColor": "#FFC890",
+        "glowBright": 10
+      }
+    },
+    {
+      "id": "streak",
+      "name": "Horizontal Flare",
+      "set": {
+        "widthY": 0.15,
+        "widthX": 3
+      }
+    },
+    {
+      "id": "slow",
+      "name": "Slow Bloom",
+      "set": {
+        "dissolveSpeed": 1.2,
+        "glowWidth": 0.8
+      }
     }
   ],
   "passes": [

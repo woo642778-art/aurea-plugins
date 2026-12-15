@@ -1,109 +1,254 @@
 {
-  "aureaPlugin": 3,
+  "aureaPlugin": 3.1,
   "id": "community.sxfx.texture-plasma",
-  "version": "2.0.0",
+  "version": "3.0.0",
   "author": "aurea-plugins (independent implementation)",
   "name": {
     "en": "SX Texture Plasma",
     "pt-BR": "SX Texture Plasma"
   },
   "description": {
-    "en": "Plasma: interfering travelling sine fields over a domain-warped plane (complexity), mapped through a smooth cosine rainbow or a two-colour cycle with colour shift and saturation; continuous in space and time, dithered. Independent counterpart of the Boris FX Sapphire effect \"S_TexturePlasma\" for AUREA, written from scratch. Not affiliated with or endorsed by Boris FX.",
-    "pt-BR": "Plasma: interfering travelling sine fields over a domain-warped plane (complexity), mapped through a smooth cosine rainbow or a two-colour cycle with colour shift and saturation; continuous in space and time, dithered. Equivalente independente do efeito \"S_TexturePlasma\" do Boris FX Sapphire para o AUREA, escrito do zero. Sem vinculo com a Boris FX."
+    "en": "Plasma filaments: a fractal field (fractional Layers of octaves, X ratio, seed, added gradient, evolving phase) is cut at the threshold level and the contour is drawn as a thin core plus a glow that falls off with the true pixel distance to the contour, with separate red, green and blue glow widths; combine with the source. Independent counterpart of the Boris FX Sapphire effect \"S_TexturePlasma\" for AUREA, written from scratch. Not affiliated with or endorsed by Boris FX.",
+    "pt-BR": "Plasma filaments: a fractal field (fractional Layers of octaves, X ratio, seed, added gradient, evolving phase) is cut at the threshold level and the contour is drawn as a thin core plus a glow that falls off with the true pixel distance to the contour, with separate red, green and blue glow widths; combine with the source. Equivalente independente do efeito \"S_TexturePlasma\" do Boris FX Sapphire para o AUREA, escrito do zero. Sem vinculo com a Boris FX."
   },
   "category": "SX Render",
   "kind": "shader",
   "params": [
     {
-      "id": "scale",
+      "id": "noiseFreq",
       "type": "float",
-      "label": "Scale (px)",
-      "default": 90,
-      "min": 2,
-      "max": 2000
+      "label": "Noise Frequency",
+      "default": 1.2,
+      "min": 0.01,
+      "max": 50
     },
     {
-      "id": "speed",
+      "id": "noiseRelX",
       "type": "float",
-      "label": "Speed",
+      "label": "Noise Freq Rel X",
       "default": 1,
-      "min": 0,
-      "max": 20
+      "min": 0.01,
+      "max": 10
     },
     {
-      "id": "complexity",
+      "id": "noiseSeed",
       "type": "float",
-      "label": "Complexity",
-      "default": 1,
+      "label": "Noise Seed",
+      "default": 0.12,
       "min": 0,
-      "max": 6
+      "max": 100
     },
     {
-      "id": "colorMode",
-      "type": "enum",
-      "label": "Colors",
-      "options": [
-        "Rainbow",
-        "Two Colors"
-      ],
-      "default": 0
+      "id": "addGrad",
+      "type": "point",
+      "label": "Add Grad",
+      "default": [
+        0.1,
+        0
+      ]
     },
     {
-      "id": "color0",
-      "type": "color",
-      "label": "Color 1",
-      "default": "#2A0A5E"
-    },
-    {
-      "id": "color1",
-      "type": "color",
-      "label": "Color 2",
-      "default": "#FF9A3C"
-    },
-    {
-      "id": "colorShift",
+      "id": "layers",
       "type": "float",
-      "label": "Color Shift",
-      "default": 0,
+      "label": "Layers",
+      "default": 4.5,
       "min": 0,
-      "max": 1
+      "max": 9
     },
     {
-      "id": "saturation",
+      "id": "threshold",
       "type": "float",
-      "label": "Saturation",
-      "default": 1,
+      "label": "Threshold",
+      "default": 0.5,
       "min": 0,
       "max": 2
     },
     {
-      "id": "randomSeed",
+      "id": "shift",
+      "type": "point",
+      "label": "Shift",
+      "default": [
+        0,
+        0
+      ]
+    },
+    {
+      "id": "phaseStart",
       "type": "float",
-      "label": "Seed",
+      "label": "Phase Start",
       "default": 0,
+      "min": -3600,
+      "max": 3600
+    },
+    {
+      "id": "phaseSpeed",
+      "type": "float",
+      "label": "Phase Speed",
+      "default": 1,
+      "min": -20,
+      "max": 20
+    },
+    {
+      "id": "brightness",
+      "type": "float",
+      "label": "Brightness",
+      "default": 1,
       "min": 0,
-      "max": 1000
+      "max": 10
+    },
+    {
+      "id": "color",
+      "type": "color",
+      "label": "Color",
+      "default": "#FFFFFF"
+    },
+    {
+      "id": "glowBright",
+      "type": "float",
+      "label": "Glow Brightness",
+      "default": 3,
+      "min": 0,
+      "max": 20
+    },
+    {
+      "id": "glowColor",
+      "type": "color",
+      "label": "Glow Color",
+      "default": "#99CCFF"
+    },
+    {
+      "id": "glowWidth",
+      "type": "float",
+      "label": "Glow Width",
+      "default": 1,
+      "min": 0,
+      "max": 10
+    },
+    {
+      "id": "glowWR",
+      "type": "float",
+      "label": "Glow Width Red",
+      "default": 0.6,
+      "min": 0,
+      "max": 10
+    },
+    {
+      "id": "glowWG",
+      "type": "float",
+      "label": "Glow Width Grn",
+      "default": 1.2,
+      "min": 0,
+      "max": 10
+    },
+    {
+      "id": "glowWB",
+      "type": "float",
+      "label": "Glow Width Blue",
+      "default": 1.8,
+      "min": 0,
+      "max": 10
+    },
+    {
+      "id": "bgBright",
+      "type": "float",
+      "label": "Bg Brightness",
+      "default": 1,
+      "min": 0,
+      "max": 4
     },
     {
       "id": "combine",
       "type": "enum",
       "label": "Combine",
       "options": [
-        "Replace",
-        "Over",
+        "Texture Only",
+        "Mult",
         "Add",
         "Screen",
-        "Multiply"
+        "Difference",
+        "Overlay"
       ],
       "default": 0
     },
     {
-      "id": "mixAmount",
+      "id": "inOpacity",
+      "type": "enum",
+      "label": "Input Opacity",
+      "options": [
+        "All Opaque",
+        "Normal",
+        "As Premult"
+      ],
+      "default": 1
+    },
+    {
+      "id": "outOpacity",
+      "type": "enum",
+      "label": "Output Opacity",
+      "options": [
+        "All Opaque",
+        "Copy From Input"
+      ],
+      "default": 1
+    },
+    {
+      "id": "maskLayer",
+      "type": "layerImage",
+      "label": "Mask"
+    },
+    {
+      "id": "maskUse",
+      "type": "enum",
+      "label": "Mask Use",
+      "options": [
+        "Luma",
+        "Alpha"
+      ],
+      "default": 0
+    },
+    {
+      "id": "maskBlur",
       "type": "float",
-      "label": "Mix",
-      "default": 1,
+      "label": "Blur Mask",
+      "default": 0.05,
       "min": 0,
-      "max": 1
+      "max": 2
+    },
+    {
+      "id": "maskInvert",
+      "type": "bool",
+      "label": "Invert Mask",
+      "default": false
+    }
+  ],
+  "presets": [
+    {
+      "id": "electric",
+      "name": "Electric",
+      "set": {
+        "glowColor": "#7FA0FF",
+        "glowBright": 5,
+        "layers": 6
+      }
+    },
+    {
+      "id": "fire",
+      "name": "Fire Veins",
+      "set": {
+        "glowColor": "#FF7A2A",
+        "color": "#FFF0C0",
+        "glowWR": 1.8,
+        "glowWB": 0.6
+      }
+    },
+    {
+      "id": "soft",
+      "name": "Soft Contours",
+      "set": {
+        "layers": 2,
+        "glowWidth": 2.5,
+        "glowBright": 2
+      }
     }
   ],
   "passes": [

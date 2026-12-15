@@ -1,110 +1,653 @@
 {
-  "aureaPlugin": 3,
+  "aureaPlugin": 3.1,
   "id": "community.sxfx.digital-damage",
-  "version": "2.0.0",
+  "version": "3.0.0",
   "author": "aurea-plugins (independent implementation)",
   "name": {
     "en": "SX Digital Damage",
     "pt-BR": "SX Digital Damage"
   },
   "description": {
-    "en": "Compression damage from a real 8x8 DCT codec in YCbCr with the standard JPEG quantisation tables: global quantisation (ringing and blocking), plus clustered damaged blocks that jump, tear by rows, lose their AC coefficients (flat fill), repeat a row, swap channels or quantise heavily, and an RGB row shift. Blocks re-randomise at the chosen rate. Independent counterpart of the Boris FX Sapphire effect \"S_DigitalDamage\" for AUREA, written from scratch. Not affiliated with or endorsed by Boris FX.",
-    "pt-BR": "Compression damage from a real 8x8 DCT codec in YCbCr with the standard JPEG quantisation tables: global quantisation (ringing and blocking), plus clustered damaged blocks that jump, tear by rows, lose their AC coefficients (flat fill), repeat a row, swap channels or quantise heavily, and an RGB row shift. Blocks re-randomise at the chosen rate. Equivalente independente do efeito \"S_DigitalDamage\" do Boris FX Sapphire para o AUREA, escrito do zero. Sem vinculo com a Boris FX."
+    "en": "Broken digital video: eight independently switchable stages on clustered, blinking block masks - Freeze (blocks hold the previous output frame, oversaturated and badly quantised, with errors), Shift (rows slide), Brights Noise (noisy bands in highlights), Pixelate (with overdrive and hold), Block Noise (coloured noise blocks with soft edges and chroma), Invert and Flow (datamosh smear along drifting vectors). Each stage has threshold, blink frequency and an always-on share. Independent counterpart of the Boris FX Sapphire effect \"S_DigitalDamage\" for AUREA, written from scratch. Not affiliated with or endorsed by Boris FX.",
+    "pt-BR": "Broken digital video: eight independently switchable stages on clustered, blinking block masks - Freeze (blocks hold the previous output frame, oversaturated and badly quantised, with errors), Shift (rows slide), Brights Noise (noisy bands in highlights), Pixelate (with overdrive and hold), Block Noise (coloured noise blocks with soft edges and chroma), Invert and Flow (datamosh smear along drifting vectors). Each stage has threshold, blink frequency and an always-on share. Equivalente independente do efeito \"S_DigitalDamage\" do Boris FX Sapphire para o AUREA, escrito do zero. Sem vinculo com a Boris FX."
   },
   "category": "SX Stylize",
   "kind": "shader",
   "params": [
     {
-      "id": "amount",
+      "id": "intensity",
       "type": "float",
-      "label": "Amount",
+      "label": "Intensity",
+      "default": 1,
+      "min": 0,
+      "max": 4
+    },
+    {
+      "id": "timeInt",
+      "type": "float",
+      "label": "Time Intensity",
+      "default": 1,
+      "min": 0,
+      "max": 10
+    },
+    {
+      "id": "damageSize",
+      "type": "float",
+      "label": "Damage Size",
+      "default": 1,
+      "min": 0.001,
+      "max": 10
+    },
+    {
+      "id": "sizeRelX",
+      "type": "float",
+      "label": "Damage Size Rel X",
+      "default": 1,
+      "min": 0.001,
+      "max": 10
+    },
+    {
+      "id": "freezeOn",
+      "type": "bool",
+      "label": "Freeze",
+      "default": true
+    },
+    {
+      "id": "freezeSat",
+      "type": "float",
+      "label": "Freeze Saturation",
+      "default": 2.5,
+      "min": 0,
+      "max": 8,
+      "visible_if": {
+        "param": "freezeOn",
+        "equals": true
+      }
+    },
+    {
+      "id": "freezeQual",
+      "type": "float",
+      "label": "Freeze Quality",
+      "default": 0.1,
+      "min": 0,
+      "max": 1,
+      "visible_if": {
+        "param": "freezeOn",
+        "equals": true
+      }
+    },
+    {
+      "id": "freezeErr",
+      "type": "float",
+      "label": "Freeze Errs",
+      "default": 0.05,
+      "min": 0,
+      "max": 1,
+      "visible_if": {
+        "param": "freezeOn",
+        "equals": true
+      }
+    },
+    {
+      "id": "freezeThr",
+      "type": "float",
+      "label": "Freeze Threshold",
+      "default": 0.09,
+      "min": 0,
+      "max": 1,
+      "visible_if": {
+        "param": "freezeOn",
+        "equals": true
+      }
+    },
+    {
+      "id": "freezeBlink",
+      "type": "float",
+      "label": "Freeze Blink Freq",
+      "default": 15,
+      "min": 0.1,
+      "max": 60,
+      "visible_if": {
+        "param": "freezeOn",
+        "equals": true
+      }
+    },
+    {
+      "id": "freezeAlw",
+      "type": "float",
+      "label": "Freeze Always",
+      "default": 0.3,
+      "min": 0,
+      "max": 1,
+      "visible_if": {
+        "param": "freezeOn",
+        "equals": true
+      }
+    },
+    {
+      "id": "shiftOn",
+      "type": "bool",
+      "label": "Shift",
+      "default": true
+    },
+    {
+      "id": "shiftAmt",
+      "type": "float",
+      "label": "Shift Amount",
+      "default": 0.1,
+      "min": 0,
+      "max": 2,
+      "visible_if": {
+        "param": "shiftOn",
+        "equals": true
+      }
+    },
+    {
+      "id": "shiftThr",
+      "type": "float",
+      "label": "Shift Threshold",
+      "default": 0.3,
+      "min": 0,
+      "max": 1,
+      "visible_if": {
+        "param": "shiftOn",
+        "equals": true
+      }
+    },
+    {
+      "id": "shiftBlink",
+      "type": "float",
+      "label": "Shift Blink Freq",
+      "default": 10,
+      "min": 0.1,
+      "max": 60,
+      "visible_if": {
+        "param": "shiftOn",
+        "equals": true
+      }
+    },
+    {
+      "id": "shiftAlw",
+      "type": "float",
+      "label": "Shift Always",
+      "default": 0.3,
+      "min": 0,
+      "max": 1,
+      "visible_if": {
+        "param": "shiftOn",
+        "equals": true
+      }
+    },
+    {
+      "id": "brightsOn",
+      "type": "bool",
+      "label": "Brights Noise",
+      "default": true
+    },
+    {
+      "id": "brightsBand",
+      "type": "float",
+      "label": "Brights Band Threshold",
       "default": 0.4,
       "min": 0,
-      "max": 1
+      "max": 1,
+      "visible_if": {
+        "param": "brightsOn",
+        "equals": true
+      }
     },
     {
-      "id": "blockSize",
+      "id": "brightsFreq",
       "type": "float",
-      "label": "Block Size (px)",
-      "default": 16,
-      "min": 8,
-      "max": 128
+      "label": "Brights Band Freq",
+      "default": 6,
+      "min": 0.1,
+      "max": 100,
+      "visible_if": {
+        "param": "brightsOn",
+        "equals": true
+      }
     },
     {
-      "id": "displace",
+      "id": "brightsThr",
       "type": "float",
-      "label": "Displace (px)",
-      "default": 60,
+      "label": "Brights Threshold",
+      "default": 0.6,
       "min": 0,
-      "max": 1000
+      "max": 1,
+      "visible_if": {
+        "param": "brightsOn",
+        "equals": true
+      }
     },
     {
-      "id": "quantize",
+      "id": "brightsBlink",
       "type": "float",
-      "label": "Quantize",
-      "default": 0.45,
+      "label": "Brights Blink Freq",
+      "default": 10,
+      "min": 0.1,
+      "max": 60,
+      "visible_if": {
+        "param": "brightsOn",
+        "equals": true
+      }
+    },
+    {
+      "id": "brightsAlw",
+      "type": "float",
+      "label": "Brights Always",
+      "default": 0.23,
       "min": 0,
-      "max": 1
+      "max": 1,
+      "visible_if": {
+        "param": "brightsOn",
+        "equals": true
+      }
     },
     {
-      "id": "blockFill",
+      "id": "pixOn",
+      "type": "bool",
+      "label": "Pixelate",
+      "default": true
+    },
+    {
+      "id": "pixFreq",
       "type": "float",
-      "label": "Block Fill",
-      "default": 0.5,
+      "label": "Pixelate Frequency",
+      "default": 40,
+      "min": 1,
+      "max": 400,
+      "visible_if": {
+        "param": "pixOn",
+        "equals": true
+      }
+    },
+    {
+      "id": "pixHold",
+      "type": "float",
+      "label": "Pixelate Hold",
+      "default": 0.95,
       "min": 0,
-      "max": 1
+      "max": 1,
+      "visible_if": {
+        "param": "pixOn",
+        "equals": true
+      }
     },
     {
-      "id": "lineRepeat",
+      "id": "pixThr",
       "type": "float",
-      "label": "Line Repeat",
+      "label": "Pixelate Threshold",
+      "default": 0.1,
+      "min": 0,
+      "max": 1,
+      "visible_if": {
+        "param": "pixOn",
+        "equals": true
+      }
+    },
+    {
+      "id": "pixBlink",
+      "type": "float",
+      "label": "Pixelate Blink Freq",
+      "default": 10,
+      "min": 0.1,
+      "max": 60,
+      "visible_if": {
+        "param": "pixOn",
+        "equals": true
+      }
+    },
+    {
+      "id": "pixAlw",
+      "type": "float",
+      "label": "Pixelate Always",
+      "default": 0.15,
+      "min": 0,
+      "max": 1,
+      "visible_if": {
+        "param": "pixOn",
+        "equals": true
+      }
+    },
+    {
+      "id": "pixOver",
+      "type": "float",
+      "label": "Pixelate Overdrive",
+      "default": 1.6,
+      "min": 0,
+      "max": 8,
+      "visible_if": {
+        "param": "pixOn",
+        "equals": true
+      }
+    },
+    {
+      "id": "blockOn",
+      "type": "bool",
+      "label": "Block Noise",
+      "default": true
+    },
+    {
+      "id": "blockInt",
+      "type": "float",
+      "label": "Blocks Intensity",
+      "default": 1,
+      "min": 0,
+      "max": 4,
+      "visible_if": {
+        "param": "blockOn",
+        "equals": true
+      }
+    },
+    {
+      "id": "blockThr",
+      "type": "float",
+      "label": "Blocks Threshold",
       "default": 0.4,
       "min": 0,
-      "max": 1
+      "max": 1,
+      "visible_if": {
+        "param": "blockOn",
+        "equals": true
+      }
     },
     {
-      "id": "channelShift",
+      "id": "blockBlink",
       "type": "float",
-      "label": "Channel Shift (px)",
+      "label": "Blocks Blink Freq",
+      "default": 10,
+      "min": 0.1,
+      "max": 60,
+      "visible_if": {
+        "param": "blockOn",
+        "equals": true
+      }
+    },
+    {
+      "id": "blockAlw",
+      "type": "float",
+      "label": "Blocks Always",
+      "default": 0.15,
+      "min": 0,
+      "max": 1,
+      "visible_if": {
+        "param": "blockOn",
+        "equals": true
+      }
+    },
+    {
+      "id": "blockSoft",
+      "type": "float",
+      "label": "Blocks Softness",
+      "default": 0.2,
+      "min": 0,
+      "max": 2,
+      "visible_if": {
+        "param": "blockOn",
+        "equals": true
+      }
+    },
+    {
+      "id": "blockChroma",
+      "type": "float",
+      "label": "Blocks Chroma",
+      "default": 0.95,
+      "min": 0,
+      "max": 1,
+      "visible_if": {
+        "param": "blockOn",
+        "equals": true
+      }
+    },
+    {
+      "id": "blockAlpha",
+      "type": "float",
+      "label": "Blocks Affect Alpha",
+      "default": 0,
+      "min": 0,
+      "max": 1,
+      "visible_if": {
+        "param": "blockOn",
+        "equals": true
+      }
+    },
+    {
+      "id": "invOn",
+      "type": "bool",
+      "label": "Invert",
+      "default": true
+    },
+    {
+      "id": "invDark",
+      "type": "float",
+      "label": "Invert Darken",
+      "default": 0.4,
+      "min": 0,
+      "max": 1,
+      "visible_if": {
+        "param": "invOn",
+        "equals": true
+      }
+    },
+    {
+      "id": "invThr",
+      "type": "float",
+      "label": "Invert Threshold",
+      "default": 0.35,
+      "min": 0,
+      "max": 1,
+      "visible_if": {
+        "param": "invOn",
+        "equals": true
+      }
+    },
+    {
+      "id": "invBlink",
+      "type": "float",
+      "label": "Invert Blink Freq",
+      "default": 10,
+      "min": 0.1,
+      "max": 60,
+      "visible_if": {
+        "param": "invOn",
+        "equals": true
+      }
+    },
+    {
+      "id": "invAlw",
+      "type": "float",
+      "label": "Invert Always",
+      "default": 0.21,
+      "min": 0,
+      "max": 1,
+      "visible_if": {
+        "param": "invOn",
+        "equals": true
+      }
+    },
+    {
+      "id": "invFreq",
+      "type": "float",
+      "label": "Invert Pattern Freq",
+      "default": 2,
+      "min": 0.1,
+      "max": 50,
+      "visible_if": {
+        "param": "invOn",
+        "equals": true
+      }
+    },
+    {
+      "id": "flowOn",
+      "type": "bool",
+      "label": "Flow",
+      "default": true
+    },
+    {
+      "id": "flowFreq",
+      "type": "float",
+      "label": "Flow Block Freq",
       "default": 4,
+      "min": 0.1,
+      "max": 100,
+      "visible_if": {
+        "param": "flowOn",
+        "equals": true
+      }
+    },
+    {
+      "id": "flowAmt",
+      "type": "float",
+      "label": "Flow Damage Amount",
+      "default": 1,
+      "min": 0,
+      "max": 10,
+      "visible_if": {
+        "param": "flowOn",
+        "equals": true
+      }
+    },
+    {
+      "id": "flowThr",
+      "type": "float",
+      "label": "Flow Threshold",
+      "default": 0.6,
+      "min": 0,
+      "max": 1,
+      "visible_if": {
+        "param": "flowOn",
+        "equals": true
+      }
+    },
+    {
+      "id": "flowBlink",
+      "type": "float",
+      "label": "Flow Blink Freq",
+      "default": 8,
+      "min": 0.1,
+      "max": 60,
+      "visible_if": {
+        "param": "flowOn",
+        "equals": true
+      }
+    },
+    {
+      "id": "flowAlw",
+      "type": "float",
+      "label": "Flow Always",
+      "default": 0.2,
+      "min": 0,
+      "max": 1,
+      "visible_if": {
+        "param": "flowOn",
+        "equals": true
+      }
+    },
+    {
+      "id": "flowSpeed",
+      "type": "float",
+      "label": "Flow Speed",
+      "default": 1,
+      "min": 0,
+      "max": 10,
+      "visible_if": {
+        "param": "flowOn",
+        "equals": true
+      }
+    },
+    {
+      "id": "seed",
+      "type": "float",
+      "label": "Seed",
+      "default": 1.23,
       "min": 0,
       "max": 100
     },
     {
-      "id": "rate",
-      "type": "float",
-      "label": "Rate (changes/s)",
-      "default": 8,
-      "min": 0,
-      "max": 60
+      "id": "opacityMode",
+      "type": "enum",
+      "label": "Opacity",
+      "options": [
+        "All Opaque",
+        "Normal",
+        "As Premult"
+      ],
+      "default": 1
     },
     {
-      "id": "randomSeed",
+      "id": "maskLayer",
+      "type": "layerImage",
+      "label": "Mask"
+    },
+    {
+      "id": "maskUse",
+      "type": "enum",
+      "label": "Mask Use",
+      "options": [
+        "Luma",
+        "Alpha"
+      ],
+      "default": 0
+    },
+    {
+      "id": "maskBlur",
       "type": "float",
-      "label": "Seed",
-      "default": 0,
+      "label": "Blur Mask",
+      "default": 0.05,
       "min": 0,
-      "max": 1000
+      "max": 2
+    },
+    {
+      "id": "maskInvert",
+      "type": "bool",
+      "label": "Invert Mask",
+      "default": false
+    }
+  ],
+  "uses": [
+    "history"
+  ],
+  "presets": [
+    {
+      "id": "codec-crash",
+      "name": "Codec Crash",
+      "set": {
+        "intensity": 1.8,
+        "freezeAlw": 0.6,
+        "flowAlw": 0.5
+      }
+    },
+    {
+      "id": "light",
+      "name": "Light Glitch",
+      "set": {
+        "intensity": 0.5
+      }
+    },
+    {
+      "id": "mosh",
+      "name": "Datamosh",
+      "set": {
+        "flowAlw": 0.9,
+        "flowAmt": 3,
+        "freezeOn": false,
+        "blockOn": false
+      }
+    },
+    {
+      "id": "pixel-storm",
+      "name": "Pixel Storm",
+      "set": {
+        "pixAlw": 0.8,
+        "pixFreq": 24,
+        "shiftAlw": 0.6
+      }
     }
   ],
   "passes": [
     {
-      "shader": "pass1.frag",
-      "target": "ddc"
-    },
-    {
-      "shader": "pass2.frag",
-      "target": "ddr",
-      "inputs": {
-        "ddc": "ddc"
-      }
-    },
-    {
-      "shader": "pass3.frag",
-      "inputs": {
-        "ddr": "ddr"
-      }
+      "shader": "main.frag"
     }
-  ],
-  "margin": 64
+  ]
 }

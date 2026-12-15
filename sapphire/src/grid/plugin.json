@@ -1,161 +1,251 @@
 {
-  "aureaPlugin": 3,
+  "aureaPlugin": 3.1,
   "id": "community.sxfx.grid",
-  "version": "2.0.0",
+  "version": "3.0.0",
   "author": "aurea-plugins (independent implementation)",
   "name": {
     "en": "SX Grid",
     "pt-BR": "SX Grid"
   },
   "description": {
-    "en": "Grid lines as exact box-filtered pulse trains: crisp at one pixel, never aliasing or flickering when thin, distant or moving (lines fade to their true average under perspective). Cell width and aspect, rotation, centre, perspective tilt, softness, glow and background. Independent counterpart of the Boris FX Sapphire effect \"S_Grid\" for AUREA, written from scratch. Not affiliated with or endorsed by Boris FX.",
-    "pt-BR": "Grid lines as exact box-filtered pulse trains: crisp at one pixel, never aliasing or flickering when thin, distant or moving (lines fade to their true average under perspective). Cell width and aspect, rotation, centre, perspective tilt, softness, glow and background. Equivalente independente do efeito \"S_Grid\" do Boris FX Sapphire para o AUREA, escrito do zero. Sem vinculo com a Boris FX."
+    "en": "Grid of boxes on a plane in 3D: latitude, swing and roll, camera distance and lens width, with lines drawn as exactly box-filtered pulse trains (clean at any size and toward the horizon), separate H / V widths, thicker major border and centre lines, colour, brightness, grid opacity and Over / Exclusion / Grid Only combine. Independent counterpart of the Boris FX Sapphire effect \"S_Grid\" for AUREA, written from scratch. Not affiliated with or endorsed by Boris FX.",
+    "pt-BR": "Grid of boxes on a plane in 3D: latitude, swing and roll, camera distance and lens width, with lines drawn as exactly box-filtered pulse trains (clean at any size and toward the horizon), separate H / V widths, thicker major border and centre lines, colour, brightness, grid opacity and Over / Exclusion / Grid Only combine. Equivalente independente do efeito \"S_Grid\" do Boris FX Sapphire para o AUREA, escrito do zero. Sem vinculo com a Boris FX."
   },
   "category": "SX Render",
   "kind": "shader",
   "params": [
     {
-      "id": "cellWidth",
-      "type": "float",
-      "label": "Cell Width (px)",
-      "default": 80,
-      "min": 2,
-      "max": 2000
-    },
-    {
-      "id": "cellAspect",
-      "type": "float",
-      "label": "Cell Aspect",
-      "default": 1,
-      "min": 0.05,
-      "max": 20
-    },
-    {
-      "id": "center",
+      "id": "boxes",
       "type": "point",
-      "label": "Center",
+      "label": "Boxes",
       "default": [
-        0.5,
-        0.5
+        24,
+        16
       ]
     },
     {
-      "id": "rotate",
-      "type": "angle",
-      "label": "Rotate",
-      "default": 0,
-      "min": -360,
-      "max": 360
+      "id": "gridSize",
+      "type": "float",
+      "label": "Grid Size",
+      "default": 1,
+      "min": 0,
+      "max": 10
     },
     {
-      "id": "tilt",
+      "id": "sizeX",
       "type": "float",
-      "label": "Perspective Tilt",
-      "default": 0,
-      "min": -4,
-      "max": 4
+      "label": "Grid Size X",
+      "default": 1,
+      "min": 0,
+      "max": 10
+    },
+    {
+      "id": "sizeY",
+      "type": "float",
+      "label": "Grid Size Y",
+      "default": 0.75,
+      "min": 0,
+      "max": 10
+    },
+    {
+      "id": "shift",
+      "type": "point",
+      "label": "Shift",
+      "default": [
+        0,
+        0
+      ]
     },
     {
       "id": "lineWidth",
       "type": "float",
-      "label": "Line Width (px)",
-      "default": 2,
+      "label": "Line Width",
+      "default": 1.16,
       "min": 0,
-      "max": 100
+      "max": 40
     },
     {
-      "id": "lineSoft",
+      "id": "hLineW",
       "type": "float",
-      "label": "Line Softness (px)",
-      "default": 0.5,
+      "label": "H Line Rel Width",
+      "default": 1,
       "min": 0,
-      "max": 50
+      "max": 10
     },
     {
-      "id": "glowWidth",
+      "id": "vLineW",
       "type": "float",
-      "label": "Glow Width (px)",
-      "default": 8,
-      "min": 0.1,
-      "max": 200
+      "label": "V Line Rel Width",
+      "default": 1,
+      "min": 0,
+      "max": 10
     },
     {
-      "id": "glowAmount",
+      "id": "majorW",
       "type": "float",
-      "label": "Glow",
-      "default": 0.35,
+      "label": "Major Line Width",
+      "default": 2.5,
+      "min": 1,
+      "max": 20
+    },
+    {
+      "id": "brightness",
+      "type": "float",
+      "label": "Brightness",
+      "default": 1,
+      "min": 0,
+      "max": 10
+    },
+    {
+      "id": "color",
+      "type": "color",
+      "label": "Color",
+      "default": "#FFFFFF"
+    },
+    {
+      "id": "gridOpacity",
+      "type": "float",
+      "label": "Grid Opacity",
+      "default": 1,
+      "min": 0,
+      "max": 1
+    },
+    {
+      "id": "latitude",
+      "type": "float",
+      "label": "Latitude",
+      "default": 0,
+      "min": -89,
+      "max": 89
+    },
+    {
+      "id": "swing",
+      "type": "float",
+      "label": "Swing",
+      "default": 0,
+      "min": -3600,
+      "max": 3600
+    },
+    {
+      "id": "roll",
+      "type": "float",
+      "label": "Roll",
+      "default": 0,
+      "min": -3600,
+      "max": 3600
+    },
+    {
+      "id": "zDist",
+      "type": "float",
+      "label": "Z Dist",
+      "default": 1,
+      "min": 0.01,
+      "max": 20
+    },
+    {
+      "id": "teleLens",
+      "type": "float",
+      "label": "Tele Lens Width",
+      "default": 1,
+      "min": 0.2,
+      "max": 3
+    },
+    {
+      "id": "bgBright",
+      "type": "float",
+      "label": "Bg Brightness",
+      "default": 1,
       "min": 0,
       "max": 4
-    },
-    {
-      "id": "lineColor",
-      "type": "color",
-      "label": "Line Color",
-      "default": "#7FE0FF"
-    },
-    {
-      "id": "bgColor",
-      "type": "color",
-      "label": "Background",
-      "default": "#05080F"
-    },
-    {
-      "id": "bgOpacity",
-      "type": "float",
-      "label": "Background Opacity",
-      "default": 0,
-      "min": 0,
-      "max": 1
-    },
-    {
-      "id": "showVertical",
-      "type": "float",
-      "label": "Vertical Lines",
-      "default": 1,
-      "min": 0,
-      "max": 1
-    },
-    {
-      "id": "showHorizontal",
-      "type": "float",
-      "label": "Horizontal Lines",
-      "default": 1,
-      "min": 0,
-      "max": 1
     },
     {
       "id": "combine",
       "type": "enum",
       "label": "Combine",
       "options": [
-        "Replace",
         "Over",
-        "Add",
-        "Screen",
-        "Multiply"
+        "Exclusion",
+        "Grid Only"
+      ],
+      "default": 0
+    },
+    {
+      "id": "opacityMode",
+      "type": "enum",
+      "label": "Opacity",
+      "options": [
+        "All Opaque",
+        "Normal",
+        "As Premult"
       ],
       "default": 1
     },
     {
-      "id": "mixAmount",
+      "id": "maskLayer",
+      "type": "layerImage",
+      "label": "Mask"
+    },
+    {
+      "id": "maskUse",
+      "type": "enum",
+      "label": "Mask Use",
+      "options": [
+        "Luma",
+        "Alpha"
+      ],
+      "default": 0
+    },
+    {
+      "id": "maskBlur",
       "type": "float",
-      "label": "Mix",
-      "default": 1,
+      "label": "Blur Mask",
+      "default": 0.05,
       "min": 0,
-      "max": 1
+      "max": 2
+    },
+    {
+      "id": "maskInvert",
+      "type": "bool",
+      "label": "Invert Mask",
+      "default": false
+    }
+  ],
+  "presets": [
+    {
+      "id": "floor",
+      "name": "Retro Floor",
+      "set": {
+        "latitude": 70,
+        "color": "#FF3FD0",
+        "brightness": 2,
+        "combine": 2
+      }
+    },
+    {
+      "id": "blueprint",
+      "name": "Blueprint",
+      "set": {
+        "boxes": [
+          48,
+          27
+        ],
+        "color": "#9CC8FF",
+        "gridOpacity": 0.5
+      }
+    },
+    {
+      "id": "tilt",
+      "name": "Tilted Plane",
+      "set": {
+        "latitude": 35,
+        "swing": 25,
+        "roll": 8
+      }
     }
   ],
   "passes": [
     {
       "shader": "main.frag"
     }
-  ],
-  "textures": {
-    "bnTex": {
-      "file": "textures/bluenoise_128.png",
-      "colorSpace": "data",
-      "filter": "nearest",
-      "wrap": "repeat"
-    }
-  }
+  ]
 }

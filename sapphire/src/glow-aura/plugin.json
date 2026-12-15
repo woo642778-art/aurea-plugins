@@ -1,124 +1,300 @@
 {
-  "aureaPlugin": 3,
+  "aureaPlugin": 3.1,
   "id": "community.sxfx.glow-aura",
-  "version": "2.0.0",
+  "version": "3.0.0",
   "author": "aurea-plugins (independent implementation)",
   "name": {
     "en": "SX Glow Aura",
     "pt-BR": "SX Glow Aura"
   },
   "description": {
-    "en": "Wispy aura flowing out of the layer: two pyramid glows sampled through an animated fractal flow field, broken into strands by a second noise, optionally hidden inside the layer. Independent counterpart of the Boris FX Sapphire effect \"S_GlowAura\" for AUREA, written from scratch. Not affiliated with or endorsed by Boris FX.",
-    "pt-BR": "Wispy aura flowing out of the layer: two pyramid glows sampled through an animated fractal flow field, broken into strands by a second noise, optionally hidden inside the layer. Equivalente independente do efeito \"S_GlowAura\" do Boris FX Sapphire para o AUREA, escrito do zero. Sem vinculo com a Boris FX."
+    "en": "Glow whose colour oscillates outward in interference bands: the distance from the glowing shapes is recovered from the bloom itself, and each channel gets its own frequency and phase, so the aura shimmers through the spectrum as Phase Speed runs; Twist bends the bands around the shape. Independent counterpart of the Boris FX Sapphire effect \"S_GlowAura\" for AUREA, written from scratch. Not affiliated with or endorsed by Boris FX.",
+    "pt-BR": "Glow whose colour oscillates outward in interference bands: the distance from the glowing shapes is recovered from the bloom itself, and each channel gets its own frequency and phase, so the aura shimmers through the spectrum as Phase Speed runs; Twist bends the bands around the shape. Equivalente independente do efeito \"S_GlowAura\" do Boris FX Sapphire para o AUREA, escrito do zero. Sem vinculo com a Boris FX."
   },
   "category": "SX Lighting",
   "kind": "shader",
   "params": [
     {
+      "id": "bgLayer",
+      "type": "layerImage",
+      "label": "Background"
+    },
+    {
+      "id": "matteLayer",
+      "type": "layerImage",
+      "label": "Matte"
+    },
+    {
       "id": "brightness",
       "type": "float",
       "label": "Brightness",
-      "default": 1.3,
+      "default": 0.8,
       "min": 0,
-      "max": 10
-    },
-    {
-      "id": "width",
-      "type": "float",
-      "label": "Width",
-      "default": 30,
-      "min": 1,
-      "max": 1000
-    },
-    {
-      "id": "threshold",
-      "type": "float",
-      "label": "Threshold",
-      "default": 0.7,
-      "min": 0,
-      "max": 1
-    },
-    {
-      "id": "lumaWeight",
-      "type": "float",
-      "label": "Luma Weight",
-      "default": 1.0,
-      "min": 0,
-      "max": 1
-    },
-    {
-      "id": "falloff",
-      "type": "float",
-      "label": "Long Falloff",
-      "default": 0.5,
-      "min": 0,
-      "max": 1
-    },
-    {
-      "id": "srcColor",
-      "type": "float",
-      "label": "Source Color",
-      "default": 0.3,
-      "min": 0,
-      "max": 1
+      "max": 20
     },
     {
       "id": "glowColor",
       "type": "color",
       "label": "Color",
-      "default": "#8FD0FF"
+      "default": "#FFFFFF"
     },
     {
-      "id": "wisps",
+      "id": "outerBright",
       "type": "float",
-      "label": "Wisp Distance",
-      "default": 30,
-      "min": 0,
-      "max": 400
-    },
-    {
-      "id": "noiseScale",
-      "type": "float",
-      "label": "Noise Scale",
-      "default": 70,
-      "min": 1,
-      "max": 1000
-    },
-    {
-      "id": "noiseSpeed",
-      "type": "float",
-      "label": "Noise Speed",
-      "default": 0.6,
+      "label": "Outer Brightness",
+      "default": 1,
       "min": 0,
       "max": 10
     },
     {
-      "id": "noiseAmount",
+      "id": "glowSat",
       "type": "float",
-      "label": "Strands",
-      "default": 0.6,
-      "min": 0,
-      "max": 1
+      "label": "Glow Saturation",
+      "default": 1,
+      "min": -2,
+      "max": 8
     },
     {
-      "id": "insideAmount",
+      "id": "threshold",
       "type": "float",
-      "label": "Hide Inside",
-      "default": 0.8,
+      "label": "Threshold",
+      "default": 0,
       "min": 0,
-      "max": 1
+      "max": 4
+    },
+    {
+      "id": "thrAdd",
+      "type": "color",
+      "label": "Threshold Add Color",
+      "default": "#000000"
+    },
+    {
+      "id": "glowWidth",
+      "type": "float",
+      "label": "Glow Width",
+      "default": 0.4,
+      "min": 0,
+      "max": 10
+    },
+    {
+      "id": "subpixel",
+      "type": "bool",
+      "label": "Subpixel",
+      "default": true
+    },
+    {
+      "id": "frequency",
+      "type": "float",
+      "label": "Frequency",
+      "default": 8,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "freqRed",
+      "type": "float",
+      "label": "Frequency Red",
+      "default": 1,
+      "min": 0,
+      "max": 10
+    },
+    {
+      "id": "freqGreen",
+      "type": "float",
+      "label": "Frequency Green",
+      "default": 1,
+      "min": 0,
+      "max": 10
+    },
+    {
+      "id": "freqBlue",
+      "type": "float",
+      "label": "Frequency Blue",
+      "default": 1,
+      "min": 0,
+      "max": 10
+    },
+    {
+      "id": "phase",
+      "type": "angle",
+      "label": "Phase",
+      "default": 0,
+      "min": -3600,
+      "max": 3600
+    },
+    {
+      "id": "phaseSpeed",
+      "type": "float",
+      "label": "Phase Speed",
+      "default": 1,
+      "min": -20,
+      "max": 20
+    },
+    {
+      "id": "phaseRed",
+      "type": "float",
+      "label": "Phase Red",
+      "default": 0.2,
+      "min": -4,
+      "max": 4
+    },
+    {
+      "id": "phaseGreen",
+      "type": "float",
+      "label": "Phase Green",
+      "default": 0.1,
+      "min": -4,
+      "max": 4
+    },
+    {
+      "id": "phaseBlue",
+      "type": "float",
+      "label": "Phase Blue",
+      "default": 0,
+      "min": -4,
+      "max": 4
+    },
+    {
+      "id": "twist",
+      "type": "float",
+      "label": "Twist",
+      "default": 1,
+      "min": -20,
+      "max": 20
+    },
+    {
+      "id": "show",
+      "type": "enum",
+      "label": "Show",
+      "options": [
+        "Result",
+        "Threshold"
+      ],
+      "default": 0
     },
     {
       "id": "combine",
       "type": "enum",
       "label": "Combine",
       "options": [
+        "Mult",
         "Add",
         "Screen",
-        "Lighten",
-        "Effect Only"
+        "Difference",
+        "Overlay"
       ],
-      "default": 0
+      "default": 2
+    },
+    {
+      "id": "affectAlpha",
+      "type": "float",
+      "label": "Affect Alpha",
+      "default": 1,
+      "min": 0,
+      "max": 4
+    },
+    {
+      "id": "fromAlpha",
+      "type": "float",
+      "label": "Glow From Alpha",
+      "default": 0,
+      "min": 0,
+      "max": 1
+    },
+    {
+      "id": "underSource",
+      "type": "float",
+      "label": "Glow Under Source",
+      "default": 0,
+      "min": 0,
+      "max": 1
+    },
+    {
+      "id": "lightBg",
+      "type": "float",
+      "label": "Light Background",
+      "default": 0,
+      "min": 0,
+      "max": 1
+    },
+    {
+      "id": "srcOpacity",
+      "type": "float",
+      "label": "Source Opacity",
+      "default": 1,
+      "min": 0,
+      "max": 1
+    },
+    {
+      "id": "bgBright",
+      "type": "float",
+      "label": "Bg Brightness",
+      "default": 1,
+      "min": 0,
+      "max": 4
+    },
+    {
+      "id": "invertMatte",
+      "type": "bool",
+      "label": "Invert Matte",
+      "default": false
+    },
+    {
+      "id": "expandBorders",
+      "type": "bool",
+      "label": "Expand Borders",
+      "default": false
+    },
+    {
+      "id": "opacityMode",
+      "type": "enum",
+      "label": "Opacity",
+      "options": [
+        "All Opaque",
+        "Normal",
+        "As Premult"
+      ],
+      "default": 1
+    }
+  ],
+  "presets": [
+    {
+      "id": "spectral",
+      "name": "Spectral Aura",
+      "set": {
+        "frequency": 12,
+        "glowSat": 2.5
+      }
+    },
+    {
+      "id": "slow-pulse",
+      "name": "Slow Pulse",
+      "set": {
+        "frequency": 4,
+        "phaseSpeed": 0.3,
+        "outerBright": 2
+      }
+    },
+    {
+      "id": "electric",
+      "name": "Electric Halo",
+      "set": {
+        "glowColor": "#7FC8FF",
+        "frequency": 20,
+        "twist": 4,
+        "brightness": 1.4
+      }
+    },
+    {
+      "id": "warm-fire",
+      "name": "Fire Aura",
+      "set": {
+        "phaseRed": 0,
+        "phaseGreen": 0.15,
+        "phaseBlue": 0.4,
+        "glowColor": "#FFB060",
+        "frequency": 10
+      }
     }
   ],
   "passes": [
@@ -270,5 +446,5 @@
       }
     }
   ],
-  "margin": 400
+  "margin": 480
 }

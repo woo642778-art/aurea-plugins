@@ -1,107 +1,217 @@
 {
-  "aureaPlugin": 3,
+  "aureaPlugin": 3.1,
   "id": "community.sxfx.caustics",
-  "version": "2.0.0",
+  "version": "3.0.0",
   "author": "aurea-plugins (independent implementation)",
   "name": {
     "en": "SX Caustics",
     "pt-BR": "SX Caustics"
   },
   "description": {
-    "en": "Underwater caustics computed physically: an animated multi-octave water surface refracts parallel light, and the light density on the floor is 1 / det of the refraction Jacobian (from the surface Hessian), giving true caustic networks with bright cusps; depth controls focusing, dispersion splits the colours, sharpness the line width. Independent counterpart of the Boris FX Sapphire effect \"S_Caustics\" for AUREA, written from scratch. Not affiliated with or endorsed by Boris FX.",
-    "pt-BR": "Underwater caustics computed physically: an animated multi-octave water surface refracts parallel light, and the light density on the floor is 1 / det of the refraction Jacobian (from the surface Hessian), giving true caustic networks with bright cusps; depth controls focusing, dispersion splits the colours, sharpness the line width. Equivalente independente do efeito \"S_Caustics\" do Boris FX Sapphire para o AUREA, escrito do zero. Sem vinculo com a Boris FX."
+    "en": "Water caustics from first principles: light refracted by a moving surface (multi-octave noise with fractional complexity, or a Bump input) is concentrated where the refraction map folds, so the brightness is 1 / |det| of its Jacobian; ray focus, ray blur, frequency, shift, speed, seed, Color0 to Color1 with brightness and offset, combine with the source. Independent counterpart of the Boris FX Sapphire effect \"S_Caustics\" for AUREA, written from scratch. Not affiliated with or endorsed by Boris FX.",
+    "pt-BR": "Water caustics from first principles: light refracted by a moving surface (multi-octave noise with fractional complexity, or a Bump input) is concentrated where the refraction map folds, so the brightness is 1 / |det| of its Jacobian; ray focus, ray blur, frequency, shift, speed, seed, Color0 to Color1 with brightness and offset, combine with the source. Equivalente independente do efeito \"S_Caustics\" do Boris FX Sapphire para o AUREA, escrito do zero. Sem vinculo com a Boris FX."
   },
   "category": "SX Render",
   "kind": "shader",
   "params": [
     {
-      "id": "scale",
+      "id": "bumpLayer",
+      "type": "layerImage",
+      "label": "Bump"
+    },
+    {
+      "id": "rayFocus",
       "type": "float",
-      "label": "Scale (px)",
-      "default": 220,
-      "min": 4,
-      "max": 4000
+      "label": "Ray Focus",
+      "default": 15,
+      "min": 0,
+      "max": 50
+    },
+    {
+      "id": "rayBlur",
+      "type": "float",
+      "label": "Ray Blur",
+      "default": 0.02,
+      "min": 0,
+      "max": 0.2
+    },
+    {
+      "id": "frequency",
+      "type": "float",
+      "label": "Frequency",
+      "default": 3,
+      "min": 0.1,
+      "max": 20
+    },
+    {
+      "id": "complexity",
+      "type": "float",
+      "label": "Complexity",
+      "default": 2.5,
+      "min": 0,
+      "max": 5
+    },
+    {
+      "id": "shift",
+      "type": "point",
+      "label": "Shift",
+      "default": [
+        0,
+        0
+      ]
     },
     {
       "id": "speed",
       "type": "float",
       "label": "Speed",
+      "default": 1,
+      "min": 0,
+      "max": 10
+    },
+    {
+      "id": "seed",
+      "type": "float",
+      "label": "Seed",
+      "default": 0.123,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "blurBump",
+      "type": "float",
+      "label": "Blur Bump Image",
+      "default": 0,
+      "min": 0,
+      "max": 1
+    },
+    {
+      "id": "brightness1",
+      "type": "float",
+      "label": "Brightness1",
       "default": 0.5,
       "min": 0,
       "max": 10
     },
     {
-      "id": "depth",
-      "type": "float",
-      "label": "Depth / Focus",
-      "default": 1.0,
-      "min": 0,
-      "max": 4
+      "id": "color1",
+      "type": "color",
+      "label": "Color1",
+      "default": "#FFFFFF"
     },
     {
-      "id": "sharpness",
-      "type": "float",
-      "label": "Sharpness",
-      "default": 1.6,
-      "min": 0.05,
-      "max": 4
+      "id": "color0",
+      "type": "color",
+      "label": "Color0",
+      "default": "#000DFF"
     },
     {
-      "id": "dispersion",
+      "id": "offset0",
       "type": "float",
-      "label": "Dispersion",
-      "default": 0.6,
-      "min": 0,
-      "max": 4
+      "label": "Offset0",
+      "default": 0,
+      "min": -4,
+      "max": 1
     },
     {
-      "id": "brightness",
+      "id": "bgBright",
       "type": "float",
-      "label": "Brightness",
+      "label": "Bg Brightness",
       "default": 1,
       "min": 0,
-      "max": 10
-    },
-    {
-      "id": "waterColor",
-      "type": "color",
-      "label": "Water Color",
-      "default": "#06365A"
-    },
-    {
-      "id": "lightColor",
-      "type": "color",
-      "label": "Light Color",
-      "default": "#BFF6FF"
-    },
-    {
-      "id": "randomSeed",
-      "type": "float",
-      "label": "Seed",
-      "default": 0,
-      "min": 0,
-      "max": 1000
+      "max": 4
     },
     {
       "id": "combine",
       "type": "enum",
-      "label": "Combine",
+      "label": "Bg Combine",
       "options": [
-        "Replace",
-        "Over",
+        "Caustic Only",
+        "Mult",
         "Add",
         "Screen",
-        "Multiply"
+        "Difference",
+        "Overlay"
+      ],
+      "default": 3
+    },
+    {
+      "id": "inOpacity",
+      "type": "enum",
+      "label": "Input Opacity",
+      "options": [
+        "All Opaque",
+        "Normal",
+        "As Premult"
+      ],
+      "default": 1
+    },
+    {
+      "id": "outOpacity",
+      "type": "enum",
+      "label": "Output Opacity",
+      "options": [
+        "All Opaque",
+        "Copy From Input"
+      ],
+      "default": 1
+    },
+    {
+      "id": "maskLayer",
+      "type": "layerImage",
+      "label": "Mask"
+    },
+    {
+      "id": "maskUse",
+      "type": "enum",
+      "label": "Mask Use",
+      "options": [
+        "Luma",
+        "Alpha"
       ],
       "default": 0
     },
     {
-      "id": "mixAmount",
+      "id": "maskBlur",
       "type": "float",
-      "label": "Mix",
-      "default": 1,
+      "label": "Blur Mask",
+      "default": 0.05,
       "min": 0,
-      "max": 1
+      "max": 2
+    },
+    {
+      "id": "maskInvert",
+      "type": "bool",
+      "label": "Invert Mask",
+      "default": false
+    }
+  ],
+  "presets": [
+    {
+      "id": "pool",
+      "name": "Pool Floor",
+      "set": {
+        "combine": 0,
+        "color0": "#0A5C7A",
+        "color1": "#E8FFFF",
+        "brightness1": 0.8
+      }
+    },
+    {
+      "id": "sharp",
+      "name": "Sharp Lines",
+      "set": {
+        "rayFocus": 30,
+        "rayBlur": 0.005
+      }
+    },
+    {
+      "id": "gold",
+      "name": "Gold Light",
+      "set": {
+        "color1": "#FFD27A",
+        "color0": "#2A1500",
+        "combine": 2
+      }
     }
   ],
   "passes": [

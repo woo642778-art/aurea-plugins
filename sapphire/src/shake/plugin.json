@@ -1,112 +1,463 @@
 {
-  "aureaPlugin": 3,
+  "aureaPlugin": 3.1,
   "id": "community.sxfx.shake",
-  "version": "2.0.0",
+  "version": "3.0.0",
   "author": "aurea-plugins (independent implementation)",
   "name": {
     "en": "SX Shake",
     "pt-BR": "SX Shake"
   },
   "description": {
-    "en": "Camera shake from smooth fractal noise: position (separate X/Y amounts), rotation and zoom, with octaves and roughness for hand-held to violent motion, zoom compensation, mirrored edge fill, and true motion blur that integrates 16 sub-frame transforms across the shutter. Independent counterpart of the Boris FX Sapphire effect \"S_Shake\" for AUREA, written from scratch. Not affiliated with or endorsed by Boris FX.",
-    "pt-BR": "Camera shake from smooth fractal noise: position (separate X/Y amounts), rotation and zoom, with octaves and roughness for hand-held to violent motion, zoom compensation, mirrored edge fill, and true motion blur that integrates 16 sub-frame transforms across the shutter. Equivalente independente do efeito \"S_Shake\" do Boris FX Sapphire para o AUREA, escrito do zero. Sem vinculo com a Boris FX."
+    "en": "Camera shake with Normal (smooth noise), Twitchy (bursts between still spells) and Jumpy (held random jumps) styles; random and wave components for X, Y, Z (zoom) and Tilt with their own frequencies and phases, drift, centre bias, Z distance, per-channel amplitude, phase and randomness for colour separation, sub-frame motion blur, wrap modes and pre- or post-effect Mask. Independent counterpart of the Boris FX Sapphire effect \"S_Shake\" for AUREA, written from scratch. Not affiliated with or endorsed by Boris FX.",
+    "pt-BR": "Camera shake with Normal (smooth noise), Twitchy (bursts between still spells) and Jumpy (held random jumps) styles; random and wave components for X, Y, Z (zoom) and Tilt with their own frequencies and phases, drift, centre bias, Z distance, per-channel amplitude, phase and randomness for colour separation, sub-frame motion blur, wrap modes and pre- or post-effect Mask. Equivalente independente do efeito \"S_Shake\" do Boris FX Sapphire para o AUREA, escrito do zero. Sem vinculo com a Boris FX."
   },
   "category": "SX Distort",
   "kind": "shader",
   "params": [
     {
+      "id": "style",
+      "type": "enum",
+      "label": "Style",
+      "options": [
+        "Normal",
+        "Twitchy",
+        "Jumpy"
+      ],
+      "default": 0
+    },
+    {
+      "id": "applyMask",
+      "type": "enum",
+      "label": "Apply Mask",
+      "options": [
+        "Post-effect",
+        "Pre-effect"
+      ],
+      "default": 0
+    },
+    {
       "id": "amplitude",
       "type": "float",
-      "label": "Amplitude (px)",
-      "default": 15,
-      "min": 0,
-      "max": 1000
-    },
-    {
-      "id": "amplitudeX",
-      "type": "float",
-      "label": "Amplitude X",
+      "label": "Amplitude",
       "default": 1,
       "min": 0,
-      "max": 4
-    },
-    {
-      "id": "amplitudeY",
-      "type": "float",
-      "label": "Amplitude Y",
-      "default": 1,
-      "min": 0,
-      "max": 4
+      "max": 20
     },
     {
       "id": "frequency",
       "type": "float",
       "label": "Frequency",
-      "default": 4,
-      "min": 0.1,
+      "default": 8,
+      "min": 0,
       "max": 60
     },
     {
-      "id": "octaves",
+      "id": "phase",
       "type": "float",
-      "label": "Octaves",
-      "default": 3,
-      "min": 1,
-      "max": 6
+      "label": "Phase",
+      "default": 0,
+      "min": -3600,
+      "max": 3600
     },
     {
-      "id": "roughness",
+      "id": "stillness",
       "type": "float",
-      "label": "Roughness",
-      "default": 0.45,
+      "label": "Stillness",
+      "default": 0.7,
       "min": 0,
       "max": 1
     },
     {
-      "id": "rotateAmount",
-      "type": "angle",
-      "label": "Rotate Amount",
+      "id": "twitchFreq",
+      "type": "float",
+      "label": "Twitch Frequency",
+      "default": 2,
+      "min": 0,
+      "max": 30
+    },
+    {
+      "id": "drift",
+      "type": "float",
+      "label": "Drift",
+      "default": 0.3,
+      "min": 0,
+      "max": 1
+    },
+    {
+      "id": "centerBias",
+      "type": "float",
+      "label": "Center Bias",
+      "default": 0,
+      "min": 0,
+      "max": 10
+    },
+    {
+      "id": "zDist",
+      "type": "float",
+      "label": "Z Dist",
       "default": 1,
-      "min": -360,
-      "max": 360
+      "min": 0.001,
+      "max": 10
     },
     {
-      "id": "zoomAmount",
-      "type": "float",
-      "label": "Zoom Amount",
-      "default": 0.02,
-      "min": 0,
-      "max": 1
+      "id": "moBlur",
+      "type": "bool",
+      "label": "Motion Blur",
+      "default": false
     },
     {
-      "id": "zoomCompensate",
+      "id": "moBlurLen",
       "type": "float",
-      "label": "Zoom Compensate",
-      "default": 1.05,
-      "min": 0.5,
-      "max": 2
-    },
-    {
-      "id": "shutter",
-      "type": "float",
-      "label": "Motion Blur (frames)",
-      "default": 0.5,
+      "label": "Mo Blur Length",
+      "default": 1,
       "min": 0,
       "max": 4
     },
     {
-      "id": "repeatEdges",
-      "type": "bool",
-      "label": "Repeat Edges",
-      "default": true
-    },
-    {
-      "id": "randomSeed",
+      "id": "seed",
       "type": "float",
       "label": "Seed",
       "default": 0,
       "min": 0,
       "max": 1000
+    },
+    {
+      "id": "wrapX",
+      "type": "enum",
+      "label": "Wrap X",
+      "options": [
+        "No",
+        "Tile",
+        "Reflect"
+      ],
+      "default": 2
+    },
+    {
+      "id": "wrapY",
+      "type": "enum",
+      "label": "Wrap Y",
+      "options": [
+        "No",
+        "Tile",
+        "Reflect"
+      ],
+      "default": 2
+    },
+    {
+      "id": "filterOn",
+      "type": "bool",
+      "label": "Filter",
+      "default": true
+    },
+    {
+      "id": "xRandAmp",
+      "type": "float",
+      "label": "X Rand Amp",
+      "default": 0.2,
+      "min": 0,
+      "max": 10
+    },
+    {
+      "id": "xRandFreq",
+      "type": "float",
+      "label": "X Rand Freq",
+      "default": 1.0,
+      "min": 0,
+      "max": 20
+    },
+    {
+      "id": "xWaveAmp",
+      "type": "float",
+      "label": "X Wave Amp",
+      "default": 0,
+      "min": 0,
+      "max": 10
+    },
+    {
+      "id": "xWaveFreq",
+      "type": "float",
+      "label": "X Wave Freq",
+      "default": 0.5,
+      "min": 0,
+      "max": 20
+    },
+    {
+      "id": "xPhase",
+      "type": "float",
+      "label": "X Phase",
+      "default": 0,
+      "min": -3600,
+      "max": 3600
+    },
+    {
+      "id": "yRandAmp",
+      "type": "float",
+      "label": "Y Rand Amp",
+      "default": 0.1,
+      "min": 0,
+      "max": 10
+    },
+    {
+      "id": "yRandFreq",
+      "type": "float",
+      "label": "Y Rand Freq",
+      "default": 1.0,
+      "min": 0,
+      "max": 20
+    },
+    {
+      "id": "yWaveAmp",
+      "type": "float",
+      "label": "Y Wave Amp",
+      "default": 0,
+      "min": 0,
+      "max": 10
+    },
+    {
+      "id": "yWaveFreq",
+      "type": "float",
+      "label": "Y Wave Freq",
+      "default": 0.5,
+      "min": 0,
+      "max": 20
+    },
+    {
+      "id": "yPhase",
+      "type": "float",
+      "label": "Y Phase",
+      "default": 0,
+      "min": -3600,
+      "max": 3600
+    },
+    {
+      "id": "zRandAmp",
+      "type": "float",
+      "label": "Z Rand Amp",
+      "default": 0,
+      "min": 0,
+      "max": 10
+    },
+    {
+      "id": "zRandFreq",
+      "type": "float",
+      "label": "Z Rand Freq",
+      "default": 1.0,
+      "min": 0,
+      "max": 20
+    },
+    {
+      "id": "zWaveAmp",
+      "type": "float",
+      "label": "Z Wave Amp",
+      "default": 0,
+      "min": 0,
+      "max": 10
+    },
+    {
+      "id": "zWaveFreq",
+      "type": "float",
+      "label": "Z Wave Freq",
+      "default": 0.5,
+      "min": 0,
+      "max": 20
+    },
+    {
+      "id": "zPhase",
+      "type": "float",
+      "label": "Z Phase",
+      "default": 0,
+      "min": -3600,
+      "max": 3600
+    },
+    {
+      "id": "tiltRandAmp",
+      "type": "float",
+      "label": "Tilt Rand Amp",
+      "default": 0,
+      "min": 0,
+      "max": 10
+    },
+    {
+      "id": "tiltRandFreq",
+      "type": "float",
+      "label": "Tilt Rand Freq",
+      "default": 1.0,
+      "min": 0,
+      "max": 20
+    },
+    {
+      "id": "tiltWaveAmp",
+      "type": "float",
+      "label": "Tilt Wave Amp",
+      "default": 0,
+      "min": 0,
+      "max": 10
+    },
+    {
+      "id": "tiltWaveFreq",
+      "type": "float",
+      "label": "Tilt Wave Freq",
+      "default": 0.5,
+      "min": 0,
+      "max": 20
+    },
+    {
+      "id": "tiltPhase",
+      "type": "float",
+      "label": "Tilt Phase",
+      "default": 0,
+      "min": -3600,
+      "max": 3600
+    },
+    {
+      "id": "redAmp",
+      "type": "float",
+      "label": "Red Amplitude",
+      "default": 1,
+      "min": 0,
+      "max": 4
+    },
+    {
+      "id": "greenAmp",
+      "type": "float",
+      "label": "Green Amplitude",
+      "default": 1,
+      "min": 0,
+      "max": 4
+    },
+    {
+      "id": "blueAmp",
+      "type": "float",
+      "label": "Blue Amplitude",
+      "default": 1,
+      "min": 0,
+      "max": 4
+    },
+    {
+      "id": "redPhase",
+      "type": "float",
+      "label": "Red Phase",
+      "default": 0,
+      "min": -3600,
+      "max": 3600
+    },
+    {
+      "id": "greenPhase",
+      "type": "float",
+      "label": "Green Phase",
+      "default": 0,
+      "min": -3600,
+      "max": 3600
+    },
+    {
+      "id": "bluePhase",
+      "type": "float",
+      "label": "Blue Phase",
+      "default": 0,
+      "min": -3600,
+      "max": 3600
+    },
+    {
+      "id": "rgbRand",
+      "type": "float",
+      "label": "RGB Randomness",
+      "default": 0,
+      "min": 0,
+      "max": 10
+    },
+    {
+      "id": "rgbFreq",
+      "type": "float",
+      "label": "RGB Frequency",
+      "default": 2,
+      "min": 0,
+      "max": 30
+    },
+    {
+      "id": "opacityMode",
+      "type": "enum",
+      "label": "Opacity",
+      "options": [
+        "All Opaque",
+        "Normal",
+        "As Premult"
+      ],
+      "default": 1
+    },
+    {
+      "id": "maskLayer",
+      "type": "layerImage",
+      "label": "Mask"
+    },
+    {
+      "id": "maskUse",
+      "type": "enum",
+      "label": "Mask Use",
+      "options": [
+        "Luma",
+        "Alpha"
+      ],
+      "default": 0
+    },
+    {
+      "id": "maskBlur",
+      "type": "float",
+      "label": "Blur Mask",
+      "default": 0.05,
+      "min": 0,
+      "max": 2
+    },
+    {
+      "id": "maskInvert",
+      "type": "bool",
+      "label": "Invert Mask",
+      "default": false
+    },
+    {
+      "id": "flipV",
+      "type": "bool",
+      "label": "Flip Shake Vertically",
+      "default": false
+    }
+  ],
+  "presets": [
+    {
+      "id": "handheld",
+      "name": "Handheld",
+      "set": {
+        "frequency": 2,
+        "amplitude": 0.6,
+        "tiltRandAmp": 0.1,
+        "zRandAmp": 0.05
+      }
+    },
+    {
+      "id": "impact",
+      "name": "Impact Hit",
+      "set": {
+        "style": 2,
+        "frequency": 18,
+        "amplitude": 1.6,
+        "moBlur": true
+      }
+    },
+    {
+      "id": "nervous",
+      "name": "Nervous Twitch",
+      "set": {
+        "style": 1,
+        "twitchFreq": 4,
+        "stillness": 0.5
+      }
+    },
+    {
+      "id": "rgb-split",
+      "name": "RGB Split Shake",
+      "set": {
+        "redAmp": 1.4,
+        "blueAmp": 0.6,
+        "rgbRand": 1
+      }
     }
   ],
   "passes": [

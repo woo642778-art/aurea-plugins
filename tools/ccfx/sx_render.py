@@ -1,725 +1,947 @@
-"""SX Render / Transitions (v2): counterparts of the Sapphire render generators and dissolves / wipes.
+"""SX Render / Transitions (v3): counterparts of the Sapphire render generators, dissolves and wipes.
 
-Generators: domain-warped fractal clouds with self-shadowing, OKLab gradients, a grid whose lines are exact
-box-filtered pulse trains (clean at any size, under perspective tilt too), physically based caustics (light
-density = 1 / det of the refraction Jacobian, per-channel dispersion), domain-warped plasma and anti-aliased
-spots. All of them are blue-noise dithered and combine with the source (replace, over, add, screen, multiply).
-Transitions go from this layer (A) to an optional Destination layer (B); edges are signed distances in layer
-px with a feather that never drops below one pixel, glows come from the multi-scale bloom stack, blurs from
-the exact gaussian stack and pixelation averages each block over its area.
+Control names, defaults, ranges and menus follow the public Sapphire AE documentation (interface facts only);
+the maths is written independently. Units (assumption, see README): frequencies count cycles across the layer
+width, widths and softness are in units of 0.1 x layer width, positions use the Sapphire centred frame (sp()).
+
+Generators share one colour pipeline: Pre Scale Lights / Pre Offset Darks shape the raw pattern value, a colour
+ramp runs from Color0 through up to three enabled Mid Colors to Color1 x Brightness1 (Offset0 moves where the
+ramp starts), then Scale Lights, Offset Darks, Hue Shift and Saturation; the result combines with the source
+(X Only, Mult, Add, Screen, Difference, Overlay) with Input / Output Opacity menus and a Mask input.
+Transitions go from this layer (front) to the Back input. Wipes compute a pattern field and its gradient
+analytically, so the edge is a signed distance in layer px: Edge Softness is a true feather, the border is an
+exact band and the border glow is an analytic per-channel falloff of that distance (no blur passes).
 """
-from lib import F, A, PT, C, B, E
-from qlib import Graph, gauss_stack, bloom_stack, blur_pyramid
+from lib import F, A, PT, C, B, E, LI, vis
+from qlib import Graph, gauss_stack, gauss_hv, bloom_stack
 from cx_film import T_BN
-from cx_trans import TR, BORDER, common, P
-from cx_trans import fx as tfx
+from sx_common import LIBS, sp, rgb, mask_params, MASK_FN, opacity_param, fx as sx_fx
 
-RC = r"""
-float rc_dither() {
+OPAC_IN = ["All Opaque", "Normal", "As Premult"]
+OPAC_OUT = ["All Opaque", "Copy From Input"]
+TDIR_D = ["Dissolve Off to Bg", "Dissolve On from Bg", "Auto Trans"]
+TDIR_W = ["Wipe Off to Bg", "Wipe On from Bg", "Auto Trans"]
+FILTERS = ["Box", "Triangle", "Gauss"]
+WRAP = ["No", "Tile", "Reflect"]
+
+
+def G():
+    return Graph(libs=LIBS)
+
+
+def XY(pid, label, default):
+    return {"id": pid, "type": "point", "label": label, "default": list(default)}
+
+
+# ================================================================ Generator colour pipeline
+def ramp_params(c1="Color1", c1_id="color1", c1_def=(1, 1, 1), c0="Color0", c0_id="color0", c0_def=(0, 0, 0),
+                bright=("brightness1", "Brightness1"), offset0=True, pre=True):
+    ps = []
+    if pre:
+        ps += [F("preScale", "Pre Scale Lights", 1, 0, 10), F("preOffset", "Pre Offset Darks", 0, -4, 4)]
+    if bright:
+        ps.append(F(bright[0], bright[1], 1, 0, 10))
+    ps += [C(c1_id, c1, rgb(*c1_def)),
+           B("midEn1", "Mid Color1 Enable", False), vis(C("midColor1", "Mid Color1", rgb(0.7, 0.7, 0.7)), "midEn1", True),
+           B("midEn2", "Mid Color2 Enable", False), vis(C("midColor2", "Mid Color2", rgb(0.5, 0.5, 0.5)), "midEn2", True),
+           B("midEn3", "Mid Color3 Enable", False), vis(C("midColor3", "Mid Color3", rgb(0.2, 0.2, 0.2)), "midEn3", True),
+           C(c0_id, c0, rgb(*c0_def))]
+    if offset0:
+        ps.append(F("offset0", "Offset0", 0, -4, 1))
+    return ps
+
+
+def post_params():
+    return [F("scaleLights", "Scale Lights", 1, 0, 10), F("offsetDarks", "Offset Darks", 0, -8, 2),
+            F("hueShift", "Hue Shift", 0, -10, 10), F("saturation", "Saturation", 1, -2, 8)]
+
+
+def comb_params(word, default=0):
+    return [F("bgBright", "Bg Brightness", 1, 0, 4),
+            E("combine", "Combine", [f"{word} Only", "Mult", "Add", "Screen", "Difference", "Overlay"], default),
+            E("inOpacity", "Input Opacity", OPAC_IN, 1), E("outOpacity", "Output Opacity", OPAC_OUT, 1)] + mask_params("Mask")
+
+
+def ramp_glsl(c1_id="color1", c0_id="color0", bright="brightness1", offset0=True):
+    off = "q_v = clamp((q_v - offset0) / max(1.0 - offset0, 0.01), 0.0, 1.0);" if offset0 else ""
+    br = f"mix(1.0, {bright}, q_v)" if bright else "1.0"
+    return f"""
+// Colour ramp Color0 -> enabled Mid Colors (3, 2, 1) -> Color1, interpolated in display space.
+vec3 gn_ramp(float q_v) {{
+    q_v = clamp(q_v, 0.0, 1.0);
+    {off}
+    vec3 q_s[5]; int q_n = 0;
+    q_s[0] = q_tosrgb({c0_id}.rgb); q_n = 1;
+    if (midEn3 > 0.5) {{ q_s[q_n] = q_tosrgb(midColor3.rgb); q_n += 1; }}
+    if (midEn2 > 0.5) {{ q_s[q_n] = q_tosrgb(midColor2.rgb); q_n += 1; }}
+    if (midEn1 > 0.5) {{ q_s[q_n] = q_tosrgb(midColor1.rgb); q_n += 1; }}
+    q_s[q_n] = q_tosrgb({c1_id}.rgb); q_n += 1;
+    float q_x = q_v * float(q_n - 1);
+    int q_i = min(int(floor(q_x)), q_n - 2);
+    vec3 q_c = mix(q_s[q_i], q_s[q_i + 1], q_x - float(q_i));
+    return q_tolin(clamp(q_c + gn_dither(), 0.0, 1.0)) * {br};
+}}
+"""
+
+
+POST = r"""
+vec3 gn_post(vec3 q_c) {
+    q_c = q_c * scaleLights + offsetDarks * 0.1;
+    q_c = sx_hue(max(q_c, 0.0), hueShift);
+    return sx_sat(q_c, saturation);
+}
+"""
+
+GEN = MASK_FN + r"""
+float gn_dither() {
     vec2 q_bo = floor(q_hash3(vec3(aurea.time.y, 5.0, 9.0)).xy * 128.0);
     return (textureLod(bnTex, (gl_FragCoord.xy + q_bo) / 128.0, 0.0).r - 0.5) / 255.0;
 }
-// sRGB-space colour (0..1) with dither -> linear
-vec3 rc_lin(vec3 q_s) { return q_tolin(clamp(q_s + rc_dither(), 0.0, 1.0)); }
-// q_g: premultiplied generator output
-vec4 rc_out(vec4 q_g, vec2 uv) {
-    vec4 q_b = texture(aurea_source, uv);
-    int q_m = int(combine + 0.5);
-    vec4 q_r;
-    if (q_m == 0) q_r = q_g;
-    else if (q_m == 1) q_r = q_g + q_b * (1.0 - clamp(q_g.a, 0.0, 1.0));
-    else if (q_m == 2) q_r = vec4(q_b.rgb + q_g.rgb * q_b.a, q_b.a);
-    else if (q_m == 3) q_r = vec4(q_b.rgb + q_g.rgb * q_b.a - q_b.rgb * clamp(q_g.rgb, 0.0, 1.0), q_b.a);
-    else { vec4 q_gs = aurea_unpremultiply(q_g); q_r = vec4(q_b.rgb * mix(vec3(1.0), q_gs.rgb, q_g.a), q_b.a); }
-    return mix(q_b, q_r, mixAmount);
-}
-float rc_cbrt(float q_x) { return sign(q_x) * pow(abs(q_x), 1.0 / 3.0); }
-vec3 rc_lab(vec3 q_c) {
-    float q_l = rc_cbrt(dot(q_c, vec3(0.4122214708, 0.5363325363, 0.0514459929)));
-    float q_m = rc_cbrt(dot(q_c, vec3(0.2119034982, 0.6806995451, 0.1073969566)));
-    float q_s = rc_cbrt(dot(q_c, vec3(0.0883024619, 0.2817188376, 0.6299787005)));
-    return vec3(0.2104542553 * q_l + 0.7936177850 * q_m - 0.0040720468 * q_s,
-                1.9779984951 * q_l - 2.4285922050 * q_m + 0.4505937099 * q_s,
-                0.0259040371 * q_l + 0.7827717662 * q_m - 0.8086757660 * q_s);
-}
-vec3 rc_rgb(vec3 q_b) {
-    float q_l = q_b.x + 0.3963377774 * q_b.y + 0.2158037573 * q_b.z;
-    float q_m = q_b.x - 0.1055613458 * q_b.y - 0.0638541728 * q_b.z;
-    float q_s = q_b.x - 0.0894841775 * q_b.y - 1.2914855480 * q_b.z;
-    q_l = q_l * q_l * q_l; q_m = q_m * q_m * q_m; q_s = q_s * q_s * q_s;
-    return max(vec3(4.0767416621 * q_l - 3.3077115913 * q_m + 0.2309699292 * q_s,
-                    -1.2684380046 * q_l + 2.6097574011 * q_m - 0.3413193965 * q_s,
-                    -0.0041960863 * q_l - 0.7034186147 * q_m + 1.7076147010 * q_s), 0.0);
+vec2 gn_cf(vec2 uv) { vec2 q_l = aurea_layer_uv(uv); return vec2(q_l.x - 0.5, (0.5 - q_l.y) * aurea.layer.y / max(aurea.layer.x, 1.0)); }
+// q_g: linear generator colour (straight); composite with the source per Combine / opacity menus and Mask.
+vec4 gn_out(vec3 q_g, vec2 uv) {
+    vec4 q_src = texture(aurea_source, uv);
+    vec4 q_in = q_src;
+    int q_io = int(inOpacity + 0.5);
+    if (q_io == 0) q_in = vec4(aurea_unpremultiply(q_src).rgb, 1.0);
+    float q_a = int(outOpacity + 0.5) == 0 ? 1.0 : q_in.a;
+    int q_cm = int[6](5, 0, 1, 2, 3, 4)[clamp(int(combine + 0.5), 0, 5)];
+    vec3 q_b = q_in.rgb * bgBright;
+    vec3 q_rgb = q_cm == 5 ? q_g * q_a : sx_comb(q_b, q_g * q_a, q_cm);
+    vec4 q_r = vec4(max(q_rgb, 0.0), q_a);
+    if (q_io == 2) q_r.a = max(q_r.a, clamp(sx_mx(q_r.rgb), 0.0, 1.0));
+    return mix(q_src, q_r, sx_mask(uv));
 }
 """
 
 
-def comb(default=0):
-    return [E("combine", "Combine", ["Replace", "Over", "Add", "Screen", "Multiply"], default), F("mixAmount", "Mix", 1, 0, 1)]
-
-
-def gen(slug, name, orig, desc, params, body, margin=0):
-    d = dict(slug=slug, name=name, orig=orig, cat="Render", desc=desc, params=params,
-             passes=Graph().final(RC + body), textures=dict(T_BN))
+def gen(slug, name, orig, desc, params, body, presets=None, margin=0):
+    kw = dict(textures=dict(T_BN))
+    if presets:
+        kw["presets"] = presets
     if margin:
-        d["margin"] = margin
-    return d
+        kw["margin"] = margin
+    return sx_fx(slug, name, orig, "Render", desc, params, passes=G().final(GEN + body), **kw)
 
 
 # ---------------------------------------------------------------- Clouds
-CLOUDS = r"""
-float cl_n(vec2 q_q, float q_t) {
-    int q_o = int(clamp(octaves, 1.0, 10.0));
-    vec2 q_w = vec2(q_fbm(vec3(q_q * 0.35, q_t * 0.5 + 1.3), 2, 0.5, 2.0), q_fbm(vec3(q_q * 0.35 + 5.2, q_t * 0.5 + 7.1), 2, 0.5, 2.0));
-    return q_fbm(vec3(q_q + warp * q_w, q_t), q_o, roughness, 2.0);
+CLOUDS = POST + ramp_glsl() + r"""
+// Fractal sum where each octave boils at its own rate: Boil Details moves boiling toward the fine octaves.
+float cl_fbm(vec2 q_p, float q_t, float q_sd) {
+    float q_s = 0.0; float q_a = 1.0; float q_n = 0.0;
+    bool q_boil = boilMode > 0.5;
+    for (int q_k = 0; q_k < 9; ++q_k) {
+        float q_o = float(q_k) / 8.0;
+        float q_bt = q_boil ? q_t * boilSpeed * mix(1.0, 0.15 + 1.7 * q_o, clamp(boilDetails, 0.0, 1.0)) : 0.0;
+        q_s += q_a * q_noise(vec3(q_p, q_bt + q_sd + float(q_k) * 3.1));
+        q_n += q_a;
+        q_p = mat2(0.8, -0.6, 0.6, 0.8) * q_p * 2.03 + vec2(17.13, 9.71);
+        q_a *= 0.52;
+    }
+    return q_s / q_n;
 }
 vec4 aurea_main(vec2 uv) {
-    vec2 q_p = aurea_layer_uv(uv) * aurea.layer.xy;
-    float q_f = max(frequency, 1.0);
-    vec2 q_q = (q_p - vec2(cos(driftAngle), sin(driftAngle)) * aurea.time.x * driftSpeed * q_f) / q_f + floor(randomSeed) * 1.618;
-    float q_t = aurea.time.x * evolve * 0.15 + floor(randomSeed) * 0.37;
-    float q_n = cl_n(q_q, q_t);
-    float q_v = clamp(0.5 + 0.7 * q_n * contrast + brightness, 0.0, 1.0);
-    // self-shadowing: density toward the light makes the near side bright, the far side dark
-    vec2 q_ld = vec2(cos(lightAngle), -sin(lightAngle));
-    float q_nl = cl_n(q_q + q_ld * 0.06, q_t);
-    float q_sh = clamp(0.5 + (q_n - q_nl) * 6.0, 0.0, 1.0);
-    vec3 q_c0 = q_tosrgb(color0.rgb); vec3 q_c1 = q_tosrgb(color1.rgb);
-    vec3 q_c = mix(q_c0, q_c1, q_v);
-    q_c *= 1.0 + shading * (q_sh - 0.5) * 1.2 * q_v;
-    float q_a = mix(color0.a, color1.a, q_v);
-    return rc_out(vec4(rc_lin(q_c) * q_a, q_a), uv);
+    vec2 q_f = gn_cf(uv);
+    float q_sd = seed * 37.0;
+    vec2 q_q = q_f * frequency * vec2(max(freqRelX, 0.01), 1.0) - (shiftStart + shiftSpeed * aurea.time.x);
+    // light domain warp keeps the billows from looking like plain noise
+    vec2 q_w = vec2(q_noise(vec3(q_q * 0.6, q_sd + 11.0)), q_noise(vec3(q_q * 0.6 + 5.2, q_sd + 23.0)));
+    float q_n = cl_fbm(q_q + 0.35 * q_w, aurea.time.x, q_sd);
+    float q_v = clamp(0.5 + q_n * 0.95, 0.0, 1.0);
+    q_v = q_v * preScale + preOffset * 0.1;
+    return gn_out(gn_post(gn_ramp(q_v)), uv);
 }
 """
 
 
 def clouds():
+    params = ([F("frequency", "Frequency", 2, 0.01, 100), F("freqRelX", "Frequency Rel X", 0.4, 0.01, 10),
+               F("seed", "Seed", 0.234, 0, 100), B("boilMode", "Boiling Mode", False),
+               vis(F("boilDetails", "Boil Details", 0.55, 0, 1), "boilMode", True),
+               vis(F("boilSpeed", "Boil Speed", 1, -20, 20), "boilMode", True),
+               XY("shiftStart", "Shift Start", (0, 0)), XY("shiftSpeed", "Shift Speed", (0.5, 0))]
+              + ramp_params() + post_params() + comb_params("Clouds"))
+    presets = [{"id": "sky", "name": "Blue Sky", "set": {"color0": "#2D5FA8", "color1": "#FFFFFF", "preScale": 1.2}},
+               {"id": "storm", "name": "Storm", "set": {"color0": "#15181E", "color1": "#9AA3AE", "boilMode": True, "frequency": 3}},
+               {"id": "smoke", "name": "Smoke Layer", "set": {"combine": 3, "color1": "#C8C8C8", "freqRelX": 0.7}},
+               {"id": "sunset", "name": "Sunset Bands", "set": {"midEn2": True, "midColor2": "#F08A3C", "color0": "#2B1640", "color1": "#FFE2B0"}}]
     return gen("clouds", "SX Clouds", "S_Clouds",
-               "Fractal clouds: domain-warped multi-octave gradient noise (rotated octaves, no grid artefacts) with "
-               "contrast, brightness and roughness, two colours mixed in display space, self-shadowing toward a "
-               "light angle for volume, drift and evolution over time, blue-noise dithered.",
-               [F("frequency", "Frequency (px)", 340, 4, 4000), F("octaves", "Octaves", 7, 1, 10),
-                F("roughness", "Roughness", 0.5, 0.1, 0.9), F("warp", "Warp", 0.45, 0, 4),
-                F("contrast", "Contrast", 1.3, 0, 10), F("brightness", "Brightness", 0, -1, 1),
-                C("color0", "Color 1", "#1A2A4A"), C("color1", "Color 2", "#F2F6FF"),
-                F("shading", "Shading", 0.6, 0, 2), A("lightAngle", "Light Angle", 60),
-                A("driftAngle", "Drift Angle", 0), F("driftSpeed", "Drift Speed", 0.05, 0, 20),
-                F("evolve", "Evolve", 0.5, 0, 10), F("randomSeed", "Seed", 0, 0, 1000)] + comb(),
-               CLOUDS)
+               "Fractal clouds: a lightly domain-warped 9-octave noise with rotated octaves, horizontal stretch "
+               "(Frequency Rel X), drift (shift start / speed) and an optional boiling mode where fine or coarse "
+               "detail evolves at its own rate; colours from the shared ramp (Color0, up to three mid colours, "
+               "Color1), post tone controls and combine with the source.",
+               params, CLOUDS, presets)
 
 
 # ---------------------------------------------------------------- Gradient
-GRADIENT = r"""
+GRADIENT = POST + ramp_glsl("startColor", "endColor", None, offset0=False) + r"""
 vec4 aurea_main(vec2 uv) {
     vec2 q_p = aurea_layer_uv(uv) * aurea.layer.xy;
-    vec2 q_s = aurea_layer_uv(startPoint) * aurea.layer.xy; vec2 q_e = aurea_layer_uv(endPoint) * aurea.layer.xy;
-    vec2 q_d = q_e - q_s; vec2 q_v = q_p - q_s;
-    int q_sh = int(shape + 0.5);
-    float q_t;
-    if (q_sh == 0) q_t = dot(q_v, q_d) / max(dot(q_d, q_d), 1e-4);
-    else if (q_sh == 1) q_t = length(q_v) / max(length(q_d), 1e-4);
-    else if (q_sh == 2) q_t = fract((atan(q_v.y, q_v.x) - atan(q_d.y, q_d.x)) / 6.2831853);
-    else if (q_sh == 3) { vec2 q_a = abs(q_v); vec2 q_r = max(abs(q_d), vec2(1.0)); q_t = max(q_a.x / q_r.x, q_a.y / q_r.y); }
-    else { vec2 q_a = abs(q_v); vec2 q_r = max(abs(q_d), vec2(1.0)); q_t = q_a.x / q_r.x + q_a.y / q_r.y; }
-    int q_rm = int(repeatMode + 0.5);
-    if (q_rm == 1) q_t = fract(q_t * repeats);
-    else if (q_rm == 2) q_t = 1.0 - abs(2.0 * fract(q_t * repeats * 0.5) - 1.0);
-    q_t = pow(clamp(q_t, 0.0, 1.0), exp(-bias));
-    vec3 q_l0 = rc_lab(color0.rgb); vec3 q_lm = rc_lab(colorMid.rgb); vec3 q_l1 = rc_lab(color1.rgb);
-    float q_mp = clamp(midPoint, 0.01, 0.99);
-    float q_u = q_t < q_mp ? q_t / q_mp : (q_t - q_mp) / (1.0 - q_mp);
-    q_u = mix(q_u, q_u * q_u * (3.0 - 2.0 * q_u), smoothness);
-    vec3 q_lab = q_t < q_mp ? mix(q_l0, q_lm, q_u) : mix(q_lm, q_l1, q_u);
-    float q_a = q_t < q_mp ? mix(color0.a, colorMid.a, q_u) : mix(colorMid.a, color1.a, q_u);
-    vec3 q_c = q_tosrgb(rc_rgb(q_lab));
-    return rc_out(vec4(rc_lin(q_c) * q_a, q_a), uv);
+    vec2 q_a = aurea_layer_uv(startPt) * aurea.layer.xy; vec2 q_b = aurea_layer_uv(endPt) * aurea.layer.xy;
+    vec2 q_d = q_b - q_a;
+    float q_t = clamp(dot(q_p - q_a, q_d) / max(dot(q_d, q_d), 1e-3), 0.0, 1.0);
+    q_t = mix(q_t, q_t * q_t * (3.0 - 2.0 * q_t), clamp(smoothCurve, 0.0, 1.0));
+    float q_v = 1.0 - q_t;                                     // 1 at Start (Start Color), 0 at End
+    if (swapColors > 0.5) q_v = 1.0 - q_v;
+    q_v = q_v * preScale + preOffset * 0.1;
+    if (addNoise > 0.0) q_v += (q_hash3(vec3(gl_FragCoord.xy, aurea.time.y)).x - 0.5) * addNoise * 0.1;
+    vec3 q_c = gn_ramp(q_v) * brightness;
+    return gn_out(gn_post(q_c), uv);
 }
 """
 
 
 def gradient():
+    params = ([PT("startPt", "Start", sp(0, 0.596 * 0.5625)), PT("endPt", "End", sp(0, -0.596 * 0.5625))]
+              + ramp_params("Start Color", "startColor", (1, 1, 1), "End Color", "endColor", (0, 0, 0), None, False)
+              + post_params()
+              + [B("swapColors", "Swap Colors", False), F("brightness", "Brightness", 1, 0, 10),
+                 F("addNoise", "Add Noise", 0, 0, 4), F("smoothCurve", "Smooth Curve", 0, 0, 1)]
+              + comb_params("Grad"))
+    presets = [{"id": "sky", "name": "Sky Ramp", "set": {"startColor": "#3B6FC2", "endColor": "#F7D9A8"}},
+               {"id": "vignette-top", "name": "Darken Top", "set": {"combine": 1, "startColor": "#202020", "endColor": "#FFFFFF"}},
+               {"id": "duotone", "name": "Sunset Tri-tone", "set": {"midEn2": True, "midColor2": "#E0603A", "startColor": "#24124A", "endColor": "#FFD27A", "smoothCurve": 1}}]
     return gen("gradient", "SX Gradient", "S_Gradient",
-               "Three-colour gradient (linear, radial, angular, box or diamond) interpolated in OKLab, so ramps "
-               "stay vivid and even with no muddy midpoints; midpoint, bias, smooth easing, repeat or mirror, "
-               "blue-noise dither against banding.",
-               [E("shape", "Shape", ["Linear", "Radial", "Angular", "Box", "Diamond"]), PT("startPoint", "Start", (0.2, 0.5)),
-                PT("endPoint", "End", (0.8, 0.5)), C("color0", "Color 1", "#10203A"), C("colorMid", "Color Mid", "#C04870"),
-                C("color1", "Color 2", "#FFD58A"), F("midPoint", "Mid Point", 0.5, 0.01, 0.99), F("bias", "Bias", 0, -3, 3),
-                F("smoothness", "Smooth Ends", 0, 0, 1),
-                E("repeatMode", "Repeat", ["None", "Repeat", "Mirror"]), F("repeats", "Repeats", 2, 1, 50)] + comb(),
-               GRADIENT)
+               "Linear gradient between Start and End points through the shared colour ramp (Start Color, up to "
+               "three mid colours, End Color) in display space, smooth-curve easing, swap, brightness, dithered "
+               "or added noise against banding, tone controls and combine with the source.",
+               params, GRADIENT, presets)
 
 
-# ---------------------------------------------------------------- Grid
-GRID = r"""
-// Exact box filter of a pulse train (pulses of width q_w every q_s, centred on multiples of q_s) over q_fp.
-float gr_cov(float q_x, float q_s, float q_w, float q_fp) {
-    q_w = min(q_w, q_s);
-    float q_a = q_x + 0.5 * q_w - 0.5 * q_fp; float q_b = q_a + q_fp;
-    float q_ia = floor(q_a / q_s) * q_w + min(q_a - floor(q_a / q_s) * q_s, q_w);
-    float q_ib = floor(q_b / q_s) * q_w + min(q_b - floor(q_b / q_s) * q_s, q_w);
-    return clamp((q_ib - q_ia) / max(q_fp, 1e-6), 0.0, 1.0);
+# ---------------------------------------------------------------- Grid (3D plane, exact box-filtered lines)
+GRID = MASK_FN + r"""
+// box-filtered line pulse train: coverage of lines of half-width q_h (cell units) at integer positions
+float gr_lines(float q_x, float q_h, float q_fw) {
+    float q_w = max(q_fw, 1e-5);
+    float q_a = q_x - q_w * 0.5; float q_b = q_x + q_w * 0.5;
+    // integral of the pulse train over [a, b] divided by the width
+    float q_ia = floor(q_a) * 2.0 * q_h + clamp(fract(q_a) - (1.0 - q_h), 0.0, 2.0 * q_h) + min(fract(q_a), q_h);
+    float q_ib = floor(q_b) * 2.0 * q_h + clamp(fract(q_b) - (1.0 - q_h), 0.0, 2.0 * q_h) + min(fract(q_b), q_h);
+    return clamp((q_ib - q_ia) / q_w, 0.0, 1.0);
 }
 vec4 aurea_main(vec2 uv) {
-    vec2 q_p = aurea_layer_uv(uv) * aurea.layer.xy - aurea_layer_uv(center) * aurea.layer.xy;
-    float q_cs = cos(rotate); float q_sn = sin(rotate);
-    vec2 q_q = vec2(q_cs * q_p.x + q_sn * q_p.y, -q_sn * q_p.x + q_cs * q_p.y);
-    float q_den = 1.0 + tilt * q_q.y / (0.5 * aurea.layer.y);
-    float q_vis = step(0.02, q_den);
-    vec2 q_g = q_q / max(q_den, 0.02);
-    vec2 q_cell = vec2(cellWidth, cellWidth / max(cellAspect, 0.05));
-    vec2 q_fw = max(fwidth(q_g), vec2(1e-4));
-    float q_lw = lineWidth;
-    float q_cv = showVertical * gr_cov(q_g.x, q_cell.x, q_lw + lineSoft, q_fw.x + lineSoft);
-    float q_ch = showHorizontal * gr_cov(q_g.y, q_cell.y, q_lw + lineSoft, q_fw.y + lineSoft);
-    float q_line = (1.0 - (1.0 - q_cv) * (1.0 - q_ch)) * q_vis;
-    // glow from the screen-space distance to the nearest line
-    vec2 q_dd = abs(q_g - q_cell * floor(q_g / q_cell + 0.5)) / q_fw;
-    float q_gl = (showVertical * exp(-q_dd.x / max(glowWidth, 0.1)) + showHorizontal * exp(-q_dd.y / max(glowWidth, 0.1)))
-                 * glowAmount * q_vis * clamp(2.0 / max(max(q_fw.x / q_cell.x, q_fw.y / q_cell.y) * 20.0, 1.0), 0.0, 1.0);
-    vec3 q_lc = lineColor.rgb;
-    vec4 q_bg = vec4(bgColor.rgb, 1.0) * bgOpacity;
-    vec4 q_o = vec4(q_lc, 1.0) * q_line + q_bg * (1.0 - q_line);
-    q_o.rgb += q_lc * q_gl;
-    q_o.a = clamp(q_o.a + q_gl * 0.5, 0.0, 1.0);
-    return rc_out(q_o, uv);
+    vec4 q_src = texture(aurea_source, uv);
+    vec2 q_f = vec2(aurea_layer_uv(uv).x - 0.5, (0.5 - aurea_layer_uv(uv).y) * aurea.layer.y / aurea.layer.x);
+    // camera at distance Z Dist looking at the plane; Tele Lens Width narrows the field of view
+    float q_fl = 1.2 * clamp(teleLens, 0.2, 3.0);
+    vec3 q_ro = vec3(0.0, 0.0, -max(zDist, 0.01) * q_fl);
+    vec3 q_rd = normalize(vec3(q_f, q_fl));
+    float q_la = radians(clamp(latitude, -89.0, 89.0)); float q_sw = radians(swing); float q_rl = radians(roll);
+    mat3 q_rx = mat3(1.0, 0.0, 0.0, 0.0, cos(q_la), sin(q_la), 0.0, -sin(q_la), cos(q_la));
+    mat3 q_ry = mat3(cos(q_sw), 0.0, -sin(q_sw), 0.0, 1.0, 0.0, sin(q_sw), 0.0, cos(q_sw));
+    mat3 q_rz = mat3(cos(q_rl), sin(q_rl), 0.0, -sin(q_rl), cos(q_rl), 0.0, 0.0, 0.0, 1.0);
+    mat3 q_m = q_rz * q_ry * q_rx;
+    vec3 q_n = q_m * vec3(0.0, 0.0, -1.0);
+    vec3 q_ux = q_m * vec3(1.0, 0.0, 0.0); vec3 q_uy = q_m * vec3(0.0, 1.0, 0.0);
+    float q_dn = dot(q_rd, q_n);
+    float q_t = abs(q_dn) > 1e-5 ? -dot(q_ro, q_n) / q_dn : -1.0;
+    vec3 q_hit = q_ro + q_rd * max(q_t, 0.0);
+    vec2 q_pl = vec2(dot(q_hit, q_ux), dot(q_hit, q_uy));     // plane coords, frame-width units at Z Dist 1
+    vec2 q_bx = max(floor(boxes + 0.5), vec2(1.0));
+    vec2 q_sz = max(gridSize * vec2(sizeX, sizeY), vec2(1e-4));
+    vec2 q_c = (q_pl - vec2(shift.x, shift.y)) / q_sz * q_bx + q_bx * 0.5;     // cell units, 0..boxes
+    vec2 q_fw = fwidth(q_c);
+    // Line Width is in px of a 1920-wide frame; converted to cell units on the plane
+    vec2 q_h = clamp(0.5 * lineWidth * vec2(vLineW, hLineW) * q_bx / (1920.0 * q_sz), vec2(0.0), vec2(0.5));
+    vec2 q_hm = clamp(q_h * max(majorW, 1.0), vec2(0.0), vec2(0.5));
+    float q_lx = gr_lines(q_c.x, q_h.x, q_fw.x); float q_ly = gr_lines(q_c.y, q_h.y, q_fw.y);
+    // major lines: the outer border and the centre lines
+    float q_mx = gr_lines(q_c.x / q_bx.x * 2.0, q_hm.x / q_bx.x * 2.0, q_fw.x / q_bx.x * 2.0);
+    float q_my = gr_lines(q_c.y / q_bx.y * 2.0, q_hm.y / q_bx.y * 2.0, q_fw.y / q_bx.y * 2.0);
+    vec2 q_e = q_hm + q_fw;
+    float q_inx = step(-q_e.x, q_c.x) * step(q_c.x, q_bx.x + q_e.x);
+    float q_iny = step(-q_e.y, q_c.y) * step(q_c.y, q_bx.y + q_e.y);
+    float q_cov = max(max(q_lx, q_mx) * q_iny, max(q_ly, q_my) * q_inx) * q_inx * q_iny;
+    q_cov *= step(0.0, q_t) * clamp(gridOpacity, 0.0, 1.0);
+    // fade lines that alias toward the horizon
+    q_cov *= 1.0 - smoothstep(0.35, 0.5, max(q_fw.x, q_fw.y));
+    vec3 q_gc = color.rgb * brightness;
+    int q_cm = int(combine + 0.5);
+    vec4 q_b = vec4(q_src.rgb * bgBright, q_src.a);
+    vec4 q_r;
+    if (q_cm == 0) q_r = vec4(q_gc * q_cov + q_b.rgb * (1.0 - q_cov), q_b.a + q_cov * (1.0 - q_b.a));
+    else if (q_cm == 1) { vec3 q_x = q_b.rgb + q_gc * q_cov - 2.0 * q_b.rgb * q_gc * q_cov; q_r = vec4(max(q_x, 0.0), q_b.a); }
+    else q_r = vec4(q_gc * q_cov, q_cov);
+    int q_o = int(opacityMode + 0.5);
+    if (q_o == 0) q_r.a = 1.0; else if (q_o == 2) q_r.a = max(q_r.a, clamp(sx_mx(q_r.rgb), 0.0, 1.0));
+    return mix(q_src, q_r, sx_mask(uv));
 }
 """
 
 
 def grid():
-    return gen("grid", "SX Grid", "S_Grid",
-               "Grid lines as exact box-filtered pulse trains: crisp at one pixel, never aliasing or flickering "
-               "when thin, distant or moving (lines fade to their true average under perspective). Cell width and "
-               "aspect, rotation, centre, perspective tilt, softness, glow and background.",
-               [F("cellWidth", "Cell Width (px)", 80, 2, 2000), F("cellAspect", "Cell Aspect", 1, 0.05, 20),
-                PT("center", "Center", (0.5, 0.5)), A("rotate", "Rotate", 0), F("tilt", "Perspective Tilt", 0, -4, 4),
-                F("lineWidth", "Line Width (px)", 2, 0, 100), F("lineSoft", "Line Softness (px)", 0.5, 0, 50),
-                F("glowWidth", "Glow Width (px)", 8, 0.1, 200), F("glowAmount", "Glow", 0.35, 0, 4),
-                C("lineColor", "Line Color", "#7FE0FF"), C("bgColor", "Background", "#05080F"),
-                F("bgOpacity", "Background Opacity", 0, 0, 1),
-                F("showVertical", "Vertical Lines", 1, 0, 1), F("showHorizontal", "Horizontal Lines", 1, 0, 1)] + comb(1),
-               GRID)
+    params = ([XY("boxes", "Boxes", (24, 16)), F("gridSize", "Grid Size", 1, 0, 10), F("sizeX", "Grid Size X", 1, 0, 10),
+               F("sizeY", "Grid Size Y", 0.75, 0, 10), XY("shift", "Shift", (0, 0)), F("lineWidth", "Line Width", 1.16, 0, 40),
+               F("hLineW", "H Line Rel Width", 1, 0, 10), F("vLineW", "V Line Rel Width", 1, 0, 10),
+               F("majorW", "Major Line Width", 2.5, 1, 20), F("brightness", "Brightness", 1, 0, 10),
+               C("color", "Color", "#FFFFFF"), F("gridOpacity", "Grid Opacity", 1, 0, 1),
+               F("latitude", "Latitude", 0, -89, 89), F("swing", "Swing", 0, -3600, 3600), F("roll", "Roll", 0, -3600, 3600),
+               F("zDist", "Z Dist", 1, 0.01, 20), F("teleLens", "Tele Lens Width", 1, 0.2, 3), F("bgBright", "Bg Brightness", 1, 0, 4),
+               E("combine", "Combine", ["Over", "Exclusion", "Grid Only"], 0), opacity_param()] + mask_params("Mask"))
+    presets = [{"id": "floor", "name": "Retro Floor", "set": {"latitude": 70, "color": "#FF3FD0", "brightness": 2, "combine": 2}},
+               {"id": "blueprint", "name": "Blueprint", "set": {"boxes": [48, 27], "color": "#9CC8FF", "gridOpacity": 0.5}},
+               {"id": "tilt", "name": "Tilted Plane", "set": {"latitude": 35, "swing": 25, "roll": 8}}]
+    return sx_fx("grid", "SX Grid", "S_Grid", "Render",
+                 "Grid of boxes on a plane in 3D: latitude, swing and roll, camera distance and lens width, with "
+                 "lines drawn as exactly box-filtered pulse trains (clean at any size and toward the horizon), "
+                 "separate H / V widths, thicker major border and centre lines, colour, brightness, grid opacity "
+                 "and Over / Exclusion / Grid Only combine.",
+                 params, passes=G().final(GRID), presets=presets)
 
 
-# ---------------------------------------------------------------- Caustics
+# ---------------------------------------------------------------- Caustics (refraction Jacobian)
 CAUSTICS = r"""
 float ca_h(vec2 q_q, float q_t) {
-    float q_h = 0.0; float q_a = 1.0; vec2 q_p = q_q;
-    for (int q_i = 0; q_i < 3; ++q_i) {
-        q_h += q_a * q_noise(vec3(q_p, q_t * (1.0 + 0.37 * float(q_i))));
-        q_p = mat2(0.8, -0.6, 0.6, 0.8) * q_p * 2.07 + vec2(3.1, 1.7);
-        q_a *= 0.42;
+    if (bumpLayer_connected) {
+        vec2 q_l = aurea_layer_uv(aurea_uv_from_layer(vec2(0.5) + vec2(q_q.x, -q_q.y * aurea.layer.x / aurea.layer.y) / max(frequency, 0.1)));
+        float q_r = blurBump * 0.05;
+        float q_s = 0.0;
+        for (int q_k = 0; q_k < 5; ++q_k) {
+            vec2 q_o = q_k == 0 ? vec2(0.0) : vec2(cos(float(q_k) * 1.5708), sin(float(q_k) * 1.5708)) * q_r;
+            vec4 q_c = texture(bumpLayer, q_l + q_o);
+            q_s += sx_l(aurea_unpremultiply(q_c).rgb) * q_c.a;
+        }
+        return q_s / 5.0;
     }
-    return q_h;
+    float q_s = 0.0; float q_a = 0.5; vec2 q_p = q_q;
+    int q_o = 1 + int(clamp(complexity, 0.0, 5.0));
+    float q_fr = fract(complexity);
+    for (int q_k = 0; q_k < 6; ++q_k) {
+        if (q_k >= q_o) break;
+        float q_w = q_k == q_o - 1 && complexity < 5.0 ? max(q_fr, 0.0) : 1.0;
+        q_s += q_a * q_w * q_noise(vec3(q_p, q_t * (0.6 + 0.25 * float(q_k)) + seed * 13.0 + float(q_k) * 2.7));
+        q_p = mat2(0.8, -0.6, 0.6, 0.8) * q_p * 1.9 + vec2(3.1, 7.7);
+        q_a *= 0.55;
+    }
+    return q_s;
+}
+vec2 ca_grad(vec2 q_q, float q_t, float q_e) {
+    return vec2(ca_h(q_q + vec2(q_e, 0.0), q_t) - ca_h(q_q - vec2(q_e, 0.0), q_t),
+                ca_h(q_q + vec2(0.0, q_e), q_t) - ca_h(q_q - vec2(0.0, q_e), q_t)) / (2.0 * q_e);
 }
 vec4 aurea_main(vec2 uv) {
-    vec2 q_q = aurea_layer_uv(uv) * aurea.layer.xy / max(scale, 1.0) + floor(randomSeed) * 1.618;
-    float q_t = aurea.time.x * speed * 0.6;
-    float q_e = 0.07;
-    float q_h00 = ca_h(q_q, q_t);
-    float q_hx1 = ca_h(q_q + vec2(q_e, 0.0), q_t); float q_hx0 = ca_h(q_q - vec2(q_e, 0.0), q_t);
-    float q_hy1 = ca_h(q_q + vec2(0.0, q_e), q_t); float q_hy0 = ca_h(q_q - vec2(0.0, q_e), q_t);
-    float q_h11 = ca_h(q_q + vec2(q_e, q_e), q_t); float q_h10 = ca_h(q_q + vec2(q_e, -q_e), q_t);
-    float q_h01 = ca_h(q_q + vec2(-q_e, q_e), q_t); float q_hmm = ca_h(q_q - vec2(q_e, q_e), q_t);
-    float q_xx = (q_hx1 - 2.0 * q_h00 + q_hx0) / (q_e * q_e);
-    float q_yy = (q_hy1 - 2.0 * q_h00 + q_hy0) / (q_e * q_e);
-    float q_xy = (q_h11 - q_h10 - q_h01 + q_hmm) / (4.0 * q_e * q_e);
-    float q_eps = 0.12 / max(sharpness, 0.05);
-    vec3 q_i;
-    for (int q_c = 0; q_c < 3; ++q_c) {
-        float q_k = depth * 0.06 * (1.0 + dispersion * 0.08 * (float(q_c) - 1.0));
-        float q_det = (1.0 + q_k * q_xx) * (1.0 + q_k * q_yy) - q_k * q_k * q_xy * q_xy;
-        q_i[q_c] = 1.0 / sqrt(q_det * q_det + q_eps * q_eps);
-    }
-    q_i = max(q_i * q_eps * 1.0 - q_eps * 0.6, 0.0);
-    vec3 q_light = q_i * lightColor.rgb * brightness;
-    vec3 q_col = waterColor.rgb + q_light;
-    return rc_out(vec4(q_col, 1.0), uv);
+    vec2 q_f = gn_cf(uv);
+    float q_t = aurea.time.x * speed * 0.5;
+    vec2 q_q = (q_f - shift) * frequency;
+    // light through the surface lands at q + focus * grad h; its density is 1 / |det J| of that map
+    float q_k = rayFocus * 0.012;
+    float q_e = 0.02;
+    vec2 q_g0 = ca_grad(q_q, q_t, q_e);
+    vec2 q_gx = ca_grad(q_q + vec2(q_e, 0.0), q_t, q_e); vec2 q_gy = ca_grad(q_q + vec2(0.0, q_e), q_t, q_e);
+    mat2 q_hs = mat2((q_gx - q_g0) / q_e, (q_gy - q_g0) / q_e);
+    mat2 q_j = mat2(1.0) + q_k * q_hs;
+    float q_det = abs(determinant(q_j));
+    float q_bl = rayBlur * 4.0 + 0.004;
+    float q_i = 1.0 / (q_det + q_bl);
+    float q_v = q_i * 0.18 / (1.0 + q_bl * 2.0);
+    vec3 q_c0 = q_tosrgb(color0.rgb); vec3 q_c1 = q_tosrgb(color1.rgb);
+    float q_m = clamp(q_v - offset0, 0.0, 1.0);
+    vec3 q_c = q_tolin(clamp(mix(q_c0, q_c1, q_m) + gn_dither(), 0.0, 1.0));
+    q_c += color1.rgb * max(q_v - 1.0, 0.0) * 0.6;
+    q_c *= mix(1.0, brightness1 * 2.0, q_m);
+    return gn_out(q_c, uv);
 }
 """
 
 
 def caustics():
+    params = ([LI("bumpLayer", "Bump"), F("rayFocus", "Ray Focus", 15, 0, 50), F("rayBlur", "Ray Blur", 0.02, 0, 0.2),
+               F("frequency", "Frequency", 3, 0.1, 20), F("complexity", "Complexity", 2.5, 0, 5), XY("shift", "Shift", (0, 0)),
+               F("speed", "Speed", 1, 0, 10), F("seed", "Seed", 0.123, 0, 100), F("blurBump", "Blur Bump Image", 0, 0, 1),
+               F("brightness1", "Brightness1", 0.5, 0, 10), C("color1", "Color1", "#FFFFFF"),
+               C("color0", "Color0", rgb(0, 0.05, 1)), F("offset0", "Offset0", 0, -4, 1), F("bgBright", "Bg Brightness", 1, 0, 4),
+               E("combine", "Bg Combine", ["Caustic Only", "Mult", "Add", "Screen", "Difference", "Overlay"], 3),
+               E("inOpacity", "Input Opacity", OPAC_IN, 1), E("outOpacity", "Output Opacity", OPAC_OUT, 1)] + mask_params("Mask"))
+    presets = [{"id": "pool", "name": "Pool Floor", "set": {"combine": 0, "color0": "#0A5C7A", "color1": "#E8FFFF", "brightness1": 0.8}},
+               {"id": "sharp", "name": "Sharp Lines", "set": {"rayFocus": 30, "rayBlur": 0.005}},
+               {"id": "gold", "name": "Gold Light", "set": {"color1": "#FFD27A", "color0": "#2A1500", "combine": 2}}]
     return gen("caustics", "SX Caustics", "S_Caustics",
-               "Underwater caustics computed physically: an animated multi-octave water surface refracts parallel "
-               "light, and the light density on the floor is 1 / det of the refraction Jacobian (from the surface "
-               "Hessian), giving true caustic networks with bright cusps; depth controls focusing, dispersion "
-               "splits the colours, sharpness the line width.",
-               [F("scale", "Scale (px)", 220, 4, 4000), F("speed", "Speed", 0.5, 0, 10), F("depth", "Depth / Focus", 1.0, 0, 4),
-                F("sharpness", "Sharpness", 1.6, 0.05, 4), F("dispersion", "Dispersion", 0.6, 0, 4),
-                F("brightness", "Brightness", 1, 0, 10), C("waterColor", "Water Color", "#06365A"),
-                C("lightColor", "Light Color", "#BFF6FF"), F("randomSeed", "Seed", 0, 0, 1000)] + comb(),
-               CAUSTICS)
+               "Water caustics from first principles: light refracted by a moving surface (multi-octave noise with "
+               "fractional complexity, or a Bump input) is concentrated where the refraction map folds, so the "
+               "brightness is 1 / |det| of its Jacobian; ray focus, ray blur, frequency, shift, speed, seed, "
+               "Color0 to Color1 with brightness and offset, combine with the source.",
+               params, CAUSTICS, presets)
 
 
-# ---------------------------------------------------------------- Texture Plasma
+# ---------------------------------------------------------------- Texture Plasma (glowing contour lines)
 PLASMA = r"""
+float pl_f(vec2 q_q, float q_ph) {
+    float q_s = 0.0; float q_a = 1.0; float q_n = 0.0; vec2 q_p = q_q;
+    int q_o = int(clamp(ceil(layers), 1.0, 9.0));
+    for (int q_k = 0; q_k < 9; ++q_k) {
+        if (q_k >= q_o) break;
+        float q_w = float(q_k) < floor(layers) ? 1.0 : fract(layers);
+        if (layers >= 9.0) q_w = 1.0;
+        q_s += q_a * q_w * q_noise(vec3(q_p, q_ph * (0.5 + 0.2 * float(q_k)) + noiseSeed * 19.0 + float(q_k) * 1.7));
+        q_n += q_a * q_w;
+        q_p = mat2(0.8, -0.6, 0.6, 0.8) * q_p * 2.0 + vec2(5.3, 1.9);
+        q_a *= 0.5;
+    }
+    return q_s / max(q_n, 1e-3);
+}
 vec4 aurea_main(vec2 uv) {
-    vec2 q_q = aurea_layer_uv(uv) * aurea.layer.xy / max(scale, 1.0);
-    float q_t = aurea.time.x * speed * 0.5 + floor(randomSeed) * 2.3;
-    vec2 q_w = q_q + complexity * 0.7 * vec2(q_fbm(vec3(q_q * 0.3, q_t * 0.2), 4, 0.5, 2.0),
-                                            q_fbm(vec3(q_q * 0.3 + 9.1, q_t * 0.2 + 3.3), 4, 0.5, 2.0));
-    float q_v = sin(q_w.x + q_t) + sin(q_w.y * 0.83 - q_t * 1.3) + sin((q_w.x + q_w.y) * 0.61 + q_t * 0.7)
-              + sin(length(q_w - 4.0 * vec2(sin(q_t * 0.31), cos(q_t * 0.43))) * 0.9 - q_t);
-    q_v = q_v * 0.125 + 0.5 + colorShift;
-    vec3 q_c;
-    if (colorMode < 0.5) q_c = 0.5 + 0.5 * cos(6.2831853 * (q_v + vec3(0.0, 0.33, 0.67)));
-    else q_c = mix(q_tosrgb(color0.rgb), q_tosrgb(color1.rgb), 0.5 + 0.5 * sin(6.2831853 * q_v));
-    float q_l = dot(q_c, vec3(0.2126, 0.7152, 0.0722));
-    q_c = clamp(mix(vec3(q_l), q_c, saturation), 0.0, 1.0);
-    return rc_out(vec4(rc_lin(q_c), 1.0), uv);
+    vec2 q_f = gn_cf(uv);
+    float q_ph = phaseStart / 360.0 + phaseSpeed * aurea.time.x * 0.25;
+    vec2 q_q = (q_f - shift) * noiseFreq * 2.0 * vec2(max(noiseRelX, 0.01), 1.0);
+    float q_v = pl_f(q_q, q_ph) + dot(q_f, addGrad) * 4.0;
+    // distance (layer px) to the contour at Threshold, from the field's screen-space gradient
+    float q_d = q_v - (threshold - 0.5) * 0.8;
+    float q_gw = max(length(vec2(dFdx(q_v), dFdy(q_v))), 1e-6) * aurea.layer.z;
+    float q_px = abs(q_d) / q_gw;
+    float q_core = exp(-q_px * q_px / (2.0 * 1.5 * 1.5));
+    vec3 q_w = max(vec3(glowWR, glowWG, glowWB), vec3(0.01)) * glowWidth * aurea.layer.x * 0.012;
+    vec3 q_gl = glowColor.rgb * glowBright * 0.25 * exp(-q_px / q_w);
+    vec3 q_c = color.rgb * brightness * q_core + q_gl;
+    return gn_out(q_c, uv);
 }
 """
 
 
 def texture_plasma():
+    params = ([F("noiseFreq", "Noise Frequency", 1.2, 0.01, 50), F("noiseRelX", "Noise Freq Rel X", 1, 0.01, 10),
+               F("noiseSeed", "Noise Seed", 0.12, 0, 100), XY("addGrad", "Add Grad", (0.1, 0)),
+               F("layers", "Layers", 4.5, 0, 9), F("threshold", "Threshold", 0.5, 0, 2), XY("shift", "Shift", (0, 0)),
+               F("phaseStart", "Phase Start", 0, -3600, 3600), F("phaseSpeed", "Phase Speed", 1, -20, 20),
+               F("brightness", "Brightness", 1, 0, 10), C("color", "Color", "#FFFFFF"),
+               F("glowBright", "Glow Brightness", 3, 0, 20), C("glowColor", "Glow Color", rgb(0.6, 0.8, 1)),
+               F("glowWidth", "Glow Width", 1, 0, 10), F("glowWR", "Glow Width Red", 0.6, 0, 10),
+               F("glowWG", "Glow Width Grn", 1.2, 0, 10), F("glowWB", "Glow Width Blue", 1.8, 0, 10)]
+              + comb_params("Texture"))
+    presets = [{"id": "electric", "name": "Electric", "set": {"glowColor": "#7FA0FF", "glowBright": 5, "layers": 6}},
+               {"id": "fire", "name": "Fire Veins", "set": {"glowColor": "#FF7A2A", "color": "#FFF0C0", "glowWR": 1.8, "glowWB": 0.6}},
+               {"id": "soft", "name": "Soft Contours", "set": {"layers": 2, "glowWidth": 2.5, "glowBright": 2}}]
     return gen("texture-plasma", "SX Texture Plasma", "S_TexturePlasma",
-               "Plasma: interfering travelling sine fields over a domain-warped plane (complexity), mapped through a "
-               "smooth cosine rainbow or a two-colour cycle with colour shift and saturation; continuous in space "
-               "and time, dithered.",
-               [F("scale", "Scale (px)", 90, 2, 2000), F("speed", "Speed", 1, 0, 20), F("complexity", "Complexity", 1, 0, 6),
-                E("colorMode", "Colors", ["Rainbow", "Two Colors"]), C("color0", "Color 1", "#2A0A5E"), C("color1", "Color 2", "#FF9A3C"),
-                F("colorShift", "Color Shift", 0, 0, 1), F("saturation", "Saturation", 1, 0, 2),
-                F("randomSeed", "Seed", 0, 0, 1000)] + comb(),
-               PLASMA)
+               "Plasma filaments: a fractal field (fractional Layers of octaves, X ratio, seed, added gradient, "
+               "evolving phase) is cut at the threshold level and the contour is drawn as a thin core plus a glow "
+               "that falls off with the true pixel distance to the contour, with separate red, green and blue "
+               "glow widths; combine with the source.",
+               params, PLASMA, presets)
 
 
 # ---------------------------------------------------------------- Texture Spots
-SPOTS = r"""
+SPOTS = POST + ramp_glsl() + r"""
 vec4 aurea_main(vec2 uv) {
-    vec2 q_p = aurea_layer_uv(uv) * aurea.layer.xy;
-    float q_s = max(spotSpacing, 2.0);
-    vec2 q_q = q_p / q_s;
-    vec2 q_i = floor(q_q);
-    float q_t = aurea.time.x * speed;
-    float q_sd = floor(randomSeed);
-    float q_fp = fwidth(q_q.x) * 0.5 + fwidth(q_q.y) * 0.5;
-    vec4 q_o = vec4(bgColor.rgb, 1.0) * bgOpacity;
-    for (int q_y = -2; q_y <= 2; ++q_y) {
-        for (int q_x = -2; q_x <= 2; ++q_x) {
-            vec2 q_g = q_i + vec2(float(q_x), float(q_y));
-            vec3 q_h = q_hash3(vec3(q_g, q_sd + 3.0));
-            vec3 q_h2 = q_hash3(vec3(q_g + 71.0, q_sd + 5.0));
-            vec2 q_c = q_g + 0.5 + randomness * (q_h.xy - 0.5) + 0.25 * randomness * vec2(sin(q_t * (0.5 + q_h2.x) + 6.28 * q_h2.y), cos(q_t * (0.5 + q_h2.y) + 6.28 * q_h2.x));
-            float q_r = spotSize * (1.0 - sizeVariance * q_h.z);
-            float q_d = length(q_q - q_c) - q_r;
-            float q_w = max(edgeSoft * q_r, q_fp);
-            float q_cov = 1.0 - smoothstep(-0.5 * q_w, 0.5 * q_w, q_d);
-            if (q_cov <= 0.0) continue;
-            vec3 q_sc = q_tosrgb(spotColor.rgb);
-            vec3 q_rc = 0.5 + 0.5 * cos(6.2831853 * (q_h2.z + vec3(0.0, 0.33, 0.67)));
-            vec3 q_col = q_tolin(mix(q_sc, q_rc * max(max(q_sc.r, q_sc.g), q_sc.b), randomColor));
-            float q_a = q_cov * spotColor.a;
-            q_o = vec4(q_col, 1.0) * q_a + q_o * (1.0 - q_a);
-        }
+    vec2 q_f = gn_cf(uv);
+    float q_sd = seed * 41.0;
+    vec2 q_w0 = warpStart + warpSpeed * aurea.time.x;
+    vec2 q_q = (q_f - shift) * frequency;
+    // random warp of the lattice
+    vec2 q_wn = vec2(q_noise(vec3(q_q * randWarpFreq * 0.25 + q_w0, q_sd + 3.0)),
+                     q_noise(vec3(q_q * randWarpFreq * 0.25 + q_w0 + 7.7, q_sd + 9.0)));
+    q_q += q_wn * randWarpAmp * 2.0;
+    vec2 q_i = floor(q_q); vec2 q_fr = q_q - q_i;
+    float q_v = 0.0;
+    float q_aa = max(fwidth(q_q.x), 1e-4);
+    for (int q_y = -1; q_y <= 1; ++q_y) for (int q_x = -1; q_x <= 1; ++q_x) {
+        vec2 q_g = vec2(float(q_x), float(q_y));
+        vec3 q_h = q_hash3(vec3(q_i + q_g, q_sd));
+        vec2 q_c = q_g + 0.25 + 0.5 * q_h.xy;
+        float q_r = clamp(radius, 0.0, 2.0) * (0.3 + 0.2 * q_h.z);
+        float q_d = length(q_fr - q_c);
+        // soft dome: 1 at the centre, 0 at the spot radius
+        float q_s = 1.0 - smoothstep(q_r * 0.35, q_r + q_aa, q_d);
+        q_v = max(q_v, q_s);
     }
-    return rc_out(q_o, uv);
+    if (invert > 0.5) q_v = 1.0 - q_v;
+    q_v = q_v * preScale + preOffset * 0.1;
+    return gn_out(gn_post(gn_ramp(q_v)), uv);
 }
 """
 
 
 def texture_spots():
+    params = ([F("frequency", "Frequency", 8, 0.01, 200), F("radius", "Radius", 1, 0, 2), F("seed", "Seed", 0.23, 0, 100),
+               F("randWarpAmp", "Rand Warp Amp", 0.2, 0, 4), F("randWarpFreq", "Rand Warp Freq", 1, 0.01, 20),
+               XY("shift", "Shift", (0, 0)), XY("warpStart", "Warp Start", (0, 0)), XY("warpSpeed", "Warp Speed", (0.5, 0))]
+              + ramp_params() + post_params() + [B("invert", "Invert", False)] + comb_params("Texture"))
+    presets = [{"id": "leopard", "name": "Spots Warm", "set": {"color1": "#3A2410", "color0": "#E0B060", "radius": 1.3}},
+               {"id": "bubbles", "name": "Bubbles", "set": {"frequency": 14, "randWarpAmp": 0.05, "combine": 3}},
+               {"id": "holes", "name": "Holes", "set": {"invert": True, "frequency": 5}}]
     return gen("texture-spots", "SX Texture Spots", "S_TextureSpots",
-               "Random spots on a jittered grid: size and size variance, randomness, drifting motion, edge softness "
-               "with a one-pixel minimum (always anti-aliased), a spot colour blended toward random hues, "
-               "overlapping spots composited in a stable order, optional background.",
-               [F("spotSpacing", "Spacing (px)", 48, 2, 1000), F("spotSize", "Spot Size", 0.32, 0.02, 1.2),
-                F("sizeVariance", "Size Variance", 0.5, 0, 1), F("randomness", "Randomness", 0.8, 0, 1),
-                F("edgeSoft", "Edge Softness", 0.15, 0, 1), C("spotColor", "Spot Color", "#FFFFFF"),
-                F("randomColor", "Random Color", 0.6, 0, 1), C("bgColor", "Background", "#101018"),
-                F("bgOpacity", "Background Opacity", 1, 0, 1),
-                F("speed", "Drift Speed", 0.5, 0, 10), F("randomSeed", "Seed", 0, 0, 1000)] + comb(),
-               SPOTS)
+               "Spot texture: one randomly placed and sized soft spot per cell of a jittered lattice (neighbour "
+               "search, anti-aliased), the lattice bent by an animated random warp; radius, frequency, seed, "
+               "invert and the shared colour ramp and tone controls; combine with the source.",
+               params, SPOTS, presets)
 
 
 # ================================================================ Transitions
-def single(body, border=False):
-    return Graph().final(TR + (BORDER if border else "") + body)
+TRH = r"""
+float tr_raw() {
+    if (int(transDir + 0.5) == 2) return clamp((aurea.time.x - autoStart) / max(autoDur, 0.01), 0.0, 1.0);
+    return clamp(percent, 0.0, 1.0);
+}
+// progress from front (0) to Back (1)
+float tr_p() { float q_p = tr_raw(); return int(transDir + 0.5) == 1 ? 1.0 - q_p : q_p; }
+vec4 tr_a(vec2 q_uv) { return texture(aurea_source, q_uv); }
+vec4 tr_b(vec2 q_uv) { return bgLayer_connected ? texture(bgLayer, aurea_layer_uv(q_uv)) : vec4(0.0); }
+vec2 tr_px(vec2 uv) { return aurea_layer_uv(uv) * aurea.layer.xy; }
+float tr_fp() { return 1.0 / max(aurea.layer.z, 1e-4); }
+float tr_u(float q_v) { return q_v * 0.1 * aurea.layer.x; }
+vec4 tr_fin(vec4 q_r) {
+    int q_o = int(opacityMode + 0.5);
+    if (q_o == 0) q_r.a = 1.0; else if (q_o == 2) q_r.a = max(q_r.a, clamp(sx_mx(q_r.rgb), 0.0, 1.0));
+    return q_r;
+}
+"""
+
+
+def tr_head(dir_opts, word):
+    return [LI("bgLayer", "Back"), E("transDir", "Transition Dir", dir_opts, 0),
+            F("percent", f"{word} Percent", 0, 0, 1),
+            vis(F("autoStart", "Auto Start (s)", 0, 0, 3600), "transDir", 2),
+            vis(F("autoDur", "Auto Duration (s)", 1, 0.01, 600), "transDir", 2)]
+
+
+def tfx(slug, name, orig, desc, params, passes, presets=None, margin=0, textures=None):
+    kw = {}
+    if presets:
+        kw["presets"] = presets
+    if margin:
+        kw["margin"] = margin
+    if textures:
+        kw["textures"] = textures
+    return sx_fx(slug, name, orig, "Transitions", desc, params, passes=passes, **kw)
 
 
 # ---------------------------------------------------------------- Dissolve Glow
-DG_EXTRACT = TR + r"""
-vec4 aurea_main(vec2 uv) {
-    float q_p = tr_p();
-    float q_x = smoothstep(0.5 - 0.5 * dissolveWidth, 0.5 + 0.5 * dissolveWidth + 1e-4, q_p);
-    vec2 q_o = aurea_px_to_uv(vec2(0.5));
-    vec4 q_c = vec4(0.0);
-    for (int q_i = 0; q_i < 4; ++q_i) {
-        vec2 q_d = vec2(float(q_i & 1) * 2.0 - 1.0, float(q_i >> 1) * 2.0 - 1.0) * q_o;
-        q_c += mix(tr_a(uv + q_d), tr_b(uv + q_d), q_x);
-    }
-    q_c *= 0.25;
-    float q_l = aurea_luma(q_c.rgb / max(q_c.a, 1e-4));
-    float q_w = smoothstep(threshold - 0.3, threshold + 0.3, q_l);
-    return q_c * q_w;
-}
-"""
-
-
 def dissolve_glow():
-    g = Graph()
-    glsl, ins = bloom_stack(g, "dg", DG_EXTRACT)
-    final = TR + glsl + r"""
+    g = G()
+    extract = TRH + r"""
+float dg_x() { float q_p = tr_p(); float q_h = 0.5 / max(dissolveSpeed, 1.0); return smoothstep(0.5 - q_h, 0.5 + q_h, q_p); }
 vec4 aurea_main(vec2 uv) {
     float q_p = tr_p();
-    float q_x = smoothstep(0.5 - 0.5 * dissolveWidth, 0.5 + 0.5 * dissolveWidth + 1e-4, q_p);
-    vec4 q_c = mix(tr_a(uv), tr_b(uv), q_x);
-    float q_env = pow(sin(3.14159265 * q_p), 1.5);
-    vec4 q_g = dg_bloom(uv, glowWidth, 0.6) * glowBrightness * q_env * 3.0;
-    vec3 q_gc = q_g.rgb * glowColor.rgb;
-    q_c.rgb = q_c.rgb * (1.0 + exposure * q_env) + q_gc;
-    q_c.a = clamp(max(q_c.a, aurea_luma(q_gc)), 0.0, 1.0);
-    return q_c;
+    float q_env = sin(3.14159265 * q_p);
+    float q_x = dg_x();
+    vec4 q_a = tr_a(uv); vec4 q_b = tr_b(uv);
+    vec3 q_ea = sx_thr(aurea_unpremultiply(q_a).rgb, glowThr + fromOffThr, vec3(0.0)) * q_a.a;
+    vec3 q_eb = sx_thr(aurea_unpremultiply(q_b).rgb, glowThr + toOffThr, vec3(0.0)) * q_b.a;
+    vec3 q_e = q_ea * relFromBright * relFromColor.rgb * (1.0 - q_x) + q_eb * relToBright * relToColor.rgb * q_x;
+    return vec4(q_e * q_env, 1.0);
 }
 """
+    glsl, ins = bloom_stack(g, "dg", extract, aspect="0.5 * log(max(widthX, 0.01) / max(widthY, 0.01))")
+    final = TRH + glsl + r"""
+vec4 aurea_main(vec2 uv) {
+    float q_p = tr_p();
+    float q_h = 0.5 / max(dissolveSpeed, 1.0);
+    float q_x = smoothstep(0.5 - q_h, 0.5 + q_h, q_p);
+    vec4 q_c = mix(tr_a(uv), tr_b(uv), q_x);
+    float q_R = tr_u(glowWidth) * mix(relFromWidth, relToWidth, q_x) * sqrt(max(widthX, 0.01) * max(widthY, 0.01));
+    vec3 q_wc = max(vec3(widthR, widthG, widthB), vec3(0.01));
+    vec3 q_g = vec3(dg_bloom(uv, q_R * q_wc.r, 0.6).r, dg_bloom(uv, q_R * q_wc.g, 0.6).g, dg_bloom(uv, q_R * q_wc.b, 0.6).b);
+    q_g *= glowColor.rgb * glowBright * 0.5;
+    q_c.rgb += q_g;
+    q_c.a = clamp(max(q_c.a, sx_mx(q_g)), 0.0, 1.0);
+    return tr_fin(q_c);
+}
+"""
+    params = (tr_head(TDIR_D, "Dissolve")
+              + [F("dissolveSpeed", "Dissolve Speed", 3, 1, 20), F("glowBright", "Glow Brightness", 6, 0, 40),
+                 F("glowThr", "Glow Threshold", 0.2, 0, 2), C("glowColor", "Glow Color", "#FFFFFF"),
+                 F("glowWidth", "Glow Width", 0.4, 0, 4), F("widthX", "Width X", 1, 0, 10), F("widthY", "Width Y", 1, 0, 10),
+                 F("widthR", "Width Red", 1, 0, 10), F("widthG", "Width Green", 1.2, 0, 10), F("widthB", "Width Blue", 1.4, 0, 10),
+                 F("relFromBright", "Rel From Brightness", 1, 0, 10), F("relFromWidth", "Rel From Width", 1, 0, 10),
+                 F("fromOffThr", "From Offset Threshold", 0, -2, 2), C("relFromColor", "Rel From Color", "#FFFFFF"),
+                 F("relToBright", "Rel To Brightness", 1, 0, 10), F("relToWidth", "Rel To Width", 1, 0, 10),
+                 F("toOffThr", "To Offset Threshold", 0, -2, 2), C("relToColor", "Rel To Color", "#FFFFFF"), opacity_param()])
+    presets = [{"id": "warm", "name": "Warm Flash", "set": {"glowColor": "#FFC890", "glowBright": 10}},
+               {"id": "streak", "name": "Horizontal Flare", "set": {"widthY": 0.15, "widthX": 3}},
+               {"id": "slow", "name": "Slow Bloom", "set": {"dissolveSpeed": 1.2, "glowWidth": 0.8}}]
     return tfx("dissolve-glow", "SX Dissolve Glow", "S_DissolveGlow",
-               "Dissolve through light: the bright parts of the crossfading images bloom (multi-scale glow with a "
-               "long tail) and flare to a peak mid-way while the exposure lifts, then settle on B; glow threshold, "
-               "width, brightness and tint.",
-               common([F("threshold", "Glow Threshold", 0.5, 0, 1.5), F("glowWidth", "Glow Width (px)", 60, 1, 600),
-                       F("glowBrightness", "Glow Brightness", 1.2, 0, 10), C("glowColor", "Glow Color", "#FFF0D8"),
-                       F("exposure", "Exposure Lift", 0.6, 0, 4), F("dissolveWidth", "Dissolve Width", 0.6, 0, 1)]),
-               g.final(final, ins), margin=200)
+               "Dissolve through light: the bright parts of the outgoing and incoming clips (each with its own "
+               "brightness, width, threshold offset and tint) bloom through a 9-level glow with per-channel "
+               "widths and X / Y extent, peaking mid-way while the crossfade runs at Dissolve Speed.",
+               params, g.final(final, ins), presets=presets, margin=200)
 
 
 # ---------------------------------------------------------------- Dissolve Blur
 def dissolve_blur():
-    g = Graph()
-    sa = f"(maxBlur * smoothstep(0.0, 0.5 + 0.5 * dissolveWidth, {P}))"
-    sb = f"(maxBlur * (1.0 - smoothstep(0.5 - 0.5 * dissolveWidth, 1.0, {P})))"
-    ga, ia = gauss_stack(g, "ba", sa, "aurea_source", clamp_expr="repeatEdges > 0.5")
-    g.add(TR + """
-vec4 aurea_main(vec2 uv) { return tr_b(repeatEdges > 0.5 ? q_clampl(uv) : uv); }""", "bdst", 1.0)
-    gb, ib = gauss_stack(g, "bb", sb, "bdst")
-    final = TR + ga + gb + r"""
+    g = G()
+    pexpr = "(int(transDir + 0.5) == 2 ? clamp((aurea.time.x - autoStart) / max(autoDur, 0.01), 0.0, 1.0) : clamp(percent, 0.0, 1.0))"
+    P = f"(int(transDir + 0.5) == 1 ? 1.0 - {pexpr} : {pexpr})"
+    fk = "clamp(int(blurFilter + 0.5), 0, 2)"
+    fsig = f"({fk} == 0 ? 0.5774 : ({fk} == 1 ? 0.4082 : 0.4))"
+    rel = "sqrt(max(blurRel.x, 0.01) * max(blurRel.y, 0.01))"
+    asp = "0.5 * log(max(blurRel.x, 0.01) / max(blurRel.y, 0.01))"
+    sa = f"(blurAmt * 0.1 * aurea.layer.x * {fsig} * blurRelFrom * {rel} * sin(1.5707963 * clamp({P} * 2.0, 0.0, 1.0)))"
+    sb = f"(blurAmt * 0.1 * aurea.layer.x * {fsig} * blurRelTo * {rel} * sin(1.5707963 * clamp(2.0 - {P} * 2.0, 0.0, 1.0)))"
+    ga, ia = gauss_stack(g, "ba", sa, "aurea_source", clamp_expr="true", aspect=asp)
+    g.add(TRH + """
+vec4 aurea_main(vec2 uv) { return tr_b(q_clampl(uv)); }""", "bdst", 1.0)
+    gb, ib = gauss_stack(g, "bb", sb, "bdst", aspect=asp)
+    final = TRH + ga + gb + r"""
 vec4 aurea_main(vec2 uv) {
     float q_p = tr_p();
-    float q_h = 0.5 * dissolveWidth + 1e-3;
-    vec4 q_c = mix(ba_blur(uv), bb_blur(uv), smoothstep(0.5 - q_h, 0.5 + q_h, q_p));
-    q_c.rgb *= exp2(brightness * sin(3.14159265 * q_p));
-    return q_c;
+    float q_x = smoothstep(0.3, 0.7, q_p);
+    vec4 q_c = mix(ba_blur(uv) * q_inl(uv), bb_blur(uv) * q_inl(uv), q_x);
+    return tr_fin(q_c);
 }
 """
+    params = (tr_head(TDIR_D, "Dissolve")
+              + [F("blurAmt", "Blur Amount", 2, 0, 20), XY("blurRel", "Blur Rel", (1, 0)),
+                 F("blurRelFrom", "Blur Rel From", 1, 0, 10), F("blurRelTo", "Blur Rel To", 1, 0, 10),
+                 E("blurFilter", "Blur Filter", FILTERS, 2), opacity_param()])
+    presets = [{"id": "defocus", "name": "Defocus Swap", "set": {"blurRel": [1, 1], "blurAmt": 0.6}},
+               {"id": "vertical", "name": "Vertical Smear", "set": {"blurRel": [0, 1]}},
+               {"id": "in-focus", "name": "Sharp Arrival", "set": {"blurRelTo": 0.2}}]
     return tfx("dissolve-blur", "SX Dissolve Blur", "S_DissolveBlur",
-               "A blurs away while B comes into focus, each through the exact-sigma gaussian stack (any radius, no "
-               "steps), crossfaded over the dissolve width, with an optional brightness bump mid-way; edges can "
-               "repeat so full-frame layers do not darken at the border.",
-               common([F("maxBlur", "Max Blur (px)", 40, 0, 800), F("dissolveWidth", "Dissolve Width", 0.6, 0, 1),
-                       F("brightness", "Mid Brightness (stops)", 0, -2, 2), B("repeatEdges", "Repeat Edges", True)]),
-               g.final(final, ia + ib), margin=128)
+               "The outgoing clip blurs away and the incoming one resolves out of blur through the exact-sigma "
+               "gaussian stack: blur amount, X / Y extent (horizontal smear by default), separate from / to "
+               "scales and box, triangle or gauss filter by equal variance.",
+               params, g.final(final, ia + ib), presets=presets, margin=128)
 
 
 # ---------------------------------------------------------------- Dissolve Distort
-DISSOLVE_DISTORT = r"""
+DD_PREP = TRH + r"""
+vec4 aurea_main(vec2 uv) {
+    vec2 q_l = clamp(aurea_layer_uv(uv), vec2(0.0), vec2(1.0));
+    vec4 q_a = q_down(aurea_source, aurea_uv_from_layer(q_l));
+    vec4 q_b = bgLayer_connected ? texture(bgLayer, q_l) : vec4(0.0);
+    return vec4(sx_l(aurea_unpremultiply(q_a).rgb) * q_a.a, sx_l(aurea_unpremultiply(q_b).rgb) * q_b.a, 0.0, 1.0);
+}
+"""
+DD_FINAL = TRH + r"""
+vec4 dd_samp(sampler2D q_s, vec2 q_l, bool q_lay) {
+    int q_wx = int(wrapX + 0.5); int q_wy = int(wrapY + 0.5);
+    vec2 q_w = q_l;
+    if (q_wx == 1) q_w.x = fract(q_w.x); else if (q_wx == 2) q_w.x = 1.0 - abs(1.0 - mod(q_w.x, 2.0));
+    if (q_wy == 1) q_w.y = fract(q_w.y); else if (q_wy == 2) q_w.y = 1.0 - abs(1.0 - mod(q_w.y, 2.0));
+    vec2 q_su = q_lay ? q_w : aurea_uv_from_layer(q_w);
+    vec4 q_a = q_warp(q_s, q_su);
+    vec4 q_n = texture(q_s, q_su);
+    vec4 q_c = filterOn > 0.5 ? q_a : q_n;
+    float q_in = 1.0;
+    if (q_wx == 0) q_in *= step(0.0, q_l.x) * step(q_l.x, 1.0);
+    if (q_wy == 0) q_in *= step(0.0, q_l.y) * step(q_l.y, 1.0);
+    return q_c * q_in;
+}
 vec4 aurea_main(vec2 uv) {
     float q_p = tr_p();
-    vec2 q_px = tr_px(uv);
-    float q_ns = max(noiseScale, 2.0);
-    float q_sd = floor(randomSeed) * 3.1;
-    float q_tt = aurea.time.x * 0.2 + q_sd;
-    vec2 q_q = q_px / q_ns;
-    vec2 q_f = vec2(q_fbm(vec3(q_q, q_tt), 5, 0.5, 2.0), q_fbm(vec3(q_q + 7.3, q_tt + 2.1), 5, 0.5, 2.0));
-    float q_env = sin(3.14159265 * q_p);
-    vec2 q_d = q_f * amount * q_env;
-    vec4 q_a = q_warp(aurea_source, uv - aurea_px_to_uv(q_d));
-    vec4 q_b = q_warp(destination, aurea_layer_uv(uv + aurea_px_to_uv(q_d)));
-    if (!destination_connected) q_b = vec4(0.0);
-    float q_n = q_fbm01(vec3(q_q * 1.7, q_sd + 9.0), 4);
-    float q_s = clamp(spread, 0.0, 0.95);
-    float q_x = smoothstep(q_n * q_s, q_n * q_s + (1.0 - q_s), q_p);
-    return mix(q_a, q_b, q_x);
+    // slow in / slow out shape the displacement envelope
+    float q_e = q_p < 0.5 ? pow(clamp(q_p * 2.0, 0.0, 1.0), 1.0 + slowIn * 3.0) : pow(clamp(2.0 - q_p * 2.0, 0.0, 1.0), 1.0 + slowOut * 3.0);
+    float q_s = max(smoothness * 0.1 * aurea.layer.x * 0.25, 1.0);
+    vec2 q_ex = aurea_px_to_uv(vec2(q_s * 0.5, 0.0)); vec2 q_ey = aurea_px_to_uv(vec2(0.0, q_s * 0.5));
+    vec4 q_gx = texture(DB, uv + q_ex) - texture(DB, uv - q_ex);
+    vec4 q_gy = texture(DB, uv + q_ey) - texture(DB, uv - q_ey);
+    vec2 q_ga = vec2(q_gx.r, q_gy.r); vec2 q_gb = vec2(q_gx.g, q_gy.g);
+    float q_k = amplitude * aurea.layer.x * 0.05 * q_e;
+    vec2 q_da = dx_rot2(q_ga, rotWarp) * q_k * relFrom; vec2 q_db = dx_rot2(q_gb, rotWarp) * q_k * relTo;
+    vec2 q_l = aurea_layer_uv(uv);
+    vec4 q_a = dd_samp(aurea_source, q_l - q_da / aurea.layer.xy, false);
+    vec4 q_b = bgLayer_connected ? dd_samp(bgLayer, q_l - q_db / aurea.layer.xy, true) : vec4(0.0);
+    float q_x = smoothstep(0.25, 0.75, q_p);
+    return tr_fin(mix(q_a, q_b, q_x));
 }
 """
 
 
 def dissolve_distort():
+    g = G()
+    g.add(DD_PREP, "ddp", 0.5)
+    db = gauss_hv(g, "ddb", "ddp", "smoothness * 0.1 * aurea.layer.x * 0.25 + 0.5", 0.5)
+    rot = "vec2 dx_rot2(vec2 q_v, float q_a) { float q_c = cos(q_a); float q_s = sin(q_a); return vec2(q_c * q_v.x - q_s * q_v.y, q_s * q_v.x + q_c * q_v.y); }\n"
+    final = rot + DD_FINAL.replace("DB", db)
+    params = (tr_head(TDIR_D, "Dissolve")
+              + [F("amplitude", "Amplitude", 1, -10, 10), F("relFrom", "Rel Amp From", 1, -10, 10),
+                 F("relTo", "Rel Amp To", -1, -10, 10), F("smoothness", "Smoothness", 0.25, 0, 4),
+                 A("rotWarp", "Rotate Warp Dir", 0, -3600, 3600), F("slowIn", "Slow In", 0.2, 0, 1), F("slowOut", "Slow Out", 0.2, 0, 1),
+                 E("wrapX", "Wrap X", WRAP, 2), E("wrapY", "Wrap Y", WRAP, 2), B("filterOn", "Filter", True), opacity_param()])
+    presets = [{"id": "melt", "name": "Melt", "set": {"amplitude": 2, "smoothness": 0.6}},
+               {"id": "shatter", "name": "Crisp Refraction", "set": {"smoothness": 0.05, "amplitude": 1.5}},
+               {"id": "swirl", "name": "Sideways Flow", "set": {"rotWarp": 90}}]
     return tfx("dissolve-distort", "SX Dissolve Distort", "S_DissolveDistort",
-               "A melts into B: a smooth fractal displacement field swells to the middle of the transition and "
-               "relaxes, A and B displaced in opposite directions and resampled with sharp/anisotropic filtering, "
-               "while a noise-driven spread lets regions cross over at different times.",
-               common([F("amount", "Distort Amount (px)", 60, 0, 800), F("noiseScale", "Noise Scale (px)", 160, 2, 2000),
-                       F("spread", "Spread", 0.5, 0, 0.95), F("randomSeed", "Seed", 0, 0, 1000)]),
-               single(DISSOLVE_DISTORT), margin=120)
+               "Each clip refracts through its own smoothed luminance (Smoothness) while they crossfade: the "
+               "outgoing and incoming displacements have their own relative amplitudes (opposite by default), a "
+               "rotatable warp direction, slow-in / slow-out envelope, wrap modes and filter switch.",
+               params, g.final(final, [db]), presets=presets, margin=120)
 
 
 # ---------------------------------------------------------------- Dissolve Speckle
-SPECKLE = r"""
+SPECKLE = TRH + r"""
 vec4 aurea_main(vec2 uv) {
     float q_p = tr_p();
     vec2 q_px = tr_px(uv);
-    float q_ss = max(speckleSize, 0.5);
-    float q_sd = floor(randomSeed) * 5.7;
-    float q_n = 0.62 * q_noise01(vec3(q_px / q_ss, q_sd)) + 0.38 * q_fbm01(vec3(q_px / (q_ss * 9.0), q_sd + 3.0), 4);
-    q_n = clamp((q_n - 0.5) * 1.6 + 0.5, 0.0, 1.0);
-    float q_ew = edgeWidth;
-    float q_thr = q_p * (1.0 + 2.0 * q_ew + 0.02) - q_ew - 0.01;
-    float q_fn = max(fwidth(q_n), 1e-5);
-    float q_m = clamp((q_thr - q_n) / q_fn + 0.5, 0.0, 1.0);
-    vec4 q_c = mix(tr_a(uv), tr_b(uv), q_m);
-    float q_e = clamp((q_thr + q_ew - q_n) / q_fn + 0.5, 0.0, 1.0) * (1.0 - q_m);
-    float q_hot = q_e * (1.0 - smoothstep(0.0, q_ew + 1e-4, q_n - q_thr));
-    vec3 q_ec = edgeColor.rgb * edgeBrightness * (0.4 + 1.6 * q_hot);
-    q_c = mix(q_c, vec4(q_ec, 1.0), q_e);
-    return q_c;
+    vec2 q_q = q_px / aurea.layer.x * frequency * vec2(1.0, max(freqRelY, 0.01));
+    float q_sd = seed * 53.0;
+    // speckles: per-cell random order, smoothed inside the cell so edges are round at any softness
+    vec2 q_i = floor(q_q); vec2 q_f = q_q - q_i;
+    vec2 q_u = q_f * q_f * (3.0 - 2.0 * q_f);
+    float q_a = q_hash3(vec3(q_i, q_sd)).x, q_b = q_hash3(vec3(q_i + vec2(1.0, 0.0), q_sd)).x;
+    float q_c = q_hash3(vec3(q_i + vec2(0.0, 1.0), q_sd)).x, q_d = q_hash3(vec3(q_i + vec2(1.0), q_sd)).x;
+    float q_n = mix(mix(q_a, q_b, q_u.x), mix(q_c, q_d, q_u.x), q_u.y);
+    q_n = clamp((q_n - 0.5) * 1.8 + 0.5, 0.0, 1.0);
+    float q_soft = edgeSoft * 0.5;
+    float q_thr = q_p * (1.0 + q_soft + 0.02) - q_soft * 0.5 - 0.01;
+    float q_fw = max(fwidth(q_n), 1e-5);
+    float q_m = smoothstep(-0.5 * (q_fw + q_soft), 0.5 * (q_fw + q_soft), q_thr - q_n);
+    return tr_fin(mix(tr_a(uv), tr_b(uv), q_m));
 }
 """
 
 
 def dissolve_speckle():
+    params = (tr_head(TDIR_D, "Dissolve")
+              + [F("frequency", "Frequency", 40, 0.01, 1000), F("freqRelY", "Frequency Rel Y", 1, 0.01, 10),
+                 F("seed", "Seed", 0.23, 0, 100), opacity_param(), F("edgeSoft", "Edge Softness", 0, 0, 2)])
+    presets = [{"id": "coarse", "name": "Coarse Speckle", "set": {"frequency": 12}},
+               {"id": "soft", "name": "Soft Speckle", "set": {"edgeSoft": 0.4}},
+               {"id": "streak", "name": "Streaky", "set": {"freqRelY": 0.1}}]
     return tfx("dissolve-speckle", "SX Dissolve Speckle", "S_DissolveSpeckle",
-               "Speckled burn-through: fine noise at the speckle size clustered by a coarse fractal decides when "
-               "each spot crosses to B, with a glowing, anti-aliased edge (hot at the front, cooler behind) of "
-               "adjustable width, colour and brightness.",
-               common([F("speckleSize", "Speckle Size (px)", 9, 0.5, 200), F("edgeWidth", "Edge Width", 0.04, 0, 0.5),
-                       C("edgeColor", "Edge Color", "#FFB040"), F("edgeBrightness", "Edge Brightness", 1.5, 0, 10),
-                       F("randomSeed", "Seed", 0, 0, 1000)]),
-               single(SPECKLE))
+               "Speckled dissolve: every speckle cell switches at its own random moment, with smooth rounded "
+               "speckle shapes, frequency, Y ratio, seed and an edge softness that is never narrower than one "
+               "pixel.", params, G().final(SPECKLE))
 
 
-# ---------------------------------------------------------------- Wipe Blobs
-BLOBS = r"""
-float wb_smin(float q_a, float q_b, float q_k) { float q_h = clamp(0.5 + 0.5 * (q_b - q_a) / q_k, 0.0, 1.0); return mix(q_b, q_a, q_h) - q_k * q_h * (1.0 - q_h); }
-vec4 aurea_main(vec2 uv) {
+# ---------------------------------------------------------------- Wipes (shared edge / border / glow)
+WIPE = TRH + r"""
+vec2 tw_rot(vec2 q_p, float q_a) { float q_c = cos(q_a); float q_s = sin(q_a); return vec2(q_c * q_p.x - q_s * q_p.y, q_s * q_p.x + q_c * q_p.y); }
+// centred frame px (+Y up)
+vec2 tw_cf(vec2 uv) { vec2 q_l = aurea_layer_uv(uv); return vec2(q_l.x - 0.5, 0.5 - q_l.y) * aurea.layer.xy; }
+// projection of a centred px position onto a unit direction, normalised to 0..1 across the frame
+float tw_proj(vec2 q_c, vec2 q_d) {
+    float q_e = 0.5 * (abs(q_d.x) * aurea.layer.x + abs(q_d.y) * aurea.layer.y);
+    return dot(q_c, q_d) / (2.0 * max(q_e, 1.0)) + 0.5;
+}
+// Composite for a pattern field q_fd = (value, |grad| per layer px). Values below the moving threshold show Back.
+vec4 tw_comp(vec2 uv, vec2 q_fd, float q_gadd, float q_gang) {
     float q_p = tr_p();
-    vec2 q_px = tr_px(uv);
-    float q_bs = max(blobSize, 4.0);
-    vec2 q_q = q_px / q_bs;
-    vec2 q_i = floor(q_q);
-    float q_sd = floor(randomSeed);
-    float q_t = aurea.time.x * speed;
-    float q_d = 1e4;
-    for (int q_y = -2; q_y <= 2; ++q_y) {
-        for (int q_x = -2; q_x <= 2; ++q_x) {
-            vec2 q_g = q_i + vec2(float(q_x), float(q_y));
-            vec3 q_h = q_hash3(vec3(q_g, q_sd + 13.0));
-            vec2 q_c = q_g + 0.15 + 0.7 * q_h.xy;
-            float q_b = q_h.z * 0.6;
-            float q_r = clamp((q_p - q_b) / (1.0 - q_b), 0.0, 1.0);
-            q_r = q_r * q_r * (3.0 - 2.0 * q_r) * 1.75;
-            float q_e = length(q_q - q_c) - q_r;
-            q_d = wb_smin(q_d, q_e, 0.35);
-        }
+    vec2 q_c = tw_cf(uv);
+    float q_W = aurea.layer.x;
+    vec2 q_gd = vec2(cos(q_gang), sin(q_gang));
+    float q_gp = tw_proj(q_c, q_gd);
+    float q_ge = 0.5 * (abs(q_gd.x) * aurea.layer.x + abs(q_gd.y) * aurea.layer.y) * 2.0;
+    float q_v = q_fd.x + q_gadd * (q_gadd >= 0.0 ? q_gp : q_gp - 1.0);
+    float q_gr = length(vec2(q_fd.y, abs(q_gadd) / max(q_ge, 1.0)));
+    float q_lo = min(0.0, q_gadd); float q_hi = 1.0 + max(0.0, q_gadd);
+    // feather and border must be fully off at 0 % and 100 %: widen the threshold range by them (in value units)
+    float q_soft = max(edgeSoft * 0.1 * q_W, tr_fp());
+    float q_mar = (q_soft + max(borderW, 0.0) * 0.1 * q_W + abs(borderShift) * 0.1 * q_W) * q_gr + 1e-3;
+    float q_thr = mix(q_lo - q_mar, q_hi + q_mar, q_p);
+    float q_d = (q_v - q_thr) / max(q_gr, 1e-7);              // signed distance in layer px, < 0 = switched
+    float q_m = 1.0 - smoothstep(-0.5 * q_soft, 0.5 * q_soft, q_d);
+    vec4 q_r = mix(tr_a(uv), tr_b(uv), q_m);
+    // noise modulates border and glow
+    float q_nm = 1.0;
+    if (noiseAmp > 0.0) {
+        vec2 q_np = q_c / q_W * noiseFreq * 2.0;
+        q_nm = max(1.0 + noiseAmp * q_fbm(vec3(q_np, aurea.time.x * noiseSpeed * 0.5), 3, 0.5, 2.0) * 0.9, 0.0);
     }
-    q_d += 0.12 * q_fbm(vec3(q_q * 2.3, q_t + q_sd), 4, 0.5, 2.0);
-    float q_dpx = q_d * q_bs;
-    float q_m = tr_mask(q_dpx, softness * q_bs);
-    if (q_p <= 0.0001) q_m = 0.0;
-    if (q_p >= 0.9999) q_m = 1.0;
-    vec4 q_c4 = mix(tr_a(uv), tr_b(uv), q_m);
-    float q_eb = tr_band(q_dpx - 0.5 * edgeWidth * q_bs, edgeWidth * q_bs) * step(0.0001, q_p) * step(q_p, 0.9999);
-    q_c4 = mix(q_c4, vec4(edgeColor.rgb * edgeBrightness, 1.0), q_eb);
-    return q_c4;
+    float q_ds = q_d - borderShift * 0.1 * q_W;
+    float q_bw = max(borderW, 0.0) * 0.1 * q_W;
+    if (q_bw > 0.0) {
+        float q_bs = max(borderSoft * 0.1 * q_W, tr_fp());
+        float q_band = (1.0 - smoothstep(0.5 * q_bw - 0.5 * q_bs, 0.5 * q_bw + 0.5 * q_bs, abs(q_ds)));
+        float q_k = q_band * clamp(borderOpacity, 0.0, 1.0) * min(q_nm, 1.5);
+        q_r = mix(q_r, vec4(borderColor.rgb, 1.0), clamp(q_k, 0.0, 1.0));
+    }
+    if (borderGlow > 0.0) {
+        float q_on = smoothstep(0.0, 0.03, q_p) * (1.0 - smoothstep(0.97, 1.0, q_p));
+        vec3 q_w = max(vec3(widthR, widthG, widthB), vec3(0.01)) * max(glowWidth, 1e-3) * 0.1 * q_W * 0.35;
+        float q_x = max(abs(q_ds) - 0.5 * q_bw, 0.0);
+        vec3 q_g = glowColor.rgb * borderGlow * exp(-q_x / q_w) * q_nm * q_on;
+        q_r.rgb += q_g;
+        q_r.a = clamp(max(q_r.a, sx_mx(q_g)), 0.0, 1.0);
+    }
+    return tr_fin(q_r);
+}
+"""
+
+
+def wipe_tail():
+    return [F("borderW", "Border Width", 0, 0, 4), C("borderColor", "Border Color", rgb(0.75, 0, 0)),
+            F("borderOpacity", "Border Opacity", 1, 0, 1), F("borderSoft", "Border Softness", 0, 0, 4),
+            F("borderShift", "Border Shift", 0, -4, 4), F("borderGlow", "Border Glow", 0, 0, 20),
+            F("glowWidth", "Glow Width", 0.1, 0, 4), F("widthR", "Width Red", 1, 0, 10), F("widthG", "Width Green", 1.2, 0, 10),
+            F("widthB", "Width Blue", 1.4, 0, 10), C("glowColor", "Glow Color", "#FFFFFF"),
+            F("noiseAmp", "Noise Amp", 1, 0, 10), F("noiseFreq", "Noise Freq", 16, 0.1, 20), F("noiseSpeed", "Noise Speed", 2, -20, 20),
+            opacity_param()]
+
+
+def grad_params():
+    return [F("gradAdd", "Grad Add", 0, -10, 10), A("gradAngle", "Grad Angle", 0, -3600, 3600)]
+
+
+WIPE_PRESETS = [{"id": "hot-edge", "name": "Hot Edge", "set": {"borderGlow": 3, "glowColor": "#FFB050", "borderW": 0.02, "borderColor": "#FFE0A0"}},
+                {"id": "soft", "name": "Soft Edge", "set": {"edgeSoft": 0.3}},
+                {"id": "neon", "name": "Neon Line", "set": {"borderW": 0.01, "borderColor": "#80F0FF", "borderGlow": 4, "glowColor": "#40A0FF"}}]
+
+
+def wipe(slug, name, orig, desc, extra, body, presets=None):
+    params = tr_head(TDIR_W, "Wipe") + [F("edgeSoft", "Edge Softness", 0, 0, 4)] + extra + wipe_tail()
+    return tfx(slug, name, orig, desc, params, G().final(WIPE + body), presets=(presets or []) + WIPE_PRESETS)
+
+
+BLOBS = r"""
+vec4 aurea_main(vec2 uv) {
+    vec2 q_c = tw_cf(uv) / aurea.layer.x;
+    vec2 q_q = (q_c - shift) * frequency * vec2(1.0 / max(relWidth, 0.01), 1.0);
+    float q_sd = seed * 31.0;
+    float q_e = 0.01;
+    float q_n = q_fbm(vec3(q_q, q_sd), 4, 0.5, 2.0);
+    float q_nx = q_fbm(vec3(q_q + vec2(q_e, 0.0), q_sd), 4, 0.5, 2.0);
+    float q_ny = q_fbm(vec3(q_q + vec2(0.0, q_e), q_sd), 4, 0.5, 2.0);
+    float q_v = clamp(0.5 + q_n * 1.25, 0.0, 1.0);
+    vec2 q_g = vec2(q_nx - q_n, q_ny - q_n) / q_e * 1.25 * frequency / aurea.layer.x * vec2(1.0 / max(relWidth, 0.01), 1.0);
+    return tw_comp(uv, vec2(q_v, max(length(q_g), 1e-6)), gradAdd, gradAngle);
 }
 """
 
 
 def wipe_blobs():
-    return tfx("wipe-blobs", "SX Wipe Blobs", "S_WipeBlobs",
-               "Organic blobs of B appear at random places and times and grow until they merge (smooth-union signed "
-               "distance in px, wobbling with animated noise), with feathered, anti-aliased edges and an optional "
-               "coloured rim.",
-               common([F("blobSize", "Blob Size (px)", 160, 4, 4000), F("softness", "Softness", 0.02, 0, 1),
-                       F("edgeWidth", "Edge Width", 0.03, 0, 0.5), C("edgeColor", "Edge Color", "#80D0FF"),
-                       F("edgeBrightness", "Edge Brightness", 1, 0, 10), F("speed", "Wobble Speed", 0.5, 0, 10),
-                       F("randomSeed", "Seed", 0, 0, 1000)]),
-               single(BLOBS))
+    return wipe("wipe-blobs", "SX Wipe Blobs", "S_WipeBlobs",
+                "Organic blob wipe: the back clip grows through the low regions of a fractal noise field (frequency, "
+                "width ratio, seed, shift), optionally swept across the frame by an added gradient; edge softness, "
+                "border band with softness and shift, analytic per-channel border glow and noise flicker.",
+                [F("frequency", "Frequency", 6, 0.1, 200), F("relWidth", "Rel Width", 1, 0.01, 10), F("seed", "Seed", 0.432, 0, 100),
+                 XY("shift", "Shift", (0, 0))] + grad_params(), BLOBS,
+                [{"id": "big", "name": "Big Blobs", "set": {"frequency": 2.5}}, {"id": "sweep", "name": "Sweeping Blobs", "set": {"gradAdd": 1.5}}])
 
 
-# ---------------------------------------------------------------- Wipe Bands
-BANDS = r"""
-float wbd_ext(vec2 q_d, out float q_lo) {
-    vec2 q_l = aurea.layer.xy;
-    q_lo = min(min(0.0, q_l.x * q_d.x), min(q_l.y * q_d.y, dot(q_l, q_d)));
-    return max(max(0.0, q_l.x * q_d.x), max(q_l.y * q_d.y, dot(q_l, q_d)));
-}
-// Signed distance (px, < 0 = B) for band index q_k.
-float wbd_sd(float q_k, float q_t, float q_t0, float q_t1, float q_nb) {
-    int q_o = int(order + 0.5);
-    float q_s = clamp(stagger, 0.0, 0.95);
-    float q_dl = q_o == 0 ? q_hash3(vec3(q_k, floor(randomSeed), 17.0)).x : clamp(q_k / max(q_nb - 1.0, 1.0), 0.0, 1.0);
-    float q_l = clamp((tr_p() - q_dl * q_s) / (1.0 - q_s), 0.0, 1.0);
-    float q_pad = 0.5 * max(feather, tr_fp()) + 0.5 * borderWidth + 1.0;
-    float q_e = mix(q_t0 - q_pad, q_t1 + q_pad, q_l);
-    bool q_flip = q_o == 2 && mod(q_k, 2.0) > 0.5;
-    return q_flip ? (q_t1 + q_t0 - q_t) - q_e : q_t - q_e;
-}
+LINE = r"""
 vec4 aurea_main(vec2 uv) {
-    vec2 q_px = tr_px(uv);
-    vec2 q_n = vec2(sin(wipeAngle), -cos(wipeAngle));
-    vec2 q_tv = vec2(-q_n.y, q_n.x);
-    float q_n0; float q_n1 = wbd_ext(q_n, q_n0);
-    float q_t0; float q_t1 = wbd_ext(q_tv, q_t0);
-    float q_bw = max(bandWidth, 1.0);
-    float q_u = (dot(q_px, q_n) - q_n0) / q_bw;
-    float q_nb = ceil((q_n1 - q_n0) / q_bw);
-    float q_k = floor(q_u);
-    float q_t = dot(q_px, q_tv);
-    float q_sd = wbd_sd(q_k, q_t, q_t0, q_t1, q_nb);
-    float q_m = tr_mask(q_sd, feather);
-    // anti-alias the band boundary against the neighbouring band
-    float q_f = q_u - q_k;
-    float q_db = (q_f < 0.5 ? q_f : 1.0 - q_f) * q_bw;
-    float q_kn = q_f < 0.5 ? q_k - 1.0 : q_k + 1.0;
-    float q_mn = tr_mask(wbd_sd(q_kn, q_t, q_t0, q_t1, q_nb), feather);
-    float q_w = clamp(0.5 + q_db / tr_fp(), 0.0, 1.0);
-    q_m = mix(q_mn, q_m, q_w);
-    if (tr_p() <= 0.0001) q_m = 0.0;
-    if (tr_p() >= 0.9999) q_m = 1.0;
-    vec4 q_c = mix(tr_a(uv), tr_b(uv), q_m);
-    return tr_border(q_c, tr_band(q_sd, borderWidth) * step(0.0001, tr_p()) * step(tr_p(), 0.9999));
+    vec2 q_d = vec2(cos(angle), sin(angle));
+    float q_e = 0.5 * (abs(q_d.x) * aurea.layer.x + abs(q_d.y) * aurea.layer.y) * 2.0;
+    float q_v = tw_proj(tw_cf(uv), q_d);
+    return tw_comp(uv, vec2(q_v, 1.0 / max(q_e, 1.0)), 0.0, 0.0);
 }
 """
 
 
 def wipe_bands():
-    return tfx("wipe-bands", "SX Wipe Bands", "S_WipeBands",
-               "Parallel bands at any angle, each wiping B across its length with a delay from random, sequential "
-               "or alternating (direction flips per band) order and stagger; edges are feathered signed distances, "
-               "band boundaries are anti-aliased against their neighbours, optional border.",
-               common([A("wipeAngle", "Angle", 90), F("bandWidth", "Band Width (px)", 60, 2, 2000),
-                       E("order", "Order", ["Random", "Sequential", "Alternating"]), F("stagger", "Stagger", 0.5, 0, 0.95),
-                       F("feather", "Feather (px)", 6, 0, 1000), F("randomSeed", "Seed", 0, 0, 1000)], border=True),
-               single(BANDS, True))
+    return wipe("wipe-bands", "SX Wipe Line", "S_WipeLine",
+                "Straight wipe at any angle with an exact signed-distance edge: edge softness, a border band with "
+                "colour, opacity, softness and shift, and an analytic per-channel glow around the border with "
+                "noise flicker.", [A("angle", "Angle", 45, -3600, 3600)], LINE,
+                [{"id": "down", "name": "Top Down", "set": {"angle": -90}}])
 
 
-# ---------------------------------------------------------------- Wipe Checker
 CHECKER = r"""
 vec4 aurea_main(vec2 uv) {
-    float q_p = tr_p();
-    vec2 q_px = tr_px(uv);
-    float q_cs = max(cellSize, 2.0);
-    vec2 q_ci = floor(q_px / q_cs);
-    vec2 q_f = q_px - (q_ci + 0.5) * q_cs;
-    int q_o = int(order + 0.5);
-    float q_dl;
-    if (q_o == 0) q_dl = mod(q_ci.x + q_ci.y, 2.0);
-    else if (q_o == 1) q_dl = q_hash3(vec3(q_ci, floor(randomSeed) + 3.0)).x;
-    else { vec2 q_cc = ((q_ci + 0.5) * q_cs - aurea.layer.xy * 0.5) / (0.5 * aurea.layer.xy); q_dl = clamp(length(q_cc) / 1.4142, 0.0, 1.0); }
-    float q_s = clamp(stagger, 0.0, 0.95);
-    if (q_o == 0) q_s = max(q_s, 0.5);
-    float q_l = clamp((q_p - q_dl * q_s) / (1.0 - q_s), 0.0, 1.0);
-    int q_st = int(cellStyle + 0.5);
-    float q_m;
-    float q_h = 0.5 * q_cs + tr_fp();
-    if (q_st == 0) { float q_e = mix(-q_h, q_h, q_l); q_m = tr_mask(q_f.x - q_e, 0.0); if (q_l <= 0.0) q_m = 0.0; }
-    else if (q_st == 1) { vec2 q_d = abs(q_f) - q_l * q_h; float q_sd = length(max(q_d, 0.0)) + min(max(q_d.x, q_d.y), 0.0); q_m = q_l > 0.0 ? tr_mask(q_sd, 0.0) : 0.0; }
-    else q_m = q_l * q_l * (3.0 - 2.0 * q_l);
-    if (q_p >= 0.9999) q_m = 1.0;
-    return mix(tr_a(uv), tr_b(uv), q_m);
+    vec2 q_c = tw_cf(uv) / aurea.layer.x - shift;
+    q_c.x /= max(relWidPre, 0.1);
+    q_c = tw_rot(q_c, -angle);
+    vec2 q_cs = vec2(max(relWidth, 0.1), 1.0) / frequency;
+    vec2 q_q = q_c / q_cs;
+    vec2 q_i = floor(q_q); vec2 q_f = q_q - q_i - 0.5;
+    float q_par = mod(q_i.x + q_i.y, 2.0);
+    vec2 q_af = abs(q_f) * q_cs / q_cs.y;
+    float q_li = max(q_af.x, q_af.y) / max(q_cs.x / q_cs.y, 1.0);
+    float q_lm = max(q_cs.x, q_cs.y) / q_cs.y * 0.5 / max(q_cs.x / q_cs.y, 1.0);
+    float q_l = q_li / max(q_lm, 1e-4) * 0.5;                  // 0 at the centre .. 0.5 at the cell edge
+    bool q_grow = int(checkers + 0.5) == 1;
+    float q_v = 0.5 * q_par + (q_grow ? q_l : 0.5 - q_l);
+    float q_g = 0.5 / max(q_lm * q_cs.y * aurea.layer.x, 1.0);
+    return tw_comp(uv, vec2(q_v, q_g), gradAdd, gradAngle);
 }
 """
 
 
 def wipe_checker():
-    return tfx("wipe-checker", "SX Wipe Checker", "S_WipeChecker",
-               "Checkerboard transition: cells switch to B in checker, random or radial order with stagger, each "
-               "sliding, growing from its centre or fading, with anti-aliased cell edges.",
-               common([F("cellSize", "Cell Size (px)", 80, 2, 2000), E("order", "Order", ["Checker", "Random", "Radial"]),
-                       E("cellStyle", "Cell Style", ["Slide", "Grow", "Fade"], 1), F("stagger", "Stagger", 0.6, 0, 0.95),
-                       F("randomSeed", "Seed", 0, 0, 1000)]),
-               single(CHECKER))
+    return wipe("wipe-checker", "SX Wipe Checker", "S_WipeChecker",
+                "Checkerboard wipe: alternate cells switch in two waves, each cell as a square that grows from its "
+                "centre or shrinks away, on a rotatable, stretchable lattice (width before and after rotation), "
+                "optionally swept by an added gradient; soft edge, border band and analytic glow.",
+                [E("checkers", "Checkers", ["Shrink", "Grow"], 1), A("angle", "Angle", 45, -3600, 3600),
+                 F("frequency", "Frequency", 6, 0.1, 200), F("relWidth", "Rel Width", 1, 0.1, 10),
+                 F("relWidPre", "Rel Wid Pre Rot", 1, 0.1, 10), XY("shift", "Shift", (0, 0))] + grad_params(), CHECKER,
+                [{"id": "sweep", "name": "Checker Sweep", "set": {"gradAdd": 2}}])
 
 
-# ---------------------------------------------------------------- Wipe Pixelate
-WP_MIX = TR + r"""
-vec4 aurea_main(vec2 uv) {
-    float q_h = 0.5 * mixWidth + 1e-3;
-    return mix(tr_a(uv), tr_b(uv), smoothstep(0.5 - q_h, 0.5 + q_h, tr_p()));
-}
-"""
-
-
-def wipe_pixelate():
-    g = Graph()
-    g.add(WP_MIX, "pm", 1.0)
-    glsl, ins = blur_pyramid(g, "pp", "pm", 1.0, levels=7)
-    final = TR + glsl + r"""
-vec4 aurea_main(vec2 uv) {
-    float q_p = tr_p();
-    float q_k = pow(1.0 - abs(2.0 * q_p - 1.0), max(curve, 0.05));
-    float q_bs = max(maxBlock * q_k, 1.0);
-    if (q_bs * aurea.layer.z < 1.01) return texture(pm, uv);
-    vec2 q_px = tr_px(uv);
-    vec2 q_c = (floor(q_px / q_bs) + 0.5) * q_bs;
-    return pp_var(aurea_uv_from_layer(q_c / aurea.layer.xy), q_bs * 0.3);
-}
-"""
-    return tfx("wipe-pixelate", "SX Wipe Pixelate", "S_WipePixelate",
-               "A pixelates into ever larger blocks, crossfades to B at the coarsest point and resolves back: every "
-               "block takes the area-averaged colour of its footprint (gaussian pyramid, since a uniform crossfade "
-               "commutes with averaging only one pyramid is needed), block growth curve and mix width.",
-               common([F("maxBlock", "Max Block (px)", 48, 2, 400), F("curve", "Curve", 1, 0.2, 5),
-                       F("mixWidth", "Mix Width", 0.2, 0, 1)]),
-               g.final(final, ins + ["pm"]))
-
-
-# ---------------------------------------------------------------- Wipe Stripes
 STRIPES = r"""
 vec4 aurea_main(vec2 uv) {
-    float q_p = tr_p();
-    vec2 q_px = tr_px(uv);
-    vec2 q_n = vec2(cos(stripeAngle), sin(stripeAngle));
-    float q_sw = max(stripeWidth, 2.0);
-    float q_u = dot(q_px, q_n) / q_sw;
-    float q_k = floor(q_u);
-    float q_f = (q_u - q_k - 0.5) * q_sw;
-    float q_s = clamp(randomDelay, 0.0, 0.95);
-    float q_dl = q_hash3(vec3(q_k, floor(randomSeed), 23.0)).x;
-    float q_l = clamp((q_p - q_dl * q_s) / (1.0 - q_s), 0.0, 1.0);
-    q_l = q_l * q_l * (3.0 - 2.0 * q_l);
-    float q_h = 0.5 * q_sw + tr_fp() + softness;
-    float q_sd = stripeMode < 0.5 ? abs(q_f) - q_l * q_h : q_f + 0.5 * q_sw - q_l * (q_sw + 2.0 * (tr_fp() + softness));
-    float q_m = q_l > 0.0 ? tr_mask(q_sd, softness) : 0.0;
-    if (q_p >= 0.9999) q_m = 1.0;
-    return mix(tr_a(uv), tr_b(uv), q_m);
+    vec2 q_d = vec2(cos(angle), sin(angle));
+    float q_x = dot(tw_cf(uv), q_d) / aurea.layer.x * frequency + shiftStripes;
+    float q_v = fract(q_x);
+    return tw_comp(uv, vec2(q_v, frequency / aurea.layer.x), gradAdd, gradAngle);
 }
 """
 
 
 def wipe_stripes():
-    return tfx("wipe-stripes", "SX Wipe Stripes", "S_WipeStripes",
-               "Stripes at any angle open from their centre lines or sweep across, each with a random delay and an "
-               "eased opening; signed-distance edges with softness and a one-pixel minimum.",
-               common([A("stripeAngle", "Angle", 0), F("stripeWidth", "Stripe Width (px)", 60, 2, 2000),
-                       E("stripeMode", "Mode", ["Open From Center", "Sweep"]), F("randomDelay", "Random Delay", 0.4, 0, 0.95),
-                       F("softness", "Softness (px)", 1, 0, 200), F("randomSeed", "Seed", 0, 0, 1000)]),
-               single(STRIPES))
+    return wipe("wipe-stripes", "SX Wipe Stripes", "S_WipeStripes",
+                "Venetian-blind wipe: every stripe wipes across its own width at once, at any angle and frequency "
+                "with a stripe shift; an added gradient staggers the stripes into a sweep; soft edge, border band "
+                "and analytic glow.",
+                [A("angle", "Angle", 45, -3600, 3600), F("frequency", "Frequency", 6, 0.1, 200),
+                 F("shiftStripes", "Shift Stripes", 0, -100, 100)] + grad_params(), STRIPES,
+                [{"id": "stagger", "name": "Staggered", "set": {"gradAdd": 1.5, "gradAngle": 45}}])
 
 
-# ---------------------------------------------------------------- Wipe Circle
 CIRCLE = r"""
 vec4 aurea_main(vec2 uv) {
-    float q_p0 = tr_p();
-    float q_p = invertWipe > 0.5 ? 1.0 - q_p0 : q_p0;
-    vec2 q_c = aurea_layer_uv(center) * aurea.layer.xy;
-    vec2 q_v = tr_px(uv) - q_c;
-    vec2 q_asp = vec2(max(aspect, 0.05), 1.0);
-    float q_need = 0.0;
-    for (int q_i = 0; q_i < 4; ++q_i) {
-        vec2 q_k = vec2(float(q_i - 2 * (q_i / 2)), float(q_i / 2)) * aurea.layer.xy - q_c;
-        q_need = max(q_need, length(q_k / q_asp));
+    vec2 q_cc = (aurea_layer_uv(center) - 0.5) * vec2(1.0, -1.0) * aurea.layer.xy;
+    vec2 q_v = tw_rot(tw_cf(uv) - q_cc, -rotate);
+    q_v.x /= max(relWidth, 0.1);
+    float q_r = length(q_v);
+    // farthest frame corner from the centre, in the same stretched space
+    float q_rm = 0.0;
+    for (int q_k = 0; q_k < 4; ++q_k) {
+        vec2 q_k2 = vec2(q_k == 0 || q_k == 3 ? -0.5 : 0.5, q_k < 2 ? -0.5 : 0.5) * aurea.layer.xy - q_cc;
+        vec2 q_kr = tw_rot(q_k2, -rotate); q_kr.x /= max(relWidth, 0.1);
+        q_rm = max(q_rm, length(q_kr));
     }
-    float q_pad = 0.5 * max(feather, tr_fp()) + 0.5 * borderWidth + 1.0;
-    float q_r = q_p * (q_need + q_pad);
-    float q_sd = (length(q_v / q_asp) - q_r) * min(q_asp.x, 1.0);
-    float q_m = tr_mask(q_sd, feather);
-    if (invertWipe > 0.5) q_m = 1.0 - q_m;
-    if (q_p0 <= 0.0001) q_m = 0.0;
-    if (q_p0 >= 0.9999) q_m = 1.0;
-    vec4 q_c4 = mix(tr_a(uv), tr_b(uv), q_m);
-    return tr_border(q_c4, tr_band(q_sd, borderWidth) * step(0.0001, q_p0) * step(q_p0, 0.9999));
+    bool q_in = int(wipeDir + 0.5) == 0;
+    float q_vv = q_in ? 1.0 - q_r / q_rm : q_r / q_rm;
+    float q_g = 1.0 / max(q_rm * min(max(relWidth, 0.1), 1.0), 1.0);
+    return tw_comp(uv, vec2(q_vv, q_g), 0.0, 0.0);
 }
 """
 
 
 def wipe_circle():
-    return tfx("wipe-circle", "SX Wipe Circle", "S_WipeCircle",
-               "Circular or elliptical iris from any centre, sized to reach the farthest corner exactly, feather "
-               "down to one pixel, anti-aliased border and invert (closing iris).",
-               common([PT("center", "Center", (0.5, 0.5)), F("aspect", "Aspect", 1, 0.05, 20),
-                       F("feather", "Feather (px)", 10, 0, 1000), B("invertWipe", "Invert (close in)", False)], border=True),
-               single(CIRCLE, True))
+    return wipe("wipe-circle", "SX Wipe Circle", "S_WipeCircle",
+                "Circular wipe that closes in toward or opens out from a centre, as an ellipse (Rel Width) at any "
+                "rotation, timed so the last frame corner is reached exactly at 100 %; soft edge, border band and "
+                "analytic glow with noise flicker.",
+                [E("wipeDir", "Wipe Direction", ["Circle In", "Circle Out"], 0), F("relWidth", "Rel Width", 1, 0.1, 10),
+                 A("rotate", "Rotate", 0, -3600, 3600), PT("center", "Center", sp(0, 0))], CIRCLE,
+                [{"id": "iris", "name": "Iris Out", "set": {"wipeDir": 1, "borderW": 0.01, "borderColor": "#000000"}}])
+
+
+PIXELATE = TRH + r"""
+vec4 px_avg(vec2 q_c, vec2 q_bs, bool q_b) {
+    vec4 q_acc = vec4(0.0);
+    for (int q_y = 0; q_y < 4; ++q_y) for (int q_x = 0; q_x < 4; ++q_x) {
+        vec2 q_o = (vec2(float(q_x), float(q_y)) + 0.5) / 4.0 - 0.5;
+        vec2 q_l = clamp((q_c + q_o * q_bs) / aurea.layer.xy, vec2(0.0), vec2(1.0));
+        vec2 q_su = aurea_uv_from_layer(q_l);
+        q_acc += q_b ? tr_b(q_su) : tr_a(q_su);
+    }
+    return q_acc / 16.0;
+}
+vec4 aurea_main(vec2 uv) {
+    float q_p = tr_p();
+    vec2 q_px = tr_px(uv);
+    vec2 q_d = vec2(cos(angle), -sin(angle));
+    float q_L = abs(q_d.x) * aurea.layer.x + abs(q_d.y) * aurea.layer.y;
+    float q_bw = max(edgeWidth, 0.0138) * 0.15;                      // band half-width, fraction of the travel
+    vec2 q_bs = aurea.layer.x / max(pixFreq, 0.1) * vec2(max(pixRelW, 0.01), 1.0);
+    vec2 q_ci = floor(q_px / q_bs); vec2 q_cc = (q_ci + 0.5) * q_bs;
+    float q_w = mix(-q_bw, 1.0 + q_bw, q_p);
+    float q_s = dot(q_cc - 0.5 * aurea.layer.xy, q_d) / q_L + 0.5;
+    float q_rn = (q_hash3(vec3(q_ci, seed * 71.0)).x - 0.5) * chunky * q_bw * 2.0;
+    bool q_on = q_s + q_rn < q_w;
+    float q_k = 1.0 - smoothstep(0.0, q_bw, abs(q_s - q_w));
+    vec4 q_sharp = q_on ? tr_b(uv) : tr_a(uv);
+    vec4 q_blk = px_avg(q_cc, q_bs, q_on);
+    return tr_fin(mix(q_sharp, q_blk, q_k));
+}
+"""
+
+
+def wipe_pixelate():
+    params = (tr_head(TDIR_W, "Wipe")
+              + [F("edgeWidth", "Edge Width", 1, 0.0138, 10), A("angle", "Angle", 0, -3600, 3600),
+                 F("pixFreq", "Pixel Frequency", 20, 0.1, 400), F("pixRelW", "Pixel Rel Width", 1, 0.01, 10),
+                 F("chunky", "Chunky", 0, 0, 4), F("seed", "Seed", 0.23, 0, 100), opacity_param()])
+    presets = [{"id": "chunky", "name": "Chunky", "set": {"chunky": 1.5, "pixFreq": 12}},
+               {"id": "fine", "name": "Fine Mosaic", "set": {"pixFreq": 60, "edgeWidth": 0.5}},
+               {"id": "down", "name": "Top Down", "set": {"angle": -90}}]
+    return tfx("wipe-pixelate", "SX Wipe Pixelate", "S_WipePixelate",
+               "Pixelating wipe: a band around the moving edge turns into blocks (each the true average of its "
+               "area, from whichever clip the block belongs to) that switch block by block, optionally out of "
+               "order (Chunky); edge band width, angle, block frequency and aspect, seed.",
+               params, G().final(PIXELATE), presets=presets)
 
 
 EFFECTS = [clouds(), gradient(), grid(), caustics(), texture_plasma(), texture_spots(),

@@ -1,68 +1,215 @@
 {
-  "aureaPlugin": 3,
+  "aureaPlugin": 3.1,
   "id": "community.sxfx.dissolve-distort",
-  "version": "2.0.0",
+  "version": "3.0.0",
   "author": "aurea-plugins (independent implementation)",
   "name": {
     "en": "SX Dissolve Distort",
     "pt-BR": "SX Dissolve Distort"
   },
   "description": {
-    "en": "A melts into B: a smooth fractal displacement field swells to the middle of the transition and relaxes, A and B displaced in opposite directions and resampled with sharp/anisotropic filtering, while a noise-driven spread lets regions cross over at different times. Independent counterpart of the Boris FX Sapphire effect \"S_DissolveDistort\" for AUREA, written from scratch. Not affiliated with or endorsed by Boris FX.",
-    "pt-BR": "A melts into B: a smooth fractal displacement field swells to the middle of the transition and relaxes, A and B displaced in opposite directions and resampled with sharp/anisotropic filtering, while a noise-driven spread lets regions cross over at different times. Equivalente independente do efeito \"S_DissolveDistort\" do Boris FX Sapphire para o AUREA, escrito do zero. Sem vinculo com a Boris FX."
+    "en": "Each clip refracts through its own smoothed luminance (Smoothness) while they crossfade: the outgoing and incoming displacements have their own relative amplitudes (opposite by default), a rotatable warp direction, slow-in / slow-out envelope, wrap modes and filter switch. Independent counterpart of the Boris FX Sapphire effect \"S_DissolveDistort\" for AUREA, written from scratch. Not affiliated with or endorsed by Boris FX.",
+    "pt-BR": "Each clip refracts through its own smoothed luminance (Smoothness) while they crossfade: the outgoing and incoming displacements have their own relative amplitudes (opposite by default), a rotatable warp direction, slow-in / slow-out envelope, wrap modes and filter switch. Equivalente independente do efeito \"S_DissolveDistort\" do Boris FX Sapphire para o AUREA, escrito do zero. Sem vinculo com a Boris FX."
   },
   "category": "SX Transitions",
   "kind": "shader",
   "params": [
     {
-      "id": "completion",
-      "type": "float",
-      "label": "Transition Completion",
-      "default": 0,
-      "min": 0,
-      "max": 100
-    },
-    {
-      "id": "destination",
+      "id": "bgLayer",
       "type": "layerImage",
-      "label": "Destination Layer"
+      "label": "Back"
     },
     {
-      "id": "amount",
-      "type": "float",
-      "label": "Distort Amount (px)",
-      "default": 60,
-      "min": 0,
-      "max": 800
+      "id": "transDir",
+      "type": "enum",
+      "label": "Transition Dir",
+      "options": [
+        "Dissolve Off to Bg",
+        "Dissolve On from Bg",
+        "Auto Trans"
+      ],
+      "default": 0
     },
     {
-      "id": "noiseScale",
+      "id": "percent",
       "type": "float",
-      "label": "Noise Scale (px)",
-      "default": 160,
-      "min": 2,
-      "max": 2000
-    },
-    {
-      "id": "spread",
-      "type": "float",
-      "label": "Spread",
-      "default": 0.5,
-      "min": 0,
-      "max": 0.95
-    },
-    {
-      "id": "randomSeed",
-      "type": "float",
-      "label": "Seed",
+      "label": "Dissolve Percent",
       "default": 0,
       "min": 0,
-      "max": 1000
+      "max": 1
+    },
+    {
+      "id": "autoStart",
+      "type": "float",
+      "label": "Auto Start (s)",
+      "default": 0,
+      "min": 0,
+      "max": 3600,
+      "visible_if": {
+        "param": "transDir",
+        "equals": 2
+      }
+    },
+    {
+      "id": "autoDur",
+      "type": "float",
+      "label": "Auto Duration (s)",
+      "default": 1,
+      "min": 0.01,
+      "max": 600,
+      "visible_if": {
+        "param": "transDir",
+        "equals": 2
+      }
+    },
+    {
+      "id": "amplitude",
+      "type": "float",
+      "label": "Amplitude",
+      "default": 1,
+      "min": -10,
+      "max": 10
+    },
+    {
+      "id": "relFrom",
+      "type": "float",
+      "label": "Rel Amp From",
+      "default": 1,
+      "min": -10,
+      "max": 10
+    },
+    {
+      "id": "relTo",
+      "type": "float",
+      "label": "Rel Amp To",
+      "default": -1,
+      "min": -10,
+      "max": 10
+    },
+    {
+      "id": "smoothness",
+      "type": "float",
+      "label": "Smoothness",
+      "default": 0.25,
+      "min": 0,
+      "max": 4
+    },
+    {
+      "id": "rotWarp",
+      "type": "angle",
+      "label": "Rotate Warp Dir",
+      "default": 0,
+      "min": -3600,
+      "max": 3600
+    },
+    {
+      "id": "slowIn",
+      "type": "float",
+      "label": "Slow In",
+      "default": 0.2,
+      "min": 0,
+      "max": 1
+    },
+    {
+      "id": "slowOut",
+      "type": "float",
+      "label": "Slow Out",
+      "default": 0.2,
+      "min": 0,
+      "max": 1
+    },
+    {
+      "id": "wrapX",
+      "type": "enum",
+      "label": "Wrap X",
+      "options": [
+        "No",
+        "Tile",
+        "Reflect"
+      ],
+      "default": 2
+    },
+    {
+      "id": "wrapY",
+      "type": "enum",
+      "label": "Wrap Y",
+      "options": [
+        "No",
+        "Tile",
+        "Reflect"
+      ],
+      "default": 2
+    },
+    {
+      "id": "filterOn",
+      "type": "bool",
+      "label": "Filter",
+      "default": true
+    },
+    {
+      "id": "opacityMode",
+      "type": "enum",
+      "label": "Opacity",
+      "options": [
+        "All Opaque",
+        "Normal",
+        "As Premult"
+      ],
+      "default": 1
+    }
+  ],
+  "presets": [
+    {
+      "id": "melt",
+      "name": "Melt",
+      "set": {
+        "amplitude": 2,
+        "smoothness": 0.6
+      }
+    },
+    {
+      "id": "shatter",
+      "name": "Crisp Refraction",
+      "set": {
+        "smoothness": 0.05,
+        "amplitude": 1.5
+      }
+    },
+    {
+      "id": "swirl",
+      "name": "Sideways Flow",
+      "set": {
+        "rotWarp": 90
+      }
     }
   ],
   "passes": [
     {
-      "shader": "main.frag"
+      "shader": "pass1.frag",
+      "target": "ddp",
+      "scale": 0.5
+    },
+    {
+      "shader": "pass2.frag",
+      "target": "ddbh",
+      "scale": 0.5,
+      "inputs": {
+        "ddp": "ddp"
+      }
+    },
+    {
+      "shader": "pass3.frag",
+      "target": "ddbv",
+      "scale": 0.5,
+      "inputs": {
+        "ddbh": "ddbh"
+      }
+    },
+    {
+      "shader": "pass4.frag",
+      "inputs": {
+        "ddbv": "ddbv"
+      }
     }
   ],
   "margin": 120
