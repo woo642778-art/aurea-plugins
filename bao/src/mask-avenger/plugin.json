@@ -1,0 +1,1515 @@
+{
+  "aureaPlugin": 3.1,
+  "id": "community.bxfx.mask-avenger",
+  "version": "1.0.0",
+  "author": "aurea-plugins (independent implementation)",
+  "name": {
+    "en": "BX Mask Avenger",
+    "pt-BR": "BX Mask Avenger"
+  },
+  "description": {
+    "en": "A mask with every vertex a point control (canvas handle, keyframes, expressions): automatic Catmull-Rom, manual or corner tangents, optional per-vertex Z with 3D rotation and perspective. Masks the layer (add, subtract, intersect, matte view) with a distance feather and falloff curves, expansion, opacity and invert, or draws it (fill, stroke with trim start / end / offset). Scripts import a mask (baked when animated), write the path back to a mask, create a null per vertex and bake the vertices from the nulls. Independent counterpart of the BAO Plugins tool \"Mask Avenger\" for AUREA, written from scratch (own maths and scripts; no BAO code or assets). Not affiliated with or endorsed by BAO Plugins or aescripts.",
+    "pt-BR": "A mask with every vertex a point control (canvas handle, keyframes, expressions): automatic Catmull-Rom, manual or corner tangents, optional per-vertex Z with 3D rotation and perspective. Masks the layer (add, subtract, intersect, matte view) with a distance feather and falloff curves, expansion, opacity and invert, or draws it (fill, stroke with trim start / end / offset). Scripts import a mask (baked when animated), write the path back to a mask, create a null per vertex and bake the vertices from the nulls. Equivalente independente da ferramenta \"Mask Avenger\" da BAO Plugins para o AUREA, escrito do zero (matematica e scripts proprios; nenhum codigo ou recurso da BAO). Sem vinculo com a BAO Plugins ou a aescripts."
+  },
+  "category": "BX Mask",
+  "kind": "shader",
+  "params": [
+    {
+      "id": "vertexCount",
+      "type": "int",
+      "label": "Vertices",
+      "default": 16,
+      "min": 2,
+      "max": 16
+    },
+    {
+      "id": "closedPath",
+      "type": "bool",
+      "label": "Closed",
+      "default": true
+    },
+    {
+      "id": "tangentMode",
+      "type": "enum",
+      "label": "Tangents",
+      "options": [
+        "Auto Smooth",
+        "Manual",
+        "Corner"
+      ],
+      "default": 0
+    },
+    {
+      "id": "tension",
+      "type": "float",
+      "label": "Smoothness %",
+      "default": 100,
+      "min": 0,
+      "max": 300,
+      "visible_if": {
+        "param": "tangentMode",
+        "equals": 0
+      }
+    },
+    {
+      "id": "v1",
+      "type": "point",
+      "label": "Vertex 1",
+      "default": [
+        0.5,
+        0.14
+      ]
+    },
+    {
+      "id": "v2",
+      "type": "point",
+      "label": "Vertex 2",
+      "default": [
+        0.5842,
+        0.1674
+      ]
+    },
+    {
+      "id": "v3",
+      "type": "point",
+      "label": "Vertex 3",
+      "default": [
+        0.6556,
+        0.2454
+      ]
+    },
+    {
+      "id": "v4",
+      "type": "point",
+      "label": "Vertex 4",
+      "default": [
+        0.7033,
+        0.3622
+      ]
+    },
+    {
+      "id": "v5",
+      "type": "point",
+      "label": "Vertex 5",
+      "default": [
+        0.72,
+        0.5
+      ]
+    },
+    {
+      "id": "v6",
+      "type": "point",
+      "label": "Vertex 6",
+      "default": [
+        0.7033,
+        0.6378
+      ]
+    },
+    {
+      "id": "v7",
+      "type": "point",
+      "label": "Vertex 7",
+      "default": [
+        0.6556,
+        0.7546
+      ]
+    },
+    {
+      "id": "v8",
+      "type": "point",
+      "label": "Vertex 8",
+      "default": [
+        0.5842,
+        0.8326
+      ]
+    },
+    {
+      "id": "v9",
+      "type": "point",
+      "label": "Vertex 9",
+      "default": [
+        0.5,
+        0.86
+      ]
+    },
+    {
+      "id": "v10",
+      "type": "point",
+      "label": "Vertex 10",
+      "default": [
+        0.4158,
+        0.8326
+      ]
+    },
+    {
+      "id": "v11",
+      "type": "point",
+      "label": "Vertex 11",
+      "default": [
+        0.3444,
+        0.7546
+      ]
+    },
+    {
+      "id": "v12",
+      "type": "point",
+      "label": "Vertex 12",
+      "default": [
+        0.2967,
+        0.6378
+      ]
+    },
+    {
+      "id": "v13",
+      "type": "point",
+      "label": "Vertex 13",
+      "default": [
+        0.28,
+        0.5
+      ]
+    },
+    {
+      "id": "v14",
+      "type": "point",
+      "label": "Vertex 14",
+      "default": [
+        0.2967,
+        0.3622
+      ]
+    },
+    {
+      "id": "v15",
+      "type": "point",
+      "label": "Vertex 15",
+      "default": [
+        0.3444,
+        0.2454
+      ]
+    },
+    {
+      "id": "v16",
+      "type": "point",
+      "label": "Vertex 16",
+      "default": [
+        0.4158,
+        0.1674
+      ]
+    },
+    {
+      "id": "i1x",
+      "type": "float",
+      "label": "Vertex 1 In Tangent X",
+      "default": 0,
+      "min": -20000,
+      "max": 20000,
+      "visible_if": {
+        "param": "tangentMode",
+        "equals": 1
+      }
+    },
+    {
+      "id": "i1y",
+      "type": "float",
+      "label": "Vertex 1 In Tangent Y",
+      "default": 0,
+      "min": -20000,
+      "max": 20000,
+      "visible_if": {
+        "param": "tangentMode",
+        "equals": 1
+      }
+    },
+    {
+      "id": "o1x",
+      "type": "float",
+      "label": "Vertex 1 Out Tangent X",
+      "default": 0,
+      "min": -20000,
+      "max": 20000,
+      "visible_if": {
+        "param": "tangentMode",
+        "equals": 1
+      }
+    },
+    {
+      "id": "o1y",
+      "type": "float",
+      "label": "Vertex 1 Out Tangent Y",
+      "default": 0,
+      "min": -20000,
+      "max": 20000,
+      "visible_if": {
+        "param": "tangentMode",
+        "equals": 1
+      }
+    },
+    {
+      "id": "i2x",
+      "type": "float",
+      "label": "Vertex 2 In Tangent X",
+      "default": 0,
+      "min": -20000,
+      "max": 20000,
+      "visible_if": {
+        "param": "tangentMode",
+        "equals": 1
+      }
+    },
+    {
+      "id": "i2y",
+      "type": "float",
+      "label": "Vertex 2 In Tangent Y",
+      "default": 0,
+      "min": -20000,
+      "max": 20000,
+      "visible_if": {
+        "param": "tangentMode",
+        "equals": 1
+      }
+    },
+    {
+      "id": "o2x",
+      "type": "float",
+      "label": "Vertex 2 Out Tangent X",
+      "default": 0,
+      "min": -20000,
+      "max": 20000,
+      "visible_if": {
+        "param": "tangentMode",
+        "equals": 1
+      }
+    },
+    {
+      "id": "o2y",
+      "type": "float",
+      "label": "Vertex 2 Out Tangent Y",
+      "default": 0,
+      "min": -20000,
+      "max": 20000,
+      "visible_if": {
+        "param": "tangentMode",
+        "equals": 1
+      }
+    },
+    {
+      "id": "i3x",
+      "type": "float",
+      "label": "Vertex 3 In Tangent X",
+      "default": 0,
+      "min": -20000,
+      "max": 20000,
+      "visible_if": {
+        "param": "tangentMode",
+        "equals": 1
+      }
+    },
+    {
+      "id": "i3y",
+      "type": "float",
+      "label": "Vertex 3 In Tangent Y",
+      "default": 0,
+      "min": -20000,
+      "max": 20000,
+      "visible_if": {
+        "param": "tangentMode",
+        "equals": 1
+      }
+    },
+    {
+      "id": "o3x",
+      "type": "float",
+      "label": "Vertex 3 Out Tangent X",
+      "default": 0,
+      "min": -20000,
+      "max": 20000,
+      "visible_if": {
+        "param": "tangentMode",
+        "equals": 1
+      }
+    },
+    {
+      "id": "o3y",
+      "type": "float",
+      "label": "Vertex 3 Out Tangent Y",
+      "default": 0,
+      "min": -20000,
+      "max": 20000,
+      "visible_if": {
+        "param": "tangentMode",
+        "equals": 1
+      }
+    },
+    {
+      "id": "i4x",
+      "type": "float",
+      "label": "Vertex 4 In Tangent X",
+      "default": 0,
+      "min": -20000,
+      "max": 20000,
+      "visible_if": {
+        "param": "tangentMode",
+        "equals": 1
+      }
+    },
+    {
+      "id": "i4y",
+      "type": "float",
+      "label": "Vertex 4 In Tangent Y",
+      "default": 0,
+      "min": -20000,
+      "max": 20000,
+      "visible_if": {
+        "param": "tangentMode",
+        "equals": 1
+      }
+    },
+    {
+      "id": "o4x",
+      "type": "float",
+      "label": "Vertex 4 Out Tangent X",
+      "default": 0,
+      "min": -20000,
+      "max": 20000,
+      "visible_if": {
+        "param": "tangentMode",
+        "equals": 1
+      }
+    },
+    {
+      "id": "o4y",
+      "type": "float",
+      "label": "Vertex 4 Out Tangent Y",
+      "default": 0,
+      "min": -20000,
+      "max": 20000,
+      "visible_if": {
+        "param": "tangentMode",
+        "equals": 1
+      }
+    },
+    {
+      "id": "i5x",
+      "type": "float",
+      "label": "Vertex 5 In Tangent X",
+      "default": 0,
+      "min": -20000,
+      "max": 20000,
+      "visible_if": {
+        "param": "tangentMode",
+        "equals": 1
+      }
+    },
+    {
+      "id": "i5y",
+      "type": "float",
+      "label": "Vertex 5 In Tangent Y",
+      "default": 0,
+      "min": -20000,
+      "max": 20000,
+      "visible_if": {
+        "param": "tangentMode",
+        "equals": 1
+      }
+    },
+    {
+      "id": "o5x",
+      "type": "float",
+      "label": "Vertex 5 Out Tangent X",
+      "default": 0,
+      "min": -20000,
+      "max": 20000,
+      "visible_if": {
+        "param": "tangentMode",
+        "equals": 1
+      }
+    },
+    {
+      "id": "o5y",
+      "type": "float",
+      "label": "Vertex 5 Out Tangent Y",
+      "default": 0,
+      "min": -20000,
+      "max": 20000,
+      "visible_if": {
+        "param": "tangentMode",
+        "equals": 1
+      }
+    },
+    {
+      "id": "i6x",
+      "type": "float",
+      "label": "Vertex 6 In Tangent X",
+      "default": 0,
+      "min": -20000,
+      "max": 20000,
+      "visible_if": {
+        "param": "tangentMode",
+        "equals": 1
+      }
+    },
+    {
+      "id": "i6y",
+      "type": "float",
+      "label": "Vertex 6 In Tangent Y",
+      "default": 0,
+      "min": -20000,
+      "max": 20000,
+      "visible_if": {
+        "param": "tangentMode",
+        "equals": 1
+      }
+    },
+    {
+      "id": "o6x",
+      "type": "float",
+      "label": "Vertex 6 Out Tangent X",
+      "default": 0,
+      "min": -20000,
+      "max": 20000,
+      "visible_if": {
+        "param": "tangentMode",
+        "equals": 1
+      }
+    },
+    {
+      "id": "o6y",
+      "type": "float",
+      "label": "Vertex 6 Out Tangent Y",
+      "default": 0,
+      "min": -20000,
+      "max": 20000,
+      "visible_if": {
+        "param": "tangentMode",
+        "equals": 1
+      }
+    },
+    {
+      "id": "i7x",
+      "type": "float",
+      "label": "Vertex 7 In Tangent X",
+      "default": 0,
+      "min": -20000,
+      "max": 20000,
+      "visible_if": {
+        "param": "tangentMode",
+        "equals": 1
+      }
+    },
+    {
+      "id": "i7y",
+      "type": "float",
+      "label": "Vertex 7 In Tangent Y",
+      "default": 0,
+      "min": -20000,
+      "max": 20000,
+      "visible_if": {
+        "param": "tangentMode",
+        "equals": 1
+      }
+    },
+    {
+      "id": "o7x",
+      "type": "float",
+      "label": "Vertex 7 Out Tangent X",
+      "default": 0,
+      "min": -20000,
+      "max": 20000,
+      "visible_if": {
+        "param": "tangentMode",
+        "equals": 1
+      }
+    },
+    {
+      "id": "o7y",
+      "type": "float",
+      "label": "Vertex 7 Out Tangent Y",
+      "default": 0,
+      "min": -20000,
+      "max": 20000,
+      "visible_if": {
+        "param": "tangentMode",
+        "equals": 1
+      }
+    },
+    {
+      "id": "i8x",
+      "type": "float",
+      "label": "Vertex 8 In Tangent X",
+      "default": 0,
+      "min": -20000,
+      "max": 20000,
+      "visible_if": {
+        "param": "tangentMode",
+        "equals": 1
+      }
+    },
+    {
+      "id": "i8y",
+      "type": "float",
+      "label": "Vertex 8 In Tangent Y",
+      "default": 0,
+      "min": -20000,
+      "max": 20000,
+      "visible_if": {
+        "param": "tangentMode",
+        "equals": 1
+      }
+    },
+    {
+      "id": "o8x",
+      "type": "float",
+      "label": "Vertex 8 Out Tangent X",
+      "default": 0,
+      "min": -20000,
+      "max": 20000,
+      "visible_if": {
+        "param": "tangentMode",
+        "equals": 1
+      }
+    },
+    {
+      "id": "o8y",
+      "type": "float",
+      "label": "Vertex 8 Out Tangent Y",
+      "default": 0,
+      "min": -20000,
+      "max": 20000,
+      "visible_if": {
+        "param": "tangentMode",
+        "equals": 1
+      }
+    },
+    {
+      "id": "i9x",
+      "type": "float",
+      "label": "Vertex 9 In Tangent X",
+      "default": 0,
+      "min": -20000,
+      "max": 20000,
+      "visible_if": {
+        "param": "tangentMode",
+        "equals": 1
+      }
+    },
+    {
+      "id": "i9y",
+      "type": "float",
+      "label": "Vertex 9 In Tangent Y",
+      "default": 0,
+      "min": -20000,
+      "max": 20000,
+      "visible_if": {
+        "param": "tangentMode",
+        "equals": 1
+      }
+    },
+    {
+      "id": "o9x",
+      "type": "float",
+      "label": "Vertex 9 Out Tangent X",
+      "default": 0,
+      "min": -20000,
+      "max": 20000,
+      "visible_if": {
+        "param": "tangentMode",
+        "equals": 1
+      }
+    },
+    {
+      "id": "o9y",
+      "type": "float",
+      "label": "Vertex 9 Out Tangent Y",
+      "default": 0,
+      "min": -20000,
+      "max": 20000,
+      "visible_if": {
+        "param": "tangentMode",
+        "equals": 1
+      }
+    },
+    {
+      "id": "i10x",
+      "type": "float",
+      "label": "Vertex 10 In Tangent X",
+      "default": 0,
+      "min": -20000,
+      "max": 20000,
+      "visible_if": {
+        "param": "tangentMode",
+        "equals": 1
+      }
+    },
+    {
+      "id": "i10y",
+      "type": "float",
+      "label": "Vertex 10 In Tangent Y",
+      "default": 0,
+      "min": -20000,
+      "max": 20000,
+      "visible_if": {
+        "param": "tangentMode",
+        "equals": 1
+      }
+    },
+    {
+      "id": "o10x",
+      "type": "float",
+      "label": "Vertex 10 Out Tangent X",
+      "default": 0,
+      "min": -20000,
+      "max": 20000,
+      "visible_if": {
+        "param": "tangentMode",
+        "equals": 1
+      }
+    },
+    {
+      "id": "o10y",
+      "type": "float",
+      "label": "Vertex 10 Out Tangent Y",
+      "default": 0,
+      "min": -20000,
+      "max": 20000,
+      "visible_if": {
+        "param": "tangentMode",
+        "equals": 1
+      }
+    },
+    {
+      "id": "i11x",
+      "type": "float",
+      "label": "Vertex 11 In Tangent X",
+      "default": 0,
+      "min": -20000,
+      "max": 20000,
+      "visible_if": {
+        "param": "tangentMode",
+        "equals": 1
+      }
+    },
+    {
+      "id": "i11y",
+      "type": "float",
+      "label": "Vertex 11 In Tangent Y",
+      "default": 0,
+      "min": -20000,
+      "max": 20000,
+      "visible_if": {
+        "param": "tangentMode",
+        "equals": 1
+      }
+    },
+    {
+      "id": "o11x",
+      "type": "float",
+      "label": "Vertex 11 Out Tangent X",
+      "default": 0,
+      "min": -20000,
+      "max": 20000,
+      "visible_if": {
+        "param": "tangentMode",
+        "equals": 1
+      }
+    },
+    {
+      "id": "o11y",
+      "type": "float",
+      "label": "Vertex 11 Out Tangent Y",
+      "default": 0,
+      "min": -20000,
+      "max": 20000,
+      "visible_if": {
+        "param": "tangentMode",
+        "equals": 1
+      }
+    },
+    {
+      "id": "i12x",
+      "type": "float",
+      "label": "Vertex 12 In Tangent X",
+      "default": 0,
+      "min": -20000,
+      "max": 20000,
+      "visible_if": {
+        "param": "tangentMode",
+        "equals": 1
+      }
+    },
+    {
+      "id": "i12y",
+      "type": "float",
+      "label": "Vertex 12 In Tangent Y",
+      "default": 0,
+      "min": -20000,
+      "max": 20000,
+      "visible_if": {
+        "param": "tangentMode",
+        "equals": 1
+      }
+    },
+    {
+      "id": "o12x",
+      "type": "float",
+      "label": "Vertex 12 Out Tangent X",
+      "default": 0,
+      "min": -20000,
+      "max": 20000,
+      "visible_if": {
+        "param": "tangentMode",
+        "equals": 1
+      }
+    },
+    {
+      "id": "o12y",
+      "type": "float",
+      "label": "Vertex 12 Out Tangent Y",
+      "default": 0,
+      "min": -20000,
+      "max": 20000,
+      "visible_if": {
+        "param": "tangentMode",
+        "equals": 1
+      }
+    },
+    {
+      "id": "i13x",
+      "type": "float",
+      "label": "Vertex 13 In Tangent X",
+      "default": 0,
+      "min": -20000,
+      "max": 20000,
+      "visible_if": {
+        "param": "tangentMode",
+        "equals": 1
+      }
+    },
+    {
+      "id": "i13y",
+      "type": "float",
+      "label": "Vertex 13 In Tangent Y",
+      "default": 0,
+      "min": -20000,
+      "max": 20000,
+      "visible_if": {
+        "param": "tangentMode",
+        "equals": 1
+      }
+    },
+    {
+      "id": "o13x",
+      "type": "float",
+      "label": "Vertex 13 Out Tangent X",
+      "default": 0,
+      "min": -20000,
+      "max": 20000,
+      "visible_if": {
+        "param": "tangentMode",
+        "equals": 1
+      }
+    },
+    {
+      "id": "o13y",
+      "type": "float",
+      "label": "Vertex 13 Out Tangent Y",
+      "default": 0,
+      "min": -20000,
+      "max": 20000,
+      "visible_if": {
+        "param": "tangentMode",
+        "equals": 1
+      }
+    },
+    {
+      "id": "i14x",
+      "type": "float",
+      "label": "Vertex 14 In Tangent X",
+      "default": 0,
+      "min": -20000,
+      "max": 20000,
+      "visible_if": {
+        "param": "tangentMode",
+        "equals": 1
+      }
+    },
+    {
+      "id": "i14y",
+      "type": "float",
+      "label": "Vertex 14 In Tangent Y",
+      "default": 0,
+      "min": -20000,
+      "max": 20000,
+      "visible_if": {
+        "param": "tangentMode",
+        "equals": 1
+      }
+    },
+    {
+      "id": "o14x",
+      "type": "float",
+      "label": "Vertex 14 Out Tangent X",
+      "default": 0,
+      "min": -20000,
+      "max": 20000,
+      "visible_if": {
+        "param": "tangentMode",
+        "equals": 1
+      }
+    },
+    {
+      "id": "o14y",
+      "type": "float",
+      "label": "Vertex 14 Out Tangent Y",
+      "default": 0,
+      "min": -20000,
+      "max": 20000,
+      "visible_if": {
+        "param": "tangentMode",
+        "equals": 1
+      }
+    },
+    {
+      "id": "i15x",
+      "type": "float",
+      "label": "Vertex 15 In Tangent X",
+      "default": 0,
+      "min": -20000,
+      "max": 20000,
+      "visible_if": {
+        "param": "tangentMode",
+        "equals": 1
+      }
+    },
+    {
+      "id": "i15y",
+      "type": "float",
+      "label": "Vertex 15 In Tangent Y",
+      "default": 0,
+      "min": -20000,
+      "max": 20000,
+      "visible_if": {
+        "param": "tangentMode",
+        "equals": 1
+      }
+    },
+    {
+      "id": "o15x",
+      "type": "float",
+      "label": "Vertex 15 Out Tangent X",
+      "default": 0,
+      "min": -20000,
+      "max": 20000,
+      "visible_if": {
+        "param": "tangentMode",
+        "equals": 1
+      }
+    },
+    {
+      "id": "o15y",
+      "type": "float",
+      "label": "Vertex 15 Out Tangent Y",
+      "default": 0,
+      "min": -20000,
+      "max": 20000,
+      "visible_if": {
+        "param": "tangentMode",
+        "equals": 1
+      }
+    },
+    {
+      "id": "i16x",
+      "type": "float",
+      "label": "Vertex 16 In Tangent X",
+      "default": 0,
+      "min": -20000,
+      "max": 20000,
+      "visible_if": {
+        "param": "tangentMode",
+        "equals": 1
+      }
+    },
+    {
+      "id": "i16y",
+      "type": "float",
+      "label": "Vertex 16 In Tangent Y",
+      "default": 0,
+      "min": -20000,
+      "max": 20000,
+      "visible_if": {
+        "param": "tangentMode",
+        "equals": 1
+      }
+    },
+    {
+      "id": "o16x",
+      "type": "float",
+      "label": "Vertex 16 Out Tangent X",
+      "default": 0,
+      "min": -20000,
+      "max": 20000,
+      "visible_if": {
+        "param": "tangentMode",
+        "equals": 1
+      }
+    },
+    {
+      "id": "o16y",
+      "type": "float",
+      "label": "Vertex 16 Out Tangent Y",
+      "default": 0,
+      "min": -20000,
+      "max": 20000,
+      "visible_if": {
+        "param": "tangentMode",
+        "equals": 1
+      }
+    },
+    {
+      "id": "mode3d",
+      "type": "bool",
+      "label": "3D Mask",
+      "default": false
+    },
+    {
+      "id": "z1",
+      "type": "float",
+      "label": "Vertex 1 Z",
+      "default": 0,
+      "min": -20000,
+      "max": 20000,
+      "visible_if": {
+        "param": "mode3d",
+        "equals": true
+      }
+    },
+    {
+      "id": "z2",
+      "type": "float",
+      "label": "Vertex 2 Z",
+      "default": 0,
+      "min": -20000,
+      "max": 20000,
+      "visible_if": {
+        "param": "mode3d",
+        "equals": true
+      }
+    },
+    {
+      "id": "z3",
+      "type": "float",
+      "label": "Vertex 3 Z",
+      "default": 0,
+      "min": -20000,
+      "max": 20000,
+      "visible_if": {
+        "param": "mode3d",
+        "equals": true
+      }
+    },
+    {
+      "id": "z4",
+      "type": "float",
+      "label": "Vertex 4 Z",
+      "default": 0,
+      "min": -20000,
+      "max": 20000,
+      "visible_if": {
+        "param": "mode3d",
+        "equals": true
+      }
+    },
+    {
+      "id": "z5",
+      "type": "float",
+      "label": "Vertex 5 Z",
+      "default": 0,
+      "min": -20000,
+      "max": 20000,
+      "visible_if": {
+        "param": "mode3d",
+        "equals": true
+      }
+    },
+    {
+      "id": "z6",
+      "type": "float",
+      "label": "Vertex 6 Z",
+      "default": 0,
+      "min": -20000,
+      "max": 20000,
+      "visible_if": {
+        "param": "mode3d",
+        "equals": true
+      }
+    },
+    {
+      "id": "z7",
+      "type": "float",
+      "label": "Vertex 7 Z",
+      "default": 0,
+      "min": -20000,
+      "max": 20000,
+      "visible_if": {
+        "param": "mode3d",
+        "equals": true
+      }
+    },
+    {
+      "id": "z8",
+      "type": "float",
+      "label": "Vertex 8 Z",
+      "default": 0,
+      "min": -20000,
+      "max": 20000,
+      "visible_if": {
+        "param": "mode3d",
+        "equals": true
+      }
+    },
+    {
+      "id": "z9",
+      "type": "float",
+      "label": "Vertex 9 Z",
+      "default": 0,
+      "min": -20000,
+      "max": 20000,
+      "visible_if": {
+        "param": "mode3d",
+        "equals": true
+      }
+    },
+    {
+      "id": "z10",
+      "type": "float",
+      "label": "Vertex 10 Z",
+      "default": 0,
+      "min": -20000,
+      "max": 20000,
+      "visible_if": {
+        "param": "mode3d",
+        "equals": true
+      }
+    },
+    {
+      "id": "z11",
+      "type": "float",
+      "label": "Vertex 11 Z",
+      "default": 0,
+      "min": -20000,
+      "max": 20000,
+      "visible_if": {
+        "param": "mode3d",
+        "equals": true
+      }
+    },
+    {
+      "id": "z12",
+      "type": "float",
+      "label": "Vertex 12 Z",
+      "default": 0,
+      "min": -20000,
+      "max": 20000,
+      "visible_if": {
+        "param": "mode3d",
+        "equals": true
+      }
+    },
+    {
+      "id": "z13",
+      "type": "float",
+      "label": "Vertex 13 Z",
+      "default": 0,
+      "min": -20000,
+      "max": 20000,
+      "visible_if": {
+        "param": "mode3d",
+        "equals": true
+      }
+    },
+    {
+      "id": "z14",
+      "type": "float",
+      "label": "Vertex 14 Z",
+      "default": 0,
+      "min": -20000,
+      "max": 20000,
+      "visible_if": {
+        "param": "mode3d",
+        "equals": true
+      }
+    },
+    {
+      "id": "z15",
+      "type": "float",
+      "label": "Vertex 15 Z",
+      "default": 0,
+      "min": -20000,
+      "max": 20000,
+      "visible_if": {
+        "param": "mode3d",
+        "equals": true
+      }
+    },
+    {
+      "id": "z16",
+      "type": "float",
+      "label": "Vertex 16 Z",
+      "default": 0,
+      "min": -20000,
+      "max": 20000,
+      "visible_if": {
+        "param": "mode3d",
+        "equals": true
+      }
+    },
+    {
+      "id": "rotX",
+      "type": "angle",
+      "label": "3D Rotation X",
+      "default": 0,
+      "min": -360,
+      "max": 360,
+      "visible_if": {
+        "param": "mode3d",
+        "equals": true
+      }
+    },
+    {
+      "id": "rotY",
+      "type": "angle",
+      "label": "3D Rotation Y",
+      "default": 0,
+      "min": -360,
+      "max": 360,
+      "visible_if": {
+        "param": "mode3d",
+        "equals": true
+      }
+    },
+    {
+      "id": "rotZ",
+      "type": "angle",
+      "label": "3D Rotation Z",
+      "default": 0,
+      "min": -360,
+      "max": 360,
+      "visible_if": {
+        "param": "mode3d",
+        "equals": true
+      }
+    },
+    {
+      "id": "focal",
+      "type": "float",
+      "label": "Focal Length",
+      "default": 1500,
+      "min": 50,
+      "max": 20000,
+      "visible_if": {
+        "param": "mode3d",
+        "equals": true
+      }
+    },
+    {
+      "id": "pivot",
+      "type": "point",
+      "label": "3D Pivot",
+      "default": [
+        0.5,
+        0.5
+      ],
+      "visible_if": {
+        "param": "mode3d",
+        "equals": true
+      }
+    },
+    {
+      "id": "renderAs",
+      "type": "enum",
+      "label": "Render",
+      "options": [
+        "Mask",
+        "Fill",
+        "Stroke",
+        "Fill + Stroke"
+      ],
+      "default": 0
+    },
+    {
+      "id": "maskMode",
+      "type": "enum",
+      "label": "Mask Mode",
+      "options": [
+        "Add",
+        "Subtract",
+        "Intersect",
+        "Difference",
+        "Show Matte"
+      ],
+      "default": 0,
+      "visible_if": {
+        "param": "renderAs",
+        "equals": 0
+      }
+    },
+    {
+      "id": "feather",
+      "type": "float",
+      "label": "Feather",
+      "default": 0,
+      "min": 0,
+      "max": 2000
+    },
+    {
+      "id": "featherCurve",
+      "type": "enum",
+      "label": "Feather Falloff",
+      "options": [
+        "Smooth",
+        "Linear",
+        "Gaussian",
+        "Soft In"
+      ],
+      "default": 0
+    },
+    {
+      "id": "expansion",
+      "type": "float",
+      "label": "Expansion",
+      "default": 0,
+      "min": -2000,
+      "max": 2000
+    },
+    {
+      "id": "opacity",
+      "type": "float",
+      "label": "Mask Opacity %",
+      "default": 100,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "invertMask",
+      "type": "bool",
+      "label": "Inverted",
+      "default": false
+    },
+    {
+      "id": "fillColor",
+      "type": "color",
+      "label": "Fill Color",
+      "default": "#FFFFFF"
+    },
+    {
+      "id": "strokeColor",
+      "type": "color",
+      "label": "Stroke Color",
+      "default": "#FFC23D"
+    },
+    {
+      "id": "strokeWidth",
+      "type": "float",
+      "label": "Stroke Width",
+      "default": 8,
+      "min": 0,
+      "max": 1000
+    },
+    {
+      "id": "trimStart",
+      "type": "float",
+      "label": "Trim Start %",
+      "default": 0,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "trimEnd",
+      "type": "float",
+      "label": "Trim End %",
+      "default": 100,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "trimOffset",
+      "type": "angle",
+      "label": "Trim Offset",
+      "default": 0,
+      "min": -360,
+      "max": 360
+    },
+    {
+      "id": "renderOver",
+      "type": "bool",
+      "label": "Draw Over the Layer",
+      "default": true
+    },
+    {
+      "id": "showPath",
+      "type": "bool",
+      "label": "Show Path",
+      "default": false
+    },
+    {
+      "id": "pathColor",
+      "type": "color",
+      "label": "Path Color",
+      "default": "#33D9FF"
+    },
+    {
+      "id": "maskIndex",
+      "type": "int",
+      "label": "Mask Number (script)",
+      "default": 1,
+      "min": 1,
+      "max": 32
+    },
+    {
+      "id": "bakeStep",
+      "type": "int",
+      "label": "Bake Every (frames)",
+      "default": 1,
+      "min": 1,
+      "max": 10
+    }
+  ],
+  "script": "main.js",
+  "ui": {
+    "actions": [
+      {
+        "id": "maImport",
+        "title": "Mask Avenger: Import Mask",
+        "placement": "layer.menu",
+        "call": "maImportMask"
+      },
+      {
+        "id": "maImportBar",
+        "title": "Mask Avenger: Import Mask",
+        "placement": "layer.toolbar",
+        "icon": "brush",
+        "call": "maImportMask"
+      },
+      {
+        "id": "maToMask",
+        "title": "Mask Avenger: Path to New Mask",
+        "placement": "layer.menu",
+        "call": "maToMask"
+      },
+      {
+        "id": "maNulls",
+        "title": "Mask Avenger: Create Vertex Nulls",
+        "placement": "layer.menu",
+        "call": "maCreateNulls"
+      },
+      {
+        "id": "maBake",
+        "title": "Mask Avenger: Bake From Nulls",
+        "placement": "layer.menu",
+        "call": "maBakeNulls"
+      }
+    ]
+  },
+  "parameterStorage": "texture",
+  "presets": [
+    {
+      "name": "Ellipse Soft",
+      "set": {
+        "feather": 120,
+        "showPath": true
+      },
+      "id": "ellipse-soft"
+    },
+    {
+      "name": "Star Cutout",
+      "set": {
+        "vertexCount": 10,
+        "tangentMode": 2,
+        "v1": [
+          0.5,
+          0.08
+        ],
+        "v2": [
+          0.5595,
+          0.3544
+        ],
+        "v3": [
+          0.7247,
+          0.3702
+        ],
+        "v4": [
+          0.5963,
+          0.5556
+        ],
+        "v5": [
+          0.6389,
+          0.8398
+        ],
+        "v6": [
+          0.5,
+          0.68
+        ],
+        "v7": [
+          0.3611,
+          0.8398
+        ],
+        "v8": [
+          0.4037,
+          0.5556
+        ],
+        "v9": [
+          0.2753,
+          0.3702
+        ],
+        "v10": [
+          0.4405,
+          0.3544
+        ],
+        "feather": 4
+      },
+      "id": "star-cutout"
+    },
+    {
+      "name": "Blob Stroke",
+      "set": {
+        "renderAs": 3,
+        "fillColor": "#2E7DFF",
+        "strokeWidth": 14,
+        "tension": 160
+      },
+      "id": "blob-stroke"
+    },
+    {
+      "name": "Trim Draw-On",
+      "set": {
+        "renderAs": 2,
+        "trimEnd": 65,
+        "trimOffset": 40,
+        "strokeWidth": 18
+      },
+      "id": "trim-draw-on"
+    },
+    {
+      "name": "3D Tilted Mask",
+      "set": {
+        "mode3d": true,
+        "rotX": 55,
+        "rotY": -20,
+        "feather": 30,
+        "showPath": true
+      },
+      "id": "3d-tilted-mask"
+    },
+    {
+      "name": "Hole",
+      "set": {
+        "maskMode": 1,
+        "feather": 60
+      },
+      "id": "hole"
+    }
+  ],
+  "passes": [
+    {
+      "shader": "main.frag"
+    }
+  ]
+}
