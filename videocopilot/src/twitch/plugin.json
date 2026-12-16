@@ -1,0 +1,557 @@
+{
+  "aureaPlugin": 3.1,
+  "id": "community.vxfx.twitch",
+  "version": "1.0.0",
+  "author": "aurea-plugins (independent implementation)",
+  "name": {
+    "en": "VX Twitch",
+    "pt-BR": "VX Twitch"
+  },
+  "description": {
+    "en": "Seeded random twitches: blur (zoom or directional), colour (tint, hue jump, invert, channel swap), light (flashes and dips), scale jumps, slides with motion blur and RGB split, and time freezes or echoes from the previous frame. Every operator has its own rate, duration and amount; a global enable (keyframe it for hits), speed, chance, amount randomness, twitch shape, centre, edge mode and mix. Independent counterpart of the Video Copilot tool \"Video Copilot Twitch\" for AUREA, written from scratch (own maths, presets and materials; no Video Copilot code, presets or assets). Not affiliated with or endorsed by Video Copilot.",
+    "pt-BR": "Seeded random twitches: blur (zoom or directional), colour (tint, hue jump, invert, channel swap), light (flashes and dips), scale jumps, slides with motion blur and RGB split, and time freezes or echoes from the previous frame. Every operator has its own rate, duration and amount; a global enable (keyframe it for hits), speed, chance, amount randomness, twitch shape, centre, edge mode and mix. Equivalente independente da ferramenta \"Video Copilot Twitch\" da Video Copilot para o AUREA, escrito do zero (matematica, presets e materiais proprios; nenhum codigo, preset ou recurso da Video Copilot). Sem vinculo com a Video Copilot."
+  },
+  "category": "VX Stylize",
+  "kind": "shader",
+  "params": [
+    {
+      "id": "enable",
+      "type": "float",
+      "label": "Enable",
+      "default": 100,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "speed",
+      "type": "float",
+      "label": "Speed",
+      "default": 100,
+      "min": 0,
+      "max": 1000
+    },
+    {
+      "id": "chance",
+      "type": "float",
+      "label": "Chance",
+      "default": 60,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "randomness",
+      "type": "float",
+      "label": "Amount Randomness",
+      "default": 50,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "envShape",
+      "type": "enum",
+      "label": "Twitch Shape",
+      "options": [
+        "Hold",
+        "Decay",
+        "Pulse"
+      ],
+      "default": 1
+    },
+    {
+      "id": "seed",
+      "type": "int",
+      "label": "Random Seed",
+      "default": 1,
+      "min": 0,
+      "max": 9999
+    },
+    {
+      "id": "blurOn",
+      "type": "bool",
+      "label": "Blur",
+      "default": true
+    },
+    {
+      "id": "blurRate",
+      "type": "float",
+      "label": "Blur Rate (per sec)",
+      "default": 3,
+      "min": 0.05,
+      "max": 60,
+      "visible_if": {
+        "param": "blurOn",
+        "equals": true
+      }
+    },
+    {
+      "id": "blurDur",
+      "type": "float",
+      "label": "Blur Duration (sec)",
+      "default": 0.12,
+      "min": 0.0,
+      "max": 5,
+      "visible_if": {
+        "param": "blurOn",
+        "equals": true
+      }
+    },
+    {
+      "id": "blurAmt",
+      "type": "float",
+      "label": "Blur Amount",
+      "default": 60,
+      "min": 0,
+      "max": 400,
+      "visible_if": {
+        "param": "blurOn",
+        "equals": true
+      }
+    },
+    {
+      "id": "blurType",
+      "type": "enum",
+      "label": "Blur Type",
+      "options": [
+        "Zoom",
+        "Directional"
+      ],
+      "default": 0,
+      "visible_if": {
+        "param": "blurOn",
+        "equals": true
+      }
+    },
+    {
+      "id": "colorOn",
+      "type": "bool",
+      "label": "Color",
+      "default": false
+    },
+    {
+      "id": "colorRate",
+      "type": "float",
+      "label": "Color Rate (per sec)",
+      "default": 2,
+      "min": 0.05,
+      "max": 60,
+      "visible_if": {
+        "param": "colorOn",
+        "equals": true
+      }
+    },
+    {
+      "id": "colorDur",
+      "type": "float",
+      "label": "Color Duration (sec)",
+      "default": 0.1,
+      "min": 0.0,
+      "max": 5,
+      "visible_if": {
+        "param": "colorOn",
+        "equals": true
+      }
+    },
+    {
+      "id": "colorAmt",
+      "type": "float",
+      "label": "Color Amount",
+      "default": 100,
+      "min": 0,
+      "max": 400,
+      "visible_if": {
+        "param": "colorOn",
+        "equals": true
+      }
+    },
+    {
+      "id": "colorMode",
+      "type": "enum",
+      "label": "Color Mode",
+      "options": [
+        "Tint",
+        "Hue Jump",
+        "Invert",
+        "Channel Swap"
+      ],
+      "default": 1,
+      "visible_if": {
+        "param": "colorOn",
+        "equals": true
+      }
+    },
+    {
+      "id": "twColor",
+      "type": "color",
+      "label": "Tint Color",
+      "default": "#3CE7FF",
+      "visible_if": {
+        "param": "colorOn",
+        "equals": true
+      }
+    },
+    {
+      "id": "lightOn",
+      "type": "bool",
+      "label": "Light",
+      "default": true
+    },
+    {
+      "id": "lightRate",
+      "type": "float",
+      "label": "Light Rate (per sec)",
+      "default": 3,
+      "min": 0.05,
+      "max": 60,
+      "visible_if": {
+        "param": "lightOn",
+        "equals": true
+      }
+    },
+    {
+      "id": "lightDur",
+      "type": "float",
+      "label": "Light Duration (sec)",
+      "default": 0.08,
+      "min": 0.0,
+      "max": 5,
+      "visible_if": {
+        "param": "lightOn",
+        "equals": true
+      }
+    },
+    {
+      "id": "lightAmt",
+      "type": "float",
+      "label": "Light Amount",
+      "default": 80,
+      "min": -400,
+      "max": 400,
+      "visible_if": {
+        "param": "lightOn",
+        "equals": true
+      }
+    },
+    {
+      "id": "lightBoth",
+      "type": "bool",
+      "label": "Allow Dips",
+      "default": true,
+      "visible_if": {
+        "param": "lightOn",
+        "equals": true
+      }
+    },
+    {
+      "id": "lightColor",
+      "type": "color",
+      "label": "Light Color",
+      "default": "#FFFFFF",
+      "visible_if": {
+        "param": "lightOn",
+        "equals": true
+      }
+    },
+    {
+      "id": "scaleOn",
+      "type": "bool",
+      "label": "Scale",
+      "default": true
+    },
+    {
+      "id": "scaleRate",
+      "type": "float",
+      "label": "Scale Rate (per sec)",
+      "default": 2,
+      "min": 0.05,
+      "max": 60,
+      "visible_if": {
+        "param": "scaleOn",
+        "equals": true
+      }
+    },
+    {
+      "id": "scaleDur",
+      "type": "float",
+      "label": "Scale Duration (sec)",
+      "default": 0.1,
+      "min": 0.0,
+      "max": 5,
+      "visible_if": {
+        "param": "scaleOn",
+        "equals": true
+      }
+    },
+    {
+      "id": "scaleAmt",
+      "type": "float",
+      "label": "Scale Amount",
+      "default": 18,
+      "min": 0,
+      "max": 400,
+      "visible_if": {
+        "param": "scaleOn",
+        "equals": true
+      }
+    },
+    {
+      "id": "scaleBoth",
+      "type": "bool",
+      "label": "Allow Shrink",
+      "default": true,
+      "visible_if": {
+        "param": "scaleOn",
+        "equals": true
+      }
+    },
+    {
+      "id": "slideOn",
+      "type": "bool",
+      "label": "Slide",
+      "default": true
+    },
+    {
+      "id": "slideRate",
+      "type": "float",
+      "label": "Slide Rate (per sec)",
+      "default": 2,
+      "min": 0.05,
+      "max": 60,
+      "visible_if": {
+        "param": "slideOn",
+        "equals": true
+      }
+    },
+    {
+      "id": "slideDur",
+      "type": "float",
+      "label": "Slide Duration (sec)",
+      "default": 0.1,
+      "min": 0.0,
+      "max": 5,
+      "visible_if": {
+        "param": "slideOn",
+        "equals": true
+      }
+    },
+    {
+      "id": "slideAmt",
+      "type": "float",
+      "label": "Slide Amount",
+      "default": 6,
+      "min": 0,
+      "max": 400,
+      "visible_if": {
+        "param": "slideOn",
+        "equals": true
+      }
+    },
+    {
+      "id": "slideDir",
+      "type": "enum",
+      "label": "Slide Direction",
+      "options": [
+        "Horizontal",
+        "Vertical",
+        "Random"
+      ],
+      "default": 0,
+      "visible_if": {
+        "param": "slideOn",
+        "equals": true
+      }
+    },
+    {
+      "id": "rgbSplit",
+      "type": "float",
+      "label": "RGB Split",
+      "default": 40,
+      "min": 0,
+      "max": 400,
+      "visible_if": {
+        "param": "slideOn",
+        "equals": true
+      }
+    },
+    {
+      "id": "timeOn",
+      "type": "bool",
+      "label": "Time",
+      "default": false
+    },
+    {
+      "id": "timeRate",
+      "type": "float",
+      "label": "Time Rate (per sec)",
+      "default": 1,
+      "min": 0.05,
+      "max": 60,
+      "visible_if": {
+        "param": "timeOn",
+        "equals": true
+      }
+    },
+    {
+      "id": "timeDur",
+      "type": "float",
+      "label": "Time Duration (sec)",
+      "default": 0.15,
+      "min": 0.0,
+      "max": 5,
+      "visible_if": {
+        "param": "timeOn",
+        "equals": true
+      }
+    },
+    {
+      "id": "timeAmt",
+      "type": "float",
+      "label": "Time Amount",
+      "default": 100,
+      "min": 0,
+      "max": 400,
+      "visible_if": {
+        "param": "timeOn",
+        "equals": true
+      }
+    },
+    {
+      "id": "timeMode",
+      "type": "enum",
+      "label": "Time Mode",
+      "options": [
+        "Freeze",
+        "Echo"
+      ],
+      "default": 0,
+      "visible_if": {
+        "param": "timeOn",
+        "equals": true
+      }
+    },
+    {
+      "id": "slideBlur",
+      "type": "float",
+      "label": "Motion Blur",
+      "default": 60,
+      "min": 0,
+      "max": 200
+    },
+    {
+      "id": "blurSamples",
+      "type": "int",
+      "label": "Blur Samples",
+      "default": 12,
+      "min": 1,
+      "max": 24
+    },
+    {
+      "id": "twCenter",
+      "type": "point",
+      "label": "Center",
+      "default": [
+        0.5,
+        0.5
+      ]
+    },
+    {
+      "id": "edges",
+      "type": "enum",
+      "label": "Edges",
+      "options": [
+        "Transparent",
+        "Mirror",
+        "Repeat",
+        "Clamp"
+      ],
+      "default": 1
+    },
+    {
+      "id": "mixAmt",
+      "type": "float",
+      "label": "Mix",
+      "default": 100,
+      "min": 0,
+      "max": 100
+    }
+  ],
+  "uses": [
+    "history"
+  ],
+  "presets": [
+    {
+      "id": "subtle",
+      "name": "Subtle Twitch",
+      "set": {
+        "chance": 35,
+        "blurAmt": 30,
+        "lightAmt": 40,
+        "scaleAmt": 8,
+        "slideAmt": 3
+      }
+    },
+    {
+      "id": "heavy",
+      "name": "Heavy Glitch Hits",
+      "set": {
+        "chance": 85,
+        "speed": 160,
+        "colorOn": true,
+        "rgbSplit": 120,
+        "slideAmt": 12,
+        "scaleAmt": 30
+      }
+    },
+    {
+      "id": "flash",
+      "name": "Light Flashes Only",
+      "set": {
+        "blurOn": false,
+        "scaleOn": false,
+        "slideOn": false,
+        "lightAmt": 150,
+        "lightRate": 4,
+        "chance": 70
+      }
+    },
+    {
+      "id": "slide",
+      "name": "Slide Jitter",
+      "set": {
+        "blurOn": false,
+        "lightOn": false,
+        "scaleOn": false,
+        "slideRate": 6,
+        "slideDur": 0.06,
+        "slideAmt": 8,
+        "slideDir": 2,
+        "chance": 80
+      }
+    },
+    {
+      "id": "freeze",
+      "name": "Time Stutter",
+      "set": {
+        "timeOn": true,
+        "timeRate": 3,
+        "timeDur": 0.2,
+        "chance": 70,
+        "blurOn": false,
+        "lightOn": false
+      }
+    },
+    {
+      "id": "hit",
+      "name": "Keyframed Hit (animate Enable)",
+      "set": {
+        "enable": 0,
+        "chance": 100,
+        "speed": 300
+      }
+    }
+  ],
+  "passes": [
+    {
+      "shader": "main.frag"
+    }
+  ]
+}

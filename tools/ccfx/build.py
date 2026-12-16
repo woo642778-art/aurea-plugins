@@ -86,6 +86,17 @@ SUITES = {
                    "scratch. Not affiliated with or endorsed by Boris FX."),
         notice_pt=("Equivalente independente do no \"{orig}\" do Boris FX Silhouette para o AUREA, escrito do zero. "
                    "Sem vinculo com a Boris FX.")),
+    "videocopilot": dict(
+        modules=["vx_fx", "vx_saber", "vx_flare", "vx_3d"],
+        id_prefix="community.vxfx.", out="videocopilot", cat_prefix="VX ", bundle="vx-all.zip",
+        format=3.1, version="1.0.0",
+        author="aurea-plugins (independent implementation)",
+        notice_en=("Independent counterpart of the Video Copilot tool \"{orig}\" for AUREA, written from scratch "
+                   "(own maths, presets and materials; no Video Copilot code, presets or assets). Not affiliated with "
+                   "or endorsed by Video Copilot."),
+        notice_pt=("Equivalente independente da ferramenta \"{orig}\" da Video Copilot para o AUREA, escrito do zero "
+                   "(matematica, presets e materiais proprios; nenhum codigo, preset ou recurso da Video Copilot). "
+                   "Sem vinculo com a Video Copilot.")),
 }
 SUITE = SUITES["cycore"]
 

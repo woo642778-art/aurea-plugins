@@ -1,0 +1,372 @@
+{
+  "aureaPlugin": 3.1,
+  "id": "community.vxfx.heat-distortion",
+  "version": "1.0.0",
+  "author": "aurea-plugins (independent implementation)",
+  "name": {
+    "en": "VX Heat Distortion",
+    "pt-BR": "VX Heat Distortion"
+  },
+  "description": {
+    "en": "Refractive heat haze: an evolving fractal field that rises in any direction warps the image, mixed between lens-like and swirling motion, with shimmer, six heat sources (whole frame, rising from a line with fall-off, ellipse stretched upwards, layer alpha, layer luminance, another layer), refraction blur along the displacement, chromatic dispersion, shimmer brightness, seed, mix and debug views. Independent counterpart of the Video Copilot tool \"Video Copilot Heat Distortion\" for AUREA, written from scratch (own maths, presets and materials; no Video Copilot code, presets or assets). Not affiliated with or endorsed by Video Copilot.",
+    "pt-BR": "Refractive heat haze: an evolving fractal field that rises in any direction warps the image, mixed between lens-like and swirling motion, with shimmer, six heat sources (whole frame, rising from a line with fall-off, ellipse stretched upwards, layer alpha, layer luminance, another layer), refraction blur along the displacement, chromatic dispersion, shimmer brightness, seed, mix and debug views. Equivalente independente da ferramenta \"Video Copilot Heat Distortion\" da Video Copilot para o AUREA, escrito do zero (matematica, presets e materiais proprios; nenhum codigo, preset ou recurso da Video Copilot). Sem vinculo com a Video Copilot."
+  },
+  "category": "VX Distort",
+  "kind": "shader",
+  "params": [
+    {
+      "id": "amount",
+      "type": "float",
+      "label": "Amount",
+      "default": 100,
+      "min": 0,
+      "max": 200
+    },
+    {
+      "id": "distortion",
+      "type": "float",
+      "label": "Distortion (px)",
+      "default": 14,
+      "min": 0,
+      "max": 200
+    },
+    {
+      "id": "scale",
+      "type": "float",
+      "label": "Scale",
+      "default": 90,
+      "min": 4,
+      "max": 2000
+    },
+    {
+      "id": "stretch",
+      "type": "float",
+      "label": "Vertical Stretch",
+      "default": 0.55,
+      "min": 0.05,
+      "max": 4
+    },
+    {
+      "id": "complexity",
+      "type": "int",
+      "label": "Complexity",
+      "default": 4,
+      "min": 1,
+      "max": 7
+    },
+    {
+      "id": "swirl",
+      "type": "float",
+      "label": "Swirl",
+      "default": 35,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "riseSpeed",
+      "type": "float",
+      "label": "Rise Speed (px/s)",
+      "default": 120,
+      "min": -2000,
+      "max": 2000
+    },
+    {
+      "id": "riseDir",
+      "type": "angle",
+      "label": "Rise Direction",
+      "default": 0,
+      "min": -360,
+      "max": 360
+    },
+    {
+      "id": "evolution",
+      "type": "float",
+      "label": "Evolution Speed",
+      "default": 60,
+      "min": 0,
+      "max": 1000
+    },
+    {
+      "id": "shimmer",
+      "type": "float",
+      "label": "Shimmer",
+      "default": 25,
+      "min": 0,
+      "max": 200
+    },
+    {
+      "id": "shimmerSpeed",
+      "type": "float",
+      "label": "Shimmer Speed",
+      "default": 6,
+      "min": 0,
+      "max": 60
+    },
+    {
+      "id": "heatSource",
+      "type": "enum",
+      "label": "Heat Source",
+      "options": [
+        "Whole Frame",
+        "Rising From Line",
+        "Ellipse",
+        "Layer Alpha",
+        "Layer Luminance",
+        "Heat Layer"
+      ],
+      "default": 1
+    },
+    {
+      "id": "heatOrigin",
+      "type": "point",
+      "label": "Source Position",
+      "default": [
+        0.5,
+        0.85
+      ]
+    },
+    {
+      "id": "heatWidth",
+      "type": "float",
+      "label": "Source Width",
+      "default": 700,
+      "min": 1,
+      "max": 10000
+    },
+    {
+      "id": "heatHeight",
+      "type": "float",
+      "label": "Source Height / Fall-off",
+      "default": 380,
+      "min": 1,
+      "max": 10000
+    },
+    {
+      "id": "heatFeather",
+      "type": "float",
+      "label": "Source Feather",
+      "default": 60,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "riseStretch",
+      "type": "float",
+      "label": "Rise Stretch",
+      "default": 120,
+      "min": 0,
+      "max": 1000
+    },
+    {
+      "id": "lumaLow",
+      "type": "float",
+      "label": "Luminance Low",
+      "default": 50,
+      "min": 0,
+      "max": 100,
+      "visible_if": {
+        "param": "heatSource",
+        "equals": 4
+      }
+    },
+    {
+      "id": "lumaHigh",
+      "type": "float",
+      "label": "Luminance High",
+      "default": 90,
+      "min": 0,
+      "max": 100,
+      "visible_if": {
+        "param": "heatSource",
+        "equals": 4
+      }
+    },
+    {
+      "id": "heatLayer",
+      "type": "layerImage",
+      "label": "Heat Layer"
+    },
+    {
+      "id": "heatLayerMode",
+      "type": "enum",
+      "label": "Heat Layer Uses",
+      "options": [
+        "Alpha",
+        "Luminance"
+      ],
+      "default": 1,
+      "visible_if": {
+        "param": "heatSource",
+        "equals": 5
+      }
+    },
+    {
+      "id": "refractBlur",
+      "type": "float",
+      "label": "Refraction Blur",
+      "default": 30,
+      "min": 0,
+      "max": 200
+    },
+    {
+      "id": "blurQuality",
+      "type": "int",
+      "label": "Blur Samples",
+      "default": 6,
+      "min": 1,
+      "max": 16
+    },
+    {
+      "id": "dispersion",
+      "type": "float",
+      "label": "Chromatic Dispersion",
+      "default": 8,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "brighten",
+      "type": "float",
+      "label": "Shimmer Brightness",
+      "default": 10,
+      "min": -100,
+      "max": 100
+    },
+    {
+      "id": "seed",
+      "type": "int",
+      "label": "Random Seed",
+      "default": 1,
+      "min": 0,
+      "max": 9999
+    },
+    {
+      "id": "mixAmt",
+      "type": "float",
+      "label": "Mix",
+      "default": 100,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "view",
+      "type": "enum",
+      "label": "View",
+      "options": [
+        "Result",
+        "Heat Mask",
+        "Displacement Field",
+        "Original"
+      ],
+      "default": 0
+    }
+  ],
+  "presets": [
+    {
+      "id": "road",
+      "name": "Hot Road Haze",
+      "set": {
+        "heatSource": 1,
+        "heatOrigin": [
+          0.5,
+          0.75
+        ],
+        "heatHeight": 260,
+        "stretch": 0.35,
+        "distortion": 10,
+        "riseSpeed": 60,
+        "scale": 70
+      }
+    },
+    {
+      "id": "fire",
+      "name": "Above A Fire",
+      "set": {
+        "heatSource": 2,
+        "heatOrigin": [
+          0.5,
+          0.8
+        ],
+        "heatWidth": 380,
+        "heatHeight": 300,
+        "riseStretch": 300,
+        "distortion": 26,
+        "riseSpeed": 320,
+        "swirl": 55,
+        "evolution": 140,
+        "dispersion": 14
+      }
+    },
+    {
+      "id": "exhaust",
+      "name": "Jet Exhaust",
+      "set": {
+        "heatSource": 2,
+        "heatOrigin": [
+          0.25,
+          0.5
+        ],
+        "riseDir": 90,
+        "heatWidth": 900,
+        "heatHeight": 140,
+        "riseSpeed": 1400,
+        "distortion": 30,
+        "stretch": 1.8,
+        "refractBlur": 60,
+        "evolution": 300
+      }
+    },
+    {
+      "id": "mirage",
+      "name": "Desert Mirage",
+      "set": {
+        "heatSource": 1,
+        "heatOrigin": [
+          0.5,
+          0.62
+        ],
+        "heatHeight": 90,
+        "stretch": 0.2,
+        "scale": 160,
+        "distortion": 18,
+        "swirl": 10,
+        "brighten": 25
+      }
+    },
+    {
+      "id": "text",
+      "name": "Hot Logo",
+      "set": {
+        "heatSource": 3,
+        "distortion": 12,
+        "riseSpeed": 200,
+        "scale": 40
+      }
+    },
+    {
+      "id": "subtle",
+      "name": "Subtle Air",
+      "set": {
+        "heatSource": 0,
+        "distortion": 4,
+        "scale": 200,
+        "refractBlur": 10,
+        "dispersion": 0,
+        "shimmer": 10
+      }
+    }
+  ],
+  "passes": [
+    {
+      "shader": "pass1.frag",
+      "target": "hdf",
+      "scale": 0.5
+    },
+    {
+      "shader": "pass2.frag",
+      "inputs": {
+        "hdf": "hdf"
+      }
+    }
+  ]
+}

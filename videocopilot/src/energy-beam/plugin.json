@@ -1,0 +1,793 @@
+{
+  "aureaPlugin": 3.1,
+  "id": "community.vxfx.energy-beam",
+  "version": "1.0.0",
+  "author": "aurea-plugins (independent implementation)",
+  "name": {
+    "en": "VX Energy Beam",
+    "pt-BR": "VX Energy Beam"
+  },
+  "description": {
+    "en": "Energy beams and neon around a core: line, smooth or straight path through up to 8 points (open or closed), circle / arc, rounded rectangle, polygon / star, or the edges or body of this or another layer (jump-flooded distance field). Exact distance-based light with core size, softness, brightness and colour, inner glow and wide halo mixed by a bias, white-hot transition, ambient haze, solid / gradient / hue-cycle colour, start / end trim with a looping offset, taper, flow / electric (multi-strand) / fire distortion, flicker, soft roll-off, behind-layer occlusion and five render modes. Independent counterpart of the Video Copilot tool \"Video Copilot Saber\" for AUREA, written from scratch (own maths, presets and materials; no Video Copilot code, presets or assets). Not affiliated with or endorsed by Video Copilot.",
+    "pt-BR": "Energy beams and neon around a core: line, smooth or straight path through up to 8 points (open or closed), circle / arc, rounded rectangle, polygon / star, or the edges or body of this or another layer (jump-flooded distance field). Exact distance-based light with core size, softness, brightness and colour, inner glow and wide halo mixed by a bias, white-hot transition, ambient haze, solid / gradient / hue-cycle colour, start / end trim with a looping offset, taper, flow / electric (multi-strand) / fire distortion, flicker, soft roll-off, behind-layer occlusion and five render modes. Equivalente independente da ferramenta \"Video Copilot Saber\" da Video Copilot para o AUREA, escrito do zero (matematica, presets e materiais proprios; nenhum codigo, preset ou recurso da Video Copilot). Sem vinculo com a Video Copilot."
+  },
+  "category": "VX Light",
+  "kind": "shader",
+  "params": [
+    {
+      "id": "coreType",
+      "type": "enum",
+      "label": "Core Type",
+      "options": [
+        "Line",
+        "Path Points",
+        "Circle / Arc",
+        "Rounded Rectangle",
+        "Polygon / Star",
+        "Layer Edges",
+        "Layer Fill"
+      ],
+      "default": 0
+    },
+    {
+      "id": "p0",
+      "type": "point",
+      "label": "Point 1",
+      "default": [
+        0.2,
+        0.5
+      ]
+    },
+    {
+      "id": "p1",
+      "type": "point",
+      "label": "Point 2",
+      "default": [
+        0.8,
+        0.5
+      ]
+    },
+    {
+      "id": "p2",
+      "type": "point",
+      "label": "Point 3",
+      "default": [
+        0.65,
+        0.3
+      ]
+    },
+    {
+      "id": "p3",
+      "type": "point",
+      "label": "Point 4",
+      "default": [
+        0.8,
+        0.7
+      ]
+    },
+    {
+      "id": "p4",
+      "type": "point",
+      "label": "Point 5",
+      "default": [
+        0.5,
+        0.8
+      ]
+    },
+    {
+      "id": "p5",
+      "type": "point",
+      "label": "Point 6",
+      "default": [
+        0.3,
+        0.7
+      ]
+    },
+    {
+      "id": "p6",
+      "type": "point",
+      "label": "Point 7",
+      "default": [
+        0.2,
+        0.3
+      ]
+    },
+    {
+      "id": "p7",
+      "type": "point",
+      "label": "Point 8",
+      "default": [
+        0.5,
+        0.2
+      ]
+    },
+    {
+      "id": "pointCount",
+      "type": "int",
+      "label": "Points Used",
+      "default": 4,
+      "min": 2,
+      "max": 8,
+      "visible_if": {
+        "param": "coreType",
+        "equals": 1
+      }
+    },
+    {
+      "id": "smoothPath",
+      "type": "bool",
+      "label": "Smooth Path",
+      "default": true,
+      "visible_if": {
+        "param": "coreType",
+        "equals": 1
+      }
+    },
+    {
+      "id": "closedPath",
+      "type": "bool",
+      "label": "Closed Path",
+      "default": false,
+      "visible_if": {
+        "param": "coreType",
+        "equals": 1
+      }
+    },
+    {
+      "id": "shapeCenter",
+      "type": "point",
+      "label": "Shape Center",
+      "default": [
+        0.5,
+        0.5
+      ]
+    },
+    {
+      "id": "shapeW",
+      "type": "float",
+      "label": "Shape Width",
+      "default": 700,
+      "min": 1,
+      "max": 20000
+    },
+    {
+      "id": "shapeH",
+      "type": "float",
+      "label": "Shape Height",
+      "default": 700,
+      "min": 1,
+      "max": 20000
+    },
+    {
+      "id": "shapeRot",
+      "type": "angle",
+      "label": "Shape Rotation",
+      "default": 0,
+      "min": -3600,
+      "max": 3600
+    },
+    {
+      "id": "arcStart",
+      "type": "angle",
+      "label": "Arc Start",
+      "default": 0,
+      "min": -720,
+      "max": 720,
+      "visible_if": {
+        "param": "coreType",
+        "equals": 2
+      }
+    },
+    {
+      "id": "arcEnd",
+      "type": "angle",
+      "label": "Arc End",
+      "default": 360,
+      "min": -720,
+      "max": 720,
+      "visible_if": {
+        "param": "coreType",
+        "equals": 2
+      }
+    },
+    {
+      "id": "cornerRadius",
+      "type": "float",
+      "label": "Corner Radius",
+      "default": 60,
+      "min": 0,
+      "max": 5000,
+      "visible_if": {
+        "param": "coreType",
+        "equals": 3
+      }
+    },
+    {
+      "id": "polySides",
+      "type": "int",
+      "label": "Sides / Points",
+      "default": 5,
+      "min": 3,
+      "max": 16,
+      "visible_if": {
+        "param": "coreType",
+        "equals": 4
+      }
+    },
+    {
+      "id": "starInner",
+      "type": "float",
+      "label": "Star Inner Radius (100 = polygon)",
+      "default": 45,
+      "min": 1,
+      "max": 100,
+      "visible_if": {
+        "param": "coreType",
+        "equals": 4
+      }
+    },
+    {
+      "id": "coreSource",
+      "type": "enum",
+      "label": "Layer Core Source",
+      "options": [
+        "This Layer",
+        "Core Layer"
+      ],
+      "default": 0
+    },
+    {
+      "id": "coreLayer",
+      "type": "layerImage",
+      "label": "Core Layer"
+    },
+    {
+      "id": "layerChannel",
+      "type": "enum",
+      "label": "Layer Channel",
+      "options": [
+        "Alpha",
+        "Luminance"
+      ],
+      "default": 0
+    },
+    {
+      "id": "layerThreshold",
+      "type": "float",
+      "label": "Layer Threshold",
+      "default": 50,
+      "min": 1,
+      "max": 99
+    },
+    {
+      "id": "gradAngle",
+      "type": "angle",
+      "label": "Layer Gradient Angle",
+      "default": 0,
+      "min": -360,
+      "max": 360
+    },
+    {
+      "id": "startTrim",
+      "type": "float",
+      "label": "Start Offset",
+      "default": 0,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "endTrim",
+      "type": "float",
+      "label": "End Offset",
+      "default": 100,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "trimOffset",
+      "type": "float",
+      "label": "Offset (loops)",
+      "default": 0,
+      "min": -10000,
+      "max": 10000
+    },
+    {
+      "id": "taperStart",
+      "type": "float",
+      "label": "Core Size at Start",
+      "default": 100,
+      "min": 0,
+      "max": 300
+    },
+    {
+      "id": "taperEnd",
+      "type": "float",
+      "label": "Core Size at End",
+      "default": 100,
+      "min": 0,
+      "max": 300
+    },
+    {
+      "id": "coreSize",
+      "type": "float",
+      "label": "Core Size",
+      "default": 10,
+      "min": 0,
+      "max": 500
+    },
+    {
+      "id": "coreSoft",
+      "type": "float",
+      "label": "Core Softness",
+      "default": 35,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "coreBright",
+      "type": "float",
+      "label": "Core Brightness",
+      "default": 220,
+      "min": 0,
+      "max": 1000
+    },
+    {
+      "id": "coreColor",
+      "type": "color",
+      "label": "Core Color",
+      "default": "#FFFFFF"
+    },
+    {
+      "id": "coreTint",
+      "type": "float",
+      "label": "Core Color Amount",
+      "default": 85,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "glowColor",
+      "type": "color",
+      "label": "Glow Color",
+      "default": "#1E7BFF"
+    },
+    {
+      "id": "colorMode",
+      "type": "enum",
+      "label": "Glow Color Mode",
+      "options": [
+        "Solid",
+        "Gradient Along Core",
+        "Hue Cycle"
+      ],
+      "default": 0
+    },
+    {
+      "id": "glowGrad",
+      "type": "gradient",
+      "label": "Glow Gradient",
+      "visible_if": {
+        "param": "colorMode",
+        "equals": 1
+      }
+    },
+    {
+      "id": "hueCycles",
+      "type": "float",
+      "label": "Hue Cycles",
+      "default": 1,
+      "min": 0,
+      "max": 20,
+      "visible_if": {
+        "param": "colorMode",
+        "equals": 2
+      }
+    },
+    {
+      "id": "hueSpeed",
+      "type": "float",
+      "label": "Hue Speed",
+      "default": 2,
+      "min": -100,
+      "max": 100,
+      "visible_if": {
+        "param": "colorMode",
+        "equals": 2
+      }
+    },
+    {
+      "id": "hueOffset",
+      "type": "angle",
+      "label": "Hue Offset",
+      "default": 0,
+      "min": -360,
+      "max": 360,
+      "visible_if": {
+        "param": "colorMode",
+        "equals": 2
+      }
+    },
+    {
+      "id": "glowIntensity",
+      "type": "float",
+      "label": "Glow Intensity",
+      "default": 100,
+      "min": 0,
+      "max": 1000
+    },
+    {
+      "id": "glowSpread",
+      "type": "float",
+      "label": "Glow Spread",
+      "default": 40,
+      "min": 1,
+      "max": 2000
+    },
+    {
+      "id": "glowBias",
+      "type": "float",
+      "label": "Glow Bias (halo)",
+      "default": 45,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "hotness",
+      "type": "float",
+      "label": "White Hot",
+      "default": 60,
+      "min": 0,
+      "max": 300
+    },
+    {
+      "id": "ambient",
+      "type": "float",
+      "label": "Ambient Haze",
+      "default": 10,
+      "min": 0,
+      "max": 300
+    },
+    {
+      "id": "distType",
+      "type": "enum",
+      "label": "Distortion",
+      "options": [
+        "None",
+        "Flow",
+        "Electric",
+        "Fire"
+      ],
+      "default": 0
+    },
+    {
+      "id": "distAmount",
+      "type": "float",
+      "label": "Distortion Amount",
+      "default": 12,
+      "min": 0,
+      "max": 1000
+    },
+    {
+      "id": "distScale",
+      "type": "float",
+      "label": "Distortion Scale",
+      "default": 120,
+      "min": 1,
+      "max": 5000
+    },
+    {
+      "id": "distSpeed",
+      "type": "float",
+      "label": "Distortion Speed",
+      "default": 4,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "distDetail",
+      "type": "int",
+      "label": "Distortion Detail",
+      "default": 3,
+      "min": 1,
+      "max": 6
+    },
+    {
+      "id": "strands",
+      "type": "int",
+      "label": "Strands",
+      "default": 3,
+      "min": 1,
+      "max": 5,
+      "visible_if": {
+        "param": "distType",
+        "equals": 2
+      }
+    },
+    {
+      "id": "flicker",
+      "type": "float",
+      "label": "Flicker",
+      "default": 0,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "coreFlicker",
+      "type": "float",
+      "label": "Core Size Flicker",
+      "default": 0,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "flickerSpeed",
+      "type": "float",
+      "label": "Flicker Speed",
+      "default": 12,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "seed",
+      "type": "int",
+      "label": "Random Seed",
+      "default": 1,
+      "min": 0,
+      "max": 9999
+    },
+    {
+      "id": "brightness",
+      "type": "float",
+      "label": "Brightness",
+      "default": 100,
+      "min": 0,
+      "max": 1000
+    },
+    {
+      "id": "softClip",
+      "type": "bool",
+      "label": "Soft Highlight Roll-off",
+      "default": true
+    },
+    {
+      "id": "occlude",
+      "type": "bool",
+      "label": "Behind Layer",
+      "default": false
+    },
+    {
+      "id": "hideLayer",
+      "type": "float",
+      "label": "Hide Layer",
+      "default": 0,
+      "min": 0,
+      "max": 1
+    },
+    {
+      "id": "render",
+      "type": "enum",
+      "label": "Render",
+      "options": [
+        "Add over Layer",
+        "Screen over Layer",
+        "Light on Black",
+        "Light with Alpha",
+        "Light with Alpha over Layer"
+      ],
+      "default": 0
+    }
+  ],
+  "presets": [
+    {
+      "id": "blade",
+      "name": "Energy Blade (blue)",
+      "set": {
+        "coreType": 0,
+        "coreSize": 12,
+        "glowColor": "#1E7BFF"
+      }
+    },
+    {
+      "id": "red",
+      "name": "Energy Blade (red, unstable)",
+      "set": {
+        "glowColor": "#FF1E1E",
+        "distType": 1,
+        "distAmount": 4,
+        "flicker": 25,
+        "coreFlicker": 15
+      }
+    },
+    {
+      "id": "neon",
+      "name": "Neon Sign Outline",
+      "set": {
+        "coreType": 5,
+        "coreSize": 5,
+        "glowColor": "#FF2FA8",
+        "glowSpread": 28,
+        "glowBias": 60,
+        "hideLayer": 1,
+        "flicker": 6
+      }
+    },
+    {
+      "id": "electric",
+      "name": "Electric Arc",
+      "set": {
+        "coreType": 1,
+        "distType": 2,
+        "distAmount": 26,
+        "coreSize": 3,
+        "strands": 3,
+        "glowColor": "#7FC8FF",
+        "distSpeed": 10,
+        "flicker": 35,
+        "glowSpread": 30
+      }
+    },
+    {
+      "id": "fire",
+      "name": "Fire Line",
+      "set": {
+        "coreType": 6,
+        "distType": 3,
+        "distAmount": 30,
+        "glowColor": "#FF6A10",
+        "hotness": 140,
+        "glowSpread": 50,
+        "coreSize": 4,
+        "distSpeed": 6
+      }
+    },
+    {
+      "id": "portal",
+      "name": "Portal Ring",
+      "set": {
+        "coreType": 2,
+        "shapeW": 600,
+        "shapeH": 600,
+        "distType": 1,
+        "distAmount": 10,
+        "glowColor": "#FF9A1E",
+        "colorMode": 2,
+        "hueCycles": 0,
+        "glowSpread": 60,
+        "coreSize": 6
+      }
+    },
+    {
+      "id": "rainbow",
+      "name": "Rainbow Star",
+      "set": {
+        "coreType": 4,
+        "colorMode": 2,
+        "hueCycles": 2,
+        "hueSpeed": 3,
+        "shapeW": 600,
+        "shapeH": 600
+      }
+    },
+    {
+      "id": "write",
+      "name": "Write-on Light Trail",
+      "set": {
+        "coreType": 1,
+        "pointCount": 6,
+        "endTrim": 35,
+        "taperStart": 0,
+        "taperEnd": 140,
+        "glowColor": "#21FFC1"
+      }
+    },
+    {
+      "id": "frame",
+      "name": "Glowing Frame",
+      "set": {
+        "coreType": 3,
+        "shapeW": 1500,
+        "shapeH": 820,
+        "cornerRadius": 40,
+        "glowColor": "#B04BFF",
+        "endTrim": 30,
+        "trimOffset": 0
+      }
+    }
+  ],
+  "passes": [
+    {
+      "shader": "pass1.frag",
+      "target": "sbj0"
+    },
+    {
+      "shader": "pass2.frag",
+      "target": "sbj1",
+      "inputs": {
+        "sbj0": "sbj0"
+      }
+    },
+    {
+      "shader": "pass3.frag",
+      "target": "sbj2",
+      "inputs": {
+        "sbj1": "sbj1"
+      }
+    },
+    {
+      "shader": "pass4.frag",
+      "target": "sbj3",
+      "inputs": {
+        "sbj2": "sbj2"
+      }
+    },
+    {
+      "shader": "pass5.frag",
+      "target": "sbj4",
+      "inputs": {
+        "sbj3": "sbj3"
+      }
+    },
+    {
+      "shader": "pass6.frag",
+      "target": "sbj5",
+      "inputs": {
+        "sbj4": "sbj4"
+      }
+    },
+    {
+      "shader": "pass7.frag",
+      "target": "sbj6",
+      "inputs": {
+        "sbj5": "sbj5"
+      }
+    },
+    {
+      "shader": "pass8.frag",
+      "target": "sbj7",
+      "inputs": {
+        "sbj6": "sbj6"
+      }
+    },
+    {
+      "shader": "pass9.frag",
+      "target": "sbj8",
+      "inputs": {
+        "sbj7": "sbj7"
+      }
+    },
+    {
+      "shader": "pass10.frag",
+      "target": "sbj9",
+      "inputs": {
+        "sbj8": "sbj8"
+      }
+    },
+    {
+      "shader": "pass11.frag",
+      "target": "sbj10",
+      "inputs": {
+        "sbj9": "sbj9"
+      }
+    },
+    {
+      "shader": "pass12.frag",
+      "target": "sbj11",
+      "inputs": {
+        "sbj10": "sbj10"
+      }
+    },
+    {
+      "shader": "pass13.frag",
+      "target": "sbj12",
+      "inputs": {
+        "sbj11": "sbj11"
+      }
+    },
+    {
+      "shader": "pass14.frag",
+      "inputs": {
+        "sbj12": "sbj12"
+      }
+    }
+  ]
+}
