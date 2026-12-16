@@ -1,0 +1,27 @@
+// PX Text Delay - sim1.comp
+// ---- effect ----
+// ring buffer of this effect's own animated transform values, one slot per simulation step; element 0 holds the
+// current step so the drawing passes can look up the value a character had N steps ago
+const uint TD_N = 2048u;
+void aurea_compute(uint index) {
+    uint q_step = uint(AUREA_SIM_STEP);
+    uint q_slot = 1u + q_step % (TD_N - 1u);
+    {
+        vec4 q_v = vec4(positionX, positionY, scale, rotation);
+        if (index == 0u) aurea_store_tdHA(index, vec4(float(q_step), 0.0, 0.0, 0.0));
+        else if (AUREA_SIM_RESET || index == q_slot) aurea_store_tdHA(index, q_v);
+        else aurea_store_tdHA(index, aurea_load_tdHA(index));
+    }
+    {
+        vec4 q_v = vec4(opacity, skew, blur, tracking);
+        if (index == 0u) aurea_store_tdHB(index, vec4(float(q_step), 0.0, 0.0, 0.0));
+        else if (AUREA_SIM_RESET || index == q_slot) aurea_store_tdHB(index, q_v);
+        else aurea_store_tdHB(index, aurea_load_tdHB(index));
+    }
+    {
+        vec4 q_v = vec4(scaleX, scaleY, colorAmount, hueShift);
+        if (index == 0u) aurea_store_tdHC(index, vec4(float(q_step), 0.0, 0.0, 0.0));
+        else if (AUREA_SIM_RESET || index == q_slot) aurea_store_tdHC(index, q_v);
+        else aurea_store_tdHC(index, aurea_load_tdHC(index));
+    }
+}

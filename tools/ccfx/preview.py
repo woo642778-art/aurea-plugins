@@ -96,7 +96,10 @@ function makeTextImage(){  // text-only layer (transparent background) for extru
   g.clearRect(0,0,W,H);
   const gr = g.createLinearGradient(0, 300, 0, 780); gr.addColorStop(0, '#ffd34d'); gr.addColorStop(1, '#ff5a1f');
   g.fillStyle = gr; g.font = 'bold 420px sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle';
-  g.fillText('VX 3D', W/2, H/2 + 10);
+  if (window.__TEXTLINES) {
+    g.font = 'bold 150px sans-serif';
+    g.fillText('Motion Design', W/2, H/2 - 190); g.fillText('in every frame', W/2, H/2 + 10); g.fillText('2026 jq', W/2, H/2 + 210);
+  } else g.fillText('VX 3D', W/2, H/2 + 10);
   const d = g.getImageData(0,0,W,H).data; const out = new Float32Array(W*H*4);
   for (let i=0;i<W*H;i++){ const a = d[i*4+3]/255; for (let c=0;c<3;c++) out[i*4+c] = srgb2lin(d[i*4+c]/255)*a; out[i*4+3] = a; }
   return out;
@@ -136,6 +139,16 @@ function header(m, inputs, passIndex){
   L.push(`struct AureaBlock { vec4 resolution; vec4 time; vec4 layer; vec4 region; vec4 params[${n}];${is3d?' vec4 camera; vec4 lens; vec4 comp; vec4 camR; vec4 camD; vec4 camF; vec4 layerPos[8]; vec4 layerInfo[8]; vec4 layerAx[24];':''} };`);
   L.push('uniform AureaBlock aurea;');
   if ((m.uses||[]).includes('history')) { L.push('uniform sampler2D aurea_history;','#define AUREA_HISTORY 1'); }
+  for (const b of (m.buffers||[])) { const bw = Math.min(b.count, 1024);
+    L.push(`uniform highp sampler2D aurea_buf_${b.name};`,
+      `vec4 aurea_load_${b.name}(uint i){ int q = int(i); return texelFetch(aurea_buf_${b.name}, ivec2(q % ${bw}, q / ${bw}), 0); }`); }
+  if (m.buffers && !window.__CPASS) L.push('#define AUREA_COMPUTE_VALID 1');
+  if (window.__CPASS) { const c = window.__CPASS;
+    L.push('int q_idx; bool q_st_has; vec4 q_st_val;', 'uniform float u_sim_t; uniform float u_sim_dt; uniform int u_sim_step; uniform bool u_sim_reset;',
+      '#define AUREA_SIM_TIME u_sim_t', '#define AUREA_SIM_DT u_sim_dt', '#define AUREA_SIM_STEP u_sim_step', '#define AUREA_SIM_RESET u_sim_reset');
+    for (const b of m.buffers) L.push(b.name === c.target
+      ? `void aurea_store_${b.name}(uint i, vec4 v){ if (int(i) == q_idx) { q_st_val = v; q_st_has = true; } }`
+      : `void aurea_store_${b.name}(uint i, vec4 v){ }`); }
   L.push(...mac, ...fns);
   L.push('const float AUREA_PI = 3.14159265358979;',
     'float aurea_srgb_to_linear(float x){ return x <= 0.04045 ? x/12.92 : pow((x+0.055)/1.055, 2.4); }',
@@ -175,6 +188,7 @@ function header(m, inputs, passIndex){
 function loadImage(b64){ return new Promise((res, rej) => { const im = new Image(); im.onload = () => res(im); im.onerror = rej; im.src = 'data:image/png;base64,' + b64; }); }
 window.renderPlugin = async function(pl, TIME, overrides){
   window.__PROF = (overrides && overrides.__prof) ? [] : null;
+  window.__TEXTLINES = !!(overrides && overrides.__textlines);
   IMG = (overrides && overrides.__text) ? makeTextImage() : IMG_TEST;
   const t0 = performance.now();
   const m = pl.manifest;
@@ -223,11 +237,20 @@ window.renderPlugin = async function(pl, TIME, overrides){
   const vb = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, vb);
   gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1,-1,1,-1,-1,1,1,1]), gl.STATIC_DRAW);
   const targets = {};
+  const ANIM = (overrides && overrides.__anim) || {};
+  function animAt(keys, tm){  // keys [[t, v...], ...], eased (smoothstep) between keys
+    if (tm <= keys[0][0]) return keys[0].slice(1);
+    for (let k = 0; k + 1 < keys.length; k++) { const a = keys[k], b = keys[k+1];
+      if (tm <= b[0]) { let u = (tm - a[0]) / Math.max(b[0] - a[0], 1e-6); u = u*u*(3-2*u); return a.slice(1).map((v, j) => v + (b[j+1] - v)*u); } }
+    return keys[keys.length-1].slice(1);
+  }
+  function paramVals(tm){
   const vals = [];
   for (const p of m.params){
     const t=p.type; let d = p.default;
     if (p.id==='completion') d = 50;
     if (overrides && p.id in overrides) d = overrides[p.id];
+    if (ANIM[p.id]) { const v = animAt(ANIM[p.id], tm); d = t === 'point' ? v : v[0]; }
     if (['float','int','angle'].includes(t)) { let v = d===undefined ? (t==='angle'?0:(p.min||0)) : d; if (t==='angle') v = v*Math.PI/180; vals.push([v,0,0,0]); }
     else if (t==='bool') vals.push([d?1:0,0,0,0]);
     else if (t==='enum') vals.push([d||0,0,0,0]);
@@ -238,6 +261,51 @@ window.renderPlugin = async function(pl, TIME, overrides){
     else if (t==='gradient') { for(let k=0;k<32;k++) vals.push([0,0,0,0]); }
   }
   if (!vals.length) vals.push([0,0,0,0]);
+  return vals;
+  }
+  let vals = paramVals(TIME);
+  // Format 3.2 compute: buffers are RGBA32F textures (1024 elements per row); each compute pass is run once per
+  // written buffer as a fragment pass where invocation i is texel i. The simulation runs from t = 0 to TIME at
+  // 30 fps x stepsPerFrame with the animated parameter values of each frame.
+  const BUF = {};
+  if (m.buffers && m.compute) {
+    const fbo = gl.createFramebuffer();
+    for (const b of m.buffers) { const bw = Math.min(b.count, 1024), bh = Math.ceil(b.count / bw);
+      const mk = () => { const t = gl.createTexture(); gl.activeTexture(gl.TEXTURE15); gl.bindTexture(gl.TEXTURE_2D, t);
+        gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA32F, bw, bh, 0, gl.RGBA, gl.FLOAT, new Float32Array(bw*bh*4));
+        gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.NEAREST); gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MAG_FILTER,gl.NEAREST); return t; };
+      BUF[b.name] = {cur: mk(), nxt: mk(), bw, bh, count: b.count}; }
+    const elements = Math.max(...m.buffers.map(b => b.count));
+    const cprogs = [];
+    for (const cp of m.compute.passes) { const writes = cp.writes || m.buffers.map(b => b.name); const list = [];
+      for (const w of writes) { window.__CPASS = {target: w};
+        const hd = header(m, [], 0); window.__CPASS = null;
+        const n = cp.elements || elements; const bw = BUF[w].bw;
+        const fs = hd.src + pl.sources[cp.shader] + `\nvoid main(){ ivec2 c = ivec2(gl_FragCoord.xy); q_idx = c.y*${bw} + c.x; q_st_has = false;
+ q_st_val = aurea_load_${w}(uint(min(q_idx, ${BUF[w].count - 1}))); if (q_idx < ${n}) aurea_compute(uint(q_idx)); o_color = q_st_val; }\n`;
+        const prog = gl.createProgram(); gl.attachShader(prog, compile(gl, gl.VERTEX_SHADER, VS));
+        try { gl.attachShader(prog, compile(gl, gl.FRAGMENT_SHADER, fs)); } catch(e) { throw new Error(cp.shader + ': ' + e.message); }
+        gl.linkProgram(prog); if (!gl.getProgramParameter(prog, gl.LINK_STATUS)) throw new Error(cp.shader + ' link: ' + gl.getProgramInfoLog(prog));
+        list.push([w, prog]); }
+      cprogs.push(list); }
+    const spf = m.compute.stepsPerFrame || 1, nf = Math.round(TIME*30) + 1;
+    let step = 0;
+    for (let f = 0; f < nf; f++) { const fv = paramVals(f/30);
+      for (let s = 0; s < spf; s++, step++) {
+        for (const list of cprogs) {
+          for (const [w, prog] of list) { gl.useProgram(prog);
+            const loc = gl.getAttribLocation(prog,'p'); gl.enableVertexAttribArray(loc); gl.vertexAttribPointer(loc,2,gl.FLOAT,false,0,0);
+            const u = n => gl.getUniformLocation(prog, n);
+            gl.uniform4fv(u('aurea.params'), new Float32Array(fv.flat()));
+            gl.uniform1f(u('u_sim_t'), f/30 + s/(30*spf)); gl.uniform1f(u('u_sim_dt'), 1/(30*spf));
+            gl.uniform1i(u('u_sim_step'), step); gl.uniform1i(u('u_sim_reset'), step === 0 ? 1 : 0);
+            let unit = 0; for (const b of m.buffers) { const l = u('aurea_buf_' + b.name); if (l === null) continue;
+              gl.activeTexture(gl.TEXTURE0 + unit); gl.bindTexture(gl.TEXTURE_2D, BUF[b.name].cur); gl.uniform1i(l, unit); unit++; }
+            gl.bindFramebuffer(gl.FRAMEBUFFER, fbo); gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, BUF[w].nxt, 0);
+            gl.viewport(0, 0, BUF[w].bw, BUF[w].bh); gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4); }
+          for (const [w] of list) { const B = BUF[w]; [B.cur, B.nxt] = [B.nxt, B.cur]; } } } }
+    gl.deleteFramebuffer(fbo);
+  }
   const progs = [];
   const bindLater = [];
   // Scene camera: AE default camera (z = 0 plane 1:1), optionally orbited about the comp centre (__cam = [rx, ry, zoom]).
@@ -300,6 +368,7 @@ window.renderPlugin = async function(pl, TIME, overrides){
     for (const n of hd.texNames) bind(n, pkg[n]);
     for (const n of hd.layerImgs) bind(n, dstTex);
     bind('aurea_history', histTex);
+    for (const bn in BUF) bind('aurea_buf_' + bn, BUF[bn].cur);
     for (const [bn, bt] of bindLater) bind(bn, bt); bindLater.length = 0;
     const t = tex(pw, ph, null);
     const fb = gl.createFramebuffer(); gl.bindFramebuffer(gl.FRAMEBUFFER, fb);
@@ -432,10 +501,12 @@ def main():
     ap.add_argument("--tag", default="", help="suffix appended to output file names")
     ap.add_argument("--prof", action="store_true", help="print compile and draw time per pass")
     ap.add_argument("--text", action="store_true", help="use a text-only transparent source layer")
+    ap.add_argument("--lines", action="store_true", help="with --text: three lines of text instead of one word")
     ap.add_argument("--dest", action="store_true", help="connect layerImage params to a destination test image")
     ap.add_argument("--motion", help="dx,dy,frames: for history effects, render a sequence where the layer moves")
     ap.add_argument("--cam", help="rx,ry[,zoom]: orbit the scene camera (degrees) for shader3d effects")
     ap.add_argument("--layers", help="x,y,z,kind;...: linked layers in comp px (kind 6 null, 8 camera, 9 light)")
+    ap.add_argument("--anim", help="keyframes: id=t:v[:v2]/t:v...;id2=... (smoothstep between keys; points take x:y)")
     ap.add_argument("--depth", action="store_true", help="synthetic scene depth (floor plane) for sceneDepth effects")
     args = ap.parse_args()
     outdir = (Path(args.out) if args.out else ROOT / args.suite / "_preview").resolve()
@@ -449,6 +520,8 @@ def main():
     for folder in folders:
         m = json.loads((folder / "plugin.json").read_text(encoding="utf-8"))
         sources = {p["shader"]: (folder / p["shader"]).read_text(encoding="utf-8") for p in m["passes"]}
+        for p in (m.get("compute") or {}).get("passes", []):
+            sources[p["shader"]] = (folder / p["shader"]).read_text(encoding="utf-8")
         files = {}
         for spec in (m.get("textures") or {}).values():
             f = spec if isinstance(spec, str) else spec["file"]
@@ -467,6 +540,8 @@ def main():
         ov["__dest"] = True
     if args.text:
         ov["__text"] = True
+    if args.lines:
+        ov["__textlines"] = True
     if args.prof:
         ov["__prof"] = True
     if args.cam:
@@ -475,6 +550,9 @@ def main():
         ov["__layers"] = [[float(v) for v in L.split(",")] for L in args.layers.split(";")]
     if args.depth:
         ov["__depth"] = True
+    if args.anim:
+        ov["__anim"] = {k: [[float(c) for c in key.split(":")] for key in v.split("/")]
+                        for k, v in (item.split("=") for item in args.anim.split(";") if item)}
     if args.motion:
         dx, dy, nf = args.motion.split(",")
         ov["__motion"] = [float(dx), float(dy), int(nf)]

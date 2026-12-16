@@ -1,0 +1,661 @@
+{
+  "aureaPlugin": 3.1,
+  "id": "community.pxfx.extrude",
+  "version": "1.0.0",
+  "author": "aurea-plugins (independent implementation)",
+  "name": {
+    "en": "PX Extrude",
+    "pt-BR": "PX Extrude"
+  },
+  "description": {
+    "en": "Real 3D extrusion of the layer in the comp camera: jump-flooding distance field, sphere-traced slab with separate front / back bevels (flat, chamfer, round, cove, step), extrude back / centred / front, offset, rotation, spin, scale; front face shows the layer (lit or unlit), sides stretch the layer's edge colours or use solid / gradient colours with bands, bevel and back materials; key light (angles or a linked light), fill, ambient, specular, roughness, studio reflection, rim, soft self shadows, ambient occlusion; extrusion, over layer or matte output. Independent counterpart of the Plugin Everything tool \"Extrude\" for AUREA, written from scratch (own maths and presets; no Plugin Everything code, presets or assets). Not affiliated with or endorsed by Plugin Everything or aescripts.",
+    "pt-BR": "Real 3D extrusion of the layer in the comp camera: jump-flooding distance field, sphere-traced slab with separate front / back bevels (flat, chamfer, round, cove, step), extrude back / centred / front, offset, rotation, spin, scale; front face shows the layer (lit or unlit), sides stretch the layer's edge colours or use solid / gradient colours with bands, bevel and back materials; key light (angles or a linked light), fill, ambient, specular, roughness, studio reflection, rim, soft self shadows, ambient occlusion; extrusion, over layer or matte output. Equivalente independente da ferramenta \"Extrude\" da Plugin Everything para o AUREA, escrito do zero (matematica e presets proprios; nenhum codigo, preset ou recurso da Plugin Everything). Sem vinculo com a Plugin Everything ou a aescripts."
+  },
+  "category": "PX Perspective",
+  "kind": "shader3d",
+  "params": [
+    {
+      "id": "depth",
+      "type": "float",
+      "label": "Extrusion Depth",
+      "default": 60,
+      "min": 0,
+      "max": 4000
+    },
+    {
+      "id": "direction",
+      "type": "enum",
+      "label": "Extrude Direction",
+      "options": [
+        "Back",
+        "Centered",
+        "Front"
+      ],
+      "default": 0
+    },
+    {
+      "id": "expand",
+      "type": "float",
+      "label": "Outline Expand",
+      "default": 0,
+      "min": -40,
+      "max": 40
+    },
+    {
+      "id": "profileFront",
+      "type": "enum",
+      "label": "Front Bevel",
+      "options": [
+        "Flat",
+        "Chamfer",
+        "Round",
+        "Cove",
+        "Step"
+      ],
+      "default": 2
+    },
+    {
+      "id": "bevelFront",
+      "type": "float",
+      "label": "Front Bevel Size",
+      "default": 4,
+      "min": 0,
+      "max": 200
+    },
+    {
+      "id": "profileBack",
+      "type": "enum",
+      "label": "Back Bevel",
+      "options": [
+        "Flat",
+        "Chamfer",
+        "Round",
+        "Cove",
+        "Step"
+      ],
+      "default": 0
+    },
+    {
+      "id": "bevelBack",
+      "type": "float",
+      "label": "Back Bevel Size",
+      "default": 0,
+      "min": 0,
+      "max": 200
+    },
+    {
+      "id": "offsetX",
+      "type": "float",
+      "label": "Offset X",
+      "default": 0,
+      "min": -20000,
+      "max": 20000
+    },
+    {
+      "id": "offsetY",
+      "type": "float",
+      "label": "Offset Y",
+      "default": 0,
+      "min": -20000,
+      "max": 20000
+    },
+    {
+      "id": "offsetZ",
+      "type": "float",
+      "label": "Offset Z",
+      "default": 0,
+      "min": -20000,
+      "max": 20000
+    },
+    {
+      "id": "rotX",
+      "type": "angle",
+      "label": "Rotation X",
+      "default": -18,
+      "min": -3600,
+      "max": 3600
+    },
+    {
+      "id": "rotY",
+      "type": "angle",
+      "label": "Rotation Y",
+      "default": 28,
+      "min": -3600,
+      "max": 3600
+    },
+    {
+      "id": "rotZ",
+      "type": "angle",
+      "label": "Rotation Z",
+      "default": 0,
+      "min": -3600,
+      "max": 3600
+    },
+    {
+      "id": "spinX",
+      "type": "float",
+      "label": "Spin X (deg/s)",
+      "default": 0,
+      "min": -3600,
+      "max": 3600
+    },
+    {
+      "id": "spinY",
+      "type": "float",
+      "label": "Spin Y (deg/s)",
+      "default": 0,
+      "min": -3600,
+      "max": 3600
+    },
+    {
+      "id": "spinZ",
+      "type": "float",
+      "label": "Spin Z (deg/s)",
+      "default": 0,
+      "min": -3600,
+      "max": 3600
+    },
+    {
+      "id": "objScale",
+      "type": "float",
+      "label": "Scale",
+      "default": 100,
+      "min": 1,
+      "max": 1000
+    },
+    {
+      "id": "faceMode",
+      "type": "enum",
+      "label": "Front Face",
+      "options": [
+        "Layer",
+        "Solid Colour"
+      ],
+      "default": 0
+    },
+    {
+      "id": "faceColor",
+      "type": "color",
+      "label": "Front Colour",
+      "default": "#FFFFFF",
+      "visible_if": {
+        "param": "faceMode",
+        "equals": 1
+      }
+    },
+    {
+      "id": "lightFace",
+      "type": "bool",
+      "label": "Light The Front Face",
+      "default": true
+    },
+    {
+      "id": "sideMode",
+      "type": "enum",
+      "label": "Sides",
+      "options": [
+        "Layer Edge Colour",
+        "Solid Colour",
+        "Gradient Front to Back"
+      ],
+      "default": 0
+    },
+    {
+      "id": "sideDarken",
+      "type": "float",
+      "label": "Side Brightness",
+      "default": 70,
+      "min": 0,
+      "max": 200,
+      "visible_if": {
+        "param": "sideMode",
+        "equals": 0
+      }
+    },
+    {
+      "id": "sideColor",
+      "type": "color",
+      "label": "Side Colour",
+      "default": "#3A3F4A",
+      "visible_if": {
+        "param": "sideMode",
+        "equals": 1
+      }
+    },
+    {
+      "id": "sideColor2",
+      "type": "color",
+      "label": "Side Back Colour",
+      "default": "#0E1014"
+    },
+    {
+      "id": "sideStripes",
+      "type": "float",
+      "label": "Side Bands",
+      "default": 0,
+      "min": 0,
+      "max": 50
+    },
+    {
+      "id": "edgeInset",
+      "type": "float",
+      "label": "Edge Colour Inset",
+      "default": 2,
+      "min": 0,
+      "max": 50
+    },
+    {
+      "id": "bevelMode",
+      "type": "enum",
+      "label": "Bevel",
+      "options": [
+        "Layer Edge Colour",
+        "Solid Colour",
+        "Layer"
+      ],
+      "default": 0
+    },
+    {
+      "id": "bevelColor",
+      "type": "color",
+      "label": "Bevel Colour",
+      "default": "#E8C46A",
+      "visible_if": {
+        "param": "bevelMode",
+        "equals": 1
+      }
+    },
+    {
+      "id": "backMode",
+      "type": "enum",
+      "label": "Back Face",
+      "options": [
+        "Layer",
+        "Solid Colour"
+      ],
+      "default": 1
+    },
+    {
+      "id": "backColor",
+      "type": "color",
+      "label": "Back Colour",
+      "default": "#202020",
+      "visible_if": {
+        "param": "backMode",
+        "equals": 1
+      }
+    },
+    {
+      "id": "keyAzimuth",
+      "type": "angle",
+      "label": "Key Light Azimuth",
+      "default": -35,
+      "min": -180,
+      "max": 180
+    },
+    {
+      "id": "keyElevation",
+      "type": "angle",
+      "label": "Key Light Elevation",
+      "default": 40,
+      "min": -90,
+      "max": 90
+    },
+    {
+      "id": "lightLayer",
+      "type": "layer",
+      "label": "Key Light Layer",
+      "accept": [
+        "light",
+        "null"
+      ]
+    },
+    {
+      "id": "keyColor",
+      "type": "color",
+      "label": "Key Colour",
+      "default": "#FFFFFF"
+    },
+    {
+      "id": "keyIntensity",
+      "type": "float",
+      "label": "Key Intensity",
+      "default": 100,
+      "min": 0,
+      "max": 1000
+    },
+    {
+      "id": "fillColor",
+      "type": "color",
+      "label": "Fill Colour",
+      "default": "#9DB8FF"
+    },
+    {
+      "id": "fillIntensity",
+      "type": "float",
+      "label": "Fill Intensity",
+      "default": 25,
+      "min": 0,
+      "max": 500
+    },
+    {
+      "id": "ambientColor",
+      "type": "color",
+      "label": "Ambient Colour",
+      "default": "#FFFFFF"
+    },
+    {
+      "id": "ambientIntensity",
+      "type": "float",
+      "label": "Ambient",
+      "default": 30,
+      "min": 0,
+      "max": 500
+    },
+    {
+      "id": "specular",
+      "type": "float",
+      "label": "Specular",
+      "default": 60,
+      "min": 0,
+      "max": 500
+    },
+    {
+      "id": "roughness",
+      "type": "float",
+      "label": "Roughness",
+      "default": 35,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "reflection",
+      "type": "float",
+      "label": "Reflection",
+      "default": 20,
+      "min": 0,
+      "max": 200
+    },
+    {
+      "id": "envSky",
+      "type": "color",
+      "label": "Studio Light Colour",
+      "default": "#FFFFFF"
+    },
+    {
+      "id": "envGround",
+      "type": "color",
+      "label": "Studio Floor Colour",
+      "default": "#202024"
+    },
+    {
+      "id": "rim",
+      "type": "float",
+      "label": "Rim Light",
+      "default": 20,
+      "min": 0,
+      "max": 400
+    },
+    {
+      "id": "rimColor",
+      "type": "color",
+      "label": "Rim Colour",
+      "default": "#FFFFFF"
+    },
+    {
+      "id": "shadows",
+      "type": "bool",
+      "label": "Self Shadows",
+      "default": true
+    },
+    {
+      "id": "shadowSoft",
+      "type": "float",
+      "label": "Shadow Softness",
+      "default": 25,
+      "min": 0,
+      "max": 100,
+      "visible_if": {
+        "param": "shadows",
+        "equals": true
+      }
+    },
+    {
+      "id": "aoAmount",
+      "type": "float",
+      "label": "Ambient Occlusion",
+      "default": 50,
+      "min": 0,
+      "max": 200
+    },
+    {
+      "id": "aoRadius",
+      "type": "float",
+      "label": "Occlusion Radius",
+      "default": 12,
+      "min": 1,
+      "max": 400
+    },
+    {
+      "id": "exposure",
+      "type": "float",
+      "label": "Exposure",
+      "default": 0,
+      "min": -6,
+      "max": 6
+    },
+    {
+      "id": "quality",
+      "type": "enum",
+      "label": "Quality",
+      "options": [
+        "Draft",
+        "Normal",
+        "High"
+      ],
+      "default": 1
+    },
+    {
+      "id": "outMode",
+      "type": "enum",
+      "label": "Output",
+      "options": [
+        "Extrusion",
+        "Extrusion Over Layer",
+        "Matte"
+      ],
+      "default": 0
+    }
+  ],
+  "presets": [
+    {
+      "name": "Classic Edge Stretch",
+      "set": {
+        "depth": 60,
+        "sideMode": 0,
+        "profileFront": 0,
+        "bevelFront": 0
+      },
+      "id": "classic-edge-stretch"
+    },
+    {
+      "name": "Gold Bevel",
+      "set": {
+        "depth": 50,
+        "bevelMode": 1,
+        "bevelColor": "#E5B04A",
+        "bevelFront": 6,
+        "profileFront": 2,
+        "sideMode": 1,
+        "sideColor": "#7A5418",
+        "specular": 160,
+        "roughness": 22,
+        "reflection": 70
+      },
+      "id": "gold-bevel"
+    },
+    {
+      "name": "Deep Gradient Sides",
+      "set": {
+        "depth": 300,
+        "sideMode": 2,
+        "sideColor": "#FF6A3D",
+        "sideColor2": "#2A0E3D",
+        "rotX": -25,
+        "rotY": 35
+      },
+      "id": "deep-gradient-sides"
+    },
+    {
+      "name": "Chamfered Plastic",
+      "set": {
+        "depth": 40,
+        "profileFront": 1,
+        "bevelFront": 8,
+        "profileBack": 1,
+        "bevelBack": 8,
+        "sideMode": 1,
+        "sideColor": "#2B6BFF",
+        "bevelMode": 1,
+        "bevelColor": "#5C8DFF",
+        "roughness": 45
+      },
+      "id": "chamfered-plastic"
+    },
+    {
+      "name": "Retro Bands",
+      "set": {
+        "depth": 220,
+        "sideMode": 2,
+        "sideColor": "#FFD23F",
+        "sideColor2": "#EE4266",
+        "sideStripes": 8,
+        "lightFace": false,
+        "rotX": -10,
+        "rotY": 40
+      },
+      "id": "retro-bands"
+    },
+    {
+      "name": "Turntable",
+      "set": {
+        "depth": 80,
+        "spinY": 45,
+        "rotX": -12,
+        "rotY": 0
+      },
+      "id": "turntable"
+    }
+  ],
+  "passes": [
+    {
+      "shader": "pass1.frag",
+      "target": "xj0"
+    },
+    {
+      "shader": "pass2.frag",
+      "target": "xj1",
+      "inputs": {
+        "xj0": "xj0"
+      }
+    },
+    {
+      "shader": "pass3.frag",
+      "target": "xj2",
+      "inputs": {
+        "xj1": "xj1"
+      }
+    },
+    {
+      "shader": "pass4.frag",
+      "target": "xj3",
+      "inputs": {
+        "xj2": "xj2"
+      }
+    },
+    {
+      "shader": "pass5.frag",
+      "target": "xj4",
+      "inputs": {
+        "xj3": "xj3"
+      }
+    },
+    {
+      "shader": "pass6.frag",
+      "target": "xj5",
+      "inputs": {
+        "xj4": "xj4"
+      }
+    },
+    {
+      "shader": "pass7.frag",
+      "target": "xj6",
+      "inputs": {
+        "xj5": "xj5"
+      }
+    },
+    {
+      "shader": "pass8.frag",
+      "target": "xj7",
+      "inputs": {
+        "xj6": "xj6"
+      }
+    },
+    {
+      "shader": "pass9.frag",
+      "target": "xj8",
+      "inputs": {
+        "xj7": "xj7"
+      }
+    },
+    {
+      "shader": "pass10.frag",
+      "target": "xj9",
+      "inputs": {
+        "xj8": "xj8"
+      }
+    },
+    {
+      "shader": "pass11.frag",
+      "target": "xj10",
+      "inputs": {
+        "xj9": "xj9"
+      }
+    },
+    {
+      "shader": "pass12.frag",
+      "target": "xj11",
+      "inputs": {
+        "xj10": "xj10"
+      }
+    },
+    {
+      "shader": "pass13.frag",
+      "target": "xj12",
+      "inputs": {
+        "xj11": "xj11"
+      }
+    },
+    {
+      "shader": "pass14.frag",
+      "target": "xjs",
+      "inputs": {
+        "xj12": "xj12"
+      }
+    },
+    {
+      "shader": "pass15.frag",
+      "target": "exR",
+      "inputs": {
+        "xjs": "xjs"
+      }
+    },
+    {
+      "shader": "pass16.frag",
+      "inputs": {
+        "exR": "exR"
+      }
+    }
+  ],
+  "margin": 600
+}

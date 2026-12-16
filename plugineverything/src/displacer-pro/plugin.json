@@ -1,0 +1,342 @@
+{
+  "aureaPlugin": 3.1,
+  "id": "community.pxfx.displacer-pro",
+  "version": "1.0.0",
+  "author": "aurea-plugins (independent implementation)",
+  "name": {
+    "en": "PX Displacer Pro",
+    "pt-BR": "PX Displacer Pro"
+  },
+  "description": {
+    "en": "Displacement mapping: translation from two channels (centred or positive), normal maps, gradient refraction, rotation and scale about a pivot driven by the map, map blur / scale / offset / tiling, iterated advection, per-channel dispersion, rotated-grid supersampling and four edge modes. Independent counterpart of the Plugin Everything tool \"Displacer Pro\" for AUREA, written from scratch (own maths and presets; no Plugin Everything code, presets or assets). Not affiliated with or endorsed by Plugin Everything or aescripts.",
+    "pt-BR": "Displacement mapping: translation from two channels (centred or positive), normal maps, gradient refraction, rotation and scale about a pivot driven by the map, map blur / scale / offset / tiling, iterated advection, per-channel dispersion, rotated-grid supersampling and four edge modes. Equivalente independente da ferramenta \"Displacer Pro\" da Plugin Everything para o AUREA, escrito do zero (matematica e presets proprios; nenhum codigo, preset ou recurso da Plugin Everything). Sem vinculo com a Plugin Everything ou a aescripts."
+  },
+  "category": "PX Distort",
+  "kind": "shader",
+  "params": [
+    {
+      "id": "mapLayer",
+      "type": "layerImage",
+      "label": "Displacement Map Layer"
+    },
+    {
+      "id": "dispMode",
+      "type": "enum",
+      "label": "Displacement",
+      "options": [
+        "Translate (Channels)",
+        "Normal Map",
+        "Gradient (Refraction)",
+        "Rotate and Scale"
+      ],
+      "default": 0
+    },
+    {
+      "id": "amount",
+      "type": "float",
+      "label": "Amount",
+      "default": 100,
+      "min": 0,
+      "max": 1000
+    },
+    {
+      "id": "hChannel",
+      "type": "enum",
+      "label": "Horizontal / Rotation Channel",
+      "options": [
+        "Red",
+        "Green",
+        "Blue",
+        "Alpha",
+        "Luminance",
+        "Off"
+      ],
+      "default": 0
+    },
+    {
+      "id": "hAmount",
+      "type": "float",
+      "label": "Horizontal Amount",
+      "default": 40,
+      "min": -1000,
+      "max": 1000
+    },
+    {
+      "id": "vChannel",
+      "type": "enum",
+      "label": "Vertical / Scale Channel",
+      "options": [
+        "Red",
+        "Green",
+        "Blue",
+        "Alpha",
+        "Luminance",
+        "Off"
+      ],
+      "default": 1
+    },
+    {
+      "id": "vAmount",
+      "type": "float",
+      "label": "Vertical Amount",
+      "default": 40,
+      "min": -1000,
+      "max": 1000
+    },
+    {
+      "id": "centered",
+      "type": "bool",
+      "label": "Centered Map (0.5 = no move)",
+      "default": true
+    },
+    {
+      "id": "dispAngle",
+      "type": "angle",
+      "label": "Displacement Angle",
+      "default": 0,
+      "min": -360,
+      "max": 360,
+      "visible_if": {
+        "param": "dispMode",
+        "equals": 0
+      }
+    },
+    {
+      "id": "gradRadius",
+      "type": "float",
+      "label": "Gradient Radius",
+      "default": 3,
+      "min": 0.5,
+      "max": 50,
+      "visible_if": {
+        "param": "dispMode",
+        "equals": 2
+      }
+    },
+    {
+      "id": "rotAmount",
+      "type": "angle",
+      "label": "Rotation Amount",
+      "default": 45,
+      "min": -720,
+      "max": 720,
+      "visible_if": {
+        "param": "dispMode",
+        "equals": 3
+      }
+    },
+    {
+      "id": "scaleAmount",
+      "type": "float",
+      "label": "Scale Amount",
+      "default": 50,
+      "min": -100,
+      "max": 400,
+      "visible_if": {
+        "param": "dispMode",
+        "equals": 3
+      }
+    },
+    {
+      "id": "pivot",
+      "type": "point",
+      "label": "Pivot",
+      "default": [
+        0.5,
+        0.5
+      ],
+      "visible_if": {
+        "param": "dispMode",
+        "equals": 3
+      }
+    },
+    {
+      "id": "mapBlur",
+      "type": "float",
+      "label": "Map Blur",
+      "default": 8,
+      "min": 0,
+      "max": 200
+    },
+    {
+      "id": "mapScale",
+      "type": "float",
+      "label": "Map Scale",
+      "default": 100,
+      "min": 5,
+      "max": 1000
+    },
+    {
+      "id": "mapOffX",
+      "type": "float",
+      "label": "Map Offset X",
+      "default": 0,
+      "min": -4000,
+      "max": 4000
+    },
+    {
+      "id": "mapOffY",
+      "type": "float",
+      "label": "Map Offset Y",
+      "default": 0,
+      "min": -4000,
+      "max": 4000
+    },
+    {
+      "id": "mapTile",
+      "type": "bool",
+      "label": "Tile Map",
+      "default": false
+    },
+    {
+      "id": "iterations",
+      "type": "int",
+      "label": "Iterations",
+      "default": 1,
+      "min": 1,
+      "max": 8
+    },
+    {
+      "id": "dispersion",
+      "type": "float",
+      "label": "Dispersion",
+      "default": 0,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "antialias",
+      "type": "enum",
+      "label": "Anti-aliasing",
+      "options": [
+        "Off",
+        "4x",
+        "9x",
+        "16x"
+      ],
+      "default": 1
+    },
+    {
+      "id": "edgeMode",
+      "type": "enum",
+      "label": "Edges",
+      "options": [
+        "Transparent",
+        "Clamp",
+        "Repeat",
+        "Mirror"
+      ],
+      "default": 1
+    },
+    {
+      "id": "mixAmt",
+      "type": "float",
+      "label": "Mix",
+      "default": 100,
+      "min": 0,
+      "max": 100
+    }
+  ],
+  "presets": [
+    {
+      "name": "Soft Warp",
+      "set": {
+        "mapBlur": 30,
+        "hAmount": 60,
+        "vAmount": 60
+      },
+      "id": "soft-warp"
+    },
+    {
+      "name": "Glass Refraction",
+      "set": {
+        "dispMode": 2,
+        "hChannel": 4,
+        "hAmount": 60,
+        "vAmount": 60,
+        "mapBlur": 12,
+        "dispersion": 30
+      },
+      "id": "glass-refraction"
+    },
+    {
+      "name": "Swirl by Luma",
+      "set": {
+        "dispMode": 3,
+        "hChannel": 4,
+        "vChannel": 5,
+        "rotAmount": 20,
+        "mapBlur": 40
+      },
+      "id": "swirl-by-luma"
+    },
+    {
+      "name": "Liquid Flow",
+      "set": {
+        "mapBlur": 50,
+        "hAmount": 120,
+        "vAmount": 120,
+        "iterations": 6
+      },
+      "id": "liquid-flow"
+    },
+    {
+      "name": "Pixel Shift",
+      "set": {
+        "hChannel": 4,
+        "vChannel": 5,
+        "hAmount": 200,
+        "antialias": 0
+      },
+      "id": "pixel-shift"
+    },
+    {
+      "name": "Zoom Burst by Luma",
+      "set": {
+        "dispMode": 3,
+        "hChannel": 5,
+        "vChannel": 4,
+        "scaleAmount": 60,
+        "mapBlur": 20
+      },
+      "id": "zoom-burst-by-luma"
+    }
+  ],
+  "passes": [
+    {
+      "shader": "pass1.frag",
+      "target": "dpm0",
+      "scale": 0.5
+    },
+    {
+      "shader": "pass2.frag",
+      "target": "dpba",
+      "scale": 0.5,
+      "inputs": {
+        "dpm0": "dpm0"
+      }
+    },
+    {
+      "shader": "pass3.frag",
+      "target": "dpbb",
+      "scale": 0.5,
+      "inputs": {
+        "dpba": "dpba"
+      }
+    },
+    {
+      "shader": "pass4.frag",
+      "target": "dpm",
+      "inputs": {
+        "dpbb": "dpbb"
+      }
+    },
+    {
+      "shader": "pass5.frag",
+      "inputs": {
+        "dpm": "dpm"
+      }
+    }
+  ],
+  "margin": 64
+}

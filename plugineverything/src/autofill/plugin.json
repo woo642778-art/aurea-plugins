@@ -1,0 +1,691 @@
+{
+  "aureaPlugin": 3.1,
+  "id": "community.pxfx.autofill",
+  "version": "1.0.0",
+  "author": "aurea-plugins (independent implementation)",
+  "name": {
+    "en": "PX AutoFill",
+    "pt-BR": "PX AutoFill"
+  },
+  "description": {
+    "en": "Shape-following fill animation: a geodesic distance engine (ray propagation, coarse-to-fine) grows the fill inside the layer's shape from up to four growth points or from the edges, jumps to islands, follows a speed map; Fit or constant-speed timing, organic animated front, reveal / solid / age / distance / per-point colours, trail mode, shape-following contour lines, front glow. Independent counterpart of the Plugin Everything tool \"AutoFill\" for AUREA, written from scratch (own maths and presets; no Plugin Everything code, presets or assets). Not affiliated with or endorsed by Plugin Everything or aescripts.",
+    "pt-BR": "Shape-following fill animation: a geodesic distance engine (ray propagation, coarse-to-fine) grows the fill inside the layer's shape from up to four growth points or from the edges, jumps to islands, follows a speed map; Fit or constant-speed timing, organic animated front, reveal / solid / age / distance / per-point colours, trail mode, shape-following contour lines, front glow. Equivalente independente da ferramenta \"AutoFill\" da Plugin Everything para o AUREA, escrito do zero (matematica e presets proprios; nenhum codigo, preset ou recurso da Plugin Everything). Sem vinculo com a Plugin Everything ou a aescripts."
+  },
+  "category": "PX Generate",
+  "kind": "shader",
+  "params": [
+    {
+      "id": "seedMode",
+      "type": "enum",
+      "label": "Growth From",
+      "options": [
+        "Growth Points",
+        "Edges (inward)",
+        "Points and Edges"
+      ],
+      "default": 0
+    },
+    {
+      "id": "pointCount",
+      "type": "int",
+      "label": "Growth Points",
+      "default": 1,
+      "min": 1,
+      "max": 4
+    },
+    {
+      "id": "point1",
+      "type": "point",
+      "label": "Growth Point 1",
+      "default": [
+        0.1,
+        0.25
+      ]
+    },
+    {
+      "id": "point2",
+      "type": "point",
+      "label": "Growth Point 2",
+      "default": [
+        0.5,
+        0.75
+      ]
+    },
+    {
+      "id": "point3",
+      "type": "point",
+      "label": "Growth Point 3",
+      "default": [
+        0.8,
+        0.3
+      ]
+    },
+    {
+      "id": "point4",
+      "type": "point",
+      "label": "Growth Point 4",
+      "default": [
+        0.3,
+        0.6
+      ]
+    },
+    {
+      "id": "pointRadius",
+      "type": "float",
+      "label": "Point Capture Radius",
+      "default": 24,
+      "min": 1,
+      "max": 400
+    },
+    {
+      "id": "islands",
+      "type": "bool",
+      "label": "Fill Disconnected Islands",
+      "default": true
+    },
+    {
+      "id": "islandPenalty",
+      "type": "float",
+      "label": "Island Jump Cost",
+      "default": 1.5,
+      "min": 0,
+      "max": 15,
+      "visible_if": {
+        "param": "islands",
+        "equals": true
+      }
+    },
+    {
+      "id": "timing",
+      "type": "enum",
+      "label": "Timing",
+      "options": [
+        "Fit (Progress %)",
+        "Constant Speed (Distance px)"
+      ],
+      "default": 0
+    },
+    {
+      "id": "progress",
+      "type": "float",
+      "label": "Progress",
+      "default": 50,
+      "min": 0,
+      "max": 100,
+      "visible_if": {
+        "param": "timing",
+        "equals": 0
+      }
+    },
+    {
+      "id": "growDist",
+      "type": "float",
+      "label": "Distance",
+      "default": 400,
+      "min": 0,
+      "max": 20000,
+      "visible_if": {
+        "param": "timing",
+        "equals": 1
+      }
+    },
+    {
+      "id": "reverse",
+      "type": "bool",
+      "label": "Reverse",
+      "default": false
+    },
+    {
+      "id": "edgeSoft",
+      "type": "float",
+      "label": "Front Softness",
+      "default": 2,
+      "min": 0,
+      "max": 200
+    },
+    {
+      "id": "edgeNoise",
+      "type": "float",
+      "label": "Front Noise",
+      "default": 18,
+      "min": 0,
+      "max": 400
+    },
+    {
+      "id": "noiseScale",
+      "type": "float",
+      "label": "Noise Scale",
+      "default": 40,
+      "min": 2,
+      "max": 1000
+    },
+    {
+      "id": "noiseEvolve",
+      "type": "float",
+      "label": "Noise Evolution",
+      "default": 1,
+      "min": 0,
+      "max": 20
+    },
+    {
+      "id": "speedLayer",
+      "type": "layerImage",
+      "label": "Speed Map Layer"
+    },
+    {
+      "id": "speedAmount",
+      "type": "float",
+      "label": "Speed Map Amount",
+      "default": 100,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "fillMode",
+      "type": "enum",
+      "label": "Fill",
+      "options": [
+        "Reveal Layer",
+        "Solid Color",
+        "Age Gradient",
+        "Distance Gradient",
+        "Color per Growth Point"
+      ],
+      "default": 0
+    },
+    {
+      "id": "colorA",
+      "type": "color",
+      "label": "Color A",
+      "default": "#FFD24A"
+    },
+    {
+      "id": "colorB",
+      "type": "color",
+      "label": "Color B",
+      "default": "#FF4F7A"
+    },
+    {
+      "id": "colorC",
+      "type": "color",
+      "label": "Color C",
+      "default": "#4A6BFF"
+    },
+    {
+      "id": "colorD",
+      "type": "color",
+      "label": "Color D",
+      "default": "#35E0A0"
+    },
+    {
+      "id": "ageLength",
+      "type": "float",
+      "label": "Age Gradient Length",
+      "default": 300,
+      "min": 1,
+      "max": 5000
+    },
+    {
+      "id": "trailOn",
+      "type": "bool",
+      "label": "Trail Mode",
+      "default": false
+    },
+    {
+      "id": "trailLength",
+      "type": "float",
+      "label": "Trail Length",
+      "default": 120,
+      "min": 1,
+      "max": 5000,
+      "visible_if": {
+        "param": "trailOn",
+        "equals": true
+      }
+    },
+    {
+      "id": "contourOn",
+      "type": "bool",
+      "label": "Contour Lines",
+      "default": false
+    },
+    {
+      "id": "contourSpacing",
+      "type": "float",
+      "label": "Contour Spacing",
+      "default": 14,
+      "min": 2,
+      "max": 400,
+      "visible_if": {
+        "param": "contourOn",
+        "equals": true
+      }
+    },
+    {
+      "id": "contourWidth",
+      "type": "float",
+      "label": "Contour Width",
+      "default": 3,
+      "min": 0.5,
+      "max": 100,
+      "visible_if": {
+        "param": "contourOn",
+        "equals": true
+      }
+    },
+    {
+      "id": "contourColor",
+      "type": "color",
+      "label": "Contour Color",
+      "default": "#FFFFFF",
+      "visible_if": {
+        "param": "contourOn",
+        "equals": true
+      }
+    },
+    {
+      "id": "contourOnly",
+      "type": "bool",
+      "label": "Contour Lines Only",
+      "default": false,
+      "visible_if": {
+        "param": "contourOn",
+        "equals": true
+      }
+    },
+    {
+      "id": "contourTint",
+      "type": "float",
+      "label": "Contour Tint",
+      "default": 0,
+      "min": 0,
+      "max": 100,
+      "visible_if": {
+        "param": "contourOn",
+        "equals": true
+      }
+    },
+    {
+      "id": "contourFlow",
+      "type": "float",
+      "label": "Contour Flow",
+      "default": 0,
+      "min": -400,
+      "max": 400,
+      "visible_if": {
+        "param": "contourOn",
+        "equals": true
+      }
+    },
+    {
+      "id": "frontGlow",
+      "type": "float",
+      "label": "Front Glow",
+      "default": 0,
+      "min": 0,
+      "max": 1000
+    },
+    {
+      "id": "frontWidth",
+      "type": "float",
+      "label": "Front Glow Width",
+      "default": 10,
+      "min": 0.5,
+      "max": 500
+    },
+    {
+      "id": "frontColor",
+      "type": "color",
+      "label": "Front Glow Color",
+      "default": "#FFF2C2"
+    },
+    {
+      "id": "domainSource",
+      "type": "enum",
+      "label": "Shape From",
+      "options": [
+        "Layer Alpha",
+        "Layer Luminance",
+        "Shape Layer"
+      ],
+      "default": 0
+    },
+    {
+      "id": "shapeLayer",
+      "type": "layerImage",
+      "label": "Shape Layer",
+      "visible_if": {
+        "param": "domainSource",
+        "equals": 2
+      }
+    },
+    {
+      "id": "domainThreshold",
+      "type": "float",
+      "label": "Shape Threshold",
+      "default": 0.5,
+      "min": 0,
+      "max": 1
+    },
+    {
+      "id": "composite",
+      "type": "enum",
+      "label": "Composite",
+      "options": [
+        "Fill over Ghost",
+        "Fill over Original",
+        "Fill Only"
+      ],
+      "default": 0
+    },
+    {
+      "id": "ghost",
+      "type": "float",
+      "label": "Ghost Original",
+      "default": 0,
+      "min": 0,
+      "max": 100
+    }
+  ],
+  "presets": [
+    {
+      "name": "Liquid Reveal",
+      "set": {
+        "edgeNoise": 30,
+        "noiseScale": 60,
+        "edgeSoft": 3
+      },
+      "id": "liquid-reveal"
+    },
+    {
+      "name": "Ink Spread",
+      "set": {
+        "fillMode": 1,
+        "colorA": "#111111",
+        "edgeNoise": 60,
+        "noiseScale": 25,
+        "ghost": 15
+      },
+      "id": "ink-spread"
+    },
+    {
+      "name": "Heat Map Age",
+      "set": {
+        "fillMode": 2,
+        "ageLength": 600,
+        "colorA": "#FFFFFF",
+        "colorB": "#FF8A00",
+        "colorC": "#6A00FF",
+        "frontGlow": 120
+      },
+      "id": "heat-map-age"
+    },
+    {
+      "name": "Contour Draw",
+      "set": {
+        "seedMode": 1,
+        "contourOn": true,
+        "contourOnly": true,
+        "fillMode": 1,
+        "colorA": "#FFFFFF",
+        "edgeNoise": 0
+      },
+      "id": "contour-draw"
+    },
+    {
+      "name": "Edges Inward",
+      "set": {
+        "seedMode": 1,
+        "fillMode": 3,
+        "edgeNoise": 8
+      },
+      "id": "edges-inward"
+    },
+    {
+      "name": "Four Points",
+      "set": {
+        "pointCount": 4,
+        "fillMode": 4,
+        "edgeNoise": 10
+      },
+      "id": "four-points"
+    },
+    {
+      "name": "Energy Trail",
+      "set": {
+        "trailOn": true,
+        "trailLength": 80,
+        "fillMode": 1,
+        "colorA": "#7FE9FF",
+        "frontGlow": 300,
+        "frontColor": "#B6F4FF",
+        "ghost": 20
+      },
+      "id": "energy-trail"
+    }
+  ],
+  "passes": [
+    {
+      "shader": "pass1.frag",
+      "target": "afK",
+      "scale": 0.25
+    },
+    {
+      "shader": "pass2.frag",
+      "target": "afC0",
+      "scale": 0.125
+    },
+    {
+      "shader": "pass3.frag",
+      "target": "afC1",
+      "scale": 0.125,
+      "inputs": {
+        "afC0": "afC0",
+        "afK": "afK"
+      }
+    },
+    {
+      "shader": "pass4.frag",
+      "target": "afC2",
+      "scale": 0.125,
+      "inputs": {
+        "afC1": "afC1",
+        "afK": "afK"
+      }
+    },
+    {
+      "shader": "pass5.frag",
+      "target": "afC3",
+      "scale": 0.125,
+      "inputs": {
+        "afC2": "afC2",
+        "afK": "afK"
+      }
+    },
+    {
+      "shader": "pass6.frag",
+      "target": "afC4",
+      "scale": 0.125,
+      "inputs": {
+        "afC3": "afC3",
+        "afK": "afK"
+      }
+    },
+    {
+      "shader": "pass7.frag",
+      "target": "afC5",
+      "scale": 0.125,
+      "inputs": {
+        "afC4": "afC4",
+        "afK": "afK"
+      }
+    },
+    {
+      "shader": "pass8.frag",
+      "target": "afC6",
+      "scale": 0.125,
+      "inputs": {
+        "afC5": "afC5",
+        "afK": "afK"
+      }
+    },
+    {
+      "shader": "pass9.frag",
+      "target": "afC7",
+      "scale": 0.125,
+      "inputs": {
+        "afC6": "afC6",
+        "afK": "afK"
+      }
+    },
+    {
+      "shader": "pass10.frag",
+      "target": "afC8",
+      "scale": 0.125,
+      "inputs": {
+        "afC7": "afC7",
+        "afK": "afK"
+      }
+    },
+    {
+      "shader": "pass11.frag",
+      "target": "afC9",
+      "scale": 0.125,
+      "inputs": {
+        "afC8": "afC8",
+        "afK": "afK"
+      }
+    },
+    {
+      "shader": "pass12.frag",
+      "target": "afC10",
+      "scale": 0.125,
+      "inputs": {
+        "afC9": "afC9",
+        "afK": "afK"
+      }
+    },
+    {
+      "shader": "pass13.frag",
+      "target": "afC11",
+      "scale": 0.125,
+      "inputs": {
+        "afC10": "afC10",
+        "afK": "afK"
+      }
+    },
+    {
+      "shader": "pass14.frag",
+      "target": "afC12",
+      "scale": 0.125,
+      "inputs": {
+        "afC11": "afC11",
+        "afK": "afK"
+      }
+    },
+    {
+      "shader": "pass15.frag",
+      "target": "afF0",
+      "scale": 0.25,
+      "inputs": {
+        "afC12": "afC12"
+      }
+    },
+    {
+      "shader": "pass16.frag",
+      "target": "afF1",
+      "scale": 0.25,
+      "inputs": {
+        "afF0": "afF0",
+        "afK": "afK"
+      }
+    },
+    {
+      "shader": "pass17.frag",
+      "target": "afF2",
+      "scale": 0.25,
+      "inputs": {
+        "afF1": "afF1",
+        "afK": "afK"
+      }
+    },
+    {
+      "shader": "pass18.frag",
+      "target": "afF3",
+      "scale": 0.25,
+      "inputs": {
+        "afF2": "afF2",
+        "afK": "afK"
+      }
+    },
+    {
+      "shader": "pass19.frag",
+      "target": "afF4",
+      "scale": 0.25,
+      "inputs": {
+        "afF3": "afF3",
+        "afK": "afK"
+      }
+    },
+    {
+      "shader": "pass20.frag",
+      "target": "afF5",
+      "scale": 0.25,
+      "inputs": {
+        "afF4": "afF4",
+        "afK": "afK"
+      }
+    },
+    {
+      "shader": "pass21.frag",
+      "target": "afF6",
+      "scale": 0.25,
+      "inputs": {
+        "afF5": "afF5",
+        "afK": "afK"
+      }
+    },
+    {
+      "shader": "pass22.frag",
+      "target": "afF7",
+      "scale": 0.25,
+      "inputs": {
+        "afF6": "afF6",
+        "afK": "afK"
+      }
+    },
+    {
+      "shader": "pass23.frag",
+      "target": "afF",
+      "scale": 0.25,
+      "inputs": {
+        "afF7": "afF7",
+        "afK": "afK"
+      }
+    },
+    {
+      "shader": "pass24.frag",
+      "target": "afR1",
+      "scale": 0.125,
+      "inputs": {
+        "afF": "afF"
+      }
+    },
+    {
+      "shader": "pass25.frag",
+      "target": "afR2",
+      "scale": 0.125,
+      "inputs": {
+        "afR1": "afR1",
+        "afF": "afF"
+      }
+    },
+    {
+      "shader": "pass26.frag",
+      "inputs": {
+        "afF": "afF",
+        "afR2": "afR2"
+      }
+    }
+  ]
+}

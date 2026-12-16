@@ -1,0 +1,851 @@
+{
+  "aureaPlugin": 3.1,
+  "id": "community.pxfx.text-box",
+  "version": "1.0.0",
+  "author": "aurea-plugins (independent implementation)",
+  "name": {
+    "en": "PX TextBox",
+    "pt-BR": "PX TextBox"
+  },
+  "description": {
+    "en": "Automatic boxes behind text: the text is segmented into lines and words from its alpha (no text engine access needed), then each line, word or the whole block gets a box: rectangle, rounded with per-corner radii, pill, ellipse, underline, corner brackets or rough marker; per-side padding, measured / uniform / fixed line height, offset, scale, rotation, skew; gradient fill; border with align, trim and dashes along the exact perimeter; soft shadow; staggered scale / wipe / fade / border-then-fill animation with easing; behind, box only, knockout or clipped compositing. Independent counterpart of the Plugin Everything tool \"TextBox 2\" for AUREA, written from scratch (own maths and presets; no Plugin Everything code, presets or assets). Not affiliated with or endorsed by Plugin Everything or aescripts.",
+    "pt-BR": "Automatic boxes behind text: the text is segmented into lines and words from its alpha (no text engine access needed), then each line, word or the whole block gets a box: rectangle, rounded with per-corner radii, pill, ellipse, underline, corner brackets or rough marker; per-side padding, measured / uniform / fixed line height, offset, scale, rotation, skew; gradient fill; border with align, trim and dashes along the exact perimeter; soft shadow; staggered scale / wipe / fade / border-then-fill animation with easing; behind, box only, knockout or clipped compositing. Equivalente independente da ferramenta \"TextBox 2\" da Plugin Everything para o AUREA, escrito do zero (matematica e presets proprios; nenhum codigo, preset ou recurso da Plugin Everything). Sem vinculo com a Plugin Everything ou a aescripts."
+  },
+  "category": "PX Text",
+  "kind": "shader",
+  "params": [
+    {
+      "id": "boxMode",
+      "type": "enum",
+      "label": "Box Per",
+      "options": [
+        "Whole Text",
+        "Line",
+        "Word"
+      ],
+      "default": 1
+    },
+    {
+      "id": "shape",
+      "type": "enum",
+      "label": "Shape",
+      "options": [
+        "Rectangle",
+        "Rounded",
+        "Pill",
+        "Ellipse",
+        "Underline",
+        "Brackets",
+        "Highlighter"
+      ],
+      "default": 1
+    },
+    {
+      "id": "padLeft",
+      "type": "float",
+      "label": "Padding Left",
+      "default": 24,
+      "min": -200,
+      "max": 1000
+    },
+    {
+      "id": "padRight",
+      "type": "float",
+      "label": "Padding Right",
+      "default": 24,
+      "min": -200,
+      "max": 1000
+    },
+    {
+      "id": "padTop",
+      "type": "float",
+      "label": "Padding Top",
+      "default": 12,
+      "min": -200,
+      "max": 1000
+    },
+    {
+      "id": "padBottom",
+      "type": "float",
+      "label": "Padding Bottom",
+      "default": 12,
+      "min": -200,
+      "max": 1000
+    },
+    {
+      "id": "heightMode",
+      "type": "enum",
+      "label": "Line Height",
+      "options": [
+        "Measured",
+        "Uniform (tallest line)",
+        "Fixed"
+      ],
+      "default": 1
+    },
+    {
+      "id": "fixedHeight",
+      "type": "float",
+      "label": "Fixed Height",
+      "default": 80,
+      "min": 1,
+      "max": 2000,
+      "visible_if": {
+        "param": "heightMode",
+        "equals": 2
+      }
+    },
+    {
+      "id": "vAlign",
+      "type": "enum",
+      "label": "Vertical Align",
+      "options": [
+        "Top",
+        "Center",
+        "Bottom"
+      ],
+      "default": 1
+    },
+    {
+      "id": "minWidth",
+      "type": "float",
+      "label": "Minimum Width",
+      "default": 0,
+      "min": 0,
+      "max": 4000
+    },
+    {
+      "id": "offsetX",
+      "type": "float",
+      "label": "Offset X",
+      "default": 0,
+      "min": -2000,
+      "max": 2000
+    },
+    {
+      "id": "offsetY",
+      "type": "float",
+      "label": "Offset Y",
+      "default": 0,
+      "min": -2000,
+      "max": 2000
+    },
+    {
+      "id": "boxScale",
+      "type": "float",
+      "label": "Box Scale",
+      "default": 100,
+      "min": 0,
+      "max": 400
+    },
+    {
+      "id": "boxRotation",
+      "type": "angle",
+      "label": "Box Rotation",
+      "default": 0,
+      "min": -360,
+      "max": 360
+    },
+    {
+      "id": "boxSkew",
+      "type": "angle",
+      "label": "Skew",
+      "default": 0,
+      "min": -70,
+      "max": 70
+    },
+    {
+      "id": "roundness",
+      "type": "float",
+      "label": "Roundness",
+      "default": 16,
+      "min": 0,
+      "max": 1000
+    },
+    {
+      "id": "cornersOn",
+      "type": "bool",
+      "label": "Per-Corner Roundness",
+      "default": false
+    },
+    {
+      "id": "cornerTL",
+      "type": "float",
+      "label": "Top Left %",
+      "default": 100,
+      "min": 0,
+      "max": 100,
+      "visible_if": {
+        "param": "cornersOn",
+        "equals": true
+      }
+    },
+    {
+      "id": "cornerTR",
+      "type": "float",
+      "label": "Top Right %",
+      "default": 100,
+      "min": 0,
+      "max": 100,
+      "visible_if": {
+        "param": "cornersOn",
+        "equals": true
+      }
+    },
+    {
+      "id": "cornerBR",
+      "type": "float",
+      "label": "Bottom Right %",
+      "default": 100,
+      "min": 0,
+      "max": 100,
+      "visible_if": {
+        "param": "cornersOn",
+        "equals": true
+      }
+    },
+    {
+      "id": "cornerBL",
+      "type": "float",
+      "label": "Bottom Left %",
+      "default": 100,
+      "min": 0,
+      "max": 100,
+      "visible_if": {
+        "param": "cornersOn",
+        "equals": true
+      }
+    },
+    {
+      "id": "underlineHeight",
+      "type": "float",
+      "label": "Underline Height",
+      "default": 8,
+      "min": 1,
+      "max": 400,
+      "visible_if": {
+        "param": "shape",
+        "equals": 4
+      }
+    },
+    {
+      "id": "underlineOffset",
+      "type": "float",
+      "label": "Underline Offset",
+      "default": 0,
+      "min": -400,
+      "max": 400,
+      "visible_if": {
+        "param": "shape",
+        "equals": 4
+      }
+    },
+    {
+      "id": "bracketLength",
+      "type": "float",
+      "label": "Bracket Length",
+      "default": 24,
+      "min": 1,
+      "max": 1000,
+      "visible_if": {
+        "param": "shape",
+        "equals": 5
+      }
+    },
+    {
+      "id": "roughness",
+      "type": "float",
+      "label": "Marker Roughness",
+      "default": 10,
+      "min": 0,
+      "max": 100,
+      "visible_if": {
+        "param": "shape",
+        "equals": 6
+      }
+    },
+    {
+      "id": "roughSeed",
+      "type": "float",
+      "label": "Marker Seed",
+      "default": 0,
+      "min": 0,
+      "max": 1000,
+      "visible_if": {
+        "param": "shape",
+        "equals": 6
+      }
+    },
+    {
+      "id": "fillOn",
+      "type": "bool",
+      "label": "Fill",
+      "default": true
+    },
+    {
+      "id": "fillColor",
+      "type": "color",
+      "label": "Fill Color",
+      "default": "#14161C"
+    },
+    {
+      "id": "fillOpacity",
+      "type": "float",
+      "label": "Fill Opacity",
+      "default": 100,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "gradientOn",
+      "type": "bool",
+      "label": "Gradient Fill",
+      "default": false
+    },
+    {
+      "id": "fillColor2",
+      "type": "color",
+      "label": "Gradient Color",
+      "default": "#3B5BFF",
+      "visible_if": {
+        "param": "gradientOn",
+        "equals": true
+      }
+    },
+    {
+      "id": "gradientAngle",
+      "type": "angle",
+      "label": "Gradient Angle",
+      "default": 0,
+      "min": -360,
+      "max": 360,
+      "visible_if": {
+        "param": "gradientOn",
+        "equals": true
+      }
+    },
+    {
+      "id": "borderOn",
+      "type": "bool",
+      "label": "Border",
+      "default": false
+    },
+    {
+      "id": "borderWidth",
+      "type": "float",
+      "label": "Border Width",
+      "default": 4,
+      "min": 0,
+      "max": 200,
+      "visible_if": {
+        "param": "borderOn",
+        "equals": true
+      }
+    },
+    {
+      "id": "borderColor",
+      "type": "color",
+      "label": "Border Color",
+      "default": "#FFFFFF",
+      "visible_if": {
+        "param": "borderOn",
+        "equals": true
+      }
+    },
+    {
+      "id": "borderAlign",
+      "type": "enum",
+      "label": "Border Align",
+      "options": [
+        "Inside",
+        "Center",
+        "Outside"
+      ],
+      "default": 1,
+      "visible_if": {
+        "param": "borderOn",
+        "equals": true
+      }
+    },
+    {
+      "id": "borderTrimOn",
+      "type": "bool",
+      "label": "Border Trim",
+      "default": false
+    },
+    {
+      "id": "borderTrimStart",
+      "type": "float",
+      "label": "Trim Start",
+      "default": 0,
+      "min": 0,
+      "max": 100,
+      "visible_if": {
+        "param": "borderTrimOn",
+        "equals": true
+      }
+    },
+    {
+      "id": "borderTrimEnd",
+      "type": "float",
+      "label": "Trim End",
+      "default": 100,
+      "min": 0,
+      "max": 100,
+      "visible_if": {
+        "param": "borderTrimOn",
+        "equals": true
+      }
+    },
+    {
+      "id": "borderTrimOffset",
+      "type": "angle",
+      "label": "Trim Offset",
+      "default": 0,
+      "min": -360,
+      "max": 360,
+      "visible_if": {
+        "param": "borderTrimOn",
+        "equals": true
+      }
+    },
+    {
+      "id": "borderDashOn",
+      "type": "bool",
+      "label": "Dashes",
+      "default": false
+    },
+    {
+      "id": "dashLength",
+      "type": "float",
+      "label": "Dash Length",
+      "default": 14,
+      "min": 1,
+      "max": 1000,
+      "visible_if": {
+        "param": "borderDashOn",
+        "equals": true
+      }
+    },
+    {
+      "id": "dashGap",
+      "type": "float",
+      "label": "Dash Gap",
+      "default": 8,
+      "min": 0,
+      "max": 1000,
+      "visible_if": {
+        "param": "borderDashOn",
+        "equals": true
+      }
+    },
+    {
+      "id": "dashOffset",
+      "type": "float",
+      "label": "Dash Offset",
+      "default": 0,
+      "min": -10000,
+      "max": 10000,
+      "visible_if": {
+        "param": "borderDashOn",
+        "equals": true
+      }
+    },
+    {
+      "id": "shadowOn",
+      "type": "bool",
+      "label": "Shadow",
+      "default": false
+    },
+    {
+      "id": "shadowColor",
+      "type": "color",
+      "label": "Shadow Color",
+      "default": "#000000",
+      "visible_if": {
+        "param": "shadowOn",
+        "equals": true
+      }
+    },
+    {
+      "id": "shadowOpacity",
+      "type": "float",
+      "label": "Shadow Opacity",
+      "default": 50,
+      "min": 0,
+      "max": 100,
+      "visible_if": {
+        "param": "shadowOn",
+        "equals": true
+      }
+    },
+    {
+      "id": "shadowDistance",
+      "type": "float",
+      "label": "Shadow Distance",
+      "default": 10,
+      "min": 0,
+      "max": 500,
+      "visible_if": {
+        "param": "shadowOn",
+        "equals": true
+      }
+    },
+    {
+      "id": "shadowAngle",
+      "type": "angle",
+      "label": "Shadow Angle",
+      "default": 60,
+      "min": -360,
+      "max": 360,
+      "visible_if": {
+        "param": "shadowOn",
+        "equals": true
+      }
+    },
+    {
+      "id": "shadowSoftness",
+      "type": "float",
+      "label": "Shadow Softness",
+      "default": 12,
+      "min": 0,
+      "max": 300,
+      "visible_if": {
+        "param": "shadowOn",
+        "equals": true
+      }
+    },
+    {
+      "id": "revealMode",
+      "type": "enum",
+      "label": "Animate",
+      "options": [
+        "None",
+        "Scale X from Left",
+        "Scale X from Center",
+        "Scale X from Right",
+        "Scale Y",
+        "Scale Both",
+        "Wipe",
+        "Fade",
+        "Border then Fill"
+      ],
+      "default": 0
+    },
+    {
+      "id": "reveal",
+      "type": "float",
+      "label": "Animation Progress",
+      "default": 100,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "stagger",
+      "type": "float",
+      "label": "Stagger",
+      "default": 30,
+      "min": 0,
+      "max": 95
+    },
+    {
+      "id": "staggerReverse",
+      "type": "bool",
+      "label": "Reverse Order",
+      "default": false
+    },
+    {
+      "id": "revealEase",
+      "type": "enum",
+      "label": "Easing",
+      "options": [
+        "Linear",
+        "Ease Out",
+        "Ease In Out",
+        "Back",
+        "Elastic",
+        "Bounce"
+      ],
+      "default": 1
+    },
+    {
+      "id": "composite",
+      "type": "enum",
+      "label": "Composite",
+      "options": [
+        "Box Behind Text",
+        "Box Only",
+        "Knock Out Text",
+        "Box Inside Text"
+      ],
+      "default": 0
+    },
+    {
+      "id": "textColorOn",
+      "type": "bool",
+      "label": "Recolor Text",
+      "default": false
+    },
+    {
+      "id": "textColor",
+      "type": "color",
+      "label": "Text Color",
+      "default": "#FFFFFF",
+      "visible_if": {
+        "param": "textColorOn",
+        "equals": true
+      }
+    },
+    {
+      "id": "alphaThreshold",
+      "type": "float",
+      "label": "Alpha Threshold",
+      "default": 10,
+      "min": 1,
+      "max": 99
+    },
+    {
+      "id": "lineMerge",
+      "type": "float",
+      "label": "Line Merge Gap",
+      "default": 6,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "wordGap",
+      "type": "float",
+      "label": "Word Gap (% of line)",
+      "default": 22,
+      "min": 2,
+      "max": 200
+    },
+    {
+      "id": "charGap",
+      "type": "float",
+      "label": "Character Merge Gap",
+      "default": 0,
+      "min": 0,
+      "max": 40
+    },
+    {
+      "id": "textLayer",
+      "type": "layerImage",
+      "label": "Text Layer (optional)"
+    }
+  ],
+  "presets": [
+    {
+      "name": "Lower Third Bars",
+      "set": {
+        "boxMode": 1,
+        "shape": 0,
+        "fillColor": "#E8312F",
+        "padLeft": 30,
+        "padRight": 30,
+        "revealMode": 1,
+        "reveal": 100,
+        "stagger": 40
+      },
+      "id": "lower-third-bars"
+    },
+    {
+      "name": "Pill Tags",
+      "set": {
+        "boxMode": 2,
+        "shape": 2,
+        "fillColor": "#FFFFFF",
+        "textColorOn": true,
+        "textColor": "#111111",
+        "padLeft": 18,
+        "padRight": 18,
+        "padTop": 8,
+        "padBottom": 8
+      },
+      "id": "pill-tags"
+    },
+    {
+      "name": "Outline Frame",
+      "set": {
+        "boxMode": 0,
+        "shape": 1,
+        "fillOn": false,
+        "borderOn": true,
+        "borderWidth": 5,
+        "padLeft": 50,
+        "padRight": 50,
+        "padTop": 30,
+        "padBottom": 30
+      },
+      "id": "outline-frame"
+    },
+    {
+      "name": "Draw Border then Fill",
+      "set": {
+        "boxMode": 0,
+        "shape": 1,
+        "borderOn": true,
+        "borderWidth": 4,
+        "revealMode": 8,
+        "reveal": 75,
+        "fillColor": "#1D2B64"
+      },
+      "id": "draw-border-then-fill"
+    },
+    {
+      "name": "Highlighter",
+      "set": {
+        "boxMode": 1,
+        "shape": 6,
+        "fillColor": "#FFE14D",
+        "fillOpacity": 85,
+        "boxSkew": -8,
+        "roughness": 14,
+        "padTop": 2,
+        "padBottom": 2,
+        "textColorOn": true,
+        "textColor": "#151515"
+      },
+      "id": "highlighter"
+    },
+    {
+      "name": "Underline Swipe",
+      "set": {
+        "boxMode": 1,
+        "shape": 4,
+        "fillColor": "#3AE0FF",
+        "underlineHeight": 10,
+        "underlineOffset": 6,
+        "revealMode": 1,
+        "reveal": 100
+      },
+      "id": "underline-swipe"
+    },
+    {
+      "name": "Corner Brackets",
+      "set": {
+        "boxMode": 0,
+        "shape": 5,
+        "borderWidth": 4,
+        "bracketLength": 30,
+        "padLeft": 40,
+        "padRight": 40,
+        "padTop": 24,
+        "padBottom": 24
+      },
+      "id": "corner-brackets"
+    },
+    {
+      "name": "Gradient Card Shadow",
+      "set": {
+        "boxMode": 0,
+        "shape": 1,
+        "roundness": 28,
+        "gradientOn": true,
+        "fillColor": "#7A2CFF",
+        "fillColor2": "#FF5A8A",
+        "gradientAngle": 30,
+        "shadowOn": true,
+        "shadowDistance": 18,
+        "shadowSoftness": 30,
+        "padLeft": 60,
+        "padRight": 60,
+        "padTop": 36,
+        "padBottom": 36
+      },
+      "id": "gradient-card-shadow"
+    },
+    {
+      "name": "Dashed Ticket",
+      "set": {
+        "boxMode": 0,
+        "shape": 1,
+        "fillOn": false,
+        "borderOn": true,
+        "borderDashOn": true,
+        "borderWidth": 3,
+        "dashLength": 12,
+        "dashGap": 8
+      },
+      "id": "dashed-ticket"
+    }
+  ],
+  "passes": [
+    {
+      "shader": "pass1.frag",
+      "target": "sgA",
+      "scale": 0.5
+    },
+    {
+      "shader": "pass2.frag",
+      "target": "sgR1",
+      "scale": 0.5,
+      "inputs": {
+        "sgA": "sgA"
+      }
+    },
+    {
+      "shader": "pass3.frag",
+      "target": "sgR2",
+      "scale": 0.5,
+      "inputs": {
+        "sgR1": "sgR1"
+      }
+    },
+    {
+      "shader": "pass4.frag",
+      "target": "sgL",
+      "scale": 0.5,
+      "inputs": {
+        "sgR2": "sgR2"
+      }
+    },
+    {
+      "shader": "pass5.frag",
+      "target": "sgC",
+      "scale": 0.5,
+      "inputs": {
+        "sgL": "sgL",
+        "sgA": "sgA"
+      }
+    },
+    {
+      "shader": "pass6.frag",
+      "target": "sgS",
+      "scale": 0.5,
+      "inputs": {
+        "sgL": "sgL",
+        "sgC": "sgC"
+      }
+    },
+    {
+      "shader": "pass7.frag",
+      "target": "sgK",
+      "scale": 0.5,
+      "inputs": {
+        "sgL": "sgL",
+        "sgC": "sgC",
+        "sgS": "sgS"
+      }
+    },
+    {
+      "shader": "pass8.frag",
+      "target": "sgO",
+      "scale": 0.5,
+      "inputs": {
+        "sgL": "sgL",
+        "sgK": "sgK"
+      }
+    },
+    {
+      "shader": "pass9.frag",
+      "inputs": {
+        "sgL": "sgL",
+        "sgS": "sgS",
+        "sgK": "sgK",
+        "sgO": "sgO"
+      }
+    }
+  ],
+  "margin": 300
+}

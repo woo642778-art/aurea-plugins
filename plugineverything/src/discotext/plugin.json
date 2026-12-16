@@ -1,0 +1,677 @@
+{
+  "aureaPlugin": 3.1,
+  "id": "community.pxfx.discotext",
+  "version": "1.0.0",
+  "author": "aurea-plugins (independent implementation)",
+  "name": {
+    "en": "PX DiscoText",
+    "pt-BR": "PX DiscoText"
+  },
+  "description": {
+    "en": "Trim paths on any text or logo layer: the outline is unrolled into per-letter, per-contour paths by a geodesic label / side propagation; start, end, offset, stagger with order modes, butt / square / round caps, dashes, taper, gradient along the path, travel mode with trailing fade, fill reveal and up to three transformed, delayed clones. Independent counterpart of the Plugin Everything tool \"DiscoText\" for AUREA, written from scratch (own maths and presets; no Plugin Everything code, presets or assets). Not affiliated with or endorsed by Plugin Everything or aescripts.",
+    "pt-BR": "Trim paths on any text or logo layer: the outline is unrolled into per-letter, per-contour paths by a geodesic label / side propagation; start, end, offset, stagger with order modes, butt / square / round caps, dashes, taper, gradient along the path, travel mode with trailing fade, fill reveal and up to three transformed, delayed clones. Equivalente independente da ferramenta \"DiscoText\" da Plugin Everything para o AUREA, escrito do zero (matematica e presets proprios; nenhum codigo, preset ou recurso da Plugin Everything). Sem vinculo com a Plugin Everything ou a aescripts."
+  },
+  "category": "PX Text",
+  "kind": "shader",
+  "params": [
+    {
+      "id": "progress",
+      "type": "float",
+      "label": "Progress",
+      "default": 100,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "trimStart",
+      "type": "float",
+      "label": "Start",
+      "default": 0,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "trimEnd",
+      "type": "float",
+      "label": "End",
+      "default": 100,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "offset",
+      "type": "angle",
+      "label": "Offset",
+      "default": 0,
+      "min": -3600,
+      "max": 3600
+    },
+    {
+      "id": "animMode",
+      "type": "enum",
+      "label": "Animate",
+      "options": [
+        "Draw On (grow)",
+        "Travel (start follows)"
+      ],
+      "default": 0
+    },
+    {
+      "id": "trailLen",
+      "type": "float",
+      "label": "Travel Length",
+      "default": 30,
+      "min": 0,
+      "max": 100,
+      "visible_if": {
+        "param": "animMode",
+        "equals": 1
+      }
+    },
+    {
+      "id": "stagger",
+      "type": "float",
+      "label": "Stagger",
+      "default": 40,
+      "min": 0,
+      "max": 98
+    },
+    {
+      "id": "order",
+      "type": "enum",
+      "label": "Order",
+      "options": [
+        "Left to Right",
+        "Right to Left",
+        "Top to Bottom",
+        "Random",
+        "Center Out"
+      ],
+      "default": 0
+    },
+    {
+      "id": "orderSeed",
+      "type": "float",
+      "label": "Random Seed",
+      "default": 1,
+      "min": 0,
+      "max": 1000,
+      "visible_if": {
+        "param": "order",
+        "equals": 3
+      }
+    },
+    {
+      "id": "strokeWidth",
+      "type": "float",
+      "label": "Stroke Width",
+      "default": 4,
+      "min": 0.5,
+      "max": 60
+    },
+    {
+      "id": "align",
+      "type": "enum",
+      "label": "Stroke Alignment",
+      "options": [
+        "Center",
+        "Inside",
+        "Outside"
+      ],
+      "default": 0
+    },
+    {
+      "id": "caps",
+      "type": "enum",
+      "label": "Caps",
+      "options": [
+        "Butt",
+        "Square",
+        "Round"
+      ],
+      "default": 2
+    },
+    {
+      "id": "taper",
+      "type": "float",
+      "label": "Taper",
+      "default": 0,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "fadeLen",
+      "type": "float",
+      "label": "Trailing Fade",
+      "default": 0,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "strokeColor",
+      "type": "color",
+      "label": "Stroke Color",
+      "default": "#FFFFFF"
+    },
+    {
+      "id": "gradOn",
+      "type": "bool",
+      "label": "Gradient Along Path",
+      "default": false
+    },
+    {
+      "id": "strokeColor2",
+      "type": "color",
+      "label": "Gradient End Color",
+      "default": "#3DC8FF",
+      "visible_if": {
+        "param": "gradOn",
+        "equals": true
+      }
+    },
+    {
+      "id": "dashOn",
+      "type": "bool",
+      "label": "Dashes",
+      "default": false
+    },
+    {
+      "id": "dashLen",
+      "type": "float",
+      "label": "Dash",
+      "default": 12,
+      "min": 0.5,
+      "max": 400,
+      "visible_if": {
+        "param": "dashOn",
+        "equals": true
+      }
+    },
+    {
+      "id": "gapLen",
+      "type": "float",
+      "label": "Gap",
+      "default": 8,
+      "min": 0.5,
+      "max": 400,
+      "visible_if": {
+        "param": "dashOn",
+        "equals": true
+      }
+    },
+    {
+      "id": "dashOffset",
+      "type": "float",
+      "label": "Dash Offset",
+      "default": 0,
+      "min": -10000,
+      "max": 10000,
+      "visible_if": {
+        "param": "dashOn",
+        "equals": true
+      }
+    },
+    {
+      "id": "fillOpacity",
+      "type": "float",
+      "label": "Fill Opacity",
+      "default": 0,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "fillReveal",
+      "type": "bool",
+      "label": "Reveal Fill After Stroke",
+      "default": true
+    },
+    {
+      "id": "fillDelay",
+      "type": "float",
+      "label": "Fill Delay",
+      "default": 70,
+      "min": 0,
+      "max": 99,
+      "visible_if": {
+        "param": "fillReveal",
+        "equals": true
+      }
+    },
+    {
+      "id": "clones",
+      "type": "int",
+      "label": "Clones",
+      "default": 0,
+      "min": 0,
+      "max": 3
+    },
+    {
+      "id": "cloneOffX",
+      "type": "float",
+      "label": "Clone Offset X",
+      "default": 0,
+      "min": -1000,
+      "max": 1000
+    },
+    {
+      "id": "cloneOffY",
+      "type": "float",
+      "label": "Clone Offset Y",
+      "default": 12,
+      "min": -1000,
+      "max": 1000
+    },
+    {
+      "id": "cloneScale",
+      "type": "float",
+      "label": "Clone Scale",
+      "default": 100,
+      "min": 10,
+      "max": 400
+    },
+    {
+      "id": "cloneRot",
+      "type": "angle",
+      "label": "Clone Rotation",
+      "default": 0,
+      "min": -360,
+      "max": 360
+    },
+    {
+      "id": "cloneOpacity",
+      "type": "float",
+      "label": "Clone Opacity",
+      "default": 60,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "cloneDelay",
+      "type": "float",
+      "label": "Clone Delay",
+      "default": 8,
+      "min": -50,
+      "max": 50
+    },
+    {
+      "id": "cloneTrim",
+      "type": "float",
+      "label": "Clone Trim Offset",
+      "default": 0,
+      "min": -100,
+      "max": 100
+    },
+    {
+      "id": "cloneColor",
+      "type": "color",
+      "label": "Clone Color",
+      "default": "#FF4FA0"
+    },
+    {
+      "id": "cloneTint",
+      "type": "float",
+      "label": "Clone Tint",
+      "default": 100,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "textLayer",
+      "type": "layerImage",
+      "label": "Text Layer (optional)"
+    },
+    {
+      "id": "view",
+      "type": "enum",
+      "label": "View",
+      "options": [
+        "Result",
+        "Path Parameter",
+        "Paths",
+        "Path Side",
+        "Path Length"
+      ],
+      "default": 0
+    }
+  ],
+  "presets": [
+    {
+      "name": "Draw On",
+      "set": {
+        "progress": 60,
+        "stagger": 50
+      },
+      "id": "draw-on"
+    },
+    {
+      "name": "Neon Travel",
+      "set": {
+        "animMode": 1,
+        "trailLen": 25,
+        "progress": 55,
+        "strokeColor": "#4FF3FF",
+        "strokeWidth": 5,
+        "fadeLen": 60,
+        "stagger": 20
+      },
+      "id": "neon-travel"
+    },
+    {
+      "name": "Dashed Outline",
+      "set": {
+        "dashOn": true,
+        "dashLen": 10,
+        "gapLen": 7,
+        "caps": 2,
+        "strokeWidth": 4
+      },
+      "id": "dashed-outline"
+    },
+    {
+      "name": "Stroke then Fill",
+      "set": {
+        "progress": 85,
+        "fillOpacity": 100,
+        "fillReveal": true,
+        "fillDelay": 60
+      },
+      "id": "stroke-then-fill"
+    },
+    {
+      "name": "Gradient Draw",
+      "set": {
+        "progress": 70,
+        "gradOn": true,
+        "strokeColor": "#FFD24A",
+        "strokeColor2": "#FF3D7F",
+        "strokeWidth": 6,
+        "taper": 60
+      },
+      "id": "gradient-draw"
+    },
+    {
+      "name": "Echo Clones",
+      "set": {
+        "clones": 3,
+        "progress": 70,
+        "cloneOffY": 14,
+        "cloneDelay": 6,
+        "cloneOpacity": 55
+      },
+      "id": "echo-clones"
+    }
+  ],
+  "passes": [
+    {
+      "shader": "pass1.frag",
+      "target": "dtH",
+      "scale": 0.5
+    },
+    {
+      "shader": "pass2.frag",
+      "target": "dtV",
+      "scale": 0.5,
+      "inputs": {
+        "dtH": "dtH"
+      }
+    },
+    {
+      "shader": "pass3.frag",
+      "target": "dtS0",
+      "scale": 0.25,
+      "inputs": {
+        "dtV": "dtV"
+      }
+    },
+    {
+      "shader": "pass4.frag",
+      "target": "dtS1",
+      "scale": 0.25,
+      "inputs": {
+        "dtS0": "dtS0",
+        "dtV": "dtV"
+      }
+    },
+    {
+      "shader": "pass5.frag",
+      "target": "dtS2",
+      "scale": 0.25,
+      "inputs": {
+        "dtS1": "dtS1",
+        "dtV": "dtV"
+      }
+    },
+    {
+      "shader": "pass6.frag",
+      "target": "dtS3",
+      "scale": 0.25,
+      "inputs": {
+        "dtS2": "dtS2",
+        "dtV": "dtV"
+      }
+    },
+    {
+      "shader": "pass7.frag",
+      "target": "dtS4",
+      "scale": 0.25,
+      "inputs": {
+        "dtS3": "dtS3",
+        "dtV": "dtV"
+      }
+    },
+    {
+      "shader": "pass8.frag",
+      "target": "dtS5",
+      "scale": 0.25,
+      "inputs": {
+        "dtS4": "dtS4",
+        "dtV": "dtV"
+      }
+    },
+    {
+      "shader": "pass9.frag",
+      "target": "dtS6",
+      "scale": 0.25,
+      "inputs": {
+        "dtS5": "dtS5",
+        "dtV": "dtV"
+      }
+    },
+    {
+      "shader": "pass10.frag",
+      "target": "dtS7",
+      "scale": 0.25,
+      "inputs": {
+        "dtS6": "dtS6",
+        "dtV": "dtV"
+      }
+    },
+    {
+      "shader": "pass11.frag",
+      "target": "dtS8",
+      "scale": 0.25,
+      "inputs": {
+        "dtS7": "dtS7",
+        "dtV": "dtV"
+      }
+    },
+    {
+      "shader": "pass12.frag",
+      "target": "dtS9",
+      "scale": 0.25,
+      "inputs": {
+        "dtS8": "dtS8",
+        "dtV": "dtV"
+      }
+    },
+    {
+      "shader": "pass13.frag",
+      "target": "dtS10",
+      "scale": 0.25,
+      "inputs": {
+        "dtS9": "dtS9",
+        "dtV": "dtV"
+      }
+    },
+    {
+      "shader": "pass14.frag",
+      "target": "dtS11",
+      "scale": 0.25,
+      "inputs": {
+        "dtS10": "dtS10",
+        "dtV": "dtV"
+      }
+    },
+    {
+      "shader": "pass15.frag",
+      "target": "dtS12",
+      "scale": 0.25,
+      "inputs": {
+        "dtS11": "dtS11",
+        "dtV": "dtV"
+      }
+    },
+    {
+      "shader": "pass16.frag",
+      "target": "dtS13",
+      "scale": 0.25,
+      "inputs": {
+        "dtS12": "dtS12",
+        "dtV": "dtV"
+      }
+    },
+    {
+      "shader": "pass17.frag",
+      "target": "dtS14",
+      "scale": 0.25,
+      "inputs": {
+        "dtS13": "dtS13",
+        "dtV": "dtV"
+      }
+    },
+    {
+      "shader": "pass18.frag",
+      "target": "dtS15",
+      "scale": 0.25,
+      "inputs": {
+        "dtS14": "dtS14",
+        "dtV": "dtV"
+      }
+    },
+    {
+      "shader": "pass19.frag",
+      "target": "dtS16",
+      "scale": 0.25,
+      "inputs": {
+        "dtS15": "dtS15",
+        "dtV": "dtV"
+      }
+    },
+    {
+      "shader": "pass20.frag",
+      "target": "dtS17",
+      "scale": 0.25,
+      "inputs": {
+        "dtS16": "dtS16",
+        "dtV": "dtV"
+      }
+    },
+    {
+      "shader": "pass21.frag",
+      "target": "dtS18",
+      "scale": 0.25,
+      "inputs": {
+        "dtS17": "dtS17",
+        "dtV": "dtV"
+      }
+    },
+    {
+      "shader": "pass22.frag",
+      "target": "dtS19",
+      "scale": 0.25,
+      "inputs": {
+        "dtS18": "dtS18",
+        "dtV": "dtV"
+      }
+    },
+    {
+      "shader": "pass23.frag",
+      "target": "dtS20",
+      "scale": 0.25,
+      "inputs": {
+        "dtS19": "dtS19",
+        "dtV": "dtV"
+      }
+    },
+    {
+      "shader": "pass24.frag",
+      "target": "dtS21",
+      "scale": 0.25,
+      "inputs": {
+        "dtS20": "dtS20",
+        "dtV": "dtV"
+      }
+    },
+    {
+      "shader": "pass25.frag",
+      "target": "dtS22",
+      "scale": 0.25,
+      "inputs": {
+        "dtS21": "dtS21",
+        "dtV": "dtV"
+      }
+    },
+    {
+      "shader": "pass26.frag",
+      "target": "dtS23",
+      "scale": 0.25,
+      "inputs": {
+        "dtS22": "dtS22",
+        "dtV": "dtV"
+      }
+    },
+    {
+      "shader": "pass27.frag",
+      "target": "dtS24",
+      "scale": 0.25,
+      "inputs": {
+        "dtS23": "dtS23",
+        "dtV": "dtV"
+      }
+    },
+    {
+      "shader": "pass28.frag",
+      "target": "dtS25",
+      "scale": 0.25,
+      "inputs": {
+        "dtS24": "dtS24",
+        "dtV": "dtV"
+      }
+    },
+    {
+      "shader": "pass29.frag",
+      "target": "dtS26",
+      "scale": 0.25,
+      "inputs": {
+        "dtS25": "dtS25",
+        "dtV": "dtV"
+      }
+    },
+    {
+      "shader": "pass30.frag",
+      "target": "dtS",
+      "scale": 0.25,
+      "inputs": {
+        "dtS26": "dtS26",
+        "dtV": "dtV"
+      }
+    },
+    {
+      "shader": "pass31.frag",
+      "inputs": {
+        "dtV": "dtV",
+        "dtS": "dtS"
+      }
+    }
+  ]
+}

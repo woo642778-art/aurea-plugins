@@ -1,0 +1,494 @@
+{
+  "aureaPlugin": 3.1,
+  "id": "community.pxfx.deep-glow",
+  "version": "1.0.0",
+  "author": "aurea-plugins (independent implementation)",
+  "name": {
+    "en": "PX Deep Glow",
+    "pt-BR": "PX Deep Glow"
+  },
+  "description": {
+    "en": "Physically based glow: a sum of ten gaussian octaves approximating an inverse-square kernel (intense core, long smooth skirt), soft threshold knee, exposure, anisotropic aspect at any angle, chromatic aberration, three tint modes, glow mask, five composite modes, alpha handling and dithering. Independent counterpart of the Plugin Everything tool \"Deep Glow\" for AUREA, written from scratch (own maths and presets; no Plugin Everything code, presets or assets). Not affiliated with or endorsed by Plugin Everything or aescripts.",
+    "pt-BR": "Physically based glow: a sum of ten gaussian octaves approximating an inverse-square kernel (intense core, long smooth skirt), soft threshold knee, exposure, anisotropic aspect at any angle, chromatic aberration, three tint modes, glow mask, five composite modes, alpha handling and dithering. Equivalente independente da ferramenta \"Deep Glow\" da Plugin Everything para o AUREA, escrito do zero (matematica e presets proprios; nenhum codigo, preset ou recurso da Plugin Everything). Sem vinculo com a Plugin Everything ou a aescripts."
+  },
+  "category": "PX Light",
+  "kind": "shader",
+  "params": [
+    {
+      "id": "radius",
+      "type": "float",
+      "label": "Radius",
+      "default": 120,
+      "min": 0,
+      "max": 1000
+    },
+    {
+      "id": "exposure",
+      "type": "float",
+      "label": "Exposure",
+      "default": 1.0,
+      "min": 0,
+      "max": 20
+    },
+    {
+      "id": "threshold",
+      "type": "float",
+      "label": "Threshold",
+      "default": 0.3,
+      "min": 0,
+      "max": 1
+    },
+    {
+      "id": "thresholdSmooth",
+      "type": "float",
+      "label": "Threshold Smooth",
+      "default": 0.25,
+      "min": 0,
+      "max": 1
+    },
+    {
+      "id": "falloff",
+      "type": "float",
+      "label": "Falloff (1 = inverse square)",
+      "default": 1.0,
+      "min": 0.5,
+      "max": 2.5
+    },
+    {
+      "id": "aspect",
+      "type": "float",
+      "label": "Aspect Ratio (1 both, 2 horizontal, 0 vertical)",
+      "default": 1.0,
+      "min": 0,
+      "max": 2
+    },
+    {
+      "id": "angle",
+      "type": "angle",
+      "label": "Aspect Angle",
+      "default": 0,
+      "min": -360,
+      "max": 360
+    },
+    {
+      "id": "srcMode",
+      "type": "enum",
+      "label": "Glow Source",
+      "options": [
+        "Color",
+        "Luminance (White)",
+        "Alpha"
+      ],
+      "default": 0
+    },
+    {
+      "id": "glowSat",
+      "type": "float",
+      "label": "Glow Saturation",
+      "default": 100,
+      "min": 0,
+      "max": 300
+    },
+    {
+      "id": "caAmount",
+      "type": "float",
+      "label": "Chromatic Aberration",
+      "default": 0,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "caMode",
+      "type": "enum",
+      "label": "Aberration Mode",
+      "options": [
+        "Radial",
+        "Linear"
+      ],
+      "default": 0
+    },
+    {
+      "id": "caAngle",
+      "type": "angle",
+      "label": "Aberration Angle",
+      "default": 0,
+      "min": -360,
+      "max": 360,
+      "visible_if": {
+        "param": "caMode",
+        "equals": 1
+      }
+    },
+    {
+      "id": "caCenter",
+      "type": "point",
+      "label": "Aberration Center",
+      "default": [
+        0.5,
+        0.5
+      ],
+      "visible_if": {
+        "param": "caMode",
+        "equals": 0
+      }
+    },
+    {
+      "id": "tintOn",
+      "type": "bool",
+      "label": "Tint",
+      "default": false
+    },
+    {
+      "id": "tintMode",
+      "type": "enum",
+      "label": "Tint Mode",
+      "options": [
+        "Standard",
+        "Overlay",
+        "Colorize"
+      ],
+      "default": 0,
+      "visible_if": {
+        "param": "tintOn",
+        "equals": true
+      }
+    },
+    {
+      "id": "tintColor",
+      "type": "color",
+      "label": "Tint Color",
+      "default": "#FF9A3C",
+      "visible_if": {
+        "param": "tintOn",
+        "equals": true
+      }
+    },
+    {
+      "id": "tintAmount",
+      "type": "float",
+      "label": "Tint Amount",
+      "default": 100,
+      "min": 0,
+      "max": 100,
+      "visible_if": {
+        "param": "tintOn",
+        "equals": true
+      }
+    },
+    {
+      "id": "maskLayer",
+      "type": "layerImage",
+      "label": "Glow Mask Layer"
+    },
+    {
+      "id": "maskChannel",
+      "type": "enum",
+      "label": "Mask Channel",
+      "options": [
+        "Alpha",
+        "Luminance",
+        "Inverted Alpha",
+        "Inverted Luminance"
+      ],
+      "default": 0
+    },
+    {
+      "id": "blend",
+      "type": "enum",
+      "label": "Composite",
+      "options": [
+        "Add",
+        "Screen",
+        "Lighten",
+        "Glow Only",
+        "Under"
+      ],
+      "default": 0
+    },
+    {
+      "id": "srcOpacity",
+      "type": "float",
+      "label": "Source Opacity",
+      "default": 100,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "glowOpacity",
+      "type": "float",
+      "label": "Glow Opacity",
+      "default": 100,
+      "min": 0,
+      "max": 400
+    },
+    {
+      "id": "glowAlpha",
+      "type": "enum",
+      "label": "Glow Alpha",
+      "options": [
+        "Extend Alpha",
+        "Light Only (keep alpha)"
+      ],
+      "default": 0
+    },
+    {
+      "id": "dither",
+      "type": "float",
+      "label": "Dithering",
+      "default": 1.0,
+      "min": 0,
+      "max": 4
+    }
+  ],
+  "presets": [
+    {
+      "name": "Neon Sign",
+      "set": {
+        "radius": 160,
+        "exposure": 1.6,
+        "threshold": 0.2,
+        "glowSat": 140
+      },
+      "id": "neon-sign"
+    },
+    {
+      "name": "Soft Bloom",
+      "set": {
+        "radius": 300,
+        "exposure": 0.6,
+        "threshold": 0.55,
+        "thresholdSmooth": 0.6
+      },
+      "id": "soft-bloom"
+    },
+    {
+      "name": "Hot Core",
+      "set": {
+        "radius": 60,
+        "exposure": 2.5,
+        "falloff": 1.4,
+        "threshold": 0.7
+      },
+      "id": "hot-core"
+    },
+    {
+      "name": "Wide Haze",
+      "set": {
+        "radius": 900,
+        "exposure": 0.8,
+        "falloff": 0.8,
+        "threshold": 0.4
+      },
+      "id": "wide-haze"
+    },
+    {
+      "name": "Anamorphic Streak",
+      "set": {
+        "radius": 700,
+        "exposure": 1.2,
+        "aspect": 1.94,
+        "threshold": 0.8,
+        "tintOn": true,
+        "tintColor": "#5FB6FF"
+      },
+      "id": "anamorphic-streak"
+    },
+    {
+      "name": "Warm Film Glow",
+      "set": {
+        "radius": 220,
+        "exposure": 0.9,
+        "threshold": 0.45,
+        "tintOn": true,
+        "tintMode": 1,
+        "tintColor": "#FFB36B"
+      },
+      "id": "warm-film-glow"
+    },
+    {
+      "name": "Chromatic Halo",
+      "set": {
+        "radius": 260,
+        "exposure": 1.2,
+        "threshold": 0.5,
+        "caAmount": 60
+      },
+      "id": "chromatic-halo"
+    },
+    {
+      "name": "Glow Only",
+      "set": {
+        "radius": 200,
+        "exposure": 1.2,
+        "blend": 3
+      },
+      "id": "glow-only"
+    }
+  ],
+  "passes": [
+    {
+      "shader": "pass1.frag",
+      "target": "dge",
+      "scale": 0.5
+    },
+    {
+      "shader": "pass2.frag",
+      "target": "dg1a",
+      "scale": 0.5,
+      "inputs": {
+        "dge": "dge"
+      }
+    },
+    {
+      "shader": "pass3.frag",
+      "target": "dg1b",
+      "scale": 0.5,
+      "inputs": {
+        "dg1a": "dg1a"
+      }
+    },
+    {
+      "shader": "pass4.frag",
+      "target": "dg2a",
+      "scale": 0.5,
+      "inputs": {
+        "dg1b": "dg1b"
+      }
+    },
+    {
+      "shader": "pass5.frag",
+      "target": "dg2b",
+      "scale": 0.5,
+      "inputs": {
+        "dg2a": "dg2a"
+      }
+    },
+    {
+      "shader": "pass6.frag",
+      "target": "dg3a",
+      "scale": 0.25,
+      "inputs": {
+        "dg2b": "dg2b"
+      }
+    },
+    {
+      "shader": "pass7.frag",
+      "target": "dg3b",
+      "scale": 0.25,
+      "inputs": {
+        "dg3a": "dg3a"
+      }
+    },
+    {
+      "shader": "pass8.frag",
+      "target": "dg4a",
+      "scale": 0.25,
+      "inputs": {
+        "dg3b": "dg3b"
+      }
+    },
+    {
+      "shader": "pass9.frag",
+      "target": "dg4b",
+      "scale": 0.25,
+      "inputs": {
+        "dg4a": "dg4a"
+      }
+    },
+    {
+      "shader": "pass10.frag",
+      "target": "dg5a",
+      "scale": 0.125,
+      "inputs": {
+        "dg4b": "dg4b"
+      }
+    },
+    {
+      "shader": "pass11.frag",
+      "target": "dg5b",
+      "scale": 0.125,
+      "inputs": {
+        "dg5a": "dg5a"
+      }
+    },
+    {
+      "shader": "pass12.frag",
+      "target": "dg6a",
+      "scale": 0.125,
+      "inputs": {
+        "dg5b": "dg5b"
+      }
+    },
+    {
+      "shader": "pass13.frag",
+      "target": "dg6b",
+      "scale": 0.125,
+      "inputs": {
+        "dg6a": "dg6a"
+      }
+    },
+    {
+      "shader": "pass14.frag",
+      "target": "dg7a",
+      "scale": 0.125,
+      "inputs": {
+        "dg6b": "dg6b"
+      }
+    },
+    {
+      "shader": "pass15.frag",
+      "target": "dg7b",
+      "scale": 0.125,
+      "inputs": {
+        "dg7a": "dg7a"
+      }
+    },
+    {
+      "shader": "pass16.frag",
+      "target": "dg8a",
+      "scale": 0.125,
+      "inputs": {
+        "dg7b": "dg7b"
+      }
+    },
+    {
+      "shader": "pass17.frag",
+      "target": "dg8b",
+      "scale": 0.125,
+      "inputs": {
+        "dg8a": "dg8a"
+      }
+    },
+    {
+      "shader": "pass18.frag",
+      "target": "dg9a",
+      "scale": 0.125,
+      "inputs": {
+        "dg8b": "dg8b"
+      }
+    },
+    {
+      "shader": "pass19.frag",
+      "target": "dg9b",
+      "scale": 0.125,
+      "inputs": {
+        "dg9a": "dg9a"
+      }
+    },
+    {
+      "shader": "pass20.frag",
+      "inputs": {
+        "dg1b": "dg1b",
+        "dg2b": "dg2b",
+        "dg3b": "dg3b",
+        "dg4b": "dg4b",
+        "dg5b": "dg5b",
+        "dg6b": "dg6b",
+        "dg7b": "dg7b",
+        "dg8b": "dg8b",
+        "dg9b": "dg9b"
+      }
+    }
+  ],
+  "margin": 400
+}

@@ -1,0 +1,464 @@
+{
+  "aureaPlugin": 3.2,
+  "id": "community.pxfx.cartoon-moblur",
+  "version": "1.0.0",
+  "author": "aurea-plugins (independent implementation)",
+  "name": {
+    "en": "PX Cartoon Moblur",
+    "pt-BR": "PX Cartoon Moblur"
+  },
+  "description": {
+    "en": "Cartoon motion blur from the effect's own recorded motion: keyframe position, scale, rotation and opacity on the effect, every frame is kept in a GPU ring buffer (format 3.2 compute) and the recent path is replayed exactly: tapered continuous smear (layer, solid or gradient colour, wobbly edge), echoes with opacity / scale falloff and tint, speed lines in random lanes behind the silhouette, squash and stretch along the velocity with area preservation, animate-on-twos holding. Independent counterpart of the Plugin Everything tool \"Cartoon Moblur\" for AUREA, written from scratch (own maths and presets; no Plugin Everything code, presets or assets). Not affiliated with or endorsed by Plugin Everything or aescripts.",
+    "pt-BR": "Cartoon motion blur from the effect's own recorded motion: keyframe position, scale, rotation and opacity on the effect, every frame is kept in a GPU ring buffer (format 3.2 compute) and the recent path is replayed exactly: tapered continuous smear (layer, solid or gradient colour, wobbly edge), echoes with opacity / scale falloff and tint, speed lines in random lanes behind the silhouette, squash and stretch along the velocity with area preservation, animate-on-twos holding. Equivalente independente da ferramenta \"Cartoon Moblur\" da Plugin Everything para o AUREA, escrito do zero (matematica e presets proprios; nenhum codigo, preset ou recurso da Plugin Everything). Sem vinculo com a Plugin Everything ou a aescripts."
+  },
+  "category": "PX Stylize",
+  "kind": "shader",
+  "params": [
+    {
+      "id": "style",
+      "type": "enum",
+      "label": "Style",
+      "options": [
+        "Smear",
+        "Echoes",
+        "Speed Lines",
+        "Smear + Speed Lines",
+        "Echoes + Speed Lines"
+      ],
+      "default": 0
+    },
+    {
+      "id": "positionX",
+      "type": "float",
+      "label": "Position X",
+      "default": 0,
+      "min": -10000,
+      "max": 10000
+    },
+    {
+      "id": "positionY",
+      "type": "float",
+      "label": "Position Y",
+      "default": 0,
+      "min": -10000,
+      "max": 10000
+    },
+    {
+      "id": "scale",
+      "type": "float",
+      "label": "Scale",
+      "default": 100,
+      "min": 0,
+      "max": 1000
+    },
+    {
+      "id": "scaleX",
+      "type": "float",
+      "label": "Scale Width",
+      "default": 100,
+      "min": -1000,
+      "max": 1000
+    },
+    {
+      "id": "scaleY",
+      "type": "float",
+      "label": "Scale Height",
+      "default": 100,
+      "min": -1000,
+      "max": 1000
+    },
+    {
+      "id": "rotation",
+      "type": "angle",
+      "label": "Rotation",
+      "default": 0,
+      "min": -3600,
+      "max": 3600
+    },
+    {
+      "id": "opacity",
+      "type": "float",
+      "label": "Opacity",
+      "default": 100,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "anchorPoint",
+      "type": "point",
+      "label": "Anchor Point",
+      "default": [
+        0.5,
+        0.5
+      ]
+    },
+    {
+      "id": "holdFrames",
+      "type": "float",
+      "label": "Animate On (frames)",
+      "default": 1,
+      "min": 1,
+      "max": 4
+    },
+    {
+      "id": "smearLength",
+      "type": "float",
+      "label": "Smear Length (frames)",
+      "default": 4,
+      "min": 0,
+      "max": 30
+    },
+    {
+      "id": "samples",
+      "type": "int",
+      "label": "Smear Samples",
+      "default": 32,
+      "min": 4,
+      "max": 64
+    },
+    {
+      "id": "taper",
+      "type": "float",
+      "label": "Smear Taper",
+      "default": 45,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "smearFade",
+      "type": "float",
+      "label": "Smear Fade",
+      "default": 20,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "smearOpacity",
+      "type": "float",
+      "label": "Smear Opacity",
+      "default": 100,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "smearColorMode",
+      "type": "enum",
+      "label": "Smear Colour",
+      "options": [
+        "Layer",
+        "Solid",
+        "Gradient Head to Tail"
+      ],
+      "default": 0
+    },
+    {
+      "id": "smearColor",
+      "type": "color",
+      "label": "Smear Colour A",
+      "default": "#FFFFFF",
+      "visible_if": {
+        "param": "smearColorMode",
+        "equals": 1
+      }
+    },
+    {
+      "id": "smearColor2",
+      "type": "color",
+      "label": "Smear Colour B",
+      "default": "#47B8FF",
+      "visible_if": {
+        "param": "smearColorMode",
+        "equals": 2
+      }
+    },
+    {
+      "id": "wobble",
+      "type": "float",
+      "label": "Wobbly Edge",
+      "default": 0,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "echoCount",
+      "type": "int",
+      "label": "Echoes",
+      "default": 4,
+      "min": 1,
+      "max": 12
+    },
+    {
+      "id": "echoSpacing",
+      "type": "float",
+      "label": "Echo Spacing (frames)",
+      "default": 2,
+      "min": 0.25,
+      "max": 15
+    },
+    {
+      "id": "echoOpacity",
+      "type": "float",
+      "label": "Echo Opacity Falloff",
+      "default": 65,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "echoScale",
+      "type": "float",
+      "label": "Echo Scale Falloff",
+      "default": 100,
+      "min": 50,
+      "max": 150
+    },
+    {
+      "id": "echoTint",
+      "type": "color",
+      "label": "Echo Tint",
+      "default": "#5FB8FF"
+    },
+    {
+      "id": "echoTintAmount",
+      "type": "float",
+      "label": "Echo Tint Amount",
+      "default": 0,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "lineSpacing",
+      "type": "float",
+      "label": "Line Spacing",
+      "default": 18,
+      "min": 2,
+      "max": 400
+    },
+    {
+      "id": "lineDensity",
+      "type": "float",
+      "label": "Line Density",
+      "default": 45,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "lineWidth",
+      "type": "float",
+      "label": "Line Width",
+      "default": 4,
+      "min": 0.5,
+      "max": 100
+    },
+    {
+      "id": "lineLength",
+      "type": "float",
+      "label": "Line Length",
+      "default": 40,
+      "min": 0,
+      "max": 400
+    },
+    {
+      "id": "lineRandom",
+      "type": "float",
+      "label": "Length Randomness",
+      "default": 60,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "lineTaper",
+      "type": "float",
+      "label": "Line Taper",
+      "default": 80,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "lineColor",
+      "type": "color",
+      "label": "Line Colour",
+      "default": "#FFFFFF"
+    },
+    {
+      "id": "lineOpacity",
+      "type": "float",
+      "label": "Line Opacity",
+      "default": 90,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "lineSeed",
+      "type": "float",
+      "label": "Line Seed",
+      "default": 1,
+      "min": 0,
+      "max": 1000
+    },
+    {
+      "id": "lineFlicker",
+      "type": "bool",
+      "label": "Lines Change Each Hold",
+      "default": true
+    },
+    {
+      "id": "lineHold",
+      "type": "float",
+      "label": "Line Change Every (frames)",
+      "default": 2,
+      "min": 1,
+      "max": 12,
+      "visible_if": {
+        "param": "lineFlicker",
+        "equals": true
+      }
+    },
+    {
+      "id": "stretch",
+      "type": "float",
+      "label": "Squash and Stretch",
+      "default": 20,
+      "min": 0,
+      "max": 300
+    },
+    {
+      "id": "maxStretch",
+      "type": "float",
+      "label": "Max Stretch",
+      "default": 50,
+      "min": 0,
+      "max": 400
+    },
+    {
+      "id": "preserveArea",
+      "type": "bool",
+      "label": "Preserve Area",
+      "default": true
+    },
+    {
+      "id": "minSpeed",
+      "type": "float",
+      "label": "Speed Threshold (px/frame)",
+      "default": 1,
+      "min": 0,
+      "max": 200
+    },
+    {
+      "id": "smearOnly",
+      "type": "bool",
+      "label": "Motion Elements Only",
+      "default": false
+    }
+  ],
+  "presets": [
+    {
+      "name": "Classic Smear",
+      "set": {
+        "style": 0,
+        "smearLength": 5,
+        "taper": 50,
+        "stretch": 30
+      },
+      "id": "classic-smear"
+    },
+    {
+      "name": "Rubber Hose",
+      "set": {
+        "style": 0,
+        "smearLength": 8,
+        "taper": 80,
+        "stretch": 80,
+        "maxStretch": 120,
+        "wobble": 20,
+        "holdFrames": 2
+      },
+      "id": "rubber-hose"
+    },
+    {
+      "name": "Ghost Echoes",
+      "set": {
+        "style": 1,
+        "echoCount": 5,
+        "echoSpacing": 2,
+        "echoOpacity": 60,
+        "echoTintAmount": 70
+      },
+      "id": "ghost-echoes"
+    },
+    {
+      "name": "Anime Speed Lines",
+      "set": {
+        "style": 3,
+        "smearLength": 3,
+        "lineDensity": 55,
+        "lineLength": 80,
+        "lineWidth": 3,
+        "holdFrames": 2
+      },
+      "id": "anime-speed-lines"
+    },
+    {
+      "name": "Comet Gradient",
+      "set": {
+        "style": 0,
+        "smearLength": 12,
+        "taper": 95,
+        "smearColorMode": 2,
+        "smearColor": "#FFE36B",
+        "smearColor2": "#FF3D7F",
+        "smearFade": 60
+      },
+      "id": "comet-gradient"
+    },
+    {
+      "name": "Shrinking Echo Trail",
+      "set": {
+        "style": 4,
+        "echoCount": 8,
+        "echoSpacing": 1.5,
+        "echoScale": 88,
+        "echoOpacity": 80,
+        "lineDensity": 30
+      },
+      "id": "shrinking-echo-trail"
+    }
+  ],
+  "passes": [
+    {
+      "shader": "main.frag"
+    }
+  ],
+  "buffers": [
+    {
+      "name": "cmHA",
+      "type": "vec4",
+      "count": 1024
+    },
+    {
+      "name": "cmHB",
+      "type": "vec4",
+      "count": 1024
+    }
+  ],
+  "compute": {
+    "stepsPerFrame": 1,
+    "checkpointInterval": 30,
+    "resetOnParameterChange": false,
+    "passes": [
+      {
+        "shader": "sim1.comp",
+        "workgroupSize": 64,
+        "elements": 1024,
+        "reads": [
+          "cmHA",
+          "cmHB"
+        ],
+        "writes": [
+          "cmHA",
+          "cmHB"
+        ]
+      }
+    ]
+  },
+  "margin": 500
+}

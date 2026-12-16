@@ -1,0 +1,574 @@
+{
+  "aureaPlugin": 3.2,
+  "id": "community.pxfx.text-delay",
+  "version": "1.0.0",
+  "author": "aurea-plugins (independent implementation)",
+  "name": {
+    "en": "PX Text Delay",
+    "pt-BR": "PX Text Delay"
+  },
+  "description": {
+    "en": "Per-character delay of this effect's own animation: keyframe position, scale (and width / height), rotation, skew, opacity, blur, tracking, tint and hue on the effect and every character, word or line replays it later by its rank (forward, backward, centre out, edges in, random, with random jitter and a range). The values are recorded every frame into a GPU ring buffer (format 3.2 compute), so delays follow any keyframes and easing exactly. Sequence In / Out animates the units to and from those values by progress without keyframes. Characters, words and lines are found from the layer's alpha; per-character pivot, tile-binned rendering, blur and true motion blur from the delayed motion. Independent counterpart of the Plugin Everything tool \"Text Delay\" for AUREA, written from scratch (own maths and presets; no Plugin Everything code, presets or assets). Not affiliated with or endorsed by Plugin Everything or aescripts.",
+    "pt-BR": "Per-character delay of this effect's own animation: keyframe position, scale (and width / height), rotation, skew, opacity, blur, tracking, tint and hue on the effect and every character, word or line replays it later by its rank (forward, backward, centre out, edges in, random, with random jitter and a range). The values are recorded every frame into a GPU ring buffer (format 3.2 compute), so delays follow any keyframes and easing exactly. Sequence In / Out animates the units to and from those values by progress without keyframes. Characters, words and lines are found from the layer's alpha; per-character pivot, tile-binned rendering, blur and true motion blur from the delayed motion. Equivalente independente da ferramenta \"Text Delay\" da Plugin Everything para o AUREA, escrito do zero (matematica e presets proprios; nenhum codigo, preset ou recurso da Plugin Everything). Sem vinculo com a Plugin Everything ou a aescripts."
+  },
+  "category": "PX Text",
+  "kind": "shader",
+  "params": [
+    {
+      "id": "mode",
+      "type": "enum",
+      "label": "Mode",
+      "options": [
+        "Follow (delay own keyframes)",
+        "Sequence In",
+        "Sequence Out"
+      ],
+      "default": 0
+    },
+    {
+      "id": "progress",
+      "type": "float",
+      "label": "Sequence Progress",
+      "default": 100,
+      "min": 0,
+      "max": 100,
+      "visible_if": {
+        "param": "mode",
+        "equals": 1
+      }
+    },
+    {
+      "id": "unitDuration",
+      "type": "float",
+      "label": "Unit Duration",
+      "default": 30,
+      "min": 1,
+      "max": 100,
+      "visible_if": {
+        "param": "mode",
+        "equals": 1
+      }
+    },
+    {
+      "id": "easing",
+      "type": "enum",
+      "label": "Sequence Easing",
+      "options": [
+        "Linear",
+        "Ease Out",
+        "Ease In Out",
+        "Back",
+        "Elastic",
+        "Bounce"
+      ],
+      "default": 1,
+      "visible_if": {
+        "param": "mode",
+        "equals": 1
+      }
+    },
+    {
+      "id": "delayBy",
+      "type": "enum",
+      "label": "Delay By",
+      "options": [
+        "Character",
+        "Word",
+        "Line"
+      ],
+      "default": 0
+    },
+    {
+      "id": "delay",
+      "type": "float",
+      "label": "Delay (frames per unit)",
+      "default": 2,
+      "min": 0,
+      "max": 60
+    },
+    {
+      "id": "order",
+      "type": "enum",
+      "label": "Order",
+      "options": [
+        "Forward",
+        "Backward",
+        "Center Out",
+        "Edges In",
+        "Random"
+      ],
+      "default": 0
+    },
+    {
+      "id": "orderSeed",
+      "type": "float",
+      "label": "Random Seed",
+      "default": 1,
+      "min": 0,
+      "max": 1000,
+      "visible_if": {
+        "param": "order",
+        "equals": 4
+      }
+    },
+    {
+      "id": "randomDelay",
+      "type": "float",
+      "label": "Random Delay",
+      "default": 0,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "rangeStart",
+      "type": "float",
+      "label": "Range Start",
+      "default": 0,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "rangeEnd",
+      "type": "float",
+      "label": "Range End",
+      "default": 100,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "positionX",
+      "type": "float",
+      "label": "Position X",
+      "default": 0,
+      "min": -4000,
+      "max": 4000
+    },
+    {
+      "id": "positionY",
+      "type": "float",
+      "label": "Position Y",
+      "default": 0,
+      "min": -4000,
+      "max": 4000
+    },
+    {
+      "id": "scale",
+      "type": "float",
+      "label": "Scale",
+      "default": 100,
+      "min": 0,
+      "max": 1000
+    },
+    {
+      "id": "scaleX",
+      "type": "float",
+      "label": "Scale Width",
+      "default": 100,
+      "min": -1000,
+      "max": 1000
+    },
+    {
+      "id": "scaleY",
+      "type": "float",
+      "label": "Scale Height",
+      "default": 100,
+      "min": -1000,
+      "max": 1000
+    },
+    {
+      "id": "rotation",
+      "type": "angle",
+      "label": "Rotation",
+      "default": 0,
+      "min": -3600,
+      "max": 3600
+    },
+    {
+      "id": "skew",
+      "type": "angle",
+      "label": "Skew",
+      "default": 0,
+      "min": -80,
+      "max": 80
+    },
+    {
+      "id": "opacity",
+      "type": "float",
+      "label": "Opacity",
+      "default": 100,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "blur",
+      "type": "float",
+      "label": "Blur",
+      "default": 0,
+      "min": 0,
+      "max": 200
+    },
+    {
+      "id": "tracking",
+      "type": "float",
+      "label": "Tracking",
+      "default": 0,
+      "min": -500,
+      "max": 500
+    },
+    {
+      "id": "colorAmount",
+      "type": "float",
+      "label": "Tint Amount",
+      "default": 0,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "tintColor",
+      "type": "color",
+      "label": "Tint Color",
+      "default": "#FF3B6B"
+    },
+    {
+      "id": "hueShift",
+      "type": "angle",
+      "label": "Hue Shift",
+      "default": 0,
+      "min": -360,
+      "max": 360
+    },
+    {
+      "id": "anchor",
+      "type": "enum",
+      "label": "Character Anchor",
+      "options": [
+        "Center",
+        "Bottom",
+        "Top"
+      ],
+      "default": 0
+    },
+    {
+      "id": "motionBlur",
+      "type": "bool",
+      "label": "Motion Blur",
+      "default": false
+    },
+    {
+      "id": "shutter",
+      "type": "float",
+      "label": "Shutter (%)",
+      "default": 100,
+      "min": 0,
+      "max": 400,
+      "visible_if": {
+        "param": "motionBlur",
+        "equals": true
+      }
+    },
+    {
+      "id": "mbSamples",
+      "type": "float",
+      "label": "Motion Blur Samples",
+      "default": 8,
+      "min": 2,
+      "max": 16,
+      "visible_if": {
+        "param": "motionBlur",
+        "equals": true
+      }
+    },
+    {
+      "id": "stackOrder",
+      "type": "bool",
+      "label": "Later Units Behind",
+      "default": false
+    },
+    {
+      "id": "alphaThreshold",
+      "type": "float",
+      "label": "Alpha Threshold",
+      "default": 10,
+      "min": 1,
+      "max": 99
+    },
+    {
+      "id": "lineMerge",
+      "type": "float",
+      "label": "Line Merge Gap",
+      "default": 6,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "wordGap",
+      "type": "float",
+      "label": "Word Gap (% of line)",
+      "default": 22,
+      "min": 2,
+      "max": 200
+    },
+    {
+      "id": "charGap",
+      "type": "float",
+      "label": "Character Merge Gap",
+      "default": 0,
+      "min": 0,
+      "max": 40
+    },
+    {
+      "id": "textLayer",
+      "type": "layerImage",
+      "label": "Text Layer (optional)"
+    }
+  ],
+  "presets": [
+    {
+      "name": "Drop In",
+      "set": {
+        "mode": 1,
+        "positionY": -120,
+        "opacity": 0,
+        "progress": 60,
+        "unitDuration": 35,
+        "easing": 3
+      },
+      "id": "drop-in"
+    },
+    {
+      "name": "Rise and Blur",
+      "set": {
+        "mode": 1,
+        "positionY": 80,
+        "blur": 14,
+        "opacity": 0,
+        "progress": 55,
+        "unitDuration": 40
+      },
+      "id": "rise-and-blur"
+    },
+    {
+      "name": "Scale Pop",
+      "set": {
+        "mode": 1,
+        "scale": 0,
+        "progress": 55,
+        "easing": 3,
+        "unitDuration": 30
+      },
+      "id": "scale-pop"
+    },
+    {
+      "name": "Spin In Random",
+      "set": {
+        "mode": 1,
+        "rotation": -180,
+        "scale": 30,
+        "opacity": 0,
+        "order": 4,
+        "progress": 60,
+        "unitDuration": 40
+      },
+      "id": "spin-in-random"
+    },
+    {
+      "name": "Word Slide",
+      "set": {
+        "mode": 1,
+        "delayBy": 1,
+        "positionX": -200,
+        "opacity": 0,
+        "progress": 50,
+        "unitDuration": 45,
+        "motionBlur": true
+      },
+      "id": "word-slide"
+    },
+    {
+      "name": "Tracking Out",
+      "set": {
+        "mode": 2,
+        "tracking": 60,
+        "opacity": 0,
+        "blur": 8,
+        "progress": 50,
+        "unitDuration": 60,
+        "order": 2
+      },
+      "id": "tracking-out"
+    },
+    {
+      "name": "Elastic Tint",
+      "set": {
+        "mode": 1,
+        "positionY": -60,
+        "colorAmount": 100,
+        "progress": 60,
+        "easing": 4,
+        "unitDuration": 45
+      },
+      "id": "elastic-tint"
+    }
+  ],
+  "passes": [
+    {
+      "shader": "pass1.frag",
+      "target": "sgA",
+      "scale": 0.5
+    },
+    {
+      "shader": "pass2.frag",
+      "target": "sgR1",
+      "scale": 0.5,
+      "inputs": {
+        "sgA": "sgA"
+      }
+    },
+    {
+      "shader": "pass3.frag",
+      "target": "sgR2",
+      "scale": 0.5,
+      "inputs": {
+        "sgR1": "sgR1"
+      }
+    },
+    {
+      "shader": "pass4.frag",
+      "target": "sgL",
+      "scale": 0.5,
+      "inputs": {
+        "sgR2": "sgR2"
+      }
+    },
+    {
+      "shader": "pass5.frag",
+      "target": "sgC",
+      "scale": 0.5,
+      "inputs": {
+        "sgL": "sgL",
+        "sgA": "sgA"
+      }
+    },
+    {
+      "shader": "pass6.frag",
+      "target": "sgS",
+      "scale": 0.5,
+      "inputs": {
+        "sgL": "sgL",
+        "sgC": "sgC"
+      }
+    },
+    {
+      "shader": "pass7.frag",
+      "target": "sgK",
+      "scale": 0.5,
+      "inputs": {
+        "sgL": "sgL",
+        "sgC": "sgC",
+        "sgS": "sgS"
+      }
+    },
+    {
+      "shader": "pass8.frag",
+      "target": "sgO",
+      "scale": 0.5,
+      "inputs": {
+        "sgL": "sgL",
+        "sgK": "sgK"
+      }
+    },
+    {
+      "shader": "pass9.frag",
+      "target": "tdG",
+      "scale": 0.25,
+      "inputs": {
+        "sgL": "sgL",
+        "sgK": "sgK",
+        "sgO": "sgO"
+      }
+    },
+    {
+      "shader": "pass10.frag",
+      "target": "tdT",
+      "scale": 0.25,
+      "inputs": {
+        "sgL": "sgL",
+        "sgO": "sgO",
+        "tdG": "tdG"
+      }
+    },
+    {
+      "shader": "pass11.frag",
+      "target": "tdB1",
+      "scale": 0.125,
+      "inputs": {
+        "sgL": "sgL",
+        "sgO": "sgO",
+        "tdG": "tdG",
+        "tdT": "tdT"
+      }
+    },
+    {
+      "shader": "pass12.frag",
+      "target": "tdB2",
+      "scale": 0.125,
+      "inputs": {
+        "sgL": "sgL",
+        "sgO": "sgO",
+        "tdG": "tdG",
+        "tdT": "tdT"
+      }
+    },
+    {
+      "shader": "pass13.frag",
+      "inputs": {
+        "sgL": "sgL",
+        "sgO": "sgO",
+        "tdG": "tdG",
+        "tdT": "tdT",
+        "tdB1": "tdB1",
+        "tdB2": "tdB2"
+      }
+    }
+  ],
+  "buffers": [
+    {
+      "name": "tdHA",
+      "type": "vec4",
+      "count": 2048
+    },
+    {
+      "name": "tdHB",
+      "type": "vec4",
+      "count": 2048
+    },
+    {
+      "name": "tdHC",
+      "type": "vec4",
+      "count": 2048
+    }
+  ],
+  "compute": {
+    "stepsPerFrame": 1,
+    "checkpointInterval": 30,
+    "resetOnParameterChange": false,
+    "passes": [
+      {
+        "shader": "sim1.comp",
+        "workgroupSize": 64,
+        "elements": 2048,
+        "reads": [
+          "tdHA",
+          "tdHB",
+          "tdHC"
+        ],
+        "writes": [
+          "tdHA",
+          "tdHB",
+          "tdHC"
+        ]
+      }
+    ]
+  },
+  "margin": 400
+}

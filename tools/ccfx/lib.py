@@ -271,6 +271,12 @@ def emulated_header(manifest, pass_index, inputs):
                    " mat4 layerWorld[8]; vec4 layerPos[8]; vec4 layerInfo[8];")
     lines.append(f"layout(std140, binding = 12) uniform AureaBlock {{ vec4 resolution; vec4 time; vec4 layer;"
                  f" vec4 region; vec4 params[{n}]; {extra3d} }} aurea;")
+    for q_k, buf in enumerate(manifest.get("buffers") or []):
+        bt = buf.get("type", "vec4")
+        lines.append(f"layout(std430, binding = {20 + q_k}) readonly buffer AureaBuf_{buf['name']} {{ {bt} q_d[]; }} aurea_buf_{buf['name']};")
+        lines.append(f"{bt} aurea_load_{buf['name']}(uint i) {{ return aurea_buf_{buf['name']}.q_d[i]; }}")
+    if manifest.get("buffers"):
+        lines.append("#define AUREA_COMPUTE_VALID 1")
     if "history" in manifest.get("uses", []):
         lines.append(f"layout(binding = {binding}) uniform sampler2D aurea_history;")
         lines.append("#define AUREA_HISTORY 1")
@@ -324,6 +330,49 @@ def emulated_header(manifest, pass_index, inputs):
 
 
 EMULATED_MAIN = "\nvoid main() { o_color = aurea_main(v_uv); }\n"
+
+
+def emulated_compute_header(manifest, cpass):
+    """Header for a compute pass (format 3.2), for the offline glslang check."""
+    group = cpass.get("workgroupSize", 64)
+    lines = ["#version 450", f"layout(local_size_x = {group}) in;"]
+    bufs = manifest.get("buffers") or []
+    names = [b["name"] for b in bufs]
+    reads = cpass.get("reads", names)
+    writes = cpass.get("writes", names)
+    for k, b in enumerate(bufs):
+        n, bt = b["name"], b.get("type", "vec4")
+        lines.append(f"layout(std430, binding = {k}) readonly buffer In_{n} {{ {bt} q_d[]; }} q_in_{n};")
+        lines.append(f"layout(std430, binding = {k + 8}) writeonly buffer Out_{n} {{ {bt} q_d[]; }} q_out_{n};")
+        if n in reads:
+            lines.append(f"{bt} aurea_load_{n}(uint i) {{ return q_in_{n}.q_d[i]; }}")
+        if n in writes:
+            lines.append(f"void aurea_store_{n}(uint i, {bt} v) {{ q_out_{n}.q_d[i] = v; }}")
+    macros, slot = [], 0
+    for p in manifest.get("params", []):
+        t, pid = p["type"], p["id"]
+        if t in ("float", "int", "bool", "enum", "angle"):
+            macros.append(f"#define {pid} (aurea.params[{slot}].x)"); slot += 1
+        elif t == "color":
+            macros.append(f"#define {pid} (aurea.params[{slot}])"); slot += 1
+        elif t == "point":
+            macros.append(f"#define {pid} (aurea.params[{slot}].xy)"); slot += 1
+        elif t in ("layer",):
+            slot += 1
+        elif t == "curve":
+            slot += 16
+        elif t == "gradient":
+            slot += 32
+    lines.append(f"layout(std140, binding = 16) uniform AureaBlock {{ vec4 params[{max(slot, 1)}]; }} aurea;")
+    lines.append("layout(std140, binding = 17) uniform AureaSim { float t; float dt; uint step; uint reset; } q_sim;")
+    lines += macros
+    lines += ["#define AUREA_SIM_TIME (q_sim.t)", "#define AUREA_SIM_DT (q_sim.dt)",
+              "#define AUREA_SIM_STEP (q_sim.step)", "#define AUREA_SIM_RESET (q_sim.reset != 0u)"]
+    return "\n".join(lines) + "\n"
+
+
+def emulated_compute_main(elements):
+    return f"\nvoid main() {{ uint i = gl_GlobalInvocationID.x; if (i < {elements}u) aurea_compute(i); }}\n"
 
 
 # --------------------------------------------------------------------------

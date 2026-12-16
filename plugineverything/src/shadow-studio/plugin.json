@@ -1,0 +1,528 @@
+{
+  "aureaPlugin": 3.1,
+  "id": "community.pxfx.shadow-studio",
+  "version": "1.0.0",
+  "author": "aurea-plugins (independent implementation)",
+  "name": {
+    "en": "PX Shadow Studio",
+    "pt-BR": "PX Shadow Studio"
+  },
+  "description": {
+    "en": "Shadows from the layer's alpha with a directional or point light: drop (distance, size, spread), long (swept away from the light, softness growing with distance), cast on a floor (automatic ground line, length, lean, perspective taper, height-dependent softness and fade, contact shadow), raytraced height field (rounded relief, penumbra soft shadows on the floor and the layer) and inner shadow; solid, layer or near-to-far gradient colour; stochastic sampling with denoising. Independent counterpart of the Plugin Everything tool \"Shadow Studio 3\" for AUREA, written from scratch (own maths and presets; no Plugin Everything code, presets or assets). Not affiliated with or endorsed by Plugin Everything or aescripts.",
+    "pt-BR": "Shadows from the layer's alpha with a directional or point light: drop (distance, size, spread), long (swept away from the light, softness growing with distance), cast on a floor (automatic ground line, length, lean, perspective taper, height-dependent softness and fade, contact shadow), raytraced height field (rounded relief, penumbra soft shadows on the floor and the layer) and inner shadow; solid, layer or near-to-far gradient colour; stochastic sampling with denoising. Equivalente independente da ferramenta \"Shadow Studio 3\" da Plugin Everything para o AUREA, escrito do zero (matematica e presets proprios; nenhum codigo, preset ou recurso da Plugin Everything). Sem vinculo com a Plugin Everything ou a aescripts."
+  },
+  "category": "PX Perspective",
+  "kind": "shader",
+  "params": [
+    {
+      "id": "mode",
+      "type": "enum",
+      "label": "Shadow Type",
+      "options": [
+        "Drop",
+        "Long",
+        "Cast (Floor)",
+        "Raytraced",
+        "Inner"
+      ],
+      "default": 1
+    },
+    {
+      "id": "lightType",
+      "type": "enum",
+      "label": "Light",
+      "options": [
+        "Directional",
+        "Point"
+      ],
+      "default": 0
+    },
+    {
+      "id": "lightAngle",
+      "type": "angle",
+      "label": "Shadow Direction",
+      "default": 45,
+      "min": -360,
+      "max": 360
+    },
+    {
+      "id": "lightElevation",
+      "type": "float",
+      "label": "Light Elevation",
+      "default": 35,
+      "min": 1,
+      "max": 89,
+      "visible_if": {
+        "param": "lightType",
+        "equals": 0
+      }
+    },
+    {
+      "id": "lightPos",
+      "type": "point",
+      "label": "Light Position",
+      "default": [
+        0.2,
+        0.1
+      ],
+      "visible_if": {
+        "param": "lightType",
+        "equals": 1
+      }
+    },
+    {
+      "id": "lightHeight",
+      "type": "float",
+      "label": "Light Height",
+      "default": 600,
+      "min": 1,
+      "max": 20000,
+      "visible_if": {
+        "param": "lightType",
+        "equals": 1
+      }
+    },
+    {
+      "id": "shadowDistance",
+      "type": "float",
+      "label": "Distance",
+      "default": 20,
+      "min": 0,
+      "max": 2000
+    },
+    {
+      "id": "shadowSize",
+      "type": "float",
+      "label": "Size",
+      "default": 100,
+      "min": 5,
+      "max": 400
+    },
+    {
+      "id": "spread",
+      "type": "float",
+      "label": "Spread",
+      "default": 0,
+      "min": 0,
+      "max": 99
+    },
+    {
+      "id": "shadowLength",
+      "type": "float",
+      "label": "Length",
+      "default": 400,
+      "min": 0,
+      "max": 6000
+    },
+    {
+      "id": "autoGround",
+      "type": "bool",
+      "label": "Auto Ground (bottom of content)",
+      "default": true,
+      "visible_if": {
+        "param": "mode",
+        "equals": 2
+      }
+    },
+    {
+      "id": "groundPoint",
+      "type": "point",
+      "label": "Ground Line",
+      "default": [
+        0.5,
+        0.75
+      ],
+      "visible_if": {
+        "param": "autoGround",
+        "equals": false
+      }
+    },
+    {
+      "id": "groundOffset",
+      "type": "float",
+      "label": "Ground Offset",
+      "default": 0,
+      "min": -2000,
+      "max": 2000,
+      "visible_if": {
+        "param": "mode",
+        "equals": 2
+      }
+    },
+    {
+      "id": "castLength",
+      "type": "float",
+      "label": "Cast Length %",
+      "default": 80,
+      "min": 0,
+      "max": 400,
+      "visible_if": {
+        "param": "mode",
+        "equals": 2
+      }
+    },
+    {
+      "id": "castAngle",
+      "type": "angle",
+      "label": "Cast Direction",
+      "default": -60,
+      "min": -360,
+      "max": 360,
+      "visible_if": {
+        "param": "mode",
+        "equals": 2
+      }
+    },
+    {
+      "id": "perspective",
+      "type": "float",
+      "label": "Floor Perspective",
+      "default": 45,
+      "min": 1,
+      "max": 100,
+      "visible_if": {
+        "param": "mode",
+        "equals": 2
+      }
+    },
+    {
+      "id": "taper",
+      "type": "float",
+      "label": "Perspective Taper",
+      "default": 20,
+      "min": -90,
+      "max": 300,
+      "visible_if": {
+        "param": "mode",
+        "equals": 2
+      }
+    },
+    {
+      "id": "contact",
+      "type": "float",
+      "label": "Contact Shadow",
+      "default": 60,
+      "min": 0,
+      "max": 100,
+      "visible_if": {
+        "param": "mode",
+        "equals": 2
+      }
+    },
+    {
+      "id": "contactSize",
+      "type": "float",
+      "label": "Contact Size",
+      "default": 14,
+      "min": 1,
+      "max": 200,
+      "visible_if": {
+        "param": "mode",
+        "equals": 2
+      }
+    },
+    {
+      "id": "heightAmount",
+      "type": "float",
+      "label": "Height",
+      "default": 60,
+      "min": 0,
+      "max": 1000,
+      "visible_if": {
+        "param": "mode",
+        "equals": 3
+      }
+    },
+    {
+      "id": "heightSmooth",
+      "type": "float",
+      "label": "Height Roundness",
+      "default": 6,
+      "min": 0,
+      "max": 100,
+      "visible_if": {
+        "param": "mode",
+        "equals": 3
+      }
+    },
+    {
+      "id": "selfShadow",
+      "type": "bool",
+      "label": "Shadow On The Layer",
+      "default": true,
+      "visible_if": {
+        "param": "mode",
+        "equals": 3
+      }
+    },
+    {
+      "id": "softness",
+      "type": "float",
+      "label": "Softness",
+      "default": 6,
+      "min": 0,
+      "max": 400
+    },
+    {
+      "id": "softGrow",
+      "type": "float",
+      "label": "Softness Growth",
+      "default": 10,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "fade",
+      "type": "float",
+      "label": "Fade With Distance",
+      "default": 60,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "samples",
+      "type": "int",
+      "label": "Samples",
+      "default": 24,
+      "min": 4,
+      "max": 64
+    },
+    {
+      "id": "denoise",
+      "type": "float",
+      "label": "Smoothing",
+      "default": 1.0,
+      "min": 0,
+      "max": 20
+    },
+    {
+      "id": "colorMode",
+      "type": "enum",
+      "label": "Shadow Colour",
+      "options": [
+        "Solid",
+        "From Layer",
+        "Gradient Near to Far"
+      ],
+      "default": 0
+    },
+    {
+      "id": "shadowColor",
+      "type": "color",
+      "label": "Colour",
+      "default": "#000000"
+    },
+    {
+      "id": "shadowColor2",
+      "type": "color",
+      "label": "Far Colour",
+      "default": "#1E2A5A",
+      "visible_if": {
+        "param": "colorMode",
+        "equals": 2
+      }
+    },
+    {
+      "id": "layerColorAmount",
+      "type": "float",
+      "label": "Layer Colour Amount",
+      "default": 70,
+      "min": 0,
+      "max": 100,
+      "visible_if": {
+        "param": "colorMode",
+        "equals": 1
+      }
+    },
+    {
+      "id": "shadowOpacity",
+      "type": "float",
+      "label": "Opacity",
+      "default": 70,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "composite",
+      "type": "enum",
+      "label": "Composite",
+      "options": [
+        "Behind Layer",
+        "Shadow Only",
+        "Multiply Over Layer",
+        "Shadow Cut Out"
+      ],
+      "default": 0
+    }
+  ],
+  "presets": [
+    {
+      "name": "Soft Drop",
+      "set": {
+        "mode": 0,
+        "shadowDistance": 24,
+        "softness": 28,
+        "shadowOpacity": 55
+      },
+      "id": "soft-drop"
+    },
+    {
+      "name": "Flat Long Shadow",
+      "set": {
+        "mode": 1,
+        "shadowLength": 900,
+        "softGrow": 0,
+        "fade": 0,
+        "shadowColor": "#2B1630",
+        "shadowOpacity": 60
+      },
+      "id": "flat-long-shadow"
+    },
+    {
+      "name": "Fading Long Shadow",
+      "set": {
+        "mode": 1,
+        "shadowLength": 600,
+        "softGrow": 14,
+        "fade": 90
+      },
+      "id": "fading-long-shadow"
+    },
+    {
+      "name": "Sunset Floor Cast",
+      "set": {
+        "mode": 2,
+        "castLength": 210,
+        "castAngle": -32,
+        "perspective": 30,
+        "softness": 2,
+        "softGrow": 7,
+        "fade": 45,
+        "contact": 70
+      },
+      "id": "sunset-floor-cast"
+    },
+    {
+      "name": "Back Light Cast",
+      "set": {
+        "mode": 2,
+        "castLength": 120,
+        "castAngle": 100,
+        "perspective": 25,
+        "taper": 40,
+        "softGrow": 6,
+        "fade": 40,
+        "contact": 60
+      },
+      "id": "back-light-cast"
+    },
+    {
+      "name": "Raytraced Relief",
+      "set": {
+        "mode": 3,
+        "heightAmount": 80,
+        "heightSmooth": 10,
+        "lightElevation": 25,
+        "softness": 10,
+        "shadowLength": 700
+      },
+      "id": "raytraced-relief"
+    },
+    {
+      "name": "Point Light Rays",
+      "set": {
+        "mode": 1,
+        "lightType": 1,
+        "lightPos": [
+          0.5,
+          0.05
+        ],
+        "shadowLength": 1400,
+        "fade": 80,
+        "softGrow": 6
+      },
+      "id": "point-light-rays"
+    },
+    {
+      "name": "Coloured Glass Shadow",
+      "set": {
+        "mode": 0,
+        "colorMode": 1,
+        "shadowDistance": 40,
+        "softness": 18,
+        "shadowOpacity": 80
+      },
+      "id": "coloured-glass-shadow"
+    },
+    {
+      "name": "Inner Shadow",
+      "set": {
+        "mode": 4,
+        "shadowDistance": 10,
+        "softness": 10,
+        "shadowOpacity": 75
+      },
+      "id": "inner-shadow"
+    }
+  ],
+  "passes": [
+    {
+      "shader": "pass1.frag",
+      "target": "ssba",
+      "scale": 0.5
+    },
+    {
+      "shader": "pass2.frag",
+      "target": "ssbb",
+      "scale": 0.5,
+      "inputs": {
+        "ssba": "ssba"
+      }
+    },
+    {
+      "shader": "pass3.frag",
+      "target": "ssR",
+      "scale": 0.125
+    },
+    {
+      "shader": "pass4.frag",
+      "target": "ssG",
+      "scale": 0.125,
+      "inputs": {
+        "ssR": "ssR"
+      }
+    },
+    {
+      "shader": "pass5.frag",
+      "target": "ssS",
+      "scale": 0.5,
+      "inputs": {
+        "ssbb": "ssbb",
+        "ssG": "ssG"
+      }
+    },
+    {
+      "shader": "pass6.frag",
+      "target": "ssqa",
+      "scale": 0.5,
+      "inputs": {
+        "ssS": "ssS"
+      }
+    },
+    {
+      "shader": "pass7.frag",
+      "target": "ssqb",
+      "scale": 0.5,
+      "inputs": {
+        "ssqa": "ssqa"
+      }
+    },
+    {
+      "shader": "pass8.frag",
+      "inputs": {
+        "ssqb": "ssqb"
+      }
+    }
+  ],
+  "margin": 600
+}

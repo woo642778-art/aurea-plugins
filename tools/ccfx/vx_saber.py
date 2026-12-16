@@ -100,7 +100,7 @@ SB_CORE = r"""
 vec3 sb_hue(float q_u) {   // glow colour along the path (modes 1 and 2), linear
     int q_cm = int(colorMode + 0.5);
     if (q_cm == 1) return glowGrad(q_u).rgb;
-    vec3 q_c = cc_hsv2rgb(vec3(fract(q_u * hueCycles + aurea.time.x * hueSpeed * 0.1 + hueOffset / 360.0), 0.85, 1.0));
+    vec3 q_c = cc_hsv2rgb(vec3(fract(q_u * hueCycles + aurea.time.x * hueSpeed * 0.1 + hueOffset / 6.2831853), 0.85, 1.0));
     return q_tolin(q_c);
 }
 // colour of the glow blended over every nearby part of the path (no hard sectors between segments)

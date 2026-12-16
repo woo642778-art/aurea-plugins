@@ -1,0 +1,20 @@
+// PX Cartoon Moblur - sim1.comp
+// ---- effect ----
+// ring buffer of the effect's own transform, one slot per simulation step; element 0 = current step
+const uint CM_N = 1024u;
+void aurea_compute(uint index) {
+    uint q_step = uint(AUREA_SIM_STEP);
+    uint q_slot = 1u + q_step % (CM_N - 1u);
+    {
+        vec4 q_v = vec4(positionX, positionY, scale, rotation);
+        if (index == 0u) aurea_store_cmHA(index, vec4(float(q_step), 0.0, 0.0, 0.0));
+        else if (AUREA_SIM_RESET || index == q_slot) aurea_store_cmHA(index, q_v);
+        else aurea_store_cmHA(index, aurea_load_cmHA(index));
+    }
+    {
+        vec4 q_v = vec4(scaleX, scaleY, opacity, 0.0);
+        if (index == 0u) aurea_store_cmHB(index, vec4(float(q_step), 0.0, 0.0, 0.0));
+        else if (AUREA_SIM_RESET || index == q_slot) aurea_store_cmHB(index, q_v);
+        else aurea_store_cmHB(index, aurea_load_cmHB(index));
+    }
+}

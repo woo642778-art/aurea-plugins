@@ -1,0 +1,335 @@
+{
+  "aureaPlugin": 3.1,
+  "id": "community.pxfx.chromatic-aberration",
+  "version": "1.0.0",
+  "author": "aurea-plugins (independent implementation)",
+  "name": {
+    "en": "PX Quick Chromatic Aberration",
+    "pt-BR": "PX Quick Chromatic Aberration"
+  },
+  "description": {
+    "en": "Spectral chromatic aberration: up to 64 hue-weighted resamples along a path of scale, offset, rotation, lens distortion and skew, energy-normalised per channel (flat areas keep their colour), 360 degree hue arc, classic RGB mode, radial fall-off with protected centre, growing blur, dithering, four transparency modes and edge modes. Independent counterpart of the Plugin Everything tool \"Quick Chromatic Aberration 3\" for AUREA, written from scratch (own maths and presets; no Plugin Everything code, presets or assets). Not affiliated with or endorsed by Plugin Everything or aescripts.",
+    "pt-BR": "Spectral chromatic aberration: up to 64 hue-weighted resamples along a path of scale, offset, rotation, lens distortion and skew, energy-normalised per channel (flat areas keep their colour), 360 degree hue arc, classic RGB mode, radial fall-off with protected centre, growing blur, dithering, four transparency modes and edge modes. Equivalente independente da ferramenta \"Quick Chromatic Aberration 3\" da Plugin Everything para o AUREA, escrito do zero (matematica e presets proprios; nenhum codigo, preset ou recurso da Plugin Everything). Sem vinculo com a Plugin Everything ou a aescripts."
+  },
+  "category": "PX Distort",
+  "kind": "shader",
+  "params": [
+    {
+      "id": "amount",
+      "type": "float",
+      "label": "Amount",
+      "default": 100,
+      "min": 0,
+      "max": 500
+    },
+    {
+      "id": "mode",
+      "type": "enum",
+      "label": "Mode",
+      "options": [
+        "Spectral",
+        "Classic RGB"
+      ],
+      "default": 0
+    },
+    {
+      "id": "iterations",
+      "type": "int",
+      "label": "Iterations",
+      "default": 16,
+      "min": 3,
+      "max": 64,
+      "visible_if": {
+        "param": "mode",
+        "equals": 0
+      }
+    },
+    {
+      "id": "direction",
+      "type": "enum",
+      "label": "Direction",
+      "options": [
+        "Centered",
+        "Outward",
+        "Inward"
+      ],
+      "default": 0
+    },
+    {
+      "id": "center",
+      "type": "point",
+      "label": "Center",
+      "default": [
+        0.5,
+        0.5
+      ]
+    },
+    {
+      "id": "scaleAmt",
+      "type": "float",
+      "label": "Scale",
+      "default": 1.0,
+      "min": -20,
+      "max": 20
+    },
+    {
+      "id": "offX",
+      "type": "float",
+      "label": "Offset X",
+      "default": 0,
+      "min": -200,
+      "max": 200
+    },
+    {
+      "id": "offY",
+      "type": "float",
+      "label": "Offset Y",
+      "default": 0,
+      "min": -200,
+      "max": 200
+    },
+    {
+      "id": "rotAmt",
+      "type": "angle",
+      "label": "Rotation",
+      "default": 0,
+      "min": -45,
+      "max": 45
+    },
+    {
+      "id": "lensDistort",
+      "type": "float",
+      "label": "Lens Distortion",
+      "default": 0,
+      "min": -100,
+      "max": 100
+    },
+    {
+      "id": "skewAmt",
+      "type": "float",
+      "label": "Skew",
+      "default": 0,
+      "min": -50,
+      "max": 50
+    },
+    {
+      "id": "hueOffset",
+      "type": "float",
+      "label": "Hue Offset",
+      "default": 0,
+      "min": 0,
+      "max": 360,
+      "visible_if": {
+        "param": "mode",
+        "equals": 0
+      }
+    },
+    {
+      "id": "hueRange",
+      "type": "float",
+      "label": "Hue Range",
+      "default": 300,
+      "min": 0,
+      "max": 360,
+      "visible_if": {
+        "param": "mode",
+        "equals": 0
+      }
+    },
+    {
+      "id": "fringeSat",
+      "type": "float",
+      "label": "Fringe Saturation",
+      "default": 100,
+      "min": 0,
+      "max": 200,
+      "visible_if": {
+        "param": "mode",
+        "equals": 0
+      }
+    },
+    {
+      "id": "blurAmt",
+      "type": "float",
+      "label": "Blur",
+      "default": 0,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "dither",
+      "type": "float",
+      "label": "Sample Dither",
+      "default": 60,
+      "min": 0,
+      "max": 100,
+      "visible_if": {
+        "param": "mode",
+        "equals": 0
+      }
+    },
+    {
+      "id": "falloffOn",
+      "type": "bool",
+      "label": "Radial Falloff",
+      "default": true
+    },
+    {
+      "id": "protect",
+      "type": "float",
+      "label": "Protected Center",
+      "default": 15,
+      "min": 0,
+      "max": 95,
+      "visible_if": {
+        "param": "falloffOn",
+        "equals": true
+      }
+    },
+    {
+      "id": "falloffPow",
+      "type": "float",
+      "label": "Falloff Curve",
+      "default": 1.4,
+      "min": 0.2,
+      "max": 4,
+      "visible_if": {
+        "param": "falloffOn",
+        "equals": true
+      }
+    },
+    {
+      "id": "alphaMode",
+      "type": "enum",
+      "label": "Transparency",
+      "options": [
+        "Keep Source Alpha",
+        "Union of Channels",
+        "Average",
+        "Intersection"
+      ],
+      "default": 1
+    },
+    {
+      "id": "edgeMode",
+      "type": "enum",
+      "label": "Edges",
+      "options": [
+        "Transparent",
+        "Clamp",
+        "Repeat",
+        "Mirror"
+      ],
+      "default": 0
+    },
+    {
+      "id": "fringeOnly",
+      "type": "bool",
+      "label": "Fringes Only",
+      "default": false
+    },
+    {
+      "id": "mixAmt",
+      "type": "float",
+      "label": "Mix",
+      "default": 100,
+      "min": 0,
+      "max": 100
+    }
+  ],
+  "presets": [
+    {
+      "name": "Subtle Lens",
+      "set": {
+        "amount": 60,
+        "scaleAmt": 0.8,
+        "iterations": 12
+      },
+      "id": "subtle-lens"
+    },
+    {
+      "name": "Strong Spectral",
+      "set": {
+        "amount": 250,
+        "scaleAmt": 1.2,
+        "iterations": 32,
+        "blurAmt": 30
+      },
+      "id": "strong-spectral"
+    },
+    {
+      "name": "Classic RGB Split",
+      "set": {
+        "mode": 1,
+        "falloffOn": false,
+        "scaleAmt": 0,
+        "offX": 6
+      },
+      "id": "classic-rgb-split"
+    },
+    {
+      "name": "Rotational",
+      "set": {
+        "amount": 100,
+        "scaleAmt": 0,
+        "rotAmt": 1.5,
+        "iterations": 24
+      },
+      "id": "rotational"
+    },
+    {
+      "name": "Barrel Fringe",
+      "set": {
+        "amount": 100,
+        "scaleAmt": 0.2,
+        "lensDistort": 12,
+        "iterations": 24
+      },
+      "id": "barrel-fringe"
+    },
+    {
+      "name": "Cyan Magenta",
+      "set": {
+        "amount": 140,
+        "hueOffset": 250,
+        "hueRange": 140,
+        "iterations": 20
+      },
+      "id": "cyan-magenta"
+    },
+    {
+      "name": "Glitch Skew",
+      "set": {
+        "falloffOn": false,
+        "scaleAmt": 0,
+        "skewAmt": 6,
+        "offX": 10,
+        "iterations": 8,
+        "dither": 0
+      },
+      "id": "glitch-skew"
+    }
+  ],
+  "passes": [
+    {
+      "shader": "pass1.frag",
+      "target": "qcbla",
+      "scale": 0.5
+    },
+    {
+      "shader": "pass2.frag",
+      "target": "qcblb",
+      "scale": 0.5,
+      "inputs": {
+        "qcbla": "qcbla"
+      }
+    },
+    {
+      "shader": "pass3.frag",
+      "inputs": {
+        "qcblb": "qcblb"
+      }
+    }
+  ],
+  "margin": 64
+}
