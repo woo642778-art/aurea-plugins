@@ -89,7 +89,18 @@ function makeTestImage(){
   }
   return out;
 }
-const IMG = makeTestImage();
+let IMG = makeTestImage();
+const IMG_TEST = IMG;
+function makeTextImage(){  // text-only layer (transparent background) for extrusion / bevel effects
+  const cv = document.createElement('canvas'); cv.width=W; cv.height=H; const g = cv.getContext('2d');
+  g.clearRect(0,0,W,H);
+  const gr = g.createLinearGradient(0, 300, 0, 780); gr.addColorStop(0, '#ffd34d'); gr.addColorStop(1, '#ff5a1f');
+  g.fillStyle = gr; g.font = 'bold 420px sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle';
+  g.fillText('VX 3D', W/2, H/2 + 10);
+  const d = g.getImageData(0,0,W,H).data; const out = new Float32Array(W*H*4);
+  for (let i=0;i<W*H;i++){ const a = d[i*4+3]/255; for (let c=0;c<3;c++) out[i*4+c] = srgb2lin(d[i*4+c]/255)*a; out[i*4+3] = a; }
+  return out;
+}
 function compile(gl, type, src){
   const s = gl.createShader(type); gl.shaderSource(s, src); gl.compileShader(s);
   if(!gl.getShaderParameter(s, gl.COMPILE_STATUS)) {
@@ -163,6 +174,8 @@ function header(m, inputs, passIndex){
 }
 function loadImage(b64){ return new Promise((res, rej) => { const im = new Image(); im.onload = () => res(im); im.onerror = rej; im.src = 'data:image/png;base64,' + b64; }); }
 window.renderPlugin = async function(pl, TIME, overrides){
+  window.__PROF = (overrides && overrides.__prof) ? [] : null;
+  IMG = (overrides && overrides.__text) ? makeTextImage() : IMG_TEST;
   const t0 = performance.now();
   const m = pl.manifest;
   const margin = Math.min(m.margin||0, MARGIN_CAP);
@@ -254,11 +267,13 @@ window.renderPlugin = async function(pl, TIME, overrides){
     let body = pl.sources[ps.shader];
     body = body.replace(/\btexture\s*\(/g, 'cc_border_tex(');
     const fs = hd.src + body + '\nvoid main(){ o_color = aurea_main(v_uv); }\n';
+    const tc0 = performance.now();
     const prog = gl.createProgram();
     gl.attachShader(prog, compile(gl, gl.VERTEX_SHADER, VS));
     try { gl.attachShader(prog, compile(gl, gl.FRAGMENT_SHADER, fs)); } catch(e) { throw new Error(ps.shader + ': ' + e.message); }
     gl.linkProgram(prog);
     if(!gl.getProgramParameter(prog, gl.LINK_STATUS)) throw new Error(ps.shader + ' link: ' + gl.getProgramInfoLog(prog));
+    const tc1 = performance.now();
     gl.useProgram(prog);
     const loc = gl.getAttribLocation(prog,'p'); gl.enableVertexAttribArray(loc); gl.vertexAttribPointer(loc,2,gl.FLOAT,false,0,0);
     const u = n => gl.getUniformLocation(prog, n);
@@ -290,6 +305,7 @@ window.renderPlugin = async function(pl, TIME, overrides){
     const fb = gl.createFramebuffer(); gl.bindFramebuffer(gl.FRAMEBUFFER, fb);
     gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, t, 0);
     gl.viewport(0,0,pw,ph); gl.drawArrays(gl.TRIANGLE_STRIP,0,4);
+    if (window.__PROF) { gl.readPixels(0,0,1,1,gl.RGBA,gl.FLOAT,new Float32Array(4)); window.__PROF.push((ps.target||'final') + ' compile ' + Math.round(tc1-tc0) + ' draw ' + Math.round(performance.now()-tc1)); }
     gl.deleteFramebuffer(fb); gl.deleteProgram(prog);
     if (ps.target) { if (targets[ps.target]) gl.deleteTexture(targets[ps.target]); targets[ps.target] = t; } else outTex = t;
   }
@@ -327,7 +343,7 @@ void main(){ vec4 c = texture(s, vec2(v_uv.x, 1.0 - v_uv.y)); vec2 q = floor(v_u
   gl.drawArrays(gl.TRIANGLE_STRIP,0,4);
   const url = cv.toDataURL('image/png');
   const lose = gl.getExtension('WEBGL_lose_context'); if (lose) lose.loseContext();
-  return {url, margin, ms: Math.round(performance.now() - t0)};
+  return {url, margin, ms: Math.round(performance.now() - t0), prof: window.__PROF};
 };
 window.__ready = true;
 </script></body></html>"""
@@ -351,7 +367,7 @@ const fs = require('fs'); const path = require('path');
     try {
       const r = await page.evaluate(([pl, t, ov]) => window.renderPlugin(pl, t, ov), [pl, parseFloat(time), ov]);
       fs.writeFileSync(path.join(outdir, slug + '.png'), Buffer.from(r.url.split(',')[1], 'base64'));
-      console.log('OK', slug, r.ms + 'ms', 'margin', r.margin);
+      console.log('OK', slug, r.ms + 'ms', 'margin', r.margin); if (r.prof) console.log(r.prof.join('\n'));
     } catch (e) {
       console.log('ERROR', slug, String(e.message).slice(0, 3000));
     }
@@ -414,6 +430,8 @@ def main():
     ap.add_argument("--set", default="", help="param overrides: id=value,id=value (numbers or true/false)")
     ap.add_argument("--sheet", help="contact sheet path (jpg)")
     ap.add_argument("--tag", default="", help="suffix appended to output file names")
+    ap.add_argument("--prof", action="store_true", help="print compile and draw time per pass")
+    ap.add_argument("--text", action="store_true", help="use a text-only transparent source layer")
     ap.add_argument("--dest", action="store_true", help="connect layerImage params to a destination test image")
     ap.add_argument("--motion", help="dx,dy,frames: for history effects, render a sequence where the layer moves")
     ap.add_argument("--cam", help="rx,ry[,zoom]: orbit the scene camera (degrees) for shader3d effects")
@@ -447,6 +465,10 @@ def main():
                  else v if v.startswith("#") else float(v))
     if args.dest:
         ov["__dest"] = True
+    if args.text:
+        ov["__text"] = True
+    if args.prof:
+        ov["__prof"] = True
     if args.cam:
         ov["__cam"] = [float(v) for v in args.cam.split(",")]
     if args.layers:

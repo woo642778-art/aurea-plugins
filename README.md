@@ -8,5 +8,6 @@ AUREA effect plugins.
 - [`redgiant/`](redgiant/README.md): 72 GX effects for AUREA (independent counterparts of Red Giant tools: Magic Bullet, Trapcode incl. particles, VFX Suite, Universe styles and transitions), packages in `redgiant/dist/`.
 - [`revision/`](revision/README.md): 14 RX effects for AUREA (independent counterparts of RE:Vision Effects tools: optical-flow motion blur and retiming, de-noise, de-flicker, fill, lens, warp, paint), packages in `revision/dist/`.
 - [`silhouette/`](silhouette/README.md): 18 HX effects for AUREA (independent counterparts of Silhouette compositing nodes: keying, matte tools, colour correction, defocus, grain, glow), packages in `silhouette/dist/`.
+- [`videocopilot/`](videocopilot/README.md): 8 VX effects for AUREA (independent counterparts of Video Copilot tools: Element 3D style 3D objects, Pro Shaders style material library, Optical Flares, Saber, Heat Distortion, Twitch, Color Vibrance), packages in `videocopilot/dist/`.
 - `tools/pack_plugin.py`: AUREA plugin checker and packer (from the AUREA plugin guide 3.2).
-- `tools/ccfx/`: generator, compile checker and WebGL preview for all suites (`--suite cycore|continuum|sapphire|redgiant|revision|silhouette`).
+- `tools/ccfx/`: generator, compile checker and WebGL preview for all suites (`--suite cycore|continuum|sapphire|redgiant|revision|silhouette|videocopilot`).
