@@ -8,8 +8,8 @@
     "pt-BR": "GX Glitch"
   },
   "description": {
-    "en": "Animated digital corruption: random block displacement, slice tears, scanline jitter, RGB split, colour corruption, interlace lines and noise, with frequency, rate and seed. Independent counterpart of the Red Giant tool \"Red Giant Universe Glitch\" for AUREA, written from scratch. Not affiliated with or endorsed by Maxon or Red Giant.",
-    "pt-BR": "Animated digital corruption: random block displacement, slice tears, scanline jitter, RGB split, colour corruption, interlace lines and noise, with frequency, rate and seed. Equivalente independente da ferramenta \"Red Giant Universe Glitch\" da Red Giant para o AUREA, escrito do zero. Sem vinculo com a Maxon ou a Red Giant."
+    "en": "Digital corruption: two-scale block displacement, slice tears, wave, jitter, pixel stretch and RGB split, followed by a real 8x8 DCT codec with quality, macroblock scale and coefficient-domain block corruption, then mosaic blocks, colour corruption, scan bars, interlace and noise. Independent counterpart of the Red Giant tool \"Red Giant Universe Glitch\" for AUREA, written from scratch. Not affiliated with or endorsed by Maxon or Red Giant.",
+    "pt-BR": "Digital corruption: two-scale block displacement, slice tears, wave, jitter, pixel stretch and RGB split, followed by a real 8x8 DCT codec with quality, macroblock scale and coefficient-domain block corruption, then mosaic blocks, colour corruption, scan bars, interlace and noise. Equivalente independente da ferramenta \"Red Giant Universe Glitch\" da Red Giant para o AUREA, escrito do zero. Sem vinculo com a Maxon ou a Red Giant."
   },
   "category": "GX Stylize",
   "kind": "shader",
@@ -95,6 +95,14 @@
       "max": 2000
     },
     {
+      "id": "stretch",
+      "type": "float",
+      "label": "Pixel Stretch",
+      "default": 25,
+      "min": 0,
+      "max": 100
+    },
+    {
       "id": "sliceAmt",
       "type": "float",
       "label": "Slice Amount",
@@ -119,6 +127,22 @@
       "max": 4000
     },
     {
+      "id": "waveAmp",
+      "type": "float",
+      "label": "Wave Amplitude",
+      "default": 0,
+      "min": 0,
+      "max": 500
+    },
+    {
+      "id": "waveLen",
+      "type": "float",
+      "label": "Wave Length",
+      "default": 120,
+      "min": 2,
+      "max": 4000
+    },
+    {
       "id": "jitter",
       "type": "float",
       "label": "Scanline Jitter",
@@ -135,10 +159,66 @@
       "max": 200
     },
     {
+      "id": "splitAngle",
+      "type": "angle",
+      "label": "RGB Split Angle",
+      "default": 0,
+      "min": -360,
+      "max": 360
+    },
+    {
+      "id": "compression",
+      "type": "float",
+      "label": "Compression Artifacts",
+      "default": 45,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "compressBlock",
+      "type": "float",
+      "label": "Macroblock Scale",
+      "default": 2,
+      "min": 1,
+      "max": 32
+    },
+    {
+      "id": "corrupt",
+      "type": "float",
+      "label": "Block Corruption",
+      "default": 35,
+      "min": 0,
+      "max": 100
+    },
+    {
       "id": "colorCorrupt",
       "type": "float",
       "label": "Color Corruption",
       "default": 30,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "pixelate",
+      "type": "float",
+      "label": "Pixelate Blocks",
+      "default": 15,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "pixelSize",
+      "type": "float",
+      "label": "Pixelate Size",
+      "default": 24,
+      "min": 2,
+      "max": 400
+    },
+    {
+      "id": "scanBars",
+      "type": "float",
+      "label": "Scan Bars",
+      "default": 20,
       "min": 0,
       "max": 100
     },
@@ -157,6 +237,17 @@
       "default": 20,
       "min": 0,
       "max": 100
+    },
+    {
+      "id": "edgeMode",
+      "type": "enum",
+      "label": "Edges",
+      "options": [
+        "Transparent",
+        "Wrap",
+        "Clamp"
+      ],
+      "default": 1
     }
   ],
   "presets": [
@@ -166,7 +257,8 @@
       "set": {
         "amount": 30,
         "blockAmt": 15,
-        "colorCorrupt": 0
+        "colorCorrupt": 0,
+        "corrupt": 10
       }
     },
     {
@@ -176,7 +268,9 @@
         "amount": 100,
         "frequency": 90,
         "blockAmt": 70,
-        "colorCorrupt": 70
+        "colorCorrupt": 70,
+        "corrupt": 80,
+        "compression": 80
       }
     },
     {
@@ -186,7 +280,29 @@
         "sliceAmt": 70,
         "jitter": 30,
         "blockAmt": 5,
-        "interlace": 60
+        "interlace": 60,
+        "compression": 0
+      }
+    },
+    {
+      "id": "codec",
+      "name": "Codec Breakdown",
+      "set": {
+        "compression": 95,
+        "compressBlock": 4,
+        "corrupt": 60,
+        "blockAmt": 25,
+        "rgbSplit": 2
+      }
+    },
+    {
+      "id": "stretch",
+      "name": "Pixel Drag",
+      "set": {
+        "stretch": 90,
+        "blockAmt": 50,
+        "blockH": 18,
+        "blockW": 400
       }
     },
     {
@@ -199,13 +315,58 @@
         "rgbSplit": 30,
         "colorCorrupt": 0,
         "interlace": 0,
-        "noise": 0
+        "noise": 0,
+        "compression": 0
       }
     }
   ],
   "passes": [
     {
-      "shader": "main.frag"
+      "shader": "pass1.frag",
+      "target": "gd"
+    },
+    {
+      "shader": "pass2.frag",
+      "target": "gjy",
+      "inputs": {
+        "gd": "gd"
+      }
+    },
+    {
+      "shader": "pass3.frag",
+      "target": "gjd1",
+      "inputs": {
+        "gjy": "gjy"
+      }
+    },
+    {
+      "shader": "pass4.frag",
+      "target": "gjd2",
+      "inputs": {
+        "gjd1": "gjd1"
+      }
+    },
+    {
+      "shader": "pass5.frag",
+      "target": "gji1",
+      "inputs": {
+        "gjd2": "gjd2"
+      }
+    },
+    {
+      "shader": "pass6.frag",
+      "target": "gji2",
+      "inputs": {
+        "gji1": "gji1",
+        "gjy": "gjy"
+      }
+    },
+    {
+      "shader": "pass7.frag",
+      "inputs": {
+        "gd": "gd",
+        "gji2": "gji2"
+      }
     }
   ]
 }

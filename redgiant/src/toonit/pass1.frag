@@ -758,21 +758,33 @@ vec4 gx_finish(vec4 q_src, vec3 q_rgb, float q_strength, float q_m) {
 }
 
 // ---- effect ----
-vec3 cb_v(vec4 q_c) { return sqrt(clamp(aurea_unpremultiply(q_c).rgb, 0.0, 2.0)); }
 vec4 aurea_main(vec2 uv) {
-    vec4 q_c0 = texture(aurea_source, uv);
-    vec3 q_v0 = cb_v(q_c0);
-    vec2 q_st = aurea_px_to_uv(vec2(max(smoothAmt * aurea.layer.x / 1920.0 + 0.5, 0.25) * 0.25));
-    float q_tl = max(detail * 0.01 + 0.02, 0.005);
-    float q_ir = 0.5 / (q_tl * q_tl);
-    vec4 q_acc = q_c0; float q_ws = 1.0;
+    vec2 q_st = aurea_px_to_uv(vec2(max(smoothAmt * aurea.layer.x / 1920.0 + 0.5, 0.5) / 4.0));
+    vec3 q_m[8]; vec3 q_s2[8]; float q_w[8]; float q_a[8];
+    for (int q_k = 0; q_k < 8; ++q_k) { q_m[q_k] = vec3(0.0); q_s2[q_k] = vec3(0.0); q_w[q_k] = 0.0; q_a[q_k] = 0.0; }
     for (int q_y = -4; q_y <= 4; ++q_y) for (int q_x = -4; q_x <= 4; ++q_x) {
-        float q_d2 = float(q_x * q_x + q_y * q_y) / 16.0;
-        if (q_d2 > 1.05 || (q_x == 0 && q_y == 0)) continue;
-        vec4 q_c = texture(aurea_source, uv + vec2(float(q_x), float(q_y)) * q_st);
-        vec3 q_dv = cb_v(q_c) - q_v0;
-        float q_w = exp(-q_d2 * 2.0 - dot(q_dv, q_dv) * q_ir);
-        q_acc += q_c * q_w; q_ws += q_w;
+        vec2 q_v = vec2(float(q_x), float(q_y));
+        float q_r2 = dot(q_v, q_v) / 16.0;
+        if (q_r2 > 1.05) continue;
+        vec4 q_c = texture(aurea_source, uv + q_v * q_st);
+        vec3 q_u = q_tosrgb(min(aurea_unpremultiply(q_c).rgb, vec3(1.0)));
+        float q_g = exp(-q_r2 * 2.0);
+        float q_an = atan(q_v.y, q_v.x);
+        for (int q_k = 0; q_k < 8; ++q_k) {
+            float q_d = abs(mod(q_an - float(q_k) * 0.7853982 + 3.14159265, 6.2831853) - 3.14159265);
+            float q_sw = (q_x == 0 && q_y == 0) ? 0.125 : smoothstep(0.95, 0.35, q_d);
+            float q_ww = q_g * q_sw;
+            q_m[q_k] += q_u * q_ww; q_s2[q_k] += q_u * q_u * q_ww; q_w[q_k] += q_ww; q_a[q_k] += q_c.a * q_ww;
+        }
     }
-    return q_acc / q_ws;
+    vec3 q_acc = vec3(0.0); float q_ws = 0.0; float q_al = 0.0;
+    for (int q_k = 0; q_k < 8; ++q_k) {
+        vec3 q_mu = q_m[q_k] / max(q_w[q_k], 1e-5);
+        vec3 q_var = abs(q_s2[q_k] / max(q_w[q_k], 1e-5) - q_mu * q_mu);
+        float q_sg = q_var.r + q_var.g + q_var.b;
+        float q_ww = 1.0 / (1.0 + pow(q_sg * 255.0 * 40.0 / max(detail, 1.0), 4.0) * 1e-3);
+        q_acc += q_mu * q_ww; q_ws += q_ww; q_al += q_a[q_k] / max(q_w[q_k], 1e-5) * q_ww;
+    }
+    float q_alpha = q_al / q_ws;
+    return vec4(q_tolin(q_acc / q_ws) * q_alpha, q_alpha);
 }

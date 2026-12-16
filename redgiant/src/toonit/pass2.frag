@@ -758,21 +758,7 @@ vec4 gx_finish(vec4 q_src, vec3 q_rgb, float q_strength, float q_m) {
 }
 
 // ---- effect ----
-vec3 cb_v(vec4 q_c) { return sqrt(clamp(aurea_unpremultiply(q_c).rgb, 0.0, 2.0)); }
 vec4 aurea_main(vec2 uv) {
-    vec4 q_c0 = texture(tb1, uv);
-    vec3 q_v0 = cb_v(q_c0);
-    vec2 q_st = aurea_px_to_uv(vec2(max(smoothAmt * 1.6 * aurea.layer.x / 1920.0 + 0.5, 0.25) * 0.25));
-    float q_tl = max(detail * 0.01 + 0.02, 0.005);
-    float q_ir = 0.5 / (q_tl * q_tl);
-    vec4 q_acc = q_c0; float q_ws = 1.0;
-    for (int q_y = -4; q_y <= 4; ++q_y) for (int q_x = -4; q_x <= 4; ++q_x) {
-        float q_d2 = float(q_x * q_x + q_y * q_y) / 16.0;
-        if (q_d2 > 1.05 || (q_x == 0 && q_y == 0)) continue;
-        vec4 q_c = texture(tb1, uv + vec2(float(q_x), float(q_y)) * q_st);
-        vec3 q_dv = cb_v(q_c) - q_v0;
-        float q_w = exp(-q_d2 * 2.0 - dot(q_dv, q_dv) * q_ir);
-        q_acc += q_c * q_w; q_ws += q_w;
-    }
-    return q_acc / q_ws;
+    if (!(true)) return vec4(0.0);
+    return q_gauss1(tk, uv, vec2(q_texel(tk).x, 0.0), max(max(lineWidth * aurea.layer.x / 1920.0 + 0.8, 0.3) * 0.6, 0.0) * aurea.layer.z * exp(0.0));
 }

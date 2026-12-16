@@ -758,12 +758,21 @@ vec4 gx_finish(vec4 q_src, vec3 q_rgb, float q_strength, float q_m) {
 }
 
 // ---- effect ----
+vec2 q_rot2(vec2 q_v, float q_an) { float q_cs = cos(q_an); float q_sn = sin(q_an);
+    vec2 q_asp = vec2(aurea.layer.x / max(aurea.layer.y, 1.0), 1.0);
+    vec2 q_w = q_v * q_asp; return vec2(q_cs * q_w.x - q_sn * q_w.y, q_sn * q_w.x + q_cs * q_w.y) / q_asp; }
 vec4 aurea_main(vec2 uv) {
-    vec4 q_s = texture(aurea_source, uv);
-    vec4 q_z = q_up(pzr2, uv) * brightness * 0.01;
-    q_z.rgb *= tint.rgb;
-    int q_m = int(compMode + 0.5);
-    if (q_m == 2) return q_z;
-    if (q_m == 1) return vec4(q_s.rgb + q_z.rgb, max(q_s.a, q_z.a));
-    return mix(q_s, q_z, mixAmt * 0.01);
+    if (!(chromaZoom > 0.0)) return texture(pze, uv);
+    vec2 q_c = aurea_layer_uv(center);
+    vec2 q_lp = aurea_layer_uv(uv);
+    float q_a = (-log(max(1.0 - clamp(clamp(zoomLen * 0.01 * (1.0 + chromaZoom * 0.01), 0.0, 0.985), 0.0, 0.995), 0.005))) * 1.00000000;
+    float q_j = q_jit0();
+    float q_dc = (decay) * 1.0;
+    vec4 q_acc = vec4(0.0); float q_ws = 0.0;
+    for (int q_i = 0; q_i < 16; ++q_i) {
+        float q_t = (float(q_i) + q_j) / 16.0;
+        float q_w = exp(-q_dc * q_t);
+        q_acc += texture(pze, aurea_uv_from_layer(q_c + (q_lp - q_c) * exp(-q_a * q_t))) * q_w; q_ws += q_w;
+    }
+    return q_acc / q_ws;
 }

@@ -759,32 +759,7 @@ vec4 gx_finish(vec4 q_src, vec3 q_rgb, float q_strength, float q_m) {
 
 // ---- effect ----
 vec4 aurea_main(vec2 uv) {
-    float q_k = aurea.layer.x / 1920.0;
-    float q_t = aurea.time.x; float q_f = floor(q_t * 18.0);
-    vec2 q_j = (q_hash3(vec3(q_f, 3.0, seed)).xy - 0.5) * jitter * q_k;
-    vec2 q_u = uv + aurea_px_to_uv(q_j);
-    vec4 q_c = q_up(rbv, q_u);
-    vec2 q_cs = aurea_px_to_uv(vec2(colorBleed * q_k, colorBleed * q_k * 0.4));
-    q_c.r = q_up(rbv, q_u + q_cs).r; q_c.b = q_up(rbv, q_u - q_cs).b;
-    vec3 q_e = q_tosrgb(clamp(q_c.rgb, 0.0, 1.0));
-    q_e = mix(vec3(dot(q_e, vec3(0.3, 0.59, 0.11))), q_e, saturation * 0.01);
-    q_e = mix(q_e, q_e * vec3(1.08, 0.97, 0.82) + vec3(0.04, 0.02, 0.0), warmth * 0.01);
-    q_e = (q_e - 0.5) * (1.0 + contrast * 0.01) + 0.5;
-    float q_fl = 1.0 + (q_hash3(vec3(q_f, 7.0, seed)).x - 0.5) * flicker * 0.01;
-    q_e *= q_fl;
-    vec2 q_gu = gx_px(uv) / max(q_k, 1e-3) / 1024.0 * (100.0 / max(grainSize, 1.0)) + q_hash3(vec3(q_f, 1.0, 1.0)).xy;
-    float q_g = texture(grainTex, q_gu).r - 0.5;
-    q_e += q_g * grain * 0.004 * (1.0 - abs(q_e - 0.5) * 1.2);
-    // gate: rounded frame with soft dark edges
-    vec2 q_l = aurea_layer_uv(uv) - 0.5; vec2 q_a = vec2(1.0, aurea.layer.y / aurea.layer.x);
-    vec2 q_q = abs(q_l) * 2.0 - (1.0 - gateSize * 0.01 * vec2(0.6, 0.8));
-    float q_r = gateRound * 0.01 * 0.3;
-    float q_d = length(max(q_q + q_r, 0.0)) - q_r;
-    float q_gate = 1.0 - smoothstep(-gateSoft * 0.002 - 0.001, gateSoft * 0.002 + 0.001, q_d);
-    q_e *= mix(1.0, q_gate, gateOn > 0.5 ? 1.0 : 0.0);
-    q_e *= 1.0 - vignette * 0.01 * dot(q_l * q_a, q_l * q_a) * 2.5;
-    // dust and hair
-    vec3 q_h = q_hash3(vec3(floor(gx_px(uv) / (6.0 * q_k)), q_f));
-    q_e = mix(q_e, vec3(0.05), step(1.0 - dust * 0.00004, q_h.x));
-    return vec4(q_tolin(max(q_e, 0.0)), texture(aurea_source, uv).a);
+    vec4 q_s = texture(aurea_source, uv);
+    float q_k = smoothstep(halThresh * 0.01, halThresh * 0.01 + 0.25, gx_l(aurea_unpremultiply(q_s).rgb));
+    return q_s * q_k;
 }

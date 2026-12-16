@@ -8,8 +8,8 @@
     "pt-BR": "GX Pixel Sort"
   },
   "description": {
-    "en": "Sorts spans of pixels that fall between two thresholds along any direction by brightness, hue or saturation (16 ranked samples per span), with span length limit, inversion and reverse order. Independent counterpart of the Red Giant tool \"Red Giant Universe Pixel Sort\" for AUREA, written from scratch. Not affiliated with or endorsed by Maxon or Red Giant.",
-    "pt-BR": "Sorts spans of pixels that fall between two thresholds along any direction by brightness, hue or saturation (16 ranked samples per span), with span length limit, inversion and reverse order. Equivalente independente da ferramenta \"Red Giant Universe Pixel Sort\" da Red Giant para o AUREA, escrito do zero. Sem vinculo com a Maxon ou a Red Giant."
+    "en": "Sorts spans of pixels between two thresholds along any direction by brightness, hue, saturation or a channel. Span ends are found per pixel (32-step march plus bisection), 32 samples are ranked and the output interpolates between order statistics for smooth sorted gradients; random span breaks, mask layer, reverse order and mix. Independent counterpart of the Red Giant tool \"Red Giant Universe Pixel Sort\" for AUREA, written from scratch. Not affiliated with or endorsed by Maxon or Red Giant.",
+    "pt-BR": "Sorts spans of pixels between two thresholds along any direction by brightness, hue, saturation or a channel. Span ends are found per pixel (32-step march plus bisection), 32 samples are ranked and the output interpolates between order statistics for smooth sorted gradients; random span breaks, mask layer, reverse order and mix. Equivalente independente da ferramenta \"Red Giant Universe Pixel Sort\" da Red Giant para o AUREA, escrito do zero. Sem vinculo com a Maxon ou a Red Giant."
   },
   "category": "GX Stylize",
   "kind": "shader",
@@ -29,7 +29,10 @@
       "options": [
         "Brightness",
         "Hue",
-        "Saturation"
+        "Saturation",
+        "Red",
+        "Green",
+        "Blue"
       ],
       "default": 0
     },
@@ -64,10 +67,37 @@
       "max": 3000
     },
     {
+      "id": "breakLen",
+      "type": "float",
+      "label": "Random Span Breaks",
+      "default": 0,
+      "min": 0,
+      "max": 2000
+    },
+    {
+      "id": "seed",
+      "type": "float",
+      "label": "Random Seed",
+      "default": 1,
+      "min": 0,
+      "max": 1000
+    },
+    {
       "id": "reverse",
       "type": "bool",
       "label": "Reverse Order",
       "default": false
+    },
+    {
+      "id": "smoothSort",
+      "type": "bool",
+      "label": "Smooth Gradient",
+      "default": true
+    },
+    {
+      "id": "maskLayer",
+      "type": "layerImage",
+      "label": "Sort Mask Layer"
     },
     {
       "id": "mixAmt",
@@ -104,11 +134,44 @@
         "highThr": 40,
         "angle": 270
       }
+    },
+    {
+      "id": "shards",
+      "name": "Broken Shards",
+      "set": {
+        "breakLen": 120,
+        "lowThr": 15,
+        "maxLength": 800
+      }
+    },
+    {
+      "id": "hue",
+      "name": "Hue Bands",
+      "set": {
+        "sortBy": 1,
+        "lowThr": 0,
+        "angle": 0
+      }
     }
   ],
   "passes": [
     {
-      "shader": "main.frag"
+      "shader": "pass1.frag",
+      "target": "pm"
+    },
+    {
+      "shader": "pass2.frag",
+      "target": "ps",
+      "inputs": {
+        "pm": "pm"
+      }
+    },
+    {
+      "shader": "pass3.frag",
+      "inputs": {
+        "pm": "pm",
+        "ps": "ps"
+      }
     }
   ]
 }

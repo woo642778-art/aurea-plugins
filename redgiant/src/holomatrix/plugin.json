@@ -8,8 +8,8 @@
     "pt-BR": "GX Holomatrix"
   },
   "description": {
-    "en": "Hologram look: tinted luminance with moving scanlines, alpha-edge glow, chromatic split, glitch slices, flicker and an optional grid. Independent counterpart of the Red Giant tool \"Red Giant Universe Holomatrix\" for AUREA, written from scratch. Not affiliated with or endorsed by Maxon or Red Giant.",
-    "pt-BR": "Hologram look: tinted luminance with moving scanlines, alpha-edge glow, chromatic split, glitch slices, flicker and an optional grid. Equivalente independente da ferramenta \"Red Giant Universe Holomatrix\" da Red Giant para o AUREA, escrito do zero. Sem vinculo com a Maxon ou a Red Giant."
+    "en": "Hologram: luminance mapped to a two-colour ramp, moving scanlines, travelling interference band, ripple and glitch slices, Sobel alpha-edge glow, chromatic split, noise, flicker, grid and a nine-level glow, optionally over the original. Independent counterpart of the Red Giant tool \"Red Giant Universe Holomatrix\" for AUREA, written from scratch. Not affiliated with or endorsed by Maxon or Red Giant.",
+    "pt-BR": "Hologram: luminance mapped to a two-colour ramp, moving scanlines, travelling interference band, ripple and glitch slices, Sobel alpha-edge glow, chromatic split, noise, flicker, grid and a nine-level glow, optionally over the original. Equivalente independente da ferramenta \"Red Giant Universe Holomatrix\" da Red Giant para o AUREA, escrito do zero. Sem vinculo com a Maxon ou a Red Giant."
   },
   "category": "GX Stylize",
   "kind": "shader",
@@ -19,6 +19,20 @@
       "type": "color",
       "label": "Hologram Color",
       "default": "#4CC8FF"
+    },
+    {
+      "id": "colorDark",
+      "type": "color",
+      "label": "Shadow Color",
+      "default": "#0A2A6E"
+    },
+    {
+      "id": "brightness",
+      "type": "float",
+      "label": "Brightness",
+      "default": 120,
+      "min": 0,
+      "max": 400
     },
     {
       "id": "keepColor",
@@ -33,6 +47,14 @@
       "type": "float",
       "label": "Opacity",
       "default": 85,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "origOpacity",
+      "type": "float",
+      "label": "Show Original",
+      "default": 0,
       "min": 0,
       "max": 100
     },
@@ -57,6 +79,46 @@
       "type": "float",
       "label": "Line Speed",
       "default": 2,
+      "min": -50,
+      "max": 50
+    },
+    {
+      "id": "band",
+      "type": "float",
+      "label": "Interference Band",
+      "default": 60,
+      "min": 0,
+      "max": 300
+    },
+    {
+      "id": "bandSpeed",
+      "type": "float",
+      "label": "Band Speed",
+      "default": 2,
+      "min": -50,
+      "max": 50
+    },
+    {
+      "id": "ripple",
+      "type": "float",
+      "label": "Ripple",
+      "default": 2,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "rippleLen",
+      "type": "float",
+      "label": "Ripple Length",
+      "default": 180,
+      "min": 4,
+      "max": 4000
+    },
+    {
+      "id": "rippleSpeed",
+      "type": "float",
+      "label": "Ripple Speed",
+      "default": 4,
       "min": -50,
       "max": 50
     },
@@ -133,6 +195,30 @@
       "max": 100
     },
     {
+      "id": "noise",
+      "type": "float",
+      "label": "Noise",
+      "default": 15,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "glowAmt",
+      "type": "float",
+      "label": "Glow",
+      "default": 60,
+      "min": 0,
+      "max": 500
+    },
+    {
+      "id": "glowSize",
+      "type": "float",
+      "label": "Glow Size",
+      "default": 40,
+      "min": 1,
+      "max": 600
+    },
+    {
       "id": "gridAmt",
       "type": "float",
       "label": "Grid",
@@ -160,6 +246,7 @@
       "name": "Green Terminal",
       "set": {
         "holoColor": "#40FF90",
+        "colorDark": "#003818",
         "gridAmt": 20
       }
     },
@@ -168,14 +255,193 @@
       "name": "Warning Red",
       "set": {
         "holoColor": "#FF4040",
+        "colorDark": "#300000",
         "glitch": 40,
         "flicker": 60
+      }
+    },
+    {
+      "id": "ghost",
+      "name": "Ghost Projection",
+      "set": {
+        "opacity": 55,
+        "glowAmt": 150,
+        "band": 120,
+        "origOpacity": 0
+      }
+    },
+    {
+      "id": "over",
+      "name": "Hologram Over Original",
+      "set": {
+        "origOpacity": 60,
+        "opacity": 60
       }
     }
   ],
   "passes": [
     {
-      "shader": "main.frag"
+      "shader": "pass1.frag",
+      "target": "hb"
+    },
+    {
+      "shader": "pass2.frag",
+      "target": "hge",
+      "scale": 0.5,
+      "inputs": {
+        "hb": "hb"
+      }
+    },
+    {
+      "shader": "pass3.frag",
+      "target": "hgh1",
+      "scale": 0.5,
+      "inputs": {
+        "hge": "hge"
+      }
+    },
+    {
+      "shader": "pass4.frag",
+      "target": "hgv1",
+      "scale": 0.5,
+      "inputs": {
+        "hgh1": "hgh1"
+      }
+    },
+    {
+      "shader": "pass5.frag",
+      "target": "hgh2",
+      "scale": 0.25,
+      "inputs": {
+        "hgv1": "hgv1"
+      }
+    },
+    {
+      "shader": "pass6.frag",
+      "target": "hgv2",
+      "scale": 0.25,
+      "inputs": {
+        "hgh2": "hgh2"
+      }
+    },
+    {
+      "shader": "pass7.frag",
+      "target": "hgh3",
+      "scale": 0.125,
+      "inputs": {
+        "hgv2": "hgv2"
+      }
+    },
+    {
+      "shader": "pass8.frag",
+      "target": "hgv3",
+      "scale": 0.125,
+      "inputs": {
+        "hgh3": "hgh3"
+      }
+    },
+    {
+      "shader": "pass9.frag",
+      "target": "hgh4",
+      "scale": 0.125,
+      "inputs": {
+        "hgv3": "hgv3"
+      }
+    },
+    {
+      "shader": "pass10.frag",
+      "target": "hgv4",
+      "scale": 0.125,
+      "inputs": {
+        "hgh4": "hgh4"
+      }
+    },
+    {
+      "shader": "pass11.frag",
+      "target": "hgh5",
+      "scale": 0.125,
+      "inputs": {
+        "hgv4": "hgv4"
+      }
+    },
+    {
+      "shader": "pass12.frag",
+      "target": "hgv5",
+      "scale": 0.125,
+      "inputs": {
+        "hgh5": "hgh5"
+      }
+    },
+    {
+      "shader": "pass13.frag",
+      "target": "hgh6",
+      "scale": 0.125,
+      "inputs": {
+        "hgv5": "hgv5"
+      }
+    },
+    {
+      "shader": "pass14.frag",
+      "target": "hgv6",
+      "scale": 0.125,
+      "inputs": {
+        "hgh6": "hgh6"
+      }
+    },
+    {
+      "shader": "pass15.frag",
+      "target": "hgh7",
+      "scale": 0.125,
+      "inputs": {
+        "hgv6": "hgv6"
+      }
+    },
+    {
+      "shader": "pass16.frag",
+      "target": "hgv7",
+      "scale": 0.125,
+      "inputs": {
+        "hgh7": "hgh7"
+      }
+    },
+    {
+      "shader": "pass17.frag",
+      "target": "hgh8",
+      "scale": 0.125,
+      "inputs": {
+        "hgv7": "hgv7"
+      }
+    },
+    {
+      "shader": "pass18.frag",
+      "target": "hgv8",
+      "scale": 0.125,
+      "inputs": {
+        "hgh8": "hgh8"
+      }
+    },
+    {
+      "shader": "pass19.frag",
+      "target": "hgc",
+      "scale": 0.5,
+      "inputs": {
+        "hge": "hge",
+        "hgv1": "hgv1",
+        "hgv2": "hgv2",
+        "hgv3": "hgv3",
+        "hgv4": "hgv4",
+        "hgv5": "hgv5",
+        "hgv6": "hgv6",
+        "hgv7": "hgv7",
+        "hgv8": "hgv8"
+      }
+    },
+    {
+      "shader": "pass20.frag",
+      "inputs": {
+        "hb": "hb",
+        "hgc": "hgc"
+      }
     }
   ]
 }

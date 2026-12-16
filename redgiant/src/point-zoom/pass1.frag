@@ -760,6 +760,6 @@ vec4 gx_finish(vec4 q_src, vec3 q_rgb, float q_strength, float q_m) {
 // ---- effect ----
 vec4 aurea_main(vec2 uv) {
     vec4 q_s = texture(aurea_source, uv);
-    float q_l = gx_l(q_s.rgb); float q_t = threshold * 0.01;
-    return q_s * smoothstep(q_t - 0.05, q_t + 0.05, q_l + (q_t <= 0.0 ? 1.0 : 0.0));
+    float q_t = threshold * 0.01;
+    return q_s * (q_t <= 0.0 ? 1.0 : smoothstep(q_t - 0.05, q_t + 0.05, gx_l(q_s.rgb)));
 }

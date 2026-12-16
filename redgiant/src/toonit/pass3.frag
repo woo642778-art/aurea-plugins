@@ -759,27 +759,6 @@ vec4 gx_finish(vec4 q_src, vec3 q_rgb, float q_strength, float q_m) {
 
 // ---- effect ----
 vec4 aurea_main(vec2 uv) {
-    vec4 q_s = texture(aurea_source, uv);
-    vec4 q_b = texture(tb2, uv);
-    vec3 q_c = q_tosrgb(clamp(aurea_unpremultiply(q_b).rgb, 0.0, 1.0));
-    float q_lv = max(levels, 2.0);
-    vec3 q_h = cc_rgb2hsv(q_c);
-    float q_v = floor(q_h.z * q_lv + 0.5) / q_lv;
-    q_v = mix(q_h.z, q_v, posterize * 0.01);
-    q_h.y = clamp(q_h.y * saturation * 0.01, 0.0, 1.0);
-    vec3 q_t = cc_hsv2rgb(vec3(q_h.x, q_h.y, q_v));
-    // ink lines: Sobel on the smoothed luminance
-    vec2 q_e = aurea_px_to_uv(vec2(lineWidth * aurea.layer.x / 1920.0 + 0.5));
-    float q_l[9];
-    for (int q_i = 0; q_i < 9; ++q_i) {
-        vec2 q_o = vec2(float(q_i - (q_i / 3) * 3) - 1.0, float(q_i / 3) - 1.0) * q_e;
-        q_l[q_i] = gx_l(q_tosrgb(clamp(texture(tb2, uv + q_o).rgb, 0.0, 1.0)));
-    }
-    float q_gx = q_l[2] + 2.0 * q_l[5] + q_l[8] - q_l[0] - 2.0 * q_l[3] - q_l[6];
-    float q_gy = q_l[6] + 2.0 * q_l[7] + q_l[8] - q_l[0] - 2.0 * q_l[1] - q_l[2];
-    float q_g = length(vec2(q_gx, q_gy));
-    float q_ink = smoothstep(lineThreshold * 0.01, lineThreshold * 0.01 + 0.08 + lineSoft * 0.002, q_g) * lineAmount * 0.01;
-    q_t = mix(q_t, lineColor.rgb, q_ink);
-    vec3 q_o = mix(q_tosrgb(clamp(aurea_unpremultiply(q_s).rgb, 0.0, 1.0)), q_t, mixAmt * 0.01);
-    return vec4(q_tolin(q_o) * q_s.a, q_s.a);
+    if (!(true)) return vec4(0.0);
+    return q_gauss1(eah, uv, vec2(0.0, q_texel(eah).y), max(max(lineWidth * aurea.layer.x / 1920.0 + 0.8, 0.3) * 0.6, 0.0) * aurea.layer.z * exp(-(0.0)));
 }

@@ -758,7 +758,6 @@ vec4 gx_finish(vec4 q_src, vec3 q_rgb, float q_strength, float q_m) {
 }
 
 // ---- effect ----
-vec3 cg_hue(float q_h) { return clamp(abs(fract(q_h + vec3(0.0, 0.6667, 0.3333)) * 6.0 - 3.0) - 1.0, 0.0, 1.0); }
 vec4 aurea_main(vec2 uv) {
     vec4 q_s = texture(aurea_source, uv);
     vec3 q_g = q_up(cgc, uv).rgb * intensity * 0.01;

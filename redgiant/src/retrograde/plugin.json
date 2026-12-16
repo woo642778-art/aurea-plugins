@@ -8,8 +8,8 @@
     "pt-BR": "GX Retrograde"
   },
   "description": {
-    "en": "Old small-gauge film: softness, colour bleed, gate jitter, faded warm colour, flicker, grain, rounded film gate, vignette and dust. Independent counterpart of the Red Giant tool \"Red Giant Universe Retrograde\" for AUREA, written from scratch. Not affiliated with or endorsed by Maxon or Red Giant.",
-    "pt-BR": "Old small-gauge film: softness, colour bleed, gate jitter, faded warm colour, flicker, grain, rounded film gate, vignette and dust. Equivalente independente da ferramenta \"Red Giant Universe Retrograde\" da Red Giant para o AUREA, escrito do zero. Sem vinculo com a Maxon ou a Red Giant."
+    "en": "Old small-gauge film: softness, colour bleed, halation from a nine-level glow, gate weave, frame jitter and frame slip, faded print curve, flicker, two-octave grain, shaped dust, hairs, scratches, rounded gate and vignette. Independent counterpart of the Red Giant tool \"Red Giant Universe Retrograde\" for AUREA, written from scratch. Not affiliated with or endorsed by Maxon or Red Giant.",
+    "pt-BR": "Old small-gauge film: softness, colour bleed, halation from a nine-level glow, gate weave, frame jitter and frame slip, faded print curve, flicker, two-octave grain, shaped dust, hairs, scratches, rounded gate and vignette. Equivalente independente da ferramenta \"Red Giant Universe Retrograde\" da Red Giant para o AUREA, escrito do zero. Sem vinculo com a Maxon ou a Red Giant."
   },
   "category": "GX Stylize",
   "kind": "shader",
@@ -17,7 +17,7 @@
     {
       "id": "blur",
       "type": "float",
-      "label": "Blur",
+      "label": "Softness",
       "default": 1.2,
       "min": 0,
       "max": 30
@@ -31,11 +31,65 @@
       "max": 40
     },
     {
+      "id": "halation",
+      "type": "float",
+      "label": "Halation",
+      "default": 40,
+      "min": 0,
+      "max": 300
+    },
+    {
+      "id": "halThresh",
+      "type": "float",
+      "label": "Halation Threshold",
+      "default": 60,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "halSize",
+      "type": "float",
+      "label": "Halation Size",
+      "default": 25,
+      "min": 1,
+      "max": 400
+    },
+    {
+      "id": "halColor",
+      "type": "color",
+      "label": "Halation Color",
+      "default": "#FF5A28"
+    },
+    {
+      "id": "weave",
+      "type": "float",
+      "label": "Gate Weave",
+      "default": 2,
+      "min": 0,
+      "max": 60
+    },
+    {
       "id": "jitter",
       "type": "float",
-      "label": "Gate Jitter",
-      "default": 3,
+      "label": "Frame Jitter",
+      "default": 2,
       "min": 0,
+      "max": 60
+    },
+    {
+      "id": "frameSlip",
+      "type": "float",
+      "label": "Frame Slip",
+      "default": 0,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "fps",
+      "type": "float",
+      "label": "Film Frame Rate",
+      "default": 18,
+      "min": 1,
       "max": 60
     },
     {
@@ -63,6 +117,14 @@
       "max": 100
     },
     {
+      "id": "fadeBlack",
+      "type": "float",
+      "label": "Faded Blacks",
+      "default": 30,
+      "min": 0,
+      "max": 100
+    },
+    {
       "id": "flicker",
       "type": "float",
       "label": "Flicker",
@@ -85,6 +147,22 @@
       "default": 100,
       "min": 20,
       "max": 400
+    },
+    {
+      "id": "dust",
+      "type": "float",
+      "label": "Dust",
+      "default": 25,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "scratches",
+      "type": "float",
+      "label": "Scratches",
+      "default": 30,
+      "min": 0,
+      "max": 100
     },
     {
       "id": "gateOn",
@@ -125,14 +203,6 @@
       "max": 100
     },
     {
-      "id": "dust",
-      "type": "float",
-      "label": "Dust",
-      "default": 20,
-      "min": 0,
-      "max": 100
-    },
-    {
       "id": "seed",
       "type": "float",
       "label": "Random Seed",
@@ -148,8 +218,10 @@
       "set": {
         "blur": 2.5,
         "jitter": 6,
+        "weave": 6,
         "grain": 70,
-        "gateSize": 10
+        "gateSize": 10,
+        "frameSlip": 5
       }
     },
     {
@@ -159,7 +231,8 @@
         "blur": 1,
         "jitter": 2,
         "grain": 45,
-        "gateOn": false
+        "gateOn": false,
+        "fps": 24
       }
     },
     {
@@ -168,7 +241,29 @@
       "set": {
         "saturation": 45,
         "warmth": 80,
-        "contrast": -10
+        "contrast": -10,
+        "fadeBlack": 70
+      }
+    },
+    {
+      "id": "silent",
+      "name": "Silent Era",
+      "set": {
+        "saturation": 0,
+        "flicker": 45,
+        "scratches": 80,
+        "dust": 70,
+        "fps": 16,
+        "weave": 8
+      }
+    },
+    {
+      "id": "hal",
+      "name": "Halation Glow",
+      "set": {
+        "halation": 180,
+        "halThresh": 45,
+        "halSize": 40
       }
     }
   ],
@@ -186,8 +281,158 @@
     },
     {
       "shader": "pass3.frag",
+      "target": "rhe",
+      "scale": 0.5
+    },
+    {
+      "shader": "pass4.frag",
+      "target": "rhh1",
+      "scale": 0.5,
       "inputs": {
-        "rbv": "rbv"
+        "rhe": "rhe"
+      }
+    },
+    {
+      "shader": "pass5.frag",
+      "target": "rhv1",
+      "scale": 0.5,
+      "inputs": {
+        "rhh1": "rhh1"
+      }
+    },
+    {
+      "shader": "pass6.frag",
+      "target": "rhh2",
+      "scale": 0.25,
+      "inputs": {
+        "rhv1": "rhv1"
+      }
+    },
+    {
+      "shader": "pass7.frag",
+      "target": "rhv2",
+      "scale": 0.25,
+      "inputs": {
+        "rhh2": "rhh2"
+      }
+    },
+    {
+      "shader": "pass8.frag",
+      "target": "rhh3",
+      "scale": 0.125,
+      "inputs": {
+        "rhv2": "rhv2"
+      }
+    },
+    {
+      "shader": "pass9.frag",
+      "target": "rhv3",
+      "scale": 0.125,
+      "inputs": {
+        "rhh3": "rhh3"
+      }
+    },
+    {
+      "shader": "pass10.frag",
+      "target": "rhh4",
+      "scale": 0.125,
+      "inputs": {
+        "rhv3": "rhv3"
+      }
+    },
+    {
+      "shader": "pass11.frag",
+      "target": "rhv4",
+      "scale": 0.125,
+      "inputs": {
+        "rhh4": "rhh4"
+      }
+    },
+    {
+      "shader": "pass12.frag",
+      "target": "rhh5",
+      "scale": 0.125,
+      "inputs": {
+        "rhv4": "rhv4"
+      }
+    },
+    {
+      "shader": "pass13.frag",
+      "target": "rhv5",
+      "scale": 0.125,
+      "inputs": {
+        "rhh5": "rhh5"
+      }
+    },
+    {
+      "shader": "pass14.frag",
+      "target": "rhh6",
+      "scale": 0.125,
+      "inputs": {
+        "rhv5": "rhv5"
+      }
+    },
+    {
+      "shader": "pass15.frag",
+      "target": "rhv6",
+      "scale": 0.125,
+      "inputs": {
+        "rhh6": "rhh6"
+      }
+    },
+    {
+      "shader": "pass16.frag",
+      "target": "rhh7",
+      "scale": 0.125,
+      "inputs": {
+        "rhv6": "rhv6"
+      }
+    },
+    {
+      "shader": "pass17.frag",
+      "target": "rhv7",
+      "scale": 0.125,
+      "inputs": {
+        "rhh7": "rhh7"
+      }
+    },
+    {
+      "shader": "pass18.frag",
+      "target": "rhh8",
+      "scale": 0.125,
+      "inputs": {
+        "rhv7": "rhv7"
+      }
+    },
+    {
+      "shader": "pass19.frag",
+      "target": "rhv8",
+      "scale": 0.125,
+      "inputs": {
+        "rhh8": "rhh8"
+      }
+    },
+    {
+      "shader": "pass20.frag",
+      "target": "rhc",
+      "scale": 0.5,
+      "inputs": {
+        "rhe": "rhe",
+        "rhv1": "rhv1",
+        "rhv2": "rhv2",
+        "rhv3": "rhv3",
+        "rhv4": "rhv4",
+        "rhv5": "rhv5",
+        "rhv6": "rhv6",
+        "rhv7": "rhv7",
+        "rhv8": "rhv8"
+      }
+    },
+    {
+      "shader": "pass21.frag",
+      "inputs": {
+        "rbv": "rbv",
+        "rhc": "rhc"
       }
     }
   ],

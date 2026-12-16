@@ -8,8 +8,8 @@
     "pt-BR": "GX Light Leaks"
   },
   "description": {
-    "en": "Animated organic light leaks: three turbulent colour blooms drifting with fractal paths, edge bias, flicker and screen / add composite. Independent counterpart of the Red Giant tool \"Red Giant Universe Light Leaks\" for AUREA, written from scratch. Not affiliated with or endorsed by Maxon or Red Giant.",
-    "pt-BR": "Animated organic light leaks: three turbulent colour blooms drifting with fractal paths, edge bias, flicker and screen / add composite. Equivalente independente da ferramenta \"Red Giant Universe Light Leaks\" da Red Giant para o AUREA, escrito do zero. Sem vinculo com a Maxon ou a Red Giant."
+    "en": "Organic light leaks: up to six domain-warped blooms drifting on fractal paths, rendered at quarter resolution and softened, coloured by a ramp with a hot core, with edge bias, shape aspect, flicker, highlight burn and screen / add / overlay / soft light / lighten composite. Independent counterpart of the Red Giant tool \"Red Giant Universe Light Leaks\" for AUREA, written from scratch. Not affiliated with or endorsed by Maxon or Red Giant.",
+    "pt-BR": "Organic light leaks: up to six domain-warped blooms drifting on fractal paths, rendered at quarter resolution and softened, coloured by a ramp with a hot core, with edge bias, shape aspect, flicker, highlight burn and screen / add / overlay / soft light / lighten composite. Equivalente independente da ferramenta \"Red Giant Universe Light Leaks\" da Red Giant para o AUREA, escrito do zero. Sem vinculo com a Maxon ou a Red Giant."
   },
   "category": "GX Light",
   "kind": "shader",
@@ -29,8 +29,24 @@
     {
       "id": "color3",
       "type": "color",
-      "label": "Color 3",
+      "label": "Edge Color",
       "default": "#FF2A6A"
+    },
+    {
+      "id": "hotCore",
+      "type": "float",
+      "label": "Hot Core",
+      "default": 60,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "count",
+      "type": "int",
+      "label": "Leak Count",
+      "default": 3,
+      "min": 1,
+      "max": 6
     },
     {
       "id": "intensity",
@@ -49,12 +65,36 @@
       "max": 400
     },
     {
+      "id": "shapeAspect",
+      "type": "float",
+      "label": "Shape Aspect",
+      "default": 1,
+      "min": 0.2,
+      "max": 5
+    },
+    {
       "id": "scale",
       "type": "float",
       "label": "Turbulence Scale",
       "default": 100,
       "min": 10,
       "max": 500
+    },
+    {
+      "id": "turbulence",
+      "type": "float",
+      "label": "Turbulence",
+      "default": 100,
+      "min": 0,
+      "max": 400
+    },
+    {
+      "id": "softness",
+      "type": "float",
+      "label": "Softness",
+      "default": 20,
+      "min": 0,
+      "max": 300
     },
     {
       "id": "edgeBias",
@@ -89,6 +129,14 @@
       "max": 100
     },
     {
+      "id": "burn",
+      "type": "float",
+      "label": "Highlight Burn",
+      "default": 20,
+      "min": 0,
+      "max": 300
+    },
+    {
       "id": "seed",
       "type": "float",
       "label": "Random Seed",
@@ -102,7 +150,10 @@
       "label": "Composite",
       "options": [
         "Screen",
-        "Add"
+        "Add",
+        "Overlay",
+        "Soft Light",
+        "Lighten"
       ],
       "default": 0
     },
@@ -135,13 +186,57 @@
         "color1": "#FFB0C8",
         "color2": "#FFE6A0",
         "color3": "#B8E0FF",
-        "intensity": 50
+        "intensity": 50,
+        "compMode": 3
+      }
+    },
+    {
+      "id": "burnout",
+      "name": "Film Burnout",
+      "set": {
+        "intensity": 160,
+        "hotCore": 100,
+        "burn": 120,
+        "count": 5
+      }
+    },
+    {
+      "id": "streak",
+      "name": "Side Streak",
+      "set": {
+        "shapeAspect": 0.35,
+        "edgeBias": 90,
+        "count": 2
       }
     }
   ],
   "passes": [
     {
-      "shader": "main.frag"
+      "shader": "pass1.frag",
+      "target": "llf",
+      "scale": 0.25
+    },
+    {
+      "shader": "pass2.frag",
+      "target": "llgh",
+      "scale": 0.25,
+      "inputs": {
+        "llf": "llf"
+      }
+    },
+    {
+      "shader": "pass3.frag",
+      "target": "llgv",
+      "scale": 0.25,
+      "inputs": {
+        "llgh": "llgh"
+      }
+    },
+    {
+      "shader": "pass4.frag",
+      "inputs": {
+        "llgv": "llgv"
+      }
     }
   ]
 }

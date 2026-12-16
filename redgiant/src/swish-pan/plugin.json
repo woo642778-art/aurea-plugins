@@ -8,8 +8,8 @@
     "pt-BR": "GX Swish Pan"
   },
   "description": {
-    "en": "Whip-pan transition to an incoming layer: both images slide along a direction with heavy directional motion blur peaking mid-transition. Independent counterpart of the Red Giant tool \"Red Giant Universe Swish Pan\" for AUREA, written from scratch. Not affiliated with or endorsed by Maxon or Red Giant.",
-    "pt-BR": "Whip-pan transition to an incoming layer: both images slide along a direction with heavy directional motion blur peaking mid-transition. Equivalente independente da ferramenta \"Red Giant Universe Swish Pan\" da Red Giant para o AUREA, escrito do zero. Sem vinculo com a Maxon ou a Red Giant."
+    "en": "Whip-pan transition to an incoming layer: both images travel along a direction with a two-pass centred motion blur (288 effective samples) peaking mid-transition, five easings, cut or slide switch and exposure boost. Animate Transition Completion from 0 to 100. Independent counterpart of the Red Giant tool \"Red Giant Universe Swish Pan\" for AUREA, written from scratch. Not affiliated with or endorsed by Maxon or Red Giant.",
+    "pt-BR": "Whip-pan transition to an incoming layer: both images travel along a direction with a two-pass centred motion blur (288 effective samples) peaking mid-transition, five easings, cut or slide switch and exposure boost. Animate Transition Completion from 0 to 100. Equivalente independente da ferramenta \"Red Giant Universe Swish Pan\" da Red Giant para o AUREA, escrito do zero. Sem vinculo com a Maxon ou a Red Giant."
   },
   "category": "GX Transition",
   "kind": "shader",
@@ -50,11 +50,92 @@
       "default": 100,
       "min": 0,
       "max": 300
+    },
+    {
+      "id": "ease",
+      "type": "enum",
+      "label": "Easing",
+      "options": [
+        "Smooth",
+        "Linear",
+        "Ease In",
+        "Ease Out",
+        "Sharp"
+      ],
+      "default": 4
+    },
+    {
+      "id": "style",
+      "type": "enum",
+      "label": "Switch",
+      "options": [
+        "Cut at Middle",
+        "Slide"
+      ],
+      "default": 0
+    },
+    {
+      "id": "exposure",
+      "type": "float",
+      "label": "Exposure Boost",
+      "default": 10,
+      "min": -100,
+      "max": 200
+    }
+  ],
+  "presets": [
+    {
+      "id": "fast",
+      "name": "Fast Whip",
+      "set": {
+        "blurAmount": 1200,
+        "ease": 4
+      }
+    },
+    {
+      "id": "vert",
+      "name": "Vertical Whip",
+      "set": {
+        "angle": 90
+      }
+    },
+    {
+      "id": "slide",
+      "name": "Blur Slide",
+      "set": {
+        "style": 1,
+        "ease": 0,
+        "blurAmount": 400
+      }
     }
   ],
   "passes": [
     {
-      "shader": "main.frag"
+      "shader": "pass1.frag",
+      "target": "swc",
+      "scale": 0.5
+    },
+    {
+      "shader": "pass2.frag",
+      "target": "swb1",
+      "scale": 0.5,
+      "inputs": {
+        "swc": "swc"
+      }
+    },
+    {
+      "shader": "pass3.frag",
+      "target": "swb2",
+      "scale": 0.5,
+      "inputs": {
+        "swb1": "swb1"
+      }
+    },
+    {
+      "shader": "pass4.frag",
+      "inputs": {
+        "swb2": "swb2"
+      }
     }
   ]
 }

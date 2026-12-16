@@ -758,18 +758,22 @@ vec4 gx_finish(vec4 q_src, vec3 q_rgb, float q_strength, float q_m) {
 }
 
 // ---- effect ----
+vec3 sk_h(float q_i) { return (q_hash3(vec3(q_i, seed, 1.7)) - 0.5) * 2.0; }
 vec3 sk_off(float q_t) {
-    float q_f = frequency;
-    vec3 q_n = vec3(q_fbm(vec3(q_t * q_f, 1.3, seed), 3, 0.5, 2.0), q_fbm(vec3(q_t * q_f, 7.9, seed), 3, 0.5, 2.0),
-                    q_fbm(vec3(q_t * q_f, 13.1, seed), 3, 0.5, 2.0));
-    return q_n;
+    int q_st = int(style + 0.5);
+    if (q_st == 1) { float q_s = q_t * frequency; float q_i = floor(q_s); float q_f = fract(q_s);
+        return mix(sk_h(q_i), sk_h(q_i + 1.0), q_f * q_f * (3.0 - 2.0 * q_f)); }
+    if (q_st == 2) return sk_h(floor(q_t * max(frequency * 6.0, 1.0)));
+    return vec3(q_fbm(vec3(q_t * frequency, 1.3, seed), 3, 0.5, 2.0), q_fbm(vec3(q_t * frequency, 7.9, seed), 3, 0.5, 2.0),
+                q_fbm(vec3(q_t * frequency, 13.1, seed), 3, 0.5, 2.0));
 }
 vec4 sk_at(vec2 uv, float q_t) {
     float q_k = aurea.layer.x / 1920.0;
     vec3 q_n = sk_off(q_t);
-    vec2 q_o = vec2(q_n.x * ampX, q_n.y * ampY) * q_k * amount * 0.01;
-    float q_r = radians(q_n.z * rotAmp * amount * 0.01);
-    float q_z = 1.0 + zoomAmp * 0.01 * q_fbm(vec3(q_t * frequency * 0.7, 21.0, seed), 2, 0.5, 2.0) * amount * 0.01 + autoScale * 0.01;
+    float q_env = decayTime > 0.0 ? exp(-max(q_t - decayStart, 0.0) / decayTime) : 1.0;
+    vec2 q_o = vec2(q_n.x * ampX, q_n.y * ampY) * q_k * amount * 0.01 * q_env;
+    float q_r = radians(q_n.z * rotAmp * amount * 0.01 * q_env);
+    float q_z = 1.0 + zoomAmp * 0.01 * q_fbm(vec3(q_t * frequency * 0.7, 21.0, seed), 2, 0.5, 2.0) * amount * 0.01 * q_env + autoScale * 0.01;
     vec2 q_px = gx_px(uv) - aurea.layer.xy * 0.5;
     vec2 q_p = vec2(cos(q_r) * q_px.x + sin(q_r) * q_px.y, -sin(q_r) * q_px.x + cos(q_r) * q_px.y) / q_z - q_o;
     vec2 q_l = (q_p + aurea.layer.xy * 0.5) / aurea.layer.xy;
@@ -781,11 +785,12 @@ vec4 sk_at(vec2 uv, float q_t) {
 }
 vec4 aurea_main(vec2 uv) {
     float q_t = aurea.time.x;
-    int q_n = motionBlur > 0.0 ? 8 : 1;
+    int q_n = motionBlur > 0.0 ? 12 : 1;
+    float q_j = q_jit0();
     vec4 q_a = vec4(0.0);
-    for (int q_i = 0; q_i < 8; ++q_i) {
+    for (int q_i = 0; q_i < 12; ++q_i) {
         if (q_i >= q_n) break;
-        float q_d = q_n > 1 ? (float(q_i) / 7.0 - 0.5) * motionBlur * 0.01 / 30.0 : 0.0;
+        float q_d = q_n > 1 ? ((float(q_i) + q_j) / 12.0 - 0.5) * motionBlur * 0.01 / 30.0 : 0.0;
         q_a += sk_at(uv, q_t + q_d);
     }
     return q_a / float(q_n);

@@ -762,7 +762,7 @@ vec2 q_rot2(vec2 q_v, float q_an) { float q_cs = cos(q_an); float q_sn = sin(q_a
     vec2 q_asp = vec2(aurea.layer.x / max(aurea.layer.y, 1.0), 1.0);
     vec2 q_w = q_v * q_asp; return vec2(q_cs * q_w.x - q_sn * q_w.y, q_sn * q_w.x + q_cs * q_w.y) / q_asp; }
 vec4 aurea_main(vec2 uv) {
-    if (!(true)) return texture(pzr1, uv);
+    if (!(true)) return texture(pzg1, uv);
     vec2 q_c = aurea_layer_uv(center);
     vec2 q_lp = aurea_layer_uv(uv);
     float q_a = (-log(max(1.0 - clamp(clamp(zoomLen * 0.01, 0.0, 0.985), 0.0, 0.995), 0.005))) * 0.00390625;
@@ -772,7 +772,7 @@ vec4 aurea_main(vec2 uv) {
     for (int q_i = 0; q_i < 16; ++q_i) {
         float q_t = (float(q_i) + q_j) / 16.0;
         float q_w = exp(-q_dc * q_t);
-        q_acc += texture(pzr1, aurea_uv_from_layer(q_c + (q_lp - q_c) * exp(-q_a * q_t))) * q_w; q_ws += q_w;
+        q_acc += texture(pzg1, aurea_uv_from_layer(q_c + (q_lp - q_c) * exp(-q_a * q_t))) * q_w; q_ws += q_w;
     }
     return q_acc / q_ws;
 }

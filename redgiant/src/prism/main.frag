@@ -758,25 +758,31 @@ vec4 gx_finish(vec4 q_src, vec3 q_rgb, float q_strength, float q_m) {
 }
 
 // ---- effect ----
+vec3 pr_spec(float q_t) {
+    float q_l = 400.0 + q_t * 300.0;
+    return vec3(exp(-pow((q_l - 605.0) / 55.0, 2.0)) + 0.3 * exp(-pow((q_l - 440.0) / 30.0, 2.0)),
+                exp(-pow((q_l - 540.0) / 55.0, 2.0)), exp(-pow((q_l - 450.0) / 45.0, 2.0)));
+}
 vec4 aurea_main(vec2 uv) {
     vec2 q_l = aurea_layer_uv(uv); vec2 q_c = aurea_layer_uv(center);
     vec2 q_a = vec2(1.0, aurea.layer.y / aurea.layer.x);
     vec2 q_v = (q_l - q_c) * q_a; float q_r = length(q_v);
     float q_amt = amount * 0.0005 * pow(q_r * 2.0, falloff);
-    int q_n = clamp(int(samples + 0.5), 3, 24);
+    int q_n = clamp(int(samples + 0.5), 3, 64);
+    float q_j = q_jit0();
     vec3 q_acc = vec3(0.0); vec3 q_ws = vec3(0.0); float q_aa = 0.0;
-    for (int q_i = 0; q_i < 24; ++q_i) {
+    for (int q_i = 0; q_i < 64; ++q_i) {
         if (q_i >= q_n) break;
-        float q_t = float(q_i) / float(q_n - 1);
-        vec3 q_w = vec3(exp(-pow((q_t - 0.1) / 0.25, 2.0)), exp(-pow((q_t - 0.5) / 0.23, 2.0)), exp(-pow((q_t - 0.9) / 0.25, 2.0)));
+        float q_t = (float(q_i) + q_j) / float(q_n);
+        vec3 q_w = pr_spec(q_t);
         float q_s = 1.0 - q_amt * (q_t - 0.5) * 2.0;
-        vec2 q_rot = vec2(cos(twist * 0.001 * (q_t - 0.5)), sin(twist * 0.001 * (q_t - 0.5)));
-        vec2 q_p = q_v * q_s; q_p = vec2(q_rot.x * q_p.x - q_rot.y * q_p.y, q_rot.y * q_p.x + q_rot.x * q_p.y);
-        vec2 q_u = q_c + q_p / q_a;
-        vec4 q_x = texture(aurea_source, aurea_uv_from_layer(clamp(q_u, 0.0, 1.0)));
+        float q_an = twist * 0.001 * (q_t - 0.5);
+        vec2 q_p = q_v * q_s; q_p = vec2(cos(q_an) * q_p.x - sin(q_an) * q_p.y, sin(q_an) * q_p.x + cos(q_an) * q_p.y);
+        q_p += vec2(cos(angle), sin(angle)) * linear * 0.001 * (q_t - 0.5);
+        vec4 q_x = texture(aurea_source, aurea_uv_from_layer(clamp(q_c + q_p / q_a, 0.0, 1.0)));
         q_acc += q_x.rgb * q_w; q_ws += q_w; q_aa += q_x.a;
     }
     vec4 q_o = vec4(q_acc / q_ws, q_aa / float(q_n));
-    q_o.rgb = mix(vec3(gx_l(q_o.rgb)), q_o.rgb, 1.0 + saturationBoost * 0.01);
+    q_o.rgb = max(mix(vec3(gx_l(q_o.rgb)), q_o.rgb, 1.0 + saturationBoost * 0.01), 0.0);
     return mix(texture(aurea_source, uv), q_o, mixAmt * 0.01);
 }

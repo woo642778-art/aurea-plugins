@@ -8,12 +8,25 @@
     "pt-BR": "GX Toonit"
   },
   "description": {
-    "en": "Cartoon rendering: two-pass edge-preserving bilateral smoothing, value posterisation in HSV, saturation and Sobel ink lines with width, threshold, softness and colour. Independent counterpart of the Red Giant tool \"Red Giant Universe Toonit\" for AUREA, written from scratch. Not affiliated with or endorsed by Maxon or Red Giant.",
-    "pt-BR": "Cartoon rendering: two-pass edge-preserving bilateral smoothing, value posterisation in HSV, saturation and Sobel ink lines with width, threshold, softness and colour. Equivalente independente da ferramenta \"Red Giant Universe Toonit\" da Red Giant para o AUREA, escrito do zero. Sem vinculo com a Maxon ou a Red Giant."
+    "en": "Cartoon rendering: 8-sector Kuwahara smoothing, XDoG ink lines with width, threshold, softness, detail and thickness, anti-aliased value posterisation, and toon, paint, comic (halftone shading), hatch and outline styles. Independent counterpart of the Red Giant tool \"Red Giant Universe Toonit\" for AUREA, written from scratch. Not affiliated with or endorsed by Maxon or Red Giant.",
+    "pt-BR": "Cartoon rendering: 8-sector Kuwahara smoothing, XDoG ink lines with width, threshold, softness, detail and thickness, anti-aliased value posterisation, and toon, paint, comic (halftone shading), hatch and outline styles. Equivalente independente da ferramenta \"Red Giant Universe Toonit\" da Red Giant para o AUREA, escrito do zero. Sem vinculo com a Maxon ou a Red Giant."
   },
   "category": "GX Stylize",
   "kind": "shader",
   "params": [
+    {
+      "id": "style",
+      "type": "enum",
+      "label": "Style",
+      "options": [
+        "Toon",
+        "Paint",
+        "Comic",
+        "Hatch",
+        "Outline"
+      ],
+      "default": 0
+    },
     {
       "id": "smoothAmt",
       "type": "float",
@@ -25,10 +38,10 @@
     {
       "id": "detail",
       "type": "float",
-      "label": "Color Tolerance",
-      "default": 12,
-      "min": 0,
-      "max": 100
+      "label": "Detail Preservation",
+      "default": 40,
+      "min": 1,
+      "max": 200
     },
     {
       "id": "levels",
@@ -47,12 +60,44 @@
       "max": 100
     },
     {
+      "id": "bandSoft",
+      "type": "float",
+      "label": "Band Softness",
+      "default": 10,
+      "min": 0,
+      "max": 100
+    },
+    {
       "id": "saturation",
       "type": "float",
       "label": "Saturation",
       "default": 120,
       "min": 0,
       "max": 300
+    },
+    {
+      "id": "shading",
+      "type": "float",
+      "label": "Shading Amount",
+      "default": 80,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "dotSize",
+      "type": "float",
+      "label": "Dot / Hatch Size",
+      "default": 8,
+      "min": 2,
+      "max": 100
+    },
+    {
+      "id": "colorKeep",
+      "type": "float",
+      "label": "Keep Color",
+      "default": 30,
+      "min": 0,
+      "max": 100
     },
     {
       "id": "lineAmount",
@@ -82,9 +127,25 @@
       "id": "lineSoft",
       "type": "float",
       "label": "Line Softness",
+      "default": 30,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "lineDetail",
+      "type": "float",
+      "label": "Line Detail",
       "default": 20,
       "min": 0,
       "max": 100
+    },
+    {
+      "id": "lineThick",
+      "type": "float",
+      "label": "Line Thickness",
+      "default": 0,
+      "min": -2,
+      "max": 3
     },
     {
       "id": "lineColor",
@@ -106,6 +167,7 @@
       "id": "comic",
       "name": "Comic",
       "set": {
+        "style": 2,
         "levels": 4,
         "lineWidth": 2.5,
         "saturation": 150
@@ -117,35 +179,77 @@
       "set": {
         "levels": 3,
         "smoothAmt": 10,
-        "lineWidth": 1.2
+        "lineWidth": 1.2,
+        "bandSoft": 2
       }
     },
     {
       "id": "soft",
       "name": "Soft Paint",
       "set": {
+        "style": 1,
         "lineAmount": 30,
-        "levels": 10,
         "smoothAmt": 14
+      }
+    },
+    {
+      "id": "hatch",
+      "name": "Pen Hatching",
+      "set": {
+        "style": 3,
+        "colorKeep": 0,
+        "dotSize": 6
+      }
+    },
+    {
+      "id": "ink",
+      "name": "Ink Outline",
+      "set": {
+        "style": 4,
+        "colorKeep": 0,
+        "lineThick": 0.8
       }
     }
   ],
   "passes": [
     {
       "shader": "pass1.frag",
-      "target": "tb1"
+      "target": "tk"
     },
     {
       "shader": "pass2.frag",
-      "target": "tb2",
+      "target": "eah",
       "inputs": {
-        "tb1": "tb1"
+        "tk": "tk"
       }
     },
     {
       "shader": "pass3.frag",
+      "target": "eav",
       "inputs": {
-        "tb2": "tb2"
+        "eah": "eah"
+      }
+    },
+    {
+      "shader": "pass4.frag",
+      "target": "ebh",
+      "inputs": {
+        "eav": "eav"
+      }
+    },
+    {
+      "shader": "pass5.frag",
+      "target": "ebv",
+      "inputs": {
+        "ebh": "ebh"
+      }
+    },
+    {
+      "shader": "pass6.frag",
+      "inputs": {
+        "tk": "tk",
+        "eav": "eav",
+        "ebv": "ebv"
       }
     }
   ]

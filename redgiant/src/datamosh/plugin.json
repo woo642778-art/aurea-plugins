@@ -8,8 +8,8 @@
     "pt-BR": "GX Datamosh"
   },
   "description": {
-    "en": "Compression-style datamosh: per-block motion estimated against the previous output, held blocks dragged along that motion with drift and bleed, refresh threshold and periodic keyframe reset. Needs sequential playback (uses the previous frame). Independent counterpart of the Red Giant tool \"Red Giant Universe Datamosh\" for AUREA, written from scratch. Not affiliated with or endorsed by Maxon or Red Giant.",
-    "pt-BR": "Compression-style datamosh: per-block motion estimated against the previous output, held blocks dragged along that motion with drift and bleed, refresh threshold and periodic keyframe reset. Needs sequential playback (uses the previous frame). Equivalente independente da ferramenta \"Red Giant Universe Datamosh\" da Red Giant para o AUREA, escrito do zero. Sem vinculo com a Maxon ou a Red Giant."
+    "en": "Compression datamosh: optical flow between the frame and its reference drives macroblock motion compensation of the stale image, with P-frame residual bleed, intra refresh threshold, keyframe interval and DCT compression. The reference is the previous output (sequential playback) or a layer holding the previous frame. Independent counterpart of the Red Giant tool \"Red Giant Universe Datamosh\" for AUREA, written from scratch. Not affiliated with or endorsed by Maxon or Red Giant.",
+    "pt-BR": "Compression datamosh: optical flow between the frame and its reference drives macroblock motion compensation of the stale image, with P-frame residual bleed, intra refresh threshold, keyframe interval and DCT compression. The reference is the previous output (sequential playback) or a layer holding the previous frame. Equivalente independente da ferramenta \"Red Giant Universe Datamosh\" da Red Giant para o AUREA, escrito do zero. Sem vinculo com a Maxon ou a Red Giant."
   },
   "category": "GX Stylize",
   "kind": "shader",
@@ -18,23 +18,31 @@
       "id": "mosh",
       "type": "float",
       "label": "Mosh Amount",
-      "default": 80,
+      "default": 85,
       "min": 0,
       "max": 100
     },
     {
       "id": "blockSize",
       "type": "float",
-      "label": "Block Size",
+      "label": "Macroblock Size",
       "default": 16,
       "min": 2,
       "max": 256
     },
     {
+      "id": "blockiness",
+      "type": "float",
+      "label": "Block Motion",
+      "default": 70,
+      "min": 0,
+      "max": 100
+    },
+    {
       "id": "motionAmp",
       "type": "float",
       "label": "Motion Amplify",
-      "default": 1.5,
+      "default": 1.2,
       "min": 0,
       "max": 10
     },
@@ -42,7 +50,15 @@
       "id": "drift",
       "type": "float",
       "label": "Block Drift",
-      "default": 6,
+      "default": 3,
+      "min": 0,
+      "max": 200
+    },
+    {
+      "id": "residual",
+      "type": "float",
+      "label": "P-Frame Residual",
+      "default": 35,
       "min": 0,
       "max": 200
     },
@@ -58,7 +74,7 @@
       "id": "refresh",
       "type": "float",
       "label": "Refresh Threshold",
-      "default": 25,
+      "default": 30,
       "min": 0,
       "max": 100
     },
@@ -66,9 +82,9 @@
       "id": "keyInterval",
       "type": "float",
       "label": "Keyframe Interval (frames)",
-      "default": 120,
+      "default": 240,
       "min": 1,
-      "max": 1000
+      "max": 2000
     },
     {
       "id": "iFrameReset",
@@ -77,12 +93,105 @@
       "default": true
     },
     {
+      "id": "frameRate",
+      "type": "float",
+      "label": "Frame Rate",
+      "default": 30,
+      "min": 1,
+      "max": 120
+    },
+    {
+      "id": "compression",
+      "type": "float",
+      "label": "Compression",
+      "default": 40,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "compressBlock",
+      "type": "float",
+      "label": "Compression Block Scale",
+      "default": 2,
+      "min": 1,
+      "max": 16
+    },
+    {
       "id": "seed",
       "type": "float",
       "label": "Random Seed",
       "default": 1,
       "min": 0,
       "max": 1000
+    },
+    {
+      "id": "refMode",
+      "type": "enum",
+      "label": "Motion Reference",
+      "options": [
+        "Previous Output",
+        "Previous Frame Layer"
+      ],
+      "default": 0
+    },
+    {
+      "id": "prevLayer",
+      "type": "layerImage",
+      "label": "Previous Frame Layer",
+      "visible_if": {
+        "param": "refMode",
+        "equals": 1
+      }
+    },
+    {
+      "id": "maxDisplace",
+      "type": "float",
+      "label": "Maximum Displacement",
+      "default": 48,
+      "min": 4,
+      "max": 512
+    },
+    {
+      "id": "vectorDetail",
+      "type": "float",
+      "label": "Vector Detail",
+      "default": 100,
+      "min": 10,
+      "max": 200
+    },
+    {
+      "id": "smoothing",
+      "type": "float",
+      "label": "Vector Smoothing",
+      "default": 8,
+      "min": 0,
+      "max": 64
+    },
+    {
+      "id": "edgeAware",
+      "type": "float",
+      "label": "Edge-Aware Smoothing",
+      "default": 60,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "motionBias",
+      "type": "float",
+      "label": "Zero Motion Bias",
+      "default": 0,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "imagePrep",
+      "type": "enum",
+      "label": "Image Prep",
+      "options": [
+        "None",
+        "Contrast Enhance"
+      ],
+      "default": 0
     }
   ],
   "uses": [
@@ -95,7 +204,17 @@
       "set": {
         "mosh": 100,
         "bleed": 90,
-        "drift": 2
+        "drift": 1,
+        "residual": 60
+      }
+    },
+    {
+      "id": "bloom",
+      "name": "Pixel Bloom",
+      "set": {
+        "motionAmp": 2.5,
+        "residual": 120,
+        "blockiness": 90
       }
     },
     {
@@ -103,7 +222,9 @@
       "name": "Blocky",
       "set": {
         "blockSize": 48,
-        "drift": 20
+        "drift": 20,
+        "compression": 80,
+        "compressBlock": 4
       }
     },
     {
@@ -111,13 +232,122 @@
       "name": "Subtle Smear",
       "set": {
         "mosh": 40,
-        "refresh": 50
+        "refresh": 50,
+        "compression": 20
       }
     }
   ],
   "passes": [
     {
-      "shader": "main.frag"
+      "shader": "pass1.frag",
+      "target": "dmfl",
+      "scale": 0.25
+    },
+    {
+      "shader": "pass2.frag",
+      "target": "dmfgh",
+      "scale": 0.25,
+      "inputs": {
+        "dmfl": "dmfl"
+      }
+    },
+    {
+      "shader": "pass3.frag",
+      "target": "dmfgv",
+      "scale": 0.25,
+      "inputs": {
+        "dmfgh": "dmfgh"
+      }
+    },
+    {
+      "shader": "pass4.frag",
+      "target": "dmfh",
+      "scale": 0.5
+    },
+    {
+      "shader": "pass5.frag",
+      "target": "dmf0",
+      "scale": 0.125,
+      "inputs": {
+        "dmfgv": "dmfgv"
+      }
+    },
+    {
+      "shader": "pass6.frag",
+      "target": "dmf1",
+      "scale": 0.25,
+      "inputs": {
+        "dmf0": "dmf0",
+        "dmfgv": "dmfgv"
+      }
+    },
+    {
+      "shader": "pass7.frag",
+      "target": "dmf2",
+      "scale": 0.5,
+      "inputs": {
+        "dmf1": "dmf1",
+        "dmfh": "dmfh"
+      }
+    },
+    {
+      "shader": "pass8.frag",
+      "target": "dmfs",
+      "scale": 0.5,
+      "inputs": {
+        "dmf2": "dmf2",
+        "dmfh": "dmfh"
+      }
+    },
+    {
+      "shader": "pass9.frag",
+      "target": "dmm",
+      "inputs": {
+        "dmfs": "dmfs"
+      }
+    },
+    {
+      "shader": "pass10.frag",
+      "target": "djy",
+      "inputs": {
+        "dmm": "dmm"
+      }
+    },
+    {
+      "shader": "pass11.frag",
+      "target": "djd1",
+      "inputs": {
+        "djy": "djy"
+      }
+    },
+    {
+      "shader": "pass12.frag",
+      "target": "djd2",
+      "inputs": {
+        "djd1": "djd1"
+      }
+    },
+    {
+      "shader": "pass13.frag",
+      "target": "dji1",
+      "inputs": {
+        "djd2": "djd2"
+      }
+    },
+    {
+      "shader": "pass14.frag",
+      "target": "dji2",
+      "inputs": {
+        "dji1": "dji1",
+        "djy": "djy"
+      }
+    },
+    {
+      "shader": "pass15.frag",
+      "inputs": {
+        "dmm": "dmm",
+        "dji2": "dji2"
+      }
     }
   ]
 }
