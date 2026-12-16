@@ -1,0 +1,1734 @@
+{
+  "aureaPlugin": 3.1,
+  "id": "community.bxfx.boa",
+  "version": "1.0.0",
+  "author": "aurea-plugins (independent implementation)",
+  "name": {
+    "en": "BX Boa",
+    "pt-BR": "BX Boa"
+  },
+  "description": {
+    "en": "Bends the layer along a bezier path: the layer's mask is baked into the effect by the 'Boa: Load Mask Into Path' action (keyframed when the mask moves). Start / end / stretch or slide along the path, loop on closed paths, horizontal or vertical axis, thickness scale with start / end taper and per-vertex scale (linear or cosine), rigid undistorted ends, bicubic sampling with supersampling, path overlay and a coordinate view. Independent counterpart of the BAO Plugins tool \"Boa\" for AUREA, written from scratch (own maths and scripts; no BAO code or assets). Not affiliated with or endorsed by BAO Plugins or aescripts.",
+    "pt-BR": "Bends the layer along a bezier path: the layer's mask is baked into the effect by the 'Boa: Load Mask Into Path' action (keyframed when the mask moves). Start / end / stretch or slide along the path, loop on closed paths, horizontal or vertical axis, thickness scale with start / end taper and per-vertex scale (linear or cosine), rigid undistorted ends, bicubic sampling with supersampling, path overlay and a coordinate view. Equivalente independente da ferramenta \"Boa\" da BAO Plugins para o AUREA, escrito do zero (matematica e scripts proprios; nenhum codigo ou recurso da BAO). Sem vinculo com a BAO Plugins ou a aescripts."
+  },
+  "category": "BX Distort",
+  "kind": "shader",
+  "params": [
+    {
+      "id": "showPath",
+      "type": "bool",
+      "label": "Show Path & Vertices",
+      "default": true
+    },
+    {
+      "id": "pathColor",
+      "type": "color",
+      "label": "Path Colour",
+      "default": "#29C5FF",
+      "visible_if": {
+        "param": "showPath",
+        "equals": true
+      }
+    },
+    {
+      "id": "maskIndex",
+      "type": "int",
+      "label": "Mask (number)",
+      "default": 1,
+      "min": 1,
+      "max": 32
+    },
+    {
+      "id": "bakeStep",
+      "type": "int",
+      "label": "Bake Every (frames)",
+      "default": 1,
+      "min": 1,
+      "max": 10
+    },
+    {
+      "id": "maskToNone",
+      "type": "bool",
+      "label": "Set Mask Mode to None",
+      "default": true
+    },
+    {
+      "id": "startPos",
+      "type": "float",
+      "label": "Start %",
+      "default": 0,
+      "min": -100,
+      "max": 200
+    },
+    {
+      "id": "endPos",
+      "type": "float",
+      "label": "End %",
+      "default": 100,
+      "min": -100,
+      "max": 200,
+      "visible_if": {
+        "param": "stretch",
+        "equals": true
+      }
+    },
+    {
+      "id": "stretch",
+      "type": "bool",
+      "label": "Stretch Along Path",
+      "default": true
+    },
+    {
+      "id": "startMode",
+      "type": "enum",
+      "label": "Start Point",
+      "options": [
+        "Full Path Length",
+        "Path Length minus Layer Width"
+      ],
+      "default": 0,
+      "visible_if": {
+        "param": "stretch",
+        "equals": false
+      }
+    },
+    {
+      "id": "loopClosed",
+      "type": "bool",
+      "label": "Loop on Closed Path",
+      "default": true,
+      "visible_if": {
+        "param": "stretch",
+        "equals": false
+      }
+    },
+    {
+      "id": "axis",
+      "type": "enum",
+      "label": "Layer Axis",
+      "options": [
+        "Horizontal",
+        "Vertical"
+      ],
+      "default": 0
+    },
+    {
+      "id": "axisPos",
+      "type": "float",
+      "label": "Axis Position %",
+      "default": 50,
+      "min": -100,
+      "max": 200
+    },
+    {
+      "id": "normalOffset",
+      "type": "float",
+      "label": "Offset From Path",
+      "default": 0,
+      "min": -2000,
+      "max": 2000
+    },
+    {
+      "id": "flipSide",
+      "type": "bool",
+      "label": "Flip Side",
+      "default": false
+    },
+    {
+      "id": "scaleAll",
+      "type": "float",
+      "label": "Scale %",
+      "default": 100,
+      "min": 1,
+      "max": 1000
+    },
+    {
+      "id": "taperStart",
+      "type": "float",
+      "label": "Scale at Start %",
+      "default": 100,
+      "min": 0,
+      "max": 1000
+    },
+    {
+      "id": "taperEnd",
+      "type": "float",
+      "label": "Scale at End %",
+      "default": 100,
+      "min": 0,
+      "max": 1000
+    },
+    {
+      "id": "perVertex",
+      "type": "bool",
+      "label": "Per-Vertex Scale",
+      "default": false
+    },
+    {
+      "id": "interp",
+      "type": "enum",
+      "label": "Scale Interpolation",
+      "options": [
+        "Linear",
+        "Cosine"
+      ],
+      "default": 1,
+      "visible_if": {
+        "param": "perVertex",
+        "equals": true
+      }
+    },
+    {
+      "id": "undStart",
+      "type": "float",
+      "label": "Undistort Start (px)",
+      "default": 0,
+      "min": 0,
+      "max": 5000
+    },
+    {
+      "id": "undEnd",
+      "type": "float",
+      "label": "Undistort End (px)",
+      "default": 0,
+      "min": 0,
+      "max": 5000
+    },
+    {
+      "id": "extendEnds",
+      "type": "bool",
+      "label": "Extend Layer Beyond Ends",
+      "default": false
+    },
+    {
+      "id": "keepOriginal",
+      "type": "bool",
+      "label": "Show Original Under",
+      "default": false
+    },
+    {
+      "id": "quality",
+      "type": "enum",
+      "label": "Quality",
+      "options": [
+        "Draft",
+        "High (4x)",
+        "Best (9x)"
+      ],
+      "default": 1
+    },
+    {
+      "id": "sampling",
+      "type": "enum",
+      "label": "Sampling",
+      "options": [
+        "Bilinear",
+        "Bicubic"
+      ],
+      "default": 1
+    },
+    {
+      "id": "view",
+      "type": "enum",
+      "label": "View",
+      "options": [
+        "Result",
+        "Path Coordinates"
+      ],
+      "default": 0
+    },
+    {
+      "id": "showData",
+      "type": "bool",
+      "label": "Show Mask Data (advanced)",
+      "default": false
+    },
+    {
+      "id": "layerWidth",
+      "type": "float",
+      "label": "Layer Width (for Path to Mask)",
+      "default": 0,
+      "min": 0,
+      "max": 16384,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "layerHeight",
+      "type": "float",
+      "label": "Layer Height (for Path to Mask)",
+      "default": 0,
+      "min": 0,
+      "max": 16384,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "pCount",
+      "type": "int",
+      "label": "Path Vertices",
+      "default": 3,
+      "min": 0,
+      "max": 16,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "pClosed",
+      "type": "bool",
+      "label": "Path Closed",
+      "default": false,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "pUnits",
+      "type": "enum",
+      "label": "Path Units",
+      "options": [
+        "Relative to Layer",
+        "Layer Pixels"
+      ],
+      "default": 0,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "p0x",
+      "type": "float",
+      "label": "Path 1 X",
+      "default": 0.08,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "p0y",
+      "type": "float",
+      "label": "Path 1 Y",
+      "default": 0.62,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "p0ix",
+      "type": "float",
+      "label": "Path 1 In X",
+      "default": 0.0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "p0iy",
+      "type": "float",
+      "label": "Path 1 In Y",
+      "default": 0.0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "p0ox",
+      "type": "float",
+      "label": "Path 1 Out X",
+      "default": 0.14,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "p0oy",
+      "type": "float",
+      "label": "Path 1 Out Y",
+      "default": -0.22,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "p0s",
+      "type": "float",
+      "label": "Path 1 Scale %",
+      "default": 100,
+      "min": 0,
+      "max": 1000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "p1x",
+      "type": "float",
+      "label": "Path 2 X",
+      "default": 0.5,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "p1y",
+      "type": "float",
+      "label": "Path 2 Y",
+      "default": 0.5,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "p1ix",
+      "type": "float",
+      "label": "Path 2 In X",
+      "default": -0.16,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "p1iy",
+      "type": "float",
+      "label": "Path 2 In Y",
+      "default": 0.0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "p1ox",
+      "type": "float",
+      "label": "Path 2 Out X",
+      "default": 0.16,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "p1oy",
+      "type": "float",
+      "label": "Path 2 Out Y",
+      "default": 0.0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "p1s",
+      "type": "float",
+      "label": "Path 2 Scale %",
+      "default": 100,
+      "min": 0,
+      "max": 1000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "p2x",
+      "type": "float",
+      "label": "Path 3 X",
+      "default": 0.92,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "p2y",
+      "type": "float",
+      "label": "Path 3 Y",
+      "default": 0.38,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "p2ix",
+      "type": "float",
+      "label": "Path 3 In X",
+      "default": -0.14,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "p2iy",
+      "type": "float",
+      "label": "Path 3 In Y",
+      "default": 0.22,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "p2ox",
+      "type": "float",
+      "label": "Path 3 Out X",
+      "default": 0.0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "p2oy",
+      "type": "float",
+      "label": "Path 3 Out Y",
+      "default": 0.0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "p2s",
+      "type": "float",
+      "label": "Path 3 Scale %",
+      "default": 100,
+      "min": 0,
+      "max": 1000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "p3x",
+      "type": "float",
+      "label": "Path 4 X",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "p3y",
+      "type": "float",
+      "label": "Path 4 Y",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "p3ix",
+      "type": "float",
+      "label": "Path 4 In X",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "p3iy",
+      "type": "float",
+      "label": "Path 4 In Y",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "p3ox",
+      "type": "float",
+      "label": "Path 4 Out X",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "p3oy",
+      "type": "float",
+      "label": "Path 4 Out Y",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "p3s",
+      "type": "float",
+      "label": "Path 4 Scale %",
+      "default": 100,
+      "min": 0,
+      "max": 1000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "p4x",
+      "type": "float",
+      "label": "Path 5 X",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "p4y",
+      "type": "float",
+      "label": "Path 5 Y",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "p4ix",
+      "type": "float",
+      "label": "Path 5 In X",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "p4iy",
+      "type": "float",
+      "label": "Path 5 In Y",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "p4ox",
+      "type": "float",
+      "label": "Path 5 Out X",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "p4oy",
+      "type": "float",
+      "label": "Path 5 Out Y",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "p4s",
+      "type": "float",
+      "label": "Path 5 Scale %",
+      "default": 100,
+      "min": 0,
+      "max": 1000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "p5x",
+      "type": "float",
+      "label": "Path 6 X",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "p5y",
+      "type": "float",
+      "label": "Path 6 Y",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "p5ix",
+      "type": "float",
+      "label": "Path 6 In X",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "p5iy",
+      "type": "float",
+      "label": "Path 6 In Y",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "p5ox",
+      "type": "float",
+      "label": "Path 6 Out X",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "p5oy",
+      "type": "float",
+      "label": "Path 6 Out Y",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "p5s",
+      "type": "float",
+      "label": "Path 6 Scale %",
+      "default": 100,
+      "min": 0,
+      "max": 1000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "p6x",
+      "type": "float",
+      "label": "Path 7 X",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "p6y",
+      "type": "float",
+      "label": "Path 7 Y",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "p6ix",
+      "type": "float",
+      "label": "Path 7 In X",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "p6iy",
+      "type": "float",
+      "label": "Path 7 In Y",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "p6ox",
+      "type": "float",
+      "label": "Path 7 Out X",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "p6oy",
+      "type": "float",
+      "label": "Path 7 Out Y",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "p6s",
+      "type": "float",
+      "label": "Path 7 Scale %",
+      "default": 100,
+      "min": 0,
+      "max": 1000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "p7x",
+      "type": "float",
+      "label": "Path 8 X",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "p7y",
+      "type": "float",
+      "label": "Path 8 Y",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "p7ix",
+      "type": "float",
+      "label": "Path 8 In X",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "p7iy",
+      "type": "float",
+      "label": "Path 8 In Y",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "p7ox",
+      "type": "float",
+      "label": "Path 8 Out X",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "p7oy",
+      "type": "float",
+      "label": "Path 8 Out Y",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "p7s",
+      "type": "float",
+      "label": "Path 8 Scale %",
+      "default": 100,
+      "min": 0,
+      "max": 1000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "p8x",
+      "type": "float",
+      "label": "Path 9 X",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "p8y",
+      "type": "float",
+      "label": "Path 9 Y",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "p8ix",
+      "type": "float",
+      "label": "Path 9 In X",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "p8iy",
+      "type": "float",
+      "label": "Path 9 In Y",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "p8ox",
+      "type": "float",
+      "label": "Path 9 Out X",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "p8oy",
+      "type": "float",
+      "label": "Path 9 Out Y",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "p8s",
+      "type": "float",
+      "label": "Path 9 Scale %",
+      "default": 100,
+      "min": 0,
+      "max": 1000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "p9x",
+      "type": "float",
+      "label": "Path 10 X",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "p9y",
+      "type": "float",
+      "label": "Path 10 Y",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "p9ix",
+      "type": "float",
+      "label": "Path 10 In X",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "p9iy",
+      "type": "float",
+      "label": "Path 10 In Y",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "p9ox",
+      "type": "float",
+      "label": "Path 10 Out X",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "p9oy",
+      "type": "float",
+      "label": "Path 10 Out Y",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "p9s",
+      "type": "float",
+      "label": "Path 10 Scale %",
+      "default": 100,
+      "min": 0,
+      "max": 1000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "p10x",
+      "type": "float",
+      "label": "Path 11 X",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "p10y",
+      "type": "float",
+      "label": "Path 11 Y",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "p10ix",
+      "type": "float",
+      "label": "Path 11 In X",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "p10iy",
+      "type": "float",
+      "label": "Path 11 In Y",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "p10ox",
+      "type": "float",
+      "label": "Path 11 Out X",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "p10oy",
+      "type": "float",
+      "label": "Path 11 Out Y",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "p10s",
+      "type": "float",
+      "label": "Path 11 Scale %",
+      "default": 100,
+      "min": 0,
+      "max": 1000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "p11x",
+      "type": "float",
+      "label": "Path 12 X",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "p11y",
+      "type": "float",
+      "label": "Path 12 Y",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "p11ix",
+      "type": "float",
+      "label": "Path 12 In X",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "p11iy",
+      "type": "float",
+      "label": "Path 12 In Y",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "p11ox",
+      "type": "float",
+      "label": "Path 12 Out X",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "p11oy",
+      "type": "float",
+      "label": "Path 12 Out Y",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "p11s",
+      "type": "float",
+      "label": "Path 12 Scale %",
+      "default": 100,
+      "min": 0,
+      "max": 1000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "p12x",
+      "type": "float",
+      "label": "Path 13 X",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "p12y",
+      "type": "float",
+      "label": "Path 13 Y",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "p12ix",
+      "type": "float",
+      "label": "Path 13 In X",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "p12iy",
+      "type": "float",
+      "label": "Path 13 In Y",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "p12ox",
+      "type": "float",
+      "label": "Path 13 Out X",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "p12oy",
+      "type": "float",
+      "label": "Path 13 Out Y",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "p12s",
+      "type": "float",
+      "label": "Path 13 Scale %",
+      "default": 100,
+      "min": 0,
+      "max": 1000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "p13x",
+      "type": "float",
+      "label": "Path 14 X",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "p13y",
+      "type": "float",
+      "label": "Path 14 Y",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "p13ix",
+      "type": "float",
+      "label": "Path 14 In X",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "p13iy",
+      "type": "float",
+      "label": "Path 14 In Y",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "p13ox",
+      "type": "float",
+      "label": "Path 14 Out X",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "p13oy",
+      "type": "float",
+      "label": "Path 14 Out Y",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "p13s",
+      "type": "float",
+      "label": "Path 14 Scale %",
+      "default": 100,
+      "min": 0,
+      "max": 1000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "p14x",
+      "type": "float",
+      "label": "Path 15 X",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "p14y",
+      "type": "float",
+      "label": "Path 15 Y",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "p14ix",
+      "type": "float",
+      "label": "Path 15 In X",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "p14iy",
+      "type": "float",
+      "label": "Path 15 In Y",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "p14ox",
+      "type": "float",
+      "label": "Path 15 Out X",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "p14oy",
+      "type": "float",
+      "label": "Path 15 Out Y",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "p14s",
+      "type": "float",
+      "label": "Path 15 Scale %",
+      "default": 100,
+      "min": 0,
+      "max": 1000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "p15x",
+      "type": "float",
+      "label": "Path 16 X",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "p15y",
+      "type": "float",
+      "label": "Path 16 Y",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "p15ix",
+      "type": "float",
+      "label": "Path 16 In X",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "p15iy",
+      "type": "float",
+      "label": "Path 16 In Y",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "p15ox",
+      "type": "float",
+      "label": "Path 16 Out X",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "p15oy",
+      "type": "float",
+      "label": "Path 16 Out Y",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "p15s",
+      "type": "float",
+      "label": "Path 16 Scale %",
+      "default": 100,
+      "min": 0,
+      "max": 1000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    }
+  ],
+  "script": "main.js",
+  "ui": {
+    "actions": [
+      {
+        "id": "boaLoad",
+        "title": "Boa: Load Mask Into Path",
+        "placement": "layer.menu",
+        "call": "boaLoadMask"
+      },
+      {
+        "id": "boaLoadBar",
+        "title": "Boa: Load Mask",
+        "placement": "layer.toolbar",
+        "icon": "link",
+        "call": "boaLoadMask"
+      },
+      {
+        "id": "boaToMask",
+        "title": "Boa: Path to New Mask",
+        "placement": "layer.menu",
+        "call": "boaPathToMask"
+      }
+    ]
+  },
+  "presets": [
+    {
+      "name": "Snake Along Path",
+      "set": {
+        "stretch": false,
+        "startPos": 0,
+        "taperEnd": 40
+      },
+      "id": "snake-along-path"
+    },
+    {
+      "name": "Fit Whole Path",
+      "set": {
+        "stretch": true,
+        "startPos": 0,
+        "endPos": 100
+      },
+      "id": "fit-whole-path"
+    },
+    {
+      "name": "Write On",
+      "set": {
+        "stretch": true,
+        "startPos": 0,
+        "endPos": 60
+      },
+      "id": "write-on"
+    },
+    {
+      "name": "Tapered Ribbon",
+      "set": {
+        "taperStart": 20,
+        "taperEnd": 20,
+        "perVertex": false
+      },
+      "id": "tapered-ribbon"
+    },
+    {
+      "name": "Rigid Hand",
+      "set": {
+        "undEnd": 200,
+        "stretch": true
+      },
+      "id": "rigid-hand"
+    },
+    {
+      "name": "Debug Coordinates",
+      "set": {
+        "view": 1
+      },
+      "id": "debug-coordinates"
+    }
+  ],
+  "passes": [
+    {
+      "shader": "main.frag"
+    }
+  ],
+  "margin": 1200
+}

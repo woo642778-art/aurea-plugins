@@ -1,0 +1,5521 @@
+{
+  "aureaPlugin": 3.1,
+  "id": "community.bxfx.layer-sculptor",
+  "version": "1.0.0",
+  "author": "aurea-plugins (independent implementation)",
+  "name": {
+    "en": "BX Layer Sculptor",
+    "pt-BR": "BX Layer Sculptor"
+  },
+  "description": {
+    "en": "Warps the layer by moving masks drawn on it: each of up to four masks is compared with its shape at the selection time (or with a reference mask) and the region inside follows it smoothly (mean value coordinates of a 24-point cage), fading outside over a falloff. Distortion amount per mask and in total, ordered masks, supersampled bicubic rendering, a distortion grid view. 'Layer Sculptor: Load Masks' bakes the masks into the effect. Independent counterpart of the BAO Plugins tool \"Layer Sculptor\" for AUREA, written from scratch (own maths and scripts; no BAO code or assets). Not affiliated with or endorsed by BAO Plugins or aescripts.",
+    "pt-BR": "Warps the layer by moving masks drawn on it: each of up to four masks is compared with its shape at the selection time (or with a reference mask) and the region inside follows it smoothly (mean value coordinates of a 24-point cage), fading outside over a falloff. Distortion amount per mask and in total, ordered masks, supersampled bicubic rendering, a distortion grid view. 'Layer Sculptor: Load Masks' bakes the masks into the effect. Equivalente independente da ferramenta \"Layer Sculptor\" da BAO Plugins para o AUREA, escrito do zero (matematica e scripts proprios; nenhum codigo ou recurso da BAO). Sem vinculo com a BAO Plugins ou a aescripts."
+  },
+  "category": "BX Distort",
+  "kind": "shader",
+  "params": [
+    {
+      "id": "distortion",
+      "type": "float",
+      "label": "Distortion %",
+      "default": 100,
+      "min": -200,
+      "max": 300
+    },
+    {
+      "id": "falloff",
+      "type": "float",
+      "label": "Outside Falloff",
+      "default": 60,
+      "min": 0,
+      "max": 1000
+    },
+    {
+      "id": "falloffCurve",
+      "type": "enum",
+      "label": "Falloff Curve",
+      "options": [
+        "Smooth",
+        "Hermite"
+      ],
+      "default": 0
+    },
+    {
+      "id": "noFold",
+      "type": "bool",
+      "label": "Prevent Folding",
+      "default": true
+    },
+    {
+      "id": "selTime",
+      "type": "float",
+      "label": "Selection Time (s)",
+      "default": 0,
+      "min": 0,
+      "max": 3600
+    },
+    {
+      "id": "bakeStep",
+      "type": "int",
+      "label": "Bake Every (frames)",
+      "default": 1,
+      "min": 1,
+      "max": 10
+    },
+    {
+      "id": "cage1On",
+      "type": "bool",
+      "label": "Mask 1 Distortion",
+      "default": true
+    },
+    {
+      "id": "cage1Mask",
+      "type": "int",
+      "label": "Mask 1: Mask Number",
+      "default": 1,
+      "min": 1,
+      "max": 32,
+      "visible_if": {
+        "param": "cage1On",
+        "equals": true
+      }
+    },
+    {
+      "id": "cage1Ref",
+      "type": "enum",
+      "label": "Mask 1: Reference",
+      "options": [
+        "Selection Time",
+        "Reference Mask"
+      ],
+      "default": 0,
+      "visible_if": {
+        "param": "cage1On",
+        "equals": true
+      }
+    },
+    {
+      "id": "cage1RefMask",
+      "type": "int",
+      "label": "Mask 1: Reference Mask",
+      "default": 2,
+      "min": 1,
+      "max": 32,
+      "visible_if": {
+        "param": "cage1On",
+        "equals": true
+      }
+    },
+    {
+      "id": "cage1Amt",
+      "type": "float",
+      "label": "Mask 1: Amount %",
+      "default": 100,
+      "min": -200,
+      "max": 300,
+      "visible_if": {
+        "param": "cage1On",
+        "equals": true
+      }
+    },
+    {
+      "id": "cage2On",
+      "type": "bool",
+      "label": "Mask 2 Distortion",
+      "default": false
+    },
+    {
+      "id": "cage2Mask",
+      "type": "int",
+      "label": "Mask 2: Mask Number",
+      "default": 2,
+      "min": 1,
+      "max": 32,
+      "visible_if": {
+        "param": "cage2On",
+        "equals": true
+      }
+    },
+    {
+      "id": "cage2Ref",
+      "type": "enum",
+      "label": "Mask 2: Reference",
+      "options": [
+        "Selection Time",
+        "Reference Mask"
+      ],
+      "default": 0,
+      "visible_if": {
+        "param": "cage2On",
+        "equals": true
+      }
+    },
+    {
+      "id": "cage2RefMask",
+      "type": "int",
+      "label": "Mask 2: Reference Mask",
+      "default": 3,
+      "min": 1,
+      "max": 32,
+      "visible_if": {
+        "param": "cage2On",
+        "equals": true
+      }
+    },
+    {
+      "id": "cage2Amt",
+      "type": "float",
+      "label": "Mask 2: Amount %",
+      "default": 100,
+      "min": -200,
+      "max": 300,
+      "visible_if": {
+        "param": "cage2On",
+        "equals": true
+      }
+    },
+    {
+      "id": "cage3On",
+      "type": "bool",
+      "label": "Mask 3 Distortion",
+      "default": false
+    },
+    {
+      "id": "cage3Mask",
+      "type": "int",
+      "label": "Mask 3: Mask Number",
+      "default": 3,
+      "min": 1,
+      "max": 32,
+      "visible_if": {
+        "param": "cage3On",
+        "equals": true
+      }
+    },
+    {
+      "id": "cage3Ref",
+      "type": "enum",
+      "label": "Mask 3: Reference",
+      "options": [
+        "Selection Time",
+        "Reference Mask"
+      ],
+      "default": 0,
+      "visible_if": {
+        "param": "cage3On",
+        "equals": true
+      }
+    },
+    {
+      "id": "cage3RefMask",
+      "type": "int",
+      "label": "Mask 3: Reference Mask",
+      "default": 4,
+      "min": 1,
+      "max": 32,
+      "visible_if": {
+        "param": "cage3On",
+        "equals": true
+      }
+    },
+    {
+      "id": "cage3Amt",
+      "type": "float",
+      "label": "Mask 3: Amount %",
+      "default": 100,
+      "min": -200,
+      "max": 300,
+      "visible_if": {
+        "param": "cage3On",
+        "equals": true
+      }
+    },
+    {
+      "id": "cage4On",
+      "type": "bool",
+      "label": "Mask 4 Distortion",
+      "default": false
+    },
+    {
+      "id": "cage4Mask",
+      "type": "int",
+      "label": "Mask 4: Mask Number",
+      "default": 4,
+      "min": 1,
+      "max": 32,
+      "visible_if": {
+        "param": "cage4On",
+        "equals": true
+      }
+    },
+    {
+      "id": "cage4Ref",
+      "type": "enum",
+      "label": "Mask 4: Reference",
+      "options": [
+        "Selection Time",
+        "Reference Mask"
+      ],
+      "default": 0,
+      "visible_if": {
+        "param": "cage4On",
+        "equals": true
+      }
+    },
+    {
+      "id": "cage4RefMask",
+      "type": "int",
+      "label": "Mask 4: Reference Mask",
+      "default": 5,
+      "min": 1,
+      "max": 32,
+      "visible_if": {
+        "param": "cage4On",
+        "equals": true
+      }
+    },
+    {
+      "id": "cage4Amt",
+      "type": "float",
+      "label": "Mask 4: Amount %",
+      "default": 100,
+      "min": -200,
+      "max": 300,
+      "visible_if": {
+        "param": "cage4On",
+        "equals": true
+      }
+    },
+    {
+      "id": "showCages",
+      "type": "bool",
+      "label": "Show Masks",
+      "default": true
+    },
+    {
+      "id": "quality",
+      "type": "enum",
+      "label": "Quality",
+      "options": [
+        "Draft",
+        "High (4x)",
+        "Best (9x)"
+      ],
+      "default": 1
+    },
+    {
+      "id": "sampling",
+      "type": "enum",
+      "label": "Sampling",
+      "options": [
+        "Bilinear",
+        "Bicubic"
+      ],
+      "default": 1
+    },
+    {
+      "id": "edges",
+      "type": "enum",
+      "label": "Edges",
+      "options": [
+        "Transparent",
+        "Clamp",
+        "Repeat",
+        "Mirror"
+      ],
+      "default": 0
+    },
+    {
+      "id": "view",
+      "type": "enum",
+      "label": "View",
+      "options": [
+        "Result",
+        "Distortion Grid"
+      ],
+      "default": 0
+    },
+    {
+      "id": "showData",
+      "type": "bool",
+      "label": "Show Mask Data (advanced)",
+      "default": false
+    },
+    {
+      "id": "dataUnits",
+      "type": "enum",
+      "label": "Data Units",
+      "options": [
+        "Relative to Layer",
+        "Layer Pixels"
+      ],
+      "default": 0,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "r0N",
+      "type": "int",
+      "label": "Mask 1 Reference Points",
+      "default": 0,
+      "min": 0,
+      "max": 24,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "r00x",
+      "type": "float",
+      "label": "Mask 1 Reference 1 X",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "r00y",
+      "type": "float",
+      "label": "Mask 1 Reference 1 Y",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "r01x",
+      "type": "float",
+      "label": "Mask 1 Reference 2 X",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "r01y",
+      "type": "float",
+      "label": "Mask 1 Reference 2 Y",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "r02x",
+      "type": "float",
+      "label": "Mask 1 Reference 3 X",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "r02y",
+      "type": "float",
+      "label": "Mask 1 Reference 3 Y",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "r03x",
+      "type": "float",
+      "label": "Mask 1 Reference 4 X",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "r03y",
+      "type": "float",
+      "label": "Mask 1 Reference 4 Y",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "r04x",
+      "type": "float",
+      "label": "Mask 1 Reference 5 X",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "r04y",
+      "type": "float",
+      "label": "Mask 1 Reference 5 Y",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "r05x",
+      "type": "float",
+      "label": "Mask 1 Reference 6 X",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "r05y",
+      "type": "float",
+      "label": "Mask 1 Reference 6 Y",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "r06x",
+      "type": "float",
+      "label": "Mask 1 Reference 7 X",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "r06y",
+      "type": "float",
+      "label": "Mask 1 Reference 7 Y",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "r07x",
+      "type": "float",
+      "label": "Mask 1 Reference 8 X",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "r07y",
+      "type": "float",
+      "label": "Mask 1 Reference 8 Y",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "r08x",
+      "type": "float",
+      "label": "Mask 1 Reference 9 X",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "r08y",
+      "type": "float",
+      "label": "Mask 1 Reference 9 Y",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "r09x",
+      "type": "float",
+      "label": "Mask 1 Reference 10 X",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "r09y",
+      "type": "float",
+      "label": "Mask 1 Reference 10 Y",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "r010x",
+      "type": "float",
+      "label": "Mask 1 Reference 11 X",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "r010y",
+      "type": "float",
+      "label": "Mask 1 Reference 11 Y",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "r011x",
+      "type": "float",
+      "label": "Mask 1 Reference 12 X",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "r011y",
+      "type": "float",
+      "label": "Mask 1 Reference 12 Y",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "r012x",
+      "type": "float",
+      "label": "Mask 1 Reference 13 X",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "r012y",
+      "type": "float",
+      "label": "Mask 1 Reference 13 Y",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "r013x",
+      "type": "float",
+      "label": "Mask 1 Reference 14 X",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "r013y",
+      "type": "float",
+      "label": "Mask 1 Reference 14 Y",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "r014x",
+      "type": "float",
+      "label": "Mask 1 Reference 15 X",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "r014y",
+      "type": "float",
+      "label": "Mask 1 Reference 15 Y",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "r015x",
+      "type": "float",
+      "label": "Mask 1 Reference 16 X",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "r015y",
+      "type": "float",
+      "label": "Mask 1 Reference 16 Y",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "r016x",
+      "type": "float",
+      "label": "Mask 1 Reference 17 X",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "r016y",
+      "type": "float",
+      "label": "Mask 1 Reference 17 Y",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "r017x",
+      "type": "float",
+      "label": "Mask 1 Reference 18 X",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "r017y",
+      "type": "float",
+      "label": "Mask 1 Reference 18 Y",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "r018x",
+      "type": "float",
+      "label": "Mask 1 Reference 19 X",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "r018y",
+      "type": "float",
+      "label": "Mask 1 Reference 19 Y",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "r019x",
+      "type": "float",
+      "label": "Mask 1 Reference 20 X",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "r019y",
+      "type": "float",
+      "label": "Mask 1 Reference 20 Y",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "r020x",
+      "type": "float",
+      "label": "Mask 1 Reference 21 X",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "r020y",
+      "type": "float",
+      "label": "Mask 1 Reference 21 Y",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "r021x",
+      "type": "float",
+      "label": "Mask 1 Reference 22 X",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "r021y",
+      "type": "float",
+      "label": "Mask 1 Reference 22 Y",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "r022x",
+      "type": "float",
+      "label": "Mask 1 Reference 23 X",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "r022y",
+      "type": "float",
+      "label": "Mask 1 Reference 23 Y",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "r023x",
+      "type": "float",
+      "label": "Mask 1 Reference 24 X",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "r023y",
+      "type": "float",
+      "label": "Mask 1 Reference 24 Y",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "c0N",
+      "type": "int",
+      "label": "Mask 1 Current Points",
+      "default": 0,
+      "min": 0,
+      "max": 24,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "c00x",
+      "type": "float",
+      "label": "Mask 1 Current 1 X",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "c00y",
+      "type": "float",
+      "label": "Mask 1 Current 1 Y",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "c01x",
+      "type": "float",
+      "label": "Mask 1 Current 2 X",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "c01y",
+      "type": "float",
+      "label": "Mask 1 Current 2 Y",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "c02x",
+      "type": "float",
+      "label": "Mask 1 Current 3 X",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "c02y",
+      "type": "float",
+      "label": "Mask 1 Current 3 Y",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "c03x",
+      "type": "float",
+      "label": "Mask 1 Current 4 X",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "c03y",
+      "type": "float",
+      "label": "Mask 1 Current 4 Y",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "c04x",
+      "type": "float",
+      "label": "Mask 1 Current 5 X",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "c04y",
+      "type": "float",
+      "label": "Mask 1 Current 5 Y",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "c05x",
+      "type": "float",
+      "label": "Mask 1 Current 6 X",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "c05y",
+      "type": "float",
+      "label": "Mask 1 Current 6 Y",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "c06x",
+      "type": "float",
+      "label": "Mask 1 Current 7 X",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "c06y",
+      "type": "float",
+      "label": "Mask 1 Current 7 Y",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "c07x",
+      "type": "float",
+      "label": "Mask 1 Current 8 X",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "c07y",
+      "type": "float",
+      "label": "Mask 1 Current 8 Y",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "c08x",
+      "type": "float",
+      "label": "Mask 1 Current 9 X",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "c08y",
+      "type": "float",
+      "label": "Mask 1 Current 9 Y",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "c09x",
+      "type": "float",
+      "label": "Mask 1 Current 10 X",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "c09y",
+      "type": "float",
+      "label": "Mask 1 Current 10 Y",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "c010x",
+      "type": "float",
+      "label": "Mask 1 Current 11 X",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "c010y",
+      "type": "float",
+      "label": "Mask 1 Current 11 Y",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "c011x",
+      "type": "float",
+      "label": "Mask 1 Current 12 X",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "c011y",
+      "type": "float",
+      "label": "Mask 1 Current 12 Y",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "c012x",
+      "type": "float",
+      "label": "Mask 1 Current 13 X",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "c012y",
+      "type": "float",
+      "label": "Mask 1 Current 13 Y",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "c013x",
+      "type": "float",
+      "label": "Mask 1 Current 14 X",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "c013y",
+      "type": "float",
+      "label": "Mask 1 Current 14 Y",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "c014x",
+      "type": "float",
+      "label": "Mask 1 Current 15 X",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "c014y",
+      "type": "float",
+      "label": "Mask 1 Current 15 Y",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "c015x",
+      "type": "float",
+      "label": "Mask 1 Current 16 X",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "c015y",
+      "type": "float",
+      "label": "Mask 1 Current 16 Y",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "c016x",
+      "type": "float",
+      "label": "Mask 1 Current 17 X",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "c016y",
+      "type": "float",
+      "label": "Mask 1 Current 17 Y",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "c017x",
+      "type": "float",
+      "label": "Mask 1 Current 18 X",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "c017y",
+      "type": "float",
+      "label": "Mask 1 Current 18 Y",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "c018x",
+      "type": "float",
+      "label": "Mask 1 Current 19 X",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "c018y",
+      "type": "float",
+      "label": "Mask 1 Current 19 Y",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "c019x",
+      "type": "float",
+      "label": "Mask 1 Current 20 X",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "c019y",
+      "type": "float",
+      "label": "Mask 1 Current 20 Y",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "c020x",
+      "type": "float",
+      "label": "Mask 1 Current 21 X",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "c020y",
+      "type": "float",
+      "label": "Mask 1 Current 21 Y",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "c021x",
+      "type": "float",
+      "label": "Mask 1 Current 22 X",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "c021y",
+      "type": "float",
+      "label": "Mask 1 Current 22 Y",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "c022x",
+      "type": "float",
+      "label": "Mask 1 Current 23 X",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "c022y",
+      "type": "float",
+      "label": "Mask 1 Current 23 Y",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "c023x",
+      "type": "float",
+      "label": "Mask 1 Current 24 X",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "c023y",
+      "type": "float",
+      "label": "Mask 1 Current 24 Y",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "r1N",
+      "type": "int",
+      "label": "Mask 2 Reference Points",
+      "default": 0,
+      "min": 0,
+      "max": 24,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "r10x",
+      "type": "float",
+      "label": "Mask 2 Reference 1 X",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "r10y",
+      "type": "float",
+      "label": "Mask 2 Reference 1 Y",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "r11x",
+      "type": "float",
+      "label": "Mask 2 Reference 2 X",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "r11y",
+      "type": "float",
+      "label": "Mask 2 Reference 2 Y",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "r12x",
+      "type": "float",
+      "label": "Mask 2 Reference 3 X",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "r12y",
+      "type": "float",
+      "label": "Mask 2 Reference 3 Y",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "r13x",
+      "type": "float",
+      "label": "Mask 2 Reference 4 X",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "r13y",
+      "type": "float",
+      "label": "Mask 2 Reference 4 Y",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "r14x",
+      "type": "float",
+      "label": "Mask 2 Reference 5 X",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "r14y",
+      "type": "float",
+      "label": "Mask 2 Reference 5 Y",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "r15x",
+      "type": "float",
+      "label": "Mask 2 Reference 6 X",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "r15y",
+      "type": "float",
+      "label": "Mask 2 Reference 6 Y",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "r16x",
+      "type": "float",
+      "label": "Mask 2 Reference 7 X",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "r16y",
+      "type": "float",
+      "label": "Mask 2 Reference 7 Y",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "r17x",
+      "type": "float",
+      "label": "Mask 2 Reference 8 X",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "r17y",
+      "type": "float",
+      "label": "Mask 2 Reference 8 Y",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "r18x",
+      "type": "float",
+      "label": "Mask 2 Reference 9 X",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "r18y",
+      "type": "float",
+      "label": "Mask 2 Reference 9 Y",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "r19x",
+      "type": "float",
+      "label": "Mask 2 Reference 10 X",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "r19y",
+      "type": "float",
+      "label": "Mask 2 Reference 10 Y",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "r110x",
+      "type": "float",
+      "label": "Mask 2 Reference 11 X",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "r110y",
+      "type": "float",
+      "label": "Mask 2 Reference 11 Y",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "r111x",
+      "type": "float",
+      "label": "Mask 2 Reference 12 X",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "r111y",
+      "type": "float",
+      "label": "Mask 2 Reference 12 Y",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "r112x",
+      "type": "float",
+      "label": "Mask 2 Reference 13 X",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "r112y",
+      "type": "float",
+      "label": "Mask 2 Reference 13 Y",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "r113x",
+      "type": "float",
+      "label": "Mask 2 Reference 14 X",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "r113y",
+      "type": "float",
+      "label": "Mask 2 Reference 14 Y",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "r114x",
+      "type": "float",
+      "label": "Mask 2 Reference 15 X",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "r114y",
+      "type": "float",
+      "label": "Mask 2 Reference 15 Y",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "r115x",
+      "type": "float",
+      "label": "Mask 2 Reference 16 X",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "r115y",
+      "type": "float",
+      "label": "Mask 2 Reference 16 Y",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "r116x",
+      "type": "float",
+      "label": "Mask 2 Reference 17 X",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "r116y",
+      "type": "float",
+      "label": "Mask 2 Reference 17 Y",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "r117x",
+      "type": "float",
+      "label": "Mask 2 Reference 18 X",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "r117y",
+      "type": "float",
+      "label": "Mask 2 Reference 18 Y",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "r118x",
+      "type": "float",
+      "label": "Mask 2 Reference 19 X",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "r118y",
+      "type": "float",
+      "label": "Mask 2 Reference 19 Y",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "r119x",
+      "type": "float",
+      "label": "Mask 2 Reference 20 X",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "r119y",
+      "type": "float",
+      "label": "Mask 2 Reference 20 Y",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "r120x",
+      "type": "float",
+      "label": "Mask 2 Reference 21 X",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "r120y",
+      "type": "float",
+      "label": "Mask 2 Reference 21 Y",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "r121x",
+      "type": "float",
+      "label": "Mask 2 Reference 22 X",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "r121y",
+      "type": "float",
+      "label": "Mask 2 Reference 22 Y",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "r122x",
+      "type": "float",
+      "label": "Mask 2 Reference 23 X",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "r122y",
+      "type": "float",
+      "label": "Mask 2 Reference 23 Y",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "r123x",
+      "type": "float",
+      "label": "Mask 2 Reference 24 X",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "r123y",
+      "type": "float",
+      "label": "Mask 2 Reference 24 Y",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "c1N",
+      "type": "int",
+      "label": "Mask 2 Current Points",
+      "default": 0,
+      "min": 0,
+      "max": 24,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "c10x",
+      "type": "float",
+      "label": "Mask 2 Current 1 X",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "c10y",
+      "type": "float",
+      "label": "Mask 2 Current 1 Y",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "c11x",
+      "type": "float",
+      "label": "Mask 2 Current 2 X",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "c11y",
+      "type": "float",
+      "label": "Mask 2 Current 2 Y",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "c12x",
+      "type": "float",
+      "label": "Mask 2 Current 3 X",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "c12y",
+      "type": "float",
+      "label": "Mask 2 Current 3 Y",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "c13x",
+      "type": "float",
+      "label": "Mask 2 Current 4 X",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "c13y",
+      "type": "float",
+      "label": "Mask 2 Current 4 Y",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "c14x",
+      "type": "float",
+      "label": "Mask 2 Current 5 X",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "c14y",
+      "type": "float",
+      "label": "Mask 2 Current 5 Y",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "c15x",
+      "type": "float",
+      "label": "Mask 2 Current 6 X",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "c15y",
+      "type": "float",
+      "label": "Mask 2 Current 6 Y",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "c16x",
+      "type": "float",
+      "label": "Mask 2 Current 7 X",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "c16y",
+      "type": "float",
+      "label": "Mask 2 Current 7 Y",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "c17x",
+      "type": "float",
+      "label": "Mask 2 Current 8 X",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "c17y",
+      "type": "float",
+      "label": "Mask 2 Current 8 Y",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "c18x",
+      "type": "float",
+      "label": "Mask 2 Current 9 X",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "c18y",
+      "type": "float",
+      "label": "Mask 2 Current 9 Y",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "c19x",
+      "type": "float",
+      "label": "Mask 2 Current 10 X",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "c19y",
+      "type": "float",
+      "label": "Mask 2 Current 10 Y",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "c110x",
+      "type": "float",
+      "label": "Mask 2 Current 11 X",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "c110y",
+      "type": "float",
+      "label": "Mask 2 Current 11 Y",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "c111x",
+      "type": "float",
+      "label": "Mask 2 Current 12 X",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "c111y",
+      "type": "float",
+      "label": "Mask 2 Current 12 Y",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "c112x",
+      "type": "float",
+      "label": "Mask 2 Current 13 X",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "c112y",
+      "type": "float",
+      "label": "Mask 2 Current 13 Y",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "c113x",
+      "type": "float",
+      "label": "Mask 2 Current 14 X",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "c113y",
+      "type": "float",
+      "label": "Mask 2 Current 14 Y",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "c114x",
+      "type": "float",
+      "label": "Mask 2 Current 15 X",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "c114y",
+      "type": "float",
+      "label": "Mask 2 Current 15 Y",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "c115x",
+      "type": "float",
+      "label": "Mask 2 Current 16 X",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "c115y",
+      "type": "float",
+      "label": "Mask 2 Current 16 Y",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "c116x",
+      "type": "float",
+      "label": "Mask 2 Current 17 X",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "c116y",
+      "type": "float",
+      "label": "Mask 2 Current 17 Y",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "c117x",
+      "type": "float",
+      "label": "Mask 2 Current 18 X",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "c117y",
+      "type": "float",
+      "label": "Mask 2 Current 18 Y",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "c118x",
+      "type": "float",
+      "label": "Mask 2 Current 19 X",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "c118y",
+      "type": "float",
+      "label": "Mask 2 Current 19 Y",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "c119x",
+      "type": "float",
+      "label": "Mask 2 Current 20 X",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "c119y",
+      "type": "float",
+      "label": "Mask 2 Current 20 Y",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "c120x",
+      "type": "float",
+      "label": "Mask 2 Current 21 X",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "c120y",
+      "type": "float",
+      "label": "Mask 2 Current 21 Y",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "c121x",
+      "type": "float",
+      "label": "Mask 2 Current 22 X",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "c121y",
+      "type": "float",
+      "label": "Mask 2 Current 22 Y",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "c122x",
+      "type": "float",
+      "label": "Mask 2 Current 23 X",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "c122y",
+      "type": "float",
+      "label": "Mask 2 Current 23 Y",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "c123x",
+      "type": "float",
+      "label": "Mask 2 Current 24 X",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "c123y",
+      "type": "float",
+      "label": "Mask 2 Current 24 Y",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "r2N",
+      "type": "int",
+      "label": "Mask 3 Reference Points",
+      "default": 0,
+      "min": 0,
+      "max": 24,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "r20x",
+      "type": "float",
+      "label": "Mask 3 Reference 1 X",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "r20y",
+      "type": "float",
+      "label": "Mask 3 Reference 1 Y",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "r21x",
+      "type": "float",
+      "label": "Mask 3 Reference 2 X",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "r21y",
+      "type": "float",
+      "label": "Mask 3 Reference 2 Y",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "r22x",
+      "type": "float",
+      "label": "Mask 3 Reference 3 X",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "r22y",
+      "type": "float",
+      "label": "Mask 3 Reference 3 Y",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "r23x",
+      "type": "float",
+      "label": "Mask 3 Reference 4 X",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "r23y",
+      "type": "float",
+      "label": "Mask 3 Reference 4 Y",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "r24x",
+      "type": "float",
+      "label": "Mask 3 Reference 5 X",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "r24y",
+      "type": "float",
+      "label": "Mask 3 Reference 5 Y",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "r25x",
+      "type": "float",
+      "label": "Mask 3 Reference 6 X",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "r25y",
+      "type": "float",
+      "label": "Mask 3 Reference 6 Y",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "r26x",
+      "type": "float",
+      "label": "Mask 3 Reference 7 X",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "r26y",
+      "type": "float",
+      "label": "Mask 3 Reference 7 Y",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "r27x",
+      "type": "float",
+      "label": "Mask 3 Reference 8 X",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "r27y",
+      "type": "float",
+      "label": "Mask 3 Reference 8 Y",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "r28x",
+      "type": "float",
+      "label": "Mask 3 Reference 9 X",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "r28y",
+      "type": "float",
+      "label": "Mask 3 Reference 9 Y",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "r29x",
+      "type": "float",
+      "label": "Mask 3 Reference 10 X",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "r29y",
+      "type": "float",
+      "label": "Mask 3 Reference 10 Y",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "r210x",
+      "type": "float",
+      "label": "Mask 3 Reference 11 X",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "r210y",
+      "type": "float",
+      "label": "Mask 3 Reference 11 Y",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "r211x",
+      "type": "float",
+      "label": "Mask 3 Reference 12 X",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "r211y",
+      "type": "float",
+      "label": "Mask 3 Reference 12 Y",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "r212x",
+      "type": "float",
+      "label": "Mask 3 Reference 13 X",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "r212y",
+      "type": "float",
+      "label": "Mask 3 Reference 13 Y",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "r213x",
+      "type": "float",
+      "label": "Mask 3 Reference 14 X",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "r213y",
+      "type": "float",
+      "label": "Mask 3 Reference 14 Y",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "r214x",
+      "type": "float",
+      "label": "Mask 3 Reference 15 X",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "r214y",
+      "type": "float",
+      "label": "Mask 3 Reference 15 Y",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "r215x",
+      "type": "float",
+      "label": "Mask 3 Reference 16 X",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "r215y",
+      "type": "float",
+      "label": "Mask 3 Reference 16 Y",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "r216x",
+      "type": "float",
+      "label": "Mask 3 Reference 17 X",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "r216y",
+      "type": "float",
+      "label": "Mask 3 Reference 17 Y",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "r217x",
+      "type": "float",
+      "label": "Mask 3 Reference 18 X",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "r217y",
+      "type": "float",
+      "label": "Mask 3 Reference 18 Y",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "r218x",
+      "type": "float",
+      "label": "Mask 3 Reference 19 X",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "r218y",
+      "type": "float",
+      "label": "Mask 3 Reference 19 Y",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "r219x",
+      "type": "float",
+      "label": "Mask 3 Reference 20 X",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "r219y",
+      "type": "float",
+      "label": "Mask 3 Reference 20 Y",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "r220x",
+      "type": "float",
+      "label": "Mask 3 Reference 21 X",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "r220y",
+      "type": "float",
+      "label": "Mask 3 Reference 21 Y",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "r221x",
+      "type": "float",
+      "label": "Mask 3 Reference 22 X",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "r221y",
+      "type": "float",
+      "label": "Mask 3 Reference 22 Y",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "r222x",
+      "type": "float",
+      "label": "Mask 3 Reference 23 X",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "r222y",
+      "type": "float",
+      "label": "Mask 3 Reference 23 Y",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "r223x",
+      "type": "float",
+      "label": "Mask 3 Reference 24 X",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "r223y",
+      "type": "float",
+      "label": "Mask 3 Reference 24 Y",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "c2N",
+      "type": "int",
+      "label": "Mask 3 Current Points",
+      "default": 0,
+      "min": 0,
+      "max": 24,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "c20x",
+      "type": "float",
+      "label": "Mask 3 Current 1 X",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "c20y",
+      "type": "float",
+      "label": "Mask 3 Current 1 Y",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "c21x",
+      "type": "float",
+      "label": "Mask 3 Current 2 X",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "c21y",
+      "type": "float",
+      "label": "Mask 3 Current 2 Y",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "c22x",
+      "type": "float",
+      "label": "Mask 3 Current 3 X",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "c22y",
+      "type": "float",
+      "label": "Mask 3 Current 3 Y",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "c23x",
+      "type": "float",
+      "label": "Mask 3 Current 4 X",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "c23y",
+      "type": "float",
+      "label": "Mask 3 Current 4 Y",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "c24x",
+      "type": "float",
+      "label": "Mask 3 Current 5 X",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "c24y",
+      "type": "float",
+      "label": "Mask 3 Current 5 Y",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "c25x",
+      "type": "float",
+      "label": "Mask 3 Current 6 X",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "c25y",
+      "type": "float",
+      "label": "Mask 3 Current 6 Y",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "c26x",
+      "type": "float",
+      "label": "Mask 3 Current 7 X",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "c26y",
+      "type": "float",
+      "label": "Mask 3 Current 7 Y",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "c27x",
+      "type": "float",
+      "label": "Mask 3 Current 8 X",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "c27y",
+      "type": "float",
+      "label": "Mask 3 Current 8 Y",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "c28x",
+      "type": "float",
+      "label": "Mask 3 Current 9 X",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "c28y",
+      "type": "float",
+      "label": "Mask 3 Current 9 Y",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "c29x",
+      "type": "float",
+      "label": "Mask 3 Current 10 X",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "c29y",
+      "type": "float",
+      "label": "Mask 3 Current 10 Y",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "c210x",
+      "type": "float",
+      "label": "Mask 3 Current 11 X",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "c210y",
+      "type": "float",
+      "label": "Mask 3 Current 11 Y",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "c211x",
+      "type": "float",
+      "label": "Mask 3 Current 12 X",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "c211y",
+      "type": "float",
+      "label": "Mask 3 Current 12 Y",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "c212x",
+      "type": "float",
+      "label": "Mask 3 Current 13 X",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "c212y",
+      "type": "float",
+      "label": "Mask 3 Current 13 Y",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "c213x",
+      "type": "float",
+      "label": "Mask 3 Current 14 X",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "c213y",
+      "type": "float",
+      "label": "Mask 3 Current 14 Y",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "c214x",
+      "type": "float",
+      "label": "Mask 3 Current 15 X",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "c214y",
+      "type": "float",
+      "label": "Mask 3 Current 15 Y",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "c215x",
+      "type": "float",
+      "label": "Mask 3 Current 16 X",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "c215y",
+      "type": "float",
+      "label": "Mask 3 Current 16 Y",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "c216x",
+      "type": "float",
+      "label": "Mask 3 Current 17 X",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "c216y",
+      "type": "float",
+      "label": "Mask 3 Current 17 Y",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "c217x",
+      "type": "float",
+      "label": "Mask 3 Current 18 X",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "c217y",
+      "type": "float",
+      "label": "Mask 3 Current 18 Y",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "c218x",
+      "type": "float",
+      "label": "Mask 3 Current 19 X",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "c218y",
+      "type": "float",
+      "label": "Mask 3 Current 19 Y",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "c219x",
+      "type": "float",
+      "label": "Mask 3 Current 20 X",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "c219y",
+      "type": "float",
+      "label": "Mask 3 Current 20 Y",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "c220x",
+      "type": "float",
+      "label": "Mask 3 Current 21 X",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "c220y",
+      "type": "float",
+      "label": "Mask 3 Current 21 Y",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "c221x",
+      "type": "float",
+      "label": "Mask 3 Current 22 X",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "c221y",
+      "type": "float",
+      "label": "Mask 3 Current 22 Y",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "c222x",
+      "type": "float",
+      "label": "Mask 3 Current 23 X",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "c222y",
+      "type": "float",
+      "label": "Mask 3 Current 23 Y",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "c223x",
+      "type": "float",
+      "label": "Mask 3 Current 24 X",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "c223y",
+      "type": "float",
+      "label": "Mask 3 Current 24 Y",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "r3N",
+      "type": "int",
+      "label": "Mask 4 Reference Points",
+      "default": 0,
+      "min": 0,
+      "max": 24,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "r30x",
+      "type": "float",
+      "label": "Mask 4 Reference 1 X",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "r30y",
+      "type": "float",
+      "label": "Mask 4 Reference 1 Y",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "r31x",
+      "type": "float",
+      "label": "Mask 4 Reference 2 X",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "r31y",
+      "type": "float",
+      "label": "Mask 4 Reference 2 Y",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "r32x",
+      "type": "float",
+      "label": "Mask 4 Reference 3 X",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "r32y",
+      "type": "float",
+      "label": "Mask 4 Reference 3 Y",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "r33x",
+      "type": "float",
+      "label": "Mask 4 Reference 4 X",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "r33y",
+      "type": "float",
+      "label": "Mask 4 Reference 4 Y",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "r34x",
+      "type": "float",
+      "label": "Mask 4 Reference 5 X",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "r34y",
+      "type": "float",
+      "label": "Mask 4 Reference 5 Y",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "r35x",
+      "type": "float",
+      "label": "Mask 4 Reference 6 X",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "r35y",
+      "type": "float",
+      "label": "Mask 4 Reference 6 Y",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "r36x",
+      "type": "float",
+      "label": "Mask 4 Reference 7 X",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "r36y",
+      "type": "float",
+      "label": "Mask 4 Reference 7 Y",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "r37x",
+      "type": "float",
+      "label": "Mask 4 Reference 8 X",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "r37y",
+      "type": "float",
+      "label": "Mask 4 Reference 8 Y",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "r38x",
+      "type": "float",
+      "label": "Mask 4 Reference 9 X",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "r38y",
+      "type": "float",
+      "label": "Mask 4 Reference 9 Y",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "r39x",
+      "type": "float",
+      "label": "Mask 4 Reference 10 X",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "r39y",
+      "type": "float",
+      "label": "Mask 4 Reference 10 Y",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "r310x",
+      "type": "float",
+      "label": "Mask 4 Reference 11 X",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "r310y",
+      "type": "float",
+      "label": "Mask 4 Reference 11 Y",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "r311x",
+      "type": "float",
+      "label": "Mask 4 Reference 12 X",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "r311y",
+      "type": "float",
+      "label": "Mask 4 Reference 12 Y",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "r312x",
+      "type": "float",
+      "label": "Mask 4 Reference 13 X",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "r312y",
+      "type": "float",
+      "label": "Mask 4 Reference 13 Y",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "r313x",
+      "type": "float",
+      "label": "Mask 4 Reference 14 X",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "r313y",
+      "type": "float",
+      "label": "Mask 4 Reference 14 Y",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "r314x",
+      "type": "float",
+      "label": "Mask 4 Reference 15 X",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "r314y",
+      "type": "float",
+      "label": "Mask 4 Reference 15 Y",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "r315x",
+      "type": "float",
+      "label": "Mask 4 Reference 16 X",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "r315y",
+      "type": "float",
+      "label": "Mask 4 Reference 16 Y",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "r316x",
+      "type": "float",
+      "label": "Mask 4 Reference 17 X",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "r316y",
+      "type": "float",
+      "label": "Mask 4 Reference 17 Y",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "r317x",
+      "type": "float",
+      "label": "Mask 4 Reference 18 X",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "r317y",
+      "type": "float",
+      "label": "Mask 4 Reference 18 Y",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "r318x",
+      "type": "float",
+      "label": "Mask 4 Reference 19 X",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "r318y",
+      "type": "float",
+      "label": "Mask 4 Reference 19 Y",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "r319x",
+      "type": "float",
+      "label": "Mask 4 Reference 20 X",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "r319y",
+      "type": "float",
+      "label": "Mask 4 Reference 20 Y",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "r320x",
+      "type": "float",
+      "label": "Mask 4 Reference 21 X",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "r320y",
+      "type": "float",
+      "label": "Mask 4 Reference 21 Y",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "r321x",
+      "type": "float",
+      "label": "Mask 4 Reference 22 X",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "r321y",
+      "type": "float",
+      "label": "Mask 4 Reference 22 Y",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "r322x",
+      "type": "float",
+      "label": "Mask 4 Reference 23 X",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "r322y",
+      "type": "float",
+      "label": "Mask 4 Reference 23 Y",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "r323x",
+      "type": "float",
+      "label": "Mask 4 Reference 24 X",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "r323y",
+      "type": "float",
+      "label": "Mask 4 Reference 24 Y",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "c3N",
+      "type": "int",
+      "label": "Mask 4 Current Points",
+      "default": 0,
+      "min": 0,
+      "max": 24,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "c30x",
+      "type": "float",
+      "label": "Mask 4 Current 1 X",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "c30y",
+      "type": "float",
+      "label": "Mask 4 Current 1 Y",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "c31x",
+      "type": "float",
+      "label": "Mask 4 Current 2 X",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "c31y",
+      "type": "float",
+      "label": "Mask 4 Current 2 Y",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "c32x",
+      "type": "float",
+      "label": "Mask 4 Current 3 X",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "c32y",
+      "type": "float",
+      "label": "Mask 4 Current 3 Y",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "c33x",
+      "type": "float",
+      "label": "Mask 4 Current 4 X",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "c33y",
+      "type": "float",
+      "label": "Mask 4 Current 4 Y",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "c34x",
+      "type": "float",
+      "label": "Mask 4 Current 5 X",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "c34y",
+      "type": "float",
+      "label": "Mask 4 Current 5 Y",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "c35x",
+      "type": "float",
+      "label": "Mask 4 Current 6 X",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "c35y",
+      "type": "float",
+      "label": "Mask 4 Current 6 Y",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "c36x",
+      "type": "float",
+      "label": "Mask 4 Current 7 X",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "c36y",
+      "type": "float",
+      "label": "Mask 4 Current 7 Y",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "c37x",
+      "type": "float",
+      "label": "Mask 4 Current 8 X",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "c37y",
+      "type": "float",
+      "label": "Mask 4 Current 8 Y",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "c38x",
+      "type": "float",
+      "label": "Mask 4 Current 9 X",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "c38y",
+      "type": "float",
+      "label": "Mask 4 Current 9 Y",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "c39x",
+      "type": "float",
+      "label": "Mask 4 Current 10 X",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "c39y",
+      "type": "float",
+      "label": "Mask 4 Current 10 Y",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "c310x",
+      "type": "float",
+      "label": "Mask 4 Current 11 X",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "c310y",
+      "type": "float",
+      "label": "Mask 4 Current 11 Y",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "c311x",
+      "type": "float",
+      "label": "Mask 4 Current 12 X",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "c311y",
+      "type": "float",
+      "label": "Mask 4 Current 12 Y",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "c312x",
+      "type": "float",
+      "label": "Mask 4 Current 13 X",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "c312y",
+      "type": "float",
+      "label": "Mask 4 Current 13 Y",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "c313x",
+      "type": "float",
+      "label": "Mask 4 Current 14 X",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "c313y",
+      "type": "float",
+      "label": "Mask 4 Current 14 Y",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "c314x",
+      "type": "float",
+      "label": "Mask 4 Current 15 X",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "c314y",
+      "type": "float",
+      "label": "Mask 4 Current 15 Y",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "c315x",
+      "type": "float",
+      "label": "Mask 4 Current 16 X",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "c315y",
+      "type": "float",
+      "label": "Mask 4 Current 16 Y",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "c316x",
+      "type": "float",
+      "label": "Mask 4 Current 17 X",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "c316y",
+      "type": "float",
+      "label": "Mask 4 Current 17 Y",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "c317x",
+      "type": "float",
+      "label": "Mask 4 Current 18 X",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "c317y",
+      "type": "float",
+      "label": "Mask 4 Current 18 Y",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "c318x",
+      "type": "float",
+      "label": "Mask 4 Current 19 X",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "c318y",
+      "type": "float",
+      "label": "Mask 4 Current 19 Y",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "c319x",
+      "type": "float",
+      "label": "Mask 4 Current 20 X",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "c319y",
+      "type": "float",
+      "label": "Mask 4 Current 20 Y",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "c320x",
+      "type": "float",
+      "label": "Mask 4 Current 21 X",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "c320y",
+      "type": "float",
+      "label": "Mask 4 Current 21 Y",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "c321x",
+      "type": "float",
+      "label": "Mask 4 Current 22 X",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "c321y",
+      "type": "float",
+      "label": "Mask 4 Current 22 Y",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "c322x",
+      "type": "float",
+      "label": "Mask 4 Current 23 X",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "c322y",
+      "type": "float",
+      "label": "Mask 4 Current 23 Y",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "c323x",
+      "type": "float",
+      "label": "Mask 4 Current 24 X",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "c323y",
+      "type": "float",
+      "label": "Mask 4 Current 24 Y",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    }
+  ],
+  "script": "main.js",
+  "ui": {
+    "actions": [
+      {
+        "id": "lsLoad",
+        "title": "Layer Sculptor: Load Masks",
+        "placement": "layer.menu",
+        "call": "lsLoadMasks"
+      },
+      {
+        "id": "lsLoadBar",
+        "title": "Layer Sculptor: Load Masks",
+        "placement": "layer.toolbar",
+        "icon": "brush",
+        "call": "lsLoadMasks"
+      },
+      {
+        "id": "lsSel",
+        "title": "Layer Sculptor: Selection Time = Playhead",
+        "placement": "layer.menu",
+        "call": "lsSelectTime"
+      }
+    ]
+  },
+  "parameterStorage": "texture",
+  "presets": [
+    {
+      "name": "Demo Bulge",
+      "set": {
+        "dataUnits": 0,
+        "cage1On": true,
+        "r0N": 24,
+        "c0N": 24,
+        "r00x": 0.3,
+        "r00y": 0.3,
+        "c00x": 0.264,
+        "c00y": 0.264,
+        "r01x": 0.3667,
+        "r01y": 0.3,
+        "c01x": 0.3427,
+        "c01y": 0.205,
+        "r02x": 0.4333,
+        "r02y": 0.3,
+        "c02x": 0.4213,
+        "c02y": 0.205,
+        "r03x": 0.5,
+        "r03y": 0.3,
+        "c03x": 0.5,
+        "c03y": 0.205,
+        "r04x": 0.5667,
+        "r04y": 0.3,
+        "c04x": 0.5787,
+        "c04y": 0.205,
+        "r05x": 0.6333,
+        "r05y": 0.3,
+        "c05x": 0.6573,
+        "c05y": 0.205,
+        "r06x": 0.7,
+        "r06y": 0.3,
+        "c06x": 0.736,
+        "c06y": 0.264,
+        "r07x": 0.7,
+        "r07y": 0.3667,
+        "c07x": 0.736,
+        "c07y": 0.3427,
+        "r08x": 0.7,
+        "r08y": 0.4333,
+        "c08x": 0.736,
+        "c08y": 0.4213,
+        "r09x": 0.7,
+        "r09y": 0.5,
+        "c09x": 0.736,
+        "c09y": 0.5,
+        "r010x": 0.7,
+        "r010y": 0.5667,
+        "c010x": 0.736,
+        "c010y": 0.5787,
+        "r011x": 0.7,
+        "r011y": 0.6333,
+        "c011x": 0.736,
+        "c011y": 0.6573,
+        "r012x": 0.7,
+        "r012y": 0.7,
+        "c012x": 0.736,
+        "c012y": 0.736,
+        "r013x": 0.6333,
+        "r013y": 0.7,
+        "c013x": 0.6573,
+        "c013y": 0.795,
+        "r014x": 0.5667,
+        "r014y": 0.7,
+        "c014x": 0.5787,
+        "c014y": 0.795,
+        "r015x": 0.5,
+        "r015y": 0.7,
+        "c015x": 0.5,
+        "c015y": 0.795,
+        "r016x": 0.4333,
+        "r016y": 0.7,
+        "c016x": 0.4213,
+        "c016y": 0.795,
+        "r017x": 0.3667,
+        "r017y": 0.7,
+        "c017x": 0.3427,
+        "c017y": 0.795,
+        "r018x": 0.3,
+        "r018y": 0.7,
+        "c018x": 0.264,
+        "c018y": 0.736,
+        "r019x": 0.3,
+        "r019y": 0.6333,
+        "c019x": 0.264,
+        "c019y": 0.6573,
+        "r020x": 0.3,
+        "r020y": 0.5667,
+        "c020x": 0.264,
+        "c020y": 0.5787,
+        "r021x": 0.3,
+        "r021y": 0.5,
+        "c021x": 0.264,
+        "c021y": 0.5,
+        "r022x": 0.3,
+        "r022y": 0.4333,
+        "c022x": 0.264,
+        "c022y": 0.4213,
+        "r023x": 0.3,
+        "r023y": 0.3667,
+        "c023x": 0.264,
+        "c023y": 0.3427
+      },
+      "id": "demo-bulge"
+    },
+    {
+      "name": "Demo Lean",
+      "set": {
+        "dataUnits": 0,
+        "cage1On": true,
+        "r0N": 24,
+        "c0N": 24,
+        "r00x": 0.3,
+        "r00y": 0.3,
+        "c00x": 0.388,
+        "c00y": 0.3,
+        "r01x": 0.3667,
+        "r01y": 0.3,
+        "c01x": 0.4547,
+        "c01y": 0.3,
+        "r02x": 0.4333,
+        "r02y": 0.3,
+        "c02x": 0.5213,
+        "c02y": 0.3,
+        "r03x": 0.5,
+        "r03y": 0.3,
+        "c03x": 0.588,
+        "c03y": 0.3,
+        "r04x": 0.5667,
+        "r04y": 0.3,
+        "c04x": 0.6547,
+        "c04y": 0.3,
+        "r05x": 0.6333,
+        "r05y": 0.3,
+        "c05x": 0.7213,
+        "c05y": 0.3,
+        "r06x": 0.7,
+        "r06y": 0.3,
+        "c06x": 0.788,
+        "c06y": 0.3,
+        "r07x": 0.7,
+        "r07y": 0.3667,
+        "c07x": 0.7733,
+        "c07y": 0.3667,
+        "r08x": 0.7,
+        "r08y": 0.4333,
+        "c08x": 0.7587,
+        "c08y": 0.4333,
+        "r09x": 0.7,
+        "r09y": 0.5,
+        "c09x": 0.744,
+        "c09y": 0.5,
+        "r010x": 0.7,
+        "r010y": 0.5667,
+        "c010x": 0.7293,
+        "c010y": 0.5667,
+        "r011x": 0.7,
+        "r011y": 0.6333,
+        "c011x": 0.7147,
+        "c011y": 0.6333,
+        "r012x": 0.7,
+        "r012y": 0.7,
+        "c012x": 0.7,
+        "c012y": 0.7,
+        "r013x": 0.6333,
+        "r013y": 0.7,
+        "c013x": 0.6333,
+        "c013y": 0.7,
+        "r014x": 0.5667,
+        "r014y": 0.7,
+        "c014x": 0.5667,
+        "c014y": 0.7,
+        "r015x": 0.5,
+        "r015y": 0.7,
+        "c015x": 0.5,
+        "c015y": 0.7,
+        "r016x": 0.4333,
+        "r016y": 0.7,
+        "c016x": 0.4333,
+        "c016y": 0.7,
+        "r017x": 0.3667,
+        "r017y": 0.7,
+        "c017x": 0.3667,
+        "c017y": 0.7,
+        "r018x": 0.3,
+        "r018y": 0.7,
+        "c018x": 0.3,
+        "c018y": 0.7,
+        "r019x": 0.3,
+        "r019y": 0.6333,
+        "c019x": 0.3147,
+        "c019y": 0.6333,
+        "r020x": 0.3,
+        "r020y": 0.5667,
+        "c020x": 0.3293,
+        "c020y": 0.5667,
+        "r021x": 0.3,
+        "r021y": 0.5,
+        "c021x": 0.344,
+        "c021y": 0.5,
+        "r022x": 0.3,
+        "r022y": 0.4333,
+        "c022x": 0.3587,
+        "c022y": 0.4333,
+        "r023x": 0.3,
+        "r023y": 0.3667,
+        "c023x": 0.3733,
+        "c023y": 0.3667
+      },
+      "id": "demo-lean"
+    },
+    {
+      "name": "Demo Squash",
+      "set": {
+        "dataUnits": 0,
+        "cage1On": true,
+        "r0N": 24,
+        "c0N": 24,
+        "r00x": 0.3,
+        "r00y": 0.3,
+        "c00x": 0.23,
+        "c00y": 0.46,
+        "r01x": 0.3667,
+        "r01y": 0.3,
+        "c01x": 0.32,
+        "c01y": 0.46,
+        "r02x": 0.4333,
+        "r02y": 0.3,
+        "c02x": 0.41,
+        "c02y": 0.46,
+        "r03x": 0.5,
+        "r03y": 0.3,
+        "c03x": 0.5,
+        "c03y": 0.46,
+        "r04x": 0.5667,
+        "r04y": 0.3,
+        "c04x": 0.59,
+        "c04y": 0.46,
+        "r05x": 0.6333,
+        "r05y": 0.3,
+        "c05x": 0.68,
+        "c05y": 0.46,
+        "r06x": 0.7,
+        "r06y": 0.3,
+        "c06x": 0.77,
+        "c06y": 0.46,
+        "r07x": 0.7,
+        "r07y": 0.3667,
+        "c07x": 0.77,
+        "c07y": 0.5,
+        "r08x": 0.7,
+        "r08y": 0.4333,
+        "c08x": 0.77,
+        "c08y": 0.54,
+        "r09x": 0.7,
+        "r09y": 0.5,
+        "c09x": 0.77,
+        "c09y": 0.58,
+        "r010x": 0.7,
+        "r010y": 0.5667,
+        "c010x": 0.77,
+        "c010y": 0.62,
+        "r011x": 0.7,
+        "r011y": 0.6333,
+        "c011x": 0.77,
+        "c011y": 0.66,
+        "r012x": 0.7,
+        "r012y": 0.7,
+        "c012x": 0.77,
+        "c012y": 0.7,
+        "r013x": 0.6333,
+        "r013y": 0.7,
+        "c013x": 0.68,
+        "c013y": 0.7,
+        "r014x": 0.5667,
+        "r014y": 0.7,
+        "c014x": 0.59,
+        "c014y": 0.7,
+        "r015x": 0.5,
+        "r015y": 0.7,
+        "c015x": 0.5,
+        "c015y": 0.7,
+        "r016x": 0.4333,
+        "r016y": 0.7,
+        "c016x": 0.41,
+        "c016y": 0.7,
+        "r017x": 0.3667,
+        "r017y": 0.7,
+        "c017x": 0.32,
+        "c017y": 0.7,
+        "r018x": 0.3,
+        "r018y": 0.7,
+        "c018x": 0.23,
+        "c018y": 0.7,
+        "r019x": 0.3,
+        "r019y": 0.6333,
+        "c019x": 0.23,
+        "c019y": 0.66,
+        "r020x": 0.3,
+        "r020y": 0.5667,
+        "c020x": 0.23,
+        "c020y": 0.62,
+        "r021x": 0.3,
+        "r021y": 0.5,
+        "c021x": 0.23,
+        "c021y": 0.58,
+        "r022x": 0.3,
+        "r022y": 0.4333,
+        "c022x": 0.23,
+        "c022y": 0.54,
+        "r023x": 0.3,
+        "r023y": 0.3667,
+        "c023x": 0.23,
+        "c023y": 0.5
+      },
+      "id": "demo-squash"
+    },
+    {
+      "name": "Grid View",
+      "set": {
+        "dataUnits": 0,
+        "cage1On": true,
+        "r0N": 24,
+        "c0N": 24,
+        "r00x": 0.3,
+        "r00y": 0.3,
+        "c00x": 0.388,
+        "c00y": 0.3,
+        "r01x": 0.3667,
+        "r01y": 0.3,
+        "c01x": 0.4547,
+        "c01y": 0.3,
+        "r02x": 0.4333,
+        "r02y": 0.3,
+        "c02x": 0.5213,
+        "c02y": 0.3,
+        "r03x": 0.5,
+        "r03y": 0.3,
+        "c03x": 0.588,
+        "c03y": 0.3,
+        "r04x": 0.5667,
+        "r04y": 0.3,
+        "c04x": 0.6547,
+        "c04y": 0.3,
+        "r05x": 0.6333,
+        "r05y": 0.3,
+        "c05x": 0.7213,
+        "c05y": 0.3,
+        "r06x": 0.7,
+        "r06y": 0.3,
+        "c06x": 0.788,
+        "c06y": 0.3,
+        "r07x": 0.7,
+        "r07y": 0.3667,
+        "c07x": 0.7733,
+        "c07y": 0.3667,
+        "r08x": 0.7,
+        "r08y": 0.4333,
+        "c08x": 0.7587,
+        "c08y": 0.4333,
+        "r09x": 0.7,
+        "r09y": 0.5,
+        "c09x": 0.744,
+        "c09y": 0.5,
+        "r010x": 0.7,
+        "r010y": 0.5667,
+        "c010x": 0.7293,
+        "c010y": 0.5667,
+        "r011x": 0.7,
+        "r011y": 0.6333,
+        "c011x": 0.7147,
+        "c011y": 0.6333,
+        "r012x": 0.7,
+        "r012y": 0.7,
+        "c012x": 0.7,
+        "c012y": 0.7,
+        "r013x": 0.6333,
+        "r013y": 0.7,
+        "c013x": 0.6333,
+        "c013y": 0.7,
+        "r014x": 0.5667,
+        "r014y": 0.7,
+        "c014x": 0.5667,
+        "c014y": 0.7,
+        "r015x": 0.5,
+        "r015y": 0.7,
+        "c015x": 0.5,
+        "c015y": 0.7,
+        "r016x": 0.4333,
+        "r016y": 0.7,
+        "c016x": 0.4333,
+        "c016y": 0.7,
+        "r017x": 0.3667,
+        "r017y": 0.7,
+        "c017x": 0.3667,
+        "c017y": 0.7,
+        "r018x": 0.3,
+        "r018y": 0.7,
+        "c018x": 0.3,
+        "c018y": 0.7,
+        "r019x": 0.3,
+        "r019y": 0.6333,
+        "c019x": 0.3147,
+        "c019y": 0.6333,
+        "r020x": 0.3,
+        "r020y": 0.5667,
+        "c020x": 0.3293,
+        "c020y": 0.5667,
+        "r021x": 0.3,
+        "r021y": 0.5,
+        "c021x": 0.344,
+        "c021y": 0.5,
+        "r022x": 0.3,
+        "r022y": 0.4333,
+        "c022x": 0.3587,
+        "c022y": 0.4333,
+        "r023x": 0.3,
+        "r023y": 0.3667,
+        "c023x": 0.3733,
+        "c023y": 0.3667,
+        "view": 1
+      },
+      "id": "grid-view"
+    }
+  ],
+  "passes": [
+    {
+      "shader": "main.frag"
+    }
+  ],
+  "margin": 600
+}

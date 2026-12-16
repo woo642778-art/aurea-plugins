@@ -1,0 +1,633 @@
+{
+  "aureaPlugin": 3.1,
+  "id": "community.bxfx.perspective-changer",
+  "version": "1.0.0",
+  "author": "aurea-plugins (independent implementation)",
+  "name": {
+    "en": "BX Perspective Changer",
+    "pt-BR": "BX Perspective Changer"
+  },
+  "description": {
+    "en": "Two-way corner pin: four selection points on the layer go to four transformation points through one homography computed before sampling (no intermediate resampling), either direction, with an amount and crop to the selection; plus a virtual camera (tilt, pan, roll, field of view, distance, zoom, shift about a pivot). Anisotropic filtering from the exact Jacobian over a 4-level prefiltered pyramid, bicubic taps, analytic edge antialiasing, edge modes, horizon fade, grid. Scripts read the points from a mask (baked when animated), swap and reset them. Independent counterpart of the BAO Plugins tool \"Perspective Changer\" for AUREA, written from scratch (own maths and scripts; no BAO code or assets). Not affiliated with or endorsed by BAO Plugins or aescripts.",
+    "pt-BR": "Two-way corner pin: four selection points on the layer go to four transformation points through one homography computed before sampling (no intermediate resampling), either direction, with an amount and crop to the selection; plus a virtual camera (tilt, pan, roll, field of view, distance, zoom, shift about a pivot). Anisotropic filtering from the exact Jacobian over a 4-level prefiltered pyramid, bicubic taps, analytic edge antialiasing, edge modes, horizon fade, grid. Scripts read the points from a mask (baked when animated), swap and reset them. Equivalente independente da ferramenta \"Perspective Changer\" da BAO Plugins para o AUREA, escrito do zero (matematica e scripts proprios; nenhum codigo ou recurso da BAO). Sem vinculo com a BAO Plugins ou a aescripts."
+  },
+  "category": "BX Distort",
+  "kind": "shader",
+  "params": [
+    {
+      "id": "pinOn",
+      "type": "bool",
+      "label": "Corner Pin",
+      "default": true
+    },
+    {
+      "id": "sel1",
+      "type": "point",
+      "label": "Selection Point 1 (Top Left)",
+      "default": [
+        0.0,
+        0.0
+      ],
+      "visible_if": {
+        "param": "pinOn",
+        "equals": true
+      }
+    },
+    {
+      "id": "sel2",
+      "type": "point",
+      "label": "Selection Point 2 (Top Right)",
+      "default": [
+        1.0,
+        0.0
+      ],
+      "visible_if": {
+        "param": "pinOn",
+        "equals": true
+      }
+    },
+    {
+      "id": "sel3",
+      "type": "point",
+      "label": "Selection Point 3 (Bottom Right)",
+      "default": [
+        1.0,
+        1.0
+      ],
+      "visible_if": {
+        "param": "pinOn",
+        "equals": true
+      }
+    },
+    {
+      "id": "sel4",
+      "type": "point",
+      "label": "Selection Point 4 (Bottom Left)",
+      "default": [
+        0.0,
+        1.0
+      ],
+      "visible_if": {
+        "param": "pinOn",
+        "equals": true
+      }
+    },
+    {
+      "id": "dst1",
+      "type": "point",
+      "label": "Transformation Point 1 (Top Left)",
+      "default": [
+        0.0,
+        0.0
+      ],
+      "visible_if": {
+        "param": "pinOn",
+        "equals": true
+      }
+    },
+    {
+      "id": "dst2",
+      "type": "point",
+      "label": "Transformation Point 2 (Top Right)",
+      "default": [
+        1.0,
+        0.0
+      ],
+      "visible_if": {
+        "param": "pinOn",
+        "equals": true
+      }
+    },
+    {
+      "id": "dst3",
+      "type": "point",
+      "label": "Transformation Point 3 (Bottom Right)",
+      "default": [
+        1.0,
+        1.0
+      ],
+      "visible_if": {
+        "param": "pinOn",
+        "equals": true
+      }
+    },
+    {
+      "id": "dst4",
+      "type": "point",
+      "label": "Transformation Point 4 (Bottom Left)",
+      "default": [
+        0.0,
+        1.0
+      ],
+      "visible_if": {
+        "param": "pinOn",
+        "equals": true
+      }
+    },
+    {
+      "id": "pinAmount",
+      "type": "float",
+      "label": "Transformation Amount %",
+      "default": 100,
+      "min": -100,
+      "max": 300,
+      "visible_if": {
+        "param": "pinOn",
+        "equals": true
+      }
+    },
+    {
+      "id": "direction",
+      "type": "enum",
+      "label": "Direction",
+      "options": [
+        "Selection to Transformation",
+        "Transformation to Selection"
+      ],
+      "default": 0,
+      "visible_if": {
+        "param": "pinOn",
+        "equals": true
+      }
+    },
+    {
+      "id": "crop",
+      "type": "enum",
+      "label": "Crop",
+      "options": [
+        "None",
+        "Inside Selection",
+        "Outside Selection"
+      ],
+      "default": 0,
+      "visible_if": {
+        "param": "pinOn",
+        "equals": true
+      }
+    },
+    {
+      "id": "camOn",
+      "type": "bool",
+      "label": "Virtual Camera",
+      "default": false
+    },
+    {
+      "id": "tilt",
+      "type": "angle",
+      "label": "Tilt (X)",
+      "default": 0,
+      "min": -89,
+      "max": 89,
+      "visible_if": {
+        "param": "camOn",
+        "equals": true
+      }
+    },
+    {
+      "id": "pan",
+      "type": "angle",
+      "label": "Pan (Y)",
+      "default": 0,
+      "min": -89,
+      "max": 89,
+      "visible_if": {
+        "param": "camOn",
+        "equals": true
+      }
+    },
+    {
+      "id": "roll",
+      "type": "angle",
+      "label": "Roll (Z)",
+      "default": 0,
+      "min": -360,
+      "max": 360,
+      "visible_if": {
+        "param": "camOn",
+        "equals": true
+      }
+    },
+    {
+      "id": "fov",
+      "type": "float",
+      "label": "Field of View",
+      "default": 50,
+      "min": 1,
+      "max": 175,
+      "visible_if": {
+        "param": "camOn",
+        "equals": true
+      }
+    },
+    {
+      "id": "camDistance",
+      "type": "float",
+      "label": "Camera Distance %",
+      "default": 100,
+      "min": 5,
+      "max": 1000,
+      "visible_if": {
+        "param": "camOn",
+        "equals": true
+      }
+    },
+    {
+      "id": "zoom",
+      "type": "float",
+      "label": "Zoom %",
+      "default": 100,
+      "min": 1,
+      "max": 1000,
+      "visible_if": {
+        "param": "camOn",
+        "equals": true
+      }
+    },
+    {
+      "id": "shiftX",
+      "type": "float",
+      "label": "Shift X",
+      "default": 0,
+      "min": -5000,
+      "max": 5000,
+      "visible_if": {
+        "param": "camOn",
+        "equals": true
+      }
+    },
+    {
+      "id": "shiftY",
+      "type": "float",
+      "label": "Shift Y",
+      "default": 0,
+      "min": -5000,
+      "max": 5000,
+      "visible_if": {
+        "param": "camOn",
+        "equals": true
+      }
+    },
+    {
+      "id": "pivot",
+      "type": "point",
+      "label": "Pivot",
+      "default": [
+        0.5,
+        0.5
+      ],
+      "visible_if": {
+        "param": "camOn",
+        "equals": true
+      }
+    },
+    {
+      "id": "order",
+      "type": "enum",
+      "label": "Order",
+      "options": [
+        "Corner Pin, then Camera",
+        "Camera, then Corner Pin"
+      ],
+      "default": 0,
+      "visible_if": {
+        "param": "camOn",
+        "equals": true
+      }
+    },
+    {
+      "id": "sampling",
+      "type": "enum",
+      "label": "Sampling",
+      "options": [
+        "Bilinear",
+        "Bicubic"
+      ],
+      "default": 1
+    },
+    {
+      "id": "aniso",
+      "type": "enum",
+      "label": "Anisotropic Filtering",
+      "options": [
+        "Off",
+        "4x",
+        "8x",
+        "16x"
+      ],
+      "default": 3
+    },
+    {
+      "id": "prefilter",
+      "type": "bool",
+      "label": "Prefilter Minified Areas",
+      "default": true
+    },
+    {
+      "id": "sharpness",
+      "type": "float",
+      "label": "Filter Width",
+      "default": 1,
+      "min": 0.25,
+      "max": 4
+    },
+    {
+      "id": "edges",
+      "type": "enum",
+      "label": "Edges",
+      "options": [
+        "Transparent",
+        "Clamp",
+        "Repeat",
+        "Mirror"
+      ],
+      "default": 0
+    },
+    {
+      "id": "horizonFade",
+      "type": "float",
+      "label": "Horizon Fade",
+      "default": 0,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "showPoints",
+      "type": "bool",
+      "label": "Show Points",
+      "default": true
+    },
+    {
+      "id": "showGrid",
+      "type": "bool",
+      "label": "Show Grid",
+      "default": false
+    },
+    {
+      "id": "gridSize",
+      "type": "float",
+      "label": "Grid Size",
+      "default": 80,
+      "min": 4,
+      "max": 2000,
+      "visible_if": {
+        "param": "showGrid",
+        "equals": true
+      }
+    },
+    {
+      "id": "gridColor",
+      "type": "color",
+      "label": "Grid Color",
+      "default": "#33D9FF",
+      "visible_if": {
+        "param": "showGrid",
+        "equals": true
+      }
+    },
+    {
+      "id": "maskIndex",
+      "type": "int",
+      "label": "Mask Number (script)",
+      "default": 1,
+      "min": 1,
+      "max": 32
+    },
+    {
+      "id": "maskTarget",
+      "type": "enum",
+      "label": "Mask Sets (script)",
+      "options": [
+        "Selection Points",
+        "Transformation Points"
+      ],
+      "default": 1
+    },
+    {
+      "id": "bakeStep",
+      "type": "int",
+      "label": "Bake Every (frames)",
+      "default": 1,
+      "min": 1,
+      "max": 10
+    },
+    {
+      "id": "maskToNone",
+      "type": "bool",
+      "label": "Set Mask Mode to None",
+      "default": true
+    }
+  ],
+  "script": "main.js",
+  "ui": {
+    "actions": [
+      {
+        "id": "pcMask",
+        "title": "Perspective Changer: Points From Mask",
+        "placement": "layer.menu",
+        "call": "pcFromMask"
+      },
+      {
+        "id": "pcMaskBar",
+        "title": "Perspective Changer: Points From Mask",
+        "placement": "layer.toolbar",
+        "icon": "grid",
+        "call": "pcFromMask"
+      },
+      {
+        "id": "pcSwap",
+        "title": "Perspective Changer: Swap Selection / Transformation",
+        "placement": "layer.menu",
+        "call": "pcSwap"
+      },
+      {
+        "id": "pcReset",
+        "title": "Perspective Changer: Reset Transformation",
+        "placement": "layer.menu",
+        "call": "pcReset"
+      },
+      {
+        "id": "pcSel",
+        "title": "Perspective Changer: Select Whole Layer",
+        "placement": "layer.menu",
+        "call": "pcSelectLayer"
+      }
+    ]
+  },
+  "presets": [
+    {
+      "name": "Floor",
+      "set": {
+        "dst1": [
+          0.3,
+          0.35
+        ],
+        "dst2": [
+          0.7,
+          0.35
+        ],
+        "dst3": [
+          1.05,
+          0.95
+        ],
+        "dst4": [
+          -0.05,
+          0.95
+        ],
+        "showPoints": false
+      },
+      "id": "floor"
+    },
+    {
+      "name": "Wall Left",
+      "set": {
+        "dst1": [
+          0.05,
+          0.1
+        ],
+        "dst2": [
+          0.6,
+          0.3
+        ],
+        "dst3": [
+          0.6,
+          0.7
+        ],
+        "dst4": [
+          0.05,
+          0.9
+        ],
+        "showPoints": false
+      },
+      "id": "wall-left"
+    },
+    {
+      "name": "Screen Replace",
+      "set": {
+        "dst1": [
+          0.22,
+          0.18
+        ],
+        "dst2": [
+          0.81,
+          0.25
+        ],
+        "dst3": [
+          0.78,
+          0.84
+        ],
+        "dst4": [
+          0.19,
+          0.76
+        ],
+        "showPoints": true
+      },
+      "id": "screen-replace"
+    },
+    {
+      "name": "Unwarp (Inverse)",
+      "set": {
+        "dst1": [
+          0.22,
+          0.18
+        ],
+        "dst2": [
+          0.81,
+          0.25
+        ],
+        "dst3": [
+          0.78,
+          0.84
+        ],
+        "dst4": [
+          0.19,
+          0.76
+        ],
+        "showPoints": false,
+        "direction": 1
+      },
+      "id": "unwarp--inverse"
+    },
+    {
+      "name": "Camera Tilt",
+      "set": {
+        "pinOn": false,
+        "camOn": true,
+        "tilt": 55,
+        "fov": 60,
+        "showPoints": false,
+        "horizonFade": 30
+      },
+      "id": "camera-tilt"
+    },
+    {
+      "name": "Camera Orbit",
+      "set": {
+        "pinOn": false,
+        "camOn": true,
+        "tilt": 25,
+        "pan": -35,
+        "roll": 6,
+        "fov": 45,
+        "zoom": 90,
+        "showPoints": false
+      },
+      "id": "camera-orbit"
+    },
+    {
+      "name": "Infinite Floor",
+      "set": {
+        "pinOn": false,
+        "camOn": true,
+        "tilt": 72,
+        "fov": 70,
+        "zoom": 60,
+        "edges": 2,
+        "horizonFade": 60,
+        "showPoints": false,
+        "shiftY": 200
+      },
+      "id": "infinite-floor"
+    }
+  ],
+  "passes": [
+    {
+      "shader": "pass1.frag",
+      "target": "pc1",
+      "scale": 0.5
+    },
+    {
+      "shader": "pass2.frag",
+      "target": "pc2",
+      "scale": 0.25,
+      "inputs": {
+        "pc1": "pc1"
+      }
+    },
+    {
+      "shader": "pass3.frag",
+      "target": "pc3",
+      "scale": 0.125,
+      "inputs": {
+        "pc2": "pc2"
+      }
+    },
+    {
+      "shader": "pass4.frag",
+      "target": "pc4",
+      "scale": 0.125,
+      "inputs": {
+        "pc3": "pc3"
+      }
+    },
+    {
+      "shader": "pass5.frag",
+      "inputs": {
+        "pc1": "pc1",
+        "pc2": "pc2",
+        "pc3": "pc3",
+        "pc4": "pc4"
+      }
+    }
+  ],
+  "margin": 1000
+}

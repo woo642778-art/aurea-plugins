@@ -1,0 +1,3470 @@
+{
+  "aureaPlugin": 3.1,
+  "id": "community.bxfx.distortion-selector",
+  "version": "1.0.0",
+  "author": "aurea-plugins (independent implementation)",
+  "name": {
+    "en": "BX Distortion Selector",
+    "pt-BR": "BX Distortion Selector"
+  },
+  "description": {
+    "en": "Limits distortion to selected areas. The distortion of the effects above it is measured against an undistorted reference copy of the layer (coarse-to-fine optical flow) and scaled by the selection, so the warp fades out smoothly with no double image (or crossfades), or a built-in distortion (turbulent, bulge / pinch, twirl, ripple, wave warp) is applied exactly. Selection from up to four masks (baked polygons with mode, feather, expansion, opacity, inversion), two parametric shapes and a luma / alpha matte with black / white points and smoothness, boundary smoothness, amount and invert. Independent counterpart of the BAO Plugins tool \"Distortion Selector\" for AUREA, written from scratch (own maths and scripts; no BAO code or assets). Not affiliated with or endorsed by BAO Plugins or aescripts.",
+    "pt-BR": "Limits distortion to selected areas. The distortion of the effects above it is measured against an undistorted reference copy of the layer (coarse-to-fine optical flow) and scaled by the selection, so the warp fades out smoothly with no double image (or crossfades), or a built-in distortion (turbulent, bulge / pinch, twirl, ripple, wave warp) is applied exactly. Selection from up to four masks (baked polygons with mode, feather, expansion, opacity, inversion), two parametric shapes and a luma / alpha matte with black / white points and smoothness, boundary smoothness, amount and invert. Equivalente independente da ferramenta \"Distortion Selector\" da BAO Plugins para o AUREA, escrito do zero (matematica e scripts proprios; nenhum codigo ou recurso da BAO). Sem vinculo com a BAO Plugins ou a aescripts."
+  },
+  "category": "BX Distort",
+  "kind": "shader3d",
+  "params": [
+    {
+      "id": "dsSource",
+      "type": "enum",
+      "label": "Distortion",
+      "options": [
+        "Effects Above (Reference Layer)",
+        "Built-in: Turbulent",
+        "Built-in: Bulge / Pinch",
+        "Built-in: Twirl",
+        "Built-in: Ripple",
+        "Built-in: Wave Warp"
+      ],
+      "default": 0
+    },
+    {
+      "id": "refLayer",
+      "type": "layerImage",
+      "label": "Reference Layer (undistorted copy)"
+    },
+    {
+      "id": "refAlign",
+      "type": "enum",
+      "label": "Reference Alignment",
+      "options": [
+        "Composition (same transform)",
+        "Layer Bounds"
+      ],
+      "default": 0
+    },
+    {
+      "id": "method",
+      "type": "enum",
+      "label": "Method",
+      "options": [
+        "Displacement (no ghosting)",
+        "Crossfade"
+      ],
+      "default": 0
+    },
+    {
+      "id": "selAmount",
+      "type": "float",
+      "label": "Distortion Amount %",
+      "default": 100,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "selInvert",
+      "type": "bool",
+      "label": "Invert Selection",
+      "default": false
+    },
+    {
+      "id": "selSmooth",
+      "type": "float",
+      "label": "Boundary Smoothness",
+      "default": 0,
+      "min": 0,
+      "max": 1000
+    },
+    {
+      "id": "biAmount",
+      "type": "float",
+      "label": "Built-in Amount",
+      "default": 40,
+      "min": -500,
+      "max": 500
+    },
+    {
+      "id": "biSize",
+      "type": "float",
+      "label": "Built-in Size",
+      "default": 120,
+      "min": 2,
+      "max": 4000
+    },
+    {
+      "id": "biComplexity",
+      "type": "int",
+      "label": "Built-in Complexity",
+      "default": 3,
+      "min": 1,
+      "max": 8
+    },
+    {
+      "id": "biEvolution",
+      "type": "angle",
+      "label": "Built-in Evolution",
+      "default": 0,
+      "min": -360,
+      "max": 360
+    },
+    {
+      "id": "biCenter",
+      "type": "point",
+      "label": "Built-in Center",
+      "default": [
+        0.5,
+        0.5
+      ]
+    },
+    {
+      "id": "biRadius",
+      "type": "float",
+      "label": "Built-in Radius",
+      "default": 500,
+      "min": 1,
+      "max": 10000
+    },
+    {
+      "id": "biAngle",
+      "type": "angle",
+      "label": "Built-in Angle",
+      "default": 90,
+      "min": -360,
+      "max": 360
+    },
+    {
+      "id": "biWavelength",
+      "type": "float",
+      "label": "Built-in Wavelength",
+      "default": 80,
+      "min": 2,
+      "max": 4000
+    },
+    {
+      "id": "biPhase",
+      "type": "angle",
+      "label": "Built-in Phase",
+      "default": 0,
+      "min": -360,
+      "max": 360
+    },
+    {
+      "id": "m1On",
+      "type": "bool",
+      "label": "Mask Selector 1",
+      "default": true
+    },
+    {
+      "id": "m1Mask",
+      "type": "int",
+      "label": "Mask 1: Mask Number",
+      "default": 1,
+      "min": 1,
+      "max": 32,
+      "visible_if": {
+        "param": "m1On",
+        "equals": true
+      }
+    },
+    {
+      "id": "m1Mode",
+      "type": "enum",
+      "label": "Mask 1: Mode",
+      "options": [
+        "Add",
+        "Subtract",
+        "Intersect",
+        "Difference",
+        "Lighten",
+        "Darken"
+      ],
+      "default": 0,
+      "visible_if": {
+        "param": "m1On",
+        "equals": true
+      }
+    },
+    {
+      "id": "m1Feather",
+      "type": "float",
+      "label": "Mask 1: Feather",
+      "default": 40,
+      "min": 0,
+      "max": 2000,
+      "visible_if": {
+        "param": "m1On",
+        "equals": true
+      }
+    },
+    {
+      "id": "m1Expand",
+      "type": "float",
+      "label": "Mask 1: Expansion",
+      "default": 0,
+      "min": -2000,
+      "max": 2000,
+      "visible_if": {
+        "param": "m1On",
+        "equals": true
+      }
+    },
+    {
+      "id": "m1Opacity",
+      "type": "float",
+      "label": "Mask 1: Opacity %",
+      "default": 100,
+      "min": 0,
+      "max": 100,
+      "visible_if": {
+        "param": "m1On",
+        "equals": true
+      }
+    },
+    {
+      "id": "m1Inv",
+      "type": "bool",
+      "label": "Mask 1: Inverted",
+      "default": false,
+      "visible_if": {
+        "param": "m1On",
+        "equals": true
+      }
+    },
+    {
+      "id": "m2On",
+      "type": "bool",
+      "label": "Mask Selector 2",
+      "default": false
+    },
+    {
+      "id": "m2Mask",
+      "type": "int",
+      "label": "Mask 2: Mask Number",
+      "default": 2,
+      "min": 1,
+      "max": 32,
+      "visible_if": {
+        "param": "m2On",
+        "equals": true
+      }
+    },
+    {
+      "id": "m2Mode",
+      "type": "enum",
+      "label": "Mask 2: Mode",
+      "options": [
+        "Add",
+        "Subtract",
+        "Intersect",
+        "Difference",
+        "Lighten",
+        "Darken"
+      ],
+      "default": 0,
+      "visible_if": {
+        "param": "m2On",
+        "equals": true
+      }
+    },
+    {
+      "id": "m2Feather",
+      "type": "float",
+      "label": "Mask 2: Feather",
+      "default": 40,
+      "min": 0,
+      "max": 2000,
+      "visible_if": {
+        "param": "m2On",
+        "equals": true
+      }
+    },
+    {
+      "id": "m2Expand",
+      "type": "float",
+      "label": "Mask 2: Expansion",
+      "default": 0,
+      "min": -2000,
+      "max": 2000,
+      "visible_if": {
+        "param": "m2On",
+        "equals": true
+      }
+    },
+    {
+      "id": "m2Opacity",
+      "type": "float",
+      "label": "Mask 2: Opacity %",
+      "default": 100,
+      "min": 0,
+      "max": 100,
+      "visible_if": {
+        "param": "m2On",
+        "equals": true
+      }
+    },
+    {
+      "id": "m2Inv",
+      "type": "bool",
+      "label": "Mask 2: Inverted",
+      "default": false,
+      "visible_if": {
+        "param": "m2On",
+        "equals": true
+      }
+    },
+    {
+      "id": "m3On",
+      "type": "bool",
+      "label": "Mask Selector 3",
+      "default": false
+    },
+    {
+      "id": "m3Mask",
+      "type": "int",
+      "label": "Mask 3: Mask Number",
+      "default": 3,
+      "min": 1,
+      "max": 32,
+      "visible_if": {
+        "param": "m3On",
+        "equals": true
+      }
+    },
+    {
+      "id": "m3Mode",
+      "type": "enum",
+      "label": "Mask 3: Mode",
+      "options": [
+        "Add",
+        "Subtract",
+        "Intersect",
+        "Difference",
+        "Lighten",
+        "Darken"
+      ],
+      "default": 0,
+      "visible_if": {
+        "param": "m3On",
+        "equals": true
+      }
+    },
+    {
+      "id": "m3Feather",
+      "type": "float",
+      "label": "Mask 3: Feather",
+      "default": 40,
+      "min": 0,
+      "max": 2000,
+      "visible_if": {
+        "param": "m3On",
+        "equals": true
+      }
+    },
+    {
+      "id": "m3Expand",
+      "type": "float",
+      "label": "Mask 3: Expansion",
+      "default": 0,
+      "min": -2000,
+      "max": 2000,
+      "visible_if": {
+        "param": "m3On",
+        "equals": true
+      }
+    },
+    {
+      "id": "m3Opacity",
+      "type": "float",
+      "label": "Mask 3: Opacity %",
+      "default": 100,
+      "min": 0,
+      "max": 100,
+      "visible_if": {
+        "param": "m3On",
+        "equals": true
+      }
+    },
+    {
+      "id": "m3Inv",
+      "type": "bool",
+      "label": "Mask 3: Inverted",
+      "default": false,
+      "visible_if": {
+        "param": "m3On",
+        "equals": true
+      }
+    },
+    {
+      "id": "m4On",
+      "type": "bool",
+      "label": "Mask Selector 4",
+      "default": false
+    },
+    {
+      "id": "m4Mask",
+      "type": "int",
+      "label": "Mask 4: Mask Number",
+      "default": 4,
+      "min": 1,
+      "max": 32,
+      "visible_if": {
+        "param": "m4On",
+        "equals": true
+      }
+    },
+    {
+      "id": "m4Mode",
+      "type": "enum",
+      "label": "Mask 4: Mode",
+      "options": [
+        "Add",
+        "Subtract",
+        "Intersect",
+        "Difference",
+        "Lighten",
+        "Darken"
+      ],
+      "default": 0,
+      "visible_if": {
+        "param": "m4On",
+        "equals": true
+      }
+    },
+    {
+      "id": "m4Feather",
+      "type": "float",
+      "label": "Mask 4: Feather",
+      "default": 40,
+      "min": 0,
+      "max": 2000,
+      "visible_if": {
+        "param": "m4On",
+        "equals": true
+      }
+    },
+    {
+      "id": "m4Expand",
+      "type": "float",
+      "label": "Mask 4: Expansion",
+      "default": 0,
+      "min": -2000,
+      "max": 2000,
+      "visible_if": {
+        "param": "m4On",
+        "equals": true
+      }
+    },
+    {
+      "id": "m4Opacity",
+      "type": "float",
+      "label": "Mask 4: Opacity %",
+      "default": 100,
+      "min": 0,
+      "max": 100,
+      "visible_if": {
+        "param": "m4On",
+        "equals": true
+      }
+    },
+    {
+      "id": "m4Inv",
+      "type": "bool",
+      "label": "Mask 4: Inverted",
+      "default": false,
+      "visible_if": {
+        "param": "m4On",
+        "equals": true
+      }
+    },
+    {
+      "id": "s1Type",
+      "type": "enum",
+      "label": "Shape 1",
+      "options": [
+        "Off",
+        "Ellipse",
+        "Rectangle",
+        "Rounded Rectangle",
+        "Diamond"
+      ],
+      "default": 0
+    },
+    {
+      "id": "s1Center",
+      "type": "point",
+      "label": "Shape 1: Center",
+      "default": [
+        0.5,
+        0.5
+      ]
+    },
+    {
+      "id": "s1W",
+      "type": "float",
+      "label": "Shape 1: Width",
+      "default": 700,
+      "min": 1,
+      "max": 20000
+    },
+    {
+      "id": "s1H",
+      "type": "float",
+      "label": "Shape 1: Height",
+      "default": 500,
+      "min": 1,
+      "max": 20000
+    },
+    {
+      "id": "s1Rot",
+      "type": "angle",
+      "label": "Shape 1: Rotation",
+      "default": 0,
+      "min": -360,
+      "max": 360
+    },
+    {
+      "id": "s1Round",
+      "type": "float",
+      "label": "Shape 1: Roundness %",
+      "default": 30,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "s1Feather",
+      "type": "float",
+      "label": "Shape 1: Feather",
+      "default": 80,
+      "min": 0,
+      "max": 2000
+    },
+    {
+      "id": "s1Mode",
+      "type": "enum",
+      "label": "Shape 1: Mode",
+      "options": [
+        "Add",
+        "Subtract",
+        "Intersect",
+        "Difference",
+        "Lighten",
+        "Darken"
+      ],
+      "default": 0
+    },
+    {
+      "id": "s1Inv",
+      "type": "bool",
+      "label": "Shape 1: Inverted",
+      "default": false
+    },
+    {
+      "id": "s2Type",
+      "type": "enum",
+      "label": "Shape 2",
+      "options": [
+        "Off",
+        "Ellipse",
+        "Rectangle",
+        "Rounded Rectangle",
+        "Diamond"
+      ],
+      "default": 0
+    },
+    {
+      "id": "s2Center",
+      "type": "point",
+      "label": "Shape 2: Center",
+      "default": [
+        0.5,
+        0.5
+      ]
+    },
+    {
+      "id": "s2W",
+      "type": "float",
+      "label": "Shape 2: Width",
+      "default": 700,
+      "min": 1,
+      "max": 20000
+    },
+    {
+      "id": "s2H",
+      "type": "float",
+      "label": "Shape 2: Height",
+      "default": 500,
+      "min": 1,
+      "max": 20000
+    },
+    {
+      "id": "s2Rot",
+      "type": "angle",
+      "label": "Shape 2: Rotation",
+      "default": 0,
+      "min": -360,
+      "max": 360
+    },
+    {
+      "id": "s2Round",
+      "type": "float",
+      "label": "Shape 2: Roundness %",
+      "default": 30,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "s2Feather",
+      "type": "float",
+      "label": "Shape 2: Feather",
+      "default": 80,
+      "min": 0,
+      "max": 2000
+    },
+    {
+      "id": "s2Mode",
+      "type": "enum",
+      "label": "Shape 2: Mode",
+      "options": [
+        "Add",
+        "Subtract",
+        "Intersect",
+        "Difference",
+        "Lighten",
+        "Darken"
+      ],
+      "default": 0
+    },
+    {
+      "id": "s2Inv",
+      "type": "bool",
+      "label": "Shape 2: Inverted",
+      "default": false
+    },
+    {
+      "id": "matteSource",
+      "type": "enum",
+      "label": "Matte",
+      "options": [
+        "Off",
+        "Matte Layer Luma",
+        "Matte Layer Alpha",
+        "Reference Luma",
+        "Input Luma"
+      ],
+      "default": 0
+    },
+    {
+      "id": "matteLayer",
+      "type": "layerImage",
+      "label": "Matte Layer"
+    },
+    {
+      "id": "matteMode",
+      "type": "enum",
+      "label": "Matte Mode",
+      "options": [
+        "Add",
+        "Subtract",
+        "Intersect",
+        "Difference",
+        "Lighten",
+        "Darken"
+      ],
+      "default": 2
+    },
+    {
+      "id": "matteLow",
+      "type": "float",
+      "label": "Matte Black Point %",
+      "default": 0,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "matteHigh",
+      "type": "float",
+      "label": "Matte White Point %",
+      "default": 100,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "matteBlur",
+      "type": "float",
+      "label": "Matte Smoothness",
+      "default": 4,
+      "min": 0,
+      "max": 400
+    },
+    {
+      "id": "matteInvert",
+      "type": "bool",
+      "label": "Invert Matte",
+      "default": false
+    },
+    {
+      "id": "maxDisplace",
+      "type": "float",
+      "label": "Maximum Displacement",
+      "default": 64,
+      "min": 4,
+      "max": 512
+    },
+    {
+      "id": "vectorDetail",
+      "type": "float",
+      "label": "Vector Detail",
+      "default": 100,
+      "min": 10,
+      "max": 200
+    },
+    {
+      "id": "smoothing",
+      "type": "float",
+      "label": "Vector Smoothing",
+      "default": 8,
+      "min": 0,
+      "max": 64
+    },
+    {
+      "id": "edgeAware",
+      "type": "float",
+      "label": "Edge-Aware Smoothing",
+      "default": 60,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "motionBias",
+      "type": "float",
+      "label": "Zero Motion Bias",
+      "default": 0,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "imagePrep",
+      "type": "enum",
+      "label": "Image Prep",
+      "options": [
+        "None",
+        "Contrast Enhance"
+      ],
+      "default": 0
+    },
+    {
+      "id": "dsView",
+      "type": "enum",
+      "label": "View",
+      "options": [
+        "Result",
+        "Selection",
+        "Displacement",
+        "Reference / Source"
+      ],
+      "default": 0
+    },
+    {
+      "id": "showMasks",
+      "type": "bool",
+      "label": "Show Selectors",
+      "default": true
+    },
+    {
+      "id": "bakeStep",
+      "type": "int",
+      "label": "Bake Every (frames)",
+      "default": 1,
+      "min": 1,
+      "max": 10
+    },
+    {
+      "id": "showData",
+      "type": "bool",
+      "label": "Show Mask Data (advanced)",
+      "default": false
+    },
+    {
+      "id": "dataUnits",
+      "type": "enum",
+      "label": "Data Units",
+      "options": [
+        "Relative to Layer",
+        "Layer Pixels"
+      ],
+      "default": 0,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "m0N",
+      "type": "int",
+      "label": "Mask 1 Shape Points",
+      "default": 0,
+      "min": 0,
+      "max": 24,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "m00x",
+      "type": "float",
+      "label": "Mask 1 Shape 1 X",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "m00y",
+      "type": "float",
+      "label": "Mask 1 Shape 1 Y",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "m01x",
+      "type": "float",
+      "label": "Mask 1 Shape 2 X",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "m01y",
+      "type": "float",
+      "label": "Mask 1 Shape 2 Y",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "m02x",
+      "type": "float",
+      "label": "Mask 1 Shape 3 X",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "m02y",
+      "type": "float",
+      "label": "Mask 1 Shape 3 Y",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "m03x",
+      "type": "float",
+      "label": "Mask 1 Shape 4 X",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "m03y",
+      "type": "float",
+      "label": "Mask 1 Shape 4 Y",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "m04x",
+      "type": "float",
+      "label": "Mask 1 Shape 5 X",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "m04y",
+      "type": "float",
+      "label": "Mask 1 Shape 5 Y",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "m05x",
+      "type": "float",
+      "label": "Mask 1 Shape 6 X",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "m05y",
+      "type": "float",
+      "label": "Mask 1 Shape 6 Y",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "m06x",
+      "type": "float",
+      "label": "Mask 1 Shape 7 X",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "m06y",
+      "type": "float",
+      "label": "Mask 1 Shape 7 Y",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "m07x",
+      "type": "float",
+      "label": "Mask 1 Shape 8 X",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "m07y",
+      "type": "float",
+      "label": "Mask 1 Shape 8 Y",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "m08x",
+      "type": "float",
+      "label": "Mask 1 Shape 9 X",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "m08y",
+      "type": "float",
+      "label": "Mask 1 Shape 9 Y",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "m09x",
+      "type": "float",
+      "label": "Mask 1 Shape 10 X",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "m09y",
+      "type": "float",
+      "label": "Mask 1 Shape 10 Y",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "m010x",
+      "type": "float",
+      "label": "Mask 1 Shape 11 X",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "m010y",
+      "type": "float",
+      "label": "Mask 1 Shape 11 Y",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "m011x",
+      "type": "float",
+      "label": "Mask 1 Shape 12 X",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "m011y",
+      "type": "float",
+      "label": "Mask 1 Shape 12 Y",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "m012x",
+      "type": "float",
+      "label": "Mask 1 Shape 13 X",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "m012y",
+      "type": "float",
+      "label": "Mask 1 Shape 13 Y",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "m013x",
+      "type": "float",
+      "label": "Mask 1 Shape 14 X",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "m013y",
+      "type": "float",
+      "label": "Mask 1 Shape 14 Y",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "m014x",
+      "type": "float",
+      "label": "Mask 1 Shape 15 X",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "m014y",
+      "type": "float",
+      "label": "Mask 1 Shape 15 Y",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "m015x",
+      "type": "float",
+      "label": "Mask 1 Shape 16 X",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "m015y",
+      "type": "float",
+      "label": "Mask 1 Shape 16 Y",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "m016x",
+      "type": "float",
+      "label": "Mask 1 Shape 17 X",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "m016y",
+      "type": "float",
+      "label": "Mask 1 Shape 17 Y",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "m017x",
+      "type": "float",
+      "label": "Mask 1 Shape 18 X",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "m017y",
+      "type": "float",
+      "label": "Mask 1 Shape 18 Y",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "m018x",
+      "type": "float",
+      "label": "Mask 1 Shape 19 X",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "m018y",
+      "type": "float",
+      "label": "Mask 1 Shape 19 Y",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "m019x",
+      "type": "float",
+      "label": "Mask 1 Shape 20 X",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "m019y",
+      "type": "float",
+      "label": "Mask 1 Shape 20 Y",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "m020x",
+      "type": "float",
+      "label": "Mask 1 Shape 21 X",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "m020y",
+      "type": "float",
+      "label": "Mask 1 Shape 21 Y",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "m021x",
+      "type": "float",
+      "label": "Mask 1 Shape 22 X",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "m021y",
+      "type": "float",
+      "label": "Mask 1 Shape 22 Y",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "m022x",
+      "type": "float",
+      "label": "Mask 1 Shape 23 X",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "m022y",
+      "type": "float",
+      "label": "Mask 1 Shape 23 Y",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "m023x",
+      "type": "float",
+      "label": "Mask 1 Shape 24 X",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "m023y",
+      "type": "float",
+      "label": "Mask 1 Shape 24 Y",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "m1N",
+      "type": "int",
+      "label": "Mask 2 Shape Points",
+      "default": 0,
+      "min": 0,
+      "max": 24,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "m10x",
+      "type": "float",
+      "label": "Mask 2 Shape 1 X",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "m10y",
+      "type": "float",
+      "label": "Mask 2 Shape 1 Y",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "m11x",
+      "type": "float",
+      "label": "Mask 2 Shape 2 X",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "m11y",
+      "type": "float",
+      "label": "Mask 2 Shape 2 Y",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "m12x",
+      "type": "float",
+      "label": "Mask 2 Shape 3 X",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "m12y",
+      "type": "float",
+      "label": "Mask 2 Shape 3 Y",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "m13x",
+      "type": "float",
+      "label": "Mask 2 Shape 4 X",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "m13y",
+      "type": "float",
+      "label": "Mask 2 Shape 4 Y",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "m14x",
+      "type": "float",
+      "label": "Mask 2 Shape 5 X",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "m14y",
+      "type": "float",
+      "label": "Mask 2 Shape 5 Y",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "m15x",
+      "type": "float",
+      "label": "Mask 2 Shape 6 X",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "m15y",
+      "type": "float",
+      "label": "Mask 2 Shape 6 Y",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "m16x",
+      "type": "float",
+      "label": "Mask 2 Shape 7 X",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "m16y",
+      "type": "float",
+      "label": "Mask 2 Shape 7 Y",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "m17x",
+      "type": "float",
+      "label": "Mask 2 Shape 8 X",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "m17y",
+      "type": "float",
+      "label": "Mask 2 Shape 8 Y",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "m18x",
+      "type": "float",
+      "label": "Mask 2 Shape 9 X",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "m18y",
+      "type": "float",
+      "label": "Mask 2 Shape 9 Y",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "m19x",
+      "type": "float",
+      "label": "Mask 2 Shape 10 X",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "m19y",
+      "type": "float",
+      "label": "Mask 2 Shape 10 Y",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "m110x",
+      "type": "float",
+      "label": "Mask 2 Shape 11 X",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "m110y",
+      "type": "float",
+      "label": "Mask 2 Shape 11 Y",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "m111x",
+      "type": "float",
+      "label": "Mask 2 Shape 12 X",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "m111y",
+      "type": "float",
+      "label": "Mask 2 Shape 12 Y",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "m112x",
+      "type": "float",
+      "label": "Mask 2 Shape 13 X",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "m112y",
+      "type": "float",
+      "label": "Mask 2 Shape 13 Y",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "m113x",
+      "type": "float",
+      "label": "Mask 2 Shape 14 X",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "m113y",
+      "type": "float",
+      "label": "Mask 2 Shape 14 Y",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "m114x",
+      "type": "float",
+      "label": "Mask 2 Shape 15 X",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "m114y",
+      "type": "float",
+      "label": "Mask 2 Shape 15 Y",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "m115x",
+      "type": "float",
+      "label": "Mask 2 Shape 16 X",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "m115y",
+      "type": "float",
+      "label": "Mask 2 Shape 16 Y",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "m116x",
+      "type": "float",
+      "label": "Mask 2 Shape 17 X",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "m116y",
+      "type": "float",
+      "label": "Mask 2 Shape 17 Y",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "m117x",
+      "type": "float",
+      "label": "Mask 2 Shape 18 X",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "m117y",
+      "type": "float",
+      "label": "Mask 2 Shape 18 Y",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "m118x",
+      "type": "float",
+      "label": "Mask 2 Shape 19 X",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "m118y",
+      "type": "float",
+      "label": "Mask 2 Shape 19 Y",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "m119x",
+      "type": "float",
+      "label": "Mask 2 Shape 20 X",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "m119y",
+      "type": "float",
+      "label": "Mask 2 Shape 20 Y",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "m120x",
+      "type": "float",
+      "label": "Mask 2 Shape 21 X",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "m120y",
+      "type": "float",
+      "label": "Mask 2 Shape 21 Y",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "m121x",
+      "type": "float",
+      "label": "Mask 2 Shape 22 X",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "m121y",
+      "type": "float",
+      "label": "Mask 2 Shape 22 Y",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "m122x",
+      "type": "float",
+      "label": "Mask 2 Shape 23 X",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "m122y",
+      "type": "float",
+      "label": "Mask 2 Shape 23 Y",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "m123x",
+      "type": "float",
+      "label": "Mask 2 Shape 24 X",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "m123y",
+      "type": "float",
+      "label": "Mask 2 Shape 24 Y",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "m2N",
+      "type": "int",
+      "label": "Mask 3 Shape Points",
+      "default": 0,
+      "min": 0,
+      "max": 24,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "m20x",
+      "type": "float",
+      "label": "Mask 3 Shape 1 X",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "m20y",
+      "type": "float",
+      "label": "Mask 3 Shape 1 Y",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "m21x",
+      "type": "float",
+      "label": "Mask 3 Shape 2 X",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "m21y",
+      "type": "float",
+      "label": "Mask 3 Shape 2 Y",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "m22x",
+      "type": "float",
+      "label": "Mask 3 Shape 3 X",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "m22y",
+      "type": "float",
+      "label": "Mask 3 Shape 3 Y",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "m23x",
+      "type": "float",
+      "label": "Mask 3 Shape 4 X",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "m23y",
+      "type": "float",
+      "label": "Mask 3 Shape 4 Y",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "m24x",
+      "type": "float",
+      "label": "Mask 3 Shape 5 X",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "m24y",
+      "type": "float",
+      "label": "Mask 3 Shape 5 Y",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "m25x",
+      "type": "float",
+      "label": "Mask 3 Shape 6 X",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "m25y",
+      "type": "float",
+      "label": "Mask 3 Shape 6 Y",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "m26x",
+      "type": "float",
+      "label": "Mask 3 Shape 7 X",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "m26y",
+      "type": "float",
+      "label": "Mask 3 Shape 7 Y",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "m27x",
+      "type": "float",
+      "label": "Mask 3 Shape 8 X",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "m27y",
+      "type": "float",
+      "label": "Mask 3 Shape 8 Y",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "m28x",
+      "type": "float",
+      "label": "Mask 3 Shape 9 X",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "m28y",
+      "type": "float",
+      "label": "Mask 3 Shape 9 Y",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "m29x",
+      "type": "float",
+      "label": "Mask 3 Shape 10 X",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "m29y",
+      "type": "float",
+      "label": "Mask 3 Shape 10 Y",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "m210x",
+      "type": "float",
+      "label": "Mask 3 Shape 11 X",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "m210y",
+      "type": "float",
+      "label": "Mask 3 Shape 11 Y",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "m211x",
+      "type": "float",
+      "label": "Mask 3 Shape 12 X",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "m211y",
+      "type": "float",
+      "label": "Mask 3 Shape 12 Y",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "m212x",
+      "type": "float",
+      "label": "Mask 3 Shape 13 X",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "m212y",
+      "type": "float",
+      "label": "Mask 3 Shape 13 Y",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "m213x",
+      "type": "float",
+      "label": "Mask 3 Shape 14 X",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "m213y",
+      "type": "float",
+      "label": "Mask 3 Shape 14 Y",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "m214x",
+      "type": "float",
+      "label": "Mask 3 Shape 15 X",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "m214y",
+      "type": "float",
+      "label": "Mask 3 Shape 15 Y",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "m215x",
+      "type": "float",
+      "label": "Mask 3 Shape 16 X",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "m215y",
+      "type": "float",
+      "label": "Mask 3 Shape 16 Y",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "m216x",
+      "type": "float",
+      "label": "Mask 3 Shape 17 X",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "m216y",
+      "type": "float",
+      "label": "Mask 3 Shape 17 Y",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "m217x",
+      "type": "float",
+      "label": "Mask 3 Shape 18 X",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "m217y",
+      "type": "float",
+      "label": "Mask 3 Shape 18 Y",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "m218x",
+      "type": "float",
+      "label": "Mask 3 Shape 19 X",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "m218y",
+      "type": "float",
+      "label": "Mask 3 Shape 19 Y",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "m219x",
+      "type": "float",
+      "label": "Mask 3 Shape 20 X",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "m219y",
+      "type": "float",
+      "label": "Mask 3 Shape 20 Y",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "m220x",
+      "type": "float",
+      "label": "Mask 3 Shape 21 X",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "m220y",
+      "type": "float",
+      "label": "Mask 3 Shape 21 Y",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "m221x",
+      "type": "float",
+      "label": "Mask 3 Shape 22 X",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "m221y",
+      "type": "float",
+      "label": "Mask 3 Shape 22 Y",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "m222x",
+      "type": "float",
+      "label": "Mask 3 Shape 23 X",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "m222y",
+      "type": "float",
+      "label": "Mask 3 Shape 23 Y",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "m223x",
+      "type": "float",
+      "label": "Mask 3 Shape 24 X",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "m223y",
+      "type": "float",
+      "label": "Mask 3 Shape 24 Y",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "m3N",
+      "type": "int",
+      "label": "Mask 4 Shape Points",
+      "default": 0,
+      "min": 0,
+      "max": 24,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "m30x",
+      "type": "float",
+      "label": "Mask 4 Shape 1 X",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "m30y",
+      "type": "float",
+      "label": "Mask 4 Shape 1 Y",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "m31x",
+      "type": "float",
+      "label": "Mask 4 Shape 2 X",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "m31y",
+      "type": "float",
+      "label": "Mask 4 Shape 2 Y",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "m32x",
+      "type": "float",
+      "label": "Mask 4 Shape 3 X",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "m32y",
+      "type": "float",
+      "label": "Mask 4 Shape 3 Y",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "m33x",
+      "type": "float",
+      "label": "Mask 4 Shape 4 X",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "m33y",
+      "type": "float",
+      "label": "Mask 4 Shape 4 Y",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "m34x",
+      "type": "float",
+      "label": "Mask 4 Shape 5 X",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "m34y",
+      "type": "float",
+      "label": "Mask 4 Shape 5 Y",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "m35x",
+      "type": "float",
+      "label": "Mask 4 Shape 6 X",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "m35y",
+      "type": "float",
+      "label": "Mask 4 Shape 6 Y",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "m36x",
+      "type": "float",
+      "label": "Mask 4 Shape 7 X",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "m36y",
+      "type": "float",
+      "label": "Mask 4 Shape 7 Y",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "m37x",
+      "type": "float",
+      "label": "Mask 4 Shape 8 X",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "m37y",
+      "type": "float",
+      "label": "Mask 4 Shape 8 Y",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "m38x",
+      "type": "float",
+      "label": "Mask 4 Shape 9 X",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "m38y",
+      "type": "float",
+      "label": "Mask 4 Shape 9 Y",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "m39x",
+      "type": "float",
+      "label": "Mask 4 Shape 10 X",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "m39y",
+      "type": "float",
+      "label": "Mask 4 Shape 10 Y",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "m310x",
+      "type": "float",
+      "label": "Mask 4 Shape 11 X",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "m310y",
+      "type": "float",
+      "label": "Mask 4 Shape 11 Y",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "m311x",
+      "type": "float",
+      "label": "Mask 4 Shape 12 X",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "m311y",
+      "type": "float",
+      "label": "Mask 4 Shape 12 Y",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "m312x",
+      "type": "float",
+      "label": "Mask 4 Shape 13 X",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "m312y",
+      "type": "float",
+      "label": "Mask 4 Shape 13 Y",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "m313x",
+      "type": "float",
+      "label": "Mask 4 Shape 14 X",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "m313y",
+      "type": "float",
+      "label": "Mask 4 Shape 14 Y",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "m314x",
+      "type": "float",
+      "label": "Mask 4 Shape 15 X",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "m314y",
+      "type": "float",
+      "label": "Mask 4 Shape 15 Y",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "m315x",
+      "type": "float",
+      "label": "Mask 4 Shape 16 X",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "m315y",
+      "type": "float",
+      "label": "Mask 4 Shape 16 Y",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "m316x",
+      "type": "float",
+      "label": "Mask 4 Shape 17 X",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "m316y",
+      "type": "float",
+      "label": "Mask 4 Shape 17 Y",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "m317x",
+      "type": "float",
+      "label": "Mask 4 Shape 18 X",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "m317y",
+      "type": "float",
+      "label": "Mask 4 Shape 18 Y",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "m318x",
+      "type": "float",
+      "label": "Mask 4 Shape 19 X",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "m318y",
+      "type": "float",
+      "label": "Mask 4 Shape 19 Y",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "m319x",
+      "type": "float",
+      "label": "Mask 4 Shape 20 X",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "m319y",
+      "type": "float",
+      "label": "Mask 4 Shape 20 Y",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "m320x",
+      "type": "float",
+      "label": "Mask 4 Shape 21 X",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "m320y",
+      "type": "float",
+      "label": "Mask 4 Shape 21 Y",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "m321x",
+      "type": "float",
+      "label": "Mask 4 Shape 22 X",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "m321y",
+      "type": "float",
+      "label": "Mask 4 Shape 22 Y",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "m322x",
+      "type": "float",
+      "label": "Mask 4 Shape 23 X",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "m322y",
+      "type": "float",
+      "label": "Mask 4 Shape 23 Y",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "m323x",
+      "type": "float",
+      "label": "Mask 4 Shape 24 X",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "m323y",
+      "type": "float",
+      "label": "Mask 4 Shape 24 Y",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    }
+  ],
+  "script": "main.js",
+  "ui": {
+    "actions": [
+      {
+        "id": "dsLoad",
+        "title": "Distortion Selector: Load Masks",
+        "placement": "layer.menu",
+        "call": "dsLoadMasks"
+      },
+      {
+        "id": "dsLoadBar",
+        "title": "Distortion Selector: Load Masks",
+        "placement": "layer.toolbar",
+        "icon": "wand",
+        "call": "dsLoadMasks"
+      },
+      {
+        "id": "dsRef",
+        "title": "Distortion Selector: Make Reference Layer",
+        "placement": "layer.menu",
+        "call": "dsMakeReference"
+      }
+    ]
+  },
+  "parameterStorage": "texture",
+  "presets": [
+    {
+      "name": "Turbulence In Mask",
+      "set": {
+        "m00x": 0.72,
+        "m00y": 0.5,
+        "m01x": 0.7125,
+        "m01y": 0.5776,
+        "m02x": 0.6905,
+        "m02y": 0.65,
+        "m03x": 0.6556,
+        "m03y": 0.7121,
+        "m04x": 0.61,
+        "m04y": 0.7598,
+        "m05x": 0.5569,
+        "m05y": 0.7898,
+        "m06x": 0.5,
+        "m06y": 0.8,
+        "m07x": 0.4431,
+        "m07y": 0.7898,
+        "m08x": 0.39,
+        "m08y": 0.7598,
+        "m09x": 0.3444,
+        "m09y": 0.7121,
+        "m010x": 0.3095,
+        "m010y": 0.65,
+        "m011x": 0.2875,
+        "m011y": 0.5776,
+        "m012x": 0.28,
+        "m012y": 0.5,
+        "m013x": 0.2875,
+        "m013y": 0.4224,
+        "m014x": 0.3095,
+        "m014y": 0.35,
+        "m015x": 0.3444,
+        "m015y": 0.2879,
+        "m016x": 0.39,
+        "m016y": 0.2402,
+        "m017x": 0.4431,
+        "m017y": 0.2102,
+        "m018x": 0.5,
+        "m018y": 0.2,
+        "m019x": 0.5569,
+        "m019y": 0.2102,
+        "m020x": 0.61,
+        "m020y": 0.2402,
+        "m021x": 0.6556,
+        "m021y": 0.2879,
+        "m022x": 0.6905,
+        "m022y": 0.35,
+        "m023x": 0.7125,
+        "m023y": 0.4224,
+        "m0N": 24,
+        "dataUnits": 0,
+        "showMasks": true,
+        "dsSource": 1,
+        "biAmount": 60,
+        "biSize": 90,
+        "m1Feather": 120
+      },
+      "id": "turbulence-in-mask"
+    },
+    {
+      "name": "Bulge In Ellipse",
+      "set": {
+        "dsSource": 2,
+        "biAmount": 70,
+        "biRadius": 600,
+        "m1On": false,
+        "s1Type": 1,
+        "s1W": 900,
+        "s1H": 600,
+        "s1Feather": 300,
+        "showMasks": true
+      },
+      "id": "bulge-in-ellipse"
+    },
+    {
+      "name": "Twirl Outside Shape",
+      "set": {
+        "dsSource": 3,
+        "biAngle": 110,
+        "biRadius": 1100,
+        "m1On": false,
+        "s1Type": 3,
+        "s1W": 800,
+        "s1H": 450,
+        "s1Feather": 200,
+        "s1Inv": true
+      },
+      "id": "twirl-outside-shape"
+    },
+    {
+      "name": "Ripple By Luma",
+      "set": {
+        "dsSource": 4,
+        "biAmount": 320,
+        "biRadius": 2000,
+        "m1On": false,
+        "matteSource": 4,
+        "matteLow": 35,
+        "matteHigh": 70,
+        "matteBlur": 12,
+        "showMasks": false
+      },
+      "id": "ripple-by-luma"
+    },
+    {
+      "name": "Wave Warp Two Shapes",
+      "set": {
+        "dsSource": 5,
+        "biAmount": 150,
+        "biWavelength": 60,
+        "biAngle": 0,
+        "m1On": false,
+        "s1Type": 1,
+        "s1Center": [
+          0.3,
+          0.5
+        ],
+        "s1W": 500,
+        "s1H": 500,
+        "s2Type": 4,
+        "s2Center": [
+          0.72,
+          0.5
+        ],
+        "s2W": 600,
+        "s2H": 600,
+        "s1Feather": 100,
+        "s2Feather": 100
+      },
+      "id": "wave-warp-two-shapes"
+    },
+    {
+      "name": "Selection View",
+      "set": {
+        "m00x": 0.72,
+        "m00y": 0.5,
+        "m01x": 0.7125,
+        "m01y": 0.5776,
+        "m02x": 0.6905,
+        "m02y": 0.65,
+        "m03x": 0.6556,
+        "m03y": 0.7121,
+        "m04x": 0.61,
+        "m04y": 0.7598,
+        "m05x": 0.5569,
+        "m05y": 0.7898,
+        "m06x": 0.5,
+        "m06y": 0.8,
+        "m07x": 0.4431,
+        "m07y": 0.7898,
+        "m08x": 0.39,
+        "m08y": 0.7598,
+        "m09x": 0.3444,
+        "m09y": 0.7121,
+        "m010x": 0.3095,
+        "m010y": 0.65,
+        "m011x": 0.2875,
+        "m011y": 0.5776,
+        "m012x": 0.28,
+        "m012y": 0.5,
+        "m013x": 0.2875,
+        "m013y": 0.4224,
+        "m014x": 0.3095,
+        "m014y": 0.35,
+        "m015x": 0.3444,
+        "m015y": 0.2879,
+        "m016x": 0.39,
+        "m016y": 0.2402,
+        "m017x": 0.4431,
+        "m017y": 0.2102,
+        "m018x": 0.5,
+        "m018y": 0.2,
+        "m019x": 0.5569,
+        "m019y": 0.2102,
+        "m020x": 0.61,
+        "m020y": 0.2402,
+        "m021x": 0.6556,
+        "m021y": 0.2879,
+        "m022x": 0.6905,
+        "m022y": 0.35,
+        "m023x": 0.7125,
+        "m023y": 0.4224,
+        "m0N": 24,
+        "dataUnits": 0,
+        "showMasks": true,
+        "dsSource": 1,
+        "dsView": 1,
+        "s1Type": 2,
+        "s1Mode": 1,
+        "s1W": 400,
+        "s1H": 300,
+        "s1Feather": 60
+      },
+      "id": "selection-view"
+    }
+  ],
+  "passes": [
+    {
+      "shader": "pass1.frag",
+      "target": "dsfl",
+      "scale": 0.25
+    },
+    {
+      "shader": "pass2.frag",
+      "target": "dsfgh",
+      "scale": 0.25,
+      "inputs": {
+        "dsfl": "dsfl"
+      }
+    },
+    {
+      "shader": "pass3.frag",
+      "target": "dsfgv",
+      "scale": 0.25,
+      "inputs": {
+        "dsfgh": "dsfgh"
+      }
+    },
+    {
+      "shader": "pass4.frag",
+      "target": "dsfh",
+      "scale": 0.5
+    },
+    {
+      "shader": "pass5.frag",
+      "target": "dsf0",
+      "scale": 0.125,
+      "inputs": {
+        "dsfgv": "dsfgv"
+      }
+    },
+    {
+      "shader": "pass6.frag",
+      "target": "dsf1",
+      "scale": 0.25,
+      "inputs": {
+        "dsf0": "dsf0",
+        "dsfgv": "dsfgv"
+      }
+    },
+    {
+      "shader": "pass7.frag",
+      "target": "dsf2",
+      "scale": 0.5,
+      "inputs": {
+        "dsf1": "dsf1",
+        "dsfh": "dsfh"
+      }
+    },
+    {
+      "shader": "pass8.frag",
+      "target": "dsfs",
+      "scale": 0.5,
+      "inputs": {
+        "dsf2": "dsf2",
+        "dsfh": "dsfh"
+      }
+    },
+    {
+      "shader": "pass9.frag",
+      "target": "dsm",
+      "scale": 0.5
+    },
+    {
+      "shader": "pass10.frag",
+      "target": "dsmbh",
+      "scale": 0.5,
+      "inputs": {
+        "dsm": "dsm"
+      }
+    },
+    {
+      "shader": "pass11.frag",
+      "target": "dsmbv",
+      "scale": 0.5,
+      "inputs": {
+        "dsmbh": "dsmbh"
+      }
+    },
+    {
+      "shader": "pass12.frag",
+      "inputs": {
+        "dsfs": "dsfs",
+        "dsmbv": "dsmbv"
+      }
+    }
+  ],
+  "margin": 300
+}
