@@ -1,0 +1,442 @@
+{
+  "aureaPlugin": 3.1,
+  "id": "community.gxfx.grid",
+  "version": "1.0.0",
+  "author": "aurea-plugins (independent implementation)",
+  "name": {
+    "en": "GX Grid",
+    "pt-BR": "GX Grid"
+  },
+  "description": {
+    "en": "Grid generator: flat, perspective floor or floor-and-ceiling grids with analytically box-filtered major and minor lines or points (no moire at any distance), scrolling, distance fade, horizon glow and a nine-level bloom over a transparent, coloured or source background. Independent counterpart of the Red Giant tool \"Red Giant Universe Grid\" for AUREA, written from scratch. Not affiliated with or endorsed by Maxon or Red Giant.",
+    "pt-BR": "Grid generator: flat, perspective floor or floor-and-ceiling grids with analytically box-filtered major and minor lines or points (no moire at any distance), scrolling, distance fade, horizon glow and a nine-level bloom over a transparent, coloured or source background. Equivalente independente da ferramenta \"Red Giant Universe Grid\" da Red Giant para o AUREA, escrito do zero. Sem vinculo com a Maxon ou a Red Giant."
+  },
+  "category": "GX Generate",
+  "kind": "shader",
+  "params": [
+    {
+      "id": "gridMode",
+      "type": "enum",
+      "label": "Grid Type",
+      "options": [
+        "Flat",
+        "Perspective Floor",
+        "Floor and Ceiling"
+      ],
+      "default": 0
+    },
+    {
+      "id": "lineStyle",
+      "type": "enum",
+      "label": "Style",
+      "options": [
+        "Lines",
+        "Points"
+      ],
+      "default": 0
+    },
+    {
+      "id": "gridCenter",
+      "type": "point",
+      "label": "Center",
+      "default": [
+        0.5,
+        0.5
+      ]
+    },
+    {
+      "id": "cellW",
+      "type": "float",
+      "label": "Cell Width",
+      "default": 80,
+      "min": 2,
+      "max": 4000
+    },
+    {
+      "id": "cellH",
+      "type": "float",
+      "label": "Cell Height",
+      "default": 80,
+      "min": 2,
+      "max": 4000
+    },
+    {
+      "id": "gridRot",
+      "type": "angle",
+      "label": "Rotation",
+      "default": 0,
+      "min": -360,
+      "max": 360
+    },
+    {
+      "id": "lineW",
+      "type": "float",
+      "label": "Line Width",
+      "default": 2,
+      "min": 0.1,
+      "max": 200
+    },
+    {
+      "id": "subdiv",
+      "type": "int",
+      "label": "Subdivisions",
+      "default": 4,
+      "min": 1,
+      "max": 20
+    },
+    {
+      "id": "minorW",
+      "type": "float",
+      "label": "Minor Line Width",
+      "default": 1,
+      "min": 0.1,
+      "max": 100
+    },
+    {
+      "id": "minorOp",
+      "type": "float",
+      "label": "Minor Opacity",
+      "default": 35,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "lineColor",
+      "type": "color",
+      "label": "Line Color",
+      "default": "#FF2BD6"
+    },
+    {
+      "id": "minorColor",
+      "type": "color",
+      "label": "Minor Color",
+      "default": "#7A3CFF"
+    },
+    {
+      "id": "intensity",
+      "type": "float",
+      "label": "Intensity",
+      "default": 150,
+      "min": 0,
+      "max": 2000
+    },
+    {
+      "id": "speed",
+      "type": "float",
+      "label": "Scroll Speed",
+      "default": 0,
+      "min": -4000,
+      "max": 4000
+    },
+    {
+      "id": "moveAngle",
+      "type": "angle",
+      "label": "Scroll Direction",
+      "default": 90,
+      "min": -360,
+      "max": 360
+    },
+    {
+      "id": "horizonY",
+      "type": "float",
+      "label": "Horizon Height (Perspective)",
+      "default": 45,
+      "min": -50,
+      "max": 150
+    },
+    {
+      "id": "camHeight",
+      "type": "float",
+      "label": "Camera Height (Perspective)",
+      "default": 40,
+      "min": 1,
+      "max": 1000
+    },
+    {
+      "id": "fov",
+      "type": "float",
+      "label": "Perspective Strength",
+      "default": 100,
+      "min": 5,
+      "max": 400
+    },
+    {
+      "id": "fog",
+      "type": "float",
+      "label": "Distance Fade",
+      "default": 30,
+      "min": 0,
+      "max": 400
+    },
+    {
+      "id": "horizonGlow",
+      "type": "float",
+      "label": "Horizon Glow",
+      "default": 60,
+      "min": 0,
+      "max": 1000
+    },
+    {
+      "id": "horizonSize",
+      "type": "float",
+      "label": "Horizon Glow Size",
+      "default": 30,
+      "min": 1,
+      "max": 400
+    },
+    {
+      "id": "horizonColor",
+      "type": "color",
+      "label": "Horizon Color",
+      "default": "#FF5AC8"
+    },
+    {
+      "id": "glowAmt",
+      "type": "float",
+      "label": "Glow",
+      "default": 80,
+      "min": 0,
+      "max": 1000
+    },
+    {
+      "id": "glowSize",
+      "type": "float",
+      "label": "Glow Size",
+      "default": 20,
+      "min": 1,
+      "max": 400
+    },
+    {
+      "id": "bgMode",
+      "type": "enum",
+      "label": "Background",
+      "options": [
+        "Transparent",
+        "Color",
+        "Source"
+      ],
+      "default": 2
+    },
+    {
+      "id": "bgColor",
+      "type": "color",
+      "label": "Background Color",
+      "default": "#0A0418",
+      "visible_if": {
+        "param": "bgMode",
+        "equals": 1
+      }
+    }
+  ],
+  "presets": [
+    {
+      "id": "retro",
+      "name": "Retro Floor",
+      "set": {
+        "gridMode": 1,
+        "bgMode": 1,
+        "speed": 300,
+        "cellW": 120,
+        "cellH": 120
+      }
+    },
+    {
+      "id": "tunnel",
+      "name": "Floor and Ceiling",
+      "set": {
+        "gridMode": 2,
+        "bgMode": 1,
+        "speed": 400,
+        "horizonY": 50
+      }
+    },
+    {
+      "id": "blue",
+      "name": "Blueprint",
+      "set": {
+        "lineColor": "#9CD7FF",
+        "minorColor": "#6FA8D8",
+        "bgMode": 1,
+        "bgColor": "#0B2A55",
+        "glowAmt": 0,
+        "intensity": 100
+      }
+    },
+    {
+      "id": "dots",
+      "name": "Dot Matrix",
+      "set": {
+        "lineStyle": 1,
+        "lineW": 6,
+        "subdiv": 1,
+        "cellW": 30,
+        "cellH": 30
+      }
+    }
+  ],
+  "passes": [
+    {
+      "shader": "pass1.frag",
+      "target": "grs"
+    },
+    {
+      "shader": "pass2.frag",
+      "target": "grge",
+      "scale": 0.5,
+      "inputs": {
+        "grs": "grs"
+      }
+    },
+    {
+      "shader": "pass3.frag",
+      "target": "grgh1",
+      "scale": 0.5,
+      "inputs": {
+        "grge": "grge"
+      }
+    },
+    {
+      "shader": "pass4.frag",
+      "target": "grgv1",
+      "scale": 0.5,
+      "inputs": {
+        "grgh1": "grgh1"
+      }
+    },
+    {
+      "shader": "pass5.frag",
+      "target": "grgh2",
+      "scale": 0.25,
+      "inputs": {
+        "grgv1": "grgv1"
+      }
+    },
+    {
+      "shader": "pass6.frag",
+      "target": "grgv2",
+      "scale": 0.25,
+      "inputs": {
+        "grgh2": "grgh2"
+      }
+    },
+    {
+      "shader": "pass7.frag",
+      "target": "grgh3",
+      "scale": 0.125,
+      "inputs": {
+        "grgv2": "grgv2"
+      }
+    },
+    {
+      "shader": "pass8.frag",
+      "target": "grgv3",
+      "scale": 0.125,
+      "inputs": {
+        "grgh3": "grgh3"
+      }
+    },
+    {
+      "shader": "pass9.frag",
+      "target": "grgh4",
+      "scale": 0.125,
+      "inputs": {
+        "grgv3": "grgv3"
+      }
+    },
+    {
+      "shader": "pass10.frag",
+      "target": "grgv4",
+      "scale": 0.125,
+      "inputs": {
+        "grgh4": "grgh4"
+      }
+    },
+    {
+      "shader": "pass11.frag",
+      "target": "grgh5",
+      "scale": 0.125,
+      "inputs": {
+        "grgv4": "grgv4"
+      }
+    },
+    {
+      "shader": "pass12.frag",
+      "target": "grgv5",
+      "scale": 0.125,
+      "inputs": {
+        "grgh5": "grgh5"
+      }
+    },
+    {
+      "shader": "pass13.frag",
+      "target": "grgh6",
+      "scale": 0.125,
+      "inputs": {
+        "grgv5": "grgv5"
+      }
+    },
+    {
+      "shader": "pass14.frag",
+      "target": "grgv6",
+      "scale": 0.125,
+      "inputs": {
+        "grgh6": "grgh6"
+      }
+    },
+    {
+      "shader": "pass15.frag",
+      "target": "grgh7",
+      "scale": 0.125,
+      "inputs": {
+        "grgv6": "grgv6"
+      }
+    },
+    {
+      "shader": "pass16.frag",
+      "target": "grgv7",
+      "scale": 0.125,
+      "inputs": {
+        "grgh7": "grgh7"
+      }
+    },
+    {
+      "shader": "pass17.frag",
+      "target": "grgh8",
+      "scale": 0.125,
+      "inputs": {
+        "grgv7": "grgv7"
+      }
+    },
+    {
+      "shader": "pass18.frag",
+      "target": "grgv8",
+      "scale": 0.125,
+      "inputs": {
+        "grgh8": "grgh8"
+      }
+    },
+    {
+      "shader": "pass19.frag",
+      "target": "grgc",
+      "scale": 0.5,
+      "inputs": {
+        "grge": "grge",
+        "grgv1": "grgv1",
+        "grgv2": "grgv2",
+        "grgv3": "grgv3",
+        "grgv4": "grgv4",
+        "grgv5": "grgv5",
+        "grgv6": "grgv6",
+        "grgv7": "grgv7",
+        "grgv8": "grgv8"
+      }
+    },
+    {
+      "shader": "pass20.frag",
+      "inputs": {
+        "grs": "grs",
+        "grgc": "grgc"
+      }
+    }
+  ]
+}

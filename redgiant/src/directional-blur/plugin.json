@@ -1,0 +1,122 @@
+{
+  "aureaPlugin": 3.1,
+  "id": "community.gxfx.directional-blur",
+  "version": "1.0.0",
+  "author": "aurea-plugins (independent implementation)",
+  "name": {
+    "en": "GX Directional Blur",
+    "pt-BR": "GX Directional Blur"
+  },
+  "description": {
+    "en": "Directional blur of any length in four log passes of eight taps (4096 effective samples, no gaps), box or gaussian profile, centred, trailing or leading placement and mix. Independent counterpart of the Red Giant tool \"Red Giant Universe Directional Blur\" for AUREA, written from scratch. Not affiliated with or endorsed by Maxon or Red Giant.",
+    "pt-BR": "Directional blur of any length in four log passes of eight taps (4096 effective samples, no gaps), box or gaussian profile, centred, trailing or leading placement and mix. Equivalente independente da ferramenta \"Red Giant Universe Directional Blur\" da Red Giant para o AUREA, escrito do zero. Sem vinculo com a Maxon ou a Red Giant."
+  },
+  "category": "GX Blur",
+  "kind": "shader",
+  "params": [
+    {
+      "id": "dbLength",
+      "type": "float",
+      "label": "Blur Length",
+      "default": 60,
+      "min": 0,
+      "max": 4000
+    },
+    {
+      "id": "dbAngle",
+      "type": "angle",
+      "label": "Direction",
+      "default": 0,
+      "min": -360,
+      "max": 360
+    },
+    {
+      "id": "dbShape",
+      "type": "enum",
+      "label": "Profile",
+      "options": [
+        "Box",
+        "Gaussian"
+      ],
+      "default": 0
+    },
+    {
+      "id": "dbMode",
+      "type": "enum",
+      "label": "Placement",
+      "options": [
+        "Centered",
+        "Trailing",
+        "Leading"
+      ],
+      "default": 0
+    },
+    {
+      "id": "dbMix",
+      "type": "float",
+      "label": "Mix",
+      "default": 100,
+      "min": 0,
+      "max": 100
+    }
+  ],
+  "presets": [
+    {
+      "id": "h",
+      "name": "Horizontal Motion",
+      "set": {
+        "dbLength": 120
+      }
+    },
+    {
+      "id": "v",
+      "name": "Vertical Smear",
+      "set": {
+        "dbAngle": 90,
+        "dbLength": 200,
+        "dbShape": 1
+      }
+    },
+    {
+      "id": "trail",
+      "name": "Speed Trail",
+      "set": {
+        "dbLength": 300,
+        "dbMode": 1
+      }
+    }
+  ],
+  "passes": [
+    {
+      "shader": "pass1.frag",
+      "target": "db0"
+    },
+    {
+      "shader": "pass2.frag",
+      "target": "db1",
+      "inputs": {
+        "db0": "db0"
+      }
+    },
+    {
+      "shader": "pass3.frag",
+      "target": "db2",
+      "inputs": {
+        "db1": "db1"
+      }
+    },
+    {
+      "shader": "pass4.frag",
+      "target": "db3",
+      "inputs": {
+        "db2": "db2"
+      }
+    },
+    {
+      "shader": "pass5.frag",
+      "inputs": {
+        "db3": "db3"
+      }
+    }
+  ]
+}

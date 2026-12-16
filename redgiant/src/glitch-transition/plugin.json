@@ -1,0 +1,261 @@
+{
+  "aureaPlugin": 3.1,
+  "id": "community.gxfx.glitch-transition",
+  "version": "1.0.0",
+  "author": "aurea-plugins (independent implementation)",
+  "name": {
+    "en": "GX Glitch Transition",
+    "pt-BR": "GX Glitch Transition"
+  },
+  "description": {
+    "en": "Glitch transition: blocks switch from A to B in a randomised order around the cut while blocks and slices displace, RGB splits and a real 8x8 DCT codec pass compresses and corrupts the frame, with noise and scanlines. Animate Transition Completion from 0 to 100. Independent counterpart of the Red Giant tool \"Red Giant Universe Glitch Transition\" for AUREA, written from scratch. Not affiliated with or endorsed by Maxon or Red Giant.",
+    "pt-BR": "Glitch transition: blocks switch from A to B in a randomised order around the cut while blocks and slices displace, RGB splits and a real 8x8 DCT codec pass compresses and corrupts the frame, with noise and scanlines. Animate Transition Completion from 0 to 100. Equivalente independente da ferramenta \"Red Giant Universe Glitch Transition\" da Red Giant para o AUREA, escrito do zero. Sem vinculo com a Maxon ou a Red Giant."
+  },
+  "category": "GX Transition",
+  "kind": "shader",
+  "params": [
+    {
+      "id": "completion",
+      "type": "float",
+      "label": "Transition Completion",
+      "default": 0,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "destLayer",
+      "type": "layerImage",
+      "label": "Incoming Layer"
+    },
+    {
+      "id": "ease",
+      "type": "enum",
+      "label": "Easing",
+      "options": [
+        "Smooth",
+        "Linear",
+        "Ease In",
+        "Ease Out",
+        "Ease In-Out (Cubic)"
+      ],
+      "default": 0
+    },
+    {
+      "id": "amount",
+      "type": "float",
+      "label": "Amount",
+      "default": 70,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "glitchRate",
+      "type": "float",
+      "label": "Glitch Rate",
+      "default": 15,
+      "min": 0.1,
+      "max": 60
+    },
+    {
+      "id": "seed",
+      "type": "float",
+      "label": "Random Seed",
+      "default": 1,
+      "min": 0,
+      "max": 1000
+    },
+    {
+      "id": "blockW",
+      "type": "float",
+      "label": "Block Width",
+      "default": 160,
+      "min": 2,
+      "max": 2000
+    },
+    {
+      "id": "blockH",
+      "type": "float",
+      "label": "Block Height",
+      "default": 40,
+      "min": 2,
+      "max": 2000
+    },
+    {
+      "id": "blockAmt",
+      "type": "float",
+      "label": "Block Amount",
+      "default": 50,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "dispX",
+      "type": "float",
+      "label": "Displace X",
+      "default": 160,
+      "min": 0,
+      "max": 2000
+    },
+    {
+      "id": "dispY",
+      "type": "float",
+      "label": "Displace Y",
+      "default": 20,
+      "min": 0,
+      "max": 2000
+    },
+    {
+      "id": "spread",
+      "type": "float",
+      "label": "Block Switch Spread",
+      "default": 70,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "sliceAmt",
+      "type": "float",
+      "label": "Slice Tears",
+      "default": 40,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "sliceH",
+      "type": "float",
+      "label": "Slice Height",
+      "default": 14,
+      "min": 1,
+      "max": 400
+    },
+    {
+      "id": "rgbSplit",
+      "type": "float",
+      "label": "RGB Split",
+      "default": 30,
+      "min": 0,
+      "max": 400
+    },
+    {
+      "id": "compression",
+      "type": "float",
+      "label": "Compression Artifacts",
+      "default": 60,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "compressBlock",
+      "type": "float",
+      "label": "Macroblock Scale",
+      "default": 2,
+      "min": 1,
+      "max": 32
+    },
+    {
+      "id": "corrupt",
+      "type": "float",
+      "label": "Block Corruption",
+      "default": 25,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "noiseAmt",
+      "type": "float",
+      "label": "Noise",
+      "default": 20,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "scanAmt",
+      "type": "float",
+      "label": "Scanlines",
+      "default": 30,
+      "min": 0,
+      "max": 100
+    }
+  ],
+  "presets": [
+    {
+      "id": "digital",
+      "name": "Digital Break",
+      "set": {}
+    },
+    {
+      "id": "codec",
+      "name": "Codec Crash",
+      "set": {
+        "compression": 100,
+        "corrupt": 80,
+        "compressBlock": 4
+      }
+    },
+    {
+      "id": "tear",
+      "name": "Slice Tear",
+      "set": {
+        "sliceAmt": 90,
+        "blockAmt": 10,
+        "compression": 20
+      }
+    },
+    {
+      "id": "rgb",
+      "name": "RGB Jolt",
+      "set": {
+        "rgbSplit": 200,
+        "blockAmt": 25
+      }
+    }
+  ],
+  "passes": [
+    {
+      "shader": "pass1.frag",
+      "target": "gtd"
+    },
+    {
+      "shader": "pass2.frag",
+      "target": "gtjy",
+      "inputs": {
+        "gtd": "gtd"
+      }
+    },
+    {
+      "shader": "pass3.frag",
+      "target": "gtjd1",
+      "inputs": {
+        "gtjy": "gtjy"
+      }
+    },
+    {
+      "shader": "pass4.frag",
+      "target": "gtjd2",
+      "inputs": {
+        "gtjd1": "gtjd1"
+      }
+    },
+    {
+      "shader": "pass5.frag",
+      "target": "gtji1",
+      "inputs": {
+        "gtjd2": "gtjd2"
+      }
+    },
+    {
+      "shader": "pass6.frag",
+      "target": "gtji2",
+      "inputs": {
+        "gtji1": "gtji1",
+        "gtjy": "gtjy"
+      }
+    },
+    {
+      "shader": "pass7.frag",
+      "inputs": {
+        "gtji2": "gtji2"
+      }
+    }
+  ]
+}

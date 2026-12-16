@@ -1,0 +1,336 @@
+{
+  "aureaPlugin": 3.1,
+  "id": "community.gxfx.mosaic-transition",
+  "version": "1.0.0",
+  "author": "aurea-plugins (independent implementation)",
+  "name": {
+    "en": "GX Mosaic Transition",
+    "pt-BR": "GX Mosaic Transition"
+  },
+  "description": {
+    "en": "Mosaic transition: both layers pixelate up to a maximum cell size at the cut (cells average through exact gaussian stacks, not single samples) and switch by crossfade, in random cell order or as a sweep, with optional cell edges. Animate Transition Completion from 0 to 100. Independent counterpart of the Red Giant tool \"Red Giant Universe Mosaic Transition\" for AUREA, written from scratch. Not affiliated with or endorsed by Maxon or Red Giant.",
+    "pt-BR": "Mosaic transition: both layers pixelate up to a maximum cell size at the cut (cells average through exact gaussian stacks, not single samples) and switch by crossfade, in random cell order or as a sweep, with optional cell edges. Animate Transition Completion from 0 to 100. Equivalente independente da ferramenta \"Red Giant Universe Mosaic Transition\" da Red Giant para o AUREA, escrito do zero. Sem vinculo com a Maxon ou a Red Giant."
+  },
+  "category": "GX Transition",
+  "kind": "shader",
+  "params": [
+    {
+      "id": "completion",
+      "type": "float",
+      "label": "Transition Completion",
+      "default": 0,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "destLayer",
+      "type": "layerImage",
+      "label": "Incoming Layer"
+    },
+    {
+      "id": "ease",
+      "type": "enum",
+      "label": "Easing",
+      "options": [
+        "Smooth",
+        "Linear",
+        "Ease In",
+        "Ease Out",
+        "Ease In-Out (Cubic)"
+      ],
+      "default": 0
+    },
+    {
+      "id": "maxCell",
+      "type": "float",
+      "label": "Maximum Cell Size",
+      "default": 80,
+      "min": 2,
+      "max": 1000
+    },
+    {
+      "id": "switchMode",
+      "type": "enum",
+      "label": "Switch",
+      "options": [
+        "Crossfade",
+        "Random Cells",
+        "Sweep"
+      ],
+      "default": 1
+    },
+    {
+      "id": "dissolveSoft",
+      "type": "float",
+      "label": "Switch Softness",
+      "default": 20,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "cellEdge",
+      "type": "float",
+      "label": "Cell Edges",
+      "default": 0,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "seed",
+      "type": "float",
+      "label": "Random Seed",
+      "default": 0,
+      "min": 0,
+      "max": 1000
+    }
+  ],
+  "presets": [
+    {
+      "id": "cells",
+      "name": "Random Cells",
+      "set": {}
+    },
+    {
+      "id": "fade",
+      "name": "Pixel Fade",
+      "set": {
+        "switchMode": 0,
+        "dissolveSoft": 40
+      }
+    },
+    {
+      "id": "sweep",
+      "name": "Pixel Sweep",
+      "set": {
+        "switchMode": 2,
+        "maxCell": 60
+      }
+    },
+    {
+      "id": "big",
+      "name": "Big Blocks",
+      "set": {
+        "maxCell": 240,
+        "cellEdge": 40
+      }
+    }
+  ],
+  "passes": [
+    {
+      "shader": "pass1.frag",
+      "target": "mtb"
+    },
+    {
+      "shader": "pass2.frag",
+      "target": "mtad1",
+      "scale": 0.5
+    },
+    {
+      "shader": "pass3.frag",
+      "target": "mtad2",
+      "scale": 0.25,
+      "inputs": {
+        "mtad1": "mtad1"
+      }
+    },
+    {
+      "shader": "pass4.frag",
+      "target": "mtad3",
+      "scale": 0.125,
+      "inputs": {
+        "mtad2": "mtad2"
+      }
+    },
+    {
+      "shader": "pass5.frag",
+      "target": "mtah0"
+    },
+    {
+      "shader": "pass6.frag",
+      "target": "mtav0",
+      "inputs": {
+        "mtah0": "mtah0"
+      }
+    },
+    {
+      "shader": "pass7.frag",
+      "target": "mtah1",
+      "scale": 0.5,
+      "inputs": {
+        "mtad1": "mtad1"
+      }
+    },
+    {
+      "shader": "pass8.frag",
+      "target": "mtav1",
+      "scale": 0.5,
+      "inputs": {
+        "mtah1": "mtah1"
+      }
+    },
+    {
+      "shader": "pass9.frag",
+      "target": "mtah2",
+      "scale": 0.25,
+      "inputs": {
+        "mtad2": "mtad2"
+      }
+    },
+    {
+      "shader": "pass10.frag",
+      "target": "mtav2",
+      "scale": 0.25,
+      "inputs": {
+        "mtah2": "mtah2"
+      }
+    },
+    {
+      "shader": "pass11.frag",
+      "target": "mtah3",
+      "scale": 0.125,
+      "inputs": {
+        "mtad3": "mtad3"
+      }
+    },
+    {
+      "shader": "pass12.frag",
+      "target": "mtav3",
+      "scale": 0.125,
+      "inputs": {
+        "mtah3": "mtah3"
+      }
+    },
+    {
+      "shader": "pass13.frag",
+      "target": "mtah3b",
+      "scale": 0.125,
+      "inputs": {
+        "mtav3": "mtav3"
+      }
+    },
+    {
+      "shader": "pass14.frag",
+      "target": "mtav3b",
+      "scale": 0.125,
+      "inputs": {
+        "mtah3b": "mtah3b"
+      }
+    },
+    {
+      "shader": "pass15.frag",
+      "target": "mtcd1",
+      "scale": 0.5,
+      "inputs": {
+        "mtb": "mtb"
+      }
+    },
+    {
+      "shader": "pass16.frag",
+      "target": "mtcd2",
+      "scale": 0.25,
+      "inputs": {
+        "mtcd1": "mtcd1"
+      }
+    },
+    {
+      "shader": "pass17.frag",
+      "target": "mtcd3",
+      "scale": 0.125,
+      "inputs": {
+        "mtcd2": "mtcd2"
+      }
+    },
+    {
+      "shader": "pass18.frag",
+      "target": "mtch0",
+      "inputs": {
+        "mtb": "mtb"
+      }
+    },
+    {
+      "shader": "pass19.frag",
+      "target": "mtcv0",
+      "inputs": {
+        "mtch0": "mtch0"
+      }
+    },
+    {
+      "shader": "pass20.frag",
+      "target": "mtch1",
+      "scale": 0.5,
+      "inputs": {
+        "mtcd1": "mtcd1"
+      }
+    },
+    {
+      "shader": "pass21.frag",
+      "target": "mtcv1",
+      "scale": 0.5,
+      "inputs": {
+        "mtch1": "mtch1"
+      }
+    },
+    {
+      "shader": "pass22.frag",
+      "target": "mtch2",
+      "scale": 0.25,
+      "inputs": {
+        "mtcd2": "mtcd2"
+      }
+    },
+    {
+      "shader": "pass23.frag",
+      "target": "mtcv2",
+      "scale": 0.25,
+      "inputs": {
+        "mtch2": "mtch2"
+      }
+    },
+    {
+      "shader": "pass24.frag",
+      "target": "mtch3",
+      "scale": 0.125,
+      "inputs": {
+        "mtcd3": "mtcd3"
+      }
+    },
+    {
+      "shader": "pass25.frag",
+      "target": "mtcv3",
+      "scale": 0.125,
+      "inputs": {
+        "mtch3": "mtch3"
+      }
+    },
+    {
+      "shader": "pass26.frag",
+      "target": "mtch3b",
+      "scale": 0.125,
+      "inputs": {
+        "mtcv3": "mtcv3"
+      }
+    },
+    {
+      "shader": "pass27.frag",
+      "target": "mtcv3b",
+      "scale": 0.125,
+      "inputs": {
+        "mtch3b": "mtch3b"
+      }
+    },
+    {
+      "shader": "pass28.frag",
+      "inputs": {
+        "mtav0": "mtav0",
+        "mtav1": "mtav1",
+        "mtav2": "mtav2",
+        "mtav3b": "mtav3b",
+        "mtcv0": "mtcv0",
+        "mtcv1": "mtcv1",
+        "mtcv2": "mtcv2",
+        "mtcv3b": "mtcv3b",
+        "mtb": "mtb"
+      }
+    }
+  ]
+}

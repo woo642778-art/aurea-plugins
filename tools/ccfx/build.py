@@ -60,7 +60,7 @@ SUITES = {
         notice_pt=("Equivalente independente do efeito \"{orig}\" do Boris FX Sapphire para o AUREA, escrito do "
                    "zero. Sem vinculo com a Boris FX.")),
     "redgiant": dict(
-        modules=["gx_mb", "gx_tc", "gx_part", "gx_vfx", "gx_uni"],
+        modules=["gx_mb", "gx_tc", "gx_part", "gx_vfx", "gx_uni", "gx_uni2", "gx_unit"],
         id_prefix="community.gxfx.", out="redgiant", cat_prefix="GX ", bundle="gx-all.zip",
         format=3.1, version="1.0.0",
         author="aurea-plugins (independent implementation)",

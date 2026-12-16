@@ -1,0 +1,308 @@
+{
+  "aureaPlugin": 3.1,
+  "id": "community.gxfx.flash-dissolve",
+  "version": "1.0.0",
+  "author": "aurea-plugins (independent implementation)",
+  "name": {
+    "en": "GX Flash Dissolve",
+    "pt-BR": "GX Flash Dissolve"
+  },
+  "description": {
+    "en": "Flash dissolve: an exposure, colour-fill or additive-light flash with adjustable duration and colour peaks at the cut, plus a nine-level glow of everything over the glow threshold. Animate Transition Completion from 0 to 100. Independent counterpart of the Red Giant tool \"Red Giant Universe Flash Dissolve\" for AUREA, written from scratch. Not affiliated with or endorsed by Maxon or Red Giant.",
+    "pt-BR": "Flash dissolve: an exposure, colour-fill or additive-light flash with adjustable duration and colour peaks at the cut, plus a nine-level glow of everything over the glow threshold. Animate Transition Completion from 0 to 100. Equivalente independente da ferramenta \"Red Giant Universe Flash Dissolve\" da Red Giant para o AUREA, escrito do zero. Sem vinculo com a Maxon ou a Red Giant."
+  },
+  "category": "GX Transition",
+  "kind": "shader",
+  "params": [
+    {
+      "id": "completion",
+      "type": "float",
+      "label": "Transition Completion",
+      "default": 0,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "destLayer",
+      "type": "layerImage",
+      "label": "Incoming Layer"
+    },
+    {
+      "id": "ease",
+      "type": "enum",
+      "label": "Easing",
+      "options": [
+        "Smooth",
+        "Linear",
+        "Ease In",
+        "Ease Out",
+        "Ease In-Out (Cubic)"
+      ],
+      "default": 0
+    },
+    {
+      "id": "flashMode",
+      "type": "enum",
+      "label": "Flash Type",
+      "options": [
+        "Exposure",
+        "Color Fill",
+        "Additive Light"
+      ],
+      "default": 0
+    },
+    {
+      "id": "flashAmt",
+      "type": "float",
+      "label": "Flash Brightness",
+      "default": 3,
+      "min": 0,
+      "max": 12
+    },
+    {
+      "id": "flashColor",
+      "type": "color",
+      "label": "Flash Color",
+      "default": "#FFF4E0"
+    },
+    {
+      "id": "flashWidth",
+      "type": "float",
+      "label": "Flash Duration",
+      "default": 45,
+      "min": 1,
+      "max": 100
+    },
+    {
+      "id": "dissolveSoft",
+      "type": "float",
+      "label": "Dissolve Softness",
+      "default": 20,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "glowAmt",
+      "type": "float",
+      "label": "Glow",
+      "default": 120,
+      "min": 0,
+      "max": 1000
+    },
+    {
+      "id": "glowSize",
+      "type": "float",
+      "label": "Glow Size",
+      "default": 80,
+      "min": 1,
+      "max": 600
+    },
+    {
+      "id": "glowThresh",
+      "type": "float",
+      "label": "Glow Threshold",
+      "default": 90,
+      "min": 0,
+      "max": 400
+    }
+  ],
+  "presets": [
+    {
+      "id": "white",
+      "name": "White Flash",
+      "set": {}
+    },
+    {
+      "id": "short",
+      "name": "Camera Flash",
+      "set": {
+        "flashWidth": 15,
+        "flashAmt": 6
+      }
+    },
+    {
+      "id": "warm",
+      "name": "Warm Burn",
+      "set": {
+        "flashMode": 2,
+        "flashColor": "#FF8A3A",
+        "flashAmt": 6
+      }
+    },
+    {
+      "id": "black",
+      "name": "Dip to Black",
+      "set": {
+        "flashMode": 1,
+        "flashColor": "#000000",
+        "glowAmt": 0,
+        "flashAmt": 4
+      }
+    }
+  ],
+  "passes": [
+    {
+      "shader": "pass1.frag",
+      "target": "fdx"
+    },
+    {
+      "shader": "pass2.frag",
+      "target": "fdge",
+      "scale": 0.5,
+      "inputs": {
+        "fdx": "fdx"
+      }
+    },
+    {
+      "shader": "pass3.frag",
+      "target": "fdgh1",
+      "scale": 0.5,
+      "inputs": {
+        "fdge": "fdge"
+      }
+    },
+    {
+      "shader": "pass4.frag",
+      "target": "fdgv1",
+      "scale": 0.5,
+      "inputs": {
+        "fdgh1": "fdgh1"
+      }
+    },
+    {
+      "shader": "pass5.frag",
+      "target": "fdgh2",
+      "scale": 0.25,
+      "inputs": {
+        "fdgv1": "fdgv1"
+      }
+    },
+    {
+      "shader": "pass6.frag",
+      "target": "fdgv2",
+      "scale": 0.25,
+      "inputs": {
+        "fdgh2": "fdgh2"
+      }
+    },
+    {
+      "shader": "pass7.frag",
+      "target": "fdgh3",
+      "scale": 0.125,
+      "inputs": {
+        "fdgv2": "fdgv2"
+      }
+    },
+    {
+      "shader": "pass8.frag",
+      "target": "fdgv3",
+      "scale": 0.125,
+      "inputs": {
+        "fdgh3": "fdgh3"
+      }
+    },
+    {
+      "shader": "pass9.frag",
+      "target": "fdgh4",
+      "scale": 0.125,
+      "inputs": {
+        "fdgv3": "fdgv3"
+      }
+    },
+    {
+      "shader": "pass10.frag",
+      "target": "fdgv4",
+      "scale": 0.125,
+      "inputs": {
+        "fdgh4": "fdgh4"
+      }
+    },
+    {
+      "shader": "pass11.frag",
+      "target": "fdgh5",
+      "scale": 0.125,
+      "inputs": {
+        "fdgv4": "fdgv4"
+      }
+    },
+    {
+      "shader": "pass12.frag",
+      "target": "fdgv5",
+      "scale": 0.125,
+      "inputs": {
+        "fdgh5": "fdgh5"
+      }
+    },
+    {
+      "shader": "pass13.frag",
+      "target": "fdgh6",
+      "scale": 0.125,
+      "inputs": {
+        "fdgv5": "fdgv5"
+      }
+    },
+    {
+      "shader": "pass14.frag",
+      "target": "fdgv6",
+      "scale": 0.125,
+      "inputs": {
+        "fdgh6": "fdgh6"
+      }
+    },
+    {
+      "shader": "pass15.frag",
+      "target": "fdgh7",
+      "scale": 0.125,
+      "inputs": {
+        "fdgv6": "fdgv6"
+      }
+    },
+    {
+      "shader": "pass16.frag",
+      "target": "fdgv7",
+      "scale": 0.125,
+      "inputs": {
+        "fdgh7": "fdgh7"
+      }
+    },
+    {
+      "shader": "pass17.frag",
+      "target": "fdgh8",
+      "scale": 0.125,
+      "inputs": {
+        "fdgv7": "fdgv7"
+      }
+    },
+    {
+      "shader": "pass18.frag",
+      "target": "fdgv8",
+      "scale": 0.125,
+      "inputs": {
+        "fdgh8": "fdgh8"
+      }
+    },
+    {
+      "shader": "pass19.frag",
+      "target": "fdgc",
+      "scale": 0.5,
+      "inputs": {
+        "fdge": "fdge",
+        "fdgv1": "fdgv1",
+        "fdgv2": "fdgv2",
+        "fdgv3": "fdgv3",
+        "fdgv4": "fdgv4",
+        "fdgv5": "fdgv5",
+        "fdgv6": "fdgv6",
+        "fdgv7": "fdgv7",
+        "fdgv8": "fdgv8"
+      }
+    },
+    {
+      "shader": "pass20.frag",
+      "inputs": {
+        "fdx": "fdx",
+        "fdgc": "fdgc"
+      }
+    }
+  ]
+}

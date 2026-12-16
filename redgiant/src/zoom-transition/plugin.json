@@ -1,0 +1,163 @@
+{
+  "aureaPlugin": 3.1,
+  "id": "community.gxfx.zoom-transition",
+  "version": "1.0.0",
+  "author": "aurea-plugins (independent implementation)",
+  "name": {
+    "en": "GX Zoom Transition",
+    "pt-BR": "GX Zoom Transition"
+  },
+  "description": {
+    "en": "Zoom through the cut: A zooms geometrically into the centre and B arrives from the opposite scale, mirrored (or repeated, clamped, transparent) edges, a three-pass 4096-sample radial zoom blur that peaks at the cut and an exposure peak. Animate Transition Completion from 0 to 100. Independent counterpart of the Red Giant tool \"Red Giant Universe Zoom Transition\" for AUREA, written from scratch. Not affiliated with or endorsed by Maxon or Red Giant.",
+    "pt-BR": "Zoom through the cut: A zooms geometrically into the centre and B arrives from the opposite scale, mirrored (or repeated, clamped, transparent) edges, a three-pass 4096-sample radial zoom blur that peaks at the cut and an exposure peak. Animate Transition Completion from 0 to 100. Equivalente independente da ferramenta \"Red Giant Universe Zoom Transition\" da Red Giant para o AUREA, escrito do zero. Sem vinculo com a Maxon ou a Red Giant."
+  },
+  "category": "GX Transition",
+  "kind": "shader",
+  "params": [
+    {
+      "id": "completion",
+      "type": "float",
+      "label": "Transition Completion",
+      "default": 0,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "destLayer",
+      "type": "layerImage",
+      "label": "Incoming Layer"
+    },
+    {
+      "id": "ease",
+      "type": "enum",
+      "label": "Easing",
+      "options": [
+        "Smooth",
+        "Linear",
+        "Ease In",
+        "Ease Out",
+        "Ease In-Out (Cubic)"
+      ],
+      "default": 0
+    },
+    {
+      "id": "zoomAmt",
+      "type": "float",
+      "label": "Zoom Amount",
+      "default": 150,
+      "min": 0,
+      "max": 1000
+    },
+    {
+      "id": "zoomDir",
+      "type": "enum",
+      "label": "Direction",
+      "options": [
+        "Zoom In",
+        "Zoom Out"
+      ],
+      "default": 0
+    },
+    {
+      "id": "ztCenter",
+      "type": "point",
+      "label": "Center",
+      "default": [
+        0.5,
+        0.5
+      ]
+    },
+    {
+      "id": "blurAmt",
+      "type": "float",
+      "label": "Zoom Blur",
+      "default": 45,
+      "min": 0,
+      "max": 98.5
+    },
+    {
+      "id": "dissolveSoft",
+      "type": "float",
+      "label": "Dissolve Softness",
+      "default": 15,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "exposure",
+      "type": "float",
+      "label": "Exposure Peak (stops)",
+      "default": 0,
+      "min": -4,
+      "max": 4
+    },
+    {
+      "id": "edgeMode",
+      "type": "enum",
+      "label": "Edges",
+      "options": [
+        "Mirror",
+        "Repeat",
+        "Clamp",
+        "Transparent"
+      ],
+      "default": 0
+    }
+  ],
+  "presets": [
+    {
+      "id": "punch",
+      "name": "Punch Through",
+      "set": {}
+    },
+    {
+      "id": "out",
+      "name": "Pull Out",
+      "set": {
+        "zoomDir": 1
+      }
+    },
+    {
+      "id": "hyper",
+      "name": "Hyper Zoom",
+      "set": {
+        "zoomAmt": 400,
+        "blurAmt": 85,
+        "exposure": 1
+      }
+    }
+  ],
+  "passes": [
+    {
+      "shader": "pass1.frag",
+      "target": "ztx"
+    },
+    {
+      "shader": "pass2.frag",
+      "target": "ztr0",
+      "inputs": {
+        "ztx": "ztx"
+      }
+    },
+    {
+      "shader": "pass3.frag",
+      "target": "ztr1",
+      "inputs": {
+        "ztr0": "ztr0"
+      }
+    },
+    {
+      "shader": "pass4.frag",
+      "target": "ztr2",
+      "inputs": {
+        "ztr1": "ztr1"
+      }
+    },
+    {
+      "shader": "pass5.frag",
+      "inputs": {
+        "ztr2": "ztr2"
+      }
+    }
+  ]
+}

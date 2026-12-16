@@ -1,0 +1,123 @@
+{
+  "aureaPlugin": 3.1,
+  "id": "community.gxfx.bilateral-blur",
+  "version": "1.0.0",
+  "author": "aurea-plugins (independent implementation)",
+  "name": {
+    "en": "GX Bilateral Blur",
+    "pt-BR": "GX Bilateral Blur"
+  },
+  "description": {
+    "en": "Edge-preserving blur: a-trous bilateral filtering in one to four iterations of increasing spacing (rotated jittered taps on the first), comparing colour or luma in a perceptual space, with mix. Independent counterpart of the Red Giant tool \"Red Giant Universe Bilateral Blur\" for AUREA, written from scratch. Not affiliated with or endorsed by Maxon or Red Giant.",
+    "pt-BR": "Edge-preserving blur: a-trous bilateral filtering in one to four iterations of increasing spacing (rotated jittered taps on the first), comparing colour or luma in a perceptual space, with mix. Equivalente independente da ferramenta \"Red Giant Universe Bilateral Blur\" da Red Giant para o AUREA, escrito do zero. Sem vinculo com a Maxon ou a Red Giant."
+  },
+  "category": "GX Blur",
+  "kind": "shader",
+  "params": [
+    {
+      "id": "blRadius",
+      "type": "float",
+      "label": "Radius",
+      "default": 20,
+      "min": 0,
+      "max": 200
+    },
+    {
+      "id": "tolerance",
+      "type": "float",
+      "label": "Threshold",
+      "default": 15,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "iterations",
+      "type": "int",
+      "label": "Iterations",
+      "default": 2,
+      "min": 1,
+      "max": 4
+    },
+    {
+      "id": "blMode",
+      "type": "enum",
+      "label": "Compare",
+      "options": [
+        "Color",
+        "Luma"
+      ],
+      "default": 0
+    },
+    {
+      "id": "blMix",
+      "type": "float",
+      "label": "Mix",
+      "default": 100,
+      "min": 0,
+      "max": 100
+    }
+  ],
+  "presets": [
+    {
+      "id": "skin",
+      "name": "Skin Smoothing",
+      "set": {
+        "blRadius": 10,
+        "tolerance": 8,
+        "iterations": 3,
+        "blMix": 70
+      }
+    },
+    {
+      "id": "paint",
+      "name": "Flat Paint",
+      "set": {
+        "blRadius": 40,
+        "tolerance": 15,
+        "iterations": 4
+      }
+    },
+    {
+      "id": "denoise",
+      "name": "Edge-Aware Denoise",
+      "set": {
+        "blRadius": 4,
+        "tolerance": 6,
+        "iterations": 2
+      }
+    }
+  ],
+  "passes": [
+    {
+      "shader": "pass1.frag",
+      "target": "bl0"
+    },
+    {
+      "shader": "pass2.frag",
+      "target": "bl1",
+      "inputs": {
+        "bl0": "bl0"
+      }
+    },
+    {
+      "shader": "pass3.frag",
+      "target": "bl2",
+      "inputs": {
+        "bl1": "bl1"
+      }
+    },
+    {
+      "shader": "pass4.frag",
+      "target": "bl3",
+      "inputs": {
+        "bl2": "bl2"
+      }
+    },
+    {
+      "shader": "pass5.frag",
+      "inputs": {
+        "bl3": "bl3"
+      }
+    }
+  ]
+}

@@ -1,0 +1,424 @@
+{
+  "aureaPlugin": 3.1,
+  "id": "community.gxfx.star-field",
+  "version": "1.0.0",
+  "author": "aurea-plugins (independent implementation)",
+  "name": {
+    "en": "GX Star Field",
+    "pt-BR": "GX Star Field"
+  },
+  "description": {
+    "en": "Star field generator: fly-through, parallax drift or static star layers (up to 32 depth layers), motion streaks drawn as exact line segments, size and colour-temperature variation, twinkle, glow, nebula clouds and four composite modes. Independent counterpart of the Red Giant tool \"Red Giant Universe Star Field\" for AUREA, written from scratch. Not affiliated with or endorsed by Maxon or Red Giant.",
+    "pt-BR": "Star field generator: fly-through, parallax drift or static star layers (up to 32 depth layers), motion streaks drawn as exact line segments, size and colour-temperature variation, twinkle, glow, nebula clouds and four composite modes. Equivalente independente da ferramenta \"Red Giant Universe Star Field\" da Red Giant para o AUREA, escrito do zero. Sem vinculo com a Maxon ou a Red Giant."
+  },
+  "category": "GX Generate",
+  "kind": "shader",
+  "params": [
+    {
+      "id": "sfMode",
+      "type": "enum",
+      "label": "Motion",
+      "options": [
+        "Fly Through",
+        "Drift (Parallax)",
+        "Static"
+      ],
+      "default": 0
+    },
+    {
+      "id": "sfCenter",
+      "type": "point",
+      "label": "Center",
+      "default": [
+        0.5,
+        0.5
+      ]
+    },
+    {
+      "id": "speed",
+      "type": "float",
+      "label": "Speed",
+      "default": 20,
+      "min": -300,
+      "max": 300
+    },
+    {
+      "id": "driftAngle",
+      "type": "angle",
+      "label": "Drift Direction",
+      "default": 0,
+      "min": -360,
+      "max": 360,
+      "visible_if": {
+        "param": "sfMode",
+        "equals": 1
+      }
+    },
+    {
+      "id": "layerCount",
+      "type": "int",
+      "label": "Depth Layers",
+      "default": 16,
+      "min": 1,
+      "max": 32
+    },
+    {
+      "id": "density",
+      "type": "float",
+      "label": "Density",
+      "default": 35,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "cellScale",
+      "type": "float",
+      "label": "Star Spacing",
+      "default": 10,
+      "min": 1,
+      "max": 100
+    },
+    {
+      "id": "starSize",
+      "type": "float",
+      "label": "Star Size",
+      "default": 1.4,
+      "min": 0.2,
+      "max": 30
+    },
+    {
+      "id": "sizeRange",
+      "type": "float",
+      "label": "Size Variation",
+      "default": 60,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "brightness",
+      "type": "float",
+      "label": "Brightness",
+      "default": 250,
+      "min": 0,
+      "max": 4000
+    },
+    {
+      "id": "streak",
+      "type": "float",
+      "label": "Motion Streaks",
+      "default": 0,
+      "min": 0,
+      "max": 100,
+      "visible_if": {
+        "param": "sfMode",
+        "equals": 0
+      }
+    },
+    {
+      "id": "zNear",
+      "type": "float",
+      "label": "Near Clip",
+      "default": 6,
+      "min": 1,
+      "max": 90
+    },
+    {
+      "id": "colorVar",
+      "type": "float",
+      "label": "Color Temperature Variation",
+      "default": 50,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "starTint",
+      "type": "color",
+      "label": "Tint",
+      "default": "#FFFFFF"
+    },
+    {
+      "id": "twinkle",
+      "type": "float",
+      "label": "Twinkle",
+      "default": 25,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "twinkleRate",
+      "type": "float",
+      "label": "Twinkle Rate",
+      "default": 3,
+      "min": 0,
+      "max": 30
+    },
+    {
+      "id": "glowAmt",
+      "type": "float",
+      "label": "Glow",
+      "default": 60,
+      "min": 0,
+      "max": 1000
+    },
+    {
+      "id": "glowSize",
+      "type": "float",
+      "label": "Glow Size",
+      "default": 8,
+      "min": 1,
+      "max": 200
+    },
+    {
+      "id": "nebulaAmt",
+      "type": "float",
+      "label": "Nebula",
+      "default": 0,
+      "min": 0,
+      "max": 200
+    },
+    {
+      "id": "nebulaColor1",
+      "type": "color",
+      "label": "Nebula Color 1",
+      "default": "#3A1C71"
+    },
+    {
+      "id": "nebulaColor2",
+      "type": "color",
+      "label": "Nebula Color 2",
+      "default": "#1C6B8C"
+    },
+    {
+      "id": "nebulaScale",
+      "type": "float",
+      "label": "Nebula Scale",
+      "default": 500,
+      "min": 10,
+      "max": 4000
+    },
+    {
+      "id": "seed",
+      "type": "float",
+      "label": "Random Seed",
+      "default": 0,
+      "min": 0,
+      "max": 1000
+    },
+    {
+      "id": "composite",
+      "type": "enum",
+      "label": "Composite",
+      "options": [
+        "Over Source",
+        "Add to Source",
+        "Stars Only",
+        "Black Background"
+      ],
+      "default": 0
+    }
+  ],
+  "presets": [
+    {
+      "id": "space",
+      "name": "Deep Space",
+      "set": {
+        "composite": 3,
+        "nebulaAmt": 40
+      }
+    },
+    {
+      "id": "warp",
+      "name": "Warp Speed",
+      "set": {
+        "speed": 120,
+        "streak": 80,
+        "composite": 3,
+        "brightness": 400
+      }
+    },
+    {
+      "id": "drift",
+      "name": "Parallax Drift",
+      "set": {
+        "sfMode": 1,
+        "speed": 10
+      }
+    },
+    {
+      "id": "sky",
+      "name": "Night Sky",
+      "set": {
+        "sfMode": 2,
+        "density": 60,
+        "cellScale": 25,
+        "starSize": 0.9,
+        "twinkle": 50
+      }
+    }
+  ],
+  "passes": [
+    {
+      "shader": "pass1.frag",
+      "target": "sfs"
+    },
+    {
+      "shader": "pass2.frag",
+      "target": "sfge",
+      "scale": 0.5,
+      "inputs": {
+        "sfs": "sfs"
+      }
+    },
+    {
+      "shader": "pass3.frag",
+      "target": "sfgh1",
+      "scale": 0.5,
+      "inputs": {
+        "sfge": "sfge"
+      }
+    },
+    {
+      "shader": "pass4.frag",
+      "target": "sfgv1",
+      "scale": 0.5,
+      "inputs": {
+        "sfgh1": "sfgh1"
+      }
+    },
+    {
+      "shader": "pass5.frag",
+      "target": "sfgh2",
+      "scale": 0.25,
+      "inputs": {
+        "sfgv1": "sfgv1"
+      }
+    },
+    {
+      "shader": "pass6.frag",
+      "target": "sfgv2",
+      "scale": 0.25,
+      "inputs": {
+        "sfgh2": "sfgh2"
+      }
+    },
+    {
+      "shader": "pass7.frag",
+      "target": "sfgh3",
+      "scale": 0.125,
+      "inputs": {
+        "sfgv2": "sfgv2"
+      }
+    },
+    {
+      "shader": "pass8.frag",
+      "target": "sfgv3",
+      "scale": 0.125,
+      "inputs": {
+        "sfgh3": "sfgh3"
+      }
+    },
+    {
+      "shader": "pass9.frag",
+      "target": "sfgh4",
+      "scale": 0.125,
+      "inputs": {
+        "sfgv3": "sfgv3"
+      }
+    },
+    {
+      "shader": "pass10.frag",
+      "target": "sfgv4",
+      "scale": 0.125,
+      "inputs": {
+        "sfgh4": "sfgh4"
+      }
+    },
+    {
+      "shader": "pass11.frag",
+      "target": "sfgh5",
+      "scale": 0.125,
+      "inputs": {
+        "sfgv4": "sfgv4"
+      }
+    },
+    {
+      "shader": "pass12.frag",
+      "target": "sfgv5",
+      "scale": 0.125,
+      "inputs": {
+        "sfgh5": "sfgh5"
+      }
+    },
+    {
+      "shader": "pass13.frag",
+      "target": "sfgh6",
+      "scale": 0.125,
+      "inputs": {
+        "sfgv5": "sfgv5"
+      }
+    },
+    {
+      "shader": "pass14.frag",
+      "target": "sfgv6",
+      "scale": 0.125,
+      "inputs": {
+        "sfgh6": "sfgh6"
+      }
+    },
+    {
+      "shader": "pass15.frag",
+      "target": "sfgh7",
+      "scale": 0.125,
+      "inputs": {
+        "sfgv6": "sfgv6"
+      }
+    },
+    {
+      "shader": "pass16.frag",
+      "target": "sfgv7",
+      "scale": 0.125,
+      "inputs": {
+        "sfgh7": "sfgh7"
+      }
+    },
+    {
+      "shader": "pass17.frag",
+      "target": "sfgh8",
+      "scale": 0.125,
+      "inputs": {
+        "sfgv7": "sfgv7"
+      }
+    },
+    {
+      "shader": "pass18.frag",
+      "target": "sfgv8",
+      "scale": 0.125,
+      "inputs": {
+        "sfgh8": "sfgh8"
+      }
+    },
+    {
+      "shader": "pass19.frag",
+      "target": "sfgc",
+      "scale": 0.5,
+      "inputs": {
+        "sfge": "sfge",
+        "sfgv1": "sfgv1",
+        "sfgv2": "sfgv2",
+        "sfgv3": "sfgv3",
+        "sfgv4": "sfgv4",
+        "sfgv5": "sfgv5",
+        "sfgv6": "sfgv6",
+        "sfgv7": "sfgv7",
+        "sfgv8": "sfgv8"
+      }
+    },
+    {
+      "shader": "pass20.frag",
+      "inputs": {
+        "sfs": "sfs",
+        "sfgc": "sfgc"
+      }
+    }
+  ]
+}

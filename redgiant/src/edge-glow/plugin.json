@@ -1,0 +1,389 @@
+{
+  "aureaPlugin": 3.1,
+  "id": "community.gxfx.edge-glow",
+  "version": "1.0.0",
+  "author": "aurea-plugins (independent implementation)",
+  "name": {
+    "en": "GX Edge Glow",
+    "pt-BR": "GX Edge Glow"
+  },
+  "description": {
+    "en": "Glowing edges: smoothed Sobel edges with threshold and sensitivity (optionally from alpha), coloured by the source, edge direction hue, a luma gradient, a solid colour or a rainbow with hue cycling, plus a nine-level glow over a dimmed, black or transparent background. Independent counterpart of the Red Giant tool \"Red Giant Universe Fluo / Edge Glow\" for AUREA, written from scratch. Not affiliated with or endorsed by Maxon or Red Giant.",
+    "pt-BR": "Glowing edges: smoothed Sobel edges with threshold and sensitivity (optionally from alpha), coloured by the source, edge direction hue, a luma gradient, a solid colour or a rainbow with hue cycling, plus a nine-level glow over a dimmed, black or transparent background. Equivalente independente da ferramenta \"Red Giant Universe Fluo / Edge Glow\" da Red Giant para o AUREA, escrito do zero. Sem vinculo com a Maxon ou a Red Giant."
+  },
+  "category": "GX Stylize",
+  "kind": "shader",
+  "params": [
+    {
+      "id": "threshold",
+      "type": "float",
+      "label": "Threshold",
+      "default": 12,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "sensitivity",
+      "type": "float",
+      "label": "Sensitivity",
+      "default": 100,
+      "min": 0,
+      "max": 400
+    },
+    {
+      "id": "edgeSoft",
+      "type": "float",
+      "label": "Edge Smoothing",
+      "default": 1.5,
+      "min": 0,
+      "max": 20
+    },
+    {
+      "id": "alphaEdges",
+      "type": "bool",
+      "label": "Include Alpha Edges",
+      "default": true
+    },
+    {
+      "id": "colorMode",
+      "type": "enum",
+      "label": "Edge Color",
+      "options": [
+        "Source Color",
+        "Edge Direction Hue",
+        "Luma Gradient",
+        "Solid Color",
+        "Rainbow"
+      ],
+      "default": 0
+    },
+    {
+      "id": "color1",
+      "type": "color",
+      "label": "Color 1",
+      "default": "#00E5FF"
+    },
+    {
+      "id": "color2",
+      "type": "color",
+      "label": "Color 2",
+      "default": "#FF2BD6",
+      "visible_if": {
+        "param": "colorMode",
+        "equals": 2
+      }
+    },
+    {
+      "id": "hueShift",
+      "type": "angle",
+      "label": "Hue Shift",
+      "default": 0,
+      "min": -360,
+      "max": 360
+    },
+    {
+      "id": "hueSpeed",
+      "type": "float",
+      "label": "Hue Cycle (deg/s)",
+      "default": 0,
+      "min": -720,
+      "max": 720
+    },
+    {
+      "id": "saturation",
+      "type": "float",
+      "label": "Saturation",
+      "default": 100,
+      "min": 0,
+      "max": 200
+    },
+    {
+      "id": "coreAmt",
+      "type": "float",
+      "label": "Edge Intensity",
+      "default": 120,
+      "min": 0,
+      "max": 1000
+    },
+    {
+      "id": "glowAmt",
+      "type": "float",
+      "label": "Glow Intensity",
+      "default": 150,
+      "min": 0,
+      "max": 2000
+    },
+    {
+      "id": "glowSize",
+      "type": "float",
+      "label": "Glow Size",
+      "default": 30,
+      "min": 1,
+      "max": 600
+    },
+    {
+      "id": "glowTail",
+      "type": "float",
+      "label": "Glow Falloff",
+      "default": 50,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "bgMode",
+      "type": "enum",
+      "label": "Background",
+      "options": [
+        "Dimmed Source",
+        "Black",
+        "Transparent"
+      ],
+      "default": 0
+    },
+    {
+      "id": "bgDim",
+      "type": "float",
+      "label": "Dim Source",
+      "default": 75,
+      "min": 0,
+      "max": 100,
+      "visible_if": {
+        "param": "bgMode",
+        "equals": 0
+      }
+    },
+    {
+      "id": "blendMode",
+      "type": "enum",
+      "label": "Blend",
+      "options": [
+        "Add",
+        "Screen"
+      ],
+      "default": 0
+    }
+  ],
+  "presets": [
+    {
+      "id": "fluo",
+      "name": "Fluorescent",
+      "set": {}
+    },
+    {
+      "id": "neon",
+      "name": "Neon Lines",
+      "set": {
+        "colorMode": 3,
+        "color1": "#FF2BD6",
+        "bgMode": 1,
+        "glowAmt": 300
+      }
+    },
+    {
+      "id": "tron",
+      "name": "Cyan Wireframe",
+      "set": {
+        "colorMode": 3,
+        "color1": "#00E5FF",
+        "bgMode": 1,
+        "threshold": 6
+      }
+    },
+    {
+      "id": "rainbow",
+      "name": "Rainbow Edges",
+      "set": {
+        "colorMode": 4,
+        "hueSpeed": 60,
+        "bgDim": 85
+      }
+    },
+    {
+      "id": "dir",
+      "name": "Direction Hue",
+      "set": {
+        "colorMode": 1,
+        "bgMode": 1
+      }
+    }
+  ],
+  "passes": [
+    {
+      "shader": "pass1.frag",
+      "target": "egbh"
+    },
+    {
+      "shader": "pass2.frag",
+      "target": "egbv",
+      "inputs": {
+        "egbh": "egbh"
+      }
+    },
+    {
+      "shader": "pass3.frag",
+      "target": "ege",
+      "inputs": {
+        "egbv": "egbv"
+      }
+    },
+    {
+      "shader": "pass4.frag",
+      "target": "egge",
+      "scale": 0.5,
+      "inputs": {
+        "ege": "ege"
+      }
+    },
+    {
+      "shader": "pass5.frag",
+      "target": "eggh1",
+      "scale": 0.5,
+      "inputs": {
+        "egge": "egge"
+      }
+    },
+    {
+      "shader": "pass6.frag",
+      "target": "eggv1",
+      "scale": 0.5,
+      "inputs": {
+        "eggh1": "eggh1"
+      }
+    },
+    {
+      "shader": "pass7.frag",
+      "target": "eggh2",
+      "scale": 0.25,
+      "inputs": {
+        "eggv1": "eggv1"
+      }
+    },
+    {
+      "shader": "pass8.frag",
+      "target": "eggv2",
+      "scale": 0.25,
+      "inputs": {
+        "eggh2": "eggh2"
+      }
+    },
+    {
+      "shader": "pass9.frag",
+      "target": "eggh3",
+      "scale": 0.125,
+      "inputs": {
+        "eggv2": "eggv2"
+      }
+    },
+    {
+      "shader": "pass10.frag",
+      "target": "eggv3",
+      "scale": 0.125,
+      "inputs": {
+        "eggh3": "eggh3"
+      }
+    },
+    {
+      "shader": "pass11.frag",
+      "target": "eggh4",
+      "scale": 0.125,
+      "inputs": {
+        "eggv3": "eggv3"
+      }
+    },
+    {
+      "shader": "pass12.frag",
+      "target": "eggv4",
+      "scale": 0.125,
+      "inputs": {
+        "eggh4": "eggh4"
+      }
+    },
+    {
+      "shader": "pass13.frag",
+      "target": "eggh5",
+      "scale": 0.125,
+      "inputs": {
+        "eggv4": "eggv4"
+      }
+    },
+    {
+      "shader": "pass14.frag",
+      "target": "eggv5",
+      "scale": 0.125,
+      "inputs": {
+        "eggh5": "eggh5"
+      }
+    },
+    {
+      "shader": "pass15.frag",
+      "target": "eggh6",
+      "scale": 0.125,
+      "inputs": {
+        "eggv5": "eggv5"
+      }
+    },
+    {
+      "shader": "pass16.frag",
+      "target": "eggv6",
+      "scale": 0.125,
+      "inputs": {
+        "eggh6": "eggh6"
+      }
+    },
+    {
+      "shader": "pass17.frag",
+      "target": "eggh7",
+      "scale": 0.125,
+      "inputs": {
+        "eggv6": "eggv6"
+      }
+    },
+    {
+      "shader": "pass18.frag",
+      "target": "eggv7",
+      "scale": 0.125,
+      "inputs": {
+        "eggh7": "eggh7"
+      }
+    },
+    {
+      "shader": "pass19.frag",
+      "target": "eggh8",
+      "scale": 0.125,
+      "inputs": {
+        "eggv7": "eggv7"
+      }
+    },
+    {
+      "shader": "pass20.frag",
+      "target": "eggv8",
+      "scale": 0.125,
+      "inputs": {
+        "eggh8": "eggh8"
+      }
+    },
+    {
+      "shader": "pass21.frag",
+      "target": "egc",
+      "scale": 0.5,
+      "inputs": {
+        "egge": "egge",
+        "eggv1": "eggv1",
+        "eggv2": "eggv2",
+        "eggv3": "eggv3",
+        "eggv4": "eggv4",
+        "eggv5": "eggv5",
+        "eggv6": "eggv6",
+        "eggv7": "eggv7",
+        "eggv8": "eggv8"
+      }
+    },
+    {
+      "shader": "pass22.frag",
+      "inputs": {
+        "ege": "ege",
+        "egc": "egc"
+      }
+    }
+  ]
+}

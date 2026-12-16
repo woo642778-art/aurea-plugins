@@ -1,0 +1,237 @@
+{
+  "aureaPlugin": 3.1,
+  "id": "community.gxfx.blur-dissolve",
+  "version": "1.0.0",
+  "author": "aurea-plugins (independent implementation)",
+  "name": {
+    "en": "GX Blur Dissolve",
+    "pt-BR": "GX Blur Dissolve"
+  },
+  "description": {
+    "en": "Blur dissolve: the crossfade runs inside an exact-sigma gaussian stack (any radius, no steps), with smooth, sharp or plateau blur envelopes, blur aspect, dissolve softness and an exposure peak. Animate Transition Completion from 0 to 100. Independent counterpart of the Red Giant tool \"Red Giant Universe Blur Dissolve\" for AUREA, written from scratch. Not affiliated with or endorsed by Maxon or Red Giant.",
+    "pt-BR": "Blur dissolve: the crossfade runs inside an exact-sigma gaussian stack (any radius, no steps), with smooth, sharp or plateau blur envelopes, blur aspect, dissolve softness and an exposure peak. Animate Transition Completion from 0 to 100. Equivalente independente da ferramenta \"Red Giant Universe Blur Dissolve\" da Red Giant para o AUREA, escrito do zero. Sem vinculo com a Maxon ou a Red Giant."
+  },
+  "category": "GX Transition",
+  "kind": "shader",
+  "params": [
+    {
+      "id": "completion",
+      "type": "float",
+      "label": "Transition Completion",
+      "default": 0,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "destLayer",
+      "type": "layerImage",
+      "label": "Incoming Layer"
+    },
+    {
+      "id": "ease",
+      "type": "enum",
+      "label": "Easing",
+      "options": [
+        "Smooth",
+        "Linear",
+        "Ease In",
+        "Ease Out",
+        "Ease In-Out (Cubic)"
+      ],
+      "default": 0
+    },
+    {
+      "id": "blurAmt",
+      "type": "float",
+      "label": "Blur Amount",
+      "default": 60,
+      "min": 0,
+      "max": 2000
+    },
+    {
+      "id": "blurCurve",
+      "type": "enum",
+      "label": "Blur Envelope",
+      "options": [
+        "Smooth Peak",
+        "Sharp Peak",
+        "Plateau"
+      ],
+      "default": 0
+    },
+    {
+      "id": "blurAspect",
+      "type": "float",
+      "label": "Blur Aspect",
+      "default": 0,
+      "min": -150,
+      "max": 150
+    },
+    {
+      "id": "dissolveSoft",
+      "type": "float",
+      "label": "Dissolve Softness",
+      "default": 50,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "exposure",
+      "type": "float",
+      "label": "Exposure Peak (stops)",
+      "default": 0,
+      "min": -4,
+      "max": 4
+    }
+  ],
+  "presets": [
+    {
+      "id": "soft",
+      "name": "Soft Blur",
+      "set": {
+        "blurAmt": 60
+      }
+    },
+    {
+      "id": "heavy",
+      "name": "Heavy Blur",
+      "set": {
+        "blurAmt": 300,
+        "dissolveSoft": 30
+      }
+    },
+    {
+      "id": "bright",
+      "name": "Bright Blur",
+      "set": {
+        "exposure": 1.5
+      }
+    },
+    {
+      "id": "hstreak",
+      "name": "Horizontal Streak",
+      "set": {
+        "blurAspect": 120,
+        "blurAmt": 200
+      }
+    }
+  ],
+  "passes": [
+    {
+      "shader": "pass1.frag",
+      "target": "bdx"
+    },
+    {
+      "shader": "pass2.frag",
+      "target": "bdsd1",
+      "scale": 0.5,
+      "inputs": {
+        "bdx": "bdx"
+      }
+    },
+    {
+      "shader": "pass3.frag",
+      "target": "bdsd2",
+      "scale": 0.25,
+      "inputs": {
+        "bdsd1": "bdsd1"
+      }
+    },
+    {
+      "shader": "pass4.frag",
+      "target": "bdsd3",
+      "scale": 0.125,
+      "inputs": {
+        "bdsd2": "bdsd2"
+      }
+    },
+    {
+      "shader": "pass5.frag",
+      "target": "bdsh0",
+      "inputs": {
+        "bdx": "bdx"
+      }
+    },
+    {
+      "shader": "pass6.frag",
+      "target": "bdsv0",
+      "inputs": {
+        "bdsh0": "bdsh0"
+      }
+    },
+    {
+      "shader": "pass7.frag",
+      "target": "bdsh1",
+      "scale": 0.5,
+      "inputs": {
+        "bdsd1": "bdsd1"
+      }
+    },
+    {
+      "shader": "pass8.frag",
+      "target": "bdsv1",
+      "scale": 0.5,
+      "inputs": {
+        "bdsh1": "bdsh1"
+      }
+    },
+    {
+      "shader": "pass9.frag",
+      "target": "bdsh2",
+      "scale": 0.25,
+      "inputs": {
+        "bdsd2": "bdsd2"
+      }
+    },
+    {
+      "shader": "pass10.frag",
+      "target": "bdsv2",
+      "scale": 0.25,
+      "inputs": {
+        "bdsh2": "bdsh2"
+      }
+    },
+    {
+      "shader": "pass11.frag",
+      "target": "bdsh3",
+      "scale": 0.125,
+      "inputs": {
+        "bdsd3": "bdsd3"
+      }
+    },
+    {
+      "shader": "pass12.frag",
+      "target": "bdsv3",
+      "scale": 0.125,
+      "inputs": {
+        "bdsh3": "bdsh3"
+      }
+    },
+    {
+      "shader": "pass13.frag",
+      "target": "bdsh3b",
+      "scale": 0.125,
+      "inputs": {
+        "bdsv3": "bdsv3"
+      }
+    },
+    {
+      "shader": "pass14.frag",
+      "target": "bdsv3b",
+      "scale": 0.125,
+      "inputs": {
+        "bdsh3b": "bdsh3b"
+      }
+    },
+    {
+      "shader": "pass15.frag",
+      "inputs": {
+        "bdsv0": "bdsv0",
+        "bdsv1": "bdsv1",
+        "bdsv2": "bdsv2",
+        "bdsv3b": "bdsv3b",
+        "bdx": "bdx"
+      }
+    }
+  ]
+}

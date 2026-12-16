@@ -1,18 +1,18 @@
-# GX 이펙트 플러그인 for AUREA (41종, Red Giant 대응)
+# GX 이펙트 플러그인 for AUREA (72종, Red Giant 대응)
 
-Red Giant 제품군(Magic Bullet, Trapcode, VFX Suite, Universe)의 대표 도구 41종을 AUREA 플러그인(GLSL 셰이더)으로 독자 구현한 패키지입니다. Maxon/Red Giant의 코드, 프리셋, 이미지 자산, UI, 문서 문장은 사용하지 않았고, 이름에도 상표를 쓰지 않았습니다(`GX` 접두어). 대응 원본은 표의 "대응 원본" 열에만 적었습니다. Maxon/Red Giant와 무관합니다.
+Red Giant 제품군(Magic Bullet, Trapcode, VFX Suite, Universe)의 대표 도구 72종을 AUREA 플러그인(GLSL 셰이더)으로 독자 구현한 패키지입니다. Maxon/Red Giant의 코드, 프리셋, 이미지 자산, UI, 문서 문장은 사용하지 않았고, 이름에도 상표를 쓰지 않았습니다(`GX` 접두어). 대응 원본은 표의 "대응 원본" 열에만 적었습니다. Maxon/Red Giant와 무관합니다.
 
 ![preview](preview.jpg)
 
 ## 설치
 
-1. `dist/`의 개별 `.aureaplugin` 파일 또는 `dist/gx-all.zip`(41개 묶음, 압축 해제 후 사용)을 기기로 옮깁니다.
+1. `dist/`의 개별 `.aureaplugin` 파일 또는 `dist/gx-all.zip`(72개 묶음, 압축 해제 후 사용)을 기기로 옮깁니다.
 2. AUREA에서 **Effects > Plugins: install and manage > Install plugin**으로 설치합니다.
 3. 이펙트 브라우저의 **Plugins** 그룹 안 `GX <카테고리>` 하위 분류에 나타납니다.
 
 - 형식: 포맷 3.1(`visible_if`, 프리셋, layerImage 보조 입력, 일부 이펙트는 프레임 히스토리 사용). 버전 1.0.0.
 - ID: `community.gxfx.<slug>`.
-- 전체 크기: 개별 파일 합계 16.8 MB. 파라미터 합계 1055개.
+- 전체 크기: 개별 파일 합계 21.4 MB. 파라미터 합계 1561개.
 
 ## 목록
 
@@ -44,39 +44,72 @@ Red Giant 제품군(Magic Bullet, Trapcode, VFX Suite, Universe)의 대표 도�
 | Utility | GX Spot Clone | Red Giant Spot Clone Tracker | `spot-clone.aureaplugin` | 3 | 19 | 0 | 41 KB |
 | Utility | GX King Pin | Red Giant King Pin Tracker | `king-pin.aureaplugin` | 1 | 8 | 0 | 14 KB |
 | Distort | GX Lens Distortion Matcher | Red Giant Lens Distortion Matcher | `lens-distortion-matcher.aureaplugin` | 1 | 8 | 0 | 14 KB |
-| Stylize | GX Glitch | Red Giant Universe Glitch | `glitch.aureaplugin` | 1 | 18 | 0 | 15 KB |
-| Stylize | GX Datamosh | Red Giant Universe Datamosh | `datamosh.aureaplugin` | 1 | 9 | 0 | 14 KB |
-| Stylize | GX VHS | Red Giant Universe VHS | `vhs.aureaplugin` | 1 | 14 | 0 | 15 KB |
-| Stylize | GX Retrograde | Red Giant Universe Retrograde | `retrograde.aureaplugin` | 3 | 16 | 1 | 3.4 MB |
-| Stylize | GX Holomatrix | Red Giant Universe Holomatrix | `holomatrix.aureaplugin` | 1 | 17 | 0 | 14 KB |
-| Stylize | GX Pixel Sort | Red Giant Universe Pixel Sort | `pixel-sort.aureaplugin` | 1 | 8 | 0 | 14 KB |
-| Blur | GX Point Zoom | Red Giant Universe Point Zoom | `point-zoom.aureaplugin` | 5 | 8 | 0 | 66 KB |
+| Stylize | GX Glitch | Red Giant Universe Glitch | `glitch.aureaplugin` | 7 | 29 | 0 | 97 KB |
+| Stylize | GX Datamosh | Red Giant Universe Datamosh | `datamosh.aureaplugin` | 15 | 22 | 0 | 201 KB |
+| Stylize | GX VHS | Red Giant Universe VHS | `vhs.aureaplugin` | 4 | 23 | 0 | 55 KB |
+| Stylize | GX Retrograde | Red Giant Universe Retrograde | `retrograde.aureaplugin` | 21 | 25 | 1 | 3.7 MB |
+| Stylize | GX Holomatrix | Red Giant Universe Holomatrix | `holomatrix.aureaplugin` | 20 | 28 | 0 | 262 KB |
+| Stylize | GX Pixel Sort | Red Giant Universe Pixel Sort | `pixel-sort.aureaplugin` | 3 | 12 | 0 | 41 KB |
+| Blur | GX Point Zoom | Red Giant Universe Point Zoom | `point-zoom.aureaplugin` | 11 | 9 | 0 | 145 KB |
 | Light | GX Chromatic Glow | Red Giant Universe Chromatic Glow | `chromatic-glow.aureaplugin` | 19 | 8 | 0 | 248 KB |
 | Utility | GX Unmult | Knoll Unmult (Red Giant Universe) | `unmult.aureaplugin` | 1 | 4 | 0 | 14 KB |
-| Distort | GX Prism | Red Giant Universe Prism | `prism.aureaplugin` | 1 | 7 | 0 | 14 KB |
-| Distort | GX Camera Shake | Red Giant Universe Camera Shake | `camera-shake.aureaplugin` | 1 | 10 | 0 | 14 KB |
-| Light | GX Light Leaks | Red Giant Universe Light Leaks | `light-leaks.aureaplugin` | 1 | 13 | 0 | 14 KB |
-| Stylize | GX Toonit | Red Giant Universe Toonit | `toonit.aureaplugin` | 3 | 11 | 0 | 41 KB |
-| Stylize | GX Long Shadow | Red Giant Universe Long Shadow | `long-shadow.aureaplugin` | 1 | 8 | 0 | 14 KB |
-| Transition | GX Swish Pan | Red Giant Universe Swish Pan | `swish-pan.aureaplugin` | 1 | 5 | 0 | 14 KB |
+| Distort | GX Prism | Red Giant Universe Prism | `prism.aureaplugin` | 1 | 9 | 0 | 14 KB |
+| Distort | GX Camera Shake | Red Giant Universe Camera Shake | `camera-shake.aureaplugin` | 1 | 13 | 0 | 15 KB |
+| Light | GX Light Leaks | Red Giant Universe Light Leaks | `light-leaks.aureaplugin` | 4 | 19 | 0 | 54 KB |
+| Stylize | GX Toonit | Red Giant Universe Toonit | `toonit.aureaplugin` | 6 | 18 | 0 | 81 KB |
+| Stylize | GX Long Shadow | Red Giant Universe Long Shadow | `long-shadow.aureaplugin` | 17 | 9 | 0 | 223 KB |
+| Transition | GX Swish Pan | Red Giant Universe Swish Pan | `swish-pan.aureaplugin` | 4 | 8 | 0 | 54 KB |
+| Stylize | GX Halftone | Red Giant Universe Halftone | `halftone.aureaplugin` | 3 | 28 | 0 | 42 KB |
+| Stylize | GX Hex Tile | Red Giant Universe Hex Tile | `hex-tile.aureaplugin` | 3 | 19 | 0 | 42 KB |
+| Distort | GX Kaleidoscope | Red Giant Universe Kaleidoscope | `kaleidoscope.aureaplugin` | 1 | 13 | 0 | 15 KB |
+| Distort | GX Mirror | Red Giant Universe Mirror | `mirror.aureaplugin` | 1 | 7 | 0 | 14 KB |
+| Distort | GX Lens Distort | Red Giant Universe Fisheye / Lens Distort | `lens-distort.aureaplugin` | 1 | 14 | 0 | 15 KB |
+| Stylize | GX Edge Glow | Red Giant Universe Fluo / Edge Glow | `edge-glow.aureaplugin` | 22 | 17 | 0 | 288 KB |
+| Stylize | GX Retro Pixel | Red Giant Universe Retro / Pixel Art | `retro-pixel.aureaplugin` | 3 | 21 | 1 | 107 KB |
+| Stylize | GX CRT | Red Giant Universe CRT | `crt.aureaplugin` | 20 | 27 | 0 | 263 KB |
+| Color | GX Day for Night | Red Giant Universe Day for Night | `day-for-night.aureaplugin` | 3 | 17 | 0 | 41 KB |
+| Generate | GX Star Field | Red Giant Universe Star Field | `star-field.aureaplugin` | 20 | 24 | 0 | 262 KB |
+| Generate | GX Grid | Red Giant Universe Grid | `grid.aureaplugin` | 20 | 26 | 0 | 262 KB |
+| Blur | GX Bilateral Blur | Red Giant Universe Bilateral Blur | `bilateral-blur.aureaplugin` | 5 | 5 | 0 | 68 KB |
+| Blur | GX Camera Blur | Red Giant Universe Camera Blur | `camera-blur.aureaplugin` | 26 | 9 | 0 | 341 KB |
+| Blur | GX Directional Blur | Red Giant Universe Directional Blur | `directional-blur.aureaplugin` | 5 | 5 | 0 | 66 KB |
+| Blur | GX Radial Blur | Red Giant Universe Radial Blur | `radial-blur.aureaplugin` | 10 | 4 | 0 | 132 KB |
+| Distort | GX Wave Warp | Red Giant Universe Wave Warp | `wave-warp.aureaplugin` | 1 | 14 | 0 | 15 KB |
+| Transition | GX Blur Dissolve | Red Giant Universe Blur Dissolve | `blur-dissolve.aureaplugin` | 15 | 8 | 0 | 208 KB |
+| Transition | GX Flash Dissolve | Red Giant Universe Flash Dissolve | `flash-dissolve.aureaplugin` | 20 | 11 | 0 | 263 KB |
+| Transition | GX Glow Dissolve | Red Giant Universe Glow Dissolve | `glow-dissolve.aureaplugin` | 20 | 11 | 0 | 262 KB |
+| Transition | GX Glitch Transition | Red Giant Universe Glitch Transition | `glitch-transition.aureaplugin` | 7 | 20 | 0 | 98 KB |
+| Transition | GX VHS Transition | Red Giant Universe VHS Transition | `vhs-transition.aureaplugin` | 1 | 9 | 0 | 15 KB |
+| Transition | GX Clock Wipe | Red Giant Universe Clock Wipe | `clock-wipe.aureaplugin` | 1 | 12 | 0 | 15 KB |
+| Transition | GX Shape Wipe | Red Giant Universe Shape Wipe | `shape-wipe.aureaplugin` | 1 | 22 | 0 | 16 KB |
+| Transition | GX Zoom Transition | Red Giant Universe Zoom Transition | `zoom-transition.aureaplugin` | 5 | 10 | 0 | 69 KB |
+| Transition | GX Spin Transition | Red Giant Universe Spin Transition | `spin-transition.aureaplugin` | 5 | 9 | 0 | 69 KB |
+| Transition | GX Mosaic Transition | Red Giant Universe Mosaic Transition | `mosaic-transition.aureaplugin` | 28 | 8 | 0 | 386 KB |
+| Transition | GX Light Leaks Transition | Red Giant Universe Light Leaks Transition | `light-leaks-transition.aureaplugin` | 4 | 14 | 0 | 55 KB |
+| Transition | GX Prism Transition | Red Giant Universe Prism Transition | `prism-transition.aureaplugin` | 1 | 10 | 0 | 15 KB |
+| Transition | GX Ripple Transition | Red Giant Universe Ripple Transition | `ripple-transition.aureaplugin` | 1 | 10 | 0 | 15 KB |
+| Transition | GX Lens Transition | Red Giant Universe Lens Distort Transition | `lens-transition.aureaplugin` | 1 | 9 | 0 | 15 KB |
+| Transition | GX Stripe Wipe | Red Giant Universe Stripe Wipe | `stripe-wipe.aureaplugin` | 1 | 13 | 0 | 15 KB |
 
 ## 구현 요약
 
-공통부는 `tools/ccfx/gx_common.py`, 모듈은 `gx_mb.py`(Magic Bullet 7), `gx_tc.py`(Trapcode 7), `gx_part.py`(Particular, Form), `gx_vfx.py`(VFX Suite 10), `gx_uni.py`(Universe 15)입니다.
+공통부는 `tools/ccfx/gx_common.py`, 모듈은 `gx_mb.py`(Magic Bullet 7), `gx_tc.py`(Trapcode 7), `gx_part.py`(Particular, Form), `gx_vfx.py`(VFX Suite 10), `gx_uni.py`(Universe 15, v2), `gx_uni2.py`(Universe 스타일/왜곡/블러/생성기 16), `gx_unit.py`(Universe 트랜지션 15), `gx_jpeg.py`(8x8 DCT 코덱 엔진)입니다.
 
 - Magic Bullet: ACEScct 로그 공간의 3-way 휠, 8벡터 보조 보정, 커브, 피부톤 보호 등 Colorista형 파이프라인. Looks는 렌즈/카메라/필름/후반 단계 도구 체인. Film은 필름 스톡 표와 할레이션, 실측 그레인 플레이트.
 - Trapcode: Shine과 Starglow는 다방향 줌/선 블러 체인, 3D Stroke는 경로 테이퍼와 반복 복제, Mir와 Tao는 레이마칭 지형/튜브, Horizon은 360 배경 투영.
 - Particular / Form: 컴퓨트 셰이더 없이 동작하는 무상태 입자 엔진. 4096개 입자를 위치 패스에서 닫힌 형태 물리(중력, 공기 저항과 바람 종단 속도, 회전, 난류 fbm, 구형 필드)로 계산하고, 1/8 해상도 타일 마스크로 그릴 입자만 골라 8가지 입자 모양, 글로우, 꼬리, 블렌드 모드로 그립니다.
 - VFX Suite: 32패스 Supercomp(빛 감쌈, 엣지 블러, 대기, 글로우), 지배 채널 회전 방식의 Primatte형 키어, 9단계 피라미드 Optical Glow, 호모그래피 King Pin, 플레어 10종 Light Factory.
-- Universe: 글리치, 데이터모시(히스토리), VHS, 픽셀 정렬, 툰, 롱 섀도 등 스타일/트랜지션 15종.
+- Universe v2(15종): Glitch와 Datamosh는 실제 8x8 DCT 압축(ITU T.81 Annex K 양자화 표, 4:2:0, 계수 영역 블록 손상)을 거칩니다. Datamosh는 광학 흐름으로 이전 출력의 매크로블록을 움직여 번지게 합니다. Pixel Sort는 구간 끝을 이분 탐색으로 찾고 32개 순위 표본을 보간합니다. Long Shadow는 13개 배가 패스로 최대 8191 px까지 빈틈 없이 늘립니다.
+- Universe 추가 16종: Halftone(면적 정확 망점 표, 이웃 망점 병합, CMYK/RGB/모노/컬러 도트, 6가지 모양), Hex Tile(육각/사각/삼각/벽돌/보로노이, 베벨 조명), Kaleidoscope(방사형, 닫힌 형태 삼각 3거울, 4/8거울), Mirror, Lens Distort(다항식, 어안 4종, 디피시, 분광 색수차), Edge Glow, Retro Pixel(OKLab 최근접 두 색 사이 Bayer/블루노이즈 디더), CRT(밝기에 따라 굵어지는 빔 주사선, 그릴/섀도/슬롯 마스크), Day for Night(암소시 Purkinje 휘도), Star Field, Grid(박스 필터 선으로 무아레 없음), Bilateral Blur, Camera Blur(육각/원형 보케), Directional Blur, Radial Blur, Wave Warp.
+- Universe 트랜지션 15종: Blur/Flash/Glow Dissolve, Glitch(블록 전환과 DCT), VHS(세로 롤과 프레임 바), Clock Wipe, Shape Wipe(정확한 게이지 함수 7종, 격자 시차), Zoom, Spin, Mosaic(가우시안 스택 2개), Light Leaks, Prism, Ripple, Lens, Stripe Wipe. 모두 Transition Completion(0~100)과 Incoming Layer를 씁니다.
 
 ## 원본과 다른 점
 
 사실:
 - 원본은 공개되지 않은 상용 코드이므로 픽셀 단위로 같은 결과는 보장할 수 없습니다.
-- 제외: Echospace, Sound Keys(오디오 분석과 레이어 복제가 필요), PluralEyes, Trapcode Particular의 Designer 창과 OBJ/스프라이트 시퀀스 입자, 3D 카메라/조명 레이어 연동, Magic Bullet Looks의 별도 UI, Universe의 텍스트/트랜지션 대부분, 트래킹이 필요한 기능(Spot Clone과 King Pin은 수동 점 지정으로만 동작).
+- 제외: Echospace, Sound Keys(오디오 분석과 레이어 복제가 필요), PluralEyes, Trapcode Particular의 Designer 창과 OBJ/스프라이트 시퀀스 입자, 3D 카메라/조명 레이어 연동, Magic Bullet Looks의 별도 UI, Universe의 텍스트 도구와 일부 트랜지션, 트래킹이 필요한 기능(Spot Clone과 King Pin은 수동 점 지정으로만 동작).
 - 입자 수는 이펙트당 최대 4096개입니다. 원본의 수십만 개와 다릅니다. 입자 상태를 프레임 사이에 저장하지 않으므로 충돌(Bounce), 입자 간 상호작용, 보조 방출기의 연쇄는 근사하거나 생략했습니다.
-- Datamosh는 이전 프레임 출력(히스토리)을 기준으로 근사합니다. 원본처럼 코덱 키프레임 구조를 쓰지 않습니다.
+- Datamosh는 이전 프레임 출력(히스토리) 또는 지정한 이전 프레임 레이어를 기준으로, 광학 흐름과 매크로블록 보상으로 근사합니다. 실제 코덱의 GOP/키프레임 구조를 재현하지는 않습니다.
 
 추정(검증하지 못함):
 - 컨트롤 이름, 기본값, 범위는 제품 지식에 근거해 구성했습니다. 이번 작업에서 Maxon 문서를 직접 읽지 못했으므로 일부 항목의 이름, 범위, 단위가 원본과 다를 수 있습니다.
