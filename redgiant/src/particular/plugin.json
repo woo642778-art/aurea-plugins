@@ -8,8 +8,8 @@
     "pt-BR": "GX Particular"
   },
   "description": {
-    "en": "Stateless 3D particle system with up to 4096 live particles: point, box, sphere, grid and layer emitters with five direction modes and spread, closed-form physics (gravity, air resistance towards wind, spin, fractal turbulence on size and position with fade-in, spherical field), life with size / opacity over life shapes or curves, colour at birth, over life, from a gradient or by position, eight particle types including sprites, glow, trails, world transform with perspective camera, depth of field and near / far fades. Independent counterpart of the Red Giant tool \"Trapcode Particular\" for AUREA, written from scratch. Not affiliated with or endorsed by Maxon or Red Giant.",
-    "pt-BR": "Stateless 3D particle system with up to 4096 live particles: point, box, sphere, grid and layer emitters with five direction modes and spread, closed-form physics (gravity, air resistance towards wind, spin, fractal turbulence on size and position with fade-in, spherical field), life with size / opacity over life shapes or curves, colour at birth, over life, from a gradient or by position, eight particle types including sprites, glow, trails, world transform with perspective camera, depth of field and near / far fades. Equivalente independente da ferramenta \"Trapcode Particular\" da Red Giant para o AUREA, escrito do zero. Sem vinculo com a Maxon ou a Red Giant."
+    "en": "Stateless 3D particle system with up to 16384 live particles: point, box, sphere, grid and layer emitters with five direction modes and spread, closed-form physics (gravity, air resistance towards wind, spin, fractal turbulence on size and position with fade-in, spherical field), life with size / opacity over life shapes or curves, colour at birth, over life, from a gradient or by position, eight particle types including sprites, glow, trails, world transform with perspective camera, depth of field and near / far fades. Independent counterpart of the Red Giant tool \"Trapcode Particular\" for AUREA, written from scratch. Not affiliated with or endorsed by Maxon or Red Giant.",
+    "pt-BR": "Stateless 3D particle system with up to 16384 live particles: point, box, sphere, grid and layer emitters with five direction modes and spread, closed-form physics (gravity, air resistance towards wind, spin, fractal turbulence on size and position with fade-in, spherical field), life with size / opacity over life shapes or curves, colour at birth, over life, from a gradient or by position, eight particle types including sprites, glow, trails, world transform with perspective camera, depth of field and near / far fades. Equivalente independente da ferramenta \"Trapcode Particular\" da Red Giant para o AUREA, escrito do zero. Sem vinculo com a Maxon ou a Red Giant."
   },
   "category": "GX Particles",
   "kind": "shader",
@@ -396,6 +396,112 @@
       "default": 0
     },
     {
+      "id": "depthSort",
+      "type": "enum",
+      "label": "Normal Mode Ordering",
+      "options": [
+        "Depth Weighted (nearer on top)",
+        "Emission Order"
+      ],
+      "default": 0
+    },
+    {
+      "id": "depthSharp",
+      "type": "float",
+      "label": "Depth Weight Sharpness",
+      "default": 6,
+      "min": 0,
+      "max": 16
+    },
+    {
+      "id": "shadeOn",
+      "type": "bool",
+      "label": "Shading (Sphere, Cloudlet, Square)",
+      "default": false
+    },
+    {
+      "id": "lightAz",
+      "type": "angle",
+      "label": "Light Direction",
+      "default": 135,
+      "min": -360,
+      "max": 360,
+      "visible_if": {
+        "param": "shadeOn",
+        "equals": true
+      }
+    },
+    {
+      "id": "lightEl",
+      "type": "angle",
+      "label": "Light Elevation",
+      "default": 40,
+      "min": 0,
+      "max": 90,
+      "visible_if": {
+        "param": "shadeOn",
+        "equals": true
+      }
+    },
+    {
+      "id": "shAmbient",
+      "type": "float",
+      "label": "Ambient",
+      "default": 25,
+      "min": 0,
+      "max": 200,
+      "visible_if": {
+        "param": "shadeOn",
+        "equals": true
+      }
+    },
+    {
+      "id": "shDiffuse",
+      "type": "float",
+      "label": "Diffuse",
+      "default": 90,
+      "min": 0,
+      "max": 200,
+      "visible_if": {
+        "param": "shadeOn",
+        "equals": true
+      }
+    },
+    {
+      "id": "shSpec",
+      "type": "float",
+      "label": "Specular",
+      "default": 45,
+      "min": 0,
+      "max": 300,
+      "visible_if": {
+        "param": "shadeOn",
+        "equals": true
+      }
+    },
+    {
+      "id": "shShine",
+      "type": "float",
+      "label": "Shininess",
+      "default": 24,
+      "min": 1,
+      "max": 256,
+      "visible_if": {
+        "param": "shadeOn",
+        "equals": true
+      }
+    },
+    {
+      "id": "shSpecColor",
+      "type": "color",
+      "label": "Specular Color",
+      "default": "#FFFFFF",
+      "visible_if": {
+        "param": "shadeOn",
+        "equals": true
+      }
+    },
+    {
       "id": "size",
       "type": "float",
       "label": "Size",
@@ -448,6 +554,22 @@
       "default": 0,
       "min": 0,
       "max": 100
+    },
+    {
+      "id": "flicker",
+      "type": "float",
+      "label": "Opacity Flicker",
+      "default": 0,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "flickerRate",
+      "type": "float",
+      "label": "Flicker Rate (per sec)",
+      "default": 12,
+      "min": 0.1,
+      "max": 120
     },
     {
       "id": "opacityOverLife",
@@ -564,6 +686,62 @@
       "default": 0,
       "min": 0,
       "max": 20
+    },
+    {
+      "id": "floorMode",
+      "type": "enum",
+      "label": "Floor",
+      "options": [
+        "Off",
+        "Bounce",
+        "Stick",
+        "Kill"
+      ],
+      "default": 0
+    },
+    {
+      "id": "floorY",
+      "type": "float",
+      "label": "Floor Y (px at 1920 wide)",
+      "default": 980,
+      "min": -20000,
+      "max": 20000
+    },
+    {
+      "id": "bounce",
+      "type": "float",
+      "label": "Bounce (restitution %)",
+      "default": 55,
+      "min": 0,
+      "max": 120,
+      "visible_if": {
+        "param": "floorMode",
+        "equals": 1
+      }
+    },
+    {
+      "id": "bounceRandom",
+      "type": "float",
+      "label": "Bounce Random",
+      "default": 20,
+      "min": 0,
+      "max": 100,
+      "visible_if": {
+        "param": "floorMode",
+        "equals": 1
+      }
+    },
+    {
+      "id": "floorFriction",
+      "type": "float",
+      "label": "Floor Friction",
+      "default": 15,
+      "min": 0,
+      "max": 100,
+      "visible_if": {
+        "param": "floorMode",
+        "equals": 1
+      }
     },
     {
       "id": "windX",
@@ -951,6 +1129,36 @@
       "max": 100000
     },
     {
+      "id": "mbOn",
+      "type": "bool",
+      "label": "Motion Blur",
+      "default": false
+    },
+    {
+      "id": "mbShutter",
+      "type": "float",
+      "label": "Shutter Angle",
+      "default": 180,
+      "min": 0,
+      "max": 720,
+      "visible_if": {
+        "param": "mbOn",
+        "equals": true
+      }
+    },
+    {
+      "id": "mbPhase",
+      "type": "float",
+      "label": "Shutter Phase",
+      "default": -90,
+      "min": -720,
+      "max": 720,
+      "visible_if": {
+        "param": "mbOn",
+        "equals": true
+      }
+    },
+    {
       "id": "opacity",
       "type": "float",
       "label": "Master Opacity",
@@ -1169,6 +1377,87 @@
       }
     },
     {
+      "id": "bounce",
+      "name": "Bouncing Sparks",
+      "set": {
+        "dirMode": 1,
+        "dirSpread": 25,
+        "velocity": 700,
+        "gravity": 900,
+        "life": 4,
+        "size": 5,
+        "partPerSec": 300,
+        "ptype": 1,
+        "color": "#FFC46B",
+        "floorMode": 1,
+        "floorY": 900,
+        "bounce": 55,
+        "floorFriction": 20,
+        "mbOn": true,
+        "transferMode": 1,
+        "emitPos": [
+          0.3,
+          0.55
+        ],
+        "emitRotZ": 40
+      }
+    },
+    {
+      "id": "rain",
+      "name": "Rain Streaks",
+      "set": {
+        "emitterType": 1,
+        "emitPos": [
+          0.5,
+          -0.15
+        ],
+        "emitSizeX": 2800,
+        "emitSizeY": 10,
+        "emitSizeZ": 2000,
+        "dirMode": 1,
+        "emitRotZ": 180,
+        "dirSpread": 1,
+        "velocity": 1800,
+        "velRandom": 10,
+        "gravity": 600,
+        "partPerSec": 3000,
+        "life": 1.2,
+        "size": 3,
+        "mbOn": true,
+        "mbShutter": 270,
+        "opacity_p": 85,
+        "color": "#CFE3FF",
+        "floorMode": 3,
+        "floorY": 1080
+      }
+    },
+    {
+      "id": "marbles",
+      "name": "Shaded Marbles",
+      "set": {
+        "emitterType": 1,
+        "emitSizeX": 1600,
+        "emitSizeY": 200,
+        "emitSizeZ": 800,
+        "emitPos": [
+          0.5,
+          0.2
+        ],
+        "velocity": 60,
+        "gravity": 700,
+        "partPerSec": 40,
+        "life": 8,
+        "size": 40,
+        "sizeRandom": 50,
+        "sphereFeather": 4,
+        "shadeOn": true,
+        "setColor": 2,
+        "floorMode": 1,
+        "floorY": 950,
+        "bounce": 70
+      }
+    },
+    {
       "id": "dissolve",
       "name": "Layer Dissolve",
       "set": {
@@ -1178,9 +1467,9 @@
         "windX": 160,
         "airRes": 0.8,
         "turbAffectPos": 120,
-        "partPerSec": 2500,
+        "partPerSec": 9000,
         "life": 1.6,
-        "size": 3,
+        "size": 6,
         "opacityOverLife": 2,
         "composite": 1
       }
@@ -1193,26 +1482,136 @@
     },
     {
       "shader": "pass2.frag",
-      "target": "tm0",
-      "scale": 0.125,
+      "target": "gb",
+      "scale": 0.25,
       "inputs": {
         "pp": "pp"
       }
     },
     {
       "shader": "pass3.frag",
-      "target": "tm1",
+      "target": "cm0",
       "scale": 0.125,
       "inputs": {
-        "pp": "pp"
+        "pp": "pp",
+        "gb": "gb"
       }
     },
     {
       "shader": "pass4.frag",
+      "target": "cm1",
+      "scale": 0.125,
+      "inputs": {
+        "pp": "pp",
+        "gb": "gb"
+      }
+    },
+    {
+      "shader": "pass5.frag",
+      "target": "cm2",
+      "scale": 0.125,
+      "inputs": {
+        "pp": "pp",
+        "gb": "gb"
+      }
+    },
+    {
+      "shader": "pass6.frag",
+      "target": "cm3",
+      "scale": 0.125,
+      "inputs": {
+        "pp": "pp",
+        "gb": "gb"
+      }
+    },
+    {
+      "shader": "pass7.frag",
+      "target": "cm4",
+      "scale": 0.125,
+      "inputs": {
+        "pp": "pp",
+        "gb": "gb"
+      }
+    },
+    {
+      "shader": "pass8.frag",
+      "target": "cm5",
+      "scale": 0.125,
+      "inputs": {
+        "pp": "pp",
+        "gb": "gb"
+      }
+    },
+    {
+      "shader": "pass9.frag",
+      "target": "tm0",
+      "scale": 0.125,
+      "inputs": {
+        "pp": "pp",
+        "gb": "gb",
+        "cm0": "cm0"
+      }
+    },
+    {
+      "shader": "pass10.frag",
+      "target": "tm1",
+      "scale": 0.125,
+      "inputs": {
+        "pp": "pp",
+        "gb": "gb",
+        "cm1": "cm1"
+      }
+    },
+    {
+      "shader": "pass11.frag",
+      "target": "tm2",
+      "scale": 0.125,
+      "inputs": {
+        "pp": "pp",
+        "gb": "gb",
+        "cm2": "cm2"
+      }
+    },
+    {
+      "shader": "pass12.frag",
+      "target": "tm3",
+      "scale": 0.125,
+      "inputs": {
+        "pp": "pp",
+        "gb": "gb",
+        "cm3": "cm3"
+      }
+    },
+    {
+      "shader": "pass13.frag",
+      "target": "tm4",
+      "scale": 0.125,
+      "inputs": {
+        "pp": "pp",
+        "gb": "gb",
+        "cm4": "cm4"
+      }
+    },
+    {
+      "shader": "pass14.frag",
+      "target": "tm5",
+      "scale": 0.125,
+      "inputs": {
+        "pp": "pp",
+        "gb": "gb",
+        "cm5": "cm5"
+      }
+    },
+    {
+      "shader": "pass15.frag",
       "inputs": {
         "pp": "pp",
         "tm0": "tm0",
-        "tm1": "tm1"
+        "tm1": "tm1",
+        "tm2": "tm2",
+        "tm3": "tm3",
+        "tm4": "tm4",
+        "tm5": "tm5"
       }
     }
   ]

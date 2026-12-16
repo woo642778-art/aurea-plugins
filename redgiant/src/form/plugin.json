@@ -8,8 +8,8 @@
     "pt-BR": "GX Form"
   },
   "description": {
-    "en": "Particle grids and spheres (up to 4096 particles) shaped by a fractal field (normal, linked or individual XYZ displacement, size and opacity, flow, looping evolution, gamma, add / subtract, min / max), layer maps for colour / alpha, displacement and size, disperse, twist, spherical field, kaleidospace mirror, strings drawn between neighbours, quick maps along an axis, eight particle types with glow, perspective camera, depth of field and fades. Independent counterpart of the Red Giant tool \"Trapcode Form\" for AUREA, written from scratch. Not affiliated with or endorsed by Maxon or Red Giant.",
-    "pt-BR": "Particle grids and spheres (up to 4096 particles) shaped by a fractal field (normal, linked or individual XYZ displacement, size and opacity, flow, looping evolution, gamma, add / subtract, min / max), layer maps for colour / alpha, displacement and size, disperse, twist, spherical field, kaleidospace mirror, strings drawn between neighbours, quick maps along an axis, eight particle types with glow, perspective camera, depth of field and fades. Equivalente independente da ferramenta \"Trapcode Form\" da Red Giant para o AUREA, escrito do zero. Sem vinculo com a Maxon ou a Red Giant."
+    "en": "Particle grids and spheres (up to 16384 particles) shaped by a fractal field (normal, linked or individual XYZ displacement, size and opacity, flow, looping evolution, gamma, add / subtract, min / max), layer maps for colour / alpha, displacement and size, disperse, twist, spherical field, kaleidospace mirror, strings drawn between neighbours, quick maps along an axis, eight particle types with glow, perspective camera, depth of field and fades. Independent counterpart of the Red Giant tool \"Trapcode Form\" for AUREA, written from scratch. Not affiliated with or endorsed by Maxon or Red Giant.",
+    "pt-BR": "Particle grids and spheres (up to 16384 particles) shaped by a fractal field (normal, linked or individual XYZ displacement, size and opacity, flow, looping evolution, gamma, add / subtract, min / max), layer maps for colour / alpha, displacement and size, disperse, twist, spherical field, kaleidospace mirror, strings drawn between neighbours, quick maps along an axis, eight particle types with glow, perspective camera, depth of field and fades. Equivalente independente da ferramenta \"Trapcode Form\" da Red Giant para o AUREA, escrito do zero. Sem vinculo com a Maxon ou a Red Giant."
   },
   "category": "GX Particles",
   "kind": "shader",
@@ -648,6 +648,112 @@
       "default": 0
     },
     {
+      "id": "depthSort",
+      "type": "enum",
+      "label": "Normal Mode Ordering",
+      "options": [
+        "Depth Weighted (nearer on top)",
+        "Emission Order"
+      ],
+      "default": 0
+    },
+    {
+      "id": "depthSharp",
+      "type": "float",
+      "label": "Depth Weight Sharpness",
+      "default": 6,
+      "min": 0,
+      "max": 16
+    },
+    {
+      "id": "shadeOn",
+      "type": "bool",
+      "label": "Shading (Sphere, Cloudlet, Square)",
+      "default": false
+    },
+    {
+      "id": "lightAz",
+      "type": "angle",
+      "label": "Light Direction",
+      "default": 135,
+      "min": -360,
+      "max": 360,
+      "visible_if": {
+        "param": "shadeOn",
+        "equals": true
+      }
+    },
+    {
+      "id": "lightEl",
+      "type": "angle",
+      "label": "Light Elevation",
+      "default": 40,
+      "min": 0,
+      "max": 90,
+      "visible_if": {
+        "param": "shadeOn",
+        "equals": true
+      }
+    },
+    {
+      "id": "shAmbient",
+      "type": "float",
+      "label": "Ambient",
+      "default": 25,
+      "min": 0,
+      "max": 200,
+      "visible_if": {
+        "param": "shadeOn",
+        "equals": true
+      }
+    },
+    {
+      "id": "shDiffuse",
+      "type": "float",
+      "label": "Diffuse",
+      "default": 90,
+      "min": 0,
+      "max": 200,
+      "visible_if": {
+        "param": "shadeOn",
+        "equals": true
+      }
+    },
+    {
+      "id": "shSpec",
+      "type": "float",
+      "label": "Specular",
+      "default": 45,
+      "min": 0,
+      "max": 300,
+      "visible_if": {
+        "param": "shadeOn",
+        "equals": true
+      }
+    },
+    {
+      "id": "shShine",
+      "type": "float",
+      "label": "Shininess",
+      "default": 24,
+      "min": 1,
+      "max": 256,
+      "visible_if": {
+        "param": "shadeOn",
+        "equals": true
+      }
+    },
+    {
+      "id": "shSpecColor",
+      "type": "color",
+      "label": "Specular Color",
+      "default": "#FFFFFF",
+      "visible_if": {
+        "param": "shadeOn",
+        "equals": true
+      }
+    },
+    {
       "id": "size",
       "type": "float",
       "label": "Size",
@@ -873,6 +979,36 @@
       "max": 100000
     },
     {
+      "id": "mbOn",
+      "type": "bool",
+      "label": "Motion Blur",
+      "default": false
+    },
+    {
+      "id": "mbShutter",
+      "type": "float",
+      "label": "Shutter Angle",
+      "default": 180,
+      "min": 0,
+      "max": 720,
+      "visible_if": {
+        "param": "mbOn",
+        "equals": true
+      }
+    },
+    {
+      "id": "mbPhase",
+      "type": "float",
+      "label": "Shutter Phase",
+      "default": -90,
+      "min": -720,
+      "max": 720,
+      "visible_if": {
+        "param": "mbOn",
+        "equals": true
+      }
+    },
+    {
       "id": "opacity",
       "type": "float",
       "label": "Master Opacity",
@@ -1005,6 +1141,46 @@
       }
     },
     {
+      "id": "shaded",
+      "name": "Shaded Sphere Lattice",
+      "set": {
+        "partX": 14,
+        "partY": 14,
+        "partZ": 8,
+        "sizeX": 760,
+        "sizeY": 760,
+        "sizeZ": 760,
+        "size": 24,
+        "sphereFeather": 4,
+        "shadeOn": true,
+        "color": "#8FC3FF",
+        "formRotX": 25,
+        "formRotY": 35,
+        "colorRandom": 12,
+        "displace": 60,
+        "displaceMode": 1
+      }
+    },
+    {
+      "id": "flowblur",
+      "name": "Flowing Motion Field",
+      "set": {
+        "partX": 96,
+        "partY": 54,
+        "sizeX": 1920,
+        "sizeY": 1080,
+        "displace": 320,
+        "displaceMode": 1,
+        "flowX": 900,
+        "flowEvo": 120,
+        "mbOn": true,
+        "mbShutter": 360,
+        "size": 4,
+        "ptype": 1,
+        "transferMode": 1
+      }
+    },
+    {
       "id": "dots",
       "name": "Halftone Dot Field",
       "set": {
@@ -1026,26 +1202,136 @@
     },
     {
       "shader": "pass2.frag",
-      "target": "tm0",
-      "scale": 0.125,
+      "target": "gb",
+      "scale": 0.25,
       "inputs": {
         "pp": "pp"
       }
     },
     {
       "shader": "pass3.frag",
-      "target": "tm1",
+      "target": "cm0",
       "scale": 0.125,
       "inputs": {
-        "pp": "pp"
+        "pp": "pp",
+        "gb": "gb"
       }
     },
     {
       "shader": "pass4.frag",
+      "target": "cm1",
+      "scale": 0.125,
+      "inputs": {
+        "pp": "pp",
+        "gb": "gb"
+      }
+    },
+    {
+      "shader": "pass5.frag",
+      "target": "cm2",
+      "scale": 0.125,
+      "inputs": {
+        "pp": "pp",
+        "gb": "gb"
+      }
+    },
+    {
+      "shader": "pass6.frag",
+      "target": "cm3",
+      "scale": 0.125,
+      "inputs": {
+        "pp": "pp",
+        "gb": "gb"
+      }
+    },
+    {
+      "shader": "pass7.frag",
+      "target": "cm4",
+      "scale": 0.125,
+      "inputs": {
+        "pp": "pp",
+        "gb": "gb"
+      }
+    },
+    {
+      "shader": "pass8.frag",
+      "target": "cm5",
+      "scale": 0.125,
+      "inputs": {
+        "pp": "pp",
+        "gb": "gb"
+      }
+    },
+    {
+      "shader": "pass9.frag",
+      "target": "tm0",
+      "scale": 0.125,
+      "inputs": {
+        "pp": "pp",
+        "gb": "gb",
+        "cm0": "cm0"
+      }
+    },
+    {
+      "shader": "pass10.frag",
+      "target": "tm1",
+      "scale": 0.125,
+      "inputs": {
+        "pp": "pp",
+        "gb": "gb",
+        "cm1": "cm1"
+      }
+    },
+    {
+      "shader": "pass11.frag",
+      "target": "tm2",
+      "scale": 0.125,
+      "inputs": {
+        "pp": "pp",
+        "gb": "gb",
+        "cm2": "cm2"
+      }
+    },
+    {
+      "shader": "pass12.frag",
+      "target": "tm3",
+      "scale": 0.125,
+      "inputs": {
+        "pp": "pp",
+        "gb": "gb",
+        "cm3": "cm3"
+      }
+    },
+    {
+      "shader": "pass13.frag",
+      "target": "tm4",
+      "scale": 0.125,
+      "inputs": {
+        "pp": "pp",
+        "gb": "gb",
+        "cm4": "cm4"
+      }
+    },
+    {
+      "shader": "pass14.frag",
+      "target": "tm5",
+      "scale": 0.125,
+      "inputs": {
+        "pp": "pp",
+        "gb": "gb",
+        "cm5": "cm5"
+      }
+    },
+    {
+      "shader": "pass15.frag",
       "inputs": {
         "pp": "pp",
         "tm0": "tm0",
-        "tm1": "tm1"
+        "tm1": "tm1",
+        "tm2": "tm2",
+        "tm3": "tm3",
+        "tm4": "tm4",
+        "tm5": "tm5"
       }
     }
   ]

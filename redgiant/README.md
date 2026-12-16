@@ -12,7 +12,7 @@ Red Giant 제품군(Magic Bullet, Trapcode, VFX Suite, Universe)의 대표 도�
 
 - 형식: 포맷 3.1(`visible_if`, 프리셋, layerImage 보조 입력, 일부 이펙트는 프레임 히스토리 사용). 버전 1.0.0.
 - ID: `community.gxfx.<slug>`.
-- 전체 크기: 개별 파일 합계 21.4 MB. 파라미터 합계 1561개.
+- 전체 크기: 개별 파일 합계 21.8 MB. 파라미터 합계 1594개.
 
 ## 목록
 
@@ -32,8 +32,8 @@ Red Giant 제품군(Magic Bullet, Trapcode, VFX Suite, Universe)의 대표 도�
 | Light | GX Lux | Trapcode Lux | `lux.aureaplugin` | 1 | 19 | 0 | 17 KB |
 | Generate | GX Mir | Trapcode Mir | `mir.aureaplugin` | 1 | 42 | 0 | 18 KB |
 | Generate | GX Tao | Trapcode Tao | `tao.aureaplugin` | 2 | 40 | 0 | 34 KB |
-| Particles | GX Particular | Trapcode Particular | `particular.aureaplugin` | 4 | 105 | 0 | 77 KB |
-| Particles | GX Form | Trapcode Form | `form.aureaplugin` | 4 | 97 | 0 | 76 KB |
+| Particles | GX Particular | Trapcode Particular | `particular.aureaplugin` | 15 | 125 | 0 | 294 KB |
+| Particles | GX Form | Trapcode Form | `form.aureaplugin` | 15 | 110 | 0 | 279 KB |
 | Composite | GX Supercomp | Red Giant Supercomp | `supercomp.aureaplugin` | 32 | 34 | 0 | 467 KB |
 | Keying | GX Primatte Keyer | Red Giant Primatte Keyer | `primatte-keyer.aureaplugin` | 5 | 19 | 0 | 67 KB |
 | Light | GX Optical Glow | Red Giant Optical Glow | `optical-glow.aureaplugin` | 19 | 14 | 0 | 278 KB |
@@ -97,7 +97,7 @@ Red Giant 제품군(Magic Bullet, Trapcode, VFX Suite, Universe)의 대표 도�
 
 - Magic Bullet: ACEScct 로그 공간의 3-way 휠, 8벡터 보조 보정, 커브, 피부톤 보호 등 Colorista형 파이프라인. Looks는 렌즈/카메라/필름/후반 단계 도구 체인. Film은 필름 스톡 표와 할레이션, 실측 그레인 플레이트.
 - Trapcode: Shine과 Starglow는 다방향 줌/선 블러 체인, 3D Stroke는 경로 테이퍼와 반복 복제, Mir와 Tao는 레이마칭 지형/튜브, Horizon은 360 배경 투영.
-- Particular / Form: 컴퓨트 셰이더 없이 동작하는 무상태 입자 엔진. 4096개 입자를 위치 패스에서 닫힌 형태 물리(중력, 공기 저항과 바람 종단 속도, 회전, 난류 fbm, 구형 필드)로 계산하고, 1/8 해상도 타일 마스크로 그릴 입자만 골라 8가지 입자 모양, 글로우, 꼬리, 블렌드 모드로 그립니다.
+- Particular / Form: 컴퓨트 셰이더 없이 동작하는 무상태 입자 엔진(15패스). 최대 16384개 입자를 위치 패스에서 닫힌 형태 물리(중력, 공기 저항과 바람 종단 속도, 바닥 충돌의 반발/마찰/정지/소멸, 회전, 난류 fbm, 구형 필드)로 계산합니다. 64개 묶음 256개의 경계 상자, 1/32 거친 타일, 1/8 타일 마스크의 3단계 선별로 그릴 입자만 고르고, 8가지 입자 모양, 방향광 구 셰이딩(확산, 반사광), 셔터 각도/위상 기반 해석적 모션 블러, 가까운 입자가 위에 오는 깊이 가중 합성, 글로우, 꼬리, 블렌드 모드로 그립니다.
 - VFX Suite: 32패스 Supercomp(빛 감쌈, 엣지 블러, 대기, 글로우), 지배 채널 회전 방식의 Primatte형 키어, 9단계 피라미드 Optical Glow, 호모그래피 King Pin, 플레어 10종 Light Factory.
 - Universe v2(15종): Glitch와 Datamosh는 실제 8x8 DCT 압축(ITU T.81 Annex K 양자화 표, 4:2:0, 계수 영역 블록 손상)을 거칩니다. Datamosh는 광학 흐름으로 이전 출력의 매크로블록을 움직여 번지게 합니다. Pixel Sort는 구간 끝을 이분 탐색으로 찾고 32개 순위 표본을 보간합니다. Long Shadow는 13개 배가 패스로 최대 8191 px까지 빈틈 없이 늘립니다.
 - Universe 추가 16종: Halftone(면적 정확 망점 표, 이웃 망점 병합, CMYK/RGB/모노/컬러 도트, 6가지 모양), Hex Tile(육각/사각/삼각/벽돌/보로노이, 베벨 조명), Kaleidoscope(방사형, 닫힌 형태 삼각 3거울, 4/8거울), Mirror, Lens Distort(다항식, 어안 4종, 디피시, 분광 색수차), Edge Glow, Retro Pixel(OKLab 최근접 두 색 사이 Bayer/블루노이즈 디더), CRT(밝기에 따라 굵어지는 빔 주사선, 그릴/섀도/슬롯 마스크), Day for Night(암소시 Purkinje 휘도), Star Field, Grid(박스 필터 선으로 무아레 없음), Bilateral Blur, Camera Blur(육각/원형 보케), Directional Blur, Radial Blur, Wave Warp.
@@ -108,7 +108,7 @@ Red Giant 제품군(Magic Bullet, Trapcode, VFX Suite, Universe)의 대표 도�
 사실:
 - 원본은 공개되지 않은 상용 코드이므로 픽셀 단위로 같은 결과는 보장할 수 없습니다.
 - 제외: Echospace, Sound Keys(오디오 분석과 레이어 복제가 필요), PluralEyes, Trapcode Particular의 Designer 창과 OBJ/스프라이트 시퀀스 입자, 3D 카메라/조명 레이어 연동, Magic Bullet Looks의 별도 UI, Universe의 텍스트 도구와 일부 트랜지션, 트래킹이 필요한 기능(Spot Clone과 King Pin은 수동 점 지정으로만 동작).
-- 입자 수는 이펙트당 최대 4096개입니다. 원본의 수십만 개와 다릅니다. 입자 상태를 프레임 사이에 저장하지 않으므로 충돌(Bounce), 입자 간 상호작용, 보조 방출기의 연쇄는 근사하거나 생략했습니다.
+- 입자 수는 이펙트당 최대 16384개입니다(아주 작은 미리보기 해상도에서는 위치 텍스처 높이에 맞춰 줄어듭니다). 원본의 수십만 개와 다릅니다. 입자 상태를 프레임 사이에 저장하지 않으므로 바닥 충돌은 해석적 경로 위에서만 계산하며(난류는 충돌 후 더해짐), 임의 레이어 형상과의 충돌, 입자 간 상호작용, 보조 방출기의 연쇄는 생략했습니다. Normal 모드 깊이 정렬은 가중 근사(OIT)입니다.
 - Datamosh는 이전 프레임 출력(히스토리) 또는 지정한 이전 프레임 레이어를 기준으로, 광학 흐름과 매크로블록 보상으로 근사합니다. 실제 코덱의 GOP/키프레임 구조를 재현하지는 않습니다.
 
 추정(검증하지 못함):

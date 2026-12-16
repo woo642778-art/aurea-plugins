@@ -1,23 +1,29 @@
 """GX particle systems (independent counterparts of Trapcode Particular and Trapcode Form).
 
-Both effects share one renderer:
+Both effects share one renderer (9 passes):
 
-  pre-pass "pp"   one texel column per particle (128 columns x 32 rows x 4 data rows = 4096 particles):
-                  row 0  projected centre, hi/lo encoded in layer-width units (exact on half-float targets)
+  pre-pass "pp"   one texel column per particle, 6 data rows each (256 columns, up to 16384 particles; the usable
+                  count is capped by the target height on very small previews):
+                  row 0  projected centre (end of the shutter interval), hi/lo encoded in layer-width units
                   row 1  radius, opacity, rotation, random value
                   row 2  trail / string mid point and tail point
                   row 3  colour and culling radius
-  tile passes     at 1/8 resolution every tile stores which groups of 64 particles touch it, 11 bits per
-                  channel (exact in half floats): "tm0" holds groups 0..43, "tm1" groups 44..63
-  draw pass       loops only over the groups flagged for its tile, then over their particles: 8 particle
-                  types (sphere, glow sphere, star, cloudlet, streaklet, sprite, coloured sprite, square), glow
-                  halo, tapered trails / strings, 4 particle transfer modes, depth of field, near / far fades.
+                  row 4  projected start of the shutter interval (motion blur), hi/lo encoded
+                  row 5  perspective scale and depth weight for order-independent compositing
+  "gb"            bounding box of each group of 64 particles (256 groups), including radius, trail and blur
+  "tm0".."tm5"    at 1/8 resolution every tile stores which groups touch it, 11 bits per channel (exact in half
+                  floats), 44 groups per pass; a group is tested by its box first, then particle by particle
+  draw pass       loops only over the flagged groups: 8 particle types, sphere shading from a directional light,
+                  analytic motion blur (capsule integration over the shutter), glow halo, tapered trails / strings,
+                  4 transfer modes, depth-weighted order-independent blending for Normal mode, depth of field,
+                  near / far fades.
 
 The simulation is stateless and exact for any frame: particle slots are recycled on a fixed schedule that
 follows the emission rate, so every particle's birth time, random seed and age are known in closed form, and
-its motion (velocity, gravity, air resistance with wind, spin, fractal turbulence, spherical field) is
-integrated analytically. A moving emitter therefore carries its live particles with it (the emitter position is
-the current value, not a recorded path); trails are the particle's own path sampled at earlier ages.
+its motion (velocity, gravity, air resistance with wind, floor collisions with restitution and friction, spin,
+fractal turbulence, spherical field) is integrated analytically. A moving emitter therefore carries its live
+particles with it (the emitter position is the current value, not a recorded path); trails and motion blur are
+the particle's own path sampled at other ages.
 """
 from lib import F, I, A, PT, C, B, E, LI, GR, CV, vis, visall
 from gx_common import GL, fx, T_BN
@@ -26,12 +32,24 @@ CAT = "Particles"
 PTYPES = ["Sphere", "Glow Sphere", "Star", "Cloudlet", "Streaklet", "Sprite", "Sprite Colorize", "Square"]
 
 PT_CORE = r"""
-#define PT_COLS 128
-#define PT_MAX 4096
+#define PT_COLS 256
+#define PT_ROWS 7
+#define PT_MAX 16384
+int PT_C = PT_COLS;
+int pt_row = -1;        // data row being written by the pre-pass (-1: everything)
+float pt_T = 0.0;       // evaluation time of time-dependent fields (shifted for motion blur)
+void pt_setc(ivec2 q_s) { PT_C = clamp(q_s.x, 1, PT_COLS); }
 vec4 pt_enc(vec2 q_v) { vec2 q_h = floor(q_v * 128.0) / 128.0; return vec4(q_h, (q_v - q_h) * 128.0); }
 vec2 pt_dec(vec4 q_t) { return q_t.xy + q_t.zw / 128.0; }
-ivec2 pt_tx(int q_i, int q_f) { int q_r = q_i / PT_COLS; return ivec2(q_i - q_r * PT_COLS, q_r * 4 + q_f); }
+ivec2 pt_tx(int q_i, int q_f) { int q_r = q_i / PT_C; return ivec2(q_i - q_r * PT_C, q_r * PT_ROWS + q_f); }
 float pt_k() { return aurea.layer.x / 1920.0; }
+float pt_fps() { return aurea.time.z > 0.5 ? aurea.time.z : 30.0; }
+vec2 pt_shutter() {   // shutter interval relative to the frame time, seconds
+    float q_f = pt_fps();
+    float q_a = mbPhase / 360.0 / q_f;
+    return vec2(q_a, q_a + max(mbShutter, 0.0) / 360.0 / q_f);
+}
+bool pt_need(int q_r) { return pt_row < 0 || pt_row == q_r || pt_row == 6; }
 vec3 pt_rnd3(int q_i, int q_s, float q_c) { return q_hash3(vec3(float(q_i), float(q_s), q_c * 7.0 + 3.0)); }
 vec3 pt_sph(vec2 q_r) {
     float q_z = q_r.x * 2.0 - 1.0; float q_a = q_r.y * 6.2831853; float q_s = sqrt(max(1.0 - q_z * q_z, 0.0));
@@ -63,7 +81,12 @@ vec3 pt_sphere_field(vec3 q_p) {
     float q_nl = mix(q_l, q_rad, clamp(sphStrength * 0.01, 0.0, 1.0) * max(q_w, q_fe < 1e-3 ? 1.0 : 0.0));
     return q_c + q_d / q_l * q_nl;
 }
-struct PtP { vec3 p; vec3 pv; vec3 pm; vec3 pt; float sz; float op; vec3 col; float rot; float rnd; };
+struct PtP { vec3 p; vec3 pv; vec3 pm; vec3 pt; vec3 pb; float sz; float op; vec3 col; float rot; float rnd; };
+"""
+
+# declared after the effect hooks (needs pt_count)
+PT_POST = r"""
+int pt_ncap(ivec2 q_s) { return min(pt_count(), clamp(q_s.x, 1, PT_COLS) * (q_s.y / PT_ROWS)); }
 """
 
 PT_PROJ = r"""
@@ -82,18 +105,35 @@ vec4 pt_proj(vec3 q_p) {   // screen px xy, perspective scale, visibility
 }
 vec4 aurea_main(vec2 uv) {
     ivec2 q_t = ivec2(gl_FragCoord.xy);
-    if (q_t.x >= PT_COLS) return vec4(0.0);
-    int q_row = q_t.y / 4; int q_f = q_t.y - q_row * 4;
-    int q_i = q_row * PT_COLS + q_t.x;
-    if (q_i >= pt_count()) return vec4(0.0);
+    ivec2 q_ps = ivec2(aurea.resolution.xy);
+    pt_setc(q_ps);
+    if (q_t.x >= PT_C) return vec4(0.0);
+    int q_row = q_t.y / PT_ROWS; int q_f = q_t.y - q_row * PT_ROWS;
+    int q_i = q_row * PT_C + q_t.x;
+    vec4 q_z = q_f == 6 ? vec4(9.0, 9.0, -9.0, -9.0) : vec4(0.0);   // row 6 of a hidden particle: empty box
+    if (q_i >= pt_ncap(q_ps)) return q_z;
     pt_R = pt_rot(vec3(worldRotX, worldRotY, worldRotZ));
+    pt_row = q_f; pt_T = aurea.time.x;
     PtP q;
-    if (!pt_gen(q_i, q)) return vec4(0.0);
+    if (!pt_gen(q_i, q)) return q_z;
     vec4 q_a = pt_proj(q.p);
     float q_o = q.op * q_a.w;
-    if (q_a.z <= 0.0 || q_o <= 1e-4 || q.sz <= 0.0) return vec4(0.0);
+    if (q_a.z <= 0.0 || q_o <= 1e-4 || q.sz <= 0.0) return q_z;
     float q_lx = aurea.layer.x;
     if (q_f == 0) return pt_enc(q_a.xy / q_lx);
+    vec2 q_sb = q_a.xy;
+    if (mbOn > 0.5 && (q_f == 4 || q_f == 6)) { vec4 q_b = pt_proj(q.pb); if (q_b.z > 0.0) q_sb = q_b.xy; }
+    if (q_f == 4) return pt_enc(q_sb / q_lx);
+    if (q_f == 5) {
+        float q_w = clamp(pow(clamp(q_a.z, 0.01, 100.0), max(depthSharp, 0.0)), 1e-4, 6.0e4);
+        return vec4(q_a.z, q_w, 0.0, 0.0);
+    }
+    vec2 q_mm = q_a.xy; vec2 q_ee = q_a.xy;
+    if (q_f == 2 || (q_f == 6 && pt_trail_on())) {
+        vec4 q_m = pt_proj(q.pm); vec4 q_e = pt_proj(q.pt);
+        q_mm = q_m.z > 0.0 ? q_m.xy : q_a.xy; q_ee = q_e.z > 0.0 ? q_e.xy : q_mm;
+    }
+    if (q_f == 2) return vec4(q_mm / q_lx, q_ee / q_lx);
     float q_r = q.sz * 0.5 * pt_k() * q_a.z;
     int q_ty = int(ptype + 0.5);
     if (dofOn > 0.5 && q_ty != 1 && q_ty != 2) {
@@ -103,57 +143,94 @@ vec4 aurea_main(vec2 uv) {
         q_o *= (q_r * q_r) / max(q_r2 * q_r2, 1e-6); q_r = q_r2;
     }
     if (q_r < 0.6) { q_o *= (q_r * q_r) / 0.36; q_r = 0.6; }
-    float q_rot = q.rot;
-    if (pt_orient()) {
-        vec4 q_b = pt_proj(q.pv);
-        vec2 q_v = q_a.xy - q_b.xy;
-        if (q_b.z > 0.0 && dot(q_v, q_v) > 1e-6) q_rot += atan(q_v.y, q_v.x);
-    }
-    if (q_f == 1) return vec4(q_r / q_lx, q_o, q_rot, q.rnd);
-    if (q_f == 2) {
-        vec4 q_m = pt_proj(q.pm); vec4 q_e = pt_proj(q.pt);
-        vec2 q_mm = q_m.z > 0.0 ? q_m.xy : q_a.xy; vec2 q_ee = q_e.z > 0.0 ? q_e.xy : q_mm;
-        return vec4(q_mm / q_lx, q_ee / q_lx);
+    if (q_f == 1) {
+        float q_rot = q.rot;
+        if (pt_orient()) {
+            vec4 q_b = pt_proj(q.pv);
+            vec2 q_v = q_a.xy - q_b.xy;
+            if (q_b.z > 0.0 && dot(q_v, q_v) > 1e-6) q_rot += atan(q_v.y, q_v.x);
+        }
+        return vec4(q_r / q_lx, q_o, q_rot, q.rnd);
     }
     float q_cm = q_ty == 1 || q_ty == 2 ? 2.2 : 1.0;
     if (glowOn > 0.5) q_cm = max(q_cm, glowSize * 0.01);
     if (pt_trail_on()) q_cm = max(q_cm, pt_trail_w());
     if (!pt_disc_on()) q_cm = pt_trail_w();
-    return vec4(q.col, q_r * q_cm / q_lx);
+    float q_rc = q_r * q_cm;
+    if (q_f == 3) return vec4(q.col, q_rc / q_lx);
+    // row 6: screen box of everything the particle can touch (centre, shutter start, trail), padded past the
+    // half-float rounding of the stored values
+    vec2 q_lo = min(min(q_a.xy, q_sb), min(q_mm, q_ee)) - q_rc;
+    vec2 q_hi = max(max(q_a.xy, q_sb), max(q_mm, q_ee)) + q_rc;
+    return vec4(clamp(q_lo / q_lx - 0.0012, -2.0, 3.0), clamp(q_hi / q_lx + 0.0012, -2.0, 3.0));
+}
+"""
+
+PT_GB = r"""
+vec4 aurea_main(vec2 uv) {
+    ivec2 q_t = ivec2(gl_FragCoord.xy);
+    if (q_t.x >= 32 || q_t.y >= 8) return vec4(9.0, 9.0, -9.0, -9.0);
+    ivec2 q_ps = textureSize(pp, 0); pt_setc(q_ps);
+    int q_g = q_t.y * 32 + q_t.x;
+    int q_n = pt_ncap(q_ps);
+    vec4 q_bx = vec4(9.0, 9.0, -9.0, -9.0);
+    for (int q_j = 0; q_j < 64; ++q_j) {
+        int q_i = q_g * 64 + q_j;
+        if (q_i >= q_n) break;
+        vec4 q_b = texelFetch(pp, pt_tx(q_i, 6), 0);
+        q_bx = vec4(min(q_bx.xy, q_b.xy), max(q_bx.zw, q_b.zw));
+    }
+    return q_bx;
 }
 """
 
 
-def _tile(g0, g1, ch):
-    return PT_CORE + "PT_FX_HOOKS\n" + f"""
-vec4 aurea_main(vec2 uv) {{
+def _tile(g0, ch, coarse):
+    """Group masks for groups g0 .. g0 + 11 * ch - 1. A coarse pass texel covers 4 x 4 fine tiles (written in the
+    top-left quarter of its target); a fine pass reads the coarse mask of its block first."""
+    if coarse:
+        area = """
     vec2 q_res = aurea.resolution.xy;
     vec2 q_t = floor(gl_FragCoord.xy);
-    vec2 q_a = gx_px(q_t / q_res) / aurea.layer.x; vec2 q_b = gx_px((q_t + 1.0) / q_res) / aurea.layer.x;
+    if (any(greaterThanEqual(q_t * 4.0, q_res))) return vec4(0.0);
+    vec2 q_a = gx_px(q_t * 4.0 / q_res) / aurea.layer.x; vec2 q_b = gx_px(min((q_t + 1.0) * 4.0, q_res) / q_res) / aurea.layer.x;"""
+        pre = ""
+        gate = ""
+    else:
+        area = """
+    vec2 q_res = aurea.resolution.xy;
+    vec2 q_t = floor(gl_FragCoord.xy);
+    vec2 q_a = gx_px(q_t / q_res) / aurea.layer.x; vec2 q_b = gx_px((q_t + 1.0) / q_res) / aurea.layer.x;"""
+        pre = """
+    vec4 q_cq = texelFetch(cmk, ivec2(q_t) / 4, 0);
+    int q_cb[4] = int[4](int(q_cq.x + 0.5), int(q_cq.y + 0.5), int(q_cq.z + 0.5), int(q_cq.w + 0.5));"""
+        gate = """
+            if (((q_cb[q_c] >> q_bt) & 1) == 0) continue;"""
+    return f"""
+vec4 aurea_main(vec2 uv) {{{area}
     vec2 q_mn = min(q_a, q_b); vec2 q_mx = max(q_a, q_b);
     float q_pad = 2.0 / max(aurea.layer.z, 1e-3) / aurea.layer.x;
-    int q_n = pt_count(); int q_ng = (q_n + 63) / 64;
-    bool q_tr = pt_trail_on();
+    q_mn -= q_pad; q_mx += q_pad;
+    ivec2 q_ps = textureSize(pp, 0); pt_setc(q_ps);
+    ivec2 q_gs = textureSize(gb, 0);
+    int q_n = pt_ncap(q_ps); int q_ng = (q_n + 63) / 64;{pre}
     float q_o[4] = float[4](0.0, 0.0, 0.0, 0.0);
     for (int q_c = 0; q_c < {ch}; ++q_c) {{
         float q_v = 0.0;
         for (int q_bt = 0; q_bt < 11; ++q_bt) {{
             int q_g = {g0} + q_c * 11 + q_bt;
-            if (q_g >= q_ng || q_g >= {g1}) break;
+            if (q_g >= q_ng) break;{gate}
+            ivec2 q_gt = ivec2(q_g - (q_g / 32) * 32, q_g / 32);
+            if (q_gt.x < q_gs.x && q_gt.y < q_gs.y) {{
+                vec4 q_bb = texelFetch(gb, q_gt, 0);
+                if (any(greaterThan(q_bb.xy, q_mx)) || any(lessThan(q_bb.zw, q_mn))) continue;
+            }}
             bool q_hit = false;
             for (int q_j = 0; q_j < 64; ++q_j) {{
                 int q_i = q_g * 64 + q_j;
                 if (q_i >= q_n || q_hit) break;
-                vec4 q_f1 = texelFetch(pp, pt_tx(q_i, 1), 0);
-                if (q_f1.y <= 0.0) continue;
-                vec2 q_p = pt_dec(texelFetch(pp, pt_tx(q_i, 0), 0));
-                float q_rc = texelFetch(pp, pt_tx(q_i, 3), 0).w + q_pad;
-                vec2 q_lo = q_p - q_rc; vec2 q_hi = q_p + q_rc;
-                if (q_tr) {{
-                    vec4 q_f2 = texelFetch(pp, pt_tx(q_i, 2), 0);
-                    q_lo = min(q_lo, min(q_f2.xy, q_f2.zw) - q_rc); q_hi = max(q_hi, max(q_f2.xy, q_f2.zw) + q_rc);
-                }}
-                if (all(lessThanEqual(q_lo, q_mx)) && all(greaterThanEqual(q_hi, q_mn))) q_hit = true;
+                vec4 q_bx = texelFetch(pp, pt_tx(q_i, 6), 0);
+                if (all(lessThanEqual(q_bx.xy, q_mx)) && all(greaterThanEqual(q_bx.zw, q_mn))) q_hit = true;
             }}
             if (q_hit) q_v += exp2(float(q_bt));
         }}
@@ -223,6 +300,15 @@ void pt_blend(inout vec4 q_acc, vec4 q_c, int q_m) {
     else q_acc.rgb = max(q_acc.rgb, q_c.rgb);
     q_acc.a = q_m == 3 ? max(q_acc.a, q_c.a) : q_a;
 }
+// weighted blended order-independent accumulation for Normal mode (nearer particles weigh more)
+vec3 pt_oc = vec3(0.0); float pt_oa = 0.0; float pt_rv = 1.0;
+void pt_put(inout vec4 q_acc, vec4 q_c, int q_m, float q_w, bool q_oit) {
+    if (q_m == 0 && q_oit) {
+        pt_oc += q_c.rgb * q_w; pt_oa += q_c.a * q_w; pt_rv *= 1.0 - clamp(q_c.a, 0.0, 1.0);
+        return;
+    }
+    pt_blend(q_acc, q_c, q_m);
+}
 float pt_seg(vec2 q_p, vec2 q_a, vec2 q_b, out float q_h) {
     vec2 q_e = q_b - q_a; float q_l2 = dot(q_e, q_e);
     q_h = q_l2 > 1e-12 ? clamp(dot(q_p - q_a, q_e) / q_l2, 0.0, 1.0) : 0.0;
@@ -234,36 +320,52 @@ vec4 aurea_main(vec2 uv) {
     vec2 q_px = pt_mirror(gx_px(uv));
     vec2 q_tuv = aurea_uv_from_layer(q_px / aurea.layer.xy);
     float q_aa = 1.0 / max(aurea.layer.z, 1e-3);
+    ivec2 q_ps = textureSize(pp, 0); pt_setc(q_ps);
     ivec2 q_ts = textureSize(tm0, 0);
     ivec2 q_tc = clamp(ivec2(q_tuv * vec2(q_ts)), ivec2(0), q_ts - 1);
-    vec4 q_m0 = texelFetch(tm0, q_tc, 0); vec4 q_m1 = texelFetch(tm1, q_tc, 0);
-    int q_ms[6] = int[6](int(q_m0.x + 0.5), int(q_m0.y + 0.5), int(q_m0.z + 0.5), int(q_m0.w + 0.5),
-                         int(q_m1.x + 0.5), int(q_m1.y + 0.5));
-    int q_n = pt_count(); int q_ng = (q_n + 63) / 64;
+    int q_ms[24];
+    vec4 q_m = texelFetch(tm0, q_tc, 0);
+    q_ms[0] = int(q_m.x + 0.5); q_ms[1] = int(q_m.y + 0.5); q_ms[2] = int(q_m.z + 0.5); q_ms[3] = int(q_m.w + 0.5);
+    q_m = texelFetch(tm1, q_tc, 0);
+    q_ms[4] = int(q_m.x + 0.5); q_ms[5] = int(q_m.y + 0.5); q_ms[6] = int(q_m.z + 0.5); q_ms[7] = int(q_m.w + 0.5);
+    q_m = texelFetch(tm2, q_tc, 0);
+    q_ms[8] = int(q_m.x + 0.5); q_ms[9] = int(q_m.y + 0.5); q_ms[10] = int(q_m.z + 0.5); q_ms[11] = int(q_m.w + 0.5);
+    q_m = texelFetch(tm3, q_tc, 0);
+    q_ms[12] = int(q_m.x + 0.5); q_ms[13] = int(q_m.y + 0.5); q_ms[14] = int(q_m.z + 0.5); q_ms[15] = int(q_m.w + 0.5);
+    q_m = texelFetch(tm4, q_tc, 0);
+    q_ms[16] = int(q_m.x + 0.5); q_ms[17] = int(q_m.y + 0.5); q_ms[18] = int(q_m.z + 0.5); q_ms[19] = int(q_m.w + 0.5);
+    q_m = texelFetch(tm5, q_tc, 0);
+    q_ms[20] = int(q_m.x + 0.5); q_ms[21] = int(q_m.y + 0.5); q_ms[22] = int(q_m.z + 0.5); q_ms[23] = int(q_m.w + 0.5);
+    int q_n = pt_ncap(q_ps); int q_ng = (q_n + 63) / 64;
     int q_ty = int(ptype + 0.5); int q_bm = int(transferMode + 0.5);
     int q_gm = int(glowMode + 0.5); q_gm = q_gm == 0 ? 0 : (q_gm == 1 ? 1 : 2);
     bool q_tr = pt_trail_on(); bool q_disc = pt_disc_on(); bool q_glow = glowOn > 0.5;
+    bool q_mb = mbOn > 0.5; bool q_oit = int(depthSort + 0.5) == 0;
     float q_tw = pt_trail_w(); float q_top = pt_trail_op(); float q_tt = pt_trail_taper();
+    float q_ext = q_ty == 1 || q_ty == 2 ? 2.2 : 1.0;
+    // directional light for sphere shading (layer y points down)
+    bool q_sh = shadeOn > 0.5 && (q_ty == 0 || q_ty == 3 || q_ty == 7);
+    vec3 q_L = vec3(cos(lightEl) * cos(lightAz), -cos(lightEl) * sin(lightAz), sin(lightEl));
+    float q_shn = max(shShine, 1.0);
+    vec2 q_pl = q_px / q_lx;
     vec4 q_acc = vec4(0.0);
-    for (int q_g = 0; q_g < 64; ++q_g) {
+    for (int q_g = 0; q_g < 256; ++q_g) {
         if (q_g >= q_ng) break;
         int q_w = q_g / 11;
         if (((q_ms[q_w] >> (q_g - q_w * 11)) & 1) == 0) continue;
         for (int q_j = 0; q_j < 64; ++q_j) {
             int q_i = q_g * 64 + q_j;
             if (q_i >= q_n) break;
+            vec4 q_bx = texelFetch(pp, pt_tx(q_i, 6), 0);
+            if (any(lessThan(q_pl, q_bx.xy)) || any(greaterThan(q_pl, q_bx.zw))) continue;
             vec4 q_f1 = texelFetch(pp, pt_tx(q_i, 1), 0);
             if (q_f1.y <= 0.0) continue;
             vec4 q_f3 = texelFetch(pp, pt_tx(q_i, 3), 0);
             vec2 q_p = pt_dec(texelFetch(pp, pt_tx(q_i, 0), 0)) * q_lx;
-            float q_r = q_f1.x * q_lx; float q_rc = q_f3.w * q_lx + 2.0 * q_aa;
-            vec2 q_dl = q_px - q_p;
-            vec4 q_f2 = vec4(0.0);
-            if (q_tr) {
-                q_f2 = texelFetch(pp, pt_tx(q_i, 2), 0) * q_lx;
-                vec2 q_lo = min(q_p, min(q_f2.xy, q_f2.zw)) - q_rc; vec2 q_hi = max(q_p, max(q_f2.xy, q_f2.zw)) + q_rc;
-                if (any(lessThan(q_px, q_lo)) || any(greaterThan(q_px, q_hi))) continue;
-            } else if (dot(q_dl, q_dl) > q_rc * q_rc) continue;
+            vec2 q_pb = q_mb ? pt_dec(texelFetch(pp, pt_tx(q_i, 4), 0)) * q_lx : q_p;
+            float q_r = q_f1.x * q_lx;
+            vec4 q_f2 = q_tr ? texelFetch(pp, pt_tx(q_i, 2), 0) * q_lx : vec4(0.0);
+            float q_wt = q_oit ? texelFetch(pp, pt_tx(q_i, 5), 0).y : 1.0;
             vec3 q_c = q_f3.rgb; float q_o = q_f1.y;
             if (q_tr) {
                 float q_h0; float q_h1;
@@ -274,27 +376,55 @@ vec4 aurea_main(vec2 uv) {
                 float q_wr = max(q_r * q_tw * (1.0 - q_tt * q_h), q_aa * 0.5);
                 float q_cv = clamp((q_wr - q_d) / max(q_aa, q_wr * 0.35) + 0.5, 0.0, 1.0);
                 float q_fo = q_top * pt_trail_fade(q_h);
-                if (q_cv > 0.0 && q_fo > 0.0) pt_blend(q_acc, vec4(pt_trail_col(q_c), 1.0) * (q_cv * q_fo * q_o), q_bm);
+                if (q_cv > 0.0 && q_fo > 0.0)
+                    pt_put(q_acc, vec4(pt_trail_col(q_c), 1.0) * (q_cv * q_fo * q_o), q_bm, q_wt, q_oit);
             }
             if (q_disc) {
-                float q_cs = cos(q_f1.z); float q_sn = sin(q_f1.z);
-                vec2 q_l = vec2(q_cs * q_dl.x + q_sn * q_dl.y, -q_sn * q_dl.x + q_cs * q_dl.y);
+                // motion blur: the disc swept over the shutter interval, sampled at the closest point of its path;
+                // coverage is spread over the swept area (pi r^2 + 2 r L) so the energy stays constant
+                vec2 q_cc = q_p; float q_ml = 0.0;
+                if (q_mb) {
+                    float q_hb; pt_seg(q_px, q_pb, q_p, q_hb);
+                    q_cc = mix(q_pb, q_p, q_hb); q_ml = length(q_p - q_pb);
+                }
+                vec2 q_dl = q_px - q_cc;
+                float q_dd = length(q_dl);
                 if (q_glow) {
-                    float q_gd = length(q_dl) / max(q_r * glowSize * 0.01, 1e-3);
+                    float q_gr = max(q_r * glowSize * 0.01, 1e-3);
+                    float q_gd = q_dd / q_gr;
                     float q_gf = max(glowFeather * 0.01, 0.02);
                     float q_ga = 1.0 - smoothstep(1.0 - q_gf, 1.0, q_gd); q_ga *= q_ga;
-                    if (q_ga > 0.0) pt_blend(q_acc, vec4(q_c, 1.0) * (q_ga * glowOpacity * 0.01 * q_o), q_gm);
+                    q_ga *= 3.14159265 * q_gr / (3.14159265 * q_gr + 2.0 * q_ml);
+                    if (q_ga > 0.0) pt_put(q_acc, vec4(q_c, 1.0) * (q_ga * glowOpacity * 0.01 * q_o), q_gm, q_wt, q_oit);
                 }
-                if (length(q_dl) < q_r * (q_ty == 1 || q_ty == 2 ? 2.2 : 1.0) + q_aa) {
-                    vec4 q_s = pt_shape(q_ty, q_l, q_r, q_f1.w, q_c, q_aa);
-                    pt_blend(q_acc, q_s * q_o, q_bm);
+                if (q_dd < q_r * q_ext + q_aa) {
+                    float q_cs = cos(q_f1.z); float q_sn = sin(q_f1.z);
+                    vec2 q_l = vec2(q_cs * q_dl.x + q_sn * q_dl.y, -q_sn * q_dl.x + q_cs * q_dl.y);
+                    vec3 q_sc = q_c;
+                    if (q_sh) {
+                        vec2 q_n2 = q_dl / q_r; float q_d2 = min(dot(q_n2, q_n2), 1.0);
+                        vec3 q_nn = q_ty == 7 ? vec3(0.0, 0.0, 1.0) : vec3(q_n2, sqrt(1.0 - q_d2));
+                        if (q_ty == 3) q_nn = normalize(mix(vec3(0.0, 0.0, 1.0), q_nn, 0.6));
+                        float q_df = max(dot(q_nn, q_L), 0.0);
+                        float q_sp = pow(max(dot(reflect(-q_L, q_nn), vec3(0.0, 0.0, 1.0)), 0.0), q_shn);
+                        q_sc = q_c * (shAmbient * 0.01 + shDiffuse * 0.01 * q_df) + shSpecColor.rgb * (shSpec * 0.01 * q_sp);
+                    }
+                    vec4 q_s = pt_shape(q_ty, q_l, q_r, q_f1.w, q_sc, q_aa);
+                    float q_fm = 3.14159265 * q_r / (3.14159265 * q_r + 2.0 * q_ml);
+                    pt_put(q_acc, q_s * (q_o * q_fm), q_bm, q_wt, q_oit);
                 }
             }
-            if (q_bm == 0 && q_acc.a > 0.996) break;
+            if (q_bm == 0 && (q_oit ? pt_rv < 0.002 : q_acc.a > 0.996)) break;
         }
-        if (q_bm == 0 && q_acc.a > 0.996) break;
+        if (q_bm == 0 && (q_oit ? pt_rv < 0.002 : q_acc.a > 0.996)) break;
     }
-    vec4 q_pt = q_acc * opacity * 0.01;
+    vec4 q_res = q_acc;
+    if (q_oit && pt_oa > 0.0) {
+        float q_cov = 1.0 - pt_rv;
+        vec3 q_nc = pt_oc / max(pt_oa, 1e-6) * q_cov;
+        q_res = vec4(q_nc + q_acc.rgb, 1.0 - (1.0 - q_cov) * (1.0 - clamp(q_acc.a, 0.0, 1.0)));
+    }
+    vec4 q_pt = q_res * opacity * 0.01;
     float q_pa = clamp(q_pt.a, 0.0, 1.0);
     int q_cp = int(composite + 0.5);
     if (q_cp == 1) return vec4(q_pt.rgb, q_pa);
@@ -317,7 +447,15 @@ def draw_params(default_type=0, size=2.0, extra_types=True):
             vis(F("glowOpacity", "Glow Opacity", 25, 0, 100), "glowOn", True),
             vis(F("glowFeather", "Glow Feather", 100, 0, 100), "glowOn", True),
             vis(E("glowMode", "Glow Transfer Mode", ["Normal", "Add", "Screen"], 1), "glowOn", True),
-            E("transferMode", "Particle Transfer Mode", ["Normal", "Add", "Screen", "Lighten"], 0)]
+            E("transferMode", "Particle Transfer Mode", ["Normal", "Add", "Screen", "Lighten"], 0),
+            E("depthSort", "Normal Mode Ordering", ["Depth Weighted (nearer on top)", "Emission Order"], 0),
+            F("depthSharp", "Depth Weight Sharpness", 6, 0, 16),
+            # shading
+            B("shadeOn", "Shading (Sphere, Cloudlet, Square)", False)] + visall(
+        [A("lightAz", "Light Direction", 135, -360, 360), A("lightEl", "Light Elevation", 40, 0, 90),
+         F("shAmbient", "Ambient", 25, 0, 200), F("shDiffuse", "Diffuse", 90, 0, 200),
+         F("shSpec", "Specular", 45, 0, 300), F("shShine", "Shininess", 24, 1, 256),
+         C("shSpecColor", "Specular Color", "#FFFFFF")], "shadeOn", True)
 
 
 def cam_params():
@@ -333,6 +471,12 @@ def cam_params():
             F("farFade", "Far Start Fade", 10000, 1, 100000), F("farVanish", "Far Vanish", 15000, 1, 100000)]
 
 
+def mb_params():
+    return [B("mbOn", "Motion Blur", False),
+            vis(F("mbShutter", "Shutter Angle", 180, 0, 720), "mbOn", True),
+            vis(F("mbPhase", "Shutter Phase", -90, -720, 720), "mbOn", True)]
+
+
 def sph_params():
     return [B("sphOn", "Spherical Field", False)] + visall(
         [F("sphStrength", "Field Strength", 100, 0, 100), PT("sphPos", "Field Position", (0.5, 0.5)),
@@ -341,19 +485,22 @@ def sph_params():
 
 
 def render_params(default_comp=0):
-    return [F("opacity", "Master Opacity", 100, 0, 100),
-            E("composite", "Composite", ["Over Original", "Particles Only", "Under Original", "Add to Original"],
-              default_comp)]
+    return mb_params() + [F("opacity", "Master Opacity", 100, 0, 100),
+                          E("composite", "Composite", ["Over Original", "Particles Only", "Under Original",
+                                                       "Add to Original"], default_comp)]
 
 
-def pipeline(hooks, main_libs=None):
+def pipeline(hooks):
     """hooks: effect GLSL with pt_count / pt_gen / trail hooks. Returns the pass list."""
     g = GL()
-    pre = PT_CORE + hooks + PT_PROJ
-    g.add(pre, "pp", 1.0)
-    g.add(_tile(0, 44, 4).replace("PT_FX_HOOKS", hooks), "tm0", 0.125, ["pp"])
-    g.add(_tile(44, 64, 2).replace("PT_FX_HOOKS", hooks), "tm1", 0.125, ["pp"])
-    return g.final(PT_CORE + hooks + PT_DRAW, ["pp", "tm0", "tm1"])
+    base = PT_CORE + hooks + PT_POST
+    g.add(base + PT_PROJ, "pp", 1.0)
+    g.add(base + PT_GB, "gb", 0.25, ["pp"])
+    for k in range(6):
+        g.add(base + _tile(44 * k, 4, True), f"cm{k}", 0.125, ["pp", "gb"])
+    for k in range(6):
+        g.add(base + _tile(44 * k, 4, False).replace("cmk", f"cm{k}"), f"tm{k}", 0.125, ["pp", "gb", f"cm{k}"])
+    return g.final(base + PT_DRAW, ["pp"] + [f"tm{k}" for k in range(6)])
 
 
 # ======================================================================== Particular
@@ -388,6 +535,51 @@ float pa_ool(float q_t) {
     if (q_m == 4) return clamp(opacityCurve(clamp(q_t, 0.0, 1.0)), 0.0, 1.0);
     return 1.0;
 }
+// gravity, wind and air resistance in closed form from a state (position, velocity); also returns the velocity.
+// Without air resistance the wind is folded into the starting velocity by the caller.
+vec3 pa_base(vec3 q_p0, vec3 q_v, float q_t, out vec3 q_vel) {
+    float q_k = pt_k();
+    vec3 q_w = vec3(windX, windY, windZ) * q_k; vec3 q_g = vec3(0.0, gravity * q_k, 0.0);
+    float q_c = max(airRes, 0.0);
+    if (q_c < 1e-3) { q_vel = q_v + q_g * q_t; return q_p0 + q_v * q_t + 0.5 * q_g * q_t * q_t; }
+    float q_x = exp(-q_c * q_t);
+    vec3 q_vt = q_w + q_g / q_c;
+    q_vel = q_vt + (q_v - q_vt) * q_x;
+    return q_p0 + q_vt * q_t + (q_v - q_vt) * (1.0 - q_x) / q_c;
+}
+float pa_dead = 0.0; float pa_stuck = 0.0;
+// floor collisions: first contact found by marching then bisection, velocity reflected with restitution and
+// friction, up to 8 bounces; after that the particle rests on the floor
+vec3 pa_floor(vec3 q_p0, vec3 q_v, float q_t, float q_rb) {
+    vec3 q_vel;
+    int q_fm = int(floorMode + 0.5);
+    float q_fy = floorY * pt_k();
+    if (q_fm == 0 || q_p0.y > q_fy) return pa_base(q_p0, q_v, q_t, q_vel);
+    vec3 q_sp = q_p0; vec3 q_sv = q_v; float q_rem = q_t;
+    float q_fr = clamp(floorFriction * 0.01, 0.0, 1.0);
+    for (int q_b = 0; q_b < 8; ++q_b) {
+        float q_ta = 0.0; float q_th = -1.0;
+        for (int q_s = 1; q_s <= 10; ++q_s) {
+            float q_tb = q_rem * float(q_s) * 0.1;
+            if (pa_base(q_sp, q_sv, q_tb, q_vel).y >= q_fy) { q_th = q_tb; break; }
+            q_ta = q_tb;
+        }
+        if (q_th < 0.0) return pa_base(q_sp, q_sv, q_rem, q_vel);
+        for (int q_s = 0; q_s < 10; ++q_s) {
+            float q_tm = (q_ta + q_th) * 0.5;
+            if (pa_base(q_sp, q_sv, q_tm, q_vel).y >= q_fy) q_th = q_tm; else q_ta = q_tm;
+        }
+        vec3 q_hp = pa_base(q_sp, q_sv, q_th, q_vel); q_hp.y = q_fy;
+        if (q_fm == 3) { pa_dead = 1.0; return q_hp; }
+        if (q_fm == 2) { pa_stuck = 1.0; return q_hp; }
+        q_sv = vec3(q_vel.x * (1.0 - q_fr), -abs(q_vel.y) * q_rb, q_vel.z * (1.0 - q_fr));
+        q_sp = q_hp - vec3(0.0, 1e-3, 0.0);
+        q_rem -= q_th;
+        if (q_rem <= 1e-5) return q_sp;
+    }
+    vec3 q_e = pa_base(q_sp, q_sv, q_rem, q_vel); q_e.y = min(q_e.y, q_fy);
+    return q_e;
+}
 vec3 pa_turb(vec3 q_p, float q_tn) {
     float q_k = pt_k();
     vec3 q_np = q_p * turbScale * 0.0005 / max(q_k, 1e-3) + vec3(0.0, 0.0, turbEvoOffset * 0.01 + q_tn * turbEvoSpeed * 0.01);
@@ -395,25 +587,24 @@ vec3 pa_turb(vec3 q_p, float q_tn) {
     return vec3(q_fbm(q_np, q_o, turbOctMult, turbOctScale), q_fbm(q_np + vec3(31.4, -17.2, 5.3), q_o, turbOctMult, turbOctScale),
                 q_fbm(q_np + vec3(-9.1, 47.7, 12.9), q_o, turbOctMult, turbOctScale));
 }
-// analytic motion: emission velocity, gravity, air resistance towards the wind, spin, turbulence, field
-vec3 pa_pos(vec3 q_p0, vec3 q_v0, float q_age, float q_ph, float q_tb) {
+// analytic motion: emission velocity, gravity, air resistance towards the wind, floor, spin, turbulence, field
+vec3 pa_pos(vec3 q_p0, vec3 q_v0, float q_age, float q_ph, float q_tb, float q_rb) {
     float q_k = pt_k(); float q_t = q_age * physicsTime;
-    vec3 q_w = vec3(windX, windY, windZ) * q_k; vec3 q_g = vec3(0.0, gravity * q_k, 0.0);
-    float q_c = max(airRes, 0.0); vec3 q_p;
-    if (q_c < 1e-3) q_p = q_p0 + (q_v0 + q_w) * q_t + 0.5 * q_g * q_t * q_t;
-    else {
-        float q_e = (1.0 - exp(-q_c * q_t)) / q_c;
-        vec3 q_vt = q_w + q_g / q_c;
-        q_p = q_p0 + q_vt * q_t + (q_v0 - q_vt) * q_e;
+    vec3 q_v = airRes < 1e-3 ? q_v0 + vec3(windX, windY, windZ) * q_k : q_v0;
+    pa_stuck = 0.0;
+    vec3 q_p = pa_floor(q_p0, q_v, q_t, q_rb);
+    if (pa_stuck < 0.5) {
+        if (spinAmp > 0.0) {
+            float q_a = spinFreq * 6.2831853 * q_t + q_ph * 6.2831853;
+            q_p += vec3(cos(q_a), sin(q_a), cos(q_a * 0.7 + 1.3) * 0.5) * spinAmp * q_k * min(q_t * 2.0, 1.0);
+        }
+        if (turbAffectPos != 0.0) {
+            float q_fi = turbFadeIn > 0.0 ? clamp(q_t / turbFadeIn, 0.0, 1.0) : 1.0;
+            q_p += pa_turb(q_p, q_tb + q_age) * turbAffectPos * q_k * q_t * q_fi;
+        }
     }
-    if (spinAmp > 0.0) {
-        float q_a = spinFreq * 6.2831853 * q_t + q_ph * 6.2831853;
-        q_p += vec3(cos(q_a), sin(q_a), cos(q_a * 0.7 + 1.3) * 0.5) * spinAmp * q_k * min(q_t * 2.0, 1.0);
-    }
-    if (turbAffectPos != 0.0) {
-        float q_fi = turbFadeIn > 0.0 ? clamp(q_t / turbFadeIn, 0.0, 1.0) : 1.0;
-        q_p += pa_turb(q_p, q_tb + q_age) * turbAffectPos * q_k * q_t * q_fi;
-    }
+    int q_fm = int(floorMode + 0.5);
+    if ((q_fm == 1 || q_fm == 2) && q_p0.y <= floorY * q_k) q_p.y = min(q_p.y, floorY * q_k);
     return pt_sphere_field(q_p);
 }
 vec4 pa_lsamp(vec2 q_u) {
@@ -424,7 +615,7 @@ float pa_lval(vec4 q_s) {
     return q_m == 0 ? q_s.a : gx_l(aurea_unpremultiply(q_s).rgb) * q_s.a;
 }
 bool pt_gen(int q_i, out PtP q) {
-    q.p = vec3(0.0); q.pv = q.p; q.pm = q.p; q.pt = q.p; q.sz = 0.0; q.op = 0.0; q.col = vec3(1.0); q.rot = 0.0; q.rnd = 0.0;
+    q.p = vec3(0.0); q.pv = q.p; q.pm = q.p; q.pt = q.p; q.pb = q.p; q.sz = 0.0; q.op = 0.0; q.col = vec3(1.0); q.rot = 0.0; q.rnd = 0.0;
     int q_N = pt_count();
     float q_pre = preRun * 0.01 * max(life, 0.01);
     float q_t = aurea.time.x - emitStart + q_pre;
@@ -500,17 +691,30 @@ bool pt_gen(int q_i, out PtP q) {
     float q_rr = mix(q_r3.x, (q_r3.x + q_r3.y + q_r3.z) / 3.0, clamp(velDistrib, 0.0, 1.0)) * 2.0 - 1.0;
     vec3 q_v0 = q_dir * velocity * q_k * max(1.0 + velRandom * 0.01 * q_rr, 0.0);
     float q_tb = aurea.time.x - q_age;
-    q.p = pa_pos(q_p0, q_v0, q_age, q_r1.x, q_tb);
-    q.pv = pa_pos(q_p0, q_v0, max(q_age - 0.04, 0.0), q_r1.x, q_tb);
-    if (auxOn > 0.5) {
-        q.pm = pa_pos(q_p0, q_v0, max(q_age - auxLife * 0.5, 0.0), q_r1.x, q_tb);
-        q.pt = pa_pos(q_p0, q_v0, max(q_age - auxLife, 0.0), q_r1.x, q_tb);
-    } else { q.pm = q.p; q.pt = q.p; }
+    float q_rb = bounce * 0.01 * max(1.0 - bounceRandom * 0.01 * q_r2.z, 0.0);
+    pa_dead = 0.0;
+    q.p = pa_pos(q_p0, q_v0, q_age, q_r1.x, q_tb, q_rb);
+    if (pa_dead > 0.5) return false;
+    q.pv = q.p; q.pm = q.p; q.pt = q.p; q.pb = q.p;
+    if (pt_need(1) && pt_orient()) q.pv = pa_pos(q_p0, q_v0, max(q_age - 0.04, 0.0), q_r1.x, q_tb, q_rb);
+    if (pt_need(2) && auxOn > 0.5) {
+        q.pm = pa_pos(q_p0, q_v0, max(q_age - auxLife * 0.5, 0.0), q_r1.x, q_tb, q_rb);
+        q.pt = pa_pos(q_p0, q_v0, max(q_age - auxLife, 0.0), q_r1.x, q_tb, q_rb);
+    }
+    if (mbOn > 0.5 && (pt_need(0) || pt_need(4))) {
+        vec2 q_sh = pt_shutter();
+        if (pt_need(0)) q.p = pa_pos(q_p0, q_v0, clamp(q_age + q_sh.y, 0.0, q_life), q_r1.x, q_tb, q_rb);
+        if (pt_need(4)) q.pb = pa_pos(q_p0, q_v0, clamp(q_age + q_sh.x, 0.0, q_life), q_r1.x, q_tb, q_rb);
+    }
     float q_lt = q_age / q_life;
     float q_s = size * max(1.0 - sizeRandom * 0.01 * q_r0.y, 0.0) * pa_sol(q_lt);
     if (turbAffectSize != 0.0) q_s *= max(1.0 + turbAffectSize * 0.01 * pa_turb(q.p, aurea.time.x).x * 2.0, 0.0);
     q.sz = q_s;
     q.op = opacity_p * 0.01 * max(1.0 - opacityRandom * 0.01 * q_r0.z, 0.0) * pa_ool(q_lt);
+    if (flicker > 0.0) {
+        float q_fl = q_hash3(vec3(float(q_i), floor(aurea.time.x * max(flickerRate, 0.1)), float(q_sd) * 0.013)).x;
+        q.op *= 1.0 - flicker * 0.01 * q_fl;
+    }
     int q_cm = int(setColor + 0.5);
     vec3 q_col = color.rgb;
     if (q_cm == 1) q_col = colorGrad(clamp(q_lt, 0.0, 1.0)).rgb;
@@ -555,6 +759,7 @@ def particular():
           E("sizeOverLife", "Size over Life", ["Constant", "Grow", "Shrink", "Grow Then Shrink", "Custom Curve"], 0),
           vis(CV("sizeCurve", "Size over Life Curve"), "sizeOverLife", 4),
           F("opacity_p", "Opacity", 100, 0, 100), F("opacityRandom", "Opacity Random", 0, 0, 100),
+          F("flicker", "Opacity Flicker", 0, 0, 100), F("flickerRate", "Flicker Rate (per sec)", 12, 0.1, 120),
           E("opacityOverLife", "Opacity over Life", ["Constant", "Fade In", "Fade Out", "Fade In and Out", "Custom Curve"], 0),
           vis(CV("opacityCurve", "Opacity over Life Curve"), "opacityOverLife", 4),
           E("setColor", "Set Color", ["At Birth", "Over Life", "Random from Gradient", "Over X", "Over Y"], 0),
@@ -567,6 +772,10 @@ def particular():
           # physics
           F("gravity", "Gravity", 0, -10000, 10000), F("physicsTime", "Physics Time Factor", 1, 0, 10),
           F("airRes", "Air Resistance", 0, 0, 20),
+          E("floorMode", "Floor", ["Off", "Bounce", "Stick", "Kill"], 0),
+          F("floorY", "Floor Y (px at 1920 wide)", 980, -20000, 20000)] + visall(
+        [F("bounce", "Bounce (restitution %)", 55, 0, 120), F("bounceRandom", "Bounce Random", 20, 0, 100),
+         F("floorFriction", "Floor Friction", 15, 0, 100)], "floorMode", 1) + [
           F("windX", "Wind X", 0, -10000, 10000), F("windY", "Wind Y", 0, -10000, 10000), F("windZ", "Wind Z", 0, -10000, 10000),
           F("spinAmp", "Spin Amplitude", 0, 0, 2000), F("spinFreq", "Spin Frequency", 1, 0, 50),
           F("turbAffectSize", "Turbulence Affect Size", 0, -100, 100),
@@ -625,13 +834,31 @@ def particular():
         {"id": "swarm", "name": "Swarm", "set": {"emitterType": 2, "emitSizeX": 300, "emitSizeY": 300, "emitSizeZ": 300,
                                                  "velocity": 30, "spinAmp": 160, "spinFreq": 0.6, "turbAffectPos": 90,
                                                  "life": 6, "partPerSec": 300, "size": 3, "ptype": 1}},
+        {"id": "bounce", "name": "Bouncing Sparks", "set": {"dirMode": 1, "dirSpread": 25, "velocity": 700, "gravity": 900,
+                                                            "life": 4, "size": 5, "partPerSec": 300, "ptype": 1,
+                                                            "color": "#FFC46B", "floorMode": 1, "floorY": 900,
+                                                            "bounce": 55, "floorFriction": 20, "mbOn": True,
+                                                            "transferMode": 1, "emitPos": [0.3, 0.55],
+                                                            "emitRotZ": 40}},
+        {"id": "rain", "name": "Rain Streaks", "set": {"emitterType": 1, "emitPos": [0.5, -0.15], "emitSizeX": 2800,
+                                                       "emitSizeY": 10, "emitSizeZ": 2000, "dirMode": 1, "emitRotZ": 180,
+                                                       "dirSpread": 1, "velocity": 1800, "velRandom": 10,
+                                                       "gravity": 600, "partPerSec": 3000, "life": 1.2, "size": 3,
+                                                       "mbOn": True, "mbShutter": 270, "opacity_p": 85,
+                                                       "color": "#CFE3FF", "floorMode": 3, "floorY": 1080}},
+        {"id": "marbles", "name": "Shaded Marbles", "set": {"emitterType": 1, "emitSizeX": 1600, "emitSizeY": 200,
+                                                            "emitSizeZ": 800, "emitPos": [0.5, 0.2], "velocity": 60,
+                                                            "gravity": 700, "partPerSec": 40, "life": 8, "size": 40,
+                                                            "sizeRandom": 50, "sphereFeather": 4, "shadeOn": True,
+                                                            "setColor": 2, "floorMode": 1, "floorY": 950,
+                                                            "bounce": 70}},
         {"id": "dissolve", "name": "Layer Dissolve", "set": {"emitterType": 4, "layerRGB": 1, "velocity": 40,
                                                              "windX": 160, "airRes": 0.8, "turbAffectPos": 120,
-                                                             "partPerSec": 2500, "life": 1.6, "size": 3,
+                                                             "partPerSec": 9000, "life": 1.6, "size": 6,
                                                              "opacityOverLife": 2, "composite": 1}},
     ]
     return fx("particular", "GX Particular", "Trapcode Particular", CAT,
-              "Stateless 3D particle system with up to 4096 live particles: point, box, sphere, grid and layer emitters "
+              "Stateless 3D particle system with up to 16384 live particles: point, box, sphere, grid and layer emitters "
               "with five direction modes and spread, closed-form physics (gravity, air resistance towards wind, spin, "
               "fractal turbulence on size and position with fade-in, spherical field), life with size / opacity over "
               "life shapes or curves, colour at birth, over life, from a gradient or by position, eight particle types "
@@ -670,7 +897,7 @@ float fo_n1(vec3 q_p) {
 }
 vec3 fo_field(vec3 q_b) {   // fractal field in [-1, 1]^3 at base position q_b (layer px)
     float q_k = pt_k();
-    float q_t = aurea.time.x;
+    float q_t = pt_T;
     vec3 q_p = q_b * fScale * 0.0004 / max(q_k, 1e-3) - vec3(flowX, flowY, flowZ) * 0.001 * q_t * 2.0;
     float q_ev = offsetEvo * 0.01 + flowEvo * 0.01 * q_t;
     if (flowLoop > 0.5) {
@@ -756,11 +983,18 @@ float fo_axis(int q_ax, vec3 q_f) {
     return clamp(length(q_f - 0.5) * 2.0, 0.0, 1.0);
 }
 bool pt_gen(int q_i, out PtP q) {
-    q.p = vec3(0.0); q.pv = q.p; q.pm = q.p; q.pt = q.p; q.sz = 0.0; q.op = 0.0; q.col = vec3(1.0); q.rot = 0.0; q.rnd = 0.0;
+    q.p = vec3(0.0); q.pv = q.p; q.pm = q.p; q.pt = q.p; q.pb = q.p; q.sz = 0.0; q.op = 0.0; q.col = vec3(1.0); q.rot = 0.0; q.rnd = 0.0;
     vec3 q_f; float q_sm; float q_om; vec4 q_cm;
     q.p = fo_place(q_i, q_f, q_sm, q_om, q_cm);
-    q.pv = q.p; q.pm = q.p; q.pt = q.p;
-    if (fo_strings()) {
+    q.pv = q.p; q.pm = q.p; q.pt = q.p; q.pb = q.p;
+    if (mbOn > 0.5 && !fo_strings() && (pt_need(0) || pt_need(4))) {
+        // motion blur follows the fractal flow over the shutter interval
+        vec2 q_sh = pt_shutter(); vec3 q_f0; float q_s0; float q_o0; vec4 q_c0;
+        if (pt_need(0)) { pt_T = aurea.time.x + q_sh.y; q.p = fo_place(q_i, q_f0, q_s0, q_o0, q_c0); }
+        if (pt_need(4)) { pt_T = aurea.time.x + q_sh.x; q.pb = fo_place(q_i, q_f0, q_s0, q_o0, q_c0); }
+        pt_T = aurea.time.x;
+    }
+    if (fo_strings() && pt_need(2)) {
         int q_nx = fo_nx(); int q_ix = q_i - (q_i / q_nx) * q_nx;
         int q_b = int(baseForm + 0.5);
         int q_j = q_ix + 1 < q_nx ? q_i + 1 : (q_b == 3 ? q_i - q_ix : -1);
@@ -862,12 +1096,21 @@ def form():
         {"id": "kaleid", "name": "Kaleido Grid", "set": {"kaleido": 3, "displace": 220, "displaceMode": 2,
                                                          "yDisplace": 220, "zDisplace": 0, "ptype": 2, "size": 9,
                                                          "transferMode": 1}},
+        {"id": "shaded", "name": "Shaded Sphere Lattice", "set": {"partX": 14, "partY": 14, "partZ": 8, "sizeX": 760,
+                                                                  "sizeY": 760, "sizeZ": 760, "size": 24,
+                                                                  "sphereFeather": 4, "shadeOn": True, "color": "#8FC3FF",
+                                                                  "formRotX": 25, "formRotY": 35, "colorRandom": 12,
+                                                                  "displace": 60, "displaceMode": 1}},
+        {"id": "flowblur", "name": "Flowing Motion Field", "set": {"partX": 96, "partY": 54, "sizeX": 1920, "sizeY": 1080,
+                                                                   "displace": 320, "displaceMode": 1, "flowX": 900,
+                                                                   "flowEvo": 120, "mbOn": True, "mbShutter": 360,
+                                                                   "size": 4, "ptype": 1, "transferMode": 1}},
         {"id": "dots", "name": "Halftone Dot Field", "set": {"partX": 64, "partY": 36, "sizeX": 1920, "sizeY": 1080,
                                                              "size": 22, "sphereFeather": 5, "affectSize": 90,
                                                              "fScale": 4}},
     ]
     return fx("form", "GX Form", "Trapcode Form", CAT,
-              "Particle grids and spheres (up to 4096 particles) shaped by a fractal field (normal, linked or individual "
+              "Particle grids and spheres (up to 16384 particles) shaped by a fractal field (normal, linked or individual "
               "XYZ displacement, size and opacity, flow, looping evolution, gamma, add / subtract, min / max), layer "
               "maps for colour / alpha, displacement and size, disperse, twist, spherical field, kaleidospace mirror, "
               "strings drawn between neighbours, quick maps along an axis, eight particle types with glow, perspective "

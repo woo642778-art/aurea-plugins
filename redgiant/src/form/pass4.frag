@@ -815,12 +815,24 @@ vec4 gx_xfer(vec4 q_base, vec4 q_fx, int q_m) {
 }
 
 // ---- effect ----
-#define PT_COLS 128
-#define PT_MAX 4096
+#define PT_COLS 256
+#define PT_ROWS 7
+#define PT_MAX 16384
+int PT_C = PT_COLS;
+int pt_row = -1;        // data row being written by the pre-pass (-1: everything)
+float pt_T = 0.0;       // evaluation time of time-dependent fields (shifted for motion blur)
+void pt_setc(ivec2 q_s) { PT_C = clamp(q_s.x, 1, PT_COLS); }
 vec4 pt_enc(vec2 q_v) { vec2 q_h = floor(q_v * 128.0) / 128.0; return vec4(q_h, (q_v - q_h) * 128.0); }
 vec2 pt_dec(vec4 q_t) { return q_t.xy + q_t.zw / 128.0; }
-ivec2 pt_tx(int q_i, int q_f) { int q_r = q_i / PT_COLS; return ivec2(q_i - q_r * PT_COLS, q_r * 4 + q_f); }
+ivec2 pt_tx(int q_i, int q_f) { int q_r = q_i / PT_C; return ivec2(q_i - q_r * PT_C, q_r * PT_ROWS + q_f); }
 float pt_k() { return aurea.layer.x / 1920.0; }
+float pt_fps() { return aurea.time.z > 0.5 ? aurea.time.z : 30.0; }
+vec2 pt_shutter() {   // shutter interval relative to the frame time, seconds
+    float q_f = pt_fps();
+    float q_a = mbPhase / 360.0 / q_f;
+    return vec2(q_a, q_a + max(mbShutter, 0.0) / 360.0 / q_f);
+}
+bool pt_need(int q_r) { return pt_row < 0 || pt_row == q_r || pt_row == 6; }
 vec3 pt_rnd3(int q_i, int q_s, float q_c) { return q_hash3(vec3(float(q_i), float(q_s), q_c * 7.0 + 3.0)); }
 vec3 pt_sph(vec2 q_r) {
     float q_z = q_r.x * 2.0 - 1.0; float q_a = q_r.y * 6.2831853; float q_s = sqrt(max(1.0 - q_z * q_z, 0.0));
@@ -852,7 +864,7 @@ vec3 pt_sphere_field(vec3 q_p) {
     float q_nl = mix(q_l, q_rad, clamp(sphStrength * 0.01, 0.0, 1.0) * max(q_w, q_fe < 1e-3 ? 1.0 : 0.0));
     return q_c + q_d / q_l * q_nl;
 }
-struct PtP { vec3 p; vec3 pv; vec3 pm; vec3 pt; float sz; float op; vec3 col; float rot; float rnd; };
+struct PtP { vec3 p; vec3 pv; vec3 pm; vec3 pt; vec3 pb; float sz; float op; vec3 col; float rot; float rnd; };
 
 int fo_nx() { return max(int(partX + 0.5), 1); }
 int fo_ny() { return max(int(partY + 0.5), 1); }
@@ -883,7 +895,7 @@ float fo_n1(vec3 q_p) {
 }
 vec3 fo_field(vec3 q_b) {   // fractal field in [-1, 1]^3 at base position q_b (layer px)
     float q_k = pt_k();
-    float q_t = aurea.time.x;
+    float q_t = pt_T;
     vec3 q_p = q_b * fScale * 0.0004 / max(q_k, 1e-3) - vec3(flowX, flowY, flowZ) * 0.001 * q_t * 2.0;
     float q_ev = offsetEvo * 0.01 + flowEvo * 0.01 * q_t;
     if (flowLoop > 0.5) {
@@ -969,11 +981,18 @@ float fo_axis(int q_ax, vec3 q_f) {
     return clamp(length(q_f - 0.5) * 2.0, 0.0, 1.0);
 }
 bool pt_gen(int q_i, out PtP q) {
-    q.p = vec3(0.0); q.pv = q.p; q.pm = q.p; q.pt = q.p; q.sz = 0.0; q.op = 0.0; q.col = vec3(1.0); q.rot = 0.0; q.rnd = 0.0;
+    q.p = vec3(0.0); q.pv = q.p; q.pm = q.p; q.pt = q.p; q.pb = q.p; q.sz = 0.0; q.op = 0.0; q.col = vec3(1.0); q.rot = 0.0; q.rnd = 0.0;
     vec3 q_f; float q_sm; float q_om; vec4 q_cm;
     q.p = fo_place(q_i, q_f, q_sm, q_om, q_cm);
-    q.pv = q.p; q.pm = q.p; q.pt = q.p;
-    if (fo_strings()) {
+    q.pv = q.p; q.pm = q.p; q.pt = q.p; q.pb = q.p;
+    if (mbOn > 0.5 && !fo_strings() && (pt_need(0) || pt_need(4))) {
+        // motion blur follows the fractal flow over the shutter interval
+        vec2 q_sh = pt_shutter(); vec3 q_f0; float q_s0; float q_o0; vec4 q_c0;
+        if (pt_need(0)) { pt_T = aurea.time.x + q_sh.y; q.p = fo_place(q_i, q_f0, q_s0, q_o0, q_c0); }
+        if (pt_need(4)) { pt_T = aurea.time.x + q_sh.x; q.pb = fo_place(q_i, q_f0, q_s0, q_o0, q_c0); }
+        pt_T = aurea.time.x;
+    }
+    if (fo_strings() && pt_need(2)) {
         int q_nx = fo_nx(); int q_ix = q_i - (q_i / q_nx) * q_nx;
         int q_b = int(baseForm + 0.5);
         int q_j = q_ix + 1 < q_nx ? q_i + 1 : (q_b == 3 ? q_i - q_ix : -1);
@@ -1000,140 +1019,40 @@ bool pt_gen(int q_i, out PtP q) {
     return true;
 }
 
-vec4 pt_shape(int q_ty, vec2 q_l, float q_r, float q_rnd, vec3 q_c, float q_aa) {
-    float q_d = length(q_l) / q_r;
-    if (q_ty == 0 || q_ty == 7) {
-        float q_m = q_ty == 0 ? q_d : max(abs(q_l.x), abs(q_l.y)) / q_r;
-        float q_fe = max(clamp(sphereFeather * 0.01, 0.0, 1.0), q_aa / q_r);
-        float q_a = clamp((1.0 - q_m) / q_fe, 0.0, 1.0);
-        return vec4(q_c, 1.0) * (q_a * q_a * (3.0 - 2.0 * q_a));
-    }
-    if (q_ty == 1) {
-        float q_a = exp(-q_d * q_d * 7.0) + 0.3 * exp(-q_d * 2.6);
-        return vec4(q_c, 1.0) * (min(q_a, 1.0) * (1.0 - smoothstep(1.6, 2.2, q_d)));
-    }
-    if (q_ty == 2) {
-        float q_w = max(0.05 * q_r, q_aa * 0.7);
-        vec2 q_e = abs(q_l) / q_r; vec2 q_dg = abs(vec2(q_l.x + q_l.y, q_l.x - q_l.y)) * 0.70710678 / q_r;
-        float q_ry = exp(-abs(q_l.y) / q_w) * pow(max(1.0 - q_e.x * 0.45, 0.0), 2.0)
-                   + exp(-abs(q_l.x) / q_w) * pow(max(1.0 - q_e.y * 0.45, 0.0), 2.0);
-        float q_rd = (exp(-q_dg.y * q_r / q_w) * pow(max(1.0 - q_dg.x * 0.9, 0.0), 2.0)
-                    + exp(-q_dg.x * q_r / q_w) * pow(max(1.0 - q_dg.y * 0.9, 0.0), 2.0)) * 0.4;
-        float q_a = min(exp(-q_d * q_d * 10.0) + q_ry + q_rd, 1.0);
-        return vec4(q_c, 1.0) * q_a;
-    }
-    if (q_ty == 3) {
-        float q_a = pow(max(1.0 - q_d * q_d, 0.0), 2.0);
-        q_a *= 0.75 + 0.25 * q_noise(vec3(q_l / q_r * 2.2, q_rnd * 40.0));
-        return vec4(q_c, 1.0) * clamp(q_a, 0.0, 1.0);
-    }
-    if (q_ty == 4) {
-        int q_n = clamp(int(streakCount + 0.5), 1, 8);
-        float q_rs = max(q_r * streakSize * 0.02, q_aa * 0.6); float q_a = 0.0;
-        for (int q_k = 0; q_k < 8; ++q_k) {
-            if (q_k >= q_n) break;
-            vec3 q_h = q_hash3(vec3(floor(q_rnd * 65536.0), float(q_k) + streakSeed * 13.0, 5.0));
-            vec2 q_o = (q_h.xy * 2.0 - 1.0) * q_r * vec2(0.85, 0.35);
-            float q_e = length(q_l - q_o) / q_rs;
-            q_a = max(q_a, clamp((1.0 - q_e) * q_rs / max(q_aa, 1e-3), 0.0, 1.0) * (0.55 + 0.45 * q_h.z));
-        }
-        return vec4(q_c, 1.0) * q_a;
-    }
-    // sprites: the whole sprite layer mapped onto the particle square
-    vec2 q_su = q_l / (2.0 * q_r) + 0.5;
-    if (any(lessThan(q_su, vec2(0.0))) || any(greaterThan(q_su, vec2(1.0))) || !spriteLayer_connected) {
-        if (spriteLayer_connected) return vec4(0.0);
-        float q_a = clamp((1.0 - q_d) * q_r / max(q_aa, 1e-3), 0.0, 1.0);
-        return vec4(q_c, 1.0) * q_a;
-    }
-    vec4 q_s = texture(spriteLayer, q_su);
-    if (q_ty == 6) return vec4(q_c * gx_l(aurea_unpremultiply(q_s).rgb), 1.0) * q_s.a;
-    return q_s;
-}
-void pt_blend(inout vec4 q_acc, vec4 q_c, int q_m) {
-    if (q_m == 0) { q_acc += q_c * (1.0 - q_acc.a); return; }
-    float q_a = q_acc.a + q_c.a * (1.0 - q_acc.a);
-    if (q_m == 1) q_acc.rgb += q_c.rgb;
-    else if (q_m == 2) q_acc.rgb = q_acc.rgb + q_c.rgb - q_acc.rgb * clamp(q_c.rgb, 0.0, 1.0);
-    else q_acc.rgb = max(q_acc.rgb, q_c.rgb);
-    q_acc.a = q_m == 3 ? max(q_acc.a, q_c.a) : q_a;
-}
-float pt_seg(vec2 q_p, vec2 q_a, vec2 q_b, out float q_h) {
-    vec2 q_e = q_b - q_a; float q_l2 = dot(q_e, q_e);
-    q_h = q_l2 > 1e-12 ? clamp(dot(q_p - q_a, q_e) / q_l2, 0.0, 1.0) : 0.0;
-    return length(q_p - q_a - q_e * q_h);
-}
+int pt_ncap(ivec2 q_s) { return min(pt_count(), clamp(q_s.x, 1, PT_COLS) * (q_s.y / PT_ROWS)); }
+
 vec4 aurea_main(vec2 uv) {
-    vec4 q_src = texture(aurea_source, uv);
-    float q_lx = aurea.layer.x;
-    vec2 q_px = pt_mirror(gx_px(uv));
-    vec2 q_tuv = aurea_uv_from_layer(q_px / aurea.layer.xy);
-    float q_aa = 1.0 / max(aurea.layer.z, 1e-3);
-    ivec2 q_ts = textureSize(tm0, 0);
-    ivec2 q_tc = clamp(ivec2(q_tuv * vec2(q_ts)), ivec2(0), q_ts - 1);
-    vec4 q_m0 = texelFetch(tm0, q_tc, 0); vec4 q_m1 = texelFetch(tm1, q_tc, 0);
-    int q_ms[6] = int[6](int(q_m0.x + 0.5), int(q_m0.y + 0.5), int(q_m0.z + 0.5), int(q_m0.w + 0.5),
-                         int(q_m1.x + 0.5), int(q_m1.y + 0.5));
-    int q_n = pt_count(); int q_ng = (q_n + 63) / 64;
-    int q_ty = int(ptype + 0.5); int q_bm = int(transferMode + 0.5);
-    int q_gm = int(glowMode + 0.5); q_gm = q_gm == 0 ? 0 : (q_gm == 1 ? 1 : 2);
-    bool q_tr = pt_trail_on(); bool q_disc = pt_disc_on(); bool q_glow = glowOn > 0.5;
-    float q_tw = pt_trail_w(); float q_top = pt_trail_op(); float q_tt = pt_trail_taper();
-    vec4 q_acc = vec4(0.0);
-    for (int q_g = 0; q_g < 64; ++q_g) {
-        if (q_g >= q_ng) break;
-        int q_w = q_g / 11;
-        if (((q_ms[q_w] >> (q_g - q_w * 11)) & 1) == 0) continue;
-        for (int q_j = 0; q_j < 64; ++q_j) {
-            int q_i = q_g * 64 + q_j;
-            if (q_i >= q_n) break;
-            vec4 q_f1 = texelFetch(pp, pt_tx(q_i, 1), 0);
-            if (q_f1.y <= 0.0) continue;
-            vec4 q_f3 = texelFetch(pp, pt_tx(q_i, 3), 0);
-            vec2 q_p = pt_dec(texelFetch(pp, pt_tx(q_i, 0), 0)) * q_lx;
-            float q_r = q_f1.x * q_lx; float q_rc = q_f3.w * q_lx + 2.0 * q_aa;
-            vec2 q_dl = q_px - q_p;
-            vec4 q_f2 = vec4(0.0);
-            if (q_tr) {
-                q_f2 = texelFetch(pp, pt_tx(q_i, 2), 0) * q_lx;
-                vec2 q_lo = min(q_p, min(q_f2.xy, q_f2.zw)) - q_rc; vec2 q_hi = max(q_p, max(q_f2.xy, q_f2.zw)) + q_rc;
-                if (any(lessThan(q_px, q_lo)) || any(greaterThan(q_px, q_hi))) continue;
-            } else if (dot(q_dl, q_dl) > q_rc * q_rc) continue;
-            vec3 q_c = q_f3.rgb; float q_o = q_f1.y;
-            if (q_tr) {
-                float q_h0; float q_h1;
-                float q_d0 = pt_seg(q_px, q_p, q_f2.xy, q_h0);
-                float q_d1 = pt_seg(q_px, q_f2.xy, q_f2.zw, q_h1);
-                float q_h = q_d0 <= q_d1 ? q_h0 * 0.5 : 0.5 + q_h1 * 0.5;
-                float q_d = min(q_d0, q_d1);
-                float q_wr = max(q_r * q_tw * (1.0 - q_tt * q_h), q_aa * 0.5);
-                float q_cv = clamp((q_wr - q_d) / max(q_aa, q_wr * 0.35) + 0.5, 0.0, 1.0);
-                float q_fo = q_top * pt_trail_fade(q_h);
-                if (q_cv > 0.0 && q_fo > 0.0) pt_blend(q_acc, vec4(pt_trail_col(q_c), 1.0) * (q_cv * q_fo * q_o), q_bm);
+    vec2 q_res = aurea.resolution.xy;
+    vec2 q_t = floor(gl_FragCoord.xy);
+    if (any(greaterThanEqual(q_t * 4.0, q_res))) return vec4(0.0);
+    vec2 q_a = gx_px(q_t * 4.0 / q_res) / aurea.layer.x; vec2 q_b = gx_px(min((q_t + 1.0) * 4.0, q_res) / q_res) / aurea.layer.x;
+    vec2 q_mn = min(q_a, q_b); vec2 q_mx = max(q_a, q_b);
+    float q_pad = 2.0 / max(aurea.layer.z, 1e-3) / aurea.layer.x;
+    q_mn -= q_pad; q_mx += q_pad;
+    ivec2 q_ps = textureSize(pp, 0); pt_setc(q_ps);
+    ivec2 q_gs = textureSize(gb, 0);
+    int q_n = pt_ncap(q_ps); int q_ng = (q_n + 63) / 64;
+    float q_o[4] = float[4](0.0, 0.0, 0.0, 0.0);
+    for (int q_c = 0; q_c < 4; ++q_c) {
+        float q_v = 0.0;
+        for (int q_bt = 0; q_bt < 11; ++q_bt) {
+            int q_g = 44 + q_c * 11 + q_bt;
+            if (q_g >= q_ng) break;
+            ivec2 q_gt = ivec2(q_g - (q_g / 32) * 32, q_g / 32);
+            if (q_gt.x < q_gs.x && q_gt.y < q_gs.y) {
+                vec4 q_bb = texelFetch(gb, q_gt, 0);
+                if (any(greaterThan(q_bb.xy, q_mx)) || any(lessThan(q_bb.zw, q_mn))) continue;
             }
-            if (q_disc) {
-                float q_cs = cos(q_f1.z); float q_sn = sin(q_f1.z);
-                vec2 q_l = vec2(q_cs * q_dl.x + q_sn * q_dl.y, -q_sn * q_dl.x + q_cs * q_dl.y);
-                if (q_glow) {
-                    float q_gd = length(q_dl) / max(q_r * glowSize * 0.01, 1e-3);
-                    float q_gf = max(glowFeather * 0.01, 0.02);
-                    float q_ga = 1.0 - smoothstep(1.0 - q_gf, 1.0, q_gd); q_ga *= q_ga;
-                    if (q_ga > 0.0) pt_blend(q_acc, vec4(q_c, 1.0) * (q_ga * glowOpacity * 0.01 * q_o), q_gm);
-                }
-                if (length(q_dl) < q_r * (q_ty == 1 || q_ty == 2 ? 2.2 : 1.0) + q_aa) {
-                    vec4 q_s = pt_shape(q_ty, q_l, q_r, q_f1.w, q_c, q_aa);
-                    pt_blend(q_acc, q_s * q_o, q_bm);
-                }
+            bool q_hit = false;
+            for (int q_j = 0; q_j < 64; ++q_j) {
+                int q_i = q_g * 64 + q_j;
+                if (q_i >= q_n || q_hit) break;
+                vec4 q_bx = texelFetch(pp, pt_tx(q_i, 6), 0);
+                if (all(lessThanEqual(q_bx.xy, q_mx)) && all(greaterThanEqual(q_bx.zw, q_mn))) q_hit = true;
             }
-            if (q_bm == 0 && q_acc.a > 0.996) break;
+            if (q_hit) q_v += exp2(float(q_bt));
         }
-        if (q_bm == 0 && q_acc.a > 0.996) break;
+        q_o[q_c] = q_v;
     }
-    vec4 q_pt = q_acc * opacity * 0.01;
-    float q_pa = clamp(q_pt.a, 0.0, 1.0);
-    int q_cp = int(composite + 0.5);
-    if (q_cp == 1) return vec4(q_pt.rgb, q_pa);
-    if (q_cp == 2) return q_src + q_pt * (1.0 - q_src.a);
-    if (q_cp == 3) return vec4(q_src.rgb + q_pt.rgb, max(q_src.a, q_pa));
-    return q_pt + q_src * (1.0 - q_pa);
+    return vec4(q_o[0], q_o[1], q_o[2], q_o[3]);
 }

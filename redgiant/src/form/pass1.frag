@@ -815,12 +815,24 @@ vec4 gx_xfer(vec4 q_base, vec4 q_fx, int q_m) {
 }
 
 // ---- effect ----
-#define PT_COLS 128
-#define PT_MAX 4096
+#define PT_COLS 256
+#define PT_ROWS 7
+#define PT_MAX 16384
+int PT_C = PT_COLS;
+int pt_row = -1;        // data row being written by the pre-pass (-1: everything)
+float pt_T = 0.0;       // evaluation time of time-dependent fields (shifted for motion blur)
+void pt_setc(ivec2 q_s) { PT_C = clamp(q_s.x, 1, PT_COLS); }
 vec4 pt_enc(vec2 q_v) { vec2 q_h = floor(q_v * 128.0) / 128.0; return vec4(q_h, (q_v - q_h) * 128.0); }
 vec2 pt_dec(vec4 q_t) { return q_t.xy + q_t.zw / 128.0; }
-ivec2 pt_tx(int q_i, int q_f) { int q_r = q_i / PT_COLS; return ivec2(q_i - q_r * PT_COLS, q_r * 4 + q_f); }
+ivec2 pt_tx(int q_i, int q_f) { int q_r = q_i / PT_C; return ivec2(q_i - q_r * PT_C, q_r * PT_ROWS + q_f); }
 float pt_k() { return aurea.layer.x / 1920.0; }
+float pt_fps() { return aurea.time.z > 0.5 ? aurea.time.z : 30.0; }
+vec2 pt_shutter() {   // shutter interval relative to the frame time, seconds
+    float q_f = pt_fps();
+    float q_a = mbPhase / 360.0 / q_f;
+    return vec2(q_a, q_a + max(mbShutter, 0.0) / 360.0 / q_f);
+}
+bool pt_need(int q_r) { return pt_row < 0 || pt_row == q_r || pt_row == 6; }
 vec3 pt_rnd3(int q_i, int q_s, float q_c) { return q_hash3(vec3(float(q_i), float(q_s), q_c * 7.0 + 3.0)); }
 vec3 pt_sph(vec2 q_r) {
     float q_z = q_r.x * 2.0 - 1.0; float q_a = q_r.y * 6.2831853; float q_s = sqrt(max(1.0 - q_z * q_z, 0.0));
@@ -852,7 +864,7 @@ vec3 pt_sphere_field(vec3 q_p) {
     float q_nl = mix(q_l, q_rad, clamp(sphStrength * 0.01, 0.0, 1.0) * max(q_w, q_fe < 1e-3 ? 1.0 : 0.0));
     return q_c + q_d / q_l * q_nl;
 }
-struct PtP { vec3 p; vec3 pv; vec3 pm; vec3 pt; float sz; float op; vec3 col; float rot; float rnd; };
+struct PtP { vec3 p; vec3 pv; vec3 pm; vec3 pt; vec3 pb; float sz; float op; vec3 col; float rot; float rnd; };
 
 int fo_nx() { return max(int(partX + 0.5), 1); }
 int fo_ny() { return max(int(partY + 0.5), 1); }
@@ -883,7 +895,7 @@ float fo_n1(vec3 q_p) {
 }
 vec3 fo_field(vec3 q_b) {   // fractal field in [-1, 1]^3 at base position q_b (layer px)
     float q_k = pt_k();
-    float q_t = aurea.time.x;
+    float q_t = pt_T;
     vec3 q_p = q_b * fScale * 0.0004 / max(q_k, 1e-3) - vec3(flowX, flowY, flowZ) * 0.001 * q_t * 2.0;
     float q_ev = offsetEvo * 0.01 + flowEvo * 0.01 * q_t;
     if (flowLoop > 0.5) {
@@ -969,11 +981,18 @@ float fo_axis(int q_ax, vec3 q_f) {
     return clamp(length(q_f - 0.5) * 2.0, 0.0, 1.0);
 }
 bool pt_gen(int q_i, out PtP q) {
-    q.p = vec3(0.0); q.pv = q.p; q.pm = q.p; q.pt = q.p; q.sz = 0.0; q.op = 0.0; q.col = vec3(1.0); q.rot = 0.0; q.rnd = 0.0;
+    q.p = vec3(0.0); q.pv = q.p; q.pm = q.p; q.pt = q.p; q.pb = q.p; q.sz = 0.0; q.op = 0.0; q.col = vec3(1.0); q.rot = 0.0; q.rnd = 0.0;
     vec3 q_f; float q_sm; float q_om; vec4 q_cm;
     q.p = fo_place(q_i, q_f, q_sm, q_om, q_cm);
-    q.pv = q.p; q.pm = q.p; q.pt = q.p;
-    if (fo_strings()) {
+    q.pv = q.p; q.pm = q.p; q.pt = q.p; q.pb = q.p;
+    if (mbOn > 0.5 && !fo_strings() && (pt_need(0) || pt_need(4))) {
+        // motion blur follows the fractal flow over the shutter interval
+        vec2 q_sh = pt_shutter(); vec3 q_f0; float q_s0; float q_o0; vec4 q_c0;
+        if (pt_need(0)) { pt_T = aurea.time.x + q_sh.y; q.p = fo_place(q_i, q_f0, q_s0, q_o0, q_c0); }
+        if (pt_need(4)) { pt_T = aurea.time.x + q_sh.x; q.pb = fo_place(q_i, q_f0, q_s0, q_o0, q_c0); }
+        pt_T = aurea.time.x;
+    }
+    if (fo_strings() && pt_need(2)) {
         int q_nx = fo_nx(); int q_ix = q_i - (q_i / q_nx) * q_nx;
         int q_b = int(baseForm + 0.5);
         int q_j = q_ix + 1 < q_nx ? q_i + 1 : (q_b == 3 ? q_i - q_ix : -1);
@@ -1000,6 +1019,8 @@ bool pt_gen(int q_i, out PtP q) {
     return true;
 }
 
+int pt_ncap(ivec2 q_s) { return min(pt_count(), clamp(q_s.x, 1, PT_COLS) * (q_s.y / PT_ROWS)); }
+
 mat3 pt_R;
 vec4 pt_proj(vec3 q_p) {   // screen px xy, perspective scale, visibility
     vec3 q_c = vec3(aurea.layer.xy * 0.5, 0.0); float q_k = pt_k();
@@ -1015,18 +1036,35 @@ vec4 pt_proj(vec3 q_p) {   // screen px xy, perspective scale, visibility
 }
 vec4 aurea_main(vec2 uv) {
     ivec2 q_t = ivec2(gl_FragCoord.xy);
-    if (q_t.x >= PT_COLS) return vec4(0.0);
-    int q_row = q_t.y / 4; int q_f = q_t.y - q_row * 4;
-    int q_i = q_row * PT_COLS + q_t.x;
-    if (q_i >= pt_count()) return vec4(0.0);
+    ivec2 q_ps = ivec2(aurea.resolution.xy);
+    pt_setc(q_ps);
+    if (q_t.x >= PT_C) return vec4(0.0);
+    int q_row = q_t.y / PT_ROWS; int q_f = q_t.y - q_row * PT_ROWS;
+    int q_i = q_row * PT_C + q_t.x;
+    vec4 q_z = q_f == 6 ? vec4(9.0, 9.0, -9.0, -9.0) : vec4(0.0);   // row 6 of a hidden particle: empty box
+    if (q_i >= pt_ncap(q_ps)) return q_z;
     pt_R = pt_rot(vec3(worldRotX, worldRotY, worldRotZ));
+    pt_row = q_f; pt_T = aurea.time.x;
     PtP q;
-    if (!pt_gen(q_i, q)) return vec4(0.0);
+    if (!pt_gen(q_i, q)) return q_z;
     vec4 q_a = pt_proj(q.p);
     float q_o = q.op * q_a.w;
-    if (q_a.z <= 0.0 || q_o <= 1e-4 || q.sz <= 0.0) return vec4(0.0);
+    if (q_a.z <= 0.0 || q_o <= 1e-4 || q.sz <= 0.0) return q_z;
     float q_lx = aurea.layer.x;
     if (q_f == 0) return pt_enc(q_a.xy / q_lx);
+    vec2 q_sb = q_a.xy;
+    if (mbOn > 0.5 && (q_f == 4 || q_f == 6)) { vec4 q_b = pt_proj(q.pb); if (q_b.z > 0.0) q_sb = q_b.xy; }
+    if (q_f == 4) return pt_enc(q_sb / q_lx);
+    if (q_f == 5) {
+        float q_w = clamp(pow(clamp(q_a.z, 0.01, 100.0), max(depthSharp, 0.0)), 1e-4, 6.0e4);
+        return vec4(q_a.z, q_w, 0.0, 0.0);
+    }
+    vec2 q_mm = q_a.xy; vec2 q_ee = q_a.xy;
+    if (q_f == 2 || (q_f == 6 && pt_trail_on())) {
+        vec4 q_m = pt_proj(q.pm); vec4 q_e = pt_proj(q.pt);
+        q_mm = q_m.z > 0.0 ? q_m.xy : q_a.xy; q_ee = q_e.z > 0.0 ? q_e.xy : q_mm;
+    }
+    if (q_f == 2) return vec4(q_mm / q_lx, q_ee / q_lx);
     float q_r = q.sz * 0.5 * pt_k() * q_a.z;
     int q_ty = int(ptype + 0.5);
     if (dofOn > 0.5 && q_ty != 1 && q_ty != 2) {
@@ -1036,21 +1074,24 @@ vec4 aurea_main(vec2 uv) {
         q_o *= (q_r * q_r) / max(q_r2 * q_r2, 1e-6); q_r = q_r2;
     }
     if (q_r < 0.6) { q_o *= (q_r * q_r) / 0.36; q_r = 0.6; }
-    float q_rot = q.rot;
-    if (pt_orient()) {
-        vec4 q_b = pt_proj(q.pv);
-        vec2 q_v = q_a.xy - q_b.xy;
-        if (q_b.z > 0.0 && dot(q_v, q_v) > 1e-6) q_rot += atan(q_v.y, q_v.x);
-    }
-    if (q_f == 1) return vec4(q_r / q_lx, q_o, q_rot, q.rnd);
-    if (q_f == 2) {
-        vec4 q_m = pt_proj(q.pm); vec4 q_e = pt_proj(q.pt);
-        vec2 q_mm = q_m.z > 0.0 ? q_m.xy : q_a.xy; vec2 q_ee = q_e.z > 0.0 ? q_e.xy : q_mm;
-        return vec4(q_mm / q_lx, q_ee / q_lx);
+    if (q_f == 1) {
+        float q_rot = q.rot;
+        if (pt_orient()) {
+            vec4 q_b = pt_proj(q.pv);
+            vec2 q_v = q_a.xy - q_b.xy;
+            if (q_b.z > 0.0 && dot(q_v, q_v) > 1e-6) q_rot += atan(q_v.y, q_v.x);
+        }
+        return vec4(q_r / q_lx, q_o, q_rot, q.rnd);
     }
     float q_cm = q_ty == 1 || q_ty == 2 ? 2.2 : 1.0;
     if (glowOn > 0.5) q_cm = max(q_cm, glowSize * 0.01);
     if (pt_trail_on()) q_cm = max(q_cm, pt_trail_w());
     if (!pt_disc_on()) q_cm = pt_trail_w();
-    return vec4(q.col, q_r * q_cm / q_lx);
+    float q_rc = q_r * q_cm;
+    if (q_f == 3) return vec4(q.col, q_rc / q_lx);
+    // row 6: screen box of everything the particle can touch (centre, shutter start, trail), padded past the
+    // half-float rounding of the stored values
+    vec2 q_lo = min(min(q_a.xy, q_sb), min(q_mm, q_ee)) - q_rc;
+    vec2 q_hi = max(max(q_a.xy, q_sb), max(q_mm, q_ee)) + q_rc;
+    return vec4(clamp(q_lo / q_lx - 0.0012, -2.0, 3.0), clamp(q_hi / q_lx + 0.0012, -2.0, 3.0));
 }
