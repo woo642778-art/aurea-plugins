@@ -1,0 +1,5422 @@
+{
+  "aureaPlugin": 3.1,
+  "id": "community.bxfx.bones",
+  "version": "1.0.0",
+  "author": "aurea-plugins (independent implementation)",
+  "name": {
+    "en": "BX Bones",
+    "pt-BR": "BX Bones"
+  },
+  "description": {
+    "en": "IK rigging on a single layer: up to eight bones with parents, rest head / tail, rotation, stretch, width, offset and depth; FABRIK IK targets per bone over 1 to 4 bones with bend direction, stretch and IK / FK blend. Skinning by distance to each rest bone (smooth radius or inverse distance, rigidity) refined by a mask region per bone; linear blend skinning inverted per pixel with depth-ordered overlaps. Weights and rest views. Scripts build a chain from an open mask, limit a bone to a mask, create IK nulls and bake the targets from them. Independent counterpart of the BAO Plugins tool \"Bones\" for AUREA, written from scratch (own maths and scripts; no BAO code or assets). Not affiliated with or endorsed by BAO Plugins or aescripts.",
+    "pt-BR": "IK rigging on a single layer: up to eight bones with parents, rest head / tail, rotation, stretch, width, offset and depth; FABRIK IK targets per bone over 1 to 4 bones with bend direction, stretch and IK / FK blend. Skinning by distance to each rest bone (smooth radius or inverse distance, rigidity) refined by a mask region per bone; linear blend skinning inverted per pixel with depth-ordered overlaps. Weights and rest views. Scripts build a chain from an open mask, limit a bone to a mask, create IK nulls and bake the targets from them. Equivalente independente da ferramenta \"Bones\" da BAO Plugins para o AUREA, escrito do zero (matematica e scripts proprios; nenhum codigo ou recurso da BAO). Sem vinculo com a BAO Plugins ou a aescripts."
+  },
+  "category": "BX Distort",
+  "kind": "shader",
+  "params": [
+    {
+      "id": "b1On",
+      "type": "bool",
+      "label": "Bone 1",
+      "default": true
+    },
+    {
+      "id": "b1Parent",
+      "type": "enum",
+      "label": "Bone 1: Parent",
+      "options": [
+        "None",
+        "Bone 1",
+        "Bone 2",
+        "Bone 3",
+        "Bone 4",
+        "Bone 5",
+        "Bone 6",
+        "Bone 7",
+        "Bone 8"
+      ],
+      "default": 0,
+      "visible_if": {
+        "param": "b1On",
+        "equals": true
+      }
+    },
+    {
+      "id": "b1Head",
+      "type": "point",
+      "label": "Bone 1: Rest Head",
+      "default": [
+        0.18,
+        0.55
+      ],
+      "visible_if": {
+        "param": "b1On",
+        "equals": true
+      }
+    },
+    {
+      "id": "b1Tail",
+      "type": "point",
+      "label": "Bone 1: Rest Tail",
+      "default": [
+        0.4,
+        0.55
+      ],
+      "visible_if": {
+        "param": "b1On",
+        "equals": true
+      }
+    },
+    {
+      "id": "b1Rot",
+      "type": "angle",
+      "label": "Bone 1: Rotation",
+      "default": 0,
+      "min": -720,
+      "max": 720,
+      "visible_if": {
+        "param": "b1On",
+        "equals": true
+      }
+    },
+    {
+      "id": "b1Stretch",
+      "type": "float",
+      "label": "Bone 1: Stretch %",
+      "default": 100,
+      "min": 1,
+      "max": 1000,
+      "visible_if": {
+        "param": "b1On",
+        "equals": true
+      }
+    },
+    {
+      "id": "b1Width",
+      "type": "float",
+      "label": "Bone 1: Width %",
+      "default": 100,
+      "min": 1,
+      "max": 1000,
+      "visible_if": {
+        "param": "b1On",
+        "equals": true
+      }
+    },
+    {
+      "id": "b1OffX",
+      "type": "float",
+      "label": "Bone 1: Offset X",
+      "default": 0,
+      "min": -10000,
+      "max": 10000,
+      "visible_if": {
+        "param": "b1On",
+        "equals": true
+      }
+    },
+    {
+      "id": "b1OffY",
+      "type": "float",
+      "label": "Bone 1: Offset Y",
+      "default": 0,
+      "min": -10000,
+      "max": 10000,
+      "visible_if": {
+        "param": "b1On",
+        "equals": true
+      }
+    },
+    {
+      "id": "b1Depth",
+      "type": "float",
+      "label": "Bone 1: Depth (front > back)",
+      "default": 1.0,
+      "min": -100,
+      "max": 100,
+      "visible_if": {
+        "param": "b1On",
+        "equals": true
+      }
+    },
+    {
+      "id": "b1Radius",
+      "type": "float",
+      "label": "Bone 1: Influence Radius",
+      "default": 380,
+      "min": 1,
+      "max": 10000,
+      "visible_if": {
+        "param": "b1On",
+        "equals": true
+      }
+    },
+    {
+      "id": "b1Influence",
+      "type": "float",
+      "label": "Bone 1: Influence %",
+      "default": 100,
+      "min": 0,
+      "max": 400,
+      "visible_if": {
+        "param": "b1On",
+        "equals": true
+      }
+    },
+    {
+      "id": "b1Region",
+      "type": "bool",
+      "label": "Bone 1: Limit To Region",
+      "default": false,
+      "visible_if": {
+        "param": "b1On",
+        "equals": true
+      }
+    },
+    {
+      "id": "b1RegionFeather",
+      "type": "float",
+      "label": "Bone 1: Region Feather",
+      "default": 30,
+      "min": 0,
+      "max": 2000,
+      "visible_if": {
+        "param": "b1On",
+        "equals": true
+      }
+    },
+    {
+      "id": "b1IK",
+      "type": "bool",
+      "label": "Bone 1: IK",
+      "default": false,
+      "visible_if": {
+        "param": "b1On",
+        "equals": true
+      }
+    },
+    {
+      "id": "b1Target",
+      "type": "point",
+      "label": "Bone 1: IK Target",
+      "default": [
+        0.4,
+        0.55
+      ],
+      "visible_if": {
+        "param": "b1On",
+        "equals": true
+      }
+    },
+    {
+      "id": "b1Chain",
+      "type": "int",
+      "label": "Bone 1: IK Chain Length",
+      "default": 1,
+      "min": 1,
+      "max": 4,
+      "visible_if": {
+        "param": "b1On",
+        "equals": true
+      }
+    },
+    {
+      "id": "b1Bend",
+      "type": "enum",
+      "label": "Bone 1: Bend Direction",
+      "options": [
+        "Positive",
+        "Negative"
+      ],
+      "default": 0,
+      "visible_if": {
+        "param": "b1On",
+        "equals": true
+      }
+    },
+    {
+      "id": "b1IKStretch",
+      "type": "bool",
+      "label": "Bone 1: IK Stretch",
+      "default": false,
+      "visible_if": {
+        "param": "b1On",
+        "equals": true
+      }
+    },
+    {
+      "id": "b1IKBlend",
+      "type": "float",
+      "label": "Bone 1: IK / FK Blend %",
+      "default": 100,
+      "min": 0,
+      "max": 100,
+      "visible_if": {
+        "param": "b1On",
+        "equals": true
+      }
+    },
+    {
+      "id": "b2On",
+      "type": "bool",
+      "label": "Bone 2",
+      "default": true
+    },
+    {
+      "id": "b2Parent",
+      "type": "enum",
+      "label": "Bone 2: Parent",
+      "options": [
+        "None",
+        "Bone 1",
+        "Bone 2",
+        "Bone 3",
+        "Bone 4",
+        "Bone 5",
+        "Bone 6",
+        "Bone 7",
+        "Bone 8"
+      ],
+      "default": 1,
+      "visible_if": {
+        "param": "b2On",
+        "equals": true
+      }
+    },
+    {
+      "id": "b2Head",
+      "type": "point",
+      "label": "Bone 2: Rest Head",
+      "default": [
+        0.4,
+        0.55
+      ],
+      "visible_if": {
+        "param": "b2On",
+        "equals": true
+      }
+    },
+    {
+      "id": "b2Tail",
+      "type": "point",
+      "label": "Bone 2: Rest Tail",
+      "default": [
+        0.62,
+        0.55
+      ],
+      "visible_if": {
+        "param": "b2On",
+        "equals": true
+      }
+    },
+    {
+      "id": "b2Rot",
+      "type": "angle",
+      "label": "Bone 2: Rotation",
+      "default": 0,
+      "min": -720,
+      "max": 720,
+      "visible_if": {
+        "param": "b2On",
+        "equals": true
+      }
+    },
+    {
+      "id": "b2Stretch",
+      "type": "float",
+      "label": "Bone 2: Stretch %",
+      "default": 100,
+      "min": 1,
+      "max": 1000,
+      "visible_if": {
+        "param": "b2On",
+        "equals": true
+      }
+    },
+    {
+      "id": "b2Width",
+      "type": "float",
+      "label": "Bone 2: Width %",
+      "default": 100,
+      "min": 1,
+      "max": 1000,
+      "visible_if": {
+        "param": "b2On",
+        "equals": true
+      }
+    },
+    {
+      "id": "b2OffX",
+      "type": "float",
+      "label": "Bone 2: Offset X",
+      "default": 0,
+      "min": -10000,
+      "max": 10000,
+      "visible_if": {
+        "param": "b2On",
+        "equals": true
+      }
+    },
+    {
+      "id": "b2OffY",
+      "type": "float",
+      "label": "Bone 2: Offset Y",
+      "default": 0,
+      "min": -10000,
+      "max": 10000,
+      "visible_if": {
+        "param": "b2On",
+        "equals": true
+      }
+    },
+    {
+      "id": "b2Depth",
+      "type": "float",
+      "label": "Bone 2: Depth (front > back)",
+      "default": 2.0,
+      "min": -100,
+      "max": 100,
+      "visible_if": {
+        "param": "b2On",
+        "equals": true
+      }
+    },
+    {
+      "id": "b2Radius",
+      "type": "float",
+      "label": "Bone 2: Influence Radius",
+      "default": 380,
+      "min": 1,
+      "max": 10000,
+      "visible_if": {
+        "param": "b2On",
+        "equals": true
+      }
+    },
+    {
+      "id": "b2Influence",
+      "type": "float",
+      "label": "Bone 2: Influence %",
+      "default": 100,
+      "min": 0,
+      "max": 400,
+      "visible_if": {
+        "param": "b2On",
+        "equals": true
+      }
+    },
+    {
+      "id": "b2Region",
+      "type": "bool",
+      "label": "Bone 2: Limit To Region",
+      "default": false,
+      "visible_if": {
+        "param": "b2On",
+        "equals": true
+      }
+    },
+    {
+      "id": "b2RegionFeather",
+      "type": "float",
+      "label": "Bone 2: Region Feather",
+      "default": 30,
+      "min": 0,
+      "max": 2000,
+      "visible_if": {
+        "param": "b2On",
+        "equals": true
+      }
+    },
+    {
+      "id": "b2IK",
+      "type": "bool",
+      "label": "Bone 2: IK",
+      "default": false,
+      "visible_if": {
+        "param": "b2On",
+        "equals": true
+      }
+    },
+    {
+      "id": "b2Target",
+      "type": "point",
+      "label": "Bone 2: IK Target",
+      "default": [
+        0.62,
+        0.55
+      ],
+      "visible_if": {
+        "param": "b2On",
+        "equals": true
+      }
+    },
+    {
+      "id": "b2Chain",
+      "type": "int",
+      "label": "Bone 2: IK Chain Length",
+      "default": 2,
+      "min": 1,
+      "max": 4,
+      "visible_if": {
+        "param": "b2On",
+        "equals": true
+      }
+    },
+    {
+      "id": "b2Bend",
+      "type": "enum",
+      "label": "Bone 2: Bend Direction",
+      "options": [
+        "Positive",
+        "Negative"
+      ],
+      "default": 0,
+      "visible_if": {
+        "param": "b2On",
+        "equals": true
+      }
+    },
+    {
+      "id": "b2IKStretch",
+      "type": "bool",
+      "label": "Bone 2: IK Stretch",
+      "default": false,
+      "visible_if": {
+        "param": "b2On",
+        "equals": true
+      }
+    },
+    {
+      "id": "b2IKBlend",
+      "type": "float",
+      "label": "Bone 2: IK / FK Blend %",
+      "default": 100,
+      "min": 0,
+      "max": 100,
+      "visible_if": {
+        "param": "b2On",
+        "equals": true
+      }
+    },
+    {
+      "id": "b3On",
+      "type": "bool",
+      "label": "Bone 3",
+      "default": true
+    },
+    {
+      "id": "b3Parent",
+      "type": "enum",
+      "label": "Bone 3: Parent",
+      "options": [
+        "None",
+        "Bone 1",
+        "Bone 2",
+        "Bone 3",
+        "Bone 4",
+        "Bone 5",
+        "Bone 6",
+        "Bone 7",
+        "Bone 8"
+      ],
+      "default": 2,
+      "visible_if": {
+        "param": "b3On",
+        "equals": true
+      }
+    },
+    {
+      "id": "b3Head",
+      "type": "point",
+      "label": "Bone 3: Rest Head",
+      "default": [
+        0.62,
+        0.55
+      ],
+      "visible_if": {
+        "param": "b3On",
+        "equals": true
+      }
+    },
+    {
+      "id": "b3Tail",
+      "type": "point",
+      "label": "Bone 3: Rest Tail",
+      "default": [
+        0.84,
+        0.55
+      ],
+      "visible_if": {
+        "param": "b3On",
+        "equals": true
+      }
+    },
+    {
+      "id": "b3Rot",
+      "type": "angle",
+      "label": "Bone 3: Rotation",
+      "default": 0,
+      "min": -720,
+      "max": 720,
+      "visible_if": {
+        "param": "b3On",
+        "equals": true
+      }
+    },
+    {
+      "id": "b3Stretch",
+      "type": "float",
+      "label": "Bone 3: Stretch %",
+      "default": 100,
+      "min": 1,
+      "max": 1000,
+      "visible_if": {
+        "param": "b3On",
+        "equals": true
+      }
+    },
+    {
+      "id": "b3Width",
+      "type": "float",
+      "label": "Bone 3: Width %",
+      "default": 100,
+      "min": 1,
+      "max": 1000,
+      "visible_if": {
+        "param": "b3On",
+        "equals": true
+      }
+    },
+    {
+      "id": "b3OffX",
+      "type": "float",
+      "label": "Bone 3: Offset X",
+      "default": 0,
+      "min": -10000,
+      "max": 10000,
+      "visible_if": {
+        "param": "b3On",
+        "equals": true
+      }
+    },
+    {
+      "id": "b3OffY",
+      "type": "float",
+      "label": "Bone 3: Offset Y",
+      "default": 0,
+      "min": -10000,
+      "max": 10000,
+      "visible_if": {
+        "param": "b3On",
+        "equals": true
+      }
+    },
+    {
+      "id": "b3Depth",
+      "type": "float",
+      "label": "Bone 3: Depth (front > back)",
+      "default": 3.0,
+      "min": -100,
+      "max": 100,
+      "visible_if": {
+        "param": "b3On",
+        "equals": true
+      }
+    },
+    {
+      "id": "b3Radius",
+      "type": "float",
+      "label": "Bone 3: Influence Radius",
+      "default": 380,
+      "min": 1,
+      "max": 10000,
+      "visible_if": {
+        "param": "b3On",
+        "equals": true
+      }
+    },
+    {
+      "id": "b3Influence",
+      "type": "float",
+      "label": "Bone 3: Influence %",
+      "default": 100,
+      "min": 0,
+      "max": 400,
+      "visible_if": {
+        "param": "b3On",
+        "equals": true
+      }
+    },
+    {
+      "id": "b3Region",
+      "type": "bool",
+      "label": "Bone 3: Limit To Region",
+      "default": false,
+      "visible_if": {
+        "param": "b3On",
+        "equals": true
+      }
+    },
+    {
+      "id": "b3RegionFeather",
+      "type": "float",
+      "label": "Bone 3: Region Feather",
+      "default": 30,
+      "min": 0,
+      "max": 2000,
+      "visible_if": {
+        "param": "b3On",
+        "equals": true
+      }
+    },
+    {
+      "id": "b3IK",
+      "type": "bool",
+      "label": "Bone 3: IK",
+      "default": false,
+      "visible_if": {
+        "param": "b3On",
+        "equals": true
+      }
+    },
+    {
+      "id": "b3Target",
+      "type": "point",
+      "label": "Bone 3: IK Target",
+      "default": [
+        0.84,
+        0.55
+      ],
+      "visible_if": {
+        "param": "b3On",
+        "equals": true
+      }
+    },
+    {
+      "id": "b3Chain",
+      "type": "int",
+      "label": "Bone 3: IK Chain Length",
+      "default": 2,
+      "min": 1,
+      "max": 4,
+      "visible_if": {
+        "param": "b3On",
+        "equals": true
+      }
+    },
+    {
+      "id": "b3Bend",
+      "type": "enum",
+      "label": "Bone 3: Bend Direction",
+      "options": [
+        "Positive",
+        "Negative"
+      ],
+      "default": 0,
+      "visible_if": {
+        "param": "b3On",
+        "equals": true
+      }
+    },
+    {
+      "id": "b3IKStretch",
+      "type": "bool",
+      "label": "Bone 3: IK Stretch",
+      "default": false,
+      "visible_if": {
+        "param": "b3On",
+        "equals": true
+      }
+    },
+    {
+      "id": "b3IKBlend",
+      "type": "float",
+      "label": "Bone 3: IK / FK Blend %",
+      "default": 100,
+      "min": 0,
+      "max": 100,
+      "visible_if": {
+        "param": "b3On",
+        "equals": true
+      }
+    },
+    {
+      "id": "b4On",
+      "type": "bool",
+      "label": "Bone 4",
+      "default": false
+    },
+    {
+      "id": "b4Parent",
+      "type": "enum",
+      "label": "Bone 4: Parent",
+      "options": [
+        "None",
+        "Bone 1",
+        "Bone 2",
+        "Bone 3",
+        "Bone 4",
+        "Bone 5",
+        "Bone 6",
+        "Bone 7",
+        "Bone 8"
+      ],
+      "default": 0,
+      "visible_if": {
+        "param": "b4On",
+        "equals": true
+      }
+    },
+    {
+      "id": "b4Head",
+      "type": "point",
+      "label": "Bone 4: Rest Head",
+      "default": [
+        0.5,
+        0.25
+      ],
+      "visible_if": {
+        "param": "b4On",
+        "equals": true
+      }
+    },
+    {
+      "id": "b4Tail",
+      "type": "point",
+      "label": "Bone 4: Rest Tail",
+      "default": [
+        0.5,
+        0.12
+      ],
+      "visible_if": {
+        "param": "b4On",
+        "equals": true
+      }
+    },
+    {
+      "id": "b4Rot",
+      "type": "angle",
+      "label": "Bone 4: Rotation",
+      "default": 0,
+      "min": -720,
+      "max": 720,
+      "visible_if": {
+        "param": "b4On",
+        "equals": true
+      }
+    },
+    {
+      "id": "b4Stretch",
+      "type": "float",
+      "label": "Bone 4: Stretch %",
+      "default": 100,
+      "min": 1,
+      "max": 1000,
+      "visible_if": {
+        "param": "b4On",
+        "equals": true
+      }
+    },
+    {
+      "id": "b4Width",
+      "type": "float",
+      "label": "Bone 4: Width %",
+      "default": 100,
+      "min": 1,
+      "max": 1000,
+      "visible_if": {
+        "param": "b4On",
+        "equals": true
+      }
+    },
+    {
+      "id": "b4OffX",
+      "type": "float",
+      "label": "Bone 4: Offset X",
+      "default": 0,
+      "min": -10000,
+      "max": 10000,
+      "visible_if": {
+        "param": "b4On",
+        "equals": true
+      }
+    },
+    {
+      "id": "b4OffY",
+      "type": "float",
+      "label": "Bone 4: Offset Y",
+      "default": 0,
+      "min": -10000,
+      "max": 10000,
+      "visible_if": {
+        "param": "b4On",
+        "equals": true
+      }
+    },
+    {
+      "id": "b4Depth",
+      "type": "float",
+      "label": "Bone 4: Depth (front > back)",
+      "default": 4.0,
+      "min": -100,
+      "max": 100,
+      "visible_if": {
+        "param": "b4On",
+        "equals": true
+      }
+    },
+    {
+      "id": "b4Radius",
+      "type": "float",
+      "label": "Bone 4: Influence Radius",
+      "default": 380,
+      "min": 1,
+      "max": 10000,
+      "visible_if": {
+        "param": "b4On",
+        "equals": true
+      }
+    },
+    {
+      "id": "b4Influence",
+      "type": "float",
+      "label": "Bone 4: Influence %",
+      "default": 100,
+      "min": 0,
+      "max": 400,
+      "visible_if": {
+        "param": "b4On",
+        "equals": true
+      }
+    },
+    {
+      "id": "b4Region",
+      "type": "bool",
+      "label": "Bone 4: Limit To Region",
+      "default": false,
+      "visible_if": {
+        "param": "b4On",
+        "equals": true
+      }
+    },
+    {
+      "id": "b4RegionFeather",
+      "type": "float",
+      "label": "Bone 4: Region Feather",
+      "default": 30,
+      "min": 0,
+      "max": 2000,
+      "visible_if": {
+        "param": "b4On",
+        "equals": true
+      }
+    },
+    {
+      "id": "b4IK",
+      "type": "bool",
+      "label": "Bone 4: IK",
+      "default": false,
+      "visible_if": {
+        "param": "b4On",
+        "equals": true
+      }
+    },
+    {
+      "id": "b4Target",
+      "type": "point",
+      "label": "Bone 4: IK Target",
+      "default": [
+        0.5,
+        0.12
+      ],
+      "visible_if": {
+        "param": "b4On",
+        "equals": true
+      }
+    },
+    {
+      "id": "b4Chain",
+      "type": "int",
+      "label": "Bone 4: IK Chain Length",
+      "default": 2,
+      "min": 1,
+      "max": 4,
+      "visible_if": {
+        "param": "b4On",
+        "equals": true
+      }
+    },
+    {
+      "id": "b4Bend",
+      "type": "enum",
+      "label": "Bone 4: Bend Direction",
+      "options": [
+        "Positive",
+        "Negative"
+      ],
+      "default": 0,
+      "visible_if": {
+        "param": "b4On",
+        "equals": true
+      }
+    },
+    {
+      "id": "b4IKStretch",
+      "type": "bool",
+      "label": "Bone 4: IK Stretch",
+      "default": false,
+      "visible_if": {
+        "param": "b4On",
+        "equals": true
+      }
+    },
+    {
+      "id": "b4IKBlend",
+      "type": "float",
+      "label": "Bone 4: IK / FK Blend %",
+      "default": 100,
+      "min": 0,
+      "max": 100,
+      "visible_if": {
+        "param": "b4On",
+        "equals": true
+      }
+    },
+    {
+      "id": "b5On",
+      "type": "bool",
+      "label": "Bone 5",
+      "default": false
+    },
+    {
+      "id": "b5Parent",
+      "type": "enum",
+      "label": "Bone 5: Parent",
+      "options": [
+        "None",
+        "Bone 1",
+        "Bone 2",
+        "Bone 3",
+        "Bone 4",
+        "Bone 5",
+        "Bone 6",
+        "Bone 7",
+        "Bone 8"
+      ],
+      "default": 4,
+      "visible_if": {
+        "param": "b5On",
+        "equals": true
+      }
+    },
+    {
+      "id": "b5Head",
+      "type": "point",
+      "label": "Bone 5: Rest Head",
+      "default": [
+        0.5,
+        0.12
+      ],
+      "visible_if": {
+        "param": "b5On",
+        "equals": true
+      }
+    },
+    {
+      "id": "b5Tail",
+      "type": "point",
+      "label": "Bone 5: Rest Tail",
+      "default": [
+        0.5,
+        0.02
+      ],
+      "visible_if": {
+        "param": "b5On",
+        "equals": true
+      }
+    },
+    {
+      "id": "b5Rot",
+      "type": "angle",
+      "label": "Bone 5: Rotation",
+      "default": 0,
+      "min": -720,
+      "max": 720,
+      "visible_if": {
+        "param": "b5On",
+        "equals": true
+      }
+    },
+    {
+      "id": "b5Stretch",
+      "type": "float",
+      "label": "Bone 5: Stretch %",
+      "default": 100,
+      "min": 1,
+      "max": 1000,
+      "visible_if": {
+        "param": "b5On",
+        "equals": true
+      }
+    },
+    {
+      "id": "b5Width",
+      "type": "float",
+      "label": "Bone 5: Width %",
+      "default": 100,
+      "min": 1,
+      "max": 1000,
+      "visible_if": {
+        "param": "b5On",
+        "equals": true
+      }
+    },
+    {
+      "id": "b5OffX",
+      "type": "float",
+      "label": "Bone 5: Offset X",
+      "default": 0,
+      "min": -10000,
+      "max": 10000,
+      "visible_if": {
+        "param": "b5On",
+        "equals": true
+      }
+    },
+    {
+      "id": "b5OffY",
+      "type": "float",
+      "label": "Bone 5: Offset Y",
+      "default": 0,
+      "min": -10000,
+      "max": 10000,
+      "visible_if": {
+        "param": "b5On",
+        "equals": true
+      }
+    },
+    {
+      "id": "b5Depth",
+      "type": "float",
+      "label": "Bone 5: Depth (front > back)",
+      "default": 5.0,
+      "min": -100,
+      "max": 100,
+      "visible_if": {
+        "param": "b5On",
+        "equals": true
+      }
+    },
+    {
+      "id": "b5Radius",
+      "type": "float",
+      "label": "Bone 5: Influence Radius",
+      "default": 380,
+      "min": 1,
+      "max": 10000,
+      "visible_if": {
+        "param": "b5On",
+        "equals": true
+      }
+    },
+    {
+      "id": "b5Influence",
+      "type": "float",
+      "label": "Bone 5: Influence %",
+      "default": 100,
+      "min": 0,
+      "max": 400,
+      "visible_if": {
+        "param": "b5On",
+        "equals": true
+      }
+    },
+    {
+      "id": "b5Region",
+      "type": "bool",
+      "label": "Bone 5: Limit To Region",
+      "default": false,
+      "visible_if": {
+        "param": "b5On",
+        "equals": true
+      }
+    },
+    {
+      "id": "b5RegionFeather",
+      "type": "float",
+      "label": "Bone 5: Region Feather",
+      "default": 30,
+      "min": 0,
+      "max": 2000,
+      "visible_if": {
+        "param": "b5On",
+        "equals": true
+      }
+    },
+    {
+      "id": "b5IK",
+      "type": "bool",
+      "label": "Bone 5: IK",
+      "default": false,
+      "visible_if": {
+        "param": "b5On",
+        "equals": true
+      }
+    },
+    {
+      "id": "b5Target",
+      "type": "point",
+      "label": "Bone 5: IK Target",
+      "default": [
+        0.5,
+        0.02
+      ],
+      "visible_if": {
+        "param": "b5On",
+        "equals": true
+      }
+    },
+    {
+      "id": "b5Chain",
+      "type": "int",
+      "label": "Bone 5: IK Chain Length",
+      "default": 2,
+      "min": 1,
+      "max": 4,
+      "visible_if": {
+        "param": "b5On",
+        "equals": true
+      }
+    },
+    {
+      "id": "b5Bend",
+      "type": "enum",
+      "label": "Bone 5: Bend Direction",
+      "options": [
+        "Positive",
+        "Negative"
+      ],
+      "default": 0,
+      "visible_if": {
+        "param": "b5On",
+        "equals": true
+      }
+    },
+    {
+      "id": "b5IKStretch",
+      "type": "bool",
+      "label": "Bone 5: IK Stretch",
+      "default": false,
+      "visible_if": {
+        "param": "b5On",
+        "equals": true
+      }
+    },
+    {
+      "id": "b5IKBlend",
+      "type": "float",
+      "label": "Bone 5: IK / FK Blend %",
+      "default": 100,
+      "min": 0,
+      "max": 100,
+      "visible_if": {
+        "param": "b5On",
+        "equals": true
+      }
+    },
+    {
+      "id": "b6On",
+      "type": "bool",
+      "label": "Bone 6",
+      "default": false
+    },
+    {
+      "id": "b6Parent",
+      "type": "enum",
+      "label": "Bone 6: Parent",
+      "options": [
+        "None",
+        "Bone 1",
+        "Bone 2",
+        "Bone 3",
+        "Bone 4",
+        "Bone 5",
+        "Bone 6",
+        "Bone 7",
+        "Bone 8"
+      ],
+      "default": 0,
+      "visible_if": {
+        "param": "b6On",
+        "equals": true
+      }
+    },
+    {
+      "id": "b6Head",
+      "type": "point",
+      "label": "Bone 6: Rest Head",
+      "default": [
+        0.3,
+        0.8
+      ],
+      "visible_if": {
+        "param": "b6On",
+        "equals": true
+      }
+    },
+    {
+      "id": "b6Tail",
+      "type": "point",
+      "label": "Bone 6: Rest Tail",
+      "default": [
+        0.3,
+        0.95
+      ],
+      "visible_if": {
+        "param": "b6On",
+        "equals": true
+      }
+    },
+    {
+      "id": "b6Rot",
+      "type": "angle",
+      "label": "Bone 6: Rotation",
+      "default": 0,
+      "min": -720,
+      "max": 720,
+      "visible_if": {
+        "param": "b6On",
+        "equals": true
+      }
+    },
+    {
+      "id": "b6Stretch",
+      "type": "float",
+      "label": "Bone 6: Stretch %",
+      "default": 100,
+      "min": 1,
+      "max": 1000,
+      "visible_if": {
+        "param": "b6On",
+        "equals": true
+      }
+    },
+    {
+      "id": "b6Width",
+      "type": "float",
+      "label": "Bone 6: Width %",
+      "default": 100,
+      "min": 1,
+      "max": 1000,
+      "visible_if": {
+        "param": "b6On",
+        "equals": true
+      }
+    },
+    {
+      "id": "b6OffX",
+      "type": "float",
+      "label": "Bone 6: Offset X",
+      "default": 0,
+      "min": -10000,
+      "max": 10000,
+      "visible_if": {
+        "param": "b6On",
+        "equals": true
+      }
+    },
+    {
+      "id": "b6OffY",
+      "type": "float",
+      "label": "Bone 6: Offset Y",
+      "default": 0,
+      "min": -10000,
+      "max": 10000,
+      "visible_if": {
+        "param": "b6On",
+        "equals": true
+      }
+    },
+    {
+      "id": "b6Depth",
+      "type": "float",
+      "label": "Bone 6: Depth (front > back)",
+      "default": 6.0,
+      "min": -100,
+      "max": 100,
+      "visible_if": {
+        "param": "b6On",
+        "equals": true
+      }
+    },
+    {
+      "id": "b6Radius",
+      "type": "float",
+      "label": "Bone 6: Influence Radius",
+      "default": 380,
+      "min": 1,
+      "max": 10000,
+      "visible_if": {
+        "param": "b6On",
+        "equals": true
+      }
+    },
+    {
+      "id": "b6Influence",
+      "type": "float",
+      "label": "Bone 6: Influence %",
+      "default": 100,
+      "min": 0,
+      "max": 400,
+      "visible_if": {
+        "param": "b6On",
+        "equals": true
+      }
+    },
+    {
+      "id": "b6Region",
+      "type": "bool",
+      "label": "Bone 6: Limit To Region",
+      "default": false,
+      "visible_if": {
+        "param": "b6On",
+        "equals": true
+      }
+    },
+    {
+      "id": "b6RegionFeather",
+      "type": "float",
+      "label": "Bone 6: Region Feather",
+      "default": 30,
+      "min": 0,
+      "max": 2000,
+      "visible_if": {
+        "param": "b6On",
+        "equals": true
+      }
+    },
+    {
+      "id": "b6IK",
+      "type": "bool",
+      "label": "Bone 6: IK",
+      "default": false,
+      "visible_if": {
+        "param": "b6On",
+        "equals": true
+      }
+    },
+    {
+      "id": "b6Target",
+      "type": "point",
+      "label": "Bone 6: IK Target",
+      "default": [
+        0.3,
+        0.95
+      ],
+      "visible_if": {
+        "param": "b6On",
+        "equals": true
+      }
+    },
+    {
+      "id": "b6Chain",
+      "type": "int",
+      "label": "Bone 6: IK Chain Length",
+      "default": 2,
+      "min": 1,
+      "max": 4,
+      "visible_if": {
+        "param": "b6On",
+        "equals": true
+      }
+    },
+    {
+      "id": "b6Bend",
+      "type": "enum",
+      "label": "Bone 6: Bend Direction",
+      "options": [
+        "Positive",
+        "Negative"
+      ],
+      "default": 0,
+      "visible_if": {
+        "param": "b6On",
+        "equals": true
+      }
+    },
+    {
+      "id": "b6IKStretch",
+      "type": "bool",
+      "label": "Bone 6: IK Stretch",
+      "default": false,
+      "visible_if": {
+        "param": "b6On",
+        "equals": true
+      }
+    },
+    {
+      "id": "b6IKBlend",
+      "type": "float",
+      "label": "Bone 6: IK / FK Blend %",
+      "default": 100,
+      "min": 0,
+      "max": 100,
+      "visible_if": {
+        "param": "b6On",
+        "equals": true
+      }
+    },
+    {
+      "id": "b7On",
+      "type": "bool",
+      "label": "Bone 7",
+      "default": false
+    },
+    {
+      "id": "b7Parent",
+      "type": "enum",
+      "label": "Bone 7: Parent",
+      "options": [
+        "None",
+        "Bone 1",
+        "Bone 2",
+        "Bone 3",
+        "Bone 4",
+        "Bone 5",
+        "Bone 6",
+        "Bone 7",
+        "Bone 8"
+      ],
+      "default": 0,
+      "visible_if": {
+        "param": "b7On",
+        "equals": true
+      }
+    },
+    {
+      "id": "b7Head",
+      "type": "point",
+      "label": "Bone 7: Rest Head",
+      "default": [
+        0.7,
+        0.8
+      ],
+      "visible_if": {
+        "param": "b7On",
+        "equals": true
+      }
+    },
+    {
+      "id": "b7Tail",
+      "type": "point",
+      "label": "Bone 7: Rest Tail",
+      "default": [
+        0.7,
+        0.95
+      ],
+      "visible_if": {
+        "param": "b7On",
+        "equals": true
+      }
+    },
+    {
+      "id": "b7Rot",
+      "type": "angle",
+      "label": "Bone 7: Rotation",
+      "default": 0,
+      "min": -720,
+      "max": 720,
+      "visible_if": {
+        "param": "b7On",
+        "equals": true
+      }
+    },
+    {
+      "id": "b7Stretch",
+      "type": "float",
+      "label": "Bone 7: Stretch %",
+      "default": 100,
+      "min": 1,
+      "max": 1000,
+      "visible_if": {
+        "param": "b7On",
+        "equals": true
+      }
+    },
+    {
+      "id": "b7Width",
+      "type": "float",
+      "label": "Bone 7: Width %",
+      "default": 100,
+      "min": 1,
+      "max": 1000,
+      "visible_if": {
+        "param": "b7On",
+        "equals": true
+      }
+    },
+    {
+      "id": "b7OffX",
+      "type": "float",
+      "label": "Bone 7: Offset X",
+      "default": 0,
+      "min": -10000,
+      "max": 10000,
+      "visible_if": {
+        "param": "b7On",
+        "equals": true
+      }
+    },
+    {
+      "id": "b7OffY",
+      "type": "float",
+      "label": "Bone 7: Offset Y",
+      "default": 0,
+      "min": -10000,
+      "max": 10000,
+      "visible_if": {
+        "param": "b7On",
+        "equals": true
+      }
+    },
+    {
+      "id": "b7Depth",
+      "type": "float",
+      "label": "Bone 7: Depth (front > back)",
+      "default": 7.0,
+      "min": -100,
+      "max": 100,
+      "visible_if": {
+        "param": "b7On",
+        "equals": true
+      }
+    },
+    {
+      "id": "b7Radius",
+      "type": "float",
+      "label": "Bone 7: Influence Radius",
+      "default": 380,
+      "min": 1,
+      "max": 10000,
+      "visible_if": {
+        "param": "b7On",
+        "equals": true
+      }
+    },
+    {
+      "id": "b7Influence",
+      "type": "float",
+      "label": "Bone 7: Influence %",
+      "default": 100,
+      "min": 0,
+      "max": 400,
+      "visible_if": {
+        "param": "b7On",
+        "equals": true
+      }
+    },
+    {
+      "id": "b7Region",
+      "type": "bool",
+      "label": "Bone 7: Limit To Region",
+      "default": false,
+      "visible_if": {
+        "param": "b7On",
+        "equals": true
+      }
+    },
+    {
+      "id": "b7RegionFeather",
+      "type": "float",
+      "label": "Bone 7: Region Feather",
+      "default": 30,
+      "min": 0,
+      "max": 2000,
+      "visible_if": {
+        "param": "b7On",
+        "equals": true
+      }
+    },
+    {
+      "id": "b7IK",
+      "type": "bool",
+      "label": "Bone 7: IK",
+      "default": false,
+      "visible_if": {
+        "param": "b7On",
+        "equals": true
+      }
+    },
+    {
+      "id": "b7Target",
+      "type": "point",
+      "label": "Bone 7: IK Target",
+      "default": [
+        0.7,
+        0.95
+      ],
+      "visible_if": {
+        "param": "b7On",
+        "equals": true
+      }
+    },
+    {
+      "id": "b7Chain",
+      "type": "int",
+      "label": "Bone 7: IK Chain Length",
+      "default": 2,
+      "min": 1,
+      "max": 4,
+      "visible_if": {
+        "param": "b7On",
+        "equals": true
+      }
+    },
+    {
+      "id": "b7Bend",
+      "type": "enum",
+      "label": "Bone 7: Bend Direction",
+      "options": [
+        "Positive",
+        "Negative"
+      ],
+      "default": 0,
+      "visible_if": {
+        "param": "b7On",
+        "equals": true
+      }
+    },
+    {
+      "id": "b7IKStretch",
+      "type": "bool",
+      "label": "Bone 7: IK Stretch",
+      "default": false,
+      "visible_if": {
+        "param": "b7On",
+        "equals": true
+      }
+    },
+    {
+      "id": "b7IKBlend",
+      "type": "float",
+      "label": "Bone 7: IK / FK Blend %",
+      "default": 100,
+      "min": 0,
+      "max": 100,
+      "visible_if": {
+        "param": "b7On",
+        "equals": true
+      }
+    },
+    {
+      "id": "b8On",
+      "type": "bool",
+      "label": "Bone 8",
+      "default": false
+    },
+    {
+      "id": "b8Parent",
+      "type": "enum",
+      "label": "Bone 8: Parent",
+      "options": [
+        "None",
+        "Bone 1",
+        "Bone 2",
+        "Bone 3",
+        "Bone 4",
+        "Bone 5",
+        "Bone 6",
+        "Bone 7",
+        "Bone 8"
+      ],
+      "default": 3,
+      "visible_if": {
+        "param": "b8On",
+        "equals": true
+      }
+    },
+    {
+      "id": "b8Head",
+      "type": "point",
+      "label": "Bone 8: Rest Head",
+      "default": [
+        0.82,
+        0.55
+      ],
+      "visible_if": {
+        "param": "b8On",
+        "equals": true
+      }
+    },
+    {
+      "id": "b8Tail",
+      "type": "point",
+      "label": "Bone 8: Rest Tail",
+      "default": [
+        0.95,
+        0.55
+      ],
+      "visible_if": {
+        "param": "b8On",
+        "equals": true
+      }
+    },
+    {
+      "id": "b8Rot",
+      "type": "angle",
+      "label": "Bone 8: Rotation",
+      "default": 0,
+      "min": -720,
+      "max": 720,
+      "visible_if": {
+        "param": "b8On",
+        "equals": true
+      }
+    },
+    {
+      "id": "b8Stretch",
+      "type": "float",
+      "label": "Bone 8: Stretch %",
+      "default": 100,
+      "min": 1,
+      "max": 1000,
+      "visible_if": {
+        "param": "b8On",
+        "equals": true
+      }
+    },
+    {
+      "id": "b8Width",
+      "type": "float",
+      "label": "Bone 8: Width %",
+      "default": 100,
+      "min": 1,
+      "max": 1000,
+      "visible_if": {
+        "param": "b8On",
+        "equals": true
+      }
+    },
+    {
+      "id": "b8OffX",
+      "type": "float",
+      "label": "Bone 8: Offset X",
+      "default": 0,
+      "min": -10000,
+      "max": 10000,
+      "visible_if": {
+        "param": "b8On",
+        "equals": true
+      }
+    },
+    {
+      "id": "b8OffY",
+      "type": "float",
+      "label": "Bone 8: Offset Y",
+      "default": 0,
+      "min": -10000,
+      "max": 10000,
+      "visible_if": {
+        "param": "b8On",
+        "equals": true
+      }
+    },
+    {
+      "id": "b8Depth",
+      "type": "float",
+      "label": "Bone 8: Depth (front > back)",
+      "default": 8.0,
+      "min": -100,
+      "max": 100,
+      "visible_if": {
+        "param": "b8On",
+        "equals": true
+      }
+    },
+    {
+      "id": "b8Radius",
+      "type": "float",
+      "label": "Bone 8: Influence Radius",
+      "default": 380,
+      "min": 1,
+      "max": 10000,
+      "visible_if": {
+        "param": "b8On",
+        "equals": true
+      }
+    },
+    {
+      "id": "b8Influence",
+      "type": "float",
+      "label": "Bone 8: Influence %",
+      "default": 100,
+      "min": 0,
+      "max": 400,
+      "visible_if": {
+        "param": "b8On",
+        "equals": true
+      }
+    },
+    {
+      "id": "b8Region",
+      "type": "bool",
+      "label": "Bone 8: Limit To Region",
+      "default": false,
+      "visible_if": {
+        "param": "b8On",
+        "equals": true
+      }
+    },
+    {
+      "id": "b8RegionFeather",
+      "type": "float",
+      "label": "Bone 8: Region Feather",
+      "default": 30,
+      "min": 0,
+      "max": 2000,
+      "visible_if": {
+        "param": "b8On",
+        "equals": true
+      }
+    },
+    {
+      "id": "b8IK",
+      "type": "bool",
+      "label": "Bone 8: IK",
+      "default": false,
+      "visible_if": {
+        "param": "b8On",
+        "equals": true
+      }
+    },
+    {
+      "id": "b8Target",
+      "type": "point",
+      "label": "Bone 8: IK Target",
+      "default": [
+        0.95,
+        0.55
+      ],
+      "visible_if": {
+        "param": "b8On",
+        "equals": true
+      }
+    },
+    {
+      "id": "b8Chain",
+      "type": "int",
+      "label": "Bone 8: IK Chain Length",
+      "default": 2,
+      "min": 1,
+      "max": 4,
+      "visible_if": {
+        "param": "b8On",
+        "equals": true
+      }
+    },
+    {
+      "id": "b8Bend",
+      "type": "enum",
+      "label": "Bone 8: Bend Direction",
+      "options": [
+        "Positive",
+        "Negative"
+      ],
+      "default": 0,
+      "visible_if": {
+        "param": "b8On",
+        "equals": true
+      }
+    },
+    {
+      "id": "b8IKStretch",
+      "type": "bool",
+      "label": "Bone 8: IK Stretch",
+      "default": false,
+      "visible_if": {
+        "param": "b8On",
+        "equals": true
+      }
+    },
+    {
+      "id": "b8IKBlend",
+      "type": "float",
+      "label": "Bone 8: IK / FK Blend %",
+      "default": 100,
+      "min": 0,
+      "max": 100,
+      "visible_if": {
+        "param": "b8On",
+        "equals": true
+      }
+    },
+    {
+      "id": "skinMode",
+      "type": "enum",
+      "label": "Skinning",
+      "options": [
+        "Smooth Radius",
+        "Inverse Distance"
+      ],
+      "default": 0
+    },
+    {
+      "id": "falloffPower",
+      "type": "float",
+      "label": "Inverse Distance Power",
+      "default": 3,
+      "min": 0.5,
+      "max": 12
+    },
+    {
+      "id": "rigidity",
+      "type": "float",
+      "label": "Rigidity",
+      "default": 0,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "volumeKeep",
+      "type": "bool",
+      "label": "Keep Volume When Stretching",
+      "default": true
+    },
+    {
+      "id": "unassigned",
+      "type": "enum",
+      "label": "Unassigned Pixels",
+      "options": [
+        "Follow Nearest Bone",
+        "Stay",
+        "Hide"
+      ],
+      "default": 0
+    },
+    {
+      "id": "iterations",
+      "type": "int",
+      "label": "Solver Iterations",
+      "default": 8,
+      "min": 2,
+      "max": 16
+    },
+    {
+      "id": "quality",
+      "type": "enum",
+      "label": "Quality",
+      "options": [
+        "Normal",
+        "High (4x)"
+      ],
+      "default": 0
+    },
+    {
+      "id": "sampling",
+      "type": "enum",
+      "label": "Sampling",
+      "options": [
+        "Bilinear",
+        "Bicubic"
+      ],
+      "default": 1
+    },
+    {
+      "id": "edges",
+      "type": "enum",
+      "label": "Edges",
+      "options": [
+        "Transparent",
+        "Clamp"
+      ],
+      "default": 0
+    },
+    {
+      "id": "dsView",
+      "type": "enum",
+      "label": "View",
+      "options": [
+        "Result",
+        "Weights",
+        "Rest Pose",
+        "Rest + Weights"
+      ],
+      "default": 0
+    },
+    {
+      "id": "showBones",
+      "type": "bool",
+      "label": "Show Bones",
+      "default": true
+    },
+    {
+      "id": "showRadius",
+      "type": "bool",
+      "label": "Show Influence (rest views)",
+      "default": true
+    },
+    {
+      "id": "boneColor",
+      "type": "color",
+      "label": "Bone Color",
+      "default": "#FFC23D"
+    },
+    {
+      "id": "colorByBone",
+      "type": "float",
+      "label": "Color By Bone",
+      "default": 0.6,
+      "min": 0,
+      "max": 1
+    },
+    {
+      "id": "maskIndex",
+      "type": "int",
+      "label": "Chain Mask Number (script)",
+      "default": 1,
+      "min": 1,
+      "max": 32
+    },
+    {
+      "id": "maskBone",
+      "type": "int",
+      "label": "Chain Starts At Bone (script)",
+      "default": 1,
+      "min": 1,
+      "max": 8
+    },
+    {
+      "id": "regionBone",
+      "type": "int",
+      "label": "Region Bone (script)",
+      "default": 1,
+      "min": 1,
+      "max": 8
+    },
+    {
+      "id": "regionMask",
+      "type": "int",
+      "label": "Region Mask Number (script)",
+      "default": 1,
+      "min": 1,
+      "max": 32
+    },
+    {
+      "id": "bakeStep",
+      "type": "int",
+      "label": "Bake Every (frames)",
+      "default": 1,
+      "min": 1,
+      "max": 10
+    },
+    {
+      "id": "showData",
+      "type": "bool",
+      "label": "Show Mask Data (advanced)",
+      "default": false
+    },
+    {
+      "id": "dataUnits",
+      "type": "enum",
+      "label": "Data Units",
+      "options": [
+        "Relative to Layer",
+        "Layer Pixels"
+      ],
+      "default": 0,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "r0N",
+      "type": "int",
+      "label": "Bone 1 Region Points",
+      "default": 0,
+      "min": 0,
+      "max": 16,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "r00x",
+      "type": "float",
+      "label": "Bone 1 Region 1 X",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "r00y",
+      "type": "float",
+      "label": "Bone 1 Region 1 Y",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "r01x",
+      "type": "float",
+      "label": "Bone 1 Region 2 X",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "r01y",
+      "type": "float",
+      "label": "Bone 1 Region 2 Y",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "r02x",
+      "type": "float",
+      "label": "Bone 1 Region 3 X",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "r02y",
+      "type": "float",
+      "label": "Bone 1 Region 3 Y",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "r03x",
+      "type": "float",
+      "label": "Bone 1 Region 4 X",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "r03y",
+      "type": "float",
+      "label": "Bone 1 Region 4 Y",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "r04x",
+      "type": "float",
+      "label": "Bone 1 Region 5 X",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "r04y",
+      "type": "float",
+      "label": "Bone 1 Region 5 Y",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "r05x",
+      "type": "float",
+      "label": "Bone 1 Region 6 X",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "r05y",
+      "type": "float",
+      "label": "Bone 1 Region 6 Y",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "r06x",
+      "type": "float",
+      "label": "Bone 1 Region 7 X",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "r06y",
+      "type": "float",
+      "label": "Bone 1 Region 7 Y",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "r07x",
+      "type": "float",
+      "label": "Bone 1 Region 8 X",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "r07y",
+      "type": "float",
+      "label": "Bone 1 Region 8 Y",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "r08x",
+      "type": "float",
+      "label": "Bone 1 Region 9 X",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "r08y",
+      "type": "float",
+      "label": "Bone 1 Region 9 Y",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "r09x",
+      "type": "float",
+      "label": "Bone 1 Region 10 X",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "r09y",
+      "type": "float",
+      "label": "Bone 1 Region 10 Y",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "r010x",
+      "type": "float",
+      "label": "Bone 1 Region 11 X",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "r010y",
+      "type": "float",
+      "label": "Bone 1 Region 11 Y",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "r011x",
+      "type": "float",
+      "label": "Bone 1 Region 12 X",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "r011y",
+      "type": "float",
+      "label": "Bone 1 Region 12 Y",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "r012x",
+      "type": "float",
+      "label": "Bone 1 Region 13 X",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "r012y",
+      "type": "float",
+      "label": "Bone 1 Region 13 Y",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "r013x",
+      "type": "float",
+      "label": "Bone 1 Region 14 X",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "r013y",
+      "type": "float",
+      "label": "Bone 1 Region 14 Y",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "r014x",
+      "type": "float",
+      "label": "Bone 1 Region 15 X",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "r014y",
+      "type": "float",
+      "label": "Bone 1 Region 15 Y",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "r015x",
+      "type": "float",
+      "label": "Bone 1 Region 16 X",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "r015y",
+      "type": "float",
+      "label": "Bone 1 Region 16 Y",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "r1N",
+      "type": "int",
+      "label": "Bone 2 Region Points",
+      "default": 0,
+      "min": 0,
+      "max": 16,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "r10x",
+      "type": "float",
+      "label": "Bone 2 Region 1 X",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "r10y",
+      "type": "float",
+      "label": "Bone 2 Region 1 Y",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "r11x",
+      "type": "float",
+      "label": "Bone 2 Region 2 X",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "r11y",
+      "type": "float",
+      "label": "Bone 2 Region 2 Y",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "r12x",
+      "type": "float",
+      "label": "Bone 2 Region 3 X",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "r12y",
+      "type": "float",
+      "label": "Bone 2 Region 3 Y",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "r13x",
+      "type": "float",
+      "label": "Bone 2 Region 4 X",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "r13y",
+      "type": "float",
+      "label": "Bone 2 Region 4 Y",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "r14x",
+      "type": "float",
+      "label": "Bone 2 Region 5 X",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "r14y",
+      "type": "float",
+      "label": "Bone 2 Region 5 Y",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "r15x",
+      "type": "float",
+      "label": "Bone 2 Region 6 X",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "r15y",
+      "type": "float",
+      "label": "Bone 2 Region 6 Y",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "r16x",
+      "type": "float",
+      "label": "Bone 2 Region 7 X",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "r16y",
+      "type": "float",
+      "label": "Bone 2 Region 7 Y",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "r17x",
+      "type": "float",
+      "label": "Bone 2 Region 8 X",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "r17y",
+      "type": "float",
+      "label": "Bone 2 Region 8 Y",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "r18x",
+      "type": "float",
+      "label": "Bone 2 Region 9 X",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "r18y",
+      "type": "float",
+      "label": "Bone 2 Region 9 Y",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "r19x",
+      "type": "float",
+      "label": "Bone 2 Region 10 X",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "r19y",
+      "type": "float",
+      "label": "Bone 2 Region 10 Y",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "r110x",
+      "type": "float",
+      "label": "Bone 2 Region 11 X",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "r110y",
+      "type": "float",
+      "label": "Bone 2 Region 11 Y",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "r111x",
+      "type": "float",
+      "label": "Bone 2 Region 12 X",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "r111y",
+      "type": "float",
+      "label": "Bone 2 Region 12 Y",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "r112x",
+      "type": "float",
+      "label": "Bone 2 Region 13 X",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "r112y",
+      "type": "float",
+      "label": "Bone 2 Region 13 Y",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "r113x",
+      "type": "float",
+      "label": "Bone 2 Region 14 X",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "r113y",
+      "type": "float",
+      "label": "Bone 2 Region 14 Y",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "r114x",
+      "type": "float",
+      "label": "Bone 2 Region 15 X",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "r114y",
+      "type": "float",
+      "label": "Bone 2 Region 15 Y",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "r115x",
+      "type": "float",
+      "label": "Bone 2 Region 16 X",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "r115y",
+      "type": "float",
+      "label": "Bone 2 Region 16 Y",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "r2N",
+      "type": "int",
+      "label": "Bone 3 Region Points",
+      "default": 0,
+      "min": 0,
+      "max": 16,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "r20x",
+      "type": "float",
+      "label": "Bone 3 Region 1 X",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "r20y",
+      "type": "float",
+      "label": "Bone 3 Region 1 Y",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "r21x",
+      "type": "float",
+      "label": "Bone 3 Region 2 X",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "r21y",
+      "type": "float",
+      "label": "Bone 3 Region 2 Y",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "r22x",
+      "type": "float",
+      "label": "Bone 3 Region 3 X",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "r22y",
+      "type": "float",
+      "label": "Bone 3 Region 3 Y",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "r23x",
+      "type": "float",
+      "label": "Bone 3 Region 4 X",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "r23y",
+      "type": "float",
+      "label": "Bone 3 Region 4 Y",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "r24x",
+      "type": "float",
+      "label": "Bone 3 Region 5 X",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "r24y",
+      "type": "float",
+      "label": "Bone 3 Region 5 Y",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "r25x",
+      "type": "float",
+      "label": "Bone 3 Region 6 X",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "r25y",
+      "type": "float",
+      "label": "Bone 3 Region 6 Y",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "r26x",
+      "type": "float",
+      "label": "Bone 3 Region 7 X",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "r26y",
+      "type": "float",
+      "label": "Bone 3 Region 7 Y",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "r27x",
+      "type": "float",
+      "label": "Bone 3 Region 8 X",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "r27y",
+      "type": "float",
+      "label": "Bone 3 Region 8 Y",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "r28x",
+      "type": "float",
+      "label": "Bone 3 Region 9 X",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "r28y",
+      "type": "float",
+      "label": "Bone 3 Region 9 Y",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "r29x",
+      "type": "float",
+      "label": "Bone 3 Region 10 X",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "r29y",
+      "type": "float",
+      "label": "Bone 3 Region 10 Y",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "r210x",
+      "type": "float",
+      "label": "Bone 3 Region 11 X",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "r210y",
+      "type": "float",
+      "label": "Bone 3 Region 11 Y",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "r211x",
+      "type": "float",
+      "label": "Bone 3 Region 12 X",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "r211y",
+      "type": "float",
+      "label": "Bone 3 Region 12 Y",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "r212x",
+      "type": "float",
+      "label": "Bone 3 Region 13 X",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "r212y",
+      "type": "float",
+      "label": "Bone 3 Region 13 Y",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "r213x",
+      "type": "float",
+      "label": "Bone 3 Region 14 X",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "r213y",
+      "type": "float",
+      "label": "Bone 3 Region 14 Y",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "r214x",
+      "type": "float",
+      "label": "Bone 3 Region 15 X",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "r214y",
+      "type": "float",
+      "label": "Bone 3 Region 15 Y",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "r215x",
+      "type": "float",
+      "label": "Bone 3 Region 16 X",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "r215y",
+      "type": "float",
+      "label": "Bone 3 Region 16 Y",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "r3N",
+      "type": "int",
+      "label": "Bone 4 Region Points",
+      "default": 0,
+      "min": 0,
+      "max": 16,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "r30x",
+      "type": "float",
+      "label": "Bone 4 Region 1 X",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "r30y",
+      "type": "float",
+      "label": "Bone 4 Region 1 Y",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "r31x",
+      "type": "float",
+      "label": "Bone 4 Region 2 X",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "r31y",
+      "type": "float",
+      "label": "Bone 4 Region 2 Y",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "r32x",
+      "type": "float",
+      "label": "Bone 4 Region 3 X",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "r32y",
+      "type": "float",
+      "label": "Bone 4 Region 3 Y",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "r33x",
+      "type": "float",
+      "label": "Bone 4 Region 4 X",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "r33y",
+      "type": "float",
+      "label": "Bone 4 Region 4 Y",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "r34x",
+      "type": "float",
+      "label": "Bone 4 Region 5 X",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "r34y",
+      "type": "float",
+      "label": "Bone 4 Region 5 Y",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "r35x",
+      "type": "float",
+      "label": "Bone 4 Region 6 X",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "r35y",
+      "type": "float",
+      "label": "Bone 4 Region 6 Y",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "r36x",
+      "type": "float",
+      "label": "Bone 4 Region 7 X",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "r36y",
+      "type": "float",
+      "label": "Bone 4 Region 7 Y",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "r37x",
+      "type": "float",
+      "label": "Bone 4 Region 8 X",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "r37y",
+      "type": "float",
+      "label": "Bone 4 Region 8 Y",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "r38x",
+      "type": "float",
+      "label": "Bone 4 Region 9 X",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "r38y",
+      "type": "float",
+      "label": "Bone 4 Region 9 Y",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "r39x",
+      "type": "float",
+      "label": "Bone 4 Region 10 X",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "r39y",
+      "type": "float",
+      "label": "Bone 4 Region 10 Y",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "r310x",
+      "type": "float",
+      "label": "Bone 4 Region 11 X",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "r310y",
+      "type": "float",
+      "label": "Bone 4 Region 11 Y",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "r311x",
+      "type": "float",
+      "label": "Bone 4 Region 12 X",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "r311y",
+      "type": "float",
+      "label": "Bone 4 Region 12 Y",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "r312x",
+      "type": "float",
+      "label": "Bone 4 Region 13 X",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "r312y",
+      "type": "float",
+      "label": "Bone 4 Region 13 Y",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "r313x",
+      "type": "float",
+      "label": "Bone 4 Region 14 X",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "r313y",
+      "type": "float",
+      "label": "Bone 4 Region 14 Y",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "r314x",
+      "type": "float",
+      "label": "Bone 4 Region 15 X",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "r314y",
+      "type": "float",
+      "label": "Bone 4 Region 15 Y",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "r315x",
+      "type": "float",
+      "label": "Bone 4 Region 16 X",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "r315y",
+      "type": "float",
+      "label": "Bone 4 Region 16 Y",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "r4N",
+      "type": "int",
+      "label": "Bone 5 Region Points",
+      "default": 0,
+      "min": 0,
+      "max": 16,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "r40x",
+      "type": "float",
+      "label": "Bone 5 Region 1 X",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "r40y",
+      "type": "float",
+      "label": "Bone 5 Region 1 Y",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "r41x",
+      "type": "float",
+      "label": "Bone 5 Region 2 X",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "r41y",
+      "type": "float",
+      "label": "Bone 5 Region 2 Y",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "r42x",
+      "type": "float",
+      "label": "Bone 5 Region 3 X",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "r42y",
+      "type": "float",
+      "label": "Bone 5 Region 3 Y",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "r43x",
+      "type": "float",
+      "label": "Bone 5 Region 4 X",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "r43y",
+      "type": "float",
+      "label": "Bone 5 Region 4 Y",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "r44x",
+      "type": "float",
+      "label": "Bone 5 Region 5 X",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "r44y",
+      "type": "float",
+      "label": "Bone 5 Region 5 Y",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "r45x",
+      "type": "float",
+      "label": "Bone 5 Region 6 X",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "r45y",
+      "type": "float",
+      "label": "Bone 5 Region 6 Y",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "r46x",
+      "type": "float",
+      "label": "Bone 5 Region 7 X",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "r46y",
+      "type": "float",
+      "label": "Bone 5 Region 7 Y",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "r47x",
+      "type": "float",
+      "label": "Bone 5 Region 8 X",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "r47y",
+      "type": "float",
+      "label": "Bone 5 Region 8 Y",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "r48x",
+      "type": "float",
+      "label": "Bone 5 Region 9 X",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "r48y",
+      "type": "float",
+      "label": "Bone 5 Region 9 Y",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "r49x",
+      "type": "float",
+      "label": "Bone 5 Region 10 X",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "r49y",
+      "type": "float",
+      "label": "Bone 5 Region 10 Y",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "r410x",
+      "type": "float",
+      "label": "Bone 5 Region 11 X",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "r410y",
+      "type": "float",
+      "label": "Bone 5 Region 11 Y",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "r411x",
+      "type": "float",
+      "label": "Bone 5 Region 12 X",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "r411y",
+      "type": "float",
+      "label": "Bone 5 Region 12 Y",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "r412x",
+      "type": "float",
+      "label": "Bone 5 Region 13 X",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "r412y",
+      "type": "float",
+      "label": "Bone 5 Region 13 Y",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "r413x",
+      "type": "float",
+      "label": "Bone 5 Region 14 X",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "r413y",
+      "type": "float",
+      "label": "Bone 5 Region 14 Y",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "r414x",
+      "type": "float",
+      "label": "Bone 5 Region 15 X",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "r414y",
+      "type": "float",
+      "label": "Bone 5 Region 15 Y",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "r415x",
+      "type": "float",
+      "label": "Bone 5 Region 16 X",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "r415y",
+      "type": "float",
+      "label": "Bone 5 Region 16 Y",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "r5N",
+      "type": "int",
+      "label": "Bone 6 Region Points",
+      "default": 0,
+      "min": 0,
+      "max": 16,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "r50x",
+      "type": "float",
+      "label": "Bone 6 Region 1 X",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "r50y",
+      "type": "float",
+      "label": "Bone 6 Region 1 Y",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "r51x",
+      "type": "float",
+      "label": "Bone 6 Region 2 X",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "r51y",
+      "type": "float",
+      "label": "Bone 6 Region 2 Y",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "r52x",
+      "type": "float",
+      "label": "Bone 6 Region 3 X",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "r52y",
+      "type": "float",
+      "label": "Bone 6 Region 3 Y",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "r53x",
+      "type": "float",
+      "label": "Bone 6 Region 4 X",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "r53y",
+      "type": "float",
+      "label": "Bone 6 Region 4 Y",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "r54x",
+      "type": "float",
+      "label": "Bone 6 Region 5 X",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "r54y",
+      "type": "float",
+      "label": "Bone 6 Region 5 Y",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "r55x",
+      "type": "float",
+      "label": "Bone 6 Region 6 X",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "r55y",
+      "type": "float",
+      "label": "Bone 6 Region 6 Y",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "r56x",
+      "type": "float",
+      "label": "Bone 6 Region 7 X",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "r56y",
+      "type": "float",
+      "label": "Bone 6 Region 7 Y",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "r57x",
+      "type": "float",
+      "label": "Bone 6 Region 8 X",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "r57y",
+      "type": "float",
+      "label": "Bone 6 Region 8 Y",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "r58x",
+      "type": "float",
+      "label": "Bone 6 Region 9 X",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "r58y",
+      "type": "float",
+      "label": "Bone 6 Region 9 Y",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "r59x",
+      "type": "float",
+      "label": "Bone 6 Region 10 X",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "r59y",
+      "type": "float",
+      "label": "Bone 6 Region 10 Y",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "r510x",
+      "type": "float",
+      "label": "Bone 6 Region 11 X",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "r510y",
+      "type": "float",
+      "label": "Bone 6 Region 11 Y",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "r511x",
+      "type": "float",
+      "label": "Bone 6 Region 12 X",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "r511y",
+      "type": "float",
+      "label": "Bone 6 Region 12 Y",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "r512x",
+      "type": "float",
+      "label": "Bone 6 Region 13 X",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "r512y",
+      "type": "float",
+      "label": "Bone 6 Region 13 Y",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "r513x",
+      "type": "float",
+      "label": "Bone 6 Region 14 X",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "r513y",
+      "type": "float",
+      "label": "Bone 6 Region 14 Y",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "r514x",
+      "type": "float",
+      "label": "Bone 6 Region 15 X",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "r514y",
+      "type": "float",
+      "label": "Bone 6 Region 15 Y",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "r515x",
+      "type": "float",
+      "label": "Bone 6 Region 16 X",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "r515y",
+      "type": "float",
+      "label": "Bone 6 Region 16 Y",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "r6N",
+      "type": "int",
+      "label": "Bone 7 Region Points",
+      "default": 0,
+      "min": 0,
+      "max": 16,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "r60x",
+      "type": "float",
+      "label": "Bone 7 Region 1 X",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "r60y",
+      "type": "float",
+      "label": "Bone 7 Region 1 Y",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "r61x",
+      "type": "float",
+      "label": "Bone 7 Region 2 X",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "r61y",
+      "type": "float",
+      "label": "Bone 7 Region 2 Y",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "r62x",
+      "type": "float",
+      "label": "Bone 7 Region 3 X",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "r62y",
+      "type": "float",
+      "label": "Bone 7 Region 3 Y",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "r63x",
+      "type": "float",
+      "label": "Bone 7 Region 4 X",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "r63y",
+      "type": "float",
+      "label": "Bone 7 Region 4 Y",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "r64x",
+      "type": "float",
+      "label": "Bone 7 Region 5 X",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "r64y",
+      "type": "float",
+      "label": "Bone 7 Region 5 Y",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "r65x",
+      "type": "float",
+      "label": "Bone 7 Region 6 X",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "r65y",
+      "type": "float",
+      "label": "Bone 7 Region 6 Y",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "r66x",
+      "type": "float",
+      "label": "Bone 7 Region 7 X",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "r66y",
+      "type": "float",
+      "label": "Bone 7 Region 7 Y",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "r67x",
+      "type": "float",
+      "label": "Bone 7 Region 8 X",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "r67y",
+      "type": "float",
+      "label": "Bone 7 Region 8 Y",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "r68x",
+      "type": "float",
+      "label": "Bone 7 Region 9 X",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "r68y",
+      "type": "float",
+      "label": "Bone 7 Region 9 Y",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "r69x",
+      "type": "float",
+      "label": "Bone 7 Region 10 X",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "r69y",
+      "type": "float",
+      "label": "Bone 7 Region 10 Y",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "r610x",
+      "type": "float",
+      "label": "Bone 7 Region 11 X",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "r610y",
+      "type": "float",
+      "label": "Bone 7 Region 11 Y",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "r611x",
+      "type": "float",
+      "label": "Bone 7 Region 12 X",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "r611y",
+      "type": "float",
+      "label": "Bone 7 Region 12 Y",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "r612x",
+      "type": "float",
+      "label": "Bone 7 Region 13 X",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "r612y",
+      "type": "float",
+      "label": "Bone 7 Region 13 Y",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "r613x",
+      "type": "float",
+      "label": "Bone 7 Region 14 X",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "r613y",
+      "type": "float",
+      "label": "Bone 7 Region 14 Y",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "r614x",
+      "type": "float",
+      "label": "Bone 7 Region 15 X",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "r614y",
+      "type": "float",
+      "label": "Bone 7 Region 15 Y",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "r615x",
+      "type": "float",
+      "label": "Bone 7 Region 16 X",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "r615y",
+      "type": "float",
+      "label": "Bone 7 Region 16 Y",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "r7N",
+      "type": "int",
+      "label": "Bone 8 Region Points",
+      "default": 0,
+      "min": 0,
+      "max": 16,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "r70x",
+      "type": "float",
+      "label": "Bone 8 Region 1 X",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "r70y",
+      "type": "float",
+      "label": "Bone 8 Region 1 Y",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "r71x",
+      "type": "float",
+      "label": "Bone 8 Region 2 X",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "r71y",
+      "type": "float",
+      "label": "Bone 8 Region 2 Y",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "r72x",
+      "type": "float",
+      "label": "Bone 8 Region 3 X",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "r72y",
+      "type": "float",
+      "label": "Bone 8 Region 3 Y",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "r73x",
+      "type": "float",
+      "label": "Bone 8 Region 4 X",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "r73y",
+      "type": "float",
+      "label": "Bone 8 Region 4 Y",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "r74x",
+      "type": "float",
+      "label": "Bone 8 Region 5 X",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "r74y",
+      "type": "float",
+      "label": "Bone 8 Region 5 Y",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "r75x",
+      "type": "float",
+      "label": "Bone 8 Region 6 X",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "r75y",
+      "type": "float",
+      "label": "Bone 8 Region 6 Y",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "r76x",
+      "type": "float",
+      "label": "Bone 8 Region 7 X",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "r76y",
+      "type": "float",
+      "label": "Bone 8 Region 7 Y",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "r77x",
+      "type": "float",
+      "label": "Bone 8 Region 8 X",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "r77y",
+      "type": "float",
+      "label": "Bone 8 Region 8 Y",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "r78x",
+      "type": "float",
+      "label": "Bone 8 Region 9 X",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "r78y",
+      "type": "float",
+      "label": "Bone 8 Region 9 Y",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "r79x",
+      "type": "float",
+      "label": "Bone 8 Region 10 X",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "r79y",
+      "type": "float",
+      "label": "Bone 8 Region 10 Y",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "r710x",
+      "type": "float",
+      "label": "Bone 8 Region 11 X",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "r710y",
+      "type": "float",
+      "label": "Bone 8 Region 11 Y",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "r711x",
+      "type": "float",
+      "label": "Bone 8 Region 12 X",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "r711y",
+      "type": "float",
+      "label": "Bone 8 Region 12 Y",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "r712x",
+      "type": "float",
+      "label": "Bone 8 Region 13 X",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "r712y",
+      "type": "float",
+      "label": "Bone 8 Region 13 Y",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "r713x",
+      "type": "float",
+      "label": "Bone 8 Region 14 X",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "r713y",
+      "type": "float",
+      "label": "Bone 8 Region 14 Y",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "r714x",
+      "type": "float",
+      "label": "Bone 8 Region 15 X",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "r714y",
+      "type": "float",
+      "label": "Bone 8 Region 15 Y",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "r715x",
+      "type": "float",
+      "label": "Bone 8 Region 16 X",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "r715y",
+      "type": "float",
+      "label": "Bone 8 Region 16 Y",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    }
+  ],
+  "script": "main.js",
+  "ui": {
+    "actions": [
+      {
+        "id": "bnChain",
+        "title": "Bones: Chain From Open Mask",
+        "placement": "layer.menu",
+        "call": "bnChainFromMask"
+      },
+      {
+        "id": "bnChainBar",
+        "title": "Bones: Chain From Open Mask",
+        "placement": "layer.toolbar",
+        "icon": "link",
+        "call": "bnChainFromMask"
+      },
+      {
+        "id": "bnRegion",
+        "title": "Bones: Region From Mask",
+        "placement": "layer.menu",
+        "call": "bnRegionFromMask"
+      },
+      {
+        "id": "bnNulls",
+        "title": "Bones: Create IK Nulls",
+        "placement": "layer.menu",
+        "call": "bnCreateNulls"
+      },
+      {
+        "id": "bnBake",
+        "title": "Bones: Bake IK Targets From Nulls",
+        "placement": "layer.menu",
+        "call": "bnBakeNulls"
+      },
+      {
+        "id": "bnReset",
+        "title": "Bones: Reset Pose",
+        "placement": "layer.menu",
+        "call": "bnResetPose"
+      }
+    ]
+  },
+  "parameterStorage": "texture",
+  "presets": [
+    {
+      "name": "Arm Bend",
+      "set": {
+        "b2Rot": 40,
+        "b3Rot": 35,
+        "showBones": true
+      },
+      "id": "arm-bend"
+    },
+    {
+      "name": "IK Reach",
+      "set": {
+        "b3IK": true,
+        "b3Target": [
+          0.66,
+          0.2
+        ],
+        "b3Chain": 3,
+        "showBones": true
+      },
+      "id": "ik-reach"
+    },
+    {
+      "name": "IK Stretch",
+      "set": {
+        "b3IK": true,
+        "b3Target": [
+          0.98,
+          0.35
+        ],
+        "b3Chain": 2,
+        "b3IKStretch": true
+      },
+      "id": "ik-stretch"
+    },
+    {
+      "name": "Wave",
+      "set": {
+        "b1Rot": -12,
+        "b2Rot": 28,
+        "b3Rot": 32,
+        "showBones": false
+      },
+      "id": "wave"
+    },
+    {
+      "name": "Squash",
+      "set": {
+        "b1Stretch": 70,
+        "b2Rot": -25,
+        "b3Stretch": 130,
+        "showBones": false
+      },
+      "id": "squash"
+    },
+    {
+      "name": "Weights",
+      "set": {
+        "dsView": 3
+      },
+      "id": "weights"
+    }
+  ],
+  "passes": [
+    {
+      "shader": "pass1.frag",
+      "target": "bnmap",
+      "scale": 0.5
+    },
+    {
+      "shader": "pass2.frag",
+      "inputs": {
+        "bnmap": "bnmap"
+      }
+    }
+  ],
+  "margin": 800
+}

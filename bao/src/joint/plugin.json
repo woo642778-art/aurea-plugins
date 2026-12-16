@@ -1,0 +1,490 @@
+{
+  "aureaPlugin": 3.1,
+  "id": "community.bxfx.joint",
+  "version": "1.0.0",
+  "author": "aurea-plugins (independent implementation)",
+  "name": {
+    "en": "BX Joint",
+    "pt-BR": "BX Joint"
+  },
+  "description": {
+    "en": "One layer, two parents: the A side follows parent A, the B side parent B, and the band between them bends along a cubic bezier (tension, midpoint, bend location and width) with area-keeping squash and stretch and an inner-side compression that never folds. Parents are layers (moved, rotated and optionally scaled since the stored rest pose) or manual pivots with rotation and offset. Exact inverse mapping with layer order of the parts, supersampling, guides. Scripts store the rest pose and create parent nulls. Independent counterpart of the BAO Plugins tool \"Joint\" for AUREA, written from scratch (own maths and scripts; no BAO code or assets). Not affiliated with or endorsed by BAO Plugins or aescripts.",
+    "pt-BR": "One layer, two parents: the A side follows parent A, the B side parent B, and the band between them bends along a cubic bezier (tension, midpoint, bend location and width) with area-keeping squash and stretch and an inner-side compression that never folds. Parents are layers (moved, rotated and optionally scaled since the stored rest pose) or manual pivots with rotation and offset. Exact inverse mapping with layer order of the parts, supersampling, guides. Scripts store the rest pose and create parent nulls. Equivalente independente da ferramenta \"Joint\" da BAO Plugins para o AUREA, escrito do zero (matematica e scripts proprios; nenhum codigo ou recurso da BAO). Sem vinculo com a BAO Plugins ou a aescripts."
+  },
+  "category": "BX Distort",
+  "kind": "shader3d",
+  "params": [
+    {
+      "id": "parentMode",
+      "type": "enum",
+      "label": "Parents",
+      "options": [
+        "Layers",
+        "Manual"
+      ],
+      "default": 1
+    },
+    {
+      "id": "parentA",
+      "type": "layer",
+      "label": "Parent A Layer",
+      "accept": [
+        "any"
+      ],
+      "visible_if": {
+        "param": "parentMode",
+        "equals": 0
+      }
+    },
+    {
+      "id": "parentB",
+      "type": "layer",
+      "label": "Parent B Layer",
+      "accept": [
+        "any"
+      ],
+      "visible_if": {
+        "param": "parentMode",
+        "equals": 0
+      }
+    },
+    {
+      "id": "followScale",
+      "type": "bool",
+      "label": "Follow Parent Scale",
+      "default": false,
+      "visible_if": {
+        "param": "parentMode",
+        "equals": 0
+      }
+    },
+    {
+      "id": "aPivot",
+      "type": "point",
+      "label": "Parent A Pivot",
+      "default": [
+        0.3,
+        0.5
+      ]
+    },
+    {
+      "id": "aRot",
+      "type": "angle",
+      "label": "Parent A Rotation",
+      "default": 0,
+      "min": -720,
+      "max": 720,
+      "visible_if": {
+        "param": "parentMode",
+        "equals": 1
+      }
+    },
+    {
+      "id": "aOffX",
+      "type": "float",
+      "label": "Parent A Offset X",
+      "default": 0,
+      "min": -10000,
+      "max": 10000,
+      "visible_if": {
+        "param": "parentMode",
+        "equals": 1
+      }
+    },
+    {
+      "id": "aOffY",
+      "type": "float",
+      "label": "Parent A Offset Y",
+      "default": 0,
+      "min": -10000,
+      "max": 10000,
+      "visible_if": {
+        "param": "parentMode",
+        "equals": 1
+      }
+    },
+    {
+      "id": "bPivot",
+      "type": "point",
+      "label": "Parent B Pivot",
+      "default": [
+        0.5,
+        0.5
+      ]
+    },
+    {
+      "id": "bRot",
+      "type": "angle",
+      "label": "Parent B Rotation",
+      "default": 0,
+      "min": -720,
+      "max": 720,
+      "visible_if": {
+        "param": "parentMode",
+        "equals": 1
+      }
+    },
+    {
+      "id": "bOffX",
+      "type": "float",
+      "label": "Parent B Offset X",
+      "default": 0,
+      "min": -10000,
+      "max": 10000,
+      "visible_if": {
+        "param": "parentMode",
+        "equals": 1
+      }
+    },
+    {
+      "id": "bOffY",
+      "type": "float",
+      "label": "Parent B Offset Y",
+      "default": 0,
+      "min": -10000,
+      "max": 10000,
+      "visible_if": {
+        "param": "parentMode",
+        "equals": 1
+      }
+    },
+    {
+      "id": "jointPoint",
+      "type": "point",
+      "label": "Joint Location",
+      "default": [
+        0.5,
+        0.5
+      ]
+    },
+    {
+      "id": "autoJoint",
+      "type": "bool",
+      "label": "Joint Between Pivots (script)",
+      "default": true
+    },
+    {
+      "id": "limbAxis",
+      "type": "enum",
+      "label": "Limb Axis",
+      "options": [
+        "From Pivots",
+        "Angle"
+      ],
+      "default": 0
+    },
+    {
+      "id": "limbAngle",
+      "type": "angle",
+      "label": "Limb Angle",
+      "default": 0,
+      "min": -360,
+      "max": 360,
+      "visible_if": {
+        "param": "limbAxis",
+        "equals": 1
+      }
+    },
+    {
+      "id": "bendLocation",
+      "type": "float",
+      "label": "Bend Location %",
+      "default": 0,
+      "min": -300,
+      "max": 300
+    },
+    {
+      "id": "bendWidth",
+      "type": "float",
+      "label": "Bend Width",
+      "default": 240,
+      "min": 2,
+      "max": 5000
+    },
+    {
+      "id": "tension",
+      "type": "float",
+      "label": "Bezier Tension %",
+      "default": 100,
+      "min": 0,
+      "max": 300
+    },
+    {
+      "id": "midpoint",
+      "type": "float",
+      "label": "Midpoint %",
+      "default": 0,
+      "min": -90,
+      "max": 90
+    },
+    {
+      "id": "squashStretch",
+      "type": "float",
+      "label": "Squash and Stretch Strength %",
+      "default": 70,
+      "min": 0,
+      "max": 200
+    },
+    {
+      "id": "noFold",
+      "type": "bool",
+      "label": "Avoid Self-Intersection",
+      "default": true
+    },
+    {
+      "id": "front",
+      "type": "enum",
+      "label": "In Front",
+      "options": [
+        "Parent A Side",
+        "Parent B Side",
+        "Bend"
+      ],
+      "default": 1
+    },
+    {
+      "id": "quality",
+      "type": "enum",
+      "label": "Quality",
+      "options": [
+        "Normal",
+        "High (4x)"
+      ],
+      "default": 1
+    },
+    {
+      "id": "sampling",
+      "type": "enum",
+      "label": "Sampling",
+      "options": [
+        "Bilinear",
+        "Bicubic"
+      ],
+      "default": 1
+    },
+    {
+      "id": "showGuides",
+      "type": "bool",
+      "label": "Show Guides",
+      "default": true
+    },
+    {
+      "id": "showData",
+      "type": "bool",
+      "label": "Show Mask Data (advanced)",
+      "default": false
+    },
+    {
+      "id": "restAX",
+      "type": "float",
+      "label": "Rest A X",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "restAY",
+      "type": "float",
+      "label": "Rest A Y",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "restARot",
+      "type": "float",
+      "label": "Rest A Rotation (rad)",
+      "default": 0,
+      "min": -100,
+      "max": 100,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "restAScale",
+      "type": "float",
+      "label": "Rest A Scale",
+      "default": 1,
+      "min": 0.0001,
+      "max": 1000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "restBX",
+      "type": "float",
+      "label": "Rest B X",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "restBY",
+      "type": "float",
+      "label": "Rest B Y",
+      "default": 0,
+      "min": -100000,
+      "max": 100000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "restBRot",
+      "type": "float",
+      "label": "Rest B Rotation (rad)",
+      "default": 0,
+      "min": -100,
+      "max": 100,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "restBScale",
+      "type": "float",
+      "label": "Rest B Scale",
+      "default": 1,
+      "min": 0.0001,
+      "max": 1000,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    },
+    {
+      "id": "restCaptured",
+      "type": "bool",
+      "label": "Rest Pose Stored",
+      "default": false,
+      "visible_if": {
+        "param": "showData",
+        "equals": true
+      }
+    }
+  ],
+  "script": "main.js",
+  "ui": {
+    "actions": [
+      {
+        "id": "jnRest",
+        "title": "Joint: Store Rest Pose",
+        "placement": "layer.menu",
+        "call": "jnStoreRest"
+      },
+      {
+        "id": "jnRestBar",
+        "title": "Joint: Store Rest Pose",
+        "placement": "layer.toolbar",
+        "icon": "link",
+        "call": "jnStoreRest"
+      },
+      {
+        "id": "jnNulls",
+        "title": "Joint: Create Parent Nulls",
+        "placement": "layer.menu",
+        "call": "jnCreateParents"
+      }
+    ]
+  },
+  "presets": [
+    {
+      "name": "Elbow 60",
+      "set": {
+        "bRot": 60,
+        "bPivot": [
+          0.5,
+          0.5
+        ],
+        "aPivot": [
+          0.25,
+          0.5
+        ],
+        "showGuides": true
+      },
+      "id": "elbow-60"
+    },
+    {
+      "name": "Knee -90",
+      "set": {
+        "bRot": -90,
+        "bPivot": [
+          0.5,
+          0.5
+        ],
+        "aPivot": [
+          0.25,
+          0.5
+        ],
+        "bendWidth": 320,
+        "showGuides": false
+      },
+      "id": "knee--90"
+    },
+    {
+      "name": "Soft Bend",
+      "set": {
+        "bRot": 45,
+        "aRot": -15,
+        "bendWidth": 600,
+        "tension": 140,
+        "showGuides": false
+      },
+      "id": "soft-bend"
+    },
+    {
+      "name": "Stretch",
+      "set": {
+        "bOffX": 260,
+        "bRot": 20,
+        "squashStretch": 100,
+        "showGuides": false
+      },
+      "id": "stretch"
+    },
+    {
+      "name": "Squash",
+      "set": {
+        "bOffX": -90,
+        "bRot": -30,
+        "squashStretch": 120,
+        "showGuides": false
+      },
+      "id": "squash"
+    },
+    {
+      "name": "Tight Fold",
+      "set": {
+        "bRot": 150,
+        "bendWidth": 200,
+        "front": 2,
+        "showGuides": true
+      },
+      "id": "tight-fold"
+    }
+  ],
+  "passes": [
+    {
+      "shader": "main.frag"
+    }
+  ],
+  "margin": 800
+}
