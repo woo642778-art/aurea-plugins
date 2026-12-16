@@ -190,7 +190,7 @@ vec4 rx_hist(vec2 q_u) {
                {"id": "long", "name": "Long Shutter (360)", "set": {"blurAmount": 1.0}},
                {"id": "fast", "name": "Fast Action", "set": {"blurAmount": 0.75, "maxDisplace": 160}},
                {"id": "cgi", "name": "CG Vectors", "set": {"vecSource": 1}}]
-    return fx("motion-blur", "RX Motion Blur", "ReelSmart Motion Blur", "Time",
+    return fx("motion-blur", "RX ReelSmart Motion Blur", "ReelSmart Motion Blur", "Time",
               "Adds natural motion blur from tracked motion: coarse-to-fine optical flow against the previous frame (or "
               "a vector layer), edge-aware vector smoothing, and a gather blur along each pixel's vector that only uses "
               "samples whose own motion reaches the pixel, with shutter amount, quality, foreground matte and a vector "
@@ -245,7 +245,7 @@ def twixtor():
                {"id": "smooth", "name": "Smooth Vectors", "set": {"smoothing": 20}},
                {"id": "sharp", "name": "Detailed Motion", "set": {"smoothing": 3, "vectorDetail": 160}},
                {"id": "blur", "name": "Retime With Motion Blur", "set": {"motionBlurOn": True, "shutter": 0.5}}]
-    return fx("retime", "RX Retime", "Twixtor", "Time",
+    return fx("retime", "RX Twixtor", "Twixtor", "Time",
               "Optical-flow frame interpolation between this frame and a next-frame layer (the same clip offset by one "
               "frame): nearest, blend, motion-weighted blend or motion warp with occlusion handling, optional motion "
               "blur and a vector view. Animate Frame Position to create any in-between frame for slow motion.",

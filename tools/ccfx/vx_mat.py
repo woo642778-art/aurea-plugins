@@ -1,4 +1,4 @@
-"""VX material library and image-based lighting shared by VX 3D Objects and VX Material Surface.
+"""VX material library and image-based lighting shared by VX Element 3D and VX Pro Shaders.
 
 Thirty original procedural materials (own recipes, not vendor shader files): plastics, rubber, polished and
 brushed metals, hammered bronze, car paint with metallic flakes and clear coat, pearl and anodised thin-film

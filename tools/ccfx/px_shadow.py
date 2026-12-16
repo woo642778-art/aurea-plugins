@@ -1,6 +1,6 @@
-"""PX Shadow Studio and PX Extrude (independent counterparts of two Plugin Everything tools).
+"""PX Shadow Studio 3 and PX Extrude (independent counterparts of two Plugin Everything tools).
 
-PX Shadow Studio
+PX Shadow Studio 3
   Five shadow models from the layer's alpha, all with a directional light (angle, elevation) or a point light
   (position, height): Drop (offset, spread, size), Long (the silhouette swept away from the light, contact-hardening
   softness that grows with distance), Cast (the layer stands on a ground line and its shadow falls on the floor:
@@ -326,7 +326,7 @@ def shadow_studio():
                                                   "shadowOpacity": 80}},
         {"name": "Inner Shadow", "set": {"mode": 4, "shadowDistance": 10, "softness": 10, "shadowOpacity": 75}},
     ]
-    return fx("shadow-studio", "PX Shadow Studio", "Shadow Studio 3", "Perspective",
+    return fx("shadow-studio", "PX Shadow Studio 3", "Shadow Studio 3", "Perspective",
               "Shadows from the layer's alpha with a directional or point light: drop (distance, size, spread), long"
               " (swept away from the light, softness growing with distance), cast on a floor (automatic ground line,"
               " length, lean, perspective taper, height-dependent softness and fade, contact shadow), raytraced"

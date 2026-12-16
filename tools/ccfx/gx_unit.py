@@ -766,7 +766,7 @@ def lens_transition():
     presets = [{"id": "bulge", "name": "Lens Bulge", "set": {}},
                {"id": "pinch", "name": "Pinch Through", "set": {"distortAmt": -80, "zoomPunch": -20}},
                {"id": "chroma", "name": "Chromatic Punch", "set": {"caAmt": 200, "distortAmt": 100}}]
-    return tfx("lens-transition", "GX Lens Transition", "Red Giant Universe Lens Distort Transition",
+    return tfx("lens-transition", "GX Lens Distort Transition", "Red Giant Universe Lens Distort Transition",
                "Lens transition: a barrel (or pinch) distortion and zoom punch peak at the cut with nine-wavelength "
                "chromatic aberration and mirrored edges.", p, passes, presets)
 

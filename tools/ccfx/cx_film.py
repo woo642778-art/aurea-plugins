@@ -611,7 +611,7 @@ def two_strip():
     presets = [{"id": "process-1930", "name": "Early Process", "set": {"grainOn": True, "saturation": -10}},
                {"id": "additive", "name": "Additive Projection", "set": {"method": 0}},
                {"id": "punchy", "name": "Punchy", "set": {"redInt": 120, "bgInt": 115, "saturation": 20}}]
-    return fx("two-strip-color", "CX Two Strip Color", "BCC Two Strip", "Film Style",
+    return fx("two-strip-color", "CX Two Strip", "BCC Two Strip", "Film Style",
               "Two-colour process: red and blue-green camera records through adjustable filters, printed additively "
               "(two dye colours of light) or subtractively (dye densities over a bulb colour), with per-record gamma "
               "and intensity, record views, grain, saturation, brightness and exposure.",
@@ -659,7 +659,7 @@ def three_strip():
                {"id": "soft-print", "name": "Soft Print", "set": {"redSmooth": 20, "greenSmooth": 10, "blueSmooth": 30,
                                                                   "ccCon": -10}}]
     body = THREE_STRIP.replace("CCX", cc_expr("q_t"))
-    return fx("three-strip-color", "CX Three Strip Color", "BCC Three Strip", "Film Style",
+    return fx("three-strip-color", "CX Three Strip", "BCC Three Strip", "Film Style",
               "Three-strip dye transfer modelled in density: red, green and blue separation records with per-strip "
               "intensity and smoothing (gaussian pyramid), printed in cyan, magenta and yellow dyes with unwanted "
               "absorptions, strip views, opacity and the colour correction group.",

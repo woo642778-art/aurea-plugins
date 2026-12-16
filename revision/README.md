@@ -1,6 +1,6 @@
 # RX 이펙트 플러그인 for AUREA (14종, RE:Vision Effects 대응)
 
-RE:Vision Effects 번들의 대표 도구 14종을 AUREA 플러그인(GLSL 셰이더)으로 독자 구현한 패키지입니다. RE:Vision Effects의 코드, 프리셋, UI, 문서 문장은 사용하지 않았고, 이름에도 상표를 쓰지 않았습니다(`RX` 접두어). 대응 원본은 표의 "대응 원본" 열에만 적었습니다. RE:Vision Effects와 무관합니다.
+RE:Vision Effects 번들의 대표 도구 14종을 AUREA 플러그인(GLSL 셰이더)으로 독자 구현한 패키지입니다. RE:Vision Effects의 코드, 프리셋, UI, 문서 문장은 사용하지 않았고, 이펙트 이름은 대응 관계를 바로 알 수 있도록 `RX` 접두어 뒤에 원본 제품/이펙트 이름을 그대로 붙였습니다(각 이름의 상표권은 해당 권리자에게 있습니다). RE:Vision Effects와 무관합니다.
 
 ![preview](preview.jpg)
 
@@ -18,8 +18,8 @@ RE:Vision Effects 번들의 대표 도구 14종을 AUREA 플러그인(GLSL 셰�
 
 | 카테고리 | 이펙트 | 대응 원본 | 파일 | 패스 | 파라미터 | 텍스처 | 크기 |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| Time | RX Motion Blur | ReelSmart Motion Blur | `motion-blur.aureaplugin` | 9 | 14 | 0 | 120 KB |
-| Time | RX Retime | Twixtor | `retime.aureaplugin` | 9 | 13 | 0 | 119 KB |
+| Time | RX ReelSmart Motion Blur | ReelSmart Motion Blur | `motion-blur.aureaplugin` | 9 | 14 | 0 | 120 KB |
+| Time | RX Twixtor | Twixtor | `retime.aureaplugin` | 9 | 13 | 0 | 119 KB |
 | Noise & Grain | RX DE:Noise | RE:Vision DE:Noise | `de-noise.aureaplugin` | 3 | 11 | 0 | 41 KB |
 | Time | RX DE:Flicker | RE:Vision DE:Flicker | `de-flicker.aureaplugin` | 7 | 7 | 0 | 92 KB |
 | Time | RX FieldsKit | RE:Vision FieldsKit | `fieldskit.aureaplugin` | 1 | 6 | 0 | 14 KB |
@@ -38,8 +38,8 @@ RE:Vision Effects 번들의 대표 도구 14종을 AUREA 플러그인(GLSL 셰�
 모듈은 `tools/ccfx/rx_motion.py`(움직임/시간 5종), `rx_tools.py`(도구 9종)입니다.
 
 - 광학 흐름: 1/4 해상도 휘도 쌍, 1/8 해상도 9x9 거친 탐색, 1/4와 1/2 해상도 5x5 세분, 엣지 인식 평활의 피라미드 블록 매칭. Max Displacement, Vector Detail, Smoothing, Edge Aware, Motion Bias, Image Prep 컨트롤로 조정합니다.
-- RX Motion Blur(RSMB 대응): 현재 프레임과 이전 프레임 출력(히스토리) 사이의 흐름을 따라 최대 48샘플을 모읍니다. 외부 벡터 레이어 입력, 전경 매트, 벡터 보기를 지원합니다.
-- RX Retime(Twixtor 대응): `Next Frame` layerImage에 다음 프레임 클립을 연결하고 `Frame Position`(0~1)을 움직여 두 프레임 사이를 보간합니다. 보간 4종(Nearest, Blend, Motion Weighted Blend, Motion Warp with Occlusion), 가림 처리, 모션 블러를 지원합니다.
+- RX ReelSmart Motion Blur(RSMB 대응): 현재 프레임과 이전 프레임 출력(히스토리) 사이의 흐름을 따라 최대 48샘플을 모읍니다. 외부 벡터 레이어 입력, 전경 매트, 벡터 보기를 지원합니다.
+- RX Twixtor(Twixtor 대응): `Next Frame` layerImage에 다음 프레임 클립을 연결하고 `Frame Position`(0~1)을 움직여 두 프레임 사이를 보간합니다. 보간 4종(Nearest, Blend, Motion Weighted Blend, Motion Warp with Occlusion), 가림 처리, 모션 블러를 지원합니다.
 - DE:Noise는 양방향 필터 2단과 히스토리 시간 평균, DE:Flicker는 1/8 해상도 통계와 지역 가우시안 비교입니다.
 - RE:Fill은 9단계 풀-푸시 피라미드, Video Gogh는 구조 텐서 흐름을 따라 노이즈를 적분하는 붓 터치입니다.
 

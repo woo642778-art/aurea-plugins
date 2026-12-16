@@ -1,7 +1,7 @@
 """VX 3D objects and materials (independent counterparts of Video Copilot Element 3D and the Pro Shaders material
 packs; own geometry, renderer, material recipes and presets, no vendor models, shaders or textures).
 
-VX 3D Objects (shader3d)
+VX Element 3D (shader3d)
   A sphere-traced renderer that lives in the AUREA scene: rays come from the scene camera (aurea_ray), so the
   objects move with the comp camera like real 3D layers. Geometry: an extrusion of any layer's alpha (text, logos)
   with six bevel profiles, built from a two-sided jump-flooding distance field with sub-texel continuity, or one of
@@ -18,7 +18,7 @@ VX 3D Objects (shader3d)
   depth, normals, ambient occlusion).
   Limit: AUREA plugins cannot load model files (OBJ/C4D), so models are layer extrusions and analytic solids.
 
-VX Material Surface
+VX Pro Shaders
   The same material library and lighting applied to a 2D layer as a bevelled relief: the layer's alpha becomes a
   height field (inner / outer bevel, emboss, pillow emboss; six profiles; face bulge), normals come from the
   continuous distance field, and the surface is shaded with key / fill / environment light, plus drop shadow and
@@ -898,7 +898,7 @@ vec4 aurea_main(vec2 uv) {
         {"id": "lava", "name": "Lava Rock", "set": {"objType": 1, "primSize": 460, "noiseAmp": 30, "noiseFreq": 6, "matFace": 28,
                                                      "envType": 3, "glowAmt": 70, "glowThresh": 1.5, "spinY": 10}},
     ]
-    return fx("objects-3d", "VX 3D Objects", "Element 3D", "3D",
+    return fx("objects-3d", "VX Element 3D", "Element 3D", "3D",
               "Sphere-traced 3D objects in the comp camera: layer / text extrusion with six bevel profiles or 13 solids, "
               "deformers, a 256-instance replicator with animate-in, the 30-material VX library, image-based and key "
               "lighting with soft shadows, occlusion, reflections, refraction, floor catcher and render passes.",
@@ -1064,7 +1064,7 @@ def material_surface():
         {"id": "plate", "name": "Diamond Plate", "set": {"matId": 25, "patScale": 30, "bevelWidth": 8, "bevelProfile": 0}},
         {"id": "toon", "name": "Toon", "set": {"matId": 26, "color1": "#FFB020", "bevelWidth": 14, "envType": 0, "shadowOpacity": 60}},
     ]
-    return fx("material-surface", "VX Material Surface", "Pro Shaders (material library, 2.5D)", "3D",
+    return fx("material-surface", "VX Pro Shaders", "Pro Shaders (material library, 2.5D)", "3D",
               "The VX material library on a layer as a bevelled relief: inner / outer bevel, emboss and pillow with six "
               "profiles, key / fill / image-based light, valley occlusion, self shadow and drop shadow.",
               p, passes, presets=presets)

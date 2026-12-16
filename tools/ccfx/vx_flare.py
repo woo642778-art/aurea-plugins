@@ -1,7 +1,7 @@
 """VX lens flares (independent counterparts of the Video Copilot Optical Flares plug-in; own element designs,
 maths and presets, no vendor lens files or textures).
 
-VX Lens Flares (shader3d)
+VX Optical Flares (shader3d)
   A point-source flare built from 13 element families laid on the optical axis (light -> optical centre -> beyond):
   glow, hot core, anamorphic streaks, star rays with random lengths, spike ball (angular noise), chromatic halo ring,
   polygonal iris ghosts (aperture blades, roundness, caustic rim, fill, chromatic split, random hue), multi-iris
@@ -9,7 +9,7 @@ VX Lens Flares (shader3d)
   null through the scene camera. Obscuration by another layer (area-sampled around the light), edge fade, flicker,
   procedural lens dirt revealed by the flare, tint and three render modes.
 
-VX Lens Flare Auto
+VX Optical Flares Auto
   An image-driven flare: bright parts of the frame (soft-knee threshold) are mirrored through the optical centre
   into a chain of ghosts with radial chromatic distortion and a halo ring, blurred, modulated by an angular
   starburst and lens dirt, plus an anamorphic streak of the highlights.
@@ -363,7 +363,7 @@ def lens_flares():
                                                           "ghostColor": "#2BFF8C", "sparkOn": True,
                                                           "glintOn": True}},
     ]
-    return fx("lens-flares", "VX Lens Flares", "Optical Flares", "Light",
+    return fx("lens-flares", "VX Optical Flares", "Optical Flares", "Light",
               "Point-source lens flare from 13 element families on the optical axis: glow, hot core, anamorphic "
               "streaks, star rays with random lengths, spike ball, chromatic halo, polygonal iris ghosts (blades, "
               "roundness, caustic rim, fill, chromatic split, random hue), multi-iris cluster, hoop arc, caustic orb, "
@@ -476,7 +476,7 @@ def lens_flare_auto():
         {"id": "night", "name": "Night City Lights", "set": {"threshold": 55, "ghostCount": 7, "ghostColorize": 85,
                                                             "streakBright": 90}},
     ]
-    return fx("lens-flare-auto", "VX Lens Flare Auto", "Optical Flares (luminance source)", "Light",
+    return fx("lens-flare-auto", "VX Optical Flares Auto", "Optical Flares (luminance source)", "Light",
               "Image-driven lens flare: the highlights (soft-knee threshold) are mirrored through the optical centre "
               "into up to 8 ghosts with radial chromatic distortion and colorize, a halo ring, blur, an angular "
               "starburst, procedural lens dirt and an anamorphic streak with length, angle and colour.",

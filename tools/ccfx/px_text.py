@@ -592,7 +592,7 @@ def textbox():
         {"name": "Dashed Ticket", "set": {"boxMode": 0, "shape": 1, "fillOn": False, "borderOn": True,
                                           "borderDashOn": True, "borderWidth": 3, "dashLength": 12, "dashGap": 8}},
     ]
-    return fx("text-box", "PX TextBox", "TextBox 2", "Text",
+    return fx("text-box", "PX TextBox 2", "TextBox 2", "Text",
               "Automatic boxes behind text: the text is segmented into lines and words from its alpha (no text"
               " engine access needed), then each line, word or the whole block gets a box: rectangle, rounded with"
               " per-corner radii, pill, ellipse, underline, corner brackets or rough marker; per-side padding,"

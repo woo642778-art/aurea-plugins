@@ -1,6 +1,6 @@
 # CX 이펙트 플러그인 for AUREA (53종, Continuum 대응, v3)
 
-Boris FX Continuum의 주요 필터 53종을 AUREA 플러그인(GLSL 셰이더)으로 독자 구현한 패키지입니다. Boris FX의 코드, 프리셋, 이미지 자산, UI, 문서 문장은 사용하지 않았고, 이름에도 상표를 쓰지 않았습니다(`CX` 접두어). 대응 원본은 표의 "대응 원본" 열에 적었습니다. Boris FX와 무관합니다.
+Boris FX Continuum의 주요 필터 53종을 AUREA 플러그인(GLSL 셰이더)으로 독자 구현한 패키지입니다. Boris FX의 코드, 프리셋, 이미지 자산, UI, 문서 문장은 사용하지 않았고, 이펙트 이름은 `CX` 접두어 뒤에 원본 필터/노드 이름을 그대로 붙였습니다(각 이름의 상표권은 해당 권리자에게 있습니다). 정확한 원본 이름은 표의 "대응 원본" 열에 적었습니다. Boris FX와 무관합니다.
 
 v3는 원본 문서의 컨트롤 이름, 순서, 메뉴 항목을 인터페이스 사실로만 참고해 파라미터 구성을 원본에 맞추고(53종 합계 1713개), 렌더 코어를 다시 만든 버전입니다.
 
@@ -24,7 +24,7 @@ v3는 원본 문서의 컨트롤 이름, 순서, 메뉴 항목을 인터페이�
 | 카테고리 | 이펙트 | 대응 원본 | 파일 | 패스 | 파라미터 | 텍스처 | 크기 |
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | Lights | CX Glow | BCC+ Glow | `glow.aureaplugin` | 18 | 25 | 0 | 205 KB |
-| Lights | CX Glow Alpha Edge | BCC Glow Alpha Edges | `glow-alpha-edge.aureaplugin` | 17 | 6 | 0 | 194 KB |
+| Lights | CX Glow Alpha Edges | BCC Glow Alpha Edges | `glow-alpha-edge.aureaplugin` | 17 | 6 | 0 | 194 KB |
 | Lights | CX Glint | BCC Glint | `glint.aureaplugin` | 30 | 18 | 0 | 348 KB |
 | Lights | CX Glare | BCC Glare | `glare.aureaplugin` | 30 | 24 | 0 | 349 KB |
 | Lights | CX Light Leaks | BCC Light Leaks | `light-leaks.aureaplugin` | 18 | 115 | 0 | 209 KB |
@@ -41,8 +41,8 @@ v3는 원본 문서의 컨트롤 이름, 순서, 메뉴 항목을 인터페이�
 | Film Style | CX Film Grain | BCC Film Grain | `film-grain.aureaplugin` | 1 | 14 | 1 | 3.4 MB |
 | Film Style | CX Film Process | BCC Film Process | `film-process.aureaplugin` | 15 | 28 | 1 | 236 KB |
 | Film Style | CX Bleach Bypass | BCC Bleach Bypass | `bleach-bypass.aureaplugin` | 1 | 5 | 1 | 78 KB |
-| Film Style | CX Two Strip Color | BCC Two Strip | `two-strip-color.aureaplugin` | 1 | 20 | 1 | 3.4 MB |
-| Film Style | CX Three Strip Color | BCC Three Strip | `three-strip-color.aureaplugin` | 11 | 19 | 0 | 126 KB |
+| Film Style | CX Two Strip | BCC Two Strip | `two-strip-color.aureaplugin` | 1 | 20 | 1 | 3.4 MB |
+| Film Style | CX Three Strip | BCC Three Strip | `three-strip-color.aureaplugin` | 11 | 19 | 0 | 126 KB |
 | Film Style | CX Damaged TV | BCC Damaged TV | `damaged-tv.aureaplugin` | 1 | 33 | 1 | 79 KB |
 | Film Style | CX Vignette | BCC Vignette | `vignette.aureaplugin` | 13 | 14 | 1 | 213 KB |
 | Film Style | CX Grunge | BCC Grunge | `grunge.aureaplugin` | 11 | 97 | 3 | 14.3 MB |

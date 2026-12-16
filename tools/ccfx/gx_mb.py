@@ -1,10 +1,10 @@
 """GX colour finishing (independent counterparts of the Magic Bullet tools).
 
-  GX Color Pro     primary + secondary grading: exposure, white balance, zone tone recovery, log contrast, three
+  GX Colorista     primary + secondary grading: exposure, white balance, zone tone recovery, log contrast, three
                    wheel models (lift/gamma/gain, offset/power/slope, log zones) plus a global offset wheel,
                    zone saturation and vibrance, luma/RGB curves, 8-vector HSL, HSL key with its own correction,
                    power window with inside/outside grading, split view, matte and clipping views.
-  GX Looks Lab     a fixed five-stage look chain (subject, matte filters, lens, camera, post): diffusion from a
+  GX Looks     a fixed five-stage look chain (subject, matte filters, lens, camera, post): diffusion from a
                    9-level glow pyramid, gradient and colour filters, fog, vignette, lens distortion, chromatic
                    aberration, edge softness, negative stock, process looks, grain, post wheels, curve, tint
                    split, sharpening, levels, letterbox; 40 looks as presets.
@@ -12,11 +12,11 @@
                    fade and cool.
   GX Cosmo         skin retouching: edge-aware two-band smoothing restricted by a soft skin key, detail recovery,
                    skin colour correction, overlay view.
-  GX Film Stock    negative + print emulation (per-channel characteristic curves, dye crosstalk, toe and
+  GX Film    negative + print emulation (per-channel characteristic curves, dye crosstalk, toe and
                    shoulder), halation, grain, exposure / warmth / tint and lens vignette.
-  GX Grain Lab     film or sensor grain with a response curve per tonal zone, size, softness, chroma, channel
+  GX Renoiser     film or sensor grain with a response curve per tonal zone, size, softness, chroma, channel
                    bias, clumping, temporal rate and seed.
-  GX Denoise       non-local means on luma, separate chroma reduction, recursive temporal reduction from the
+  GX Denoiser       non-local means on luma, separate chroma reduction, recursive temporal reduction from the
                    frame history with motion rejection, detail recovery and sharpening.
 """
 from lib import F, I, A, PT, C, B, E, LI, CV, vis, visall
@@ -183,7 +183,7 @@ def color_pro():
                                                                     "outExposure": -1.2, "maskW": 1.1, "maskH": 0.7,
                                                                     "maskFeather": 0.5}},
     ]
-    return fx("color-pro", "GX Color Pro", "Magic Bullet Colorista", CAT,
+    return fx("color-pro", "GX Colorista", "Magic Bullet Colorista", CAT,
               "Primary and secondary colour grading in a scene-linear / log pipeline: exposure, white balance, zone tone "
               "recovery, pivoted contrast, three wheel models with a global offset, zone saturation, vibrance, curves, "
               "8-vector HSL, an HSL key with its own correction, a power window with outside correction and "
@@ -538,7 +538,7 @@ vec4 aurea_main(vec2 uv) {
         L("dream-sequence", "Dream Sequence", diffOn=True, diffType=2, diffAmount=75, diffSize=4, edgeSoft=0.7,
           vigAmount=0.4, postSat=70),
     ]
-    return fx("looks-lab", "GX Looks Lab", "Magic Bullet Looks", CAT,
+    return fx("looks-lab", "GX Looks", "Magic Bullet Looks", CAT,
               "A five-stage look chain modelled on how a picture is made: subject grade, filters in front of the lens "
               "(diffusion, colour, gradient, fog), lens (vignette, distortion, chromatic aberration, edge softness), "
               "camera (negative stock, process, sharpening, grain) and post (wheels, curve, tint split, levels, "
@@ -795,7 +795,7 @@ def film_stock():
                {"id": "pastel", "name": "Instant Pastel", "set": {"negStock": 13, "vignette": 0.3}},
                {"id": "pushed", "name": "Pushed Two Stops", "set": {"negStock": 4, "exposure": 0.6, "printStock": 1,
                                                                      "grainAmt": 65}}]
-    return fx("film-stock", "GX Film Stock", "Magic Bullet Film", CAT,
+    return fx("film-stock", "GX Film", "Magic Bullet Film", CAT,
               "Negative and print emulation: per-channel characteristic curves with toe and shoulder, dye crosstalk "
               "and base tint for 16 negative styles, 4 print styles, red-layer halation from a glow pyramid, grain "
               "from real plates, exposure, warmth, tint and a lens vignette.",
@@ -880,7 +880,7 @@ def grain_lab():
                                                                        "chroma": 80, "shadowsAmt": 160}},
                {"id": "bw-grain", "name": "B&W Grain", "set": {"chroma": 0, "amount": 50, "size": 1.3}},
                {"id": "hybrid", "name": "Hybrid Organic", "set": {"grainType": 2, "amount": 40}}]
-    return fx("grain-lab", "GX Grain Lab", "Magic Bullet Renoiser", CAT,
+    return fx("grain-lab", "GX Renoiser", "Magic Bullet Renoiser", CAT,
               "Film or sensor grain: real grain plates per channel with size, softness, aspect, clumping and colour, "
               "or structure-free sensor noise; separate response for shadows, midtones and highlights, channel "
               "amounts, temporal rate and seed.",
@@ -974,7 +974,7 @@ def denoise():
                                                                   "temporal": 70, "quality": 2}},
                {"id": "chroma-only", "name": "Chroma Only", "set": {"lumaAmt": 0, "chromaAmt": 100}},
                {"id": "static-shot", "name": "Locked-Off Shot", "set": {"temporal": 90, "motionThr": 0.6}}]
-    return fx("denoise", "GX Denoise", "Magic Bullet Denoiser", CAT,
+    return fx("denoise", "GX Denoiser", "Magic Bullet Denoiser", CAT,
               "Noise reduction: non-local means on luma with a quality-dependent search window, separate chroma "
               "reduction, recursive temporal reduction from the frame history with motion rejection, detail "
               "recovery and edge-safe sharpening.",

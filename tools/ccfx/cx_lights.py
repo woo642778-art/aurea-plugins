@@ -165,7 +165,7 @@ vec4 aurea_main(vec2 uv) {
                {"id": "neon-rim", "name": "Neon Rim", "set": {"width": 8, "softness": 30, "applyMode": 2,
                                                               "glowColor": "#38E1FF"}},
                {"id": "glow-only", "name": "Glow Only", "set": {"width": 20, "applyMode": 0}}]
-    return fx("glow-alpha-edge", "CX Glow Alpha Edge", "BCC Glow Alpha Edges", "Lights",
+    return fx("glow-alpha-edge", "CX Glow Alpha Edges", "BCC Glow Alpha Edges", "Lights",
               "Glow along the edges of the layer's alpha: optional corner smoothing of the matte, an exact-width "
               "gaussian edge field with softness, applied under or over the layer or alone.",
               params, passes=g.final(final, ["gm"] + ins), margin=256, presets=presets)

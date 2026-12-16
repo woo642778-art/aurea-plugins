@@ -792,7 +792,7 @@ vec4 aurea_main(vec2 uv) {
 def unmult():
     p = [F("blackPoint", "Black Point", 0, 0, 99), F("whitePoint", "White Point", 100, 1, 100), F("gamma", "Gamma", 1, 0.1, 5),
          F("preserve", "Preserve Color", 0, 0, 100)]
-    return fx("unmult", "GX Unmult", "Knoll Unmult (Red Giant Universe)", "Utility",
+    return fx("unmult", "GX Knoll Unmult", "Knoll Unmult (Red Giant Universe)", "Utility",
               "Turns black into transparency using the brightest channel (light elements on black become screen-free "
               "layers) with black / white points, gamma and colour preservation.", p, G().final(UNMULT))
 

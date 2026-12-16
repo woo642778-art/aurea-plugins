@@ -156,7 +156,7 @@ def qca():
         {"name": "Glitch Skew", "set": {"falloffOn": False, "scaleAmt": 0, "skewAmt": 6, "offX": 10, "iterations": 8,
                                         "dither": 0}},
     ]
-    return fx("chromatic-aberration", "PX Quick Chromatic Aberration", "Quick Chromatic Aberration 3", "Distort",
+    return fx("chromatic-aberration", "PX Quick Chromatic Aberration 3", "Quick Chromatic Aberration 3", "Distort",
               "Spectral chromatic aberration: up to 64 hue-weighted resamples along a path of scale, offset, rotation,"
               " lens distortion and skew, energy-normalised per channel (flat areas keep their colour), 360 degree hue"
               " arc, classic RGB mode, radial fall-off with protected centre, growing blur, dithering, four"

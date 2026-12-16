@@ -1,6 +1,6 @@
 # HX 이펙트 플러그인 for AUREA (18종, Silhouette 노드 대응)
 
-Boris FX Silhouette의 대표 합성/색 보정 노드 18종을 AUREA 플러그인(GLSL 셰이더)으로 독자 구현한 패키지입니다. Boris FX의 코드, 프리셋, UI, 문서 문장은 사용하지 않았고, 이름에도 상표를 쓰지 않았습니다(`HX` 접두어). 대응 원본은 표의 "대응 원본" 열에 노드 기능 이름으로만 적었습니다. Boris FX와 무관합니다.
+Boris FX Silhouette의 대표 합성/색 보정 노드 18종을 AUREA 플러그인(GLSL 셰이더)으로 독자 구현한 패키지입니다. Boris FX의 코드, 프리셋, UI, 문서 문장은 사용하지 않았고, 이펙트 이름은 `HX` 접두어 뒤에 원본 필터/노드 이름을 그대로 붙였습니다(각 이름의 상표권은 해당 권리자에게 있습니다). 정확한 원본 이름은 표의 "대응 원본" 열에 적었습니다. Boris FX와 무관합니다.
 
 ![preview](preview.jpg)
 
@@ -21,7 +21,7 @@ Boris FX Silhouette의 대표 합성/색 보정 노드 18종을 AUREA 플러그�
 | Keying | HX Power Matte | Power Matte | `power-matte.aureaplugin` | 5 | 23 | 0 | 67 KB |
 | Keying | HX Keyer | Keyer | `keyer.aureaplugin` | 1 | 14 | 0 | 15 KB |
 | Keying | HX Despill | Despill | `despill.aureaplugin` | 1 | 8 | 0 | 14 KB |
-| Matte | HX Erode / Dilate | Erode | `erode-dilate.aureaplugin` | 1 | 4 | 0 | 14 KB |
+| Matte | HX Erode | Erode | `erode-dilate.aureaplugin` | 1 | 4 | 0 | 14 KB |
 | Matte | HX Matte Blur | Matte Blur | `matte-blur.aureaplugin` | 3 | 4 | 0 | 40 KB |
 | Matte | HX Matte Edge | Matte Edge | `matte-edge.aureaplugin` | 1 | 6 | 0 | 14 KB |
 | Composite | HX Light Wrap | Light Wrap | `light-wrap.aureaplugin` | 6 | 8 | 0 | 79 KB |

@@ -10,12 +10,12 @@
   GX Optical Glow     threshold extraction, 17-pass multi-scale glow with aspect and long tail, chromatic radius
                       split, tint, screen / add.
   GX Chromatic Displacement   map-driven displacement split into up to 16 spectral samples.
-  GX Light Factory    procedural lens flare: glow, halo, chromatic ring, n-ray streaks, sparkle, anamorphic streak
+  GX Knoll Light Factory    procedural lens flare: glow, halo, chromatic ring, n-ray streaks, sparkle, anamorphic streak
                       and polygonal ghosts along the flare axis; 10 flare types, obscuration by layer alpha.
   GX Shadow           drop shadow or ground-plane cast shadow with blur that grows with distance and fall-off.
   GX Reflection       mirror about any floor line with squash, fade, distance blur, ripples and tint.
-  GX Spot Clone       two clone spots with rotation, scale, feather and colour matching to the destination.
-  GX King Pin         corner pin of a layer (or the layer itself) with a true homography, 4x edge supersampling.
+  GX Spot Clone Tracker       two clone spots with rotation, scale, feather and colour matching to the destination.
+  GX King Pin Tracker         corner pin of a layer (or the layer itself) with a true homography, 4x edge supersampling.
   GX Lens Distortion Matcher  Brown radial distortion / undistortion with anamorphic squeeze and lateral CA.
 """
 from lib import F, I, A, PT, C, B, E, LI, GR, CV, vis, visall
@@ -534,7 +534,7 @@ def light_factory():
          F("flicker", "Flicker", 0, 0, 100), F("flickerSpeed", "Flicker Speed", 6, 0, 60),
          E("compMode", "Composite", ["Screen", "Add", "Flare Only"], 0)]
     presets = [{"id": t.lower().replace(" ", "-"), "name": t, "set": {"flareType": i}} for i, t in enumerate(types)]
-    return fx("light-factory", "GX Light Factory", "Knoll Light Factory (Red Giant)", "Light",
+    return fx("light-factory", "GX Knoll Light Factory", "Knoll Light Factory (Red Giant)", "Light",
               "Procedural lens flare built from glow, halo, chromatic ring, n-ray streaks, sparkle rays, star cross, "
               "anamorphic streak and hexagonal / round chromatic ghosts along the flare axis, with ten flare types, "
               "per-element amounts, flicker and obscuration by layer alpha.", p, G().final(LF), presets=presets)
@@ -702,7 +702,7 @@ def spot_clone():
                      E(f"shape{i}", f"Spot {i} Shape", ["Ellipse", "Rectangle"], 0)], f"spot{i}", True)
     p += [F("colorMatch", "Color Match", 0, 0, 100), F("opacity", "Opacity", 100, 0, 100),
           B("showSpots", "Show Spot Outlines", False)]
-    return fx("spot-clone", "GX Spot Clone", "Red Giant Spot Clone Tracker", "Utility",
+    return fx("spot-clone", "GX Spot Clone Tracker", "Red Giant Spot Clone Tracker", "Utility",
               "Clones image regions from a source point to a destination with radius, feather, rotation, scale and "
               "shape for two spots, colour matching to the destination surroundings and outline display. Points can be "
               "keyframed or driven by a tracker.", p, passes)
@@ -755,7 +755,7 @@ def king_pin():
          PT("br", "Bottom Right", (0.75, 0.8)), PT("bl", "Bottom Left", (0.2, 0.75)),
          F("feather", "Edge Feather", 0.5, 0, 100), F("opacity", "Opacity", 100, 0, 100),
          E("mode", "Composite", ["Over Layer", "Replace Inside", "Insert Only"], 0)]
-    return fx("king-pin", "GX King Pin", "Red Giant King Pin Tracker", "Utility",
+    return fx("king-pin", "GX King Pin Tracker", "Red Giant King Pin Tracker", "Utility",
               "Corner pins another layer (or this layer) onto four points with an exact projective homography, edge "
               "feather and 4x supersampled edges. Points can be keyframed or driven by a tracker.", p, G().final(KP))
 

@@ -496,7 +496,7 @@ def lens_distort():
                                                              "vigSize": 70, "vigSoft": 8}},
                {"id": "defish", "name": "Defish", "set": {"model": 5, "amount": 100, "fov": 120}},
                {"id": "cheap", "name": "Cheap Lens", "set": {"amount": 20, "ca": 60, "vignette": 45}}]
-    return fx("lens-distort", "GX Lens Distort", "Red Giant Universe Fisheye / Lens Distort", "Distort",
+    return fx("lens-distort", "GX Fisheye", "Red Giant Universe Fisheye / Lens Distort", "Distort",
               "Lens distortion: polynomial barrel / pincushion with a secondary term, equidistant, stereographic, "
               "equisolid and orthographic fisheye projections and defish, with auto fit, lens aspect, spectral lateral "
               "chromatic aberration (3 to 24 wavelengths) and an optical vignette.", p, passes, presets=presets)
@@ -577,7 +577,7 @@ def edge_glow():
                {"id": "tron", "name": "Cyan Wireframe", "set": {"colorMode": 3, "color1": "#00E5FF", "bgMode": 1, "threshold": 6}},
                {"id": "rainbow", "name": "Rainbow Edges", "set": {"colorMode": 4, "hueSpeed": 60, "bgDim": 85}},
                {"id": "dir", "name": "Direction Hue", "set": {"colorMode": 1, "bgMode": 1}}]
-    return fx("edge-glow", "GX Edge Glow", "Red Giant Universe Fluo / Edge Glow", "Stylize",
+    return fx("edge-glow", "GX Fluo", "Red Giant Universe Fluo / Edge Glow", "Stylize",
               "Glowing edges: smoothed Sobel edges with threshold and sensitivity (optionally from alpha), coloured by "
               "the source, edge direction hue, a luma gradient, a solid colour or a rainbow with hue cycling, plus a "
               "nine-level glow over a dimmed, black or transparent background.", p, passes, presets=presets)

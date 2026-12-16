@@ -6,7 +6,7 @@
   HX Keyer            luminance, hue / saturation, RGB range, colour difference and HSV range keys with softness,
                       matte gamma, clipping and despill.
   HX Despill          screen colour spill removal (average / maximum / minimum limit, luma restore, replacement).
-  HX Erode / Dilate   matte choke or spread with round / square / diamond shapes up to 64 px, softening.
+  HX Erode   matte choke or spread with round / square / diamond shapes up to 64 px, softening.
   HX Matte Blur       blur of the alpha only, optionally restricted to the edge band.
   HX Matte Edge       extracts inner, outer or centred edge bands of a matte.
   HX Light Wrap       wraps a background layer's light around the foreground edges.
@@ -251,7 +251,7 @@ vec4 aurea_main(vec2 uv) {
 def erode_dilate():
     p = [F("amount", "Erode (+) / Dilate (-)", 2, -64, 64), E("shape", "Shape", ["Round", "Square", "Diamond"], 0),
          F("soften", "Soften", 0, 0, 100), E("outMode", "Output", ["Image", "Matte"], 0)]
-    return fx("erode-dilate", "HX Erode / Dilate", "Erode", "Matte",
+    return fx("erode-dilate", "HX Erode", "Erode", "Matte",
               "Chokes (erodes) or spreads (dilates) the matte by up to 64 px with a round, square or diamond structuring "
               "element (17x17 adaptive taps), softening and colour extension into dilated areas.", p, G().final(ERODE))
 
