@@ -1,0 +1,223 @@
+{
+  "aureaPlugin": 3.1,
+  "id": "community.lxfx.crates-distortion",
+  "version": "1.0.0",
+  "author": "aurea-plugins (independent implementation)",
+  "name": {
+    "en": "LX Crates Distortion",
+    "pt-BR": "LX Crates Distortion"
+  },
+  "description": {
+    "en": "Iterative displacement: follows a displacement field for up to 32 steps so the warp flows; field from a map layer's luma slope or RG vectors, or from 3D noise mixing gradient and curl (swirl), scale, detail, evolution, locked direction, per-channel aberration, an amount mask layer and a field view. Independent counterpart of the ProductionCrate LaForge tool \"Crates Distortion\" for AUREA, written from scratch (own maths, presets and look; no ProductionCrate code, presets or assets). Not affiliated with or endorsed by ProductionCrate.",
+    "pt-BR": "Iterative displacement: follows a displacement field for up to 32 steps so the warp flows; field from a map layer's luma slope or RG vectors, or from 3D noise mixing gradient and curl (swirl), scale, detail, evolution, locked direction, per-channel aberration, an amount mask layer and a field view. Equivalente independente da ferramenta \"Crates Distortion\" do ProductionCrate LaForge para o AUREA, escrito do zero (matematica, presets e visual proprios; nenhum codigo, preset ou recurso do ProductionCrate). Sem vinculo com o ProductionCrate."
+  },
+  "category": "LX Distort",
+  "kind": "shader",
+  "params": [
+    {
+      "id": "amount",
+      "type": "float",
+      "label": "Amount (px)",
+      "default": 60,
+      "min": -2000,
+      "max": 2000
+    },
+    {
+      "id": "iterations",
+      "type": "int",
+      "label": "Iterations",
+      "default": 12,
+      "min": 1,
+      "max": 32
+    },
+    {
+      "id": "mapMode",
+      "type": "enum",
+      "label": "Displacement Source",
+      "options": [
+        "Map Layer Luma Slope",
+        "Map Layer RG Vectors",
+        "Procedural Noise"
+      ],
+      "default": 2
+    },
+    {
+      "id": "mapLayer",
+      "type": "layerImage",
+      "label": "Displacement Map Layer"
+    },
+    {
+      "id": "scale",
+      "type": "float",
+      "label": "Noise Scale (px)",
+      "default": 260,
+      "min": 4,
+      "max": 5000
+    },
+    {
+      "id": "detail",
+      "type": "int",
+      "label": "Noise Detail",
+      "default": 3,
+      "min": 1,
+      "max": 6
+    },
+    {
+      "id": "swirl",
+      "type": "float",
+      "label": "Swirl (%)",
+      "default": 70,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "evolution",
+      "type": "angle",
+      "label": "Evolution",
+      "default": 0,
+      "min": -36000,
+      "max": 36000
+    },
+    {
+      "id": "evoSpeed",
+      "type": "float",
+      "label": "Evolution Speed",
+      "default": 15,
+      "min": -1000,
+      "max": 1000
+    },
+    {
+      "id": "lockDirection",
+      "type": "bool",
+      "label": "Lock Direction",
+      "default": false
+    },
+    {
+      "id": "direction",
+      "type": "angle",
+      "label": "Direction",
+      "default": 0,
+      "min": -360,
+      "max": 360,
+      "visible_if": {
+        "param": "lockDirection",
+        "equals": true
+      }
+    },
+    {
+      "id": "aberration",
+      "type": "float",
+      "label": "Aberration (%)",
+      "default": 15,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "maskLayer",
+      "type": "layerImage",
+      "label": "Amount Mask Layer (alpha)"
+    },
+    {
+      "id": "edges",
+      "type": "enum",
+      "label": "Edges",
+      "options": [
+        "Transparent",
+        "Extend",
+        "Mirror"
+      ],
+      "default": 1
+    },
+    {
+      "id": "mixAmount",
+      "type": "float",
+      "label": "Mix (%)",
+      "default": 100,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "showField",
+      "type": "bool",
+      "label": "Show Field",
+      "default": false
+    }
+  ],
+  "presets": [
+    {
+      "name": "Liquid Flow",
+      "set": {},
+      "id": "liquid-flow"
+    },
+    {
+      "name": "Heat Shimmer",
+      "set": {
+        "amount": 12,
+        "scale": 60,
+        "evoSpeed": 120,
+        "aberration": 0,
+        "iterations": 4
+      },
+      "id": "heat-shimmer"
+    },
+    {
+      "name": "Smoky Swirl",
+      "set": {
+        "amount": 180,
+        "swirl": 100,
+        "iterations": 24,
+        "scale": 400
+      },
+      "id": "smoky-swirl"
+    },
+    {
+      "name": "Glass Ripple",
+      "set": {
+        "amount": 40,
+        "swirl": 0,
+        "scale": 120,
+        "detail": 2
+      },
+      "id": "glass-ripple"
+    },
+    {
+      "name": "Chromatic Warp",
+      "set": {
+        "amount": 90,
+        "aberration": 60
+      },
+      "id": "chromatic-warp"
+    },
+    {
+      "name": "Streak Smear",
+      "set": {
+        "lockDirection": true,
+        "amount": 220,
+        "iterations": 32
+      },
+      "id": "streak-smear"
+    },
+    {
+      "name": "Turbulent Detail",
+      "set": {
+        "detail": 6,
+        "scale": 140,
+        "amount": 50
+      },
+      "id": "turbulent-detail"
+    },
+    {
+      "name": "Inverse Flow",
+      "set": {
+        "amount": -120
+      },
+      "id": "inverse-flow"
+    }
+  ],
+  "passes": [
+    {
+      "shader": "main.frag"
+    }
+  ],
+  "margin": 100
+}

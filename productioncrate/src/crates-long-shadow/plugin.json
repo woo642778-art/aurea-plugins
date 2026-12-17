@@ -1,0 +1,200 @@
+{
+  "aureaPlugin": 3.1,
+  "id": "community.lxfx.crates-long-shadow",
+  "version": "1.0.0",
+  "author": "aurea-plugins (independent implementation)",
+  "name": {
+    "en": "LX Crates Long Shadow",
+    "pt-BR": "LX Crates Long Shadow"
+  },
+  "description": {
+    "en": "Long flat-design shadows for text and shapes: an exact distance to the casting shape along the direction (min-plus cascade, 4096 steps), length up to 8000 px, opacity, fade along the length with a curve, soft end, single or two colour shadow, alpha threshold and shadow only output. Independent counterpart of the ProductionCrate LaForge tool \"Crates Long Shadow\" for AUREA, written from scratch (own maths, presets and look; no ProductionCrate code, presets or assets). Not affiliated with or endorsed by ProductionCrate.",
+    "pt-BR": "Long flat-design shadows for text and shapes: an exact distance to the casting shape along the direction (min-plus cascade, 4096 steps), length up to 8000 px, opacity, fade along the length with a curve, soft end, single or two colour shadow, alpha threshold and shadow only output. Equivalente independente da ferramenta \"Crates Long Shadow\" do ProductionCrate LaForge para o AUREA, escrito do zero (matematica, presets e visual proprios; nenhum codigo, preset ou recurso do ProductionCrate). Sem vinculo com o ProductionCrate."
+  },
+  "category": "LX Perspective",
+  "kind": "shader",
+  "params": [
+    {
+      "id": "castAngle",
+      "type": "angle",
+      "label": "Direction",
+      "default": 45,
+      "min": -360,
+      "max": 360
+    },
+    {
+      "id": "castLength",
+      "type": "float",
+      "label": "Length (px)",
+      "default": 600,
+      "min": 1,
+      "max": 8000
+    },
+    {
+      "id": "shadowColor",
+      "type": "color",
+      "label": "Shadow Colour",
+      "default": "#1C1430"
+    },
+    {
+      "id": "shadowOpacity",
+      "type": "float",
+      "label": "Opacity (%)",
+      "default": 75,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "fade",
+      "type": "float",
+      "label": "Fade Along Length (%)",
+      "default": 100,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "falloffCurve",
+      "type": "float",
+      "label": "Fade Curve",
+      "default": 1.0,
+      "min": 0.05,
+      "max": 6
+    },
+    {
+      "id": "edgeFade",
+      "type": "float",
+      "label": "End Softness (%)",
+      "default": 20,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "gradientShadow",
+      "type": "bool",
+      "label": "Two Colour Shadow",
+      "default": false
+    },
+    {
+      "id": "shadowEnd",
+      "type": "color",
+      "label": "Shadow End Colour",
+      "default": "#5A3FA0",
+      "visible_if": {
+        "param": "gradientShadow",
+        "equals": true
+      }
+    },
+    {
+      "id": "alphaThreshold",
+      "type": "float",
+      "label": "Alpha Threshold (%)",
+      "default": 30,
+      "min": 0,
+      "max": 99
+    },
+    {
+      "id": "composite",
+      "type": "enum",
+      "label": "Composite",
+      "options": [
+        "Behind Layer",
+        "Shadow Only"
+      ],
+      "default": 0
+    }
+  ],
+  "presets": [
+    {
+      "name": "Flat Long Shadow",
+      "set": {},
+      "id": "flat-long-shadow"
+    },
+    {
+      "name": "Hard Shadow (no fade)",
+      "set": {
+        "fade": 0,
+        "shadowOpacity": 45,
+        "edgeFade": 0
+      },
+      "id": "hard-shadow--no-fade"
+    },
+    {
+      "name": "Short Soft Shadow",
+      "set": {
+        "castLength": 140,
+        "falloffCurve": 2.0
+      },
+      "id": "short-soft-shadow"
+    },
+    {
+      "name": "Infinite Shadow",
+      "set": {
+        "castLength": 5000,
+        "fade": 60,
+        "falloffCurve": 0.5
+      },
+      "id": "infinite-shadow"
+    },
+    {
+      "name": "Bottom Left",
+      "set": {
+        "castAngle": 135
+      },
+      "id": "bottom-left"
+    },
+    {
+      "name": "Gradient Shadow",
+      "set": {
+        "gradientShadow": true,
+        "shadowColor": "#0D3B66",
+        "shadowEnd": "#F95738"
+      },
+      "id": "gradient-shadow"
+    },
+    {
+      "name": "Shadow Only",
+      "set": {
+        "composite": 1
+      },
+      "id": "shadow-only"
+    }
+  ],
+  "passes": [
+    {
+      "shader": "pass1.frag",
+      "target": "lsd",
+      "scale": 0.5
+    },
+    {
+      "shader": "pass2.frag",
+      "target": "ls1",
+      "scale": 0.5,
+      "inputs": {
+        "lsd": "lsd"
+      }
+    },
+    {
+      "shader": "pass3.frag",
+      "target": "ls2",
+      "scale": 0.5,
+      "inputs": {
+        "ls1": "ls1"
+      }
+    },
+    {
+      "shader": "pass4.frag",
+      "target": "ls3",
+      "scale": 0.5,
+      "inputs": {
+        "ls2": "ls2"
+      }
+    },
+    {
+      "shader": "pass5.frag",
+      "inputs": {
+        "ls3": "ls3"
+      }
+    }
+  ],
+  "margin": 1200
+}

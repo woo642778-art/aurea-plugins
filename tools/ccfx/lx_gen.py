@@ -211,7 +211,8 @@ vec4 aurea_main(vec2 uv) {
     }
     // own content seen through the glass (body colour), tint and absorption
     vec3 q_own = aurea_unpremultiply(q_src).rgb;
-    q_col = mix(q_col, q_col * tint.rgb, tintAmount * 0.01);
+    // coloured glass: what is seen through it takes the tint's hue and keeps its own brightness
+    q_col = mix(q_col, tint.rgb * (px_l(q_col) * 1.1 + 0.06), tintAmount * 0.01);
     q_col = mix(q_col, q_own, layerColor * 0.01);
     // lighting
     vec3 q_L = normalize(vec3(cos(lightAngle) * cos(lightHeight), sin(lightAngle) * cos(lightHeight), sin(lightHeight)));
@@ -240,8 +241,8 @@ vec4 aurea_main(vec2 uv) {
           {"name": "Frosted Glass", "set": {"frost": 30, "tintAmount": 15, "specular": 40}},
           {"name": "Thick Crystal", "set": {"thickness": 140, "dispersion": 80, "bevel": 50}},
           {"name": "Liquid Gel", "set": {"bevel": 80, "bevelDepth": 220, "gloss": 90, "specular": 160}},
-          {"name": "Blue Tinted", "set": {"tint": "#6FB6FF", "tintAmount": 70}},
-          {"name": "Emerald", "set": {"tint": "#3FE08A", "tintAmount": 75, "dispersion": 40}},
+          {"name": "Blue Tinted", "set": {"tint": "#6FB6FF", "tintAmount": 92}},
+          {"name": "Emerald", "set": {"tint": "#3FE08A", "tintAmount": 92, "dispersion": 40}},
           {"name": "Flat Pane", "set": {"bevel": 6, "thickness": 10, "fresnel": 20}},
           {"name": "Rainbow Prism", "set": {"dispersion": 200, "thickness": 120}}]
     return fx("crates-glass", "LX Crates Glass", "Crates Glass", "Stylize",
@@ -289,6 +290,13 @@ vec2 ds_follow(vec2 q_p, float q_amt, float q_t) {
     }
     return q_p;
 }
+vec4 ds_fetch(vec2 q_p) {
+    int q_e = int(edges + 0.5);
+    vec2 q_L = aurea.layer.xy;
+    if (q_e == 1) q_p = clamp(q_p, vec2(0.5), q_L - 0.5);
+    else if (q_e == 2) { vec2 q_m = mod(q_p, 2.0 * q_L); q_p = mix(q_m, 2.0 * q_L - q_m, step(q_L, q_m)); }
+    return lx_src(q_p);
+}
 vec4 aurea_main(vec2 uv) {
     vec2 q_p = px_px(uv);
     float q_t = evolution / 6.2831853 + aurea.time.x * evoSpeed * 0.01;
@@ -297,11 +305,11 @@ vec4 aurea_main(vec2 uv) {
     float q_amt = amount * q_m;
     vec4 q_c;
     if (aberration > 0.0) {
-        vec4 q_r = lx_src(ds_follow(q_p, q_amt * (1.0 + aberration * 0.01), q_t));
-        vec4 q_g = lx_src(ds_follow(q_p, q_amt, q_t));
-        vec4 q_b = lx_src(ds_follow(q_p, q_amt * (1.0 - aberration * 0.01), q_t));
+        vec4 q_r = ds_fetch(ds_follow(q_p, q_amt * (1.0 + aberration * 0.01), q_t));
+        vec4 q_g = ds_fetch(ds_follow(q_p, q_amt, q_t));
+        vec4 q_b = ds_fetch(ds_follow(q_p, q_amt * (1.0 - aberration * 0.01), q_t));
         q_c = vec4(q_r.r, q_g.g, q_b.b, max(q_g.a, max(q_r.a, q_b.a)));
-    } else q_c = lx_src(ds_follow(q_p, q_amt, q_t));
+    } else q_c = ds_fetch(ds_follow(q_p, q_amt, q_t));
     if (showField > 0.5) { vec2 q_f = ds_field(q_p, q_t); return vec4(q_f * 0.5 + 0.5, 0.5, 1.0); }
     return mix(texture(aurea_source, uv), q_c, mixAmount * 0.01);
 }""")
@@ -313,6 +321,7 @@ vec4 aurea_main(vec2 uv) {
          F("evoSpeed", "Evolution Speed", 15, -1000, 1000),
          B("lockDirection", "Lock Direction", False), vis(A("direction", "Direction", 0), "lockDirection", True),
          F("aberration", "Aberration (%)", 15, 0, 100), LI("maskLayer", "Amount Mask Layer (alpha)"),
+         E("edges", "Edges", ["Transparent", "Extend", "Mirror"], 1),
          F("mixAmount", "Mix (%)", 100, 0, 100), B("showField", "Show Field", False)]
     pr = [{"name": "Liquid Flow", "set": {}},
           {"name": "Heat Shimmer", "set": {"amount": 12, "scale": 60, "evoSpeed": 120, "aberration": 0,

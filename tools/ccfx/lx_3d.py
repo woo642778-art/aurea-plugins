@@ -238,8 +238,8 @@ vec4 aurea_main(vec2 uv) {
           {"name": "Red Storm", "set": {"lowColor": "#FF2E4D", "midColor": "#FF6A3D", "topColor": "#B01CFF",
                                         "intensity": 160}},
           {"name": "Fast Dancing", "set": {"speed": 400, "raySpeed": 4, "folds": 2.5}},
-          {"name": "Faint Distant", "set": {"intensity": 45, "distanceAway": 14, "haze": 2}},
-          {"name": "Over Footage", "set": {"composite": 0, "skyKeyOn": 1}},
+          {"name": "Faint Distant", "set": {"intensity": 80, "distanceAway": 12, "haze": 1}},
+          {"name": "Over Footage", "set": {"composite": 0, "camPitch": -6, "intensity": 220}},
           {"name": "Pastel Dream", "set": {"lowColor": "#7CFFCB", "midColor": "#8FD3FF", "topColor": "#E29BFF",
                                            "fringe": 0}}]
     return fx("crates-aurora", "LX Crates Aurora", "Crates Aurora", "Generate",
@@ -426,8 +426,8 @@ vec4 aurea_main(vec2 uv) {
     p += cam_params(3.2, 18, 45, yaw=25, size=300, dist_hi=100)
     p += QUAL
     pr = [{"name": "Menger Sponge", "set": {}},
-          {"name": "Inside The Sponge", "set": {"camDist": 0.55, "fog": 4, "iterations": 6, "camFov": 75}},
-          {"name": "Mandelbox Temple", "set": {"fractalType": 1, "camDist": 9, "objScale": 0.35, "iterations": 10,
+          {"name": "Close Up Sponge", "set": {"camDist": 2.3, "fog": 2, "iterations": 6, "camFov": 55, "camPitch": 30}},
+          {"name": "Mandelbox Temple", "set": {"fractalType": 1, "camDist": 3.2, "objScale": 0.45, "iterations": 10, "camFov": 60,
                                                "colorA": "#2A1B3D", "colorB": "#D4A373"}},
           {"name": "Twisted Cubes", "set": {"fractalType": 2, "foldRotA": 25, "foldRotB": 10, "iterations": 8}},
           {"name": "Neon Wireframe Glow", "set": {"fractalGlow": 500, "background": 0, "lightIntensity": 30,
@@ -736,7 +736,7 @@ vec4 aurea_main(vec2 uv) {
           {"name": "Terrain From Luma", "set": {"heightAmount": 60, "smoothing": 8, "camPitch": 30, "camYaw": 25}},
           {"name": "Top Down Relief", "set": {"camPitch": 80, "heightAmount": 40}},
           {"name": "Hologram Grid", "set": {"gridAmount": 80, "background": 1, "lighting": 40}},
-          {"name": "Deep Extrude", "set": {"heightAmount": 120, "smoothing": 1, "sideShade": 30}},
+          {"name": "Deep Extrude", "set": {"heightAmount": 65, "smoothing": 2, "sideShade": 30}},
           {"name": "Inverted Dents", "set": {"invertHeight": True, "heightAmount": 50}},
           {"name": "Slow Orbit", "set": {"camOrbit": 12}},
           {"name": "Low Angle Drama", "set": {"camPitch": 12, "camDist": 1.4, "lightHeight": 12, "shadowSoft": 0.4}}]

@@ -1,0 +1,524 @@
+{
+  "aureaPlugin": 3.1,
+  "id": "community.lxfx.crates-black-hole",
+  "version": "1.0.0",
+  "author": "aurea-plugins (independent implementation)",
+  "name": {
+    "en": "LX Crates Black Hole",
+    "pt-BR": "LX Crates Black Hole"
+  },
+  "description": {
+    "en": "Black hole renderer: every ray is integrated through a Schwarzschild-like 1/r^4 photon acceleration, giving the shadow, photon ring and Einstein ring; a volumetric flared accretion disc (inner and outer radius, thickness, density, opacity, turbulence, Keplerian shear, tilt) with Doppler beaming, gravitational redshift and a temperature ramp; the layer itself or a procedural star field and nebula is lensed; glow, own or composition camera, render resolution and quality. Independent counterpart of the ProductionCrate LaForge tool \"Crates Black Hole\" for AUREA, written from scratch (own maths, presets and look; no ProductionCrate code, presets or assets). Not affiliated with or endorsed by ProductionCrate.",
+    "pt-BR": "Black hole renderer: every ray is integrated through a Schwarzschild-like 1/r^4 photon acceleration, giving the shadow, photon ring and Einstein ring; a volumetric flared accretion disc (inner and outer radius, thickness, density, opacity, turbulence, Keplerian shear, tilt) with Doppler beaming, gravitational redshift and a temperature ramp; the layer itself or a procedural star field and nebula is lensed; glow, own or composition camera, render resolution and quality. Equivalente independente da ferramenta \"Crates Black Hole\" do ProductionCrate LaForge para o AUREA, escrito do zero (matematica, presets e visual proprios; nenhum codigo, preset ou recurso do ProductionCrate). Sem vinculo com o ProductionCrate."
+  },
+  "category": "LX Generate",
+  "kind": "shader3d",
+  "params": [
+    {
+      "id": "holeSize",
+      "type": "float",
+      "label": "Size (event horizon radius)",
+      "default": 1.0,
+      "min": 0.01,
+      "max": 50
+    },
+    {
+      "id": "holePos",
+      "type": "point",
+      "label": "Position",
+      "default": [
+        0.5,
+        0.5
+      ]
+    },
+    {
+      "id": "lensing",
+      "type": "float",
+      "label": "Lensing (%)",
+      "default": 100,
+      "min": 0,
+      "max": 400
+    },
+    {
+      "id": "showDisc",
+      "type": "bool",
+      "label": "Accretion Disc",
+      "default": true
+    },
+    {
+      "id": "discInner",
+      "type": "float",
+      "label": "Disc Inner Radius",
+      "default": 3.0,
+      "min": 1.05,
+      "max": 50
+    },
+    {
+      "id": "discOuter",
+      "type": "float",
+      "label": "Disc Outer Radius",
+      "default": 9,
+      "min": 1.5,
+      "max": 200
+    },
+    {
+      "id": "discThickness",
+      "type": "float",
+      "label": "Disc Thickness (%)",
+      "default": 1.6,
+      "min": 0.2,
+      "max": 60
+    },
+    {
+      "id": "density",
+      "type": "float",
+      "label": "Disc Density (%)",
+      "default": 100,
+      "min": 0,
+      "max": 1000
+    },
+    {
+      "id": "discOpacity",
+      "type": "float",
+      "label": "Disc Opacity (%)",
+      "default": 60,
+      "min": 0,
+      "max": 400
+    },
+    {
+      "id": "brightness",
+      "type": "float",
+      "label": "Disc Brightness (%)",
+      "default": 55,
+      "min": 0,
+      "max": 5000
+    },
+    {
+      "id": "discTilt",
+      "type": "angle",
+      "label": "Disc Tilt",
+      "default": 0,
+      "min": -180,
+      "max": 180
+    },
+    {
+      "id": "discRoll",
+      "type": "angle",
+      "label": "Disc Roll",
+      "default": -8,
+      "min": -180,
+      "max": 180
+    },
+    {
+      "id": "turbulence",
+      "type": "float",
+      "label": "Turbulence (%)",
+      "default": 80,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "radialDetail",
+      "type": "float",
+      "label": "Ring Detail",
+      "default": 7.0,
+      "min": 0.1,
+      "max": 40
+    },
+    {
+      "id": "swirlDetail",
+      "type": "float",
+      "label": "Swirl Detail",
+      "default": 2.5,
+      "min": 0.1,
+      "max": 40
+    },
+    {
+      "id": "rotSpeed",
+      "type": "float",
+      "label": "Rotation Speed (%)",
+      "default": 100,
+      "min": -2000,
+      "max": 2000
+    },
+    {
+      "id": "spinDir",
+      "type": "bool",
+      "label": "Reverse Spin",
+      "default": false
+    },
+    {
+      "id": "evolution",
+      "type": "angle",
+      "label": "Evolution",
+      "default": 0,
+      "min": -36000,
+      "max": 36000
+    },
+    {
+      "id": "seed",
+      "type": "float",
+      "label": "Random Seed",
+      "default": 0,
+      "min": 0,
+      "max": 1000
+    },
+    {
+      "id": "doppler",
+      "type": "float",
+      "label": "Doppler Beaming (%)",
+      "default": 70,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "redshift",
+      "type": "float",
+      "label": "Gravitational Redshift (%)",
+      "default": 80,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "innerColor",
+      "type": "color",
+      "label": "Hot Colour",
+      "default": "#FFF4E6"
+    },
+    {
+      "id": "midColor",
+      "type": "color",
+      "label": "Warm Colour",
+      "default": "#FFB347"
+    },
+    {
+      "id": "outerColor",
+      "type": "color",
+      "label": "Cool Colour",
+      "default": "#B5300B"
+    },
+    {
+      "id": "background",
+      "type": "enum",
+      "label": "Background",
+      "options": [
+        "Layer (lensed)",
+        "Procedural Stars",
+        "None (transparent)"
+      ],
+      "default": 0
+    },
+    {
+      "id": "starDensity",
+      "type": "float",
+      "label": "Stars (%)",
+      "default": 50,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "starBright",
+      "type": "float",
+      "label": "Star Brightness (%)",
+      "default": 100,
+      "min": 0,
+      "max": 1000
+    },
+    {
+      "id": "nebula",
+      "type": "float",
+      "label": "Nebula (%)",
+      "default": 30,
+      "min": 0,
+      "max": 400
+    },
+    {
+      "id": "overLayer",
+      "type": "bool",
+      "label": "Composite Over Layer",
+      "default": true,
+      "visible_if": {
+        "param": "background",
+        "equals": 2
+      }
+    },
+    {
+      "id": "glowAmount",
+      "type": "float",
+      "label": "Glow (%)",
+      "default": 30,
+      "min": 0,
+      "max": 1000
+    },
+    {
+      "id": "glowRadius",
+      "type": "float",
+      "label": "Glow Radius (px)",
+      "default": 40,
+      "min": 0,
+      "max": 400
+    },
+    {
+      "id": "glowThreshold",
+      "type": "float",
+      "label": "Glow Threshold",
+      "default": 0.9,
+      "min": 0,
+      "max": 8
+    },
+    {
+      "id": "camMode",
+      "type": "enum",
+      "label": "Camera",
+      "options": [
+        "Own Orbit Camera",
+        "Composition Camera"
+      ],
+      "default": 0
+    },
+    {
+      "id": "camYaw",
+      "type": "angle",
+      "label": "Camera Yaw",
+      "default": 0.0,
+      "min": -360,
+      "max": 360,
+      "visible_if": {
+        "param": "camMode",
+        "equals": 0
+      }
+    },
+    {
+      "id": "camPitch",
+      "type": "angle",
+      "label": "Camera Pitch",
+      "default": 13,
+      "min": -89,
+      "max": 89,
+      "visible_if": {
+        "param": "camMode",
+        "equals": 0
+      }
+    },
+    {
+      "id": "camDist",
+      "type": "float",
+      "label": "Camera Distance",
+      "default": 26,
+      "min": 0.01,
+      "max": 400,
+      "visible_if": {
+        "param": "camMode",
+        "equals": 0
+      }
+    },
+    {
+      "id": "camFov",
+      "type": "float",
+      "label": "Field Of View",
+      "default": 40,
+      "min": 1,
+      "max": 170,
+      "visible_if": {
+        "param": "camMode",
+        "equals": 0
+      }
+    },
+    {
+      "id": "camOrbit",
+      "type": "float",
+      "label": "Orbit Speed (deg/s)",
+      "default": 0,
+      "min": -360,
+      "max": 360,
+      "visible_if": {
+        "param": "camMode",
+        "equals": 0
+      }
+    },
+    {
+      "id": "camTarget",
+      "type": "point",
+      "label": "Look Offset",
+      "default": [
+        0.5,
+        0.5
+      ],
+      "visible_if": {
+        "param": "camMode",
+        "equals": 0
+      }
+    },
+    {
+      "id": "centerNull",
+      "type": "layer",
+      "label": "Scene Centre (3D null)",
+      "accept": [
+        "null"
+      ],
+      "visible_if": {
+        "param": "camMode",
+        "equals": 1
+      }
+    },
+    {
+      "id": "sceneSize",
+      "type": "float",
+      "label": "Scene Unit (px)",
+      "default": 60,
+      "min": 1,
+      "max": 20000,
+      "visible_if": {
+        "param": "camMode",
+        "equals": 1
+      }
+    },
+    {
+      "id": "renderRes",
+      "type": "enum",
+      "label": "Render Resolution",
+      "options": [
+        "Full",
+        "Half",
+        "Quarter"
+      ],
+      "default": 0
+    },
+    {
+      "id": "quality",
+      "type": "enum",
+      "label": "Quality",
+      "options": [
+        "Draft",
+        "Normal",
+        "High",
+        "Best"
+      ],
+      "default": 1
+    }
+  ],
+  "presets": [
+    {
+      "name": "Interstellar Style Disc",
+      "set": {},
+      "id": "interstellar-style-disc"
+    },
+    {
+      "name": "Face On",
+      "set": {
+        "camPitch": 80,
+        "camDist": 30
+      },
+      "id": "face-on"
+    },
+    {
+      "name": "Edge On",
+      "set": {
+        "camPitch": 1,
+        "discRoll": 0
+      },
+      "id": "edge-on"
+    },
+    {
+      "name": "Lens Only (no disc)",
+      "set": {
+        "showDisc": false,
+        "lensing": 160
+      },
+      "id": "lens-only--no-disc"
+    },
+    {
+      "name": "Blue Hot",
+      "set": {
+        "innerColor": "#E8F3FF",
+        "midColor": "#7FB6FF",
+        "outerColor": "#2A3BA8"
+      },
+      "id": "blue-hot"
+    },
+    {
+      "name": "Thick Stormy Disc",
+      "set": {
+        "discThickness": 8,
+        "turbulence": 100,
+        "density": 220
+      },
+      "id": "thick-stormy-disc"
+    },
+    {
+      "name": "Close Approach",
+      "set": {
+        "camDist": 12,
+        "camFov": 70,
+        "discOuter": 14
+      },
+      "id": "close-approach"
+    },
+    {
+      "name": "Stars Background",
+      "set": {
+        "background": 1,
+        "nebula": 120
+      },
+      "id": "stars-background"
+    },
+    {
+      "name": "Over Footage (transparent)",
+      "set": {
+        "background": 2
+      },
+      "id": "over-footage--transparent"
+    }
+  ],
+  "passes": [
+    {
+      "shader": "pass1.frag",
+      "target": "xf"
+    },
+    {
+      "shader": "pass2.frag",
+      "target": "xh",
+      "scale": 0.5
+    },
+    {
+      "shader": "pass3.frag",
+      "target": "xq",
+      "scale": 0.25
+    },
+    {
+      "shader": "pass4.frag",
+      "target": "xb",
+      "scale": 0.25,
+      "inputs": {
+        "xf": "xf",
+        "xh": "xh",
+        "xq": "xq"
+      }
+    },
+    {
+      "shader": "pass5.frag",
+      "target": "xga",
+      "scale": 0.25,
+      "inputs": {
+        "xb": "xb"
+      }
+    },
+    {
+      "shader": "pass6.frag",
+      "target": "xgb",
+      "scale": 0.25,
+      "inputs": {
+        "xga": "xga"
+      }
+    },
+    {
+      "shader": "pass7.frag",
+      "inputs": {
+        "xf": "xf",
+        "xh": "xh",
+        "xq": "xq",
+        "xgb": "xgb"
+      }
+    }
+  ]
+}

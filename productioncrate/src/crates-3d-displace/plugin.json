@@ -1,0 +1,445 @@
+{
+  "aureaPlugin": 3.1,
+  "id": "community.lxfx.crates-3d-displace",
+  "version": "1.0.0",
+  "author": "aurea-plugins (independent implementation)",
+  "name": {
+    "en": "LX Crates 3D Displace",
+    "pt-BR": "LX Crates 3D Displace"
+  },
+  "description": {
+    "en": "Turns the layer into a 3D height field: height from the layer's luma, a map layer's luma or alpha, or scene depth, with amount, offset, contrast, invert and smoothing; ray traced from an orbit camera with binary refined hits, lighting, shadows, specular, side walls, grid overlay, depth fog, background and a height map view. Independent counterpart of the ProductionCrate LaForge tool \"Crates 3D Displace\" for AUREA, written from scratch (own maths, presets and look; no ProductionCrate code, presets or assets). Not affiliated with or endorsed by ProductionCrate.",
+    "pt-BR": "Turns the layer into a 3D height field: height from the layer's luma, a map layer's luma or alpha, or scene depth, with amount, offset, contrast, invert and smoothing; ray traced from an orbit camera with binary refined hits, lighting, shadows, specular, side walls, grid overlay, depth fog, background and a height map view. Equivalente independente da ferramenta \"Crates 3D Displace\" do ProductionCrate LaForge para o AUREA, escrito do zero (matematica, presets e visual proprios; nenhum codigo, preset ou recurso do ProductionCrate). Sem vinculo com o ProductionCrate."
+  },
+  "category": "LX Perspective",
+  "kind": "shader3d",
+  "params": [
+    {
+      "id": "heightSource",
+      "type": "enum",
+      "label": "Height From",
+      "options": [
+        "Layer Luma",
+        "Map Layer Luma",
+        "Map Layer Alpha",
+        "Scene Depth"
+      ],
+      "default": 0
+    },
+    {
+      "id": "mapLayer",
+      "type": "layerImage",
+      "label": "Height Map Layer"
+    },
+    {
+      "id": "depthNear",
+      "type": "float",
+      "label": "Depth Near (px)",
+      "default": 400,
+      "min": 0,
+      "max": 100000,
+      "visible_if": {
+        "param": "heightSource",
+        "equals": 3
+      }
+    },
+    {
+      "id": "depthFar",
+      "type": "float",
+      "label": "Depth Far (px)",
+      "default": 4000,
+      "min": 1,
+      "max": 200000,
+      "visible_if": {
+        "param": "heightSource",
+        "equals": 3
+      }
+    },
+    {
+      "id": "heightAmount",
+      "type": "float",
+      "label": "Height (%)",
+      "default": 20,
+      "min": -400,
+      "max": 400
+    },
+    {
+      "id": "baseOffset",
+      "type": "float",
+      "label": "Base Offset (%)",
+      "default": 0,
+      "min": -100,
+      "max": 100
+    },
+    {
+      "id": "contrast",
+      "type": "float",
+      "label": "Height Contrast",
+      "default": 0,
+      "min": -100,
+      "max": 100
+    },
+    {
+      "id": "invertHeight",
+      "type": "bool",
+      "label": "Invert Height",
+      "default": false
+    },
+    {
+      "id": "smoothing",
+      "type": "float",
+      "label": "Smoothing (px)",
+      "default": 6,
+      "min": 0,
+      "max": 200
+    },
+    {
+      "id": "alphaZero",
+      "type": "bool",
+      "label": "Transparent Areas Are Low",
+      "default": true
+    },
+    {
+      "id": "lightAngle",
+      "type": "angle",
+      "label": "Light Direction",
+      "default": -40,
+      "min": -360,
+      "max": 360
+    },
+    {
+      "id": "lightHeight",
+      "type": "angle",
+      "label": "Light Height",
+      "default": 40,
+      "min": -90,
+      "max": 90
+    },
+    {
+      "id": "lightColor",
+      "type": "color",
+      "label": "Light Colour",
+      "default": "#FFFFFF"
+    },
+    {
+      "id": "lighting",
+      "type": "float",
+      "label": "Lighting Amount (%)",
+      "default": 70,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "lightIntensity",
+      "type": "float",
+      "label": "Light Intensity (%)",
+      "default": 110,
+      "min": 0,
+      "max": 400
+    },
+    {
+      "id": "ambient",
+      "type": "float",
+      "label": "Ambient (%)",
+      "default": 35,
+      "min": 0,
+      "max": 200
+    },
+    {
+      "id": "specular",
+      "type": "float",
+      "label": "Specular (%)",
+      "default": 10,
+      "min": 0,
+      "max": 400
+    },
+    {
+      "id": "shadows",
+      "type": "bool",
+      "label": "Shadows",
+      "default": true
+    },
+    {
+      "id": "shadowSoft",
+      "type": "float",
+      "label": "Shadow Softness",
+      "default": 1.0,
+      "min": 0.05,
+      "max": 20
+    },
+    {
+      "id": "sideShade",
+      "type": "float",
+      "label": "Side Wall Brightness (%)",
+      "default": 45,
+      "min": 0,
+      "max": 200
+    },
+    {
+      "id": "gridAmount",
+      "type": "float",
+      "label": "Grid (%)",
+      "default": 0,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "gridLines",
+      "type": "float",
+      "label": "Grid Lines",
+      "default": 30,
+      "min": 1,
+      "max": 400
+    },
+    {
+      "id": "gridWidth",
+      "type": "float",
+      "label": "Grid Line Width",
+      "default": 1.0,
+      "min": 0.2,
+      "max": 8
+    },
+    {
+      "id": "gridColor",
+      "type": "color",
+      "label": "Grid Colour",
+      "default": "#7FE6FF"
+    },
+    {
+      "id": "fog",
+      "type": "float",
+      "label": "Depth Fog",
+      "default": 0,
+      "min": 0,
+      "max": 50
+    },
+    {
+      "id": "fogColor",
+      "type": "color",
+      "label": "Fog Colour",
+      "default": "#000000"
+    },
+    {
+      "id": "background",
+      "type": "enum",
+      "label": "Background",
+      "options": [
+        "Transparent",
+        "Colour"
+      ],
+      "default": 0
+    },
+    {
+      "id": "bgColor",
+      "type": "color",
+      "label": "Background Colour",
+      "default": "#0B0D12",
+      "visible_if": {
+        "param": "background",
+        "equals": 1
+      }
+    },
+    {
+      "id": "alphaFromHeight",
+      "type": "bool",
+      "label": "Solid Surface (ignore layer alpha)",
+      "default": false
+    },
+    {
+      "id": "heightView",
+      "type": "enum",
+      "label": "View",
+      "options": [
+        "Render",
+        "Height Map"
+      ],
+      "default": 0
+    },
+    {
+      "id": "camYaw",
+      "type": "angle",
+      "label": "Camera Yaw",
+      "default": 0,
+      "min": -360,
+      "max": 360
+    },
+    {
+      "id": "camPitch",
+      "type": "angle",
+      "label": "Camera Pitch",
+      "default": 35,
+      "min": -89,
+      "max": 89
+    },
+    {
+      "id": "camDist",
+      "type": "float",
+      "label": "Camera Distance",
+      "default": 1.5,
+      "min": 0.05,
+      "max": 50
+    },
+    {
+      "id": "camFov",
+      "type": "float",
+      "label": "Field Of View",
+      "default": 40,
+      "min": 1,
+      "max": 170
+    },
+    {
+      "id": "camOrbit",
+      "type": "float",
+      "label": "Orbit Speed (deg/s)",
+      "default": 0,
+      "min": -360,
+      "max": 360
+    },
+    {
+      "id": "camTarget",
+      "type": "point",
+      "label": "Look Offset",
+      "default": [
+        0.5,
+        0.5
+      ]
+    },
+    {
+      "id": "renderRes",
+      "type": "enum",
+      "label": "Render Resolution",
+      "options": [
+        "Full",
+        "Half"
+      ],
+      "default": 0
+    },
+    {
+      "id": "quality",
+      "type": "enum",
+      "label": "Quality",
+      "options": [
+        "Draft",
+        "Normal",
+        "High",
+        "Best"
+      ],
+      "default": 1
+    }
+  ],
+  "sceneDepth": "half",
+  "presets": [
+    {
+      "name": "Relief Tilt",
+      "set": {},
+      "id": "relief-tilt"
+    },
+    {
+      "name": "Terrain From Luma",
+      "set": {
+        "heightAmount": 60,
+        "smoothing": 8,
+        "camPitch": 30,
+        "camYaw": 25
+      },
+      "id": "terrain-from-luma"
+    },
+    {
+      "name": "Top Down Relief",
+      "set": {
+        "camPitch": 80,
+        "heightAmount": 40
+      },
+      "id": "top-down-relief"
+    },
+    {
+      "name": "Hologram Grid",
+      "set": {
+        "gridAmount": 80,
+        "background": 1,
+        "lighting": 40
+      },
+      "id": "hologram-grid"
+    },
+    {
+      "name": "Deep Extrude",
+      "set": {
+        "heightAmount": 65,
+        "smoothing": 2,
+        "sideShade": 30
+      },
+      "id": "deep-extrude"
+    },
+    {
+      "name": "Inverted Dents",
+      "set": {
+        "invertHeight": true,
+        "heightAmount": 50
+      },
+      "id": "inverted-dents"
+    },
+    {
+      "name": "Slow Orbit",
+      "set": {
+        "camOrbit": 12
+      },
+      "id": "slow-orbit"
+    },
+    {
+      "name": "Low Angle Drama",
+      "set": {
+        "camPitch": 12,
+        "camDist": 1.4,
+        "lightHeight": 12,
+        "shadowSoft": 0.4
+      },
+      "id": "low-angle-drama"
+    }
+  ],
+  "passes": [
+    {
+      "shader": "pass1.frag",
+      "target": "dhh",
+      "scale": 0.5
+    },
+    {
+      "shader": "pass2.frag",
+      "target": "dhsa",
+      "scale": 0.5,
+      "inputs": {
+        "dhh": "dhh"
+      }
+    },
+    {
+      "shader": "pass3.frag",
+      "target": "dhsb",
+      "scale": 0.5,
+      "inputs": {
+        "dhsa": "dhsa"
+      }
+    },
+    {
+      "shader": "pass4.frag",
+      "target": "xf",
+      "inputs": {
+        "dhsb": "dhsb"
+      }
+    },
+    {
+      "shader": "pass5.frag",
+      "target": "xh",
+      "scale": 0.5,
+      "inputs": {
+        "dhsb": "dhsb"
+      }
+    },
+    {
+      "shader": "pass6.frag",
+      "inputs": {
+        "xf": "xf",
+        "xh": "xh",
+        "dhsb": "dhsb"
+      }
+    }
+  ]
+}

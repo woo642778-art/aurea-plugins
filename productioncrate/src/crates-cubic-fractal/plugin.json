@@ -1,0 +1,713 @@
+{
+  "aureaPlugin": 3.1,
+  "id": "community.lxfx.crates-cubic-fractal",
+  "version": "1.0.0",
+  "author": "aurea-plugins (independent implementation)",
+  "name": {
+    "en": "LX Crates Cubic Fractal",
+    "pt-BR": "LX Crates Cubic Fractal"
+  },
+  "description": {
+    "en": "Ray-marched 3D box fractals: folded Menger sponge, Mandelbox and cube KIFS with iterations, scale, offsets, fold twists and their animation, object rotation and spin; orbit trap colouring in three colours, key and ambient light, soft shadows, ambient occlusion, specular, rim, edge glow, fog, bloom, gradient / layer / transparent background, own or composition camera. Independent counterpart of the ProductionCrate LaForge tool \"Crates Cubic Fractal\" for AUREA, written from scratch (own maths, presets and look; no ProductionCrate code, presets or assets). Not affiliated with or endorsed by ProductionCrate.",
+    "pt-BR": "Ray-marched 3D box fractals: folded Menger sponge, Mandelbox and cube KIFS with iterations, scale, offsets, fold twists and their animation, object rotation and spin; orbit trap colouring in three colours, key and ambient light, soft shadows, ambient occlusion, specular, rim, edge glow, fog, bloom, gradient / layer / transparent background, own or composition camera. Equivalente independente da ferramenta \"Crates Cubic Fractal\" do ProductionCrate LaForge para o AUREA, escrito do zero (matematica, presets e visual proprios; nenhum codigo, preset ou recurso do ProductionCrate). Sem vinculo com o ProductionCrate."
+  },
+  "category": "LX Generate",
+  "kind": "shader3d",
+  "params": [
+    {
+      "id": "fractalType",
+      "type": "enum",
+      "label": "Fractal",
+      "options": [
+        "Folded Sponge",
+        "Mandelbox",
+        "Cube KIFS"
+      ],
+      "default": 0
+    },
+    {
+      "id": "iterations",
+      "type": "int",
+      "label": "Iterations",
+      "default": 5,
+      "min": 1,
+      "max": 14
+    },
+    {
+      "id": "objScale",
+      "type": "float",
+      "label": "Object Scale",
+      "default": 1.0,
+      "min": 0.05,
+      "max": 20
+    },
+    {
+      "id": "objRotX",
+      "type": "angle",
+      "label": "Rotate X",
+      "default": 20,
+      "min": -360,
+      "max": 360
+    },
+    {
+      "id": "objRotY",
+      "type": "angle",
+      "label": "Rotate Y",
+      "default": 35,
+      "min": -360,
+      "max": 360
+    },
+    {
+      "id": "spin",
+      "type": "float",
+      "label": "Spin (deg/s)",
+      "default": 8,
+      "min": -360,
+      "max": 360
+    },
+    {
+      "id": "foldRotA",
+      "type": "angle",
+      "label": "Fold Twist A",
+      "default": 0,
+      "min": -360,
+      "max": 360
+    },
+    {
+      "id": "foldRotB",
+      "type": "angle",
+      "label": "Fold Twist B",
+      "default": 0,
+      "min": -360,
+      "max": 360
+    },
+    {
+      "id": "animAmount",
+      "type": "float",
+      "label": "Fold Animation (%)",
+      "default": 30,
+      "min": 0,
+      "max": 300
+    },
+    {
+      "id": "animSpeed",
+      "type": "float",
+      "label": "Fold Animation Speed (%)",
+      "default": 100,
+      "min": 0,
+      "max": 2000
+    },
+    {
+      "id": "evolution",
+      "type": "angle",
+      "label": "Evolution",
+      "default": 0,
+      "min": -36000,
+      "max": 36000
+    },
+    {
+      "id": "mbScale",
+      "type": "float",
+      "label": "Mandelbox Scale",
+      "default": -1.8,
+      "min": -4,
+      "max": 4,
+      "visible_if": {
+        "param": "fractalType",
+        "equals": 1
+      }
+    },
+    {
+      "id": "minRadius",
+      "type": "float",
+      "label": "Mandelbox Min Radius",
+      "default": 0.5,
+      "min": 0.01,
+      "max": 1,
+      "visible_if": {
+        "param": "fractalType",
+        "equals": 1
+      }
+    },
+    {
+      "id": "foldLimit",
+      "type": "float",
+      "label": "Mandelbox Fold Limit",
+      "default": 1.0,
+      "min": 0.1,
+      "max": 3,
+      "visible_if": {
+        "param": "fractalType",
+        "equals": 1
+      }
+    },
+    {
+      "id": "kifsScale",
+      "type": "float",
+      "label": "KIFS Scale",
+      "default": 2.0,
+      "min": 1.05,
+      "max": 4,
+      "visible_if": {
+        "param": "fractalType",
+        "equals": 2
+      }
+    },
+    {
+      "id": "offsetX",
+      "type": "float",
+      "label": "KIFS Offset X",
+      "default": 1.0,
+      "min": 0,
+      "max": 3,
+      "visible_if": {
+        "param": "fractalType",
+        "equals": 2
+      }
+    },
+    {
+      "id": "offsetY",
+      "type": "float",
+      "label": "KIFS Offset Y",
+      "default": 0.6,
+      "min": 0,
+      "max": 3,
+      "visible_if": {
+        "param": "fractalType",
+        "equals": 2
+      }
+    },
+    {
+      "id": "offsetZ",
+      "type": "float",
+      "label": "KIFS Offset Z",
+      "default": 0.4,
+      "min": 0,
+      "max": 3,
+      "visible_if": {
+        "param": "fractalType",
+        "equals": 2
+      }
+    },
+    {
+      "id": "colorA",
+      "type": "color",
+      "label": "Colour A",
+      "default": "#1B2A49"
+    },
+    {
+      "id": "colorB",
+      "type": "color",
+      "label": "Colour B",
+      "default": "#E8C07D"
+    },
+    {
+      "id": "colorC",
+      "type": "color",
+      "label": "Colour C",
+      "default": "#FF5A36"
+    },
+    {
+      "id": "colorCAmount",
+      "type": "float",
+      "label": "Colour C (%)",
+      "default": 40,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "trapScale",
+      "type": "float",
+      "label": "Colour Scale",
+      "default": 1.5,
+      "min": 0.01,
+      "max": 20
+    },
+    {
+      "id": "lightAngle",
+      "type": "angle",
+      "label": "Light Direction",
+      "default": -35,
+      "min": -360,
+      "max": 360
+    },
+    {
+      "id": "lightHeight",
+      "type": "angle",
+      "label": "Light Height",
+      "default": 45,
+      "min": -90,
+      "max": 90
+    },
+    {
+      "id": "lightColor",
+      "type": "color",
+      "label": "Light Colour",
+      "default": "#FFF2E0"
+    },
+    {
+      "id": "lightIntensity",
+      "type": "float",
+      "label": "Light Intensity (%)",
+      "default": 120,
+      "min": 0,
+      "max": 1000
+    },
+    {
+      "id": "ambientColor",
+      "type": "color",
+      "label": "Ambient Colour",
+      "default": "#6F86B8"
+    },
+    {
+      "id": "ambient",
+      "type": "float",
+      "label": "Ambient (%)",
+      "default": 35,
+      "min": 0,
+      "max": 400
+    },
+    {
+      "id": "shadows",
+      "type": "bool",
+      "label": "Soft Shadows",
+      "default": true
+    },
+    {
+      "id": "shadowSoft",
+      "type": "float",
+      "label": "Shadow Hardness",
+      "default": 10,
+      "min": 1,
+      "max": 64
+    },
+    {
+      "id": "aoAmount",
+      "type": "float",
+      "label": "Ambient Occlusion (%)",
+      "default": 80,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "aoRadius",
+      "type": "float",
+      "label": "Occlusion Radius",
+      "default": 1.0,
+      "min": 0.05,
+      "max": 10
+    },
+    {
+      "id": "specular",
+      "type": "float",
+      "label": "Specular (%)",
+      "default": 50,
+      "min": 0,
+      "max": 400
+    },
+    {
+      "id": "gloss",
+      "type": "float",
+      "label": "Glossiness (%)",
+      "default": 60,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "rim",
+      "type": "float",
+      "label": "Rim Light (%)",
+      "default": 30,
+      "min": 0,
+      "max": 400
+    },
+    {
+      "id": "fractalGlow",
+      "type": "float",
+      "label": "Edge Glow (%)",
+      "default": 0,
+      "min": 0,
+      "max": 1000
+    },
+    {
+      "id": "glowWidth",
+      "type": "float",
+      "label": "Edge Glow Width",
+      "default": 1.0,
+      "min": 0.05,
+      "max": 20
+    },
+    {
+      "id": "glowColor",
+      "type": "color",
+      "label": "Glow Colour",
+      "default": "#46A8FF"
+    },
+    {
+      "id": "fog",
+      "type": "float",
+      "label": "Fog",
+      "default": 1.0,
+      "min": 0,
+      "max": 50
+    },
+    {
+      "id": "fogColor",
+      "type": "color",
+      "label": "Fog Colour",
+      "default": "#0B0F18"
+    },
+    {
+      "id": "background",
+      "type": "enum",
+      "label": "Background",
+      "options": [
+        "Transparent",
+        "Gradient",
+        "Layer"
+      ],
+      "default": 1
+    },
+    {
+      "id": "bgTop",
+      "type": "color",
+      "label": "Background Top",
+      "default": "#121826",
+      "visible_if": {
+        "param": "background",
+        "equals": 1
+      }
+    },
+    {
+      "id": "bgBottom",
+      "type": "color",
+      "label": "Background Bottom",
+      "default": "#04060A",
+      "visible_if": {
+        "param": "background",
+        "equals": 1
+      }
+    },
+    {
+      "id": "overLayer",
+      "type": "bool",
+      "label": "Composite Over Layer",
+      "default": false,
+      "visible_if": {
+        "param": "background",
+        "equals": 0
+      }
+    },
+    {
+      "id": "bloom",
+      "type": "float",
+      "label": "Bloom (%)",
+      "default": 30,
+      "min": 0,
+      "max": 1000
+    },
+    {
+      "id": "glowRadius",
+      "type": "float",
+      "label": "Bloom Radius (px)",
+      "default": 24,
+      "min": 0,
+      "max": 400
+    },
+    {
+      "id": "glowThreshold",
+      "type": "float",
+      "label": "Bloom Threshold",
+      "default": 0.7,
+      "min": 0,
+      "max": 8
+    },
+    {
+      "id": "detail",
+      "type": "float",
+      "label": "Detail (surface precision)",
+      "default": 1.0,
+      "min": 0.1,
+      "max": 8
+    },
+    {
+      "id": "stepFactor",
+      "type": "float",
+      "label": "Step Factor",
+      "default": 0.9,
+      "min": 0.2,
+      "max": 1
+    },
+    {
+      "id": "maxDistance",
+      "type": "float",
+      "label": "Max Distance",
+      "default": 20,
+      "min": 1,
+      "max": 400
+    },
+    {
+      "id": "camMode",
+      "type": "enum",
+      "label": "Camera",
+      "options": [
+        "Own Orbit Camera",
+        "Composition Camera"
+      ],
+      "default": 0
+    },
+    {
+      "id": "camYaw",
+      "type": "angle",
+      "label": "Camera Yaw",
+      "default": 25,
+      "min": -360,
+      "max": 360,
+      "visible_if": {
+        "param": "camMode",
+        "equals": 0
+      }
+    },
+    {
+      "id": "camPitch",
+      "type": "angle",
+      "label": "Camera Pitch",
+      "default": 18,
+      "min": -89,
+      "max": 89,
+      "visible_if": {
+        "param": "camMode",
+        "equals": 0
+      }
+    },
+    {
+      "id": "camDist",
+      "type": "float",
+      "label": "Camera Distance",
+      "default": 3.2,
+      "min": 0.01,
+      "max": 100,
+      "visible_if": {
+        "param": "camMode",
+        "equals": 0
+      }
+    },
+    {
+      "id": "camFov",
+      "type": "float",
+      "label": "Field Of View",
+      "default": 45,
+      "min": 1,
+      "max": 170,
+      "visible_if": {
+        "param": "camMode",
+        "equals": 0
+      }
+    },
+    {
+      "id": "camOrbit",
+      "type": "float",
+      "label": "Orbit Speed (deg/s)",
+      "default": 0,
+      "min": -360,
+      "max": 360,
+      "visible_if": {
+        "param": "camMode",
+        "equals": 0
+      }
+    },
+    {
+      "id": "camTarget",
+      "type": "point",
+      "label": "Look Offset",
+      "default": [
+        0.5,
+        0.5
+      ],
+      "visible_if": {
+        "param": "camMode",
+        "equals": 0
+      }
+    },
+    {
+      "id": "centerNull",
+      "type": "layer",
+      "label": "Scene Centre (3D null)",
+      "accept": [
+        "null"
+      ],
+      "visible_if": {
+        "param": "camMode",
+        "equals": 1
+      }
+    },
+    {
+      "id": "sceneSize",
+      "type": "float",
+      "label": "Scene Unit (px)",
+      "default": 300,
+      "min": 1,
+      "max": 20000,
+      "visible_if": {
+        "param": "camMode",
+        "equals": 1
+      }
+    },
+    {
+      "id": "renderRes",
+      "type": "enum",
+      "label": "Render Resolution",
+      "options": [
+        "Full",
+        "Half",
+        "Quarter"
+      ],
+      "default": 0
+    },
+    {
+      "id": "quality",
+      "type": "enum",
+      "label": "Quality",
+      "options": [
+        "Draft",
+        "Normal",
+        "High",
+        "Best"
+      ],
+      "default": 1
+    }
+  ],
+  "presets": [
+    {
+      "name": "Menger Sponge",
+      "set": {},
+      "id": "menger-sponge"
+    },
+    {
+      "name": "Close Up Sponge",
+      "set": {
+        "camDist": 2.3,
+        "fog": 2,
+        "iterations": 6,
+        "camFov": 55,
+        "camPitch": 30
+      },
+      "id": "close-up-sponge"
+    },
+    {
+      "name": "Mandelbox Temple",
+      "set": {
+        "fractalType": 1,
+        "camDist": 3.2,
+        "objScale": 0.45,
+        "iterations": 10,
+        "camFov": 60,
+        "colorA": "#2A1B3D",
+        "colorB": "#D4A373"
+      },
+      "id": "mandelbox-temple"
+    },
+    {
+      "name": "Twisted Cubes",
+      "set": {
+        "fractalType": 2,
+        "foldRotA": 25,
+        "foldRotB": 10,
+        "iterations": 8
+      },
+      "id": "twisted-cubes"
+    },
+    {
+      "name": "Neon Wireframe Glow",
+      "set": {
+        "fractalGlow": 500,
+        "background": 0,
+        "lightIntensity": 30,
+        "colorA": "#050505",
+        "colorB": "#111111"
+      },
+      "id": "neon-wireframe-glow"
+    },
+    {
+      "name": "Gold Relic",
+      "set": {
+        "colorA": "#3A2A0B",
+        "colorB": "#FFD36B",
+        "specular": 220,
+        "gloss": 85
+      },
+      "id": "gold-relic"
+    },
+    {
+      "name": "Breathing Structure",
+      "set": {
+        "animAmount": 150,
+        "animSpeed": 60
+      },
+      "id": "breathing-structure"
+    },
+    {
+      "name": "Ice Crystal",
+      "set": {
+        "fractalType": 2,
+        "colorA": "#BDE9FF",
+        "colorB": "#FFFFFF",
+        "ambientColor": "#7FC8FF",
+        "fog": 2,
+        "fogColor": "#CFE8FF"
+      },
+      "id": "ice-crystal"
+    }
+  ],
+  "passes": [
+    {
+      "shader": "pass1.frag",
+      "target": "xf"
+    },
+    {
+      "shader": "pass2.frag",
+      "target": "xh",
+      "scale": 0.5
+    },
+    {
+      "shader": "pass3.frag",
+      "target": "xq",
+      "scale": 0.25
+    },
+    {
+      "shader": "pass4.frag",
+      "target": "xb",
+      "scale": 0.25,
+      "inputs": {
+        "xf": "xf",
+        "xh": "xh",
+        "xq": "xq"
+      }
+    },
+    {
+      "shader": "pass5.frag",
+      "target": "xga",
+      "scale": 0.25,
+      "inputs": {
+        "xb": "xb"
+      }
+    },
+    {
+      "shader": "pass6.frag",
+      "target": "xgb",
+      "scale": 0.25,
+      "inputs": {
+        "xga": "xga"
+      }
+    },
+    {
+      "shader": "pass7.frag",
+      "inputs": {
+        "xf": "xf",
+        "xh": "xh",
+        "xq": "xq",
+        "xgb": "xgb"
+      }
+    }
+  ]
+}
