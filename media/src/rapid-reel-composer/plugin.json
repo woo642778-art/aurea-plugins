@@ -1,0 +1,313 @@
+{
+  "aureaPlugin": 3.1,
+  "id": "community.mdfx.rapid-reel-composer",
+  "version": "1.0.0",
+  "author": "aurea-plugins (independent implementation)",
+  "name": {
+    "en": "Rapid Reel Composer",
+    "pt-BR": "Rapid Reel Composer"
+  },
+  "description": {
+    "en": "Fast cutting for reels and shorts: comp markers by hand or every N frames or seconds, cut layers at markers (marker pairs as clips to keep, or a cut at every marker with all, odd or even pieces), split at the playhead, trim to the playhead or to neighbouring markers, delete a clip with ripple, and sequence layers back to back with overlap. Independent counterpart of the After Effects tool \"Rapid Reel Composer\" for AUREA, written from scratch (own shaders, scripts and interface; no code, presets, icons or assets of the original). Not affiliated with or endorsed by its author.",
+    "pt-BR": "Fast cutting for reels and shorts: comp markers by hand or every N frames or seconds, cut layers at markers (marker pairs as clips to keep, or a cut at every marker with all, odd or even pieces), split at the playhead, trim to the playhead or to neighbouring markers, delete a clip with ripple, and sequence layers back to back with overlap. Equivalente independente da ferramenta \"Rapid Reel Composer\" do After Effects para o AUREA, escrito do zero (shaders, scripts e interface proprios). Sem vinculo com o autor original."
+  },
+  "kind": "panel",
+  "script": "main.js",
+  "ui": {
+    "panels": [
+      {
+        "id": "rrMain",
+        "title": "Rapid Reel Composer",
+        "icon": "film",
+        "placement": [
+          "editor.panel"
+        ],
+        "onOpen": "rrMarkerList",
+        "controls": [
+          {
+            "id": "rrTabs",
+            "type": "tabs",
+            "children": [
+              {
+                "id": "rrTabMk",
+                "type": "section",
+                "title": "Markers",
+                "collapsed": false,
+                "children": [
+                  {
+                    "id": "rrR1",
+                    "type": "row",
+                    "children": [
+                      {
+                        "id": "rrMkName",
+                        "type": "text",
+                        "label": "Name",
+                        "default": "",
+                        "placeholder": "optional"
+                      },
+                      {
+                        "id": "rrAddB",
+                        "type": "button",
+                        "label": "Add At Playhead",
+                        "onClick": "rrAddMarker",
+                        "style": "primary"
+                      }
+                    ]
+                  },
+                  {
+                    "id": "rrR2",
+                    "type": "row",
+                    "children": [
+                      {
+                        "id": "rrEvery",
+                        "type": "ruler",
+                        "label": "Every",
+                        "default": 2,
+                        "unit": "",
+                        "step": 0,
+                        "min": 0
+                      },
+                      {
+                        "id": "rrEveryUnit",
+                        "type": "choice",
+                        "label": "Unit",
+                        "options": [
+                          "Frames",
+                          "Seconds"
+                        ],
+                        "default": 1
+                      }
+                    ]
+                  },
+                  {
+                    "id": "rrR3",
+                    "type": "row",
+                    "children": [
+                      {
+                        "id": "rrAutoB",
+                        "type": "button",
+                        "label": "Lazy Markers",
+                        "onClick": "rrAutoMarkers",
+                        "style": "secondary"
+                      },
+                      {
+                        "id": "rrClrB",
+                        "type": "button",
+                        "label": "Clear",
+                        "onClick": "rrClearMarkers",
+                        "style": "danger"
+                      }
+                    ]
+                  },
+                  {
+                    "id": "rrMkList",
+                    "type": "list",
+                    "label": "Markers (tap to jump)",
+                    "items": [],
+                    "onSelect": "rrMkPick"
+                  },
+                  {
+                    "id": "rrMkInfo",
+                    "type": "label",
+                    "text": ""
+                  },
+                  {
+                    "id": "rrRefB",
+                    "type": "button",
+                    "label": "Refresh",
+                    "onClick": "rrMarkerList",
+                    "style": "secondary"
+                  }
+                ]
+              },
+              {
+                "id": "rrTabSplit",
+                "type": "section",
+                "title": "Cut",
+                "collapsed": false,
+                "children": [
+                  {
+                    "id": "rrMethod",
+                    "type": "choice",
+                    "label": "Method",
+                    "options": [
+                      "In-Out (marker pairs are the clips to keep)",
+                      "Cut At Every Marker"
+                    ],
+                    "default": 1
+                  },
+                  {
+                    "id": "rrKeep",
+                    "type": "choice",
+                    "label": "Keep (cut at every marker)",
+                    "options": [
+                      "All Pieces",
+                      "Odd Pieces (1st, 3rd...)",
+                      "Even Pieces"
+                    ],
+                    "default": 0
+                  },
+                  {
+                    "id": "rrNumber",
+                    "type": "toggle",
+                    "label": "Number The Pieces",
+                    "default": true
+                  },
+                  {
+                    "id": "rrRipple",
+                    "type": "toggle",
+                    "label": "Close Gaps (non-media layers)",
+                    "default": true
+                  },
+                  {
+                    "id": "rrSplitB",
+                    "type": "button",
+                    "label": "Cut Selected Layers At Markers",
+                    "onClick": "rrSplit",
+                    "style": "primary"
+                  },
+                  {
+                    "id": "rrSplitPB",
+                    "type": "button",
+                    "label": "Split At Playhead",
+                    "onClick": "rrSplitPlayhead",
+                    "style": "secondary"
+                  }
+                ]
+              },
+              {
+                "id": "rrTabTrim",
+                "type": "section",
+                "title": "Trim",
+                "collapsed": false,
+                "children": [
+                  {
+                    "id": "rrR4",
+                    "type": "row",
+                    "children": [
+                      {
+                        "id": "rrTiB",
+                        "type": "button",
+                        "label": "In To Playhead",
+                        "onClick": "rrTrimIn",
+                        "style": "secondary"
+                      },
+                      {
+                        "id": "rrToB",
+                        "type": "button",
+                        "label": "Out To Playhead",
+                        "onClick": "rrTrimOut",
+                        "style": "secondary"
+                      }
+                    ]
+                  },
+                  {
+                    "id": "rrR5",
+                    "type": "row",
+                    "children": [
+                      {
+                        "id": "rrTpB",
+                        "type": "button",
+                        "label": "In To Previous Marker",
+                        "onClick": "rrTrimPrev",
+                        "style": "secondary"
+                      },
+                      {
+                        "id": "rrTnB",
+                        "type": "button",
+                        "label": "Out To Next Marker",
+                        "onClick": "rrTrimNext",
+                        "style": "secondary"
+                      }
+                    ]
+                  },
+                  {
+                    "id": "rrTmB",
+                    "type": "button",
+                    "label": "Trim To Markers Around Playhead",
+                    "onClick": "rrTrimToMarkers",
+                    "style": "secondary"
+                  },
+                  {
+                    "id": "rrDelB",
+                    "type": "button",
+                    "label": "Delete Clip Under Playhead",
+                    "onClick": "rrDeleteUnder",
+                    "style": "danger"
+                  }
+                ]
+              },
+              {
+                "id": "rrTabSeq",
+                "type": "section",
+                "title": "Sequence",
+                "collapsed": false,
+                "children": [
+                  {
+                    "id": "rrSeqOrder",
+                    "type": "choice",
+                    "label": "Order",
+                    "options": [
+                      "Top To Bottom",
+                      "Bottom To Top"
+                    ],
+                    "default": 0
+                  },
+                  {
+                    "id": "rrSeqFrom",
+                    "type": "choice",
+                    "label": "Start",
+                    "options": [
+                      "At Playhead",
+                      "At The Earliest Layer"
+                    ],
+                    "default": 1
+                  },
+                  {
+                    "id": "rrOverlap",
+                    "type": "slider",
+                    "label": "Overlap (frames)",
+                    "min": 0,
+                    "max": 60,
+                    "default": 0,
+                    "step": 1,
+                    "unit": ""
+                  },
+                  {
+                    "id": "rrSeqB",
+                    "type": "button",
+                    "label": "Sequence Layers",
+                    "onClick": "rrSequence",
+                    "style": "primary"
+                  },
+                  {
+                    "id": "rrFitB",
+                    "type": "button",
+                    "label": "Fit Comp Length To Layers",
+                    "onClick": "rrFitComp",
+                    "style": "secondary"
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      }
+    ],
+    "actions": [
+      {
+        "id": "rrOpen",
+        "title": "Rapid Reel Composer",
+        "placement": "editor.menu",
+        "panel": "rrMain"
+      },
+      {
+        "id": "rrBarA",
+        "title": "Rapid Reel Composer",
+        "placement": "layer.toolbar",
+        "icon": "film",
+        "panel": "rrMain"
+      }
+    ]
+  }
+}

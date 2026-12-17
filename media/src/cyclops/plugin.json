@@ -1,0 +1,266 @@
+{
+  "aureaPlugin": 3.1,
+  "id": "community.mdfx.cyclops",
+  "version": "1.0.0",
+  "author": "aurea-plugins (independent implementation)",
+  "name": {
+    "en": "Cyclops",
+    "pt-BR": "Cyclops"
+  },
+  "description": {
+    "en": "Behind-the-scenes renders of an animation: bounding boxes with handles and anchor points that ride on each layer (parented, so they follow every move), null layers drawn as boxes, motion paths with keyframe dots and frame ticks, name labels, colours by layer type; then hide or dim the artwork for a wireframe breakdown and restore it. Independent counterpart of the After Effects tool \"Cyclops\" for AUREA, written from scratch (own shaders, scripts and interface; no code, presets, icons or assets of the original). Not affiliated with or endorsed by its author.",
+    "pt-BR": "Behind-the-scenes renders of an animation: bounding boxes with handles and anchor points that ride on each layer (parented, so they follow every move), null layers drawn as boxes, motion paths with keyframe dots and frame ticks, name labels, colours by layer type; then hide or dim the artwork for a wireframe breakdown and restore it. Equivalente independente da ferramenta \"Cyclops\" do After Effects para o AUREA, escrito do zero (shaders, scripts e interface proprios). Sem vinculo com o autor original."
+  },
+  "kind": "panel",
+  "script": "main.js",
+  "ui": {
+    "panels": [
+      {
+        "id": "cyMain",
+        "title": "Cyclops",
+        "icon": "eye",
+        "placement": [
+          "editor.panel"
+        ],
+        "controls": [
+          {
+            "id": "cyTabs",
+            "type": "tabs",
+            "children": [
+              {
+                "id": "cyTabDraw",
+                "type": "section",
+                "title": "Overlays",
+                "collapsed": false,
+                "children": [
+                  {
+                    "id": "cyScope",
+                    "type": "choice",
+                    "label": "Layers",
+                    "options": [
+                      "Selected Layers",
+                      "All Layers"
+                    ],
+                    "default": 0
+                  },
+                  {
+                    "id": "cyR1",
+                    "type": "row",
+                    "children": [
+                      {
+                        "id": "cyBox",
+                        "type": "toggle",
+                        "label": "Bounding Boxes",
+                        "default": true
+                      },
+                      {
+                        "id": "cyCorners",
+                        "type": "toggle",
+                        "label": "Box Handles",
+                        "default": true
+                      }
+                    ]
+                  },
+                  {
+                    "id": "cyR2",
+                    "type": "row",
+                    "children": [
+                      {
+                        "id": "cyAnchor",
+                        "type": "toggle",
+                        "label": "Anchor Points",
+                        "default": true
+                      },
+                      {
+                        "id": "cyPath",
+                        "type": "toggle",
+                        "label": "Motion Paths",
+                        "default": true
+                      }
+                    ]
+                  },
+                  {
+                    "id": "cyR3",
+                    "type": "row",
+                    "children": [
+                      {
+                        "id": "cyLabels",
+                        "type": "toggle",
+                        "label": "Name Labels",
+                        "default": false
+                      },
+                      {
+                        "id": "cyLabelType",
+                        "type": "toggle",
+                        "label": "Type In Label",
+                        "default": true
+                      }
+                    ]
+                  },
+                  {
+                    "id": "cyThickness",
+                    "type": "slider",
+                    "label": "Line Thickness (px)",
+                    "min": 0.5,
+                    "max": 20,
+                    "default": 3,
+                    "step": 0,
+                    "unit": ""
+                  },
+                  {
+                    "id": "cyPathOpacity",
+                    "type": "slider",
+                    "label": "Path Opacity (%)",
+                    "min": 5,
+                    "max": 100,
+                    "default": 80,
+                    "step": 0,
+                    "unit": ""
+                  },
+                  {
+                    "id": "cyTicks",
+                    "type": "slider",
+                    "label": "Frame Ticks Every (frames, 0 = off)",
+                    "min": 0,
+                    "max": 30,
+                    "default": 0,
+                    "step": 1,
+                    "unit": ""
+                  },
+                  {
+                    "id": "cyLabelSize",
+                    "type": "slider",
+                    "label": "Label Size",
+                    "min": 8,
+                    "max": 120,
+                    "default": 28,
+                    "step": 0,
+                    "unit": ""
+                  },
+                  {
+                    "id": "cyColorMode",
+                    "type": "choice",
+                    "label": "Colours",
+                    "options": [
+                      "By Layer Type",
+                      "One Colour"
+                    ],
+                    "default": 0
+                  },
+                  {
+                    "id": "cyColor",
+                    "type": "color",
+                    "label": "Colour",
+                    "default": "#33D6FF"
+                  },
+                  {
+                    "id": "cyMeasure",
+                    "type": "choice",
+                    "label": "Box From",
+                    "options": [
+                      "Layer Size, Else Rendered Pixels",
+                      "Rendered Pixels",
+                      "Layer Size Only"
+                    ],
+                    "default": 0
+                  },
+                  {
+                    "id": "cyReplace",
+                    "type": "toggle",
+                    "label": "Replace Existing Overlays",
+                    "default": true
+                  },
+                  {
+                    "id": "cyGo",
+                    "type": "button",
+                    "label": "Draw Overlays",
+                    "onClick": "cyBuild",
+                    "style": "primary"
+                  }
+                ]
+              },
+              {
+                "id": "cyTabView",
+                "type": "section",
+                "title": "Breakdown",
+                "collapsed": false,
+                "children": [
+                  {
+                    "id": "cyViewHelp",
+                    "type": "label",
+                    "text": "For a breakdown render: show or hide overlays, and hide or dim the artwork under them."
+                  },
+                  {
+                    "id": "cyR4",
+                    "type": "row",
+                    "children": [
+                      {
+                        "id": "cyTogB",
+                        "type": "button",
+                        "label": "Show / Hide Overlays",
+                        "onClick": "cyToggle",
+                        "style": "secondary"
+                      },
+                      {
+                        "id": "cyDelB",
+                        "type": "button",
+                        "label": "Delete Overlays",
+                        "onClick": "cyRemove",
+                        "style": "danger"
+                      }
+                    ]
+                  },
+                  {
+                    "id": "cyDim",
+                    "type": "slider",
+                    "label": "Artwork Opacity For Wireframe (%) (0 = hidden)",
+                    "min": 0,
+                    "max": 100,
+                    "default": 0,
+                    "step": 0,
+                    "unit": ""
+                  },
+                  {
+                    "id": "cyR5",
+                    "type": "row",
+                    "children": [
+                      {
+                        "id": "cyWireB",
+                        "type": "button",
+                        "label": "Wireframe",
+                        "onClick": "cyWire",
+                        "style": "primary"
+                      },
+                      {
+                        "id": "cyRestB",
+                        "type": "button",
+                        "label": "Restore Artwork",
+                        "onClick": "cyRestore",
+                        "style": "secondary"
+                      }
+                    ]
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      }
+    ],
+    "actions": [
+      {
+        "id": "cyOpen",
+        "title": "Cyclops",
+        "placement": "editor.menu",
+        "panel": "cyMain"
+      },
+      {
+        "id": "cyBarA",
+        "title": "Cyclops",
+        "placement": "layer.toolbar",
+        "icon": "eye",
+        "panel": "cyMain"
+      }
+    ]
+  }
+}

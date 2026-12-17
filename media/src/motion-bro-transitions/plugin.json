@@ -1,0 +1,497 @@
+{
+  "aureaPlugin": 3.1,
+  "id": "community.mdfx.motion-bro-transitions",
+  "version": "1.0.0",
+  "author": "aurea-plugins (independent implementation)",
+  "name": {
+    "en": "Motion Bro Transitions",
+    "pt-BR": "Motion Bro Transitions"
+  },
+  "description": {
+    "en": "The transition engine of the Motion Bro panel: thirty transitions from this layer to an incoming layer (crossfade, dip, push, slide over, wipes, irises, zoom through, whip pan, spin zoom, blinds, checker, tiles, pixelate, glitch, RGB split, light leak, luma fade, ripple, swirl, card flip, doors, burn, morph, stretch, kaleido, blur dissolve, flash) with integrated motion blur. Keyframe Progress, or let Auto time it. Independent counterpart of the After Effects tool \"Motion Bro Transitions\" for AUREA, written from scratch (own shaders, scripts and interface; no code, presets, icons or assets of the original). Not affiliated with or endorsed by its author.",
+    "pt-BR": "The transition engine of the Motion Bro panel: thirty transitions from this layer to an incoming layer (crossfade, dip, push, slide over, wipes, irises, zoom through, whip pan, spin zoom, blinds, checker, tiles, pixelate, glitch, RGB split, light leak, luma fade, ripple, swirl, card flip, doors, burn, morph, stretch, kaleido, blur dissolve, flash) with integrated motion blur. Keyframe Progress, or let Auto time it. Equivalente independente da ferramenta \"Motion Bro Transitions\" do After Effects para o AUREA, escrito do zero (shaders, scripts e interface proprios). Sem vinculo com o autor original."
+  },
+  "category": "Media Transitions",
+  "kind": "shader",
+  "params": [
+    {
+      "id": "transition",
+      "type": "enum",
+      "label": "Transition",
+      "options": [
+        "Crossfade",
+        "Dip To Color",
+        "Push",
+        "Slide Over",
+        "Linear Wipe",
+        "Clock Wipe",
+        "Circle Iris",
+        "Polygon Iris",
+        "Zoom Through",
+        "Whip Pan",
+        "Spin Zoom",
+        "Blinds",
+        "Checker",
+        "Pixelate",
+        "Glitch Slices",
+        "RGB Split",
+        "Light Leak",
+        "Luma Fade",
+        "Ripple",
+        "Swirl",
+        "Card Flip",
+        "Doors",
+        "Tiles Scale",
+        "Burn Dissolve",
+        "Star Iris",
+        "Morph Displace",
+        "Stretch",
+        "Kaleido",
+        "Blur Dissolve",
+        "Flash Cut"
+      ],
+      "default": 2
+    },
+    {
+      "id": "incoming",
+      "type": "layerImage",
+      "label": "Incoming Layer"
+    },
+    {
+      "id": "animMode",
+      "type": "enum",
+      "label": "Timing",
+      "options": [
+        "Auto",
+        "Progress (keyframed)"
+      ],
+      "default": 1
+    },
+    {
+      "id": "autoStart",
+      "type": "float",
+      "label": "Start (s)",
+      "default": 0,
+      "min": 0,
+      "max": 3600,
+      "visible_if": {
+        "param": "animMode",
+        "equals": 0
+      }
+    },
+    {
+      "id": "autoDur",
+      "type": "float",
+      "label": "Duration (s)",
+      "default": 0.6,
+      "min": 0.04,
+      "max": 60,
+      "visible_if": {
+        "param": "animMode",
+        "equals": 0
+      }
+    },
+    {
+      "id": "autoEase",
+      "type": "float",
+      "label": "Ease (%)",
+      "default": 70,
+      "min": 0,
+      "max": 100,
+      "visible_if": {
+        "param": "animMode",
+        "equals": 0
+      }
+    },
+    {
+      "id": "progress",
+      "type": "float",
+      "label": "Progress (%)",
+      "default": 0,
+      "min": 0,
+      "max": 100,
+      "visible_if": {
+        "param": "animMode",
+        "equals": 1
+      }
+    },
+    {
+      "id": "reverseT",
+      "type": "bool",
+      "label": "Reverse",
+      "default": false
+    },
+    {
+      "id": "direction",
+      "type": "angle",
+      "label": "Direction",
+      "default": 0,
+      "min": -360,
+      "max": 360
+    },
+    {
+      "id": "center",
+      "type": "point",
+      "label": "Center",
+      "default": [
+        0.5,
+        0.5
+      ]
+    },
+    {
+      "id": "blurAmount",
+      "type": "float",
+      "label": "Motion Blur (%)",
+      "default": 100,
+      "min": 0,
+      "max": 300
+    },
+    {
+      "id": "intensity",
+      "type": "float",
+      "label": "Intensity (%)",
+      "default": 100,
+      "min": 0,
+      "max": 300
+    },
+    {
+      "id": "count",
+      "type": "float",
+      "label": "Count (stripes, tiles, slices)",
+      "default": 8,
+      "min": 1,
+      "max": 64
+    },
+    {
+      "id": "sides",
+      "type": "float",
+      "label": "Sides (iris, kaleido)",
+      "default": 6,
+      "min": 3,
+      "max": 16
+    },
+    {
+      "id": "feather",
+      "type": "float",
+      "label": "Edge Feather (px)",
+      "default": 2,
+      "min": 0,
+      "max": 400
+    },
+    {
+      "id": "edgeWidth",
+      "type": "float",
+      "label": "Edge Glow Width (px)",
+      "default": 30,
+      "min": 1,
+      "max": 400
+    },
+    {
+      "id": "edgeGlow",
+      "type": "float",
+      "label": "Edge Glow (%)",
+      "default": 0,
+      "min": 0,
+      "max": 300
+    },
+    {
+      "id": "softness",
+      "type": "float",
+      "label": "Softness (%)",
+      "default": 20,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "invertLuma",
+      "type": "bool",
+      "label": "Invert Luma (Luma Fade)",
+      "default": false
+    },
+    {
+      "id": "flash",
+      "type": "float",
+      "label": "Flash (%)",
+      "default": 60,
+      "min": 0,
+      "max": 200
+    },
+    {
+      "id": "hold",
+      "type": "float",
+      "label": "Hold (%) (Dip, Flash)",
+      "default": 10,
+      "min": 0,
+      "max": 90
+    },
+    {
+      "id": "randomness",
+      "type": "float",
+      "label": "Randomness (%)",
+      "default": 40,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "seed",
+      "type": "float",
+      "label": "Seed",
+      "default": 1,
+      "min": 0,
+      "max": 1000
+    },
+    {
+      "id": "tColor",
+      "type": "color",
+      "label": "Color",
+      "default": "#FFFFFF"
+    }
+  ],
+  "presets": [
+    {
+      "name": "Crossfade",
+      "set": {
+        "transition": 0,
+        "progress": 50
+      },
+      "id": "crossfade"
+    },
+    {
+      "name": "Dip To Color",
+      "set": {
+        "transition": 1,
+        "progress": 50
+      },
+      "id": "dip-to-color"
+    },
+    {
+      "name": "Push",
+      "set": {
+        "transition": 2,
+        "progress": 50
+      },
+      "id": "push"
+    },
+    {
+      "name": "Slide Over",
+      "set": {
+        "transition": 3,
+        "progress": 50
+      },
+      "id": "slide-over"
+    },
+    {
+      "name": "Linear Wipe",
+      "set": {
+        "transition": 4,
+        "progress": 50
+      },
+      "id": "linear-wipe"
+    },
+    {
+      "name": "Clock Wipe",
+      "set": {
+        "transition": 5,
+        "progress": 50
+      },
+      "id": "clock-wipe"
+    },
+    {
+      "name": "Circle Iris",
+      "set": {
+        "transition": 6,
+        "progress": 50
+      },
+      "id": "circle-iris"
+    },
+    {
+      "name": "Polygon Iris",
+      "set": {
+        "transition": 7,
+        "progress": 50
+      },
+      "id": "polygon-iris"
+    },
+    {
+      "name": "Zoom Through",
+      "set": {
+        "transition": 8,
+        "progress": 50
+      },
+      "id": "zoom-through"
+    },
+    {
+      "name": "Whip Pan",
+      "set": {
+        "transition": 9,
+        "progress": 50
+      },
+      "id": "whip-pan"
+    },
+    {
+      "name": "Spin Zoom",
+      "set": {
+        "transition": 10,
+        "progress": 50
+      },
+      "id": "spin-zoom"
+    },
+    {
+      "name": "Blinds",
+      "set": {
+        "transition": 11,
+        "progress": 50
+      },
+      "id": "blinds"
+    },
+    {
+      "name": "Checker",
+      "set": {
+        "transition": 12,
+        "progress": 50
+      },
+      "id": "checker"
+    },
+    {
+      "name": "Pixelate",
+      "set": {
+        "transition": 13,
+        "progress": 50
+      },
+      "id": "pixelate"
+    },
+    {
+      "name": "Glitch Slices",
+      "set": {
+        "transition": 14,
+        "progress": 50
+      },
+      "id": "glitch-slices"
+    },
+    {
+      "name": "RGB Split",
+      "set": {
+        "transition": 15,
+        "progress": 50
+      },
+      "id": "rgb-split"
+    },
+    {
+      "name": "Light Leak",
+      "set": {
+        "transition": 16,
+        "progress": 50
+      },
+      "id": "light-leak"
+    },
+    {
+      "name": "Luma Fade",
+      "set": {
+        "transition": 17,
+        "progress": 50
+      },
+      "id": "luma-fade"
+    },
+    {
+      "name": "Ripple",
+      "set": {
+        "transition": 18,
+        "progress": 50
+      },
+      "id": "ripple"
+    },
+    {
+      "name": "Swirl",
+      "set": {
+        "transition": 19,
+        "progress": 50
+      },
+      "id": "swirl"
+    },
+    {
+      "name": "Card Flip",
+      "set": {
+        "transition": 20,
+        "progress": 50
+      },
+      "id": "card-flip"
+    },
+    {
+      "name": "Doors",
+      "set": {
+        "transition": 21,
+        "progress": 50
+      },
+      "id": "doors"
+    },
+    {
+      "name": "Tiles Scale",
+      "set": {
+        "transition": 22,
+        "progress": 50
+      },
+      "id": "tiles-scale"
+    },
+    {
+      "name": "Burn Dissolve",
+      "set": {
+        "transition": 23,
+        "progress": 50
+      },
+      "id": "burn-dissolve"
+    },
+    {
+      "name": "Star Iris",
+      "set": {
+        "transition": 24,
+        "progress": 50
+      },
+      "id": "star-iris"
+    },
+    {
+      "name": "Morph Displace",
+      "set": {
+        "transition": 25,
+        "progress": 50
+      },
+      "id": "morph-displace"
+    },
+    {
+      "name": "Stretch",
+      "set": {
+        "transition": 26,
+        "progress": 50
+      },
+      "id": "stretch"
+    },
+    {
+      "name": "Kaleido",
+      "set": {
+        "transition": 27,
+        "progress": 50
+      },
+      "id": "kaleido"
+    },
+    {
+      "name": "Blur Dissolve",
+      "set": {
+        "transition": 28,
+        "progress": 50
+      },
+      "id": "blur-dissolve"
+    },
+    {
+      "name": "Flash Cut",
+      "set": {
+        "transition": 29,
+        "progress": 50
+      },
+      "id": "flash-cut"
+    }
+  ],
+  "passes": [
+    {
+      "shader": "main.frag"
+    }
+  ]
+}

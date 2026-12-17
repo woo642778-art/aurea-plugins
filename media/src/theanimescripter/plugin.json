@@ -1,0 +1,289 @@
+{
+  "aureaPlugin": 3.1,
+  "id": "community.mdfx.theanimescripter",
+  "version": "1.0.0",
+  "author": "aurea-plugins (independent implementation)",
+  "name": {
+    "en": "TheAnimeScripter",
+    "pt-BR": "TheAnimeScripter"
+  },
+  "description": {
+    "en": "Anime footage restoration chain: compression deblocking, guided denoise, debanding, edge-directed reconstruction for footage scaled up 1x to 4x (multi-kernel averaging), shock-filter deblur, line darkening and thinning for drawn lines, and contrast adaptive sharpening; split and difference views. Frame interpolation and deduplication need new frames, which an effect cannot make. Independent counterpart of the After Effects tool \"TheAnimeScripter\" for AUREA, written from scratch (own shaders, scripts and interface; no code, presets, icons or assets of the original). Not affiliated with or endorsed by its author.",
+    "pt-BR": "Anime footage restoration chain: compression deblocking, guided denoise, debanding, edge-directed reconstruction for footage scaled up 1x to 4x (multi-kernel averaging), shock-filter deblur, line darkening and thinning for drawn lines, and contrast adaptive sharpening; split and difference views. Frame interpolation and deduplication need new frames, which an effect cannot make. Equivalente independente da ferramenta \"TheAnimeScripter\" do After Effects para o AUREA, escrito do zero (shaders, scripts e interface proprios). Sem vinculo com o autor original."
+  },
+  "category": "Media Restore",
+  "kind": "shader",
+  "params": [
+    {
+      "id": "upscaleFactor",
+      "type": "float",
+      "label": "Upscale Factor (footage scaled up by)",
+      "default": 1,
+      "min": 1,
+      "max": 4
+    },
+    {
+      "id": "edgeAdapt",
+      "type": "float",
+      "label": "Edge Adaptivity (%)",
+      "default": 100,
+      "min": 0,
+      "max": 300
+    },
+    {
+      "id": "quality",
+      "type": "enum",
+      "label": "Reconstruction Quality",
+      "options": [
+        "Fast",
+        "High (3 kernels)",
+        "Highest (5 kernels)"
+      ],
+      "default": 1
+    },
+    {
+      "id": "denoise",
+      "type": "float",
+      "label": "Denoise (%)",
+      "default": 30,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "deblock",
+      "type": "float",
+      "label": "Deblock JPEG / Compression (%)",
+      "default": 30,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "deband",
+      "type": "float",
+      "label": "Deband Threshold (%)",
+      "default": 1.2,
+      "min": 0,
+      "max": 6
+    },
+    {
+      "id": "debandRadius",
+      "type": "float",
+      "label": "Deband Radius (px)",
+      "default": 12,
+      "min": 2,
+      "max": 48
+    },
+    {
+      "id": "deblur",
+      "type": "float",
+      "label": "Deblur (shock filter) (%)",
+      "default": 50,
+      "min": 0,
+      "max": 150
+    },
+    {
+      "id": "lineDarken",
+      "type": "float",
+      "label": "Line Darken (%)",
+      "default": 30,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "lineThin",
+      "type": "float",
+      "label": "Line Thin (%)",
+      "default": 25,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "lineWidth",
+      "type": "float",
+      "label": "Line Width (px)",
+      "default": 1,
+      "min": 0.5,
+      "max": 4
+    },
+    {
+      "id": "sharpen",
+      "type": "float",
+      "label": "Sharpen (%)",
+      "default": 40,
+      "min": 0,
+      "max": 150
+    },
+    {
+      "id": "view",
+      "type": "enum",
+      "label": "View",
+      "options": [
+        "Result",
+        "Split (before / after)",
+        "Difference"
+      ],
+      "default": 0
+    },
+    {
+      "id": "splitPos",
+      "type": "float",
+      "label": "Split Position (%)",
+      "default": 50,
+      "min": 0,
+      "max": 100,
+      "visible_if": {
+        "param": "view",
+        "equals": 1
+      }
+    },
+    {
+      "id": "mixAmt",
+      "type": "float",
+      "label": "Mix With Original (%)",
+      "default": 100,
+      "min": 0,
+      "max": 100
+    }
+  ],
+  "presets": [
+    {
+      "name": "Restore Anime (default)",
+      "set": {},
+      "id": "restore-anime--default"
+    },
+    {
+      "name": "Upscale 2x Anime",
+      "set": {
+        "upscaleFactor": 2,
+        "deblur": 70,
+        "lineThin": 35,
+        "sharpen": 50
+      },
+      "id": "upscale-2x-anime"
+    },
+    {
+      "name": "Upscale 4x Anime",
+      "set": {
+        "upscaleFactor": 4,
+        "quality": 2,
+        "deblur": 90,
+        "lineThin": 40,
+        "sharpen": 60,
+        "denoise": 40
+      },
+      "id": "upscale-4x-anime"
+    },
+    {
+      "name": "Old DVD Clean",
+      "set": {
+        "denoise": 55,
+        "deblock": 70,
+        "deband": 2.5,
+        "deblur": 60,
+        "lineDarken": 45
+      },
+      "id": "old-dvd-clean"
+    },
+    {
+      "name": "Heavy Compression Fix",
+      "set": {
+        "denoise": 70,
+        "deblock": 100,
+        "deband": 3.5,
+        "debandRadius": 20,
+        "sharpen": 25
+      },
+      "id": "heavy-compression-fix"
+    },
+    {
+      "name": "Line Art Boost",
+      "set": {
+        "lineDarken": 70,
+        "lineThin": 55,
+        "deblur": 80,
+        "denoise": 15
+      },
+      "id": "line-art-boost"
+    },
+    {
+      "name": "Gentle Denoise Only",
+      "set": {
+        "denoise": 45,
+        "deblock": 0,
+        "deblur": 0,
+        "lineDarken": 0,
+        "lineThin": 0,
+        "sharpen": 0
+      },
+      "id": "gentle-denoise-only"
+    },
+    {
+      "name": "Deband Only",
+      "set": {
+        "denoise": 0,
+        "deblock": 0,
+        "deband": 3,
+        "deblur": 0,
+        "lineDarken": 0,
+        "lineThin": 0,
+        "sharpen": 0
+      },
+      "id": "deband-only"
+    },
+    {
+      "name": "Compare Split",
+      "set": {
+        "view": 1,
+        "upscaleFactor": 2
+      },
+      "id": "compare-split"
+    }
+  ],
+  "passes": [
+    {
+      "shader": "pass1.frag",
+      "target": "tasdn"
+    },
+    {
+      "shader": "pass2.frag",
+      "target": "tasdb",
+      "inputs": {
+        "tasdn": "tasdn"
+      }
+    },
+    {
+      "shader": "pass3.frag",
+      "target": "tasrc",
+      "inputs": {
+        "tasdb": "tasdb"
+      }
+    },
+    {
+      "shader": "pass4.frag",
+      "target": "tass1",
+      "inputs": {
+        "tasrc": "tasrc"
+      }
+    },
+    {
+      "shader": "pass5.frag",
+      "target": "tass2",
+      "inputs": {
+        "tass1": "tass1"
+      }
+    },
+    {
+      "shader": "pass6.frag",
+      "target": "tasln",
+      "inputs": {
+        "tass2": "tass2"
+      }
+    },
+    {
+      "shader": "pass7.frag",
+      "inputs": {
+        "tasln": "tasln"
+      }
+    }
+  ]
+}

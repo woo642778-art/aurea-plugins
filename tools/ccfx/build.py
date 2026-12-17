@@ -193,6 +193,16 @@ SUITES = {
                    " affiliated with or endorsed by its author."),
         notice_pt=("Equivalente independente da ferramenta \"{orig}\" do After Effects para o AUREA, escrito do zero"
                    " como painel do AUREA (scripts e interface proprios). Sem vinculo com o autor original.")),
+    "media": dict(
+        modules=["md_shaders", "md_panels"],
+        id_prefix="community.mdfx.", out="media", cat_prefix="Media ",
+        bundle="Media & Production Tools Bundle.zip", format=3.1, version="1.0.0",
+        author="aurea-plugins (independent implementation)",
+        notice_en=("Independent counterpart of the After Effects tool \"{orig}\" for AUREA, written from scratch"
+                   " (own shaders, scripts and interface; no code, presets, icons or assets of the original). Not"
+                   " affiliated with or endorsed by its author."),
+        notice_pt=("Equivalente independente da ferramenta \"{orig}\" do After Effects para o AUREA, escrito do zero"
+                   " (shaders, scripts e interface proprios). Sem vinculo com o autor original.")),
     "satori": dict(
         modules=["sa_melt", "sa_block", "sa_mosaic", "sa_trace", "sa_time"],
         id_prefix="community.safx.", out="satori", cat_prefix="Satori ",
@@ -233,6 +243,7 @@ AE_NAMES = {
     "rowbyte": ("Rowbyte", "Rowbyte Plugins Bundle.zip", "{orig}"),
     "satori": ("Satori", "Satori Plugins Bundle.zip", "{orig}"),
     "workflow": ("Workflow", "Workflow & Utilities Bundle.zip", "{orig}"),
+    "media": ("Media", "Media & Production Tools Bundle.zip", "{orig}"),
 }
 # Names as the current installers list them in the After Effects effect menu (Red Giant 2024+ merged installer,
 # Video Copilot, RE:Vision): the vendor prefix lives in the category, not in the effect name.
