@@ -1,0 +1,476 @@
+{
+  "aureaPlugin": 3.1,
+  "id": "community.lxfx.crates-easy-glow",
+  "version": "1.0.0",
+  "author": "aurea-plugins (independent implementation)",
+  "name": {
+    "en": "LX Crates Easy Glow",
+    "pt-BR": "LX Crates Easy Glow"
+  },
+  "description": {
+    "en": "One step physically based glow that reaches across the whole frame with inverse-square falloff: ten gaussian octaves summed with falloff weights, soft threshold, colour / luminance / alpha source, saturation, tint, stretch at any angle, chromatic spread, core amount, flicker and four composites. Independent counterpart of the ProductionCrate LaForge tool \"Crates Easy Glow\" for AUREA, written from scratch (own maths, presets and look; no ProductionCrate code, presets or assets). Not affiliated with or endorsed by ProductionCrate.",
+    "pt-BR": "One step physically based glow that reaches across the whole frame with inverse-square falloff: ten gaussian octaves summed with falloff weights, soft threshold, colour / luminance / alpha source, saturation, tint, stretch at any angle, chromatic spread, core amount, flicker and four composites. Equivalente independente da ferramenta \"Crates Easy Glow\" do ProductionCrate LaForge para o AUREA, escrito do zero (matematica, presets e visual proprios; nenhum codigo, preset ou recurso do ProductionCrate). Sem vinculo com o ProductionCrate."
+  },
+  "category": "LX Light",
+  "kind": "shader",
+  "params": [
+    {
+      "id": "intensity",
+      "type": "float",
+      "label": "Intensity",
+      "default": 1.0,
+      "min": 0,
+      "max": 50
+    },
+    {
+      "id": "radius",
+      "type": "float",
+      "label": "Radius (px)",
+      "default": 600,
+      "min": 1,
+      "max": 4000
+    },
+    {
+      "id": "threshold",
+      "type": "float",
+      "label": "Threshold",
+      "default": 0.35,
+      "min": 0,
+      "max": 4
+    },
+    {
+      "id": "softness",
+      "type": "float",
+      "label": "Threshold Softness",
+      "default": 0.4,
+      "min": 0,
+      "max": 1
+    },
+    {
+      "id": "falloff",
+      "type": "float",
+      "label": "Falloff (1 = inverse square)",
+      "default": 1.0,
+      "min": 0.4,
+      "max": 2.5
+    },
+    {
+      "id": "glowSource",
+      "type": "enum",
+      "label": "Glow Source",
+      "options": [
+        "Colour",
+        "Luminance",
+        "Alpha"
+      ],
+      "default": 0
+    },
+    {
+      "id": "glowSat",
+      "type": "float",
+      "label": "Saturation (%)",
+      "default": 100,
+      "min": 0,
+      "max": 400
+    },
+    {
+      "id": "tintColor",
+      "type": "color",
+      "label": "Tint Colour",
+      "default": "#FFFFFF"
+    },
+    {
+      "id": "tintAmount",
+      "type": "float",
+      "label": "Tint Amount (%)",
+      "default": 0,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "stretch",
+      "type": "float",
+      "label": "Stretch (%)",
+      "default": 0,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "stretchAngle",
+      "type": "angle",
+      "label": "Stretch Angle",
+      "default": 0,
+      "min": -360,
+      "max": 360
+    },
+    {
+      "id": "chroma",
+      "type": "float",
+      "label": "Chromatic Spread",
+      "default": 0,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "chromaCenter",
+      "type": "point",
+      "label": "Chromatic Centre",
+      "default": [
+        0.5,
+        0.5
+      ]
+    },
+    {
+      "id": "coreAmount",
+      "type": "float",
+      "label": "Core (%)",
+      "default": 100,
+      "min": 0,
+      "max": 400
+    },
+    {
+      "id": "flicker",
+      "type": "float",
+      "label": "Flicker (%)",
+      "default": 0,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "flickerSpeed",
+      "type": "float",
+      "label": "Flicker Speed (per s)",
+      "default": 12,
+      "min": 0,
+      "max": 60
+    },
+    {
+      "id": "seed",
+      "type": "int",
+      "label": "Random Seed",
+      "default": 0,
+      "min": 0,
+      "max": 10000
+    },
+    {
+      "id": "srcOpacity",
+      "type": "float",
+      "label": "Source Opacity (%)",
+      "default": 100,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "composite",
+      "type": "enum",
+      "label": "Composite",
+      "options": [
+        "Add",
+        "Screen",
+        "Glow Only",
+        "Behind"
+      ],
+      "default": 0
+    }
+  ],
+  "presets": [
+    {
+      "name": "Default Glow",
+      "set": {},
+      "id": "default-glow"
+    },
+    {
+      "name": "Orange Tint",
+      "set": {
+        "tintColor": "#FF8A2B",
+        "tintAmount": 70,
+        "intensity": 1.3
+      },
+      "id": "orange-tint"
+    },
+    {
+      "name": "Stretched Glow",
+      "set": {
+        "stretch": 85,
+        "intensity": 1.4,
+        "threshold": 0.6
+      },
+      "id": "stretched-glow"
+    },
+    {
+      "name": "Vertical Stretch",
+      "set": {
+        "stretch": 80,
+        "stretchAngle": 90,
+        "intensity": 1.2,
+        "threshold": 0.6
+      },
+      "id": "vertical-stretch"
+    },
+    {
+      "name": "Soft Bloom",
+      "set": {
+        "intensity": 0.6,
+        "threshold": 0.55,
+        "softness": 0.9,
+        "radius": 900
+      },
+      "id": "soft-bloom"
+    },
+    {
+      "name": "Neon Pop",
+      "set": {
+        "intensity": 2.2,
+        "threshold": 0.15,
+        "glowSat": 180,
+        "radius": 300
+      },
+      "id": "neon-pop"
+    },
+    {
+      "name": "Tight Hot Core",
+      "set": {
+        "intensity": 2.5,
+        "falloff": 1.5,
+        "radius": 120,
+        "threshold": 0.7
+      },
+      "id": "tight-hot-core"
+    },
+    {
+      "name": "Whole Frame Haze",
+      "set": {
+        "intensity": 0.9,
+        "falloff": 0.75,
+        "radius": 4000,
+        "threshold": 0.45
+      },
+      "id": "whole-frame-haze"
+    },
+    {
+      "name": "Flickering Light",
+      "set": {
+        "intensity": 1.4,
+        "flicker": 45,
+        "flickerSpeed": 14
+      },
+      "id": "flickering-light"
+    },
+    {
+      "name": "Chromatic Glow",
+      "set": {
+        "intensity": 1.3,
+        "chroma": 60
+      },
+      "id": "chromatic-glow"
+    },
+    {
+      "name": "Cold Blue",
+      "set": {
+        "tintColor": "#57A8FF",
+        "tintAmount": 75,
+        "intensity": 1.4
+      },
+      "id": "cold-blue"
+    },
+    {
+      "name": "Glow Only",
+      "set": {
+        "composite": 2,
+        "intensity": 1.2
+      },
+      "id": "glow-only"
+    }
+  ],
+  "passes": [
+    {
+      "shader": "pass1.frag",
+      "target": "gle",
+      "scale": 0.5
+    },
+    {
+      "shader": "pass2.frag",
+      "target": "gl1a",
+      "scale": 0.5,
+      "inputs": {
+        "gle": "gle"
+      }
+    },
+    {
+      "shader": "pass3.frag",
+      "target": "gl1b",
+      "scale": 0.5,
+      "inputs": {
+        "gl1a": "gl1a"
+      }
+    },
+    {
+      "shader": "pass4.frag",
+      "target": "gl2a",
+      "scale": 0.5,
+      "inputs": {
+        "gl1b": "gl1b"
+      }
+    },
+    {
+      "shader": "pass5.frag",
+      "target": "gl2b",
+      "scale": 0.5,
+      "inputs": {
+        "gl2a": "gl2a"
+      }
+    },
+    {
+      "shader": "pass6.frag",
+      "target": "gl3a",
+      "scale": 0.25,
+      "inputs": {
+        "gl2b": "gl2b"
+      }
+    },
+    {
+      "shader": "pass7.frag",
+      "target": "gl3b",
+      "scale": 0.25,
+      "inputs": {
+        "gl3a": "gl3a"
+      }
+    },
+    {
+      "shader": "pass8.frag",
+      "target": "gl4a",
+      "scale": 0.25,
+      "inputs": {
+        "gl3b": "gl3b"
+      }
+    },
+    {
+      "shader": "pass9.frag",
+      "target": "gl4b",
+      "scale": 0.25,
+      "inputs": {
+        "gl4a": "gl4a"
+      }
+    },
+    {
+      "shader": "pass10.frag",
+      "target": "gl5a",
+      "scale": 0.125,
+      "inputs": {
+        "gl4b": "gl4b"
+      }
+    },
+    {
+      "shader": "pass11.frag",
+      "target": "gl5b",
+      "scale": 0.125,
+      "inputs": {
+        "gl5a": "gl5a"
+      }
+    },
+    {
+      "shader": "pass12.frag",
+      "target": "gl6a",
+      "scale": 0.125,
+      "inputs": {
+        "gl5b": "gl5b"
+      }
+    },
+    {
+      "shader": "pass13.frag",
+      "target": "gl6b",
+      "scale": 0.125,
+      "inputs": {
+        "gl6a": "gl6a"
+      }
+    },
+    {
+      "shader": "pass14.frag",
+      "target": "gl7a",
+      "scale": 0.125,
+      "inputs": {
+        "gl6b": "gl6b"
+      }
+    },
+    {
+      "shader": "pass15.frag",
+      "target": "gl7b",
+      "scale": 0.125,
+      "inputs": {
+        "gl7a": "gl7a"
+      }
+    },
+    {
+      "shader": "pass16.frag",
+      "target": "gl8a",
+      "scale": 0.125,
+      "inputs": {
+        "gl7b": "gl7b"
+      }
+    },
+    {
+      "shader": "pass17.frag",
+      "target": "gl8b",
+      "scale": 0.125,
+      "inputs": {
+        "gl8a": "gl8a"
+      }
+    },
+    {
+      "shader": "pass18.frag",
+      "target": "gl9a",
+      "scale": 0.125,
+      "inputs": {
+        "gl8b": "gl8b"
+      }
+    },
+    {
+      "shader": "pass19.frag",
+      "target": "gl9b",
+      "scale": 0.125,
+      "inputs": {
+        "gl9a": "gl9a"
+      }
+    },
+    {
+      "shader": "pass20.frag",
+      "target": "gl10a",
+      "scale": 0.125,
+      "inputs": {
+        "gl9b": "gl9b"
+      }
+    },
+    {
+      "shader": "pass21.frag",
+      "target": "gl10b",
+      "scale": 0.125,
+      "inputs": {
+        "gl10a": "gl10a"
+      }
+    },
+    {
+      "shader": "pass22.frag",
+      "target": "glw",
+      "scale": 0.125,
+      "inputs": {
+        "gl6b": "gl6b",
+        "gl7b": "gl7b",
+        "gl8b": "gl8b",
+        "gl9b": "gl9b",
+        "gl10b": "gl10b"
+      }
+    },
+    {
+      "shader": "pass23.frag",
+      "inputs": {
+        "gl1b": "gl1b",
+        "gl2b": "gl2b",
+        "gl3b": "gl3b",
+        "gl4b": "gl4b",
+        "gl5b": "gl5b",
+        "glw": "glw"
+      }
+    }
+  ],
+  "margin": 400
+}

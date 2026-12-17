@@ -1,0 +1,336 @@
+{
+  "aureaPlugin": 3.1,
+  "id": "community.lxfx.crates-lightray",
+  "version": "1.0.0",
+  "author": "aurea-plugins (independent implementation)",
+  "name": {
+    "en": "LX Crates Lightray",
+    "pt-BR": "LX Crates Lightray"
+  },
+  "description": {
+    "en": "Volumetric god rays from any point: highlight, luminance, alpha or inverse alpha source, three log-radial smear passes (4096 effective taps) with exponential decay, angular ray breakup noise with evolution, source falloff, occluder layer, colour, ray glow, flicker and four composites. Independent counterpart of the ProductionCrate LaForge tool \"Crates Lightray\" for AUREA, written from scratch (own maths, presets and look; no ProductionCrate code, presets or assets). Not affiliated with or endorsed by ProductionCrate.",
+    "pt-BR": "Volumetric god rays from any point: highlight, luminance, alpha or inverse alpha source, three log-radial smear passes (4096 effective taps) with exponential decay, angular ray breakup noise with evolution, source falloff, occluder layer, colour, ray glow, flicker and four composites. Equivalente independente da ferramenta \"Crates Lightray\" do ProductionCrate LaForge para o AUREA, escrito do zero (matematica, presets e visual proprios; nenhum codigo, preset ou recurso do ProductionCrate). Sem vinculo com o ProductionCrate."
+  },
+  "category": "LX Light",
+  "kind": "shader",
+  "params": [
+    {
+      "id": "center",
+      "type": "point",
+      "label": "Light Centre",
+      "default": [
+        0.7,
+        0.35
+      ]
+    },
+    {
+      "id": "intensity",
+      "type": "float",
+      "label": "Intensity",
+      "default": 1.0,
+      "min": 0,
+      "max": 50
+    },
+    {
+      "id": "rayLength",
+      "type": "float",
+      "label": "Ray Length (%)",
+      "default": 70,
+      "min": 0,
+      "max": 99
+    },
+    {
+      "id": "decay",
+      "type": "float",
+      "label": "Decay (%)",
+      "default": 40,
+      "min": 0,
+      "max": 300
+    },
+    {
+      "id": "raySource",
+      "type": "enum",
+      "label": "Ray Source",
+      "options": [
+        "Colour Highlights",
+        "Luminance",
+        "Alpha",
+        "Behind Alpha (inverse)"
+      ],
+      "default": 0
+    },
+    {
+      "id": "threshold",
+      "type": "float",
+      "label": "Threshold",
+      "default": 0.45,
+      "min": 0,
+      "max": 4
+    },
+    {
+      "id": "centerFalloff",
+      "type": "float",
+      "label": "Source Falloff From Centre",
+      "default": 0,
+      "min": 0,
+      "max": 500
+    },
+    {
+      "id": "rayNoise",
+      "type": "float",
+      "label": "Ray Breakup (%)",
+      "default": 45,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "noiseDetail",
+      "type": "float",
+      "label": "Ray Count",
+      "default": 24,
+      "min": 1,
+      "max": 200
+    },
+    {
+      "id": "evolution",
+      "type": "angle",
+      "label": "Evolution",
+      "default": 0,
+      "min": -36000,
+      "max": 36000
+    },
+    {
+      "id": "noiseSpeed",
+      "type": "float",
+      "label": "Evolution Speed",
+      "default": 10,
+      "min": -500,
+      "max": 500
+    },
+    {
+      "id": "rayColor",
+      "type": "color",
+      "label": "Ray Colour",
+      "default": "#FFE6C2"
+    },
+    {
+      "id": "colorize",
+      "type": "float",
+      "label": "Colourise (%)",
+      "default": 35,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "raySat",
+      "type": "float",
+      "label": "Source Saturation (%)",
+      "default": 100,
+      "min": 0,
+      "max": 300
+    },
+    {
+      "id": "rayGlow",
+      "type": "float",
+      "label": "Ray Glow (%)",
+      "default": 60,
+      "min": 0,
+      "max": 400
+    },
+    {
+      "id": "occLayer",
+      "type": "layerImage",
+      "label": "Occluder Layer (blocks rays)"
+    },
+    {
+      "id": "occStrength",
+      "type": "float",
+      "label": "Occluder Strength (%)",
+      "default": 100,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "flicker",
+      "type": "float",
+      "label": "Flicker (%)",
+      "default": 0,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "flickerSpeed",
+      "type": "float",
+      "label": "Flicker Speed (per s)",
+      "default": 10,
+      "min": 0,
+      "max": 60
+    },
+    {
+      "id": "seed",
+      "type": "int",
+      "label": "Random Seed",
+      "default": 0,
+      "min": 0,
+      "max": 10000
+    },
+    {
+      "id": "composite",
+      "type": "enum",
+      "label": "Composite",
+      "options": [
+        "Add",
+        "Screen",
+        "Rays Only",
+        "Behind"
+      ],
+      "default": 0
+    }
+  ],
+  "presets": [
+    {
+      "name": "Sun Through Clouds",
+      "set": {},
+      "id": "sun-through-clouds"
+    },
+    {
+      "name": "Long Cathedral Beams",
+      "set": {
+        "rayLength": 92,
+        "decay": 20,
+        "intensity": 0.5,
+        "rayNoise": 70,
+        "noiseDetail": 40
+      },
+      "id": "long-cathedral-beams"
+    },
+    {
+      "name": "Short Burst",
+      "set": {
+        "rayLength": 40,
+        "decay": 80,
+        "intensity": 1.8
+      },
+      "id": "short-burst"
+    },
+    {
+      "name": "Smooth Rays",
+      "set": {
+        "rayNoise": 0,
+        "rayLength": 80
+      },
+      "id": "smooth-rays"
+    },
+    {
+      "name": "Rays From Behind Logo",
+      "set": {
+        "raySource": 3,
+        "center": [
+          0.5,
+          0.5
+        ],
+        "intensity": 0.6,
+        "rayLength": 85,
+        "rayColor": "#BFD8FF",
+        "colorize": 80
+      },
+      "id": "rays-from-behind-logo"
+    },
+    {
+      "name": "Text Light Burst",
+      "set": {
+        "raySource": 2,
+        "center": [
+          0.3,
+          0.2
+        ],
+        "intensity": 0.7,
+        "rayLength": 75
+      },
+      "id": "text-light-burst"
+    },
+    {
+      "name": "Warm Sunset",
+      "set": {
+        "rayColor": "#FF9A4D",
+        "colorize": 70,
+        "intensity": 1.4
+      },
+      "id": "warm-sunset"
+    },
+    {
+      "name": "Moonlight",
+      "set": {
+        "rayColor": "#8FB3FF",
+        "colorize": 85,
+        "intensity": 0.9,
+        "rayNoise": 60
+      },
+      "id": "moonlight"
+    },
+    {
+      "name": "Disco Spin",
+      "set": {
+        "noiseSpeed": 120,
+        "rayNoise": 90,
+        "noiseDetail": 16,
+        "intensity": 1.5
+      },
+      "id": "disco-spin"
+    },
+    {
+      "name": "Rays Only",
+      "set": {
+        "composite": 2
+      },
+      "id": "rays-only"
+    }
+  ],
+  "passes": [
+    {
+      "shader": "pass1.frag",
+      "target": "lre",
+      "scale": 0.5
+    },
+    {
+      "shader": "pass2.frag",
+      "target": "lr1",
+      "scale": 0.5,
+      "inputs": {
+        "lre": "lre"
+      }
+    },
+    {
+      "shader": "pass3.frag",
+      "target": "lr2",
+      "scale": 0.5,
+      "inputs": {
+        "lr1": "lr1"
+      }
+    },
+    {
+      "shader": "pass4.frag",
+      "target": "lr3",
+      "scale": 0.5,
+      "inputs": {
+        "lr2": "lr2"
+      }
+    },
+    {
+      "shader": "pass5.frag",
+      "target": "lrb",
+      "scale": 0.25,
+      "inputs": {
+        "lr3": "lr3"
+      }
+    },
+    {
+      "shader": "pass6.frag",
+      "inputs": {
+        "lr3": "lr3",
+        "lrb": "lrb"
+      }
+    }
+  ],
+  "margin": 200
+}

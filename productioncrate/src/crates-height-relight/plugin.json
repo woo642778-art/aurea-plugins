@@ -1,0 +1,520 @@
+{
+  "aureaPlugin": 3.1,
+  "id": "community.lxfx.crates-height-relight",
+  "version": "1.0.0",
+  "author": "aurea-plugins (independent implementation)",
+  "name": {
+    "en": "LX Crates Height Relight",
+    "pt-BR": "LX Crates Height Relight"
+  },
+  "description": {
+    "en": "Relights a 2D layer as a height field built from its luma or from a depth / Z layer: smoothing, contrast, two scale normals, up to three point or directional lights with colour, intensity, falloff, height field ray-marched soft shadows and Blinn specular, ambient, and relit / lighting / normal / height / add light outputs. Independent counterpart of the ProductionCrate LaForge tool \"Crates Height Relight\" for AUREA, written from scratch (own maths, presets and look; no ProductionCrate code, presets or assets). Not affiliated with or endorsed by ProductionCrate.",
+    "pt-BR": "Relights a 2D layer as a height field built from its luma or from a depth / Z layer: smoothing, contrast, two scale normals, up to three point or directional lights with colour, intensity, falloff, height field ray-marched soft shadows and Blinn specular, ambient, and relit / lighting / normal / height / add light outputs. Equivalente independente da ferramenta \"Crates Height Relight\" do ProductionCrate LaForge para o AUREA, escrito do zero (matematica, presets e visual proprios; nenhum codigo, preset ou recurso do ProductionCrate). Sem vinculo com o ProductionCrate."
+  },
+  "category": "LX Light",
+  "kind": "shader",
+  "params": [
+    {
+      "id": "heightLayer",
+      "type": "layerImage",
+      "label": "Height / Depth Layer (luma used)"
+    },
+    {
+      "id": "invertHeight",
+      "type": "bool",
+      "label": "Invert Height",
+      "default": false
+    },
+    {
+      "id": "heightContrast",
+      "type": "float",
+      "label": "Height Contrast (%)",
+      "default": 100,
+      "min": 0,
+      "max": 1000
+    },
+    {
+      "id": "heightBlur",
+      "type": "float",
+      "label": "Height Smoothing (px)",
+      "default": 3,
+      "min": 0,
+      "max": 200
+    },
+    {
+      "id": "depthAmount",
+      "type": "float",
+      "label": "Depth (px)",
+      "default": 40,
+      "min": 0,
+      "max": 2000
+    },
+    {
+      "id": "detail",
+      "type": "float",
+      "label": "Fine Detail (%)",
+      "default": 50,
+      "min": 0,
+      "max": 400
+    },
+    {
+      "id": "ambColor",
+      "type": "color",
+      "label": "Ambient Colour",
+      "default": "#FFFFFF"
+    },
+    {
+      "id": "ambient",
+      "type": "float",
+      "label": "Ambient (%)",
+      "default": 25,
+      "min": 0,
+      "max": 400
+    },
+    {
+      "id": "specular",
+      "type": "float",
+      "label": "Specular (%)",
+      "default": 35,
+      "min": 0,
+      "max": 1000
+    },
+    {
+      "id": "gloss",
+      "type": "float",
+      "label": "Glossiness (%)",
+      "default": 45,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "l1On",
+      "type": "bool",
+      "label": "Light 1",
+      "default": true
+    },
+    {
+      "id": "l1Pos",
+      "type": "point",
+      "label": "Light 1 Position",
+      "default": [
+        0.25,
+        0.25
+      ],
+      "visible_if": {
+        "param": "l1On",
+        "equals": true
+      }
+    },
+    {
+      "id": "l1Height",
+      "type": "float",
+      "label": "Light 1 Height (px)",
+      "default": 300,
+      "min": 1,
+      "max": 20000,
+      "visible_if": {
+        "param": "l1On",
+        "equals": true
+      }
+    },
+    {
+      "id": "l1Color",
+      "type": "color",
+      "label": "Light 1 Colour",
+      "default": "#FFF1DC",
+      "visible_if": {
+        "param": "l1On",
+        "equals": true
+      }
+    },
+    {
+      "id": "l1Int",
+      "type": "float",
+      "label": "Light 1 Intensity (%)",
+      "default": 140,
+      "min": 0,
+      "max": 2000,
+      "visible_if": {
+        "param": "l1On",
+        "equals": true
+      }
+    },
+    {
+      "id": "l1Radius",
+      "type": "float",
+      "label": "Light 1 Falloff Radius (px, 0 = none)",
+      "default": 0,
+      "min": 0,
+      "max": 20000,
+      "visible_if": {
+        "param": "l1On",
+        "equals": true
+      }
+    },
+    {
+      "id": "l1Dir",
+      "type": "bool",
+      "label": "Light 1 Directional",
+      "default": false,
+      "visible_if": {
+        "param": "l1On",
+        "equals": true
+      }
+    },
+    {
+      "id": "l1Shadow",
+      "type": "bool",
+      "label": "Light 1 Shadows",
+      "default": true,
+      "visible_if": {
+        "param": "l1On",
+        "equals": true
+      }
+    },
+    {
+      "id": "l2On",
+      "type": "bool",
+      "label": "Light 2",
+      "default": false
+    },
+    {
+      "id": "l2Pos",
+      "type": "point",
+      "label": "Light 2 Position",
+      "default": [
+        0.8,
+        0.3
+      ],
+      "visible_if": {
+        "param": "l2On",
+        "equals": true
+      }
+    },
+    {
+      "id": "l2Height",
+      "type": "float",
+      "label": "Light 2 Height (px)",
+      "default": 300,
+      "min": 1,
+      "max": 20000,
+      "visible_if": {
+        "param": "l2On",
+        "equals": true
+      }
+    },
+    {
+      "id": "l2Color",
+      "type": "color",
+      "label": "Light 2 Colour",
+      "default": "#5FA8FF",
+      "visible_if": {
+        "param": "l2On",
+        "equals": true
+      }
+    },
+    {
+      "id": "l2Int",
+      "type": "float",
+      "label": "Light 2 Intensity (%)",
+      "default": 60,
+      "min": 0,
+      "max": 2000,
+      "visible_if": {
+        "param": "l2On",
+        "equals": true
+      }
+    },
+    {
+      "id": "l2Radius",
+      "type": "float",
+      "label": "Light 2 Falloff Radius (px, 0 = none)",
+      "default": 0,
+      "min": 0,
+      "max": 20000,
+      "visible_if": {
+        "param": "l2On",
+        "equals": true
+      }
+    },
+    {
+      "id": "l2Dir",
+      "type": "bool",
+      "label": "Light 2 Directional",
+      "default": false,
+      "visible_if": {
+        "param": "l2On",
+        "equals": true
+      }
+    },
+    {
+      "id": "l2Shadow",
+      "type": "bool",
+      "label": "Light 2 Shadows",
+      "default": true,
+      "visible_if": {
+        "param": "l2On",
+        "equals": true
+      }
+    },
+    {
+      "id": "l3On",
+      "type": "bool",
+      "label": "Light 3",
+      "default": false
+    },
+    {
+      "id": "l3Pos",
+      "type": "point",
+      "label": "Light 3 Position",
+      "default": [
+        0.5,
+        0.9
+      ],
+      "visible_if": {
+        "param": "l3On",
+        "equals": true
+      }
+    },
+    {
+      "id": "l3Height",
+      "type": "float",
+      "label": "Light 3 Height (px)",
+      "default": 300,
+      "min": 1,
+      "max": 20000,
+      "visible_if": {
+        "param": "l3On",
+        "equals": true
+      }
+    },
+    {
+      "id": "l3Color",
+      "type": "color",
+      "label": "Light 3 Colour",
+      "default": "#FF5FA0",
+      "visible_if": {
+        "param": "l3On",
+        "equals": true
+      }
+    },
+    {
+      "id": "l3Int",
+      "type": "float",
+      "label": "Light 3 Intensity (%)",
+      "default": 50,
+      "min": 0,
+      "max": 2000,
+      "visible_if": {
+        "param": "l3On",
+        "equals": true
+      }
+    },
+    {
+      "id": "l3Radius",
+      "type": "float",
+      "label": "Light 3 Falloff Radius (px, 0 = none)",
+      "default": 0,
+      "min": 0,
+      "max": 20000,
+      "visible_if": {
+        "param": "l3On",
+        "equals": true
+      }
+    },
+    {
+      "id": "l3Dir",
+      "type": "bool",
+      "label": "Light 3 Directional",
+      "default": false,
+      "visible_if": {
+        "param": "l3On",
+        "equals": true
+      }
+    },
+    {
+      "id": "l3Shadow",
+      "type": "bool",
+      "label": "Light 3 Shadows",
+      "default": true,
+      "visible_if": {
+        "param": "l3On",
+        "equals": true
+      }
+    },
+    {
+      "id": "shadowSteps",
+      "type": "int",
+      "label": "Shadow Samples",
+      "default": 24,
+      "min": 0,
+      "max": 64
+    },
+    {
+      "id": "shadowLength",
+      "type": "float",
+      "label": "Shadow Length (px)",
+      "default": 600,
+      "min": 1,
+      "max": 20000
+    },
+    {
+      "id": "shadowSoft",
+      "type": "float",
+      "label": "Shadow Softness",
+      "default": 6,
+      "min": 0.1,
+      "max": 200
+    },
+    {
+      "id": "shadowDensity",
+      "type": "float",
+      "label": "Shadow Density (%)",
+      "default": 85,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "outMode",
+      "type": "enum",
+      "label": "Output",
+      "options": [
+        "Relit",
+        "Lighting Only",
+        "Normal Map",
+        "Height Map",
+        "Add Light"
+      ],
+      "default": 0
+    },
+    {
+      "id": "mixAmount",
+      "type": "float",
+      "label": "Mix (%)",
+      "default": 100,
+      "min": 0,
+      "max": 100
+    }
+  ],
+  "presets": [
+    {
+      "name": "Single Key Light",
+      "set": {},
+      "id": "single-key-light"
+    },
+    {
+      "name": "Three Light Rig",
+      "set": {
+        "l2On": true,
+        "l3On": true
+      },
+      "id": "three-light-rig"
+    },
+    {
+      "name": "Raking Side Light",
+      "set": {
+        "l1Pos": [
+          0.0,
+          0.5
+        ],
+        "l1Height": 60,
+        "l1Int": 220,
+        "ambient": 12
+      },
+      "id": "raking-side-light"
+    },
+    {
+      "name": "Embossed Relief",
+      "set": {
+        "depthAmount": 120,
+        "heightBlur": 1,
+        "detail": 150,
+        "ambient": 45
+      },
+      "id": "embossed-relief"
+    },
+    {
+      "name": "Neon Club",
+      "set": {
+        "l1On": false,
+        "l2On": true,
+        "l3On": true,
+        "l2Int": 200,
+        "l3Int": 200,
+        "ambient": 6
+      },
+      "id": "neon-club"
+    },
+    {
+      "name": "Sunset Directional",
+      "set": {
+        "l1Dir": true,
+        "l1Pos": [
+          0.95,
+          0.15
+        ],
+        "l1Height": 250,
+        "l1Color": "#FFA45C",
+        "l1Int": 180
+      },
+      "id": "sunset-directional"
+    },
+    {
+      "name": "Glossy Plastic",
+      "set": {
+        "specular": 180,
+        "gloss": 85,
+        "depthAmount": 60
+      },
+      "id": "glossy-plastic"
+    },
+    {
+      "name": "Lighting Only",
+      "set": {
+        "outMode": 1
+      },
+      "id": "lighting-only"
+    },
+    {
+      "name": "Normal Map",
+      "set": {
+        "outMode": 2
+      },
+      "id": "normal-map"
+    }
+  ],
+  "passes": [
+    {
+      "shader": "pass1.frag",
+      "target": "hrh"
+    },
+    {
+      "shader": "pass2.frag",
+      "target": "hrsa",
+      "inputs": {
+        "hrh": "hrh"
+      }
+    },
+    {
+      "shader": "pass3.frag",
+      "target": "hrsb",
+      "inputs": {
+        "hrsa": "hrsa"
+      }
+    },
+    {
+      "shader": "pass4.frag",
+      "target": "hrn",
+      "inputs": {
+        "hrsb": "hrsb",
+        "hrh": "hrh"
+      }
+    },
+    {
+      "shader": "pass5.frag",
+      "inputs": {
+        "hrn": "hrn"
+      }
+    }
+  ]
+}

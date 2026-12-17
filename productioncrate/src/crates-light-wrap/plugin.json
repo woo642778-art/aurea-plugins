@@ -1,0 +1,175 @@
+{
+  "aureaPlugin": 3.1,
+  "id": "community.lxfx.crates-light-wrap",
+  "version": "1.0.0",
+  "author": "aurea-plugins (independent implementation)",
+  "name": {
+    "en": "LX Crates Light Wrap",
+    "pt-BR": "LX Crates Light Wrap"
+  },
+  "description": {
+    "en": "Light wrap for keyed or cut-out foregrounds: the background (a layer or a colour) is blurred under the foreground's inverse alpha and normalised, so only background light spills over the edges; width, intensity, edge falloff, background threshold, saturation, four blend modes and wrap only output. Independent counterpart of the ProductionCrate LaForge tool \"Crates Light Wrap\" for AUREA, written from scratch (own maths, presets and look; no ProductionCrate code, presets or assets). Not affiliated with or endorsed by ProductionCrate.",
+    "pt-BR": "Light wrap for keyed or cut-out foregrounds: the background (a layer or a colour) is blurred under the foreground's inverse alpha and normalised, so only background light spills over the edges; width, intensity, edge falloff, background threshold, saturation, four blend modes and wrap only output. Equivalente independente da ferramenta \"Crates Light Wrap\" do ProductionCrate LaForge para o AUREA, escrito do zero (matematica, presets e visual proprios; nenhum codigo, preset ou recurso do ProductionCrate). Sem vinculo com o ProductionCrate."
+  },
+  "category": "LX Light",
+  "kind": "shader",
+  "params": [
+    {
+      "id": "bgLayer",
+      "type": "layerImage",
+      "label": "Background Layer"
+    },
+    {
+      "id": "wrapColor",
+      "type": "color",
+      "label": "Colour (no layer)",
+      "default": "#FFE2B5"
+    },
+    {
+      "id": "wrapWidth",
+      "type": "float",
+      "label": "Wrap Width (px)",
+      "default": 40,
+      "min": 0,
+      "max": 1000
+    },
+    {
+      "id": "intensity",
+      "type": "float",
+      "label": "Intensity (%)",
+      "default": 100,
+      "min": 0,
+      "max": 1000
+    },
+    {
+      "id": "edgeFalloff",
+      "type": "float",
+      "label": "Edge Falloff (%)",
+      "default": 100,
+      "min": 5,
+      "max": 500
+    },
+    {
+      "id": "bgThreshold",
+      "type": "float",
+      "label": "Background Threshold",
+      "default": 0,
+      "min": 0,
+      "max": 2
+    },
+    {
+      "id": "wrapSat",
+      "type": "float",
+      "label": "Saturation (%)",
+      "default": 100,
+      "min": 0,
+      "max": 300
+    },
+    {
+      "id": "blendMode",
+      "type": "enum",
+      "label": "Blend Mode",
+      "options": [
+        "Add",
+        "Screen",
+        "Normal",
+        "Overlay"
+      ],
+      "default": 1
+    },
+    {
+      "id": "wrapOnly",
+      "type": "bool",
+      "label": "Wrap Only",
+      "default": false
+    }
+  ],
+  "presets": [
+    {
+      "name": "Subtle Wrap",
+      "set": {},
+      "id": "subtle-wrap"
+    },
+    {
+      "name": "Strong Backlight",
+      "set": {
+        "wrapWidth": 90,
+        "intensity": 220,
+        "blendMode": 0
+      },
+      "id": "strong-backlight"
+    },
+    {
+      "name": "Highlights Only",
+      "set": {
+        "bgThreshold": 0.6,
+        "intensity": 300,
+        "blendMode": 0
+      },
+      "id": "highlights-only"
+    },
+    {
+      "name": "Tight Edge",
+      "set": {
+        "wrapWidth": 12,
+        "intensity": 160,
+        "edgeFalloff": 250
+      },
+      "id": "tight-edge"
+    },
+    {
+      "name": "Soft Normal Blend",
+      "set": {
+        "blendMode": 2,
+        "wrapWidth": 60,
+        "intensity": 70
+      },
+      "id": "soft-normal-blend"
+    },
+    {
+      "name": "Warm Rim (colour)",
+      "set": {
+        "wrapColor": "#FFB070",
+        "intensity": 140
+      },
+      "id": "warm-rim--colour"
+    },
+    {
+      "name": "Wrap Only",
+      "set": {
+        "wrapOnly": true,
+        "intensity": 150
+      },
+      "id": "wrap-only"
+    }
+  ],
+  "passes": [
+    {
+      "shader": "pass1.frag",
+      "target": "lwc",
+      "scale": 0.5
+    },
+    {
+      "shader": "pass2.frag",
+      "target": "lwga",
+      "scale": 0.5,
+      "inputs": {
+        "lwc": "lwc"
+      }
+    },
+    {
+      "shader": "pass3.frag",
+      "target": "lwgb",
+      "scale": 0.5,
+      "inputs": {
+        "lwga": "lwga"
+      }
+    },
+    {
+      "shader": "pass4.frag",
+      "inputs": {
+        "lwgb": "lwgb"
+      }
+    }
+  ]
+}

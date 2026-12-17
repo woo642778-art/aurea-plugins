@@ -141,6 +141,17 @@ SUITES = {
         notice_pt=("Equivalente independente da ferramenta \"{orig}\" da CROSSPHERE para o AUREA, escrito do zero "
                    "(matematica, presets e visual proprios; nenhum codigo, preset ou recurso da CROSSPHERE). "
                    "Sem vinculo com a CROSSPHERE ou a aescripts.")),
+    "productioncrate": dict(
+        modules=["lx_glow"],
+        id_prefix="community.lxfx.", out="productioncrate", cat_prefix="LX ", bundle="lx-all.zip",
+        format=3.1, version="1.0.0",
+        author="aurea-plugins (independent implementation)",
+        notice_en=("Independent counterpart of the ProductionCrate LaForge tool \"{orig}\" for AUREA, written from"
+                   " scratch (own maths, presets and look; no ProductionCrate code, presets or assets). Not affiliated"
+                   " with or endorsed by ProductionCrate."),
+        notice_pt=("Equivalente independente da ferramenta \"{orig}\" do ProductionCrate LaForge para o AUREA, escrito"
+                   " do zero (matematica, presets e visual proprios; nenhum codigo, preset ou recurso do"
+                   " ProductionCrate). Sem vinculo com o ProductionCrate.")),
 }
 SUITE = SUITES["cycore"]
 

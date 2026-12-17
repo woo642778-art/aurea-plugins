@@ -1,0 +1,674 @@
+{
+  "aureaPlugin": 3.1,
+  "id": "community.lxfx.crates-glow",
+  "version": "1.0.0",
+  "author": "aurea-plugins (independent implementation)",
+  "name": {
+    "en": "LX Crates Glow",
+    "pt-BR": "LX Crates Glow"
+  },
+  "description": {
+    "en": "Full glow: the inverse-square octave engine with per-channel reach (spectral spread), a colour ramp by distance, an atmosphere haze stage, a glow source layer and a mask layer, lens dirt lit by the wide glow (procedural or a layer), filmic highlight shoulder, stretch, chromatic spread and flicker. Independent counterpart of the ProductionCrate LaForge tool \"Crates Glow\" for AUREA, written from scratch (own maths, presets and look; no ProductionCrate code, presets or assets). Not affiliated with or endorsed by ProductionCrate.",
+    "pt-BR": "Full glow: the inverse-square octave engine with per-channel reach (spectral spread), a colour ramp by distance, an atmosphere haze stage, a glow source layer and a mask layer, lens dirt lit by the wide glow (procedural or a layer), filmic highlight shoulder, stretch, chromatic spread and flicker. Equivalente independente da ferramenta \"Crates Glow\" do ProductionCrate LaForge para o AUREA, escrito do zero (matematica, presets e visual proprios; nenhum codigo, preset ou recurso do ProductionCrate). Sem vinculo com o ProductionCrate."
+  },
+  "category": "LX Light",
+  "kind": "shader",
+  "params": [
+    {
+      "id": "intensity",
+      "type": "float",
+      "label": "Intensity",
+      "default": 1.0,
+      "min": 0,
+      "max": 50
+    },
+    {
+      "id": "radius",
+      "type": "float",
+      "label": "Radius (px)",
+      "default": 600,
+      "min": 1,
+      "max": 4000
+    },
+    {
+      "id": "threshold",
+      "type": "float",
+      "label": "Threshold",
+      "default": 0.35,
+      "min": 0,
+      "max": 4
+    },
+    {
+      "id": "softness",
+      "type": "float",
+      "label": "Threshold Softness",
+      "default": 0.4,
+      "min": 0,
+      "max": 1
+    },
+    {
+      "id": "falloff",
+      "type": "float",
+      "label": "Falloff (1 = inverse square)",
+      "default": 1.0,
+      "min": 0.4,
+      "max": 2.5
+    },
+    {
+      "id": "glowSource",
+      "type": "enum",
+      "label": "Glow Source",
+      "options": [
+        "Colour",
+        "Luminance",
+        "Alpha"
+      ],
+      "default": 0
+    },
+    {
+      "id": "glowSat",
+      "type": "float",
+      "label": "Saturation (%)",
+      "default": 100,
+      "min": 0,
+      "max": 400
+    },
+    {
+      "id": "tintColor",
+      "type": "color",
+      "label": "Tint Colour",
+      "default": "#FFFFFF"
+    },
+    {
+      "id": "tintAmount",
+      "type": "float",
+      "label": "Tint Amount (%)",
+      "default": 0,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "stretch",
+      "type": "float",
+      "label": "Stretch (%)",
+      "default": 0,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "stretchAngle",
+      "type": "angle",
+      "label": "Stretch Angle",
+      "default": 0,
+      "min": -360,
+      "max": 360
+    },
+    {
+      "id": "chroma",
+      "type": "float",
+      "label": "Chromatic Spread",
+      "default": 0,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "chromaCenter",
+      "type": "point",
+      "label": "Chromatic Centre",
+      "default": [
+        0.5,
+        0.5
+      ]
+    },
+    {
+      "id": "coreAmount",
+      "type": "float",
+      "label": "Core (%)",
+      "default": 100,
+      "min": 0,
+      "max": 400
+    },
+    {
+      "id": "flicker",
+      "type": "float",
+      "label": "Flicker (%)",
+      "default": 0,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "flickerSpeed",
+      "type": "float",
+      "label": "Flicker Speed (per s)",
+      "default": 12,
+      "min": 0,
+      "max": 60
+    },
+    {
+      "id": "seed",
+      "type": "int",
+      "label": "Random Seed",
+      "default": 0,
+      "min": 0,
+      "max": 10000
+    },
+    {
+      "id": "reachR",
+      "type": "float",
+      "label": "Red Reach (%)",
+      "default": 100,
+      "min": 20,
+      "max": 400
+    },
+    {
+      "id": "reachG",
+      "type": "float",
+      "label": "Green Reach (%)",
+      "default": 100,
+      "min": 20,
+      "max": 400
+    },
+    {
+      "id": "reachB",
+      "type": "float",
+      "label": "Blue Reach (%)",
+      "default": 100,
+      "min": 20,
+      "max": 400
+    },
+    {
+      "id": "rampOn",
+      "type": "bool",
+      "label": "Colour Ramp By Distance",
+      "default": false
+    },
+    {
+      "id": "rampInner",
+      "type": "color",
+      "label": "Inner Colour",
+      "default": "#FFFFFF",
+      "visible_if": {
+        "param": "rampOn",
+        "equals": true
+      }
+    },
+    {
+      "id": "rampMid",
+      "type": "color",
+      "label": "Middle Colour",
+      "default": "#FF9A47",
+      "visible_if": {
+        "param": "rampOn",
+        "equals": true
+      }
+    },
+    {
+      "id": "rampOuter",
+      "type": "color",
+      "label": "Outer Colour",
+      "default": "#5B3BFF",
+      "visible_if": {
+        "param": "rampOn",
+        "equals": true
+      }
+    },
+    {
+      "id": "rampBias",
+      "type": "float",
+      "label": "Ramp Bias",
+      "default": 0,
+      "min": -100,
+      "max": 100,
+      "visible_if": {
+        "param": "rampOn",
+        "equals": true
+      }
+    },
+    {
+      "id": "hazeAmount",
+      "type": "float",
+      "label": "Atmosphere Haze (%)",
+      "default": 0,
+      "min": 0,
+      "max": 400
+    },
+    {
+      "id": "hazeColor",
+      "type": "color",
+      "label": "Haze Colour",
+      "default": "#FFFFFF"
+    },
+    {
+      "id": "glowLayer",
+      "type": "layerImage",
+      "label": "Glow Source Layer"
+    },
+    {
+      "id": "glowLayerMix",
+      "type": "float",
+      "label": "Source Layer Mix (%)",
+      "default": 100,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "maskLayer",
+      "type": "layerImage",
+      "label": "Glow Mask Layer"
+    },
+    {
+      "id": "maskMode",
+      "type": "enum",
+      "label": "Mask Channel",
+      "options": [
+        "Alpha",
+        "Luminance"
+      ],
+      "default": 0
+    },
+    {
+      "id": "maskInvert",
+      "type": "bool",
+      "label": "Invert Mask",
+      "default": false
+    },
+    {
+      "id": "dirtOn",
+      "type": "bool",
+      "label": "Lens Dirt",
+      "default": false
+    },
+    {
+      "id": "dirtAmount",
+      "type": "float",
+      "label": "Dirt Amount (%)",
+      "default": 80,
+      "min": 0,
+      "max": 500,
+      "visible_if": {
+        "param": "dirtOn",
+        "equals": true
+      }
+    },
+    {
+      "id": "dirtScale",
+      "type": "float",
+      "label": "Dirt Scale (px)",
+      "default": 90,
+      "min": 5,
+      "max": 1000,
+      "visible_if": {
+        "param": "dirtOn",
+        "equals": true
+      }
+    },
+    {
+      "id": "dirtSeed",
+      "type": "int",
+      "label": "Dirt Seed",
+      "default": 1,
+      "min": 0,
+      "max": 10000,
+      "visible_if": {
+        "param": "dirtOn",
+        "equals": true
+      }
+    },
+    {
+      "id": "dirtLayer",
+      "type": "layerImage",
+      "label": "Dirt Layer",
+      "visible_if": {
+        "param": "dirtOn",
+        "equals": true
+      }
+    },
+    {
+      "id": "filmic",
+      "type": "bool",
+      "label": "Filmic Highlights",
+      "default": false
+    },
+    {
+      "id": "filmRoll",
+      "type": "float",
+      "label": "Highlight Roll-Off (%)",
+      "default": 40,
+      "min": 0,
+      "max": 300,
+      "visible_if": {
+        "param": "filmic",
+        "equals": true
+      }
+    },
+    {
+      "id": "srcOpacity",
+      "type": "float",
+      "label": "Source Opacity (%)",
+      "default": 100,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "composite",
+      "type": "enum",
+      "label": "Composite",
+      "options": [
+        "Add",
+        "Screen",
+        "Glow Only",
+        "Behind"
+      ],
+      "default": 0
+    }
+  ],
+  "presets": [
+    {
+      "name": "Realistic Light",
+      "set": {},
+      "id": "realistic-light"
+    },
+    {
+      "name": "Spectral Reach",
+      "set": {
+        "reachR": 170,
+        "reachG": 100,
+        "reachB": 65,
+        "intensity": 1.3
+      },
+      "id": "spectral-reach"
+    },
+    {
+      "name": "Sunset Ramp",
+      "set": {
+        "rampOn": true,
+        "intensity": 1.5,
+        "threshold": 0.45
+      },
+      "id": "sunset-ramp"
+    },
+    {
+      "name": "Foggy Night",
+      "set": {
+        "hazeAmount": 120,
+        "hazeColor": "#9FB8FF",
+        "intensity": 1.1
+      },
+      "id": "foggy-night"
+    },
+    {
+      "name": "Dirty Lens",
+      "set": {
+        "dirtOn": true,
+        "dirtAmount": 140,
+        "intensity": 1.2,
+        "threshold": 0.6
+      },
+      "id": "dirty-lens"
+    },
+    {
+      "name": "Filmic HDR",
+      "set": {
+        "filmic": true,
+        "filmRoll": 60,
+        "intensity": 1.8
+      },
+      "id": "filmic-hdr"
+    },
+    {
+      "name": "Anamorphic Blue",
+      "set": {
+        "stretch": 92,
+        "tintColor": "#4FA3FF",
+        "tintAmount": 80,
+        "intensity": 1.6,
+        "threshold": 0.7
+      },
+      "id": "anamorphic-blue"
+    },
+    {
+      "name": "Neon Tubes",
+      "set": {
+        "threshold": 0.1,
+        "glowSat": 200,
+        "radius": 350,
+        "intensity": 2.0,
+        "falloff": 1.2
+      },
+      "id": "neon-tubes"
+    },
+    {
+      "name": "Warm Bloom",
+      "set": {
+        "tintColor": "#FFB067",
+        "tintAmount": 55,
+        "softness": 0.9,
+        "threshold": 0.5,
+        "radius": 1200,
+        "intensity": 0.8
+      },
+      "id": "warm-bloom"
+    },
+    {
+      "name": "Candle Flicker",
+      "set": {
+        "flicker": 35,
+        "flickerSpeed": 9,
+        "tintColor": "#FF9C3A",
+        "tintAmount": 60,
+        "intensity": 1.5
+      },
+      "id": "candle-flicker"
+    },
+    {
+      "name": "Glow Only",
+      "set": {
+        "composite": 2
+      },
+      "id": "glow-only"
+    }
+  ],
+  "passes": [
+    {
+      "shader": "pass1.frag",
+      "target": "gle",
+      "scale": 0.5
+    },
+    {
+      "shader": "pass2.frag",
+      "target": "gl1a",
+      "scale": 0.5,
+      "inputs": {
+        "gle": "gle"
+      }
+    },
+    {
+      "shader": "pass3.frag",
+      "target": "gl1b",
+      "scale": 0.5,
+      "inputs": {
+        "gl1a": "gl1a"
+      }
+    },
+    {
+      "shader": "pass4.frag",
+      "target": "gl2a",
+      "scale": 0.5,
+      "inputs": {
+        "gl1b": "gl1b"
+      }
+    },
+    {
+      "shader": "pass5.frag",
+      "target": "gl2b",
+      "scale": 0.5,
+      "inputs": {
+        "gl2a": "gl2a"
+      }
+    },
+    {
+      "shader": "pass6.frag",
+      "target": "gl3a",
+      "scale": 0.25,
+      "inputs": {
+        "gl2b": "gl2b"
+      }
+    },
+    {
+      "shader": "pass7.frag",
+      "target": "gl3b",
+      "scale": 0.25,
+      "inputs": {
+        "gl3a": "gl3a"
+      }
+    },
+    {
+      "shader": "pass8.frag",
+      "target": "gl4a",
+      "scale": 0.25,
+      "inputs": {
+        "gl3b": "gl3b"
+      }
+    },
+    {
+      "shader": "pass9.frag",
+      "target": "gl4b",
+      "scale": 0.25,
+      "inputs": {
+        "gl4a": "gl4a"
+      }
+    },
+    {
+      "shader": "pass10.frag",
+      "target": "gl5a",
+      "scale": 0.125,
+      "inputs": {
+        "gl4b": "gl4b"
+      }
+    },
+    {
+      "shader": "pass11.frag",
+      "target": "gl5b",
+      "scale": 0.125,
+      "inputs": {
+        "gl5a": "gl5a"
+      }
+    },
+    {
+      "shader": "pass12.frag",
+      "target": "gl6a",
+      "scale": 0.125,
+      "inputs": {
+        "gl5b": "gl5b"
+      }
+    },
+    {
+      "shader": "pass13.frag",
+      "target": "gl6b",
+      "scale": 0.125,
+      "inputs": {
+        "gl6a": "gl6a"
+      }
+    },
+    {
+      "shader": "pass14.frag",
+      "target": "gl7a",
+      "scale": 0.125,
+      "inputs": {
+        "gl6b": "gl6b"
+      }
+    },
+    {
+      "shader": "pass15.frag",
+      "target": "gl7b",
+      "scale": 0.125,
+      "inputs": {
+        "gl7a": "gl7a"
+      }
+    },
+    {
+      "shader": "pass16.frag",
+      "target": "gl8a",
+      "scale": 0.125,
+      "inputs": {
+        "gl7b": "gl7b"
+      }
+    },
+    {
+      "shader": "pass17.frag",
+      "target": "gl8b",
+      "scale": 0.125,
+      "inputs": {
+        "gl8a": "gl8a"
+      }
+    },
+    {
+      "shader": "pass18.frag",
+      "target": "gl9a",
+      "scale": 0.125,
+      "inputs": {
+        "gl8b": "gl8b"
+      }
+    },
+    {
+      "shader": "pass19.frag",
+      "target": "gl9b",
+      "scale": 0.125,
+      "inputs": {
+        "gl9a": "gl9a"
+      }
+    },
+    {
+      "shader": "pass20.frag",
+      "target": "gl10a",
+      "scale": 0.125,
+      "inputs": {
+        "gl9b": "gl9b"
+      }
+    },
+    {
+      "shader": "pass21.frag",
+      "target": "gl10b",
+      "scale": 0.125,
+      "inputs": {
+        "gl10a": "gl10a"
+      }
+    },
+    {
+      "shader": "pass22.frag",
+      "target": "glw",
+      "scale": 0.125,
+      "inputs": {
+        "gl6b": "gl6b",
+        "gl7b": "gl7b",
+        "gl8b": "gl8b",
+        "gl9b": "gl9b",
+        "gl10b": "gl10b"
+      }
+    },
+    {
+      "shader": "pass23.frag",
+      "target": "glr",
+      "scale": 0.125,
+      "inputs": {
+        "gl7b": "gl7b",
+        "gl8b": "gl8b",
+        "gl9b": "gl9b",
+        "gl10b": "gl10b"
+      }
+    },
+    {
+      "shader": "pass24.frag",
+      "inputs": {
+        "gl1b": "gl1b",
+        "gl2b": "gl2b",
+        "gl3b": "gl3b",
+        "gl4b": "gl4b",
+        "gl5b": "gl5b",
+        "glw": "glw",
+        "glr": "glr"
+      }
+    }
+  ],
+  "margin": 400
+}
