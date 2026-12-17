@@ -1,0 +1,1651 @@
+{
+  "aureaPlugin": 3.1,
+  "id": "community.mxfx.freeform-pro",
+  "version": "1.0.0",
+  "author": "aurea-plugins (independent implementation)",
+  "name": {
+    "en": "MX FreeForm Pro",
+    "pt-BR": "MX FreeForm Pro"
+  },
+  "description": {
+    "en": "The layer as a deformable 3D surface in the comp camera: per-pixel displacement from the layer, a map layer or seven procedural sources (with smoothing, contrast, midpoint and animation), a 5 x 5 control mesh with x / y / depth per point, cylinder and sphere bends, a primitives mode (cubes, spheres, cylinders, cones, octahedra, rods, tiles driven by the displacement), a clone generator, the 30 VX materials or the layer's own colours, environments, key and fill light, self shadows and occlusion, plus normal / depth / height / UV / matte outputs. Independent counterpart of the Mettle tool \"FreeForm Pro\" for AUREA, written from scratch (own maths, presets and materials; no Mettle code, presets or assets). Not affiliated with or endorsed by Mettle or Maxon.",
+    "pt-BR": "The layer as a deformable 3D surface in the comp camera: per-pixel displacement from the layer, a map layer or seven procedural sources (with smoothing, contrast, midpoint and animation), a 5 x 5 control mesh with x / y / depth per point, cylinder and sphere bends, a primitives mode (cubes, spheres, cylinders, cones, octahedra, rods, tiles driven by the displacement), a clone generator, the 30 VX materials or the layer's own colours, environments, key and fill light, self shadows and occlusion, plus normal / depth / height / UV / matte outputs. Equivalente independente da ferramenta \"FreeForm Pro\" da Mettle para o AUREA, escrito do zero (matematica, presets e materiais proprios; nenhum codigo, preset ou recurso da Mettle). Sem vinculo com a Mettle ou a Maxon."
+  },
+  "category": "MX 3D",
+  "kind": "shader3d",
+  "params": [
+    {
+      "id": "renderMode",
+      "type": "enum",
+      "label": "Render As",
+      "options": [
+        "Surface",
+        "Primitives"
+      ],
+      "default": 0
+    },
+    {
+      "id": "dispSource",
+      "type": "enum",
+      "label": "Displacement Source",
+      "options": [
+        "None",
+        "Layer Luminance",
+        "Layer Alpha",
+        "Layer Red",
+        "Layer Green",
+        "Layer Blue",
+        "Map Layer Luminance",
+        "Map Layer Alpha",
+        "Map Layer Red"
+      ],
+      "default": 1
+    },
+    {
+      "id": "dispMap",
+      "type": "layerImage",
+      "label": "Displacement Map Layer"
+    },
+    {
+      "id": "dispAmt",
+      "type": "float",
+      "label": "Displacement Height (px)",
+      "default": 120,
+      "min": -4000,
+      "max": 4000
+    },
+    {
+      "id": "dispMid",
+      "type": "float",
+      "label": "Displacement Midpoint (%)",
+      "default": 0,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "dispSmooth",
+      "type": "float",
+      "label": "Displacement Smoothness (px)",
+      "default": 3,
+      "min": 0,
+      "max": 200
+    },
+    {
+      "id": "dispGamma",
+      "type": "float",
+      "label": "Displacement Contrast (gamma %)",
+      "default": 100,
+      "min": 5,
+      "max": 1000
+    },
+    {
+      "id": "dispInvert",
+      "type": "bool",
+      "label": "Invert Displacement",
+      "default": false
+    },
+    {
+      "id": "mapScale",
+      "type": "float",
+      "label": "Map Scale (%)",
+      "default": 100,
+      "min": 1,
+      "max": 2000
+    },
+    {
+      "id": "mapOffset",
+      "type": "point",
+      "label": "Map Center",
+      "default": [
+        0.5,
+        0.5
+      ]
+    },
+    {
+      "id": "mapTile",
+      "type": "bool",
+      "label": "Tile Map",
+      "default": false
+    },
+    {
+      "id": "procType",
+      "type": "enum",
+      "label": "Procedural Displacement",
+      "options": [
+        "None",
+        "Noise (fBm)",
+        "Ridged Noise",
+        "Waves",
+        "Ripple",
+        "Cells",
+        "Pyramids"
+      ],
+      "default": 0
+    },
+    {
+      "id": "procHeight",
+      "type": "float",
+      "label": "Procedural Height (px)",
+      "default": 80,
+      "min": -4000,
+      "max": 4000
+    },
+    {
+      "id": "procMode",
+      "type": "bool",
+      "label": "Procedural Modulates Source (instead of adding)",
+      "default": false
+    },
+    {
+      "id": "procAmt",
+      "type": "float",
+      "label": "Modulation Amount (%)",
+      "default": 100,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "procScale",
+      "type": "float",
+      "label": "Procedural Scale (px)",
+      "default": 160,
+      "min": 1,
+      "max": 10000
+    },
+    {
+      "id": "procDetail",
+      "type": "float",
+      "label": "Procedural Detail (octaves)",
+      "default": 4,
+      "min": 1,
+      "max": 8
+    },
+    {
+      "id": "procSpeed",
+      "type": "float",
+      "label": "Procedural Speed (cycles/s)",
+      "default": 0.25,
+      "min": -20,
+      "max": 20
+    },
+    {
+      "id": "procSeed",
+      "type": "float",
+      "label": "Procedural Seed",
+      "default": 1,
+      "min": 0,
+      "max": 999
+    },
+    {
+      "id": "procAngle",
+      "type": "angle",
+      "label": "Wave Direction",
+      "default": 0,
+      "min": -360,
+      "max": 360
+    },
+    {
+      "id": "procCenter",
+      "type": "point",
+      "label": "Ripple Center",
+      "default": [
+        0.5,
+        0.5
+      ]
+    },
+    {
+      "id": "procDecay",
+      "type": "float",
+      "label": "Ripple Decay (px)",
+      "default": 600,
+      "min": 1,
+      "max": 100000
+    },
+    {
+      "id": "useMesh",
+      "type": "bool",
+      "label": "Enable Control Mesh",
+      "default": true
+    },
+    {
+      "id": "meshAmt",
+      "type": "float",
+      "label": "Mesh Amount (%)",
+      "default": 100,
+      "min": -200,
+      "max": 400
+    },
+    {
+      "id": "m00",
+      "type": "point",
+      "label": "Mesh Point Row 1 Col 1",
+      "default": [
+        0.0,
+        0.0
+      ]
+    },
+    {
+      "id": "z00",
+      "type": "float",
+      "label": "Mesh Point Row 1 Col 1 Depth (px)",
+      "default": 0,
+      "min": -10000,
+      "max": 10000
+    },
+    {
+      "id": "m01",
+      "type": "point",
+      "label": "Mesh Point Row 1 Col 2",
+      "default": [
+        0.25,
+        0.0
+      ]
+    },
+    {
+      "id": "z01",
+      "type": "float",
+      "label": "Mesh Point Row 1 Col 2 Depth (px)",
+      "default": 0,
+      "min": -10000,
+      "max": 10000
+    },
+    {
+      "id": "m02",
+      "type": "point",
+      "label": "Mesh Point Row 1 Col 3",
+      "default": [
+        0.5,
+        0.0
+      ]
+    },
+    {
+      "id": "z02",
+      "type": "float",
+      "label": "Mesh Point Row 1 Col 3 Depth (px)",
+      "default": 0,
+      "min": -10000,
+      "max": 10000
+    },
+    {
+      "id": "m03",
+      "type": "point",
+      "label": "Mesh Point Row 1 Col 4",
+      "default": [
+        0.75,
+        0.0
+      ]
+    },
+    {
+      "id": "z03",
+      "type": "float",
+      "label": "Mesh Point Row 1 Col 4 Depth (px)",
+      "default": 0,
+      "min": -10000,
+      "max": 10000
+    },
+    {
+      "id": "m04",
+      "type": "point",
+      "label": "Mesh Point Row 1 Col 5",
+      "default": [
+        1.0,
+        0.0
+      ]
+    },
+    {
+      "id": "z04",
+      "type": "float",
+      "label": "Mesh Point Row 1 Col 5 Depth (px)",
+      "default": 0,
+      "min": -10000,
+      "max": 10000
+    },
+    {
+      "id": "m10",
+      "type": "point",
+      "label": "Mesh Point Row 2 Col 1",
+      "default": [
+        0.0,
+        0.25
+      ]
+    },
+    {
+      "id": "z10",
+      "type": "float",
+      "label": "Mesh Point Row 2 Col 1 Depth (px)",
+      "default": 0,
+      "min": -10000,
+      "max": 10000
+    },
+    {
+      "id": "m11",
+      "type": "point",
+      "label": "Mesh Point Row 2 Col 2",
+      "default": [
+        0.25,
+        0.25
+      ]
+    },
+    {
+      "id": "z11",
+      "type": "float",
+      "label": "Mesh Point Row 2 Col 2 Depth (px)",
+      "default": 0,
+      "min": -10000,
+      "max": 10000
+    },
+    {
+      "id": "m12",
+      "type": "point",
+      "label": "Mesh Point Row 2 Col 3",
+      "default": [
+        0.5,
+        0.25
+      ]
+    },
+    {
+      "id": "z12",
+      "type": "float",
+      "label": "Mesh Point Row 2 Col 3 Depth (px)",
+      "default": 0,
+      "min": -10000,
+      "max": 10000
+    },
+    {
+      "id": "m13",
+      "type": "point",
+      "label": "Mesh Point Row 2 Col 4",
+      "default": [
+        0.75,
+        0.25
+      ]
+    },
+    {
+      "id": "z13",
+      "type": "float",
+      "label": "Mesh Point Row 2 Col 4 Depth (px)",
+      "default": 0,
+      "min": -10000,
+      "max": 10000
+    },
+    {
+      "id": "m14",
+      "type": "point",
+      "label": "Mesh Point Row 2 Col 5",
+      "default": [
+        1.0,
+        0.25
+      ]
+    },
+    {
+      "id": "z14",
+      "type": "float",
+      "label": "Mesh Point Row 2 Col 5 Depth (px)",
+      "default": 0,
+      "min": -10000,
+      "max": 10000
+    },
+    {
+      "id": "m20",
+      "type": "point",
+      "label": "Mesh Point Row 3 Col 1",
+      "default": [
+        0.0,
+        0.5
+      ]
+    },
+    {
+      "id": "z20",
+      "type": "float",
+      "label": "Mesh Point Row 3 Col 1 Depth (px)",
+      "default": 0,
+      "min": -10000,
+      "max": 10000
+    },
+    {
+      "id": "m21",
+      "type": "point",
+      "label": "Mesh Point Row 3 Col 2",
+      "default": [
+        0.25,
+        0.5
+      ]
+    },
+    {
+      "id": "z21",
+      "type": "float",
+      "label": "Mesh Point Row 3 Col 2 Depth (px)",
+      "default": 0,
+      "min": -10000,
+      "max": 10000
+    },
+    {
+      "id": "m22",
+      "type": "point",
+      "label": "Mesh Point Row 3 Col 3",
+      "default": [
+        0.5,
+        0.5
+      ]
+    },
+    {
+      "id": "z22",
+      "type": "float",
+      "label": "Mesh Point Row 3 Col 3 Depth (px)",
+      "default": 0,
+      "min": -10000,
+      "max": 10000
+    },
+    {
+      "id": "m23",
+      "type": "point",
+      "label": "Mesh Point Row 3 Col 4",
+      "default": [
+        0.75,
+        0.5
+      ]
+    },
+    {
+      "id": "z23",
+      "type": "float",
+      "label": "Mesh Point Row 3 Col 4 Depth (px)",
+      "default": 0,
+      "min": -10000,
+      "max": 10000
+    },
+    {
+      "id": "m24",
+      "type": "point",
+      "label": "Mesh Point Row 3 Col 5",
+      "default": [
+        1.0,
+        0.5
+      ]
+    },
+    {
+      "id": "z24",
+      "type": "float",
+      "label": "Mesh Point Row 3 Col 5 Depth (px)",
+      "default": 0,
+      "min": -10000,
+      "max": 10000
+    },
+    {
+      "id": "m30",
+      "type": "point",
+      "label": "Mesh Point Row 4 Col 1",
+      "default": [
+        0.0,
+        0.75
+      ]
+    },
+    {
+      "id": "z30",
+      "type": "float",
+      "label": "Mesh Point Row 4 Col 1 Depth (px)",
+      "default": 0,
+      "min": -10000,
+      "max": 10000
+    },
+    {
+      "id": "m31",
+      "type": "point",
+      "label": "Mesh Point Row 4 Col 2",
+      "default": [
+        0.25,
+        0.75
+      ]
+    },
+    {
+      "id": "z31",
+      "type": "float",
+      "label": "Mesh Point Row 4 Col 2 Depth (px)",
+      "default": 0,
+      "min": -10000,
+      "max": 10000
+    },
+    {
+      "id": "m32",
+      "type": "point",
+      "label": "Mesh Point Row 4 Col 3",
+      "default": [
+        0.5,
+        0.75
+      ]
+    },
+    {
+      "id": "z32",
+      "type": "float",
+      "label": "Mesh Point Row 4 Col 3 Depth (px)",
+      "default": 0,
+      "min": -10000,
+      "max": 10000
+    },
+    {
+      "id": "m33",
+      "type": "point",
+      "label": "Mesh Point Row 4 Col 4",
+      "default": [
+        0.75,
+        0.75
+      ]
+    },
+    {
+      "id": "z33",
+      "type": "float",
+      "label": "Mesh Point Row 4 Col 4 Depth (px)",
+      "default": 0,
+      "min": -10000,
+      "max": 10000
+    },
+    {
+      "id": "m34",
+      "type": "point",
+      "label": "Mesh Point Row 4 Col 5",
+      "default": [
+        1.0,
+        0.75
+      ]
+    },
+    {
+      "id": "z34",
+      "type": "float",
+      "label": "Mesh Point Row 4 Col 5 Depth (px)",
+      "default": 0,
+      "min": -10000,
+      "max": 10000
+    },
+    {
+      "id": "m40",
+      "type": "point",
+      "label": "Mesh Point Row 5 Col 1",
+      "default": [
+        0.0,
+        1.0
+      ]
+    },
+    {
+      "id": "z40",
+      "type": "float",
+      "label": "Mesh Point Row 5 Col 1 Depth (px)",
+      "default": 0,
+      "min": -10000,
+      "max": 10000
+    },
+    {
+      "id": "m41",
+      "type": "point",
+      "label": "Mesh Point Row 5 Col 2",
+      "default": [
+        0.25,
+        1.0
+      ]
+    },
+    {
+      "id": "z41",
+      "type": "float",
+      "label": "Mesh Point Row 5 Col 2 Depth (px)",
+      "default": 0,
+      "min": -10000,
+      "max": 10000
+    },
+    {
+      "id": "m42",
+      "type": "point",
+      "label": "Mesh Point Row 5 Col 3",
+      "default": [
+        0.5,
+        1.0
+      ]
+    },
+    {
+      "id": "z42",
+      "type": "float",
+      "label": "Mesh Point Row 5 Col 3 Depth (px)",
+      "default": 0,
+      "min": -10000,
+      "max": 10000
+    },
+    {
+      "id": "m43",
+      "type": "point",
+      "label": "Mesh Point Row 5 Col 4",
+      "default": [
+        0.75,
+        1.0
+      ]
+    },
+    {
+      "id": "z43",
+      "type": "float",
+      "label": "Mesh Point Row 5 Col 4 Depth (px)",
+      "default": 0,
+      "min": -10000,
+      "max": 10000
+    },
+    {
+      "id": "m44",
+      "type": "point",
+      "label": "Mesh Point Row 5 Col 5",
+      "default": [
+        1.0,
+        1.0
+      ]
+    },
+    {
+      "id": "z44",
+      "type": "float",
+      "label": "Mesh Point Row 5 Col 5 Depth (px)",
+      "default": 0,
+      "min": -10000,
+      "max": 10000
+    },
+    {
+      "id": "bendMode",
+      "type": "enum",
+      "label": "Bend",
+      "options": [
+        "None",
+        "Cylinder (Horizontal Wrap)",
+        "Cylinder (Vertical Wrap)",
+        "Sphere"
+      ],
+      "default": 0
+    },
+    {
+      "id": "bendAmt",
+      "type": "angle",
+      "label": "Bend Angle (over the layer)",
+      "default": 0,
+      "min": -720,
+      "max": 720
+    },
+    {
+      "id": "primShape",
+      "type": "enum",
+      "label": "Primitive Shape",
+      "options": [
+        "Cube",
+        "Sphere",
+        "Cylinder",
+        "Cone",
+        "Octahedron",
+        "Rod",
+        "Tile"
+      ],
+      "default": 0,
+      "visible_if": {
+        "param": "renderMode",
+        "equals": 1
+      }
+    },
+    {
+      "id": "primSize",
+      "type": "float",
+      "label": "Primitive Cell Size (px)",
+      "default": 24,
+      "min": 2,
+      "max": 1000,
+      "visible_if": {
+        "param": "renderMode",
+        "equals": 1
+      }
+    },
+    {
+      "id": "primFill",
+      "type": "float",
+      "label": "Primitive Fill (%)",
+      "default": 90,
+      "min": 1,
+      "max": 200,
+      "visible_if": {
+        "param": "renderMode",
+        "equals": 1
+      }
+    },
+    {
+      "id": "primMode",
+      "type": "enum",
+      "label": "Height Drives",
+      "options": [
+        "Extrusion",
+        "Scale",
+        "Push (depth offset)"
+      ],
+      "default": 0,
+      "visible_if": {
+        "param": "renderMode",
+        "equals": 1
+      }
+    },
+    {
+      "id": "primDepth",
+      "type": "float",
+      "label": "Primitive Base Depth (px)",
+      "default": 16,
+      "min": 0,
+      "max": 4000,
+      "visible_if": {
+        "param": "renderMode",
+        "equals": 1
+      }
+    },
+    {
+      "id": "primRound",
+      "type": "float",
+      "label": "Primitive Rounding (%)",
+      "default": 10,
+      "min": 0,
+      "max": 100,
+      "visible_if": {
+        "param": "renderMode",
+        "equals": 1
+      }
+    },
+    {
+      "id": "primTileThick",
+      "type": "float",
+      "label": "Tile Thickness (px)",
+      "default": 2,
+      "min": 0.2,
+      "max": 200,
+      "visible_if": {
+        "param": "renderMode",
+        "equals": 1
+      }
+    },
+    {
+      "id": "primTilt",
+      "type": "angle",
+      "label": "Tilt By Height",
+      "default": 0,
+      "min": -360,
+      "max": 360,
+      "visible_if": {
+        "param": "renderMode",
+        "equals": 1
+      }
+    },
+    {
+      "id": "primSpin",
+      "type": "angle",
+      "label": "Spin By Height",
+      "default": 0,
+      "min": -360,
+      "max": 360,
+      "visible_if": {
+        "param": "renderMode",
+        "equals": 1
+      }
+    },
+    {
+      "id": "primRandRot",
+      "type": "angle",
+      "label": "Random Rotation",
+      "default": 0,
+      "min": 0,
+      "max": 180,
+      "visible_if": {
+        "param": "renderMode",
+        "equals": 1
+      }
+    },
+    {
+      "id": "primRandSize",
+      "type": "float",
+      "label": "Random Size (%)",
+      "default": 0,
+      "min": 0,
+      "max": 100,
+      "visible_if": {
+        "param": "renderMode",
+        "equals": 1
+      }
+    },
+    {
+      "id": "primSeed",
+      "type": "float",
+      "label": "Random Seed",
+      "default": 1,
+      "min": 0,
+      "max": 999,
+      "visible_if": {
+        "param": "renderMode",
+        "equals": 1
+      }
+    },
+    {
+      "id": "primAlphaCut",
+      "type": "float",
+      "label": "Skip Cells Below Alpha (%)",
+      "default": 50,
+      "min": 0,
+      "max": 100,
+      "visible_if": {
+        "param": "renderMode",
+        "equals": 1
+      }
+    },
+    {
+      "id": "primColorAt",
+      "type": "enum",
+      "label": "Primitive Colour",
+      "options": [
+        "Cell Centre (pixelated)",
+        "Surface Point"
+      ],
+      "default": 0,
+      "visible_if": {
+        "param": "renderMode",
+        "equals": 1
+      }
+    },
+    {
+      "id": "useGen",
+      "type": "bool",
+      "label": "Generator (Clones)",
+      "default": false
+    },
+    {
+      "id": "genCount",
+      "type": "int",
+      "label": "Clone Count",
+      "default": 3,
+      "min": 1,
+      "max": 6,
+      "visible_if": {
+        "param": "useGen",
+        "equals": true
+      }
+    },
+    {
+      "id": "genOffX",
+      "type": "float",
+      "label": "Clone Offset X (px)",
+      "default": 0,
+      "min": -10000,
+      "max": 10000,
+      "visible_if": {
+        "param": "useGen",
+        "equals": true
+      }
+    },
+    {
+      "id": "genOffY",
+      "type": "float",
+      "label": "Clone Offset Y (px)",
+      "default": 0,
+      "min": -10000,
+      "max": 10000,
+      "visible_if": {
+        "param": "useGen",
+        "equals": true
+      }
+    },
+    {
+      "id": "genOffZ",
+      "type": "float",
+      "label": "Clone Offset Z (px)",
+      "default": 200,
+      "min": -10000,
+      "max": 10000,
+      "visible_if": {
+        "param": "useGen",
+        "equals": true
+      }
+    },
+    {
+      "id": "genRotX",
+      "type": "angle",
+      "label": "Clone Rotation X",
+      "default": 0,
+      "min": -360,
+      "max": 360,
+      "visible_if": {
+        "param": "useGen",
+        "equals": true
+      }
+    },
+    {
+      "id": "genRotY",
+      "type": "angle",
+      "label": "Clone Rotation Y",
+      "default": 0,
+      "min": -360,
+      "max": 360,
+      "visible_if": {
+        "param": "useGen",
+        "equals": true
+      }
+    },
+    {
+      "id": "genRotZ",
+      "type": "angle",
+      "label": "Clone Rotation Z",
+      "default": 0,
+      "min": -360,
+      "max": 360,
+      "visible_if": {
+        "param": "useGen",
+        "equals": true
+      }
+    },
+    {
+      "id": "genScale",
+      "type": "float",
+      "label": "Clone Scale (%)",
+      "default": 100,
+      "min": 5,
+      "max": 400,
+      "visible_if": {
+        "param": "useGen",
+        "equals": true
+      }
+    },
+    {
+      "id": "genFade",
+      "type": "float",
+      "label": "Clone Opacity (%)",
+      "default": 80,
+      "min": 0,
+      "max": 100,
+      "visible_if": {
+        "param": "useGen",
+        "equals": true
+      }
+    },
+    {
+      "id": "centerNull",
+      "type": "layer",
+      "label": "Object Null (follow)",
+      "accept": [
+        "null"
+      ]
+    },
+    {
+      "id": "posX",
+      "type": "float",
+      "label": "Position X Offset",
+      "default": 0,
+      "min": -20000,
+      "max": 20000
+    },
+    {
+      "id": "posY",
+      "type": "float",
+      "label": "Position Y Offset",
+      "default": 0,
+      "min": -20000,
+      "max": 20000
+    },
+    {
+      "id": "posZ",
+      "type": "float",
+      "label": "Position Z Offset",
+      "default": 0,
+      "min": -20000,
+      "max": 20000
+    },
+    {
+      "id": "rotX",
+      "type": "angle",
+      "label": "Rotation X",
+      "default": -20,
+      "min": -360,
+      "max": 360
+    },
+    {
+      "id": "rotY",
+      "type": "angle",
+      "label": "Rotation Y",
+      "default": 25,
+      "min": -360,
+      "max": 360
+    },
+    {
+      "id": "rotZ",
+      "type": "angle",
+      "label": "Rotation Z",
+      "default": 0,
+      "min": -360,
+      "max": 360
+    },
+    {
+      "id": "spinX",
+      "type": "float",
+      "label": "Spin X (deg/s)",
+      "default": 0,
+      "min": -720,
+      "max": 720
+    },
+    {
+      "id": "spinY",
+      "type": "float",
+      "label": "Spin Y (deg/s)",
+      "default": 0,
+      "min": -720,
+      "max": 720
+    },
+    {
+      "id": "spinZ",
+      "type": "float",
+      "label": "Spin Z (deg/s)",
+      "default": 0,
+      "min": -720,
+      "max": 720
+    },
+    {
+      "id": "objScale",
+      "type": "float",
+      "label": "Scale (%)",
+      "default": 100,
+      "min": 1,
+      "max": 2000
+    },
+    {
+      "id": "alphaMode",
+      "type": "enum",
+      "label": "Transparent Areas",
+      "options": [
+        "Keep Transparency",
+        "Cut Geometry"
+      ],
+      "default": 0
+    },
+    {
+      "id": "backMode",
+      "type": "enum",
+      "label": "Back Side",
+      "options": [
+        "Layer",
+        "Solid Colour",
+        "Darkened Layer",
+        "Hidden"
+      ],
+      "default": 0
+    },
+    {
+      "id": "backColor",
+      "type": "color",
+      "label": "Back Side Colour",
+      "default": "#404040",
+      "visible_if": {
+        "param": "backMode",
+        "equals": 1
+      }
+    },
+    {
+      "id": "surfMat",
+      "type": "enum",
+      "label": "Material",
+      "options": [
+        "Layer Colours",
+        "Plastic Gloss",
+        "Plastic Matte",
+        "Rubber",
+        "Chrome",
+        "Polished Gold",
+        "Brushed Steel",
+        "Brushed Gold",
+        "Copper",
+        "Hammered Bronze",
+        "Satin Silver",
+        "Car Paint",
+        "Pearl",
+        "Carbon Fiber",
+        "Glass Clear",
+        "Glass Tinted",
+        "Frosted Glass",
+        "Ceramic Gloss",
+        "Marble",
+        "Concrete",
+        "Wood",
+        "Neon Emissive",
+        "Hologram",
+        "Gold Foil",
+        "Obsidian",
+        "Anodized Metal",
+        "Diamond Plate",
+        "Toon",
+        "Emissive Grid",
+        "Lava",
+        "Ice"
+      ],
+      "default": 0
+    },
+    {
+      "id": "surfRough",
+      "type": "float",
+      "label": "Roughness (%)",
+      "default": 45,
+      "min": 0,
+      "max": 100,
+      "visible_if": {
+        "param": "surfMat",
+        "equals": 0
+      }
+    },
+    {
+      "id": "surfMetal",
+      "type": "float",
+      "label": "Metalness (%)",
+      "default": 0,
+      "min": 0,
+      "max": 100,
+      "visible_if": {
+        "param": "surfMat",
+        "equals": 0
+      }
+    },
+    {
+      "id": "surfCoat",
+      "type": "float",
+      "label": "Clear Coat (%)",
+      "default": 0,
+      "min": 0,
+      "max": 100,
+      "visible_if": {
+        "param": "surfMat",
+        "equals": 0
+      }
+    },
+    {
+      "id": "selfIllum",
+      "type": "float",
+      "label": "Self Illumination (%)",
+      "default": 0,
+      "min": 0,
+      "max": 400
+    },
+    {
+      "id": "tintLayer",
+      "type": "bool",
+      "label": "Material Takes Layer Colours",
+      "default": true
+    },
+    {
+      "id": "matColor",
+      "type": "color",
+      "label": "Material Colour",
+      "default": "#C8C8C8"
+    },
+    {
+      "id": "matColor2",
+      "type": "color",
+      "label": "Material Colour 2",
+      "default": "#404040"
+    },
+    {
+      "id": "patScale",
+      "type": "float",
+      "label": "Material Pattern Scale",
+      "default": 60,
+      "min": 1,
+      "max": 2000
+    },
+    {
+      "id": "smoothN",
+      "type": "float",
+      "label": "Normal Smoothing (px)",
+      "default": 1,
+      "min": 0.2,
+      "max": 40
+    },
+    {
+      "id": "roughAdj",
+      "type": "float",
+      "label": "Roughness Scale (%)",
+      "default": 100,
+      "min": 0,
+      "max": 400
+    },
+    {
+      "id": "refrStrength",
+      "type": "float",
+      "label": "Refraction Amount",
+      "default": 140,
+      "min": 0,
+      "max": 2000
+    },
+    {
+      "id": "envType",
+      "type": "enum",
+      "label": "Environment",
+      "options": [
+        "Studio Softboxes",
+        "Outdoor Sky",
+        "Chrome Horizon",
+        "Neon Strips",
+        "Warm Interior",
+        "Source Layer (panorama)",
+        "Environment Layer (panorama)"
+      ],
+      "default": 0
+    },
+    {
+      "id": "envBright",
+      "type": "float",
+      "label": "Environment Intensity",
+      "default": 100,
+      "min": 0,
+      "max": 1000
+    },
+    {
+      "id": "envRot",
+      "type": "angle",
+      "label": "Environment Rotation",
+      "default": 0,
+      "min": -360,
+      "max": 360
+    },
+    {
+      "id": "envTilt",
+      "type": "angle",
+      "label": "Environment Tilt",
+      "default": 0,
+      "min": -90,
+      "max": 90
+    },
+    {
+      "id": "envLayer",
+      "type": "layerImage",
+      "label": "Environment Layer"
+    },
+    {
+      "id": "lightLayer",
+      "type": "layer",
+      "label": "Key Light Layer (follow)",
+      "accept": [
+        "light",
+        "null"
+      ]
+    },
+    {
+      "id": "keyAz",
+      "type": "angle",
+      "label": "Key Light Direction",
+      "default": -40,
+      "min": -360,
+      "max": 360
+    },
+    {
+      "id": "keyEl",
+      "type": "angle",
+      "label": "Key Light Height",
+      "default": 40,
+      "min": -90,
+      "max": 90
+    },
+    {
+      "id": "keyColor",
+      "type": "color",
+      "label": "Key Light Colour",
+      "default": "#FFF4E6"
+    },
+    {
+      "id": "keyInt",
+      "type": "float",
+      "label": "Key Light Intensity",
+      "default": 110,
+      "min": 0,
+      "max": 1000
+    },
+    {
+      "id": "fillColor",
+      "type": "color",
+      "label": "Fill Light Colour",
+      "default": "#C8D8FF"
+    },
+    {
+      "id": "fillInt",
+      "type": "float",
+      "label": "Fill Light Intensity",
+      "default": 25,
+      "min": 0,
+      "max": 1000
+    },
+    {
+      "id": "shadows",
+      "type": "bool",
+      "label": "Self Shadows",
+      "default": true
+    },
+    {
+      "id": "shadowSoft",
+      "type": "float",
+      "label": "Shadow Softness (%)",
+      "default": 40,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "aoAmt",
+      "type": "float",
+      "label": "Ambient Occlusion (%)",
+      "default": 60,
+      "min": 0,
+      "max": 300
+    },
+    {
+      "id": "aoRadius",
+      "type": "float",
+      "label": "Occlusion Radius (px)",
+      "default": 30,
+      "min": 1,
+      "max": 1000
+    },
+    {
+      "id": "quality",
+      "type": "enum",
+      "label": "Quality",
+      "options": [
+        "Draft",
+        "Good",
+        "Best"
+      ],
+      "default": 1
+    },
+    {
+      "id": "exposure",
+      "type": "float",
+      "label": "Exposure (stops)",
+      "default": 0,
+      "min": -8,
+      "max": 8
+    },
+    {
+      "id": "outMode",
+      "type": "enum",
+      "label": "Output",
+      "options": [
+        "Shaded",
+        "Normals",
+        "Depth",
+        "Height Map",
+        "Surface UV",
+        "Matte"
+      ],
+      "default": 0
+    },
+    {
+      "id": "depthNear",
+      "type": "float",
+      "label": "Depth Near (px)",
+      "default": 500,
+      "min": 0,
+      "max": 100000,
+      "visible_if": {
+        "param": "outMode",
+        "equals": 2
+      }
+    },
+    {
+      "id": "depthFar",
+      "type": "float",
+      "label": "Depth Far (px)",
+      "default": 3000,
+      "min": 1,
+      "max": 100000,
+      "visible_if": {
+        "param": "outMode",
+        "equals": 2
+      }
+    },
+    {
+      "id": "compMode",
+      "type": "enum",
+      "label": "Composite",
+      "options": [
+        "3D Only",
+        "Over Original Layer",
+        "Behind Original Layer"
+      ],
+      "default": 0
+    }
+  ],
+  "presets": [
+    {
+      "name": "Luma Relief",
+      "set": {},
+      "id": "luma-relief"
+    },
+    {
+      "name": "Deep Emboss Metal",
+      "set": {
+        "dispAmt": 60,
+        "dispSmooth": 2,
+        "surfMetal": 100,
+        "surfRough": 25,
+        "envType": 2,
+        "rotX": -30,
+        "rotY": 15
+      },
+      "id": "deep-emboss-metal"
+    },
+    {
+      "name": "Rolling Waves",
+      "set": {
+        "dispSource": 0,
+        "procType": 3,
+        "procHeight": 70,
+        "procScale": 320,
+        "procSpeed": 0.4,
+        "procAngle": 30,
+        "rotX": -45,
+        "rotY": 0
+      },
+      "id": "rolling-waves"
+    },
+    {
+      "name": "Water Ripple",
+      "set": {
+        "dispSource": 0,
+        "procType": 4,
+        "procHeight": 50,
+        "procScale": 90,
+        "procSpeed": 0.8,
+        "procDecay": 900,
+        "rotX": -50,
+        "rotY": 0,
+        "surfRough": 12
+      },
+      "id": "water-ripple"
+    },
+    {
+      "name": "Terrain Noise",
+      "set": {
+        "dispSource": 0,
+        "procType": 2,
+        "procHeight": 220,
+        "procScale": 420,
+        "procDetail": 6,
+        "rotX": -60,
+        "rotY": 20,
+        "aoAmt": 120
+      },
+      "id": "terrain-noise"
+    },
+    {
+      "name": "Page Curl Cylinder",
+      "set": {
+        "dispAmt": 0,
+        "bendMode": 1,
+        "bendAmt": 160,
+        "rotY": 30,
+        "rotX": -10
+      },
+      "id": "page-curl-cylinder"
+    },
+    {
+      "name": "Globe Wrap",
+      "set": {
+        "dispAmt": 30,
+        "bendMode": 3,
+        "bendAmt": 180,
+        "rotY": 0,
+        "rotX": 0,
+        "spinY": 30
+      },
+      "id": "globe-wrap"
+    },
+    {
+      "name": "Pillow Mesh",
+      "set": {
+        "dispAmt": 0,
+        "z11": 260,
+        "z13": 260,
+        "z31": 260,
+        "z33": 260,
+        "z22": 420,
+        "rotX": -25,
+        "rotY": 30
+      },
+      "id": "pillow-mesh"
+    },
+    {
+      "name": "Fold In Middle",
+      "set": {
+        "dispAmt": 0,
+        "z02": -300,
+        "z12": -300,
+        "z22": -300,
+        "z32": -300,
+        "z42": -300,
+        "rotX": -15,
+        "rotY": 35
+      },
+      "id": "fold-in-middle"
+    },
+    {
+      "name": "Pixel Blocks",
+      "set": {
+        "renderMode": 1,
+        "primShape": 0,
+        "primSize": 20,
+        "dispAmt": 140,
+        "rotX": -35,
+        "rotY": 30
+      },
+      "id": "pixel-blocks"
+    },
+    {
+      "name": "Pin Screen Rods",
+      "set": {
+        "renderMode": 1,
+        "primShape": 5,
+        "primSize": 18,
+        "primFill": 130,
+        "primDepth": 6,
+        "dispAmt": 200,
+        "surfMetal": 60,
+        "surfRough": 30,
+        "envType": 1,
+        "keyInt": 160,
+        "rotX": -40,
+        "rotY": 25
+      },
+      "id": "pin-screen-rods"
+    },
+    {
+      "name": "Sphere Halftone",
+      "set": {
+        "renderMode": 1,
+        "primShape": 1,
+        "primMode": 1,
+        "primSize": 22,
+        "dispAmt": 100,
+        "dispMid": 0,
+        "rotX": -20,
+        "rotY": 20
+      },
+      "id": "sphere-halftone"
+    },
+    {
+      "name": "Flipping Tiles",
+      "set": {
+        "renderMode": 1,
+        "primShape": 6,
+        "primSize": 40,
+        "primMode": 2,
+        "dispAmt": 0,
+        "procType": 3,
+        "procHeight": 200,
+        "procScale": 600,
+        "primTilt": 90,
+        "procSpeed": 0.3,
+        "rotX": -15,
+        "rotY": 15
+      },
+      "id": "flipping-tiles"
+    },
+    {
+      "name": "Echo Stack",
+      "set": {
+        "useGen": true,
+        "genCount": 4,
+        "genOffX": 150,
+        "genOffY": -60,
+        "genOffZ": 140,
+        "genRotZ": 4,
+        "genScale": 92,
+        "genFade": 75,
+        "objScale": 70,
+        "posX": -160,
+        "rotX": -15,
+        "rotY": 40
+      },
+      "id": "echo-stack"
+    }
+  ],
+  "passes": [
+    {
+      "shader": "pass1.frag",
+      "target": "fpH",
+      "scale": 0.5
+    },
+    {
+      "shader": "pass2.frag",
+      "target": "fphh",
+      "scale": 0.5,
+      "inputs": {
+        "fpH": "fpH"
+      }
+    },
+    {
+      "shader": "pass3.frag",
+      "target": "fphv",
+      "scale": 0.5,
+      "inputs": {
+        "fphh": "fphh"
+      }
+    },
+    {
+      "shader": "pass4.frag",
+      "target": "vme",
+      "scale": 0.125
+    },
+    {
+      "shader": "pass5.frag",
+      "target": "vmi",
+      "scale": 0.125,
+      "inputs": {
+        "vme": "vme"
+      }
+    },
+    {
+      "shader": "pass6.frag",
+      "target": "fpR",
+      "inputs": {
+        "fphv": "fphv",
+        "vme": "vme",
+        "vmi": "vmi"
+      }
+    },
+    {
+      "shader": "pass7.frag",
+      "inputs": {
+        "fpR": "fpR"
+      }
+    }
+  ]
+}
