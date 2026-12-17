@@ -131,7 +131,7 @@ SUITES = {
                    "(matematica, presets e materiais proprios; nenhum codigo, preset ou recurso da Mettle). "
                    "Sem vinculo com a Mettle ou a Maxon.")),
     "crossphere": dict(
-        modules=["kx_power", "kx_droste", "kx_bokeh"],
+        modules=["kx_power", "kx_droste", "kx_bokeh", "kx_noise3d", "kx_kernel"],
         id_prefix="community.kxfx.", out="crossphere", cat_prefix="KX ", bundle="kx-all.zip",
         format=3.1, version="1.0.0",
         author="aurea-plugins (independent implementation)",

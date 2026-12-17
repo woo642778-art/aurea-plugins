@@ -1,0 +1,2825 @@
+{
+  "aureaPlugin": 3.1,
+  "id": "community.kxfx.pixelblend-accelerator",
+  "version": "1.0.0",
+  "author": "aurea-plugins (independent implementation)",
+  "name": {
+    "en": "KX PixelBlend Accelerator",
+    "pt-BR": "KX PixelBlend Accelerator"
+  },
+  "description": {
+    "en": "GPU pixel kernels: thirty built-in kernels (twirl, pinch / bulge, spherize, ripple, wave, kaleidoscope, polar, pixelate with square / hex / circle / diamond cells, CMYK / RGB / mono halftone, line screen, duotone, levels, hue / saturation, posterize with ordered dither, edges, emboss, sharpen, zoom / spin / directional blur, chromatic aberration, chroma key, displacement and dissolve with a second layer, bloom, vignette, CRT, mirror / tile, false colour, oil paint), then a programmable twelve-slot kernel machine over eight registers (arithmetic, trig, interpolation, colour, swizzle, rotate, polar, sampling, noise), then eleven blend modes and mix. Kernel source (.pbk) cannot be loaded at run time. Independent counterpart of the CROSSPHERE tool \"PixelBlend Accelerator\" for AUREA, written from scratch (own maths, presets and look; no CROSSPHERE code, presets or assets). Not affiliated with or endorsed by CROSSPHERE or aescripts.",
+    "pt-BR": "GPU pixel kernels: thirty built-in kernels (twirl, pinch / bulge, spherize, ripple, wave, kaleidoscope, polar, pixelate with square / hex / circle / diamond cells, CMYK / RGB / mono halftone, line screen, duotone, levels, hue / saturation, posterize with ordered dither, edges, emboss, sharpen, zoom / spin / directional blur, chromatic aberration, chroma key, displacement and dissolve with a second layer, bloom, vignette, CRT, mirror / tile, false colour, oil paint), then a programmable twelve-slot kernel machine over eight registers (arithmetic, trig, interpolation, colour, swizzle, rotate, polar, sampling, noise), then eleven blend modes and mix. Kernel source (.pbk) cannot be loaded at run time. Equivalente independente da ferramenta \"PixelBlend Accelerator\" da CROSSPHERE para o AUREA, escrito do zero (matematica, presets e visual proprios; nenhum codigo, preset ou recurso da CROSSPHERE). Sem vinculo com a CROSSPHERE ou a aescripts."
+  },
+  "category": "KX Stylize",
+  "kind": "shader",
+  "params": [
+    {
+      "id": "kernel",
+      "type": "enum",
+      "label": "Kernel",
+      "options": [
+        "Pass Through (machine only)",
+        "Twirl",
+        "Pinch / Bulge",
+        "Spherize (fisheye)",
+        "Ripple",
+        "Wave Warp",
+        "Kaleidoscope",
+        "Polar Coordinates",
+        "Pixelate",
+        "Colour Halftone",
+        "Line Screen",
+        "Duotone / Sepia",
+        "Levels",
+        "Hue / Saturation",
+        "Posterize + Dither",
+        "Edge Detect",
+        "Emboss",
+        "Sharpen",
+        "Zoom Blur",
+        "Spin Blur",
+        "Directional Blur",
+        "Chromatic Aberration",
+        "Chroma Key",
+        "Displace By Layer 2",
+        "Dissolve To Layer 2",
+        "Bloom",
+        "Vignette",
+        "CRT Monitor",
+        "Mirror / Tile",
+        "False Colour",
+        "Oil Paint"
+      ],
+      "default": 1
+    },
+    {
+      "id": "center",
+      "type": "point",
+      "label": "Centre",
+      "default": [
+        0.5,
+        0.5
+      ]
+    },
+    {
+      "id": "radius",
+      "type": "float",
+      "label": "Radius (px)",
+      "default": 420,
+      "min": 1,
+      "max": 20000
+    },
+    {
+      "id": "layer2",
+      "type": "layerImage",
+      "label": "Layer 2 (second input)"
+    },
+    {
+      "id": "twAngle",
+      "type": "angle",
+      "label": "Twirl Angle",
+      "default": 180,
+      "min": -3600,
+      "max": 3600,
+      "visible_if": {
+        "param": "kernel",
+        "equals": 1
+      }
+    },
+    {
+      "id": "pbAmount",
+      "type": "float",
+      "label": "Pinch (+) / Bulge (-) (%)",
+      "default": 50,
+      "min": -100,
+      "max": 100,
+      "visible_if": {
+        "param": "kernel",
+        "equals": 2
+      }
+    },
+    {
+      "id": "fsAmount",
+      "type": "float",
+      "label": "Spherize Amount (%)",
+      "default": 100,
+      "min": -100,
+      "max": 100,
+      "visible_if": {
+        "param": "kernel",
+        "equals": 3
+      }
+    },
+    {
+      "id": "fsOutside",
+      "type": "bool",
+      "label": "Hide Outside",
+      "default": false,
+      "visible_if": {
+        "param": "kernel",
+        "equals": 3
+      }
+    },
+    {
+      "id": "rpAmp",
+      "type": "float",
+      "label": "Ripple Amplitude (px)",
+      "default": 14,
+      "min": -500,
+      "max": 500,
+      "visible_if": {
+        "param": "kernel",
+        "equals": 4
+      }
+    },
+    {
+      "id": "rpLen",
+      "type": "float",
+      "label": "Ripple Wavelength (px)",
+      "default": 70,
+      "min": 1,
+      "max": 5000,
+      "visible_if": {
+        "param": "kernel",
+        "equals": 4
+      }
+    },
+    {
+      "id": "rpSpeed",
+      "type": "float",
+      "label": "Ripple Speed (waves/s)",
+      "default": 1,
+      "min": -50,
+      "max": 50,
+      "visible_if": {
+        "param": "kernel",
+        "equals": 4
+      }
+    },
+    {
+      "id": "rpDecay",
+      "type": "float",
+      "label": "Ripple Decay (%)",
+      "default": 40,
+      "min": 0,
+      "max": 100,
+      "visible_if": {
+        "param": "kernel",
+        "equals": 4
+      }
+    },
+    {
+      "id": "wvAmpX",
+      "type": "float",
+      "label": "Wave Amplitude X (px)",
+      "default": 20,
+      "min": -1000,
+      "max": 1000,
+      "visible_if": {
+        "param": "kernel",
+        "equals": 5
+      }
+    },
+    {
+      "id": "wvAmpY",
+      "type": "float",
+      "label": "Wave Amplitude Y (px)",
+      "default": 12,
+      "min": -1000,
+      "max": 1000,
+      "visible_if": {
+        "param": "kernel",
+        "equals": 5
+      }
+    },
+    {
+      "id": "wvLen",
+      "type": "float",
+      "label": "Wave Length (px)",
+      "default": 260,
+      "min": 1,
+      "max": 20000,
+      "visible_if": {
+        "param": "kernel",
+        "equals": 5
+      }
+    },
+    {
+      "id": "wvSpeed",
+      "type": "float",
+      "label": "Wave Speed (cycles/s)",
+      "default": 0.5,
+      "min": -50,
+      "max": 50,
+      "visible_if": {
+        "param": "kernel",
+        "equals": 5
+      }
+    },
+    {
+      "id": "kaSeg",
+      "type": "float",
+      "label": "Segments",
+      "default": 6,
+      "min": 1,
+      "max": 64,
+      "visible_if": {
+        "param": "kernel",
+        "equals": 6
+      }
+    },
+    {
+      "id": "kaAngle",
+      "type": "angle",
+      "label": "Kaleidoscope Angle",
+      "default": 0,
+      "min": -360,
+      "max": 360,
+      "visible_if": {
+        "param": "kernel",
+        "equals": 6
+      }
+    },
+    {
+      "id": "kaMirror",
+      "type": "bool",
+      "label": "Mirror Segments",
+      "default": true,
+      "visible_if": {
+        "param": "kernel",
+        "equals": 6
+      }
+    },
+    {
+      "id": "kaZoom",
+      "type": "float",
+      "label": "Kaleidoscope Zoom (%)",
+      "default": 100,
+      "min": 1,
+      "max": 1000,
+      "visible_if": {
+        "param": "kernel",
+        "equals": 6
+      }
+    },
+    {
+      "id": "poMode",
+      "type": "enum",
+      "label": "Conversion",
+      "options": [
+        "Rectangular To Polar",
+        "Polar To Rectangular"
+      ],
+      "default": 1,
+      "visible_if": {
+        "param": "kernel",
+        "equals": 7
+      }
+    },
+    {
+      "id": "pxSize",
+      "type": "float",
+      "label": "Cell Size (px)",
+      "default": 24,
+      "min": 1,
+      "max": 2000,
+      "visible_if": {
+        "param": "kernel",
+        "equals": 8
+      }
+    },
+    {
+      "id": "pxShape",
+      "type": "enum",
+      "label": "Cell Shape",
+      "options": [
+        "Square",
+        "Hexagon",
+        "Circle",
+        "Diamond"
+      ],
+      "default": 0,
+      "visible_if": {
+        "param": "kernel",
+        "equals": 8
+      }
+    },
+    {
+      "id": "pxGap",
+      "type": "float",
+      "label": "Gap (%)",
+      "default": 0,
+      "min": 0,
+      "max": 100,
+      "visible_if": {
+        "param": "kernel",
+        "equals": 8
+      }
+    },
+    {
+      "id": "htSize",
+      "type": "float",
+      "label": "Dot Cell Size (px)",
+      "default": 10,
+      "min": 2,
+      "max": 400,
+      "visible_if": {
+        "param": "kernel",
+        "equals": 9
+      }
+    },
+    {
+      "id": "htAngle",
+      "type": "angle",
+      "label": "Screen Angle",
+      "default": 0,
+      "min": -360,
+      "max": 360,
+      "visible_if": {
+        "param": "kernel",
+        "equals": 9
+      }
+    },
+    {
+      "id": "htMode",
+      "type": "enum",
+      "label": "Inks",
+      "options": [
+        "CMYK",
+        "RGB (CMY)",
+        "Mono"
+      ],
+      "default": 0,
+      "visible_if": {
+        "param": "kernel",
+        "equals": 9
+      }
+    },
+    {
+      "id": "lsSize",
+      "type": "float",
+      "label": "Line Spacing (px)",
+      "default": 8,
+      "min": 2,
+      "max": 400,
+      "visible_if": {
+        "param": "kernel",
+        "equals": 10
+      }
+    },
+    {
+      "id": "lsAngle",
+      "type": "angle",
+      "label": "Line Angle",
+      "default": 45,
+      "min": -360,
+      "max": 360,
+      "visible_if": {
+        "param": "kernel",
+        "equals": 10
+      }
+    },
+    {
+      "id": "lsWeight",
+      "type": "float",
+      "label": "Line Weight (%)",
+      "default": 100,
+      "min": 0,
+      "max": 200,
+      "visible_if": {
+        "param": "kernel",
+        "equals": 10
+      }
+    },
+    {
+      "id": "lsInk",
+      "type": "color",
+      "label": "Ink",
+      "default": "#101010",
+      "visible_if": {
+        "param": "kernel",
+        "equals": 10
+      }
+    },
+    {
+      "id": "dtShadow",
+      "type": "color",
+      "label": "Shadow Colour",
+      "default": "#2B1A0E",
+      "visible_if": {
+        "param": "kernel",
+        "equals": 11
+      }
+    },
+    {
+      "id": "dtHigh",
+      "type": "color",
+      "label": "Highlight Colour",
+      "default": "#F3DFB8",
+      "visible_if": {
+        "param": "kernel",
+        "equals": 11
+      }
+    },
+    {
+      "id": "dtAmount",
+      "type": "float",
+      "label": "Toning (%)",
+      "default": 100,
+      "min": 0,
+      "max": 100,
+      "visible_if": {
+        "param": "kernel",
+        "equals": 11
+      }
+    },
+    {
+      "id": "lvInBlack",
+      "type": "float",
+      "label": "Input Black (%)",
+      "default": 0,
+      "min": -50,
+      "max": 100,
+      "visible_if": {
+        "param": "kernel",
+        "equals": 12
+      }
+    },
+    {
+      "id": "lvInWhite",
+      "type": "float",
+      "label": "Input White (%)",
+      "default": 100,
+      "min": 0,
+      "max": 150,
+      "visible_if": {
+        "param": "kernel",
+        "equals": 12
+      }
+    },
+    {
+      "id": "lvGamma",
+      "type": "float",
+      "label": "Gamma",
+      "default": 1,
+      "min": 0.05,
+      "max": 10,
+      "visible_if": {
+        "param": "kernel",
+        "equals": 12
+      }
+    },
+    {
+      "id": "lvOutBlack",
+      "type": "float",
+      "label": "Output Black (%)",
+      "default": 0,
+      "min": 0,
+      "max": 100,
+      "visible_if": {
+        "param": "kernel",
+        "equals": 12
+      }
+    },
+    {
+      "id": "lvOutWhite",
+      "type": "float",
+      "label": "Output White (%)",
+      "default": 100,
+      "min": 0,
+      "max": 100,
+      "visible_if": {
+        "param": "kernel",
+        "equals": 12
+      }
+    },
+    {
+      "id": "hsHue",
+      "type": "angle",
+      "label": "Hue Shift",
+      "default": 0,
+      "min": -360,
+      "max": 360,
+      "visible_if": {
+        "param": "kernel",
+        "equals": 13
+      }
+    },
+    {
+      "id": "hsSat",
+      "type": "float",
+      "label": "Saturation (%)",
+      "default": 100,
+      "min": 0,
+      "max": 400,
+      "visible_if": {
+        "param": "kernel",
+        "equals": 13
+      }
+    },
+    {
+      "id": "hsLight",
+      "type": "float",
+      "label": "Lightness (%)",
+      "default": 0,
+      "min": -100,
+      "max": 100,
+      "visible_if": {
+        "param": "kernel",
+        "equals": 13
+      }
+    },
+    {
+      "id": "pzLevels",
+      "type": "float",
+      "label": "Levels",
+      "default": 5,
+      "min": 2,
+      "max": 64,
+      "visible_if": {
+        "param": "kernel",
+        "equals": 14
+      }
+    },
+    {
+      "id": "pzDither",
+      "type": "float",
+      "label": "Ordered Dither (%)",
+      "default": 100,
+      "min": 0,
+      "max": 300,
+      "visible_if": {
+        "param": "kernel",
+        "equals": 14
+      }
+    },
+    {
+      "id": "pzScale",
+      "type": "float",
+      "label": "Dither Pixel Size (px)",
+      "default": 1,
+      "min": 1,
+      "max": 64,
+      "visible_if": {
+        "param": "kernel",
+        "equals": 14
+      }
+    },
+    {
+      "id": "pzMono",
+      "type": "bool",
+      "label": "Monochrome",
+      "default": false,
+      "visible_if": {
+        "param": "kernel",
+        "equals": 14
+      }
+    },
+    {
+      "id": "edStrength",
+      "type": "float",
+      "label": "Edge Strength (%)",
+      "default": 250,
+      "min": 0,
+      "max": 5000,
+      "visible_if": {
+        "param": "kernel",
+        "equals": 15
+      }
+    },
+    {
+      "id": "edColor",
+      "type": "color",
+      "label": "Edge Colour",
+      "default": "#FFFFFF",
+      "visible_if": {
+        "param": "kernel",
+        "equals": 15
+      }
+    },
+    {
+      "id": "edMode",
+      "type": "enum",
+      "label": "Edge Output",
+      "options": [
+        "Edges On Transparent",
+        "Edges Over Image",
+        "Pencil Sketch"
+      ],
+      "default": 0,
+      "visible_if": {
+        "param": "kernel",
+        "equals": 15
+      }
+    },
+    {
+      "id": "edAlpha",
+      "type": "float",
+      "label": "Keep Background Alpha",
+      "default": 0,
+      "min": 0,
+      "max": 1,
+      "visible_if": {
+        "param": "kernel",
+        "equals": 15
+      }
+    },
+    {
+      "id": "edWidth",
+      "type": "float",
+      "label": "Edge / Emboss Sample Width (px)",
+      "default": 1,
+      "min": 0.25,
+      "max": 50,
+      "visible_if": {
+        "param": "kernel",
+        "equals": 15
+      }
+    },
+    {
+      "id": "emAngle",
+      "type": "angle",
+      "label": "Light Angle",
+      "default": 135,
+      "min": -360,
+      "max": 360,
+      "visible_if": {
+        "param": "kernel",
+        "equals": 16
+      }
+    },
+    {
+      "id": "emHeight",
+      "type": "float",
+      "label": "Relief Height",
+      "default": 3,
+      "min": 0,
+      "max": 100,
+      "visible_if": {
+        "param": "kernel",
+        "equals": 16
+      }
+    },
+    {
+      "id": "emColor",
+      "type": "bool",
+      "label": "Keep Colour",
+      "default": false,
+      "visible_if": {
+        "param": "kernel",
+        "equals": 16
+      }
+    },
+    {
+      "id": "shAmount",
+      "type": "float",
+      "label": "Sharpen Amount (%)",
+      "default": 120,
+      "min": 0,
+      "max": 2000,
+      "visible_if": {
+        "param": "kernel",
+        "equals": 17
+      }
+    },
+    {
+      "id": "shRadius",
+      "type": "float",
+      "label": "Sharpen Radius (px)",
+      "default": 1.5,
+      "min": 0.25,
+      "max": 50,
+      "visible_if": {
+        "param": "kernel",
+        "equals": 17
+      }
+    },
+    {
+      "id": "zbAmount",
+      "type": "float",
+      "label": "Zoom Amount (%)",
+      "default": 20,
+      "min": -200,
+      "max": 200,
+      "visible_if": {
+        "param": "kernel",
+        "equals": 18
+      }
+    },
+    {
+      "id": "sbAngle",
+      "type": "angle",
+      "label": "Spin Angle",
+      "default": 12,
+      "min": -360,
+      "max": 360,
+      "visible_if": {
+        "param": "kernel",
+        "equals": 19
+      }
+    },
+    {
+      "id": "dbLen",
+      "type": "float",
+      "label": "Blur Length (px)",
+      "default": 40,
+      "min": 0,
+      "max": 5000,
+      "visible_if": {
+        "param": "kernel",
+        "equals": 20
+      }
+    },
+    {
+      "id": "dbAngle",
+      "type": "angle",
+      "label": "Blur Direction",
+      "default": 0,
+      "min": -360,
+      "max": 360,
+      "visible_if": {
+        "param": "kernel",
+        "equals": 20
+      }
+    },
+    {
+      "id": "caAmount",
+      "type": "float",
+      "label": "Split (px)",
+      "default": 8,
+      "min": -500,
+      "max": 500,
+      "visible_if": {
+        "param": "kernel",
+        "equals": 21
+      }
+    },
+    {
+      "id": "caMode",
+      "type": "enum",
+      "label": "Split Mode",
+      "options": [
+        "Radial",
+        "Linear"
+      ],
+      "default": 0,
+      "visible_if": {
+        "param": "kernel",
+        "equals": 21
+      }
+    },
+    {
+      "id": "caAngle",
+      "type": "angle",
+      "label": "Linear Angle",
+      "default": 0,
+      "min": -360,
+      "max": 360,
+      "visible_if": {
+        "param": "kernel",
+        "equals": 21
+      }
+    },
+    {
+      "id": "ckColor",
+      "type": "color",
+      "label": "Key Colour",
+      "default": "#00B140",
+      "visible_if": {
+        "param": "kernel",
+        "equals": 22
+      }
+    },
+    {
+      "id": "ckTol",
+      "type": "float",
+      "label": "Tolerance",
+      "default": 28,
+      "min": 0,
+      "max": 200,
+      "visible_if": {
+        "param": "kernel",
+        "equals": 22
+      }
+    },
+    {
+      "id": "ckSoft",
+      "type": "float",
+      "label": "Edge Softness",
+      "default": 18,
+      "min": 0,
+      "max": 200,
+      "visible_if": {
+        "param": "kernel",
+        "equals": 22
+      }
+    },
+    {
+      "id": "ckSpill",
+      "type": "float",
+      "label": "Spill Suppression (%)",
+      "default": 70,
+      "min": 0,
+      "max": 100,
+      "visible_if": {
+        "param": "kernel",
+        "equals": 22
+      }
+    },
+    {
+      "id": "dsAmtX",
+      "type": "float",
+      "label": "Displace X (px)",
+      "default": 40,
+      "min": -2000,
+      "max": 2000,
+      "visible_if": {
+        "param": "kernel",
+        "equals": 23
+      }
+    },
+    {
+      "id": "dsAmtY",
+      "type": "float",
+      "label": "Displace Y (px)",
+      "default": 40,
+      "min": -2000,
+      "max": 2000,
+      "visible_if": {
+        "param": "kernel",
+        "equals": 23
+      }
+    },
+    {
+      "id": "dsMode",
+      "type": "enum",
+      "label": "Displace From",
+      "options": [
+        "Red / Green",
+        "Luminance Slope"
+      ],
+      "default": 0,
+      "visible_if": {
+        "param": "kernel",
+        "equals": 23
+      }
+    },
+    {
+      "id": "dvAmount",
+      "type": "float",
+      "label": "Dissolve (%)",
+      "default": 50,
+      "min": 0,
+      "max": 100,
+      "visible_if": {
+        "param": "kernel",
+        "equals": 24
+      }
+    },
+    {
+      "id": "dvSoft",
+      "type": "float",
+      "label": "Dissolve Softness (%)",
+      "default": 10,
+      "min": 0,
+      "max": 100,
+      "visible_if": {
+        "param": "kernel",
+        "equals": 24
+      }
+    },
+    {
+      "id": "dvScale",
+      "type": "float",
+      "label": "Noise Size (px)",
+      "default": 110,
+      "min": 1,
+      "max": 5000,
+      "visible_if": {
+        "param": "kernel",
+        "equals": 24
+      }
+    },
+    {
+      "id": "dvEdgeColor",
+      "type": "color",
+      "label": "Edge Colour",
+      "default": "#FF8A2A",
+      "visible_if": {
+        "param": "kernel",
+        "equals": 24
+      }
+    },
+    {
+      "id": "dvEdgeW",
+      "type": "float",
+      "label": "Edge Width (%)",
+      "default": 2,
+      "min": 0,
+      "max": 50,
+      "visible_if": {
+        "param": "kernel",
+        "equals": 24
+      }
+    },
+    {
+      "id": "blThresh",
+      "type": "float",
+      "label": "Bloom Threshold (%)",
+      "default": 70,
+      "min": 0,
+      "max": 100,
+      "visible_if": {
+        "param": "kernel",
+        "equals": 25
+      }
+    },
+    {
+      "id": "blRadius",
+      "type": "float",
+      "label": "Bloom Radius (px)",
+      "default": 30,
+      "min": 1,
+      "max": 1000,
+      "visible_if": {
+        "param": "kernel",
+        "equals": 25
+      }
+    },
+    {
+      "id": "blInt",
+      "type": "float",
+      "label": "Bloom Intensity (%)",
+      "default": 100,
+      "min": 0,
+      "max": 1000,
+      "visible_if": {
+        "param": "kernel",
+        "equals": 25
+      }
+    },
+    {
+      "id": "vgAmount",
+      "type": "float",
+      "label": "Vignette Amount (%)",
+      "default": 60,
+      "min": -100,
+      "max": 100,
+      "visible_if": {
+        "param": "kernel",
+        "equals": 26
+      }
+    },
+    {
+      "id": "vgSoft",
+      "type": "float",
+      "label": "Vignette Softness (%)",
+      "default": 60,
+      "min": 0,
+      "max": 100,
+      "visible_if": {
+        "param": "kernel",
+        "equals": 26
+      }
+    },
+    {
+      "id": "vgRound",
+      "type": "bool",
+      "label": "Round (ignore aspect)",
+      "default": false,
+      "visible_if": {
+        "param": "kernel",
+        "equals": 26
+      }
+    },
+    {
+      "id": "crCurve",
+      "type": "float",
+      "label": "Screen Curvature (%)",
+      "default": 25,
+      "min": 0,
+      "max": 200,
+      "visible_if": {
+        "param": "kernel",
+        "equals": 27
+      }
+    },
+    {
+      "id": "crLines",
+      "type": "float",
+      "label": "Scanline Spacing (px)",
+      "default": 4,
+      "min": 1,
+      "max": 100,
+      "visible_if": {
+        "param": "kernel",
+        "equals": 27
+      }
+    },
+    {
+      "id": "crMask",
+      "type": "float",
+      "label": "Phosphor Mask (%)",
+      "default": 35,
+      "min": 0,
+      "max": 100,
+      "visible_if": {
+        "param": "kernel",
+        "equals": 27
+      }
+    },
+    {
+      "id": "mtMode",
+      "type": "enum",
+      "label": "Mirror / Tile",
+      "options": [
+        "Mirror X At Centre",
+        "Mirror Y At Centre",
+        "Mirror Quadrants",
+        "Tile 2 x 2",
+        "Tile 3 x 3",
+        "Mirror Tile 2 x 2"
+      ],
+      "default": 0,
+      "visible_if": {
+        "param": "kernel",
+        "equals": 28
+      }
+    },
+    {
+      "id": "fcMode",
+      "type": "enum",
+      "label": "Palette",
+      "options": [
+        "Thermal",
+        "Rainbow",
+        "Night Vision",
+        "Ocean"
+      ],
+      "default": 0,
+      "visible_if": {
+        "param": "kernel",
+        "equals": 29
+      }
+    },
+    {
+      "id": "kwRadius",
+      "type": "float",
+      "label": "Brush Size (px)",
+      "default": 6,
+      "min": 1,
+      "max": 100,
+      "visible_if": {
+        "param": "kernel",
+        "equals": 30
+      }
+    },
+    {
+      "id": "kmCol1",
+      "type": "color",
+      "label": "Machine Colour 1",
+      "default": "#FFFFFF"
+    },
+    {
+      "id": "kmCol2",
+      "type": "color",
+      "label": "Machine Colour 2",
+      "default": "#000000"
+    },
+    {
+      "id": "kmV1",
+      "type": "float",
+      "label": "Machine Value 1",
+      "default": 0,
+      "min": -100000,
+      "max": 100000
+    },
+    {
+      "id": "kmV2",
+      "type": "float",
+      "label": "Machine Value 2",
+      "default": 0,
+      "min": -100000,
+      "max": 100000
+    },
+    {
+      "id": "kmV3",
+      "type": "float",
+      "label": "Machine Value 3",
+      "default": 0,
+      "min": -100000,
+      "max": 100000
+    },
+    {
+      "id": "kmV4",
+      "type": "float",
+      "label": "Machine Value 4",
+      "default": 0,
+      "min": -100000,
+      "max": 100000
+    },
+    {
+      "id": "i0op",
+      "type": "enum",
+      "label": "Slot 1 Opcode",
+      "options": [
+        "Off",
+        "Move A",
+        "A + B",
+        "A - B",
+        "A x B",
+        "A / B",
+        "Min",
+        "Max",
+        "Mix A to B by C",
+        "Power A^B",
+        "Abs A",
+        "Fract A",
+        "Floor A",
+        "Sin A",
+        "Cos A",
+        "Step (A >= B)",
+        "Smoothstep A from B.x to B.y",
+        "Dot3 A.B",
+        "Length A.xy",
+        "Luminance A",
+        "Clamp A 0..1",
+        "A x C + B",
+        "Sample Kernel Output At A.xy",
+        "Sample Original At A.xy",
+        "Sample Layer 2 At A.xy",
+        "Rotate A.xy Around B.xy By C deg",
+        "Polar A.xy About B.xy",
+        "Swizzle A (C: 0 xxxx 1 yyyy 2 zzzz 3 wwww 4 zyxw 5 yzxw)",
+        "Hue Rotate A By C deg",
+        "Noise At A.xy x C",
+        "Invert A (1 - A)",
+        "Sqrt A"
+      ],
+      "default": 0
+    },
+    {
+      "id": "i0d",
+      "type": "enum",
+      "label": "Slot 1 Destination",
+      "options": [
+        "r0 (kernel output)",
+        "r1 (original)",
+        "r2 (layer 2)",
+        "r3 (x px, y px, u, v)",
+        "r4 (time, frame, w, h)",
+        "r5",
+        "r6",
+        "r7"
+      ],
+      "default": 0
+    },
+    {
+      "id": "i0a",
+      "type": "enum",
+      "label": "Slot 1 Source A",
+      "options": [
+        "r0 (kernel output)",
+        "r1 (original)",
+        "r2 (layer 2)",
+        "r3 (x px, y px, u, v)",
+        "r4 (time, frame, w, h)",
+        "r5",
+        "r6",
+        "r7",
+        "Constant C",
+        "Colour 1",
+        "Colour 2",
+        "Centre (px)",
+        "Values (v1, v2, v3, v4)"
+      ],
+      "default": 0
+    },
+    {
+      "id": "i0b",
+      "type": "enum",
+      "label": "Slot 1 Source B",
+      "options": [
+        "r0 (kernel output)",
+        "r1 (original)",
+        "r2 (layer 2)",
+        "r3 (x px, y px, u, v)",
+        "r4 (time, frame, w, h)",
+        "r5",
+        "r6",
+        "r7",
+        "Constant C",
+        "Colour 1",
+        "Colour 2",
+        "Centre (px)",
+        "Values (v1, v2, v3, v4)"
+      ],
+      "default": 8
+    },
+    {
+      "id": "i0c",
+      "type": "float",
+      "label": "Slot 1 Constant C",
+      "default": 0,
+      "min": -100000,
+      "max": 100000
+    },
+    {
+      "id": "i0m",
+      "type": "enum",
+      "label": "Slot 1 Write Mask",
+      "options": [
+        "RGBA",
+        "RGB",
+        "A",
+        "R / X",
+        "G / Y",
+        "B / Z"
+      ],
+      "default": 0
+    },
+    {
+      "id": "i1op",
+      "type": "enum",
+      "label": "Slot 2 Opcode",
+      "options": [
+        "Off",
+        "Move A",
+        "A + B",
+        "A - B",
+        "A x B",
+        "A / B",
+        "Min",
+        "Max",
+        "Mix A to B by C",
+        "Power A^B",
+        "Abs A",
+        "Fract A",
+        "Floor A",
+        "Sin A",
+        "Cos A",
+        "Step (A >= B)",
+        "Smoothstep A from B.x to B.y",
+        "Dot3 A.B",
+        "Length A.xy",
+        "Luminance A",
+        "Clamp A 0..1",
+        "A x C + B",
+        "Sample Kernel Output At A.xy",
+        "Sample Original At A.xy",
+        "Sample Layer 2 At A.xy",
+        "Rotate A.xy Around B.xy By C deg",
+        "Polar A.xy About B.xy",
+        "Swizzle A (C: 0 xxxx 1 yyyy 2 zzzz 3 wwww 4 zyxw 5 yzxw)",
+        "Hue Rotate A By C deg",
+        "Noise At A.xy x C",
+        "Invert A (1 - A)",
+        "Sqrt A"
+      ],
+      "default": 0
+    },
+    {
+      "id": "i1d",
+      "type": "enum",
+      "label": "Slot 2 Destination",
+      "options": [
+        "r0 (kernel output)",
+        "r1 (original)",
+        "r2 (layer 2)",
+        "r3 (x px, y px, u, v)",
+        "r4 (time, frame, w, h)",
+        "r5",
+        "r6",
+        "r7"
+      ],
+      "default": 0
+    },
+    {
+      "id": "i1a",
+      "type": "enum",
+      "label": "Slot 2 Source A",
+      "options": [
+        "r0 (kernel output)",
+        "r1 (original)",
+        "r2 (layer 2)",
+        "r3 (x px, y px, u, v)",
+        "r4 (time, frame, w, h)",
+        "r5",
+        "r6",
+        "r7",
+        "Constant C",
+        "Colour 1",
+        "Colour 2",
+        "Centre (px)",
+        "Values (v1, v2, v3, v4)"
+      ],
+      "default": 0
+    },
+    {
+      "id": "i1b",
+      "type": "enum",
+      "label": "Slot 2 Source B",
+      "options": [
+        "r0 (kernel output)",
+        "r1 (original)",
+        "r2 (layer 2)",
+        "r3 (x px, y px, u, v)",
+        "r4 (time, frame, w, h)",
+        "r5",
+        "r6",
+        "r7",
+        "Constant C",
+        "Colour 1",
+        "Colour 2",
+        "Centre (px)",
+        "Values (v1, v2, v3, v4)"
+      ],
+      "default": 8
+    },
+    {
+      "id": "i1c",
+      "type": "float",
+      "label": "Slot 2 Constant C",
+      "default": 0,
+      "min": -100000,
+      "max": 100000
+    },
+    {
+      "id": "i1m",
+      "type": "enum",
+      "label": "Slot 2 Write Mask",
+      "options": [
+        "RGBA",
+        "RGB",
+        "A",
+        "R / X",
+        "G / Y",
+        "B / Z"
+      ],
+      "default": 0
+    },
+    {
+      "id": "i2op",
+      "type": "enum",
+      "label": "Slot 3 Opcode",
+      "options": [
+        "Off",
+        "Move A",
+        "A + B",
+        "A - B",
+        "A x B",
+        "A / B",
+        "Min",
+        "Max",
+        "Mix A to B by C",
+        "Power A^B",
+        "Abs A",
+        "Fract A",
+        "Floor A",
+        "Sin A",
+        "Cos A",
+        "Step (A >= B)",
+        "Smoothstep A from B.x to B.y",
+        "Dot3 A.B",
+        "Length A.xy",
+        "Luminance A",
+        "Clamp A 0..1",
+        "A x C + B",
+        "Sample Kernel Output At A.xy",
+        "Sample Original At A.xy",
+        "Sample Layer 2 At A.xy",
+        "Rotate A.xy Around B.xy By C deg",
+        "Polar A.xy About B.xy",
+        "Swizzle A (C: 0 xxxx 1 yyyy 2 zzzz 3 wwww 4 zyxw 5 yzxw)",
+        "Hue Rotate A By C deg",
+        "Noise At A.xy x C",
+        "Invert A (1 - A)",
+        "Sqrt A"
+      ],
+      "default": 0
+    },
+    {
+      "id": "i2d",
+      "type": "enum",
+      "label": "Slot 3 Destination",
+      "options": [
+        "r0 (kernel output)",
+        "r1 (original)",
+        "r2 (layer 2)",
+        "r3 (x px, y px, u, v)",
+        "r4 (time, frame, w, h)",
+        "r5",
+        "r6",
+        "r7"
+      ],
+      "default": 0
+    },
+    {
+      "id": "i2a",
+      "type": "enum",
+      "label": "Slot 3 Source A",
+      "options": [
+        "r0 (kernel output)",
+        "r1 (original)",
+        "r2 (layer 2)",
+        "r3 (x px, y px, u, v)",
+        "r4 (time, frame, w, h)",
+        "r5",
+        "r6",
+        "r7",
+        "Constant C",
+        "Colour 1",
+        "Colour 2",
+        "Centre (px)",
+        "Values (v1, v2, v3, v4)"
+      ],
+      "default": 0
+    },
+    {
+      "id": "i2b",
+      "type": "enum",
+      "label": "Slot 3 Source B",
+      "options": [
+        "r0 (kernel output)",
+        "r1 (original)",
+        "r2 (layer 2)",
+        "r3 (x px, y px, u, v)",
+        "r4 (time, frame, w, h)",
+        "r5",
+        "r6",
+        "r7",
+        "Constant C",
+        "Colour 1",
+        "Colour 2",
+        "Centre (px)",
+        "Values (v1, v2, v3, v4)"
+      ],
+      "default": 8
+    },
+    {
+      "id": "i2c",
+      "type": "float",
+      "label": "Slot 3 Constant C",
+      "default": 0,
+      "min": -100000,
+      "max": 100000
+    },
+    {
+      "id": "i2m",
+      "type": "enum",
+      "label": "Slot 3 Write Mask",
+      "options": [
+        "RGBA",
+        "RGB",
+        "A",
+        "R / X",
+        "G / Y",
+        "B / Z"
+      ],
+      "default": 0
+    },
+    {
+      "id": "i3op",
+      "type": "enum",
+      "label": "Slot 4 Opcode",
+      "options": [
+        "Off",
+        "Move A",
+        "A + B",
+        "A - B",
+        "A x B",
+        "A / B",
+        "Min",
+        "Max",
+        "Mix A to B by C",
+        "Power A^B",
+        "Abs A",
+        "Fract A",
+        "Floor A",
+        "Sin A",
+        "Cos A",
+        "Step (A >= B)",
+        "Smoothstep A from B.x to B.y",
+        "Dot3 A.B",
+        "Length A.xy",
+        "Luminance A",
+        "Clamp A 0..1",
+        "A x C + B",
+        "Sample Kernel Output At A.xy",
+        "Sample Original At A.xy",
+        "Sample Layer 2 At A.xy",
+        "Rotate A.xy Around B.xy By C deg",
+        "Polar A.xy About B.xy",
+        "Swizzle A (C: 0 xxxx 1 yyyy 2 zzzz 3 wwww 4 zyxw 5 yzxw)",
+        "Hue Rotate A By C deg",
+        "Noise At A.xy x C",
+        "Invert A (1 - A)",
+        "Sqrt A"
+      ],
+      "default": 0
+    },
+    {
+      "id": "i3d",
+      "type": "enum",
+      "label": "Slot 4 Destination",
+      "options": [
+        "r0 (kernel output)",
+        "r1 (original)",
+        "r2 (layer 2)",
+        "r3 (x px, y px, u, v)",
+        "r4 (time, frame, w, h)",
+        "r5",
+        "r6",
+        "r7"
+      ],
+      "default": 0
+    },
+    {
+      "id": "i3a",
+      "type": "enum",
+      "label": "Slot 4 Source A",
+      "options": [
+        "r0 (kernel output)",
+        "r1 (original)",
+        "r2 (layer 2)",
+        "r3 (x px, y px, u, v)",
+        "r4 (time, frame, w, h)",
+        "r5",
+        "r6",
+        "r7",
+        "Constant C",
+        "Colour 1",
+        "Colour 2",
+        "Centre (px)",
+        "Values (v1, v2, v3, v4)"
+      ],
+      "default": 0
+    },
+    {
+      "id": "i3b",
+      "type": "enum",
+      "label": "Slot 4 Source B",
+      "options": [
+        "r0 (kernel output)",
+        "r1 (original)",
+        "r2 (layer 2)",
+        "r3 (x px, y px, u, v)",
+        "r4 (time, frame, w, h)",
+        "r5",
+        "r6",
+        "r7",
+        "Constant C",
+        "Colour 1",
+        "Colour 2",
+        "Centre (px)",
+        "Values (v1, v2, v3, v4)"
+      ],
+      "default": 8
+    },
+    {
+      "id": "i3c",
+      "type": "float",
+      "label": "Slot 4 Constant C",
+      "default": 0,
+      "min": -100000,
+      "max": 100000
+    },
+    {
+      "id": "i3m",
+      "type": "enum",
+      "label": "Slot 4 Write Mask",
+      "options": [
+        "RGBA",
+        "RGB",
+        "A",
+        "R / X",
+        "G / Y",
+        "B / Z"
+      ],
+      "default": 0
+    },
+    {
+      "id": "i4op",
+      "type": "enum",
+      "label": "Slot 5 Opcode",
+      "options": [
+        "Off",
+        "Move A",
+        "A + B",
+        "A - B",
+        "A x B",
+        "A / B",
+        "Min",
+        "Max",
+        "Mix A to B by C",
+        "Power A^B",
+        "Abs A",
+        "Fract A",
+        "Floor A",
+        "Sin A",
+        "Cos A",
+        "Step (A >= B)",
+        "Smoothstep A from B.x to B.y",
+        "Dot3 A.B",
+        "Length A.xy",
+        "Luminance A",
+        "Clamp A 0..1",
+        "A x C + B",
+        "Sample Kernel Output At A.xy",
+        "Sample Original At A.xy",
+        "Sample Layer 2 At A.xy",
+        "Rotate A.xy Around B.xy By C deg",
+        "Polar A.xy About B.xy",
+        "Swizzle A (C: 0 xxxx 1 yyyy 2 zzzz 3 wwww 4 zyxw 5 yzxw)",
+        "Hue Rotate A By C deg",
+        "Noise At A.xy x C",
+        "Invert A (1 - A)",
+        "Sqrt A"
+      ],
+      "default": 0
+    },
+    {
+      "id": "i4d",
+      "type": "enum",
+      "label": "Slot 5 Destination",
+      "options": [
+        "r0 (kernel output)",
+        "r1 (original)",
+        "r2 (layer 2)",
+        "r3 (x px, y px, u, v)",
+        "r4 (time, frame, w, h)",
+        "r5",
+        "r6",
+        "r7"
+      ],
+      "default": 0
+    },
+    {
+      "id": "i4a",
+      "type": "enum",
+      "label": "Slot 5 Source A",
+      "options": [
+        "r0 (kernel output)",
+        "r1 (original)",
+        "r2 (layer 2)",
+        "r3 (x px, y px, u, v)",
+        "r4 (time, frame, w, h)",
+        "r5",
+        "r6",
+        "r7",
+        "Constant C",
+        "Colour 1",
+        "Colour 2",
+        "Centre (px)",
+        "Values (v1, v2, v3, v4)"
+      ],
+      "default": 0
+    },
+    {
+      "id": "i4b",
+      "type": "enum",
+      "label": "Slot 5 Source B",
+      "options": [
+        "r0 (kernel output)",
+        "r1 (original)",
+        "r2 (layer 2)",
+        "r3 (x px, y px, u, v)",
+        "r4 (time, frame, w, h)",
+        "r5",
+        "r6",
+        "r7",
+        "Constant C",
+        "Colour 1",
+        "Colour 2",
+        "Centre (px)",
+        "Values (v1, v2, v3, v4)"
+      ],
+      "default": 8
+    },
+    {
+      "id": "i4c",
+      "type": "float",
+      "label": "Slot 5 Constant C",
+      "default": 0,
+      "min": -100000,
+      "max": 100000
+    },
+    {
+      "id": "i4m",
+      "type": "enum",
+      "label": "Slot 5 Write Mask",
+      "options": [
+        "RGBA",
+        "RGB",
+        "A",
+        "R / X",
+        "G / Y",
+        "B / Z"
+      ],
+      "default": 0
+    },
+    {
+      "id": "i5op",
+      "type": "enum",
+      "label": "Slot 6 Opcode",
+      "options": [
+        "Off",
+        "Move A",
+        "A + B",
+        "A - B",
+        "A x B",
+        "A / B",
+        "Min",
+        "Max",
+        "Mix A to B by C",
+        "Power A^B",
+        "Abs A",
+        "Fract A",
+        "Floor A",
+        "Sin A",
+        "Cos A",
+        "Step (A >= B)",
+        "Smoothstep A from B.x to B.y",
+        "Dot3 A.B",
+        "Length A.xy",
+        "Luminance A",
+        "Clamp A 0..1",
+        "A x C + B",
+        "Sample Kernel Output At A.xy",
+        "Sample Original At A.xy",
+        "Sample Layer 2 At A.xy",
+        "Rotate A.xy Around B.xy By C deg",
+        "Polar A.xy About B.xy",
+        "Swizzle A (C: 0 xxxx 1 yyyy 2 zzzz 3 wwww 4 zyxw 5 yzxw)",
+        "Hue Rotate A By C deg",
+        "Noise At A.xy x C",
+        "Invert A (1 - A)",
+        "Sqrt A"
+      ],
+      "default": 0
+    },
+    {
+      "id": "i5d",
+      "type": "enum",
+      "label": "Slot 6 Destination",
+      "options": [
+        "r0 (kernel output)",
+        "r1 (original)",
+        "r2 (layer 2)",
+        "r3 (x px, y px, u, v)",
+        "r4 (time, frame, w, h)",
+        "r5",
+        "r6",
+        "r7"
+      ],
+      "default": 0
+    },
+    {
+      "id": "i5a",
+      "type": "enum",
+      "label": "Slot 6 Source A",
+      "options": [
+        "r0 (kernel output)",
+        "r1 (original)",
+        "r2 (layer 2)",
+        "r3 (x px, y px, u, v)",
+        "r4 (time, frame, w, h)",
+        "r5",
+        "r6",
+        "r7",
+        "Constant C",
+        "Colour 1",
+        "Colour 2",
+        "Centre (px)",
+        "Values (v1, v2, v3, v4)"
+      ],
+      "default": 0
+    },
+    {
+      "id": "i5b",
+      "type": "enum",
+      "label": "Slot 6 Source B",
+      "options": [
+        "r0 (kernel output)",
+        "r1 (original)",
+        "r2 (layer 2)",
+        "r3 (x px, y px, u, v)",
+        "r4 (time, frame, w, h)",
+        "r5",
+        "r6",
+        "r7",
+        "Constant C",
+        "Colour 1",
+        "Colour 2",
+        "Centre (px)",
+        "Values (v1, v2, v3, v4)"
+      ],
+      "default": 8
+    },
+    {
+      "id": "i5c",
+      "type": "float",
+      "label": "Slot 6 Constant C",
+      "default": 0,
+      "min": -100000,
+      "max": 100000
+    },
+    {
+      "id": "i5m",
+      "type": "enum",
+      "label": "Slot 6 Write Mask",
+      "options": [
+        "RGBA",
+        "RGB",
+        "A",
+        "R / X",
+        "G / Y",
+        "B / Z"
+      ],
+      "default": 0
+    },
+    {
+      "id": "i6op",
+      "type": "enum",
+      "label": "Slot 7 Opcode",
+      "options": [
+        "Off",
+        "Move A",
+        "A + B",
+        "A - B",
+        "A x B",
+        "A / B",
+        "Min",
+        "Max",
+        "Mix A to B by C",
+        "Power A^B",
+        "Abs A",
+        "Fract A",
+        "Floor A",
+        "Sin A",
+        "Cos A",
+        "Step (A >= B)",
+        "Smoothstep A from B.x to B.y",
+        "Dot3 A.B",
+        "Length A.xy",
+        "Luminance A",
+        "Clamp A 0..1",
+        "A x C + B",
+        "Sample Kernel Output At A.xy",
+        "Sample Original At A.xy",
+        "Sample Layer 2 At A.xy",
+        "Rotate A.xy Around B.xy By C deg",
+        "Polar A.xy About B.xy",
+        "Swizzle A (C: 0 xxxx 1 yyyy 2 zzzz 3 wwww 4 zyxw 5 yzxw)",
+        "Hue Rotate A By C deg",
+        "Noise At A.xy x C",
+        "Invert A (1 - A)",
+        "Sqrt A"
+      ],
+      "default": 0
+    },
+    {
+      "id": "i6d",
+      "type": "enum",
+      "label": "Slot 7 Destination",
+      "options": [
+        "r0 (kernel output)",
+        "r1 (original)",
+        "r2 (layer 2)",
+        "r3 (x px, y px, u, v)",
+        "r4 (time, frame, w, h)",
+        "r5",
+        "r6",
+        "r7"
+      ],
+      "default": 0
+    },
+    {
+      "id": "i6a",
+      "type": "enum",
+      "label": "Slot 7 Source A",
+      "options": [
+        "r0 (kernel output)",
+        "r1 (original)",
+        "r2 (layer 2)",
+        "r3 (x px, y px, u, v)",
+        "r4 (time, frame, w, h)",
+        "r5",
+        "r6",
+        "r7",
+        "Constant C",
+        "Colour 1",
+        "Colour 2",
+        "Centre (px)",
+        "Values (v1, v2, v3, v4)"
+      ],
+      "default": 0
+    },
+    {
+      "id": "i6b",
+      "type": "enum",
+      "label": "Slot 7 Source B",
+      "options": [
+        "r0 (kernel output)",
+        "r1 (original)",
+        "r2 (layer 2)",
+        "r3 (x px, y px, u, v)",
+        "r4 (time, frame, w, h)",
+        "r5",
+        "r6",
+        "r7",
+        "Constant C",
+        "Colour 1",
+        "Colour 2",
+        "Centre (px)",
+        "Values (v1, v2, v3, v4)"
+      ],
+      "default": 8
+    },
+    {
+      "id": "i6c",
+      "type": "float",
+      "label": "Slot 7 Constant C",
+      "default": 0,
+      "min": -100000,
+      "max": 100000
+    },
+    {
+      "id": "i6m",
+      "type": "enum",
+      "label": "Slot 7 Write Mask",
+      "options": [
+        "RGBA",
+        "RGB",
+        "A",
+        "R / X",
+        "G / Y",
+        "B / Z"
+      ],
+      "default": 0
+    },
+    {
+      "id": "i7op",
+      "type": "enum",
+      "label": "Slot 8 Opcode",
+      "options": [
+        "Off",
+        "Move A",
+        "A + B",
+        "A - B",
+        "A x B",
+        "A / B",
+        "Min",
+        "Max",
+        "Mix A to B by C",
+        "Power A^B",
+        "Abs A",
+        "Fract A",
+        "Floor A",
+        "Sin A",
+        "Cos A",
+        "Step (A >= B)",
+        "Smoothstep A from B.x to B.y",
+        "Dot3 A.B",
+        "Length A.xy",
+        "Luminance A",
+        "Clamp A 0..1",
+        "A x C + B",
+        "Sample Kernel Output At A.xy",
+        "Sample Original At A.xy",
+        "Sample Layer 2 At A.xy",
+        "Rotate A.xy Around B.xy By C deg",
+        "Polar A.xy About B.xy",
+        "Swizzle A (C: 0 xxxx 1 yyyy 2 zzzz 3 wwww 4 zyxw 5 yzxw)",
+        "Hue Rotate A By C deg",
+        "Noise At A.xy x C",
+        "Invert A (1 - A)",
+        "Sqrt A"
+      ],
+      "default": 0
+    },
+    {
+      "id": "i7d",
+      "type": "enum",
+      "label": "Slot 8 Destination",
+      "options": [
+        "r0 (kernel output)",
+        "r1 (original)",
+        "r2 (layer 2)",
+        "r3 (x px, y px, u, v)",
+        "r4 (time, frame, w, h)",
+        "r5",
+        "r6",
+        "r7"
+      ],
+      "default": 0
+    },
+    {
+      "id": "i7a",
+      "type": "enum",
+      "label": "Slot 8 Source A",
+      "options": [
+        "r0 (kernel output)",
+        "r1 (original)",
+        "r2 (layer 2)",
+        "r3 (x px, y px, u, v)",
+        "r4 (time, frame, w, h)",
+        "r5",
+        "r6",
+        "r7",
+        "Constant C",
+        "Colour 1",
+        "Colour 2",
+        "Centre (px)",
+        "Values (v1, v2, v3, v4)"
+      ],
+      "default": 0
+    },
+    {
+      "id": "i7b",
+      "type": "enum",
+      "label": "Slot 8 Source B",
+      "options": [
+        "r0 (kernel output)",
+        "r1 (original)",
+        "r2 (layer 2)",
+        "r3 (x px, y px, u, v)",
+        "r4 (time, frame, w, h)",
+        "r5",
+        "r6",
+        "r7",
+        "Constant C",
+        "Colour 1",
+        "Colour 2",
+        "Centre (px)",
+        "Values (v1, v2, v3, v4)"
+      ],
+      "default": 8
+    },
+    {
+      "id": "i7c",
+      "type": "float",
+      "label": "Slot 8 Constant C",
+      "default": 0,
+      "min": -100000,
+      "max": 100000
+    },
+    {
+      "id": "i7m",
+      "type": "enum",
+      "label": "Slot 8 Write Mask",
+      "options": [
+        "RGBA",
+        "RGB",
+        "A",
+        "R / X",
+        "G / Y",
+        "B / Z"
+      ],
+      "default": 0
+    },
+    {
+      "id": "i8op",
+      "type": "enum",
+      "label": "Slot 9 Opcode",
+      "options": [
+        "Off",
+        "Move A",
+        "A + B",
+        "A - B",
+        "A x B",
+        "A / B",
+        "Min",
+        "Max",
+        "Mix A to B by C",
+        "Power A^B",
+        "Abs A",
+        "Fract A",
+        "Floor A",
+        "Sin A",
+        "Cos A",
+        "Step (A >= B)",
+        "Smoothstep A from B.x to B.y",
+        "Dot3 A.B",
+        "Length A.xy",
+        "Luminance A",
+        "Clamp A 0..1",
+        "A x C + B",
+        "Sample Kernel Output At A.xy",
+        "Sample Original At A.xy",
+        "Sample Layer 2 At A.xy",
+        "Rotate A.xy Around B.xy By C deg",
+        "Polar A.xy About B.xy",
+        "Swizzle A (C: 0 xxxx 1 yyyy 2 zzzz 3 wwww 4 zyxw 5 yzxw)",
+        "Hue Rotate A By C deg",
+        "Noise At A.xy x C",
+        "Invert A (1 - A)",
+        "Sqrt A"
+      ],
+      "default": 0
+    },
+    {
+      "id": "i8d",
+      "type": "enum",
+      "label": "Slot 9 Destination",
+      "options": [
+        "r0 (kernel output)",
+        "r1 (original)",
+        "r2 (layer 2)",
+        "r3 (x px, y px, u, v)",
+        "r4 (time, frame, w, h)",
+        "r5",
+        "r6",
+        "r7"
+      ],
+      "default": 0
+    },
+    {
+      "id": "i8a",
+      "type": "enum",
+      "label": "Slot 9 Source A",
+      "options": [
+        "r0 (kernel output)",
+        "r1 (original)",
+        "r2 (layer 2)",
+        "r3 (x px, y px, u, v)",
+        "r4 (time, frame, w, h)",
+        "r5",
+        "r6",
+        "r7",
+        "Constant C",
+        "Colour 1",
+        "Colour 2",
+        "Centre (px)",
+        "Values (v1, v2, v3, v4)"
+      ],
+      "default": 0
+    },
+    {
+      "id": "i8b",
+      "type": "enum",
+      "label": "Slot 9 Source B",
+      "options": [
+        "r0 (kernel output)",
+        "r1 (original)",
+        "r2 (layer 2)",
+        "r3 (x px, y px, u, v)",
+        "r4 (time, frame, w, h)",
+        "r5",
+        "r6",
+        "r7",
+        "Constant C",
+        "Colour 1",
+        "Colour 2",
+        "Centre (px)",
+        "Values (v1, v2, v3, v4)"
+      ],
+      "default": 8
+    },
+    {
+      "id": "i8c",
+      "type": "float",
+      "label": "Slot 9 Constant C",
+      "default": 0,
+      "min": -100000,
+      "max": 100000
+    },
+    {
+      "id": "i8m",
+      "type": "enum",
+      "label": "Slot 9 Write Mask",
+      "options": [
+        "RGBA",
+        "RGB",
+        "A",
+        "R / X",
+        "G / Y",
+        "B / Z"
+      ],
+      "default": 0
+    },
+    {
+      "id": "i9op",
+      "type": "enum",
+      "label": "Slot 10 Opcode",
+      "options": [
+        "Off",
+        "Move A",
+        "A + B",
+        "A - B",
+        "A x B",
+        "A / B",
+        "Min",
+        "Max",
+        "Mix A to B by C",
+        "Power A^B",
+        "Abs A",
+        "Fract A",
+        "Floor A",
+        "Sin A",
+        "Cos A",
+        "Step (A >= B)",
+        "Smoothstep A from B.x to B.y",
+        "Dot3 A.B",
+        "Length A.xy",
+        "Luminance A",
+        "Clamp A 0..1",
+        "A x C + B",
+        "Sample Kernel Output At A.xy",
+        "Sample Original At A.xy",
+        "Sample Layer 2 At A.xy",
+        "Rotate A.xy Around B.xy By C deg",
+        "Polar A.xy About B.xy",
+        "Swizzle A (C: 0 xxxx 1 yyyy 2 zzzz 3 wwww 4 zyxw 5 yzxw)",
+        "Hue Rotate A By C deg",
+        "Noise At A.xy x C",
+        "Invert A (1 - A)",
+        "Sqrt A"
+      ],
+      "default": 0
+    },
+    {
+      "id": "i9d",
+      "type": "enum",
+      "label": "Slot 10 Destination",
+      "options": [
+        "r0 (kernel output)",
+        "r1 (original)",
+        "r2 (layer 2)",
+        "r3 (x px, y px, u, v)",
+        "r4 (time, frame, w, h)",
+        "r5",
+        "r6",
+        "r7"
+      ],
+      "default": 0
+    },
+    {
+      "id": "i9a",
+      "type": "enum",
+      "label": "Slot 10 Source A",
+      "options": [
+        "r0 (kernel output)",
+        "r1 (original)",
+        "r2 (layer 2)",
+        "r3 (x px, y px, u, v)",
+        "r4 (time, frame, w, h)",
+        "r5",
+        "r6",
+        "r7",
+        "Constant C",
+        "Colour 1",
+        "Colour 2",
+        "Centre (px)",
+        "Values (v1, v2, v3, v4)"
+      ],
+      "default": 0
+    },
+    {
+      "id": "i9b",
+      "type": "enum",
+      "label": "Slot 10 Source B",
+      "options": [
+        "r0 (kernel output)",
+        "r1 (original)",
+        "r2 (layer 2)",
+        "r3 (x px, y px, u, v)",
+        "r4 (time, frame, w, h)",
+        "r5",
+        "r6",
+        "r7",
+        "Constant C",
+        "Colour 1",
+        "Colour 2",
+        "Centre (px)",
+        "Values (v1, v2, v3, v4)"
+      ],
+      "default": 8
+    },
+    {
+      "id": "i9c",
+      "type": "float",
+      "label": "Slot 10 Constant C",
+      "default": 0,
+      "min": -100000,
+      "max": 100000
+    },
+    {
+      "id": "i9m",
+      "type": "enum",
+      "label": "Slot 10 Write Mask",
+      "options": [
+        "RGBA",
+        "RGB",
+        "A",
+        "R / X",
+        "G / Y",
+        "B / Z"
+      ],
+      "default": 0
+    },
+    {
+      "id": "i10op",
+      "type": "enum",
+      "label": "Slot 11 Opcode",
+      "options": [
+        "Off",
+        "Move A",
+        "A + B",
+        "A - B",
+        "A x B",
+        "A / B",
+        "Min",
+        "Max",
+        "Mix A to B by C",
+        "Power A^B",
+        "Abs A",
+        "Fract A",
+        "Floor A",
+        "Sin A",
+        "Cos A",
+        "Step (A >= B)",
+        "Smoothstep A from B.x to B.y",
+        "Dot3 A.B",
+        "Length A.xy",
+        "Luminance A",
+        "Clamp A 0..1",
+        "A x C + B",
+        "Sample Kernel Output At A.xy",
+        "Sample Original At A.xy",
+        "Sample Layer 2 At A.xy",
+        "Rotate A.xy Around B.xy By C deg",
+        "Polar A.xy About B.xy",
+        "Swizzle A (C: 0 xxxx 1 yyyy 2 zzzz 3 wwww 4 zyxw 5 yzxw)",
+        "Hue Rotate A By C deg",
+        "Noise At A.xy x C",
+        "Invert A (1 - A)",
+        "Sqrt A"
+      ],
+      "default": 0
+    },
+    {
+      "id": "i10d",
+      "type": "enum",
+      "label": "Slot 11 Destination",
+      "options": [
+        "r0 (kernel output)",
+        "r1 (original)",
+        "r2 (layer 2)",
+        "r3 (x px, y px, u, v)",
+        "r4 (time, frame, w, h)",
+        "r5",
+        "r6",
+        "r7"
+      ],
+      "default": 0
+    },
+    {
+      "id": "i10a",
+      "type": "enum",
+      "label": "Slot 11 Source A",
+      "options": [
+        "r0 (kernel output)",
+        "r1 (original)",
+        "r2 (layer 2)",
+        "r3 (x px, y px, u, v)",
+        "r4 (time, frame, w, h)",
+        "r5",
+        "r6",
+        "r7",
+        "Constant C",
+        "Colour 1",
+        "Colour 2",
+        "Centre (px)",
+        "Values (v1, v2, v3, v4)"
+      ],
+      "default": 0
+    },
+    {
+      "id": "i10b",
+      "type": "enum",
+      "label": "Slot 11 Source B",
+      "options": [
+        "r0 (kernel output)",
+        "r1 (original)",
+        "r2 (layer 2)",
+        "r3 (x px, y px, u, v)",
+        "r4 (time, frame, w, h)",
+        "r5",
+        "r6",
+        "r7",
+        "Constant C",
+        "Colour 1",
+        "Colour 2",
+        "Centre (px)",
+        "Values (v1, v2, v3, v4)"
+      ],
+      "default": 8
+    },
+    {
+      "id": "i10c",
+      "type": "float",
+      "label": "Slot 11 Constant C",
+      "default": 0,
+      "min": -100000,
+      "max": 100000
+    },
+    {
+      "id": "i10m",
+      "type": "enum",
+      "label": "Slot 11 Write Mask",
+      "options": [
+        "RGBA",
+        "RGB",
+        "A",
+        "R / X",
+        "G / Y",
+        "B / Z"
+      ],
+      "default": 0
+    },
+    {
+      "id": "i11op",
+      "type": "enum",
+      "label": "Slot 12 Opcode",
+      "options": [
+        "Off",
+        "Move A",
+        "A + B",
+        "A - B",
+        "A x B",
+        "A / B",
+        "Min",
+        "Max",
+        "Mix A to B by C",
+        "Power A^B",
+        "Abs A",
+        "Fract A",
+        "Floor A",
+        "Sin A",
+        "Cos A",
+        "Step (A >= B)",
+        "Smoothstep A from B.x to B.y",
+        "Dot3 A.B",
+        "Length A.xy",
+        "Luminance A",
+        "Clamp A 0..1",
+        "A x C + B",
+        "Sample Kernel Output At A.xy",
+        "Sample Original At A.xy",
+        "Sample Layer 2 At A.xy",
+        "Rotate A.xy Around B.xy By C deg",
+        "Polar A.xy About B.xy",
+        "Swizzle A (C: 0 xxxx 1 yyyy 2 zzzz 3 wwww 4 zyxw 5 yzxw)",
+        "Hue Rotate A By C deg",
+        "Noise At A.xy x C",
+        "Invert A (1 - A)",
+        "Sqrt A"
+      ],
+      "default": 0
+    },
+    {
+      "id": "i11d",
+      "type": "enum",
+      "label": "Slot 12 Destination",
+      "options": [
+        "r0 (kernel output)",
+        "r1 (original)",
+        "r2 (layer 2)",
+        "r3 (x px, y px, u, v)",
+        "r4 (time, frame, w, h)",
+        "r5",
+        "r6",
+        "r7"
+      ],
+      "default": 0
+    },
+    {
+      "id": "i11a",
+      "type": "enum",
+      "label": "Slot 12 Source A",
+      "options": [
+        "r0 (kernel output)",
+        "r1 (original)",
+        "r2 (layer 2)",
+        "r3 (x px, y px, u, v)",
+        "r4 (time, frame, w, h)",
+        "r5",
+        "r6",
+        "r7",
+        "Constant C",
+        "Colour 1",
+        "Colour 2",
+        "Centre (px)",
+        "Values (v1, v2, v3, v4)"
+      ],
+      "default": 0
+    },
+    {
+      "id": "i11b",
+      "type": "enum",
+      "label": "Slot 12 Source B",
+      "options": [
+        "r0 (kernel output)",
+        "r1 (original)",
+        "r2 (layer 2)",
+        "r3 (x px, y px, u, v)",
+        "r4 (time, frame, w, h)",
+        "r5",
+        "r6",
+        "r7",
+        "Constant C",
+        "Colour 1",
+        "Colour 2",
+        "Centre (px)",
+        "Values (v1, v2, v3, v4)"
+      ],
+      "default": 8
+    },
+    {
+      "id": "i11c",
+      "type": "float",
+      "label": "Slot 12 Constant C",
+      "default": 0,
+      "min": -100000,
+      "max": 100000
+    },
+    {
+      "id": "i11m",
+      "type": "enum",
+      "label": "Slot 12 Write Mask",
+      "options": [
+        "RGBA",
+        "RGB",
+        "A",
+        "R / X",
+        "G / Y",
+        "B / Z"
+      ],
+      "default": 0
+    },
+    {
+      "id": "blendMode",
+      "type": "enum",
+      "label": "Blend With Original",
+      "options": [
+        "Replace",
+        "Add",
+        "Multiply",
+        "Screen",
+        "Overlay",
+        "Soft Light",
+        "Difference",
+        "Lighten",
+        "Darken",
+        "Colour Dodge",
+        "Colour"
+      ],
+      "default": 0
+    },
+    {
+      "id": "mixAmt",
+      "type": "float",
+      "label": "Mix (%)",
+      "default": 100,
+      "min": 0,
+      "max": 100
+    }
+  ],
+  "presets": [
+    {
+      "name": "Twirl",
+      "set": {
+        "kernel": 1
+      },
+      "id": "twirl"
+    },
+    {
+      "name": "Kaleidoscope 8",
+      "set": {
+        "kernel": 6,
+        "kaSeg": 8
+      },
+      "id": "kaleidoscope-8"
+    },
+    {
+      "name": "Hex Mosaic",
+      "set": {
+        "kernel": 8,
+        "pxShape": 1,
+        "pxSize": 18,
+        "pxGap": 10
+      },
+      "id": "hex-mosaic"
+    },
+    {
+      "name": "CMYK Halftone",
+      "set": {
+        "kernel": 9,
+        "htSize": 9
+      },
+      "id": "cmyk-halftone"
+    },
+    {
+      "name": "Engraving Lines",
+      "set": {
+        "kernel": 10,
+        "lsSize": 6,
+        "lsAngle": 30
+      },
+      "id": "engraving-lines"
+    },
+    {
+      "name": "Sepia",
+      "set": {
+        "kernel": 11
+      },
+      "id": "sepia"
+    },
+    {
+      "name": "Four Shade Dither",
+      "set": {
+        "kernel": 14,
+        "pzLevels": 4,
+        "pzMono": true,
+        "pzScale": 3
+      },
+      "id": "four-shade-dither"
+    },
+    {
+      "name": "Neon Edges",
+      "set": {
+        "kernel": 15,
+        "edColor": "#3FF2FF",
+        "edStrength": 400,
+        "blendMode": 1
+      },
+      "id": "neon-edges"
+    },
+    {
+      "name": "Pencil Sketch",
+      "set": {
+        "kernel": 15,
+        "edMode": 2,
+        "edStrength": 300
+      },
+      "id": "pencil-sketch"
+    },
+    {
+      "name": "Emboss",
+      "set": {
+        "kernel": 16,
+        "emHeight": 4
+      },
+      "id": "emboss"
+    },
+    {
+      "name": "Zoom Burst",
+      "set": {
+        "kernel": 18,
+        "zbAmount": 30,
+        "blendMode": 3,
+        "mixAmt": 80
+      },
+      "id": "zoom-burst"
+    },
+    {
+      "name": "Thermal Camera",
+      "set": {
+        "kernel": 29
+      },
+      "id": "thermal-camera"
+    },
+    {
+      "name": "Oil Painting",
+      "set": {
+        "kernel": 30,
+        "kwRadius": 8
+      },
+      "id": "oil-painting"
+    },
+    {
+      "name": "Retro CRT",
+      "set": {
+        "kernel": 27
+      },
+      "id": "retro-crt"
+    },
+    {
+      "name": "Machine: Radial Colour Tint",
+      "set": {
+        "kernel": 0,
+        "kmCol1": "#FF5A36",
+        "i0op": 3,
+        "i0d": 5,
+        "i0a": 3,
+        "i0b": 11,
+        "i0c": 0,
+        "i0m": 0,
+        "i1op": 18,
+        "i1d": 5,
+        "i1a": 5,
+        "i1b": 8,
+        "i1c": 0,
+        "i1m": 0,
+        "i2op": 21,
+        "i2d": 5,
+        "i2a": 5,
+        "i2b": 8,
+        "i2c": 0.0009,
+        "i2m": 0,
+        "i3op": 20,
+        "i3d": 5,
+        "i3a": 5,
+        "i3b": 8,
+        "i3c": 0,
+        "i3m": 0,
+        "i4op": 4,
+        "i4d": 6,
+        "i4a": 9,
+        "i4b": 5,
+        "i4c": 0,
+        "i4m": 1,
+        "i5op": 30,
+        "i5d": 5,
+        "i5a": 5,
+        "i5b": 8,
+        "i5c": 0,
+        "i5m": 0,
+        "i6op": 4,
+        "i6d": 0,
+        "i6a": 0,
+        "i6b": 5,
+        "i6c": 0,
+        "i6m": 1,
+        "i7op": 2,
+        "i7d": 0,
+        "i7a": 0,
+        "i7b": 6,
+        "i7c": 0,
+        "i7m": 1
+      },
+      "id": "machine--radial-colour-tint"
+    },
+    {
+      "name": "Machine: Channel Swap + Scanlines",
+      "set": {
+        "kernel": 0,
+        "kmV1": 0.75,
+        "kmV2": 0.75,
+        "kmV3": 0.75,
+        "kmV4": 0.75,
+        "i0op": 27,
+        "i0d": 0,
+        "i0a": 0,
+        "i0b": 8,
+        "i0c": 4,
+        "i0m": 1,
+        "i1op": 21,
+        "i1d": 5,
+        "i1a": 3,
+        "i1b": 8,
+        "i1c": 0.5,
+        "i1m": 0,
+        "i2op": 27,
+        "i2d": 5,
+        "i2a": 5,
+        "i2b": 8,
+        "i2c": 1,
+        "i2m": 0,
+        "i3op": 13,
+        "i3d": 5,
+        "i3a": 5,
+        "i3b": 8,
+        "i3c": 0,
+        "i3m": 0,
+        "i4op": 21,
+        "i4d": 5,
+        "i4a": 5,
+        "i4b": 12,
+        "i4c": 0.25,
+        "i4m": 0,
+        "i5op": 4,
+        "i5d": 0,
+        "i5a": 0,
+        "i5b": 5,
+        "i5c": 0,
+        "i5m": 1
+      },
+      "id": "machine--channel-swap---scanlines"
+    }
+  ],
+  "passes": [
+    {
+      "shader": "pass1.frag",
+      "target": "kpa"
+    },
+    {
+      "shader": "pass2.frag",
+      "inputs": {
+        "kpa": "kpa"
+      }
+    }
+  ]
+}

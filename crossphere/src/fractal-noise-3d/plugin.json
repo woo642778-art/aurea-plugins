@@ -1,0 +1,1338 @@
+{
+  "aureaPlugin": 3.1,
+  "id": "community.kxfx.fractal-noise-3d",
+  "version": "1.0.0",
+  "author": "aurea-plugins (independent implementation)",
+  "name": {
+    "en": "KX Fractal Noise 3D",
+    "pt-BR": "KX Fractal Noise 3D"
+  },
+  "description": {
+    "en": "After Effects style fractal noise as a lit volume in the comp camera: thirteen fractal types and four noise interpolations, 4D evolution with cycle, complexity and sub settings, transform and wind, contrast / brightness / overflow, marble and wood patterns; uniform fog, horizontal layer, sphere, box or cylinder with noise eroded soft edges; extinction, phase controlled scattering, softening light, ambient, emission, a key light and three AE light layers (point, spot, parallel) with volumetric shadows; scene depth occlusion and light shafts, an obstacle layer with shadows and transmission; fade distance and full / half / quarter raytrace resolution. Independent counterpart of the CROSSPHERE tool \"Fractal Noise 3D\" for AUREA, written from scratch (own maths, presets and look; no CROSSPHERE code, presets or assets). Not affiliated with or endorsed by CROSSPHERE or aescripts.",
+    "pt-BR": "After Effects style fractal noise as a lit volume in the comp camera: thirteen fractal types and four noise interpolations, 4D evolution with cycle, complexity and sub settings, transform and wind, contrast / brightness / overflow, marble and wood patterns; uniform fog, horizontal layer, sphere, box or cylinder with noise eroded soft edges; extinction, phase controlled scattering, softening light, ambient, emission, a key light and three AE light layers (point, spot, parallel) with volumetric shadows; scene depth occlusion and light shafts, an obstacle layer with shadows and transmission; fade distance and full / half / quarter raytrace resolution. Equivalente independente da ferramenta \"Fractal Noise 3D\" da CROSSPHERE para o AUREA, escrito do zero (matematica, presets e visual proprios; nenhum codigo, preset ou recurso da CROSSPHERE). Sem vinculo com a CROSSPHERE ou a aescripts."
+  },
+  "category": "KX Generate",
+  "kind": "shader3d",
+  "params": [
+    {
+      "id": "fracType",
+      "type": "enum",
+      "label": "Fractal Type",
+      "options": [
+        "Basic",
+        "Turbulent Basic",
+        "Turbulent Smooth",
+        "Turbulent Sharp",
+        "Rocky",
+        "Dynamic",
+        "Dynamic Twist",
+        "Max",
+        "Cloudy",
+        "Swirly",
+        "Strings",
+        "Spiky",
+        "Subscale"
+      ],
+      "default": 0
+    },
+    {
+      "id": "noiseType",
+      "type": "enum",
+      "label": "Noise Type",
+      "options": [
+        "Block",
+        "Linear",
+        "Soft Linear",
+        "Spline"
+      ],
+      "default": 2
+    },
+    {
+      "id": "invertNoise",
+      "type": "bool",
+      "label": "Invert",
+      "default": false
+    },
+    {
+      "id": "contrast",
+      "type": "float",
+      "label": "Contrast",
+      "default": 160,
+      "min": 0,
+      "max": 10000
+    },
+    {
+      "id": "brightness",
+      "type": "float",
+      "label": "Brightness",
+      "default": -20,
+      "min": -200,
+      "max": 200
+    },
+    {
+      "id": "overflow",
+      "type": "enum",
+      "label": "Overflow",
+      "options": [
+        "Clip",
+        "Soft Clamp",
+        "Wrap Back"
+      ],
+      "default": 1
+    },
+    {
+      "id": "pattern",
+      "type": "enum",
+      "label": "Pattern",
+      "options": [
+        "Fractal",
+        "Marble",
+        "Wood"
+      ],
+      "default": 0
+    },
+    {
+      "id": "patFreq",
+      "type": "float",
+      "label": "Pattern Frequency",
+      "default": 4,
+      "min": 0.1,
+      "max": 100,
+      "visible_if": {
+        "param": "pattern",
+        "equals": 1
+      }
+    },
+    {
+      "id": "patTurb",
+      "type": "float",
+      "label": "Pattern Turbulence",
+      "default": 30,
+      "min": 0,
+      "max": 200,
+      "visible_if": {
+        "param": "pattern",
+        "equals": 1
+      }
+    },
+    {
+      "id": "noiseRotX",
+      "type": "angle",
+      "label": "Noise Rotation X",
+      "default": 0,
+      "min": -360,
+      "max": 360
+    },
+    {
+      "id": "noiseRotY",
+      "type": "angle",
+      "label": "Noise Rotation Y",
+      "default": 0,
+      "min": -360,
+      "max": 360
+    },
+    {
+      "id": "noiseRotZ",
+      "type": "angle",
+      "label": "Noise Rotation Z",
+      "default": 0,
+      "min": -360,
+      "max": 360
+    },
+    {
+      "id": "uniformScale",
+      "type": "bool",
+      "label": "Uniform Scaling",
+      "default": true
+    },
+    {
+      "id": "noiseScale",
+      "type": "float",
+      "label": "Scale (%)",
+      "default": 100,
+      "min": 1,
+      "max": 10000
+    },
+    {
+      "id": "scaleX",
+      "type": "float",
+      "label": "Scale X (%)",
+      "default": 100,
+      "min": 1,
+      "max": 10000
+    },
+    {
+      "id": "scaleY",
+      "type": "float",
+      "label": "Scale Y (%)",
+      "default": 60,
+      "min": 1,
+      "max": 10000
+    },
+    {
+      "id": "scaleZ",
+      "type": "float",
+      "label": "Scale Z (%)",
+      "default": 100,
+      "min": 1,
+      "max": 10000
+    },
+    {
+      "id": "featureSize",
+      "type": "float",
+      "label": "Base Feature Size (px)",
+      "default": 260,
+      "min": 2,
+      "max": 20000
+    },
+    {
+      "id": "offX",
+      "type": "float",
+      "label": "Offset Turbulence X",
+      "default": 0,
+      "min": -100000,
+      "max": 100000
+    },
+    {
+      "id": "offY",
+      "type": "float",
+      "label": "Offset Turbulence Y",
+      "default": 0,
+      "min": -100000,
+      "max": 100000
+    },
+    {
+      "id": "offZ",
+      "type": "float",
+      "label": "Offset Turbulence Z",
+      "default": 0,
+      "min": -100000,
+      "max": 100000
+    },
+    {
+      "id": "windX",
+      "type": "float",
+      "label": "Wind X (px/s)",
+      "default": 40,
+      "min": -10000,
+      "max": 10000
+    },
+    {
+      "id": "windY",
+      "type": "float",
+      "label": "Wind Y (px/s)",
+      "default": 0,
+      "min": -10000,
+      "max": 10000
+    },
+    {
+      "id": "windZ",
+      "type": "float",
+      "label": "Wind Z (px/s)",
+      "default": 0,
+      "min": -10000,
+      "max": 10000
+    },
+    {
+      "id": "noiseWithVolume",
+      "type": "bool",
+      "label": "Noise Moves With Volume",
+      "default": true
+    },
+    {
+      "id": "complexity",
+      "type": "float",
+      "label": "Complexity",
+      "default": 6,
+      "min": 1,
+      "max": 20
+    },
+    {
+      "id": "subInfluence",
+      "type": "float",
+      "label": "Sub Influence (%)",
+      "default": 55,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "subScaling",
+      "type": "float",
+      "label": "Sub Scaling (%)",
+      "default": 50,
+      "min": 10,
+      "max": 100
+    },
+    {
+      "id": "subRotation",
+      "type": "angle",
+      "label": "Sub Rotation",
+      "default": 0,
+      "min": -360,
+      "max": 360
+    },
+    {
+      "id": "subOffX",
+      "type": "float",
+      "label": "Sub Offset X",
+      "default": 0,
+      "min": -10000,
+      "max": 10000
+    },
+    {
+      "id": "subOffY",
+      "type": "float",
+      "label": "Sub Offset Y",
+      "default": 0,
+      "min": -10000,
+      "max": 10000
+    },
+    {
+      "id": "subOffZ",
+      "type": "float",
+      "label": "Sub Offset Z",
+      "default": 0,
+      "min": -10000,
+      "max": 10000
+    },
+    {
+      "id": "centerSub",
+      "type": "bool",
+      "label": "Center Subscale",
+      "default": false
+    },
+    {
+      "id": "dynWarp",
+      "type": "float",
+      "label": "Dynamic / Swirl Amount (%)",
+      "default": 100,
+      "min": 0,
+      "max": 400
+    },
+    {
+      "id": "evolution",
+      "type": "angle",
+      "label": "Evolution",
+      "default": 0,
+      "min": -36000,
+      "max": 36000
+    },
+    {
+      "id": "evoSpeed",
+      "type": "float",
+      "label": "Evolution Speed (deg/s)",
+      "default": 30,
+      "min": -3600,
+      "max": 3600
+    },
+    {
+      "id": "cycleEvo",
+      "type": "bool",
+      "label": "Cycle Evolution",
+      "default": false
+    },
+    {
+      "id": "cycleRevs",
+      "type": "int",
+      "label": "Cycle (in Revolutions)",
+      "default": 1,
+      "min": 1,
+      "max": 50
+    },
+    {
+      "id": "seed",
+      "type": "int",
+      "label": "Random Seed",
+      "default": 0,
+      "min": 0,
+      "max": 100000
+    },
+    {
+      "id": "geom",
+      "type": "enum",
+      "label": "Geometry",
+      "options": [
+        "Uniform (fill space)",
+        "Horizontal Layer",
+        "Sphere",
+        "Box",
+        "Cylinder"
+      ],
+      "default": 1
+    },
+    {
+      "id": "geomAtComp",
+      "type": "bool",
+      "label": "Centre On Comp (not layer)",
+      "default": true
+    },
+    {
+      "id": "centerNull",
+      "type": "layer",
+      "label": "Volume Null (follow)",
+      "accept": [
+        "null"
+      ]
+    },
+    {
+      "id": "posX",
+      "type": "float",
+      "label": "Position X Offset",
+      "default": 0,
+      "min": -100000,
+      "max": 100000
+    },
+    {
+      "id": "posY",
+      "type": "float",
+      "label": "Position Y Offset",
+      "default": 320,
+      "min": -100000,
+      "max": 100000
+    },
+    {
+      "id": "posZ",
+      "type": "float",
+      "label": "Position Z Offset",
+      "default": 0,
+      "min": -100000,
+      "max": 100000
+    },
+    {
+      "id": "geomRotX",
+      "type": "angle",
+      "label": "Volume Rotation X",
+      "default": 0,
+      "min": -360,
+      "max": 360
+    },
+    {
+      "id": "geomRotY",
+      "type": "angle",
+      "label": "Volume Rotation Y",
+      "default": 0,
+      "min": -360,
+      "max": 360
+    },
+    {
+      "id": "geomRotZ",
+      "type": "angle",
+      "label": "Volume Rotation Z",
+      "default": 0,
+      "min": -360,
+      "max": 360
+    },
+    {
+      "id": "sizeX",
+      "type": "float",
+      "label": "Size X / Diameter (px)",
+      "default": 2400,
+      "min": 1,
+      "max": 200000
+    },
+    {
+      "id": "sizeY",
+      "type": "float",
+      "label": "Size Y / Thickness (px)",
+      "default": 300,
+      "min": 1,
+      "max": 200000
+    },
+    {
+      "id": "sizeZ",
+      "type": "float",
+      "label": "Size Z (px)",
+      "default": 2400,
+      "min": 1,
+      "max": 200000
+    },
+    {
+      "id": "edgeSoft",
+      "type": "float",
+      "label": "Edge Softness (%)",
+      "default": 60,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "erode",
+      "type": "float",
+      "label": "Edge Noise Erosion (%)",
+      "default": 80,
+      "min": 0,
+      "max": 300
+    },
+    {
+      "id": "heightFall",
+      "type": "float",
+      "label": "Height Falloff (px, 0 = off)",
+      "default": 0,
+      "min": 0,
+      "max": 100000
+    },
+    {
+      "id": "density",
+      "type": "float",
+      "label": "Density (%)",
+      "default": 100,
+      "min": 0,
+      "max": 2000
+    },
+    {
+      "id": "densityGamma",
+      "type": "float",
+      "label": "Density Curve (%)",
+      "default": 140,
+      "min": 10,
+      "max": 500
+    },
+    {
+      "id": "extinction",
+      "type": "float",
+      "label": "Light Extinction",
+      "default": 60,
+      "min": 0,
+      "max": 2000
+    },
+    {
+      "id": "opacity",
+      "type": "float",
+      "label": "Opacity (%)",
+      "default": 100,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "maxDist",
+      "type": "float",
+      "label": "Raytrace Distance (px)",
+      "default": 12000,
+      "min": 10,
+      "max": 500000
+    },
+    {
+      "id": "fadeNear",
+      "type": "float",
+      "label": "Fade In From Camera (px)",
+      "default": 0,
+      "min": 0,
+      "max": 100000
+    },
+    {
+      "id": "fadeStart",
+      "type": "float",
+      "label": "Fadeout Start (px)",
+      "default": 0,
+      "min": 0,
+      "max": 500000
+    },
+    {
+      "id": "fadeDist",
+      "type": "float",
+      "label": "Fadeout Distance (px, 0 = off)",
+      "default": 0,
+      "min": 0,
+      "max": 500000
+    },
+    {
+      "id": "colorMode",
+      "type": "enum",
+      "label": "Colour",
+      "options": [
+        "Single Colour",
+        "By Density (3 colours)",
+        "By Height (3 colours)"
+      ],
+      "default": 0
+    },
+    {
+      "id": "cloudColor",
+      "type": "color",
+      "label": "Colour",
+      "default": "#FFFFFF"
+    },
+    {
+      "id": "colLow",
+      "type": "color",
+      "label": "Low Colour",
+      "default": "#56607A"
+    },
+    {
+      "id": "colHigh",
+      "type": "color",
+      "label": "High Colour",
+      "default": "#FFF2DD"
+    },
+    {
+      "id": "albedo",
+      "type": "float",
+      "label": "Albedo (%)",
+      "default": 90,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "emission",
+      "type": "float",
+      "label": "Self Illumination (%)",
+      "default": 0,
+      "min": 0,
+      "max": 1000
+    },
+    {
+      "id": "ambColor",
+      "type": "color",
+      "label": "Ambient Colour",
+      "default": "#AFC4E6"
+    },
+    {
+      "id": "ambInt",
+      "type": "float",
+      "label": "Ambient Intensity (%)",
+      "default": 25,
+      "min": 0,
+      "max": 1000
+    },
+    {
+      "id": "keyOn",
+      "type": "bool",
+      "label": "Key Light",
+      "default": true
+    },
+    {
+      "id": "keyAz",
+      "type": "angle",
+      "label": "Key Light Direction",
+      "default": 70,
+      "min": -360,
+      "max": 360
+    },
+    {
+      "id": "keyEl",
+      "type": "angle",
+      "label": "Key Light Height",
+      "default": 35,
+      "min": -90,
+      "max": 90
+    },
+    {
+      "id": "keyColor",
+      "type": "color",
+      "label": "Key Light Colour",
+      "default": "#FFF1DC"
+    },
+    {
+      "id": "keyInt",
+      "type": "float",
+      "label": "Key Light Intensity (%)",
+      "default": 220,
+      "min": 0,
+      "max": 5000
+    },
+    {
+      "id": "scatterG",
+      "type": "float",
+      "label": "Forward Scattering (%)",
+      "default": 45,
+      "min": -95,
+      "max": 95
+    },
+    {
+      "id": "backScatter",
+      "type": "float",
+      "label": "Back Scattering (%)",
+      "default": 15,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "softening",
+      "type": "float",
+      "label": "Softening Light (%)",
+      "default": 45,
+      "min": 0,
+      "max": 300
+    },
+    {
+      "id": "powder",
+      "type": "float",
+      "label": "Dark Edges (powder) (%)",
+      "default": 30,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "shadowSteps",
+      "type": "int",
+      "label": "Shadow Samples",
+      "default": 6,
+      "min": 0,
+      "max": 16
+    },
+    {
+      "id": "shadowLength",
+      "type": "float",
+      "label": "Shadow Length (px)",
+      "default": 900,
+      "min": 1,
+      "max": 100000
+    },
+    {
+      "id": "shadowDensity",
+      "type": "float",
+      "label": "Shadow Density (%)",
+      "default": 100,
+      "min": 0,
+      "max": 1000
+    },
+    {
+      "id": "shadowDetail",
+      "type": "float",
+      "label": "Shadow Octaves Skipped",
+      "default": 2,
+      "min": 0,
+      "max": 10
+    },
+    {
+      "id": "light1",
+      "type": "layer",
+      "label": "Light Layer 1",
+      "accept": [
+        "light"
+      ]
+    },
+    {
+      "id": "l1Type",
+      "type": "enum",
+      "label": "Light 1 Type",
+      "options": [
+        "Point",
+        "Spot",
+        "Parallel"
+      ],
+      "default": 0
+    },
+    {
+      "id": "l1Color",
+      "type": "color",
+      "label": "Light 1 Colour",
+      "default": "#FFFFFF"
+    },
+    {
+      "id": "l1Int",
+      "type": "float",
+      "label": "Light 1 Intensity (%)",
+      "default": 200,
+      "min": 0,
+      "max": 10000
+    },
+    {
+      "id": "l1Fall",
+      "type": "float",
+      "label": "Light 1 Falloff Radius (px, 0 = none)",
+      "default": 0,
+      "min": 0,
+      "max": 100000
+    },
+    {
+      "id": "l1Cone",
+      "type": "float",
+      "label": "Light 1 Cone Angle",
+      "default": 60,
+      "min": 1,
+      "max": 180,
+      "visible_if": {
+        "param": "l1Type",
+        "equals": 1
+      }
+    },
+    {
+      "id": "l1Feather",
+      "type": "float",
+      "label": "Light 1 Cone Feather (%)",
+      "default": 50,
+      "min": 0,
+      "max": 100,
+      "visible_if": {
+        "param": "l1Type",
+        "equals": 1
+      }
+    },
+    {
+      "id": "light2",
+      "type": "layer",
+      "label": "Light Layer 2",
+      "accept": [
+        "light"
+      ]
+    },
+    {
+      "id": "l2Type",
+      "type": "enum",
+      "label": "Light 2 Type",
+      "options": [
+        "Point",
+        "Spot",
+        "Parallel"
+      ],
+      "default": 0
+    },
+    {
+      "id": "l2Color",
+      "type": "color",
+      "label": "Light 2 Colour",
+      "default": "#FFFFFF"
+    },
+    {
+      "id": "l2Int",
+      "type": "float",
+      "label": "Light 2 Intensity (%)",
+      "default": 200,
+      "min": 0,
+      "max": 10000
+    },
+    {
+      "id": "l2Fall",
+      "type": "float",
+      "label": "Light 2 Falloff Radius (px, 0 = none)",
+      "default": 0,
+      "min": 0,
+      "max": 100000
+    },
+    {
+      "id": "l2Cone",
+      "type": "float",
+      "label": "Light 2 Cone Angle",
+      "default": 60,
+      "min": 1,
+      "max": 180,
+      "visible_if": {
+        "param": "l2Type",
+        "equals": 1
+      }
+    },
+    {
+      "id": "l2Feather",
+      "type": "float",
+      "label": "Light 2 Cone Feather (%)",
+      "default": 50,
+      "min": 0,
+      "max": 100,
+      "visible_if": {
+        "param": "l2Type",
+        "equals": 1
+      }
+    },
+    {
+      "id": "light3",
+      "type": "layer",
+      "label": "Light Layer 3",
+      "accept": [
+        "light"
+      ]
+    },
+    {
+      "id": "l3Type",
+      "type": "enum",
+      "label": "Light 3 Type",
+      "options": [
+        "Point",
+        "Spot",
+        "Parallel"
+      ],
+      "default": 0
+    },
+    {
+      "id": "l3Color",
+      "type": "color",
+      "label": "Light 3 Colour",
+      "default": "#FFFFFF"
+    },
+    {
+      "id": "l3Int",
+      "type": "float",
+      "label": "Light 3 Intensity (%)",
+      "default": 200,
+      "min": 0,
+      "max": 10000
+    },
+    {
+      "id": "l3Fall",
+      "type": "float",
+      "label": "Light 3 Falloff Radius (px, 0 = none)",
+      "default": 0,
+      "min": 0,
+      "max": 100000
+    },
+    {
+      "id": "l3Cone",
+      "type": "float",
+      "label": "Light 3 Cone Angle",
+      "default": 60,
+      "min": 1,
+      "max": 180,
+      "visible_if": {
+        "param": "l3Type",
+        "equals": 1
+      }
+    },
+    {
+      "id": "l3Feather",
+      "type": "float",
+      "label": "Light 3 Cone Feather (%)",
+      "default": 50,
+      "min": 0,
+      "max": 100,
+      "visible_if": {
+        "param": "l3Type",
+        "equals": 1
+      }
+    },
+    {
+      "id": "sceneOcclude",
+      "type": "bool",
+      "label": "Scene Occludes Volume (scene depth)",
+      "default": true
+    },
+    {
+      "id": "sceneShadow",
+      "type": "bool",
+      "label": "Scene Casts Light Shafts (screen space)",
+      "default": false
+    },
+    {
+      "id": "sceneShadowLen",
+      "type": "float",
+      "label": "Scene Shadow Reach (px)",
+      "default": 600,
+      "min": 1,
+      "max": 100000,
+      "visible_if": {
+        "param": "sceneShadow",
+        "equals": true
+      }
+    },
+    {
+      "id": "sceneThick",
+      "type": "float",
+      "label": "Scene Object Thickness (px)",
+      "default": 400,
+      "min": 1,
+      "max": 100000,
+      "visible_if": {
+        "param": "sceneShadow",
+        "equals": true
+      }
+    },
+    {
+      "id": "obsLayer",
+      "type": "layerImage",
+      "label": "Obstacle Layer (alpha)"
+    },
+    {
+      "id": "obsNull",
+      "type": "layer",
+      "label": "Obstacle Placement Null",
+      "accept": [
+        "null"
+      ]
+    },
+    {
+      "id": "obsW",
+      "type": "float",
+      "label": "Obstacle Width (px)",
+      "default": 800,
+      "min": 1,
+      "max": 100000
+    },
+    {
+      "id": "obsH",
+      "type": "float",
+      "label": "Obstacle Height (px)",
+      "default": 450,
+      "min": 1,
+      "max": 100000
+    },
+    {
+      "id": "obsBlock",
+      "type": "bool",
+      "label": "Obstacle Blocks View",
+      "default": true
+    },
+    {
+      "id": "obsShadow",
+      "type": "bool",
+      "label": "Obstacle Casts Shadows",
+      "default": true
+    },
+    {
+      "id": "transmission",
+      "type": "float",
+      "label": "Transmission (%)",
+      "default": 0,
+      "min": 0,
+      "max": 400
+    },
+    {
+      "id": "obsSoft",
+      "type": "float",
+      "label": "Obstacle Shadow Softening (px)",
+      "default": 8,
+      "min": 0,
+      "max": 500
+    },
+    {
+      "id": "quality",
+      "type": "enum",
+      "label": "Raytrace Quality",
+      "options": [
+        "Draft",
+        "Normal",
+        "High",
+        "Best"
+      ],
+      "default": 1
+    },
+    {
+      "id": "renderRes",
+      "type": "enum",
+      "label": "Raytrace Resolution",
+      "options": [
+        "Full",
+        "Half",
+        "Quarter"
+      ],
+      "default": 1
+    },
+    {
+      "id": "smoothNoise",
+      "type": "float",
+      "label": "Smooth Sampling Noise (%)",
+      "default": 50,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "jitterAnim",
+      "type": "bool",
+      "label": "Animate Sampling Noise",
+      "default": false
+    },
+    {
+      "id": "exposure",
+      "type": "float",
+      "label": "Exposure (stops)",
+      "default": 0,
+      "min": -8,
+      "max": 8
+    },
+    {
+      "id": "toneMap",
+      "type": "bool",
+      "label": "Soft Highlights",
+      "default": true
+    },
+    {
+      "id": "outMode",
+      "type": "enum",
+      "label": "Output",
+      "options": [
+        "Shaded",
+        "Density (alpha)",
+        "Depth"
+      ],
+      "default": 0
+    },
+    {
+      "id": "compMode",
+      "type": "enum",
+      "label": "Composite",
+      "options": [
+        "Over",
+        "Add",
+        "Behind",
+        "Volume Only"
+      ],
+      "default": 0
+    }
+  ],
+  "sceneDepth": "half",
+  "presets": [
+    {
+      "name": "Cloud Deck",
+      "set": {},
+      "id": "cloud-deck"
+    },
+    {
+      "name": "Ground Fog",
+      "set": {
+        "posY": 430,
+        "sizeY": 260,
+        "contrast": 210,
+        "brightness": -12,
+        "keyInt": 130,
+        "ambInt": 60,
+        "fracType": 8,
+        "scatterG": 20,
+        "density": 160,
+        "heightFall": 220,
+        "featureSize": 420,
+        "scaleY": 35
+      },
+      "id": "ground-fog"
+    },
+    {
+      "name": "Cumulus Puff",
+      "set": {
+        "geom": 2,
+        "sizeX": 900,
+        "sizeY": 700,
+        "sizeZ": 900,
+        "posY": 0,
+        "fracType": 8,
+        "contrast": 180,
+        "brightness": 0,
+        "erode": 140
+      },
+      "id": "cumulus-puff"
+    },
+    {
+      "name": "Storm Front",
+      "set": {
+        "fracType": 4,
+        "contrast": 230,
+        "brightness": -5,
+        "cloudColor": "#B9BFCB",
+        "ambInt": 18,
+        "ambColor": "#7D8AA3",
+        "keyInt": 120,
+        "keyEl": 70,
+        "posY": -420,
+        "sizeY": 420,
+        "density": 220,
+        "featureSize": 380,
+        "powder": 60,
+        "windX": 120
+      },
+      "id": "storm-front"
+    },
+    {
+      "name": "Thin Mist",
+      "set": {
+        "geom": 0,
+        "density": 25,
+        "contrast": 100,
+        "brightness": 0,
+        "heightFall": 300,
+        "fadeDist": 6000
+      },
+      "id": "thin-mist"
+    },
+    {
+      "name": "Sunset Clouds",
+      "set": {
+        "colorMode": 2,
+        "colLow": "#6A3F5E",
+        "cloudColor": "#FF9C5B",
+        "colHigh": "#FFE2B0",
+        "keyColor": "#FFB070",
+        "keyEl": 8,
+        "keyAz": 100,
+        "ambColor": "#6B5A8E",
+        "contrast": 240,
+        "brightness": -28,
+        "density": 80,
+        "fracType": 8
+      },
+      "id": "sunset-clouds"
+    },
+    {
+      "name": "Backlit Silver Lining",
+      "set": {
+        "geom": 2,
+        "sizeX": 1000,
+        "sizeY": 650,
+        "sizeZ": 900,
+        "posY": -60,
+        "fracType": 8,
+        "contrast": 190,
+        "brightness": 0,
+        "erode": 150,
+        "keyAz": 180,
+        "keyEl": 18,
+        "scatterG": 60,
+        "keyInt": 300,
+        "ambInt": 22,
+        "density": 160,
+        "powder": 50
+      },
+      "id": "backlit-silver-lining"
+    },
+    {
+      "name": "Nebula Glow",
+      "set": {
+        "geom": 2,
+        "posY": 0,
+        "sizeX": 1200,
+        "sizeY": 1000,
+        "sizeZ": 1100,
+        "fracType": 9,
+        "colorMode": 1,
+        "colLow": "#3A1670",
+        "cloudColor": "#E0408F",
+        "colHigh": "#7FE6FF",
+        "emission": 160,
+        "keyInt": 60,
+        "ambInt": 10,
+        "density": 140,
+        "contrast": 220,
+        "brightness": 0,
+        "erode": 180,
+        "densityGamma": 170
+      },
+      "id": "nebula-glow"
+    },
+    {
+      "name": "Smoke Column",
+      "set": {
+        "geom": 4,
+        "posY": 0,
+        "sizeX": 460,
+        "sizeY": 1100,
+        "sizeZ": 460,
+        "fracType": 8,
+        "windY": -60,
+        "windX": 0,
+        "cloudColor": "#A4A4A4",
+        "contrast": 190,
+        "brightness": 15,
+        "density": 220,
+        "featureSize": 240,
+        "uniformScale": false,
+        "scaleX": 100,
+        "scaleY": 240,
+        "scaleZ": 100,
+        "erode": 90,
+        "edgeSoft": 85,
+        "ambInt": 45
+      },
+      "id": "smoke-column"
+    },
+    {
+      "name": "Marble Volume",
+      "set": {
+        "geom": 3,
+        "posY": 0,
+        "sizeX": 900,
+        "sizeY": 600,
+        "sizeZ": 600,
+        "pattern": 1,
+        "patFreq": 22,
+        "patTurb": 70,
+        "contrast": 320,
+        "brightness": 5,
+        "edgeSoft": 12,
+        "erode": 15,
+        "density": 500,
+        "densityGamma": 100,
+        "colorMode": 1,
+        "colLow": "#2E3138",
+        "cloudColor": "#C9C3BA",
+        "colHigh": "#FFFFFF",
+        "geomRotY": 30,
+        "geomRotX": -20,
+        "windX": 0
+      },
+      "id": "marble-volume"
+    },
+    {
+      "name": "Wood Rings",
+      "set": {
+        "geom": 4,
+        "posY": 0,
+        "sizeX": 760,
+        "sizeY": 700,
+        "sizeZ": 760,
+        "pattern": 2,
+        "patFreq": 16,
+        "patTurb": 45,
+        "contrast": 300,
+        "brightness": 0,
+        "edgeSoft": 8,
+        "erode": 10,
+        "density": 600,
+        "densityGamma": 100,
+        "colorMode": 1,
+        "colLow": "#5A3216",
+        "cloudColor": "#B07A45",
+        "colHigh": "#E2B57E",
+        "geomRotX": 60,
+        "windX": 0
+      },
+      "id": "wood-rings"
+    },
+    {
+      "name": "Strings Energy",
+      "set": {
+        "geom": 2,
+        "posY": 0,
+        "sizeX": 1000,
+        "sizeY": 1000,
+        "sizeZ": 1000,
+        "fracType": 10,
+        "emission": 140,
+        "cloudColor": "#59C6FF",
+        "keyOn": false,
+        "ambInt": 0,
+        "brightness": -30,
+        "contrast": 320,
+        "complexity": 3,
+        "densityGamma": 300,
+        "density": 70,
+        "featureSize": 320,
+        "erode": 60
+      },
+      "id": "strings-energy"
+    },
+    {
+      "name": "Seamless Loop",
+      "set": {
+        "cycleEvo": true,
+        "cycleRevs": 2,
+        "windX": 0
+      },
+      "id": "seamless-loop"
+    },
+    {
+      "name": "Volume Density View",
+      "set": {
+        "outMode": 1
+      },
+      "id": "volume-density-view"
+    }
+  ],
+  "passes": [
+    {
+      "shader": "pass1.frag",
+      "target": "knv"
+    },
+    {
+      "shader": "pass2.frag",
+      "target": "knh",
+      "scale": 0.5
+    },
+    {
+      "shader": "pass3.frag",
+      "target": "knq",
+      "scale": 0.25
+    },
+    {
+      "shader": "pass4.frag",
+      "inputs": {
+        "knv": "knv",
+        "knh": "knh",
+        "knq": "knq"
+      }
+    }
+  ]
+}
