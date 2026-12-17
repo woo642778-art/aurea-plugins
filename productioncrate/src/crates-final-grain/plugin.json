@@ -1,0 +1,232 @@
+{
+  "aureaPlugin": 3.1,
+  "id": "community.lxfx.crates-final-grain",
+  "version": "1.0.0",
+  "author": "aurea-plugins (independent implementation)",
+  "name": {
+    "en": "LX Crates Final Grain",
+    "pt-BR": "LX Crates Final Grain"
+  },
+  "description": {
+    "en": "Film grain finisher: grain stocks (fine 35mm to Super 8 and sensor noise) or custom amount, colour grain and shadow / midtone / highlight response, band limited multi-octave grain with size and softness, animated at a chosen rate, density-space application, halation, mix and grain view. Independent counterpart of the ProductionCrate LaForge tool \"Crates Final Grain\" for AUREA, written from scratch (own maths, presets and look; no ProductionCrate code, presets or assets). Not affiliated with or endorsed by ProductionCrate.",
+    "pt-BR": "Film grain finisher: grain stocks (fine 35mm to Super 8 and sensor noise) or custom amount, colour grain and shadow / midtone / highlight response, band limited multi-octave grain with size and softness, animated at a chosen rate, density-space application, halation, mix and grain view. Equivalente independente da ferramenta \"Crates Final Grain\" do ProductionCrate LaForge para o AUREA, escrito do zero (matematica, presets e visual proprios; nenhum codigo, preset ou recurso do ProductionCrate). Sem vinculo com o ProductionCrate."
+  },
+  "category": "LX Stylize",
+  "kind": "shader",
+  "params": [
+    {
+      "id": "stock",
+      "type": "enum",
+      "label": "Grain Stock",
+      "options": [
+        "Custom",
+        "Fine 50 (35mm)",
+        "Daylight 250 (35mm)",
+        "Tungsten 500 (35mm)",
+        "16mm Reversal",
+        "Super 8",
+        "Digital Sensor Noise"
+      ],
+      "default": 2
+    },
+    {
+      "id": "intensity",
+      "type": "float",
+      "label": "Stock Intensity (%)",
+      "default": 100,
+      "min": 0,
+      "max": 400
+    },
+    {
+      "id": "amount",
+      "type": "float",
+      "label": "Amount (Custom)",
+      "default": 35,
+      "min": 0,
+      "max": 400
+    },
+    {
+      "id": "colorAmount",
+      "type": "float",
+      "label": "Colour Grain (%) (Custom)",
+      "default": 40,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "shadows",
+      "type": "float",
+      "label": "Shadows (%) (Custom)",
+      "default": 90,
+      "min": 0,
+      "max": 300
+    },
+    {
+      "id": "mids",
+      "type": "float",
+      "label": "Midtones (%) (Custom)",
+      "default": 100,
+      "min": 0,
+      "max": 300
+    },
+    {
+      "id": "highlights",
+      "type": "float",
+      "label": "Highlights (%) (Custom)",
+      "default": 45,
+      "min": 0,
+      "max": 300
+    },
+    {
+      "id": "grainSize",
+      "type": "float",
+      "label": "Grain Size (px)",
+      "default": 1.4,
+      "min": 0.3,
+      "max": 20
+    },
+    {
+      "id": "softness",
+      "type": "float",
+      "label": "Softness (%)",
+      "default": 40,
+      "min": 0,
+      "max": 300
+    },
+    {
+      "id": "animated",
+      "type": "bool",
+      "label": "Animated",
+      "default": true
+    },
+    {
+      "id": "grainRate",
+      "type": "float",
+      "label": "Grain Rate (fps)",
+      "default": 24,
+      "min": 0.1,
+      "max": 120
+    },
+    {
+      "id": "halation",
+      "type": "float",
+      "label": "Halation (%)",
+      "default": 0,
+      "min": 0,
+      "max": 200
+    },
+    {
+      "id": "seed",
+      "type": "int",
+      "label": "Random Seed",
+      "default": 0,
+      "min": 0,
+      "max": 100000
+    },
+    {
+      "id": "mixAmount",
+      "type": "float",
+      "label": "Mix (%)",
+      "default": 100,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "showGrain",
+      "type": "bool",
+      "label": "Show Grain Only",
+      "default": false
+    }
+  ],
+  "presets": [
+    {
+      "name": "Daylight 250",
+      "set": {},
+      "id": "daylight-250"
+    },
+    {
+      "name": "Fine 50",
+      "set": {
+        "stock": 1
+      },
+      "id": "fine-50"
+    },
+    {
+      "name": "Tungsten 500",
+      "set": {
+        "stock": 3,
+        "halation": 30
+      },
+      "id": "tungsten-500"
+    },
+    {
+      "name": "16mm Reversal",
+      "set": {
+        "stock": 4,
+        "grainSize": 2.2
+      },
+      "id": "16mm-reversal"
+    },
+    {
+      "name": "Super 8",
+      "set": {
+        "stock": 5,
+        "grainSize": 3.2,
+        "halation": 40
+      },
+      "id": "super-8"
+    },
+    {
+      "name": "Digital Noise",
+      "set": {
+        "stock": 6,
+        "grainSize": 1.0,
+        "softness": 10
+      },
+      "id": "digital-noise"
+    },
+    {
+      "name": "Heavy Custom Mono",
+      "set": {
+        "stock": 0,
+        "amount": 120,
+        "colorAmount": 0,
+        "grainSize": 2.0
+      },
+      "id": "heavy-custom-mono"
+    },
+    {
+      "name": "Grain Plate",
+      "set": {
+        "showGrain": true
+      },
+      "id": "grain-plate"
+    }
+  ],
+  "passes": [
+    {
+      "shader": "pass1.frag",
+      "target": "fgn"
+    },
+    {
+      "shader": "pass2.frag",
+      "target": "fgsa",
+      "inputs": {
+        "fgn": "fgn"
+      }
+    },
+    {
+      "shader": "pass3.frag",
+      "target": "fgsb",
+      "inputs": {
+        "fgsa": "fgsa"
+      }
+    },
+    {
+      "shader": "pass4.frag",
+      "inputs": {
+        "fgsb": "fgsb"
+      }
+    }
+  ]
+}
