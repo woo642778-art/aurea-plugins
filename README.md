@@ -13,4 +13,5 @@ AUREA effect plugins.
 - [`bao/`](bao/README.md): 11 BX plugins for AUREA (independent counterparts of BAO tools: Boa, Layer Sculptor, Perspective Changer, Distortion Selector, Bones, Joint, Mask Avenger, Mask Brush, Mask Brush Fill, Mask 3D Warper, and the Dynamic Comp panel), packages in `bao/dist/`.
 - [`mettle/`](mettle/README.md): 20 MX plugins for AUREA (independent counterparts of Mettle tools: 17 Mantra VR effects including Globe Preview and Spherify, Flux, ShapeShifter AE and FreeForm Pro), packages in `mettle/dist/`.
 - `tools/pack_plugin.py`: AUREA plugin checker and packer (from the AUREA plugin guide 3.2).
-- `tools/ccfx/`: generator, compile checker and WebGL preview for all suites (`--suite cycore|continuum|sapphire|redgiant|revision|silhouette|videocopilot|plugineverything|bao|mettle`).
+- [`crossphere/`](crossphere/README.md): 7 KX plugins for AUREA (independent counterparts of Crossphere tools: Power Sphere, Power Cylinder, Power Hyperboloid, Power Droste, Bokeh, Fractal Noise 3D and PixelBlend (Pixel Bender) Accelerator), packages in `crossphere/dist/`.
+- `tools/ccfx/`: generator, compile checker and WebGL preview for all suites (`--suite cycore|continuum|sapphire|redgiant|revision|silhouette|videocopilot|plugineverything|bao|mettle|crossphere`).
