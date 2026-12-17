@@ -1,0 +1,443 @@
+{
+  "aureaPlugin": 3.1,
+  "id": "community.anfx.deekay-tool",
+  "version": "1.0.0",
+  "author": "aurea-plugins (independent implementation)",
+  "name": {
+    "en": "Deekay Tool",
+    "pt-BR": "Deekay Tool"
+  },
+  "description": {
+    "en": "Character rigging: rig two or three layer limbs (parenting kept in place, IK controller null), bake two-bone IK from the controller (bend flip, auto stretch, hand rotation), FK to IK match, secondary motion (overlap, drag spring, position jiggle, swing cycle down a chain) and a pose library by layer name with mirror, export and import. Independent counterpart of the After Effects tool \"Deekay Tool\" for AUREA, written from scratch (own shaders, scripts and interface; no code, presets, icons or assets of the original). Not affiliated with or endorsed by its author.",
+    "pt-BR": "Character rigging: rig two or three layer limbs (parenting kept in place, IK controller null), bake two-bone IK from the controller (bend flip, auto stretch, hand rotation), FK to IK match, secondary motion (overlap, drag spring, position jiggle, swing cycle down a chain) and a pose library by layer name with mirror, export and import. Equivalente independente da ferramenta \"Deekay Tool\" do After Effects para o AUREA, escrito do zero (shaders, scripts e interface proprios). Sem vinculo com o autor original."
+  },
+  "kind": "panel",
+  "script": "main.js",
+  "ui": {
+    "panels": [
+      {
+        "id": "dkMain",
+        "title": "Deekay Tool",
+        "icon": "layers",
+        "placement": [
+          "editor.panel"
+        ],
+        "onOpen": "dkRefresh",
+        "controls": [
+          {
+            "id": "dkTabs",
+            "type": "tabs",
+            "children": [
+              {
+                "id": "dkTabRig",
+                "type": "section",
+                "title": "Rig",
+                "collapsed": false,
+                "children": [
+                  {
+                    "id": "dkHelp",
+                    "type": "label",
+                    "text": "Put each layer's anchor point on its joint (shoulder, elbow, wrist), select upper, lower and optional hand top to bottom, then Rig Limb."
+                  },
+                  {
+                    "id": "dkR1",
+                    "type": "row",
+                    "children": [
+                      {
+                        "id": "dkName",
+                        "type": "text",
+                        "label": "Limb Name",
+                        "default": "Arm L",
+                        "placeholder": "name"
+                      },
+                      {
+                        "id": "dkRev",
+                        "type": "toggle",
+                        "label": "Reverse Order",
+                        "default": false
+                      }
+                    ]
+                  },
+                  {
+                    "id": "dkRigB",
+                    "type": "button",
+                    "label": "Rig Limb",
+                    "onClick": "dkRig",
+                    "style": "primary"
+                  },
+                  {
+                    "id": "dkRigList",
+                    "type": "list",
+                    "label": "Limbs",
+                    "items": [],
+                    "onSelect": "dkPickRig"
+                  },
+                  {
+                    "id": "dkR2",
+                    "type": "row",
+                    "children": [
+                      {
+                        "id": "dkDelCtrl",
+                        "type": "toggle",
+                        "label": "Delete Controller Too",
+                        "default": true
+                      },
+                      {
+                        "id": "dkDelB",
+                        "type": "button",
+                        "label": "Remove Rig",
+                        "onClick": "dkDelRig",
+                        "style": "danger"
+                      }
+                    ]
+                  }
+                ]
+              },
+              {
+                "id": "dkTabIK",
+                "type": "section",
+                "title": "IK",
+                "collapsed": false,
+                "children": [
+                  {
+                    "id": "dkRange",
+                    "type": "choice",
+                    "label": "Bake Range",
+                    "options": [
+                      "Controller Keys",
+                      "Layer In To Out",
+                      "Playhead Only"
+                    ],
+                    "default": 0
+                  },
+                  {
+                    "id": "dkR3",
+                    "type": "row",
+                    "children": [
+                      {
+                        "id": "dkStep",
+                        "type": "ruler",
+                        "label": "Key Every",
+                        "default": 1,
+                        "unit": "f",
+                        "step": 1,
+                        "min": 1
+                      },
+                      {
+                        "id": "dkFlip",
+                        "type": "toggle",
+                        "label": "Flip Bend",
+                        "default": false
+                      }
+                    ]
+                  },
+                  {
+                    "id": "dkR4",
+                    "type": "row",
+                    "children": [
+                      {
+                        "id": "dkStretch",
+                        "type": "toggle",
+                        "label": "Auto Stretch",
+                        "default": false
+                      },
+                      {
+                        "id": "dkHand",
+                        "type": "toggle",
+                        "label": "Hand Follows Controller Rotation",
+                        "default": true
+                      }
+                    ]
+                  },
+                  {
+                    "id": "dkR5",
+                    "type": "row",
+                    "children": [
+                      {
+                        "id": "dkBakeB",
+                        "type": "button",
+                        "label": "Bake IK",
+                        "onClick": "dkBake",
+                        "style": "primary"
+                      },
+                      {
+                        "id": "dkSnapB",
+                        "type": "button",
+                        "label": "Controller To Hand",
+                        "onClick": "dkSnapCtrl",
+                        "style": "secondary"
+                      }
+                    ]
+                  }
+                ]
+              },
+              {
+                "id": "dkTabSec",
+                "type": "section",
+                "title": "Secondary",
+                "collapsed": false,
+                "children": [
+                  {
+                    "id": "dkSecMode",
+                    "type": "choice",
+                    "label": "Motion",
+                    "options": [
+                      "Overlap (follow parent late)",
+                      "Drag (hair, tails)",
+                      "Jiggle (position spring)",
+                      "Swing Cycle"
+                    ],
+                    "default": 0
+                  },
+                  {
+                    "id": "dkR6",
+                    "type": "row",
+                    "children": [
+                      {
+                        "id": "dkAmt",
+                        "type": "ruler",
+                        "label": "Amount",
+                        "default": 100,
+                        "unit": "%",
+                        "step": 1
+                      },
+                      {
+                        "id": "dkDelay",
+                        "type": "ruler",
+                        "label": "Delay",
+                        "default": 3,
+                        "unit": "f",
+                        "step": 1,
+                        "min": 0
+                      }
+                    ]
+                  },
+                  {
+                    "id": "dkR7",
+                    "type": "row",
+                    "children": [
+                      {
+                        "id": "dkStiff",
+                        "type": "ruler",
+                        "label": "Frequency",
+                        "default": 2.5,
+                        "unit": "Hz",
+                        "step": 0.1,
+                        "min": 0.05
+                      },
+                      {
+                        "id": "dkDamp",
+                        "type": "ruler",
+                        "label": "Damping",
+                        "default": 25,
+                        "unit": "%",
+                        "step": 1,
+                        "min": 1,
+                        "max": 100
+                      }
+                    ]
+                  },
+                  {
+                    "id": "dkR8",
+                    "type": "row",
+                    "children": [
+                      {
+                        "id": "dkSwingAmp",
+                        "type": "ruler",
+                        "label": "Swing Angle",
+                        "default": 15,
+                        "unit": "deg",
+                        "step": 1
+                      },
+                      {
+                        "id": "dkSwingFreq",
+                        "type": "ruler",
+                        "label": "Swing Speed",
+                        "default": 0.8,
+                        "unit": "Hz",
+                        "step": 0.1
+                      }
+                    ]
+                  },
+                  {
+                    "id": "dkSwingLag",
+                    "type": "ruler",
+                    "label": "Swing Lag Per Layer",
+                    "default": 40,
+                    "unit": "deg",
+                    "step": 1
+                  },
+                  {
+                    "id": "dkR9",
+                    "type": "row",
+                    "children": [
+                      {
+                        "id": "dkSecRange",
+                        "type": "choice",
+                        "label": "Range",
+                        "options": [
+                          "Layer In To Out",
+                          "Parent Keys + Tail"
+                        ],
+                        "default": 0
+                      },
+                      {
+                        "id": "dkTail",
+                        "type": "ruler",
+                        "label": "Tail",
+                        "default": 1,
+                        "unit": "s",
+                        "step": 0.1,
+                        "min": 0
+                      }
+                    ]
+                  },
+                  {
+                    "id": "dkSecB",
+                    "type": "button",
+                    "label": "Bake Secondary",
+                    "onClick": "dkSecondary",
+                    "style": "primary"
+                  }
+                ]
+              },
+              {
+                "id": "dkTabPose",
+                "type": "section",
+                "title": "Poses",
+                "collapsed": false,
+                "children": [
+                  {
+                    "id": "dkR10",
+                    "type": "row",
+                    "children": [
+                      {
+                        "id": "dkPoseName",
+                        "type": "text",
+                        "label": "Pose Name",
+                        "default": "",
+                        "placeholder": "name"
+                      },
+                      {
+                        "id": "dkSavePB",
+                        "type": "button",
+                        "label": "Save Pose",
+                        "onClick": "dkSavePose",
+                        "style": "primary"
+                      }
+                    ]
+                  },
+                  {
+                    "id": "dkPoseList",
+                    "type": "list",
+                    "label": "Poses",
+                    "items": [],
+                    "onSelect": "dkApplyPose"
+                  },
+                  {
+                    "id": "dkR11",
+                    "type": "row",
+                    "children": [
+                      {
+                        "id": "dkPoseProps",
+                        "type": "choice",
+                        "label": "Apply",
+                        "options": [
+                          "All Transform",
+                          "Rotation Only",
+                          "Position, Rotation, Scale"
+                        ],
+                        "default": 0
+                      },
+                      {
+                        "id": "dkPoseKey",
+                        "type": "toggle",
+                        "label": "Set Keys",
+                        "default": true
+                      }
+                    ]
+                  },
+                  {
+                    "id": "dkPoseEase",
+                    "type": "ruler",
+                    "label": "Key Ease",
+                    "default": 60,
+                    "unit": "%",
+                    "step": 1,
+                    "min": 0.1,
+                    "max": 100
+                  },
+                  {
+                    "id": "dkR12",
+                    "type": "row",
+                    "children": [
+                      {
+                        "id": "dkApPB",
+                        "type": "button",
+                        "label": "Apply",
+                        "onClick": "dkApplyPose",
+                        "style": "secondary"
+                      },
+                      {
+                        "id": "dkMirB",
+                        "type": "button",
+                        "label": "Mirror",
+                        "onClick": "dkMirrorPose",
+                        "style": "secondary"
+                      },
+                      {
+                        "id": "dkDelPB",
+                        "type": "button",
+                        "label": "Delete",
+                        "onClick": "dkDelPose",
+                        "style": "danger"
+                      }
+                    ]
+                  },
+                  {
+                    "id": "dkR13",
+                    "type": "row",
+                    "children": [
+                      {
+                        "id": "dkExpB",
+                        "type": "button",
+                        "label": "Export Character",
+                        "onClick": "dkExport",
+                        "style": "secondary"
+                      },
+                      {
+                        "id": "dkImpB",
+                        "type": "button",
+                        "label": "Import Character",
+                        "onClick": "dkImport",
+                        "style": "secondary"
+                      }
+                    ]
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      }
+    ],
+    "actions": [
+      {
+        "id": "dkOpen",
+        "title": "Deekay Tool",
+        "placement": "editor.menu",
+        "panel": "dkMain"
+      },
+      {
+        "id": "dkBarA",
+        "title": "Deekay Tool",
+        "placement": "layer.toolbar",
+        "icon": "layers",
+        "panel": "dkMain"
+      }
+    ]
+  },
+  "permissions": {
+    "clipboard": true
+  }
+}

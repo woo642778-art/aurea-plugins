@@ -1,0 +1,442 @@
+{
+  "aureaPlugin": 3.1,
+  "id": "community.anfx.limber",
+  "version": "1.0.0",
+  "author": "aurea-plugins (independent implementation)",
+  "name": {
+    "en": "Limber",
+    "pt-BR": "Limber"
+  },
+  "description": {
+    "en": "Two-bone IK limbs without a rig: set the shoulder / hip and animate the controller; the limb is solved every frame (soft IK pop prevention, auto stretch, foreshortening, IK / FK blend) and drawn as a tapered limb from jointed to rubber hose, with sleeve, cel shading, outline, hand, mitten or foot. Independent counterpart of the After Effects tool \"Limber\" for AUREA, written from scratch (own shaders, scripts and interface; no code, presets, icons or assets of the original). Not affiliated with or endorsed by its author.",
+    "pt-BR": "Two-bone IK limbs without a rig: set the shoulder / hip and animate the controller; the limb is solved every frame (soft IK pop prevention, auto stretch, foreshortening, IK / FK blend) and drawn as a tapered limb from jointed to rubber hose, with sleeve, cel shading, outline, hand, mitten or foot. Equivalente independente da ferramenta \"Limber\" do After Effects para o AUREA, escrito do zero (shaders, scripts e interface proprios). Sem vinculo com o autor original."
+  },
+  "category": "Animation Generate",
+  "kind": "shader",
+  "params": [
+    {
+      "id": "limbType",
+      "type": "enum",
+      "label": "Limb Type",
+      "options": [
+        "Arm",
+        "Leg"
+      ],
+      "default": 0
+    },
+    {
+      "id": "rootPt",
+      "type": "point",
+      "label": "Shoulder / Hip",
+      "default": [
+        0.45,
+        0.3
+      ]
+    },
+    {
+      "id": "ctrlPt",
+      "type": "point",
+      "label": "Controller (Wrist / Ankle)",
+      "default": [
+        0.55,
+        0.72
+      ]
+    },
+    {
+      "id": "upperLen",
+      "type": "float",
+      "label": "Upper Length (px)",
+      "default": 230,
+      "min": 1,
+      "max": 4000
+    },
+    {
+      "id": "lowerLen",
+      "type": "float",
+      "label": "Lower Length (px)",
+      "default": 230,
+      "min": 1,
+      "max": 4000
+    },
+    {
+      "id": "bendDir",
+      "type": "enum",
+      "label": "Bend Direction",
+      "options": [
+        "Clockwise",
+        "Counter-Clockwise"
+      ],
+      "default": 0
+    },
+    {
+      "id": "softIK",
+      "type": "float",
+      "label": "Pop Prevention (%)",
+      "default": 30,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "autoStretch",
+      "type": "bool",
+      "label": "Auto Stretch",
+      "default": false
+    },
+    {
+      "id": "maxStretch",
+      "type": "float",
+      "label": "Max Stretch (%)",
+      "default": 130,
+      "min": 100,
+      "max": 300
+    },
+    {
+      "id": "foreUpper",
+      "type": "float",
+      "label": "Foreshorten Upper (%)",
+      "default": 100,
+      "min": 10,
+      "max": 200
+    },
+    {
+      "id": "foreLower",
+      "type": "float",
+      "label": "Foreshorten Lower (%)",
+      "default": 100,
+      "min": 10,
+      "max": 200
+    },
+    {
+      "id": "fkBlend",
+      "type": "float",
+      "label": "IK / FK Blend (%) (0 = IK)",
+      "default": 0,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "fkUpper",
+      "type": "angle",
+      "label": "FK Upper Angle",
+      "default": 0,
+      "min": -360,
+      "max": 360
+    },
+    {
+      "id": "fkLower",
+      "type": "angle",
+      "label": "FK Lower Angle",
+      "default": 0,
+      "min": -360,
+      "max": 360
+    },
+    {
+      "id": "curvature",
+      "type": "float",
+      "label": "Curvature (%) (0 = jointed, 100 = hose)",
+      "default": 35,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "upperWidth",
+      "type": "float",
+      "label": "Upper Width (px)",
+      "default": 60,
+      "min": 1,
+      "max": 1000
+    },
+    {
+      "id": "lowerWidth",
+      "type": "float",
+      "label": "Lower Width (px)",
+      "default": 50,
+      "min": 1,
+      "max": 1000
+    },
+    {
+      "id": "taper",
+      "type": "float",
+      "label": "Taper (%)",
+      "default": 15,
+      "min": -100,
+      "max": 90
+    },
+    {
+      "id": "upperColor",
+      "type": "color",
+      "label": "Upper Color",
+      "default": "#F2C29B"
+    },
+    {
+      "id": "twoTone",
+      "type": "bool",
+      "label": "Separate Lower Color",
+      "default": false
+    },
+    {
+      "id": "lowerColor",
+      "type": "color",
+      "label": "Lower Color",
+      "default": "#E8AE84"
+    },
+    {
+      "id": "sleeveLen",
+      "type": "float",
+      "label": "Sleeve / Shorts Length (%)",
+      "default": 35,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "sleeveColor",
+      "type": "color",
+      "label": "Sleeve Color",
+      "default": "#3D6FE0"
+    },
+    {
+      "id": "outlineWidth",
+      "type": "float",
+      "label": "Outline Width (px)",
+      "default": 6,
+      "min": 0,
+      "max": 200
+    },
+    {
+      "id": "outlineColor",
+      "type": "color",
+      "label": "Outline Color",
+      "default": "#1B1B26"
+    },
+    {
+      "id": "shadeAmount",
+      "type": "float",
+      "label": "Shading (%)",
+      "default": 35,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "shadeWidth",
+      "type": "float",
+      "label": "Shading Width (%)",
+      "default": 30,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "shadeSide",
+      "type": "enum",
+      "label": "Shading Side",
+      "options": [
+        "Inside of Bend",
+        "Outside of Bend"
+      ],
+      "default": 0
+    },
+    {
+      "id": "shadeColor",
+      "type": "color",
+      "label": "Shading Color",
+      "default": "#7A4A6A"
+    },
+    {
+      "id": "extremity",
+      "type": "enum",
+      "label": "Hand / Foot",
+      "options": [
+        "None",
+        "Auto (Arm: Mitten, Leg: Foot)",
+        "Round Hand",
+        "Mitten",
+        "Foot"
+      ],
+      "default": 1
+    },
+    {
+      "id": "extSize",
+      "type": "float",
+      "label": "Hand / Foot Size (px)",
+      "default": 70,
+      "min": 1,
+      "max": 1000
+    },
+    {
+      "id": "extAngle",
+      "type": "angle",
+      "label": "Hand / Foot Angle",
+      "default": 0,
+      "min": -360,
+      "max": 360
+    },
+    {
+      "id": "extColor",
+      "type": "color",
+      "label": "Hand / Foot Color",
+      "default": "#F2C29B"
+    },
+    {
+      "id": "extFront",
+      "type": "bool",
+      "label": "Hand / Foot In Front",
+      "default": true
+    },
+    {
+      "id": "limbOpacity",
+      "type": "float",
+      "label": "Opacity (%)",
+      "default": 100,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "showGuides",
+      "type": "bool",
+      "label": "Show Bones and Controller",
+      "default": false
+    },
+    {
+      "id": "composite",
+      "type": "enum",
+      "label": "Composite",
+      "options": [
+        "Over Layer",
+        "Behind Layer",
+        "Limb Only"
+      ],
+      "default": 0
+    }
+  ],
+  "presets": [
+    {
+      "name": "Arm (Jointed)",
+      "set": {
+        "limbType": 0,
+        "curvature": 10,
+        "extremity": 3
+      },
+      "id": "arm--jointed"
+    },
+    {
+      "name": "Arm (Rubber Hose)",
+      "set": {
+        "curvature": 100,
+        "upperWidth": 46,
+        "lowerWidth": 46,
+        "taper": 0,
+        "sleeveLen": 0,
+        "extremity": 2,
+        "extSize": 84,
+        "extColor": "#FFFFFF",
+        "upperColor": "#111111",
+        "outlineWidth": 0,
+        "shadeAmount": 0
+      },
+      "id": "arm--rubber-hose"
+    },
+    {
+      "name": "Leg with Shoe",
+      "set": {
+        "limbType": 1,
+        "rootPt": [
+          0.5,
+          0.25
+        ],
+        "ctrlPt": [
+          0.48,
+          0.82
+        ],
+        "upperLen": 260,
+        "lowerLen": 250,
+        "bendDir": 1,
+        "upperWidth": 80,
+        "lowerWidth": 62,
+        "sleeveLen": 42,
+        "sleeveColor": "#2A2A44",
+        "extremity": 4,
+        "extSize": 80,
+        "extColor": "#D9452B"
+      },
+      "id": "leg-with-shoe"
+    },
+    {
+      "name": "Leg (Bendy Cartoon)",
+      "set": {
+        "limbType": 1,
+        "rootPt": [
+          0.5,
+          0.25
+        ],
+        "ctrlPt": [
+          0.56,
+          0.8
+        ],
+        "bendDir": 1,
+        "curvature": 90,
+        "upperWidth": 58,
+        "lowerWidth": 40,
+        "taper": 30,
+        "extremity": 4,
+        "extColor": "#222222",
+        "sleeveLen": 0
+      },
+      "id": "leg--bendy-cartoon"
+    },
+    {
+      "name": "Stretchy Reach",
+      "set": {
+        "autoStretch": true,
+        "maxStretch": 180,
+        "ctrlPt": [
+          0.9,
+          0.5
+        ],
+        "curvature": 60
+      },
+      "id": "stretchy-reach"
+    },
+    {
+      "name": "Flat Minimal",
+      "set": {
+        "outlineWidth": 0,
+        "shadeAmount": 0,
+        "sleeveLen": 0,
+        "taper": 0,
+        "upperColor": "#FF6A3D",
+        "extColor": "#FF6A3D",
+        "extremity": 2
+      },
+      "id": "flat-minimal"
+    },
+    {
+      "name": "Foreshortened Upper",
+      "set": {
+        "foreUpper": 55,
+        "curvature": 25
+      },
+      "id": "foreshortened-upper"
+    },
+    {
+      "name": "FK Pose",
+      "set": {
+        "fkBlend": 100,
+        "fkUpper": 40,
+        "fkLower": -70
+      },
+      "id": "fk-pose"
+    },
+    {
+      "name": "Setup Guides",
+      "set": {
+        "showGuides": true,
+        "limbOpacity": 60
+      },
+      "id": "setup-guides"
+    }
+  ],
+  "passes": [
+    {
+      "shader": "main.frag"
+    }
+  ]
+}

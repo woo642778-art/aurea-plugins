@@ -203,6 +203,16 @@ SUITES = {
                    " affiliated with or endorsed by its author."),
         notice_pt=("Equivalente independente da ferramenta \"{orig}\" do After Effects para o AUREA, escrito do zero"
                    " (shaders, scripts e interface proprios). Sem vinculo com o autor original.")),
+    "animation": dict(
+        modules=["an_shaders", "an_panels", "an_panels2"],
+        id_prefix="community.anfx.", out="animation", cat_prefix="Animation ",
+        bundle="Animation & Rigging Tools Bundle.zip", format=3.1, version="1.0.0",
+        author="aurea-plugins (independent implementation)",
+        notice_en=("Independent counterpart of the After Effects tool \"{orig}\" for AUREA, written from scratch"
+                   " (own shaders, scripts and interface; no code, presets, icons or assets of the original). Not"
+                   " affiliated with or endorsed by its author."),
+        notice_pt=("Equivalente independente da ferramenta \"{orig}\" do After Effects para o AUREA, escrito do zero"
+                   " (shaders, scripts e interface proprios). Sem vinculo com o autor original.")),
     "satori": dict(
         modules=["sa_melt", "sa_block", "sa_mosaic", "sa_trace", "sa_time"],
         id_prefix="community.safx.", out="satori", cat_prefix="Satori ",
@@ -244,6 +254,7 @@ AE_NAMES = {
     "satori": ("Satori", "Satori Plugins Bundle.zip", "{orig}"),
     "workflow": ("Workflow", "Workflow & Utilities Bundle.zip", "{orig}"),
     "media": ("Media", "Media & Production Tools Bundle.zip", "{orig}"),
+    "animation": ("Animation", "Animation & Rigging Tools Bundle.zip", "{orig}"),
 }
 # Names as the current installers list them in the After Effects effect menu (Red Giant 2024+ merged installer,
 # Video Copilot, RE:Vision): the vendor prefix lives in the category, not in the effect name.
@@ -532,6 +543,10 @@ def main():
                 errors.append(f"{m['id']} main.js: {err}")
         (folder / "plugin.json").write_text(json.dumps(m, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
         copy_textures(e, folder)
+        for rel, data in (e.get("files") or {}).items():      # generated package files (panel images and the like)
+            dst = folder / rel
+            dst.parent.mkdir(parents=True, exist_ok=True)
+            dst.write_bytes(data)
         try:
             pack_plugin.check(folder)
         except pack_plugin.Invalid as exc:

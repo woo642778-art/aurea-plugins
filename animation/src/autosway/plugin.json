@@ -1,0 +1,331 @@
+{
+  "aureaPlugin": 3.1,
+  "id": "community.anfx.autosway",
+  "version": "1.0.0",
+  "author": "aurea-plugins (independent implementation)",
+  "name": {
+    "en": "AutoSway",
+    "pt-BR": "AutoSway"
+  },
+  "description": {
+    "en": "Secondary sway for any layer without puppet pins: the layer bends as a stem from the chosen root side, the bend grows along it, travels from root to tip with lag (drag), with overtone, wind gusts, decay, lean and motion blur. Manual mode bends by a keyframable angle. Independent counterpart of the After Effects tool \"AutoSway\" for AUREA, written from scratch (own shaders, scripts and interface; no code, presets, icons or assets of the original). Not affiliated with or endorsed by its author.",
+    "pt-BR": "Secondary sway for any layer without puppet pins: the layer bends as a stem from the chosen root side, the bend grows along it, travels from root to tip with lag (drag), with overtone, wind gusts, decay, lean and motion blur. Manual mode bends by a keyframable angle. Equivalente independente da ferramenta \"AutoSway\" do After Effects para o AUREA, escrito do zero (shaders, scripts e interface proprios). Sem vinculo com o autor original."
+  },
+  "category": "Animation Distort",
+  "kind": "shader",
+  "params": [
+    {
+      "id": "mode",
+      "type": "enum",
+      "label": "Mode",
+      "options": [
+        "Auto Sway",
+        "Manual Bend (keyframe Bend)"
+      ],
+      "default": 0
+    },
+    {
+      "id": "baseSide",
+      "type": "enum",
+      "label": "Root Side",
+      "options": [
+        "Bottom",
+        "Top",
+        "Left",
+        "Right"
+      ],
+      "default": 0
+    },
+    {
+      "id": "axisPos",
+      "type": "float",
+      "label": "Stem Axis Position (%)",
+      "default": 50,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "basePos",
+      "type": "float",
+      "label": "Root Position (%)",
+      "default": 0,
+      "min": 0,
+      "max": 99
+    },
+    {
+      "id": "tipPos",
+      "type": "float",
+      "label": "Tip Position (%)",
+      "default": 100,
+      "min": 1,
+      "max": 200
+    },
+    {
+      "id": "amplitude",
+      "type": "angle",
+      "label": "Sway Angle",
+      "default": 12,
+      "min": -180,
+      "max": 180
+    },
+    {
+      "id": "freq",
+      "type": "float",
+      "label": "Frequency (Hz)",
+      "default": 0.6,
+      "min": 0,
+      "max": 20
+    },
+    {
+      "id": "phase",
+      "type": "angle",
+      "label": "Phase",
+      "default": 0,
+      "min": -360,
+      "max": 360
+    },
+    {
+      "id": "lag",
+      "type": "angle",
+      "label": "Lag Along Stem (drag)",
+      "default": 70,
+      "min": -720,
+      "max": 720
+    },
+    {
+      "id": "curve",
+      "type": "float",
+      "label": "Bend Curve (exponent)",
+      "default": 1.6,
+      "min": 0.2,
+      "max": 5
+    },
+    {
+      "id": "stiffBase",
+      "type": "float",
+      "label": "Stiff Base (%)",
+      "default": 10,
+      "min": 0,
+      "max": 95
+    },
+    {
+      "id": "harmonic",
+      "type": "float",
+      "label": "Overtone (%)",
+      "default": 15,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "gust",
+      "type": "float",
+      "label": "Wind Gusts (%)",
+      "default": 25,
+      "min": 0,
+      "max": 300
+    },
+    {
+      "id": "gustSpeed",
+      "type": "float",
+      "label": "Gust Speed",
+      "default": 0.5,
+      "min": 0,
+      "max": 10
+    },
+    {
+      "id": "gustLag",
+      "type": "float",
+      "label": "Gust Travel Time (s)",
+      "default": 0.25,
+      "min": 0,
+      "max": 3
+    },
+    {
+      "id": "lean",
+      "type": "angle",
+      "label": "Lean",
+      "default": 0,
+      "min": -360,
+      "max": 360
+    },
+    {
+      "id": "bend",
+      "type": "angle",
+      "label": "Bend",
+      "default": 0,
+      "min": -720,
+      "max": 720,
+      "visible_if": {
+        "param": "mode",
+        "equals": 1
+      }
+    },
+    {
+      "id": "startTime",
+      "type": "float",
+      "label": "Start Time (s)",
+      "default": 0,
+      "min": -3600,
+      "max": 3600
+    },
+    {
+      "id": "rampIn",
+      "type": "float",
+      "label": "Ramp In (s)",
+      "default": 0.3,
+      "min": 0,
+      "max": 30
+    },
+    {
+      "id": "decay",
+      "type": "float",
+      "label": "Decay (per s)",
+      "default": 0,
+      "min": 0,
+      "max": 20
+    },
+    {
+      "id": "seed",
+      "type": "float",
+      "label": "Random Seed",
+      "default": 1,
+      "min": 0,
+      "max": 1000
+    },
+    {
+      "id": "motionBlur",
+      "type": "bool",
+      "label": "Motion Blur",
+      "default": false
+    },
+    {
+      "id": "shutter",
+      "type": "angle",
+      "label": "Shutter Angle",
+      "default": 180,
+      "min": 0,
+      "max": 720
+    },
+    {
+      "id": "showAxis",
+      "type": "bool",
+      "label": "Show Stem",
+      "default": false
+    }
+  ],
+  "presets": [
+    {
+      "name": "Grass in Wind",
+      "set": {
+        "amplitude": 10,
+        "freq": 0.8,
+        "lag": 90,
+        "curve": 2.0,
+        "gust": 60
+      },
+      "id": "grass-in-wind"
+    },
+    {
+      "name": "Tree Sway",
+      "set": {
+        "amplitude": 4,
+        "freq": 0.25,
+        "lag": 40,
+        "curve": 1.4,
+        "stiffBase": 25,
+        "gust": 80,
+        "gustSpeed": 0.25
+      },
+      "id": "tree-sway"
+    },
+    {
+      "name": "Seaweed",
+      "set": {
+        "amplitude": 11,
+        "freq": 0.4,
+        "lag": 200,
+        "curve": 1.1,
+        "harmonic": 30,
+        "gust": 10
+      },
+      "id": "seaweed"
+    },
+    {
+      "name": "Hanging Sign",
+      "set": {
+        "baseSide": 1,
+        "amplitude": 9,
+        "freq": 0.7,
+        "lag": 0,
+        "curve": 0.2,
+        "stiffBase": 0,
+        "decay": 0.6,
+        "gust": 0
+      },
+      "id": "hanging-sign"
+    },
+    {
+      "name": "Flag Pole Banner",
+      "set": {
+        "baseSide": 2,
+        "amplitude": 14,
+        "freq": 1.2,
+        "lag": 300,
+        "curve": 1.2,
+        "harmonic": 40,
+        "gust": 40
+      },
+      "id": "flag-pole-banner"
+    },
+    {
+      "name": "Antenna Boing",
+      "set": {
+        "amplitude": 25,
+        "freq": 3.0,
+        "lag": 20,
+        "curve": 1.8,
+        "decay": 1.8,
+        "gust": 0,
+        "motionBlur": true
+      },
+      "id": "antenna-boing"
+    },
+    {
+      "name": "Character Hair",
+      "set": {
+        "baseSide": 1,
+        "amplitude": 8,
+        "freq": 0.9,
+        "lag": 120,
+        "curve": 2.4,
+        "gust": 20
+      },
+      "id": "character-hair"
+    },
+    {
+      "name": "Gentle Idle",
+      "set": {
+        "amplitude": 3,
+        "freq": 0.35,
+        "lag": 30,
+        "gust": 15
+      },
+      "id": "gentle-idle"
+    },
+    {
+      "name": "Manual Bend",
+      "set": {
+        "mode": 1,
+        "bend": 30,
+        "curve": 1.5
+      },
+      "id": "manual-bend"
+    }
+  ],
+  "passes": [
+    {
+      "shader": "main.frag"
+    }
+  ],
+  "margin": 300
+}

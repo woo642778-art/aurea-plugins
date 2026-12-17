@@ -1,0 +1,331 @@
+{
+  "aureaPlugin": 3.1,
+  "id": "community.anfx.joysticks-n-sliders",
+  "version": "1.0.0",
+  "author": "aurea-plugins (independent implementation)",
+  "name": {
+    "en": "Joysticks 'n Sliders",
+    "pt-BR": "Joysticks 'n Sliders"
+  },
+  "description": {
+    "en": "Pose-to-pose rigging: a joystick or slider controller (or any layer) drives any number of properties on any layers by blending five captured extremes (center, left, right, up, down), live through expressions or baked from the controller's keys, with a test pad. Independent counterpart of the After Effects tool \"Joysticks 'n Sliders\" for AUREA, written from scratch (own shaders, scripts and interface; no code, presets, icons or assets of the original). Not affiliated with or endorsed by its author.",
+    "pt-BR": "Pose-to-pose rigging: a joystick or slider controller (or any layer) drives any number of properties on any layers by blending five captured extremes (center, left, right, up, down), live through expressions or baked from the controller's keys, with a test pad. Equivalente independente da ferramenta \"Joysticks 'n Sliders\" do After Effects para o AUREA, escrito do zero (shaders, scripts e interface proprios). Sem vinculo com o autor original."
+  },
+  "kind": "panel",
+  "script": "main.js",
+  "ui": {
+    "panels": [
+      {
+        "id": "jsMain",
+        "title": "Joysticks 'n Sliders",
+        "icon": "sliders",
+        "placement": [
+          "editor.panel"
+        ],
+        "onOpen": "jsRefresh",
+        "controls": [
+          {
+            "id": "jsTabs",
+            "type": "tabs",
+            "children": [
+              {
+                "id": "jsTabC",
+                "type": "section",
+                "title": "Controller",
+                "collapsed": false,
+                "children": [
+                  {
+                    "id": "jsR1",
+                    "type": "row",
+                    "children": [
+                      {
+                        "id": "jsName",
+                        "type": "text",
+                        "label": "Name",
+                        "default": "Head Turn",
+                        "placeholder": "name"
+                      },
+                      {
+                        "id": "jsRadius",
+                        "type": "ruler",
+                        "label": "Range",
+                        "default": 120,
+                        "unit": "px",
+                        "step": 1,
+                        "min": 10
+                      }
+                    ]
+                  },
+                  {
+                    "id": "jsR2",
+                    "type": "row",
+                    "children": [
+                      {
+                        "id": "jsJoyB",
+                        "type": "button",
+                        "label": "Create Joystick",
+                        "onClick": "jsJoy",
+                        "style": "primary"
+                      },
+                      {
+                        "id": "jsSlB",
+                        "type": "button",
+                        "label": "Create Slider",
+                        "onClick": "jsSlider",
+                        "style": "secondary"
+                      }
+                    ]
+                  },
+                  {
+                    "id": "jsR3",
+                    "type": "row",
+                    "children": [
+                      {
+                        "id": "jsUseB",
+                        "type": "button",
+                        "label": "Use Selected Layer",
+                        "onClick": "jsUseSelected",
+                        "style": "secondary"
+                      },
+                      {
+                        "id": "jsAsSlider",
+                        "type": "toggle",
+                        "label": "As Slider",
+                        "default": false
+                      }
+                    ]
+                  },
+                  {
+                    "id": "jsRigList",
+                    "type": "list",
+                    "label": "Controllers",
+                    "items": [],
+                    "onSelect": "jsPick"
+                  },
+                  {
+                    "id": "jsInfo",
+                    "type": "label",
+                    "text": ""
+                  },
+                  {
+                    "id": "jsR4",
+                    "type": "row",
+                    "children": [
+                      {
+                        "id": "jsDelLayers",
+                        "type": "toggle",
+                        "label": "Delete Its Layers",
+                        "default": true
+                      },
+                      {
+                        "id": "jsDelB",
+                        "type": "button",
+                        "label": "Delete Controller",
+                        "onClick": "jsDelete",
+                        "style": "danger"
+                      }
+                    ]
+                  }
+                ]
+              },
+              {
+                "id": "jsTabP",
+                "type": "section",
+                "title": "Poses",
+                "collapsed": false,
+                "children": [
+                  {
+                    "id": "jsPHelp",
+                    "type": "label",
+                    "text": "Select the layers to drive, pose them, and capture each extreme. Center first."
+                  },
+                  {
+                    "id": "jsProps",
+                    "type": "choice",
+                    "label": "Capture",
+                    "options": [
+                      "Transform + Effects",
+                      "Transform Only",
+                      "Effects Only"
+                    ],
+                    "default": 0
+                  },
+                  {
+                    "id": "jsR5",
+                    "type": "row",
+                    "children": [
+                      {
+                        "id": "jsCB",
+                        "type": "button",
+                        "label": "Center",
+                        "onClick": "jsCapC",
+                        "style": "primary"
+                      }
+                    ]
+                  },
+                  {
+                    "id": "jsR6",
+                    "type": "row",
+                    "children": [
+                      {
+                        "id": "jsLB",
+                        "type": "button",
+                        "label": "Left",
+                        "onClick": "jsCapL",
+                        "style": "secondary"
+                      },
+                      {
+                        "id": "jsRB",
+                        "type": "button",
+                        "label": "Right",
+                        "onClick": "jsCapR",
+                        "style": "secondary"
+                      }
+                    ]
+                  },
+                  {
+                    "id": "jsR7",
+                    "type": "row",
+                    "children": [
+                      {
+                        "id": "jsUB",
+                        "type": "button",
+                        "label": "Up",
+                        "onClick": "jsCapU",
+                        "style": "secondary"
+                      },
+                      {
+                        "id": "jsDB",
+                        "type": "button",
+                        "label": "Down",
+                        "onClick": "jsCapD",
+                        "style": "secondary"
+                      }
+                    ]
+                  }
+                ]
+              },
+              {
+                "id": "jsTabD",
+                "type": "section",
+                "title": "Drive",
+                "collapsed": false,
+                "children": [
+                  {
+                    "id": "jsHow",
+                    "type": "choice",
+                    "label": "Method",
+                    "options": [
+                      "Live Expressions (fall back to keys)",
+                      "Bake From Controller Keys"
+                    ],
+                    "default": 0
+                  },
+                  {
+                    "id": "jsR8",
+                    "type": "row",
+                    "children": [
+                      {
+                        "id": "jsStep",
+                        "type": "ruler",
+                        "label": "Bake Key Every",
+                        "default": 1,
+                        "unit": "f",
+                        "step": 1,
+                        "min": 1
+                      },
+                      {
+                        "id": "jsCircle",
+                        "type": "toggle",
+                        "label": "Circular Range",
+                        "default": true
+                      }
+                    ]
+                  },
+                  {
+                    "id": "jsR9",
+                    "type": "row",
+                    "children": [
+                      {
+                        "id": "jsConB",
+                        "type": "button",
+                        "label": "Connect",
+                        "onClick": "jsConnect",
+                        "style": "primary"
+                      },
+                      {
+                        "id": "jsDisB",
+                        "type": "button",
+                        "label": "Disconnect",
+                        "onClick": "jsDisconnect",
+                        "style": "secondary"
+                      }
+                    ]
+                  },
+                  {
+                    "id": "jsTest",
+                    "type": "section",
+                    "title": "Test",
+                    "collapsed": false,
+                    "children": [
+                      {
+                        "id": "jsR10",
+                        "type": "row",
+                        "children": [
+                          {
+                            "id": "jsTestX",
+                            "type": "slider",
+                            "label": "X",
+                            "min": -100,
+                            "max": 100,
+                            "default": 0,
+                            "step": 1,
+                            "unit": "%",
+                            "onChange": "jsPreview"
+                          },
+                          {
+                            "id": "jsTestY",
+                            "type": "slider",
+                            "label": "Y",
+                            "min": -100,
+                            "max": 100,
+                            "default": 0,
+                            "step": 1,
+                            "unit": "%",
+                            "onChange": "jsPreview"
+                          }
+                        ]
+                      },
+                      {
+                        "id": "jsResB",
+                        "type": "button",
+                        "label": "Center",
+                        "onClick": "jsReset",
+                        "style": "secondary"
+                      }
+                    ]
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      }
+    ],
+    "actions": [
+      {
+        "id": "jsOpen",
+        "title": "Joysticks 'n Sliders",
+        "placement": "editor.menu",
+        "panel": "jsMain"
+      },
+      {
+        "id": "jsBarA",
+        "title": "Joysticks 'n Sliders",
+        "placement": "layer.toolbar",
+        "icon": "sliders",
+        "panel": "jsMain"
+      }
+    ]
+  }
+}

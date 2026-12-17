@@ -1,0 +1,166 @@
+// Soft Body 2 - sim1.comp
+// ---- effect ----
+float sb_asp() { return max(layerAspect, 0.05); }
+vec2 sb_s(vec2 q_uv) { return q_uv * vec2(sb_asp(), 1.0); }                 // layer uv -> simulation units
+vec2 sb_unS(vec2 q_s) { return q_s / vec2(sb_asp(), 1.0); }
+float sb_exp() { return int(bodyShape + 0.5) == 0 ? 2.0 : mix(16.0, 3.0, roundness * 0.01); }
+vec2 sb_rest(float q_phi) {                                                    // rest outline (superellipse)
+    float q_c = cos(q_phi), q_s = sin(q_phi), q_e = 2.0 / sb_exp();
+    return vec2(sign(q_c) * pow(abs(q_c), q_e), sign(q_s) * pow(abs(q_s), q_e)) * vec2(bodyW, bodyH) * 0.005;
+}
+vec2 sb_restI(uint q_i) { return sb_rest(6.2831853 * float(q_i) / 32.0); }
+vec2 sb_rot(vec2 q_p, float q_a) { float q_c = cos(q_a), q_s = sin(q_a); return vec2(q_c * q_p.x - q_s * q_p.y, q_s * q_p.x + q_c * q_p.y); }
+vec2 sb_down(float q_a) { return vec2(-sin(q_a), cos(q_a)); }                // 0 = down, clockwise positive
+
+void aurea_compute(uint index) {
+    if (AUREA_SIM_RESET) {
+        vec2 q_c0 = sb_s(startPos);
+        float q_a0 = startRot;
+        vec2 q_v0 = sb_down(startDir) * startSpeed * 0.01;
+        float q_w0 = startSpin;
+        if (index < 32u) {
+            vec2 q_o = sb_rot(sb_restI(index), q_a0);
+            aurea_store_sbP(index, vec4(q_c0 + q_o, q_v0 + q_w0 * vec2(-q_o.y, q_o.x)));
+        } else if (index == 32u) aurea_store_sbP(index, vec4(q_c0, q_a0, 1.0));
+        else aurea_store_sbP(index, vec4(q_v0, 0.0, 1.0));
+        return;
+    }
+    if (index == 32u) {
+        vec2 q_p0 = aurea_load_sbP(0u).xy;
+        vec2 q_p1 = aurea_load_sbP(1u).xy;
+        vec2 q_p2 = aurea_load_sbP(2u).xy;
+        vec2 q_p3 = aurea_load_sbP(3u).xy;
+        vec2 q_p4 = aurea_load_sbP(4u).xy;
+        vec2 q_p5 = aurea_load_sbP(5u).xy;
+        vec2 q_p6 = aurea_load_sbP(6u).xy;
+        vec2 q_p7 = aurea_load_sbP(7u).xy;
+        vec2 q_p8 = aurea_load_sbP(8u).xy;
+        vec2 q_p9 = aurea_load_sbP(9u).xy;
+        vec2 q_p10 = aurea_load_sbP(10u).xy;
+        vec2 q_p11 = aurea_load_sbP(11u).xy;
+        vec2 q_p12 = aurea_load_sbP(12u).xy;
+        vec2 q_p13 = aurea_load_sbP(13u).xy;
+        vec2 q_p14 = aurea_load_sbP(14u).xy;
+        vec2 q_p15 = aurea_load_sbP(15u).xy;
+        vec2 q_p16 = aurea_load_sbP(16u).xy;
+        vec2 q_p17 = aurea_load_sbP(17u).xy;
+        vec2 q_p18 = aurea_load_sbP(18u).xy;
+        vec2 q_p19 = aurea_load_sbP(19u).xy;
+        vec2 q_p20 = aurea_load_sbP(20u).xy;
+        vec2 q_p21 = aurea_load_sbP(21u).xy;
+        vec2 q_p22 = aurea_load_sbP(22u).xy;
+        vec2 q_p23 = aurea_load_sbP(23u).xy;
+        vec2 q_p24 = aurea_load_sbP(24u).xy;
+        vec2 q_p25 = aurea_load_sbP(25u).xy;
+        vec2 q_p26 = aurea_load_sbP(26u).xy;
+        vec2 q_p27 = aurea_load_sbP(27u).xy;
+        vec2 q_p28 = aurea_load_sbP(28u).xy;
+        vec2 q_p29 = aurea_load_sbP(29u).xy;
+        vec2 q_p30 = aurea_load_sbP(30u).xy;
+        vec2 q_p31 = aurea_load_sbP(31u).xy;
+        vec2 q_c = (q_p0 + q_p1 + q_p2 + q_p3 + q_p4 + q_p5 + q_p6 + q_p7 + q_p8 + q_p9 + q_p10 + q_p11 + q_p12 + q_p13 + q_p14 + q_p15 + q_p16 + q_p17 + q_p18 + q_p19 + q_p20 + q_p21 + q_p22 + q_p23 + q_p24 + q_p25 + q_p26 + q_p27 + q_p28 + q_p29 + q_p30 + q_p31) / 32.0;
+        float q_num = 0.0, q_den = 0.0;
+        { vec2 q_r = sb_restI(0u), q_d = q_p0 - q_c; q_num += q_r.x * q_d.y - q_r.y * q_d.x; q_den += dot(q_r, q_d); }
+        { vec2 q_r = sb_restI(1u), q_d = q_p1 - q_c; q_num += q_r.x * q_d.y - q_r.y * q_d.x; q_den += dot(q_r, q_d); }
+        { vec2 q_r = sb_restI(2u), q_d = q_p2 - q_c; q_num += q_r.x * q_d.y - q_r.y * q_d.x; q_den += dot(q_r, q_d); }
+        { vec2 q_r = sb_restI(3u), q_d = q_p3 - q_c; q_num += q_r.x * q_d.y - q_r.y * q_d.x; q_den += dot(q_r, q_d); }
+        { vec2 q_r = sb_restI(4u), q_d = q_p4 - q_c; q_num += q_r.x * q_d.y - q_r.y * q_d.x; q_den += dot(q_r, q_d); }
+        { vec2 q_r = sb_restI(5u), q_d = q_p5 - q_c; q_num += q_r.x * q_d.y - q_r.y * q_d.x; q_den += dot(q_r, q_d); }
+        { vec2 q_r = sb_restI(6u), q_d = q_p6 - q_c; q_num += q_r.x * q_d.y - q_r.y * q_d.x; q_den += dot(q_r, q_d); }
+        { vec2 q_r = sb_restI(7u), q_d = q_p7 - q_c; q_num += q_r.x * q_d.y - q_r.y * q_d.x; q_den += dot(q_r, q_d); }
+        { vec2 q_r = sb_restI(8u), q_d = q_p8 - q_c; q_num += q_r.x * q_d.y - q_r.y * q_d.x; q_den += dot(q_r, q_d); }
+        { vec2 q_r = sb_restI(9u), q_d = q_p9 - q_c; q_num += q_r.x * q_d.y - q_r.y * q_d.x; q_den += dot(q_r, q_d); }
+        { vec2 q_r = sb_restI(10u), q_d = q_p10 - q_c; q_num += q_r.x * q_d.y - q_r.y * q_d.x; q_den += dot(q_r, q_d); }
+        { vec2 q_r = sb_restI(11u), q_d = q_p11 - q_c; q_num += q_r.x * q_d.y - q_r.y * q_d.x; q_den += dot(q_r, q_d); }
+        { vec2 q_r = sb_restI(12u), q_d = q_p12 - q_c; q_num += q_r.x * q_d.y - q_r.y * q_d.x; q_den += dot(q_r, q_d); }
+        { vec2 q_r = sb_restI(13u), q_d = q_p13 - q_c; q_num += q_r.x * q_d.y - q_r.y * q_d.x; q_den += dot(q_r, q_d); }
+        { vec2 q_r = sb_restI(14u), q_d = q_p14 - q_c; q_num += q_r.x * q_d.y - q_r.y * q_d.x; q_den += dot(q_r, q_d); }
+        { vec2 q_r = sb_restI(15u), q_d = q_p15 - q_c; q_num += q_r.x * q_d.y - q_r.y * q_d.x; q_den += dot(q_r, q_d); }
+        { vec2 q_r = sb_restI(16u), q_d = q_p16 - q_c; q_num += q_r.x * q_d.y - q_r.y * q_d.x; q_den += dot(q_r, q_d); }
+        { vec2 q_r = sb_restI(17u), q_d = q_p17 - q_c; q_num += q_r.x * q_d.y - q_r.y * q_d.x; q_den += dot(q_r, q_d); }
+        { vec2 q_r = sb_restI(18u), q_d = q_p18 - q_c; q_num += q_r.x * q_d.y - q_r.y * q_d.x; q_den += dot(q_r, q_d); }
+        { vec2 q_r = sb_restI(19u), q_d = q_p19 - q_c; q_num += q_r.x * q_d.y - q_r.y * q_d.x; q_den += dot(q_r, q_d); }
+        { vec2 q_r = sb_restI(20u), q_d = q_p20 - q_c; q_num += q_r.x * q_d.y - q_r.y * q_d.x; q_den += dot(q_r, q_d); }
+        { vec2 q_r = sb_restI(21u), q_d = q_p21 - q_c; q_num += q_r.x * q_d.y - q_r.y * q_d.x; q_den += dot(q_r, q_d); }
+        { vec2 q_r = sb_restI(22u), q_d = q_p22 - q_c; q_num += q_r.x * q_d.y - q_r.y * q_d.x; q_den += dot(q_r, q_d); }
+        { vec2 q_r = sb_restI(23u), q_d = q_p23 - q_c; q_num += q_r.x * q_d.y - q_r.y * q_d.x; q_den += dot(q_r, q_d); }
+        { vec2 q_r = sb_restI(24u), q_d = q_p24 - q_c; q_num += q_r.x * q_d.y - q_r.y * q_d.x; q_den += dot(q_r, q_d); }
+        { vec2 q_r = sb_restI(25u), q_d = q_p25 - q_c; q_num += q_r.x * q_d.y - q_r.y * q_d.x; q_den += dot(q_r, q_d); }
+        { vec2 q_r = sb_restI(26u), q_d = q_p26 - q_c; q_num += q_r.x * q_d.y - q_r.y * q_d.x; q_den += dot(q_r, q_d); }
+        { vec2 q_r = sb_restI(27u), q_d = q_p27 - q_c; q_num += q_r.x * q_d.y - q_r.y * q_d.x; q_den += dot(q_r, q_d); }
+        { vec2 q_r = sb_restI(28u), q_d = q_p28 - q_c; q_num += q_r.x * q_d.y - q_r.y * q_d.x; q_den += dot(q_r, q_d); }
+        { vec2 q_r = sb_restI(29u), q_d = q_p29 - q_c; q_num += q_r.x * q_d.y - q_r.y * q_d.x; q_den += dot(q_r, q_d); }
+        { vec2 q_r = sb_restI(30u), q_d = q_p30 - q_c; q_num += q_r.x * q_d.y - q_r.y * q_d.x; q_den += dot(q_r, q_d); }
+        { vec2 q_r = sb_restI(31u), q_d = q_p31 - q_c; q_num += q_r.x * q_d.y - q_r.y * q_d.x; q_den += dot(q_r, q_d); }
+        float q_A = 0.5 * abs((q_p0.x * q_p1.y - q_p1.x * q_p0.y) + (q_p1.x * q_p2.y - q_p2.x * q_p1.y) + (q_p2.x * q_p3.y - q_p3.x * q_p2.y) + (q_p3.x * q_p4.y - q_p4.x * q_p3.y) + (q_p4.x * q_p5.y - q_p5.x * q_p4.y) + (q_p5.x * q_p6.y - q_p6.x * q_p5.y) + (q_p6.x * q_p7.y - q_p7.x * q_p6.y) + (q_p7.x * q_p8.y - q_p8.x * q_p7.y) + (q_p8.x * q_p9.y - q_p9.x * q_p8.y) + (q_p9.x * q_p10.y - q_p10.x * q_p9.y) + (q_p10.x * q_p11.y - q_p11.x * q_p10.y) + (q_p11.x * q_p12.y - q_p12.x * q_p11.y) + (q_p12.x * q_p13.y - q_p13.x * q_p12.y) + (q_p13.x * q_p14.y - q_p14.x * q_p13.y) + (q_p14.x * q_p15.y - q_p15.x * q_p14.y) + (q_p15.x * q_p16.y - q_p16.x * q_p15.y) + (q_p16.x * q_p17.y - q_p17.x * q_p16.y) + (q_p17.x * q_p18.y - q_p18.x * q_p17.y) + (q_p18.x * q_p19.y - q_p19.x * q_p18.y) + (q_p19.x * q_p20.y - q_p20.x * q_p19.y) + (q_p20.x * q_p21.y - q_p21.x * q_p20.y) + (q_p21.x * q_p22.y - q_p22.x * q_p21.y) + (q_p22.x * q_p23.y - q_p23.x * q_p22.y) + (q_p23.x * q_p24.y - q_p24.x * q_p23.y) + (q_p24.x * q_p25.y - q_p25.x * q_p24.y) + (q_p25.x * q_p26.y - q_p26.x * q_p25.y) + (q_p26.x * q_p27.y - q_p27.x * q_p26.y) + (q_p27.x * q_p28.y - q_p28.x * q_p27.y) + (q_p28.x * q_p29.y - q_p29.x * q_p28.y) + (q_p29.x * q_p30.y - q_p30.x * q_p29.y) + (q_p30.x * q_p31.y - q_p31.x * q_p30.y) + (q_p31.x * q_p0.y - q_p0.x * q_p31.y));
+        aurea_store_sbP(index, vec4(q_c, atan(q_num, q_den), q_A));
+    } else if (index == 33u) {
+        vec2 q_vm = vec2(0.0);
+        q_vm += aurea_load_sbP(0u).zw;
+        q_vm += aurea_load_sbP(1u).zw;
+        q_vm += aurea_load_sbP(2u).zw;
+        q_vm += aurea_load_sbP(3u).zw;
+        q_vm += aurea_load_sbP(4u).zw;
+        q_vm += aurea_load_sbP(5u).zw;
+        q_vm += aurea_load_sbP(6u).zw;
+        q_vm += aurea_load_sbP(7u).zw;
+        q_vm += aurea_load_sbP(8u).zw;
+        q_vm += aurea_load_sbP(9u).zw;
+        q_vm += aurea_load_sbP(10u).zw;
+        q_vm += aurea_load_sbP(11u).zw;
+        q_vm += aurea_load_sbP(12u).zw;
+        q_vm += aurea_load_sbP(13u).zw;
+        q_vm += aurea_load_sbP(14u).zw;
+        q_vm += aurea_load_sbP(15u).zw;
+        q_vm += aurea_load_sbP(16u).zw;
+        q_vm += aurea_load_sbP(17u).zw;
+        q_vm += aurea_load_sbP(18u).zw;
+        q_vm += aurea_load_sbP(19u).zw;
+        q_vm += aurea_load_sbP(20u).zw;
+        q_vm += aurea_load_sbP(21u).zw;
+        q_vm += aurea_load_sbP(22u).zw;
+        q_vm += aurea_load_sbP(23u).zw;
+        q_vm += aurea_load_sbP(24u).zw;
+        q_vm += aurea_load_sbP(25u).zw;
+        q_vm += aurea_load_sbP(26u).zw;
+        q_vm += aurea_load_sbP(27u).zw;
+        q_vm += aurea_load_sbP(28u).zw;
+        q_vm += aurea_load_sbP(29u).zw;
+        q_vm += aurea_load_sbP(30u).zw;
+        q_vm += aurea_load_sbP(31u).zw;
+        float q_A0 = 0.0;
+        { vec2 q_a = sb_restI(0u), q_b = sb_restI(1u); q_A0 += q_a.x * q_b.y - q_b.x * q_a.y; }
+        { vec2 q_a = sb_restI(1u), q_b = sb_restI(2u); q_A0 += q_a.x * q_b.y - q_b.x * q_a.y; }
+        { vec2 q_a = sb_restI(2u), q_b = sb_restI(3u); q_A0 += q_a.x * q_b.y - q_b.x * q_a.y; }
+        { vec2 q_a = sb_restI(3u), q_b = sb_restI(4u); q_A0 += q_a.x * q_b.y - q_b.x * q_a.y; }
+        { vec2 q_a = sb_restI(4u), q_b = sb_restI(5u); q_A0 += q_a.x * q_b.y - q_b.x * q_a.y; }
+        { vec2 q_a = sb_restI(5u), q_b = sb_restI(6u); q_A0 += q_a.x * q_b.y - q_b.x * q_a.y; }
+        { vec2 q_a = sb_restI(6u), q_b = sb_restI(7u); q_A0 += q_a.x * q_b.y - q_b.x * q_a.y; }
+        { vec2 q_a = sb_restI(7u), q_b = sb_restI(8u); q_A0 += q_a.x * q_b.y - q_b.x * q_a.y; }
+        { vec2 q_a = sb_restI(8u), q_b = sb_restI(9u); q_A0 += q_a.x * q_b.y - q_b.x * q_a.y; }
+        { vec2 q_a = sb_restI(9u), q_b = sb_restI(10u); q_A0 += q_a.x * q_b.y - q_b.x * q_a.y; }
+        { vec2 q_a = sb_restI(10u), q_b = sb_restI(11u); q_A0 += q_a.x * q_b.y - q_b.x * q_a.y; }
+        { vec2 q_a = sb_restI(11u), q_b = sb_restI(12u); q_A0 += q_a.x * q_b.y - q_b.x * q_a.y; }
+        { vec2 q_a = sb_restI(12u), q_b = sb_restI(13u); q_A0 += q_a.x * q_b.y - q_b.x * q_a.y; }
+        { vec2 q_a = sb_restI(13u), q_b = sb_restI(14u); q_A0 += q_a.x * q_b.y - q_b.x * q_a.y; }
+        { vec2 q_a = sb_restI(14u), q_b = sb_restI(15u); q_A0 += q_a.x * q_b.y - q_b.x * q_a.y; }
+        { vec2 q_a = sb_restI(15u), q_b = sb_restI(16u); q_A0 += q_a.x * q_b.y - q_b.x * q_a.y; }
+        { vec2 q_a = sb_restI(16u), q_b = sb_restI(17u); q_A0 += q_a.x * q_b.y - q_b.x * q_a.y; }
+        { vec2 q_a = sb_restI(17u), q_b = sb_restI(18u); q_A0 += q_a.x * q_b.y - q_b.x * q_a.y; }
+        { vec2 q_a = sb_restI(18u), q_b = sb_restI(19u); q_A0 += q_a.x * q_b.y - q_b.x * q_a.y; }
+        { vec2 q_a = sb_restI(19u), q_b = sb_restI(20u); q_A0 += q_a.x * q_b.y - q_b.x * q_a.y; }
+        { vec2 q_a = sb_restI(20u), q_b = sb_restI(21u); q_A0 += q_a.x * q_b.y - q_b.x * q_a.y; }
+        { vec2 q_a = sb_restI(21u), q_b = sb_restI(22u); q_A0 += q_a.x * q_b.y - q_b.x * q_a.y; }
+        { vec2 q_a = sb_restI(22u), q_b = sb_restI(23u); q_A0 += q_a.x * q_b.y - q_b.x * q_a.y; }
+        { vec2 q_a = sb_restI(23u), q_b = sb_restI(24u); q_A0 += q_a.x * q_b.y - q_b.x * q_a.y; }
+        { vec2 q_a = sb_restI(24u), q_b = sb_restI(25u); q_A0 += q_a.x * q_b.y - q_b.x * q_a.y; }
+        { vec2 q_a = sb_restI(25u), q_b = sb_restI(26u); q_A0 += q_a.x * q_b.y - q_b.x * q_a.y; }
+        { vec2 q_a = sb_restI(26u), q_b = sb_restI(27u); q_A0 += q_a.x * q_b.y - q_b.x * q_a.y; }
+        { vec2 q_a = sb_restI(27u), q_b = sb_restI(28u); q_A0 += q_a.x * q_b.y - q_b.x * q_a.y; }
+        { vec2 q_a = sb_restI(28u), q_b = sb_restI(29u); q_A0 += q_a.x * q_b.y - q_b.x * q_a.y; }
+        { vec2 q_a = sb_restI(29u), q_b = sb_restI(30u); q_A0 += q_a.x * q_b.y - q_b.x * q_a.y; }
+        { vec2 q_a = sb_restI(30u), q_b = sb_restI(31u); q_A0 += q_a.x * q_b.y - q_b.x * q_a.y; }
+        { vec2 q_a = sb_restI(31u), q_b = sb_restI(0u); q_A0 += q_a.x * q_b.y - q_b.x * q_a.y; }
+        aurea_store_sbP(index, vec4(q_vm / 32.0, 0.0, 0.5 * abs(q_A0)));
+    } else aurea_store_sbP(index, aurea_load_sbP(index));
+}

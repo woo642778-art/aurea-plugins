@@ -1,0 +1,699 @@
+{
+  "aureaPlugin": 3.1,
+  "id": "community.anfx.react",
+  "version": "1.0.0",
+  "author": "aurea-plugins (independent implementation)",
+  "name": {
+    "en": "React",
+    "pt-BR": "React"
+  },
+  "description": {
+    "en": "Repeaters and effectors with real layers: linear, grid, radial, spiral, 3D sphere and mask-path repeaters of any layer (its animation is copied), resized or relaid out at any time; stackable radial / linear falloff (field nulls), random, step and wave effectors that move, rotate, scale, fade, recolour and delay each copy; bake animated fields into keys; morph between two layouts with stagger. Independent counterpart of the After Effects tool \"React\" for AUREA, written from scratch (own shaders, scripts and interface; no code, presets, icons or assets of the original). Not affiliated with or endorsed by its author.",
+    "pt-BR": "Repeaters and effectors with real layers: linear, grid, radial, spiral, 3D sphere and mask-path repeaters of any layer (its animation is copied), resized or relaid out at any time; stackable radial / linear falloff (field nulls), random, step and wave effectors that move, rotate, scale, fade, recolour and delay each copy; bake animated fields into keys; morph between two layouts with stagger. Equivalente independente da ferramenta \"React\" do After Effects para o AUREA, escrito do zero (shaders, scripts e interface proprios). Sem vinculo com o autor original."
+  },
+  "kind": "panel",
+  "script": "main.js",
+  "ui": {
+    "panels": [
+      {
+        "id": "rcMain",
+        "title": "React",
+        "icon": "grid",
+        "placement": [
+          "editor.panel"
+        ],
+        "onOpen": "rcRefresh",
+        "controls": [
+          {
+            "id": "rcTabs",
+            "type": "tabs",
+            "children": [
+              {
+                "id": "rcTabRep",
+                "type": "section",
+                "title": "Repeater",
+                "collapsed": false,
+                "children": [
+                  {
+                    "id": "rcType",
+                    "type": "choice",
+                    "label": "Type",
+                    "options": [
+                      "Linear",
+                      "Grid",
+                      "Radial",
+                      "Spiral",
+                      "Sphere (3D)",
+                      "Path (mask of 2nd layer)"
+                    ],
+                    "default": 2
+                  },
+                  {
+                    "id": "rcR1",
+                    "type": "row",
+                    "children": [
+                      {
+                        "id": "rcCount",
+                        "type": "ruler",
+                        "label": "Count",
+                        "default": 8,
+                        "unit": "",
+                        "step": 1,
+                        "min": 1,
+                        "max": 500
+                      },
+                      {
+                        "id": "rcCenter",
+                        "type": "toggle",
+                        "label": "Centered",
+                        "default": true
+                      }
+                    ]
+                  },
+                  {
+                    "id": "rcLinSec",
+                    "type": "section",
+                    "title": "Linear",
+                    "collapsed": true,
+                    "children": [
+                      {
+                        "id": "rcR2",
+                        "type": "row",
+                        "children": [
+                          {
+                            "id": "rcStepX",
+                            "type": "ruler",
+                            "label": "Step X",
+                            "default": 120,
+                            "unit": "px",
+                            "step": 1
+                          },
+                          {
+                            "id": "rcStepY",
+                            "type": "ruler",
+                            "label": "Step Y",
+                            "default": 0,
+                            "unit": "px",
+                            "step": 1
+                          }
+                        ]
+                      },
+                      {
+                        "id": "rcR3",
+                        "type": "row",
+                        "children": [
+                          {
+                            "id": "rcStepRot",
+                            "type": "ruler",
+                            "label": "Step Rotation",
+                            "default": 0,
+                            "unit": "deg",
+                            "step": 1
+                          },
+                          {
+                            "id": "rcStepScale",
+                            "type": "ruler",
+                            "label": "Step Scale",
+                            "default": 0,
+                            "unit": "%",
+                            "step": 1
+                          }
+                        ]
+                      }
+                    ]
+                  },
+                  {
+                    "id": "rcGridSec",
+                    "type": "section",
+                    "title": "Grid",
+                    "collapsed": true,
+                    "children": [
+                      {
+                        "id": "rcCols",
+                        "type": "ruler",
+                        "label": "Columns",
+                        "default": 4,
+                        "unit": "",
+                        "step": 1,
+                        "min": 1
+                      },
+                      {
+                        "id": "rcR4",
+                        "type": "row",
+                        "children": [
+                          {
+                            "id": "rcGapX",
+                            "type": "ruler",
+                            "label": "Gap X",
+                            "default": 150,
+                            "unit": "px",
+                            "step": 1
+                          },
+                          {
+                            "id": "rcGapY",
+                            "type": "ruler",
+                            "label": "Gap Y",
+                            "default": 150,
+                            "unit": "px",
+                            "step": 1
+                          }
+                        ]
+                      }
+                    ]
+                  },
+                  {
+                    "id": "rcRadSec",
+                    "type": "section",
+                    "title": "Radial / Spiral / Sphere",
+                    "collapsed": false,
+                    "children": [
+                      {
+                        "id": "rcR5",
+                        "type": "row",
+                        "children": [
+                          {
+                            "id": "rcRadius",
+                            "type": "ruler",
+                            "label": "Radius",
+                            "default": 300,
+                            "unit": "px",
+                            "step": 1
+                          },
+                          {
+                            "id": "rcGrowth",
+                            "type": "ruler",
+                            "label": "Spiral Growth",
+                            "default": 20,
+                            "unit": "px",
+                            "step": 1
+                          }
+                        ]
+                      },
+                      {
+                        "id": "rcR6",
+                        "type": "row",
+                        "children": [
+                          {
+                            "id": "rcStart",
+                            "type": "ruler",
+                            "label": "Start Angle",
+                            "default": 0,
+                            "unit": "deg",
+                            "step": 1
+                          },
+                          {
+                            "id": "rcArc",
+                            "type": "ruler",
+                            "label": "Arc",
+                            "default": 360,
+                            "unit": "deg",
+                            "step": 1
+                          }
+                        ]
+                      },
+                      {
+                        "id": "rcOrient",
+                        "type": "toggle",
+                        "label": "Orient To Layout",
+                        "default": true
+                      }
+                    ]
+                  },
+                  {
+                    "id": "rcR7",
+                    "type": "row",
+                    "children": [
+                      {
+                        "id": "rcCreateB",
+                        "type": "button",
+                        "label": "Create",
+                        "onClick": "rcCreate",
+                        "style": "primary"
+                      },
+                      {
+                        "id": "rcUpdB",
+                        "type": "button",
+                        "label": "Update",
+                        "onClick": "rcUpdate",
+                        "style": "secondary"
+                      }
+                    ]
+                  },
+                  {
+                    "id": "rcKeepType",
+                    "type": "toggle",
+                    "label": "Update Keeps The Type",
+                    "default": false
+                  },
+                  {
+                    "id": "rcGroupList",
+                    "type": "list",
+                    "label": "Repeaters",
+                    "items": [],
+                    "onSelect": "rcPickGroup"
+                  },
+                  {
+                    "id": "rcDelB",
+                    "type": "button",
+                    "label": "Delete Repeater",
+                    "onClick": "rcDelete",
+                    "style": "danger"
+                  }
+                ]
+              },
+              {
+                "id": "rcTabEff",
+                "type": "section",
+                "title": "Effectors",
+                "collapsed": false,
+                "children": [
+                  {
+                    "id": "rcEffs",
+                    "type": "list",
+                    "label": "Effectors",
+                    "items": [],
+                    "onSelect": "rcPickEff"
+                  },
+                  {
+                    "id": "rcR8",
+                    "type": "row",
+                    "children": [
+                      {
+                        "id": "rcAddB",
+                        "type": "button",
+                        "label": "Add",
+                        "onClick": "rcAddEff",
+                        "style": "primary"
+                      },
+                      {
+                        "id": "rcEdB",
+                        "type": "button",
+                        "label": "Set",
+                        "onClick": "rcEditEff",
+                        "style": "secondary"
+                      },
+                      {
+                        "id": "rcTgB",
+                        "type": "button",
+                        "label": "On / Off",
+                        "onClick": "rcToggleEff",
+                        "style": "secondary"
+                      },
+                      {
+                        "id": "rcDlB",
+                        "type": "button",
+                        "label": "Delete",
+                        "onClick": "rcDelEff",
+                        "style": "danger"
+                      }
+                    ]
+                  },
+                  {
+                    "id": "rcEType",
+                    "type": "choice",
+                    "label": "Effector",
+                    "options": [
+                      "Radial Falloff (field null)",
+                      "Linear Falloff (field null)",
+                      "Random",
+                      "Step",
+                      "Wave"
+                    ],
+                    "default": 0
+                  },
+                  {
+                    "id": "rcR9",
+                    "type": "row",
+                    "children": [
+                      {
+                        "id": "rcEStr",
+                        "type": "ruler",
+                        "label": "Strength",
+                        "default": 100,
+                        "unit": "%",
+                        "step": 1
+                      },
+                      {
+                        "id": "rcEInv",
+                        "type": "toggle",
+                        "label": "Invert",
+                        "default": false
+                      }
+                    ]
+                  },
+                  {
+                    "id": "rcFallSec",
+                    "type": "section",
+                    "title": "Falloff",
+                    "collapsed": true,
+                    "children": [
+                      {
+                        "id": "rcR10",
+                        "type": "row",
+                        "children": [
+                          {
+                            "id": "rcERad",
+                            "type": "ruler",
+                            "label": "Radius",
+                            "default": 400,
+                            "unit": "px",
+                            "step": 1,
+                            "min": 1
+                          },
+                          {
+                            "id": "rcESoft",
+                            "type": "ruler",
+                            "label": "Softness",
+                            "default": 60,
+                            "unit": "%",
+                            "step": 1,
+                            "min": 1,
+                            "max": 100
+                          }
+                        ]
+                      }
+                    ]
+                  },
+                  {
+                    "id": "rcRndSec",
+                    "type": "section",
+                    "title": "Random / Step / Wave",
+                    "collapsed": true,
+                    "children": [
+                      {
+                        "id": "rcR11",
+                        "type": "row",
+                        "children": [
+                          {
+                            "id": "rcESeed",
+                            "type": "ruler",
+                            "label": "Seed",
+                            "default": 1,
+                            "unit": "",
+                            "step": 1
+                          },
+                          {
+                            "id": "rcEBip",
+                            "type": "toggle",
+                            "label": "Both Directions",
+                            "default": true
+                          }
+                        ]
+                      },
+                      {
+                        "id": "rcR12",
+                        "type": "row",
+                        "children": [
+                          {
+                            "id": "rcEPow",
+                            "type": "ruler",
+                            "label": "Step Curve",
+                            "default": 1,
+                            "unit": "",
+                            "step": 0.1,
+                            "min": 0.05
+                          },
+                          {
+                            "id": "rcERev",
+                            "type": "toggle",
+                            "label": "Reverse Step",
+                            "default": false
+                          }
+                        ]
+                      },
+                      {
+                        "id": "rcR13",
+                        "type": "row",
+                        "children": [
+                          {
+                            "id": "rcECyc",
+                            "type": "ruler",
+                            "label": "Wave Cycles",
+                            "default": 1,
+                            "unit": "",
+                            "step": 0.1
+                          },
+                          {
+                            "id": "rcESpd",
+                            "type": "ruler",
+                            "label": "Wave Speed (Hz)",
+                            "default": 0.5,
+                            "unit": "",
+                            "step": 0.1
+                          }
+                        ]
+                      }
+                    ]
+                  },
+                  {
+                    "id": "rcModSec",
+                    "type": "section",
+                    "title": "Modifiers (at full weight)",
+                    "collapsed": false,
+                    "children": [
+                      {
+                        "id": "rcR14",
+                        "type": "row",
+                        "children": [
+                          {
+                            "id": "rcMX",
+                            "type": "ruler",
+                            "label": "Move X",
+                            "default": 0,
+                            "unit": "px",
+                            "step": 1
+                          },
+                          {
+                            "id": "rcMY",
+                            "type": "ruler",
+                            "label": "Move Y",
+                            "default": -150,
+                            "unit": "px",
+                            "step": 1
+                          },
+                          {
+                            "id": "rcMZ",
+                            "type": "ruler",
+                            "label": "Move Z",
+                            "default": 0,
+                            "unit": "px",
+                            "step": 1
+                          }
+                        ]
+                      },
+                      {
+                        "id": "rcR15",
+                        "type": "row",
+                        "children": [
+                          {
+                            "id": "rcMR",
+                            "type": "ruler",
+                            "label": "Rotate",
+                            "default": 0,
+                            "unit": "deg",
+                            "step": 1
+                          },
+                          {
+                            "id": "rcMS",
+                            "type": "ruler",
+                            "label": "Scale",
+                            "default": 50,
+                            "unit": "%",
+                            "step": 1
+                          },
+                          {
+                            "id": "rcMO",
+                            "type": "ruler",
+                            "label": "Opacity",
+                            "default": 0,
+                            "unit": "",
+                            "step": 1
+                          }
+                        ]
+                      },
+                      {
+                        "id": "rcR16",
+                        "type": "row",
+                        "children": [
+                          {
+                            "id": "rcMD",
+                            "type": "ruler",
+                            "label": "Delay",
+                            "default": 0,
+                            "unit": "f",
+                            "step": 1
+                          },
+                          {
+                            "id": "rcMC",
+                            "type": "color",
+                            "label": "Color",
+                            "default": "#FF5A3C"
+                          },
+                          {
+                            "id": "rcMCA",
+                            "type": "ruler",
+                            "label": "Color Amount",
+                            "default": 0,
+                            "unit": "%",
+                            "step": 1,
+                            "min": 0,
+                            "max": 100
+                          }
+                        ]
+                      }
+                    ]
+                  }
+                ]
+              },
+              {
+                "id": "rcTabAnim",
+                "type": "section",
+                "title": "Animate",
+                "collapsed": false,
+                "children": [
+                  {
+                    "id": "rcBakeHelp",
+                    "type": "label",
+                    "text": "Animate the React Field nulls (or use a Wave effector), then bake the effect into keys."
+                  },
+                  {
+                    "id": "rcR17",
+                    "type": "row",
+                    "children": [
+                      {
+                        "id": "rcBakeStep",
+                        "type": "ruler",
+                        "label": "Key Every",
+                        "default": 1,
+                        "unit": "f",
+                        "step": 1,
+                        "min": 1
+                      },
+                      {
+                        "id": "rcBakeLen",
+                        "type": "ruler",
+                        "label": "Length (no field keys)",
+                        "default": 60,
+                        "unit": "f",
+                        "step": 1,
+                        "min": 1
+                      }
+                    ]
+                  },
+                  {
+                    "id": "rcBakeB",
+                    "type": "button",
+                    "label": "Bake Effectors",
+                    "onClick": "rcBake",
+                    "style": "primary"
+                  },
+                  {
+                    "id": "rcMorphSec",
+                    "type": "section",
+                    "title": "Morph Between Layouts",
+                    "collapsed": false,
+                    "children": [
+                      {
+                        "id": "rcR18",
+                        "type": "row",
+                        "children": [
+                          {
+                            "id": "rcCapAB",
+                            "type": "button",
+                            "label": "Capture A",
+                            "onClick": "rcCapA",
+                            "style": "secondary"
+                          },
+                          {
+                            "id": "rcCapBB",
+                            "type": "button",
+                            "label": "Capture B",
+                            "onClick": "rcCapB",
+                            "style": "secondary"
+                          }
+                        ]
+                      },
+                      {
+                        "id": "rcR19",
+                        "type": "row",
+                        "children": [
+                          {
+                            "id": "rcMorphDur",
+                            "type": "ruler",
+                            "label": "Duration",
+                            "default": 24,
+                            "unit": "f",
+                            "step": 1,
+                            "min": 1
+                          },
+                          {
+                            "id": "rcMorphStag",
+                            "type": "ruler",
+                            "label": "Stagger",
+                            "default": 2,
+                            "unit": "f",
+                            "step": 1
+                          }
+                        ]
+                      },
+                      {
+                        "id": "rcR20",
+                        "type": "row",
+                        "children": [
+                          {
+                            "id": "rcMorphEase",
+                            "type": "ruler",
+                            "label": "Ease",
+                            "default": 70,
+                            "unit": "%",
+                            "step": 1,
+                            "min": 0.1,
+                            "max": 100
+                          },
+                          {
+                            "id": "rcMorphOrder",
+                            "type": "choice",
+                            "label": "Order",
+                            "options": [
+                              "First To Last",
+                              "Last To First",
+                              "From Center",
+                              "Random"
+                            ],
+                            "default": 0
+                          }
+                        ]
+                      },
+                      {
+                        "id": "rcMorphB",
+                        "type": "button",
+                        "label": "Key Morph",
+                        "onClick": "rcMorph",
+                        "style": "primary"
+                      }
+                    ]
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      }
+    ],
+    "actions": [
+      {
+        "id": "rcOpen",
+        "title": "React",
+        "placement": "editor.menu",
+        "panel": "rcMain"
+      },
+      {
+        "id": "rcBarA",
+        "title": "React",
+        "placement": "layer.toolbar",
+        "icon": "grid",
+        "panel": "rcMain"
+      }
+    ]
+  }
+}

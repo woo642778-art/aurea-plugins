@@ -1,0 +1,332 @@
+{
+  "aureaPlugin": 3.1,
+  "id": "community.anfx.vybe",
+  "version": "1.0.0",
+  "author": "aurea-plugins (independent implementation)",
+  "name": {
+    "en": "Vybe",
+    "pt-BR": "Vybe"
+  },
+  "description": {
+    "en": "Procedural waveform animator: sine, triangle, square, saw, ramp, bounce, pulse, smooth noise, random steps, elastic and heartbeat on position, orbit, scale, rotation, opacity, anchor or any effect property, with amplitude, frequency, phase, per-layer offset, randomness, grow in, fade out and decay, as live expressions or baked keys, plus presets. Independent counterpart of the After Effects tool \"Vybe\" for AUREA, written from scratch (own shaders, scripts and interface; no code, presets, icons or assets of the original). Not affiliated with or endorsed by its author.",
+    "pt-BR": "Procedural waveform animator: sine, triangle, square, saw, ramp, bounce, pulse, smooth noise, random steps, elastic and heartbeat on position, orbit, scale, rotation, opacity, anchor or any effect property, with amplitude, frequency, phase, per-layer offset, randomness, grow in, fade out and decay, as live expressions or baked keys, plus presets. Equivalente independente da ferramenta \"Vybe\" do After Effects para o AUREA, escrito do zero (shaders, scripts e interface proprios). Sem vinculo com o autor original."
+  },
+  "kind": "panel",
+  "script": "main.js",
+  "ui": {
+    "panels": [
+      {
+        "id": "vyMain",
+        "title": "Vybe",
+        "icon": "waveform",
+        "placement": [
+          "editor.panel"
+        ],
+        "onOpen": "vyInit",
+        "controls": [
+          {
+            "id": "vyTabs",
+            "type": "tabs",
+            "children": [
+              {
+                "id": "vyTabW",
+                "type": "section",
+                "title": "Wave",
+                "collapsed": false,
+                "children": [
+                  {
+                    "id": "vyWave",
+                    "type": "choice",
+                    "label": "Waveform",
+                    "options": [
+                      "Sine",
+                      "Triangle",
+                      "Square",
+                      "Sawtooth",
+                      "Ramp",
+                      "Bounce",
+                      "Pulse",
+                      "Smooth Noise",
+                      "Random Steps",
+                      "Elastic",
+                      "Heartbeat"
+                    ],
+                    "default": 0
+                  },
+                  {
+                    "id": "vyTarget",
+                    "type": "choice",
+                    "label": "Property",
+                    "options": [
+                      "Position X",
+                      "Position Y",
+                      "Position Orbit (X + Y)",
+                      "Scale",
+                      "Scale X",
+                      "Scale Y",
+                      "Rotation",
+                      "Opacity",
+                      "Anchor X",
+                      "Anchor Y",
+                      "Effect Property (by name)"
+                    ],
+                    "default": 1
+                  },
+                  {
+                    "id": "vyFxName",
+                    "type": "text",
+                    "label": "Effect Property Name",
+                    "default": "",
+                    "placeholder": "for Effect Property"
+                  },
+                  {
+                    "id": "vyR1",
+                    "type": "row",
+                    "children": [
+                      {
+                        "id": "vyAmp",
+                        "type": "ruler",
+                        "label": "Amplitude",
+                        "default": 30,
+                        "unit": "",
+                        "step": 1
+                      },
+                      {
+                        "id": "vyFreq",
+                        "type": "ruler",
+                        "label": "Frequency",
+                        "default": 1,
+                        "unit": "Hz",
+                        "step": 0.1
+                      }
+                    ]
+                  },
+                  {
+                    "id": "vyR2",
+                    "type": "row",
+                    "children": [
+                      {
+                        "id": "vyPhase",
+                        "type": "ruler",
+                        "label": "Phase",
+                        "default": 0,
+                        "unit": "deg",
+                        "step": 1
+                      },
+                      {
+                        "id": "vyOffset",
+                        "type": "ruler",
+                        "label": "Layer Offset",
+                        "default": 45,
+                        "unit": "deg",
+                        "step": 1
+                      }
+                    ]
+                  },
+                  {
+                    "id": "vyR3",
+                    "type": "row",
+                    "children": [
+                      {
+                        "id": "vyRand",
+                        "type": "ruler",
+                        "label": "Randomness",
+                        "default": 0,
+                        "unit": "%",
+                        "step": 1,
+                        "min": 0,
+                        "max": 100
+                      },
+                      {
+                        "id": "vySeed",
+                        "type": "ruler",
+                        "label": "Seed",
+                        "default": 1,
+                        "unit": "",
+                        "step": 1
+                      }
+                    ]
+                  },
+                  {
+                    "id": "vyR4",
+                    "type": "row",
+                    "children": [
+                      {
+                        "id": "vySoft",
+                        "type": "ruler",
+                        "label": "Edge Softness",
+                        "default": 30,
+                        "unit": "%",
+                        "step": 1,
+                        "min": 0,
+                        "max": 100
+                      },
+                      {
+                        "id": "vyDuty",
+                        "type": "ruler",
+                        "label": "Pulse Width",
+                        "default": 30,
+                        "unit": "%",
+                        "step": 1,
+                        "min": 1,
+                        "max": 99
+                      }
+                    ]
+                  },
+                  {
+                    "id": "vyBias",
+                    "type": "ruler",
+                    "label": "Bias (shift the wave)",
+                    "default": 0,
+                    "unit": "",
+                    "step": 0.1
+                  },
+                  {
+                    "id": "vyR5",
+                    "type": "row",
+                    "children": [
+                      {
+                        "id": "vyApB",
+                        "type": "button",
+                        "label": "Apply",
+                        "onClick": "vyApply",
+                        "style": "primary"
+                      },
+                      {
+                        "id": "vyRmB",
+                        "type": "button",
+                        "label": "Remove Live Waves",
+                        "onClick": "vyRemove",
+                        "style": "secondary"
+                      }
+                    ]
+                  }
+                ]
+              },
+              {
+                "id": "vyTabL",
+                "type": "section",
+                "title": "Life",
+                "collapsed": false,
+                "children": [
+                  {
+                    "id": "vyR6",
+                    "type": "row",
+                    "children": [
+                      {
+                        "id": "vyStart",
+                        "type": "choice",
+                        "label": "Start",
+                        "options": [
+                          "Playhead",
+                          "Layer In"
+                        ],
+                        "default": 0
+                      },
+                      {
+                        "id": "vyLen",
+                        "type": "ruler",
+                        "label": "Duration (0 = to layer out)",
+                        "default": 0,
+                        "unit": "s",
+                        "step": 0.1,
+                        "min": 0
+                      }
+                    ]
+                  },
+                  {
+                    "id": "vyR7",
+                    "type": "row",
+                    "children": [
+                      {
+                        "id": "vyFadeIn",
+                        "type": "ruler",
+                        "label": "Grow In",
+                        "default": 0,
+                        "unit": "s",
+                        "step": 0.1,
+                        "min": 0
+                      },
+                      {
+                        "id": "vyFadeOut",
+                        "type": "ruler",
+                        "label": "Fade Out",
+                        "default": 0,
+                        "unit": "s",
+                        "step": 0.1,
+                        "min": 0
+                      }
+                    ]
+                  },
+                  {
+                    "id": "vyDecay",
+                    "type": "ruler",
+                    "label": "Decay (per s)",
+                    "default": 0,
+                    "unit": "",
+                    "step": 0.1
+                  },
+                  {
+                    "id": "vyHow",
+                    "type": "choice",
+                    "label": "Method",
+                    "options": [
+                      "Live Expression (falls back to keys)",
+                      "Bake Keys"
+                    ],
+                    "default": 0
+                  },
+                  {
+                    "id": "vyStep",
+                    "type": "ruler",
+                    "label": "Bake Key Every",
+                    "default": 1,
+                    "unit": "f",
+                    "step": 1,
+                    "min": 1
+                  }
+                ]
+              },
+              {
+                "id": "vyTabP",
+                "type": "section",
+                "title": "Presets",
+                "collapsed": false,
+                "children": [
+                  {
+                    "id": "vyAuto",
+                    "type": "toggle",
+                    "label": "Apply On Tap",
+                    "default": true
+                  },
+                  {
+                    "id": "vyPresets",
+                    "type": "list",
+                    "label": "Presets",
+                    "items": [],
+                    "onSelect": "vyPick"
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      }
+    ],
+    "actions": [
+      {
+        "id": "vyOpen",
+        "title": "Vybe",
+        "placement": "editor.menu",
+        "panel": "vyMain"
+      },
+      {
+        "id": "vyBarA",
+        "title": "Vybe",
+        "placement": "layer.toolbar",
+        "icon": "waveform",
+        "panel": "vyMain"
+      }
+    ]
+  }
+}

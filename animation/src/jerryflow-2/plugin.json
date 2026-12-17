@@ -1,0 +1,247 @@
+{
+  "aureaPlugin": 3.1,
+  "id": "community.anfx.jerryflow-2",
+  "version": "1.0.0",
+  "author": "aurea-plugins (independent implementation)",
+  "name": {
+    "en": "JerryFlow V2",
+    "pt-BR": "JerryFlow V2"
+  },
+  "description": {
+    "en": "Seamless transitions in one tap: zoom in / out, spin, roll, whips in four directions, stretch, shake, flash, pop, glitch jump and zoom spin, keyed on the JerryFlow 2 Transform effect of both clips with velocity matched through the cut, mirror edges and motion blur; duration, intensity, blur, ease, spectral split, cut at the playhead, favorites. Independent counterpart of the After Effects tool \"JerryFlow V2\" for AUREA, written from scratch (own shaders, scripts and interface; no code, presets, icons or assets of the original). Not affiliated with or endorsed by its author.",
+    "pt-BR": "Seamless transitions in one tap: zoom in / out, spin, roll, whips in four directions, stretch, shake, flash, pop, glitch jump and zoom spin, keyed on the JerryFlow 2 Transform effect of both clips with velocity matched through the cut, mirror edges and motion blur; duration, intensity, blur, ease, spectral split, cut at the playhead, favorites. Equivalente independente da ferramenta \"JerryFlow V2\" do After Effects para o AUREA, escrito do zero (shaders, scripts e interface proprios). Sem vinculo com o autor original."
+  },
+  "kind": "panel",
+  "script": "main.js",
+  "ui": {
+    "panels": [
+      {
+        "id": "jfMain",
+        "title": "JerryFlow 2",
+        "icon": "film",
+        "placement": [
+          "editor.panel"
+        ],
+        "onOpen": "jfInit",
+        "controls": [
+          {
+            "id": "jfTabs",
+            "type": "tabs",
+            "children": [
+              {
+                "id": "jfTabT",
+                "type": "section",
+                "title": "Transitions",
+                "collapsed": false,
+                "children": [
+                  {
+                    "id": "jfCur",
+                    "type": "label",
+                    "text": "Transition: Zoom In"
+                  },
+                  {
+                    "id": "jfAuto",
+                    "type": "toggle",
+                    "label": "Apply On Tap",
+                    "default": true
+                  },
+                  {
+                    "id": "jfList",
+                    "type": "list",
+                    "label": "Transitions",
+                    "items": [],
+                    "onSelect": "jfPick"
+                  },
+                  {
+                    "id": "jfR0",
+                    "type": "row",
+                    "children": [
+                      {
+                        "id": "jfApB",
+                        "type": "button",
+                        "label": "Apply",
+                        "onClick": "jfApply",
+                        "style": "primary"
+                      },
+                      {
+                        "id": "jfFavB",
+                        "type": "button",
+                        "label": "Add Favorite",
+                        "onClick": "jfAddFav",
+                        "style": "secondary"
+                      },
+                      {
+                        "id": "jfRmB",
+                        "type": "button",
+                        "label": "Remove",
+                        "onClick": "jfRemove",
+                        "style": "danger"
+                      }
+                    ]
+                  }
+                ]
+              },
+              {
+                "id": "jfTabF",
+                "type": "section",
+                "title": "Favorites",
+                "collapsed": false,
+                "children": [
+                  {
+                    "id": "jfFavs",
+                    "type": "list",
+                    "label": "Favorites",
+                    "items": [],
+                    "onSelect": "jfPick"
+                  },
+                  {
+                    "id": "jfClrF",
+                    "type": "button",
+                    "label": "Clear Favorites",
+                    "onClick": "jfClearFav",
+                    "style": "secondary"
+                  }
+                ]
+              },
+              {
+                "id": "jfTabS",
+                "type": "section",
+                "title": "Settings",
+                "collapsed": false,
+                "children": [
+                  {
+                    "id": "jfR1",
+                    "type": "row",
+                    "children": [
+                      {
+                        "id": "jfDur",
+                        "type": "ruler",
+                        "label": "Duration",
+                        "default": 16,
+                        "unit": "f",
+                        "step": 1,
+                        "min": 2
+                      },
+                      {
+                        "id": "jfInt",
+                        "type": "ruler",
+                        "label": "Intensity",
+                        "default": 100,
+                        "unit": "%",
+                        "step": 1,
+                        "min": 5,
+                        "max": 300
+                      }
+                    ]
+                  },
+                  {
+                    "id": "jfR2",
+                    "type": "row",
+                    "children": [
+                      {
+                        "id": "jfBlur",
+                        "type": "ruler",
+                        "label": "Motion Blur",
+                        "default": 100,
+                        "unit": "%",
+                        "step": 1,
+                        "min": 0,
+                        "max": 300
+                      },
+                      {
+                        "id": "jfEase",
+                        "type": "ruler",
+                        "label": "Ease",
+                        "default": 75,
+                        "unit": "%",
+                        "step": 1,
+                        "min": 10,
+                        "max": 95
+                      }
+                    ]
+                  },
+                  {
+                    "id": "jfR3",
+                    "type": "row",
+                    "children": [
+                      {
+                        "id": "jfChroma",
+                        "type": "ruler",
+                        "label": "Spectral Split",
+                        "default": 25,
+                        "unit": "%",
+                        "step": 1,
+                        "min": 0,
+                        "max": 100
+                      },
+                      {
+                        "id": "jfSeed",
+                        "type": "ruler",
+                        "label": "Seed",
+                        "default": 1,
+                        "unit": "",
+                        "step": 1
+                      }
+                    ]
+                  },
+                  {
+                    "id": "jfQuality",
+                    "type": "choice",
+                    "label": "Blur Quality",
+                    "options": [
+                      "Draft (8)",
+                      "Normal (16)",
+                      "High (32)"
+                    ],
+                    "default": 1
+                  },
+                  {
+                    "id": "jfCut",
+                    "type": "choice",
+                    "label": "Cut At",
+                    "options": [
+                      "Incoming Clip In Point",
+                      "Playhead (trims both clips)"
+                    ],
+                    "default": 0
+                  },
+                  {
+                    "id": "jfSide",
+                    "type": "choice",
+                    "label": "Clips",
+                    "options": [
+                      "Both (two selected)",
+                      "Outgoing Only",
+                      "Incoming Only"
+                    ],
+                    "default": 0
+                  },
+                  {
+                    "id": "jfHelp",
+                    "type": "label",
+                    "text": "Select two clips (outgoing and incoming) or one clip; the panel keys the JerryFlow 2 Transform effect on each, centred on the cut."
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      }
+    ],
+    "actions": [
+      {
+        "id": "jfOpen",
+        "title": "JerryFlow 2",
+        "placement": "editor.menu",
+        "panel": "jfMain"
+      },
+      {
+        "id": "jfBarA",
+        "title": "JerryFlow 2",
+        "placement": "layer.toolbar",
+        "icon": "film",
+        "panel": "jfMain"
+      }
+    ]
+  }
+}

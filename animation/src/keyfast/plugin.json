@@ -1,0 +1,475 @@
+{
+  "aureaPlugin": 3.1,
+  "id": "community.anfx.keyfast",
+  "version": "1.0.0",
+  "author": "aurea-plugins (independent implementation)",
+  "name": {
+    "en": "Keyfast",
+    "pt-BR": "Keyfast"
+  },
+  "description": {
+    "en": "Keyframe copilot: one-tap eased animations in or out (slide from four sides, scale, rotate, fade, mask wipe) at the playhead or layer ends with stagger, ease in / out / easy ease, linear, hold, reverse, rotate by steps, stagger layers or keys by order, and decaying overshoot. Independent counterpart of the After Effects tool \"Keyfast\" for AUREA, written from scratch (own shaders, scripts and interface; no code, presets, icons or assets of the original). Not affiliated with or endorsed by its author.",
+    "pt-BR": "Keyframe copilot: one-tap eased animations in or out (slide from four sides, scale, rotate, fade, mask wipe) at the playhead or layer ends with stagger, ease in / out / easy ease, linear, hold, reverse, rotate by steps, stagger layers or keys by order, and decaying overshoot. Equivalente independente da ferramenta \"Keyfast\" do After Effects para o AUREA, escrito do zero (shaders, scripts e interface proprios). Sem vinculo com o autor original."
+  },
+  "kind": "panel",
+  "script": "main.js",
+  "ui": {
+    "panels": [
+      {
+        "id": "kfMain",
+        "title": "Keyfast",
+        "icon": "bolt",
+        "placement": [
+          "editor.panel"
+        ],
+        "controls": [
+          {
+            "id": "kfTabs",
+            "type": "tabs",
+            "children": [
+              {
+                "id": "kfTabAnim",
+                "type": "section",
+                "title": "Animate",
+                "collapsed": false,
+                "children": [
+                  {
+                    "id": "kfR0",
+                    "type": "row",
+                    "children": [
+                      {
+                        "id": "kfDir",
+                        "type": "choice",
+                        "label": "Direction",
+                        "options": [
+                          "In",
+                          "Out"
+                        ],
+                        "default": 0
+                      },
+                      {
+                        "id": "kfAt",
+                        "type": "choice",
+                        "label": "Start",
+                        "options": [
+                          "Playhead",
+                          "Layer In / Out"
+                        ],
+                        "default": 0
+                      }
+                    ]
+                  },
+                  {
+                    "id": "kfR1",
+                    "type": "row",
+                    "children": [
+                      {
+                        "id": "kfDur",
+                        "type": "ruler",
+                        "label": "Duration",
+                        "default": 15,
+                        "unit": "f",
+                        "step": 1,
+                        "min": 1
+                      },
+                      {
+                        "id": "kfEase",
+                        "type": "ruler",
+                        "label": "Ease",
+                        "default": 75,
+                        "unit": "%",
+                        "step": 1,
+                        "min": 0.1,
+                        "max": 100
+                      }
+                    ]
+                  },
+                  {
+                    "id": "kfR2",
+                    "type": "row",
+                    "children": [
+                      {
+                        "id": "kfDist",
+                        "type": "ruler",
+                        "label": "Distance",
+                        "default": 300,
+                        "unit": "px",
+                        "step": 1
+                      },
+                      {
+                        "id": "kfAngle",
+                        "type": "ruler",
+                        "label": "Rotate In",
+                        "default": 90,
+                        "unit": "deg",
+                        "step": 1
+                      }
+                    ]
+                  },
+                  {
+                    "id": "kfR2b",
+                    "type": "row",
+                    "children": [
+                      {
+                        "id": "kfStag",
+                        "type": "ruler",
+                        "label": "Stagger",
+                        "default": 0,
+                        "unit": "f",
+                        "step": 1
+                      },
+                      {
+                        "id": "kfFadeToo",
+                        "type": "toggle",
+                        "label": "Also Fade",
+                        "default": false
+                      }
+                    ]
+                  },
+                  {
+                    "id": "kfR3",
+                    "type": "row",
+                    "children": [
+                      {
+                        "id": "kfLB",
+                        "type": "button",
+                        "label": "From Left",
+                        "onClick": "kfLeft",
+                        "style": "secondary"
+                      },
+                      {
+                        "id": "kfRB",
+                        "type": "button",
+                        "label": "From Right",
+                        "onClick": "kfRight",
+                        "style": "secondary"
+                      }
+                    ]
+                  },
+                  {
+                    "id": "kfR4",
+                    "type": "row",
+                    "children": [
+                      {
+                        "id": "kfTB",
+                        "type": "button",
+                        "label": "From Top",
+                        "onClick": "kfTop",
+                        "style": "secondary"
+                      },
+                      {
+                        "id": "kfBB",
+                        "type": "button",
+                        "label": "From Bottom",
+                        "onClick": "kfBottom",
+                        "style": "secondary"
+                      }
+                    ]
+                  },
+                  {
+                    "id": "kfR5",
+                    "type": "row",
+                    "children": [
+                      {
+                        "id": "kfSUB",
+                        "type": "button",
+                        "label": "Scale Up",
+                        "onClick": "kfScaleUp",
+                        "style": "secondary"
+                      },
+                      {
+                        "id": "kfSDB",
+                        "type": "button",
+                        "label": "Scale Down",
+                        "onClick": "kfScaleDown",
+                        "style": "secondary"
+                      }
+                    ]
+                  },
+                  {
+                    "id": "kfR6",
+                    "type": "row",
+                    "children": [
+                      {
+                        "id": "kfRIB",
+                        "type": "button",
+                        "label": "Rotate",
+                        "onClick": "kfRotateIn",
+                        "style": "secondary"
+                      },
+                      {
+                        "id": "kfFB",
+                        "type": "button",
+                        "label": "Fade",
+                        "onClick": "kfFade",
+                        "style": "secondary"
+                      }
+                    ]
+                  },
+                  {
+                    "id": "kfWipeSec",
+                    "type": "section",
+                    "title": "Wipe",
+                    "collapsed": true,
+                    "children": [
+                      {
+                        "id": "kfWipeDir",
+                        "type": "choice",
+                        "label": "Wipe Direction",
+                        "options": [
+                          "Left To Right",
+                          "Right To Left",
+                          "Top To Bottom",
+                          "Bottom To Top"
+                        ],
+                        "default": 0
+                      },
+                      {
+                        "id": "kfWipeFeather",
+                        "type": "ruler",
+                        "label": "Feather",
+                        "default": 0,
+                        "unit": "px",
+                        "step": 1,
+                        "min": 0
+                      },
+                      {
+                        "id": "kfWipeB",
+                        "type": "button",
+                        "label": "Wipe On / Off",
+                        "onClick": "kfWipe",
+                        "style": "secondary"
+                      }
+                    ]
+                  }
+                ]
+              },
+              {
+                "id": "kfTabKeys",
+                "type": "section",
+                "title": "Keys",
+                "collapsed": false,
+                "children": [
+                  {
+                    "id": "kfR7",
+                    "type": "row",
+                    "children": [
+                      {
+                        "id": "kfEIB",
+                        "type": "button",
+                        "label": "Ease In",
+                        "onClick": "kfEaseIn",
+                        "style": "secondary"
+                      },
+                      {
+                        "id": "kfEOB",
+                        "type": "button",
+                        "label": "Ease Out",
+                        "onClick": "kfEaseOut",
+                        "style": "secondary"
+                      },
+                      {
+                        "id": "kfEBB",
+                        "type": "button",
+                        "label": "Easy Ease",
+                        "onClick": "kfEaseBoth",
+                        "style": "primary"
+                      }
+                    ]
+                  },
+                  {
+                    "id": "kfR8",
+                    "type": "row",
+                    "children": [
+                      {
+                        "id": "kfLinB",
+                        "type": "button",
+                        "label": "Linear",
+                        "onClick": "kfLinear",
+                        "style": "secondary"
+                      },
+                      {
+                        "id": "kfHoldB",
+                        "type": "button",
+                        "label": "Hold",
+                        "onClick": "kfHold",
+                        "style": "secondary"
+                      },
+                      {
+                        "id": "kfRevB",
+                        "type": "button",
+                        "label": "Reverse",
+                        "onClick": "kfReverse",
+                        "style": "secondary"
+                      }
+                    ]
+                  },
+                  {
+                    "id": "kfR9",
+                    "type": "row",
+                    "children": [
+                      {
+                        "id": "kfRotStep",
+                        "type": "ruler",
+                        "label": "Rotate Step",
+                        "default": 90,
+                        "unit": "deg",
+                        "step": 1
+                      },
+                      {
+                        "id": "kfRPB",
+                        "type": "button",
+                        "label": "+",
+                        "onClick": "kfRotP",
+                        "style": "secondary"
+                      },
+                      {
+                        "id": "kfRMB",
+                        "type": "button",
+                        "label": "-",
+                        "onClick": "kfRotM",
+                        "style": "secondary"
+                      }
+                    ]
+                  },
+                  {
+                    "id": "kfStSec",
+                    "type": "section",
+                    "title": "Stagger",
+                    "collapsed": false,
+                    "children": [
+                      {
+                        "id": "kfStOrder",
+                        "type": "choice",
+                        "label": "Order",
+                        "options": [
+                          "Top To Bottom",
+                          "Bottom To Top",
+                          "Left To Right",
+                          "Top Of Screen First",
+                          "Random"
+                        ],
+                        "default": 0
+                      },
+                      {
+                        "id": "kfStWhat",
+                        "type": "choice",
+                        "label": "Move",
+                        "options": [
+                          "Layers (with their keys)",
+                          "Keys Only"
+                        ],
+                        "default": 1
+                      },
+                      {
+                        "id": "kfStFrames",
+                        "type": "ruler",
+                        "label": "Offset",
+                        "default": 3,
+                        "unit": "f",
+                        "step": 1
+                      },
+                      {
+                        "id": "kfStB",
+                        "type": "button",
+                        "label": "Stagger",
+                        "onClick": "kfStagger",
+                        "style": "primary"
+                      }
+                    ]
+                  },
+                  {
+                    "id": "kfOvSec",
+                    "type": "section",
+                    "title": "Overshoot",
+                    "collapsed": false,
+                    "children": [
+                      {
+                        "id": "kfR10",
+                        "type": "row",
+                        "children": [
+                          {
+                            "id": "kfOvAmp",
+                            "type": "ruler",
+                            "label": "Amount",
+                            "default": 18,
+                            "unit": "%",
+                            "step": 1,
+                            "min": 0
+                          },
+                          {
+                            "id": "kfOvCount",
+                            "type": "ruler",
+                            "label": "Bounces",
+                            "default": 3,
+                            "unit": "",
+                            "step": 1,
+                            "min": 1,
+                            "max": 12
+                          }
+                        ]
+                      },
+                      {
+                        "id": "kfR11",
+                        "type": "row",
+                        "children": [
+                          {
+                            "id": "kfOvPeriod",
+                            "type": "ruler",
+                            "label": "Period",
+                            "default": 8,
+                            "unit": "f",
+                            "step": 1,
+                            "min": 2
+                          },
+                          {
+                            "id": "kfOvDecay",
+                            "type": "ruler",
+                            "label": "Decay",
+                            "default": 45,
+                            "unit": "%",
+                            "step": 1,
+                            "min": 5,
+                            "max": 95
+                          }
+                        ]
+                      },
+                      {
+                        "id": "kfOvB",
+                        "type": "button",
+                        "label": "Add Overshoot",
+                        "onClick": "kfOvershoot",
+                        "style": "primary"
+                      }
+                    ]
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      }
+    ],
+    "actions": [
+      {
+        "id": "kfOpen",
+        "title": "Keyfast",
+        "placement": "editor.menu",
+        "panel": "kfMain"
+      },
+      {
+        "id": "kfBarA",
+        "title": "Keyfast",
+        "placement": "layer.toolbar",
+        "icon": "bolt",
+        "panel": "kfMain"
+      },
+      {
+        "id": "kfQuickEase",
+        "title": "Keyfast: Easy Ease",
+        "placement": "layer.menu",
+        "call": "kfEaseBoth"
+      }
+    ]
+  }
+}
