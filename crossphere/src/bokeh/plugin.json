@@ -1,0 +1,760 @@
+{
+  "aureaPlugin": 3.1,
+  "id": "community.kxfx.bokeh",
+  "version": "1.0.0",
+  "author": "aurea-plugins (independent implementation)",
+  "name": {
+    "en": "KX Bokeh",
+    "pt-BR": "KX Bokeh"
+  },
+  "description": {
+    "en": "Lens defocus with a real iris: vertices, roundness down to stars, rotation and anamorphic aspect or a custom shape layer, soap-bubble edges, cat's eye vignetting, chromatic aberration and iris dust; blur from a depth layer (any channel), luminance or a tilt-shift gradient with focus distance or a picked focus point, in-focus range, near / far amounts and a thin-lens response; tile accelerated two-layer gather with edge leak removal and a detect threshold; HDR highlight expansion and tone mapping; flares with threshold, rays, length, falloff and spectral colour; depth, blur map and iris views. Independent counterpart of the CROSSPHERE tool \"Bokeh\" for AUREA, written from scratch (own maths, presets and look; no CROSSPHERE code, presets or assets). Not affiliated with or endorsed by CROSSPHERE or aescripts.",
+    "pt-BR": "Lens defocus with a real iris: vertices, roundness down to stars, rotation and anamorphic aspect or a custom shape layer, soap-bubble edges, cat's eye vignetting, chromatic aberration and iris dust; blur from a depth layer (any channel), luminance or a tilt-shift gradient with focus distance or a picked focus point, in-focus range, near / far amounts and a thin-lens response; tile accelerated two-layer gather with edge leak removal and a detect threshold; HDR highlight expansion and tone mapping; flares with threshold, rays, length, falloff and spectral colour; depth, blur map and iris views. Equivalente independente da ferramenta \"Bokeh\" da CROSSPHERE para o AUREA, escrito do zero (matematica, presets e visual proprios; nenhum codigo, preset ou recurso da CROSSPHERE). Sem vinculo com a CROSSPHERE ou a aescripts."
+  },
+  "category": "KX Blur & Sharpen",
+  "kind": "shader",
+  "params": [
+    {
+      "id": "blurAmount",
+      "type": "float",
+      "label": "Blur Radius (px)",
+      "default": 30,
+      "min": 0,
+      "max": 300
+    },
+    {
+      "id": "quality",
+      "type": "enum",
+      "label": "Quality",
+      "options": [
+        "Draft",
+        "Normal",
+        "High",
+        "Best"
+      ],
+      "default": 1
+    },
+    {
+      "id": "shapeMode",
+      "type": "enum",
+      "label": "Iris Shape",
+      "options": [
+        "Parametric",
+        "Custom Layer"
+      ],
+      "default": 0
+    },
+    {
+      "id": "irisBlades",
+      "type": "float",
+      "label": "Vertices (blades)",
+      "default": 6,
+      "min": 3,
+      "max": 32
+    },
+    {
+      "id": "irisRound",
+      "type": "float",
+      "label": "Roundness (%)",
+      "default": 0,
+      "min": -100,
+      "max": 100
+    },
+    {
+      "id": "starSharp",
+      "type": "float",
+      "label": "Star Sharpness",
+      "default": 20,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "irisRot",
+      "type": "angle",
+      "label": "Iris Rotation",
+      "default": 0,
+      "min": -360,
+      "max": 360
+    },
+    {
+      "id": "irisAspect",
+      "type": "float",
+      "label": "Iris Aspect (anamorphic)",
+      "default": 0,
+      "min": -150,
+      "max": 150
+    },
+    {
+      "id": "shapeLayer",
+      "type": "layerImage",
+      "label": "Custom Shape Layer",
+      "visible_if": {
+        "param": "shapeMode",
+        "equals": 1
+      }
+    },
+    {
+      "id": "shapeChannel",
+      "type": "enum",
+      "label": "Shape Channel",
+      "options": [
+        "Luminance",
+        "Alpha"
+      ],
+      "default": 0,
+      "visible_if": {
+        "param": "shapeMode",
+        "equals": 1
+      }
+    },
+    {
+      "id": "shapeInvert",
+      "type": "bool",
+      "label": "Invert Shape",
+      "default": false,
+      "visible_if": {
+        "param": "shapeMode",
+        "equals": 1
+      }
+    },
+    {
+      "id": "shapeZoom",
+      "type": "float",
+      "label": "Shape Size In Layer (%)",
+      "default": 100,
+      "min": 5,
+      "max": 400,
+      "visible_if": {
+        "param": "shapeMode",
+        "equals": 1
+      }
+    },
+    {
+      "id": "bubble",
+      "type": "float",
+      "label": "Edge Brightness / Soap Bubble (%)",
+      "default": 0,
+      "min": -100,
+      "max": 100
+    },
+    {
+      "id": "catEye",
+      "type": "float",
+      "label": "Cat's Eye Vignetting (%)",
+      "default": 0,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "chromAb",
+      "type": "float",
+      "label": "Chromatic Aberration (%)",
+      "default": 0,
+      "min": -40,
+      "max": 40
+    },
+    {
+      "id": "irisNoise",
+      "type": "float",
+      "label": "Iris Dust (%)",
+      "default": 0,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "irisSeed",
+      "type": "float",
+      "label": "Dust Seed",
+      "default": 1,
+      "min": 0,
+      "max": 1000
+    },
+    {
+      "id": "depthSrc",
+      "type": "enum",
+      "label": "Depth Source",
+      "options": [
+        "None (uniform blur)",
+        "Depth Layer",
+        "Source Luminance",
+        "Tilt-Shift Gradient"
+      ],
+      "default": 1
+    },
+    {
+      "id": "depthLayer",
+      "type": "layerImage",
+      "label": "Depth Layer",
+      "visible_if": {
+        "param": "depthSrc",
+        "equals": 1
+      }
+    },
+    {
+      "id": "depthChannel",
+      "type": "enum",
+      "label": "Depth Channel",
+      "options": [
+        "Luminance",
+        "Red",
+        "Green",
+        "Blue",
+        "Alpha"
+      ],
+      "default": 0,
+      "visible_if": {
+        "param": "depthSrc",
+        "equals": 1
+      }
+    },
+    {
+      "id": "invertDepth",
+      "type": "bool",
+      "label": "Invert Depth (white = near)",
+      "default": false
+    },
+    {
+      "id": "tiltCenter",
+      "type": "point",
+      "label": "Tilt-Shift Centre",
+      "default": [
+        0.5,
+        0.55
+      ],
+      "visible_if": {
+        "param": "depthSrc",
+        "equals": 3
+      }
+    },
+    {
+      "id": "tiltAngle",
+      "type": "angle",
+      "label": "Tilt-Shift Angle",
+      "default": 0,
+      "min": -360,
+      "max": 360,
+      "visible_if": {
+        "param": "depthSrc",
+        "equals": 3
+      }
+    },
+    {
+      "id": "focusMode",
+      "type": "enum",
+      "label": "Focus",
+      "options": [
+        "Focus Distance",
+        "Focus Point (pick depth)"
+      ],
+      "default": 0
+    },
+    {
+      "id": "focusDist",
+      "type": "float",
+      "label": "Focus Distance (%)",
+      "default": 0,
+      "min": 0,
+      "max": 100,
+      "visible_if": {
+        "param": "focusMode",
+        "equals": 0
+      }
+    },
+    {
+      "id": "focusPoint",
+      "type": "point",
+      "label": "Focus Point",
+      "default": [
+        0.5,
+        0.5
+      ],
+      "visible_if": {
+        "param": "focusMode",
+        "equals": 1
+      }
+    },
+    {
+      "id": "focusRange",
+      "type": "float",
+      "label": "In-Focus Range (%)",
+      "default": 4,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "nearScale",
+      "type": "float",
+      "label": "Near Blur (%)",
+      "default": 100,
+      "min": 0,
+      "max": 300
+    },
+    {
+      "id": "farScale",
+      "type": "float",
+      "label": "Far Blur (%)",
+      "default": 100,
+      "min": 0,
+      "max": 300
+    },
+    {
+      "id": "response",
+      "type": "enum",
+      "label": "Depth Response",
+      "options": [
+        "Linear",
+        "Thin Lens (physical)"
+      ],
+      "default": 0
+    },
+    {
+      "id": "nearDist",
+      "type": "float",
+      "label": "Near Plane Distance",
+      "default": 100,
+      "min": 1,
+      "max": 100000,
+      "visible_if": {
+        "param": "response",
+        "equals": 1
+      }
+    },
+    {
+      "id": "farDist",
+      "type": "float",
+      "label": "Far Plane Distance",
+      "default": 2000,
+      "min": 2,
+      "max": 100000,
+      "visible_if": {
+        "param": "response",
+        "equals": 1
+      }
+    },
+    {
+      "id": "removeLeak",
+      "type": "bool",
+      "label": "Remove Edge Leak",
+      "default": true
+    },
+    {
+      "id": "edgeThresh",
+      "type": "float",
+      "label": "Detect Edge Threshold (%)",
+      "default": 3,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "hdrOn",
+      "type": "bool",
+      "label": "HDR Highlights",
+      "default": true
+    },
+    {
+      "id": "hiThresh",
+      "type": "float",
+      "label": "Highlight Threshold (%)",
+      "default": 80,
+      "min": 0,
+      "max": 99
+    },
+    {
+      "id": "hiGain",
+      "type": "float",
+      "label": "Highlight Expansion (%)",
+      "default": 100,
+      "min": 0,
+      "max": 200
+    },
+    {
+      "id": "hiBoost",
+      "type": "float",
+      "label": "Highlight Boost (x)",
+      "default": 3,
+      "min": 1,
+      "max": 50
+    },
+    {
+      "id": "hiSat",
+      "type": "float",
+      "label": "Highlight Saturation (%)",
+      "default": 100,
+      "min": 0,
+      "max": 200
+    },
+    {
+      "id": "bokehExposure",
+      "type": "float",
+      "label": "Bokeh Exposure (stops)",
+      "default": 0,
+      "min": -6,
+      "max": 6
+    },
+    {
+      "id": "postFilter",
+      "type": "bool",
+      "label": "Smooth Sampling Noise",
+      "default": true
+    },
+    {
+      "id": "flareOn",
+      "type": "bool",
+      "label": "Flares",
+      "default": false
+    },
+    {
+      "id": "flareThresh",
+      "type": "float",
+      "label": "Flare Threshold (%)",
+      "default": 92,
+      "min": 0,
+      "max": 100,
+      "visible_if": {
+        "param": "flareOn",
+        "equals": true
+      }
+    },
+    {
+      "id": "flareInt",
+      "type": "float",
+      "label": "Flare Intensity (%)",
+      "default": 100,
+      "min": 0,
+      "max": 1000,
+      "visible_if": {
+        "param": "flareOn",
+        "equals": true
+      }
+    },
+    {
+      "id": "flareArms",
+      "type": "int",
+      "label": "Flare Rays",
+      "default": 6,
+      "min": 2,
+      "max": 16,
+      "visible_if": {
+        "param": "flareOn",
+        "equals": true
+      }
+    },
+    {
+      "id": "flareLen",
+      "type": "float",
+      "label": "Flare Length (px)",
+      "default": 160,
+      "min": 1,
+      "max": 2000,
+      "visible_if": {
+        "param": "flareOn",
+        "equals": true
+      }
+    },
+    {
+      "id": "flareRot",
+      "type": "angle",
+      "label": "Flare Rotation",
+      "default": 15,
+      "min": -360,
+      "max": 360,
+      "visible_if": {
+        "param": "flareOn",
+        "equals": true
+      }
+    },
+    {
+      "id": "flareFall",
+      "type": "float",
+      "label": "Flare Falloff",
+      "default": 40,
+      "min": 0,
+      "max": 100,
+      "visible_if": {
+        "param": "flareOn",
+        "equals": true
+      }
+    },
+    {
+      "id": "flareColor",
+      "type": "color",
+      "label": "Flare Colour",
+      "default": "#FFFFFF",
+      "visible_if": {
+        "param": "flareOn",
+        "equals": true
+      }
+    },
+    {
+      "id": "flareSpectral",
+      "type": "float",
+      "label": "Flare Spectral (%)",
+      "default": 0,
+      "min": 0,
+      "max": 100,
+      "visible_if": {
+        "param": "flareOn",
+        "equals": true
+      }
+    },
+    {
+      "id": "outMode",
+      "type": "enum",
+      "label": "Output",
+      "options": [
+        "Final",
+        "Blurred Only",
+        "Depth Map",
+        "Blur Map (blue near, orange far)",
+        "Iris Preview",
+        "Flares Only"
+      ],
+      "default": 0
+    },
+    {
+      "id": "mixAmt",
+      "type": "float",
+      "label": "Mix (%)",
+      "default": 100,
+      "min": 0,
+      "max": 100
+    }
+  ],
+  "presets": [
+    {
+      "name": "Hexagon Lens",
+      "set": {
+        "depthSrc": 0,
+        "blurAmount": 24
+      },
+      "id": "hexagon-lens"
+    },
+    {
+      "name": "Round Lens",
+      "set": {
+        "depthSrc": 0,
+        "irisRound": 100,
+        "blurAmount": 24
+      },
+      "id": "round-lens"
+    },
+    {
+      "name": "Nine Blade Rounded",
+      "set": {
+        "depthSrc": 0,
+        "irisBlades": 9,
+        "irisRound": 60,
+        "blurAmount": 28
+      },
+      "id": "nine-blade-rounded"
+    },
+    {
+      "name": "Star Bokeh",
+      "set": {
+        "depthSrc": 0,
+        "irisBlades": 5,
+        "irisRound": -70,
+        "blurAmount": 30,
+        "hiBoost": 6
+      },
+      "id": "star-bokeh"
+    },
+    {
+      "name": "Anamorphic Oval",
+      "set": {
+        "depthSrc": 0,
+        "irisRound": 100,
+        "irisAspect": -60,
+        "blurAmount": 30
+      },
+      "id": "anamorphic-oval"
+    },
+    {
+      "name": "Soap Bubble Vintage",
+      "set": {
+        "depthSrc": 0,
+        "irisRound": 100,
+        "bubble": 80,
+        "catEye": 45,
+        "blurAmount": 28
+      },
+      "id": "soap-bubble-vintage"
+    },
+    {
+      "name": "Swirly Cat's Eye",
+      "set": {
+        "depthSrc": 0,
+        "irisRound": 100,
+        "catEye": 85,
+        "blurAmount": 34
+      },
+      "id": "swirly-cat-s-eye"
+    },
+    {
+      "name": "Chromatic Fringe",
+      "set": {
+        "depthSrc": 0,
+        "irisRound": 80,
+        "chromAb": 18,
+        "blurAmount": 26
+      },
+      "id": "chromatic-fringe"
+    },
+    {
+      "name": "Tilt-Shift Miniature",
+      "set": {
+        "depthSrc": 3,
+        "focusDist": 50,
+        "focusRange": 6,
+        "blurAmount": 22,
+        "irisRound": 100
+      },
+      "id": "tilt-shift-miniature"
+    },
+    {
+      "name": "Luminance Depth",
+      "set": {
+        "depthSrc": 2,
+        "focusDist": 30,
+        "blurAmount": 26
+      },
+      "id": "luminance-depth"
+    },
+    {
+      "name": "Dusty Old Lens",
+      "set": {
+        "depthSrc": 0,
+        "irisRound": 100,
+        "irisNoise": 60,
+        "bubble": 30,
+        "blurAmount": 30,
+        "hiBoost": 8
+      },
+      "id": "dusty-old-lens"
+    },
+    {
+      "name": "Hot Highlights + Flares",
+      "set": {
+        "depthSrc": 0,
+        "blurAmount": 26,
+        "hiBoost": 10,
+        "flareOn": true,
+        "flareThresh": 85
+      },
+      "id": "hot-highlights---flares"
+    },
+    {
+      "name": "Spectral Starburst",
+      "set": {
+        "depthSrc": 0,
+        "blurAmount": 12,
+        "flareOn": true,
+        "flareArms": 8,
+        "flareSpectral": 70,
+        "flareThresh": 80,
+        "flareLen": 260
+      },
+      "id": "spectral-starburst"
+    },
+    {
+      "name": "Iris Preview",
+      "set": {
+        "outMode": 4,
+        "irisBlades": 7,
+        "irisRound": 25
+      },
+      "id": "iris-preview"
+    }
+  ],
+  "passes": [
+    {
+      "shader": "pass1.frag",
+      "target": "kbp",
+      "scale": 0.5
+    },
+    {
+      "shader": "pass2.frag",
+      "target": "kbc",
+      "scale": 0.5
+    },
+    {
+      "shader": "pass3.frag",
+      "target": "kbt",
+      "scale": 0.125,
+      "inputs": {
+        "kbc": "kbc"
+      }
+    },
+    {
+      "shader": "pass4.frag",
+      "target": "kbu",
+      "scale": 0.125,
+      "inputs": {
+        "kbt": "kbt"
+      }
+    },
+    {
+      "shader": "pass5.frag",
+      "target": "kbs",
+      "scale": 0.25,
+      "inputs": {
+        "kbp": "kbp"
+      }
+    },
+    {
+      "shader": "pass6.frag",
+      "target": "kbg",
+      "scale": 0.5,
+      "inputs": {
+        "kbp": "kbp",
+        "kbc": "kbc",
+        "kbu": "kbu",
+        "kbs": "kbs"
+      }
+    },
+    {
+      "shader": "pass7.frag",
+      "target": "kbf",
+      "scale": 0.5,
+      "inputs": {
+        "kbg": "kbg",
+        "kbc": "kbc",
+        "kbu": "kbu"
+      }
+    },
+    {
+      "shader": "pass8.frag",
+      "target": "kbn",
+      "scale": 0.25,
+      "inputs": {
+        "kbc": "kbc",
+        "kbu": "kbu"
+      }
+    },
+    {
+      "shader": "pass9.frag",
+      "target": "kbx",
+      "scale": 0.25,
+      "inputs": {
+        "kbf": "kbf"
+      }
+    },
+    {
+      "shader": "pass10.frag",
+      "target": "kby",
+      "scale": 0.25,
+      "inputs": {
+        "kbx": "kbx"
+      }
+    },
+    {
+      "shader": "pass11.frag",
+      "inputs": {
+        "kbf": "kbf",
+        "kbn": "kbn",
+        "kby": "kby"
+      }
+    }
+  ],
+  "margin": 160
+}
