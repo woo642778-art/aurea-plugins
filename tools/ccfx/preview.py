@@ -89,6 +89,30 @@ function makeTestImage(){
   }
   return out;
 }
+function makePanoImage(){  // synthetic equirectangular 360 scene (sky, sun, clouds, pillars, labels, checker floor)
+  const cv = document.createElement('canvas'); cv.width=W; cv.height=H; const g = cv.getContext('2d');
+  const R = rng(11);
+  const sk = g.createLinearGradient(0,0,0,H/2); sk.addColorStop(0,'#16305e'); sk.addColorStop(0.6,'#4f86c6'); sk.addColorStop(1,'#cfe3f2');
+  g.fillStyle = sk; g.fillRect(0,0,W,H/2+1);
+  for (let i=0;i<60;i++){ const x=R()*W, y=H*0.12+R()*H*0.3, r=20+R()*70; const cg=g.createRadialGradient(x,y,0,x,y,r);
+    cg.addColorStop(0,'rgba(255,255,255,0.55)'); cg.addColorStop(1,'rgba(255,255,255,0)'); g.fillStyle=cg; g.fillRect(x-r*2,y-r,r*4,r*2); }
+  const cols=['#e04040','#e0a030','#40b050','#30a0d0','#7050d0','#d050a0','#f0f0f0','#303030'];
+  for (let i=0;i<16;i++){ const x=(i+0.25)/16*W, w=W/48, h=H*(0.06+0.16*R()); g.fillStyle=cols[i%8]; g.fillRect(x,H/2-h,w,h);
+    g.fillStyle='rgba(255,255,230,0.9)'; for (let k=0;k<6;k++) g.fillRect(x+w*0.2+(k%2)*w*0.35, H/2-h+h*0.1+Math.floor(k/2)*h*0.28, w*0.22, h*0.12); }
+  const lab=['FRONT','RIGHT','BACK','LEFT']; g.font='bold '+Math.round(H*0.05)+'px sans-serif'; g.textAlign='center'; g.textBaseline='middle';
+  lab.forEach((t,i)=>{ const x=((0.5+i*0.25)%1)*W; g.fillStyle='#ffffff'; g.strokeStyle='#000'; g.lineWidth=6; g.strokeText(t,x,H*0.36); g.fillText(t,x,H*0.36); });
+  const id = g.getImageData(0,0,W,H); const d = id.data;
+  for (let y=Math.floor(H/2); y<H; y++){ const lat=(0.5-(y+0.5)/H)*Math.PI;
+    for (let x=0;x<W;x++){ const lon=((x+0.5)/W-0.5)*2*Math.PI; const dx=Math.cos(lat)*Math.sin(lon), dy=Math.sin(lat), dz=Math.cos(lat)*Math.cos(lon);
+      const t=-1/Math.min(dy,-1e-4); const px=dx*t, pz=dz*t; const c=((Math.floor(px)+Math.floor(pz))&1);
+      const fog=Math.min(t/40,1); const base=c?[200,190,170]:[70,90,60]; const fg=[205,222,232];
+      const i=(y*W+x)*4; for (let k=0;k<3;k++) d[i+k]=base[k]*(1-fog)+fg[k]*fog; d[i+3]=255; } }
+  g.putImageData(id,0,0);
+  const out = new Float32Array(W*H*4); const sx=W*(0.5+40/360), sy=H*(0.5-25/180);
+  for (let y=0;y<H;y++) for (let x=0;x<W;x++){ const i=y*W+x; const rr=Math.hypot(x-sx,(y-sy)); const sun=rr<H*0.025?8:Math.exp(-rr/(H*0.04))*1.5;
+    for (let c=0;c<3;c++) out[i*4+c]=srgb2lin(d[i*4+c]/255)+sun*(c==2?0.8:1.0); out[i*4+3]=1; }
+  return out;
+}
 let IMG = makeTestImage();
 const IMG_TEST = IMG;
 function makeTextImage(){  // text-only layer (transparent background) for extrusion / bevel effects
@@ -189,7 +213,7 @@ function loadImage(b64){ return new Promise((res, rej) => { const im = new Image
 window.renderPlugin = async function(pl, TIME, overrides){
   window.__PROF = (overrides && overrides.__prof) ? [] : null;
   window.__TEXTLINES = !!(overrides && overrides.__textlines);
-  IMG = (overrides && overrides.__text) ? makeTextImage() : IMG_TEST;
+  IMG = (overrides && overrides.__text) ? makeTextImage() : ((overrides && overrides.__pano) ? makePanoImage() : IMG_TEST);
   const t0 = performance.now();
   const m = pl.manifest;
   const margin = Math.min(m.margin||0, MARGIN_CAP);
@@ -507,6 +531,7 @@ def main():
     ap.add_argument("--cam", help="rx,ry[,zoom]: orbit the scene camera (degrees) for shader3d effects")
     ap.add_argument("--layers", help="x,y,z,kind;...: linked layers in comp px (kind 6 null, 8 camera, 9 light)")
     ap.add_argument("--anim", help="keyframes: id=t:v[:v2]/t:v...;id2=... (smoothstep between keys; points take x:y)")
+    ap.add_argument("--pano", action="store_true", help="use a synthetic equirectangular 360 source")
     ap.add_argument("--depth", action="store_true", help="synthetic scene depth (floor plane) for sceneDepth effects")
     args = ap.parse_args()
     outdir = (Path(args.out) if args.out else ROOT / args.suite / "_preview").resolve()
@@ -544,6 +569,8 @@ def main():
         ov["__textlines"] = True
     if args.prof:
         ov["__prof"] = True
+    if args.pano:
+        ov["__pano"] = True
     if args.cam:
         ov["__cam"] = [float(v) for v in args.cam.split(",")]
     if args.layers:

@@ -119,6 +119,17 @@ SUITES = {
         notice_pt=("Equivalente independente da ferramenta \"{orig}\" da Video Copilot para o AUREA, escrito do zero "
                    "(matematica, presets e materiais proprios; nenhum codigo, preset ou recurso da Video Copilot). "
                    "Sem vinculo com a Video Copilot.")),
+    "mettle": dict(
+        modules=["mx_mantra"],
+        id_prefix="community.mxfx.", out="mettle", cat_prefix="MX ", bundle="mx-all.zip",
+        format=3.1, version="1.0.0",
+        author="aurea-plugins (independent implementation)",
+        notice_en=("Independent counterpart of the Mettle tool \"{orig}\" for AUREA, written from scratch "
+                   "(own maths, presets and materials; no Mettle code, presets or assets). Not affiliated with "
+                   "or endorsed by Mettle or Maxon."),
+        notice_pt=("Equivalente independente da ferramenta \"{orig}\" da Mettle para o AUREA, escrito do zero "
+                   "(matematica, presets e materiais proprios; nenhum codigo, preset ou recurso da Mettle). "
+                   "Sem vinculo com a Mettle ou a Maxon.")),
 }
 SUITE = SUITES["cycore"]
 

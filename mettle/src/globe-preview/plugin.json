@@ -1,0 +1,253 @@
+{
+  "aureaPlugin": 3.1,
+  "id": "community.mxfx.globe-preview",
+  "version": "1.0.0",
+  "author": "aurea-plugins (independent implementation)",
+  "name": {
+    "en": "MX Mantra Globe Preview",
+    "pt-BR": "MX Mantra Globe Preview"
+  },
+  "description": {
+    "en": "Views a 360 image in a flat frame: rectilinear camera, equidistant fisheye, little planet (stereographic), mirror ball or rotated equirectangular, with yaw, pitch, roll and field of view and an optional 15 degree grid with the horizon. Independent counterpart of the Mettle tool \"Mantra Globe Preview\" for AUREA, written from scratch (own maths, presets and materials; no Mettle code, presets or assets). Not affiliated with or endorsed by Mettle or Maxon.",
+    "pt-BR": "Views a 360 image in a flat frame: rectilinear camera, equidistant fisheye, little planet (stereographic), mirror ball or rotated equirectangular, with yaw, pitch, roll and field of view and an optional 15 degree grid with the horizon. Equivalente independente da ferramenta \"Mantra Globe Preview\" da Mettle para o AUREA, escrito do zero (matematica, presets e materiais proprios; nenhum codigo, preset ou recurso da Mettle). Sem vinculo com a Mettle ou a Maxon."
+  },
+  "category": "MX Mantra",
+  "kind": "shader",
+  "params": [
+    {
+      "id": "gpProj",
+      "type": "enum",
+      "label": "Projection",
+      "options": [
+        "Rectilinear",
+        "Fisheye (Equidistant)",
+        "Little Planet (Stereographic)",
+        "Mirror Ball",
+        "Equirectangular (Rotated)"
+      ],
+      "default": 0
+    },
+    {
+      "id": "gpGrid",
+      "type": "bool",
+      "label": "Show 15 deg Grid",
+      "default": false
+    },
+    {
+      "id": "gpGridColor",
+      "type": "color",
+      "label": "Grid Color",
+      "default": "#FFFFFF",
+      "visible_if": {
+        "param": "gpGrid",
+        "equals": true
+      }
+    },
+    {
+      "id": "gpHorizon",
+      "type": "float",
+      "label": "Horizon Line",
+      "default": 1,
+      "min": 0,
+      "max": 1,
+      "visible_if": {
+        "param": "gpGrid",
+        "equals": true
+      }
+    },
+    {
+      "id": "mxFormat",
+      "type": "enum",
+      "label": "Input Format",
+      "options": [
+        "360 Mono (Equirectangular)",
+        "360 Stereo Over / Under",
+        "360 Stereo Side by Side",
+        "Flat (Rectilinear)"
+      ],
+      "default": 0
+    },
+    {
+      "id": "flatFov",
+      "type": "float",
+      "label": "Flat Field of View (deg)",
+      "default": 90,
+      "min": 10,
+      "max": 170,
+      "visible_if": {
+        "param": "mxFormat",
+        "equals": 3
+      }
+    },
+    {
+      "id": "edgeMode",
+      "type": "enum",
+      "label": "Flat Edges",
+      "options": [
+        "Transparent",
+        "Clamp",
+        "Mirror",
+        "Tile"
+      ],
+      "default": 0,
+      "visible_if": {
+        "param": "mxFormat",
+        "equals": 3
+      }
+    },
+    {
+      "id": "viewFov",
+      "type": "float",
+      "label": "View Field of View (deg)",
+      "default": 90,
+      "min": 5,
+      "max": 179
+    },
+    {
+      "id": "viewYaw",
+      "type": "angle",
+      "label": "View Yaw",
+      "default": 0,
+      "min": -360,
+      "max": 360
+    },
+    {
+      "id": "viewPitch",
+      "type": "angle",
+      "label": "View Pitch",
+      "default": 0,
+      "min": -360,
+      "max": 360
+    },
+    {
+      "id": "viewRoll",
+      "type": "angle",
+      "label": "View Roll",
+      "default": 0,
+      "min": -360,
+      "max": 360
+    },
+    {
+      "id": "srcYaw",
+      "type": "angle",
+      "label": "Source Yaw",
+      "default": 0,
+      "min": -360,
+      "max": 360
+    },
+    {
+      "id": "srcPitch",
+      "type": "angle",
+      "label": "Source Pitch",
+      "default": 0,
+      "min": -360,
+      "max": 360
+    },
+    {
+      "id": "srcRoll",
+      "type": "angle",
+      "label": "Source Roll",
+      "default": 0,
+      "min": -360,
+      "max": 360
+    },
+    {
+      "id": "quality",
+      "type": "enum",
+      "label": "Quality",
+      "options": [
+        "Draft (1 sample)",
+        "Good (4 samples)",
+        "Best (9 samples)",
+        "Ultra (16 samples)"
+      ],
+      "default": 1
+    },
+    {
+      "id": "sharpness",
+      "type": "float",
+      "label": "Sharpness",
+      "default": 0,
+      "min": -1,
+      "max": 1
+    },
+    {
+      "id": "mixOrig",
+      "type": "float",
+      "label": "Blend With Original",
+      "default": 0,
+      "min": 0,
+      "max": 100
+    }
+  ],
+  "parameterStorage": "texture",
+  "presets": [
+    {
+      "name": "Front View",
+      "set": {},
+      "id": "front-view"
+    },
+    {
+      "name": "Little Planet",
+      "set": {
+        "gpProj": 2,
+        "viewPitch": -90,
+        "viewFov": 300
+      },
+      "id": "little-planet"
+    },
+    {
+      "name": "Fisheye 180",
+      "set": {
+        "gpProj": 1,
+        "viewFov": 180
+      },
+      "id": "fisheye-180"
+    },
+    {
+      "name": "Mirror Ball",
+      "set": {
+        "gpProj": 3
+      },
+      "id": "mirror-ball"
+    },
+    {
+      "name": "Look Up",
+      "set": {
+        "viewPitch": 70,
+        "viewFov": 110
+      },
+      "id": "look-up"
+    },
+    {
+      "name": "Grid Check",
+      "set": {
+        "gpGrid": true,
+        "viewFov": 120
+      },
+      "id": "grid-check"
+    }
+  ],
+  "passes": [
+    {
+      "shader": "pass1.frag",
+      "target": "mxl1",
+      "scale": 0.5
+    },
+    {
+      "shader": "pass2.frag",
+      "target": "mxl2",
+      "scale": 0.25,
+      "inputs": {
+        "mxl1": "mxl1"
+      }
+    },
+    {
+      "shader": "pass3.frag",
+      "inputs": {
+        "mxl1": "mxl1",
+        "mxl2": "mxl2"
+      }
+    }
+  ]
+}

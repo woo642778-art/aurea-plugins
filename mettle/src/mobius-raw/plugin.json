@@ -1,0 +1,283 @@
+{
+  "aureaPlugin": 3.1,
+  "id": "community.mxfx.mobius-raw",
+  "version": "1.0.0",
+  "author": "aurea-plugins (independent implementation)",
+  "name": {
+    "en": "MX Mantra Mobius Raw",
+    "pt-BR": "MX Mantra Mobius Raw"
+  },
+  "description": {
+    "en": "A free Mobius transform w = (a z + b) / (c z + d) of the sphere, entered as four complex numbers (normalised to determinant 1) around a chosen frame centre, with an amount that interpolates from the identity for smooth animation. Independent counterpart of the Mettle tool \"Mantra Mobius Raw\" for AUREA, written from scratch (own maths, presets and materials; no Mettle code, presets or assets). Not affiliated with or endorsed by Mettle or Maxon.",
+    "pt-BR": "A free Mobius transform w = (a z + b) / (c z + d) of the sphere, entered as four complex numbers (normalised to determinant 1) around a chosen frame centre, with an amount that interpolates from the identity for smooth animation. Equivalente independente da ferramenta \"Mantra Mobius Raw\" da Mettle para o AUREA, escrito do zero (matematica, presets e materiais proprios; nenhum codigo, preset ou recurso da Mettle). Sem vinculo com a Mettle ou a Maxon."
+  },
+  "category": "MX Mantra",
+  "kind": "shader",
+  "params": [
+    {
+      "id": "aRe",
+      "type": "float",
+      "label": "a (real)",
+      "default": 1,
+      "min": -10,
+      "max": 10
+    },
+    {
+      "id": "aIm",
+      "type": "float",
+      "label": "a (imaginary)",
+      "default": 0,
+      "min": -10,
+      "max": 10
+    },
+    {
+      "id": "bRe",
+      "type": "float",
+      "label": "b (real)",
+      "default": 0.3,
+      "min": -10,
+      "max": 10
+    },
+    {
+      "id": "bIm",
+      "type": "float",
+      "label": "b (imaginary)",
+      "default": 0,
+      "min": -10,
+      "max": 10
+    },
+    {
+      "id": "cRe",
+      "type": "float",
+      "label": "c (real)",
+      "default": 0,
+      "min": -10,
+      "max": 10
+    },
+    {
+      "id": "cIm",
+      "type": "float",
+      "label": "c (imaginary)",
+      "default": 0,
+      "min": -10,
+      "max": 10
+    },
+    {
+      "id": "dRe",
+      "type": "float",
+      "label": "d (real)",
+      "default": 1,
+      "min": -10,
+      "max": 10
+    },
+    {
+      "id": "dIm",
+      "type": "float",
+      "label": "d (imaginary)",
+      "default": 0,
+      "min": -10,
+      "max": 10
+    },
+    {
+      "id": "rawAmount",
+      "type": "float",
+      "label": "Amount (from identity, %)",
+      "default": 100,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "cLon",
+      "type": "angle",
+      "label": "Frame Center Longitude",
+      "default": 0,
+      "min": -360,
+      "max": 360
+    },
+    {
+      "id": "cLat",
+      "type": "angle",
+      "label": "Frame Center Latitude",
+      "default": 0,
+      "min": -360,
+      "max": 360
+    },
+    {
+      "id": "mxFormat",
+      "type": "enum",
+      "label": "Input Format",
+      "options": [
+        "360 Mono (Equirectangular)",
+        "360 Stereo Over / Under",
+        "360 Stereo Side by Side",
+        "Flat (Rectilinear)"
+      ],
+      "default": 0
+    },
+    {
+      "id": "flatFov",
+      "type": "float",
+      "label": "Flat Field of View (deg)",
+      "default": 90,
+      "min": 10,
+      "max": 170,
+      "visible_if": {
+        "param": "mxFormat",
+        "equals": 3
+      }
+    },
+    {
+      "id": "edgeMode",
+      "type": "enum",
+      "label": "Flat Edges",
+      "options": [
+        "Transparent",
+        "Clamp",
+        "Mirror",
+        "Tile"
+      ],
+      "default": 0,
+      "visible_if": {
+        "param": "mxFormat",
+        "equals": 3
+      }
+    },
+    {
+      "id": "srcYaw",
+      "type": "angle",
+      "label": "Source Yaw",
+      "default": 0,
+      "min": -360,
+      "max": 360
+    },
+    {
+      "id": "srcPitch",
+      "type": "angle",
+      "label": "Source Pitch",
+      "default": 0,
+      "min": -360,
+      "max": 360
+    },
+    {
+      "id": "srcRoll",
+      "type": "angle",
+      "label": "Source Roll",
+      "default": 0,
+      "min": -360,
+      "max": 360
+    },
+    {
+      "id": "quality",
+      "type": "enum",
+      "label": "Quality",
+      "options": [
+        "Draft (1 sample)",
+        "Good (4 samples)",
+        "Best (9 samples)",
+        "Ultra (16 samples)"
+      ],
+      "default": 1
+    },
+    {
+      "id": "sharpness",
+      "type": "float",
+      "label": "Sharpness",
+      "default": 0,
+      "min": -1,
+      "max": 1
+    },
+    {
+      "id": "mixOrig",
+      "type": "float",
+      "label": "Blend With Original",
+      "default": 0,
+      "min": 0,
+      "max": 100
+    }
+  ],
+  "parameterStorage": "texture",
+  "presets": [
+    {
+      "name": "Parabolic Drift",
+      "set": {
+        "bRe": 0.5
+      },
+      "id": "parabolic-drift"
+    },
+    {
+      "name": "Hyperbolic",
+      "set": {
+        "aRe": 2.0,
+        "bRe": 0,
+        "dRe": 0.5
+      },
+      "id": "hyperbolic"
+    },
+    {
+      "name": "Elliptic Turn",
+      "set": {
+        "aRe": 0.707,
+        "aIm": 0.707,
+        "bRe": 0,
+        "dRe": 0.707,
+        "dIm": -0.707
+      },
+      "id": "elliptic-turn"
+    },
+    {
+      "name": "Loxodromic",
+      "set": {
+        "aRe": 1.5,
+        "aIm": 0.8,
+        "bRe": 0,
+        "dRe": 0.5,
+        "dIm": -0.3
+      },
+      "id": "loxodromic"
+    },
+    {
+      "name": "Inversion Swap",
+      "set": {
+        "aRe": 0,
+        "bRe": 1,
+        "cRe": -1,
+        "dRe": 0
+      },
+      "id": "inversion-swap"
+    },
+    {
+      "name": "Mixed",
+      "set": {
+        "aRe": 1.2,
+        "aIm": 0.2,
+        "bRe": 0.4,
+        "bIm": -0.3,
+        "cRe": 0.2,
+        "cIm": 0.1
+      },
+      "id": "mixed"
+    }
+  ],
+  "passes": [
+    {
+      "shader": "pass1.frag",
+      "target": "mxl1",
+      "scale": 0.5
+    },
+    {
+      "shader": "pass2.frag",
+      "target": "mxl2",
+      "scale": 0.25,
+      "inputs": {
+        "mxl1": "mxl1"
+      }
+    },
+    {
+      "shader": "pass3.frag",
+      "inputs": {
+        "mxl1": "mxl1",
+        "mxl2": "mxl2"
+      }
+    }
+  ]
+}

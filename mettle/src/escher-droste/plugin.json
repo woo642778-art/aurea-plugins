@@ -1,0 +1,277 @@
+{
+  "aureaPlugin": 3.1,
+  "id": "community.mxfx.escher-droste",
+  "version": "1.0.0",
+  "author": "aurea-plugins (independent implementation)",
+  "name": {
+    "en": "MX Mantra Escher Droste",
+    "pt-BR": "MX Mantra Escher Droste"
+  },
+  "description": {
+    "en": "Escher-style Droste recursion: the ring between an inner and an outer radius around any centre repeats forever inward, optionally twisted into 1 to 6 spiral strands (complex log rotation), with zoom along the recursion, rotation and filling of transparent areas with deeper copies. Independent counterpart of the Mettle tool \"Mantra Escher Droste\" for AUREA, written from scratch (own maths, presets and materials; no Mettle code, presets or assets). Not affiliated with or endorsed by Mettle or Maxon.",
+    "pt-BR": "Escher-style Droste recursion: the ring between an inner and an outer radius around any centre repeats forever inward, optionally twisted into 1 to 6 spiral strands (complex log rotation), with zoom along the recursion, rotation and filling of transparent areas with deeper copies. Equivalente independente da ferramenta \"Mantra Escher Droste\" da Mettle para o AUREA, escrito do zero (matematica, presets e materiais proprios; nenhum codigo, preset ou recurso da Mettle). Sem vinculo com a Mettle ou a Maxon."
+  },
+  "category": "MX Mantra",
+  "kind": "shader",
+  "params": [
+    {
+      "id": "cLon",
+      "type": "angle",
+      "label": "Center Longitude",
+      "default": 0,
+      "min": -360,
+      "max": 360
+    },
+    {
+      "id": "cLat",
+      "type": "angle",
+      "label": "Center Latitude",
+      "default": 0,
+      "min": -360,
+      "max": 360
+    },
+    {
+      "id": "drOuter",
+      "type": "float",
+      "label": "Outer Radius",
+      "default": 1.0,
+      "min": 0.05,
+      "max": 20
+    },
+    {
+      "id": "drInner",
+      "type": "float",
+      "label": "Inner Size (%)",
+      "default": 25,
+      "min": 1,
+      "max": 95
+    },
+    {
+      "id": "drSpiral",
+      "type": "bool",
+      "label": "Spiral",
+      "default": true
+    },
+    {
+      "id": "drStrands",
+      "type": "int",
+      "label": "Strands",
+      "default": 1,
+      "min": -6,
+      "max": 6
+    },
+    {
+      "id": "drZoom",
+      "type": "float",
+      "label": "Zoom (% of period)",
+      "default": 0,
+      "min": -1000,
+      "max": 1000
+    },
+    {
+      "id": "drZoomSpeed",
+      "type": "float",
+      "label": "Zoom Speed",
+      "default": 0,
+      "min": -500,
+      "max": 500
+    },
+    {
+      "id": "drRot",
+      "type": "angle",
+      "label": "Rotation",
+      "default": 0,
+      "min": -360,
+      "max": 360
+    },
+    {
+      "id": "drRotSpeed",
+      "type": "float",
+      "label": "Rotation Speed (deg/s)",
+      "default": 0,
+      "min": -360,
+      "max": 360
+    },
+    {
+      "id": "drFill",
+      "type": "enum",
+      "label": "Centre",
+      "options": [
+        "Repeat The Ring",
+        "Fill Transparent Areas With Copies"
+      ],
+      "default": 0
+    },
+    {
+      "id": "drLevels",
+      "type": "int",
+      "label": "Fill Levels",
+      "default": 4,
+      "min": 1,
+      "max": 8,
+      "visible_if": {
+        "param": "drFill",
+        "equals": 1
+      }
+    },
+    {
+      "id": "mxFormat",
+      "type": "enum",
+      "label": "Input Format",
+      "options": [
+        "360 Mono (Equirectangular)",
+        "360 Stereo Over / Under",
+        "360 Stereo Side by Side",
+        "Flat (Rectilinear)"
+      ],
+      "default": 0
+    },
+    {
+      "id": "flatFov",
+      "type": "float",
+      "label": "Flat Field of View (deg)",
+      "default": 90,
+      "min": 10,
+      "max": 170,
+      "visible_if": {
+        "param": "mxFormat",
+        "equals": 3
+      }
+    },
+    {
+      "id": "edgeMode",
+      "type": "enum",
+      "label": "Flat Edges",
+      "options": [
+        "Transparent",
+        "Clamp",
+        "Mirror",
+        "Tile"
+      ],
+      "default": 0,
+      "visible_if": {
+        "param": "mxFormat",
+        "equals": 3
+      }
+    },
+    {
+      "id": "srcYaw",
+      "type": "angle",
+      "label": "Source Yaw",
+      "default": 0,
+      "min": -360,
+      "max": 360
+    },
+    {
+      "id": "srcPitch",
+      "type": "angle",
+      "label": "Source Pitch",
+      "default": 0,
+      "min": -360,
+      "max": 360
+    },
+    {
+      "id": "srcRoll",
+      "type": "angle",
+      "label": "Source Roll",
+      "default": 0,
+      "min": -360,
+      "max": 360
+    },
+    {
+      "id": "quality",
+      "type": "enum",
+      "label": "Quality",
+      "options": [
+        "Draft (1 sample)",
+        "Good (4 samples)",
+        "Best (9 samples)",
+        "Ultra (16 samples)"
+      ],
+      "default": 1
+    },
+    {
+      "id": "sharpness",
+      "type": "float",
+      "label": "Sharpness",
+      "default": 0,
+      "min": -1,
+      "max": 1
+    },
+    {
+      "id": "mixOrig",
+      "type": "float",
+      "label": "Blend With Original",
+      "default": 0,
+      "min": 0,
+      "max": 100
+    }
+  ],
+  "parameterStorage": "texture",
+  "presets": [
+    {
+      "name": "Droste Spiral",
+      "set": {},
+      "id": "droste-spiral"
+    },
+    {
+      "name": "Infinite Zoom",
+      "set": {
+        "drZoomSpeed": 30
+      },
+      "id": "infinite-zoom"
+    },
+    {
+      "name": "Double Strand",
+      "set": {
+        "drStrands": 2
+      },
+      "id": "double-strand"
+    },
+    {
+      "name": "Plain Recursion",
+      "set": {
+        "drSpiral": false
+      },
+      "id": "plain-recursion"
+    },
+    {
+      "name": "Tight Spiral",
+      "set": {
+        "drInner": 55,
+        "drStrands": 1
+      },
+      "id": "tight-spiral"
+    },
+    {
+      "name": "Reverse Spiral Zoom",
+      "set": {
+        "drStrands": -1,
+        "drZoomSpeed": -25
+      },
+      "id": "reverse-spiral-zoom"
+    }
+  ],
+  "passes": [
+    {
+      "shader": "pass1.frag",
+      "target": "mxl1",
+      "scale": 0.5
+    },
+    {
+      "shader": "pass2.frag",
+      "target": "mxl2",
+      "scale": 0.25,
+      "inputs": {
+        "mxl1": "mxl1"
+      }
+    },
+    {
+      "shader": "pass3.frag",
+      "inputs": {
+        "mxl1": "mxl1",
+        "mxl2": "mxl2"
+      }
+    }
+  ]
+}

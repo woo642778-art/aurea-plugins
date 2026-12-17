@@ -1,0 +1,351 @@
+{
+  "aureaPlugin": 3.1,
+  "id": "community.mxfx.primitivz",
+  "version": "1.0.0",
+  "author": "aurea-plugins (independent implementation)",
+  "name": {
+    "en": "MX Mantra Primitivz",
+    "pt-BR": "MX Mantra Primitivz"
+  },
+  "description": {
+    "en": "Ray-marched 3D primitives (cube, sphere, torus, octahedron, cylinder, capsule, tetrahedron) in the panorama with ring, cloud, helix, wall or single layouts, spin and orbit; mirror, glass, wrapped panorama or diffuse materials lit by the panorama itself. Independent counterpart of the Mettle tool \"Mantra Primitivz\" for AUREA, written from scratch (own maths, presets and materials; no Mettle code, presets or assets). Not affiliated with or endorsed by Mettle or Maxon.",
+    "pt-BR": "Ray-marched 3D primitives (cube, sphere, torus, octahedron, cylinder, capsule, tetrahedron) in the panorama with ring, cloud, helix, wall or single layouts, spin and orbit; mirror, glass, wrapped panorama or diffuse materials lit by the panorama itself. Equivalente independente da ferramenta \"Mantra Primitivz\" da Mettle para o AUREA, escrito do zero (matematica, presets e materiais proprios; nenhum codigo, preset ou recurso da Mettle). Sem vinculo com a Mettle ou a Maxon."
+  },
+  "category": "MX Mantra",
+  "kind": "shader",
+  "params": [
+    {
+      "id": "obCount",
+      "type": "int",
+      "label": "Count",
+      "default": 10,
+      "min": 1,
+      "max": 24
+    },
+    {
+      "id": "obLayout",
+      "type": "enum",
+      "label": "Layout",
+      "options": [
+        "Ring",
+        "Random Cloud",
+        "Helix",
+        "Grid Wall",
+        "Single"
+      ],
+      "default": 0
+    },
+    {
+      "id": "obDist",
+      "type": "float",
+      "label": "Distance",
+      "default": 3.0,
+      "min": 0.5,
+      "max": 50
+    },
+    {
+      "id": "obRadius",
+      "type": "float",
+      "label": "Size",
+      "default": 0.45,
+      "min": 0.01,
+      "max": 20
+    },
+    {
+      "id": "obSizeRand",
+      "type": "float",
+      "label": "Size Randomness",
+      "default": 30,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "obSpread",
+      "type": "angle",
+      "label": "Spread",
+      "default": 360,
+      "min": -360,
+      "max": 360
+    },
+    {
+      "id": "obElev",
+      "type": "angle",
+      "label": "Elevation",
+      "default": -6,
+      "min": -90,
+      "max": 90
+    },
+    {
+      "id": "obOrbit",
+      "type": "float",
+      "label": "Orbit Speed (deg/s)",
+      "default": 8,
+      "min": -360,
+      "max": 360
+    },
+    {
+      "id": "obBob",
+      "type": "float",
+      "label": "Bob",
+      "default": 0,
+      "min": 0,
+      "max": 200
+    },
+    {
+      "id": "obSeed",
+      "type": "int",
+      "label": "Random Seed",
+      "default": 1,
+      "min": 0,
+      "max": 9999
+    },
+    {
+      "id": "pzShape",
+      "type": "enum",
+      "label": "Shape",
+      "options": [
+        "Cube",
+        "Sphere",
+        "Torus",
+        "Octahedron",
+        "Cylinder",
+        "Capsule",
+        "Tetrahedron"
+      ],
+      "default": 0
+    },
+    {
+      "id": "pzRound",
+      "type": "float",
+      "label": "Roundness",
+      "default": 20,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "pzSpin",
+      "type": "float",
+      "label": "Spin Speed (deg/s)",
+      "default": 20,
+      "min": -720,
+      "max": 720
+    },
+    {
+      "id": "pzMat",
+      "type": "enum",
+      "label": "Material",
+      "options": [
+        "Mirror",
+        "Glass",
+        "Wrapped Panorama",
+        "Diffuse (Lit By Panorama)"
+      ],
+      "default": 0
+    },
+    {
+      "id": "pzTint",
+      "type": "color",
+      "label": "Tint",
+      "default": "#F0F2F6"
+    },
+    {
+      "id": "pzFresnel",
+      "type": "float",
+      "label": "Fresnel",
+      "default": 60,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "pzIor",
+      "type": "float",
+      "label": "Index of Refraction",
+      "default": 1.45,
+      "min": 1.01,
+      "max": 3
+    },
+    {
+      "id": "pzRough",
+      "type": "float",
+      "label": "Roughness",
+      "default": 0,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "pzSteps",
+      "type": "int",
+      "label": "March Steps",
+      "default": 80,
+      "min": 16,
+      "max": 160
+    },
+    {
+      "id": "mxFormat",
+      "type": "enum",
+      "label": "Input Format",
+      "options": [
+        "360 Mono (Equirectangular)",
+        "360 Stereo Over / Under",
+        "360 Stereo Side by Side",
+        "Flat (Rectilinear)"
+      ],
+      "default": 0
+    },
+    {
+      "id": "flatFov",
+      "type": "float",
+      "label": "Flat Field of View (deg)",
+      "default": 90,
+      "min": 10,
+      "max": 170,
+      "visible_if": {
+        "param": "mxFormat",
+        "equals": 3
+      }
+    },
+    {
+      "id": "edgeMode",
+      "type": "enum",
+      "label": "Flat Edges",
+      "options": [
+        "Transparent",
+        "Clamp",
+        "Mirror",
+        "Tile"
+      ],
+      "default": 0,
+      "visible_if": {
+        "param": "mxFormat",
+        "equals": 3
+      }
+    },
+    {
+      "id": "srcYaw",
+      "type": "angle",
+      "label": "Source Yaw",
+      "default": 0,
+      "min": -360,
+      "max": 360
+    },
+    {
+      "id": "srcPitch",
+      "type": "angle",
+      "label": "Source Pitch",
+      "default": 0,
+      "min": -360,
+      "max": 360
+    },
+    {
+      "id": "srcRoll",
+      "type": "angle",
+      "label": "Source Roll",
+      "default": 0,
+      "min": -360,
+      "max": 360
+    },
+    {
+      "id": "quality",
+      "type": "enum",
+      "label": "Quality",
+      "options": [
+        "Draft (1 sample)",
+        "Good (4 samples)",
+        "Best (9 samples)",
+        "Ultra (16 samples)"
+      ],
+      "default": 1
+    },
+    {
+      "id": "sharpness",
+      "type": "float",
+      "label": "Sharpness",
+      "default": 0,
+      "min": -1,
+      "max": 1
+    },
+    {
+      "id": "mixOrig",
+      "type": "float",
+      "label": "Blend With Original",
+      "default": 0,
+      "min": 0,
+      "max": 100
+    }
+  ],
+  "parameterStorage": "texture",
+  "presets": [
+    {
+      "name": "Mirror Cubes",
+      "set": {},
+      "id": "mirror-cubes"
+    },
+    {
+      "name": "Glass Tori",
+      "set": {
+        "pzShape": 2,
+        "pzMat": 1
+      },
+      "id": "glass-tori"
+    },
+    {
+      "name": "Panorama Dice",
+      "set": {
+        "pzMat": 2,
+        "obLayout": 1,
+        "obCount": 14
+      },
+      "id": "panorama-dice"
+    },
+    {
+      "name": "Clay Octahedra",
+      "set": {
+        "pzShape": 3,
+        "pzMat": 3,
+        "pzTint": "#E8DCCB"
+      },
+      "id": "clay-octahedra"
+    },
+    {
+      "name": "Capsule Helix",
+      "set": {
+        "pzShape": 5,
+        "obLayout": 2,
+        "obCount": 16,
+        "obRadius": 0.3
+      },
+      "id": "capsule-helix"
+    },
+    {
+      "name": "Crystal Tetrahedra",
+      "set": {
+        "pzShape": 6,
+        "pzMat": 1,
+        "pzRound": 5
+      },
+      "id": "crystal-tetrahedra"
+    }
+  ],
+  "passes": [
+    {
+      "shader": "pass1.frag",
+      "target": "mxl1",
+      "scale": 0.5
+    },
+    {
+      "shader": "pass2.frag",
+      "target": "mxl2",
+      "scale": 0.25,
+      "inputs": {
+        "mxl1": "mxl1"
+      }
+    },
+    {
+      "shader": "pass3.frag",
+      "inputs": {
+        "mxl1": "mxl1",
+        "mxl2": "mxl2"
+      }
+    }
+  ]
+}

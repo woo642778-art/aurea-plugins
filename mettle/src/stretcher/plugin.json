@@ -1,0 +1,229 @@
+{
+  "aureaPlugin": 3.1,
+  "id": "community.mxfx.stretcher",
+  "version": "1.0.0",
+  "author": "aurea-plugins (independent implementation)",
+  "name": {
+    "en": "MX Mantra Stretcher",
+    "pt-BR": "MX Mantra Stretcher"
+  },
+  "description": {
+    "en": "Stretches the sphere around an axis: radial power stretch (bulge or pinch), a smooth side squeeze at any angle and a shift toward or away from the axis. Independent counterpart of the Mettle tool \"Mantra Stretcher\" for AUREA, written from scratch (own maths, presets and materials; no Mettle code, presets or assets). Not affiliated with or endorsed by Mettle or Maxon.",
+    "pt-BR": "Stretches the sphere around an axis: radial power stretch (bulge or pinch), a smooth side squeeze at any angle and a shift toward or away from the axis. Equivalente independente da ferramenta \"Mantra Stretcher\" da Mettle para o AUREA, escrito do zero (matematica, presets e materiais proprios; nenhum codigo, preset ou recurso da Mettle). Sem vinculo com a Mettle ou a Maxon."
+  },
+  "category": "MX Mantra",
+  "kind": "shader",
+  "params": [
+    {
+      "id": "axLon",
+      "type": "angle",
+      "label": "Axis Longitude",
+      "default": 0,
+      "min": -360,
+      "max": 360
+    },
+    {
+      "id": "axLat",
+      "type": "angle",
+      "label": "Axis Latitude",
+      "default": 0,
+      "min": -360,
+      "max": 360
+    },
+    {
+      "id": "stPower",
+      "type": "float",
+      "label": "Radial Stretch (%)",
+      "default": 140,
+      "min": 5,
+      "max": 500
+    },
+    {
+      "id": "stSqueeze",
+      "type": "float",
+      "label": "Side Squeeze (%)",
+      "default": 100,
+      "min": 5,
+      "max": 500
+    },
+    {
+      "id": "stSqueezeAngle",
+      "type": "angle",
+      "label": "Squeeze Angle",
+      "default": 0,
+      "min": -360,
+      "max": 360
+    },
+    {
+      "id": "stShift",
+      "type": "float",
+      "label": "Shift Toward Axis",
+      "default": 0,
+      "min": -200,
+      "max": 200
+    },
+    {
+      "id": "mxFormat",
+      "type": "enum",
+      "label": "Input Format",
+      "options": [
+        "360 Mono (Equirectangular)",
+        "360 Stereo Over / Under",
+        "360 Stereo Side by Side",
+        "Flat (Rectilinear)"
+      ],
+      "default": 0
+    },
+    {
+      "id": "flatFov",
+      "type": "float",
+      "label": "Flat Field of View (deg)",
+      "default": 90,
+      "min": 10,
+      "max": 170,
+      "visible_if": {
+        "param": "mxFormat",
+        "equals": 3
+      }
+    },
+    {
+      "id": "edgeMode",
+      "type": "enum",
+      "label": "Flat Edges",
+      "options": [
+        "Transparent",
+        "Clamp",
+        "Mirror",
+        "Tile"
+      ],
+      "default": 0,
+      "visible_if": {
+        "param": "mxFormat",
+        "equals": 3
+      }
+    },
+    {
+      "id": "srcYaw",
+      "type": "angle",
+      "label": "Source Yaw",
+      "default": 0,
+      "min": -360,
+      "max": 360
+    },
+    {
+      "id": "srcPitch",
+      "type": "angle",
+      "label": "Source Pitch",
+      "default": 0,
+      "min": -360,
+      "max": 360
+    },
+    {
+      "id": "srcRoll",
+      "type": "angle",
+      "label": "Source Roll",
+      "default": 0,
+      "min": -360,
+      "max": 360
+    },
+    {
+      "id": "quality",
+      "type": "enum",
+      "label": "Quality",
+      "options": [
+        "Draft (1 sample)",
+        "Good (4 samples)",
+        "Best (9 samples)",
+        "Ultra (16 samples)"
+      ],
+      "default": 1
+    },
+    {
+      "id": "sharpness",
+      "type": "float",
+      "label": "Sharpness",
+      "default": 0,
+      "min": -1,
+      "max": 1
+    },
+    {
+      "id": "mixOrig",
+      "type": "float",
+      "label": "Blend With Original",
+      "default": 0,
+      "min": 0,
+      "max": 100
+    }
+  ],
+  "parameterStorage": "texture",
+  "presets": [
+    {
+      "name": "Bulge Center",
+      "set": {},
+      "id": "bulge-center"
+    },
+    {
+      "name": "Pinch Center",
+      "set": {
+        "stPower": 60
+      },
+      "id": "pinch-center"
+    },
+    {
+      "name": "Wide Front",
+      "set": {
+        "stPower": 100,
+        "stSqueeze": 200
+      },
+      "id": "wide-front"
+    },
+    {
+      "name": "Tall Front",
+      "set": {
+        "stPower": 100,
+        "stSqueeze": 200,
+        "stSqueezeAngle": 90
+      },
+      "id": "tall-front"
+    },
+    {
+      "name": "Sky Stretch",
+      "set": {
+        "axLat": 90,
+        "stPower": 180
+      },
+      "id": "sky-stretch"
+    },
+    {
+      "name": "Pull Toward Floor",
+      "set": {
+        "axLat": -90,
+        "stShift": 60,
+        "stPower": 100
+      },
+      "id": "pull-toward-floor"
+    }
+  ],
+  "passes": [
+    {
+      "shader": "pass1.frag",
+      "target": "mxl1",
+      "scale": 0.5
+    },
+    {
+      "shader": "pass2.frag",
+      "target": "mxl2",
+      "scale": 0.25,
+      "inputs": {
+        "mxl1": "mxl1"
+      }
+    },
+    {
+      "shader": "pass3.frag",
+      "inputs": {
+        "mxl1": "mxl1",
+        "mxl2": "mxl2"
+      }
+    }
+  ]
+}

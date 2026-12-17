@@ -1,0 +1,358 @@
+{
+  "aureaPlugin": 3.1,
+  "id": "community.mxfx.spherify",
+  "version": "1.0.0",
+  "author": "aurea-plugins (independent implementation)",
+  "name": {
+    "en": "MX Mantra Spherify",
+    "pt-BR": "MX Mantra Spherify"
+  },
+  "description": {
+    "en": "Turns a 360 image into spheres in a flat frame: globes with the panorama on their surface, mirror balls reflecting it or crystal balls refracting it; single, row, grid or random layouts, turn, tilt, spin, shading, rim light and transparent, colour or panorama backgrounds. Independent counterpart of the Mettle tool \"Mantra Spherify\" for AUREA, written from scratch (own maths, presets and materials; no Mettle code, presets or assets). Not affiliated with or endorsed by Mettle or Maxon.",
+    "pt-BR": "Turns a 360 image into spheres in a flat frame: globes with the panorama on their surface, mirror balls reflecting it or crystal balls refracting it; single, row, grid or random layouts, turn, tilt, spin, shading, rim light and transparent, colour or panorama backgrounds. Equivalente independente da ferramenta \"Mantra Spherify\" da Mettle para o AUREA, escrito do zero (matematica, presets e materiais proprios; nenhum codigo, preset ou recurso da Mettle). Sem vinculo com a Mettle ou a Maxon."
+  },
+  "category": "MX Mantra",
+  "kind": "shader",
+  "params": [
+    {
+      "id": "spMode",
+      "type": "enum",
+      "label": "Sphere",
+      "options": [
+        "Mirror Ball (Reflection)",
+        "Globe (Panorama On Surface)",
+        "Crystal Ball (Refraction)"
+      ],
+      "default": 1
+    },
+    {
+      "id": "spLayout",
+      "type": "enum",
+      "label": "Layout",
+      "options": [
+        "Single",
+        "Row",
+        "Grid",
+        "Random"
+      ],
+      "default": 0
+    },
+    {
+      "id": "spCount",
+      "type": "int",
+      "label": "Count",
+      "default": 3,
+      "min": 1,
+      "max": 16
+    },
+    {
+      "id": "spSize",
+      "type": "float",
+      "label": "Size (% of frame height)",
+      "default": 70,
+      "min": 2,
+      "max": 200
+    },
+    {
+      "id": "spSpacing",
+      "type": "float",
+      "label": "Spacing (%)",
+      "default": 120,
+      "min": 100,
+      "max": 400
+    },
+    {
+      "id": "spOffX",
+      "type": "float",
+      "label": "Offset X (%)",
+      "default": 0,
+      "min": -300,
+      "max": 300
+    },
+    {
+      "id": "spOffY",
+      "type": "float",
+      "label": "Offset Y (%)",
+      "default": 0,
+      "min": -300,
+      "max": 300
+    },
+    {
+      "id": "spTurn",
+      "type": "angle",
+      "label": "Turn",
+      "default": 0,
+      "min": -360,
+      "max": 360
+    },
+    {
+      "id": "spTilt",
+      "type": "angle",
+      "label": "Tilt",
+      "default": 15,
+      "min": -360,
+      "max": 360
+    },
+    {
+      "id": "spSpin",
+      "type": "float",
+      "label": "Spin Speed (deg/s)",
+      "default": 15,
+      "min": -360,
+      "max": 360
+    },
+    {
+      "id": "spStagger",
+      "type": "float",
+      "label": "Turn Offset Per Sphere (deg)",
+      "default": 40,
+      "min": -360,
+      "max": 360
+    },
+    {
+      "id": "spShade",
+      "type": "float",
+      "label": "Shading",
+      "default": 50,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "spRim",
+      "type": "float",
+      "label": "Rim Light",
+      "default": 20,
+      "min": 0,
+      "max": 200
+    },
+    {
+      "id": "spBg",
+      "type": "enum",
+      "label": "Background",
+      "options": [
+        "Transparent",
+        "Color",
+        "Panorama View",
+        "Blurred Panorama"
+      ],
+      "default": 0
+    },
+    {
+      "id": "spBgColor",
+      "type": "color",
+      "label": "Background Color",
+      "default": "#101014",
+      "visible_if": {
+        "param": "spBg",
+        "equals": 1
+      }
+    },
+    {
+      "id": "spSeed",
+      "type": "int",
+      "label": "Random Seed",
+      "default": 1,
+      "min": 0,
+      "max": 9999
+    },
+    {
+      "id": "mxFormat",
+      "type": "enum",
+      "label": "Input Format",
+      "options": [
+        "360 Mono (Equirectangular)",
+        "360 Stereo Over / Under",
+        "360 Stereo Side by Side",
+        "Flat (Rectilinear)"
+      ],
+      "default": 0
+    },
+    {
+      "id": "flatFov",
+      "type": "float",
+      "label": "Flat Field of View (deg)",
+      "default": 90,
+      "min": 10,
+      "max": 170,
+      "visible_if": {
+        "param": "mxFormat",
+        "equals": 3
+      }
+    },
+    {
+      "id": "edgeMode",
+      "type": "enum",
+      "label": "Flat Edges",
+      "options": [
+        "Transparent",
+        "Clamp",
+        "Mirror",
+        "Tile"
+      ],
+      "default": 0,
+      "visible_if": {
+        "param": "mxFormat",
+        "equals": 3
+      }
+    },
+    {
+      "id": "viewFov",
+      "type": "float",
+      "label": "View Field of View (deg)",
+      "default": 90,
+      "min": 5,
+      "max": 179
+    },
+    {
+      "id": "viewYaw",
+      "type": "angle",
+      "label": "View Yaw",
+      "default": 0,
+      "min": -360,
+      "max": 360
+    },
+    {
+      "id": "viewPitch",
+      "type": "angle",
+      "label": "View Pitch",
+      "default": 0,
+      "min": -360,
+      "max": 360
+    },
+    {
+      "id": "viewRoll",
+      "type": "angle",
+      "label": "View Roll",
+      "default": 0,
+      "min": -360,
+      "max": 360
+    },
+    {
+      "id": "srcYaw",
+      "type": "angle",
+      "label": "Source Yaw",
+      "default": 0,
+      "min": -360,
+      "max": 360
+    },
+    {
+      "id": "srcPitch",
+      "type": "angle",
+      "label": "Source Pitch",
+      "default": 0,
+      "min": -360,
+      "max": 360
+    },
+    {
+      "id": "srcRoll",
+      "type": "angle",
+      "label": "Source Roll",
+      "default": 0,
+      "min": -360,
+      "max": 360
+    },
+    {
+      "id": "quality",
+      "type": "enum",
+      "label": "Quality",
+      "options": [
+        "Draft (1 sample)",
+        "Good (4 samples)",
+        "Best (9 samples)",
+        "Ultra (16 samples)"
+      ],
+      "default": 1
+    },
+    {
+      "id": "sharpness",
+      "type": "float",
+      "label": "Sharpness",
+      "default": 0,
+      "min": -1,
+      "max": 1
+    },
+    {
+      "id": "mixOrig",
+      "type": "float",
+      "label": "Blend With Original",
+      "default": 0,
+      "min": 0,
+      "max": 100
+    }
+  ],
+  "parameterStorage": "texture",
+  "presets": [
+    {
+      "name": "Spinning Globe",
+      "set": {},
+      "id": "spinning-globe"
+    },
+    {
+      "name": "Mirror Ball",
+      "set": {
+        "spMode": 0,
+        "spSpin": 0
+      },
+      "id": "mirror-ball"
+    },
+    {
+      "name": "Crystal Ball",
+      "set": {
+        "spMode": 2,
+        "spBg": 3
+      },
+      "id": "crystal-ball"
+    },
+    {
+      "name": "Planet Row",
+      "set": {
+        "spLayout": 1,
+        "spCount": 3,
+        "spSize": 40
+      },
+      "id": "planet-row"
+    },
+    {
+      "name": "Bubble Grid",
+      "set": {
+        "spLayout": 2,
+        "spCount": 8,
+        "spSize": 22,
+        "spMode": 0
+      },
+      "id": "bubble-grid"
+    },
+    {
+      "name": "Floating Worlds",
+      "set": {
+        "spLayout": 3,
+        "spCount": 7,
+        "spSize": 22,
+        "spBg": 1
+      },
+      "id": "floating-worlds"
+    }
+  ],
+  "passes": [
+    {
+      "shader": "pass1.frag",
+      "target": "mxl1",
+      "scale": 0.5
+    },
+    {
+      "shader": "pass2.frag",
+      "target": "mxl2",
+      "scale": 0.25,
+      "inputs": {
+        "mxl1": "mxl1"
+      }
+    },
+    {
+      "shader": "pass3.frag",
+      "inputs": {
+        "mxl1": "mxl1",
+        "mxl2": "mxl2"
+      }
+    }
+  ]
+}

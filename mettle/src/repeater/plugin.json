@@ -1,0 +1,276 @@
+{
+  "aureaPlugin": 3.1,
+  "id": "community.mxfx.repeater",
+  "version": "1.0.0",
+  "author": "aurea-plugins (independent implementation)",
+  "name": {
+    "en": "MX Mantra Repeater",
+    "pt-BR": "MX Mantra Repeater"
+  },
+  "description": {
+    "en": "Repeats the panorama around an axis: angular copies (conformal z^n or angle-only), mirrored alternates, spin and nested inward copies with a scale and a flow speed. Independent counterpart of the Mettle tool \"Mantra Repeater\" for AUREA, written from scratch (own maths, presets and materials; no Mettle code, presets or assets). Not affiliated with or endorsed by Mettle or Maxon.",
+    "pt-BR": "Repeats the panorama around an axis: angular copies (conformal z^n or angle-only), mirrored alternates, spin and nested inward copies with a scale and a flow speed. Equivalente independente da ferramenta \"Mantra Repeater\" da Mettle para o AUREA, escrito do zero (matematica, presets e materiais proprios; nenhum codigo, preset ou recurso da Mettle). Sem vinculo com a Mettle ou a Maxon."
+  },
+  "category": "MX Mantra",
+  "kind": "shader",
+  "params": [
+    {
+      "id": "axLon",
+      "type": "angle",
+      "label": "Axis Longitude",
+      "default": 0,
+      "min": -360,
+      "max": 360
+    },
+    {
+      "id": "axLat",
+      "type": "angle",
+      "label": "Axis Latitude",
+      "default": 0,
+      "min": -360,
+      "max": 360
+    },
+    {
+      "id": "rpCopies",
+      "type": "int",
+      "label": "Copies Around",
+      "default": 4,
+      "min": 1,
+      "max": 32
+    },
+    {
+      "id": "rpMirror",
+      "type": "bool",
+      "label": "Mirror Alternate Copies",
+      "default": true
+    },
+    {
+      "id": "rpConformal",
+      "type": "bool",
+      "label": "Keep Shapes (Conformal)",
+      "default": true
+    },
+    {
+      "id": "rpFix",
+      "type": "float",
+      "label": "Fixed Circle (deg from axis)",
+      "default": 90,
+      "min": 1,
+      "max": 179,
+      "visible_if": {
+        "param": "rpConformal",
+        "equals": true
+      }
+    },
+    {
+      "id": "rpSpin",
+      "type": "angle",
+      "label": "Spin",
+      "default": 0,
+      "min": -360,
+      "max": 360
+    },
+    {
+      "id": "rpSpinSpeed",
+      "type": "float",
+      "label": "Spin Speed (deg/s)",
+      "default": 0,
+      "min": -360,
+      "max": 360
+    },
+    {
+      "id": "rpRadial",
+      "type": "bool",
+      "label": "Repeat Inward",
+      "default": false
+    },
+    {
+      "id": "rpScale",
+      "type": "float",
+      "label": "Inward Copy Scale (%)",
+      "default": 300,
+      "min": 101,
+      "max": 5000,
+      "visible_if": {
+        "param": "rpRadial",
+        "equals": true
+      }
+    },
+    {
+      "id": "rpFlow",
+      "type": "float",
+      "label": "Inward Flow Speed",
+      "default": 0,
+      "min": -500,
+      "max": 500,
+      "visible_if": {
+        "param": "rpRadial",
+        "equals": true
+      }
+    },
+    {
+      "id": "mxFormat",
+      "type": "enum",
+      "label": "Input Format",
+      "options": [
+        "360 Mono (Equirectangular)",
+        "360 Stereo Over / Under",
+        "360 Stereo Side by Side",
+        "Flat (Rectilinear)"
+      ],
+      "default": 0
+    },
+    {
+      "id": "flatFov",
+      "type": "float",
+      "label": "Flat Field of View (deg)",
+      "default": 90,
+      "min": 10,
+      "max": 170,
+      "visible_if": {
+        "param": "mxFormat",
+        "equals": 3
+      }
+    },
+    {
+      "id": "edgeMode",
+      "type": "enum",
+      "label": "Flat Edges",
+      "options": [
+        "Transparent",
+        "Clamp",
+        "Mirror",
+        "Tile"
+      ],
+      "default": 0,
+      "visible_if": {
+        "param": "mxFormat",
+        "equals": 3
+      }
+    },
+    {
+      "id": "srcYaw",
+      "type": "angle",
+      "label": "Source Yaw",
+      "default": 0,
+      "min": -360,
+      "max": 360
+    },
+    {
+      "id": "srcPitch",
+      "type": "angle",
+      "label": "Source Pitch",
+      "default": 0,
+      "min": -360,
+      "max": 360
+    },
+    {
+      "id": "srcRoll",
+      "type": "angle",
+      "label": "Source Roll",
+      "default": 0,
+      "min": -360,
+      "max": 360
+    },
+    {
+      "id": "quality",
+      "type": "enum",
+      "label": "Quality",
+      "options": [
+        "Draft (1 sample)",
+        "Good (4 samples)",
+        "Best (9 samples)",
+        "Ultra (16 samples)"
+      ],
+      "default": 1
+    },
+    {
+      "id": "sharpness",
+      "type": "float",
+      "label": "Sharpness",
+      "default": 0,
+      "min": -1,
+      "max": 1
+    },
+    {
+      "id": "mixOrig",
+      "type": "float",
+      "label": "Blend With Original",
+      "default": 0,
+      "min": 0,
+      "max": 100
+    }
+  ],
+  "parameterStorage": "texture",
+  "presets": [
+    {
+      "name": "Four Planets",
+      "set": {},
+      "id": "four-planets"
+    },
+    {
+      "name": "Eight Mirrored",
+      "set": {
+        "rpCopies": 8
+      },
+      "id": "eight-mirrored"
+    },
+    {
+      "name": "Endless Tunnel",
+      "set": {
+        "rpCopies": 1,
+        "rpRadial": true,
+        "rpScale": 400,
+        "rpFlow": 40
+      },
+      "id": "endless-tunnel"
+    },
+    {
+      "name": "Flower",
+      "set": {
+        "rpCopies": 12,
+        "rpConformal": false
+      },
+      "id": "flower"
+    },
+    {
+      "name": "Spinning Six",
+      "set": {
+        "rpCopies": 6,
+        "rpSpinSpeed": 20
+      },
+      "id": "spinning-six"
+    },
+    {
+      "name": "Nested Rings",
+      "set": {
+        "rpCopies": 5,
+        "rpRadial": true,
+        "rpScale": 250
+      },
+      "id": "nested-rings"
+    }
+  ],
+  "passes": [
+    {
+      "shader": "pass1.frag",
+      "target": "mxl1",
+      "scale": 0.5
+    },
+    {
+      "shader": "pass2.frag",
+      "target": "mxl2",
+      "scale": 0.25,
+      "inputs": {
+        "mxl1": "mxl1"
+      }
+    },
+    {
+      "shader": "pass3.frag",
+      "inputs": {
+        "mxl1": "mxl1",
+        "mxl2": "mxl2"
+      }
+    }
+  ]
+}

@@ -1,0 +1,285 @@
+{
+  "aureaPlugin": 3.1,
+  "id": "community.mxfx.circular-waves",
+  "version": "1.0.0",
+  "author": "aurea-plugins (independent implementation)",
+  "name": {
+    "en": "MX Mantra Circular Waves",
+    "pt-BR": "MX Mantra Circular Waves"
+  },
+  "description": {
+    "en": "Concentric waves on the sphere from one or two sources: amplitude, wavelength, speed, phase, decay, radius and light shading from the wave slope; two sources interfere. Independent counterpart of the Mettle tool \"Mantra Circular Waves\" for AUREA, written from scratch (own maths, presets and materials; no Mettle code, presets or assets). Not affiliated with or endorsed by Mettle or Maxon.",
+    "pt-BR": "Concentric waves on the sphere from one or two sources: amplitude, wavelength, speed, phase, decay, radius and light shading from the wave slope; two sources interfere. Equivalente independente da ferramenta \"Mantra Circular Waves\" da Mettle para o AUREA, escrito do zero (matematica, presets e materiais proprios; nenhum codigo, preset ou recurso da Mettle). Sem vinculo com a Mettle ou a Maxon."
+  },
+  "category": "MX Mantra",
+  "kind": "shader",
+  "params": [
+    {
+      "id": "cLon",
+      "type": "angle",
+      "label": "Center Longitude",
+      "default": 0,
+      "min": -360,
+      "max": 360
+    },
+    {
+      "id": "cLat",
+      "type": "angle",
+      "label": "Center Latitude",
+      "default": 0,
+      "min": -360,
+      "max": 360
+    },
+    {
+      "id": "cwAmp",
+      "type": "angle",
+      "label": "Amplitude",
+      "default": 3,
+      "min": 0,
+      "max": 90
+    },
+    {
+      "id": "cwLength",
+      "type": "angle",
+      "label": "Wavelength",
+      "default": 10,
+      "min": 0.2,
+      "max": 180
+    },
+    {
+      "id": "cwSpeed",
+      "type": "float",
+      "label": "Speed (waves/s)",
+      "default": 1,
+      "min": -20,
+      "max": 20
+    },
+    {
+      "id": "cwPhase",
+      "type": "angle",
+      "label": "Phase",
+      "default": 0,
+      "min": -360,
+      "max": 360
+    },
+    {
+      "id": "cwDecay",
+      "type": "float",
+      "label": "Decay",
+      "default": 30,
+      "min": 0,
+      "max": 300
+    },
+    {
+      "id": "cwRadius",
+      "type": "angle",
+      "label": "Radius",
+      "default": 180,
+      "min": 1,
+      "max": 180
+    },
+    {
+      "id": "cwShading",
+      "type": "float",
+      "label": "Light Shading",
+      "default": 30,
+      "min": 0,
+      "max": 300
+    },
+    {
+      "id": "cw2On",
+      "type": "bool",
+      "label": "Second Source",
+      "default": false
+    },
+    {
+      "id": "c2Lon",
+      "type": "angle",
+      "label": "Second Center Longitude",
+      "default": 90,
+      "min": -360,
+      "max": 360,
+      "visible_if": {
+        "param": "cw2On",
+        "equals": true
+      }
+    },
+    {
+      "id": "c2Lat",
+      "type": "angle",
+      "label": "Second Center Latitude",
+      "default": 0,
+      "min": -360,
+      "max": 360,
+      "visible_if": {
+        "param": "cw2On",
+        "equals": true
+      }
+    },
+    {
+      "id": "mxFormat",
+      "type": "enum",
+      "label": "Input Format",
+      "options": [
+        "360 Mono (Equirectangular)",
+        "360 Stereo Over / Under",
+        "360 Stereo Side by Side",
+        "Flat (Rectilinear)"
+      ],
+      "default": 0
+    },
+    {
+      "id": "flatFov",
+      "type": "float",
+      "label": "Flat Field of View (deg)",
+      "default": 90,
+      "min": 10,
+      "max": 170,
+      "visible_if": {
+        "param": "mxFormat",
+        "equals": 3
+      }
+    },
+    {
+      "id": "edgeMode",
+      "type": "enum",
+      "label": "Flat Edges",
+      "options": [
+        "Transparent",
+        "Clamp",
+        "Mirror",
+        "Tile"
+      ],
+      "default": 0,
+      "visible_if": {
+        "param": "mxFormat",
+        "equals": 3
+      }
+    },
+    {
+      "id": "srcYaw",
+      "type": "angle",
+      "label": "Source Yaw",
+      "default": 0,
+      "min": -360,
+      "max": 360
+    },
+    {
+      "id": "srcPitch",
+      "type": "angle",
+      "label": "Source Pitch",
+      "default": 0,
+      "min": -360,
+      "max": 360
+    },
+    {
+      "id": "srcRoll",
+      "type": "angle",
+      "label": "Source Roll",
+      "default": 0,
+      "min": -360,
+      "max": 360
+    },
+    {
+      "id": "quality",
+      "type": "enum",
+      "label": "Quality",
+      "options": [
+        "Draft (1 sample)",
+        "Good (4 samples)",
+        "Best (9 samples)",
+        "Ultra (16 samples)"
+      ],
+      "default": 1
+    },
+    {
+      "id": "sharpness",
+      "type": "float",
+      "label": "Sharpness",
+      "default": 0,
+      "min": -1,
+      "max": 1
+    },
+    {
+      "id": "mixOrig",
+      "type": "float",
+      "label": "Blend With Original",
+      "default": 0,
+      "min": 0,
+      "max": 100
+    }
+  ],
+  "parameterStorage": "texture",
+  "presets": [
+    {
+      "name": "Pond Ripple",
+      "set": {},
+      "id": "pond-ripple"
+    },
+    {
+      "name": "Big Swell",
+      "set": {
+        "cwAmp": 6,
+        "cwLength": 35,
+        "cwSpeed": 0.4
+      },
+      "id": "big-swell"
+    },
+    {
+      "name": "Interference",
+      "set": {
+        "cw2On": true,
+        "c2Lon": 45
+      },
+      "id": "interference"
+    },
+    {
+      "name": "Shockwave",
+      "set": {
+        "cwRadius": 35,
+        "cwDecay": 0,
+        "cwAmp": 4
+      },
+      "id": "shockwave"
+    },
+    {
+      "name": "Fine Ripples",
+      "set": {
+        "cwAmp": 0.6,
+        "cwLength": 3,
+        "cwSpeed": 3
+      },
+      "id": "fine-ripples"
+    },
+    {
+      "name": "Floor Rings",
+      "set": {
+        "cLat": -90,
+        "cwLength": 9
+      },
+      "id": "floor-rings"
+    }
+  ],
+  "passes": [
+    {
+      "shader": "pass1.frag",
+      "target": "mxl1",
+      "scale": 0.5
+    },
+    {
+      "shader": "pass2.frag",
+      "target": "mxl2",
+      "scale": 0.25,
+      "inputs": {
+        "mxl1": "mxl1"
+      }
+    },
+    {
+      "shader": "pass3.frag",
+      "inputs": {
+        "mxl1": "mxl1",
+        "mxl2": "mxl2"
+      }
+    }
+  ]
+}

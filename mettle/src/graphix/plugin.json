@@ -1,0 +1,322 @@
+{
+  "aureaPlugin": 3.1,
+  "id": "community.mxfx.graphix",
+  "version": "1.0.0",
+  "author": "aurea-plugins (independent implementation)",
+  "name": {
+    "en": "MX Mantra Graphix",
+    "pt-BR": "MX Mantra Graphix"
+  },
+  "description": {
+    "en": "Geometric line graphics drawn on the sphere around any axis: latitude / longitude grid, geodesic (icosahedral) lines, rings, rays, dots, hexagons and loxodrome spirals with antialiased width, glow, gradient, spin, wobble and six blend modes including stencil and cutout. Independent counterpart of the Mettle tool \"Mantra Graphix\" for AUREA, written from scratch (own maths, presets and materials; no Mettle code, presets or assets). Not affiliated with or endorsed by Mettle or Maxon.",
+    "pt-BR": "Geometric line graphics drawn on the sphere around any axis: latitude / longitude grid, geodesic (icosahedral) lines, rings, rays, dots, hexagons and loxodrome spirals with antialiased width, glow, gradient, spin, wobble and six blend modes including stencil and cutout. Equivalente independente da ferramenta \"Mantra Graphix\" da Mettle para o AUREA, escrito do zero (matematica, presets e materiais proprios; nenhum codigo, preset ou recurso da Mettle). Sem vinculo com a Mettle ou a Maxon."
+  },
+  "category": "MX Mantra",
+  "kind": "shader",
+  "params": [
+    {
+      "id": "gxPattern",
+      "type": "enum",
+      "label": "Pattern",
+      "options": [
+        "Latitude / Longitude Grid",
+        "Geodesic",
+        "Rings",
+        "Rays",
+        "Dots",
+        "Hexagons",
+        "Spirals"
+      ],
+      "default": 0
+    },
+    {
+      "id": "gxDensity",
+      "type": "int",
+      "label": "Density",
+      "default": 12,
+      "min": 1,
+      "max": 96
+    },
+    {
+      "id": "axLon",
+      "type": "angle",
+      "label": "Axis Longitude",
+      "default": 0,
+      "min": -360,
+      "max": 360
+    },
+    {
+      "id": "axLat",
+      "type": "angle",
+      "label": "Axis Latitude",
+      "default": 90,
+      "min": -360,
+      "max": 360
+    },
+    {
+      "id": "gxWidth",
+      "type": "float",
+      "label": "Line Width (deg)",
+      "default": 0.3,
+      "min": 0.01,
+      "max": 20
+    },
+    {
+      "id": "gxColor",
+      "type": "color",
+      "label": "Color",
+      "default": "#FFFFFF"
+    },
+    {
+      "id": "gxGrad",
+      "type": "bool",
+      "label": "Gradient",
+      "default": false
+    },
+    {
+      "id": "gxColor2",
+      "type": "color",
+      "label": "Color 2",
+      "default": "#3FA9FF",
+      "visible_if": {
+        "param": "gxGrad",
+        "equals": true
+      }
+    },
+    {
+      "id": "gxGlow",
+      "type": "float",
+      "label": "Glow",
+      "default": 25,
+      "min": 0,
+      "max": 300
+    },
+    {
+      "id": "gxGlowSize",
+      "type": "float",
+      "label": "Glow Size (deg)",
+      "default": 0.5,
+      "min": 0.01,
+      "max": 30
+    },
+    {
+      "id": "gxSpin",
+      "type": "float",
+      "label": "Spin Speed (deg/s)",
+      "default": 0,
+      "min": -360,
+      "max": 360
+    },
+    {
+      "id": "gxWobble",
+      "type": "float",
+      "label": "Wobble",
+      "default": 0,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "gxTwist",
+      "type": "float",
+      "label": "Spiral Twist",
+      "default": 1.5,
+      "min": -10,
+      "max": 10,
+      "visible_if": {
+        "param": "gxPattern",
+        "equals": 6
+      }
+    },
+    {
+      "id": "gxBlend",
+      "type": "enum",
+      "label": "Blend",
+      "options": [
+        "Add",
+        "Screen",
+        "Over",
+        "Multiply",
+        "Stencil (Image On Lines)",
+        "Cutout (Image Off Lines)"
+      ],
+      "default": 0
+    },
+    {
+      "id": "gxOpacity",
+      "type": "float",
+      "label": "Opacity",
+      "default": 100,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "mxFormat",
+      "type": "enum",
+      "label": "Input Format",
+      "options": [
+        "360 Mono (Equirectangular)",
+        "360 Stereo Over / Under",
+        "360 Stereo Side by Side",
+        "Flat (Rectilinear)"
+      ],
+      "default": 0
+    },
+    {
+      "id": "flatFov",
+      "type": "float",
+      "label": "Flat Field of View (deg)",
+      "default": 90,
+      "min": 10,
+      "max": 170,
+      "visible_if": {
+        "param": "mxFormat",
+        "equals": 3
+      }
+    },
+    {
+      "id": "edgeMode",
+      "type": "enum",
+      "label": "Flat Edges",
+      "options": [
+        "Transparent",
+        "Clamp",
+        "Mirror",
+        "Tile"
+      ],
+      "default": 0,
+      "visible_if": {
+        "param": "mxFormat",
+        "equals": 3
+      }
+    },
+    {
+      "id": "srcYaw",
+      "type": "angle",
+      "label": "Source Yaw",
+      "default": 0,
+      "min": -360,
+      "max": 360
+    },
+    {
+      "id": "srcPitch",
+      "type": "angle",
+      "label": "Source Pitch",
+      "default": 0,
+      "min": -360,
+      "max": 360
+    },
+    {
+      "id": "srcRoll",
+      "type": "angle",
+      "label": "Source Roll",
+      "default": 0,
+      "min": -360,
+      "max": 360
+    },
+    {
+      "id": "quality",
+      "type": "enum",
+      "label": "Quality",
+      "options": [
+        "Draft (1 sample)",
+        "Good (4 samples)",
+        "Best (9 samples)",
+        "Ultra (16 samples)"
+      ],
+      "default": 1
+    },
+    {
+      "id": "sharpness",
+      "type": "float",
+      "label": "Sharpness",
+      "default": 0,
+      "min": -1,
+      "max": 1
+    },
+    {
+      "id": "mixOrig",
+      "type": "float",
+      "label": "Blend With Original",
+      "default": 0,
+      "min": 0,
+      "max": 100
+    }
+  ],
+  "parameterStorage": "texture",
+  "presets": [
+    {
+      "name": "Wireframe Globe",
+      "set": {},
+      "id": "wireframe-globe"
+    },
+    {
+      "name": "Geodesic Dome",
+      "set": {
+        "gxPattern": 1,
+        "gxDensity": 3,
+        "gxColor": "#7FE7FF"
+      },
+      "id": "geodesic-dome"
+    },
+    {
+      "name": "Neon Rings",
+      "set": {
+        "gxPattern": 2,
+        "gxColor": "#FF3FD2",
+        "gxGlow": 120
+      },
+      "id": "neon-rings"
+    },
+    {
+      "name": "Hex Shield",
+      "set": {
+        "gxPattern": 5,
+        "gxDensity": 10,
+        "gxGrad": true
+      },
+      "id": "hex-shield"
+    },
+    {
+      "name": "Dot Matrix Stencil",
+      "set": {
+        "gxPattern": 4,
+        "gxDensity": 40,
+        "gxBlend": 4,
+        "gxWidth": 1
+      },
+      "id": "dot-matrix-stencil"
+    },
+    {
+      "name": "Spiral Vortex",
+      "set": {
+        "gxPattern": 6,
+        "gxDensity": 8,
+        "gxSpin": 20,
+        "gxGlow": 80
+      },
+      "id": "spiral-vortex"
+    }
+  ],
+  "passes": [
+    {
+      "shader": "pass1.frag",
+      "target": "mxl1",
+      "scale": 0.5
+    },
+    {
+      "shader": "pass2.frag",
+      "target": "mxl2",
+      "scale": 0.25,
+      "inputs": {
+        "mxl1": "mxl1"
+      }
+    },
+    {
+      "shader": "pass3.frag",
+      "inputs": {
+        "mxl1": "mxl1",
+        "mxl2": "mxl2"
+      }
+    }
+  ]
+}
