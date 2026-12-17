@@ -1,0 +1,474 @@
+{
+  "aureaPlugin": 3.1,
+  "id": "community.wsfx.swiss-knife",
+  "version": "1.0.0",
+  "author": "aurea-plugins (independent implementation)",
+  "name": {
+    "en": "SwissKnife",
+    "pt-BR": "SwissKnife"
+  },
+  "description": {
+    "en": "Grouped tools: reorder layers (reverse, shuffle, by position, name or in point), offset animations (order and spacing curves), parallax (3D depth with size compensation and a moving camera, or 2D through a control null), extrude (stacked darkening copies, 2D or in Z), slideshows (crossfade, zoom, slide, push) and delayed links between layers (leader or chain). Independent counterpart of the After Effects tool \"SwissKnife\" for AUREA, written from scratch as an AUREA panel (own scripts and interface; no code, presets, icons or assets of the original). Not affiliated with or endorsed by its author.",
+    "pt-BR": "Grouped tools: reorder layers (reverse, shuffle, by position, name or in point), offset animations (order and spacing curves), parallax (3D depth with size compensation and a moving camera, or 2D through a control null), extrude (stacked darkening copies, 2D or in Z), slideshows (crossfade, zoom, slide, push) and delayed links between layers (leader or chain). Equivalente independente da ferramenta \"SwissKnife\" do After Effects para o AUREA, escrito do zero como painel do AUREA (scripts e interface proprios). Sem vinculo com o autor original."
+  },
+  "kind": "panel",
+  "script": "main.js",
+  "ui": {
+    "panels": [
+      {
+        "id": "skMain",
+        "title": "SwissKnife",
+        "icon": "wrench",
+        "placement": [
+          "editor.panel"
+        ],
+        "controls": [
+          {
+            "id": "skTabs",
+            "type": "tabs",
+            "children": [
+              {
+                "id": "skTabOrder",
+                "type": "section",
+                "title": "Reorder",
+                "collapsed": false,
+                "children": [
+                  {
+                    "id": "skR1",
+                    "type": "row",
+                    "children": [
+                      {
+                        "id": "skRevB",
+                        "type": "button",
+                        "label": "Reverse",
+                        "onClick": "skReverse",
+                        "style": "secondary"
+                      },
+                      {
+                        "id": "skShufB",
+                        "type": "button",
+                        "label": "Shuffle",
+                        "onClick": "skShuffle",
+                        "style": "secondary"
+                      }
+                    ]
+                  },
+                  {
+                    "id": "skR2",
+                    "type": "row",
+                    "children": [
+                      {
+                        "id": "skSXB",
+                        "type": "button",
+                        "label": "By X",
+                        "onClick": "skSortX",
+                        "style": "secondary"
+                      },
+                      {
+                        "id": "skSYB",
+                        "type": "button",
+                        "label": "By Y",
+                        "onClick": "skSortY",
+                        "style": "secondary"
+                      },
+                      {
+                        "id": "skSNB",
+                        "type": "button",
+                        "label": "By Name",
+                        "onClick": "skSortName",
+                        "style": "secondary"
+                      },
+                      {
+                        "id": "skSIB",
+                        "type": "button",
+                        "label": "By In Point",
+                        "onClick": "skSortIn",
+                        "style": "secondary"
+                      }
+                    ]
+                  },
+                  {
+                    "id": "skSeed",
+                    "type": "ruler",
+                    "label": "Random Seed",
+                    "default": 1,
+                    "unit": "",
+                    "step": 1
+                  }
+                ]
+              },
+              {
+                "id": "skTabOffset",
+                "type": "section",
+                "title": "Offset",
+                "collapsed": false,
+                "children": [
+                  {
+                    "id": "skOffFrames",
+                    "type": "slider",
+                    "label": "Frames Between Layers",
+                    "min": 0,
+                    "max": 60,
+                    "default": 3,
+                    "step": 1,
+                    "unit": ""
+                  },
+                  {
+                    "id": "skOffOrder",
+                    "type": "choice",
+                    "label": "Order",
+                    "options": [
+                      "Top To Bottom",
+                      "Bottom To Top",
+                      "Left To Right",
+                      "Random",
+                      "From The Centre Out"
+                    ],
+                    "default": 0
+                  },
+                  {
+                    "id": "skOffCurve",
+                    "type": "choice",
+                    "label": "Spacing",
+                    "options": [
+                      "Even",
+                      "Accelerate",
+                      "Decelerate",
+                      "Ease In And Out",
+                      "Random"
+                    ],
+                    "default": 0
+                  },
+                  {
+                    "id": "skOffB",
+                    "type": "button",
+                    "label": "Offset Animations",
+                    "onClick": "skOffset",
+                    "style": "primary"
+                  }
+                ]
+              },
+              {
+                "id": "skTabPara",
+                "type": "section",
+                "title": "Parallax",
+                "collapsed": false,
+                "children": [
+                  {
+                    "id": "skSec3D",
+                    "type": "section",
+                    "title": "3D Depth",
+                    "collapsed": false,
+                    "children": [
+                      {
+                        "id": "skDepth",
+                        "type": "ruler",
+                        "label": "Depth Between Layers",
+                        "default": 300,
+                        "unit": "px",
+                        "step": 0
+                      },
+                      {
+                        "id": "skScaleComp",
+                        "type": "toggle",
+                        "label": "Keep On-Screen Size",
+                        "default": true
+                      },
+                      {
+                        "id": "skZoom",
+                        "type": "ruler",
+                        "label": "Camera Zoom (for size)",
+                        "default": 2666,
+                        "unit": "px",
+                        "step": 0,
+                        "min": 1
+                      },
+                      {
+                        "id": "skAddCam",
+                        "type": "toggle",
+                        "label": "Add A Moving Camera",
+                        "default": true
+                      },
+                      {
+                        "id": "skCamDir",
+                        "type": "choice",
+                        "label": "Camera Move",
+                        "options": [
+                          "Truck Left To Right",
+                          "Pedestal Up To Down",
+                          "Dolly In"
+                        ],
+                        "default": 0
+                      },
+                      {
+                        "id": "skCamMove",
+                        "type": "ruler",
+                        "label": "Camera Travel",
+                        "default": 600,
+                        "unit": "px",
+                        "step": 0
+                      },
+                      {
+                        "id": "skP3B",
+                        "type": "button",
+                        "label": "Spread In 3D",
+                        "onClick": "skParallax3D",
+                        "style": "primary"
+                      }
+                    ]
+                  },
+                  {
+                    "id": "skSec2D",
+                    "type": "section",
+                    "title": "2D With A Control Null",
+                    "collapsed": false,
+                    "children": [
+                      {
+                        "id": "skCtlName",
+                        "type": "text",
+                        "label": "Null Name",
+                        "default": "Parallax",
+                        "placeholder": ""
+                      },
+                      {
+                        "id": "skR3",
+                        "type": "row",
+                        "children": [
+                          {
+                            "id": "skNear",
+                            "type": "slider",
+                            "label": "Top Layer (%)",
+                            "min": 0,
+                            "max": 300,
+                            "default": 100,
+                            "step": 0,
+                            "unit": ""
+                          },
+                          {
+                            "id": "skFar",
+                            "type": "slider",
+                            "label": "Bottom Layer (%)",
+                            "min": 0,
+                            "max": 300,
+                            "default": 15,
+                            "step": 0,
+                            "unit": ""
+                          }
+                        ]
+                      },
+                      {
+                        "id": "skP2B",
+                        "type": "button",
+                        "label": "Link 2D Parallax",
+                        "onClick": "skParallax2D",
+                        "style": "primary"
+                      }
+                    ]
+                  }
+                ]
+              },
+              {
+                "id": "skTabExt",
+                "type": "section",
+                "title": "Extrude",
+                "collapsed": false,
+                "children": [
+                  {
+                    "id": "skExtN",
+                    "type": "slider",
+                    "label": "Depth Layers",
+                    "min": 1,
+                    "max": 60,
+                    "default": 12,
+                    "step": 1,
+                    "unit": ""
+                  },
+                  {
+                    "id": "skR4",
+                    "type": "row",
+                    "children": [
+                      {
+                        "id": "skExtDX",
+                        "type": "ruler",
+                        "label": "Step X",
+                        "default": 1.5,
+                        "unit": "px",
+                        "step": 0
+                      },
+                      {
+                        "id": "skExtDY",
+                        "type": "ruler",
+                        "label": "Step Y",
+                        "default": 1.5,
+                        "unit": "px",
+                        "step": 0
+                      }
+                    ]
+                  },
+                  {
+                    "id": "skExtDark",
+                    "type": "slider",
+                    "label": "Darken To (%)",
+                    "min": 0,
+                    "max": 100,
+                    "default": 55,
+                    "step": 0,
+                    "unit": ""
+                  },
+                  {
+                    "id": "skExt3D",
+                    "type": "toggle",
+                    "label": "Stack In Z (3D layers) Instead",
+                    "default": false
+                  },
+                  {
+                    "id": "skExtB",
+                    "type": "button",
+                    "label": "Extrude",
+                    "onClick": "skExtrude",
+                    "style": "primary"
+                  }
+                ]
+              },
+              {
+                "id": "skTabSlides",
+                "type": "section",
+                "title": "Slideshow",
+                "collapsed": false,
+                "children": [
+                  {
+                    "id": "skSlideDur",
+                    "type": "ruler",
+                    "label": "Seconds Per Slide",
+                    "default": 3,
+                    "unit": "s",
+                    "step": 0,
+                    "min": 0.1
+                  },
+                  {
+                    "id": "skSlideTr",
+                    "type": "slider",
+                    "label": "Transition (frames)",
+                    "min": 0,
+                    "max": 60,
+                    "default": 12,
+                    "step": 1,
+                    "unit": ""
+                  },
+                  {
+                    "id": "skSlideType",
+                    "type": "choice",
+                    "label": "Transition",
+                    "options": [
+                      "Cut",
+                      "Crossfade",
+                      "Fade And Slow Zoom",
+                      "Slide Left",
+                      "Push Up"
+                    ],
+                    "default": 1
+                  },
+                  {
+                    "id": "skSlideHelp",
+                    "type": "label",
+                    "text": "Slides follow the layer order (top first) from the playhead."
+                  },
+                  {
+                    "id": "skSlideB",
+                    "type": "button",
+                    "label": "Build Slideshow",
+                    "onClick": "skSlides",
+                    "style": "primary"
+                  }
+                ]
+              },
+              {
+                "id": "skTabLink",
+                "type": "section",
+                "title": "Link",
+                "collapsed": false,
+                "children": [
+                  {
+                    "id": "skLinkHelp",
+                    "type": "label",
+                    "text": "Followers repeat the leader's (topmost layer's) motion with a delay."
+                  },
+                  {
+                    "id": "skLinkProp",
+                    "type": "choice",
+                    "label": "Property",
+                    "options": [
+                      "Position",
+                      "Scale",
+                      "Rotation",
+                      "Opacity"
+                    ],
+                    "default": 0
+                  },
+                  {
+                    "id": "skLinkMode",
+                    "type": "choice",
+                    "label": "Each Follows",
+                    "options": [
+                      "The Leader",
+                      "The Layer Above (chain)"
+                    ],
+                    "default": 0
+                  },
+                  {
+                    "id": "skLinkDelay",
+                    "type": "slider",
+                    "label": "Delay (frames)",
+                    "min": 0,
+                    "max": 60,
+                    "default": 3,
+                    "step": 1,
+                    "unit": ""
+                  },
+                  {
+                    "id": "skLinkAmt",
+                    "type": "slider",
+                    "label": "Amount (%)",
+                    "min": 0,
+                    "max": 200,
+                    "default": 100,
+                    "step": 0,
+                    "unit": ""
+                  },
+                  {
+                    "id": "skLinkOffset",
+                    "type": "toggle",
+                    "label": "Keep Each Follower's Own Value",
+                    "default": true
+                  },
+                  {
+                    "id": "skLinkB",
+                    "type": "button",
+                    "label": "Link",
+                    "onClick": "skLink",
+                    "style": "primary"
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      }
+    ],
+    "actions": [
+      {
+        "id": "skOpen",
+        "title": "SwissKnife",
+        "placement": "editor.menu",
+        "panel": "skMain"
+      },
+      {
+        "id": "skBarA",
+        "title": "SwissKnife",
+        "placement": "layer.toolbar",
+        "icon": "wrench",
+        "panel": "skMain"
+      }
+    ]
+  }
+}

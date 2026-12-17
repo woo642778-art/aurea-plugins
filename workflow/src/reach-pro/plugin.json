@@ -1,0 +1,303 @@
+{
+  "aureaPlugin": 3.1,
+  "id": "community.wsfx.reach-pro",
+  "version": "1.0.0",
+  "author": "aurea-plugins (independent implementation)",
+  "name": {
+    "en": "Reach Pro",
+    "pt-BR": "Reach Pro"
+  },
+  "description": {
+    "en": "Search palette: type a few letters (initials work) to find and run any of 70 tools, 12 expressions, your own expression snippets and your saved animations (relative or absolute, with speed). Favourites, recents, and a library you copy and paste between devices. Independent counterpart of the After Effects tool \"Reach Pro\" for AUREA, written from scratch as an AUREA panel (own scripts and interface; no code, presets, icons or assets of the original). Not affiliated with or endorsed by its author.",
+    "pt-BR": "Search palette: type a few letters (initials work) to find and run any of 70 tools, 12 expressions, your own expression snippets and your saved animations (relative or absolute, with speed). Favourites, recents, and a library you copy and paste between devices. Equivalente independente da ferramenta \"Reach Pro\" do After Effects para o AUREA, escrito do zero como painel do AUREA (scripts e interface proprios). Sem vinculo com o autor original."
+  },
+  "kind": "panel",
+  "script": "main.js",
+  "ui": {
+    "panels": [
+      {
+        "id": "rpMain",
+        "title": "Reach Pro",
+        "icon": "eye",
+        "placement": [
+          "editor.panel",
+          "editor.fullscreen"
+        ],
+        "onOpen": "rpOpened",
+        "controls": [
+          {
+            "id": "rpTabs",
+            "type": "tabs",
+            "children": [
+              {
+                "id": "rpTabFind",
+                "type": "section",
+                "title": "Search",
+                "collapsed": false,
+                "children": [
+                  {
+                    "id": "rpQ",
+                    "type": "text",
+                    "label": "Search",
+                    "default": "",
+                    "placeholder": "type a few letters: ee, centre, loop...",
+                    "onChange": "rpQuery"
+                  },
+                  {
+                    "id": "rpCat",
+                    "type": "choice",
+                    "label": "Look In",
+                    "options": [
+                      "Everything",
+                      "Tools",
+                      "Expressions",
+                      "My Snippets",
+                      "My Animations"
+                    ],
+                    "default": 0,
+                    "onChange": "rpCatC"
+                  },
+                  {
+                    "id": "rpResults",
+                    "type": "list",
+                    "label": "Results",
+                    "items": [],
+                    "onSelect": "rpPick"
+                  },
+                  {
+                    "id": "rpRow1",
+                    "type": "row",
+                    "children": [
+                      {
+                        "id": "rpRunB",
+                        "type": "button",
+                        "label": "Run",
+                        "onClick": "rpRun",
+                        "style": "primary"
+                      },
+                      {
+                        "id": "rpFavB",
+                        "type": "button",
+                        "label": "Favourite On / Off",
+                        "onClick": "rpFav",
+                        "style": "secondary"
+                      }
+                    ]
+                  },
+                  {
+                    "id": "rpRunOnPick",
+                    "type": "toggle",
+                    "label": "Run When Picked",
+                    "default": false
+                  },
+                  {
+                    "id": "rpSecOpt",
+                    "type": "section",
+                    "title": "Options",
+                    "collapsed": true,
+                    "children": [
+                      {
+                        "id": "rpProp",
+                        "type": "choice",
+                        "label": "Property For General Expressions",
+                        "options": [
+                          "Position",
+                          "Scale",
+                          "Rotation",
+                          "Opacity",
+                          "Anchor Point"
+                        ],
+                        "default": 0
+                      },
+                      {
+                        "id": "rpRelative",
+                        "type": "toggle",
+                        "label": "Animations: Relative To The Layer",
+                        "default": true
+                      },
+                      {
+                        "id": "rpSpeed",
+                        "type": "slider",
+                        "label": "Animations: Speed (%)",
+                        "min": 25,
+                        "max": 400,
+                        "default": 100,
+                        "step": 0,
+                        "unit": ""
+                      }
+                    ]
+                  },
+                  {
+                    "id": "rpFavList",
+                    "type": "list",
+                    "label": "Favourites",
+                    "items": [],
+                    "onSelect": "rpPick"
+                  },
+                  {
+                    "id": "rpRecentList",
+                    "type": "list",
+                    "label": "Recent",
+                    "items": [],
+                    "onSelect": "rpPick"
+                  }
+                ]
+              },
+              {
+                "id": "rpTabSnip",
+                "type": "section",
+                "title": "Snippets",
+                "collapsed": false,
+                "children": [
+                  {
+                    "id": "rpSnipList",
+                    "type": "list",
+                    "label": "My Expression Snippets",
+                    "items": [],
+                    "onSelect": "rpOnSnip"
+                  },
+                  {
+                    "id": "rpSnipName",
+                    "type": "text",
+                    "label": "Name",
+                    "default": "",
+                    "placeholder": "Name"
+                  },
+                  {
+                    "id": "rpSnipProp",
+                    "type": "choice",
+                    "label": "Property",
+                    "options": [
+                      "Position",
+                      "Scale",
+                      "Rotation",
+                      "Opacity",
+                      "Anchor Point"
+                    ],
+                    "default": 0
+                  },
+                  {
+                    "id": "rpSnipCode",
+                    "type": "text",
+                    "label": "Expression",
+                    "default": "",
+                    "placeholder": "",
+                    "multiline": true,
+                    "maxLength": 10000
+                  },
+                  {
+                    "id": "rpRowS",
+                    "type": "row",
+                    "children": [
+                      {
+                        "id": "rpSnipSaveB",
+                        "type": "button",
+                        "label": "Save Snippet",
+                        "onClick": "rpSnipSave",
+                        "style": "primary"
+                      },
+                      {
+                        "id": "rpSnipGet",
+                        "type": "button",
+                        "label": "Read From Selected Layer",
+                        "onClick": "rpSnipFromLayer",
+                        "style": "secondary"
+                      },
+                      {
+                        "id": "rpSnipDel",
+                        "type": "button",
+                        "label": "Delete",
+                        "onClick": "rpSnipDelete",
+                        "style": "danger"
+                      }
+                    ]
+                  }
+                ]
+              },
+              {
+                "id": "rpTabAnim",
+                "type": "section",
+                "title": "Animations",
+                "collapsed": false,
+                "children": [
+                  {
+                    "id": "rpAnimList",
+                    "type": "list",
+                    "label": "My Animations",
+                    "items": [],
+                    "onSelect": "rpOnAnim"
+                  },
+                  {
+                    "id": "rpAnimName",
+                    "type": "text",
+                    "label": "Name",
+                    "default": "",
+                    "placeholder": "Name"
+                  },
+                  {
+                    "id": "rpRowA",
+                    "type": "row",
+                    "children": [
+                      {
+                        "id": "rpAnimSaveB",
+                        "type": "button",
+                        "label": "Save From Selected Layer",
+                        "onClick": "rpAnimSave",
+                        "style": "primary"
+                      },
+                      {
+                        "id": "rpAnimDel",
+                        "type": "button",
+                        "label": "Delete",
+                        "onClick": "rpAnimDelete",
+                        "style": "danger"
+                      }
+                    ]
+                  },
+                  {
+                    "id": "rpRowL",
+                    "type": "row",
+                    "children": [
+                      {
+                        "id": "rpExp",
+                        "type": "button",
+                        "label": "Copy Library",
+                        "onClick": "rpExport",
+                        "style": "secondary"
+                      },
+                      {
+                        "id": "rpImp",
+                        "type": "button",
+                        "label": "Paste Library",
+                        "onClick": "rpImport",
+                        "style": "secondary"
+                      }
+                    ]
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      }
+    ],
+    "actions": [
+      {
+        "id": "rpOpen",
+        "title": "Reach Pro",
+        "placement": "editor.menu",
+        "panel": "rpMain"
+      },
+      {
+        "id": "rpBar",
+        "title": "Reach Pro",
+        "placement": "layer.toolbar",
+        "icon": "eye",
+        "panel": "rpMain"
+      }
+    ]
+  },
+  "permissions": {
+    "clipboard": true
+  }
+}

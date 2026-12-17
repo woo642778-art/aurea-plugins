@@ -183,6 +183,16 @@ SUITES = {
                    " or endorsed by Pixel Sorter Studio."),
         notice_pt=("Equivalente independente da ferramenta \"{orig}\" da Pixel Sorter Studio para o AUREA, escrito do"
                    " zero (matematica, presets e visual proprios). Sem vinculo com a Pixel Sorter Studio.")),
+    "workflow": dict(
+        modules=["ws_flow1", "ws_flow2"],
+        id_prefix="community.wsfx.", out="workflow", cat_prefix="Workflow ",
+        bundle="Workflow & Utilities Bundle.zip", format=3.1, version="1.0.0",
+        author="aurea-plugins (independent implementation)",
+        notice_en=("Independent counterpart of the After Effects tool \"{orig}\" for AUREA, written from scratch as an"
+                   " AUREA panel (own scripts and interface; no code, presets, icons or assets of the original). Not"
+                   " affiliated with or endorsed by its author."),
+        notice_pt=("Equivalente independente da ferramenta \"{orig}\" do After Effects para o AUREA, escrito do zero"
+                   " como painel do AUREA (scripts e interface proprios). Sem vinculo com o autor original.")),
     "satori": dict(
         modules=["sa_melt", "sa_block", "sa_mosaic", "sa_trace", "sa_time"],
         id_prefix="community.safx.", out="satori", cat_prefix="Satori ",
@@ -222,6 +232,7 @@ AE_NAMES = {
     "pixelsorter": ("Pixel Sorter Studio", "Pixel Sorter Studio Bundle.zip", "{orig}"),
     "rowbyte": ("Rowbyte", "Rowbyte Plugins Bundle.zip", "{orig}"),
     "satori": ("Satori", "Satori Plugins Bundle.zip", "{orig}"),
+    "workflow": ("Workflow", "Workflow & Utilities Bundle.zip", "{orig}"),
 }
 # Names as the current installers list them in the After Effects effect menu (Red Giant 2024+ merged installer,
 # Video Copilot, RE:Vision): the vendor prefix lives in the category, not in the effect name.
