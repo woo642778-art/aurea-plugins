@@ -1,6 +1,6 @@
 # CX 이펙트 플러그인 for AUREA (53종, Continuum 대응, v3)
 
-Boris FX Continuum의 주요 필터 53종을 AUREA 플러그인(GLSL 셰이더)으로 독자 구현한 패키지입니다. Boris FX의 코드, 프리셋, 이미지 자산, UI, 문서 문장은 사용하지 않았고, 이펙트 이름은 `CX` 접두어 뒤에 원본 필터/노드 이름을 그대로 붙였습니다(각 이름의 상표권은 해당 권리자에게 있습니다). 정확한 원본 이름은 표의 "대응 원본" 열에 적었습니다. Boris FX와 무관합니다.
+Boris FX Continuum의 주요 필터 53종을 AUREA 플러그인(GLSL 셰이더)으로 독자 구현한 패키지입니다. Boris FX의 코드, 프리셋, 이미지 자산, UI, 문서 문장은 사용하지 않았고, 이펙트 이펙트 이름은 After Effects에 표시되는 원본 이름과 똑같이 붙였습니다(검색도 원본 이름으로 됩니다)(각 이름의 상표권은 해당 권리자에게 있습니다). 정확한 원본 이름은 표의 "대응 원본" 열에 적었습니다. Boris FX와 무관합니다.
 
 v3는 원본 문서의 컨트롤 이름, 순서, 메뉴 항목을 인터페이스 사실로만 참고해 파라미터 구성을 원본에 맞추고(53종 합계 1713개), 렌더 코어를 다시 만든 버전입니다.
 
@@ -8,9 +8,9 @@ v3는 원본 문서의 컨트롤 이름, 순서, 메뉴 항목을 인터페이�
 
 ## 설치
 
-1. `dist/`의 개별 `.aureaplugin` 파일 또는 `dist/cx-all.zip`(53개 묶음, 압축 해제 후 사용)을 기기로 옮깁니다.
+1. `dist/`의 개별 `.aureaplugin` 파일 또는 `dist/BorisFX Continuum.zip`(53개 묶음, 압축 해제 후 사용)을 기기로 옮깁니다.
 2. AUREA에서 **Effects > Plugins: install and manage > Install plugin**으로 설치합니다.
-3. 이펙트 브라우저의 **Plugins** 그룹 안 `CX <카테고리>` 하위 분류에 나타납니다.
+3. 이펙트 브라우저의 **Plugins** 그룹 안 `BCC <카테고리>` 하위 분류에 나타납니다.
 
 - 형식: 포맷 3.1(`visible_if`, 프리셋, 텍스처 파라미터 저장소, 프레임 히스토리 사용). 버전 3.0.0. 252슬롯을 넘는 이펙트는 파라미터를 텍스처로 저장합니다.
 - ID: `community.cxfx.<slug>`(v1, v2와 같음). 파라미터 ID가 바뀌었으므로 이전 버전으로 만든 프로젝트의 값은 초기화됩니다.
@@ -23,59 +23,59 @@ v3는 원본 문서의 컨트롤 이름, 순서, 메뉴 항목을 인터페이�
 
 | 카테고리 | 이펙트 | 대응 원본 | 파일 | 패스 | 파라미터 | 텍스처 | 크기 |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| Lights | CX Glow | BCC+ Glow | `glow.aureaplugin` | 18 | 25 | 0 | 205 KB |
-| Lights | CX Glow Alpha Edges | BCC Glow Alpha Edges | `glow-alpha-edge.aureaplugin` | 17 | 6 | 0 | 194 KB |
-| Lights | CX Glint | BCC Glint | `glint.aureaplugin` | 30 | 18 | 0 | 348 KB |
-| Lights | CX Glare | BCC Glare | `glare.aureaplugin` | 30 | 24 | 0 | 349 KB |
-| Lights | CX Light Leaks | BCC Light Leaks | `light-leaks.aureaplugin` | 18 | 115 | 0 | 209 KB |
-| Lights | CX Light Wrap | BCC+ Light Wrap | `light-wrap.aureaplugin` | 15 | 9 | 0 | 172 KB |
-| Lights | CX Lens Flare | BCC Lens Flare | `lens-flare.aureaplugin` | 1 | 90 | 0 | 16 KB |
-| Lights | CX Lightning | BCC Lightning | `lightning.aureaplugin` | 1 | 43 | 0 | 16 KB |
-| Lights | CX Laser Beam | BCC Laser Beam | `laser-beam.aureaplugin` | 1 | 49 | 0 | 14 KB |
-| Lights | CX Rays Streaky | BCC Rays Streaky | `rays-streaky.aureaplugin` | 5 | 37 | 0 | 64 KB |
-| Lights | CX Rays Puffy | BCC Rays Puffy | `rays-puffy.aureaplugin` | 5 | 40 | 0 | 64 KB |
-| Lights | CX Rays Ring | BCC Rays Ring | `rays-ring.aureaplugin` | 5 | 43 | 0 | 64 KB |
-| Lights | CX Rays Corona | BCC Rays Corona | `rays-corona.aureaplugin` | 5 | 40 | 0 | 64 KB |
-| Film Style | CX Film Damage | BCC Film Damage | `film-damage.aureaplugin` | 1 | 52 | 3 | 4.6 MB |
-| Film Style | CX Film Glow | BCC Film Glow | `film-glow.aureaplugin` | 18 | 32 | 1 | 270 KB |
-| Film Style | CX Film Grain | BCC Film Grain | `film-grain.aureaplugin` | 1 | 14 | 1 | 3.4 MB |
-| Film Style | CX Film Process | BCC Film Process | `film-process.aureaplugin` | 15 | 28 | 1 | 236 KB |
-| Film Style | CX Bleach Bypass | BCC Bleach Bypass | `bleach-bypass.aureaplugin` | 1 | 5 | 1 | 78 KB |
-| Film Style | CX Two Strip | BCC Two Strip | `two-strip-color.aureaplugin` | 1 | 20 | 1 | 3.4 MB |
-| Film Style | CX Three Strip | BCC Three Strip | `three-strip-color.aureaplugin` | 11 | 19 | 0 | 126 KB |
-| Film Style | CX Damaged TV | BCC Damaged TV | `damaged-tv.aureaplugin` | 1 | 33 | 1 | 79 KB |
-| Film Style | CX Vignette | BCC Vignette | `vignette.aureaplugin` | 13 | 14 | 1 | 213 KB |
-| Film Style | CX Grunge | BCC Grunge | `grunge.aureaplugin` | 11 | 97 | 3 | 14.3 MB |
-| Art Looks | CX Cartoon Look | BCC Cartoon Look | `cartoon-look.aureaplugin` | 6 | 33 | 0 | 72 KB |
-| Art Looks | CX Halftone | BCC Halftone | `halftone.aureaplugin` | 3 | 33 | 0 | 37 KB |
-| Art Looks | CX Pencil Sketch | BCC Pencil Sketch | `pencil-sketch.aureaplugin` | 8 | 40 | 2 | 13.2 MB |
-| Art Looks | CX Charcoal Sketch | BCC Charcoal Sketch | `charcoal-sketch.aureaplugin` | 8 | 20 | 2 | 13.2 MB |
-| Art Looks | CX Watercolor | BCC Watercolor | `watercolor.aureaplugin` | 8 | 26 | 1 | 9.8 MB |
-| Blurs | CX Gaussian Blur | BCC Gaussian Blur | `gaussian-blur.aureaplugin` | 14 | 15 | 0 | 162 KB |
-| Blurs | CX Directional Blur | BCC Directional Blur | `directional-blur.aureaplugin` | 9 | 13 | 0 | 104 KB |
-| Blurs | CX Lens Blur | BCC Lens Blur | `lens-blur.aureaplugin` | 4 | 22 | 0 | 50 KB |
-| Blurs | CX Radial Blur | BCC Radial Blur | `radial-blur.aureaplugin` | 7 | 10 | 0 | 82 KB |
-| Blurs | CX Tilt-Shift | BCC Tilt-Shift | `tilt-shift.aureaplugin` | 15 | 15 | 0 | 171 KB |
-| Blurs | CX Unsharp Mask | BCC Unsharp Mask | `unsharp-mask.aureaplugin` | 14 | 10 | 0 | 162 KB |
-| Distortion | CX Turbulence | BCC Turbulence | `turbulence.aureaplugin` | 1 | 47 | 0 | 15 KB |
-| Distortion | CX Ripple | BCC Ripple | `ripple.aureaplugin` | 1 | 41 | 0 | 14 KB |
-| Distortion | CX Wave | BCC Wave | `wave.aureaplugin` | 1 | 49 | 0 | 14 KB |
-| Distortion | CX Bulge | BCC Bulge | `bulge.aureaplugin` | 1 | 29 | 0 | 14 KB |
-| Distortion | CX Fish Eye | BCC Fish Eye | `fish-eye.aureaplugin` | 1 | 10 | 0 | 13 KB |
-| Distortion | CX Prism | BCC Prism | `prism.aureaplugin` | 1 | 11 | 0 | 13 KB |
-| Distortion | CX Polar Displacement | BCC Polar Displacement | `polar-displacement.aureaplugin` | 1 | 40 | 0 | 14 KB |
-| Distortion | CX Displacement Map | BCC Displacement Map | `displacement-map.aureaplugin` | 1 | 39 | 0 | 14 KB |
-| Transitions | CX Flash | BCC Flash | `flash.aureaplugin` | 1 | 29 | 0 | 14 KB |
-| Transitions | CX Glitch Transition | BCC Glitch Transition | `glitch-transition.aureaplugin` | 1 | 36 | 0 | 14 KB |
-| Transitions | CX Burnt Film | BCC Burnt Film | `burnt-film.aureaplugin` | 1 | 24 | 0 | 14 KB |
-| Transitions | CX Blur Dissolve | BCC Blur Dissolve | `blur-dissolve.aureaplugin` | 28 | 25 | 0 | 332 KB |
-| Transitions | CX Film Dissolve | BCC Film Dissolve | `film-dissolve.aureaplugin` | 1 | 16 | 0 | 13 KB |
-| Transitions | CX Cross Zoom | BCC Cross Zoom | `cross-zoom.aureaplugin` | 9 | 22 | 0 | 107 KB |
-| Transitions | CX Swish Pan | BCC Swish Pan | `swish-pan.aureaplugin` | 8 | 27 | 0 | 95 KB |
-| Transitions | CX Linear Wipe | BCC Linear Wipe | `linear-wipe.aureaplugin` | 1 | 49 | 0 | 14 KB |
-| Transitions | CX Radial Wipe | BCC Radial Wipe | `radial-wipe.aureaplugin` | 1 | 54 | 0 | 14 KB |
-| Transitions | CX Rectangular Wipe | BCC Rectangular Wipe | `rectangular-wipe.aureaplugin` | 1 | 58 | 0 | 15 KB |
-| Transitions | CX Pixel Dissolve | BCC Pixel Dissolve | `pixel-dissolve.aureaplugin` | 1 | 17 | 0 | 13 KB |
+| Lights | BCC+ Glow | BCC+ Glow | `glow.aureaplugin` | 18 | 25 | 0 | 205 KB |
+| Lights | BCC Glow Alpha Edges | BCC Glow Alpha Edges | `glow-alpha-edge.aureaplugin` | 17 | 6 | 0 | 194 KB |
+| Lights | BCC Glint | BCC Glint | `glint.aureaplugin` | 30 | 18 | 0 | 348 KB |
+| Lights | BCC Glare | BCC Glare | `glare.aureaplugin` | 30 | 24 | 0 | 349 KB |
+| Lights | BCC Light Leaks | BCC Light Leaks | `light-leaks.aureaplugin` | 18 | 115 | 0 | 209 KB |
+| Lights | BCC+ Light Wrap | BCC+ Light Wrap | `light-wrap.aureaplugin` | 15 | 9 | 0 | 172 KB |
+| Lights | BCC Lens Flare | BCC Lens Flare | `lens-flare.aureaplugin` | 1 | 90 | 0 | 16 KB |
+| Lights | BCC Lightning | BCC Lightning | `lightning.aureaplugin` | 1 | 43 | 0 | 16 KB |
+| Lights | BCC Laser Beam | BCC Laser Beam | `laser-beam.aureaplugin` | 1 | 49 | 0 | 14 KB |
+| Lights | BCC Rays Streaky | BCC Rays Streaky | `rays-streaky.aureaplugin` | 5 | 37 | 0 | 64 KB |
+| Lights | BCC Rays Puffy | BCC Rays Puffy | `rays-puffy.aureaplugin` | 5 | 40 | 0 | 64 KB |
+| Lights | BCC Rays Ring | BCC Rays Ring | `rays-ring.aureaplugin` | 5 | 43 | 0 | 64 KB |
+| Lights | BCC Rays Corona | BCC Rays Corona | `rays-corona.aureaplugin` | 5 | 40 | 0 | 64 KB |
+| Film Style | BCC Film Damage | BCC Film Damage | `film-damage.aureaplugin` | 1 | 52 | 3 | 4.6 MB |
+| Film Style | BCC Film Glow | BCC Film Glow | `film-glow.aureaplugin` | 18 | 32 | 1 | 270 KB |
+| Film Style | BCC Film Grain | BCC Film Grain | `film-grain.aureaplugin` | 1 | 14 | 1 | 3.4 MB |
+| Film Style | BCC Film Process | BCC Film Process | `film-process.aureaplugin` | 15 | 28 | 1 | 236 KB |
+| Film Style | BCC Bleach Bypass | BCC Bleach Bypass | `bleach-bypass.aureaplugin` | 1 | 5 | 1 | 78 KB |
+| Film Style | BCC Two Strip | BCC Two Strip | `two-strip-color.aureaplugin` | 1 | 20 | 1 | 3.4 MB |
+| Film Style | BCC Three Strip | BCC Three Strip | `three-strip-color.aureaplugin` | 11 | 19 | 0 | 126 KB |
+| Film Style | BCC Damaged TV | BCC Damaged TV | `damaged-tv.aureaplugin` | 1 | 33 | 1 | 79 KB |
+| Film Style | BCC Vignette | BCC Vignette | `vignette.aureaplugin` | 13 | 14 | 1 | 213 KB |
+| Film Style | BCC Grunge | BCC Grunge | `grunge.aureaplugin` | 11 | 97 | 3 | 14.3 MB |
+| Art Looks | BCC Cartoon Look | BCC Cartoon Look | `cartoon-look.aureaplugin` | 6 | 33 | 0 | 72 KB |
+| Art Looks | BCC Halftone | BCC Halftone | `halftone.aureaplugin` | 3 | 33 | 0 | 37 KB |
+| Art Looks | BCC Pencil Sketch | BCC Pencil Sketch | `pencil-sketch.aureaplugin` | 8 | 40 | 2 | 13.2 MB |
+| Art Looks | BCC Charcoal Sketch | BCC Charcoal Sketch | `charcoal-sketch.aureaplugin` | 8 | 20 | 2 | 13.2 MB |
+| Art Looks | BCC Watercolor | BCC Watercolor | `watercolor.aureaplugin` | 8 | 26 | 1 | 9.8 MB |
+| Blurs | BCC Gaussian Blur | BCC Gaussian Blur | `gaussian-blur.aureaplugin` | 14 | 15 | 0 | 162 KB |
+| Blurs | BCC Directional Blur | BCC Directional Blur | `directional-blur.aureaplugin` | 9 | 13 | 0 | 104 KB |
+| Blurs | BCC Lens Blur | BCC Lens Blur | `lens-blur.aureaplugin` | 4 | 22 | 0 | 50 KB |
+| Blurs | BCC Radial Blur | BCC Radial Blur | `radial-blur.aureaplugin` | 7 | 10 | 0 | 82 KB |
+| Blurs | BCC Tilt-Shift | BCC Tilt-Shift | `tilt-shift.aureaplugin` | 15 | 15 | 0 | 171 KB |
+| Blurs | BCC Unsharp Mask | BCC Unsharp Mask | `unsharp-mask.aureaplugin` | 14 | 10 | 0 | 162 KB |
+| Distortion | BCC Turbulence | BCC Turbulence | `turbulence.aureaplugin` | 1 | 47 | 0 | 15 KB |
+| Distortion | BCC Ripple | BCC Ripple | `ripple.aureaplugin` | 1 | 41 | 0 | 14 KB |
+| Distortion | BCC Wave | BCC Wave | `wave.aureaplugin` | 1 | 49 | 0 | 14 KB |
+| Distortion | BCC Bulge | BCC Bulge | `bulge.aureaplugin` | 1 | 29 | 0 | 14 KB |
+| Distortion | BCC Fish Eye | BCC Fish Eye | `fish-eye.aureaplugin` | 1 | 10 | 0 | 13 KB |
+| Distortion | BCC Prism | BCC Prism | `prism.aureaplugin` | 1 | 11 | 0 | 13 KB |
+| Distortion | BCC Polar Displacement | BCC Polar Displacement | `polar-displacement.aureaplugin` | 1 | 40 | 0 | 14 KB |
+| Distortion | BCC Displacement Map | BCC Displacement Map | `displacement-map.aureaplugin` | 1 | 39 | 0 | 14 KB |
+| Transitions | BCC Flash | BCC Flash | `flash.aureaplugin` | 1 | 29 | 0 | 14 KB |
+| Transitions | BCC Glitch Transition | BCC Glitch Transition | `glitch-transition.aureaplugin` | 1 | 36 | 0 | 14 KB |
+| Transitions | BCC Burnt Film | BCC Burnt Film | `burnt-film.aureaplugin` | 1 | 24 | 0 | 14 KB |
+| Transitions | BCC Blur Dissolve | BCC Blur Dissolve | `blur-dissolve.aureaplugin` | 28 | 25 | 0 | 332 KB |
+| Transitions | BCC Film Dissolve | BCC Film Dissolve | `film-dissolve.aureaplugin` | 1 | 16 | 0 | 13 KB |
+| Transitions | BCC Cross Zoom | BCC Cross Zoom | `cross-zoom.aureaplugin` | 9 | 22 | 0 | 107 KB |
+| Transitions | BCC Swish Pan | BCC Swish Pan | `swish-pan.aureaplugin` | 8 | 27 | 0 | 95 KB |
+| Transitions | BCC Linear Wipe | BCC Linear Wipe | `linear-wipe.aureaplugin` | 1 | 49 | 0 | 14 KB |
+| Transitions | BCC Radial Wipe | BCC Radial Wipe | `radial-wipe.aureaplugin` | 1 | 54 | 0 | 14 KB |
+| Transitions | BCC Rectangular Wipe | BCC Rectangular Wipe | `rectangular-wipe.aureaplugin` | 1 | 58 | 0 | 15 KB |
+| Transitions | BCC Pixel Dissolve | BCC Pixel Dissolve | `pixel-dissolve.aureaplugin` | 1 | 17 | 0 | 13 KB |
 
 ## v3 변경점
 

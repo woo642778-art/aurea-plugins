@@ -1,14 +1,14 @@
 # LX 플러그인 for AUREA (29종, ProductionCrate LaForge 대응)
 
-ProductionCrate LaForge 스위트에 들어 있는 After Effects 플러그인 29종의 기능을 AUREA 플러그인(GLSL 셰이더, shader / shader3d)으로 독자 구현한 패키지입니다. 원본의 코드, 프리셋, UI, 문서 문장, 이미지는 사용하지 않았습니다. 이름은 대응 관계를 바로 알 수 있도록 `LX` 접두어 뒤에 원본 이름을 붙였습니다(상표권은 해당 권리자에게 있습니다). ProductionCrate와 무관합니다.
+ProductionCrate LaForge 스위트에 들어 있는 After Effects 플러그인 29종의 기능을 AUREA 플러그인(GLSL 셰이더, shader / shader3d)으로 독자 구현한 패키지입니다. 원본의 코드, 프리셋, UI, 문서 문장, 이미지는 사용하지 않았습니다. 이펙트 이름은 After Effects에 표시되는 원본 이름과 똑같이 붙였습니다(검색도 원본 이름으로 됩니다)(상표권은 해당 권리자에게 있습니다). ProductionCrate와 무관합니다.
 
 ![preview](preview.jpg)
 
 ## 설치
 
-1. `dist/`의 개별 `.aureaplugin` 파일 또는 `dist/lx-all.zip`(29개 묶음, 압축 해제 후 사용)을 기기로 옮깁니다.
+1. `dist/`의 개별 `.aureaplugin` 파일 또는 `dist/ProductionCrate LaForge Suite.zip`(29개 묶음, 압축 해제 후 사용)을 기기로 옮깁니다.
 2. AUREA에서 **Effects > Plugins: install and manage > Install plugin**으로 설치합니다.
-3. 이펙트는 **Plugins** 그룹의 `LX <카테고리>` 하위 분류(Light, Stylize, Distort, Generate, Perspective, Blur & Sharpen, Simulation, Keying, Utility)에 나타납니다.
+3. 이펙트는 **Plugins** 그룹의 `ProductionCrate <카테고리>` 하위 분류(Light, Stylize, Distort, Generate, Perspective, Blur & Sharpen, Simulation, Keying, Utility)에 나타납니다.
 
 - 형식: 포맷 3.1(`visible_if`, 프리셋, layerImage, shader3d 레이어 연결, 장면 깊이). 버전 1.0.0.
 - ID: `community.lxfx.<slug>`.
@@ -19,35 +19,35 @@ ProductionCrate LaForge 스위트에 들어 있는 After Effects 플러그인 29
 
 | 카테고리 | 이름 | 대응 원본 | 파일 | 패스 | 파라미터 | 프리셋 | 종류 | 크기 |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| Light | LX Crates Easy Glow | Crates Easy Glow | `crates-easy-glow.aureaplugin` | 23 | 19 | 12 | shader | 127 KB |
-| Light | LX Crates Glow | Crates Glow | `crates-glow.aureaplugin` | 24 | 41 | 11 | shader | 134 KB |
-| Light | LX Crates Lightray | Crates Lightray | `crates-lightray.aureaplugin` | 6 | 21 | 10 | shader | 35 KB |
-| Light | LX Crates Light Wrap | Crates Light Wrap | `crates-light-wrap.aureaplugin` | 4 | 9 | 7 | shader | 23 KB |
-| Light | LX Crates Star Flare | Crates Star Flare | `crates-star-flare.aureaplugin` | 21 | 15 | 9 | shader | 118 KB |
-| Blur & Sharpen | LX Crates Ring Bokeh | Crates Ring Bokeh | `crates-ring-bokeh.aureaplugin` | 5 | 19 | 10 | shader | 31 KB |
-| Light | LX Crates Height Relight | Crates Height Relight | `crates-height-relight.aureaplugin` | 5 | 40 | 9 | shader | 30 KB |
-| Keying | LX Crates Unmult | Crates Unmult | `crates-unmult.aureaplugin` | 1 | 8 | 6 | shader | 7 KB |
-| Stylize | LX Crates HyperGlitch | Crates HyperGlitch | `crates-hyperglitch.aureaplugin` | 2 | 22 | 10 | shader | 14 KB |
-| Stylize | LX Crates Hologram | Crates Hologram | `crates-hologram.aureaplugin` | 4 | 19 | 8 | shader | 24 KB |
-| Stylize | LX Crates CRT | Crates CRT | `crates-crt.aureaplugin` | 4 | 22 | 8 | shader | 24 KB |
-| Stylize | LX Crates VHS Master | Crates VHS Master | `crates-vhs-master.aureaplugin` | 3 | 20 | 8 | shader | 20 KB |
-| Stylize | LX Crates Halftone | Crates Halftone | `crates-halftone.aureaplugin` | 3 | 15 | 9 | shader | 18 KB |
-| Stylize | LX Crates Pixelate | Crates Pixelate | `crates-pixelate.aureaplugin` | 1 | 13 | 11 | shader | 8 KB |
-| Stylize | LX Crates ASCII | Crates ASCII | `crates-ascii.aureaplugin` | 3 | 16 | 8 | shader | 19 KB |
-| Distort | LX Crates Chromatic Aberration | Crates Chromatic Aberration | `crates-chromatic-aberration.aureaplugin` | 1 | 11 | 8 | shader | 7 KB |
-| Stylize | LX Crates Final Grain | Crates Final Grain | `crates-final-grain.aureaplugin` | 4 | 15 | 8 | shader | 24 KB |
-| Utility | LX Crates Rec Overlay | Crates Rec Overlay | `crates-rec-overlay.aureaplugin` | 1 | 25 | 8 | shader | 10 KB |
-| Simulation | LX Crates Rain | Crates Rain | `crates-rain.aureaplugin` | 3 | 20 | 8 | shader | 20 KB |
-| Stylize | LX Crates Glass | Crates Glass | `crates-glass.aureaplugin` | 6 | 20 | 8 | shader | 35 KB |
-| Distort | LX Crates Distortion | Crates Distortion | `crates-distortion.aureaplugin` | 1 | 16 | 8 | shader | 8 KB |
-| Perspective | LX Crates Long Shadow | Crates Long Shadow | `crates-long-shadow.aureaplugin` | 5 | 11 | 7 | shader | 29 KB |
-| Perspective | LX Crates Long Gradient | Crates Long Gradient | `crates-long-gradient.aureaplugin` | 5 | 15 | 7 | shader | 29 KB |
-| Distort | LX Crates Camera Shake | Crates Camera Shake | `crates-camera-shake.aureaplugin` | 1 | 17 | 8 | shader | 7 KB |
-| Blur & Sharpen | LX Crates FidelityFX Upscale | Crates FidelityFX Upscale | `crates-fidelityfx-upscale.aureaplugin` | 2 | 6 | 6 | shader | 13 KB |
-| Generate | LX Crates Aurora | Crates Aurora | `crates-aurora.aureaplugin` | 7 | 50 | 8 | shader3d | 46 KB |
-| Generate | LX Crates Cubic Fractal | Crates Cubic Fractal | `crates-cubic-fractal.aureaplugin` | 7 | 62 | 8 | shader3d | 47 KB |
-| Generate | LX Crates Black Hole | Crates Black Hole | `crates-black-hole.aureaplugin` | 7 | 43 | 9 | shader3d | 47 KB |
-| Perspective | LX Crates 3D Displace | Crates 3D Displace | `crates-3d-displace.aureaplugin` | 6 | 38 | 8 | shader3d | 37 KB |
+| Light | Crates Easy Glow | Crates Easy Glow | `crates-easy-glow.aureaplugin` | 23 | 19 | 12 | shader | 127 KB |
+| Light | Crates Glow | Crates Glow | `crates-glow.aureaplugin` | 24 | 41 | 11 | shader | 134 KB |
+| Light | Crates Lightray | Crates Lightray | `crates-lightray.aureaplugin` | 6 | 21 | 10 | shader | 35 KB |
+| Light | Crates Light Wrap | Crates Light Wrap | `crates-light-wrap.aureaplugin` | 4 | 9 | 7 | shader | 23 KB |
+| Light | Crates Star Flare | Crates Star Flare | `crates-star-flare.aureaplugin` | 21 | 15 | 9 | shader | 118 KB |
+| Blur & Sharpen | Crates Ring Bokeh | Crates Ring Bokeh | `crates-ring-bokeh.aureaplugin` | 5 | 19 | 10 | shader | 31 KB |
+| Light | Crates Height Relight | Crates Height Relight | `crates-height-relight.aureaplugin` | 5 | 40 | 9 | shader | 30 KB |
+| Keying | Crates Unmult | Crates Unmult | `crates-unmult.aureaplugin` | 1 | 8 | 6 | shader | 7 KB |
+| Stylize | Crates HyperGlitch | Crates HyperGlitch | `crates-hyperglitch.aureaplugin` | 2 | 22 | 10 | shader | 14 KB |
+| Stylize | Crates Hologram | Crates Hologram | `crates-hologram.aureaplugin` | 4 | 19 | 8 | shader | 24 KB |
+| Stylize | Crates CRT | Crates CRT | `crates-crt.aureaplugin` | 4 | 22 | 8 | shader | 24 KB |
+| Stylize | Crates VHS Master | Crates VHS Master | `crates-vhs-master.aureaplugin` | 3 | 20 | 8 | shader | 20 KB |
+| Stylize | Crates Halftone | Crates Halftone | `crates-halftone.aureaplugin` | 3 | 15 | 9 | shader | 18 KB |
+| Stylize | Crates Pixelate | Crates Pixelate | `crates-pixelate.aureaplugin` | 1 | 13 | 11 | shader | 8 KB |
+| Stylize | Crates ASCII | Crates ASCII | `crates-ascii.aureaplugin` | 3 | 16 | 8 | shader | 19 KB |
+| Distort | Crates Chromatic Aberration | Crates Chromatic Aberration | `crates-chromatic-aberration.aureaplugin` | 1 | 11 | 8 | shader | 7 KB |
+| Stylize | Crates Final Grain | Crates Final Grain | `crates-final-grain.aureaplugin` | 4 | 15 | 8 | shader | 24 KB |
+| Utility | Crates Rec Overlay | Crates Rec Overlay | `crates-rec-overlay.aureaplugin` | 1 | 25 | 8 | shader | 10 KB |
+| Simulation | Crates Rain | Crates Rain | `crates-rain.aureaplugin` | 3 | 20 | 8 | shader | 20 KB |
+| Stylize | Crates Glass | Crates Glass | `crates-glass.aureaplugin` | 6 | 20 | 8 | shader | 35 KB |
+| Distort | Crates Distortion | Crates Distortion | `crates-distortion.aureaplugin` | 1 | 16 | 8 | shader | 8 KB |
+| Perspective | Crates Long Shadow | Crates Long Shadow | `crates-long-shadow.aureaplugin` | 5 | 11 | 7 | shader | 29 KB |
+| Perspective | Crates Long Gradient | Crates Long Gradient | `crates-long-gradient.aureaplugin` | 5 | 15 | 7 | shader | 29 KB |
+| Distort | Crates Camera Shake | Crates Camera Shake | `crates-camera-shake.aureaplugin` | 1 | 17 | 8 | shader | 7 KB |
+| Blur & Sharpen | Crates FidelityFX Upscale | Crates FidelityFX Upscale | `crates-fidelityfx-upscale.aureaplugin` | 2 | 6 | 6 | shader | 13 KB |
+| Generate | Crates Aurora | Crates Aurora | `crates-aurora.aureaplugin` | 7 | 50 | 8 | shader3d | 46 KB |
+| Generate | Crates Cubic Fractal | Crates Cubic Fractal | `crates-cubic-fractal.aureaplugin` | 7 | 62 | 8 | shader3d | 47 KB |
+| Generate | Crates Black Hole | Crates Black Hole | `crates-black-hole.aureaplugin` | 7 | 43 | 9 | shader3d | 47 KB |
+| Perspective | Crates 3D Displace | Crates 3D Displace | `crates-3d-displace.aureaplugin` | 6 | 38 | 8 | shader3d | 37 KB |
 
 ## 구현 요약
 

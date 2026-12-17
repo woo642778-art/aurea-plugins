@@ -1,14 +1,14 @@
 # MX 플러그인 for AUREA (20종, Mettle 대응)
 
-Mettle의 After Effects 도구 네 가지(Flux, FreeForm Pro, Mantra, ShapeShifter AE)의 기능을 AUREA 플러그인(GLSL 셰이더, shader3d)으로 독자 구현한 패키지입니다. Mantra는 원본처럼 효과별로 나눠 17종(16개 효과와 Globe Preview)으로 만들었습니다. 원본의 코드, 프리셋, UI, 문서 문장, 이미지는 사용하지 않았습니다. 이름은 대응 관계를 바로 알 수 있도록 `MX` 접두어 뒤에 원본 이름을 붙였습니다(상표권은 해당 권리자에게 있습니다). 원본 제작자와 무관합니다.
+Mettle의 After Effects 도구 네 가지(Flux, FreeForm Pro, Mantra, ShapeShifter AE)의 기능을 AUREA 플러그인(GLSL 셰이더, shader3d)으로 독자 구현한 패키지입니다. Mantra는 원본처럼 효과별로 나눠 17종(16개 효과와 Globe Preview)으로 만들었습니다. 원본의 코드, 프리셋, UI, 문서 문장, 이미지는 사용하지 않았습니다. 이펙트 이름은 After Effects에 표시되는 원본 이름과 똑같이 붙였습니다(검색도 원본 이름으로 됩니다)(상표권은 해당 권리자에게 있습니다). 원본 제작자와 무관합니다.
 
 ![preview](preview.jpg)
 
 ## 설치
 
-1. `dist/`의 개별 `.aureaplugin` 파일 또는 `dist/mx-all.zip`(20개 묶음, 압축 해제 후 사용)을 기기로 옮깁니다.
+1. `dist/`의 개별 `.aureaplugin` 파일 또는 `dist/Mettle Plugins Bundle.zip`(20개 묶음, 압축 해제 후 사용)을 기기로 옮깁니다.
 2. AUREA에서 **Effects > Plugins: install and manage > Install plugin**으로 설치합니다.
-3. 이펙트는 **Plugins** 그룹의 `MX <카테고리>` 하위 분류(Mantra, Generate, 3D)에 나타납니다.
+3. 이펙트는 **Plugins** 그룹의 `Mettle <카테고리>` 하위 분류(Mantra, Generate, 3D)에 나타납니다.
 
 - 형식: 포맷 3.1(`visible_if`, 프리셋, 텍스처 파라미터 저장소, layerImage, shader3d 레이어 연결). 버전 1.0.0.
 - ID: `community.mxfx.<slug>`.
@@ -19,26 +19,26 @@ Mettle의 After Effects 도구 네 가지(Flux, FreeForm Pro, Mantra, ShapeShift
 
 | 카테고리 | 이름 | 대응 원본 | 파일 | 패스 | 파라미터 | 프리셋 | 종류 | 크기 |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| Mantra | MX Mantra Mobius Transform | Mantra Mobius Transform | `mobius-transform.aureaplugin` | 3 | 27 | 9 | shader | 26 KB |
-| Mantra | MX Mantra Mobius Raw | Mantra Mobius Raw | `mobius-raw.aureaplugin` | 3 | 20 | 6 | shader | 26 KB |
-| Mantra | MX Mantra Mobius Twirl | Mantra Mobius Twirl | `mobius-twirl.aureaplugin` | 3 | 17 | 6 | shader | 26 KB |
-| Mantra | MX Mantra Mirrors | Mantra Mirrors | `mirrors.aureaplugin` | 3 | 17 | 7 | shader | 26 KB |
-| Mantra | MX Mantra Repeater | Mantra Repeater | `repeater.aureaplugin` | 3 | 20 | 6 | shader | 26 KB |
-| Mantra | MX Mantra Escher Droste | Mantra Escher Droste | `escher-droste.aureaplugin` | 3 | 21 | 6 | shader | 26 KB |
-| Mantra | MX Mantra Hyperbolix | Mantra Hyperbolix | `hyperbolix.aureaplugin` | 3 | 30 | 6 | shader | 28 KB |
-| Mantra | MX Mantra Turbulence | Mantra Turbulence | `turbulence.aureaplugin` | 3 | 18 | 6 | shader | 26 KB |
-| Mantra | MX Mantra Circular Waves | Mantra Circular Waves | `circular-waves.aureaplugin` | 3 | 21 | 6 | shader | 26 KB |
-| Mantra | MX Mantra Meridian Waves | Mantra Meridian Waves | `meridian-waves.aureaplugin` | 3 | 18 | 6 | shader | 26 KB |
-| Mantra | MX Mantra Stretcher | Mantra Stretcher | `stretcher.aureaplugin` | 3 | 15 | 6 | shader | 26 KB |
-| Mantra | MX Mantra Magnifying Glass | Mantra Magnifying Glass | `magnifying-glass.aureaplugin` | 3 | 32 | 6 | shader | 27 KB |
-| Mantra | MX Mantra Chrome Spheres | Mantra Chrome Spheres | `chrome-spheres.aureaplugin` | 3 | 26 | 6 | shader | 28 KB |
-| Mantra | MX Mantra Primitivz | Mantra Primitivz | `primitivz.aureaplugin` | 3 | 28 | 6 | shader | 28 KB |
-| Mantra | MX Mantra Graphix | Mantra Graphix | `graphix.aureaplugin` | 3 | 24 | 6 | shader | 27 KB |
-| Mantra | MX Mantra Spherify | Mantra Spherify | `spherify.aureaplugin` | 3 | 29 | 6 | shader | 27 KB |
-| Mantra | MX Mantra Globe Preview | Mantra Globe Preview | `globe-preview.aureaplugin` | 3 | 17 | 6 | shader | 26 KB |
-| Generate | MX Flux | Flux | `flux.aureaplugin` | 9 | 114 | 14 | shader3d | 72 KB |
-| 3D | MX ShapeShifter | ShapeShifter AE | `shapeshifter.aureaplugin` | 32 | 89 | 13 | shader3d | 193 KB |
-| 3D | MX FreeForm Pro | FreeForm Pro | `freeform-pro.aureaplugin` | 7 | 148 | 14 | shader3d | 52 KB |
+| Mantra | Mantra Mobius Transform | Mantra Mobius Transform | `mobius-transform.aureaplugin` | 3 | 27 | 9 | shader | 26 KB |
+| Mantra | Mantra Mobius Raw | Mantra Mobius Raw | `mobius-raw.aureaplugin` | 3 | 20 | 6 | shader | 26 KB |
+| Mantra | Mantra Mobius Twirl | Mantra Mobius Twirl | `mobius-twirl.aureaplugin` | 3 | 17 | 6 | shader | 26 KB |
+| Mantra | Mantra Mirrors | Mantra Mirrors | `mirrors.aureaplugin` | 3 | 17 | 7 | shader | 26 KB |
+| Mantra | Mantra Repeater | Mantra Repeater | `repeater.aureaplugin` | 3 | 20 | 6 | shader | 26 KB |
+| Mantra | Mantra Escher Droste | Mantra Escher Droste | `escher-droste.aureaplugin` | 3 | 21 | 6 | shader | 26 KB |
+| Mantra | Mantra Hyperbolix | Mantra Hyperbolix | `hyperbolix.aureaplugin` | 3 | 30 | 6 | shader | 28 KB |
+| Mantra | Mantra Turbulence | Mantra Turbulence | `turbulence.aureaplugin` | 3 | 18 | 6 | shader | 26 KB |
+| Mantra | Mantra Circular Waves | Mantra Circular Waves | `circular-waves.aureaplugin` | 3 | 21 | 6 | shader | 26 KB |
+| Mantra | Mantra Meridian Waves | Mantra Meridian Waves | `meridian-waves.aureaplugin` | 3 | 18 | 6 | shader | 26 KB |
+| Mantra | Mantra Stretcher | Mantra Stretcher | `stretcher.aureaplugin` | 3 | 15 | 6 | shader | 26 KB |
+| Mantra | Mantra Magnifying Glass | Mantra Magnifying Glass | `magnifying-glass.aureaplugin` | 3 | 32 | 6 | shader | 27 KB |
+| Mantra | Mantra Chrome Spheres | Mantra Chrome Spheres | `chrome-spheres.aureaplugin` | 3 | 26 | 6 | shader | 28 KB |
+| Mantra | Mantra Primitivz | Mantra Primitivz | `primitivz.aureaplugin` | 3 | 28 | 6 | shader | 28 KB |
+| Mantra | Mantra Graphix | Mantra Graphix | `graphix.aureaplugin` | 3 | 24 | 6 | shader | 27 KB |
+| Mantra | Mantra Spherify | Mantra Spherify | `spherify.aureaplugin` | 3 | 29 | 6 | shader | 27 KB |
+| Mantra | Mantra Globe Preview | Mantra Globe Preview | `globe-preview.aureaplugin` | 3 | 17 | 6 | shader | 26 KB |
+| Generate | Flux | Flux | `flux.aureaplugin` | 9 | 114 | 14 | shader3d | 72 KB |
+| 3D | ShapeShifter AE | ShapeShifter AE | `shapeshifter.aureaplugin` | 32 | 89 | 13 | shader3d | 193 KB |
+| 3D | FreeForm Pro | FreeForm Pro | `freeform-pro.aureaplugin` | 7 | 148 | 14 | shader3d | 52 KB |
 
 ## 구현 요약
 
@@ -70,7 +70,7 @@ Mettle의 After Effects 도구 네 가지(Flux, FreeForm Pro, Mantra, ShapeShift
 - **Graphix**: 임의 축 둘레의 구면 선 그래픽입니다(위경도 격자, 이십면체 측지선, 고리, 광선, 점, 육각형, 록소드롬 나선). 글로, 그라디언트, 회전, 흔들림, 스텐실과 컷아웃을 포함한 합성 6가지가 있습니다.
 - **Spherify**: 360 영상을 평면 화면 속 구로 만듭니다(지구본, 반사 거울 공, 굴절 크리스털 공, 크리스털은 이중 굴절). 배치는 하나, 줄, 격자, 무작위이고, 배경은 투명, 단색, 파노라마입니다.
 - **Globe Preview**: 360 영상을 평면 화면으로 봅니다(직선 카메라, 등거리 어안, 작은 행성(입체투영), 거울 공, 회전한 등장방형). 15도 격자와 수평선 표시를 켤 수 있습니다.
-- **MX Flux**: 볼륨 레이마칭으로 그리는 3D 프랙탈 불꽃입니다.
+- **Flux**: 볼륨 레이마칭으로 그리는 3D 프랙탈 불꽃입니다.
   - 형태 7종: Flame Fold, Sponge, Tetra Flame, Octa Flame, Mandel Fold, Spiral Flame, Kali Inversion(기본값).
   - 반복마다 접기, 돌연변이 2개(23종 중 선택, 교대 적용 가능), 회전, 전단 6축, 배율, 오프셋을 적용합니다. 진화(Evolution) 값으로 이 변환들이 천천히 바뀝니다.
   - 구조 3종:
@@ -83,7 +83,7 @@ Mettle의 After Effects 도구 네 가지(Flux, FreeForm Pro, Mantra, ShapeShift
   - 조명: 자체 발광, HG 위상함수 단일 산란 키 라이트(방향 또는 라이트 레이어), 그림자 광학 깊이, 필 라이트.
   - 카메라: 컴프 카메라 또는 내장 궤도 카메라.
   - 렌더: 전체, 1/2, 1/4 해상도와 경계 보존 업샘플, 블룸, 부드러운 하이라이트 톤매핑.
-- **MX ShapeShifter**: 레이어 알파를 실제 3D 입체로 만듭니다.
+- **ShapeShifter AE**: 레이어 알파를 실제 3D 입체로 만듭니다.
   - 형태: 압출, 앞/뒤 베벨(프로파일 9종, 사용자 커브 포함), 부풀리기, 속 빈 껍질.
   - 변형기: 비틀기(세로축 또는 가로축), 굽히기, 테이퍼, 물결.
   - 모핑: 두 번째 레이어 모양으로 바뀝니다. 대상 모양은 알파, 휘도, 반전 휘도, 알파×휘도와 임계값 중에서 고릅니다.
@@ -92,7 +92,7 @@ Mettle의 After Effects 도구 네 가지(Flux, FreeForm Pro, Mantra, ShapeShift
   - 렌더링: 두 거리장(JFA)으로 2D 부호 거리를 얻고, 립시츠 보정 구 추적으로 그립니다.
   - 재질과 조명: 면, 베벨, 옆면, 뒷면마다 VX 재질을 고릅니다. 부드러운 그림자, 앰비언트 오클루전, 그림자 받이 바닥이 있습니다.
   - 출력: 3D, 원본 위, 원본 뒤, 노멀, 깊이, 매트.
-- **MX FreeForm Pro**: 레이어를 컴프 카메라 안의 변형 가능한 3D 면으로 만듭니다.
+- **FreeForm Pro**: 레이어를 컴프 카메라 안의 변형 가능한 3D 면으로 만듭니다.
   - 변위 원천:
     - 레이어(휘도, 알파, R, G, B) 또는 맵 레이어(배율, 중심, 반복)를 씁니다.
     - 절차 원천 6종: fBm, 능선 노이즈, 파도, 물결, 셀, 피라미드. 더하거나 곱으로 변조할 수 있고 애니메이션됩니다.

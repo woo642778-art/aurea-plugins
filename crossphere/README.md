@@ -1,14 +1,14 @@
 # KX 플러그인 for AUREA (7종, Crossphere 대응)
 
-Crossphere의 After Effects 플러그인 7종(Bokeh, Fractal Noise 3D, PixelBlend Accelerator, Power Cylinder, Power Droste, Power Hyperboloid, Power Sphere)의 기능을 AUREA 플러그인(GLSL 셰이더, shader / shader3d)으로 독자 구현한 패키지입니다. 원본의 코드, 프리셋, UI, 문서 문장, 이미지는 사용하지 않았습니다. 이름은 대응 관계를 바로 알 수 있도록 `KX` 접두어 뒤에 원본 이름을 붙였습니다(상표권은 해당 권리자에게 있습니다). 원본 제작자와 무관합니다.
+Crossphere의 After Effects 플러그인 7종(Bokeh, Fractal Noise 3D, PixelBlend Accelerator, Power Cylinder, Power Droste, Power Hyperboloid, Power Sphere)의 기능을 AUREA 플러그인(GLSL 셰이더, shader / shader3d)으로 독자 구현한 패키지입니다. 원본의 코드, 프리셋, UI, 문서 문장, 이미지는 사용하지 않았습니다. 이펙트 이름은 After Effects에 표시되는 원본 이름과 똑같이 붙였습니다(검색도 원본 이름으로 됩니다)(상표권은 해당 권리자에게 있습니다). 원본 제작자와 무관합니다.
 
 ![preview](preview.jpg)
 
 ## 설치
 
-1. `dist/`의 개별 `.aureaplugin` 파일 또는 `dist/kx-all.zip`(7개 묶음, 압축 해제 후 사용)을 기기로 옮깁니다.
+1. `dist/`의 개별 `.aureaplugin` 파일 또는 `dist/Crossphere Plugins Bundle.zip`(7개 묶음, 압축 해제 후 사용)을 기기로 옮깁니다.
 2. AUREA에서 **Effects > Plugins: install and manage > Install plugin**으로 설치합니다.
-3. 이펙트는 **Plugins** 그룹의 `KX <카테고리>` 하위 분류(3D, Distort, Blur & Sharpen, Generate, Stylize)에 나타납니다.
+3. 이펙트는 **Plugins** 그룹의 `Crossphere <카테고리>` 하위 분류(3D, Distort, Blur & Sharpen, Generate, Stylize)에 나타납니다.
 
 - 형식: 포맷 3.1(`visible_if`, 프리셋, layerImage, shader3d 레이어 연결, 장면 깊이). 버전 1.0.0.
 - ID: `community.kxfx.<slug>`.
@@ -19,13 +19,13 @@ Crossphere의 After Effects 플러그인 7종(Bokeh, Fractal Noise 3D, PixelBlen
 
 | 카테고리 | 이름 | 대응 원본 | 파일 | 패스 | 파라미터 | 프리셋 | 종류 | 크기 |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| 3D | KX Power Sphere | Power Sphere | `power-sphere.aureaplugin` | 5 | 88 | 14 | shader3d | 50 KB |
-| 3D | KX Power Cylinder | Power Cylinder | `power-cylinder.aureaplugin` | 5 | 93 | 14 | shader3d | 49 KB |
-| 3D | KX Power Hyperboloid | Power Hyperboloid | `power-hyperboloid.aureaplugin` | 5 | 88 | 10 | shader3d | 47 KB |
-| Distort | KX Power Droste | Power Droste | `power-droste.aureaplugin` | 5 | 73 | 16 | shader3d | 46 KB |
-| Blur & Sharpen | KX Bokeh | Bokeh | `bokeh.aureaplugin` | 11 | 52 | 14 | shader | 83 KB |
-| Generate | KX Fractal Noise 3D | Fractal Noise 3D | `fractal-noise-3d.aureaplugin` | 4 | 124 | 14 | shader3d | 42 KB |
-| Stylize | KX PixelBlend Accelerator | PixelBlend Accelerator | `pixelblend-accelerator.aureaplugin` | 2 | 167 | 16 | shader | 27 KB |
+| 3D | Power Sphere | Power Sphere | `power-sphere.aureaplugin` | 5 | 88 | 14 | shader3d | 50 KB |
+| 3D | Power Cylinder | Power Cylinder | `power-cylinder.aureaplugin` | 5 | 93 | 14 | shader3d | 49 KB |
+| 3D | Power Hyperboloid | Power Hyperboloid | `power-hyperboloid.aureaplugin` | 5 | 88 | 10 | shader3d | 47 KB |
+| Distort | Power Droste | Power Droste | `power-droste.aureaplugin` | 5 | 73 | 16 | shader3d | 46 KB |
+| Blur & Sharpen | Bokeh | Bokeh | `bokeh.aureaplugin` | 11 | 52 | 14 | shader | 83 KB |
+| Generate | Fractal Noise 3D | Fractal Noise 3D | `fractal-noise-3d.aureaplugin` | 4 | 124 | 14 | shader3d | 42 KB |
+| Stylize | PixelBlend Accelerator | PixelBlend Accelerator | `pixelblend-accelerator.aureaplugin` | 2 | 167 | 16 | shader | 27 KB |
 
 ## 구현 요약
 

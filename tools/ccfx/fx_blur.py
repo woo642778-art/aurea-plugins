@@ -9,11 +9,44 @@ streamlines (RK2, 48 steps) followed by a short gap-filling pass along the same 
 """
 from lib import F, A, PT, B, E, LI, PROPERTY_OPTIONS
 from qlib import gauss_hv
-from sx_distort import line_kernel
 from cc_common import G, fx
 
 
 # ---------------------------------------------------------------- Cross Blur
+
+def line_kernel(g, p, src, dir_expr, len_expr, weight_expr, shift_expr="0.0", active="true", clamp_expr="false"):
+    """1D kernel of length L px along a unit px direction: pass 0 has 32 weighted taps over [-L/2, L/2) + shift*L
+    (weight_expr uses q_t in -0.5..0.5), passes 1-2 smear each tap uniformly over its spacing (2048 positions).
+    Inactive passes forward their input. Returns the last target."""
+    rd0 = f"texture({src}, ({clamp_expr}) ? q_clampl(q_su) : q_su)" if src == "aurea_source" else f"texture({src}, q_su)"
+    g.add(f"""
+vec4 aurea_main(vec2 uv) {{
+    float q_l = max({len_expr}, 0.0);
+    if (!({active}) || q_l * aurea.layer.z < 0.05) return texture({src}, uv);
+    vec2 q_d = {dir_expr};
+    vec4 q_acc = vec4(0.0); float q_ws = 0.0;
+    for (int q_i = 0; q_i < 32; ++q_i) {{
+        float q_t = (float(q_i) + 0.5) / 32.0 - 0.5;
+        float q_w = {weight_expr};
+        vec2 q_su = uv - aurea_px_to_uv(q_d * ((q_t + ({shift_expr})) * q_l));
+        q_acc += {rd0} * q_w; q_ws += q_w;
+    }}
+    return q_acc / max(q_ws, 1e-6);
+}}""", f"{p}0", 1.0, None if src == "aurea_source" else [src])
+    for n, frac, jit in ((1, 1.0 / 32.0, "q_jit0()"), (2, 1.0 / 256.0, "0.5")):
+        inp = f"{p}{n - 1}"
+        g.add(f"""
+vec4 aurea_main(vec2 uv) {{
+    float q_l = max({len_expr}, 0.0) * {frac:.8f};
+    if (!({active}) || q_l * aurea.layer.z < 0.05) return texture({inp}, uv);
+    vec2 q_d = {dir_expr};
+    float q_j = {jit};
+    vec4 q_acc = vec4(0.0);
+    for (int q_i = 0; q_i < 8; ++q_i) q_acc += texture({inp}, uv - aurea_px_to_uv(q_d * (((float(q_i) + q_j) / 8.0 - 0.5) * q_l)));
+    return q_acc * 0.125;
+}}""", f"{p}{n}", 1.0, [inp])
+    return f"{p}2"
+
 def cross_blur():
     g = G()
     cl = "repeatEdgePixels > 0.5"

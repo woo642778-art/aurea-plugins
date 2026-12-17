@@ -1,6 +1,6 @@
 # SX 이펙트 플러그인 for AUREA (58종, Sapphire 대응, v3)
 
-Boris FX Sapphire의 대표 이펙트 58종을 AUREA 플러그인(GLSL 셰이더)으로 독자 구현한 패키지입니다. Boris FX의 코드, 프리셋, 이미지 자산, UI, 문서 문장은 사용하지 않았고, 이펙트 이름은 `SX` 접두어 뒤에 원본 필터/노드 이름을 그대로 붙였습니다(각 이름의 상표권은 해당 권리자에게 있습니다). 정확한 원본 이름은 표의 "대응 원본" 열에 적었습니다. Boris FX와 무관합니다.
+Boris FX Sapphire의 대표 이펙트 58종을 AUREA 플러그인(GLSL 셰이더)으로 독자 구현한 패키지입니다. Boris FX의 코드, 프리셋, 이미지 자산, UI, 문서 문장은 사용하지 않았고, 이펙트 이펙트 이름은 After Effects에 표시되는 원본 이름과 똑같이 붙였습니다(검색도 원본 이름으로 됩니다)(각 이름의 상표권은 해당 권리자에게 있습니다). 정확한 원본 이름은 표의 "대응 원본" 열에 적었습니다. Boris FX와 무관합니다.
 
 v3는 공개된 Sapphire AE 문서의 컨트롤 이름, 기본값, 범위, 메뉴 항목을 인터페이스 사실로만 참고해 파라미터 구성을 원본에 맞추고(58종 합계 1472개), 렌더 코어를 다시 만든 버전입니다.
 
@@ -8,9 +8,9 @@ v3는 공개된 Sapphire AE 문서의 컨트롤 이름, 기본값, 범위, 메�
 
 ## 설치
 
-1. `dist/`의 개별 `.aureaplugin` 파일 또는 `dist/sx-all.zip`(58개 묶음, 압축 해제 후 사용)을 기기로 옮깁니다.
+1. `dist/`의 개별 `.aureaplugin` 파일 또는 `dist/BorisFX Sapphire.zip`(58개 묶음, 압축 해제 후 사용)을 기기로 옮깁니다.
 2. AUREA에서 **Effects > Plugins: install and manage > Install plugin**으로 설치합니다.
-3. 이펙트 브라우저의 **Plugins** 그룹 안 `SX <카테고리>` 하위 분류에 나타납니다.
+3. 이펙트 브라우저의 **Plugins** 그룹 안 `Sapphire <카테고리>` 하위 분류에 나타납니다.
 
 - 형식: 포맷 3.1(`visible_if`, 프리셋, 텍스처 파라미터 저장소, 프레임 히스토리 사용). 버전 3.0.0.
 - ID: `community.sxfx.<slug>`(이전 버전과 같음). 파라미터 ID가 바뀌었으므로 이전 버전으로 만든 프로젝트의 값은 초기화됩니다.
@@ -23,64 +23,64 @@ v3는 공개된 Sapphire AE 문서의 컨트롤 이름, 기본값, 범위, 메�
 
 | 카테고리 | 이펙트 | 대응 원본 | 파일 | 패스 | 파라미터 | 텍스처 | 크기 |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| Lighting | SX Glow | S_Glow | `glow.aureaplugin` | 18 | 30 | 0 | 217 KB |
-| Lighting | SX Glow Aura | S_GlowAura | `glow-aura.aureaplugin` | 18 | 31 | 0 | 217 KB |
-| Lighting | SX Glow Darks | S_GlowDarks | `glow-darks.aureaplugin` | 18 | 21 | 0 | 217 KB |
-| Lighting | SX Glow Rings | S_GlowRings | `glow-rings.aureaplugin` | 18 | 27 | 0 | 217 KB |
-| Lighting | SX Glow Noise | S_GlowNoise | `glow-noise.aureaplugin` | 18 | 31 | 0 | 217 KB |
-| Lighting | SX Glint | S_Glint | `glint.aureaplugin` | 24 | 31 | 0 | 292 KB |
-| Lighting | SX Glint Rainbow | S_GlintRainbow | `glint-rainbow.aureaplugin` | 24 | 31 | 0 | 292 KB |
-| Lighting | SX Rays | S_Rays | `rays.aureaplugin` | 7 | 38 | 0 | 87 KB |
-| Lighting | SX Edge Rays | S_EdgeRays | `edge-rays.aureaplugin` | 7 | 37 | 0 | 87 KB |
-| Lighting | SX Lens Flare | S_LensFlare | `lens-flare.aureaplugin` | 1 | 56 | 1 | 83 KB |
-| Lighting | SX Zap | S_Zap | `zap.aureaplugin` | 1 | 51 | 0 | 17 KB |
-| Lighting | SX Aurora | S_Aurora | `aurora.aureaplugin` | 1 | 38 | 1 | 81 KB |
-| Lighting | SX Light Leak | S_LightLeak | `light-leak.aureaplugin` | 6 | 75 | 1 | 142 KB |
-| Lighting | SX Spotlight | S_Spotlight | `spotlight.aureaplugin` | 1 | 47 | 1 | 80 KB |
-| Stylize | SX Film Effect | S_FilmEffect | `film-effect.aureaplugin` | 13 | 45 | 2 | 3.8 MB |
-| Stylize | SX Grain | S_Grain | `grain.aureaplugin` | 1 | 13 | 1 | 3.6 MB |
-| Stylize | SX Digital Damage | S_DigitalDamage | `digital-damage.aureaplugin` | 1 | 56 | 0 | 17 KB |
-| Stylize | SX Halftone | S_Halftone | `halftone.aureaplugin` | 3 | 15 | 0 | 39 KB |
-| Stylize | SX Halftone Color | S_HalftoneColor | `halftone-color.aureaplugin` | 3 | 17 | 0 | 39 KB |
-| Stylize | SX Kaleido Polar | S_KaleidoPolar | `kaleido.aureaplugin` | 1 | 14 | 0 | 15 KB |
-| Stylize | SX Mosaic | S_Mosaic | `mosaic.aureaplugin` | 3 | 10 | 0 | 38 KB |
-| Stylize | SX Emboss | S_Emboss | `emboss.aureaplugin` | 3 | 13 | 0 | 38 KB |
-| Stylize | SX Sketch | S_Sketch | `sketch.aureaplugin` | 6 | 14 | 0 | 76 KB |
-| Stylize | SX Vignette | S_Vignette | `vignette.aureaplugin` | 13 | 14 | 0 | 158 KB |
-| Adjust | SX Tint | S_Tint | `tint.aureaplugin` | 1 | 9 | 0 | 14 KB |
-| Stylize | SX Cartoon | S_Cartoon | `cartoon.aureaplugin` | 6 | 21 | 0 | 76 KB |
-| Adjust | SX Bleach Bypass | S_BleachBypass | `bleach-bypass.aureaplugin` | 11 | 24 | 2 | 3.8 MB |
-| Stylize | SX Distort Chroma | S_DistortChroma | `chromatic-aberration.aureaplugin` | 3 | 19 | 0 | 39 KB |
-| Blur+Sharpen | SX Blur | S_Blur | `blur.aureaplugin` | 14 | 14 | 0 | 175 KB |
-| Blur+Sharpen | SX Blur Directional | S_BlurDirectional | `blur-directional.aureaplugin` | 4 | 20 | 0 | 51 KB |
-| Blur+Sharpen | SX Rack Defocus | S_RackDefocus | `rack-defocus.aureaplugin` | 7 | 28 | 0 | 87 KB |
-| Blur+Sharpen | SX Z Blur | S_ZBlur | `z-blur.aureaplugin` | 8 | 16 | 0 | 99 KB |
-| Blur+Sharpen | SX Sharpen | S_Sharpen | `sharpen.aureaplugin` | 9 | 19 | 0 | 110 KB |
-| Distort | SX Shake | S_Shake | `shake.aureaplugin` | 1 | 50 | 0 | 15 KB |
-| Distort | SX Distort | S_Distort | `distort.aureaplugin` | 6 | 16 | 0 | 74 KB |
-| Distort | SX Distort RGB | S_DistortRGB | `distort-rgb.aureaplugin` | 6 | 19 | 0 | 74 KB |
-| Distort | SX Warp Bubble | S_WarpBubble | `warp-bubble.aureaplugin` | 1 | 16 | 0 | 14 KB |
-| Distort | SX Warp Fish Eye | S_WarpFishEye | `warp-fish-eye.aureaplugin` | 1 | 13 | 0 | 14 KB |
-| Distort | SX Warp Polar | S_WarpPolar | `warp-polar.aureaplugin` | 1 | 19 | 0 | 14 KB |
-| Distort | SX Warp Puddle | S_WarpPuddle | `warp-puddle.aureaplugin` | 1 | 20 | 0 | 14 KB |
-| Distort | SX Warp Vortex | S_WarpVortex | `warp-twist.aureaplugin` | 1 | 14 | 0 | 14 KB |
-| Distort | SX Warp Waves | S_WarpWaves | `warp-waves.aureaplugin` | 1 | 15 | 0 | 14 KB |
-| Render | SX Clouds | S_Clouds | `clouds.aureaplugin` | 1 | 32 | 1 | 81 KB |
-| Render | SX Gradient | S_Gradient | `gradient.aureaplugin` | 1 | 28 | 1 | 80 KB |
-| Render | SX Grid | S_Grid | `grid.aureaplugin` | 1 | 24 | 0 | 15 KB |
-| Render | SX Caustics | S_Caustics | `caustics.aureaplugin` | 1 | 21 | 1 | 80 KB |
-| Render | SX Texture Plasma | S_TexturePlasma | `texture-plasma.aureaplugin` | 1 | 25 | 1 | 80 KB |
-| Render | SX Texture Spots | S_TextureSpots | `texture-spots.aureaplugin` | 1 | 33 | 1 | 81 KB |
-| Transitions | SX Dissolve Glow | S_DissolveGlow | `dissolve-glow.aureaplugin` | 18 | 24 | 0 | 217 KB |
-| Transitions | SX Dissolve Blur | S_DissolveBlur | `dissolve-blur.aureaplugin` | 28 | 11 | 0 | 345 KB |
-| Transitions | SX Dissolve Distort | S_DissolveDistort | `dissolve-distort.aureaplugin` | 4 | 16 | 0 | 50 KB |
-| Transitions | SX Dissolve Speckle | S_DissolveSpeckle | `dissolve-speckle.aureaplugin` | 1 | 10 | 0 | 13 KB |
-| Transitions | SX Wipe Blobs | S_WipeBlobs | `wipe-blobs.aureaplugin` | 1 | 27 | 0 | 15 KB |
-| Transitions | SX Wipe Line | S_WipeLine | `wipe-bands.aureaplugin` | 1 | 22 | 0 | 14 KB |
-| Transitions | SX Wipe Checker | S_WipeChecker | `wipe-checker.aureaplugin` | 1 | 29 | 0 | 15 KB |
-| Transitions | SX Wipe Pixelate | S_WipePixelate | `wipe-pixelate.aureaplugin` | 1 | 12 | 0 | 14 KB |
-| Transitions | SX Wipe Stripes | S_WipeStripes | `wipe-stripes.aureaplugin` | 1 | 26 | 0 | 14 KB |
-| Transitions | SX Wipe Circle | S_WipeCircle | `wipe-circle.aureaplugin` | 1 | 25 | 0 | 15 KB |
+| Lighting | S_Glow | S_Glow | `glow.aureaplugin` | 18 | 30 | 0 | 217 KB |
+| Lighting | S_GlowAura | S_GlowAura | `glow-aura.aureaplugin` | 18 | 31 | 0 | 217 KB |
+| Lighting | S_GlowDarks | S_GlowDarks | `glow-darks.aureaplugin` | 18 | 21 | 0 | 217 KB |
+| Lighting | S_GlowRings | S_GlowRings | `glow-rings.aureaplugin` | 18 | 27 | 0 | 217 KB |
+| Lighting | S_GlowNoise | S_GlowNoise | `glow-noise.aureaplugin` | 18 | 31 | 0 | 217 KB |
+| Lighting | S_Glint | S_Glint | `glint.aureaplugin` | 24 | 31 | 0 | 292 KB |
+| Lighting | S_GlintRainbow | S_GlintRainbow | `glint-rainbow.aureaplugin` | 24 | 31 | 0 | 292 KB |
+| Lighting | S_Rays | S_Rays | `rays.aureaplugin` | 7 | 38 | 0 | 87 KB |
+| Lighting | S_EdgeRays | S_EdgeRays | `edge-rays.aureaplugin` | 7 | 37 | 0 | 87 KB |
+| Lighting | S_LensFlare | S_LensFlare | `lens-flare.aureaplugin` | 1 | 56 | 1 | 83 KB |
+| Lighting | S_Zap | S_Zap | `zap.aureaplugin` | 1 | 51 | 0 | 17 KB |
+| Lighting | S_Aurora | S_Aurora | `aurora.aureaplugin` | 1 | 38 | 1 | 81 KB |
+| Lighting | S_LightLeak | S_LightLeak | `light-leak.aureaplugin` | 6 | 75 | 1 | 142 KB |
+| Lighting | S_Spotlight | S_Spotlight | `spotlight.aureaplugin` | 1 | 47 | 1 | 80 KB |
+| Stylize | S_FilmEffect | S_FilmEffect | `film-effect.aureaplugin` | 13 | 45 | 2 | 3.8 MB |
+| Stylize | S_Grain | S_Grain | `grain.aureaplugin` | 1 | 13 | 1 | 3.6 MB |
+| Stylize | S_DigitalDamage | S_DigitalDamage | `digital-damage.aureaplugin` | 1 | 56 | 0 | 17 KB |
+| Stylize | S_Halftone | S_Halftone | `halftone.aureaplugin` | 3 | 15 | 0 | 39 KB |
+| Stylize | S_HalftoneColor | S_HalftoneColor | `halftone-color.aureaplugin` | 3 | 17 | 0 | 39 KB |
+| Stylize | S_KaleidoPolar | S_KaleidoPolar | `kaleido.aureaplugin` | 1 | 14 | 0 | 15 KB |
+| Stylize | S_Mosaic | S_Mosaic | `mosaic.aureaplugin` | 3 | 10 | 0 | 38 KB |
+| Stylize | S_Emboss | S_Emboss | `emboss.aureaplugin` | 3 | 13 | 0 | 38 KB |
+| Stylize | S_Sketch | S_Sketch | `sketch.aureaplugin` | 6 | 14 | 0 | 76 KB |
+| Stylize | S_Vignette | S_Vignette | `vignette.aureaplugin` | 13 | 14 | 0 | 158 KB |
+| Adjust | S_Tint | S_Tint | `tint.aureaplugin` | 1 | 9 | 0 | 14 KB |
+| Stylize | S_Cartoon | S_Cartoon | `cartoon.aureaplugin` | 6 | 21 | 0 | 76 KB |
+| Adjust | S_BleachBypass | S_BleachBypass | `bleach-bypass.aureaplugin` | 11 | 24 | 2 | 3.8 MB |
+| Stylize | S_DistortChroma | S_DistortChroma | `chromatic-aberration.aureaplugin` | 3 | 19 | 0 | 39 KB |
+| Blur+Sharpen | S_Blur | S_Blur | `blur.aureaplugin` | 14 | 14 | 0 | 175 KB |
+| Blur+Sharpen | S_BlurDirectional | S_BlurDirectional | `blur-directional.aureaplugin` | 4 | 20 | 0 | 51 KB |
+| Blur+Sharpen | S_RackDefocus | S_RackDefocus | `rack-defocus.aureaplugin` | 7 | 28 | 0 | 87 KB |
+| Blur+Sharpen | S_ZBlur | S_ZBlur | `z-blur.aureaplugin` | 8 | 16 | 0 | 99 KB |
+| Blur+Sharpen | S_Sharpen | S_Sharpen | `sharpen.aureaplugin` | 9 | 19 | 0 | 110 KB |
+| Distort | S_Shake | S_Shake | `shake.aureaplugin` | 1 | 50 | 0 | 15 KB |
+| Distort | S_Distort | S_Distort | `distort.aureaplugin` | 6 | 16 | 0 | 74 KB |
+| Distort | S_DistortRGB | S_DistortRGB | `distort-rgb.aureaplugin` | 6 | 19 | 0 | 74 KB |
+| Distort | S_WarpBubble | S_WarpBubble | `warp-bubble.aureaplugin` | 1 | 16 | 0 | 14 KB |
+| Distort | S_WarpFishEye | S_WarpFishEye | `warp-fish-eye.aureaplugin` | 1 | 13 | 0 | 14 KB |
+| Distort | S_WarpPolar | S_WarpPolar | `warp-polar.aureaplugin` | 1 | 19 | 0 | 14 KB |
+| Distort | S_WarpPuddle | S_WarpPuddle | `warp-puddle.aureaplugin` | 1 | 20 | 0 | 14 KB |
+| Distort | S_WarpVortex | S_WarpVortex | `warp-twist.aureaplugin` | 1 | 14 | 0 | 14 KB |
+| Distort | S_WarpWaves | S_WarpWaves | `warp-waves.aureaplugin` | 1 | 15 | 0 | 14 KB |
+| Render | S_Clouds | S_Clouds | `clouds.aureaplugin` | 1 | 32 | 1 | 81 KB |
+| Render | S_Gradient | S_Gradient | `gradient.aureaplugin` | 1 | 28 | 1 | 80 KB |
+| Render | S_Grid | S_Grid | `grid.aureaplugin` | 1 | 24 | 0 | 15 KB |
+| Render | S_Caustics | S_Caustics | `caustics.aureaplugin` | 1 | 21 | 1 | 80 KB |
+| Render | S_TexturePlasma | S_TexturePlasma | `texture-plasma.aureaplugin` | 1 | 25 | 1 | 80 KB |
+| Render | S_TextureSpots | S_TextureSpots | `texture-spots.aureaplugin` | 1 | 33 | 1 | 81 KB |
+| Transitions | S_DissolveGlow | S_DissolveGlow | `dissolve-glow.aureaplugin` | 18 | 24 | 0 | 217 KB |
+| Transitions | S_DissolveBlur | S_DissolveBlur | `dissolve-blur.aureaplugin` | 28 | 11 | 0 | 345 KB |
+| Transitions | S_DissolveDistort | S_DissolveDistort | `dissolve-distort.aureaplugin` | 4 | 16 | 0 | 50 KB |
+| Transitions | S_DissolveSpeckle | S_DissolveSpeckle | `dissolve-speckle.aureaplugin` | 1 | 10 | 0 | 13 KB |
+| Transitions | S_WipeBlobs | S_WipeBlobs | `wipe-blobs.aureaplugin` | 1 | 27 | 0 | 15 KB |
+| Transitions | S_WipeLine | S_WipeLine | `wipe-bands.aureaplugin` | 1 | 22 | 0 | 14 KB |
+| Transitions | S_WipeChecker | S_WipeChecker | `wipe-checker.aureaplugin` | 1 | 29 | 0 | 15 KB |
+| Transitions | S_WipePixelate | S_WipePixelate | `wipe-pixelate.aureaplugin` | 1 | 12 | 0 | 14 KB |
+| Transitions | S_WipeStripes | S_WipeStripes | `wipe-stripes.aureaplugin` | 1 | 26 | 0 | 14 KB |
+| Transitions | S_WipeCircle | S_WipeCircle | `wipe-circle.aureaplugin` | 1 | 25 | 0 | 15 KB |
 
 ## v3 변경점
 
@@ -100,7 +100,7 @@ SX 공통부는 `tools/ccfx/sx_common.py`, 공통 엔진은 `qlib.py`, `prolib.p
 - Sapphire 원본은 공개되지 않은 상용 코드이므로 픽셀 단위로 같은 결과는 보장할 수 없습니다.
 - Mocha 트래킹/마스크, Flare Designer, Effect Builder, Follow Path, AE 3D 조명/레이어 연동, 화면 위젯 표시용 `Show ...` 체크박스, `Crop Input Parameters`는 제외했습니다.
 - Lens Flare 렌즈는 원본 프리셋이 아닌 자체 설계 8종입니다. Film Effect의 필름 스톡 메뉴는 실제 제품명 대신 일반 이름을 씁니다.
-- 대응 원본 문서가 S_WarpVortex와 S_WipeLine인 두 이펙트는 파일 이름(`warp-twist`, `wipe-bands`)을 이전 버전과 같게 두고 표시 이름만 `SX Warp Vortex`, `SX Wipe Line`으로 바꿨습니다.
+- 대응 원본 문서가 S_WarpVortex와 S_WipeLine인 두 이펙트는 파일 이름(`warp-twist`, `wipe-bands`)을 이전 버전과 같게 두고 표시 이름만 `S_WarpVortex`, `S_WipeLine`으로 바꿨습니다.
 
 추정(검증하지 못함):
 - 단위: 폭, 길이, 진폭은 레이어 폭의 0.1배를 1로, 주파수는 레이어 폭당 주기 수로, 위치는 Sapphire 중심 좌표(+Y 위)로 해석했습니다. 원본의 실제 단위와 다를 수 있습니다.

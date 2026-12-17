@@ -1,14 +1,14 @@
 # GX 이펙트 플러그인 for AUREA (72종, Red Giant 대응)
 
-Red Giant 제품군(Magic Bullet, Trapcode, VFX Suite, Universe)의 대표 도구 72종을 AUREA 플러그인(GLSL 셰이더)으로 독자 구현한 패키지입니다. Maxon/Red Giant의 코드, 프리셋, 이미지 자산, UI, 문서 문장은 사용하지 않았고, 이펙트 이름은 대응 관계를 바로 알 수 있도록 `GX` 접두어 뒤에 원본 제품/이펙트 이름을 그대로 붙였습니다(각 이름의 상표권은 해당 권리자에게 있습니다). Maxon/Red Giant와 무관합니다.
+Red Giant 제품군(Magic Bullet, Trapcode, VFX Suite, Universe)의 대표 도구 72종을 AUREA 플러그인(GLSL 셰이더)으로 독자 구현한 패키지입니다. Maxon/Red Giant의 코드, 프리셋, 이미지 자산, UI, 문서 문장은 사용하지 않았고, 이펙트 이펙트 이름은 After Effects에 표시되는 원본 이름과 똑같이 붙였습니다(검색도 원본 이름으로 됩니다)(각 이름의 상표권은 해당 권리자에게 있습니다). Maxon/Red Giant와 무관합니다.
 
 ![preview](preview.jpg)
 
 ## 설치
 
-1. `dist/`의 개별 `.aureaplugin` 파일 또는 `dist/gx-all.zip`(72개 묶음, 압축 해제 후 사용)을 기기로 옮깁니다.
+1. `dist/`의 개별 `.aureaplugin` 파일 또는 `dist/Red Giant.zip`(72개 묶음, 압축 해제 후 사용)을 기기로 옮깁니다.
 2. AUREA에서 **Effects > Plugins: install and manage > Install plugin**으로 설치합니다.
-3. 이펙트 브라우저의 **Plugins** 그룹 안 `GX <카테고리>` 하위 분류에 나타납니다.
+3. 이펙트 브라우저의 **Plugins** 그룹 안 `Red Giant <카테고리>` 하위 분류에 나타납니다.
 
 - 형식: 포맷 3.1(`visible_if`, 프리셋, layerImage 보조 입력, 일부 이펙트는 프레임 히스토리 사용). 버전 1.0.0.
 - ID: `community.gxfx.<slug>`.
@@ -18,78 +18,78 @@ Red Giant 제품군(Magic Bullet, Trapcode, VFX Suite, Universe)의 대표 도�
 
 | 카테고리 | 이펙트 | 대응 원본 | 파일 | 패스 | 파라미터 | 텍스처 | 크기 |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| Color | GX Colorista | Magic Bullet Colorista | `color-pro.aureaplugin` | 1 | 95 | 0 | 17 KB |
-| Color | GX Looks | Magic Bullet Looks | `looks-lab.aureaplugin` | 23 | 74 | 1 | 3.7 MB |
-| Color | GX Mojo | Magic Bullet Mojo | `mojo.aureaplugin` | 1 | 15 | 0 | 15 KB |
-| Color | GX Cosmo | Magic Bullet Cosmo | `cosmo.aureaplugin` | 3 | 18 | 0 | 41 KB |
-| Color | GX Film | Magic Bullet Film | `film-stock.aureaplugin` | 18 | 16 | 1 | 3.6 MB |
-| Color | GX Renoiser | Magic Bullet Renoiser | `grain-lab.aureaplugin` | 1 | 20 | 1 | 3.4 MB |
-| Color | GX Denoiser | Magic Bullet Denoiser | `denoise.aureaplugin` | 2 | 13 | 0 | 28 KB |
-| Light | GX Shine | Trapcode Shine | `shine.aureaplugin` | 5 | 26 | 0 | 76 KB |
-| Light | GX Starglow | Trapcode Starglow | `starglow.aureaplugin` | 26 | 53 | 0 | 384 KB |
-| Generate | GX 3D Stroke | Trapcode 3D Stroke | `stroke-3d.aureaplugin` | 2 | 66 | 0 | 38 KB |
-| Generate | GX Horizon | Trapcode Horizon | `horizon.aureaplugin` | 1 | 29 | 1 | 81 KB |
-| Light | GX Lux | Trapcode Lux | `lux.aureaplugin` | 1 | 19 | 0 | 17 KB |
-| Generate | GX Mir | Trapcode Mir | `mir.aureaplugin` | 1 | 42 | 0 | 18 KB |
-| Generate | GX Tao | Trapcode Tao | `tao.aureaplugin` | 2 | 40 | 0 | 34 KB |
-| Particles | GX Particular | Trapcode Particular | `particular.aureaplugin` | 15 | 125 | 0 | 294 KB |
-| Particles | GX Form | Trapcode Form | `form.aureaplugin` | 15 | 110 | 0 | 279 KB |
-| Composite | GX Supercomp | Red Giant Supercomp | `supercomp.aureaplugin` | 32 | 34 | 0 | 467 KB |
-| Keying | GX Primatte Keyer | Red Giant Primatte Keyer | `primatte-keyer.aureaplugin` | 5 | 19 | 0 | 67 KB |
-| Light | GX Optical Glow | Red Giant Optical Glow | `optical-glow.aureaplugin` | 19 | 14 | 0 | 278 KB |
-| Distort | GX Chromatic Displacement | Red Giant Chromatic Displacement | `chromatic-displacement.aureaplugin` | 1 | 13 | 0 | 15 KB |
-| Light | GX Knoll Light Factory | Knoll Light Factory (Red Giant) | `light-factory.aureaplugin` | 1 | 30 | 0 | 16 KB |
-| Composite | GX Shadow | Red Giant Shadow | `shadow.aureaplugin` | 15 | 12 | 0 | 196 KB |
-| Composite | GX Reflection | Red Giant Reflection | `reflection.aureaplugin` | 15 | 14 | 0 | 196 KB |
-| Utility | GX Spot Clone Tracker | Red Giant Spot Clone Tracker | `spot-clone.aureaplugin` | 3 | 19 | 0 | 41 KB |
-| Utility | GX King Pin Tracker | Red Giant King Pin Tracker | `king-pin.aureaplugin` | 1 | 8 | 0 | 14 KB |
-| Distort | GX Lens Distortion Matcher | Red Giant Lens Distortion Matcher | `lens-distortion-matcher.aureaplugin` | 1 | 8 | 0 | 14 KB |
-| Stylize | GX Glitch | Red Giant Universe Glitch | `glitch.aureaplugin` | 7 | 29 | 0 | 97 KB |
-| Stylize | GX Datamosh | Red Giant Universe Datamosh | `datamosh.aureaplugin` | 15 | 22 | 0 | 201 KB |
-| Stylize | GX VHS | Red Giant Universe VHS | `vhs.aureaplugin` | 4 | 23 | 0 | 55 KB |
-| Stylize | GX Retrograde | Red Giant Universe Retrograde | `retrograde.aureaplugin` | 21 | 25 | 1 | 3.7 MB |
-| Stylize | GX Holomatrix | Red Giant Universe Holomatrix | `holomatrix.aureaplugin` | 20 | 28 | 0 | 262 KB |
-| Stylize | GX Pixel Sort | Red Giant Universe Pixel Sort | `pixel-sort.aureaplugin` | 3 | 12 | 0 | 41 KB |
-| Blur | GX Point Zoom | Red Giant Universe Point Zoom | `point-zoom.aureaplugin` | 11 | 9 | 0 | 145 KB |
-| Light | GX Chromatic Glow | Red Giant Universe Chromatic Glow | `chromatic-glow.aureaplugin` | 19 | 8 | 0 | 248 KB |
-| Utility | GX Knoll Unmult | Knoll Unmult (Red Giant Universe) | `unmult.aureaplugin` | 1 | 4 | 0 | 14 KB |
-| Distort | GX Prism | Red Giant Universe Prism | `prism.aureaplugin` | 1 | 9 | 0 | 14 KB |
-| Distort | GX Camera Shake | Red Giant Universe Camera Shake | `camera-shake.aureaplugin` | 1 | 13 | 0 | 15 KB |
-| Light | GX Light Leaks | Red Giant Universe Light Leaks | `light-leaks.aureaplugin` | 4 | 19 | 0 | 54 KB |
-| Stylize | GX Toonit | Red Giant Universe Toonit | `toonit.aureaplugin` | 6 | 18 | 0 | 81 KB |
-| Stylize | GX Long Shadow | Red Giant Universe Long Shadow | `long-shadow.aureaplugin` | 17 | 9 | 0 | 223 KB |
-| Transition | GX Swish Pan | Red Giant Universe Swish Pan | `swish-pan.aureaplugin` | 4 | 8 | 0 | 54 KB |
-| Stylize | GX Halftone | Red Giant Universe Halftone | `halftone.aureaplugin` | 3 | 28 | 0 | 42 KB |
-| Stylize | GX Hex Tile | Red Giant Universe Hex Tile | `hex-tile.aureaplugin` | 3 | 19 | 0 | 42 KB |
-| Distort | GX Kaleidoscope | Red Giant Universe Kaleidoscope | `kaleidoscope.aureaplugin` | 1 | 13 | 0 | 15 KB |
-| Distort | GX Mirror | Red Giant Universe Mirror | `mirror.aureaplugin` | 1 | 7 | 0 | 14 KB |
-| Distort | GX Fisheye | Red Giant Universe Fisheye / Lens Distort | `lens-distort.aureaplugin` | 1 | 14 | 0 | 15 KB |
-| Stylize | GX Fluo | Red Giant Universe Fluo / Edge Glow | `edge-glow.aureaplugin` | 22 | 17 | 0 | 288 KB |
-| Stylize | GX Retro Pixel | Red Giant Universe Retro / Pixel Art | `retro-pixel.aureaplugin` | 3 | 21 | 1 | 107 KB |
-| Stylize | GX CRT | Red Giant Universe CRT | `crt.aureaplugin` | 20 | 27 | 0 | 263 KB |
-| Color | GX Day for Night | Red Giant Universe Day for Night | `day-for-night.aureaplugin` | 3 | 17 | 0 | 41 KB |
-| Generate | GX Star Field | Red Giant Universe Star Field | `star-field.aureaplugin` | 20 | 24 | 0 | 262 KB |
-| Generate | GX Grid | Red Giant Universe Grid | `grid.aureaplugin` | 20 | 26 | 0 | 262 KB |
-| Blur | GX Bilateral Blur | Red Giant Universe Bilateral Blur | `bilateral-blur.aureaplugin` | 5 | 5 | 0 | 68 KB |
-| Blur | GX Camera Blur | Red Giant Universe Camera Blur | `camera-blur.aureaplugin` | 26 | 9 | 0 | 341 KB |
-| Blur | GX Directional Blur | Red Giant Universe Directional Blur | `directional-blur.aureaplugin` | 5 | 5 | 0 | 66 KB |
-| Blur | GX Radial Blur | Red Giant Universe Radial Blur | `radial-blur.aureaplugin` | 10 | 4 | 0 | 132 KB |
-| Distort | GX Wave Warp | Red Giant Universe Wave Warp | `wave-warp.aureaplugin` | 1 | 14 | 0 | 15 KB |
-| Transition | GX Blur Dissolve | Red Giant Universe Blur Dissolve | `blur-dissolve.aureaplugin` | 15 | 8 | 0 | 208 KB |
-| Transition | GX Flash Dissolve | Red Giant Universe Flash Dissolve | `flash-dissolve.aureaplugin` | 20 | 11 | 0 | 263 KB |
-| Transition | GX Glow Dissolve | Red Giant Universe Glow Dissolve | `glow-dissolve.aureaplugin` | 20 | 11 | 0 | 262 KB |
-| Transition | GX Glitch Transition | Red Giant Universe Glitch Transition | `glitch-transition.aureaplugin` | 7 | 20 | 0 | 98 KB |
-| Transition | GX VHS Transition | Red Giant Universe VHS Transition | `vhs-transition.aureaplugin` | 1 | 9 | 0 | 15 KB |
-| Transition | GX Clock Wipe | Red Giant Universe Clock Wipe | `clock-wipe.aureaplugin` | 1 | 12 | 0 | 15 KB |
-| Transition | GX Shape Wipe | Red Giant Universe Shape Wipe | `shape-wipe.aureaplugin` | 1 | 22 | 0 | 16 KB |
-| Transition | GX Zoom Transition | Red Giant Universe Zoom Transition | `zoom-transition.aureaplugin` | 5 | 10 | 0 | 69 KB |
-| Transition | GX Spin Transition | Red Giant Universe Spin Transition | `spin-transition.aureaplugin` | 5 | 9 | 0 | 69 KB |
-| Transition | GX Mosaic Transition | Red Giant Universe Mosaic Transition | `mosaic-transition.aureaplugin` | 28 | 8 | 0 | 386 KB |
-| Transition | GX Light Leaks Transition | Red Giant Universe Light Leaks Transition | `light-leaks-transition.aureaplugin` | 4 | 14 | 0 | 55 KB |
-| Transition | GX Prism Transition | Red Giant Universe Prism Transition | `prism-transition.aureaplugin` | 1 | 10 | 0 | 15 KB |
-| Transition | GX Ripple Transition | Red Giant Universe Ripple Transition | `ripple-transition.aureaplugin` | 1 | 10 | 0 | 15 KB |
-| Transition | GX Lens Distort Transition | Red Giant Universe Lens Distort Transition | `lens-transition.aureaplugin` | 1 | 9 | 0 | 15 KB |
-| Transition | GX Stripe Wipe | Red Giant Universe Stripe Wipe | `stripe-wipe.aureaplugin` | 1 | 13 | 0 | 15 KB |
+| Color | Magic Bullet Colorista | Magic Bullet Colorista | `color-pro.aureaplugin` | 1 | 95 | 0 | 17 KB |
+| Color | Magic Bullet Looks | Magic Bullet Looks | `looks-lab.aureaplugin` | 23 | 74 | 1 | 3.7 MB |
+| Color | Magic Bullet Mojo | Magic Bullet Mojo | `mojo.aureaplugin` | 1 | 15 | 0 | 15 KB |
+| Color | Magic Bullet Cosmo | Magic Bullet Cosmo | `cosmo.aureaplugin` | 3 | 18 | 0 | 41 KB |
+| Color | Magic Bullet Film | Magic Bullet Film | `film-stock.aureaplugin` | 18 | 16 | 1 | 3.6 MB |
+| Color | Magic Bullet Renoiser | Magic Bullet Renoiser | `grain-lab.aureaplugin` | 1 | 20 | 1 | 3.4 MB |
+| Color | Magic Bullet Denoiser | Magic Bullet Denoiser | `denoise.aureaplugin` | 2 | 13 | 0 | 28 KB |
+| Light | Trapcode Shine | Trapcode Shine | `shine.aureaplugin` | 5 | 26 | 0 | 76 KB |
+| Light | Trapcode Starglow | Trapcode Starglow | `starglow.aureaplugin` | 26 | 53 | 0 | 384 KB |
+| Generate | Trapcode 3D Stroke | Trapcode 3D Stroke | `stroke-3d.aureaplugin` | 2 | 66 | 0 | 38 KB |
+| Generate | Trapcode Horizon | Trapcode Horizon | `horizon.aureaplugin` | 1 | 29 | 1 | 81 KB |
+| Light | Trapcode Lux | Trapcode Lux | `lux.aureaplugin` | 1 | 19 | 0 | 17 KB |
+| Generate | Trapcode Mir | Trapcode Mir | `mir.aureaplugin` | 1 | 42 | 0 | 18 KB |
+| Generate | Trapcode Tao | Trapcode Tao | `tao.aureaplugin` | 2 | 40 | 0 | 34 KB |
+| Particles | Trapcode Particular | Trapcode Particular | `particular.aureaplugin` | 15 | 125 | 0 | 294 KB |
+| Particles | Trapcode Form | Trapcode Form | `form.aureaplugin` | 15 | 110 | 0 | 279 KB |
+| Composite | Red Giant Supercomp | Red Giant Supercomp | `supercomp.aureaplugin` | 32 | 34 | 0 | 467 KB |
+| Keying | Red Giant Primatte Keyer | Red Giant Primatte Keyer | `primatte-keyer.aureaplugin` | 5 | 19 | 0 | 67 KB |
+| Light | Red Giant Optical Glow | Red Giant Optical Glow | `optical-glow.aureaplugin` | 19 | 14 | 0 | 278 KB |
+| Distort | Red Giant Chromatic Displacement | Red Giant Chromatic Displacement | `chromatic-displacement.aureaplugin` | 1 | 13 | 0 | 15 KB |
+| Light | Knoll Light Factory (Red Giant) | Knoll Light Factory (Red Giant) | `light-factory.aureaplugin` | 1 | 30 | 0 | 16 KB |
+| Composite | Red Giant Shadow | Red Giant Shadow | `shadow.aureaplugin` | 15 | 12 | 0 | 196 KB |
+| Composite | Red Giant Reflection | Red Giant Reflection | `reflection.aureaplugin` | 15 | 14 | 0 | 196 KB |
+| Utility | Red Giant Spot Clone Tracker | Red Giant Spot Clone Tracker | `spot-clone.aureaplugin` | 3 | 19 | 0 | 41 KB |
+| Utility | Red Giant King Pin Tracker | Red Giant King Pin Tracker | `king-pin.aureaplugin` | 1 | 8 | 0 | 14 KB |
+| Distort | Red Giant Lens Distortion Matcher | Red Giant Lens Distortion Matcher | `lens-distortion-matcher.aureaplugin` | 1 | 8 | 0 | 14 KB |
+| Stylize | Red Giant Universe Glitch | Red Giant Universe Glitch | `glitch.aureaplugin` | 7 | 29 | 0 | 97 KB |
+| Stylize | Red Giant Universe Datamosh | Red Giant Universe Datamosh | `datamosh.aureaplugin` | 15 | 22 | 0 | 201 KB |
+| Stylize | Red Giant Universe VHS | Red Giant Universe VHS | `vhs.aureaplugin` | 4 | 23 | 0 | 55 KB |
+| Stylize | Red Giant Universe Retrograde | Red Giant Universe Retrograde | `retrograde.aureaplugin` | 21 | 25 | 1 | 3.7 MB |
+| Stylize | Red Giant Universe Holomatrix | Red Giant Universe Holomatrix | `holomatrix.aureaplugin` | 20 | 28 | 0 | 262 KB |
+| Stylize | Red Giant Universe Pixel Sort | Red Giant Universe Pixel Sort | `pixel-sort.aureaplugin` | 3 | 12 | 0 | 41 KB |
+| Blur | Red Giant Universe Point Zoom | Red Giant Universe Point Zoom | `point-zoom.aureaplugin` | 11 | 9 | 0 | 145 KB |
+| Light | Red Giant Universe Chromatic Glow | Red Giant Universe Chromatic Glow | `chromatic-glow.aureaplugin` | 19 | 8 | 0 | 248 KB |
+| Utility | Knoll Unmult (Red Giant Universe) | Knoll Unmult (Red Giant Universe) | `unmult.aureaplugin` | 1 | 4 | 0 | 14 KB |
+| Distort | Red Giant Universe Prism | Red Giant Universe Prism | `prism.aureaplugin` | 1 | 9 | 0 | 14 KB |
+| Distort | Red Giant Universe Camera Shake | Red Giant Universe Camera Shake | `camera-shake.aureaplugin` | 1 | 13 | 0 | 15 KB |
+| Light | Red Giant Universe Light Leaks | Red Giant Universe Light Leaks | `light-leaks.aureaplugin` | 4 | 19 | 0 | 54 KB |
+| Stylize | Red Giant Universe Toonit | Red Giant Universe Toonit | `toonit.aureaplugin` | 6 | 18 | 0 | 81 KB |
+| Stylize | Red Giant Universe Long Shadow | Red Giant Universe Long Shadow | `long-shadow.aureaplugin` | 17 | 9 | 0 | 223 KB |
+| Transition | Red Giant Universe Swish Pan | Red Giant Universe Swish Pan | `swish-pan.aureaplugin` | 4 | 8 | 0 | 54 KB |
+| Stylize | Red Giant Universe Halftone | Red Giant Universe Halftone | `halftone.aureaplugin` | 3 | 28 | 0 | 42 KB |
+| Stylize | Red Giant Universe Hex Tile | Red Giant Universe Hex Tile | `hex-tile.aureaplugin` | 3 | 19 | 0 | 42 KB |
+| Distort | Red Giant Universe Kaleidoscope | Red Giant Universe Kaleidoscope | `kaleidoscope.aureaplugin` | 1 | 13 | 0 | 15 KB |
+| Distort | Red Giant Universe Mirror | Red Giant Universe Mirror | `mirror.aureaplugin` | 1 | 7 | 0 | 14 KB |
+| Distort | Red Giant Universe Fisheye / Lens Distort | Red Giant Universe Fisheye / Lens Distort | `lens-distort.aureaplugin` | 1 | 14 | 0 | 15 KB |
+| Stylize | Red Giant Universe Fluo / Edge Glow | Red Giant Universe Fluo / Edge Glow | `edge-glow.aureaplugin` | 22 | 17 | 0 | 288 KB |
+| Stylize | Red Giant Universe Retro / Pixel Art | Red Giant Universe Retro / Pixel Art | `retro-pixel.aureaplugin` | 3 | 21 | 1 | 107 KB |
+| Stylize | Red Giant Universe CRT | Red Giant Universe CRT | `crt.aureaplugin` | 20 | 27 | 0 | 263 KB |
+| Color | Red Giant Universe Day for Night | Red Giant Universe Day for Night | `day-for-night.aureaplugin` | 3 | 17 | 0 | 41 KB |
+| Generate | Red Giant Universe Star Field | Red Giant Universe Star Field | `star-field.aureaplugin` | 20 | 24 | 0 | 262 KB |
+| Generate | Red Giant Universe Grid | Red Giant Universe Grid | `grid.aureaplugin` | 20 | 26 | 0 | 262 KB |
+| Blur | Red Giant Universe Bilateral Blur | Red Giant Universe Bilateral Blur | `bilateral-blur.aureaplugin` | 5 | 5 | 0 | 68 KB |
+| Blur | Red Giant Universe Camera Blur | Red Giant Universe Camera Blur | `camera-blur.aureaplugin` | 26 | 9 | 0 | 341 KB |
+| Blur | Red Giant Universe Directional Blur | Red Giant Universe Directional Blur | `directional-blur.aureaplugin` | 5 | 5 | 0 | 66 KB |
+| Blur | Red Giant Universe Radial Blur | Red Giant Universe Radial Blur | `radial-blur.aureaplugin` | 10 | 4 | 0 | 132 KB |
+| Distort | Red Giant Universe Wave Warp | Red Giant Universe Wave Warp | `wave-warp.aureaplugin` | 1 | 14 | 0 | 15 KB |
+| Transition | Red Giant Universe Blur Dissolve | Red Giant Universe Blur Dissolve | `blur-dissolve.aureaplugin` | 15 | 8 | 0 | 208 KB |
+| Transition | Red Giant Universe Flash Dissolve | Red Giant Universe Flash Dissolve | `flash-dissolve.aureaplugin` | 20 | 11 | 0 | 263 KB |
+| Transition | Red Giant Universe Glow Dissolve | Red Giant Universe Glow Dissolve | `glow-dissolve.aureaplugin` | 20 | 11 | 0 | 262 KB |
+| Transition | Red Giant Universe Glitch Transition | Red Giant Universe Glitch Transition | `glitch-transition.aureaplugin` | 7 | 20 | 0 | 98 KB |
+| Transition | Red Giant Universe VHS Transition | Red Giant Universe VHS Transition | `vhs-transition.aureaplugin` | 1 | 9 | 0 | 15 KB |
+| Transition | Red Giant Universe Clock Wipe | Red Giant Universe Clock Wipe | `clock-wipe.aureaplugin` | 1 | 12 | 0 | 15 KB |
+| Transition | Red Giant Universe Shape Wipe | Red Giant Universe Shape Wipe | `shape-wipe.aureaplugin` | 1 | 22 | 0 | 16 KB |
+| Transition | Red Giant Universe Zoom Transition | Red Giant Universe Zoom Transition | `zoom-transition.aureaplugin` | 5 | 10 | 0 | 69 KB |
+| Transition | Red Giant Universe Spin Transition | Red Giant Universe Spin Transition | `spin-transition.aureaplugin` | 5 | 9 | 0 | 69 KB |
+| Transition | Red Giant Universe Mosaic Transition | Red Giant Universe Mosaic Transition | `mosaic-transition.aureaplugin` | 28 | 8 | 0 | 386 KB |
+| Transition | Red Giant Universe Light Leaks Transition | Red Giant Universe Light Leaks Transition | `light-leaks-transition.aureaplugin` | 4 | 14 | 0 | 55 KB |
+| Transition | Red Giant Universe Prism Transition | Red Giant Universe Prism Transition | `prism-transition.aureaplugin` | 1 | 10 | 0 | 15 KB |
+| Transition | Red Giant Universe Ripple Transition | Red Giant Universe Ripple Transition | `ripple-transition.aureaplugin` | 1 | 10 | 0 | 15 KB |
+| Transition | Red Giant Universe Lens Distort Transition | Red Giant Universe Lens Distort Transition | `lens-transition.aureaplugin` | 1 | 9 | 0 | 15 KB |
+| Transition | Red Giant Universe Stripe Wipe | Red Giant Universe Stripe Wipe | `stripe-wipe.aureaplugin` | 1 | 13 | 0 | 15 KB |
 
 ## 구현 요약
 

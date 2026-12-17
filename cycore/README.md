@@ -8,9 +8,9 @@ v3는 파라미터를 원본 컨트롤 구성과 같게 다시 맞춘 버전입�
 
 ## 설치
 
-1. `dist/`의 개별 `.aureaplugin` 파일 또는 `dist/cycore-cc-all.zip`(71개 묶음, 압축 해제 후 사용)을 기기로 옮깁니다.
+1. `dist/`의 개별 `.aureaplugin` 파일 또는 `dist/CycoreFX HD.zip`(71개 묶음, 압축 해제 후 사용)을 기기로 옮깁니다.
 2. AUREA에서 **Effects > Plugins: install and manage > Install plugin**으로 설치합니다.
-3. 이펙트 브라우저의 **Plugins** 그룹 안 `CC <카테고리>` 하위 분류에 나타납니다.
+3. 이펙트 브라우저의 **Plugins** 그룹 안 `CycoreFX HD <카테고리>` 하위 분류에 나타납니다.
 
 - 형식: `aureaPlugin` format 3.1, 버전 3.0.0, linear 프리멀티플라이드 HDR 작업 공간. `shader3d`: CC Ball Action, CC Blobbylize, CC Cylinder, CC Drizzle, CC Environment, CC Glass, CC Glue Gun, CC Mr. Mercury, CC Particle World, CC Plastic. Particle World는 `sceneDepth: half`로 장면 깊이에 가려집니다.
 - ID: `community.ccfx.<slug>` (v1, v2와 같음). 파라미터 구성이 v3에서 바뀌었으므로 이전 버전으로 만든 프로젝트의 값은 일부 초기화될 수 있습니다.

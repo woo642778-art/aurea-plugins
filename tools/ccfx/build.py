@@ -153,6 +153,25 @@ SUITES = {
                    " do zero (matematica, presets e visual proprios; nenhum codigo, preset ou recurso do"
                    " ProductionCrate). Sem vinculo com o ProductionCrate.")),
 }
+# AE display names: effects are named exactly as After Effects lists them (orig), grouped under the vendor's
+# category, and each suite's bundle zip carries the original product name.
+AE_NAMES = {
+    "cycore": ("CycoreFX HD", "CycoreFX HD.zip", "{name}"),
+    "continuum": ("BCC", "BorisFX Continuum.zip", "{orig}"),
+    "sapphire": ("Sapphire", "BorisFX Sapphire.zip", "{orig}"),
+    "redgiant": ("Red Giant", "Red Giant.zip", "{orig}"),
+    "revision": ("RE:Vision Plug-ins", "REVisionFX Bundle.zip", "{orig}"),
+    "silhouette": ("Boris FX Silhouette", "BorisFX Silhouette.zip", "Silhouette {orig}"),
+    "plugineverything": ("plugin everything", "plugin everything.zip", "{orig}"),
+    "bao": ("BAO", "BAO Plugins Bundle.zip", "{orig}"),
+    "videocopilot": ("Video Copilot", "Video Copilot.zip", "{orig}"),
+    "mettle": ("Mettle", "Mettle Plugins Bundle.zip", "{orig}"),
+    "crossphere": ("Crossphere", "Crossphere Plugins Bundle.zip", "{orig}"),
+    "productioncrate": ("ProductionCrate", "ProductionCrate LaForge Suite.zip", "{orig}"),
+}
+for _k, (_cat, _zip, _fmt) in AE_NAMES.items():
+    if _k in SUITES:
+        SUITES[_k].update(cat_prefix=_cat + " ", bundle=_zip, ae_name=_fmt)
 SUITE = SUITES["cycore"]
 
 
@@ -166,10 +185,19 @@ def collect():
         effects.extend(mod.EFFECTS)
         for e in mod.EFFECTS:
             e.setdefault("module", name)
+            fmt = SUITE.get("ae_name")
+            if fmt and not e.get("_aenamed"):
+                orig = e.get("orig") or ""
+                e["name"] = fmt.format(name=e["name"], orig=orig) if (orig or "{orig}" not in fmt) else e["name"]
+                e["_aenamed"] = True
     slugs = [e["slug"] for e in effects]
     dup = {s for s in slugs if slugs.count(s) > 1}
     if dup:
         raise SystemExit(f"duplicate slugs: {sorted(dup)}")
+    names = [e["name"] for e in effects]
+    dupn = {n for n in names if names.count(n) > 1}
+    if dupn:
+        raise SystemExit(f"duplicate effect names: {sorted(dupn)}")
     return effects
 
 
