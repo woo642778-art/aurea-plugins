@@ -120,7 +120,7 @@ SUITES = {
                    "(matematica, presets e materiais proprios; nenhum codigo, preset ou recurso da Video Copilot). "
                    "Sem vinculo com a Video Copilot.")),
     "mettle": dict(
-        modules=["mx_mantra"],
+        modules=["mx_mantra", "mx_flux", "mx_shape"],
         id_prefix="community.mxfx.", out="mettle", cat_prefix="MX ", bundle="mx-all.zip",
         format=3.1, version="1.0.0",
         author="aurea-plugins (independent implementation)",

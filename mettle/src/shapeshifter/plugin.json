@@ -1,0 +1,1268 @@
+{
+  "aureaPlugin": 3.1,
+  "id": "community.mxfx.shapeshifter",
+  "version": "1.0.0",
+  "author": "aurea-plugins (independent implementation)",
+  "name": {
+    "en": "MX ShapeShifter",
+    "pt-BR": "MX ShapeShifter"
+  },
+  "description": {
+    "en": "Layer alpha to live 3D: extrusion with nine bevel profiles (including a custom curve) front and back, inflation, hollow shells and twist / bend / taper / wave deformers; a true shape morph into a second layer (blend, bulging blend, dissolve, sweep) with easing and auto ping-pong; the 30 VX materials for face, bevel, side and back, environments, key and fill light, soft shadows, occlusion, a floor and normal / depth / matte outputs, all in the comp camera. Independent counterpart of the Mettle tool \"ShapeShifter AE\" for AUREA, written from scratch (own maths, presets and materials; no Mettle code, presets or assets). Not affiliated with or endorsed by Mettle or Maxon.",
+    "pt-BR": "Layer alpha to live 3D: extrusion with nine bevel profiles (including a custom curve) front and back, inflation, hollow shells and twist / bend / taper / wave deformers; a true shape morph into a second layer (blend, bulging blend, dissolve, sweep) with easing and auto ping-pong; the 30 VX materials for face, bevel, side and back, environments, key and fill light, soft shadows, occlusion, a floor and normal / depth / matte outputs, all in the comp camera. Equivalente independente da ferramenta \"ShapeShifter AE\" da Mettle para o AUREA, escrito do zero (matematica, presets e materiais proprios; nenhum codigo, preset ou recurso da Mettle). Sem vinculo com a Mettle ou a Maxon."
+  },
+  "category": "MX 3D",
+  "kind": "shader3d",
+  "params": [
+    {
+      "id": "shapeB",
+      "type": "layerImage",
+      "label": "Morph Target Layer"
+    },
+    {
+      "id": "shapeBChannel",
+      "type": "enum",
+      "label": "Target Shape From",
+      "options": [
+        "Alpha",
+        "Luminance",
+        "Inverted Luminance",
+        "Alpha x Luminance"
+      ],
+      "default": 0
+    },
+    {
+      "id": "shapeBThresh",
+      "type": "float",
+      "label": "Target Threshold (%)",
+      "default": 50,
+      "min": 1,
+      "max": 99
+    },
+    {
+      "id": "morph",
+      "type": "float",
+      "label": "Morph (%)",
+      "default": 0,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "morphMode",
+      "type": "enum",
+      "label": "Morph Style",
+      "options": [
+        "Blend",
+        "Bulging Blend",
+        "Dissolve",
+        "Sweep"
+      ],
+      "default": 1
+    },
+    {
+      "id": "morphEase",
+      "type": "enum",
+      "label": "Morph Easing",
+      "options": [
+        "Linear",
+        "Smooth",
+        "Smoother",
+        "Overshoot"
+      ],
+      "default": 1
+    },
+    {
+      "id": "morphSpeed",
+      "type": "float",
+      "label": "Auto Morph Speed (%/s)",
+      "default": 0,
+      "min": -500,
+      "max": 500
+    },
+    {
+      "id": "morphLoop",
+      "type": "bool",
+      "label": "Auto Morph Ping-Pong",
+      "default": false
+    },
+    {
+      "id": "morphBulge",
+      "type": "float",
+      "label": "Bulge (px)",
+      "default": 12,
+      "min": -200,
+      "max": 200
+    },
+    {
+      "id": "morphNoiseSize",
+      "type": "float",
+      "label": "Dissolve Noise Size (px)",
+      "default": 60,
+      "min": 2,
+      "max": 2000,
+      "visible_if": {
+        "param": "morphMode",
+        "equals": 2
+      }
+    },
+    {
+      "id": "morphSeed",
+      "type": "float",
+      "label": "Dissolve Seed",
+      "default": 1,
+      "min": 0,
+      "max": 999,
+      "visible_if": {
+        "param": "morphMode",
+        "equals": 2
+      }
+    },
+    {
+      "id": "morphAngle",
+      "type": "angle",
+      "label": "Sweep Direction",
+      "default": 0,
+      "min": -360,
+      "max": 360,
+      "visible_if": {
+        "param": "morphMode",
+        "equals": 3
+      }
+    },
+    {
+      "id": "morphSoft",
+      "type": "float",
+      "label": "Sweep Softness (%)",
+      "default": 25,
+      "min": 1,
+      "max": 100,
+      "visible_if": {
+        "param": "morphMode",
+        "equals": 3
+      }
+    },
+    {
+      "id": "morphTwist",
+      "type": "angle",
+      "label": "Turn During Morph",
+      "default": 0,
+      "min": -720,
+      "max": 720
+    },
+    {
+      "id": "expandA",
+      "type": "float",
+      "label": "Expand Outline (px)",
+      "default": 0,
+      "min": -100,
+      "max": 200
+    },
+    {
+      "id": "expandB",
+      "type": "float",
+      "label": "Expand Target Outline (px)",
+      "default": 0,
+      "min": -100,
+      "max": 200
+    },
+    {
+      "id": "shell",
+      "type": "float",
+      "label": "Hollow Shell Thickness (px)",
+      "default": 0,
+      "min": 0,
+      "max": 200
+    },
+    {
+      "id": "depth",
+      "type": "float",
+      "label": "Extrusion Depth (px)",
+      "default": 90,
+      "min": 0,
+      "max": 4000
+    },
+    {
+      "id": "extrudeAmt",
+      "type": "float",
+      "label": "Extrusion Amount (%)",
+      "default": 100,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "direction",
+      "type": "enum",
+      "label": "Extrude Direction",
+      "options": [
+        "Backward",
+        "Centered",
+        "Forward"
+      ],
+      "default": 1
+    },
+    {
+      "id": "inflate",
+      "type": "float",
+      "label": "Inflate (px)",
+      "default": 0,
+      "min": 0,
+      "max": 1000
+    },
+    {
+      "id": "inflateRange",
+      "type": "float",
+      "label": "Inflate Range (px)",
+      "default": 30,
+      "min": 1,
+      "max": 1000
+    },
+    {
+      "id": "bevelFront",
+      "type": "enum",
+      "label": "Front Bevel",
+      "options": [
+        "None",
+        "Angle",
+        "Round",
+        "Cove",
+        "Step",
+        "Double Round",
+        "Ogee",
+        "Groove",
+        "Custom Curve"
+      ],
+      "default": 2
+    },
+    {
+      "id": "bevelWidth",
+      "type": "float",
+      "label": "Front Bevel Width (px)",
+      "default": 7,
+      "min": 0,
+      "max": 200
+    },
+    {
+      "id": "bevelDepth",
+      "type": "float",
+      "label": "Front Bevel Depth (px)",
+      "default": 7,
+      "min": 0,
+      "max": 400
+    },
+    {
+      "id": "bevelBack",
+      "type": "enum",
+      "label": "Back Bevel",
+      "options": [
+        "None",
+        "Angle",
+        "Round",
+        "Cove",
+        "Step",
+        "Double Round",
+        "Ogee",
+        "Groove",
+        "Custom Curve"
+      ],
+      "default": 2
+    },
+    {
+      "id": "bevelWidthB",
+      "type": "float",
+      "label": "Back Bevel Width (px)",
+      "default": 7,
+      "min": 0,
+      "max": 200
+    },
+    {
+      "id": "bevelDepthB",
+      "type": "float",
+      "label": "Back Bevel Depth (px)",
+      "default": 7,
+      "min": 0,
+      "max": 400
+    },
+    {
+      "id": "bevelCurve",
+      "type": "curve",
+      "label": "Custom Bevel Curve"
+    },
+    {
+      "id": "twist",
+      "type": "angle",
+      "label": "Twist (deg over the layer)",
+      "default": 0,
+      "min": -1440,
+      "max": 1440
+    },
+    {
+      "id": "twistAxis",
+      "type": "enum",
+      "label": "Twist Axis",
+      "options": [
+        "Vertical",
+        "Horizontal"
+      ],
+      "default": 0
+    },
+    {
+      "id": "bend",
+      "type": "angle",
+      "label": "Bend (deg over width)",
+      "default": 0,
+      "min": -720,
+      "max": 720
+    },
+    {
+      "id": "taper",
+      "type": "float",
+      "label": "Taper (%)",
+      "default": 0,
+      "min": -100,
+      "max": 300
+    },
+    {
+      "id": "waveAmp",
+      "type": "float",
+      "label": "Wave Depth (px)",
+      "default": 0,
+      "min": -400,
+      "max": 400
+    },
+    {
+      "id": "waveLen",
+      "type": "float",
+      "label": "Wave Length (px)",
+      "default": 300,
+      "min": 5,
+      "max": 5000
+    },
+    {
+      "id": "waveSpeed",
+      "type": "float",
+      "label": "Wave Speed (cycles/s)",
+      "default": 0.5,
+      "min": -20,
+      "max": 20
+    },
+    {
+      "id": "centerNull",
+      "type": "layer",
+      "label": "Object Null (follow)",
+      "accept": [
+        "null"
+      ]
+    },
+    {
+      "id": "posX",
+      "type": "float",
+      "label": "Position X Offset",
+      "default": 0,
+      "min": -20000,
+      "max": 20000
+    },
+    {
+      "id": "posY",
+      "type": "float",
+      "label": "Position Y Offset",
+      "default": 0,
+      "min": -20000,
+      "max": 20000
+    },
+    {
+      "id": "posZ",
+      "type": "float",
+      "label": "Position Z Offset",
+      "default": 0,
+      "min": -20000,
+      "max": 20000
+    },
+    {
+      "id": "rotX",
+      "type": "angle",
+      "label": "Rotation X",
+      "default": -12,
+      "min": -360,
+      "max": 360
+    },
+    {
+      "id": "rotY",
+      "type": "angle",
+      "label": "Rotation Y",
+      "default": 24,
+      "min": -360,
+      "max": 360
+    },
+    {
+      "id": "rotZ",
+      "type": "angle",
+      "label": "Rotation Z",
+      "default": 0,
+      "min": -360,
+      "max": 360
+    },
+    {
+      "id": "spinX",
+      "type": "float",
+      "label": "Spin X (deg/s)",
+      "default": 0,
+      "min": -720,
+      "max": 720
+    },
+    {
+      "id": "spinY",
+      "type": "float",
+      "label": "Spin Y (deg/s)",
+      "default": 0,
+      "min": -720,
+      "max": 720
+    },
+    {
+      "id": "spinZ",
+      "type": "float",
+      "label": "Spin Z (deg/s)",
+      "default": 0,
+      "min": -720,
+      "max": 720
+    },
+    {
+      "id": "objScale",
+      "type": "float",
+      "label": "Scale (%)",
+      "default": 100,
+      "min": 1,
+      "max": 2000
+    },
+    {
+      "id": "matFace",
+      "type": "enum",
+      "label": "Face Material",
+      "options": [
+        "Plastic Gloss",
+        "Plastic Matte",
+        "Rubber",
+        "Chrome",
+        "Polished Gold",
+        "Brushed Steel",
+        "Brushed Gold",
+        "Copper",
+        "Hammered Bronze",
+        "Satin Silver",
+        "Car Paint",
+        "Pearl",
+        "Carbon Fiber",
+        "Glass Clear",
+        "Glass Tinted",
+        "Frosted Glass",
+        "Ceramic Gloss",
+        "Marble",
+        "Concrete",
+        "Wood",
+        "Neon Emissive",
+        "Hologram",
+        "Gold Foil",
+        "Obsidian",
+        "Anodized Metal",
+        "Diamond Plate",
+        "Toon",
+        "Emissive Grid",
+        "Lava",
+        "Ice"
+      ],
+      "default": 0
+    },
+    {
+      "id": "faceColor",
+      "type": "color",
+      "label": "Face Color",
+      "default": "#F2F2F2"
+    },
+    {
+      "id": "faceColor2",
+      "type": "color",
+      "label": "Face Color 2",
+      "default": "#3A3A40"
+    },
+    {
+      "id": "faceFromLayer",
+      "type": "bool",
+      "label": "Face Uses Layer Colors",
+      "default": true
+    },
+    {
+      "id": "matBevel",
+      "type": "enum",
+      "label": "Bevel Material",
+      "options": [
+        "Plastic Gloss",
+        "Plastic Matte",
+        "Rubber",
+        "Chrome",
+        "Polished Gold",
+        "Brushed Steel",
+        "Brushed Gold",
+        "Copper",
+        "Hammered Bronze",
+        "Satin Silver",
+        "Car Paint",
+        "Pearl",
+        "Carbon Fiber",
+        "Glass Clear",
+        "Glass Tinted",
+        "Frosted Glass",
+        "Ceramic Gloss",
+        "Marble",
+        "Concrete",
+        "Wood",
+        "Neon Emissive",
+        "Hologram",
+        "Gold Foil",
+        "Obsidian",
+        "Anodized Metal",
+        "Diamond Plate",
+        "Toon",
+        "Emissive Grid",
+        "Lava",
+        "Ice"
+      ],
+      "default": 4
+    },
+    {
+      "id": "bevelColor",
+      "type": "color",
+      "label": "Bevel Color",
+      "default": "#E8C27A"
+    },
+    {
+      "id": "bevelColor2",
+      "type": "color",
+      "label": "Bevel Color 2",
+      "default": "#5A4020"
+    },
+    {
+      "id": "matSide",
+      "type": "enum",
+      "label": "Side Material",
+      "options": [
+        "Plastic Gloss",
+        "Plastic Matte",
+        "Rubber",
+        "Chrome",
+        "Polished Gold",
+        "Brushed Steel",
+        "Brushed Gold",
+        "Copper",
+        "Hammered Bronze",
+        "Satin Silver",
+        "Car Paint",
+        "Pearl",
+        "Carbon Fiber",
+        "Glass Clear",
+        "Glass Tinted",
+        "Frosted Glass",
+        "Ceramic Gloss",
+        "Marble",
+        "Concrete",
+        "Wood",
+        "Neon Emissive",
+        "Hologram",
+        "Gold Foil",
+        "Obsidian",
+        "Anodized Metal",
+        "Diamond Plate",
+        "Toon",
+        "Emissive Grid",
+        "Lava",
+        "Ice"
+      ],
+      "default": 9
+    },
+    {
+      "id": "sideColor",
+      "type": "color",
+      "label": "Side Color",
+      "default": "#9AA0A8"
+    },
+    {
+      "id": "sideColor2",
+      "type": "color",
+      "label": "Side Color 2",
+      "default": "#2A2E36"
+    },
+    {
+      "id": "sideGradient",
+      "type": "bool",
+      "label": "Side Gradient Front To Back",
+      "default": false
+    },
+    {
+      "id": "matBack",
+      "type": "enum",
+      "label": "Back Material",
+      "options": [
+        "Plastic Gloss",
+        "Plastic Matte",
+        "Rubber",
+        "Chrome",
+        "Polished Gold",
+        "Brushed Steel",
+        "Brushed Gold",
+        "Copper",
+        "Hammered Bronze",
+        "Satin Silver",
+        "Car Paint",
+        "Pearl",
+        "Carbon Fiber",
+        "Glass Clear",
+        "Glass Tinted",
+        "Frosted Glass",
+        "Ceramic Gloss",
+        "Marble",
+        "Concrete",
+        "Wood",
+        "Neon Emissive",
+        "Hologram",
+        "Gold Foil",
+        "Obsidian",
+        "Anodized Metal",
+        "Diamond Plate",
+        "Toon",
+        "Emissive Grid",
+        "Lava",
+        "Ice"
+      ],
+      "default": 1
+    },
+    {
+      "id": "backColor",
+      "type": "color",
+      "label": "Back Color",
+      "default": "#505058"
+    },
+    {
+      "id": "patScale",
+      "type": "float",
+      "label": "Material Pattern Scale",
+      "default": 60,
+      "min": 1,
+      "max": 2000
+    },
+    {
+      "id": "roughAdj",
+      "type": "float",
+      "label": "Roughness Scale (%)",
+      "default": 100,
+      "min": 0,
+      "max": 400
+    },
+    {
+      "id": "refrStrength",
+      "type": "float",
+      "label": "Refraction Amount",
+      "default": 140,
+      "min": 0,
+      "max": 2000
+    },
+    {
+      "id": "envType",
+      "type": "enum",
+      "label": "Environment",
+      "options": [
+        "Studio Softboxes",
+        "Outdoor Sky",
+        "Chrome Horizon",
+        "Neon Strips",
+        "Warm Interior",
+        "Source Layer (panorama)",
+        "Environment Layer (panorama)"
+      ],
+      "default": 0
+    },
+    {
+      "id": "envBright",
+      "type": "float",
+      "label": "Environment Intensity",
+      "default": 100,
+      "min": 0,
+      "max": 1000
+    },
+    {
+      "id": "envRot",
+      "type": "angle",
+      "label": "Environment Rotation",
+      "default": 0,
+      "min": -360,
+      "max": 360
+    },
+    {
+      "id": "envTilt",
+      "type": "angle",
+      "label": "Environment Tilt",
+      "default": 0,
+      "min": -90,
+      "max": 90
+    },
+    {
+      "id": "envLayer",
+      "type": "layerImage",
+      "label": "Environment Layer"
+    },
+    {
+      "id": "lightLayer",
+      "type": "layer",
+      "label": "Key Light Layer (follow)",
+      "accept": [
+        "light",
+        "null"
+      ]
+    },
+    {
+      "id": "keyAz",
+      "type": "angle",
+      "label": "Key Light Direction",
+      "default": -40,
+      "min": -360,
+      "max": 360
+    },
+    {
+      "id": "keyEl",
+      "type": "angle",
+      "label": "Key Light Height",
+      "default": 40,
+      "min": -90,
+      "max": 90
+    },
+    {
+      "id": "keyColor",
+      "type": "color",
+      "label": "Key Light Color",
+      "default": "#FFF4E6"
+    },
+    {
+      "id": "keyInt",
+      "type": "float",
+      "label": "Key Light Intensity",
+      "default": 100,
+      "min": 0,
+      "max": 1000
+    },
+    {
+      "id": "fillColor",
+      "type": "color",
+      "label": "Fill Light Color",
+      "default": "#C8D8FF"
+    },
+    {
+      "id": "fillInt",
+      "type": "float",
+      "label": "Fill Light Intensity",
+      "default": 25,
+      "min": 0,
+      "max": 1000
+    },
+    {
+      "id": "shadows",
+      "type": "bool",
+      "label": "Self Shadows",
+      "default": true
+    },
+    {
+      "id": "shadowSoft",
+      "type": "float",
+      "label": "Shadow Softness (%)",
+      "default": 35,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "aoAmt",
+      "type": "float",
+      "label": "Ambient Occlusion (%)",
+      "default": 60,
+      "min": 0,
+      "max": 200
+    },
+    {
+      "id": "aoRadius",
+      "type": "float",
+      "label": "Occlusion Radius (px)",
+      "default": 18,
+      "min": 1,
+      "max": 400
+    },
+    {
+      "id": "floorMode",
+      "type": "enum",
+      "label": "Floor",
+      "options": [
+        "Off",
+        "Shadow Catcher",
+        "Solid Floor"
+      ],
+      "default": 0
+    },
+    {
+      "id": "floorY",
+      "type": "float",
+      "label": "Floor Height (px below center)",
+      "default": 260,
+      "min": -10000,
+      "max": 10000
+    },
+    {
+      "id": "shadowOpacity",
+      "type": "float",
+      "label": "Floor Shadow Opacity (%)",
+      "default": 60,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "floorFade",
+      "type": "float",
+      "label": "Floor Size (px)",
+      "default": 1400,
+      "min": 10,
+      "max": 20000
+    },
+    {
+      "id": "floorColor",
+      "type": "color",
+      "label": "Floor Color",
+      "default": "#5E5A58",
+      "visible_if": {
+        "param": "floorMode",
+        "equals": 2
+      }
+    },
+    {
+      "id": "quality",
+      "type": "enum",
+      "label": "Quality",
+      "options": [
+        "Draft",
+        "Good",
+        "Best"
+      ],
+      "default": 1
+    },
+    {
+      "id": "exposure",
+      "type": "float",
+      "label": "Exposure (stops)",
+      "default": 0,
+      "min": -8,
+      "max": 8
+    },
+    {
+      "id": "outMode",
+      "type": "enum",
+      "label": "Output",
+      "options": [
+        "3D Object",
+        "Over Original Layer",
+        "Behind Original Layer",
+        "Normals",
+        "Depth",
+        "Matte"
+      ],
+      "default": 0
+    },
+    {
+      "id": "depthNear",
+      "type": "float",
+      "label": "Depth Near (px)",
+      "default": 500,
+      "min": 0,
+      "max": 100000,
+      "visible_if": {
+        "param": "outMode",
+        "equals": 4
+      }
+    },
+    {
+      "id": "depthFar",
+      "type": "float",
+      "label": "Depth Far (px)",
+      "default": 3000,
+      "min": 1,
+      "max": 100000,
+      "visible_if": {
+        "param": "outMode",
+        "equals": 4
+      }
+    }
+  ],
+  "presets": [
+    {
+      "name": "Gold Bevel Text",
+      "set": {},
+      "id": "gold-bevel-text"
+    },
+    {
+      "name": "Chrome Logo",
+      "set": {
+        "matFace": 3,
+        "matBevel": 3,
+        "matSide": 3,
+        "faceFromLayer": false,
+        "envType": 2,
+        "bevelFront": 2,
+        "bevelWidth": 10,
+        "bevelDepth": 10
+      },
+      "id": "chrome-logo"
+    },
+    {
+      "name": "Puffy Balloon",
+      "set": {
+        "inflate": 40,
+        "inflateRange": 40,
+        "depth": 20,
+        "bevelFront": 0,
+        "bevelBack": 0,
+        "matFace": 0,
+        "matSide": 0,
+        "faceColor": "#FF4D8D",
+        "sideColor": "#FF4D8D",
+        "faceFromLayer": false
+      },
+      "id": "puffy-balloon"
+    },
+    {
+      "name": "Deep Stone Block",
+      "set": {
+        "depth": 400,
+        "matFace": 17,
+        "matSide": 18,
+        "matBevel": 18,
+        "bevelFront": 1,
+        "bevelWidth": 5,
+        "bevelDepth": 5,
+        "faceFromLayer": false
+      },
+      "id": "deep-stone-block"
+    },
+    {
+      "name": "Twisted Ribbon",
+      "set": {
+        "depth": 30,
+        "twist": 180,
+        "twistAxis": 1,
+        "spinY": 0,
+        "matFace": 11,
+        "matSide": 11,
+        "faceFromLayer": false
+      },
+      "id": "twisted-ribbon"
+    },
+    {
+      "name": "Bent Banner",
+      "set": {
+        "bend": 90,
+        "depth": 40,
+        "rotY": 0
+      },
+      "id": "bent-banner"
+    },
+    {
+      "name": "Glass Shape",
+      "set": {
+        "matFace": 13,
+        "matBevel": 13,
+        "matSide": 14,
+        "faceFromLayer": false,
+        "bevelWidth": 12,
+        "bevelDepth": 12
+      },
+      "id": "glass-shape"
+    },
+    {
+      "name": "Neon Hollow Outline",
+      "set": {
+        "shell": 8,
+        "depth": 30,
+        "matFace": 20,
+        "matSide": 20,
+        "matBevel": 20,
+        "faceColor": "#28E0FF",
+        "sideColor": "#28E0FF",
+        "bevelColor": "#28E0FF",
+        "faceFromLayer": false,
+        "envType": 3
+      },
+      "id": "neon-hollow-outline"
+    },
+    {
+      "name": "Step Bevel Brushed Steel",
+      "set": {
+        "bevelFront": 4,
+        "bevelWidth": 14,
+        "bevelDepth": 14,
+        "matBevel": 5,
+        "matSide": 5
+      },
+      "id": "step-bevel-brushed-steel"
+    },
+    {
+      "name": "Waving Flag",
+      "set": {
+        "waveAmp": 40,
+        "waveLen": 400,
+        "depth": 12,
+        "bevelFront": 0,
+        "bevelBack": 0,
+        "rotY": 25,
+        "rotX": -12
+      },
+      "id": "waving-flag"
+    },
+    {
+      "name": "Morph Dissolve",
+      "set": {
+        "morphMode": 2,
+        "morph": 50
+      },
+      "id": "morph-dissolve"
+    },
+    {
+      "name": "Spin And Morph Loop",
+      "set": {
+        "morphLoop": true,
+        "morphSpeed": 25,
+        "spinY": 45,
+        "morphTwist": 180
+      },
+      "id": "spin-and-morph-loop"
+    },
+    {
+      "name": "Shadow On Floor",
+      "set": {
+        "floorMode": 1,
+        "rotX": -25
+      },
+      "id": "shadow-on-floor"
+    }
+  ],
+  "passes": [
+    {
+      "shader": "pass1.frag",
+      "target": "sa0"
+    },
+    {
+      "shader": "pass2.frag",
+      "target": "sa1",
+      "inputs": {
+        "sa0": "sa0"
+      }
+    },
+    {
+      "shader": "pass3.frag",
+      "target": "sa2",
+      "inputs": {
+        "sa1": "sa1"
+      }
+    },
+    {
+      "shader": "pass4.frag",
+      "target": "sa3",
+      "inputs": {
+        "sa2": "sa2"
+      }
+    },
+    {
+      "shader": "pass5.frag",
+      "target": "sa4",
+      "inputs": {
+        "sa3": "sa3"
+      }
+    },
+    {
+      "shader": "pass6.frag",
+      "target": "sa5",
+      "inputs": {
+        "sa4": "sa4"
+      }
+    },
+    {
+      "shader": "pass7.frag",
+      "target": "sa6",
+      "inputs": {
+        "sa5": "sa5"
+      }
+    },
+    {
+      "shader": "pass8.frag",
+      "target": "sa7",
+      "inputs": {
+        "sa6": "sa6"
+      }
+    },
+    {
+      "shader": "pass9.frag",
+      "target": "sa8",
+      "inputs": {
+        "sa7": "sa7"
+      }
+    },
+    {
+      "shader": "pass10.frag",
+      "target": "sa9",
+      "inputs": {
+        "sa8": "sa8"
+      }
+    },
+    {
+      "shader": "pass11.frag",
+      "target": "sa10",
+      "inputs": {
+        "sa9": "sa9"
+      }
+    },
+    {
+      "shader": "pass12.frag",
+      "target": "sa11",
+      "inputs": {
+        "sa10": "sa10"
+      }
+    },
+    {
+      "shader": "pass13.frag",
+      "target": "sa12",
+      "inputs": {
+        "sa11": "sa11"
+      }
+    },
+    {
+      "shader": "pass14.frag",
+      "target": "sas",
+      "inputs": {
+        "sa12": "sa12"
+      }
+    },
+    {
+      "shader": "pass15.frag",
+      "target": "sb0"
+    },
+    {
+      "shader": "pass16.frag",
+      "target": "sb1",
+      "inputs": {
+        "sb0": "sb0"
+      }
+    },
+    {
+      "shader": "pass17.frag",
+      "target": "sb2",
+      "inputs": {
+        "sb1": "sb1"
+      }
+    },
+    {
+      "shader": "pass18.frag",
+      "target": "sb3",
+      "inputs": {
+        "sb2": "sb2"
+      }
+    },
+    {
+      "shader": "pass19.frag",
+      "target": "sb4",
+      "inputs": {
+        "sb3": "sb3"
+      }
+    },
+    {
+      "shader": "pass20.frag",
+      "target": "sb5",
+      "inputs": {
+        "sb4": "sb4"
+      }
+    },
+    {
+      "shader": "pass21.frag",
+      "target": "sb6",
+      "inputs": {
+        "sb5": "sb5"
+      }
+    },
+    {
+      "shader": "pass22.frag",
+      "target": "sb7",
+      "inputs": {
+        "sb6": "sb6"
+      }
+    },
+    {
+      "shader": "pass23.frag",
+      "target": "sb8",
+      "inputs": {
+        "sb7": "sb7"
+      }
+    },
+    {
+      "shader": "pass24.frag",
+      "target": "sb9",
+      "inputs": {
+        "sb8": "sb8"
+      }
+    },
+    {
+      "shader": "pass25.frag",
+      "target": "sb10",
+      "inputs": {
+        "sb9": "sb9"
+      }
+    },
+    {
+      "shader": "pass26.frag",
+      "target": "sb11",
+      "inputs": {
+        "sb10": "sb10"
+      }
+    },
+    {
+      "shader": "pass27.frag",
+      "target": "sb12",
+      "inputs": {
+        "sb11": "sb11"
+      }
+    },
+    {
+      "shader": "pass28.frag",
+      "target": "sbs",
+      "inputs": {
+        "sb12": "sb12"
+      }
+    },
+    {
+      "shader": "pass29.frag",
+      "target": "vme",
+      "scale": 0.125
+    },
+    {
+      "shader": "pass30.frag",
+      "target": "vmi",
+      "scale": 0.125,
+      "inputs": {
+        "vme": "vme"
+      }
+    },
+    {
+      "shader": "pass31.frag",
+      "target": "ssR",
+      "inputs": {
+        "sas": "sas",
+        "sbs": "sbs",
+        "vme": "vme",
+        "vmi": "vmi"
+      }
+    },
+    {
+      "shader": "pass32.frag",
+      "inputs": {
+        "ssR": "ssR"
+      }
+    }
+  ]
+}

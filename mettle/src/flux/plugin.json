@@ -1,0 +1,1329 @@
+{
+  "aureaPlugin": 3.1,
+  "id": "community.mxfx.flux",
+  "version": "1.0.0",
+  "author": "aurea-plugins (independent implementation)",
+  "name": {
+    "en": "MX Flux",
+    "pt-BR": "MX Flux"
+  },
+  "description": {
+    "en": "Volumetric 3D fractal flames: an iterated fold, inversion, mutation, rotation, shear and scale field rendered as orbit-change flow, filaments or dust in a ray-marched volume, with seven forms, 23 mutations, symmetry, evolution, force field shapes (including a layer's alpha), palettes or a custom gradient, self emission, a key light with single scattering and shadows, a fill light, the comp camera or a built-in orbit camera, full / half / quarter renderRes, bloom and composite modes. Independent counterpart of the Mettle tool \"Flux\" for AUREA, written from scratch (own maths, presets and materials; no Mettle code, presets or assets). Not affiliated with or endorsed by Mettle or Maxon.",
+    "pt-BR": "Volumetric 3D fractal flames: an iterated fold, inversion, mutation, rotation, shear and scale field rendered as orbit-change flow, filaments or dust in a ray-marched volume, with seven forms, 23 mutations, symmetry, evolution, force field shapes (including a layer's alpha), palettes or a custom gradient, self emission, a key light with single scattering and shadows, a fill light, the comp camera or a built-in orbit camera, full / half / quarter renderRes, bloom and composite modes. Equivalente independente da ferramenta \"Flux\" da Mettle para o AUREA, escrito do zero (matematica, presets e materiais proprios; nenhum codigo, preset ou recurso da Mettle). Sem vinculo com a Mettle ou a Maxon."
+  },
+  "category": "MX Generate",
+  "kind": "shader3d",
+  "params": [
+    {
+      "id": "form",
+      "type": "enum",
+      "label": "Form",
+      "options": [
+        "Flame Fold",
+        "Sponge",
+        "Tetra Flame",
+        "Octa Flame",
+        "Mandel Fold",
+        "Spiral Flame",
+        "Kali Inversion"
+      ],
+      "default": 6
+    },
+    {
+      "id": "iterations",
+      "type": "int",
+      "label": "Iterations",
+      "default": 7,
+      "min": 1,
+      "max": 24
+    },
+    {
+      "id": "itScale",
+      "type": "float",
+      "label": "Scale",
+      "default": 2.2,
+      "min": -4,
+      "max": 4
+    },
+    {
+      "id": "fracZoom",
+      "type": "float",
+      "label": "Fractal Zoom (%)",
+      "default": 150,
+      "min": 5,
+      "max": 1000
+    },
+    {
+      "id": "spiralArms",
+      "type": "int",
+      "label": "Spiral Arms",
+      "default": 5,
+      "min": 1,
+      "max": 16,
+      "visible_if": {
+        "param": "form",
+        "equals": 5
+      }
+    },
+    {
+      "id": "itRotX",
+      "type": "angle",
+      "label": "Rotation X",
+      "default": 18,
+      "min": -360,
+      "max": 360
+    },
+    {
+      "id": "itRotY",
+      "type": "angle",
+      "label": "Rotation Y",
+      "default": 32,
+      "min": -360,
+      "max": 360
+    },
+    {
+      "id": "itRotZ",
+      "type": "angle",
+      "label": "Rotation Z",
+      "default": 8,
+      "min": -360,
+      "max": 360
+    },
+    {
+      "id": "offX",
+      "type": "float",
+      "label": "Offset X",
+      "default": 1.0,
+      "min": -4,
+      "max": 4
+    },
+    {
+      "id": "offY",
+      "type": "float",
+      "label": "Offset Y",
+      "default": 1.0,
+      "min": -4,
+      "max": 4
+    },
+    {
+      "id": "offZ",
+      "type": "float",
+      "label": "Offset Z",
+      "default": 1.0,
+      "min": -4,
+      "max": 4
+    },
+    {
+      "id": "offMandel",
+      "type": "float",
+      "label": "Mandel Offset",
+      "default": 1.0,
+      "min": -3,
+      "max": 3,
+      "visible_if": {
+        "param": "form",
+        "equals": 4
+      }
+    },
+    {
+      "id": "kaliScale",
+      "type": "float",
+      "label": "Inversion Scale (%)",
+      "default": 100,
+      "min": 10,
+      "max": 400,
+      "visible_if": {
+        "param": "form",
+        "equals": 6
+      }
+    },
+    {
+      "id": "kaliOff",
+      "type": "float",
+      "label": "Inversion Offset (%)",
+      "default": 55,
+      "min": -200,
+      "max": 200,
+      "visible_if": {
+        "param": "form",
+        "equals": 6
+      }
+    },
+    {
+      "id": "shearXY",
+      "type": "float",
+      "label": "Shear XY",
+      "default": 0,
+      "min": -2,
+      "max": 2
+    },
+    {
+      "id": "shearXZ",
+      "type": "float",
+      "label": "Shear XZ",
+      "default": 0,
+      "min": -2,
+      "max": 2
+    },
+    {
+      "id": "shearYX",
+      "type": "float",
+      "label": "Shear YX",
+      "default": 0,
+      "min": -2,
+      "max": 2
+    },
+    {
+      "id": "shearYZ",
+      "type": "float",
+      "label": "Shear YZ",
+      "default": 0,
+      "min": -2,
+      "max": 2
+    },
+    {
+      "id": "shearZX",
+      "type": "float",
+      "label": "Shear ZX",
+      "default": 0,
+      "min": -2,
+      "max": 2
+    },
+    {
+      "id": "shearZY",
+      "type": "float",
+      "label": "Shear ZY",
+      "default": 0,
+      "min": -2,
+      "max": 2
+    },
+    {
+      "id": "mutA",
+      "type": "enum",
+      "label": "Mutation A",
+      "options": [
+        "None",
+        "Sinusoidal",
+        "Spherical",
+        "Swirl",
+        "Horseshoe",
+        "Polar",
+        "Handkerchief",
+        "Heart",
+        "Disc",
+        "Spiral",
+        "Hyperbolic",
+        "Diamond",
+        "Julia",
+        "Bent",
+        "Waves",
+        "Fisheye",
+        "Exponential",
+        "Power",
+        "Cosine",
+        "Bubble",
+        "Cylinder",
+        "Tangent",
+        "Twist",
+        "Box Fold"
+      ],
+      "default": 3
+    },
+    {
+      "id": "mutAmtA",
+      "type": "float",
+      "label": "Mutation A Amount (%)",
+      "default": 40,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "mutB",
+      "type": "enum",
+      "label": "Mutation B",
+      "options": [
+        "None",
+        "Sinusoidal",
+        "Spherical",
+        "Swirl",
+        "Horseshoe",
+        "Polar",
+        "Handkerchief",
+        "Heart",
+        "Disc",
+        "Spiral",
+        "Hyperbolic",
+        "Diamond",
+        "Julia",
+        "Bent",
+        "Waves",
+        "Fisheye",
+        "Exponential",
+        "Power",
+        "Cosine",
+        "Bubble",
+        "Cylinder",
+        "Tangent",
+        "Twist",
+        "Box Fold"
+      ],
+      "default": 0
+    },
+    {
+      "id": "mutAmtB",
+      "type": "float",
+      "label": "Mutation B Amount (%)",
+      "default": 50,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "mutAlt",
+      "type": "bool",
+      "label": "Mutation B On Alternate Iterations",
+      "default": false
+    },
+    {
+      "id": "symMode",
+      "type": "enum",
+      "label": "Symmetry",
+      "options": [
+        "None",
+        "Mirror X",
+        "Mirror XYZ",
+        "Radial",
+        "Octahedral"
+      ],
+      "default": 0
+    },
+    {
+      "id": "symCount",
+      "type": "int",
+      "label": "Radial Copies",
+      "default": 6,
+      "min": 1,
+      "max": 32,
+      "visible_if": {
+        "param": "symMode",
+        "equals": 3
+      }
+    },
+    {
+      "id": "symMirror",
+      "type": "bool",
+      "label": "Radial Mirror",
+      "default": true,
+      "visible_if": {
+        "param": "symMode",
+        "equals": 3
+      }
+    },
+    {
+      "id": "evolution",
+      "type": "angle",
+      "label": "Evolution",
+      "default": 0,
+      "min": -360,
+      "max": 360
+    },
+    {
+      "id": "evoSpeed",
+      "type": "float",
+      "label": "Evolution Speed (deg/s)",
+      "default": 20,
+      "min": -720,
+      "max": 720
+    },
+    {
+      "id": "evoAmount",
+      "type": "float",
+      "label": "Evolution Amount (%)",
+      "default": 40,
+      "min": 0,
+      "max": 200
+    },
+    {
+      "id": "structure",
+      "type": "enum",
+      "label": "Structure",
+      "options": [
+        "Filaments (Orbit Traps)",
+        "Dust (Distance Estimate)",
+        "Flow (Orbit Change)"
+      ],
+      "default": 2
+    },
+    {
+      "id": "flowGain",
+      "type": "float",
+      "label": "Flow Gain (%)",
+      "default": 100,
+      "min": 0,
+      "max": 2000,
+      "visible_if": {
+        "param": "structure",
+        "equals": 2
+      }
+    },
+    {
+      "id": "flowCut",
+      "type": "float",
+      "label": "Flow Threshold (%)",
+      "default": 20,
+      "min": 0,
+      "max": 500,
+      "visible_if": {
+        "param": "structure",
+        "equals": 2
+      }
+    },
+    {
+      "id": "flowSharp",
+      "type": "float",
+      "label": "Flow Sharpness",
+      "default": 3,
+      "min": 0.2,
+      "max": 12,
+      "visible_if": {
+        "param": "structure",
+        "equals": 2
+      }
+    },
+    {
+      "id": "trapType",
+      "type": "enum",
+      "label": "Filament Shape",
+      "options": [
+        "Ring",
+        "Line",
+        "Plane",
+        "Shell",
+        "Point"
+      ],
+      "default": 0
+    },
+    {
+      "id": "trapRadius",
+      "type": "float",
+      "label": "Filament Ring Radius",
+      "default": 0.6,
+      "min": 0,
+      "max": 4
+    },
+    {
+      "id": "trapX",
+      "type": "float",
+      "label": "Filament Center X",
+      "default": 0,
+      "min": -3,
+      "max": 3
+    },
+    {
+      "id": "trapY",
+      "type": "float",
+      "label": "Filament Center Y",
+      "default": 0,
+      "min": -3,
+      "max": 3
+    },
+    {
+      "id": "trapZ",
+      "type": "float",
+      "label": "Filament Center Z",
+      "default": 0,
+      "min": -3,
+      "max": 3
+    },
+    {
+      "id": "startIter",
+      "type": "int",
+      "label": "Start Iteration",
+      "default": 1,
+      "min": 1,
+      "max": 24
+    },
+    {
+      "id": "detailFalloff",
+      "type": "float",
+      "label": "Detail Falloff (%)",
+      "default": 70,
+      "min": 10,
+      "max": 150
+    },
+    {
+      "id": "filament",
+      "type": "float",
+      "label": "Filament Width",
+      "default": 6,
+      "min": 0.1,
+      "max": 200
+    },
+    {
+      "id": "filGlow",
+      "type": "float",
+      "label": "Filament Glow (%)",
+      "default": 20,
+      "min": 0,
+      "max": 1000
+    },
+    {
+      "id": "coreSize",
+      "type": "float",
+      "label": "Core Size (%)",
+      "default": 100,
+      "min": 0,
+      "max": 400,
+      "visible_if": {
+        "param": "structure",
+        "equals": 1
+      }
+    },
+    {
+      "id": "coreGlow",
+      "type": "float",
+      "label": "Core Glow (%)",
+      "default": 0,
+      "min": 0,
+      "max": 400,
+      "visible_if": {
+        "param": "structure",
+        "equals": 1
+      }
+    },
+    {
+      "id": "bound",
+      "type": "float",
+      "label": "Bounds (volume radii)",
+      "default": 1.6,
+      "min": 0.2,
+      "max": 6
+    },
+    {
+      "id": "centerNull",
+      "type": "layer",
+      "label": "Volume Center (3D null)",
+      "accept": [
+        "null"
+      ]
+    },
+    {
+      "id": "volSize",
+      "type": "float",
+      "label": "Volume Size (px)",
+      "default": 420,
+      "min": 1,
+      "max": 20000
+    },
+    {
+      "id": "volRotX",
+      "type": "angle",
+      "label": "Volume Rotation X",
+      "default": 0,
+      "min": -360,
+      "max": 360
+    },
+    {
+      "id": "volRotY",
+      "type": "angle",
+      "label": "Volume Rotation Y",
+      "default": 0,
+      "min": -360,
+      "max": 360
+    },
+    {
+      "id": "volRotZ",
+      "type": "angle",
+      "label": "Volume Rotation Z",
+      "default": 0,
+      "min": -360,
+      "max": 360
+    },
+    {
+      "id": "spinSpeed",
+      "type": "float",
+      "label": "Spin Speed (deg/s)",
+      "default": 12,
+      "min": -720,
+      "max": 720
+    },
+    {
+      "id": "ffShape",
+      "type": "enum",
+      "label": "Force Field Shape",
+      "options": [
+        "None",
+        "Sphere",
+        "Box",
+        "Torus",
+        "Cylinder",
+        "Octahedron",
+        "Layer (Alpha)"
+      ],
+      "default": 0
+    },
+    {
+      "id": "ffMode",
+      "type": "enum",
+      "label": "Force Field Mode",
+      "options": [
+        "Contain",
+        "Exclude",
+        "Shell"
+      ],
+      "default": 0
+    },
+    {
+      "id": "ffStrength",
+      "type": "float",
+      "label": "Force Field Strength (%)",
+      "default": 100,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "ffSize",
+      "type": "float",
+      "label": "Force Field Size (%)",
+      "default": 90,
+      "min": 1,
+      "max": 400
+    },
+    {
+      "id": "ffSoft",
+      "type": "float",
+      "label": "Force Field Softness (%)",
+      "default": 12,
+      "min": 0.1,
+      "max": 200
+    },
+    {
+      "id": "ffThick",
+      "type": "float",
+      "label": "Thickness (%)",
+      "default": 30,
+      "min": 1,
+      "max": 200
+    },
+    {
+      "id": "ffAttract",
+      "type": "float",
+      "label": "Attract (%)",
+      "default": 0,
+      "min": -100,
+      "max": 100
+    },
+    {
+      "id": "ffX",
+      "type": "float",
+      "label": "Force Field X (%)",
+      "default": 0,
+      "min": -300,
+      "max": 300
+    },
+    {
+      "id": "ffY",
+      "type": "float",
+      "label": "Force Field Y (%)",
+      "default": 0,
+      "min": -300,
+      "max": 300
+    },
+    {
+      "id": "ffZ",
+      "type": "float",
+      "label": "Force Field Z (%)",
+      "default": 0,
+      "min": -300,
+      "max": 300
+    },
+    {
+      "id": "ffRotX",
+      "type": "angle",
+      "label": "Force Field Rotation X",
+      "default": 0,
+      "min": -360,
+      "max": 360
+    },
+    {
+      "id": "ffRotY",
+      "type": "angle",
+      "label": "Force Field Rotation Y",
+      "default": 0,
+      "min": -360,
+      "max": 360
+    },
+    {
+      "id": "ffRotZ",
+      "type": "angle",
+      "label": "Force Field Rotation Z",
+      "default": 0,
+      "min": -360,
+      "max": 360
+    },
+    {
+      "id": "ffLayer",
+      "type": "layerImage",
+      "label": "Force Field Layer",
+      "visible_if": {
+        "param": "ffShape",
+        "equals": 6
+      }
+    },
+    {
+      "id": "colorMode",
+      "type": "enum",
+      "label": "Color By",
+      "options": [
+        "Branch (Flame Color)",
+        "Orbit Trap",
+        "Iteration Depth",
+        "Distance From Center",
+        "Height",
+        "Solid Color"
+      ],
+      "default": 0
+    },
+    {
+      "id": "colorBlend",
+      "type": "float",
+      "label": "Branch Color Blend (%)",
+      "default": 50,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "palette",
+      "type": "enum",
+      "label": "Palette",
+      "options": [
+        "Custom Gradient",
+        "Nebula",
+        "Fire",
+        "Ice",
+        "Electric",
+        "Aurora",
+        "Gold",
+        "Toxic",
+        "Spectrum",
+        "Mono",
+        "Sunset",
+        "Deep Sea"
+      ],
+      "default": 1
+    },
+    {
+      "id": "colorGrad",
+      "type": "gradient",
+      "label": "Custom Gradient",
+      "visible_if": {
+        "param": "palette",
+        "equals": 0
+      }
+    },
+    {
+      "id": "solidColor",
+      "type": "color",
+      "label": "Solid Color",
+      "default": "#FFB36B",
+      "visible_if": {
+        "param": "colorMode",
+        "equals": 5
+      }
+    },
+    {
+      "id": "colorCycles",
+      "type": "float",
+      "label": "Color Cycles",
+      "default": 1,
+      "min": 0,
+      "max": 20
+    },
+    {
+      "id": "colorOffset",
+      "type": "float",
+      "label": "Color Offset (%)",
+      "default": 0,
+      "min": -100,
+      "max": 100
+    },
+    {
+      "id": "colorSpeed",
+      "type": "float",
+      "label": "Color Speed (%/s)",
+      "default": 0,
+      "min": -200,
+      "max": 200
+    },
+    {
+      "id": "saturation",
+      "type": "float",
+      "label": "Saturation (%)",
+      "default": 100,
+      "min": 0,
+      "max": 300
+    },
+    {
+      "id": "density",
+      "type": "float",
+      "label": "Density",
+      "default": 10,
+      "min": 0,
+      "max": 200
+    },
+    {
+      "id": "absorption",
+      "type": "float",
+      "label": "Absorption (%)",
+      "default": 40,
+      "min": 0,
+      "max": 400
+    },
+    {
+      "id": "emission",
+      "type": "float",
+      "label": "Emission (%)",
+      "default": 80,
+      "min": 0,
+      "max": 1000
+    },
+    {
+      "id": "ambient",
+      "type": "float",
+      "label": "Ambient (%)",
+      "default": 10,
+      "min": 0,
+      "max": 400
+    },
+    {
+      "id": "keyMode",
+      "type": "enum",
+      "label": "Key Light",
+      "options": [
+        "Off",
+        "Direction",
+        "Light Layer"
+      ],
+      "default": 1
+    },
+    {
+      "id": "keyLayer",
+      "type": "layer",
+      "label": "Key Light Layer",
+      "accept": [
+        "light",
+        "null"
+      ],
+      "visible_if": {
+        "param": "keyMode",
+        "equals": 2
+      }
+    },
+    {
+      "id": "keyYaw",
+      "type": "angle",
+      "label": "Key Light Yaw",
+      "default": -40,
+      "min": -360,
+      "max": 360
+    },
+    {
+      "id": "keyPitch",
+      "type": "angle",
+      "label": "Key Light Pitch",
+      "default": 35,
+      "min": -360,
+      "max": 360
+    },
+    {
+      "id": "keyColor",
+      "type": "color",
+      "label": "Key Light Color",
+      "default": "#FFF1DC"
+    },
+    {
+      "id": "keyIntensity",
+      "type": "float",
+      "label": "Key Light Intensity (%)",
+      "default": 120,
+      "min": 0,
+      "max": 2000
+    },
+    {
+      "id": "scatterG",
+      "type": "float",
+      "label": "Forward Scattering (%)",
+      "default": 35,
+      "min": -95,
+      "max": 95
+    },
+    {
+      "id": "albedoTint",
+      "type": "float",
+      "label": "Scatter Takes Fractal Color (%)",
+      "default": 70,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "shadowSteps",
+      "type": "int",
+      "label": "Shadow Samples",
+      "default": 4,
+      "min": 0,
+      "max": 8
+    },
+    {
+      "id": "shadowLength",
+      "type": "float",
+      "label": "Shadow Length (%)",
+      "default": 60,
+      "min": 1,
+      "max": 300
+    },
+    {
+      "id": "shadowDensity",
+      "type": "float",
+      "label": "Shadow Density (%)",
+      "default": 100,
+      "min": 0,
+      "max": 1000
+    },
+    {
+      "id": "fillIntensity",
+      "type": "float",
+      "label": "Fill Light Intensity (%)",
+      "default": 20,
+      "min": 0,
+      "max": 1000
+    },
+    {
+      "id": "fillColor",
+      "type": "color",
+      "label": "Fill Light Color",
+      "default": "#7FA8FF"
+    },
+    {
+      "id": "fillYaw",
+      "type": "angle",
+      "label": "Fill Light Yaw",
+      "default": 140,
+      "min": -360,
+      "max": 360
+    },
+    {
+      "id": "fillPitch",
+      "type": "angle",
+      "label": "Fill Light Pitch",
+      "default": -10,
+      "min": -360,
+      "max": 360
+    },
+    {
+      "id": "exposure",
+      "type": "float",
+      "label": "Exposure (stops)",
+      "default": 0,
+      "min": -8,
+      "max": 8
+    },
+    {
+      "id": "contrast",
+      "type": "float",
+      "label": "Contrast (%)",
+      "default": 100,
+      "min": 20,
+      "max": 300
+    },
+    {
+      "id": "glowAlpha",
+      "type": "float",
+      "label": "Glow Alpha (%)",
+      "default": 60,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "toneMap",
+      "type": "bool",
+      "label": "Soft Highlights (Tone Map)",
+      "default": true
+    },
+    {
+      "id": "camMode",
+      "type": "enum",
+      "label": "Camera",
+      "options": [
+        "Comp Camera",
+        "Built-in Orbit Camera"
+      ],
+      "default": 0
+    },
+    {
+      "id": "camYaw",
+      "type": "angle",
+      "label": "Camera Yaw",
+      "default": 0,
+      "min": -360,
+      "max": 360,
+      "visible_if": {
+        "param": "camMode",
+        "equals": 1
+      }
+    },
+    {
+      "id": "camPitch",
+      "type": "angle",
+      "label": "Camera Pitch",
+      "default": 12,
+      "min": -360,
+      "max": 360,
+      "visible_if": {
+        "param": "camMode",
+        "equals": 1
+      }
+    },
+    {
+      "id": "camDist",
+      "type": "float",
+      "label": "Camera Distance",
+      "default": 3.6,
+      "min": 0.2,
+      "max": 40,
+      "visible_if": {
+        "param": "camMode",
+        "equals": 1
+      }
+    },
+    {
+      "id": "camFov",
+      "type": "float",
+      "label": "Camera Field of View",
+      "default": 40,
+      "min": 1,
+      "max": 170,
+      "visible_if": {
+        "param": "camMode",
+        "equals": 1
+      }
+    },
+    {
+      "id": "camOrbit",
+      "type": "float",
+      "label": "Camera Orbit Speed (deg/s)",
+      "default": 0,
+      "min": -360,
+      "max": 360,
+      "visible_if": {
+        "param": "camMode",
+        "equals": 1
+      }
+    },
+    {
+      "id": "renderRes",
+      "type": "enum",
+      "label": "Render Resolution",
+      "options": [
+        "Full",
+        "Half",
+        "Quarter"
+      ],
+      "default": 1
+    },
+    {
+      "id": "quality",
+      "type": "enum",
+      "label": "Ray Steps",
+      "options": [
+        "Draft (40)",
+        "Good (80)",
+        "Best (140)",
+        "Ultra (220)"
+      ],
+      "default": 1
+    },
+    {
+      "id": "jitterAnim",
+      "type": "bool",
+      "label": "Animate Jitter",
+      "default": true
+    },
+    {
+      "id": "smoothNoise",
+      "type": "float",
+      "label": "Smooth Noise (%)",
+      "default": 50,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "bloom",
+      "type": "float",
+      "label": "Bloom (%)",
+      "default": 60,
+      "min": 0,
+      "max": 500
+    },
+    {
+      "id": "bloomRadius",
+      "type": "float",
+      "label": "Bloom Radius (px)",
+      "default": 40,
+      "min": 1,
+      "max": 400
+    },
+    {
+      "id": "bloomThreshold",
+      "type": "float",
+      "label": "Bloom Threshold (%)",
+      "default": 30,
+      "min": 0,
+      "max": 300
+    },
+    {
+      "id": "bloomColor",
+      "type": "color",
+      "label": "Bloom Tint",
+      "default": "#FFFFFF"
+    },
+    {
+      "id": "compMode",
+      "type": "enum",
+      "label": "Composite",
+      "options": [
+        "Over Layer",
+        "Add To Layer",
+        "Behind Layer",
+        "Volume Only"
+      ],
+      "default": 0
+    }
+  ],
+  "presets": [
+    {
+      "name": "Nebula Flame",
+      "set": {},
+      "id": "nebula-flame"
+    },
+    {
+      "name": "Molten Bloom",
+      "set": {
+        "palette": 2,
+        "colorCycles": 1.5,
+        "keyIntensity": 200
+      },
+      "id": "molten-bloom"
+    },
+    {
+      "name": "Iridescent Shell",
+      "set": {
+        "palette": 4,
+        "colorCycles": 2,
+        "bloom": 90
+      },
+      "id": "iridescent-shell"
+    },
+    {
+      "name": "Hexa Mandala",
+      "set": {
+        "symMode": 3,
+        "symCount": 6,
+        "palette": 8,
+        "colorCycles": 1.5
+      },
+      "id": "hexa-mandala"
+    },
+    {
+      "name": "Toxic Waves",
+      "set": {
+        "mutA": 14,
+        "mutAmtA": 50,
+        "palette": 7,
+        "evoSpeed": 45
+      },
+      "id": "toxic-waves"
+    },
+    {
+      "name": "Fire Spiral",
+      "set": {
+        "symMode": 3,
+        "symCount": 5,
+        "symMirror": false,
+        "palette": 2,
+        "mutA": 6,
+        "mutAmtA": 35,
+        "colorCycles": 1.5
+      },
+      "id": "fire-spiral"
+    },
+    {
+      "name": "Electric Tetra",
+      "set": {
+        "form": 2,
+        "structure": 0,
+        "palette": 4,
+        "itScale": 2.0,
+        "mutA": 0,
+        "fracZoom": 110,
+        "filament": 14,
+        "density": 25,
+        "bloom": 140
+      },
+      "id": "electric-tetra"
+    },
+    {
+      "name": "Ice Sponge",
+      "set": {
+        "form": 1,
+        "structure": 1,
+        "itScale": 3.0,
+        "itRotX": 0,
+        "itRotY": 0,
+        "itRotZ": 0,
+        "evoAmount": 0,
+        "mutA": 0,
+        "palette": 3,
+        "coreGlow": 60
+      },
+      "id": "ice-sponge"
+    },
+    {
+      "name": "Golden Octahedron",
+      "set": {
+        "form": 3,
+        "structure": 1,
+        "itScale": 2.0,
+        "itRotX": 0,
+        "itRotY": 12,
+        "itRotZ": 6,
+        "evoAmount": 0,
+        "mutA": 0,
+        "coreGlow": 100,
+        "palette": 6
+      },
+      "id": "golden-octahedron"
+    },
+    {
+      "name": "Flame Fold Filaments",
+      "set": {
+        "form": 0,
+        "structure": 0,
+        "mutA": 0,
+        "palette": 10,
+        "filament": 10
+      },
+      "id": "flame-fold-filaments"
+    },
+    {
+      "name": "Sphere Contained",
+      "set": {
+        "ffShape": 1,
+        "ffMode": 0,
+        "ffSize": 70,
+        "palette": 11
+      },
+      "id": "sphere-contained"
+    },
+    {
+      "name": "Torus Shell",
+      "set": {
+        "ffShape": 3,
+        "ffMode": 2,
+        "ffSoft": 8,
+        "palette": 1,
+        "density": 20
+      },
+      "id": "torus-shell"
+    },
+    {
+      "name": "Backlit Smoke",
+      "set": {
+        "keyYaw": 170,
+        "keyPitch": 10,
+        "scatterG": 60,
+        "emission": 10,
+        "palette": 9,
+        "keyIntensity": 50,
+        "density": 6,
+        "exposure": -1
+      },
+      "id": "backlit-smoke"
+    },
+    {
+      "name": "Orbit Camera Showcase",
+      "set": {
+        "camMode": 1,
+        "camOrbit": 20,
+        "palette": 1
+      },
+      "id": "orbit-camera-showcase"
+    }
+  ],
+  "passes": [
+    {
+      "shader": "pass1.frag",
+      "target": "flv"
+    },
+    {
+      "shader": "pass2.frag",
+      "target": "flh",
+      "scale": 0.5
+    },
+    {
+      "shader": "pass3.frag",
+      "target": "flq",
+      "scale": 0.25
+    },
+    {
+      "shader": "pass4.frag",
+      "target": "flbs",
+      "scale": 0.25,
+      "inputs": {
+        "flv": "flv",
+        "flh": "flh",
+        "flq": "flq"
+      }
+    },
+    {
+      "shader": "pass5.frag",
+      "target": "flb1h",
+      "scale": 0.25,
+      "inputs": {
+        "flbs": "flbs"
+      }
+    },
+    {
+      "shader": "pass6.frag",
+      "target": "flb1v",
+      "scale": 0.25,
+      "inputs": {
+        "flb1h": "flb1h"
+      }
+    },
+    {
+      "shader": "pass7.frag",
+      "target": "flb2h",
+      "scale": 0.125,
+      "inputs": {
+        "flb1v": "flb1v"
+      }
+    },
+    {
+      "shader": "pass8.frag",
+      "target": "flb2v",
+      "scale": 0.125,
+      "inputs": {
+        "flb2h": "flb2h"
+      }
+    },
+    {
+      "shader": "pass9.frag",
+      "inputs": {
+        "flv": "flv",
+        "flh": "flh",
+        "flq": "flq",
+        "flb1v": "flb1v",
+        "flb2v": "flb2v"
+      }
+    }
+  ]
+}
