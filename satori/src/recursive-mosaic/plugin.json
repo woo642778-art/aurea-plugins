@@ -1,0 +1,269 @@
+{
+  "aureaPlugin": 3.2,
+  "id": "community.safx.recursive-mosaic",
+  "version": "1.0.0",
+  "author": "aurea-plugins (independent implementation)",
+  "name": {
+    "en": "Recursive Mosaic",
+    "pt-BR": "Recursive Mosaic"
+  },
+  "description": {
+    "en": "Quadtree mosaic: blocks split in four while their contrast or deviation (or an intensity from luminance or another layer) is above the threshold, up to the maximum iteration; filled with mean colour, centre sample, a gradient or a JPEG-like low-frequency DCT reconstruction, with jitter and borders. Independent counterpart of the Satori plugin \"Recursive Mosaic\" for AUREA, written from scratch (own maths, presets and look; no Satori code, presets or assets). Not affiliated with or endorsed by Satori.",
+    "pt-BR": "Quadtree mosaic: blocks split in four while their contrast or deviation (or an intensity from luminance or another layer) is above the threshold, up to the maximum iteration; filled with mean colour, centre sample, a gradient or a JPEG-like low-frequency DCT reconstruction, with jitter and borders. Equivalente independente do plugin \"Recursive Mosaic\" da Satori para o AUREA, escrito do zero (matematica, presets e visual proprios). Sem vinculo com a Satori."
+  },
+  "category": "Satori Stylize",
+  "kind": "shader",
+  "params": [
+    {
+      "id": "minBlock",
+      "type": "float",
+      "label": "Smallest Block (px)",
+      "default": 6,
+      "min": 1,
+      "max": 500
+    },
+    {
+      "id": "maxIterations",
+      "type": "int",
+      "label": "Maximum Iterations",
+      "default": 6,
+      "min": 0,
+      "max": 9
+    },
+    {
+      "id": "detailFrom",
+      "type": "enum",
+      "label": "Split By",
+      "options": [
+        "Contrast",
+        "Standard Deviation",
+        "Intensity (luminance or layer)"
+      ],
+      "default": 0
+    },
+    {
+      "id": "threshold",
+      "type": "float",
+      "label": "Detail Threshold (%)",
+      "default": 12,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "intensityLayer",
+      "type": "layerImage",
+      "label": "Intensity Layer"
+    },
+    {
+      "id": "invertIntensity",
+      "type": "bool",
+      "label": "Invert Intensity",
+      "default": false
+    },
+    {
+      "id": "statSmoothing",
+      "type": "float",
+      "label": "Pre-Smoothing (px)",
+      "default": 1,
+      "min": 0,
+      "max": 50
+    },
+    {
+      "id": "fillMode",
+      "type": "enum",
+      "label": "Block Fill",
+      "options": [
+        "Mean Colour",
+        "Centre Sample",
+        "Gradient",
+        "JPEG Compression"
+      ],
+      "default": 0
+    },
+    {
+      "id": "quality",
+      "type": "float",
+      "label": "JPEG Quality (%)",
+      "default": 40,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "colorJitter",
+      "type": "float",
+      "label": "Colour Jitter (%)",
+      "default": 0,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "borderWidth",
+      "type": "float",
+      "label": "Border Width (px)",
+      "default": 0,
+      "min": 0,
+      "max": 20
+    },
+    {
+      "id": "borderColor",
+      "type": "color",
+      "label": "Border Colour",
+      "default": "#101010"
+    },
+    {
+      "id": "borderOpacity",
+      "type": "float",
+      "label": "Border Opacity (%)",
+      "default": 100,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "showLevels",
+      "type": "bool",
+      "label": "Show Levels",
+      "default": false
+    },
+    {
+      "id": "keepAlpha",
+      "type": "bool",
+      "label": "Keep Layer Alpha",
+      "default": true
+    },
+    {
+      "id": "randomSeed",
+      "type": "float",
+      "label": "Random Seed",
+      "default": 1,
+      "min": 0,
+      "max": 10000
+    },
+    {
+      "id": "mixAmount",
+      "type": "float",
+      "label": "Mix (%)",
+      "default": 100,
+      "min": 0,
+      "max": 100
+    }
+  ],
+  "presets": [
+    {
+      "name": "Detail Mosaic",
+      "set": {},
+      "id": "detail-mosaic"
+    },
+    {
+      "name": "Coarse Quadtree",
+      "set": {
+        "minBlock": 16,
+        "threshold": 25
+      },
+      "id": "coarse-quadtree"
+    },
+    {
+      "name": "Fine Detail Kept",
+      "set": {
+        "minBlock": 2,
+        "maxIterations": 8,
+        "threshold": 30
+      },
+      "id": "fine-detail-kept"
+    },
+    {
+      "name": "Smooth Gradient Blocks",
+      "set": {
+        "fillMode": 2,
+        "minBlock": 14,
+        "maxIterations": 5,
+        "threshold": 30
+      },
+      "id": "smooth-gradient-blocks"
+    },
+    {
+      "name": "JPEG Artifacts",
+      "set": {
+        "fillMode": 3,
+        "minBlock": 8,
+        "maxIterations": 0,
+        "quality": 15
+      },
+      "id": "jpeg-artifacts"
+    },
+    {
+      "name": "Heavy JPEG",
+      "set": {
+        "fillMode": 3,
+        "minBlock": 16,
+        "maxIterations": 1,
+        "threshold": 20,
+        "quality": 5
+      },
+      "id": "heavy-jpeg"
+    },
+    {
+      "name": "Outlined Tree",
+      "set": {
+        "borderWidth": 1,
+        "threshold": 10,
+        "minBlock": 8
+      },
+      "id": "outlined-tree"
+    },
+    {
+      "name": "Luminance Driven",
+      "set": {
+        "detailFrom": 2,
+        "threshold": 0,
+        "minBlock": 4
+      },
+      "id": "luminance-driven"
+    },
+    {
+      "name": "Dark Detail",
+      "set": {
+        "detailFrom": 2,
+        "invertIntensity": true,
+        "threshold": 0,
+        "minBlock": 4
+      },
+      "id": "dark-detail"
+    },
+    {
+      "name": "Pop Tiles",
+      "set": {
+        "colorJitter": 40,
+        "borderWidth": 2,
+        "borderColor": "#FFFFFF",
+        "minBlock": 10
+      },
+      "id": "pop-tiles"
+    },
+    {
+      "name": "Level View",
+      "set": {
+        "showLevels": true
+      },
+      "id": "level-view"
+    }
+  ],
+  "passes": [
+    {
+      "shader": "pass1.frag",
+      "target": "rmsa"
+    },
+    {
+      "shader": "pass2.frag",
+      "target": "rmsb",
+      "inputs": {
+        "rmsa": "rmsa"
+      }
+    },
+    {
+      "shader": "pass3.frag",
+      "inputs": {
+        "rmsb": "rmsb"
+      }
+    }
+  ]
+}

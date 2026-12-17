@@ -1,0 +1,466 @@
+{
+  "aureaPlugin": 3.2,
+  "id": "community.safx.pixel-melt",
+  "version": "1.0.0",
+  "author": "aurea-plugins (independent implementation)",
+  "name": {
+    "en": "Pixel Melt",
+    "pt-BR": "Pixel Melt"
+  },
+  "description": {
+    "en": "Melts the image pixel by pixel: every pixel gets a velocity (drip length) from its brightness or another channel or a map layer, with threshold window, response curve, scanline separation and modulation, melt steps, spread, overlap priority, fade and tint along the drip and edge fade; exact to the sub-pixel for any length (directional jump flood). Independent counterpart of the Satori plugin \"Pixel Melt\" for AUREA, written from scratch (own maths, presets and look; no Satori code, presets or assets). Not affiliated with or endorsed by Satori.",
+    "pt-BR": "Melts the image pixel by pixel: every pixel gets a velocity (drip length) from its brightness or another channel or a map layer, with threshold window, response curve, scanline separation and modulation, melt steps, spread, overlap priority, fade and tint along the drip and edge fade; exact to the sub-pixel for any length (directional jump flood). Equivalente independente do plugin \"Pixel Melt\" da Satori para o AUREA, escrito do zero (matematica, presets e visual proprios). Sem vinculo com a Satori."
+  },
+  "category": "Satori Distort",
+  "kind": "shader",
+  "params": [
+    {
+      "id": "meltDirection",
+      "type": "angle",
+      "label": "Melt Direction",
+      "default": 90,
+      "min": -360,
+      "max": 360
+    },
+    {
+      "id": "velocity",
+      "type": "float",
+      "label": "Velocity (max length px)",
+      "default": 400,
+      "min": 0,
+      "max": 4000
+    },
+    {
+      "id": "progress",
+      "type": "float",
+      "label": "Progress (%)",
+      "default": 100,
+      "min": 0,
+      "max": 200
+    },
+    {
+      "id": "velocityRandom",
+      "type": "float",
+      "label": "Velocity Randomness (%)",
+      "default": 0,
+      "min": 0,
+      "max": 200
+    },
+    {
+      "id": "velocitySource",
+      "type": "enum",
+      "label": "Velocity From",
+      "options": [
+        "Luminance",
+        "Inverse Luminance",
+        "Red",
+        "Green",
+        "Blue",
+        "Alpha",
+        "Saturation",
+        "Map Layer Luminance"
+      ],
+      "default": 0
+    },
+    {
+      "id": "mapLayer",
+      "type": "layerImage",
+      "label": "Map Layer"
+    },
+    {
+      "id": "invertSource",
+      "type": "bool",
+      "label": "Invert Velocity Source",
+      "default": false
+    },
+    {
+      "id": "thresholdLow",
+      "type": "float",
+      "label": "Melt Threshold Low (%)",
+      "default": 0,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "thresholdHigh",
+      "type": "float",
+      "label": "Melt Threshold High (%)",
+      "default": 100,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "gravityShape",
+      "type": "float",
+      "label": "Response (- soft, + hard)",
+      "default": 0,
+      "min": -100,
+      "max": 100
+    },
+    {
+      "id": "useCurve",
+      "type": "bool",
+      "label": "Use Response Curve",
+      "default": false
+    },
+    {
+      "id": "response",
+      "type": "curve",
+      "label": "Response Curve",
+      "visible_if": {
+        "param": "useCurve",
+        "equals": true
+      }
+    },
+    {
+      "id": "spread",
+      "type": "float",
+      "label": "Spread (%)",
+      "default": 0,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "scanlineSeparation",
+      "type": "float",
+      "label": "Scanline Separation (%)",
+      "default": 30,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "scanlineWidth",
+      "type": "float",
+      "label": "Scanline Width (px)",
+      "default": 2,
+      "min": 1,
+      "max": 200
+    },
+    {
+      "id": "modulationAmount",
+      "type": "float",
+      "label": "Modulation Amount (%)",
+      "default": 0,
+      "min": 0,
+      "max": 200
+    },
+    {
+      "id": "modulationFrequency",
+      "type": "float",
+      "label": "Modulation Frequency",
+      "default": 3,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "modulationSpeed",
+      "type": "float",
+      "label": "Modulation Speed",
+      "default": 1,
+      "min": -20,
+      "max": 20
+    },
+    {
+      "id": "meltStep",
+      "type": "float",
+      "label": "Melt Step (px)",
+      "default": 0,
+      "min": 0,
+      "max": 500
+    },
+    {
+      "id": "priority",
+      "type": "enum",
+      "label": "Overlap Priority",
+      "options": [
+        "Longest Drip On Top",
+        "Nearest Pixel On Top",
+        "Brightest On Top"
+      ],
+      "default": 0
+    },
+    {
+      "id": "dripFade",
+      "type": "float",
+      "label": "Darken Along Drip (%)",
+      "default": 0,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "dripAlphaFade",
+      "type": "float",
+      "label": "Fade Along Drip (%)",
+      "default": 0,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "dripTint",
+      "type": "color",
+      "label": "Drip Tint",
+      "default": "#FF3B6B"
+    },
+    {
+      "id": "dripTintAmount",
+      "type": "float",
+      "label": "Drip Tint Amount (%)",
+      "default": 0,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "edgeFade",
+      "type": "float",
+      "label": "Edge Fade (px)",
+      "default": 0,
+      "min": 0,
+      "max": 1000
+    },
+    {
+      "id": "meltTransparent",
+      "type": "bool",
+      "label": "Transparent Pixels Melt Too",
+      "default": false
+    },
+    {
+      "id": "meltOver",
+      "type": "bool",
+      "label": "Composite Over Original",
+      "default": false
+    },
+    {
+      "id": "keepAlpha",
+      "type": "bool",
+      "label": "Keep Layer Alpha",
+      "default": false
+    },
+    {
+      "id": "randomSeed",
+      "type": "float",
+      "label": "Random Seed",
+      "default": 1,
+      "min": 0,
+      "max": 10000
+    },
+    {
+      "id": "mixAmount",
+      "type": "float",
+      "label": "Mix (%)",
+      "default": 100,
+      "min": 0,
+      "max": 100
+    }
+  ],
+  "presets": [
+    {
+      "name": "Classic Melt",
+      "set": {},
+      "id": "classic-melt"
+    },
+    {
+      "name": "Bright Drips",
+      "set": {
+        "thresholdLow": 55,
+        "velocity": 600,
+        "meltOver": true,
+        "scanlineSeparation": 60
+      },
+      "id": "bright-drips"
+    },
+    {
+      "name": "Dark Drips",
+      "set": {
+        "velocitySource": 1,
+        "thresholdLow": 50,
+        "velocity": 500,
+        "meltOver": true
+      },
+      "id": "dark-drips"
+    },
+    {
+      "name": "Liquid Spread",
+      "set": {
+        "spread": 25,
+        "velocity": 350,
+        "scanlineSeparation": 10
+      },
+      "id": "liquid-spread"
+    },
+    {
+      "name": "Wavy Scanlines",
+      "set": {
+        "modulationAmount": 80,
+        "modulationFrequency": 6,
+        "modulationSpeed": 3,
+        "scanlineWidth": 4
+      },
+      "id": "wavy-scanlines"
+    },
+    {
+      "name": "Stepped Melt",
+      "set": {
+        "meltStep": 40,
+        "scanlineWidth": 12,
+        "scanlineSeparation": 70
+      },
+      "id": "stepped-melt"
+    },
+    {
+      "name": "Upward Smoke",
+      "set": {
+        "meltDirection": -90,
+        "dripAlphaFade": 90,
+        "spread": 15,
+        "meltOver": true,
+        "velocity": 500
+      },
+      "id": "upward-smoke"
+    },
+    {
+      "name": "Sideways Smear",
+      "set": {
+        "meltDirection": 0,
+        "velocity": 700,
+        "scanlineWidth": 1,
+        "scanlineSeparation": 80
+      },
+      "id": "sideways-smear"
+    },
+    {
+      "name": "Burning Edges",
+      "set": {
+        "meltDirection": -90,
+        "thresholdLow": 60,
+        "dripTintAmount": 80,
+        "dripTint": "#FF7A1A",
+        "dripFade": 40,
+        "meltOver": true
+      },
+      "id": "burning-edges"
+    },
+    {
+      "name": "Glitch Columns",
+      "set": {
+        "scanlineWidth": 24,
+        "scanlineSeparation": 100,
+        "meltStep": 60,
+        "thresholdLow": 35,
+        "meltOver": true
+      },
+      "id": "glitch-columns"
+    },
+    {
+      "name": "Fade Out At Edges",
+      "set": {
+        "edgeFade": 200,
+        "velocity": 900
+      },
+      "id": "fade-out-at-edges"
+    },
+    {
+      "name": "Half Melted",
+      "set": {
+        "progress": 45,
+        "scanlineSeparation": 50
+      },
+      "id": "half-melted"
+    }
+  ],
+  "passes": [
+    {
+      "shader": "pass1.frag",
+      "target": "pm0"
+    },
+    {
+      "shader": "pass2.frag",
+      "target": "pm1",
+      "inputs": {
+        "pm0": "pm0"
+      }
+    },
+    {
+      "shader": "pass3.frag",
+      "target": "pm2",
+      "inputs": {
+        "pm1": "pm1"
+      }
+    },
+    {
+      "shader": "pass4.frag",
+      "target": "pm3",
+      "inputs": {
+        "pm2": "pm2"
+      }
+    },
+    {
+      "shader": "pass5.frag",
+      "target": "pm4",
+      "inputs": {
+        "pm3": "pm3"
+      }
+    },
+    {
+      "shader": "pass6.frag",
+      "target": "pm5",
+      "inputs": {
+        "pm4": "pm4"
+      }
+    },
+    {
+      "shader": "pass7.frag",
+      "target": "pm6",
+      "inputs": {
+        "pm5": "pm5"
+      }
+    },
+    {
+      "shader": "pass8.frag",
+      "target": "pm7",
+      "inputs": {
+        "pm6": "pm6"
+      }
+    },
+    {
+      "shader": "pass9.frag",
+      "target": "pm8",
+      "inputs": {
+        "pm7": "pm7"
+      }
+    },
+    {
+      "shader": "pass10.frag",
+      "target": "pm9",
+      "inputs": {
+        "pm8": "pm8"
+      }
+    },
+    {
+      "shader": "pass11.frag",
+      "target": "pm10",
+      "inputs": {
+        "pm9": "pm9"
+      }
+    },
+    {
+      "shader": "pass12.frag",
+      "target": "pm11",
+      "inputs": {
+        "pm10": "pm10"
+      }
+    },
+    {
+      "shader": "pass13.frag",
+      "target": "pm12",
+      "inputs": {
+        "pm11": "pm11"
+      }
+    },
+    {
+      "shader": "pass14.frag",
+      "inputs": {
+        "pm12": "pm12"
+      }
+    }
+  ]
+}

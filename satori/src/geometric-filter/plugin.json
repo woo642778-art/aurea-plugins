@@ -1,0 +1,395 @@
+{
+  "aureaPlugin": 3.2,
+  "id": "community.safx.geometric-filter",
+  "version": "1.0.0",
+  "author": "aurea-plugins (independent implementation)",
+  "name": {
+    "en": "Geometric Filter",
+    "pt-BR": "Geometric Filter"
+  },
+  "description": {
+    "en": "Rebuilds the image from many geometric shapes: up to six layers from large to small, detail-gated so small shapes gather on edges, colour from a blur matching each shape, triangles, squares, circles, hexagons, diamonds, edge-aligned strokes or a mix, with jitter, rotation, wobble, outlines, opacity, background choice and a boil rate. Independent counterpart of the Satori plugin \"Geometric Filter\" for AUREA, written from scratch (own maths, presets and look; no Satori code, presets or assets). Not affiliated with or endorsed by Satori.",
+    "pt-BR": "Rebuilds the image from many geometric shapes: up to six layers from large to small, detail-gated so small shapes gather on edges, colour from a blur matching each shape, triangles, squares, circles, hexagons, diamonds, edge-aligned strokes or a mix, with jitter, rotation, wobble, outlines, opacity, background choice and a boil rate. Equivalente independente do plugin \"Geometric Filter\" da Satori para o AUREA, escrito do zero (matematica, presets e visual proprios). Sem vinculo com a Satori."
+  },
+  "category": "Satori Stylize",
+  "kind": "shader",
+  "params": [
+    {
+      "id": "shape",
+      "type": "enum",
+      "label": "Shape",
+      "options": [
+        "Triangles",
+        "Squares",
+        "Circles",
+        "Hexagons",
+        "Diamonds",
+        "Strokes",
+        "Mixed"
+      ],
+      "default": 0
+    },
+    {
+      "id": "shapeSize",
+      "type": "float",
+      "label": "Largest Shape (px)",
+      "default": 90,
+      "min": 4,
+      "max": 1000
+    },
+    {
+      "id": "layers",
+      "type": "int",
+      "label": "Shape Layers",
+      "default": 4,
+      "min": 1,
+      "max": 6
+    },
+    {
+      "id": "sizeFalloff",
+      "type": "float",
+      "label": "Size Per Layer (%)",
+      "default": 55,
+      "min": 10,
+      "max": 95
+    },
+    {
+      "id": "detailThreshold",
+      "type": "float",
+      "label": "Detail Threshold (%)",
+      "default": 6,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "density",
+      "type": "float",
+      "label": "Density (%)",
+      "default": 100,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "sizeScale",
+      "type": "float",
+      "label": "Shape Scale (%)",
+      "default": 130,
+      "min": 20,
+      "max": 400
+    },
+    {
+      "id": "sizeRandom",
+      "type": "float",
+      "label": "Size Randomness (%)",
+      "default": 40,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "jitter",
+      "type": "float",
+      "label": "Position Jitter (%)",
+      "default": 80,
+      "min": 0,
+      "max": 200
+    },
+    {
+      "id": "rotation",
+      "type": "angle",
+      "label": "Rotation",
+      "default": 0,
+      "min": -360,
+      "max": 360
+    },
+    {
+      "id": "rotationRandom",
+      "type": "float",
+      "label": "Rotation Randomness (%)",
+      "default": 100,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "alignToEdges",
+      "type": "bool",
+      "label": "Align To Edges",
+      "default": false
+    },
+    {
+      "id": "strokeThickness",
+      "type": "float",
+      "label": "Stroke Thickness (%)",
+      "default": 22,
+      "min": 2,
+      "max": 100
+    },
+    {
+      "id": "wobble",
+      "type": "float",
+      "label": "Hand-Drawn Wobble (%)",
+      "default": 30,
+      "min": 0,
+      "max": 200
+    },
+    {
+      "id": "softness",
+      "type": "float",
+      "label": "Edge Softness (px)",
+      "default": 0.8,
+      "min": 0,
+      "max": 40
+    },
+    {
+      "id": "shapeOpacity",
+      "type": "float",
+      "label": "Shape Opacity (%)",
+      "default": 90,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "colorJitter",
+      "type": "float",
+      "label": "Colour Jitter (%)",
+      "default": 6,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "outlineWidth",
+      "type": "float",
+      "label": "Outline Width (px)",
+      "default": 0,
+      "min": 0,
+      "max": 20
+    },
+    {
+      "id": "outlineMode",
+      "type": "enum",
+      "label": "Outline Colour",
+      "options": [
+        "Darker Shape Colour",
+        "Custom"
+      ],
+      "default": 0
+    },
+    {
+      "id": "outlineColor",
+      "type": "color",
+      "label": "Custom Outline Colour",
+      "default": "#1A1A1A"
+    },
+    {
+      "id": "outlineOpacity",
+      "type": "float",
+      "label": "Outline Opacity (%)",
+      "default": 80,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "background",
+      "type": "enum",
+      "label": "Background",
+      "options": [
+        "Blurred Image",
+        "Paper Colour",
+        "Transparent"
+      ],
+      "default": 0
+    },
+    {
+      "id": "paperColor",
+      "type": "color",
+      "label": "Paper Colour",
+      "default": "#F2EDE3"
+    },
+    {
+      "id": "boilRate",
+      "type": "float",
+      "label": "Boil (redraws per second)",
+      "default": 0,
+      "min": 0,
+      "max": 30
+    },
+    {
+      "id": "keepAlpha",
+      "type": "bool",
+      "label": "Keep Layer Alpha",
+      "default": true
+    },
+    {
+      "id": "randomSeed",
+      "type": "float",
+      "label": "Random Seed",
+      "default": 1,
+      "min": 0,
+      "max": 10000
+    },
+    {
+      "id": "mixAmount",
+      "type": "float",
+      "label": "Mix (%)",
+      "default": 100,
+      "min": 0,
+      "max": 100
+    }
+  ],
+  "presets": [
+    {
+      "name": "Low Poly Triangles",
+      "set": {},
+      "id": "low-poly-triangles"
+    },
+    {
+      "name": "Circle Pointillism",
+      "set": {
+        "shape": 2,
+        "shapeSize": 60,
+        "layers": 5,
+        "wobble": 10
+      },
+      "id": "circle-pointillism"
+    },
+    {
+      "name": "Square Tiles",
+      "set": {
+        "shape": 1,
+        "rotationRandom": 15,
+        "wobble": 0,
+        "softness": 0.5
+      },
+      "id": "square-tiles"
+    },
+    {
+      "name": "Hex Cells",
+      "set": {
+        "shape": 3,
+        "rotationRandom": 0,
+        "jitter": 20,
+        "sizeScale": 120
+      },
+      "id": "hex-cells"
+    },
+    {
+      "name": "Brush Strokes",
+      "set": {
+        "shape": 5,
+        "alignToEdges": true,
+        "rotationRandom": 15,
+        "sizeScale": 180,
+        "layers": 5
+      },
+      "id": "brush-strokes"
+    },
+    {
+      "name": "Mixed Shapes",
+      "set": {
+        "shape": 6,
+        "outlineWidth": 1
+      },
+      "id": "mixed-shapes"
+    },
+    {
+      "name": "Paper Cutouts",
+      "set": {
+        "shape": 0,
+        "background": 1,
+        "outlineWidth": 1.5,
+        "wobble": 60,
+        "shapeOpacity": 100
+      },
+      "id": "paper-cutouts"
+    },
+    {
+      "name": "Glass Diamonds",
+      "set": {
+        "shape": 4,
+        "shapeOpacity": 60,
+        "outlineWidth": 1,
+        "outlineMode": 1,
+        "outlineColor": "#FFFFFF"
+      },
+      "id": "glass-diamonds"
+    },
+    {
+      "name": "Fine Detail",
+      "set": {
+        "shapeSize": 110,
+        "layers": 6,
+        "sizeFalloff": 65,
+        "detailThreshold": 5
+      },
+      "id": "fine-detail"
+    },
+    {
+      "name": "Big Abstract",
+      "set": {
+        "shapeSize": 220,
+        "layers": 3,
+        "sizeFalloff": 45,
+        "detailThreshold": 12
+      },
+      "id": "big-abstract"
+    },
+    {
+      "name": "Boiling Sketch",
+      "set": {
+        "shape": 5,
+        "alignToEdges": true,
+        "background": 1,
+        "boilRate": 8,
+        "wobble": 80,
+        "outlineWidth": 1
+      },
+      "id": "boiling-sketch"
+    }
+  ],
+  "passes": [
+    {
+      "shader": "pass1.frag",
+      "target": "gfca",
+      "scale": 0.25
+    },
+    {
+      "shader": "pass2.frag",
+      "target": "gfcb",
+      "scale": 0.25,
+      "inputs": {
+        "gfca": "gfca"
+      }
+    },
+    {
+      "shader": "pass3.frag",
+      "target": "gfma",
+      "scale": 0.5
+    },
+    {
+      "shader": "pass4.frag",
+      "target": "gfmb",
+      "scale": 0.5,
+      "inputs": {
+        "gfma": "gfma"
+      }
+    },
+    {
+      "shader": "pass5.frag",
+      "target": "gffa"
+    },
+    {
+      "shader": "pass6.frag",
+      "target": "gffb",
+      "inputs": {
+        "gffa": "gffa"
+      }
+    },
+    {
+      "shader": "pass7.frag",
+      "inputs": {
+        "gfcb": "gfcb",
+        "gfmb": "gfmb",
+        "gffb": "gffb"
+      }
+    }
+  ]
+}

@@ -1,0 +1,329 @@
+{
+  "aureaPlugin": 3.2,
+  "id": "community.safx.time-bend",
+  "version": "1.0.0",
+  "author": "aurea-plugins (independent implementation)",
+  "name": {
+    "en": "Time Bend",
+    "pt-BR": "Time Bend"
+  },
+  "description": {
+    "en": "Each pixel shows the footage at another time chosen by a bend map (map layer, luminance, linear or radial gradient, bands, noise) with levels, offset, speed and slices; time steps come from up to six time-shifted layer copies blended or stepped, or, with none connected, from a feedback echo of the previous output; optional spatial bend. Independent counterpart of the Satori plugin \"Time Bend\" for AUREA, written from scratch (own maths, presets and look; no Satori code, presets or assets). Not affiliated with or endorsed by Satori.",
+    "pt-BR": "Each pixel shows the footage at another time chosen by a bend map (map layer, luminance, linear or radial gradient, bands, noise) with levels, offset, speed and slices; time steps come from up to six time-shifted layer copies blended or stepped, or, with none connected, from a feedback echo of the previous output; optional spatial bend. Equivalente independente do plugin \"Time Bend\" da Satori para o AUREA, escrito do zero (matematica, presets e visual proprios). Sem vinculo com a Satori."
+  },
+  "category": "Satori Time",
+  "kind": "shader",
+  "params": [
+    {
+      "id": "mapSource",
+      "type": "enum",
+      "label": "Bend Map",
+      "options": [
+        "Map Layer Luminance",
+        "Layer Luminance",
+        "Linear Gradient",
+        "Radial Gradient",
+        "Bands",
+        "Noise"
+      ],
+      "default": 2
+    },
+    {
+      "id": "mapLayer",
+      "type": "layerImage",
+      "label": "Map Layer"
+    },
+    {
+      "id": "mapSmoothing",
+      "type": "float",
+      "label": "Map Smoothing (px)",
+      "default": 4,
+      "min": 0,
+      "max": 200
+    },
+    {
+      "id": "gradientAngle",
+      "type": "angle",
+      "label": "Gradient / Band Angle",
+      "default": 90,
+      "min": -360,
+      "max": 360
+    },
+    {
+      "id": "center",
+      "type": "point",
+      "label": "Radial Centre",
+      "default": [
+        0.5,
+        0.5
+      ]
+    },
+    {
+      "id": "bandWidth",
+      "type": "float",
+      "label": "Band Width (px)",
+      "default": 120,
+      "min": 2,
+      "max": 4000
+    },
+    {
+      "id": "noiseScale",
+      "type": "float",
+      "label": "Noise Scale (px)",
+      "default": 300,
+      "min": 4,
+      "max": 4000
+    },
+    {
+      "id": "noiseSpeed",
+      "type": "float",
+      "label": "Noise Speed",
+      "default": 0.3,
+      "min": 0,
+      "max": 10
+    },
+    {
+      "id": "mapBlack",
+      "type": "float",
+      "label": "Map Black (%)",
+      "default": 0,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "mapWhite",
+      "type": "float",
+      "label": "Map White (%)",
+      "default": 100,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "invertMap",
+      "type": "bool",
+      "label": "Invert Map",
+      "default": false
+    },
+    {
+      "id": "mapOffset",
+      "type": "float",
+      "label": "Map Offset (%)",
+      "default": 0,
+      "min": -100,
+      "max": 100
+    },
+    {
+      "id": "mapSpeed",
+      "type": "float",
+      "label": "Map Speed (%/s)",
+      "default": 0,
+      "min": -500,
+      "max": 500
+    },
+    {
+      "id": "slices",
+      "type": "float",
+      "label": "Time Slices (0 = smooth)",
+      "default": 0,
+      "min": 0,
+      "max": 64
+    },
+    {
+      "id": "timeAmount",
+      "type": "float",
+      "label": "Time Amount (%)",
+      "default": 100,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "timeLayer1",
+      "type": "layerImage",
+      "label": "Time Layer 1 (first delay)"
+    },
+    {
+      "id": "timeLayer2",
+      "type": "layerImage",
+      "label": "Time Layer 2"
+    },
+    {
+      "id": "timeLayer3",
+      "type": "layerImage",
+      "label": "Time Layer 3"
+    },
+    {
+      "id": "timeLayer4",
+      "type": "layerImage",
+      "label": "Time Layer 4"
+    },
+    {
+      "id": "timeLayer5",
+      "type": "layerImage",
+      "label": "Time Layer 5"
+    },
+    {
+      "id": "timeLayer6",
+      "type": "layerImage",
+      "label": "Time Layer 6"
+    },
+    {
+      "id": "interpolation",
+      "type": "enum",
+      "label": "Between Time Layers",
+      "options": [
+        "Blend",
+        "Step"
+      ],
+      "default": 0
+    },
+    {
+      "id": "echoLength",
+      "type": "float",
+      "label": "Echo Length Without Layers (%)",
+      "default": 85,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "spatialBend",
+      "type": "float",
+      "label": "Spatial Bend (px)",
+      "default": 0,
+      "min": -1000,
+      "max": 1000
+    },
+    {
+      "id": "bendAngle",
+      "type": "angle",
+      "label": "Spatial Bend Direction",
+      "default": 90,
+      "min": -360,
+      "max": 360
+    },
+    {
+      "id": "showMap",
+      "type": "bool",
+      "label": "Show Bend Map",
+      "default": false
+    },
+    {
+      "id": "mixAmount",
+      "type": "float",
+      "label": "Mix (%)",
+      "default": 100,
+      "min": 0,
+      "max": 100
+    }
+  ],
+  "uses": [
+    "history"
+  ],
+  "presets": [
+    {
+      "name": "Vertical Time Sweep",
+      "set": {},
+      "id": "vertical-time-sweep"
+    },
+    {
+      "name": "Horizontal Time Sweep",
+      "set": {
+        "gradientAngle": 0
+      },
+      "id": "horizontal-time-sweep"
+    },
+    {
+      "name": "Radial Time Ripple",
+      "set": {
+        "mapSource": 3
+      },
+      "id": "radial-time-ripple"
+    },
+    {
+      "name": "Bright Areas Lag",
+      "set": {
+        "mapSource": 1
+      },
+      "id": "bright-areas-lag"
+    },
+    {
+      "name": "Dark Areas Lag",
+      "set": {
+        "mapSource": 1,
+        "invertMap": true
+      },
+      "id": "dark-areas-lag"
+    },
+    {
+      "name": "Slit Scan Bands",
+      "set": {
+        "mapSource": 4,
+        "bandWidth": 60,
+        "slices": 8
+      },
+      "id": "slit-scan-bands"
+    },
+    {
+      "name": "Liquid Time Noise",
+      "set": {
+        "mapSource": 5,
+        "noiseScale": 260,
+        "noiseSpeed": 0.6
+      },
+      "id": "liquid-time-noise"
+    },
+    {
+      "name": "Stepped Slices",
+      "set": {
+        "slices": 6,
+        "interpolation": 1
+      },
+      "id": "stepped-slices"
+    },
+    {
+      "name": "Rolling Time Wave",
+      "set": {
+        "mapSpeed": 40,
+        "mapSource": 4,
+        "bandWidth": 400
+      },
+      "id": "rolling-time-wave"
+    },
+    {
+      "name": "Bent Smear",
+      "set": {
+        "mapSource": 1,
+        "spatialBend": 40,
+        "echoLength": 92
+      },
+      "id": "bent-smear"
+    },
+    {
+      "name": "Bend Map View",
+      "set": {
+        "showMap": true
+      },
+      "id": "bend-map-view"
+    }
+  ],
+  "passes": [
+    {
+      "shader": "pass1.frag",
+      "target": "tbma",
+      "scale": 0.5
+    },
+    {
+      "shader": "pass2.frag",
+      "target": "tbmb",
+      "scale": 0.5,
+      "inputs": {
+        "tbma": "tbma"
+      }
+    },
+    {
+      "shader": "pass3.frag",
+      "inputs": {
+        "tbmb": "tbmb"
+      }
+    }
+  ]
+}

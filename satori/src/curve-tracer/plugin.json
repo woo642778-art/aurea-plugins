@@ -1,0 +1,422 @@
+{
+  "aureaPlugin": 3.2,
+  "id": "community.safx.curve-tracer",
+  "version": "1.0.0",
+  "author": "aurea-plugins (independent implementation)",
+  "name": {
+    "en": "Curve Tracer",
+    "pt-BR": "Curve Tracer"
+  },
+  "description": {
+    "en": "Pencil sketch from Canny edges: smoothing, Sobel gradient, non-maximum suppression, double threshold and hysteresis, then a line integral along the edge tangent turns edge chains into smooth curves drawn as pencil strokes with several sketch strokes, wobble, pressure, graphite grain, paper texture, optional tonal hatching and graphite, image or custom ink colour over paper, the image or transparency. Independent counterpart of the Satori plugin \"Curve Tracer\" for AUREA, written from scratch (own maths, presets and look; no Satori code, presets or assets). Not affiliated with or endorsed by Satori.",
+    "pt-BR": "Pencil sketch from Canny edges: smoothing, Sobel gradient, non-maximum suppression, double threshold and hysteresis, then a line integral along the edge tangent turns edge chains into smooth curves drawn as pencil strokes with several sketch strokes, wobble, pressure, graphite grain, paper texture, optional tonal hatching and graphite, image or custom ink colour over paper, the image or transparency. Equivalente independente do plugin \"Curve Tracer\" da Satori para o AUREA, escrito do zero (matematica, presets e visual proprios). Sem vinculo com a Satori."
+  },
+  "category": "Satori Stylize",
+  "kind": "shader",
+  "params": [
+    {
+      "id": "edgeSmoothing",
+      "type": "float",
+      "label": "Edge Smoothing (px)",
+      "default": 2,
+      "min": 0,
+      "max": 40
+    },
+    {
+      "id": "lowThreshold",
+      "type": "float",
+      "label": "Low Threshold (%)",
+      "default": 6,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "highThreshold",
+      "type": "float",
+      "label": "High Threshold (%)",
+      "default": 14,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "alphaEdges",
+      "type": "float",
+      "label": "Trace Alpha Edges",
+      "default": 1,
+      "min": 0,
+      "max": 1
+    },
+    {
+      "id": "curveSmoothing",
+      "type": "float",
+      "label": "Curve Smoothing (px)",
+      "default": 10,
+      "min": 1,
+      "max": 24
+    },
+    {
+      "id": "curveThreshold",
+      "type": "float",
+      "label": "Curve Threshold (%)",
+      "default": 22,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "lineWidth",
+      "type": "float",
+      "label": "Line Width (px)",
+      "default": 1.6,
+      "min": 0.3,
+      "max": 20
+    },
+    {
+      "id": "sketchStrokes",
+      "type": "int",
+      "label": "Sketch Strokes",
+      "default": 3,
+      "min": 1,
+      "max": 4
+    },
+    {
+      "id": "sketchOffset",
+      "type": "float",
+      "label": "Stroke Offset (px)",
+      "default": 1.6,
+      "min": 0,
+      "max": 30
+    },
+    {
+      "id": "sketchRotation",
+      "type": "float",
+      "label": "Stroke Rotation (deg)",
+      "default": 0.6,
+      "min": 0,
+      "max": 10
+    },
+    {
+      "id": "wobble",
+      "type": "float",
+      "label": "Wobble (px)",
+      "default": 1.5,
+      "min": 0,
+      "max": 30
+    },
+    {
+      "id": "pressureVariation",
+      "type": "float",
+      "label": "Pressure Variation (%)",
+      "default": 45,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "hatching",
+      "type": "float",
+      "label": "Tonal Hatching (%)",
+      "default": 0,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "hatchStart",
+      "type": "float",
+      "label": "Hatch Below Brightness (%)",
+      "default": 45,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "hatchSpacing",
+      "type": "float",
+      "label": "Hatch Spacing (px)",
+      "default": 6,
+      "min": 2,
+      "max": 60
+    },
+    {
+      "id": "hatchAngle",
+      "type": "angle",
+      "label": "Hatch Angle",
+      "default": 45,
+      "min": -360,
+      "max": 360
+    },
+    {
+      "id": "grain",
+      "type": "float",
+      "label": "Graphite Grain (%)",
+      "default": 45,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "paperTexture",
+      "type": "float",
+      "label": "Paper Texture (%)",
+      "default": 40,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "strokeOpacity",
+      "type": "float",
+      "label": "Stroke Opacity (%)",
+      "default": 100,
+      "min": 0,
+      "max": 200
+    },
+    {
+      "id": "strokeColorMode",
+      "type": "enum",
+      "label": "Stroke Colour",
+      "options": [
+        "Graphite",
+        "From Image",
+        "Custom Ink"
+      ],
+      "default": 0
+    },
+    {
+      "id": "graphite",
+      "type": "color",
+      "label": "Graphite Colour",
+      "default": "#2B2B30"
+    },
+    {
+      "id": "inkColor",
+      "type": "color",
+      "label": "Custom Ink",
+      "default": "#1B3A8C"
+    },
+    {
+      "id": "background",
+      "type": "enum",
+      "label": "Background",
+      "options": [
+        "Paper",
+        "Over Image",
+        "Paper With Colour Wash",
+        "Transparent"
+      ],
+      "default": 0
+    },
+    {
+      "id": "paperColor",
+      "type": "color",
+      "label": "Paper Colour",
+      "default": "#F4F1EA"
+    },
+    {
+      "id": "colorWash",
+      "type": "float",
+      "label": "Colour Wash (%)",
+      "default": 35,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "boilRate",
+      "type": "float",
+      "label": "Boil (redraws per second)",
+      "default": 0,
+      "min": 0,
+      "max": 30
+    },
+    {
+      "id": "keepAlpha",
+      "type": "bool",
+      "label": "Keep Layer Alpha",
+      "default": false
+    },
+    {
+      "id": "randomSeed",
+      "type": "float",
+      "label": "Random Seed",
+      "default": 1,
+      "min": 0,
+      "max": 10000
+    },
+    {
+      "id": "mixAmount",
+      "type": "float",
+      "label": "Mix (%)",
+      "default": 100,
+      "min": 0,
+      "max": 100
+    }
+  ],
+  "presets": [
+    {
+      "name": "Pencil Sketch",
+      "set": {},
+      "id": "pencil-sketch"
+    },
+    {
+      "name": "Clean Line Art",
+      "set": {
+        "sketchStrokes": 1,
+        "wobble": 0,
+        "pressureVariation": 0,
+        "grain": 0,
+        "paperTexture": 0,
+        "lineWidth": 1.4
+      },
+      "id": "clean-line-art"
+    },
+    {
+      "name": "Loose Sketch",
+      "set": {
+        "sketchStrokes": 4,
+        "sketchOffset": 3.5,
+        "sketchRotation": 1.5,
+        "wobble": 4
+      },
+      "id": "loose-sketch"
+    },
+    {
+      "name": "Shaded Drawing",
+      "set": {
+        "hatching": 70,
+        "hatchStart": 55
+      },
+      "id": "shaded-drawing"
+    },
+    {
+      "name": "Ink Pen",
+      "set": {
+        "strokeColorMode": 2,
+        "sketchStrokes": 1,
+        "grain": 5,
+        "lineWidth": 2.2,
+        "pressureVariation": 25
+      },
+      "id": "ink-pen"
+    },
+    {
+      "name": "Coloured Pencil",
+      "set": {
+        "strokeColorMode": 1,
+        "background": 2,
+        "colorWash": 30,
+        "hatching": 40
+      },
+      "id": "coloured-pencil"
+    },
+    {
+      "name": "Lines Over Footage",
+      "set": {
+        "background": 1,
+        "strokeColorMode": 0,
+        "sketchStrokes": 2,
+        "grain": 20,
+        "lineWidth": 2.2,
+        "strokeOpacity": 150
+      },
+      "id": "lines-over-footage"
+    },
+    {
+      "name": "White Chalk",
+      "set": {
+        "background": 0,
+        "paperColor": "#1C2321",
+        "graphite": "#EDEDE6",
+        "grain": 70,
+        "paperTexture": 70
+      },
+      "id": "white-chalk"
+    },
+    {
+      "name": "Fine Detail",
+      "set": {
+        "edgeSmoothing": 0.8,
+        "lowThreshold": 4,
+        "highThreshold": 9,
+        "lineWidth": 1.0
+      },
+      "id": "fine-detail"
+    },
+    {
+      "name": "Bold Outlines",
+      "set": {
+        "edgeSmoothing": 3,
+        "lowThreshold": 4,
+        "highThreshold": 10,
+        "lineWidth": 3.5,
+        "sketchStrokes": 2
+      },
+      "id": "bold-outlines"
+    },
+    {
+      "name": "Boiling Animation",
+      "set": {
+        "boilRate": 8,
+        "sketchStrokes": 3,
+        "wobble": 3
+      },
+      "id": "boiling-animation"
+    },
+    {
+      "name": "Transparent Strokes",
+      "set": {
+        "background": 3
+      },
+      "id": "transparent-strokes"
+    }
+  ],
+  "passes": [
+    {
+      "shader": "pass1.frag",
+      "target": "ctsa"
+    },
+    {
+      "shader": "pass2.frag",
+      "target": "ctsb",
+      "inputs": {
+        "ctsa": "ctsa"
+      }
+    },
+    {
+      "shader": "pass3.frag",
+      "target": "ctg",
+      "inputs": {
+        "ctsb": "ctsb"
+      }
+    },
+    {
+      "shader": "pass4.frag",
+      "target": "ctn",
+      "inputs": {
+        "ctg": "ctg"
+      }
+    },
+    {
+      "shader": "pass5.frag",
+      "target": "cth1",
+      "inputs": {
+        "ctn": "ctn"
+      }
+    },
+    {
+      "shader": "pass6.frag",
+      "target": "cth2",
+      "inputs": {
+        "cth1": "cth1"
+      }
+    },
+    {
+      "shader": "pass7.frag",
+      "target": "ctl",
+      "inputs": {
+        "cth2": "cth2"
+      }
+    },
+    {
+      "shader": "pass8.frag",
+      "inputs": {
+        "ctl": "ctl",
+        "ctg": "ctg"
+      }
+    }
+  ]
+}

@@ -1,0 +1,448 @@
+{
+  "aureaPlugin": 3.2,
+  "id": "community.safx.pixel-stretch",
+  "version": "1.0.0",
+  "author": "aurea-plugins (independent implementation)",
+  "name": {
+    "en": "Pixel Stretch",
+    "pt-BR": "Pixel Stretch"
+  },
+  "description": {
+    "en": "Stretches pixels by their brightness with sub-pixel precision: one or both directions, length range, threshold window, response curve, per-line randomness, overlap priority, decay and tint along the streak, blend modes, and a slit mode that stretches an anchor line across the frame. Independent counterpart of the Satori plugin \"Pixel Stretch\" for AUREA, written from scratch (own maths, presets and look; no Satori code, presets or assets). Not affiliated with or endorsed by Satori.",
+    "pt-BR": "Stretches pixels by their brightness with sub-pixel precision: one or both directions, length range, threshold window, response curve, per-line randomness, overlap priority, decay and tint along the streak, blend modes, and a slit mode that stretches an anchor line across the frame. Equivalente independente do plugin \"Pixel Stretch\" da Satori para o AUREA, escrito do zero (matematica, presets e visual proprios). Sem vinculo com a Satori."
+  },
+  "category": "Satori Distort",
+  "kind": "shader",
+  "params": [
+    {
+      "id": "stretchMode",
+      "type": "enum",
+      "label": "Mode",
+      "options": [
+        "Brightness Stretch",
+        "Slit Stretch From Line"
+      ],
+      "default": 0
+    },
+    {
+      "id": "stretchAngle",
+      "type": "angle",
+      "label": "Stretch Direction",
+      "default": 0,
+      "min": -360,
+      "max": 360
+    },
+    {
+      "id": "bothDirections",
+      "type": "bool",
+      "label": "Both Directions",
+      "default": false
+    },
+    {
+      "id": "amount",
+      "type": "float",
+      "label": "Amount (%)",
+      "default": 100,
+      "min": 0,
+      "max": 400
+    },
+    {
+      "id": "minLength",
+      "type": "float",
+      "label": "Length At Threshold (px)",
+      "default": 0,
+      "min": 0,
+      "max": 4000
+    },
+    {
+      "id": "maxLength",
+      "type": "float",
+      "label": "Length At Full (px)",
+      "default": 300,
+      "min": 0,
+      "max": 4000
+    },
+    {
+      "id": "lengthRandom",
+      "type": "float",
+      "label": "Length Randomness Per Line (%)",
+      "default": 0,
+      "min": 0,
+      "max": 200
+    },
+    {
+      "id": "lengthSource",
+      "type": "enum",
+      "label": "Length From",
+      "options": [
+        "Luminance",
+        "Inverse Luminance",
+        "Red",
+        "Green",
+        "Blue",
+        "Alpha",
+        "Saturation",
+        "Map Layer Luminance"
+      ],
+      "default": 0
+    },
+    {
+      "id": "mapLayer",
+      "type": "layerImage",
+      "label": "Map Layer"
+    },
+    {
+      "id": "invertSource",
+      "type": "bool",
+      "label": "Invert Length Source",
+      "default": false
+    },
+    {
+      "id": "thresholdLow",
+      "type": "float",
+      "label": "Threshold Low (%)",
+      "default": 30,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "thresholdHigh",
+      "type": "float",
+      "label": "Threshold High (%)",
+      "default": 100,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "responseShape",
+      "type": "float",
+      "label": "Response (- soft, + hard)",
+      "default": 0,
+      "min": -100,
+      "max": 100
+    },
+    {
+      "id": "useCurve",
+      "type": "bool",
+      "label": "Use Response Curve",
+      "default": false
+    },
+    {
+      "id": "response",
+      "type": "curve",
+      "label": "Response Curve",
+      "visible_if": {
+        "param": "useCurve",
+        "equals": true
+      }
+    },
+    {
+      "id": "anchorPoint",
+      "type": "point",
+      "label": "Slit Anchor",
+      "default": [
+        0.5,
+        0.5
+      ]
+    },
+    {
+      "id": "slitWidth",
+      "type": "float",
+      "label": "Slit Width (px)",
+      "default": 1,
+      "min": 1,
+      "max": 50
+    },
+    {
+      "id": "hideUnstretched",
+      "type": "bool",
+      "label": "Hide Pixels Not Reached (slit)",
+      "default": false
+    },
+    {
+      "id": "priority",
+      "type": "enum",
+      "label": "Overlap Priority",
+      "options": [
+        "Longest Streak On Top",
+        "Nearest Pixel On Top",
+        "Brightest On Top"
+      ],
+      "default": 2
+    },
+    {
+      "id": "decay",
+      "type": "float",
+      "label": "Decay Along Streak (%)",
+      "default": 0,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "decayShape",
+      "type": "float",
+      "label": "Decay Shape",
+      "default": 1,
+      "min": 0.05,
+      "max": 8
+    },
+    {
+      "id": "streakTint",
+      "type": "color",
+      "label": "Streak Tint",
+      "default": "#66CCFF"
+    },
+    {
+      "id": "streakTintAmount",
+      "type": "float",
+      "label": "Streak Tint Amount (%)",
+      "default": 0,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "blendMode",
+      "type": "enum",
+      "label": "Streak Blend",
+      "options": [
+        "Normal",
+        "Lighten",
+        "Screen",
+        "Add"
+      ],
+      "default": 0
+    },
+    {
+      "id": "opaqueStreaks",
+      "type": "float",
+      "label": "Opaque Streaks",
+      "default": 1,
+      "min": 0,
+      "max": 1
+    },
+    {
+      "id": "keepAlpha",
+      "type": "bool",
+      "label": "Keep Layer Alpha",
+      "default": false
+    },
+    {
+      "id": "randomSeed",
+      "type": "float",
+      "label": "Random Seed",
+      "default": 1,
+      "min": 0,
+      "max": 10000
+    },
+    {
+      "id": "mixAmount",
+      "type": "float",
+      "label": "Mix (%)",
+      "default": 100,
+      "min": 0,
+      "max": 100
+    }
+  ],
+  "presets": [
+    {
+      "name": "Horizontal Highlights",
+      "set": {},
+      "id": "horizontal-highlights"
+    },
+    {
+      "name": "Vertical Light Streaks",
+      "set": {
+        "stretchAngle": 90,
+        "bothDirections": true,
+        "thresholdLow": 60,
+        "decay": 80,
+        "blendMode": 2
+      },
+      "id": "vertical-light-streaks"
+    },
+    {
+      "name": "Long Smear",
+      "set": {
+        "maxLength": 900,
+        "thresholdLow": 0,
+        "priority": 0
+      },
+      "id": "long-smear"
+    },
+    {
+      "name": "Dark Stretch",
+      "set": {
+        "lengthSource": 1,
+        "thresholdLow": 40,
+        "maxLength": 400
+      },
+      "id": "dark-stretch"
+    },
+    {
+      "name": "Glowing Streaks",
+      "set": {
+        "thresholdLow": 65,
+        "decay": 100,
+        "decayShape": 2,
+        "blendMode": 3,
+        "bothDirections": true,
+        "maxLength": 500
+      },
+      "id": "glowing-streaks"
+    },
+    {
+      "name": "Slit Scan Right",
+      "set": {
+        "stretchMode": 1,
+        "anchorPoint": [
+          0.4,
+          0.5
+        ],
+        "maxLength": 2000,
+        "minLength": 2000,
+        "thresholdLow": 0
+      },
+      "id": "slit-scan-right"
+    },
+    {
+      "name": "Slit By Brightness",
+      "set": {
+        "stretchMode": 1,
+        "stretchAngle": 90,
+        "anchorPoint": [
+          0.5,
+          0.45
+        ],
+        "minLength": 50,
+        "maxLength": 900,
+        "thresholdLow": 0
+      },
+      "id": "slit-by-brightness"
+    },
+    {
+      "name": "Diagonal Rain",
+      "set": {
+        "stretchAngle": 70,
+        "thresholdLow": 50,
+        "lengthRandom": 120,
+        "decay": 70,
+        "blendMode": 1
+      },
+      "id": "diagonal-rain"
+    },
+    {
+      "name": "Tinted Trails",
+      "set": {
+        "streakTintAmount": 70,
+        "decay": 40,
+        "maxLength": 450
+      },
+      "id": "tinted-trails"
+    },
+    {
+      "name": "Subtle Drag",
+      "set": {
+        "maxLength": 60,
+        "thresholdLow": 0,
+        "priority": 0
+      },
+      "id": "subtle-drag"
+    }
+  ],
+  "passes": [
+    {
+      "shader": "pass1.frag",
+      "target": "ps0"
+    },
+    {
+      "shader": "pass2.frag",
+      "target": "ps1",
+      "inputs": {
+        "ps0": "ps0"
+      }
+    },
+    {
+      "shader": "pass3.frag",
+      "target": "ps2",
+      "inputs": {
+        "ps1": "ps1"
+      }
+    },
+    {
+      "shader": "pass4.frag",
+      "target": "ps3",
+      "inputs": {
+        "ps2": "ps2"
+      }
+    },
+    {
+      "shader": "pass5.frag",
+      "target": "ps4",
+      "inputs": {
+        "ps3": "ps3"
+      }
+    },
+    {
+      "shader": "pass6.frag",
+      "target": "ps5",
+      "inputs": {
+        "ps4": "ps4"
+      }
+    },
+    {
+      "shader": "pass7.frag",
+      "target": "ps6",
+      "inputs": {
+        "ps5": "ps5"
+      }
+    },
+    {
+      "shader": "pass8.frag",
+      "target": "ps7",
+      "inputs": {
+        "ps6": "ps6"
+      }
+    },
+    {
+      "shader": "pass9.frag",
+      "target": "ps8",
+      "inputs": {
+        "ps7": "ps7"
+      }
+    },
+    {
+      "shader": "pass10.frag",
+      "target": "ps9",
+      "inputs": {
+        "ps8": "ps8"
+      }
+    },
+    {
+      "shader": "pass11.frag",
+      "target": "ps10",
+      "inputs": {
+        "ps9": "ps9"
+      }
+    },
+    {
+      "shader": "pass12.frag",
+      "target": "ps11",
+      "inputs": {
+        "ps10": "ps10"
+      }
+    },
+    {
+      "shader": "pass13.frag",
+      "target": "ps12",
+      "inputs": {
+        "ps11": "ps11"
+      }
+    },
+    {
+      "shader": "pass14.frag",
+      "inputs": {
+        "ps12": "ps12"
+      }
+    }
+  ]
+}

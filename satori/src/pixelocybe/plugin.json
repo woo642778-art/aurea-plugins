@@ -1,0 +1,401 @@
+{
+  "aureaPlugin": 3.2,
+  "id": "community.safx.pixelocybe",
+  "version": "1.0.0",
+  "author": "aurea-plugins (independent implementation)",
+  "name": {
+    "en": "Pixelocybe",
+    "pt-BR": "Pixelocybe"
+  },
+  "description": {
+    "en": "Mosaic and displacement hybrid: luminance (of the layer or a second layer) mapped through a curve sets the block size, refined like a quadtree from the largest block; blocks are filled with their mean colour, a displaced and zoomed piece of the image or mirrored tiles, with evolution, brick offset, psychedelic hue rotation, gaps and rounded corners. Independent counterpart of the Satori plugin \"Pixelocybe\" for AUREA, written from scratch (own maths, presets and look; no Satori code, presets or assets). Not affiliated with or endorsed by Satori.",
+    "pt-BR": "Mosaic and displacement hybrid: luminance (of the layer or a second layer) mapped through a curve sets the block size, refined like a quadtree from the largest block; blocks are filled with their mean colour, a displaced and zoomed piece of the image or mirrored tiles, with evolution, brick offset, psychedelic hue rotation, gaps and rounded corners. Equivalente independente do plugin \"Pixelocybe\" da Satori para o AUREA, escrito do zero (matematica, presets e visual proprios). Sem vinculo com a Satori."
+  },
+  "category": "Satori Stylize",
+  "kind": "shader",
+  "params": [
+    {
+      "id": "maxBlock",
+      "type": "float",
+      "label": "Largest Block (px)",
+      "default": 128,
+      "min": 2,
+      "max": 2000
+    },
+    {
+      "id": "minBlock",
+      "type": "float",
+      "label": "Smallest Block (px)",
+      "default": 8,
+      "min": 1,
+      "max": 1000
+    },
+    {
+      "id": "intensitySource",
+      "type": "enum",
+      "label": "Intensity From",
+      "options": [
+        "This Layer",
+        "Intensity Layer"
+      ],
+      "default": 0
+    },
+    {
+      "id": "intensityLayer",
+      "type": "layerImage",
+      "label": "Intensity Layer"
+    },
+    {
+      "id": "intensityChannel",
+      "type": "enum",
+      "label": "Intensity Channel",
+      "options": [
+        "Luminance",
+        "Alpha",
+        "Saturation"
+      ],
+      "default": 0
+    },
+    {
+      "id": "invertIntensity",
+      "type": "bool",
+      "label": "Invert Intensity",
+      "default": false
+    },
+    {
+      "id": "smoothing",
+      "type": "float",
+      "label": "Intensity Smoothing (px)",
+      "default": 6,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "inputBlack",
+      "type": "float",
+      "label": "Input Black (%)",
+      "default": 0,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "inputWhite",
+      "type": "float",
+      "label": "Input White (%)",
+      "default": 100,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "curveType",
+      "type": "enum",
+      "label": "Mosaic Curve",
+      "options": [
+        "Linear",
+        "Smooth",
+        "Exponential",
+        "Logarithmic",
+        "Steps",
+        "Sine Waves",
+        "Triangle Waves",
+        "Custom Curve"
+      ],
+      "default": 0
+    },
+    {
+      "id": "curvePower",
+      "type": "float",
+      "label": "Curve Power",
+      "default": 4,
+      "min": 0.1,
+      "max": 20
+    },
+    {
+      "id": "curveSteps",
+      "type": "float",
+      "label": "Curve Steps",
+      "default": 4,
+      "min": 1,
+      "max": 32
+    },
+    {
+      "id": "curveFrequency",
+      "type": "float",
+      "label": "Wave Frequency",
+      "default": 2,
+      "min": 0.1,
+      "max": 50
+    },
+    {
+      "id": "customCurve",
+      "type": "curve",
+      "label": "Custom Curve",
+      "visible_if": {
+        "param": "curveType",
+        "equals": 7
+      }
+    },
+    {
+      "id": "evolution",
+      "type": "float",
+      "label": "Evolution (%)",
+      "default": 0,
+      "min": -1000,
+      "max": 1000
+    },
+    {
+      "id": "evolutionSpeed",
+      "type": "float",
+      "label": "Evolution Speed (%/s)",
+      "default": 0,
+      "min": -500,
+      "max": 500
+    },
+    {
+      "id": "fillMode",
+      "type": "enum",
+      "label": "Block Fill",
+      "options": [
+        "Mean Colour",
+        "Displaced Image",
+        "Mirrored Tiles"
+      ],
+      "default": 0
+    },
+    {
+      "id": "displacement",
+      "type": "float",
+      "label": "Displacement (px)",
+      "default": 0,
+      "min": -2000,
+      "max": 2000
+    },
+    {
+      "id": "displaceAngle",
+      "type": "angle",
+      "label": "Displacement Direction",
+      "default": 0,
+      "min": -360,
+      "max": 360
+    },
+    {
+      "id": "displaceCenter",
+      "type": "float",
+      "label": "Displacement Centre (%)",
+      "default": 50,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "zoom",
+      "type": "float",
+      "label": "Block Zoom (%)",
+      "default": 100,
+      "min": 5,
+      "max": 1000
+    },
+    {
+      "id": "zoomByIntensity",
+      "type": "float",
+      "label": "Zoom By Intensity (%)",
+      "default": 0,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "brickOffset",
+      "type": "float",
+      "label": "Brick Offset (%)",
+      "default": 0,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "hueShift",
+      "type": "float",
+      "label": "Hue Shift By Intensity (deg)",
+      "default": 0,
+      "min": -1440,
+      "max": 1440
+    },
+    {
+      "id": "hueSpeed",
+      "type": "float",
+      "label": "Hue Cycle Speed (deg/s)",
+      "default": 0,
+      "min": -1440,
+      "max": 1440
+    },
+    {
+      "id": "gap",
+      "type": "float",
+      "label": "Gap (px)",
+      "default": 0,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "cornerRadius",
+      "type": "float",
+      "label": "Corner Roundness (%)",
+      "default": 0,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "gapFill",
+      "type": "bool",
+      "label": "Fill Gaps With Colour",
+      "default": false
+    },
+    {
+      "id": "gapColor",
+      "type": "color",
+      "label": "Gap Colour",
+      "default": "#000000"
+    },
+    {
+      "id": "showBlocks",
+      "type": "bool",
+      "label": "Show Block Map",
+      "default": false
+    },
+    {
+      "id": "mixAmount",
+      "type": "float",
+      "label": "Mix (%)",
+      "default": 100,
+      "min": 0,
+      "max": 100
+    }
+  ],
+  "presets": [
+    {
+      "name": "Adaptive Mosaic",
+      "set": {},
+      "id": "adaptive-mosaic"
+    },
+    {
+      "name": "Bright Detail",
+      "set": {
+        "invertIntensity": true
+      },
+      "id": "bright-detail"
+    },
+    {
+      "name": "Stepped Blocks",
+      "set": {
+        "curveType": 4,
+        "curveSteps": 4,
+        "maxBlock": 160
+      },
+      "id": "stepped-blocks"
+    },
+    {
+      "name": "Displaced Tiles",
+      "set": {
+        "fillMode": 1,
+        "displacement": 160,
+        "minBlock": 16
+      },
+      "id": "displaced-tiles"
+    },
+    {
+      "name": "Zoomed Cells",
+      "set": {
+        "fillMode": 1,
+        "zoom": 300,
+        "zoomByIntensity": 100,
+        "minBlock": 24,
+        "maxBlock": 192
+      },
+      "id": "zoomed-cells"
+    },
+    {
+      "name": "Mirror Kaleido",
+      "set": {
+        "fillMode": 2,
+        "minBlock": 32,
+        "maxBlock": 256
+      },
+      "id": "mirror-kaleido"
+    },
+    {
+      "name": "Psychedelic",
+      "set": {
+        "fillMode": 1,
+        "curveType": 5,
+        "curveFrequency": 3,
+        "hueShift": 540,
+        "hueSpeed": 90,
+        "displacement": 80
+      },
+      "id": "psychedelic"
+    },
+    {
+      "name": "Wave Blocks",
+      "set": {
+        "curveType": 6,
+        "curveFrequency": 2,
+        "evolutionSpeed": 25
+      },
+      "id": "wave-blocks"
+    },
+    {
+      "name": "Rounded Tiles",
+      "set": {
+        "gap": 4,
+        "cornerRadius": 60,
+        "gapFill": true,
+        "minBlock": 12
+      },
+      "id": "rounded-tiles"
+    },
+    {
+      "name": "Brick Mosaic",
+      "set": {
+        "brickOffset": 50,
+        "curveType": 1
+      },
+      "id": "brick-mosaic"
+    },
+    {
+      "name": "Fine To Coarse",
+      "set": {
+        "curveType": 2,
+        "curvePower": 6,
+        "minBlock": 4,
+        "maxBlock": 256
+      },
+      "id": "fine-to-coarse"
+    },
+    {
+      "name": "Block Map View",
+      "set": {
+        "showBlocks": true
+      },
+      "id": "block-map-view"
+    }
+  ],
+  "passes": [
+    {
+      "shader": "pass1.frag",
+      "target": "pcba",
+      "scale": 0.5
+    },
+    {
+      "shader": "pass2.frag",
+      "target": "pcbb",
+      "scale": 0.5,
+      "inputs": {
+        "pcba": "pcba"
+      }
+    },
+    {
+      "shader": "pass3.frag",
+      "inputs": {
+        "pcbb": "pcbb"
+      }
+    }
+  ]
+}

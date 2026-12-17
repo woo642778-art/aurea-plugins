@@ -1,0 +1,378 @@
+{
+  "aureaPlugin": 3.2,
+  "id": "community.safx.block-swap",
+  "version": "1.0.0",
+  "author": "aurea-plugins (independent implementation)",
+  "name": {
+    "en": "Block Swap",
+    "pt-BR": "Block Swap"
+  },
+  "description": {
+    "en": "Shuffles blocks of the image: true pair swaps, random sources, shifted rows or columns, optional split blocks, spread and amount, draws per second with hold and burst probability, a block filter by luminance, saturation, alpha or a map layer, pixels from this frame, the previous output or another layer, slide progress for transitions, and per-block flips, channel shift, jitter, inversion and borders. Independent counterpart of the Satori plugin \"Block Swap\" for AUREA, written from scratch (own maths, presets and look; no Satori code, presets or assets). Not affiliated with or endorsed by Satori.",
+    "pt-BR": "Shuffles blocks of the image: true pair swaps, random sources, shifted rows or columns, optional split blocks, spread and amount, draws per second with hold and burst probability, a block filter by luminance, saturation, alpha or a map layer, pixels from this frame, the previous output or another layer, slide progress for transitions, and per-block flips, channel shift, jitter, inversion and borders. Equivalente independente do plugin \"Block Swap\" da Satori para o AUREA, escrito do zero (matematica, presets e visual proprios). Sem vinculo com a Satori."
+  },
+  "category": "Satori Stylize",
+  "kind": "shader",
+  "params": [
+    {
+      "id": "blockWidth",
+      "type": "float",
+      "label": "Block Width (px)",
+      "default": 80,
+      "min": 2,
+      "max": 2000
+    },
+    {
+      "id": "blockHeight",
+      "type": "float",
+      "label": "Block Height (px)",
+      "default": 80,
+      "min": 2,
+      "max": 2000
+    },
+    {
+      "id": "subdivide",
+      "type": "float",
+      "label": "Split Blocks In Four (%)",
+      "default": 0,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "swapMode",
+      "type": "enum",
+      "label": "Swap Mode",
+      "options": [
+        "Swap Pairs",
+        "Random Source",
+        "Shift Rows",
+        "Shift Columns"
+      ],
+      "default": 0
+    },
+    {
+      "id": "swapAxis",
+      "type": "enum",
+      "label": "Swap Along",
+      "options": [
+        "Both Axes",
+        "Horizontal Only",
+        "Vertical Only"
+      ],
+      "default": 0
+    },
+    {
+      "id": "spread",
+      "type": "float",
+      "label": "Spread (blocks)",
+      "default": 4,
+      "min": 1,
+      "max": 128
+    },
+    {
+      "id": "amount",
+      "type": "float",
+      "label": "Amount (%)",
+      "default": 40,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "changesPerSecond",
+      "type": "float",
+      "label": "Changes Per Second (0 = still)",
+      "default": 8,
+      "min": 0,
+      "max": 60
+    },
+    {
+      "id": "hold",
+      "type": "float",
+      "label": "Hold (draws)",
+      "default": 1,
+      "min": 1,
+      "max": 60
+    },
+    {
+      "id": "activeProbability",
+      "type": "float",
+      "label": "Glitch Probability Per Draw (%)",
+      "default": 100,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "filterSource",
+      "type": "enum",
+      "label": "Filter By",
+      "options": [
+        "Luminance",
+        "Saturation",
+        "Alpha",
+        "Map Layer Luminance"
+      ],
+      "default": 0
+    },
+    {
+      "id": "mapLayer",
+      "type": "layerImage",
+      "label": "Map Layer"
+    },
+    {
+      "id": "filterLow",
+      "type": "float",
+      "label": "Filter Low (%)",
+      "default": 0,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "filterHigh",
+      "type": "float",
+      "label": "Filter High (%)",
+      "default": 100,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "invertFilter",
+      "type": "bool",
+      "label": "Invert Filter",
+      "default": false
+    },
+    {
+      "id": "swapSource",
+      "type": "enum",
+      "label": "Swapped Pixels From",
+      "options": [
+        "This Frame",
+        "Previous Output (freeze)",
+        "Other Layer"
+      ],
+      "default": 0
+    },
+    {
+      "id": "otherLayer",
+      "type": "layerImage",
+      "label": "Other Layer (time-shifted copy or next shot)"
+    },
+    {
+      "id": "progress",
+      "type": "float",
+      "label": "Swap Progress (%)",
+      "default": 100,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "flipProbability",
+      "type": "float",
+      "label": "Flip Blocks (%)",
+      "default": 0,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "channelShift",
+      "type": "float",
+      "label": "Channel Shift (px)",
+      "default": 0,
+      "min": 0,
+      "max": 200
+    },
+    {
+      "id": "brightnessJitter",
+      "type": "float",
+      "label": "Brightness Jitter (%)",
+      "default": 0,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "invertProbability",
+      "type": "float",
+      "label": "Invert Blocks (%)",
+      "default": 0,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "borderWidth",
+      "type": "float",
+      "label": "Border Width (px)",
+      "default": 0,
+      "min": 0,
+      "max": 40
+    },
+    {
+      "id": "borderColor",
+      "type": "color",
+      "label": "Border Colour",
+      "default": "#000000"
+    },
+    {
+      "id": "borderOpacity",
+      "type": "float",
+      "label": "Border Opacity (%)",
+      "default": 100,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "blockOpacity",
+      "type": "float",
+      "label": "Block Opacity (%)",
+      "default": 100,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "wrapEdges",
+      "type": "bool",
+      "label": "Wrap At Edges",
+      "default": true
+    },
+    {
+      "id": "showGrid",
+      "type": "bool",
+      "label": "Show Grid On Still Blocks",
+      "default": false
+    },
+    {
+      "id": "randomSeed",
+      "type": "float",
+      "label": "Random Seed",
+      "default": 1,
+      "min": 0,
+      "max": 10000
+    },
+    {
+      "id": "mixAmount",
+      "type": "float",
+      "label": "Mix (%)",
+      "default": 100,
+      "min": 0,
+      "max": 100
+    }
+  ],
+  "uses": [
+    "history"
+  ],
+  "presets": [
+    {
+      "name": "Block Shuffle",
+      "set": {},
+      "id": "block-shuffle"
+    },
+    {
+      "name": "Tiny Noise Blocks",
+      "set": {
+        "blockWidth": 12,
+        "blockHeight": 12,
+        "amount": 25,
+        "spread": 8,
+        "changesPerSecond": 24
+      },
+      "id": "tiny-noise-blocks"
+    },
+    {
+      "name": "Wide Strips",
+      "set": {
+        "blockWidth": 400,
+        "blockHeight": 24,
+        "swapMode": 2,
+        "spread": 3,
+        "amount": 50
+      },
+      "id": "wide-strips"
+    },
+    {
+      "name": "Vertical Bars",
+      "set": {
+        "blockWidth": 30,
+        "blockHeight": 2000,
+        "swapMode": 0,
+        "swapAxis": 1,
+        "spread": 6,
+        "amount": 60
+      },
+      "id": "vertical-bars"
+    },
+    {
+      "name": "Mixed Size Glitch",
+      "set": {
+        "subdivide": 50,
+        "blockWidth": 120,
+        "blockHeight": 90,
+        "channelShift": 12,
+        "amount": 35
+      },
+      "id": "mixed-size-glitch"
+    },
+    {
+      "name": "Highlights Only",
+      "set": {
+        "filterLow": 60,
+        "amount": 70,
+        "blockWidth": 40,
+        "blockHeight": 40
+      },
+      "id": "highlights-only"
+    },
+    {
+      "name": "Frozen Blocks",
+      "set": {
+        "swapSource": 1,
+        "changesPerSecond": 4,
+        "amount": 30
+      },
+      "id": "frozen-blocks"
+    },
+    {
+      "name": "Block Transition",
+      "set": {
+        "swapSource": 2,
+        "swapMode": 1,
+        "spread": 1,
+        "changesPerSecond": 0,
+        "amount": 50
+      },
+      "id": "block-transition"
+    },
+    {
+      "name": "Sliding Puzzle",
+      "set": {
+        "progress": 50,
+        "changesPerSecond": 0,
+        "amount": 60,
+        "borderWidth": 3
+      },
+      "id": "sliding-puzzle"
+    },
+    {
+      "name": "Corrupted Tiles",
+      "set": {
+        "flipProbability": 40,
+        "invertProbability": 10,
+        "brightnessJitter": 40,
+        "blockWidth": 48,
+        "blockHeight": 48
+      },
+      "id": "corrupted-tiles"
+    },
+    {
+      "name": "Bursts",
+      "set": {
+        "activeProbability": 50,
+        "changesPerSecond": 12,
+        "amount": 60
+      },
+      "id": "bursts"
+    }
+  ],
+  "passes": [
+    {
+      "shader": "main.frag"
+    }
+  ]
+}
