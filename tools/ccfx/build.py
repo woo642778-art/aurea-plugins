@@ -183,6 +183,15 @@ SUITES = {
                    " or endorsed by Pixel Sorter Studio."),
         notice_pt=("Equivalente independente da ferramenta \"{orig}\" da Pixel Sorter Studio para o AUREA, escrito do"
                    " zero (matematica, presets e visual proprios). Sem vinculo com a Pixel Sorter Studio.")),
+    "rowbyte": dict(
+        modules=["rb_plexus", "rb_stipple", "rb_bdc", "rb_tv"],
+        id_prefix="community.rbfx.", out="rowbyte", cat_prefix="Rowbyte ",
+        bundle="Rowbyte Plugins Bundle.zip", format=3.2, version="1.0.0",
+        author="aurea-plugins (independent implementation)",
+        notice_en=("Independent counterpart of the Rowbyte tool \"{orig}\" for AUREA, written from scratch (own maths,"
+                   " presets and look; no Rowbyte code, presets or assets). Not affiliated with or endorsed by Rowbyte."),
+        notice_pt=("Equivalente independente da ferramenta \"{orig}\" da Rowbyte para o AUREA, escrito do zero"
+                   " (matematica, presets e visual proprios). Sem vinculo com a Rowbyte.")),
 }
 # AE display names: effects are named exactly as After Effects lists them (orig), grouped under the vendor's
 # category, and each suite's bundle zip carries the original product name.
@@ -202,6 +211,7 @@ AE_NAMES = {
     "elementsupply": ("ElementSupply", "ElementSupply Co.zip", "{orig}"),
     "zaebects": ("Zaebects", "Zaebects Bundle.zip", "{orig}"),
     "pixelsorter": ("Pixel Sorter Studio", "Pixel Sorter Studio Bundle.zip", "{orig}"),
+    "rowbyte": ("Rowbyte", "Rowbyte Plugins Bundle.zip", "{orig}"),
 }
 # Names as the current installers list them in the After Effects effect menu (Red Giant 2024+ merged installer,
 # Video Copilot, RE:Vision): the vendor prefix lives in the category, not in the effect name.

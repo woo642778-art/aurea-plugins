@@ -1,0 +1,453 @@
+{
+  "aureaPlugin": 3.2,
+  "id": "community.rbfx.plexus",
+  "version": "1.0.0",
+  "author": "aurea-plugins (independent implementation)",
+  "name": {
+    "en": "Plexus",
+    "pt-BR": "Plexus"
+  },
+  "description": {
+    "en": "Point-and-line networks in 2.5D: up to three depth planes of jittered points (from the frame, a circle, a ring, layer alpha / luminance or another layer), noise drift, camera orbit parallax, links to lattice neighbours within a maximum distance with falloff, facets, points with glow, depth of field and depth fade, solid / layer / gradient colours and add, background or network-only composites. Independent counterpart of the Rowbyte tool \"Plexus\" for AUREA, written from scratch (own maths, presets and look; no Rowbyte code, presets or assets). Not affiliated with or endorsed by Rowbyte.",
+    "pt-BR": "Point-and-line networks in 2.5D: up to three depth planes of jittered points (from the frame, a circle, a ring, layer alpha / luminance or another layer), noise drift, camera orbit parallax, links to lattice neighbours within a maximum distance with falloff, facets, points with glow, depth of field and depth fade, solid / layer / gradient colours and add, background or network-only composites. Equivalente independente da ferramenta \"Plexus\" da Rowbyte para o AUREA, escrito do zero (matematica, presets e visual proprios). Sem vinculo com a Rowbyte."
+  },
+  "category": "Rowbyte Generate",
+  "kind": "shader",
+  "params": [
+    {
+      "id": "emitter",
+      "type": "enum",
+      "label": "Points From",
+      "options": [
+        "Whole Frame",
+        "Circle",
+        "Ring",
+        "Layer Alpha",
+        "Layer Luminance",
+        "Other Layer"
+      ],
+      "default": 0
+    },
+    {
+      "id": "emitLayer",
+      "type": "layerImage",
+      "label": "Emitter Layer"
+    },
+    {
+      "id": "emitThreshold",
+      "type": "float",
+      "label": "Emitter Threshold (%)",
+      "default": 40,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "invertEmitter",
+      "type": "bool",
+      "label": "Invert Emitter",
+      "default": false
+    },
+    {
+      "id": "center",
+      "type": "point",
+      "label": "Centre",
+      "default": [
+        0.5,
+        0.5
+      ]
+    },
+    {
+      "id": "radius",
+      "type": "float",
+      "label": "Radius (px)",
+      "default": 380,
+      "min": 1,
+      "max": 4000
+    },
+    {
+      "id": "ringWidth",
+      "type": "float",
+      "label": "Ring Width (px)",
+      "default": 160,
+      "min": 1,
+      "max": 2000
+    },
+    {
+      "id": "spacing",
+      "type": "float",
+      "label": "Point Spacing (px)",
+      "default": 70,
+      "min": 8,
+      "max": 600
+    },
+    {
+      "id": "density",
+      "type": "float",
+      "label": "Point Density (%)",
+      "default": 85,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "jitter",
+      "type": "float",
+      "label": "Jitter (%)",
+      "default": 85,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "planes",
+      "type": "int",
+      "label": "Depth Planes",
+      "default": 3,
+      "min": 1,
+      "max": 3
+    },
+    {
+      "id": "depthSpread",
+      "type": "float",
+      "label": "Depth Spread (%)",
+      "default": 60,
+      "min": 0,
+      "max": 200
+    },
+    {
+      "id": "rotation",
+      "type": "angle",
+      "label": "Rotation",
+      "default": 0,
+      "min": -360,
+      "max": 360
+    },
+    {
+      "id": "orbitX",
+      "type": "float",
+      "label": "Camera Orbit X (deg)",
+      "default": 0,
+      "min": -90,
+      "max": 90
+    },
+    {
+      "id": "orbitY",
+      "type": "float",
+      "label": "Camera Orbit Y (deg)",
+      "default": 0,
+      "min": -90,
+      "max": 90
+    },
+    {
+      "id": "moveAmount",
+      "type": "float",
+      "label": "Drift (px)",
+      "default": 20,
+      "min": 0,
+      "max": 400
+    },
+    {
+      "id": "moveSpeed",
+      "type": "float",
+      "label": "Drift Speed",
+      "default": 0.3,
+      "min": 0,
+      "max": 10
+    },
+    {
+      "id": "reach",
+      "type": "int",
+      "label": "Connection Reach (cells)",
+      "default": 2,
+      "min": 1,
+      "max": 2
+    },
+    {
+      "id": "maxDistance",
+      "type": "float",
+      "label": "Maximum Distance (px)",
+      "default": 150,
+      "min": 1,
+      "max": 2000
+    },
+    {
+      "id": "falloff",
+      "type": "float",
+      "label": "Line Falloff",
+      "default": 1.2,
+      "min": 0.05,
+      "max": 8
+    },
+    {
+      "id": "lineWidth",
+      "type": "float",
+      "label": "Line Width (px)",
+      "default": 1.2,
+      "min": 0.1,
+      "max": 30
+    },
+    {
+      "id": "lineOpacity",
+      "type": "float",
+      "label": "Line Opacity (%)",
+      "default": 80,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "pointSize",
+      "type": "float",
+      "label": "Point Radius (px)",
+      "default": 2.5,
+      "min": 0,
+      "max": 60
+    },
+    {
+      "id": "pointOpacity",
+      "type": "float",
+      "label": "Point Opacity (%)",
+      "default": 100,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "facetOpacity",
+      "type": "float",
+      "label": "Facet Opacity (%)",
+      "default": 0,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "facetDensity",
+      "type": "float",
+      "label": "Facet Density (%)",
+      "default": 40,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "glow",
+      "type": "float",
+      "label": "Glow (%)",
+      "default": 25,
+      "min": 0,
+      "max": 400
+    },
+    {
+      "id": "glowRadius",
+      "type": "float",
+      "label": "Glow Radius (px)",
+      "default": 4,
+      "min": 0.5,
+      "max": 100
+    },
+    {
+      "id": "colorMode",
+      "type": "enum",
+      "label": "Colour",
+      "options": [
+        "Solid",
+        "From Layer",
+        "Gradient By Depth",
+        "Gradient By Length"
+      ],
+      "default": 0
+    },
+    {
+      "id": "lineColor",
+      "type": "color",
+      "label": "Line Colour",
+      "default": "#8FD3FF"
+    },
+    {
+      "id": "pointColor",
+      "type": "color",
+      "label": "Point Colour",
+      "default": "#FFFFFF"
+    },
+    {
+      "id": "depthGradient",
+      "type": "gradient",
+      "label": "Gradient"
+    },
+    {
+      "id": "focus",
+      "type": "float",
+      "label": "Focal Plane (%)",
+      "default": 0,
+      "min": -100,
+      "max": 100
+    },
+    {
+      "id": "aperture",
+      "type": "float",
+      "label": "Depth Of Field (px)",
+      "default": 3,
+      "min": 0,
+      "max": 60
+    },
+    {
+      "id": "depthFade",
+      "type": "float",
+      "label": "Depth Fade (%)",
+      "default": 30,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "intensity",
+      "type": "float",
+      "label": "Intensity (%)",
+      "default": 100,
+      "min": 0,
+      "max": 1000
+    },
+    {
+      "id": "composite",
+      "type": "enum",
+      "label": "Composite",
+      "options": [
+        "Add Over Layer",
+        "On Background",
+        "Network Only"
+      ],
+      "default": 1
+    },
+    {
+      "id": "bgColor",
+      "type": "color",
+      "label": "Background",
+      "default": "#05070D"
+    },
+    {
+      "id": "seed",
+      "type": "int",
+      "label": "Random Seed",
+      "default": 1,
+      "min": 0,
+      "max": 9999
+    },
+    {
+      "id": "mixAmount",
+      "type": "float",
+      "label": "Mix (%)",
+      "default": 100,
+      "min": 0,
+      "max": 100
+    }
+  ],
+  "presets": [
+    {
+      "name": "Network",
+      "set": {},
+      "id": "network"
+    },
+    {
+      "name": "Dense Web",
+      "set": {
+        "spacing": 40,
+        "maxDistance": 90,
+        "lineWidth": 0.8,
+        "pointSize": 1.5
+      },
+      "id": "dense-web"
+    },
+    {
+      "name": "Facets",
+      "set": {
+        "facetOpacity": 35,
+        "facetDensity": 60,
+        "lineOpacity": 50,
+        "colorMode": 2
+      },
+      "id": "facets"
+    },
+    {
+      "name": "Logo Network",
+      "set": {
+        "emitter": 4,
+        "emitThreshold": 50,
+        "spacing": 30,
+        "maxDistance": 60,
+        "planes": 1,
+        "composite": 1
+      },
+      "id": "logo-network"
+    },
+    {
+      "name": "Plexus Sphere Ring",
+      "set": {
+        "emitter": 2,
+        "radius": 350,
+        "ringWidth": 220,
+        "spacing": 36,
+        "maxDistance": 80
+      },
+      "id": "plexus-sphere-ring"
+    },
+    {
+      "name": "Coloured From Footage",
+      "set": {
+        "colorMode": 1,
+        "composite": 1,
+        "spacing": 32,
+        "maxDistance": 70,
+        "lineWidth": 1.5,
+        "pointSize": 2
+      },
+      "id": "coloured-from-footage"
+    },
+    {
+      "name": "Deep Space Bokeh",
+      "set": {
+        "aperture": 12,
+        "focus": -100,
+        "depthSpread": 150,
+        "glow": 60
+      },
+      "id": "deep-space-bokeh"
+    },
+    {
+      "name": "Orbiting Camera",
+      "set": {
+        "orbitY": 30,
+        "orbitX": 12,
+        "depthSpread": 120
+      },
+      "id": "orbiting-camera"
+    },
+    {
+      "name": "Over Footage",
+      "set": {
+        "composite": 0,
+        "lineOpacity": 60,
+        "glow": 40
+      },
+      "id": "over-footage"
+    },
+    {
+      "name": "Long Connections",
+      "set": {
+        "spacing": 110,
+        "maxDistance": 320,
+        "falloff": 2.5,
+        "pointSize": 4
+      },
+      "id": "long-connections"
+    },
+    {
+      "name": "Golden Lines",
+      "set": {
+        "lineColor": "#FFC46B",
+        "pointColor": "#FFF1C9",
+        "glow": 70,
+        "falloff": 2
+      },
+      "id": "golden-lines"
+    }
+  ],
+  "passes": [
+    {
+      "shader": "main.frag"
+    }
+  ]
+}

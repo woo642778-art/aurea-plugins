@@ -1,0 +1,243 @@
+{
+  "aureaPlugin": 3.2,
+  "id": "community.rbfx.camera-mapper",
+  "version": "1.0.0",
+  "author": "aurea-plugins (independent implementation)",
+  "name": {
+    "en": "Camera Mapper",
+    "pt-BR": "Camera Mapper"
+  },
+  "description": {
+    "en": "2.5D camera projection: the layer is mapped onto its depth relief and seen from a moved camera (truck, pedestal, dolly, orbit) around a reference distance that stays still; the source of every pixel is found by a ray search through the smoothed parallax map (nearest surface wins), with edge stretching. Independent counterpart of the Rowbyte tool \"Camera Mapper\" for AUREA, written from scratch (own maths, presets and look; no Rowbyte code, presets or assets). Not affiliated with or endorsed by Rowbyte.",
+    "pt-BR": "2.5D camera projection: the layer is mapped onto its depth relief and seen from a moved camera (truck, pedestal, dolly, orbit) around a reference distance that stays still; the source of every pixel is found by a ray search through the smoothed parallax map (nearest surface wins), with edge stretching. Equivalente independente da ferramenta \"Camera Mapper\" da Rowbyte para o AUREA, escrito do zero (matematica, presets e visual proprios). Sem vinculo com a Rowbyte."
+  },
+  "category": "Rowbyte Buena Depth Cue",
+  "kind": "shader",
+  "params": [
+    {
+      "id": "depthSource",
+      "type": "enum",
+      "label": "Depth From",
+      "options": [
+        "Layer Distance",
+        "Depth Map Layer",
+        "Layer Luminance",
+        "Ground Plane (vertical)",
+        "Radial"
+      ],
+      "default": 1
+    },
+    {
+      "id": "layerDistance",
+      "type": "float",
+      "label": "Layer Distance",
+      "default": 1000,
+      "min": 0,
+      "max": 100000
+    },
+    {
+      "id": "depthLayer",
+      "type": "layerImage",
+      "label": "Depth Map Layer"
+    },
+    {
+      "id": "depthChannel",
+      "type": "enum",
+      "label": "Depth Channel",
+      "options": [
+        "Luminance",
+        "Red",
+        "Alpha"
+      ],
+      "default": 0
+    },
+    {
+      "id": "nearDist",
+      "type": "float",
+      "label": "Map Black Distance",
+      "default": 0,
+      "min": 0,
+      "max": 100000
+    },
+    {
+      "id": "farDist",
+      "type": "float",
+      "label": "Map White Distance",
+      "default": 3000,
+      "min": 0,
+      "max": 100000
+    },
+    {
+      "id": "invertDepth",
+      "type": "bool",
+      "label": "Invert Depth Map",
+      "default": false
+    },
+    {
+      "id": "depthCenter",
+      "type": "point",
+      "label": "Radial Centre",
+      "default": [
+        0.5,
+        0.5
+      ]
+    },
+    {
+      "id": "referenceDistance",
+      "type": "float",
+      "label": "Reference Distance (no movement)",
+      "default": 1500,
+      "min": 1,
+      "max": 100000
+    },
+    {
+      "id": "truck",
+      "type": "float",
+      "label": "Camera Truck (px)",
+      "default": 0,
+      "min": -4000,
+      "max": 4000
+    },
+    {
+      "id": "pedestal",
+      "type": "float",
+      "label": "Camera Pedestal (px)",
+      "default": 0,
+      "min": -4000,
+      "max": 4000
+    },
+    {
+      "id": "dolly",
+      "type": "float",
+      "label": "Camera Dolly (%)",
+      "default": 0,
+      "min": -90,
+      "max": 400
+    },
+    {
+      "id": "orbitX",
+      "type": "float",
+      "label": "Orbit X (deg)",
+      "default": 0,
+      "min": -60,
+      "max": 60
+    },
+    {
+      "id": "orbitY",
+      "type": "float",
+      "label": "Orbit Y (deg)",
+      "default": 0,
+      "min": -60,
+      "max": 60
+    },
+    {
+      "id": "center",
+      "type": "point",
+      "label": "Projection Centre",
+      "default": [
+        0.5,
+        0.5
+      ]
+    },
+    {
+      "id": "maxParallax",
+      "type": "float",
+      "label": "Maximum Parallax",
+      "default": 3,
+      "min": 0.1,
+      "max": 20
+    },
+    {
+      "id": "depthSmoothing",
+      "type": "float",
+      "label": "Depth Smoothing (px)",
+      "default": 4,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "fillEdges",
+      "type": "bool",
+      "label": "Stretch Edges",
+      "default": true
+    },
+    {
+      "id": "showMap",
+      "type": "bool",
+      "label": "Show Parallax Map",
+      "default": false
+    },
+    {
+      "id": "mixAmount",
+      "type": "float",
+      "label": "Mix (%)",
+      "default": 100,
+      "min": 0,
+      "max": 100
+    }
+  ],
+  "presets": [
+    {
+      "name": "Parallax Pan",
+      "set": {
+        "truck": 120,
+        "depthSource": 3
+      },
+      "id": "parallax-pan"
+    },
+    {
+      "name": "Push In",
+      "set": {
+        "dolly": 30,
+        "depthSource": 3
+      },
+      "id": "push-in"
+    },
+    {
+      "name": "Orbit Left",
+      "set": {
+        "orbitY": 5,
+        "depthSource": 3,
+        "maxParallax": 1.5
+      },
+      "id": "orbit-left"
+    },
+    {
+      "name": "Crane Up",
+      "set": {
+        "pedestal": 120,
+        "depthSource": 3
+      },
+      "id": "crane-up"
+    }
+  ],
+  "passes": [
+    {
+      "shader": "pass1.frag",
+      "target": "cmw",
+      "scale": 0.5
+    },
+    {
+      "shader": "pass2.frag",
+      "target": "cmsa",
+      "scale": 0.5,
+      "inputs": {
+        "cmw": "cmw"
+      }
+    },
+    {
+      "shader": "pass3.frag",
+      "target": "cmsb",
+      "scale": 0.5,
+      "inputs": {
+        "cmsa": "cmsa"
+      }
+    },
+    {
+      "shader": "pass4.frag",
+      "inputs": {
+        "cmsb": "cmsb"
+      }
+    }
+  ]
+}

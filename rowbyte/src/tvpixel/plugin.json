@@ -1,0 +1,234 @@
+{
+  "aureaPlugin": 3.2,
+  "id": "community.rbfx.tvpixel",
+  "version": "1.0.0",
+  "author": "aurea-plugins (independent implementation)",
+  "name": {
+    "en": "TVPixel",
+    "pt-BR": "TVPixel"
+  },
+  "description": {
+    "en": "A display seen up close: the picture sampled per cell (centre or averaged) through aperture-grille, shadow-mask, slot-mask, LCD or LED subpixel masks with gap, strength and brightness compensation, scan lines, bloom, screen curvature and vignette. Independent counterpart of the Rowbyte tool \"TVPixel\" for AUREA, written from scratch (own maths, presets and look; no Rowbyte code, presets or assets). Not affiliated with or endorsed by Rowbyte.",
+    "pt-BR": "A display seen up close: the picture sampled per cell (centre or averaged) through aperture-grille, shadow-mask, slot-mask, LCD or LED subpixel masks with gap, strength and brightness compensation, scan lines, bloom, screen curvature and vignette. Equivalente independente da ferramenta \"TVPixel\" da Rowbyte para o AUREA, escrito do zero (matematica, presets e visual proprios). Sem vinculo com a Rowbyte."
+  },
+  "category": "Rowbyte Stylize",
+  "kind": "shader",
+  "params": [
+    {
+      "id": "pixelSize",
+      "type": "float",
+      "label": "Pixel Size (px)",
+      "default": 9,
+      "min": 1,
+      "max": 200
+    },
+    {
+      "id": "maskType",
+      "type": "enum",
+      "label": "Mask",
+      "options": [
+        "Aperture Grille",
+        "Shadow Mask",
+        "Slot Mask",
+        "LCD",
+        "LED"
+      ],
+      "default": 0
+    },
+    {
+      "id": "gap",
+      "type": "float",
+      "label": "Gap (%)",
+      "default": 20,
+      "min": 0,
+      "max": 90
+    },
+    {
+      "id": "maskStrength",
+      "type": "float",
+      "label": "Mask Strength (%)",
+      "default": 100,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "compensation",
+      "type": "float",
+      "label": "Brightness Compensation (%)",
+      "default": 70,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "sampleMode",
+      "type": "enum",
+      "label": "Sampling",
+      "options": [
+        "Pixel Centre",
+        "Averaged"
+      ],
+      "default": 1
+    },
+    {
+      "id": "scanlines",
+      "type": "float",
+      "label": "Scan Lines (%)",
+      "default": 25,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "bloom",
+      "type": "float",
+      "label": "Bloom (%)",
+      "default": 35,
+      "min": 0,
+      "max": 400
+    },
+    {
+      "id": "bloomRadius",
+      "type": "float",
+      "label": "Bloom Radius (px)",
+      "default": 14,
+      "min": 0,
+      "max": 300
+    },
+    {
+      "id": "curvature",
+      "type": "float",
+      "label": "Screen Curvature",
+      "default": 0,
+      "min": 0,
+      "max": 300
+    },
+    {
+      "id": "vignette",
+      "type": "float",
+      "label": "Vignette (%)",
+      "default": 0,
+      "min": 0,
+      "max": 200
+    },
+    {
+      "id": "brightness",
+      "type": "float",
+      "label": "Brightness (%)",
+      "default": 100,
+      "min": 0,
+      "max": 400
+    },
+    {
+      "id": "keepAlpha",
+      "type": "bool",
+      "label": "Keep Layer Alpha",
+      "default": false
+    },
+    {
+      "id": "mixAmount",
+      "type": "float",
+      "label": "Mix (%)",
+      "default": 100,
+      "min": 0,
+      "max": 100
+    }
+  ],
+  "presets": [
+    {
+      "name": "Trinitron",
+      "set": {},
+      "id": "trinitron"
+    },
+    {
+      "name": "Shadow Mask CRT",
+      "set": {
+        "maskType": 1,
+        "pixelSize": 10,
+        "curvature": 60,
+        "vignette": 50
+      },
+      "id": "shadow-mask-crt"
+    },
+    {
+      "name": "Slot Mask Arcade",
+      "set": {
+        "maskType": 2,
+        "pixelSize": 8,
+        "bloom": 60,
+        "curvature": 40
+      },
+      "id": "slot-mask-arcade"
+    },
+    {
+      "name": "LCD Close-Up",
+      "set": {
+        "maskType": 3,
+        "pixelSize": 18,
+        "bloom": 10,
+        "scanlines": 0
+      },
+      "id": "lcd-close-up"
+    },
+    {
+      "name": "LED Wall",
+      "set": {
+        "maskType": 4,
+        "pixelSize": 14,
+        "gap": 35,
+        "bloom": 80,
+        "scanlines": 0
+      },
+      "id": "led-wall"
+    },
+    {
+      "name": "Fine Phosphor",
+      "set": {
+        "pixelSize": 4,
+        "bloom": 50
+      },
+      "id": "fine-phosphor"
+    },
+    {
+      "name": "Giant Pixels",
+      "set": {
+        "pixelSize": 40,
+        "sampleMode": 0
+      },
+      "id": "giant-pixels"
+    }
+  ],
+  "passes": [
+    {
+      "shader": "pass1.frag",
+      "target": "tpba",
+      "scale": 0.5
+    },
+    {
+      "shader": "pass2.frag",
+      "target": "tpbb",
+      "scale": 0.5,
+      "inputs": {
+        "tpba": "tpba"
+      }
+    },
+    {
+      "shader": "pass3.frag",
+      "target": "tpga",
+      "scale": 0.25
+    },
+    {
+      "shader": "pass4.frag",
+      "target": "tpgb",
+      "scale": 0.25,
+      "inputs": {
+        "tpga": "tpga"
+      }
+    },
+    {
+      "shader": "pass5.frag",
+      "inputs": {
+        "tpbb": "tpbb",
+        "tpgb": "tpgb"
+      }
+    }
+  ]
+}

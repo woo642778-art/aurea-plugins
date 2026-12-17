@@ -1,0 +1,257 @@
+{
+  "aureaPlugin": 3.2,
+  "id": "community.rbfx.rack-focus",
+  "version": "1.0.0",
+  "author": "aurea-plugins (independent implementation)",
+  "name": {
+    "en": "Rack Focus",
+    "pt-BR": "Rack Focus"
+  },
+  "description": {
+    "en": "Depth-of-field blur: circle of confusion from focus distance and in-focus range, near blur scale, a golden-angle gather through a polygonal iris where every sample only reaches as far as its own blur, highlight boost, sample count and a blur-map view; animate Focus Distance to rack focus. Independent counterpart of the Rowbyte tool \"Rack Focus\" for AUREA, written from scratch (own maths, presets and look; no Rowbyte code, presets or assets). Not affiliated with or endorsed by Rowbyte.",
+    "pt-BR": "Depth-of-field blur: circle of confusion from focus distance and in-focus range, near blur scale, a golden-angle gather through a polygonal iris where every sample only reaches as far as its own blur, highlight boost, sample count and a blur-map view; animate Focus Distance to rack focus. Equivalente independente da ferramenta \"Rack Focus\" da Rowbyte para o AUREA, escrito do zero (matematica, presets e visual proprios). Sem vinculo com a Rowbyte."
+  },
+  "category": "Rowbyte Buena Depth Cue",
+  "kind": "shader",
+  "params": [
+    {
+      "id": "depthSource",
+      "type": "enum",
+      "label": "Depth From",
+      "options": [
+        "Layer Distance",
+        "Depth Map Layer",
+        "Layer Luminance",
+        "Ground Plane (vertical)",
+        "Radial"
+      ],
+      "default": 3
+    },
+    {
+      "id": "layerDistance",
+      "type": "float",
+      "label": "Layer Distance",
+      "default": 1000,
+      "min": 0,
+      "max": 100000
+    },
+    {
+      "id": "depthLayer",
+      "type": "layerImage",
+      "label": "Depth Map Layer"
+    },
+    {
+      "id": "depthChannel",
+      "type": "enum",
+      "label": "Depth Channel",
+      "options": [
+        "Luminance",
+        "Red",
+        "Alpha"
+      ],
+      "default": 0
+    },
+    {
+      "id": "nearDist",
+      "type": "float",
+      "label": "Map Black Distance",
+      "default": 0,
+      "min": 0,
+      "max": 100000
+    },
+    {
+      "id": "farDist",
+      "type": "float",
+      "label": "Map White Distance",
+      "default": 3000,
+      "min": 0,
+      "max": 100000
+    },
+    {
+      "id": "invertDepth",
+      "type": "bool",
+      "label": "Invert Depth Map",
+      "default": false
+    },
+    {
+      "id": "depthCenter",
+      "type": "point",
+      "label": "Radial Centre",
+      "default": [
+        0.5,
+        0.5
+      ]
+    },
+    {
+      "id": "focusDistance",
+      "type": "float",
+      "label": "Focus Distance",
+      "default": 800,
+      "min": 0,
+      "max": 100000
+    },
+    {
+      "id": "dofRange",
+      "type": "float",
+      "label": "Depth Of Field (in focus range)",
+      "default": 200,
+      "min": 0,
+      "max": 100000
+    },
+    {
+      "id": "maxBlur",
+      "type": "float",
+      "label": "Maximum Blur (px)",
+      "default": 30,
+      "min": 0,
+      "max": 300
+    },
+    {
+      "id": "blurGain",
+      "type": "float",
+      "label": "Blur Gain",
+      "default": 3,
+      "min": 0.1,
+      "max": 50
+    },
+    {
+      "id": "nearScale",
+      "type": "float",
+      "label": "Near Blur (%)",
+      "default": 100,
+      "min": 0,
+      "max": 300
+    },
+    {
+      "id": "blades",
+      "type": "float",
+      "label": "Iris Blades",
+      "default": 6,
+      "min": 3,
+      "max": 16
+    },
+    {
+      "id": "irisRotation",
+      "type": "angle",
+      "label": "Iris Rotation",
+      "default": 0,
+      "min": -360,
+      "max": 360
+    },
+    {
+      "id": "roundness",
+      "type": "float",
+      "label": "Iris Roundness (%)",
+      "default": 40,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "hiThreshold",
+      "type": "float",
+      "label": "Highlight Threshold (%)",
+      "default": 80,
+      "min": 0,
+      "max": 200
+    },
+    {
+      "id": "hiBoost",
+      "type": "float",
+      "label": "Highlight Boost (%)",
+      "default": 100,
+      "min": 0,
+      "max": 2000
+    },
+    {
+      "id": "samples",
+      "type": "int",
+      "label": "Samples",
+      "default": 96,
+      "min": 16,
+      "max": 160
+    },
+    {
+      "id": "view",
+      "type": "enum",
+      "label": "View",
+      "options": [
+        "Result",
+        "Blur Map"
+      ],
+      "default": 0
+    },
+    {
+      "id": "mixAmount",
+      "type": "float",
+      "label": "Mix (%)",
+      "default": 100,
+      "min": 0,
+      "max": 100
+    }
+  ],
+  "presets": [
+    {
+      "name": "Focus Near",
+      "set": {
+        "focusDistance": 300
+      },
+      "id": "focus-near"
+    },
+    {
+      "name": "Focus Far",
+      "set": {
+        "focusDistance": 2800
+      },
+      "id": "focus-far"
+    },
+    {
+      "name": "Shallow Focus",
+      "set": {
+        "dofRange": 50,
+        "maxBlur": 45,
+        "blurGain": 6
+      },
+      "id": "shallow-focus"
+    },
+    {
+      "name": "Tilt-Shift Look",
+      "set": {
+        "depthSource": 3,
+        "focusDistance": 1500,
+        "dofRange": 300,
+        "maxBlur": 25
+      },
+      "id": "tilt-shift-look"
+    },
+    {
+      "name": "Big Bokeh Highlights",
+      "set": {
+        "hiBoost": 600,
+        "maxBlur": 50,
+        "roundness": 100
+      },
+      "id": "big-bokeh-highlights"
+    },
+    {
+      "name": "Hexagon Iris",
+      "set": {
+        "blades": 6,
+        "roundness": 0,
+        "hiBoost": 400
+      },
+      "id": "hexagon-iris"
+    }
+  ],
+  "passes": [
+    {
+      "shader": "pass1.frag",
+      "target": "rfc"
+    },
+    {
+      "shader": "pass2.frag",
+      "inputs": {
+        "rfc": "rfc"
+      }
+    }
+  ]
+}

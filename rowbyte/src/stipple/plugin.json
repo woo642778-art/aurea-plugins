@@ -1,0 +1,369 @@
+{
+  "aureaPlugin": 3.2,
+  "id": "community.rbfx.stipple",
+  "version": "1.0.0",
+  "author": "aurea-plugins (independent implementation)",
+  "name": {
+    "en": "Stipple",
+    "pt-BR": "Stipple"
+  },
+  "description": {
+    "en": "Temporally coherent stippling: lattice-anchored dots switched on by an ordered threshold against tone (even, blue-noise-like spacing, density proportional to darkness), relaxed towards darker areas by gradient descent, with drift, size from darkness, circle / square / contour-streak dots, ink, footage or gradient colour, paper, transparent or over-layer output. Independent counterpart of the Rowbyte tool \"Stipple\" for AUREA, written from scratch (own maths, presets and look; no Rowbyte code, presets or assets). Not affiliated with or endorsed by Rowbyte.",
+    "pt-BR": "Temporally coherent stippling: lattice-anchored dots switched on by an ordered threshold against tone (even, blue-noise-like spacing, density proportional to darkness), relaxed towards darker areas by gradient descent, with drift, size from darkness, circle / square / contour-streak dots, ink, footage or gradient colour, paper, transparent or over-layer output. Equivalente independente da ferramenta \"Stipple\" da Rowbyte para o AUREA, escrito do zero (matematica, presets e visual proprios). Sem vinculo com a Rowbyte."
+  },
+  "category": "Rowbyte Stylize",
+  "kind": "shader",
+  "params": [
+    {
+      "id": "spacing",
+      "type": "float",
+      "label": "Dot Spacing (px)",
+      "default": 6,
+      "min": 1.5,
+      "max": 100
+    },
+    {
+      "id": "density",
+      "type": "float",
+      "label": "Density (%)",
+      "default": 100,
+      "min": 0,
+      "max": 200
+    },
+    {
+      "id": "dotSize",
+      "type": "float",
+      "label": "Dot Size (%)",
+      "default": 70,
+      "min": 5,
+      "max": 300
+    },
+    {
+      "id": "sizeByTone",
+      "type": "float",
+      "label": "Size From Darkness (%)",
+      "default": 40,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "sizeRandom",
+      "type": "float",
+      "label": "Size Randomness (%)",
+      "default": 20,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "dotShape",
+      "type": "enum",
+      "label": "Dot Shape",
+      "options": [
+        "Circle",
+        "Square",
+        "Streak"
+      ],
+      "default": 0
+    },
+    {
+      "id": "streakLength",
+      "type": "float",
+      "label": "Streak Length (%)",
+      "default": 120,
+      "min": 0,
+      "max": 1000
+    },
+    {
+      "id": "streakAngle",
+      "type": "angle",
+      "label": "Streak Angle (flat areas)",
+      "default": 0,
+      "min": -360,
+      "max": 360
+    },
+    {
+      "id": "softness",
+      "type": "float",
+      "label": "Softness (%)",
+      "default": 10,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "relax",
+      "type": "float",
+      "label": "Relaxation (%)",
+      "default": 50,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "jitter",
+      "type": "float",
+      "label": "Jitter (%)",
+      "default": 70,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "randomness",
+      "type": "float",
+      "label": "Order Randomness (%)",
+      "default": 35,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "smoothing",
+      "type": "float",
+      "label": "Tone Smoothing (%)",
+      "default": 60,
+      "min": 0,
+      "max": 400
+    },
+    {
+      "id": "contrast",
+      "type": "float",
+      "label": "Contrast (%)",
+      "default": 110,
+      "min": 0,
+      "max": 400
+    },
+    {
+      "id": "brightness",
+      "type": "float",
+      "label": "Brightness (%)",
+      "default": 0,
+      "min": -100,
+      "max": 100
+    },
+    {
+      "id": "gamma",
+      "type": "float",
+      "label": "Gamma",
+      "default": 1,
+      "min": 0.2,
+      "max": 4
+    },
+    {
+      "id": "invertTone",
+      "type": "bool",
+      "label": "Dots In Bright Areas",
+      "default": false
+    },
+    {
+      "id": "drift",
+      "type": "float",
+      "label": "Drift (px)",
+      "default": 0,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "driftSpeed",
+      "type": "float",
+      "label": "Drift Speed",
+      "default": 0.5,
+      "min": 0,
+      "max": 10
+    },
+    {
+      "id": "boilFps",
+      "type": "float",
+      "label": "Re-roll Rate (0 = coherent)",
+      "default": 0,
+      "min": 0,
+      "max": 30
+    },
+    {
+      "id": "colorMode",
+      "type": "enum",
+      "label": "Dot Colour",
+      "options": [
+        "Ink",
+        "From Layer",
+        "Gradient By Tone"
+      ],
+      "default": 0
+    },
+    {
+      "id": "inkColor",
+      "type": "color",
+      "label": "Ink Colour",
+      "default": "#151515"
+    },
+    {
+      "id": "stippleGradient",
+      "type": "gradient",
+      "label": "Gradient"
+    },
+    {
+      "id": "dotOpacity",
+      "type": "float",
+      "label": "Dot Opacity (%)",
+      "default": 100,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "background",
+      "type": "enum",
+      "label": "Background",
+      "options": [
+        "Paper",
+        "Transparent",
+        "Over Layer"
+      ],
+      "default": 0
+    },
+    {
+      "id": "paperColor",
+      "type": "color",
+      "label": "Paper Colour",
+      "default": "#F4F0E6"
+    },
+    {
+      "id": "seed",
+      "type": "int",
+      "label": "Random Seed",
+      "default": 1,
+      "min": 0,
+      "max": 9999
+    },
+    {
+      "id": "keepAlpha",
+      "type": "bool",
+      "label": "Keep Layer Alpha",
+      "default": false
+    },
+    {
+      "id": "mixAmount",
+      "type": "float",
+      "label": "Mix (%)",
+      "default": 100,
+      "min": 0,
+      "max": 100
+    }
+  ],
+  "presets": [
+    {
+      "name": "Ink Stipple",
+      "set": {},
+      "id": "ink-stipple"
+    },
+    {
+      "name": "Fine Pointillism",
+      "set": {
+        "spacing": 3.5,
+        "dotSize": 80,
+        "sizeByTone": 20
+      },
+      "id": "fine-pointillism"
+    },
+    {
+      "name": "Coarse Dots",
+      "set": {
+        "spacing": 14,
+        "dotSize": 90,
+        "sizeByTone": 70
+      },
+      "id": "coarse-dots"
+    },
+    {
+      "name": "Colour Stipple",
+      "set": {
+        "colorMode": 1,
+        "spacing": 5,
+        "background": 0,
+        "paperColor": "#FFFFFF"
+      },
+      "id": "colour-stipple"
+    },
+    {
+      "name": "White On Black",
+      "set": {
+        "invertTone": true,
+        "inkColor": "#F2F2F2",
+        "paperColor": "#060606"
+      },
+      "id": "white-on-black"
+    },
+    {
+      "name": "Contour Streaks",
+      "set": {
+        "dotShape": 2,
+        "streakLength": 200,
+        "spacing": 8,
+        "dotSize": 45
+      },
+      "id": "contour-streaks"
+    },
+    {
+      "name": "Drifting Dots",
+      "set": {
+        "drift": 6,
+        "driftSpeed": 1
+      },
+      "id": "drifting-dots"
+    },
+    {
+      "name": "Neon Gradient",
+      "set": {
+        "colorMode": 2,
+        "background": 1,
+        "invertTone": true,
+        "spacing": 5
+      },
+      "id": "neon-gradient"
+    },
+    {
+      "name": "Square Grid Dots",
+      "set": {
+        "dotShape": 1,
+        "jitter": 0,
+        "relax": 0,
+        "randomness": 0,
+        "spacing": 8
+      },
+      "id": "square-grid-dots"
+    },
+    {
+      "name": "Boiling Sketch",
+      "set": {
+        "boilFps": 8,
+        "spacing": 5
+      },
+      "id": "boiling-sketch"
+    },
+    {
+      "name": "Strong Clustering",
+      "set": {
+        "relax": 100,
+        "density": 140,
+        "spacing": 4
+      },
+      "id": "strong-clustering"
+    }
+  ],
+  "passes": [
+    {
+      "shader": "pass1.frag",
+      "target": "stba",
+      "scale": 0.5
+    },
+    {
+      "shader": "pass2.frag",
+      "target": "stbb",
+      "scale": 0.5,
+      "inputs": {
+        "stba": "stba"
+      }
+    },
+    {
+      "shader": "pass3.frag",
+      "inputs": {
+        "stbb": "stbb"
+      }
+    }
+  ]
+}

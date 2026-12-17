@@ -1,0 +1,275 @@
+{
+  "aureaPlugin": 3.2,
+  "id": "community.rbfx.falloff-lighting",
+  "version": "1.0.0",
+  "author": "aurea-plugins (independent implementation)",
+  "name": {
+    "en": "Falloff Lighting",
+    "pt-BR": "Falloff Lighting"
+  },
+  "description": {
+    "en": "Point lights with distance falloff in depth: each pixel's 3D position (x, y, depth) against up to two lights with position, distance, colour, intensity and radius, inverse-square or linear falloff, ambient light and optional Lambert shading from the depth relief. Independent counterpart of the Rowbyte tool \"Falloff Lighting\" for AUREA, written from scratch (own maths, presets and look; no Rowbyte code, presets or assets). Not affiliated with or endorsed by Rowbyte.",
+    "pt-BR": "Point lights with distance falloff in depth: each pixel's 3D position (x, y, depth) against up to two lights with position, distance, colour, intensity and radius, inverse-square or linear falloff, ambient light and optional Lambert shading from the depth relief. Equivalente independente da ferramenta \"Falloff Lighting\" da Rowbyte para o AUREA, escrito do zero (matematica, presets e visual proprios). Sem vinculo com a Rowbyte."
+  },
+  "category": "Rowbyte Buena Depth Cue",
+  "kind": "shader",
+  "params": [
+    {
+      "id": "depthSource",
+      "type": "enum",
+      "label": "Depth From",
+      "options": [
+        "Layer Distance",
+        "Depth Map Layer",
+        "Layer Luminance",
+        "Ground Plane (vertical)",
+        "Radial"
+      ],
+      "default": 0
+    },
+    {
+      "id": "layerDistance",
+      "type": "float",
+      "label": "Layer Distance",
+      "default": 1000,
+      "min": 0,
+      "max": 100000
+    },
+    {
+      "id": "depthLayer",
+      "type": "layerImage",
+      "label": "Depth Map Layer"
+    },
+    {
+      "id": "depthChannel",
+      "type": "enum",
+      "label": "Depth Channel",
+      "options": [
+        "Luminance",
+        "Red",
+        "Alpha"
+      ],
+      "default": 0
+    },
+    {
+      "id": "nearDist",
+      "type": "float",
+      "label": "Map Black Distance",
+      "default": 0,
+      "min": 0,
+      "max": 100000
+    },
+    {
+      "id": "farDist",
+      "type": "float",
+      "label": "Map White Distance",
+      "default": 3000,
+      "min": 0,
+      "max": 100000
+    },
+    {
+      "id": "invertDepth",
+      "type": "bool",
+      "label": "Invert Depth Map",
+      "default": false
+    },
+    {
+      "id": "depthCenter",
+      "type": "point",
+      "label": "Radial Centre",
+      "default": [
+        0.5,
+        0.5
+      ]
+    },
+    {
+      "id": "depthScale",
+      "type": "float",
+      "label": "Depth Scale (%)",
+      "default": 100,
+      "min": 0,
+      "max": 1000
+    },
+    {
+      "id": "light1Pos",
+      "type": "point",
+      "label": "Light 1 Position",
+      "default": [
+        0.35,
+        0.35
+      ]
+    },
+    {
+      "id": "light1Dist",
+      "type": "float",
+      "label": "Light 1 Distance",
+      "default": 800,
+      "min": 0,
+      "max": 100000
+    },
+    {
+      "id": "light1Color",
+      "type": "color",
+      "label": "Light 1 Colour",
+      "default": "#FFE7C2"
+    },
+    {
+      "id": "light1Intensity",
+      "type": "float",
+      "label": "Light 1 Intensity (%)",
+      "default": 160,
+      "min": 0,
+      "max": 2000
+    },
+    {
+      "id": "light1Radius",
+      "type": "float",
+      "label": "Light 1 Radius (px)",
+      "default": 700,
+      "min": 1,
+      "max": 10000
+    },
+    {
+      "id": "light2Pos",
+      "type": "point",
+      "label": "Light 2 Position",
+      "default": [
+        0.8,
+        0.7
+      ]
+    },
+    {
+      "id": "light2Dist",
+      "type": "float",
+      "label": "Light 2 Distance",
+      "default": 1200,
+      "min": 0,
+      "max": 100000
+    },
+    {
+      "id": "light2Color",
+      "type": "color",
+      "label": "Light 2 Colour",
+      "default": "#7FA8FF"
+    },
+    {
+      "id": "light2Intensity",
+      "type": "float",
+      "label": "Light 2 Intensity (%)",
+      "default": 0,
+      "min": 0,
+      "max": 2000
+    },
+    {
+      "id": "light2Radius",
+      "type": "float",
+      "label": "Light 2 Radius (px)",
+      "default": 600,
+      "min": 1,
+      "max": 10000
+    },
+    {
+      "id": "falloffType",
+      "type": "enum",
+      "label": "Falloff",
+      "options": [
+        "Inverse Square",
+        "Linear"
+      ],
+      "default": 0
+    },
+    {
+      "id": "ambientColor",
+      "type": "color",
+      "label": "Ambient Colour",
+      "default": "#FFFFFF"
+    },
+    {
+      "id": "ambient",
+      "type": "float",
+      "label": "Ambient (%)",
+      "default": 15,
+      "min": 0,
+      "max": 200
+    },
+    {
+      "id": "shading",
+      "type": "float",
+      "label": "Relief Shading (%)",
+      "default": 0,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "reliefFlatness",
+      "type": "float",
+      "label": "Relief Flatness",
+      "default": 1,
+      "min": 0.05,
+      "max": 20
+    },
+    {
+      "id": "view",
+      "type": "enum",
+      "label": "View",
+      "options": [
+        "Result",
+        "Light Only"
+      ],
+      "default": 0
+    },
+    {
+      "id": "mixAmount",
+      "type": "float",
+      "label": "Mix (%)",
+      "default": 100,
+      "min": 0,
+      "max": 100
+    }
+  ],
+  "presets": [
+    {
+      "name": "Spot From Top Left",
+      "set": {},
+      "id": "spot-from-top-left"
+    },
+    {
+      "name": "Two Colour Lights",
+      "set": {
+        "light2Intensity": 140
+      },
+      "id": "two-colour-lights"
+    },
+    {
+      "name": "Dark Room",
+      "set": {
+        "ambient": 2,
+        "light1Radius": 400
+      },
+      "id": "dark-room"
+    },
+    {
+      "name": "Relief Lighting",
+      "set": {
+        "depthSource": 2,
+        "shading": 80,
+        "depthScale": 300
+      },
+      "id": "relief-lighting"
+    },
+    {
+      "name": "Soft Wash",
+      "set": {
+        "falloffType": 1,
+        "light1Radius": 1200,
+        "ambient": 30
+      },
+      "id": "soft-wash"
+    }
+  ],
+  "passes": [
+    {
+      "shader": "main.frag"
+    }
+  ]
+}
