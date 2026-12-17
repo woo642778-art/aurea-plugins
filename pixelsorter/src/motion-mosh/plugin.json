@@ -1,0 +1,415 @@
+{
+  "aureaPlugin": 3.1,
+  "id": "community.pssx.motion-mosh",
+  "version": "1.0.0",
+  "author": "aurea-plugins (independent implementation)",
+  "name": {
+    "en": "Motion Mosh",
+    "pt-BR": "Motion Mosh"
+  },
+  "description": {
+    "en": "Real-time datamosh: optical flow quantised to macroblocks decodes each frame as a P-frame on top of the previous output (the lost I-frame), with the true residual from a previous-frame layer, skip blocks, bloom (vector gain), rotation, jitter, drift, chroma drift, luma-only residual, block failure, healing, I-frames by checkbox / interval / start time, a mosh mask and vector / macroblock views. Needs sequential playback. Independent counterpart of the Pixel Sorter Studio tool \"Motion Mosh\" for AUREA, written from scratch (own maths, presets and look; no Pixel Sorter Studio code, presets or assets). Not affiliated with or endorsed by Pixel Sorter Studio.",
+    "pt-BR": "Real-time datamosh: optical flow quantised to macroblocks decodes each frame as a P-frame on top of the previous output (the lost I-frame), with the true residual from a previous-frame layer, skip blocks, bloom (vector gain), rotation, jitter, drift, chroma drift, luma-only residual, block failure, healing, I-frames by checkbox / interval / start time, a mosh mask and vector / macroblock views. Needs sequential playback. Equivalente independente da ferramenta \"Motion Mosh\" da Pixel Sorter Studio para o AUREA, escrito do zero (matematica, presets e visual proprios). Sem vinculo com a Pixel Sorter Studio."
+  },
+  "category": "Pixel Sorter Studio Stylize",
+  "kind": "shader",
+  "params": [
+    {
+      "id": "moshAmount",
+      "type": "float",
+      "label": "Mosh Amount (%)",
+      "default": 100,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "moshStart",
+      "type": "float",
+      "label": "Mosh Start (s)",
+      "default": 0,
+      "min": 0,
+      "max": 3600
+    },
+    {
+      "id": "insertIFrame",
+      "type": "bool",
+      "label": "Insert I-Frame (keyframe to reset)",
+      "default": false
+    },
+    {
+      "id": "refreshInterval",
+      "type": "int",
+      "label": "I-Frame Every N Frames (0 = never)",
+      "default": 0,
+      "min": 0,
+      "max": 600
+    },
+    {
+      "id": "blockSize",
+      "type": "float",
+      "label": "Macroblock Size (px)",
+      "default": 16,
+      "min": 0,
+      "max": 256
+    },
+    {
+      "id": "motionThreshold",
+      "type": "float",
+      "label": "Skip Threshold (px)",
+      "default": 0.6,
+      "min": 0,
+      "max": 50
+    },
+    {
+      "id": "vectorGain",
+      "type": "float",
+      "label": "Vector Gain (%)",
+      "default": 100,
+      "min": -400,
+      "max": 1000
+    },
+    {
+      "id": "vectorRotate",
+      "type": "angle",
+      "label": "Vector Rotation",
+      "default": 0,
+      "min": -360,
+      "max": 360
+    },
+    {
+      "id": "vectorJitter",
+      "type": "float",
+      "label": "Vector Jitter (px)",
+      "default": 0,
+      "min": 0,
+      "max": 200
+    },
+    {
+      "id": "drift",
+      "type": "float",
+      "label": "Constant Drift (px)",
+      "default": 0,
+      "min": 0,
+      "max": 200
+    },
+    {
+      "id": "driftAngle",
+      "type": "angle",
+      "label": "Drift Direction",
+      "default": 90,
+      "min": -360,
+      "max": 360
+    },
+    {
+      "id": "residual",
+      "type": "float",
+      "label": "Residual (%)",
+      "default": 100,
+      "min": 0,
+      "max": 200
+    },
+    {
+      "id": "intraDrop",
+      "type": "float",
+      "label": "Drop Intra Blocks Above (%)",
+      "default": 8,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "residualMode",
+      "type": "enum",
+      "label": "Residual",
+      "options": [
+        "Full Colour",
+        "Luma Only (colour bleed)"
+      ],
+      "default": 0
+    },
+    {
+      "id": "chromaDrift",
+      "type": "float",
+      "label": "Chroma Drift (%)",
+      "default": 0,
+      "min": 0,
+      "max": 200
+    },
+    {
+      "id": "blockFailure",
+      "type": "float",
+      "label": "Block Failure (%)",
+      "default": 0,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "heal",
+      "type": "float",
+      "label": "Heal (%)",
+      "default": 0,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "prevFrame",
+      "type": "layerImage",
+      "label": "Previous Frame Layer (same clip, 1 frame later)"
+    },
+    {
+      "id": "moshMask",
+      "type": "layerImage",
+      "label": "Mosh Mask"
+    },
+    {
+      "id": "maskChannel",
+      "type": "enum",
+      "label": "Mask Channel",
+      "options": [
+        "Alpha",
+        "Luminance"
+      ],
+      "default": 0
+    },
+    {
+      "id": "invertMask",
+      "type": "bool",
+      "label": "Invert Mask",
+      "default": false
+    },
+    {
+      "id": "seed",
+      "type": "int",
+      "label": "Random Seed",
+      "default": 1,
+      "min": 0,
+      "max": 9999
+    },
+    {
+      "id": "maxDisplace",
+      "type": "float",
+      "label": "Maximum Displacement",
+      "default": 96,
+      "min": 4,
+      "max": 512
+    },
+    {
+      "id": "vectorDetail",
+      "type": "float",
+      "label": "Vector Detail",
+      "default": 100,
+      "min": 10,
+      "max": 200
+    },
+    {
+      "id": "smoothing",
+      "type": "float",
+      "label": "Vector Smoothing",
+      "default": 8,
+      "min": 0,
+      "max": 64
+    },
+    {
+      "id": "edgeAware",
+      "type": "float",
+      "label": "Edge-Aware Smoothing",
+      "default": 60,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "motionBias",
+      "type": "float",
+      "label": "Zero Motion Bias",
+      "default": 0,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "imagePrep",
+      "type": "enum",
+      "label": "Image Prep",
+      "options": [
+        "None",
+        "Contrast Enhance"
+      ],
+      "default": 0
+    },
+    {
+      "id": "viewMode",
+      "type": "enum",
+      "label": "View",
+      "options": [
+        "Result",
+        "Motion Vectors",
+        "Macroblocks"
+      ],
+      "default": 0
+    }
+  ],
+  "uses": [
+    "history"
+  ],
+  "presets": [
+    {
+      "name": "Classic Datamosh",
+      "set": {},
+      "id": "classic-datamosh"
+    },
+    {
+      "name": "Bloom",
+      "set": {
+        "vectorGain": 220,
+        "residual": 25
+      },
+      "id": "bloom"
+    },
+    {
+      "name": "Melting Colour",
+      "set": {
+        "residualMode": 1,
+        "residual": 60
+      },
+      "id": "melting-colour"
+    },
+    {
+      "name": "Big Blocks",
+      "set": {
+        "blockSize": 48,
+        "blockFailure": 8
+      },
+      "id": "big-blocks"
+    },
+    {
+      "name": "Fine Smear",
+      "set": {
+        "blockSize": 4,
+        "residual": 40
+      },
+      "id": "fine-smear"
+    },
+    {
+      "name": "Pure Smear",
+      "set": {
+        "residual": 0
+      },
+      "id": "pure-smear"
+    },
+    {
+      "name": "Chroma Split",
+      "set": {
+        "chromaDrift": 60,
+        "residual": 50
+      },
+      "id": "chroma-split"
+    },
+    {
+      "name": "Waterfall",
+      "set": {
+        "drift": 6,
+        "driftAngle": 90,
+        "residual": 30
+      },
+      "id": "waterfall"
+    },
+    {
+      "name": "Broken Stream",
+      "set": {
+        "blockFailure": 25,
+        "vectorJitter": 4,
+        "blockSize": 24
+      },
+      "id": "broken-stream"
+    },
+    {
+      "name": "Reverse Vectors",
+      "set": {
+        "vectorGain": -100
+      },
+      "id": "reverse-vectors"
+    },
+    {
+      "name": "Slow Heal",
+      "set": {
+        "heal": 6,
+        "vectorGain": 150
+      },
+      "id": "slow-heal"
+    },
+    {
+      "name": "Refresh Every Second",
+      "set": {
+        "refreshInterval": 30
+      },
+      "id": "refresh-every-second"
+    }
+  ],
+  "passes": [
+    {
+      "shader": "pass1.frag",
+      "target": "mml",
+      "scale": 0.25
+    },
+    {
+      "shader": "pass2.frag",
+      "target": "mmgh",
+      "scale": 0.25,
+      "inputs": {
+        "mml": "mml"
+      }
+    },
+    {
+      "shader": "pass3.frag",
+      "target": "mmgv",
+      "scale": 0.25,
+      "inputs": {
+        "mmgh": "mmgh"
+      }
+    },
+    {
+      "shader": "pass4.frag",
+      "target": "mmh",
+      "scale": 0.5
+    },
+    {
+      "shader": "pass5.frag",
+      "target": "mm0",
+      "scale": 0.125,
+      "inputs": {
+        "mmgv": "mmgv"
+      }
+    },
+    {
+      "shader": "pass6.frag",
+      "target": "mm1",
+      "scale": 0.25,
+      "inputs": {
+        "mm0": "mm0",
+        "mmgv": "mmgv"
+      }
+    },
+    {
+      "shader": "pass7.frag",
+      "target": "mm2",
+      "scale": 0.5,
+      "inputs": {
+        "mm1": "mm1",
+        "mmh": "mmh"
+      }
+    },
+    {
+      "shader": "pass8.frag",
+      "target": "mms",
+      "scale": 0.5,
+      "inputs": {
+        "mm2": "mm2",
+        "mmh": "mmh"
+      }
+    },
+    {
+      "shader": "pass9.frag",
+      "inputs": {
+        "mms": "mms"
+      }
+    }
+  ]
+}

@@ -234,7 +234,7 @@ window.renderPlugin = async function(pl, TIME, overrides){
     gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.LINEAR); gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MAG_FILTER,gl.LINEAR);
     gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_S,gl.CLAMP_TO_EDGE); gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_T,gl.CLAMP_TO_EDGE); return t; }
   const srcTex = tex(RW,RH,data);
-  window.__DEST = !!(overrides && overrides.__dest);
+  window.__DEST = !!(overrides && (overrides.__dest || overrides.__prevdest));
   let dstTex = srcTex;
   if (window.__DEST) {  // destination layer: the test image mirrored, colours rotated, made opaque
     const d = new Float32Array(W*H*4);
@@ -349,6 +349,7 @@ window.renderPlugin = async function(pl, TIME, overrides){
       const ln=Math.hypot(...rd); const ry=rd[1]/ln; const t = ry>1e-4 ? (H*0.8-CAM.pos[1])/ry : -1;
       d[(y*RW+x)*4] = t>0 ? t : 0; }
     DEPTH = tex(RW, RH, d); }
+  let liTex = null;
   function runPasses(srcTex, histTex, TIME){
   let outTex = null;
   for (let idx = 0; idx < m.passes.length; idx++){
@@ -390,7 +391,7 @@ window.renderPlugin = async function(pl, TIME, overrides){
     bind('aurea_source', srcTex);
     for (const n of inputs) { const tn = ps.inputs[n]; if (!(tn in targets) && tn !== 'source') throw new Error(ps.shader+': input '+tn+' not rendered yet'); bind(n, tn==='source' ? srcTex : targets[tn]); }
     for (const n of hd.texNames) bind(n, pkg[n]);
-    for (const n of hd.layerImgs) bind(n, dstTex);
+    for (const n of hd.layerImgs) bind(n, liTex || dstTex);
     bind('aurea_history', histTex);
     for (const bn in BUF) bind('aurea_buf_' + bn, BUF[bn].cur);
     for (const [bn, bt] of bindLater) bind(bn, bt); bindLater.length = 0;
@@ -408,13 +409,16 @@ window.renderPlugin = async function(pl, TIME, overrides){
   const mo = overrides && overrides.__motion;
   if (mo && (m.uses||[]).includes('history')) {
     // Frame sequence: the layer moves by (dx, dy) px per frame, the history is the previous output.
-    const [dx, dy, nf] = mo; let hist = null;
+    const [dx, dy, nf] = mo; let hist = null; let prevSt = null;
     for (let f = 0; f < nf; f++) {
       const k = f - (nf - 1);
       const st = tex(RW, RH, makeData(Math.round(dx*k), Math.round(dy*k)));
+      // --prevdest: layer inputs are the previous source frame (a layer offset by one frame in the comp)
+      if (overrides.__prevdest) liTex = prevSt || st;
       const o = runPasses(st, hist || st, TIME + k/30);
       if (hist) gl.deleteTexture(hist);
-      if (f < nf - 1) gl.deleteTexture(st);
+      if (prevSt) gl.deleteTexture(prevSt);
+      prevSt = (f < nf - 1) ? st : null;
       hist = o; outTex = o;
     }
   } else {
@@ -527,6 +531,7 @@ def main():
     ap.add_argument("--text", action="store_true", help="use a text-only transparent source layer")
     ap.add_argument("--lines", action="store_true", help="with --text: three lines of text instead of one word")
     ap.add_argument("--dest", action="store_true", help="connect layerImage params to a destination test image")
+    ap.add_argument("--prevdest", action="store_true", help="with --motion: layerImage params get the previous source frame")
     ap.add_argument("--motion", help="dx,dy,frames: for history effects, render a sequence where the layer moves")
     ap.add_argument("--cam", help="rx,ry[,zoom]: orbit the scene camera (degrees) for shader3d effects")
     ap.add_argument("--layers", help="x,y,z,kind;...: linked layers in comp px (kind 6 null, 8 camera, 9 light)")
@@ -563,6 +568,8 @@ def main():
                  else v if v.startswith("#") else float(v))
     if args.dest:
         ov["__dest"] = True
+    if getattr(args, "prevdest", False):
+        ov["__prevdest"] = True
     if args.text:
         ov["__text"] = True
     if args.lines:

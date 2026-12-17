@@ -1,0 +1,547 @@
+{
+  "aureaPlugin": 3.1,
+  "id": "community.pssx.mad-painter",
+  "version": "1.0.0",
+  "author": "aurea-plugins (independent implementation)",
+  "name": {
+    "en": "MAD PAINTER",
+    "pt-BR": "MAD PAINTER"
+  },
+  "description": {
+    "en": "Painterly rendering: up to three coarse-to-fine stroke layers (each refines only where the layer below still differs from the footage), strokes that follow a smoothed structure-tensor field or a fixed angle, bend, taper, carry bristles and dry brush, blend two colours along their length and pile paint at their end; colour simplification and HSV jitter; impasto lighting with specular, woven canvas, a stroke frame rate for boiling animation, and a paint-height view. Independent counterpart of the Pixel Sorter Studio tool \"MAD PAINTER\" for AUREA, written from scratch (own maths, presets and look; no Pixel Sorter Studio code, presets or assets). Not affiliated with or endorsed by Pixel Sorter Studio.",
+    "pt-BR": "Painterly rendering: up to three coarse-to-fine stroke layers (each refines only where the layer below still differs from the footage), strokes that follow a smoothed structure-tensor field or a fixed angle, bend, taper, carry bristles and dry brush, blend two colours along their length and pile paint at their end; colour simplification and HSV jitter; impasto lighting with specular, woven canvas, a stroke frame rate for boiling animation, and a paint-height view. Equivalente independente da ferramenta \"MAD PAINTER\" da Pixel Sorter Studio para o AUREA, escrito do zero (matematica, presets e visual proprios). Sem vinculo com a Pixel Sorter Studio."
+  },
+  "category": "Pixel Sorter Studio Stylize",
+  "kind": "shader",
+  "params": [
+    {
+      "id": "brushSize",
+      "type": "float",
+      "label": "Brush Size (px)",
+      "default": 28,
+      "min": 2,
+      "max": 400
+    },
+    {
+      "id": "strokeLength",
+      "type": "float",
+      "label": "Stroke Length (x size)",
+      "default": 3,
+      "min": 1,
+      "max": 12
+    },
+    {
+      "id": "spacing",
+      "type": "float",
+      "label": "Stroke Spacing (%)",
+      "default": 55,
+      "min": 15,
+      "max": 200
+    },
+    {
+      "id": "coverage",
+      "type": "float",
+      "label": "Coverage (%)",
+      "default": 100,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "jitter",
+      "type": "float",
+      "label": "Position Jitter (%)",
+      "default": 90,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "layers",
+      "type": "int",
+      "label": "Detail Layers",
+      "default": 3,
+      "min": 1,
+      "max": 3
+    },
+    {
+      "id": "refineThreshold",
+      "type": "float",
+      "label": "Refine Threshold (%)",
+      "default": 6,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "detailThreshold",
+      "type": "float",
+      "label": "Detail Threshold (%)",
+      "default": 25,
+      "min": 0,
+      "max": 400
+    },
+    {
+      "id": "followEdges",
+      "type": "float",
+      "label": "Follow Edges (%)",
+      "default": 85,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "strokeAngle",
+      "type": "angle",
+      "label": "Stroke Angle",
+      "default": 35,
+      "min": -360,
+      "max": 360
+    },
+    {
+      "id": "angleJitter",
+      "type": "float",
+      "label": "Angle Jitter (deg)",
+      "default": 12,
+      "min": 0,
+      "max": 180
+    },
+    {
+      "id": "curvature",
+      "type": "float",
+      "label": "Stroke Curvature (%)",
+      "default": 120,
+      "min": 0,
+      "max": 400
+    },
+    {
+      "id": "taper",
+      "type": "float",
+      "label": "Taper (%)",
+      "default": 45,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "edgeSoftness",
+      "type": "float",
+      "label": "Edge Softness (%)",
+      "default": 8,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "strokeOpacity",
+      "type": "float",
+      "label": "Paint Opacity (%)",
+      "default": 100,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "bristles",
+      "type": "float",
+      "label": "Bristles (%)",
+      "default": 70,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "bristleDensity",
+      "type": "float",
+      "label": "Bristle Density",
+      "default": 6,
+      "min": 0.5,
+      "max": 40
+    },
+    {
+      "id": "bristleShade",
+      "type": "float",
+      "label": "Bristle Shading (%)",
+      "default": 40,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "dryBrush",
+      "type": "float",
+      "label": "Dry Brush (%)",
+      "default": 35,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "simplify",
+      "type": "float",
+      "label": "Colour Simplification (%)",
+      "default": 30,
+      "min": 0,
+      "max": 200
+    },
+    {
+      "id": "colourBlend",
+      "type": "float",
+      "label": "Colour Blend Along Stroke (%)",
+      "default": 50,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "hueJitter",
+      "type": "float",
+      "label": "Hue Jitter (deg)",
+      "default": 4,
+      "min": 0,
+      "max": 180
+    },
+    {
+      "id": "satJitter",
+      "type": "float",
+      "label": "Saturation Jitter (%)",
+      "default": 8,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "valueJitter",
+      "type": "float",
+      "label": "Value Jitter (%)",
+      "default": 6,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "impasto",
+      "type": "float",
+      "label": "Impasto Depth",
+      "default": 3,
+      "min": 0,
+      "max": 30
+    },
+    {
+      "id": "lightAngle",
+      "type": "angle",
+      "label": "Light Direction",
+      "default": -135,
+      "min": -360,
+      "max": 360
+    },
+    {
+      "id": "lightHeight",
+      "type": "float",
+      "label": "Light Height",
+      "default": 1.2,
+      "min": 0.05,
+      "max": 5
+    },
+    {
+      "id": "shading",
+      "type": "float",
+      "label": "Shading (%)",
+      "default": 60,
+      "min": 0,
+      "max": 200
+    },
+    {
+      "id": "specular",
+      "type": "float",
+      "label": "Specular (%)",
+      "default": 12,
+      "min": 0,
+      "max": 200
+    },
+    {
+      "id": "gloss",
+      "type": "float",
+      "label": "Gloss",
+      "default": 30,
+      "min": 1,
+      "max": 300
+    },
+    {
+      "id": "canvasColor",
+      "type": "color",
+      "label": "Canvas Colour",
+      "default": "#E9E1CF"
+    },
+    {
+      "id": "canvasTexture",
+      "type": "float",
+      "label": "Canvas Texture (%)",
+      "default": 30,
+      "min": 0,
+      "max": 200
+    },
+    {
+      "id": "canvasScale",
+      "type": "float",
+      "label": "Canvas Weave (px)",
+      "default": 2.5,
+      "min": 0.5,
+      "max": 30
+    },
+    {
+      "id": "saturation",
+      "type": "float",
+      "label": "Saturation (%)",
+      "default": 110,
+      "min": 0,
+      "max": 300
+    },
+    {
+      "id": "contrast",
+      "type": "float",
+      "label": "Contrast (%)",
+      "default": 105,
+      "min": 0,
+      "max": 300
+    },
+    {
+      "id": "strokeFps",
+      "type": "float",
+      "label": "Stroke Frame Rate (0 = still)",
+      "default": 0,
+      "min": 0,
+      "max": 60
+    },
+    {
+      "id": "seed",
+      "type": "int",
+      "label": "Random Seed",
+      "default": 1,
+      "min": 0,
+      "max": 9999
+    },
+    {
+      "id": "paintOutside",
+      "type": "bool",
+      "label": "Paint Outside Layer Alpha",
+      "default": false
+    },
+    {
+      "id": "viewMode",
+      "type": "enum",
+      "label": "View",
+      "options": [
+        "Result",
+        "Paint Height"
+      ],
+      "default": 0
+    },
+    {
+      "id": "mixAmount",
+      "type": "float",
+      "label": "Mix (%)",
+      "default": 100,
+      "min": 0,
+      "max": 100
+    }
+  ],
+  "presets": [
+    {
+      "name": "Oil Painting",
+      "set": {},
+      "id": "oil-painting"
+    },
+    {
+      "name": "Impressionist Dabs",
+      "set": {
+        "brushSize": 16,
+        "strokeLength": 1.6,
+        "followEdges": 40,
+        "angleJitter": 30,
+        "hueJitter": 10,
+        "satJitter": 20,
+        "saturation": 125,
+        "impasto": 2.5
+      },
+      "id": "impressionist-dabs"
+    },
+    {
+      "name": "Expressionist Swirls",
+      "set": {
+        "brushSize": 34,
+        "strokeLength": 6,
+        "curvature": 300,
+        "hueJitter": 18,
+        "satJitter": 25,
+        "saturation": 140,
+        "followEdges": 100
+      },
+      "id": "expressionist-swirls"
+    },
+    {
+      "name": "Thick Impasto",
+      "set": {
+        "impasto": 9,
+        "specular": 40,
+        "shading": 90,
+        "bristles": 90
+      },
+      "id": "thick-impasto"
+    },
+    {
+      "name": "Palette Knife",
+      "set": {
+        "brushSize": 46,
+        "strokeLength": 2.2,
+        "bristles": 10,
+        "taper": 0,
+        "impasto": 6,
+        "specular": 60,
+        "gloss": 80,
+        "dryBrush": 10
+      },
+      "id": "palette-knife"
+    },
+    {
+      "name": "Pointillism",
+      "set": {
+        "brushSize": 9,
+        "strokeLength": 1,
+        "spacing": 70,
+        "taper": 0,
+        "bristles": 0,
+        "layers": 2,
+        "hueJitter": 25,
+        "satJitter": 30,
+        "saturation": 150,
+        "impasto": 1.5,
+        "canvasTexture": 10
+      },
+      "id": "pointillism"
+    },
+    {
+      "name": "Watercolour",
+      "set": {
+        "impasto": 0.3,
+        "strokeOpacity": 55,
+        "edgeSoftness": 70,
+        "bristles": 30,
+        "specular": 0,
+        "shading": 10,
+        "canvasTexture": 60,
+        "canvasScale": 4,
+        "simplify": 60,
+        "saturation": 95
+      },
+      "id": "watercolour"
+    },
+    {
+      "name": "Sketchy Underpainting",
+      "set": {
+        "coverage": 70,
+        "layers": 1,
+        "brushSize": 22,
+        "dryBrush": 60,
+        "canvasTexture": 50
+      },
+      "id": "sketchy-underpainting"
+    },
+    {
+      "name": "Fine Detail Portrait",
+      "set": {
+        "brushSize": 18,
+        "refineThreshold": 3,
+        "detailThreshold": 10
+      },
+      "id": "fine-detail-portrait"
+    },
+    {
+      "name": "Boiling Paint (12 fps)",
+      "set": {
+        "strokeFps": 12
+      },
+      "id": "boiling-paint--12-fps"
+    },
+    {
+      "name": "Diagonal Strokes",
+      "set": {
+        "followEdges": 0,
+        "strokeAngle": 45,
+        "angleJitter": 8
+      },
+      "id": "diagonal-strokes"
+    },
+    {
+      "name": "Pastel",
+      "set": {
+        "bristles": 95,
+        "bristleDensity": 14,
+        "dryBrush": 70,
+        "impasto": 0.8,
+        "specular": 0,
+        "canvasTexture": 90,
+        "saturation": 85,
+        "contrast": 90
+      },
+      "id": "pastel"
+    }
+  ],
+  "passes": [
+    {
+      "shader": "pass1.frag",
+      "target": "mt",
+      "scale": 0.5
+    },
+    {
+      "shader": "pass2.frag",
+      "target": "mtsa",
+      "scale": 0.5,
+      "inputs": {
+        "mt": "mt"
+      }
+    },
+    {
+      "shader": "pass3.frag",
+      "target": "mtsb",
+      "scale": 0.5,
+      "inputs": {
+        "mtsa": "mtsa"
+      }
+    },
+    {
+      "shader": "pass4.frag",
+      "target": "mcba",
+      "scale": 0.5
+    },
+    {
+      "shader": "pass5.frag",
+      "target": "mcbb",
+      "scale": 0.5,
+      "inputs": {
+        "mcba": "mcba"
+      }
+    },
+    {
+      "shader": "pass6.frag",
+      "target": "ml0",
+      "scale": 0.5,
+      "inputs": {
+        "mtsb": "mtsb",
+        "mcbb": "mcbb"
+      }
+    },
+    {
+      "shader": "pass7.frag",
+      "target": "ml1",
+      "scale": 0.75,
+      "inputs": {
+        "mtsb": "mtsb",
+        "mcbb": "mcbb",
+        "ml0": "ml0"
+      }
+    },
+    {
+      "shader": "pass8.frag",
+      "target": "ml2",
+      "inputs": {
+        "mtsb": "mtsb",
+        "mcbb": "mcbb",
+        "ml1": "ml1"
+      }
+    },
+    {
+      "shader": "pass9.frag",
+      "inputs": {
+        "ml2": "ml2"
+      }
+    }
+  ]
+}

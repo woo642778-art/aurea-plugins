@@ -1,0 +1,368 @@
+{
+  "aureaPlugin": 3.1,
+  "id": "community.pssx.motion-extractor",
+  "version": "1.0.0",
+  "author": "aurea-plugins (independent implementation)",
+  "name": {
+    "en": "Motion Extractor",
+    "pt-BR": "Motion Extractor"
+  },
+  "description": {
+    "en": "Extracts motion: the current frame over an inverted, time-offset copy at 50% (static areas cancel to grey), difference, signed difference, motion colour on a chosen background, motion matte, motion amount and optical-flow direction modes, with gain, threshold, softness, denoise, luma-only, tint, edge emphasis and invert. The offset copy is a layer input (the same clip a few frames later). Independent counterpart of the Pixel Sorter Studio tool \"Motion Extractor\" for AUREA, written from scratch (own maths, presets and look; no Pixel Sorter Studio code, presets or assets). Not affiliated with or endorsed by Pixel Sorter Studio.",
+    "pt-BR": "Extracts motion: the current frame over an inverted, time-offset copy at 50% (static areas cancel to grey), difference, signed difference, motion colour on a chosen background, motion matte, motion amount and optical-flow direction modes, with gain, threshold, softness, denoise, luma-only, tint, edge emphasis and invert. The offset copy is a layer input (the same clip a few frames later). Equivalente independente da ferramenta \"Motion Extractor\" da Pixel Sorter Studio para o AUREA, escrito do zero (matematica, presets e visual proprios). Sem vinculo com a Pixel Sorter Studio."
+  },
+  "category": "Pixel Sorter Studio Time",
+  "kind": "shader",
+  "params": [
+    {
+      "id": "mode",
+      "type": "enum",
+      "label": "Mode",
+      "options": [
+        "Invert Blend (50%)",
+        "Difference",
+        "Signed Difference",
+        "Motion Colour",
+        "Motion Matte",
+        "Motion Amount",
+        "Flow Direction"
+      ],
+      "default": 0
+    },
+    {
+      "id": "refLayer",
+      "type": "layerImage",
+      "label": "Offset Layer (same clip, N frames later)"
+    },
+    {
+      "id": "refOpacity",
+      "type": "float",
+      "label": "Offset Copy Opacity (%)",
+      "default": 50,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "gain",
+      "type": "float",
+      "label": "Gain (%)",
+      "default": 100,
+      "min": 0,
+      "max": 2000
+    },
+    {
+      "id": "threshold",
+      "type": "float",
+      "label": "Threshold (%)",
+      "default": 4,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "softness",
+      "type": "float",
+      "label": "Softness (%)",
+      "default": 6,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "denoise",
+      "type": "float",
+      "label": "Denoise (px)",
+      "default": 0,
+      "min": 0,
+      "max": 40
+    },
+    {
+      "id": "lumaOnly",
+      "type": "bool",
+      "label": "Luminance Only",
+      "default": false
+    },
+    {
+      "id": "invertMotion",
+      "type": "bool",
+      "label": "Invert (keep static)",
+      "default": false
+    },
+    {
+      "id": "background",
+      "type": "enum",
+      "label": "Background",
+      "options": [
+        "Colour",
+        "Black",
+        "Dimmed Source",
+        "Dimmed Greyscale",
+        "Transparent"
+      ],
+      "default": 1
+    },
+    {
+      "id": "bgColor",
+      "type": "color",
+      "label": "Background Colour",
+      "default": "#7F7F7F"
+    },
+    {
+      "id": "dimAmount",
+      "type": "float",
+      "label": "Dim (%)",
+      "default": 20,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "tintColor",
+      "type": "color",
+      "label": "Motion Tint",
+      "default": "#FFFFFF"
+    },
+    {
+      "id": "tintAmount",
+      "type": "float",
+      "label": "Tint Amount (%)",
+      "default": 0,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "edgeBoost",
+      "type": "float",
+      "label": "Edge Emphasis (%)",
+      "default": 0,
+      "min": 0,
+      "max": 1000
+    },
+    {
+      "id": "edgeColor",
+      "type": "color",
+      "label": "Edge Colour",
+      "default": "#FFFFFF"
+    },
+    {
+      "id": "keepAlpha",
+      "type": "bool",
+      "label": "Keep Layer Alpha",
+      "default": false
+    },
+    {
+      "id": "mixAmount",
+      "type": "float",
+      "label": "Mix (%)",
+      "default": 100,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "maxDisplace",
+      "type": "float",
+      "label": "Maximum Displacement",
+      "default": 64,
+      "min": 4,
+      "max": 512
+    },
+    {
+      "id": "vectorDetail",
+      "type": "float",
+      "label": "Vector Detail",
+      "default": 100,
+      "min": 10,
+      "max": 200
+    },
+    {
+      "id": "smoothing",
+      "type": "float",
+      "label": "Vector Smoothing",
+      "default": 8,
+      "min": 0,
+      "max": 64
+    },
+    {
+      "id": "edgeAware",
+      "type": "float",
+      "label": "Edge-Aware Smoothing",
+      "default": 60,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "motionBias",
+      "type": "float",
+      "label": "Zero Motion Bias",
+      "default": 0,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "imagePrep",
+      "type": "enum",
+      "label": "Image Prep",
+      "options": [
+        "None",
+        "Contrast Enhance"
+      ],
+      "default": 0
+    }
+  ],
+  "uses": [
+    "history"
+  ],
+  "presets": [
+    {
+      "name": "Classic Invert Blend",
+      "set": {},
+      "id": "classic-invert-blend"
+    },
+    {
+      "name": "Boosted Grey",
+      "set": {
+        "gain": 400
+      },
+      "id": "boosted-grey"
+    },
+    {
+      "name": "Difference Glow",
+      "set": {
+        "mode": 1,
+        "gain": 300
+      },
+      "id": "difference-glow"
+    },
+    {
+      "name": "Signed Relief",
+      "set": {
+        "mode": 2,
+        "gain": 250
+      },
+      "id": "signed-relief"
+    },
+    {
+      "name": "Movers In Colour",
+      "set": {
+        "mode": 3,
+        "background": 3,
+        "dimAmount": 25
+      },
+      "id": "movers-in-colour"
+    },
+    {
+      "name": "Movers On Black",
+      "set": {
+        "mode": 3
+      },
+      "id": "movers-on-black"
+    },
+    {
+      "name": "Motion Matte",
+      "set": {
+        "mode": 4
+      },
+      "id": "motion-matte"
+    },
+    {
+      "name": "Motion Mask (grey)",
+      "set": {
+        "mode": 5,
+        "denoise": 4
+      },
+      "id": "motion-mask--grey"
+    },
+    {
+      "name": "Flow Colours",
+      "set": {
+        "mode": 6
+      },
+      "id": "flow-colours"
+    },
+    {
+      "name": "Neon Outlines",
+      "set": {
+        "mode": 1,
+        "gain": 200,
+        "edgeBoost": 300,
+        "edgeColor": "#35F2FF"
+      },
+      "id": "neon-outlines"
+    },
+    {
+      "name": "Static Only",
+      "set": {
+        "mode": 3,
+        "invertMotion": true,
+        "background": 1
+      },
+      "id": "static-only"
+    }
+  ],
+  "passes": [
+    {
+      "shader": "pass1.frag",
+      "target": "mel",
+      "scale": 0.25
+    },
+    {
+      "shader": "pass2.frag",
+      "target": "megh",
+      "scale": 0.25,
+      "inputs": {
+        "mel": "mel"
+      }
+    },
+    {
+      "shader": "pass3.frag",
+      "target": "megv",
+      "scale": 0.25,
+      "inputs": {
+        "megh": "megh"
+      }
+    },
+    {
+      "shader": "pass4.frag",
+      "target": "meh",
+      "scale": 0.5
+    },
+    {
+      "shader": "pass5.frag",
+      "target": "me0",
+      "scale": 0.125,
+      "inputs": {
+        "megv": "megv"
+      }
+    },
+    {
+      "shader": "pass6.frag",
+      "target": "me1",
+      "scale": 0.25,
+      "inputs": {
+        "me0": "me0",
+        "megv": "megv"
+      }
+    },
+    {
+      "shader": "pass7.frag",
+      "target": "me2",
+      "scale": 0.5,
+      "inputs": {
+        "me1": "me1",
+        "meh": "meh"
+      }
+    },
+    {
+      "shader": "pass8.frag",
+      "target": "mes",
+      "scale": 0.5,
+      "inputs": {
+        "me2": "me2",
+        "meh": "meh"
+      }
+    },
+    {
+      "shader": "pass9.frag",
+      "inputs": {
+        "mes": "mes"
+      }
+    }
+  ]
+}

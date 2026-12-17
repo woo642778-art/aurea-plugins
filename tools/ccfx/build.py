@@ -173,6 +173,16 @@ SUITES = {
                    " by Zaebects."),
         notice_pt=("Equivalente independente da ferramenta \"{orig}\" da Zaebects para o AUREA, escrito do zero"
                    " (matematica, presets e visual proprios). Sem vinculo com a Zaebects.")),
+    "pixelsorter": dict(
+        modules=["ps_sort", "ps_motion", "ps_paint", "ps_glass"],
+        id_prefix="community.pssx.", out="pixelsorter", cat_prefix="Pixel Sorter Studio ",
+        bundle="Pixel Sorter Studio Bundle.zip", format=3.1, version="1.0.0",
+        author="aurea-plugins (independent implementation)",
+        notice_en=("Independent counterpart of the Pixel Sorter Studio tool \"{orig}\" for AUREA, written from scratch"
+                   " (own maths, presets and look; no Pixel Sorter Studio code, presets or assets). Not affiliated with"
+                   " or endorsed by Pixel Sorter Studio."),
+        notice_pt=("Equivalente independente da ferramenta \"{orig}\" da Pixel Sorter Studio para o AUREA, escrito do"
+                   " zero (matematica, presets e visual proprios). Sem vinculo com a Pixel Sorter Studio.")),
 }
 # AE display names: effects are named exactly as After Effects lists them (orig), grouped under the vendor's
 # category, and each suite's bundle zip carries the original product name.
@@ -191,6 +201,7 @@ AE_NAMES = {
     "productioncrate": ("ProductionCrate", "ProductionCrate LaForge Suite.zip", "{orig}"),
     "elementsupply": ("ElementSupply", "ElementSupply Co.zip", "{orig}"),
     "zaebects": ("Zaebects", "Zaebects Bundle.zip", "{orig}"),
+    "pixelsorter": ("Pixel Sorter Studio", "Pixel Sorter Studio Bundle.zip", "{orig}"),
 }
 # Names as the current installers list them in the After Effects effect menu (Red Giant 2024+ merged installer,
 # Video Copilot, RE:Vision): the vendor prefix lives in the category, not in the effect name.

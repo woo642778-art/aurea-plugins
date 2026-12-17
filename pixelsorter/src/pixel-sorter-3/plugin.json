@@ -1,0 +1,582 @@
+{
+  "aureaPlugin": 3.1,
+  "id": "community.pssx.pixel-sorter-3",
+  "version": "1.0.0",
+  "author": "aurea-plugins (independent implementation)",
+  "name": {
+    "en": "Pixel Sorter 3",
+    "pt-BR": "Pixel Sorter 3"
+  },
+  "description": {
+    "en": "Exact GPU pixel sort along any direction: threshold band on a chosen key (with animated noise on the threshold for detail), constraint mask layer, runs cut by Max Length with per-row jitter, a real 15-bucket stable sort per run by luminance, brightness, hue, saturation, lightness or a channel; ascending, descending or mirrored (loopable), stretch mode, partial sort amount, sort noise, floating particles drifting off the sorted streaks, mask view. Independent counterpart of the Pixel Sorter Studio tool \"Pixel Sorter 3\" for AUREA, written from scratch (own maths, presets and look; no Pixel Sorter Studio code, presets or assets). Not affiliated with or endorsed by Pixel Sorter Studio.",
+    "pt-BR": "Exact GPU pixel sort along any direction: threshold band on a chosen key (with animated noise on the threshold for detail), constraint mask layer, runs cut by Max Length with per-row jitter, a real 15-bucket stable sort per run by luminance, brightness, hue, saturation, lightness or a channel; ascending, descending or mirrored (loopable), stretch mode, partial sort amount, sort noise, floating particles drifting off the sorted streaks, mask view. Equivalente independente da ferramenta \"Pixel Sorter 3\" da Pixel Sorter Studio para o AUREA, escrito do zero (matematica, presets e visual proprios). Sem vinculo com a Pixel Sorter Studio."
+  },
+  "category": "Pixel Sorter Studio Stylize",
+  "kind": "shader",
+  "params": [
+    {
+      "id": "sortBy",
+      "type": "enum",
+      "label": "Sort By",
+      "options": [
+        "Luminance",
+        "Brightness",
+        "Hue",
+        "Saturation",
+        "Lightness",
+        "Red",
+        "Green",
+        "Blue"
+      ],
+      "default": 0
+    },
+    {
+      "id": "sortAngle",
+      "type": "angle",
+      "label": "Direction",
+      "default": 90,
+      "min": -360,
+      "max": 360
+    },
+    {
+      "id": "sortOrder",
+      "type": "bool",
+      "label": "Reverse",
+      "default": false
+    },
+    {
+      "id": "sortMode",
+      "type": "enum",
+      "label": "Mode",
+      "options": [
+        "Sort",
+        "Stretch"
+      ],
+      "default": 0
+    },
+    {
+      "id": "sortAmount",
+      "type": "float",
+      "label": "Sort Amount (%)",
+      "default": 100,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "thresholdBy",
+      "type": "enum",
+      "label": "Threshold By",
+      "options": [
+        "Luminance",
+        "Brightness",
+        "Hue",
+        "Saturation",
+        "Lightness",
+        "Red",
+        "Green",
+        "Blue"
+      ],
+      "default": 0
+    },
+    {
+      "id": "thresholdLow",
+      "type": "float",
+      "label": "Threshold Low (%)",
+      "default": 25,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "thresholdHigh",
+      "type": "float",
+      "label": "Threshold High (%)",
+      "default": 100,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "invertThreshold",
+      "type": "bool",
+      "label": "Invert Threshold",
+      "default": false
+    },
+    {
+      "id": "maxLength",
+      "type": "float",
+      "label": "Max Length (px)",
+      "default": 400,
+      "min": 2,
+      "max": 4000
+    },
+    {
+      "id": "mirrorSort",
+      "type": "bool",
+      "label": "Mirror Sorting",
+      "default": false
+    },
+    {
+      "id": "thresholdNoise",
+      "type": "float",
+      "label": "Noise Amount (%)",
+      "default": 0,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "noiseScale",
+      "type": "float",
+      "label": "Noise Scale (px)",
+      "default": 120,
+      "min": 2,
+      "max": 2000
+    },
+    {
+      "id": "noiseSpeed",
+      "type": "float",
+      "label": "Noise Speed",
+      "default": 0,
+      "min": 0,
+      "max": 20
+    },
+    {
+      "id": "noiseEvolution",
+      "type": "float",
+      "label": "Noise Evolution",
+      "default": 0,
+      "min": -100,
+      "max": 100
+    },
+    {
+      "id": "sortNoise",
+      "type": "float",
+      "label": "Sort Noise (%)",
+      "default": 0,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "lengthRandom",
+      "type": "float",
+      "label": "Length Randomness (%)",
+      "default": 50,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "hueOffset",
+      "type": "angle",
+      "label": "Hue Offset",
+      "default": 0,
+      "min": -360,
+      "max": 360
+    },
+    {
+      "id": "maskLayer",
+      "type": "layerImage",
+      "label": "Constraint Mask Layer"
+    },
+    {
+      "id": "maskChannel",
+      "type": "enum",
+      "label": "Mask Channel",
+      "options": [
+        "Alpha",
+        "Luminance"
+      ],
+      "default": 0
+    },
+    {
+      "id": "invertMask",
+      "type": "bool",
+      "label": "Invert Mask",
+      "default": false
+    },
+    {
+      "id": "seed",
+      "type": "int",
+      "label": "Random Seed",
+      "default": 1,
+      "min": 0,
+      "max": 9999
+    },
+    {
+      "id": "viewMode",
+      "type": "enum",
+      "label": "View",
+      "options": [
+        "Result",
+        "Sort Mask"
+      ],
+      "default": 0
+    },
+    {
+      "id": "mixAmount",
+      "type": "float",
+      "label": "Mix (%)",
+      "default": 100,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "particles",
+      "type": "float",
+      "label": "Particles (%)",
+      "default": 0,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "particleSpacing",
+      "type": "float",
+      "label": "Particle Spacing (px)",
+      "default": 18,
+      "min": 2,
+      "max": 200
+    },
+    {
+      "id": "particleLength",
+      "type": "float",
+      "label": "Particle Length (px)",
+      "default": 40,
+      "min": 1,
+      "max": 600
+    },
+    {
+      "id": "particleSize",
+      "type": "float",
+      "label": "Particle Size (px)",
+      "default": 2,
+      "min": 0.5,
+      "max": 20
+    },
+    {
+      "id": "particleSpeed",
+      "type": "float",
+      "label": "Particle Speed (px/s)",
+      "default": 120,
+      "min": 0,
+      "max": 4000
+    },
+    {
+      "id": "particleDirection",
+      "type": "bool",
+      "label": "Particles Backwards",
+      "default": false
+    },
+    {
+      "id": "particleBrightness",
+      "type": "float",
+      "label": "Particle Brightness (%)",
+      "default": 120,
+      "min": 0,
+      "max": 500
+    }
+  ],
+  "presets": [
+    {
+      "name": "Vertical Drip",
+      "set": {},
+      "id": "vertical-drip"
+    },
+    {
+      "name": "Horizontal Highlights",
+      "set": {
+        "sortAngle": 0,
+        "thresholdLow": 30,
+        "maxLength": 600
+      },
+      "id": "horizontal-highlights"
+    },
+    {
+      "name": "Shadow Sort",
+      "set": {
+        "thresholdLow": 0,
+        "thresholdHigh": 35,
+        "sortOrder": true
+      },
+      "id": "shadow-sort"
+    },
+    {
+      "name": "Hue Rainbow",
+      "set": {
+        "sortBy": 2,
+        "thresholdLow": 15,
+        "sortAngle": 0,
+        "maxLength": 900
+      },
+      "id": "hue-rainbow"
+    },
+    {
+      "name": "Mirror Loop",
+      "set": {
+        "mirrorSort": true,
+        "maxLength": 300,
+        "sortAngle": 0
+      },
+      "id": "mirror-loop"
+    },
+    {
+      "name": "Noisy Edges",
+      "set": {
+        "thresholdNoise": 40,
+        "noiseScale": 80,
+        "noiseSpeed": 2
+      },
+      "id": "noisy-edges"
+    },
+    {
+      "name": "Diagonal Melt",
+      "set": {
+        "sortAngle": 45,
+        "maxLength": 700,
+        "thresholdLow": 30
+      },
+      "id": "diagonal-melt"
+    },
+    {
+      "name": "Long Streaks",
+      "set": {
+        "maxLength": 2000,
+        "lengthRandom": 80,
+        "thresholdLow": 40
+      },
+      "id": "long-streaks"
+    },
+    {
+      "name": "Short Shards",
+      "set": {
+        "maxLength": 60,
+        "lengthRandom": 90,
+        "thresholdLow": 20
+      },
+      "id": "short-shards"
+    },
+    {
+      "name": "Pixel Stretch",
+      "set": {
+        "sortMode": 1,
+        "thresholdLow": 45,
+        "maxLength": 500
+      },
+      "id": "pixel-stretch"
+    },
+    {
+      "name": "Floating Particles",
+      "set": {
+        "particles": 35,
+        "thresholdLow": 45
+      },
+      "id": "floating-particles"
+    },
+    {
+      "name": "Partial Sort",
+      "set": {
+        "sortAmount": 45,
+        "maxLength": 300
+      },
+      "id": "partial-sort"
+    },
+    {
+      "name": "Show Mask",
+      "set": {
+        "viewMode": 1
+      },
+      "id": "show-mask"
+    }
+  ],
+  "passes": [
+    {
+      "shader": "pass1.frag",
+      "target": "si0"
+    },
+    {
+      "shader": "pass2.frag",
+      "target": "s0p0",
+      "inputs": {
+        "si0": "si0"
+      }
+    },
+    {
+      "shader": "pass3.frag",
+      "target": "s0p1",
+      "inputs": {
+        "s0p0": "s0p0"
+      }
+    },
+    {
+      "shader": "pass4.frag",
+      "target": "s0p2",
+      "inputs": {
+        "s0p1": "s0p1"
+      }
+    },
+    {
+      "shader": "pass5.frag",
+      "target": "s0p3",
+      "inputs": {
+        "s0p2": "s0p2"
+      }
+    },
+    {
+      "shader": "pass6.frag",
+      "target": "s0p4",
+      "inputs": {
+        "s0p3": "s0p3"
+      }
+    },
+    {
+      "shader": "pass7.frag",
+      "target": "s0p5",
+      "inputs": {
+        "s0p4": "s0p4"
+      }
+    },
+    {
+      "shader": "pass8.frag",
+      "target": "si1"
+    },
+    {
+      "shader": "pass9.frag",
+      "target": "s1p0",
+      "inputs": {
+        "si1": "si1"
+      }
+    },
+    {
+      "shader": "pass10.frag",
+      "target": "s1p1",
+      "inputs": {
+        "s1p0": "s1p0"
+      }
+    },
+    {
+      "shader": "pass11.frag",
+      "target": "s1p2",
+      "inputs": {
+        "s1p1": "s1p1"
+      }
+    },
+    {
+      "shader": "pass12.frag",
+      "target": "s1p3",
+      "inputs": {
+        "s1p2": "s1p2"
+      }
+    },
+    {
+      "shader": "pass13.frag",
+      "target": "s1p4",
+      "inputs": {
+        "s1p3": "s1p3"
+      }
+    },
+    {
+      "shader": "pass14.frag",
+      "target": "s1p5",
+      "inputs": {
+        "s1p4": "s1p4"
+      }
+    },
+    {
+      "shader": "pass15.frag",
+      "target": "si2"
+    },
+    {
+      "shader": "pass16.frag",
+      "target": "s2p0",
+      "inputs": {
+        "si2": "si2"
+      }
+    },
+    {
+      "shader": "pass17.frag",
+      "target": "s2p1",
+      "inputs": {
+        "s2p0": "s2p0"
+      }
+    },
+    {
+      "shader": "pass18.frag",
+      "target": "s2p2",
+      "inputs": {
+        "s2p1": "s2p1"
+      }
+    },
+    {
+      "shader": "pass19.frag",
+      "target": "s2p3",
+      "inputs": {
+        "s2p2": "s2p2"
+      }
+    },
+    {
+      "shader": "pass20.frag",
+      "target": "s2p4",
+      "inputs": {
+        "s2p3": "s2p3"
+      }
+    },
+    {
+      "shader": "pass21.frag",
+      "target": "s2p5",
+      "inputs": {
+        "s2p4": "s2p4"
+      }
+    },
+    {
+      "shader": "pass22.frag",
+      "target": "si3"
+    },
+    {
+      "shader": "pass23.frag",
+      "target": "s3p0",
+      "inputs": {
+        "si3": "si3"
+      }
+    },
+    {
+      "shader": "pass24.frag",
+      "target": "s3p1",
+      "inputs": {
+        "s3p0": "s3p0"
+      }
+    },
+    {
+      "shader": "pass25.frag",
+      "target": "s3p2",
+      "inputs": {
+        "s3p1": "s3p1"
+      }
+    },
+    {
+      "shader": "pass26.frag",
+      "target": "s3p3",
+      "inputs": {
+        "s3p2": "s3p2"
+      }
+    },
+    {
+      "shader": "pass27.frag",
+      "target": "s3p4",
+      "inputs": {
+        "s3p3": "s3p3"
+      }
+    },
+    {
+      "shader": "pass28.frag",
+      "target": "s3p5",
+      "inputs": {
+        "s3p4": "s3p4"
+      }
+    },
+    {
+      "shader": "pass29.frag",
+      "inputs": {
+        "s0p5": "s0p5",
+        "s1p5": "s1p5",
+        "s2p5": "s2p5",
+        "s3p5": "s3p5"
+      }
+    }
+  ]
+}

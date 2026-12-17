@@ -1,0 +1,396 @@
+{
+  "aureaPlugin": 3.1,
+  "id": "community.pssx.pixel-galactic",
+  "version": "1.0.0",
+  "author": "aurea-plugins (independent implementation)",
+  "name": {
+    "en": "Pixel Galactic",
+    "pt-BR": "Pixel Galactic"
+  },
+  "description": {
+    "en": "Block-buffer feedback trails: the previous output is pixelated into blocks that drift by a global vector plus per-block random and turbulent drift (re-rolled every N frames), with per-channel separation, galaxy swirl and zoom, hue walk, block dropout and a trail length in frames; the current frame is keyed in by luminance with lighten / add / screen / over. Needs sequential playback. Independent counterpart of the Pixel Sorter Studio tool \"Pixel Galactic\" for AUREA, written from scratch (own maths, presets and look; no Pixel Sorter Studio code, presets or assets). Not affiliated with or endorsed by Pixel Sorter Studio.",
+    "pt-BR": "Block-buffer feedback trails: the previous output is pixelated into blocks that drift by a global vector plus per-block random and turbulent drift (re-rolled every N frames), with per-channel separation, galaxy swirl and zoom, hue walk, block dropout and a trail length in frames; the current frame is keyed in by luminance with lighten / add / screen / over. Needs sequential playback. Equivalente independente da ferramenta \"Pixel Galactic\" da Pixel Sorter Studio para o AUREA, escrito do zero (matematica, presets e visual proprios). Sem vinculo com a Pixel Sorter Studio."
+  },
+  "category": "Pixel Sorter Studio Time",
+  "kind": "shader",
+  "params": [
+    {
+      "id": "trailFrames",
+      "type": "float",
+      "label": "Trail Frames",
+      "default": 24,
+      "min": 0,
+      "max": 600
+    },
+    {
+      "id": "blockSize",
+      "type": "float",
+      "label": "Buffer Block Size (px)",
+      "default": 6,
+      "min": 1,
+      "max": 200
+    },
+    {
+      "id": "pixelateTrail",
+      "type": "bool",
+      "label": "Pixelate Trail",
+      "default": true
+    },
+    {
+      "id": "driftX",
+      "type": "float",
+      "label": "Block Drift X (px/frame)",
+      "default": 0,
+      "min": -200,
+      "max": 200
+    },
+    {
+      "id": "driftY",
+      "type": "float",
+      "label": "Block Drift Y (px/frame)",
+      "default": -2,
+      "min": -200,
+      "max": 200
+    },
+    {
+      "id": "driftSpeed",
+      "type": "float",
+      "label": "Directional Drift (px/frame)",
+      "default": 0,
+      "min": 0,
+      "max": 200
+    },
+    {
+      "id": "driftAngle",
+      "type": "angle",
+      "label": "Drift Direction",
+      "default": 0,
+      "min": -360,
+      "max": 360
+    },
+    {
+      "id": "driftRandom",
+      "type": "float",
+      "label": "Random Drift (px/frame)",
+      "default": 1.5,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "changeEvery",
+      "type": "int",
+      "label": "Re-roll Random Every N Frames (0 = fixed)",
+      "default": 0,
+      "min": 0,
+      "max": 600
+    },
+    {
+      "id": "noiseDrift",
+      "type": "float",
+      "label": "Turbulent Drift (px/frame)",
+      "default": 0,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "noiseScale",
+      "type": "float",
+      "label": "Turbulence Scale (px)",
+      "default": 300,
+      "min": 5,
+      "max": 4000
+    },
+    {
+      "id": "noiseSpeed",
+      "type": "float",
+      "label": "Turbulence Speed",
+      "default": 0.5,
+      "min": 0,
+      "max": 10
+    },
+    {
+      "id": "channelSpread",
+      "type": "float",
+      "label": "Channel Separation (%)",
+      "default": 0,
+      "min": -300,
+      "max": 300
+    },
+    {
+      "id": "swirl",
+      "type": "float",
+      "label": "Galaxy Swirl (deg/frame)",
+      "default": 0,
+      "min": -45,
+      "max": 45
+    },
+    {
+      "id": "zoom",
+      "type": "float",
+      "label": "Zoom (per mille/frame)",
+      "default": 0,
+      "min": -100,
+      "max": 100
+    },
+    {
+      "id": "center",
+      "type": "point",
+      "label": "Centre",
+      "default": [
+        0.5,
+        0.5
+      ]
+    },
+    {
+      "id": "hueShift",
+      "type": "float",
+      "label": "Hue Shift (deg/frame)",
+      "default": 0,
+      "min": -180,
+      "max": 180
+    },
+    {
+      "id": "dropout",
+      "type": "float",
+      "label": "Block Dropout (%)",
+      "default": 0,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "emitThreshold",
+      "type": "float",
+      "label": "Emit Threshold (%)",
+      "default": 0,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "emitSoftness",
+      "type": "float",
+      "label": "Emit Softness (%)",
+      "default": 10,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "invertKey",
+      "type": "bool",
+      "label": "Invert Emit Key",
+      "default": false
+    },
+    {
+      "id": "emitAmount",
+      "type": "float",
+      "label": "Emit Amount (%)",
+      "default": 100,
+      "min": 0,
+      "max": 400
+    },
+    {
+      "id": "blendMode",
+      "type": "enum",
+      "label": "Trail Blend",
+      "options": [
+        "Lighten",
+        "Add",
+        "Screen",
+        "Over"
+      ],
+      "default": 0
+    },
+    {
+      "id": "composite",
+      "type": "enum",
+      "label": "Output",
+      "options": [
+        "Trail Buffer",
+        "Source Over Trail",
+        "Trail Over Source"
+      ],
+      "default": 0
+    },
+    {
+      "id": "edgeMode",
+      "type": "enum",
+      "label": "Edges",
+      "options": [
+        "Transparent",
+        "Wrap",
+        "Repeat"
+      ],
+      "default": 0
+    },
+    {
+      "id": "startTime",
+      "type": "float",
+      "label": "Start Time (s)",
+      "default": 0,
+      "min": 0,
+      "max": 3600
+    },
+    {
+      "id": "resetTrail",
+      "type": "bool",
+      "label": "Reset Trail (keyframe)",
+      "default": false
+    },
+    {
+      "id": "seed",
+      "type": "int",
+      "label": "Random Seed",
+      "default": 1,
+      "min": 0,
+      "max": 9999
+    },
+    {
+      "id": "mixAmount",
+      "type": "float",
+      "label": "Mix (%)",
+      "default": 100,
+      "min": 0,
+      "max": 100
+    }
+  ],
+  "uses": [
+    "history"
+  ],
+  "presets": [
+    {
+      "name": "Pixel Rise",
+      "set": {},
+      "id": "pixel-rise"
+    },
+    {
+      "name": "Nebula Dust",
+      "set": {
+        "blockSize": 3,
+        "driftY": 0,
+        "driftRandom": 2.5,
+        "noiseDrift": 3,
+        "trailFrames": 60,
+        "blendMode": 2,
+        "hueShift": 2
+      },
+      "id": "nebula-dust"
+    },
+    {
+      "name": "Block Memory",
+      "set": {
+        "blockSize": 24,
+        "driftY": 0,
+        "driftRandom": 4,
+        "changeEvery": 12,
+        "trailFrames": 90,
+        "blendMode": 3,
+        "emitThreshold": 55
+      },
+      "id": "block-memory"
+    },
+    {
+      "name": "Drifting Particles",
+      "set": {
+        "blockSize": 4,
+        "emitThreshold": 60,
+        "driftRandom": 3,
+        "noiseDrift": 2,
+        "composite": 2
+      },
+      "id": "drifting-particles"
+    },
+    {
+      "name": "Ghost Signal",
+      "set": {
+        "blockSize": 2,
+        "driftX": 3,
+        "driftY": 0,
+        "driftRandom": 0.5,
+        "channelSpread": 80,
+        "trailFrames": 12
+      },
+      "id": "ghost-signal"
+    },
+    {
+      "name": "Ash Fall",
+      "set": {
+        "blockSize": 5,
+        "driftY": 3,
+        "driftRandom": 1,
+        "noiseDrift": 1.5,
+        "trailFrames": 40,
+        "emitThreshold": 40,
+        "dropout": 3
+      },
+      "id": "ash-fall"
+    },
+    {
+      "name": "Galaxy Swirl",
+      "set": {
+        "swirl": 2,
+        "zoom": 6,
+        "driftY": 0,
+        "driftRandom": 0.5,
+        "blockSize": 3,
+        "trailFrames": 80,
+        "blendMode": 2,
+        "hueShift": 3
+      },
+      "id": "galaxy-swirl"
+    },
+    {
+      "name": "Warp Tunnel",
+      "set": {
+        "zoom": -25,
+        "driftY": 0,
+        "driftRandom": 0,
+        "blockSize": 2,
+        "trailFrames": 30,
+        "blendMode": 1,
+        "emitThreshold": 50
+      },
+      "id": "warp-tunnel"
+    },
+    {
+      "name": "Rainbow Comet",
+      "set": {
+        "driftX": -6,
+        "driftY": 0,
+        "hueShift": 8,
+        "trailFrames": 50,
+        "emitThreshold": 50,
+        "blendMode": 2
+      },
+      "id": "rainbow-comet"
+    },
+    {
+      "name": "Digital Melt",
+      "set": {
+        "blockSize": 8,
+        "driftY": 4,
+        "driftRandom": 3,
+        "changeEvery": 1,
+        "trailFrames": 200,
+        "blendMode": 3,
+        "emitThreshold": 45
+      },
+      "id": "digital-melt"
+    },
+    {
+      "name": "RGB Galaxy",
+      "set": {
+        "swirl": 1.2,
+        "channelSpread": 150,
+        "blockSize": 3,
+        "trailFrames": 60,
+        "driftY": 0,
+        "blendMode": 2
+      },
+      "id": "rgb-galaxy"
+    }
+  ],
+  "passes": [
+    {
+      "shader": "main.frag"
+    }
+  ]
+}
