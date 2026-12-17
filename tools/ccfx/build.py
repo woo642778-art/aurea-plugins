@@ -130,6 +130,17 @@ SUITES = {
         notice_pt=("Equivalente independente da ferramenta \"{orig}\" da Mettle para o AUREA, escrito do zero "
                    "(matematica, presets e materiais proprios; nenhum codigo, preset ou recurso da Mettle). "
                    "Sem vinculo com a Mettle ou a Maxon.")),
+    "crossphere": dict(
+        modules=["kx_power", "kx_droste"],
+        id_prefix="community.kxfx.", out="crossphere", cat_prefix="KX ", bundle="kx-all.zip",
+        format=3.1, version="1.0.0",
+        author="aurea-plugins (independent implementation)",
+        notice_en=("Independent counterpart of the CROSSPHERE tool \"{orig}\" for AUREA, written from scratch "
+                   "(own maths, presets and look; no CROSSPHERE code, presets or assets). Not affiliated with "
+                   "or endorsed by CROSSPHERE or aescripts."),
+        notice_pt=("Equivalente independente da ferramenta \"{orig}\" da CROSSPHERE para o AUREA, escrito do zero "
+                   "(matematica, presets e visual proprios; nenhum codigo, preset ou recurso da CROSSPHERE). "
+                   "Sem vinculo com a CROSSPHERE ou a aescripts.")),
 }
 SUITE = SUITES["cycore"]
 

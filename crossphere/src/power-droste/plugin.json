@@ -1,0 +1,976 @@
+{
+  "aureaPlugin": 3.1,
+  "id": "community.kxfx.power-droste",
+  "version": "1.0.0",
+  "author": "aurea-plugins (independent implementation)",
+  "name": {
+    "en": "KX Power Droste",
+    "pt-BR": "KX Power Droste"
+  },
+  "description": {
+    "en": "The layer repeated inside itself: nested levels or a conformal spiral with any number of strands (also reversed), inner copy scale / position / rotation, next level shown in the inner frame or through transparency, infinite zoom and spiral rotation, an unroll from the spiral to the straight log-polar strip, up to four layers cycling per strand or level with hue shifts and depth fog, mip filtered sampling from the analytic derivative plus supersampling, and a 3D mode: a plane in the comp camera that can sink into a vortex funnel or terraces, lit, self shadowed and with depth of field. Independent counterpart of the CROSSPHERE tool \"Power Droste\" for AUREA, written from scratch (own maths, presets and look; no CROSSPHERE code, presets or assets). Not affiliated with or endorsed by CROSSPHERE or aescripts.",
+    "pt-BR": "The layer repeated inside itself: nested levels or a conformal spiral with any number of strands (also reversed), inner copy scale / position / rotation, next level shown in the inner frame or through transparency, infinite zoom and spiral rotation, an unroll from the spiral to the straight log-polar strip, up to four layers cycling per strand or level with hue shifts and depth fog, mip filtered sampling from the analytic derivative plus supersampling, and a 3D mode: a plane in the comp camera that can sink into a vortex funnel or terraces, lit, self shadowed and with depth of field. Equivalente independente da ferramenta \"Power Droste\" da CROSSPHERE para o AUREA, escrito do zero (matematica, presets e visual proprios; nenhum codigo, preset ou recurso da CROSSPHERE). Sem vinculo com a CROSSPHERE ou a aescripts."
+  },
+  "category": "KX Distort",
+  "kind": "shader3d",
+  "params": [
+    {
+      "id": "mode",
+      "type": "enum",
+      "label": "Mode",
+      "options": [
+        "Levels (nested copies)",
+        "Strands (spiral)"
+      ],
+      "default": 1
+    },
+    {
+      "id": "strands",
+      "type": "int",
+      "label": "Strands",
+      "default": 1,
+      "min": -12,
+      "max": 12,
+      "visible_if": {
+        "param": "mode",
+        "equals": 1
+      }
+    },
+    {
+      "id": "innerScale",
+      "type": "float",
+      "label": "Inner Copy Scale (%)",
+      "default": 30,
+      "min": 1,
+      "max": 95
+    },
+    {
+      "id": "innerPos",
+      "type": "point",
+      "label": "Inner Copy Position",
+      "default": [
+        0.5,
+        0.5
+      ]
+    },
+    {
+      "id": "innerRot",
+      "type": "angle",
+      "label": "Inner Copy Rotation",
+      "default": 0,
+      "min": -360,
+      "max": 360
+    },
+    {
+      "id": "holeMode",
+      "type": "enum",
+      "label": "Show Next Level In",
+      "options": [
+        "Inner Copy Frame",
+        "Layer Transparency",
+        "Both"
+      ],
+      "default": 0
+    },
+    {
+      "id": "maxLevels",
+      "type": "int",
+      "label": "Maximum Levels Deep",
+      "default": 12,
+      "min": 1,
+      "max": 30
+    },
+    {
+      "id": "zoom",
+      "type": "float",
+      "label": "Zoom (levels)",
+      "default": 0,
+      "min": -1000,
+      "max": 1000
+    },
+    {
+      "id": "zoomSpeed",
+      "type": "float",
+      "label": "Zoom Speed (levels/s)",
+      "default": 0,
+      "min": -50,
+      "max": 50
+    },
+    {
+      "id": "spin",
+      "type": "angle",
+      "label": "Spiral Rotation",
+      "default": 0,
+      "min": -3600,
+      "max": 3600
+    },
+    {
+      "id": "spinSpeed",
+      "type": "float",
+      "label": "Spiral Rotation Speed (deg/s)",
+      "default": 0,
+      "min": -3600,
+      "max": 3600
+    },
+    {
+      "id": "unroll",
+      "type": "float",
+      "label": "Unroll (%)",
+      "default": 0,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "unrollAngle",
+      "type": "angle",
+      "label": "Unroll Cut Angle",
+      "default": 180,
+      "min": -360,
+      "max": 360
+    },
+    {
+      "id": "stripScale",
+      "type": "float",
+      "label": "Unroll Strip Scale (%)",
+      "default": 100,
+      "min": 1,
+      "max": 1000
+    },
+    {
+      "id": "layerCycle",
+      "type": "int",
+      "label": "Layers Per Cycle",
+      "default": 1,
+      "min": 1,
+      "max": 4
+    },
+    {
+      "id": "strandL1",
+      "type": "layerImage",
+      "label": "Strand / Level Layer 2"
+    },
+    {
+      "id": "strandL2",
+      "type": "layerImage",
+      "label": "Strand / Level Layer 3"
+    },
+    {
+      "id": "strandL3",
+      "type": "layerImage",
+      "label": "Strand / Level Layer 4"
+    },
+    {
+      "id": "strandHue",
+      "type": "float",
+      "label": "Hue Shift Per Strand (deg)",
+      "default": 0,
+      "min": -180,
+      "max": 180
+    },
+    {
+      "id": "levelHue",
+      "type": "float",
+      "label": "Hue Shift Per Level (deg)",
+      "default": 0,
+      "min": -180,
+      "max": 180
+    },
+    {
+      "id": "fogAmt",
+      "type": "float",
+      "label": "Depth Fog (% per level)",
+      "default": 0,
+      "min": 0,
+      "max": 400
+    },
+    {
+      "id": "fogColor",
+      "type": "color",
+      "label": "Depth Fog Colour",
+      "default": "#000000"
+    },
+    {
+      "id": "cropMode",
+      "type": "enum",
+      "label": "Shape",
+      "options": [
+        "Infinite",
+        "Layer Rectangle",
+        "Circle"
+      ],
+      "default": 0
+    },
+    {
+      "id": "cropScale",
+      "type": "float",
+      "label": "Shape Size (%)",
+      "default": 100,
+      "min": 1,
+      "max": 1000
+    },
+    {
+      "id": "aa",
+      "type": "enum",
+      "label": "Antialiasing",
+      "options": [
+        "Mip Filtered",
+        "Mip Filtered + 4x Supersampling"
+      ],
+      "default": 1
+    },
+    {
+      "id": "exposure",
+      "type": "float",
+      "label": "Exposure (stops)",
+      "default": 0,
+      "min": -8,
+      "max": 8
+    },
+    {
+      "id": "threeD",
+      "type": "bool",
+      "label": "3D Plane In Comp Camera",
+      "default": false
+    },
+    {
+      "id": "centerNull",
+      "type": "layer",
+      "label": "Plane Null (follow)",
+      "accept": [
+        "null"
+      ],
+      "visible_if": {
+        "param": "threeD",
+        "equals": true
+      }
+    },
+    {
+      "id": "posX",
+      "type": "float",
+      "label": "Position X Offset",
+      "default": 0,
+      "min": -20000,
+      "max": 20000,
+      "visible_if": {
+        "param": "threeD",
+        "equals": true
+      }
+    },
+    {
+      "id": "posY",
+      "type": "float",
+      "label": "Position Y Offset",
+      "default": 0,
+      "min": -20000,
+      "max": 20000,
+      "visible_if": {
+        "param": "threeD",
+        "equals": true
+      }
+    },
+    {
+      "id": "posZ",
+      "type": "float",
+      "label": "Position Z Offset",
+      "default": 0,
+      "min": -20000,
+      "max": 20000,
+      "visible_if": {
+        "param": "threeD",
+        "equals": true
+      }
+    },
+    {
+      "id": "rotX",
+      "type": "angle",
+      "label": "Rotation X",
+      "default": -35,
+      "min": -360,
+      "max": 360,
+      "visible_if": {
+        "param": "threeD",
+        "equals": true
+      }
+    },
+    {
+      "id": "rotY",
+      "type": "angle",
+      "label": "Rotation Y",
+      "default": 15,
+      "min": -360,
+      "max": 360,
+      "visible_if": {
+        "param": "threeD",
+        "equals": true
+      }
+    },
+    {
+      "id": "rotZ",
+      "type": "angle",
+      "label": "Rotation Z",
+      "default": 0,
+      "min": -360,
+      "max": 360,
+      "visible_if": {
+        "param": "threeD",
+        "equals": true
+      }
+    },
+    {
+      "id": "spinX",
+      "type": "float",
+      "label": "Spin X (deg/s)",
+      "default": 0,
+      "min": -720,
+      "max": 720,
+      "visible_if": {
+        "param": "threeD",
+        "equals": true
+      }
+    },
+    {
+      "id": "spinY",
+      "type": "float",
+      "label": "Spin Y (deg/s)",
+      "default": 0,
+      "min": -720,
+      "max": 720,
+      "visible_if": {
+        "param": "threeD",
+        "equals": true
+      }
+    },
+    {
+      "id": "spinZ",
+      "type": "float",
+      "label": "Spin Z (deg/s)",
+      "default": 0,
+      "min": -720,
+      "max": 720,
+      "visible_if": {
+        "param": "threeD",
+        "equals": true
+      }
+    },
+    {
+      "id": "objScale",
+      "type": "float",
+      "label": "Plane Scale (%)",
+      "default": 100,
+      "min": 1,
+      "max": 2000,
+      "visible_if": {
+        "param": "threeD",
+        "equals": true
+      }
+    },
+    {
+      "id": "vortex",
+      "type": "float",
+      "label": "Vortex Depth (px per level)",
+      "default": 0,
+      "min": -2000,
+      "max": 2000,
+      "visible_if": {
+        "param": "threeD",
+        "equals": true
+      }
+    },
+    {
+      "id": "vortexLevels",
+      "type": "float",
+      "label": "Vortex Levels",
+      "default": 6,
+      "min": 0.5,
+      "max": 30,
+      "visible_if": {
+        "param": "threeD",
+        "equals": true
+      }
+    },
+    {
+      "id": "vortexShape",
+      "type": "enum",
+      "label": "Vortex Shape",
+      "options": [
+        "Smooth Funnel",
+        "Terraces"
+      ],
+      "default": 0,
+      "visible_if": {
+        "param": "threeD",
+        "equals": true
+      }
+    },
+    {
+      "id": "lit",
+      "type": "bool",
+      "label": "Lighting",
+      "default": true,
+      "visible_if": {
+        "param": "threeD",
+        "equals": true
+      }
+    },
+    {
+      "id": "surfRough",
+      "type": "float",
+      "label": "Roughness (%)",
+      "default": 45,
+      "min": 0,
+      "max": 100,
+      "visible_if": {
+        "param": "threeD",
+        "equals": true
+      }
+    },
+    {
+      "id": "surfMetal",
+      "type": "float",
+      "label": "Metalness (%)",
+      "default": 0,
+      "min": 0,
+      "max": 100,
+      "visible_if": {
+        "param": "threeD",
+        "equals": true
+      }
+    },
+    {
+      "id": "surfCoat",
+      "type": "float",
+      "label": "Clear Coat (%)",
+      "default": 15,
+      "min": 0,
+      "max": 100,
+      "visible_if": {
+        "param": "threeD",
+        "equals": true
+      }
+    },
+    {
+      "id": "selfIllum",
+      "type": "float",
+      "label": "Self Illumination (%)",
+      "default": 20,
+      "min": 0,
+      "max": 400,
+      "visible_if": {
+        "param": "threeD",
+        "equals": true
+      }
+    },
+    {
+      "id": "roughAdj",
+      "type": "float",
+      "label": "Roughness Scale (%)",
+      "default": 100,
+      "min": 0,
+      "max": 400,
+      "visible_if": {
+        "param": "threeD",
+        "equals": true
+      }
+    },
+    {
+      "id": "refrStrength",
+      "type": "float",
+      "label": "Refraction Amount",
+      "default": 140,
+      "min": 0,
+      "max": 2000,
+      "visible_if": {
+        "param": "threeD",
+        "equals": true
+      }
+    },
+    {
+      "id": "envType",
+      "type": "enum",
+      "label": "Environment",
+      "options": [
+        "Studio Softboxes",
+        "Outdoor Sky",
+        "Chrome Horizon",
+        "Neon Strips",
+        "Warm Interior",
+        "Source Layer (panorama)",
+        "Environment Layer (panorama)"
+      ],
+      "default": 0,
+      "visible_if": {
+        "param": "threeD",
+        "equals": true
+      }
+    },
+    {
+      "id": "envBright",
+      "type": "float",
+      "label": "Environment Intensity",
+      "default": 100,
+      "min": 0,
+      "max": 1000,
+      "visible_if": {
+        "param": "threeD",
+        "equals": true
+      }
+    },
+    {
+      "id": "envRot",
+      "type": "angle",
+      "label": "Environment Rotation",
+      "default": 0,
+      "min": -360,
+      "max": 360,
+      "visible_if": {
+        "param": "threeD",
+        "equals": true
+      }
+    },
+    {
+      "id": "envTilt",
+      "type": "angle",
+      "label": "Environment Tilt",
+      "default": 0,
+      "min": -90,
+      "max": 90,
+      "visible_if": {
+        "param": "threeD",
+        "equals": true
+      }
+    },
+    {
+      "id": "envLayer",
+      "type": "layerImage",
+      "label": "Environment Layer",
+      "visible_if": {
+        "param": "threeD",
+        "equals": true
+      }
+    },
+    {
+      "id": "lightLayer",
+      "type": "layer",
+      "label": "Key Light Layer (follow)",
+      "accept": [
+        "light",
+        "null"
+      ],
+      "visible_if": {
+        "param": "threeD",
+        "equals": true
+      }
+    },
+    {
+      "id": "keyAz",
+      "type": "angle",
+      "label": "Key Light Direction",
+      "default": -40,
+      "min": -360,
+      "max": 360,
+      "visible_if": {
+        "param": "threeD",
+        "equals": true
+      }
+    },
+    {
+      "id": "keyEl",
+      "type": "angle",
+      "label": "Key Light Height",
+      "default": 40,
+      "min": -90,
+      "max": 90,
+      "visible_if": {
+        "param": "threeD",
+        "equals": true
+      }
+    },
+    {
+      "id": "keyColor",
+      "type": "color",
+      "label": "Key Light Colour",
+      "default": "#FFF4E6",
+      "visible_if": {
+        "param": "threeD",
+        "equals": true
+      }
+    },
+    {
+      "id": "keyInt",
+      "type": "float",
+      "label": "Key Light Intensity",
+      "default": 110,
+      "min": 0,
+      "max": 1000,
+      "visible_if": {
+        "param": "threeD",
+        "equals": true
+      }
+    },
+    {
+      "id": "fillColor",
+      "type": "color",
+      "label": "Fill Light Colour",
+      "default": "#C8D8FF",
+      "visible_if": {
+        "param": "threeD",
+        "equals": true
+      }
+    },
+    {
+      "id": "fillInt",
+      "type": "float",
+      "label": "Fill Light Intensity",
+      "default": 35,
+      "min": 0,
+      "max": 1000,
+      "visible_if": {
+        "param": "threeD",
+        "equals": true
+      }
+    },
+    {
+      "id": "selfShadow",
+      "type": "bool",
+      "label": "Vortex Self Shadows",
+      "default": true,
+      "visible_if": {
+        "param": "threeD",
+        "equals": true
+      }
+    },
+    {
+      "id": "shadowSoft",
+      "type": "float",
+      "label": "Shadow Softness",
+      "default": 20,
+      "min": 0,
+      "max": 100,
+      "visible_if": {
+        "param": "threeD",
+        "equals": true
+      }
+    },
+    {
+      "id": "shadowDark",
+      "type": "float",
+      "label": "Shadow Darkness (%)",
+      "default": 80,
+      "min": 0,
+      "max": 100,
+      "visible_if": {
+        "param": "threeD",
+        "equals": true
+      }
+    },
+    {
+      "id": "aoAmt",
+      "type": "float",
+      "label": "Vortex Occlusion (%)",
+      "default": 40,
+      "min": 0,
+      "max": 100,
+      "visible_if": {
+        "param": "threeD",
+        "equals": true
+      }
+    },
+    {
+      "id": "dofOn",
+      "type": "bool",
+      "label": "Depth of Field",
+      "default": false,
+      "visible_if": {
+        "param": "threeD",
+        "equals": true
+      }
+    },
+    {
+      "id": "focusMode",
+      "type": "enum",
+      "label": "Focus On",
+      "options": [
+        "Distance",
+        "Plane Centre",
+        "Focus Null"
+      ],
+      "default": 1,
+      "visible_if": {
+        "param": "threeD",
+        "equals": true
+      }
+    },
+    {
+      "id": "focusNull",
+      "type": "layer",
+      "label": "Focus Null",
+      "accept": [
+        "null"
+      ],
+      "visible_if": {
+        "param": "threeD",
+        "equals": true
+      }
+    },
+    {
+      "id": "focusDist",
+      "type": "float",
+      "label": "Focus Distance (px)",
+      "default": 1800,
+      "min": 1,
+      "max": 100000,
+      "visible_if": {
+        "param": "threeD",
+        "equals": true
+      }
+    },
+    {
+      "id": "dofBlur",
+      "type": "float",
+      "label": "Blur At Infinity (px)",
+      "default": 60,
+      "min": 0,
+      "max": 400,
+      "visible_if": {
+        "param": "threeD",
+        "equals": true
+      }
+    },
+    {
+      "id": "dofMax",
+      "type": "float",
+      "label": "Maximum Blur (px)",
+      "default": 40,
+      "min": 1,
+      "max": 120,
+      "visible_if": {
+        "param": "threeD",
+        "equals": true
+      }
+    },
+    {
+      "id": "outMode",
+      "type": "enum",
+      "label": "Output",
+      "options": [
+        "Shaded",
+        "Depth"
+      ],
+      "default": 0,
+      "visible_if": {
+        "param": "threeD",
+        "equals": true
+      }
+    },
+    {
+      "id": "depthFar",
+      "type": "float",
+      "label": "Depth Range (px)",
+      "default": 5000,
+      "min": 1,
+      "max": 100000,
+      "visible_if": {
+        "param": "threeD",
+        "equals": true
+      }
+    },
+    {
+      "id": "compMode",
+      "type": "enum",
+      "label": "Composite",
+      "options": [
+        "Effect Only",
+        "Over Original Layer",
+        "Behind Original Layer"
+      ],
+      "default": 0
+    }
+  ],
+  "presets": [
+    {
+      "name": "Classic Spiral",
+      "set": {},
+      "id": "classic-spiral"
+    },
+    {
+      "name": "Nested Frames",
+      "set": {
+        "mode": 0
+      },
+      "id": "nested-frames"
+    },
+    {
+      "name": "Infinite Zoom",
+      "set": {
+        "mode": 0,
+        "zoomSpeed": 0.5,
+        "innerScale": 40
+      },
+      "id": "infinite-zoom"
+    },
+    {
+      "name": "Spiral Zoom",
+      "set": {
+        "zoomSpeed": 0.4,
+        "aa": 1
+      },
+      "id": "spiral-zoom"
+    },
+    {
+      "name": "Twin Strands",
+      "set": {
+        "strands": 2,
+        "innerScale": 45
+      },
+      "id": "twin-strands"
+    },
+    {
+      "name": "Five Arm Galaxy",
+      "set": {
+        "strands": 5,
+        "innerScale": 60,
+        "cropMode": 2,
+        "fogAmt": 25
+      },
+      "id": "five-arm-galaxy"
+    },
+    {
+      "name": "Reverse Spiral",
+      "set": {
+        "strands": -1
+      },
+      "id": "reverse-spiral"
+    },
+    {
+      "name": "Off Centre Copy",
+      "set": {
+        "innerPos": [
+          0.66,
+          0.42
+        ],
+        "innerScale": 28,
+        "mode": 0
+      },
+      "id": "off-centre-copy"
+    },
+    {
+      "name": "Rotated Copy",
+      "set": {
+        "innerRot": 25,
+        "mode": 0,
+        "innerScale": 55
+      },
+      "id": "rotated-copy"
+    },
+    {
+      "name": "Half Unrolled",
+      "set": {
+        "unroll": 50
+      },
+      "id": "half-unrolled"
+    },
+    {
+      "name": "Unrolled Strip",
+      "set": {
+        "unroll": 100,
+        "stripScale": 35
+      },
+      "id": "unrolled-strip"
+    },
+    {
+      "name": "Rainbow Levels",
+      "set": {
+        "levelHue": 40,
+        "strands": 3,
+        "innerScale": 50
+      },
+      "id": "rainbow-levels"
+    },
+    {
+      "name": "Floor Plane",
+      "set": {
+        "threeD": true,
+        "rotX": -60,
+        "cropMode": 2,
+        "cropScale": 160
+      },
+      "id": "floor-plane"
+    },
+    {
+      "name": "Vortex Tunnel",
+      "set": {
+        "threeD": true,
+        "vortex": 120,
+        "rotX": -40,
+        "cropMode": 2,
+        "cropScale": 130,
+        "strands": 2,
+        "innerScale": 45
+      },
+      "id": "vortex-tunnel"
+    },
+    {
+      "name": "Terraced Vortex",
+      "set": {
+        "threeD": true,
+        "vortex": 90,
+        "vortexShape": 1,
+        "rotX": -45,
+        "mode": 0,
+        "cropMode": 2,
+        "cropScale": 140
+      },
+      "id": "terraced-vortex"
+    },
+    {
+      "name": "Tilted With Focus",
+      "set": {
+        "threeD": true,
+        "rotX": -55,
+        "dofOn": true,
+        "dofBlur": 100,
+        "cropMode": 1,
+        "cropScale": 220
+      },
+      "id": "tilted-with-focus"
+    }
+  ],
+  "passes": [
+    {
+      "shader": "pass1.frag",
+      "target": "vme",
+      "scale": 0.125
+    },
+    {
+      "shader": "pass2.frag",
+      "target": "vmi",
+      "scale": 0.125,
+      "inputs": {
+        "vme": "vme"
+      }
+    },
+    {
+      "shader": "pass3.frag",
+      "target": "kxR",
+      "inputs": {
+        "vme": "vme",
+        "vmi": "vmi"
+      }
+    },
+    {
+      "shader": "pass4.frag",
+      "target": "kxZ",
+      "inputs": {
+        "vme": "vme",
+        "vmi": "vmi"
+      }
+    },
+    {
+      "shader": "pass5.frag",
+      "inputs": {
+        "kxR": "kxR",
+        "kxZ": "kxZ"
+      }
+    }
+  ]
+}

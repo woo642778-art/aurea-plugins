@@ -1,0 +1,950 @@
+{
+  "aureaPlugin": 3.1,
+  "id": "community.kxfx.power-sphere",
+  "version": "1.0.0",
+  "author": "aurea-plugins (independent implementation)",
+  "name": {
+    "en": "KX Power Sphere",
+    "pt-BR": "KX Power Sphere"
+  },
+  "description": {
+    "en": "The layer wrapped on a sphere in the comp camera: exact ray traced sphere with ellipsoid stretch, a constant-curvature peel unfold to a flat disc and on to an inside-out bowl, or an unroll to the flat equirectangular sheet, partial coverage, equirectangular / disc / planar mapping with repeat, offset, scroll and flips, transparent textures showing the far wall, disco ball and mosaic facets, image based light, key and second light layers, soft self shadows through transparency, a shadow catching floor and depth of field. Independent counterpart of the CROSSPHERE tool \"Power Sphere\" for AUREA, written from scratch (own maths, presets and look; no CROSSPHERE code, presets or assets). Not affiliated with or endorsed by CROSSPHERE or aescripts.",
+    "pt-BR": "The layer wrapped on a sphere in the comp camera: exact ray traced sphere with ellipsoid stretch, a constant-curvature peel unfold to a flat disc and on to an inside-out bowl, or an unroll to the flat equirectangular sheet, partial coverage, equirectangular / disc / planar mapping with repeat, offset, scroll and flips, transparent textures showing the far wall, disco ball and mosaic facets, image based light, key and second light layers, soft self shadows through transparency, a shadow catching floor and depth of field. Equivalente independente da ferramenta \"Power Sphere\" da CROSSPHERE para o AUREA, escrito do zero (matematica, presets e visual proprios; nenhum codigo, preset ou recurso da CROSSPHERE). Sem vinculo com a CROSSPHERE ou a aescripts."
+  },
+  "category": "KX 3D",
+  "kind": "shader3d",
+  "params": [
+    {
+      "id": "centerNull",
+      "type": "layer",
+      "label": "Object Null (follow)",
+      "accept": [
+        "null"
+      ]
+    },
+    {
+      "id": "posX",
+      "type": "float",
+      "label": "Position X Offset",
+      "default": 0,
+      "min": -20000,
+      "max": 20000
+    },
+    {
+      "id": "posY",
+      "type": "float",
+      "label": "Position Y Offset",
+      "default": 0,
+      "min": -20000,
+      "max": 20000
+    },
+    {
+      "id": "posZ",
+      "type": "float",
+      "label": "Position Z Offset",
+      "default": 0,
+      "min": -20000,
+      "max": 20000
+    },
+    {
+      "id": "rotX",
+      "type": "angle",
+      "label": "Rotation X",
+      "default": -12,
+      "min": -360,
+      "max": 360
+    },
+    {
+      "id": "rotY",
+      "type": "angle",
+      "label": "Rotation Y",
+      "default": 20,
+      "min": -360,
+      "max": 360
+    },
+    {
+      "id": "rotZ",
+      "type": "angle",
+      "label": "Rotation Z",
+      "default": 0,
+      "min": -360,
+      "max": 360
+    },
+    {
+      "id": "spinX",
+      "type": "float",
+      "label": "Spin X (deg/s)",
+      "default": 0,
+      "min": -720,
+      "max": 720
+    },
+    {
+      "id": "spinY",
+      "type": "float",
+      "label": "Spin Y (deg/s)",
+      "default": 0,
+      "min": -720,
+      "max": 720
+    },
+    {
+      "id": "spinZ",
+      "type": "float",
+      "label": "Spin Z (deg/s)",
+      "default": 0,
+      "min": -720,
+      "max": 720
+    },
+    {
+      "id": "objRadius",
+      "type": "float",
+      "label": "Radius (px)",
+      "default": 360,
+      "min": 1,
+      "max": 20000
+    },
+    {
+      "id": "objScale",
+      "type": "float",
+      "label": "Scale (%)",
+      "default": 100,
+      "min": 1,
+      "max": 2000
+    },
+    {
+      "id": "scaleX",
+      "type": "float",
+      "label": "Stretch X (%)",
+      "default": 100,
+      "min": 1,
+      "max": 1000
+    },
+    {
+      "id": "scaleY",
+      "type": "float",
+      "label": "Stretch Y (%)",
+      "default": 100,
+      "min": 1,
+      "max": 1000
+    },
+    {
+      "id": "scaleZ",
+      "type": "float",
+      "label": "Stretch Z (%)",
+      "default": 100,
+      "min": 1,
+      "max": 1000
+    },
+    {
+      "id": "unfoldStyle",
+      "type": "enum",
+      "label": "Unfold Style",
+      "options": [
+        "Peel (constant curvature)",
+        "To Rectangle (equirectangular)"
+      ],
+      "default": 0
+    },
+    {
+      "id": "unfold",
+      "type": "float",
+      "label": "Unfold (%)",
+      "default": 0,
+      "min": 0,
+      "max": 200
+    },
+    {
+      "id": "unfoldLon",
+      "type": "angle",
+      "label": "Unfold Centre Longitude",
+      "default": 0,
+      "min": -360,
+      "max": 360
+    },
+    {
+      "id": "unfoldLat",
+      "type": "angle",
+      "label": "Unfold Centre Latitude",
+      "default": 0,
+      "min": -90,
+      "max": 90,
+      "visible_if": {
+        "param": "unfoldStyle",
+        "equals": 0
+      }
+    },
+    {
+      "id": "cover",
+      "type": "float",
+      "label": "Coverage (%)",
+      "default": 100,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "sizeKeep",
+      "type": "float",
+      "label": "Keep Size While Unfolding (%)",
+      "default": 0,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "recentre",
+      "type": "float",
+      "label": "Keep Centre While Unfolding (%)",
+      "default": 100,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "seamLon",
+      "type": "angle",
+      "label": "Texture Longitude Offset",
+      "default": 0,
+      "min": -360,
+      "max": 360
+    },
+    {
+      "id": "mapping",
+      "type": "enum",
+      "label": "Texture Mapping",
+      "options": [
+        "Equirectangular",
+        "Disc (around unfold centre)",
+        "Planar Front"
+      ],
+      "default": 0
+    },
+    {
+      "id": "repU",
+      "type": "float",
+      "label": "Repeat U",
+      "default": 1,
+      "min": 0.05,
+      "max": 100
+    },
+    {
+      "id": "repV",
+      "type": "float",
+      "label": "Repeat V",
+      "default": 1,
+      "min": 0.05,
+      "max": 100
+    },
+    {
+      "id": "offU",
+      "type": "float",
+      "label": "Offset U (%)",
+      "default": 0,
+      "min": -1000,
+      "max": 1000
+    },
+    {
+      "id": "offV",
+      "type": "float",
+      "label": "Offset V (%)",
+      "default": 0,
+      "min": -1000,
+      "max": 1000
+    },
+    {
+      "id": "scrollU",
+      "type": "float",
+      "label": "Scroll U (%/s)",
+      "default": 0,
+      "min": -1000,
+      "max": 1000
+    },
+    {
+      "id": "scrollV",
+      "type": "float",
+      "label": "Scroll V (%/s)",
+      "default": 0,
+      "min": -1000,
+      "max": 1000
+    },
+    {
+      "id": "mapTile",
+      "type": "bool",
+      "label": "Tile Texture",
+      "default": true
+    },
+    {
+      "id": "flipU",
+      "type": "bool",
+      "label": "Flip U",
+      "default": false
+    },
+    {
+      "id": "flipV",
+      "type": "bool",
+      "label": "Flip V",
+      "default": false
+    },
+    {
+      "id": "alphaMode",
+      "type": "enum",
+      "label": "Texture Transparency",
+      "options": [
+        "Soft (see through)",
+        "Cut Out"
+      ],
+      "default": 0
+    },
+    {
+      "id": "texOpacity",
+      "type": "float",
+      "label": "Opacity (%)",
+      "default": 100,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "backMode",
+      "type": "enum",
+      "label": "Inside / Back Side",
+      "options": [
+        "Texture",
+        "Darkened Texture",
+        "Solid Colour",
+        "Hidden"
+      ],
+      "default": 1
+    },
+    {
+      "id": "backColor",
+      "type": "color",
+      "label": "Back Side Colour",
+      "default": "#303030",
+      "visible_if": {
+        "param": "backMode",
+        "equals": 2
+      }
+    },
+    {
+      "id": "surfStyle",
+      "type": "enum",
+      "label": "Surface Style",
+      "options": [
+        "Smooth",
+        "Disco Ball (mirror facets)",
+        "Mosaic Facets",
+        "Pixel Mosaic (smooth)"
+      ],
+      "default": 0
+    },
+    {
+      "id": "facetRows",
+      "type": "float",
+      "label": "Facet Rows",
+      "default": 24,
+      "min": 2,
+      "max": 200
+    },
+    {
+      "id": "facetJitter",
+      "type": "float",
+      "label": "Facet Jitter (%)",
+      "default": 30,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "groutWidth",
+      "type": "float",
+      "label": "Grout Width (px)",
+      "default": 1.5,
+      "min": 0,
+      "max": 50
+    },
+    {
+      "id": "groutColor",
+      "type": "color",
+      "label": "Grout Colour",
+      "default": "#1A1A1A"
+    },
+    {
+      "id": "discoTint",
+      "type": "color",
+      "label": "Mirror Tint",
+      "default": "#E8ECF2"
+    },
+    {
+      "id": "facetTex",
+      "type": "float",
+      "label": "Mirror Takes Layer (%)",
+      "default": 35,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "facetRough",
+      "type": "float",
+      "label": "Mirror Roughness (%)",
+      "default": 10,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "surfRough",
+      "type": "float",
+      "label": "Roughness (%)",
+      "default": 40,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "surfMetal",
+      "type": "float",
+      "label": "Metalness (%)",
+      "default": 0,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "surfCoat",
+      "type": "float",
+      "label": "Clear Coat (%)",
+      "default": 25,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "selfIllum",
+      "type": "float",
+      "label": "Self Illumination (%)",
+      "default": 0,
+      "min": 0,
+      "max": 400
+    },
+    {
+      "id": "roughAdj",
+      "type": "float",
+      "label": "Roughness Scale (%)",
+      "default": 100,
+      "min": 0,
+      "max": 400
+    },
+    {
+      "id": "refrStrength",
+      "type": "float",
+      "label": "Refraction Amount",
+      "default": 140,
+      "min": 0,
+      "max": 2000
+    },
+    {
+      "id": "envType",
+      "type": "enum",
+      "label": "Environment",
+      "options": [
+        "Studio Softboxes",
+        "Outdoor Sky",
+        "Chrome Horizon",
+        "Neon Strips",
+        "Warm Interior",
+        "Source Layer (panorama)",
+        "Environment Layer (panorama)"
+      ],
+      "default": 0
+    },
+    {
+      "id": "envBright",
+      "type": "float",
+      "label": "Environment Intensity",
+      "default": 100,
+      "min": 0,
+      "max": 1000
+    },
+    {
+      "id": "envRot",
+      "type": "angle",
+      "label": "Environment Rotation",
+      "default": 0,
+      "min": -360,
+      "max": 360
+    },
+    {
+      "id": "envTilt",
+      "type": "angle",
+      "label": "Environment Tilt",
+      "default": 0,
+      "min": -90,
+      "max": 90
+    },
+    {
+      "id": "envLayer",
+      "type": "layerImage",
+      "label": "Environment Layer"
+    },
+    {
+      "id": "lightLayer",
+      "type": "layer",
+      "label": "Key Light Layer (follow)",
+      "accept": [
+        "light",
+        "null"
+      ]
+    },
+    {
+      "id": "keyAz",
+      "type": "angle",
+      "label": "Key Light Direction",
+      "default": -40,
+      "min": -360,
+      "max": 360
+    },
+    {
+      "id": "keyEl",
+      "type": "angle",
+      "label": "Key Light Height",
+      "default": 35,
+      "min": -90,
+      "max": 90
+    },
+    {
+      "id": "keyColor",
+      "type": "color",
+      "label": "Key Light Colour",
+      "default": "#FFF4E6"
+    },
+    {
+      "id": "keyInt",
+      "type": "float",
+      "label": "Key Light Intensity",
+      "default": 120,
+      "min": 0,
+      "max": 1000
+    },
+    {
+      "id": "fillColor",
+      "type": "color",
+      "label": "Fill Light Colour",
+      "default": "#C8D8FF"
+    },
+    {
+      "id": "fillInt",
+      "type": "float",
+      "label": "Fill Light Intensity",
+      "default": 25,
+      "min": 0,
+      "max": 1000
+    },
+    {
+      "id": "light2Layer",
+      "type": "layer",
+      "label": "Second Light Layer",
+      "accept": [
+        "light",
+        "null"
+      ]
+    },
+    {
+      "id": "l2Color",
+      "type": "color",
+      "label": "Second Light Colour",
+      "default": "#FFD2A0"
+    },
+    {
+      "id": "l2Int",
+      "type": "float",
+      "label": "Second Light Intensity",
+      "default": 80,
+      "min": 0,
+      "max": 1000
+    },
+    {
+      "id": "l2Falloff",
+      "type": "float",
+      "label": "Second Light Falloff (px)",
+      "default": 0,
+      "min": 0,
+      "max": 100000
+    },
+    {
+      "id": "selfShadow",
+      "type": "bool",
+      "label": "Self Shadows",
+      "default": true
+    },
+    {
+      "id": "shadowSoft",
+      "type": "float",
+      "label": "Shadow Softness",
+      "default": 20,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "shadowDark",
+      "type": "float",
+      "label": "Shadow Darkness (%)",
+      "default": 85,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "aoAmt",
+      "type": "float",
+      "label": "Inside Occlusion (%)",
+      "default": 40,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "floorMode",
+      "type": "enum",
+      "label": "Floor",
+      "options": [
+        "None",
+        "Shadow Catcher",
+        "Coloured Floor"
+      ],
+      "default": 0
+    },
+    {
+      "id": "floorY",
+      "type": "float",
+      "label": "Floor Height Below Centre (px)",
+      "default": 420,
+      "min": -20000,
+      "max": 20000
+    },
+    {
+      "id": "floorColor",
+      "type": "color",
+      "label": "Floor Colour",
+      "default": "#5A5A60"
+    },
+    {
+      "id": "floorFade",
+      "type": "float",
+      "label": "Floor Fade Radius (px)",
+      "default": 1600,
+      "min": 10,
+      "max": 100000
+    },
+    {
+      "id": "shadowOpacity",
+      "type": "float",
+      "label": "Floor Shadow Opacity (%)",
+      "default": 70,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "dofOn",
+      "type": "bool",
+      "label": "Depth of Field",
+      "default": false
+    },
+    {
+      "id": "focusMode",
+      "type": "enum",
+      "label": "Focus On",
+      "options": [
+        "Distance",
+        "Object Centre",
+        "Focus Null"
+      ],
+      "default": 1,
+      "visible_if": {
+        "param": "dofOn",
+        "equals": true
+      }
+    },
+    {
+      "id": "focusNull",
+      "type": "layer",
+      "label": "Focus Null",
+      "accept": [
+        "null"
+      ],
+      "visible_if": {
+        "param": "dofOn",
+        "equals": true
+      }
+    },
+    {
+      "id": "focusDist",
+      "type": "float",
+      "label": "Focus Distance (px)",
+      "default": 1800,
+      "min": 1,
+      "max": 100000,
+      "visible_if": {
+        "param": "dofOn",
+        "equals": true
+      }
+    },
+    {
+      "id": "dofBlur",
+      "type": "float",
+      "label": "Blur At Infinity (px)",
+      "default": 40,
+      "min": 0,
+      "max": 400,
+      "visible_if": {
+        "param": "dofOn",
+        "equals": true
+      }
+    },
+    {
+      "id": "dofMax",
+      "type": "float",
+      "label": "Maximum Blur (px)",
+      "default": 40,
+      "min": 1,
+      "max": 120,
+      "visible_if": {
+        "param": "dofOn",
+        "equals": true
+      }
+    },
+    {
+      "id": "quality",
+      "type": "enum",
+      "label": "Quality",
+      "options": [
+        "Draft",
+        "Good",
+        "Best"
+      ],
+      "default": 1
+    },
+    {
+      "id": "exposure",
+      "type": "float",
+      "label": "Exposure (stops)",
+      "default": 0,
+      "min": -8,
+      "max": 8
+    },
+    {
+      "id": "outMode",
+      "type": "enum",
+      "label": "Output",
+      "options": [
+        "Shaded",
+        "Normals",
+        "Depth",
+        "Texture UV",
+        "Matte"
+      ],
+      "default": 0
+    },
+    {
+      "id": "depthNear",
+      "type": "float",
+      "label": "Depth Near (px)",
+      "default": 1000,
+      "min": 0,
+      "max": 100000,
+      "visible_if": {
+        "param": "outMode",
+        "equals": 2
+      }
+    },
+    {
+      "id": "depthFar",
+      "type": "float",
+      "label": "Depth Far (px)",
+      "default": 4000,
+      "min": 1,
+      "max": 100000,
+      "visible_if": {
+        "param": "outMode",
+        "equals": 2
+      }
+    },
+    {
+      "id": "compMode",
+      "type": "enum",
+      "label": "Composite",
+      "options": [
+        "3D Only",
+        "Over Original Layer",
+        "Behind Original Layer"
+      ],
+      "default": 0
+    }
+  ],
+  "presets": [
+    {
+      "name": "Textured Globe",
+      "set": {},
+      "id": "textured-globe"
+    },
+    {
+      "name": "Spinning Planet",
+      "set": {
+        "spinY": 20,
+        "surfCoat": 10,
+        "surfRough": 60,
+        "keyInt": 160,
+        "fillInt": 8,
+        "envBright": 40
+      },
+      "id": "spinning-planet"
+    },
+    {
+      "name": "Peel Open To Disc",
+      "set": {
+        "mapping": 1,
+        "unfold": 100,
+        "rotX": -5,
+        "rotY": 10,
+        "sizeKeep": 100
+      },
+      "id": "peel-open-to-disc"
+    },
+    {
+      "name": "Half Peeled",
+      "set": {
+        "unfold": 55,
+        "rotY": 40
+      },
+      "id": "half-peeled"
+    },
+    {
+      "name": "Inside Out Bowl",
+      "set": {
+        "unfold": 160,
+        "rotX": -35,
+        "backMode": 0
+      },
+      "id": "inside-out-bowl"
+    },
+    {
+      "name": "Unroll To Equirect",
+      "set": {
+        "unfoldStyle": 1,
+        "unfold": 100,
+        "rotX": 0,
+        "rotY": 0,
+        "objRadius": 300
+      },
+      "id": "unroll-to-equirect"
+    },
+    {
+      "name": "Halfway To Cylinder",
+      "set": {
+        "unfoldStyle": 1,
+        "unfold": 50,
+        "rotY": 30
+      },
+      "id": "halfway-to-cylinder"
+    },
+    {
+      "name": "Disco Ball",
+      "set": {
+        "surfStyle": 1,
+        "facetRows": 20,
+        "envType": 0,
+        "keyInt": 300,
+        "spinY": 25,
+        "rotX": -10,
+        "facetRough": 14,
+        "facetTex": 15
+      },
+      "id": "disco-ball"
+    },
+    {
+      "name": "Mosaic Sphere",
+      "set": {
+        "surfStyle": 2,
+        "facetRows": 28,
+        "surfRough": 30
+      },
+      "id": "mosaic-sphere"
+    },
+    {
+      "name": "Chrome Ball",
+      "set": {
+        "surfMetal": 100,
+        "surfRough": 8,
+        "envType": 2
+      },
+      "id": "chrome-ball"
+    },
+    {
+      "name": "Open Hemisphere",
+      "set": {
+        "cover": 50,
+        "unfoldLon": 0,
+        "backMode": 2,
+        "rotY": 140,
+        "rotX": -30
+      },
+      "id": "open-hemisphere"
+    },
+    {
+      "name": "Egg Shape",
+      "set": {
+        "scaleY": 130,
+        "scaleX": 90,
+        "scaleZ": 90
+      },
+      "id": "egg-shape"
+    },
+    {
+      "name": "On The Floor",
+      "set": {
+        "floorMode": 1,
+        "floorY": 360,
+        "keyEl": 55,
+        "shadowSoft": 40
+      },
+      "id": "on-the-floor"
+    },
+    {
+      "name": "Shallow Focus",
+      "set": {
+        "dofOn": true,
+        "dofBlur": 220,
+        "spinY": 15,
+        "rotX": -30,
+        "objRadius": 480
+      },
+      "id": "shallow-focus"
+    }
+  ],
+  "passes": [
+    {
+      "shader": "pass1.frag",
+      "target": "vme",
+      "scale": 0.125
+    },
+    {
+      "shader": "pass2.frag",
+      "target": "vmi",
+      "scale": 0.125,
+      "inputs": {
+        "vme": "vme"
+      }
+    },
+    {
+      "shader": "pass3.frag",
+      "target": "kxR",
+      "inputs": {
+        "vme": "vme",
+        "vmi": "vmi"
+      }
+    },
+    {
+      "shader": "pass4.frag",
+      "target": "kxZ",
+      "inputs": {
+        "vme": "vme",
+        "vmi": "vmi"
+      }
+    },
+    {
+      "shader": "pass5.frag",
+      "inputs": {
+        "kxR": "kxR",
+        "kxZ": "kxZ"
+      }
+    }
+  ]
+}
