@@ -1,0 +1,440 @@
+{
+  "aureaPlugin": 3.1,
+  "id": "community.esfx.esc-polytrace",
+  "version": "1.0.0",
+  "author": "aurea-plugins (independent implementation)",
+  "name": {
+    "en": "Polytrace",
+    "pt-BR": "Polytrace"
+  },
+  "description": {
+    "en": "Algorithmic low-poly triangulation: jittered vertex lattice with randomness, noise drift and evolution, Delaunay-like shortest-diagonal split, detail-adaptive subdivision, up to eight custom points that pull the nearest vertex, average / centroid / vertex-gradient / solid / original fill, saturation, contrast and brightness, facet shading with relief and variation, wireframe and vertex dots, alpha respect and composite over the original. Independent counterpart of the ElementSupply Co / Cinema Spice tool \"Polytrace\" for AUREA, written from scratch (own maths, presets and look; no original code, presets or assets). Not affiliated with or endorsed by ElementSupply Co or Cinema Spice.",
+    "pt-BR": "Algorithmic low-poly triangulation: jittered vertex lattice with randomness, noise drift and evolution, Delaunay-like shortest-diagonal split, detail-adaptive subdivision, up to eight custom points that pull the nearest vertex, average / centroid / vertex-gradient / solid / original fill, saturation, contrast and brightness, facet shading with relief and variation, wireframe and vertex dots, alpha respect and composite over the original. Equivalente independente da ferramenta \"Polytrace\" da ElementSupply Co / Cinema Spice para o AUREA, escrito do zero (matematica, presets e visual proprios). Sem vinculo com a ElementSupply Co ou a Cinema Spice."
+  },
+  "category": "ElementSupply Stylize",
+  "kind": "shader",
+  "params": [
+    {
+      "id": "cellSize",
+      "type": "float",
+      "label": "Polygon Size (px)",
+      "default": 70,
+      "min": 2,
+      "max": 2000
+    },
+    {
+      "id": "randomness",
+      "type": "float",
+      "label": "Randomness (%)",
+      "default": 85,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "adaptive",
+      "type": "float",
+      "label": "Detail Subdivision (%)",
+      "default": 55,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "diagonal",
+      "type": "enum",
+      "label": "Triangulation",
+      "options": [
+        "Shortest Diagonal (Delaunay-like)",
+        "Uniform",
+        "Random"
+      ],
+      "default": 0
+    },
+    {
+      "id": "drift",
+      "type": "float",
+      "label": "Noise Drift (%)",
+      "default": 0,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "driftSpeed",
+      "type": "float",
+      "label": "Drift Speed",
+      "default": 5,
+      "min": -100,
+      "max": 100
+    },
+    {
+      "id": "evolution",
+      "type": "angle",
+      "label": "Evolution",
+      "default": 0,
+      "min": -36000,
+      "max": 36000
+    },
+    {
+      "id": "seed",
+      "type": "int",
+      "label": "Random Seed",
+      "default": 0,
+      "min": 0,
+      "max": 100000
+    },
+    {
+      "id": "fillMode",
+      "type": "enum",
+      "label": "Fill",
+      "options": [
+        "Average Colour",
+        "Centroid Colour",
+        "Vertex Gradient",
+        "Solid Colour",
+        "Original"
+      ],
+      "default": 0
+    },
+    {
+      "id": "fillColor",
+      "type": "color",
+      "label": "Fill Colour",
+      "default": "#2B2F3A",
+      "visible_if": {
+        "param": "fillMode",
+        "equals": 3
+      }
+    },
+    {
+      "id": "colorSoft",
+      "type": "float",
+      "label": "Colour Smoothing (%)",
+      "default": 100,
+      "min": 0,
+      "max": 400
+    },
+    {
+      "id": "saturation",
+      "type": "float",
+      "label": "Saturation (%)",
+      "default": 110,
+      "min": 0,
+      "max": 400
+    },
+    {
+      "id": "contrast",
+      "type": "float",
+      "label": "Contrast (%)",
+      "default": 105,
+      "min": 0,
+      "max": 400
+    },
+    {
+      "id": "brightness",
+      "type": "float",
+      "label": "Brightness (%)",
+      "default": 100,
+      "min": 0,
+      "max": 400
+    },
+    {
+      "id": "shading",
+      "type": "float",
+      "label": "Facet Shading (%)",
+      "default": 35,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "relief",
+      "type": "float",
+      "label": "Facet Relief",
+      "default": 2.0,
+      "min": 0,
+      "max": 20
+    },
+    {
+      "id": "lightAngle",
+      "type": "angle",
+      "label": "Light Direction",
+      "default": -135,
+      "min": -360,
+      "max": 360
+    },
+    {
+      "id": "facetVariation",
+      "type": "float",
+      "label": "Facet Variation (%)",
+      "default": 20,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "wireOpacity",
+      "type": "float",
+      "label": "Wireframe (%)",
+      "default": 0,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "wireWidth",
+      "type": "float",
+      "label": "Wire Width (px)",
+      "default": 1.5,
+      "min": 0.2,
+      "max": 40
+    },
+    {
+      "id": "wireColor",
+      "type": "color",
+      "label": "Wire Colour",
+      "default": "#FFFFFF"
+    },
+    {
+      "id": "wireFromFill",
+      "type": "bool",
+      "label": "Wire Uses Fill Colour",
+      "default": false
+    },
+    {
+      "id": "wireOverAlpha",
+      "type": "float",
+      "label": "Wire Over Transparent (0-1)",
+      "default": 1,
+      "min": 0,
+      "max": 1
+    },
+    {
+      "id": "dotOpacity",
+      "type": "float",
+      "label": "Vertex Dots (%)",
+      "default": 0,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "dotSize",
+      "type": "float",
+      "label": "Dot Size (px)",
+      "default": 5,
+      "min": 0.5,
+      "max": 100
+    },
+    {
+      "id": "dotColor",
+      "type": "color",
+      "label": "Dot Colour",
+      "default": "#FFFFFF"
+    },
+    {
+      "id": "respectAlpha",
+      "type": "bool",
+      "label": "Respect Layer Alpha",
+      "default": true
+    },
+    {
+      "id": "blendMode",
+      "type": "bool",
+      "label": "Composite Over Original",
+      "default": false
+    },
+    {
+      "id": "customCount",
+      "type": "int",
+      "label": "Custom Points",
+      "default": 0,
+      "min": 0,
+      "max": 8
+    },
+    {
+      "id": "cp1",
+      "type": "point",
+      "label": "Custom Point 1",
+      "default": [
+        0.15,
+        0.35
+      ]
+    },
+    {
+      "id": "cp2",
+      "type": "point",
+      "label": "Custom Point 2",
+      "default": [
+        0.25,
+        0.4
+      ]
+    },
+    {
+      "id": "cp3",
+      "type": "point",
+      "label": "Custom Point 3",
+      "default": [
+        0.35,
+        0.3
+      ]
+    },
+    {
+      "id": "cp4",
+      "type": "point",
+      "label": "Custom Point 4",
+      "default": [
+        0.45000000000000007,
+        0.35
+      ]
+    },
+    {
+      "id": "cp5",
+      "type": "point",
+      "label": "Custom Point 5",
+      "default": [
+        0.55,
+        0.4
+      ]
+    },
+    {
+      "id": "cp6",
+      "type": "point",
+      "label": "Custom Point 6",
+      "default": [
+        0.65,
+        0.3
+      ]
+    },
+    {
+      "id": "cp7",
+      "type": "point",
+      "label": "Custom Point 7",
+      "default": [
+        0.7500000000000001,
+        0.35
+      ]
+    },
+    {
+      "id": "cp8",
+      "type": "point",
+      "label": "Custom Point 8",
+      "default": [
+        0.8500000000000001,
+        0.4
+      ]
+    },
+    {
+      "id": "mixAmount",
+      "type": "float",
+      "label": "Mix (%)",
+      "default": 100,
+      "min": 0,
+      "max": 100
+    }
+  ],
+  "presets": [
+    {
+      "name": "Low Poly",
+      "set": {},
+      "id": "low-poly"
+    },
+    {
+      "name": "Large Shards",
+      "set": {
+        "cellSize": 180,
+        "adaptive": 30,
+        "shading": 55
+      },
+      "id": "large-shards"
+    },
+    {
+      "name": "Fine Mesh",
+      "set": {
+        "cellSize": 28,
+        "adaptive": 70
+      },
+      "id": "fine-mesh"
+    },
+    {
+      "name": "Wireframe Overlay",
+      "set": {
+        "wireOpacity": 80,
+        "fillMode": 4,
+        "dotOpacity": 70
+      },
+      "id": "wireframe-overlay"
+    },
+    {
+      "name": "Neon Mesh",
+      "set": {
+        "fillMode": 3,
+        "fillColor": "#05060A",
+        "wireOpacity": 100,
+        "wireColor": "#33E1FF",
+        "dotOpacity": 100,
+        "dotColor": "#FF3DCB"
+      },
+      "id": "neon-mesh"
+    },
+    {
+      "name": "Crystal Facets",
+      "set": {
+        "shading": 90,
+        "relief": 6,
+        "facetVariation": 45,
+        "saturation": 130
+      },
+      "id": "crystal-facets"
+    },
+    {
+      "name": "Smooth Gradient Polys",
+      "set": {
+        "fillMode": 2,
+        "shading": 0
+      },
+      "id": "smooth-gradient-polys"
+    },
+    {
+      "name": "Breathing Mesh",
+      "set": {
+        "drift": 70,
+        "driftSpeed": 8
+      },
+      "id": "breathing-mesh"
+    },
+    {
+      "name": "Uniform Grid",
+      "set": {
+        "randomness": 20,
+        "diagonal": 1,
+        "adaptive": 0
+      },
+      "id": "uniform-grid"
+    },
+    {
+      "name": "Glowing Edges On Art",
+      "set": {
+        "wireOpacity": 60,
+        "wireFromFill": true,
+        "wireWidth": 2.5
+      },
+      "id": "glowing-edges-on-art"
+    }
+  ],
+  "passes": [
+    {
+      "shader": "pass1.frag",
+      "target": "ptba",
+      "scale": 0.5
+    },
+    {
+      "shader": "pass2.frag",
+      "target": "ptbb",
+      "scale": 0.5,
+      "inputs": {
+        "ptba": "ptba"
+      }
+    },
+    {
+      "shader": "pass3.frag",
+      "inputs": {
+        "ptbb": "ptbb"
+      }
+    }
+  ]
+}

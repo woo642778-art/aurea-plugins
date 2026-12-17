@@ -1,0 +1,572 @@
+{
+  "aureaPlugin": 3.1,
+  "id": "community.esfx.esc-glitchify",
+  "version": "1.0.0",
+  "author": "aurea-plugins (independent implementation)",
+  "name": {
+    "en": "Glitchify",
+    "pt-BR": "Glitchify"
+  },
+  "description": {
+    "en": "Full digital glitch and degeneration: one master Glitchify Amount, speed and oscillation drive bursts of transform jumps, block shift (three block scales with per-block RGB split, channel swap, invert and data colour), line tears, RGB split with jitter and channel scale, threshold pixel sort, tracking waves, bit crush, invert flashes, opacity flicker, scan lines and digital noise. Speed 0 freezes the current glitch. Independent counterpart of the ElementSupply Co / Cinema Spice tool \"Glitchify\" for AUREA, written from scratch (own maths, presets and look; no original code, presets or assets). Not affiliated with or endorsed by ElementSupply Co or Cinema Spice.",
+    "pt-BR": "Full digital glitch and degeneration: one master Glitchify Amount, speed and oscillation drive bursts of transform jumps, block shift (three block scales with per-block RGB split, channel swap, invert and data colour), line tears, RGB split with jitter and channel scale, threshold pixel sort, tracking waves, bit crush, invert flashes, opacity flicker, scan lines and digital noise. Speed 0 freezes the current glitch. Equivalente independente da ferramenta \"Glitchify\" da ElementSupply Co / Cinema Spice para o AUREA, escrito do zero (matematica, presets e visual proprios). Sem vinculo com a ElementSupply Co ou a Cinema Spice."
+  },
+  "category": "ElementSupply Stylize",
+  "kind": "shader",
+  "params": [
+    {
+      "id": "glitchAmount",
+      "type": "float",
+      "label": "Glitchify Amount (%)",
+      "default": 60,
+      "min": 0,
+      "max": 200
+    },
+    {
+      "id": "speed",
+      "type": "float",
+      "label": "Speed (glitches / s)",
+      "default": 8,
+      "min": 0,
+      "max": 60
+    },
+    {
+      "id": "oscillation",
+      "type": "float",
+      "label": "Oscillation (% of time glitching)",
+      "default": 45,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "alwaysOn",
+      "type": "bool",
+      "label": "Always Glitching",
+      "default": false
+    },
+    {
+      "id": "timeOffset",
+      "type": "float",
+      "label": "Time Offset (s)",
+      "default": 0,
+      "min": -1000,
+      "max": 1000
+    },
+    {
+      "id": "blockSpeed",
+      "type": "float",
+      "label": "Block Refresh Rate",
+      "default": 12,
+      "min": 0,
+      "max": 60
+    },
+    {
+      "id": "seed",
+      "type": "int",
+      "label": "Random Seed",
+      "default": 0,
+      "min": 0,
+      "max": 100000
+    },
+    {
+      "id": "transformAmount",
+      "type": "float",
+      "label": "Transform Glitch (%)",
+      "default": 30,
+      "min": 0,
+      "max": 200
+    },
+    {
+      "id": "transformX",
+      "type": "float",
+      "label": "Transform Jump X (px)",
+      "default": 60,
+      "min": 0,
+      "max": 2000
+    },
+    {
+      "id": "transformY",
+      "type": "float",
+      "label": "Transform Jump Y (px)",
+      "default": 20,
+      "min": 0,
+      "max": 2000
+    },
+    {
+      "id": "transformScale",
+      "type": "float",
+      "label": "Transform Scale Jump (%)",
+      "default": 3,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "blockAmount",
+      "type": "float",
+      "label": "Block Shift (%)",
+      "default": 100,
+      "min": 0,
+      "max": 200
+    },
+    {
+      "id": "blockDensity",
+      "type": "float",
+      "label": "Block Density (%)",
+      "default": 18,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "blockWidth",
+      "type": "float",
+      "label": "Block Width (px)",
+      "default": 180,
+      "min": 2,
+      "max": 4000
+    },
+    {
+      "id": "blockHeight",
+      "type": "float",
+      "label": "Block Height (px)",
+      "default": 40,
+      "min": 2,
+      "max": 4000
+    },
+    {
+      "id": "blockShiftX",
+      "type": "float",
+      "label": "Block Shift X (px)",
+      "default": 120,
+      "min": 0,
+      "max": 4000
+    },
+    {
+      "id": "blockShiftY",
+      "type": "float",
+      "label": "Block Shift Y (px)",
+      "default": 8,
+      "min": 0,
+      "max": 4000
+    },
+    {
+      "id": "blockRgb",
+      "type": "float",
+      "label": "Block RGB Split (px)",
+      "default": 14,
+      "min": 0,
+      "max": 400
+    },
+    {
+      "id": "swapChance",
+      "type": "float",
+      "label": "Channel Swap Blocks (%)",
+      "default": 15,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "invertChance",
+      "type": "float",
+      "label": "Invert Blocks (%)",
+      "default": 8,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "dataBlocks",
+      "type": "float",
+      "label": "Data Blocks (%)",
+      "default": 10,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "tearAmount",
+      "type": "float",
+      "label": "Line Tears (px)",
+      "default": 40,
+      "min": 0,
+      "max": 2000
+    },
+    {
+      "id": "tearRows",
+      "type": "float",
+      "label": "Tear Rows",
+      "default": 120,
+      "min": 1,
+      "max": 2000
+    },
+    {
+      "id": "tearDensity",
+      "type": "float",
+      "label": "Tear Density (%)",
+      "default": 10,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "rgbSplit",
+      "type": "float",
+      "label": "RGB Split (px)",
+      "default": 8,
+      "min": 0,
+      "max": 400
+    },
+    {
+      "id": "rgbAngle",
+      "type": "angle",
+      "label": "RGB Split Angle",
+      "default": 0,
+      "min": -360,
+      "max": 360
+    },
+    {
+      "id": "rgbJitter",
+      "type": "float",
+      "label": "RGB Jitter (%)",
+      "default": 60,
+      "min": 0,
+      "max": 200
+    },
+    {
+      "id": "channelScale",
+      "type": "float",
+      "label": "Channel Scale (%)",
+      "default": 1.5,
+      "min": -20,
+      "max": 20
+    },
+    {
+      "id": "rgbOnBursts",
+      "type": "float",
+      "label": "RGB Only On Bursts (0-1)",
+      "default": 0.5,
+      "min": 0,
+      "max": 1
+    },
+    {
+      "id": "rgbAlpha",
+      "type": "float",
+      "label": "RGB Fringe Alpha (0-1)",
+      "default": 1,
+      "min": 0,
+      "max": 1
+    },
+    {
+      "id": "sortAmount",
+      "type": "float",
+      "label": "Pixel Sort (%)",
+      "default": 0,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "sortAngle",
+      "type": "angle",
+      "label": "Sort Direction",
+      "default": 90,
+      "min": -360,
+      "max": 360
+    },
+    {
+      "id": "sortLength",
+      "type": "float",
+      "label": "Sort Length (px)",
+      "default": 300,
+      "min": 2,
+      "max": 4000
+    },
+    {
+      "id": "sortLow",
+      "type": "float",
+      "label": "Sort Threshold Low (%)",
+      "default": 25,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "sortHigh",
+      "type": "float",
+      "label": "Sort Threshold High (%)",
+      "default": 100,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "sortOrder",
+      "type": "bool",
+      "label": "Reverse Sort",
+      "default": false
+    },
+    {
+      "id": "invertMask",
+      "type": "bool",
+      "label": "Invert Sort Mask",
+      "default": false
+    },
+    {
+      "id": "sortOnBursts",
+      "type": "float",
+      "label": "Sort Only On Bursts (0-1)",
+      "default": 0,
+      "min": 0,
+      "max": 1
+    },
+    {
+      "id": "waveAmount",
+      "type": "float",
+      "label": "Tracking Waves (px)",
+      "default": 0,
+      "min": 0,
+      "max": 400
+    },
+    {
+      "id": "waveBands",
+      "type": "float",
+      "label": "Wave Bands",
+      "default": 3,
+      "min": 0.2,
+      "max": 40
+    },
+    {
+      "id": "waveSpeed",
+      "type": "float",
+      "label": "Wave Roll Speed",
+      "default": 2,
+      "min": -100,
+      "max": 100
+    },
+    {
+      "id": "wavesOnBursts",
+      "type": "float",
+      "label": "Waves Only On Bursts (0-1)",
+      "default": 0,
+      "min": 0,
+      "max": 1
+    },
+    {
+      "id": "bitCrush",
+      "type": "float",
+      "label": "Bit Crush (%)",
+      "default": 20,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "crushOnBursts",
+      "type": "float",
+      "label": "Crush Only On Bursts (0-1)",
+      "default": 1,
+      "min": 0,
+      "max": 1
+    },
+    {
+      "id": "invertFlash",
+      "type": "float",
+      "label": "Invert Flashes (%)",
+      "default": 10,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "flicker",
+      "type": "float",
+      "label": "Opacity Flicker (%)",
+      "default": 0,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "scanlines",
+      "type": "float",
+      "label": "Scan Lines (%)",
+      "default": 15,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "scanSize",
+      "type": "float",
+      "label": "Scan Line Size (px)",
+      "default": 2,
+      "min": 0.5,
+      "max": 40
+    },
+    {
+      "id": "noiseAmount",
+      "type": "float",
+      "label": "Digital Noise (%)",
+      "default": 10,
+      "min": 0,
+      "max": 200
+    },
+    {
+      "id": "noiseSize",
+      "type": "float",
+      "label": "Noise Size (px)",
+      "default": 1,
+      "min": 0.5,
+      "max": 40
+    },
+    {
+      "id": "edges",
+      "type": "enum",
+      "label": "Edges",
+      "options": [
+        "Transparent",
+        "Extend",
+        "Wrap"
+      ],
+      "default": 2
+    },
+    {
+      "id": "mixAmount",
+      "type": "float",
+      "label": "Mix (%)",
+      "default": 100,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "showGate",
+      "type": "bool",
+      "label": "Show Burst Timing",
+      "default": false
+    }
+  ],
+  "presets": [
+    {
+      "name": "Default Glitch",
+      "set": {},
+      "id": "default-glitch"
+    },
+    {
+      "name": "Subtle Digital",
+      "set": {
+        "glitchAmount": 25,
+        "oscillation": 20,
+        "transformAmount": 0,
+        "dataBlocks": 0
+      },
+      "id": "subtle-digital"
+    },
+    {
+      "name": "Heavy Corruption",
+      "set": {
+        "glitchAmount": 140,
+        "oscillation": 80,
+        "blockDensity": 40,
+        "dataBlocks": 35,
+        "bitCrush": 60
+      },
+      "id": "heavy-corruption"
+    },
+    {
+      "name": "RGB Jitter Only",
+      "set": {
+        "blockAmount": 0,
+        "tearAmount": 0,
+        "transformAmount": 0,
+        "rgbSplit": 20,
+        "rgbOnBursts": 0,
+        "bitCrush": 0,
+        "invertFlash": 0,
+        "scanlines": 0
+      },
+      "id": "rgb-jitter-only"
+    },
+    {
+      "name": "Block Shift",
+      "set": {
+        "blockDensity": 35,
+        "rgbSplit": 0,
+        "transformAmount": 0,
+        "scanlines": 0
+      },
+      "id": "block-shift"
+    },
+    {
+      "name": "Pixel Sort Streaks",
+      "set": {
+        "sortAmount": 100,
+        "blockAmount": 30,
+        "sortLength": 600
+      },
+      "id": "pixel-sort-streaks"
+    },
+    {
+      "name": "Horizontal Sort Melt",
+      "set": {
+        "sortAmount": 100,
+        "sortAngle": 0,
+        "sortLow": 30,
+        "sortLength": 900,
+        "blockAmount": 0,
+        "tearAmount": 0,
+        "rgbAmount": 0
+      },
+      "id": "horizontal-sort-melt"
+    },
+    {
+      "name": "Tracking Error",
+      "set": {
+        "waveAmount": 30,
+        "tearAmount": 120,
+        "tearDensity": 25,
+        "blockAmount": 20
+      },
+      "id": "tracking-error"
+    },
+    {
+      "name": "Transition Burst",
+      "set": {
+        "alwaysOn": true,
+        "glitchAmount": 120,
+        "speed": 20
+      },
+      "id": "transition-burst"
+    },
+    {
+      "name": "Frozen State",
+      "set": {
+        "speed": 0,
+        "blockSpeed": 0,
+        "alwaysOn": true
+      },
+      "id": "frozen-state"
+    },
+    {
+      "name": "Broken Signal",
+      "set": {
+        "flicker": 40,
+        "noiseAmount": 60,
+        "scanlines": 50,
+        "invertFlash": 25
+      },
+      "id": "broken-signal"
+    },
+    {
+      "name": "Data Transfer",
+      "set": {
+        "dataBlocks": 70,
+        "blockDensity": 30,
+        "blockHeight": 12,
+        "blockWidth": 400
+      },
+      "id": "data-transfer"
+    }
+  ],
+  "passes": [
+    {
+      "shader": "pass1.frag",
+      "target": "gfs"
+    },
+    {
+      "shader": "pass2.frag",
+      "inputs": {
+        "gfs": "gfs"
+      }
+    }
+  ],
+  "margin": 80
+}

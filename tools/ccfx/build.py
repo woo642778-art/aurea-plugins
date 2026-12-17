@@ -152,6 +152,17 @@ SUITES = {
         notice_pt=("Equivalente independente da ferramenta \"{orig}\" do ProductionCrate LaForge para o AUREA, escrito"
                    " do zero (matematica, presets e visual proprios; nenhum codigo, preset ou recurso do"
                    " ProductionCrate). Sem vinculo com o ProductionCrate.")),
+    "elementsupply": dict(
+        modules=["es_fx"],
+        id_prefix="community.esfx.", out="elementsupply", cat_prefix="ElementSupply ", bundle="ElementSupply Co.zip",
+        format=3.1, version="1.0.0",
+        author="aurea-plugins (independent implementation)",
+        notice_en=("Independent counterpart of the ElementSupply Co / Cinema Spice tool \"{orig}\" for AUREA, written"
+                   " from scratch (own maths, presets and look; no original code, presets or assets). Not affiliated"
+                   " with or endorsed by ElementSupply Co or Cinema Spice."),
+        notice_pt=("Equivalente independente da ferramenta \"{orig}\" da ElementSupply Co / Cinema Spice para o AUREA,"
+                   " escrito do zero (matematica, presets e visual proprios). Sem vinculo com a ElementSupply Co ou"
+                   " a Cinema Spice.")),
 }
 # AE display names: effects are named exactly as After Effects lists them (orig), grouped under the vendor's
 # category, and each suite's bundle zip carries the original product name.
@@ -168,6 +179,7 @@ AE_NAMES = {
     "mettle": ("Mettle", "Mettle Plugins Bundle.zip", "{orig}"),
     "crossphere": ("Crossphere", "Crossphere Plugins Bundle.zip", "{orig}"),
     "productioncrate": ("ProductionCrate", "ProductionCrate LaForge Suite.zip", "{orig}"),
+    "elementsupply": ("ElementSupply", "ElementSupply Co.zip", "{orig}"),
 }
 # Names as the current installers list them in the After Effects effect menu (Red Giant 2024+ merged installer,
 # Video Copilot, RE:Vision): the vendor prefix lives in the category, not in the effect name.
