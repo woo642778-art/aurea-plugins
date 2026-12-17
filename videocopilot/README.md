@@ -1,31 +1,32 @@
-# VX 이펙트 플러그인 for AUREA (8종, Video Copilot 대응)
+# VX 이펙트 플러그인 for AUREA (7종, Video Copilot 대응)
 
-Video Copilot 도구 8종(Element 3D, Pro Shaders 1/2, Optical Flares, Saber, Heat Distortion, Twitch, VC Color Vibrance)의 기능을 AUREA 플러그인(GLSL 셰이더)으로 독자 구현한 패키지입니다. Video Copilot의 코드, 프리셋, 렌즈 파일, 모델, 셰이더, 텍스처, UI, 문서 문장은 사용하지 않았고, 이펙트 이름은 대응 관계를 바로 알 수 있도록 `VX` 접두어 뒤에 원본 제품/이펙트 이름을 그대로 붙였습니다(각 이름의 상표권은 해당 권리자에게 있습니다). Video Copilot과 무관합니다.
+Video Copilot 도구 7종(Element 3D, Pro Shaders 1/2, Optical Flares, Saber, Heat Distortion, Twitch, VC Color Vibrance)의 기능을 AUREA 플러그인(GLSL 셰이더)으로 독자 구현한 패키지입니다. Video Copilot의 코드, 프리셋, 렌즈 파일, 모델, 셰이더, 텍스처, UI, 문서 문장은 사용하지 않았고, 이펙트 이름은 대응 관계를 바로 알 수 있도록 `VX` 접두어 뒤에 원본 제품/이펙트 이름을 그대로 붙였습니다(각 이름의 상표권은 해당 권리자에게 있습니다). Video Copilot과 무관합니다.
 
 ![preview](preview.jpg)
 
 ## 설치
 
-1. `dist/`의 개별 `.aureaplugin` 파일 또는 `dist/vx-all.zip`(8개 묶음, 압축 해제 후 사용)을 기기로 옮깁니다.
+1. `dist/`의 개별 `.aureaplugin` 파일 또는 `dist/vx-all.zip`(7개 묶음, 압축 해제 후 사용)을 기기로 옮깁니다.
 2. AUREA에서 **Effects > Plugins: install and manage > Install plugin**으로 설치합니다.
 3. 이펙트 브라우저의 **Plugins** 그룹 안 `VX <카테고리>` 하위 분류에 나타납니다.
 
 - 형식: 포맷 3.1(`visible_if`, 프리셋, layerImage 보조 입력, shader3d 장면 카메라, 장면 깊이, 프레임 히스토리). 버전 1.0.0.
 - ID: `community.vxfx.<slug>`.
-- 전체 크기: 개별 파일 합계 1.0 MB. 파라미터 합계 439개. 프리셋 합계 66개.
+- 전체 크기: 개별 파일 합계 1.0 MB. 파라미터 합계 436개. 프리셋 합계 67개.
 
 ## 목록
 
-| 카테고리 | 이펙트 | 대응 원본 | 파일 | 패스 | 파라미터 | 텍스처 | 크기 |
+| 카테고리 | 이펙트 | 대응 원본 | 파일 | 패스 | 파라미터 | 프리셋 | 크기 |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| Color | VX Color Vibrance | VC Color Vibrance | `color-vibrance.aureaplugin` | 1 | 15 | 0 | 17 KB |
-| Distort | VX Heat Distortion | Video Copilot Heat Distortion | `heat-distortion.aureaplugin` | 2 | 28 | 0 | 34 KB |
-| Stylize | VX Twitch | Video Copilot Twitch | `twitch.aureaplugin` | 1 | 44 | 0 | 19 KB |
-| Light | VX Saber | Video Copilot Saber | `energy-beam.aureaplugin` | 14 | 62 | 0 | 212 KB |
-| Light | VX Optical Flares | Optical Flares | `lens-flares.aureaplugin` | 1 | 110 | 0 | 22 KB |
-| Light | VX Optical Flares Auto | Optical Flares (luminance source) | `lens-flare-auto.aureaplugin` | 9 | 23 | 0 | 134 KB |
-| 3D | VX Element 3D | Element 3D | `objects-3d.aureaplugin` | 21 | 118 | 0 | 338 KB |
-| 3D | VX Pro Shaders | Pro Shaders (material library, 2.5D) | `material-surface.aureaplugin` | 17 | 39 | 0 | 265 KB |
+| Color | VX Color Vibrance | VC Color Vibrance | `color-vibrance.aureaplugin` | 1 | 15 | 7 | 17 KB |
+| Distort | VX Heat Distortion | Heat Distortion | `heat-distortion.aureaplugin` | 2 | 28 | 6 | 34 KB |
+| Stylize | VX Twitch | Twitch | `twitch.aureaplugin` | 1 | 44 | 6 | 19 KB |
+| Light | VX Saber | Saber | `saber.aureaplugin` | 14 | 62 | 9 | 212 KB |
+| Light | VX Optical Flares | Optical Flares | `optical-flares.aureaplugin` | 9 | 130 | 13 | 141 KB |
+| 3D | VX Element 3D | Element 3D | `element-3d.aureaplugin` | 21 | 118 | 14 | 338 KB |
+| 3D | VX Pro Shaders | Pro Shaders 1 / 2 | `pro-shaders.aureaplugin` | 17 | 39 | 12 | 265 KB |
+
+파일 이름(slug)도 원본 이름에 맞췄습니다. 이전 버전의 `energy-beam`, `lens-flares`, `lens-flare-auto`, `objects-3d`, `material-surface`는 각각 `saber`, `optical-flares`(Auto 통합), `element-3d`, `pro-shaders`로 바뀌었습니다. 플러그인 ID가 바뀌므로, 이전 버전을 설치했다면 새 버전을 설치한 뒤 이전 것은 지워도 됩니다.
 
 ## 구현 요약
 
@@ -58,7 +59,8 @@ Video Copilot 도구 8종(Element 3D, Pro Shaders 1/2, Optical Flares, Saber, He
 - **VX Optical Flares (Optical Flares 대응)**: 광축 위에 13가지 요소 계열(글로우, 코어, 스트릭, 광선, 스파이크, 색수차 헤일로, 조리개 다각형 고스트, 아이리스 군집, 후프, 오브, 스파클, 스트라이프, 글린트)을 놓습니다.
   - 2D 점 또는 3D 라이트/널을 따라갑니다.
   - 가림 레이어 면적 표본, 가장자리 감쇠, 깜박임, 렌즈 먼지.
-- **VX Optical Flares Auto**: 밝은 부분을 광학 중심으로 반사한 고스트 사슬, 방사형 색수차, 헤일로, 스타버스트, 아나모픽 스트릭으로 만듭니다.
+  - Source(원천): 광원 위치(2D 점 또는 3D 라이트/널), 이미지 하이라이트, 둘 다. 원본처럼 하나의 이펙트입니다(이전의 별도 Auto 플러그인을 통합).
+  - 이미지 하이라이트 원천: 부드러운 임계값으로 밝은 부분을 골라 광학 중심으로 반사한 고스트 사슬(최대 8개, 방사형 색수차, 색 입히기, 블러), 헤일로, 회전하는 스타버스트, 렌즈 먼지, 아나모픽 스트릭으로 만듭니다. Render의 "Highlights Bright Pass"로 고른 영역을 확인합니다.
 - **VX Saber (Saber 대응)**:
   - 경로: 선, 경로 점(최대 8개, Catmull-Rom), 원/호, 둥근 사각형, 다각형/별, 레이어 가장자리/채움(거리장).
   - 트림과 루프 오프셋, 테이퍼.
@@ -87,7 +89,7 @@ Video Copilot 도구 8종(Element 3D, Pro Shaders 1/2, Optical Flares, Saber, He
 ```
 python3 tools/ccfx/build.py --suite videocopilot
 python3 tools/ccfx/preview.py --suite videocopilot --out /tmp/vx-preview
-python3 tools/ccfx/preview.py --suite videocopilot --only objects-3d,material-surface --text --out /tmp/vx-preview
+python3 tools/ccfx/preview.py --suite videocopilot --only element-3d,pro-shaders --text --out /tmp/vx-preview
 ```
 
 `--text`는 투명 배경의 텍스트 레이어를 원본으로 씁니다(압출, 베벨 확인용). `--prof`는 패스별 컴파일/그리기 시간을 출력합니다.

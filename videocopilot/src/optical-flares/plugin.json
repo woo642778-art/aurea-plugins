@@ -1,6 +1,6 @@
 {
   "aureaPlugin": 3.1,
-  "id": "community.vxfx.lens-flares",
+  "id": "community.vxfx.optical-flares",
   "version": "1.0.0",
   "author": "aurea-plugins (independent implementation)",
   "name": {
@@ -8,12 +8,23 @@
     "pt-BR": "VX Optical Flares"
   },
   "description": {
-    "en": "Point-source lens flare from 13 element families on the optical axis: glow, hot core, anamorphic streaks, star rays with random lengths, spike ball, chromatic halo, polygonal iris ghosts (blades, roundness, caustic rim, fill, chromatic split, random hue), multi-iris cluster, hoop arc, caustic orb, sparkles, stripe and glint. Follows a 2D point or a 3D light / null through the scene camera, with obscuration by a layer, off-screen fade, flicker, lens dirt, tint and render modes. Independent counterpart of the Video Copilot tool \"Optical Flares\" for AUREA, written from scratch (own maths, presets and materials; no Video Copilot code, presets or assets). Not affiliated with or endorsed by Video Copilot.",
-    "pt-BR": "Point-source lens flare from 13 element families on the optical axis: glow, hot core, anamorphic streaks, star rays with random lengths, spike ball, chromatic halo, polygonal iris ghosts (blades, roundness, caustic rim, fill, chromatic split, random hue), multi-iris cluster, hoop arc, caustic orb, sparkles, stripe and glint. Follows a 2D point or a 3D light / null through the scene camera, with obscuration by a layer, off-screen fade, flicker, lens dirt, tint and render modes. Equivalente independente da ferramenta \"Optical Flares\" da Video Copilot para o AUREA, escrito do zero (matematica, presets e materiais proprios; nenhum codigo, preset ou recurso da Video Copilot). Sem vinculo com a Video Copilot."
+    "en": "Point-source lens flare from 13 element families on the optical axis: glow, hot core, anamorphic streaks, star rays with random lengths, spike ball, chromatic halo, polygonal iris ghosts (blades, roundness, caustic rim, fill, chromatic split, random hue), multi-iris cluster, hoop arc, caustic orb, sparkles, stripe and glint. Follows a 2D point or a 3D light / null through the scene camera, with obscuration by a layer, off-screen fade, flicker, lens dirt, tint and render modes. Source: the light position, the image's own highlights (soft-knee threshold mirrored through the optical centre into chromatic ghosts, halo, starburst, dirt and an anamorphic streak) or both. Independent counterpart of the Video Copilot tool \"Optical Flares\" for AUREA, written from scratch (own maths, presets and materials; no Video Copilot code, presets or assets). Not affiliated with or endorsed by Video Copilot.",
+    "pt-BR": "Point-source lens flare from 13 element families on the optical axis: glow, hot core, anamorphic streaks, star rays with random lengths, spike ball, chromatic halo, polygonal iris ghosts (blades, roundness, caustic rim, fill, chromatic split, random hue), multi-iris cluster, hoop arc, caustic orb, sparkles, stripe and glint. Follows a 2D point or a 3D light / null through the scene camera, with obscuration by a layer, off-screen fade, flicker, lens dirt, tint and render modes. Source: the light position, the image's own highlights (soft-knee threshold mirrored through the optical centre into chromatic ghosts, halo, starburst, dirt and an anamorphic streak) or both. Equivalente independente da ferramenta \"Optical Flares\" da Video Copilot para o AUREA, escrito do zero (matematica, presets e materiais proprios; nenhum codigo, preset ou recurso da Video Copilot). Sem vinculo com a Video Copilot."
   },
   "category": "VX Light",
   "kind": "shader3d",
   "params": [
+    {
+      "id": "flareSource",
+      "type": "enum",
+      "label": "Source",
+      "options": [
+        "Light Position (2D / 3D light)",
+        "Image Highlights",
+        "Both"
+      ],
+      "default": 0
+    },
     {
       "id": "flarePos",
       "type": "point",
@@ -1147,6 +1158,289 @@
       }
     },
     {
+      "id": "imgIntensity",
+      "type": "float",
+      "label": "Highlights: Intensity",
+      "default": 100,
+      "min": 0,
+      "max": 1000,
+      "visible_if": {
+        "param": "flareSource",
+        "equals": [
+          1,
+          2
+        ]
+      }
+    },
+    {
+      "id": "imgThreshold",
+      "type": "float",
+      "label": "Highlights: Threshold",
+      "default": 75,
+      "min": 0,
+      "max": 400,
+      "visible_if": {
+        "param": "flareSource",
+        "equals": [
+          1,
+          2
+        ]
+      }
+    },
+    {
+      "id": "imgKnee",
+      "type": "float",
+      "label": "Highlights: Threshold Knee",
+      "default": 20,
+      "min": 0,
+      "max": 100,
+      "visible_if": {
+        "param": "flareSource",
+        "equals": [
+          1,
+          2
+        ]
+      }
+    },
+    {
+      "id": "imgGhostCount",
+      "type": "int",
+      "label": "Highlights: Ghost Count",
+      "default": 5,
+      "min": 0,
+      "max": 8,
+      "visible_if": {
+        "param": "flareSource",
+        "equals": [
+          1,
+          2
+        ]
+      }
+    },
+    {
+      "id": "imgGhostDispersal",
+      "type": "float",
+      "label": "Highlights: Ghost Dispersal",
+      "default": 35,
+      "min": 1,
+      "max": 100,
+      "visible_if": {
+        "param": "flareSource",
+        "equals": [
+          1,
+          2
+        ]
+      }
+    },
+    {
+      "id": "imgGhostBright",
+      "type": "float",
+      "label": "Highlights: Ghost Brightness",
+      "default": 40,
+      "min": 0,
+      "max": 1000,
+      "visible_if": {
+        "param": "flareSource",
+        "equals": [
+          1,
+          2
+        ]
+      }
+    },
+    {
+      "id": "imgGhostColorize",
+      "type": "float",
+      "label": "Highlights: Ghost Colorize",
+      "default": 35,
+      "min": 0,
+      "max": 100,
+      "visible_if": {
+        "param": "flareSource",
+        "equals": [
+          1,
+          2
+        ]
+      }
+    },
+    {
+      "id": "imgGhostBlur",
+      "type": "float",
+      "label": "Highlights: Ghost Blur",
+      "default": 6,
+      "min": 0,
+      "max": 200,
+      "visible_if": {
+        "param": "flareSource",
+        "equals": [
+          1,
+          2
+        ]
+      }
+    },
+    {
+      "id": "imgHaloWidth",
+      "type": "float",
+      "label": "Highlights: Halo Radius",
+      "default": 45,
+      "min": 0,
+      "max": 100,
+      "visible_if": {
+        "param": "flareSource",
+        "equals": [
+          1,
+          2
+        ]
+      }
+    },
+    {
+      "id": "imgHaloBright",
+      "type": "float",
+      "label": "Highlights: Halo Brightness",
+      "default": 40,
+      "min": 0,
+      "max": 1000,
+      "visible_if": {
+        "param": "flareSource",
+        "equals": [
+          1,
+          2
+        ]
+      }
+    },
+    {
+      "id": "imgChroma",
+      "type": "float",
+      "label": "Highlights: Chromatic Distortion",
+      "default": 30,
+      "min": 0,
+      "max": 200,
+      "visible_if": {
+        "param": "flareSource",
+        "equals": [
+          1,
+          2
+        ]
+      }
+    },
+    {
+      "id": "imgStreakBright",
+      "type": "float",
+      "label": "Highlights: Streak Brightness",
+      "default": 60,
+      "min": 0,
+      "max": 1000,
+      "visible_if": {
+        "param": "flareSource",
+        "equals": [
+          1,
+          2
+        ]
+      }
+    },
+    {
+      "id": "imgStreakLen",
+      "type": "float",
+      "label": "Highlights: Streak Length",
+      "default": 900,
+      "min": 0,
+      "max": 8000,
+      "visible_if": {
+        "param": "flareSource",
+        "equals": [
+          1,
+          2
+        ]
+      }
+    },
+    {
+      "id": "imgStreakAngle",
+      "type": "angle",
+      "label": "Highlights: Streak Angle",
+      "default": 0,
+      "min": -360,
+      "max": 360,
+      "visible_if": {
+        "param": "flareSource",
+        "equals": [
+          1,
+          2
+        ]
+      }
+    },
+    {
+      "id": "imgStreakColor",
+      "type": "color",
+      "label": "Highlights: Streak Color",
+      "default": "#7FB2FF",
+      "visible_if": {
+        "param": "flareSource",
+        "equals": [
+          1,
+          2
+        ]
+      }
+    },
+    {
+      "id": "imgStarburst",
+      "type": "float",
+      "label": "Highlights: Starburst",
+      "default": 50,
+      "min": 0,
+      "max": 100,
+      "visible_if": {
+        "param": "flareSource",
+        "equals": [
+          1,
+          2
+        ]
+      }
+    },
+    {
+      "id": "imgBurstSpin",
+      "type": "float",
+      "label": "Highlights: Starburst Spin",
+      "default": 2,
+      "min": -100,
+      "max": 100,
+      "visible_if": {
+        "param": "flareSource",
+        "equals": [
+          1,
+          2
+        ]
+      }
+    },
+    {
+      "id": "imgDirt",
+      "type": "float",
+      "label": "Highlights: Lens Dirt",
+      "default": 30,
+      "min": 0,
+      "max": 400,
+      "visible_if": {
+        "param": "flareSource",
+        "equals": [
+          1,
+          2
+        ]
+      }
+    },
+    {
+      "id": "imgDirtScale",
+      "type": "float",
+      "label": "Highlights: Dirt Scale",
+      "default": 90,
+      "min": 4,
+      "max": 2000,
+      "visible_if": {
+        "param": "flareSource",
+        "equals": [
+          1,
+          2
+        ]
+      }
+    },
+    {
       "id": "render",
       "type": "enum",
       "label": "Render",
@@ -1154,11 +1448,13 @@
         "Add over Layer",
         "Flare on Black",
         "Flare with Alpha",
-        "Screen over Layer"
+        "Screen over Layer",
+        "Highlights Bright Pass (check)"
       ],
       "default": 0
     }
   ],
+  "parameterStorage": "texture",
   "presets": [
     {
       "id": "warm",
@@ -1268,11 +1564,124 @@
         "sparkOn": true,
         "glintOn": true
       }
+    },
+    {
+      "id": "hl-clean",
+      "name": "Highlights: Clean Ghosts",
+      "set": {
+        "flareSource": 1,
+        "imgDirt": 0,
+        "imgStarburst": 20
+      }
+    },
+    {
+      "id": "hl-dirty",
+      "name": "Highlights: Dirty Lens",
+      "set": {
+        "flareSource": 1,
+        "imgDirt": 120,
+        "imgGhostBlur": 12
+      }
+    },
+    {
+      "id": "hl-anamorphic",
+      "name": "Highlights: Anamorphic",
+      "set": {
+        "flareSource": 1,
+        "imgStreakBright": 200,
+        "imgStreakLen": 2400,
+        "imgGhostBright": 30
+      }
+    },
+    {
+      "id": "hl-night",
+      "name": "Highlights: Night City Lights",
+      "set": {
+        "flareSource": 1,
+        "imgThreshold": 55,
+        "imgGhostCount": 7,
+        "imgGhostColorize": 85,
+        "imgStreakBright": 90
+      }
+    },
+    {
+      "id": "both-sun",
+      "name": "Light + Highlights",
+      "set": {
+        "flareSource": 2,
+        "imgIntensity": 60
+      }
     }
   ],
   "passes": [
     {
-      "shader": "main.frag"
+      "shader": "pass1.frag",
+      "target": "afb",
+      "scale": 0.5
+    },
+    {
+      "shader": "pass2.frag",
+      "target": "afg",
+      "scale": 0.5,
+      "inputs": {
+        "afb": "afb"
+      }
+    },
+    {
+      "shader": "pass3.frag",
+      "target": "afgh",
+      "scale": 0.25,
+      "inputs": {
+        "afg": "afg"
+      }
+    },
+    {
+      "shader": "pass4.frag",
+      "target": "afgv",
+      "scale": 0.25,
+      "inputs": {
+        "afgh": "afgh"
+      }
+    },
+    {
+      "shader": "pass5.frag",
+      "target": "afs0",
+      "scale": 0.25,
+      "inputs": {
+        "afb": "afb"
+      }
+    },
+    {
+      "shader": "pass6.frag",
+      "target": "afs1",
+      "scale": 0.25,
+      "inputs": {
+        "afs0": "afs0"
+      }
+    },
+    {
+      "shader": "pass7.frag",
+      "target": "afs2",
+      "scale": 0.25,
+      "inputs": {
+        "afs1": "afs1"
+      }
+    },
+    {
+      "shader": "pass8.frag",
+      "target": "afs3",
+      "scale": 0.25,
+      "inputs": {
+        "afs2": "afs2"
+      }
+    },
+    {
+      "shader": "pass9.frag",
+      "inputs": {
+        "afb": "afb",
+        "afgv": "afgv",
+        "afs3": "afs3"
+      }
     }
   ]
 }

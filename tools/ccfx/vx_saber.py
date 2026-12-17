@@ -327,7 +327,7 @@ def saber():
                                                         "cornerRadius": 40, "glowColor": "#B04BFF",
                                                         "endTrim": 30, "trimOffset": 0}},
     ]
-    return fx("energy-beam", "VX Saber", "Video Copilot Saber", "Light",
+    return fx("saber", "VX Saber", "Video Copilot Saber", "Light",
               "Energy beams and neon around a core: line, smooth or straight path through up to 8 points (open or "
               "closed), circle / arc, rounded rectangle, polygon / star, or the edges or body of this or another "
               "layer (jump-flooded distance field). Exact distance-based light with core size, softness, brightness "

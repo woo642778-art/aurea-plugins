@@ -9,8 +9,8 @@ VX Optical Flares (shader3d)
   null through the scene camera. Obscuration by another layer (area-sampled around the light), edge fade, flicker,
   procedural lens dirt revealed by the flare, tint and three render modes.
 
-VX Optical Flares Auto
-  An image-driven flare: bright parts of the frame (soft-knee threshold) are mirrored through the optical centre
+  Source "Image Highlights" (formerly a separate Auto plugin, now one effect like the original):
+  an image-driven flare: bright parts of the frame (soft-knee threshold) are mirrored through the optical centre
   into a chain of ghosts with radial chromatic distortion and a halo ring, blurred, modulated by an angular
   starburst and lens dirt, plus an anamorphic streak of the highlights.
 """
@@ -91,7 +91,7 @@ vec4 aurea_main(vec2 uv) {
     vec3 q_acc = vec3(0.0);
     vec2 q_d = q_p - q_L; float q_r = length(q_d);
     float q_ang = atan(q_d.y, q_d.x);
-    if (q_I > 0.0) {
+    if (q_I > 0.0 && (flareSource < 0.5 || flareSource > 1.5)) {
     // glow and core
     if (glowOn > 0.5) {
         float q_g = max(glowSize * q_k, 1.0);
@@ -261,6 +261,8 @@ vec4 aurea_main(vec2 uv) {
         q_acc += mix(glowColor.rgb, vec3(1.0), 0.4) * q_dirt * q_rev * dirtAmount * 0.01 * q_I * tint.rgb;
     }
     }
+    if (flareSource > 0.5) q_acc += af_image(uv);
+    if (int(render + 0.5) == 4) return vec4(texture(afb, uv).rgb, 1.0);
     int q_rm = int(render + 0.5);
     float q_la = clamp(max(q_acc.r, max(q_acc.g, q_acc.b)), 0.0, 1.0);
     if (q_rm == 1) return vec4(q_acc, 1.0);
@@ -278,7 +280,8 @@ def _el(key, label, on, bright, color, extra):
 
 
 def lens_flares():
-    p = [PT("flarePos", "Light Position", (0.3, 0.3)), PT("flareCenter", "Optical Center", (0.5, 0.5)),
+    p = [E("flareSource", "Source", ["Light Position (2D / 3D light)", "Image Highlights", "Both"], 0),
+         PT("flarePos", "Light Position", (0.3, 0.3)), PT("flareCenter", "Optical Center", (0.5, 0.5)),
          LY("lightLayer", "Light / Null Layer (follows 3D)", ("light", "null")),
          B("depthScale", "Scale With 3D Distance", False),
          F("brightness", "Brightness", 100, 0, 1000), F("scale", "Scale", 100, 1, 1000),
@@ -334,7 +337,9 @@ def lens_flares():
     p += [B("dirtOn", "Lens Dirt", False)] + visall(
         [F("dirtAmount", "Dirt Amount", 40, 0, 400), F("dirtScale", "Dirt Scale", 90, 4, 2000),
          F("dirtSpread", "Dirt Reveal Spread", 600, 1, 20000)], "dirtOn", True)
-    p += [E("render", "Render", ["Add over Layer", "Flare on Black", "Flare with Alpha", "Screen over Layer"], 0)]
+    p += image_source_params()
+    p += [E("render", "Render", ["Add over Layer", "Flare on Black", "Flare with Alpha", "Screen over Layer",
+                                 "Highlights Bright Pass (check)"], 0)]
     presets = [
         {"id": "warm", "name": "Warm Studio Light", "set": {}},
         {"id": "anamorphic", "name": "Anamorphic Blue Streak",
@@ -362,26 +367,47 @@ def lens_flares():
                                                           "raysColor": "#9BFFC8", "streakColor": "#2BFF8C",
                                                           "ghostColor": "#2BFF8C", "sparkOn": True,
                                                           "glintOn": True}},
+        {"id": "hl-clean", "name": "Highlights: Clean Ghosts", "set": {"flareSource": 1, "imgDirt": 0, "imgStarburst": 20}},
+        {"id": "hl-dirty", "name": "Highlights: Dirty Lens", "set": {"flareSource": 1, "imgDirt": 120, "imgGhostBlur": 12}},
+        {"id": "hl-anamorphic", "name": "Highlights: Anamorphic", "set": {"flareSource": 1, "imgStreakBright": 200,
+                                                                         "imgStreakLen": 2400, "imgGhostBright": 30}},
+        {"id": "hl-night", "name": "Highlights: Night City Lights", "set": {"flareSource": 1, "imgThreshold": 55,
+                                                                           "imgGhostCount": 7, "imgGhostColorize": 85,
+                                                                           "imgStreakBright": 90}},
+        {"id": "both-sun", "name": "Light + Highlights", "set": {"flareSource": 2, "imgIntensity": 60}},
     ]
-    return fx("lens-flares", "VX Optical Flares", "Optical Flares", "Light",
+    return fx("optical-flares", "VX Optical Flares", "Optical Flares", "Light",
               "Point-source lens flare from 13 element families on the optical axis: glow, hot core, anamorphic "
               "streaks, star rays with random lengths, spike ball, chromatic halo, polygonal iris ghosts (blades, "
               "roundness, caustic rim, fill, chromatic split, random hue), multi-iris cluster, hoop arc, caustic orb, "
               "sparkles, stripe and glint. Follows a 2D point or a 3D light / null through the scene camera, with "
-              "obscuration by a layer, off-screen fade, flicker, lens dirt, tint and render modes.",
-              p, GL().final(VX + FL + FL_MAIN), kind="shader3d", presets=presets)
+              "obscuration by a layer, off-screen fade, flicker, lens dirt, tint and render modes. Source: the light "
+              "position, the image's own highlights (soft-knee threshold mirrored through the optical centre into "
+              "chromatic ghosts, halo, starburst, dirt and an anamorphic streak) or both.",
+              p, _flare_graph(), kind="shader3d", presets=presets, texture_params=True)
 
 
-# ======================================================================== image-driven flare
+def _flare_graph():
+    g = GL()
+    g.add(AF_BRIGHT, "afb", 0.5)
+    g.add(AF_GHOST, "afg", 0.5, ["afb"])
+    gv = gauss_hv(g, "afg", "afg", "imgGhostBlur * aurea.layer.x / 1920.0", 0.25, src_scale=0.5)
+    st = dir_chain(g, "afs", "afb", "vec2(cos(imgStreakAngle), sin(imgStreakAngle))",
+                   "imgStreakLen * aurea.layer.x / 1920.0", "true", 0.25, True, "", 4)
+    return g.final(VX + FL + AF_IMAGE + FL_MAIN, ["afb", gv, st])
+
+
+# ======================================================================== image-driven source (Source: Image Highlights)
 AF_BRIGHT = VX + r"""
 vec4 aurea_main(vec2 uv) {
     vec4 q_s = texture(aurea_source, uv);
     vec3 q_c = aurea_unpremultiply(q_s).rgb * q_s.a;
     float q_b = max(q_c.r, max(q_c.g, q_c.b));
-    float q_t = threshold * 0.01; float q_kn = max(knee * 0.01, 1e-3);
+    float q_t = imgThreshold * 0.01; float q_kn = max(imgKnee * 0.01, 1e-3);
     float q_s2 = clamp(q_b - q_t + q_kn, 0.0, 2.0 * q_kn);
     float q_w = max(q_s2 * q_s2 / (4.0 * q_kn), q_b - q_t) / max(q_b, 1e-4);
-    return vec4(q_c * max(q_w, 0.0), 1.0);
+    float q_on = flareSource > 0.5 ? 1.0 : 0.0;
+    return vec4(q_c * max(q_w, 0.0) * q_on, 1.0);
 }
 """
 
@@ -390,97 +416,74 @@ vec3 af_tap(vec2 q_u, vec2 q_dir, float q_ca) {   // chromatic tap of the bright
     return vec3(texture(afb, q_u + q_dir * q_ca).r, texture(afb, q_u).g, texture(afb, q_u - q_dir * q_ca).b);
 }
 vec4 aurea_main(vec2 uv) {
+    if (flareSource < 0.5) return vec4(0.0, 0.0, 0.0, 1.0);
     vec2 q_c = flareCenter;
-    vec2 q_g = (q_c - uv) * 2.0 * ghostDispersal * 0.01 + 0.0;   // ghost vector
     vec2 q_base = q_c * 2.0 - uv;                               // mirrored through the optical centre
     vec2 q_dir = normalize(q_c - uv + 1e-5);
-    float q_ca = chroma * 0.0004;
+    float q_ca = imgChroma * 0.0004;
     vec3 q_acc = vec3(0.0);
-    int q_n = clamp(int(ghostCount + 0.5), 0, 8);
+    int q_n = clamp(int(imgGhostCount + 0.5), 0, 8);
     for (int q_i = 0; q_i < 8; ++q_i) {
         if (q_i >= q_n) break;
-        vec2 q_u = q_base + (q_c - q_base) * (1.0 - float(q_i + 1) * ghostDispersal * 0.01 * 0.6);
+        vec2 q_u = q_base + (q_c - q_base) * (1.0 - float(q_i + 1) * imgGhostDispersal * 0.01 * 0.6);
         q_u = fract(q_u);
         float q_w = pow(1.0 - clamp(length(q_c - q_u) / 0.75, 0.0, 1.0), 6.0);
-        vec3 q_tint = mix(vec3(1.0), q_spectrum(fract(float(q_i) * 0.23 + 0.1)) * 1.6, ghostColorize * 0.01);
+        vec3 q_tint = mix(vec3(1.0), q_spectrum(fract(float(q_i) * 0.23 + 0.1)) * 1.6, imgGhostColorize * 0.01);
         q_acc += af_tap(q_u, q_dir, q_ca * float(q_i + 1)) * q_w * q_tint;
     }
-    q_acc *= ghostBright * 0.01;
+    q_acc *= imgGhostBright * 0.01;
     // halo: sample at a fixed radius toward the centre
-    vec2 q_hv = q_dir * haloWidth * 0.01;
-    vec2 q_hu = fract(uv + q_hv);
+    vec2 q_hu = fract(uv + q_dir * imgHaloWidth * 0.01);
     float q_hw = pow(1.0 - clamp(length(vec2(0.5) - q_hu) / 0.6, 0.0, 1.0), 5.0);
-    q_acc += af_tap(q_hu, q_dir, q_ca * 3.0) * q_hw * haloBright * 0.01;
+    q_acc += af_tap(q_hu, q_dir, q_ca * 3.0) * q_hw * imgHaloBright * 0.01;
     return vec4(q_acc, 1.0);
 }
 """
 
-AF_FINAL = VX + r"""
-vec4 aurea_main(vec2 uv) {
-    vec4 q_src = texture(aurea_source, uv);
+AF_IMAGE = r"""
+vec3 af_image(vec2 uv) {
     vec3 q_gh = texture(afgv, uv).rgb;
-    vec3 q_st = texture(afs3, uv).rgb * streakColor.rgb * streakBright * 0.01;
-    // starburst: angular modulation around the optical centre, slowly turning with the camera
+    vec3 q_st = texture(afs3, uv).rgb * imgStreakColor.rgb * imgStreakBright * 0.01;
+    // starburst: angular modulation around the optical centre, slowly turning
     vec2 q_d = (uv - flareCenter) * vec2(aurea.layer.x / aurea.layer.y, 1.0);
     float q_a = atan(q_d.y, q_d.x);
     float q_sb = 1.0;
-    if (starburst > 0.0) {
-        float q_r = q_a + aurea.time.x * burstSpin * 0.1;
+    if (imgStarburst > 0.0) {
+        float q_r = q_a + aurea.time.x * imgBurstSpin * 0.1;
         float q_n = 0.5 + 0.5 * q_noise(vec3(cos(q_r) * 6.0, sin(q_r) * 6.0, seed));
-        q_sb = mix(1.0, pow(q_n, 3.0) * 2.5 + 0.3, starburst * 0.01);
+        q_sb = mix(1.0, pow(q_n, 3.0) * 2.5 + 0.3, imgStarburst * 0.01);
     }
     float q_dirt = 1.0;
-    if (dirtAmount > 0.0) {
-        vec2 q_dp = vx_px(uv) / max(dirtScale * aurea.layer.x / 1920.0, 4.0);
+    if (imgDirt > 0.0) {
+        vec2 q_dp = vx_px(uv) / max(imgDirtScale * aurea.layer.x / 1920.0, 4.0);
         vec4 q_c1 = q_cell(vec3(q_dp, seed), 1.0);
         float q_sp = smoothstep(0.3, 0.05, q_c1.x);
         float q_sm = smoothstep(0.4, 0.9, q_fbm(vec3(q_dp * 0.3, seed), 4, 0.55, 2.0) * 0.5 + 0.5);
-        q_dirt = 1.0 + dirtAmount * 0.01 * (q_sp * 1.5 + q_sm);
+        q_dirt = 1.0 + imgDirt * 0.01 * (q_sp * 1.5 + q_sm);
     }
-    vec3 q_f = (q_gh * q_sb * q_dirt + q_st) * tint.rgb * intensity * 0.01;
-    int q_v = int(view + 0.5);
-    if (q_v == 1) return vec4(q_f, 1.0);
-    if (q_v == 2) return vec4(texture(afb, uv).rgb, 1.0);
-    return vec4(q_src.rgb + q_f, max(q_src.a, clamp(max(q_f.r, max(q_f.g, q_f.b)), 0.0, 1.0)));
+    return (q_gh * q_sb * q_dirt + q_st) * tint.rgb * imgIntensity * 0.01;
 }
 """
 
 
-def lens_flare_auto():
-    g = GL()
-    g.add(AF_BRIGHT, "afb", 0.5)
-    g.add(AF_GHOST, "afg", 0.5, ["afb"])
-    gv = gauss_hv(g, "afg", "afg", "ghostBlur * aurea.layer.x / 1920.0", 0.25, src_scale=0.5)
-    st = dir_chain(g, "afs", "afb", "vec2(cos(streakAngle), sin(streakAngle))", "streakLen * aurea.layer.x / 1920.0",
-                   "true", 0.25, True, "", 4)
-    passes = g.final(AF_FINAL, ["afb", gv, st])
-    p = [F("intensity", "Intensity", 100, 0, 1000),
-         F("threshold", "Threshold", 75, 0, 400), F("knee", "Threshold Knee", 20, 0, 100),
-         PT("flareCenter", "Optical Center", (0.5, 0.5)),
-         I("ghostCount", "Ghost Count", 5, 0, 8), F("ghostDispersal", "Ghost Dispersal", 35, 1, 100),
-         F("ghostBright", "Ghost Brightness", 40, 0, 1000), F("ghostColorize", "Ghost Colorize", 35, 0, 100),
-         F("ghostBlur", "Ghost Blur", 6, 0, 200),
-         F("haloWidth", "Halo Radius", 45, 0, 100), F("haloBright", "Halo Brightness", 40, 0, 1000),
-         F("chroma", "Chromatic Distortion", 30, 0, 200),
-         F("streakBright", "Streak Brightness", 60, 0, 1000), F("streakLen", "Streak Length", 900, 0, 8000),
-         A("streakAngle", "Streak Angle", 0), C("streakColor", "Streak Color", "#7FB2FF"),
-         F("starburst", "Starburst", 50, 0, 100), F("burstSpin", "Starburst Spin", 2, -100, 100),
-         F("dirtAmount", "Lens Dirt", 30, 0, 400), F("dirtScale", "Dirt Scale", 90, 4, 2000),
-         C("tint", "Tint", "#FFFFFF"), I("seed", "Random Seed", 1, 0, 9999),
-         E("view", "View", ["Composite", "Flare Only", "Bright Pass"], 0)]
-    presets = [
-        {"id": "clean", "name": "Clean Ghosts", "set": {"dirtAmount": 0, "starburst": 20}},
-        {"id": "dirty", "name": "Dirty Lens", "set": {"dirtAmount": 120, "ghostBlur": 12}},
-        {"id": "anamorphic", "name": "Anamorphic Highlights", "set": {"streakBright": 200, "streakLen": 2400,
-                                                                     "ghostBright": 30}},
-        {"id": "night", "name": "Night City Lights", "set": {"threshold": 55, "ghostCount": 7, "ghostColorize": 85,
-                                                            "streakBright": 90}},
-    ]
-    return fx("lens-flare-auto", "VX Optical Flares Auto", "Optical Flares (luminance source)", "Light",
-              "Image-driven lens flare: the highlights (soft-knee threshold) are mirrored through the optical centre "
-              "into up to 8 ghosts with radial chromatic distortion and colorize, a halo ring, blur, an angular "
-              "starburst, procedural lens dirt and an anamorphic streak with length, angle and colour.",
-              p, passes, presets=presets)
+def image_source_params():
+    return visall([
+        F("imgIntensity", "Highlights: Intensity", 100, 0, 1000),
+        F("imgThreshold", "Highlights: Threshold", 75, 0, 400), F("imgKnee", "Highlights: Threshold Knee", 20, 0, 100),
+        I("imgGhostCount", "Highlights: Ghost Count", 5, 0, 8),
+        F("imgGhostDispersal", "Highlights: Ghost Dispersal", 35, 1, 100),
+        F("imgGhostBright", "Highlights: Ghost Brightness", 40, 0, 1000),
+        F("imgGhostColorize", "Highlights: Ghost Colorize", 35, 0, 100),
+        F("imgGhostBlur", "Highlights: Ghost Blur", 6, 0, 200),
+        F("imgHaloWidth", "Highlights: Halo Radius", 45, 0, 100),
+        F("imgHaloBright", "Highlights: Halo Brightness", 40, 0, 1000),
+        F("imgChroma", "Highlights: Chromatic Distortion", 30, 0, 200),
+        F("imgStreakBright", "Highlights: Streak Brightness", 60, 0, 1000),
+        F("imgStreakLen", "Highlights: Streak Length", 900, 0, 8000),
+        A("imgStreakAngle", "Highlights: Streak Angle", 0), C("imgStreakColor", "Highlights: Streak Color", "#7FB2FF"),
+        F("imgStarburst", "Highlights: Starburst", 50, 0, 100), F("imgBurstSpin", "Highlights: Starburst Spin", 2, -100, 100),
+        F("imgDirt", "Highlights: Lens Dirt", 30, 0, 400), F("imgDirtScale", "Highlights: Dirt Scale", 90, 4, 2000),
+    ], "flareSource", [1, 2])
 
 
-EFFECTS = [lens_flares(), lens_flare_auto()]
+EFFECTS = [lens_flares()]

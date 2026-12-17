@@ -898,7 +898,7 @@ vec4 aurea_main(vec2 uv) {
         {"id": "lava", "name": "Lava Rock", "set": {"objType": 1, "primSize": 460, "noiseAmp": 30, "noiseFreq": 6, "matFace": 28,
                                                      "envType": 3, "glowAmt": 70, "glowThresh": 1.5, "spinY": 10}},
     ]
-    return fx("objects-3d", "VX Element 3D", "Element 3D", "3D",
+    return fx("element-3d", "VX Element 3D", "Element 3D", "3D",
               "Sphere-traced 3D objects in the comp camera: layer / text extrusion with six bevel profiles or 13 solids, "
               "deformers, a 256-instance replicator with animate-in, the 30-material VX library, image-based and key "
               "lighting with soft shadows, occlusion, reflections, refraction, floor catcher and render passes.",
@@ -1064,7 +1064,7 @@ def material_surface():
         {"id": "plate", "name": "Diamond Plate", "set": {"matId": 25, "patScale": 30, "bevelWidth": 8, "bevelProfile": 0}},
         {"id": "toon", "name": "Toon", "set": {"matId": 26, "color1": "#FFB020", "bevelWidth": 14, "envType": 0, "shadowOpacity": 60}},
     ]
-    return fx("material-surface", "VX Pro Shaders", "Pro Shaders (material library, 2.5D)", "3D",
+    return fx("pro-shaders", "VX Pro Shaders", "Pro Shaders (material library, 2.5D)", "3D",
               "The VX material library on a layer as a bevelled relief: inner / outer bevel, emboss and pillow with six "
               "profiles, key / fill / image-based light, valley occlusion, self shadow and drop shadow.",
               p, passes, presets=presets)
