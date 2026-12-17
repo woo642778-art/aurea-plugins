@@ -18,27 +18,27 @@ RE:Vision Effects 번들의 대표 도구 14종을 AUREA 플러그인(GLSL 셰�
 
 | 카테고리 | 이펙트 | 대응 원본 | 파일 | 패스 | 파라미터 | 텍스처 | 크기 |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| Time | ReelSmart Motion Blur | ReelSmart Motion Blur | `motion-blur.aureaplugin` | 9 | 14 | 0 | 120 KB |
+| Time | RSMB | RSMB | `motion-blur.aureaplugin` | 9 | 14 | 0 | 120 KB |
 | Time | Twixtor | Twixtor | `retime.aureaplugin` | 9 | 13 | 0 | 119 KB |
-| Noise & Grain | RE:Vision DE:Noise | RE:Vision DE:Noise | `de-noise.aureaplugin` | 3 | 11 | 0 | 41 KB |
-| Time | RE:Vision DE:Flicker | RE:Vision DE:Flicker | `de-flicker.aureaplugin` | 7 | 7 | 0 | 92 KB |
-| Time | RE:Vision FieldsKit | RE:Vision FieldsKit | `fieldskit.aureaplugin` | 1 | 6 | 0 | 14 KB |
-| Matte | RE:Vision PV Feather | RE:Vision PV Feather | `pv-feather.aureaplugin` | 17 | 9 | 0 | 222 KB |
-| Utility | RE:Vision RE:Fill | RE:Vision RE:Fill | `re-fill.aureaplugin` | 20 | 9 | 0 | 261 KB |
-| Distort | RE:Vision RE:Flex | RE:Vision RE:Flex | `re-flex.aureaplugin` | 1 | 18 | 0 | 14 KB |
-| Distort | RE:Vision RE:Lens | RE:Vision RE:Lens | `re-lens.aureaplugin` | 1 | 12 | 0 | 15 KB |
-| Utility | RE:Vision RE:Map | RE:Vision RE:Map | `re-map.aureaplugin` | 1 | 13 | 0 | 14 KB |
-| Color | RE:Vision RE:Match | RE:Vision RE:Match | `re-match.aureaplugin` | 7 | 9 | 0 | 93 KB |
-| Stylize | RE:Vision Shade/Shape | RE:Vision Shade/Shape | `shade-shape.aureaplugin` | 15 | 14 | 0 | 197 KB |
-| Blur | RE:Vision SmoothKit | RE:Vision SmoothKit | `smoothkit.aureaplugin` | 17 | 10 | 0 | 222 KB |
-| Stylize | RE:Vision Video Gogh | RE:Vision Video Gogh | `video-gogh.aureaplugin` | 4 | 13 | 0 | 54 KB |
+| Noise & Grain | DE:Noise | DE:Noise | `de-noise.aureaplugin` | 3 | 11 | 0 | 41 KB |
+| Time | DE:Flicker | DE:Flicker | `de-flicker.aureaplugin` | 7 | 7 | 0 | 92 KB |
+| Time | FieldsKit Deinterlacer | FieldsKit Deinterlacer | `fieldskit.aureaplugin` | 1 | 6 | 0 | 14 KB |
+| Matte | PV Feather | PV Feather | `pv-feather.aureaplugin` | 17 | 9 | 0 | 222 KB |
+| Utility | RE:Fill | RE:Fill | `re-fill.aureaplugin` | 20 | 9 | 0 | 261 KB |
+| Distort | RE:Flex | RE:Flex | `re-flex.aureaplugin` | 1 | 18 | 0 | 14 KB |
+| Distort | RE:Lens | RE:Lens | `re-lens.aureaplugin` | 1 | 12 | 0 | 15 KB |
+| Utility | RE:Map | RE:Map | `re-map.aureaplugin` | 1 | 13 | 0 | 14 KB |
+| Color | RE:Match | RE:Match | `re-match.aureaplugin` | 7 | 9 | 0 | 93 KB |
+| Stylize | Shade/Shape | Shade/Shape | `shade-shape.aureaplugin` | 15 | 14 | 0 | 197 KB |
+| Blur | SmoothKit | SmoothKit | `smoothkit.aureaplugin` | 17 | 10 | 0 | 222 KB |
+| Stylize | Video Gogh | Video Gogh | `video-gogh.aureaplugin` | 4 | 13 | 0 | 54 KB |
 
 ## 구현 요약
 
 모듈은 `tools/ccfx/rx_motion.py`(움직임/시간 5종), `rx_tools.py`(도구 9종)입니다.
 
 - 광학 흐름: 1/4 해상도 휘도 쌍, 1/8 해상도 9x9 거친 탐색, 1/4와 1/2 해상도 5x5 세분, 엣지 인식 평활의 피라미드 블록 매칭. Max Displacement, Vector Detail, Smoothing, Edge Aware, Motion Bias, Image Prep 컨트롤로 조정합니다.
-- ReelSmart Motion Blur(RSMB 대응): 현재 프레임과 이전 프레임 출력(히스토리) 사이의 흐름을 따라 최대 48샘플을 모읍니다. 외부 벡터 레이어 입력, 전경 매트, 벡터 보기를 지원합니다.
+- RSMB(RSMB 대응): 현재 프레임과 이전 프레임 출력(히스토리) 사이의 흐름을 따라 최대 48샘플을 모읍니다. 외부 벡터 레이어 입력, 전경 매트, 벡터 보기를 지원합니다.
 - Twixtor(Twixtor 대응): `Next Frame` layerImage에 다음 프레임 클립을 연결하고 `Frame Position`(0~1)을 움직여 두 프레임 사이를 보간합니다. 보간 4종(Nearest, Blend, Motion Weighted Blend, Motion Warp with Occlusion), 가림 처리, 모션 블러를 지원합니다.
 - DE:Noise는 양방향 필터 2단과 히스토리 시간 평균, DE:Flicker는 1/8 해상도 통계와 지역 가우시안 비교입니다.
 - RE:Fill은 9단계 풀-푸시 피라미드, Video Gogh는 구조 텐서 흐름을 따라 노이즈를 적분하는 붓 터치입니다.

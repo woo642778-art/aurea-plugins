@@ -159,7 +159,7 @@ AE_NAMES = {
     "cycore": ("CycoreFX HD", "CycoreFX HD.zip", "{name}"),
     "continuum": ("BCC", "BorisFX Continuum.zip", "{orig}"),
     "sapphire": ("Sapphire", "BorisFX Sapphire.zip", "{orig}"),
-    "redgiant": ("Red Giant", "Red Giant.zip", "{orig}"),
+    "redgiant": ("RG", "Red Giant.zip", "{orig}"),
     "revision": ("RE:Vision Plug-ins", "REVisionFX Bundle.zip", "{orig}"),
     "silhouette": ("Boris FX Silhouette", "BorisFX Silhouette.zip", "Silhouette {orig}"),
     "plugineverything": ("plugin everything", "plugin everything.zip", "{orig}"),
@@ -169,6 +169,45 @@ AE_NAMES = {
     "crossphere": ("Crossphere", "Crossphere Plugins Bundle.zip", "{orig}"),
     "productioncrate": ("ProductionCrate", "ProductionCrate LaForge Suite.zip", "{orig}"),
 }
+# Names as the current installers list them in the After Effects effect menu (Red Giant 2024+ merged installer,
+# Video Copilot, RE:Vision): the vendor prefix lives in the category, not in the effect name.
+_MB = {"Colorista": "Colorista", "Looks": "Looks", "Mojo": "Mojo II", "Cosmo": "Cosmo II", "Film": "Film",
+       "Renoiser": "Renoiser", "Denoiser": "Denoiser III"}
+_UNI = {"Holomatrix": "Holomatrix II", "Fisheye / Lens Distort": "Fisheye", "Fluo / Edge Glow": "Fluo",
+        "Retro / Pixel Art": "Retro"}
+
+
+def ae_fix(suite, name):
+    if suite == "redgiant":
+        if name.startswith("Magic Bullet "):
+            return _MB.get(name[13:], name[13:])
+        if name.startswith("Trapcode "):
+            return name[9:]
+        if name.startswith("Red Giant Universe "):
+            t = name[19:]
+            return "Uni." + _UNI.get(t, t)
+        if name.startswith("Red Giant "):
+            return name[10:]
+        if name == "Knoll Light Factory (Red Giant)":
+            return "Knoll Light Factory"
+        if name == "Knoll Unmult (Red Giant Universe)":
+            return "Uni.Knoll Unmult"
+    if suite == "videocopilot":
+        if name.startswith("Video Copilot "):
+            return name[14:]
+        if name == "Element 3D":
+            return "Element"
+        if name.startswith("Pro Shaders"):
+            return "Element Pro Shaders"
+    if suite == "revision":
+        if name == "ReelSmart Motion Blur":
+            return "RSMB"
+        if name.startswith("RE:Vision "):
+            t = name[10:]
+            return {"FieldsKit": "FieldsKit Deinterlacer"}.get(t, t)
+    return name
+
+
 for _k, (_cat, _zip, _fmt) in AE_NAMES.items():
     if _k in SUITES:
         SUITES[_k].update(cat_prefix=_cat + " ", bundle=_zip, ae_name=_fmt)
@@ -189,6 +228,7 @@ def collect():
             if fmt and not e.get("_aenamed"):
                 orig = e.get("orig") or ""
                 e["name"] = fmt.format(name=e["name"], orig=orig) if (orig or "{orig}" not in fmt) else e["name"]
+                e["name"] = ae_fix(SUITE.get("out"), e["name"])
                 e["_aenamed"] = True
     slugs = [e["slug"] for e in effects]
     dup = {s for s in slugs if slugs.count(s) > 1}
