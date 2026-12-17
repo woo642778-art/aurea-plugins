@@ -1,0 +1,63 @@
+// Physarum - sim3.comp
+// ---- effect ----
+const int PH_NX = 640;
+const int PH_NY = 360;
+const float PH_NXF = 640.0;
+const float PH_NYF = 360.0;
+uint ph_pcg(uint q_v) {
+    uint q_s = q_v * 747796405u + 2891336453u;
+    uint q_w = ((q_s >> ((q_s >> 28u) + 4u)) ^ q_s) * 277803737u;
+    return (q_w >> 22u) ^ q_w;
+}
+float ph_rand(uint q_a, uint q_b) {
+    return float(ph_pcg(q_a ^ ph_pcg(q_b + uint(seed) * 7919u)) >> 8u) / 16777216.0;
+}
+bool ph_wrap() { return edgeMode < 0.5; }
+// lattice coordinates -> index, with wrap or clamp at the frame edge
+uint ph_idx(int q_x, int q_y) {
+    if (ph_wrap()) {
+        q_x = q_x - PH_NX * int(floor(float(q_x) / PH_NXF));
+        q_y = q_y - PH_NY * int(floor(float(q_y) / PH_NYF));
+    } else {
+        q_x = clamp(q_x, 0, PH_NX - 1);
+        q_y = clamp(q_y, 0, PH_NY - 1);
+    }
+    return uint(q_y * PH_NX + q_x);
+}
+ivec2 ph_xy(uint q_i) { return ivec2(int(q_i) % PH_NX, int(q_i) / PH_NX); }
+vec2 ph_dir(float q_a) { return vec2(cos(q_a), sin(q_a)); }
+
+void aurea_compute(uint index) {
+    vec4 q_a = aurea_load_phA(index);
+    ivec2 q_c = ph_xy(index);
+    vec2 q_u = (vec2(q_c) + 0.5) / vec2(PH_NXF, PH_NYF);
+    float q_sum = 0.0;
+    q_sum += aurea_load_phA(ph_idx(q_c.x + (-1), q_c.y + (-1))).x;
+    q_sum += aurea_load_phA(ph_idx(q_c.x + (0), q_c.y + (-1))).x;
+    q_sum += aurea_load_phA(ph_idx(q_c.x + (1), q_c.y + (-1))).x;
+    q_sum += aurea_load_phA(ph_idx(q_c.x + (-1), q_c.y + (0))).x;
+    q_sum += aurea_load_phA(ph_idx(q_c.x + (0), q_c.y + (0))).x;
+    q_sum += aurea_load_phA(ph_idx(q_c.x + (1), q_c.y + (0))).x;
+    q_sum += aurea_load_phA(ph_idx(q_c.x + (-1), q_c.y + (1))).x;
+    q_sum += aurea_load_phA(ph_idx(q_c.x + (0), q_c.y + (1))).x;
+    q_sum += aurea_load_phA(ph_idx(q_c.x + (1), q_c.y + (1))).x;
+    float q_v = mix(q_a.x, q_sum / 9.0, diffusion * 0.01);
+    q_v *= 1.0 - decay * 0.01;
+    if (q_a.y >= 0.0) q_v += deposit;
+    if (attr1On > 0.5) {
+        vec2 q_d = (q_u - attr1Pos) * vec2(PH_NXF / PH_NYF, 1.0);
+        float q_rr = max(attr1Radius * 0.01 * 0.5, 0.002);
+        q_v += attr1Strength * 0.1 * exp(-dot(q_d, q_d) / (q_rr * q_rr));
+    }
+    if (attr2On > 0.5) {
+        vec2 q_d = (q_u - attr2Pos) * vec2(PH_NXF / PH_NYF, 1.0);
+        float q_rr = max(attr2Radius * 0.01 * 0.5, 0.002);
+        q_v += attr2Strength * 0.1 * exp(-dot(q_d, q_d) / (q_rr * q_rr));
+    }
+    if (attr3On > 0.5) {
+        vec2 q_d = (q_u - attr3Pos) * vec2(PH_NXF / PH_NYF, 1.0);
+        float q_rr = max(attr3Radius * 0.01 * 0.5, 0.002);
+        q_v += attr3Strength * 0.1 * exp(-dot(q_d, q_d) / (q_rr * q_rr));
+    }
+    aurea_store_phA(index, vec4(clamp(q_v, -1000.0, 1000.0), q_a.yzw));
+}

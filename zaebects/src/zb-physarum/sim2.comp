@@ -1,0 +1,128 @@
+// Physarum - sim2.comp
+// ---- effect ----
+const int PH_NX = 640;
+const int PH_NY = 360;
+const float PH_NXF = 640.0;
+const float PH_NYF = 360.0;
+uint ph_pcg(uint q_v) {
+    uint q_s = q_v * 747796405u + 2891336453u;
+    uint q_w = ((q_s >> ((q_s >> 28u) + 4u)) ^ q_s) * 277803737u;
+    return (q_w >> 22u) ^ q_w;
+}
+float ph_rand(uint q_a, uint q_b) {
+    return float(ph_pcg(q_a ^ ph_pcg(q_b + uint(seed) * 7919u)) >> 8u) / 16777216.0;
+}
+bool ph_wrap() { return edgeMode < 0.5; }
+// lattice coordinates -> index, with wrap or clamp at the frame edge
+uint ph_idx(int q_x, int q_y) {
+    if (ph_wrap()) {
+        q_x = q_x - PH_NX * int(floor(float(q_x) / PH_NXF));
+        q_y = q_y - PH_NY * int(floor(float(q_y) / PH_NYF));
+    } else {
+        q_x = clamp(q_x, 0, PH_NX - 1);
+        q_y = clamp(q_y, 0, PH_NY - 1);
+    }
+    return uint(q_y * PH_NX + q_x);
+}
+ivec2 ph_xy(uint q_i) { return ivec2(int(q_i) % PH_NX, int(q_i) / PH_NX); }
+vec2 ph_dir(float q_a) { return vec2(cos(q_a), sin(q_a)); }
+
+// spawn mask in normalised frame coordinates (0..1, y down)
+float ph_spawn(vec2 q_u) {
+    int q_m = int(spawnShape + 0.5);
+    vec2 q_c = spawnCenter;
+    vec2 q_d = (q_u - q_c) * vec2(PH_NXF / PH_NYF, 1.0);
+    float q_r = spawnSize * 0.01 * 0.5;
+    float q_l = length(q_d);
+    if (q_m == 0) return 1.0;                                                     // whole frame
+    if (q_m == 1) return step(q_l, q_r);                                          // disc
+    if (q_m == 2) return step(abs(q_l - q_r), max(spawnThickness * 0.005, 0.002)); // ring
+    if (q_m == 3) return step(q_l, 0.015);                                        // single point
+    if (q_m == 4) return step(abs(q_d.x), q_r * PH_NXF / PH_NYF) * step(abs(q_d.y), q_r); // rectangle
+    if (q_m == 5) return step(abs(q_d.y), max(spawnThickness * 0.005, 0.002));    // horizontal line
+    if (q_m == 6) return step(abs(q_d.x), max(spawnThickness * 0.005, 0.002));    // vertical line
+    // 7: scattered colonies
+    vec2 q_g = q_u * vec2(PH_NXF / PH_NYF, 1.0) * max(colonies, 1.0);
+    vec2 q_cell = floor(q_g);
+    float q_k = ph_rand(uint(q_cell.x + 101.0 * q_cell.y + 17.0), 911u);
+    vec2 q_o = vec2(ph_rand(uint(q_cell.x * 13.0 + q_cell.y * 7.0 + 5.0), 912u),
+                    ph_rand(uint(q_cell.x * 29.0 + q_cell.y * 3.0 + 9.0), 913u)) * 0.6 + 0.2;
+    return step(q_k, 0.6) * step(length(q_g - q_cell - q_o), 0.12);
+}
+float ph_spawn_heading(uint q_i, vec2 q_u) {
+    int q_m = int(startHeading + 0.5);
+    vec2 q_d = (q_u - spawnCenter) * vec2(PH_NXF / PH_NYF, 1.0);
+    float q_out = atan(q_d.y, q_d.x);
+    if (q_m == 1) return q_out;                         // outward
+    if (q_m == 2) return q_out + 3.14159265;            // inward
+    if (q_m == 3) return headingAngle;                  // one direction (angle params arrive in radians)
+    return ph_rand(q_i, 77u) * 6.28318531;              // random
+}
+
+vec4 ph_unpack(float q_p) {            // old sub-cell xy, new sub-cell xy (cell-centred 6-bit values)
+    float q_v = q_p;
+    float q_a = mod(q_v, 64.0); q_v = floor(q_v / 64.0);
+    float q_b = mod(q_v, 64.0); q_v = floor(q_v / 64.0);
+    float q_c = mod(q_v, 64.0); q_v = floor(q_v / 64.0);
+    return (vec4(q_a, q_b, q_c, q_v) + 0.5) / 64.0;
+}
+uint ph_winner(uint q_t) {
+    ivec2 q_tc = ph_xy(q_t);
+    float q_tf = float(q_t);
+    uint q_s = uint(AUREA_SIM_STEP) * 5u + 4u;
+    float q_best = -1.0; uint q_win = 0xFFFFFFFFu; uint q_n; float q_pr;
+    if (aurea_load_phA(q_t).y == q_tf) { q_best = ph_rand(q_t, q_s); q_win = q_t; }
+    q_n = ph_idx(q_tc.x - (-2), q_tc.y - (-2)); if (q_n != q_t && aurea_load_phA(q_n).y == q_tf) { q_pr = ph_rand(q_n, q_s); if (q_pr > q_best) { q_best = q_pr; q_win = q_n; } }
+    q_n = ph_idx(q_tc.x - (-1), q_tc.y - (-2)); if (q_n != q_t && aurea_load_phA(q_n).y == q_tf) { q_pr = ph_rand(q_n, q_s); if (q_pr > q_best) { q_best = q_pr; q_win = q_n; } }
+    q_n = ph_idx(q_tc.x - (0), q_tc.y - (-2)); if (q_n != q_t && aurea_load_phA(q_n).y == q_tf) { q_pr = ph_rand(q_n, q_s); if (q_pr > q_best) { q_best = q_pr; q_win = q_n; } }
+    q_n = ph_idx(q_tc.x - (1), q_tc.y - (-2)); if (q_n != q_t && aurea_load_phA(q_n).y == q_tf) { q_pr = ph_rand(q_n, q_s); if (q_pr > q_best) { q_best = q_pr; q_win = q_n; } }
+    q_n = ph_idx(q_tc.x - (2), q_tc.y - (-2)); if (q_n != q_t && aurea_load_phA(q_n).y == q_tf) { q_pr = ph_rand(q_n, q_s); if (q_pr > q_best) { q_best = q_pr; q_win = q_n; } }
+    q_n = ph_idx(q_tc.x - (-2), q_tc.y - (-1)); if (q_n != q_t && aurea_load_phA(q_n).y == q_tf) { q_pr = ph_rand(q_n, q_s); if (q_pr > q_best) { q_best = q_pr; q_win = q_n; } }
+    q_n = ph_idx(q_tc.x - (-1), q_tc.y - (-1)); if (q_n != q_t && aurea_load_phA(q_n).y == q_tf) { q_pr = ph_rand(q_n, q_s); if (q_pr > q_best) { q_best = q_pr; q_win = q_n; } }
+    q_n = ph_idx(q_tc.x - (0), q_tc.y - (-1)); if (q_n != q_t && aurea_load_phA(q_n).y == q_tf) { q_pr = ph_rand(q_n, q_s); if (q_pr > q_best) { q_best = q_pr; q_win = q_n; } }
+    q_n = ph_idx(q_tc.x - (1), q_tc.y - (-1)); if (q_n != q_t && aurea_load_phA(q_n).y == q_tf) { q_pr = ph_rand(q_n, q_s); if (q_pr > q_best) { q_best = q_pr; q_win = q_n; } }
+    q_n = ph_idx(q_tc.x - (2), q_tc.y - (-1)); if (q_n != q_t && aurea_load_phA(q_n).y == q_tf) { q_pr = ph_rand(q_n, q_s); if (q_pr > q_best) { q_best = q_pr; q_win = q_n; } }
+    q_n = ph_idx(q_tc.x - (-2), q_tc.y - (0)); if (q_n != q_t && aurea_load_phA(q_n).y == q_tf) { q_pr = ph_rand(q_n, q_s); if (q_pr > q_best) { q_best = q_pr; q_win = q_n; } }
+    q_n = ph_idx(q_tc.x - (-1), q_tc.y - (0)); if (q_n != q_t && aurea_load_phA(q_n).y == q_tf) { q_pr = ph_rand(q_n, q_s); if (q_pr > q_best) { q_best = q_pr; q_win = q_n; } }
+    q_n = ph_idx(q_tc.x - (1), q_tc.y - (0)); if (q_n != q_t && aurea_load_phA(q_n).y == q_tf) { q_pr = ph_rand(q_n, q_s); if (q_pr > q_best) { q_best = q_pr; q_win = q_n; } }
+    q_n = ph_idx(q_tc.x - (2), q_tc.y - (0)); if (q_n != q_t && aurea_load_phA(q_n).y == q_tf) { q_pr = ph_rand(q_n, q_s); if (q_pr > q_best) { q_best = q_pr; q_win = q_n; } }
+    q_n = ph_idx(q_tc.x - (-2), q_tc.y - (1)); if (q_n != q_t && aurea_load_phA(q_n).y == q_tf) { q_pr = ph_rand(q_n, q_s); if (q_pr > q_best) { q_best = q_pr; q_win = q_n; } }
+    q_n = ph_idx(q_tc.x - (-1), q_tc.y - (1)); if (q_n != q_t && aurea_load_phA(q_n).y == q_tf) { q_pr = ph_rand(q_n, q_s); if (q_pr > q_best) { q_best = q_pr; q_win = q_n; } }
+    q_n = ph_idx(q_tc.x - (0), q_tc.y - (1)); if (q_n != q_t && aurea_load_phA(q_n).y == q_tf) { q_pr = ph_rand(q_n, q_s); if (q_pr > q_best) { q_best = q_pr; q_win = q_n; } }
+    q_n = ph_idx(q_tc.x - (1), q_tc.y - (1)); if (q_n != q_t && aurea_load_phA(q_n).y == q_tf) { q_pr = ph_rand(q_n, q_s); if (q_pr > q_best) { q_best = q_pr; q_win = q_n; } }
+    q_n = ph_idx(q_tc.x - (2), q_tc.y - (1)); if (q_n != q_t && aurea_load_phA(q_n).y == q_tf) { q_pr = ph_rand(q_n, q_s); if (q_pr > q_best) { q_best = q_pr; q_win = q_n; } }
+    q_n = ph_idx(q_tc.x - (-2), q_tc.y - (2)); if (q_n != q_t && aurea_load_phA(q_n).y == q_tf) { q_pr = ph_rand(q_n, q_s); if (q_pr > q_best) { q_best = q_pr; q_win = q_n; } }
+    q_n = ph_idx(q_tc.x - (-1), q_tc.y - (2)); if (q_n != q_t && aurea_load_phA(q_n).y == q_tf) { q_pr = ph_rand(q_n, q_s); if (q_pr > q_best) { q_best = q_pr; q_win = q_n; } }
+    q_n = ph_idx(q_tc.x - (0), q_tc.y - (2)); if (q_n != q_t && aurea_load_phA(q_n).y == q_tf) { q_pr = ph_rand(q_n, q_s); if (q_pr > q_best) { q_best = q_pr; q_win = q_n; } }
+    q_n = ph_idx(q_tc.x - (1), q_tc.y - (2)); if (q_n != q_t && aurea_load_phA(q_n).y == q_tf) { q_pr = ph_rand(q_n, q_s); if (q_pr > q_best) { q_best = q_pr; q_win = q_n; } }
+    q_n = ph_idx(q_tc.x - (2), q_tc.y - (2)); if (q_n != q_t && aurea_load_phA(q_n).y == q_tf) { q_pr = ph_rand(q_n, q_s); if (q_pr > q_best) { q_best = q_pr; q_win = q_n; } }
+    return q_win;
+}
+void aurea_compute(uint index) {
+    vec4 q_a = aurea_load_phA(index);
+    if (AUREA_SIM_RESET) {
+        ivec2 q_c = ph_xy(index);
+        vec2 q_u = (vec2(q_c) + 0.5) / vec2(PH_NXF, PH_NYF);
+        bool q_on = ph_rand(index, 55u) < density * 0.01 * ph_spawn(q_u);
+        aurea_store_phA(index, vec4(0.0, q_on ? ph_spawn_heading(index, q_u) : -1.0,
+                                    ph_rand(index, 56u), ph_rand(index, 57u)));
+        return;
+    }
+    uint q_s = uint(AUREA_SIM_STEP);
+    if (q_a.y >= 0.0) {
+        uint q_t = uint(q_a.y + 0.5);
+        vec4 q_f = ph_unpack(q_a.w);
+        if (q_t == index) { aurea_store_phA(index, vec4(q_a.x, q_a.z, q_f.zw)); return; }
+        bool q_ok = aurea_load_phA(q_t).y < 0.0 && ph_winner(q_t) == index;
+        if (q_ok) aurea_store_phA(index, vec4(q_a.x, -1.0, 0.0, 0.0));
+        else aurea_store_phA(index, vec4(q_a.x, ph_rand(index, q_s * 5u + 1u) * 6.28318531, q_f.xy));
+        return;
+    }
+    uint q_w = ph_winner(index);
+    if (q_w != 0xFFFFFFFFu && q_w != index) {
+        vec4 q_bw = aurea_load_phA(q_w);
+        aurea_store_phA(index, vec4(q_a.x, q_bw.z, ph_unpack(q_bw.w).zw));
+    } else {
+        aurea_store_phA(index, vec4(q_a.x, -1.0, 0.0, 0.0));
+    }
+}

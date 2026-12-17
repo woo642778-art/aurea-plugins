@@ -163,6 +163,16 @@ SUITES = {
         notice_pt=("Equivalente independente da ferramenta \"{orig}\" da ElementSupply Co / Cinema Spice para o AUREA,"
                    " escrito do zero (matematica, presets e visual proprios). Sem vinculo com a ElementSupply Co ou"
                    " a Cinema Spice.")),
+    "zaebects": dict(
+        modules=["zb_jpeg", "zb_mod", "zb_phys", "zb_signal"],
+        id_prefix="community.zbfx.", out="zaebects", cat_prefix="Zaebects ", bundle="Zaebects Bundle.zip",
+        format=3.2, version="1.0.0",
+        author="aurea-plugins (independent implementation)",
+        notice_en=("Independent counterpart of the Zaebects tool \"{orig}\" for AUREA, written from scratch (own"
+                   " maths, presets and look; no Zaebects code, presets or assets). Not affiliated with or endorsed"
+                   " by Zaebects."),
+        notice_pt=("Equivalente independente da ferramenta \"{orig}\" da Zaebects para o AUREA, escrito do zero"
+                   " (matematica, presets e visual proprios). Sem vinculo com a Zaebects.")),
 }
 # AE display names: effects are named exactly as After Effects lists them (orig), grouped under the vendor's
 # category, and each suite's bundle zip carries the original product name.
@@ -180,6 +190,7 @@ AE_NAMES = {
     "crossphere": ("Crossphere", "Crossphere Plugins Bundle.zip", "{orig}"),
     "productioncrate": ("ProductionCrate", "ProductionCrate LaForge Suite.zip", "{orig}"),
     "elementsupply": ("ElementSupply", "ElementSupply Co.zip", "{orig}"),
+    "zaebects": ("Zaebects", "Zaebects Bundle.zip", "{orig}"),
 }
 # Names as the current installers list them in the After Effects effect menu (Red Giant 2024+ merged installer,
 # Video Copilot, RE:Vision): the vendor prefix lives in the category, not in the effect name.

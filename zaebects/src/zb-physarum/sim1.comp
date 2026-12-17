@@ -1,0 +1,76 @@
+// Physarum - sim1.comp
+// ---- effect ----
+const int PH_NX = 640;
+const int PH_NY = 360;
+const float PH_NXF = 640.0;
+const float PH_NYF = 360.0;
+uint ph_pcg(uint q_v) {
+    uint q_s = q_v * 747796405u + 2891336453u;
+    uint q_w = ((q_s >> ((q_s >> 28u) + 4u)) ^ q_s) * 277803737u;
+    return (q_w >> 22u) ^ q_w;
+}
+float ph_rand(uint q_a, uint q_b) {
+    return float(ph_pcg(q_a ^ ph_pcg(q_b + uint(seed) * 7919u)) >> 8u) / 16777216.0;
+}
+bool ph_wrap() { return edgeMode < 0.5; }
+// lattice coordinates -> index, with wrap or clamp at the frame edge
+uint ph_idx(int q_x, int q_y) {
+    if (ph_wrap()) {
+        q_x = q_x - PH_NX * int(floor(float(q_x) / PH_NXF));
+        q_y = q_y - PH_NY * int(floor(float(q_y) / PH_NYF));
+    } else {
+        q_x = clamp(q_x, 0, PH_NX - 1);
+        q_y = clamp(q_y, 0, PH_NY - 1);
+    }
+    return uint(q_y * PH_NX + q_x);
+}
+ivec2 ph_xy(uint q_i) { return ivec2(int(q_i) % PH_NX, int(q_i) / PH_NX); }
+vec2 ph_dir(float q_a) { return vec2(cos(q_a), sin(q_a)); }
+
+float ph_sense(vec2 q_p, float q_a) {
+    vec2 q_s = q_p + ph_dir(q_a) * sensorDistance;
+    if (!ph_wrap() && (q_s.x < 0.0 || q_s.y < 0.0 || q_s.x >= PH_NXF || q_s.y >= PH_NYF)) return -1e9;
+    // bilinear read of the trail at the sensor (nearest-cell sensing biases agents toward the lattice axes)
+    vec2 q_g = q_s - 0.5;
+    ivec2 q_i = ivec2(floor(q_g)); vec2 q_f = q_g - floor(q_g);
+    float q_00 = aurea_load_phA(ph_idx(q_i.x, q_i.y)).x, q_10 = aurea_load_phA(ph_idx(q_i.x + 1, q_i.y)).x;
+    float q_01 = aurea_load_phA(ph_idx(q_i.x, q_i.y + 1)).x, q_11 = aurea_load_phA(ph_idx(q_i.x + 1, q_i.y + 1)).x;
+    return mix(mix(q_00, q_10, q_f.x), mix(q_01, q_11, q_f.x), q_f.y);
+}
+// two sub-cell positions (old, new) at 6 bits per coordinate, exact in one float
+float ph_pack(vec2 q_o, vec2 q_n) {
+    vec4 q_q = floor(clamp(vec4(q_o, q_n), 0.0, 0.9999) * 64.0);
+    return q_q.x + q_q.y * 64.0 + q_q.z * 4096.0 + q_q.w * 262144.0;
+}
+void aurea_compute(uint index) {
+    vec4 q_a = aurea_load_phA(index);
+    // after this pass a cell reads (trail, target cell or -1, new heading, packed old / new sub-cell position)
+    if (AUREA_SIM_RESET || q_a.y < 0.0) { aurea_store_phA(index, vec4(q_a.x, -1.0, 0.0, 0.0)); return; }
+    uint q_step = uint(AUREA_SIM_STEP);
+    ivec2 q_c = ph_xy(index);
+    vec2 q_p = vec2(q_c) + q_a.zw;
+    float q_h = q_a.y;
+    float q_sa = radians(sensorAngle), q_ra = radians(rotationAngle);
+    float q_f = ph_sense(q_p, q_h);
+    float q_l = ph_sense(q_p, q_h + q_sa);
+    float q_r = ph_sense(q_p, q_h - q_sa);
+    float q_u = ph_rand(index, q_step * 3u + 1u);
+    if (q_f > q_l && q_f > q_r) { }
+    else if (q_f < q_l && q_f < q_r) q_h += (q_u < 0.5 ? q_ra : -q_ra);
+    else if (q_l > q_r) q_h += q_ra;
+    else if (q_r > q_l) q_h -= q_ra;
+    q_h += (ph_rand(index, q_step * 3u + 2u) - 0.5) * radians(jitter);
+    // probability to move this step (lets the speed go below one step per frame without stalling the sensors)
+    float q_go = step(ph_rand(index, q_step * 3u + 3u), moveChance * 0.01);
+    vec2 q_n = q_p + ph_dir(q_h) * speed * q_go;
+    if (ph_wrap()) {
+        q_n = q_n - vec2(PH_NXF, PH_NYF) * floor(q_n / vec2(PH_NXF, PH_NYF));
+    } else {
+        if (q_n.x < 0.0 || q_n.x >= PH_NXF) { q_h = 3.14159265 - q_h; q_n.x = clamp(q_n.x, 0.0, PH_NXF - 0.001); }
+        if (q_n.y < 0.0 || q_n.y >= PH_NYF) { q_h = -q_h; q_n.y = clamp(q_n.y, 0.0, PH_NYF - 0.001); }
+    }
+    q_h = q_h - 6.28318531 * floor(q_h / 6.28318531);
+    ivec2 q_t = ivec2(floor(q_n));
+    uint q_ti = ph_idx(q_t.x, q_t.y);
+    aurea_store_phA(index, vec4(q_a.x, float(q_ti), q_h, ph_pack(q_a.zw, fract(q_n))));
+}

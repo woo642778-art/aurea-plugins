@@ -1,0 +1,378 @@
+{
+  "aureaPlugin": 3.2,
+  "id": "community.zbfx.zb-jpeg-glitch",
+  "version": "1.0.0",
+  "author": "aurea-plugins (independent implementation)",
+  "name": {
+    "en": "JPEG Glitch",
+    "pt-BR": "JPEG Glitch"
+  },
+  "description": {
+    "en": "Real JPEG round trip with a broken decoder: JFIF YCbCr, 4:4:4 / 4:2:2 / 4:2:0 / 4:1:1 chroma subsampling, separable 8 x 8 DCT, quality-scaled standard quantisation tables. Damage: an edited quantisation table entry (zig-zag position and value) and random broken bytes in the decoder table; stream errors that drift the DC until the next restart marker, desync the block scan sideways and decode garbage AC coefficients; file truncation to grey; 8-bit overflow wrap. Pixel scale for chunky blocks, re-break rate for animated corruption. Independent counterpart of the Zaebects tool \"JPEG Glitch\" for AUREA, written from scratch (own maths, presets and look; no Zaebects code, presets or assets). Not affiliated with or endorsed by Zaebects.",
+    "pt-BR": "Real JPEG round trip with a broken decoder: JFIF YCbCr, 4:4:4 / 4:2:2 / 4:2:0 / 4:1:1 chroma subsampling, separable 8 x 8 DCT, quality-scaled standard quantisation tables. Damage: an edited quantisation table entry (zig-zag position and value) and random broken bytes in the decoder table; stream errors that drift the DC until the next restart marker, desync the block scan sideways and decode garbage AC coefficients; file truncation to grey; 8-bit overflow wrap. Pixel scale for chunky blocks, re-break rate for animated corruption. Equivalente independente da ferramenta \"JPEG Glitch\" da Zaebects para o AUREA, escrito do zero (matematica, presets e visual proprios). Sem vinculo com a Zaebects."
+  },
+  "category": "Zaebects Stylize",
+  "kind": "shader",
+  "params": [
+    {
+      "id": "quality",
+      "type": "float",
+      "label": "Compression Quality",
+      "default": 35,
+      "min": 1,
+      "max": 100
+    },
+    {
+      "id": "subsampling",
+      "type": "enum",
+      "label": "Chroma Subsampling",
+      "options": [
+        "4:4:4",
+        "4:2:2",
+        "4:2:0",
+        "4:1:1"
+      ],
+      "default": 2
+    },
+    {
+      "id": "pixelScale",
+      "type": "int",
+      "label": "Pixel Scale",
+      "default": 1,
+      "min": 1,
+      "max": 8
+    },
+    {
+      "id": "chromaGain",
+      "type": "float",
+      "label": "Chroma Gain (%)",
+      "default": 100,
+      "min": 0,
+      "max": 300
+    },
+    {
+      "id": "qtcEnable",
+      "type": "bool",
+      "label": "Edit Quantization Table",
+      "default": false
+    },
+    {
+      "id": "qtcPosition",
+      "type": "int",
+      "label": "QTC Position (zig-zag)",
+      "default": 0,
+      "min": 0,
+      "max": 63
+    },
+    {
+      "id": "qtcValue",
+      "type": "float",
+      "label": "QTC Value",
+      "default": 255,
+      "min": 1,
+      "max": 255
+    },
+    {
+      "id": "brokenBytes",
+      "type": "int",
+      "label": "Broken Bytes",
+      "default": 0,
+      "min": 0,
+      "max": 64
+    },
+    {
+      "id": "brokenMax",
+      "type": "float",
+      "label": "Broken Bytes Max Value",
+      "default": 255,
+      "min": 1,
+      "max": 255
+    },
+    {
+      "id": "qtTarget",
+      "type": "enum",
+      "label": "Table",
+      "options": [
+        "Luma And Chroma",
+        "Luma",
+        "Chroma"
+      ],
+      "default": 0
+    },
+    {
+      "id": "errorCount",
+      "type": "int",
+      "label": "Stream Errors",
+      "default": 6,
+      "min": 0,
+      "max": 64
+    },
+    {
+      "id": "errorBias",
+      "type": "float",
+      "label": "Error Position Bias",
+      "default": 1,
+      "min": 0.2,
+      "max": 5
+    },
+    {
+      "id": "dcAmount",
+      "type": "float",
+      "label": "DC Drift",
+      "default": 6,
+      "min": 0,
+      "max": 60
+    },
+    {
+      "id": "chromaDamage",
+      "type": "float",
+      "label": "Chroma Drift (%)",
+      "default": 150,
+      "min": 0,
+      "max": 400
+    },
+    {
+      "id": "shiftChance",
+      "type": "float",
+      "label": "Desync Chance (%)",
+      "default": 50,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "shiftMax",
+      "type": "float",
+      "label": "Desync Shift (blocks)",
+      "default": 6,
+      "min": 0,
+      "max": 120
+    },
+    {
+      "id": "acGarbage",
+      "type": "float",
+      "label": "AC Garbage (%)",
+      "default": 40,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "acGarbageSize",
+      "type": "float",
+      "label": "AC Garbage Size",
+      "default": 12,
+      "min": 0,
+      "max": 200
+    },
+    {
+      "id": "acGarbageReach",
+      "type": "float",
+      "label": "AC Garbage Reach (%)",
+      "default": 60,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "streakBlocks",
+      "type": "float",
+      "label": "Garbage Streak (blocks)",
+      "default": 6,
+      "min": 1,
+      "max": 400
+    },
+    {
+      "id": "restartRows",
+      "type": "int",
+      "label": "Restart Interval (block rows, 0 = none)",
+      "default": 0,
+      "min": 0,
+      "max": 64
+    },
+    {
+      "id": "truncateAt",
+      "type": "float",
+      "label": "Truncate At (%)",
+      "default": 100,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "overflow",
+      "type": "bool",
+      "label": "Overflow Wrap",
+      "default": false
+    },
+    {
+      "id": "animateRate",
+      "type": "float",
+      "label": "Re-break Per Second",
+      "default": 0,
+      "min": 0,
+      "max": 30
+    },
+    {
+      "id": "seed",
+      "type": "int",
+      "label": "Random Seed",
+      "default": 1,
+      "min": 0,
+      "max": 9999
+    },
+    {
+      "id": "alphaMode",
+      "type": "bool",
+      "label": "Opaque Output",
+      "default": false
+    },
+    {
+      "id": "mixAmount",
+      "type": "float",
+      "label": "Mix (%)",
+      "default": 100,
+      "min": 0,
+      "max": 100
+    }
+  ],
+  "presets": [
+    {
+      "name": "Classic Broken JPEG",
+      "set": {},
+      "id": "classic-broken-jpeg"
+    },
+    {
+      "name": "Low Quality Only",
+      "set": {
+        "quality": 8,
+        "errorCount": 0
+      },
+      "id": "low-quality-only"
+    },
+    {
+      "name": "Colour Band Drift",
+      "set": {
+        "errorCount": 10,
+        "dcAmount": 14,
+        "shiftChance": 0,
+        "acGarbage": 10
+      },
+      "id": "colour-band-drift"
+    },
+    {
+      "name": "Desync Slide",
+      "set": {
+        "errorCount": 8,
+        "shiftChance": 100,
+        "shiftMax": 40,
+        "dcAmount": 3
+      },
+      "id": "desync-slide"
+    },
+    {
+      "name": "Garbage Stripes",
+      "set": {
+        "errorCount": 12,
+        "acGarbage": 90,
+        "acGarbageSize": 40,
+        "streakBlocks": 30,
+        "dcAmount": 2
+      },
+      "id": "garbage-stripes"
+    },
+    {
+      "name": "Quant Table Hit",
+      "set": {
+        "errorCount": 0,
+        "qtcEnable": true,
+        "qtcPosition": 2,
+        "qtcValue": 255,
+        "quality": 60
+      },
+      "id": "quant-table-hit"
+    },
+    {
+      "name": "Broken Bytes Mosaic",
+      "set": {
+        "errorCount": 0,
+        "brokenBytes": 12,
+        "brokenMax": 160
+      },
+      "id": "broken-bytes-mosaic"
+    },
+    {
+      "name": "Neon Overflow",
+      "set": {
+        "overflow": true,
+        "errorCount": 10,
+        "dcAmount": 20,
+        "chromaDamage": 300
+      },
+      "id": "neon-overflow"
+    },
+    {
+      "name": "Truncated File",
+      "set": {
+        "truncateAt": 62,
+        "errorCount": 3
+      },
+      "id": "truncated-file"
+    },
+    {
+      "name": "Chunky Blocks",
+      "set": {
+        "pixelScale": 4,
+        "quality": 15,
+        "errorCount": 8
+      },
+      "id": "chunky-blocks"
+    },
+    {
+      "name": "Restart Markers",
+      "set": {
+        "restartRows": 4,
+        "errorCount": 20,
+        "dcAmount": 18
+      },
+      "id": "restart-markers"
+    },
+    {
+      "name": "Animated Corruption",
+      "set": {
+        "animateRate": 8,
+        "errorCount": 10
+      },
+      "id": "animated-corruption"
+    }
+  ],
+  "passes": [
+    {
+      "shader": "pass1.frag",
+      "target": "jy"
+    },
+    {
+      "shader": "pass2.frag",
+      "target": "jr",
+      "inputs": {
+        "jy": "jy"
+      }
+    },
+    {
+      "shader": "pass3.frag",
+      "target": "jq",
+      "inputs": {
+        "jr": "jr"
+      }
+    },
+    {
+      "shader": "pass4.frag",
+      "target": "jc",
+      "inputs": {
+        "jq": "jq"
+      }
+    },
+    {
+      "shader": "pass5.frag",
+      "inputs": {
+        "jc": "jc"
+      }
+    }
+  ]
+}

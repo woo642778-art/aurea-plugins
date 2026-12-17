@@ -1,0 +1,510 @@
+{
+  "aureaPlugin": 3.2,
+  "id": "community.zbfx.zb-modulation",
+  "version": "1.0.0",
+  "author": "aurea-plugins (independent implementation)",
+  "name": {
+    "en": "Modulation",
+    "pt-BR": "Modulation"
+  },
+  "description": {
+    "en": "The picture as frequency-modulated waves: each band (Distortion) carries one wave per channel (Greyscale, RGB, CMY, CMYK, HSV) whose frequency follows the channel value (Omega = wavelength, Phase = how strongly colour bends it), integrated exactly by a GPU prefix sum along the scan. Lines, stripes, bars or pulse width; sine, triangle, square, saw; direction, angle, orientation, channel switching; three fixed low-pass filters and one adjustable cutoff for the soft, blurry look. Independent counterpart of the Zaebects tool \"Modulation\" for AUREA, written from scratch (own maths, presets and look; no Zaebects code, presets or assets). Not affiliated with or endorsed by Zaebects.",
+    "pt-BR": "The picture as frequency-modulated waves: each band (Distortion) carries one wave per channel (Greyscale, RGB, CMY, CMYK, HSV) whose frequency follows the channel value (Omega = wavelength, Phase = how strongly colour bends it), integrated exactly by a GPU prefix sum along the scan. Lines, stripes, bars or pulse width; sine, triangle, square, saw; direction, angle, orientation, channel switching; three fixed low-pass filters and one adjustable cutoff for the soft, blurry look. Equivalente independente da ferramenta \"Modulation\" da Zaebects para o AUREA, escrito do zero (matematica, presets e visual proprios). Sem vinculo com a Zaebects."
+  },
+  "category": "Zaebects Stylize",
+  "kind": "shader",
+  "params": [
+    {
+      "id": "omega",
+      "type": "float",
+      "label": "Omega (wavelength)",
+      "default": 14,
+      "min": 1,
+      "max": 400
+    },
+    {
+      "id": "phase",
+      "type": "float",
+      "label": "Phase",
+      "default": 120,
+      "min": 0,
+      "max": 2000
+    },
+    {
+      "id": "distortion",
+      "type": "float",
+      "label": "Distortion (number of waves)",
+      "default": 90,
+      "min": 1,
+      "max": 2000
+    },
+    {
+      "id": "colorMode",
+      "type": "enum",
+      "label": "Colour Mode",
+      "options": [
+        "Greyscale",
+        "RGB",
+        "CMY",
+        "CMYK",
+        "HSV"
+      ],
+      "default": 1
+    },
+    {
+      "id": "style",
+      "type": "enum",
+      "label": "Wave Style",
+      "options": [
+        "Lines",
+        "Stripes",
+        "Bars",
+        "Pulse Width"
+      ],
+      "default": 0
+    },
+    {
+      "id": "waveShape",
+      "type": "enum",
+      "label": "Wave Shape",
+      "options": [
+        "Sine",
+        "Triangle",
+        "Square",
+        "Saw"
+      ],
+      "default": 0
+    },
+    {
+      "id": "amplitude",
+      "type": "float",
+      "label": "Amplitude (%)",
+      "default": 85,
+      "min": 0,
+      "max": 200
+    },
+    {
+      "id": "lineWidth",
+      "type": "float",
+      "label": "Line Width (px)",
+      "default": 2,
+      "min": 0.3,
+      "max": 40
+    },
+    {
+      "id": "direction",
+      "type": "enum",
+      "label": "Direction",
+      "options": [
+        "Horizontal",
+        "Vertical"
+      ],
+      "default": 0
+    },
+    {
+      "id": "scanAngle",
+      "type": "angle",
+      "label": "Angle",
+      "default": 0,
+      "min": -360,
+      "max": 360
+    },
+    {
+      "id": "reverse",
+      "type": "bool",
+      "label": "Reverse Orientation",
+      "default": false
+    },
+    {
+      "id": "channelOrder",
+      "type": "enum",
+      "label": "Channel Switch",
+      "options": [
+        "1 2 3",
+        "1 3 2",
+        "2 1 3",
+        "2 3 1",
+        "3 1 2",
+        "3 2 1"
+      ],
+      "default": 0
+    },
+    {
+      "id": "channelSpread",
+      "type": "float",
+      "label": "Channel Phase Spread (%)",
+      "default": 0,
+      "min": 0,
+      "max": 400
+    },
+    {
+      "id": "invertInput",
+      "type": "bool",
+      "label": "Invert Input",
+      "default": false
+    },
+    {
+      "id": "invertOutput",
+      "type": "bool",
+      "label": "Invert",
+      "default": false
+    },
+    {
+      "id": "lowpass1",
+      "type": "bool",
+      "label": "Lowpass 1",
+      "default": false
+    },
+    {
+      "id": "lowpass2",
+      "type": "bool",
+      "label": "Lowpass 2",
+      "default": false
+    },
+    {
+      "id": "lowpass3",
+      "type": "bool",
+      "label": "Lowpass 3",
+      "default": false
+    },
+    {
+      "id": "lowpass4",
+      "type": "bool",
+      "label": "Lowpass 4",
+      "default": false
+    },
+    {
+      "id": "lowpass4Cutoff",
+      "type": "float",
+      "label": "Lowpass 4 Cutoff",
+      "default": 0.05,
+      "min": 0.0002,
+      "max": 0.5
+    },
+    {
+      "id": "valueWeight",
+      "type": "float",
+      "label": "Amplitude From Colour (%)",
+      "default": 100,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "gain",
+      "type": "float",
+      "label": "Gain (%)",
+      "default": 100,
+      "min": 0,
+      "max": 800
+    },
+    {
+      "id": "inkColor",
+      "type": "color",
+      "label": "Wave Colour",
+      "default": "#FFFFFF",
+      "visible_if": {
+        "param": "colorMode",
+        "equals": 0
+      }
+    },
+    {
+      "id": "bgColor",
+      "type": "color",
+      "label": "Background",
+      "default": "#000000",
+      "visible_if": {
+        "param": "colorMode",
+        "equals": 0
+      }
+    },
+    {
+      "id": "hueSwing",
+      "type": "float",
+      "label": "Hue Swing (%)",
+      "default": 20,
+      "min": 0,
+      "max": 200,
+      "visible_if": {
+        "param": "colorMode",
+        "equals": 4
+      }
+    },
+    {
+      "id": "waveSpeed",
+      "type": "float",
+      "label": "Wave Speed (cycles/s)",
+      "default": 0,
+      "min": -50,
+      "max": 50
+    },
+    {
+      "id": "evolution",
+      "type": "angle",
+      "label": "Evolution",
+      "default": 0,
+      "min": -360,
+      "max": 360
+    },
+    {
+      "id": "contrast",
+      "type": "float",
+      "label": "Contrast (%)",
+      "default": 100,
+      "min": 0,
+      "max": 300
+    },
+    {
+      "id": "brightness",
+      "type": "float",
+      "label": "Brightness (%)",
+      "default": 0,
+      "min": -100,
+      "max": 100
+    },
+    {
+      "id": "keepAlpha",
+      "type": "bool",
+      "label": "Keep Layer Alpha",
+      "default": false
+    },
+    {
+      "id": "mixAmount",
+      "type": "float",
+      "label": "Mix (%)",
+      "default": 100,
+      "min": 0,
+      "max": 100
+    }
+  ],
+  "presets": [
+    {
+      "name": "RGB Waves",
+      "set": {},
+      "id": "rgb-waves"
+    },
+    {
+      "name": "Greyscale Oscilloscope",
+      "set": {
+        "colorMode": 0,
+        "inkColor": "#7CFFB2",
+        "lineWidth": 1.5,
+        "distortion": 70
+      },
+      "id": "greyscale-oscilloscope"
+    },
+    {
+      "name": "CMY Print",
+      "set": {
+        "colorMode": 2,
+        "lineWidth": 2.5,
+        "distortion": 80
+      },
+      "id": "cmy-print"
+    },
+    {
+      "name": "CMYK Separation",
+      "set": {
+        "colorMode": 3,
+        "lineWidth": 2.5,
+        "distortion": 90
+      },
+      "id": "cmyk-separation"
+    },
+    {
+      "name": "HSV Wave",
+      "set": {
+        "colorMode": 4,
+        "style": 1,
+        "distortion": 200
+      },
+      "id": "hsv-wave"
+    },
+    {
+      "name": "FM Stripes",
+      "set": {
+        "style": 1,
+        "distortion": 300,
+        "omega": 8
+      },
+      "id": "fm-stripes"
+    },
+    {
+      "name": "Pulse Halftone",
+      "set": {
+        "style": 3,
+        "colorMode": 0,
+        "omega": 6,
+        "distortion": 200,
+        "inkColor": "#FFFFFF"
+      },
+      "id": "pulse-halftone"
+    },
+    {
+      "name": "Fat Bars",
+      "set": {
+        "style": 2,
+        "distortion": 40,
+        "omega": 20
+      },
+      "id": "fat-bars"
+    },
+    {
+      "name": "Vertical Signal",
+      "set": {
+        "direction": 1,
+        "distortion": 120
+      },
+      "id": "vertical-signal"
+    },
+    {
+      "name": "Blurry Transmission",
+      "set": {
+        "style": 1,
+        "distortion": 1000,
+        "lowpass4": true,
+        "lowpass4Cutoff": 0.004,
+        "lowpass1": true
+      },
+      "id": "blurry-transmission"
+    },
+    {
+      "name": "Soft Lowpass",
+      "set": {
+        "lowpass1": true,
+        "lowpass2": true,
+        "distortion": 160
+      },
+      "id": "soft-lowpass"
+    },
+    {
+      "name": "Drifting Carrier",
+      "set": {
+        "waveSpeed": 1.5,
+        "channelSpread": 60
+      },
+      "id": "drifting-carrier"
+    }
+  ],
+  "passes": [
+    {
+      "shader": "pass1.frag",
+      "target": "zv",
+      "scale": 0.5
+    },
+    {
+      "shader": "pass2.frag",
+      "target": "zp0",
+      "scale": 0.5,
+      "inputs": {
+        "zv": "zv"
+      }
+    },
+    {
+      "shader": "pass3.frag",
+      "target": "zp1",
+      "scale": 0.5,
+      "inputs": {
+        "zp0": "zp0"
+      }
+    },
+    {
+      "shader": "pass4.frag",
+      "target": "zp2",
+      "scale": 0.5,
+      "inputs": {
+        "zp1": "zp1"
+      }
+    },
+    {
+      "shader": "pass5.frag",
+      "target": "zp3",
+      "scale": 0.5,
+      "inputs": {
+        "zp2": "zp2"
+      }
+    },
+    {
+      "shader": "pass6.frag",
+      "target": "zp4",
+      "scale": 0.5,
+      "inputs": {
+        "zp3": "zp3"
+      }
+    },
+    {
+      "shader": "pass7.frag",
+      "target": "zp5",
+      "scale": 0.5,
+      "inputs": {
+        "zp4": "zp4"
+      }
+    },
+    {
+      "shader": "pass8.frag",
+      "target": "zp6",
+      "scale": 0.5,
+      "inputs": {
+        "zp5": "zp5"
+      }
+    },
+    {
+      "shader": "pass9.frag",
+      "target": "zp7",
+      "scale": 0.5,
+      "inputs": {
+        "zp6": "zp6"
+      }
+    },
+    {
+      "shader": "pass10.frag",
+      "target": "zp8",
+      "scale": 0.5,
+      "inputs": {
+        "zp7": "zp7"
+      }
+    },
+    {
+      "shader": "pass11.frag",
+      "target": "zp9",
+      "scale": 0.5,
+      "inputs": {
+        "zp8": "zp8"
+      }
+    },
+    {
+      "shader": "pass12.frag",
+      "target": "zp10",
+      "scale": 0.5,
+      "inputs": {
+        "zp9": "zp9"
+      }
+    },
+    {
+      "shader": "pass13.frag",
+      "target": "zr",
+      "inputs": {
+        "zp10": "zp10"
+      }
+    },
+    {
+      "shader": "pass14.frag",
+      "target": "zla",
+      "inputs": {
+        "zr": "zr"
+      }
+    },
+    {
+      "shader": "pass15.frag",
+      "target": "zlb",
+      "inputs": {
+        "zla": "zla"
+      }
+    },
+    {
+      "shader": "pass16.frag",
+      "inputs": {
+        "zlb": "zlb"
+      }
+    }
+  ]
+}

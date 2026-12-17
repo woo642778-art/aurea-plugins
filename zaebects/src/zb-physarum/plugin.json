@@ -1,0 +1,782 @@
+{
+  "aureaPlugin": 3.2,
+  "id": "community.zbfx.zb-physarum",
+  "version": "1.0.0",
+  "author": "aurea-plugins (independent implementation)",
+  "name": {
+    "en": "Physarum",
+    "pt-BR": "Physarum"
+  },
+  "description": {
+    "en": "Slime mould growth: a Jones-model multi-agent Physarum simulation on the GPU (format 3.2 compute, 640 x 360 lattice, one agent per cell, conflict-free moves). Agents sense the trail with three forward sensors, turn toward the strongest reading, move and deposit; the trail diffuses and decays, and attractor / repeller points act as food. Spawn shapes, start direction, edge wrap or bounce. The network is rebuilt with a cubic B-spline and coloured by gradient, ramp or the layer's colours, with relief shading, glow, visible particles and seven composite modes including layer matte and displacement. Independent counterpart of the Zaebects tool \"Physarum\" for AUREA, written from scratch (own maths, presets and look; no Zaebects code, presets or assets). Not affiliated with or endorsed by Zaebects.",
+    "pt-BR": "Slime mould growth: a Jones-model multi-agent Physarum simulation on the GPU (format 3.2 compute, 640 x 360 lattice, one agent per cell, conflict-free moves). Agents sense the trail with three forward sensors, turn toward the strongest reading, move and deposit; the trail diffuses and decays, and attractor / repeller points act as food. Spawn shapes, start direction, edge wrap or bounce. The network is rebuilt with a cubic B-spline and coloured by gradient, ramp or the layer's colours, with relief shading, glow, visible particles and seven composite modes including layer matte and displacement. Equivalente independente da ferramenta \"Physarum\" da Zaebects para o AUREA, escrito do zero (matematica, presets e visual proprios). Sem vinculo com a Zaebects."
+  },
+  "category": "Zaebects Generate",
+  "kind": "shader",
+  "params": [
+    {
+      "id": "density",
+      "type": "float",
+      "label": "Particle Count (% of cells)",
+      "default": 10,
+      "min": 0.5,
+      "max": 60,
+      "animatable": false
+    },
+    {
+      "id": "spawnShape",
+      "type": "enum",
+      "label": "Spawn Shape",
+      "options": [
+        "Whole Frame",
+        "Disc",
+        "Ring",
+        "Point",
+        "Rectangle",
+        "Horizontal Line",
+        "Vertical Line",
+        "Colonies"
+      ],
+      "default": 0
+    },
+    {
+      "id": "spawnCenter",
+      "type": "point",
+      "label": "Spawn Centre",
+      "default": [
+        0.5,
+        0.5
+      ]
+    },
+    {
+      "id": "spawnSize",
+      "type": "float",
+      "label": "Spawn Size (% of height)",
+      "default": 35,
+      "min": 1,
+      "max": 300
+    },
+    {
+      "id": "spawnThickness",
+      "type": "float",
+      "label": "Line / Ring Thickness",
+      "default": 4,
+      "min": 0.5,
+      "max": 40
+    },
+    {
+      "id": "colonies",
+      "type": "float",
+      "label": "Colony Grid",
+      "default": 5,
+      "min": 1,
+      "max": 20
+    },
+    {
+      "id": "startHeading",
+      "type": "enum",
+      "label": "Start Direction",
+      "options": [
+        "Random",
+        "Outward",
+        "Inward",
+        "One Direction"
+      ],
+      "default": 0
+    },
+    {
+      "id": "headingAngle",
+      "type": "angle",
+      "label": "Direction Angle",
+      "default": 0,
+      "min": -360,
+      "max": 360
+    },
+    {
+      "id": "sensorAngle",
+      "type": "float",
+      "label": "Sensor Angle",
+      "default": 22.5,
+      "min": 1,
+      "max": 180
+    },
+    {
+      "id": "sensorDistance",
+      "type": "float",
+      "label": "Sensor Distance (cells)",
+      "default": 12,
+      "min": 1,
+      "max": 40
+    },
+    {
+      "id": "rotationAngle",
+      "type": "float",
+      "label": "Rotation Angle",
+      "default": 45,
+      "min": 1,
+      "max": 180
+    },
+    {
+      "id": "speed",
+      "type": "float",
+      "label": "Step Size (cells)",
+      "default": 1,
+      "min": 0.1,
+      "max": 2
+    },
+    {
+      "id": "moveChance",
+      "type": "float",
+      "label": "Move Chance (%)",
+      "default": 100,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "jitter",
+      "type": "float",
+      "label": "Random Turn",
+      "default": 0,
+      "min": 0,
+      "max": 180
+    },
+    {
+      "id": "deposit",
+      "type": "float",
+      "label": "Deposit",
+      "default": 5,
+      "min": 0,
+      "max": 50
+    },
+    {
+      "id": "decay",
+      "type": "float",
+      "label": "Decay (%)",
+      "default": 4,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "diffusion",
+      "type": "float",
+      "label": "Diffusion (%)",
+      "default": 40,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "edgeMode",
+      "type": "enum",
+      "label": "Edges",
+      "options": [
+        "Wrap",
+        "Bounce"
+      ],
+      "default": 0
+    },
+    {
+      "id": "seed",
+      "type": "int",
+      "label": "Random Seed",
+      "default": 1,
+      "min": 0,
+      "max": 9999
+    },
+    {
+      "id": "attr1On",
+      "type": "bool",
+      "label": "Attractor 1",
+      "default": false
+    },
+    {
+      "id": "attr1Pos",
+      "type": "point",
+      "label": "Attractor 1 Position",
+      "default": [
+        0.25,
+        0.5
+      ]
+    },
+    {
+      "id": "attr1Strength",
+      "type": "float",
+      "label": "Attractor 1 Strength (- repels)",
+      "default": 5,
+      "min": -50,
+      "max": 50
+    },
+    {
+      "id": "attr1Radius",
+      "type": "float",
+      "label": "Attractor 1 Radius (% of height)",
+      "default": 10,
+      "min": 0.5,
+      "max": 100
+    },
+    {
+      "id": "attr2On",
+      "type": "bool",
+      "label": "Attractor 2",
+      "default": false
+    },
+    {
+      "id": "attr2Pos",
+      "type": "point",
+      "label": "Attractor 2 Position",
+      "default": [
+        0.5,
+        0.5
+      ]
+    },
+    {
+      "id": "attr2Strength",
+      "type": "float",
+      "label": "Attractor 2 Strength (- repels)",
+      "default": 5,
+      "min": -50,
+      "max": 50
+    },
+    {
+      "id": "attr2Radius",
+      "type": "float",
+      "label": "Attractor 2 Radius (% of height)",
+      "default": 10,
+      "min": 0.5,
+      "max": 100
+    },
+    {
+      "id": "attr3On",
+      "type": "bool",
+      "label": "Attractor 3",
+      "default": false
+    },
+    {
+      "id": "attr3Pos",
+      "type": "point",
+      "label": "Attractor 3 Position",
+      "default": [
+        0.75,
+        0.5
+      ]
+    },
+    {
+      "id": "attr3Strength",
+      "type": "float",
+      "label": "Attractor 3 Strength (- repels)",
+      "default": 5,
+      "min": -50,
+      "max": 50
+    },
+    {
+      "id": "attr3Radius",
+      "type": "float",
+      "label": "Attractor 3 Radius (% of height)",
+      "default": 10,
+      "min": 0.5,
+      "max": 100
+    },
+    {
+      "id": "exposure",
+      "type": "float",
+      "label": "Exposure",
+      "default": 8,
+      "min": 1,
+      "max": 2000
+    },
+    {
+      "id": "blackPoint",
+      "type": "float",
+      "label": "Black Point (%)",
+      "default": 0,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "whitePoint",
+      "type": "float",
+      "label": "White Point (%)",
+      "default": 100,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "gammaV",
+      "type": "float",
+      "label": "Gamma",
+      "default": 1,
+      "min": 0.1,
+      "max": 4
+    },
+    {
+      "id": "invert",
+      "type": "bool",
+      "label": "Invert",
+      "default": false
+    },
+    {
+      "id": "colorMode",
+      "type": "enum",
+      "label": "Colour",
+      "options": [
+        "Gradient",
+        "Three Colours",
+        "Single Colour",
+        "Layer Colours"
+      ],
+      "default": 1
+    },
+    {
+      "id": "colorGradient",
+      "type": "gradient",
+      "label": "Colour Gradient",
+      "visible_if": {
+        "param": "colorMode",
+        "equals": 0
+      }
+    },
+    {
+      "id": "rampLow",
+      "type": "color",
+      "label": "Low",
+      "default": "#1B0F3A",
+      "visible_if": {
+        "param": "colorMode",
+        "equals": 1
+      }
+    },
+    {
+      "id": "rampMidCol",
+      "type": "color",
+      "label": "Middle",
+      "default": "#F2A33A",
+      "visible_if": {
+        "param": "colorMode",
+        "equals": 1
+      }
+    },
+    {
+      "id": "rampHigh",
+      "type": "color",
+      "label": "High",
+      "default": "#FFF6D6",
+      "visible_if": {
+        "param": "colorMode",
+        "equals": 1
+      }
+    },
+    {
+      "id": "rampMid",
+      "type": "float",
+      "label": "Middle Position (%)",
+      "default": 45,
+      "min": 2,
+      "max": 98,
+      "visible_if": {
+        "param": "colorMode",
+        "equals": 1
+      }
+    },
+    {
+      "id": "monoColor",
+      "type": "color",
+      "label": "Colour",
+      "default": "#F5E663",
+      "visible_if": {
+        "param": "colorMode",
+        "equals": 2
+      }
+    },
+    {
+      "id": "brightness",
+      "type": "float",
+      "label": "Brightness (%)",
+      "default": 100,
+      "min": 0,
+      "max": 400
+    },
+    {
+      "id": "shading",
+      "type": "float",
+      "label": "Relief Shading (%)",
+      "default": 0,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "relief",
+      "type": "float",
+      "label": "Relief Height",
+      "default": 6,
+      "min": 0,
+      "max": 40
+    },
+    {
+      "id": "lightAngle",
+      "type": "angle",
+      "label": "Light Direction",
+      "default": -45,
+      "min": -360,
+      "max": 360
+    },
+    {
+      "id": "specular",
+      "type": "float",
+      "label": "Specular (%)",
+      "default": 0,
+      "min": 0,
+      "max": 200
+    },
+    {
+      "id": "glowAmount",
+      "type": "float",
+      "label": "Glow (%)",
+      "default": 25,
+      "min": 0,
+      "max": 300
+    },
+    {
+      "id": "glowRadius",
+      "type": "float",
+      "label": "Glow Radius (px)",
+      "default": 18,
+      "min": 1,
+      "max": 200
+    },
+    {
+      "id": "glowTint",
+      "type": "bool",
+      "label": "Tint Glow",
+      "default": false
+    },
+    {
+      "id": "glowColor",
+      "type": "color",
+      "label": "Glow Colour",
+      "default": "#FFB347"
+    },
+    {
+      "id": "agentsVisible",
+      "type": "float",
+      "label": "Show Particles (%)",
+      "default": 0,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "particleColor",
+      "type": "color",
+      "label": "Particle Colour",
+      "default": "#FFFFFF"
+    },
+    {
+      "id": "composite",
+      "type": "enum",
+      "label": "Composite",
+      "options": [
+        "On Background",
+        "Over Layer",
+        "Add",
+        "Screen",
+        "Multiply",
+        "Layer Matte",
+        "Displace Layer"
+      ],
+      "default": 0
+    },
+    {
+      "id": "bgColor",
+      "type": "color",
+      "label": "Background",
+      "default": "#05070A",
+      "visible_if": {
+        "param": "composite",
+        "equals": 0
+      }
+    },
+    {
+      "id": "bgTransparent",
+      "type": "bool",
+      "label": "Transparent Background",
+      "default": false,
+      "visible_if": {
+        "param": "composite",
+        "equals": 0
+      }
+    },
+    {
+      "id": "displaceAmount",
+      "type": "float",
+      "label": "Displacement",
+      "default": 20,
+      "min": -200,
+      "max": 200,
+      "visible_if": {
+        "param": "composite",
+        "equals": 6
+      }
+    },
+    {
+      "id": "displaceOverlay",
+      "type": "float",
+      "label": "Network Over Displacement (%)",
+      "default": 0,
+      "min": 0,
+      "max": 100,
+      "visible_if": {
+        "param": "composite",
+        "equals": 6
+      }
+    },
+    {
+      "id": "mixAmount",
+      "type": "float",
+      "label": "Mix (%)",
+      "default": 100,
+      "min": 0,
+      "max": 100
+    }
+  ],
+  "presets": [
+    {
+      "name": "Golden Network",
+      "set": {},
+      "id": "golden-network"
+    },
+    {
+      "name": "Fine Veins",
+      "set": {
+        "sensorDistance": 8,
+        "density": 14,
+        "decay": 6,
+        "diffusion": 30,
+        "colorMode": 2,
+        "monoColor": "#E8F4FF",
+        "glowAmount": 15
+      },
+      "id": "fine-veins"
+    },
+    {
+      "name": "Large Cells",
+      "set": {
+        "sensorDistance": 22,
+        "density": 6,
+        "exposure": 10
+      },
+      "id": "large-cells"
+    },
+    {
+      "name": "Expanding Ring",
+      "set": {
+        "spawnShape": 2,
+        "spawnSize": 50,
+        "startHeading": 2,
+        "density": 50,
+        "edgeMode": 1
+      },
+      "id": "expanding-ring"
+    },
+    {
+      "name": "Colonies",
+      "set": {
+        "spawnShape": 7,
+        "colonies": 4,
+        "density": 45,
+        "edgeMode": 1
+      },
+      "id": "colonies"
+    },
+    {
+      "name": "Cellular Islands",
+      "set": {
+        "sensorAngle": 90,
+        "rotationAngle": 20,
+        "sensorDistance": 6,
+        "density": 25,
+        "exposure": 5
+      },
+      "id": "cellular-islands"
+    },
+    {
+      "name": "Labyrinth",
+      "set": {
+        "sensorAngle": 45,
+        "rotationAngle": 90,
+        "sensorDistance": 14,
+        "decay": 2,
+        "density": 10
+      },
+      "id": "labyrinth"
+    },
+    {
+      "name": "Bioluminescent",
+      "set": {
+        "rampLow": "#001A2E",
+        "rampMidCol": "#00C2A8",
+        "rampHigh": "#DFFFF7",
+        "glowAmount": 90,
+        "glowRadius": 30
+      },
+      "id": "bioluminescent"
+    },
+    {
+      "name": "Relief Mould",
+      "set": {
+        "shading": 80,
+        "relief": 14,
+        "specular": 60,
+        "rampLow": "#3A2A05",
+        "rampMidCol": "#C99A1C",
+        "rampHigh": "#FFF2B0",
+        "glowAmount": 0
+      },
+      "id": "relief-mould"
+    },
+    {
+      "name": "Layer Reveal",
+      "set": {
+        "composite": 5,
+        "density": 14,
+        "exposure": 14,
+        "glowAmount": 0
+      },
+      "id": "layer-reveal"
+    },
+    {
+      "name": "Over Footage",
+      "set": {
+        "composite": 3,
+        "spawnShape": 7,
+        "colonies": 4,
+        "density": 45,
+        "edgeMode": 1,
+        "brightness": 220,
+        "glowAmount": 60
+      },
+      "id": "over-footage"
+    },
+    {
+      "name": "Melting Footage",
+      "set": {
+        "composite": 6,
+        "displaceAmount": 60,
+        "glowAmount": 0
+      },
+      "id": "melting-footage"
+    },
+    {
+      "name": "Food Sources",
+      "set": {
+        "spawnShape": 1,
+        "spawnSize": 25,
+        "density": 40,
+        "edgeMode": 1,
+        "attr1On": true,
+        "attr2On": true,
+        "attr3On": true,
+        "attr1Pos": [
+          0.2,
+          0.3
+        ],
+        "attr2Pos": [
+          0.8,
+          0.35
+        ],
+        "attr3Pos": [
+          0.55,
+          0.8
+        ],
+        "attr1Strength": 8,
+        "attr2Strength": 8,
+        "attr3Strength": 8
+      },
+      "id": "food-sources"
+    },
+    {
+      "name": "Swarm Particles",
+      "set": {
+        "agentsVisible": 100,
+        "exposure": 4,
+        "jitter": 30,
+        "glowAmount": 10
+      },
+      "id": "swarm-particles"
+    }
+  ],
+  "passes": [
+    {
+      "shader": "pass1.frag",
+      "target": "phf",
+      "scale": 0.5
+    },
+    {
+      "shader": "pass2.frag",
+      "target": "phga",
+      "scale": 0.25,
+      "inputs": {
+        "phf": "phf"
+      }
+    },
+    {
+      "shader": "pass3.frag",
+      "target": "phgb",
+      "scale": 0.25,
+      "inputs": {
+        "phga": "phga"
+      }
+    },
+    {
+      "shader": "pass4.frag",
+      "inputs": {
+        "phf": "phf",
+        "phgb": "phgb"
+      }
+    }
+  ],
+  "buffers": [
+    {
+      "name": "phA",
+      "type": "vec4",
+      "count": 230400
+    }
+  ],
+  "compute": {
+    "stepsPerFrame": 2,
+    "checkpointInterval": 30,
+    "resetOnParameterChange": false,
+    "passes": [
+      {
+        "shader": "sim1.comp",
+        "workgroupSize": 128,
+        "elements": 230400,
+        "reads": [
+          "phA"
+        ],
+        "writes": [
+          "phA"
+        ]
+      },
+      {
+        "shader": "sim2.comp",
+        "workgroupSize": 128,
+        "elements": 230400,
+        "reads": [
+          "phA"
+        ],
+        "writes": [
+          "phA"
+        ]
+      },
+      {
+        "shader": "sim3.comp",
+        "workgroupSize": 128,
+        "elements": 230400,
+        "reads": [
+          "phA"
+        ],
+        "writes": [
+          "phA"
+        ]
+      }
+    ]
+  }
+}

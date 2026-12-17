@@ -1,0 +1,520 @@
+{
+  "aureaPlugin": 3.2,
+  "id": "community.zbfx.zb-signal",
+  "version": "1.0.0",
+  "author": "aurea-plugins (independent implementation)",
+  "name": {
+    "en": "Signal",
+    "pt-BR": "Signal"
+  },
+  "description": {
+    "en": "Analog composite video encoded and decoded for real: picture sampled per scanline through sync faults (line jitter, TV bend, horizontal hold, vertical roll and blanking bar), YIQ / YUV onto an NTSC or PAL colour subcarrier with dot crawl, then gain, black level, white clip, gaussian noise, snow, multipath ghost, interference and dropouts. The decoder separates luma by low-pass, notch or comb, demodulates chroma with hue error and phase noise, low-passes it (bleed, delay), applies the PAL delay line, saturation and peaking, and converts back to RGB. Independent counterpart of the Zaebects tool \"Signal\" for AUREA, written from scratch (own maths, presets and look; no Zaebects code, presets or assets). Not affiliated with or endorsed by Zaebects.",
+    "pt-BR": "Analog composite video encoded and decoded for real: picture sampled per scanline through sync faults (line jitter, TV bend, horizontal hold, vertical roll and blanking bar), YIQ / YUV onto an NTSC or PAL colour subcarrier with dot crawl, then gain, black level, white clip, gaussian noise, snow, multipath ghost, interference and dropouts. The decoder separates luma by low-pass, notch or comb, demodulates chroma with hue error and phase noise, low-passes it (bleed, delay), applies the PAL delay line, saturation and peaking, and converts back to RGB. Equivalente independente da ferramenta \"Signal\" da Zaebects para o AUREA, escrito do zero (matematica, presets e visual proprios). Sem vinculo com a Zaebects."
+  },
+  "category": "Zaebects Stylize",
+  "kind": "shader",
+  "params": [
+    {
+      "id": "standard",
+      "type": "enum",
+      "label": "Standard",
+      "options": [
+        "NTSC",
+        "PAL"
+      ],
+      "default": 0
+    },
+    {
+      "id": "lines",
+      "type": "float",
+      "label": "Lines",
+      "default": 480,
+      "min": 32,
+      "max": 1200
+    },
+    {
+      "id": "subcarrier",
+      "type": "float",
+      "label": "Subcarrier Cycles Per Line",
+      "default": 190,
+      "min": 20,
+      "max": 600
+    },
+    {
+      "id": "dotCrawl",
+      "type": "bool",
+      "label": "Dot Crawl (frame phase)",
+      "default": true
+    },
+    {
+      "id": "lumaFilter",
+      "type": "enum",
+      "label": "Luma Separation",
+      "options": [
+        "Low-pass",
+        "Notch",
+        "Comb"
+      ],
+      "default": 1
+    },
+    {
+      "id": "lumaBandwidth",
+      "type": "float",
+      "label": "Luma Low-pass (carrier periods)",
+      "default": 0.6,
+      "min": 0.05,
+      "max": 8,
+      "visible_if": {
+        "param": "lumaFilter",
+        "equals": 0
+      }
+    },
+    {
+      "id": "chromaBandwidth",
+      "type": "float",
+      "label": "Chroma Bandwidth (carrier periods)",
+      "default": 3,
+      "min": 0.2,
+      "max": 40
+    },
+    {
+      "id": "chromaLevel",
+      "type": "float",
+      "label": "Chroma Level (%)",
+      "default": 100,
+      "min": 0,
+      "max": 300
+    },
+    {
+      "id": "chromaDelay",
+      "type": "float",
+      "label": "Chroma Delay (px)",
+      "default": 6,
+      "min": -100,
+      "max": 100
+    },
+    {
+      "id": "hue",
+      "type": "angle",
+      "label": "Hue",
+      "default": 0,
+      "min": -360,
+      "max": 360
+    },
+    {
+      "id": "phaseNoise",
+      "type": "float",
+      "label": "Phase Noise (degrees)",
+      "default": 4,
+      "min": 0,
+      "max": 180
+    },
+    {
+      "id": "saturation",
+      "type": "float",
+      "label": "Saturation (%)",
+      "default": 100,
+      "min": 0,
+      "max": 300
+    },
+    {
+      "id": "palDelayLine",
+      "type": "bool",
+      "label": "PAL Delay Line",
+      "default": true,
+      "visible_if": {
+        "param": "standard",
+        "equals": 1
+      }
+    },
+    {
+      "id": "sharpness",
+      "type": "float",
+      "label": "Sharpness (%)",
+      "default": 35,
+      "min": -100,
+      "max": 300
+    },
+    {
+      "id": "sharpRadius",
+      "type": "float",
+      "label": "Sharpness Radius",
+      "default": 1.5,
+      "min": 0.2,
+      "max": 10
+    },
+    {
+      "id": "gain",
+      "type": "float",
+      "label": "Gain (%)",
+      "default": 100,
+      "min": 0,
+      "max": 300
+    },
+    {
+      "id": "blackLevel",
+      "type": "float",
+      "label": "Black Level (%)",
+      "default": 0,
+      "min": -50,
+      "max": 50
+    },
+    {
+      "id": "whiteClip",
+      "type": "float",
+      "label": "White Clip (%)",
+      "default": 110,
+      "min": 50,
+      "max": 150
+    },
+    {
+      "id": "noise",
+      "type": "float",
+      "label": "Noise (%)",
+      "default": 12,
+      "min": 0,
+      "max": 300
+    },
+    {
+      "id": "noiseGrain",
+      "type": "float",
+      "label": "Noise Grain (px)",
+      "default": 1.5,
+      "min": 0.5,
+      "max": 20
+    },
+    {
+      "id": "snow",
+      "type": "float",
+      "label": "Snow (%)",
+      "default": 0,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "ghostAmount",
+      "type": "float",
+      "label": "Ghost (%)",
+      "default": 12,
+      "min": -100,
+      "max": 100
+    },
+    {
+      "id": "ghostDelay",
+      "type": "float",
+      "label": "Ghost Delay (px)",
+      "default": 30,
+      "min": 0,
+      "max": 600
+    },
+    {
+      "id": "interference",
+      "type": "float",
+      "label": "Interference (%)",
+      "default": 0,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "interferenceSize",
+      "type": "float",
+      "label": "Interference Size (px)",
+      "default": 9,
+      "min": 1,
+      "max": 400
+    },
+    {
+      "id": "interferenceAngle",
+      "type": "angle",
+      "label": "Interference Angle",
+      "default": 30,
+      "min": -360,
+      "max": 360
+    },
+    {
+      "id": "interferenceSpeed",
+      "type": "float",
+      "label": "Interference Speed",
+      "default": 4,
+      "min": -60,
+      "max": 60
+    },
+    {
+      "id": "dropouts",
+      "type": "float",
+      "label": "Dropouts (%)",
+      "default": 0,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "dropLength",
+      "type": "float",
+      "label": "Dropout Length (px)",
+      "default": 160,
+      "min": 4,
+      "max": 2000
+    },
+    {
+      "id": "lineJitter",
+      "type": "float",
+      "label": "Line Jitter (px)",
+      "default": 1.5,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "waveJitter",
+      "type": "float",
+      "label": "Wave Jitter (px)",
+      "default": 2,
+      "min": 0,
+      "max": 200
+    },
+    {
+      "id": "bendAmount",
+      "type": "float",
+      "label": "TV Bend (px)",
+      "default": 18,
+      "min": -400,
+      "max": 400
+    },
+    {
+      "id": "bendHeight",
+      "type": "float",
+      "label": "Bend Height (%)",
+      "default": 8,
+      "min": 1,
+      "max": 100
+    },
+    {
+      "id": "bendWobble",
+      "type": "float",
+      "label": "Bend Wobble Speed",
+      "default": 2,
+      "min": 0,
+      "max": 30
+    },
+    {
+      "id": "hHold",
+      "type": "float",
+      "label": "Horizontal Hold (px per line)",
+      "default": 0,
+      "min": -40,
+      "max": 40
+    },
+    {
+      "id": "rollSpeed",
+      "type": "float",
+      "label": "Vertical Roll (frames per second)",
+      "default": 0,
+      "min": -10,
+      "max": 10
+    },
+    {
+      "id": "blankBar",
+      "type": "float",
+      "label": "Blanking Bar (%)",
+      "default": 8,
+      "min": 0,
+      "max": 50
+    },
+    {
+      "id": "timeSpeed",
+      "type": "float",
+      "label": "Time Speed (%)",
+      "default": 100,
+      "min": 0,
+      "max": 1000
+    },
+    {
+      "id": "timeOffset",
+      "type": "float",
+      "label": "Time Offset (s)",
+      "default": 0,
+      "min": -1000,
+      "max": 1000
+    },
+    {
+      "id": "seed",
+      "type": "int",
+      "label": "Random Seed",
+      "default": 1,
+      "min": 0,
+      "max": 9999
+    },
+    {
+      "id": "scanlines",
+      "type": "float",
+      "label": "Scanlines (%)",
+      "default": 0,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "keepAlpha",
+      "type": "bool",
+      "label": "Keep Layer Alpha",
+      "default": false
+    },
+    {
+      "id": "mixAmount",
+      "type": "float",
+      "label": "Mix (%)",
+      "default": 100,
+      "min": 0,
+      "max": 100
+    }
+  ],
+  "presets": [
+    {
+      "name": "Composite Cable",
+      "set": {},
+      "id": "composite-cable"
+    },
+    {
+      "name": "Clean Broadcast",
+      "set": {
+        "noise": 3,
+        "ghostAmount": 0,
+        "lineJitter": 0.3,
+        "waveJitter": 0,
+        "bendAmount": 0,
+        "phaseNoise": 1,
+        "chromaDelay": 2,
+        "lumaFilter": 2
+      },
+      "id": "clean-broadcast"
+    },
+    {
+      "name": "Weak Antenna",
+      "set": {
+        "noise": 90,
+        "snow": 40,
+        "ghostAmount": 35,
+        "ghostDelay": 70,
+        "chromaLevel": 60,
+        "lineJitter": 4
+      },
+      "id": "weak-antenna"
+    },
+    {
+      "name": "Worn VHS",
+      "set": {
+        "chromaBandwidth": 12,
+        "chromaDelay": 18,
+        "lumaFilter": 0,
+        "lumaBandwidth": 1.6,
+        "bendAmount": 45,
+        "bendHeight": 10,
+        "dropouts": 25,
+        "noise": 25,
+        "waveJitter": 6,
+        "sharpness": 80
+      },
+      "id": "worn-vhs"
+    },
+    {
+      "name": "Rainbow Dot Crawl",
+      "set": {
+        "subcarrier": 90,
+        "lumaFilter": 0,
+        "lumaBandwidth": 0.15,
+        "chromaBandwidth": 1,
+        "chromaLevel": 160
+      },
+      "id": "rainbow-dot-crawl"
+    },
+    {
+      "name": "Rolling Picture",
+      "set": {
+        "rollSpeed": 1.2,
+        "blankBar": 12,
+        "noise": 30
+      },
+      "id": "rolling-picture"
+    },
+    {
+      "name": "Lost Horizontal Hold",
+      "set": {
+        "hHold": 6,
+        "noise": 30,
+        "lineJitter": 6
+      },
+      "id": "lost-horizontal-hold"
+    },
+    {
+      "name": "RF Interference",
+      "set": {
+        "interference": 60,
+        "interferenceSize": 6,
+        "interferenceSpeed": 12,
+        "noise": 25
+      },
+      "id": "rf-interference"
+    },
+    {
+      "name": "PAL Broadcast",
+      "set": {
+        "standard": 1,
+        "subcarrier": 230,
+        "lines": 576,
+        "noise": 8
+      },
+      "id": "pal-broadcast"
+    },
+    {
+      "name": "PAL Hue Errors",
+      "set": {
+        "standard": 1,
+        "subcarrier": 230,
+        "lines": 576,
+        "palDelayLine": false,
+        "phaseNoise": 25
+      },
+      "id": "pal-hue-errors"
+    },
+    {
+      "name": "Low Res Retro Feed",
+      "set": {
+        "lines": 240,
+        "subcarrier": 110,
+        "scanlines": 60,
+        "noise": 18
+      },
+      "id": "low-res-retro-feed"
+    },
+    {
+      "name": "Total Signal Loss",
+      "set": {
+        "noise": 250,
+        "snow": 100,
+        "chromaLevel": 20,
+        "rollSpeed": 3,
+        "hHold": 12,
+        "dropouts": 60,
+        "gain": 60
+      },
+      "id": "total-signal-loss"
+    }
+  ],
+  "passes": [
+    {
+      "shader": "pass1.frag",
+      "target": "ze"
+    },
+    {
+      "shader": "pass2.frag",
+      "target": "zd",
+      "inputs": {
+        "ze": "ze"
+      }
+    },
+    {
+      "shader": "pass3.frag",
+      "inputs": {
+        "zd": "zd"
+      }
+    }
+  ]
+}
