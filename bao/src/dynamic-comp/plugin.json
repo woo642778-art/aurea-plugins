@@ -1,0 +1,666 @@
+{
+  "aureaPlugin": 3.1,
+  "id": "community.bxfx.dynamic-comp",
+  "version": "1.0.0",
+  "author": "aurea-plugins (independent implementation)",
+  "name": {
+    "en": "BX Dynamic Comp",
+    "pt-BR": "BX Dynamic Comp"
+  },
+  "description": {
+    "en": "Reusable layer groups with per-instance content. A master is a set of layers; instances are linked copies hung from a controller null with their own position, time offset and overrides (text, colours, numbers, points, any effect parameter, or edits captured from the instance). Update pushes the master's keyframes, ease, expressions, effects, masks, text, timing and hierarchy into every instance and keeps the overrides. Library with versions and notes, JSON export / import through the clipboard or a file, rebuild in another composition. Independent counterpart of the BAO Plugins tool \"Dynamic Comp\" for AUREA, written from scratch (own maths and scripts; no BAO code or assets). Not affiliated with or endorsed by BAO Plugins or aescripts.",
+    "pt-BR": "Reusable layer groups with per-instance content. A master is a set of layers; instances are linked copies hung from a controller null with their own position, time offset and overrides (text, colours, numbers, points, any effect parameter, or edits captured from the instance). Update pushes the master's keyframes, ease, expressions, effects, masks, text, timing and hierarchy into every instance and keeps the overrides. Library with versions and notes, JSON export / import through the clipboard or a file, rebuild in another composition. Equivalente independente da ferramenta \"Dynamic Comp\" da BAO Plugins para o AUREA, escrito do zero (matematica e scripts proprios; nenhum codigo ou recurso da BAO). Sem vinculo com a BAO Plugins ou a aescripts."
+  },
+  "kind": "panel",
+  "script": "main.js",
+  "ui": {
+    "panels": [
+      {
+        "id": "dcMain",
+        "title": "BX Dynamic Comp",
+        "icon": "layers",
+        "placement": [
+          "editor.panel"
+        ],
+        "onOpen": "dcOpened",
+        "controls": [
+          {
+            "id": "dcTabs",
+            "type": "tabs",
+            "children": [
+              {
+                "id": "dcTabMasters",
+                "type": "section",
+                "title": "Masters",
+                "collapsed": false,
+                "children": [
+                  {
+                    "id": "dcMasterInfo",
+                    "type": "label",
+                    "text": "Select layers and make them a master."
+                  },
+                  {
+                    "id": "dcMasterList",
+                    "type": "list",
+                    "label": "Masters in this composition",
+                    "items": [],
+                    "onSelect": "dcOnMaster"
+                  },
+                  {
+                    "id": "dcMasterName",
+                    "type": "text",
+                    "label": "Master Name",
+                    "default": "",
+                    "placeholder": "Name for a new master"
+                  },
+                  {
+                    "id": "dcAutoExpose",
+                    "type": "toggle",
+                    "label": "Expose Texts and Colours Automatically",
+                    "default": true
+                  },
+                  {
+                    "id": "dcNew",
+                    "type": "button",
+                    "label": "New Master From Selected Layers",
+                    "onClick": "dcNewMaster",
+                    "style": "primary"
+                  },
+                  {
+                    "id": "dcRowM1",
+                    "type": "row",
+                    "children": [
+                      {
+                        "id": "dcAdd",
+                        "type": "button",
+                        "label": "Add Selected",
+                        "onClick": "dcAddToMaster",
+                        "style": "secondary"
+                      },
+                      {
+                        "id": "dcRem",
+                        "type": "button",
+                        "label": "Remove Selected",
+                        "onClick": "dcRemoveFromMaster",
+                        "style": "secondary"
+                      }
+                    ]
+                  },
+                  {
+                    "id": "dcRowM2",
+                    "type": "row",
+                    "children": [
+                      {
+                        "id": "dcSelM",
+                        "type": "button",
+                        "label": "Select Layers",
+                        "onClick": "dcSelectMaster",
+                        "style": "secondary"
+                      },
+                      {
+                        "id": "dcRenM",
+                        "type": "button",
+                        "label": "Rename",
+                        "onClick": "dcRenameMaster",
+                        "style": "secondary"
+                      },
+                      {
+                        "id": "dcDelM",
+                        "type": "button",
+                        "label": "Delete Master",
+                        "onClick": "dcDeleteMaster",
+                        "style": "danger"
+                      }
+                    ]
+                  },
+                  {
+                    "id": "dcSecExpose",
+                    "type": "section",
+                    "title": "Exposed Properties",
+                    "collapsed": true,
+                    "children": [
+                      {
+                        "id": "dcExposeHelp",
+                        "type": "label",
+                        "text": "Exposed properties can be set per instance in Overrides. * marks the exposed ones."
+                      },
+                      {
+                        "id": "dcPropList",
+                        "type": "list",
+                        "label": "Master Properties",
+                        "items": [],
+                        "onSelect": "dcOnProp"
+                      },
+                      {
+                        "id": "dcExposeLabel",
+                        "type": "text",
+                        "label": "Label (optional)",
+                        "default": "",
+                        "placeholder": "Shown in Overrides"
+                      },
+                      {
+                        "id": "dcRowE1",
+                        "type": "row",
+                        "children": [
+                          {
+                            "id": "dcExp",
+                            "type": "button",
+                            "label": "Expose",
+                            "onClick": "dcExpose",
+                            "style": "primary"
+                          },
+                          {
+                            "id": "dcAuto",
+                            "type": "button",
+                            "label": "Auto: Texts and Colours",
+                            "onClick": "dcAutoExpose",
+                            "style": "secondary"
+                          }
+                        ]
+                      },
+                      {
+                        "id": "dcExposedList",
+                        "type": "list",
+                        "label": "Exposed",
+                        "items": [],
+                        "onSelect": "dcOnExposed"
+                      },
+                      {
+                        "id": "dcRowE2",
+                        "type": "row",
+                        "children": [
+                          {
+                            "id": "dcUp",
+                            "type": "button",
+                            "label": "Move Up",
+                            "onClick": "dcExposedUp",
+                            "style": "secondary"
+                          },
+                          {
+                            "id": "dcDown",
+                            "type": "button",
+                            "label": "Move Down",
+                            "onClick": "dcExposedDown",
+                            "style": "secondary"
+                          },
+                          {
+                            "id": "dcUnexp",
+                            "type": "button",
+                            "label": "Remove",
+                            "onClick": "dcUnexpose",
+                            "style": "danger"
+                          }
+                        ]
+                      }
+                    ]
+                  }
+                ]
+              },
+              {
+                "id": "dcTabInst",
+                "type": "section",
+                "title": "Instances",
+                "collapsed": false,
+                "children": [
+                  {
+                    "id": "dcInstList",
+                    "type": "list",
+                    "label": "Instances",
+                    "items": [],
+                    "onSelect": "dcOnInstance"
+                  },
+                  {
+                    "id": "dcInstName",
+                    "type": "text",
+                    "label": "Instance Name",
+                    "default": "",
+                    "placeholder": "Base name (numbered)"
+                  },
+                  {
+                    "id": "dcRowI1",
+                    "type": "row",
+                    "children": [
+                      {
+                        "id": "dcOffX",
+                        "type": "ruler",
+                        "label": "Offset X",
+                        "default": 300,
+                        "unit": "px",
+                        "step": 0
+                      },
+                      {
+                        "id": "dcOffY",
+                        "type": "ruler",
+                        "label": "Offset Y",
+                        "default": 0,
+                        "unit": "px",
+                        "step": 0
+                      }
+                    ]
+                  },
+                  {
+                    "id": "dcTimeOffset",
+                    "type": "ruler",
+                    "label": "Time Offset",
+                    "default": 0,
+                    "unit": "s",
+                    "step": 0
+                  },
+                  {
+                    "id": "dcCount",
+                    "type": "slider",
+                    "label": "Count",
+                    "min": 1,
+                    "max": 20,
+                    "step": 1,
+                    "default": 1
+                  },
+                  {
+                    "id": "dcSecArray",
+                    "type": "section",
+                    "title": "Repeat Step (count above 1)",
+                    "collapsed": true,
+                    "children": [
+                      {
+                        "id": "dcRowI2",
+                        "type": "row",
+                        "children": [
+                          {
+                            "id": "dcStepX",
+                            "type": "ruler",
+                            "label": "Step X",
+                            "default": 300,
+                            "unit": "px",
+                            "step": 0
+                          },
+                          {
+                            "id": "dcStepY",
+                            "type": "ruler",
+                            "label": "Step Y",
+                            "default": 0,
+                            "unit": "px",
+                            "step": 0
+                          }
+                        ]
+                      },
+                      {
+                        "id": "dcStepTime",
+                        "type": "ruler",
+                        "label": "Step Time",
+                        "default": 0,
+                        "unit": "s",
+                        "step": 0
+                      }
+                    ]
+                  },
+                  {
+                    "id": "dcCreate",
+                    "type": "button",
+                    "label": "Create Instances",
+                    "onClick": "dcCreateInstances",
+                    "style": "primary"
+                  },
+                  {
+                    "id": "dcSecSync",
+                    "type": "section",
+                    "title": "Update",
+                    "collapsed": false,
+                    "children": [
+                      {
+                        "id": "dcSyncScope",
+                        "type": "choice",
+                        "label": "Copy From Master",
+                        "options": [
+                          "Everything",
+                          "Transform and animation",
+                          "Effects and masks",
+                          "Text and colours"
+                        ],
+                        "default": 0
+                      },
+                      {
+                        "id": "dcSyncTiming",
+                        "type": "toggle",
+                        "label": "Copy In / Out Points",
+                        "default": true
+                      },
+                      {
+                        "id": "dcOnlyMaster",
+                        "type": "toggle",
+                        "label": "Update All: Only The Chosen Master",
+                        "default": false
+                      },
+                      {
+                        "id": "dcRowI3",
+                        "type": "row",
+                        "children": [
+                          {
+                            "id": "dcUpd",
+                            "type": "button",
+                            "label": "Update Selected",
+                            "onClick": "dcUpdateSelected",
+                            "style": "secondary"
+                          },
+                          {
+                            "id": "dcUpdAll",
+                            "type": "button",
+                            "label": "Update All",
+                            "onClick": "dcUpdateAll",
+                            "style": "primary"
+                          }
+                        ]
+                      }
+                    ]
+                  },
+                  {
+                    "id": "dcRowI4",
+                    "type": "row",
+                    "children": [
+                      {
+                        "id": "dcTimeApply",
+                        "type": "button",
+                        "label": "Apply Time Offset",
+                        "onClick": "dcApplyTimeOffset",
+                        "style": "secondary"
+                      },
+                      {
+                        "id": "dcRenI",
+                        "type": "button",
+                        "label": "Rename",
+                        "onClick": "dcRenameInstance",
+                        "style": "secondary"
+                      }
+                    ]
+                  },
+                  {
+                    "id": "dcRowI5",
+                    "type": "row",
+                    "children": [
+                      {
+                        "id": "dcSelI",
+                        "type": "button",
+                        "label": "Select Layers",
+                        "onClick": "dcSelectInstance",
+                        "style": "secondary"
+                      },
+                      {
+                        "id": "dcDet",
+                        "type": "button",
+                        "label": "Make Unique",
+                        "onClick": "dcDetach",
+                        "style": "secondary"
+                      },
+                      {
+                        "id": "dcDelI",
+                        "type": "button",
+                        "label": "Delete",
+                        "onClick": "dcDeleteInstance",
+                        "style": "danger"
+                      }
+                    ]
+                  }
+                ]
+              },
+              {
+                "id": "dcTabOvr",
+                "type": "section",
+                "title": "Overrides",
+                "collapsed": false,
+                "children": [
+                  {
+                    "id": "dcOvrHelp",
+                    "type": "label",
+                    "text": "Choose an instance, then a property. Overrides survive updates from the master."
+                  },
+                  {
+                    "id": "dcSlotList",
+                    "type": "list",
+                    "label": "Properties of the chosen instance",
+                    "items": [],
+                    "onSelect": "dcOnSlot"
+                  },
+                  {
+                    "id": "dcOvrText",
+                    "type": "text",
+                    "label": "Text",
+                    "default": "",
+                    "placeholder": "",
+                    "multiline": true,
+                    "maxLength": 10000
+                  },
+                  {
+                    "id": "dcOvrColor",
+                    "type": "color",
+                    "label": "Colour",
+                    "default": "#FFFFFF"
+                  },
+                  {
+                    "id": "dcOvrNumber",
+                    "type": "ruler",
+                    "label": "Value",
+                    "default": 0,
+                    "unit": "",
+                    "step": 0
+                  },
+                  {
+                    "id": "dcOvrVec",
+                    "type": "row",
+                    "children": [
+                      {
+                        "id": "dcOvrX",
+                        "type": "ruler",
+                        "label": "X",
+                        "default": 0,
+                        "unit": "",
+                        "step": 0
+                      },
+                      {
+                        "id": "dcOvrY",
+                        "type": "ruler",
+                        "label": "Y",
+                        "default": 0,
+                        "unit": "",
+                        "step": 0
+                      }
+                    ]
+                  },
+                  {
+                    "id": "dcOvrInfo",
+                    "type": "label",
+                    "text": ""
+                  },
+                  {
+                    "id": "dcRowO1",
+                    "type": "row",
+                    "children": [
+                      {
+                        "id": "dcOvrSet",
+                        "type": "button",
+                        "label": "Apply Override",
+                        "onClick": "dcApplyOverride",
+                        "style": "primary"
+                      },
+                      {
+                        "id": "dcOvrClr",
+                        "type": "button",
+                        "label": "Back To Master",
+                        "onClick": "dcClearOverride",
+                        "style": "secondary"
+                      }
+                    ]
+                  },
+                  {
+                    "id": "dcCapture",
+                    "type": "button",
+                    "label": "Capture Edits Made On The Instance",
+                    "onClick": "dcCaptureOverrides",
+                    "style": "secondary"
+                  },
+                  {
+                    "id": "dcClrAll",
+                    "type": "button",
+                    "label": "Clear All Overrides",
+                    "onClick": "dcClearAllOverrides",
+                    "style": "danger"
+                  }
+                ]
+              },
+              {
+                "id": "dcTabLib",
+                "type": "section",
+                "title": "Library",
+                "collapsed": false,
+                "children": [
+                  {
+                    "id": "dcLibList",
+                    "type": "list",
+                    "label": "Library",
+                    "items": [],
+                    "onSelect": "dcOnLib"
+                  },
+                  {
+                    "id": "dcVerList",
+                    "type": "list",
+                    "label": "Versions (newest first)",
+                    "items": [],
+                    "onSelect": "dcOnVersion"
+                  },
+                  {
+                    "id": "dcLibName",
+                    "type": "text",
+                    "label": "Entry Name",
+                    "default": "",
+                    "placeholder": "Defaults to the master name"
+                  },
+                  {
+                    "id": "dcLibNote",
+                    "type": "text",
+                    "label": "Version Note",
+                    "default": "",
+                    "placeholder": "What changed"
+                  },
+                  {
+                    "id": "dcLibSaveB",
+                    "type": "button",
+                    "label": "Save Chosen Master As New Version",
+                    "onClick": "dcLibSave",
+                    "style": "primary"
+                  },
+                  {
+                    "id": "dcLibAsMaster",
+                    "type": "toggle",
+                    "label": "Insert As A Master",
+                    "default": true
+                  },
+                  {
+                    "id": "dcLibFit",
+                    "type": "toggle",
+                    "label": "Scale Positions To This Composition",
+                    "default": true
+                  },
+                  {
+                    "id": "dcLibIns",
+                    "type": "button",
+                    "label": "Insert Into This Composition",
+                    "onClick": "dcLibInsert",
+                    "style": "primary"
+                  },
+                  {
+                    "id": "dcLibDeleteVersion",
+                    "type": "toggle",
+                    "label": "Delete Only The Chosen Version",
+                    "default": true
+                  },
+                  {
+                    "id": "dcLibDel",
+                    "type": "button",
+                    "label": "Delete",
+                    "onClick": "dcLibDelete",
+                    "style": "danger"
+                  },
+                  {
+                    "id": "dcSecJson",
+                    "type": "section",
+                    "title": "Share",
+                    "collapsed": true,
+                    "children": [
+                      {
+                        "id": "dcExportScope",
+                        "type": "choice",
+                        "label": "Export",
+                        "options": [
+                          "Chosen entry",
+                          "Whole library"
+                        ],
+                        "default": 0
+                      },
+                      {
+                        "id": "dcRowL1",
+                        "type": "row",
+                        "children": [
+                          {
+                            "id": "dcCopy",
+                            "type": "button",
+                            "label": "Copy JSON",
+                            "onClick": "dcCopyJson",
+                            "style": "secondary"
+                          },
+                          {
+                            "id": "dcPaste",
+                            "type": "button",
+                            "label": "Paste JSON",
+                            "onClick": "dcPasteJson",
+                            "style": "secondary"
+                          }
+                        ]
+                      },
+                      {
+                        "id": "dcFile",
+                        "type": "button",
+                        "label": "Import JSON File",
+                        "onClick": "dcImportFile",
+                        "style": "secondary"
+                      }
+                    ]
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      }
+    ],
+    "actions": [
+      {
+        "id": "dcOpen",
+        "title": "Dynamic Comp",
+        "placement": "editor.menu",
+        "panel": "dcMain"
+      },
+      {
+        "id": "dcQuick",
+        "title": "Dynamic Comp: New Master From Selection",
+        "placement": "layer.menu",
+        "call": "dcQuickMaster"
+      },
+      {
+        "id": "dcUpdAllA",
+        "title": "Dynamic Comp: Update All Instances",
+        "placement": "layer.menu",
+        "call": "dcUpdateAll",
+        "needsLayer": false
+      },
+      {
+        "id": "dcBar",
+        "title": "Dynamic Comp",
+        "placement": "layer.toolbar",
+        "icon": "layers",
+        "panel": "dcMain"
+      }
+    ]
+  },
+  "permissions": {
+    "clipboard": true,
+    "files": true
+  }
+}

@@ -284,6 +284,33 @@ function bxCopyProp(src, dst) {
     else for (var j = 0; j < ts.length; j++) dst.setValueAtTime(ts[j], vs[j]);
     return n;
 }
+// 2D layer transform (anchor, scale %, rotation deg, position; no parent): layer px <-> comp px at time t
+function bxPropAt(layer, name, t, fallback) {
+    try {
+        var pr = layer[name];
+        if (pr && pr.valueAtTime) return pr.valueAtTime(t);
+        if (pr && pr.value !== undefined) return pr.value;
+    } catch (err) { }
+    return fallback;
+}
+function bxXform(layer, t) {
+    var ap = bxPropAt(layer, "anchorPoint", t, [0, 0]), ps = bxPropAt(layer, "position", t, [0, 0]);
+    var sc = bxPropAt(layer, "scale", t, [100, 100]), rt = bxPropAt(layer, "rotation", t, 0);
+    if (Array.isArray(rt)) rt = rt[rt.length - 1];
+    return {a: [Number(ap[0]) || 0, Number(ap[1]) || 0], p: [Number(ps[0]) || 0, Number(ps[1]) || 0],
+            s: [(Number(sc[0]) || 100) / 100, (Number(sc[1]) || 100) / 100], r: (Number(rt) || 0) * Math.PI / 180};
+}
+function bxLayerToComp(xf, q) {
+    var x = (q[0] - xf.a[0]) * xf.s[0], y = (q[1] - xf.a[1]) * xf.s[1];
+    var c = Math.cos(xf.r), s = Math.sin(xf.r);
+    return [xf.p[0] + c * x - s * y, xf.p[1] + s * x + c * y];
+}
+function bxCompToLayer(xf, q) {
+    var x = q[0] - xf.p[0], y = q[1] - xf.p[1];
+    var c = Math.cos(-xf.r), s = Math.sin(-xf.r);
+    var u = c * x - s * y, v = s * x + c * y;
+    return [u / (xf.s[0] || 1) + xf.a[0], v / (xf.s[1] || 1) + xf.a[1]];
+}
 function bxReport(text) {
     if (typeof ui !== "undefined" && ui.toast) ui.toast(text); else app.alert(text);
 }

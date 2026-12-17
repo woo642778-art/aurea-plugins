@@ -141,7 +141,7 @@ def collect():
 
 
 def manifest_for(e):
-    passes = e.get("passes") or [{"body": e["frag"]}]
+    passes = e.get("passes") or ([] if e.get("kind") == "panel" else [{"body": e["frag"]}])
     m = {
         "aureaPlugin": e.get("format", SUITE.get("format", 3)),
         "id": SUITE["id_prefix"] + e["slug"],

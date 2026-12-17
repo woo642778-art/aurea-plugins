@@ -819,6 +819,8 @@ function jnStoreRest() {
         var layer = bxLayer();
         var fx = bxEffect(layer, BX_NAME, BX_KEY, true);
         var t = bxComp().time;
+        if (bxGet(fx, "parentMode") > 0.5)
+            throw new Error("Manual parents use the A / B Rotation and Offset values directly; a rest pose is only stored for Parent Mode: Layers.");
         var pa = jnParentLayer(fx, "parentA"), pb = jnParentLayer(fx, "parentB");
         if (!pa || !pb) throw new Error("Pick Parent A and Parent B layers first (or use Manual parents).");
         var a = bxXform(pa, t), b = bxXform(pb, t);
@@ -852,8 +854,22 @@ function jnCreateParents() {
             n.position.setValue([q[0], q[1]]);
             made.push(n);
         }
-        try { bxProp(fx, "parentA").setValue(made[0]); bxProp(fx, "parentB").setValue(made[1]); } catch (err) { }
+        // the API for linking a layer parameter from a script is not documented: try the layer, its index, its id
+        var ids2 = ["parentA", "parentB"];
+        for (var j = 0; j < 2; j++) {
+            var cands = [made[j], made[j].index, made[j].id];
+            for (var q = 0; q < cands.length; q++) {
+                try { bxProp(fx, ids2[j]).setValue(cands[q]); } catch (err) { continue; }
+                var got = jnParentLayer(fx, ids2[j]);
+                if (got && String(got.id) === String(made[j].id)) break;
+            }
+        }
         bxSet(fx, "parentMode", 0, null);
+        var la = jnParentLayer(fx, "parentA"), lb = jnParentLayer(fx, "parentB");
+        if (!la || !lb || String(la.id) !== String(made[0].id) || String(lb.id) !== String(made[1].id)) {
+            bxReport("Nulls created. Pick \"" + made[0].name + "\" and \"" + made[1].name + "\" in Parent A / Parent B, then run Store Rest Pose.");
+            return true;
+        }
         jnStoreRest();
         bxReport("Parents created: rotate or move them to bend the layer.");
         return true;

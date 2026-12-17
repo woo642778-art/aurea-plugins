@@ -169,6 +169,7 @@ function boaPathToMask() {
         var k = [1, 1];
         if (!units) {
             var w = bxGet(fx, "layerWidth"), h = bxGet(fx, "layerHeight");
+            if (!(w > 0 && h > 0)) { var sz = bxLayerSize(layer); w = sz[0]; h = sz[1]; }
             if (!(w > 0 && h > 0)) throw new Error("Set Layer Width / Height (advanced) to convert the default path.");
             k = [w, h];
         }
