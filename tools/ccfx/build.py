@@ -142,7 +142,7 @@ SUITES = {
                    "(matematica, presets e visual proprios; nenhum codigo, preset ou recurso da CROSSPHERE). "
                    "Sem vinculo com a CROSSPHERE ou a aescripts.")),
     "productioncrate": dict(
-        modules=["lx_glow", "lx_style", "lx_gen"],
+        modules=["lx_glow", "lx_style", "lx_gen", "lx_3d"],
         id_prefix="community.lxfx.", out="productioncrate", cat_prefix="LX ", bundle="lx-all.zip",
         format=3.1, version="1.0.0",
         author="aurea-plugins (independent implementation)",
