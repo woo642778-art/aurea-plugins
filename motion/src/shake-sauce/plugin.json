@@ -1,0 +1,552 @@
+{
+  "aureaPlugin": 3.1,
+  "id": "community.mofx.shake-sauce",
+  "version": "1.0.0",
+  "author": "aurea-plugins (independent implementation)",
+  "name": {
+    "en": "Shake Sauce 2",
+    "pt-BR": "Shake Sauce 2"
+  },
+  "description": {
+    "en": "Procedural shake for a layer or an adjustment layer: ten styles (smooth, handheld, twitchy, jumpy, impact, earthquake, vibrate, drunk, explosion, heartbeat), position, rotation, zoom and 3D tilt, frequency, roughness, seed, repeating impacts, ramps, motion blur and RGB split computed from the real motion, mirror / repeat / edge / transparent edges and auto scale. 21 presets. Independent counterpart of the After Effects tool \"Shake Sauce 2\" for AUREA, written from scratch (own shaders, scripts, presets and interface; no code, presets, icons or assets of the original). Not affiliated with or endorsed by its author.",
+    "pt-BR": "Procedural shake for a layer or an adjustment layer: ten styles (smooth, handheld, twitchy, jumpy, impact, earthquake, vibrate, drunk, explosion, heartbeat), position, rotation, zoom and 3D tilt, frequency, roughness, seed, repeating impacts, ramps, motion blur and RGB split computed from the real motion, mirror / repeat / edge / transparent edges and auto scale. 21 presets. Equivalente independente da ferramenta \"Shake Sauce 2\" do After Effects para o AUREA, escrito do zero (shaders, scripts, presets e interface proprios). Sem vinculo com o autor original."
+  },
+  "category": "Motion Distort",
+  "kind": "shader",
+  "params": [
+    {
+      "id": "style",
+      "type": "enum",
+      "label": "Style",
+      "options": [
+        "Smooth",
+        "Handheld",
+        "Twitchy",
+        "Jumpy",
+        "Impact",
+        "Earthquake",
+        "Vibrate",
+        "Drunk",
+        "Explosion",
+        "Heartbeat"
+      ],
+      "default": 0
+    },
+    {
+      "id": "intensity",
+      "type": "float",
+      "label": "Intensity (%)",
+      "default": 100,
+      "min": 0,
+      "max": 1000
+    },
+    {
+      "id": "amplitudeX",
+      "type": "float",
+      "label": "Shake X (px at 1920)",
+      "default": 20,
+      "min": 0,
+      "max": 2000
+    },
+    {
+      "id": "amplitudeY",
+      "type": "float",
+      "label": "Shake Y (px at 1920)",
+      "default": 20,
+      "min": 0,
+      "max": 2000
+    },
+    {
+      "id": "rotationAmount",
+      "type": "angle",
+      "label": "Rotation",
+      "default": 1.5,
+      "min": 0,
+      "max": 180
+    },
+    {
+      "id": "zoomAmount",
+      "type": "float",
+      "label": "Zoom (%)",
+      "default": 0,
+      "min": 0,
+      "max": 200
+    },
+    {
+      "id": "tiltX",
+      "type": "angle",
+      "label": "3D Tilt X",
+      "default": 0,
+      "min": 0,
+      "max": 60
+    },
+    {
+      "id": "tiltY",
+      "type": "angle",
+      "label": "3D Tilt Y",
+      "default": 0,
+      "min": 0,
+      "max": 60
+    },
+    {
+      "id": "frequency",
+      "type": "float",
+      "label": "Frequency (Hz)",
+      "default": 6,
+      "min": 0,
+      "max": 60
+    },
+    {
+      "id": "roughness",
+      "type": "float",
+      "label": "Roughness (%)",
+      "default": 45,
+      "min": 0,
+      "max": 95
+    },
+    {
+      "id": "seed",
+      "type": "float",
+      "label": "Random Seed",
+      "default": 1,
+      "min": 0,
+      "max": 10000
+    },
+    {
+      "id": "timeOffset",
+      "type": "float",
+      "label": "Time Offset (s)",
+      "default": 0,
+      "min": -3600,
+      "max": 3600
+    },
+    {
+      "id": "burstRate",
+      "type": "float",
+      "label": "Burst Rate (Hz)",
+      "default": 1.2,
+      "min": 0,
+      "max": 20,
+      "visible_if": {
+        "param": "style",
+        "equals": 2
+      }
+    },
+    {
+      "id": "snap",
+      "type": "float",
+      "label": "Jump Snap (% of step)",
+      "default": 20,
+      "min": 0,
+      "max": 100,
+      "visible_if": {
+        "param": "style",
+        "equals": 3
+      }
+    },
+    {
+      "id": "impactTime",
+      "type": "float",
+      "label": "Impact Time (s, layer time)",
+      "default": 0,
+      "min": -3600,
+      "max": 3600
+    },
+    {
+      "id": "decay",
+      "type": "float",
+      "label": "Impact Decay (per s)",
+      "default": 4,
+      "min": 0,
+      "max": 50
+    },
+    {
+      "id": "repeatEvery",
+      "type": "float",
+      "label": "Repeat Impact Every (s, 0 = once)",
+      "default": 0,
+      "min": 0,
+      "max": 60
+    },
+    {
+      "id": "motionBlur",
+      "type": "bool",
+      "label": "Motion Blur",
+      "default": true
+    },
+    {
+      "id": "shutterAngle",
+      "type": "angle",
+      "label": "Shutter Angle",
+      "default": 180,
+      "min": 0,
+      "max": 720
+    },
+    {
+      "id": "shutterPhase",
+      "type": "angle",
+      "label": "Shutter Phase",
+      "default": 0,
+      "min": -360,
+      "max": 360
+    },
+    {
+      "id": "blurQuality",
+      "type": "enum",
+      "label": "Blur Quality",
+      "options": [
+        "Draft (6)",
+        "Normal (12)",
+        "High (24)"
+      ],
+      "default": 1
+    },
+    {
+      "id": "rgbSplit",
+      "type": "float",
+      "label": "RGB Split (%)",
+      "default": 0,
+      "min": 0,
+      "max": 300
+    },
+    {
+      "id": "edges",
+      "type": "enum",
+      "label": "Edges",
+      "options": [
+        "Mirror",
+        "Repeat",
+        "Edge Pixels",
+        "Transparent"
+      ],
+      "default": 0
+    },
+    {
+      "id": "autoScale",
+      "type": "bool",
+      "label": "Auto Scale (hide edges)",
+      "default": true
+    },
+    {
+      "id": "extraZoom",
+      "type": "float",
+      "label": "Scale (%)",
+      "default": 100,
+      "min": 10,
+      "max": 400
+    },
+    {
+      "id": "center",
+      "type": "point",
+      "label": "Center",
+      "default": [
+        0.5,
+        0.5
+      ]
+    },
+    {
+      "id": "startTime",
+      "type": "float",
+      "label": "Start Time (s, layer time)",
+      "default": 0,
+      "min": -3600,
+      "max": 3600
+    },
+    {
+      "id": "rampIn",
+      "type": "float",
+      "label": "Ramp In (s)",
+      "default": 0,
+      "min": 0,
+      "max": 60
+    },
+    {
+      "id": "endTime",
+      "type": "float",
+      "label": "End Time (s, layer time, 0 = never)",
+      "default": 0,
+      "min": 0,
+      "max": 36000
+    },
+    {
+      "id": "rampOut",
+      "type": "float",
+      "label": "Ramp Out (s)",
+      "default": 0,
+      "min": 0,
+      "max": 60
+    }
+  ],
+  "presets": [
+    {
+      "name": "Handheld Light",
+      "set": {
+        "style": 1,
+        "amplitudeX": 10,
+        "amplitudeY": 12,
+        "rotationAmount": 0.8,
+        "frequency": 2.5
+      },
+      "id": "handheld-light"
+    },
+    {
+      "name": "Handheld Heavy",
+      "set": {
+        "style": 1,
+        "amplitudeX": 28,
+        "amplitudeY": 32,
+        "rotationAmount": 2.2,
+        "frequency": 3
+      },
+      "id": "handheld-heavy"
+    },
+    {
+      "name": "Run And Gun",
+      "set": {
+        "style": 1,
+        "amplitudeX": 30,
+        "amplitudeY": 45,
+        "rotationAmount": 2.5,
+        "frequency": 5,
+        "roughness": 60
+      },
+      "id": "run-and-gun"
+    },
+    {
+      "name": "Subtle Drift",
+      "set": {
+        "style": 0,
+        "amplitudeX": 6,
+        "amplitudeY": 6,
+        "rotationAmount": 0.3,
+        "frequency": 0.8,
+        "motionBlur": false
+      },
+      "id": "subtle-drift"
+    },
+    {
+      "name": "Smooth Float",
+      "set": {
+        "style": 0,
+        "amplitudeX": 18,
+        "amplitudeY": 14,
+        "rotationAmount": 1,
+        "frequency": 1.2,
+        "roughness": 20
+      },
+      "id": "smooth-float"
+    },
+    {
+      "name": "Twitch",
+      "set": {
+        "style": 2,
+        "amplitudeX": 40,
+        "amplitudeY": 40,
+        "rotationAmount": 3,
+        "frequency": 10,
+        "burstRate": 1.5,
+        "rgbSplit": 20
+      },
+      "id": "twitch"
+    },
+    {
+      "name": "Nervous",
+      "set": {
+        "style": 2,
+        "amplitudeX": 18,
+        "amplitudeY": 18,
+        "rotationAmount": 1.2,
+        "frequency": 14,
+        "burstRate": 3
+      },
+      "id": "nervous"
+    },
+    {
+      "name": "Jumpy Cuts",
+      "set": {
+        "style": 3,
+        "amplitudeX": 35,
+        "amplitudeY": 25,
+        "rotationAmount": 2,
+        "frequency": 4,
+        "snap": 12
+      },
+      "id": "jumpy-cuts"
+    },
+    {
+      "name": "Glitch Jumps",
+      "set": {
+        "style": 3,
+        "amplitudeX": 60,
+        "amplitudeY": 10,
+        "rotationAmount": 0,
+        "frequency": 8,
+        "snap": 2,
+        "rgbSplit": 60,
+        "motionBlur": false
+      },
+      "id": "glitch-jumps"
+    },
+    {
+      "name": "Impact Hit",
+      "set": {
+        "style": 4,
+        "amplitudeX": 45,
+        "amplitudeY": 55,
+        "rotationAmount": 3,
+        "zoomAmount": 6,
+        "frequency": 9,
+        "decay": 6
+      },
+      "id": "impact-hit"
+    },
+    {
+      "name": "Bass Drop",
+      "set": {
+        "style": 4,
+        "amplitudeX": 30,
+        "amplitudeY": 70,
+        "rotationAmount": 2,
+        "zoomAmount": 12,
+        "frequency": 7,
+        "decay": 3.5,
+        "rgbSplit": 35
+      },
+      "id": "bass-drop"
+    },
+    {
+      "name": "Punch Zoom",
+      "set": {
+        "style": 4,
+        "amplitudeX": 8,
+        "amplitudeY": 8,
+        "rotationAmount": 0.5,
+        "zoomAmount": 18,
+        "frequency": 5,
+        "decay": 7
+      },
+      "id": "punch-zoom"
+    },
+    {
+      "name": "Footsteps",
+      "set": {
+        "style": 4,
+        "amplitudeX": 4,
+        "amplitudeY": 22,
+        "rotationAmount": 0.6,
+        "frequency": 6,
+        "decay": 9,
+        "repeatEvery": 0.5
+      },
+      "id": "footsteps"
+    },
+    {
+      "name": "Earthquake",
+      "set": {
+        "style": 5,
+        "amplitudeX": 50,
+        "amplitudeY": 40,
+        "rotationAmount": 2,
+        "frequency": 3,
+        "roughness": 55
+      },
+      "id": "earthquake"
+    },
+    {
+      "name": "Rumble",
+      "set": {
+        "style": 5,
+        "amplitudeX": 12,
+        "amplitudeY": 16,
+        "rotationAmount": 0.5,
+        "frequency": 5,
+        "roughness": 70
+      },
+      "id": "rumble"
+    },
+    {
+      "name": "Engine Vibration",
+      "set": {
+        "style": 6,
+        "amplitudeX": 4,
+        "amplitudeY": 6,
+        "rotationAmount": 0.2,
+        "frequency": 9,
+        "motionBlur": true
+      },
+      "id": "engine-vibration"
+    },
+    {
+      "name": "Drunk",
+      "set": {
+        "style": 7,
+        "amplitudeX": 40,
+        "amplitudeY": 25,
+        "rotationAmount": 5,
+        "zoomAmount": 4,
+        "frequency": 1,
+        "tiltX": 4,
+        "tiltY": 6
+      },
+      "id": "drunk"
+    },
+    {
+      "name": "Seasick",
+      "set": {
+        "style": 7,
+        "amplitudeX": 20,
+        "amplitudeY": 35,
+        "rotationAmount": 7,
+        "frequency": 0.6,
+        "tiltX": 6
+      },
+      "id": "seasick"
+    },
+    {
+      "name": "Explosion",
+      "set": {
+        "style": 8,
+        "amplitudeX": 90,
+        "amplitudeY": 90,
+        "rotationAmount": 5,
+        "zoomAmount": 10,
+        "frequency": 8,
+        "decay": 2.5,
+        "rgbSplit": 40
+      },
+      "id": "explosion"
+    },
+    {
+      "name": "Heartbeat",
+      "set": {
+        "style": 9,
+        "amplitudeX": 6,
+        "amplitudeY": 6,
+        "rotationAmount": 0.4,
+        "zoomAmount": 6,
+        "frequency": 1.2,
+        "motionBlur": false
+      },
+      "id": "heartbeat"
+    },
+    {
+      "name": "3D Wobble",
+      "set": {
+        "style": 0,
+        "amplitudeX": 8,
+        "amplitudeY": 8,
+        "rotationAmount": 1,
+        "frequency": 1.5,
+        "tiltX": 8,
+        "tiltY": 10,
+        "roughness": 30
+      },
+      "id": "3d-wobble"
+    }
+  ],
+  "passes": [
+    {
+      "shader": "main.frag"
+    }
+  ]
+}

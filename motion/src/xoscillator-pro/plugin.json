@@ -1,0 +1,818 @@
+{
+  "aureaPlugin": 3.1,
+  "id": "community.mofx.xoscillator-pro",
+  "version": "1.0.0",
+  "author": "aurea-plugins (independent implementation)",
+  "name": {
+    "en": "XOscillator Pro",
+    "pt-BR": "XOscillator Pro"
+  },
+  "description": {
+    "en": "Oscillator for any property: 37 algorithms (periodic, pulses, damped and spring, steps, noise, random walk, logistic chaos, heartbeat, breath, flicker, glitch, and 2D circle, Lissajous, figure eight, spiral and rose paths), AM and FM, a second oscillator with five combine modes, invert, mirror, quantize, clamp, smoothing, ADSR and decay envelope, stagger across layers by phase, delay or random, a wave preview, and live expressions or baked keys. 16 presets. Independent counterpart of the After Effects tool \"XOscillator Pro\" for AUREA, written from scratch (own shaders, scripts, presets and interface; no code, presets, icons or assets of the original). Not affiliated with or endorsed by its author.",
+    "pt-BR": "Oscillator for any property: 37 algorithms (periodic, pulses, damped and spring, steps, noise, random walk, logistic chaos, heartbeat, breath, flicker, glitch, and 2D circle, Lissajous, figure eight, spiral and rose paths), AM and FM, a second oscillator with five combine modes, invert, mirror, quantize, clamp, smoothing, ADSR and decay envelope, stagger across layers by phase, delay or random, a wave preview, and live expressions or baked keys. 16 presets. Equivalente independente da ferramenta \"XOscillator Pro\" do After Effects para o AUREA, escrito do zero (shaders, scripts, presets e interface proprios). Sem vinculo com o autor original."
+  },
+  "kind": "panel",
+  "script": "main.js",
+  "ui": {
+    "panels": [
+      {
+        "id": "xoMain",
+        "title": "XOscillator Pro",
+        "icon": "waveform",
+        "placement": [
+          "editor.panel"
+        ],
+        "onOpen": "xoInit",
+        "controls": [
+          {
+            "id": "xoTabs",
+            "type": "tabs",
+            "children": [
+              {
+                "id": "xoTabO",
+                "type": "section",
+                "title": "Oscillator",
+                "collapsed": false,
+                "children": [
+                  {
+                    "id": "xoAlgo",
+                    "type": "choice",
+                    "label": "Algorithm",
+                    "options": [
+                      "Sine",
+                      "Cosine",
+                      "Triangle",
+                      "Square",
+                      "Pulse",
+                      "Sawtooth",
+                      "Reverse Saw",
+                      "Half-Wave Sine",
+                      "Full-Wave Sine",
+                      "Bounce",
+                      "Elastic",
+                      "Damped Sine",
+                      "Spring",
+                      "Exponential Rise",
+                      "Exponential Fall",
+                      "Smooth Step",
+                      "Stairs",
+                      "Random Steps",
+                      "Smooth Random",
+                      "Fractal Noise",
+                      "Random Walk",
+                      "Chaos (Logistic)",
+                      "Heartbeat",
+                      "Breath",
+                      "Wobble",
+                      "Flicker",
+                      "Glitch Spikes",
+                      "Blink",
+                      "Sine Squared",
+                      "Sinc Pulse",
+                      "Gaussian Pulse",
+                      "Trapezoid",
+                      "Circle 2D",
+                      "Lissajous 2D",
+                      "Figure Eight 2D",
+                      "Spiral 2D",
+                      "Rose 2D"
+                    ],
+                    "default": 0
+                  },
+                  {
+                    "id": "xoTarget",
+                    "type": "choice",
+                    "label": "Property",
+                    "options": [
+                      "Position X",
+                      "Position Y",
+                      "Position X + Y (2D)",
+                      "Position Z",
+                      "Scale (uniform)",
+                      "Scale X",
+                      "Scale Y",
+                      "Rotation",
+                      "Opacity",
+                      "Anchor X",
+                      "Anchor Y",
+                      "Effect Property (by name)"
+                    ],
+                    "default": 1
+                  },
+                  {
+                    "id": "xoFxName",
+                    "type": "text",
+                    "label": "Effect Property Name",
+                    "default": "",
+                    "placeholder": "for Effect Property"
+                  },
+                  {
+                    "id": "xoR1",
+                    "type": "row",
+                    "children": [
+                      {
+                        "id": "xoAmp",
+                        "type": "ruler",
+                        "label": "Amplitude",
+                        "default": 30,
+                        "unit": "",
+                        "step": 1
+                      },
+                      {
+                        "id": "xoAmp2",
+                        "type": "ruler",
+                        "label": "Amplitude Y (2D, 0 = same)",
+                        "default": 0,
+                        "unit": "",
+                        "step": 1
+                      }
+                    ]
+                  },
+                  {
+                    "id": "xoR2",
+                    "type": "row",
+                    "children": [
+                      {
+                        "id": "xoFreq",
+                        "type": "ruler",
+                        "label": "Frequency",
+                        "default": 1,
+                        "unit": "Hz",
+                        "step": 0.05
+                      },
+                      {
+                        "id": "xoPhase",
+                        "type": "ruler",
+                        "label": "Phase",
+                        "default": 0,
+                        "unit": "deg",
+                        "step": 1
+                      }
+                    ]
+                  },
+                  {
+                    "id": "xoR3",
+                    "type": "row",
+                    "children": [
+                      {
+                        "id": "xoBias",
+                        "type": "ruler",
+                        "label": "Bias",
+                        "default": 0,
+                        "unit": "",
+                        "step": 0.05
+                      },
+                      {
+                        "id": "xoSeed",
+                        "type": "ruler",
+                        "label": "Seed",
+                        "default": 1,
+                        "unit": "",
+                        "step": 1
+                      }
+                    ]
+                  },
+                  {
+                    "id": "xoShapeSec",
+                    "type": "section",
+                    "title": "Algorithm Settings",
+                    "collapsed": true,
+                    "children": [
+                      {
+                        "id": "xoR4",
+                        "type": "row",
+                        "children": [
+                          {
+                            "id": "xoShape",
+                            "type": "ruler",
+                            "label": "Softness / Width",
+                            "default": 30,
+                            "unit": "%",
+                            "step": 1,
+                            "min": 0,
+                            "max": 100
+                          },
+                          {
+                            "id": "xoDuty",
+                            "type": "ruler",
+                            "label": "Duty",
+                            "default": 50,
+                            "unit": "%",
+                            "step": 1,
+                            "min": 1,
+                            "max": 99
+                          }
+                        ]
+                      },
+                      {
+                        "id": "xoR5",
+                        "type": "row",
+                        "children": [
+                          {
+                            "id": "xoDamp",
+                            "type": "ruler",
+                            "label": "Damping",
+                            "default": 3,
+                            "unit": "",
+                            "step": 0.1,
+                            "min": 0
+                          },
+                          {
+                            "id": "xoSteps",
+                            "type": "ruler",
+                            "label": "Steps",
+                            "default": 5,
+                            "unit": "",
+                            "step": 1,
+                            "min": 2
+                          }
+                        ]
+                      },
+                      {
+                        "id": "xoR6",
+                        "type": "row",
+                        "children": [
+                          {
+                            "id": "xoChaos",
+                            "type": "ruler",
+                            "label": "Chaos",
+                            "default": 80,
+                            "unit": "%",
+                            "step": 1,
+                            "min": 0,
+                            "max": 100
+                          },
+                          {
+                            "id": "xoDensity",
+                            "type": "ruler",
+                            "label": "Density",
+                            "default": 30,
+                            "unit": "%",
+                            "step": 1,
+                            "min": 0,
+                            "max": 100
+                          }
+                        ]
+                      },
+                      {
+                        "id": "xoR7",
+                        "type": "row",
+                        "children": [
+                          {
+                            "id": "xoRatioA",
+                            "type": "ruler",
+                            "label": "Lissajous A",
+                            "default": 3,
+                            "unit": "",
+                            "step": 1,
+                            "min": 1
+                          },
+                          {
+                            "id": "xoRatioB",
+                            "type": "ruler",
+                            "label": "Lissajous B",
+                            "default": 2,
+                            "unit": "",
+                            "step": 1,
+                            "min": 1
+                          }
+                        ]
+                      },
+                      {
+                        "id": "xoR8",
+                        "type": "row",
+                        "children": [
+                          {
+                            "id": "xoDelta",
+                            "type": "ruler",
+                            "label": "Lissajous Phase",
+                            "default": 90,
+                            "unit": "deg",
+                            "step": 1
+                          },
+                          {
+                            "id": "xoTurns",
+                            "type": "ruler",
+                            "label": "Spiral Turns",
+                            "default": 3,
+                            "unit": "",
+                            "step": 0.5
+                          }
+                        ]
+                      },
+                      {
+                        "id": "xoPetals",
+                        "type": "ruler",
+                        "label": "Rose Petals (k)",
+                        "default": 3,
+                        "unit": "",
+                        "step": 1
+                      }
+                    ]
+                  }
+                ]
+              },
+              {
+                "id": "xoTabM",
+                "type": "section",
+                "title": "Modulate",
+                "collapsed": false,
+                "children": [
+                  {
+                    "id": "xoR9",
+                    "type": "row",
+                    "children": [
+                      {
+                        "id": "xoAmD",
+                        "type": "ruler",
+                        "label": "AM Depth",
+                        "default": 0,
+                        "unit": "%",
+                        "step": 1,
+                        "min": 0,
+                        "max": 100
+                      },
+                      {
+                        "id": "xoAmR",
+                        "type": "ruler",
+                        "label": "AM Rate",
+                        "default": 0.5,
+                        "unit": "Hz",
+                        "step": 0.05,
+                        "min": 0
+                      }
+                    ]
+                  },
+                  {
+                    "id": "xoR10",
+                    "type": "row",
+                    "children": [
+                      {
+                        "id": "xoFmD",
+                        "type": "ruler",
+                        "label": "FM Depth",
+                        "default": 0,
+                        "unit": "%",
+                        "step": 1,
+                        "min": 0
+                      },
+                      {
+                        "id": "xoFmR",
+                        "type": "ruler",
+                        "label": "FM Rate",
+                        "default": 0.5,
+                        "unit": "Hz",
+                        "step": 0.05,
+                        "min": 0
+                      }
+                    ]
+                  },
+                  {
+                    "id": "xoAlgo2",
+                    "type": "choice",
+                    "label": "Second Oscillator",
+                    "options": [
+                      "Sine",
+                      "Cosine",
+                      "Triangle",
+                      "Square",
+                      "Pulse",
+                      "Sawtooth",
+                      "Reverse Saw",
+                      "Half-Wave Sine",
+                      "Full-Wave Sine",
+                      "Bounce",
+                      "Elastic",
+                      "Damped Sine",
+                      "Spring",
+                      "Exponential Rise",
+                      "Exponential Fall",
+                      "Smooth Step",
+                      "Stairs",
+                      "Random Steps",
+                      "Smooth Random",
+                      "Fractal Noise",
+                      "Random Walk",
+                      "Chaos (Logistic)",
+                      "Heartbeat",
+                      "Breath",
+                      "Wobble",
+                      "Flicker",
+                      "Glitch Spikes",
+                      "Blink",
+                      "Sine Squared",
+                      "Sinc Pulse",
+                      "Gaussian Pulse",
+                      "Trapezoid",
+                      "Circle 2D",
+                      "Lissajous 2D",
+                      "Figure Eight 2D",
+                      "Spiral 2D",
+                      "Rose 2D"
+                    ],
+                    "default": 0
+                  },
+                  {
+                    "id": "xoR11",
+                    "type": "row",
+                    "children": [
+                      {
+                        "id": "xoMix2",
+                        "type": "ruler",
+                        "label": "Mix",
+                        "default": 0,
+                        "unit": "%",
+                        "step": 1,
+                        "min": 0,
+                        "max": 100
+                      },
+                      {
+                        "id": "xoMixMode",
+                        "type": "choice",
+                        "label": "Combine",
+                        "options": [
+                          "Add",
+                          "Multiply (ring)",
+                          "Min",
+                          "Max",
+                          "Crossfade"
+                        ],
+                        "default": 0
+                      }
+                    ]
+                  },
+                  {
+                    "id": "xoR12",
+                    "type": "row",
+                    "children": [
+                      {
+                        "id": "xoRatio2",
+                        "type": "ruler",
+                        "label": "Frequency Ratio",
+                        "default": 2,
+                        "unit": "x",
+                        "step": 0.25
+                      },
+                      {
+                        "id": "xoPhase2",
+                        "type": "ruler",
+                        "label": "Phase",
+                        "default": 0,
+                        "unit": "deg",
+                        "step": 1
+                      }
+                    ]
+                  },
+                  {
+                    "id": "xoR13",
+                    "type": "row",
+                    "children": [
+                      {
+                        "id": "xoInvert",
+                        "type": "toggle",
+                        "label": "Invert",
+                        "default": false
+                      },
+                      {
+                        "id": "xoMirror",
+                        "type": "toggle",
+                        "label": "Mirror (absolute)",
+                        "default": false
+                      }
+                    ]
+                  },
+                  {
+                    "id": "xoR14",
+                    "type": "row",
+                    "children": [
+                      {
+                        "id": "xoQuant",
+                        "type": "ruler",
+                        "label": "Quantize Levels (0 = off)",
+                        "default": 0,
+                        "unit": "",
+                        "step": 1,
+                        "min": 0
+                      },
+                      {
+                        "id": "xoSmooth",
+                        "type": "ruler",
+                        "label": "Smoothing",
+                        "default": 0,
+                        "unit": "s",
+                        "step": 0.01,
+                        "min": 0
+                      }
+                    ]
+                  },
+                  {
+                    "id": "xoR15",
+                    "type": "row",
+                    "children": [
+                      {
+                        "id": "xoClamp",
+                        "type": "toggle",
+                        "label": "Clamp",
+                        "default": false
+                      },
+                      {
+                        "id": "xoClampLo",
+                        "type": "ruler",
+                        "label": "Min",
+                        "default": -1,
+                        "unit": "",
+                        "step": 0.05
+                      },
+                      {
+                        "id": "xoClampHi",
+                        "type": "ruler",
+                        "label": "Max",
+                        "default": 1,
+                        "unit": "",
+                        "step": 0.05
+                      }
+                    ]
+                  }
+                ]
+              },
+              {
+                "id": "xoTabE",
+                "type": "section",
+                "title": "Envelope",
+                "collapsed": false,
+                "children": [
+                  {
+                    "id": "xoR16",
+                    "type": "row",
+                    "children": [
+                      {
+                        "id": "xoStart",
+                        "type": "choice",
+                        "label": "Start",
+                        "options": [
+                          "Playhead",
+                          "Layer In"
+                        ],
+                        "default": 0
+                      },
+                      {
+                        "id": "xoLen",
+                        "type": "ruler",
+                        "label": "Duration (0 = to layer out)",
+                        "default": 0,
+                        "unit": "s",
+                        "step": 0.1,
+                        "min": 0
+                      }
+                    ]
+                  },
+                  {
+                    "id": "xoR17",
+                    "type": "row",
+                    "children": [
+                      {
+                        "id": "xoAtt",
+                        "type": "ruler",
+                        "label": "Attack",
+                        "default": 0,
+                        "unit": "s",
+                        "step": 0.05,
+                        "min": 0
+                      },
+                      {
+                        "id": "xoDec",
+                        "type": "ruler",
+                        "label": "Decay",
+                        "default": 0,
+                        "unit": "s",
+                        "step": 0.05,
+                        "min": 0
+                      }
+                    ]
+                  },
+                  {
+                    "id": "xoR18",
+                    "type": "row",
+                    "children": [
+                      {
+                        "id": "xoSus",
+                        "type": "ruler",
+                        "label": "Sustain",
+                        "default": 100,
+                        "unit": "%",
+                        "step": 1,
+                        "min": 0,
+                        "max": 100
+                      },
+                      {
+                        "id": "xoRel",
+                        "type": "ruler",
+                        "label": "Release",
+                        "default": 0,
+                        "unit": "s",
+                        "step": 0.05,
+                        "min": 0
+                      }
+                    ]
+                  },
+                  {
+                    "id": "xoDecayK",
+                    "type": "ruler",
+                    "label": "Exponential Decay (per s)",
+                    "default": 0,
+                    "unit": "",
+                    "step": 0.1,
+                    "min": 0
+                  },
+                  {
+                    "id": "xoStLb",
+                    "type": "label",
+                    "text": "Stagger across the selected layers"
+                  },
+                  {
+                    "id": "xoR19",
+                    "type": "row",
+                    "children": [
+                      {
+                        "id": "xoStagMode",
+                        "type": "choice",
+                        "label": "Stagger",
+                        "options": [
+                          "Phase Offset (deg)",
+                          "Time Delay (frames)",
+                          "Random Phase (deg)",
+                          "Spread Delay Over (s)"
+                        ],
+                        "default": 0
+                      },
+                      {
+                        "id": "xoStag",
+                        "type": "ruler",
+                        "label": "Amount",
+                        "default": 0,
+                        "unit": "",
+                        "step": 1
+                      }
+                    ]
+                  },
+                  {
+                    "id": "xoR20",
+                    "type": "row",
+                    "children": [
+                      {
+                        "id": "xoOrder",
+                        "type": "choice",
+                        "label": "Order",
+                        "options": [
+                          "Layer Order",
+                          "Reverse",
+                          "Random"
+                        ],
+                        "default": 0
+                      },
+                      {
+                        "id": "xoJitter",
+                        "type": "ruler",
+                        "label": "Randomness",
+                        "default": 0,
+                        "unit": "%",
+                        "step": 1,
+                        "min": 0,
+                        "max": 100
+                      }
+                    ]
+                  }
+                ]
+              },
+              {
+                "id": "xoTabA",
+                "type": "section",
+                "title": "Apply",
+                "collapsed": false,
+                "children": [
+                  {
+                    "id": "xoViz",
+                    "type": "label",
+                    "text": "Wave"
+                  },
+                  {
+                    "id": "xoR21",
+                    "type": "row",
+                    "children": [
+                      {
+                        "id": "xoVizLen",
+                        "type": "ruler",
+                        "label": "Preview Length",
+                        "default": 4,
+                        "unit": "s",
+                        "step": 0.5,
+                        "min": 0.1
+                      },
+                      {
+                        "id": "xoVzB",
+                        "type": "button",
+                        "label": "Update Preview",
+                        "onClick": "xoViz",
+                        "style": "secondary"
+                      }
+                    ]
+                  },
+                  {
+                    "id": "xoR22",
+                    "type": "row",
+                    "children": [
+                      {
+                        "id": "xoHow",
+                        "type": "choice",
+                        "label": "Method",
+                        "options": [
+                          "Live Expression (falls back to keys)",
+                          "Bake Keys"
+                        ],
+                        "default": 0
+                      },
+                      {
+                        "id": "xoInterp",
+                        "type": "choice",
+                        "label": "Baked Keys",
+                        "options": [
+                          "Linear",
+                          "Auto Bezier"
+                        ],
+                        "default": 0
+                      }
+                    ]
+                  },
+                  {
+                    "id": "xoStep",
+                    "type": "ruler",
+                    "label": "Key Every",
+                    "default": 1,
+                    "unit": "f",
+                    "step": 1,
+                    "min": 1
+                  },
+                  {
+                    "id": "xoR23",
+                    "type": "row",
+                    "children": [
+                      {
+                        "id": "xoApB",
+                        "type": "button",
+                        "label": "Apply",
+                        "onClick": "xoApply",
+                        "style": "primary"
+                      },
+                      {
+                        "id": "xoBkB",
+                        "type": "button",
+                        "label": "Bake Live",
+                        "onClick": "xoBakeLive",
+                        "style": "secondary"
+                      },
+                      {
+                        "id": "xoRmB",
+                        "type": "button",
+                        "label": "Remove",
+                        "onClick": "xoRemove",
+                        "style": "secondary"
+                      }
+                    ]
+                  },
+                  {
+                    "id": "xoAuto",
+                    "type": "toggle",
+                    "label": "Apply Preset On Tap",
+                    "default": false
+                  },
+                  {
+                    "id": "xoPresets",
+                    "type": "list",
+                    "label": "Presets",
+                    "items": [],
+                    "onSelect": "xoPick"
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      }
+    ],
+    "actions": [
+      {
+        "id": "xoOpen",
+        "title": "XOscillator Pro",
+        "placement": "editor.menu",
+        "panel": "xoMain"
+      },
+      {
+        "id": "xoBarA",
+        "title": "XOscillator Pro",
+        "placement": "layer.toolbar",
+        "icon": "waveform",
+        "panel": "xoMain"
+      }
+    ]
+  }
+}
