@@ -1,0 +1,618 @@
+{
+  "aureaPlugin": 3.1,
+  "id": "community.c6fx.splash",
+  "version": "1.0.0",
+  "author": "aurea-plugins (independent implementation)",
+  "name": {
+    "en": "Splash",
+    "pt-BR": "Splash"
+  },
+  "description": {
+    "en": "Procedural liquid particles: point, line, moving pen (write on) or the layer's edges and area as emitter; emit start, duration or burst; direction, spread, velocity and edge normal; life, size and their randomness with size over life; gravity with direction, air resistance, turbulence and a floor with bounce (closed form motion: exact at every frame, scrubbable); rendered as merging liquid blobs, droplets, bubbles or glow, stretched by speed, coloured solid, over life or by speed, with shading, highlight, rim and refraction of the layer. 10 presets. Independent counterpart of the After Effects tool \"Splash\" for AUREA, written from scratch (own shaders, scripts, presets and interface; no code, presets, icons or assets of the original). Not affiliated with or endorsed by its author.",
+    "pt-BR": "Procedural liquid particles: point, line, moving pen (write on) or the layer's edges and area as emitter; emit start, duration or burst; direction, spread, velocity and edge normal; life, size and their randomness with size over life; gravity with direction, air resistance, turbulence and a floor with bounce (closed form motion: exact at every frame, scrubbable); rendered as merging liquid blobs, droplets, bubbles or glow, stretched by speed, coloured solid, over life or by speed, with shading, highlight, rim and refraction of the layer. 10 presets. Equivalente independente da ferramenta \"Splash\" do After Effects para o AUREA, escrito do zero (shaders, scripts, presets e interface proprios). Sem vinculo com o autor original."
+  },
+  "category": "Shape Simulation",
+  "kind": "shader",
+  "params": [
+    {
+      "id": "emitter",
+      "type": "enum",
+      "label": "Emitter",
+      "options": [
+        "Point",
+        "Line",
+        "Moving Point (write on)",
+        "Layer Edges",
+        "Layer Area"
+      ],
+      "default": 0
+    },
+    {
+      "id": "emitPoint",
+      "type": "point",
+      "label": "Emitter Position",
+      "default": [
+        0.5,
+        0.75
+      ]
+    },
+    {
+      "id": "emitPoint2",
+      "type": "point",
+      "label": "Emitter End / Line End",
+      "default": [
+        0.8,
+        0.75
+      ]
+    },
+    {
+      "id": "emitRadius",
+      "type": "float",
+      "label": "Emitter Radius",
+      "default": 10,
+      "min": 0,
+      "max": 2000
+    },
+    {
+      "id": "particles",
+      "type": "int",
+      "label": "Particles",
+      "default": 260,
+      "min": 1,
+      "max": 1200
+    },
+    {
+      "id": "emitStart",
+      "type": "float",
+      "label": "Emit Start (s)",
+      "default": 0,
+      "min": -10,
+      "max": 600
+    },
+    {
+      "id": "emitDuration",
+      "type": "float",
+      "label": "Emit Duration (s)",
+      "default": 0.8,
+      "min": 0,
+      "max": 600
+    },
+    {
+      "id": "burst",
+      "type": "bool",
+      "label": "Burst (all at once)",
+      "default": false
+    },
+    {
+      "id": "direction",
+      "type": "angle",
+      "label": "Direction",
+      "default": -90,
+      "min": -360,
+      "max": 360
+    },
+    {
+      "id": "spread",
+      "type": "angle",
+      "label": "Spread",
+      "default": 70,
+      "min": 0,
+      "max": 360
+    },
+    {
+      "id": "speed",
+      "type": "float",
+      "label": "Velocity (px/s)",
+      "default": 900,
+      "min": 0,
+      "max": 20000
+    },
+    {
+      "id": "speedRandom",
+      "type": "float",
+      "label": "Velocity Random (%)",
+      "default": 45,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "edgeNormal",
+      "type": "float",
+      "label": "Follow Edge Normal (%)",
+      "default": 80,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "lifespan",
+      "type": "float",
+      "label": "Life (s)",
+      "default": 1.6,
+      "min": 0.02,
+      "max": 60
+    },
+    {
+      "id": "lifeRandom",
+      "type": "float",
+      "label": "Life Random (%)",
+      "default": 35,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "size",
+      "type": "float",
+      "label": "Size (px)",
+      "default": 18,
+      "min": 0.5,
+      "max": 400
+    },
+    {
+      "id": "sizeRandom",
+      "type": "float",
+      "label": "Size Random (%)",
+      "default": 50,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "sizeEnd",
+      "type": "float",
+      "label": "Size At Death (%)",
+      "default": 40,
+      "min": 0,
+      "max": 300
+    },
+    {
+      "id": "fadeOut",
+      "type": "float",
+      "label": "Shrink Out (% of life)",
+      "default": 25,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "fadeShrink",
+      "type": "bool",
+      "label": "Shrink At End",
+      "default": true
+    },
+    {
+      "id": "gravity",
+      "type": "float",
+      "label": "Gravity (px/s²)",
+      "default": 2200,
+      "min": -20000,
+      "max": 20000
+    },
+    {
+      "id": "gravityDir",
+      "type": "angle",
+      "label": "Gravity Direction",
+      "default": 90,
+      "min": -360,
+      "max": 360
+    },
+    {
+      "id": "resistance",
+      "type": "float",
+      "label": "Air Resistance",
+      "default": 0.6,
+      "min": 0,
+      "max": 20
+    },
+    {
+      "id": "turbulence",
+      "type": "float",
+      "label": "Turbulence",
+      "default": 0,
+      "min": 0,
+      "max": 2000
+    },
+    {
+      "id": "turbScale",
+      "type": "float",
+      "label": "Turbulence Scale",
+      "default": 300,
+      "min": 5,
+      "max": 5000
+    },
+    {
+      "id": "turbSpeed",
+      "type": "float",
+      "label": "Turbulence Evolution",
+      "default": 0.6,
+      "min": 0,
+      "max": 20
+    },
+    {
+      "id": "floorOn",
+      "type": "bool",
+      "label": "Floor",
+      "default": false
+    },
+    {
+      "id": "floorY",
+      "type": "float",
+      "label": "Floor Height",
+      "default": 0.92,
+      "min": -1,
+      "max": 2,
+      "visible_if": {
+        "param": "floorOn",
+        "equals": true
+      }
+    },
+    {
+      "id": "bounce",
+      "type": "float",
+      "label": "Bounce (%)",
+      "default": 20,
+      "min": 0,
+      "max": 100,
+      "visible_if": {
+        "param": "floorOn",
+        "equals": true
+      }
+    },
+    {
+      "id": "seed",
+      "type": "float",
+      "label": "Random Seed",
+      "default": 1,
+      "min": 0,
+      "max": 10000
+    },
+    {
+      "id": "renderMode",
+      "type": "enum",
+      "label": "Render",
+      "options": [
+        "Liquid (blobs)",
+        "Droplets",
+        "Bubbles",
+        "Glow"
+      ],
+      "default": 0
+    },
+    {
+      "id": "blobSize",
+      "type": "float",
+      "label": "Blob Merge (%)",
+      "default": 100,
+      "min": 20,
+      "max": 400,
+      "visible_if": {
+        "param": "renderMode",
+        "equals": 0
+      }
+    },
+    {
+      "id": "threshold",
+      "type": "float",
+      "label": "Surface Threshold (%)",
+      "default": 45,
+      "min": 1,
+      "max": 99,
+      "visible_if": {
+        "param": "renderMode",
+        "equals": 0
+      }
+    },
+    {
+      "id": "bubbleThickness",
+      "type": "float",
+      "label": "Bubble Thickness (%)",
+      "default": 14,
+      "min": 1,
+      "max": 80,
+      "visible_if": {
+        "param": "renderMode",
+        "equals": 2
+      }
+    },
+    {
+      "id": "glowIntensity",
+      "type": "float",
+      "label": "Glow Intensity (%)",
+      "default": 120,
+      "min": 1,
+      "max": 1000,
+      "visible_if": {
+        "param": "renderMode",
+        "equals": 3
+      }
+    },
+    {
+      "id": "stretch",
+      "type": "float",
+      "label": "Stretch With Speed (%)",
+      "default": 60,
+      "min": 0,
+      "max": 1000
+    },
+    {
+      "id": "colorMode",
+      "type": "enum",
+      "label": "Color",
+      "options": [
+        "Solid",
+        "Over Life",
+        "By Speed"
+      ],
+      "default": 0
+    },
+    {
+      "id": "color1",
+      "type": "color",
+      "label": "Color",
+      "default": "#2F9BFF"
+    },
+    {
+      "id": "color2",
+      "type": "color",
+      "label": "Color 2 (end / slow)",
+      "default": "#0B2C6B"
+    },
+    {
+      "id": "opacity",
+      "type": "float",
+      "label": "Opacity (%)",
+      "default": 100,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "shading",
+      "type": "float",
+      "label": "Shading (%)",
+      "default": 70,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "depth",
+      "type": "float",
+      "label": "Depth (%)",
+      "default": 100,
+      "min": 0,
+      "max": 400
+    },
+    {
+      "id": "highlight",
+      "type": "float",
+      "label": "Highlight (%)",
+      "default": 80,
+      "min": 0,
+      "max": 300
+    },
+    {
+      "id": "glossiness",
+      "type": "float",
+      "label": "Glossiness (%)",
+      "default": 70,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "lightAngle",
+      "type": "angle",
+      "label": "Light Angle",
+      "default": -135,
+      "min": -360,
+      "max": 360
+    },
+    {
+      "id": "rim",
+      "type": "float",
+      "label": "Rim Light (%)",
+      "default": 40,
+      "min": 0,
+      "max": 200
+    },
+    {
+      "id": "refraction",
+      "type": "float",
+      "label": "Refraction",
+      "default": 20,
+      "min": 0,
+      "max": 400
+    },
+    {
+      "id": "transparency",
+      "type": "float",
+      "label": "Transparency (%)",
+      "default": 20,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "edgeSoftness",
+      "type": "float",
+      "label": "Edge Softness",
+      "default": 1,
+      "min": 0.6,
+      "max": 20
+    },
+    {
+      "id": "composite",
+      "type": "enum",
+      "label": "Composite",
+      "options": [
+        "Replace",
+        "Over Source",
+        "Behind Source",
+        "Inside Source Alpha",
+        "Multiply Source"
+      ],
+      "default": 1
+    }
+  ],
+  "presets": [
+    {
+      "name": "Flicky Liquid",
+      "set": {
+        "particles": 260,
+        "speed": 1100,
+        "spread": 60,
+        "renderMode": 0,
+        "color1": "#2F9BFF"
+      },
+      "id": "flicky-liquid"
+    },
+    {
+      "name": "Thin & Short",
+      "set": {
+        "particles": 180,
+        "size": 8,
+        "lifespan": 0.7,
+        "speed": 1500,
+        "stretch": 300,
+        "spread": 40
+      },
+      "id": "thin---short"
+    },
+    {
+      "name": "Bubbles",
+      "set": {
+        "renderMode": 2,
+        "gravity": -300,
+        "speed": 120,
+        "spread": 120,
+        "resistance": 1.5,
+        "turbulence": 60,
+        "lifespan": 3,
+        "size": 26,
+        "sizeEnd": 130,
+        "color1": "#BFE9FF",
+        "highlight": 140,
+        "emitDuration": 3
+      },
+      "id": "bubbles"
+    },
+    {
+      "name": "Write On",
+      "set": {
+        "emitter": 2,
+        "emitDuration": 1.5,
+        "speed": 160,
+        "gravity": 400,
+        "spread": 360,
+        "lifespan": 2.5,
+        "particles": 500,
+        "size": 14,
+        "sizeEnd": 90,
+        "color1": "#FF3D6E"
+      },
+      "id": "write-on"
+    },
+    {
+      "name": "Fire",
+      "set": {
+        "renderMode": 3,
+        "gravity": -900,
+        "speed": 200,
+        "spread": 50,
+        "turbulence": 200,
+        "colorMode": 1,
+        "color1": "#FFD24A",
+        "color2": "#FF2A00",
+        "lifespan": 1.0,
+        "sizeEnd": 10,
+        "emitDuration": 3,
+        "particles": 500
+      },
+      "id": "fire"
+    },
+    {
+      "name": "Smoke",
+      "set": {
+        "renderMode": 3,
+        "gravity": -250,
+        "speed": 120,
+        "spread": 40,
+        "turbulence": 140,
+        "turbScale": 500,
+        "size": 40,
+        "sizeEnd": 260,
+        "lifespan": 3.0,
+        "colorMode": 1,
+        "color1": "#BBBBBB",
+        "color2": "#333333",
+        "glowIntensity": 60,
+        "emitDuration": 4
+      },
+      "id": "smoke"
+    },
+    {
+      "name": "Milk Splash",
+      "set": {
+        "color1": "#F7F4EC",
+        "transparency": 0,
+        "highlight": 60,
+        "speed": 1300,
+        "particles": 400
+      },
+      "id": "milk-splash"
+    },
+    {
+      "name": "Paint Burst",
+      "set": {
+        "burst": true,
+        "spread": 360,
+        "speed": 1400,
+        "resistance": 2.5,
+        "gravity": 600,
+        "color1": "#FF5A1F"
+      },
+      "id": "paint-burst"
+    },
+    {
+      "name": "Logo Melt",
+      "set": {
+        "emitter": 4,
+        "speed": 60,
+        "gravity": 1200,
+        "spread": 30,
+        "direction": 90,
+        "particles": 600,
+        "emitDuration": 2,
+        "color1": "#E00034",
+        "floorOn": true
+      },
+      "id": "logo-melt"
+    },
+    {
+      "name": "Edge Splash",
+      "set": {
+        "emitter": 3,
+        "speed": 700,
+        "edgeNormal": 100,
+        "particles": 500,
+        "burst": true
+      },
+      "id": "edge-splash"
+    }
+  ],
+  "passes": [
+    {
+      "shader": "pass1.frag",
+      "target": "spP",
+      "scale": 0.125
+    },
+    {
+      "shader": "pass2.frag",
+      "target": "spF",
+      "scale": 0.4,
+      "inputs": {
+        "spP": "spP"
+      }
+    },
+    {
+      "shader": "pass3.frag",
+      "inputs": {
+        "spF": "spF"
+      }
+    }
+  ]
+}

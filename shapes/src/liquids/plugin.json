@@ -1,0 +1,521 @@
+{
+  "aureaPlugin": 3.1,
+  "id": "community.c6fx.liquids",
+  "version": "1.0.0",
+  "author": "aurea-plugins (independent implementation)",
+  "name": {
+    "en": "Liquids",
+    "pt-BR": "Liquids"
+  },
+  "description": {
+    "en": "Fills the layer's alpha (text, logo, shape), a rectangle, an ellipse or the whole layer with liquid: fill level or animated fill, waves with height, length, speed and choppiness, surface tilt, damped sloshing, meniscus at the walls, surface and deep colours, refraction and see-through, caustics, foam, rising bubbles, glass highlight and a pour stream with impact foam. 9 presets. Independent counterpart of the After Effects tool \"Liquids\" for AUREA, written from scratch (own shaders, scripts, presets and interface; no code, presets, icons or assets of the original). Not affiliated with or endorsed by its author.",
+    "pt-BR": "Fills the layer's alpha (text, logo, shape), a rectangle, an ellipse or the whole layer with liquid: fill level or animated fill, waves with height, length, speed and choppiness, surface tilt, damped sloshing, meniscus at the walls, surface and deep colours, refraction and see-through, caustics, foam, rising bubbles, glass highlight and a pour stream with impact foam. 9 presets. Equivalente independente da ferramenta \"Liquids\" do After Effects para o AUREA, escrito do zero (shaders, scripts, presets e interface proprios). Sem vinculo com o autor original."
+  },
+  "category": "Shape Simulation",
+  "kind": "shader",
+  "params": [
+    {
+      "id": "container",
+      "type": "enum",
+      "label": "Container",
+      "options": [
+        "Layer Alpha",
+        "Rectangle",
+        "Ellipse",
+        "Whole Layer"
+      ],
+      "default": 0
+    },
+    {
+      "id": "boxCenter",
+      "type": "point",
+      "label": "Container Center",
+      "default": [
+        0.5,
+        0.55
+      ],
+      "visible_if": {
+        "param": "container",
+        "equals": [
+          1,
+          2
+        ]
+      }
+    },
+    {
+      "id": "boxWidth",
+      "type": "float",
+      "label": "Container Width",
+      "default": 600,
+      "min": 2,
+      "max": 8000,
+      "visible_if": {
+        "param": "container",
+        "equals": [
+          1,
+          2
+        ]
+      }
+    },
+    {
+      "id": "boxHeight",
+      "type": "float",
+      "label": "Container Height",
+      "default": 700,
+      "min": 2,
+      "max": 8000,
+      "visible_if": {
+        "param": "container",
+        "equals": [
+          1,
+          2
+        ]
+      }
+    },
+    {
+      "id": "boxRound",
+      "type": "float",
+      "label": "Corner Roundness",
+      "default": 40,
+      "min": 0,
+      "max": 2000,
+      "visible_if": {
+        "param": "container",
+        "equals": 1
+      }
+    },
+    {
+      "id": "level",
+      "type": "float",
+      "label": "Fill Level (%)",
+      "default": 60,
+      "min": 0,
+      "max": 110
+    },
+    {
+      "id": "autoFill",
+      "type": "bool",
+      "label": "Animate Fill",
+      "default": false
+    },
+    {
+      "id": "fillStart",
+      "type": "float",
+      "label": "Fill Start (s)",
+      "default": 0,
+      "min": -10,
+      "max": 600,
+      "visible_if": {
+        "param": "autoFill",
+        "equals": true
+      }
+    },
+    {
+      "id": "fillDuration",
+      "type": "float",
+      "label": "Fill Duration (s)",
+      "default": 2.5,
+      "min": 0.01,
+      "max": 600,
+      "visible_if": {
+        "param": "autoFill",
+        "equals": true
+      }
+    },
+    {
+      "id": "fillEase",
+      "type": "enum",
+      "label": "Fill Easing",
+      "options": [
+        "Linear",
+        "Ease Out",
+        "Ease In Out",
+        "Back",
+        "Elastic",
+        "Bounce"
+      ],
+      "default": 2,
+      "visible_if": {
+        "param": "autoFill",
+        "equals": true
+      }
+    },
+    {
+      "id": "waveHeight",
+      "type": "float",
+      "label": "Wave Height",
+      "default": 14,
+      "min": 0,
+      "max": 1000
+    },
+    {
+      "id": "waveLength",
+      "type": "float",
+      "label": "Wave Length",
+      "default": 420,
+      "min": 4,
+      "max": 10000
+    },
+    {
+      "id": "waveSpeed",
+      "type": "float",
+      "label": "Wave Speed",
+      "default": 0.35,
+      "min": -20,
+      "max": 20
+    },
+    {
+      "id": "choppiness",
+      "type": "float",
+      "label": "Choppiness (%)",
+      "default": 40,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "tiltAngle",
+      "type": "angle",
+      "label": "Surface Tilt",
+      "default": 0,
+      "min": -60,
+      "max": 60
+    },
+    {
+      "id": "sloshAmount",
+      "type": "float",
+      "label": "Slosh (%)",
+      "default": 0,
+      "min": 0,
+      "max": 200
+    },
+    {
+      "id": "sloshStart",
+      "type": "float",
+      "label": "Slosh Start (s)",
+      "default": 0,
+      "min": -10,
+      "max": 600
+    },
+    {
+      "id": "sloshFrequency",
+      "type": "float",
+      "label": "Slosh Frequency (Hz)",
+      "default": 1.2,
+      "min": 0.05,
+      "max": 20
+    },
+    {
+      "id": "sloshDamping",
+      "type": "float",
+      "label": "Slosh Damping",
+      "default": 1.2,
+      "min": 0,
+      "max": 20
+    },
+    {
+      "id": "meniscus",
+      "type": "float",
+      "label": "Meniscus",
+      "default": 6,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "topColor",
+      "type": "color",
+      "label": "Surface Color",
+      "default": "#3EC6FF"
+    },
+    {
+      "id": "bottomColor",
+      "type": "color",
+      "label": "Deep Color",
+      "default": "#0A3F8C"
+    },
+    {
+      "id": "liquidOpacity",
+      "type": "float",
+      "label": "Liquid Opacity (%)",
+      "default": 92,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "transparency",
+      "type": "float",
+      "label": "Show Layer Through (%)",
+      "default": 30,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "refraction",
+      "type": "float",
+      "label": "Refraction",
+      "default": 12,
+      "min": 0,
+      "max": 400
+    },
+    {
+      "id": "caustics",
+      "type": "float",
+      "label": "Caustics (%)",
+      "default": 25,
+      "min": 0,
+      "max": 300
+    },
+    {
+      "id": "foamColor",
+      "type": "color",
+      "label": "Foam Color",
+      "default": "#EAF8FF"
+    },
+    {
+      "id": "foamThickness",
+      "type": "float",
+      "label": "Foam Thickness",
+      "default": 8,
+      "min": 0,
+      "max": 300
+    },
+    {
+      "id": "bubbles",
+      "type": "float",
+      "label": "Bubbles (%)",
+      "default": 40,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "bubbleSize",
+      "type": "float",
+      "label": "Bubble Size",
+      "default": 7,
+      "min": 1,
+      "max": 200
+    },
+    {
+      "id": "bubbleSpeed",
+      "type": "float",
+      "label": "Bubble Speed (px/s)",
+      "default": 180,
+      "min": 0,
+      "max": 5000
+    },
+    {
+      "id": "bubbleColor",
+      "type": "color",
+      "label": "Bubble Color",
+      "default": "#FFFFFF"
+    },
+    {
+      "id": "glassHighlight",
+      "type": "float",
+      "label": "Glass Highlight (%)",
+      "default": 30,
+      "min": 0,
+      "max": 200
+    },
+    {
+      "id": "pourOn",
+      "type": "bool",
+      "label": "Pour Stream",
+      "default": false
+    },
+    {
+      "id": "pourX",
+      "type": "float",
+      "label": "Stream Position",
+      "default": 0.5,
+      "min": -1,
+      "max": 2,
+      "visible_if": {
+        "param": "pourOn",
+        "equals": true
+      }
+    },
+    {
+      "id": "pourTop",
+      "type": "float",
+      "label": "Stream Top",
+      "default": 0.0,
+      "min": -1,
+      "max": 2,
+      "visible_if": {
+        "param": "pourOn",
+        "equals": true
+      }
+    },
+    {
+      "id": "pourWidth",
+      "type": "float",
+      "label": "Stream Width",
+      "default": 26,
+      "min": 1,
+      "max": 1000,
+      "visible_if": {
+        "param": "pourOn",
+        "equals": true
+      }
+    },
+    {
+      "id": "pourWobble",
+      "type": "float",
+      "label": "Stream Wobble",
+      "default": 6,
+      "min": 0,
+      "max": 400,
+      "visible_if": {
+        "param": "pourOn",
+        "equals": true
+      }
+    },
+    {
+      "id": "seed",
+      "type": "float",
+      "label": "Random Seed",
+      "default": 1,
+      "min": 0,
+      "max": 10000
+    },
+    {
+      "id": "composite",
+      "type": "enum",
+      "label": "Composite",
+      "options": [
+        "Liquid Over Layer",
+        "Liquid Only"
+      ],
+      "default": 0
+    }
+  ],
+  "presets": [
+    {
+      "name": "Water",
+      "set": {},
+      "id": "water"
+    },
+    {
+      "name": "Fill Up Logo",
+      "set": {
+        "autoFill": true,
+        "level": 100,
+        "fillDuration": 3,
+        "sloshAmount": 30,
+        "sloshStart": 3
+      },
+      "id": "fill-up-logo"
+    },
+    {
+      "name": "Glass Of Juice",
+      "set": {
+        "container": 1,
+        "topColor": "#FFB627",
+        "bottomColor": "#E85D04",
+        "bubbles": 60,
+        "glassHighlight": 60
+      },
+      "id": "glass-of-juice"
+    },
+    {
+      "name": "Cola",
+      "set": {
+        "container": 1,
+        "topColor": "#5C2A0E",
+        "bottomColor": "#1C0A03",
+        "foamColor": "#E9D8C4",
+        "foamThickness": 30,
+        "bubbles": 90,
+        "bubbleSize": 4
+      },
+      "id": "cola"
+    },
+    {
+      "name": "Potion Flask",
+      "set": {
+        "container": 2,
+        "topColor": "#B5FF3A",
+        "bottomColor": "#1F7A00",
+        "caustics": 90,
+        "bubbles": 70,
+        "waveHeight": 8
+      },
+      "id": "potion-flask"
+    },
+    {
+      "name": "Slosh",
+      "set": {
+        "sloshAmount": 90,
+        "sloshFrequency": 0.9,
+        "sloshDamping": 0.8,
+        "waveHeight": 22
+      },
+      "id": "slosh"
+    },
+    {
+      "name": "Milk",
+      "set": {
+        "topColor": "#FFFFFF",
+        "bottomColor": "#E8E2D6",
+        "transparency": 0,
+        "caustics": 0,
+        "bubbles": 0,
+        "foamThickness": 2
+      },
+      "id": "milk"
+    },
+    {
+      "name": "Lava",
+      "set": {
+        "topColor": "#FFB300",
+        "bottomColor": "#B20000",
+        "transparency": 0,
+        "waveSpeed": 0.1,
+        "choppiness": 90,
+        "bubbles": 30,
+        "bubbleColor": "#FFE29A",
+        "caustics": 120
+      },
+      "id": "lava"
+    },
+    {
+      "name": "Pour In",
+      "set": {
+        "pourOn": true,
+        "autoFill": true,
+        "level": 90,
+        "fillDuration": 3
+      },
+      "id": "pour-in"
+    }
+  ],
+  "passes": [
+    {
+      "shader": "pass1.frag",
+      "target": "lqB1",
+      "scale": 0.125
+    },
+    {
+      "shader": "pass2.frag",
+      "target": "lqB1b",
+      "scale": 0.125,
+      "inputs": {
+        "lqB1": "lqB1"
+      }
+    },
+    {
+      "shader": "pass3.frag",
+      "target": "lqB2",
+      "scale": 0.125,
+      "inputs": {
+        "lqB1b": "lqB1b"
+      }
+    },
+    {
+      "shader": "pass4.frag",
+      "inputs": {
+        "lqB2": "lqB2"
+      }
+    }
+  ]
+}

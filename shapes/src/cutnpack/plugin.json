@@ -1,0 +1,429 @@
+{
+  "aureaPlugin": 3.1,
+  "id": "community.c6fx.cutnpack",
+  "version": "1.0.0",
+  "author": "aurea-plugins (independent implementation)",
+  "name": {
+    "en": "Cut'n'Pack",
+    "pt-BR": "Cut'n'Pack"
+  },
+  "description": {
+    "en": "Cuts the selected layer into pieces: one per mask, or a grid, strips, bricks, shatter cells or radial slices with a gap, each piece a copy of the layer with its own mask and centred anchor; packs them under a parent null (AUREA scripts cannot precompose) and hides the original; randomizes opacity, scale, rotation, offset and fill colour; flies pieces in or out from the centre, edges, randomly or left to right with stagger, spin and fade; undo. Independent counterpart of the After Effects tool \"Cut'n'Pack\" for AUREA, written from scratch (own shaders, scripts, presets and interface; no code, presets, icons or assets of the original). Not affiliated with or endorsed by its author.",
+    "pt-BR": "Cuts the selected layer into pieces: one per mask, or a grid, strips, bricks, shatter cells or radial slices with a gap, each piece a copy of the layer with its own mask and centred anchor; packs them under a parent null (AUREA scripts cannot precompose) and hides the original; randomizes opacity, scale, rotation, offset and fill colour; flies pieces in or out from the centre, edges, randomly or left to right with stagger, spin and fade; undo. Equivalente independente da ferramenta \"Cut'n'Pack\" do After Effects para o AUREA, escrito do zero (shaders, scripts, presets e interface proprios). Sem vinculo com o autor original."
+  },
+  "kind": "panel",
+  "script": "main.js",
+  "ui": {
+    "panels": [
+      {
+        "id": "cpMain",
+        "title": "Cut'n'Pack",
+        "icon": "grid",
+        "placement": [
+          "editor.panel"
+        ],
+        "controls": [
+          {
+            "id": "cpS1",
+            "type": "section",
+            "title": "Cut",
+            "collapsed": false,
+            "children": [
+              {
+                "id": "cpMode",
+                "type": "choice",
+                "label": "Cut Into",
+                "options": [
+                  "Grid",
+                  "Horizontal Strips",
+                  "Vertical Strips",
+                  "Bricks",
+                  "Shatter (random cells)",
+                  "Radial Slices"
+                ],
+                "default": 0
+              },
+              {
+                "id": "cpR1",
+                "type": "row",
+                "children": [
+                  {
+                    "id": "cpCols",
+                    "type": "ruler",
+                    "label": "Columns",
+                    "default": 4,
+                    "unit": "",
+                    "step": 1
+                  },
+                  {
+                    "id": "cpRows",
+                    "type": "ruler",
+                    "label": "Rows",
+                    "default": 3,
+                    "unit": "",
+                    "step": 1
+                  }
+                ]
+              },
+              {
+                "id": "cpR2",
+                "type": "row",
+                "children": [
+                  {
+                    "id": "cpCount",
+                    "type": "ruler",
+                    "label": "Cells / Slices",
+                    "default": 12,
+                    "unit": "",
+                    "step": 1
+                  },
+                  {
+                    "id": "cpSeed",
+                    "type": "ruler",
+                    "label": "Seed",
+                    "default": 1,
+                    "unit": "",
+                    "step": 1
+                  }
+                ]
+              },
+              {
+                "id": "cpR3",
+                "type": "row",
+                "children": [
+                  {
+                    "id": "cpCX",
+                    "type": "ruler",
+                    "label": "Slice Center X",
+                    "default": 50,
+                    "unit": "%",
+                    "step": 0
+                  },
+                  {
+                    "id": "cpCY",
+                    "type": "ruler",
+                    "label": "Slice Center Y",
+                    "default": 50,
+                    "unit": "%",
+                    "step": 0
+                  }
+                ]
+              },
+              {
+                "id": "cpR4",
+                "type": "row",
+                "children": [
+                  {
+                    "id": "cpAngle",
+                    "type": "ruler",
+                    "label": "Slice Angle",
+                    "default": 0,
+                    "unit": "°",
+                    "step": 0
+                  },
+                  {
+                    "id": "cpJitter",
+                    "type": "ruler",
+                    "label": "Slice Jitter",
+                    "default": 30,
+                    "unit": "%",
+                    "step": 0
+                  }
+                ]
+              },
+              {
+                "id": "cpGap",
+                "type": "ruler",
+                "label": "Gap Between Pieces",
+                "default": 0,
+                "unit": "px",
+                "step": 0
+              },
+              {
+                "id": "cpCenterAnchor",
+                "type": "toggle",
+                "label": "Anchor At Each Piece's Center",
+                "default": true
+              },
+              {
+                "id": "cpKeepMasks",
+                "type": "toggle",
+                "label": "Keep The Layer's Own Masks",
+                "default": false
+              },
+              {
+                "id": "cpNull",
+                "type": "toggle",
+                "label": "Pack Under A Null",
+                "default": true
+              },
+              {
+                "id": "cpHide",
+                "type": "toggle",
+                "label": "Hide The Original",
+                "default": true
+              },
+              {
+                "id": "cpR5",
+                "type": "row",
+                "children": [
+                  {
+                    "id": "cpCutB",
+                    "type": "button",
+                    "label": "Cut",
+                    "onClick": "cpCut",
+                    "style": "primary"
+                  },
+                  {
+                    "id": "cpMaskB",
+                    "type": "button",
+                    "label": "Cut By Masks",
+                    "onClick": "cpCutMasks",
+                    "style": "secondary"
+                  }
+                ]
+              },
+              {
+                "id": "cpUndoB",
+                "type": "button",
+                "label": "Undo Last Cut",
+                "onClick": "cpUndo",
+                "style": "secondary"
+              },
+              {
+                "id": "cpL1",
+                "type": "label",
+                "text": "Cut By Masks makes one layer per mask of the selected layer. AUREA scripts cannot precompose, so the pieces are packed under a parent null."
+              }
+            ]
+          },
+          {
+            "id": "cpS2",
+            "type": "section",
+            "title": "Randomize",
+            "collapsed": true,
+            "children": [
+              {
+                "id": "cpR6",
+                "type": "row",
+                "children": [
+                  {
+                    "id": "cpOpMin",
+                    "type": "ruler",
+                    "label": "Opacity Min",
+                    "default": 100,
+                    "unit": "%",
+                    "step": 0
+                  },
+                  {
+                    "id": "cpOpMax",
+                    "type": "ruler",
+                    "label": "Opacity Max",
+                    "default": 100,
+                    "unit": "%",
+                    "step": 0
+                  }
+                ]
+              },
+              {
+                "id": "cpR7",
+                "type": "row",
+                "children": [
+                  {
+                    "id": "cpScMin",
+                    "type": "ruler",
+                    "label": "Scale Min",
+                    "default": 100,
+                    "unit": "%",
+                    "step": 0
+                  },
+                  {
+                    "id": "cpScMax",
+                    "type": "ruler",
+                    "label": "Scale Max",
+                    "default": 100,
+                    "unit": "%",
+                    "step": 0
+                  }
+                ]
+              },
+              {
+                "id": "cpR8",
+                "type": "row",
+                "children": [
+                  {
+                    "id": "cpRot",
+                    "type": "ruler",
+                    "label": "Rotation ±",
+                    "default": 0,
+                    "unit": "°",
+                    "step": 0
+                  },
+                  {
+                    "id": "cpOff",
+                    "type": "ruler",
+                    "label": "Offset ±",
+                    "default": 0,
+                    "unit": "px",
+                    "step": 0
+                  }
+                ]
+              },
+              {
+                "id": "cpColor",
+                "type": "toggle",
+                "label": "Random Fill Color (shapes, text)",
+                "default": false
+              },
+              {
+                "id": "cpR9",
+                "type": "row",
+                "children": [
+                  {
+                    "id": "cpCol1",
+                    "type": "color",
+                    "label": "From",
+                    "default": "#FF3366"
+                  },
+                  {
+                    "id": "cpCol2",
+                    "type": "color",
+                    "label": "To",
+                    "default": "#33CCFF"
+                  }
+                ]
+              },
+              {
+                "id": "cpRndB",
+                "type": "button",
+                "label": "Randomize Selected",
+                "onClick": "cpRandomize",
+                "style": "secondary"
+              }
+            ]
+          },
+          {
+            "id": "cpS3",
+            "type": "section",
+            "title": "Animate",
+            "collapsed": true,
+            "children": [
+              {
+                "id": "cpDir",
+                "type": "choice",
+                "label": "Animation",
+                "options": [
+                  "Fly In (assemble)",
+                  "Fly Out (explode)"
+                ],
+                "default": 0
+              },
+              {
+                "id": "cpOrder",
+                "type": "choice",
+                "label": "Order",
+                "options": [
+                  "Center Out",
+                  "Edges In",
+                  "Random",
+                  "Left To Right"
+                ],
+                "default": 0
+              },
+              {
+                "id": "cpR10",
+                "type": "row",
+                "children": [
+                  {
+                    "id": "cpDur",
+                    "type": "ruler",
+                    "label": "Duration",
+                    "default": 0.8,
+                    "unit": "s",
+                    "step": 0
+                  },
+                  {
+                    "id": "cpStagger",
+                    "type": "ruler",
+                    "label": "Stagger",
+                    "default": 1,
+                    "unit": "frames",
+                    "step": 0
+                  }
+                ]
+              },
+              {
+                "id": "cpR11",
+                "type": "row",
+                "children": [
+                  {
+                    "id": "cpDist",
+                    "type": "ruler",
+                    "label": "Distance",
+                    "default": 600,
+                    "unit": "px",
+                    "step": 0
+                  },
+                  {
+                    "id": "cpSpin",
+                    "type": "ruler",
+                    "label": "Spin ±",
+                    "default": 90,
+                    "unit": "°",
+                    "step": 0
+                  }
+                ]
+              },
+              {
+                "id": "cpR12",
+                "type": "row",
+                "children": [
+                  {
+                    "id": "cpFade",
+                    "type": "toggle",
+                    "label": "Fade",
+                    "default": true
+                  },
+                  {
+                    "id": "cpEase",
+                    "type": "choice",
+                    "label": "Easing",
+                    "options": [
+                      "Linear",
+                      "Ease",
+                      "Ease In",
+                      "Ease Out"
+                    ],
+                    "default": 3
+                  }
+                ]
+              },
+              {
+                "id": "cpAnimB",
+                "type": "button",
+                "label": "Animate Selected Pieces",
+                "onClick": "cpAnimate",
+                "style": "primary"
+              }
+            ]
+          }
+        ]
+      }
+    ],
+    "actions": [
+      {
+        "id": "cpOpen",
+        "title": "Cut'n'Pack",
+        "placement": "editor.menu",
+        "panel": "cpMain"
+      },
+      {
+        "id": "cpBarA",
+        "title": "Cut'n'Pack",
+        "placement": "layer.toolbar",
+        "icon": "grid",
+        "panel": "cpMain"
+      }
+    ]
+  }
+}

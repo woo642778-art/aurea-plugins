@@ -1,0 +1,461 @@
+{
+  "aureaPlugin": 3.1,
+  "id": "community.c6fx.polka-dots-maker",
+  "version": "1.0.0",
+  "author": "aurea-plugins (independent implementation)",
+  "name": {
+    "en": "Polka Dots Maker",
+    "pt-BR": "Polka Dots Maker"
+  },
+  "description": {
+    "en": "Polka dot generator: circle, square, rounded, diamond, ring, heart, star or the layer itself as the dot; grid, offset rows or hexagonal pattern with angle, spacing and pattern scale; dot scale, rotation, spin and randomness; row scroll with cross scroll and vertical scroll; size waves; halftone from the source (size and colour); five colour modes and background; animated reveal from the centre, edges or random. 12 presets. Independent counterpart of the After Effects tool \"Polka Dots Maker\" for AUREA, written from scratch (own shaders, scripts, presets and interface; no code, presets, icons or assets of the original). Not affiliated with or endorsed by its author.",
+    "pt-BR": "Polka dot generator: circle, square, rounded, diamond, ring, heart, star or the layer itself as the dot; grid, offset rows or hexagonal pattern with angle, spacing and pattern scale; dot scale, rotation, spin and randomness; row scroll with cross scroll and vertical scroll; size waves; halftone from the source (size and colour); five colour modes and background; animated reveal from the centre, edges or random. 12 presets. Equivalente independente da ferramenta \"Polka Dots Maker\" do After Effects para o AUREA, escrito do zero (shaders, scripts, presets e interface proprios). Sem vinculo com o autor original."
+  },
+  "category": "Shape Generate",
+  "kind": "shader",
+  "params": [
+    {
+      "id": "shape",
+      "type": "enum",
+      "label": "Dot Shape",
+      "options": [
+        "Circle",
+        "Square",
+        "Rounded Square",
+        "Diamond",
+        "Ring",
+        "Heart",
+        "Star",
+        "Source Image"
+      ],
+      "default": 0
+    },
+    {
+      "id": "pattern",
+      "type": "enum",
+      "label": "Pattern",
+      "options": [
+        "Grid",
+        "Offset Rows",
+        "Hexagonal"
+      ],
+      "default": 1
+    },
+    {
+      "id": "center",
+      "type": "point",
+      "label": "Center",
+      "default": [
+        0.5,
+        0.5
+      ]
+    },
+    {
+      "id": "spacing",
+      "type": "float",
+      "label": "Dot Spacing",
+      "default": 80,
+      "min": 4,
+      "max": 2000
+    },
+    {
+      "id": "patternScale",
+      "type": "float",
+      "label": "Pattern Scale (%)",
+      "default": 100,
+      "min": 1,
+      "max": 1000
+    },
+    {
+      "id": "dotScale",
+      "type": "float",
+      "label": "Dot Scale (%)",
+      "default": 55,
+      "min": 0,
+      "max": 400
+    },
+    {
+      "id": "angle",
+      "type": "angle",
+      "label": "Dot Angle (pattern)",
+      "default": 0,
+      "min": -360,
+      "max": 360
+    },
+    {
+      "id": "dotAngle",
+      "type": "angle",
+      "label": "Dot Rotation",
+      "default": 0,
+      "min": -360,
+      "max": 360
+    },
+    {
+      "id": "spin",
+      "type": "angle",
+      "label": "Spin (per s)",
+      "default": 0,
+      "min": -3600,
+      "max": 3600
+    },
+    {
+      "id": "randomRotation",
+      "type": "angle",
+      "label": "Random Rotation",
+      "default": 0,
+      "min": 0,
+      "max": 180
+    },
+    {
+      "id": "sizeRandom",
+      "type": "float",
+      "label": "Size Randomness (%)",
+      "default": 0,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "ringWidth",
+      "type": "float",
+      "label": "Ring Thickness (%)",
+      "default": 18,
+      "min": 1,
+      "max": 80
+    },
+    {
+      "id": "softness",
+      "type": "float",
+      "label": "Softness",
+      "default": 0,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "scrollSpeed",
+      "type": "float",
+      "label": "Scroll Speed (px/s)",
+      "default": 0,
+      "min": -5000,
+      "max": 5000
+    },
+    {
+      "id": "crossScroll",
+      "type": "bool",
+      "label": "Cross Scroll",
+      "default": false
+    },
+    {
+      "id": "vScroll",
+      "type": "float",
+      "label": "Vertical Scroll (px/s)",
+      "default": 0,
+      "min": -5000,
+      "max": 5000
+    },
+    {
+      "id": "waveAmount",
+      "type": "float",
+      "label": "Size Wave (%)",
+      "default": 0,
+      "min": 0,
+      "max": 200
+    },
+    {
+      "id": "waveLength",
+      "type": "float",
+      "label": "Wave Length",
+      "default": 600,
+      "min": 10,
+      "max": 10000
+    },
+    {
+      "id": "waveSpeed",
+      "type": "float",
+      "label": "Wave Speed (per s)",
+      "default": 0.5,
+      "min": -20,
+      "max": 20
+    },
+    {
+      "id": "waveAngle",
+      "type": "angle",
+      "label": "Wave Direction",
+      "default": 0,
+      "min": -360,
+      "max": 360
+    },
+    {
+      "id": "halftone",
+      "type": "bool",
+      "label": "Size From Source (halftone)",
+      "default": false
+    },
+    {
+      "id": "halftoneInvert",
+      "type": "bool",
+      "label": "Invert Halftone",
+      "default": false,
+      "visible_if": {
+        "param": "halftone",
+        "equals": true
+      }
+    },
+    {
+      "id": "colorMode",
+      "type": "enum",
+      "label": "Color Mode",
+      "options": [
+        "Single",
+        "Alternate Rows",
+        "Alternate Columns",
+        "Checker",
+        "Random (3 colors)",
+        "Source Colors"
+      ],
+      "default": 0
+    },
+    {
+      "id": "dotColor",
+      "type": "color",
+      "label": "Dot Color",
+      "default": "#FF4F7B"
+    },
+    {
+      "id": "dotColor2",
+      "type": "color",
+      "label": "Dot Color 2",
+      "default": "#FFD23F"
+    },
+    {
+      "id": "dotColor3",
+      "type": "color",
+      "label": "Dot Color 3",
+      "default": "#3BCEAC"
+    },
+    {
+      "id": "bgColor",
+      "type": "color",
+      "label": "Background Color",
+      "default": "#1B1B3A"
+    },
+    {
+      "id": "bgOpacity",
+      "type": "float",
+      "label": "Background Opacity (%)",
+      "default": 100,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "revealOn",
+      "type": "bool",
+      "label": "Animate Dots In",
+      "default": false
+    },
+    {
+      "id": "reveal",
+      "type": "float",
+      "label": "Reveal (%)",
+      "default": 100,
+      "min": 0,
+      "max": 100,
+      "visible_if": {
+        "param": "revealOn",
+        "equals": true
+      }
+    },
+    {
+      "id": "revealOrder",
+      "type": "enum",
+      "label": "Reveal From",
+      "options": [
+        "Center",
+        "Edges",
+        "Random"
+      ],
+      "default": 0,
+      "visible_if": {
+        "param": "revealOn",
+        "equals": true
+      }
+    },
+    {
+      "id": "revealEase",
+      "type": "enum",
+      "label": "Reveal Easing",
+      "options": [
+        "Linear",
+        "Ease Out",
+        "Ease In Out",
+        "Back",
+        "Elastic",
+        "Bounce"
+      ],
+      "default": 3,
+      "visible_if": {
+        "param": "revealOn",
+        "equals": true
+      }
+    },
+    {
+      "id": "seed",
+      "type": "float",
+      "label": "Random Seed",
+      "default": 1,
+      "min": 0,
+      "max": 10000
+    },
+    {
+      "id": "composite",
+      "type": "enum",
+      "label": "Composite",
+      "options": [
+        "Replace",
+        "Over Source",
+        "Behind Source",
+        "Inside Source Alpha",
+        "Multiply Source"
+      ],
+      "default": 0
+    }
+  ],
+  "presets": [
+    {
+      "name": "Classic Polka",
+      "set": {
+        "pattern": 1,
+        "dotColor": "#FFFFFF",
+        "bgColor": "#E63946",
+        "dotScale": 50
+      },
+      "id": "classic-polka"
+    },
+    {
+      "name": "Scrolling Rows",
+      "set": {
+        "pattern": 1,
+        "scrollSpeed": 120,
+        "crossScroll": true,
+        "dotColor": "#F1FAEE",
+        "bgColor": "#1D3557"
+      },
+      "id": "scrolling-rows"
+    },
+    {
+      "name": "Halftone Photo",
+      "set": {
+        "pattern": 2,
+        "halftone": true,
+        "spacing": 18,
+        "dotScale": 110,
+        "colorMode": 0,
+        "dotColor": "#111111",
+        "bgColor": "#F4F1E8"
+      },
+      "id": "halftone-photo"
+    },
+    {
+      "name": "Color Halftone",
+      "set": {
+        "pattern": 2,
+        "halftone": true,
+        "spacing": 22,
+        "dotScale": 115,
+        "colorMode": 5,
+        "bgColor": "#000000"
+      },
+      "id": "color-halftone"
+    },
+    {
+      "name": "Pulse Wave",
+      "set": {
+        "waveAmount": 60,
+        "waveSpeed": 0.8,
+        "pattern": 0,
+        "dotColor": "#00F5D4",
+        "bgColor": "#10002B"
+      },
+      "id": "pulse-wave"
+    },
+    {
+      "name": "Hearts",
+      "set": {
+        "shape": 5,
+        "pattern": 1,
+        "dotColor": "#FF5D8F",
+        "bgColor": "#FFE5EC",
+        "dotScale": 60
+      },
+      "id": "hearts"
+    },
+    {
+      "name": "Stars Spin",
+      "set": {
+        "shape": 6,
+        "spin": 45,
+        "colorMode": 4,
+        "bgColor": "#14213D"
+      },
+      "id": "stars-spin"
+    },
+    {
+      "name": "Checker Squares",
+      "set": {
+        "shape": 1,
+        "pattern": 0,
+        "colorMode": 3,
+        "dotScale": 70,
+        "bgColor": "#222222"
+      },
+      "id": "checker-squares"
+    },
+    {
+      "name": "Rings",
+      "set": {
+        "shape": 4,
+        "dotScale": 80,
+        "dotColor": "#FFB703",
+        "bgColor": "#023047"
+      },
+      "id": "rings"
+    },
+    {
+      "name": "Logo Dots",
+      "set": {
+        "shape": 7,
+        "spacing": 160,
+        "dotScale": 70,
+        "bgColor": "#101010",
+        "scrollSpeed": 60
+      },
+      "id": "logo-dots"
+    },
+    {
+      "name": "Pop In From Center",
+      "set": {
+        "revealOn": true,
+        "reveal": 60,
+        "pattern": 1,
+        "dotColor": "#FFFFFF",
+        "bgColor": "#8338EC"
+      },
+      "id": "pop-in-from-center"
+    },
+    {
+      "name": "Diagonal Scroll",
+      "set": {
+        "angle": 45,
+        "scrollSpeed": 90,
+        "pattern": 1,
+        "dotColor": "#FB5607",
+        "bgColor": "#FFF3E0"
+      },
+      "id": "diagonal-scroll"
+    }
+  ],
+  "passes": [
+    {
+      "shader": "main.frag"
+    }
+  ]
+}

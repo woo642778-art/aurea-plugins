@@ -1,0 +1,336 @@
+{
+  "aureaPlugin": 3.1,
+  "id": "community.c6fx.mazefx",
+  "version": "1.0.0",
+  "author": "aurea-plugins (independent implementation)",
+  "name": {
+    "en": "mazeFX",
+    "pt-BR": "mazeFX"
+  },
+  "description": {
+    "en": "Random maze generator: perfect mazes (binary tree with north bias, sidewinder with run length) or random walls on a grid of columns and rows (square cells optional), new maze per seed, wall thickness, round joints, border, wall and floor colours, maze shaped by the source alpha, reveal grown from the root along the maze's own tree, by rows or random cells, and the exact solution between two cells drawn progressively. 9 presets. Independent counterpart of the After Effects tool \"mazeFX\" for AUREA, written from scratch (own shaders, scripts, presets and interface; no code, presets, icons or assets of the original). Not affiliated with or endorsed by its author.",
+    "pt-BR": "Random maze generator: perfect mazes (binary tree with north bias, sidewinder with run length) or random walls on a grid of columns and rows (square cells optional), new maze per seed, wall thickness, round joints, border, wall and floor colours, maze shaped by the source alpha, reveal grown from the root along the maze's own tree, by rows or random cells, and the exact solution between two cells drawn progressively. 9 presets. Equivalente independente da ferramenta \"mazeFX\" do After Effects para o AUREA, escrito do zero (shaders, scripts, presets e interface proprios). Sem vinculo com o autor original."
+  },
+  "category": "Shape Generate",
+  "kind": "shader",
+  "params": [
+    {
+      "id": "algorithm",
+      "type": "enum",
+      "label": "Algorithm",
+      "options": [
+        "Binary Tree (perfect)",
+        "Sidewinder (perfect)",
+        "Random Walls"
+      ],
+      "default": 1
+    },
+    {
+      "id": "columns",
+      "type": "float",
+      "label": "Columns",
+      "default": 24,
+      "min": 2,
+      "max": 200
+    },
+    {
+      "id": "rows",
+      "type": "float",
+      "label": "Rows",
+      "default": 14,
+      "min": 2,
+      "max": 200
+    },
+    {
+      "id": "fitSquare",
+      "type": "bool",
+      "label": "Square Cells (rows from columns)",
+      "default": true
+    },
+    {
+      "id": "seed",
+      "type": "float",
+      "label": "Seed",
+      "default": 1,
+      "min": 0,
+      "max": 100000
+    },
+    {
+      "id": "bias",
+      "type": "float",
+      "label": "North Bias (%)",
+      "default": 50,
+      "min": 1,
+      "max": 99,
+      "visible_if": {
+        "param": "algorithm",
+        "equals": 0
+      }
+    },
+    {
+      "id": "closeChance",
+      "type": "float",
+      "label": "Run Closing (%)",
+      "default": 45,
+      "min": 5,
+      "max": 95,
+      "visible_if": {
+        "param": "algorithm",
+        "equals": 1
+      }
+    },
+    {
+      "id": "density",
+      "type": "float",
+      "label": "Open Walls (%)",
+      "default": 55,
+      "min": 0,
+      "max": 100,
+      "visible_if": {
+        "param": "algorithm",
+        "equals": 2
+      }
+    },
+    {
+      "id": "wallThickness",
+      "type": "float",
+      "label": "Wall Thickness (% of cell)",
+      "default": 18,
+      "min": 1,
+      "max": 90
+    },
+    {
+      "id": "roundWalls",
+      "type": "bool",
+      "label": "Round Joints",
+      "default": true
+    },
+    {
+      "id": "border",
+      "type": "bool",
+      "label": "Outer Border",
+      "default": true
+    },
+    {
+      "id": "wallColor",
+      "type": "color",
+      "label": "Wall Color",
+      "default": "#F2F2F2"
+    },
+    {
+      "id": "floorColor",
+      "type": "color",
+      "label": "Floor Color",
+      "default": "#121826"
+    },
+    {
+      "id": "floorOpacity",
+      "type": "float",
+      "label": "Floor Opacity (%)",
+      "default": 100,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "maskBySource",
+      "type": "bool",
+      "label": "Only Inside Source Alpha",
+      "default": false
+    },
+    {
+      "id": "revealMode",
+      "type": "enum",
+      "label": "Reveal",
+      "options": [
+        "Off",
+        "Grow From Root",
+        "Rows",
+        "Random Cells"
+      ],
+      "default": 0
+    },
+    {
+      "id": "reveal",
+      "type": "float",
+      "label": "Reveal (%)",
+      "default": 100,
+      "min": 0,
+      "max": 100,
+      "visible_if": {
+        "param": "revealMode",
+        "equals": [
+          1,
+          2,
+          3
+        ]
+      }
+    },
+    {
+      "id": "solutionOn",
+      "type": "bool",
+      "label": "Show Solution",
+      "default": false
+    },
+    {
+      "id": "startCell",
+      "type": "point",
+      "label": "Start",
+      "default": [
+        0.02,
+        0.98
+      ],
+      "visible_if": {
+        "param": "solutionOn",
+        "equals": true
+      }
+    },
+    {
+      "id": "endCell",
+      "type": "point",
+      "label": "End",
+      "default": [
+        0.98,
+        0.02
+      ],
+      "visible_if": {
+        "param": "solutionOn",
+        "equals": true
+      }
+    },
+    {
+      "id": "solveProgress",
+      "type": "float",
+      "label": "Solve (%)",
+      "default": 100,
+      "min": 0,
+      "max": 100,
+      "visible_if": {
+        "param": "solutionOn",
+        "equals": true
+      }
+    },
+    {
+      "id": "solutionColor",
+      "type": "color",
+      "label": "Solution Color",
+      "default": "#FF4D6D",
+      "visible_if": {
+        "param": "solutionOn",
+        "equals": true
+      }
+    },
+    {
+      "id": "solutionWidth",
+      "type": "float",
+      "label": "Solution Width (% of cell)",
+      "default": 30,
+      "min": 2,
+      "max": 90,
+      "visible_if": {
+        "param": "solutionOn",
+        "equals": true
+      }
+    },
+    {
+      "id": "composite",
+      "type": "enum",
+      "label": "Composite",
+      "options": [
+        "Replace",
+        "Over Source",
+        "Behind Source",
+        "Inside Source Alpha",
+        "Multiply Source"
+      ],
+      "default": 0
+    }
+  ],
+  "presets": [
+    {
+      "name": "Classic",
+      "set": {
+        "algorithm": 1,
+        "wallColor": "#FFFFFF",
+        "floorColor": "#101010"
+      },
+      "id": "classic"
+    },
+    {
+      "name": "Blueprint",
+      "set": {
+        "algorithm": 1,
+        "wallColor": "#DDEBFF",
+        "floorColor": "#1D4E89",
+        "wallThickness": 10,
+        "roundWalls": false
+      },
+      "id": "blueprint"
+    },
+    {
+      "name": "Solve Animation",
+      "set": {
+        "solutionOn": true,
+        "solveProgress": 60,
+        "algorithm": 1
+      },
+      "id": "solve-animation"
+    },
+    {
+      "name": "Growing Maze",
+      "set": {
+        "revealMode": 1,
+        "reveal": 55,
+        "algorithm": 1
+      },
+      "id": "growing-maze"
+    },
+    {
+      "name": "Dense",
+      "set": {
+        "columns": 60,
+        "wallThickness": 22
+      },
+      "id": "dense"
+    },
+    {
+      "name": "Logo Maze",
+      "set": {
+        "maskBySource": true,
+        "columns": 50,
+        "composite": 0
+      },
+      "id": "logo-maze"
+    },
+    {
+      "name": "Neon",
+      "set": {
+        "wallColor": "#00F0FF",
+        "floorColor": "#090014",
+        "solutionOn": true,
+        "solutionColor": "#FF00C8"
+      },
+      "id": "neon"
+    },
+    {
+      "name": "Binary Tree",
+      "set": {
+        "algorithm": 0,
+        "columns": 30
+      },
+      "id": "binary-tree"
+    },
+    {
+      "name": "Random Walls",
+      "set": {
+        "algorithm": 2,
+        "density": 60
+      },
+      "id": "random-walls"
+    }
+  ],
+  "passes": [
+    {
+      "shader": "main.frag"
+    }
+  ]
+}

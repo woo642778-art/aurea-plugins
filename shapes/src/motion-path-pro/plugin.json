@@ -1,0 +1,231 @@
+{
+  "aureaPlugin": 3.1,
+  "id": "community.c6fx.motion-path-pro",
+  "version": "1.0.0",
+  "author": "aurea-plugins (independent implementation)",
+  "name": {
+    "en": "Motion Path Pro",
+    "pt-BR": "Motion Path Pro"
+  },
+  "description": {
+    "en": "Moves layers along a mask path drawn on another layer: by arc length (constant speed) between from and to percentages, eased, once, looped or ping pong, with train spacing along the path and delay per layer, auto orient with offset, keys every N frames, animated paths followed and parenting handled; distributes layers evenly on the path; clears path animation. Independent counterpart of the After Effects tool \"Motion Path Pro\" for AUREA, written from scratch (own shaders, scripts, presets and interface; no code, presets, icons or assets of the original). Not affiliated with or endorsed by its author.",
+    "pt-BR": "Moves layers along a mask path drawn on another layer: by arc length (constant speed) between from and to percentages, eased, once, looped or ping pong, with train spacing along the path and delay per layer, auto orient with offset, keys every N frames, animated paths followed and parenting handled; distributes layers evenly on the path; clears path animation. Equivalente independente da ferramenta \"Motion Path Pro\" do After Effects para o AUREA, escrito do zero (shaders, scripts, presets e interface proprios). Sem vinculo com o autor original."
+  },
+  "kind": "panel",
+  "script": "main.js",
+  "ui": {
+    "panels": [
+      {
+        "id": "mpMain",
+        "title": "Motion Path Pro",
+        "icon": "link",
+        "placement": [
+          "editor.panel"
+        ],
+        "controls": [
+          {
+            "id": "mpS1",
+            "type": "section",
+            "title": "Motion Path Pro",
+            "collapsed": false,
+            "children": [
+              {
+                "id": "mpL0",
+                "type": "label",
+                "text": "Select the layer whose mask is the path first, then the layers to move."
+              },
+              {
+                "id": "mpMask",
+                "type": "ruler",
+                "label": "Mask Number",
+                "default": 1,
+                "unit": "",
+                "step": 1
+              },
+              {
+                "id": "mpStartAt",
+                "type": "choice",
+                "label": "Start",
+                "options": [
+                  "At The Playhead",
+                  "At 0 s"
+                ],
+                "default": 0
+              },
+              {
+                "id": "mpR1",
+                "type": "row",
+                "children": [
+                  {
+                    "id": "mpDur",
+                    "type": "ruler",
+                    "label": "Duration",
+                    "default": 3,
+                    "unit": "s",
+                    "step": 0
+                  },
+                  {
+                    "id": "mpEase",
+                    "type": "choice",
+                    "label": "Easing",
+                    "options": [
+                      "Linear",
+                      "Ease In Out",
+                      "Ease In",
+                      "Ease Out"
+                    ],
+                    "default": 1
+                  }
+                ]
+              },
+              {
+                "id": "mpR2",
+                "type": "row",
+                "children": [
+                  {
+                    "id": "mpFrom",
+                    "type": "ruler",
+                    "label": "From",
+                    "default": 0,
+                    "unit": "%",
+                    "step": 0
+                  },
+                  {
+                    "id": "mpTo",
+                    "type": "ruler",
+                    "label": "To",
+                    "default": 100,
+                    "unit": "%",
+                    "step": 0
+                  }
+                ]
+              },
+              {
+                "id": "mpR3",
+                "type": "row",
+                "children": [
+                  {
+                    "id": "mpSpacing",
+                    "type": "ruler",
+                    "label": "Train Spacing",
+                    "default": 0,
+                    "unit": "% of path",
+                    "step": 0
+                  },
+                  {
+                    "id": "mpDelay",
+                    "type": "ruler",
+                    "label": "Delay Per Layer",
+                    "default": 0,
+                    "unit": "frames",
+                    "step": 0
+                  }
+                ]
+              },
+              {
+                "id": "mpR4",
+                "type": "row",
+                "children": [
+                  {
+                    "id": "mpLoop",
+                    "type": "choice",
+                    "label": "Repeat",
+                    "options": [
+                      "Once",
+                      "Loop",
+                      "Ping Pong"
+                    ],
+                    "default": 0
+                  },
+                  {
+                    "id": "mpRepeats",
+                    "type": "ruler",
+                    "label": "Times",
+                    "default": 3,
+                    "unit": "",
+                    "step": 1
+                  }
+                ]
+              },
+              {
+                "id": "mpR5",
+                "type": "row",
+                "children": [
+                  {
+                    "id": "mpOrient",
+                    "type": "toggle",
+                    "label": "Auto Orient",
+                    "default": true
+                  },
+                  {
+                    "id": "mpRotOff",
+                    "type": "ruler",
+                    "label": "Rotation Offset",
+                    "default": 0,
+                    "unit": "°",
+                    "step": 0
+                  }
+                ]
+              },
+              {
+                "id": "mpStep",
+                "type": "ruler",
+                "label": "Key Every",
+                "default": 1,
+                "unit": "frames",
+                "step": 0
+              },
+              {
+                "id": "mpR6",
+                "type": "row",
+                "children": [
+                  {
+                    "id": "mpAnB",
+                    "type": "button",
+                    "label": "Animate Along Path",
+                    "onClick": "mpAnimate",
+                    "style": "primary"
+                  },
+                  {
+                    "id": "mpDiB",
+                    "type": "button",
+                    "label": "Distribute On Path",
+                    "onClick": "mpDistribute",
+                    "style": "secondary"
+                  }
+                ]
+              },
+              {
+                "id": "mpClB",
+                "type": "button",
+                "label": "Clear Path Animation (selected)",
+                "onClick": "mpClear",
+                "style": "secondary"
+              },
+              {
+                "id": "mpL1",
+                "type": "label",
+                "text": "Animated masks are followed frame by frame. Closed paths wrap around; parented layers are handled."
+              }
+            ]
+          }
+        ]
+      }
+    ],
+    "actions": [
+      {
+        "id": "mpOpen",
+        "title": "Motion Path Pro",
+        "placement": "editor.menu",
+        "panel": "mpMain"
+      },
+      {
+        "id": "mpBarA",
+        "title": "Motion Path Pro",
+        "placement": "layer.toolbar",
+        "icon": "link",
+        "panel": "mpMain"
+      }
+    ]
+  }
+}
