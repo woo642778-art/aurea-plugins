@@ -1,0 +1,539 @@
+{
+  "aureaPlugin": 3.1,
+  "id": "community.txfx.type-panel",
+  "version": "1.0.0",
+  "author": "aurea-plugins (independent implementation)",
+  "name": {
+    "en": "Type",
+    "pt-BR": "Type"
+  },
+  "description": {
+    "en": "Type panel: number counters (from, to, decimals, prefix, suffix, thousands and decimal separators, easing) as live source text expressions or baked keys, typewriter with cursor and blinking, decode through random glyphs, count up or down clocks in four formats, removal that keeps the final text, and the Type Decorations effect (highlight, underline, strikethrough, box per word or line, one word only, marker look). Independent counterpart of the After Effects tool \"Type\" for AUREA, written from scratch (own shaders, scripts, presets and interface; no code, presets, icons or assets of the original). Not affiliated with or endorsed by its author.",
+    "pt-BR": "Type panel: number counters (from, to, decimals, prefix, suffix, thousands and decimal separators, easing) as live source text expressions or baked keys, typewriter with cursor and blinking, decode through random glyphs, count up or down clocks in four formats, removal that keeps the final text, and the Type Decorations effect (highlight, underline, strikethrough, box per word or line, one word only, marker look). Equivalente independente da ferramenta \"Type\" do After Effects para o AUREA, escrito do zero (shaders, scripts, presets e interface proprios). Sem vinculo com o autor original."
+  },
+  "kind": "panel",
+  "script": "main.js",
+  "ui": {
+    "panels": [
+      {
+        "id": "tyMain",
+        "title": "Type",
+        "icon": "text",
+        "placement": [
+          "editor.panel"
+        ],
+        "controls": [
+          {
+            "id": "tyTabs",
+            "type": "tabs",
+            "children": [
+              {
+                "id": "tyTabN",
+                "type": "section",
+                "title": "Counter",
+                "collapsed": false,
+                "children": [
+                  {
+                    "id": "tyR1",
+                    "type": "row",
+                    "children": [
+                      {
+                        "id": "tyFrom",
+                        "type": "ruler",
+                        "label": "From",
+                        "default": 0,
+                        "unit": "",
+                        "step": 1
+                      },
+                      {
+                        "id": "tyTo",
+                        "type": "ruler",
+                        "label": "To",
+                        "default": 1000,
+                        "unit": "",
+                        "step": 1
+                      },
+                      {
+                        "id": "tyDec",
+                        "type": "ruler",
+                        "label": "Decimals",
+                        "default": 0,
+                        "unit": "",
+                        "step": 1,
+                        "min": 0,
+                        "max": 6
+                      }
+                    ]
+                  },
+                  {
+                    "id": "tyR2",
+                    "type": "row",
+                    "children": [
+                      {
+                        "id": "tyPre",
+                        "type": "text",
+                        "label": "Prefix",
+                        "default": "",
+                        "placeholder": "$"
+                      },
+                      {
+                        "id": "tySuf",
+                        "type": "text",
+                        "label": "Suffix",
+                        "default": "",
+                        "placeholder": "%"
+                      }
+                    ]
+                  },
+                  {
+                    "id": "tyR3",
+                    "type": "row",
+                    "children": [
+                      {
+                        "id": "tySep",
+                        "type": "choice",
+                        "label": "Thousands",
+                        "options": [
+                          ", (1,000)",
+                          ". (1.000)",
+                          "space (1 000)",
+                          "none"
+                        ],
+                        "default": 0
+                      },
+                      {
+                        "id": "tyDp",
+                        "type": "choice",
+                        "label": "Decimal Point",
+                        "options": [
+                          ".",
+                          ","
+                        ],
+                        "default": 0
+                      }
+                    ]
+                  },
+                  {
+                    "id": "tyR4",
+                    "type": "row",
+                    "children": [
+                      {
+                        "id": "tyDur",
+                        "type": "ruler",
+                        "label": "Duration",
+                        "default": 2,
+                        "unit": "s",
+                        "step": 0.1,
+                        "min": 0.04
+                      },
+                      {
+                        "id": "tyEase",
+                        "type": "choice",
+                        "label": "Easing",
+                        "options": [
+                          "Linear",
+                          "Ease In Out",
+                          "Ease Out",
+                          "Ease In"
+                        ],
+                        "default": 2
+                      }
+                    ]
+                  },
+                  {
+                    "id": "tyR5",
+                    "type": "row",
+                    "children": [
+                      {
+                        "id": "tyAt",
+                        "type": "choice",
+                        "label": "Start",
+                        "options": [
+                          "Playhead",
+                          "Layer In Point"
+                        ],
+                        "default": 0
+                      },
+                      {
+                        "id": "tyMethod",
+                        "type": "choice",
+                        "label": "Method",
+                        "options": [
+                          "Live Expression (bakes if refused)",
+                          "Bake Keys"
+                        ],
+                        "default": 0
+                      }
+                    ]
+                  },
+                  {
+                    "id": "tyCnB",
+                    "type": "button",
+                    "label": "Make Counter",
+                    "onClick": "tyCounter",
+                    "style": "primary"
+                  }
+                ]
+              },
+              {
+                "id": "tyTabW",
+                "type": "section",
+                "title": "Typewriter",
+                "collapsed": false,
+                "children": [
+                  {
+                    "id": "tyR6",
+                    "type": "row",
+                    "children": [
+                      {
+                        "id": "tyRate",
+                        "type": "ruler",
+                        "label": "Speed",
+                        "default": 15,
+                        "unit": "/s",
+                        "step": 1,
+                        "min": 0.1
+                      },
+                      {
+                        "id": "tyByWord",
+                        "type": "toggle",
+                        "label": "By Word",
+                        "default": false
+                      }
+                    ]
+                  },
+                  {
+                    "id": "tyR7",
+                    "type": "row",
+                    "children": [
+                      {
+                        "id": "tyCursor",
+                        "type": "text",
+                        "label": "Cursor",
+                        "default": "|",
+                        "placeholder": "| or _"
+                      },
+                      {
+                        "id": "tyBlink",
+                        "type": "ruler",
+                        "label": "Blinks Per Second",
+                        "default": 1.5,
+                        "unit": "",
+                        "step": 0.1,
+                        "min": 0
+                      },
+                      {
+                        "id": "tyBlinks",
+                        "type": "ruler",
+                        "label": "Blinks At End (baked)",
+                        "default": 4,
+                        "unit": "",
+                        "step": 1,
+                        "min": 0
+                      }
+                    ]
+                  },
+                  {
+                    "id": "tyR8",
+                    "type": "row",
+                    "children": [
+                      {
+                        "id": "tyTAt",
+                        "type": "choice",
+                        "label": "Start",
+                        "options": [
+                          "Playhead",
+                          "Layer In Point"
+                        ],
+                        "default": 0
+                      },
+                      {
+                        "id": "tyTMethod",
+                        "type": "choice",
+                        "label": "Method",
+                        "options": [
+                          "Live Expression (bakes if refused)",
+                          "Bake Keys"
+                        ],
+                        "default": 0
+                      }
+                    ]
+                  },
+                  {
+                    "id": "tyTwB",
+                    "type": "button",
+                    "label": "Make Typewriter",
+                    "onClick": "tyType",
+                    "style": "primary"
+                  }
+                ]
+              },
+              {
+                "id": "tyTabD",
+                "type": "section",
+                "title": "Decode",
+                "collapsed": false,
+                "children": [
+                  {
+                    "id": "tyR9",
+                    "type": "row",
+                    "children": [
+                      {
+                        "id": "tyDDur",
+                        "type": "ruler",
+                        "label": "Duration",
+                        "default": 1.5,
+                        "unit": "s",
+                        "step": 0.1,
+                        "min": 0.04
+                      },
+                      {
+                        "id": "tyDScr",
+                        "type": "ruler",
+                        "label": "Change Every",
+                        "default": 2,
+                        "unit": "f",
+                        "step": 1,
+                        "min": 1
+                      }
+                    ]
+                  },
+                  {
+                    "id": "tyR10",
+                    "type": "row",
+                    "children": [
+                      {
+                        "id": "tyDSet",
+                        "type": "choice",
+                        "label": "Glyphs",
+                        "options": [
+                          "Letters",
+                          "Letters And Digits",
+                          "Binary",
+                          "Symbols"
+                        ],
+                        "default": 1
+                      },
+                      {
+                        "id": "tyDSeed",
+                        "type": "ruler",
+                        "label": "Seed",
+                        "default": 1,
+                        "unit": "",
+                        "step": 1,
+                        "min": 1
+                      }
+                    ]
+                  },
+                  {
+                    "id": "tyDAt",
+                    "type": "choice",
+                    "label": "Start",
+                    "options": [
+                      "Playhead",
+                      "Layer In Point"
+                    ],
+                    "default": 0
+                  },
+                  {
+                    "id": "tyDcB",
+                    "type": "button",
+                    "label": "Bake Decode",
+                    "onClick": "tyDecode",
+                    "style": "primary"
+                  }
+                ]
+              },
+              {
+                "id": "tyTabC",
+                "type": "section",
+                "title": "Clock",
+                "collapsed": false,
+                "children": [
+                  {
+                    "id": "tyR11",
+                    "type": "row",
+                    "children": [
+                      {
+                        "id": "tyCMode",
+                        "type": "choice",
+                        "label": "Mode",
+                        "options": [
+                          "Count Up",
+                          "Count Down"
+                        ],
+                        "default": 1
+                      },
+                      {
+                        "id": "tyCStart",
+                        "type": "ruler",
+                        "label": "Start At",
+                        "default": 60,
+                        "unit": "s",
+                        "step": 1,
+                        "min": 0
+                      }
+                    ]
+                  },
+                  {
+                    "id": "tyCFmt",
+                    "type": "choice",
+                    "label": "Format",
+                    "options": [
+                      "mm:ss",
+                      "hh:mm:ss",
+                      "mm:ss:ff",
+                      "s.cc"
+                    ],
+                    "default": 0
+                  },
+                  {
+                    "id": "tyR12",
+                    "type": "row",
+                    "children": [
+                      {
+                        "id": "tyClB",
+                        "type": "button",
+                        "label": "Make Clock (from layer in)",
+                        "onClick": "tyClock",
+                        "style": "primary"
+                      },
+                      {
+                        "id": "tyRmB",
+                        "type": "button",
+                        "label": "Remove Text Animation",
+                        "onClick": "tyRemove",
+                        "style": "secondary"
+                      }
+                    ]
+                  }
+                ]
+              },
+              {
+                "id": "tyTabH",
+                "type": "section",
+                "title": "Decorate",
+                "collapsed": false,
+                "children": [
+                  {
+                    "id": "tyR13",
+                    "type": "row",
+                    "children": [
+                      {
+                        "id": "tyStyle",
+                        "type": "choice",
+                        "label": "Decoration",
+                        "options": [
+                          "Highlight",
+                          "Underline",
+                          "Strikethrough",
+                          "Outline Box"
+                        ],
+                        "default": 0
+                      },
+                      {
+                        "id": "tyPer",
+                        "type": "choice",
+                        "label": "Per",
+                        "options": [
+                          "Word",
+                          "Line"
+                        ],
+                        "default": 0
+                      }
+                    ]
+                  },
+                  {
+                    "id": "tyR14",
+                    "type": "row",
+                    "children": [
+                      {
+                        "id": "tyDColor",
+                        "type": "color",
+                        "label": "Color",
+                        "default": "#FFE14D"
+                      },
+                      {
+                        "id": "tyUnit",
+                        "type": "ruler",
+                        "label": "Only Unit (-1 = all)",
+                        "default": -1,
+                        "unit": "",
+                        "step": 1,
+                        "min": -1
+                      },
+                      {
+                        "id": "tyMarker",
+                        "type": "toggle",
+                        "label": "Marker Look",
+                        "default": true
+                      }
+                    ]
+                  },
+                  {
+                    "id": "tyR15",
+                    "type": "row",
+                    "children": [
+                      {
+                        "id": "tyDecoAt",
+                        "type": "choice",
+                        "label": "Start",
+                        "options": [
+                          "Playhead",
+                          "Layer In Point"
+                        ],
+                        "default": 0
+                      },
+                      {
+                        "id": "tyDecoDur",
+                        "type": "ruler",
+                        "label": "Duration",
+                        "default": 1.2,
+                        "unit": "s",
+                        "step": 0.1,
+                        "min": 0.04
+                      },
+                      {
+                        "id": "tyDecoCursor",
+                        "type": "toggle",
+                        "label": "Cursor",
+                        "default": false
+                      }
+                    ]
+                  },
+                  {
+                    "id": "tyDeB",
+                    "type": "button",
+                    "label": "Add Type Decorations",
+                    "onClick": "tyDecorate",
+                    "style": "primary"
+                  },
+                  {
+                    "id": "tyMono",
+                    "type": "label",
+                    "text": "Monospaced digits need a monospaced font: tracking and per glyph widths are not exposed to scripts."
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      }
+    ],
+    "actions": [
+      {
+        "id": "tyOpen",
+        "title": "Type",
+        "placement": "editor.menu",
+        "panel": "tyMain"
+      },
+      {
+        "id": "tyBarA",
+        "title": "Type",
+        "placement": "layer.toolbar",
+        "icon": "text",
+        "panel": "tyMain"
+      }
+    ]
+  }
+}

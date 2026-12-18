@@ -1,0 +1,278 @@
+{
+  "aureaPlugin": 3.1,
+  "id": "community.txfx.textevo-2-panel",
+  "version": "1.0.0",
+  "author": "aurea-plugins (independent implementation)",
+  "name": {
+    "en": "TextEvo 2 Presets",
+    "pt-BR": "TextEvo 2 Presets"
+  },
+  "description": {
+    "en": "TextEvo 2 panel: applies the TextEvo 2 effect with one of 20 presets to the selected layers, sets its timing from the layer in / out point or the playhead (automatic by layer time, or as In / Out progress keyframes), staggers several layers, adds the out animation inverted (as TextEvo's Alt click) or mirrored, and keeps custom presets (save from effect, delete, export, import). Independent counterpart of the After Effects tool \"TextEvo 2\" for AUREA, written from scratch (own shaders, scripts, presets and interface; no code, presets, icons or assets of the original). Not affiliated with or endorsed by its author.",
+    "pt-BR": "TextEvo 2 panel: applies the TextEvo 2 effect with one of 20 presets to the selected layers, sets its timing from the layer in / out point or the playhead (automatic by layer time, or as In / Out progress keyframes), staggers several layers, adds the out animation inverted (as TextEvo's Alt click) or mirrored, and keeps custom presets (save from effect, delete, export, import). Equivalente independente da ferramenta \"TextEvo 2\" do After Effects para o AUREA, escrito do zero (shaders, scripts, presets e interface proprios). Sem vinculo com o autor original."
+  },
+  "kind": "panel",
+  "script": "main.js",
+  "ui": {
+    "panels": [
+      {
+        "id": "teMain",
+        "title": "TextEvo 2",
+        "icon": "text",
+        "placement": [
+          "editor.panel"
+        ],
+        "onOpen": "teInit",
+        "controls": [
+          {
+            "id": "teTabs",
+            "type": "tabs",
+            "children": [
+              {
+                "id": "teTabP",
+                "type": "section",
+                "title": "Presets",
+                "collapsed": false,
+                "children": [
+                  {
+                    "id": "teCur",
+                    "type": "label",
+                    "text": "Preset: -"
+                  },
+                  {
+                    "id": "teR1",
+                    "type": "row",
+                    "children": [
+                      {
+                        "id": "teApB",
+                        "type": "button",
+                        "label": "Apply To Selected",
+                        "onClick": "teApply",
+                        "style": "primary"
+                      },
+                      {
+                        "id": "teAuto",
+                        "type": "toggle",
+                        "label": "Apply On Tap",
+                        "default": true
+                      }
+                    ]
+                  },
+                  {
+                    "id": "teList",
+                    "type": "list",
+                    "label": "Presets",
+                    "items": [],
+                    "onSelect": "tePick"
+                  }
+                ]
+              },
+              {
+                "id": "teTabT",
+                "type": "section",
+                "title": "Timing",
+                "collapsed": false,
+                "children": [
+                  {
+                    "id": "teFrom",
+                    "type": "choice",
+                    "label": "Start At",
+                    "options": [
+                      "Layer In Point",
+                      "Playhead"
+                    ],
+                    "default": 0
+                  },
+                  {
+                    "id": "teR2",
+                    "type": "row",
+                    "children": [
+                      {
+                        "id": "teInDur",
+                        "type": "ruler",
+                        "label": "In Duration",
+                        "default": 1.5,
+                        "unit": "s",
+                        "step": 0.1,
+                        "min": 0.05
+                      },
+                      {
+                        "id": "teOutDur",
+                        "type": "ruler",
+                        "label": "Out Duration",
+                        "default": 1.0,
+                        "unit": "s",
+                        "step": 0.1,
+                        "min": 0.05
+                      }
+                    ]
+                  },
+                  {
+                    "id": "teR3",
+                    "type": "row",
+                    "children": [
+                      {
+                        "id": "teOut",
+                        "type": "toggle",
+                        "label": "Animate Out",
+                        "default": false
+                      },
+                      {
+                        "id": "teOutStyle",
+                        "type": "choice",
+                        "label": "Out",
+                        "options": [
+                          "Inverted (same as in)",
+                          "Mirrored"
+                        ],
+                        "default": 0
+                      }
+                    ]
+                  },
+                  {
+                    "id": "teMethod",
+                    "type": "choice",
+                    "label": "Method",
+                    "options": [
+                      "Automatic (layer time, no keys)",
+                      "Progress Keyframes (retime by keys)"
+                    ],
+                    "default": 0
+                  },
+                  {
+                    "id": "teR4",
+                    "type": "row",
+                    "children": [
+                      {
+                        "id": "teUseTiming",
+                        "type": "toggle",
+                        "label": "Set Timing When Applying",
+                        "default": true
+                      },
+                      {
+                        "id": "teStagger",
+                        "type": "ruler",
+                        "label": "Stagger Layers",
+                        "default": 0,
+                        "unit": "s",
+                        "step": 0.05,
+                        "min": 0
+                      }
+                    ]
+                  },
+                  {
+                    "id": "teR5",
+                    "type": "row",
+                    "children": [
+                      {
+                        "id": "teTmB",
+                        "type": "button",
+                        "label": "Set Timing",
+                        "onClick": "teSetTiming",
+                        "style": "secondary"
+                      },
+                      {
+                        "id": "teInvB",
+                        "type": "button",
+                        "label": "Add Out (Alt click)",
+                        "onClick": "teInvert",
+                        "style": "secondary"
+                      }
+                    ]
+                  }
+                ]
+              },
+              {
+                "id": "teTabC",
+                "type": "section",
+                "title": "Custom",
+                "collapsed": false,
+                "children": [
+                  {
+                    "id": "teName",
+                    "type": "text",
+                    "label": "Preset Name",
+                    "default": "",
+                    "placeholder": "name"
+                  },
+                  {
+                    "id": "teR6",
+                    "type": "row",
+                    "children": [
+                      {
+                        "id": "teSvB",
+                        "type": "button",
+                        "label": "Save From Effect",
+                        "onClick": "teSave",
+                        "style": "primary"
+                      },
+                      {
+                        "id": "teDlB",
+                        "type": "button",
+                        "label": "Delete",
+                        "onClick": "teDelete",
+                        "style": "secondary"
+                      }
+                    ]
+                  },
+                  {
+                    "id": "teUserList",
+                    "type": "list",
+                    "label": "Custom Presets",
+                    "items": [],
+                    "onSelect": "teUserPick"
+                  },
+                  {
+                    "id": "teR7",
+                    "type": "row",
+                    "children": [
+                      {
+                        "id": "teExB",
+                        "type": "button",
+                        "label": "Export",
+                        "onClick": "teExport",
+                        "style": "secondary"
+                      },
+                      {
+                        "id": "teImB",
+                        "type": "button",
+                        "label": "Import",
+                        "onClick": "teImport",
+                        "style": "secondary"
+                      },
+                      {
+                        "id": "teRmB",
+                        "type": "button",
+                        "label": "Remove Effect",
+                        "onClick": "teRemove",
+                        "style": "secondary"
+                      }
+                    ]
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      }
+    ],
+    "actions": [
+      {
+        "id": "teOpen",
+        "title": "TextEvo 2",
+        "placement": "editor.menu",
+        "panel": "teMain"
+      },
+      {
+        "id": "teBarA",
+        "title": "TextEvo 2",
+        "placement": "layer.toolbar",
+        "icon": "text",
+        "panel": "teMain"
+      }
+    ]
+  },
+  "permissions": {
+    "clipboard": true
+  }
+}

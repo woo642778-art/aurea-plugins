@@ -1,0 +1,390 @@
+{
+  "aureaPlugin": 3.1,
+  "id": "community.txfx.text-animator-suite-panel",
+  "version": "1.0.0",
+  "author": "aurea-plugins (independent implementation)",
+  "name": {
+    "en": "Text Animator Suite Generator",
+    "pt-BR": "Text Animator Suite Generator"
+  },
+  "description": {
+    "en": "Text Animator Suite panel: 12 presets, a random animation generator (seeded, with intensity and position, scale, rotation, blur, per unit random, colour and wave switches; every result can be saved as a preset), timing from the layer or playhead, out inverted or mirrored, stagger, custom presets with export and import. Independent counterpart of the After Effects tool \"Text Animator Suite\" for AUREA, written from scratch (own shaders, scripts, presets and interface; no code, presets, icons or assets of the original). Not affiliated with or endorsed by its author.",
+    "pt-BR": "Text Animator Suite panel: 12 presets, a random animation generator (seeded, with intensity and position, scale, rotation, blur, per unit random, colour and wave switches; every result can be saved as a preset), timing from the layer or playhead, out inverted or mirrored, stagger, custom presets with export and import. Equivalente independente da ferramenta \"Text Animator Suite\" do After Effects para o AUREA, escrito do zero (shaders, scripts, presets e interface proprios). Sem vinculo com o autor original."
+  },
+  "kind": "panel",
+  "script": "main.js",
+  "ui": {
+    "panels": [
+      {
+        "id": "tsMain",
+        "title": "Text Animator Suite",
+        "icon": "sparkles",
+        "placement": [
+          "editor.panel"
+        ],
+        "onOpen": "tsInit",
+        "controls": [
+          {
+            "id": "tsTabs",
+            "type": "tabs",
+            "children": [
+              {
+                "id": "tsTabP",
+                "type": "section",
+                "title": "Presets",
+                "collapsed": false,
+                "children": [
+                  {
+                    "id": "tsCur",
+                    "type": "label",
+                    "text": "Preset: -"
+                  },
+                  {
+                    "id": "tsR1",
+                    "type": "row",
+                    "children": [
+                      {
+                        "id": "tsApB",
+                        "type": "button",
+                        "label": "Apply To Selected",
+                        "onClick": "tsApply",
+                        "style": "primary"
+                      },
+                      {
+                        "id": "tsAuto",
+                        "type": "toggle",
+                        "label": "Apply On Tap",
+                        "default": true
+                      }
+                    ]
+                  },
+                  {
+                    "id": "tsList",
+                    "type": "list",
+                    "label": "Presets",
+                    "items": [],
+                    "onSelect": "tsPick"
+                  }
+                ]
+              },
+              {
+                "id": "tsTabG",
+                "type": "section",
+                "title": "Generate",
+                "collapsed": false,
+                "children": [
+                  {
+                    "id": "tsR8",
+                    "type": "row",
+                    "children": [
+                      {
+                        "id": "tsSeed",
+                        "type": "ruler",
+                        "label": "Seed",
+                        "default": 1,
+                        "unit": "",
+                        "step": 1,
+                        "min": 1
+                      },
+                      {
+                        "id": "tsAmount",
+                        "type": "ruler",
+                        "label": "Intensity",
+                        "default": 100,
+                        "unit": "%",
+                        "step": 5,
+                        "min": 10,
+                        "max": 300
+                      }
+                    ]
+                  },
+                  {
+                    "id": "tsR9",
+                    "type": "row",
+                    "children": [
+                      {
+                        "id": "tsGenPos",
+                        "type": "toggle",
+                        "label": "Position",
+                        "default": true
+                      },
+                      {
+                        "id": "tsGenScale",
+                        "type": "toggle",
+                        "label": "Scale",
+                        "default": true
+                      },
+                      {
+                        "id": "tsGenRot",
+                        "type": "toggle",
+                        "label": "Rotation",
+                        "default": true
+                      }
+                    ]
+                  },
+                  {
+                    "id": "tsR10",
+                    "type": "row",
+                    "children": [
+                      {
+                        "id": "tsGenBlur",
+                        "type": "toggle",
+                        "label": "Blur",
+                        "default": true
+                      },
+                      {
+                        "id": "tsGenRand",
+                        "type": "toggle",
+                        "label": "Random Per Unit",
+                        "default": true
+                      },
+                      {
+                        "id": "tsGenColor",
+                        "type": "toggle",
+                        "label": "Color",
+                        "default": false
+                      }
+                    ]
+                  },
+                  {
+                    "id": "tsGenLoop",
+                    "type": "toggle",
+                    "label": "Continuous Wave",
+                    "default": false
+                  },
+                  {
+                    "id": "tsGenOut",
+                    "type": "label",
+                    "text": "Generated: -"
+                  },
+                  {
+                    "id": "tsR11",
+                    "type": "row",
+                    "children": [
+                      {
+                        "id": "tsGnB",
+                        "type": "button",
+                        "label": "Generate And Apply",
+                        "onClick": "tsGenApply",
+                        "style": "primary"
+                      },
+                      {
+                        "id": "tsGsB",
+                        "type": "button",
+                        "label": "Save Last",
+                        "onClick": "tsSaveGen",
+                        "style": "secondary"
+                      }
+                    ]
+                  }
+                ]
+              },
+              {
+                "id": "tsTabT",
+                "type": "section",
+                "title": "Timing",
+                "collapsed": false,
+                "children": [
+                  {
+                    "id": "tsFrom",
+                    "type": "choice",
+                    "label": "Start At",
+                    "options": [
+                      "Layer In Point",
+                      "Playhead"
+                    ],
+                    "default": 0
+                  },
+                  {
+                    "id": "tsR2",
+                    "type": "row",
+                    "children": [
+                      {
+                        "id": "tsInDur",
+                        "type": "ruler",
+                        "label": "In Duration",
+                        "default": 1.5,
+                        "unit": "s",
+                        "step": 0.1,
+                        "min": 0.05
+                      },
+                      {
+                        "id": "tsOutDur",
+                        "type": "ruler",
+                        "label": "Out Duration",
+                        "default": 1.0,
+                        "unit": "s",
+                        "step": 0.1,
+                        "min": 0.05
+                      }
+                    ]
+                  },
+                  {
+                    "id": "tsR3",
+                    "type": "row",
+                    "children": [
+                      {
+                        "id": "tsOut",
+                        "type": "toggle",
+                        "label": "Animate Out",
+                        "default": false
+                      },
+                      {
+                        "id": "tsOutStyle",
+                        "type": "choice",
+                        "label": "Out",
+                        "options": [
+                          "Inverted (same as in)",
+                          "Mirrored"
+                        ],
+                        "default": 0
+                      }
+                    ]
+                  },
+                  {
+                    "id": "tsMethod",
+                    "type": "choice",
+                    "label": "Method",
+                    "options": [
+                      "Automatic (layer time, no keys)",
+                      "Progress Keyframes (retime by keys)"
+                    ],
+                    "default": 0
+                  },
+                  {
+                    "id": "tsR4",
+                    "type": "row",
+                    "children": [
+                      {
+                        "id": "tsUseTiming",
+                        "type": "toggle",
+                        "label": "Set Timing When Applying",
+                        "default": true
+                      },
+                      {
+                        "id": "tsStagger",
+                        "type": "ruler",
+                        "label": "Stagger Layers",
+                        "default": 0,
+                        "unit": "s",
+                        "step": 0.05,
+                        "min": 0
+                      }
+                    ]
+                  },
+                  {
+                    "id": "tsR5",
+                    "type": "row",
+                    "children": [
+                      {
+                        "id": "tsTmB",
+                        "type": "button",
+                        "label": "Set Timing",
+                        "onClick": "tsSetTiming",
+                        "style": "secondary"
+                      },
+                      {
+                        "id": "tsInvB",
+                        "type": "button",
+                        "label": "Add Out (Alt click)",
+                        "onClick": "tsInvert",
+                        "style": "secondary"
+                      }
+                    ]
+                  }
+                ]
+              },
+              {
+                "id": "tsTabC",
+                "type": "section",
+                "title": "Custom",
+                "collapsed": false,
+                "children": [
+                  {
+                    "id": "tsName",
+                    "type": "text",
+                    "label": "Preset Name",
+                    "default": "",
+                    "placeholder": "name"
+                  },
+                  {
+                    "id": "tsR6",
+                    "type": "row",
+                    "children": [
+                      {
+                        "id": "tsSvB",
+                        "type": "button",
+                        "label": "Save From Effect",
+                        "onClick": "tsSave",
+                        "style": "primary"
+                      },
+                      {
+                        "id": "tsDlB",
+                        "type": "button",
+                        "label": "Delete",
+                        "onClick": "tsDelete",
+                        "style": "secondary"
+                      }
+                    ]
+                  },
+                  {
+                    "id": "tsUserList",
+                    "type": "list",
+                    "label": "Custom Presets",
+                    "items": [],
+                    "onSelect": "tsUserPick"
+                  },
+                  {
+                    "id": "tsR7",
+                    "type": "row",
+                    "children": [
+                      {
+                        "id": "tsExB",
+                        "type": "button",
+                        "label": "Export",
+                        "onClick": "tsExport",
+                        "style": "secondary"
+                      },
+                      {
+                        "id": "tsImB",
+                        "type": "button",
+                        "label": "Import",
+                        "onClick": "tsImport",
+                        "style": "secondary"
+                      },
+                      {
+                        "id": "tsRmB",
+                        "type": "button",
+                        "label": "Remove Effect",
+                        "onClick": "tsRemove",
+                        "style": "secondary"
+                      }
+                    ]
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      }
+    ],
+    "actions": [
+      {
+        "id": "tsOpen",
+        "title": "Text Animator Suite",
+        "placement": "editor.menu",
+        "panel": "tsMain"
+      },
+      {
+        "id": "tsBarA",
+        "title": "Text Animator Suite",
+        "placement": "layer.toolbar",
+        "icon": "sparkles",
+        "panel": "tsMain"
+      }
+    ]
+  },
+  "permissions": {
+    "clipboard": true
+  }
+}

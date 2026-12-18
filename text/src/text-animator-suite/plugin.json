@@ -1,0 +1,841 @@
+{
+  "aureaPlugin": 3.1,
+  "id": "community.txfx.text-animator-suite",
+  "version": "1.0.0",
+  "author": "aurea-plugins (independent implementation)",
+  "name": {
+    "en": "Text Animator Suite",
+    "pt-BR": "Text Animator Suite"
+  },
+  "description": {
+    "en": "Full text animator: everything of the in / out animators (characters, words or lines, orders, eight eases, automatic or manual timing, sequence or per unit stagger, inverted or mirrored out) plus per unit random ranges (position, scale, rotation, blur, hue), a continuous wave travelling through the units (position, rotation, scale, opacity), per unit wiggle and a range selector. The panel of the same name generates random animations. Independent counterpart of the After Effects tool \"Text Animator Suite\" for AUREA, written from scratch (own shaders, scripts, presets and interface; no code, presets, icons or assets of the original). Not affiliated with or endorsed by its author.",
+    "pt-BR": "Full text animator: everything of the in / out animators (characters, words or lines, orders, eight eases, automatic or manual timing, sequence or per unit stagger, inverted or mirrored out) plus per unit random ranges (position, scale, rotation, blur, hue), a continuous wave travelling through the units (position, rotation, scale, opacity), per unit wiggle and a range selector. The panel of the same name generates random animations. Equivalente independente da ferramenta \"Text Animator Suite\" do After Effects para o AUREA, escrito do zero (shaders, scripts, presets e interface proprios). Sem vinculo com o autor original."
+  },
+  "category": "Text Text",
+  "kind": "shader",
+  "params": [
+    {
+      "id": "animateBy",
+      "type": "enum",
+      "label": "Animate By",
+      "options": [
+        "Characters",
+        "Words",
+        "Lines"
+      ],
+      "default": 0
+    },
+    {
+      "id": "order",
+      "type": "enum",
+      "label": "Order",
+      "options": [
+        "Forward",
+        "Backward",
+        "Center Outward",
+        "Center Inward (edges in)",
+        "Random"
+      ],
+      "default": 0
+    },
+    {
+      "id": "orderSeed",
+      "type": "float",
+      "label": "Random Seed",
+      "default": 1,
+      "min": 0,
+      "max": 10000
+    },
+    {
+      "id": "timing",
+      "type": "enum",
+      "label": "Timing",
+      "options": [
+        "Auto (layer time)",
+        "Manual (progress)"
+      ],
+      "default": 0
+    },
+    {
+      "id": "staggerBy",
+      "type": "enum",
+      "label": "Stagger",
+      "options": [
+        "Whole Duration + Overlap",
+        "Per Unit Duration + Delay"
+      ],
+      "default": 1
+    },
+    {
+      "id": "inStart",
+      "type": "float",
+      "label": "In Start (s, layer time)",
+      "default": 0,
+      "min": -3600,
+      "max": 3600,
+      "visible_if": {
+        "param": "timing",
+        "equals": 0
+      }
+    },
+    {
+      "id": "inDuration",
+      "type": "float",
+      "label": "In Duration (s)",
+      "default": 1.5,
+      "min": 0.01,
+      "max": 600,
+      "visible_if": {
+        "param": "timing",
+        "equals": 0
+      }
+    },
+    {
+      "id": "unitDuration",
+      "type": "float",
+      "label": "Unit Overlap / Duration (%)",
+      "default": 30,
+      "min": 1,
+      "max": 100
+    },
+    {
+      "id": "unitLength",
+      "type": "float",
+      "label": "Unit Duration (s)",
+      "default": 0.5,
+      "min": 0.01,
+      "max": 60,
+      "visible_if": {
+        "param": "timing",
+        "equals": 0
+      }
+    },
+    {
+      "id": "unitDelay",
+      "type": "float",
+      "label": "Delay Per Unit (frames)",
+      "default": 2,
+      "min": 0,
+      "max": 120,
+      "visible_if": {
+        "param": "timing",
+        "equals": 0
+      }
+    },
+    {
+      "id": "inProgress",
+      "type": "float",
+      "label": "In Progress (%)",
+      "default": 100,
+      "min": 0,
+      "max": 100,
+      "visible_if": {
+        "param": "timing",
+        "equals": 1
+      }
+    },
+    {
+      "id": "outOn",
+      "type": "bool",
+      "label": "Animate Out",
+      "default": false
+    },
+    {
+      "id": "outStart",
+      "type": "float",
+      "label": "Out Start (s, layer time)",
+      "default": 4,
+      "min": -3600,
+      "max": 3600,
+      "visible_if": {
+        "param": "timing",
+        "equals": 0
+      }
+    },
+    {
+      "id": "outDuration",
+      "type": "float",
+      "label": "Out Duration (s)",
+      "default": 1.0,
+      "min": 0.01,
+      "max": 600,
+      "visible_if": {
+        "param": "timing",
+        "equals": 0
+      }
+    },
+    {
+      "id": "outProgress",
+      "type": "float",
+      "label": "Out Progress (%)",
+      "default": 0,
+      "min": 0,
+      "max": 100,
+      "visible_if": {
+        "param": "timing",
+        "equals": 1
+      }
+    },
+    {
+      "id": "easeIn",
+      "type": "enum",
+      "label": "In Easing",
+      "options": [
+        "Linear",
+        "Ease Out",
+        "Ease In Out",
+        "Back",
+        "Elastic",
+        "Bounce",
+        "Step (Typewriter)",
+        "Overshoot (Spring)"
+      ],
+      "default": 1
+    },
+    {
+      "id": "easeOut",
+      "type": "enum",
+      "label": "Out Easing",
+      "options": [
+        "Linear",
+        "Ease Out",
+        "Ease In Out",
+        "Back",
+        "Elastic",
+        "Bounce",
+        "Step (Typewriter)",
+        "Overshoot (Spring)"
+      ],
+      "default": 1
+    },
+    {
+      "id": "overshoot",
+      "type": "float",
+      "label": "Overshoot (%)",
+      "default": 50,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "bounces",
+      "type": "float",
+      "label": "Bounces",
+      "default": 1.5,
+      "min": 0.25,
+      "max": 8
+    },
+    {
+      "id": "outMirror",
+      "type": "bool",
+      "label": "Out Mirrored",
+      "default": false
+    },
+    {
+      "id": "positionX",
+      "type": "float",
+      "label": "Position X",
+      "default": 0,
+      "min": -4000,
+      "max": 4000
+    },
+    {
+      "id": "positionY",
+      "type": "float",
+      "label": "Position Y",
+      "default": 0,
+      "min": -4000,
+      "max": 4000
+    },
+    {
+      "id": "scale",
+      "type": "float",
+      "label": "Scale",
+      "default": 100,
+      "min": 0,
+      "max": 2000
+    },
+    {
+      "id": "scaleX",
+      "type": "float",
+      "label": "Scale Width",
+      "default": 100,
+      "min": -1000,
+      "max": 1000
+    },
+    {
+      "id": "scaleY",
+      "type": "float",
+      "label": "Scale Height",
+      "default": 100,
+      "min": -1000,
+      "max": 1000
+    },
+    {
+      "id": "rotation",
+      "type": "angle",
+      "label": "Rotation",
+      "default": 0,
+      "min": -3600,
+      "max": 3600
+    },
+    {
+      "id": "skew",
+      "type": "angle",
+      "label": "Skew",
+      "default": 0,
+      "min": -80,
+      "max": 80
+    },
+    {
+      "id": "opacity",
+      "type": "float",
+      "label": "Opacity",
+      "default": 0,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "blur",
+      "type": "float",
+      "label": "Blur",
+      "default": 0,
+      "min": 0,
+      "max": 200
+    },
+    {
+      "id": "tracking",
+      "type": "float",
+      "label": "Tracking",
+      "default": 0,
+      "min": -500,
+      "max": 500
+    },
+    {
+      "id": "colorAmount",
+      "type": "float",
+      "label": "Tint Amount",
+      "default": 0,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "tintColor",
+      "type": "color",
+      "label": "Tint Color",
+      "default": "#FF3B6B"
+    },
+    {
+      "id": "hueShift",
+      "type": "angle",
+      "label": "Hue Shift",
+      "default": 0,
+      "min": -360,
+      "max": 360
+    },
+    {
+      "id": "randPositionX",
+      "type": "float",
+      "label": "Random Position X",
+      "default": 0,
+      "min": 0,
+      "max": 4000
+    },
+    {
+      "id": "randPositionY",
+      "type": "float",
+      "label": "Random Position Y",
+      "default": 0,
+      "min": 0,
+      "max": 4000
+    },
+    {
+      "id": "randScale",
+      "type": "float",
+      "label": "Random Scale (%)",
+      "default": 0,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "randRotation",
+      "type": "angle",
+      "label": "Random Rotation",
+      "default": 0,
+      "min": 0,
+      "max": 3600
+    },
+    {
+      "id": "randBlur",
+      "type": "float",
+      "label": "Random Blur",
+      "default": 0,
+      "min": 0,
+      "max": 200
+    },
+    {
+      "id": "randHue",
+      "type": "angle",
+      "label": "Random Hue",
+      "default": 0,
+      "min": 0,
+      "max": 360
+    },
+    {
+      "id": "waveAmount",
+      "type": "float",
+      "label": "Wave Amount (%)",
+      "default": 0,
+      "min": 0,
+      "max": 400
+    },
+    {
+      "id": "waveFrequency",
+      "type": "float",
+      "label": "Wave Frequency (Hz)",
+      "default": 1,
+      "min": 0,
+      "max": 30
+    },
+    {
+      "id": "waveSpread",
+      "type": "float",
+      "label": "Wave Spread (%)",
+      "default": 50,
+      "min": 0,
+      "max": 400
+    },
+    {
+      "id": "waveY",
+      "type": "float",
+      "label": "Wave Position Y",
+      "default": 0,
+      "min": -1000,
+      "max": 1000
+    },
+    {
+      "id": "waveRotation",
+      "type": "angle",
+      "label": "Wave Rotation",
+      "default": 0,
+      "min": -360,
+      "max": 360
+    },
+    {
+      "id": "waveScale",
+      "type": "float",
+      "label": "Wave Scale",
+      "default": 0,
+      "min": -500,
+      "max": 500
+    },
+    {
+      "id": "waveOpacity",
+      "type": "float",
+      "label": "Wave Opacity",
+      "default": 0,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "wiggleAmount",
+      "type": "float",
+      "label": "Wiggle Amount (%)",
+      "default": 0,
+      "min": 0,
+      "max": 400
+    },
+    {
+      "id": "wiggleFrequency",
+      "type": "float",
+      "label": "Wiggle Frequency (Hz)",
+      "default": 2,
+      "min": 0,
+      "max": 30
+    },
+    {
+      "id": "wiggleX",
+      "type": "float",
+      "label": "Wiggle X",
+      "default": 0,
+      "min": 0,
+      "max": 1000
+    },
+    {
+      "id": "wiggleY",
+      "type": "float",
+      "label": "Wiggle Y",
+      "default": 0,
+      "min": 0,
+      "max": 1000
+    },
+    {
+      "id": "wiggleRotation",
+      "type": "angle",
+      "label": "Wiggle Rotation",
+      "default": 0,
+      "min": 0,
+      "max": 360
+    },
+    {
+      "id": "rangeStart",
+      "type": "float",
+      "label": "Range Start (%)",
+      "default": 0,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "rangeEnd",
+      "type": "float",
+      "label": "Range End (%)",
+      "default": 100,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "anchor",
+      "type": "enum",
+      "label": "Unit Anchor",
+      "options": [
+        "Center",
+        "Bottom",
+        "Top"
+      ],
+      "default": 0
+    },
+    {
+      "id": "motionBlur",
+      "type": "bool",
+      "label": "Motion Blur",
+      "default": true
+    },
+    {
+      "id": "shutter",
+      "type": "float",
+      "label": "Shutter (%)",
+      "default": 100,
+      "min": 0,
+      "max": 400,
+      "visible_if": {
+        "param": "motionBlur",
+        "equals": true
+      }
+    },
+    {
+      "id": "mbSamples",
+      "type": "float",
+      "label": "Motion Blur Samples",
+      "default": 8,
+      "min": 2,
+      "max": 16,
+      "visible_if": {
+        "param": "motionBlur",
+        "equals": true
+      }
+    },
+    {
+      "id": "stackOrder",
+      "type": "bool",
+      "label": "Later Units Behind",
+      "default": false
+    },
+    {
+      "id": "alphaThreshold",
+      "type": "float",
+      "label": "Alpha Threshold",
+      "default": 10,
+      "min": 1,
+      "max": 99
+    },
+    {
+      "id": "lineMerge",
+      "type": "float",
+      "label": "Line Merge Gap",
+      "default": 6,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "wordGap",
+      "type": "float",
+      "label": "Word Gap (% of line)",
+      "default": 22,
+      "min": 2,
+      "max": 200
+    },
+    {
+      "id": "charGap",
+      "type": "float",
+      "label": "Character Merge Gap",
+      "default": 0,
+      "min": 0,
+      "max": 40
+    },
+    {
+      "id": "textLayer",
+      "type": "layerImage",
+      "label": "Text Layer (optional)"
+    }
+  ],
+  "presets": [
+    {
+      "name": "Random Scatter In",
+      "set": {
+        "randPositionX": 300,
+        "randPositionY": 200,
+        "randRotation": 180,
+        "randScale": 80,
+        "opacity": 0,
+        "order": 4
+      },
+      "id": "random-scatter-in"
+    },
+    {
+      "name": "Wave Loop",
+      "set": {
+        "opacity": 100,
+        "waveAmount": 100,
+        "waveY": 30,
+        "waveFrequency": 1,
+        "waveSpread": 60
+      },
+      "id": "wave-loop"
+    },
+    {
+      "name": "Jelly Wave",
+      "set": {
+        "opacity": 100,
+        "waveAmount": 100,
+        "waveScale": 25,
+        "waveRotation": 8,
+        "waveFrequency": 1.5
+      },
+      "id": "jelly-wave"
+    },
+    {
+      "name": "Wiggle Letters",
+      "set": {
+        "opacity": 100,
+        "wiggleAmount": 100,
+        "wiggleX": 6,
+        "wiggleY": 6,
+        "wiggleRotation": 8
+      },
+      "id": "wiggle-letters"
+    },
+    {
+      "name": "Glitch In",
+      "set": {
+        "randPositionX": 80,
+        "randHue": 180,
+        "opacity": 0,
+        "easeIn": 6,
+        "unitDuration": 8,
+        "order": 4,
+        "colorAmount": 0
+      },
+      "id": "glitch-in"
+    },
+    {
+      "name": "Swirl In",
+      "set": {
+        "rotation": 720,
+        "scale": 0,
+        "randPositionX": 100,
+        "randPositionY": 100,
+        "opacity": 0,
+        "easeIn": 1
+      },
+      "id": "swirl-in"
+    },
+    {
+      "name": "Rain Down",
+      "set": {
+        "positionY": -500,
+        "randPositionY": 200,
+        "opacity": 0,
+        "easeIn": 5,
+        "order": 4
+      },
+      "id": "rain-down"
+    },
+    {
+      "name": "Breathing",
+      "set": {
+        "opacity": 100,
+        "waveAmount": 100,
+        "waveScale": 12,
+        "waveOpacity": 40,
+        "waveFrequency": 0.5,
+        "waveSpread": 0
+      },
+      "id": "breathing"
+    },
+    {
+      "name": "Typewriter Tint",
+      "set": {
+        "opacity": 0,
+        "easeIn": 6,
+        "unitDuration": 4,
+        "colorAmount": 100
+      },
+      "id": "typewriter-tint"
+    },
+    {
+      "name": "Range Highlight",
+      "set": {
+        "opacity": 100,
+        "colorAmount": 100,
+        "rangeStart": 40,
+        "rangeEnd": 70,
+        "positionY": -20
+      },
+      "id": "range-highlight"
+    },
+    {
+      "name": "Blur Random",
+      "set": {
+        "randBlur": 40,
+        "opacity": 0,
+        "order": 4,
+        "easeIn": 1,
+        "unitDuration": 50
+      },
+      "id": "blur-random"
+    },
+    {
+      "name": "Neon Flicker",
+      "set": {
+        "opacity": 0,
+        "easeIn": 6,
+        "order": 4,
+        "unitDuration": 3,
+        "inDuration": 1.2,
+        "randHue": 40
+      },
+      "id": "neon-flicker"
+    }
+  ],
+  "passes": [
+    {
+      "shader": "pass1.frag",
+      "target": "sgA",
+      "scale": 0.5
+    },
+    {
+      "shader": "pass2.frag",
+      "target": "sgR1",
+      "scale": 0.5,
+      "inputs": {
+        "sgA": "sgA"
+      }
+    },
+    {
+      "shader": "pass3.frag",
+      "target": "sgR2",
+      "scale": 0.5,
+      "inputs": {
+        "sgR1": "sgR1"
+      }
+    },
+    {
+      "shader": "pass4.frag",
+      "target": "sgL",
+      "scale": 0.5,
+      "inputs": {
+        "sgR2": "sgR2"
+      }
+    },
+    {
+      "shader": "pass5.frag",
+      "target": "sgC",
+      "scale": 0.5,
+      "inputs": {
+        "sgL": "sgL",
+        "sgA": "sgA"
+      }
+    },
+    {
+      "shader": "pass6.frag",
+      "target": "sgS",
+      "scale": 0.5,
+      "inputs": {
+        "sgL": "sgL",
+        "sgC": "sgC"
+      }
+    },
+    {
+      "shader": "pass7.frag",
+      "target": "sgK",
+      "scale": 0.5,
+      "inputs": {
+        "sgL": "sgL",
+        "sgC": "sgC",
+        "sgS": "sgS"
+      }
+    },
+    {
+      "shader": "pass8.frag",
+      "target": "sgO",
+      "scale": 0.5,
+      "inputs": {
+        "sgL": "sgL",
+        "sgK": "sgK"
+      }
+    },
+    {
+      "shader": "pass9.frag",
+      "target": "tdG",
+      "scale": 0.25,
+      "inputs": {
+        "sgL": "sgL",
+        "sgK": "sgK",
+        "sgO": "sgO"
+      }
+    },
+    {
+      "shader": "pass10.frag",
+      "target": "tdT",
+      "scale": 0.25,
+      "inputs": {
+        "sgL": "sgL",
+        "sgO": "sgO",
+        "tdG": "tdG"
+      }
+    },
+    {
+      "shader": "pass11.frag",
+      "target": "tdB1",
+      "scale": 0.125,
+      "inputs": {
+        "sgL": "sgL",
+        "sgO": "sgO",
+        "tdG": "tdG",
+        "tdT": "tdT"
+      }
+    },
+    {
+      "shader": "pass12.frag",
+      "target": "tdB2",
+      "scale": 0.125,
+      "inputs": {
+        "sgL": "sgL",
+        "sgO": "sgO",
+        "tdG": "tdG",
+        "tdT": "tdT"
+      }
+    },
+    {
+      "shader": "pass13.frag",
+      "inputs": {
+        "sgL": "sgL",
+        "sgO": "sgO",
+        "tdG": "tdG",
+        "tdT": "tdT",
+        "tdB1": "tdB1",
+        "tdB2": "tdB2"
+      }
+    }
+  ],
+  "margin": 400
+}

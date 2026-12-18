@@ -1,0 +1,284 @@
+{
+  "aureaPlugin": 3.1,
+  "id": "community.txfx.textflex-panel",
+  "version": "1.0.0",
+  "author": "aurea-plugins (independent implementation)",
+  "name": {
+    "en": "TextFlex Presets",
+    "pt-BR": "TextFlex Presets"
+  },
+  "description": {
+    "en": "TextFlex panel: applies the TextFlex effect (Overshoot or Ease style, per unit duration and delay) with 12 presets, timing from the layer or playhead with the delay per unit optionally fitted into a total duration, out inverted or mirrored, stagger across layers, custom presets. Independent counterpart of the After Effects tool \"TextFlex\" for AUREA, written from scratch (own shaders, scripts, presets and interface; no code, presets, icons or assets of the original). Not affiliated with or endorsed by its author.",
+    "pt-BR": "TextFlex panel: applies the TextFlex effect (Overshoot or Ease style, per unit duration and delay) with 12 presets, timing from the layer or playhead with the delay per unit optionally fitted into a total duration, out inverted or mirrored, stagger across layers, custom presets. Equivalente independente da ferramenta \"TextFlex\" do After Effects para o AUREA, escrito do zero (shaders, scripts, presets e interface proprios). Sem vinculo com o autor original."
+  },
+  "kind": "panel",
+  "script": "main.js",
+  "ui": {
+    "panels": [
+      {
+        "id": "tfMain",
+        "title": "TextFlex",
+        "icon": "text",
+        "placement": [
+          "editor.panel"
+        ],
+        "onOpen": "tfInit",
+        "controls": [
+          {
+            "id": "tfTabs",
+            "type": "tabs",
+            "children": [
+              {
+                "id": "tfTabP",
+                "type": "section",
+                "title": "Presets",
+                "collapsed": false,
+                "children": [
+                  {
+                    "id": "tfCur",
+                    "type": "label",
+                    "text": "Preset: -"
+                  },
+                  {
+                    "id": "tfR1",
+                    "type": "row",
+                    "children": [
+                      {
+                        "id": "tfApB",
+                        "type": "button",
+                        "label": "Apply To Selected",
+                        "onClick": "tfApply",
+                        "style": "primary"
+                      },
+                      {
+                        "id": "tfAuto",
+                        "type": "toggle",
+                        "label": "Apply On Tap",
+                        "default": true
+                      }
+                    ]
+                  },
+                  {
+                    "id": "tfList",
+                    "type": "list",
+                    "label": "Presets",
+                    "items": [],
+                    "onSelect": "tfPick"
+                  }
+                ]
+              },
+              {
+                "id": "tfTabT",
+                "type": "section",
+                "title": "Timing",
+                "collapsed": false,
+                "children": [
+                  {
+                    "id": "tfFrom",
+                    "type": "choice",
+                    "label": "Start At",
+                    "options": [
+                      "Layer In Point",
+                      "Playhead"
+                    ],
+                    "default": 0
+                  },
+                  {
+                    "id": "tfR2",
+                    "type": "row",
+                    "children": [
+                      {
+                        "id": "tfInDur",
+                        "type": "ruler",
+                        "label": "Fit In Into",
+                        "default": 1.5,
+                        "unit": "s",
+                        "step": 0.1,
+                        "min": 0.05
+                      },
+                      {
+                        "id": "tfOutDur",
+                        "type": "ruler",
+                        "label": "Out Duration",
+                        "default": 1.0,
+                        "unit": "s",
+                        "step": 0.1,
+                        "min": 0.05
+                      }
+                    ]
+                  },
+                  {
+                    "id": "tfFitDur",
+                    "type": "toggle",
+                    "label": "Fit Delay Per Unit Into The In Duration",
+                    "default": false
+                  },
+                  {
+                    "id": "tfR3",
+                    "type": "row",
+                    "children": [
+                      {
+                        "id": "tfOut",
+                        "type": "toggle",
+                        "label": "Animate Out",
+                        "default": false
+                      },
+                      {
+                        "id": "tfOutStyle",
+                        "type": "choice",
+                        "label": "Out",
+                        "options": [
+                          "Inverted (same as in)",
+                          "Mirrored"
+                        ],
+                        "default": 0
+                      }
+                    ]
+                  },
+                  {
+                    "id": "tfMethod",
+                    "type": "choice",
+                    "label": "Method",
+                    "options": [
+                      "Automatic (layer time, no keys)",
+                      "Progress Keyframes (retime by keys)"
+                    ],
+                    "default": 0
+                  },
+                  {
+                    "id": "tfR4",
+                    "type": "row",
+                    "children": [
+                      {
+                        "id": "tfUseTiming",
+                        "type": "toggle",
+                        "label": "Set Timing When Applying",
+                        "default": true
+                      },
+                      {
+                        "id": "tfStagger",
+                        "type": "ruler",
+                        "label": "Stagger Layers",
+                        "default": 0,
+                        "unit": "s",
+                        "step": 0.05,
+                        "min": 0
+                      }
+                    ]
+                  },
+                  {
+                    "id": "tfR5",
+                    "type": "row",
+                    "children": [
+                      {
+                        "id": "tfTmB",
+                        "type": "button",
+                        "label": "Set Timing",
+                        "onClick": "tfSetTiming",
+                        "style": "secondary"
+                      },
+                      {
+                        "id": "tfInvB",
+                        "type": "button",
+                        "label": "Add Out (Alt click)",
+                        "onClick": "tfInvert",
+                        "style": "secondary"
+                      }
+                    ]
+                  }
+                ]
+              },
+              {
+                "id": "tfTabC",
+                "type": "section",
+                "title": "Custom",
+                "collapsed": false,
+                "children": [
+                  {
+                    "id": "tfName",
+                    "type": "text",
+                    "label": "Preset Name",
+                    "default": "",
+                    "placeholder": "name"
+                  },
+                  {
+                    "id": "tfR6",
+                    "type": "row",
+                    "children": [
+                      {
+                        "id": "tfSvB",
+                        "type": "button",
+                        "label": "Save From Effect",
+                        "onClick": "tfSave",
+                        "style": "primary"
+                      },
+                      {
+                        "id": "tfDlB",
+                        "type": "button",
+                        "label": "Delete",
+                        "onClick": "tfDelete",
+                        "style": "secondary"
+                      }
+                    ]
+                  },
+                  {
+                    "id": "tfUserList",
+                    "type": "list",
+                    "label": "Custom Presets",
+                    "items": [],
+                    "onSelect": "tfUserPick"
+                  },
+                  {
+                    "id": "tfR7",
+                    "type": "row",
+                    "children": [
+                      {
+                        "id": "tfExB",
+                        "type": "button",
+                        "label": "Export",
+                        "onClick": "tfExport",
+                        "style": "secondary"
+                      },
+                      {
+                        "id": "tfImB",
+                        "type": "button",
+                        "label": "Import",
+                        "onClick": "tfImport",
+                        "style": "secondary"
+                      },
+                      {
+                        "id": "tfRmB",
+                        "type": "button",
+                        "label": "Remove Effect",
+                        "onClick": "tfRemove",
+                        "style": "secondary"
+                      }
+                    ]
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      }
+    ],
+    "actions": [
+      {
+        "id": "tfOpen",
+        "title": "TextFlex",
+        "placement": "editor.menu",
+        "panel": "tfMain"
+      },
+      {
+        "id": "tfBarA",
+        "title": "TextFlex",
+        "placement": "layer.toolbar",
+        "icon": "text",
+        "panel": "tfMain"
+      }
+    ]
+  },
+  "permissions": {
+    "clipboard": true
+  }
+}
