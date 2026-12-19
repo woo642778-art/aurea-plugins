@@ -219,6 +219,7 @@ vec4 cx_compare(vec4 q_eff, vec2 q_uv, float q_mode, float q_pos,
     return q_uv.x < q_w ? fx_src(q_uv) : q_eff;
 }
 vec4 aurea_main(vec2 uv) {
+    float _showExtControls = showExtControls;
     vec2 q_rel = uv - center;
     float q_dist = length(q_rel) * 1.4142;
     float q_mask = 1.0;

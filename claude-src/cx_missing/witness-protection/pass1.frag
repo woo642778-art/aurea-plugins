@@ -185,6 +185,45 @@ float cxv3_region_mask(vec2 uv, vec2 ctr, float radPx, float soft) {
                             radPx * (1.0 - stretchDirection / 200.0)), vec2(1.0));
     return 1.0 - smoothstep(1.0 - soft, 1.0 + soft * 0.3, length(ell));
 }
+
+float cx_skin(vec3 q_c) {
+    // Classical skin-chroma score in linear RGB (not a face detector):
+    // r>g>b ordering plus g/r and b/r ratio guards against wood/red cloth.
+    float q_gr = q_c.g / max(q_c.r, 0.0001);
+    float q_br = q_c.b / max(q_c.r, 0.0001);
+    float q_s = smoothstep(0.008, 0.06, q_c.r - q_c.g)
+              * smoothstep(0.0, 0.04, q_c.g - q_c.b)
+              * smoothstep(0.015, 0.10, q_c.r)
+              * (1.0 - smoothstep(0.85, 1.05, q_c.r));
+    q_s *= smoothstep(0.22, 0.40, q_gr) * (1.0 - smoothstep(0.85, 1.0, q_gr));
+    q_s *= smoothstep(0.05, 0.18, q_br) * (1.0 - smoothstep(0.75, 0.95, q_br));
+    return q_s;
+}
+float cx_auto_mask(vec2 q_uv) {
+    // Smoothed skin score + saliency (centre/upper prior, local contrast),
+    // dilated by offset samples so eyes/mouth holes inside a face fill in.
+    vec2 q_o = fx_uv(vec2(10.0));
+    vec3 q_avg = fx_straight(fx_src(q_uv)).rgb;
+    q_avg += fx_straight(fx_src(q_uv + vec2(q_o.x, 0.0))).rgb;
+    q_avg += fx_straight(fx_src(q_uv - vec2(q_o.x, 0.0))).rgb;
+    q_avg += fx_straight(fx_src(q_uv + vec2(0.0, q_o.y))).rgb;
+    q_avg += fx_straight(fx_src(q_uv - vec2(0.0, q_o.y))).rgb;
+    q_avg *= 0.2;
+    float q_skin = cx_skin(q_avg);
+    vec2 q_d = fx_uv(vec2(16.0));
+    q_skin = max(q_skin, cx_skin(fx_straight(fx_src(q_uv + vec2(q_d.x, 0.0))).rgb) * 0.88);
+    q_skin = max(q_skin, cx_skin(fx_straight(fx_src(q_uv - vec2(q_d.x, 0.0))).rgb) * 0.88);
+    q_skin = max(q_skin, cx_skin(fx_straight(fx_src(q_uv + vec2(0.0, q_d.y))).rgb) * 0.88);
+    q_skin = max(q_skin, cx_skin(fx_straight(fx_src(q_uv - vec2(0.0, q_d.y))).rgb) * 0.88);
+    float q_asp = aurea.region.z / max(aurea.region.w, 1.0);
+    float q_prior = mix(0.78, 1.0, smoothstep(1.05, 0.2,
+        length((q_uv - vec2(0.5, 0.45)) * vec2(q_asp, 1.0))));
+    float q_contrast = clamp(abs(fx_luma(fx_straight(fx_src(q_uv)).rgb)
+                                 - fx_luma(q_avg)) * 2.2, 0.0, 1.0);
+    float q_score = q_skin * q_prior * (0.82 + 0.18 * q_contrast);
+    float q_thr = mix(0.55, 0.16, clamp(autoSensitivity / 100.0, 0.0, 1.0));
+    return smoothstep(q_thr - 0.14, q_thr + 0.14, q_score);
+}
 vec4 cxv3_core(vec2 uv) {
     vec4 orig = cxv3_straight(uv);
     // manual tracking points: keyframe/blend between two centres
@@ -221,6 +260,11 @@ vec4 cxv3_core(vec2 uv) {
     if (region2Enable > 0.5)
         mask = max(mask, cxv3_region_mask(uv, region2Center,
                      region2Radius / 100.0 * aurea.region.w * 0.5, soft));
+    // Auto detect (default): skin/saliency mask unions with manual regions;
+    // Track On-the-Fly (also default on) keeps the manual region following.
+    if (autoDetect > 0.5)
+        mask = max(mask, cx_auto_mask(uv)
+                         * clamp(autoDetectAmt / 100.0, 0.0, 1.0));
     if (invertMask > 0.5) mask = 1.0 - mask;
     int vm = int(floor(viewMask + 0.5));
     if (vm == 1) return vec4(vec3(mask), 1.0);
@@ -315,6 +359,7 @@ vec3 cxv3_hue_ranges(vec3 q_c) {
     return fx_hsv2rgb(q_hsv);
 }
 vec4 aurea_main(vec2 uv) {
+    float _showExtControls = showExtControls;
     vec2 q_tuv = uv;
     vec2 q_d = fx_px(uv - xAnchor);
     if (xXformShow < 0.5) { q_d = fx_px(uv - xAnchor); }

@@ -480,6 +480,7 @@ vec4 dc_adapter(vec2 uv, vec4 field) {
 }
 
 vec4 aurea_main(vec2 uv) {
+    float _showExtControls = showExtControls;
     return dc_adapter(uv, dc_cue_field(uv, DC_HORIZON, DC_CENTRE,
                                        DC_W1, DC_W2));
 }
