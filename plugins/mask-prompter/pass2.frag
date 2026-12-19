@@ -177,6 +177,7 @@ vec4 v3_core(vec2 uv) {
     float sumGG = guide0 * guide0 * 2.0;
     float sumGM = guide0 * matte * 2.0; float wsum = 2.0;
     float featherSum = matte; float featherW = 1.0;
+    float matteMn = matte; float matteMx = matte;
     for (int i = 0; i < 48; ++i) {
         if (i >= taps) break;
         float t = (float(i) + 0.5) / float(taps);
@@ -185,6 +186,7 @@ vec4 v3_core(vec2 uv) {
         vec2 suv = uv + fx_uv(off);
         vec4 sOrig = fx_straight(fx_src(suv));
         float sMatte = textureLod(fxa, suv, 0.0).r;
+        matteMn = min(matteMn, sMatte); matteMx = max(matteMx, sMatte);
         float dc = length(fx_srgb(sOrig.rgb) - fx_srgb(orig.rgb));
         float w = exp(-2.2 * t) * exp(-dc * dc / 0.012);
         float g = fx_luma(sOrig.rgb);
@@ -207,6 +209,8 @@ vec4 v3_core(vec2 uv) {
     matte = mix(bilateral, guided, refine == 0 ? 0.25 : 0.8);
     matte = mix(matte, featherSum / featherW,
                 clamp(feather * 0.06, 0.0, 0.65));
+    if (edgeChoke > 0.1) matte = mix(matte, matteMn, clamp(edgeChoke / 8.0, 0.0, 0.9));
+    else if (edgeChoke < -0.1) matte = mix(matte, matteMx, clamp(-edgeChoke / 8.0, 0.0, 0.9));
     matte = clamp((matte - blackClip * 0.01) /
                   max(whiteClip * 0.01 - blackClip * 0.01, 0.05),
                   0.0, 1.0);
@@ -224,8 +228,14 @@ vec4 v3_core(vec2 uv) {
                     decontaminate * 0.01 * smoothstep(0.9, 0.25, matte));
     }
     float spill = spillSuppression * 0.01;
-    fgCol = mix(fgCol, vec3(fx_luma(fgCol)),
-                spill * 0.35 * smoothstep(0.9, 0.3, matte));
+    float edgeK = smoothstep(0.9, 0.3, matte);
+    if (bgCol.g >= bgCol.b && bgCol.g >= bgCol.r)
+        fgCol.g = min(fgCol.g, mix(fgCol.g, (fgCol.r + fgCol.b) * 0.5, spill * edgeK));
+    else if (bgCol.b >= bgCol.r)
+        fgCol.b = min(fgCol.b, mix(fgCol.b, (fgCol.r + fgCol.g) * 0.5, spill * edgeK));
+    fgCol = mix(fgCol, vec3(fx_luma(fgCol)), spill * 0.2 * edgeK);
+    fgCol = mix(fgCol, spillReplaceColor.rgb * (0.25 + fx_luma(fgCol) * 1.4),
+                spillReplaceAmt * 0.01 * edgeK * matte * (1.0 - matte) * 4.0 * 0.7);
     int outMode = int(floor(output + 0.5));
     vec3 rgb; float alpha;
     if (outMode == 1) {
@@ -251,6 +261,7 @@ vec4 v3_core(vec2 uv) {
         hint = max(hint, mp_hint(uv, point2, point2Mode));
         hint = max(hint, mp_hint(uv, point3, point3Mode));
         hint = max(hint, mp_hint(uv, point4, point4Mode));
+        hint = max(hint, mp_hint(uv, point5, point5Mode));
         rgb = mix(rgb, vec3(0.1, 0.95, 0.35), hint * 0.9);
         float neg = max(mp_hint(uv, negative1, negative1Active),
                         mp_hint(uv, negative2, negative2Active));

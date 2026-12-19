@@ -335,14 +335,35 @@ vec4 vm_base_main(vec2 uv) {
     float lum = clamp(fx_luma(rgb), 0.0, 1.0);
     vec3 srgb = fx_srgb(max(rgb, vec3(0.0)));
     float levels = max(float(posterizeLevels), 2.0);
-    vec3 poster = floor(srgb * (levels - 1.0) + 0.5) / (levels - 1.0);
+    // Soft quantization: smoothstep across each level boundary
+    // keeps flat colour areas without hard banding steps.
+    vec3 pf = srgb * (levels - 1.0);
+    vec3 poster = (floor(pf) + smoothstep(0.32, 0.68, fract(pf)))
+                / (levels - 1.0);
     rgb = mix(rgb, fx_lin(poster),
               clamp(posterizeAmount * 0.01 * fPoster, 0.0, 1.0));
     int palMode = int(floor(paletteMode + 0.5));
     if (style == 9 && palMode == 0) palMode = 2;
     if (style == 10 && palMode == 0) palMode = 3;
     vec3 palCol = rgb;
-    if (palMode == 1) palCol = sx_palette(lum) * (0.35 + lum * 1.15);
+    if (palMode == 1) {
+        // Palette quantization: snap to the nearest palette colour
+        // in sRGB, then restore most of the original luma so form
+        // survives the snap.
+        vec3 pals[4];
+        pals[0] = fx_srgb(paletteColor1.rgb);
+        pals[1] = fx_srgb(paletteColor2.rgb);
+        pals[2] = fx_srgb(paletteColor3.rgb);
+        pals[3] = fx_srgb(paletteColor4.rgb);
+        vec3 best = pals[0]; float bestD = 1e5;
+        for (int i = 0; i < 4; ++i) {
+            float dd = dot(srgb - pals[i], srgb - pals[i]);
+            if (dd < bestD) { bestD = dd; best = pals[i]; }
+        }
+        vec3 snapped = fx_lin(best);
+        palCol = snapped * mix(1.0, lum / max(fx_luma(snapped), 0.02),
+                               0.55);
+    }
     else if (palMode == 2) palCol = paletteGradient(lum).rgb *
                                     (0.3 + lum * 1.2);
     else if (palMode == 3) palCol = mix(paletteColor1.rgb,

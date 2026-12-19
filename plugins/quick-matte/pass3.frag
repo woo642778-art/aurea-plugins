@@ -163,23 +163,31 @@ float bk_depth(vec2 uv, vec4 orig, vec4 blurred, vec4 wide,
     float lum = clamp(fx_luma(orig.rgb), 0.0, 1.0);
     float blum = clamp(fx_luma(blurred.rgb), 0.0, 1.0);
     float wlum = clamp(fx_luma(wide.rgb), 0.0, 1.0);
+    // focus/blur estimate: local detail energy vs the blurred plate, plus
+    // saturation loss under blur (defocused areas lose both)
     float detail = clamp(abs(lum - blum) * 5.0, 0.0, 1.0);
+    float sat = clamp(length(orig.rgb - vec3(lum)) * 2.2, 0.0, 1.0);
+    float bsat = clamp(length(blurred.rgb - vec3(blum)) * 2.2, 0.0, 1.0);
+    float focus = clamp(detail * 0.75 + max(sat - bsat, 0.0) * 0.8, 0.0, 1.0);
     float surround = clamp(abs(blum - wlum) * 3.5, 0.0, 1.0);
-    float chroma = clamp(length(orig.rgb - vec3(lum)) * 2.2, 0.0, 1.0);
+    float chroma = sat;
+    // aerial perspective: distant areas veil toward blue and desaturate
+    float veil = clamp((wide.b - wide.r) * 2.0 + 0.5, 0.0, 1.0);
+    float aerial = clamp(1.0 - veil * 0.55 - (1.0 - bsat) * 0.25, 0.0, 1.0);
     vec2 rp = (uv - vec2(0.5)) * vec2(bk_aspect(), 1.0);
-    float radial = 1.0 - clamp(length(rp) * 1.25, 0.0, 1.0);
+    float radial = exp(-dot(rp, rp) * 2.2);
     float vertical = clamp(uv.y, 0.0, 1.0);
     int src = int(floor(srcMode + 0.5));
-    float depth = clamp(blum * 0.34 + detail * 0.30 + surround * 0.14 +
-                        radial * 0.22 + vertical * 0.12 +
-                        chroma * 0.08, 0.0, 1.0);
+    float depth = clamp(blum * 0.22 + focus * 0.30 + surround * 0.12 +
+                        radial * 0.20 + vertical * 0.14 +
+                        chroma * 0.10 + aerial * 0.10 - 0.06, 0.0, 1.0);
     if (src == 1) depth = lum;
     else if (src == 2) depth = clamp(blum * 0.55 + detail * 0.6, 0.0, 1.0);
     else if (src == 3) depth = radial;
     else if (src == 4) depth = vertical;
     else if (src == 5) depth = chroma;
     else if (src == 6) depth = orig.a;
-    depth = mix(depth, orig.a, (1.0 - orig.a) * 0.0 + step(0.999, orig.a) * 0.0);
+    depth = mix(depth, 0.0, (1.0 - orig.a) * 0.85);  // transparent = far
     float lo = farP * 0.01; float hi = nearP * 0.01;
     depth = clamp((depth - lo) / max(hi - lo, 0.01), 0.0, 1.0);
     depth = pow(depth, max(dGamma, 0.05));
@@ -258,19 +266,28 @@ float bk_seg_dist(vec2 p, vec2 a, vec2 b) {
     return length(pa - ba * h);
 }
 
+vec3 qm_border_sample(int i) {
+    float t = float(i) / 12.0;
+    vec2 p;
+    if (i < 3) p = vec2(0.06 + t * 2.6, 0.04);
+    else if (i < 6) p = vec2(0.06 + (t - 0.25) * 2.6, 0.96);
+    else if (i < 9) p = vec2(0.04, 0.15 + (t - 0.5) * 2.4);
+    else p = vec2(0.96, 0.15 + (t - 0.75) * 2.4);
+    return fx_straight(textureLod(fxa, clamp(p, 0.0, 1.0), 0.0)).rgb;
+}
 vec3 qm_bg_model() {
-    vec3 sum = vec3(0.0);
+    // Trimmed border mean: subject touching the frame edge is down-weighted
+    // instead of poisoning the background colour estimate.
+    vec3 mean = vec3(0.0);
+    for (int i = 0; i < 12; ++i) mean += qm_border_sample(i);
+    mean /= 12.0;
+    vec3 sum = vec3(0.0); float wsum = 0.0;
     for (int i = 0; i < 12; ++i) {
-        float t = float(i) / 12.0;
-        vec2 p;
-        if (i < 3) p = vec2(0.06 + t * 2.6, 0.04);
-        else if (i < 6) p = vec2(0.06 + (t - 0.25) * 2.6, 0.96);
-        else if (i < 9) p = vec2(0.04, 0.15 + (t - 0.5) * 2.4);
-        else p = vec2(0.96, 0.15 + (t - 0.75) * 2.4);
-        sum += fx_straight(textureLod(fxa, clamp(p, 0.0, 1.0),
-                                      0.0)).rgb;
+        vec3 s = qm_border_sample(i);
+        float w = exp(-length(s - mean) * length(s - mean) * 18.0) + 0.04;
+        sum += s * w; wsum += w;
     }
-    return sum / 12.0;
+    return sum / max(wsum, 1e-5);
 }
 float qm_matte(vec2 uv, vec4 orig, vec3 bg) {
     vec4 blurred = fx_straight(textureLod(fxa, uv, 0.0));
@@ -345,6 +362,21 @@ vec4 v3_core(vec2 uv) {
     matte = clamp(matte + (threshold - 0.5) * 1.6 *
                   matte * (1.0 - matte) * 4.0 * 0.25 +
                   (threshold - 0.5) * 0.35, 0.0, 1.0);
+    if (garbageAmt > 0.1) {
+        vec2 gd = (uv - garbageCenter)
+            * vec2(bk_aspect(), 1.0);
+        float gm = 1.0 - smoothstep(garbageSize * 0.005,
+            garbageSize * 0.005 + max(garbageFeather * 0.005, 0.02), length(gd));
+        matte *= mix(1.0, gm, garbageAmt * 0.01);
+    }
+    if (temporalMatte > 0.5) {
+        vec4 hist = fx_straight(textureLod(aurea_history, uv, 0.0));
+        if (hist.a > 0.01) {
+            float prevM = qm_matte(uv, hist, bg);
+            float similar = exp(-length(hist.rgb - orig.rgb) * 6.0);
+            matte = mix(matte, prevM, temporalMatte * 0.01 * 0.6 * similar);
+        }
+    }
     if (invertMatte > 0.5) matte = 1.0 - matte;
     vec3 fg = orig.rgb;
     float fgLum = fx_luma(fg);

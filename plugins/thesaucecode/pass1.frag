@@ -189,8 +189,8 @@ float sc_mask(int q_g, vec2 q_p, float q_weight, float q_dilate) {
         q_v = max(q_v, sc_glyph_sample(q_g, q_p + vec2(0.0, q_r)));
         q_v = max(q_v, sc_glyph_sample(q_g, q_p - vec2(0.0, q_r)));
     }
-    float q_th = clamp(0.62 - (q_weight - 1.0) * 0.55, 0.08, 0.92);
-    return smoothstep(q_th - 0.16, q_th + 0.16, q_v);
+    float q_th = clamp(0.50 - (q_weight - 1.0) * 0.55, 0.08, 0.92);
+    return smoothstep(q_th - 0.13, q_th + 0.13, q_v);
 }
 vec4 sc_cell_color(vec2 q_centerUv, vec2 q_cellUvSize, int q_grid) {
     vec4 q_sum = vec4(0.0);
@@ -199,7 +199,7 @@ vec4 sc_cell_color(vec2 q_centerUv, vec2 q_cellUvSize, int q_grid) {
         for (int q_x = 0; q_x < 5; ++q_x) {
             if (q_x >= q_grid) break;
             vec2 q_o = (vec2(float(q_x), float(q_y)) + 0.5) / float(q_grid) - 0.5;
-            q_sum += fx_src(ob_edge_uv(q_centerUv + q_o * q_cellUvSize * 0.8,
+            q_sum += fx_src(ob_edge_uv(q_centerUv + q_o * q_cellUvSize * 0.98,
                                        edgeMode));
         }
     }
@@ -222,18 +222,25 @@ vec4 ob_effect_main(vec2 uv) {
     vec2 q_centerUv = q_centerPx / q_region;
     int q_taps = ob_taps(quality);
     int q_grid = q_taps <= 16 ? 2 : (q_taps <= 32 ? 3 : (q_taps <= 48 ? 4 : 5));
-    vec4 q_avg = fx_straight(sc_cell_color(q_centerUv, q_pitch / q_region, q_grid));
-    float q_lum = pow(clamp(fx_luma(q_avg.rgb) * inputBrightness * 0.01, 0.0, 1.5),
+    vec4 q_avgP = sc_cell_color(q_centerUv, q_pitch / q_region, q_grid);
+    vec4 q_avg = fx_straight(q_avgP);
+    // Density from the cell composited over the background colour:
+    // premultiplied luminance = coverage x luminance, so a cell half
+    // covered by a letterform gets a mid-density glyph (previously the
+    // straight-alpha luminance made every touched cell full density).
+    float q_compLum = fx_luma(q_avgP.rgb)
+        + fx_luma(backgroundColor.rgb) * (1.0 - clamp(q_avgP.a, 0.0, 1.0));
+    float q_lum = pow(clamp(q_compLum * inputBrightness * 0.01, 0.0, 1.5),
                       1.0 / max(densityGamma, 0.05));
     q_lum = clamp((q_lum - 0.5) * (inputContrast * 0.01) + 0.5, 0.0, 1.0);
     // Edge boost: denser glyphs where neighbours differ.
     if (edgeBoost > 0.5) {
         vec2 q_du = vec2(q_pitch.x, 0.0) / q_region;
         vec2 q_dv = vec2(0.0, q_pitch.y) / q_region;
-        float q_ex = abs(fx_luma(fx_straight(fx_src(q_centerUv + q_du)).rgb)
-                       - fx_luma(fx_straight(fx_src(q_centerUv - q_du)).rgb));
-        float q_ey = abs(fx_luma(fx_straight(fx_src(q_centerUv + q_dv)).rgb)
-                       - fx_luma(fx_straight(fx_src(q_centerUv - q_dv)).rgb));
+        float q_ex = abs(fx_luma(fx_src(q_centerUv + q_du).rgb)
+                       - fx_luma(fx_src(q_centerUv - q_du).rgb));
+        float q_ey = abs(fx_luma(fx_src(q_centerUv + q_dv).rgb)
+                       - fx_luma(fx_src(q_centerUv - q_dv).rgb));
         q_lum = clamp(q_lum + (q_ex + q_ey) * edgeBoost * 0.01 * 0.6, 0.0, 1.0);
     }
     float q_density = invert > 0.5 ? 1.0 - q_lum : q_lum;
@@ -281,7 +288,10 @@ vec4 ob_effect_main(vec2 uv) {
                  * charRandomness * 0.01 * 0.18;
     // Glyph-space coordinates (5x7).
     vec2 q_lp = (q_local - 0.5 - q_shift) / max(glyphScale * 0.01 * q_scaleMul, 0.05);
-    if (abs(glyphRotation) > 0.001) q_lp = fx_rot(q_lp, glyphRotation);
+    float q_cellRot = glyphRotation
+        + (fx_hash(q_cell * 1.31 + seed * 3.0) - 0.5)
+          * charRandomness * 0.01 * 0.45;
+    if (abs(q_cellRot) > 0.001) q_lp = fx_rot(q_lp, q_cellRot);
     vec2 q_gp = (q_lp + 0.5) * vec2(5.0, 7.0);
     float q_weight = glyphWeight * 0.01;
     float q_fillMask = 0.0;
@@ -323,6 +333,11 @@ vec4 ob_effect_main(vec2 uv) {
         q_fill = fx_hsv2rgb(vec3(q_hue, 0.85, 0.35 + q_lum * 0.85));
     }
     q_fill = ob_sat(max(q_fill, vec3(0.0)), colorSaturation * 0.01) * q_bright;
+    // Per-cell brightness/hue variation so the field feels typeset, not stamped.
+    q_fill *= 0.86 + 0.28 * fx_hash(q_cell * 2.17 + seed);
+    if (charRandomness > 0.5)
+        q_fill = ob_hue(q_fill, (fx_hash(q_cell * 0.71 + seed * 5.0) - 0.5)
+                        * charRandomness * 0.01 * 0.7);
     // Background.
     vec4 q_src = fx_straight(fx_src(ob_edge_uv(uv, edgeMode)));
     vec4 q_bg = vec4(0.0);
@@ -445,7 +460,8 @@ vec4 ob_finish(vec4 q_eff, vec2 q_uv) {
         q_c.rgb *= 1.0 + sin(q_t*5.0+q_cell_h*6.2831)*scPulseCells/240.0;
         q_c.rgb *= 1.0 - step(0.86, fx_hash(floor(fx_px(q_uv)/20.0)
                    + floor(q_t*14.0))) * scFlickerCells/130.0;
-        float q_reveal = clamp(scTypewriter/100.0
+        float q_reveal = scTypewriter >= 99.5 ? 2.0
+            : clamp(scTypewriter/100.0
             + (scTypewriterSpeed > 0.01 ? fract(q_t*scTypewriterSpeed*0.14)-0.5 : 0.0),
             0.0, 1.0);
         float q_order = (q_uv.y*0.75 + q_uv.x*0.25);

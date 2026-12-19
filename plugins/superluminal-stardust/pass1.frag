@@ -191,67 +191,80 @@ float sd_life_curve(float q_life, float q_mode_f) {
          * (1.0 - smoothstep(0.62, 1.0, q_life) * 0.85) + 0.08;
 }
 vec4 aurea_main(vec2 uv) {
+    // Dense analytic particle field: up to 640 particles x replicas,
+    // one hash per particle, distance culling before colour/sprite work,
+    // hot core + wide halo sprite, velocity streak + trail ghosts,
+    // accumulated additively (pass 2 composites over the dimmed layer).
     vec2 q_px = fx_px(uv);
     vec2 q_res = aurea.region.zw;
     vec2 q_center = emitterPoint * q_res;
     float q_t = aurea.time.x;
     vec3 q_light = vec3(0.0);
     float q_cover = 0.0;
-    int q_count = int(floor(particleCount + 0.5));
+    float q_birth_k = clamp(sdBirthRate / 720.0, 0.25, 1.35);
+    float q_qual_k = quality < 0.5 ? 0.5 : quality < 1.5 ? 0.75
+                   : quality < 2.5 ? 1.0 : 1.25;
+    int q_count = int(clamp(particleCount * q_birth_k * q_qual_k,
+                            0.0, 640.0) + 0.5);
     int q_replicas = replicaMode < 0.5 ? 1
                    : int(floor(replicaCount + 0.5));
     int q_emitter = int(floor(emitterType + 0.5));
     int q_deformer = int(floor(deformerType + 0.5));
     int q_sprite = int(floor(spriteType + 0.5));
-    for (int q_i = 0; q_i < 64; ++q_i) {
+    int q_rmode = int(floor(replicaMode + 0.5));
+    float q_comp = clamp(sqrt(170.0 / max(float(q_count * q_replicas),
+                                          1.0)), 0.30, 1.0);
+    vec2 q_dir_vec = fx_dir(direction);
+    vec2 q_dp = deformerPoint * q_res;
+    float q_drag_k = drag * 0.014;
+    float q_tk = 6.2831853 / max(turbulenceScale, 20.0);
+    float q_rep_extent = q_replicas > 1
+        ? replicaSpacing * float(q_replicas - 1) * 0.62 : 0.0;
+    float q_cols = max(ceil(sqrt(float(max(q_count, 1)) * emitterSizeX
+                                 / max(emitterSizeY, 1.0))), 1.0);
+    vec2 q_grid_rows = vec2(q_cols,
+                            ceil(float(max(q_count, 1)) / q_cols));
+    vec2 q_sp0 = q_center + vec2(-emitterSizeX * 0.5, emitterSizeY * 0.35);
+    vec2 q_sp1 = q_center + vec2(-emitterSizeX * 0.1,
+                -emitterSizeY * (0.7 + 0.25 * sin(q_t * 0.6)));
+    vec2 q_sp2 = q_center + vec2(emitterSizeX * 0.25,
+                emitterSizeY * (0.65 + 0.25 * cos(q_t * 0.5)));
+    vec2 q_sp3 = q_center + vec2(emitterSizeX * 0.5, -emitterSizeY * 0.3);
+    for (int q_i = 0; q_i < 640; ++q_i) {
         if (q_i >= q_count) break;
         float q_fi = float(q_i);
         vec2 q_h1 = fx_hash2(vec2(q_fi * 1.71 + seed, 2.3));
-        vec2 q_h2 = fx_hash2(vec2(q_fi * 3.17 + seed, 7.9));
-        vec2 q_h3 = fx_hash2(vec2(q_fi * 5.03 + seed, 13.1));
-        
-        float q_life_dur = lifeDuration
-            * mix(0.65, 1.46, q_h1.x);
+        vec2 q_h2 = fract(q_h1 * vec2(7.13, 3.71) + vec2(0.37, 0.11));
+        vec2 q_h3 = fract(q_h1 * vec2(3.97, 9.31) + vec2(0.73, 0.29));
+        float q_life_dur = lifeDuration * mix(0.65, 1.46, q_h1.x);
         float q_phase = fract(q_t / max(q_life_dur, 0.1) + q_h1.y * 7.0);
         float q_age = q_phase * q_life_dur;
-        // --- birth position by emitter type (px, z in px-ish units) ---
         vec3 q_birth = vec3(q_center, 0.0);
         float q_mask = 1.0;
-        if (q_emitter == 1) {  // point
+        if (q_emitter == 1) {
             q_birth.xy += (q_h2 - 0.5) * 6.0;
-        } else if (q_emitter == 2) {  // box
+        } else if (q_emitter == 2) {
             q_birth.xy += (q_h2 - 0.5) * vec2(emitterSizeX, emitterSizeY);
-            q_birth.z = (q_h3.x - 0.5) * 272.0;
-        } else if (q_emitter == 3) {  // grid
-            float q_cols = ceil(sqrt(particleCount
-                                     * emitterSizeX
-                                     / max(emitterSizeY, 1.0)));
+            q_birth.z = (q_h3.x - 0.5) * sdEmitterSizeZ;
+        } else if (q_emitter == 3) {
             vec2 q_g = vec2(mod(q_fi, q_cols), floor(q_fi / q_cols));
-            vec2 q_rows = vec2(q_cols, ceil(particleCount / q_cols));
-            q_birth.xy += ((q_g + 0.5) / q_rows - 0.5)
+            q_birth.xy += ((q_g + 0.5) / q_grid_rows - 0.5)
                         * vec2(emitterSizeX, emitterSizeY)
                         + (q_h2 - 0.5) * 14.0;
-        } else if (q_emitter == 4) {  // ring
+        } else if (q_emitter == 4) {
             float q_ang = q_h2.x * 6.2831853 + q_t * 0.12;
             float q_rr = 0.82 + q_h2.y * 0.30;
             q_birth.xy += vec2(cos(q_ang) * emitterSizeX,
                                sin(q_ang) * emitterSizeY) * 0.5 * q_rr;
             q_birth.z = sin(q_ang * 2.0) * 108.8;
-        } else if (q_emitter == 5) {  // spline path (animated bezier)
+        } else if (q_emitter == 5) {
             float q_u = fract(q_h2.x + q_t * 0.015);
-            vec2 q_p0 = q_center + vec2(-emitterSizeX * 0.5,
-                                        emitterSizeY * 0.35);
-            vec2 q_p1 = q_center + vec2(-emitterSizeX * 0.1,
-                -emitterSizeY * (0.7 + 0.25 * sin(q_t * 0.6)));
-            vec2 q_p2 = q_center + vec2(emitterSizeX * 0.25,
-                emitterSizeY * (0.65 + 0.25 * cos(q_t * 0.5)));
-            vec2 q_p3 = q_center + vec2(emitterSizeX * 0.5,
-                                        -emitterSizeY * 0.3);
-            vec2 q_a = mix(q_p0, q_p1, q_u); vec2 q_b = mix(q_p1, q_p2, q_u);
-            vec2 q_c = mix(q_p2, q_p3, q_u);
+            vec2 q_a = mix(q_sp0, q_sp1, q_u);
+            vec2 q_b = mix(q_sp1, q_sp2, q_u);
+            vec2 q_c = mix(q_sp2, q_sp3, q_u);
             q_birth.xy = mix(mix(q_a, q_b, q_u), mix(q_b, q_c, q_u), q_u)
                        + (q_h3 - 0.5) * 26.0;
-        } else if (q_emitter == 6) {  // text & mask: layer alpha shapes it
+        } else if (q_emitter == 6) {
             vec2 q_cand = emitterPoint
                 + (q_h2 - 0.5) * vec2(emitterSizeX, emitterSizeY) / q_res;
             vec4 q_s = fx_src(clamp(q_cand, vec2(0.01), vec2(0.99)));
@@ -259,199 +272,234 @@ vec4 aurea_main(vec2 uv) {
                            0.0, 1.0);
             q_birth.xy = q_cand * q_res;
             if (q_mask < 0.04) continue;
-        } else {  // sphere / disc (default formation)
+        } else {
             float q_ang = q_h2.x * 6.2831853;
             float q_rr = sqrt(q_h2.y);
             q_birth.xy += vec2(cos(q_ang) * emitterSizeX,
                                sin(q_ang) * emitterSizeY) * 0.5 * q_rr;
-            q_birth.z = (q_h3.x - 0.5) * 299.2
+            q_birth.z = (q_h3.x - 0.5) * sdEmitterSizeZ * 1.25
                       * sqrt(max(1.0 - q_rr * q_rr, 0.0));
         }
-        // --- forces over life: velocity + drag, gravity, wind, swirl ---
-        float q_spread_ang = (q_h3.x - 0.5) * spread * 0.01 * 3.6;
-        vec2 q_vel = fx_dir(direction + q_spread_ang)
+        float q_spread_ang = (q_h3.x - 0.5) * spread * 0.036;
+        vec2 q_vel = fx_rot(q_dir_vec, q_spread_ang)
                    * speed * mix(0.35, 1.65, q_h1.x);
         if (q_emitter == 0 || q_emitter == 4) {
-            vec2 q_out = normalize(q_birth.xy - q_center + vec2(0.01));
-            q_vel += q_out * speed * 0.55;
+            vec2 q_out = q_birth.xy - q_center;
+            q_vel += q_out / max(length(q_out), 1.0) * speed * 0.55;
         }
-        float q_drag_k = drag * 0.01 * 1.4;
         float q_travel = q_drag_k > 0.01
             ? (1.0 - exp(-q_drag_k * q_age)) / q_drag_k : q_age;
         vec3 q_pos = q_birth;
         q_pos.xy += q_vel * q_travel
-                  + vec2(8.0, forceGravity) * 0.5 * q_age * q_age * 0.35
-                  + vec2(3.2, 0.0) * q_age;
+                  + vec2(8.0, forceGravity) * 0.175 * q_age * q_age
+                  + vec2(sdWindX, sdWindY) * 0.02 * q_age;
         q_pos.z += (q_h1.y - 0.5) * speed * q_travel * 0.8;
-        // Orbital swirl around the emitter centre (formation rotation).
-        vec2 q_rel = q_pos.xy - q_center;
-        float q_r = length(q_rel);
-        float q_swirl = swirlAmount * 0.01 * 1.5
-                      * exp(-q_r / max(emitterSizeX * 0.75, 30.0))
-                      * q_age;
-        q_pos.xy = q_center + fx_rot(q_rel, q_swirl);
-        // Turbulence: cheap curl-ish sine field, grows with age.
-        float q_tk = 6.2831853 / max(turbulenceScale, 20.0);
-        vec2 q_turb = vec2(
-            sin(q_pos.y * q_tk + q_t * 0.7 + q_h2.x * 6.28)
-          + 0.5 * sin(q_pos.x * q_tk * 1.7 - q_t * 0.91),
-            cos(q_pos.x * q_tk - q_t * 0.7 + q_h2.y * 6.28)
-          + 0.5 * cos(q_pos.y * q_tk * 1.7 + q_t * 0.7));
-        q_pos.xy += q_turb * turbulenceAmount * 0.01 * 34.0
-                  * (0.3 + q_phase);
-        // --- space deformers ---
-        vec2 q_dp = deformerPoint * q_res;
-        if (q_deformer == 1) {  // black hole: attract as they age + spiral
+        if (swirlAmount > 0.5) {
+            vec2 q_rel = q_pos.xy - q_center;
+            float q_swirl = swirlAmount * 0.015
+                * exp(-length(q_rel) / max(emitterSizeX * 0.75, 30.0))
+                * q_age;
+            q_pos.xy = q_center + fx_rot(q_rel, q_swirl);
+        }
+        if (turbulenceAmount > 0.5) {
+            vec2 q_turb = vec2(
+                sin(q_pos.y * q_tk + q_t * 0.7 + q_h2.x * 6.28)
+              + 0.5 * sin(q_pos.x * q_tk * 1.7 - q_t * 0.91),
+                cos(q_pos.x * q_tk - q_t * 0.7 + q_h2.y * 6.28));
+            q_pos.xy += q_turb * turbulenceAmount * 0.34
+                      * (0.3 + q_phase);
+        }
+        if (q_deformer == 1) {
             vec2 q_to = q_dp - q_pos.xy;
             float q_pull = deformerAmount * 0.01
                          * pow(q_phase, 1.7) * 0.92;
             q_pos.xy += q_to * q_pull;
             q_pos.xy = q_dp + fx_rot(q_pos.xy - q_dp,
                                      q_pull * 2.6 + q_phase * 1.2);
-        } else if (q_deformer == 2) {  // sphere push / container
+        } else if (q_deformer == 2) {
             vec2 q_from = q_pos.xy - q_dp;
             float q_d = length(q_from);
             float q_push = deformerAmount * 0.01
                 * exp(-pow(q_d / max(deformerRadius, 20.0), 2.0)) * 190.0;
-            q_pos.xy += normalize(q_from + vec2(0.01)) * q_push;
-        } else if (q_deformer == 3) {  // box contain (reflect inside)
+            q_pos.xy += q_from / max(q_d, 1.0) * q_push;
+        } else if (q_deformer == 3) {
             vec2 q_half = vec2(deformerRadius, deformerRadius * 0.72);
             float q_k = clamp(deformerAmount * 0.01, 0.0, 1.0);
             vec2 q_clamped = vec2(
                 ob_reflect(q_pos.x, q_dp.x - q_half.x, q_dp.x + q_half.x),
                 ob_reflect(q_pos.y, q_dp.y - q_half.y, q_dp.y + q_half.y));
             q_pos.xy = mix(q_pos.xy, q_clamped, q_k);
-        } else if (q_deformer == 4) {  // bend
+        } else if (q_deformer == 4) {
             float q_k = deformerAmount * 0.01;
             q_pos.x += sin((q_pos.y - q_dp.y)
                            / max(deformerRadius, 20.0) * 3.14159)
                      * 130.0 * q_k;
             q_pos.y += ((q_pos.x - q_dp.x) * (q_pos.x - q_dp.x))
                      / max(deformerRadius * 6.0, 60.0) * q_k;
-        } else if (q_deformer == 5) {  // twist
+        } else if (q_deformer == 5) {
             float q_d = length(q_pos.xy - q_dp);
-            float q_tw = deformerAmount * 0.01 * 2.4
+            float q_tw = deformerAmount * 0.024
                        * exp(-q_d / max(deformerRadius, 20.0));
             q_pos.xy = q_dp + fx_rot(q_pos.xy - q_dp, q_tw);
-        } else if (q_deformer == 6) {  // wave map
-            float q_k = deformerAmount * 0.01 * 46.0;
+        } else if (q_deformer == 6) {
+            float q_k = deformerAmount * 0.46;
             q_pos.xy += vec2(sin(q_pos.y * 0.021 + q_t * 1.7),
                              cos(q_pos.x * 0.019 - q_t * 1.4)) * q_k;
         }
-        // --- over-life size / opacity / colour, depth + DOF ---
         float q_size = particleSize
-            * mix(1.0 - sizeRandom * 0.007, 1.0 + sizeRandom * 0.011, q_h3.y)
+            * mix(1.0 - sizeRandom * 0.007, 1.0 + sizeRandom * 0.011,
+                  q_h3.y)
             * sd_life_curve(q_phase, sizeOverLife);
-        float q_opacity = sd_life_curve(q_phase, opacityOverLife)
-                        * q_mask;
         float q_persp = 620.0 / max(620.0 + q_pos.z, 160.0);
         q_size *= q_persp;
-        float q_focus_z = 0.0;
-        float q_dof = clamp(abs(q_pos.z - q_focus_z) / 300.0, 0.0, 1.0)
+        float q_dof = clamp(abs(q_pos.z) / 300.0, 0.0, 1.0)
                     * dofAmount * 0.01;
         q_size *= 1.0 + q_dof * 2.6;
-        q_opacity *= 1.0 - q_dof * 0.45;
-        float q_twinkle = 1.0 - twinkleAmount * 0.01
-            + twinkleAmount * 0.01
-            * pow(0.5 + 0.5 * sin(q_t * 10.05
-                                  + q_h1.x * 40.0), 2.0);
-        q_opacity *= q_twinkle;
-        vec3 q_col = sd_color(q_phase, q_h2.y,
-                              q_birth.xy / q_res);
+        q_size = max(q_size, 0.6);
         vec2 q_vel_now = q_vel * exp(-q_drag_k * q_age)
                        + vec2(8.0, forceGravity) * q_age * 0.35;
-        // --- replica copies ---
+        float q_speed_now = length(q_vel_now);
+        float q_stretch = 1.0 + motionBlur * 0.01
+                        * clamp(q_speed_now * 0.016, 0.0, 2.2);
+        float q_cull = q_size * (3.4 * q_stretch + 2.6)
+                     + q_rep_extent + q_speed_now * 0.10;
+        vec2 q_delta0 = q_px - q_pos.xy;
+        if (dot(q_delta0, q_delta0) > q_cull * q_cull) continue;
+        float q_opacity = sd_life_curve(q_phase, opacityOverLife)
+                        * q_mask * (1.0 - q_dof * 0.45) * q_comp;
+        float q_twinkle = 1.0 - twinkleAmount * 0.01
+            + twinkleAmount * 0.01
+            * pow(0.5 + 0.5 * sin(q_t * 10.05 + q_h1.x * 40.0), 2.0);
+        q_opacity *= q_twinkle;
+        vec3 q_col = vec3(0.0);
+        bool q_have_col = false;
+        vec2 q_axis = q_speed_now > 4.0 ? q_vel_now / q_speed_now
+                                        : vec2(0.0, -1.0);
         for (int q_rp = 0; q_rp < 6; ++q_rp) {
             if (q_rp >= q_replicas) break;
             float q_fr = float(q_rp);
             vec2 q_rpos = q_pos.xy;
             float q_rsize = q_size;
-            vec3 q_rcol = q_col;
-            int q_rmode = int(floor(replicaMode + 0.5));
-            if (q_rmode == 1) {  // offset cascade
+            float q_hue_mix = 0.0;
+            if (q_rmode == 1) {
                 q_rpos += fx_dir(0.96)
                         * (q_fr - float(q_replicas - 1) * 0.5)
                         * replicaSpacing;
                 q_rsize *= pow(0.84, q_fr);
-                q_rcol = mix(q_rcol, q_rcol.gbr, fract(q_fr * 0.34));
-            } else if (q_rmode == 2) {  // linear array
+                q_hue_mix = fract(q_fr * 0.34);
+            } else if (q_rmode == 2) {
                 q_rpos += vec2((q_fr - float(q_replicas - 1) * 0.5)
                                * replicaSpacing, 0.0);
-                q_rcol = mix(q_rcol, q_rcol.gbr, fract(q_fr * 0.22));
-            } else if (q_rmode == 3) {  // grid of copies
+                q_hue_mix = fract(q_fr * 0.22);
+            } else if (q_rmode == 3) {
                 vec2 q_g = vec2(mod(q_fr, 3.0), floor(q_fr / 3.0));
                 q_rpos += (q_g - vec2(1.0, 0.5)) * replicaSpacing;
                 q_rsize *= 0.84;
-            } else if (q_rmode == 4) {  // corners / ring around centre
+            } else if (q_rmode == 4) {
                 float q_ang = q_fr / max(float(q_replicas), 1.0)
                             * 6.2831853;
                 q_rpos = q_center + fx_rot(q_pos.xy - q_center, q_ang)
                        + vec2(cos(q_ang), sin(q_ang)) * replicaSpacing;
-                q_rcol = mix(q_rcol, q_rcol.gbr, fract(q_fr * 0.5));
-            } else if (q_rmode == 5) {  // mirror
+                q_hue_mix = fract(q_fr * 0.5);
+            } else if (q_rmode == 5) {
                 if (mod(q_fr, 2.0) > 0.5)
                     q_rpos.x = 2.0 * q_center.x - q_rpos.x;
                 if (q_fr > 1.5)
                     q_rpos.y = 2.0 * q_center.y - q_rpos.y;
-                q_rcol = mix(q_rcol, q_rcol.gbr, fract(q_fr * 0.28));
+                q_hue_mix = fract(q_fr * 0.28);
             }
-            // Sprite shape in velocity-aligned space (motion streaks).
-            vec2 q_local = q_px - q_rpos;
-            float q_speed_now = length(q_vel_now);
-            if (motionBlur > 0.5 && q_speed_now > 4.0) {
-                vec2 q_axis = q_vel_now / q_speed_now;
-                float q_along = dot(q_local, q_axis);
-                float q_perp = dot(q_local, vec2(-q_axis.y, q_axis.x));
-                float q_stretch = 1.0 + motionBlur * 0.01
-                                * q_speed_now * 0.010;
-                q_local = vec2(q_along / q_stretch, q_perp);
+            q_rsize = max(q_rsize, 0.6);
+            vec2 q_local0 = q_px - q_rpos;
+            float q_rcull = q_rsize * (3.4 * q_stretch + 2.6)
+                          + q_speed_now * 0.10;
+            if (dot(q_local0, q_local0) > q_rcull * q_rcull) continue;
+            if (!q_have_col) {
+                q_col = sd_color(q_phase, q_h2.y, q_birth.xy / q_res);
+                q_have_col = true;
             }
-            float q_rot = q_t * 0.96
-                        * (q_h2.x - 0.5) * 2.0 + q_h1.y * 6.2831853;
+            vec3 q_rcol = mix(q_col, q_col.gbr, q_hue_mix);
+            float q_along = dot(q_local0, q_axis);
+            float q_perp = dot(q_local0, vec2(-q_axis.y, q_axis.x));
+            vec2 q_local = vec2(q_along / q_stretch, q_perp);
+            float q_rot = q_t * 0.96 * (q_h2.x - 0.5) * 2.0
+                        + q_h1.y * 6.2831853;
             vec2 q_rl = fx_rot(q_local, q_rot);
-            float q_d = length(q_rl) / max(q_rsize, 0.6);
-            if (q_d > 4.5) continue;
-            float q_soft = 1.84;
-            float q_sprite_a;
-            if (q_sprite == 1) {  // glow star with cross flare
-                float q_core = exp(-q_d * q_d * 3.4);
-                float q_cross = exp(-abs(q_rl.x) / max(q_rsize, 0.6) * 2.6)
-                              * exp(-abs(q_rl.y) / max(q_rsize, 0.6) * 0.55)
-                              + exp(-abs(q_rl.y) / max(q_rsize, 0.6) * 2.6)
-                              * exp(-abs(q_rl.x) / max(q_rsize, 0.6) * 0.55);
-                q_sprite_a = q_core + q_cross * 0.5;
-            } else if (q_sprite == 2) {  // cloud / smoke puff
-                float q_n = fx_fbm(q_rl / max(q_rsize, 0.6) * 1.6
-                                   + vec2(q_h1.x * 19.0, q_h2.y * 23.0)
-                                   + q_t * 0.07, 3);
-                q_sprite_a = smoothstep(1.25, 0.15, q_d)
-                           * (0.25 + 1.15 * q_n);
-            } else if (q_sprite == 3) {  // ring
-                q_sprite_a = exp(-pow((q_d - 0.72) * 3.4, 2.0));
-            } else if (q_sprite == 4) {  // spark streak
-                q_sprite_a = exp(-pow(q_rl.y / max(q_rsize * 0.30, 0.5),
-                                      2.0))
-                           * exp(-pow(q_rl.x / max(q_rsize * 2.6, 1.0),
-                                      2.0));
-            } else {  // soft round with hot core
-                q_sprite_a = exp(-q_d * q_d * q_soft)
-                           + exp(-q_d * q_d * 9.0) * 0.65;
+            float q_d2 = dot(q_local, q_local) / (q_rsize * q_rsize);
+            if (q_d2 < 10.5) {
+                float q_d = sqrt(q_d2);
+                float q_sprite_a;
+                if (q_sprite == 1) {
+                    float q_core = exp(-q_d2 * 3.4) * 1.25;
+                    float q_cross =
+                        exp(-abs(q_rl.x) / q_rsize * 2.6)
+                      * exp(-abs(q_rl.y) / q_rsize * 0.55)
+                      + exp(-abs(q_rl.y) / q_rsize * 2.6)
+                      * exp(-abs(q_rl.x) / q_rsize * 0.55);
+                    q_sprite_a = q_core + q_cross * 0.55
+                               + exp(-q_d2 * 0.8) * 0.30;
+                } else if (q_sprite == 2) {
+                    float q_n = fx_fbm(q_rl / q_rsize * 1.6
+                        + vec2(q_h1.x * 19.0, q_h2.y * 23.0)
+                        + q_t * 0.07, 3);
+                    q_sprite_a = smoothstep(1.6, 0.1, q_d)
+                               * (0.25 + 1.15 * q_n);
+                } else if (q_sprite == 3) {
+                    q_sprite_a = exp(-pow((q_d - 0.72) * 3.4, 2.0)) * 1.1
+                               + exp(-q_d2 * 1.4) * 0.35;
+                } else if (q_sprite == 4) {
+                    q_sprite_a = exp(-pow(q_rl.y / max(q_rsize * 0.30,
+                                                       0.5), 2.0))
+                               * exp(-pow(q_rl.x / max(q_rsize * 2.6,
+                                                       1.0), 2.0))
+                               * 1.3 + exp(-q_d2 * 1.2) * 0.30;
+                } else {
+                    q_sprite_a = exp(-q_d2 * 7.0) * 1.45
+                               + exp(-q_d2 * 1.7) * 0.62
+                               + exp(-q_d2 * 0.55) * 0.20;
+                }
+                float q_a = q_sprite_a * q_opacity
+                          * particleOpacity * 0.01;
+                vec3 q_hot = mix(q_rcol, vec3(1.0, 0.97, 0.92),
+                                 clamp(exp(-q_d2 * 7.0) * 0.55,
+                                       0.0, 0.7));
+                q_light += q_hot * q_a;
+                q_cover = max(q_cover, clamp(q_a, 0.0, 1.0));
             }
-            float q_a = q_sprite_a * q_opacity * particleOpacity * 0.01;
-            q_light += q_rcol * q_a;
-            q_cover = max(q_cover, clamp(q_a, 0.0, 1.0));
-            // Auxiliary satellite particle orbiting the parent.
+            if (motionBlur > 0.5 && q_speed_now > 12.0) {
+                for (int q_g = 1; q_g <= 2; ++q_g) {
+                    vec2 q_gp = q_rpos - q_vel_now
+                              * (0.045 * float(q_g)
+                                 * clamp(motionBlur / 65.0, 0.2, 2.0));
+                    vec2 q_gl = (q_px - q_gp) / q_rsize;
+                    float q_gd2 = dot(q_gl, q_gl);
+                    if (q_gd2 < 6.0) {
+                        float q_ga = exp(-q_gd2 * 2.0) * q_opacity
+                            * particleOpacity * 0.01
+                            * (q_g == 1 ? 0.34 : 0.16);
+                        q_light += q_rcol * q_ga;
+                        q_cover = max(q_cover, clamp(q_ga, 0.0, 1.0));
+                    }
+                }
+            }
             if (auxiliaryAmount > 0.5) {
-                float q_oang = q_t * 2.6 + q_h3.x * 6.2831853;
-                vec2 q_opos = q_rpos + vec2(cos(q_oang), sin(q_oang))
-                            * q_rsize * 2.3;
-                float q_od = length(q_px - q_opos)
-                           / max(q_rsize * 0.42, 0.5);
-                if (q_od < 3.5) {
-                    float q_oa = exp(-q_od * q_od * 2.6) * q_opacity
-                               * auxiliaryAmount * 0.01;
-                    q_light += q_rcol * q_oa * 1.2;
-                    q_cover = max(q_cover, clamp(q_oa, 0.0, 1.0));
+                for (int q_s = 0; q_s < 2; ++q_s) {
+                    float q_oang = q_t * (q_s == 0 ? 2.6 : -3.4)
+                                 + q_h3.x * 6.2831853
+                                 + float(q_s) * 2.4;
+                    vec2 q_opos = q_rpos
+                        + vec2(cos(q_oang), sin(q_oang))
+                        * q_rsize * (q_s == 0 ? 2.3 : 3.1);
+                    vec2 q_ol = (q_px - q_opos)
+                              / max(q_rsize * 0.42, 0.5);
+                    float q_od2 = dot(q_ol, q_ol);
+                    if (q_od2 < 9.0) {
+                        float q_oa = (exp(-q_od2 * 3.2) * 1.2
+                                    + exp(-q_od2 * 0.9) * 0.4)
+                            * q_opacity * auxiliaryAmount * 0.01
+                            * (q_s == 0 ? 1.0 : 0.6);
+                        q_light += q_rcol * q_oa * 1.2;
+                        q_cover = max(q_cover, clamp(q_oa, 0.0, 1.0));
+                    }
                 }
             }
         }

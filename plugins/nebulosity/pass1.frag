@@ -299,8 +299,8 @@ float neb_density(vec3 q_p, float q_evo) {
                           max(formDepth, 5.0) * 0.01);
     float q_r = baseForm < 0.5 ? length(q_q)
                                : max(max(abs(q_q.x), abs(q_q.y)), abs(q_q.z));
-    float q_rad = diameter * 0.011;
-    float q_shape = smoothstep(q_rad, q_rad * (1.0 - densityFeather * 0.009), q_r);
+    float q_rad = diameter * 0.015;
+    float q_shape = smoothstep(q_rad, q_rad * (1.0 - densityFeather * 0.007), q_r);
     if (q_shape <= 0.001) return 0.0;
     vec3 q_np = q_p * noiseScale + seed * 0.37;
     float q_n = neb_noise3(q_np, noise1Type, q_evo) * noise1Amount * 0.01
@@ -311,7 +311,7 @@ float neb_density(vec3 q_p, float q_evo) {
     if (noise3Amount > 0.5)
         q_n += neb_noise3(q_np * 4.31 + 19.1, noise3Type, q_evo * 0.7)
              * noise3Amount * 0.01 * noise3Enabled;
-    float q_d = (q_n - 0.62 + densityOffset * 0.01) * densityContrast * 0.01;
+    float q_d = (q_n - 0.48 + densityOffset * 0.01) * densityContrast * 0.01;
     return clamp(q_d, 0.0, 1.6) * q_shape;
 }
 vec4 ir_core_main(vec2 uv) {

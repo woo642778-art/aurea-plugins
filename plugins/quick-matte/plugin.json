@@ -1,14 +1,14 @@
 {
   "aureaPlugin": 3.1,
   "id": "community.baskl.quick-matte",
-  "version": "3.0.0",
+  "version": "3.1.0",
   "author": "aurea-plugins (independent implementation)",
   "name": {
     "en": "Quick Matte",
     "pt-BR": "Quick Matte"
   },
   "description": {
-    "en": "Cuts out the main subject with an estimated subject matte (background model, centre prior and saliency), edge refinement, despill, threshold and feather. Shader approximation with no AI model. Independent counterpart of the BASKl tool \"Quick Matte\" for AUREA, written from scratch (own maths, presets and look). Not affiliated with or endorsed by BASKl.",
+    "en": "Cuts out the main subject with an estimated subject matte (trimmed border background model, centre prior, saliency and focus cues), edge-aware guided refinement, choke/feather, garbage matte, green/blue despill and threshold. Shader approximation with no AI model. Independent counterpart of the BASKl tool \"Quick Matte\" for AUREA, written from scratch (own maths, presets and look). Not affiliated with or endorsed by BASKl.",
     "pt-BR": "Cuts out the main subject with an estimated subject matte (background model, centre prior and saliency), edge refinement, despill, threshold and feather. Aproximacao em shader, sem modelo de IA. Equivalente independente da ferramenta \"Quick Matte\" da BASKl para o AUREA, escrito do zero. Sem vinculo com a BASKl."
   },
   "category": "BASKl Keying",
@@ -35,7 +35,7 @@
         "Full Image",
         "Patches"
       ],
-      "default": 0
+      "default": 1
     },
     {
       "id": "analysisResolution",
@@ -59,7 +59,7 @@
       "id": "despillStrength",
       "type": "float",
       "label": "Despill Strength",
-      "default": 0.0,
+      "default": 0.55,
       "min": 0,
       "max": 1
     },
@@ -75,7 +75,7 @@
       "id": "feather",
       "type": "float",
       "label": "Feather",
-      "default": 0,
+      "default": 1.5,
       "min": 0,
       "max": 50
     },
@@ -156,6 +156,47 @@
       "default": 0,
       "min": -8,
       "max": 8
+    },
+    {
+      "id": "garbageAmt",
+      "type": "float",
+      "label": "Garbage Matte (%)",
+      "default": 0,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "garbageCenter",
+      "type": "point",
+      "label": "Garbage Matte Centre",
+      "default": [
+        0.5,
+        0.5
+      ]
+    },
+    {
+      "id": "garbageSize",
+      "type": "float",
+      "label": "Garbage Matte Size (%)",
+      "default": 70,
+      "min": 5,
+      "max": 150
+    },
+    {
+      "id": "garbageFeather",
+      "type": "float",
+      "label": "Garbage Matte Feather (%)",
+      "default": 25,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "temporalMatte",
+      "type": "float",
+      "label": "Temporal Matte Smooth (%)",
+      "default": 25,
+      "min": 0,
+      "max": 100
     },
     {
       "id": "blackClip",
@@ -1391,12 +1432,12 @@
       "name": "Default",
       "set": {
         "outputMode": 0,
-        "refineEdges": 0,
+        "refineEdges": 1,
         "analysisResolution": 1,
         "preview256": false,
-        "despillStrength": 0.0,
+        "despillStrength": 0.55,
         "threshold": 0.5,
-        "feather": 0,
+        "feather": 1.5,
         "invertMatte": false,
         "subjectBias": 52,
         "centerPrior": 55,
@@ -1519,7 +1560,15 @@
         "v3PremultFix": 0.0,
         "v3BlendMode": 0,
         "v3Mix": 100.0,
-        "v3Opacity": 100.0
+        "v3Opacity": 100.0,
+        "garbageAmt": 0,
+        "garbageCenter": [
+          0.5,
+          0.5
+        ],
+        "garbageSize": 70,
+        "garbageFeather": 25,
+        "temporalMatte": 25
       }
     },
     {
@@ -1703,5 +1752,8 @@
       }
     }
   ],
-  "margin": 96
+  "margin": 96,
+  "uses": [
+    "history"
+  ]
 }

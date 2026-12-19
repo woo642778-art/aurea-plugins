@@ -118,7 +118,12 @@ vec4 bf_finish(vec4 orig, vec3 rgb, float alpha) {
     mixed = mix(mixed, orig.rgb, blendOriginal * 0.01);
     float outA = mix(orig.a, alpha, amount * 0.01);
     outA = mix(outA, orig.a, blendOriginal * 0.01);
-    return fx_out(vec4(mixed, outA));
+    // Premultiplied output: `mixed` is the straight composite and the
+    // halo part is premultiplied energy, so outside the layer
+    // (orig.a = 0) mixed - orig.rgb IS the premultiplied rgb. fx_out
+    // multiplied it by the expanded alpha a second time.
+    vec3 premult = mix(mixed - orig.rgb, mixed, clamp(orig.a, 0.0, 1.0));
+    return vec4(max(premult, vec3(0.0)), clamp(outA, 0.0, 1.0));
 }
 int bf_taps(float q) {
     int qi = int(floor(q + 0.5));
@@ -142,21 +147,38 @@ vec3 bf_grain(vec2 px, float seedVal, float frame) {
                 fx_hash(g + vec2(3.41, 27.97))) - 0.5;
 }
 
-vec3 ha_extract(vec3 lin) {
-    float thresh = mix(0.78, 0.03, sensitivity * 0.01) * exp2(thresholdOffset);
-    float energy = max(lin.r * 1.18, max(lin.g * 0.78, lin.b * 0.42));
-    float soft = max(thresholdSoftness * 0.01, 0.02);
-    float over = smoothstep(thresh, thresh + soft, energy);
-    float amt = pow(over, max(energyGamma, 0.1)) *
-                clamp(energy - thresh * 0.55, 0.0, 1.6);
-    return vec3(amt * (0.45 + lin.r * 0.75),
-                amt * lin.g * 0.8, amt * lin.b * 0.5);
+
+float ha_energy(vec3 lin) {
+    float m = max(max(lin.r * 1.12, lin.g * 0.92), lin.b * 0.55);
+    return pow(max(m, 0.0), 0.4545);
 }
+float ha_knee(float e, float thr, float knee) {
+    float x = clamp((e - thr) / max(knee, 0.02) * 0.5 + 0.5, 0.0, 1.0);
+    float s = x * x * (3.0 - 2.0 * x);
+    float over = max(e - thr, 0.0);
+    return s * (0.14 + 1.90 * over + 1.10 * over * over);
+}
+vec4 ha_extract(vec3 lin, float thr, float knee) {
+    float amt = ha_knee(ha_energy(lin), thr, knee);
+    float mx = max(max(lin.r, lin.g), max(lin.b, 1e-4));
+    vec3 tint = mix(vec3(1.0), lin / mx, 0.35);
+    return vec4(tint * amt, amt);
+}
+float ha_lift(float e, float g) { return pow(clamp(e, 0.0, 1.6), g); }
+vec3 ha_tintN(vec3 c) {
+    float m = max(max(c.r, c.g), max(c.b, 1e-4));
+    return c / m;
+}
+
 vec4 aurea_main(vec2 uv) {
-    float radius = (3.0 + soften * 0.30) * radiusScale * 0.01;
+    // Tight gather of bright-pass energy (quarter-res pass).
+    float radius = min((4.0 + soften * 0.22) * radiusScale * 0.01, 90.0);
+    float thr = mix(0.92, 0.42, sensitivity * 0.01)
+              * exp2(thresholdOffset * 0.5);
+    float knee = 0.08 + thresholdSoftness * 0.0026;
     int taps = bf_taps(quality);
     vec2 stretch = vec2(1.0 + anamorphicAmount * 0.035, 1.0);
-    vec3 sum = vec3(0.0); float wsum = 0.0;
+    vec4 sum = vec4(0.0); float wsum = 0.0;
     for (int i = 0; i < 56; ++i) {
         if (i >= taps) break;
         float t = (float(i) + 0.5) / float(taps);
@@ -164,8 +186,12 @@ vec4 aurea_main(vec2 uv) {
         vec2 off = fx_rot(vec2(cos(ang), sin(ang)) * stretch,
                           anamorphicAngle) * radius * sqrt(t);
         vec4 s = fx_straight(fx_src(uv + fx_uv(off)));
-        float w = exp(-2.4 * t);
-        sum += ha_extract(s.rgb) * w; wsum += w;
+        vec4 e = ha_extract(s.rgb, thr, knee);
+        e.rgb *= pow(max(e.a, 0.0), max(energyGamma, 0.1) * 0.8)
+               / max(e.a, 1e-4);
+        e.a = pow(max(e.a, 0.0), max(energyGamma, 0.1) * 0.8);
+        float w = 1.0 / (1.0 + 2.6 * t);  // Lorentzian-ish heavy tail
+        sum += e * w * s.a; wsum += w;
     }
-    return vec4(sum / max(wsum, 1e-5), 1.0);
+    return sum / max(wsum, 1e-5);
 }

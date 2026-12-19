@@ -261,6 +261,22 @@ vec4 ir_closest_bez(vec2 q_p, vec2 q_a, vec2 q_b, vec2 q_c, vec2 q_d, int q_step
         }
         q_prev = q_cur;
     }
+    // Newton refinement: solve (B(t)-p).B'(t)=0 from the polyline seed.
+    for (int q_n = 0; q_n < 3; ++q_n) {
+        vec2 q_bp = ir_bez(q_a, q_b, q_c, q_d, q_bestU);
+        float q_u = q_bestU; float q_w = 1.0 - q_u;
+        vec2 q_d1 = 3.0 * q_w * q_w * (q_b - q_a)
+                  + 6.0 * q_w * q_u * (q_c - q_b)
+                  + 3.0 * q_u * q_u * (q_d - q_c);
+        vec2 q_d2 = 6.0 * q_w * (q_c - 2.0 * q_b + q_a)
+                  + 6.0 * q_u * (q_d - 2.0 * q_c + q_b);
+        vec2 q_r = q_bp - q_p;
+        float q_den = dot(q_d1, q_d1) + dot(q_r, q_d2);
+        if (abs(q_den) < 1e-4) break;
+        q_bestU = clamp(q_bestU - dot(q_r, q_d1) / q_den, 0.0, 1.0);
+    }
+    q_bestP = ir_bez(q_a, q_b, q_c, q_d, q_bestU);
+    q_bestD = length(q_p - q_bestP);
     vec2 q_tan = ir_bez_tan(q_a, q_b, q_c, q_d, q_bestU);
     float q_sign = sign(q_tan.x * (q_p.y - q_bestP.y) - q_tan.y * (q_p.x - q_bestP.x));
     return vec4(q_bestU, q_bestD * (q_sign == 0.0 ? 1.0 : q_sign), q_bestP);
@@ -292,24 +308,50 @@ vec4 ir_core_main(vec2 uv) {
     vec2 q_p2 = mix(fx_px(mask1Point2), fx_px(mask2Point2), q_bl);
     vec2 q_p3 = mix(fx_px(mask1Point3), fx_px(mask2Point3), q_bl);
     vec2 q_p4 = mix(fx_px(mask1Point4), fx_px(mask2Point4), q_bl);
-    vec4 q_cp = ir_closest_bez(q_px, q_p1, q_p2, q_p3, q_p4, 32);
+    vec4 q_cp = ir_closest_bez(q_px, q_p1, q_p2, q_p3, q_p4, 40);
     float q_u = q_cp.x;
     float q_d = q_cp.y;
-    if (invertPathDirection > 0.5) q_u = 1.0 - q_u;
-    {
-        float q_cells = 4.0 + basePointsDensity * 0.3;
-        float q_snap = (floor(q_u * q_cells)
-                        + smoothstep(0.15, 0.85, fract(q_u * q_cells)))
-                     / q_cells;
-        q_u = mix(q_u, q_snap, 0.25);
+    // True arc-length parameter (8-step Simpson on |B'|) so gradient,
+    // trim, taper and dots are evenly spaced along the stroke, plus the
+    // total path length in px for round caps / dab spacing.
+    float q_pathLen = 0.0; float q_arc = 0.0; float q_prevArc = 0.0;
+    for (int q_i = 0; q_i < 8; ++q_i) {
+        float q_t0 = float(q_i) / 8.0; float q_t1 = float(q_i + 1) / 8.0;
+        float q_tm = (q_t0 + q_t1) * 0.5;
+        vec2 q_d0 = 3.0 * (1.0 - q_t0) * (1.0 - q_t0) * (q_p2 - q_p1)
+                  + 6.0 * (1.0 - q_t0) * q_t0 * (q_p3 - q_p2)
+                  + 3.0 * q_t0 * q_t0 * (q_p4 - q_p3);
+        vec2 q_dm = 3.0 * (1.0 - q_tm) * (1.0 - q_tm) * (q_p2 - q_p1)
+                  + 6.0 * (1.0 - q_tm) * q_tm * (q_p3 - q_p2)
+                  + 3.0 * q_tm * q_tm * (q_p4 - q_p3);
+        vec2 q_d1 = 3.0 * (1.0 - q_t1) * (1.0 - q_t1) * (q_p2 - q_p1)
+                  + 6.0 * (1.0 - q_t1) * q_t1 * (q_p3 - q_p2)
+                  + 3.0 * q_t1 * q_t1 * (q_p4 - q_p3);
+        float q_seg = (length(q_d0) + 4.0 * length(q_dm)
+                       + length(q_d1)) / 48.0;
+        if (q_u >= q_t0 && q_u <= q_t1)
+            q_arc = q_prevArc + q_seg * (q_u - q_t0) * 8.0;
+        q_prevArc += q_seg; q_pathLen += q_seg;
     }
-    // distortion displaces the stroke bundle sideways
+    q_pathLen = max(q_pathLen, 1.0);
+    q_arc = clamp(q_arc, 0.0, q_pathLen);
+    q_u = q_arc / q_pathLen;
+    if (invertPathDirection > 0.5) { q_u = 1.0 - q_u; q_arc = q_pathLen - q_arc; }
+    // Distortion displaces each stroke sideways with its own phase, so
+    // the bundle weaves like real parallel brush strokes. The stroke
+    // index estimate comes from the signed distance before displacement.
+    float q_kEst = clamp(round(q_d / max(strokeSpacing, 0.5)),
+                         -floor(float(strokeCount) * 0.5),
+                         ceil(float(strokeCount) * 0.5) - 1.0);
     if (distortionAmount > 0.01) {
+        float q_detail = 2.0 + basePointsDensity * 0.06;
         if (distortionType < 0.5)
-            q_d += ir_fbm(vec2(q_u * 6.0, seed * 0.31)
+            q_d += ir_fbm(vec2(q_u * q_detail + q_kEst * 0.37,
+                               seed * 0.31 + q_kEst * 0.91)
                           + aurea.time.x * 0.12, 4) * distortionAmount;
         else
-            q_d += sin(q_u * 42.0 - aurea.time.x * 2.4) * distortionAmount * 0.55;
+            q_d += sin(q_u * 42.0 - aurea.time.x * 2.4
+                       + q_kEst * 0.55) * distortionAmount * 0.55;
     }
     if (sine1Amount > 0.01 || sine2Amount > 0.01) {
         float q_s1 = sin(q_u * sine1Frequency - aurea.time.x * 2.4)
@@ -332,7 +374,8 @@ vec4 ir_core_main(vec2 uv) {
             q_u, thicknessRampOffset, thicknessRampScale,
             thicknessRampLoop)), 0.0, 1.5) * 1.1,
         thicknessRampAmount * 0.01);
-    q_thickProfile *= sin(clamp(q_u, 0.0, 1.0) * 3.14159265) * 0.55 + 0.45;
+    float q_tip = pow(sin(clamp(q_u, 0.0, 1.0) * 3.14159265), 0.38);
+    q_thickProfile *= mix(0.12, 1.0, q_tip);
     float q_half = thickness * 0.5 * q_thickProfile;
     // parametric arrowheads widen the bundle near both ends
     if (arrowSize > 0.01) {
@@ -345,25 +388,33 @@ vec4 ir_core_main(vec2 uv) {
         q_half += arrowSize * 0.32 * q_head * (1.0 - abs(q_kNorm - 0.5) * 1.4);
     }
     float q_aa = 1.0 + feather;
-    float q_cover = smoothstep(q_half + q_aa, max(q_half - q_aa, 0.0), q_lineDist);
-    if (strokeMode > 0.5) {
-        float q_dotPhase = fract(q_u * aurea.layer.xy.x
-                                 / max(strokeSpacing * 2.2, 4.0)
-                                 + q_k * 0.37);
-        q_cover *= smoothstep(0.42, 0.30, abs(q_dotPhase - 0.5));
-    }
-    // trim window along the path
+    // Trim window in arc px; outside it the distance grows along the
+    // path too, which rounds the caps like a lifted brush.
     float q_trimU = fract(q_u - trimOffset * 0.01);
-    q_cover *= smoothstep(trimEnd * 0.01 + 0.004,
-                          trimEnd * 0.01 - 0.004, q_trimU)
-             * smoothstep(trimStart * 0.01 - 0.004,
-                          trimStart * 0.01 + 0.004, q_trimU);
+    float q_outPx = max(max(trimStart * 0.01 - q_trimU,
+                            q_trimU - trimEnd * 0.01), 0.0) * q_pathLen;
+    float q_effDist = sqrt(q_lineDist * q_lineDist + q_outPx * q_outPx);
+    if (strokeMode > 0.5) {
+        // Points mode: round dabs spaced in arc px, staggered per stroke.
+        float q_dab = max(strokeSpacing * 2.2, thickness * 2.4);
+        float q_phase = fract(q_arc / q_dab + q_k * 0.37) - 0.5;
+        float q_along = abs(q_phase) * q_dab;
+        q_effDist = sqrt(q_effDist * q_effDist + q_along * q_along);
+    }
+    float q_cover = smoothstep(q_half + q_aa, max(q_half - q_aa, 0.0),
+                               q_effDist);
+    // Bristle breakup: fine streaks along the stroke eat the edges.
+    float q_bristle = ir_fbm(vec2(q_arc * 0.045, q_k * 7.31 + seed), 3);
+    q_cover *= 0.82 + 0.36 * q_bristle
+             + smoothstep(q_half, 0.0, q_lineDist) * 0.18;
     float q_opProfile = mix(1.0,
         0.2 + clamp(opacityRamp(volna_ramp_u(
             q_u, opacityRampOffset, opacityRampScale,
             opacityRampLoop)), 0.0, 1.5) * 0.9,
         opacityRampAmount * 0.01);
-    float q_alpha = clamp(q_cover * q_opProfile * strokeOpacity * 0.01, 0.0, 1.0);
+    float q_strokeVar = 0.86 + 0.28 * fx_hash(vec2(q_k * 3.17, seed));
+    float q_alpha = clamp(q_cover * q_opProfile * q_strokeVar
+                          * strokeOpacity * 0.01, 0.0, 1.0);
     float q_gt = q_u + gradientOffset * 0.01
                + (fx_hash(vec2(q_k, seed)) - 0.5)
                  * gradientRandom * 0.01;
@@ -375,6 +426,10 @@ vec4 ir_core_main(vec2 uv) {
             spriteLayer, vec2(fract(q_u * 6.0), q_kNorm), 0.0));
         q_col = mix(q_col, q_spr.rgb, spriteAmount * 0.01 * q_spr.a);
     }
+    // Cylindrical tube shading across each stroke + hot centre line.
+    float q_tube = clamp(q_lineDist / max(q_half, 0.5), 0.0, 1.0);
+    q_col *= 0.78 + 0.42 * cos(q_tube * 1.5707963);
+    q_col += q_col * exp(-q_tube * q_tube * 6.0) * 0.35;
     vec4 q_src = fx_src(uv);
     vec4 q_stroke = fx_out(vec4(max(q_col, vec3(0.0)), q_alpha));
     vec4 q_res = q_stroke + q_src * (1.0 - q_alpha);

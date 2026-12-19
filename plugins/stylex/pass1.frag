@@ -276,44 +276,47 @@ vec3 vm_post(vec3 rgb, vec2 uv, vec4 glowTex) {
     return rgb;
 }
 
+vec3 b3_kuwahara(sampler2D tex, vec2 uv, vec3 centre, float r,
+                 float orient, float stretch) {
+    // Generalised Kuwahara: 8 sectors x 3 taps, proper per-sector
+    // variance, soft (inverse-variance) sector weighting instead of
+    // a hard pick, so painterly regions do not show sector seams.
+    // Sectors stretch along the edge tangent when orient is given.
+    vec3 sum = vec3(0.0); float wsum = 0.0;
+    vec2 along = vec2(cos(orient), sin(orient));
+    for (int i = 0; i < 8; ++i) {
+        float a = float(i) * 0.78539816;
+        vec2 dir = vec2(cos(a), sin(a));
+        float align = abs(dot(dir, along));
+        float rr = r * mix(1.0, stretch, align)
+                 * mix(1.0, 0.6, (1.0 - align) * clamp(stretch - 1.0,
+                                                        0.0, 1.0));
+        vec3 s1 = fx_straight(textureLod(tex,
+                      uv + fx_uv(dir * rr * 0.38), 0.0)).rgb;
+        vec3 s2 = fx_straight(textureLod(tex,
+                      uv + fx_uv(dir * rr * 0.72), 0.0)).rgb;
+        vec3 s3 = fx_straight(textureLod(tex,
+                      uv + fx_uv(dir * rr), 0.0)).rgb;
+        vec3 mean = (s1 + s2 + s3) / 3.0;
+        float var = (dot(s1 - mean, s1 - mean)
+                   + dot(s2 - mean, s2 - mean)
+                   + dot(s3 - mean, s3 - mean)) / 3.0
+                  + dot(mean - centre, mean - centre) * 0.35;
+        float w = 1.0 / (1.0 + var * 260.0);
+        w *= w;
+        sum += mean * w; wsum += w;
+    }
+    return sum / max(wsum, 1e-5);
+}
+
 vec4 aurea_main(vec2 uv) {
     vec2 grad = vm_sobel(uv, 2.0);
     float gLen = length(grad);
-    vec2 normal = gLen > 0.001 ? grad / gLen : vec2(1.0, 0.0);
-    vec2 tangent = vec2(-normal.y, normal.x);
+    float orient = atan(grad.y, grad.x) + 1.5707963;
     float radius = smoothRadius * (0.45 + styleScale * 0.011);
-    float elong = 1.0 + clamp(gLen * 3.0, 0.0, 1.0) * 0.9;
-    vec4 bestMean = fx_src(uv);
-    float bestVar = 1e5;
-    // 4 quadrants in the edge-aligned frame, 12 taps each
-    for (int q = 0; q < 4; ++q) {
-        float qa = float(q) * AUREA_PI * 0.5 + AUREA_PI * 0.25;
-        vec2 qDir = vec2(cos(qa), sin(qa));
-        vec4 sum = vec4(0.0);
-        float sumL = 0.0;
-        float sumL2 = 0.0;
-        float wSum = 0.0;
-        for (int i = 0; i < 12; ++i) {
-            float t = (float(i) + 0.5) / 12.0;
-            float ang = qa + (fx_hash(vec2(float(i), float(q))) - 0.5) *
-                        1.35;
-            float rad = radius * sqrt(t);
-            vec2 local = vec2(cos(ang), sin(ang)) * rad;
-            vec2 off = tangent * local.x * elong + normal * local.y;
-            vec4 s = fx_src(uv + fx_uv(off));
-            float w = exp(-1.6 * t);
-            sum += s * w;
-            float l = fx_luma(s.rgb);
-            sumL += l * w;
-            sumL2 += l * l * w;
-            wSum += w;
-        }
-        float meanL = sumL / max(wSum, 0.001);
-        float var = max(sumL2 / max(wSum, 0.001) - meanL * meanL, 0.0);
-        if (var < bestVar) {
-            bestVar = var;
-            bestMean = sum / max(wSum, 0.001);
-        }
-    }
-    return bestMean;
+    float stretch = 1.0 + clamp(gLen * 3.0, 0.0, 1.0) * 1.1;
+    vec4 centre = fx_straight(fx_src(uv));
+    vec3 k = b3_kuwahara(aurea_source, uv, centre.rgb,
+                         max(radius, 1.0), orient, stretch);
+    return fx_out(vec4(k, centre.a));
 }

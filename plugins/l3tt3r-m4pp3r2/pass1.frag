@@ -256,29 +256,34 @@ float lm_glyphRow(int glyph, int row) {
     return 0.0;
 }
 
-float lm_glyphMask(int glyph, vec2 local) {
-    int col = int(clamp(floor(local.x * 5.0), 0.0, 4.0));
-    int row = int(clamp(floor(local.y * 7.0), 0.0, 6.0));
+float lm_bit(int glyph, int col, int row) {
+    if (col < 0 || col > 4 || row < 0 || row > 6) return 0.0;
     float bits = lm_glyphRow(glyph, row);
-    float bit = mod(floor(bits / exp2(float(4 - col))), 2.0);
-    return bit;
+    return mod(floor(bits / exp2(float(4 - col))), 2.0);
+}
+float lm_glyphMask(int glyph, vec2 local) {
+    vec2 gp = local * vec2(5.0, 7.0) - vec2(0.5);
+    vec2 gi = floor(gp); vec2 gf = gp - gi;
+    float v00 = lm_bit(glyph, int(gi.x), int(gi.y));
+    float v10 = lm_bit(glyph, int(gi.x) + 1, int(gi.y));
+    float v01 = lm_bit(glyph, int(gi.x), int(gi.y) + 1);
+    float v11 = lm_bit(glyph, int(gi.x) + 1, int(gi.y) + 1);
+    float v = mix(mix(v00, v10, gf.x), mix(v01, v11, gf.x), gf.y);
+    return smoothstep(0.34, 0.62, v);
 }
 
 vec4 lm_cellSample(vec2 cellCenterUv, vec2 cellSizePx) {
+    // Always average premultiplied taps over the cell: alpha coverage is
+    // the density signal on text layers. Supersampling widens the kernel.
     int ss = int(floor(supersampling + 0.5));
-    if (ss == 0) return fx_straight(fx_src(cellCenterUv));
-    vec4 sum = vec4(0.0); float count = 0.0;
-    int n = ss == 1 ? 2 : 3;
-    for (int j = 0; j < 3; ++j) {
-        for (int i = 0; i < 3; ++i) {
-            if (i >= n || j >= n) continue;
-            vec2 off = (vec2(float(i), float(j)) / float(n - 1) - 0.5) *
-                       cellSizePx * 0.72;
-            sum += fx_straight(fx_src(cellCenterUv + fx_uv(off)));
-            count += 1.0;
+    float spread = ss == 0 ? 0.72 : (ss == 1 ? 0.86 : 1.0);
+    vec4 sum = vec4(0.0);
+    for (int j = -1; j <= 1; ++j)
+        for (int i = -1; i <= 1; ++i) {
+            vec2 off = vec2(float(i), float(j)) * 0.5 * cellSizePx * spread;
+            sum += fx_src(cellCenterUv + fx_uv(off));
         }
-    }
-    return sum / max(count, 1.0);
+    return sum / 9.0;
 }
 vec4 aurea_main(vec2 uv) {
     vec4 src = fx_straight(fx_src(uv));
@@ -296,8 +301,11 @@ vec4 aurea_main(vec2 uv) {
         local = fx_rot(local - 0.5, jr) + 0.5;
     }
     vec2 cellCenterPx = (cellId + 0.5) * cellSize;
-    vec4 cell = lm_cellSample(fx_uv(cellCenterPx), cellSize);
-    float density = fx_luma(cell.rgb) * (brightness * 0.01);
+    vec4 cellP = lm_cellSample(fx_uv(cellCenterPx), cellSize);
+    vec4 cell = fx_straight(cellP);
+    float compLum = fx_luma(cellP.rgb)
+        + fx_luma(backgroundColor.rgb) * (1.0 - clamp(cellP.a, 0.0, 1.0));
+    float density = compLum * (brightness * 0.01);
     density = pow(clamp(density, 0.0, 1.0), densityCurve);
     density = clamp((density - 0.5) * (contrast * 0.01) + 0.5, 0.0, 1.0);
     density = pow(clamp(density, 0.0, 1.0), gamma);
@@ -420,6 +428,7 @@ vec4 aurea_main(vec2 uv) {
         rgb = mix(rgb, vec3(0.0, 0.0, fg.b), mB * 0.55);
         alpha = max(alpha, max(mR, mB) * 0.8);
     }
+    fg *= 0.88 + 0.24 * fx_hash(cellId * 2.39 + float(seed));
     rgb = mix(rgb, fg, clamp(mask, 0.0, 1.0));
     alpha = max(alpha, mask);
     if (scanlineAmount > 0.01) {

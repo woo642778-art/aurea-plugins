@@ -177,7 +177,40 @@ vec4 ob_effect_main(vec2 uv) {
     // gate (widened by jitter-of-details) prevents ghosting.
     vec4 q_hist = textureLod(aurea_history, uv, 0.0);
     if (temporalRadius > 0.5 && q_hist.a > 0.01) {
-        vec3 q_h = fx_straight(q_hist).rgb;
+        // B2 motion-compensated temporal: diamond block search aligns the
+        // previous frame to the spatially-filtered current frame (5-tap
+        // patch SAD), so moving detail is averaged instead of ghosted or
+        // rejected. Search radius scales with Temporal Radius.
+        vec2 q_best = vec2(0.0);
+        float q_best_err = 1e6;
+        float q_step = 2.0 + temporalRadius * 3.0;
+        for (int q_level = 0; q_level < 4; ++q_level) {
+            for (int q_i = 0; q_i < 9; ++q_i) {
+                if (q_i >= 4 && q_i < 8 && q_level > 0) continue;
+                float q_ang = float(q_i - (q_i / 4) * 4) * AUREA_PI * 0.5 + (q_i >= 4 ? AUREA_PI * 0.25 : 0.0);
+                vec2 q_cand = q_i == 8 ? vec2(0.0)
+                    : q_best + vec2(cos(q_ang), sin(q_ang)) * q_step;
+                float q_err = 0.0;
+                for (int q_k = 0; q_k < 5; ++q_k) {
+                    vec2 q_off = vec2(0.0);
+                    if (q_k == 1) q_off = vec2(3.0, 0.0);
+                    if (q_k == 2) q_off = vec2(-3.0, 0.0);
+                    if (q_k == 3) q_off = vec2(0.0, 3.0);
+                    if (q_k == 4) q_off = vec2(0.0, -3.0);
+                    vec3 q_a = fx_straight(textureLod(fxa,
+                        uv + fx_uv(q_off), 0.0)).rgb;
+                    vec3 q_b = fx_straight(textureLod(aurea_history,
+                        uv + fx_uv(q_off + q_cand), 0.0)).rgb;
+                    q_err += abs(fx_luma(q_a) - fx_luma(q_b))
+                           + length(q_a - q_b) * 0.3;
+                }
+                q_err += length(q_cand) * 0.0006;
+                if (q_err < q_best_err) { q_best_err = q_err; q_best = q_cand; }
+            }
+            q_step *= 0.5;
+        }
+        vec3 q_h = fx_straight(textureLod(aurea_history,
+            uv + fx_uv(q_best), 0.0)).rgb;
         float q_diff = abs(fx_luma(q_rgb) - fx_luma(q_h))
                      + length(q_rgb - q_h) * 0.35;
         float q_thr = 0.015 + motionThreshold * 0.01 * 0.16

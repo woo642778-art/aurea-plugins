@@ -184,26 +184,86 @@ float sb_seg_digit(vec2 q_p, float q_digit) {
     return q_cov * step(0.0, q_vseg);
 }
 
-// Procedural 5x7 glyph: bits from a hash of the glyph id, so characters
-// look like dense katakana-ish strokes without any font asset.
-float mx_glyph(vec2 cellUv, float glyphId) {
-    vec2 g = vec2(5.0, 7.0);
-    vec2 cell = floor(cellUv * g);
-    if (cell.x < 0.0 || cell.x > 4.0 || cell.y < 0.0 || cell.y > 6.0) return 0.0;
-    float bit = fx_hash(vec2(glyphId * 17.31 + cell.x * 3.7,
-                             glyphId * 9.13 + cell.y * 5.9));
-    // Bias toward vertical strokes for a code feel.
-    float vStroke = fx_hash(vec2(glyphId * 3.1 + cell.x * 7.7, glyphId));
-    float on = step(0.52 - vStroke * 0.25, bit);
-    vec2 f = fract(cellUv * g);
-    float shape = smoothstep(0.08, 0.3, f.x) * smoothstep(0.92, 0.7, f.x)
-                * smoothstep(0.08, 0.3, f.y) * smoothstep(0.92, 0.7, f.y);
-    return on * shape;
+const int mx_glyph_rows[518] = int[518](14,17,17,31,17,17,17,30,17,17,30,17,17,30,14,17,16,16,16,17,14,28,18,17,17,17,18,28,31,16,16,30,16,16,31,31,16,16,30,16,16,16,14,17,16,23,17,17,15,17,17,17,31,17,17,17,14,4,4,4,4,4,14,7,2,2,2,2,18,12,17,18,20,24,20,18,17,16,16,16,16,16,16,31,17,27,21,21,17,17,17,17,25,21,19,17,17,17,14,17,17,17,17,17,14,30,17,17,30,16,16,16,14,17,17,17,21,18,13,30,17,17,30,20,18,17,15,16,16,14,1,1,30,31,4,4,4,4,4,4,17,17,17,17,17,17,14,17,17,17,17,17,10,4,17,17,17,21,21,27,17,17,10,4,4,4,10,17,17,10,4,4,4,4,4,31,1,2,4,8,16,31,14,17,19,21,25,17,14,4,12,4,4,4,4,14,14,17,1,6,8,16,31,31,2,4,2,1,17,14,2,6,10,18,31,2,2,31,16,30,1,1,17,14,6,8,16,30,17,17,14,31,1,2,4,8,8,8,14,17,17,14,17,17,14,14,17,17,15,1,2,12,10,10,31,10,31,10,10,14,17,23,21,22,16,14,4,15,20,14,5,30,4,25,26,2,4,8,11,19,12,18,20,8,21,18,13,0,21,14,31,14,21,0,0,4,4,14,4,4,0,0,0,31,0,31,0,0,2,4,8,16,8,4,2,8,4,2,1,2,4,8,1,2,2,4,8,8,16,14,17,1,6,4,0,4,4,4,4,4,4,0,4,14,8,8,8,8,8,14,14,2,2,2,2,2,14,6,8,8,28,8,8,6,12,2,2,7,2,2,12,0,12,12,0,12,12,0,0,12,12,0,12,4,8,0,0,0,14,0,0,0,0,0,0,0,0,0,31,0,0,9,22,0,0,0,4,10,17,0,0,0,0,16,8,8,4,2,2,1,4,4,4,4,4,4,4,0,0,0,0,0,12,12,0,0,0,0,12,4,8,2,4,8,8,8,4,2,8,4,2,2,2,4,8,31,4,4,14,4,10,17,17,17,31,4,4,4,14,14,1,6,8,16,16,14,30,1,14,1,1,17,14,4,31,4,14,21,17,0,16,16,30,17,17,17,30,14,17,2,4,8,16,31,21,21,31,4,14,21,17,31,31,31,31,31,31,31);
+// glyph order: A B C D E F G H I J K L M N O P Q R S T U V W X Y Z 0 1 2 3 4 5 6 7 8 9 # @ $ % & * + = < > / ? ! [ ] { } : ; - _ ~ ^ \ | . , ( ) KANA1 KANA2 KANA3 KANA4 KANA5 KANA6 KANA7 KANA8 BLOCK
+
+float mx_bit(int q_g, int q_x, int q_y) {
+    if (q_x < 0 || q_x > 4 || q_y < 0 || q_y > 6) return 0.0;
+    int q_row = mx_glyph_rows[q_g * 7 + q_y];
+    return float((q_row >> (4 - q_x)) & 1);
+}
+float mx_glyph(int q_g, vec2 q_local, float q_weight) {
+    // q_local 0..1 in cell; bilinear bitmap + threshold = anti-aliased glyph.
+    vec2 q_p = q_local * vec2(5.0, 7.0) - vec2(0.5);
+    vec2 q_i = floor(q_p); vec2 q_f = q_p - q_i;
+    int q_x = int(q_i.x); int q_y = int(q_i.y);
+    float q_a = mix(mx_bit(q_g, q_x, q_y), mx_bit(q_g, q_x + 1, q_y), q_f.x);
+    float q_b = mix(mx_bit(q_g, q_x, q_y + 1), mx_bit(q_g, q_x + 1, q_y + 1), q_f.x);
+    float q_v = mix(q_a, q_b, q_f.y);
+    float q_th = clamp(0.52 - (q_weight - 1.0) * 0.5, 0.12, 0.85);
+    return smoothstep(q_th - 0.18, q_th + 0.18, q_v);
+}
+
+// Glyph by set: 0 katakana-ish strokes, 1 binary, 2 hex, 3 blocks, 4 ASCII.
+float mx_glyph_set(vec2 q_local, float q_id, float q_set) {
+    int q_s = int(floor(q_set + 0.5));
+    int q_g;
+    if (q_s == 1) q_g = 26 + int(mod(q_id, 2.0));            // 0/1
+    else if (q_s == 2) q_g = int(mod(q_id, 16.0)) < 10       // 0-9 A-F
+        ? 26 + int(mod(q_id, 16.0)) : int(mod(q_id, 16.0)) - 10;
+    else if (q_s == 3) q_g = mod(q_id, 3.0) < 1.0 ? 73
+        : (mod(q_id, 3.0) < 2.0 ? 36 : 14);                  // block # O
+    else if (q_s == 4) q_g = int(mod(q_id, 62.0));           // A-Z0-9 sym
+    else q_g = 65 + int(mod(q_id, 8.0));                     // kana strokes
+    return mx_glyph(q_g, q_local, 1.08);
+}
+// One rain layer. Returns rgb contribution; q_depth scales size/speed/alpha.
+vec3 mx_rain(vec2 q_work, vec2 q_res, float q_t, float q_depth,
+             float q_imgSig, vec3 q_srcCol) {
+    float q_cellPx = max(glyphSize, 5.0) * q_depth;
+    vec2 q_grid = vec2(q_res.x / q_cellPx, q_res.y / (q_cellPx * 1.38));
+    vec2 q_cellId = floor(q_work * q_grid);
+    vec2 q_local = fract(q_work * q_grid);
+    float q_colRnd = fx_hash(vec2(q_cellId.x + q_depth * 31.0, seed * 0.61));
+    float q_colOn = step(1.0 - rainDensity * 0.01, q_colRnd);
+    if (q_colOn < 0.5) return vec3(0.0);
+    float q_speed = rainSpeed * mix(1.0, 0.35 + q_colRnd * 1.6,
+                                    columnVariance * 0.01)
+                  * (0.55 + q_depth * 0.55);
+    float q_trail = mix(4.0, q_grid.y * 0.95, trailLength * 0.01);
+    float q_cycle = q_grid.y + q_trail + 6.0;
+    float q_head = fract(q_colRnd * 7.31 + q_t * q_speed * 0.11) * q_cycle - 3.0;
+    if (mirrorRain > 0.5) q_head = q_grid.y + 3.0 - q_head;
+    float q_behind = mirrorRain > 0.5 ? q_cellId.y - q_head
+                                      : q_head - q_cellId.y;
+    if (q_behind < -1.0 || q_behind > q_trail) return vec3(0.0);
+    float q_fade = clamp(1.0 - q_behind / max(q_trail, 1.0), 0.0, 1.0);
+    q_fade = pow(q_fade, 1.35);
+    float q_headK = smoothstep(1.4, 0.0, abs(q_behind));
+    float q_tick = floor(q_t * glyphChangeRate
+                         + fx_hash(q_cellId + seed) * 5.0);
+    float q_gid = floor(fx_hash(q_cellId * 1.37 + q_tick * 0.71
+                                + seed * 0.23 + q_depth * 9.0) * 64.0);
+    vec2 q_gLocal = vec2((q_local.x - 0.5) / 0.86 + 0.5,
+                         (q_local.y - 0.5) / 0.94 + 0.5);
+    float q_glyph = (q_gLocal.x < 0.0 || q_gLocal.x > 1.0 ||
+                     q_gLocal.y < 0.0 || q_gLocal.y > 1.0) ? 0.0
+        : mx_glyph_set(q_gLocal, q_gid, glyphSet);
+    q_glyph = pow(q_glyph, mix(0.6, 1.6, glyphSharpness * 0.01));
+    // Image influence: rain is faint everywhere, bright inside the
+    // layer's alpha/luminance so the text/image emerges from the rain.
+    float q_imgK = mix(1.0, 0.16 + q_imgSig * 1.85, imageInfluence * 0.01);
+    float q_k = q_glyph * q_fade * q_imgK * (0.35 + q_depth * 0.75);
+    vec3 q_col = mix(rainColor.rgb, q_srcCol, colorizeAmount * 0.01);
+    vec3 q_out = q_col * q_k * (brightness * 0.01)
+               * (1.0 + trailGlow * 0.01 * q_fade);
+    q_out += headColor.rgb * q_glyph * q_headK * q_imgK
+           * (headGlow * 0.01) * (0.4 + q_depth * 0.7);
+    return q_out;
 }
 vec4 aurea_main(vec2 uv) {
     float t = aurea.time.x;
     vec2 res = aurea.region.zw;
-    // Screen curvature + distortion first, everything samples through it.
     vec2 cuv = uv - 0.5;
     float curve = screenCurvature * 0.01;
     cuv *= 1.0 + dot(cuv, cuv) * curve * 0.55;
@@ -211,55 +271,34 @@ vec4 aurea_main(vec2 uv) {
     vec2 work = cuv + 0.5;
     vec4 src = fx_src(work);
     vec4 srcS = fx_straight(src);
-    float imgLum = fx_luma(srcS.rgb);
-    if (invertImage > 0.5) imgLum = 1.0 - imgLum;
-    imgLum = clamp((imgLum - 0.5) * (imageContrast * 0.01) + 0.5, 0.0, 1.0);
-    imgLum = smoothstep(imageThreshold * 0.01, 1.0, imgLum);
+    // Signal from alpha coverage + luminance (text layers segment by alpha).
+    float imgSig = clamp(src.a * (0.35 + 0.65 * clamp(fx_luma(srcS.rgb), 0.0, 1.0)), 0.0, 1.0);
+    if (invertImage > 0.5) imgSig = 1.0 - imgSig;
+    imgSig = clamp((imgSig - 0.5) * (imageContrast * 0.01) + 0.5, 0.0, 1.0);
+    imgSig = smoothstep(imageThreshold * 0.01, 0.85, imgSig);
     int modeI = int(floor(mode + 0.5));
     vec3 col = backgroundColor.rgb
-             + srcS.rgb * (backgroundImage * 0.01) * 0.6;
-    // ---- Code rain ----
+             + srcS.rgb * src.a * (backgroundImage * 0.01) * 0.8;
     if (modeI == 0 || modeI == 2 || modeI == 3) {
-        float cellPx = max(glyphSize, 4.0);
-        vec2 grid = vec2(res.x / cellPx, res.y / (cellPx * 1.35));
-        vec2 cellId = floor(work * grid);
-        vec2 cellUv = fract(work * grid);
-        float colRnd = fx_hash(vec2(cellId.x, seed * 0.61));
-        float colOn = step(1.0 - rainDensity * 0.01, colRnd);
-        float speed = rainSpeed * mix(1.0, 0.35 + colRnd * 1.5,
-                                      columnVariance * 0.01);
-        float trail = mix(4.0, grid.y * 0.9, trailLength * 0.01);
-        float headPos = fract(colRnd * 7.0 + t * speed * 0.14) * (grid.y + trail);
-        if (mirrorRain > 0.5) headPos = grid.y + trail - headPos;
-        float distBehind = headPos - cellId.y;
-        float trailFade = clamp(1.0 - distBehind / max(trail, 1.0), 0.0, 1.0);
-        trailFade = pow(trailFade, 1.6);
-        float inTrail = step(0.0, distBehind) * step(distBehind, trail);
-        float headK = smoothstep(1.6, 0.0, abs(distBehind));
-        float glyphTick = floor(t * glyphChangeRate
-                                + fx_hash(cellId + seed) * 4.0);
-        float glyphId = floor(fx_hash(cellId * 1.37 + glyphTick * 0.71
-                                      + seed * 0.23) * 64.0);
-        float glyph = mx_glyph(cellUv, glyphId);
-        glyph = pow(glyph, mix(0.55, 1.7, glyphSharpness * 0.01));
-        float imgK = mix(1.0, imgLum * 1.6, imageInfluence * 0.01);
-        float rainK = glyph * inTrail * trailFade * colOn * imgK;
-        vec3 glyphColor = mix(rainColor.rgb, srcS.rgb, colorizeAmount * 0.01);
-        col += glyphColor * rainK * (brightness * 0.01);
-        col += headColor.rgb * glyph * headK * colOn * imgK
-             * (headGlow * 0.01) * 0.9;
-        col += rainColor.rgb * rainK * (trailGlow * 0.01) * 0.35;
-        // Depth fade: dimmer rain toward the bottom of the screen.
-        col *= 1.0 - (depthFade * 0.01) * work.y * 0.5;
+        // Two depth layers: small dim far rain + large bright near rain.
+        col += mx_rain(work, res, t, 0.62, imgSig, srcS.rgb) * 0.55;
+        col += mx_rain(work, res, t, 1.0, imgSig, srcS.rgb);
+        col *= 1.0 - (depthFade * 0.01) * work.y * 0.35;
         if (modeI == 3) {
-            // Terminal: static text rows brightened by the image.
-            float textGlyph = mx_glyph(cellUv,
-                floor(fx_hash(cellId * 2.11 + seed) * 64.0));
-            col += rainColor.rgb * textGlyph * imgLum * 0.85
-                 * (brightness * 0.01);
+            // Terminal: static glyph field brightened by the image signal.
+            float cellPx = max(glyphSize, 5.0);
+            vec2 grid = vec2(res.x / cellPx, res.y / (cellPx * 1.38));
+            vec2 cellId = floor(work * grid);
+            vec2 local = fract(work * grid);
+            vec2 gLocal = vec2((local.x - 0.5) / 0.86 + 0.5,
+                               (local.y - 0.5) / 0.94 + 0.5);
+            float g = (gLocal.x < 0.0 || gLocal.x > 1.0 ||
+                       gLocal.y < 0.0 || gLocal.y > 1.0) ? 0.0
+                : mx_glyph_set(gLocal,
+                      floor(fx_hash(cellId * 2.11 + seed) * 64.0), glyphSet);
+            col += rainColor.rgb * g * imgSig * 0.9 * (brightness * 0.01);
         }
     }
-    // ---- Pixel screen ----
     if (modeI == 1 || modeI == 2) {
         float cellPx = max(pixelResolution, 3.0);
         vec2 grid = res / cellPx;
@@ -288,22 +327,23 @@ vec4 aurea_main(vec2 uv) {
             shape = max(step(abs(cellUv.x), 0.16) * step(abs(cellUv.y), 0.5 - gap),
                         step(abs(cellUv.y), 0.16) * step(abs(cellUv.x), 0.5 - gap));
         }
-        vec3 pixelCol = cellSrc.rgb * (brightness * 0.01);
+        vec3 pixelCol = cellSrc.rgb * cellSrc.a * (brightness * 0.01);
         if (modeI == 1) col = mix(backgroundColor.rgb, pixelCol, shape);
         else col += pixelCol * shape * 0.55;
     }
-    // Scanlines + flicker + split.
-    float scan = 1.0 - (scanlines * 0.01) * 0.55
+    float scan = 1.0 - (scanlines * 0.01) * 0.45
                * (0.5 + 0.5 * sin(work.y * scanlineCount * 6.2831853));
     col *= scan;
-    col *= 1.0 - (flickerAmount * 0.01) * 0.35
+    col *= 1.0 - (flickerAmount * 0.01) * 0.30
          * fx_hash(vec2(floor(t * 24.0), seed));
-    vec4 outCol = fx_out(vec4(col, max(srcS.a, 0.0)));
     if (rgbSplit > 0.5) {
-        vec2 off = fx_uv(vec2(rgbSplit, 0.0));
-        vec4 shifted = fx_out(vec4(col, srcS.a));
-        outCol.r = shifted.r;
-        outCol.b = fx_out(vec4(col * vec3(0.6, 0.8, 1.15), srcS.a)).b;
+        float lumC = fx_luma(col);
+        col = mix(col, col * vec3(1.0 + rgbSplit * 0.03, 1.0,
+                                  1.0 + rgbSplit * 0.05),
+                  clamp(lumC * 2.0, 0.0, 1.0));
     }
+    // Opaque output: the rain + background replace the layer (previously
+    // alpha was copied from the source, clipping rain to the glyphs).
+    vec4 outCol = fx_out(vec4(col, 1.0));
     return mix(fx_src(uv), outCol, clamp(amount * 0.01, 0.0, 1.0));
 }

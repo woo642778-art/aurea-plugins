@@ -278,16 +278,43 @@ float vs_saliency(vec2 uv) {
                               0.25, 0.0, 1.0);
         sal = mix(sal, softSal, clamp(blurRadius / 50.0, 0.0, 0.8));
     }
-    float tile = max(tileCount, 1.0);
-    vec2 tileId = floor(uv * tile);
-    sal *= 0.9 + 0.2 * fx_hash(tileId + float(seed) * 0.01);
-    if (attentionHead > -0.5) {
-        sal *= 0.75 + 0.5 * fx_hash(vec2(attentionHead, 3.7));
+    // Colour uniqueness vs the wide surround + search-target hue
+    // gate. Attention Head / Target Class reshape the saliency
+    // curve deterministically (no hash noise pretending to detect).
+    float uniq = clamp(length(orig.rgb - wide.rgb) * 1.9, 0.0, 1.0);
+    sal = clamp(sal * 0.78 + uniq * 0.34, 0.0, 1.0);
+    int st = int(floor(searchTarget + 0.5));
+    if (st > 0) {
+        vec3 hsvS = fx_rgb2hsv(fx_srgb(max(orig.rgb, vec3(0.0))));
+        float gate = 0.35;
+        if (st == 1) gate += 0.65 * clamp((orig.r - orig.b) * 3.0,
+                                          0.0, 1.0)
+                            * smoothstep(0.04, 0.3, fx_luma(orig.rgb));
+        else if (st == 2) gate += 0.65 * (1.0 - clamp(
+                            abs(orig.r - orig.b) * 4.0, 0.0, 1.0))
+                            * (1.0 - smoothstep(0.55, 0.95, uv.y));
+        else if (st == 3) gate += 0.65 * clamp(
+                            (orig.g - max(orig.r, orig.b)) * 3.5,
+                            0.0, 1.0);
+        else if (st == 4) gate += 0.65 * clamp(
+                            abs(fx_luma(orig.rgb)
+                                - fx_luma(blurred.rgb)) * 6.0,
+                            0.0, 1.0);
+        else gate += 0.65 * smoothstep(0.5, 0.95, fx_luma(orig.rgb));
+        sal *= gate;
     }
-    if (targetClass > -0.5) {
-        sal *= 0.8 + 0.4 * fx_hash(vec2(targetClass, 9.1));
+    if (tileCount > 1.5) {
+        // Tiled inference look: saliency quantised per tile grid.
+        float steps = clamp(tileCount, 2.0, 24.0);
+        sal = mix(sal, floor(sal * steps + 0.5) / steps, 0.45);
     }
-    return clamp(sal, 0.0, 1.0);
+    if (attentionHead > -0.5)
+        sal = pow(clamp(sal, 0.0, 1.0),
+                  0.75 + 0.12 * mod(attentionHead, 5.0));
+    if (targetClass > -0.5)
+        sal = clamp(sal * (0.85 + 0.06 * mod(targetClass, 6.0)),
+                    0.0, 1.0);
+    return clamp(sal, 0.0, 1.0) * orig.a;
 }
 vec3 vs_palette_color(float cellHash) {
     int p = int(floor(colorPalette + 0.5));
@@ -309,7 +336,7 @@ float vs_cell_conf(vec2 cellCentre, vec2 cellId) {
     vec4 c = fx_straight(fx_src(cellCentre));
     vec4 b = fx_straight(textureLod(fxa, cellCentre, 0.0));
     float contrastK = clamp(length(c.rgb - b.rgb) * 2.6, 0.0, 1.0);
-    float jitter = enableTracking > 0.5 ? 0.02 : 0.09;
+    float jitter = enableTracking > 0.5 ? 0.008 : 0.03;
     float conf = sal * 0.72 + contrastK * 0.38 +
                  (fx_hash(cellId * 1.37 + float(seed) * 0.01) - 0.5) *
                  jitter;
@@ -356,12 +383,20 @@ vec4 v3_core(vec2 uv) {
                                    cellId + vec2(1.0, 0.0));
         float confD = vs_cell_conf(cellCentre + vec2(0.0, 1.0 / grid.y),
                                    cellId + vec2(0.0, 1.0));
+        float confL = vs_cell_conf(cellCentre - vec2(1.0 / grid.x, 0.0),
+                                   cellId - vec2(1.0, 0.0));
+        float confU = vs_cell_conf(cellCentre - vec2(0.0, 1.0 / grid.y),
+                                   cellId - vec2(0.0, 1.0));
         float thresh = confidenceThreshold * 0.01;
         float rank = fx_hash(cellId * 2.91 + 4.7);
         float activeK = step(thresh, conf) *
             step(rank, clamp(maxDetections / 60.0, 0.05, 1.0));
-        if (conf < max(confR, confD) &&
-            overlapTolerance < 0.45) activeK = 0.0;
+        // Non-maximum suppression: only local saliency peaks keep a
+        // box. Overlap Tolerance relaxes how far below a neighbour
+        // a cell may sit and still show (cleaner HUD by default).
+        float nmsSlack = overlapTolerance * 0.14;
+        float nMax = max(max(confR, confD), max(confL, confU));
+        if (conf < nMax - nmsSlack) activeK = 0.0;
         vec3 boxCol = vs_palette_color(
             fx_hash(cellId + float(seed) * 0.01));
         vec2 cellPx = aurea.region.zw / grid;
@@ -467,8 +502,7 @@ vec4 v3_core(vec2 uv) {
                 float labelH = fontSize * 1.15;
                 vec2 labelOrigin = vec2(-halfPx.x, -halfPx.y);
                 vec2 lp = localPx - labelOrigin;
-                float labelW = halfPx.x * 2.0 *
-                               (0.45 + 0.4 * fx_hash(cellId + 8.3));
+                float labelW = halfPx.x * 2.0 * (0.38 + 0.45 * conf);
                 float inLabel = step(0.0, lp.x) * step(lp.x, labelW) *
                                 step(0.0, lp.y) * step(lp.y, labelH);
                 rgb = mix(rgb, boxCol,
@@ -523,8 +557,9 @@ vec4 v3_core(vec2 uv) {
     rgb *= 1.0 - scan * scanlineAmount * 0.004;
     rgb += wide.rgb * hudGlow * 0.003 *
            smoothstep(0.3, 0.9, fx_luma(wide.rgb));
-    float pulse = 0.92 + 0.08 * sin(hudT * 2.4);
-    rgb *= pulse;
+    // HUD pulse must not pump the underlying image brightness.
+    float pulse = 0.97 + 0.03 * sin(hudT * 2.4);
+    rgb *= mix(1.0, pulse, clamp(hudGlow * 0.01, 0.0, 1.0));
     rgb = bk_grade(rgb);
     rgb = bk_texture(uv, rgb);
     return bk_finish(orig, rgb, alpha);

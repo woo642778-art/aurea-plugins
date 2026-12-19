@@ -164,7 +164,7 @@ float ob_reflect(float q_x, float q_lo, float q_hi) {
 }
 // Pseudo-track surface field: spatially coherent fbm drift shaped per
 // surface type, so mesh vertices move like tracked cloth/skin/page points.
-vec2 ld_surface(vec2 q_p, float q_t, out float q_z) {
+vec2 ld_surface(vec2 q_p, float q_t, out float q_z, bool q_measured) {
     int q_type = int(floor(surfaceType + 0.5));
     float q_freq = 2.3; vec2 q_aniso = vec2(1.0, 0.72); float q_amp = 1.0;
     if (q_type == 1) { q_freq = 1.35; q_aniso = vec2(1.0, 1.15); q_amp = 0.72; }
@@ -219,7 +219,56 @@ vec2 ld_surface(vec2 q_p, float q_t, out float q_z) {
                 * smoothstep(vec2(1.0), vec2(0.70), q_p);
     float q_mask = mix(1.0, q_edge.x * q_edge.y, edgePinning * 0.01);
     float q_scale = surfaceMotion * 0.01 * 0.085 * q_amp * q_mask;
-    return q_d * q_scale;
+    vec2 q_disp = q_d * q_scale;
+    // B2 measured mesh motion: block-match this mesh vertex against the
+    // previous frame (patch SAD, diamond search) and blend the measured
+    // displacement with the procedural surface field, weighted by match
+    // confidence and the Track Refine / Search Radius controls. This is
+    // per-vertex frame-to-frame matching, not a persistent tracker:
+    // vertices have no identity across frames and occlusions are not
+    // solved. ldTrackRefine=0 keeps the purely procedural warp.
+    if (q_measured && ldTrackRefine > 0.5 && aurea.time.y > 0.5) {
+        vec2 q_best = vec2(0.0); float q_best_err = 1e6;
+        float q_step = clamp(ldSearchRadius * 0.25, 2.0, 48.0);
+        for (int q_level = 0; q_level < 4; ++q_level) {
+            for (int q_i = 0; q_i < 9; ++q_i) {
+                if (q_i >= 4 && q_i < 8 && q_level > 0) continue;
+                float q_ang = float(q_i - (q_i / 4) * 4) * AUREA_PI * 0.5 + (q_i >= 4 ? AUREA_PI * 0.25 : 0.0);
+                vec2 q_cand = q_i == 8 ? vec2(0.0)
+                    : q_best + vec2(cos(q_ang), sin(q_ang)) * q_step;
+                float q_err = 0.0;
+                for (int q_k = 0; q_k < 5; ++q_k) {
+                    vec2 q_off = vec2(0.0);
+                    if (q_k == 1) q_off = vec2(4.0, 0.0);
+                    if (q_k == 2) q_off = vec2(-4.0, 0.0);
+                    if (q_k == 3) q_off = vec2(0.0, 4.0);
+                    if (q_k == 4) q_off = vec2(0.0, -4.0);
+                    vec3 q_a = fx_straight(fx_src(
+                        q_p + fx_uv(q_off))).rgb;
+                    vec3 q_b = fx_straight(textureLod(aurea_history,
+                        q_p + fx_uv(q_off - q_cand), 0.0)).rgb;
+                    q_err += abs(fx_luma(q_a) - fx_luma(q_b))
+                           + length(q_a - q_b) * 0.3;
+                }
+                q_err += length(q_cand) * 0.0008;
+                if (q_err < q_best_err) {
+                    q_best_err = q_err; q_best = q_cand;
+                }
+            }
+            q_step *= 0.5;
+        }
+        float q_conf = (1.0 / (1.0 + q_best_err * 6.0))
+                     * clamp(ldConfidence / 100.0 + 0.35, 0.0, 1.0);
+        vec2 q_measured = fx_uv(q_best) * q_mask;
+        float q_w = clamp(ldTrackRefine / 100.0, 0.0, 1.0) * q_conf;
+        // smooth (Track Smooth) limits how far measured motion may pull
+        // the mesh from the procedural field in one frame
+        q_w *= 1.0 - clamp(ldTrackSmooth / 100.0, 0.0, 1.0) * 0.5;
+        q_disp = mix(q_disp, q_measured, clamp(q_w, 0.0, 0.92));
+        q_z = mix(q_z, clamp(0.5 + length(q_best) * 0.004, 0.0, 1.0),
+                  q_w * 0.4);
+    }
+    return q_disp;
 }
 // Triangulated mesh displacement: barycentric interpolation inside the
 // triangle containing q_p, blended toward the smooth field by meshSmoothing.
@@ -235,10 +284,10 @@ vec2 ld_mesh(vec2 q_p, float q_t, out float q_z, out vec3 q_bary,
     vec2 q_v01 = (q_id + vec2(0.0, 1.0)) / q_grid;
     vec2 q_v11 = (q_id + vec2(1.0, 1.0)) / q_grid;
     float q_z00; float q_z10; float q_z01; float q_z11;
-    vec2 q_d00 = ld_surface(q_v00, q_t, q_z00);
-    vec2 q_d10 = ld_surface(q_v10, q_t, q_z10);
-    vec2 q_d01 = ld_surface(q_v01, q_t, q_z01);
-    vec2 q_d11 = ld_surface(q_v11, q_t, q_z11);
+    vec2 q_d00 = ld_surface(q_v00, q_t, q_z00, true);
+    vec2 q_d10 = ld_surface(q_v10, q_t, q_z10, true);
+    vec2 q_d01 = ld_surface(q_v01, q_t, q_z01, true);
+    vec2 q_d11 = ld_surface(q_v11, q_t, q_z11, true);
     vec2 q_disp; float q_zz;
     if (q_f.x + q_f.y < 1.0) {
         q_bary = vec3(1.0 - q_f.x - q_f.y, q_f.x, q_f.y);
@@ -252,30 +301,34 @@ vec2 ld_mesh(vec2 q_p, float q_t, out float q_z, out vec3 q_bary,
     float q_smooth = meshSmoothing * 0.01;
     if (q_smooth > 0.01) {
         float q_zs;
-        vec2 q_ds = ld_surface(q_p, q_t, q_zs);
+        vec2 q_ds = ld_surface(q_p, q_t, q_zs, false);
         q_disp = mix(q_disp, q_ds, q_smooth);
         q_zz = mix(q_zz, q_zs, q_smooth);
     }
     q_z = q_zz;
     return q_disp * (warpAmount * 0.01);
 }
-// Planar corner-pin: Newton solve of the bilinear patch through 4 corners.
+// Planar corner-pin: true projective homography inverse (analytic),
+// replacing the bilinear Newton solve which bent straight lines.
 vec2 ld_planar(vec2 q_p) {
-    vec2 q_uv = clamp(q_p, vec2(0.0), vec2(1.0));
-    for (int q_i = 0; q_i < 5; ++q_i) {
-        vec2 q_top = mix(cornerTL, cornerTR, q_uv.x);
-        vec2 q_bot = mix(cornerBL, cornerBR, q_uv.x);
-        vec2 q_pos = mix(q_top, q_bot, q_uv.y);
-        vec2 q_du = mix(cornerTR - cornerTL, cornerBR - cornerBL, q_uv.y);
-        vec2 q_dv = q_bot - q_top;
-        vec2 q_err = q_p - q_pos;
-        float q_det = q_du.x * q_dv.y - q_du.y * q_dv.x;
-        if (abs(q_det) < 1e-6) break;
-        q_uv += vec2(q_err.x * q_dv.y - q_err.y * q_dv.x,
-                     q_du.x * q_err.y - q_du.y * q_err.x) / q_det;
-        q_uv = clamp(q_uv, vec2(-0.5), vec2(1.5));
+    vec2 tl = cornerTL; vec2 tr = cornerTR;
+    vec2 br = cornerBR; vec2 bl = cornerBL;
+    vec2 d1 = tr - br; vec2 d2 = bl - br;
+    vec2 sv = tl - tr + br - bl;
+    float det = d1.x * d2.y - d1.y * d2.x;
+    float g = 0.0; float h = 0.0;
+    if (abs(det) > 1e-9) {
+        g = (sv.x * d2.y - sv.y * d2.x) / det;
+        h = (d1.x * sv.y - d1.y * sv.x) / det;
     }
-    return q_uv;
+    vec2 a = tr - tl + g * tr;
+    vec2 b = bl - tl + h * bl;
+    vec2 m0 = a - g * q_p; vec2 m1 = b - h * q_p;
+    vec2 rhs = q_p - tl;
+    float mdet = m0.x * m1.y - m0.y * m1.x;
+    if (abs(mdet) < 1e-9) return vec2(-1.0);
+    return vec2((rhs.x * m1.y - rhs.y * m1.x) / mdet,
+                (m0.x * rhs.y - m0.y * rhs.x) / mdet);
 }
 vec4 ld_graphic(vec2 q_s, float q_z, vec3 q_bary, float q_t) {
     int q_view = int(floor(viewMode + 0.5));

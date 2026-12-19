@@ -206,12 +206,30 @@ vec4 aurea_main(vec2 uv) {
         nearest = min(nearest, length(uv - point3)); }
     if (point4Mode > 0.5) { fg += mp_sample(point4); fgW += 1.0;
         nearest = min(nearest, length(uv - point4)); }
+    if (point5Mode > 0.5) { fg += mp_sample(point5); fgW += 1.0;
+        nearest = min(nearest, length(uv - point5)); }
     if (box1Active > 0.5) {
         fg += mp_sample((box1A + box1B) * 0.5); fgW += 0.8;
     }
     if (box2Active > 0.5) {
         fg += mp_sample((box2A + box2B) * 0.5); fgW += 0.8;
     }
+    if (box3Active > 0.5) {
+        fg += mp_sample((box3A + box3B) * 0.5); fgW += 0.8;
+        nearest = min(nearest, length(uv - (box3A + box3B) * 0.5));
+    }
+    if (box4Active > 0.5) {
+        fg += mp_sample((box4A + box4B) * 0.5); fgW += 0.8;
+        nearest = min(nearest, length(uv - (box4A + box4B) * 0.5));
+    }
+    if (box5Active > 0.5) {
+        fg += mp_sample((box5A + box5B) * 0.5); fgW += 0.8;
+        nearest = min(nearest, length(uv - (box5A + box5B) * 0.5));
+    }
+    if (box1Active > 0.5)
+        nearest = min(nearest, length(uv - (box1A + box1B) * 0.5));
+    if (box2Active > 0.5)
+        nearest = min(nearest, length(uv - (box2A + box2B) * 0.5));
     vec3 bg = mp_sample(vec2(0.04, 0.04)) + mp_sample(vec2(0.96, 0.04)) +
               mp_sample(vec2(0.04, 0.96)) + mp_sample(vec2(0.96, 0.96));
     float bgW = 4.0;
@@ -239,12 +257,19 @@ vec4 aurea_main(vec2 uv) {
     if (multiple < 0.5) score += (spatial - 0.5) * 1.2;
     score += mp_box(uv, box1A, box1B, box1Active);
     score += mp_box(uv, box2A, box2B, box2Active);
+    score += mp_box(uv, box3A, box3B, box3Active);
+    score += mp_box(uv, box4A, box4B, box4Active);
+    score += mp_box(uv, box5A, box5B, box5Active);
     score += mp_concept(textPrompt1, uv, orig.rgb, opp) *
              textStrength1 * 0.032;
     score += mp_concept(textPrompt2, uv, orig.rgb, opp) *
              textStrength2 * 0.032;
     score += mp_concept(textPrompt3, uv, orig.rgb, opp) *
              textStrength3 * 0.032;
+    score += mp_concept(textPrompt4, uv, orig.rgb, opp) *
+             textStrength4 * 0.032;
+    score += mp_concept(textPrompt5, uv, orig.rgb, opp) *
+             textStrength5 * 0.032;
     score -= (detectionThreshold - 25.0) * 0.032;
     float k = 3.4 - softness * 0.022;
     float matte = 1.0 / (1.0 + exp(-score * max(k, 0.4)));

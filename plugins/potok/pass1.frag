@@ -290,12 +290,27 @@ float potok_height(vec2 q_p, float q_evo) {
         q_h = clamp(1.0 - q_w.x, 0.0, 1.0);
         q_h = q_h * q_h * (3.0 - 2.0 * q_h);
     } else {
-        // fluid: curl-advected domain warp, two warp stages
-        vec2 q_curl = ir_curl(q_p * 0.8, q_evo * 0.4);
-        vec2 q_w1 = q_p + q_curl * 0.32 + vec2(q_evo * 0.14, -q_evo * 0.09);
+        // Fluid: RK2 backtrace through the divergence-free curl field
+        // (dye advection), then a two-stage domain warp at the traced
+        // position. Filaments stretch along streamlines and thin out
+        // in strain regions, like real gradient advection.
+        vec2 q_q = q_p;
+        for (int q_i = 0; q_i < 4; ++q_i) {
+            vec2 q_v1 = ir_curl(q_q * 0.8, q_evo * 0.4);
+            vec2 q_mid = q_q - q_v1 * 0.11;
+            vec2 q_v2 = ir_curl(q_mid * 0.8, q_evo * 0.4);
+            q_q -= q_v2 * 0.22;
+        }
+        vec2 q_w1 = q_q + vec2(q_evo * 0.14, -q_evo * 0.09);
         vec2 q_warp = vec2(ir_fbm(q_w1, 3),
                            ir_fbm(q_w1 + vec2(5.2, 1.3), 3));
-        q_h = 0.5 + 0.5 * ir_fbm(q_w1 + q_warp * 1.7, q_oct);
+        float q_dye = ir_fbm(q_w1 + q_warp * 1.7, q_oct);
+        // Fine filament detail advected the same way, ridged.
+        float q_fil = 1.0 - abs(ir_fbm(q_q * 2.6 - q_warp * 1.2
+                                       + q_evo * 0.3, 3));
+        q_h = 0.5 + 0.5 * q_dye;
+        q_h = clamp(q_h + (pow(clamp(q_fil, 0.0, 1.0), 3.0) - 0.35) * 0.22,
+                    0.0, 1.0);
     }
     q_h = clamp(0.5 + (q_h - 0.5) * noiseContrast * 0.01
                 + noiseBrightness * 0.01, 0.0, 1.0);
@@ -307,14 +322,19 @@ vec4 ir_core_main(vec2 uv) {
     float q_time = aurea.time.x;
     float q_evo = evolution * 0.02 * noiseSpeed * 0.01
                   * (loopEvolution > 0.5
-                     ? sin(q_time * 0.45) * 2.2 : q_time * 0.35);
+                     ? q_time * 0.45 : q_time * 0.35);
+    // Looping evolution travels a circle in noise space (below, via
+    // the offset) so the flow never reverses or jumps.
     vec2 q_p = (q_luv - noiseOffset)
              * vec2(q_aspect, noiseScaleY * 0.01) * noiseScale
-             + seed * 0.43;
+             + seed * 0.43
+             + (loopEvolution > 0.5
+                ? vec2(cos(q_evo * 2.2), sin(q_evo * 2.2)) * 0.85
+                : vec2(0.0));
     float q_h = potok_height(q_p, q_evo);
     vec2 q_grad = vec2(0.0);
     int q_cmEarly = int(floor(colorizeMode + 0.5));
-    if (linesAmount > 0.01 || q_cmEarly == 2 || q_cmEarly == 3) {
+    if (linesAmount > 0.01 || q_cmEarly != 1) {
         float q_e = 0.012 * noiseScale;
         float q_hx = potok_height(q_p + vec2(q_e, 0.0), q_evo);
         float q_hy = potok_height(q_p + vec2(0.0, q_e), q_evo);
@@ -347,6 +367,19 @@ vec4 ir_core_main(vec2 uv) {
         q_col = ir_grad5(q_t, fx_lin(color1.rgb), fx_lin(color2.rgb),
                          fx_lin(color3.rgb), fx_lin(color4.rgb),
                          fx_lin(color5.rgb), gradientInterpolation, 0.0);
+    }
+    // Liquid relief: gradient-normal lighting, valley depth darkening
+    // and a foam/specular ridge where the surface crests.
+    if (q_cm == 0) {
+        vec3 q_n = normalize(vec3(-q_grad * 0.55, 1.0));
+        vec3 q_light = normalize(vec3(-0.45, -0.65, 0.75));
+        float q_diff = clamp(dot(q_n, q_light), 0.0, 1.0);
+        float q_spec = pow(clamp(dot(reflect(-q_light, q_n),
+                                     vec3(0.0, 0.0, 1.0)), 0.0, 1.0), 24.0);
+        q_col *= 0.72 + 0.5 * q_diff;
+        q_col *= 0.82 + 0.36 * q_h;
+        q_col += vec3(1.0, 0.98, 0.94) * q_spec
+               * smoothstep(0.55, 0.92, q_h) * 0.35;
     }
     float q_alpha = 1.0;
     if (multiplyLayer_connected && q_cm == 0) {

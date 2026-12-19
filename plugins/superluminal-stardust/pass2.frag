@@ -170,7 +170,9 @@ vec4 ob_effect_main(vec2 uv) {
     if (glowAmount > 0.5 && glowRadius > 0.5) {
         vec4 q_glow = fx_blur_tex(fxa, uv, glowRadius,
                                   ob_taps(quality));
-        q_light += q_glow.rgb * glowAmount * 0.01 * 1.15;
+        vec4 q_halo = fx_blur_tex(fxa, uv, glowRadius * 2.4, 16);
+        q_light += q_glow.rgb * glowAmount * 0.01 * 1.35
+                 + q_halo.rgb * glowAmount * 0.01 * 0.55;
         q_cover = max(q_cover, q_glow.a * glowAmount * 0.01 * 0.7);
     }
     if (reflectionAmount > 0.5) {
@@ -186,7 +188,11 @@ vec4 ob_effect_main(vec2 uv) {
     }
     vec4 q_src = fx_straight(fx_src(uv));
     vec3 q_bg = q_src.rgb * (1.0 - backgroundDim * 0.01);
-    vec3 q_rgb = q_bg + q_light;
+    // Additive over source with a soft shoulder so dense cores keep hue.
+    vec3 q_mapped = q_light / (vec3(1.0) + q_light * 0.20);
+    float q_light_k = clamp(max(q_mapped.r,
+                                max(q_mapped.g, q_mapped.b)), 0.0, 1.0);
+    vec3 q_rgb = q_bg * (1.0 - q_light_k * 0.55) + q_mapped * 1.18;
     float q_a = max(q_src.a, clamp(q_cover, 0.0, 1.0));
     return vec4(max(q_rgb, vec3(0.0)) * q_a, q_a);
 }

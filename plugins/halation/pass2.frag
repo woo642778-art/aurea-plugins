@@ -118,7 +118,12 @@ vec4 bf_finish(vec4 orig, vec3 rgb, float alpha) {
     mixed = mix(mixed, orig.rgb, blendOriginal * 0.01);
     float outA = mix(orig.a, alpha, amount * 0.01);
     outA = mix(outA, orig.a, blendOriginal * 0.01);
-    return fx_out(vec4(mixed, outA));
+    // Premultiplied output: `mixed` is the straight composite and the
+    // halo part is premultiplied energy, so outside the layer
+    // (orig.a = 0) mixed - orig.rgb IS the premultiplied rgb. fx_out
+    // multiplied it by the expanded alpha a second time.
+    vec3 premult = mix(mixed - orig.rgb, mixed, clamp(orig.a, 0.0, 1.0));
+    return vec4(max(premult, vec3(0.0)), clamp(outA, 0.0, 1.0));
 }
 int bf_taps(float q) {
     int qi = int(floor(q + 0.5));
@@ -142,9 +147,23 @@ vec3 bf_grain(vec2 px, float seedVal, float frame) {
                 fx_hash(g + vec2(3.41, 27.97))) - 0.5;
 }
 
+
 vec4 aurea_main(vec2 uv) {
-    float radius = (14.0 + spread * 1.15) * radiusScale * 0.01;
-    vec4 wide = fx_blur_tex(fxa, uv, radius, bf_taps(quality));
-    vec4 tight = textureLod(fxa, uv, 0.0);
-    return vec4(mix(tight.rgb, wide.rgb, 0.82), 1.0);
+    // Wide skirt: two-radius gather of the tight energy, heavy tail.
+    float radius = min((26.0 + spread * 1.5) * radiusScale * 0.01, 240.0);
+    int taps = bf_taps(quality);
+    vec2 stretch = vec2(1.0 + anamorphicAmount * 0.035, 1.0);
+    vec4 sum = vec4(0.0); float wsum = 0.0;
+    for (int i = 0; i < 56; ++i) {
+        if (i >= taps) break;
+        float t = (float(i) + 0.5) / float(taps);
+        float ang = float(i) * 2.39996323;
+        vec2 dir = fx_rot(vec2(cos(ang), sin(ang)) * stretch,
+                          anamorphicAngle);
+        float w = 1.0 / (1.0 + 2.2 * t);
+        vec4 a = textureLod(fxa, uv + fx_uv(dir * radius * 0.48 * sqrt(t)), 0.0);
+        vec4 b = textureLod(fxa, uv + fx_uv(dir * radius * sqrt(t)), 0.0);
+        sum += (a * 0.45 + b * 0.55) * w; wsum += w;
+    }
+    return sum / max(wsum, 1e-5);
 }

@@ -135,11 +135,45 @@ vec3 bf_wb(vec3 rgb, float tempAmt, float tintAmt) {
                       1.0 - tempAmt * 0.004);
 }
 float bf_hash21(vec2 p) { return fx_hash(p); }
+
+// ---- C2 quality pass: crystalline multi-scale dye-cloud grain (own maths) ----
+float c2_vn(vec2 p) {
+    vec2 i = floor(p); vec2 f = fract(p);
+    vec2 u = f * f * (3.0 - 2.0 * f);
+    return mix(mix(aurea_hash(i), aurea_hash(i + vec2(1.0, 0.0)), u.x),
+               mix(aurea_hash(i + vec2(0.0, 1.0)),
+                   aurea_hash(i + vec2(1.0, 1.0)), u.x), u.y);
+}
+float c2_g1(vec2 p) {
+    float n = c2_vn(p) * 0.62 + c2_vn(p * 2.63 + 19.7) * 0.38;
+    float d = n - 0.5;
+    return sign(d) * pow(abs(d) * 2.0, 0.72) * 0.5;
+}
+vec3 c2_grain(vec2 px, float size, float frame, float seedv, float colorAmt) {
+    vec2 foff = vec2(mod(frame * 0.7548776662, 1.0),
+                     mod(frame * 0.5698402909, 1.0)) * 113.0;
+    vec2 base = px / max(size, 0.35) + vec2(seedv * 13.73, seedv * 7.91) + foff;
+    float mono = c2_g1(base);
+    float clump = c2_vn(base * 0.31 + 7.3) - 0.5;
+    vec3 ch = vec3(c2_g1(base + vec2(31.7, 11.3)),
+                   c2_g1(base + vec2(57.1, 43.9)),
+                   c2_g1(base + vec2(83.3, 67.7)));
+    vec3 g = mix(vec3(mono), ch, clamp(colorAmt, 0.0, 1.0) * 0.85);
+    return g + vec3(clump) * 0.35;
+}
+vec3 c2_grain_apply(vec3 col, vec3 g, float amt, float respFloor) {
+    float lum = clamp(aurea_luma(max(col, vec3(0.0))), 0.0, 1.0);
+    float disp = sqrt(lum);
+    float bell = pow(clamp(4.0 * disp * (1.0 - disp), 0.0, 1.0), 0.75);
+    float resp = respFloor + (1.0 - respFloor) * bell;
+    vec3 s = sqrt(max(col, vec3(0.0)));
+    s = max(s + g * amt * resp, vec3(0.0));
+    return s * s;
+}
+
 vec3 bf_grain(vec2 px, float seedVal, float frame) {
-    vec2 g = px + vec2(seedVal * 17.31, seedVal * 9.17) +
-             vec2(frame * 61.7, frame * 37.3);
-    return vec3(fx_hash(g), fx_hash(g + vec2(19.19, 7.73)),
-                fx_hash(g + vec2(3.41, 27.97))) - 0.5;
+    // px is already divided by grain cell size in the caller.
+    return c2_grain(px, 1.0, frame, seedVal, 1.0) * 1.15;
 }
 
 // Stock table (own parameterisation): contrast, saturation, warmth,
@@ -147,7 +181,7 @@ vec3 bf_grain(vec2 px, float seedVal, float frame) {
 // documented character; they are not measured profiles.
 void ni_stock(out vec4 a, out vec4 b) {
     int s = int(floor(filmStock + 0.5));
-    a = vec4(1.09, 1.15, 0.15, 0.98); b = vec4(0.55, 0.60, 0.00, 0.0);
+    a = vec4(1.09, 1.08, 0.10, 0.98); b = vec4(0.55, 0.62, 0.00, 0.0);
     if (s == 1) { a = vec4(1.02, 0.98, -0.35, 0.85);
                   b = vec4(0.55, 0.60, 0.00, 0.0); }
     else if (s == 2) { a = vec4(1.16, 1.22, -0.10, 0.70);
@@ -187,9 +221,9 @@ void ni_stock(out vec4 a, out vec4 b) {
 }
 float ni_char(float stops, float contrast, float toeAmt,
               float shoulderAmt) {
-    float slope = stops >= 0.0 ? contrast * (1.25 - shoulderAmt * 0.7)
-                               : contrast * (1.25 - toeAmt * 0.7);
-    return 0.5 + 0.5 * tanh(stops * slope * 0.62);
+    float slope = stops >= 0.0 ? contrast * (1.08 - shoulderAmt * 0.55)
+                               : contrast * (1.08 - toeAmt * 0.55);
+    return 0.5 + 0.5 * tanh(stops * slope * 0.52);
 }
 float ni_grainResponse(float y) {
     float r = mix(grainBlacks, grainShadows,
@@ -202,7 +236,8 @@ float ni_grainResponse(float y) {
 vec4 v3_core(vec2 uv) {
     vec4 orig = fx_straight(fx_src(uv));
     vec4 soft = fx_straight(textureLod(fxa, uv, 0.0));
-    vec3 halo = textureLod(fxb, uv, 0.0).rgb;
+    vec3 halo = textureLod(fxb, uv, 0.0).rgb * 0.8
+              + textureLod(fxc, uv, 0.0).rgb * 0.55;
     vec3 lin = orig.rgb;
     if (sourceProfile > 0.5 && sourceProfile < 1.5) {
         vec3 lg = fx_srgb(lin);
@@ -215,21 +250,26 @@ vec4 v3_core(vec2 uv) {
     float gauge = filmSize < 0.5 ? 2.3 : (filmSize < 1.5 ? 1.55 :
                   (filmSize < 2.5 ? 1.0 : 0.62));
     lin = mix(lin, soft.rgb * exp2(exposure),
-              clamp(imageSoftness * 0.008 * gauge, 0.0, 0.75));
+              clamp(imageSoftness * 0.006 * gauge, 0.0, 0.6));
     vec3 haloCol = halo * vec3(1.0, 0.34 + halHue * 0.006,
                                0.05 + max(halHue, 0.0) * 0.002);
+    float halReceive = clamp(1.25 - fx_luma(lin) * 1.2, 0.10, 1.0);
     if (halationEnable > 0.5)
-        lin += haloCol * halStrength * 0.016;
+        lin += haloCol * halStrength * 0.016 * halReceive;
     if (viewHalation > 0.5) {
         return bf_finish(orig, haloCol * halStrength * 0.03, orig.a);
     }
     vec4 sa; vec4 sb; ni_stock(sa, sb);
-    vec3 stops = log2(max(lin, vec3(0.0004)) / 0.18);
+    // Clamp log-stops and bound the crossover term: a near-zero channel
+    // must not explode the other channels into hard clipping.
+    vec3 stops = clamp(log2(max(lin, vec3(0.0004)) / 0.18),
+                       vec3(-4.5), vec3(3.5));
     float crossAmt = crossover * 0.0016;
-    vec3 crossed = stops + crossAmt * vec3(
-        stops.g - stops.b, stops.b - stops.r, stops.r - stops.g);
+    vec3 crossDiff = tanh(vec3(stops.g - stops.b, stops.b - stops.r,
+                               stops.r - stops.g) * 0.35);
+    vec3 crossed = stops + crossAmt * crossDiff * 2.2;
     stops = mix(stops, crossed, 1.0 - sb.w);
-    stops += vec3(sa.z, sa.z * 0.25, -sa.z) * 0.55;
+    stops += vec3(sa.z, sa.z * 0.25, -sa.z) * 0.35;
     float frame = grainAnimated > 0.5 ? floor(aurea.time.y) : 0.0;
     float cell = max(grainSize * 0.01 * gauge * 1.5, 0.4);
     vec3 gr = bf_grain(fx_px(uv) / cell, float(seed), frame);
@@ -247,7 +287,7 @@ vec4 v3_core(vec2 uv) {
     vec3 y = vec3(ni_char(stops.r, sa.x, toeAmt, shAmt),
                   ni_char(stops.g, sa.x, toeAmt, shAmt),
                   ni_char(stops.b, sa.x, toeAmt, shAmt));
-    float printK = 0.75 + printContrast * 0.009;
+    float printK = 0.66 + printContrast * 0.0055;
     vec3 printed = 0.5 + 0.5 * tanh((y - 0.5) * 2.0 * printK);
     vec3 cineon = clamp(0.52 + stops * 0.085, 0.0, 1.0);
     y = mix(cineon, printed, cineonToPrint * 0.01);
@@ -262,6 +302,13 @@ vec4 v3_core(vec2 uv) {
                  smoothstep(0.10, 0.30, hsv0.y);
     float stockSat = mix(sa.y, 1.0, skin * skinProtect * 0.006);
     y = mix(vec3(yLuma), y, stockSat * filmChroma * 0.01);
+    // Soft gamut compression: pull chroma back toward luma instead of
+    // hard-clipping a channel to pure primary.
+    float yMax = max(y.r, max(y.g, y.b));
+    float yMin = min(y.r, min(y.g, y.b));
+    float yOver = max(yMax - 0.93, 0.0) + max(0.015 - yMin, 0.0);
+    if (yOver > 0.0)
+        y = mix(vec3(yLuma), y, 1.0 / (1.0 + yOver * 6.0));
     if (sb.w > 0.5) y = vec3(dot(y, vec3(0.30, 0.52, 0.18)));
     vec3 baseDisp = fx_srgb(bf_sat(orig.rgb * exp2(exposure),
                                    primarySaturation * 0.01));
@@ -286,9 +333,15 @@ vec4 v3_core(vec2 uv) {
               max(levelsWhite * 0.01 - levelsBlack * 0.01, 0.05),
               0.0, 1.0);
     y = pow(y, vec3(1.0 / max(levelsMid, 0.05)));
+    // Filmic shoulder/toe soft-clip: no channel reaches pure 0 or 1.
+    vec3 yHi = max(y - vec3(0.82), vec3(0.0));
+    y = min(y, vec3(0.82)) + vec3(0.14) * tanh(yHi / vec3(0.14));
+    vec3 yLo = max(vec3(0.03) - y, vec3(0.0));
+    y = max(y, vec3(0.03)) - vec3(0.025) * tanh(yLo / vec3(0.025));
     vec3 rgb = fx_lin(clamp(y, 0.0, 1.0));
+    vec2 luv = aurea_layer_uv(uv);
     float vig = 1.0 - vignette * 0.01 *
-                smoothstep(0.35, 0.95, length(uv - 0.5) * 1.4);
+                smoothstep(0.35, 0.95, length(luv - 0.5) * 1.4);
     return bf_finish(orig, rgb * vig, orig.a);
 }
 

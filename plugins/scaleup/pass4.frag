@@ -301,6 +301,33 @@ vec4 vm_base_main(vec2 uv) {
                 vec2 centrePx = (cell + 0.5) * scaleFactor;
                 float w = su_kernel(frac_.x - float(i), recon) *
                           su_kernel(frac_.y - float(j), recon);
+                // B2 edge-directed reconstruction: taps across a strong
+                // edge (along the gradient) are down-weighted, taps along
+                // the edge tangent keep full weight (NEDI-style steering
+                // from the structure tensor of the guided base).
+                {
+                    vec2 ge = fx_uv(vec2(2.0));
+                    float gx = fx_luma(fx_straight(textureLod(fxa,
+                        uv + vec2(ge.x, 0.0), 0.0)).rgb)
+                        - fx_luma(fx_straight(textureLod(fxa,
+                        uv - vec2(ge.x, 0.0), 0.0)).rgb);
+                    float gy = fx_luma(fx_straight(textureLod(fxa,
+                        uv + vec2(0.0, ge.y), 0.0)).rgb)
+                        - fx_luma(fx_straight(textureLod(fxa,
+                        uv - vec2(0.0, ge.y), 0.0)).rgb);
+                    vec2 grad = vec2(gx, gy);
+                    float gLen = length(grad);
+                    if (gLen > 0.02) {
+                        vec2 tapDir = vec2(float(i) - frac_.x,
+                                           float(j) - frac_.y);
+                        float across = abs(dot(normalize(tapDir + vec2(0.0001)),
+                                               grad / gLen));
+                        float steer = clamp(gLen * 3.0, 0.0, 1.0)
+                            * clamp(edgeSharpen / 100.0, 0.0, 1.5);
+                        w *= mix(1.0, 1.0 - across * across * 0.75,
+                                 clamp(steer, 0.0, 1.0));
+                    }
+                }
                 acc += fx_src(fx_uv(centrePx)) * w;
                 wSum += w;
             }
@@ -389,6 +416,21 @@ vec4 vm_base_main(vec2 uv) {
     float gridLine = step(gridF.x, 0.06) + step(gridF.y, 0.06);
     rgb = mix(rgb, gridColor.rgb,
               clamp(gridLine, 0.0, 1.0) * pixelGridAmount * 0.01);
+    // B2 halo/overshoot limiter: reconstructed detail may not exceed the
+    // local source extrema by more than the halo allowance.
+    {
+        vec2 he = fx_uv(vec2(max(detailRadius * 0.5, 1.5)));
+        vec3 lo = orig.rgb; vec3 hi = orig.rgb;
+        vec3 n1 = fx_straight(fx_src(uv + vec2(he.x, 0.0))).rgb;
+        vec3 n2 = fx_straight(fx_src(uv - vec2(he.x, 0.0))).rgb;
+        vec3 n3 = fx_straight(fx_src(uv + vec2(0.0, he.y))).rgb;
+        vec3 n4 = fx_straight(fx_src(uv - vec2(0.0, he.y))).rgb;
+        lo = min(lo, min(min(n1, n2), min(n3, n4)));
+        hi = max(hi, max(max(n1, n2), max(n3, n4)));
+        float allow = (1.0 - haloSuppress * 0.01) * 0.10
+                    + detailAmount * 0.0004;
+        rgb = clamp(rgb, lo - vec3(allow), hi + vec3(allow));
+    }
     int view = int(floor(viewMode + 0.5));
     if (view == 1) rgb = vec3(0.5) + midBand * 2.4;
     else if (view == 2) rgb = vec3(edgeMask);

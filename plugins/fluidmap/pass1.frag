@@ -182,12 +182,18 @@ vec2 fluid_velocity(vec2 q_p, vec2 q_timeOff) {
         }
         return q_v;
     }
-    // Curl of the noise potential: divergence-free flow.
-    float q_e = mix(0.10, 0.42, viscosity * 0.01);
-    float q_c = fluid_potential(q_p, q_timeOff);
-    float q_x = fluid_potential(q_p + vec2(q_e, 0.0), q_timeOff);
-    float q_y = fluid_potential(q_p + vec2(0.0, q_e), q_timeOff);
-    vec2 q_curl = vec2(q_c - q_y, q_x - q_c) / q_e;
+    // Curl of a two-scale potential, central differences: truly
+    // divergence-free flow with large swirls carrying fine detail.
+    float q_e = mix(0.06, 0.30, viscosity * 0.01);
+    float q_x1 = fluid_potential(q_p + vec2(q_e, 0.0), q_timeOff)
+               + 0.45 * fluid_potential(q_p * 2.7 + vec2(q_e, 0.0), q_timeOff);
+    float q_x0 = fluid_potential(q_p - vec2(q_e, 0.0), q_timeOff)
+               + 0.45 * fluid_potential(q_p * 2.7 - vec2(q_e, 0.0), q_timeOff);
+    float q_y1 = fluid_potential(q_p + vec2(0.0, q_e), q_timeOff)
+               + 0.45 * fluid_potential(q_p * 2.7 + vec2(0.0, q_e), q_timeOff);
+    float q_y0 = fluid_potential(q_p - vec2(0.0, q_e), q_timeOff)
+               + 0.45 * fluid_potential(q_p * 2.7 - vec2(0.0, q_e), q_timeOff);
+    vec2 q_curl = vec2(q_y1 - q_y0, -(q_x1 - q_x0)) / (2.0 * q_e) * 0.62;
     if (q_m == 0) {
         vec2 q_dir = fx_dir(flowAngle);
         vec2 q_perp = vec2(-q_dir.y, q_dir.x);
@@ -213,23 +219,37 @@ vec4 own_effect_main(vec2 uv) {
     } else {
         timeOff = vec2(t * 0.22, t * 0.13);
     }
-    // Semi-Lagrangian backtrace along the velocity field + domain warp.
-    vec2 q = p;
+    // Semi-Lagrangian RK2 backtrace along the velocity field.
     int steps = int(clamp(advectionSteps, 1.0, 8.0));
-    float stepLen = flowStrength * 0.01 * 0.34 / float(steps);
-    vec2 vel = vec2(0.0);
-    for (int i = 0; i < 8; ++i) {
-        if (i >= steps) break;
-        vel = fluid_velocity(q, timeOff);
-        q -= vel * stepLen * 2.2;
+    float stepLen = flowStrength * 0.01 * 0.75 / float(steps);
+    vec2 vel = fluid_velocity(p, timeOff);
+    // Two-phase flow-map animation: advect the dye by phase and by
+    // phase-1 and crossfade, so the map flows forever without the
+    // stretching/smearing a single ever-growing offset produces.
+    float phase = looping > 0.5
+        ? fract(aurea.time.x / max(loopDuration, 0.1)) : 0.5;
+    float mapAcc = 0.0; vec2 warp = vec2(0.0);
+    for (int ph = 0; ph < 2; ++ph) {
+        float phT = phase - float(ph);
+        vec2 q = p;
+        for (int i = 0; i < 8; ++i) {
+            if (i >= steps) break;
+            vec2 v1 = fluid_velocity(q, timeOff);
+            vec2 mid = q - v1 * stepLen * phT * 0.5;
+            vec2 v2 = fluid_velocity(mid, timeOff);
+            q -= v2 * stepLen * phT;
+        }
+        vec2 w = vec2(fx_fbm(q + timeOff, 4),
+                      fx_fbm(q + vec2(5.2, 1.3) + timeOff, 4)) - vec2(0.5);
+        vec2 r = q + w * flowStrength * 0.011;
+        float field = fx_fbm(r + timeOff * 0.6,
+                             int(clamp(detailOctaves, 1.0, 6.0)));
+        float field2 = fx_fbm(r * 2.3 + vec2(9.1, 2.8) - timeOff * 0.4, 4);
+        float wgt = ph == 0 ? 1.0 - phase : phase;
+        mapAcc += (field * 0.72 + field2 * 0.28) * wgt;
+        warp += w * wgt;
     }
-    vec2 warp = vec2(fx_fbm(q + timeOff, 4),
-                     fx_fbm(q + vec2(5.2, 1.3) + timeOff, 4)) - vec2(0.5);
-    vec2 r = q + warp * flowStrength * 0.011;
-    float field = fx_fbm(r + timeOff * 0.6,
-                         int(clamp(detailOctaves, 1.0, 6.0)));
-    float field2 = fx_fbm(r * 2.3 + vec2(9.1, 2.8) - timeOff * 0.4, 4);
-    float map = field * 0.72 + field2 * 0.28;
+    float map = mapAcc;
     // Partially sharp flow: ridged creases where the field crosses mid.
     float ridge = 1.0 - abs(map * 2.0 - 1.0);
     map = mix(map, pow(clamp(ridge, 0.0, 1.0), 1.6), sharpFlow * 0.0075);
@@ -245,7 +265,10 @@ vec4 own_effect_main(vec2 uv) {
         ? mix(colorLow.rgb, colorMid.rgb, map * 2.0)
         : mix(colorMid.rgb, colorHigh.rgb, map * 2.0 - 1.0);
     if (outMode == 0) {
-        result = vec3(clamp(map, 0.0, 1.0));
+        // True flow map: RG = velocity (0.5 = still), B = dye height.
+        vec2 enc = clamp(vel * 0.16 * (flowStrength * 0.01), -0.5, 0.5);
+        result = vec3(0.5 + enc.x, 0.5 + enc.y, clamp(map, 0.0, 1.0));
+        result = fx_lin(result);
     } else if (outMode == 1) {
         result = mix(vec3(clamp(map, 0.0, 1.0)), colourised,
                      colorizeAmount * 0.01);
