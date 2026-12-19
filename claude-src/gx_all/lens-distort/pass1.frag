@@ -295,11 +295,8 @@ vec4 gx_finish(vec4 q_res, vec4 q_orig, vec2 q_uv) {
 
 vec4 v3_apply(vec4 q_r, vec4 q_o, vec2 q_uv) {
     vec3 q_c = q_r.rgb; float q_a = q_r.a;
-    vec2 q_d = fx_rot(q_uv - 0.5 - centerOffset, straightenHorizon);
-    q_d *= vec2(100.0 / max(horizontalStretch, 1.0), 100.0 / max(verticalStretch, 1.0));
-    q_d /= max(scaleToFill * 0.01, 0.1);
-    vec4 q_s = fx_straight(fx_src(q_d + 0.5));
-    q_c = mix(q_c, q_s.rgb, 0.4); q_a = mix(q_a, q_s.a, 0.3);
+    // Stretch / scale-to-fill / horizon are part of the lens mapping
+    // (lens_map), not blended over the result: no ghost double image.
     if (backgroundBlur > 0.05) {
         vec4 q_b = fx_straight(fx_blur_src(q_uv, backgroundBlur, 16));
         float q_corner = smoothstep(0.45, 0.85, length(q_uv - 0.5));
@@ -379,8 +376,11 @@ vec4 c_final(vec4 q_res, vec2 q_uv) {
 float c_hash1(float q_p) { return fx_hash(vec2(q_p + seed * 13.73, q_p * 1.37 + seed)); }
 
 vec2 lens_map(vec2 q_uv, float q_k_scale) {
-    vec2 q_d = (q_uv - lensCenter) * vec2(c_aspect(), 1.0);
-    q_d = fx_rot(q_d, -rotation);
+    vec2 q_d = (q_uv - lensCenter - centerOffset) * vec2(c_aspect(), 1.0);
+    q_d = fx_rot(q_d, -rotation - straightenHorizon);
+    q_d *= vec2(100.0 / max(horizontalStretch, 1.0),
+                100.0 / max(verticalStretch, 1.0));
+    q_d /= max(scaleToFill * 0.01, 0.1);
     q_d.x *= aspectRatio;
     float q_r = length(q_d);
     int q_preset = int(floor(lensAngle + 0.5));
@@ -393,22 +393,27 @@ vec2 lens_map(vec2 q_uv, float q_k_scale) {
     float q_factor;
     int q_model = int(floor(lensModel + 0.5));
     float q_fov = clamp(fieldOfView / 180.0, 0.3, 1.4);
+    // Projection inverses: output (rectilinear) radius -> fisheye
+    // sample radius. Equidistant r=f*theta, orthographic r=f*sin,
+    // stereographic r=2f*tan(theta/2), theta=atan(R/f).
+    float q_f = 0.62 / max(q_fov, 0.2);
+    float q_theta = atan(q_r / q_f);
     if (q_model == 1)
-        q_factor = mix(1.0, atan(q_r * q_fov * 1.6) / max(q_r, 0.001) * 0.72,
+        q_factor = mix(1.0, (q_f * q_theta) / max(q_r, 0.001),
                        clamp(q_amt, -1.0, 1.0));
     else if (q_model == 2)
-        q_factor = mix(1.0, sin(min(q_r * q_fov, 1.45)) / max(q_r, 0.001) * 0.8,
+        q_factor = mix(1.0, (q_f * sin(q_theta)) / max(q_r, 0.001),
                        clamp(q_amt, -1.0, 1.0));
     else if (q_model == 3)
-        q_factor = mix(1.0, tan(min(q_r * q_fov * 0.7, 1.35))
-                       / max(q_r, 0.001) * 0.85, clamp(q_amt, -1.0, 1.0));
+        q_factor = mix(1.0, (2.0 * q_f * tan(q_theta * 0.5))
+                       / max(q_r, 0.001), clamp(q_amt, -1.0, 1.0));
     else
         q_factor = 1.0 + (q_pk * q_r2 + q_pk2 * q_r2 * q_r2
                           + q_pk3 * q_r2 * q_r2 * q_r2) * q_amt;
     q_factor *= q_k_scale;
     vec2 q_mapped = q_d * q_factor / max(zoomScale * 0.01, 0.05);
     q_mapped.x /= max(squeeze * 0.01, 0.05);
-    q_mapped = fx_rot(q_mapped, rotation);
+    q_mapped = fx_rot(q_mapped, rotation + straightenHorizon);
     vec2 q_out = lensCenter + q_mapped / vec2(c_aspect(), 1.0)
                  + fx_uv(vec2(shiftX, shiftY));
     if (edgeStretch > 0.1) {
@@ -434,9 +439,11 @@ vec4 aurea_main(vec2 uv) {
                       * cornerSharpness * 0.01 * smoothstep(0.3, 0.9, q_r),
                       vec3(0.0));
     }
+    float q_cos4 = pow(clamp(1.0 - q_r * q_r * 0.38, 0.0, 1.0), 2.0);
     float q_vig = 1.0 - vignette * 0.01
-        * smoothstep(vignetteSize * 0.01,
-                     vignetteSize * 0.01 + vignetteSoftness * 0.01, q_r);
+        * (0.45 * (1.0 - q_cos4)
+           + 0.55 * smoothstep(vignetteSize * 0.01,
+                     vignetteSize * 0.01 + vignetteSoftness * 0.01, q_r));
     q_s.rgb *= q_vig;
     vec2 q_crop_d = abs(uv - 0.5) * 2.0;
     float q_crop = 1.0 - step(1.0 - cropAmount * 0.01,

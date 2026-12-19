@@ -472,6 +472,19 @@ vec3 b_sat_luma(vec3 c, float shSat, float hiSat){
 }
 
 vec4 aurea_main(vec2 uv){
-    vec4 blur = fx_blur_src(uv, diffusionSize, 28);
-    return fx_bright(blur, diffusionThresh * 0.01 * 0.55, 0.45);
+    // Extract highlights BEFORE blurring (thresholding a blurred image
+    // fogs midtones); golden-spiral disc with per-pixel rotation jitter.
+    float thresh = diffusionThresh * 0.01 * 0.55;
+    float rot = aurea_hash(floor(fx_px(uv))) * 6.2831853;
+    vec4 sum = vec4(0.0); float wsum = 0.0;
+    for (int i = 0; i < 28; ++i) {
+        float t = (float(i) + 0.5) / 28.0;
+        float a = float(i) * 2.39996323 + rot;
+        vec2 off = vec2(cos(a), sin(a)) * diffusionSize * sqrt(t);
+        vec4 s = fx_src(uv + fx_uv(off));
+        float k = smoothstep(thresh, thresh + 0.45, fx_luma(s.rgb));
+        float w = exp(-3.4 * t);
+        sum += s * k * w; wsum += w;
+    }
+    return sum / max(wsum, 1e-5);
 }

@@ -365,6 +365,8 @@ vec4 aurea_main(vec2 q_uv) {
     float q_s = aurea.region.w / 1080.0;
     vec2 q_center = pathCenter * aurea.region.zw;
     float q_best = 1e6; float q_bestT = 0.0; vec3 q_bestP = vec3(0.0);
+    float q_bestScore = 1e6; float q_bestSide = 1.0;
+    vec2 q_bestTangent = vec2(1.0, 0.0);
     vec2 q_prev = vec2(0.0); bool q_first = true;
     float q_start = startPath * 0.01; float q_end = endPath * 0.01;
     // coarse-to-fine path sampling: 64 coarse segments locate the nearest
@@ -378,10 +380,20 @@ vec4 aurea_main(vec2 q_uv) {
         if (!q_first && q_t >= q_start && q_t <= q_end + 0.016) {
             float q_tt;
             float q_d = ga_seg(q_px, q_prev, q_sp, q_tt);
-            if (q_d < q_best) {
+            // Depth-biased score: at a crossing the front stretch of
+            // tube occludes the back one instead of whichever centre
+            // line happens to be a pixel closer.
+            float q_score = q_d + clamp(q_p3.z, -420.0, 620.0) * 0.030;
+            if (q_score < q_bestScore) {
+                q_bestScore = q_score;
                 q_best = q_d;
                 q_bestT = mix(q_t - 1.0 / 64.0, q_t, q_tt);
                 q_bestP = q_p3;
+                vec2 q_tan = normalize(q_sp - q_prev + vec2(0.001));
+                q_bestTangent = q_tan;
+                vec2 q_closest = mix(q_prev, q_sp, q_tt);
+                q_bestSide = sign(q_tan.x * (q_px.y - q_closest.y)
+                                - q_tan.y * (q_px.x - q_closest.x) + 0.001);
             }
         }
         q_prev = q_sp; q_first = false;
@@ -398,10 +410,17 @@ vec4 aurea_main(vec2 q_uv) {
             if (!q_rfirst) {
                 float q_tt;
                 float q_d = ga_seg(q_px, q_rprev, q_sp, q_tt);
-                if (q_d < q_best) {
+                float q_score = q_d + clamp(q_p3.z, -420.0, 620.0) * 0.030;
+                if (q_score < q_bestScore) {
+                    q_bestScore = q_score;
                     q_best = q_d;
                     q_bestT = mix(q_t - (q_hi - q_lo) / 48.0, q_t, q_tt);
                     q_bestP = q_p3;
+                    vec2 q_tan = normalize(q_sp - q_rprev + vec2(0.001));
+                    q_bestTangent = q_tan;
+                    vec2 q_closest = mix(q_rprev, q_sp, q_tt);
+                    q_bestSide = sign(q_tan.x * (q_px.y - q_closest.y)
+                                    - q_tan.y * (q_px.x - q_closest.x) + 0.001);
                 }
             }
             q_rprev = q_sp; q_rfirst = false;
@@ -452,7 +471,17 @@ vec4 aurea_main(vec2 q_uv) {
     }
     if (orientPath < 0.5) q_shade *= 0.82;
     q_width *= mix(sizeY, sizeX, 0.5) * 0.01 / max(sizeX * 0.01, 0.05) * 0.5 + 0.5;
-    float q_light = 0.5 + 0.5 * sin(lightAngle + q_t * 4.0);
+    // True tube normal from the signed cross-section: the highlight
+    // sits on the lit side of the tube and rolls around it as the
+    // path turns, instead of a fixed centre stripe.
+    vec2 q_perp = vec2(-q_bestTangent.y, q_bestTangent.x) * q_bestSide;
+    float q_crossS = clamp(q_cross, 0.0, 1.0) * q_bestSide;
+    vec3 q_normal = normalize(vec3(q_perp * q_crossS,
+                                   sqrt(max(1.0 - q_crossS * q_crossS, 0.0))));
+    vec3 q_lightDir = normalize(vec3(sin(lightAngle), -0.55,
+                                     -cos(lightAngle) * 0.45));
+    float q_ndl = clamp(dot(q_normal, q_lightDir), 0.0, 1.0);
+    float q_light = 0.25 + 0.75 * q_ndl;
     vec3 q_albedo = mix(materialColor.rgb, colorAlt.rgb,
                         offsetColor > 0.5 ? q_offT : q_t);
     if (textureAmount > 0.5 && textureLayer_connected) {
@@ -460,16 +489,18 @@ vec4 aurea_main(vec2 q_uv) {
             vec2(q_t * 4.0, q_cross * 0.5), 0.0)).rgb;
         q_albedo = mix(q_albedo, q_tex, textureAmount * 0.01);
     }
-    vec3 q_col = q_albedo * (ambient * 0.01 + diffuse * 0.01 * q_shade
-               * (0.55 + 0.45 * q_light));
-    q_col += q_albedo * pow(clamp(q_shade, 0.0, 1.0), 3.0) * 0.4;  // hot core
+    vec3 q_col = q_albedo * (ambient * 0.01 + diffuse * 0.01
+               * mix(q_shade, q_ndl, 0.72) * (0.55 + 0.45 * q_light));
+    q_col += q_albedo * pow(q_ndl, 3.0) * 0.30;
     // soft glow halo outside the silhouette (bokeh-ish falloff)
     float q_halo = exp(-pow(max(q_cross - 1.0, 0.0) * 1.8, 2.0)) * 0.32
                  * (0.35 + finishGlow * 0.01);
     if (q_alpha < q_halo) q_col = mix(q_col, q_albedo * 1.7, 0.65);
     q_alpha = max(q_alpha, q_halo);
-    float q_spec = pow(clamp(q_shade, 0.0, 1.0), 6.0) * specular * 0.01
-                 * (0.4 + 0.6 * q_light);
+    vec3 q_half = normalize(q_lightDir + vec3(0.0, 0.0, 1.0));
+    float q_spec = pow(clamp(dot(q_normal, q_half), 0.0, 1.0),
+                       24.0 + specularSharpness * 0.6)
+                 * specular * 0.01 * (0.4 + 0.6 * q_light);
     q_col += mix(vec3(1.0), q_albedo, metal * 0.01) * q_spec;
     if (shaderMode > 1.5) {
         float q_wire = smoothstep(0.06, 0.0, abs(q_segPhase - 0.5) - 0.42)

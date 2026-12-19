@@ -368,5 +368,15 @@ vec4 aurea_main(vec2 q_uv) {
     float q_a = clamp(q_acc.a * effectOpacity * 0.01, 0.0, 1.0);
     vec4 q_res = vec4(mix(q_orig.rgb, q_blended, q_a),
                       clamp(q_orig.a + q_a * (1.0 - q_orig.a), 0.0, 1.0));
+    // History trails: decayed previous frame, only where it was
+    // brighter than the current result (stable exponential decay).
+#ifdef AUREA_HISTORY
+    {
+        vec4 q_hist = fx_straight(textureLod(aurea_history, q_uv, 0.0));
+        float q_decay = clamp(0.55 + finishGlow * 0.008, 0.0, 0.88);
+        q_res.rgb = max(q_res.rgb, q_hist.rgb * q_decay);
+        q_res.a = max(q_res.a, q_hist.a * q_decay * 0.85);
+    }
+#endif
     return fx_out(gx_finish(q_res, q_orig, q_uv));
 }

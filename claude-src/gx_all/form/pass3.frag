@@ -433,6 +433,18 @@ vec4 aurea_main(vec2 q_uv) {
             q_disp += (q_mapV - mapThreshold * 0.01) * mapStrength * 2.2;
         q_pos.z += q_disp;
         q_pos.xy += ga_turb(q_pos, q_tnow * flowEvolution, q_id).xy * abs(fractalDisplace) * 0.10;
+        // Curl flow: rotate the fractal gradient 90 degrees so
+        // particles stream along iso-contours (divergence-free
+        // swirl) rather than bunching at noise peaks.
+        {
+            float q_e2 = 0.035;
+            float q_fx = fx_fbm(q_fp + vec2(q_e2, 0.0), 2);
+            float q_fy = fx_fbm(q_fp + vec2(0.0, q_e2), 2);
+            vec2 q_grad = vec2(q_fx - q_f, q_fy - q_f) / q_e2;
+            q_pos.xy += vec2(-q_grad.y, q_grad.x)
+                      * fractalDisplace * 0.16
+                      * (0.4 + flowEvolution * 0.6);
+        }
         // disperse + twist
         q_pos += normalize(q_r * 2.0 - 1.0 + vec3(0.001)) * disperse
                * (0.3 + ga_h(q_id + disperseSeed));
@@ -597,7 +609,12 @@ vec4 aurea_main(vec2 q_uv) {
         } else if (q_type == 0) {
             float q_rr = q_dist / max(q_size, 0.6);
             if (q_rr > 1.0) continue;
-            q_col *= 0.35 + 0.85 * sqrt(max(1.0 - q_rr * q_rr, 0.0));
+            vec2 q_lxy = q_d / max(q_size, 0.6);
+            float q_nz = sqrt(max(1.0 - q_rr * q_rr, 0.0));
+            vec3 q_sn = vec3(q_lxy, q_nz);
+            float q_sdiff = clamp(dot(q_sn, normalize(vec3(-0.45, -0.55, 0.70))), 0.0, 1.0);
+            q_col *= 0.28 + 0.95 * q_sdiff;
+            q_col += vec3(pow(q_sdiff, 18.0) * 0.35);
             q_shapeA = smoothstep(1.0, 0.9, q_rr)
                      + exp(-q_rr * q_rr * 0.8) * 0.22 * (0.4 + glowAmount * 0.01);
         } else {
@@ -613,6 +630,10 @@ vec4 aurea_main(vec2 q_uv) {
             q_col = mix(q_col, vec3(1.0, 0.98, 0.94) * q_hot, q_core * 0.55);
             q_col *= 1.0 + glowAmount * 0.012 * q_halo;
         }
+        float q_depthK = clamp(1.0 - q_pos.z * 0.00042, 0.45, 1.35);
+        q_col *= q_depthK;
+        q_col = mix(q_col, q_col * vec3(0.72, 0.84, 1.18),
+                    clamp(q_pos.z * 0.0009, 0.0, 0.55));
         float q_a = clamp(q_shapeA * q_op * effectOpacity * 0.01, 0.0, 1.0);
         if (q_a < 0.0015) continue;
         // additive over source for Add/Screen; premultiplied over otherwise

@@ -360,15 +360,29 @@ vec4 aurea_main(vec2 q_uv) {
     float q_t = 60.0;
     float q_hit = 0.0;
     vec3 q_p = q_ro;
-    float q_prevD = 1e5;
-    for (int q_i = 0; q_i < 448; ++q_i) {  // 8x march steps (56 -> 448), breaks on hit
+    float q_tPrev = q_t;
+    for (int q_i = 0; q_i < 448; ++q_i) {
         q_p = q_ro + q_rd * q_t;
         float q_h = ga_height(q_p.xz);
         float q_d = q_p.y - q_h;
         if (q_d < 0.0) { q_hit = 1.0; break; }
-        q_prevD = q_d;
-        q_t += clamp(q_d * 0.55, 3.0, 130.0);  // finer min step for mesh detail
+        q_tPrev = q_t;
+        q_t += clamp(q_d * 0.55, 3.0, 130.0);
         if (q_t > 4200.0) break;
+    }
+    if (q_hit > 0.5) {
+        // Bisect the crossing segment: removes the overshoot banding
+        // and surface swimming of the raw march hit.
+        float q_lo = q_tPrev;
+        float q_hi = q_t;
+        for (int q_i = 0; q_i < 7; ++q_i) {
+            float q_mid = 0.5 * (q_lo + q_hi);
+            vec3 q_mp = q_ro + q_rd * q_mid;
+            if (q_mp.y - ga_height(q_mp.xz) < 0.0) q_hi = q_mid;
+            else q_lo = q_mid;
+        }
+        q_t = 0.5 * (q_lo + q_hi);
+        q_p = q_ro + q_rd * q_t;
     }
     vec3 q_sky = mix(fogColor.rgb * 0.55, fogColor.rgb * 1.5 + vec3(0.03),
                      clamp(0.5 - q_c.y, 0.0, 1.0));
@@ -385,11 +399,15 @@ vec4 aurea_main(vec2 q_uv) {
     vec2 q_sp = q_p.xz;
     if (shaderMode > 0.5 && shaderMode < 1.5)
         q_sp = (floor(q_sp / q_cell) + 0.5) * q_cell;
-    float q_e = max(q_cell.x * 0.6, 4.0);
+    float q_e = max(q_cell.x * 0.35, 2.5);
     float q_hC = ga_height(q_sp);
     float q_hX = ga_height(q_sp + vec2(q_e, 0.0));
+    float q_hXm = ga_height(q_sp - vec2(q_e, 0.0));
     float q_hZ = ga_height(q_sp + vec2(0.0, q_e));
-    vec3 q_n = normalize(vec3(-(q_hX - q_hC) / q_e, 1.0, -(q_hZ - q_hC) / q_e));
+    float q_hZm = ga_height(q_sp - vec2(0.0, q_e));
+    vec3 q_n = normalize(vec3(-(q_hX - q_hXm) / (2.0 * q_e), 1.0,
+                              -(q_hZ - q_hZm) / (2.0 * q_e)));
+    float q_slope = clamp(1.0 - q_n.y, 0.0, 1.0);
     q_n.x += sin(q_sp.y * 0.02) * amplitudeX * 0.0006;
     q_n = normalize(q_n);
     float q_bendK = bend * 0.01;
@@ -397,11 +415,34 @@ vec4 aurea_main(vec2 q_uv) {
     vec3 q_lightDir = normalize(vec3(sin(lightAngle), lightHeight * 0.016,
                                      -cos(lightAngle) * 0.6));
     float q_diff = clamp(dot(q_n, q_lightDir), 0.0, 1.0);
+    // Soft self-shadow: march the heightfield toward the light and
+    // track the closest clearance (penumbra from min ratio).
+    float q_shadow = 1.0;
+    if (q_diff > 0.02) {
+        float q_clear = 1e5;
+        for (int q_i = 1; q_i <= 12; ++q_i) {
+            float q_st = float(q_i) * 26.0;
+            vec3 q_sp2 = q_p + q_n * 3.0 + q_lightDir * q_st;
+            float q_above = q_sp2.y - ga_height(q_sp2.xz);
+            q_clear = min(q_clear, q_above / max(q_st, 1.0));
+            if (q_above < 0.0) break;
+        }
+        q_shadow = clamp(q_clear * 5.5, 0.0, 1.0);
+        q_shadow = q_shadow * q_shadow * (3.0 - 2.0 * q_shadow);
+    }
+    q_diff *= mix(0.25, 1.0, q_shadow);
     vec3 q_view = normalize(-q_rd);
     vec3 q_half = normalize(q_lightDir + q_view);
     float q_spec = pow(clamp(dot(q_n, q_half), 0.0, 1.0), shininess) * specular * 0.01;
     float q_hNorm = clamp(q_hC / max(amplitude, 1.0) + 0.45, 0.0, 1.0);
     vec3 q_albedo = mix(materialColor.rgb, colorHigh.rgb, pow(q_hNorm, 1.6));
+    // Slope/height material: dark rock on steeps, bright snow on
+    // high flats, warm sediment in the low flats.
+    q_albedo = mix(q_albedo, q_albedo * vec3(0.42, 0.40, 0.44),
+                   smoothstep(0.18, 0.55, q_slope) * 0.75);
+    q_albedo = mix(q_albedo, colorHigh.rgb * 1.12,
+                   smoothstep(0.72, 0.95, q_hNorm)
+                   * (1.0 - smoothstep(0.10, 0.35, q_slope)) * 0.65);
     q_albedo = gx_hue(q_albedo, (fx_hash(floor(q_sp / q_cell)) - 0.5) * nudgeColor * 0.9);
     if (textureAmount > 0.5 && textureLayer_connected) {
         vec2 q_tuv = q_sp / vec2(sizeX, sizeY) + 0.5;
@@ -422,14 +463,17 @@ vec4 aurea_main(vec2 q_uv) {
     // wireframe / points from surface grid
     vec2 q_g = abs(fract(q_sp / q_cell) - 0.5) * q_cell;
     float q_wireD = min(q_g.x, q_g.y);
-    // hot wire core + soft glow halo
-    float q_wire = max(smoothstep(lineWidth * 1.6, lineWidth * 0.4, q_wireD),
-                       exp(-q_wireD * q_wireD / max(lineWidth * lineWidth * 9.0, 1.0)) * 0.4);
+    // Perspective-scaled line/point size: constant screen width
+    // instead of vanishing far away and bloating up close.
+    float q_perspW = clamp(q_t / 850.0, 0.55, 2.4);
+    float q_lw = lineWidth * q_perspW;
+    float q_ps = pointSize * q_perspW;
+    float q_wire = max(smoothstep(q_lw * 1.6, q_lw * 0.4, q_wireD),
+                       exp(-q_wireD * q_wireD / max(q_lw * q_lw * 9.0, 1.0)) * 0.4);
     vec2 q_dotD = (fract(q_sp / q_cell) - 0.5) * q_cell;
     float q_dotR = length(q_dotD);
-    // point sprite: hot core + halo + bokeh rim
-    float q_dot = max(smoothstep(pointSize, pointSize * 0.35, q_dotR),
-                      exp(-q_dotR * q_dotR / max(pointSize * pointSize * 2.2, 1.0)) * 0.55);
+    float q_dot = max(smoothstep(q_ps, q_ps * 0.35, q_dotR),
+                      exp(-q_dotR * q_dotR / max(q_ps * q_ps * 2.2, 1.0)) * 0.55);
     int q_draw = int(floor(drawMode + 0.5));
     float q_alpha = materialOpacity * 0.01;
     if (q_draw == 1) { q_col = wireColor.rgb * (0.4 + q_diff); q_alpha *= q_wire; }

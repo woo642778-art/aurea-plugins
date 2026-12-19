@@ -217,92 +217,166 @@ vec2 ff_deform(vec2 q_uv) {
     }
     return q_c + 0.5;
 }
-vec4 aurea_main(vec2 uv) {
-    vec2 q_l = mb_layer_uv(uv);
-    vec3 q_null = mb_null_offset();
-    vec2 q_p = (q_l - 0.5) * vec2(mb_aspect(), 1.0);
-    q_p -= vec2(posX, -posY) * 0.004 + q_null.xy * 0.35;
-    float q_scale = max(meshScale, 1.0) * 0.01
-        * (1.0 + posZ * 0.004 + q_null.z * 0.3);
-    q_p /= max(q_scale, 0.05);
-    // Inverse plane rotation (perspective-ish foreshortening).
-    float q_cy = cos(rotY); float q_sy = sin(rotY);
-    float q_cx = cos(rotX); float q_sx = sin(rotX);
-    vec2 q_q = fx_rot(q_p, -rotZ);
-    float q_persp = 1.0 + q_q.x * q_sy * 0.55 + q_q.y * q_sx * 0.55;
-    q_q = vec2(q_q.x / max(abs(q_cy), 0.18),
-               q_q.y / max(abs(q_cx), 0.18)) * q_persp;
-    vec2 q_muv = q_q / vec2(mb_aspect(), 1.0) + 0.5;
-    // Generator replication.
-    float q_gx = max(float(genCountX), 1.0);
-    float q_gy = max(float(genCountY), 1.0);
-    if (q_gx > 1.01 || q_gy > 1.01) {
-        vec2 q_g = (q_muv - 0.5) * vec2(q_gx, q_gy)
-            / max(genSpacing * 0.01, 0.05) + 0.5;
-        vec2 q_cell = floor(q_g);
-        vec2 q_frac = fract(q_g);
+// ---- raymarched mesh (hard-effects pass) ----
+mat3 mm_rot() {
+    float cx = cos(rotX); float sx = sin(rotX);
+    float cy = cos(rotY); float sy = sin(rotY);
+    float cz = cos(rotZ); float sz = sin(rotZ);
+    mat3 rx = mat3(1.0,0.0,0.0, 0.0,cx,sx, 0.0,-sx,cx);
+    mat3 ry = mat3(cy,0.0,-sy, 0.0,1.0,0.0, sy,0.0,cy);
+    mat3 rz = mat3(cz,sz,0.0, -sz,cz,0.0, 0.0,0.0,1.0);
+    return rz * ry * rx;
+}
+float mm_height(vec2 muv) {
+    if (muv.x < -0.02 || muv.x > 1.02 || muv.y < -0.02 || muv.y > 1.02)
+        return -10.0;
+    return textureLod(fxh, aurea_uv_from_layer(clamp(muv, 0.0, 1.0)), 0.0).r;
+}
+vec3 mm_env(vec3 dir) {
+    vec3 col = mix(vec3(0.05, 0.06, 0.09), vec3(0.55, 0.65, 0.85),
+                   clamp(-dir.y * 0.5 + 0.5, 0.0, 1.0));
+    col += vec3(1.5) * smoothstep(0.5, 0.85, -dir.y)
+         * smoothstep(0.85, 0.3, abs(dir.x + 0.35));
+    return col;
+}
+vec2 mm_gen_uv(vec2 muv) {
+    float gx = max(float(genCountX), 1.0);
+    float gy = max(float(genCountY), 1.0);
+    vec2 suv = muv;
+    if (gx > 1.01 || gy > 1.01) {
+        vec2 g = (muv - 0.5) * vec2(gx, gy) / max(genSpacing * 0.01, 0.05) + 0.5;
+        vec2 cell = floor(g);
+        vec2 frac = fract(g);
         if (genMirror > 0.5) {
-            if (mod(q_cell.x, 2.0) > 0.5) q_frac.x = 1.0 - q_frac.x;
-            if (mod(q_cell.y, 2.0) > 0.5) q_frac.y = 1.0 - q_frac.y;
+            if (mod(cell.x, 2.0) > 0.5) frac.x = 1.0 - frac.x;
+            if (mod(cell.y, 2.0) > 0.5) frac.y = 1.0 - frac.y;
         }
-        q_muv = q_frac;
+        suv = frac;
     }
-    q_muv = ff_deform(q_muv);
-    float q_sub = max(float(subdivisions), 2.0);
-    vec2 q_quant = (floor(q_muv * q_sub) + 0.5) / q_sub;
-    vec2 q_huv = mix(q_muv, q_quant,
-                     clamp(24.0 / q_sub, 0.0, 0.85));
-    // Parallax displacement march (inverse mapping).
-    vec2 q_view = vec2(q_sy, -q_sx) * 0.55;
-    vec2 q_suv = q_huv;
-    float q_h = ff_height(q_suv);
-    for (int q_i = 0; q_i < 10; ++q_i) {
-        q_suv = q_huv - q_view * q_h * 0.16;
-        q_h = ff_height(q_suv);
+    return ff_deform(suv);
+}
+vec4 aurea_main(vec2 uv) {
+    vec3 ro, rd;
+    aurea_ray(uv, ro, rd);
+    vec3 centre = vec3(aurea.comp.xy * 0.5, 0.0)
+                + vec3(posX * aurea.layer.x * 0.005,
+                       posY * aurea.layer.y * 0.005,
+                       posZ * 4.0);
+    if (aurea_layer_valid(centerNull))
+        centre = aurea_layer_position(centerNull);
+    float scale = max(meshScale, 1.0) * 0.01;
+    mat3 rot = mm_rot();
+    vec3 roL = transpose(rot) * (ro - centre) / scale;
+    vec3 rdL = transpose(rot) * rd;
+    float depthScale = aurea.layer.y * 0.62;
+    float hMax = depthScale * 0.85;
+    // bracket: slab z in [-hMax, hMax]
+    float t0 = 0.0; float t1 = 1e7;
+    if (abs(rdL.z) > 1e-5) {
+        float ta = (-hMax - roL.z) / rdL.z;
+        float tb = (hMax - roL.z) / rdL.z;
+        t0 = max(min(ta, tb), 0.0);
+        t1 = max(ta, tb);
     }
-    float q_eps = 1.5 / max(aurea.layer.x, 64.0);
-    float q_hx = ff_height(q_suv + vec2(q_eps, 0.0));
-    float q_hy = ff_height(q_suv + vec2(0.0, q_eps));
-    vec3 q_nrm = normalize(vec3(-(q_hx - q_h) / q_eps * 0.012,
-                                (q_hy - q_h) / q_eps * 0.012, 1.0));
-    q_nrm = mb_roty(mb_rotx(q_nrm, rotX * 0.55), rotY * 0.55);
-    vec2 q_src_uv = aurea_uv_from_layer(clamp(q_suv, -0.25, 1.25));
-    vec4 q_tex = fx_src(q_src_uv);
-    float q_inside = step(0.0, q_suv.x) * step(q_suv.x, 1.0)
-        * step(0.0, q_suv.y) * step(q_suv.y, 1.0);
-    float q_back = (q_cy < 0.0 || q_cx < 0.0) ? 1.0 : 0.0;
-    vec3 q_albedo = mix(fx_straight(q_tex).rgb, backColor.rgb, q_back);
-    vec3 q_light = mb_light_dir();
-    float q_diff = clamp(dot(q_nrm, q_light), 0.0, 1.0);
-    vec3 q_view3 = vec3(0.0, 0.0, 1.0);
-    vec3 q_half = normalize(q_light + q_view3);
-    float q_shin = mix(90.0, 6.0, roughnessAmt * 0.01);
-    float q_spec = pow(clamp(dot(q_nrm, q_half), 0.0, 1.0), q_shin)
-        * specularAmt * 0.01;
-    float q_fres = pow(1.0 - clamp(q_nrm.z, 0.0, 1.0), 3.0)
-        * fresnelAmt * 0.01;
-    vec2 q_refl_uv = clamp(q_suv + q_nrm.xy * 0.22, 0.0, 1.0);
-    vec3 q_env = fx_straight(fx_src(aurea_uv_from_layer(q_refl_uv))).rgb;
-    vec3 q_col = q_albedo * (0.28 + diffuseAmt * 0.01 * q_diff)
-        + vec3(q_spec) + q_env * q_fres * envReflect * 0.01 * 2.2;
-    int q_mode = int(floor(renderMode + 0.5));
-    if (q_mode == 1) q_col = vec3(0.18 + 0.82 * q_diff)
-        * (0.55 + 0.45 * clamp(q_h + 0.5, 0.0, 1.0));
-    else if (q_mode == 3) q_col = vec3(clamp(q_h * 0.8 + 0.5, 0.0, 1.0));
-    if (q_mode == 2) {
-        vec2 q_grid = abs(fract(q_muv * q_sub) - 0.5);
-        float q_line = 1.0 - smoothstep(0.40, 0.5, max(q_grid.x, q_grid.y));
-        q_col = mix(q_col * 0.35, vec3(0.75, 0.92, 1.0), q_line);
+    if (t1 < t0 || t1 > 20000.0) return vec4(0.0);
+    float span = t1 - t0;
+    float t = t0;
+    float prevT = t; float prevF = 1e7;
+    float hitT = -1.0;
+    float minPix = 1e7;
+    float pxWorld = max(span, 1.0) / max(aurea.resolution.y, 1.0) * 2.2;
+    for (int i = 0; i < 64; ++i) {
+        if (t > t1) break;
+        vec3 p = roL + rdL * t;
+        vec2 muv = p.xy / max(aurea.layer.xy, vec2(1.0)) + 0.5;
+        float surfZ = -mm_height(muv) * depthScale;
+        float f = p.z - surfZ;
+        minPix = min(minPix, abs(f) / pxWorld);
+        if (f > 0.0 && prevF < 0.0 && muv.x > -0.02 && muv.x < 1.02
+            && muv.y > -0.02 && muv.y < 1.02) {
+            float lo = prevT; float hi = t;
+            for (int j = 0; j < 7; ++j) {
+                float mid = (lo + hi) * 0.5;
+                vec3 mp = roL + rdL * mid;
+                vec2 mm2 = mp.xy / max(aurea.layer.xy, vec2(1.0)) + 0.5;
+                float mf = mp.z + mm_height(mm2) * depthScale;
+                if (mf > 0.0) hi = mid; else lo = mid;
+            }
+            hitT = (lo + hi) * 0.5;
+            break;
+        }
+        prevF = f; prevT = t;
+        t += clamp(abs(f) * 0.72, span / 220.0, span / 26.0);
     }
-    float q_fog = fogAmount * 0.01
-        * clamp(0.45 - q_h * 0.5 + length(q_p) * 0.35, 0.0, 1.0);
-    q_col = mix(q_col, fogColor.rgb, q_fog);
-    float q_alpha = q_inside * max(q_tex.a, q_back);
-    if (q_mode == 2 || q_mode == 1 || q_mode == 3)
-        q_alpha = q_inside;
-    vec4 q_src = fx_src(uv);
-    vec4 q_out = vec4(q_col * q_alpha, q_alpha)
-        + q_src * (1.0 - q_alpha) * 0.0;
-    return fx_out(vec4(max(q_out.rgb, vec3(0.0)),
-                       clamp(q_out.a, 0.0, 1.0)));
+    if (hitT < 0.0) return vec4(0.0);
+    vec3 p = roL + rdL * hitT;
+    vec2 muv = p.xy / max(aurea.layer.xy, vec2(1.0)) + 0.5;
+    if (muv.x < 0.0 || muv.x > 1.0 || muv.y < 0.0 || muv.y > 1.0)
+        return vec4(0.0);
+    float h = mm_height(muv);
+    vec2 e = vec2(1.6) / max(aurea.layer.xy, vec2(1.0));
+    float hx = mm_height(muv + vec2(e.x, 0.0)) - mm_height(muv - vec2(e.x, 0.0));
+    float hy = mm_height(muv + vec2(0.0, e.y)) - mm_height(muv - vec2(0.0, e.y));
+    vec3 nL = normalize(vec3(-depthScale * hx / (2.0 * e.x * aurea.layer.x),
+                             -depthScale * hy / (2.0 * e.y * aurea.layer.y),
+                             -1.0));
+    bool back = rdL.z < 0.0;
+    if (back) nL = -nL;
+    vec3 n = rot * nL;
+    vec2 suv = mm_gen_uv(muv);
+    vec4 tex = fx_src(aurea_uv_from_layer(clamp(suv, -0.25, 1.25)));
+    vec3 albedo = back ? backColor.rgb : fx_straight(tex).rgb;
+    // light: linked light layer position, else studio key
+    vec3 lightDir;
+    if (aurea_layer_valid(lightLayer)) {
+        vec3 lp = centre + rot * p * scale;
+        lightDir = normalize(aurea_layer_position(lightLayer) - lp);
+    } else {
+        lightDir = normalize(vec3(-0.45, -0.72, -0.55));
+    }
+    // self-shadow: march the heightfield toward the light (local space)
+    float shadow = 1.0;
+    {
+        vec3 ldL = transpose(rot) * lightDir;
+        float occ = 0.0;
+        for (int i = 1; i <= 8; ++i) {
+            float s = float(i) * aurea.layer.y * 0.055;
+            vec3 sp = p + ldL * s + vec3(0.0, 0.0, -2.0);
+            vec2 smuv = sp.xy / max(aurea.layer.xy, vec2(1.0)) + 0.5;
+            float surfZ = -mm_height(smuv) * depthScale;
+            occ = max(occ, clamp((sp.z - surfZ) / (s * 0.35), 0.0, 1.0)
+                           * (1.0 - float(i) / 10.0));
+        }
+        shadow = 1.0 - occ * 0.75;
+    }
+    vec3 viewDir = -rd;
+    float ndl = clamp(dot(n, lightDir), 0.0, 1.0);
+    float wrap = clamp((dot(n, lightDir) + 0.25) / 1.25, 0.0, 1.0);
+    vec3 hv = normalize(lightDir + viewDir);
+    float rough = clamp(roughnessAmt * 0.01, 0.03, 1.0);
+    float alphaR = rough * rough;
+    float ndh = clamp(dot(n, hv), 0.0, 1.0);
+    float den = ndh * ndh * (alphaR * alphaR - 1.0) + 1.0;
+    float ggx = alphaR * alphaR / max(3.14159265 * den * den, 1e-6);
+    float ndv = clamp(dot(n, viewDir), 0.0, 1.0);
+    float fres = pow(1.0 - ndv, 3.0) * fresnelAmt * 0.01;
+    vec3 col = albedo * (0.48 + diffuseAmt * 0.01 * wrap * shadow) + mm_env(reflect(rd, n)) * 0.10
+             + vec3(ggx * ndl * shadow) * specularAmt * 0.01 * 0.30
+             + mm_env(reflect(rd, n)) * fres * envReflect * 0.01 * 2.4;
+    int mode = int(floor(renderMode + 0.5));
+    if (mode == 1) col = vec3(0.18 + 0.82 * ndl * shadow)
+                       * (0.55 + 0.45 * clamp(h + 0.5, 0.0, 1.0));
+    else if (mode == 3) col = vec3(clamp(h * 0.8 + 0.5, 0.0, 1.0));
+    if (mode == 2) {
+        float sub = max(float(subdivisions), 2.0);
+        vec2 grid = abs(fract(muv * sub) - 0.5);
+        float line = 1.0 - smoothstep(0.40, 0.5, max(grid.x, grid.y));
+        col = mix(col * 0.35, vec3(0.75, 0.92, 1.0), line);
+    }
+    float fog = fogAmount * 0.01
+              * clamp(hitT / max(aurea.layer.y * 6.0, 1.0), 0.0, 1.0);
+    col = mix(col, fogColor.rgb, clamp(fog, 0.0, 0.9));
+    float cov = back ? 1.0 : max(tex.a, 0.92);
+    if (mode > 0) cov = 1.0;
+    return fx_out(vec4(max(col, vec3(0.0)), clamp(cov, 0.0, 1.0)));
 }

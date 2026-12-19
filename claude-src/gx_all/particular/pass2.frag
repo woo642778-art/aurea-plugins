@@ -412,11 +412,51 @@ vec4 aurea_main(vec2 q_uv) {
         float q_sd = length(q_toSph);
         q_pos += normalize(q_toSph + vec3(0.001)) * sphStrength
                * exp(-q_sd * q_sd / max(sphRadius * sphRadius, 1.0)) * q_age * 0.4;
-        // floor bounce (single analytic reflection)
+        // Floor collision: analytic bounce series on the ballistic
+        // Y trajectory (impact times solved exactly, restitution and
+        // friction per impact, rest + slide at the end) instead of a
+        // single mirrored overshoot that grew with age.
         float q_floor = floorY * 0.01 * aurea.region.w;
         float q_worldY = emitterPos.y * aurea.region.w + q_pos.y;
-        if (bounce > 0.5 && q_worldY > q_floor)
-            q_pos.y -= (q_worldY - q_floor) * (1.0 + bounce * 0.01);
+        float q_bounceVelY = 0.0;
+        float q_bounces = 0.0;
+        if (bounce > 0.5 && floorMode < 1.5 && gravity > 1.0) {
+            float q_y = emitterPos.y * aurea.region.w + q_org.y;
+            float q_vy = q_v0.y;
+            float q_remain = q_age;
+            float q_rest = clamp(bounce * 0.01
+                                 * (0.85 + bounceRandom * 0.003 * q_r.x),
+                                 0.0, 0.92);
+            float q_fricK = clamp(0.94 - bounceRandom * 0.0012, 0.55, 0.98);
+            for (int q_k = 0; q_k < 6; ++q_k) {
+                float q_dy = (q_floor - particleSize * 0.4) - q_y;
+                float q_disc = q_vy * q_vy + 2.0 * gravity * q_dy;
+                float q_thit = q_disc > 0.0
+                    ? (-q_vy + sqrt(q_disc)) / gravity : 1e5;
+                if (q_thit < 0.0 || q_remain < q_thit) {
+                    q_y += q_vy * q_remain
+                         + 0.5 * gravity * q_remain * q_remain;
+                    q_vy += gravity * q_remain;
+                    q_remain = 0.0;
+                    break;
+                }
+                q_y = q_floor - particleSize * 0.4;
+                q_vy = (q_vy + gravity * q_thit) * -q_rest;
+                q_remain -= q_thit;
+                q_bounces += 1.0;
+                q_pos.x *= q_fricK;
+                if (abs(q_vy) < 28.0) {
+                    q_vy = 0.0;
+                    q_remain = 0.0;
+                    break;
+                }
+            }
+            if (q_bounces > 0.5) {
+                q_pos.y = q_y - emitterPos.y * aurea.region.w;
+                q_worldY = q_y;
+                q_bounceVelY = q_vy;
+            }
+        }
         q_pos = ga_rot(q_pos, 0.0, radians(worldRotY), 0.0);
         float q_persp = (camZoom * 0.01) * 1400.0 / max(1400.0 + q_pos.z, 120.0);
         vec2 q_center = emitterPos * aurea.region.zw + q_pos.xy * q_s * q_persp;
@@ -580,6 +620,7 @@ vec4 aurea_main(vec2 q_uv) {
         q_center = emitterPos * aurea.region.zw + q_pos.xy * q_s * q_persp;
         vec2 q_svel = q_v0.xy * q_s * q_persp;
         q_svel.y += gravity * q_age * q_s * q_persp;
+        if (q_bounces > 0.5) q_svel.y = q_bounceVelY * q_s * q_persp;
         vec2 q_d = q_px - q_center;
         float q_dist = length(q_d);
         float q_rad = max(q_size, 0.6);
@@ -613,8 +654,12 @@ vec4 aurea_main(vec2 q_uv) {
         } else if (q_type == 0) {
             float q_rr = q_dist / max(q_size, 0.6);
             if (q_rr > 1.0) continue;
+            vec2 q_lxy = q_d / max(q_size, 0.6);
             float q_nz = sqrt(max(1.0 - q_rr * q_rr, 0.0));
-            q_col *= 0.35 + 0.85 * q_nz;
+            vec3 q_sn = vec3(q_lxy, q_nz);
+            float q_sdiff = clamp(dot(q_sn, normalize(vec3(-0.45, -0.55, 0.70))), 0.0, 1.0);
+            q_col *= 0.28 + 0.95 * q_sdiff;
+            q_col += vec3(pow(q_sdiff, 18.0) * 0.35);
             q_shape = smoothstep(1.0, 0.9, q_rr)
                     + exp(-q_rr * q_rr * 0.8) * 0.22 * (0.4 + glowAmount * 0.01);
         } else {
@@ -630,6 +675,12 @@ vec4 aurea_main(vec2 q_uv) {
             q_col = mix(q_col, vec3(1.0, 0.98, 0.94) * q_hot, q_core * 0.55);
             q_col *= 1.0 + glowAmount * 0.012 * q_halo;
         }
+        // Signed depth cue: back particles dim and cool, front
+        // particles brighten (additive passes have no depth sort).
+        float q_depthK = clamp(1.0 - q_pos.z * 0.00042, 0.45, 1.35);
+        q_col *= q_depthK;
+        q_col = mix(q_col, q_col * vec3(0.72, 0.84, 1.18),
+                    clamp(q_pos.z * 0.0009, 0.0, 0.55));
         float q_a = clamp(q_shape * q_op * effectOpacity * 0.01, 0.0, 1.0);
         if (q_a < 0.0015) continue;
         // additive over source for Add/Screen; premultiplied over otherwise
