@@ -374,7 +374,7 @@ vec4 aurea_main(vec2 uv) {
     q_c = mix(max(q_c, vec3(0.0)), q_orig.rgb, q_mo);
     q_a = mix(q_a, q_orig.a, q_mo);
     if (xOutShow > 0.5) q_a = clamp(q_a * (xAlphaScale / 100.0) * (xOpacity / 100.0), 0.0, 1.0);
-    int q_cm = xOutShow > 0.5 ? int(floor(xCompareMode + 0.5)) : 0;
+    int q_cm = int(floor(xCompareMode + 0.5));
     if (q_cm == 1) { float q_s = step(xComparePos / 100.0, uv.x); q_c = mix(q_orig.rgb, q_c, q_s); q_a = mix(q_orig.a, q_a, q_s); }
     if (q_cm == 2) { float q_s = smoothstep(xComparePos / 100.0 - 0.002, xComparePos / 100.0 + 0.002, uv.x); q_c = mix(q_orig.rgb, q_c, q_s); q_a = mix(q_orig.a, q_a, q_s); }
     return fx_out(vec4(max(q_c, vec3(0.0)), q_a));
