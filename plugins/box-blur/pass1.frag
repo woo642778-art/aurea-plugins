@@ -118,7 +118,14 @@ float own_blend_mode(float q_m) {
     if (q_i == 2) return 0.0;
     if (q_i == 3) return 4.0;
     if (q_i == 4) return 5.0;
-    return 8.0;
+    if (q_i == 6) return 2.0;
+    if (q_i == 7) return 9.0;
+    if (q_i == 8) return 10.0;
+    if (q_i == 9) return 7.0;
+    if (q_i == 11) return 11.0;
+    if (q_i == 13 || q_i == 10) return 8.0;
+    if (q_i == 14) return 7.0;
+    return 0.0;
 }
 vec3 own_sat(vec3 q_c, float q_amt) {
     float q_l = fx_luma(q_c);
@@ -190,8 +197,10 @@ float own_selection(vec4 q_c, float q_start, float q_end, float q_climax,
                      + min(min(q_s.r, q_s.g), q_s.b));
     float q_lo = clamp(q_start + q_offset, 0.0, 1.0);
     float q_hi = clamp(q_end + q_offset, q_lo + 0.001, 1.0);
-    float q_in = smoothstep(q_lo - 0.02, q_lo + 0.02, q_l)
-               * (1.0 - smoothstep(q_hi - 0.02, q_hi + 0.02, q_l));
+    float q_in = (q_lo <= 0.001 ? 1.0
+                    : smoothstep(q_lo - 0.02, q_lo + 0.02, q_l))
+               * (q_hi >= 0.999 ? 1.0
+                    : 1.0 - smoothstep(q_hi - 0.02, q_hi + 0.02, q_l));
     float q_peak = mix(q_lo, q_hi, clamp(q_climax, 0.0, 1.0));
     float q_span = max(q_hi - q_lo, 0.001);
     float q_fall = 1.0 - clamp(abs(q_l - q_peak) / q_span, 0.0, 1.0);

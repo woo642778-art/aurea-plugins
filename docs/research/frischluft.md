@@ -158,3 +158,36 @@ Volumetrics 60p/4 (occlusion march + smooth tent), Out of Focus 55p/1
 (shaped gather + background distortion + border grow). 14 presets each,
 validate 0 errors/warnings, GLSL stub compile 23/23 passes. Not yet
 device-tested; single-pass bokeh gathers are heavier than v1.
+
+## v3 pass (2026-12-19)
+
+Complete original sets first in manual order, then functional extensions
+(138-154 params/effect, 14 presets, version 3.0.0). Completion vs v1.1:
+Selection hue + saturation windows (start/end/climax/soften/offset each),
+Selection enable + alternative selection layer, Color Bias / Channel
+Control enable toggles, full Flair Blend list (max weight, subtraction,
+divide, maximum, minimum, hue/saturation/color/luminosity, alpha
+add/sub/mult/replace, none — appended after legacy indices so presets
+keep working), Show "Selected Footage" mode, Volumetrics transparency
+offset, Radical Blur selection climax/offset (previously hard-coded),
+manual order fixes (Amiga source layer first, Mosaic origin/rotation
+offsets before aspect/shear), manual labels (Blend, lightness start...,
+Highlight Intensity, Lenscare Radius/Focal Point). Selection windows are
+edge-neutral at full range (0/100 selects everything, per manual).
+Extensions behind visible_if section toggles: Matte/Background, Color
+(lift/gamma/gain/vibrance/tints), Optics/Detail, Texture/Animation,
+Alpha/Output (incl. compare wipe), all wired in a post pipeline with
+neutral defaults; presets exercise rotating v3 looks.
+Defaults: manual defaults are not published in the sources above, so
+promo defaults are kept (notably Lenscare focal point: original default
+grey 0 = white sharp with a depth layer; ours 62% suits the no-layer
+luminance fallback). Names kept searchable as before (FL Glow, Glas
+Sphere, Amiga Rules, Radical Blur; manual: Glow, Glass Sphere, Amiga
+Rulez, Radial Blur). Flair (lens flare) has no single original effect —
+Flair is the suite name — so it gets the Flair-common sections only.
+AE matchNames: none found in public sources (searched 2026-12-19);
+docs/aep/mine_frischluft.json records aeMatchName null +
+matchNameVerified false rather than inventing names, with manual
+aeLabels and scale 2.55 for 0-255 grey-level params vs our percent.
+Validate: 12 plugins, 0 errors, 0 warnings; GLSL stub compile 23/23.
+Not device-tested.

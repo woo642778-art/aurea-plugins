@@ -179,3 +179,21 @@ to 50–65 functional (original controls first in documented order, generic
 finishing last and neutral). Descriptions cut to ≤512 chars/lang with the
 independent/not-affiliated line (en + pt-BR). Category = "Pixel Sorter
 Studio". Version 2.0.0, ids kept `community.pssx.<slug>`.
+
+## V3 pass (2026-12-19, tools/batches/claude_pss_v3.py)
+Re-fetched all vendor doc pages above. Audit: v2.0.0 already had the full
+documented control set (incl. documented ranges) for BallPoint, Glasswork,
+HydroChrome, MAD PAINTER, Motion Extractor, Motion Mosh, Pixel Galactic.
+Missing family controls added to Pixel Sorter 2/3 from the Pixel Sorter 4
+doc page: Fill, Trigger from / Sort from (layer inputs), XOR sort key;
+PS3 also Use all masks + Noise Seed (noise previously seeded by the strip
+seed; default 9 = old seed, look unchanged). Presence/order of these in
+the v2/v3 AE panels is unverified; Simple/Advanced Mode is v4-only and
+was not added. MAD PAINTER Background option order corrected to
+Original/White/Black/Transparent (preset indices remapped, look same).
+Originals reordered first in documented order; v3_ext_common transform
+adds 65 visible_if extension params (neutral), version 3.0.0, totals
+120 (PS2 123, PS3 134), presets stay 14, promo defaults unchanged.
+AE matchNames: no public source found (vendor docs + web search);
+docs/aep/pixel_sorter_studio.json marks matchNameVerified=false with
+display-name/sequential guesses. Needs sample AEP verification.

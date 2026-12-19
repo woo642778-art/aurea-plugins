@@ -395,3 +395,120 @@ Rebuild algorithm (own maths):
 - Defaults = promo look with zero tweaking; slider middles are useful,
   not extreme; labels carry units.
 - Every preset is an immediately usable look; no filler params.
+
+
+---
+
+# V3 pass (2026-12-19): full original control sets + extensions
+
+Rule (PLUGIN_SPEC v3): complete original control set first (labels/order as
+documented), then functional extensions, total 90-160 (Lockdown/Newton/
+Stardust up to 220), visible_if section toggles, every param functional,
+14 non-empty presets, promo defaults. Implementation lives in
+`tools/batches/other_b_common.py` (`_lockdown_sections`, `_newton_sections`,
+`_stardust_sections`, per-effect sections, `_ext_sections`); section GLSL
+runs in `ob_finish` on the straight-alpha result and resamples the core
+effect for displacement-style controls. Original sections default ON with
+identity-at-default formulas (audited: shutter/replica opt-in, density/
+size/alpha normalised, water gated by core buoyancy, etc.); extension
+sections default OFF (hidden + no GPU cost).
+
+## Sources consulted for the full lists (this pass)
+- Newton 2.1 User's Guide (bodies, joints, gravity, solver, preview):
+  https://www.motionboutique.com/files/newton2/documentation/
+- Newton 4 feature summary (7 body + 7 joint types, Waterlike, Triggermatic,
+  teleportation): https://www.toolfarm.com/buy/newton/
+- xCloner official documentation (Layers, 5 modes, per-mode tables):
+  https://xcloner.mirzakadic.com/
+- Lockdown controls walkthrough (steps 1-8, Lasso Grid Pixel Distance,
+  Point Track Method Accurate/Fast/Connected Vectors, Interpolate Partial
+  Tracks, Auto Triangulate, hero frame, depth/relight, export):
+  https://visualstorms.com/shop/lockdown-1-6-1-for-after-effects/
+  and https://www.actionvfx.com/blog/how-to-attach-and-deform-objects-on-moving-surfaces-with-lockdown
+- Stardust feature lists (emitters incl. spline/text/mask/OBJ, Replica,
+  forces, space deformers incl. black hole, physics force types
+  Directional/Spherical/Noise/Path, Connect, materials, volume):
+  https://aaeplugins.com/plugins/stardust/ and
+  https://www.cgchannel.com/2020/07/superluminal-releases-stardust-1-1-for-after-effects/
+- Neat Video (Auto Profile, Temporal Radius/Noise Level, local/frame
+  flicker, Spatial Y/Cr/Cb per frequency, sharpening, Mix with Original,
+  Quality Mode per filter, Slow Shutter): https://www.neatvideo.com/blog/post/reduce-video-noise-ae
+  and https://www.neatvideo.com/features/version-history/nv5ae
+- PathBlurFX (blur start/end + intermediate, offset start/end, smoothing,
+  Dynamic Sampling, attenuation): https://visualstorms.com/shop/pathblurfx/
+- Pixel Extender (mask line, multiple lines, hide line, fill/line colour,
+  behind layer, stackable): https://gfxplugin.com/product/41045/pixel-extender
+- VariFont (axes weight/width/slant/optical/custom, Animators range/shape/
+  randomness): https://prproplugins.com/plugins/varifont/
+- PixDither / Memleak / TheSauceCode: lists from the quality-rebuild
+  research above (palettes/methods; Size + Bit Depth only; ASCII editor/
+  Evolution/fill/stroke/alpha export). Memleak V3 sections are therefore
+  labelled and AEP-flagged as extensions, not original controls.
+
+## What was added (original-completion first, then extensions)
+- Lockdown 57->198: Track Points (lasso grid, track method, vector quality,
+  interpolate partial, search/confidence/lifetime, extension/externalized
+  points, tracking filter, surgeon fix, adjustment/refinement), Mesh
+  (triangulate mode, quad bias, density, edge lengths, border expand, hero
+  time, face shading, alpha trim, feather), Depth & Relight (estimator,
+  depth scale/smooth/offset, relight colour/elevation/normal/specular/
+  ambient, export scale, mesh nulls, planar), Paint & Render (workflow
+  preset, cleanup blend, composite brush, colour match, shutter/samples,
+  checker/guide, export format) + all extension sections.
+- Newton 62->203: Body (type, mesh precision, preview colour, linear/
+  angular/AEmatic damping, fixed rotation, convex hull, collision group/
+  mask, magnet distance/accept, randomizers), Joints (distance tension/
+  damping/collide; pivot limit/motor/torque; piston limit/motor/force;
+  spring springiness/damping/desired length; wheel suspension/motor; blob
+  volume; weld flexibility; joint preview), World & Solver (gravity
+  inherit layer/capture, time divider, collision tolerance, substeps,
+  infinite ground + friction/bounce, walls, Waterlike drag/density/surface,
+  Triggermatic, teleport, kinematic/dormant modes, preview views) + ext.
+- Stardust 61->214: Emitter (birth rate, size Z, emit from volume/edges/
+  vertices/surface, spline trim/offset, text/mask threshold, extrude edges,
+  OBJ loop/flip/delay, grid counts XYZ, layer source, pre-run), Particle
+  (life/speed random, size/opacity at birth/death, colour random, spin,
+  align/stretch by velocity, texture layer/random, auxiliary rate/life,
+  connect chains, collide), Replica & Forces (offset/rotation/scale/
+  opacity steps; directional/spherical/noise/path forces, vortex, wind,
+  falloff), Deformers & Fields (sphere push, box contain, bend, twist,
+  black-hole pull/spin, displacement map layer, colour field, turbulence,
+  container bounce, attract-as-age, model path bend), Material & Render
+  (roughness, metalness, emissive, subsurface, AO, planar reflection,
+  shadows, DOF focus/aperture, shutter, volume density/colour/detail) + ext
+  (minus Ext Alpha, to stay <=220).
+- Neat 57->141, Memleak 60->143, PathBlurFX 55->135, PixDither 59->141,
+  Pixel Extender 55->137, TheSauceCode 62->147, VariFont 62->148,
+  xCloner 64->154: original-completion sections per the lists above
+  (xCloner layers 2/3 + visibility/transform, Size Y, local/global
+  transform, grid offset scale/opacity/time X/Y + reverse X/Y, path
+  distribution/distance/per-segment/loop/random offset, object matte/time
+  layers + luma opacity + alpha-time; VariFont GRAD/SERF/CNTR/x-height/
+  ascender/descender/custom axes 3-8, spacing modes, Animator 2 + wiggly/
+  expression/based-on; Neat profile levels Y/Cr/Cb, ultra-low freq,
+  temporal/spatial quality, slow shutter, per-frequency Y/chroma,
+  Y-only sharpening; etc.) + extension subsets.
+
+## AEP matchNames
+Searched 2026-12-19 for public AE matchNames for all 11 effects; none are
+publicly documented (third-party/node/panel tools; Newton and Lockdown are
+not plain AE effects). `docs/aep/mine_other_b.json` therefore records
+`aeMatchName: null` for effect and params, with AE labels/units for
+original params and `extension: true` for extensions. Needs sample-AEP
+verification from the user; nothing guessed.
+
+## Honest limitations
+- V3 section GLSL is image-space: it modulates/displaces/overlays the core
+  result (resampling `ob_effect_main`) rather than re-running a true
+  tracker/solver/node graph. Params are all functional and visible, but
+  e.g. Newton joint motors animate the composite, they do not solve
+  body-body constraints; Stardust birth rate scales density/alpha of the
+  analytic particle core.
+- Pre-existing quality-rebuild params (before the V3 sections) include some
+  extension-style controls; the AEP map counts them as original because
+  they sit in the original-first block. Memleak's new sections are the
+  exception and are flagged extension.
+- Perf: original sections resample the core a few times at defaults
+  (PathBlurFX capped at 12 taps, Lockdown shutter opt-in); extension
+  sections are off by default. Device retest still needed for the
+  256x256 <1000 ms install budget, especially Stardust/Newton/Lockdown.

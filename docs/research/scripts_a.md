@@ -149,3 +149,60 @@ AUREA mapping: clip list (list control) + editing operations panel:
 blade split, ripple delete/trim, rolling, slip/slide approximations,
 rate stretch via retiming keys, nudge, markers, extract/lift. No custom
 timeline canvas, waveforms or thumbnails in the declarative UI.
+
+## V3 pass notes (2026-12-19, full-original-UI expansion)
+- FXConsole: aliases + blacklist in settings, UI colour/theme, custom launch
+  shortcut, up to nine FX shortcuts, snapshot PNG/JPG + gallery, settings
+  import/export. Sources: videocopilot.net FX Console V1.0.1 post;
+  provideocoalition.com FX Console review.
+- Reach: search/bookmarks, expression editor + storage, speed graph easing
+  (in/out influence, presets), anchor 9-point, align to comp/first layer,
+  grid, randomize, guides around, loop types, bake/unbake, toggle/copy
+  property names, CTI jump, snapshot, paragraph align. Sources:
+  aescripts.com/reach/ (Reach Pro), fberria.gumroad.com Reach beta notes.
+- NESLayers: original is deliberately tiny (trimmed adjustment/null/solid,
+  cinematic borders, one-frame adjustment); V3 adds per-selected-layer
+  creation, naming templates, opacity/blend/size/offset, safe areas, presets.
+  Source: effectscollective.com free-tools roundup.
+- Project Sorter: 20+ criteria (type/duration/use count/name/dates/
+  resolution/path/extension/aspect/FPS/alpha/audio rate+channels), actions
+  (move/rename wildcards/label/comment/metadata), star filters, OR logic,
+  RegEx, conflict flags, mirror structure, auto-unzip. Sources:
+  aaeplugins.com Project Sorter, prproplugins.com Project Sorter 2.
+- Rollback8: Launch/Confirm flow, frame rate (12fps tutorial default),
+  stock Main/Cold/Warm, colour vs mono grain, halation ~10, shake ~18,
+  Burns/Perfs/Edges toggles, Exposure Fix. Source:
+  editingvisuals.com Super 8 tutorial (Rollback8 settings walkthrough).
+- EZ Tools: original only seen in short reels (SOL/SHA/NUL/ADJ/CAM grid,
+  delete effects, precompose, keyframe/time helpers, one-tap effects);
+  V3 extends the same grid spirit (split/sequence/lock/fit/expressions).
+- AE Viewer Pro: preview modes (2 free/3 Pro incl. advanced list), import
+  options (3 free/6 Pro incl. replace/precomp), collections, favourite
+  folders, instant subfolder search, font preview+apply, script categories,
+  packages/authoring, appearance (files to load). Source: aescripts.com/aeviewer/.
+- imgPaster: paste PNG+alpha/JPG/WEBP/JFIF/base64/AVIF/GIF-first-frame,
+  save location Desktop/Documents/project/custom, shortcut. V3 adds naming
+  template+counter, format/quality, scale modes, anchor grid, replace mode,
+  batch paste. (Original page sparse; comparable paste tools confirm the
+  settings shape.) Sources: aescripts.com/imgpaster/ via prior notes.
+- Pro IO: watch bins abs/relative, subfolder include/flatten/ignore, image
+  sequences + refresh, selective sync, colour-label bins, export presets
+  (AE/Media Encoder, templates/EPR, naming wildcards incl. version-by-stem,
+  destination, subfolder, multiple output modules), reduce/trim on export,
+  allowed endings. Source: hyperbrew.co/tools/pro-io/.
+- Anubis: naming tokens + dropdown, export path abs/relative (+relative
+  tokens), output module + render settings + reload, background render,
+  MP4 Low/Med/High (multiple), custom quality, resize width, delete
+  original, open folder, send-to-app, batch comps, drag-drop recompress,
+  KBar. Source: help.battleaxe.co/anubis/workflow.html.
+- GifGun 2: GIF/WEBP/WEBM/MP4, alpha + matte colour, smart compression,
+  dithering/palette, target file size auto-adjust, batch, JSON presets.
+  Sources: gifgun.io (llms-full, export guide).
+- Railcut: tool palette (Select/Track Select/Ripple/Rolling/Razor/Slip/
+  Slide/Rate Stretch/Pen/Zoom/Hand), Q/W ripple trims, I/O/X marks,
+  lift/extract, close gaps, linked A/V, groups, paste insert, blend/label,
+  nudge 1/10f, shortcut presets Premiere/Resolve/FCP/AE, snapping.
+  Sources: docs.railcut.com, jakeinmotion.com/railcut.
+AUREA limits restated in-panel where they bite: no filesystem/render queue/
+encoder/precompose/label colours/global hotkeys/drawn timeline; those
+controls register settings/queues and say so in status text.

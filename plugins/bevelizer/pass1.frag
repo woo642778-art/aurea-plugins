@@ -184,7 +184,7 @@ vec4 aurea_main(vec2 uv) {
     vec4 src = fx_straight(fx_src(uv));
     int source = int(floor(shapeSource + 0.5));
     float h;
-    if (source == 1) {
+    if (source == 0) {
         h = fx_luma(src.rgb);
     } else if (source == 2 && heightMapLayer_connected) {
         vec4 hm = fx_straight(textureLod(heightMapLayer, uv, 0.0));

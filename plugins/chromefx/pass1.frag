@@ -163,5 +163,11 @@ vec4 aurea_main(vec2 uv) {
     vec4 q_h = fx_blur_src(uv + fx_uv(q_warp), max(bevelWidth, 1.0), 40);
     float q_height = clamp(q_h.a, 0.0, 1.0);
     q_height = pow(q_height, mix(0.55, 1.6, bevelSoftness * 0.01));
+    int q_bp = int(floor(bevelProfile + 0.5));
+    if (q_bp == 1) q_height = pow(q_height, 0.45);                 // Sharp
+    else if (q_bp == 2) q_height = floor(q_height * 4.0) / 4.0
+                                  + fract(q_height * 4.0) * 0.25;  // Step
+    else if (q_bp == 3) q_height = 1.0 - pow(1.0 - q_height, 2.4); // Concave
+    else if (q_bp == 4) q_height = sin(q_height * 1.5707963);      // Inflated
     return vec4(q_height, q_h.a, sc_alpha_at(uv), 1.0);
 }

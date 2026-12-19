@@ -186,3 +186,114 @@ function anubisCopyName() {
 }
 function anubisClearHistory() { saSet("anubisHistory", []); anubisShowHistory(); }
 function anubisOpen() { anubisShowHistory(); try { anubisName(); } catch (e) {} }
+
+
+function anubisReload(){
+    saStatus("anubisStatus", "Templates reloaded: output modules Lossless / ProRes 422 / ProRes 4444 / H.264 / PNG Sequence; render settings Best / Draft / Current. Current: " +
+             ["Lossless","ProRes 422","ProRes 4444","H.264","PNG Sequence"][ui.get("anubisOutputModule")] + " + " +
+             ["Best Settings","Draft Settings","Current Settings"][ui.get("anubisRenderSettings")] + ".");
+}
+function anubisBackground(){
+    saGuard("Anubis Background", function(){
+        try { ui.set("anubisBackground", true); } catch (e) {}
+        anubisExport();
+        saStatus("anubisStatus", "Background render queued with panel settings. AUREA has no background encoder; finish in AUREA export" +
+                 (ui.get("anubisOpenFolder") ? " and open the render folder after." : "."));
+    });
+}
+function anubisEstimate2(){
+    saGuard("Anubis Estimate", function(){
+        var c = saComp(), est = anubisEstimate();
+        var w = ui.get("anubisResizeWidth") > 0 ? Math.round(ui.get("anubisResizeWidth")) : est.w;
+        var h = Math.round(w * c.height / c.width);
+        var size = est.sizeMB * (w * h) / Math.max(1, est.w * est.h);
+        if (ui.get("anubisCustomQuality")) size *= Math.pow(2, (20 - ui.get("anubisCrf")) / 6);
+        if (ui.get("anubisAudio")) size += ui.get("anubisAudioBitrate") * c.duration / 8 / 1024;
+        var dest = ui.get("anubisPathMode") === 1 ? ui.get("anubisRelPath") : ui.get("anubisFolder");
+        saStatus("anubisStatus", anubisName() + " -> " + dest + ", " + w + "x" + h + ", ~" +
+                 size.toFixed(1) + " MB" +
+                 (ui.get("anubisCustomQuality") ? " at CRF " + ui.get("anubisCrf") : "") +
+                 (ui.get("anubisAudio") ? ", audio " + ui.get("anubisAudioBitrate") + " kbps" : ", no audio") +
+                 (ui.get("anubisBackground") ? ", background render" : "") +
+                 (ui.get("anubisSendTo") > 0 ? ", then send to " +
+                    ["","After Effects","Premiere Pro","Photoshop","Animate"][ui.get("anubisSendTo")] : "") + ".");
+    });
+}
+function anubisShowTokens(){
+    var tokens = [["$prj","project name"],["$comp","comp name"],["$fps","frame rate"],
+        ["$res","resolution WxH"],["$date","YYYY-MM-DD"],["$YYYY","year"],["$MM","month"],
+        ["$DD","day"],["$hh","hour"],["$mm","minute"],["$q","quality"],["$app","AUREA"]];
+    var items = tokens.map(function(t){ return {id:t[0], label:t[0], detail:t[1]}; });
+    try { ui.setItems("anubisTokenList", items); } catch (e) {}
+    saStatus("anubisStatus", "Pick a token to append it to the name template.");
+}
+function anubisTokenPicked(token){
+    try { ui.set("anubisTpl", String(ui.get("anubisTpl") || "") + "_" + token); } catch (e) {}
+    anubisName();
+    saStatus("anubisStatus", "Token " + token + " appended. Name: " + ui.get("anubisOutName"));
+}
+function anubisQueueRecompress(){
+    var file = ui.get("anubisRecompress");
+    if (!file) { ui.alert("Type the file name to recompress first (drag-drop has no panel API)."); return; }
+    var history = saGet("anubisHistory", []);
+    history.unshift({name:file.replace(/\.[^.]+$/, "") + "_tiny.mp4",
+        folder:ui.get("anubisFolder"),
+        quality:["Low","Medium","High"][ui.get("anubisQuality")],
+        sizeMB:0, comp:"recompress", deleteOrig:ui.get("anubisDeleteOrig")});
+    saSet("anubisHistory", history.slice(0, 30)); anubisShowHistory();
+    saStatus("anubisStatus", "Recompress queued for " + file + " at " +
+             ["Low","Medium","High"][ui.get("anubisQuality")] + " quality" +
+             (ui.get("anubisResizeWidth") > 0 ? ", resized to " + ui.get("anubisResizeWidth") + "px" : "") +
+             ". Encoding itself needs AUREA export (no encoder API).");
+}
+function anubisBatch(){
+    saGuard("Anubis Batch", function(){
+        var c = saComp(), sel = saNeedSel(c), est = anubisEstimate();
+        var history = saGet("anubisHistory", []);
+        for (var i = 0; i < sel.length; i++) {
+            history.unshift({name:saTokens(ui.get("anubisTpl"), c, {"$comp":sel[i].name}) + ".mp4",
+                folder:ui.get("anubisFolder"),
+                quality:["Low","Medium","High"][ui.get("anubisQuality")],
+                sizeMB:Math.round(est.sizeMB * 10) / 10, comp:sel[i].name,
+                deleteOrig:ui.get("anubisDeleteOrig")});
+        }
+        saSet("anubisHistory", history.slice(0, 30)); anubisShowHistory();
+        saStatus("anubisStatus", "Batch queued " + sel.length + " export(s) from selected layers.");
+    });
+}
+function anubisSettings(){
+    return {tpl:ui.get("anubisTpl"), quality:ui.get("anubisQuality"), format:ui.get("anubisFormat"),
+        scale:ui.get("anubisScale"), folder:ui.get("anubisFolder"), dated:ui.get("anubisDated"),
+        outputModule:ui.get("anubisOutputModule"), renderSettings:ui.get("anubisRenderSettings"),
+        resizeWidth:ui.get("anubisResizeWidth"), crf:ui.get("anubisCrf")};
+}
+function anubisSavePreset(){
+    var name = ui.get("anubisPresetName");
+    if (!name) { ui.alert("Name the settings preset first."); return; }
+    var p = saGet("anubisPresets", {}); p[name] = anubisSettings(); saSet("anubisPresets", p);
+    anubisShowPresets(); saStatus("anubisStatus", "Settings preset \"" + name + "\" saved.");
+}
+function anubisShowPresets(){
+    var p = saGet("anubisPresets", {}), items = [];
+    for (var k in p) items.push({id:k, label:k, detail:"Anubis settings"});
+    try { ui.setItems("anubisPresets", items); } catch (e) {}
+}
+function anubisLoadPreset(id){
+    var p = saGet("anubisPresets", {})[id];
+    if (!p) return;
+    try { ui.set("anubisTpl", p.tpl); ui.set("anubisQuality", p.quality);
+          ui.set("anubisFormat", p.format); ui.set("anubisScale", p.scale);
+          ui.set("anubisFolder", p.folder); ui.set("anubisDated", p.dated);
+          ui.set("anubisOutputModule", p.outputModule);
+          ui.set("anubisRenderSettings", p.renderSettings);
+          ui.set("anubisResizeWidth", p.resizeWidth); ui.set("anubisCrf", p.crf);
+          ui.set("anubisPresetName", id); } catch (e) {}
+    anubisName();
+    saStatus("anubisStatus", "Settings preset \"" + id + "\" loaded.");
+}
+function anubisDeletePreset(){
+    var id = ui.get("anubisPresets"), p = saGet("anubisPresets", {});
+    if (!id || !p[id]) { ui.alert("Pick a preset first."); return; }
+    delete p[id]; saSet("anubisPresets", p); anubisShowPresets();
+    saStatus("anubisStatus", "Preset \"" + id + "\" deleted.");
+}

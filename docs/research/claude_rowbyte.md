@@ -161,3 +161,42 @@ defaults), 14 presets with non-empty sets (Default lists every
 scalar/colour/point default), exact AE names, category <= 32 chars,
 descriptions <= 512 chars with independent/not-affiliated line,
 version 2.0.0, ids kept as community.rbfx.<slug>.
+
+## V3 pass (2026-12-19)
+Generator: `tools/batches/claude_rowbyte_v3.py` (idempotent; pre-wraps the
+final pass as `rb_inner`, missing-original controls wired in `rb_extra`
+passed as `extra_glsl` to `v3_ext_common.transform`, +65 visible_if
+extension params, version 3.0.0, presets stay 14, promo defaults
+unchanged — all added defaults neutral). Totals 125-155 params, Plexus
+174 (modular original). AEP mapping: `docs/aep/rowbyte.json`.
+
+Re-researched 2026-12-19: Aura full Effect Controls page
+(docs.rowbyte.com/aura — Producer Type, Get Color/Opacity From Layers,
+End of Motion Path, Radiowave Type/Path/All Paths, Scale, Velocity Over
+Time, Orientation/Spin XYZ, Spin Factor/Thickness Over Time, Curviness
+Start/End, Apply Noise Along/Scale/Offset/Axis, DoF mode, Near/Far
+Vanish, Subdivision/Render Quality: 26 added); Plexus object docs
+(Geometry Primitives/OBJ/Paths/Layers/Slicer, Noise/Spherical Field/
+Container/Transform/Color Map/Shade/Sound effectors, Points/Lines/
+Facets/Triangulation/Beams render objects, Visibility: 43 added);
+Fast Bokeh (Intensity Boost, Remove Edge Leak, Detect Edge Threshold,
+Use Focus Point Each Frame, Iris/Zone Preview, Linear Color, Zone
+Count/Softness, HQ: 12 added); Stipple (Dot Count, Attraction/
+Repulsion/Damping, Randomize Sprites, Use External Layer for Colors,
+Simulation Quality: 12 added); TV bundle (per-type Data Glitch seeds +
+audio-reactive, Bad TV distortion/scanline-distortion/roll direction,
+Separate RGB per-channel blend/anchors/grow boundaries, Dot Pixels
+aspect/offset/rotation, TVPixel aspect/mask offset/subpixel shape).
+Buena Depth Cue originals were already complete (Atmosphere 4, Camera
+Mapper 2-3, Depth no visible controls, Falloff Lighting 3, Flipside 3,
+Rack Focus 17); their added params are depth-family extensions, not
+claimed originals. Limitations unchanged: no AE 3D layers/OBJ/paths/
+lights/audio in AUREA shader kind — those controls are functional
+screen-space approximations (field transform, slab/container culling,
+pulse-driven sound amount, etc.).
+
+AE matchNames: only Plexus = "Plexus" verified. Others use the display
+name as candidate with matchNameVerified=false; param matchNames are
+sequential "<effect>-NNNN" placeholders in original order, unverified,
+pending a sample AEP. Depth maps zero params (no visible originals).
+Validated: pack_plugin --check 15/15, GLSL check 26/26 passes.
