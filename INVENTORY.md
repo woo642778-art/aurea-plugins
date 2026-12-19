@@ -122,3 +122,9 @@ AureaMCP로 수정 폴더 103개 재설치 전부 성공, 기기 플러그인 85
 QA 테스트 프로젝트 다수 기기에 잔존(delete는 사용자 승인 필요).
 AEP: 플러그인 aeMatchName 필드는 앱이 무시함을 실측 — AEP 가져오기는
 공식 내장 이펙트만 매핑됨(앱 측 한계).
+
+## 전체 스위트 완성 패스 (2026-12-19)
+Sapphire 나머지 208 (총 298), Continuum 나머지 298 (총 381), Ignite Pro 나머지 95 (총 108),
+extra_missing 164 (AE 네이티브 47, DigiEffects Delirium, Silhouette, Universe/Trapcode,
+aescripts 패널 등). 총 1551개, 번들 41개 (AE_Native_Effects, aescripts_Tools 신규).
+신규 765개 일괄 설치 (docs/install_new_log.jsonl).
