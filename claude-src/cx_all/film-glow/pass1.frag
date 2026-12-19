@@ -275,4 +275,234 @@ vec4 cx_core(vec2 uv) {
     if (glowOnly > 0.5) col = glowTinted;
     return vec4(max(col, vec3(0.0)), src.a);
 }
-vec4 aurea_main(vec2 uv) { return cx_finish(uv, cx_core(uv)); }
+vec4 v3_core_main(vec2 uv) { return cx_finish(uv, cx_core(uv)); }
+
+// ===== V3 BEGIN (tools/batches/cx_v3_g0.py) =====
+float v3_hue_w(float v3_h, float v3_c, float v3_w) {
+    float v3_d = abs(fract(v3_h - v3_c + 0.5) - 0.5);
+    return 1.0 - smoothstep(v3_w * 0.5, v3_w, v3_d);
+}
+vec3 v3_sat(vec3 v3_c, float v3_a) {
+    float v3_l = fx_luma(v3_c);
+    return max(mix(vec3(v3_l), v3_c, v3_a), vec3(0.0));
+}
+vec3 v3_hue_shift(vec3 v3_c, float v3_rad) {
+    vec3 v3_h = fx_rgb2hsv(max(v3_c, vec3(0.0)));
+    v3_h.x = fract(v3_h.x + v3_rad / 6.2831853);
+    return fx_hsv2rgb(v3_h);
+}
+float v3_chan(vec4 v3_c, float v3_mode) {
+    int v3_m = int(floor(v3_mode + 0.5));
+    if (v3_m == 1) return v3_c.r; if (v3_m == 2) return v3_c.g;
+    if (v3_m == 3) return v3_c.b; if (v3_m == 4) return v3_c.a;
+    return fx_luma(v3_c.rgb);
+}
+
+float v3_matte_at(vec2 v3_uv) {
+    vec4 v3_s = fx_straight(fx_src(v3_uv));
+    int v3_m = int(floor(matteMode + 0.5));
+    float v3_v = 1.0;
+    if (v3_m == 1) v3_v = fx_luma(v3_s.rgb);
+    else if (v3_m == 2) v3_v = v3_s.a;
+    else if (v3_m == 3) {
+        vec3 v3_h = fx_rgb2hsv(max(v3_s.rgb, vec3(0.0)));
+        vec3 v3_k = fx_rgb2hsv(max(matteColor.rgb, vec3(0.0)));
+        float v3_dh = abs(fract(v3_h.x - v3_k.x + 0.5) - 0.5) * 2.0;
+        v3_v = 1.0 - clamp(v3_dh * 1.6 + abs(v3_h.y - v3_k.y) * 0.8
+                            + abs(v3_h.z - v3_k.z) * 0.35, 0.0, 1.0);
+    }
+    else if (v3_m == 4) {
+        vec2 v3_dir = fx_dir(matteAngle);
+        v3_v = dot(v3_uv - matteCenter, v3_dir) + 0.5;
+    }
+    else if (v3_m == 5) {
+        vec2 v3_d = (v3_uv - matteCenter)
+            * vec2(aurea.region.z / max(aurea.region.w, 1.0), 1.0);
+        v3_v = 1.0 - length(v3_d) / max(matteRadius / 100.0, 0.01);
+    }
+    else if (v3_m == 6) v3_v = fx_rgb2hsv(max(v3_s.rgb, vec3(0.0))).y;
+    else if (v3_m == 7) {
+        vec3 v3_h = fx_rgb2hsv(max(v3_s.rgb, vec3(0.0)));
+        vec3 v3_k = fx_rgb2hsv(max(matteColor.rgb, vec3(0.0)));
+        v3_v = v3_hue_w(v3_h.x, v3_k.x, 0.34) * smoothstep(0.04, 0.3, v3_h.y);
+    }
+    float v3_lo = min(matteFrom, matteTo) / 100.0;
+    float v3_hi = max(matteFrom, matteTo) / 100.0;
+    float v3_soft = max(matteSoft / 100.0, 0.001);
+    float v3_r = smoothstep(v3_lo - v3_soft, v3_lo + v3_soft, v3_v)
+               * (1.0 - smoothstep(v3_hi - v3_soft, v3_hi + v3_soft, v3_v));
+    if (matteMode < 0.5) v3_r = 1.0;
+    return matteInvert > 0.5 ? 1.0 - v3_r : v3_r;
+}
+
+vec4 aurea_main(vec2 uv) {
+    float v3_t = aurea.time.x;
+    vec2 v3_tuv = uv;
+    if (showAnim > 0.5 && driftAmt > 0.01) {
+        float v3_evo = evoPhase + v3_t * evoSpeed;
+        v3_tuv += fx_uv(vec2(sin(v3_t * driftSpeed * 6.2831853 + v3_evo),
+                             cos(v3_t * driftSpeed * 5.1 + v3_evo * 1.3)) * driftAmt);
+    }
+    if (showXform > 0.5) {
+        int v3_mir = int(floor(xformMirror + 0.5));
+        if (v3_mir == 1 || v3_mir == 3) v3_tuv.x = 1.0 - v3_tuv.x;
+        if (v3_mir == 2 || v3_mir == 3) v3_tuv.y = 1.0 - v3_tuv.y;
+        if (v3_mir == 4) v3_tuv = abs(fract(v3_tuv) * 2.0 - 1.0);
+        vec2 v3_sc = vec2(xformScale * xformScaleX, xformScale * xformScaleY) / 10000.0;
+        v3_tuv = xformCenter + fx_rot(v3_tuv - xformCenter, -xformRotate)
+                 / max(v3_sc, vec2(0.01))
+                 - vec2(xformOffsetX, xformOffsetY) / 100.0;
+    }
+
+    vec4 v3_core = fx_straight(v3_core_main(v3_tuv));
+    vec4 v3_src = fx_straight(fx_src(uv));
+    vec3 v3_col = max(v3_core.rgb, vec3(0.0));
+    float v3_alpha = clamp(v3_core.a, 0.0, 1.0);
+
+    {   // Anisotropic / per-channel glow, threshold colour, matte layer,
+        // alpha glow, view modes (extra glow layered over the core glow).
+        vec3 v3_thr = vec3(threshold / 100.0)
+                    + (vec3(1.0) - thresholdColor.rgb) * 0.6;
+        vec2 v3_aniso = vec2(xWidth, yWidth) / 100.0;
+        float v3_iter = blurKind > 0.5 ? float(triangleIterations) / 3.0 : 1.0;
+        vec3 v3_glow = vec3(0.0);
+        vec3 v3_scales = rgbIndependent > 0.5
+            ? vec3(redScale * redScaleX, greenScale * greenScaleX,
+                   blueScale * blueScaleX) / 10000.0 : vec3(1.0);
+        vec3 v3_scalesY = rgbIndependent > 0.5
+            ? vec3(redScale * redScaleY, greenScale * greenScaleY,
+                   blueScale * blueScaleY) / 10000.0 : vec3(1.0);
+        for (int v3_i = 0; v3_i < 12; ++v3_i) {
+            float v3_a = float(v3_i) / 12.0 * 6.2831853;
+            vec2 v3_off = vec2(cos(v3_a), sin(v3_a)) * radius * 0.55 * v3_iter;
+            vec3 v3_s = fx_straight(fx_src(uv + fx_uv(v3_off * v3_aniso))).rgb;
+            v3_glow += max(v3_s - v3_thr, vec3(0.0));
+        }
+        v3_glow /= 12.0;
+        v3_glow *= v3_scales * vec3(1.0) + (v3_scalesY - vec3(1.0)) * 0.5;
+        v3_glow = v3_sat(v3_glow, 1.0 - glowDesat / 100.0);
+        float v3_matte = 1.0;
+        if (matteLayer_connected) {
+            vec4 v3_ml = fx_straight(textureLod(matteLayer, uv, 0.0));
+            int v3_mt = int(floor(matteType + 0.5));
+            if (v3_mt == 0) v3_matte = fx_luma(v3_ml.rgb);
+            else if (v3_mt == 1) v3_matte = 1.0 - fx_luma(v3_ml.rgb);
+            else if (v3_mt == 2) v3_matte = fx_luma(v3_ml.rgb);
+            else if (v3_mt == 3) v3_matte = 1.0 - fx_luma(v3_ml.rgb);
+            else if (v3_mt == 4) v3_matte = v3_ml.a;
+            else v3_matte = 1.0 - v3_ml.a;
+        }
+        float v3_ag = 0.0;
+        if (glowFromAlpha > 0.01) {
+            vec4 v3_ab = fx_blur_src(uv, radius * 0.6, 16);
+            v3_ag = v3_ab.a * glowFromAlpha / 100.0;
+            if (glowAlphaMode < 0.5) v3_glow *= 1.0 - glowFromAlpha / 200.0;
+            v3_glow += glowColor.rgb * v3_ag * 0.6;
+        }
+        v3_glow *= v3_matte;
+        float v3_under = glowUnderSource / 100.0;
+        v3_col += v3_glow * (glowAmount / 100.0) * 0.35
+                * mix(1.0, 1.0 - v3_src.a * 0.7, v3_under);
+        v3_alpha = clamp(v3_alpha + fx_luma(v3_glow) * glowBoostAlpha / 100.0
+                         + v3_ag * 0.3, 0.0, 1.0);
+        if (avoidClipping < 0.5) {
+            vec2 v3_e = min(uv, 1.0 - uv);
+            float v3_fall = smoothstep(0.0, 0.14, min(v3_e.x, v3_e.y));
+            v3_col = mix(v3_src.rgb, v3_col, v3_fall);
+        }
+        int v3_view = int(floor(viewMode + 0.5));
+        if (v3_view == 1) v3_col = v3_glow * (glowAmount / 50.0);
+        else if (v3_view == 2) v3_col = max(v3_src.rgb - v3_thr, vec3(0.0)) * 2.0;
+        else if (v3_view == 3)
+            v3_col = v3_sat(max(v3_src.rgb - v3_thr, vec3(0.0)) * 2.5,
+                            1.0 - glowDesat / 100.0);
+        if (abs(rightOffset) > 0.01 && compareMode > 0.5)
+            v3_col = mix(v3_col, fx_straight(fx_src(uv + fx_uv(vec2(rightOffset * 2.0, 0.0)))).rgb, 0.5);
+    }
+    if (showMatte > 0.5) {
+        float v3_m = v3_matte_at(uv);
+        if (matteBlurAmt > 0.5) {
+            vec2 v3_o = fx_uv(vec2(matteBlurAmt));
+            v3_m = (v3_m + v3_matte_at(uv + vec2(v3_o.x, 0.0))
+                    + v3_matte_at(uv - vec2(v3_o.x, 0.0))
+                    + v3_matte_at(uv + vec2(0.0, v3_o.y))
+                    + v3_matte_at(uv - vec2(0.0, v3_o.y))) / 5.0;
+        }
+        v3_col = mix(v3_src.rgb, v3_col, clamp(v3_m, 0.0, 1.0));
+        v3_alpha = mix(v3_src.a, v3_alpha, clamp(v3_m, 0.0, 1.0));
+    }
+    if (showGrade > 0.5) {
+        v3_col = pow(max(v3_col, vec3(0.0)),
+                     vec3(1.0 / max(gammaR, 0.05), 1.0 / max(gammaG, 0.05),
+                          1.0 / max(gammaB, 0.05)));
+        v3_col = v3_col * vec3(gainR, gainG, gainB) / 100.0
+               + vec3(liftR, liftG, liftB) / 400.0
+                 * (1.0 - clamp(v3_col, 0.0, 1.0));
+        v3_col = max(v3_col, vec3(0.0));
+    }
+    if (showHue > 0.5) {
+        vec3 v3_h = fx_rgb2hsv(max(v3_col, vec3(0.0)));
+        float v3_w = v3_hue_w(v3_h.x, fract(hueCenter / 6.2831853),
+                              max(hueWidth / 100.0, 0.01));
+        v3_h.x = fract(v3_h.x + (hueShift / 6.2831853) * v3_w);
+        float v3_sat = 1.0 + (hueSat / 100.0) * v3_w;
+        v3_sat += (redSat / 100.0) * v3_hue_w(v3_h.x, 0.0, 0.34);
+        v3_sat += (yellowSat / 100.0) * v3_hue_w(v3_h.x, 0.167, 0.34);
+        v3_sat += (greenSat / 100.0) * v3_hue_w(v3_h.x, 0.333, 0.34);
+        v3_sat += (cyanSat / 100.0) * v3_hue_w(v3_h.x, 0.5, 0.34);
+        v3_sat += (blueSat / 100.0) * v3_hue_w(v3_h.x, 0.667, 0.34);
+        v3_sat += (magentaSat / 100.0) * v3_hue_w(v3_h.x, 0.833, 0.34);
+        v3_h.y = clamp(v3_h.y * max(v3_sat, 0.0), 0.0, 1.0);
+        v3_col = fx_hsv2rgb(v3_h);
+    }
+    if (showDetail > 0.5) {
+        if (abs(clarityAmt) > 0.01) {
+            vec3 v3_b = fx_straight(fx_blur_src(uv, clarityRadius, 24)).rgb;
+            float v3_mid = 1.0 - abs(fx_luma(v3_src.rgb) * 2.0 - 1.0);
+            v3_col += (v3_src.rgb - v3_b) * (clarityAmt / 100.0)
+                    * (0.35 + 0.65 * clamp(v3_mid, 0.0, 1.0));
+        }
+        if (sharpenAmt > 0.01) {
+            vec3 v3_b = fx_straight(fx_blur_src(uv, sharpenRadius, 16)).rgb;
+            v3_col += (v3_src.rgb - v3_b) * (sharpenAmt / 100.0);
+        }
+        if (denoiseAmt > 0.01) {
+            vec3 v3_b = fx_straight(fx_blur_src(uv, denoiseRadius, 24)).rgb;
+            v3_col = mix(v3_col, v3_b, (denoiseAmt / 100.0) * 0.85);
+        }
+        if (detailGlowAmt > 0.01) {
+            vec3 v3_b = fx_straight(fx_blur_src(uv, detailGlowRadius, 24)).rgb;
+            v3_col += fx_bright(vec4(v3_b, 1.0), 0.45, 0.4).rgb
+                    * (detailGlowAmt / 100.0);
+        }
+        v3_col = max(v3_col, vec3(0.0));
+    }
+    if (showAnim > 0.5 && pulseAmt > 0.01) {
+        float v3_p = sin((v3_t * pulseSpeed + evoPhase) * 6.2831853);
+        v3_col *= 1.0 + v3_p * (pulseAmt / 100.0) * 0.5;
+        v3_col = v3_hue_shift(v3_col, v3_p * (pulseAmt / 100.0) * 0.35);
+    }
+    if (showOutput > 0.5) {
+        v3_col *= exp2(outExposure);
+        if (outSoftClip > 0.01) {
+            float v3_k = outSoftClip / 100.0;
+            v3_col = mix(v3_col, v3_col / (v3_col + 0.35) * 1.35, v3_k);
+        }
+        if (outPosterize > 1.5) {
+            float v3_n = outPosterize;
+            v3_col = floor(clamp(v3_col, 0.0, 1.0) * (v3_n - 1.0) + 0.5)
+                   / (v3_n - 1.0);
+        }
+        if (outDither > 0.01) {
+            vec2 v3_gp = floor(fx_px(uv) / max(outDitherSize, 0.5));
+            float v3_evo = evoPhase;
+            v3_col += (fx_hash(v3_gp + v3_evo * 13.7) - 0.5)
+                    * (outDither / 100.0) * 0.12;
+        }
+        vec3 v3_bl = fx_blend(v3_src.rgb, max(v3_col, vec3(0.0)), outBlendMode);
+        v3_col = mix(v3_col, v3_bl, clamp(outBlendAmt / 100.0, 0.0, 1.0));
+        v3_alpha = clamp(v3_alpha * outAlpha / 100.0, 0.0, 1.0);
+    }
+    return fx_out(vec4(max(v3_col, vec3(0.0)), clamp(v3_alpha, 0.0, 1.0)));
+}
+// ===== V3 END =====

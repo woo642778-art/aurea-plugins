@@ -236,14 +236,14 @@ vec4 cx_core(vec2 uv) {
     int iters = int(floor(softenIterations + 0.5));
     for (int i = 0; i < 5; ++i) {
         if (i >= iters) break;
-        smoothC = fx_straight(cx_smooth(suv, soften, rangeSigma / 100.0 * 0.9 + 0.03));
+        smoothC = fx_straight(cx_smooth(suv, soften, softenMaxDeviation / 100.0 * 0.9 + 0.03));
     }
     vec3 col = smoothC.rgb;
     col = mix(col, base.rgb, detailKeep / 100.0 * 0.7);
-    if (contourOn > 0.5) {
+    if (cartoonOn > 0.5) {
         float lv = max(contourLevels, 2.0);
         vec3 post = cx_posterize(clamp(col, 0.0, 1.0), lv);
-        float soft = contourSoftness / 100.0;
+        float soft = softerCartoon / 100.0;
         col = mix(post, col, soft * 0.65);
         // Band shading follows luminance steps for a cel feel.
         float luma = fx_luma(col);
@@ -286,4 +286,254 @@ vec4 cx_core(vec2 uv) {
     vec3 blended = fx_blend(orig.rgb, max(col, vec3(0.0)), blendMode);
     return vec4(mix(orig.rgb, blended, blendAmt / 100.0), mix(orig.a, alpha, blendAmt / 100.0));
 }
-vec4 aurea_main(vec2 uv) { return cx_finish(uv, cx_core(uv)); }
+vec4 cx_v3_core(vec2 uv) { return cx_finish(uv, cx_core(uv)); }
+
+// ---- V3WRAP (cx_v3_g4) ----
+#define V3_EXTRA 0
+#define V3_COMPACT 0
+float v3_hueDist(float a, float b) { float d = abs(a - b); return min(d, 1.0 - d); }
+float v3_animVal() {
+    if (xAnimOn < 0.5 || xAnimAmount < 0.01) return 0.0;
+    float ph = 0.0; float wv = 0.0; float sd = 7.0;
+#if V3_EXTRA
+    ph = xAnimPhase; wv = xAnimWave; sd = xAnimSeed;
+#endif
+    float spd = 1.0;
+#if !V3_COMPACT
+    spd = xAnimSpeed;
+#endif
+    float tt = aurea.time.x * spd + ph;
+    float s = sin(tt * 6.2831853);
+    int wi = int(floor(wv + 0.5));
+    if (wi == 1) s = 2.0 * abs(2.0 * fract(tt) - 1.0) - 1.0;
+    else if (wi == 2) s = fract(tt) < 0.5 ? 1.0 : -1.0;
+    else if (wi == 3) s = fx_hash(vec2(floor(tt * 8.0), sd)) * 2.0 - 1.0;
+    return s * xAnimAmount / 100.0;
+}
+float v3_matte(vec2 uv, vec4 srcP, float anim) {
+    if (xMatteOn < 0.5) return 1.0;
+    vec4 s = fx_straight(srcP);
+    float asp = 1.0; float ang = 0.0; float soft = 0.25; float tol = 0.35;
+    vec3 key = vec3(0.0, 1.0, 0.0);
+#if V3_EXTRA
+    asp = xMatteAspect; ang = xMatteAngle; soft = xMatteSoftness / 100.0;
+    tol = xMatteTolerance / 100.0; key = xMatteColor.rgb;
+#endif
+    int modeK = int(floor(xMatteMode + 0.5));
+    float m = 1.0;
+    float thr = 0.5;
+#if !V3_COMPACT
+    thr = xMatteThreshold / 100.0;
+#endif
+    if (modeK == 0 || modeK == 5) {
+        vec2 d = uv - xMatteCenter;
+        d.x *= aurea.region.z / max(aurea.region.w, 1.0);
+        d = fx_rot(d, -ang);
+        d.x /= max(asp, 0.05);
+        float size = max(xMatteSize / 100.0 * 0.5 * (1.0 + (xAnimTarget > 1.5 && xAnimTarget < 2.5 ? anim * 0.5 : 0.0)), 0.01);
+        float dist = modeK == 0 ? length(d) : abs(d.y);
+        m = 1.0 - smoothstep(size * (1.0 - xMatteFeather / 100.0), size, dist);
+    } else if (modeK == 1) {
+        m = smoothstep(thr - soft * 0.5, thr + soft * 0.5, fx_luma(s.rgb));
+    } else if (modeK == 2) {
+        m = smoothstep(thr - soft * 0.5, thr + soft * 0.5, s.a);
+    } else if (modeK == 3) {
+        m = 1.0 - smoothstep(tol * 0.5, tol * 0.5 + soft, length(s.rgb - key));
+    } else {
+        vec3 hsv = fx_rgb2hsv(max(s.rgb, vec3(0.0)));
+        vec3 kh = fx_rgb2hsv(key);
+        m = (1.0 - smoothstep(tol * 0.25, tol * 0.25 + soft * 0.5, v3_hueDist(hsv.x, kh.x))) * smoothstep(0.05, 0.3, hsv.y);
+    }
+    if (xMatteInvert > 0.5) m = 1.0 - m;
+    return mix(1.0, clamp(m, 0.0, 1.0), xMatteAmount / 100.0);
+}
+vec2 v3_transform(vec2 uv) {
+    if (xTransformOn < 0.5) return uv;
+    vec2 anchor = vec2(0.5);
+    vec2 scl = vec2(xScale / 100.0);
+    vec2 flip = vec2(1.0);
+#if V3_EXTRA
+    anchor = xAnchor;
+    scl *= vec2(xScaleX, xScaleY) / 100.0;
+    flip = vec2(xFlipX > 0.5 ? -1.0 : 1.0, xFlipY > 0.5 ? -1.0 : 1.0);
+#endif
+    vec2 d = (uv - anchor) * flip;
+    d.x *= aurea.region.z / max(aurea.region.w, 1.0);
+    d = fx_rot(d, -xRotation);
+    d.x /= aurea.region.z / max(aurea.region.w, 1.0);
+    vec2 off = vec2(0.0);
+#if !V3_COMPACT
+    off = vec2(xOffsetX, xOffsetY);
+#endif
+    return anchor + d / max(scl, vec2(0.02)) - fx_uv(off);
+}
+vec3 v3_grade(vec3 c, float anim) {
+    if (xGradeOn < 0.5) return c;
+    float expo = xExposure + (xAnimTarget > 0.5 && xAnimTarget < 1.5 ? anim : 0.0);
+    c *= exp2(expo);
+    c *= vec3(xGainR, xGainG, xGainB) / 100.0;
+#if !V3_COMPACT
+    c *= vec3(1.0 + xTemp / 200.0, 1.0 + xTint / 300.0, 1.0 - xTemp / 200.0);
+#endif
+#if V3_EXTRA
+    c = (c - xBlackPoint / 100.0) / max(xWhitePoint / 100.0 - xBlackPoint / 100.0, 0.05);
+    c += vec3(xOffsetR, xOffsetG, xOffsetB) / 100.0;
+    c = pow(max(c, vec3(0.0)), 1.0 / max(vec3(xGammaR, xGammaG, xGammaB), vec3(0.05)));
+#endif
+    float l = fx_luma(c);
+    float vib = 1.0;
+#if !V3_COMPACT
+    vib = 1.0 + (xVibrance / 100.0) * (1.0 - clamp(abs(l - 0.18) * 2.0, 0.0, 1.0));
+#endif
+    return max(mix(vec3(l), c, vib), vec3(0.0));
+}
+vec3 v3_hueRanges(vec3 c, float anim) {
+    if (xHueOn < 0.5) return c;
+    vec3 hsv = fx_rgb2hsv(max(c, vec3(0.0)));
+    float w = 0.096;
+#if !V3_COMPACT
+    w = xHueRangeWidth / 100.0 * 0.16;
+#endif
+    float shift = 0.0;
+    shift += xHueReds * (1.0 - smoothstep(0.0, w, v3_hueDist(hsv.x, 0.0)));
+    shift += xHueYellows * (1.0 - smoothstep(0.0, w, v3_hueDist(hsv.x, 0.1667)));
+    shift += xHueGreens * (1.0 - smoothstep(0.0, w, v3_hueDist(hsv.x, 0.3333)));
+    shift += xHueCyans * (1.0 - smoothstep(0.0, w, v3_hueDist(hsv.x, 0.5)));
+    shift += xHueBlues * (1.0 - smoothstep(0.0, w, v3_hueDist(hsv.x, 0.6667)));
+    shift += xHueMagentas * (1.0 - smoothstep(0.0, w, v3_hueDist(hsv.x, 0.8333)));
+    if (xAnimTarget > 2.5 && xAnimTarget < 3.5) shift += anim * 1.5708;
+    hsv.x = fract(hsv.x + shift / 6.2831853);
+#if !V3_COMPACT
+    hsv.y = clamp(hsv.y * (1.0 + xHueSat / 100.0), 0.0, 1.0);
+#endif
+    return fx_hsv2rgb(hsv);
+}
+vec4 aurea_main(vec2 uv) {
+    float anim = v3_animVal();
+    vec2 quv = v3_transform(uv);
+    vec4 coreP = cx_v3_core(quv);
+    vec4 srcP = fx_src(uv);
+    vec4 colP = coreP;
+    {
+        vec4 s0 = fx_straight(colP); vec3 c0 = s0.rgb;
+        vec3 srcC = fx_straight(srcP).rgb;
+        if (cartoonMix < 99.5) c0 = mix(srcC, c0, cartoonMix / 100.0);
+        if (abs(boostContrast) > 0.01) c0 = (c0 - 0.18) * (1.0 + boostContrast / 100.0) + 0.18;
+        if (temporalSmoothing > 0.5) {
+            vec3 tb = fx_straight(fx_blur_src(quv, 3.0, 12)).rgb;
+            c0 = mix(c0, tb, temporalSmoothing > 1.5 ? 0.18 : 0.35);
+        }
+        if (softenOrder > 0.5) {
+            vec3 sb = fx_straight(fx_blur_src(quv, max(soften * 0.4, 0.5), 16)).rgb;
+            c0 = mix(c0, sb, softenOrder > 1.5 ? 0.3 : 0.45);
+        }
+        if (useMatte > 0.5) {
+            float prot = smoothstep(matteThreshold / 100.0 - 0.1 - hardenMatte / 500.0,
+                                    matteThreshold / 100.0 + 0.1, fx_luma(srcC));
+            vec3 wide = fx_straight(fx_blur_src(quv, max(expandMatte, 0.5), 12)).rgb;
+            vec3 protectedC = mix(srcC, wide, clamp(expandMatte / 60.0, 0.0, 1.0));
+            c0 = mix(c0, mix(protectedC, c0, minimumMix / 100.0), prot);
+        }
+        if (backgroundOnly > 0.5) c0 = mix(c0, srcC, 0.25);
+        // Lines-group refinements act on the line component (core minus src).
+        vec3 lineComp = clamp(srcC - c0, vec3(0.0), vec3(1.0));
+        float lineAmt = clamp(fx_luma(lineComp) * 3.0, 0.0, 1.0);
+        if (lineMedian > 0.01) {
+            vec3 med = fx_straight(fx_blur_src(quv, lineMedian, 16)).rgb;
+            c0 = mix(c0, med, lineAmt * 0.4);
+        }
+        if (abs(contractExpand) > 0.01) {
+            vec2 dir = normalize(quv - vec2(0.5) + vec2(0.001));
+            vec3 off = fx_straight(fx_src(quv + dir * fx_uv(vec2(contractExpand)))).rgb;
+            c0 = mix(c0, off, lineAmt * 0.5);
+        }
+        float li = (lineIntensity / 100.0) * (0.5 + lineDetail / 100.0);
+        c0 = mix(c0, lineColor.rgb, clamp(lineAmt * max(li - 1.0, 0.0), 0.0, 0.8));
+        c0 = pow(max(c0, vec3(0.0)), vec3(1.0 / max(lineGamma, 0.05)) * 0.15 + 0.85);
+        if (invertLines > 0.5) c0 = mix(c0, vec3(1.0) - lineColor.rgb, lineAmt);
+        if (lineApplyMix > 0.01) {
+            vec3 applied = fx_blend(srcC, max(c0, vec3(0.0)), lineApplyMode);
+            c0 = mix(c0, applied, lineApplyMix / 100.0 * lineAmt);
+        }
+        int vm2 = int(floor(view + 0.5));
+        if (vm2 == 1) c0 = mix(srcC, c0, 0.55);
+        else if (vm2 == 2) c0 = mix(vec3(1.0), lineColor.rgb, lineAmt);
+        else if (vm2 == 3) c0 = vec3(lineAmt);
+        colP = fx_out(vec4(max(c0, vec3(0.0)), s0.a));
+    }
+    float matte = v3_matte(uv, srcP, anim);
+    colP = mix(srcP, colP, matte);
+    vec4 s = fx_straight(colP);
+    vec3 c = s.rgb;
+    float clarityAmt = 0.0; float detailRad = 6.0;
+#if !V3_COMPACT
+    clarityAmt = xClarity; detailRad = xDetailRadius;
+#endif
+    if (xDetailOn > 0.5 && (abs(xSharpen) > 0.01 || abs(clarityAmt) > 0.01)) {
+        float sr = detailRad;
+#if V3_EXTRA
+        sr = xSharpenRadius;
+#endif
+        vec3 blurS = fx_straight(fx_blur_src(uv, sr, 16)).rgb;
+        vec3 blurC = fx_straight(fx_blur_src(uv, detailRad * 4.0, 16)).rgb;
+        vec3 det = (fx_straight(srcP).rgb - blurS) * (xSharpen / 100.0)
+                 + (fx_straight(srcP).rgb - blurC) * (clarityAmt / 100.0) * 0.6;
+#if V3_EXTRA
+        float dthr = xDetailThreshold / 100.0 * 0.2;
+        det *= smoothstep(dthr, dthr + 0.05, length(det));
+        det += (fx_noise(fx_px(uv) / 2.0) - 0.5) * (xTexture / 100.0) * 0.2;
+#endif
+        c = max(c + det, vec3(0.0));
+    }
+    float glowAmtK = xGlowAmount * (xAnimTarget < 0.5 ? 1.0 + anim : 1.0);
+    if (xGlowOn > 0.5 && glowAmtK > 0.01) {
+        int taps = 24;
+        float colorize = 0.0; float gblend = 0.0;
+#if V3_EXTRA
+        taps = xGlowQuality < 0.5 ? 12 : (xGlowQuality < 1.5 ? 24 : 40);
+        colorize = xGlowColorize / 100.0; gblend = xGlowBlend;
+#endif
+        vec3 gb = fx_straight(fx_blur_src(uv, xGlowRadius, taps)).rgb;
+        float gthr = 0.6; vec3 gcolr = vec3(1.0);
+#if !V3_COMPACT
+        gthr = xGlowThreshold / 100.0; gcolr = xGlowColor.rgb;
+#endif
+        vec3 bright = fx_bright(vec4(gb, 1.0), gthr, 0.25).rgb;
+        bright = mix(bright, bright * gcolr * 2.0, colorize);
+        vec3 gcol = bright * (glowAmtK / 100.0);
+        int gm = int(floor(gblend + 0.5));
+        if (gm == 1) c = c + gcol - c * gcol;
+        else if (gm == 2) c = mix(c, gcol, clamp(glowAmtK / 200.0, 0.0, 1.0));
+        else c += gcol;
+    }
+    c = v3_hueRanges(v3_grade(c, anim), anim);
+    float alpha = s.a;
+    float opacity = 1.0; float blendAmtK = 1.0;
+    if (xOutputOn > 0.5) {
+        opacity = xOpacity / 100.0 * (xAnimTarget > 3.5 ? 1.0 + anim * 0.5 : 1.0);
+        vec3 blended = fx_blend(fx_straight(srcP).rgb, max(c, vec3(0.0)), xBlendMode);
+#if V3_EXTRA
+        blendAmtK = xBlendAmount / 100.0;
+        int am = int(floor(xAlphaMode + 0.5));
+        if (am == 1) alpha = srcP.a;
+        else if (am == 2) alpha = 1.0;
+        else if (am == 3) alpha = matte;
+        int cm2 = int(floor(xClampMode + 0.5));
+        if (cm2 == 1) c = c / (1.0 + max(c - 1.0, vec3(0.0)));
+        else if (cm2 == 2) c = clamp(c, 0.0, 1.0);
+#endif
+        c = mix(c, blended, blendAmtK);
+        if (xDither > 0.01) {
+            float dscale = 1.0;
+#if V3_EXTRA
+            dscale = xDitherScale;
+#endif
+            c += (fx_hash(floor(fx_px(uv) / max(dscale, 0.25))) - 0.5) * (xDither / 100.0) / 64.0;
+        }
+        int vm = int(floor(xView + 0.5));
+        if (vm == 1) { c = vec3(matte); alpha = 1.0; }
+        else if (vm == 2) { c = fx_straight(srcP).rgb; alpha = srcP.a; }
+        else if (vm == 3) { c = abs(c - fx_straight(srcP).rgb) * 4.0; alpha = 1.0; }
+    }
+    return fx_out(vec4(max(c, vec3(0.0)), clamp(alpha * opacity, 0.0, 1.0)));
+}
