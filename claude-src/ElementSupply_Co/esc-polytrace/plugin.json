@@ -1,0 +1,727 @@
+{
+  "aureaPlugin": 3.1,
+  "id": "community.esfx.esc-polytrace",
+  "version": "2.0.0",
+  "author": "aurea-plugins (independent implementation)",
+  "name": {
+    "en": "Polytrace",
+    "pt-BR": "Polytrace"
+  },
+  "description": {
+    "en": "Traces the layer into a low-poly triangle mesh with jittered vertices, adaptive subdivision, facet shading, wireframe and vertex dots, custom anchor points and drifting geometry. Independent counterpart of the Element Supply Co tool \"Polytrace\" for AUREA, written from scratch. Not affiliated with or endorsed by Element Supply Co.",
+    "pt-BR": "Traces the layer into a low-poly triangle mesh with jittered vertices, adaptive subdivision, facet shading, wireframe and vertex dots, custom anchor points and drifting geometry. Equivalente independente da ferramenta \"Polytrace\" da Element Supply Co para o AUREA, escrito do zero. Sem vinculo com a Element Supply Co."
+  },
+  "category": "ElementSupply Stylize",
+  "kind": "shader",
+  "params": [
+    {
+      "id": "cellSize",
+      "type": "float",
+      "label": "Polygon Size (px)",
+      "default": 70,
+      "min": 8,
+      "max": 400
+    },
+    {
+      "id": "randomness",
+      "type": "float",
+      "label": "Randomness (%)",
+      "default": 85,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "adaptive",
+      "type": "float",
+      "label": "Detail Subdivision (%)",
+      "default": 55,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "diagonal",
+      "type": "enum",
+      "label": "Triangulation",
+      "options": [
+        "Auto",
+        "NW-SE",
+        "NE-SW"
+      ],
+      "default": 0
+    },
+    {
+      "id": "drift",
+      "type": "float",
+      "label": "Noise Drift (%)",
+      "default": 0,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "driftSpeed",
+      "type": "float",
+      "label": "Drift Speed",
+      "default": 5,
+      "min": 0,
+      "max": 30
+    },
+    {
+      "id": "evolution",
+      "type": "angle",
+      "label": "Evolution",
+      "default": 0,
+      "min": -360,
+      "max": 360
+    },
+    {
+      "id": "fillMode",
+      "type": "enum",
+      "label": "Fill",
+      "options": [
+        "Centroid Colour",
+        "Vertex Gradient",
+        "Mono",
+        "Wire Only"
+      ],
+      "default": 0
+    },
+    {
+      "id": "fillColor",
+      "type": "color",
+      "label": "Fill Colour",
+      "default": "#2B2F3A"
+    },
+    {
+      "id": "colorSoft",
+      "type": "float",
+      "label": "Colour Smoothing (%)",
+      "default": 100,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "saturation",
+      "type": "float",
+      "label": "Saturation (%)",
+      "default": 110,
+      "min": 0,
+      "max": 300
+    },
+    {
+      "id": "contrast",
+      "type": "float",
+      "label": "Contrast (%)",
+      "default": 105,
+      "min": 0,
+      "max": 300
+    },
+    {
+      "id": "brightness",
+      "type": "float",
+      "label": "Brightness (%)",
+      "default": 100,
+      "min": 0,
+      "max": 300
+    },
+    {
+      "id": "shading",
+      "type": "float",
+      "label": "Facet Shading (%)",
+      "default": 35,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "relief",
+      "type": "float",
+      "label": "Facet Relief",
+      "default": 2.0,
+      "min": 0,
+      "max": 12
+    },
+    {
+      "id": "lightAngle",
+      "type": "angle",
+      "label": "Light Direction",
+      "default": -135,
+      "min": -360,
+      "max": 360
+    },
+    {
+      "id": "facetVariation",
+      "type": "float",
+      "label": "Facet Variation (%)",
+      "default": 20,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "wireOpacity",
+      "type": "float",
+      "label": "Wireframe (%)",
+      "default": 0,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "wireWidth",
+      "type": "float",
+      "label": "Wire Width (px)",
+      "default": 1.5,
+      "min": 0.25,
+      "max": 12
+    },
+    {
+      "id": "wireColor",
+      "type": "color",
+      "label": "Wire Colour",
+      "default": "#FFFFFF"
+    },
+    {
+      "id": "wireFromFill",
+      "type": "bool",
+      "label": "Wire Uses Fill Colour",
+      "default": false
+    },
+    {
+      "id": "dotOpacity",
+      "type": "float",
+      "label": "Vertex Dots (%)",
+      "default": 0,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "dotSize",
+      "type": "float",
+      "label": "Dot Size (px)",
+      "default": 5,
+      "min": 1,
+      "max": 40
+    },
+    {
+      "id": "dotColor",
+      "type": "color",
+      "label": "Dot Colour",
+      "default": "#FFFFFF"
+    },
+    {
+      "id": "respectAlpha",
+      "type": "bool",
+      "label": "Respect Layer Alpha",
+      "default": true
+    },
+    {
+      "id": "composite",
+      "type": "enum",
+      "label": "Composite",
+      "options": [
+        "Replace",
+        "Over Original",
+        "Mesh Only"
+      ],
+      "default": 0
+    },
+    {
+      "id": "customCount",
+      "type": "int",
+      "label": "Custom Points",
+      "default": 0,
+      "min": 0,
+      "max": 4
+    },
+    {
+      "id": "cp1",
+      "type": "point",
+      "label": "Custom Point 1",
+      "default": [
+        0.2,
+        0.35
+      ]
+    },
+    {
+      "id": "cp2",
+      "type": "point",
+      "label": "Custom Point 2",
+      "default": [
+        0.4,
+        0.3
+      ]
+    },
+    {
+      "id": "cp3",
+      "type": "point",
+      "label": "Custom Point 3",
+      "default": [
+        0.6,
+        0.35
+      ]
+    },
+    {
+      "id": "cp4",
+      "type": "point",
+      "label": "Custom Point 4",
+      "default": [
+        0.8,
+        0.3
+      ]
+    },
+    {
+      "id": "edgeSoftness",
+      "type": "float",
+      "label": "Edge Softness (px)",
+      "default": 1.0,
+      "min": 0,
+      "max": 8
+    },
+    {
+      "id": "gradientMix",
+      "type": "float",
+      "label": "Gradient Mix (%)",
+      "default": 65,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "heightFromLuma",
+      "type": "float",
+      "label": "Height From Luma (%)",
+      "default": 60,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "background",
+      "type": "enum",
+      "label": "Background",
+      "options": [
+        "Transparent",
+        "Solid Colour",
+        "Original"
+      ],
+      "default": 0
+    },
+    {
+      "id": "bgColor",
+      "type": "color",
+      "label": "Background Colour",
+      "default": "#101216"
+    },
+    {
+      "id": "aspectStretch",
+      "type": "float",
+      "label": "Cell Aspect (%)",
+      "default": 100,
+      "min": 25,
+      "max": 400
+    },
+    {
+      "id": "viewMode",
+      "type": "enum",
+      "label": "View",
+      "options": [
+        "Render",
+        "Wireframe Debug",
+        "Facet IDs"
+      ],
+      "default": 0
+    },
+    {
+      "id": "seed",
+      "type": "int",
+      "label": "Random Seed",
+      "default": 0,
+      "min": 0,
+      "max": 9999
+    },
+    {
+      "id": "gradeBrightness",
+      "type": "float",
+      "label": "Grade: Brightness (%)",
+      "default": 100,
+      "min": 0,
+      "max": 300
+    },
+    {
+      "id": "gradeContrast",
+      "type": "float",
+      "label": "Grade: Contrast (%)",
+      "default": 100,
+      "min": 0,
+      "max": 300
+    },
+    {
+      "id": "gradeSaturation",
+      "type": "float",
+      "label": "Grade: Saturation (%)",
+      "default": 100,
+      "min": 0,
+      "max": 300
+    },
+    {
+      "id": "gradeHue",
+      "type": "angle",
+      "label": "Grade: Hue Shift",
+      "default": 0,
+      "min": -360,
+      "max": 360
+    },
+    {
+      "id": "gradeGamma",
+      "type": "float",
+      "label": "Grade: Gamma",
+      "default": 1.0,
+      "min": 0.2,
+      "max": 3
+    },
+    {
+      "id": "gradeTemperature",
+      "type": "float",
+      "label": "Grade: Temperature (%)",
+      "default": 0,
+      "min": -100,
+      "max": 100
+    },
+    {
+      "id": "gradeTint",
+      "type": "float",
+      "label": "Grade: Tint G-M (%)",
+      "default": 0,
+      "min": -100,
+      "max": 100
+    },
+    {
+      "id": "bloomAmount",
+      "type": "float",
+      "label": "Finish Bloom (%)",
+      "default": 0,
+      "min": 0,
+      "max": 300
+    },
+    {
+      "id": "bloomRadius",
+      "type": "float",
+      "label": "Finish Bloom Radius (px)",
+      "default": 36,
+      "min": 0,
+      "max": 300
+    },
+    {
+      "id": "bloomThreshold",
+      "type": "float",
+      "label": "Finish Bloom Threshold (%)",
+      "default": 60,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "grainAmount",
+      "type": "float",
+      "label": "Film Grain (%)",
+      "default": 0,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "grainSize",
+      "type": "float",
+      "label": "Grain Size (px)",
+      "default": 1.5,
+      "min": 0.5,
+      "max": 8
+    },
+    {
+      "id": "grainAnimated",
+      "type": "bool",
+      "label": "Animated Grain",
+      "default": true
+    },
+    {
+      "id": "vignetteAmount",
+      "type": "float",
+      "label": "Vignette (%)",
+      "default": 0,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "vignetteRadius",
+      "type": "float",
+      "label": "Vignette Radius (%)",
+      "default": 68,
+      "min": 5,
+      "max": 150
+    },
+    {
+      "id": "vignetteSoftness",
+      "type": "float",
+      "label": "Vignette Softness (%)",
+      "default": 45,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "pulseAmount",
+      "type": "float",
+      "label": "Pulse Animation (%)",
+      "default": 0,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "pulseSpeed",
+      "type": "float",
+      "label": "Pulse Speed (Hz)",
+      "default": 0.5,
+      "min": 0,
+      "max": 10
+    },
+    {
+      "id": "masterBlendMode",
+      "type": "enum",
+      "label": "Master Blend Mode",
+      "options": [
+        "Normal",
+        "Add",
+        "Screen",
+        "Overlay",
+        "Soft Light",
+        "Lighten",
+        "Multiply"
+      ],
+      "default": 0
+    },
+    {
+      "id": "masterMix",
+      "type": "float",
+      "label": "Master Mix With Original (%)",
+      "default": 100,
+      "min": 0,
+      "max": 100
+    }
+  ],
+  "presets": [
+    {
+      "id": "default",
+      "name": "Default",
+      "set": {
+        "cellSize": 70,
+        "randomness": 85,
+        "adaptive": 55,
+        "diagonal": 0,
+        "drift": 0,
+        "driftSpeed": 5,
+        "evolution": 0,
+        "fillMode": 0,
+        "fillColor": "#2B2F3A",
+        "colorSoft": 100,
+        "saturation": 110,
+        "contrast": 105,
+        "brightness": 100,
+        "shading": 35,
+        "relief": 2.0,
+        "lightAngle": -135,
+        "facetVariation": 20,
+        "wireOpacity": 0,
+        "wireWidth": 1.5,
+        "wireColor": "#FFFFFF",
+        "wireFromFill": false,
+        "dotOpacity": 0,
+        "dotSize": 5,
+        "dotColor": "#FFFFFF",
+        "respectAlpha": true,
+        "composite": 0,
+        "customCount": 0,
+        "cp1": [
+          0.2,
+          0.35
+        ],
+        "cp2": [
+          0.4,
+          0.3
+        ],
+        "cp3": [
+          0.6,
+          0.35
+        ],
+        "cp4": [
+          0.8,
+          0.3
+        ],
+        "edgeSoftness": 1.0,
+        "gradientMix": 65,
+        "heightFromLuma": 60,
+        "background": 0,
+        "bgColor": "#101216",
+        "aspectStretch": 100,
+        "viewMode": 0,
+        "seed": 0,
+        "gradeBrightness": 100,
+        "gradeContrast": 100,
+        "gradeSaturation": 100,
+        "gradeHue": 0,
+        "gradeGamma": 1.0,
+        "gradeTemperature": 0,
+        "gradeTint": 0,
+        "bloomAmount": 0,
+        "bloomRadius": 36,
+        "bloomThreshold": 60,
+        "grainAmount": 0,
+        "grainSize": 1.5,
+        "grainAnimated": true,
+        "vignetteAmount": 0,
+        "vignetteRadius": 68,
+        "vignetteSoftness": 45,
+        "pulseAmount": 0,
+        "pulseSpeed": 0.5,
+        "masterBlendMode": 0,
+        "masterMix": 100
+      }
+    },
+    {
+      "id": "large-shards",
+      "name": "Large Shards",
+      "set": {
+        "cellSize": 170,
+        "randomness": 95,
+        "facetVariation": 35
+      }
+    },
+    {
+      "id": "fine-mesh",
+      "name": "Fine Mesh",
+      "set": {
+        "cellSize": 28,
+        "adaptive": 80,
+        "shading": 20
+      }
+    },
+    {
+      "id": "wireframe-overlay",
+      "name": "Wireframe Overlay",
+      "set": {
+        "composite": 1,
+        "wireOpacity": 85,
+        "fillMode": 3,
+        "cellSize": 55
+      }
+    },
+    {
+      "id": "neon-mesh",
+      "name": "Neon Mesh",
+      "set": {
+        "fillMode": 3,
+        "wireOpacity": 100,
+        "wireWidth": 2.5,
+        "wireColor": "#35F0FF",
+        "dotOpacity": 90,
+        "dotColor": "#FF4FD8",
+        "background": 1,
+        "bgColor": "#05070F"
+      }
+    },
+    {
+      "id": "crystal-facets",
+      "name": "Crystal Facets",
+      "set": {
+        "shading": 85,
+        "relief": 6,
+        "saturation": 140,
+        "facetVariation": 45,
+        "lightAngle": -60
+      }
+    },
+    {
+      "id": "smooth-gradient-polys",
+      "name": "Smooth Gradient Polys",
+      "set": {
+        "fillMode": 1,
+        "gradientMix": 95,
+        "cellSize": 110,
+        "shading": 12
+      }
+    },
+    {
+      "id": "breathing-mesh",
+      "name": "Breathing Mesh",
+      "set": {
+        "drift": 55,
+        "driftSpeed": 8,
+        "cellSize": 80
+      }
+    },
+    {
+      "id": "uniform-grid",
+      "name": "Uniform Grid",
+      "set": {
+        "randomness": 0,
+        "diagonal": 1,
+        "cellSize": 64,
+        "shading": 15
+      }
+    },
+    {
+      "id": "glowing-edges-on-art",
+      "name": "Glowing Edges On Art",
+      "set": {
+        "composite": 1,
+        "wireOpacity": 70,
+        "wireFromFill": true,
+        "dotOpacity": 50
+      }
+    },
+    {
+      "id": "mono-blueprint",
+      "name": "Mono Blueprint",
+      "set": {
+        "fillMode": 2,
+        "fillColor": "#1D3A5F",
+        "wireOpacity": 90,
+        "wireColor": "#BFE3FF",
+        "background": 1,
+        "bgColor": "#0A1626"
+      }
+    },
+    {
+      "id": "adaptive-portrait",
+      "name": "Adaptive Portrait",
+      "set": {
+        "adaptive": 95,
+        "cellSize": 120,
+        "colorSoft": 80
+      }
+    },
+    {
+      "id": "stretched-crystals",
+      "name": "Stretched Crystals",
+      "set": {
+        "aspectStretch": 240,
+        "cellSize": 60,
+        "shading": 60,
+        "relief": 4
+      }
+    },
+    {
+      "id": "facet-id-map",
+      "name": "Facet ID Map",
+      "set": {
+        "viewMode": 2,
+        "cellSize": 80
+      }
+    }
+  ],
+  "passes": [
+    {
+      "shader": "pass1.frag",
+      "scale": 0.5,
+      "target": "ptb"
+    },
+    {
+      "shader": "pass2.frag",
+      "inputs": {
+        "ptb": "ptb"
+      }
+    }
+  ],
+  "margin": 64
+}

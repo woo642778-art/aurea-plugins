@@ -1,0 +1,731 @@
+{
+ "aureaPlugin": 3.1,
+ "id": "community.c6fx.flowers-bloom",
+ "version": "1.1.0",
+ "author": "aurea-plugins (independent implementation)",
+ "name": {
+  "en": "Flowers Bloom",
+  "pt-BR": "Flowers Bloom"
+ },
+ "description": {
+  "en": "Growing procedural flowers and bushes: stems, leaves, petals, wind sway and bloom timing. Independent AUREA counterpart of \"Flowers Bloom\", written from scratch. Not affiliated with or endorsed by its author.",
+  "pt-BR": "Growing procedural flowers and bushes: stems, leaves, petals, wind sway and bloom timing. Equivalente independente de \"Flowers Bloom\" para o AUREA, escrito do zero. Sem vinculo com o autor original."
+ },
+ "category": "Shape Generate",
+ "kind": "shader",
+ "params": [
+  {
+   "id": "flowerType",
+   "type": "enum",
+   "label": "Flower",
+   "options": [
+    "Daisy",
+    "Sunflower",
+    "Rose",
+    "Tulip",
+    "Star Lily",
+    "Bell",
+    "Puff (dandelion)"
+   ],
+   "default": 0
+  },
+  {
+   "id": "growth",
+   "type": "float",
+   "label": "Growth (%)",
+   "default": 100,
+   "min": 0,
+   "max": 100
+  },
+  {
+   "id": "stagger",
+   "type": "float",
+   "label": "Stagger (%)",
+   "default": 60,
+   "min": 0,
+   "max": 300
+  },
+  {
+   "id": "growOrder",
+   "type": "enum",
+   "label": "Order",
+   "options": [
+    "Random",
+    "Left To Right",
+    "Center Out"
+   ],
+   "default": 0
+  },
+  {
+   "id": "easing",
+   "type": "enum",
+   "label": "Easing",
+   "options": [
+    "Linear",
+    "Ease Out",
+    "Ease In Out",
+    "Back",
+    "Elastic",
+    "Bounce"
+   ],
+   "default": 3
+  },
+  {
+   "id": "bloomStart",
+   "type": "float",
+   "label": "Bloom Starts At (%)",
+   "default": 60,
+   "min": 5,
+   "max": 95
+  },
+  {
+   "id": "stems",
+   "type": "int",
+   "label": "Plants",
+   "default": 7,
+   "min": 1,
+   "max": 24
+  },
+  {
+   "id": "seed",
+   "type": "float",
+   "label": "Random Seed",
+   "default": 3,
+   "min": 0,
+   "max": 10000
+  },
+  {
+   "id": "baseMode",
+   "type": "enum",
+   "label": "Base",
+   "options": [
+    "Point",
+    "Line"
+   ],
+   "default": 1
+  },
+  {
+   "id": "base1",
+   "type": "point",
+   "label": "Base Start",
+   "default": [
+    0.12,
+    0.96
+   ]
+  },
+  {
+   "id": "base2",
+   "type": "point",
+   "label": "Base End",
+   "default": [
+    0.88,
+    0.96
+   ]
+  },
+  {
+   "id": "baseJitter",
+   "type": "float",
+   "label": "Base Jitter",
+   "default": 30,
+   "min": 0,
+   "max": 400
+  },
+  {
+   "id": "height",
+   "type": "float",
+   "label": "Height",
+   "default": 520,
+   "min": 10,
+   "max": 8000
+  },
+  {
+   "id": "heightRandom",
+   "type": "float",
+   "label": "Height Random (%)",
+   "default": 30,
+   "min": 0,
+   "max": 100
+  },
+  {
+   "id": "spreadAngle",
+   "type": "angle",
+   "label": "Fan Spread",
+   "default": 30,
+   "min": 0,
+   "max": 180
+  },
+  {
+   "id": "angleRandom",
+   "type": "angle",
+   "label": "Angle Random",
+   "default": 12,
+   "min": 0,
+   "max": 90
+  },
+  {
+   "id": "leanAngle",
+   "type": "angle",
+   "label": "Lean",
+   "default": 0,
+   "min": -90,
+   "max": 90
+  },
+  {
+   "id": "curvature",
+   "type": "float",
+   "label": "Curvature (%)",
+   "default": 35,
+   "min": 0,
+   "max": 200
+  },
+  {
+   "id": "stemWidth",
+   "type": "float",
+   "label": "Stem Width",
+   "default": 9,
+   "min": 0.5,
+   "max": 200
+  },
+  {
+   "id": "taper",
+   "type": "float",
+   "label": "Stem Tip Width (%)",
+   "default": 45,
+   "min": 0,
+   "max": 100
+  },
+  {
+   "id": "leaves",
+   "type": "int",
+   "label": "Leaves Per Stem",
+   "default": 4,
+   "min": 0,
+   "max": 24
+  },
+  {
+   "id": "leafShape",
+   "type": "enum",
+   "label": "Leaf Shape",
+   "options": [
+    "Pointed",
+    "Oval",
+    "Round",
+    "Grass Blade"
+   ],
+   "default": 0
+  },
+  {
+   "id": "leafArrangement",
+   "type": "enum",
+   "label": "Leaf Arrangement",
+   "options": [
+    "Alternate",
+    "Random"
+   ],
+   "default": 0
+  },
+  {
+   "id": "leafSize",
+   "type": "float",
+   "label": "Leaf Size",
+   "default": 120,
+   "min": 2,
+   "max": 2000
+  },
+  {
+   "id": "leafWidth",
+   "type": "float",
+   "label": "Leaf Width (%)",
+   "default": 45,
+   "min": 5,
+   "max": 200
+  },
+  {
+   "id": "leafTaper",
+   "type": "float",
+   "label": "Smaller Toward Top (%)",
+   "default": 40,
+   "min": 0,
+   "max": 100
+  },
+  {
+   "id": "leafAngle",
+   "type": "angle",
+   "label": "Leaf Angle",
+   "default": 50,
+   "min": 0,
+   "max": 180
+  },
+  {
+   "id": "leafAngleRandom",
+   "type": "angle",
+   "label": "Leaf Angle Random",
+   "default": 20,
+   "min": 0,
+   "max": 180
+  },
+  {
+   "id": "leafStart",
+   "type": "float",
+   "label": "Leaves Start (% of stem)",
+   "default": 12,
+   "min": 0,
+   "max": 90
+  },
+  {
+   "id": "sideBuds",
+   "type": "int",
+   "label": "Side Buds",
+   "default": 0,
+   "min": 0,
+   "max": 6
+  },
+  {
+   "id": "flowerSize",
+   "type": "float",
+   "label": "Flower Size",
+   "default": 90,
+   "min": 2,
+   "max": 2000
+  },
+  {
+   "id": "sizeRandom",
+   "type": "float",
+   "label": "Flower Size Random (%)",
+   "default": 25,
+   "min": 0,
+   "max": 100
+  },
+  {
+   "id": "petals",
+   "type": "float",
+   "label": "Petals",
+   "default": 14,
+   "min": 3,
+   "max": 48
+  },
+  {
+   "id": "petalLayers",
+   "type": "float",
+   "label": "Petal Layers",
+   "default": 1,
+   "min": 1,
+   "max": 4
+  },
+  {
+   "id": "petalWidth",
+   "type": "float",
+   "label": "Petal Width (%)",
+   "default": 100,
+   "min": 10,
+   "max": 400
+  },
+  {
+   "id": "pointiness",
+   "type": "float",
+   "label": "Pointiness (%)",
+   "default": 20,
+   "min": 0,
+   "max": 100
+  },
+  {
+   "id": "petalRotation",
+   "type": "angle",
+   "label": "Petal Rotation",
+   "default": 0,
+   "min": -360,
+   "max": 360
+  },
+  {
+   "id": "centerSize",
+   "type": "float",
+   "label": "Center Size (%)",
+   "default": 24,
+   "min": 0,
+   "max": 90
+  },
+  {
+   "id": "faceTilt",
+   "type": "angle",
+   "label": "Face Tilt",
+   "default": 15,
+   "min": 0,
+   "max": 75
+  },
+  {
+   "id": "openAngle",
+   "type": "float",
+   "label": "Cup Opening (%)",
+   "default": 100,
+   "min": 0,
+   "max": 200
+  },
+  {
+   "id": "stemColor",
+   "type": "color",
+   "label": "Stem Color",
+   "default": "#3E8E41"
+  },
+  {
+   "id": "leafColor",
+   "type": "color",
+   "label": "Leaf Color",
+   "default": "#4CAF50"
+  },
+  {
+   "id": "leafColor2",
+   "type": "color",
+   "label": "Leaf Color 2",
+   "default": "#2E7D32"
+  },
+  {
+   "id": "petalInner",
+   "type": "color",
+   "label": "Petal Inner Color",
+   "default": "#FFFFFF"
+  },
+  {
+   "id": "petalOuter",
+   "type": "color",
+   "label": "Petal Outer Color",
+   "default": "#F3F3F3"
+  },
+  {
+   "id": "centerColor",
+   "type": "color",
+   "label": "Center Color",
+   "default": "#FFC107"
+  },
+  {
+   "id": "hueRandom",
+   "type": "float",
+   "label": "Petal Shade Random (%)",
+   "default": 15,
+   "min": 0,
+   "max": 100
+  },
+  {
+   "id": "shading",
+   "type": "float",
+   "label": "Shading (%)",
+   "default": 60,
+   "min": 0,
+   "max": 100
+  },
+  {
+   "id": "outlineWidth",
+   "type": "float",
+   "label": "Outline Width",
+   "default": 0,
+   "min": 0,
+   "max": 40
+  },
+  {
+   "id": "outlineColor",
+   "type": "color",
+   "label": "Outline Color",
+   "default": "#1B1B1B"
+  },
+  {
+   "id": "windAmount",
+   "type": "float",
+   "label": "Wind (radians)",
+   "default": 0.06,
+   "min": 0,
+   "max": 1.5
+  },
+  {
+   "id": "windSpeed",
+   "type": "float",
+   "label": "Wind Speed",
+   "default": 0.35,
+   "min": 0,
+   "max": 10
+  },
+  {
+   "id": "composite",
+   "type": "enum",
+   "label": "Composite",
+   "options": [
+    "Replace",
+    "Over Source",
+    "Behind Source",
+    "Inside Source Alpha",
+    "Multiply Source"
+   ],
+   "default": 1
+  }
+ ],
+ "presets": [
+  {
+   "id": "default",
+   "name": "Default",
+   "set": {
+    "flowerType": 0,
+    "growth": 100,
+    "stagger": 60,
+    "growOrder": 0,
+    "easing": 3,
+    "bloomStart": 60,
+    "stems": 7,
+    "seed": 3,
+    "baseMode": 1,
+    "base1": [
+     0.12,
+     0.96
+    ],
+    "base2": [
+     0.88,
+     0.96
+    ],
+    "baseJitter": 30,
+    "height": 520,
+    "heightRandom": 30,
+    "spreadAngle": 30,
+    "angleRandom": 12,
+    "leanAngle": 0,
+    "curvature": 35,
+    "stemWidth": 9,
+    "taper": 45,
+    "leaves": 4,
+    "leafShape": 0,
+    "leafArrangement": 0,
+    "leafSize": 120,
+    "leafWidth": 45,
+    "leafTaper": 40,
+    "leafAngle": 50,
+    "leafAngleRandom": 20,
+    "leafStart": 12,
+    "sideBuds": 0,
+    "flowerSize": 90,
+    "sizeRandom": 25,
+    "petals": 14,
+    "petalLayers": 1,
+    "petalWidth": 100,
+    "pointiness": 20,
+    "petalRotation": 0,
+    "centerSize": 24,
+    "faceTilt": 15,
+    "openAngle": 100,
+    "stemColor": "#3E8E41",
+    "leafColor": "#4CAF50",
+    "leafColor2": "#2E7D32",
+    "petalInner": "#FFFFFF",
+    "petalOuter": "#F3F3F3",
+    "centerColor": "#FFC107",
+    "hueRandom": 15,
+    "shading": 60,
+    "outlineWidth": 0,
+    "outlineColor": "#1B1B1B",
+    "windAmount": 0.06,
+    "windSpeed": 0.35,
+    "composite": 1
+   }
+  },
+  {
+   "name": "Daisy Field",
+   "set": {
+    "flowerType": 0,
+    "stems": 9,
+    "petals": 18
+   },
+   "id": "daisy-field"
+  },
+  {
+   "name": "Sunflowers",
+   "set": {
+    "flowerType": 1,
+    "petals": 22,
+    "petalLayers": 2,
+    "pointiness": 70,
+    "petalInner": "#FFB300",
+    "petalOuter": "#FFD54F",
+    "centerColor": "#5D3A1A",
+    "flowerSize": 120,
+    "height": 640,
+    "stemWidth": 14,
+    "leafShape": 2,
+    "leafSize": 150,
+    "stems": 5
+   },
+   "id": "sunflowers"
+  },
+  {
+   "name": "Roses",
+   "set": {
+    "flowerType": 2,
+    "petalInner": "#B0002A",
+    "petalOuter": "#E53950",
+    "flowerSize": 70,
+    "leaves": 6,
+    "leafShape": 1,
+    "leafSize": 70,
+    "stemColor": "#2E5E2F",
+    "stems": 6
+   },
+   "id": "roses"
+  },
+  {
+   "name": "Tulips",
+   "set": {
+    "flowerType": 3,
+    "petalInner": "#D81B60",
+    "petalOuter": "#F06292",
+    "leafShape": 3,
+    "leafSize": 300,
+    "leaves": 2,
+    "leafAngle": 18,
+    "leafStart": 0,
+    "flowerSize": 70,
+    "stems": 8
+   },
+   "id": "tulips"
+  },
+  {
+   "name": "Star Lilies",
+   "set": {
+    "flowerType": 4,
+    "petalInner": "#E91E63",
+    "petalOuter": "#FFF0F5",
+    "centerColor": "#C5E1A5",
+    "flowerSize": 110,
+    "petalLayers": 2,
+    "stems": 5
+   },
+   "id": "star-lilies"
+  },
+  {
+   "name": "Bluebells",
+   "set": {
+    "flowerType": 5,
+    "petalInner": "#3F51B5",
+    "petalOuter": "#7986CB",
+    "flowerSize": 40,
+    "sideBuds": 5,
+    "leaves": 6,
+    "leafShape": 3,
+    "curvature": 80,
+    "stems": 6
+   },
+   "id": "bluebells"
+  },
+  {
+   "name": "Dandelions",
+   "set": {
+    "flowerType": 6,
+    "petalInner": "#F5F5F5",
+    "petalOuter": "#FFFFFF",
+    "centerColor": "#C8B88A",
+    "flowerSize": 80,
+    "leaves": 3,
+    "leafShape": 3,
+    "stems": 6,
+    "windAmount": 0.12
+   },
+   "id": "dandelions"
+  },
+  {
+   "name": "Bush",
+   "set": {
+    "flowerType": 0,
+    "stems": 18,
+    "leaves": 14,
+    "leafShape": 1,
+    "leafSize": 60,
+    "leafAngleRandom": 90,
+    "leafArrangement": 1,
+    "height": 300,
+    "spreadAngle": 120,
+    "baseMode": 0,
+    "base1": [
+     0.5,
+     0.95
+    ],
+    "flowerSize": 34,
+    "petalInner": "#FF80AB",
+    "petalOuter": "#FFC1D9",
+    "sideBuds": 2
+   },
+   "id": "bush"
+  },
+  {
+   "name": "Cartoon",
+   "set": {
+    "outlineWidth": 3,
+    "shading": 20,
+    "flowerType": 0,
+    "petalInner": "#FFFFFF",
+    "centerColor": "#FFCA28"
+   },
+   "id": "cartoon"
+  },
+  {
+   "name": "Single Bloom",
+   "set": {
+    "stems": 1,
+    "baseMode": 0,
+    "base1": [
+     0.5,
+     0.98
+    ],
+    "height": 700,
+    "flowerSize": 200,
+    "flowerType": 2,
+    "petalInner": "#C2185B",
+    "petalOuter": "#F48FB1",
+    "leaves": 4,
+    "leafSize": 140
+   },
+   "id": "single-bloom"
+  },
+  {
+   "id": "soft-glow-0",
+   "name": "Soft Glow",
+   "set": {
+    "flowerType": 0,
+    "stems": 9,
+    "petals": 18
+   }
+  },
+  {
+   "id": "high-contrast-1",
+   "name": "High Contrast",
+   "set": {
+    "flowerType": 1,
+    "petals": 22,
+    "petalLayers": 2,
+    "pointiness": 70,
+    "petalInner": "#FFB300",
+    "petalOuter": "#FFD54F",
+    "centerColor": "#5D3A1A",
+    "flowerSize": 120,
+    "height": 640,
+    "stemWidth": 14,
+    "leafShape": 2,
+    "leafSize": 150,
+    "stems": 5
+   }
+  },
+  {
+   "id": "warm-film-2",
+   "name": "Warm Film",
+   "set": {
+    "flowerType": 2,
+    "petalInner": "#B0002A",
+    "petalOuter": "#E53950",
+    "flowerSize": 70,
+    "leaves": 6,
+    "leafShape": 1,
+    "leafSize": 70,
+    "stemColor": "#2E5E2F",
+    "stems": 6
+   }
+  }
+ ],
+ "passes": [
+  {
+   "shader": "main.frag"
+  }
+ ],
+ "margin": 256
+}

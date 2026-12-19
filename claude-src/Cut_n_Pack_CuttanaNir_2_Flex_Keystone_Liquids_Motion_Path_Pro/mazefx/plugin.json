@@ -1,0 +1,678 @@
+{
+ "aureaPlugin": 3.1,
+ "id": "community.c6fx.mazefx",
+ "version": "1.1.0",
+ "author": "aurea-plugins (independent implementation)",
+ "name": {
+  "en": "MazeFX",
+  "pt-BR": "MazeFX"
+ },
+ "description": {
+  "en": "Procedural mazes (several algorithms) with reveal animation and an animated solution path. Independent AUREA counterpart of \"MazeFX\", written from scratch. Not affiliated with or endorsed by its author.",
+  "pt-BR": "Procedural mazes (several algorithms) with reveal animation and an animated solution path. Equivalente independente de \"MazeFX\" para o AUREA, escrito do zero. Sem vinculo com o autor original."
+ },
+ "category": "Shape Generate",
+ "kind": "shader",
+ "params": [
+  {
+   "id": "algorithm",
+   "type": "enum",
+   "label": "Algorithm",
+   "options": [
+    "Binary Tree (perfect)",
+    "Sidewinder (perfect)",
+    "Random Walls"
+   ],
+   "default": 1
+  },
+  {
+   "id": "columns",
+   "type": "float",
+   "label": "Columns",
+   "default": 24,
+   "min": 2,
+   "max": 200
+  },
+  {
+   "id": "rows",
+   "type": "float",
+   "label": "Rows",
+   "default": 14,
+   "min": 2,
+   "max": 200
+  },
+  {
+   "id": "fitSquare",
+   "type": "bool",
+   "label": "Square Cells (rows from columns)",
+   "default": true
+  },
+  {
+   "id": "seed",
+   "type": "float",
+   "label": "Seed",
+   "default": 1,
+   "min": 0,
+   "max": 100000
+  },
+  {
+   "id": "bias",
+   "type": "float",
+   "label": "North Bias (%)",
+   "default": 50,
+   "min": 1,
+   "max": 99,
+   "visible_if": {
+    "param": "algorithm",
+    "equals": 0
+   }
+  },
+  {
+   "id": "closeChance",
+   "type": "float",
+   "label": "Run Closing (%)",
+   "default": 45,
+   "min": 5,
+   "max": 95,
+   "visible_if": {
+    "param": "algorithm",
+    "equals": 1
+   }
+  },
+  {
+   "id": "density",
+   "type": "float",
+   "label": "Open Walls (%)",
+   "default": 55,
+   "min": 0,
+   "max": 100,
+   "visible_if": {
+    "param": "algorithm",
+    "equals": 2
+   }
+  },
+  {
+   "id": "wallThickness",
+   "type": "float",
+   "label": "Wall Thickness (% of cell)",
+   "default": 18,
+   "min": 1,
+   "max": 90
+  },
+  {
+   "id": "roundWalls",
+   "type": "bool",
+   "label": "Round Joints",
+   "default": true
+  },
+  {
+   "id": "border",
+   "type": "bool",
+   "label": "Outer Border",
+   "default": true
+  },
+  {
+   "id": "wallColor",
+   "type": "color",
+   "label": "Wall Color",
+   "default": "#F2F2F2"
+  },
+  {
+   "id": "floorColor",
+   "type": "color",
+   "label": "Floor Color",
+   "default": "#121826"
+  },
+  {
+   "id": "floorOpacity",
+   "type": "float",
+   "label": "Floor Opacity (%)",
+   "default": 100,
+   "min": 0,
+   "max": 100
+  },
+  {
+   "id": "maskBySource",
+   "type": "bool",
+   "label": "Only Inside Source Alpha",
+   "default": false
+  },
+  {
+   "id": "revealMode",
+   "type": "enum",
+   "label": "Reveal",
+   "options": [
+    "Off",
+    "Grow From Root",
+    "Rows",
+    "Random Cells"
+   ],
+   "default": 0
+  },
+  {
+   "id": "reveal",
+   "type": "float",
+   "label": "Reveal (%)",
+   "default": 100,
+   "min": 0,
+   "max": 100,
+   "visible_if": {
+    "param": "revealMode",
+    "equals": [
+     1,
+     2,
+     3
+    ]
+   }
+  },
+  {
+   "id": "solutionOn",
+   "type": "bool",
+   "label": "Show Solution",
+   "default": false
+  },
+  {
+   "id": "startCell",
+   "type": "point",
+   "label": "Start",
+   "default": [
+    0.02,
+    0.98
+   ],
+   "visible_if": {
+    "param": "solutionOn",
+    "equals": true
+   }
+  },
+  {
+   "id": "endCell",
+   "type": "point",
+   "label": "End",
+   "default": [
+    0.98,
+    0.02
+   ],
+   "visible_if": {
+    "param": "solutionOn",
+    "equals": true
+   }
+  },
+  {
+   "id": "solveProgress",
+   "type": "float",
+   "label": "Solve (%)",
+   "default": 100,
+   "min": 0,
+   "max": 100,
+   "visible_if": {
+    "param": "solutionOn",
+    "equals": true
+   }
+  },
+  {
+   "id": "solutionColor",
+   "type": "color",
+   "label": "Solution Color",
+   "default": "#FF4D6D",
+   "visible_if": {
+    "param": "solutionOn",
+    "equals": true
+   }
+  },
+  {
+   "id": "solutionWidth",
+   "type": "float",
+   "label": "Solution Width (% of cell)",
+   "default": 30,
+   "min": 2,
+   "max": 90,
+   "visible_if": {
+    "param": "solutionOn",
+    "equals": true
+   }
+  },
+  {
+   "id": "composite",
+   "type": "enum",
+   "label": "Composite",
+   "options": [
+    "Replace",
+    "Over Source",
+    "Behind Source",
+    "Inside Source Alpha",
+    "Multiply Source"
+   ],
+   "default": 0
+  },
+  {
+   "id": "finMix",
+   "type": "float",
+   "label": "Finish: Mix (%)",
+   "default": 100,
+   "min": 0,
+   "max": 100
+  },
+  {
+   "id": "finBright",
+   "type": "float",
+   "label": "Finish: Brightness",
+   "default": 0,
+   "min": -1,
+   "max": 1
+  },
+  {
+   "id": "finContrast",
+   "type": "float",
+   "label": "Finish: Contrast (%)",
+   "default": 0,
+   "min": -100,
+   "max": 200
+  },
+  {
+   "id": "finSat",
+   "type": "float",
+   "label": "Finish: Saturation (%)",
+   "default": 0,
+   "min": -100,
+   "max": 300
+  },
+  {
+   "id": "finOpacity",
+   "type": "float",
+   "label": "Finish: Opacity (%)",
+   "default": 100,
+   "min": 0,
+   "max": 100
+  },
+  {
+   "id": "finHue",
+   "type": "float",
+   "label": "Finish: Hue Shift (deg)",
+   "default": 0,
+   "min": -180,
+   "max": 180
+  },
+  {
+   "id": "finGamma",
+   "type": "float",
+   "label": "Finish: Gamma",
+   "default": 1,
+   "min": 0.2,
+   "max": 3
+  },
+  {
+   "id": "finTemp",
+   "type": "float",
+   "label": "Finish: Temperature",
+   "default": 0,
+   "min": -1,
+   "max": 1
+  },
+  {
+   "id": "finTint",
+   "type": "float",
+   "label": "Finish: Tint",
+   "default": 0,
+   "min": -1,
+   "max": 1
+  },
+  {
+   "id": "finBlack",
+   "type": "float",
+   "label": "Finish: Black Point",
+   "default": 0,
+   "min": -0.5,
+   "max": 0.5
+  },
+  {
+   "id": "finWhite",
+   "type": "float",
+   "label": "Finish: White Point",
+   "default": 1,
+   "min": 0.5,
+   "max": 2
+  },
+  {
+   "id": "finFade",
+   "type": "float",
+   "label": "Finish: Fade (%)",
+   "default": 0,
+   "min": 0,
+   "max": 100
+  },
+  {
+   "id": "finBloom",
+   "type": "float",
+   "label": "Finish: Highlight Bloom (%)",
+   "default": 0,
+   "min": 0,
+   "max": 200
+  },
+  {
+   "id": "finBloomThresh",
+   "type": "float",
+   "label": "Finish: Bloom Threshold",
+   "default": 0.7,
+   "min": 0,
+   "max": 1.5
+  },
+  {
+   "id": "finGrain",
+   "type": "float",
+   "label": "Finish: Grain (%)",
+   "default": 0,
+   "min": 0,
+   "max": 100
+  },
+  {
+   "id": "finGrainSize",
+   "type": "float",
+   "label": "Finish: Grain Size (px)",
+   "default": 1,
+   "min": 0.5,
+   "max": 8
+  },
+  {
+   "id": "finVig",
+   "type": "float",
+   "label": "Finish: Vignette (%)",
+   "default": 0,
+   "min": 0,
+   "max": 100
+  },
+  {
+   "id": "finVigRad",
+   "type": "float",
+   "label": "Finish: Vignette Radius (%)",
+   "default": 75,
+   "min": 10,
+   "max": 150
+  },
+  {
+   "id": "finChroma",
+   "type": "float",
+   "label": "Finish: Chromatic Shift (px)",
+   "default": 0,
+   "min": 0,
+   "max": 20
+  },
+  {
+   "id": "finBlendAmt",
+   "type": "float",
+   "label": "Finish: Blend With Original (%)",
+   "default": 0,
+   "min": 0,
+   "max": 100
+  },
+  {
+   "id": "frameScale",
+   "type": "float",
+   "label": "Frame: Scale (%)",
+   "default": 100,
+   "min": 10,
+   "max": 400
+  },
+  {
+   "id": "frameX",
+   "type": "float",
+   "label": "Frame: Offset X (px)",
+   "default": 0,
+   "min": -1000,
+   "max": 1000
+  },
+  {
+   "id": "frameY",
+   "type": "float",
+   "label": "Frame: Offset Y (px)",
+   "default": 0,
+   "min": -1000,
+   "max": 1000
+  },
+  {
+   "id": "frameRot",
+   "type": "float",
+   "label": "Frame: Rotation (deg)",
+   "default": 0,
+   "min": -180,
+   "max": 180
+  },
+  {
+   "id": "frameMirror",
+   "type": "enum",
+   "label": "Frame: Mirror",
+   "default": 0,
+   "options": [
+    "None",
+    "Horizontal",
+    "Vertical",
+    "Both"
+   ]
+  },
+  {
+   "id": "frameEdgeFade",
+   "type": "float",
+   "label": "Frame: Edge Fade (%)",
+   "default": 0,
+   "min": 0,
+   "max": 50
+  },
+  {
+   "id": "frameCorner",
+   "type": "float",
+   "label": "Frame: Corner Radius (%)",
+   "default": 0,
+   "min": 0,
+   "max": 50
+  },
+  {
+   "id": "frameSoft",
+   "type": "float",
+   "label": "Frame: Mask Softness (%)",
+   "default": 0,
+   "min": 0,
+   "max": 20
+  }
+ ],
+ "presets": [
+  {
+   "id": "default",
+   "name": "Default",
+   "set": {
+    "algorithm": 1,
+    "columns": 24,
+    "rows": 14,
+    "fitSquare": true,
+    "seed": 1,
+    "bias": 50,
+    "closeChance": 45,
+    "density": 55,
+    "wallThickness": 18,
+    "roundWalls": true,
+    "border": true,
+    "wallColor": "#F2F2F2",
+    "floorColor": "#121826",
+    "floorOpacity": 100,
+    "maskBySource": false,
+    "revealMode": 0,
+    "reveal": 100,
+    "solutionOn": false,
+    "startCell": [
+     0.02,
+     0.98
+    ],
+    "endCell": [
+     0.98,
+     0.02
+    ],
+    "solveProgress": 100,
+    "solutionColor": "#FF4D6D",
+    "solutionWidth": 30,
+    "composite": 0,
+    "finMix": 100,
+    "finBright": 0,
+    "finContrast": 0,
+    "finSat": 0,
+    "finOpacity": 100,
+    "finHue": 0,
+    "finGamma": 1,
+    "finTemp": 0,
+    "finTint": 0,
+    "finBlack": 0,
+    "finWhite": 1,
+    "finFade": 0,
+    "finBloom": 0,
+    "finBloomThresh": 0.7,
+    "finGrain": 0,
+    "finGrainSize": 1,
+    "finVig": 0,
+    "finVigRad": 75,
+    "finChroma": 0,
+    "finBlendAmt": 0,
+    "frameScale": 100,
+    "frameX": 0,
+    "frameY": 0,
+    "frameRot": 0,
+    "frameMirror": 0,
+    "frameEdgeFade": 0,
+    "frameCorner": 0,
+    "frameSoft": 0
+   }
+  },
+  {
+   "name": "Classic",
+   "set": {
+    "algorithm": 1,
+    "wallColor": "#FFFFFF",
+    "floorColor": "#101010"
+   },
+   "id": "classic"
+  },
+  {
+   "name": "Blueprint",
+   "set": {
+    "algorithm": 1,
+    "wallColor": "#DDEBFF",
+    "floorColor": "#1D4E89",
+    "wallThickness": 10,
+    "roundWalls": false
+   },
+   "id": "blueprint"
+  },
+  {
+   "name": "Solve Animation",
+   "set": {
+    "solutionOn": true,
+    "solveProgress": 60,
+    "algorithm": 1
+   },
+   "id": "solve-animation"
+  },
+  {
+   "name": "Growing Maze",
+   "set": {
+    "revealMode": 1,
+    "reveal": 55,
+    "algorithm": 1
+   },
+   "id": "growing-maze"
+  },
+  {
+   "name": "Dense",
+   "set": {
+    "columns": 60,
+    "wallThickness": 22
+   },
+   "id": "dense"
+  },
+  {
+   "name": "Logo Maze",
+   "set": {
+    "maskBySource": true,
+    "columns": 50,
+    "composite": 0
+   },
+   "id": "logo-maze"
+  },
+  {
+   "name": "Neon",
+   "set": {
+    "wallColor": "#00F0FF",
+    "floorColor": "#090014",
+    "solutionOn": true,
+    "solutionColor": "#FF00C8"
+   },
+   "id": "neon"
+  },
+  {
+   "name": "Binary Tree",
+   "set": {
+    "algorithm": 0,
+    "columns": 30
+   },
+   "id": "binary-tree"
+  },
+  {
+   "name": "Random Walls",
+   "set": {
+    "algorithm": 2,
+    "density": 60
+   },
+   "id": "random-walls"
+  },
+  {
+   "id": "soft-glow-0",
+   "name": "Soft Glow",
+   "set": {
+    "algorithm": 1,
+    "wallColor": "#FFFFFF",
+    "floorColor": "#101010",
+    "finBloom": 60,
+    "finSat": 15
+   }
+  },
+  {
+   "id": "high-contrast-1",
+   "name": "High Contrast",
+   "set": {
+    "algorithm": 1,
+    "wallColor": "#DDEBFF",
+    "floorColor": "#1D4E89",
+    "wallThickness": 10,
+    "roundWalls": false,
+    "finContrast": 45,
+    "finSat": 25,
+    "finBlack": 0.03
+   }
+  },
+  {
+   "id": "warm-film-2",
+   "name": "Warm Film",
+   "set": {
+    "solutionOn": true,
+    "solveProgress": 60,
+    "algorithm": 1,
+    "finTemp": 0.5,
+    "finFade": 25,
+    "finGrain": 30,
+    "finVig": 35
+   }
+  },
+  {
+   "id": "mono-3",
+   "name": "Mono",
+   "set": {
+    "revealMode": 1,
+    "reveal": 55,
+    "algorithm": 1,
+    "finSat": -100,
+    "finContrast": 20
+   }
+  }
+ ],
+ "passes": [
+  {
+   "shader": "main.frag"
+  }
+ ],
+ "margin": 256
+}

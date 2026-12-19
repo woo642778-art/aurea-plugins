@@ -1,0 +1,917 @@
+{
+ "aureaPlugin": 3.1,
+ "id": "community.c6fx.liquids",
+ "version": "1.1.0",
+ "author": "aurea-plugins (independent implementation)",
+ "name": {
+  "en": "Liquids",
+  "pt-BR": "Liquids"
+ },
+ "description": {
+  "en": "Liquid in a container: fill level, waves, slosh, foam, bubbles, caustics and a pouring stream. Independent AUREA counterpart of \"Liquids\", written from scratch. Not affiliated with or endorsed by its author.",
+  "pt-BR": "Liquid in a container: fill level, waves, slosh, foam, bubbles, caustics and a pouring stream. Equivalente independente de \"Liquids\" para o AUREA, escrito do zero. Sem vinculo com o autor original."
+ },
+ "category": "Shape Simulation",
+ "kind": "shader",
+ "params": [
+  {
+   "id": "container",
+   "type": "enum",
+   "label": "Container",
+   "options": [
+    "Layer Alpha",
+    "Rectangle",
+    "Ellipse",
+    "Whole Layer"
+   ],
+   "default": 0
+  },
+  {
+   "id": "boxCenter",
+   "type": "point",
+   "label": "Container Center",
+   "default": [
+    0.5,
+    0.55
+   ],
+   "visible_if": {
+    "param": "container",
+    "equals": [
+     1,
+     2
+    ]
+   }
+  },
+  {
+   "id": "boxWidth",
+   "type": "float",
+   "label": "Container Width",
+   "default": 600,
+   "min": 2,
+   "max": 8000,
+   "visible_if": {
+    "param": "container",
+    "equals": [
+     1,
+     2
+    ]
+   }
+  },
+  {
+   "id": "boxHeight",
+   "type": "float",
+   "label": "Container Height",
+   "default": 700,
+   "min": 2,
+   "max": 8000,
+   "visible_if": {
+    "param": "container",
+    "equals": [
+     1,
+     2
+    ]
+   }
+  },
+  {
+   "id": "boxRound",
+   "type": "float",
+   "label": "Corner Roundness",
+   "default": 40,
+   "min": 0,
+   "max": 2000,
+   "visible_if": {
+    "param": "container",
+    "equals": 1
+   }
+  },
+  {
+   "id": "level",
+   "type": "float",
+   "label": "Fill Level (%)",
+   "default": 60,
+   "min": 0,
+   "max": 110
+  },
+  {
+   "id": "autoFill",
+   "type": "bool",
+   "label": "Animate Fill",
+   "default": false
+  },
+  {
+   "id": "fillStart",
+   "type": "float",
+   "label": "Fill Start (s)",
+   "default": 0,
+   "min": -10,
+   "max": 600,
+   "visible_if": {
+    "param": "autoFill",
+    "equals": true
+   }
+  },
+  {
+   "id": "fillDuration",
+   "type": "float",
+   "label": "Fill Duration (s)",
+   "default": 2.5,
+   "min": 0.01,
+   "max": 600,
+   "visible_if": {
+    "param": "autoFill",
+    "equals": true
+   }
+  },
+  {
+   "id": "fillEase",
+   "type": "enum",
+   "label": "Fill Easing",
+   "options": [
+    "Linear",
+    "Ease Out",
+    "Ease In Out",
+    "Back",
+    "Elastic",
+    "Bounce"
+   ],
+   "default": 2,
+   "visible_if": {
+    "param": "autoFill",
+    "equals": true
+   }
+  },
+  {
+   "id": "waveHeight",
+   "type": "float",
+   "label": "Wave Height",
+   "default": 14,
+   "min": 0,
+   "max": 1000
+  },
+  {
+   "id": "waveLength",
+   "type": "float",
+   "label": "Wave Length",
+   "default": 420,
+   "min": 4,
+   "max": 10000
+  },
+  {
+   "id": "waveSpeed",
+   "type": "float",
+   "label": "Wave Speed",
+   "default": 0.35,
+   "min": -20,
+   "max": 20
+  },
+  {
+   "id": "choppiness",
+   "type": "float",
+   "label": "Choppiness (%)",
+   "default": 40,
+   "min": 0,
+   "max": 100
+  },
+  {
+   "id": "tiltAngle",
+   "type": "angle",
+   "label": "Surface Tilt",
+   "default": 0,
+   "min": -60,
+   "max": 60
+  },
+  {
+   "id": "sloshAmount",
+   "type": "float",
+   "label": "Slosh (%)",
+   "default": 0,
+   "min": 0,
+   "max": 200
+  },
+  {
+   "id": "sloshStart",
+   "type": "float",
+   "label": "Slosh Start (s)",
+   "default": 0,
+   "min": -10,
+   "max": 600
+  },
+  {
+   "id": "sloshFrequency",
+   "type": "float",
+   "label": "Slosh Frequency (Hz)",
+   "default": 1.2,
+   "min": 0.05,
+   "max": 20
+  },
+  {
+   "id": "sloshDamping",
+   "type": "float",
+   "label": "Slosh Damping",
+   "default": 1.2,
+   "min": 0,
+   "max": 20
+  },
+  {
+   "id": "meniscus",
+   "type": "float",
+   "label": "Meniscus",
+   "default": 6,
+   "min": 0,
+   "max": 100
+  },
+  {
+   "id": "topColor",
+   "type": "color",
+   "label": "Surface Color",
+   "default": "#3EC6FF"
+  },
+  {
+   "id": "bottomColor",
+   "type": "color",
+   "label": "Deep Color",
+   "default": "#0A3F8C"
+  },
+  {
+   "id": "liquidOpacity",
+   "type": "float",
+   "label": "Liquid Opacity (%)",
+   "default": 92,
+   "min": 0,
+   "max": 100
+  },
+  {
+   "id": "transparency",
+   "type": "float",
+   "label": "Show Layer Through (%)",
+   "default": 30,
+   "min": 0,
+   "max": 100
+  },
+  {
+   "id": "refraction",
+   "type": "float",
+   "label": "Refraction",
+   "default": 12,
+   "min": 0,
+   "max": 400
+  },
+  {
+   "id": "caustics",
+   "type": "float",
+   "label": "Caustics (%)",
+   "default": 25,
+   "min": 0,
+   "max": 300
+  },
+  {
+   "id": "foamColor",
+   "type": "color",
+   "label": "Foam Color",
+   "default": "#EAF8FF"
+  },
+  {
+   "id": "foamThickness",
+   "type": "float",
+   "label": "Foam Thickness",
+   "default": 8,
+   "min": 0,
+   "max": 300
+  },
+  {
+   "id": "bubbles",
+   "type": "float",
+   "label": "Bubbles (%)",
+   "default": 40,
+   "min": 0,
+   "max": 100
+  },
+  {
+   "id": "bubbleSize",
+   "type": "float",
+   "label": "Bubble Size",
+   "default": 7,
+   "min": 1,
+   "max": 200
+  },
+  {
+   "id": "bubbleSpeed",
+   "type": "float",
+   "label": "Bubble Speed (px/s)",
+   "default": 180,
+   "min": 0,
+   "max": 5000
+  },
+  {
+   "id": "bubbleColor",
+   "type": "color",
+   "label": "Bubble Color",
+   "default": "#FFFFFF"
+  },
+  {
+   "id": "glassHighlight",
+   "type": "float",
+   "label": "Glass Highlight (%)",
+   "default": 30,
+   "min": 0,
+   "max": 200
+  },
+  {
+   "id": "pourOn",
+   "type": "bool",
+   "label": "Pour Stream",
+   "default": false
+  },
+  {
+   "id": "pourX",
+   "type": "float",
+   "label": "Stream Position",
+   "default": 0.5,
+   "min": -1,
+   "max": 2,
+   "visible_if": {
+    "param": "pourOn",
+    "equals": true
+   }
+  },
+  {
+   "id": "pourTop",
+   "type": "float",
+   "label": "Stream Top",
+   "default": 0.0,
+   "min": -1,
+   "max": 2,
+   "visible_if": {
+    "param": "pourOn",
+    "equals": true
+   }
+  },
+  {
+   "id": "pourWidth",
+   "type": "float",
+   "label": "Stream Width",
+   "default": 26,
+   "min": 1,
+   "max": 1000,
+   "visible_if": {
+    "param": "pourOn",
+    "equals": true
+   }
+  },
+  {
+   "id": "pourWobble",
+   "type": "float",
+   "label": "Stream Wobble",
+   "default": 6,
+   "min": 0,
+   "max": 400,
+   "visible_if": {
+    "param": "pourOn",
+    "equals": true
+   }
+  },
+  {
+   "id": "seed",
+   "type": "float",
+   "label": "Random Seed",
+   "default": 1,
+   "min": 0,
+   "max": 10000
+  },
+  {
+   "id": "composite",
+   "type": "enum",
+   "label": "Composite",
+   "options": [
+    "Liquid Over Layer",
+    "Liquid Only"
+   ],
+   "default": 0
+  },
+  {
+   "id": "finMix",
+   "type": "float",
+   "label": "Finish: Mix (%)",
+   "default": 100,
+   "min": 0,
+   "max": 100
+  },
+  {
+   "id": "finBright",
+   "type": "float",
+   "label": "Finish: Brightness",
+   "default": 0,
+   "min": -1,
+   "max": 1
+  },
+  {
+   "id": "finContrast",
+   "type": "float",
+   "label": "Finish: Contrast (%)",
+   "default": 0,
+   "min": -100,
+   "max": 200
+  },
+  {
+   "id": "finSat",
+   "type": "float",
+   "label": "Finish: Saturation (%)",
+   "default": 0,
+   "min": -100,
+   "max": 300
+  },
+  {
+   "id": "finOpacity",
+   "type": "float",
+   "label": "Finish: Opacity (%)",
+   "default": 100,
+   "min": 0,
+   "max": 100
+  },
+  {
+   "id": "finHue",
+   "type": "float",
+   "label": "Finish: Hue Shift (deg)",
+   "default": 0,
+   "min": -180,
+   "max": 180
+  },
+  {
+   "id": "finGamma",
+   "type": "float",
+   "label": "Finish: Gamma",
+   "default": 1,
+   "min": 0.2,
+   "max": 3
+  },
+  {
+   "id": "finTemp",
+   "type": "float",
+   "label": "Finish: Temperature",
+   "default": 0,
+   "min": -1,
+   "max": 1
+  },
+  {
+   "id": "finTint",
+   "type": "float",
+   "label": "Finish: Tint",
+   "default": 0,
+   "min": -1,
+   "max": 1
+  },
+  {
+   "id": "finBlack",
+   "type": "float",
+   "label": "Finish: Black Point",
+   "default": 0,
+   "min": -0.5,
+   "max": 0.5
+  },
+  {
+   "id": "finWhite",
+   "type": "float",
+   "label": "Finish: White Point",
+   "default": 1,
+   "min": 0.5,
+   "max": 2
+  },
+  {
+   "id": "finFade",
+   "type": "float",
+   "label": "Finish: Fade (%)",
+   "default": 0,
+   "min": 0,
+   "max": 100
+  },
+  {
+   "id": "finBloom",
+   "type": "float",
+   "label": "Finish: Highlight Bloom (%)",
+   "default": 0,
+   "min": 0,
+   "max": 200
+  },
+  {
+   "id": "finBloomThresh",
+   "type": "float",
+   "label": "Finish: Bloom Threshold",
+   "default": 0.7,
+   "min": 0,
+   "max": 1.5
+  },
+  {
+   "id": "finGrain",
+   "type": "float",
+   "label": "Finish: Grain (%)",
+   "default": 0,
+   "min": 0,
+   "max": 100
+  },
+  {
+   "id": "finGrainSize",
+   "type": "float",
+   "label": "Finish: Grain Size (px)",
+   "default": 1,
+   "min": 0.5,
+   "max": 8
+  },
+  {
+   "id": "finVig",
+   "type": "float",
+   "label": "Finish: Vignette (%)",
+   "default": 0,
+   "min": 0,
+   "max": 100
+  },
+  {
+   "id": "finVigRad",
+   "type": "float",
+   "label": "Finish: Vignette Radius (%)",
+   "default": 75,
+   "min": 10,
+   "max": 150
+  },
+  {
+   "id": "finBlendAmt",
+   "type": "float",
+   "label": "Finish: Blend With Original (%)",
+   "default": 0,
+   "min": 0,
+   "max": 100
+  }
+ ],
+ "presets": [
+  {
+   "id": "default",
+   "name": "Default",
+   "set": {
+    "container": 0,
+    "boxCenter": [
+     0.5,
+     0.55
+    ],
+    "boxWidth": 600,
+    "boxHeight": 700,
+    "boxRound": 40,
+    "level": 60,
+    "autoFill": false,
+    "fillStart": 0,
+    "fillDuration": 2.5,
+    "fillEase": 2,
+    "waveHeight": 14,
+    "waveLength": 420,
+    "waveSpeed": 0.35,
+    "choppiness": 40,
+    "tiltAngle": 0,
+    "sloshAmount": 0,
+    "sloshStart": 0,
+    "sloshFrequency": 1.2,
+    "sloshDamping": 1.2,
+    "meniscus": 6,
+    "topColor": "#3EC6FF",
+    "bottomColor": "#0A3F8C",
+    "liquidOpacity": 92,
+    "transparency": 30,
+    "refraction": 12,
+    "caustics": 25,
+    "foamColor": "#EAF8FF",
+    "foamThickness": 8,
+    "bubbles": 40,
+    "bubbleSize": 7,
+    "bubbleSpeed": 180,
+    "bubbleColor": "#FFFFFF",
+    "glassHighlight": 30,
+    "pourOn": false,
+    "pourX": 0.5,
+    "pourTop": 0.0,
+    "pourWidth": 26,
+    "pourWobble": 6,
+    "seed": 1,
+    "composite": 0,
+    "finMix": 100,
+    "finBright": 0,
+    "finContrast": 0,
+    "finSat": 0,
+    "finOpacity": 100,
+    "finHue": 0,
+    "finGamma": 1,
+    "finTemp": 0,
+    "finTint": 0,
+    "finBlack": 0,
+    "finWhite": 1,
+    "finFade": 0,
+    "finBloom": 0,
+    "finBloomThresh": 0.7,
+    "finGrain": 0,
+    "finGrainSize": 1,
+    "finVig": 0,
+    "finVigRad": 75,
+    "finBlendAmt": 0
+   }
+  },
+  {
+   "name": "Water",
+   "set": {
+    "container": 0,
+    "boxCenter": [
+     0.5,
+     0.55
+    ],
+    "boxWidth": 600,
+    "boxHeight": 700,
+    "boxRound": 40,
+    "level": 60,
+    "autoFill": false,
+    "fillStart": 0,
+    "fillDuration": 2.5,
+    "fillEase": 2,
+    "waveHeight": 14,
+    "waveLength": 420,
+    "waveSpeed": 0.35,
+    "choppiness": 40,
+    "tiltAngle": 0,
+    "sloshAmount": 0,
+    "sloshStart": 0,
+    "sloshFrequency": 1.2,
+    "sloshDamping": 1.2,
+    "meniscus": 6,
+    "topColor": "#3EC6FF",
+    "bottomColor": "#0A3F8C",
+    "liquidOpacity": 92,
+    "transparency": 30,
+    "refraction": 12,
+    "caustics": 25,
+    "foamColor": "#EAF8FF",
+    "foamThickness": 8,
+    "bubbles": 40,
+    "bubbleSize": 7,
+    "bubbleSpeed": 180,
+    "bubbleColor": "#FFFFFF",
+    "glassHighlight": 30,
+    "pourOn": false,
+    "pourX": 0.5,
+    "pourTop": 0.0,
+    "pourWidth": 26,
+    "pourWobble": 6,
+    "seed": 1,
+    "composite": 0,
+    "finMix": 100,
+    "finBright": 0,
+    "finContrast": 0,
+    "finSat": 0,
+    "finOpacity": 100,
+    "finHue": 0,
+    "finGamma": 1,
+    "finTemp": 0,
+    "finTint": 0,
+    "finBlack": 0,
+    "finWhite": 1,
+    "finFade": 0,
+    "finBloom": 0,
+    "finBloomThresh": 0.7,
+    "finGrain": 0,
+    "finGrainSize": 1,
+    "finVig": 0,
+    "finVigRad": 75,
+    "finBlendAmt": 0
+   },
+   "id": "water"
+  },
+  {
+   "name": "Fill Up Logo",
+   "set": {
+    "autoFill": true,
+    "level": 100,
+    "fillDuration": 3,
+    "sloshAmount": 30,
+    "sloshStart": 3
+   },
+   "id": "fill-up-logo"
+  },
+  {
+   "name": "Glass Of Juice",
+   "set": {
+    "container": 1,
+    "topColor": "#FFB627",
+    "bottomColor": "#E85D04",
+    "bubbles": 60,
+    "glassHighlight": 60
+   },
+   "id": "glass-of-juice"
+  },
+  {
+   "name": "Cola",
+   "set": {
+    "container": 1,
+    "topColor": "#5C2A0E",
+    "bottomColor": "#1C0A03",
+    "foamColor": "#E9D8C4",
+    "foamThickness": 30,
+    "bubbles": 90,
+    "bubbleSize": 4
+   },
+   "id": "cola"
+  },
+  {
+   "name": "Potion Flask",
+   "set": {
+    "container": 2,
+    "topColor": "#B5FF3A",
+    "bottomColor": "#1F7A00",
+    "caustics": 90,
+    "bubbles": 70,
+    "waveHeight": 8
+   },
+   "id": "potion-flask"
+  },
+  {
+   "name": "Slosh",
+   "set": {
+    "sloshAmount": 90,
+    "sloshFrequency": 0.9,
+    "sloshDamping": 0.8,
+    "waveHeight": 22
+   },
+   "id": "slosh"
+  },
+  {
+   "name": "Milk",
+   "set": {
+    "topColor": "#FFFFFF",
+    "bottomColor": "#E8E2D6",
+    "transparency": 0,
+    "caustics": 0,
+    "bubbles": 0,
+    "foamThickness": 2
+   },
+   "id": "milk"
+  },
+  {
+   "name": "Lava",
+   "set": {
+    "topColor": "#FFB300",
+    "bottomColor": "#B20000",
+    "transparency": 0,
+    "waveSpeed": 0.1,
+    "choppiness": 90,
+    "bubbles": 30,
+    "bubbleColor": "#FFE29A",
+    "caustics": 120
+   },
+   "id": "lava"
+  },
+  {
+   "name": "Pour In",
+   "set": {
+    "pourOn": true,
+    "autoFill": true,
+    "level": 90,
+    "fillDuration": 3
+   },
+   "id": "pour-in"
+  },
+  {
+   "id": "soft-glow-0",
+   "name": "Soft Glow",
+   "set": {
+    "container": 0,
+    "boxCenter": [
+     0.5,
+     0.55
+    ],
+    "boxWidth": 600,
+    "boxHeight": 700,
+    "boxRound": 40,
+    "level": 60,
+    "autoFill": false,
+    "fillStart": 0,
+    "fillDuration": 2.5,
+    "fillEase": 2,
+    "waveHeight": 14,
+    "waveLength": 420,
+    "waveSpeed": 0.35,
+    "choppiness": 40,
+    "tiltAngle": 0,
+    "sloshAmount": 0,
+    "sloshStart": 0,
+    "sloshFrequency": 1.2,
+    "sloshDamping": 1.2,
+    "meniscus": 6,
+    "topColor": "#3EC6FF",
+    "bottomColor": "#0A3F8C",
+    "liquidOpacity": 92,
+    "transparency": 30,
+    "refraction": 12,
+    "caustics": 25,
+    "foamColor": "#EAF8FF",
+    "foamThickness": 8,
+    "bubbles": 40,
+    "bubbleSize": 7,
+    "bubbleSpeed": 180,
+    "bubbleColor": "#FFFFFF",
+    "glassHighlight": 30,
+    "pourOn": false,
+    "pourX": 0.5,
+    "pourTop": 0.0,
+    "pourWidth": 26,
+    "pourWobble": 6,
+    "seed": 1,
+    "composite": 0,
+    "finMix": 100,
+    "finBright": 0,
+    "finContrast": 0,
+    "finSat": 15,
+    "finOpacity": 100,
+    "finHue": 0,
+    "finGamma": 1,
+    "finTemp": 0,
+    "finTint": 0,
+    "finBlack": 0,
+    "finWhite": 1,
+    "finFade": 0,
+    "finBloom": 60,
+    "finBloomThresh": 0.7,
+    "finGrain": 0,
+    "finGrainSize": 1,
+    "finVig": 0,
+    "finVigRad": 75,
+    "finBlendAmt": 0
+   }
+  },
+  {
+   "id": "high-contrast-1",
+   "name": "High Contrast",
+   "set": {
+    "autoFill": true,
+    "level": 100,
+    "fillDuration": 3,
+    "sloshAmount": 30,
+    "sloshStart": 3,
+    "finContrast": 45,
+    "finSat": 25,
+    "finBlack": 0.03
+   }
+  },
+  {
+   "id": "warm-film-2",
+   "name": "Warm Film",
+   "set": {
+    "container": 1,
+    "topColor": "#FFB627",
+    "bottomColor": "#E85D04",
+    "bubbles": 60,
+    "glassHighlight": 60,
+    "finTemp": 0.5,
+    "finFade": 25,
+    "finGrain": 30,
+    "finVig": 35
+   }
+  },
+  {
+   "id": "mono-3",
+   "name": "Mono",
+   "set": {
+    "container": 1,
+    "topColor": "#5C2A0E",
+    "bottomColor": "#1C0A03",
+    "foamColor": "#E9D8C4",
+    "foamThickness": 30,
+    "bubbles": 90,
+    "bubbleSize": 4,
+    "finSat": -100,
+    "finContrast": 20
+   }
+  }
+ ],
+ "passes": [
+  {
+   "shader": "pass1.frag",
+   "target": "lqB1",
+   "scale": 0.125
+  },
+  {
+   "shader": "pass2.frag",
+   "target": "lqB1b",
+   "scale": 0.125,
+   "inputs": {
+    "lqB1": "lqB1"
+   }
+  },
+  {
+   "shader": "pass3.frag",
+   "target": "lqB2",
+   "scale": 0.125,
+   "inputs": {
+    "lqB1b": "lqB1b"
+   }
+  },
+  {
+   "shader": "pass4.frag",
+   "inputs": {
+    "lqB2": "lqB2"
+   }
+  }
+ ],
+ "margin": 256
+}

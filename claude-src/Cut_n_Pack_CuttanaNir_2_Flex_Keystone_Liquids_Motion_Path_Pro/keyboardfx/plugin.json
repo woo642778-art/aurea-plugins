@@ -1,0 +1,895 @@
+{
+ "aureaPlugin": 3.1,
+ "id": "community.c6fx.keyboardfx",
+ "version": "1.1.0",
+ "author": "aurea-plugins (independent implementation)",
+ "name": {
+  "en": "keyboardFX",
+  "pt-BR": "keyboardFX"
+ },
+ "description": {
+  "en": "Customizable keyboard generator with typing animation, key labels, backlight and press glow. Independent AUREA counterpart of \"keyboardFX\", written from scratch. Not affiliated with or endorsed by its author.",
+  "pt-BR": "Customizable keyboard generator with typing animation, key labels, backlight and press glow. Equivalente independente de \"keyboardFX\" para o AUREA, escrito do zero. Sem vinculo com o autor original."
+ },
+ "category": "Shape Generate",
+ "kind": "shader",
+ "params": [
+  {
+   "id": "kbLayout",
+   "type": "enum",
+   "label": "Layout",
+   "options": [
+    "QWERTY",
+    "AZERTY",
+    "DVORAK"
+   ],
+   "default": 0
+  },
+  {
+   "id": "center",
+   "type": "point",
+   "label": "Position",
+   "default": [
+    0.5,
+    0.5
+   ]
+  },
+  {
+   "id": "keyboardWidth",
+   "type": "float",
+   "label": "Keyboard Width",
+   "default": 1400,
+   "min": 50,
+   "max": 10000
+  },
+  {
+   "id": "rotation",
+   "type": "angle",
+   "label": "Rotation",
+   "default": 0,
+   "min": -360,
+   "max": 360
+  },
+  {
+   "id": "tilt",
+   "type": "angle",
+   "label": "Perspective Tilt",
+   "default": 0,
+   "min": -80,
+   "max": 80
+  },
+  {
+   "id": "keyStyle",
+   "type": "enum",
+   "label": "Key Style",
+   "options": [
+    "Flat",
+    "Keycap 3D",
+    "Outline",
+    "Neon",
+    "Minimal (lights only)"
+   ],
+   "default": 1
+  },
+  {
+   "id": "keyGap",
+   "type": "float",
+   "label": "Key Gap (%)",
+   "default": 10,
+   "min": 0,
+   "max": 60
+  },
+  {
+   "id": "keyRadius",
+   "type": "float",
+   "label": "Key Roundness (%)",
+   "default": 12,
+   "min": 0,
+   "max": 50
+  },
+  {
+   "id": "lineWeight",
+   "type": "float",
+   "label": "Line Weight (%)",
+   "default": 100,
+   "min": 10,
+   "max": 500
+  },
+  {
+   "id": "showCase",
+   "type": "bool",
+   "label": "Show Case",
+   "default": true
+  },
+  {
+   "id": "caseColor",
+   "type": "color",
+   "label": "Case Color",
+   "default": "#2B2D33"
+  },
+  {
+   "id": "casePadding",
+   "type": "float",
+   "label": "Case Padding (%)",
+   "default": 30,
+   "min": 0,
+   "max": 200
+  },
+  {
+   "id": "caseRadius",
+   "type": "float",
+   "label": "Case Roundness (%)",
+   "default": 25,
+   "min": 0,
+   "max": 200
+  },
+  {
+   "id": "shadow",
+   "type": "float",
+   "label": "Shadow (%)",
+   "default": 45,
+   "min": 0,
+   "max": 100
+  },
+  {
+   "id": "keyColor",
+   "type": "color",
+   "label": "Key Color",
+   "default": "#3A3D45"
+  },
+  {
+   "id": "topColor",
+   "type": "color",
+   "label": "Key Top Color",
+   "default": "#ECEDEF"
+  },
+  {
+   "id": "pressedColor",
+   "type": "color",
+   "label": "Pressed Color",
+   "default": "#FFD54F"
+  },
+  {
+   "id": "showLabels",
+   "type": "bool",
+   "label": "Labels",
+   "default": true
+  },
+  {
+   "id": "labelColor",
+   "type": "color",
+   "label": "Label Color",
+   "default": "#26282E"
+  },
+  {
+   "id": "labelSize",
+   "type": "float",
+   "label": "Label Size (% of key)",
+   "default": 30,
+   "min": 5,
+   "max": 90
+  },
+  {
+   "id": "labelWeight",
+   "type": "float",
+   "label": "Label Weight (%)",
+   "default": 100,
+   "min": 20,
+   "max": 400
+  },
+  {
+   "id": "typingMode",
+   "type": "enum",
+   "label": "Typing",
+   "options": [
+    "Key Presses (baked by panel)",
+    "Automatic Random Typing"
+   ],
+   "default": 1
+  },
+  {
+   "id": "keyA",
+   "type": "int",
+   "label": "Key A",
+   "default": -1,
+   "min": -1,
+   "max": 60,
+   "visible_if": {
+    "param": "typingMode",
+    "equals": 0
+   }
+  },
+  {
+   "id": "pressA",
+   "type": "float",
+   "label": "Key A Time (s)",
+   "default": 0,
+   "min": -10,
+   "max": 10000,
+   "visible_if": {
+    "param": "typingMode",
+    "equals": 0
+   }
+  },
+  {
+   "id": "keyB",
+   "type": "int",
+   "label": "Key B",
+   "default": -1,
+   "min": -1,
+   "max": 60,
+   "visible_if": {
+    "param": "typingMode",
+    "equals": 0
+   }
+  },
+  {
+   "id": "pressB",
+   "type": "float",
+   "label": "Key B Time (s)",
+   "default": 0,
+   "min": -10,
+   "max": 10000,
+   "visible_if": {
+    "param": "typingMode",
+    "equals": 0
+   }
+  },
+  {
+   "id": "typingRate",
+   "type": "float",
+   "label": "Keys Per Second",
+   "default": 7,
+   "min": 0.2,
+   "max": 40,
+   "visible_if": {
+    "param": "typingMode",
+    "equals": 1
+   }
+  },
+  {
+   "id": "spaceChance",
+   "type": "float",
+   "label": "Space Chance (%)",
+   "default": 15,
+   "min": 0,
+   "max": 100,
+   "visible_if": {
+    "param": "typingMode",
+    "equals": 1
+   }
+  },
+  {
+   "id": "seed",
+   "type": "float",
+   "label": "Random Seed",
+   "default": 1,
+   "min": 0,
+   "max": 10000
+  },
+  {
+   "id": "holdTime",
+   "type": "float",
+   "label": "Hold Time (s)",
+   "default": 0.08,
+   "min": 0,
+   "max": 5
+  },
+  {
+   "id": "releaseTime",
+   "type": "float",
+   "label": "Release Fade (s)",
+   "default": 0.18,
+   "min": 0.01,
+   "max": 5
+  },
+  {
+   "id": "pressDepth",
+   "type": "float",
+   "label": "Press Depth (%)",
+   "default": 100,
+   "min": 0,
+   "max": 200
+  },
+  {
+   "id": "glowColor",
+   "type": "color",
+   "label": "Press Glow Color",
+   "default": "#FFB300"
+  },
+  {
+   "id": "glow",
+   "type": "float",
+   "label": "Press Glow (%)",
+   "default": 80,
+   "min": 0,
+   "max": 300
+  },
+  {
+   "id": "ripple",
+   "type": "float",
+   "label": "Ripple (%)",
+   "default": 0,
+   "min": 0,
+   "max": 200
+  },
+  {
+   "id": "rippleSpeed",
+   "type": "float",
+   "label": "Ripple Speed (keys/s)",
+   "default": 14,
+   "min": 0.5,
+   "max": 100
+  },
+  {
+   "id": "backlight",
+   "type": "enum",
+   "label": "Backlight",
+   "options": [
+    "Off",
+    "Solid",
+    "Rainbow Wave",
+    "Breathing"
+   ],
+   "default": 0
+  },
+  {
+   "id": "backlightColor",
+   "type": "color",
+   "label": "Backlight Color",
+   "default": "#00E5FF"
+  },
+  {
+   "id": "backlightAmount",
+   "type": "float",
+   "label": "Backlight Amount (%)",
+   "default": 50,
+   "min": 0,
+   "max": 200
+  },
+  {
+   "id": "backlightSpeed",
+   "type": "float",
+   "label": "Backlight Speed",
+   "default": 1,
+   "min": 0,
+   "max": 20
+  },
+  {
+   "id": "rainbowSpread",
+   "type": "float",
+   "label": "Rainbow Spread (%)",
+   "default": 100,
+   "min": 0,
+   "max": 1000
+  },
+  {
+   "id": "opacity",
+   "type": "float",
+   "label": "Opacity (%)",
+   "default": 100,
+   "min": 0,
+   "max": 100
+  },
+  {
+   "id": "composite",
+   "type": "enum",
+   "label": "Composite",
+   "options": [
+    "Replace",
+    "Over Source",
+    "Behind Source",
+    "Inside Source Alpha",
+    "Multiply Source"
+   ],
+   "default": 1
+  },
+  {
+   "id": "finMix",
+   "type": "float",
+   "label": "Finish: Mix (%)",
+   "default": 100,
+   "min": 0,
+   "max": 100
+  },
+  {
+   "id": "finBright",
+   "type": "float",
+   "label": "Finish: Brightness",
+   "default": 0,
+   "min": -1,
+   "max": 1
+  },
+  {
+   "id": "finContrast",
+   "type": "float",
+   "label": "Finish: Contrast (%)",
+   "default": 0,
+   "min": -100,
+   "max": 200
+  },
+  {
+   "id": "finSat",
+   "type": "float",
+   "label": "Finish: Saturation (%)",
+   "default": 0,
+   "min": -100,
+   "max": 300
+  },
+  {
+   "id": "finOpacity",
+   "type": "float",
+   "label": "Finish: Opacity (%)",
+   "default": 100,
+   "min": 0,
+   "max": 100
+  },
+  {
+   "id": "finHue",
+   "type": "float",
+   "label": "Finish: Hue Shift (deg)",
+   "default": 0,
+   "min": -180,
+   "max": 180
+  },
+  {
+   "id": "finGamma",
+   "type": "float",
+   "label": "Finish: Gamma",
+   "default": 1,
+   "min": 0.2,
+   "max": 3
+  },
+  {
+   "id": "finTemp",
+   "type": "float",
+   "label": "Finish: Temperature",
+   "default": 0,
+   "min": -1,
+   "max": 1
+  },
+  {
+   "id": "finTint",
+   "type": "float",
+   "label": "Finish: Tint",
+   "default": 0,
+   "min": -1,
+   "max": 1
+  },
+  {
+   "id": "finBlack",
+   "type": "float",
+   "label": "Finish: Black Point",
+   "default": 0,
+   "min": -0.5,
+   "max": 0.5
+  },
+  {
+   "id": "finWhite",
+   "type": "float",
+   "label": "Finish: White Point",
+   "default": 1,
+   "min": 0.5,
+   "max": 2
+  },
+  {
+   "id": "finFade",
+   "type": "float",
+   "label": "Finish: Fade (%)",
+   "default": 0,
+   "min": 0,
+   "max": 100
+  },
+  {
+   "id": "finBloom",
+   "type": "float",
+   "label": "Finish: Highlight Bloom (%)",
+   "default": 0,
+   "min": 0,
+   "max": 200
+  },
+  {
+   "id": "finBloomThresh",
+   "type": "float",
+   "label": "Finish: Bloom Threshold",
+   "default": 0.7,
+   "min": 0,
+   "max": 1.5
+  },
+  {
+   "id": "finGrain",
+   "type": "float",
+   "label": "Finish: Grain (%)",
+   "default": 0,
+   "min": 0,
+   "max": 100
+  },
+  {
+   "id": "finGrainSize",
+   "type": "float",
+   "label": "Finish: Grain Size (px)",
+   "default": 1,
+   "min": 0.5,
+   "max": 8
+  },
+  {
+   "id": "finVig",
+   "type": "float",
+   "label": "Finish: Vignette (%)",
+   "default": 0,
+   "min": 0,
+   "max": 100
+  },
+  {
+   "id": "finVigRad",
+   "type": "float",
+   "label": "Finish: Vignette Radius (%)",
+   "default": 75,
+   "min": 10,
+   "max": 150
+  },
+  {
+   "id": "finBlendAmt",
+   "type": "float",
+   "label": "Finish: Blend With Original (%)",
+   "default": 0,
+   "min": 0,
+   "max": 100
+  }
+ ],
+ "presets": [
+  {
+   "id": "default",
+   "name": "Default",
+   "set": {
+    "kbLayout": 0,
+    "center": [
+     0.5,
+     0.5
+    ],
+    "keyboardWidth": 1400,
+    "rotation": 0,
+    "tilt": 0,
+    "keyStyle": 1,
+    "keyGap": 10,
+    "keyRadius": 12,
+    "lineWeight": 100,
+    "showCase": true,
+    "caseColor": "#2B2D33",
+    "casePadding": 30,
+    "caseRadius": 25,
+    "shadow": 45,
+    "keyColor": "#3A3D45",
+    "topColor": "#ECEDEF",
+    "pressedColor": "#FFD54F",
+    "showLabels": true,
+    "labelColor": "#26282E",
+    "labelSize": 30,
+    "labelWeight": 100,
+    "typingMode": 1,
+    "keyA": -1,
+    "pressA": 0,
+    "keyB": -1,
+    "pressB": 0,
+    "typingRate": 7,
+    "spaceChance": 15,
+    "seed": 1,
+    "holdTime": 0.08,
+    "releaseTime": 0.18,
+    "pressDepth": 100,
+    "glowColor": "#FFB300",
+    "glow": 80,
+    "ripple": 0,
+    "rippleSpeed": 14,
+    "backlight": 0,
+    "backlightColor": "#00E5FF",
+    "backlightAmount": 50,
+    "backlightSpeed": 1,
+    "rainbowSpread": 100,
+    "opacity": 100,
+    "composite": 1,
+    "finMix": 100,
+    "finBright": 0,
+    "finContrast": 0,
+    "finSat": 0,
+    "finOpacity": 100,
+    "finHue": 0,
+    "finGamma": 1,
+    "finTemp": 0,
+    "finTint": 0,
+    "finBlack": 0,
+    "finWhite": 1,
+    "finFade": 0,
+    "finBloom": 0,
+    "finBloomThresh": 0.7,
+    "finGrain": 0,
+    "finGrainSize": 1,
+    "finVig": 0,
+    "finVigRad": 75,
+    "finBlendAmt": 0
+   }
+  },
+  {
+   "name": "Classic Keycaps",
+   "set": {
+    "kbLayout": 0,
+    "center": [
+     0.5,
+     0.5
+    ],
+    "keyboardWidth": 1400,
+    "rotation": 0,
+    "tilt": 0,
+    "keyStyle": 1,
+    "keyGap": 10,
+    "keyRadius": 12,
+    "lineWeight": 100,
+    "showCase": true,
+    "caseColor": "#2B2D33",
+    "casePadding": 30,
+    "caseRadius": 25,
+    "shadow": 45,
+    "keyColor": "#3A3D45",
+    "topColor": "#ECEDEF",
+    "pressedColor": "#FFD54F",
+    "showLabels": true,
+    "labelColor": "#26282E",
+    "labelSize": 30,
+    "labelWeight": 100,
+    "typingMode": 1,
+    "keyA": -1,
+    "pressA": 0,
+    "keyB": -1,
+    "pressB": 0,
+    "typingRate": 7,
+    "spaceChance": 15,
+    "seed": 1,
+    "holdTime": 0.08,
+    "releaseTime": 0.18,
+    "pressDepth": 100,
+    "glowColor": "#FFB300",
+    "glow": 80,
+    "ripple": 0,
+    "rippleSpeed": 14,
+    "backlight": 0,
+    "backlightColor": "#00E5FF",
+    "backlightAmount": 50,
+    "backlightSpeed": 1,
+    "rainbowSpread": 100,
+    "opacity": 100,
+    "composite": 1,
+    "finMix": 100,
+    "finBright": 0,
+    "finContrast": 0,
+    "finSat": 0,
+    "finOpacity": 100,
+    "finHue": 0,
+    "finGamma": 1,
+    "finTemp": 0,
+    "finTint": 0,
+    "finBlack": 0,
+    "finWhite": 1,
+    "finFade": 0,
+    "finBloom": 0,
+    "finBloomThresh": 0.7,
+    "finGrain": 0,
+    "finGrainSize": 1,
+    "finVig": 0,
+    "finVigRad": 75,
+    "finBlendAmt": 0
+   },
+   "id": "classic-keycaps"
+  },
+  {
+   "name": "Flat Light",
+   "set": {
+    "keyStyle": 0,
+    "caseColor": "#D7DAE0",
+    "topColor": "#FFFFFF",
+    "labelColor": "#333333"
+   },
+   "id": "flat-light"
+  },
+  {
+   "name": "Gaming RGB",
+   "set": {
+    "keyStyle": 1,
+    "backlight": 2,
+    "topColor": "#1E1F24",
+    "keyColor": "#101114",
+    "caseColor": "#0B0B0D",
+    "labelColor": "#FFFFFF",
+    "backlightAmount": 100,
+    "ripple": 120
+   },
+   "id": "gaming-rgb"
+  },
+  {
+   "name": "Neon",
+   "set": {
+    "keyStyle": 3,
+    "backlight": 1,
+    "backlightColor": "#FF2BD6",
+    "glowColor": "#00F0FF",
+    "showCase": false,
+    "backlightAmount": 80
+   },
+   "id": "neon"
+  },
+  {
+   "name": "Outline",
+   "set": {
+    "keyStyle": 2,
+    "showCase": false,
+    "keyColor": "#FFFFFF",
+    "labelColor": "#FFFFFF"
+   },
+   "id": "outline"
+  },
+  {
+   "name": "Tilted Desk",
+   "set": {
+    "tilt": 50,
+    "keyboardWidth": 1700
+   },
+   "id": "tilted-desk"
+  },
+  {
+   "name": "Retro Beige",
+   "set": {
+    "topColor": "#E8DFC8",
+    "keyColor": "#B8AE95",
+    "caseColor": "#CFC4A8",
+    "labelColor": "#5A4E3A",
+    "pressedColor": "#FFE9A8"
+   },
+   "id": "retro-beige"
+  },
+  {
+   "name": "Minimal Lights",
+   "set": {
+    "keyStyle": 4,
+    "showCase": false,
+    "showLabels": false,
+    "ripple": 150,
+    "glowColor": "#7CFFCB"
+   },
+   "id": "minimal-lights"
+  },
+  {
+   "id": "soft-glow-0",
+   "name": "Soft Glow",
+   "set": {
+    "kbLayout": 0,
+    "center": [
+     0.5,
+     0.5
+    ],
+    "keyboardWidth": 1400,
+    "rotation": 0,
+    "tilt": 0,
+    "keyStyle": 1,
+    "keyGap": 10,
+    "keyRadius": 12,
+    "lineWeight": 100,
+    "showCase": true,
+    "caseColor": "#2B2D33",
+    "casePadding": 30,
+    "caseRadius": 25,
+    "shadow": 45,
+    "keyColor": "#3A3D45",
+    "topColor": "#ECEDEF",
+    "pressedColor": "#FFD54F",
+    "showLabels": true,
+    "labelColor": "#26282E",
+    "labelSize": 30,
+    "labelWeight": 100,
+    "typingMode": 1,
+    "keyA": -1,
+    "pressA": 0,
+    "keyB": -1,
+    "pressB": 0,
+    "typingRate": 7,
+    "spaceChance": 15,
+    "seed": 1,
+    "holdTime": 0.08,
+    "releaseTime": 0.18,
+    "pressDepth": 100,
+    "glowColor": "#FFB300",
+    "glow": 80,
+    "ripple": 0,
+    "rippleSpeed": 14,
+    "backlight": 0,
+    "backlightColor": "#00E5FF",
+    "backlightAmount": 50,
+    "backlightSpeed": 1,
+    "rainbowSpread": 100,
+    "opacity": 100,
+    "composite": 1,
+    "finMix": 100,
+    "finBright": 0,
+    "finContrast": 0,
+    "finSat": 15,
+    "finOpacity": 100,
+    "finHue": 0,
+    "finGamma": 1,
+    "finTemp": 0,
+    "finTint": 0,
+    "finBlack": 0,
+    "finWhite": 1,
+    "finFade": 0,
+    "finBloom": 60,
+    "finBloomThresh": 0.7,
+    "finGrain": 0,
+    "finGrainSize": 1,
+    "finVig": 0,
+    "finVigRad": 75,
+    "finBlendAmt": 0
+   }
+  },
+  {
+   "id": "high-contrast-1",
+   "name": "High Contrast",
+   "set": {
+    "keyStyle": 0,
+    "caseColor": "#D7DAE0",
+    "topColor": "#FFFFFF",
+    "labelColor": "#333333",
+    "finContrast": 45,
+    "finSat": 25,
+    "finBlack": 0.03
+   }
+  },
+  {
+   "id": "warm-film-2",
+   "name": "Warm Film",
+   "set": {
+    "keyStyle": 1,
+    "backlight": 2,
+    "topColor": "#1E1F24",
+    "keyColor": "#101114",
+    "caseColor": "#0B0B0D",
+    "labelColor": "#FFFFFF",
+    "backlightAmount": 100,
+    "ripple": 120,
+    "finTemp": 0.5,
+    "finFade": 25,
+    "finGrain": 30,
+    "finVig": 35
+   }
+  },
+  {
+   "id": "mono-3",
+   "name": "Mono",
+   "set": {
+    "keyStyle": 3,
+    "backlight": 1,
+    "backlightColor": "#FF2BD6",
+    "glowColor": "#00F0FF",
+    "showCase": false,
+    "backlightAmount": 80,
+    "finSat": -100,
+    "finContrast": 20
+   }
+  },
+  {
+   "id": "clean-bright-4",
+   "name": "Clean Bright",
+   "set": {
+    "keyStyle": 2,
+    "showCase": false,
+    "keyColor": "#FFFFFF",
+    "labelColor": "#FFFFFF",
+    "finBright": 0.06,
+    "finSat": 10,
+    "finGamma": 1.1
+   }
+  }
+ ],
+ "passes": [
+  {
+   "shader": "main.frag"
+  }
+ ],
+ "margin": 256
+}

@@ -1,0 +1,336 @@
+{
+ "aureaPlugin": 3.1,
+ "id": "community.txfx.expresscode",
+ "version": "1.1.0",
+ "author": "aurea-plugins (independent implementation)",
+ "name": {
+  "en": "expressCode",
+  "pt-BR": "expressCode"
+ },
+ "description": {
+  "en": "Expression library panel: browse, search, apply, read, save, import/export and bake expressions. Independent AUREA counterpart of \"expressCode\", written from scratch. Not affiliated with or endorsed by its author.",
+  "pt-BR": "Expression library panel: browse, search, apply, read, save, import/export and bake expressions. Equivalente independente de \"expressCode\" para o AUREA, escrito do zero. Sem vinculo com o autor original."
+ },
+ "kind": "panel",
+ "script": "main.js",
+ "ui": {
+  "panels": [
+   {
+    "id": "ecMain",
+    "title": "ExpressCode",
+    "icon": "wand",
+    "placement": [
+     "editor.panel"
+    ],
+    "onOpen": "ecInit",
+    "controls": [
+     {
+      "id": "ecApB",
+      "type": "button",
+      "label": "Apply To Selected",
+      "onClick": "ecApply",
+      "style": "primary"
+     },
+     {
+      "id": "ecTabs",
+      "type": "tabs",
+      "children": [
+       {
+        "id": "ecTabL",
+        "type": "section",
+        "title": "Library",
+        "collapsed": false,
+        "children": [
+         {
+          "id": "ecR1",
+          "type": "row",
+          "children": [
+           {
+            "id": "ecCat",
+            "type": "choice",
+            "label": "Category",
+            "options": [
+             "All",
+             "Motion",
+             "Loop",
+             "Physics",
+             "Time",
+             "Link",
+             "Text",
+             "Utility"
+            ],
+            "default": 0,
+            "onChange": "ecList"
+           },
+           {
+            "id": "ecSearch",
+            "type": "text",
+            "label": "Search",
+            "default": "",
+            "placeholder": "wiggle, loop, text...",
+            "onChange": "ecList"
+           }
+          ]
+         },
+         {
+          "id": "ecAuto",
+          "type": "toggle",
+          "label": "Apply On Tap",
+          "default": false
+         },
+         {
+          "id": "ecLib",
+          "type": "list",
+          "label": "Expressions",
+          "items": [],
+          "onSelect": "ecPickLib"
+         }
+        ]
+       },
+       {
+        "id": "ecTabE",
+        "type": "section",
+        "title": "Editor",
+        "collapsed": false,
+        "children": [
+         {
+          "id": "ecCode",
+          "type": "text",
+          "label": "Expression",
+          "default": "",
+          "placeholder": "wiggle(2, 30)"
+         },
+         {
+          "id": "ecVars",
+          "type": "label",
+          "text": "Values: -"
+         },
+         {
+          "id": "ecR2",
+          "type": "row",
+          "children": [
+           {
+            "id": "ecA",
+            "type": "ruler",
+            "label": "A",
+            "default": 2,
+            "unit": "",
+            "step": 0.1
+           },
+           {
+            "id": "ecB",
+            "type": "ruler",
+            "label": "B",
+            "default": 30,
+            "unit": "",
+            "step": 1
+           },
+           {
+            "id": "ecC",
+            "type": "ruler",
+            "label": "C",
+            "default": 0,
+            "unit": "",
+            "step": 0.1
+           }
+          ]
+         },
+         {
+          "id": "ecR3",
+          "type": "row",
+          "children": [
+           {
+            "id": "ecTarget",
+            "type": "choice",
+            "label": "Property",
+            "options": [
+             "Position",
+             "Scale",
+             "Rotation",
+             "Opacity",
+             "Anchor Point",
+             "Source Text",
+             "Effect Property (by name)"
+            ],
+            "default": 0
+           },
+           {
+            "id": "ecFxName",
+            "type": "text",
+            "label": "Effect Property",
+            "default": "",
+            "placeholder": "for Effect Property"
+           }
+          ]
+         },
+         {
+          "id": "ecR4",
+          "type": "row",
+          "children": [
+           {
+            "id": "ecRdB",
+            "type": "button",
+            "label": "Read",
+            "onClick": "ecRead",
+            "style": "secondary"
+           },
+           {
+            "id": "ecRmB",
+            "type": "button",
+            "label": "Remove",
+            "onClick": "ecRemove",
+            "style": "secondary"
+           }
+          ]
+         },
+         {
+          "id": "ecR5",
+          "type": "row",
+          "children": [
+           {
+            "id": "ecCpB",
+            "type": "button",
+            "label": "Copy",
+            "onClick": "ecCopy",
+            "style": "secondary"
+           },
+           {
+            "id": "ecImB2",
+            "type": "button",
+            "label": "Paste / Import",
+            "onClick": "ecImport",
+            "style": "secondary"
+           }
+          ]
+         },
+         {
+          "id": "ecStatus",
+          "type": "label",
+          "text": "Ready"
+         }
+        ]
+       },
+       {
+        "id": "ecTabM",
+        "type": "section",
+        "title": "Manage",
+        "collapsed": false,
+        "children": [
+         {
+          "id": "ecR6",
+          "type": "row",
+          "children": [
+           {
+            "id": "ecName",
+            "type": "text",
+            "label": "Name",
+            "default": "",
+            "placeholder": "name"
+           },
+           {
+            "id": "ecSvB",
+            "type": "button",
+            "label": "Save To My Library",
+            "onClick": "ecSave",
+            "style": "primary"
+           }
+          ]
+         },
+         {
+          "id": "ecUser",
+          "type": "list",
+          "label": "My Library",
+          "items": [],
+          "onSelect": "ecPickUser"
+         },
+         {
+          "id": "ecR7",
+          "type": "row",
+          "children": [
+           {
+            "id": "ecDlB",
+            "type": "button",
+            "label": "Delete",
+            "onClick": "ecDelete",
+            "style": "secondary"
+           },
+           {
+            "id": "ecExB",
+            "type": "button",
+            "label": "Export",
+            "onClick": "ecExport",
+            "style": "secondary"
+           }
+          ]
+         },
+         {
+          "id": "ecR8",
+          "type": "row",
+          "children": [
+           {
+            "id": "ecFdB",
+            "type": "button",
+            "label": "Find In Comp",
+            "onClick": "ecFind",
+            "style": "secondary"
+           },
+           {
+            "id": "ecBkB",
+            "type": "button",
+            "label": "Bake Selected",
+            "onClick": "ecBake",
+            "style": "secondary"
+           },
+           {
+            "id": "ecRaB",
+            "type": "button",
+            "label": "Remove All",
+            "onClick": "ecRemoveAll",
+            "style": "secondary"
+           }
+          ]
+         },
+         {
+          "id": "ecStep",
+          "type": "ruler",
+          "label": "Bake Key Every",
+          "default": 1,
+          "unit": "f",
+          "step": 1,
+          "min": 1
+         },
+         {
+          "id": "ecFound",
+          "type": "list",
+          "label": "Expressions In Comp",
+          "items": [],
+          "onSelect": "ecPickFound"
+         }
+        ]
+       }
+      ]
+     }
+    ]
+   }
+  ],
+  "actions": [
+   {
+    "id": "ecOpen",
+    "title": "ExpressCode",
+    "placement": "editor.menu",
+    "panel": "ecMain"
+   },
+   {
+    "id": "ecBarA",
+    "title": "ExpressCode",
+    "placement": "layer.toolbar",
+    "icon": "wand",
+    "panel": "ecMain"
+   }
+  ]
+ },
+ "permissions": {
+  "clipboard": true
+ },
+ "category": "Scripts Expressions"
+}
