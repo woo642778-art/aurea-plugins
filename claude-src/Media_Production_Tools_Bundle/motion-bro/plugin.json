@@ -1,0 +1,398 @@
+{
+ "aureaPlugin": 3.1,
+ "id": "community.mdfx.motion-bro",
+ "version": "2.0.0",
+ "author": "aurea-plugins (independent implementation)",
+ "name": {
+  "en": "Motion Bro",
+  "pt-BR": "Motion Bro"
+ },
+ "description": {
+  "en": "One-click transitions and animations: 30 transitions between two layers driven by the Motion Bro Transitions effect (duration, ease, direction, motion blur, intensity, colour, placement), 14 in / out animations and 8 emphasis animations built from keyframes on the layer's own. Independent counterpart of the After Effects tool \"Motion Bro\" for AUREA, written from scratch (own shaders, scripts and interface; no code, presets, icons or assets of the original). Not affiliated with or endorsed by its author.",
+  "pt-BR": "One-click transitions and animations: 30 transitions between two layers driven by the Motion Bro Transitions effect (duration, ease, direction, motion blur, intensity, colour, placement), 14 in / out animations and 8 emphasis animations built from keyframes on the layer's own values (with stagger), and a library of your own saved. Equivalente independente da ferramenta \"Motion Bro\" do After Effects para o AUREA, escrito do zero (shaders, scripts e interface proprios). Sem vinculo com o autor original."
+ },
+ "kind": "panel",
+ "script": "main.js",
+ "ui": {
+  "panels": [
+   {
+    "id": "mbMain",
+    "title": "Motion Bro",
+    "icon": "film",
+    "placement": [
+     "editor.panel",
+     "editor.fullscreen"
+    ],
+    "onOpen": "mbInit",
+    "controls": [
+     {
+      "id": "mbSecSet",
+      "type": "section",
+      "title": "Settings",
+      "collapsed": true,
+      "children": [
+       {
+        "id": "mbR0",
+        "type": "row",
+        "children": [
+         {
+          "id": "mbDur",
+          "type": "slider",
+          "label": "Duration (frames)",
+          "min": 2,
+          "max": 120,
+          "default": 18,
+          "step": 1,
+          "unit": ""
+         },
+         {
+          "id": "mbEase",
+          "type": "choice",
+          "label": "Ease",
+          "options": [
+           "Linear",
+           "Ease",
+           "Strong Ease",
+           "Snappy",
+           "Anticipate"
+          ],
+          "default": 2
+         }
+        ]
+       },
+       {
+        "id": "mbDir",
+        "type": "choice",
+        "label": "Direction",
+        "options": [
+         "From / To Left",
+         "From / To Right",
+         "From / To Top",
+         "From / To Bottom"
+        ],
+        "default": 0
+       },
+       {
+        "id": "mbR1",
+        "type": "row",
+        "children": [
+         {
+          "id": "mbDist",
+          "type": "slider",
+          "label": "Distance (px)",
+          "min": 0,
+          "max": 2000,
+          "default": 400,
+          "step": 1,
+          "unit": ""
+         },
+         {
+          "id": "mbOver",
+          "type": "slider",
+          "label": "Overshoot / Amount (%)",
+          "min": 0,
+          "max": 80,
+          "default": 15,
+          "step": 0,
+          "unit": ""
+         }
+        ]
+       },
+       {
+        "id": "mbR2",
+        "type": "row",
+        "children": [
+         {
+          "id": "mbStagger",
+          "type": "slider",
+          "label": "Stagger (frames)",
+          "min": 0,
+          "max": 30,
+          "default": 0,
+          "step": 1,
+          "unit": ""
+         },
+         {
+          "id": "mbFadeToo",
+          "type": "toggle",
+          "label": "Fade With Moves",
+          "default": true
+         }
+        ]
+       },
+       {
+        "id": "mbColor",
+        "type": "color",
+        "label": "Color",
+        "default": "#FFFFFF"
+       }
+      ]
+     },
+     {
+      "id": "mbTabs",
+      "type": "tabs",
+      "children": [
+       {
+        "id": "mbTabTr",
+        "type": "section",
+        "title": "Transitions",
+        "collapsed": false,
+        "children": [
+         {
+          "id": "mbTrHelp",
+          "type": "label",
+          "text": "Select the outgoing layer (top) and the incoming layer (below), or one layer for a transition out."
+         },
+         {
+          "id": "mbTrList",
+          "type": "list",
+          "label": "Transition",
+          "items": [],
+          "onSelect": "mbTrPick"
+         },
+         {
+          "id": "mbTrInfo",
+          "type": "label",
+          "text": "Selected: Push"
+         },
+         {
+          "id": "mbTrAt",
+          "type": "choice",
+          "label": "Place",
+          "options": [
+           "Start At Playhead",
+           "End At Outgoing Layer's Out Point",
+           "Centred On Playhead"
+          ],
+          "default": 0
+         },
+         {
+          "id": "mbR3",
+          "type": "row",
+          "children": [
+           {
+            "id": "mbBlur",
+            "type": "slider",
+            "label": "Motion Blur (%)",
+            "min": 0,
+            "max": 300,
+            "default": 100,
+            "step": 0,
+            "unit": ""
+           },
+           {
+            "id": "mbIntensity",
+            "type": "slider",
+            "label": "Intensity (%)",
+            "min": 0,
+            "max": 300,
+            "default": 100,
+            "step": 0,
+            "unit": ""
+           }
+          ]
+         },
+         {
+          "id": "mbTrim",
+          "type": "toggle",
+          "label": "Trim The Outgoing Layer At The End",
+          "default": true
+         },
+         {
+          "id": "mbTrB",
+          "type": "button",
+          "label": "Apply Transition",
+          "onClick": "mbTransition",
+          "style": "primary"
+         }
+        ]
+       },
+       {
+        "id": "mbTabAn",
+        "type": "section",
+        "title": "Animations",
+        "collapsed": false,
+        "children": [
+         {
+          "id": "mbAnList",
+          "type": "list",
+          "label": "Animation",
+          "items": [],
+          "onSelect": "mbAnPick"
+         },
+         {
+          "id": "mbAnInfo",
+          "type": "label",
+          "text": "Selected: Fade"
+         },
+         {
+          "id": "mbAnAt",
+          "type": "choice",
+          "label": "Timing",
+          "options": [
+           "At Playhead",
+           "At Layer In / Out Points"
+          ],
+          "default": 1
+         },
+         {
+          "id": "mbR4",
+          "type": "row",
+          "children": [
+           {
+            "id": "mbInB",
+            "type": "button",
+            "label": "In",
+            "onClick": "mbIn",
+            "style": "primary"
+           },
+           {
+            "id": "mbOutB",
+            "type": "button",
+            "label": "Out",
+            "onClick": "mbOut",
+            "style": "secondary"
+           },
+           {
+            "id": "mbIOB",
+            "type": "button",
+            "label": "In + Out",
+            "onClick": "mbInOut",
+            "style": "secondary"
+           }
+          ]
+         }
+        ]
+       },
+       {
+        "id": "mbTabEm",
+        "type": "section",
+        "title": "Emphasis",
+        "collapsed": false,
+        "children": [
+         {
+          "id": "mbEmList",
+          "type": "list",
+          "label": "Emphasis",
+          "items": [],
+          "onSelect": "mbEmPick"
+         },
+         {
+          "id": "mbEmInfo",
+          "type": "label",
+          "text": "Selected: Pulse"
+         },
+         {
+          "id": "mbEmB",
+          "type": "button",
+          "label": "Apply At Playhead",
+          "onClick": "mbEmphasis",
+          "style": "primary"
+         }
+        ]
+       },
+       {
+        "id": "mbTabLib",
+        "type": "section",
+        "title": "My Presets",
+        "collapsed": false,
+        "children": [
+         {
+          "id": "mbLibName",
+          "type": "text",
+          "label": "Name",
+          "default": "",
+          "placeholder": "Name of the animation to save"
+         },
+         {
+          "id": "mbLibSaveB",
+          "type": "button",
+          "label": "Save Selected Layer's Animation",
+          "onClick": "mbLibSave",
+          "style": "secondary"
+         },
+         {
+          "id": "mbLibList",
+          "type": "list",
+          "label": "Saved",
+          "items": [],
+          "onSelect": "mbLibPick"
+         },
+         {
+          "id": "mbLibSpeed",
+          "type": "slider",
+          "label": "Speed (%)",
+          "min": 10,
+          "max": 400,
+          "default": 100,
+          "step": 0,
+          "unit": ""
+         },
+         {
+          "id": "mbR5",
+          "type": "row",
+          "children": [
+           {
+            "id": "mbLibApplyB",
+            "type": "button",
+            "label": "Apply",
+            "onClick": "mbLibApply",
+            "style": "primary"
+           },
+           {
+            "id": "mbLibDelB",
+            "type": "button",
+            "label": "Delete",
+            "onClick": "mbLibDelete",
+            "style": "danger"
+           }
+          ]
+         },
+         {
+          "id": "mbR6",
+          "type": "row",
+          "children": [
+           {
+            "id": "mbLibExpB",
+            "type": "button",
+            "label": "Export",
+            "onClick": "mbLibExport",
+            "style": "secondary"
+           },
+           {
+            "id": "mbLibImpB",
+            "type": "button",
+            "label": "Import",
+            "onClick": "mbLibImport",
+            "style": "secondary"
+           }
+          ]
+         }
+        ]
+       }
+      ]
+     }
+    ]
+   }
+  ],
+  "actions": [
+   {
+    "id": "mbOpen",
+    "title": "Motion Bro",
+    "placement": "editor.menu",
+    "panel": "mbMain"
+   },
+   {
+    "id": "mbBarA",
+    "title": "Motion Bro",
+    "placement": "layer.toolbar",
+    "icon": "film",
+    "panel": "mbMain"
+   }
+  ]
+ },
+ "permissions": {
+  "clipboard": true
+ },
+ "category": "Media Presets"
+}
