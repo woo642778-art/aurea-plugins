@@ -209,13 +209,30 @@ vec4 sx4_crop(vec4 q_c, vec2 q_uv) {
 }
 
 vec3 sx4_flashes(vec2 q_uv, float q_frame) {
+    // Secondary, smaller pops on an offset schedule (the pass-1 core
+    // carries the hero flashes); q_frame shifts the schedule for the
+    // hold/decay echoes in sx4_wrap.
     vec3 q_sum = vec3(0.0);
-    int q_n = int(min(flashes, 24.0));
-    for (int q_i = 0; q_i < 24; ++q_i) {
+    int q_n = int(clamp(flashes * 0.6, 0.0, 40.0));
+    float q_time = aurea.time.x * speed
+                 - q_frame / max(aurea.time.z, 24.0);
+    float q_period = float(max(q_n, 1)) / max(frequency * 0.8, 0.05);
+    for (int q_i = 0; q_i < 40; ++q_i) {
         if (q_i >= q_n) break;
-        float q_id = float(q_i) * 17.31 + seed * 517.0 + q_frame * 7.77;
-        if (sx4_hash(q_id * 1.91) < flashRandomness * 0.6) continue;
-        vec2 q_pos = vec2(sx4_hash(q_id * 2.33), sx4_hash(q_id * 3.71));
+        float q_id = float(q_i) + 101.0;
+        float q_off = sx4_hash(q_id * 2.93 + seed * 517.0);
+        float q_cycle = floor(q_time / q_period + q_off);
+        float q_age = fract(q_time / q_period + q_off) * q_period;
+        float q_env = exp(-q_age * decay * 3.6)
+                    * (1.0 - varyBrightness
+                       * sx4_hash(q_id * 5.13 + q_cycle * 3.7));
+        if (sx4_hash(q_id * 1.91 + q_cycle * 11.3)
+            < flashRandomness * 0.45) continue;
+        if (q_env < 0.004) continue;
+        vec2 q_pos = areaCenter
+            + (vec2(sx4_hash(q_id * 2.33 + q_cycle * 19.1),
+                    sx4_hash(q_id * 3.71 + q_cycle * 23.3)) - 0.5)
+            * vec2(areaX, areaY);
         if (flipVertically > 0.5) q_pos.y = 1.0 - q_pos.y;
         if (matteLayer_connected) {
             vec4 q_m = textureLod(matteLayer,
@@ -226,16 +243,25 @@ vec3 sx4_flashes(vec2 q_uv, float q_frame) {
         }
         vec2 q_d = (q_uv - q_pos) * vec2(sx4_aspect(), 1.0);
         q_d /= max(flashSizeRel, vec2(0.05));
-        float q_r = length(q_d) / max(flashSize, 0.01);
-        float q_style = mod(floor(flashStyle + 0.5), 4.0);
-        float q_ang = atan(q_d.y, q_d.x);
-        float q_spikes = 1.0 + 0.6 * pow(abs(cos(q_ang
-            * (2.0 + q_style * 2.0))), 8.0) * exp(-q_r * 1.5);
-        float q_k = pow(exp(-q_r * q_r * 2.2) * q_spikes,
+        float q_sz = flashSize * 0.62;
+        float q_dist = length(q_d);
+        if (q_dist > q_sz * max(spikeLength, 1.0) * 2.2) continue;
+        float q_core = exp(-pow(q_dist / max(q_sz * coreSize, 0.001), 2.0))
+                     * 1.8;
+        float q_halo = exp(-pow(q_dist / max(q_sz, 0.001), falloff))
+                     * haloAmt * 0.8;
+        vec2 q_r = fx_rot(q_d, -spikeAngle
+                          - (sx4_hash(q_id + q_cycle) - 0.5) * 0.7);
+        float q_w = q_sz * 0.045 + 0.0014;
+        float q_sp = spikes > 0
+            ? (exp(-abs(q_r.y) / q_w)
+               * exp(-abs(q_r.x) / max(q_sz * spikeLength, 0.001))
+               + exp(-abs(q_r.x) / q_w)
+               * exp(-abs(q_r.y) / max(q_sz * spikeLength, 0.001)))
+              : 0.0;
+        float q_k = pow(clamp(q_core + q_halo + q_sp, 0.0, 4.0),
                         1.0 / max(flashGamma, 0.1));
-        float q_br = brightness
-                   * (1.0 - varyBrightness * sx4_hash(q_id * 5.13));
-        q_sum += flashColor.rgb * q_k * q_br * 0.55;
+        q_sum += flashColor.rgb * q_k * q_env * brightness * 0.5;
     }
     return q_sum;
 }
@@ -245,7 +271,7 @@ vec4 sx4_wrap(vec4 q_c, vec2 q_uv) {
     for (int q_h = 1; q_h <= 6; ++q_h) {
         if (q_h > q_hold) break;
         q_fl += sx4_flashes(q_uv, floor(aurea.time.y) - float(q_h))
-              * pow(flashDecayRate, float(q_h)) * 2.0;
+              * pow(flashDecayRate, float(q_h)) * 0.6;
     }
     vec3 q_bg = fx_straight(fx_src(q_uv)).rgb * bgBrightness;
     vec3 q_core = fx_straight(q_c).rgb;

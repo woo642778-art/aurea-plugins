@@ -110,111 +110,56 @@ float fx_voronoi(vec2 q_p, out vec2 q_id, out float q_edge) {
     return sqrt(q_f1);
 }
 
-float sx_lum(vec3 q_c) { return fx_luma(q_c); }
-vec4 sx_srcS(vec2 q_uv) { return fx_straight(fx_src(q_uv)); }
-float sx_edge(vec2 q_uv, float q_px) {
-    vec2 q_o = fx_uv(vec2(q_px));
-    float q_c = sx_lum(sx_srcS(q_uv).rgb);
-    float q_x = sx_lum(sx_srcS(q_uv + vec2(q_o.x, 0.0)).rgb) - sx_lum(sx_srcS(q_uv - vec2(q_o.x, 0.0)).rgb);
-    float q_y = sx_lum(sx_srcS(q_uv + vec2(0.0, q_o.y)).rgb) - sx_lum(sx_srcS(q_uv - vec2(0.0, q_o.y)).rgb);
-    return length(vec2(q_x, q_y)) + abs(q_c) * 0.0;
+// Soft-knee excess over threshold (own maths): quadratic knee below/above
+// the threshold, linear excess above it. Scaling colour by excess/key keeps
+// the highlight hue/saturation instead of greying it toward white.
+float ug_excess(float q_key, float q_thr, float q_knee) {
+    float q_k = max(q_knee, 0.001);
+    float q_x = q_key - q_thr;
+    float q_soft = clamp((q_x + q_k) / (2.0 * q_k), 0.0, 1.0);
+    return max(max(q_x, q_soft * q_soft * q_k - q_k * 0.5 + q_x * q_soft), 0.0);
 }
-vec2 sx_grad(vec2 q_uv, float q_px) {
-    vec2 q_o = fx_uv(vec2(q_px));
-    float q_x = sx_lum(sx_srcS(q_uv + vec2(q_o.x, 0.0)).rgb) - sx_lum(sx_srcS(q_uv - vec2(q_o.x, 0.0)).rgb);
-    float q_y = sx_lum(sx_srcS(q_uv + vec2(0.0, q_o.y)).rgb) - sx_lum(sx_srcS(q_uv - vec2(0.0, q_o.y)).rgb);
-    return vec2(q_x, q_y);
-}
-vec3 sx_hsvAdj(vec3 q_c, float q_hue, float q_sat) {
-    vec3 q_h = fx_rgb2hsv(max(q_c, vec3(0.0)));
-    q_h.x = fract(q_h.x + q_hue / 6.2831853);
-    q_h.y = clamp(q_h.y * q_sat, 0.0, 1.0);
-    return fx_hsv2rgb(q_h);
-}
-float sx_thresh(float q_l, float q_t, float q_soft) {
-    return smoothstep(q_t, q_t + max(q_soft, 0.001), q_l);
-}
-vec4 sx_brightSrc(vec2 q_uv, float q_t, float q_soft) {
+float ug_karis(vec3 q_c) { return 1.0 / (1.0 + fx_luma(max(q_c, vec3(0.0)))); }
+// Karis-weighted tent gather of the source: kills single-pixel fireflies
+// before the pyramid so highlights bloom as smooth energy, not sparkle noise.
+vec4 ug_tent_src(vec2 q_uv, float q_r) {
+    vec2 q_o = fx_uv(vec2(q_r));
     vec4 q_c = fx_src(q_uv);
-    return q_c * sx_thresh(sx_lum(q_c.rgb), q_t, q_soft);
+    vec4 q_sum = q_c * 4.0 * ug_karis(q_c.rgb);
+    float q_w = 4.0 * ug_karis(q_c.rgb);
+    for (int q_i = 0; q_i < 4; ++q_i) {
+        vec2 q_d = vec2(q_i == 0 || q_i == 3 ? 1.0 : -1.0, q_i < 2 ? 1.0 : -1.0);
+        vec4 q_s = fx_src(q_uv + q_d * q_o);
+        float q_kw = ug_karis(q_s.rgb);
+        q_sum += q_s * q_kw; q_w += q_kw;
+    }
+    return q_sum / max(q_w, 1e-5);
 }
-float sx_rand(float q_seed, float q_jitter) {
-    float q_f = floor(aurea.time.y / max(q_jitter, 1.0));
-    return q_seed * 17.31 + q_f * 7.77;
+// Tent upsample of a pyramid level (smooths the coarse texel grid).
+vec4 ug_tent(sampler2D q_s, vec2 q_uv, float q_r) {
+    vec2 q_o = fx_uv(vec2(max(q_r, 0.5)));
+    vec4 q_sum = textureLod(q_s, q_uv, 0.0) * 0.5;
+    q_sum += (textureLod(q_s, q_uv + vec2(q_o.x, 0.0), 0.0)
+            + textureLod(q_s, q_uv - vec2(q_o.x, 0.0), 0.0)
+            + textureLod(q_s, q_uv + vec2(0.0, q_o.y), 0.0)
+            + textureLod(q_s, q_uv - vec2(0.0, q_o.y), 0.0)) * 0.125;
+    return q_sum;
 }
-vec3 sx_tone(vec3 q_c, float q_black, float q_white, float q_gamma) {
-    vec3 q_v = clamp((q_c - q_black) / max(q_white - q_black, 0.001), 0.0, 4.0);
-    return pow(q_v, vec3(1.0 / max(q_gamma, 0.05)));
+// Hue-preserving soft clip: roll the glow luminance off, keep its colour.
+vec3 ug_rolloff(vec3 q_c, float q_roll) {
+    float q_l = fx_luma(q_c);
+    return q_c / (1.0 + q_l * q_roll);
 }
 
-vec4 sx_glowCore(vec2 q_uv, float q_extra) {
-    vec4 q_src = fx_src(q_uv);
-    vec4 q_bg = bgLayer_connected ? textureLod(bgLayer, q_uv, 0.0) : q_src;
-    float q_matte = matteLayer_connected ? sx_lum(fx_straight(textureLod(matteLayer, q_uv, 0.0)).rgb) : 1.0;
-    float q_w = glowWidth * 420.0 * q_extra;
-    vec3 q_glow = vec3(0.0);
-    for (int q_c = 0; q_c < 3; ++q_c) {
-        float q_cw = q_c == 0 ? widthRed : (q_c == 1 ? widthGreen : widthBlue);
-        vec4 q_sum = vec4(0.0); float q_ws = 0.0;
-        for (int q_i = 0; q_i < 28; ++q_i) {
-            float q_t = (float(q_i) + 0.5) / 28.0;
-            float q_a = float(q_i) * 2.39996323;
-            vec2 q_off = vec2(cos(q_a) * widthX, sin(q_a) * widthY) * q_w * q_cw * sqrt(q_t);
-            vec4 q_s = fx_src(q_uv + fx_uv(q_off));
-            float q_k = sx_thresh(sx_lum(q_s.rgb + threshAdd.rgb * q_s.a), threshold, softness);
-            float q_wt = exp(-2.4 * q_t);
-            q_sum += q_s * q_k * q_wt; q_ws += q_wt;
-        }
-        q_glow[q_c] = (q_sum / max(q_ws, 1e-5))[q_c];
-    }
-    q_glow *= brightness * glowColor.rgb * q_matte;
-    vec4 q_base = fx_straight(q_bg);
-    q_base.rgb *= bgBrightness;
-    vec3 q_res;
-    if (combine < 0.5) q_res = q_base.rgb + q_glow - q_base.rgb * clamp(q_glow, 0.0, 1.0);
-    else if (combine < 1.5) q_res = q_base.rgb + q_glow;
-    else if (combine < 2.5) q_res = q_glow;
-    else if (combine < 3.5) q_res = q_base.rgb * (0.35 + q_glow);
-    else q_res = max(q_base.rgb, q_glow);
-    if (glowUnder > 0.5) {
-        vec4 q_s = fx_straight(q_src);
-        q_res = mix(q_res, q_s.rgb, q_s.a);
-    }
-    if (showMode > 1.5) q_res = vec3(sx_thresh(sx_lum(q_src.rgb), threshold, softness));
-    else if (showMode > 0.5) q_res = q_glow;
-    float q_a = clamp(q_base.a + sx_lum(q_glow) * affectAlpha, 0.0, 1.0);
-    return fx_out(vec4(q_res, q_a));
+vec4 aurea_main(vec2 uv) {
+    vec4 q_src = ug_tent_src(uv, 1.0);
+    vec4 q_s = fx_straight(q_src);
+    vec3 q_key_col = q_s.rgb + threshAdd.rgb;
+    float q_key = fx_luma(max(q_key_col, vec3(0.0)));
+    float q_knee = 0.02 + softness * 0.35;
+    float q_scale = ug_excess(q_key, threshold, q_knee) / max(q_key, 1e-4);
+    float q_hdr = 1.0 + 0.55 * smoothstep(0.80, 1.60, q_key);
+    vec3 q_glow = q_s.rgb * clamp(q_scale, 0.0, 1.5) * q_hdr;
+    float q_a = clamp(q_src.a * clamp(q_scale * 1.7, 0.0, 1.0), 0.0, 1.0);
+    return vec4(q_glow * q_src.a, q_a);
 }
-
-vec4 sx_core(vec2 uv) {
-    vec4 q_g = sx_glowCore(uv, pow(1.6, glowFalloff) * exp(glowBias * 0.22));
-    vec4 q_c = fx_straight(q_g);
-    vec4 q_after = fx_straight(fx_blur_src(uv, afterWidth * 260.0, 32));
-    float q_ak = sx_thresh(sx_lum(q_after.rgb), threshold, softness);
-    q_c.rgb += q_after.rgb * q_ak * afterBright * afterColor.rgb;
-    if (edgeEnhance > 0.5) q_c.rgb += vec3(sx_edge(uv, 2.0)) * edgeAmount * 0.6;
-    vec4 q_s = sx_srcS(uv);
-    q_c.rgb += q_s.rgb * pow(sx_lum(q_s.rgb), 3.0) * highlightAmt;
-    float q_at = fx_fbm(uv * atmosScale * 6.0 + seed * 31.0 + aurea.time.x * atmosSpeed, 4);
-    q_c.rgb += vec3(q_at * q_at) * atmosphere * sx_lum(q_c.rgb) * 0.6;
-    return fx_out(q_c);
-}
-
-vec4 sx_detail(vec4 q_in, vec2 q_uv) {
-    vec4 q_c = fx_straight(q_in);
-    if (detailSmooth > 0.001) {
-        vec4 q_b = fx_straight(fx_blur_src(q_uv, detailRadius, 24));
-        q_c.rgb = mix(q_c.rgb, q_b.rgb, detailSmooth * 0.8);
-    }
-    if (abs(detailAmount) > 0.001 || detailEdge > 0.001) {
-        vec4 q_b = fx_straight(fx_blur_src(q_uv, detailRadius, 24));
-        q_c.rgb += (q_c.rgb - q_b.rgb) * detailAmount;
-        q_c.rgb += vec3(sx_edge(q_uv, 2.0)) * detailEdge * 0.25;
-    }
-    q_c.rgb = sx_hsvAdj(q_c.rgb, detailHue, detailSat);
-    q_c.rgb = sx_tone(q_c.rgb, detailBlack, detailWhite, detailGamma);
-    q_c.a = clamp(q_c.a * detailAlpha, 0.0, 1.0);
-    return fx_out(q_c);
-}
-
-vec4 aurea_main(vec2 uv) { return sx_detail(sx_core(uv), uv); }

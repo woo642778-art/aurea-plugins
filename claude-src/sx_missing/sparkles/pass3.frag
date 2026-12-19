@@ -178,23 +178,39 @@ vec4 sx_p5_core(vec2 uv) {
 
 vec4 sx_p5_post(vec4 q_in, vec2 q_uv) {
     vec4 q_c = fx_straight(q_in);
-    vec4 q_src = fx_straight(fx_src(q_uv));
-
+    float q_aspect = aurea.region.z / max(aurea.region.w, 1.0);
     vec2 q_suv = (q_uv - shiftStart + 0.5)
-               + vec2(sparkleSpeedX, sparkleSpeedY) * aurea.time.x * 0.05;
-    vec2 q_cell = floor(q_suv * frequency);
-    vec2 q_f = fract(q_suv * frequency) - 0.5;
-    float q_h = fx_hash(q_cell + seed*97.0);
-    float q_on = step(1.0-density, q_h);
-    float q_rayX = exp(-abs(q_f.y)*28.0/max(sizeY*sparkleSize,0.01))
-                 * exp(-abs(q_f.x)*4.0/max(sizeX*sparkleSize,0.01)) * brightnessX;
-    float q_rayY = exp(-abs(q_f.x)*28.0/max(sizeX*sparkleSize,0.01))
-                 * exp(-abs(q_f.y)*4.0/max(sizeY*sparkleSize,0.01)) * brightnessY;
-    vec3 q_glint = glowColor.rgb * vec3(sizeRed, sizeGreen, sizeBlue)
-                 * (q_rayX + q_rayY) * q_on * brightness * 0.8;
+               + vec2(sparkleSpeedX, sparkleSpeedY) * aurea.time.x * 0.02;
+    vec2 q_grid = vec2(frequency * 1.35 * q_aspect, frequency * 1.35);
+    vec2 q_cell = floor(q_suv * q_grid);
+    vec3 q_glint = vec3(0.0);
+    for (int q_y = -1; q_y <= 1; ++q_y) {
+        for (int q_x = -1; q_x <= 1; ++q_x) {
+            vec2 q_id = q_cell + vec2(float(q_x), float(q_y));
+            vec2 q_h2 = fx_hash2(q_id * 3.17 + vec2(seed * 97.0, 7.7));
+            float q_h = fx_hash(q_id * 1.93 + seed * 41.0);
+            if (q_h < 1.0 - density) continue;
+            vec2 q_pos = (q_id + 0.15 + 0.7 * q_h2) / q_grid;
+            vec2 q_d = (q_suv - q_pos) * vec2(q_aspect, 1.0);
+            float q_len = sparkSize * sparkleSize * mix(0.5, 1.1, q_h);
+            if (length(q_d) > q_len * 2.4) continue;
+            float q_tw = mix(1.0,
+                0.15 + 1.5 * pow(0.5 + 0.5 * sin(aurea.time.x
+                    * twinkleSpeed * 6.2831853 + q_h * 47.0),
+                    1.0 + twinkleAmt * 3.0), twinkleAmt);
+            vec2 q_r = fx_rot(q_d, -sparkAngle - (q_h2.y - 0.5) * 0.6);
+            float q_w = q_len * 0.05 + 0.0014;
+            float q_star = exp(-abs(q_r.y) / q_w)
+                         * exp(-abs(q_r.x) / max(q_len, 0.001)) * brightnessX
+                         + exp(-abs(q_r.x) / q_w)
+                         * exp(-abs(q_r.y) / max(q_len, 0.001)) * brightnessY;
+            q_glint += glowColor.rgb * vec3(sizeRed, sizeGreen, sizeBlue)
+                     * q_star * q_tw * brightness * 0.55;
+        }
+    }
     if (matteLayer_connected) {
         vec4 q_m = fx_straight(textureLod(matteLayer,
-            q_uv + fx_uv(vec2(blurMatte*40.0)), 0.0));
+            q_uv + fx_uv(vec2(blurMatte * 40.0)), 0.0));
         float q_mv = matteUse < 0.5 ? fx_luma(q_m.rgb)
                    : matteUse < 1.5 ? fx_luma(q_m.rgb) : q_m.a;
         q_glint *= matteUse < 0.5 ? q_m.rgb : vec3(q_mv);

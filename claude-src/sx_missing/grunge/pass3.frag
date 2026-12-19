@@ -208,48 +208,79 @@ vec4 sx4_crop(vec4 q_c, vec2 q_uv) {
     return q_in > 0.5 ? q_c : fx_src(q_uv);
 }
 
+// Map the documented stamp styles onto shape families (own maths):
+// 0 speckle, 1 spray/cloud, 2 scratch/crack, 3 splotch, 4 geometric, 5 texture.
+float sx4_stamp_family(float q_style) {
+    int q_s = int(floor(q_style + 0.5));
+    if (q_s == 3 || q_s == 18 || q_s == 20 || q_s == 25) return 0.0;
+    if (q_s == 4 || q_s == 13 || q_s == 14 || q_s == 26 || q_s == 27
+        || q_s == 28 || q_s == 29) return 1.0;
+    if (q_s >= 6 && q_s <= 12) return 2.0;
+    if (q_s == 5 || q_s == 15 || q_s == 16 || q_s == 17 || q_s == 19
+        || q_s == 30 || q_s == 31) return 3.0;
+    if (q_s == 21 || q_s == 22 || q_s == 23 || q_s == 24) return 4.0;
+    return 5.0;
+}
 vec4 sx4_stamp_layer(vec2 q_uv, float q_style, float q_rel_dens,
                      vec3 q_c1, vec3 q_c2, float q_rel_bright,
                      float q_rel_opacity, float q_rel_size,
                      float q_vary_opacity, float q_vary_size,
                      float q_layer_seed) {
     if (q_style < 0.5) return vec4(0.0);
-    float q_family = mod(q_style, 6.0);
-    float q_freq = sqrt(max(stampDensity * q_rel_dens, 0.0)) * 0.55
+    float q_family = sx4_stamp_family(q_style);
+    float q_freq = sqrt(max(stampDensity * q_rel_dens, 0.0)) * 0.42
                  / max(stampSize * q_rel_size, 0.05);
     vec2 q_p = q_uv * vec2(sx4_aspect(), 1.0) * q_freq
              + q_layer_seed * 37.0 + seed * 91.0;
     vec2 q_cell = floor(q_p);
     vec2 q_f = fract(q_p) - 0.5;
     float q_h = fx_hash(q_cell + q_layer_seed);
-    vec2 q_off = (fx_hash2(q_cell + q_layer_seed * 3.1) - 0.5) * 0.6;
-    float q_sz = 0.32 * (1.0 + (sx4_hash(q_h * 91.0) - 0.5)
+    vec2 q_off = (fx_hash2(q_cell + q_layer_seed * 3.1) - 0.5) * 0.55;
+    // Elongated, randomly rotated local frame: stamps read as torn flecks
+    // and scratches, never as round dots.
+    float q_ang = sx4_hash(q_h * 47.0) * 6.2831853;
+    vec2 q_lp = fx_rot(q_f - q_off, q_ang);
+    q_lp.y *= 1.9;
+    float q_sz = 0.30 * (1.0 + (sx4_hash(q_h * 91.0) - 0.5)
                                * 2.0 * q_vary_size);
-    float q_d = length(q_f - q_off) / max(q_sz, 0.01);
+    float q_warp = fx_fbm(q_p * 2.3 + q_layer_seed * 5.0, 3) - 0.5;
+    float q_d = length(q_lp) / max(q_sz * (1.0 + q_warp * 1.1), 0.01);
+    float q_gate = smoothstep(0.30, 0.52, q_h);
+    float q_rag = 0.55 + 0.45 * fx_noise(q_p * 9.0 + q_layer_seed);
     float q_pat;
-    if (q_family < 0.5) {          // speckle / dust / flecks
-        q_pat = 1.0 - smoothstep(0.4, 1.0, q_d);
+    if (q_family < 0.5) {          // speckle / dust / flecks: torn flecks
+        q_pat = (1.0 - smoothstep(0.15, 0.60, q_d)) * q_gate * q_rag;
+        q_pat += smoothstep(0.86, 0.98, fx_noise(q_p * 14.0
+                        + q_layer_seed * 3.0)) * 0.5;
     } else if (q_family < 1.5) {   // spray / clouds / smoke
         q_pat = fx_fbm(q_p * 2.7 + q_layer_seed, 4);
-        q_pat = smoothstep(0.42, 0.85, q_pat);
-    } else if (q_family < 2.5) {   // cracks / scratches / hairs
-        float q_line = abs(fract(q_p.x * 1.7 + fx_noise(q_p * 1.3)
-                                 * 2.0) - 0.5);
-        q_pat = 1.0 - smoothstep(0.0, 0.09, q_line);
+        q_pat = smoothstep(0.54, 0.90, q_pat) * 0.85;
+    } else if (q_family < 2.5) {   // cracks / scratches / hairs: segments
+        float q_bend = (fx_noise(q_p * 3.0 + q_layer_seed) - 0.5) * 0.16;
+        float q_line = 1.0 - smoothstep(0.012, 0.075,
+                                        abs(q_lp.y + q_bend));
+        float q_line2 = 1.0 - smoothstep(0.010, 0.05,
+                                         abs(q_lp.y + q_bend - 0.14));
+        float q_taper = smoothstep(0.52, 0.14, abs(q_lp.x));
+        q_pat = (q_line + q_line2 * 0.45) * q_taper * q_gate;
     } else if (q_family < 3.5) {   // splotches / stains / corrosion
-        q_pat = fx_fbm(q_p * 1.4 + q_layer_seed * 5.0, 4);
-        q_pat = smoothstep(0.5, 0.78, q_pat) * (1.0 - q_d * 0.4);
-    } else if (q_family < 4.5) {   // circles / geometric
-        q_pat = 1.0 - smoothstep(0.75, 0.95, abs(q_d - 0.55) * 2.2);
+        q_pat = fx_fbm(q_p * 1.6 + q_layer_seed * 5.0, 4);
+        q_pat = smoothstep(0.58, 0.86, q_pat) * q_rag;
+    } else if (q_family < 4.5) {   // circles / geometric: broken rings
+        float q_a = atan(q_lp.y, q_lp.x);
+        float q_gap = smoothstep(0.32, 0.62,
+                        fx_noise(vec2(q_a * 2.2, q_h * 23.0)));
+        q_pat = (1.0 - smoothstep(0.05, 0.17, abs(q_d - 0.55)))
+              * q_gap * q_gate;
     } else {                       // plaster / floor / sponge texture
         q_pat = fx_fbm(q_p * 3.9 + q_layer_seed * 7.0, 4);
-        q_pat = smoothstep(0.35, 0.9, q_pat);
+        q_pat = smoothstep(0.48, 0.92, q_pat) * 0.75;
     }
     float q_op = q_pat * stampOpacity * q_rel_opacity
-               * (1.0 - q_vary_opacity * sx4_hash(q_h * 57.0));
-    vec3 q_col = mix(q_c1, q_c2, q_pat)
+               * (1.0 - q_vary_opacity * sx4_hash(q_h * 57.0)) * 0.62;
+    vec3 q_col = mix(q_c1, q_c2, clamp(q_pat, 0.0, 1.0))
                * stampBrightness * q_rel_bright;
-    return vec4(q_col, clamp(q_op, 0.0, 1.0));
+    return vec4(q_col, clamp(q_op, 0.0, 0.85));
 }
 vec4 sx4_wrap(vec4 q_c, vec2 q_uv) {
     vec4 q_s1 = sx4_stamp_layer(q_uv, stamp1Style, stamp1RelDensity,
@@ -291,7 +322,15 @@ vec4 sx4_wrap(vec4 q_c, vec2 q_uv) {
     int q_cm = int(floor(combine + 0.5));
     vec3 q_rgb;
     if (q_cm == 0) q_rgb = q_grunge;
-    else if (q_cm == 1) q_rgb = mix(q_base, q_grunge, clamp(q_ga, 0.0, 1.0));
+    else if (q_cm == 1) {
+        // Preserve the base colour: stamps darken/tint it, with only a
+        // whisper of the raw stamp colour in the densest cores.
+        float q_dark = clamp(q_ga, 0.0, 1.0);
+        vec3 q_tinted = q_base * mix(vec3(1.0),
+            clamp(q_grunge * 2.4 + 0.22, 0.0, 1.15), 0.55);
+        q_rgb = mix(q_base, q_tinted, q_dark * 0.85);
+        q_rgb = mix(q_rgb, q_grunge, q_dark * q_dark * 0.18);
+    }
     else {
         float q_mode = q_cm == 2 ? 2.0 : q_cm == 3 ? 1.0
                      : q_cm == 4 ? 3.0 : q_cm == 5 ? 9.0
@@ -302,7 +341,7 @@ vec4 sx4_wrap(vec4 q_c, vec2 q_uv) {
         vec3 q_blended = q_mode < 0.5
             ? mix(q_base, q_grunge, clamp(q_ga, 0.0, 1.0))
             : fx_blend(q_base, q_grunge, q_mode);
-        q_rgb = mix(q_base, q_blended, clamp(q_ga + 0.25, 0.0, 1.0));
+        q_rgb = mix(q_base, q_blended, clamp(q_ga * 0.85, 0.0, 1.0));
     }
     vec4 q_out = vec4(max(q_rgb, vec3(0.0)) * q_c.a, q_c.a);
     return sx4_opacity(q_out, opacityMode);

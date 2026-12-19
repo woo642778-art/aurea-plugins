@@ -147,6 +147,28 @@ vec3 sx_tone(vec3 q_c, float q_black, float q_white, float q_gamma) {
     return pow(q_v, vec3(1.0 / max(q_gamma, 0.05)));
 }
 
+float b3_skin(vec3 lin, float sens) {
+    // YCbCr skin locus: rotated ellipse along the Cb/Cr line skin tones
+    // follow across depth (own fit, sRGB space). No face detection.
+    vec3 s = fx_srgb(clamp(lin, 0.0, 1.0));
+    float y = dot(s, vec3(0.299, 0.587, 0.114));
+    vec2 cbcr = vec2((s.b - y) * 0.564, (s.r - y) * 0.713);
+    vec2 d = cbcr - vec2(-0.075, 0.095);
+    vec2 q = vec2(dot(d, vec2(-0.6, 0.8)), dot(d, vec2(-0.8, -0.6)))
+             / (vec2(0.082, 0.034) * sens);
+    float m = exp(-dot(q, q) * 1.25);
+    float sat = max(s.r, max(s.g, s.b)) - min(s.r, min(s.g, s.b));
+    m *= smoothstep(0.025, 0.09, sat) * (1.0 - smoothstep(0.58, 0.82, sat));
+    m *= smoothstep(0.035, 0.15, y) * (1.0 - smoothstep(0.93, 1.02, y));
+    // Lip / eye guard: saturated red-pink and neutral dark/bright are
+    // not skin even when their chroma lands near the ellipse.
+    float lip = smoothstep(0.14, 0.22, cbcr.y) * smoothstep(0.30, 0.55, sat);
+    float neutral = (1.0 - smoothstep(0.05, 0.13, sat))
+                  * (smoothstep(0.75, 0.95, y) + (1.0 - smoothstep(0.05, 0.18, y)));
+    m *= 1.0 - clamp(lip * 0.9 + neutral * 0.8, 0.0, 1.0);
+    return clamp(m, 0.0, 1.0);
+}
+
 vec4 sx4_core(vec2 uv) {
     vec4 q_core = textureLod(fxa, uv, 0.0);
     vec4 q_c = fx_straight(q_core);
@@ -215,13 +237,21 @@ vec4 sx4_wrap(vec4 q_c, vec2 q_uv) {
     // orange/purple hue-sector weighting (own approximation).
     float q_matte = 1.0;
     if (skinDetect > 0.5) {
-        vec3 q_sc = skinColor.rgb;
-        float q_dl = abs(fx_luma(q_s) - fx_luma(q_sc))
-                   / max(lumaRange, 0.01);
-        vec2 q_ch = q_s.rb - fx_luma(q_s);
-        vec2 q_sch = q_sc.rb - fx_luma(q_sc);
-        float q_dc = length(q_ch - q_sch) / max(chromaRange, 0.01);
-        vec3 q_hsv = fx_rgb2hsv(max(q_s, vec3(0.0)));
+        // YCbCr ellipse centred on the Skin Color chroma (sRGB),
+        // elongated along the skin locus; ranges scale the axes.
+        vec3 q_ss = fx_srgb(clamp(q_s, 0.0, 1.0));
+        vec3 q_sc = fx_srgb(clamp(skinColor.rgb, 0.0, 1.0));
+        float q_y = dot(q_ss, vec3(0.299, 0.587, 0.114));
+        float q_sy = dot(q_sc, vec3(0.299, 0.587, 0.114));
+        vec2 q_cbcr = vec2((q_ss.b - q_y) * 0.564, (q_ss.r - q_y) * 0.713);
+        vec2 q_scbcr = vec2((q_sc.b - q_sy) * 0.564,
+                            (q_sc.r - q_sy) * 0.713);
+        vec2 q_dd = q_cbcr - q_scbcr;
+        float q_dl = abs(q_y - q_sy) / max(lumaRange, 0.01);
+        float q_dc = length(vec2(dot(q_dd, vec2(-0.6, 0.8)) / 0.11,
+                                 dot(q_dd, vec2(-0.8, -0.6)) / 0.045))
+                   * (0.2 / max(chromaRange, 0.01));
+        vec3 q_hsv = fx_rgb2hsv(q_ss);
         float q_orange = exp(-pow((q_hsv.x - 0.07) * 6.0, 2.0));
         float q_purple = exp(-pow((q_hsv.x - 0.8) * 6.0, 2.0));
         float q_hue_w = clamp(relOrange * q_orange
@@ -260,15 +290,24 @@ vec4 sx4_wrap(vec4 q_c, vec2 q_uv) {
     if (q_show == 4) return vec4(q_s * q_matte * q_face, q_src.a);
     // Skin treatment over the core result.
     vec3 q_rgb = fx_straight(q_c).rgb;
+    vec3 q_hsv2 = fx_rgb2hsv(fx_srgb(clamp(q_s, 0.0, 1.0)));
     float q_rad = (blurAmount + poreSize) * aurea.region.w * 0.5;
     vec3 q_blur = fx_straight(fx_blur_src(q_uv, q_rad, 24)).rgb;
     float q_edge = sx_edge(q_uv, 2.0);
     float q_protect = 1.0 - smoothstep(edgeThreshold,
                                        edgeThreshold * 2.0 + 0.01, q_edge);
     float q_k = q_matte * q_protect;
-    vec3 q_smooth = mix(q_blur, q_s,
-                        clamp(poreSize * 8.0, 0.0, 0.8));
-    q_rgb = mix(q_rgb, q_smooth, q_k * 0.75);
+    // Frequency separation: low band from the wide blur, fine band
+    // (pores) re-added at Pore Size strength instead of a flat mix
+    // toward the source that re-injects blemishes too.
+    vec3 q_fine = q_s - fx_straight(fx_blur_src(
+                      q_uv, max(q_rad * 0.22, 1.5), 16)).rgb;
+    vec3 q_smooth = q_blur + q_fine * clamp(0.20 + poreSize * 16.0,
+                                            0.0, 0.85);
+    float q_lipg = smoothstep(0.10, 0.03,
+                       min(abs(q_hsv2.x - 0.98), abs(q_hsv2.x - 0.02)))
+                 * smoothstep(0.32, 0.6, q_hsv2.y);
+    q_rgb = mix(q_rgb, q_smooth, q_k * 0.75 * (1.0 - q_lipg * 0.85));
     // Soften shadows / reduce shine within skin.
     float q_l = fx_luma(q_rgb);
     float q_sh = (1.0 - smoothstep(shadowThresh * 0.5, shadowThresh, q_l))

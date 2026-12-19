@@ -259,15 +259,76 @@ vec4 rx_encode_flow(vec3 q_f) {
                 q_f.z, fx_luma(fx_straight(fx_src(vec2(0.5))).rgb));
 }
 
+// B2: hierarchical block-matching flow (diamond search, 5-tap patch SAD on
+// prep luma) combined with the Lucas-Kanade estimate above. Block search
+// captures large displacement LK cannot; LK gives sub-pixel smoothness.
+// flow = displacement of current content vs the other frame; the matching
+// point in the other frame is uv - sign*flow (history sign=+1, next=-1).
+float rx_patch_cost(vec2 q_uv, sampler2D q_other, float q_sign, vec2 q_flow) {
+    float q_d = clamp(vectorDetail, 1.0, 24.0) * 1.5;
+    float q_cost = 0.0;
+    for (int q_k = 0; q_k < 5; ++q_k) {
+        vec2 q_off = vec2(0.0);
+        if (q_k == 1) q_off = vec2(q_d, 0.0);
+        if (q_k == 2) q_off = vec2(-q_d, 0.0);
+        if (q_k == 3) q_off = vec2(0.0, q_d);
+        if (q_k == 4) q_off = vec2(0.0, -q_d);
+        float q_a = rx_prep_luma(textureLod(aurea_source,
+            rx_edge_uv(q_uv + fx_uv(q_off), edgeMode), 0.0));
+        float q_b = rx_prep_luma(textureLod(q_other,
+            rx_edge_uv(q_uv + fx_uv(q_off - q_sign * q_flow), edgeMode), 0.0));
+        q_cost += abs(q_a - q_b);
+    }
+    // mild preference for smaller vectors (aperture / flat-area stability)
+    q_cost += length(q_flow) / max(maxDisplace, 1.0) * 0.012
+            * (1.0 - clamp(motionSensitivity, 0.0, 200.0) / 260.0);
+    return q_cost;
+}
+vec3 rx_block_flow(vec2 q_uv, sampler2D q_other, float q_sign) {
+    vec2 q_best = vec2(0.0);
+    float q_best_cost = rx_patch_cost(q_uv, q_other, q_sign, q_best);
+    float q_zero_cost = q_best_cost;
+    float q_step = maxDisplace * 0.5;
+    for (int q_level = 0; q_level < 6; ++q_level) {
+        for (int q_i = 0; q_i < 8; ++q_i) {
+            if (q_i >= 4 && q_level > 0) continue;
+                float q_ang = float(q_i - (q_i / 4) * 4) * AUREA_PI * 0.5 + (q_i >= 4 ? AUREA_PI * 0.25 : 0.0);
+            vec2 q_cand = q_best + vec2(cos(q_ang), sin(q_ang)) * q_step;
+            if (length(q_cand) > maxDisplace * 1.05) continue;
+            float q_c = rx_patch_cost(q_uv, q_other, q_sign, q_cand);
+            if (q_c < q_best_cost) { q_best_cost = q_c; q_best = q_cand; }
+        }
+        q_step *= 0.5;
+    }
+    // confidence: absolute match quality + improvement over zero motion
+    float q_conf = 1.0 / (1.0 + q_best_cost * 7.0);
+    q_conf *= clamp(0.35 + (q_zero_cost - q_best_cost) * 3.0, 0.15, 1.0);
+    if (length(q_best) < 0.75 && q_zero_cost < 0.06) q_best = vec2(0.0);
+    return vec3(q_best, clamp(q_conf, 0.0, 1.0));
+}
+vec3 rx_hybrid_flow(vec2 q_uv, sampler2D q_other, float q_sign) {
+    vec3 q_lk = rx_lk_flow(q_uv, q_other, q_sign);
+    vec3 q_blk = rx_block_flow(q_uv, q_other, q_sign);
+    float q_lk_cost = rx_patch_cost(q_uv, q_other, q_sign, q_lk.xy);
+    float q_blk_cost = rx_patch_cost(q_uv, q_other, q_sign, q_blk.xy);
+    // LK wins ties (smoother); block wins when clearly better (large motion)
+    float q_w = smoothstep(0.85, 1.35,
+        q_lk_cost / max(q_blk_cost, 0.0001));
+    vec2 q_flow = mix(q_lk.xy, q_blk.xy, q_w);
+    float q_conf = max(mix(q_lk.z, q_blk.z, q_w),
+                       1.0 / (1.0 + min(q_lk_cost, q_blk_cost) * 7.0) * 0.9);
+    return vec3(q_flow, clamp(q_conf, 0.0, 1.0));
+}
+
 vec4 aurea_main(vec2 uv) {
     vec3 f;
     if (nextLayer_connected) {
         // flow current -> next: LK with next as "other", sign flips
-        f = rx_lk_flow(uv, nextLayer, -1.0);
+        f = rx_hybrid_flow(uv, nextLayer, -1.0);
     } else if (altMotionLayer_connected) {
-        f = rx_lk_flow(uv, altMotionLayer, 1.0);
+        f = rx_hybrid_flow(uv, altMotionLayer, 1.0);
     } else {
-        f = rx_lk_flow(uv, aurea_history, 1.0);
+        f = rx_hybrid_flow(uv, aurea_history, 1.0);
     }
     if (motionVectors > 1.5) f = vec3(0.0, 0.0, 0.0);
     if (motionVectors > 0.5 && motionVectors < 1.5) f.xy *= 0.8;

@@ -110,7 +110,27 @@ float fx_voronoi(vec2 q_p, out vec2 q_id, out float q_edge) {
     return sqrt(q_f1);
 }
 
+
 vec4 aurea_main(vec2 uv) {
-    vec4 q_c = textureLod(fxa, uv, 0.0);
-    return fx_bright(q_c, 0.55, 0.35);
+    // Wide skirt gather (quarter res), per-channel widths: red travels
+    // furthest through the film base, blue barely returns.
+    float radius = max(10.0, haloSize * 420.0);
+    vec3 cw = vec3(widthRed, widthGreen, widthBlue);
+    vec4 sum = vec4(0.0); float wsum = 0.0;
+    for (int i = 0; i < 20; ++i) {
+        float t = (float(i) + 0.5) / 20.0;
+        float ang = float(i) * 2.39996323;
+        vec2 dir = vec2(cos(ang) * widthX, sin(ang) * widthY);
+        float w = 1.0 / (1.0 + 2.2 * t);
+        vec4 acc = vec4(0.0);
+        for (int c = 0; c < 3; ++c) {
+            vec2 off = dir * radius * cw[c] * sqrt(t);
+            vec4 a = textureLod(fxa, uv + fx_uv(off * 0.48), 0.0);
+            vec4 b = textureLod(fxa, uv + fx_uv(off), 0.0);
+            acc[c] = a[c] * 0.45 + b[c] * 0.55;
+            if (c == 0) acc.a = a.a * 0.45 + b.a * 0.55;
+        }
+        sum += acc * w; wsum += w;
+    }
+    return sum / max(wsum, 1e-5);
 }

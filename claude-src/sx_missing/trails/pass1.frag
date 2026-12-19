@@ -163,31 +163,82 @@ vec4 sx_maskMix(vec4 q_res, vec2 q_uv) {
 }
 
 vec4 sx_core(vec2 uv) {
-    vec4 q_src = sx_srcS(uv);
-    vec3 q_res = q_src.rgb;
-    for (int q_i = 1; q_i <= 14; ++q_i) {
-        if (q_i > echoes) break;
-        float q_t = float(q_i);
-        vec2 q_p = fx_rot(uv - 0.5, -rotateEcho * q_t) / pow(scaleEcho, q_t) + 0.5
-                 - drift * q_t;
-        vec4 q_s = blurEcho > 0.1 ? fx_straight(fx_blur_src(q_p, blurEcho * q_t * 0.4, 16))
-                                  : sx_srcS(q_p);
-        float q_k = sx_thresh(sx_lum(q_s.rgb), threshold, softness);
-        float q_w = pow(trailLength, pow(q_t, decayPow * 0.55)) * q_k;
-        vec3 q_col = sx_hsvAdj(q_s.rgb, hueShift * q_t, satBoost);
-        q_col = mix(q_col, fadeColor.rgb, fadeAmt * q_t / float(max(echoes, 1)));
-        if (blendStyle < 0.5) q_res += q_col * q_w * (1.0 - clamp(q_res, 0.0, 1.0));
-        else if (blendStyle < 1.5) q_res += q_col * q_w * 0.8;
-        else if (blendStyle < 2.5) q_res = max(q_res, q_col * q_w);
-        else q_res = mix(q_res, q_col, clamp(q_w, 0.0, 1.0) * 0.7);
+    // True temporal feedback: history is last frame's OUTPUT, so the
+    // transform/decay below compound frame over frame into real trails
+    // (Sapphire semantics: Prev Brightness/Color/Hue, Combine New).
+    vec4 q_srcP = fx_src(uv);
+    vec4 q_new = q_srcP * clamp(newOpacity, 0.0, 2.0);
+    q_new.rgb *= fx_lin(newColor.rgb) * 1.6;
+    // Per-frame echo transform (drift/rotate/scale accumulate over time).
+    vec2 q_huv = uv - 0.5;
+    q_huv = fx_rot(q_huv, -rotateEcho);
+    q_huv /= max(scaleEcho, 0.5);
+    q_huv += 0.5 - drift;
+    vec4 q_prev = vec4(0.0);
+    if (useHistory > 0.5) {
+        if (blurEcho > 0.005) {
+            vec4 q_sum = vec4(0.0); float q_wsum = 0.0;
+            float q_rad = blurEcho * 26.0;
+            for (int q_i = 0; q_i < 12; ++q_i) {
+                float q_t = (float(q_i) + 0.5) / 12.0;
+                float q_a = float(q_i) * 2.39996323;
+                vec2 q_off = fx_uv(vec2(cos(q_a) * blurRelX,
+                                        sin(q_a) * blurRelY)
+                                   * q_rad * sqrt(q_t));
+                float q_w = exp(-2.0 * q_t);
+                q_sum += textureLod(aurea_history, q_huv + q_off, 0.0) * q_w;
+                q_wsum += q_w;
+            }
+            q_prev = q_sum / max(q_wsum, 1e-5);
+        } else {
+            q_prev = textureLod(aurea_history, q_huv, 0.0);
+        }
     }
-    q_res *= brightnessAdj;
-    q_res += fx_straight(fx_blur_src(uv, 34.0, 24)).rgb * glowAmt * 0.18;
-    q_res = mix(q_src.rgb, q_res, clamp(amount, 0.0, 1.0));
-    q_res += (fx_hash(floor(fx_px(uv)) + seed * 37.0) - 0.5) * 0.008;
-    float q_histK = (useHistory > 0.5) ? historyMix : 0.0;
-    q_res = mix(q_res, q_res * (0.85 + 0.3 * q_histK), q_histK * 0.3);
-    return sx_maskMix(fx_out(vec4(max(q_res, vec3(0.0)), q_src.a)), uv);
+    // Decay: Prev Brightness, capped so trails die within Max Steps;
+    // Trail Length / History Mix are the extension trims on top.
+    float q_cap = exp(-3.912 / max(float(maxSteps), 1.0));
+    float q_decay = min(clamp(prevBrightness, 0.0, 0.98), q_cap + 0.08);
+    q_decay = pow(q_decay, 1.0 / max(decayPow, 0.2));
+    q_decay *= mix(0.55, 1.0, trailLength) * clamp(historyMix, 0.0, 1.0);
+    q_decay = clamp(q_decay, 0.0, 0.97);
+    // Age the echo: hue walks every frame, colour fades toward Fade
+    // Color, saturation boosts; threshold keeps only bright trails.
+    vec4 q_prevS = fx_straight(q_prev);
+    float q_gate = threshold <= 0.001 ? 1.0
+        : smoothstep(threshold, threshold + max(softness, 0.01),
+                     fx_luma(q_prevS.rgb));
+    vec3 q_pc = sx_hsvAdj(q_prevS.rgb, prevHueShift + hueShift, satBoost);
+    q_pc *= fx_lin(prevColor.rgb) * 1.6;
+    q_pc = mix(q_pc, fx_lin(fadeColor.rgb) * fx_luma(q_pc) * 2.2,
+               fadeAmt * (1.0 - q_decay));
+    q_prev = fx_out(vec4(max(q_pc, vec3(0.0)), q_prevS.a));
+    q_prev *= q_decay * q_gate * float(max(echoes, 1)) / 7.0
+            * clamp(amount, 0.0, 2.0);
+    q_prev = min(q_prev, vec4(1.5));
+    // Combine New (Sapphire modes) in premultiplied space. Ave is
+    // normalised so a static image is a fixed point (no grey fog).
+    int q_mode = int(floor(combineNew + 0.5));
+    vec4 q_res;
+    if (q_mode == 1) q_res = max(q_new, q_prev);
+    else if (q_mode == 2) q_res = q_new + q_prev * (1.0 - clamp(q_new, 0.0, 1.0));
+    else if (q_mode == 3) q_res = q_new + q_prev;
+    else if (q_mode == 4) q_res = q_new + q_prev * (1.0 - q_new.a);
+    else if (q_mode == 5) q_res = q_prev + q_new * (1.0 - clamp(q_prev.a, 0.0, 1.0));
+    else if (q_mode == 6) q_res = min(q_new + q_prev, q_new + q_prev * 0.15);
+    else q_res = (q_new + q_prev) / (1.0 + q_decay * q_gate);
+    // Extension blend styles re-weight the echo for non-Ave looks.
+    if (blendStyle > 0.5 && q_mode == 0)
+        q_res = mix(q_res, max(q_new, q_prev), 0.55);
+    q_res.rgb *= brightnessAdj;
+    if (glowAmt > 0.01)
+        q_res.rgb += q_prev.rgb * glowAmt * 0.35
+                   * smoothstep(0.3, 1.0, fx_luma(q_prev.rgb));
+    int q_om = int(floor(opacityMode + 0.5));
+    if (q_om == 1) q_res.a = clamp(q_res.a, 0.0, 1.0);
+    else if (q_om == 2) q_res = fx_out(fx_straight(q_res));
+    q_res.a = clamp(max(q_res.a, q_srcP.a), 0.0, 1.0);
+    q_res.rgb = max(q_res.rgb, vec3(0.0));
+    return sx_maskMix(q_res, uv);
 }
 
 vec4 sx_detail(vec4 q_in, vec2 q_uv) {

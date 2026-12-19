@@ -167,7 +167,7 @@ vec4 sx_core(vec2 uv) {
     float q_t = aurea.time.x * animSpeed;
     vec2 q_p = uv * scale + seed * 37.0 + q_t * 0.05;
     q_p += warpAmt * vec2(fx_fbm(q_p * 0.7, 3), fx_fbm(q_p * 0.7 + 13.1, 3)) - warpAmt * 0.5;
-    float q_tex = fx_fbm(q_p, int(octaves)) * 0.5 + 0.5;
+    float q_tex = fx_fbm(q_p, int(octavesN)) * 0.5 + 0.5;
     float q_tex2 = fx_fbm(q_p * 3.7 + 7.3, 4) * 0.5 + 0.5;
     float q_grime = clamp((1.0 - q_tex) * stainAmt + (1.0 - q_tex2) * dirtAmt * 0.7, 0.0, 1.6);
     float q_edgeD = smoothstep(0.32, 0.0, min(min(uv.x, 1.0 - uv.x), min(uv.y, 1.0 - uv.y)));
@@ -179,8 +179,9 @@ vec4 sx_core(vec2 uv) {
     float q_crack = smoothstep(0.09, 0.015, q_vedge) * crackAmt * step(0.4, fx_hash(q_vid + seed));
     vec3 q_res = sx_hsvAdj(q_src.rgb, 0.0, 1.0 - satLoss);
     q_res = clamp((q_res - 0.5) * contrastAdj + 0.5, 0.0, 1.0) * brightnessAdj;
-    q_res = mix(q_res, vec3(0.72, 0.68, 0.6), fadeAmt * (1.0 - sx_lum(q_res)));
-    vec3 q_stained = mix(q_res, stainColor.rgb, clamp(q_grime, 0.0, 1.0) * 0.75);
+    vec3 q_fadeT = vec3(sx_lum(q_res)) * vec3(1.03, 1.0, 0.94);
+    q_res = mix(q_res, q_fadeT, fadeAmt * 0.55 * (1.0 - sx_lum(q_res)));
+    vec3 q_stained = mix(q_res, stainColor.rgb, clamp(q_grime, 0.0, 1.0) * 0.38);
     q_stained = mix(q_stained, rustColor.rgb, clamp(q_tex2 - 0.62, 0.0, 1.0) * rustAmt);
     if (blendStyle < 0.5) q_res = mix(q_res, q_stained * (0.55 + q_tex * 0.7), amount);
     else if (blendStyle < 1.5) q_res = mix(q_res, fx_blend(q_res, q_stained, 4.0), amount);
@@ -189,7 +190,7 @@ vec4 sx_core(vec2 uv) {
     q_res *= 1.0 - clamp(q_scratch * 0.6 + q_crack * 0.55, 0.0, 0.85);
     q_res += vec3(0.8) * q_scratch * 0.25;
     q_res *= 1.0 - roughness * 0.25 * (q_tex2 - 0.5);
-    q_res += (fx_hash(floor(fx_px(uv) / 1.7) + floor(aurea.time.y) * 7.7 + seed) - 0.5) * grainAmt * 0.18;
+    q_res += (fx_hash(floor(fx_px(uv) / 1.7) + floor(aurea.time.y) * 7.7 + seed) - 0.5) * grainAmt * 0.10;
     return sx_maskMix(fx_out(vec4(max(q_res, vec3(0.0)), q_src.a)), uv);
 }
 

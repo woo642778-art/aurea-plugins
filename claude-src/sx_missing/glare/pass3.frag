@@ -208,74 +208,93 @@ vec4 sx4_crop(vec4 q_c, vec2 q_uv) {
     return q_in > 0.5 ? q_c : fx_src(q_uv);
 }
 
-vec3 sx4_bright_at(vec2 q_uv) {
-    vec4 q_b = fx_blur_src(q_uv,
-                           thresholdBlur * aurea.region.w * 0.5, 16);
-    vec3 q_rgb = fx_straight(q_b).rgb;
-    float q_k = smoothstep(threshold, threshold + 0.25,
-                           fx_luma(q_rgb + threshAdd.rgb));
-    vec3 q_col = mix(q_rgb, vec3(q_b.a), glareFromAlpha);
-    if (matteLayer_connected) {
-        vec4 q_m = textureLod(matteLayer, aurea_layer_uv(q_uv), 0.0);
-        vec3 q_mv = matteType < 0.5 ? vec3(fx_luma(q_m.rgb))
-                  : matteType < 1.5 ? q_m.rgb : vec3(q_m.a);
-        if (invertMatte > 0.5) q_mv = 1.0 - q_mv;
-        q_col *= q_mv;
+
+// ---- Star gather: geometric taps along each axis, two decay layers
+// (needle + long tail) from the same samples, perpendicular spread that
+// widens with distance, chromatic decay (red longest, blue shortest).
+vec3 sgl_axis(vec2 q_uv, vec2 q_dir, float q_len, float q_fall, float q_width) {
+    vec2 q_perp = vec2(-q_dir.y, q_dir.x);
+    vec3 q_accS = vec3(0.0); vec3 q_accL = vec3(0.0);
+    vec3 q_wS = vec3(0.0); float q_wL = 0.0;
+    float q_ch = clamp(rainbow, 0.0, 2.0) * 0.22;
+    for (int q_i = 0; q_i < 24; ++q_i) {
+        float q_t = (float(q_i) + 0.5) / 24.0;
+        float q_tt = pow(q_t, 1.3);
+        float q_off = q_tt * q_len;
+        float q_spread = q_width * (0.5 + q_tt * 2.2);
+        float q_ax = q_len * 0.02 * (0.35 + q_tt);
+        vec3 q_s = (textureLod(fxb, q_uv + fx_uv(q_dir * (q_off + q_ax) + q_perp * q_spread), 0.0).rgb
+                  + textureLod(fxb, q_uv + fx_uv(q_dir * (q_off - q_ax) - q_perp * q_spread), 0.0).rgb) * 0.5;
+        vec3 q_w3 = exp(-q_tt * q_fall * vec3(1.0 - q_ch, 1.0, 1.0 + q_ch));
+        // Per-channel normalisation: chromatic decay only fringes the
+        // tail, it must not tint a uniform source (magenta blob).
+        q_accS += q_s * q_w3; q_wS += q_w3;
+        float q_wl = exp(-q_tt * q_fall * 0.55);
+        q_accL += q_s * q_wl; q_wL += q_wl;
     }
-    return q_col * q_k;
+    return q_accS / max(q_wS, vec3(1e-4)) * 0.78 + q_accL / max(q_wL, 1e-4) * 0.35;
+}
+vec3 sgl_star(vec2 q_uv) {
+    float q_h = max(aurea.region.w, 1.0);
+    float q_style = floor(glareStyle + 0.5);
+    float q_styleAxes = 2.0 + mod(q_style, 5.0);
+    int q_axes = int(clamp(floor(float(rayCount) * 0.5 * max(raysNumScale, 0.0)
+                                 * (0.6 + q_styleAxes * 0.22) + 0.5), 1.0, 10.0));
+    float q_len = q_h * 0.46 * glareSize * raysLength * (0.45 + rayLength);
+    float q_fall = falloff * (0.55 + raySharp * 0.22) * 1.5 / max(raysThickness, 0.05);
+    float q_width = (3.0 + blurGlare * 16.0) * max(raysThickness, 0.05)
+                  * (convolve > 0.5 ? 2.4 : 1.0);
+    vec3 q_acc = vec3(0.0);
+    for (int q_a = 0; q_a < 10; ++q_a) {
+        if (q_a >= q_axes) break;
+        float q_ang = rotate + rayAngle + float(q_a) * 3.14159265 / float(q_axes);
+        vec2 q_dir = normalize(vec2(cos(q_ang), sin(q_ang) * max(relHeight, 0.05)));
+        float q_var = 1.0 + (fx_hash(vec2(float(q_a) * 3.7, q_style)) - 0.5) * 0.22;
+        q_acc += sgl_axis(q_uv, q_dir, q_len * q_var, q_fall, q_width)
+               + sgl_axis(q_uv, -q_dir, q_len * q_var, q_fall, q_width);
+    }
+    q_acc /= float(max(q_axes, 1));
+    vec3 q_center = textureLod(fxb, q_uv, 0.0).rgb;
+    vec3 q_halo = vec3(0.0);
+    for (int q_i = 0; q_i < 16; ++q_i) {
+        float q_a = float(q_i) * 0.39269908;
+        float q_hr = haloSize * q_h * 0.3 * (q_i < 8 ? 0.45 : 1.0);
+        q_halo += textureLod(fxb, q_uv + fx_uv(vec2(cos(q_a), sin(q_a))
+                             * q_hr), 0.0).rgb * (q_i < 8 ? 0.6 : 0.4);
+    }
+    q_halo /= 8.0;
+    // Filmic compression of the normalised gather: weak ray tails from
+    // small highlights stay visible without the plateau over a large
+    // bright area blowing out into a uniform blob.
+    vec3 q_star = pow(max(q_acc, vec3(0.0)), vec3(0.55)) * 0.85;
+    vec3 q_glare = q_star + q_center * centerGlow * 0.3
+                 + q_halo * haloBright * 0.35;
+    float q_tw = 1.0 + twinkle * 0.25 * sin(aurea.time.x * twinkleSpeed * 6.2831853
+                 + fx_hash(floor(fx_px(q_uv) / 72.0)) * 6.2831853);
+    q_glare *= q_tw;
+    if (mod(q_style, 4.0) == 1.0 || mod(q_style, 4.0) == 3.0)
+        q_glare = sx4_hue(q_glare, length(q_uv - 0.5) * 0.3 * clamp(rainbow, 0.0, 2.0));
+    q_glare = sx4_sat(q_glare, saturation);
+    q_glare = sx4_hue(q_glare, hueShift) * scaleColors.rgb * glowColor.rgb;
+    return q_glare * brightness;
 }
 vec4 sx4_wrap(vec4 q_c, vec2 q_uv) {
-    float q_grid = glareRes < 0.5 ? 1.0 : glareRes < 1.5 ? 2.0 : 4.0;
-    vec2 q_suv = q_grid > 1.0
-        ? (floor(q_uv * aurea.region.zw / q_grid) + 0.5)
-          * q_grid / aurea.region.zw
-        : q_uv;
-    float q_style = mod(floor(glareStyle + 0.5), 4.0);
-    float q_rays = (2.0 + q_style * 2.0) * max(raysNumScale, 0.0);
-    vec3 q_glare = sx4_bright_at(q_suv) * 0.6;
-    float q_len = glareSize * raysLength * 0.35;
-    for (int q_i = 0; q_i < 8; ++q_i) {
-        if (float(q_i) >= q_rays) break;
-        float q_ang = rotate + float(q_i) * 3.14159265
-                    / max(q_rays, 1.0);
-        vec2 q_dir = vec2(cos(q_ang) / sx4_aspect(),
-                          sin(q_ang) * max(relHeight, 0.05));
-        for (int q_j = 1; q_j <= 4; ++q_j) {
-            float q_t = float(q_j) / 4.0;
-            float q_w = exp(-q_t * 2.5 / max(raysThickness, 0.05));
-            q_glare += sx4_bright_at(q_suv + q_dir * q_len * q_t)
-                     * q_w * 0.35;
-            q_glare += sx4_bright_at(q_suv - q_dir * q_len * q_t)
-                     * q_w * 0.35;
-        }
-    }
-    if (convolve > 0.5 || blurGlare > 0.001) {
-        vec3 q_soft = fx_straight(fx_blur_src(
-            q_uv, (0.05 + blurGlare) * aurea.region.w * 0.5, 16)).rgb;
-        float q_k = smoothstep(threshold, threshold + 0.25,
-                               fx_luma(q_soft));
-        q_glare = mix(q_glare, q_soft * q_k, 0.5);
-    }
-    // Rainbow fringe for style families 1 and 3 (own approximation).
-    if (q_style == 1.0 || q_style == 3.0)
-        q_glare = sx4_hue(q_glare, length(q_uv - 0.5) * 0.35);
-    q_glare = sx4_sat(q_glare, saturation);
-    q_glare = sx4_hue(q_glare, hueShift) * scaleColors.rgb * brightness;
-    vec3 q_src = fx_straight(fx_src(q_uv)).rgb;
-    vec3 q_core = fx_straight(q_c).rgb;
-    vec3 q_rgb = mix(q_core, q_src, sourceOpacity * 0.35);
+    vec4 q_base = fx_straight(q_c);
+    vec4 q_src = fx_straight(fx_src(q_uv));
+    if (showMode > 0.5) return sx4_opacity(q_c, opacityMode);
+    vec3 q_glare = sgl_star(q_uv);
+    // Source opacity scales the plate, not the glare laid over it.
+    vec3 q_rgb = q_src.rgb * sourceOpacity + max(q_base.rgb - q_src.rgb, vec3(0.0));
     if (bgLayer_connected) {
-        vec3 q_bg = fx_straight(textureLod(
-            bgLayer, aurea_layer_uv(q_uv), 0.0)).rgb * bgBrightness;
-        q_rgb = mix(q_rgb, q_bg, 0.3);
+        vec3 q_bg = fx_straight(textureLod(bgLayer, aurea_layer_uv(q_uv), 0.0)).rgb
+                  * bgBrightness;
+        q_rgb = mix(q_bg, q_rgb, clamp(q_base.a, 0.0, 1.0));
     }
-    q_rgb += q_glare * (1.0 - glareUnderSource * fx_src(q_uv).a) * 0.8;
-    if (expandBorders < 0.5 && fx_inlayer(q_uv) < 0.5)
-        q_rgb = q_core;
-    float q_a = clamp(q_c.a + fx_luma(q_glare) * affectAlpha * 0.4,
-                      0.0, 1.0);
-    vec4 q_out = vec4(max(q_rgb, vec3(0.0)) * q_a, q_a);
-    return sx4_opacity(q_out, opacityMode);
+    q_rgb += q_glare * (1.0 - clamp(glareUnderSource, 0.0, 1.0) * q_src.a);
+    q_rgb = q_rgb / (1.0 + max(q_rgb - 0.9, vec3(0.0)) * 0.35);
+    if (expandBorders < 0.5 && fx_inlayer(q_uv) < 0.5) q_rgb = q_base.rgb;
+    float q_a = clamp(q_base.a + fx_luma(q_glare) * affectAlpha * 0.9, 0.0, 1.0);
+    return sx4_opacity(vec4(max(q_rgb, vec3(0.0)) * q_a, q_a), opacityMode);
 }
 
 vec4 sx_v3_core(vec2 uv) {

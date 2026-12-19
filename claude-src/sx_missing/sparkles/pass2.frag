@@ -112,5 +112,5 @@ float fx_voronoi(vec2 q_p, out vec2 q_id, out float q_edge) {
 
 vec4 aurea_main(vec2 uv) {
     vec4 q_c = textureLod(fxa, uv, 0.0);
-    return fx_bright(q_c, 0.55, 0.35);
+    return fx_bright(q_c, 0.4, 0.35);
 }

@@ -236,38 +236,108 @@ vec4 sm_post(vec4 q_eff, vec2 q_uv) {
     return fx_out(q_c);
 }
 
+
+float smh_energy(vec3 lin) {
+    float m = max(max(lin.r * 1.12, lin.g * 0.92), lin.b * 0.55);
+    return pow(max(m, 0.0), 0.4545);
+}
+float smh_knee(float e, float thr, float knee) {
+    float x = clamp((e - thr) / max(knee, 0.02) * 0.5 + 0.5, 0.0, 1.0);
+    float s = x * x * (3.0 - 2.0 * x);
+    float over = max(e - thr, 0.0);
+    return s * (0.14 + 1.90 * over + 1.10 * over * over);
+}
+vec4 smh_extract(vec3 lin, float thr, float knee) {
+    float amt = smh_knee(smh_energy(lin), thr, knee);
+    float mx = max(max(lin.r, lin.g), max(lin.b, 1e-4));
+    vec3 tint = mix(vec3(1.0), lin / mx, 0.35);
+    return vec4(tint * amt, amt);
+}
+float smh_lift(float e, float g) { return pow(clamp(e, 0.0, 1.6), g); }
+vec3 smh_tintN(vec3 c) {
+    float m = max(max(c.r, c.g), max(c.b, 1e-4));
+    return c / m;
+}
+
 vec4 sm_core(vec2 uv) {
     vec4 q_src = fx_straight(sm_src(uv));
-    float q_th = threshold * 0.01;
-    float q_soft = max(thresholdSoft * 0.01, 0.01);
-    vec4 q_core = fx_straight(sm_blur(uv, halationRadius * (0.25 + coreSpread * 0.01)));
-    vec4 q_outer = fx_straight(sm_blur(uv, halationRadius * (0.6 + outerSpread * 0.014)));
-    float q_hc = smoothstep(q_th, q_th + q_soft, fx_luma(q_core.rgb));
-    float q_ho = smoothstep(q_th, q_th + q_soft, fx_luma(q_outer.rgb));
-    vec3 q_glow = mix(q_outer.rgb, halationColor.rgb, colorPurity * 0.01) * q_ho * 0.65
-                + mix(q_core.rgb, halationColor.rgb, colorPurity * 0.01) * q_hc * 0.55;
-    if (diffusion > 0.5) {
-        vec4 q_d = fx_straight(sm_blur(uv, halationRadius * 0.5));
-        q_glow += q_d.rgb * smoothstep(q_th, q_th + q_soft, fx_luma(q_d.rgb))
-                * diffusion * 0.01 * 0.4;
+    float q_thr = threshold * 0.01;
+    float q_knee = 0.05 + thresholdSoft * 0.0035;
+    float rT = max(3.0, halationRadius * (0.18 + coreSpread * 0.004));
+    float rM = max(6.0, halationRadius * (0.45 + diffusion * 0.006));
+    float rW = min(halationRadius * (0.90 + outerSpread * 0.016), 185.0);
+    int q_taps = sm_taps();
+    vec4 sT = vec4(0.0); vec4 sM = vec4(0.0); vec4 sW = vec4(0.0);
+    float wT = 0.0; float wM = 0.0; float wW = 0.0;
+    for (int i = 0; i < 64; ++i) {
+        if (i >= q_taps) break;
+        float t = (float(i) + 0.5) / float(q_taps);
+        float ang = float(i) * 2.39996323;
+        vec2 dir = vec2(cos(ang), sin(ang));
+        float w = 1.0 / (1.0 + 2.6 * t);
+        float ww = 1.0 / (1.0 + 2.2 * t);
+        vec4 a = fx_straight(sm_src(uv + fx_uv(dir * rT * sqrt(t))));
+        vec4 b = fx_straight(sm_src(uv + fx_uv(dir * rM * sqrt(t))));
+        vec4 c = fx_straight(sm_src(uv + fx_uv(dir * rW * sqrt(t))));
+        vec4 d = fx_straight(sm_src(uv + fx_uv(dir * rW * 0.48 * sqrt(t))));
+        sT += smh_extract(a.rgb, q_thr, q_knee) * w * a.a; wT += w;
+        sM += smh_extract(b.rgb, q_thr, q_knee) * w * b.a; wM += w;
+        sW += (smh_extract(c.rgb, q_thr, q_knee) * 0.55
+             + smh_extract(d.rgb, q_thr, q_knee) * 0.45) * ww * c.a;
+        wW += ww;
     }
-    float q_l = fx_luma(q_src.rgb);
-    q_glow *= mix(1.0, smoothstep(0.02, 0.45, q_l + fx_luma(q_glow)),
-                  shadowProtect * 0.01);
-    float q_sat = max(q_src.r, max(q_src.g, q_src.b)) - min(q_src.r, min(q_src.g, q_src.b));
+    vec4 eT4 = sT / max(wT, 1e-5);
+    vec4 eM4 = sM / max(wM, 1e-5);
+    vec4 eW4 = sW / max(wW, 1e-5);
+    float q_lumP = smh_energy(q_src.rgb);
+    float q_core = clamp(smh_knee(q_lumP, q_thr + 0.10, q_knee), 0.0, 1.0);
+    float eT = smh_lift(max(eT4.a, eT4.r), 0.78);
+    float eM = smh_lift(max(eM4.a, eM4.r), 0.62);
+    float eW = smh_lift(max(eW4.a, eW4.r), 0.47);
+    float q_dirt = fx_fbm(uv * vec2(8.0, 6.0) + float(seed) * 2.9, 3);
+    eW *= 0.78 + 0.44 * q_dirt;
+    vec3 q_tint = smh_tintN(halationColor.rgb);
+    vec3 q_srcTint = smh_tintN(eM4.rgb + vec3(1e-4));
+    float q_pur = colorPurity * 0.01;
+    vec3 cT = mix(mix(vec3(1.0, 0.52, 0.26), q_tint, q_pur), q_srcTint, 0.18);
+    vec3 cM = mix(mix(vec3(1.0, 0.30, 0.10), q_tint, q_pur), q_srcTint, 0.15);
+    vec3 cW = mix(mix(vec3(1.0, 0.11, 0.035), q_tint, q_pur), q_srcTint, 0.10);
+    vec3 q_glow = cT * eT * 0.85 + cM * eM * 0.72 + cW * eW * 0.52;
+    q_glow *= (1.20 - 0.85 * smoothstep(0.42, 0.92, q_lumP))
+            * (1.0 - q_core * 0.60);
+    q_glow *= 1.0 - shadowProtect * 0.0045 * (1.0 - q_lumP);
+    float q_sat = max(q_src.r, max(q_src.g, q_src.b))
+                - min(q_src.r, min(q_src.g, q_src.b));
     q_glow *= 1.0 - saturationProtect * 0.01 * clamp(q_sat, 0.0, 1.0) * 0.5;
-    float q_fl = 1.0 + sin(aurea.time.x * 9.0 + seed) * flickerAmt * 0.01 * 0.3;
-    q_glow *= halationStrength * 0.01 * q_fl;
+    float q_fl = 1.0 + sin(aurea.time.x * 9.0 + float(seed))
+               * flickerAmt * 0.01 * 0.3;
+    q_glow *= halationStrength * 0.013 * q_fl;
     if (grainInGlow > 0.5) {
         float q_g = fx_hash(floor(fx_px(uv) / 1.6)
-                            + vec2(floor(aurea.time.x * 24.0) * 5.7, seed));
-        q_glow *= 1.0 + (q_g - 0.5) * grainInGlow * 0.01 * 0.6;
+                            + vec2(floor(aurea.time.x * 24.0) * 5.7,
+                                   float(seed)));
+        q_glow *= 1.0 + (q_g - 0.5) * grainInGlow * 0.01 * 0.7;
     }
-    if (halationOnly > 0.5) return fx_out(vec4(q_glow, clamp(fx_luma(q_glow), 0.0, 1.0)));
-    vec3 q_col = q_src.rgb + q_glow
-               + q_src.rgb * smoothstep(q_th, 1.0, q_l) * highlightBoost * 0.01 * 0.5;
-    float q_a = max(q_src.a, clamp(fx_luma(q_glow), 0.0, 1.0));
-    return fx_out(vec4(q_col, q_a));
+    if (halationOnly > 0.5)
+        return vec4(max(q_glow * 1.25, vec3(0.0)),
+                    clamp(max(q_glow.r, max(q_glow.g, q_glow.b)) * 1.25,
+                          0.0, 1.0));
+    vec3 q_col = q_src.rgb
+               + q_glow * (1.0 - clamp(q_src.rgb, 0.0, 1.0) * 0.82);
+    q_col += vec3(1.0, 0.93, 0.86) * eT * q_core
+           * (0.08 + highlightBoost * 0.003);
+    q_col += q_src.rgb * smoothstep(q_thr, 1.0, q_lumP)
+           * highlightBoost * 0.0025;
+    q_col += eM4.rgb * diffusion * 0.0022;
+    vec3 q_rolled = q_col / (1.0 + max(q_col - vec3(0.74), vec3(0.0)) * 1.7);
+    q_col = mix(q_col, q_rolled, 0.45);
+    // Premultiplied output with expanded alpha (see S_Halation): alpha
+    // from the halo's max channel, not its luminance, and the halo
+    // contribution is not multiplied by alpha a second time.
+    float q_halo_a = clamp(max(q_glow.r, max(q_glow.g, q_glow.b)), 0.0, 1.0);
+    float q_a = clamp(q_src.a + q_halo_a * (1.0 - q_src.a), 0.0, 1.0);
+    vec3 q_premult = mix(q_col - q_src.rgb, q_col, clamp(q_src.a, 0.0, 1.0));
+    return vec4(max(q_premult, vec3(0.0)), q_a);
 }
 
 vec4 ob_effect_main(vec2 uv) { return sm_post(sm_core(uv), uv); }

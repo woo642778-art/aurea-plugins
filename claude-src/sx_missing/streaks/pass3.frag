@@ -176,48 +176,87 @@ vec4 sx_p5_core(vec2 uv) {
     return fx_out(q_c);
 }
 
-vec4 sx_p5_post(vec4 q_in, vec2 q_uv) {
-    vec4 q_c = fx_straight(q_in);
-    vec4 q_src = fx_straight(fx_src(q_uv));
 
+// ---- Streak gathers from the quarter-res bright-pass (fxb): anamorphic
+// X/Y/diagonal axes with geometric taps + two decay layers + chromatic
+// channel lengths, plus the From->To transform (zoom/rotate/shift)
+// accumulation that defines S_Streaks.
+vec3 st_axis(vec2 q_uv, vec2 q_dir, float q_len) {
+    vec2 q_perp = vec2(-q_dir.y, q_dir.x);
+    vec3 q_accS = vec3(0.0); vec3 q_accL = vec3(0.0);
+    vec3 q_wS = vec3(0.0); float q_wL = 0.0;
+    float q_fall = streakFalloff * 1.5;
+    vec3 q_ch = vec3(1.0 / max(sizeRed, 0.05), 1.0, 1.0 / max(sizeBlue, 0.05));
+    for (int q_i = 0; q_i < 24; ++q_i) {
+        float q_t = (float(q_i) + 0.5) / 24.0;
+        float q_tt = pow(q_t, 1.3);
+        float q_off = q_tt * q_len;
+        float q_spread = 2.6 * (0.5 + q_tt * 2.2);
+        float q_ax = q_len * 0.02 * (0.35 + q_tt);
+        vec3 q_s = (textureLod(fxb, q_uv + fx_uv(q_dir * (q_off + q_ax) + q_perp * q_spread), 0.0).rgb
+                  + textureLod(fxb, q_uv + fx_uv(q_dir * (q_off - q_ax) - q_perp * q_spread), 0.0).rgb) * 0.5;
+        vec3 q_w3 = exp(-q_tt * q_fall * q_ch);
+        // Per-channel normalisation: no uniform tint on a white source.
+        q_accS += q_s * q_w3; q_wS += q_w3;
+        float q_wl = exp(-q_tt * q_fall * 0.55);
+        q_accL += q_s * q_wl; q_wL += q_wl;
+    }
+    return q_accS / max(q_wS, vec3(1e-4)) * 0.8 + q_accL / max(q_wL, 1e-4) * 0.35;
+}
+vec3 st_transform(vec2 q_uv) {
     vec3 q_acc = vec3(0.0); float q_wsum = 0.0;
-    for (int q_i = 0; q_i < 16; ++q_i) {
-        float q_t = float(q_i) / 15.0;
+    for (int q_i = 0; q_i < 24; ++q_i) {
+        float q_t = float(q_i) / 23.0;
         float q_z = mix(fromZDist, toZDist, q_t);
         vec2 q_sh = mix(fromShift, toShift, q_t) - 0.5;
         vec2 q_p = fx_rot(q_uv - streakCenter, mix(fromRotate, toRotate, q_t))
                  / max(q_z, 0.01) + streakCenter + q_sh;
         if (streaksRes > 0.5) {
             float q_q = streaksRes < 1.5 ? 320.0 : 160.0;
-            q_p = (floor(q_p*q_q)+0.5)/q_q;
+            q_p = (floor(q_p * q_q) + 0.5) / q_q;
         }
-        if (subpixel < 0.5) q_p = (floor(q_p*240.0)+0.5)/240.0;
+        if (subpixel < 0.5) q_p = (floor(q_p * 240.0) + 0.5) / 240.0;
         if (wrapMode > 0.5 && wrapMode < 1.5) q_p = fract(q_p);
-        else if (wrapMode > 1.5) q_p = abs(fract(q_p*0.5)*2.0-1.0);
-        vec4 q_s = fx_straight(fx_src(q_p));
-        float q_k = smoothstep(threshold, threshold+0.25,
-                               fx_luma(q_s.rgb + threshAdd.rgb));
-        float q_w = mix(1.0-exposureBias, exposureBias, q_t) + 0.05;
-        q_acc += q_s.rgb * q_k * q_w; q_wsum += q_w;
+        else if (wrapMode > 1.5) q_p = abs(fract(q_p * 0.5) * 2.0 - 1.0);
+        vec3 q_s = textureLod(fxb, q_p, 0.0).rgb;
+        float q_w = (mix(1.0 - exposureBias, exposureBias, q_t) + 0.12)
+                  * pow(1.0 - q_t * 0.85, streakFalloff * 0.55);
+        // Chromatic split along the streak: red rides furthest.
+        q_s *= vec3(1.0 + q_t * 0.25 * (sizeRed - 1.0), 1.0,
+                    1.0 + q_t * 0.25 * (sizeBlue - 1.0));
+        q_acc += q_s * q_w; q_wsum += q_w;
     }
-    vec3 q_streak = q_acc / max(q_wsum, 1e-4) * streaksBrightness;
-    float q_l = fx_luma(q_src.rgb);
-    vec3 q_base = q_src.rgb * mix(mixSourceDarks, mixSourceLights, clamp(q_l,0.0,1.0));
+    return q_acc / max(q_wsum, 1e-4);
+}
+vec4 sx_p5_post(vec4 q_in, vec2 q_uv) {
+    vec4 q_c = fx_straight(q_in);
+    vec4 q_src = fx_straight(fx_src(q_uv));
+    if (showMode > 0.5) return fx_out(q_c);
+    float q_h = max(aurea.region.w, 1.0);
+    vec3 q_axis = st_axis(q_uv, vec2(1.0, 0.0), q_h * streakSize * sizeX * 0.5) * brightX
+                + st_axis(q_uv, vec2(-1.0, 0.0), q_h * streakSize * sizeX * 0.5) * brightX
+                + st_axis(q_uv, vec2(0.0, 1.0), q_h * streakSize * sizeY * 0.5) * brightY
+                + st_axis(q_uv, vec2(0.0, -1.0), q_h * streakSize * sizeY * 0.5) * brightY
+                + (st_axis(q_uv, normalize(vec2(1.0, 1.0)), q_h * streakSize * sizeDiag * 0.5)
+                 + st_axis(q_uv, normalize(vec2(-1.0, -1.0)), q_h * streakSize * sizeDiag * 0.5)
+                 + st_axis(q_uv, normalize(vec2(1.0, -1.0)), q_h * streakSize * sizeDiag * 0.5)
+                 + st_axis(q_uv, normalize(vec2(-1.0, 1.0)), q_h * streakSize * sizeDiag * 0.5)) * 0.4;
+    // Filmic compression of the axis-average gather (see S_Glare):
+    // visible tails, no uniform blow-out over large bright areas.
+    vec3 q_streak = pow(max(q_axis / 5.2, vec3(0.0)), vec3(0.55)) * brightness * 0.9
+                  + st_transform(q_uv) * streaksBrightness * 0.35;
+    q_streak = sx_hsvAdj(max(q_streak, vec3(0.0)), hueShift, 1.0) * glowColor.rgb;
+    q_streak = q_streak / (1.0 + max(q_streak - 0.9, vec3(0.0)) * 0.35);
+    float q_l = pow(max(fx_luma(q_src.rgb), 0.0), 0.4545);
+    vec3 q_base = q_c.rgb * mix(mixSourceDarks, mixSourceLights, clamp(q_l, 0.0, 1.0));
     if (combine < 0.5) q_c.rgb = q_base + q_streak;
-    else if (combine < 1.5) q_c.rgb = q_base + q_streak - q_base*clamp(q_streak,0.0,1.0);
-    else if (combine < 2.5) q_c.rgb = mix(q_c.rgb, q_base + q_streak, 0.8);
+    else if (combine < 1.5) q_c.rgb = q_base + q_streak - q_base * clamp(q_streak, 0.0, 1.0);
+    else if (combine < 2.5) q_c.rgb = q_streak + q_base * 0.25;
     else if (combine < 3.5) q_c.rgb = q_base * (0.4 + q_streak);
     else q_c.rgb = abs(q_base - q_streak);
     q_c.rgb *= resultBrightness;
-    if (matteLayer_connected) {
-        vec4 q_m = fx_straight(textureLod(matteLayer,
-            q_uv + fx_uv(vec2(blurMatte*40.0)), 0.0));
-        float q_mv = matteType < 0.5 ? fx_luma(q_m.rgb)
-                   : matteType < 1.5 ? q_m.a : fx_luma(q_m.rgb);
-        if (invertMatte > 0.5) q_mv = 1.0 - q_mv;
-        q_c.rgb = mix(q_src.rgb, q_c.rgb, clamp(q_mv,0.0,1.0));
-    }
-    q_c.a = clamp(q_c.a + fx_luma(q_streak)*affectAlpha*0.3, 0.0, 1.0);
+    q_c.rgb = q_c.rgb / (1.0 + max(q_c.rgb - 0.95, vec3(0.0)) * 0.3);
+    q_c.a = clamp(q_c.a + fx_luma(q_streak) * affectAlpha * 0.85, 0.0, 1.0);
     return fx_out(q_c);
 }
 vec4 sx_v3_core(vec2 uv) { return sx_p5_post(sx_p5_core(uv), uv); }

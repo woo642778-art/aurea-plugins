@@ -111,6 +111,21 @@ float fx_voronoi(vec2 q_p, out vec2 q_id, out float q_edge) {
 }
 
 vec4 aurea_main(vec2 uv) {
-    vec4 q_c = textureLod(fxa, uv, 0.0);
-    return fx_bright(q_c, 0.55, 0.35);
+    float q_sigma = glowWidth * 420.0 * pow(1.6, glowFalloff) * exp(glowBias * 0.22) * 0.060 * max(0 == 1 ? widthX : widthY, 0.02);
+    if (q_sigma < 0.30) return textureLod(fxa, uv, 0.0);
+    vec2 q_dir = vec2(0 == 1 ? 1.0 : 0.0, 0 == 1 ? 0.0 : 1.0);
+    int q_half = 10;
+    float q_tail = 0.20;
+    vec4 q_sum = vec4(0.0);
+    float q_ws = 0.0;
+    for (int q_i = -10; q_i <= 10; ++q_i) {
+        if (q_i < -q_half || q_i > q_half) continue;
+        float q_t = float(q_i) / float(q_half) * 2.0;
+        float q_w = exp(-0.5 * q_t * q_t) + q_tail * exp(-1.45 * abs(q_t));
+        float q_off = q_t * q_sigma;
+        
+        q_sum += (textureLod(fxa, uv + fx_uv(q_dir * q_off), 0.0)) * q_w;
+        q_ws += q_w;
+    }
+    return q_sum / max(q_ws, 1e-5);
 }

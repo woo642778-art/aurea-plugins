@@ -150,29 +150,88 @@ vec3 sx_tone(vec3 q_c, float q_black, float q_white, float q_gamma) {
 vec4 sx_core(vec2 uv) {
     vec4 q_src = sx_srcS(uv);
     vec3 q_flash = vec3(0.0);
+    float q_aspect = aurea.region.z / max(aurea.region.w, 1.0);
     float q_time = aurea.time.x * speed;
     if (jitter > 0.5) q_time = floor(q_time * max(aurea.time.z, 1.0) / jitter) * jitter / max(aurea.time.z, 1.0);
-    for (int q_i = 0; q_i < 24; ++q_i) {
+    // Event-scheduled pops: `flashes` slots share `frequency` pops per
+    // second; each slot re-rolls its position every cycle, attacks
+    // instantly, holds, then decays. Several are bright at any moment
+    // and more are fading, like a press-pit of cameras.
+    int q_n = int(clamp(flashes, 0.0, 64.0));
+    float q_period = float(max(q_n, 1)) / max(frequency, 0.05);
+    float q_hold = float(holdFrames) / max(aurea.time.z, 24.0);
+    for (int q_i = 0; q_i < 64; ++q_i) {
+        if (q_i >= q_n) break;
         float q_id = float(q_i);
-        float q_rate = max(frequency, 0.01) / 24.0;
-        float q_phase = fract(q_time * q_rate + fx_hash(vec2(q_id, seed * 91.0)));
-        float q_env = exp(-q_phase * decay * 6.0) * step(threshold, fx_hash(vec2(q_id * 3.1, seed)));
-        if (q_env < 0.003) continue;
-        vec2 q_pos = areaCenter + (fx_hash2(vec2(q_id * 7.3, seed * 57.0)) - 0.5) * vec2(areaX, areaY);
-        float q_sz = flashSize * (1.0 + sizeVar * (fx_hash(vec2(q_id, 4.7)) - 0.5) * 2.0);
-        vec2 q_d = (uv - q_pos) * vec2(aurea.region.z / max(aurea.region.w, 1.0), 1.0);
+        float q_off = fx_hash(vec2(q_id * 3.71, seed * 91.0));
+        float q_cycle = floor(q_time / q_period + q_off);
+        float q_age = fract(q_time / q_period + q_off) * q_period;
+        float q_env = q_age < q_hold ? 1.0
+            : exp(-(q_age - q_hold) * decay * 3.2);
+        float q_gate = fx_hash(vec2(q_id * 7.13 + q_cycle * 13.7,
+                                    seed * 57.0));
+        if (q_gate < flashRandomness * 0.45) continue;
+        q_env *= 1.0 - varyBrightness
+               * fx_hash(vec2(q_id * 5.31 + q_cycle * 3.1, seed));
+        if (q_env < 0.004) continue;
+        vec2 q_pos = areaCenter
+            + (fx_hash2(vec2(q_id * 11.3 + q_cycle * 17.9, seed * 57.0))
+               - 0.5) * vec2(areaX, areaY);
+        if (flipVertically > 0.5) q_pos.y = 1.0 - q_pos.y;
+        float q_sz = flashSize * (1.0 + sizeVar
+            * (fx_hash(vec2(q_id + q_cycle * 7.7, 4.7)) - 0.5) * 2.0);
+        vec2 q_d = (uv - q_pos) * vec2(q_aspect, 1.0);
+        q_d /= max(flashSizeRel, vec2(0.05));
         float q_dist = length(q_d);
-        float q_core = exp(-pow(q_dist / max(q_sz * coreSize, 0.001), 2.0));
-        float q_halo = exp(-pow(q_dist / max(q_sz, 0.001), falloff)) * haloAmt;
-        float q_ang = atan(q_d.y, q_d.x) - spikeAngle;
-        float q_sp = spikes > 0 ? pow(abs(cos(q_ang * float(spikes) * 0.5)), 24.0)
-                   * exp(-q_dist / max(q_sz * spikeLength, 0.001)) : 0.0;
-        vec3 q_col = flashColor.rgb * (1.0 + colorVar * (fx_hash2(vec2(q_id, 9.1)).x - 0.5) * vec3(0.4, 0.2, -0.3));
-        q_flash += q_col * (q_core + q_halo + q_sp) * q_env;
+        if (q_dist > q_sz * max(spikeLength, 1.0) * 2.2) continue;
+        float q_core = exp(-pow(q_dist / max(q_sz * coreSize, 0.001), 2.0))
+                     * 2.2;
+        float q_halo = exp(-pow(q_dist / max(q_sz, 0.001), falloff))
+                     * haloAmt;
+        // Diffraction spikes: sharp 4-point cross, faint diagonals.
+        float q_rot = spikeAngle
+            + (fx_hash(vec2(q_id * 9.7 + q_cycle, seed)) - 0.5) * 0.7;
+        vec2 q_r = fx_rot(q_d, -q_rot);
+        float q_w = q_sz * 0.045 + 0.0016;
+        float q_sp = 0.0;
+        if (spikes > 0) {
+            q_sp = (exp(-abs(q_r.y) / q_w)
+                    * exp(-abs(q_r.x)
+                          / max(q_sz * spikeLength, 0.001))
+                    + exp(-abs(q_r.x) / q_w)
+                    * exp(-abs(q_r.y)
+                          / max(q_sz * spikeLength, 0.001))) * 1.15;
+            if (spikes > 4) {
+                vec2 q_rd = fx_rot(q_r, 0.7853982);
+                q_sp += (exp(-abs(q_rd.y) / q_w)
+                         * exp(-abs(q_rd.x)
+                               / max(q_sz * spikeLength * 0.65, 0.001))
+                         + exp(-abs(q_rd.x) / q_w)
+                         * exp(-abs(q_rd.y)
+                               / max(q_sz * spikeLength * 0.65, 0.001)))
+                      * clamp((float(spikes) - 4.0) / 6.0, 0.0, 1.0)
+                      * 0.6;
+            }
+        }
+        float q_style = mod(floor(flashStyle + 0.5), 4.0);
+        q_sp *= 0.8 + q_style * 0.18;
+        // Warm core cooling to a blue-white fringe with radius.
+        vec3 q_col = flashColor.rgb
+            * mix(vec3(1.0), vec3(0.82, 0.9, 1.12),
+                  clamp(q_dist / max(q_sz, 0.001), 0.0, 1.0) * colorVar);
+        q_col *= 1.0 + colorVar
+               * (fx_hash(vec2(q_id * 3.3 + q_cycle, 9.1)) - 0.5)
+               * vec3(0.35, 0.15, -0.3);
+        float q_k = pow(clamp(q_core + q_halo + q_sp, 0.0, 4.0),
+                        1.0 / max(flashGamma, 0.1));
+        if (threshold > 0.001) {
+            vec4 q_at = fx_src(clamp(q_pos, vec2(0.001), vec2(0.999)));
+            q_k *= mix(1.0, sx_thresh(sx_lum(q_at.rgb), threshold, 0.25),
+                       clamp(threshold * 2.0, 0.0, 1.0));
+        }
+        q_flash += q_col * q_k * q_env;
     }
     q_flash *= brightness;
-    vec4 q_glow = fx_straight(fx_blur_src(uv, 40.0, 24));
-    q_flash += q_glow.rgb * glowAmt * 0.15 * sx_lum(q_flash);
     vec3 q_res = showMode > 0.5 ? q_flash
                : ((additive > 0.5) ? q_src.rgb * bgDim + q_flash : mix(q_src.rgb * bgDim, q_flash, clamp(sx_lum(q_flash), 0.0, 1.0)));
     float q_a = clamp(q_src.a + sx_lum(q_flash) * affectAlpha, 0.0, 1.0);

@@ -209,31 +209,41 @@ vec4 sx4_crop(vec4 q_c, vec2 q_uv) {
 }
 
 vec4 sx4_wrap(vec4 q_c, vec2 q_uv) {
-    // Generated defocused lights (own maths), composited over the core.
+    // C1 optics: generated defocused lights with depth layers.
+    // Stratified placement (no clumps/gaps), big dim foreground orbs
+    // and small bright background orbs, bright rim with soft interior,
+    // subtle onion-ring / lens-noise texture and rim fringing.
     vec3 q_lights = vec3(0.0);
     float q_t = aurea.time.x;
-    int q_n = int(min(lights, 40.0));
-    float q_sides = shape < 0.5 ? 0.0 : shape + 2.0;
-    for (int q_i = 0; q_i < 40; ++q_i) {
+    int q_n = int(min(lights, 64.0));
+    float q_sides = shape < 0.5 ? (irisBlades > 2.5 ? irisBlades : 0.0) : shape + 2.0;
+    for (int q_i = 0; q_i < 64; ++q_i) {
         if (q_i >= q_n) break;
         float q_id = float(q_i) + seed * 913.7;
-        vec2 q_pos = vec2(sx4_hash(q_id * 1.13), sx4_hash(q_id * 2.71));
+        // Stratified cell (permuted so any count spreads over frame)
+        int q_cell = (q_i * 37) % 64;
+        vec2 q_cell_uv = vec2(float(q_cell % 8), float(q_cell / 8)) / 8.0;
+        vec2 q_pos = q_cell_uv + vec2(sx4_hash(q_id * 1.13),
+                                      sx4_hash(q_id * 2.71)) / 8.0;
+        q_pos = q_pos * 1.16 - 0.08;
+        float q_depth = sx4_hash(q_id * 4.37);
         float q_ph = sx4_hash(q_id * 3.97) * 6.2831853;
         float q_jerk = mix(1.0, 0.35, driftSmoothness);
         vec2 q_drift = vec2(sin(q_t * driftSpeed * 6.2831853 + q_ph),
                             cos(q_t * driftSpeed * 5.1 + q_ph * 1.7))
-                     * driftDistance * 0.08
+                     * driftDistance * 0.045 * mix(0.5, 1.6, q_depth)
                      * (0.6 + 0.4 * sin(q_t * driftSpeed * 17.0 * q_jerk
                                         + q_ph));
         q_pos += q_drift + sx4_sap_off(shiftStart + shiftSpeed * q_t);
-        float q_sz = lightSize * 0.16
+        float q_sz = lightSize * 0.15 * (bokehSize / 0.16)
+                   * mix(0.5, 2.0, q_depth * q_depth * clamp(1.0 + depthScale, 0.2, 3.0))
                    * (1.0 + (sx4_hash(q_id * 5.31) - 0.5) * 2.0 * varySize)
                    * (1.0 + sin(q_t * driftSizeSpeed * 6.2831853 + q_ph)
                           * driftSizeDistance * 0.5);
         q_sz = max(q_sz, 0.002);
         vec2 q_d = (q_uv - q_pos) * vec2(sx4_aspect(), 1.0);
         q_d.y /= max(relHeight, 0.01);
-        q_d = fx_rot(q_d, rotate);
+        q_d = fx_rot(q_d, rotate + irisAngle * 0.0174533);
         float q_r = length(q_d) / q_sz;
         if (q_sides > 2.5) {
             float q_ang = atan(q_d.y, q_d.x);
@@ -243,30 +253,46 @@ vec4 sx4_wrap(vec4 q_c, vec2 q_uv) {
             q_r *= mix(q_poly, 1.0, clamp(roundness, -1.0, 1.0) * 0.5
                                           + 0.5);
         }
-        float q_soft = max(lightSoftness * 4.0, 0.01);
-        float q_disc = 1.0 - smoothstep(1.0 - q_soft, 1.0 + q_soft, q_r);
+        float q_soft = clamp(lightSoftness * 6.0 + bokehSoft * 0.35, 0.02, 0.6)
+                     + q_depth * 0.10;
+        float q_disc = 1.0 - smoothstep(1.0 - q_soft, 1.0 + q_soft * 0.4, q_r);
         if (q_disc <= 0.001) continue;
-        float q_rim = mix(1.0, 0.35 + 0.9 * smoothstep(0.4, 1.0, q_r),
-                          clamp(bokehAmt, -1.0, 1.0) * 0.5 + 0.5);
+        float q_bk = clamp(bokehAmt, -1.0, 1.0) * 0.5 + 0.5;
+        float q_rim = mix(1.0,
+                          centerBright * 0.55
+                          + (0.35 + edgeBright * 1.3)
+                            * pow(smoothstep(0.45, 0.98, q_r), 2.0),
+                          q_bk);
         if (bokehAmt < 0.0)
             q_rim *= mix(1.0, smoothstep(0.0, 1.0, q_r), -bokehAmt);
-        float q_noise = 1.0 + lensNoise * 0.35
-            * (fx_noise(q_uv * vec2(noiseFreq * noiseFreqRelX, noiseFreq)
+        float q_onion = 1.0 + lensNoise * 0.10 * sin(q_r * 26.0 + q_ph)
+                            * smoothstep(0.2, 0.95, q_r);
+        float q_noise = 1.0 + lensNoise * 0.22
+            * (fx_noise(q_d * noiseFreq * vec2(noiseFreqRelX, 1.0) * 0.35
                         + q_id) - 0.5);
         vec3 q_col = glowColor.rgb;
         q_col = sx4_hue(q_col, (sx4_hash(q_id * 7.13) - 0.5) * varyHue);
         q_col = sx4_sat(q_col, 1.0 + (sx4_hash(q_id * 8.57) - 0.5)
                                      * 2.0 * varySat);
-        float q_br = brightness
-                   * (1.0 - varyBright * sx4_hash(q_id * 9.71) * 0.8);
+        // Rim fringing: magenta outside, green inside
+        float q_fr = (chromaDistort + colorFringing) * 2.2 + chroma * 0.35;
+        q_col *= vec3(1.0 + q_fr * (q_r - 0.6), 1.0 - q_fr * 0.4 * (q_r - 0.6),
+                      1.0 + q_fr * (q_r - 0.6));
+        float q_br = brightness * mix(1.3, 0.5, q_depth)
+                   * (1.0 - varyBright * sx4_hash(q_id * 9.71) * 0.75);
         float q_fl = 1.0 + flickerAmp * 0.5
             * (sx4_hash(q_id + floor(q_t * flickerSpeed * 8.0) * 0.37)
                - 0.5) * (0.4 + flickerRand);
         if (useSourceColor > 0.001) {
             vec3 q_sc = fx_straight(fx_blur_src(
                 clamp(q_pos, 0.0, 1.0),
-                smoothSourceColor * aurea.region.w * 0.25, 8)).rgb;
-            q_col *= mix(vec3(1.0), q_sc * 2.0, useSourceColor);
+                smoothSourceColor * aurea.region.w * 0.12, 8)).rgb;
+            q_col *= mix(vec3(1.0), q_sc * 2.2, useSourceColor);
+        }
+        if (depthLayer_connected) {
+            float q_dl = sx_lum(fx_straight(textureLod(
+                depthLayer, clamp(q_pos, 0.0, 1.0), 0.0)).rgb);
+            q_col *= mix(0.6, 1.4, q_dl);
         }
         if (matteLayer_connected) {
             vec4 q_m = textureLod(matteLayer,
@@ -278,12 +304,9 @@ vec4 sx4_wrap(vec4 q_c, vec2 q_uv) {
             q_col *= mix(vec3(1.0), q_mv,
                          clamp(1.0 - blurMatte, 0.0, 1.0));
         }
-        q_lights += q_col * q_br * q_fl * q_disc * q_rim * q_noise;
+        q_lights += q_col * q_br * q_fl * q_disc * q_rim
+                  * q_onion * q_noise;
     }
-    // Chromatic distortion / fringing: radial channel split of lights.
-    vec2 q_off = (q_uv - 0.5) * (chromaDistort + colorFringing) * 0.02;
-    q_lights.r *= 1.0 + q_off.x * 8.0;
-    q_lights.b *= 1.0 - q_off.x * 8.0;
     vec3 q_rgb = fx_straight(q_c).rgb;
     int q_cm = int(floor(combine + 0.5));
     vec3 q_out_rgb;

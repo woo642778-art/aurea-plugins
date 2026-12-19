@@ -156,8 +156,8 @@ vec4 sx_glowCore(vec2 q_uv, float q_extra) {
     for (int q_c = 0; q_c < 3; ++q_c) {
         float q_cw = q_c == 0 ? widthRed : (q_c == 1 ? widthGreen : widthBlue);
         vec4 q_sum = vec4(0.0); float q_ws = 0.0;
-        for (int q_i = 0; q_i < 28; ++q_i) {
-            float q_t = (float(q_i) + 0.5) / 28.0;
+        for (int q_i = 0; q_i < 20; ++q_i) {
+            float q_t = (float(q_i) + 0.5) / 20.0;
             float q_a = float(q_i) * 2.39996323;
             vec2 q_off = vec2(cos(q_a) * widthX, sin(q_a) * widthY) * q_w * q_cw * sqrt(q_t);
             vec4 q_s = fx_src(q_uv + fx_uv(q_off));
@@ -189,29 +189,95 @@ vec4 sx_glowCore(vec2 q_uv, float q_extra) {
 vec4 sx_core(vec2 uv) {
     vec4 q_g = sx_glowCore(uv, 0.45);
     vec4 q_c = fx_straight(q_g);
-    vec2 q_grid = vec2(28.0, 28.0 * aurea.region.w / max(aurea.region.z, 1.0));
-    vec2 q_cell = floor(uv * q_grid);
+    float q_aspect = aurea.region.z / max(aurea.region.w, 1.0);
+    vec2 q_asp = vec2(q_aspect, 1.0);
+    // Generated sparkles drift with Sparkle Speed around Shift Start;
+    // three grid scales give big hero stars plus dense fine glitter.
+    vec2 q_suv = (uv - shiftStart + 0.5)
+               + vec2(sparkleSpeedX, sparkleSpeedY) * aurea.time.x * 0.02;
     vec3 q_sp = vec3(0.0);
-    for (int q_y = -1; q_y <= 1; ++q_y) {
-        for (int q_x = -1; q_x <= 1; ++q_x) {
-            vec2 q_id = q_cell + vec2(float(q_x), float(q_y));
-            vec2 q_pos = (q_id + 0.15 + 0.7 * fx_hash2(q_id + seed * 83.0)) / q_grid;
-            vec4 q_s = fx_src(q_pos);
-            float q_k = sx_thresh(sx_lum(q_s.rgb), threshold, softness);
-            float q_keep = step(1.0 - density, fx_hash(q_id * 1.71 + seed));
-            vec2 q_d = (uv - q_pos) * vec2(aurea.region.z / max(aurea.region.w, 1.0), 1.0);
-            float q_dist = length(q_d);
-            float q_ang = atan(q_d.y, q_d.x) - sparkAngle;
-            float q_star = pow(abs(cos(q_ang * float(points) * 0.5)), 18.0);
-            float q_tw = 1.0 - twinkleAmt * 0.5 + twinkleAmt * 0.5 *
-                         sin(aurea.time.x * twinkleSpeed * 6.2831853 + fx_hash(q_id) * 40.0);
-            float q_shape = (q_star * 0.85 + 0.15) * exp(-q_dist / max(sparkSize * 0.32, 0.001) * falloff * 0.55);
-            q_shape += haloAmt * exp(-pow(q_dist / max(sparkSize, 0.001), 2.0));
-            vec3 q_col = (colored > 0.5) ? mix(sparkColor.rgb, q_s.rgb * 1.6, colorVar) : sparkColor.rgb;
-            q_sp += q_col * q_shape * q_k * q_keep * q_tw;
+    for (int q_layer = 0; q_layer < 3; ++q_layer) {
+        float q_scale = q_layer == 0 ? 1.0 : (q_layer == 1 ? 1.9 : 3.7);
+        float q_layer_k = q_layer == 0 ? 1.0 : (q_layer == 1 ? 0.75 : 0.5);
+        vec2 q_grid = vec2(frequency * q_scale * q_aspect,
+                           frequency * q_scale);
+        vec2 q_cell = floor(q_suv * q_grid);
+        for (int q_y = -1; q_y <= 1; ++q_y) {
+            for (int q_x = -1; q_x <= 1; ++q_x) {
+                vec2 q_id = q_cell + vec2(float(q_x), float(q_y));
+                vec2 q_h2 = fx_hash2(q_id * 1.71
+                                     + vec2(seed * 83.0, float(q_layer) * 31.7));
+                float q_h = fx_hash(q_id * 2.39 + seed * 57.0
+                                    + float(q_layer) * 13.1);
+                float q_keep = step(1.0 - density, q_h);
+                if (q_keep < 0.5) continue;
+                vec2 q_pos = (q_id + 0.12 + 0.76 * q_h2) / q_grid;
+                vec2 q_d = (q_suv - q_pos) * q_asp;
+                float q_len = sparkSize * sparkleSize
+                            * mix(0.65, 1.45, q_h) / q_scale;
+                if (length(q_d) > q_len * 2.6) continue;
+                // Highlight boost: sparkles on bright source areas flare,
+                // generated ones still show at a base level.
+                vec4 q_s = fx_src(clamp(q_pos, vec2(0.001), vec2(0.999)));
+                float q_hl = sx_thresh(sx_lum(q_s.rgb + threshAdd.rgb * q_s.a),
+                                       threshold, softness);
+                float q_strength = mix(0.38, 1.7, q_hl) * q_layer_k;
+                // Twinkle: sharp attack, most stars dim most of the time
+                // so a few flare at once.
+                float q_tw_ph = aurea.time.x * twinkleSpeed * 6.2831853
+                              * mix(0.6, 1.5, q_h2.x) + q_h * 61.0;
+                float q_tw = mix(1.0,
+                    0.12 + 1.7 * pow(0.5 + 0.5 * sin(q_tw_ph),
+                                     1.0 + twinkleAmt * 3.5),
+                    twinkleAmt);
+                // 4-point diffraction spikes (plus faint diagonals when
+                // Points > 4), rotated per sparkle.
+                float q_rot = sparkAngle + (q_h2.y - 0.5) * 0.5;
+                vec2 q_r = fx_rot(q_d, -q_rot);
+                q_r *= vec2(1.0 / max(sizeX, 0.05), 1.0 / max(sizeY, 0.05));
+                float q_w = q_len * 0.05 + 0.0016;
+                float q_spike = exp(-abs(q_r.y) / q_w)
+                              * exp(-abs(q_r.x) / max(q_len, 0.001))
+                              * brightnessX
+                              + exp(-abs(q_r.x) / q_w)
+                              * exp(-abs(q_r.y) / max(q_len, 0.001))
+                              * brightnessY;
+                if (points > 4) {
+                    vec2 q_rd = fx_rot(q_r, 0.7853982);
+                    float q_diag = clamp((float(points) - 4.0) / 6.0,
+                                         0.0, 1.0) * 0.55;
+                    q_spike += (exp(-abs(q_rd.y) / q_w)
+                                * exp(-abs(q_rd.x)
+                                      / max(q_len * 0.7, 0.001))
+                                + exp(-abs(q_rd.x) / q_w)
+                                * exp(-abs(q_rd.y)
+                                      / max(q_len * 0.7, 0.001)))
+                             * q_diag;
+                }
+                float q_dist = length(q_d);
+                float q_core = exp(-pow(q_dist
+                                        / max(q_len * 0.16, 0.001), 2.0))
+                             * 1.8;
+                float q_halo = haloAmt
+                    * exp(-pow(q_dist / max(q_len * 0.55, 0.001),
+                               max(falloff, 0.2)));
+                // Colour: sparkle colour varied warm/cool per star, or
+                // tinted by the source highlight it sits on.
+                vec3 q_var = mix(vec3(1.0, 0.82, 0.62),
+                                 vec3(0.68, 0.84, 1.0), q_h2.x);
+                vec3 q_col = sparkColor.rgb
+                           * mix(vec3(1.0), q_var, colorVar);
+                if (colored > 0.5)
+                    q_col = mix(q_col, q_col * (0.35 + q_s.rgb * 1.8),
+                                colorVar * q_hl);
+                q_col *= vec3(sizeRed, sizeGreen, sizeBlue) * 1.25;
+                q_sp += q_col * (q_spike + q_core + q_halo)
+                      * q_strength * q_tw;
+            }
         }
     }
-    q_c.rgb += q_sp * brightness * 1.5;
+    q_c.rgb += q_sp * brightness * 0.85;
+    q_c.a = clamp(q_c.a + sx_lum(q_sp) * 0.6 * affectAlpha, 0.0, 1.0);
     return fx_out(q_c);
 }
 

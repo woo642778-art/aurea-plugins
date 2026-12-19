@@ -162,11 +162,32 @@ vec4 sx_maskMix(vec4 q_res, vec2 q_uv) {
     return fx_out(vec4(mix(q_s.rgb, q_r.rgb, q_k), mix(q_s.a, q_r.a, q_k)));
 }
 
+float b3_skin(vec3 lin, float sens) {
+    // YCbCr skin locus: rotated ellipse along the Cb/Cr line skin tones
+    // follow across depth (own fit, sRGB space). No face detection.
+    vec3 s = fx_srgb(clamp(lin, 0.0, 1.0));
+    float y = dot(s, vec3(0.299, 0.587, 0.114));
+    vec2 cbcr = vec2((s.b - y) * 0.564, (s.r - y) * 0.713);
+    vec2 d = cbcr - vec2(-0.075, 0.095);
+    vec2 q = vec2(dot(d, vec2(-0.6, 0.8)), dot(d, vec2(-0.8, -0.6)))
+             / (vec2(0.082, 0.034) * sens);
+    float m = exp(-dot(q, q) * 1.25);
+    float sat = max(s.r, max(s.g, s.b)) - min(s.r, min(s.g, s.b));
+    m *= smoothstep(0.025, 0.09, sat) * (1.0 - smoothstep(0.58, 0.82, sat));
+    m *= smoothstep(0.035, 0.15, y) * (1.0 - smoothstep(0.93, 1.02, y));
+    // Lip / eye guard: saturated red-pink and neutral dark/bright are
+    // not skin even when their chroma lands near the ellipse.
+    float lip = smoothstep(0.14, 0.22, cbcr.y) * smoothstep(0.30, 0.55, sat);
+    float neutral = (1.0 - smoothstep(0.05, 0.13, sat))
+                  * (smoothstep(0.75, 0.95, y) + (1.0 - smoothstep(0.05, 0.18, y)));
+    m *= 1.0 - clamp(lip * 0.9 + neutral * 0.8, 0.0, 1.0);
+    return clamp(m, 0.0, 1.0);
+}
+
 vec4 sx_core(vec2 uv) {
     vec4 q_src = sx_srcS(uv);
-    vec3 q_h = fx_rgb2hsv(clamp(q_src.rgb, 0.0, 1.0));
-    float q_skin = smoothstep(skinRange * 0.28, 0.02, abs(q_h.x - 0.07))
-                 * smoothstep(0.08, 0.32, q_h.y) * smoothstep(0.12, 0.4, q_h.z);
+    vec3 q_h = fx_rgb2hsv(fx_srgb(clamp(q_src.rgb, 0.0, 1.0)));
+    float q_skin = b3_skin(q_src.rgb, 0.55 + skinRange * 0.9);
     vec3 q_sum = vec3(0.0); float q_ws = 0.0;
     for (int q_i = 0; q_i < 48; ++q_i) {
         if (q_i >= taps) break;
@@ -183,14 +204,19 @@ vec4 sx_core(vec2 uv) {
     float q_k = clamp(smoothAmt * (0.25 + 0.75 * q_skin) * (1.0 - q_edge * edgeProtect), 0.0, 1.0);
     vec3 q_res = mix(q_src.rgb, q_smooth, q_k);
     vec3 q_detail = q_src.rgb - fx_straight(fx_blur_src(uv, 5.0, 20)).rgb;
-    q_res += q_detail * (detailKeep * 0.5 + textureKeep * 0.35 + eyeSharpen * q_edge * 0.5);
+    // Detail restore is masked: pores/texture inside skin, eye
+    // sharpening only outside skin (lashes/iris edges, not cheeks).
+    q_res += q_detail * (detailKeep * 0.5 * (0.35 + 0.65 * (1.0 - q_skin))
+             + textureKeep * 0.4 * q_skin
+             + eyeSharpen * q_edge * 0.55 * (1.0 - q_skin));
     float q_shine = smoothstep(0.62, 0.95, sx_lum(q_src.rgb)) * q_skin;
     q_res = mix(q_res, q_smooth * 0.92, q_shine * shineReduce * 0.7);
     q_res = mix(q_res, q_smooth, blemishAmt * q_skin * clamp(length(q_detail) * 3.0, 0.0, 0.6));
     float q_lip = smoothstep(0.1, 0.0, abs(q_h.x - 0.98)) * smoothstep(0.35, 0.7, q_h.y);
     q_res = sx_hsvAdj(q_res, 0.0, satBoost + lipSat * q_lip * 0.6);
     vec4 q_glow = fx_straight(fx_blur_src(uv, 42.0, 28));
-    q_res += q_glow.rgb * glowAmt * 0.18 * (mode > 2.5 ? 1.5 : 1.0);
+    q_res += q_glow.rgb * glowAmt * 0.18 * (mode > 2.5 ? 1.5 : 1.0)
+           * smoothstep(0.30, 0.85, sx_lum(q_glow.rgb));
     if (mode > 1.5 && mode < 2.5) q_res = mix(q_res, vec3(sx_lum(q_res)), 0.12);
     q_res *= vec3(1.0 + warmth * 0.1, 1.0, 1.0 - warmth * 0.1) * brightnessAdj;
     q_res = pow(max(q_res, vec3(0.0)), vec3(1.0 / max(gammaAdj, 0.05)));

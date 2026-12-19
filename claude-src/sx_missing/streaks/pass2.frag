@@ -111,6 +111,21 @@ float fx_voronoi(vec2 q_p, out vec2 q_id, out float q_edge) {
 }
 
 vec4 aurea_main(vec2 uv) {
-    vec4 q_c = textureLod(fxa, uv, 0.0);
-    return fx_bright(q_c, 0.55, 0.35);
+    // Quarter-res soft-knee bright-pass (matte-gated) for the streak gathers.
+    vec4 q_p = fx_src(uv);
+    vec3 q_c = fromAlpha > 0.5 ? vec3(q_p.a) : fx_straight(q_p).rgb;
+    float q_v = pow(max(fx_luma(q_c + threshAdd.rgb), 0.0), 0.4545);
+    float q_soft = max(softness, 0.01);
+    float q_k = smoothstep(threshold - q_soft * 0.6, threshold + q_soft * 0.6, q_v);
+    if (matteLayer_connected) {
+        vec2 q_muv = uv + fx_uv(vec2(blurMatte * 24.0));
+        vec4 q_m = textureLod(matteLayer, q_muv, 0.0);
+        float q_mv = matteType < 0.5 ? fx_luma(q_m.rgb)
+                   : matteType < 1.5 ? q_m.a : fx_luma(fx_straight(q_m).rgb);
+        if (invertMatte > 0.5) q_mv = 1.0 - clamp(q_mv, 0.0, 1.0);
+        q_k *= clamp(q_mv, 0.0, 1.0);
+    }
+    vec3 q_emit = q_c * q_k * (0.15 + q_v * q_v * 0.85)
+                * max(q_p.a, fromAlpha > 0.5 ? 1.0 : 0.0);
+    return vec4(q_emit, clamp(q_k, 0.0, 1.0));
 }

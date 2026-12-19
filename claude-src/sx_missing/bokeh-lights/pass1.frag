@@ -147,68 +147,51 @@ vec3 sx_tone(vec3 q_c, float q_black, float q_white, float q_gamma) {
     return pow(q_v, vec3(1.0 / max(q_gamma, 0.05)));
 }
 
-vec4 sx_glowCore(vec2 q_uv, float q_extra) {
-    vec4 q_src = fx_src(q_uv);
-    vec4 q_bg = bgLayer_connected ? textureLod(bgLayer, q_uv, 0.0) : q_src;
-    float q_matte = matteLayer_connected ? sx_lum(fx_straight(textureLod(matteLayer, q_uv, 0.0)).rgb) : 1.0;
-    float q_w = glowWidth * 420.0 * q_extra;
-    vec3 q_glow = vec3(0.0);
-    for (int q_c = 0; q_c < 3; ++q_c) {
-        float q_cw = q_c == 0 ? widthRed : (q_c == 1 ? widthGreen : widthBlue);
-        vec4 q_sum = vec4(0.0); float q_ws = 0.0;
-        for (int q_i = 0; q_i < 28; ++q_i) {
-            float q_t = (float(q_i) + 0.5) / 28.0;
-            float q_a = float(q_i) * 2.39996323;
-            vec2 q_off = vec2(cos(q_a) * widthX, sin(q_a) * widthY) * q_w * q_cw * sqrt(q_t);
-            vec4 q_s = fx_src(q_uv + fx_uv(q_off));
-            float q_k = sx_thresh(sx_lum(q_s.rgb + threshAdd.rgb * q_s.a), threshold, softness);
-            float q_wt = exp(-2.4 * q_t);
-            q_sum += q_s * q_k * q_wt; q_ws += q_wt;
-        }
-        q_glow[q_c] = (q_sum / max(q_ws, 1e-5))[q_c];
-    }
-    q_glow *= brightness * glowColor.rgb * q_matte;
+vec4 sx_core(vec2 uv) {
+    // C1 optics: S_BokehLights is a generator of defocused light orbs
+    // (pass 3), not a source glow. Pass 1 now passes the source through
+    // cleanly (background / matte / combine / view modes only) so the
+    // orbs composite over an unmangled image.
+    vec4 q_src = fx_src(uv);
+    vec4 q_bg = bgLayer_connected ? textureLod(bgLayer, uv, 0.0) : q_src;
+    float q_matte = matteLayer_connected
+        ? sx_lum(fx_straight(textureLod(matteLayer, uv, 0.0)).rgb) : 1.0;
+    if (invertMatte > 0.5) q_matte = 1.0 - q_matte;
     vec4 q_base = fx_straight(q_bg);
     q_base.rgb *= bgBrightness;
-    vec3 q_res;
-    if (combine < 0.5) q_res = q_base.rgb + q_glow - q_base.rgb * clamp(q_glow, 0.0, 1.0);
-    else if (combine < 1.5) q_res = q_base.rgb + q_glow;
-    else if (combine < 2.5) q_res = q_glow;
-    else if (combine < 3.5) q_res = q_base.rgb * (0.35 + q_glow);
-    else q_res = max(q_base.rgb, q_glow);
     if (glowUnder > 0.5) {
         vec4 q_s = fx_straight(q_src);
-        q_res = mix(q_res, q_s.rgb, q_s.a);
+        q_base.rgb = mix(q_base.rgb, q_s.rgb, q_s.a);
+        q_base.a = max(q_base.a, q_s.a);
     }
-    if (showMode > 1.5) q_res = vec3(sx_thresh(sx_lum(q_src.rgb), threshold, softness));
-    else if (showMode > 0.5) q_res = q_glow;
-    float q_a = clamp(q_base.a + sx_lum(q_glow) * affectAlpha, 0.0, 1.0);
-    return fx_out(vec4(q_res, q_a));
-}
-
-vec4 sx_core(vec2 uv) {
-    vec4 q_g = sx_glowCore(uv, 0.5);
-    vec4 q_c = fx_straight(q_g);
-    float q_depth = depthLayer_connected ? sx_lum(fx_straight(textureLod(depthLayer, uv, 0.0)).rgb) : 0.5;
-    float q_rad = bokehSize * (1.0 + depthScale * (q_depth - 0.5)) * 0.5;
-    vec3 q_sum = vec3(0.0); float q_ws = 0.0;
-    for (int q_i = 0; q_i < 40; ++q_i) {
-        float q_t = (float(q_i) + 0.5) / 40.0;
-        float q_a = float(q_i) * 2.39996323 + seed;
-        vec2 q_off = vec2(cos(q_a), sin(q_a)) * q_rad * sqrt(q_t);
-        vec4 q_s = fx_src(uv + q_off);
-        float q_k = sx_thresh(sx_lum(q_s.rgb), threshold, softness);
-        float q_iris = 0.82 + 0.18 * cos((q_a + irisAngle) * float(irisBlades));
-        float q_disc = smoothstep(1.0, 1.0 - bokehSoft, sqrt(q_t) / max(q_iris, 0.2));
-        float q_ring = edgeBright * smoothstep(0.55, 0.95, sqrt(q_t)) + centerBright * (1.0 - sqrt(q_t));
-        vec3 q_col = q_s.rgb * (vec3(1.0) + chroma * vec3(sqrt(q_t) - 0.5, 0.0, 0.5 - sqrt(q_t)));
-        float q_w = q_disc * q_ring;
-        q_sum += q_col * q_k * q_w; q_ws += q_w;
+    if (showMode > 1.5)
+        q_base = vec4(vec3(sx_thresh(sx_lum(q_src.rgb), threshold, softness)), 1.0);
+    else if (showMode > 0.5)
+        q_base = vec4(vec3(q_matte), 1.0);
+    // Subtle source-highlight glow (glowWidth/width* controls), kept
+    // well below the orb layer so it never washes the image out.
+    if (glowWidth > 0.001 && showMode < 0.5) {
+        vec2 q_off = fx_uv(vec2(glowWidth * 60.0 * widthX,
+                                glowWidth * 60.0 * widthY));
+        vec3 q_glow = vec3(0.0);
+        for (int q_i = 0; q_i < 8; ++q_i) {
+            float q_ang = float(q_i) * 0.78539816;
+            vec4 q_s = fx_src(uv + q_off * vec2(cos(q_ang), sin(q_ang)));
+            float q_k = sx_thresh(sx_lum(q_s.rgb + threshAdd.rgb * q_s.a),
+                                  threshold, softness);
+            q_glow += q_s.rgb * q_k;
+        }
+        q_glow /= 8.0;
+        q_base.rgb += q_glow * glowColor.rgb * 0.35
+                    * vec3(widthRed, widthGreen, widthBlue);
     }
-    q_c.rgb += (q_sum / max(q_ws, 1e-5)) * brightness * 2.2;
-    float q_sp = pow(fx_hash(floor(uv * 220.0) + seed), 24.0) * sparkle;
-    q_c.rgb += vec3(q_sp) * sx_thresh(sx_lum(sx_srcS(uv).rgb), threshold, softness);
-    return fx_out(q_c);
+    if (sparkle > 0.001 && showMode < 0.5) {
+        float q_sp = pow(fx_hash(floor(uv * 220.0) + seed), 24.0) * sparkle;
+        q_base.rgb += vec3(q_sp)
+                    * sx_thresh(sx_lum(q_src.rgb), threshold, softness);
+    }
+    float q_a = clamp(q_base.a * mix(1.0, q_matte, 0.5), 0.0, 1.0);
+    return fx_out(vec4(max(q_base.rgb, vec3(0.0)), q_a));
 }
 
 vec4 sx_detail(vec4 q_in, vec2 q_uv) {

@@ -317,24 +317,48 @@ vec4 v3_core(vec2 uv) {
     } else if (frameInterp > 0.5) {
         col = mix(curC, nxtC, blendW);
     } else {
+        // B2 occlusion-aware warp blend: confidence sampled at each warp
+        // source (not just the centre), photometric agreement between the
+        // two warped frames, and an unwarped fallback in disoccluded holes
+        // where both warps are untrustworthy.
         float occ = occlusionAmt / 100.0;
-        float wCur = (1.0 - blendW) * mix(1.0, conf + 0.25, occ);
-        float wNxt = blendW * mix(1.0, conf + 0.25, occ);
+        float confCur = textureLod(fxb, rx_edge_uv(curUv, edgeMode), 0.0).b;
+        float confNxt = textureLod(fxb, rx_edge_uv(nxtUv, edgeMode), 0.0).b;
+        float agree = exp(-length(fx_straight(curC).rgb
+                                   - fx_straight(nxtC).rgb) * 2.6);
+        float wCur = (1.0 - blendW) * mix(1.0, 0.15 + confCur, occ);
+        float wNxt = blendW * mix(1.0, 0.15 + confNxt, occ);
+        wCur *= mix(1.0, 0.35 + 0.65 * agree, occ * (1.0 - t));
+        wNxt *= mix(1.0, 0.35 + 0.65 * agree, occ * t);
         col = (curC * wCur + nxtC * wNxt) / max(wCur + wNxt, 1e-4);
+        float hole = (1.0 - max(confCur, confNxt)) * (1.0 - agree) * occ;
+        col = mix(col, orig, clamp(hole * 0.8, 0.0, 0.85));
     }
     if (motionBlurOn > 0.5) {
-        vec2 bv = flow * (shutterAngle / 360.0) *
-                  clamp(speedPct / 100.0, 0.1, 2.0);
-        vec4 sum = col; float wsum = 1.0;
-        int taps = int(clamp(qualityTaps, 4.0, 24.0));
-        for (int i = 0; i < 24; ++i) {
+        // B2 shutter accumulation: integrate the *interpolated* frame over
+        // the shutter interval (both source frames warped at t+dt), not a
+        // one-sided smear of the current frame.
+        float shutter = shutterAngle / 360.0
+                      * clamp(speedPct / 100.0, 0.05, 2.0);
+        vec4 sum = vec4(0.0); float wsum = 0.0;
+        int taps = int(clamp(qualityTaps, 4.0, 14.0));
+        for (int i = 0; i < 14; ++i) {
             if (i >= taps) break;
-            float tt = (float(i) + 0.5) / float(taps) - 0.5 +
-                       shutterPhase / 200.0;
-            sum += rx_src_e(curUv + fx_uv(bv * tt), edgeMode);
-            wsum += 1.0;
+            float dt = ((float(i) + 0.5) / float(taps) - 0.5
+                        + shutterPhase / 200.0) * shutter;
+            float ts = clamp(t + dt, -0.5, 1.5);
+            vec4 a = rx_src_e(uv - fx_uv(warpDir * ts * errGate), edgeMode);
+            vec4 b = nextLayer_connected
+                ? textureLod(nextLayer, rx_edge_uv(
+                      uv + fx_uv(warpDir * (1.0 - ts) * errGate),
+                      edgeMode), 0.0)
+                : rx_src_e(uv + fx_uv(warpDir * (1.0 - ts) * errGate),
+                           edgeMode);
+            float w = 1.0;
+            sum += mix(a, b, clamp(ts, 0.0, 1.0)) * w;
+            wsum += w;
         }
-        col = sum / wsum;
+        col = mix(col, sum / max(wsum, 0.001), 0.85);
     }
     if (alphaInterp < 0.5) col.a = orig.a;
     if (detailPreserve > 0.5) {

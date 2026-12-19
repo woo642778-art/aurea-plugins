@@ -183,6 +183,7 @@ vec4 sx_core(vec2 uv) {
     float q_l1 = sx_etchLine(uv, linesFreq * lines1Freq, linesAngle + lines1Angle, q_lum);
     float q_l2 = sx_etchLine(uv, linesFreq * lines2Freq, linesAngle + lines2Angle,
                              clamp(q_lum * 1.35 - 0.18, 0.0, 1.0));
+    q_l2 *= smoothstep(0.48, 0.12, q_lum);
     float q_ink = clamp(max(q_l1, q_l2) + sx_edge(uv, 2.0) * edgesScale * 0.7, 0.0, 1.0);
     float q_paper = 1.0 - paperAmt * 0.35 * fx_noise(uv * 420.0 + seed);
     vec3 q_res = mix(color1.rgb * q_paper, color2.rgb, q_ink);

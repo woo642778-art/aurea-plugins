@@ -147,71 +147,61 @@ vec3 sx_tone(vec3 q_c, float q_black, float q_white, float q_gamma) {
     return pow(q_v, vec3(1.0 / max(q_gamma, 0.05)));
 }
 
+
+// ---- S_Streaks core (own maths): soft-knee bright-pass + core glow in
+// pass1; the directional + transform streaks gather in pass3 from the
+// quarter-res bright-pass (pass2) so taps have a real footprint.
+float st_perc(vec3 q_c) { return pow(max(fx_luma(q_c), 0.0), 0.4545); }
+vec3 st_roll(vec3 q_x) {
+    q_x = max(q_x, vec3(0.0));
+    return q_x / (1.0 + max(q_x - 0.85, vec3(0.0)) * 0.4);
+}
+vec3 st_emit(vec2 q_uv) {
+    vec4 q_p = fx_src(q_uv);
+    vec3 q_c = fromAlpha > 0.5 ? vec3(q_p.a) : fx_straight(q_p).rgb;
+    float q_v = st_perc(q_c + threshAdd.rgb);
+    float q_soft = max(softness, 0.01);
+    float q_k = smoothstep(threshold - q_soft * 0.6, threshold + q_soft * 0.6, q_v);
+    return q_c * q_k * (0.15 + q_v * q_v * 0.85) * max(q_p.a, fromAlpha > 0.5 ? 1.0 : 0.0);
+}
 vec4 sx_glowCore(vec2 q_uv, float q_extra) {
     vec4 q_src = fx_src(q_uv);
-    vec4 q_bg = bgLayer_connected ? textureLod(bgLayer, q_uv, 0.0) : q_src;
-    float q_matte = matteLayer_connected ? sx_lum(fx_straight(textureLod(matteLayer, q_uv, 0.0)).rgb) : 1.0;
-    float q_w = glowWidth * 420.0 * q_extra;
-    vec3 q_glow = vec3(0.0);
-    for (int q_c = 0; q_c < 3; ++q_c) {
-        float q_cw = q_c == 0 ? widthRed : (q_c == 1 ? widthGreen : widthBlue);
-        vec4 q_sum = vec4(0.0); float q_ws = 0.0;
-        for (int q_i = 0; q_i < 28; ++q_i) {
-            float q_t = (float(q_i) + 0.5) / 28.0;
-            float q_a = float(q_i) * 2.39996323;
-            vec2 q_off = vec2(cos(q_a) * widthX, sin(q_a) * widthY) * q_w * q_cw * sqrt(q_t);
-            vec4 q_s = fx_src(q_uv + fx_uv(q_off));
-            float q_k = sx_thresh(sx_lum(q_s.rgb + threshAdd.rgb * q_s.a), threshold, softness);
-            float q_wt = exp(-2.4 * q_t);
-            q_sum += q_s * q_k * q_wt; q_ws += q_wt;
-        }
-        q_glow[q_c] = (q_sum / max(q_ws, 1e-5))[q_c];
+    vec4 q_base = bgLayer_connected
+        ? fx_straight(textureLod(bgLayer, aurea_layer_uv(q_uv), 0.0))
+        : fx_straight(q_src);
+    q_base.rgb *= bgLayer_connected ? bgBrightness : 1.0;
+    float q_h = max(aurea.region.w, 1.0);
+    float q_rOut = glowWidth * q_h * 0.5 * q_extra;
+    vec3 q_glow = st_emit(q_uv) * 0.9;
+    vec3 q_mid = vec3(0.0); vec3 q_outer = vec3(0.0);
+    for (int q_i = 0; q_i < 16; ++q_i) {
+        float q_a = float(q_i) * 0.39269908 + 0.19634954;
+        vec2 q_d = vec2(cos(q_a) * widthX, sin(q_a) * widthY);
+        q_mid += st_emit(q_uv + fx_uv(q_d * q_rOut * 0.38));
+        q_outer += st_emit(q_uv + fx_uv(q_d * q_rOut));
     }
-    q_glow *= brightness * glowColor.rgb * q_matte;
-    vec4 q_base = fx_straight(q_bg);
-    q_base.rgb *= bgBrightness;
-    vec3 q_res;
-    if (combine < 0.5) q_res = q_base.rgb + q_glow - q_base.rgb * clamp(q_glow, 0.0, 1.0);
-    else if (combine < 1.5) q_res = q_base.rgb + q_glow;
-    else if (combine < 2.5) q_res = q_glow;
-    else if (combine < 3.5) q_res = q_base.rgb * (0.35 + q_glow);
-    else q_res = max(q_base.rgb, q_glow);
+    vec3 q_wMix = clamp(vec3(widthRed, widthGreen, widthBlue) * 0.5, 0.0, 1.0);
+    q_glow += (q_mid / 16.0) * 0.75
+            + mix(q_mid / 16.0, q_outer / 16.0, q_wMix) * 0.8;
+    q_glow *= glowColor.rgb * 0.25;
+    vec3 q_res = q_base.rgb + q_glow;
     if (glowUnder > 0.5) {
         vec4 q_s = fx_straight(q_src);
         q_res = mix(q_res, q_s.rgb, q_s.a);
     }
-    if (showMode > 1.5) q_res = vec3(sx_thresh(sx_lum(q_src.rgb), threshold, softness));
-    else if (showMode > 0.5) q_res = q_glow;
-    float q_a = clamp(q_base.a + sx_lum(q_glow) * affectAlpha, 0.0, 1.0);
-    return fx_out(vec4(q_res, q_a));
-}
-
-vec3 sx_streakDir(vec2 q_uv, vec2 q_d, float q_len) {
-    vec3 q_sum = vec3(0.0); float q_ws = 0.0;
-    for (int q_i = -16; q_i <= 16; ++q_i) {
-        float q_t = float(q_i) / 16.0;
-        vec4 q_s = fx_src(q_uv - q_d * q_t * q_len);
-        float q_v = (fromAlpha > 0.5) ? q_s.a : sx_lum(q_s.rgb);
-        float q_k = sx_thresh(q_v, threshold, softness);
-        float q_w = pow(1.0 - abs(q_t), streakFalloff);
-        q_sum += q_s.rgb * q_k * q_w; q_ws += q_w;
-    }
-    return q_sum / max(q_ws, 1e-5);
+    if (showMode > 1.5) {
+        float q_v = st_perc(fx_straight(q_src).rgb + threshAdd.rgb);
+        q_res = vec3(smoothstep(threshold - softness * 0.6,
+                                threshold + softness * 0.6, q_v));
+    } else if (showMode > 0.5) q_res = q_glow;
+    float q_a = clamp(q_base.a + fx_luma(q_glow) * affectAlpha * 0.9, 0.0, 1.0);
+    return fx_out(vec4(st_roll(q_res), q_a));
 }
 vec4 sx_core(vec2 uv) {
-    vec4 q_g = sx_glowCore(uv, 0.55);
-    vec4 q_c = fx_straight(q_g);
-    vec3 q_sx = sx_streakDir(uv, vec2(1.0, 0.0), streakSize * sizeX * 0.5);
-    vec3 q_sy = sx_streakDir(uv, vec2(0.0, 1.0), streakSize * sizeY * 0.5);
-    vec3 q_sd = sx_streakDir(uv, normalize(vec2(1.0, 1.0)), streakSize * sizeDiag * 0.5)
-              + sx_streakDir(uv, normalize(vec2(1.0, -1.0)), streakSize * sizeDiag * 0.5);
-    vec3 q_st = q_sx * brightX + q_sy * brightY + q_sd * 0.5;
-    q_st.r *= sizeRed; q_st.b *= sizeBlue;
-    q_st = sx_hsvAdj(q_st, hueShift, 1.0);
-    q_c.rgb += q_st * brightness * 1.4;
-    vec4 q_s = sx_srcS(uv);
-    q_c.rgb += q_s.rgb * pow(sx_lum(q_s.rgb), 3.0) * coreBoost;
-    return fx_out(q_c);
+    vec4 q_c = fx_straight(sx_glowCore(uv, 0.8));
+    vec3 q_e = st_emit(uv);
+    q_c.rgb += q_e * coreBoost * 0.4;
+    return fx_out(vec4(st_roll(q_c.rgb), q_c.a));
 }
 
 vec4 sx_detail(vec4 q_in, vec2 q_uv) {

@@ -111,6 +111,26 @@ float fx_voronoi(vec2 q_p, out vec2 q_id, out float q_edge) {
 }
 
 vec4 aurea_main(vec2 uv) {
-    vec4 q_c = textureLod(fxa, uv, 0.0);
-    return fx_bright(q_c, 0.55, 0.35);
+    // Quarter-res soft-knee bright-pass of the source: the star gather in
+    // pass3 samples this, so highlights have a 4px footprint per tap.
+    vec2 q_uv = uv;
+    float q_grid = glareRes < 0.5 ? 1.0 : glareRes < 1.5 ? 2.0 : 4.0;
+    if (q_grid > 1.0)
+        q_uv = (floor(q_uv * aurea.region.zw / q_grid) + 0.5) * q_grid / aurea.region.zw;
+    vec4 q_p = thresholdBlur > 0.005
+        ? fx_blur_src(q_uv, thresholdBlur * aurea.region.w * 0.12, 16)
+        : fx_src(q_uv);
+    vec3 q_c = mix(fx_straight(q_p).rgb, vec3(q_p.a), clamp(glareFromAlpha, 0.0, 1.0));
+    float q_v = pow(max(fx_luma(q_c + threshAdd.rgb), 0.0), 0.4545);
+    float q_soft = max(softness, 0.01);
+    float q_k = smoothstep(threshold - q_soft * 0.6, threshold + q_soft * 0.6, q_v);
+    if (matteLayer_connected) {
+        vec4 q_m = textureLod(matteLayer, aurea_layer_uv(q_uv), 0.0);
+        float q_mv = matteType < 0.5 ? fx_luma(q_m.rgb)
+                   : matteType < 1.5 ? fx_luma(fx_straight(q_m).rgb) : q_m.a;
+        if (invertMatte > 0.5) q_mv = 1.0 - clamp(q_mv, 0.0, 1.0);
+        q_k *= clamp(q_mv, 0.0, 1.0);
+    }
+    vec3 q_emit = q_c * q_k * (0.15 + q_v * q_v * 0.85) * max(q_p.a, glareFromAlpha);
+    return vec4(q_emit, clamp(q_k * max(q_p.a, glareFromAlpha), 0.0, 1.0));
 }

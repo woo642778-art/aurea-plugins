@@ -147,12 +147,132 @@ vec3 sx_tone(vec3 q_c, float q_black, float q_white, float q_gamma) {
     return pow(q_v, vec3(1.0 / max(q_gamma, 0.05)));
 }
 
-vec4 sx_p5_core(vec2 uv) {
-    vec4 q_core = textureLod(fxa, uv, 0.0);
-    vec4 q_c = fx_straight(q_core);
+
+float sxh_energy(vec3 lin) {
+    float m = max(max(lin.r * 1.12, lin.g * 0.92), lin.b * 0.55);
+    return pow(max(m, 0.0), 0.4545);
+}
+float sxh_knee(float e, float thr, float knee) {
+    float x = clamp((e - thr) / max(knee, 0.02) * 0.5 + 0.5, 0.0, 1.0);
+    float s = x * x * (3.0 - 2.0 * x);
+    float over = max(e - thr, 0.0);
+    return s * (0.14 + 1.90 * over + 1.10 * over * over);
+}
+vec4 sxh_extract(vec3 lin, float thr, float knee) {
+    float amt = sxh_knee(sxh_energy(lin), thr, knee);
+    float mx = max(max(lin.r, lin.g), max(lin.b, 1e-4));
+    vec3 tint = mix(vec3(1.0), lin / mx, 0.35);
+    return vec4(tint * amt, amt);
+}
+float sxh_lift(float e, float g) { return pow(clamp(e, 0.0, 1.6), g); }
+vec3 sxh_tintN(vec3 c) {
+    float m = max(max(c.r, c.g), max(c.b, 1e-4));
+    return c / m;
+}
+
+vec4 sxh_gatherMid(vec2 uv, float radius) {
+    vec4 sum = vec4(0.0); float wsum = 0.0;
+    for (int i = 0; i < 24; ++i) {
+        float t = (float(i) + 0.5) / 24.0;
+        float ang = float(i) * 2.39996323;
+        vec2 off = vec2(cos(ang) * widthX, sin(ang) * widthY)
+                 * radius * sqrt(t);
+        float w = 1.0 / (1.0 + 2.6 * t);
+        sum += textureLod(fxa, uv + fx_uv(off), 0.0) * w; wsum += w;
+    }
+    return sum / max(wsum, 1e-5);
+}
+vec4 sx_composite(vec2 uv) {
+    vec4 src = sx_srcS(uv);
+    vec4 base = bgLayer_connected
+        ? fx_straight(textureLod(bgLayer, uv, 0.0)) : src;
+    float matte = matteLayer_connected
+        ? sx_lum(fx_straight(textureLod(matteLayer, uv, 0.0)).rgb) : 1.0;
+    vec4 tightE = textureLod(fxa, uv, 0.0);
+    vec4 wideE = textureLod(fxb, uv, 0.0);
+    vec4 midE = sxh_gatherMid(uv, max(8.0, innerSize * 420.0
+                                          + glowWidth * 60.0));
+    float lumP = sxh_energy(src.rgb);
+    float thr = threshold + fx_luma(threshAdd.rgb) * 0.5;
+    float coreMask = clamp(sxh_knee(lumP, thr + 0.10, 0.06 + softness * 0.38),
+                           0.0, 1.0);
+    float eT = sxh_lift(max(tightE.a, tightE.r), 0.80);
+    float eM = sxh_lift(max(midE.a, midE.r), 0.64);
+    float eW = sxh_lift(max(wideE.a, wideE.r), 0.48);
+    float dirt = fx_fbm(uv * vec2(8.0, 6.0) + seed * 31.0, 3);
+    eW *= mix(1.0, 0.70 + 0.60 * dirt, clamp(scatterNoise, 0.0, 1.0));
+    float spreadG = clamp(pow(0.55, 2.0 - haloColorSpread), 0.15, 4.0);
+    vec3 bias = vec3(redBias, greenBias * 2.2, blueBias * 3.0);
+    vec3 tint = sxh_tintN(haloColor.rgb);
+    vec3 srcTint = sxh_tintN(midE.rgb + vec3(1e-4));
+    vec3 cT = mix(mix(vec3(1.0, 0.52, 0.26), tint, 0.45), srcTint, 0.18) * bias;
+    vec3 cM = mix(mix(vec3(1.0, 0.30, 0.10), tint, 0.55), srcTint, 0.15) * bias;
+    vec3 cW = mix(mix(vec3(1.0, 0.11, 0.035), tint, 0.65), srcTint, 0.10) * bias;
+    cT.g *= spreadG; cM.g *= spreadG; cW.g *= spreadG;
+    vec3 halo = cT * eT * innerStrength * 0.55
+              + cM * eM * (0.30 + innerStrength * 0.45) * 0.72
+              + cW * eW * 0.52;
+    float edge = clamp(sx_edge(uv, 1.5 + edgeBandWidth * 260.0) * 1.6,
+                       0.0, 1.0);
+    halo *= 1.0 + edge * edgeBandFalloff * 0.9;
+    halo *= (1.20 - 0.85 * smoothstep(0.42, 0.92, lumP))
+          * (1.0 - coreMask * coreProtect * 0.85);
+    halo *= haloStrength * 0.34 * (0.80 + brightness * 0.25) * matte;
+    float grain = fx_hash(floor(fx_px(uv) / 1.6)
+                          + vec2(seed * 91.0, floor(aurea.time.y) * 7.3)) - 0.5;
+    halo *= 1.0 + grain * scatterNoise * 0.35;
+    vec3 baseRgb = base.rgb * bgBrightness;
+    if (insideSoftness > 0.001) {
+        vec3 soft = fx_straight(fx_blur_src(uv, insideSoftness * 60.0, 20)).rgb;
+        baseRgb = mix(baseRgb, soft, clamp(insideSoftness, 0.0, 1.0)
+                                     * coreMask * 0.7);
+    }
+    vec3 stain = tint * filmBase * 0.05 * (1.0 - lumP) * (0.35 + eW);
+    baseRgb += stain;  // film-base stain around highlights
+    vec3 res;
+    if (combine > 1.5) res = halo * 1.25;
+    else if (combine > 0.5) res = baseRgb + halo;
+    else res = baseRgb + halo * (1.0 - clamp(baseRgb, 0.0, 1.0) * 0.82);
+    res += sxh_tintN(glowColor.rgb) * eT * coreMask * 0.16
+         * (0.5 + innerStrength * 0.5);  // white bloom core
+    if (glowUnder > 0.5) res = mix(res, src.rgb, src.a);
+    if (showMode > 1.5) res = vec3(edge);
+    else if (showMode > 0.5) res = halo * 1.3;
+    // Premultiplied output with expanded alpha: the halo is premultiplied
+    // energy, so outside the layer its contribution (res - baseRgb, plus
+    // the film-base stain) IS the premultiplied rgb, and alpha expands by
+    // the halo's max channel. fx_out(res, a) multiplied the halo by a
+    // second time, and a from halo luminance (red luma ~0.21) shrank the
+    // red skirt to a thin pink edge.
+    float haloA = clamp(max(halo.r, max(halo.g, halo.b)), 0.0, 1.0);
+    float a = clamp(base.a + haloA * clamp(affectAlpha, 0.0, 1.0)
+                    * (1.0 - base.a), 0.0, 1.0);
+    vec3 premult = mix(res - baseRgb + stain, res, clamp(base.a, 0.0, 1.0));
+    return vec4(max(premult, vec3(0.0)), a);
+}
+vec4 sx_detail(vec4 q_in, vec2 q_uv) {
+    vec4 q_c = fx_straight(q_in);
+    if (detailSmooth > 0.001) {
+        vec4 q_b = fx_straight(fx_blur_src(q_uv, detailRadius, 24));
+        q_c.rgb = mix(q_c.rgb, q_b.rgb, detailSmooth * 0.8);
+    }
+    if (abs(detailAmount) > 0.001 || detailEdge > 0.001) {
+        vec4 q_b = fx_straight(fx_blur_src(q_uv, detailRadius, 24));
+        q_c.rgb += (q_c.rgb - q_b.rgb) * detailAmount;
+        q_c.rgb += vec3(sx_edge(q_uv, 2.0)) * detailEdge * 0.25;
+    }
+    q_c.rgb = sx_hsvAdj(q_c.rgb, detailHue, detailSat);
+    q_c.rgb = sx_tone(q_c.rgb, detailBlack, detailWhite, detailGamma);
+    q_c.a = clamp(q_c.a * detailAlpha, 0.0, 1.0);
+    return fx_out(q_c);
+}
+
+
+vec4 sx_finish(vec4 q_in, vec2 uv) {
+    vec4 q_c = fx_straight(q_in);
     vec4 q_src = fx_straight(fx_src(uv));
     if (finGlow > 0.001) {
-        vec4 q_g = fx_straight(fx_blur_tex(fxb, uv, finGlowWidth, 32));
+        vec4 q_g = fx_straight(fx_blur_tex(fxb, uv, finGlowWidth, 24));
         q_c.rgb += q_g.rgb * finGlow;
         q_c.a = clamp(q_c.a + q_g.a * finGlow * 0.5, 0.0, 1.0);
     }
@@ -161,6 +281,8 @@ vec4 sx_p5_core(vec2 uv) {
     q_c.rgb = sx_hsvAdj(max(q_c.rgb, vec3(0.0)), finHue, finSat);
     q_c.rgb = pow(max(q_c.rgb, vec3(0.0)), vec3(1.0 / max(finGamma, 0.05)));
     q_c.rgb *= vec3(1.0 + finTemp * 0.18, 1.0, 1.0 - finTemp * 0.18);
+    vec3 rolled = q_c.rgb / (1.0 + max(q_c.rgb - vec3(0.74), vec3(0.0)) * 1.7);
+    q_c.rgb = mix(q_c.rgb, rolled, 0.45);
     if (finGrain > 0.001) {
         vec2 q_gp = floor(fx_px(uv) / max(finGrainSize, 0.5));
         float q_n = fx_hash(q_gp + floor(aurea.time.y) * 13.7) - 0.5;
@@ -175,30 +297,10 @@ vec4 sx_p5_core(vec2 uv) {
     q_c.a = clamp(mix(q_c.a, q_src.a, mixSource) * opacity, 0.0, 1.0);
     return fx_out(q_c);
 }
-
-vec4 sx_p5_post(vec4 q_in, vec2 q_uv) {
-    vec4 q_c = fx_straight(q_in);
-    vec4 q_src = fx_straight(fx_src(q_uv));
-
-    vec3 q_halo = max(q_c.rgb - q_src.rgb, vec3(0.0));
-    vec3 q_spread = mix(vec3(1.0,0.12,0.03), vec3(1.0,0.45,0.08), clamp(haloColorSpread/2.0,0.0,1.0));
-    q_spread = mix(q_spread, vec3(1.0,0.8,0.25), clamp((haloColorSpread-2.0)/2.0,0.0,1.0));
-    q_c.rgb = q_src.rgb + q_halo * q_spread * 1.6;
-    if (insideSoftness > 0.001) {
-        vec4 q_b = fx_straight(fx_blur_src(q_uv, insideSoftness*60.0, 24));
-        q_c.rgb = mix(q_c.rgb, q_b.rgb + q_halo*q_spread, clamp(insideSoftness,0.0,1.0)*0.6);
-    }
-    float q_e = length(q_src.rgb - fx_straight(fx_src(q_uv + fx_uv(vec2(2.0+edgeBandWidth*400.0,0.0)))).rgb);
-    q_c.rgb *= 1.0 - clamp(q_e*2.0,0.0,1.0) * clamp(edgeBandFalloff,0.0,1.0) * 0.5;
-    if (combine > 1.5) q_c.rgb = q_halo * q_spread * 1.6;
-    else if (combine > 0.5) q_c.rgb += q_halo * 0.5;
-    if (showMode > 1.5) q_c.rgb = vec3(clamp(q_e*3.0,0.0,1.0));
-    return fx_out(q_c);
+vec4 sx_v3_core(vec2 uv) {
+    return sx_finish(sx_detail(sx_composite(uv), uv), uv);
 }
-vec4 sx_v3_core(vec2 uv) { return sx_p5_post(sx_p5_core(uv), uv); }
 
-
-// ---- V3 extension pipeline (own maths, neutral defaults) ----
 float v3_lum(vec3 q_c){return dot(max(q_c,vec3(0.0)),vec3(0.2126,0.7152,0.0722));}
 vec4 sx_v3_post(vec4 q_premul, vec2 q_uv){
     vec4 q_src_p = textureLod(aurea_source, q_uv, 0.0);

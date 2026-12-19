@@ -147,79 +147,45 @@ vec3 sx_tone(vec3 q_c, float q_black, float q_white, float q_gamma) {
     return pow(q_v, vec3(1.0 / max(q_gamma, 0.05)));
 }
 
-vec4 sx_glowCore(vec2 q_uv, float q_extra) {
-    vec4 q_src = fx_src(q_uv);
-    vec4 q_bg = bgLayer_connected ? textureLod(bgLayer, q_uv, 0.0) : q_src;
-    float q_matte = matteLayer_connected ? sx_lum(fx_straight(textureLod(matteLayer, q_uv, 0.0)).rgb) : 1.0;
-    float q_w = glowWidth * 420.0 * q_extra;
-    vec3 q_glow = vec3(0.0);
-    for (int q_c = 0; q_c < 3; ++q_c) {
-        float q_cw = q_c == 0 ? widthRed : (q_c == 1 ? widthGreen : widthBlue);
-        vec4 q_sum = vec4(0.0); float q_ws = 0.0;
-        for (int q_i = 0; q_i < 28; ++q_i) {
-            float q_t = (float(q_i) + 0.5) / 28.0;
-            float q_a = float(q_i) * 2.39996323;
-            vec2 q_off = vec2(cos(q_a) * widthX, sin(q_a) * widthY) * q_w * q_cw * sqrt(q_t);
-            vec4 q_s = fx_src(q_uv + fx_uv(q_off));
-            float q_k = sx_thresh(sx_lum(q_s.rgb + threshAdd.rgb * q_s.a), threshold, softness);
-            float q_wt = exp(-2.4 * q_t);
-            q_sum += q_s * q_k * q_wt; q_ws += q_wt;
-        }
-        q_glow[q_c] = (q_sum / max(q_ws, 1e-5))[q_c];
-    }
-    q_glow *= brightness * glowColor.rgb * q_matte;
-    vec4 q_base = fx_straight(q_bg);
-    q_base.rgb *= bgBrightness;
-    vec3 q_res;
-    if (combine < 0.5) q_res = q_base.rgb + q_glow - q_base.rgb * clamp(q_glow, 0.0, 1.0);
-    else if (combine < 1.5) q_res = q_base.rgb + q_glow;
-    else if (combine < 2.5) q_res = q_glow;
-    else if (combine < 3.5) q_res = q_base.rgb * (0.35 + q_glow);
-    else q_res = max(q_base.rgb, q_glow);
-    if (glowUnder > 0.5) {
-        vec4 q_s = fx_straight(q_src);
-        q_res = mix(q_res, q_s.rgb, q_s.a);
-    }
-    if (showMode > 1.5) q_res = vec3(sx_thresh(sx_lum(q_src.rgb), threshold, softness));
-    else if (showMode > 0.5) q_res = q_glow;
-    float q_a = clamp(q_base.a + sx_lum(q_glow) * affectAlpha, 0.0, 1.0);
-    return fx_out(vec4(q_res, q_a));
+
+float sxh_energy(vec3 lin) {
+    float m = max(max(lin.r * 1.12, lin.g * 0.92), lin.b * 0.55);
+    return pow(max(m, 0.0), 0.4545);
+}
+float sxh_knee(float e, float thr, float knee) {
+    float x = clamp((e - thr) / max(knee, 0.02) * 0.5 + 0.5, 0.0, 1.0);
+    float s = x * x * (3.0 - 2.0 * x);
+    float over = max(e - thr, 0.0);
+    return s * (0.14 + 1.90 * over + 1.10 * over * over);
+}
+vec4 sxh_extract(vec3 lin, float thr, float knee) {
+    float amt = sxh_knee(sxh_energy(lin), thr, knee);
+    float mx = max(max(lin.r, lin.g), max(lin.b, 1e-4));
+    vec3 tint = mix(vec3(1.0), lin / mx, 0.35);
+    return vec4(tint * amt, amt);
+}
+float sxh_lift(float e, float g) { return pow(clamp(e, 0.0, 1.6), g); }
+vec3 sxh_tintN(vec3 c) {
+    float m = max(max(c.r, c.g), max(c.b, 1e-4));
+    return c / m;
 }
 
-vec4 sx_core(vec2 uv) {
-    vec4 q_src = sx_srcS(uv);
-    vec4 q_outer = fx_straight(fx_blur_src(uv, haloSize * 420.0, 40));
-    vec4 q_inner = fx_straight(fx_blur_src(uv, innerSize * 420.0, 32));
-    float q_ok = sx_thresh(sx_lum(q_outer.rgb), threshold, softness);
-    float q_ik = sx_thresh(sx_lum(q_inner.rgb), threshold, softness);
-    vec3 q_bias = vec3(redBias, greenBias, blueBias);
-    vec3 q_halo = (q_outer.rgb * q_ok * haloStrength + q_inner.rgb * q_ik * innerStrength)
-                * haloColor.rgb * q_bias * brightness;
-    float q_noise = 1.0 + scatterNoise * (fx_fbm(uv * 26.0 + seed * 47.0, 3) - 0.5);
-    q_halo *= q_noise;
-    float q_core = pow(sx_lum(q_src.rgb), 2.0) * coreProtect;
-    vec3 q_res = q_src.rgb * bgBrightness + q_halo * (1.0 - q_core)
-               + haloColor.rgb * filmBase * 0.06 * (1.0 - sx_lum(q_src.rgb));
-    if (showMode > 0.5) q_res = q_halo;
-    float q_a = clamp(q_src.a + sx_lum(q_halo) * affectAlpha, 0.0, 1.0);
-    return fx_out(vec4(q_res, q_a));
-}
-
-vec4 sx_detail(vec4 q_in, vec2 q_uv) {
-    vec4 q_c = fx_straight(q_in);
-    if (detailSmooth > 0.001) {
-        vec4 q_b = fx_straight(fx_blur_src(q_uv, detailRadius, 24));
-        q_c.rgb = mix(q_c.rgb, q_b.rgb, detailSmooth * 0.8);
+vec4 aurea_main(vec2 uv) {
+    // Bright-pass energy + tight gather; wide skirt is pass 2, mid is
+    // gathered again in pass 3. Threshold is perceptual, before blur.
+    float thr = threshold + fx_luma(threshAdd.rgb) * 0.5;
+    float knee = 0.06 + softness * 0.38;
+    float radius = max(5.0, innerSize * 150.0 + glowWidth * 22.0);
+    vec4 sum = vec4(0.0); float wsum = 0.0;
+    for (int i = 0; i < 28; ++i) {
+        float t = (float(i) + 0.5) / 28.0;
+        float ang = float(i) * 2.39996323;
+        vec2 off = vec2(cos(ang) * widthX, sin(ang) * widthY)
+                 * radius * sqrt(t);
+        vec4 s = fx_straight(fx_src(uv + fx_uv(off)));
+        vec4 e = sxh_extract(s.rgb, thr, knee);
+        float w = 1.0 / (1.0 + 2.6 * t);
+        sum += e * w * s.a; wsum += w;
     }
-    if (abs(detailAmount) > 0.001 || detailEdge > 0.001) {
-        vec4 q_b = fx_straight(fx_blur_src(q_uv, detailRadius, 24));
-        q_c.rgb += (q_c.rgb - q_b.rgb) * detailAmount;
-        q_c.rgb += vec3(sx_edge(q_uv, 2.0)) * detailEdge * 0.25;
-    }
-    q_c.rgb = sx_hsvAdj(q_c.rgb, detailHue, detailSat);
-    q_c.rgb = sx_tone(q_c.rgb, detailBlack, detailWhite, detailGamma);
-    q_c.a = clamp(q_c.a * detailAlpha, 0.0, 1.0);
-    return fx_out(q_c);
+    return sum / max(wsum, 1e-5);
 }
-
-vec4 aurea_main(vec2 uv) { return sx_detail(sx_core(uv), uv); }

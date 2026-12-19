@@ -356,7 +356,9 @@ vec4 sd_core(vec2 uv) {
         for (int q_j = 0; q_j < 25; ++q_j) {
             if (q_j < q_start || q_j > q_end) continue;
             q_total += 1.0;
-            if (q_vals[q_j] < q_vals[q_i]) q_below += 1.0;
+            if (q_vals[q_j] < q_vals[q_i]
+                    || (q_vals[q_j] == q_vals[q_i] && q_j < q_i))
+                q_below += 1.0;
         }
         float q_rank = q_below / max(q_total - 1.0, 1.0);
         float q_err = abs(q_rank - q_rank_target);
@@ -395,6 +397,20 @@ vec4 sd_core(vec2 uv) {
         q_st.rgb = sd_sat(q_st.rgb, 1.0 + q_pk * 0.9);
         q_st.rgb = (q_st.rgb - vec3(0.18)) * (1.0 + q_pk * 0.35) + vec3(0.18);
         q_st.rgb *= 1.0 + q_pk * 0.18;
+    }
+    if (noiseAmount > 0.5) {
+        float q_across = dot(fx_px(q_uv), q_perp);
+        float q_along = dot(fx_px(q_uv), q_dir);
+        float q_band = fx_noise(vec2(q_along / max(noiseScale, 2.0) * 0.35,
+                                     q_across / 6.0)
+                                + vec2(seed * 3.1, seed * 1.7));
+        float q_rowh = fx_hash(vec2(floor(q_across / 3.0), seed + 17.0));
+        float q_k = noiseAmount * 0.01;
+        q_st.rgb *= 1.0 + (q_band - 0.5) * q_k * 1.15
+                  + (q_rowh - 0.5) * q_k * 0.55
+                  + (q_pos - 0.5) * q_k * 0.9;
+        q_st.rgb = sd_sat(q_st.rgb, 1.0 + (q_band - 0.5) * q_k * 0.85);
+        q_st.rgb = max(q_st.rgb, vec3(0.0));
     }
     float q_feather = 1.0;
     if (featherStart > 0.5)
