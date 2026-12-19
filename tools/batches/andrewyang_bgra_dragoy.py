@@ -9,7 +9,10 @@ RetroDither has hardware palettes + 12 dither methods, L3tt3rM4pp3r2 is
 textmode glyph mapping. Usability: original controls FIRST in original
 order with immediately-usable defaults and sensible ranges; generic finish
 section LAST. Own maths; no Shadertoy code copied.
-50-65 functional params, 14 presets, non-empty preset sets.
+V3 PASS: complete original controls first, then extras/finish, then
+visible_if-gated V3 extension sections; 90-160 functional params,
+14 presets, non-empty preset sets, promo defaults (extensions neutral).
+Writes docs/aep/mine_andrewyang.json (matchNames only where public).
     python3 tools/batches/andrewyang_bgra_dragoy.py
 """
 import json
@@ -98,6 +101,639 @@ def glow_params(default_amount=0, default_radius=36):
         C("glowColor", "Glow Tint Color", "#FFFFFF"),
         F("glowTint", "Glow Tint Amount (%)", 0, 0, 100),
     ]
+
+
+
+# ---------------------------------------------------------------- V3 pass
+# Complete original control set FIRST (ORIGINAL_IDS, in documented order),
+# then the pre-existing extras/finish, then V3 extension sections behind
+# visible_if toggles (neutral defaults, promo look unchanged). Every param
+# is wired in GLSL; section toggles gate their section in yy_v3_post /
+# yy_pro, so they are functional, not just UI. Layer pickers stay ungated
+# (visible_if on layerImage is not relied on). Total 90-160 per effect.
+def L(pid, label):
+    return {"id": pid, "type": "layerImage", "label": label}
+
+
+def vis(params, toggle):
+    for p in params:
+        p["visible_if"] = {"param": toggle, "equals": True}
+    return params
+
+
+ORIGINAL_IDS = {
+    "yy-ramp": ["startPoint", "endPoint", "startColor", "startOpacity",
+                "endColor", "endOpacity", "rampShape", "midpoint", "scatter",
+                "rampBlendMode"],
+    "yy-hextex": ["anchorPoint", "diameter", "hexAngle", "thickness",
+                  "hardness", "hexColor", "hexAlpha", "invertAlpha",
+                  "hexBlendMode", "clipRgb"],
+    "yy-magickey": ["backgroundColor", "crushTransparent", "crushOpaque",
+                    "despillAmount", "despillSize", "outputMode"],
+    "yy-shockring": ["centerPoint", "ringRadius", "expansion", "feather",
+                     "ringOpacity", "outerColor", "innerColor",
+                     "ringBlendMode", "scatter", "smoothInterpolation"],
+    "yy-voronoi": ["offsetPoint", "gridSize", "colorCalculation",
+                   "distanceMetric", "contrast1", "dispersion",
+                   "useImageToDisperse", "evolution", "evolutionPeriod",
+                   "repeatX", "repeatY", "randomSeed", "voronoiBlendMode",
+                   "rgbOnly"],
+    "l3tt3r-m4pp3r2": ["textmodePreset", "customSymbols", "useCustomSymbols",
+                       "symbolColumns", "symbolRows", "glyphScale",
+                       "brightness", "colorMode", "supersampling",
+                       "textureInterpolation", "clearType", "filterMode"],
+    "retro-dither": ["palette", "ditherMethod", "downscale", "threshold",
+                     "grayscalePre", "serpentine", "externalPalette",
+                     "useExternalPalette", "externalPaletteColors"],
+    "bevelizer": ["shapeSource", "shapeThreshold", "heightMapLayer",
+                  "bevelCurve", "matcapFamily", "matcapStyle",
+                  "customMatcap", "useCustomMatcap", "bevelSize",
+                  "smoothness", "bevelHeight", "envRotation", "mappingMode",
+                  "randomizeAmount", "randomizeMode"],
+    "tracery": ["trackColor", "colorThreshold", "maskBlur", "maskPreview",
+                "bboxColor", "bboxBorderWidth", "bboxBorderOpacity",
+                "bboxFillOpacity", "cornerSegmentsOnly", "cornerLength",
+                "centerMarker", "markerSize", "markerColor",
+                "connectionMode", "lineColor", "lineWidth", "lineOpacity",
+                "showArrows", "arrowSize", "arrowAngle", "arrowPosition",
+                "arrowFilled", "qualityPreset", "maxObjects"],
+}
+
+# AE effect matchNames: only where found in a public source. The three
+# Andrew Yang entries come from the public AEnhancers matchnames list
+# (CS5 era, updated 2011-03-03: "YY_Ramp+/2/...", "YY_MagicKey/1/...",
+# "YY_ShockRing/1/..."); current versions may differ and param matchNames
+# are not public for any of these, so they stay null in the AEP file.
+AE_MATCH = {
+    "yy-ramp": ("AndrewYY's _3ECF151",
+                "public AEnhancers list (2011, YY_Ramp+ v2); verify with sample AEP"),
+    "yy-magickey": ("AndrewYY_9715BE2",
+                    "public AEnhancers list (2011, YY_MagicKey v1); verify with sample AEP"),
+    "yy-shockring": ("AndrewY_678FCDA",
+                     "public AEnhancers list (2011, YY_ShockRing v1); verify with sample AEP"),
+}
+AE_MATCH_MISSING = "not found in public sources searched; needs sample AEP"
+
+# One safe, visible Pro amount per effect for preset enrichment.
+PRO_PRESET_PARAM = {
+    "yy-ramp": ("proShowRamp", "proMidAmount", 38),
+    "yy-hextex": ("proShowHex", "proBorderBoost", 30),
+    "yy-magickey": ("proShowKey", "proDespillBoost", 35),
+    "yy-shockring": ("proShowRing", "proTrailAmount", 30),
+    "yy-voronoi": ("proShowCells", "proEdgeGlow", 34),
+    "l3tt3r-m4pp3r2": ("proShowText", "proRgbMask", 28),
+    "retro-dither": ("proShowRetro", "proPixelGrid", 28),
+    "bevelizer": ("proShowBevel", "proFresnel", 34),
+    "tracery": ("proShowHud", "proGridAmount", 20),
+}
+
+
+def specific_params(slug):
+    """Effect-specific Pro section (toggle + 9), neutral defaults."""
+    if slug == "yy-ramp":
+        return [B("proShowRamp", "Pro Ramp: Show Section")] + vis([
+            C("proMidColor", "Pro Ramp: Mid Colour", "#FF2E88"),
+            F("proMidAmount", "Pro Ramp: Mid Amount (%)", 0, 0, 100),
+            F("proMidWidth", "Pro Ramp: Mid Width (%)", 38, 5, 95),
+            F("proStripeAmount", "Pro Ramp: Stripe Amount (%)", 0, 0, 100),
+            F("proStripeFreq", "Pro Ramp: Stripe Frequency", 12, 1, 64),
+            A("proStripeAngle", "Pro Ramp: Stripe Angle", 0),
+            F("proDitherAmount", "Pro Ramp: Dither Amount (%)", 0, 0, 100),
+            F("proEdgeFade", "Pro Ramp: Edge Fade (px)", 0, 0, 400),
+            F("proCenterGlow", "Pro Ramp: Centre Glow (%)", 0, 0, 100),
+        ], "proShowRamp")
+    if slug == "yy-hextex":
+        return [B("proShowHex", "Pro Hex: Show Section")] + vis([
+            F("proRadialFade", "Pro Hex: Radial Fade (%)", 0, 0, 100),
+            F("proFadeRadius", "Pro Hex: Fade Radius (%)", 78, 10, 200),
+            F("proBorderBoost", "Pro Hex: Border Boost (%)", 0, 0, 100),
+            C("proBorderColor", "Pro Hex: Border Boost Colour", "#FFFFFF"),
+            F("proCellShade", "Pro Hex: Cell Shade Variation (%)", 0, 0, 100),
+            F("proInnerShadow", "Pro Hex: Inner Shadow (%)", 0, 0, 100),
+            F("proSparkle", "Pro Hex: Sparkle (%)", 0, 0, 100),
+            F("proSparkleScale", "Pro Hex: Sparkle Scale (px)", 26, 4, 160),
+            F("proHueDrift", "Pro Hex: Hue Drift (deg/s)", 0, -180, 180),
+        ], "proShowHex")
+    if slug == "yy-magickey":
+        return [B("proShowKey", "Pro Key: Show Section")] + vis([
+            F("proEdgeClean", "Pro Key: Edge Clean (%)", 0, 0, 100),
+            F("proEdgeSoft", "Pro Key: Edge Softness (%)", 0, 0, 100),
+            F("proSpillHueShift", "Pro Key: Spill Hue Shift (deg)", 0, -180, 180),
+            F("proShadowOpacity", "Pro Key: Shadow Opacity (%)", 0, 0, 100),
+            F("proFgContrast", "Pro Key: Foreground Contrast (%)", 100, 0, 250),
+            F("proBlackRestore", "Pro Key: Black Restore (%)", 0, 0, 100),
+            F("proWhiteRestore", "Pro Key: White Restore (%)", 0, 0, 100),
+            F("proMatteExpand", "Pro Key: Matte Expand (px)", 0, -24, 24),
+            F("proDespillBoost", "Pro Key: Despill Boost (%)", 0, 0, 100),
+        ], "proShowKey")
+    if slug == "yy-shockring":
+        return [B("proShowRing", "Pro Ring: Show Section")] + vis([
+            F("proTrailAmount", "Pro Ring: Trail Amount (%)", 0, 0, 100),
+            F("proTrailSpacing", "Pro Ring: Trail Spacing (px)", 46, 6, 300),
+            F("proSparkleAmount", "Pro Ring: Sparkle (%)", 0, 0, 100),
+            F("proSparkleScale", "Pro Ring: Sparkle Scale (px)", 30, 4, 180),
+            F("proArcAmount", "Pro Ring: Arc Highlight (%)", 0, 0, 100),
+            A("proArcStart", "Pro Ring: Arc Start", -60),
+            F("proArcLength", "Pro Ring: Arc Length (deg)", 110, 5, 360),
+            F("proInnerGlow", "Pro Ring: Inner Glow (%)", 0, 0, 100),
+            C("proAccentColor", "Pro Ring: Accent Colour", "#FFC93C"),
+        ], "proShowRing")
+    if slug == "yy-voronoi":
+        return [B("proShowCells", "Pro Cells: Show Section")] + vis([
+            F("proEdgeGlow", "Pro Cells: Edge Glow (%)", 0, 0, 100),
+            C("proEdgeGlowColor", "Pro Cells: Edge Glow Colour", "#35E0FF"),
+            F("proDepthShade", "Pro Cells: Depth Shade (%)", 0, 0, 100),
+            F("proSparkle", "Pro Cells: Sparkle (%)", 0, 0, 100),
+            F("proSparkleScale", "Pro Cells: Sparkle Scale (px)", 34, 4, 200),
+            F("proCellContrast", "Pro Cells: Cell Contrast (%)", 100, 0, 300),
+            F("proHueDrift", "Pro Cells: Hue Drift (deg/s)", 0, -180, 180),
+            F("proRadialFade", "Pro Cells: Radial Fade (%)", 0, 0, 100),
+            F("proFadeRadius", "Pro Cells: Fade Radius (%)", 82, 10, 200),
+        ], "proShowCells")
+    if slug == "l3tt3r-m4pp3r2":
+        return [B("proShowText", "Pro Textmode: Show Section")] + vis([
+            F("proPhosphor", "Pro Textmode: Phosphor (%)", 0, 0, 100),
+            C("proPhosphorColor", "Pro Textmode: Phosphor Colour", "#33FF66"),
+            F("proRgbMask", "Pro Textmode: RGB Mask (%)", 0, 0, 100),
+            F("proMaskScale", "Pro Textmode: Mask Scale (px)", 3, 1, 16),
+            F("proCurvature", "Pro Textmode: Curvature Shade (%)", 0, 0, 100),
+            F("proBloom", "Pro Textmode: Bloom (%)", 0, 0, 100),
+            F("proBloomThresh", "Pro Textmode: Bloom Threshold (%)", 45, 0, 95),
+            F("proInterlace", "Pro Textmode: Interlace (%)", 0, 0, 100),
+            F("proRollBar", "Pro Textmode: Roll Bar (%)", 0, 0, 100),
+        ], "proShowText")
+    if slug == "retro-dither":
+        return [B("proShowRetro", "Pro Retro: Show Section")] + vis([
+            F("proPixelGrid", "Pro Retro: Pixel Grid (%)", 0, 0, 100),
+            F("proGridScale", "Pro Retro: Grid Scale (px)", 4, 1, 32),
+            F("proRgbMask", "Pro Retro: RGB Mask (%)", 0, 0, 100),
+            F("proPhosphor", "Pro Retro: Phosphor (%)", 0, 0, 100),
+            C("proPhosphorColor", "Pro Retro: Phosphor Colour", "#FFB000"),
+            F("proPaletteHue", "Pro Retro: Palette Hue (deg)", 0, -180, 180),
+            F("proScanRoll", "Pro Retro: Scan Roll (%)", 0, 0, 100),
+            F("proRollSpeed", "Pro Retro: Roll Speed", 0.35, -3, 3),
+            F("proCrtCorner", "Pro Retro: CRT Corners (%)", 0, 0, 100),
+        ], "proShowRetro")
+    if slug == "bevelizer":
+        return [B("proShowBevel", "Pro Bevel: Show Section")] + vis([
+            F("proFresnel", "Pro Bevel: Fresnel (%)", 0, 0, 100),
+            C("proFresnelColor", "Pro Bevel: Fresnel Colour", "#BFE3FF"),
+            F("proAoAmount", "Pro Bevel: Ambient Occlusion (%)", 0, 0, 100),
+            F("proEnvContrast", "Pro Bevel: Env Contrast (%)", 100, 0, 300),
+            F("proReflection", "Pro Bevel: Reflection Streak (%)", 0, 0, 100),
+            A("proReflectionAngle", "Pro Bevel: Reflection Angle", -35),
+            F("proSparkle", "Pro Bevel: Sparkle (%)", 0, 0, 100),
+            F("proSparkleScale", "Pro Bevel: Sparkle Scale (px)", 22, 4, 160),
+            F("proEdgePolish", "Pro Bevel: Edge Polish (%)", 0, 0, 100),
+        ], "proShowBevel")
+    return [B("proShowHud", "Pro HUD: Show Section")] + vis([
+        F("proGridAmount", "Pro HUD: Grid Amount (%)", 0, 0, 100),
+        F("proGridScale", "Pro HUD: Grid Scale (px)", 90, 16, 480),
+        C("proGridColor", "Pro HUD: Grid Colour", "#2EFF5E"),
+        F("proSweepAmount", "Pro HUD: Scan Sweep (%)", 0, 0, 100),
+        F("proSweepSpeed", "Pro HUD: Sweep Speed", 0.22, -2, 2),
+        F("proPulseAmount", "Pro HUD: Overlay Pulse (%)", 0, 0, 100),
+        F("proPulseSpeed", "Pro HUD: Pulse Speed (Hz)", 1.4, 0, 10),
+        F("proBackdrop", "Pro HUD: Backdrop Dim (%)", 0, 0, 100),
+        F("proCornerFrame", "Pro HUD: Corner Frame (%)", 0, 0, 100),
+    ], "proShowHud")
+
+
+SPECIFIC_GLSL = {
+    "yy-ramp": r"""
+vec4 yy_pro(vec4 res, vec4 src, vec2 uv) {
+    if (proShowRamp < 0.5) return res;
+    vec3 c = res.rgb; float a = res.a;
+    float lum = fx_luma(c);
+    float midBand = exp(-pow((lum - 0.32) / max(proMidWidth * 0.01, 0.03), 2.0));
+    c = mix(c, proMidColor.rgb, midBand * proMidAmount * 0.01);
+    vec2 p = fx_px(uv);
+    float stripe = 0.5 + 0.5 * sin(dot(fx_rot(p, -proStripeAngle),
+        vec2(1.0, 0.0)) / max(220.0 / max(proStripeFreq, 0.5), 2.0) * 6.28318);
+    c *= 1.0 + (stripe - 0.5) * proStripeAmount * 0.008;
+    c += vec3(fx_hash(floor(p) + float(seed)) - 0.5) * proDitherAmount * 0.0016;
+    float cd = length(aurea_layer_uv(uv) - 0.5) * 1.42;
+    c += proMidColor.rgb * exp(-cd * cd * 3.2) * proCenterGlow * 0.006;
+    if (proEdgeFade > 0.01) {
+        vec2 luv = aurea_layer_uv(uv);
+        vec2 dEdge = min(luv, 1.0 - luv) * aurea.region.zw;
+        a *= smoothstep(0.0, proEdgeFade, min(dEdge.x, dEdge.y));
+    }
+    return vec4(max(c, vec3(0.0)), clamp(a, 0.0, 1.0));
+}
+""",
+    "yy-hextex": r"""
+vec4 yy_pro(vec4 res, vec4 src, vec2 uv) {
+    if (proShowHex < 0.5) return res;
+    vec3 c = res.rgb; float a = res.a;
+    vec2 p = fx_px(uv);
+    float lum = fx_luma(c);
+    float borderBand = smoothstep(0.35, 0.85, lum) * a;
+    c = mix(c, proBorderColor.rgb, borderBand * proBorderBoost * 0.006);
+    float cellHash = fx_hash(floor(p / max(diameter, 8.0)) + float(seed) * 0.43);
+    c *= 1.0 + (cellHash - 0.5) * proCellShade * 0.01;
+    c *= 1.0 - (1.0 - clamp(lum * 2.2, 0.0, 1.0)) * proInnerShadow * 0.005 * a;
+    float spark = step(0.985, fx_hash(floor(p / max(proSparkleScale, 2.0)) +
+                                      floor(aurea.time.x * 3.0)));
+    c += vec3(spark) * proSparkle * 0.01 * a;
+    if (abs(proHueDrift) > 0.01) {
+        vec3 hsv = fx_rgb2hsv(fx_srgb(c));
+        hsv.x = fract(hsv.x + aurea.time.x * proHueDrift / 360.0);
+        c = fx_lin(fx_hsv2rgb(hsv));
+    }
+    float rd = length(aurea_layer_uv(uv) - anchorPoint) * 1.42;
+    a *= 1.0 - smoothstep(proFadeRadius * 0.01, proFadeRadius * 0.01 + 0.35, rd) *
+               proRadialFade * 0.01;
+    return vec4(max(c, vec3(0.0)), clamp(a, 0.0, 1.0));
+}
+""",
+    "yy-magickey": r"""
+vec4 yy_pro(vec4 res, vec4 src, vec2 uv) {
+    if (proShowKey < 0.5) return res;
+    vec3 c = res.rgb; float a = res.a;
+    float edgeBand = a * (1.0 - a) * 4.0;
+    float lum = fx_luma(c);
+    c = mix(c, vec3(lum), edgeBand * proDespillBoost * 0.008);
+    if (abs(proSpillHueShift) > 0.01) {
+        vec3 hsv = fx_rgb2hsv(fx_srgb(c));
+        hsv.x = fract(hsv.x + proSpillHueShift / 360.0 * edgeBand);
+        c = fx_lin(fx_hsv2rgb(hsv));
+    }
+    c = ((c - 0.18) * (proFgContrast * 0.01) + 0.18);
+    c = mix(c, vec3(0.0), pow(clamp(1.0 - lum, 0.0, 1.0), 3.0) *
+            proBlackRestore * 0.006);
+    c = mix(c, vec3(1.0), pow(clamp(lum, 0.0, 1.0), 3.0) *
+            proWhiteRestore * 0.006);
+    float srcBlurA = fx_blur_src(uv, max(abs(proMatteExpand), 1.0), 16).a;
+    if (abs(proMatteExpand) > 0.01)
+        a = proMatteExpand > 0.0 ? max(a, srcBlurA * a * 1.6)
+                                 : min(a, mix(a, srcBlurA, 0.65));
+    a = mix(a, smoothstep(0.08, 0.92, a), proEdgeClean * 0.01);
+    a = pow(clamp(a, 0.0, 1.0), 1.0 / (1.0 + proEdgeSoft * 0.02));
+    float shadow = clamp(1.0 - fx_luma(src.rgb) * 2.4, 0.0, 1.0) * src.a;
+    a = max(a, shadow * proShadowOpacity * 0.01 * (1.0 - a));
+    return vec4(max(c, vec3(0.0)), clamp(a, 0.0, 1.0));
+}
+""",
+    "yy-shockring": r"""
+vec4 yy_pro(vec4 res, vec4 src, vec2 uv) {
+    if (proShowRing < 0.5) return res;
+    vec3 c = res.rgb; float a = res.a;
+    vec2 p = fx_px(uv);
+    vec2 center = centerPoint * aurea.region.zw;
+    vec2 rel = p - center;
+    float dist = length(rel);
+    float trail = 0.0;
+    for (int i = 1; i <= 3; ++i)
+        trail += exp(-abs(dist - ringRadius + float(i) * proTrailSpacing) /
+                     max(proTrailSpacing * 0.22, 2.0)) / float(i);
+    c += proAccentColor.rgb * trail * proTrailAmount * 0.004;
+    a = clamp(a + trail * proTrailAmount * 0.0025, 0.0, 1.0);
+    float ringBand = exp(-abs(dist - ringRadius) / max(expansion, 4.0));
+    float spark = step(0.97, fx_hash(floor(p / max(proSparkleScale, 2.0)) +
+                                     floor(aurea.time.x * 4.0)));
+    c += vec3(spark) * ringBand * proSparkleAmount * 0.01;
+    float angDeg = degrees(atan(rel.y, rel.x));
+    float arcRel = mod(angDeg - degrees(proArcStart) + 360.0, 360.0);
+    float arcMask = (1.0 - smoothstep(proArcLength - 8.0, proArcLength, arcRel)) *
+                    ringBand;
+    c = mix(c, proAccentColor.rgb, arcMask * proArcAmount * 0.01);
+    float inner = exp(-dist / max(ringRadius * 0.55, 8.0));
+    c += proAccentColor.rgb * inner * proInnerGlow * 0.005;
+    return vec4(max(c, vec3(0.0)), clamp(a, 0.0, 1.0));
+}
+""",
+    "yy-voronoi": r"""
+vec4 yy_pro(vec4 res, vec4 src, vec2 uv) {
+    if (proShowCells < 0.5) return res;
+    vec3 c = res.rgb; float a = res.a;
+    vec2 p = fx_px(uv);
+    float lum = fx_luma(c);
+    c = ((c - 0.18) * (proCellContrast * 0.01) + 0.18);
+    float edgeBand = exp(-pow((lum - 0.42) / 0.16, 2.0));
+    c += proEdgeGlowColor.rgb * edgeBand * proEdgeGlow * 0.005 * a;
+    c *= 1.0 - pow(clamp(1.0 - lum, 0.0, 1.0), 2.0) * proDepthShade * 0.006;
+    float spark = step(0.985, fx_hash(floor(p / max(proSparkleScale, 2.0)) +
+                                      float(seed)));
+    c += vec3(spark) * proSparkle * 0.008 * a;
+    if (abs(proHueDrift) > 0.01) {
+        vec3 hsv = fx_rgb2hsv(fx_srgb(c));
+        hsv.x = fract(hsv.x + aurea.time.x * proHueDrift / 360.0);
+        c = fx_lin(fx_hsv2rgb(hsv));
+    }
+    float rd = length(aurea_layer_uv(uv) - 0.5) * 1.42;
+    a *= 1.0 - smoothstep(proFadeRadius * 0.01, proFadeRadius * 0.01 + 0.35, rd) *
+               proRadialFade * 0.01;
+    return vec4(max(c, vec3(0.0)), clamp(a, 0.0, 1.0));
+}
+""",
+    "l3tt3r-m4pp3r2": r"""
+vec4 yy_pro(vec4 res, vec4 src, vec2 uv) {
+    if (proShowText < 0.5) return res;
+    vec3 c = res.rgb; float a = res.a;
+    vec2 p = fx_px(uv);
+    float lum = fx_luma(c);
+    c = mix(c, proPhosphorColor.rgb * max(lum, 0.04), proPhosphor * 0.008);
+    float maskCol = mod(floor(p.x / max(proMaskScale, 0.5)), 3.0);
+    vec3 maskRgb = maskCol < 0.5 ? vec3(1.25, 0.72, 0.72)
+                 : maskCol < 1.5 ? vec3(0.72, 1.25, 0.72)
+                                 : vec3(0.72, 0.72, 1.25);
+    c *= mix(vec3(1.0), maskRgb, proRgbMask * 0.01);
+    c *= 1.0 - step(0.5, mod(floor(p.y), 2.0)) * proInterlace * 0.004;
+    float roll = exp(-pow((fract(aurea_layer_uv(uv).y - aurea.time.x * 0.14) -
+                            0.5) * 6.0, 2.0));
+    c *= 1.0 + roll * proRollBar * 0.006;
+    float bloomBand = smoothstep(proBloomThresh * 0.01,
+                                 proBloomThresh * 0.01 + 0.35, lum);
+    c += c * bloomBand * proBloom * 0.008;
+    float cd = length(aurea_layer_uv(uv) - 0.5) * 1.42;
+    c *= 1.0 - smoothstep(0.62, 1.05, cd) * proCurvature * 0.007;
+    return vec4(max(c, vec3(0.0)), clamp(a, 0.0, 1.0));
+}
+""",
+    "retro-dither": r"""
+vec4 yy_pro(vec4 res, vec4 src, vec2 uv) {
+    if (proShowRetro < 0.5) return res;
+    vec3 c = res.rgb; float a = res.a;
+    vec2 p = fx_px(uv);
+    float lum = fx_luma(c);
+    if (abs(proPaletteHue) > 0.01) {
+        vec3 hsv = fx_rgb2hsv(fx_srgb(c));
+        hsv.x = fract(hsv.x + proPaletteHue / 360.0);
+        c = fx_lin(fx_hsv2rgb(hsv));
+    }
+    c = mix(c, proPhosphorColor.rgb * max(lum, 0.04), proPhosphor * 0.008);
+    vec2 grid = abs(fract(p / max(proGridScale, 0.5)) - 0.5);
+    float gridLine = smoothstep(0.42, 0.5, max(grid.x, grid.y));
+    c *= 1.0 - gridLine * proPixelGrid * 0.007;
+    float maskCol = mod(floor(p.x), 3.0);
+    vec3 maskRgb = maskCol < 0.5 ? vec3(1.22, 0.75, 0.75)
+                 : maskCol < 1.5 ? vec3(0.75, 1.22, 0.75)
+                                 : vec3(0.75, 0.75, 1.22);
+    c *= mix(vec3(1.0), maskRgb, proRgbMask * 0.01);
+    float roll = exp(-pow((fract(aurea_layer_uv(uv).y -
+                            aurea.time.x * proRollSpeed) - 0.5) * 7.0, 2.0));
+    c *= 1.0 + roll * proScanRoll * 0.006;
+    float cd = length(aurea_layer_uv(uv) - 0.5) * 1.42;
+    c *= 1.0 - smoothstep(0.7, 1.08, cd) * proCrtCorner * 0.008;
+    return vec4(max(c, vec3(0.0)), clamp(a, 0.0, 1.0));
+}
+""",
+    "bevelizer": r"""
+vec4 yy_pro(vec4 res, vec4 src, vec2 uv) {
+    if (proShowBevel < 0.5) return res;
+    vec3 c = res.rgb; float a = res.a;
+    vec2 p = fx_px(uv);
+    float lum = fx_luma(c);
+    c = ((c - 0.18) * (proEnvContrast * 0.01) + 0.18);
+    float rimBand = exp(-pow((lum - 0.38) / 0.2, 2.0)) * a;
+    c += proFresnelColor.rgb * rimBand * proFresnel * 0.006;
+    c *= 1.0 - pow(clamp(1.0 - lum, 0.0, 1.0), 2.0) * proAoAmount * 0.006 * a;
+    float streakCoord = dot(fx_rot(p, -proReflectionAngle), vec2(1.0, 0.0));
+    float streak = exp(-pow(fract(streakCoord / 420.0) - 0.5, 2.0) * 18.0);
+    c += vec3(streak) * proReflection * 0.004 * a;
+    float spark = step(0.988, fx_hash(floor(p / max(proSparkleScale, 2.0)) +
+                                      floor(aurea.time.x * 2.0)));
+    c += vec3(spark) * proSparkle * 0.01 * a;
+    c = mix(c, c * (0.72 + 0.62 * clamp(lum, 0.0, 1.0)),
+            proEdgePolish * 0.01);
+    return vec4(max(c, vec3(0.0)), clamp(a, 0.0, 1.0));
+}
+""",
+    "tracery": r"""
+vec4 yy_pro(vec4 res, vec4 src, vec2 uv) {
+    if (proShowHud < 0.5) return res;
+    vec3 c = res.rgb; float a = res.a;
+    vec2 p = fx_px(uv);
+    vec2 luv = aurea_layer_uv(uv);
+    c = mix(c, c * 0.35, proBackdrop * 0.01 * (1.0 - a));
+    vec2 grid = abs(fract(p / max(proGridScale, 4.0)) - 0.5);
+    float gridLine = smoothstep(0.485, 0.5, max(grid.x, grid.y));
+    c = mix(c, proGridColor.rgb, gridLine * proGridAmount * 0.01);
+    a = max(a, gridLine * proGridAmount * 0.006);
+    float sweepPos = fract(aurea.time.x * proSweepSpeed);
+    float sweep = exp(-pow((luv.x - sweepPos) * 9.0, 2.0));
+    c += proGridColor.rgb * sweep * proSweepAmount * 0.005;
+    float pulse = 0.5 + 0.5 * sin(aurea.time.x * proPulseSpeed * 6.28318);
+    c *= 1.0 + (pulse - 0.5) * proPulseAmount * 0.008 * a;
+    vec2 cornerD = min(luv, 1.0 - luv);
+    float frame = (1.0 - smoothstep(0.012, 0.02, min(cornerD.x, cornerD.y))) *
+                  step(max(cornerD.x, cornerD.y), 0.16);
+    c = mix(c, proGridColor.rgb, frame * proCornerFrame * 0.01);
+    a = max(a, frame * proCornerFrame * 0.008);
+    return vec4(max(c, vec3(0.0)), clamp(a, 0.0, 1.0));
+}
+""",
+}
+
+
+def v3_params(slug):
+    """Shared V3 extension sections + effect-specific Pro section."""
+    P = []
+    P += [B("v3ShowMask", "Masking: Show Section"),
+          L("v3Matte", "Masking: Matte Layer"),
+          L("v3Background", "Masking: Background Layer")]
+    P += vis([
+        E("v3MatteUse", "Masking: Matte Use",
+          ["Luminance", "Alpha", "Red", "Green", "Blue"]),
+        B("v3MatteInvert", "Masking: Invert Matte"),
+        F("v3MatteOpacity", "Masking: Matte Opacity (%)", 100, 0, 100),
+        F("v3MatteFeather", "Masking: Matte Feather (px)", 0, 0, 100),
+        F("v3MatteChoke", "Masking: Matte Choke (%)", 0, -50, 50),
+        F("v3BgBrightness", "Masking: Background Brightness (%)", 100, 0, 400),
+        F("v3BgOpacity", "Masking: Background Opacity (%)", 100, 0, 100),
+        E("v3BgBlend", "Masking: Background Blend",
+          ["Under Result", "Over Result", "Screen", "Add"]),
+    ], "v3ShowMask")
+    P += [B("v3ShowColor", "V3 Color: Show Section")]
+    P += vis([
+        F("v3BlackPoint", "V3 Color: Black Point", 0, -0.5, 0.5),
+        F("v3WhitePoint", "V3 Color: White Point", 1, 0.5, 2),
+        F("v3LiftR", "V3 Color: Lift Red", 0, -0.5, 0.5),
+        F("v3LiftG", "V3 Color: Lift Green", 0, -0.5, 0.5),
+        F("v3LiftB", "V3 Color: Lift Blue", 0, -0.5, 0.5),
+        F("v3GainR", "V3 Color: Gain Red", 1, 0, 4),
+        F("v3GainG", "V3 Color: Gain Green", 1, 0, 4),
+        F("v3GainB", "V3 Color: Gain Blue", 1, 0, 4),
+        F("v3Vibrance", "V3 Color: Vibrance (%)", 0, -100, 200),
+        C("v3ShadowTint", "V3 Color: Shadow Tint", "#10203C"),
+        F("v3ShadowTintAmt", "V3 Color: Shadow Tint (%)", 0, 0, 100),
+        C("v3HighTint", "V3 Color: Highlight Tint", "#FFE2B8"),
+        F("v3HighTintAmt", "V3 Color: Highlight Tint (%)", 0, 0, 100),
+        F("v3SoftClip", "V3 Color: Soft Clip (%)", 0, 0, 100),
+    ], "v3ShowColor")
+    P += [B("v3ShowDetail", "V3 Detail: Show Section")]
+    P += vis([
+        F("v3Sharpen", "V3 Detail: Source Sharpen (%)", 0, 0, 300),
+        F("v3SharpenRadius", "V3 Detail: Sharpen Radius (px)", 2, 0.5, 24),
+        F("v3Clarity", "V3 Detail: Clarity (%)", 0, -100, 200),
+        F("v3Texture", "V3 Detail: Texture (%)", 0, -100, 200),
+        F("v3EdgeDarken", "V3 Detail: Edge Darken (%)", 0, 0, 100),
+        F("v3EdgeLighten", "V3 Detail: Edge Lighten (%)", 0, 0, 100),
+        F("v3Halation", "V3 Detail: Halation (%)", 0, 0, 200),
+        F("v3HalationRadius", "V3 Detail: Halation Radius (px)", 26, 1, 180),
+        F("v3ChromaFringe", "V3 Detail: Chromatic Fringe (px)", 0, 0, 32),
+        A("v3ChromaAngle", "V3 Detail: Fringe Angle", 0),
+        F("v3Dither", "V3 Detail: Output Dither (%)", 0, 0, 100),
+        F("v3Posterize", "V3 Detail: Posterize Mix (%)", 0, 0, 100),
+    ], "v3ShowDetail")
+    P += [B("v3ShowAnim", "V3 Texture/Anim: Show Section")]
+    P += vis([
+        F("v3GrainAmt", "V3 Texture: Grain Amount (%)", 0, 0, 100),
+        F("v3GrainSize", "V3 Texture: Grain Size (px)", 1.5, 0.5, 8),
+        F("v3GrainColor", "V3 Texture: Grain Colour (%)", 0, 0, 100),
+        I("v3Seed", "V3 Texture: Seed", 11, 0, 999),
+        F("v3Flicker", "V3 Anim: Flicker (%)", 0, 0, 100),
+        F("v3FlickerSpeed", "V3 Anim: Flicker Speed (Hz)", 8, 0.1, 60),
+        F("v3Pulse", "V3 Anim: Pulse Amount (%)", 0, 0, 100),
+        F("v3PulseSpeed", "V3 Anim: Pulse Speed (Hz)", 1, 0.01, 10),
+        F("v3PulsePhase", "V3 Anim: Pulse Phase (deg)", 0, -360, 360),
+        F("v3VigAmt", "V3 Texture: Vignette (%)", 0, 0, 100),
+        C("v3VigColor", "V3 Texture: Vignette Colour", "#000000"),
+    ], "v3ShowAnim")
+    P += [B("v3ShowAlpha", "V3 Alpha/Blend: Show Section")]
+    P += vis([
+        F("v3AlphaGain", "V3 Alpha: Gain (%)", 100, 0, 400),
+        F("v3AlphaGamma", "V3 Alpha: Gamma", 1, 0.1, 4),
+        F("v3AlphaChoke", "V3 Alpha: Choke (px)", 0, -32, 32),
+        F("v3PremultFix", "V3 Alpha: Premultiply Fix (%)", 0, 0, 100),
+        E("v3BlendMode", "V3 Blend: Mode", BLEND),
+        F("v3BlendAmt", "V3 Blend: Blend Amount (%)", 0, 0, 100),
+        F("v3Opacity", "V3 Blend: Opacity (%)", 100, 0, 100),
+    ], "v3ShowAlpha")
+    P += specific_params(slug)
+    return P
+
+
+V3_GLSL = r"""
+vec4 yy_v3_post(vec4 premul, vec2 uv) {
+    vec4 src = fx_straight(fx_src(uv));
+    vec4 res = fx_straight(premul);
+    vec3 c = max(res.rgb, vec3(0.0));
+    float a = clamp(res.a, 0.0, 1.0);
+    vec4 pro = yy_pro(vec4(c, a), src, uv);
+    c = max(pro.rgb, vec3(0.0)); a = clamp(pro.a, 0.0, 1.0);
+    if (v3ShowMask > 0.5 && v3Background_connected) {
+        vec4 bg = fx_straight(textureLod(v3Background, uv, 0.0));
+        vec3 bgRgb = bg.rgb * (v3BgBrightness * 0.01);
+        float bk = clamp(bg.a, 0.0, 1.0) * v3BgOpacity * 0.01;
+        int bm = int(floor(v3BgBlend + 0.5));
+        if (bm == 0) { c = mix(bgRgb, c, a); a = max(a, bk); }
+        else if (bm == 1) { c = mix(c, bgRgb, bk); a = max(a, bk); }
+        else if (bm == 2) c = 1.0 - (1.0 - clamp(c, 0.0, 1.0)) *
+                               (1.0 - clamp(bgRgb, 0.0, 1.0) * bk);
+        else c += bgRgb * bk;
+    }
+    if (v3ShowColor > 0.5) {
+        c = (c - v3BlackPoint) / max(v3WhitePoint - v3BlackPoint, 0.01);
+        c = max(c, vec3(0.0)) * vec3(v3GainR, v3GainG, v3GainB) +
+            vec3(v3LiftR, v3LiftG, v3LiftB);
+        float lum0 = fx_luma(c);
+        float sat0 = max(c.r, max(c.g, c.b)) - min(c.r, min(c.g, c.b));
+        c = mix(vec3(lum0), c, 1.0 + v3Vibrance * 0.01 *
+                (1.0 - clamp(sat0, 0.0, 1.0)));
+        float shW = pow(clamp(1.0 - lum0, 0.0, 1.0), 2.0);
+        float hiW = pow(clamp(lum0, 0.0, 1.0), 2.0);
+        c = mix(c, v3ShadowTint.rgb * max(lum0, 0.05),
+                shW * v3ShadowTintAmt * 0.01);
+        c = mix(c, v3HighTint.rgb * max(lum0, 0.05),
+                hiW * v3HighTintAmt * 0.01);
+        if (v3SoftClip > 0.01) {
+            float knee = 1.0 - v3SoftClip * 0.005;
+            c = mix(c, knee + (c - knee) / (1.0 + max(c - knee, vec3(0.0))),
+                    step(vec3(knee), c));
+        }
+        c = max(c, vec3(0.0));
+    }
+    if (v3ShowDetail > 0.5) {
+        float lum1 = fx_luma(c);
+        c = mix(c, c * (0.72 + 0.62 * clamp(lum1, 0.0, 1.0)),
+                v3Clarity * 0.01);
+        if (abs(v3Sharpen) > 0.01 || abs(v3Texture) > 0.01 ||
+            v3EdgeDarken > 0.01 || v3EdgeLighten > 0.01) {
+            vec3 blurred = fx_straight(fx_blur_src(uv, v3SharpenRadius, 16)).rgb;
+            vec3 hp = src.rgb - blurred;
+            c += hp * (v3Sharpen * 0.01 + v3Texture * 0.004);
+            float edge = clamp(length(hp) * 3.0, 0.0, 1.0);
+            c *= 1.0 - edge * v3EdgeDarken * 0.005;
+            c += vec3(edge) * v3EdgeLighten * 0.003;
+        }
+        if (v3Halation > 0.01) {
+            vec3 halo = fx_straight(fx_blur_src(uv, v3HalationRadius, 20)).rgb;
+            c += max(halo - vec3(0.42), vec3(0.0)) * vec3(1.0, 0.32, 0.12) *
+                 v3Halation * 0.012;
+        }
+        if (v3ChromaFringe > 0.01) {
+            vec2 off = fx_uv(fx_dir(v3ChromaAngle) * v3ChromaFringe);
+            float k = clamp(v3ChromaFringe / 32.0, 0.0, 1.0);
+            c.r = mix(c.r, fx_straight(fx_src(uv + off)).r, k * 0.7);
+            c.b = mix(c.b, fx_straight(fx_src(uv - off)).b, k * 0.7);
+        }
+        if (v3Posterize > 0.01) {
+            vec3 post = floor(clamp(c, 0.0, 1.0) * 7.0 + 0.5) / 7.0;
+            c = mix(c, post, v3Posterize * 0.01);
+        }
+        c += vec3(fx_hash(floor(fx_px(uv))) - 0.5) * v3Dither * 0.0006;
+        c = max(c, vec3(0.0));
+    }
+    if (v3ShowAnim > 0.5) {
+        if (v3GrainAmt > 0.01) {
+            vec2 gp = floor(fx_px(uv) / max(v3GrainSize, 0.5));
+            float gt = floor(aurea.time.y);
+            float g1 = fx_hash(gp + vec2(float(v3Seed) * 0.37, gt * 13.7)) - 0.5;
+            vec3 gcol = vec3(fx_hash(gp + 31.7 + gt), fx_hash(gp + 57.3 + gt),
+                             fx_hash(gp + 91.1 + gt)) - 0.5;
+            c += mix(vec3(g1), gcol, v3GrainColor * 0.01) * v3GrainAmt * 0.003;
+        }
+        if (v3Flicker > 0.01) {
+            float fl = fx_hash(vec2(floor(aurea.time.x * v3FlickerSpeed),
+                                    float(v3Seed)));
+            c *= 1.0 + (fl - 0.5) * 2.0 * v3Flicker * 0.01;
+        }
+        c *= 1.0 + sin(aurea.time.x * v3PulseSpeed * 6.28318 +
+                       radians(v3PulsePhase)) * v3Pulse * 0.005;
+        if (v3VigAmt > 0.01) {
+            float vd = length(aurea_layer_uv(uv) - 0.5) * 1.42;
+            c = mix(c, v3VigColor.rgb,
+                    smoothstep(0.55, 1.05, vd) * v3VigAmt * 0.01);
+        }
+        c = max(c, vec3(0.0));
+    }
+    if (v3ShowAlpha > 0.5) {
+        a = pow(clamp(a * v3AlphaGain * 0.01, 0.0, 1.0),
+                1.0 / max(v3AlphaGamma, 0.05));
+        if (abs(v3AlphaChoke) > 0.01) {
+            float na = fx_blur_src(uv, abs(v3AlphaChoke), 12).a;
+            a = clamp(v3AlphaChoke > 0.0 ? min(a, na + 0.25) : max(a, na * a),
+                      0.0, 1.0);
+        }
+        c = mix(c, c * max(a, 0.001), v3PremultFix * 0.01);
+        if (v3BlendAmt > 0.01)
+            c = mix(c, fx_blend(src.rgb, c, v3BlendMode), v3BlendAmt * 0.01);
+        a *= v3Opacity * 0.01;
+    }
+    if (v3ShowMask > 0.5 && v3Matte_connected) {
+        vec4 m = fx_straight(textureLod(v3Matte, uv, 0.0));
+        int mu = int(floor(v3MatteUse + 0.5));
+        float mv = mu == 0 ? fx_luma(m.rgb) : mu == 1 ? m.a
+                 : mu == 2 ? m.r : mu == 3 ? m.g : m.b;
+        if (v3MatteInvert > 0.5) mv = 1.0 - mv;
+        if (v3MatteFeather > 0.01) {
+            vec2 e = fx_uv(vec2(v3MatteFeather));
+            float avg = 0.25 * (textureLod(v3Matte, uv + vec2(e.x, 0.0), 0.0).a +
+                                textureLod(v3Matte, uv - vec2(e.x, 0.0), 0.0).a +
+                                textureLod(v3Matte, uv + vec2(0.0, e.y), 0.0).a +
+                                textureLod(v3Matte, uv - vec2(0.0, e.y), 0.0).a);
+            mv = mix(mv, avg, clamp(v3MatteFeather / 100.0, 0.0, 1.0));
+        }
+        mv = clamp(mv + v3MatteChoke * 0.01, 0.0, 1.0) *
+             v3MatteOpacity * 0.01;
+        c = mix(src.rgb, c, mv);
+        a = mix(src.a, a, mv);
+    }
+    return fx_out(vec4(max(c, vec3(0.0)), clamp(a, 0.0, 1.0)));
+}
+"""
 
 
 FINISH_GLSL = r"""
@@ -203,8 +839,20 @@ def plugin(slug, vendor, vendor_slug, name, category, summary, params, presets,
                f"para o AUREA, escrito do zero. Sem vinculo com a {vendor}.")
     assert len(desc_en) <= 512 and len(desc_pt) <= 512, (slug, len(desc_en), len(desc_pt))
     assert len(category) <= 32, category
-    assert 50 <= len(params) <= 65, (slug, len(params))
-    assert len(presets) >= 14, (slug, len(presets))
+    params = params + v3_params(slug)
+    assert 90 <= len(params) <= 160, (slug, len(params))
+    assert len(presets) == 14, (slug, len(presets))
+    # Original controls first, in documented order.
+    orig = ORIGINAL_IDS[slug]
+    assert [q["id"] for q in params[:len(orig)]] == orig, slug
+    # visible_if audit: gated params point at an earlier bool toggle.
+    seen = {}
+    for q in params:
+        vi = q.get("visible_if")
+        if vi is not None:
+            assert vi["param"] in seen and seen[vi["param"]]["type"] == "bool", (slug, q["id"])
+            assert vi["equals"] is True, (slug, q["id"])
+        seen[q["id"]] = q
     by_id = {}
     for p in params:
         assert p["id"] not in by_id, (slug, p["id"])
@@ -254,6 +902,42 @@ def plugin(slug, vendor, vendor_slug, name, category, summary, params, presets,
             for k, v in dict(ccGamma=1.25, ccLift=6, ccGain=112, ccTint=14).items():
                 if k in by_id and k not in pr["set"]:
                     pr["set"][k] = v
+    # V3 preset enrichment: non-default, non-view presets switch the V3
+    # colour/detail/texture + Pro sections on with modest, varied values
+    # (explicit preset values win). Mask/Alpha stay off (need layers /
+    # would fight the core alpha). Default stays promo-clean.
+    _v3_cycle = [
+        dict(v3Vibrance=24, v3Clarity=22, v3Halation=14, v3GrainAmt=10),
+        dict(v3Vibrance=-16, v3Clarity=34, v3EdgeDarken=18, v3GrainAmt=16),
+        dict(v3Vibrance=38, v3Texture=26, v3Halation=24, v3Pulse=8),
+        dict(v3ShadowTintAmt=26, v3HighTintAmt=20, v3Clarity=14, v3GrainAmt=8),
+        dict(v3Vibrance=14, v3EdgeLighten=22, v3Dither=30, v3Flicker=6),
+        dict(v3Vibrance=30, v3Clarity=28, v3Posterize=16, v3VigAmt=14),
+    ]
+    _pro_toggle, _pro_param, _pro_base = PRO_PRESET_PARAM[slug]
+    _vi = 0
+    for pr in presets:
+        if pr["name"] == "Default":
+            continue
+        if any(k in pr["set"] for k in ("outputMode", "viewMode", "showMode",
+                                        "maskPreview")):
+            continue
+        vals = dict(_v3_cycle[_vi % len(_v3_cycle)])
+        vals.update({"v3ShowColor": True, "v3ShowDetail": True,
+                     "v3ShowAnim": True, _pro_toggle: True,
+                     _pro_param: round(_pro_base * (0.65 + 0.18 * (_vi % 4)))})
+        _vi += 1
+        for k, v in vals.items():
+            if k in by_id and k not in pr["set"]:
+                pr["set"][k] = v
+    # Wrap the final pass: core result -> yy_pro -> yy_v3_post.
+    _body, _scale = passes[-1]
+    assert _body.count("vec4 aurea_main(vec2 uv)") == 1, slug
+    _body = _body.replace("vec4 aurea_main(vec2 uv)",
+                          "vec4 yy_core_main(vec2 uv)")
+    _body += SPECIFIC_GLSL[slug] + V3_GLSL + (
+        "\nvec4 aurea_main(vec2 uv) { return yy_v3_post(yy_core_main(uv), uv); }\n")
+    passes = list(passes[:-1]) + [(_body, _scale)]
     manifest_passes = []
     shaders = {}
     for i, (body, scale) in enumerate(passes, start=1):
@@ -272,7 +956,7 @@ def plugin(slug, vendor, vendor_slug, name, category, summary, params, presets,
     manifest = {
         "aureaPlugin": 3.1,
         "id": f"community.{vendor_slug}.{slug}",
-        "version": "1.1.0",
+        "version": "3.0.0",
         "author": "aurea-plugins (independent implementation)",
         "name": {"en": name, "pt-BR": name},
         "description": {"en": desc_en, "pt-BR": desc_pt},
@@ -293,7 +977,7 @@ PLUGINS = []
 # Original order: start/end point+colour+opacity, shape, midpoint, scatter,
 # blend mode. Extras after, finish last.
 PLUGINS.append(plugin(
-    "yy-ramp", "AndrewYang", "andrewyang", "YY_Ramp", "AndrewYang Generate",
+    "yy-ramp", "AndrewYang", "andrewyang", "YY_Ramp+", "AndrewYang Generate",
     "Gradient ramp like the original: start/end colour and opacity, linear, "
     "radial, angle, reflected and diamond shapes, midpoint, scatter and "
     "20 blend modes, plus custom gradient, repeat and animation.",
@@ -618,7 +1302,7 @@ PLUGINS.append(plugin(
         F("despillAmount", "Despill Amount (%)", 85, 0, 100),
         F("despillSize", "Despill Size (0-1)", 0.35, 0, 1),
         E("outputMode", "Output",
-          ["Final Output", "Source", "Alpha Matte", "Despill Matte"]),
+          ["Source", "Alpha Matte", "Despill Matte", "Final Output"], 3),
         F("similarity", "Similarity (%)", 32, 0, 100),
         F("smoothness", "Smoothness (%)", 18, 0, 100),
         E("keyMethod", "Key Method", ["Chroma + Difference", "Chroma Only",
@@ -656,9 +1340,9 @@ PLUGINS.append(plugin(
                "crushOpaque": 80, "chokeAmount": 2, "matteFeather": 0.6}),
         preset("soft-hair", "Soft Hair", {"smoothness": 34, "matteFeather": 3,
                "chokeAmount": -1, "detailRecover": 70}),
-        preset("matte-view", "Alpha Matte View", {"outputMode": 2}),
-        preset("despill-view", "Despill Matte View", {"outputMode": 3}),
-        preset("source-view", "Source View", {"outputMode": 1}),
+        preset("matte-view", "Alpha Matte View", {"outputMode": 1}),
+        preset("despill-view", "Despill Matte View", {"outputMode": 2}),
+        preset("source-view", "Source View", {"outputMode": 0}),
         preset("studio-comp", "Studio Comp", {"bgReplaceAmount": 100,
                "bgReplaceColor": "#2A3444", "edgeWrap": 35}),
         preset("white-bg", "White Background Key", {"backgroundColor": "#F5F5F5",
@@ -777,11 +1461,11 @@ vec4 aurea_main(vec2 uv) {
     vec4 keyed = fx_straight(textureLod(fxb, uv, 0.0));
     int view = int(floor(outputMode + 0.5));
     vec4 result;
-    if (view == 1) {
+    if (view == 0) {
         result = src;
-    } else if (view == 2) {
+    } else if (view == 1) {
         result = vec4(vec3(keyed.a), 1.0);
-    } else if (view == 3) {
+    } else if (view == 2) {
         float despillMap = clamp(abs(keyedRaw.a - keyed.a) * 2.0 +
                                  (1.0 - keyed.a) * despillAmount * 0.01, 0.0, 1.0);
         result = vec4(vec3(despillMap), 1.0);
@@ -804,7 +1488,7 @@ vec4 aurea_main(vec2 uv) {
     result.rgb = yy_finish(result.rgb, uv);
     vec4 comp = fx_composite(result, src, blendMode);
     // Normal blend must not resurrect the keyed background.
-    if (blendMode < 0.5 && view == 0) comp = result;
+    if (blendMode < 0.5 && view == 3) comp = result;
     return fx_out(mix(src, comp, clamp(amount * 0.01, 0.0, 1.0)));
 }
 """, None)],
@@ -828,7 +1512,8 @@ PLUGINS.append(plugin(
         C("outerColor", "Outer Color", "#35E0FF"),
         C("innerColor", "Inner Color", "#FFFFFF"),
         E("ringBlendMode", "Blend Mode",
-          ["Normal", "None (Replace)", "Add", "Stencil Multiply", "Multiply + Alpha"]),
+          ["None (Replace)", "Normal", "Add", "Stencil Multiply",
+           "Multiply + Alpha"], 1),
         F("scatter", "Scatter (%)", 0, 0, 100),
         B("smoothInterpolation", "Smooth Interpolation", True),
         E("ringShape", "Ring Shape", ["Circle", "Square", "Diamond", "Hexagon"]),
@@ -959,7 +1644,7 @@ vec4 aurea_main(vec2 uv) {
     vec4 ring = vec4(ringRgb, clamp(alpha, 0.0, 1.0));
     vec4 result;
     int mode = int(floor(ringBlendMode + 0.5));
-    if (mode == 1) {
+    if (mode == 0) {
         result = ring;
     } else if (mode == 2) {
         result = vec4(base.rgb + ringRgb * alpha, max(base.a, alpha));
@@ -1238,6 +1923,10 @@ PLUGINS.append(plugin(
         E("textmodePreset", "Textmode Preset",
           ["VGA ASCII", "CGA Blocks", "Katakana Strokes", "Angular Runes",
            "Braille Dots", "Letters Only"]),
+        L("customSymbols", "Custom Symbol Texture"),
+        B("useCustomSymbols", "Use Custom Symbols"),
+        I("symbolColumns", "Custom Symbol Columns", 8, 1, 32),
+        I("symbolRows", "Custom Symbol Rows", 2, 1, 32),
         F("glyphScale", "Scale / Cell Height (px)", 22, 8, 90),
         F("brightness", "Brightness (%)", 115, 0, 300),
         E("colorMode", "Colour Mode",
@@ -1397,6 +2086,15 @@ vec4 aurea_main(vec2 uv) {
         mask = (shrunk.x < 0.0 || shrunk.x > 1.0 || shrunk.y < 0.0 ||
                 shrunk.y > 1.0) ? 0.0 : lm_glyphMask(glyph, shrunk);
     }
+    if (useCustomSymbols > 0.5 && customSymbols_connected) {
+        float cols = clamp(floor(symbolColumns + 0.5), 1.0, 32.0);
+        float rows = clamp(floor(symbolRows + 0.5), 1.0, 32.0);
+        float tile = mod(float(glyphIndex), cols * rows);
+        vec2 tileId = vec2(mod(tile, cols), floor(tile / cols));
+        vec2 atlasUv = (tileId + clamp(local, 0.0, 1.0)) / vec2(cols, rows);
+        vec4 sym = fx_straight(textureLod(customSymbols, atlasUv, 0.0));
+        mask = clamp(fx_luma(sym.rgb) * sym.a * 1.6, 0.0, 1.0);
+    }
     // Cl34rTyp3: interpolate toward the next-density glyph.
     if (clearType > 0.01 && presetSet == 0) {
         int nextGlyph = int(clamp(float(glyphIndex) + 1.0, 0.0, 15.0));
@@ -1544,13 +2242,14 @@ def palette_glsl():
 
 
 PLUGINS.append(plugin(
-    "retro-dither", "BGRA Entertainment", "bgra-entertainment", "Retro Dither",
+    "retro-dither", "BGRA Entertainment", "bgra-entertainment", "RetroDither",
     "BGRA Stylize",
     "Retro dithering like the original: 20 hardware and adaptive palettes, "
     "12 dither methods from Floyd-Steinberg to Bayer, downscale, threshold, "
     "grayscale pre-conversion, serpentine scan and external palette image.",
     [
-        E("palette", "Palette", [name for name, _ in PALETTES], 3),
+        E("palette", "Palette", [name for name, _ in PALETTES] +
+          ["Custom (External Image)"], 3),
         E("ditherMethod", "Dither Method",
           ["Floyd-Steinberg", "Jarvis-Judice-Ninke", "Stucki", "Atkinson",
            "Burkes", "Sierra", "Stevenson-Arce", "Bayer 2x2", "Bayer 4x4",
@@ -1619,7 +2318,7 @@ PLUGINS.append(plugin(
     ],
     [(FINISH_GLSL + palette_glsl() + r"""
 vec3 rd_nearest(vec3 srgb, int pal) {
-    if (useExternalPalette > 0.5 && externalPalette_connected) {
+    if ((useExternalPalette > 0.5 || pal >= 21) && externalPalette_connected) {
         vec3 best = vec3(0.0); float bestDist = 1e9;
         int count = int(clamp(floor(externalPaletteColors + 0.5), 2.0, 32.0));
         for (int i = 0; i < 32; ++i) {
@@ -1632,7 +2331,7 @@ vec3 rd_nearest(vec3 srgb, int pal) {
         }
         return best;
     }
-    if (pal >= 20) {
+    if (pal >= 20) {  // Adaptive Levels (and Custom without a layer)
         float levels = clamp(floor(adaptiveLevels + 0.5), 2.0, 6.0);
         return clamp(floor(clamp(srgb, 0.0, 1.0) * (levels - 1.0) + 0.5) /
                      (levels - 1.0), 0.0, 1.0);
@@ -1779,19 +2478,22 @@ PLUGINS.append(plugin(
     "plastic, stylized), size, smoothness, height, environment rotation "
     "and MatCap or Planar mapping.",
     [
-        E("shapeSource", "Shape Source", ["Alpha", "Luma", "Height Map Layer"]),
+        E("shapeSource", "Shape Source", ["Luma", "Alpha", "Height Map Layer"], 1),
         F("shapeThreshold", "Shape Threshold (%)", 45, 0, 100),
+        L("heightMapLayer", "Height Map Layer"),
         CURVE("bevelCurve", "Bevel Curve"),
-        F("curveMix", "Bevel Curve Mix (%)", 70, 0, 100),
         E("matcapFamily", "MatCap Family", MATCAP_FAMILIES, 2),
-        I("matcapStyle", "MatCap Style", 3, 0, 31),
+        I("matcapStyle", "MatCap Style (82 Total)", 3, 0, 31),
+        L("customMatcap", "Custom MatCap Texture"),
+        B("useCustomMatcap", "Use Custom MatCap"),
         F("bevelSize", "Bevel Size (px)", 22, 1, 160),
         F("smoothness", "Smoothness (%)", 55, 0, 100),
         F("bevelHeight", "Height (-100 Inset, +100 Raised)", 72, -100, 100),
         A("envRotation", "Environment Rotation", 0),
         E("mappingMode", "Mapping", ["MatCap", "Planar"]),
         F("randomizeAmount", "Randomize Amount (%)", 0, 0, 100),
-        {"id": "heightMapLayer", "type": "layerImage", "label": "Height Map Layer"},
+        E("randomizeMode", "Randomize Mode", ["Smart Jitter", "Full Shuffle"]),
+        F("curveMix", "Bevel Curve Mix (%)", 70, 0, 100),
         C("matcapColorA", "MatCap Colour A (Shadow)", "#1B2436"),
         C("matcapColorB", "MatCap Colour B (Mid)", "#8FA8C8"),
         C("matcapColorC", "MatCap Colour C (Highlight)", "#FFFFFF"),
@@ -1832,7 +2534,7 @@ PLUGINS.append(plugin(
                "innerShadow": 60, "shadowAmount": 0}),
         preset("deep-emboss", "Deep Emboss", {"bevelHeight": 100,
                "bevelSize": 44, "smoothness": 65}),
-        preset("luma-shape", "Luma Shape", {"shapeSource": 1,
+        preset("luma-shape", "Luma Shape", {"shapeSource": 0,
                "shapeThreshold": 38}),
         preset("planar-map", "Planar Mapping", {"mappingMode": 1}),
         preset("rotated-env", "Rotated Environment", {"envRotation": 140}),
@@ -1845,7 +2547,7 @@ vec4 aurea_main(vec2 uv) {
     vec4 src = fx_straight(fx_src(uv));
     int source = int(floor(shapeSource + 0.5));
     float h;
-    if (source == 1) {
+    if (source == 0) {
         h = fx_luma(src.rgb);
     } else if (source == 2 && heightMapLayer_connected) {
         vec4 hm = fx_straight(textureLod(heightMapLayer, uv, 0.0));
@@ -1877,6 +2579,9 @@ vec3 bv_matcap(vec2 muv, int family, int style) {
     float r2 = dot(muv, muv);
     float nz = sqrt(clamp(1.0 - r2, 0.0, 1.0));
     vec3 n = normalize(vec3(muv, nz));
+    int familyCount = family == 0 ? 10 : family == 1 ? 31
+                    : family == 2 ? 11 : family == 3 ? 12 : 18;
+    style = int(mod(float(style), float(familyCount)));
     float styleHue = float(style) * 0.6180339;
     vec3 baseA; vec3 baseB; vec3 baseC;
     if (family == 0) {          // Crystals
@@ -1933,7 +2638,12 @@ vec3 bv_matcap(vec2 muv, int family, int style) {
     rgb += baseC * spec * specularAmount * 0.012;
     float rim = pow(1.0 - nz, 2.4);
     rgb += rimColor.rgb * rim * rimAmount * 0.008;
-    return rgb * (envIntensity * 0.01);
+    rgb *= envIntensity * 0.01;
+    if (useCustomMatcap > 0.5 && customMatcap_connected) {
+        vec4 cm = fx_straight(textureLod(customMatcap, muv * 0.5 + 0.5, 0.0));
+        rgb = mix(rgb, cm.rgb * (envIntensity * 0.01), clamp(cm.a, 0.0, 1.0));
+    }
+    return rgb;
 }
 vec4 aurea_main(vec2 uv) {
     vec4 src = fx_straight(fx_src(uv));
@@ -1950,10 +2660,12 @@ vec4 aurea_main(vec2 uv) {
     int style = int(floor(matcapStyle + 0.5));
     if (randomizeAmount > 0.01) {
         float jitter = fx_hash(vec2(float(seed), float(style))) - 0.5;
+        float famStep = randomizeMode > 0.5 ? 0.05 : 0.008;
+        float styleStep = randomizeMode > 0.5 ? 0.32 : 0.06;
         family = int(mod(float(family) +
-                         floor(jitter * randomizeAmount * 0.08), 5.0));
+                         floor(jitter * randomizeAmount * famStep) + 5.0, 5.0));
         style = int(mod(float(style) +
-                        floor(jitter * randomizeAmount * 0.6), 32.0));
+                        floor(jitter * randomizeAmount * styleStep) + 32.0, 32.0));
     }
     vec2 muv;
     if (mappingMode > 0.5) {
@@ -2085,9 +2797,10 @@ PLUGINS.append(plugin(
         B("arrowFilled", "Filled Arrows"),
         E("qualityPreset", "Quality Preset",
           ["Draft", "Balanced", "High", "Ultra"], 1),
+        I("maxObjects", "Maximum Objects", 512, 1, 512),
         F("trackingGrid", "Tracking Grid Cell (px)", 150, 48, 480),
         F("minBlobCoverage", "Minimum Blob Coverage (%)", 4, 0, 60),
-        B("showCoordinates", "Show Coordinate Readouts"),
+        B("showCoordinates", "Show Coordinate Readouts", True),
         C("textColor", "Readout Colour", "#FFFFFF"),
         F("textSize", "Readout Size (px)", 17, 8, 48),
         B("showIds", "Show Object IDs"),
@@ -2191,6 +2904,9 @@ vec4 aurea_main(vec2 uv) {
                        : qualityPreset < 1.5 ? 1.0
                        : qualityPreset < 2.5 ? 0.72 : 0.5;
     float cellSize = max(trackingGrid * qualityScale, 32.0);
+    float estCells = (aurea.region.z * aurea.region.w) / (cellSize * cellSize);
+    if (estCells > float(maxObjects))
+        cellSize *= sqrt(estCells / max(float(maxObjects), 1.0));
     vec2 cellId = floor(p / cellSize);
     vec2 cellOrigin = cellId * cellSize;
     vec2 bboxMin; vec2 bboxMax;
@@ -2315,8 +3031,58 @@ vec4 aurea_main(vec2 uv) {
 ))
 
 
+def write_aep():
+    """docs/aep/mine_andrewyang.json: original params first (aeLabel/unit
+    from the documented control), extensions flagged. Param matchNames
+    are not public for these vendors -> null, never invented."""
+    import re as _re
+    out = []
+    for slug, manifest, _shaders in PLUGINS:
+        orig = set(ORIGINAL_IDS[slug])
+        match, confidence = AE_MATCH.get(slug, (None, AE_MATCH_MISSING))
+        params = []
+        for q in manifest["params"]:
+            label = q["label"]
+            m = _re.search(r"\(([^)]*)\)\s*$", label)
+            unit = m.group(1) if m else None
+            ae_label = label[:m.start()].strip() if m else label
+            is_orig = q["id"] in orig
+            params.append({
+                "id": q["id"],
+                "aeMatchName": None,
+                "aeLabel": ae_label if is_orig else None,
+                "unit": unit if is_orig else None,
+                "scale": 1,
+                "extension": not is_orig,
+            })
+        out.append({
+            "pluginId": manifest["id"],
+            "slug": slug,
+            "aeMatchName": match,
+            "aeName": manifest["name"]["en"],
+            "matchNameVerified": False,
+            "matchNameConfidence": confidence,
+            "notes": ("Original controls first in documented order; param "
+                      "matchNames not public (null). Point params are uv "
+                      "0..1 here vs comp px in AE; percent/degree units "
+                      "match. Needs sample AEP to verify."),
+            "params": params,
+        })
+    path = ROOT / "docs" / "aep" / "mine_andrewyang.json"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(out, indent=1) + "\n")
+    print(f"aep: {path.relative_to(ROOT)} ({len(out)} effects)")
+
+
 def main():
+    import re as _re
     for slug, manifest, shaders in PLUGINS:
+        # Every param must be referenced in GLSL (layerImage via
+        # <id>_connected / sampler; curve/gradient as a call).
+        all_glsl = "\n".join(shaders.values())
+        for q in manifest["params"]:
+            assert _re.search(rf"\b{_re.escape(q['id'])}\b", all_glsl), \
+                (slug, q["id"], "unused in GLSL")
         # Default preset must list every param default explicitly (app rule).
         defaults = {}
         for p in manifest["params"]:
@@ -2335,6 +3101,7 @@ def main():
             (out / fname).write_text(SHARED.rstrip() + "\n\n" + body.strip() + "\n")
         print(f"{slug}: {len(manifest['params'])} params, "
               f"{len(manifest['presets'])} presets, {len(shaders)} passes")
+    write_aep()
 
 
 if __name__ == "__main__":

@@ -6,14 +6,19 @@ AUREA counterparts of Baskl AI tools; honest shader approximations, no AI
 model (stated in every description). Usability: each effect's original main
 controls come FIRST in the original order with documented defaults, so the
 default look is promo-like with zero tweaking; a trimmed finishing section
-(grade / grain / vignette / blend) comes LAST. 50-65 functional params and
-14 one-tap presets per effect. Emits plugins/<slug>/{plugin.json,passN.frag}
+(grade / grain / vignette / blend) comes LAST. V3 pass (blace_baskl_v3_common.py): complete original control sets
+first, then visible_if extension sections, 90-160 functional params
+total and 14 one-tap presets per effect. Emits plugins/<slug>/{plugin.json,passN.frag}
 with tools/shared.glsl prepended to every pass. Run from anywhere:
     python3 tools/batches/baskl.py
 """
 import json
 import re
+import sys
 from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from blace_baskl_v3_common import apply_v3  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[2]
 SHARED = (ROOT / "tools" / "shared.glsl").read_text(encoding="utf-8")
@@ -1463,7 +1468,7 @@ plugin(
           ["Cutout", "Matte", "On Background", "Split Compare"], 0),
         E("refineEdges", "Refine Edges",
           ["None", "Full Image", "Patches"], 0),
-        E("resolution", "Resolution",
+        E("analysisResolution", "Resolution",
           ["256", "512", "768", "1024"], 1),
         B("preview256", "256 at Non-Full Res", False),
         F("despillStrength", "Despill Strength", 0.0, 0, 1),
@@ -1541,8 +1546,8 @@ plugin(
     passes=[
         (COMMON + r"""
 vec4 aurea_main(vec2 uv) {
-    float resScale = resolution < 0.5 ? 1.8 :
-        (resolution < 1.5 ? 1.25 : (resolution < 2.5 ? 0.9 : 0.65));
+    float resScale = analysisResolution < 0.5 ? 1.8 :
+        (analysisResolution < 1.5 ? 1.25 : (analysisResolution < 2.5 ? 0.9 : 0.65));
     if (preview256 > 0.5) resScale = 1.8;
     return bk_bilateral_src(uv, guidedRadius * resScale, 28, 16.0);
 }
@@ -2348,7 +2353,7 @@ vec4 aurea_main(vec2 uv) {
 def check_presets(p):
     by_id = {q["id"]: q for q in p["params"]}
     assert len(by_id) == len(p["params"]), (p["slug"], "duplicate param id")
-    assert 50 <= len(p["params"]) <= 65, (p["slug"], len(p["params"]))
+    assert 90 <= len(p["params"]) <= 160, (p["slug"], len(p["params"]))
     assert len(p["presets"]) >= 14, (p["slug"], len(p["presets"]))
     assert len(p["category"]) <= 32, p["category"]
     for q in p["params"]:
@@ -2371,6 +2376,7 @@ def check_presets(p):
 
 
 def main():
+    apply_v3(PLUGINS)
     targets = ["fxa", "fxb", "fxc", "fxd"]
     for p in PLUGINS:
         check_presets(p)
@@ -2396,7 +2402,7 @@ def main():
         manifest = {
             "aureaPlugin": 3.1,
             "id": f"community.baskl.{p['slug']}",
-            "version": "1.2.0",
+            "version": "3.0.0",
             "author": "aurea-plugins (independent implementation)",
             "name": {"en": p["name"], "pt-BR": p["name"]},
             "description": desc(p["summary"], p["name"]),

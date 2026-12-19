@@ -5,13 +5,19 @@ Research-first rewrite (docs/research/blace_filmconvert.md): core algorithms
 modelled on the originals' documented controls/order/default look, own maths,
 no original code/presets/LUTs/assets. Usability: original controls first in
 original order, promo-like defaults, sensible ranges, generic finishing last.
-50-65 functional params and 14 one-tap presets per effect. Emits
+V3 pass (blace_baskl_v3_common.py): complete original control sets
+first, then visible_if extension sections, 90-160 functional params
+total and 14 one-tap presets per effect. Emits
 plugins/<slug>/{plugin.json,passN.frag} with tools/shared.glsl prepended.
     python3 tools/batches/blace_filmconvert.py
 """
 import json
 import re
+import sys
 from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from blace_baskl_v3_common import apply_v3  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[2]
 SHARED = (ROOT / "tools" / "shared.glsl").read_text(encoding="utf-8")
@@ -529,7 +535,7 @@ plugin(
         F("animationSpeed", "Animation Speed (loops/s)", 0.25, 0, 2.0),
         I("seed", "Seed", 11, 0, 999),
         F("noiseStrength", "Noise Strength (%)", 70, 0, 100),
-        E("resolution", "Resolution", ["Low", "Medium", "High", "Full"], 2),
+        E("genResolution", "Resolution", ["Low", "Medium", "High", "Full"], 2),
         F("variety", "Variety (%)", 70, 0, 100),
         F("contentMultiplicator", "Content Multiplicator (x)", 1.0, 0.2, 2.5),
         F("contentAddition", "Content Addition", 0.0, -1.0, 1.0),
@@ -590,11 +596,11 @@ plugin(
          "influence2": 8, "influence3": 0, "automaticKeying": True,
          "keyThreshold": 28, "variety": 45, "sourceAmount": 0,
          "detailAmount": 70}),
-        ("Blocky Low Res", {"resolution": 0, "interpolation": 0,
+        ("Blocky Low Res", {"genResolution": 0, "interpolation": 0,
          "superresolution": False, "scaling": 150, "variety": 85,
          "noiseStrength": 85, "bands": 10, "grainAmount": 30, "contrast":
          20}),
-        ("Smooth Superres", {"resolution": 3, "interpolation": 2,
+        ("Smooth Superres", {"genResolution": 3, "interpolation": 2,
          "detailAmount": 88, "glowAmount": 50, "variety": 45,
          "noiseStrength": 45, "warpAmount": 50, "paletteAmount": 60,
          "saturation": 118}),
@@ -671,7 +677,7 @@ vec4 aurea_main(vec2 uv) {
     vec2 p = (uv - offsetPoint) * vec2(aspect, 1.0) *
              (3.2 * 100.0 / max(scaling, 10.0)) + 0.5;
     float cells = 220.0;
-    int res = int(floor(resolution + 0.5));
+    int res = int(floor(genResolution + 0.5));
     if (res == 0) cells = 56.0;
     else if (res == 1) cells = 110.0;
     else if (res == 2) cells = 180.0;
@@ -2324,7 +2330,7 @@ vec4 aurea_main(vec2 uv) {
 def check_presets(p):
     by_id = {q["id"]: q for q in p["params"]}
     assert len(by_id) == len(p["params"]), (p["slug"], "duplicate param id")
-    assert 50 <= len(p["params"]) <= 65, (p["slug"], len(p["params"]))
+    assert 90 <= len(p["params"]) <= 160, (p["slug"], len(p["params"]))
     assert len(p["presets"]) == 14, (p["slug"], len(p["presets"]))
     assert len(p["category"]) <= 32, p["category"]
     for q in p["params"]:
@@ -2347,6 +2353,7 @@ def check_presets(p):
 
 
 def main():
+    apply_v3(PLUGINS)
     targets = ["fxa", "fxb", "fxc", "fxd"]
     for p in PLUGINS:
         check_presets(p)
@@ -2374,7 +2381,7 @@ def main():
         manifest = {
             "aureaPlugin": 3.1,
             "id": f"community.{p['vendor_slug']}.{p['slug']}",
-            "version": "1.1.0",
+            "version": "3.0.0",
             "author": "aurea-plugins (independent implementation)",
             "name": {"en": p["name"], "pt-BR": p["name"]},
             "description": desc(p["summary"], p["vendor"], p["name"]),

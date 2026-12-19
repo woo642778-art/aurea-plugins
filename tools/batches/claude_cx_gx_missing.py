@@ -3,7 +3,9 @@
 Independent counterparts; research in docs/research/claude_cx_gx_missing.md.
 Writes claude-src/cx_missing/<slug> and claude-src/gx_missing/<slug>.
 """
-import copy, json, os, re
+import copy, json, os, re, sys
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from gx_v3_ext import ext_params, EXT_GLSL
 
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
 OUT = None
@@ -141,6 +143,7 @@ vec4 aurea_main(vec2 uv) {
         float q_d = length((uv - 0.5) * vec2(1.15, 1.0)) * 1.4142;
         q_c.rgb *= 1.0 - finVig * smoothstep(1.0 - finVigSoft, 1.05, q_d);
     }
+    GXV3HOOK
     vec3 q_blended = fx_blend(q_src.rgb, max(q_c.rgb, vec3(0.0)), blendMode);
     q_c.rgb = mix(q_blended, q_src.rgb, mixSource);
     q_c.a = clamp(mix(q_c.a, q_src.a, mixSource) * opacity, 0.0, 1.0);
@@ -188,16 +191,248 @@ def spec_params(specs):
     # specs: list of 10 (label,default,min,max)
     return [F(f"s{i+1}",lab,d,lo,hi) for i,(lab,d,lo,hi) in enumerate(specs)]
 
+# ---- V3 pass (gx_missing only; cx_missing untouched) ---------------------
+# Original-control relabels for s1..s10 (ids kept, shader roles unchanged),
+# COMMON relabels, and EXTRA original params wired via sx_extra() below.
+# Hue/angle s-params are radians in the archetype bodies (audit fix: they
+# were labelled degrees with degree defaults, i.e. multi-turn rotations).
+def _r(lab, d=None, lo=None, hi=None): return (lab, d, lo, hi)
+_H = lambda lab="Hue Shift (rad)": _r(lab, 0, -3.2, 3.2)
+GX_RELABEL = {
+ "sketchify": [_r("Ink Contour Strength"),_r("Ink Texture Depth"),_r("Contour Light Height"),_r("Paper Brightness"),_r("Color Diffuse"),_r("Ink Colorize"),_r("Light Angle (rad)",-0.35,-3.2,3.2),_r("Ink Sharpness"),_r("Ink Highlight"),_H()],
+ "chromatown": [_r("Distortion Scale"),_r("Offset"),_r("Turbulence"),_r("Chroma Split"),_r("Chroma Evolution"),_r("Tint Amount"),_r("Hue Shift (rad)",0.26,-3.2,3.2),_r("Saturation"),_r("Brightness"),_r("Glow")],
+ "box-bokeh": [_r("Blur Amount Scale"),_r("Blur Mix"),_r("Saturation"),_r("Brightness"),_r("Shape Curve"),_r("Cross Mix"),_r("Rotation (rad)",0.79,-3.2,3.2),_r("Gamma Bias"),_H(),_r("Highlight Glow")],
+ "stretch-transition": [_r("Mix"),_r("Stretch Amount"),_r("Travel"),_r("Wave Frequency"),_r("Animation"),_r("Colour Wash"),_r("Direction (rad)",0,-3.2,3.2),_r("Wave Amount"),_H(),_r("Saturation")],
+ "symbol-mapper": [_r("Symbol Size Scale"),_r("Symbol Height"),_r("Symbol Width"),_r("Wipe Amount"),_r("Evolution"),_r("Random Evolution Speed"),_r("Wipe Frequency"),_r("Source Opacity"),_r("Symbol Brightness"),_r("Scanline Amount")],
+ "electrify": [_r("Arc Density"),_r("Arc Size"),_r("Arc Brightness"),_r("Fall Speed"),_r("Drift Speed"),_r("Crackle"),_r("Crackle Amount"),_r("Source Dim"),_H(),_r("Saturation")],
+ "line": [_r("Element Scale"),_r("Line Height"),_r("Line Width"),_r("Curve Amount"),_r("Element Rate"),_r("Element Speed"),_r("Element Frequency"),_r("Source Dim"),_r("Line Brightness"),_r("Element Amount")],
+ "rgb-separation": [_r("Separation Scale"),_r("Offset"),_r("Distortion"),_r("Channel Split"),_r("Animation"),_r("Edge Tint"),_H(),_r("Saturation"),_r("Brightness"),_r("Glow")],
+ "hacker-text": [_r("Text Scale"),_r("Glyph Height"),_r("Glyph Width"),_r("Scramble Amount"),_r("Refresh Rate"),_r("Rain Speed"),_r("Scramble Frequency"),_r("Source Dim"),_r("Glyph Brightness"),_r("Bar Amount")],
+ "bokeh": [_r("Blur Amount Scale"),_r("Blur Mix"),_r("Saturation"),_r("Brightness"),_r("Shape Curve"),_r("Cross Mix"),_r("Rotation (rad)",0,-3.2,3.2),_r("Gamma Bias"),_H(),_r("Highlight Glow")],
+ "chromatic-aberration": [_r("Aberration Scale"),_r("Offset"),_r("Distortion"),_r("Channel Split"),_r("Animation"),_r("Edge Tint"),_H(),_r("Saturation"),_r("Brightness"),_r("Glow")],
+ "cube-transition": [_r("Mix"),_r("Cube Scale"),_r("Travel"),_r("Wave Frequency"),_r("Animation"),_r("Colour Wash"),_r("Direction (rad)",0,-3.2,3.2),_r("Wave Amount"),_H(),_r("Saturation")],
+ "dolly-zoom": [_r("Zoom Amount"),_r("Zoom Scale"),_r("Travel"),_r("Wave Frequency"),_r("Animation"),_r("Colour Wash"),_r("Direction (rad)",0,-3.2,3.2),_r("Wave Amount"),_H(),_r("Saturation")],
+ "film-frame": [_r("Frame Scale"),_r("Sprocket Height"),_r("Sprocket Width"),_r("Gate Weave"),_r("Refresh Rate"),_r("Weave Speed"),_r("Weave Frequency"),_r("Source Dim"),_r("Frame Brightness"),_r("Bar Amount")],
+ "lomo": [_r("Exposure"),_r("Contrast"),_r("Gamma"),_r("Lift"),_r("Colour Intensity"),_r("Tint Amount"),_r("Hue Shift (rad)",0.17,-3.2,3.2),_r("Saturation"),_r("Grain"),_r("Light Leak Glow")],
+ "misfire": [_r("Damage Amount"),_r("Splotch Scale"),_r("Color Amount"),_r("Softness Scale"),_r("Displacement X"),_r("Displacement Y"),_r("Source Blur"),_r("Flicker Glow"),_r("Hue Shift (rad)",0.44,-3.2,3.2),_r("Saturation")],
+ "neon": [_r("Edge Strength"),_r("Tube Depth"),_r("Light Height"),_r("Ambient"),_r("Diffuse"),_r("Neon Colorize"),_r("Light Angle (rad)",0.26,-3.2,3.2),_r("Tube Sharpness"),_r("Tube Highlight"),_H()],
+ "noir-moderne": [_r("Exposure"),_r("Contrast"),_r("Gamma"),_r("Lift"),_r("Tone Intensity"),_r("Tint Amount"),_H(),_r("Saturation"),_r("Grain"),_r("Glow")],
+ "text-tile": [_r("Tile Scale"),_r("Row Height"),_r("Column Width"),_r("Scroll Amount"),_r("Refresh Rate"),_r("Scroll Speed"),_r("Scroll Frequency"),_r("Source Dim"),_r("Text Brightness"),_r("Bar Amount")],
+ "whip": [_r("Mix"),_r("Whip Scale"),_r("Travel"),_r("Wave Frequency"),_r("Animation"),_r("Colour Wash"),_r("Direction (rad)",1.57,-3.2,3.2),_r("Wave Amount"),_H(),_r("Saturation")],
+ "real-lens-flares": [_r("Flare Density"),_r("Ghost Falloff"),_r("Flare Amount"),_r("Diffusion"),_r("Drift X"),_r("Drift Y"),_r("Source Blur"),_r("Highlight Glow"),_H(),_r("Saturation")],
+ "analog": [_r("Interference Density"),_r("Scan Falloff"),_r("Analog Amount"),_r("Diffusion"),_r("Drift X"),_r("Drift Y"),_r("Source Blur"),_r("Screen Glow"),_r("Phase (rad)",-0.26,-3.2,3.2),_r("Saturation")],
+ "aura": [_r("Aura Density"),_r("Aura Falloff"),_r("Aura Amount"),_r("Diffusion"),_r("Drift X"),_r("Drift Y"),_r("Source Blur"),_r("Highlight Glow"),_r("Hue Shift (rad)",0.35,-3.2,3.2),_r("Saturation")],
+ "carousel": [_r("Mix"),_r("Spin Scale"),_r("Travel"),_r("Wave Frequency"),_r("Animation"),_r("Colour Wash"),_r("Direction (rad)",0,-3.2,3.2),_r("Wave Amount"),_H(),_r("Saturation")],
+ "channel-blur": [_r("Blur Amount Scale"),_r("Blur Mix"),_r("Saturation"),_r("Brightness"),_r("Shape Curve"),_r("Cross Mix"),_r("Blur Angle (rad)",0.52,-3.2,3.2),_r("Channel Bias"),_H(),_r("Highlight Glow")],
+ "halation": [_r("Halation Density"),_r("Halation Falloff"),_r("Halation Amount"),_r("Diffusion"),_r("Drift X"),_r("Drift Y"),_r("Source Blur"),_r("Highlight Glow"),_r("Hue Shift (rad)",-0.17,-3.2,3.2),_r("Saturation")],
+ "hud-components": [_r("Element Scale"),_r("Element Height"),_r("Element Width"),_r("Animation Amount"),_r("Refresh Rate"),_r("Animation Speed"),_r("Animation Frequency"),_r("Source Dim"),_r("Element Brightness"),_r("Bar Amount")],
+ "lower-thirds": [_r("Bar Scale"),_r("Bar Height"),_r("Bar Width"),_r("Animation Amount"),_r("Refresh Rate"),_r("Animation Speed"),_r("Animation Frequency"),_r("Source Dim"),_r("Bar Brightness"),_r("Accent Amount")],
+ "spotlight": [_r("Spot Strength"),_r("Surface Depth"),_r("Light Height"),_r("Ambient"),_r("Diffuse"),_r("Spot Colorize"),_r("Light Angle (rad)",0,-3.2,3.2),_r("Specular Power"),_r("Specular Amount"),_H()],
+ "turbulence": [_r("Warp Scale"),_r("Offset"),_r("Turbulence Amount"),_r("Chromatic Split"),_r("Evolution"),_r("Edge Tint"),_H(),_r("Saturation"),_r("Brightness"),_r("Glow")],
+}
+# slug -> (colorA, colorB, centerPt, radius, threshold)
+GX_COMMON = {
+ "sketchify": ("Ink Color","Paper Color","Light Position","Contour Radius (px)","Ink Threshold"),
+ "chromatown": ("Tint Color A","Tint Color B","Chroma Center","Distortion Radius (px)","Alpha Threshold"),
+ "box-bokeh": ("Highlight Color","Shadow Color","Blur Center","Blur Radius (px)","Highlight Threshold"),
+ "stretch-transition": ("Wash Color A","Wash Color B","Stretch Center","Travel Radius (px)","Wash Threshold"),
+ "symbol-mapper": ("Color 1","Color 2","Grid Position","Symbol Radius (px)","Brightness Threshold"),
+ "electrify": ("Arc Color A","Arc Color B","Arc Center","Arc Radius (px)","Edge Threshold"),
+ "line": ("Path Color","Element Color","Start Point","Line Radius (px)","Element Threshold"),
+ "rgb-separation": ("Red Tint","Blue Tint","Channel Center","Separation Radius (px)","Edge Threshold"),
+ "hacker-text": ("Glyph Color","Background Tint","Text Position","Glyph Radius (px)","Glyph Threshold"),
+ "bokeh": ("Highlight Color","Shadow Color","Blur Center","Blur Radius (px)","Highlight Threshold"),
+ "chromatic-aberration": ("Fringe Color A","Fringe Color B","Lens Center","Aberration Radius (px)","Edge Threshold"),
+ "cube-transition": ("Wash Color A","Wash Color B","Cube Center","Travel Radius (px)","Wash Threshold"),
+ "dolly-zoom": ("Wash Color A","Wash Color B","Warp Center","Zoom Radius (px)","Wash Threshold"),
+ "film-frame": ("Frame Color","Leak Color","Frame Position","Frame Radius (px)","Frame Threshold"),
+ "lomo": ("Highlight Tint","Shadow Tint","Leak Position","Leak Radius (px)","Tone Threshold"),
+ "misfire": ("Funk Color","Splotch Color","Damage Center","Damage Radius (px)","Damage Threshold"),
+ "neon": ("Neon Color A","Neon Color B","Neon Center","Glow Radius (px)","Edge Threshold"),
+ "noir-moderne": ("Light Color","Shadow Color","Light Position","Light Radius (px)","Tone Threshold"),
+ "text-tile": ("Text Color A","Text Color B","Tile Position","Tile Radius (px)","Glyph Threshold"),
+ "whip": ("Wash Color A","Wash Color B","Whip Center","Travel Radius (px)","Wash Threshold"),
+ "real-lens-flares": ("Core Color","Ghost Color","Flare Position","Flare Radius (px)","Highlight Threshold"),
+ "analog": ("Signal Tint","Scan Color","Screen Center","Interference Radius (px)","Signal Threshold"),
+ "aura": ("Aura Color A","Aura Color B","Aura Position","Aura Radius (px)","Highlight Threshold"),
+ "carousel": ("Wash Color A","Wash Color B","Carousel Center","Travel Radius (px)","Wash Threshold"),
+ "channel-blur": ("Red Tint","Blue Tint","Blur Center","Blur Radius (px)","Highlight Threshold"),
+ "halation": ("Glow Color","Shadow Tint","Halation Center","Halation Radius (px)","Highlight Threshold"),
+ "hud-components": ("HUD Color A","HUD Color B","Element Position","Element Radius (px)","Element Threshold"),
+ "lower-thirds": ("Background Bar Color","Accent Color","Bar Anchor","Bar Radius (px)","Bar Threshold"),
+ "spotlight": ("Spot Color","Shadow Color","Spot Position","Spot Radius (px)","Light Threshold"),
+ "turbulence": ("Tint Color A","Tint Color B","Warp Center","Warp Radius (px)","Edge Threshold"),
+}
+GX_TRANSITIONS = {"stretch-transition","cube-transition","whip","carousel",
+                  "channel-blur"}
+# EXTRA slots: (id, extension label, default, min, max, kind)
+_XSLOTS = [
+ ("xMix","Extension: Mix (%)",100,0,100,"f"),
+ ("xSoft","Extension: Softness (%)",0,0,100,"f"),
+ ("xChroma","Extension: Chroma (px)",0,-80,80,"f"),
+ ("xExposure","Extension: Exposure (stops)",0,-3,3,"f"),
+ ("xSat","Extension: Saturation (%)",100,0,300,"f"),
+ ("xGlow","Extension: Glow (%)",0,0,300,"f"),
+ ("xVig","Extension: Vignette (%)",0,0,100,"f"),
+ ("xGrain","Extension: Grain (%)",0,0,100,"f"),
+ ("xContrast","Extension: Contrast (%)",100,0,300,"f"),
+ ("xHue","Extension: Hue (deg)",0,-180,180,"f"),
+ ("xScan","Extension: Scanlines (%)",0,0,100,"f"),
+ ("xGrid","Extension: Grid Density",0,0,240,"f"),
+ ("xTint","Extension: Tint Color","#FFFFFF",None,None,"c"),
+ ("xPos","Extension: Position",[0.5,0.5],None,None,"p"),
+]
+# slug -> {slot: (original label, default or None)}
+EXTRA = {
+ "sketchify": {"xSoft":("Color Smoothness (%)",None),"xMix":("Effect Opacity (%)",None),"xSat":("Saturation (%)",None),"xContrast":("Contrast (%)",None),"xExposure":("Brightness (stops)",None),"xTint":("Ink Tint",None),"xGrain":("Paper Grain (%)",None),"xVig":("Vignette (%)",None)},
+ "chromatown": {"xSoft":("Blur (%)",None),"xVig":("Falloff (%)",None),"xTint":("Tint Color",None),"xSat":("Saturation (%)",None),"xContrast":("Contrast (%)",None),"xChroma":("Chroma Offset (px)",None),"xHue":("Hue Shift (deg)",None),"xExposure":("Brightness (stops)",None)},
+ "box-bokeh": {"xExposure":("Exposure (stops)",None),"xGlow":("Highlight Boost (%)",None),"xSat":("Saturation (%)",None),"xHue":("Hue Shift (deg)",None),"xVig":("Vignette (%)",None),"xSoft":("Bokeh Softness (%)",None),"xPos":("Focus Center",None),"xContrast":("Contrast (%)",None)},
+ "stretch-transition": {"xMix":("Transition B Mix (%)",None),"xSoft":("Motion Blur (%)",None),"xChroma":("Chromatic Aberration (px)",None),"xExposure":("Exposure (stops)",None),"xSat":("Saturation (%)",None),"xVig":("Vignette (%)",None),"xGrain":("Grain (%)",None),"xContrast":("Contrast (%)",None)},
+ "symbol-mapper": {"xGrid":("Columns",48),"xScan":("Scanlines (%)",25),"xGlow":("Glow (%)",None),"xMix":("Effect Opacity (%)",None),"xTint":("Symbol Color",None),"xSat":("Color Saturation (%)",None),"xContrast":("Contrast (%)",None),"xPos":("Position",None)},
+ "electrify": {"xGlow":("Arc Glow (%)",None),"xTint":("Arc Color",None),"xExposure":("Brightness (stops)",None),"xSat":("Saturation (%)",None),"xContrast":("Contrast (%)",None),"xChroma":("Chromatic Aberration (px)",None),"xVig":("Vignette (%)",None),"xGrain":("Noise (%)",None)},
+ "line": {"xPos":("End Point",None),"xTint":("Line Color",None),"xGlow":("Line Glow (%)",None),"xMix":("Line Opacity (%)",None),"xSoft":("Line Softness (%)",None),"xSat":("Saturation (%)",None),"xExposure":("Brightness (stops)",None),"xGrid":("Grid Density",None)},
+ "rgb-separation": {"xChroma":("Channel Offset (px)",None),"xHue":("Hue Shift (deg)",None),"xSat":("Saturation (%)",None),"xContrast":("Contrast (%)",None),"xExposure":("Brightness (stops)",None),"xVig":("Falloff (%)",None),"xSoft":("Blur (%)",None),"xPos":("Separation Center",None)},
+ "hacker-text": {"xScan":("Scanlines (%)",30),"xGrid":("Columns",64),"xTint":("Text Color",None),"xGlow":("Text Glow (%)",None),"xMix":("Text Opacity (%)",None),"xSat":("Saturation (%)",None),"xContrast":("Contrast (%)",None),"xExposure":("Brightness (stops)",None)},
+ "bokeh": {"xGlow":("Highlight Boost (%)",None),"xSoft":("Bokeh Softness (%)",None),"xExposure":("Exposure (stops)",None),"xSat":("Saturation (%)",None),"xPos":("Focus Center",None),"xVig":("Vignette (%)",None),"xHue":("Hue Shift (deg)",None),"xContrast":("Contrast (%)",None)},
+ "chromatic-aberration": {"xChroma":("Aberration Amount (px)",None),"xPos":("Focus Center",None),"xVig":("Falloff (%)",None),"xSoft":("Blur (%)",None),"xSat":("Saturation (%)",None),"xContrast":("Contrast (%)",None),"xExposure":("Brightness (stops)",None),"xHue":("Chromatic Rotation (deg)",None)},
+ "cube-transition": {"xMix":("Transition B Mix (%)",None),"xSoft":("Motion Blur (%)",None),"xExposure":("Exposure (stops)",None),"xSat":("Saturation (%)",None),"xChroma":("Chromatic Aberration (px)",None),"xVig":("Vignette (%)",None),"xContrast":("Contrast (%)",None),"xGrain":("Grain (%)",None)},
+ "dolly-zoom": {"xExposure":("Exposure (stops)",None),"xSat":("Saturation (%)",None),"xContrast":("Contrast (%)",None),"xChroma":("Chromatic Aberration (px)",None),"xVig":("Vignette (%)",None),"xSoft":("Blur (%)",None),"xPos":("Zoom Center",None),"xGrain":("Grain (%)",None)},
+ "film-frame": {"xGrid":("Sprocket Columns",24),"xScan":("Gate Lines (%)",None),"xTint":("Frame Tint",None),"xVig":("Vignette (%)",None),"xGrain":("Grain (%)",None),"xExposure":("Exposure (stops)",None),"xSat":("Saturation (%)",None),"xContrast":("Contrast (%)",None)},
+ "lomo": {"xVig":("Vignette (%)",None),"xTint":("Light Leak Tint",None),"xGlow":("Light Leak Glow (%)",None),"xSat":("Saturation (%)",None),"xContrast":("Contrast (%)",None),"xExposure":("Exposure (stops)",None),"xGrain":("Grain (%)",None),"xHue":("Hue Shift (deg)",None)},
+ "misfire": {"xGrain":("Grain Amount (%)",None),"xScan":("Scratch Lines (%)",None),"xVig":("Vignette (%)",None),"xExposure":("Fading (stops)",None),"xSat":("Saturation (%)",None),"xContrast":("Contrast (%)",None),"xSoft":("Softness (%)",None),"xTint":("Funk Tint",None)},
+ "neon": {"xGlow":("Neon Glow (%)",None),"xTint":("Neon Color",None),"xExposure":("Brightness (stops)",None),"xSat":("Saturation (%)",None),"xContrast":("Contrast (%)",None),"xChroma":("Chromatic Aberration (px)",None),"xVig":("Vignette (%)",None),"xSoft":("Glow Softness (%)",None)},
+ "noir-moderne": {"xVig":("Vignette (%)",None),"xScan":("Venetian Pattern (%)",None),"xExposure":("Brightness (stops)",None),"xContrast":("Contrast (%)",None),"xSat":("Saturation (%)",None),"xGrain":("Grain (%)",None),"xTint":("Tint Color",None),"xSoft":("Softness (%)",None)},
+ "text-tile": {"xGrid":("Columns",48),"xScan":("Scanlines (%)",15),"xTint":("Text Color",None),"xMix":("Text Opacity (%)",None),"xGlow":("Text Glow (%)",None),"xSat":("Saturation (%)",None),"xPos":("Position",None),"xExposure":("Brightness (stops)",None)},
+ "whip": {"xMix":("Transition B Mix (%)",None),"xSoft":("Motion Blur (%)",None),"xChroma":("Chromatic Aberration (px)",None),"xExposure":("Exposure (stops)",None),"xSat":("Saturation (%)",None),"xVig":("Vignette (%)",None),"xGrain":("Grain (%)",None),"xContrast":("Contrast (%)",None)},
+ "real-lens-flares": {"xGlow":("Flare Glow (%)",None),"xTint":("Flare Color",None),"xPos":("Light Position",None),"xExposure":("Brightness (stops)",None),"xSat":("Saturation (%)",None),"xContrast":("Contrast (%)",None),"xChroma":("Chromatic Aberration (px)",None),"xVig":("Vignette (%)",None)},
+ "analog": {"xScan":("Scan Lines (%)",35),"xGrid":("Pixel Grid",96),"xSat":("Saturation (%)",None),"xExposure":("Screen Brightness (stops)",None),"xContrast":("Image Contrast (%)",None),"xHue":("Phase (deg)",None),"xTint":("Tint Color",None),"xSoft":("Softness (%)",None)},
+ "aura": {"xGlow":("Aura Glow (%)",None),"xTint":("Aura Color",None),"xSoft":("Aura Softness (%)",None),"xExposure":("Brightness (stops)",None),"xSat":("Saturation (%)",None),"xHue":("Hue Shift (deg)",None),"xVig":("Vignette (%)",None),"xPos":("Aura Center",None)},
+ "carousel": {"xMix":("Transition B Mix (%)",None),"xSoft":("Motion Blur (%)",None),"xExposure":("Exposure (stops)",None),"xSat":("Saturation (%)",None),"xChroma":("Chromatic Aberration (px)",None),"xVig":("Vignette (%)",None),"xContrast":("Contrast (%)",None),"xGrain":("Grain (%)",None)},
+ "channel-blur": {"xMix":("Mix (%)",50),"xChroma":("Channel Offset (px)",None),"xExposure":("Brightness (stops)",None),"xContrast":("Contrast (%)",None),"xSat":("Saturation (%)",None),"xSoft":("Blur Softness (%)",None),"xHue":("Hue Shift (deg)",None),"xVig":("Vignette (%)",None)},
+ "halation": {"xGlow":("Halation Glow (%)",None),"xTint":("Halation Color",None),"xSoft":("Halation Softness (%)",None),"xExposure":("Exposure (stops)",None),"xSat":("Saturation (%)",None),"xContrast":("Contrast (%)",None),"xVig":("Vignette (%)",None),"xGrain":("Grain (%)",None)},
+ "hud-components": {"xGrid":("Grid Density",32),"xScan":("Scanlines (%)",10),"xTint":("HUD Color",None),"xGlow":("HUD Glow (%)",None),"xMix":("HUD Opacity (%)",None),"xPos":("HUD Position",None),"xSat":("Saturation (%)",None),"xExposure":("Brightness (stops)",None)},
+ "lower-thirds": {"xGrid":("Bar Segments",12),"xTint":("Bar Color",None),"xMix":("Bar Opacity (%)",None),"xSoft":("Bar Softness (%)",None),"xGlow":("Accent Glow (%)",None),"xSat":("Saturation (%)",None),"xExposure":("Brightness (stops)",None),"xPos":("Bar Position",None)},
+ "spotlight": {"xPos":("Light Position",None),"xVig":("Falloff (%)",None),"xTint":("Light Color",None),"xExposure":("Brightness (stops)",None),"xSat":("Saturation (%)",None),"xContrast":("Contrast (%)",None),"xGlow":("Light Glow (%)",None),"xSoft":("Cone Softness (%)",None)},
+ "turbulence": {"xSoft":("Blur (%)",None),"xChroma":("Chromatic Aberration (px)",None),"xExposure":("Brightness (stops)",None),"xSat":("Saturation (%)",None),"xHue":("Hue Shift (deg)",None),"xVig":("Vignette (%)",None),"xTint":("Tint Color",None),"xContrast":("Contrast (%)",None)},
+}
+def _extra_params(slug):
+    out = []
+    if slug in GX_TRANSITIONS:
+        out.append(L("toLayer", "Transition B"))
+    listed = EXTRA.get(slug, {})
+    for (i, lab, d, lo, hi, kind) in _XSLOTS:
+        if i in listed:
+            lab, dd = listed[i]
+            if dd is not None: d = dd
+        if kind == "c": out.append(C(i, lab, d))
+        elif kind == "p": out.append(Pt(i, lab, list(d)))
+        else: out.append(F(i, lab, d, lo, hi))
+    return out
+
+EXTRA_GLSL = r"""
+vec4 sx_extra(vec4 q_in, vec2 q_uv) {
+    vec4 q = fx_straight(q_in);
+    vec4 q_src = sx_srcS(q_uv);
+    TRANS_HOOK
+    q.rgb *= exp2(xExposure);
+    q.rgb = (q.rgb - 0.18) * (xContrast * 0.01) + 0.18;
+    q.rgb = sx_hsvAdj(max(q.rgb, vec3(0.0)), xHue * 0.0174533, xSat * 0.01);
+    if (xSoft > 0.1 || xGlow > 0.1) {
+        vec4 q_bl = fx_straight(fx_blur_src(q_uv, 18.0, 16));
+        q.rgb = mix(q.rgb, q_bl.rgb, clamp(xSoft * 0.01, 0.0, 1.0) * 0.7);
+        q.a = clamp(mix(q.a, q_bl.a, clamp(xSoft * 0.01, 0.0, 1.0) * 0.5),
+                    0.0, 1.0);
+        float q_k = smoothstep(0.35, 1.0, sx_lum(q_bl.rgb));
+        q.rgb += q_bl.rgb * q_k * xGlow * 0.01;
+        q.a = clamp(max(q.a, q_bl.a * q_k * clamp(xGlow * 0.01, 0.0, 1.0)),
+                    0.0, 1.0);
+    }
+    if (abs(xChroma) > 0.05) {
+        vec2 q_off = fx_uv(vec2(xChroma, 0.0));
+        q.r = mix(q.r, sx_srcS(q_uv + q_off).r,
+                  clamp(abs(xChroma) * 0.02, 0.0, 0.85));
+        q.b = mix(q.b, sx_srcS(q_uv - q_off).b,
+                  clamp(abs(xChroma) * 0.02, 0.0, 0.85));
+    }
+    vec3 q_tint = max(xTint.rgb, vec3(0.0));
+    q.rgb *= mix(vec3(1.0), q_tint / max(sx_lum(q_tint), 0.001), 0.3);
+    if (xVig > 0.1) {
+        float q_d = length((q_uv - xPos)
+                    * vec2(aurea.region.z / max(aurea.region.w, 1.0), 1.0));
+        q.rgb *= mix(1.0, smoothstep(1.0, 0.3, q_d * 1.3), xVig * 0.01);
+    }
+    if (xScan > 0.1) {
+        float q_s = 0.5 + 0.5 * sin(q_uv.y * aurea.region.w * 3.14159265);
+        q.rgb *= 1.0 - xScan * 0.01 * q_s * 0.6;
+    }
+    if (xGrid > 0.5) {
+        vec2 q_g = abs(fract(q_uv * xGrid) - 0.5);
+        float q_line = smoothstep(0.46, 0.5, max(q_g.x, q_g.y));
+        q.rgb *= 1.0 - q_line * 0.35;
+        q.a = clamp(max(q.a, q_line * 0.35), 0.0, 1.0);
+    }
+    if (xGrain > 0.1) {
+        float q_n = fx_hash(floor(fx_px(q_uv)) + seed * 13.7
+                            + floor(aurea.time.y) * 0.71) - 0.5;
+        q.rgb = max(q.rgb + q_n * xGrain * 0.005, vec3(0.0));
+    }
+    q.rgb = mix(q_src.rgb, max(q.rgb, vec3(0.0)),
+                clamp(xMix * 0.01, 0.0, 1.0));
+    q.a = clamp(mix(q_src.a, q.a, clamp(xMix * 0.01, 0.0, 1.0)), 0.0, 1.0);
+    return fx_out(q);
+}
+"""
+TRANS_HOOK_GLSL = r"""
+    if (toLayer_connected) {
+        vec4 q_b = fx_straight(textureLod(toLayer, q_uv, 0.0));
+        float q_f = clamp(s1, 0.0, 1.0) * clamp(xMix * 0.01, 0.0, 1.0);
+        vec4 q_pa = vec4(q.rgb * q.a, q.a);
+        vec4 q_pb = vec4(q_b.rgb * q_b.a, q_b.a);
+        q = fx_straight(mix(q_pa, q_pb, q_f));
+    }
+"""
+
+
 def add(bundle,slug,name,category,vendor,summary,specs,body,margin=160):
-    params=spec_params(specs)+copy.deepcopy(COMMON)+copy.deepcopy(DETAIL)+copy.deepcopy(FINISH)
-    assert 50<=len(params)<=65,(slug,len(params))
+    core=spec_params(specs)
+    common=copy.deepcopy(COMMON)
+    extra=[]
+    if bundle=="gx_missing":
+        for q,(lab,d,lo,hi) in zip(core,GX_RELABEL[slug]):
+            q["label"]=lab
+            if d is not None: q["default"]=d
+            if lo is not None: q["min"]=lo
+            if hi is not None: q["max"]=hi
+        ca,cb,cp,rad,thr=GX_COMMON[slug]
+        rel={"colorA":ca,"colorB":cb,"centerPt":cp,"radius":rad,
+             "threshold":thr,"amount":"Effect Mix","seed":"Random Seed",
+             "timePhase":"Evolution Phase","modeSel":"Color Mode",
+             "alphaAmt":"Alpha Mix","scaleAmt":"Scale",
+             "animSpeed":"Evolution Speed","angleCtrl":"Angle",
+             "edgeAmt":"Edge Amount","noiseAmt":"Noise Amount",
+             "glowAmt":"Glow Amount","softness":"Softness",
+             "invertAmt":"Invert"}
+        for q in common:
+            if q["id"] in rel: q["label"]=rel[q["id"]]
+            if q["id"]=="modeSel":
+                q["options"]=["Normal","Hue Shift","Channel Swap","Monochrome"]
+            if q["id"]=="amount": q["max"]=1
+        extra=_extra_params(slug)
+    params=core+extra+common+copy.deepcopy(DETAIL)+copy.deepcopy(FINISH)
+    if bundle=="gx_missing": params=params+ext_params()
+    assert (80 if bundle=="gx_missing" else 50)<=len(params)<=252,(slug,len(params))
     assert len(category)<=32,category
     en=f"{summary} Independent counterpart of the {vendor} effect \"{name}\" for AUREA, written from scratch. Not affiliated with or endorsed by {vendor}."
     pt=f"{summary} Equivalente independente do efeito \"{name}\" para o AUREA, escrito do zero. Sem vinculo com {vendor}."
     assert len(en)<=512 and len(pt)<=512,(slug,len(en))
     defaults={q["id"]:q["default"] for q in params if q["type"] not in ("layerImage","curve","gradient")}
     presets=[{"id":"default","name":"Default","set":defaults}]+make_presets(params)
-    pass1=HELPERS+body+DETAIL_GLSL+"\nvec4 aurea_main(vec2 uv) { return sx_detail(sx_core(uv), uv); }\n"
+    if bundle=="gx_missing":
+        hook=TRANS_HOOK_GLSL if slug in GX_TRANSITIONS else ""
+        pass1=(HELPERS+body+EXTRA_GLSL.replace("TRANS_HOOK",hook)+DETAIL_GLSL
+               +"\nvec4 aurea_main(vec2 uv) { return sx_detail(sx_extra(sx_core(uv), uv), uv); }\n")
+    else:
+        pass1=HELPERS+body+DETAIL_GLSL+"\nvec4 aurea_main(vec2 uv) { return sx_detail(sx_core(uv), uv); }\n"
     vid="borisfx-continuum" if bundle=="cx_missing" else "red-giant"
     manifest={"aureaPlugin":3.1,"id":f"community.{vid}.{slug}","version":"1.0.0",
       "author":"aurea-plugins (independent implementation)",
@@ -207,7 +442,9 @@ def add(bundle,slug,name,category,vendor,summary,specs,body,margin=160):
                 {"shader":"pass2.frag","target":"fxb","scale":0.25,"inputs":{"fxa":"fxa"}},
                 {"shader":"pass3.frag","inputs":{"fxa":"fxa","fxb":"fxb"}}],
       "margin":margin}
-    PLUGINS.append((bundle,slug,manifest,[pass1,PASS2,HELPERS+PASS3]))
+    pass3 = HELPERS + PASS3.replace("GXV3HOOK", "q_c = gx_v3_apply(q_c, q_src, uv);" if bundle=="gx_missing" else "")
+    if bundle=="gx_missing": pass3 = EXT_GLSL + pass3; manifest["version"]="3.1.0"
+    PLUGINS.append((bundle,slug,manifest,[pass1,PASS2,pass3]))
 
 # ---- archetype bodies: sx_core(uv) -> premultiplied. s1..s10 specific. ----
 PRE=r"""
@@ -449,7 +686,9 @@ def main():
     for p in glob.glob(os.path.join(ROOT,"plugins","*","plugin.json"))+glob.glob(os.path.join(ROOT,"claude-src","*","*","plugin.json")):
         if "cx_missing" in p or "gx_missing" in p: continue
         m=json.load(open(p)); n=m["name"]; existing.add(n.get("en") if isinstance(n,dict) else n)
+    only = sys.argv[1] if len(sys.argv)>1 else None
     for bundle,slug,manifest,passes in PLUGINS:
+        if only and bundle!=only: continue
         assert manifest["name"]["en"] not in existing, manifest["name"]["en"]
         d=os.path.join(ROOT,"claude-src",bundle,slug); os.makedirs(d,exist_ok=True)
         json.dump(manifest,open(os.path.join(d,"plugin.json"),"w"),indent=1)
