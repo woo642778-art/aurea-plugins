@@ -1,0 +1,820 @@
+{
+ "aureaPlugin": 3.1,
+ "id": "community.borisfx-sapphire.night-sky",
+ "version": "1.0.0",
+ "author": "aurea-plugins (independent implementation)",
+ "name": {
+  "en": "S_NightSky",
+  "pt-BR": "S_NightSky"
+ },
+ "description": {
+  "en": "Procedural night sky: stars, milky way band, moon glow and horizon haze composited with the source. Independent counterpart of the Boris FX Sapphire effect \"S_NightSky\" for AUREA, written from scratch. Not affiliated with or endorsed by Boris FX.",
+  "pt-BR": "Procedural night sky: stars, milky way band, moon glow and horizon haze composited with the source. Equivalente independente do efeito Sapphire \"S_NightSky\" para o AUREA, escrito do zero. Sem vinculo com a Boris FX."
+ },
+ "category": "Sapphire Render",
+ "kind": "shader",
+ "params": [
+  {
+   "id": "starDensity",
+   "type": "float",
+   "label": "Star Density",
+   "default": 0.65,
+   "min": 0,
+   "max": 1
+  },
+  {
+   "id": "starSize",
+   "type": "float",
+   "label": "Star Size",
+   "default": 1.6,
+   "min": 0.2,
+   "max": 8
+  },
+  {
+   "id": "starBright",
+   "type": "float",
+   "label": "Star Brightness",
+   "default": 1.5,
+   "min": 0,
+   "max": 6
+  },
+  {
+   "id": "twinkleAmt",
+   "type": "float",
+   "label": "Twinkle Amount",
+   "default": 0.45,
+   "min": 0,
+   "max": 1
+  },
+  {
+   "id": "twinkleSpeed",
+   "type": "float",
+   "label": "Twinkle Speed",
+   "default": 1.4,
+   "min": 0,
+   "max": 8
+  },
+  {
+   "id": "milkyAmt",
+   "type": "float",
+   "label": "Milky Way Amount",
+   "default": 0.75,
+   "min": 0,
+   "max": 2
+  },
+  {
+   "id": "milkyAngle",
+   "type": "angle",
+   "label": "Milky Way Angle (deg)",
+   "default": -28,
+   "min": -360,
+   "max": 360
+  },
+  {
+   "id": "milkyWidth",
+   "type": "float",
+   "label": "Milky Way Width",
+   "default": 0.24,
+   "min": 0.02,
+   "max": 1
+  },
+  {
+   "id": "skyTop",
+   "type": "color",
+   "label": "Sky Top Color",
+   "default": "#040814"
+  },
+  {
+   "id": "skyHorizon",
+   "type": "color",
+   "label": "Sky Horizon Color",
+   "default": "#1C2E52"
+  },
+  {
+   "id": "horizonPos",
+   "type": "float",
+   "label": "Horizon Position",
+   "default": 0.82,
+   "min": 0,
+   "max": 1
+  },
+  {
+   "id": "hazeAmt",
+   "type": "float",
+   "label": "Haze Amount",
+   "default": 0.4,
+   "min": 0,
+   "max": 2
+  },
+  {
+   "id": "moonPos",
+   "type": "point",
+   "label": "Moon Position",
+   "default": [
+    0.78,
+    0.2
+   ]
+  },
+  {
+   "id": "moonSize",
+   "type": "float",
+   "label": "Moon Size",
+   "default": 0.045,
+   "min": 0.005,
+   "max": 0.4
+  },
+  {
+   "id": "moonBright",
+   "type": "float",
+   "label": "Moon Brightness",
+   "default": 1.2,
+   "min": 0,
+   "max": 4
+  },
+  {
+   "id": "moonPhase",
+   "type": "float",
+   "label": "Moon Phase",
+   "default": 0.72,
+   "min": 0,
+   "max": 1
+  },
+  {
+   "id": "moonColor",
+   "type": "color",
+   "label": "Moon Color",
+   "default": "#F4F0E2"
+  },
+  {
+   "id": "seed",
+   "type": "float",
+   "label": "Seed",
+   "default": 0.47,
+   "min": 0,
+   "max": 10
+  },
+  {
+   "id": "sourceMix",
+   "type": "float",
+   "label": "Source Mix",
+   "default": 0.35,
+   "min": 0,
+   "max": 1
+  },
+  {
+   "id": "combine",
+   "type": "enum",
+   "label": "Combine",
+   "options": [
+    "Screen",
+    "Add",
+    "Replace Sky",
+    "Normal"
+   ],
+   "default": 0
+  },
+  {
+   "id": "shootingAmt",
+   "type": "float",
+   "label": "Shooting Stars",
+   "default": 0.4,
+   "min": 0,
+   "max": 2
+  },
+  {
+   "id": "nebulaAmt",
+   "type": "float",
+   "label": "Nebula Amount",
+   "default": 0.3,
+   "min": 0,
+   "max": 2
+  },
+  {
+   "id": "nebulaColor",
+   "type": "color",
+   "label": "Nebula Color",
+   "default": "#3A2E6E"
+  },
+  {
+   "id": "maskLayer",
+   "type": "layerImage",
+   "label": "Mask"
+  },
+  {
+   "id": "maskUse",
+   "type": "enum",
+   "label": "Mask Use",
+   "options": [
+    "Luma",
+    "Alpha",
+    "Red",
+    "Green",
+    "Blue"
+   ],
+   "default": 0
+  },
+  {
+   "id": "blurMask",
+   "type": "float",
+   "label": "Blur Mask",
+   "default": 0.05,
+   "min": 0,
+   "max": 1
+  },
+  {
+   "id": "invertMask",
+   "type": "bool",
+   "label": "Invert Mask",
+   "default": false
+  },
+  {
+   "id": "mixAmt",
+   "type": "float",
+   "label": "Mix With Source 2",
+   "default": 0.0,
+   "min": 0,
+   "max": 1
+  },
+  {
+   "id": "detailAmount",
+   "type": "float",
+   "label": "Finish: Detail Amount",
+   "default": 0.0,
+   "min": -2,
+   "max": 2
+  },
+  {
+   "id": "detailRadius",
+   "type": "float",
+   "label": "Finish: Detail Radius (px)",
+   "default": 6,
+   "min": 0.5,
+   "max": 60
+  },
+  {
+   "id": "detailSmooth",
+   "type": "float",
+   "label": "Finish: Smooth Amount",
+   "default": 0.0,
+   "min": 0,
+   "max": 1
+  },
+  {
+   "id": "detailEdge",
+   "type": "float",
+   "label": "Finish: Edge Boost",
+   "default": 0.0,
+   "min": 0,
+   "max": 2
+  },
+  {
+   "id": "detailSat",
+   "type": "float",
+   "label": "Finish: Saturation",
+   "default": 1.0,
+   "min": 0,
+   "max": 3
+  },
+  {
+   "id": "detailHue",
+   "type": "angle",
+   "label": "Finish: Hue Shift (deg)",
+   "default": 0,
+   "min": -360,
+   "max": 360
+  },
+  {
+   "id": "detailGamma",
+   "type": "float",
+   "label": "Finish: Gamma",
+   "default": 1.0,
+   "min": 0.2,
+   "max": 3
+  },
+  {
+   "id": "detailBlack",
+   "type": "float",
+   "label": "Finish: Black Point",
+   "default": 0.0,
+   "min": -0.5,
+   "max": 0.5
+  },
+  {
+   "id": "detailWhite",
+   "type": "float",
+   "label": "Finish: White Point",
+   "default": 1.0,
+   "min": 0.5,
+   "max": 2
+  },
+  {
+   "id": "detailAlpha",
+   "type": "float",
+   "label": "Finish: Alpha Scale",
+   "default": 1.0,
+   "min": 0,
+   "max": 2
+  },
+  {
+   "id": "finBright",
+   "type": "float",
+   "label": "Finish: Brightness",
+   "default": 1.0,
+   "min": 0,
+   "max": 3
+  },
+  {
+   "id": "finContrast",
+   "type": "float",
+   "label": "Finish: Contrast",
+   "default": 1.0,
+   "min": 0,
+   "max": 3
+  },
+  {
+   "id": "finSat",
+   "type": "float",
+   "label": "Finish: Saturation 2",
+   "default": 1.0,
+   "min": 0,
+   "max": 3
+  },
+  {
+   "id": "finHue",
+   "type": "angle",
+   "label": "Finish: Hue Shift 2 (deg)",
+   "default": 0,
+   "min": -360,
+   "max": 360
+  },
+  {
+   "id": "finGamma",
+   "type": "float",
+   "label": "Finish: Gamma 2",
+   "default": 1.0,
+   "min": 0.2,
+   "max": 3
+  },
+  {
+   "id": "finGlow",
+   "type": "float",
+   "label": "Finish: Glow Amount",
+   "default": 0.0,
+   "min": 0,
+   "max": 3
+  },
+  {
+   "id": "finGlowWidth",
+   "type": "float",
+   "label": "Finish: Glow Width (px)",
+   "default": 24,
+   "min": 0,
+   "max": 200
+  },
+  {
+   "id": "finGrain",
+   "type": "float",
+   "label": "Finish: Grain Amount",
+   "default": 0.0,
+   "min": 0,
+   "max": 1
+  },
+  {
+   "id": "finGrainSize",
+   "type": "float",
+   "label": "Finish: Grain Size (px)",
+   "default": 1.5,
+   "min": 0.5,
+   "max": 8
+  },
+  {
+   "id": "finVig",
+   "type": "float",
+   "label": "Finish: Vignette Amount",
+   "default": 0.0,
+   "min": 0,
+   "max": 1
+  },
+  {
+   "id": "finVigSoft",
+   "type": "float",
+   "label": "Finish: Vignette Softness",
+   "default": 0.6,
+   "min": 0.05,
+   "max": 1.5
+  },
+  {
+   "id": "finTemp",
+   "type": "float",
+   "label": "Finish: Temperature",
+   "default": 0.0,
+   "min": -1,
+   "max": 1
+  },
+  {
+   "id": "mixSource",
+   "type": "float",
+   "label": "Mix With Source",
+   "default": 0.0,
+   "min": 0,
+   "max": 1
+  },
+  {
+   "id": "blendMode",
+   "type": "enum",
+   "label": "Blend With Source",
+   "options": [
+    "Normal",
+    "Add",
+    "Multiply",
+    "Screen",
+    "Overlay",
+    "Soft Light",
+    "Hard Light",
+    "Darken",
+    "Lighten",
+    "Difference",
+    "Exclusion",
+    "Subtract"
+   ],
+   "default": 0
+  },
+  {
+   "id": "opacity",
+   "type": "float",
+   "label": "Opacity",
+   "default": 1.0,
+   "min": 0,
+   "max": 1
+  }
+ ],
+ "presets": [
+  {
+   "id": "default",
+   "name": "Default",
+   "set": {
+    "starDensity": 0.65,
+    "starSize": 1.6,
+    "starBright": 1.5,
+    "twinkleAmt": 0.45,
+    "twinkleSpeed": 1.4,
+    "milkyAmt": 0.75,
+    "milkyAngle": -28,
+    "milkyWidth": 0.24,
+    "skyTop": "#040814",
+    "skyHorizon": "#1C2E52",
+    "horizonPos": 0.82,
+    "hazeAmt": 0.4,
+    "moonPos": [
+     0.78,
+     0.2
+    ],
+    "moonSize": 0.045,
+    "moonBright": 1.2,
+    "moonPhase": 0.72,
+    "moonColor": "#F4F0E2",
+    "seed": 0.47,
+    "sourceMix": 0.35,
+    "combine": 0,
+    "shootingAmt": 0.4,
+    "nebulaAmt": 0.3,
+    "nebulaColor": "#3A2E6E",
+    "maskUse": 0,
+    "blurMask": 0.05,
+    "invertMask": false,
+    "mixAmt": 0.0,
+    "detailAmount": 0.0,
+    "detailRadius": 6,
+    "detailSmooth": 0.0,
+    "detailEdge": 0.0,
+    "detailSat": 1.0,
+    "detailHue": 0,
+    "detailGamma": 1.0,
+    "detailBlack": 0.0,
+    "detailWhite": 1.0,
+    "detailAlpha": 1.0,
+    "finBright": 1.0,
+    "finContrast": 1.0,
+    "finSat": 1.0,
+    "finHue": 0,
+    "finGamma": 1.0,
+    "finGlow": 0.0,
+    "finGlowWidth": 24,
+    "finGrain": 0.0,
+    "finGrainSize": 1.5,
+    "finVig": 0.0,
+    "finVigSoft": 0.6,
+    "finTemp": 0.0,
+    "mixSource": 0.0,
+    "blendMode": 0,
+    "opacity": 1.0
+   }
+  },
+  {
+   "id": "soft",
+   "name": "Soft",
+   "set": {
+    "starDensity": 0.3575,
+    "starBright": 0.825,
+    "twinkleSpeed": 0.77,
+    "horizonPos": 0.451,
+    "moonBright": 0.66,
+    "sourceMix": 0.1925,
+    "shootingAmt": 0.22,
+    "maskUse": 1,
+    "finSat": 0.9,
+    "finTemp": 0,
+    "finGlow": 0.25,
+    "finGrain": 0.05,
+    "finVig": 0.15
+   }
+  },
+  {
+   "id": "strong",
+   "name": "Strong",
+   "set": {
+    "starSize": 2.72,
+    "twinkleAmt": 0.5175,
+    "milkyAmt": 1.275,
+    "milkyWidth": 0.276,
+    "hazeAmt": 0.46,
+    "moonSize": 0.0765,
+    "moonPhase": 0.828,
+    "seed": 0.799,
+    "combine": 2,
+    "nebulaAmt": 0.51,
+    "blurMask": 0.085,
+    "invertMask": true,
+    "finSat": 1.25,
+    "finTemp": 0.1,
+    "finGlow": 0.6,
+    "finGrain": 0.1,
+    "finVig": 0.3
+   }
+  },
+  {
+   "id": "warm",
+   "name": "Warm",
+   "set": {
+    "starDensity": 0.7475,
+    "starBright": 1.725,
+    "twinkleSpeed": 1.61,
+    "skyTop": "#FFD24A",
+    "skyHorizon": "#6AE0FF",
+    "horizonPos": 0.943,
+    "moonBright": 1.38,
+    "moonColor": "#B07AFF",
+    "sourceMix": 0.4025,
+    "shootingAmt": 0.46,
+    "nebulaColor": "#6AE0FF",
+    "finSat": 1.15,
+    "finTemp": 0.55,
+    "finGlow": 0.3,
+    "finGrain": 0.12,
+    "finVig": 0.35
+   }
+  },
+  {
+   "id": "cool",
+   "name": "Cool",
+   "set": {
+    "starSize": 1.36,
+    "twinkleAmt": 0.7087,
+    "milkyAmt": 0.6375,
+    "milkyWidth": 0.378,
+    "skyTop": "#6AE0FF",
+    "skyHorizon": "#FF6A8C",
+    "hazeAmt": 0.63,
+    "moonSize": 0.0382,
+    "moonPhase": 1,
+    "moonColor": "#7AFFE0",
+    "seed": 0.3995,
+    "nebulaAmt": 0.255,
+    "nebulaColor": "#FF6A8C",
+    "maskUse": 4,
+    "blurMask": 0.0425,
+    "finSat": 0.85,
+    "finTemp": -0.55,
+    "finGlow": 0.3,
+    "finGrain": 0.08,
+    "finVig": 0.3
+   }
+  },
+  {
+   "id": "vintage",
+   "name": "Vintage",
+   "set": {
+    "starDensity": 0.455,
+    "starBright": 1.05,
+    "twinkleSpeed": 0.98,
+    "horizonPos": 0.574,
+    "moonBright": 0.84,
+    "sourceMix": 0.245,
+    "combine": 1,
+    "shootingAmt": 0.28,
+    "finSat": 0.7,
+    "finTemp": 0.35,
+    "finGlow": 0.15,
+    "finGrain": 0.45,
+    "finVig": 0.55
+   }
+  },
+  {
+   "id": "neon",
+   "name": "Neon",
+   "set": {
+    "starSize": 3.36,
+    "twinkleAmt": 0.4275,
+    "milkyAmt": 1.575,
+    "milkyWidth": 0.228,
+    "skyTop": "#FFB37A",
+    "skyHorizon": "#7AC7FF",
+    "hazeAmt": 0.38,
+    "moonSize": 0.0945,
+    "moonPhase": 0.684,
+    "moonColor": "#A0C8FF",
+    "seed": 0.987,
+    "nebulaAmt": 0.63,
+    "nebulaColor": "#7AC7FF",
+    "blurMask": 0.105,
+    "finSat": 1.6,
+    "finTemp": 0.2,
+    "finGlow": 0.9,
+    "finGrain": 0.05,
+    "finVig": 0.2
+   }
+  },
+  {
+   "id": "mono",
+   "name": "Mono",
+   "set": {
+    "starDensity": 0.585,
+    "starBright": 1.35,
+    "twinkleSpeed": 1.26,
+    "horizonPos": 0.738,
+    "moonBright": 1.08,
+    "sourceMix": 0.315,
+    "shootingAmt": 0.36,
+    "maskUse": 2,
+    "invertMask": true,
+    "finSat": 0.0,
+    "finTemp": 0,
+    "finGlow": 0.2,
+    "finGrain": 0.2,
+    "finVig": 0.4
+   }
+  },
+  {
+   "id": "dreamy",
+   "name": "Dreamy",
+   "set": {
+    "starSize": 0.72,
+    "twinkleAmt": 0.7987,
+    "milkyAmt": 0.3375,
+    "milkyWidth": 0.426,
+    "skyTop": "#FF7AD9",
+    "skyHorizon": "#8CFFB0",
+    "hazeAmt": 0.71,
+    "moonSize": 0.0203,
+    "moonPhase": 1,
+    "moonColor": "#FFD24A",
+    "seed": 0.2115,
+    "combine": 0,
+    "nebulaAmt": 0.135,
+    "nebulaColor": "#8CFFB0",
+    "blurMask": 0.0225,
+    "finSat": 0.95,
+    "finTemp": -0.15,
+    "finGlow": 0.8,
+    "finGrain": 0.1,
+    "finVig": 0.45
+   }
+  },
+  {
+   "id": "punchy",
+   "name": "Punchy",
+   "set": {
+    "starDensity": 0.9425,
+    "starBright": 2.175,
+    "twinkleSpeed": 2.03,
+    "horizonPos": 1,
+    "moonBright": 1.74,
+    "sourceMix": 0.5075,
+    "shootingAmt": 0.58,
+    "finSat": 1.4,
+    "finTemp": 0.15,
+    "finGlow": 0.4,
+    "finGrain": 0.05,
+    "finVig": 0.25
+   }
+  },
+  {
+   "id": "subtle",
+   "name": "Subtle",
+   "set": {
+    "starSize": 0.56,
+    "twinkleAmt": 0.8213,
+    "milkyAmt": 0.2625,
+    "milkyWidth": 0.438,
+    "hazeAmt": 0.73,
+    "moonSize": 0.0158,
+    "moonPhase": 1,
+    "seed": 0.1645,
+    "nebulaAmt": 0.105,
+    "maskUse": 0,
+    "blurMask": 0.0175,
+    "finSat": 0.95,
+    "finTemp": 0,
+    "finGlow": 0.05,
+    "finGrain": 0.02,
+    "finVig": 0.05
+   }
+  },
+  {
+   "id": "extreme",
+   "name": "Extreme",
+   "set": {
+    "starDensity": 1,
+    "starBright": 3.9,
+    "twinkleSpeed": 3.64,
+    "skyTop": "#B07AFF",
+    "skyHorizon": "#7AFFE0",
+    "horizonPos": 1,
+    "moonBright": 3.12,
+    "moonColor": "#FFB37A",
+    "sourceMix": 0.91,
+    "combine": 3,
+    "shootingAmt": 1.04,
+    "nebulaColor": "#7AFFE0",
+    "finSat": 1.8,
+    "finTemp": 0.3,
+    "finGlow": 1.2,
+    "finGrain": 0.3,
+    "finVig": 0.6
+   }
+  },
+  {
+   "id": "night",
+   "name": "Night",
+   "set": {
+    "starSize": 1.04,
+    "twinkleAmt": 0.7538,
+    "milkyAmt": 0.4875,
+    "milkyWidth": 0.402,
+    "hazeAmt": 0.67,
+    "moonSize": 0.0292,
+    "moonPhase": 1,
+    "seed": 0.3055,
+    "nebulaAmt": 0.195,
+    "blurMask": 0.0325,
+    "invertMask": true,
+    "finSat": 0.8,
+    "finTemp": -0.4,
+    "finGlow": 0.5,
+    "finGrain": 0.25,
+    "finVig": 0.65
+   }
+  },
+  {
+   "id": "studio",
+   "name": "Studio",
+   "set": {
+    "starDensity": 0.8125,
+    "starBright": 1.875,
+    "twinkleSpeed": 1.75,
+    "horizonPos": 1,
+    "moonBright": 1.5,
+    "sourceMix": 0.4375,
+    "shootingAmt": 0.5,
+    "maskUse": 3,
+    "finSat": 1.05,
+    "finTemp": 0,
+    "finGlow": 0.2,
+    "finGrain": 0.03,
+    "finVig": 0.1
+   }
+  }
+ ],
+ "passes": [
+  {
+   "shader": "pass1.frag",
+   "target": "fxa"
+  },
+  {
+   "shader": "pass2.frag",
+   "target": "fxb",
+   "scale": 0.25,
+   "inputs": {
+    "fxa": "fxa"
+   }
+  },
+  {
+   "shader": "pass3.frag",
+   "inputs": {
+    "fxa": "fxa",
+    "fxb": "fxb"
+   }
+  }
+ ],
+ "margin": 64
+}
