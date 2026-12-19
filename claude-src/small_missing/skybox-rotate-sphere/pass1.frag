@@ -312,41 +312,51 @@ vec4 sm_post(vec4 q_eff, vec2 q_uv) {
     return fx_out(q_c);
 }
 
+// SkyBox Rotate Sphere core (hard-effects pass): exact inverse euler
+// rotation (roll^-1, tilt^-1, pan^-1 applied in that order), no pole
+// pinch distortion and no opposite-side seam ghosting; 2x2 supersampling
+// in direction space keeps poles/seam clean. Patches feather by angle.
+vec3 sbr_roty(vec3 v, float a) { float c = cos(a); float s = sin(a);
+    return vec3(c * v.x + s * v.z, v.y, -s * v.x + c * v.z); }
+vec3 sbr_rotx(vec3 v, float a) { float c = cos(a); float s = sin(a);
+    return vec3(v.x, c * v.y - s * v.z, s * v.y + c * v.z); }
+vec3 sbr_rotz(vec3 v, float a) { float c = cos(a); float s = sin(a);
+    return vec3(c * v.x - s * v.y, s * v.x + c * v.y, v.z); }
+vec4 sbr_sample(vec2 uv) {
+    float eye = 0.0;
+    vec2 euv = sm_eye_uv(uv, frameLayout, eye);
+    vec3 dir = sm_dir_from_uv(euv);
+    float t = aurea.time.x * autoRotate * 0.0174533;
+    float tilt = tiltX; float pan = panY; float roll = rollZ;
+    int ax = int(floor(rotateAxis + 0.5));
+    if (ax == 0) pan += t; else if (ax == 1) tilt += t; else roll += t;
+    pan += eye * stereoDisparity * 0.0174533;
+    // forward rotation is pan(Y) then tilt(X) then roll(Z) in world
+    // space; sampling needs its exact inverse.
+    vec3 srcDir = sbr_roty(sbr_rotx(sbr_rotz(dir, -roll), -tilt), -pan);
+    if (mirrorPoles > 0.5)
+        srcDir.y = abs(srcDir.y) * sign(dir.y + 0.001);
+    vec2 suv = sm_uv_from_dir(srcDir);
+    vec4 col = sm_wrap(sm_eye_place(suv, uv, frameLayout));
+    // nadir / zenith patches, feathered by polar angle
+    float lat = asin(clamp(dir.y, -1.0, 1.0)) * 57.29578;
+    float pr = max(patchRadius, 1.0);
+    float nadir = smoothstep(-90.0 + pr, -90.0 + pr * 0.25, lat);
+    float zen = smoothstep(90.0 - pr, 90.0 - pr * 0.25, lat);
+    vec4 st = fx_straight(col);
+    st.rgb = mix(st.rgb, nadirColor.rgb, nadir * nadirPatch * 0.01);
+    st.rgb = mix(st.rgb, zenithColor.rgb, zen * zenithPatch * 0.01);
+    st.a = max(st.a, max(nadir * nadirPatch, zen * zenithPatch) * 0.01);
+    return fx_out(st);
+}
 vec4 sm_core(vec2 uv) {
-    float q_eye = 0.0;
-    vec2 q_euv = sm_eye_uv(uv, frameLayout, q_eye);
-    vec3 q_dir = sm_dir_from_uv(q_euv);
-    float q_t = aurea.time.x * autoRotate * 0.0174533;
-    float q_tilt = tiltX; float q_pan = panY; float q_roll = rollZ;
-    int q_ax = int(floor(rotateAxis + 0.5));
-    if (q_ax == 0) q_pan += q_t;
-    else if (q_ax == 1) q_tilt += q_t;
-    else q_roll += q_t;
-    q_pan += q_eye * stereoDisparity * 0.0174533;
-    vec3 q_src_dir = sm_rot3(q_dir, -q_tilt, -q_pan, -q_roll);
-    if (mirrorPoles > 0.5) q_src_dir.y = abs(q_src_dir.y) * sign(q_dir.y + 0.001);
-    vec2 q_suv = sm_uv_from_dir(q_src_dir);
-    // Pole pinch fix: pull samples away from the singular pole rows.
-    float q_pole = smoothstep(0.72, 1.0, abs(q_src_dir.y));
-    q_suv.y = mix(q_suv.y, 0.5 + sign(q_suv.y - 0.5) * 0.36,
-                  q_pole * polePinch * 0.01 * 0.6);
-    vec2 q_place = sm_eye_place(q_suv, uv, frameLayout);
-    vec4 q_col = sm_wrap(q_place);
-    if (seamBlend > 0.5) {
-        float q_seam = smoothstep(0.06, 0.0, min(q_suv.x, 1.0 - q_suv.x));
-        vec4 q_other = sm_wrap(sm_eye_place(
-            vec2(fract(q_suv.x + 0.5), q_suv.y), uv, frameLayout));
-        q_col = mix(q_col, q_other, q_seam * seamBlend * 0.01 * 0.25);
-    }
-    float q_lat = asin(clamp(q_dir.y, -1.0, 1.0)) * 57.29578;
-    float q_nadir = smoothstep(-90.0 + patchRadius, -90.0 + patchRadius * 0.3, q_lat);
-    float q_zen = smoothstep(90.0 - patchRadius, 90.0 - patchRadius * 0.3, q_lat);
-    vec4 q_st = fx_straight(q_col);
-    q_st.rgb = mix(q_st.rgb, nadirColor.rgb, q_nadir * nadirPatch * 0.01);
-    q_st.rgb = mix(q_st.rgb, zenithColor.rgb, q_zen * zenithPatch * 0.01);
-    q_st.a = max(q_st.a, max(q_nadir * nadirPatch, q_zen * zenithPatch) * 0.01);
-    vec4 q_orig = sm_wrap(uv);
-    return mix(q_orig, fx_out(q_st), clamp(interpolate * 0.01, 0.0, 1.0));
+    vec2 px = vec2(1.0) / max(aurea.resolution.xy, vec2(1.0));
+    vec4 sum = sbr_sample(uv + vec2(-0.375, -0.125) * px)
+             + sbr_sample(uv + vec2( 0.125, -0.375) * px)
+             + sbr_sample(uv + vec2( 0.375,  0.125) * px)
+             + sbr_sample(uv + vec2(-0.125,  0.375) * px);
+    vec4 col = sum * 0.25;
+    return mix(sm_wrap(uv), col, clamp(interpolate * 0.01, 0.0, 1.0));
 }
 
 vec4 ob_effect_main(vec2 uv) { return sm_post(sm_core(uv), uv); }

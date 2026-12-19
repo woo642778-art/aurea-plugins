@@ -236,65 +236,154 @@ vec4 sm_post(vec4 q_eff, vec2 q_uv) {
     return fx_out(q_c);
 }
 
+// ORB core (hard-effects pass): perspective ray/sphere planet.
+// True camera ray (focal from radius), euler rotation of the surface
+// normal (no latitude-add distortion), tangent-space bump, ocean-masked
+// specular, procedural cloud shell, wrap terminator, atmosphere rim +
+// forward-scattering halo, analytic limb AA.
+vec3 ob_rot_y(vec3 v, float a) {
+    float c = cos(a); float s = sin(a);
+    return vec3(c * v.x + s * v.z, v.y, -s * v.x + c * v.z);
+}
+vec3 ob_rot_x(vec3 v, float a) {
+    float c = cos(a); float s = sin(a);
+    return vec3(v.x, c * v.y - s * v.z, s * v.y + c * v.z);
+}
+vec2 ob_map_uv(vec3 nObj) {
+    float lon = atan(nObj.x, nObj.z);
+    float lat = asin(clamp(nObj.y, -1.0, 1.0));
+    return vec2(fract(lon / 6.2831853 + 0.5), clamp(0.5 - lat / 3.14159265, 0.001, 0.999));
+}
+float ob_cloud(vec3 nObj, float t) {
+    vec3 p = nObj * 3.1 + vec3(t * 0.013, 0.0, t * 0.007);
+    float a = fx_fbm(p.xy + p.z * 1.31, 5);
+    float b = fx_fbm(p.zy - p.x * 1.13 + 7.3, 5);
+    float c = fx_fbm(p.xz + p.y * 0.97 + 13.7, 4);
+    float n = a * 0.45 + b * 0.35 + c * 0.20;
+    return smoothstep(0.52, 0.78, n);
+}
 vec4 sm_core(vec2 uv) {
-    vec2 q_aspect = vec2(aurea.region.z / max(aurea.region.w, 1.0), 1.0);
-    vec2 q_rel = (uv - sphereCenter) * q_aspect;
-    float q_rad = sphereRadius * 0.01;
-    float q_d = length(q_rel) / max(q_rad, 0.01);
-    vec3 q_bg = vec3(0.0);
+    float aspect = aurea.region.z / max(aurea.region.w, 1.0);
+    vec2 rel = (uv - sphereCenter) * vec2(aspect, 1.0);
+    float rad = max(sphereRadius * 0.01, 0.02);          // disc radius, height units
+    // Perspective camera: focal chosen so the disc matches rad on screen.
+    float dist = 3.2;
+    float focal = dist * rad / sqrt(max(1.0 - rad * rad * 0.55, 0.2));
+    vec3 ro = vec3(0.0, 0.0, dist);
+    vec3 rd = normalize(vec3(rel.x, -rel.y, -focal));
+    // background starfield (parallax-free, twinkle-free: stable in export)
+    vec3 bg = vec3(0.0);
+    float bgA = 0.0;
     if (starfieldAmt > 0.5) {
-        vec2 q_cell = floor(fx_px(uv) / 3.0);
-        float q_star = smoothstep(0.992, 1.0, fx_hash(q_cell + vec2(seed)));
-        q_bg = vec3(q_star) * starfieldAmt * 0.01
-             + vec3(0.008, 0.012, 0.03) * starfieldAmt * 0.01;
+        vec2 cell = floor(fx_px(uv) / 3.0);
+        vec2 fp = fract(fx_px(uv) / 3.0) - fx_hash2(cell + vec2(seed));
+        float star = smoothstep(0.16, 0.0, length(fp))
+                   * pow(fx_hash(cell + vec2(seed) + 31.0), 18.0);
+        vec2 cell2 = floor(fx_px(uv) / 7.0);
+        vec2 fp2 = fract(fx_px(uv) / 7.0) - fx_hash2(cell2 + vec2(seed) + 57.0);
+        float star2 = smoothstep(0.10, 0.0, length(fp2))
+                    * pow(fx_hash(cell2 + vec2(seed) + 91.0), 10.0);
+        bg = (vec3(0.85, 0.9, 1.0) * (star * 1.6 + star2 * 0.8)
+              + vec3(0.006, 0.010, 0.026)) * starfieldAmt * 0.01;
+        bgA = starfieldAmt * 0.01;
     }
-    if (q_d > 1.12) return fx_out(vec4(q_bg, max(starfieldAmt * 0.01, 0.0)));
-    vec2 q_disc = q_rel / max(q_rad, 0.01);
-    float q_z = sqrt(max(1.0 - dot(q_disc, q_disc), 0.0));
-    vec3 q_n = normalize(vec3(q_disc, q_z));
-    float q_lon = atan(q_n.x, q_n.z)
-                + (rotationLon + aurea.time.x * rotateSpeed) * 0.0174533;
-    float q_lat = asin(clamp(q_n.y, -1.0, 1.0))
-                + rotationLat * 0.0174533;
-    vec2 q_mapUv = vec2(fract(q_lon / 6.2831853 + 0.5),
-                        clamp(0.5 - q_lat / 3.14159, 0.0, 1.0));
-    vec4 q_surf = fx_straight(sm_src(q_mapUv));
-    vec3 q_albedo = mix(q_surf.rgb, q_surf.rgb * surfaceTint.rgb * 1.9,
-                        surfaceTintAmt * 0.01);
+    float bq = dot(ro, rd);
+    float cq = dot(ro, ro) - 1.0;
+    float disc = bq * bq - cq;
+    // light direction (toward light), elevation above the disc plane
+    vec2 ld2 = fx_dir(lightAngle);
+    float el = clamp(lightElevation, -85.0, 85.0) * 0.0174533;
+    vec3 light = normalize(vec3(ld2.x * cos(el), -ld2.y * cos(el), sin(el) + 0.25));
+    vec3 viewDir = -rd;
+    float halo = 0.0;
+    if (disc <= 0.0) {
+        // atmosphere halo outside the limb: exponential falloff in
+        // screen distance, brighter toward the light (forward scatter)
+        float dScreen = length(rel) - rad;
+        float ang = dot(normalize(vec3(rel.x, -rel.y, 0.0) + vec3(1e-5)),
+                        normalize(vec3(light.xy, 0.0) + vec3(1e-5)));
+        halo = exp(-max(dScreen, 0.0) / max(rad * 0.16, 0.01))
+             * atmosphereAmt * 0.01 * (0.35 + 0.65 * clamp(ang * 0.5 + 0.5, 0.0, 1.0));
+        vec3 col = bg + atmosphereColor.rgb * halo * 0.55;
+        return fx_out(vec4(col, clamp(max(bgA, halo * 0.8), 0.0, 1.0)));
+    }
+    float t = -bq - sqrt(disc);
+    vec3 hit = ro + rd * t;
+    vec3 n = normalize(hit);
+    float ndv = clamp(dot(n, viewDir), 0.0, 1.0);
+    // surface-space normal: euler rotation (lat tilt then lon spin)
+    float lonA = (rotationLon + aurea.time.x * rotateSpeed) * 0.0174533;
+    float latA = rotationLat * 0.0174533;
+    vec3 nObj = ob_rot_y(ob_rot_x(n, -latA), -lonA);
+    // footprint-aware texture sample: 4 taps spread by limb foreshortening
+    vec2 mapUv = ob_map_uv(nObj);
+    float foot = clamp(1.0 / max(ndv, 0.08), 1.0, 9.0);
+    vec2 texel = vec2(1.0) / max(aurea.region.zw, vec2(1.0));
+    vec4 surf = vec4(0.0);
+    for (int i = 0; i < 4; ++i) {
+        vec2 off = (vec2(float(i & 1), float(i >> 1)) - 0.5)
+                 * texel * foot * vec2(1.0, 0.6);
+        surf += fx_straight(sm_src(mapUv + off));
+    }
+    surf *= 0.25;
+    vec3 albedo = mix(surf.rgb, surf.rgb * surfaceTint.rgb * 1.9,
+                      surfaceTintAmt * 0.01);
+    // tangent-space bump from the map itself
+    vec3 nSh = n;
     if (bumpAmt > 0.5) {
-        vec2 q_e = vec2(0.004, 0.0);
-        float q_bx = fx_luma(fx_straight(sm_src(q_mapUv + q_e.xy)).rgb)
-                   - fx_luma(fx_straight(sm_src(q_mapUv - q_e.xy)).rgb);
-        float q_by = fx_luma(fx_straight(sm_src(q_mapUv + q_e.yx)).rgb)
-                   - fx_luma(fx_straight(sm_src(q_mapUv - q_e.yx)).rgb);
-        q_n = normalize(q_n + vec3(q_bx, q_by, 0.0) * bumpAmt * 0.01 * 1.6);
+        vec3 tang = normalize(cross(vec3(0.0, 1.0, 0.0), nObj) + vec3(1e-4));
+        vec3 bitan = cross(nObj, tang);
+        vec2 e = vec2(0.0035, 0.0);
+        float gx = fx_luma(fx_straight(sm_src(mapUv + e.xy)).rgb)
+                 - fx_luma(fx_straight(sm_src(mapUv - e.xy)).rgb);
+        float gy = fx_luma(fx_straight(sm_src(mapUv + e.yx)).rgb)
+                 - fx_luma(fx_straight(sm_src(mapUv - e.yx)).rgb);
+        vec3 pertObj = normalize(nObj + (tang * gx - bitan * gy)
+                                 * bumpAmt * 0.01 * 2.4);
+        nSh = ob_rot_x(ob_rot_y(pertObj, lonA), latA);
     }
-    vec2 q_ld = fx_dir(lightAngle);
-    vec3 q_light = normalize(vec3(q_ld * cos(lightElevation * 0.0174533),
-                                  sin(lightElevation * 0.0174533) + 0.35));
-    float q_ndl = dot(q_n, q_light);
-    float q_diff = smoothstep(-terminatorSoft * 0.01, terminatorSoft * 0.01 + 0.25, q_ndl)
-                 * clamp(q_ndl, 0.0, 1.0);
-    q_diff = mix(clamp(q_ndl, 0.0, 1.0), q_diff, 0.65);
-    vec3 q_col = q_albedo * (ambientAmt * 0.01
-               + diffuseAmt * 0.01 * q_diff) * lightColor.rgb * 1.55;
-    vec3 q_half = normalize(q_light + vec3(0.0, 0.0, 1.0));
-    float q_spec = pow(clamp(dot(q_n, q_half), 0.0, 1.0),
-                       8.0 + (100.0 - specularSize) * 1.6);
-    q_col += lightColor.rgb * q_spec * specularAmt * 0.01 * clamp(q_ndl + 0.2, 0.0, 1.0);
-    float q_fres = pow(1.0 - clamp(q_n.z, 0.0, 1.0), 2.6);
-    q_col += atmosphereColor.rgb * q_fres * atmosphereAmt * 0.01
-           * (0.25 + 0.75 * clamp(q_ndl + 0.45, 0.0, 1.0));
-    vec3 q_env = mix(vec3(0.02, 0.03, 0.06), vec3(0.55, 0.65, 0.8),
-                     clamp(q_n.y * 0.5 + 0.5, 0.0, 1.0));
-    q_col += q_env * q_fres * envReflection * 0.01;
-    q_col *= 1.0 - shadowMask * 0.01 * smoothstep(0.1, -0.5, q_ndl) * 0.55;
-    float q_edge = smoothstep(1.0, 0.985, q_d);
-    float q_halo = exp(-max(q_d - 1.0, 0.0) * 14.0) * step(1.0, q_d)
-                 * atmosphereAmt * 0.01;
-    q_col = mix(q_bg + atmosphereColor.rgb * q_halo * 0.7, q_col, q_edge);
-    float q_a = max(q_edge, max(q_halo * 0.8, starfieldAmt * 0.01));
-    return fx_out(vec4(q_col, clamp(q_a, 0.0, 1.0)));
+    float ndl = dot(nSh, light);
+    float wrap = mix(0.02, 0.45, terminatorSoft * 0.01);
+    float diff = clamp((ndl + wrap) / (1.0 + wrap), 0.0, 1.0);
+    diff = pow(diff, mix(1.35, 0.8, terminatorSoft * 0.01));
+    vec3 lightCol = lightColor.rgb * 1.55;
+    vec3 col = albedo * (ambientAmt * 0.01 * vec3(0.55, 0.65, 0.9)
+               + diffuseAmt * 0.01 * diff * lightCol);
+    // night side: faint city-light sparkle where the map is dark land
+    float night = smoothstep(0.08, -0.25, ndl);
+    float city = pow(fx_hash(floor(mapUv * vec2(720.0, 360.0)) + vec2(seed)), 24.0)
+               * night * clamp(1.0 - fx_luma(albedo) * 1.6, 0.0, 1.0);
+    col += vec3(1.0, 0.72, 0.38) * city * 0.55;
+    // ocean specular: masked to blue/dark water, GGX-ish lobe
+    float ocean = clamp((albedo.b - albedo.r) * 2.4 + 0.25, 0.0, 1.0)
+                * clamp(1.1 - fx_luma(albedo) * 1.3, 0.15, 1.0);
+    vec3 hv = normalize(light + viewDir);
+    float shin = exp2(mix(9.0, 3.0, clamp(specularSize * 0.01, 0.0, 1.0)));
+    float spec = pow(clamp(dot(nSh, hv), 0.0, 1.0), shin);
+    col += lightCol * spec * specularAmt * 0.01 * (0.25 + 0.75 * ocean)
+         * clamp(ndl + 0.15, 0.0, 1.0);
+    // cloud shell slightly above the surface, own terminator + shadow offset
+    float cloud = ob_cloud(nObj, aurea.time.x);
+    vec3 cloudCol = vec3(0.92, 0.95, 1.0)
+                  * (ambientAmt * 0.01 * 0.7 + diffuseAmt * 0.01 * diff * 1.25);
+    float cloudShadow = ob_cloud(ob_rot_y(nObj, 0.035), aurea.time.x);
+    col *= 1.0 - cloudShadow * 0.28 * clamp(ndl, 0.0, 1.0);
+    col = mix(col, cloudCol * lightCol * 0.72, cloud * 0.62);
+    // atmosphere: fresnel rim lit by the sun side + env reflection
+    float fres = pow(1.0 - ndv, 2.8);
+    float sunSide = clamp(ndl * 0.5 + 0.62, 0.0, 1.0);
+    col += atmosphereColor.rgb * fres * atmosphereAmt * 0.01 * sunSide * 1.15;
+    vec3 refl = reflect(rd, nSh);
+    vec3 env = mix(vec3(0.015, 0.025, 0.05), vec3(0.5, 0.62, 0.8),
+                   clamp(refl.y * 0.5 + 0.5, 0.0, 1.0));
+    col += env * fres * envReflection * 0.01 * (0.3 + 0.7 * ocean);
+    col *= 1.0 - shadowMask * 0.01 * smoothstep(0.05, -0.55, ndl) * 0.5;
+    // analytic limb AA from the disc discriminant
+    float aa = clamp(sqrt(disc) * focal * aurea.region.w * 0.5, 0.0, 1.0);
+    float edge = smoothstep(0.0, 1.0, aa);
+    vec3 outCol = mix(bg + atmosphereColor.rgb * halo, col, edge);
+    float outA = max(mix(bgA, 1.0, edge), surf.a * edge);
+    return fx_out(vec4(outCol, clamp(outA, 0.0, 1.0)));
 }
 
 vec4 ob_effect_main(vec2 uv) { return sm_post(sm_core(uv), uv); }

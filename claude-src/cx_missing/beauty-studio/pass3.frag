@@ -174,6 +174,13 @@ vec4 v3_core_main(vec2 uv) {
     vec3 q_blended = fx_blend(q_src.rgb, max(q_c.rgb, vec3(0.0)), blendMode);
     q_c.rgb = mix(q_blended, q_src.rgb, mixSource);
     q_c.a = clamp(mix(q_c.a, q_src.a, mixSource) * opacity, 0.0, 1.0);
+#ifdef AUREA_HISTORY
+    // Temporal stabilisation vs previous frame result, motion-gated.
+    vec4 q_hist = fx_straight(textureLod(aurea_history, uv, 0.0));
+    vec3 q_d = q_c.rgb - q_hist.rgb;
+    float q_gate = exp(-dot(q_d, q_d) * 90.0) * step(0.02, q_hist.a);
+    q_c.rgb = mix(q_c.rgb, q_hist.rgb, 0.25 * q_gate);
+#endif
     return fx_out(q_c);
 }
 

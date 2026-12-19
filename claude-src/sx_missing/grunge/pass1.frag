@@ -190,6 +190,21 @@ vec4 sx_core(vec2 uv) {
     q_res *= 1.0 - clamp(q_scratch * 0.6 + q_crack * 0.55, 0.0, 0.85);
     q_res += vec3(0.8) * q_scratch * 0.25;
     q_res *= 1.0 - roughness * 0.25 * (q_tex2 - 0.5);
+    // Texture breakup tied to tone: dirt collects in the shadows, pale
+    // scuffs wear through the highlights, edges erode.
+    float q_lum0 = fx_luma(fx_srgb(q_src.rgb));
+    float q_shadowDirt = smoothstep(0.55, 0.08, q_lum0)
+                       * smoothstep(0.45, 0.85, q_tex2);
+    q_res = mix(q_res, stainColor.rgb * 0.55, q_shadowDirt * amount * 0.55);
+    float q_scuff = smoothstep(0.62, 0.95, q_lum0)
+                  * smoothstep(0.68, 0.95, fx_fbm(q_p * 5.3 + 21.0, 3));
+    q_res = mix(q_res, vec3(0.82, 0.78, 0.70), q_scuff * amount * 0.38);
+    float q_erode = sx_edge(uv, 2.0) * smoothstep(0.4, 0.9, q_tex);
+    q_res *= 1.0 - q_erode * amount * 0.45;
+    // Fine speckle at two scales so the breakup reads at any zoom.
+    float q_spk = smoothstep(0.86, 0.99, fx_noise(fx_px(uv) * 0.55 + seed * 61.0));
+    float q_spk2 = smoothstep(0.80, 0.98, fx_noise(fx_px(uv) * 0.13 + seed * 83.0));
+    q_res *= 1.0 - (q_spk * 0.35 + q_spk2 * 0.28) * amount;
     q_res += (fx_hash(floor(fx_px(uv) / 1.7) + floor(aurea.time.y) * 7.7 + seed) - 0.5) * grainAmt * 0.10;
     return sx_maskMix(fx_out(vec4(max(q_res, vec3(0.0)), q_src.a)), uv);
 }

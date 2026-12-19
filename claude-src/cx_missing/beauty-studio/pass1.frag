@@ -189,6 +189,9 @@ vec4 sx_core(vec2 uv) {
     float skin = b3_skin(src.rgb, 1.0);
     float e = sx_edge(uv, 2.0);
     skin *= 1.0 - smoothstep(threshold, threshold + softness, e * 3.0) * s2;
+    // Gentle face prior around Center: skin far from the portrait
+    // centre is retouched less (no face detection claimed).
+    skin *= 0.68 + 0.32 * exp(-dot(pc, pc) * 1.1);
     float master = clamp(masterAmount / 100.0, 0.0, 2.0) * clamp(s3, 0.0, 1.0);
     float ds = max(detailScale / 100.0, 0.05) * s1;
     float levels = detailsLevel + 1.0;
@@ -202,7 +205,23 @@ vec4 sx_core(vec2 uv) {
     vec3 bl[5];
     for (int i = 0; i < 5; ++i) {
         float r = radius * 0.08 * ds * pow(2.0, float(i)) + 1.0;
-        bl[i] = fx_straight(fx_blur_src(uv, r, 16)).rgb;
+        // Edge-aware (bilateral) bands at the fine scales so the
+        // low band does not bleed hair/background into skin at the
+        // hairline; plain disc blur is fine at the widest scales.
+        vec3 acc = vec3(0.0); float wsum = 0.0;
+        for (int j = 0; j < 12; ++j) {
+            float tt = (float(j) + 0.5) / 12.0;
+            float ang = float(j) * 2.39996323;
+            vec3 sc = fx_straight(fx_src(uv + fx_uv(
+                vec2(cos(ang), sin(ang)) * r * sqrt(tt)))).rgb;
+            float w = exp(-2.0 * tt);
+            if (i < 3) {
+                vec3 dd = sc - src.rgb;
+                w *= exp(-dot(dd, dd) / 0.018);
+            }
+            acc += sc * w; wsum += w;
+        }
+        bl[i] = acc / max(wsum, 1e-5);
     }
     vec3 c = bl[4];
     vec3 prev = src.rgb;
@@ -213,6 +232,11 @@ vec4 sx_core(vec2 uv) {
                                         : 0.0;
         float bandK = (i == 0) ? 0.38 : 0.88;
         float keep = 1.0 - amt * master * skin * bandK;
+        // Pore guardrail on the finest band: large deviations are
+        // blemish edges, not pores — attenuate those more.
+        if (i == 0)
+            keep *= 1.0 - 0.4 * smoothstep(0.08, 0.25, length(band))
+                          * skin;
         c += band * clamp(keep, 0.06, 1.0);
     }
     // Chroma evening inside skin (luma texture untouched).

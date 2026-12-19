@@ -261,22 +261,25 @@ vec3 zm_despill(vec3 q_c, float q_edge_w) {
     }
     return max(q_out, vec3(0.0));
 }
+
 vec4 sm3_core(vec2 uv) {
     vec4 q_orig = fx_straight(fx_src(uv));
-    float q_a = zm_matte(uv);
+    // Edge-aware refined matte (joint bilateral, guided by colour):
+    // clean silhouette, no green halo step, hair detail preserved by
+    // the full-res joint upsample.
+    float q_a = textureLod(dcMatte, uv, 0.0).r;
     if (abs(edgeShrink) > 0.05 || matteBlur > 0.05) {
-        float q_r = max(abs(edgeShrink), matteBlur);
+        float q_r = max(abs(edgeShrink), matteBlur * 0.7);
         float q_min_a = 1.0; float q_max_a = 0.0; float q_sum = 0.0;
         for (int q_i = 0; q_i < 12; ++q_i) {
             float q_ang = float(q_i) * 0.5235988;
             vec2 q_off = fx_uv(vec2(cos(q_ang), sin(q_ang)) * q_r);
-            float q_s = zm_matte(uv + q_off);
+            float q_s = textureLod(dcMatte, uv + q_off, 0.0).r;
             q_min_a = min(q_min_a, q_s);
             q_max_a = max(q_max_a, q_s);
             q_sum += q_s;
         }
-        float q_blurred = q_sum / 12.0;
-        q_a = mix(q_a, q_blurred, clamp(matteBlur / 6.0, 0.0, 0.85));
+        q_a = mix(q_a, q_sum / 12.0, clamp(matteBlur / 10.0, 0.0, 0.6));
         if (edgeShrink > 0.05)
             q_a = mix(q_a, q_min_a, clamp(edgeShrink / 8.0, 0.0, 1.0));
         else if (edgeShrink < -0.05)
@@ -284,10 +287,11 @@ vec4 sm3_core(vec2 uv) {
     }
     float q_wrap_a = q_a;
     if (matteWrapAmount > 0.5) {
-        float q_wide = zm_matte(uv + fx_uv(vec2(matteBlur + 3.0, 0.0))) * 0.25 +
-            zm_matte(uv - fx_uv(vec2(matteBlur + 3.0, 0.0))) * 0.25 +
-            zm_matte(uv + fx_uv(vec2(0.0, matteBlur + 3.0))) * 0.25 +
-            zm_matte(uv - fx_uv(vec2(0.0, matteBlur + 3.0))) * 0.25;
+        float q_wr = matteBlur + 3.0;
+        float q_wide = textureLod(dcMatte, uv + fx_uv(vec2(q_wr, 0.0)), 0.0).r * 0.25
+            + textureLod(dcMatte, uv - fx_uv(vec2(q_wr, 0.0)), 0.0).r * 0.25
+            + textureLod(dcMatte, uv + fx_uv(vec2(0.0, q_wr)), 0.0).r * 0.25
+            + textureLod(dcMatte, uv - fx_uv(vec2(0.0, q_wr)), 0.0).r * 0.25;
         q_wrap_a = mix(q_a, max(q_a, q_wide), matteWrapAmount * 0.01);
     }
     vec3 q_fg = zm_clean(uv);
@@ -297,8 +301,8 @@ vec4 sm3_core(vec2 uv) {
     q_fg *= fgBrightness * 0.01;
     q_fg = max((q_fg - 0.18) * (fgContrast * 0.01) + 0.18, vec3(0.0));
     q_fg = sm_sat(q_fg, fgSaturation * 0.01);
-    vec3 q_edge_col = sm_sat(q_fg, edgeSaturation * 0.01) *
-                      edgeBrightness * 0.01;
+    vec3 q_edge_col = sm_sat(q_fg, edgeSaturation * 0.01)
+                    * edgeBrightness * 0.01;
     q_fg = mix(q_fg, q_edge_col, q_edge_w);
     if (edgeBlurAmount > 0.5) {
         vec3 q_blur = fx_straight(fx_blur_src(uv,
@@ -306,8 +310,7 @@ vec4 sm3_core(vec2 uv) {
         q_blur = zm_despill(q_blur, 1.0);
         q_fg = mix(q_fg, q_blur, q_edge_w * edgeBlurAmount * 0.01);
     }
-    vec3 q_bg = vec3(0.0);
-    float q_bg_a = 0.0;
+    vec3 q_bg = vec3(0.0); float q_bg_a = 0.0;
     if (bgLayer_connected) {
         vec4 q_b = fx_straight(textureLod(bgLayer, uv, 0.0));
         q_bg = q_b.rgb; q_bg_a = q_b.a;
@@ -316,30 +319,26 @@ vec4 sm3_core(vec2 uv) {
         vec3 q_bg_blur = fx_straight(fx_blur_tex(bgLayer, uv,
             lightWrapWidth, 32)).rgb;
         q_bg_blur = sm_sat(q_bg_blur, lightWrapSaturation * 0.01);
-        float q_lw = q_edge_w * lightWrapAmount * 0.01 *
-                     clamp(fx_luma(q_bg_blur) * 1.8, 0.0, 1.0);
+        float q_lw = q_edge_w * lightWrapAmount * 0.01
+                   * clamp(fx_luma(q_bg_blur) * 1.8, 0.0, 1.0);
         q_fg = q_fg + q_bg_blur * q_lw * 0.55;
     }
     int q_vm = int(floor(viewMode + 0.5));
     vec4 q_res;
-    if (q_vm == 1) {
-        q_res = vec4(vec3(q_a), 1.0);
-    } else if (q_vm == 3) {
+    if (q_vm == 1) q_res = vec4(vec3(q_a), 1.0);
+    else if (q_vm == 3) {
         float q_sp = clamp(zm_dominance(q_orig.rgb) * 2.0, 0.0, 1.0);
         q_res = vec4(vec3(q_sp, q_sp * 0.35, 0.0), 1.0);
-    } else if (q_vm == 4) {
-        q_res = vec4(vec3(q_edge_w), 1.0);
-    } else if (q_vm == 2) {
-        q_res = vec4(q_fg, q_a);
-    } else if (bgLayer_connected) {
+    } else if (q_vm == 4) q_res = vec4(vec3(q_edge_w), 1.0);
+    else if (q_vm == 2) q_res = vec4(q_fg, q_a);
+    else if (bgLayer_connected) {
         vec3 q_comp = q_fg * q_a + q_bg * q_bg_a * (1.0 - q_a);
         float q_out_a = q_a + q_bg_a * (1.0 - q_a);
         q_res = vec4(q_comp / max(q_out_a, 1e-4), q_out_a);
-    } else {
-        q_res = vec4(q_fg, q_a);
-    }
+    } else q_res = vec4(q_fg, q_a);
     return sm_finish(q_res, q_orig, uv);
 }
+
 
 // ---- V3 extension pipeline (own maths, neutral defaults) ----
 float sm3_lum(vec3 q_c) { return dot(max(q_c, vec3(0.0)), vec3(0.2126, 0.7152, 0.0722)); }

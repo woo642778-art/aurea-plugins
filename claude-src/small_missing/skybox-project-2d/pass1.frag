@@ -312,39 +312,59 @@ vec4 sm_post(vec4 q_eff, vec2 q_uv) {
     return fx_out(q_c);
 }
 
+// SkyBox Project 2D core (hard-effects pass): graphic projected on the
+// sphere with true angular mapping at curvature=100% and a tangent
+// plane at 0% (continuous blend), aspect-correct scale, 2x2
+// supersampling for clean graphic edges, premultiplied composite.
+vec3 sbp_roty(vec3 v, float a) { float c = cos(a); float s = sin(a);
+    return vec3(c * v.x + s * v.z, v.y, -s * v.x + c * v.z); }
+vec3 sbp_rotx(vec3 v, float a) { float c = cos(a); float s = sin(a);
+    return vec3(v.x, c * v.y - s * v.z, s * v.y + c * v.z); }
+vec3 sbp_rotz(vec3 v, float a) { float c = cos(a); float s = sin(a);
+    return vec3(c * v.x - s * v.y, s * v.x + c * v.y, v.z); }
+vec4 sbp_sample(vec2 uv) {
+    float eye = 0.0;
+    vec2 euv = sm_eye_uv(uv, frameLayout, eye);
+    vec3 dir = sm_dir_from_uv(euv);
+    float pan = rotateProjY + (center.x - 0.5) * 6.2831853
+              + eye * stereoDisparity * 0.0174533;
+    float tilt = rotateProjX + (0.5 - center.y) * 3.14159265;
+    vec3 local = sbp_roty(sbp_rotx(sbp_rotz(dir, -rotateProjZ), -tilt), -pan);
+    local = sbp_roty(sbp_rotx(sbp_rotz(local, -rotateSrcZ), -rotateSrcX), -rotateSrcY);
+    vec4 bg = vec4(0.0);
+    int bm = int(floor(backgroundMode + 0.5));
+    if (bm == 1) bg = sm_wrap(uv);
+    else if (bm == 2) bg = fx_out(vec4(bgColor.rgb, 1.0));
+    if (local.z > -0.02) return bg;              // behind the graphic
+    float aspect = aurea.region.z / max(aurea.region.w, 1.0);
+    float halfAng = clamp(scaleDeg, 4.0, 340.0) * 0.00872665;  // vertical half-angle
+    // angular (spherical) coordinates of the ray
+    vec2 ang = vec2(atan(local.x, -local.z), atan(-local.y, -local.z));
+    // tangent-plane coordinates, expressed as equivalent angles
+    vec2 plane = vec2(local.x, -local.y) / max(-local.z, 0.02);
+    vec2 planeAng = atan(plane);
+    float curve = clamp(curvature * 0.01, 0.0, 2.0);
+    vec2 a2 = mix(planeAng, ang, clamp(curve, 0.0, 1.0));
+    if (curve > 1.0) a2 = ang * (1.0 + (curve - 1.0) * 0.35);   // over-curve
+    vec2 suv = vec2(a2.x / max(halfAng * aspect, 0.01),
+                    a2.y / max(halfAng, 0.01)) * 0.5 + 0.5;
+    vec2 edgeD = min(suv, vec2(1.0) - suv);
+    float feather = smoothstep(0.0, max(edgeFeather * 0.004, 0.0015),
+                               min(edgeD.x, edgeD.y));
+    if (min(edgeD.x, edgeD.y) < -0.02) return bg;
+    vec4 graphic = fx_src(clamp(suv, vec2(0.0), vec2(1.0)));
+    float a = clamp(graphic.a * feather * opacity * 0.01, 0.0, 1.0);
+    vec3 rgb = graphic.rgb * (a / max(graphic.a, 0.001))
+             + bg.rgb * (1.0 - a);
+    return vec4(rgb, a + bg.a * (1.0 - a));
+}
 vec4 sm_core(vec2 uv) {
-    float q_eye = 0.0;
-    vec2 q_euv = sm_eye_uv(uv, frameLayout, q_eye);
-    vec3 q_dir = sm_dir_from_uv(q_euv);
-    float q_pan = rotateProjY + (center.x - 0.5) * 6.2831853
-                + q_eye * stereoDisparity * 0.0174533;
-    float q_tilt = rotateProjX + (0.5 - center.y) * 3.14159265;
-    vec3 q_local = sm_rot3(q_dir, -q_tilt, -q_pan, -rotateProjZ);
-    q_local = sm_rot3(q_local, -rotateSrcX, -rotateSrcY, -rotateSrcZ);
-    vec4 q_bg = vec4(0.0);
-    int q_bm = int(floor(backgroundMode + 0.5));
-    if (q_bm == 1) q_bg = sm_wrap(uv);
-    else if (q_bm == 2) q_bg = fx_out(vec4(bgColor.rgb, 1.0));
-    float q_half = tan(clamp(scaleDeg, 4.0, 340.0) * 0.00872665);
-    float q_curve = max(curvature * 0.01, 0.02);
-    vec2 q_plane = vec2(q_local.x, -q_local.y)
-                 / max(-q_local.z, 0.02) / max(q_half, 0.01);
-    q_plane = mix(q_plane, vec2(atan(q_local.x, -q_local.z),
-                                atan(-q_local.y, -q_local.z))
-                        / max(scaleDeg * 0.00872665, 0.01), q_curve - 0.5);
-    vec2 q_suv = q_plane * 0.5 + vec2(0.5);
-    float q_inside = step(0.0, q_suv.x) * step(q_suv.x, 1.0)
-                   * step(0.0, q_suv.y) * step(q_suv.y, 1.0)
-                   * step(0.02, -q_local.z);
-    vec2 q_edge_d = min(q_suv, vec2(1.0) - q_suv);
-    float q_feather = smoothstep(0.0, max(edgeFeather * 0.004, 0.001),
-                                 min(q_edge_d.x, q_edge_d.y));
-    vec4 q_graphic = fx_src(clamp(q_suv, vec2(0.0), vec2(1.0)));
-    float q_a = q_graphic.a * q_inside * q_feather * opacity * 0.01;
-    vec4 q_res = vec4(q_graphic.rgb * (q_a / max(q_graphic.a, 0.001))
-                      + q_bg.rgb * (1.0 - q_a),
-                      q_a + q_bg.a * (1.0 - q_a));
-    return mix(sm_wrap(uv), q_res, clamp(interpolate * 0.01, 0.0, 1.0));
+    vec2 px = vec2(1.0) / max(aurea.resolution.xy, vec2(1.0));
+    vec4 sum = sbp_sample(uv + vec2(-0.375, -0.125) * px)
+             + sbp_sample(uv + vec2( 0.125, -0.375) * px)
+             + sbp_sample(uv + vec2( 0.375,  0.125) * px)
+             + sbp_sample(uv + vec2(-0.125,  0.375) * px);
+    return mix(sm_wrap(uv), sum * 0.25, clamp(interpolate * 0.01, 0.0, 1.0));
 }
 
 vec4 ob_effect_main(vec2 uv) { return sm_post(sm_core(uv), uv); }

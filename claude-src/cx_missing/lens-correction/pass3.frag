@@ -329,22 +329,8 @@ vec4 v3_ext_apply(vec4 q_res, vec2 q_uv) {
 }
 
 vec4 v3_orig(vec4 q_res, vec2 q_uv, vec2 q_quv) {
-    bool q_warp = abs(correction) > 0.01 || abs(scaleMaster - 100.0) > 0.01
-        || abs(lensScaleX - 100.0) > 0.01 || abs(lensScaleY - 100.0) > 0.01
-        || abs(lensRotation) > 0.0001 || abs(vertPerspective) > 0.01
-        || abs(horizPerspective) > 0.01 || length(pan - vec2(0.5)) > 0.001;
-    if (!q_warp) return q_res;
-    vec2 q_d = q_quv - centerPt;
-    float q_r2 = dot(q_d, q_d) * 2.2;
-    q_d *= 1.0 + correction * 0.006 * q_r2;
-    q_d *= vec2(10000.0 / (scaleMaster * lensScaleX), 10000.0 / (scaleMaster * lensScaleY));
-    q_d = fx_rot(q_d, -lensRotation);
-    q_d.x /= 1.0 + vertPerspective * 0.008 * (q_quv.y - 0.5) * 2.0;
-    q_d.y /= 1.0 + horizPerspective * 0.008 * (q_quv.x - 0.5) * 2.0;
-    vec2 q_suv = centerPt + q_d - (pan - vec2(0.5));
-    vec4 q_w = fx_straight(v3_core_main(q_suv));
-    q_w.a *= fx_inlayer(q_suv);
-    return q_w;
+    // Lens model now runs in pass 1; no second warp here.
+    return q_res;
 }
 
 vec4 aurea_main(vec2 uv) {

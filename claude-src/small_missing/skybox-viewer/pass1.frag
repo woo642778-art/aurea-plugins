@@ -312,52 +312,72 @@ vec4 sm_post(vec4 q_eff, vec2 q_uv) {
     return fx_out(q_c);
 }
 
-vec4 sm_core(vec2 uv) {
-    vec2 q_p = (uv - center) * 2.0;
-    float q_aspect = aurea.region.z / max(aurea.region.w, 1.0);
-    q_p.x *= q_aspect;
-    float q_r2 = dot(q_p, q_p);
-    q_p *= 1.0 + lensDistortion * 0.01 * 0.35 * q_r2;
-    float q_half = clamp(fovDeg, 10.0, 340.0) * 0.00872665;
-    int q_proj = int(floor(projection + 0.5));
-    vec3 q_dir = vec3(0.0, 0.0, -1.0);
-    if (q_proj == 0) {
-        q_dir = normalize(vec3(q_p.x * tan(q_half), -q_p.y * tan(q_half), -1.0));
-    } else if (q_proj == 1) {
-        float q_r = length(q_p);
-        float q_theta = q_r * q_half;
-        vec2 q_u = q_r > 0.001 ? q_p / q_r : vec2(0.0);
-        q_dir = vec3(q_u.x * sin(q_theta), -q_u.y * sin(q_theta), -cos(q_theta));
-    } else if (q_proj == 2) {
-        float q_k = 2.0 / (1.0 + q_r2 * tan(q_half * 0.5) * tan(q_half * 0.5));
-        q_dir = normalize(vec3(q_p.x * tan(q_half * 0.5) * q_k,
-                               -q_p.y * tan(q_half * 0.5) * q_k,
-                               1.0 - q_k));
-    } else {
-        float q_lon = q_p.x * q_half;
-        float q_lat = atan(-q_p.y * tan(min(q_half, 1.4)));
-        q_dir = vec3(cos(q_lat) * sin(q_lon), sin(q_lat),
-                     -cos(q_lat) * cos(q_lon));
+// SkyBox Viewer core (hard-effects pass): correct horizontal FOV,
+// 2x2 rotated-grid supersampling (kills equirect shimmer at poles and
+// under minification), exact stereo eye selection, AA grid overlay.
+vec3 sbv_dir(vec2 p, float halfFov, int proj) {
+    float r2 = dot(p, p);
+    if (proj == 1) {           // fisheye: angle proportional to radius
+        float r = length(p);
+        float theta = r * halfFov;
+        vec2 u = r > 1e-5 ? p / r : vec2(0.0);
+        return vec3(u.x * sin(theta), u.y * sin(theta), -cos(theta));
     }
-    float q_pan = panY + aurea.time.x * autoPan * 0.0174533;
-    float q_tilt = tiltX * (1.0 - horizonLevel * 0.01);
-    float q_roll = rollZ * (1.0 - horizonLevel * 0.01);
-    q_dir = sm_rot3(q_dir, q_tilt, q_pan, q_roll);
-    vec2 q_suv = sm_uv_from_dir(q_dir);
-    vec2 q_fake_orig = uv;
-    int q_l = int(floor(frameLayout + 0.5));
-    if (q_l == 1) q_fake_orig = vec2(0.5, stereoEye > 0.5 ? 0.75 : 0.25);
-    if (q_l == 2) q_fake_orig = vec2(stereoEye > 0.5 ? 0.75 : 0.25, 0.5);
-    vec4 q_col = sm_wrap(sm_eye_place(q_suv, q_fake_orig, frameLayout));
+    if (proj == 2) {           // stereographic
+        float k = tan(halfFov * 0.5);
+        float den = 1.0 + r2 * k * k;
+        return normalize(vec3(2.0 * p.x * k / den, 2.0 * p.y * k / den,
+                              (r2 * k * k - 1.0) / den));
+    }
+    if (proj == 3) {           // cylindrical
+        float lon = p.x * halfFov;
+        float lat = atan(p.y * tan(min(halfFov, 1.45)));
+        return vec3(cos(lat) * sin(lon), sin(lat), -cos(lat) * cos(lon));
+    }
+    // rectilinear: p.x = tan(angle)/tan(halfFov) across the frame width
+    return normalize(vec3(p.x * tan(halfFov), p.y * tan(halfFov), -1.0));
+}
+vec4 sbv_sample(vec2 uv) {
+    float aspect = aurea.region.z / max(aurea.region.w, 1.0);
+    // p.x = +-1 at frame left/right (FOV is horizontal), p.y shares the
+    // same per-pixel scale so pixels stay square.
+    vec2 p = vec2((uv.x - center.x) * 2.0,
+                  -(uv.y - center.y) * 2.0 / max(aspect, 0.2));
+    p *= 1.0 + lensDistortion * 0.01 * 0.35 * dot(p, p);
+    float halfFov = clamp(fovDeg, 10.0, 340.0) * 0.00872665;
+    int proj = int(floor(projection + 0.5));
+    vec3 dir = sbv_dir(p, halfFov, proj);
+    float pan = panY + aurea.time.x * autoPan * 0.0174533;
+    float tilt = tiltX * (1.0 - horizonLevel * 0.01);
+    float roll = rollZ * (1.0 - horizonLevel * 0.01);
+    dir = sm_rot3(dir, tilt, pan, roll);
+    vec2 suv = sm_uv_from_dir(dir);
+    vec2 orig = vec2(0.5);
+    int lay = int(floor(frameLayout + 0.5));
+    if (lay == 1) orig = vec2(0.5, stereoEye > 0.5 ? 0.75 : 0.25);
+    if (lay == 2) orig = vec2(stereoEye > 0.5 ? 0.75 : 0.25, 0.5);
+    vec4 col = sm_wrap(sm_eye_place(suv, orig, frameLayout));
     if (gridOverlay > 0.5) {
-        vec2 q_g = abs(fract(q_suv * vec2(360.0, 180.0) / gridSpacing) - 0.5);
-        float q_line = smoothstep(0.46, 0.5, max(q_g.x, q_g.y));
-        vec4 q_st = fx_straight(q_col);
-        q_st.rgb = mix(q_st.rgb, gridColor.rgb, q_line * 0.65);
-        q_st.a = max(q_st.a, q_line);
-        q_col = fx_out(q_st);
+        vec2 g = abs(fract(suv * vec2(360.0, 180.0) / max(gridSpacing, 1.0)) - 0.5);
+        float fw = fwidth(suv.x) * 360.0 / max(gridSpacing, 1.0) + 1e-4;
+        float line = 1.0 - smoothstep(0.5 - fw, 0.5, max(g.x, g.y));
+        vec4 st = fx_straight(col);
+        st.rgb = mix(st.rgb, gridColor.rgb, line * 0.65);
+        st.a = max(st.a, line);
+        col = fx_out(st);
     }
-    return mix(sm_wrap(uv), q_col, clamp(interpolate * 0.01, 0.0, 1.0));
+    return col;
+}
+vec4 sm_core(vec2 uv) {
+    vec2 px = vec2(1.0) / max(aurea.resolution.xy, vec2(1.0));
+    vec4 sum = vec4(0.0);
+    // 2x2 rotated grid
+    sum += sbv_sample(uv + vec2(-0.375, -0.125) * px);
+    sum += sbv_sample(uv + vec2( 0.125, -0.375) * px);
+    sum += sbv_sample(uv + vec2( 0.375,  0.125) * px);
+    sum += sbv_sample(uv + vec2(-0.125,  0.375) * px);
+    vec4 col = sum * 0.25;
+    return mix(sm_wrap(uv), col, clamp(interpolate * 0.01, 0.0, 1.0));
 }
 
 vec4 ob_effect_main(vec2 uv) { return sm_post(sm_core(uv), uv); }

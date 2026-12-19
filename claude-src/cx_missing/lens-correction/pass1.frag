@@ -148,36 +148,70 @@ vec3 sx_tone(vec3 q_c, float q_black, float q_white, float q_gamma) {
     return pow(q_v, vec3(1.0 / max(q_gamma, 0.05)));
 }
 
+vec2 sx_lens_map(vec2 q_uv, float q_k_scale) {
+    // Brown-Conrady style radial model + scale / rotation /
+    // perspective / pan. Positive Correction removes barrel
+    // distortion (edge samples pull inward); negative adds it.
+    float q_asp = aurea.region.z / max(aurea.region.w, 1.0);
+    vec2 q_p = (q_uv - centerPt) * vec2(q_asp, 1.0);
+    q_p = fx_rot(q_p, -lensRotation * 0.0174533);
+    float q_a = correction * 0.0028 + distortionAmt * 0.10;
+    float q_r2 = dot(q_p, q_p);
+    float q_f = 1.0 / max(1.0 + (q_a * q_r2 + q_a * 0.35 * q_r2 * q_r2)
+                          * q_k_scale, 0.25);
+    q_p *= q_f;
+    q_p *= vec2(10000.0 / max(scaleMaster * lensScaleX, 1.0),
+                10000.0 / max(scaleMaster * lensScaleY, 1.0));
+    q_p /= max(1.0 + zoomOffset * 0.25, 0.25);
+    q_p.x /= 1.0 + vertPerspective * 0.004 * q_p.y * 2.0;
+    q_p.y /= 1.0 + horizPerspective * 0.004 * q_p.x * 2.0;
+    q_p = fx_rot(q_p, lensRotation * 0.0174533);
+    vec2 q_out = centerPt + q_p / vec2(q_asp, 1.0) - (pan - vec2(0.5));
+    if (turbulence > 0.001) {
+        float q_t = aurea.time.x * animSpeed + timePhase;
+        q_out += fx_uv(vec2(
+            fx_noise(q_uv * 6.0 * scaleAmt + seed + q_t * 0.3 * animAmt) - 0.5,
+            fx_noise(q_uv * 6.0 * scaleAmt + seed + 40.0 - q_t * 0.3 * animAmt) - 0.5)
+            * radius * turbulence * 0.35);
+    }
+    return q_out;
+}
 vec4 sx_core(vec2 uv) {
-    float t = aurea.time.x * animSpeed + timePhase;
-    vec2 asp = vec2(aurea.region.z / max(aurea.region.w,1.0), 1.0);
-    vec2 pc = (uv - centerPt) * asp;
     vec4 src = sx_srcS(uv);
-    float lum = sx_lum(src.rgb);
-
-    float r2 = dot(pc,pc);
-    vec2 wuv = uv + fx_uv(pc * (distortionAmt*r2 + zoomOffset) * radius * 0.4 / asp);
-    wuv += fx_uv(vec2(fx_noise(uv*6.0*scaleAmt+seed+t*0.3*animAmt)-0.5,
-                      fx_noise(uv*6.0*scaleAmt+seed+40.0-t*0.3*animAmt)-0.5) * radius * turbulence);
-    vec3 c;
-    c.r = sx_srcS(wuv + fx_uv(pc*chromaticSplit*radius*0.1/asp)).r;
-    c.g = sx_srcS(wuv).g;
-    c.b = sx_srcS(wuv - fx_uv(pc*chromaticSplit*radius*0.1/asp)).b;
-    float a = sx_srcS(wuv).a;
+    float q_asp = aurea.region.z / max(aurea.region.w, 1.0);
+    vec2 q_p = (uv - centerPt) * vec2(q_asp, 1.0);
+    float q_r = length(q_p);
+    // Lateral chromatic aberration grows with r^2, in px at the corner.
+    float q_ca = chromaticSplit * 2.2 * q_r * q_r;
+    vec2 q_dir = q_r > 0.001 ? q_p / q_r : vec2(1.0, 0.0);
+    vec2 q_ca_uv = fx_uv(q_dir * q_ca);
+    vec2 q_uv_g = sx_lens_map(uv, 1.0);
+    vec4 q_g = sx_srcS(q_uv_g);
+    vec3 c = vec3(sx_srcS(q_uv_g + q_ca_uv).r, q_g.g,
+                  sx_srcS(q_uv_g - q_ca_uv).b);
+    float a = q_g.a * fx_inlayer(q_uv_g);
+    // Edge stretch: fade to clamped edge colour instead of hard black
+    vec2 q_clamped = clamp(q_uv_g, vec2(0.001), vec2(0.999));
+    float q_outside = clamp(length((q_uv_g - q_clamped)
+                                   * aurea.region.zw) / max(softness * 140.0, 8.0), 0.0, 1.0);
+    c = mix(c, sx_srcS(q_clamped).rgb, q_outside * 0.55);
     c = sx_hsvAdj(c, hueShiftDeg, saturationAmt) * brightnessAmt;
-    c += colorA.rgb * smoothstep(threshold,1.0,sx_lum(c)) * glowAmt * highlightGlow * 0.3;
-    c = mix(c, colorB.rgb, clamp(edgeTint,0.0,1.0)*smoothstep(0.6,1.2,length(pc)));
-    c += (fx_noise(fx_px(uv)*0.06+seed)-0.5)*noiseAmt*0.1;
-    vec4 q = vec4(max(c,vec3(0.0)), a);
-
-    q.rgb += mix(colorB.rgb, colorA.rgb, lum) * glowAmt * softness * 0.04;
-    if (invertAmt > 0.5) q.rgb = mix(q.rgb, vec3(1.0) - clamp(q.rgb,0.0,1.0), 0.85);
-    if (modeSel > 2.5) q.rgb = mix(q.rgb, vec3(sx_lum(q.rgb)), 0.7);
-    else if (modeSel > 1.5) q.rgb = mix(q.rgb, q.rgb.bgr, 0.55);
-    else if (modeSel > 0.5) q.rgb = sx_hsvAdj(q.rgb, angleCtrl * 0.35, 1.0 + edgeAmt * 0.25);
-    q.rgb = mix(src.rgb, q.rgb, clamp(amount, 0.0, 1.0));
-    q.a = clamp(mix(src.a, q.a, clamp(amount,0.0,1.0)) * alphaAmt, 0.0, 1.0);
-    return fx_out(q);
+    c += colorA.rgb * smoothstep(threshold, 1.0, sx_lum(c))
+       * glowAmt * highlightGlow * 0.35;
+    // Vignette / edge tint (cos^4 falloff)
+    float q_vig = pow(clamp(1.0 - q_r * q_r * 0.42, 0.0, 1.0), 2.0);
+    c *= mix(1.0, 0.55 + 0.45 * q_vig, clamp(edgeTint, 0.0, 1.0) * 1.6);
+    c = mix(c, colorB.rgb * q_vig, clamp(edgeTint, 0.0, 1.0)
+            * smoothstep(0.75, 1.25, q_r) * 0.35);
+    c += (fx_hash(floor(fx_px(uv)) + seed) - 0.5) * noiseAmt * 0.06;
+    if (invertAmt > 0.5) c = mix(c, vec3(1.0) - clamp(c, 0.0, 1.0), 0.85);
+    if (modeSel > 2.5) c = mix(c, vec3(sx_lum(c)), 0.7);
+    else if (modeSel > 1.5) c = mix(c, c.bgr, 0.55);
+    else if (modeSel > 0.5) c = sx_hsvAdj(c, angleCtrl * 0.35, 1.0 + edgeAmt * 0.25);
+    float q_mix = clamp(amount, 0.0, 1.0) * (1.0 - clamp(mixSource, 0.0, 1.0));
+    c = mix(src.rgb, c, q_mix);
+    a = clamp(mix(src.a, a, q_mix) * alphaAmt, 0.0, 1.0);
+    return fx_out(vec4(max(c, vec3(0.0)), a));
 }
 
 vec4 sx_detail(vec4 q_in, vec2 q_uv) {

@@ -184,10 +184,11 @@ float ft_fbm(vec2 q_p, int q_oct) {
     }
     return q_v / max(q_norm, 1e-4);
 }
-float ft_height(vec2 q_p) {
+float ft_height_oct(vec2 q_p, float q_oct_f) {
+    int q_oct = int(clamp(q_oct_f, 1.0, 9.0) + 0.5);
     float q_t = aurea.time.x * evolutionSpeed;
     vec2 q_off = (terrainOffset - vec2(0.5)) * 14.0 + seed * 0.731;
-    vec2 q_q = q_p * (terrainScale * 0.01) * 0.55 + q_off;
+    vec2 q_q = q_p * (terrainScale * 0.01) * 0.55 + q_off + vec2(q_t * 0.045, q_t * 0.031);
     vec2 q_warp = vec2(ft_fbm(q_q + vec2(3.1, 8.7), 4),
                        ft_fbm(q_q + vec2(9.2, 1.4), 4)) - 0.5;
     q_q += q_warp * warpAmount * 0.012;
@@ -199,20 +200,20 @@ float ft_height(vec2 q_p) {
         float q_wave2 = sin(q_q.y * 3.1 - q_t * 1.6 +
                             ft_fbm(q_q * 0.9 + 4.0, 3) * 4.0) * 0.5 + 0.5;
         q_h = q_wave * 0.62 + q_wave2 * 0.38;
-        q_h = q_h * 0.55 + ft_fbm(q_q, int(detail + 0.5)) * 0.2;
+        q_h = q_h * 0.55 + ft_fbm(q_q, q_oct) * 0.2;
     } else if (q_type == 4) {
         float q_dune = sin(q_q.x * 1.35 + ft_fbm(q_q * 0.45, 4) * 7.0);
-        q_h = pow(q_dune * 0.5 + 0.5, 1.7) * 0.8 + ft_fbm(q_q * 2.0, int(detail + 0.5)) * 0.22;
+        q_h = pow(q_dune * 0.5 + 0.5, 1.7) * 0.8 + ft_fbm(q_q * 2.0, q_oct) * 0.22;
     } else if (q_type == 2) {
         vec2 q_id; float q_edge;
         float q_cell = fx_voronoi(q_q * 1.15, q_id, q_edge);
         float q_crater = smoothstep(0.12, 0.42, q_cell) *
                          (1.0 - smoothstep(0.42, 0.85, q_cell));
-        q_h = ft_fbm(q_q, int(detail + 0.5)) * 0.55 - q_crater * 0.38 +
+        q_h = ft_fbm(q_q, q_oct) * 0.55 - q_crater * 0.38 +
               smoothstep(0.75, 0.95, q_cell) * 0.10;
     } else {
-        float q_base = ft_fbm(q_q, int(detail + 0.5));
-        float q_ridge = 1.0 - abs(ft_fbm(q_q * 1.35 + 5.0, int(detail + 0.5)) * 2.0 - 1.0);
+        float q_base = ft_fbm(q_q, q_oct);
+        float q_ridge = 1.0 - abs(ft_fbm(q_q * 1.35 + 5.0, q_oct) * 2.0 - 1.0);
         q_ridge = q_ridge * q_ridge;
         q_h = mix(q_base, q_ridge, ridgeAmount * 0.01);
         if (q_type == 1) q_h = pow(q_h, 1.35) * 0.9 +
@@ -222,8 +223,6 @@ float ft_height(vec2 q_p) {
         }
         q_h = pow(clamp(q_h, 0.0, 1.2), mix(1.0, 1.9, valleyDepth * 0.01));
     }
-    q_h += q_t * 0.012 * step(0.5, abs(evolutionSpeed)) *
-           float(1 - int(step(2.5, terrainType) * step(terrainType, 3.5)));
     if (flattenBand > 0.5) {
         float q_fh = flattenHeight * 0.01;
         float q_band = flattenBand * 0.01 * 0.30;
@@ -236,6 +235,7 @@ float ft_height(vec2 q_p) {
     }
     return q_h * terrainHeight * 0.01 * 1.55;
 }
+float ft_height(vec2 q_p) { return ft_height_oct(q_p, detail); }
 vec3 ft_normal(vec2 q_p, float q_h) {
     float q_e = 0.045;
     float q_hx = ft_height(q_p + vec2(q_e, 0.0));
@@ -267,9 +267,10 @@ vec4 sm3_core(vec2 uv) {
     float q_prev_t = q_t;
     bool q_hit = false;
     float q_sea = seaLevel * 0.01 * terrainHeight * 0.01 * 1.55;
-    for (int q_i = 0; q_i < 56; ++q_i) {
+    for (int q_i = 0; q_i < 88; ++q_i) {
         vec3 q_pos = q_cam + q_dir * q_t;
-        float q_ground = max(ft_height(q_pos.xz), q_sea);
+        float q_oct = detail - clamp(q_t * 0.14, 0.0, 4.0);
+        float q_ground = max(ft_height_oct(q_pos.xz, q_oct), q_sea);
         float q_d = q_pos.y - q_ground;
         if (q_d < 0.0) {
             float q_lo = q_prev_t; float q_hi = q_t;
@@ -284,13 +285,13 @@ vec4 sm3_core(vec2 uv) {
             break;
         }
         q_prev_d = q_d; q_prev_t = q_t;
-        q_t += max(q_d * 0.55, q_dt);
+        q_t += max(q_d * 0.45, min(q_dt, 0.012 + q_t * 0.018));
         q_dt *= 1.055;
         if (q_t > 42.0) break;
     }
     vec3 q_col;
     float q_depth = clamp(q_t / 30.0, 0.0, 1.0);
-    if (!q_hit || q_dir.y > 0.30) {
+    if (!q_hit) {
         float q_sky_t = clamp(uv.y * 1.25 - 0.08, 0.0, 1.0);
         q_col = mix(horizonColor.rgb, skyColor.rgb, pow(q_sky_t, 0.72));
         float q_sun_amt = pow(clamp(dot(q_dir, q_sun), 0.0, 1.0), 260.0);
@@ -300,7 +301,7 @@ vec4 sm3_core(vec2 uv) {
         q_col = mix(q_col, fogColor.rgb, atmosphereAmount * 0.01 *
                     (1.0 - q_sky_t) * 0.75);
         if (!q_hit) {
-            vec4 q_res = vec4(q_col, max(q_orig.a, 0.001));
+            vec4 q_res = vec4(q_col, 1.0);
             int q_vm0 = int(floor(viewMode + 0.5));
             if (q_vm0 == 1) q_res.rgb = vec3(0.0);
             else if (q_vm0 == 2) q_res.rgb = vec3(1.0);
@@ -338,6 +339,18 @@ vec4 sm3_core(vec2 uv) {
         vec3 q_tex = fx_straight(textureLod(textureLayer, q_tuv, 0.0)).rgb;
         q_albedo = mix(q_albedo, q_tex, textureAmount * 0.01);
     }
+    // heightfield ambient occlusion from surrounding heights
+    float q_ao = 1.0;
+    if (!q_is_sea) {
+        float q_occ = 0.0;
+        for (int q_i = 0; q_i < 4; ++q_i) {
+            float q_a = float(q_i) * 1.5707963 + 0.7853981;
+            vec2 q_off2 = vec2(cos(q_a), sin(q_a)) * 0.22;
+            float q_hs = ft_height_oct(q_pos.xz + q_off2, detail - 2.0);
+            q_occ += clamp((q_hs - q_h) / 0.22, 0.0, 1.0);
+        }
+        q_ao = 1.0 - clamp(q_occ * 0.16, 0.0, 0.55);
+    }
     float q_shadow = 1.0;
     if (shadowAmount > 0.5 && !q_is_sea) {
         float q_block = 0.0;
@@ -351,7 +364,7 @@ vec4 sm3_core(vec2 uv) {
         q_shadow = 1.0 - q_block * shadowAmount * 0.01;
     }
     float q_diff = clamp(dot(q_n, q_sun), 0.0, 1.0);
-    vec3 q_light = skyColor.rgb * ambientAmount * 0.01 *
+    vec3 q_light = skyColor.rgb * ambientAmount * 0.01 * q_ao *
                        (0.45 + 0.55 * clamp(q_n.y, 0.0, 1.0)) +
                    sunColor.rgb * sunIntensity * 0.01 * q_diff * q_shadow;
     q_col = q_albedo * q_light;
@@ -361,8 +374,13 @@ vec4 sm3_core(vec2 uv) {
     q_col += sunColor.rgb * q_spec * q_shadow;
     if (q_is_sea) {
         float q_fres = pow(1.0 - clamp(dot(-q_dir, q_n), 0.0, 1.0), 3.0);
+        vec3 q_refl = reflect(q_dir, q_n);
+        vec3 q_sky_refl = mix(horizonColor.rgb, skyColor.rgb,
+                              pow(clamp(q_refl.y, 0.0, 1.0), 0.6));
+        float q_glitter = pow(clamp(dot(q_refl, q_sun), 0.0, 1.0), 600.0);
         vec3 q_sea_col = waterColor.rgb * (0.30 + q_light) +
-            mix(waterColor.rgb, skyColor.rgb, q_fres * 0.8);
+            mix(waterColor.rgb, q_sky_refl, 0.25 + q_fres * 0.7)
+            + sunColor.rgb * q_glitter * 2.2 * sunIntensity * 0.01;
         if (q_type == 1) q_sea_col = vec3(1.25, 0.38, 0.06) *
             (0.8 + 0.5 * ft_noise(q_pos.xz * 3.0));
         q_col = mix(q_col, q_sea_col, waterAmount * 0.01);
@@ -381,7 +399,7 @@ vec4 sm3_core(vec2 uv) {
     if (q_vm == 1) q_col = vec3(q_hn);
     else if (q_vm == 2) q_col = vec3(1.0 - q_depth);
     else if (q_vm == 3) q_col = q_n * 0.5 + 0.5;
-    return sm_finish(vec4(q_col, max(q_orig.a, 0.001)), q_orig, uv);
+    return sm_finish(vec4(q_col, 1.0), q_orig, uv);
 }
 
 // ---- V3 extension pipeline (own maths, neutral defaults) ----
