@@ -1,0 +1,663 @@
+{
+  "aureaPlugin": 3.1,
+  "id": "community.digieffects.snowstorm",
+  "version": "1.0.0",
+  "author": "aurea-plugins (independent implementation)",
+  "name": {
+    "en": "Snowstorm",
+    "pt-BR": "Snowstorm"
+  },
+  "description": {
+    "en": "Falling snow with depth layers, wind gusts, swirl and accumulation haze. Independent counterpart of the DigiEffects tool \"Snowstorm\" for AUREA, written from scratch. Not affiliated with or endorsed by DigiEffects.",
+    "pt-BR": "Falling snow with depth layers, wind gusts, swirl and accumulation haze. Equivalente independente da ferramenta \"Snowstorm\" da DigiEffects para o AUREA, escrito do zero. Sem vinculo com a DigiEffects."
+  },
+  "category": "DigiEffects Delirium",
+  "kind": "shader",
+  "params": [
+    {
+      "id": "snowAmount",
+      "type": "float",
+      "label": "Snow Amount (%)",
+      "default": 60,
+      "min": 0,
+      "max": 300
+    },
+    {
+      "id": "flakeSize",
+      "type": "float",
+      "label": "Flake Size (px)",
+      "default": 3.4,
+      "min": 0.4,
+      "max": 24
+    },
+    {
+      "id": "fallSpeed",
+      "type": "float",
+      "label": "Fall Speed (px/s)",
+      "default": 95,
+      "min": 5,
+      "max": 800
+    },
+    {
+      "id": "windAngle",
+      "type": "angle",
+      "label": "Wind Angle",
+      "default": 18,
+      "min": -360,
+      "max": 360
+    },
+    {
+      "id": "windAmount",
+      "type": "float",
+      "label": "Wind (px/s)",
+      "default": 35,
+      "min": -400,
+      "max": 400
+    },
+    {
+      "id": "gustAmount",
+      "type": "float",
+      "label": "Gusts (%)",
+      "default": 35,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "swirlAmount",
+      "type": "float",
+      "label": "Swirl (px)",
+      "default": 16,
+      "min": 0,
+      "max": 160
+    },
+    {
+      "id": "snowColor",
+      "type": "color",
+      "label": "Snow Color",
+      "default": "#FFFFFF"
+    },
+    {
+      "id": "opacity",
+      "type": "float",
+      "label": "Opacity (%)",
+      "default": 85,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "depthLayers",
+      "type": "float",
+      "label": "Depth Layers",
+      "default": 4,
+      "min": 1,
+      "max": 7
+    },
+    {
+      "id": "blurAmount",
+      "type": "float",
+      "label": "Flake Blur (%)",
+      "default": 35,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "hazeAmount",
+      "type": "float",
+      "label": "Whiteout Haze (%)",
+      "default": 16,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "sourceBlend",
+      "type": "float",
+      "label": "Source Blend (%)",
+      "default": 100,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "sparkleAmount",
+      "type": "float",
+      "label": "Sparkle (%)",
+      "default": 25,
+      "min": 0,
+      "max": 150
+    },
+    {
+      "id": "detailAmount",
+      "type": "float",
+      "label": "Detail Enhance (%)",
+      "default": 0,
+      "min": -100,
+      "max": 200
+    },
+    {
+      "id": "detailRadius",
+      "type": "float",
+      "label": "Detail Radius (px)",
+      "default": 6,
+      "min": 0.5,
+      "max": 60
+    },
+    {
+      "id": "edgeAmount",
+      "type": "float",
+      "label": "Edge Overlay (%)",
+      "default": 0,
+      "min": 0,
+      "max": 200
+    },
+    {
+      "id": "edgeColor",
+      "type": "color",
+      "label": "Edge Overlay Color",
+      "default": "#FFFFFF"
+    },
+    {
+      "id": "edgeThreshold",
+      "type": "float",
+      "label": "Edge Threshold (%)",
+      "default": 18,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "animSpeed",
+      "type": "float",
+      "label": "Animation Speed (%)",
+      "default": 100,
+      "min": -400,
+      "max": 400
+    },
+    {
+      "id": "animPhase",
+      "type": "float",
+      "label": "Animation Phase (s)",
+      "default": 0,
+      "min": -10,
+      "max": 10
+    },
+    {
+      "id": "loopDuration",
+      "type": "float",
+      "label": "Loop Duration (s)",
+      "default": 0,
+      "min": 0,
+      "max": 30
+    },
+    {
+      "id": "viewMode",
+      "type": "enum",
+      "label": "View",
+      "options": [
+        "Result",
+        "Effect Only",
+        "Alpha",
+        "Luma",
+        "Edges"
+      ],
+      "default": 0
+    },
+    {
+      "id": "protectAlpha",
+      "type": "bool",
+      "label": "Protect Source Alpha",
+      "default": false
+    },
+    {
+      "id": "seed",
+      "type": "float",
+      "label": "Seed",
+      "default": 7,
+      "min": 0,
+      "max": 999
+    },
+    {
+      "id": "quality",
+      "type": "enum",
+      "label": "Quality",
+      "options": [
+        "Fast (16 taps)",
+        "Medium (32 taps)",
+        "High (48 taps)",
+        "Ultra (64 taps)"
+      ],
+      "default": 1
+    },
+    {
+      "id": "outputGain",
+      "type": "float",
+      "label": "Output Gain (%)",
+      "default": 100,
+      "min": 0,
+      "max": 300
+    },
+    {
+      "id": "radialFalloff",
+      "type": "float",
+      "label": "Radial Falloff (%)",
+      "default": 0,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "falloffCenter",
+      "type": "point",
+      "label": "Falloff Center",
+      "default": [
+        0.5,
+        0.5
+      ]
+    },
+    {
+      "id": "falloffRadius",
+      "type": "float",
+      "label": "Falloff Radius (%)",
+      "default": 65,
+      "min": 5,
+      "max": 150
+    },
+    {
+      "id": "highlightProtect",
+      "type": "float",
+      "label": "Highlight Protect (%)",
+      "default": 0,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "shadowProtect",
+      "type": "float",
+      "label": "Shadow Protect (%)",
+      "default": 0,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "alphaGain",
+      "type": "float",
+      "label": "Alpha Gain (%)",
+      "default": 100,
+      "min": 0,
+      "max": 300
+    },
+    {
+      "id": "borderFade",
+      "type": "float",
+      "label": "Border Fade (%)",
+      "default": 0,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "saturationGuard",
+      "type": "float",
+      "label": "Saturation Guard (%)",
+      "default": 0,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "blackPoint",
+      "type": "float",
+      "label": "Black Point (%)",
+      "default": 0,
+      "min": -50,
+      "max": 50
+    },
+    {
+      "id": "gradeBrightness",
+      "type": "float",
+      "label": "Grade: Brightness (%)",
+      "default": 100,
+      "min": 0,
+      "max": 300
+    },
+    {
+      "id": "gradeContrast",
+      "type": "float",
+      "label": "Grade: Contrast (%)",
+      "default": 100,
+      "min": 0,
+      "max": 300
+    },
+    {
+      "id": "gradeSaturation",
+      "type": "float",
+      "label": "Grade: Saturation (%)",
+      "default": 100,
+      "min": 0,
+      "max": 300
+    },
+    {
+      "id": "gradeHue",
+      "type": "angle",
+      "label": "Grade: Hue Shift",
+      "default": 0,
+      "min": -360,
+      "max": 360
+    },
+    {
+      "id": "gradeGamma",
+      "type": "float",
+      "label": "Grade: Gamma",
+      "default": 1.0,
+      "min": 0.2,
+      "max": 3
+    },
+    {
+      "id": "gradeTemperature",
+      "type": "float",
+      "label": "Grade: Temperature (%)",
+      "default": 0,
+      "min": -100,
+      "max": 100
+    },
+    {
+      "id": "gradeTint",
+      "type": "float",
+      "label": "Grade: Tint G-M (%)",
+      "default": 0,
+      "min": -100,
+      "max": 100
+    },
+    {
+      "id": "bloomAmount",
+      "type": "float",
+      "label": "Finish Bloom (%)",
+      "default": 0,
+      "min": 0,
+      "max": 300
+    },
+    {
+      "id": "bloomRadius",
+      "type": "float",
+      "label": "Finish Bloom Radius (px)",
+      "default": 36,
+      "min": 0,
+      "max": 300
+    },
+    {
+      "id": "bloomThreshold",
+      "type": "float",
+      "label": "Finish Bloom Threshold (%)",
+      "default": 60,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "grainAmount",
+      "type": "float",
+      "label": "Film Grain (%)",
+      "default": 0,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "grainSize",
+      "type": "float",
+      "label": "Grain Size (px)",
+      "default": 1.5,
+      "min": 0.5,
+      "max": 8
+    },
+    {
+      "id": "grainAnimated",
+      "type": "bool",
+      "label": "Animated Grain",
+      "default": true
+    },
+    {
+      "id": "vignetteAmount",
+      "type": "float",
+      "label": "Vignette (%)",
+      "default": 0,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "vignetteRadius",
+      "type": "float",
+      "label": "Vignette Radius (%)",
+      "default": 68,
+      "min": 5,
+      "max": 150
+    },
+    {
+      "id": "vignetteSoftness",
+      "type": "float",
+      "label": "Vignette Softness (%)",
+      "default": 45,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "pulseAmount",
+      "type": "float",
+      "label": "Pulse Animation (%)",
+      "default": 0,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "pulseSpeed",
+      "type": "float",
+      "label": "Pulse Speed (Hz)",
+      "default": 0.5,
+      "min": 0,
+      "max": 10
+    },
+    {
+      "id": "masterBlendMode",
+      "type": "enum",
+      "label": "Master Blend Mode",
+      "options": [
+        "Normal",
+        "Add",
+        "Screen",
+        "Overlay",
+        "Soft Light",
+        "Lighten",
+        "Multiply"
+      ],
+      "default": 0
+    },
+    {
+      "id": "masterMix",
+      "type": "float",
+      "label": "Master Mix With Original (%)",
+      "default": 100,
+      "min": 0,
+      "max": 100
+    }
+  ],
+  "presets": [
+    {
+      "id": "default",
+      "name": "Default",
+      "set": {
+        "snowAmount": 60,
+        "flakeSize": 3.4,
+        "fallSpeed": 95,
+        "windAngle": 18,
+        "windAmount": 35,
+        "gustAmount": 35,
+        "swirlAmount": 16,
+        "snowColor": "#FFFFFF",
+        "opacity": 85,
+        "depthLayers": 4,
+        "blurAmount": 35,
+        "hazeAmount": 16,
+        "sourceBlend": 100,
+        "sparkleAmount": 25,
+        "detailAmount": 0,
+        "detailRadius": 6,
+        "edgeAmount": 0,
+        "edgeColor": "#FFFFFF",
+        "edgeThreshold": 18,
+        "animSpeed": 100,
+        "animPhase": 0,
+        "loopDuration": 0,
+        "viewMode": 0,
+        "protectAlpha": false,
+        "seed": 7,
+        "quality": 1,
+        "outputGain": 100,
+        "radialFalloff": 0,
+        "falloffCenter": [
+          0.5,
+          0.5
+        ],
+        "falloffRadius": 65,
+        "highlightProtect": 0,
+        "shadowProtect": 0,
+        "alphaGain": 100,
+        "borderFade": 0,
+        "saturationGuard": 0,
+        "blackPoint": 0,
+        "gradeBrightness": 100,
+        "gradeContrast": 100,
+        "gradeSaturation": 100,
+        "gradeHue": 0,
+        "gradeGamma": 1.0,
+        "gradeTemperature": 0,
+        "gradeTint": 0,
+        "bloomAmount": 0,
+        "bloomRadius": 36,
+        "bloomThreshold": 60,
+        "grainAmount": 0,
+        "grainSize": 1.5,
+        "grainAnimated": true,
+        "vignetteAmount": 0,
+        "vignetteRadius": 68,
+        "vignetteSoftness": 45,
+        "pulseAmount": 0,
+        "pulseSpeed": 0.5,
+        "masterBlendMode": 0,
+        "masterMix": 100
+      }
+    },
+    {
+      "id": "blizzard",
+      "name": "Blizzard",
+      "set": {
+        "snowAmount": 220,
+        "windAmount": 170,
+        "gustAmount": 90,
+        "hazeAmount": 55
+      }
+    },
+    {
+      "id": "gentle-snowfall",
+      "name": "Gentle Snowfall",
+      "set": {
+        "snowAmount": 45,
+        "fallSpeed": 60,
+        "windAmount": 8,
+        "swirlAmount": 22
+      }
+    },
+    {
+      "id": "big-flakes",
+      "name": "Big Flakes",
+      "set": {
+        "flakeSize": 8.5,
+        "snowAmount": 55,
+        "blurAmount": 55
+      }
+    },
+    {
+      "id": "fine-snow",
+      "name": "Fine Snow",
+      "set": {
+        "flakeSize": 1.6,
+        "snowAmount": 180,
+        "fallSpeed": 130
+      }
+    },
+    {
+      "id": "whiteout",
+      "name": "Whiteout",
+      "set": {
+        "hazeAmount": 90,
+        "snowAmount": 200,
+        "opacity": 95
+      }
+    },
+    {
+      "id": "night-snow",
+      "name": "Night Snow",
+      "set": {
+        "snowColor": "#D8E6F5",
+        "sparkleAmount": 70
+      }
+    },
+    {
+      "id": "swirling-storm",
+      "name": "Swirling Storm",
+      "set": {
+        "swirlAmount": 80,
+        "gustAmount": 80,
+        "windAmount": 90
+      }
+    },
+    {
+      "id": "slow-motion",
+      "name": "Slow Motion",
+      "set": {
+        "fallSpeed": 32,
+        "flakeSize": 5.5,
+        "opacity": 92
+      }
+    },
+    {
+      "id": "reverse-wind",
+      "name": "Reverse Wind",
+      "set": {
+        "windAmount": -120,
+        "windAngle": -24
+      }
+    },
+    {
+      "id": "sparkle-snow",
+      "name": "Sparkle Snow",
+      "set": {
+        "sparkleAmount": 110,
+        "snowAmount": 90
+      }
+    },
+    {
+      "id": "sparse-flakes",
+      "name": "Sparse Flakes",
+      "set": {
+        "snowAmount": 20,
+        "flakeSize": 4.2
+      }
+    },
+    {
+      "id": "dense-layers",
+      "name": "Dense Layers",
+      "set": {
+        "depthLayers": 7,
+        "snowAmount": 160
+      }
+    },
+    {
+      "id": "christmas-card",
+      "name": "Christmas Card",
+      "set": {
+        "snowAmount": 85,
+        "flakeSize": 4.6,
+        "sparkleAmount": 55,
+        "hazeAmount": 22
+      }
+    }
+  ],
+  "passes": [
+    {
+      "shader": "pass1.frag"
+    }
+  ],
+  "margin": 96
+}

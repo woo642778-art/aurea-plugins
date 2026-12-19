@@ -1,0 +1,655 @@
+{
+  "aureaPlugin": 3.1,
+  "id": "community.olm.olm-uv-map",
+  "version": "1.0.0",
+  "author": "aurea-plugins (independent implementation)",
+  "name": {
+    "en": "OLM UV Map",
+    "pt-BR": "OLM UV Map"
+  },
+  "description": {
+    "en": "Displace the layer by its own color channels as a UV map, or generate UV gradient maps for compositing. Independent counterpart of the OLM Digital tool \"OLM UV Map\" for AUREA, written from scratch. Not affiliated with or endorsed by OLM Digital.",
+    "pt-BR": "Displace the layer by its own color channels as a UV map, or generate UV gradient maps for compositing. Equivalente independente da ferramenta \"OLM UV Map\" da OLM Digital para o AUREA, escrito do zero. Sem vinculo com a OLM Digital."
+  },
+  "category": "OLM Plug-ins",
+  "kind": "shader",
+  "params": [
+    {
+      "id": "mode",
+      "type": "enum",
+      "label": "Mode",
+      "options": [
+        "Displace by Color",
+        "Show UV Map",
+        "Gradient Warp"
+      ],
+      "default": 0
+    },
+    {
+      "id": "displaceX",
+      "type": "float",
+      "label": "Displace X (px)",
+      "default": 60,
+      "min": -600,
+      "max": 600
+    },
+    {
+      "id": "displaceY",
+      "type": "float",
+      "label": "Displace Y (px)",
+      "default": 60,
+      "min": -600,
+      "max": 600
+    },
+    {
+      "id": "channelX",
+      "type": "enum",
+      "label": "X Channel",
+      "options": [
+        "Red",
+        "Green",
+        "Blue",
+        "Luma",
+        "Alpha"
+      ],
+      "default": 0
+    },
+    {
+      "id": "channelY",
+      "type": "enum",
+      "label": "Y Channel",
+      "options": [
+        "Red",
+        "Green",
+        "Blue",
+        "Luma",
+        "Alpha"
+      ],
+      "default": 1
+    },
+    {
+      "id": "amount",
+      "type": "float",
+      "label": "Amount (%)",
+      "default": 90,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "blurMap",
+      "type": "float",
+      "label": "Blur Map (px)",
+      "default": 4,
+      "min": 0,
+      "max": 80
+    },
+    {
+      "id": "offsetX",
+      "type": "float",
+      "label": "Offset X (%)",
+      "default": 0,
+      "min": -100,
+      "max": 100
+    },
+    {
+      "id": "offsetY",
+      "type": "float",
+      "label": "Offset Y (%)",
+      "default": 0,
+      "min": -100,
+      "max": 100
+    },
+    {
+      "id": "wrapEdges",
+      "type": "bool",
+      "label": "Wrap Edges",
+      "default": false
+    },
+    {
+      "id": "gradientScale",
+      "type": "float",
+      "label": "Gradient Scale (%)",
+      "default": 100,
+      "min": 10,
+      "max": 400
+    },
+    {
+      "id": "gradientAngle",
+      "type": "angle",
+      "label": "Gradient Angle",
+      "default": 0,
+      "min": -360,
+      "max": 360
+    },
+    {
+      "id": "detailAmount",
+      "type": "float",
+      "label": "Detail Enhance (%)",
+      "default": 0,
+      "min": -100,
+      "max": 200
+    },
+    {
+      "id": "detailRadius",
+      "type": "float",
+      "label": "Detail Radius (px)",
+      "default": 6,
+      "min": 0.5,
+      "max": 60
+    },
+    {
+      "id": "edgeAmount",
+      "type": "float",
+      "label": "Edge Overlay (%)",
+      "default": 0,
+      "min": 0,
+      "max": 200
+    },
+    {
+      "id": "edgeColor",
+      "type": "color",
+      "label": "Edge Overlay Color",
+      "default": "#FFFFFF"
+    },
+    {
+      "id": "edgeThreshold",
+      "type": "float",
+      "label": "Edge Threshold (%)",
+      "default": 18,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "animSpeed",
+      "type": "float",
+      "label": "Animation Speed (%)",
+      "default": 100,
+      "min": -400,
+      "max": 400
+    },
+    {
+      "id": "animPhase",
+      "type": "float",
+      "label": "Animation Phase (s)",
+      "default": 0,
+      "min": -10,
+      "max": 10
+    },
+    {
+      "id": "loopDuration",
+      "type": "float",
+      "label": "Loop Duration (s)",
+      "default": 0,
+      "min": 0,
+      "max": 30
+    },
+    {
+      "id": "viewMode",
+      "type": "enum",
+      "label": "View",
+      "options": [
+        "Result",
+        "Effect Only",
+        "Alpha",
+        "Luma",
+        "Edges"
+      ],
+      "default": 0
+    },
+    {
+      "id": "protectAlpha",
+      "type": "bool",
+      "label": "Protect Source Alpha",
+      "default": false
+    },
+    {
+      "id": "seed",
+      "type": "float",
+      "label": "Seed",
+      "default": 7,
+      "min": 0,
+      "max": 999
+    },
+    {
+      "id": "quality",
+      "type": "enum",
+      "label": "Quality",
+      "options": [
+        "Fast (16 taps)",
+        "Medium (32 taps)",
+        "High (48 taps)",
+        "Ultra (64 taps)"
+      ],
+      "default": 1
+    },
+    {
+      "id": "outputGain",
+      "type": "float",
+      "label": "Output Gain (%)",
+      "default": 100,
+      "min": 0,
+      "max": 300
+    },
+    {
+      "id": "radialFalloff",
+      "type": "float",
+      "label": "Radial Falloff (%)",
+      "default": 0,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "falloffCenter",
+      "type": "point",
+      "label": "Falloff Center",
+      "default": [
+        0.5,
+        0.5
+      ]
+    },
+    {
+      "id": "falloffRadius",
+      "type": "float",
+      "label": "Falloff Radius (%)",
+      "default": 65,
+      "min": 5,
+      "max": 150
+    },
+    {
+      "id": "highlightProtect",
+      "type": "float",
+      "label": "Highlight Protect (%)",
+      "default": 0,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "shadowProtect",
+      "type": "float",
+      "label": "Shadow Protect (%)",
+      "default": 0,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "alphaGain",
+      "type": "float",
+      "label": "Alpha Gain (%)",
+      "default": 100,
+      "min": 0,
+      "max": 300
+    },
+    {
+      "id": "borderFade",
+      "type": "float",
+      "label": "Border Fade (%)",
+      "default": 0,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "saturationGuard",
+      "type": "float",
+      "label": "Saturation Guard (%)",
+      "default": 0,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "blackPoint",
+      "type": "float",
+      "label": "Black Point (%)",
+      "default": 0,
+      "min": -50,
+      "max": 50
+    },
+    {
+      "id": "gradeBrightness",
+      "type": "float",
+      "label": "Grade: Brightness (%)",
+      "default": 100,
+      "min": 0,
+      "max": 300
+    },
+    {
+      "id": "gradeContrast",
+      "type": "float",
+      "label": "Grade: Contrast (%)",
+      "default": 100,
+      "min": 0,
+      "max": 300
+    },
+    {
+      "id": "gradeSaturation",
+      "type": "float",
+      "label": "Grade: Saturation (%)",
+      "default": 100,
+      "min": 0,
+      "max": 300
+    },
+    {
+      "id": "gradeHue",
+      "type": "angle",
+      "label": "Grade: Hue Shift",
+      "default": 0,
+      "min": -360,
+      "max": 360
+    },
+    {
+      "id": "gradeGamma",
+      "type": "float",
+      "label": "Grade: Gamma",
+      "default": 1.0,
+      "min": 0.2,
+      "max": 3
+    },
+    {
+      "id": "gradeTemperature",
+      "type": "float",
+      "label": "Grade: Temperature (%)",
+      "default": 0,
+      "min": -100,
+      "max": 100
+    },
+    {
+      "id": "gradeTint",
+      "type": "float",
+      "label": "Grade: Tint G-M (%)",
+      "default": 0,
+      "min": -100,
+      "max": 100
+    },
+    {
+      "id": "bloomAmount",
+      "type": "float",
+      "label": "Finish Bloom (%)",
+      "default": 0,
+      "min": 0,
+      "max": 300
+    },
+    {
+      "id": "bloomRadius",
+      "type": "float",
+      "label": "Finish Bloom Radius (px)",
+      "default": 36,
+      "min": 0,
+      "max": 300
+    },
+    {
+      "id": "bloomThreshold",
+      "type": "float",
+      "label": "Finish Bloom Threshold (%)",
+      "default": 60,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "grainAmount",
+      "type": "float",
+      "label": "Film Grain (%)",
+      "default": 0,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "grainSize",
+      "type": "float",
+      "label": "Grain Size (px)",
+      "default": 1.5,
+      "min": 0.5,
+      "max": 8
+    },
+    {
+      "id": "grainAnimated",
+      "type": "bool",
+      "label": "Animated Grain",
+      "default": true
+    },
+    {
+      "id": "vignetteAmount",
+      "type": "float",
+      "label": "Vignette (%)",
+      "default": 0,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "vignetteRadius",
+      "type": "float",
+      "label": "Vignette Radius (%)",
+      "default": 68,
+      "min": 5,
+      "max": 150
+    },
+    {
+      "id": "vignetteSoftness",
+      "type": "float",
+      "label": "Vignette Softness (%)",
+      "default": 45,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "pulseAmount",
+      "type": "float",
+      "label": "Pulse Animation (%)",
+      "default": 0,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "pulseSpeed",
+      "type": "float",
+      "label": "Pulse Speed (Hz)",
+      "default": 0.5,
+      "min": 0,
+      "max": 10
+    },
+    {
+      "id": "masterBlendMode",
+      "type": "enum",
+      "label": "Master Blend Mode",
+      "options": [
+        "Normal",
+        "Add",
+        "Screen",
+        "Overlay",
+        "Soft Light",
+        "Lighten",
+        "Multiply"
+      ],
+      "default": 0
+    },
+    {
+      "id": "masterMix",
+      "type": "float",
+      "label": "Master Mix With Original (%)",
+      "default": 100,
+      "min": 0,
+      "max": 100
+    }
+  ],
+  "presets": [
+    {
+      "id": "default",
+      "name": "Default",
+      "set": {
+        "mode": 0,
+        "displaceX": 60,
+        "displaceY": 60,
+        "channelX": 0,
+        "channelY": 1,
+        "amount": 90,
+        "blurMap": 4,
+        "offsetX": 0,
+        "offsetY": 0,
+        "wrapEdges": false,
+        "gradientScale": 100,
+        "gradientAngle": 0,
+        "detailAmount": 0,
+        "detailRadius": 6,
+        "edgeAmount": 0,
+        "edgeColor": "#FFFFFF",
+        "edgeThreshold": 18,
+        "animSpeed": 100,
+        "animPhase": 0,
+        "loopDuration": 0,
+        "viewMode": 0,
+        "protectAlpha": false,
+        "seed": 7,
+        "quality": 1,
+        "outputGain": 100,
+        "radialFalloff": 0,
+        "falloffCenter": [
+          0.5,
+          0.5
+        ],
+        "falloffRadius": 65,
+        "highlightProtect": 0,
+        "shadowProtect": 0,
+        "alphaGain": 100,
+        "borderFade": 0,
+        "saturationGuard": 0,
+        "blackPoint": 0,
+        "gradeBrightness": 100,
+        "gradeContrast": 100,
+        "gradeSaturation": 100,
+        "gradeHue": 0,
+        "gradeGamma": 1.0,
+        "gradeTemperature": 0,
+        "gradeTint": 0,
+        "bloomAmount": 0,
+        "bloomRadius": 36,
+        "bloomThreshold": 60,
+        "grainAmount": 0,
+        "grainSize": 1.5,
+        "grainAnimated": true,
+        "vignetteAmount": 0,
+        "vignetteRadius": 68,
+        "vignetteSoftness": 45,
+        "pulseAmount": 0,
+        "pulseSpeed": 0.5,
+        "masterBlendMode": 0,
+        "masterMix": 100
+      }
+    },
+    {
+      "id": "color-displace",
+      "name": "Color Displace",
+      "set": {
+        "displaceX": 110,
+        "displaceY": 110
+      }
+    },
+    {
+      "id": "show-uv",
+      "name": "Show UV",
+      "set": {
+        "mode": 1
+      }
+    },
+    {
+      "id": "gradient-warp",
+      "name": "Gradient Warp",
+      "set": {
+        "mode": 2,
+        "displaceX": 90,
+        "gradientAngle": 30
+      }
+    },
+    {
+      "id": "subtle-warp",
+      "name": "Subtle Warp",
+      "set": {
+        "displaceX": 22,
+        "displaceY": 22,
+        "amount": 70
+      }
+    },
+    {
+      "id": "extreme-warp",
+      "name": "Extreme Warp",
+      "set": {
+        "displaceX": 340,
+        "displaceY": 340,
+        "blurMap": 10
+      }
+    },
+    {
+      "id": "luma-displace",
+      "name": "Luma Displace",
+      "set": {
+        "channelX": 3,
+        "channelY": 3,
+        "displaceX": 140
+      }
+    },
+    {
+      "id": "alpha-displace",
+      "name": "Alpha Displace",
+      "set": {
+        "channelX": 4,
+        "channelY": 4,
+        "displaceX": 120
+      }
+    },
+    {
+      "id": "x-only",
+      "name": "X Only",
+      "set": {
+        "displaceY": 0,
+        "displaceX": 160
+      }
+    },
+    {
+      "id": "y-only",
+      "name": "Y Only",
+      "set": {
+        "displaceX": 0,
+        "displaceY": 160
+      }
+    },
+    {
+      "id": "smooth-map",
+      "name": "Smooth Map",
+      "set": {
+        "blurMap": 26,
+        "displaceX": 130,
+        "displaceY": 130
+      }
+    },
+    {
+      "id": "wrap-warp",
+      "name": "Wrap Warp",
+      "set": {
+        "wrapEdges": true,
+        "displaceX": 200,
+        "displaceY": 200
+      }
+    },
+    {
+      "id": "offset-shift",
+      "name": "Offset Shift",
+      "set": {
+        "offsetX": 18,
+        "offsetY": -12,
+        "displaceX": 70
+      }
+    },
+    {
+      "id": "fine-gradient",
+      "name": "Fine Gradient",
+      "set": {
+        "mode": 2,
+        "gradientScale": 45,
+        "displaceX": 60
+      }
+    }
+  ],
+  "passes": [
+    {
+      "shader": "pass1.frag"
+    }
+  ],
+  "margin": 320
+}
