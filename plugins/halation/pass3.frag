@@ -143,7 +143,7 @@ vec3 bf_grain(vec2 px, float seedVal, float frame) {
 }
 
 vec3 ha_extractCore(vec3 lin) {
-    float thresh = mix(0.92, 0.08, sensitivity * 0.01) * exp2(thresholdOffset);
+    float thresh = mix(0.78, 0.03, sensitivity * 0.01) * exp2(thresholdOffset);
     float energy = max(lin.r * 1.18, max(lin.g * 0.78, lin.b * 0.42));
     float soft = max(thresholdSoftness * 0.01, 0.02);
     return vec3(smoothstep(thresh, thresh + soft, energy));
@@ -177,7 +177,7 @@ vec4 aurea_main(vec2 uv) {
                               greenChannel * 0.011,
                               blueWeight * 0.01);
     vec3 halo = haloEnergy * channelReturn * backing *
-                strength * 0.016;
+                strength * 0.021;
     halo *= 1.0 + boost * 0.012 * clamp(fx_luma(halo) * 6.0, 0.0, 1.5);
     vec3 haloHsv = fx_rgb2hsv(fx_srgb(max(halo, vec3(0.0))));
     haloHsv.x = fract(haloHsv.x + hue / 360.0);

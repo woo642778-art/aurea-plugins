@@ -224,7 +224,9 @@ vec4 aurea_main(vec2 uv) {
                 lo = min(lo, gd); hi = max(hi, gd);
             }
         }
-        depth = clamp((depth - lo) / max(hi - lo, 0.05), 0.0, 1.0);
+        float span = max(hi - lo, 0.05);
+        depth = clamp((depth - lo - span * 0.10) / (span * 0.80),
+                      0.0, 1.0);
     } else if (mapMode == 2) {
         vec4 nS = fx_straight(fx_src(nearGuidePoint));
         vec4 nB = fx_straight(textureLod(fxa, nearGuidePoint, 0.0));

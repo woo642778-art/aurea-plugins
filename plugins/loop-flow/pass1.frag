@@ -329,6 +329,7 @@ vec4 aurea_main(vec2 uv) {
     q_w = q_w * q_w * (3.0 - 2.0 * q_w);
     vec4 q_flow = mix(q_s1, q_s2, q_w);
     vec4 q_src = fx_src(uv);
-    return mix(q_src, q_flow, clamp(q_mask * freezeOutside * 0.01
-                                    + (1.0 - freezeOutside * 0.01), 0.0, 1.0));
+    return mix(q_src, q_flow, clamp((q_mask * freezeOutside * 0.01
+                                    + (1.0 - freezeOutside * 0.01))
+                                    * flowOpacity * 0.01, 0.0, 1.0));
 }

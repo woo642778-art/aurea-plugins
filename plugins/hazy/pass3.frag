@@ -217,7 +217,7 @@ vec4 aurea_main(vec2 uv) {
                  (0.4 + fx_luma(wide) * 1.6);
     float directKeep = 1.0 - scatterAmt * 0.22 *
                        (1.0 - detailRetain * 0.007);
-    vec3 rgb = lin * directKeep + scattered * scatterAmt * 0.85 +
+    vec3 rgb = lin * directKeep + scattered * scatterAmt * 1.08 +
                vec3(veil) * (0.5 + blackLift * 0.02);
     vec3 hsv = fx_rgb2hsv(fx_srgb(orig.rgb));
     float skin = smoothstep(0.10, 0.03,

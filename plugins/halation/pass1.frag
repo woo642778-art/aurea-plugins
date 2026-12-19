@@ -143,7 +143,7 @@ vec3 bf_grain(vec2 px, float seedVal, float frame) {
 }
 
 vec3 ha_extract(vec3 lin) {
-    float thresh = mix(0.92, 0.08, sensitivity * 0.01) * exp2(thresholdOffset);
+    float thresh = mix(0.78, 0.03, sensitivity * 0.01) * exp2(thresholdOffset);
     float energy = max(lin.r * 1.18, max(lin.g * 0.78, lin.b * 0.42));
     float soft = max(thresholdSoftness * 0.01, 0.02);
     float over = smoothstep(thresh, thresh + soft, energy);

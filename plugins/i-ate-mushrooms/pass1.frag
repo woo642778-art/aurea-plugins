@@ -262,10 +262,10 @@ vec4 aurea_main(vec2 uv) {
                      0.72);
     }
     vec3 hsv = vec3(fract(0.72 - banded * 0.85 + colourCycle / 360.0),
-                    clamp(0.45 + banded * 0.55, 0.0, 1.0),
-                    clamp(0.12 + banded * 1.05, 0.0, 1.0));
+                    clamp(0.68 + banded * 0.32, 0.0, 1.0),
+                    clamp(0.20 + banded * 0.95, 0.0, 1.0));
     vec3 gen = fx_lin(fx_hsv2rgb(hsv));
-    gen = mix(gen, gen * tint * 1.9, 0.42);
+    gen = mix(gen, gen * tint * 1.9, 0.58);
     gen = mix(gen, paletteGradient(clamp(banded, 0.0, 1.0)).rgb,
               paletteAmount * 0.01);
     float alpha = 1.0;

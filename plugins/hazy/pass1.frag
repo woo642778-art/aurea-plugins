@@ -148,8 +148,8 @@ vec3 hz_extract(vec3 lin) {
     float soft = max(thresholdSoftness * 0.01, 0.02);
     float w = smoothstep(t, t + soft, lum);
     w = pow(w, max(falloffPower, 0.1));
-    vec3 hi = max(lin - vec3(t * 0.55), vec3(0.0));
-    return hi * (0.25 + 0.75 * w);
+    vec3 hi = max(lin - vec3(t * 0.38), vec3(0.0));
+    return hi * (0.48 + 0.52 * w);
 }
 vec4 aurea_main(vec2 uv) {
     float strengthScale = filterStrength < 0.5 ? 0.35 :

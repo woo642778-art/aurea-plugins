@@ -313,6 +313,7 @@ vec4 aurea_main(vec2 uv) {
     for (int q_j = -2; q_j <= 2; ++q_j)
     for (int q_i = -2; q_i <= 2; ++q_i) {
         int q_idx = (q_j + 2) * 5 + (q_i + 2);
+        if (q_trans < 0.01) continue;
         vec4 q_col = q_cols[q_idx];
         if (q_col.a < 0.01) continue;
         float q_depth = q_depths[q_idx];
@@ -356,7 +357,8 @@ vec4 aurea_main(vec2 uv) {
         float q_alpha = q_w * splatOpacity * 0.01 * q_col.a
                       * (0.45 + 0.75 * q_depth) / (1.0 + q_dof * 1.4);
         q_alpha = clamp(q_alpha, 0.0, 0.97);
-        vec3 q_rgb = q_col.rgb;
+        vec3 q_rgb = mix(vec3(fx_luma(q_col.rgb)), q_col.rgb,
+                         splatSaturation * 0.01);
         if (viewDependentColor > 0.01) {
             vec3 q_hsv = fx_rgb2hsv(max(q_rgb, vec3(0.0)));
             q_hsv.x = fract(q_hsv.x + viewDependentColor * 0.01
