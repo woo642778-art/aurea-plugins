@@ -132,58 +132,194 @@ int own_taps(float q_quality) {
     return 64;
 }
 
-vec2 own_edge_uv(vec2 q_uv, float q_mode) {
+vec4 own_bright_extract(vec4 q_c, float q_thresh, float q_soft, float q_mode) {
+    float q_key;
     int q_m = int(floor(q_mode + 0.5));
-    if (q_m == 1) return clamp(q_uv, vec2(0.001), vec2(0.999));
-    if (q_m == 2) return fract(q_uv);
-    if (q_m == 3) {
-        vec2 q_w = mod(q_uv, vec2(2.0));
-        return mix(q_w, vec2(2.0) - q_w, step(vec2(1.0), q_w));
-    }
-    return q_uv;
+    if (q_m == 1) q_key = max(q_c.r, max(q_c.g, q_c.b));
+    else if (q_m == 2) {
+        vec3 q_hsv = fx_rgb2hsv(max(fx_straight(q_c).rgb, vec3(0.0)));
+        q_key = fx_luma(q_c.rgb) * (0.25 + 0.75 * q_hsv.y);
+    } else q_key = fx_luma(q_c.rgb);
+    float q_knee = max(q_soft, 0.001);
+    float q_t = clamp((q_key - q_thresh + q_knee) / (2.0 * q_knee), 0.0, 1.0);
+    float q_curve = q_t * q_t * (3.0 - 2.0 * q_t);
+    float q_contrib = max(q_key - q_thresh, q_curve * q_knee)
+                    / max(q_key, 1e-4);
+    return q_c * clamp(q_contrib, 0.0, 4.0);
 }
-float own_inside(vec2 q_uv) {
-    return step(0.0, q_uv.x) * step(q_uv.x, 1.0) * step(0.0, q_uv.y) * step(q_uv.y, 1.0);
+float own_karis(vec4 q_c) {
+    return 1.0 / (1.0 + fx_luma(max(q_c.rgb, vec3(0.0))));
+}
+vec4 own_tent(sampler2D q_s, vec2 q_uv, float q_radius_px) {
+    vec2 q_o = fx_uv(vec2(q_radius_px));
+    vec4 q_sum = textureLod(q_s, q_uv, 0.0) * 4.0;
+    q_sum += (textureLod(q_s, q_uv + vec2(q_o.x, 0.0), 0.0)
+            + textureLod(q_s, q_uv - vec2(q_o.x, 0.0), 0.0)
+            + textureLod(q_s, q_uv + vec2(0.0, q_o.y), 0.0)
+            + textureLod(q_s, q_uv - vec2(0.0, q_o.y), 0.0)) * 2.0;
+    q_sum += textureLod(q_s, q_uv + q_o, 0.0)
+           + textureLod(q_s, q_uv - q_o, 0.0)
+           + textureLod(q_s, q_uv + vec2(q_o.x, -q_o.y), 0.0)
+           + textureLod(q_s, q_uv + vec2(-q_o.x, q_o.y), 0.0);
+    return q_sum / 16.0;
+}
+vec4 own_down(sampler2D q_s, vec2 q_uv, float q_radius_px) {
+    // 13-tap overlapping-box downsample (anti-flicker), own weights.
+    vec2 q_o = fx_uv(vec2(q_radius_px));
+    vec4 q_c = textureLod(q_s, q_uv, 0.0);
+    vec4 q_sum = q_c * 0.125 * own_karis(q_c);
+    float q_w = 0.125 * own_karis(q_c);
+    for (int q_i = 0; q_i < 4; ++q_i) {
+        vec2 q_d = vec2(q_i == 0 || q_i == 3 ? 1.0 : -1.0,
+                        q_i < 2 ? 1.0 : -1.0);
+        vec4 q_a = textureLod(q_s, q_uv + q_d * q_o, 0.0);
+        vec4 q_b = textureLod(q_s, q_uv + q_d * q_o * 2.0, 0.0);
+        vec4 q_e = textureLod(q_s, q_uv + vec2(q_d.x * 2.0, 0.0) * q_o, 0.0);
+        q_sum += q_a * 0.125 * own_karis(q_a)
+               + q_b * 0.03125 * own_karis(q_b)
+               + q_e * 0.0625 * own_karis(q_e);
+        q_w += 0.125 * own_karis(q_a) + 0.03125 * own_karis(q_b)
+             + 0.0625 * own_karis(q_e);
+    }
+    return q_sum / max(q_w, 1e-5);
+}
+float own_selection(vec4 q_c, float q_start, float q_end, float q_climax,
+                    float q_soften, float q_offset) {
+    vec3 q_s = fx_srgb(fx_straight(q_c).rgb);
+    float q_l = 0.5 * (max(max(q_s.r, q_s.g), q_s.b)
+                     + min(min(q_s.r, q_s.g), q_s.b));
+    float q_lo = clamp(q_start + q_offset, 0.0, 1.0);
+    float q_hi = clamp(q_end + q_offset, q_lo + 0.001, 1.0);
+    float q_in = smoothstep(q_lo - 0.02, q_lo + 0.02, q_l)
+               * (1.0 - smoothstep(q_hi - 0.02, q_hi + 0.02, q_l));
+    float q_peak = mix(q_lo, q_hi, clamp(q_climax, 0.0, 1.0));
+    float q_span = max(q_hi - q_lo, 0.001);
+    float q_fall = 1.0 - clamp(abs(q_l - q_peak) / q_span, 0.0, 1.0);
+    return q_in * mix(1.0, q_fall * q_fall, clamp(q_soften, 0.0, 1.0));
+}
+vec3 own_aberrate(vec3 q_c, float q_amt) {
+    vec3 q_hsv = fx_rgb2hsv(max(q_c, vec3(0.0)));
+    q_hsv.x = fract(q_hsv.x + q_amt);
+    q_hsv.y = clamp(q_hsv.y * (1.0 + abs(q_amt) * 2.0), 0.0, 1.0);
+    return fx_hsv2rgb(q_hsv) * step(0.0001, fx_luma(q_c))
+         + q_c * (1.0 - step(0.0001, fx_luma(q_c)));
+}
+vec3 own_low_high(vec3 q_c, vec3 q_low, vec3 q_high, float q_balance) {
+    float q_l = clamp(fx_luma(q_c), 0.0, 1.5);
+    float q_t = clamp(q_l * 0.8 + q_balance * 0.5, 0.0, 1.0);
+    return q_c * mix(q_low, q_high, q_t) * 1.6;
+}
+float own_aperture_r(float q_angle, float q_shape, float q_rot) {
+    int q_s = int(floor(q_shape + 0.5));
+    if (q_s == 0) return 1.0;
+    float q_sides = 6.0;
+    if (q_s == 1) q_sides = 5.0;
+    if (q_s == 2) q_sides = 6.0;
+    if (q_s == 3) q_sides = 8.0;
+    if (q_s == 4) q_sides = 4.0;
+    if (q_s == 5) q_sides = 3.0;
+    float q_sector = 6.2831853 / q_sides;
+    float q_m = mod(q_angle + q_rot, q_sector) - q_sector * 0.5;
+    return cos(q_sector * 0.5) / max(cos(q_m), 0.25);
 }
 
-vec4 own_box_sample(sampler2D q_s, vec2 q_uv, float q_gamma_on) {
-    vec2 q_e = own_edge_uv(q_uv, edgeMode);
-    vec4 q_c = textureLod(q_s, q_e, 0.0);
-    if (int(floor(edgeMode + 0.5)) == 0) q_c *= own_inside(q_uv);
-    if (q_gamma_on > 0.5) q_c.rgb = fx_srgb(q_c.rgb);
-    return q_c;
+float ownb_channel(vec4 q_c, float q_ch) {
+    int q_i = int(floor(q_ch + 0.5));
+    if (q_i == 1) return q_c.r;
+    if (q_i == 2) return q_c.g;
+    if (q_i == 3) return q_c.b;
+    if (q_i == 4) return q_c.a;
+    return fx_luma(fx_straight(q_c).rgb);
 }
-vec4 own_box_dir(sampler2D q_s, vec2 q_uv, vec2 q_dir_px, float q_radius) {
-    if (q_radius < 0.5) return own_box_sample(q_s, q_uv, gammaCorrect);
-    int q_taps = min(own_taps(quality) + 1, 64);
-    float q_iter = float(int(floor(iterations + 0.5)) + 1);
+float ownb_outside_axis(float q_v, float q_mode) {
+    int q_m = int(floor(q_mode + 0.5));
+    if (q_m == 2) return fract(q_v);
+    if (q_m == 1) {
+        float q_w = mod(q_v, 2.0);
+        return mix(q_w, 2.0 - q_w, step(1.0, q_w));
+    }
+    return clamp(q_v, 0.0, 1.0);
+}
+vec2 ownb_outside_uv2(vec2 q_uv, float q_mx, float q_my,
+                      vec2 q_l0, vec2 q_l1) {
+    vec2 q_span = q_l1 - q_l0;
+    vec2 q_luv = q_l0 + q_uv * q_span;
+    q_luv = vec2(ownb_outside_axis(q_luv.x, q_mx),
+                 ownb_outside_axis(q_luv.y, q_my));
+    return (q_luv - q_l0) / q_span;
+}
+vec4 ownb_to_work(vec4 q_c) {
+    if (gammaCorrection > 0.5) return q_c;
+    vec4 q_s = fx_straight(q_c);
+    return vec4(fx_srgb(q_s.rgb) * q_s.a, q_s.a);
+}
+vec4 ownb_from_work(vec4 q_c) {
+    if (gammaCorrection > 0.5) return q_c;
+    vec4 q_s = fx_straight(q_c);
+    return vec4(fx_lin(q_s.rgb) * q_s.a, q_s.a);
+}
+
+float ownb_radius_mult(vec2 q_uv) {
+    float q_m = 1.0;
+    if (offsetLayer_connected) {
+        float q_v = ownb_channel(textureLod(offsetLayer, q_uv, 0.0),
+                                 offsetChannel);
+        float q_compound = clamp(abs(q_v - offsetFocus * 0.01) * 2.0,
+                                 0.0, 1.0);
+        q_m *= mix(1.0, q_compound, offsetAmount * 0.01);
+    }
+    if (maskLayer_connected) {
+        float q_v = ownb_channel(textureLod(maskLayer, q_uv, 0.0),
+                                 maskChannel);
+        q_m *= mix(1.0, clamp(q_v, 0.0, 1.0), maskAmount * 0.01);
+    }
+    return q_m;
+}
+vec4 ownb_box_axis(sampler2D q_s, vec2 q_uv, vec2 q_dir, float q_radius,
+                   int q_taps, float q_grad_sign) {
+    float q_h = max(q_radius, 0.0) + 0.5;
+    float q_stride = (2.0 * q_h) / float(q_taps);
+    vec2 q_l0 = aurea_layer_uv(vec2(0.0));
+    vec2 q_l1 = aurea_layer_uv(vec2(1.0));
     vec4 q_sum = vec4(0.0);
     float q_wsum = 0.0;
     for (int q_i = 0; q_i < 64; ++q_i) {
         if (q_i >= q_taps) break;
-        float q_t = float(q_i) / float(q_taps - 1) * 2.0 - 1.0;
-        int q_shape = int(floor(falloffShape + 0.5));
-        float q_w;
-        if (q_shape == 0) q_w = 1.0;
-        else if (q_shape == 1) q_w = max(1.0 - abs(q_t), 0.0);
-        else if (q_shape == 3) q_w = 0.5 + 0.5 * cos(q_t * 3.14159265);
-        else q_w = exp(-2.2 * q_t * q_t);
-        q_w = pow(max(q_w, 0.001), 0.55 + q_iter * 0.45) + 0.02;
-        vec2 q_off = q_dir_px * (q_t * q_radius);
-        q_sum += own_box_sample(q_s, q_uv + fx_uv(q_off), gammaCorrect) * q_w;
+        float q_x = (float(q_i) - (float(q_taps) - 1.0) * 0.5) * q_stride;
+        // Exact overlap of this tap's cell with the box kernel support:
+        // fractional radii get sub-pixel edge weights, no popping.
+        float q_w = clamp(min(q_x + q_stride * 0.5, q_h)
+                          - max(q_x - q_stride * 0.5, -q_h),
+                          0.0, q_stride) / max(q_stride, 1e-5);
+        float q_tent = max(1.0 - abs(q_x) / q_h, 0.0);
+        q_tent = q_tent * q_tent * (3.0 - 2.0 * q_tent);
+        q_w = mix(q_w, q_tent, kernelSoftness * 0.01);
+        if (q_w <= 0.0001) continue;
+        float q_jx = q_x + (fx_hash(vec2(float(q_i), seed)) - 0.5)
+                         * q_stride * (tapJitter * 0.01);
+        vec2 q_tuv = ownb_outside_uv2(q_uv + fx_uv(q_dir * q_jx),
+                                      outsideX, outsideY, q_l0, q_l1);
+        vec4 q_work = ownb_to_work(textureLod(q_s, q_tuv, 0.0));
+        if (mode > 0.5) {
+            vec4 q_st = fx_straight(q_work);
+            vec3 q_hsv = fx_rgb2hsv(max(q_st.rgb, vec3(0.0)));
+            float q_grad = q_grad_sign * clamp(q_x / q_h, -1.0, 1.0);
+            q_hsv.x = fract(q_hsv.x + q_grad * (aberrativeSpread / 360.0)
+                            * 0.5);
+            q_hsv.y = clamp(q_hsv.y * (aberrativeSaturation * 0.01),
+                            0.0, 1.0);
+            q_work = vec4(fx_hsv2rgb(q_hsv) * q_st.a, q_st.a);
+        }
+        q_sum += q_work * q_w;
         q_wsum += q_w;
     }
-    vec4 q_avg = q_sum / max(q_wsum, 1e-5);
-    if (gammaCorrect > 0.5) q_avg.rgb = fx_lin(q_avg.rgb);
-    return q_avg;
+    return ownb_from_work(q_sum / max(q_wsum, 1e-5));
 }
 
 vec4 aurea_main(vec2 uv) {
-    vec2 dir = fx_rot(vec2(1.0, 0.0), blurAngle);
-    float r = radiusX * (1.0 + sin(aurea.time.x * blurPulseSpeed * 6.2831853)
-                         * (blurPulse * 0.01) * 0.6);
-    if (verticalOnly > 0.5) r = 0.0;
-    vec4 c = own_box_dir(aurea_source, uv, dir, r);
-    if (premultiply < 0.5) c = fx_straight(c);
-    return c;
+    float r = radius * sqrt(max(aspect * 0.01, 0.01))
+            * ownb_radius_mult(uv);
+    float grad_sign = invertGradientX > 0.5 ? -1.0 : 1.0;
+    return ownb_box_axis(aurea_source, uv, vec2(1.0, 0.0), r,
+                         own_taps(quality), grad_sign);
 }

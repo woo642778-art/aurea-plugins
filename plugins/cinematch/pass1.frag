@@ -112,22 +112,7 @@ float fx_voronoi(vec2 q_p, out vec2 q_id, out float q_edge) {
     return sqrt(q_f1);
 }
 
-vec3 cm_grade(vec3 rgb) {
-    rgb *= vec3(1.0 + temperature * 0.0022, 1.0 + tintShift * 0.0013,
-                1.0 - temperature * 0.0022);
-    float lum = fx_luma(rgb);
-    rgb = mix(vec3(lum), rgb, saturation * 0.01);
-    if (abs(hueShift) > 0.01) {
-        vec3 hsv = fx_rgb2hsv(fx_srgb(max(rgb, vec3(0.0))));
-        hsv.x = fract(hsv.x + hueShift / 360.0);
-        rgb = fx_lin(fx_hsv2rgb(hsv));
-    }
-    rgb = (rgb - 0.18) * (1.0 + contrast * 0.01) + 0.18 +
-          brightness * 0.004;
-    rgb = pow(max(rgb, vec3(0.0)), vec3(1.0 / max(gamma, 0.05)));
-    return rgb;
-}
-vec4 cm_finish(vec4 orig, vec3 rgb, float alpha) {
+vec4 bf_finish(vec4 orig, vec3 rgb, float alpha) {
     vec3 blended = fx_blend(orig.rgb, rgb, blendMode);
     vec3 mixed = mix(orig.rgb, blended, amount * 0.01);
     mixed = mix(mixed, orig.rgb, blendOriginal * 0.01);
@@ -135,178 +120,233 @@ vec4 cm_finish(vec4 orig, vec3 rgb, float alpha) {
     outA = mix(outA, orig.a, blendOriginal * 0.01);
     return fx_out(vec4(mixed, outA));
 }
-int cm_taps(float q) {
+int bf_taps(float q) {
     int qi = int(floor(q + 0.5));
     if (qi == 0) return 12;
     if (qi == 1) return 24;
     if (qi == 3) return 56;
     return 40;
 }
+vec3 bf_sat(vec3 rgb, float amt) {
+    return mix(vec3(fx_luma(rgb)), rgb, amt);
+}
+vec3 bf_wb(vec3 rgb, float tempAmt, float tintAmt) {
+    return rgb * vec3(1.0 + tempAmt * 0.004, 1.0 + tintAmt * 0.0025,
+                      1.0 - tempAmt * 0.004);
+}
+float bf_hash21(vec2 p) { return fx_hash(p); }
+vec3 bf_grain(vec2 px, float seedVal, float frame) {
+    vec2 g = px + vec2(seedVal * 17.31, seedVal * 9.17) +
+             vec2(frame * 61.7, frame * 37.3);
+    return vec3(fx_hash(g), fx_hash(g + vec2(19.19, 7.73)),
+                fx_hash(g + vec2(3.41, 27.97))) - 0.5;
+}
 
+vec3 cm_opp(vec3 rgb) {
+    vec3 s = fx_srgb(rgb);
+    return vec3(dot(s, vec3(0.299, 0.587, 0.114)), s.r - s.g,
+                s.b - 0.5 * (s.r + s.g));
+}
+vec3 cm_fromOpp(vec3 o) {
+    float r = o.x + o.y * 0.587 + o.z * -0.114;
+    float g = o.x - o.y * 0.413 + o.z * -0.114;
+    float b = o.x + o.z * 0.886;
+    return fx_lin(clamp(vec3(r, g, b), 0.0, 1.0));
+}
+float cm_cdf(float x, float mean, float sd) {
+    float z = (x - mean) / max(sd, 0.02);
+    return 0.5 * (1.0 + tanh(z * 0.79788456 *
+                             (1.0 + 0.044715 * z * z)));
+}
+float cm_invCdf(float p, float mean, float sd) {
+    float q = clamp(p, 0.001, 0.999);
+    float z = log(q / (1.0 - q)) * 0.62665707;
+    return mean + z * sd;
+}
+vec3 cm_profile(vec3 lin, float profile, float decode) {
+    int p = int(floor(profile + 0.5));
+    if (p == 0) return lin;
+    float lift = 0.10; float gain = 0.78; float gam = 1.55;
+    vec3 warm = vec3(1.0);
+    if (p == 1) { lift = 0.09; gain = 0.80; gam = 1.65;
+                  warm = vec3(1.03, 1.0, 0.97); }
+    else if (p == 2) { lift = 0.12; gain = 0.74; gam = 1.45;
+                  warm = vec3(0.98, 1.0, 1.04); }
+    else if (p == 3) { lift = 0.10; gain = 0.76; gam = 1.50;
+                  warm = vec3(1.05, 1.0, 0.95); }
+    else if (p == 4) { lift = 0.11; gain = 0.75; gam = 1.48;
+                  warm = vec3(1.0, 1.02, 0.99); }
+    else if (p == 5) { lift = 0.08; gain = 0.82; gam = 1.70;
+                  warm = vec3(1.02, 1.0, 0.98); }
+    else if (p == 6) { lift = 0.05; gain = 0.88; gam = 1.25;
+                  warm = vec3(0.99, 1.0, 1.02); }
+    else { lift = 0.11; gain = 0.75; gam = 1.50;
+           warm = vec3(1.01, 1.0, 0.99); }
+    if (decode > 0.5) {
+        vec3 s = fx_srgb(lin);
+        vec3 d = pow(clamp((s - lift) / gain, 0.0, 1.0), vec3(gam));
+        return fx_lin(d) * warm;
+    }
+    vec3 s = pow(fx_srgb(lin / warm), vec3(1.0 / gam));
+    return fx_lin(clamp(s * gain + lift, 0.0, 1.0));
+}
 vec4 aurea_main(vec2 uv) {
     vec4 orig = fx_straight(fx_src(uv));
-    if (!reference_connected && !reference2_connected)
-        return fx_out(orig);
-    float inset = sampleInset * 0.01;
-    int grid = int(floor(sampleQuality + 0.5)) + 3;
-    vec3 sMean = vec3(0.0); vec3 sSq = vec3(0.0);
-    vec3 rMean = vec3(0.0); vec3 rSq = vec3(0.0);
-    vec3 sMin = vec3(10.0); vec3 sMax = vec3(0.0);
-    vec3 rMin = vec3(10.0); vec3 rMax = vec3(0.0);
-    float sChroma = 0.0; float rChroma = 0.0;
-    float sW = 0.0; float rW = 0.0;
-    float refBlendF = reference2_connected ?
-        (reference_connected ? referenceBlend * 0.01 : 1.0) : 0.0;
-    for (int j = 0; j < 5; ++j) {
-        if (j >= grid) break;
-        for (int i = 0; i < 5; ++i) {
-            if (i >= grid) break;
-            vec2 guv = vec2(inset) +
-                (vec2(float(i), float(j)) + 0.5) / float(grid) *
-                (1.0 - 2.0 * inset);
-            float centreW = 1.0 - sampleCenterWeight * 0.01 *
-                clamp(length(guv - vec2(0.5)) * 1.8, 0.0, 1.0);
-            vec4 s = fx_straight(fx_src(guv));
-            vec4 r = reference_connected ?
-                fx_straight(textureLod(reference, guv, 0.0)) : vec4(0.0);
-            if (reference2_connected) {
-                vec4 r2 = fx_straight(textureLod(reference2, guv, 0.0));
-                r = mix(r, r2, refBlendF);
-            }
-            float sw = centreW * smoothstep(sampleAlphaThreshold * 0.01,
-                sampleAlphaThreshold * 0.01 + 0.2, s.a);
-            float rw = centreW * smoothstep(sampleAlphaThreshold * 0.01,
-                sampleAlphaThreshold * 0.01 + 0.2, r.a);
-            sMean += s.rgb * sw; sSq += s.rgb * s.rgb * sw; sW += sw;
-            rMean += r.rgb * rw; rSq += r.rgb * r.rgb * rw; rW += rw;
-            if (sw > 0.01) { sMin = min(sMin, s.rgb);
-                             sMax = max(sMax, s.rgb); }
-            if (rw > 0.01) { rMin = min(rMin, r.rgb);
-                             rMax = max(rMax, r.rgb); }
-            sChroma += length(s.rgb - vec3(fx_luma(s.rgb))) * sw;
-            rChroma += length(r.rgb - vec3(fx_luma(r.rgb))) * rw;
-        }
-    }
-    sMean /= max(sW, 0.001); rMean /= max(rW, 0.001);
-    vec3 sStd = sqrt(max(sSq / max(sW, 0.001) - sMean * sMean,
-                         vec3(0.0004)));
-    vec3 rStd = sqrt(max(rSq / max(rW, 0.001) - rMean * rMean,
-                         vec3(0.0004)));
-    int mode = int(floor(matchMode + 0.5));
-    float meanF = (mode == 2) ? 0.0 : 1.0;
-    float stdF = (mode == 1 || mode == 3) ? 0.0 : 1.0;
-    vec3 ratio = clamp(rStd / max(sStd, vec3(0.02)), vec3(0.3), vec3(3.0));
-    ratio = mix(vec3(1.0), ratio, stdF * contrastMatch * 0.01);
-    vec3 matched = (orig.rgb - sMean) * ratio + mix(sMean, rMean, meanF);
-    if (mode == 4 || blackMatch > 0.5 || whiteMatch > 0.5) {
-        vec3 sRange = max(sMax - sMin, vec3(0.05));
-        vec3 rRange = max(rMax - rMin, vec3(0.05));
-        vec3 bw = (orig.rgb - sMin) / sRange * rRange + rMin;
-        float bwF = mode == 4 ? 1.0 :
-            max(blackMatch, whiteMatch) * 0.01;
-        matched = mix(matched, bw, bwF * 0.65);
-        matched = mix(matched, matched +
-            (rMin - sMin) * blackMatch * 0.004, 0.5);
-        matched = mix(matched, matched +
-            (rMax - sMax) * whiteMatch * 0.004, 0.5);
-    }
-    float sLumMean = max(fx_luma(sMean), 0.01);
-    float rLumMean = max(fx_luma(rMean), 0.01);
-    float expGain = clamp(rLumMean / sLumMean, 0.35, 2.8);
-    matched *= mix(1.0, expGain, exposureMatch * 0.01 * 0.55);
-    float midGamma = clamp(log(max(rLumMean, 0.02)) /
-                           log(max(sLumMean, 0.02)), 0.55, 1.8);
-    matched = pow(max(matched, vec3(0.0)),
-                  vec3(mix(1.0, midGamma, midtoneMatch * 0.01)));
-    float mLum = fx_luma(matched);
-    float oLum = fx_luma(orig.rgb);
-    matched = mix(vec3(oLum) + (matched - vec3(mLum)), matched,
-                  matchColor * 0.01);
-    float newLum = fx_luma(matched);
-    matched += vec3(mix(oLum, newLum, matchLuma * 0.01) - newLum);
-    if (mode == 3 || whiteBalance > 0.5) {
-        vec3 gains = clamp(rMean / max(sMean, vec3(0.02)),
-                           vec3(0.4), vec3(2.5));
-        gains /= max(fx_luma(gains), 0.001);
-        float wbF = (mode == 3) ? 1.0 : whiteBalance * 0.01;
-        matched *= mix(vec3(1.0), gains, wbF * 0.7);
-    }
-    float satRatio = clamp((rChroma / max(rW, 0.001)) /
-                           max(sChroma / max(sW, 0.001), 0.005), 0.3, 3.0);
-    float satF = mix(1.0, satRatio, saturationMatch * 0.01);
-    matched = mix(vec3(fx_luma(matched)), matched, satF);
-    matched *= vec3(redTrim, greenTrim, blueTrim) * 0.01;
-    float lumNow = clamp(fx_luma(matched), 0.0, 1.0);
-    float zoneSat = shadowSaturation * pow(1.0 - lumNow, 2.0) +
-        midtoneSaturation * (1.0 - abs(lumNow - 0.5) * 2.0) +
-        highlightSaturation * lumNow * lumNow;
-    matched = mix(vec3(fx_luma(matched)), matched,
-                  clamp(zoneSat * 0.01, 0.0, 2.5));
-    matched += liftColor.rgb * liftAmount * 0.01 *
-               pow(1.0 - lumNow, 2.0);
-    vec3 gammaVec = mix(vec3(1.0),
-        clamp(gammaColor.rgb * 2.0, vec3(0.25), vec3(3.0)),
-        gammaAmount * 0.01);
-    matched = pow(max(matched, vec3(0.0)), 1.0 / gammaVec);
-    matched *= mix(vec3(1.0), gainColor.rgb * 1.6, gainAmount * 0.01);
-    float str = strength * 0.01;
-    vec3 hsv = fx_rgb2hsv(fx_srgb(orig.rgb));
-    float hueDeg = hsv.x * 360.0;
-    float hueD = abs(hueDeg - skinHueCenter);
-    hueD = min(hueD, 360.0 - hueD);
-    float skin = (1.0 - smoothstep(skinHueWidth * 0.5,
-                                   skinHueWidth, hueD)) *
-                 smoothstep(0.08, 0.25, hsv.y) *
-                 (1.0 - smoothstep(0.75, 0.95, hsv.y)) *
-                 smoothstep(0.08, 0.25, hsv.z);
-    str *= 1.0 - skin * skinProtect * 0.01;
-    str *= 1.0 - highlightProtect * 0.01 * smoothstep(0.75, 1.1, oLum);
-    str *= 1.0 - shadowProtect * 0.01 * (1.0 - smoothstep(0.0, 0.18, oLum));
-    vec3 rgb = mix(orig.rgb, matched, clamp(str, 0.0, 1.0));
-    float soft = gamutSoftClip * 0.01;
-    rgb = mix(rgb, rgb / (rgb + vec3(0.55)) * 1.55 *
-              clampAmount, soft * smoothstep(0.5, 1.2, fx_luma(rgb)));
-    rgb = clamp(rgb, vec3(0.0), vec3(clampAmount));
-    rgb = cm_grade(rgb);
-    rgb += vec3((fx_hash(fx_px(uv) + float(seed)) - 0.5) *
-                ditherAmount * 0.002);
-    int view = int(floor(viewMode + 0.5));
-    float alpha = orig.a;
-    if (view == 1 || view == 3) {
-        vec4 ref = (view == 3 && reference2_connected) ?
-            fx_straight(textureLod(reference2, uv, 0.0)) :
-            fx_straight(textureLod(reference, uv, 0.0));
-        rgb = mix(orig.rgb, ref.rgb, referenceOpacity * 0.01);
-        alpha = mix(orig.a, ref.a, referenceOpacity * 0.01);
-    } else if (view == 2) {
-        float splitX = splitPosition * 0.01;
-        if (uv.x > splitX) {
-            vec4 ref = fx_straight(textureLod(reference, uv, 0.0));
-            rgb = mix(rgb, ref.rgb, referenceOpacity * 0.01);
-        }
-        float lineD = abs(fx_px(uv).x - splitX * aurea.region.z);
-        if (lineD < splitLineWidth)
-            rgb = splitLineColor.rgb;
-    } else if (view == 4) {
-        rgb = orig.rgb * 0.35;
-        float barY = uv.y;
-        vec3 means[2];
-        means[0] = sMean; means[1] = rMean;
-        for (int row = 0; row < 2; ++row) {
-            float y0 = 0.78 + float(row) * 0.09;
-            if (barY > y0 && barY < y0 + 0.06) {
-                vec3 mv = means[row];
-                float chan = uv.x < 0.34 ? mv.r :
-                             (uv.x < 0.67 ? mv.g : mv.b);
-                float localX = fract(uv.x * 3.0);
-                vec3 barCol = uv.x < 0.34 ? vec3(0.9, 0.25, 0.2) :
-                    (uv.x < 0.67 ? vec3(0.25, 0.85, 0.3)
-                                 : vec3(0.3, 0.45, 0.95));
-                if (localX < clamp(chan, 0.0, 1.0))
-                    rgb = fx_lin(barCol) * (row == 0 ? 0.75 : 1.1);
+    vec3 lin = orig.rgb;
+    if (dataRange > 0.5 && dataRange < 1.5)
+        lin = clamp((lin - 0.0625) / 0.859, 0.0, 1.0);
+    lin = cm_profile(lin, sourceProfile, 1.0);
+    lin *= exp2(exposure);
+    lin = bf_wb(lin, temperature, tint);
+    if (reference_connected && matchStrength > 0.5) {
+        vec3 srcMean = vec3(0.0); vec3 srcSq = vec3(0.0);
+        vec3 refMean = vec3(0.0); vec3 refSq = vec3(0.0);
+        float wTotal = 0.0;
+        float inset = sampleInset * 0.01;
+        for (int gy = 0; gy < 5; ++gy) {
+            for (int gx = 0; gx < 5; ++gx) {
+                vec2 guv = inset + (vec2(float(gx), float(gy)) + 0.5) /
+                           5.0 * (1.0 - 2.0 * inset);
+                float cw = 1.0 + centreWeight * 0.04 *
+                           (1.0 - length(guv - 0.5) * 1.4);
+                vec3 so = cm_opp(cm_profile(
+                    fx_straight(fx_src(guv)).rgb, sourceProfile, 1.0));
+                vec3 ro = cm_opp(fx_straight(
+                    textureLod(reference, guv, 0.0)).rgb);
+                srcMean += so * cw; srcSq += so * so * cw;
+                refMean += ro * cw; refSq += ro * ro * cw;
+                wTotal += cw;
             }
         }
-        alpha = 1.0;
+        srcMean /= wTotal; refMean /= wTotal;
+        vec3 srcSd = sqrt(max(srcSq / wTotal - srcMean * srcMean,
+                              vec3(0.0004)));
+        vec3 refSd = sqrt(max(refSq / wTotal - refMean * refMean,
+                              vec3(0.0004)));
+        vec3 opp = cm_opp(lin);
+        vec3 reinhard = (opp - srcMean) * (refSd / srcSd) + refMean;
+        vec3 cdfMapped = vec3(
+            cm_invCdf(cm_cdf(opp.x, srcMean.x, srcSd.x),
+                      refMean.x, refSd.x),
+            cm_invCdf(cm_cdf(opp.y, srcMean.y, srcSd.y),
+                      refMean.y, refSd.y),
+            cm_invCdf(cm_cdf(opp.z, srcMean.z, srcSd.z),
+                      refMean.z, refSd.z));
+        int mm = int(floor(matchMode + 0.5));
+        vec3 matched = mix(reinhard, cdfMapped, 0.45);
+        if (mm == 1) matched = reinhard;
+        else if (mm == 2) matched = cdfMapped;
+        else if (mm == 3) {
+            matched = opp + vec3(0.0, refMean.y - srcMean.y,
+                                 refMean.z - srcMean.z);
+        } else if (mm == 4) {
+            matched = vec3(matched.x, opp.y, opp.z);
+        }
+        vec3 zone = vec3(lumaMatch, colourMatch, colourMatch) * 0.01;
+        zone.x *= (exposureMatch * 0.01) *
+                  (0.4 + contrastMatch * 0.006);
+        zone.yz *= whiteBalanceMatch * 0.01;
+        float lumNow = clamp(opp.x, 0.0, 1.0);
+        float protect = 1.0 -
+            shadowProtect * 0.006 * pow(1.0 - lumNow, 3.0) -
+            highlightProtect * 0.006 * pow(lumNow, 3.0);
+        vec3 hsv0 = fx_rgb2hsv(fx_srgb(orig.rgb));
+        float skin = smoothstep(0.10, 0.03,
+                     min(abs(hsv0.x - 0.07),
+                         1.0 - abs(hsv0.x - 0.07))) *
+                     smoothstep(0.10, 0.30, hsv0.y);
+        protect *= 1.0 - skin * skinProtect * 0.005;
+        vec3 blended = mix(opp, matched,
+                           clamp(zone * matchStrength * 0.01 *
+                                 protect, 0.0, 1.0));
+        float blackPt = refMean.x - refSd.x * 2.2;
+        float whitePt = refMean.x + refSd.x * 2.2;
+        blended.x = mix(blended.x,
+                        clamp((blended.x - blackPt) /
+                              max(whitePt - blackPt, 0.05), 0.0, 1.0) *
+                        (whitePt - blackPt) + blackPt,
+                        (blackMatch + whiteMatch) * 0.0025);
+        lin = cm_fromOpp(blended);
     }
-    return cm_finish(orig, rgb, alpha);
+    if (applyRec709 < 0.5 || targetProfile > 0.5)
+        lin = cm_profile(lin, targetProfile, 0.0);
+    lin *= vec3(1.0 + redTrim * 0.01, 1.0 + greenTrim * 0.01,
+                1.0 + blueTrim * 0.01);
+    lin = bf_sat(lin, saturation * 0.01);
+    vec3 disp = fx_srgb(lin);
+    vec3 hsv = fx_rgb2hsv(disp);
+    if (hslAmount > 0.5) {
+        vec3 srcHsv = fx_rgb2hsv(fx_srgb(hslSource.rgb));
+        vec3 tgtHsv = fx_rgb2hsv(fx_srgb(hslTarget.rgb));
+        float hueD = abs(hsv.x - srcHsv.x);
+        hueD = min(hueD, 1.0 - hueD) * 360.0;
+        float w = smoothstep(hslRange, hslRange * 0.25, hueD) *
+                  hslAmount * 0.01 * smoothstep(0.05, 0.25, hsv.y);
+        float hueDelta = tgtHsv.x - srcHsv.x;
+        if (hueDelta > 0.5) hueDelta -= 1.0;
+        if (hueDelta < -0.5) hueDelta += 1.0;
+        hsv.x = fract(hsv.x + (hueDelta + hslHue / 360.0) * w);
+        hsv.y = clamp(hsv.y * (1.0 + (tgtHsv.y - srcHsv.y) * w) *
+                      (1.0 + hslSaturation * 0.01 * w), 0.0, 1.0);
+        hsv.z = clamp(hsv.z * (1.0 + (tgtHsv.z - srcHsv.z) * w) *
+                      (1.0 + hslLightness * 0.01 * w), 0.0, 1.0);
+        disp = fx_hsv2rgb(hsv);
+    }
+    vec3 curved = vec3(rgbCurve(clamp(disp.r, 0.0, 1.0)),
+                       rgbCurve(clamp(disp.g, 0.0, 1.0)),
+                       rgbCurve(clamp(disp.b, 0.0, 1.0)));
+    disp = mix(disp, clamp(curved, 0.0, 1.0), curveAmount * 0.01);
+    float lumY = dot(disp, vec3(0.299, 0.587, 0.114));
+    float wShadow = pow(1.0 - clamp(lumY, 0.0, 1.0), 2.0);
+    float wHigh = pow(clamp(lumY, 0.0, 1.0), 2.0);
+    float wMid = clamp(1.0 - wShadow - wHigh, 0.0, 1.0);
+    disp += (fx_srgb(shadowWheel.rgb) - 0.25) * shadowWheelAmount *
+            0.004 * wShadow;
+    disp += (fx_srgb(midtoneWheel.rgb) - 0.25) * midtoneWheelAmount *
+            0.004 * wMid;
+    disp += (fx_srgb(highlightWheel.rgb) - 0.75) *
+            highlightWheelAmount * 0.004 * wHigh;
+    float clipAmt = gamutSoftClip * 0.01;
+    disp = mix(disp, disp / (1.0 + max(disp - 0.85, 0.0) * 2.0),
+               clipAmt);
+    vec3 rgb = fx_lin(clamp(disp, 0.0, 1.0));
+    int fc = int(floor(falseColor + 0.5));
+    if (fc > 0) {
+        float lum = clamp(dot(disp, vec3(0.299, 0.587, 0.114)),
+                          0.0, 1.0);
+        vec3 grey = vec3(lum);
+        if (fc == 1) {
+            float band = smoothstep(0.10, 0.03, abs(lum - 0.46));
+            rgb = fx_lin(mix(grey, vec3(0.1, 0.9, 0.25), band));
+        } else if (fc == 2) {
+            vec3 hsvF = fx_rgb2hsv(disp);
+            float skinBand = smoothstep(0.12, 0.04,
+                             min(abs(hsvF.x - 0.07),
+                                 1.0 - abs(hsvF.x - 0.07))) *
+                             smoothstep(0.18, 0.05, abs(lum - 0.62));
+            rgb = fx_lin(mix(grey, vec3(0.98, 0.55, 0.15), skinBand));
+        } else if (fc == 3) {
+            float warm = clamp((disp.r - disp.b) * 2.4, -1.0, 1.0);
+            vec3 tinted = warm > 0.0 ?
+                mix(grey, vec3(0.98, 0.55, 0.15), warm) :
+                mix(grey, vec3(0.15, 0.45, 0.98), -warm);
+            float neutral = smoothstep(0.08, 0.02, abs(warm));
+            rgb = fx_lin(mix(tinted, grey, neutral));
+        } else {
+            float tintAmt = clamp((disp.g -
+                            0.5 * (disp.r + disp.b)) * 2.4,
+                            -1.0, 1.0);
+            vec3 tinted = tintAmt > 0.0 ?
+                mix(grey, vec3(0.15, 0.9, 0.3), tintAmt) :
+                mix(grey, vec3(0.9, 0.2, 0.85), -tintAmt);
+            float neutral = smoothstep(0.08, 0.02, abs(tintAmt));
+            rgb = fx_lin(mix(tinted, grey, neutral));
+        }
+    }
+    if (viewReference > 0.5 && reference_connected)
+        rgb = fx_straight(textureLod(reference, uv, 0.0)).rgb;
+    if (uv.x > splitPosition * 0.01) rgb = orig.rgb;
+    float dith = (fx_hash(fx_px(uv) + float(seed)) - 0.5) *
+                 ditherAmount * 0.002;
+    return bf_finish(orig, rgb + vec3(dith), orig.a);
 }

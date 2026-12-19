@@ -1,0 +1,293 @@
+{
+  "aureaPlugin": 3.1,
+  "id": "community.motionland.ae-viewer-pro",
+  "version": "1.0.0",
+  "author": "aurea-plugins (independent implementation)",
+  "name": {
+    "en": "AE Viewer Pro",
+    "pt-BR": "AE Viewer Pro"
+  },
+  "description": {
+    "en": "Browse and preview comp items with search, type filters, favourites, collections, font preview layers and expression presets. Independent implementation for AUREA; not affiliated with MotionLand.",
+    "pt-BR": "Browse and preview comp items with search, type filters, favourites, collections, font preview layers and expression presets. Independent implementation for AUREA; not affiliated with MotionLand."
+  },
+  "category": "MotionLand Tools",
+  "kind": "panel",
+  "script": "main.js",
+  "ui": {
+    "panels": [
+      {
+        "id": "main",
+        "title": "AE Viewer Pro",
+        "icon": "eye",
+        "placement": [
+          "editor.panel"
+        ],
+        "controls": [
+          {
+            "id": "viewSearch",
+            "type": "text",
+            "label": "Search Items",
+            "default": "",
+            "placeholder": "name filter",
+            "multiline": false,
+            "maxLength": 2000
+          },
+          {
+            "id": "viewSearchBtn",
+            "type": "button",
+            "label": "Search",
+            "onClick": "viewSearchChanged",
+            "style": "primary"
+          },
+          {
+            "id": "viewList",
+            "type": "list",
+            "label": "Items",
+            "items": [],
+            "onSelect": "viewPicked"
+          },
+          {
+            "id": "viewStatus",
+            "type": "label",
+            "text": "Pick an item to preview and select it."
+          },
+          {
+            "id": "viewTabs",
+            "type": "tabs",
+            "children": [
+              {
+                "id": "viewTabPreview",
+                "type": "section",
+                "title": "Preview",
+                "collapsed": false,
+                "children": [
+                  {
+                    "id": "viewType",
+                    "type": "choice",
+                    "label": "Type Filter",
+                    "options": [
+                      "All",
+                      "Text",
+                      "Shape",
+                      "Video",
+                      "Image",
+                      "Audio",
+                      "Null",
+                      "Camera",
+                      "Light",
+                      "Adjustment"
+                    ],
+                    "default": 0
+                  },
+                  {
+                    "id": "viewFavsOnly",
+                    "type": "toggle",
+                    "label": "Favourites Only",
+                    "default": false
+                  },
+                  {
+                    "id": "viewRow1",
+                    "type": "row",
+                    "children": [
+                      {
+                        "id": "viewRefreshBtn",
+                        "type": "button",
+                        "label": "Refresh",
+                        "onClick": "viewRefresh",
+                        "style": "secondary"
+                      },
+                      {
+                        "id": "viewFavBtn",
+                        "type": "button",
+                        "label": "Favourite",
+                        "onClick": "viewFav",
+                        "style": "secondary"
+                      },
+                      {
+                        "id": "viewDupBtn",
+                        "type": "button",
+                        "label": "Duplicate",
+                        "onClick": "viewDuplicate",
+                        "style": "secondary"
+                      }
+                    ]
+                  },
+                  {
+                    "id": "viewSize",
+                    "type": "ruler",
+                    "label": "Preview Size",
+                    "default": 640,
+                    "unit": "px",
+                    "step": 64,
+                    "min": 128,
+                    "max": 1024
+                  },
+                  {
+                    "id": "viewPreviewBtn",
+                    "type": "button",
+                    "label": "Preview Current Frame",
+                    "onClick": "viewPreview",
+                    "style": "secondary"
+                  },
+                  {
+                    "id": "viewSnap",
+                    "type": "image",
+                    "label": "Preview",
+                    "aspect": 1.777
+                  }
+                ]
+              },
+              {
+                "id": "viewTabColl",
+                "type": "section",
+                "title": "Collections",
+                "collapsed": false,
+                "children": [
+                  {
+                    "id": "viewCollName",
+                    "type": "text",
+                    "label": "Collection Name",
+                    "default": "",
+                    "placeholder": "e.g. Moodboard",
+                    "multiline": false,
+                    "maxLength": 2000
+                  },
+                  {
+                    "id": "viewAddCollBtn",
+                    "type": "button",
+                    "label": "Add Picked Item",
+                    "onClick": "viewAddCollection",
+                    "style": "primary"
+                  },
+                  {
+                    "id": "viewCollections",
+                    "type": "list",
+                    "label": "Collections",
+                    "items": [],
+                    "onSelect": "viewCollectionPicked"
+                  },
+                  {
+                    "id": "viewCollHelp",
+                    "type": "label",
+                    "text": "Pick a collection to select all its layers."
+                  }
+                ]
+              },
+              {
+                "id": "viewTabFont",
+                "type": "section",
+                "title": "Font Preview",
+                "collapsed": false,
+                "children": [
+                  {
+                    "id": "viewFontText",
+                    "type": "text",
+                    "label": "Preview Text",
+                    "default": "AaBbCc 123",
+                    "placeholder": "",
+                    "multiline": false,
+                    "maxLength": 2000
+                  },
+                  {
+                    "id": "viewFontSize",
+                    "type": "ruler",
+                    "label": "Font Size",
+                    "default": 96,
+                    "unit": "px",
+                    "step": 1,
+                    "min": 8,
+                    "max": 400
+                  },
+                  {
+                    "id": "viewFontColor",
+                    "type": "color",
+                    "label": "Text Colour",
+                    "default": "#FFFFFF"
+                  },
+                  {
+                    "id": "viewFontBtn",
+                    "type": "button",
+                    "label": "Add Font Preview Layer",
+                    "onClick": "viewFontPreview",
+                    "style": "primary"
+                  }
+                ]
+              },
+              {
+                "id": "viewTabPreset",
+                "type": "section",
+                "title": "Expression Presets",
+                "collapsed": false,
+                "children": [
+                  {
+                    "id": "viewPresetName",
+                    "type": "text",
+                    "label": "Preset Name",
+                    "default": "",
+                    "placeholder": "e.g. Gentle Wiggle",
+                    "multiline": false,
+                    "maxLength": 2000
+                  },
+                  {
+                    "id": "viewExprText",
+                    "type": "text",
+                    "label": "Expression",
+                    "default": "wiggle(1.5, 18)",
+                    "placeholder": "",
+                    "multiline": true,
+                    "maxLength": 2000
+                  },
+                  {
+                    "id": "viewSavePresetBtn",
+                    "type": "button",
+                    "label": "Save Preset",
+                    "onClick": "viewExprPreset",
+                    "style": "secondary"
+                  },
+                  {
+                    "id": "viewProp",
+                    "type": "choice",
+                    "label": "Apply To Property",
+                    "options": [
+                      "Position",
+                      "Scale",
+                      "Rotation",
+                      "Opacity",
+                      "Anchor Point"
+                    ],
+                    "default": 0
+                  },
+                  {
+                    "id": "viewPresets",
+                    "type": "list",
+                    "label": "Presets (tap to apply)",
+                    "items": [],
+                    "onSelect": "viewApplyPreset"
+                  }
+                ]
+              }
+            ]
+          }
+        ],
+        "onOpen": "viewOpen"
+      }
+    ],
+    "actions": [
+      {
+        "id": "openMenu",
+        "title": "AE Viewer Pro",
+        "icon": "eye",
+        "placement": "editor.menu",
+        "panel": "main"
+      },
+      {
+        "id": "openToolbar",
+        "title": "AE Viewer Pro",
+        "icon": "eye",
+        "placement": "layer.toolbar",
+        "panel": "main"
+      }
+    ]
+  }
+}

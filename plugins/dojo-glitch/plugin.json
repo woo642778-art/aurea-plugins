@@ -1,0 +1,648 @@
+{
+  "aureaPlugin": 3.1,
+  "id": "community.dojo.dojo-glitch",
+  "version": "1.0.0",
+  "author": "aurea-plugins (independent implementation)",
+  "name": {
+    "en": "Dojo Glitch",
+    "pt-BR": "Dojo Glitch"
+  },
+  "description": {
+    "en": "Digital glitch bursts: per-axis RGB split and chromatic aberration, slice displacement, coloured artefact bars, pixel blocks, scanline tears, flicker and lens distortion, gated by frequency and probability so hits land like real signal damage. Independent counterpart of the Dojo tool \"Dojo Glitch\" for AUREA, written from scratch (own maths, presets and look; no original code, presets or assets). Not affiliated with or endorsed by Dojo.",
+    "pt-BR": "Digital glitch bursts: per-axis RGB split and chromatic aberration, slice displacement, coloured artefact bars, pixel blocks, scanline tears, flicker and lens distortion, gated by frequency and probability so hits land like real signal damage. Equivalente independente da ferramenta \"Dojo Glitch\" (Dojo) para o AUREA, escrito do zero. Sem vinculo com Dojo."
+  },
+  "category": "Dojo Glitch",
+  "kind": "shader",
+  "params": [
+    {
+      "id": "glitchAmount",
+      "type": "float",
+      "label": "Glitch Amount (%)",
+      "default": 70,
+      "min": 0,
+      "max": 200
+    },
+    {
+      "id": "frequency",
+      "type": "float",
+      "label": "Frequency (Hz)",
+      "default": 1.4,
+      "min": 0,
+      "max": 12
+    },
+    {
+      "id": "probability",
+      "type": "float",
+      "label": "Probability (%)",
+      "default": 55,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "burstLength",
+      "type": "float",
+      "label": "Burst Length (%)",
+      "default": 35,
+      "min": 1,
+      "max": 100
+    },
+    {
+      "id": "rgbSplitX",
+      "type": "float",
+      "label": "RGB Split X (px)",
+      "default": 14,
+      "min": -120,
+      "max": 120
+    },
+    {
+      "id": "rgbSplitY",
+      "type": "float",
+      "label": "RGB Split Y (px)",
+      "default": 3,
+      "min": -120,
+      "max": 120
+    },
+    {
+      "id": "splitAngle",
+      "type": "angle",
+      "label": "Split Angle",
+      "default": 0,
+      "min": -360,
+      "max": 360
+    },
+    {
+      "id": "splitRed",
+      "type": "bool",
+      "label": "Split Red Channel",
+      "default": true
+    },
+    {
+      "id": "splitGreen",
+      "type": "bool",
+      "label": "Split Green Channel",
+      "default": false
+    },
+    {
+      "id": "splitBlue",
+      "type": "bool",
+      "label": "Split Blue Channel",
+      "default": true
+    },
+    {
+      "id": "chromaAberration",
+      "type": "float",
+      "label": "Chromatic Aberration (px)",
+      "default": 8,
+      "min": 0,
+      "max": 80
+    },
+    {
+      "id": "aberrationCenter",
+      "type": "point",
+      "label": "Aberration Center",
+      "default": [
+        0.5,
+        0.5
+      ]
+    },
+    {
+      "id": "sliceAmount",
+      "type": "float",
+      "label": "Slice Displacement (px)",
+      "default": 42,
+      "min": 0,
+      "max": 300
+    },
+    {
+      "id": "sliceCount",
+      "type": "float",
+      "label": "Slice Count",
+      "default": 18,
+      "min": 1,
+      "max": 80
+    },
+    {
+      "id": "sliceHeight",
+      "type": "float",
+      "label": "Slice Height (%)",
+      "default": 30,
+      "min": 1,
+      "max": 100
+    },
+    {
+      "id": "blockAmount",
+      "type": "float",
+      "label": "Pixel Blocks (%)",
+      "default": 35,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "blockSize",
+      "type": "float",
+      "label": "Block Size (px)",
+      "default": 18,
+      "min": 4,
+      "max": 160
+    },
+    {
+      "id": "colorBars",
+      "type": "float",
+      "label": "Color Bars (%)",
+      "default": 30,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "barHeight",
+      "type": "float",
+      "label": "Bar Height (px)",
+      "default": 26,
+      "min": 2,
+      "max": 200
+    },
+    {
+      "id": "scanlineTear",
+      "type": "float",
+      "label": "Scanline Tear (%)",
+      "default": 25,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "flickerAmount",
+      "type": "float",
+      "label": "Flicker (%)",
+      "default": 30,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "flickerSpeed",
+      "type": "float",
+      "label": "Flicker Speed (Hz)",
+      "default": 9,
+      "min": 0,
+      "max": 40
+    },
+    {
+      "id": "lensDistortion",
+      "type": "float",
+      "label": "Lens Distortion (%)",
+      "default": 12,
+      "min": -100,
+      "max": 100
+    },
+    {
+      "id": "waveDistortion",
+      "type": "float",
+      "label": "Wave Distortion (px)",
+      "default": 6,
+      "min": 0,
+      "max": 80
+    },
+    {
+      "id": "waveFrequency",
+      "type": "float",
+      "label": "Wave Frequency",
+      "default": 24,
+      "min": 1,
+      "max": 120
+    },
+    {
+      "id": "noiseAmount",
+      "type": "float",
+      "label": "Digital Noise (%)",
+      "default": 22,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "staticAmount",
+      "type": "float",
+      "label": "Static (%)",
+      "default": 12,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "colorShift",
+      "type": "float",
+      "label": "Color Shift (%)",
+      "default": 25,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "invertChance",
+      "type": "float",
+      "label": "Invert Chance (%)",
+      "default": 8,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "freezeChance",
+      "type": "float",
+      "label": "Freeze Chance (%)",
+      "default": 10,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "zoomPunch",
+      "type": "float",
+      "label": "Zoom Punch (%)",
+      "default": 10,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "shakeAmount",
+      "type": "float",
+      "label": "Shake (px)",
+      "default": 8,
+      "min": 0,
+      "max": 80
+    },
+    {
+      "id": "alwaysOn",
+      "type": "bool",
+      "label": "Always On (No Bursts)",
+      "default": false
+    },
+    {
+      "id": "amount",
+      "type": "float",
+      "label": "Amount (%)",
+      "default": 100,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "seed",
+      "type": "int",
+      "label": "Random Seed",
+      "default": 5,
+      "min": 0,
+      "max": 100000
+    },
+    {
+      "id": "gradeBrightness",
+      "type": "float",
+      "label": "Grade: Brightness (%)",
+      "default": 100,
+      "min": 0,
+      "max": 300
+    },
+    {
+      "id": "gradeContrast",
+      "type": "float",
+      "label": "Grade: Contrast (%)",
+      "default": 100,
+      "min": 0,
+      "max": 300
+    },
+    {
+      "id": "gradeSaturation",
+      "type": "float",
+      "label": "Grade: Saturation (%)",
+      "default": 100,
+      "min": 0,
+      "max": 300
+    },
+    {
+      "id": "gradeHue",
+      "type": "angle",
+      "label": "Grade: Hue Shift",
+      "default": 0,
+      "min": -360,
+      "max": 360
+    },
+    {
+      "id": "gradeGamma",
+      "type": "float",
+      "label": "Grade: Gamma",
+      "default": 1.0,
+      "min": 0.2,
+      "max": 3
+    },
+    {
+      "id": "gradeTemperature",
+      "type": "float",
+      "label": "Grade: Temperature (%)",
+      "default": 0,
+      "min": -100,
+      "max": 100
+    },
+    {
+      "id": "gradeTint",
+      "type": "float",
+      "label": "Grade: Tint G-M (%)",
+      "default": 0,
+      "min": -100,
+      "max": 100
+    },
+    {
+      "id": "bloomAmount",
+      "type": "float",
+      "label": "Finish Bloom (%)",
+      "default": 0,
+      "min": 0,
+      "max": 300
+    },
+    {
+      "id": "bloomRadius",
+      "type": "float",
+      "label": "Finish Bloom Radius (px)",
+      "default": 36,
+      "min": 0,
+      "max": 300
+    },
+    {
+      "id": "bloomThreshold",
+      "type": "float",
+      "label": "Finish Bloom Threshold (%)",
+      "default": 60,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "grainAmount",
+      "type": "float",
+      "label": "Film Grain (%)",
+      "default": 0,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "grainSize",
+      "type": "float",
+      "label": "Grain Size (px)",
+      "default": 1.5,
+      "min": 0.5,
+      "max": 8
+    },
+    {
+      "id": "grainAnimated",
+      "type": "bool",
+      "label": "Animated Grain",
+      "default": true
+    },
+    {
+      "id": "vignetteAmount",
+      "type": "float",
+      "label": "Vignette (%)",
+      "default": 0,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "vignetteRadius",
+      "type": "float",
+      "label": "Vignette Radius (%)",
+      "default": 68,
+      "min": 5,
+      "max": 150
+    },
+    {
+      "id": "vignetteSoftness",
+      "type": "float",
+      "label": "Vignette Softness (%)",
+      "default": 45,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "masterBlendMode",
+      "type": "enum",
+      "label": "Master Blend Mode",
+      "options": [
+        "Normal",
+        "Add",
+        "Screen",
+        "Overlay",
+        "Soft Light",
+        "Lighten",
+        "Multiply"
+      ],
+      "default": 0
+    },
+    {
+      "id": "masterMix",
+      "type": "float",
+      "label": "Master Mix With Original (%)",
+      "default": 100,
+      "min": 0,
+      "max": 100
+    }
+  ],
+  "presets": [
+    {
+      "id": "default",
+      "name": "Signature Glitch",
+      "set": {
+        "glitchAmount": 70,
+        "frequency": 1.4,
+        "probability": 55,
+        "burstLength": 35,
+        "rgbSplitX": 14,
+        "rgbSplitY": 3,
+        "splitAngle": 0,
+        "splitRed": true,
+        "splitGreen": false,
+        "splitBlue": true,
+        "chromaAberration": 8,
+        "aberrationCenter": [
+          0.5,
+          0.5
+        ],
+        "sliceAmount": 42,
+        "sliceCount": 18,
+        "sliceHeight": 30,
+        "blockAmount": 35,
+        "blockSize": 18,
+        "colorBars": 30,
+        "barHeight": 26,
+        "scanlineTear": 25,
+        "flickerAmount": 30,
+        "flickerSpeed": 9,
+        "lensDistortion": 12,
+        "waveDistortion": 6,
+        "waveFrequency": 24,
+        "noiseAmount": 22,
+        "staticAmount": 12,
+        "colorShift": 25,
+        "invertChance": 8,
+        "freezeChance": 10,
+        "zoomPunch": 10,
+        "shakeAmount": 8,
+        "alwaysOn": false,
+        "amount": 100,
+        "seed": 5,
+        "gradeBrightness": 100,
+        "gradeContrast": 100,
+        "gradeSaturation": 100,
+        "gradeHue": 0,
+        "gradeGamma": 1.0,
+        "gradeTemperature": 0,
+        "gradeTint": 0,
+        "bloomAmount": 0,
+        "bloomRadius": 36,
+        "bloomThreshold": 60,
+        "grainAmount": 0,
+        "grainSize": 1.5,
+        "grainAnimated": true,
+        "vignetteAmount": 0,
+        "vignetteRadius": 68,
+        "vignetteSoftness": 45,
+        "masterBlendMode": 0,
+        "masterMix": 100
+      }
+    },
+    {
+      "id": "rgb-split",
+      "name": "Pure RGB Split",
+      "set": {
+        "rgbSplitX": 42,
+        "sliceAmount": 0,
+        "colorBars": 0,
+        "blockAmount": 0,
+        "alwaysOn": true,
+        "chromaAberration": 18
+      }
+    },
+    {
+      "id": "heavy-damage",
+      "name": "Heavy Damage",
+      "set": {
+        "glitchAmount": 150,
+        "probability": 80,
+        "sliceAmount": 110,
+        "colorBars": 65,
+        "flickerAmount": 60
+      }
+    },
+    {
+      "id": "subtle-hits",
+      "name": "Subtle Hits",
+      "set": {
+        "glitchAmount": 35,
+        "probability": 25,
+        "frequency": 0.7,
+        "rgbSplitX": 8
+      }
+    },
+    {
+      "id": "slice-storm",
+      "name": "Slice Storm",
+      "set": {
+        "sliceAmount": 160,
+        "sliceCount": 42,
+        "rgbSplitX": 6,
+        "colorBars": 15
+      }
+    },
+    {
+      "id": "color-bars",
+      "name": "Color Bars",
+      "set": {
+        "colorBars": 90,
+        "barHeight": 48,
+        "sliceAmount": 30,
+        "probability": 70
+      }
+    },
+    {
+      "id": "pixel-blocks",
+      "name": "Pixel Blocks",
+      "set": {
+        "blockAmount": 85,
+        "blockSize": 34,
+        "sliceAmount": 20,
+        "staticAmount": 30
+      }
+    },
+    {
+      "id": "lens-break",
+      "name": "Lens Break",
+      "set": {
+        "lensDistortion": 65,
+        "chromaAberration": 42,
+        "waveDistortion": 22
+      }
+    },
+    {
+      "id": "wave-warp",
+      "name": "Wave Warp",
+      "set": {
+        "waveDistortion": 38,
+        "waveFrequency": 42,
+        "alwaysOn": true,
+        "sliceAmount": 0
+      }
+    },
+    {
+      "id": "strobe-flicker",
+      "name": "Strobe Flicker",
+      "set": {
+        "flickerAmount": 85,
+        "flickerSpeed": 16,
+        "invertChance": 35,
+        "probability": 75
+      }
+    },
+    {
+      "id": "vertical-split",
+      "name": "Vertical Split",
+      "set": {
+        "rgbSplitX": 0,
+        "rgbSplitY": 36,
+        "splitGreen": true,
+        "alwaysOn": true
+      }
+    },
+    {
+      "id": "diagonal-split",
+      "name": "Diagonal Split",
+      "set": {
+        "splitAngle": 40,
+        "rgbSplitX": 34,
+        "alwaysOn": true,
+        "chromaAberration": 14
+      }
+    },
+    {
+      "id": "freeze-frame",
+      "name": "Freeze Frame Hits",
+      "set": {
+        "freezeChance": 65,
+        "zoomPunch": 45,
+        "shakeAmount": 26,
+        "probability": 60
+      }
+    },
+    {
+      "id": "chaos",
+      "name": "Chaos",
+      "set": {
+        "glitchAmount": 190,
+        "frequency": 4.5,
+        "probability": 95,
+        "sliceAmount": 200,
+        "colorBars": 80,
+        "blockAmount": 70,
+        "noiseAmount": 60
+      }
+    }
+  ],
+  "passes": [
+    {
+      "shader": "pass1.frag"
+    }
+  ],
+  "margin": 96,
+  "uses": [
+    "history"
+  ]
+}

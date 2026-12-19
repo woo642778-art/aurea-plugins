@@ -1,0 +1,686 @@
+{
+  "aureaPlugin": 3.1,
+  "id": "community.crt-emulator.crt-emulator",
+  "version": "1.0.0",
+  "author": "aurea-plugins (independent implementation)",
+  "name": {
+    "en": "CRT Emulator",
+    "pt-BR": "CRT Emulator"
+  },
+  "description": {
+    "en": "Full CRT chain: composite signal artefacts with NTSC dot crawl and chroma bleed, beam scanlines that widen in highlights, aperture grille, slot and shadow masks, curvature, misconvergence, halation, phosphor persistence and interlace combing. Independent counterpart of the CRT Emulator tool \"CRT Emulator\" for AUREA, written from scratch (own maths, presets and look; no original code, presets or assets). Not affiliated with or endorsed by CRT Emulator.",
+    "pt-BR": "Full CRT chain: composite signal artefacts with NTSC dot crawl and chroma bleed, beam scanlines that widen in highlights, aperture grille, slot and shadow masks, curvature, misconvergence, halation, phosphor persistence and interlace combing. Equivalente independente da ferramenta \"CRT Emulator\" (CRT Emulator) para o AUREA, escrito do zero. Sem vinculo com CRT Emulator."
+  },
+  "category": "CRT Emulator",
+  "kind": "shader",
+  "params": [
+    {
+      "id": "signalType",
+      "type": "enum",
+      "label": "Signal Type",
+      "options": [
+        "RGB",
+        "S-Video",
+        "Composite",
+        "RF Antenna"
+      ],
+      "default": 2
+    },
+    {
+      "id": "scanlineCount",
+      "type": "float",
+      "label": "Scanlines (TV Lines)",
+      "default": 240,
+      "min": 60,
+      "max": 720
+    },
+    {
+      "id": "scanlineStrength",
+      "type": "float",
+      "label": "Scanline Strength (%)",
+      "default": 65,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "beamWidth",
+      "type": "float",
+      "label": "Beam Width (%)",
+      "default": 55,
+      "min": 5,
+      "max": 100
+    },
+    {
+      "id": "beamSoftness",
+      "type": "float",
+      "label": "Beam Softness (%)",
+      "default": 45,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "maskType",
+      "type": "enum",
+      "label": "Mask Type",
+      "options": [
+        "None",
+        "Aperture Grille",
+        "Slot Mask",
+        "Shadow Mask"
+      ],
+      "default": 1
+    },
+    {
+      "id": "maskStrength",
+      "type": "float",
+      "label": "Mask Strength (%)",
+      "default": 55,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "maskPitch",
+      "type": "float",
+      "label": "Mask Pitch (px)",
+      "default": 3,
+      "min": 2,
+      "max": 12
+    },
+    {
+      "id": "curvature",
+      "type": "float",
+      "label": "Screen Curvature (%)",
+      "default": 28,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "overscan",
+      "type": "float",
+      "label": "Overscan (%)",
+      "default": 6,
+      "min": 0,
+      "max": 40
+    },
+    {
+      "id": "cornerRoundness",
+      "type": "float",
+      "label": "Corner Roundness (%)",
+      "default": 35,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "misconvergence",
+      "type": "float",
+      "label": "Misconvergence (px)",
+      "default": 2.5,
+      "min": 0,
+      "max": 24
+    },
+    {
+      "id": "chromaBleed",
+      "type": "float",
+      "label": "Chroma Bleed (px)",
+      "default": 14,
+      "min": 0,
+      "max": 80
+    },
+    {
+      "id": "dotCrawl",
+      "type": "float",
+      "label": "Dot Crawl (%)",
+      "default": 40,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "rainbowAmount",
+      "type": "float",
+      "label": "Rainbow Artifacts (%)",
+      "default": 30,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "signalNoise",
+      "type": "float",
+      "label": "Signal Noise (%)",
+      "default": 18,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "rfInterference",
+      "type": "float",
+      "label": "RF Interference (%)",
+      "default": 0,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "halation",
+      "type": "float",
+      "label": "Halation (%)",
+      "default": 35,
+      "min": 0,
+      "max": 150
+    },
+    {
+      "id": "bloomStrength",
+      "type": "float",
+      "label": "Bloom (%)",
+      "default": 30,
+      "min": 0,
+      "max": 150
+    },
+    {
+      "id": "persistence",
+      "type": "float",
+      "label": "Phosphor Persistence (%)",
+      "default": 25,
+      "min": 0,
+      "max": 95
+    },
+    {
+      "id": "interlace",
+      "type": "float",
+      "label": "Interlace (%)",
+      "default": 35,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "rollingBar",
+      "type": "float",
+      "label": "Rolling Scan Bar (%)",
+      "default": 18,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "rollingSpeed",
+      "type": "float",
+      "label": "Rolling Speed (Hz)",
+      "default": 0.35,
+      "min": 0,
+      "max": 4
+    },
+    {
+      "id": "brightness",
+      "type": "float",
+      "label": "Brightness (%)",
+      "default": 112,
+      "min": 30,
+      "max": 250
+    },
+    {
+      "id": "contrast",
+      "type": "float",
+      "label": "Contrast (%)",
+      "default": 108,
+      "min": 40,
+      "max": 200
+    },
+    {
+      "id": "saturation",
+      "type": "float",
+      "label": "Saturation (%)",
+      "default": 112,
+      "min": 0,
+      "max": 250
+    },
+    {
+      "id": "gammaCurve",
+      "type": "float",
+      "label": "Gamma",
+      "default": 1.12,
+      "min": 0.5,
+      "max": 2.5
+    },
+    {
+      "id": "whiteBalance",
+      "type": "float",
+      "label": "White Balance (Warm-Cool)",
+      "default": 12,
+      "min": -100,
+      "max": 100
+    },
+    {
+      "id": "phosphorTint",
+      "type": "float",
+      "label": "Phosphor Tint (%)",
+      "default": 20,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "geometryPin",
+      "type": "float",
+      "label": "Pincushion (%)",
+      "default": 10,
+      "min": -60,
+      "max": 60
+    },
+    {
+      "id": "geometryTilt",
+      "type": "float",
+      "label": "Tilt (deg)",
+      "default": 0,
+      "min": -8,
+      "max": 8
+    },
+    {
+      "id": "powerCollapse",
+      "type": "float",
+      "label": "Power Collapse (%)",
+      "default": 0,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "degauss",
+      "type": "float",
+      "label": "Degauss Wobble (%)",
+      "default": 0,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "showBezel",
+      "type": "bool",
+      "label": "Show Bezel",
+      "default": false
+    },
+    {
+      "id": "bezelColor",
+      "type": "color",
+      "label": "Bezel Color",
+      "default": "#17181C"
+    },
+    {
+      "id": "amount",
+      "type": "float",
+      "label": "Amount (%)",
+      "default": 100,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "seed",
+      "type": "int",
+      "label": "Random Seed",
+      "default": 4,
+      "min": 0,
+      "max": 100000
+    },
+    {
+      "id": "gradeBrightness",
+      "type": "float",
+      "label": "Grade: Brightness (%)",
+      "default": 100,
+      "min": 0,
+      "max": 300
+    },
+    {
+      "id": "gradeContrast",
+      "type": "float",
+      "label": "Grade: Contrast (%)",
+      "default": 100,
+      "min": 0,
+      "max": 300
+    },
+    {
+      "id": "gradeSaturation",
+      "type": "float",
+      "label": "Grade: Saturation (%)",
+      "default": 100,
+      "min": 0,
+      "max": 300
+    },
+    {
+      "id": "gradeHue",
+      "type": "angle",
+      "label": "Grade: Hue Shift",
+      "default": 0,
+      "min": -360,
+      "max": 360
+    },
+    {
+      "id": "gradeGamma",
+      "type": "float",
+      "label": "Grade: Gamma",
+      "default": 1.0,
+      "min": 0.2,
+      "max": 3
+    },
+    {
+      "id": "gradeTemperature",
+      "type": "float",
+      "label": "Grade: Temperature (%)",
+      "default": 0,
+      "min": -100,
+      "max": 100
+    },
+    {
+      "id": "gradeTint",
+      "type": "float",
+      "label": "Grade: Tint G-M (%)",
+      "default": 0,
+      "min": -100,
+      "max": 100
+    },
+    {
+      "id": "bloomAmount",
+      "type": "float",
+      "label": "Finish Bloom (%)",
+      "default": 0,
+      "min": 0,
+      "max": 300
+    },
+    {
+      "id": "bloomRadius",
+      "type": "float",
+      "label": "Finish Bloom Radius (px)",
+      "default": 36,
+      "min": 0,
+      "max": 300
+    },
+    {
+      "id": "bloomThreshold",
+      "type": "float",
+      "label": "Finish Bloom Threshold (%)",
+      "default": 60,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "grainAmount",
+      "type": "float",
+      "label": "Film Grain (%)",
+      "default": 0,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "grainSize",
+      "type": "float",
+      "label": "Grain Size (px)",
+      "default": 1.5,
+      "min": 0.5,
+      "max": 8
+    },
+    {
+      "id": "grainAnimated",
+      "type": "bool",
+      "label": "Animated Grain",
+      "default": true
+    },
+    {
+      "id": "vignetteAmount",
+      "type": "float",
+      "label": "Vignette (%)",
+      "default": 0,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "vignetteRadius",
+      "type": "float",
+      "label": "Vignette Radius (%)",
+      "default": 68,
+      "min": 5,
+      "max": 150
+    },
+    {
+      "id": "vignetteSoftness",
+      "type": "float",
+      "label": "Vignette Softness (%)",
+      "default": 45,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "masterBlendMode",
+      "type": "enum",
+      "label": "Master Blend Mode",
+      "options": [
+        "Normal",
+        "Add",
+        "Screen",
+        "Overlay",
+        "Soft Light",
+        "Lighten",
+        "Multiply"
+      ],
+      "default": 0
+    },
+    {
+      "id": "masterMix",
+      "type": "float",
+      "label": "Master Mix With Original (%)",
+      "default": 100,
+      "min": 0,
+      "max": 100
+    }
+  ],
+  "presets": [
+    {
+      "id": "default",
+      "name": "Living Room TV",
+      "set": {
+        "signalType": 2,
+        "scanlineCount": 240,
+        "scanlineStrength": 65,
+        "beamWidth": 55,
+        "beamSoftness": 45,
+        "maskType": 1,
+        "maskStrength": 55,
+        "maskPitch": 3,
+        "curvature": 28,
+        "overscan": 6,
+        "cornerRoundness": 35,
+        "misconvergence": 2.5,
+        "chromaBleed": 14,
+        "dotCrawl": 40,
+        "rainbowAmount": 30,
+        "signalNoise": 18,
+        "rfInterference": 0,
+        "halation": 35,
+        "bloomStrength": 30,
+        "persistence": 25,
+        "interlace": 35,
+        "rollingBar": 18,
+        "rollingSpeed": 0.35,
+        "brightness": 112,
+        "contrast": 108,
+        "saturation": 112,
+        "gammaCurve": 1.12,
+        "whiteBalance": 12,
+        "phosphorTint": 20,
+        "geometryPin": 10,
+        "geometryTilt": 0,
+        "powerCollapse": 0,
+        "degauss": 0,
+        "showBezel": false,
+        "bezelColor": "#17181C",
+        "amount": 100,
+        "seed": 4,
+        "gradeBrightness": 100,
+        "gradeContrast": 100,
+        "gradeSaturation": 100,
+        "gradeHue": 0,
+        "gradeGamma": 1.0,
+        "gradeTemperature": 0,
+        "gradeTint": 0,
+        "bloomAmount": 0,
+        "bloomRadius": 36,
+        "bloomThreshold": 60,
+        "grainAmount": 0,
+        "grainSize": 1.5,
+        "grainAnimated": true,
+        "vignetteAmount": 0,
+        "vignetteRadius": 68,
+        "vignetteSoftness": 45,
+        "masterBlendMode": 0,
+        "masterMix": 100
+      }
+    },
+    {
+      "id": "pvm-monitor",
+      "name": "PVM Broadcast Monitor",
+      "set": {
+        "signalType": 0,
+        "scanlineCount": 480,
+        "scanlineStrength": 80,
+        "maskStrength": 70,
+        "curvature": 12,
+        "chromaBleed": 2,
+        "dotCrawl": 0
+      }
+    },
+    {
+      "id": "trinitron",
+      "name": "Trinitron Grille",
+      "set": {
+        "maskType": 1,
+        "maskPitch": 3,
+        "brightness": 125,
+        "saturation": 125,
+        "curvature": 22
+      }
+    },
+    {
+      "id": "slot-mask-tv",
+      "name": "Slot Mask TV",
+      "set": {
+        "maskType": 2,
+        "maskPitch": 4,
+        "signalType": 1,
+        "scanlineCount": 260
+      }
+    },
+    {
+      "id": "shadow-mask-arcade",
+      "name": "Arcade Shadow Mask",
+      "set": {
+        "maskType": 3,
+        "maskPitch": 4,
+        "scanlineCount": 224,
+        "scanlineStrength": 75,
+        "overscan": 10
+      }
+    },
+    {
+      "id": "rf-antenna",
+      "name": "RF Antenna",
+      "set": {
+        "signalType": 3,
+        "signalNoise": 55,
+        "rfInterference": 60,
+        "chromaBleed": 34,
+        "dotCrawl": 75,
+        "rainbowAmount": 60
+      }
+    },
+    {
+      "id": "composite-ntsc",
+      "name": "Composite NTSC",
+      "set": {
+        "signalType": 2,
+        "dotCrawl": 80,
+        "rainbowAmount": 70,
+        "chromaBleed": 26
+      }
+    },
+    {
+      "id": "worn-tube",
+      "name": "Worn Tube",
+      "set": {
+        "brightness": 88,
+        "contrast": 92,
+        "misconvergence": 7,
+        "persistence": 55,
+        "halation": 60,
+        "whiteBalance": 38
+      }
+    },
+    {
+      "id": "bright-arcade",
+      "name": "Bright Arcade",
+      "set": {
+        "brightness": 145,
+        "bloomStrength": 70,
+        "halation": 55,
+        "saturation": 140,
+        "scanlineStrength": 55
+      }
+    },
+    {
+      "id": "curved-bubble",
+      "name": "Curved Bubble Screen",
+      "set": {
+        "curvature": 75,
+        "cornerRoundness": 80,
+        "overscan": 14,
+        "showBezel": true
+      }
+    },
+    {
+      "id": "interlaced-broadcast",
+      "name": "Interlaced Broadcast",
+      "set": {
+        "interlace": 90,
+        "scanlineCount": 480,
+        "rollingBar": 35
+      }
+    },
+    {
+      "id": "power-off",
+      "name": "Power Collapse",
+      "set": {
+        "powerCollapse": 82,
+        "brightness": 160,
+        "bloomStrength": 90
+      }
+    },
+    {
+      "id": "degauss-hit",
+      "name": "Degauss Hit",
+      "set": {
+        "degauss": 80,
+        "misconvergence": 12,
+        "rainbowAmount": 45
+      }
+    },
+    {
+      "id": "clean-retro",
+      "name": "Clean Retro",
+      "set": {
+        "signalType": 0,
+        "scanlineStrength": 40,
+        "maskStrength": 30,
+        "curvature": 10,
+        "signalNoise": 0,
+        "dotCrawl": 0,
+        "chromaBleed": 3
+      }
+    }
+  ],
+  "passes": [
+    {
+      "shader": "pass1.frag",
+      "target": "fxa"
+    },
+    {
+      "shader": "pass2.frag",
+      "inputs": {
+        "fxa": "fxa"
+      }
+    }
+  ],
+  "margin": 32,
+  "uses": [
+    "history"
+  ]
+}

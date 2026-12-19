@@ -1,196 +1,284 @@
 {
   "aureaPlugin": 3.1,
   "id": "community.baskl.ai-relight",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "author": "aurea-plugins (independent implementation)",
   "name": {
     "en": "AI Relight",
     "pt-BR": "AI Relight"
   },
   "description": {
-    "en": "Relights the layer from estimated surface normals and pseudo-depth: key and fill lights, ambient, specular, soft shadows, rim light, atmosphere and glow. Shader approximation with no AI model. Independent counterpart of the BASKl tool \"AI Relight\" for AUREA, written from scratch (own maths, presets and look). Not affiliated with or endorsed by BASKl.",
-    "pt-BR": "Relights the layer from estimated surface normals and pseudo-depth: key and fill lights, ambient, specular, soft shadows, rim light, atmosphere and glow. Aproximacao em shader, sem modelo de IA. Equivalente independente da ferramenta \"AI Relight\" da BASKl para o AUREA, escrito do zero. Sem vinculo com a BASKl."
+    "en": "Adds up to three virtual 3D lights to the layer from estimated surface normals and pseudo-depth, with depth cut and a light-only output for compositing. Shader approximation with no AI model. Independent counterpart of the BASKl tool \"AI Relight\" for AUREA, written from scratch (own maths, presets and look). Not affiliated with or endorsed by BASKl.",
+    "pt-BR": "Adds up to three virtual 3D lights to the layer from estimated surface normals and pseudo-depth, with depth cut and a light-only output for compositing. Aproximacao em shader, sem modelo de IA. Equivalente independente da ferramenta \"AI Relight\" da BASKl para o AUREA, escrito do zero. Sem vinculo com a BASKl."
   },
   "category": "BASKl Lighting",
   "kind": "shader",
   "params": [
     {
-      "id": "viewMode",
+      "id": "outputMode",
       "type": "enum",
-      "label": "View",
+      "label": "Output Mode",
       "options": [
-        "Relit",
+        "Result",
+        "Light Only",
         "Normals",
         "Depth",
-        "Lighting Only",
         "Split Compare"
       ],
       "default": 0
     },
     {
-      "id": "lightPosition",
-      "type": "point",
-      "label": "Key Light Position",
-      "default": [
-        0.28,
-        0.22
-      ]
+      "id": "modelType",
+      "type": "enum",
+      "label": "Model Type",
+      "options": [
+        "Original",
+        "Normalized w Padding",
+        "Normalized w/o Padding",
+        "Normalized w Resize"
+      ],
+      "default": 0
     },
     {
-      "id": "lightHeight",
+      "id": "quality",
+      "type": "enum",
+      "label": "Quality",
+      "options": [
+        "Fastest",
+        "Faster",
+        "Fast",
+        "Balanced",
+        "Detailed",
+        "Precise",
+        "Sharp",
+        "Accurate",
+        "Custom"
+      ],
+      "default": 2
+    },
+    {
+      "id": "customResolution",
       "type": "float",
-      "label": "Key Light Height (%)",
-      "default": 65,
-      "min": 2,
-      "max": 200
+      "label": "Custom Resolution (px)",
+      "default": 512,
+      "min": 256,
+      "max": 2048
     },
     {
-      "id": "lightColor",
-      "type": "color",
-      "label": "Key Light Colour",
-      "default": "#FFE3C2"
-    },
-    {
-      "id": "lightIntensity",
-      "type": "float",
-      "label": "Key Intensity (%)",
-      "default": 115,
-      "min": 0,
-      "max": 400
-    },
-    {
-      "id": "lightRadius",
-      "type": "float",
-      "label": "Key Radius (%)",
-      "default": 85,
-      "min": 5,
-      "max": 300
-    },
-    {
-      "id": "lightFalloff",
-      "type": "float",
-      "label": "Key Falloff",
-      "default": 1.4,
-      "min": 0.2,
-      "max": 5
-    },
-    {
-      "id": "animateLight",
+      "id": "useCompLights",
       "type": "bool",
-      "label": "Animate Light Orbit",
+      "label": "Use Comp Lights (approx.)",
       "default": false
     },
     {
-      "id": "orbitSpeed",
-      "type": "float",
-      "label": "Orbit Speed (cycles/s)",
-      "default": 0.08,
-      "min": 0,
-      "max": 2
+      "id": "temporalEnable",
+      "type": "bool",
+      "label": "Temporal Consistency",
+      "default": false
     },
     {
-      "id": "orbitRadius",
+      "id": "temporalFrames",
       "type": "float",
-      "label": "Orbit Radius (%)",
-      "default": 22,
+      "label": "Frames to Average",
+      "default": 5,
+      "min": 2,
+      "max": 10
+    },
+    {
+      "id": "depthCutEnabled",
+      "type": "bool",
+      "label": "Depth Cut: Enabled",
+      "default": false
+    },
+    {
+      "id": "depthNear",
+      "type": "float",
+      "label": "Depth Cut: Near",
+      "default": 1,
+      "min": -100,
+      "max": 100
+    },
+    {
+      "id": "depthFar",
+      "type": "float",
+      "label": "Depth Cut: Far",
+      "default": 20,
+      "min": -100,
+      "max": 100
+    },
+    {
+      "id": "depthSmooth",
+      "type": "float",
+      "label": "Depth Cut: Smooth",
+      "default": 5,
       "min": 0,
       "max": 100
     },
     {
-      "id": "orbitPhase",
-      "type": "float",
-      "label": "Orbit Phase (%)",
-      "default": 0,
-      "min": 0,
-      "max": 100
+      "id": "light1Enabled",
+      "type": "bool",
+      "label": "Light 1: Enabled",
+      "default": true
     },
     {
-      "id": "fillPosition",
+      "id": "light1Position",
       "type": "point",
-      "label": "Fill Light Position",
+      "label": "Light 1: Position (X, Y)",
       "default": [
-        0.78,
-        0.65
+        0.3,
+        0.24
       ]
     },
     {
-      "id": "fillColor",
-      "type": "color",
-      "label": "Fill Colour",
-      "default": "#B9D2FF"
-    },
-    {
-      "id": "fillIntensity",
+      "id": "light1Z",
       "type": "float",
-      "label": "Fill Intensity (%)",
-      "default": 38,
-      "min": 0,
-      "max": 300
-    },
-    {
-      "id": "fillRadius",
-      "type": "float",
-      "label": "Fill Radius (%)",
-      "default": 110,
-      "min": 5,
-      "max": 300
-    },
-    {
-      "id": "ambientAmount",
-      "type": "float",
-      "label": "Ambient (%)",
-      "default": 42,
-      "min": 0,
+      "label": "Light 1: Position Z (%)",
+      "default": 65,
+      "min": -50,
       "max": 200
     },
     {
-      "id": "ambientColor",
+      "id": "light1Color",
       "type": "color",
-      "label": "Ambient Colour",
-      "default": "#8FA3BC"
+      "label": "Light 1: Color",
+      "default": "#FFFFFF"
+    },
+    {
+      "id": "light1Intensity",
+      "type": "float",
+      "label": "Light 1: Intensity (%)",
+      "default": 100,
+      "min": 0,
+      "max": 500
+    },
+    {
+      "id": "light1Gamma",
+      "type": "float",
+      "label": "Light 1: Gamma",
+      "default": 2.2,
+      "min": 0,
+      "max": 10
+    },
+    {
+      "id": "light2Enabled",
+      "type": "bool",
+      "label": "Light 2: Enabled",
+      "default": false
+    },
+    {
+      "id": "light2Position",
+      "type": "point",
+      "label": "Light 2: Position (X, Y)",
+      "default": [
+        0.76,
+        0.58
+      ]
+    },
+    {
+      "id": "light2Z",
+      "type": "float",
+      "label": "Light 2: Position Z (%)",
+      "default": 45,
+      "min": -50,
+      "max": 200
+    },
+    {
+      "id": "light2Color",
+      "type": "color",
+      "label": "Light 2: Color",
+      "default": "#B9D2FF"
+    },
+    {
+      "id": "light2Intensity",
+      "type": "float",
+      "label": "Light 2: Intensity (%)",
+      "default": 80,
+      "min": 0,
+      "max": 500
+    },
+    {
+      "id": "light2Gamma",
+      "type": "float",
+      "label": "Light 2: Gamma",
+      "default": 2.2,
+      "min": 0,
+      "max": 10
+    },
+    {
+      "id": "light3Enabled",
+      "type": "bool",
+      "label": "Light 3: Enabled",
+      "default": false
+    },
+    {
+      "id": "light3Position",
+      "type": "point",
+      "label": "Light 3: Position (X, Y)",
+      "default": [
+        0.5,
+        0.86
+      ]
+    },
+    {
+      "id": "light3Z",
+      "type": "float",
+      "label": "Light 3: Position Z (%)",
+      "default": 35,
+      "min": -50,
+      "max": 200
+    },
+    {
+      "id": "light3Color",
+      "type": "color",
+      "label": "Light 3: Color",
+      "default": "#FFB066"
+    },
+    {
+      "id": "light3Intensity",
+      "type": "float",
+      "label": "Light 3: Intensity (%)",
+      "default": 90,
+      "min": 0,
+      "max": 500
+    },
+    {
+      "id": "light3Gamma",
+      "type": "float",
+      "label": "Light 3: Gamma",
+      "default": 2.2,
+      "min": 0,
+      "max": 10
     },
     {
       "id": "normalStrength",
       "type": "float",
-      "label": "Normal Strength (%)",
-      "default": 120,
+      "label": "Surface Relief (%)",
+      "default": 135,
       "min": 0,
-      "max": 400
+      "max": 300
     },
     {
       "id": "normalDetail",
       "type": "float",
-      "label": "Normal Detail (px)",
-      "default": 6,
-      "min": 1,
-      "max": 40
-    },
-    {
-      "id": "normalSource",
-      "type": "enum",
-      "label": "Normal Source",
-      "options": [
-        "Luma",
-        "Blur Difference",
-        "Alpha",
-        "Mixed"
-      ],
-      "default": 3
+      "label": "Surface Detail (px)",
+      "default": 7,
+      "min": 2,
+      "max": 32
     },
     {
       "id": "depthSource",
       "type": "enum",
       "label": "Depth Source",
       "options": [
+        "Mixed (Recommended)",
         "Luma",
-        "Blur Difference",
+        "Detail",
         "Radial",
         "Horizon",
         "Chroma",
-        "Alpha",
-        "Mixed"
+        "Alpha"
       ],
-      "default": 6
+      "default": 0
     },
     {
       "id": "invertDepth",
@@ -199,316 +287,187 @@
       "default": false
     },
     {
-      "id": "nearPoint",
+      "id": "wrapAmount",
       "type": "float",
-      "label": "Near Point (%)",
-      "default": 95,
+      "label": "Light Wrap (%)",
+      "default": 35,
       "min": 0,
-      "max": 100
+      "max": 90
     },
     {
-      "id": "farPoint",
+      "id": "falloffDistance",
       "type": "float",
-      "label": "Far Point (%)",
-      "default": 5,
-      "min": 0,
-      "max": 100
-    },
-    {
-      "id": "depthContrast",
-      "type": "float",
-      "label": "Depth Contrast (%)",
-      "default": 18,
-      "min": -100,
-      "max": 200
-    },
-    {
-      "id": "depthGamma",
-      "type": "float",
-      "label": "Depth Gamma",
-      "default": 1.0,
-      "min": 0.2,
-      "max": 3.0
+      "label": "Light Falloff Distance (%)",
+      "default": 85,
+      "min": 20,
+      "max": 250
     },
     {
       "id": "specularAmount",
       "type": "float",
       "label": "Specular (%)",
-      "default": 42,
-      "min": 0,
-      "max": 300
-    },
-    {
-      "id": "specularSharpness",
-      "type": "float",
-      "label": "Specular Sharpness",
-      "default": 36,
-      "min": 2,
-      "max": 180
-    },
-    {
-      "id": "specularColor",
-      "type": "color",
-      "label": "Specular Colour",
-      "default": "#FFFFFF"
-    },
-    {
-      "id": "shadowAmount",
-      "type": "float",
-      "label": "Shadow Amount (%)",
-      "default": 55,
+      "default": 35,
       "min": 0,
       "max": 200
     },
     {
+      "id": "roughness",
+      "type": "float",
+      "label": "Surface Roughness (%)",
+      "default": 42,
+      "min": 5,
+      "max": 100
+    },
+    {
+      "id": "shadowAmount",
+      "type": "float",
+      "label": "Self-Shadow (%)",
+      "default": 55,
+      "min": 0,
+      "max": 150
+    },
+    {
       "id": "shadowSoftness",
       "type": "float",
-      "label": "Shadow Softness (px)",
-      "default": 18,
-      "min": 0,
-      "max": 90
-    },
-    {
-      "id": "shadowOffset",
-      "type": "float",
-      "label": "Shadow Offset (px)",
-      "default": 14,
-      "min": -80,
-      "max": 80
-    },
-    {
-      "id": "shadowColor",
-      "type": "color",
-      "label": "Shadow Colour",
-      "default": "#141A24"
-    },
-    {
-      "id": "rimAmount",
-      "type": "float",
-      "label": "Rim Light (%)",
-      "default": 36,
-      "min": 0,
-      "max": 300
-    },
-    {
-      "id": "rimColor",
-      "type": "color",
-      "label": "Rim Colour",
-      "default": "#CFE8FF"
-    },
-    {
-      "id": "rimWidth",
-      "type": "float",
-      "label": "Rim Width (%)",
-      "default": 32,
-      "min": 1,
-      "max": 100
-    },
-    {
-      "id": "wrapAmount",
-      "type": "float",
-      "label": "Light Wrap (%)",
-      "default": 28,
+      "label": "Shadow Softness (%)",
+      "default": 45,
       "min": 0,
       "max": 100
     },
     {
-      "id": "atmosphereAmount",
+      "id": "ambientAmount",
       "type": "float",
-      "label": "Atmosphere (%)",
+      "label": "Ambient Bounce (%)",
       "default": 16,
       "min": 0,
       "max": 100
     },
     {
-      "id": "atmosphereColor",
+      "id": "ambientColor",
       "type": "color",
-      "label": "Atmosphere Colour",
-      "default": "#AFC4DC"
+      "label": "Ambient Colour",
+      "default": "#8FA3BC"
     },
     {
-      "id": "glowAmount",
+      "id": "bounceAmount",
       "type": "float",
-      "label": "Glow Amount (%)",
-      "default": 22,
-      "min": 0,
-      "max": 200
-    },
-    {
-      "id": "glowRadius",
-      "type": "float",
-      "label": "Glow Radius (px)",
-      "default": 36,
-      "min": 0,
-      "max": 160
-    },
-    {
-      "id": "glowThreshold",
-      "type": "float",
-      "label": "Glow Threshold (%)",
-      "default": 55,
+      "label": "Ground Bounce (%)",
+      "default": 12,
       "min": 0,
       "max": 100
     },
     {
-      "id": "quality",
-      "type": "enum",
-      "label": "Quality",
-      "options": [
-        "Low",
-        "Medium",
-        "High",
-        "Ultra"
-      ],
-      "default": 2
+      "id": "bounceColor",
+      "type": "color",
+      "label": "Ground Bounce Colour",
+      "default": "#6B5844"
+    },
+    {
+      "id": "rimAmount",
+      "type": "float",
+      "label": "Rim Light (%)",
+      "default": 28,
+      "min": 0,
+      "max": 200
     },
     {
       "id": "splitPosition",
       "type": "float",
       "label": "Split Position (%)",
       "default": 50,
-      "min": 0,
-      "max": 100
+      "min": 5,
+      "max": 95
     },
     {
       "id": "brightness",
       "type": "float",
-      "label": "Brightness (%)",
+      "label": "Finishing: Brightness (%)",
       "default": 0,
-      "min": -100,
-      "max": 100
+      "min": -60,
+      "max": 60
     },
     {
       "id": "contrast",
       "type": "float",
-      "label": "Contrast (%)",
+      "label": "Finishing: Contrast (%)",
       "default": 0,
-      "min": -100,
-      "max": 200
+      "min": -60,
+      "max": 100
     },
     {
       "id": "saturation",
       "type": "float",
-      "label": "Saturation (%)",
+      "label": "Finishing: Saturation (%)",
       "default": 100,
       "min": 0,
-      "max": 300
+      "max": 200
     },
     {
       "id": "hueShift",
       "type": "float",
-      "label": "Hue Shift (deg)",
+      "label": "Finishing: Hue Shift (deg)",
       "default": 0,
       "min": -180,
       "max": 180
     },
     {
-      "id": "gamma",
-      "type": "float",
-      "label": "Gamma",
-      "default": 1.0,
-      "min": 0.2,
-      "max": 3.0
-    },
-    {
       "id": "temperature",
       "type": "float",
-      "label": "Temperature (%)",
+      "label": "Finishing: Temperature (%)",
       "default": 0,
-      "min": -100,
-      "max": 100
-    },
-    {
-      "id": "tintShift",
-      "type": "float",
-      "label": "Tint (%)",
-      "default": 0,
-      "min": -100,
-      "max": 100
+      "min": -60,
+      "max": 60
     },
     {
       "id": "grainAmount",
       "type": "float",
-      "label": "Grain Amount (%)",
-      "default": 5,
+      "label": "Finishing: Grain (%)",
+      "default": 3,
       "min": 0,
-      "max": 100
+      "max": 60
     },
     {
       "id": "grainSize",
       "type": "float",
-      "label": "Grain Size (px)",
+      "label": "Finishing: Grain Size (px)",
       "default": 1.4,
       "min": 0.5,
-      "max": 6
-    },
-    {
-      "id": "grainChroma",
-      "type": "float",
-      "label": "Grain Colour (%)",
-      "default": 25,
-      "min": 0,
-      "max": 100
+      "max": 5
     },
     {
       "id": "grainAnimated",
       "type": "bool",
-      "label": "Animate Grain",
+      "label": "Finishing: Animate Grain",
       "default": true
     },
     {
       "id": "grainSpeed",
       "type": "float",
-      "label": "Grain Speed (x)",
+      "label": "Finishing: Grain Speed (x)",
       "default": 1.0,
       "min": 0,
-      "max": 4
+      "max": 3
     },
     {
       "id": "vignetteAmount",
       "type": "float",
-      "label": "Vignette Amount (%)",
-      "default": 14,
+      "label": "Finishing: Vignette (%)",
+      "default": 10,
       "min": 0,
-      "max": 100
+      "max": 80
     },
     {
       "id": "vignetteSize",
       "type": "float",
-      "label": "Vignette Size (%)",
-      "default": 72,
-      "min": 10,
-      "max": 160
-    },
-    {
-      "id": "vignetteSoftness",
-      "type": "float",
-      "label": "Vignette Softness (%)",
-      "default": 55,
-      "min": 1,
-      "max": 100
-    },
-    {
-      "id": "vignetteCenter",
-      "type": "point",
-      "label": "Vignette Centre",
-      "default": [
-        0.5,
-        0.5
-      ]
-    },
-    {
-      "id": "ditherAmount",
-      "type": "float",
-      "label": "Dither (%)",
-      "default": 3,
-      "min": 0,
-      "max": 50
+      "label": "Finishing: Vignette Size (%)",
+      "default": 75,
+      "min": 20,
+      "max": 150
     },
     {
       "id": "seed",
       "type": "int",
-      "label": "Random Seed",
+      "label": "Finishing: Random Seed",
       "default": 7,
       "min": 0,
       "max": 100000
@@ -516,7 +475,7 @@
     {
       "id": "blendMode",
       "type": "enum",
-      "label": "Blend Mode",
+      "label": "Finishing: Blend Mode",
       "options": [
         "Normal",
         "Add",
@@ -536,7 +495,7 @@
     {
       "id": "amount",
       "type": "float",
-      "label": "Amount (%)",
+      "label": "Finishing: Amount (%)",
       "default": 100,
       "min": 0,
       "max": 100
@@ -544,7 +503,7 @@
     {
       "id": "blendOriginal",
       "type": "float",
-      "label": "Blend With Original (%)",
+      "label": "Finishing: Blend Original (%)",
       "default": 0,
       "min": 0,
       "max": 100
@@ -555,76 +514,71 @@
       "id": "default",
       "name": "Default",
       "set": {
-        "viewMode": 0,
-        "lightPosition": [
-          0.28,
-          0.22
-        ],
-        "lightHeight": 65,
-        "lightColor": "#FFE3C2",
-        "lightIntensity": 115,
-        "lightRadius": 85,
-        "lightFalloff": 1.4,
-        "animateLight": false,
-        "orbitSpeed": 0.08,
-        "orbitRadius": 22,
-        "orbitPhase": 0,
-        "fillPosition": [
-          0.78,
-          0.65
-        ],
-        "fillColor": "#B9D2FF",
-        "fillIntensity": 38,
-        "fillRadius": 110,
-        "ambientAmount": 42,
-        "ambientColor": "#8FA3BC",
-        "normalStrength": 120,
-        "normalDetail": 6,
-        "normalSource": 3,
-        "depthSource": 6,
-        "invertDepth": false,
-        "nearPoint": 95,
-        "farPoint": 5,
-        "depthContrast": 18,
-        "depthGamma": 1.0,
-        "specularAmount": 42,
-        "specularSharpness": 36,
-        "specularColor": "#FFFFFF",
-        "shadowAmount": 55,
-        "shadowSoftness": 18,
-        "shadowOffset": 14,
-        "shadowColor": "#141A24",
-        "rimAmount": 36,
-        "rimColor": "#CFE8FF",
-        "rimWidth": 32,
-        "wrapAmount": 28,
-        "atmosphereAmount": 16,
-        "atmosphereColor": "#AFC4DC",
-        "glowAmount": 22,
-        "glowRadius": 36,
-        "glowThreshold": 55,
+        "outputMode": 0,
+        "modelType": 0,
         "quality": 2,
+        "customResolution": 512,
+        "useCompLights": false,
+        "temporalEnable": false,
+        "temporalFrames": 5,
+        "depthCutEnabled": false,
+        "depthNear": 1,
+        "depthFar": 20,
+        "depthSmooth": 5,
+        "light1Enabled": true,
+        "light1Position": [
+          0.3,
+          0.24
+        ],
+        "light1Z": 65,
+        "light1Color": "#FFFFFF",
+        "light1Intensity": 100,
+        "light1Gamma": 2.2,
+        "light2Enabled": false,
+        "light2Position": [
+          0.76,
+          0.58
+        ],
+        "light2Z": 45,
+        "light2Color": "#B9D2FF",
+        "light2Intensity": 80,
+        "light2Gamma": 2.2,
+        "light3Enabled": false,
+        "light3Position": [
+          0.5,
+          0.86
+        ],
+        "light3Z": 35,
+        "light3Color": "#FFB066",
+        "light3Intensity": 90,
+        "light3Gamma": 2.2,
+        "normalStrength": 135,
+        "normalDetail": 7,
+        "depthSource": 0,
+        "invertDepth": false,
+        "wrapAmount": 35,
+        "falloffDistance": 85,
+        "specularAmount": 35,
+        "roughness": 42,
+        "shadowAmount": 55,
+        "shadowSoftness": 45,
+        "ambientAmount": 16,
+        "ambientColor": "#8FA3BC",
+        "bounceAmount": 12,
+        "bounceColor": "#6B5844",
+        "rimAmount": 28,
         "splitPosition": 50,
         "brightness": 0,
         "contrast": 0,
         "saturation": 100,
         "hueShift": 0,
-        "gamma": 1.0,
         "temperature": 0,
-        "tintShift": 0,
-        "grainAmount": 5,
+        "grainAmount": 3,
         "grainSize": 1.4,
-        "grainChroma": 25,
         "grainAnimated": true,
         "grainSpeed": 1.0,
-        "vignetteAmount": 14,
-        "vignetteSize": 72,
-        "vignetteSoftness": 55,
-        "vignetteCenter": [
-          0.5,
-          0.5
-        ],
-        "ditherAmount": 3,
+        "vignetteAmount": 10,
+        "vignetteSize": 75,
         "seed": 7,
         "blendMode": 0,
         "amount": 100,
@@ -632,98 +586,99 @@
       }
     },
     {
-      "id": "golden-hour-key",
-      "name": "Golden Hour Key",
+      "id": "warm-key-light",
+      "name": "Warm Key Light",
       "set": {
-        "lightPosition": [
-          0.16,
-          0.3
+        "light1Color": "#FFD9A8",
+        "light1Intensity": 135,
+        "ambientAmount": 10,
+        "rimAmount": 45
+      }
+    },
+    {
+      "id": "three-point-studio",
+      "name": "Three-Point Studio",
+      "set": {
+        "light2Enabled": true,
+        "light3Enabled": true,
+        "light1Position": [
+          0.24,
+          0.2
         ],
-        "lightColor": "#FFB066",
-        "lightIntensity": 165,
-        "ambientAmount": 30,
-        "rimAmount": 70,
-        "temperature": 18
+        "light2Intensity": 55,
+        "light3Intensity": 70,
+        "shadowAmount": 35,
+        "specularAmount": 45
       }
     },
     {
       "id": "moonlight",
       "name": "Moonlight",
       "set": {
-        "lightColor": "#A9C6FF",
-        "lightIntensity": 85,
+        "light1Color": "#A9C6FF",
+        "light1Intensity": 90,
+        "light1Position": [
+          0.72,
+          0.16
+        ],
         "ambientColor": "#33415C",
-        "ambientAmount": 34,
-        "fillIntensity": 12,
-        "brightness": -8,
-        "saturation": 82
+        "ambientAmount": 30,
+        "saturation": 82,
+        "brightness": -6
       }
     },
     {
-      "id": "studio-softbox",
-      "name": "Studio Softbox",
+      "id": "golden-hour",
+      "name": "Golden Hour",
       "set": {
-        "lightPosition": [
-          0.5,
-          0.18
+        "light1Color": "#FFB066",
+        "light1Position": [
+          0.14,
+          0.34
         ],
-        "lightRadius": 160,
-        "lightFalloff": 0.8,
-        "shadowAmount": 28,
-        "specularAmount": 25,
-        "ambientAmount": 58
+        "light1Intensity": 170,
+        "light1Gamma": 1.6,
+        "rimAmount": 80,
+        "temperature": 16
       }
     },
     {
-      "id": "hard-sun",
-      "name": "Hard Sun",
+      "id": "neon-club",
+      "name": "Neon Club",
       "set": {
-        "lightHeight": 130,
-        "lightIntensity": 190,
-        "shadowAmount": 95,
-        "shadowSoftness": 4,
-        "wrapAmount": 8,
-        "contrast": 22
+        "light1Color": "#FF3DCB",
+        "light1Intensity": 150,
+        "light2Enabled": true,
+        "light2Color": "#22D3EE",
+        "light2Intensity": 130,
+        "ambientAmount": 6,
+        "saturation": 125
       }
     },
     {
-      "id": "neon-rim",
-      "name": "Neon Rim",
+      "id": "candle-glow",
+      "name": "Candle Glow",
       "set": {
-        "rimAmount": 150,
-        "rimColor": "#FF3DCB",
-        "fillColor": "#22D3EE",
-        "fillIntensity": 80,
-        "ambientAmount": 22,
-        "saturation": 128
-      }
-    },
-    {
-      "id": "candlelight",
-      "name": "Candlelight",
-      "set": {
-        "lightPosition": [
+        "light1Color": "#FF9A3C",
+        "light1Position": [
           0.5,
-          0.62
+          0.64
         ],
-        "lightColor": "#FF9A3C",
-        "lightRadius": 48,
-        "lightFalloff": 2.4,
-        "ambientAmount": 18,
-        "animateLight": true,
-        "orbitSpeed": 0.35,
-        "orbitRadius": 4
+        "light1Z": 28,
+        "light1Intensity": 160,
+        "falloffDistance": 45,
+        "ambientAmount": 6
       }
     },
     {
-      "id": "overcast",
-      "name": "Overcast",
+      "id": "overcast-soft",
+      "name": "Overcast Soft",
       "set": {
-        "lightIntensity": 45,
-        "ambientAmount": 92,
+        "light1Intensity": 55,
+        "light1Gamma": 0.8,
+        "wrapAmount": 70,
         "shadowAmount": 15,
-        "specularAmount": 8,
-        "saturation": 88,
+        "ambientAmount": 45,
         "contrast": -8
       }
     },
@@ -731,70 +686,75 @@
       "id": "noir-side-light",
       "name": "Noir Side Light",
       "set": {
-        "lightPosition": [
-          0.06,
+        "light1Position": [
+          0.05,
           0.45
         ],
-        "lightRadius": 55,
-        "ambientAmount": 14,
-        "shadowAmount": 120,
-        "saturation": 25,
-        "contrast": 38
+        "light1Intensity": 185,
+        "light1Gamma": 3.4,
+        "ambientAmount": 4,
+        "shadowAmount": 110,
+        "saturation": 30,
+        "contrast": 30
       }
     },
     {
       "id": "underwater",
       "name": "Underwater",
       "set": {
-        "lightColor": "#7FE7D2",
+        "light1Color": "#7FE7D2",
         "ambientColor": "#0E4D5C",
-        "atmosphereAmount": 55,
-        "atmosphereColor": "#2E7D96",
-        "temperature": -30,
-        "glowAmount": 45
+        "ambientAmount": 42,
+        "bounceColor": "#1D6E7E",
+        "temperature": -24
       }
     },
     {
       "id": "sunset-backlight",
       "name": "Sunset Backlight",
       "set": {
-        "lightPosition": [
+        "light1Position": [
           0.5,
-          0.12
+          0.1
         ],
-        "rimAmount": 130,
-        "rimColor": "#FFC38A",
-        "fillIntensity": 20,
-        "glowAmount": 70,
-        "glowThreshold": 40
+        "light1Color": "#FFC38A",
+        "light1Intensity": 150,
+        "rimAmount": 140,
+        "ambientAmount": 12
       }
     },
     {
       "id": "product-gloss",
       "name": "Product Gloss",
       "set": {
-        "specularAmount": 140,
-        "specularSharpness": 110,
-        "normalStrength": 160,
-        "ambientAmount": 50,
-        "contrast": 14,
-        "saturation": 112
+        "specularAmount": 130,
+        "roughness": 16,
+        "normalStrength": 170,
+        "light1Intensity": 120,
+        "contrast": 12
       }
     },
     {
-      "id": "normals-check",
-      "name": "Normals Check",
+      "id": "light-only-neon",
+      "name": "Light Only Neon",
       "set": {
-        "viewMode": 1,
-        "normalStrength": 180
+        "outputMode": 1,
+        "light1Color": "#FF3DCB",
+        "light1Intensity": 220,
+        "light2Enabled": true,
+        "light2Color": "#22D3EE",
+        "light2Intensity": 180
       }
     },
     {
-      "id": "depth-check",
-      "name": "Depth Check",
+      "id": "foreground-only",
+      "name": "Foreground Only",
       "set": {
-        "viewMode": 2,
-        "depthContrast": 45
+        "depthCutEnabled": true,
+        "depthNear": 0,
+        "depthFar": 38,
+        "depthSmooth": 22,
+        "light1Intensity": 150
       }
     }
   ],
@@ -817,5 +777,5 @@
       }
     }
   ],
-  "margin": 220
+  "margin": 160
 }

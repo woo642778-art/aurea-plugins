@@ -1,0 +1,670 @@
+{
+  "aureaPlugin": 3.1,
+  "id": "community.dynamic-shadow.dynamic-shadow",
+  "version": "1.0.0",
+  "author": "aurea-plugins (independent implementation)",
+  "name": {
+    "en": "Dynamic Shadow",
+    "pt-BR": "Dynamic Shadow"
+  },
+  "description": {
+    "en": "Sun-style dynamic shadow and light reflection from the layer alpha: ray-marched soft shadow toward the light, contact darkening, 3D directional long shadow, floor reflection and lit-edge rim light. Independent counterpart of the Dynamic Shadow tool \"Dynamic Shadow\" for AUREA, written from scratch (own maths, presets and look; no original code, presets or assets). Not affiliated with or endorsed by Dynamic Shadow.",
+    "pt-BR": "Sun-style dynamic shadow and light reflection from the layer alpha: ray-marched soft shadow toward the light, contact darkening, 3D directional long shadow, floor reflection and lit-edge rim light. Equivalente independente da ferramenta \"Dynamic Shadow\" para o AUREA, escrito do zero. Sem vinculo com Dynamic Shadow."
+  },
+  "category": "Dynamic Shadow Lighting",
+  "kind": "shader",
+  "params": [
+    {
+      "id": "shadowStyle",
+      "type": "enum",
+      "label": "Shadow Style",
+      "options": [
+        "Visual Shadow",
+        "3D Directional",
+        "Long Shadow",
+        "Soft Drop",
+        "Contact Only",
+        "Reflection Only",
+        "Shadow + Reflection"
+      ],
+      "default": 0
+    },
+    {
+      "id": "lightPosition",
+      "type": "point",
+      "label": "Light Position",
+      "default": [
+        0.78,
+        0.16
+      ]
+    },
+    {
+      "id": "lightHeight",
+      "type": "float",
+      "label": "Light Height (%)",
+      "default": 65,
+      "min": 2,
+      "max": 200
+    },
+    {
+      "id": "sunAngle",
+      "type": "float",
+      "label": "Sun Angle Offset (deg)",
+      "default": 0,
+      "min": -180,
+      "max": 180
+    },
+    {
+      "id": "angleFromPosition",
+      "type": "bool",
+      "label": "Angle From Layer Position",
+      "default": true
+    },
+    {
+      "id": "shadowOpacity",
+      "type": "float",
+      "label": "Shadow Opacity (%)",
+      "default": 55,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "shadowColor",
+      "type": "color",
+      "label": "Shadow Color",
+      "default": "#10131F"
+    },
+    {
+      "id": "shadowLength",
+      "type": "float",
+      "label": "Shadow Length (px)",
+      "default": 420,
+      "min": 0,
+      "max": 2400
+    },
+    {
+      "id": "shadowSoftness",
+      "type": "float",
+      "label": "Shadow Softness (%)",
+      "default": 55,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "shadowSpread",
+      "type": "float",
+      "label": "Shadow Spread (px)",
+      "default": 6,
+      "min": -60,
+      "max": 120
+    },
+    {
+      "id": "shadowFade",
+      "type": "float",
+      "label": "Distance Fade (%)",
+      "default": 45,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "contactOpacity",
+      "type": "float",
+      "label": "Contact Shadow (%)",
+      "default": 45,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "contactRadius",
+      "type": "float",
+      "label": "Contact Radius (px)",
+      "default": 18,
+      "min": 0,
+      "max": 160
+    },
+    {
+      "id": "ambientOcclusion",
+      "type": "float",
+      "label": "Ambient Occlusion (%)",
+      "default": 25,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "lightStyle",
+      "type": "enum",
+      "label": "Light Style",
+      "options": [
+        "Sun",
+        "Window",
+        "Golden Hour",
+        "Overcast",
+        "Studio Softbox",
+        "Neon Rim",
+        "Moonlight"
+      ],
+      "default": 0
+    },
+    {
+      "id": "lightColor",
+      "type": "color",
+      "label": "Light Color",
+      "default": "#FFE9C4"
+    },
+    {
+      "id": "lightIntensity",
+      "type": "float",
+      "label": "Light Intensity (%)",
+      "default": 55,
+      "min": 0,
+      "max": 300
+    },
+    {
+      "id": "rimLight",
+      "type": "float",
+      "label": "Rim Light (%)",
+      "default": 45,
+      "min": 0,
+      "max": 300
+    },
+    {
+      "id": "rimWidth",
+      "type": "float",
+      "label": "Rim Width (px)",
+      "default": 3,
+      "min": 0.5,
+      "max": 40
+    },
+    {
+      "id": "reflectionOpacity",
+      "type": "float",
+      "label": "Reflection Opacity (%)",
+      "default": 32,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "reflectionBlur",
+      "type": "float",
+      "label": "Reflection Blur (px)",
+      "default": 14,
+      "min": 0,
+      "max": 160
+    },
+    {
+      "id": "reflectionFade",
+      "type": "float",
+      "label": "Reflection Fade (%)",
+      "default": 65,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "floorPosition",
+      "type": "float",
+      "label": "Floor Position (%)",
+      "default": 82,
+      "min": 0,
+      "max": 140
+    },
+    {
+      "id": "floorGap",
+      "type": "float",
+      "label": "Floor Gap (px)",
+      "default": 6,
+      "min": -200,
+      "max": 400
+    },
+    {
+      "id": "reflectionSquash",
+      "type": "float",
+      "label": "Reflection Squash (%)",
+      "default": 72,
+      "min": 5,
+      "max": 150
+    },
+    {
+      "id": "reflectionWave",
+      "type": "float",
+      "label": "Reflection Wave (px)",
+      "default": 3,
+      "min": 0,
+      "max": 60
+    },
+    {
+      "id": "reflectionWaveSpeed",
+      "type": "float",
+      "label": "Wave Speed (Hz)",
+      "default": 0.6,
+      "min": 0,
+      "max": 8
+    },
+    {
+      "id": "shadowTintFromLayer",
+      "type": "float",
+      "label": "Shadow Tint From Layer (%)",
+      "default": 18,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "shadowNoise",
+      "type": "float",
+      "label": "Shadow Texture (%)",
+      "default": 8,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "shadowNoiseScale",
+      "type": "float",
+      "label": "Texture Scale (px)",
+      "default": 90,
+      "min": 4,
+      "max": 600
+    },
+    {
+      "id": "animateSun",
+      "type": "bool",
+      "label": "Animate Sun",
+      "default": false
+    },
+    {
+      "id": "sunSpeed",
+      "type": "float",
+      "label": "Sun Animation Speed (Hz)",
+      "default": 0.08,
+      "min": 0,
+      "max": 2
+    },
+    {
+      "id": "sunOrbit",
+      "type": "float",
+      "label": "Sun Orbit Radius (%)",
+      "default": 18,
+      "min": 0,
+      "max": 80
+    },
+    {
+      "id": "quality",
+      "type": "enum",
+      "label": "Shadow Quality",
+      "options": [
+        "Fast (24 steps)",
+        "Medium (36 steps)",
+        "High (48 steps)"
+      ],
+      "default": 1
+    },
+    {
+      "id": "viewMode",
+      "type": "enum",
+      "label": "View",
+      "options": [
+        "Result",
+        "Shadow Only",
+        "Reflection Only",
+        "Light Map"
+      ],
+      "default": 0
+    },
+    {
+      "id": "groundColor",
+      "type": "color",
+      "label": "Ground Colour",
+      "default": "#1A1E28"
+    },
+    {
+      "id": "groundOpacity",
+      "type": "float",
+      "label": "Ground Tint (%)",
+      "default": 0,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "lightFalloff",
+      "type": "float",
+      "label": "Light Falloff (%)",
+      "default": 35,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "amount",
+      "type": "float",
+      "label": "Amount (%)",
+      "default": 100,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "seed",
+      "type": "int",
+      "label": "Random Seed",
+      "default": 0,
+      "min": 0,
+      "max": 100000
+    },
+    {
+      "id": "gradeBrightness",
+      "type": "float",
+      "label": "Grade: Brightness (%)",
+      "default": 100,
+      "min": 0,
+      "max": 300
+    },
+    {
+      "id": "gradeContrast",
+      "type": "float",
+      "label": "Grade: Contrast (%)",
+      "default": 100,
+      "min": 0,
+      "max": 300
+    },
+    {
+      "id": "gradeSaturation",
+      "type": "float",
+      "label": "Grade: Saturation (%)",
+      "default": 100,
+      "min": 0,
+      "max": 300
+    },
+    {
+      "id": "gradeHue",
+      "type": "angle",
+      "label": "Grade: Hue Shift",
+      "default": 0,
+      "min": -360,
+      "max": 360
+    },
+    {
+      "id": "gradeGamma",
+      "type": "float",
+      "label": "Grade: Gamma",
+      "default": 1.0,
+      "min": 0.2,
+      "max": 3
+    },
+    {
+      "id": "grainAmount",
+      "type": "float",
+      "label": "Film Grain (%)",
+      "default": 0,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "grainSize",
+      "type": "float",
+      "label": "Grain Size (px)",
+      "default": 1.5,
+      "min": 0.5,
+      "max": 8
+    },
+    {
+      "id": "vignetteAmount",
+      "type": "float",
+      "label": "Vignette (%)",
+      "default": 0,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "vignetteRadius",
+      "type": "float",
+      "label": "Vignette Radius (%)",
+      "default": 68,
+      "min": 5,
+      "max": 150
+    },
+    {
+      "id": "pulseAmount",
+      "type": "float",
+      "label": "Pulse Animation (%)",
+      "default": 0,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "masterBlendMode",
+      "type": "enum",
+      "label": "Master Blend Mode",
+      "options": [
+        "Normal",
+        "Add",
+        "Multiply",
+        "Screen",
+        "Overlay",
+        "Soft Light",
+        "Hard Light",
+        "Darken",
+        "Lighten",
+        "Difference",
+        "Exclusion",
+        "Subtract"
+      ],
+      "default": 0
+    },
+    {
+      "id": "masterMix",
+      "type": "float",
+      "label": "Master Mix With Original (%)",
+      "default": 100,
+      "min": 0,
+      "max": 100
+    }
+  ],
+  "presets": [
+    {
+      "id": "default",
+      "name": "Default",
+      "set": {
+        "shadowStyle": 0,
+        "lightPosition": [
+          0.78,
+          0.16
+        ],
+        "lightHeight": 65,
+        "sunAngle": 0,
+        "angleFromPosition": true,
+        "shadowOpacity": 55,
+        "shadowColor": "#10131F",
+        "shadowLength": 420,
+        "shadowSoftness": 55,
+        "shadowSpread": 6,
+        "shadowFade": 45,
+        "contactOpacity": 45,
+        "contactRadius": 18,
+        "ambientOcclusion": 25,
+        "lightStyle": 0,
+        "lightColor": "#FFE9C4",
+        "lightIntensity": 55,
+        "rimLight": 45,
+        "rimWidth": 3,
+        "reflectionOpacity": 32,
+        "reflectionBlur": 14,
+        "reflectionFade": 65,
+        "floorPosition": 82,
+        "floorGap": 6,
+        "reflectionSquash": 72,
+        "reflectionWave": 3,
+        "reflectionWaveSpeed": 0.6,
+        "shadowTintFromLayer": 18,
+        "shadowNoise": 8,
+        "shadowNoiseScale": 90,
+        "animateSun": false,
+        "sunSpeed": 0.08,
+        "sunOrbit": 18,
+        "quality": 1,
+        "viewMode": 0,
+        "groundColor": "#1A1E28",
+        "groundOpacity": 0,
+        "lightFalloff": 35,
+        "amount": 100,
+        "seed": 0,
+        "gradeBrightness": 100,
+        "gradeContrast": 100,
+        "gradeSaturation": 100,
+        "gradeHue": 0,
+        "gradeGamma": 1.0,
+        "grainAmount": 0,
+        "grainSize": 1.5,
+        "vignetteAmount": 0,
+        "vignetteRadius": 68,
+        "pulseAmount": 0,
+        "masterBlendMode": 0,
+        "masterMix": 100
+      }
+    },
+    {
+      "id": "sunny-day",
+      "name": "Sunny Day",
+      "set": {
+        "shadowOpacity": 62,
+        "shadowSoftness": 30,
+        "lightIntensity": 85,
+        "rimLight": 65
+      }
+    },
+    {
+      "id": "golden-hour",
+      "name": "Golden Hour",
+      "set": {
+        "lightStyle": 2,
+        "lightColor": "#FFB066",
+        "shadowLength": 900,
+        "shadowOpacity": 58,
+        "lightPosition": [
+          0.9,
+          0.35
+        ]
+      }
+    },
+    {
+      "id": "overcast",
+      "name": "Overcast Soft",
+      "set": {
+        "lightStyle": 3,
+        "shadowSoftness": 92,
+        "shadowOpacity": 34,
+        "rimLight": 12
+      }
+    },
+    {
+      "id": "long-shadow",
+      "name": "Long Shadow",
+      "set": {
+        "shadowStyle": 2,
+        "shadowLength": 1600,
+        "shadowFade": 70,
+        "shadowOpacity": 48
+      }
+    },
+    {
+      "id": "3d-directional",
+      "name": "3D Directional",
+      "set": {
+        "shadowStyle": 1,
+        "shadowLength": 700,
+        "shadowSoftness": 18
+      }
+    },
+    {
+      "id": "contact-grounded",
+      "name": "Contact Grounded",
+      "set": {
+        "shadowStyle": 4,
+        "contactOpacity": 78,
+        "contactRadius": 34
+      }
+    },
+    {
+      "id": "glossy-floor",
+      "name": "Glossy Floor",
+      "set": {
+        "reflectionOpacity": 58,
+        "reflectionBlur": 6,
+        "floorPosition": 78
+      }
+    },
+    {
+      "id": "wet-floor",
+      "name": "Wet Floor",
+      "set": {
+        "reflectionOpacity": 46,
+        "reflectionWave": 12,
+        "reflectionBlur": 22
+      }
+    },
+    {
+      "id": "neon-rim",
+      "name": "Neon Rim",
+      "set": {
+        "lightStyle": 5,
+        "lightColor": "#33E1FF",
+        "rimLight": 160,
+        "shadowColor": "#0A1030"
+      }
+    },
+    {
+      "id": "moonlight",
+      "name": "Moonlight",
+      "set": {
+        "lightStyle": 6,
+        "lightColor": "#B9CCFF",
+        "shadowOpacity": 42,
+        "lightIntensity": 30
+      }
+    },
+    {
+      "id": "window-light",
+      "name": "Window Light",
+      "set": {
+        "lightStyle": 1,
+        "shadowSoftness": 65,
+        "lightPosition": [
+          0.12,
+          0.2
+        ]
+      }
+    },
+    {
+      "id": "dramatic-backlight",
+      "name": "Dramatic Backlight",
+      "set": {
+        "lightPosition": [
+          0.5,
+          0.05
+        ],
+        "rimLight": 190,
+        "shadowLength": 1100,
+        "shadowOpacity": 70
+      }
+    },
+    {
+      "id": "floating-product",
+      "name": "Floating Product",
+      "set": {
+        "floorPosition": 92,
+        "floorGap": 90,
+        "contactOpacity": 55,
+        "reflectionOpacity": 20
+      }
+    }
+  ],
+  "passes": [
+    {
+      "shader": "pass1.frag",
+      "target": "fxa",
+      "scale": 0.5
+    },
+    {
+      "shader": "pass2.frag",
+      "inputs": {
+        "fxa": "fxa"
+      }
+    }
+  ],
+  "margin": 900
+}

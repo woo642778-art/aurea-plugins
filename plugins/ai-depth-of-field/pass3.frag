@@ -112,8 +112,8 @@ float fx_voronoi(vec2 q_p, out vec2 q_id, out float q_edge) {
     return sqrt(q_f1);
 }
 
-vec3 df_grade(vec3 rgb) {
-    rgb *= vec3(1.0 + temperature * 0.0022, 1.0 + tintShift * 0.0013,
+vec3 bk_grade(vec3 rgb) {
+    rgb *= vec3(1.0 + temperature * 0.0022, 1.0,
                 1.0 - temperature * 0.0022);
     float lum = fx_luma(rgb);
     rgb = mix(vec3(lum), rgb, saturation * 0.01);
@@ -124,32 +124,27 @@ vec3 df_grade(vec3 rgb) {
     }
     rgb = (rgb - 0.18) * (1.0 + contrast * 0.01) + 0.18 +
           brightness * 0.004;
-    rgb = pow(max(rgb, vec3(0.0)), vec3(1.0 / max(gamma, 0.05)));
-    return rgb;
+    return max(rgb, vec3(0.0));
 }
-vec3 df_texture(vec2 uv, vec3 rgb) {
+vec3 bk_texture(vec2 uv, vec3 rgb) {
     float lum = clamp(fx_luma(rgb), 0.0, 1.0);
     float frame = grainAnimated > 0.5 ?
         floor(aurea.time.y * grainSpeed) : 0.0;
     vec2 cell = floor(fx_px(uv) / max(grainSize, 0.25)) +
                 float(seed) * 0.37 + frame * 19.19;
-    vec3 gCol = vec3(fx_hash(cell), fx_hash(cell + 4.7),
-                     fx_hash(cell + 8.9)) - 0.5;
-    vec3 grain = mix(vec3(fx_hash(cell + 2.3) - 0.5), gCol,
-                     grainChroma * 0.01);
-    rgb += grain * grainAmount * 0.003 *
+    float g = fx_hash(cell) - 0.5;
+    rgb += vec3(g) * grainAmount * 0.0035 *
            (1.0 - abs(lum - 0.4) * 0.8);
     float aspect = aurea.region.z / max(aurea.region.w, 1.0);
-    vec2 rp = (uv - vignetteCenter) * vec2(aspect, 1.0);
-    float vd = length(rp);
-    float vIn = vignetteSize * 0.01 * (1.0 - vignetteSoftness * 0.008);
-    float vig = smoothstep(max(vIn, 0.01), vignetteSize * 0.016, vd);
+    vec2 rp = (uv - vec2(0.5)) * vec2(aspect, 1.0);
+    float vIn = vignetteSize * 0.008;
+    float vig = smoothstep(max(vIn, 0.01), vignetteSize * 0.016,
+                           length(rp));
     rgb *= 1.0 - vig * vignetteAmount * 0.01;
-    rgb += vec3((fx_hash(fx_px(uv) + float(seed)) - 0.5) *
-                ditherAmount * 0.002);
+    rgb += vec3((fx_hash(fx_px(uv) + float(seed)) - 0.5) * 0.004);
     return rgb;
 }
-vec4 df_finish(vec4 orig, vec3 rgb, float alpha) {
+vec4 bk_finish(vec4 orig, vec3 rgb, float alpha) {
     vec3 blended = fx_blend(orig.rgb, rgb, blendMode);
     vec3 mixed = mix(orig.rgb, blended, amount * 0.01);
     mixed = mix(mixed, orig.rgb, blendOriginal * 0.01);
@@ -157,33 +152,34 @@ vec4 df_finish(vec4 orig, vec3 rgb, float alpha) {
     outA = mix(outA, orig.a, blendOriginal * 0.01);
     return fx_out(vec4(mixed, outA));
 }
-int df_taps(float q) {
-    int qi = int(floor(q + 0.5));
-    if (qi == 0) return 12;
-    if (qi == 1) return 24;
-    if (qi == 3) return 56;
-    return 40;
+float bk_aspect() {
+    return aurea.region.z / max(aurea.region.w, 1.0);
 }
-float df_depth(vec2 uv, vec4 orig, vec4 blurred, float srcMode,
-                  float invert, float nearP, float farP,
-                  float dContrast, float dGamma) {
+// Multi-cue pseudo-depth: 1 = near, 0 = far. Large form from the blurred
+// luma, subject detail energy, chroma pop, centre/vertical priors, alpha.
+float bk_depth(vec2 uv, vec4 orig, vec4 blurred, vec4 wide,
+               float srcMode, float invert, float nearP, float farP,
+               float dContrast, float dGamma) {
     float lum = clamp(fx_luma(orig.rgb), 0.0, 1.0);
     float blum = clamp(fx_luma(blurred.rgb), 0.0, 1.0);
-    float detail = clamp(abs(lum - blum) * 6.0, 0.0, 1.0);
-    float chroma = clamp(length(orig.rgb - vec3(lum)) * 2.4, 0.0, 1.0);
-    float aspect = aurea.region.z / max(aurea.region.w, 1.0);
-    vec2 rp = (uv - vec2(0.5)) * vec2(aspect, 1.0);
-    float radial = 1.0 - clamp(length(rp) * 1.15, 0.0, 1.0);
+    float wlum = clamp(fx_luma(wide.rgb), 0.0, 1.0);
+    float detail = clamp(abs(lum - blum) * 5.0, 0.0, 1.0);
+    float surround = clamp(abs(blum - wlum) * 3.5, 0.0, 1.0);
+    float chroma = clamp(length(orig.rgb - vec3(lum)) * 2.2, 0.0, 1.0);
+    vec2 rp = (uv - vec2(0.5)) * vec2(bk_aspect(), 1.0);
+    float radial = 1.0 - clamp(length(rp) * 1.25, 0.0, 1.0);
+    float vertical = clamp(uv.y, 0.0, 1.0);
     int src = int(floor(srcMode + 0.5));
-    float depth = lum;
-    if (src == 1) depth = clamp(blum * 0.7 + detail * 0.55, 0.0, 1.0);
-    else if (src == 2) depth = radial;
-    else if (src == 3) depth = clamp(uv.y, 0.0, 1.0);
-    else if (src == 4) depth = chroma;
-    else if (src == 5) depth = orig.a;
-    else if (src == 6) depth = clamp(lum * 0.45 + uv.y * 0.3 +
-                                     radial * 0.25 + detail * 0.2,
-                                     0.0, 1.0);
+    float depth = clamp(blum * 0.34 + detail * 0.30 + surround * 0.14 +
+                        radial * 0.22 + vertical * 0.12 +
+                        chroma * 0.08, 0.0, 1.0);
+    if (src == 1) depth = lum;
+    else if (src == 2) depth = clamp(blum * 0.55 + detail * 0.6, 0.0, 1.0);
+    else if (src == 3) depth = radial;
+    else if (src == 4) depth = vertical;
+    else if (src == 5) depth = chroma;
+    else if (src == 6) depth = orig.a;
+    depth = mix(depth, orig.a, (1.0 - orig.a) * 0.0 + step(0.999, orig.a) * 0.0);
     float lo = farP * 0.01; float hi = nearP * 0.01;
     depth = clamp((depth - lo) / max(hi - lo, 0.01), 0.0, 1.0);
     depth = pow(depth, max(dGamma, 0.05));
@@ -192,63 +188,202 @@ float df_depth(vec2 uv, vec4 orig, vec4 blurred, float srcMode,
     if (invert > 0.5) depth = 1.0 - depth;
     return depth;
 }
+// Centre-surround saliency / attention estimate, 0..1.
+float bk_saliency(vec2 uv, vec4 orig, vec4 blurred, vec4 wide) {
+    float lum = clamp(fx_luma(orig.rgb), 0.0, 1.0);
+    float blum = clamp(fx_luma(blurred.rgb), 0.0, 1.0);
+    float wlum = clamp(fx_luma(wide.rgb), 0.0, 1.0);
+    float chroma = clamp(length(orig.rgb - vec3(lum)) * 2.0, 0.0, 1.0);
+    float bchroma = clamp(length(blurred.rgb - vec3(blum)) * 2.0, 0.0, 1.0);
+    vec2 rp = (uv - vec2(0.5)) * vec2(bk_aspect(), 1.0);
+    float centre = exp(-dot(rp, rp) * 2.6);
+    float sal = abs(lum - blum) * 2.6 + abs(blum - wlum) * 1.8 +
+                abs(chroma - bchroma) * 0.9 + chroma * 0.25;
+    sal = sal * (0.55 + 0.75 * centre) + centre * 0.18;
+    return clamp(sal, 0.0, 1.0) * orig.a;
+}
+// Own colormap approximations. 0 Jet 1 Hot 2 Viridis 3 Plasma 4 Inferno
+// 5 Magma 6 Turbo.
+vec3 bk_colormap(float t, float cmapMode) {
+    t = clamp(t, 0.0, 1.0);
+    int m = int(floor(cmapMode + 0.5));
+    vec3 c0; vec3 c1; vec3 c2; vec3 c3;
+    if (m == 1) {
+        c0 = vec3(0.0); c1 = vec3(0.75, 0.05, 0.0);
+        c2 = vec3(1.0, 0.55, 0.05); c3 = vec3(1.0, 1.0, 0.85);
+    } else if (m == 2) {
+        c0 = vec3(0.27, 0.0, 0.33); c1 = vec3(0.13, 0.45, 0.55);
+        c2 = vec3(0.37, 0.75, 0.35); c3 = vec3(0.99, 0.91, 0.14);
+    } else if (m == 3) {
+        c0 = vec3(0.05, 0.03, 0.53); c1 = vec3(0.62, 0.1, 0.62);
+        c2 = vec3(0.94, 0.44, 0.25); c3 = vec3(0.94, 0.98, 0.13);
+    } else if (m == 4) {
+        c0 = vec3(0.0, 0.0, 0.02); c1 = vec3(0.45, 0.08, 0.35);
+        c2 = vec3(0.85, 0.35, 0.08); c3 = vec3(0.99, 0.99, 0.75);
+    } else if (m == 5) {
+        c0 = vec3(0.0, 0.0, 0.02); c1 = vec3(0.35, 0.1, 0.45);
+        c2 = vec3(0.8, 0.3, 0.35); c3 = vec3(0.99, 0.95, 0.8);
+    } else if (m == 6) {
+        c0 = vec3(0.19, 0.07, 0.23); c1 = vec3(0.1, 0.55, 0.85);
+        c2 = vec3(0.45, 0.9, 0.3); c3 = vec3(0.75, 0.1, 0.05);
+    } else {
+        c0 = vec3(0.0, 0.0, 0.55); c1 = vec3(0.0, 0.65, 0.95);
+        c2 = vec3(0.95, 0.9, 0.1); c3 = vec3(0.75, 0.05, 0.0);
+    }
+    vec3 col = mix(c0, c1, smoothstep(0.0, 0.38, t));
+    col = mix(col, c2, smoothstep(0.34, 0.72, t));
+    col = mix(col, c3, smoothstep(0.68, 1.0, t));
+    return fx_lin(col);
+}
+// Edge-preserving disc blur of the source (bilateral-ish), radius in px.
+vec4 bk_bilateral_src(vec2 uv, float radiusPx, int taps, float range) {
+    vec4 centre = fx_src(uv);
+    if (radiusPx < 0.5) return centre;
+    vec4 sum = centre; float wsum = 1.0;
+    for (int i = 0; i < 64; ++i) {
+        if (i >= taps) break;
+        float t = (float(i) + 0.5) / float(taps);
+        float a = float(i) * 2.39996323;
+        float r = radiusPx * sqrt(t);
+        vec4 s = fx_src(uv + fx_uv(vec2(cos(a), sin(a)) * r));
+        float dc = length(s.rgb - centre.rgb);
+        float w = exp(-2.0 * t) * exp(-dc * dc * range);
+        sum += s * w; wsum += w;
+    }
+    return sum / max(wsum, 1e-5);
+}
+float bk_seg_dist(vec2 p, vec2 a, vec2 b) {
+    vec2 pa = p - a; vec2 ba = b - a;
+    float h = clamp(dot(pa, ba) / max(dot(ba, ba), 1e-6), 0.0, 1.0);
+    return length(pa - ba * h);
+}
 
-vec4 aurea_main(vec2 uv) {
-    vec4 orig = fx_straight(fx_src(uv));
-    vec4 bokeh = fx_straight(textureLod(fxa, uv, 0.0));
+float dof_depth(vec2 uv, vec4 orig) {
+    vec4 blurred = fx_straight(textureLod(fxa, uv, 0.0));
     vec4 wide = fx_straight(textureLod(fxb, uv, 0.0));
-    float depth = df_depth(uv, orig, wide, depthSource, invertDepth,
-                           nearPoint, farPoint, depthContrast,
-                           depthGamma);
-    depth = mix(depth, clamp(fx_luma(wide.rgb), 0.0, 1.0),
-                depthSmooth * 0.004);
-    depth = mix(depth, clamp(depthCurve(depth), 0.0, 1.0),
-                curveAmount * 0.01);
-    float focus = focusDistance * 0.01;
-    if (focusFromPoint > 0.5) {
-        vec4 fpOrig = fx_straight(fx_src(focusPoint));
-        vec4 fpWide = fx_straight(textureLod(fxb, focusPoint, 0.0));
-        focus = df_depth(focusPoint, fpOrig, fpWide, depthSource,
-                         invertDepth, nearPoint, farPoint,
-                         depthContrast, depthGamma);
+    float d = bk_depth(uv, orig, blurred, wide, depthSource,
+                       invertDepth, nearPoint, farPoint,
+                       depthContrast, depthGamma);
+    d = mix(d, depthCurve(clamp(d, 0.0, 1.0)), curveAmount * 0.01);
+    return d;
+}
+float dof_focus_depth(vec2 uv) {
+    float fd = 1.0 - focusDistance * 0.01;
+    if (focusByPoint > 0.5 && autoFocus < 0.5) {
+        vec4 o = fx_straight(fx_src(focusPoint));
+        fd = dof_depth(focusPoint, o);
+    } else if (autoFocus > 0.5) {
+        float wsum = 0.0; float dsum = 0.0;
+        for (int gy = -1; gy <= 1; ++gy) {
+            for (int gx = -1; gx <= 1; ++gx) {
+                vec2 p = vec2(0.5) + vec2(float(gx), float(gy)) * 0.13;
+                vec4 o = fx_straight(fx_src(p));
+                vec4 b = fx_straight(textureLod(fxa, p, 0.0));
+                vec4 w = fx_straight(textureLod(fxb, p, 0.0));
+                float sal = bk_saliency(p, o, b, w) + 0.08;
+                dsum += dof_depth(p, o) * sal;
+                wsum += sal;
+            }
+        }
+        fd = dsum / max(wsum, 1e-5);
     }
     if (animateFocus > 0.5) {
-        float t = aurea.time.x * focusPullSpeed * 6.2831853 +
-                  focusPullPhase * 0.0628319;
-        focus = clamp(focus + sin(t) * focusPullRange * 0.005,
-                      0.0, 1.0);
+        float t = aurea.time.x * focusPullSpeed * 6.2831853;
+        fd = clamp(fd + sin(t) * focusPullRange * 0.005, 0.0, 1.0);
     }
-    float range = max(focusRange * 0.01, 0.01);
-    float cocRaw = clamp(abs(depth - focus) / range, 0.0, 1.6);
-    float coc = pow(clamp(cocRaw, 0.0, 1.0), focusFalloff);
-    float side = depth > focus ? foregroundBlur : backgroundBlur;
-    coc = clamp(coc * side * 0.01, 0.0, 1.0);
-    vec3 blurredRgb = mix(bokeh.rgb, wide.rgb,
-                          clamp(cocRaw - 0.55, 0.0, 1.0));
-    blurredRgb = mix(blurredRgb, bokehTint.rgb * fx_luma(blurredRgb),
-                     bokehTintAmount * 0.01 * coc);
-    if (chromaticAmount > 0.05) {
-        vec2 dir = uv - vec2(0.5);
-        vec2 off = fx_uv(dir * chromaticAmount * coc * 4.0);
-        blurredRgb.r = fx_straight(textureLod(fxa, uv + off, 0.0)).r;
-        blurredRgb.b = fx_straight(textureLod(fxa, uv - off, 0.0)).b;
+    return fd;
+}
+float dof_coc(float depth, float focusDepth) {
+    float region = mix(0.015, 0.42,
+                       clamp(focusRegionSize / 50.0, 0.0, 1.0));
+    float delta = depth - focusDepth;
+    float mag = clamp((abs(delta) - region * 0.5) /
+                      max(0.55 - region * 0.5, 0.08), 0.0, 1.0);
+    mag = pow(mag, 0.8);
+    return delta >= 0.0 ? mag : -mag;
+}
+vec4 aurea_main(vec2 uv) {
+    vec4 orig = fx_straight(fx_src(uv));
+    vec4 wide = fx_straight(textureLod(fxb, uv, 0.0));
+    float focusDepth = dof_focus_depth(uv);
+    float depth = dof_depth(uv, orig);
+    float coc = dof_coc(depth, focusDepth);
+    float scale = max(aurea.region.w, 360.0) / 1080.0;
+    float nearPx = radius * 1.15 * scale;
+    float farPx = (differentRadius > 0.5 ? radiusFar : radius) *
+                  1.15 * scale;
+    float myRadius = coc >= 0.0 ? coc * nearPx : -coc * farPx;
+    int taps = int(clamp(12.0 + qualityPct * 0.44, 12.0, 56.0));
+    float gatherR = max(nearPx, farPx);
+    vec3 sum = orig.rgb; float wsum = 1.0;
+    float rot = bokehRotation * 0.0174533;
+    int shape = int(floor(bokehShape + 0.5));
+    for (int i = 0; i < 56; ++i) {
+        if (i >= taps) break;
+        float t = (float(i) + 0.5) / float(taps);
+        float a = float(i) * 2.39996323 + rot;
+        vec2 dir = vec2(cos(a), sin(a));
+        float rr = gatherR * sqrt(t);
+        vec2 offPx = dir * rr;
+        offPx.y *= max(aspectRatio, 0.05);
+        if (shape == 4) offPx.x *= 0.62;
+        vec2 suv = uv + fx_uv(offPx);
+        vec4 s = fx_straight(fx_src(suv));
+        float sDepth = dof_depth(suv, s);
+        float sCoc = dof_coc(sDepth, focusDepth);
+        float sRadius = sCoc >= 0.0 ? sCoc * nearPx : -sCoc * farPx;
+        float distPx = length(offPx);
+        float cover = smoothstep(sRadius + 2.0, max(sRadius - 2.0, 0.0),
+                                 distPx);
+        float shapeW = 1.0;
+        if (shape == 1) shapeW = 0.82 + 0.18 * cos(a * 6.0);
+        else if (shape == 2) shapeW = 0.80 + 0.20 * cos(a * 4.0);
+        else if (shape == 3) shapeW = 0.78 + 0.22 * cos(a * 3.0);
+        float rim = mix(1.0, 0.55 + 1.1 * t, bokehEdge * 0.01);
+        float depthGate = mix(1.0,
+            exp(-abs(sDepth - depth) * 5.0), 1.0 - edgeBleed * 0.01);
+        float w = cover * shapeW * rim * depthGate;
+        w *= smoothstep(0.0, 6.0, max(myRadius, sRadius) + 1.0);
+        float sl = fx_luma(s.rgb);
+        float boost = 1.0 + highlightGlow * 0.06 *
+            smoothstep(highlightThreshold * 0.01, 1.0,
+                       clamp(sl, 0.0, 1.0)) * abs(sCoc);
+        vec3 scol = s.rgb * boost;
+        scol = mix(scol, scol * bokehTint.rgb * 1.6,
+                   bokehTintAmount * 0.01 * abs(sCoc));
+        sum += scol * w * s.a;
+        wsum += w * s.a;
     }
-    float alpha = mix(orig.a, bokeh.a,
-                      clamp(coc * (0.4 + edgeBleed * 0.006), 0.0, 1.0));
-    vec3 rgb = mix(orig.rgb, blurredRgb, coc);
-    rgb += wide.rgb * glowAmount * 0.004 * coc;
-    int view = int(floor(viewMode + 0.5));
-    if (view == 1) {
-        rgb = mix(vec3(depth), depthPalette(depth).rgb,
-                  paletteAmount * 0.01);
+    vec3 rgb = sum / max(wsum, 1e-5);
+    float blurMix = smoothstep(0.5, 7.0, myRadius);
+    rgb = mix(orig.rgb, rgb, blurMix);
+    if (focusClarityEnable > 0.5) {
+        float clarity = exp(-abs(coc) * focusClarityAmount * 0.012);
+        rgb = mix(rgb, orig.rgb, clamp(clarity, 0.0, 1.0) * 0.92);
+    }
+    if (chromaticAmount > 0.5 && myRadius > 1.0) {
+        vec2 cdir = uv - vec2(0.5);
+        float cl = max(length(cdir), 0.001);
+        vec2 coff = fx_uv(cdir / cl * myRadius * chromaticAmount *
+                          0.004);
+        rgb.r = mix(rgb.r, fx_straight(fx_src(uv + coff)).r,
+                    blurMix * 0.6);
+        rgb.b = mix(rgb.b, fx_straight(fx_src(uv - coff)).b,
+                    blurMix * 0.6);
+    }
+    rgb += wide.rgb * glowAmount * 0.0035 *
+           smoothstep(0.35, 0.9, fx_luma(wide.rgb));
+    float alpha = orig.a;
+    if (showFocusMask > 0.5) {
+        rgb = vec3(1.0 - clamp(abs(coc), 0.0, 1.0));
         alpha = 1.0;
-    } else if (view == 2) {
-        rgb = mix(vec3(0.08), vec3(0.2, 1.0, 0.45), 1.0 - coc);
+    } else if (showDepth > 0.5) {
+        rgb = vec3(depth);
         alpha = 1.0;
-    } else if (view == 3 && uv.x > splitPosition * 0.01) {
-        rgb = orig.rgb; alpha = orig.a;
+    } else if (splitCompare > 0.5 && uv.x > splitPosition * 0.01) {
+        rgb = orig.rgb;
     }
-    rgb = df_grade(rgb);
-    rgb = df_texture(uv, rgb);
-    return df_finish(orig, rgb, alpha);
+    rgb = bk_grade(rgb);
+    rgb = bk_texture(uv, rgb);
+    return bk_finish(orig, rgb, alpha);
 }

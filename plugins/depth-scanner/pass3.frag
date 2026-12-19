@@ -112,11 +112,39 @@ float fx_voronoi(vec2 q_p, out vec2 q_id, out float q_edge) {
     return sqrt(q_f1);
 }
 
-vec3 ds_grade(vec3 rgb) {
-    rgb *= vec3(1.0 + temperature * 0.0022, 1.0 + tintShift * 0.0013,
-                1.0 - temperature * 0.0022);
-    float lum = fx_luma(rgb);
-    rgb = mix(vec3(lum), rgb, saturation * 0.01);
+vec4 bf_finish(vec4 orig, vec3 rgb, float alpha) {
+    vec3 blended = fx_blend(orig.rgb, rgb, blendMode);
+    vec3 mixed = mix(orig.rgb, blended, amount * 0.01);
+    mixed = mix(mixed, orig.rgb, blendOriginal * 0.01);
+    float outA = mix(orig.a, alpha, amount * 0.01);
+    outA = mix(outA, orig.a, blendOriginal * 0.01);
+    return fx_out(vec4(mixed, outA));
+}
+int bf_taps(float q) {
+    int qi = int(floor(q + 0.5));
+    if (qi == 0) return 12;
+    if (qi == 1) return 24;
+    if (qi == 3) return 56;
+    return 40;
+}
+vec3 bf_sat(vec3 rgb, float amt) {
+    return mix(vec3(fx_luma(rgb)), rgb, amt);
+}
+vec3 bf_wb(vec3 rgb, float tempAmt, float tintAmt) {
+    return rgb * vec3(1.0 + tempAmt * 0.004, 1.0 + tintAmt * 0.0025,
+                      1.0 - tempAmt * 0.004);
+}
+float bf_hash21(vec2 p) { return fx_hash(p); }
+vec3 bf_grain(vec2 px, float seedVal, float frame) {
+    vec2 g = px + vec2(seedVal * 17.31, seedVal * 9.17) +
+             vec2(frame * 61.7, frame * 37.3);
+    return vec3(fx_hash(g), fx_hash(g + vec2(19.19, 7.73)),
+                fx_hash(g + vec2(3.41, 27.97))) - 0.5;
+}
+
+vec3 bf_grade(vec3 rgb) {
+    rgb = bf_wb(rgb, temperature, tintShift);
+    rgb = bf_sat(rgb, saturation * 0.01);
     if (abs(hueShift) > 0.01) {
         vec3 hsv = fx_rgb2hsv(fx_srgb(max(rgb, vec3(0.0))));
         hsv.x = fract(hsv.x + hueShift / 360.0);
@@ -127,44 +155,43 @@ vec3 ds_grade(vec3 rgb) {
     rgb = pow(max(rgb, vec3(0.0)), vec3(1.0 / max(gamma, 0.05)));
     return rgb;
 }
-vec4 ds_finish(vec4 orig, vec3 rgb, float alpha) {
-    vec3 blended = fx_blend(orig.rgb, rgb, blendMode);
-    vec3 mixed = mix(orig.rgb, blended, amount * 0.01);
-    mixed = mix(mixed, orig.rgb, blendOriginal * 0.01);
-    float outA = mix(orig.a, alpha, amount * 0.01);
-    outA = mix(outA, orig.a, blendOriginal * 0.01);
-    return fx_out(vec4(mixed, outA));
-}
-int ds_taps(float q) {
-    int qi = int(floor(q + 0.5));
-    if (qi == 0) return 12;
-    if (qi == 1) return 24;
-    if (qi == 3) return 56;
-    return 40;
-}
 
-vec3 ds_palette(float d) {
-    float t = fract(d + paletteShift * 0.01);
+vec3 ds_map(float t) {
     if (paletteBanding > 0.5) {
         float bands = floor(paletteBanding + 0.5);
-        t = floor(t * bands) / max(bands - 1.0, 1.0);
+        t = floor(clamp(t, 0.0, 1.0) * bands) / max(bands - 1.0, 1.0);
     }
-    int p = int(floor(palette + 0.5));
-    if (p == 5) return customGradient(clamp(t, 0.0, 1.0)).rgb;
+    int p = int(floor(colormap + 0.5));
+    if (p == 13) return customGradient(clamp(t, 0.0, 1.0)).rgb;
     vec3 c0; vec3 c1; vec3 c2; vec3 c3;
-    if (p == 1) { c0 = vec3(0.10,0.05,0.45); c1 = vec3(0.05,0.55,0.85);
-                  c2 = vec3(0.20,0.85,0.35); c3 = vec3(0.98,0.85,0.15); }
-    else if (p == 2) { c0 = vec3(0.01,0.05,0.20); c1 = vec3(0.02,0.30,0.55);
-                  c2 = vec3(0.10,0.65,0.75); c3 = vec3(0.85,0.97,0.95); }
-    else if (p == 3) { c0 = vec3(0.02,0.01,0.08); c1 = vec3(0.45,0.08,0.35);
-                  c2 = vec3(0.90,0.35,0.15); c3 = vec3(0.99,0.90,0.65); }
-    else if (p == 4) { c0 = vec3(0.05,0.12,0.05); c1 = vec3(0.15,0.45,0.20);
-                  c2 = vec3(0.55,0.80,0.30); c3 = vec3(0.98,0.95,0.70); }
-    else { c0 = vec3(0.0,0.0,0.05); c1 = vec3(0.55,0.05,0.45);
-           c2 = vec3(0.95,0.45,0.05); c3 = vec3(1.0,0.98,0.85); }
-    vec3 col = mix(c0, c1, smoothstep(0.0, 0.4, t));
-    col = mix(col, c2, smoothstep(0.35, 0.75, t));
-    col = mix(col, c3, smoothstep(0.7, 1.0, t));
+    if (p == 1) { c0=vec3(0.19,0.07,0.23); c1=vec3(0.13,0.55,0.85);
+                  c2=vec3(0.35,0.85,0.30); c3=vec3(0.85,0.15,0.10); }
+    else if (p == 2) { c0=vec3(0.27,0.00,0.33); c1=vec3(0.13,0.45,0.55);
+                  c2=vec3(0.20,0.75,0.35); c3=vec3(0.99,0.91,0.14); }
+    else if (p == 3) { c0=vec3(0.00,0.00,0.02); c1=vec3(0.35,0.07,0.42);
+                  c2=vec3(0.85,0.30,0.25); c3=vec3(0.99,0.95,0.75); }
+    else if (p == 4) { c0=vec3(0.00,0.00,0.02); c1=vec3(0.42,0.05,0.45);
+                  c2=vec3(0.92,0.42,0.08); c3=vec3(0.99,0.98,0.80); }
+    else if (p == 5) { c0=vec3(0.05,0.03,0.53); c1=vec3(0.55,0.05,0.65);
+                  c2=vec3(0.95,0.45,0.15); c3=vec3(0.94,0.97,0.13); }
+    else if (p == 6) { c0=vec3(0.00,0.00,0.55); c1=vec3(0.00,0.75,0.95);
+                  c2=vec3(0.95,0.90,0.10); c3=vec3(0.65,0.00,0.00); }
+    else if (p == 7) { c0=vec3(0.01,0.05,0.22); c1=vec3(0.02,0.35,0.60);
+                  c2=vec3(0.10,0.70,0.75); c3=vec3(0.88,0.98,0.95); }
+    else if (p == 8) { c0=vec3(0.05,0.00,0.00); c1=vec3(0.75,0.08,0.00);
+                  c2=vec3(0.98,0.65,0.05); c3=vec3(1.00,1.00,0.95); }
+    else if (p == 9) { c0=vec3(0.05,0.05,0.08); c1=vec3(0.32,0.36,0.42);
+                  c2=vec3(0.68,0.72,0.75); c3=vec3(0.98,0.98,0.96); }
+    else if (p == 10) { c0=vec3(0.55,0.00,0.85); c1=vec3(0.05,0.45,0.95);
+                  c2=vec3(0.15,0.85,0.35); c3=vec3(0.98,0.25,0.10); }
+    else if (p == 11) { c0=vec3(0.00,0.13,0.30); c1=vec3(0.35,0.35,0.45);
+                  c2=vec3(0.65,0.62,0.45); c3=vec3(0.99,0.92,0.30); }
+    else if (p == 12) { c0=vec3(0.10,0.08,0.25); c1=vec3(0.55,0.30,0.45);
+                  c2=vec3(0.90,0.75,0.65); c3=vec3(0.15,0.10,0.30); }
+    else { c0=vec3(0.0); c1=vec3(0.33); c2=vec3(0.66); c3=vec3(1.0); }
+    vec3 col = mix(c0, c1, smoothstep(0.0, 0.38, t));
+    col = mix(col, c2, smoothstep(0.33, 0.72, t));
+    col = mix(col, c3, smoothstep(0.68, 1.0, t));
     return fx_lin(col);
 }
 vec4 aurea_main(vec2 uv) {
@@ -172,42 +199,44 @@ vec4 aurea_main(vec2 uv) {
     vec4 blurred = fx_straight(textureLod(fxa, uv, 0.0));
     vec4 field = textureLod(fxb, uv, 0.0);
     float depth = clamp(field.r, 0.0, 1.0);
-    float edge = field.g * edgeEnhance * 0.01;
-    int view = int(floor(viewMode + 0.5));
-    vec3 rgb = orig.rgb;
-    float alpha = orig.a;
-    if (view == 0) {
-        rgb = vec3(depth);
-    } else if (view == 1) {
-        rgb = ds_palette(depth);
-    } else if (view == 2) {
-        float fogF = smoothstep(fogStart * 0.01, max(fogEnd * 0.01, 0.01),
-                                1.0 - depth);
-        fogF *= 1.0 - fogHeight * 0.01 * smoothstep(0.4, 1.0, uv.y);
-        vec3 fogCol = mix(fogColor.rgb, fogFarColor.rgb,
-                          clamp(1.0 - depth, 0.0, 1.0));
-        rgb = mix(orig.rgb, fogCol, clamp(fogF * fogAmount * 0.01,
-                                          0.0, 1.0));
-        rgb += blurred.rgb * glowAmount * 0.002 * fogF;
-    } else if (view == 4) {
-        rgb = ds_palette(depth) * 0.85;
-    } else {
+    int md = int(floor(mode + 0.5));
+    vec3 rgb; float alpha = orig.a;
+    if (md == 1) {
+        float lo = sliceMinimum * 0.01; float hi = sliceMaximum * 0.01;
+        float soft = max(softBorder * 0.01, 0.001);
+        float keep = smoothstep(lo - soft, lo + soft, depth) *
+                     (1.0 - smoothstep(hi - soft, hi + soft, depth));
+        int bg = int(floor(sliceBackground + 0.5));
+        if (bg == 0) { rgb = orig.rgb; alpha = orig.a * keep; }
+        else if (bg == 1) {
+            rgb = mix(orig.rgb * 0.22, orig.rgb, keep);
+        } else if (bg == 2) {
+            rgb = mix(blurred.rgb * 0.75, orig.rgb, keep);
+            alpha = mix(blurred.a, orig.a, keep);
+        } else {
+            rgb = mix(vec3(0.18), orig.rgb, keep);
+        }
+    } else if (md == 2) {
+        rgb = mix(orig.rgb, ds_map(depth), 0.55);
+    } else if (md == 3) {
+        float fogF = pow(1.0 - depth, 1.6) * fogAmount * 0.01;
+        rgb = mix(orig.rgb, fogColor.rgb, clamp(fogF, 0.0, 0.95));
+        rgb += blurred.rgb * 0.05 * fogF;
+    } else if (md == 4) {
         float dd = depth - focusDistance * 0.01;
-        float coc = clamp(abs(dd) / max(focusRange * 0.01, 0.01), 0.0, 1.0);
-        coc = pow(coc * coc * (3.0 - 2.0 * coc), max(focusFalloff, 0.05));
-        coc *= (dd > 0.0 ? foregroundBlur : backgroundBlur) * 0.01;
-        coc = clamp(coc, 0.0, 1.0);
+        float coc = clamp(abs(dd) / max(focusRange * 0.01, 0.01),
+                          0.0, 1.0);
+        coc = coc * coc * (3.0 - 2.0 * coc);
         rgb = mix(orig.rgb, blurred.rgb, coc);
         alpha = mix(orig.a, blurred.a, coc);
-        vec3 bokeh = fx_bright(blurred, 0.55, 0.35).rgb;
-        rgb += bokeh * bokehBoost * 0.006 * coc;
-        rgb += blurred.rgb * glowAmount * 0.0012 * coc;
-        if (view == 5 && uv.x < splitPosition * 0.01)
-            rgb = vec3(depth);
+        rgb += fx_bright(blurred, 0.5, 0.4).rgb *
+               bokehBoost * 0.005 * coc;
+    } else {
+        rgb = ds_map(depth);
     }
-    rgb = mix(rgb, edgeColor.rgb, clamp(edge, 0.0, 0.9));
+    rgb = mix(rgb, edgeColor.rgb,
+              clamp(field.g * edgeOverlay * 0.01, 0.0, 0.9));
     float dith = (fx_hash(fx_px(uv) + float(seed)) - 0.5) *
                  ditherAmount * 0.002;
-    rgb = ds_grade(rgb + vec3(dith));
-    return ds_finish(orig, rgb, alpha);
+    return bf_finish(orig, bf_grade(rgb + vec3(dith)), alpha);
 }

@@ -105,3 +105,20 @@ named input sampler (e.g. `fxa`).
   the limitation. Never claim the approximation is the original algorithm.
 - Names are for search compatibility; descriptions carry the independent /
   not-affiliated line. No original presets, LUTs, textures or code.
+
+## Research-first quality rule (user feedback, 2026-12-19)
+
+First versions worked but looked far below the originals. Before writing or
+reworking an effect: research the original (vendor docs, tutorials, control
+lists, promo look) and relevant Shadertoy techniques with web search, record
+sources in `docs/research/<group>.md`, and implement the core algorithm
+properly with own maths. Do NOT copy Shadertoy code (licences vary, often
+non-commercial) — learn the technique, write your own. Match the original's
+control names, order, ranges and defaults where documented; the default look
+must resemble the original's promo, not a generic approximation. Adding
+generic pro sections does not compensate for a weak core effect.
+
+Usability (user: v1 was "very hard to use"): main/original controls first in
+original order, defaults immediately usable like the promo, sensible ranges,
+clear labels with units, generic finishing sections last. A flat list of
+60 params with clutter first is a failure even if each param works.

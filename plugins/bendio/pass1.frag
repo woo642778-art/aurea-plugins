@@ -131,93 +131,210 @@ int own_taps(float q_q) {
     if (q_i == 2) return 40;
     return 56;
 }
-float own_time(float q_speed, float q_phase) {
-    return aurea.time.x * q_speed + q_phase;
+// Perceptual Lab-like space (own approximation) for colour distances.
+vec3 own_lab(vec3 q_lin) {
+    vec3 q_s = fx_srgb(clamp(q_lin, vec3(0.0), vec3(1.5)));
+    vec3 q_xyz = vec3(dot(q_s, vec3(0.4124, 0.3576, 0.1805)),
+                      dot(q_s, vec3(0.2126, 0.7152, 0.0722)),
+                      dot(q_s, vec3(0.0193, 0.1192, 0.9505)));
+    q_xyz /= vec3(0.9505, 1.0, 1.089);
+    vec3 q_f = mix(7.787 * q_xyz + vec3(0.1379),
+                   pow(max(q_xyz, vec3(0.0)), vec3(0.3333)),
+                   step(vec3(0.008856), q_xyz));
+    return vec3(1.16 * q_f.y - 0.16, 5.0 * (q_f.x - q_f.y), 2.0 * (q_f.y - q_f.z));
+}
+float own_lab_dist2(vec3 q_a, vec3 q_b) {
+    vec3 q_d = own_lab(q_a) - own_lab(q_b);
+    q_d.x *= 0.65;
+    return dot(q_d, q_d);
+}
+float own_skin(vec3 q_rgb) {
+    vec3 q_hsv = fx_rgb2hsv(clamp(q_rgb, vec3(0.0), vec3(1.0)));
+    float q_h = smoothstep(0.015, 0.05, q_hsv.x) * (1.0 - smoothstep(0.09, 0.15, q_hsv.x));
+    float q_s = smoothstep(0.10, 0.28, q_hsv.y) * (1.0 - smoothstep(0.65, 0.9, q_hsv.y));
+    float q_v = smoothstep(0.12, 0.3, q_hsv.z);
+    return q_h * q_s * q_v;
+}
+float own_soft_knee(float q_x, float q_soft) {
+    // 0 below 0, ~q_x above, smooth in between (softplus-like, own form).
+    float q_s = max(q_soft, 0.0001);
+    return q_s * log(1.0 + exp(clamp(q_x / q_s, -30.0, 30.0)));
 }
 
-vec2 bendio_warp(vec2 q_uv, float q_anim) {
-    vec2 q_px = fx_px(q_uv);
-    vec2 q_ctr = fx_px(centerPoint);
-    vec2 q_d = q_px - q_ctr;
-    float q_r = length(q_d);
-    float q_fall = exp(-pow(q_r / max(bendRadius, 1.0), bendFalloff));
-    float q_amt = bendAmount * 0.01 * q_anim;
-    int q_mode = int(floor(bendMode + 0.5));
-    vec2 q_out = q_d;
-    if (q_mode == 0 || q_mode == 6) {
-        vec2 q_dir = fx_dir(bendAngle);
-        vec2 q_perp = vec2(-q_dir.y, q_dir.x);
-        float q_along = dot(q_d, q_dir);
-        float q_side = dot(q_d, q_perp);
-        q_side -= q_amt * 240.0 * q_fall * sin(q_along / max(bendRadius, 1.0) * 1.57);
-        q_out = q_dir * q_along + q_perp * q_side;
+// Bendio geometry: source coords (x along Start->End, y across).
+// Forward arc: radius R = L/theta, centre at (0, R) in bend space.
+float bendio_profile(float q_t) {
+    int q_m = int(floor(bendProfile + 0.5));
+    if (q_m == 1) return q_t * q_t * (3.0 - 2.0 * q_t);
+    if (q_m == 2) return q_t * q_t;
+    if (q_m == 3) return 1.0 - (1.0 - q_t) * (1.0 - q_t);
+    return q_t;
+}
+vec2 bendio_forward(vec2 q_src_px, vec2 q_s, vec2 q_u, vec2 q_n,
+                    float q_len, float q_theta) {
+    vec2 q_rel = q_src_px - q_s;
+    float q_x = dot(q_rel, q_u);
+    float q_y = dot(q_rel, q_n);
+    vec2 q_local;
+    if (abs(q_theta) < 0.0005) {
+        q_local = vec2(q_x, q_y);
+    } else if (q_x < 0.0 && renderPreBend < 0.5) {
+        q_local = vec2(q_x, q_y);
+    } else if (q_x > q_len && renderPostBend < 0.5) {
+        float q_r = q_len / q_theta;
+        vec2 q_b = vec2(q_r * sin(q_theta), q_r * (1.0 - cos(q_theta)));
+        vec2 q_tan = vec2(cos(q_theta), sin(q_theta));
+        vec2 q_nor = vec2(-sin(q_theta), cos(q_theta));
+        q_local = q_b + (q_x - q_len) * q_tan + q_y * q_nor;
+    } else {
+        float q_r = q_len / q_theta;
+        float q_phi = q_theta * bendio_profile(clamp(q_x / q_len, -1.0, 2.0));
+        float q_rho = q_r - q_y;
+        q_local = vec2(q_rho * sin(q_phi), q_r - q_rho * cos(q_phi));
     }
-    if (q_mode == 1 || q_mode == 6) {
-        float q_tw = radians(twistAmount) * q_anim
-                   * exp(-pow(q_r / max(bendRadius, 1.0), twistFalloff));
-        q_out = fx_rot(q_out, q_tw);
+    return q_s + q_u * q_local.x + q_n * q_local.y;
+}
+// Sample one candidate region; returns premultiplied colour, a=0 if invalid.
+vec4 bendio_sample(vec2 q_src_px, float q_x, float q_y, float q_len) {
+    vec2 q_uv = fx_uv(q_src_px);
+    vec4 q_c = fx_src(own_edge_uv(q_uv, edgeMode));
+    if (edgeFeather > 0.5) {
+        float q_d = min(min(q_uv.x, 1.0 - q_uv.x), min(q_uv.y, 1.0 - q_uv.y));
+        q_c *= smoothstep(0.0, edgeFeather / max(aurea.region.z, 1.0), q_d);
     }
-    if (q_mode == 2 || q_mode == 6) {
-        vec2 q_wdir = fx_dir(waveAngle);
-        float q_ph = dot(q_d, q_wdir) / max(waveLength, 1.0) * 6.2831853
-                   - aurea.time.x * waveSpeed * 6.2831853;
-        q_out += vec2(-q_wdir.y, q_wdir.x) * sin(q_ph) * waveAmount * q_fall;
+    return q_c;
+}
+vec4 bendio_render(vec2 q_px, float q_theta) {
+    vec2 q_s = fx_px(startPoint);
+    vec2 q_e = fx_px(endPoint);
+    vec2 q_axis = q_e - q_s;
+    float q_len = max(length(q_axis), 8.0);
+    vec2 q_u = q_axis / q_len;
+    vec2 q_n = vec2(-q_u.y, q_u.x);
+    vec2 q_rel = q_px - q_s;
+    float q_sx = dot(q_rel, q_u);
+    float q_sy = dot(q_rel, q_n) / max(widthRatio, 0.05);
+    q_sy += bendOffset;
+    vec4 q_pre = vec4(0.0);
+    vec4 q_arc = vec4(0.0);
+    vec4 q_post = vec4(0.0);
+    float q_thick = thicknessScale * 0.01;
+    if (abs(q_theta) < 0.0005) {
+        vec2 q_src = q_s + q_u * q_sx + q_n * (q_sy / q_thick);
+        return bendio_sample(q_src, q_sx, q_sy, q_len);
     }
-    if (q_mode == 3 || q_mode == 6) {
-        q_out.x *= 1.0 + squeezeX * 0.01 * q_fall;
-        q_out.y *= 1.0 + squeezeY * 0.01 * q_fall;
+    float q_r = q_len / q_theta;
+    // Pre-bend rigid region.
+    if (renderPreBend < 1.5 && q_sx < 0.0) {
+        vec2 q_src = q_s + q_u * q_sx + q_n * (q_sy / q_thick);
+        q_pre = bendio_sample(q_src, q_sx, q_sy, q_len);
+        if (renderPreBend > 0.5) q_pre = vec4(0.0);
     }
-    if (q_mode == 4 || q_mode == 6) {
-        float q_b = 1.0 + bulgeAmount * 0.01 * q_fall;
-        q_out /= max(q_b, 0.05);
+    // Arc region (try wrap candidates for bends past 180 deg).
+    {
+        float q_rho = length(vec2(q_sx, q_r - q_sy));
+        float q_y = (q_r - q_rho);
+        if (preserveThickness < 0.5) q_y *= 1.0 + stretchComp * 0.01;
+        q_y = q_y / q_thick * (1.0 + stretchComp * 0.004);
+        float q_phi0 = atan(q_sx, q_r - q_sy);
+        for (int q_k = -1; q_k <= 1; ++q_k) {
+            float q_phi = q_phi0 + float(q_k) * 6.2831853;
+            float q_t = q_phi / q_theta;
+            float q_x = q_t * q_len;
+            bool q_in = q_t >= -0.001 && q_t <= 1.001;
+            if (renderPreBend > 0.5 && renderPreBend < 1.5 && q_t < 0.0) q_in = q_t >= -1.0;
+            if (renderPostBend > 0.5 && renderPostBend < 1.5 && q_t > 1.0) q_in = q_t <= 2.0;
+            if (q_in && q_arc.a < 0.999) {
+                vec2 q_src = q_s + q_u * q_x + q_n * q_y;
+                vec4 q_c = bendio_sample(q_src, q_x, q_y, q_len);
+                q_arc = q_c + q_arc * (1.0 - q_c.a);
+            }
+        }
     }
-    if (q_mode == 5 || q_mode == 6) {
-        float q_p = 1.0 - pinchAmount * 0.01 * q_fall;
-        q_out *= clamp(q_p, 0.05, 3.0);
+    // Post-bend rigid region, rotated by the full bend angle.
+    if (renderPostBend < 1.5) {
+        vec2 q_b = vec2(q_r * sin(q_theta), q_r * (1.0 - cos(q_theta)));
+        vec2 q_tan = vec2(cos(q_theta), sin(q_theta));
+        vec2 q_nor = vec2(-sin(q_theta), cos(q_theta));
+        vec2 q_d = vec2(q_sx, q_sy) - q_b;
+        float q_x = q_len + dot(q_d, q_tan);
+        float q_y = dot(q_d, q_nor) / q_thick;
+        if (q_x >= q_len - 0.5) {
+            vec2 q_src = q_s + q_u * q_x + q_n * q_y;
+            q_post = bendio_sample(q_src, q_x, q_y, q_len);
+            if (renderPostBend > 0.5) q_post = vec4(0.0);
+        }
     }
-    q_out = fx_rot(q_out, rotationAmount);
-    q_out /= max(scaleAmount * 0.01, 0.01);
-    if (noiseWarp > 0.01) {
-        vec2 q_np = q_px / max(noiseScale, 1.0) + float(seed) * 0.37;
-        float q_t = aurea.time.x * noiseSpeed;
-        vec2 q_n = vec2(fx_fbm(q_np + vec2(q_t, 0.0), 4),
-                        fx_fbm(q_np + vec2(31.7, q_t), 4)) - vec2(0.5);
-        q_out += q_n * noiseWarp * 2.0 * q_fall;
+    float q_op = compositeOpacity * 0.01;
+    q_post *= q_op;
+    int q_op_mode = int(floor(compositeOperator + 0.5));
+    vec4 q_out;
+    if (q_op_mode == 1) {
+        q_out = q_pre + q_arc * (1.0 - q_pre.a);
+        q_out = q_out + q_post * (1.0 - q_out.a);
+    } else if (q_op_mode == 2) {
+        q_out = clamp(q_pre + q_arc + q_post, vec4(0.0), vec4(1.5));
+    } else {
+        q_out = q_post + q_arc * (1.0 - q_post.a);
+        q_out = q_out + q_pre * (1.0 - q_out.a);
     }
-    vec2 q_res = q_ctr + q_out + vec2(offsetX, offsetY);
-    if (invertWarp > 0.5) q_res = q_px * 2.0 - q_res;
-    return fx_uv(q_res);
+    return q_out;
 }
 vec4 own_effect_main(vec2 uv) {
-    float anim = 1.0;
+    float theta = radians(bend);
     if (animateBend > 0.5) {
-        anim = 0.72 + 0.28 * sin((aurea.time.x * animSpeed + animPhase) * 6.2831853);
+        float t = aurea.time.x * springSpeed;
+        float spring = sin(t * 6.2831853) * exp(-fract(t) * (2.2 - overshoot * 0.018));
+        theta += radians(animAmount) * spring;
     }
-    vec2 wuv = bendio_warp(uv, anim);
-    vec2 coff = fx_uv(fx_dir(chromaAngle) * chromaSplit);
-    vec4 col;
-    if (blurAmount > 0.25) {
-        int taps = own_taps(blurQuality);
-        vec4 acc = vec4(0.0);
-        for (int i = 0; i < 56; ++i) {
-            if (i >= taps) break;
-            float t = (float(i) + 0.5) / float(taps);
-            float ang = float(i) * 2.39996323;
-            vec2 off = fx_uv(vec2(cos(ang), sin(ang)) * blurAmount * sqrt(t));
-            acc += fx_src(own_edge_uv(wuv + off, edgeMode));
+    vec2 px = fx_px(uv);
+    px = fx_px(vec2(0.5)) + fx_rot(px - fx_px(vec2(0.5)), -rotationAmount)
+         / max(scaleAmount * 0.01, 0.05) - vec2(offsetX, offsetY);
+    vec4 col = vec4(0.0);
+    int samples = motionBlur > 0.5 ? int(clamp(motionSamples, 1.0, 9.0)) : 1;
+    for (int i = 0; i < 9; ++i) {
+        if (i >= samples) break;
+        float f = samples > 1 ? (float(i) / float(samples - 1) - 0.5) : 0.0;
+        vec2 jitter = vec2(0.0);
+        if (antialias > 0.05 && samples == 1) {
+            jitter = (fx_hash2(floor(px) + float(seed)) - vec2(0.5)) * antialias;
         }
-        col = acc / float(taps);
-    } else {
-        col = fx_src(own_edge_uv(wuv, edgeMode));
+        col += bendio_render(px + jitter, theta + radians(motionBlur) * f);
     }
+    col /= float(samples);
     if (chromaSplit > 0.05) {
-        float rr = fx_src(own_edge_uv(wuv + coff, edgeMode)).r;
-        float bb = fx_src(own_edge_uv(wuv - coff, edgeMode)).b;
+        vec2 coff = vec2(chromaSplit, 0.0);
+        float rr = bendio_render(px + coff, theta).r;
+        float bb = bendio_render(px - coff, theta).b;
         col = vec4(rr, col.g, bb, col.a);
     }
-    if (alphaFeather > 0.5) {
-        float d = length(uv - centerPoint) * 1.4142;
-        col.a *= 1.0 - smoothstep(1.0 - alphaFeather * 0.01, 1.15, d);
+    // Soft shadow cast by the bent part onto the rigid part.
+    if (shadowAmount > 0.5) {
+        vec2 soff = fx_dir(shadowAngle) * shadowSoftness;
+        float occ = bendio_render(px - soff, theta).a;
+        float sh = occ * (1.0 - col.a * 0.55) * shadowAmount * 0.01;
+        col.rgb *= 1.0 - clamp(sh, 0.0, 0.85);
+        col.a = max(col.a, sh * 0.35);
+    }
+    if (showAttachPoints > 0.5) {
+        vec2 s = fx_px(startPoint);
+        vec2 e = fx_px(endPoint);
+        vec2 axis = e - s;
+        float len = max(length(axis), 8.0);
+        vec2 u = axis / len;
+        vec2 n = vec2(-u.y, u.x);
+        vec2 pts[4];
+        pts[0] = attachPoint1; pts[1] = attachPoint2;
+        pts[2] = attachPoint3; pts[3] = attachPoint4;
+        for (int i = 0; i < 4; ++i) {
+            vec2 fwd = bendio_forward(fx_px(pts[i]), s, u, n, len, theta);
+            float d = length(px - fwd);
+            float ring = smoothstep(attachSize * 0.5, attachSize * 0.5 - 2.0, d)
+                       - smoothstep(attachSize * 0.28, attachSize * 0.28 - 2.0, d);
+            float dotm = smoothstep(3.0, 1.5, d);
+            float m = clamp(ring + dotm, 0.0, 1.0);
+            col = mix(col, vec4(attachColor.rgb, 1.0), m);
+        }
     }
     vec4 src = fx_src(uv);
     return mix(src, col, clamp(amount * 0.01, 0.0, 1.0));
@@ -237,45 +354,41 @@ vec4 own_finish(vec4 q_eff, vec2 q_uv) {
     vec4 q_src = fx_src(q_uv);
     vec4 q_base = fx_straight(q_src);
     vec4 q_c = fx_straight(q_eff);
-    if (bloomAmount > 0.5 && bloomRadius > 0.5) {
-        float q_th = bloomThreshold * 0.01;
-        vec4 q_b = fx_bright(q_eff, q_th, 0.25);
-        q_b += fx_bright(fx_src(q_uv + fx_uv(vec2(bloomRadius, 0.0))), q_th, 0.25);
-        q_b += fx_bright(fx_src(q_uv - fx_uv(vec2(bloomRadius, 0.0))), q_th, 0.25);
-        q_b += fx_bright(fx_src(q_uv + fx_uv(vec2(0.0, bloomRadius))), q_th, 0.25);
-        q_b += fx_bright(fx_src(q_uv - fx_uv(vec2(0.0, bloomRadius))), q_th, 0.25);
-        q_c.rgb += (q_b.rgb / 5.0) * (bloomAmount * 0.01);
+    if (bloomAmount > 0.5) {
+        vec4 q_acc = vec4(0.0);
+        float q_wsum = 0.0;
+        for (int q_i = 0; q_i < 16; ++q_i) {
+            float q_t = (float(q_i) + 0.5) / 16.0;
+            float q_a = float(q_i) * 2.39996323;
+            vec2 q_off = fx_uv(vec2(cos(q_a), sin(q_a)) * bloomRadius * sqrt(q_t));
+            float q_w = exp(-2.4 * q_t);
+            q_acc += fx_bright(fx_src(q_uv + q_off), bloomThreshold * 0.01, 0.35) * q_w;
+            q_wsum += q_w;
+        }
+        q_c.rgb += (q_acc.rgb / max(q_wsum, 1e-5)) * (bloomAmount * 0.01);
     }
-    float q_temp = gradeTemperature * 0.01;
-    float q_tint = gradeTint * 0.01;
-    q_c.rgb *= vec3(1.0 + q_temp * 0.35, 1.0 - q_tint * 0.22, 1.0 - q_temp * 0.35);
+    q_c.rgb *= vec3(1.0 + gradeTemperature * 0.003,
+                    1.0 - gradeTint * 0.0022,
+                    1.0 - gradeTemperature * 0.003);
     q_c.rgb *= gradeBrightness * 0.01;
-    q_c.rgb = (q_c.rgb - vec3(0.18)) * (gradeContrast * 0.01) + vec3(0.18);
     q_c.rgb = pow(max(q_c.rgb, vec3(0.0)), vec3(1.0 / max(gradeGamma, 0.05)));
-    q_c.rgb = own_sat(q_c.rgb, gradeSaturation * 0.01);
+    q_c.rgb = (q_c.rgb - vec3(0.18)) * (gradeContrast * 0.01) + vec3(0.18);
+    q_c.rgb = own_sat(max(q_c.rgb, vec3(0.0)), gradeSaturation * 0.01);
     if (abs(gradeHue) > 0.001) {
         vec3 q_hsv = fx_rgb2hsv(max(q_c.rgb, vec3(0.0)));
         q_hsv.x = fract(q_hsv.x + gradeHue / 6.2831853);
         q_c.rgb = fx_hsv2rgb(q_hsv);
     }
-    if (pulseAmount > 0.5) {
-        float q_p = sin(aurea.time.x * pulseSpeed * 6.2831853 + fx_hash1(seed) * 6.2831853);
-        q_c.rgb *= 1.0 + q_p * (pulseAmount * 0.01) * 0.45;
-    }
     if (vignetteAmount > 0.5) {
-        float q_d = length(q_uv - vec2(0.5)) * 1.4142;
-        float q_r = vignetteRadius * 0.01;
-        float q_v = smoothstep(q_r, q_r + max(vignetteSoftness * 0.01, 0.01), q_d);
-        q_c.rgb *= 1.0 - q_v * (vignetteAmount * 0.01);
+        float q_d = length((q_uv - vec2(0.5)) * vec2(1.0, 0.82)) * 1.55;
+        q_c.rgb *= 1.0 - smoothstep(vignetteRadius * 0.01, vignetteRadius * 0.01 + 0.65, q_d) * (vignetteAmount * 0.01);
     }
     if (grainAmount > 0.5) {
-        float q_frame = grainAnimated > 0.5 ? floor(aurea.time.x * 24.0) : 0.0;
-        vec2 q_cell = floor(fx_px(q_uv) / max(grainSize, 0.25));
-        float q_g = fx_hash(q_cell + vec2(seed, q_frame * 13.7));
-        float q_g2 = fx_hash(q_cell * 1.31 + vec2(q_frame * 7.1, seed));
-        vec3 q_grain = vec3(q_g, mix(q_g, q_g2, 0.5), q_g2) - vec3(0.5);
-        q_c.rgb += q_grain * (grainAmount * 0.01) * 0.35
-                 * (0.35 + 0.65 * (1.0 - clamp(fx_luma(q_c.rgb), 0.0, 1.0)));
+        float q_frame = floor(aurea.time.x * 24.0);
+        vec2 q_cell = floor(fx_px(q_uv) / max(grainSize, 0.3));
+        float q_g = fx_hash(q_cell + vec2(seed, q_frame * 13.7)) - 0.5;
+        float q_lum = clamp(fx_luma(q_c.rgb), 0.0, 1.0);
+        q_c.rgb += q_g * (grainAmount * 0.01) * 0.30 * (0.35 + 0.65 * (1.0 - q_lum));
     }
     float q_mix = clamp(masterMix * 0.01, 0.0, 1.0);
     vec3 q_blended = fx_blend(q_base.rgb, max(q_c.rgb, vec3(0.0)),

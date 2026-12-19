@@ -131,128 +131,168 @@ int own_taps(float q_q) {
     if (q_i == 2) return 40;
     return 56;
 }
-float own_time(float q_speed, float q_phase) {
-    return aurea.time.x * q_speed + q_phase;
+// Perceptual Lab-like space (own approximation) for colour distances.
+vec3 own_lab(vec3 q_lin) {
+    vec3 q_s = fx_srgb(clamp(q_lin, vec3(0.0), vec3(1.5)));
+    vec3 q_xyz = vec3(dot(q_s, vec3(0.4124, 0.3576, 0.1805)),
+                      dot(q_s, vec3(0.2126, 0.7152, 0.0722)),
+                      dot(q_s, vec3(0.0193, 0.1192, 0.9505)));
+    q_xyz /= vec3(0.9505, 1.0, 1.089);
+    vec3 q_f = mix(7.787 * q_xyz + vec3(0.1379),
+                   pow(max(q_xyz, vec3(0.0)), vec3(0.3333)),
+                   step(vec3(0.008856), q_xyz));
+    return vec3(1.16 * q_f.y - 0.16, 5.0 * (q_f.x - q_f.y), 2.0 * (q_f.y - q_f.z));
+}
+float own_lab_dist2(vec3 q_a, vec3 q_b) {
+    vec3 q_d = own_lab(q_a) - own_lab(q_b);
+    q_d.x *= 0.65;
+    return dot(q_d, q_d);
+}
+float own_skin(vec3 q_rgb) {
+    vec3 q_hsv = fx_rgb2hsv(clamp(q_rgb, vec3(0.0), vec3(1.0)));
+    float q_h = smoothstep(0.015, 0.05, q_hsv.x) * (1.0 - smoothstep(0.09, 0.15, q_hsv.x));
+    float q_s = smoothstep(0.10, 0.28, q_hsv.y) * (1.0 - smoothstep(0.65, 0.9, q_hsv.y));
+    float q_v = smoothstep(0.12, 0.3, q_hsv.z);
+    return q_h * q_s * q_v;
+}
+float own_soft_knee(float q_x, float q_soft) {
+    // 0 below 0, ~q_x above, smooth in between (softplus-like, own form).
+    float q_s = max(q_soft, 0.0001);
+    return q_s * log(1.0 + exp(clamp(q_x / q_s, -30.0, 30.0)));
 }
 
-float despill_amount(vec3 q_rgb, out float q_spill) {
-    int q_m = int(floor(keyMode + 0.5));
-    float q_dom;
-    float q_other;
-    if (q_m == 1) { q_dom = q_rgb.b; q_other = max(q_rgb.r, q_rgb.g); }
-    else if (q_m == 2) { q_dom = q_rgb.r; q_other = max(q_rgb.g, q_rgb.b); }
-    else if (q_m == 3) {
-        vec3 q_h = fx_rgb2hsv(max(q_rgb, vec3(0.0)));
-        vec3 q_kh = fx_rgb2hsv(max(keyColor.rgb, vec3(0.0)));
-        float q_dh = abs(q_h.x - q_kh.x);
-        q_dh = min(q_dh, 1.0 - q_dh);
-        q_spill = clamp(1.0 - q_dh * 6.0, 0.0, 1.0) * q_h.y;
-        return q_spill;
-    } else { q_dom = q_rgb.g; q_other = max(q_rgb.r, q_rgb.b); }
-    q_spill = clamp((q_dom - q_other) * 2.2, 0.0, 1.0);
-    return q_spill;
-}
-vec3 despill_apply(vec3 q_rgb, float q_w) {
-    int q_m = int(floor(keyMode + 0.5));
-    int q_method = int(floor(despillMode + 0.5));
-    vec3 q_out = q_rgb;
-    float q_lum = fx_luma(q_rgb);
-    if (q_method == 1) {
-        q_out = mix(q_rgb, vec3(q_lum), q_w);
-    } else if (q_method == 2) {
-        vec3 q_hsv = fx_rgb2hsv(max(q_rgb, vec3(0.0)));
-        q_hsv.x = fract(q_hsv.x + hueRotateAmount / 6.2831853 * q_w);
-        q_hsv.y *= 1.0 - q_w * 0.45;
-        q_out = fx_hsv2rgb(q_hsv);
-    } else if (q_method == 3) {
-        float q_avg = (q_rgb.r + q_rgb.g + q_rgb.b) / 3.0;
-        if (q_m == 1) q_out.b = mix(q_rgb.b, q_avg, q_w);
-        else if (q_m == 2) q_out.r = mix(q_rgb.r, q_avg, q_w);
-        else q_out.g = mix(q_rgb.g, q_avg, q_w);
-    } else if (q_method == 4) {
-        vec3 q_key = keyColor.rgb / max(fx_luma(keyColor.rgb), 0.05);
-        q_out = max(q_rgb - q_key * q_w * q_lum * 0.55, vec3(0.0));
-    } else {
-        if (q_m == 1) q_out.b = mix(q_rgb.b, min(q_rgb.b, max(q_rgb.r, q_rgb.g) * 1.04), q_w);
-        else if (q_m == 2) q_out.r = mix(q_rgb.r, min(q_rgb.r, max(q_rgb.g, q_rgb.b) * 1.04), q_w);
-        else if (q_m == 3) q_out = mix(q_rgb, vec3(q_lum), q_w * 0.8);
-        else q_out.g = mix(q_rgb.g, min(q_rgb.g, max(q_rgb.r, q_rgb.b) * 1.04), q_w);
-    }
-    return q_out;
+// Channel indices for the screen colour: returns spill excess + limit.
+vec2 despill_measure(vec3 q_c, int q_screen, int q_algo) {
+    float q_s = q_screen == 0 ? q_c.g : (q_screen == 1 ? q_c.b : q_c.g);
+    float q_a = q_screen == 0 ? q_c.r : q_c.r;
+    float q_b = q_screen == 0 ? q_c.b : q_c.g;
+    float q_lim = (q_a + q_b) * 0.5;
+    if (q_algo == 1) q_lim = max(q_a, q_b);
+    if (q_algo == 2) q_lim = min(q_a, q_b);
+    if (q_algo == 3) q_lim = (q_a + 2.0 * q_b) / 3.0;
+    if (q_algo == 4) q_lim = q_b;
+    if (q_algo == 7) q_lim = (2.0 * q_a + q_b) / 3.0;
+    return vec2(q_s, q_lim);
 }
 vec4 own_effect_main(vec2 uv) {
     vec4 src = fx_straight(fx_src(uv));
-    if (noiseCleanup > 0.5) {
-        vec4 blurred = fx_straight(fx_blur_src(uv, 2.0, own_taps(qualityMode)));
-        src.rgb = mix(src.rgb, blurred.rgb, noiseCleanup * 0.01 * 0.6);
-    }
-    float spillRaw;
-    float spill = despill_amount(src.rgb, spillRaw);
-    float range = spillRange * 0.01;
-    float soft = max(spillSoftness * 0.01, 0.01);
-    float w = smoothstep(chromaThreshold * 0.01, chromaThreshold * 0.01 + soft,
-                         spill) * clamp(spillAmount * 0.01, 0.0, 2.0);
-    w *= mix(0.35, 1.25, range);
-    float lum = fx_luma(src.rgb);
-    float protect = coreProtection * 0.01 * smoothstep(0.55, 0.95, src.a)
-                  * (1.0 - spill);
-    protect += shadowProtection * 0.01 * (1.0 - smoothstep(0.0, 0.3, lum));
-    protect += highlightProtection * 0.01 * smoothstep(0.7, 1.0, lum);
-    w *= 1.0 - clamp(protect, 0.0, 0.92);
-    if (useAlphaMatte > 0.5) w *= mix(1.0, 1.0 - src.a * 0.55, 0.7);
-    vec3 cleaned = despill_apply(src.rgb, clamp(w, 0.0, 1.0));
-    float lumClean = fx_luma(cleaned);
-    cleaned *= mix(1.0, (lum + 0.02) / (lumClean + 0.02), luminanceRestore * 0.01 * clamp(w, 0.0, 1.0));
-    cleaned = own_sat(cleaned, 1.0 + saturationRestore * 0.01 * clamp(w, 0.0, 1.0) * 0.6);
-    if (hueRestore > 0.5) {
-        vec3 hsvA = fx_rgb2hsv(max(src.rgb, vec3(0.0)));
-        vec3 hsvB = fx_rgb2hsv(max(cleaned, vec3(0.0)));
-        hsvB.x = mix(hsvB.x, hsvA.x, hueRestore * 0.01 * 0.5);
-        cleaned = fx_hsv2rgb(hsvB);
-    }
-    float matte = src.a;
-    if (abs(chokeAmount) > 0.05 || matteBlur > 0.05 || edgeWidth > 0.05) {
-        float acc = chokeAmount > 0.0 ? 1.0 : 0.0;
-        float blurAcc = 0.0;
-        for (int i = 0; i < 8; ++i) {
-            float ang = float(i) * 0.7853981;
-            vec2 off = fx_uv(vec2(cos(ang), sin(ang))
-                             * max(abs(chokeAmount), edgeWidth));
-            float a = fx_src(uv + off).a;
-            acc = chokeAmount > 0.0 ? min(acc, a) : max(acc, a);
-            blurAcc += fx_src(uv + fx_uv(vec2(cos(ang), sin(ang))
-                                          * matteBlur)).a;
+    vec3 col = max(src.rgb, vec3(0.0));
+    int screen = int(floor(screenMode + 0.5));
+    int algo = int(floor(algorithm + 0.5));
+    // Custom screen: despill along the custom colour direction.
+    vec3 screenDir = screenColor.rgb;
+    if (screen == 0) screenDir = vec3(0.08, 0.85, 0.18);
+    if (screen == 1) screenDir = vec3(0.10, 0.25, 0.90);
+    int chan = screen == 1 ? 1 : 0;
+    vec2 meas = despill_measure(col, chan, algo);
+    float excess = meas.x - meas.y;
+    // Expansion: neighbours' spill widens the affected area.
+    if (expansion > 0.5) {
+        float nb = 0.0;
+        for (int i = 0; i < 4; ++i) {
+            float a = float(i) * 1.5707963 + 0.7853982;
+            vec2 ouv = uv + fx_uv(vec2(cos(a), sin(a)) * (2.0 + expansion * 0.12));
+            vec3 oc = max(fx_straight(fx_src(ouv)).rgb, vec3(0.0));
+            vec2 om = despill_measure(oc, chan, algo);
+            nb = max(nb, om.x - om.y);
         }
-        if (abs(chokeAmount) > 0.05)
-            matte = mix(matte, acc, clamp(abs(chokeAmount) / 3.0, 0.0, 1.0));
-        if (matteBlur > 0.05) matte = mix(matte, blurAcc / 8.0, 0.65);
-        matte = mix(matte, smoothstep(0.25, 0.75, matte), matteRefine * 0.01);
+        excess = mix(excess, max(excess, nb * 0.85), expansion * 0.008);
     }
-    float edgeBand = clamp(1.0 - abs(matte - 0.5) * 2.0, 0.0, 1.0);
-    edgeBand *= edgeAmount * 0.01;
-    cleaned = mix(cleaned, vec3(fx_luma(cleaned)), edgeBand * edgeDesaturate * 0.01);
-    cleaned = mix(cleaned, edgeColor.rgb, edgeBand * 0.35);
-    cleaned *= vec3(1.0 + temperature * 0.0035, 1.0 - tintAmount * 0.002,
-                    1.0 - temperature * 0.0035);
-    cleaned = own_sat(cleaned, fgSaturation * 0.01) * (fgBrightness * 0.01);
-    cleaned = (cleaned - vec3(0.18)) * (fgContrast * 0.01) + vec3(0.18);
-    float dith = (fx_hash(fx_px(uv) + float(seed)) - 0.5) * 0.003;
-    cleaned += dith;
+    float soft = mix(0.004, 0.14, softness * 0.01);
+    float spill = own_soft_knee(excess, soft);
+    float spillMask = clamp(spill * 4.5, 0.0, 1.0);
+    // Protection ranges (luma / hue / saturation) + skin.
+    vec3 hsv = fx_rgb2hsv(clamp(col, vec3(0.0), vec3(1.0)));
+    float lum = fx_luma(col);
+    float pLuma = smoothstep(protectLumaLow * 0.01 - 0.08, protectLumaLow * 0.01 + 0.08, lum)
+                * (1.0 - smoothstep(protectLumaHigh * 0.01 - 0.08,
+                                    protectLumaHigh * 0.01 + 0.08, lum));
+    float hueC = fract(protectHue / 6.2831853);
+    float hueD = abs(hsv.x - hueC);
+    hueD = min(hueD, 1.0 - hueD) * 360.0;
+    float pHue = 1.0 - smoothstep(protectHueRange * 0.6, protectHueRange + 1.0, hueD);
+    float pSat = smoothstep(protectSatLow * 0.01 - 0.08, protectSatLow * 0.01 + 0.08, hsv.y)
+               * (1.0 - smoothstep(protectSatHigh * 0.01 - 0.08,
+                                   protectSatHigh * 0.01 + 0.08, hsv.y));
+    float protect = clamp(pLuma * pHue * pSat, 0.0, 1.0)
+                  * protectionStrength * 0.01;
+    protect = max(protect, own_skin(col) * skinProtect * 0.01
+                  * (algo == 7 ? 1.0 : 0.75));
+    // Edge-only / core protection from alpha neighbourhood.
+    float edgeFactor = 1.0;
+    if (edgeOnly > 0.5 || coreProtection > 0.5) {
+        float aMin = src.a; float aMax = src.a;
+        for (int i = 0; i < 4; ++i) {
+            float a = float(i) * 1.5707963;
+            float oa = fx_src(uv + fx_uv(vec2(cos(a), sin(a)) * edgeWidth)).a;
+            aMin = min(aMin, oa); aMax = max(aMax, oa);
+        }
+        float edge = clamp((aMax - aMin) * 2.2 + (1.0 - src.a), 0.0, 1.0);
+        edgeFactor = mix(1.0, edge, edgeOnly * 0.01);
+        protect = max(protect, (1.0 - edge) * coreProtection * 0.006);
+    }
+    float k = clamp(suppression * 0.01, 0.0, 1.5) * (1.0 - protect) * edgeFactor;
+    float removed = spill * k;
+    vec3 result = col;
+    if (algo == 5) {
+        float grey = fx_luma(col);
+        result = mix(col, vec3(grey), clamp(spillMask * k, 0.0, 1.0));
+    } else if (algo == 8) {
+        vec3 dirN = screenDir / max(length(screenDir), 1e-4);
+        float proj = dot(col, dirN);
+        float limProj = dot(vec3(meas.y), dirN);
+        result = col - dirN * max(proj - limProj, 0.0) * k;
+    } else if (algo == 9) {
+        float sEst = clamp(spill / max(screenDir.g, 0.05), 0.0, 1.5);
+        result = col - screenDir * sEst * k * 0.85;
+    } else {
+        if (chan == 0) result.g = col.g - removed;
+        else result.b = col.b - removed;
+        if (algo == 6) {
+            // Complement fill: return removed energy to the other channels.
+            float fill = removed * 0.5;
+            if (chan == 0) result.rb += fill;
+            else result.rg += fill * vec2(0.6, 0.4);
+        }
+    }
+    result = max(result, vec3(0.0));
+    // Luminance restore + desaturation of the despilled area.
+    float lumAfter = fx_luma(result);
+    result *= mix(1.0, (lum + 0.015) / (lumAfter + 0.015),
+                  luminanceRestore * 0.01 * spillMask);
+    result = mix(result, own_sat(result, 1.0 - desaturation * 0.01),
+                 spillMask * clamp(k, 0.0, 1.0));
+    // Colour replacement preserving luminance.
+    if (replaceStrength > 0.5) {
+        vec3 rep = replaceColor.rgb * replaceIntensity * 0.01;
+        rep *= (fx_luma(result) + 0.02) / (fx_luma(rep) + 0.02);
+        result = mix(result, rep,
+                     spillMask * replaceStrength * 0.01 * clamp(k + 0.25, 0.0, 1.0));
+    }
+    result *= fgBrightness * 0.01;
+    result = own_sat(result, fgSaturation * 0.01);
+    // Alpha generation from spill intensity.
+    float alpha = src.a;
+    float aLo = alphaLow * 0.01;
+    float aHi = max(alphaHigh * 0.01, aLo + 0.02);
+    float gen = smoothstep(aLo, aHi, spillMask);
+    gen = mix(gen, gen * gen * (3.0 - 2.0 * gen), alphaSoftness * 0.01);
+    if (alphaInvert > 0.5) gen = 1.0 - gen;
+    int am = int(floor(alphaMode + 0.5));
+    if (am == 1) alpha *= gen;
+    if (am == 2) alpha = gen;
+    if (am == 3) alpha = clamp(alpha + gen * (1.0 - alpha), 0.0, 1.0);
     int view = int(floor(viewMode + 0.5));
-    vec3 result = cleaned;
-    float alpha = matte;
     if (view == 1) {
-        result = mix(vec3(0.05), vec3(1.0, 0.25, 0.1), clamp(spill * 1.4, 0.0, 1.0));
+        result = mix(vec3(0.05), vec3(0.2, 1.0, 0.35), spillMask);
         alpha = 1.0;
     } else if (view == 2) {
-        result = vec3(matte);
-        alpha = 1.0;
+        result = vec3(alpha); alpha = 1.0;
     } else if (view == 3) {
-        if (uv.x < splitPosition * 0.01) result = src.rgb;
-        if (abs(uv.x - splitPosition * 0.01) < 0.002) result = vec3(1.0);
-    }
-    if (previewOnBackground > 0.5 && view == 0) {
-        result = mix(backgroundColor.rgb, result, matte);
+        result = mix(src.rgb * 0.35, vec3(1.0, 0.75, 0.2), protect);
+        alpha = 1.0;
+    } else if (previewOnBackground > 0.5) {
+        result = result * alpha + backgroundColor.rgb * (1.0 - alpha);
         alpha = 1.0;
     }
     vec4 outCol = fx_out(vec4(max(result, vec3(0.0)), clamp(alpha, 0.0, 1.0)));
@@ -273,45 +313,41 @@ vec4 own_finish(vec4 q_eff, vec2 q_uv) {
     vec4 q_src = fx_src(q_uv);
     vec4 q_base = fx_straight(q_src);
     vec4 q_c = fx_straight(q_eff);
-    if (bloomAmount > 0.5 && bloomRadius > 0.5) {
-        float q_th = bloomThreshold * 0.01;
-        vec4 q_b = fx_bright(q_eff, q_th, 0.25);
-        q_b += fx_bright(fx_src(q_uv + fx_uv(vec2(bloomRadius, 0.0))), q_th, 0.25);
-        q_b += fx_bright(fx_src(q_uv - fx_uv(vec2(bloomRadius, 0.0))), q_th, 0.25);
-        q_b += fx_bright(fx_src(q_uv + fx_uv(vec2(0.0, bloomRadius))), q_th, 0.25);
-        q_b += fx_bright(fx_src(q_uv - fx_uv(vec2(0.0, bloomRadius))), q_th, 0.25);
-        q_c.rgb += (q_b.rgb / 5.0) * (bloomAmount * 0.01);
+    if (bloomAmount > 0.5) {
+        vec4 q_acc = vec4(0.0);
+        float q_wsum = 0.0;
+        for (int q_i = 0; q_i < 16; ++q_i) {
+            float q_t = (float(q_i) + 0.5) / 16.0;
+            float q_a = float(q_i) * 2.39996323;
+            vec2 q_off = fx_uv(vec2(cos(q_a), sin(q_a)) * bloomRadius * sqrt(q_t));
+            float q_w = exp(-2.4 * q_t);
+            q_acc += fx_bright(fx_src(q_uv + q_off), bloomThreshold * 0.01, 0.35) * q_w;
+            q_wsum += q_w;
+        }
+        q_c.rgb += (q_acc.rgb / max(q_wsum, 1e-5)) * (bloomAmount * 0.01);
     }
-    float q_temp = gradeTemperature * 0.01;
-    float q_tint = gradeTint * 0.01;
-    q_c.rgb *= vec3(1.0 + q_temp * 0.35, 1.0 - q_tint * 0.22, 1.0 - q_temp * 0.35);
+    q_c.rgb *= vec3(1.0 + gradeTemperature * 0.003,
+                    1.0 - gradeTint * 0.0022,
+                    1.0 - gradeTemperature * 0.003);
     q_c.rgb *= gradeBrightness * 0.01;
-    q_c.rgb = (q_c.rgb - vec3(0.18)) * (gradeContrast * 0.01) + vec3(0.18);
     q_c.rgb = pow(max(q_c.rgb, vec3(0.0)), vec3(1.0 / max(gradeGamma, 0.05)));
-    q_c.rgb = own_sat(q_c.rgb, gradeSaturation * 0.01);
+    q_c.rgb = (q_c.rgb - vec3(0.18)) * (gradeContrast * 0.01) + vec3(0.18);
+    q_c.rgb = own_sat(max(q_c.rgb, vec3(0.0)), gradeSaturation * 0.01);
     if (abs(gradeHue) > 0.001) {
         vec3 q_hsv = fx_rgb2hsv(max(q_c.rgb, vec3(0.0)));
         q_hsv.x = fract(q_hsv.x + gradeHue / 6.2831853);
         q_c.rgb = fx_hsv2rgb(q_hsv);
     }
-    if (pulseAmount > 0.5) {
-        float q_p = sin(aurea.time.x * pulseSpeed * 6.2831853 + fx_hash1(seed) * 6.2831853);
-        q_c.rgb *= 1.0 + q_p * (pulseAmount * 0.01) * 0.45;
-    }
     if (vignetteAmount > 0.5) {
-        float q_d = length(q_uv - vec2(0.5)) * 1.4142;
-        float q_r = vignetteRadius * 0.01;
-        float q_v = smoothstep(q_r, q_r + max(vignetteSoftness * 0.01, 0.01), q_d);
-        q_c.rgb *= 1.0 - q_v * (vignetteAmount * 0.01);
+        float q_d = length((q_uv - vec2(0.5)) * vec2(1.0, 0.82)) * 1.55;
+        q_c.rgb *= 1.0 - smoothstep(vignetteRadius * 0.01, vignetteRadius * 0.01 + 0.65, q_d) * (vignetteAmount * 0.01);
     }
     if (grainAmount > 0.5) {
-        float q_frame = grainAnimated > 0.5 ? floor(aurea.time.x * 24.0) : 0.0;
-        vec2 q_cell = floor(fx_px(q_uv) / max(grainSize, 0.25));
-        float q_g = fx_hash(q_cell + vec2(seed, q_frame * 13.7));
-        float q_g2 = fx_hash(q_cell * 1.31 + vec2(q_frame * 7.1, seed));
-        vec3 q_grain = vec3(q_g, mix(q_g, q_g2, 0.5), q_g2) - vec3(0.5);
-        q_c.rgb += q_grain * (grainAmount * 0.01) * 0.35
-                 * (0.35 + 0.65 * (1.0 - clamp(fx_luma(q_c.rgb), 0.0, 1.0)));
+        float q_frame = floor(aurea.time.x * 24.0);
+        vec2 q_cell = floor(fx_px(q_uv) / max(grainSize, 0.3));
+        float q_g = fx_hash(q_cell + vec2(seed, q_frame * 13.7)) - 0.5;
+        float q_lum = clamp(fx_luma(q_c.rgb), 0.0, 1.0);
+        q_c.rgb += q_g * (grainAmount * 0.01) * 0.30 * (0.35 + 0.65 * (1.0 - q_lum));
     }
     float q_mix = clamp(masterMix * 0.01, 0.0, 1.0);
     vec3 q_blended = fx_blend(q_base.rgb, max(q_c.rgb, vec3(0.0)),

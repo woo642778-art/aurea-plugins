@@ -1,0 +1,690 @@
+{
+  "aureaPlugin": 3.1,
+  "id": "community.fxhaven.3dfypro",
+  "version": "1.0.0",
+  "author": "aurea-plugins (independent implementation)",
+  "name": {
+    "en": "3DfyPro",
+    "pt-BR": "3DfyPro"
+  },
+  "description": {
+    "en": "Turns a flat layer into a 3D room: back wall, stretched floor, ceiling and side walls, pseudo-depth parallax, animated camera orbit, dolly and realistic shake, depth fog and depth of field. Shader approximation of the scene tool; it does not move other layers. Independent counterpart of the FXHaven tool \"3DfyPro\" for AUREA, written from scratch (own maths, presets and look; no original code, presets or assets). Not affiliated with or endorsed by FXHaven.",
+    "pt-BR": "Turns a flat layer into a 3D room: back wall, stretched floor, ceiling and side walls, pseudo-depth parallax, animated camera orbit, dolly and realistic shake, depth fog and depth of field. Shader approximation of the scene tool; it does not move other layers. Equivalente independente da ferramenta \"3DfyPro\" (FXHaven) para o AUREA, escrito do zero. Sem vinculo com FXHaven."
+  },
+  "category": "FXHaven 3D",
+  "kind": "shader",
+  "params": [
+    {
+      "id": "roomSize",
+      "type": "float",
+      "label": "Room Size (%)",
+      "default": 55,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "roomDepth",
+      "type": "float",
+      "label": "Room Depth (%)",
+      "default": 65,
+      "min": 0,
+      "max": 200
+    },
+    {
+      "id": "cameraZoom",
+      "type": "float",
+      "label": "Camera Zoom (%)",
+      "default": 100,
+      "min": 40,
+      "max": 250
+    },
+    {
+      "id": "cameraCenter",
+      "type": "point",
+      "label": "Camera Center",
+      "default": [
+        0.5,
+        0.5
+      ]
+    },
+    {
+      "id": "orbitYaw",
+      "type": "float",
+      "label": "Camera Orbit Yaw (deg)",
+      "default": 0,
+      "min": -60,
+      "max": 60
+    },
+    {
+      "id": "orbitPitch",
+      "type": "float",
+      "label": "Camera Orbit Pitch (deg)",
+      "default": 0,
+      "min": -45,
+      "max": 45
+    },
+    {
+      "id": "dollyAmount",
+      "type": "float",
+      "label": "Dolly In/Out (%)",
+      "default": 0,
+      "min": -100,
+      "max": 100
+    },
+    {
+      "id": "autoOrbit",
+      "type": "bool",
+      "label": "Auto Orbit Animation",
+      "default": true
+    },
+    {
+      "id": "orbitSpeed",
+      "type": "float",
+      "label": "Orbit Speed (Hz)",
+      "default": 0.08,
+      "min": 0,
+      "max": 2
+    },
+    {
+      "id": "orbitRange",
+      "type": "float",
+      "label": "Orbit Range (deg)",
+      "default": 14,
+      "min": 0,
+      "max": 60
+    },
+    {
+      "id": "shakeAmount",
+      "type": "float",
+      "label": "Camera Shake (%)",
+      "default": 18,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "shakeSpeed",
+      "type": "float",
+      "label": "Shake Speed (Hz)",
+      "default": 1.6,
+      "min": 0,
+      "max": 12
+    },
+    {
+      "id": "shakeSmoothness",
+      "type": "float",
+      "label": "Shake Smoothness (%)",
+      "default": 70,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "depthSource",
+      "type": "enum",
+      "label": "Depth Source",
+      "options": [
+        "Luminance",
+        "Blur Difference",
+        "Radial",
+        "Alpha",
+        "Mixed"
+      ],
+      "default": 4
+    },
+    {
+      "id": "parallaxAmount",
+      "type": "float",
+      "label": "Parallax Amount (px)",
+      "default": 46,
+      "min": 0,
+      "max": 300
+    },
+    {
+      "id": "depthContrast",
+      "type": "float",
+      "label": "Depth Contrast (%)",
+      "default": 120,
+      "min": 20,
+      "max": 300
+    },
+    {
+      "id": "depthGamma",
+      "type": "float",
+      "label": "Depth Gamma",
+      "default": 1.0,
+      "min": 0.3,
+      "max": 3
+    },
+    {
+      "id": "invertDepth",
+      "type": "bool",
+      "label": "Invert Depth",
+      "default": false
+    },
+    {
+      "id": "floorAmount",
+      "type": "float",
+      "label": "Floor Amount (%)",
+      "default": 80,
+      "min": 0,
+      "max": 150
+    },
+    {
+      "id": "ceilingAmount",
+      "type": "float",
+      "label": "Ceiling Amount (%)",
+      "default": 55,
+      "min": 0,
+      "max": 150
+    },
+    {
+      "id": "wallAmount",
+      "type": "float",
+      "label": "Side Walls (%)",
+      "default": 75,
+      "min": 0,
+      "max": 150
+    },
+    {
+      "id": "wallStretch",
+      "type": "float",
+      "label": "Wall Stretch (%)",
+      "default": 100,
+      "min": 20,
+      "max": 300
+    },
+    {
+      "id": "wallDarken",
+      "type": "float",
+      "label": "Wall Shading (%)",
+      "default": 42,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "floorReflection",
+      "type": "float",
+      "label": "Floor Reflection (%)",
+      "default": 22,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "fogAmount",
+      "type": "float",
+      "label": "Depth Fog (%)",
+      "default": 16,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "fogColor",
+      "type": "color",
+      "label": "Fog Color",
+      "default": "#10141C"
+    },
+    {
+      "id": "fogNear",
+      "type": "float",
+      "label": "Fog Near (%)",
+      "default": 35,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "fogFar",
+      "type": "float",
+      "label": "Fog Far (%)",
+      "default": 95,
+      "min": 0,
+      "max": 150
+    },
+    {
+      "id": "dofAmount",
+      "type": "float",
+      "label": "Depth Of Field (%)",
+      "default": 25,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "focusDepth",
+      "type": "float",
+      "label": "Focus Depth (%)",
+      "default": 55,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "focusRange",
+      "type": "float",
+      "label": "Focus Range (%)",
+      "default": 30,
+      "min": 1,
+      "max": 100
+    },
+    {
+      "id": "edgeStretch",
+      "type": "float",
+      "label": "Edge Stretch (%)",
+      "default": 60,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "edgeMode",
+      "type": "enum",
+      "label": "Outside Room",
+      "options": [
+        "Extend Edge Pixels",
+        "Mirror",
+        "Darken",
+        "Transparent"
+      ],
+      "default": 0
+    },
+    {
+      "id": "lightAmount",
+      "type": "float",
+      "label": "Room Light (%)",
+      "default": 30,
+      "min": 0,
+      "max": 150
+    },
+    {
+      "id": "lightPosition",
+      "type": "point",
+      "label": "Light Position",
+      "default": [
+        0.5,
+        0.28
+      ]
+    },
+    {
+      "id": "lightColor",
+      "type": "color",
+      "label": "Light Color",
+      "default": "#FFE9C9"
+    },
+    {
+      "id": "amount",
+      "type": "float",
+      "label": "Amount (%)",
+      "default": 100,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "seed",
+      "type": "int",
+      "label": "Random Seed",
+      "default": 7,
+      "min": 0,
+      "max": 100000
+    },
+    {
+      "id": "gradeBrightness",
+      "type": "float",
+      "label": "Grade: Brightness (%)",
+      "default": 100,
+      "min": 0,
+      "max": 300
+    },
+    {
+      "id": "gradeContrast",
+      "type": "float",
+      "label": "Grade: Contrast (%)",
+      "default": 100,
+      "min": 0,
+      "max": 300
+    },
+    {
+      "id": "gradeSaturation",
+      "type": "float",
+      "label": "Grade: Saturation (%)",
+      "default": 100,
+      "min": 0,
+      "max": 300
+    },
+    {
+      "id": "gradeHue",
+      "type": "angle",
+      "label": "Grade: Hue Shift",
+      "default": 0,
+      "min": -360,
+      "max": 360
+    },
+    {
+      "id": "gradeGamma",
+      "type": "float",
+      "label": "Grade: Gamma",
+      "default": 1.0,
+      "min": 0.2,
+      "max": 3
+    },
+    {
+      "id": "gradeTemperature",
+      "type": "float",
+      "label": "Grade: Temperature (%)",
+      "default": 0,
+      "min": -100,
+      "max": 100
+    },
+    {
+      "id": "gradeTint",
+      "type": "float",
+      "label": "Grade: Tint G-M (%)",
+      "default": 0,
+      "min": -100,
+      "max": 100
+    },
+    {
+      "id": "bloomAmount",
+      "type": "float",
+      "label": "Finish Bloom (%)",
+      "default": 0,
+      "min": 0,
+      "max": 300
+    },
+    {
+      "id": "bloomRadius",
+      "type": "float",
+      "label": "Finish Bloom Radius (px)",
+      "default": 36,
+      "min": 0,
+      "max": 300
+    },
+    {
+      "id": "bloomThreshold",
+      "type": "float",
+      "label": "Finish Bloom Threshold (%)",
+      "default": 60,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "grainAmount",
+      "type": "float",
+      "label": "Film Grain (%)",
+      "default": 0,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "grainSize",
+      "type": "float",
+      "label": "Grain Size (px)",
+      "default": 1.5,
+      "min": 0.5,
+      "max": 8
+    },
+    {
+      "id": "grainAnimated",
+      "type": "bool",
+      "label": "Animated Grain",
+      "default": true
+    },
+    {
+      "id": "vignetteAmount",
+      "type": "float",
+      "label": "Vignette (%)",
+      "default": 0,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "vignetteRadius",
+      "type": "float",
+      "label": "Vignette Radius (%)",
+      "default": 68,
+      "min": 5,
+      "max": 150
+    },
+    {
+      "id": "vignetteSoftness",
+      "type": "float",
+      "label": "Vignette Softness (%)",
+      "default": 45,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "masterBlendMode",
+      "type": "enum",
+      "label": "Master Blend Mode",
+      "options": [
+        "Normal",
+        "Add",
+        "Screen",
+        "Overlay",
+        "Soft Light",
+        "Lighten",
+        "Multiply"
+      ],
+      "default": 0
+    },
+    {
+      "id": "masterMix",
+      "type": "float",
+      "label": "Master Mix With Original (%)",
+      "default": 100,
+      "min": 0,
+      "max": 100
+    }
+  ],
+  "presets": [
+    {
+      "id": "default",
+      "name": "Default Room",
+      "set": {
+        "roomSize": 55,
+        "roomDepth": 65,
+        "cameraZoom": 100,
+        "cameraCenter": [
+          0.5,
+          0.5
+        ],
+        "orbitYaw": 0,
+        "orbitPitch": 0,
+        "dollyAmount": 0,
+        "autoOrbit": true,
+        "orbitSpeed": 0.08,
+        "orbitRange": 14,
+        "shakeAmount": 18,
+        "shakeSpeed": 1.6,
+        "shakeSmoothness": 70,
+        "depthSource": 4,
+        "parallaxAmount": 46,
+        "depthContrast": 120,
+        "depthGamma": 1.0,
+        "invertDepth": false,
+        "floorAmount": 80,
+        "ceilingAmount": 55,
+        "wallAmount": 75,
+        "wallStretch": 100,
+        "wallDarken": 42,
+        "floorReflection": 22,
+        "fogAmount": 16,
+        "fogColor": "#10141C",
+        "fogNear": 35,
+        "fogFar": 95,
+        "dofAmount": 25,
+        "focusDepth": 55,
+        "focusRange": 30,
+        "edgeStretch": 60,
+        "edgeMode": 0,
+        "lightAmount": 30,
+        "lightPosition": [
+          0.5,
+          0.28
+        ],
+        "lightColor": "#FFE9C9",
+        "amount": 100,
+        "seed": 7,
+        "gradeBrightness": 100,
+        "gradeContrast": 100,
+        "gradeSaturation": 100,
+        "gradeHue": 0,
+        "gradeGamma": 1.0,
+        "gradeTemperature": 0,
+        "gradeTint": 0,
+        "bloomAmount": 0,
+        "bloomRadius": 36,
+        "bloomThreshold": 60,
+        "grainAmount": 0,
+        "grainSize": 1.5,
+        "grainAnimated": true,
+        "vignetteAmount": 0,
+        "vignetteRadius": 68,
+        "vignetteSoftness": 45,
+        "masterBlendMode": 0,
+        "masterMix": 100
+      }
+    },
+    {
+      "id": "gentle-parallax",
+      "name": "Gentle Parallax",
+      "set": {
+        "roomDepth": 30,
+        "parallaxAmount": 70,
+        "shakeAmount": 0,
+        "dofAmount": 10
+      }
+    },
+    {
+      "id": "deep-room",
+      "name": "Deep Room",
+      "set": {
+        "roomSize": 78,
+        "roomDepth": 120,
+        "wallDarken": 58,
+        "fogAmount": 30
+      }
+    },
+    {
+      "id": "orbit-showcase",
+      "name": "Orbit Showcase",
+      "set": {
+        "orbitRange": 30,
+        "orbitSpeed": 0.14,
+        "parallaxAmount": 80,
+        "dofAmount": 40
+      }
+    },
+    {
+      "id": "handheld-doc",
+      "name": "Handheld Documentary",
+      "set": {
+        "shakeAmount": 55,
+        "shakeSpeed": 2.4,
+        "autoOrbit": false,
+        "roomDepth": 40
+      }
+    },
+    {
+      "id": "dolly-push",
+      "name": "Dolly Push-In",
+      "set": {
+        "dollyAmount": 55,
+        "cameraZoom": 128,
+        "orbitRange": 6,
+        "dofAmount": 45
+      }
+    },
+    {
+      "id": "mirror-floor",
+      "name": "Mirror Floor Stage",
+      "set": {
+        "floorReflection": 75,
+        "floorAmount": 110,
+        "ceilingAmount": 20,
+        "lightAmount": 55
+      }
+    },
+    {
+      "id": "foggy-depth",
+      "name": "Foggy Depth",
+      "set": {
+        "fogAmount": 55,
+        "fogColor": "#1A2433",
+        "depthContrast": 150,
+        "parallaxAmount": 65
+      }
+    },
+    {
+      "id": "tilt-shift",
+      "name": "Tilt-Shift Miniature",
+      "set": {
+        "dofAmount": 80,
+        "focusRange": 14,
+        "gradeSaturation": 130,
+        "orbitPitch": -18
+      }
+    },
+    {
+      "id": "wide-room",
+      "name": "Wide Room",
+      "set": {
+        "roomSize": 30,
+        "cameraZoom": 82,
+        "wallAmount": 110,
+        "orbitRange": 20
+      }
+    },
+    {
+      "id": "dark-stage",
+      "name": "Dark Stage",
+      "set": {
+        "wallDarken": 78,
+        "lightAmount": 70,
+        "fogAmount": 35,
+        "vignetteAmount": 45
+      }
+    },
+    {
+      "id": "photo-parallax",
+      "name": "Photo Parallax",
+      "set": {
+        "roomDepth": 18,
+        "wallAmount": 0,
+        "floorAmount": 0,
+        "ceilingAmount": 0,
+        "parallaxAmount": 90,
+        "shakeAmount": 0
+      }
+    },
+    {
+      "id": "storm-shake",
+      "name": "Storm Shake",
+      "set": {
+        "shakeAmount": 90,
+        "shakeSpeed": 3.2,
+        "shakeSmoothness": 35,
+        "orbitRange": 22
+      }
+    },
+    {
+      "id": "clean-3d",
+      "name": "Clean 3D",
+      "set": {
+        "shakeAmount": 0,
+        "fogAmount": 0,
+        "dofAmount": 0,
+        "wallDarken": 25,
+        "gradeSaturation": 108
+      }
+    }
+  ],
+  "passes": [
+    {
+      "shader": "pass1.frag",
+      "target": "fxa"
+    },
+    {
+      "shader": "pass2.frag",
+      "inputs": {
+        "fxa": "fxa"
+      }
+    }
+  ],
+  "margin": 128
+}

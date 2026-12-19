@@ -1,210 +1,316 @@
 {
   "aureaPlugin": 3.1,
   "id": "community.frischluft.amiga-rules",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "author": "aurea-plugins (independent implementation)",
   "name": {
     "en": "Amiga Rules",
     "pt-BR": "Amiga Rules"
   },
   "description": {
-    "en": "Retro Amiga display look: OCS/AGA/EHB/HAM-style palette reduction, chunky PAL pixels, ordered dithering, scanlines, aperture grille, copper gradient bars, interlace and overscan border. Independent counterpart of the Frischluft tool \"Amiga Rules\" for AUREA, written from scratch. Not affiliated with or endorsed by Frischluft.",
-    "pt-BR": "Retro Amiga display look: OCS/AGA/EHB/HAM-style palette reduction, chunky PAL pixels, ordered dithering, scanlines, aperture grille, copper gradient bars, interlace and overscan border. Equivalente independente da ferramenta \"Amiga Rules\" da Frischluft para o AUREA, escrito do zero. Sem vinculo com a Frischluft."
+    "en": "Demoscene zoom rotator: the image tiled and freely rotated on a virtual plane in 3D, with repeat, shear, distance fog to the outside colour and supersampled antialiasing. Independent counterpart of the Frischluft tool \"Amiga Rules\" for AUREA, written from scratch. Not affiliated with or endorsed by Frischluft.",
+    "pt-BR": "Demoscene zoom rotator: the image tiled and freely rotated on a virtual plane in 3D, with repeat, shear, distance fog to the outside colour and supersampled antialiasing. Equivalente independente da ferramenta \"Amiga Rules\" da Frischluft para o AUREA, escrito do zero. Sem vinculo com a Frischluft."
   },
   "category": "Frischluft Stylize",
   "kind": "shader",
   "params": [
     {
-      "id": "paletteMode",
-      "type": "enum",
-      "label": "Palette",
-      "options": [
-        "OCS 32 Colours",
-        "AGA 256 Colours",
-        "EHB Half-Brite",
-        "HAM6 Fringing",
-        "HAM8 Fringing",
-        "Workbench 4 Colours",
-        "Monochrome Green",
-        "Monochrome Amber"
-      ],
-      "default": 0
+      "id": "sourceLayer",
+      "type": "layerImage",
+      "label": "Source Layer"
     },
     {
-      "id": "colorDepth",
+      "id": "origin",
+      "type": "point",
+      "label": "Origin",
+      "default": [
+        0.5,
+        0.46
+      ]
+    },
+    {
+      "id": "orientation",
+      "type": "angle",
+      "label": "Orientation (X Tilt)",
+      "default": 58,
+      "min": -360,
+      "max": 360
+    },
+    {
+      "id": "plane",
+      "type": "angle",
+      "label": "Plane (Y Swing)",
+      "default": -14,
+      "min": -360,
+      "max": 360
+    },
+    {
+      "id": "zAxis",
+      "type": "angle",
+      "label": "Z-Axis Rotation",
+      "default": -6,
+      "min": -360,
+      "max": 360
+    },
+    {
+      "id": "size",
       "type": "float",
-      "label": "Colour Depth (bits / channel)",
-      "default": 4,
-      "min": 1,
+      "label": "Size (plane units)",
+      "default": 1.35,
+      "min": 0.1,
+      "max": 6
+    },
+    {
+      "id": "repeatX",
+      "type": "float",
+      "label": "Repeat X (tiles)",
+      "default": 3,
+      "min": 0,
+      "max": 24
+    },
+    {
+      "id": "repeatY",
+      "type": "float",
+      "label": "Repeat Y (tiles)",
+      "default": 3,
+      "min": 0,
+      "max": 24
+    },
+    {
+      "id": "originOffsetX",
+      "type": "float",
+      "label": "Origin Offset X (tiles)",
+      "default": 0,
+      "min": -8,
       "max": 8
     },
     {
-      "id": "pixelSize",
+      "id": "originOffsetY",
       "type": "float",
-      "label": "Pixel Size (px)",
-      "default": 3,
-      "min": 1,
-      "max": 32
-    },
-    {
-      "id": "palStretch",
-      "type": "float",
-      "label": "PAL Pixel Stretch (%)",
-      "default": 112,
-      "min": 50,
-      "max": 200
-    },
-    {
-      "id": "ditherAmount",
-      "type": "float",
-      "label": "Ordered Dither (%)",
-      "default": 55,
-      "min": 0,
-      "max": 100
-    },
-    {
-      "id": "ditherPattern",
-      "type": "enum",
-      "label": "Dither Pattern",
-      "options": [
-        "Bayer 4x4",
-        "Checker",
-        "Noise",
-        "Floyd-ish"
-      ],
-      "default": 0
-    },
-    {
-      "id": "scanlineAmount",
-      "type": "float",
-      "label": "Scanlines (%)",
-      "default": 38,
-      "min": 0,
-      "max": 100
-    },
-    {
-      "id": "scanlinePitch",
-      "type": "float",
-      "label": "Scanline Pitch (px)",
-      "default": 3,
-      "min": 1,
-      "max": 16
-    },
-    {
-      "id": "grilleAmount",
-      "type": "float",
-      "label": "Aperture Grille (%)",
-      "default": 18,
-      "min": 0,
-      "max": 100
-    },
-    {
-      "id": "copperAmount",
-      "type": "float",
-      "label": "Copper Bars (%)",
+      "label": "Origin Offset Y (tiles)",
       "default": 0,
-      "min": 0,
-      "max": 100
+      "min": -8,
+      "max": 8
     },
     {
-      "id": "copperSpeed",
-      "type": "float",
-      "label": "Copper Scroll Speed",
-      "default": 0.4,
-      "min": -4,
-      "max": 4
-    },
-    {
-      "id": "interlace",
-      "type": "float",
-      "label": "Interlace (%)",
-      "default": 25,
-      "min": 0,
-      "max": 100
-    },
-    {
-      "id": "interlaceFlicker",
-      "type": "bool",
-      "label": "Interlace Flicker",
-      "default": true
-    },
-    {
-      "id": "hamFringe",
-      "type": "float",
-      "label": "HAM Colour Fringe (px)",
-      "default": 2,
-      "min": 0,
-      "max": 16
-    },
-    {
-      "id": "saturation",
-      "type": "float",
-      "label": "Saturation (%)",
-      "default": 118,
-      "min": 0,
-      "max": 300
-    },
-    {
-      "id": "contrast",
-      "type": "float",
-      "label": "Contrast (%)",
-      "default": 108,
-      "min": 0,
-      "max": 300
-    },
-    {
-      "id": "brightness",
-      "type": "float",
-      "label": "Brightness (%)",
-      "default": 102,
-      "min": 0,
-      "max": 300
-    },
-    {
-      "id": "hueShift",
+      "id": "rotationOffsetX",
       "type": "angle",
-      "label": "Hue Shift",
+      "label": "Rotation Offset X",
       "default": 0,
       "min": -360,
       "max": 360
     },
     {
-      "id": "noiseAmount",
-      "type": "float",
-      "label": "Signal Noise (%)",
-      "default": 6,
-      "min": 0,
-      "max": 100
-    },
-    {
-      "id": "vignette",
-      "type": "float",
-      "label": "CRT Vignette (%)",
-      "default": 22,
-      "min": 0,
-      "max": 100
-    },
-    {
-      "id": "borderWidth",
-      "type": "float",
-      "label": "Overscan Border (px)",
+      "id": "rotationOffsetY",
+      "type": "angle",
+      "label": "Rotation Offset Y",
       "default": 0,
+      "min": -360,
+      "max": 360
+    },
+    {
+      "id": "aspect",
+      "type": "float",
+      "label": "Aspect (%)",
+      "default": 100,
+      "min": 10,
+      "max": 400
+    },
+    {
+      "id": "shearAxis",
+      "type": "angle",
+      "label": "Shear Axis",
+      "default": 0,
+      "min": -360,
+      "max": 360
+    },
+    {
+      "id": "shearStrength",
+      "type": "float",
+      "label": "Shear Strength (%)",
+      "default": 0,
+      "min": -200,
+      "max": 200
+    },
+    {
+      "id": "distanceFalloff",
+      "type": "float",
+      "label": "Distance Falloff (%)",
+      "default": 55,
       "min": 0,
       "max": 200
     },
     {
-      "id": "borderColor",
-      "type": "color",
-      "label": "Border Colour",
-      "default": "#000088"
+      "id": "falloffCurve",
+      "type": "float",
+      "label": "Falloff Curve",
+      "default": 1.6,
+      "min": 0.2,
+      "max": 6
     },
     {
-      "id": "curvature",
+      "id": "outsideX",
+      "type": "enum",
+      "label": "Outside X Assume",
+      "options": [
+        "Border",
+        "Mirrored",
+        "Repeated"
+      ],
+      "default": 2
+    },
+    {
+      "id": "outsideY",
+      "type": "enum",
+      "label": "Outside Y Assume",
+      "options": [
+        "Border",
+        "Mirrored",
+        "Repeated"
+      ],
+      "default": 2
+    },
+    {
+      "id": "outsideColor",
+      "type": "color",
+      "label": "Outside Colour",
+      "default": "#0B1026"
+    },
+    {
+      "id": "outsideAlpha",
       "type": "float",
-      "label": "Screen Curvature (%)",
-      "default": 0,
+      "label": "Outside Alpha (%)",
+      "default": 100,
       "min": 0,
       "max": 100
+    },
+    {
+      "id": "antialias",
+      "type": "float",
+      "label": "Antialias (%)",
+      "default": 70,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "planeDistance",
+      "type": "float",
+      "label": "Plane Distance",
+      "default": 2.4,
+      "min": 0.5,
+      "max": 8
+    },
+    {
+      "id": "focalLength",
+      "type": "float",
+      "label": "Focal Length",
+      "default": 1.15,
+      "min": 0.4,
+      "max": 3
+    },
+    {
+      "id": "scrollSpeedX",
+      "type": "float",
+      "label": "Scroll Speed X (tiles/s)",
+      "default": 0,
+      "min": -2,
+      "max": 2
+    },
+    {
+      "id": "scrollSpeedY",
+      "type": "float",
+      "label": "Scroll Speed Y (tiles/s)",
+      "default": 0,
+      "min": -2,
+      "max": 2
+    },
+    {
+      "id": "spinSpeed",
+      "type": "float",
+      "label": "Spin Speed (deg/s)",
+      "default": 0,
+      "min": -90,
+      "max": 90
+    },
+    {
+      "id": "planeBrightness",
+      "type": "float",
+      "label": "Plane Brightness (%)",
+      "default": 104,
+      "min": 0,
+      "max": 300
+    },
+    {
+      "id": "planeContrast",
+      "type": "float",
+      "label": "Plane Contrast (%)",
+      "default": 106,
+      "min": 0,
+      "max": 300
+    },
+    {
+      "id": "planeSaturation",
+      "type": "float",
+      "label": "Plane Saturation (%)",
+      "default": 112,
+      "min": 0,
+      "max": 300
+    },
+    {
+      "id": "channelR",
+      "type": "float",
+      "label": "Channel R (%)",
+      "default": 100,
+      "min": 0,
+      "max": 300
+    },
+    {
+      "id": "channelG",
+      "type": "float",
+      "label": "Channel G (%)",
+      "default": 100,
+      "min": 0,
+      "max": 300
+    },
+    {
+      "id": "channelB",
+      "type": "float",
+      "label": "Channel B (%)",
+      "default": 100,
+      "min": 0,
+      "max": 300
+    },
+    {
+      "id": "channelA",
+      "type": "float",
+      "label": "Channel A (%)",
+      "default": 100,
+      "min": 0,
+      "max": 300
+    },
+    {
+      "id": "colorBiasHue",
+      "type": "angle",
+      "label": "Color Bias Hue",
+      "default": 0,
+      "min": -360,
+      "max": 360
+    },
+    {
+      "id": "colorBiasSaturation",
+      "type": "float",
+      "label": "Color Bias Saturation (%)",
+      "default": 0,
+      "min": -100,
+      "max": 200
+    },
+    {
+      "id": "colorBiasLightness",
+      "type": "float",
+      "label": "Color Bias Lightness (%)",
+      "default": 0,
+      "min": -100,
+      "max": 200
     },
     {
       "id": "opacity",
@@ -221,86 +327,6 @@
       "default": 0,
       "min": 0,
       "max": 100
-    },
-    {
-      "id": "rgbShift",
-      "type": "float",
-      "label": "RGB Convergence Shift (px)",
-      "default": 0,
-      "min": 0,
-      "max": 24
-    },
-    {
-      "id": "syncWobble",
-      "type": "float",
-      "label": "Horizontal Sync Wobble (px)",
-      "default": 0,
-      "min": 0,
-      "max": 40
-    },
-    {
-      "id": "syncSpeed",
-      "type": "float",
-      "label": "Sync Wobble Speed (Hz)",
-      "default": 1.2,
-      "min": 0,
-      "max": 20
-    },
-    {
-      "id": "rollingBar",
-      "type": "float",
-      "label": "Rolling Brightness Bar (%)",
-      "default": 0,
-      "min": 0,
-      "max": 100
-    },
-    {
-      "id": "rollingSpeed",
-      "type": "float",
-      "label": "Rolling Bar Speed",
-      "default": 0.25,
-      "min": -3,
-      "max": 3
-    },
-    {
-      "id": "ghostAmount",
-      "type": "float",
-      "label": "Composite Ghosting (%)",
-      "default": 0,
-      "min": 0,
-      "max": 100
-    },
-    {
-      "id": "ghostOffset",
-      "type": "float",
-      "label": "Ghost Offset (px)",
-      "default": 14,
-      "min": -120,
-      "max": 120
-    },
-    {
-      "id": "colorBleed",
-      "type": "float",
-      "label": "Composite Colour Bleed (%)",
-      "default": 18,
-      "min": 0,
-      "max": 100
-    },
-    {
-      "id": "dotCrawl",
-      "type": "float",
-      "label": "Dot Crawl (%)",
-      "default": 0,
-      "min": 0,
-      "max": 100
-    },
-    {
-      "id": "paletteShift",
-      "type": "float",
-      "label": "Palette Shift (deg)",
-      "default": 0,
-      "min": -180,
-      "max": 180
     },
     {
       "id": "seed",
@@ -481,41 +507,47 @@
       "id": "default",
       "name": "Default",
       "set": {
-        "paletteMode": 0,
-        "colorDepth": 4,
-        "pixelSize": 3,
-        "palStretch": 112,
-        "ditherAmount": 55,
-        "ditherPattern": 0,
-        "scanlineAmount": 38,
-        "scanlinePitch": 3,
-        "grilleAmount": 18,
-        "copperAmount": 0,
-        "copperSpeed": 0.4,
-        "interlace": 25,
-        "interlaceFlicker": true,
-        "hamFringe": 2,
-        "saturation": 118,
-        "contrast": 108,
-        "brightness": 102,
-        "hueShift": 0,
-        "noiseAmount": 6,
-        "vignette": 22,
-        "borderWidth": 0,
-        "borderColor": "#000088",
-        "curvature": 0,
+        "origin": [
+          0.5,
+          0.46
+        ],
+        "orientation": 58,
+        "plane": -14,
+        "zAxis": -6,
+        "size": 1.35,
+        "repeatX": 3,
+        "repeatY": 3,
+        "originOffsetX": 0,
+        "originOffsetY": 0,
+        "rotationOffsetX": 0,
+        "rotationOffsetY": 0,
+        "aspect": 100,
+        "shearAxis": 0,
+        "shearStrength": 0,
+        "distanceFalloff": 55,
+        "falloffCurve": 1.6,
+        "outsideX": 2,
+        "outsideY": 2,
+        "outsideColor": "#0B1026",
+        "outsideAlpha": 100,
+        "antialias": 70,
+        "planeDistance": 2.4,
+        "focalLength": 1.15,
+        "scrollSpeedX": 0,
+        "scrollSpeedY": 0,
+        "spinSpeed": 0,
+        "planeBrightness": 104,
+        "planeContrast": 106,
+        "planeSaturation": 112,
+        "channelR": 100,
+        "channelG": 100,
+        "channelB": 100,
+        "channelA": 100,
+        "colorBiasHue": 0,
+        "colorBiasSaturation": 0,
+        "colorBiasLightness": 0,
         "opacity": 100,
         "blendWithOriginal": 0,
-        "rgbShift": 0,
-        "syncWobble": 0,
-        "syncSpeed": 1.2,
-        "rollingBar": 0,
-        "rollingSpeed": 0.25,
-        "ghostAmount": 0,
-        "ghostOffset": 14,
-        "colorBleed": 18,
-        "dotCrawl": 0,
-        "paletteShift": 0,
         "seed": 0,
         "gradeBrightness": 100,
         "gradeContrast": 100,
@@ -540,151 +572,160 @@
       }
     },
     {
-      "id": "workbench-desktop",
-      "name": "Workbench Desktop",
+      "id": "classic-floor-rotator",
+      "name": "Classic Floor Rotator",
       "set": {
-        "paletteMode": 5,
-        "pixelSize": 2,
-        "colorDepth": 2,
-        "scanlineAmount": 15,
-        "borderWidth": 24,
-        "borderColor": "#0055AA"
+        "orientation": 68,
+        "plane": 0,
+        "zAxis": 0,
+        "repeatX": 4,
+        "repeatY": 4,
+        "scrollSpeedY": 0.35,
+        "distanceFalloff": 70
       }
     },
     {
-      "id": "ham-photo-mode",
-      "name": "HAM Photo Mode",
+      "id": "checker-horizon",
+      "name": "Checker Horizon",
       "set": {
-        "paletteMode": 3,
-        "colorDepth": 4,
-        "pixelSize": 2,
-        "hamFringe": 4,
-        "ditherAmount": 20
+        "orientation": 74,
+        "repeatX": 6,
+        "repeatY": 6,
+        "size": 1.1,
+        "outsideColor": "#05070F",
+        "planeSaturation": 130
       }
     },
     {
-      "id": "aga-demo-scene",
-      "name": "AGA Demo Scene",
+      "id": "spinning-demo-intro",
+      "name": "Spinning Demo Intro",
       "set": {
-        "paletteMode": 1,
-        "colorDepth": 8,
-        "pixelSize": 2,
-        "copperAmount": 65,
-        "saturation": 140
+        "spinSpeed": 24,
+        "orientation": 48,
+        "repeatX": 2,
+        "repeatY": 2,
+        "scrollSpeedX": 0.2
       }
     },
     {
-      "id": "copper-rainbow-intro",
-      "name": "Copper Rainbow Intro",
+      "id": "wall-of-tiles",
+      "name": "Wall of Tiles",
       "set": {
-        "copperAmount": 90,
-        "copperSpeed": 1.2,
-        "paletteMode": 0,
-        "pixelSize": 4
+        "orientation": 8,
+        "plane": -32,
+        "zAxis": 4,
+        "repeatX": 3,
+        "repeatY": 2,
+        "distanceFalloff": 35
       }
     },
     {
-      "id": "green-screen-terminal",
-      "name": "Green Screen Terminal",
+      "id": "ceiling-plane",
+      "name": "Ceiling Plane",
       "set": {
-        "paletteMode": 6,
-        "pixelSize": 2,
-        "scanlineAmount": 55,
-        "grilleAmount": 0,
-        "vignette": 40
+        "orientation": -62,
+        "plane": 10,
+        "outsideColor": "#160B26",
+        "repeatX": 4,
+        "repeatY": 4
       }
     },
     {
-      "id": "chunky-pixel-art",
-      "name": "Chunky Pixel Art",
+      "id": "infinite-mirror-tunnel",
+      "name": "Infinite Mirror Tunnel",
       "set": {
-        "pixelSize": 8,
-        "ditherAmount": 0,
-        "scanlineAmount": 0,
-        "grilleAmount": 0,
-        "colorDepth": 3
+        "outsideX": 1,
+        "outsideY": 1,
+        "orientation": 52,
+        "plane": 22,
+        "repeatX": 2,
+        "repeatY": 2,
+        "distanceFalloff": 85,
+        "falloffCurve": 2.4
       }
     },
     {
-      "id": "worn-crt-broadcast",
-      "name": "Worn CRT Broadcast",
+      "id": "single-poster-plane",
+      "name": "Single Poster Plane",
       "set": {
-        "curvature": 35,
-        "noiseAmount": 22,
-        "interlace": 60,
-        "vignette": 55,
-        "scanlineAmount": 60
+        "repeatX": 1,
+        "repeatY": 1,
+        "size": 2.2,
+        "outsideX": 0,
+        "outsideY": 0,
+        "orientation": 24,
+        "plane": -18,
+        "distanceFalloff": 20
       }
     },
     {
-      "id": "bad-rf-composite-signal",
-      "name": "Bad RF Composite Signal",
+      "id": "sheared-starfield-floor",
+      "name": "Sheared Starfield Floor",
       "set": {
-        "ghostAmount": 55,
-        "ghostOffset": 22,
-        "colorBleed": 75,
-        "dotCrawl": 60,
-        "rgbShift": 3.5,
-        "noiseAmount": 18,
-        "rollingBar": 45
+        "shearStrength": 65,
+        "shearAxis": 35,
+        "orientation": 64,
+        "repeatX": 5,
+        "repeatY": 5,
+        "scrollSpeedY": 0.5
       }
     },
     {
-      "id": "sync-loss-glitch",
-      "name": "Sync Loss Glitch",
+      "id": "wide-aspect-stretch",
+      "name": "Wide Aspect Stretch",
       "set": {
-        "syncWobble": 16,
-        "syncSpeed": 3.5,
-        "rollingBar": 70,
-        "rollingSpeed": 0.8,
-        "interlace": 70,
-        "paletteShift": 60
+        "aspect": 190,
+        "orientation": 55,
+        "repeatX": 2,
+        "repeatY": 4,
+        "focalLength": 0.8
       }
     },
     {
-      "id": "palette-cycle-demo",
-      "name": "Palette Cycle Demo",
+      "id": "foggy-horizon-glow",
+      "name": "Foggy Horizon Glow",
       "set": {
-        "paletteShift": 120,
-        "copperAmount": 55,
-        "paletteMode": 0,
-        "pixelSize": 4,
-        "saturation": 150
+        "distanceFalloff": 120,
+        "falloffCurve": 0.8,
+        "outsideColor": "#2A1B4D",
+        "bloomAmount": 70,
+        "bloomThreshold": 45
       }
     },
     {
-      "id": "amber-monitor-deluxe",
-      "name": "Amber Monitor Deluxe",
+      "id": "retro-demo-finish",
+      "name": "Retro Demo Finish",
       "set": {
-        "paletteMode": 7,
-        "rgbShift": 1.5,
-        "scanlineAmount": 62,
-        "vignetteAmount": 48,
-        "grainAmount": 12
+        "grainAmount": 18,
+        "vignetteAmount": 42,
+        "gradeSaturation": 118,
+        "orientation": 60,
+        "spinSpeed": 8,
+        "scrollSpeedY": 0.25
       }
     },
     {
-      "id": "ham8-photo-deluxe",
-      "name": "HAM8 Photo Deluxe",
+      "id": "transparent-outside-composite",
+      "name": "Transparent Outside Composite",
       "set": {
-        "paletteMode": 4,
-        "colorDepth": 6,
-        "hamFringe": 5,
-        "colorBleed": 35,
-        "ditherAmount": 30,
-        "pixelSize": 2
+        "outsideAlpha": 0,
+        "distanceFalloff": 90,
+        "repeatX": 3,
+        "repeatY": 3
       }
     },
     {
-      "id": "broadcast-overscan-frame",
-      "name": "Broadcast Overscan Frame",
+      "id": "slow-hypnotic-zoom",
+      "name": "Slow Hypnotic Zoom",
       "set": {
-        "borderWidth": 42,
-        "borderColor": "#001144",
-        "curvature": 22,
-        "ghostAmount": 30,
-        "dotCrawl": 35,
-        "rollingBar": 30
+        "scrollSpeedX": 0.12,
+        "scrollSpeedY": 0.18,
+        "spinSpeed": -6,
+        "orientation": 44,
+        "plane": 16,
+        "repeatX": 3,
+        "repeatY": 3,
+        "pulseAmount": 25
       }
     }
   ],
@@ -693,5 +734,5 @@
       "shader": "pass1.frag"
     }
   ],
-  "margin": 16
+  "margin": 512
 }

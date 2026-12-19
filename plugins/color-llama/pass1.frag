@@ -131,136 +131,109 @@ int own_taps(float q_q) {
     if (q_i == 2) return 40;
     return 56;
 }
-float own_time(float q_speed, float q_phase) {
-    return aurea.time.x * q_speed + q_phase;
+// Perceptual Lab-like space (own approximation) for colour distances.
+vec3 own_lab(vec3 q_lin) {
+    vec3 q_s = fx_srgb(clamp(q_lin, vec3(0.0), vec3(1.5)));
+    vec3 q_xyz = vec3(dot(q_s, vec3(0.4124, 0.3576, 0.1805)),
+                      dot(q_s, vec3(0.2126, 0.7152, 0.0722)),
+                      dot(q_s, vec3(0.0193, 0.1192, 0.9505)));
+    q_xyz /= vec3(0.9505, 1.0, 1.089);
+    vec3 q_f = mix(7.787 * q_xyz + vec3(0.1379),
+                   pow(max(q_xyz, vec3(0.0)), vec3(0.3333)),
+                   step(vec3(0.008856), q_xyz));
+    return vec3(1.16 * q_f.y - 0.16, 5.0 * (q_f.x - q_f.y), 2.0 * (q_f.y - q_f.z));
+}
+float own_lab_dist2(vec3 q_a, vec3 q_b) {
+    vec3 q_d = own_lab(q_a) - own_lab(q_b);
+    q_d.x *= 0.65;
+    return dot(q_d, q_d);
+}
+float own_skin(vec3 q_rgb) {
+    vec3 q_hsv = fx_rgb2hsv(clamp(q_rgb, vec3(0.0), vec3(1.0)));
+    float q_h = smoothstep(0.015, 0.05, q_hsv.x) * (1.0 - smoothstep(0.09, 0.15, q_hsv.x));
+    float q_s = smoothstep(0.10, 0.28, q_hsv.y) * (1.0 - smoothstep(0.65, 0.9, q_hsv.y));
+    float q_v = smoothstep(0.12, 0.3, q_hsv.z);
+    return q_h * q_s * q_v;
+}
+float own_soft_knee(float q_x, float q_soft) {
+    // 0 below 0, ~q_x above, smooth in between (softplus-like, own form).
+    float q_s = max(q_soft, 0.0001);
+    return q_s * log(1.0 + exp(clamp(q_x / q_s, -30.0, 30.0)));
 }
 
-vec3 llama_harmony(float q_i, float q_n) {
-    vec3 q_hsv = fx_rgb2hsv(max(baseColor.rgb, vec3(0.0)));
-    float q_h = q_hsv.x;
-    int q_m = int(floor(harmonyMode + 0.5));
-    float q_t = q_n > 1.0 ? q_i / (q_n - 1.0) : 0.0;
-    if (q_m == 0) q_h += (q_t - 0.5) * 0.22;
-    else if (q_m == 1) q_h += mod(q_i, 2.0) * 0.5 + floor(q_i / 2.0) * 0.045;
-    else if (q_m == 2) q_h += mod(q_i, 3.0) / 3.0 + floor(q_i / 3.0) * 0.04;
-    else if (q_m == 3) {
-        float q_off = mod(q_i, 3.0);
-        q_h += q_off < 0.5 ? 0.0 : (q_off < 1.5 ? 0.42 : 0.58);
-        q_h += floor(q_i / 3.0) * 0.035;
-    } else if (q_m == 4) q_h += mod(q_i, 4.0) * 0.25 + floor(q_i / 4.0) * 0.03;
-    float q_s = clamp(q_hsv.y * (0.55 + 0.65 * q_t), 0.0, 1.0);
-    float q_v = clamp(q_hsv.z * (0.35 + 0.85 * q_t), 0.0, 1.0);
-    if (q_m == 5) { q_s = clamp(q_hsv.y * (0.25 + q_t), 0.0, 1.0); }
-    return fx_hsv2rgb(vec3(fract(q_h), q_s, q_v));
-}
-vec3 llama_palette(float q_i, float q_n) {
-    int q_mode = int(floor(paletteMode + 0.5));
-    vec3 q_c;
-    if (q_mode == 1) {
-        q_c = llama_harmony(q_i, q_n);
-    } else if (q_mode == 2) {
-        int q_k = int(mod(q_i, 4.0));
-        q_c = customColor1.rgb;
-        if (q_k == 1) q_c = customColor2.rgb;
-        if (q_k == 2) q_c = customColor3.rgb;
-        if (q_k == 3) q_c = customColor4.rgb;
-        q_c *= 0.55 + 0.75 * (q_n > 1.0 ? q_i / (q_n - 1.0) : 0.0);
-    } else if (q_mode == 3) {
-        q_c = mix(shadowColor.rgb, highlightColor.rgb,
-                  q_n > 1.0 ? q_i / (q_n - 1.0) : 0.0);
-    } else if (q_mode == 4) {
-        float q_t = q_n > 1.0 ? q_i / (q_n - 1.0) : 0.0;
-        q_c = q_t < 0.5 ? mix(shadowColor.rgb, baseColor.rgb, q_t * 2.0)
-                        : mix(baseColor.rgb, highlightColor.rgb, q_t * 2.0 - 1.0);
-    } else {
-        float q_g = max(regionGrid, 2.0);
-        float q_cell = floor(q_i * q_g * q_g / max(q_n, 1.0)
-                             + fx_hash1(seed + q_i * 3.1) * 2.0);
-        vec2 q_pos = (vec2(mod(q_cell, q_g), floor(q_cell / q_g)) + vec2(0.5)) / q_g;
-        vec4 q_s = fx_straight(fx_src(q_pos));
-        vec3 q_sat = own_sat(q_s.rgb, 1.0 + extractWeight * 0.012);
-        q_c = mix(q_s.rgb, q_sat, extractWeight * 0.01);
-    }
-    float q_hue = hueRotate;
-    if (animateHue > 0.5) q_hue += aurea.time.x * animSpeed * 6.2831853;
-    if (abs(q_hue) > 0.001) {
-        vec3 q_hsv = fx_rgb2hsv(max(q_c, vec3(0.0)));
-        q_hsv.x = fract(q_hsv.x + q_hue / 6.2831853);
-        q_c = fx_hsv2rgb(q_hsv);
-    }
-    q_c = own_sat(q_c, saturationBoost * 0.01) * (valueBoost * 0.01);
-    return max(q_c, vec3(0.0));
+vec3 llama_target(vec3 q_t) {
+    vec3 q_hsv = fx_rgb2hsv(max(q_t, vec3(0.0)));
+    q_hsv.x = fract(q_hsv.x + targetHue / 6.2831853);
+    q_hsv.y = clamp(q_hsv.y * targetSaturation * 0.01, 0.0, 1.0);
+    q_hsv.z = clamp(q_hsv.z * targetLightness * 0.01, 0.0, 1.5);
+    return fx_hsv2rgb(q_hsv);
 }
 vec4 own_effect_main(vec2 uv) {
     vec4 src = fx_straight(fx_src(uv));
-    float n = clamp(floor(paletteCount + 0.5), 2.0, 8.0);
-    vec3 pal[8];
-    for (int i = 0; i < 8; ++i) pal[i] = llama_palette(float(i), n);
-    int sortM = int(floor(sortMode + 0.5));
-    if (sortM < 3) {
-        for (int a = 0; a < 8; ++a) {
-            for (int b = a + 1; b < 8; ++b) {
-                if (float(b) >= n) break;
-                vec3 ha = fx_rgb2hsv(pal[a]);
-                vec3 hb = fx_rgb2hsv(pal[b]);
-                float ka = sortM == 0 ? fx_luma(pal[a]) : (sortM == 1 ? ha.x : ha.y);
-                float kb = sortM == 0 ? fx_luma(pal[b]) : (sortM == 1 ? hb.x : hb.y);
-                if (kb < ka) { vec3 tmp = pal[a]; pal[a] = pal[b]; pal[b] = tmp; }
-            }
-        }
+    if (showOriginal > 0.5) return fx_src(uv);
+    vec3 sw[6]; vec3 tg[6]; float wt[6];
+    sw[0] = swatch1.rgb; sw[1] = swatch2.rgb; sw[2] = swatch3.rgb;
+    sw[3] = swatch4.rgb; sw[4] = swatch5.rgb; sw[5] = swatch6.rgb;
+    tg[0] = llama_target(target1.rgb); tg[1] = llama_target(target2.rgb);
+    tg[2] = llama_target(target3.rgb); tg[3] = llama_target(target4.rgb);
+    tg[4] = llama_target(target5.rgb); tg[5] = llama_target(target6.rgb);
+    wt[0] = pair1Weight; wt[1] = pair2Weight; wt[2] = pair3Weight;
+    wt[3] = pair4Weight; wt[4] = pair5Weight; wt[5] = pair6Weight;
+    // LUT Softness: targets blur together in colour space before use.
+    vec3 mean = vec3(0.0); float mw = 0.0;
+    for (int i = 0; i < 6; ++i) { mean += tg[i] * wt[i]; mw += wt[i]; }
+    mean /= max(mw, 1e-4);
+    for (int i = 0; i < 6; ++i) tg[i] = mix(tg[i], mean, lutSoftness * 0.006);
+    int blendMode = int(floor(colorBlend + 0.5));
+    float sigma = reach * 0.01 * (blendMode == 1 ? 0.55 : 1.0);
+    float w[6]; float wsum = 0.0; float bestW = -1.0; int bestI = 0;
+    for (int i = 0; i < 6; ++i) {
+        float d2 = own_lab_dist2(src.rgb, sw[i]);
+        float wi = wt[i] * 0.01 * exp(-d2 / max(sigma * sigma, 1e-4));
+        wi = pow(wi, falloffCurve * 0.625);
+        if (blendMode == 1) wi = wi * wi * (3.0 - 2.0 * clamp(wi, 0.0, 1.0));
+        w[i] = wi; wsum += wi;
+        if (wi > bestW) { bestW = wi; bestI = i; }
     }
-    vec3 work = src.rgb;
-    work *= vec3(1.0 + temperature * 0.0035, 1.0, 1.0 - temperature * 0.0035);
-    work = pow(max(work, vec3(0.0)), vec3(1.0 / max(gammaAdjust, 0.05)));
-    float lum0 = fx_luma(work);
-    work = mix(work, work * (0.5 + lum0), curveStrength * 0.01);
-    vec3 nearest = pal[0];
-    float best = 1e9;
-    vec3 soft = vec3(0.0);
-    float wsum = 0.0;
-    for (int i = 0; i < 8; ++i) {
-        if (float(i) >= n) break;
-        vec3 d = work - pal[i];
-        float dist = dot(d, d);
-        if (dist < best) { best = dist; nearest = pal[i]; }
-        float w = exp(-dist * mix(60.0, 4.0, matchSoftness * 0.01));
-        soft += pal[i] * w;
-        wsum += w;
+    float coverage = 1.0 - exp(-wsum * 1.6);
+    vec3 offset = vec3(0.0);
+    vec3 replaced = vec3(0.0);
+    for (int i = 0; i < 6; ++i) {
+        float wn = w[i] / max(wsum, 1e-5);
+        offset += wn * (tg[i] - sw[i]);
+        replaced += wn * tg[i];
     }
-    vec3 mapped = mix(nearest, soft / max(wsum, 1e-5), matchSoftness * 0.01);
-    if (posterizeSteps > 0.5) {
-        float st = max(floor(posterizeSteps + 0.5), 2.0);
-        float dith = (fx_hash(floor(fx_px(uv) / max(ditherScale, 0.5))
-                              + float(seed)) - 0.5) * ditherAmount * 0.01;
-        mapped = floor(clamp(mapped + dith, 0.0, 1.5) * (st - 1.0) + 0.5) / (st - 1.0);
-    } else if (ditherAmount > 0.5) {
-        float dith = (fx_hash(floor(fx_px(uv) / max(ditherScale, 0.5))
-                              + float(seed)) - 0.5) * ditherAmount * 0.004;
-        mapped += dith;
+    vec3 result;
+    if (blendMode == 2) {
+        vec3 winner = style > 0.5 ? tg[bestI] : src.rgb + (tg[bestI] - sw[bestI]);
+        float dith = (fx_hash(floor(fx_px(uv) / 3.0) + float(seed)) - 0.5)
+                   * ditherAmount * 0.01;
+        float steps = max(posterizeSteps, 2.0);
+        winner = floor(clamp(winner + dith, 0.0, 1.5) * (steps - 1.0) + 0.5)
+               / (steps - 1.0);
+        result = mix(src.rgb, winner, clamp(coverage * 1.8, 0.0, 1.0));
+    } else if (style > 0.5) {
+        result = mix(src.rgb, replaced, coverage);
+    } else {
+        result = src.rgb + offset * coverage;
     }
-    float lumM = fx_luma(mapped);
-    mapped *= mix(1.0, (lum0 + 0.02) / (lumM + 0.02), preserveLuma * 0.01);
-    float shW = (1.0 - smoothstep(0.0, 0.45, lum0)) * shadowAmount * 0.01;
-    float hiW = smoothstep(0.55, 1.0, lum0) * highlightAmount * 0.01;
-    mapped = mix(mapped, shadowColor.rgb * (0.3 + lum0), shW);
-    mapped = mix(mapped, highlightColor.rgb * (0.4 + lum0), hiW);
-    vec3 hsv = fx_rgb2hsv(max(src.rgb, vec3(0.0)));
-    float skin = smoothstep(0.02, 0.07, hsv.x) * (1.0 - smoothstep(0.10, 0.16, hsv.x))
-               * smoothstep(0.12, 0.35, hsv.y) * skinProtect * 0.01;
-    vec3 result = mix(src.rgb, mapped, remapAmount * 0.01);
-    result = mix(result, src.rgb, clamp(skin, 0.0, 1.0));
-    float alpha = preserveAlpha > 0.5 ? src.a : max(src.a, remapAmount * 0.01);
+    float lum0 = fx_luma(src.rgb);
+    result *= mix(1.0, (lum0 + 0.02) / (fx_luma(max(result, vec3(0.0))) + 0.02),
+                  preserveLuma * 0.01);
+    result = mix(result, src.rgb, own_skin(src.rgb) * skinProtect * 0.01);
+    float alpha = src.a;
+    int am = int(floor(alphaMode + 0.5));
+    if (am == 1) alpha *= 1.0 - clamp(w[0] * 1.6, 0.0, 1.0);
+    if (am == 2) alpha = coverage;
     int view = int(floor(viewMode + 0.5));
     if (view == 1) {
-        float band = swatchHeight * 0.01;
-        if (uv.y > 1.0 - band) {
-            int idx = int(clamp(floor(uv.x * n), 0.0, n - 1.0));
-            result = pal[idx];
-            alpha = 1.0;
-        }
-    } else if (view == 2) {
         if (uv.x < splitPosition * 0.01) result = src.rgb;
         if (abs(uv.x - splitPosition * 0.01) < 0.002) result = vec3(1.0);
+        alpha = src.a;
+    } else if (view == 2) {
+        result = vec3(coverage) * mix(vec3(0.1, 0.2, 0.6), vec3(1.0, 0.45, 0.1),
+                                      clamp(bestW, 0.0, 1.0));
+        alpha = 1.0;
     }
     vec4 outCol = fx_out(vec4(max(result, vec3(0.0)), clamp(alpha, 0.0, 1.0)));
     return mix(fx_src(uv), outCol, clamp(amount * 0.01, 0.0, 1.0));
@@ -280,45 +253,41 @@ vec4 own_finish(vec4 q_eff, vec2 q_uv) {
     vec4 q_src = fx_src(q_uv);
     vec4 q_base = fx_straight(q_src);
     vec4 q_c = fx_straight(q_eff);
-    if (bloomAmount > 0.5 && bloomRadius > 0.5) {
-        float q_th = bloomThreshold * 0.01;
-        vec4 q_b = fx_bright(q_eff, q_th, 0.25);
-        q_b += fx_bright(fx_src(q_uv + fx_uv(vec2(bloomRadius, 0.0))), q_th, 0.25);
-        q_b += fx_bright(fx_src(q_uv - fx_uv(vec2(bloomRadius, 0.0))), q_th, 0.25);
-        q_b += fx_bright(fx_src(q_uv + fx_uv(vec2(0.0, bloomRadius))), q_th, 0.25);
-        q_b += fx_bright(fx_src(q_uv - fx_uv(vec2(0.0, bloomRadius))), q_th, 0.25);
-        q_c.rgb += (q_b.rgb / 5.0) * (bloomAmount * 0.01);
+    if (bloomAmount > 0.5) {
+        vec4 q_acc = vec4(0.0);
+        float q_wsum = 0.0;
+        for (int q_i = 0; q_i < 16; ++q_i) {
+            float q_t = (float(q_i) + 0.5) / 16.0;
+            float q_a = float(q_i) * 2.39996323;
+            vec2 q_off = fx_uv(vec2(cos(q_a), sin(q_a)) * bloomRadius * sqrt(q_t));
+            float q_w = exp(-2.4 * q_t);
+            q_acc += fx_bright(fx_src(q_uv + q_off), bloomThreshold * 0.01, 0.35) * q_w;
+            q_wsum += q_w;
+        }
+        q_c.rgb += (q_acc.rgb / max(q_wsum, 1e-5)) * (bloomAmount * 0.01);
     }
-    float q_temp = gradeTemperature * 0.01;
-    float q_tint = gradeTint * 0.01;
-    q_c.rgb *= vec3(1.0 + q_temp * 0.35, 1.0 - q_tint * 0.22, 1.0 - q_temp * 0.35);
+    q_c.rgb *= vec3(1.0 + gradeTemperature * 0.003,
+                    1.0 - gradeTint * 0.0022,
+                    1.0 - gradeTemperature * 0.003);
     q_c.rgb *= gradeBrightness * 0.01;
-    q_c.rgb = (q_c.rgb - vec3(0.18)) * (gradeContrast * 0.01) + vec3(0.18);
     q_c.rgb = pow(max(q_c.rgb, vec3(0.0)), vec3(1.0 / max(gradeGamma, 0.05)));
-    q_c.rgb = own_sat(q_c.rgb, gradeSaturation * 0.01);
+    q_c.rgb = (q_c.rgb - vec3(0.18)) * (gradeContrast * 0.01) + vec3(0.18);
+    q_c.rgb = own_sat(max(q_c.rgb, vec3(0.0)), gradeSaturation * 0.01);
     if (abs(gradeHue) > 0.001) {
         vec3 q_hsv = fx_rgb2hsv(max(q_c.rgb, vec3(0.0)));
         q_hsv.x = fract(q_hsv.x + gradeHue / 6.2831853);
         q_c.rgb = fx_hsv2rgb(q_hsv);
     }
-    if (pulseAmount > 0.5) {
-        float q_p = sin(aurea.time.x * pulseSpeed * 6.2831853 + fx_hash1(seed) * 6.2831853);
-        q_c.rgb *= 1.0 + q_p * (pulseAmount * 0.01) * 0.45;
-    }
     if (vignetteAmount > 0.5) {
-        float q_d = length(q_uv - vec2(0.5)) * 1.4142;
-        float q_r = vignetteRadius * 0.01;
-        float q_v = smoothstep(q_r, q_r + max(vignetteSoftness * 0.01, 0.01), q_d);
-        q_c.rgb *= 1.0 - q_v * (vignetteAmount * 0.01);
+        float q_d = length((q_uv - vec2(0.5)) * vec2(1.0, 0.82)) * 1.55;
+        q_c.rgb *= 1.0 - smoothstep(vignetteRadius * 0.01, vignetteRadius * 0.01 + 0.65, q_d) * (vignetteAmount * 0.01);
     }
     if (grainAmount > 0.5) {
-        float q_frame = grainAnimated > 0.5 ? floor(aurea.time.x * 24.0) : 0.0;
-        vec2 q_cell = floor(fx_px(q_uv) / max(grainSize, 0.25));
-        float q_g = fx_hash(q_cell + vec2(seed, q_frame * 13.7));
-        float q_g2 = fx_hash(q_cell * 1.31 + vec2(q_frame * 7.1, seed));
-        vec3 q_grain = vec3(q_g, mix(q_g, q_g2, 0.5), q_g2) - vec3(0.5);
-        q_c.rgb += q_grain * (grainAmount * 0.01) * 0.35
-                 * (0.35 + 0.65 * (1.0 - clamp(fx_luma(q_c.rgb), 0.0, 1.0)));
+        float q_frame = floor(aurea.time.x * 24.0);
+        vec2 q_cell = floor(fx_px(q_uv) / max(grainSize, 0.3));
+        float q_g = fx_hash(q_cell + vec2(seed, q_frame * 13.7)) - 0.5;
+        float q_lum = clamp(fx_luma(q_c.rgb), 0.0, 1.0);
+        q_c.rgb += q_g * (grainAmount * 0.01) * 0.30 * (0.35 + 0.65 * (1.0 - q_lum));
     }
     float q_mix = clamp(masterMix * 0.01, 0.0, 1.0);
     vec3 q_blended = fx_blend(q_base.rgb, max(q_c.rgb, vec3(0.0)),

@@ -36,20 +36,24 @@ Production, Animation & Rigging, Shake/Camera, Text, Shapes & Patterns 일부.
 
 ## 남은 것
 
-### Batch 2 — 셰이더 이펙트
+### Batch 2 — 완료 (2026-12-19, 36개, 파라미터 53~65개, 프리셋 14개씩)
 - BASKl Suite (7): AI Relight, AI Color Match Pro, AI Depth of Field,
   Diffusae, Quick Matte, Concept Buddy, Vision (AI 계열은 셰이더 근사)
 - Vimager Bundle (8): SpeedX, ScaleUp, StyleX, ContrastUp, ClearPlus,
   ColorX, DeepClear, FacePro
+- Other AE Plugins 중 21개: Bendio, Color Llama, Colour Scheme Generator,
+  Composite Brush, DehancerPro, Despill Maestro, Diopter, Dust Transition,
+  FluidMap, Furikake, Lockdown, Memleak, Neat Video Pro, Newton,
+  PathBlurFX, PixDither, Pixel Extender, Superluminal Stardust,
+  TheSauceCode, VariFont, xCloner
+
+주의: 앱은 빈 `set: {}` 프리셋을 설치 시 거부한다 (실기 확인). Default
+프리셋은 전체 파라미터 기본값을 명시해야 한다.
 - AutoKroma: Influx, PlumePack (AfterCodecs/BRAW Studio는 코덱/임포트라
   셰이더로 불가 — 패널/스크립트 범위 확인 필요)
 - BorisFX Mocha Pro (트래킹/마스킹 — 패널+스크립트 범위 확인 필요)
-- Other AE Plugins (27): Bendio, Color Llama, Colour Scheme Generator,
-  Composite Brush, DehancerPro, Despill Maestro, DigiEffects Suite,
-  Diopter, Dust Transition, FluidMap, Furikake, HitFilm Plugins,
-  IgnitePro, Lockdown, Memleak, Neat Video Pro, Newton, OLM Plugins,
-  Omino Suite, PathBlurFX, PixDither, Pixel Extender, Superluminal
-  Stardust, TheSauceCode, VariFont, xCloner (+ CycoreFX는 완료 목록에 있음)
+- Other AE Plugins 스위트 잔여: DigiEffects Suite, HitFilm Plugins,
+  IgnitePro, OLM Plugins, Omino Suite (하위 이펙트 구성 확인 필요)
 
 ### Batch 3 — 스크립트/익스텐션 잔여
 - Toolbars: FXConsole, Reach AEssential Kit
@@ -65,3 +69,26 @@ Production, Animation & Rigging, Shake/Camera, Text, Shapes & Patterns 일부.
   ChromeFX, Dresser, Fractal Noise Browser
 - Audio & Beats: BeatEdit Bundle, Universal Audio
 - Creative: NovelPro
+
+## 품질 리빌드 + Batch 3 완료 (2026-12-19)
+
+사용자 실기 피드백: v1 전체가 원본 대비 품질이 매우 낮고 사용하기 힘듦.
+→ 74개 전부 연구 우선(원본 문서/컨트롤/프로모 + Shadertoy 기법, 코드 복사
+없음)으로 코어 재작성, 원본 컨트롤 맨 앞·원본 순서, 기본값=프로모 룩,
+제네릭 피니싱 맨 뒤. 연구 기록: `docs/research/*.md`.
+개념 오류 다수 발견·수정 (예: Amiga Rules=줌 로테이터, Tracery=블롭
+트래킹 오버레이, Memleak=바이트 덤프 생성기, Hazy=미스트 필터,
+Vision=검출 HUD, ClearPlus=디헤이즈).
+
+Batch 3 스크립트/익스텐션 33개 완료 (`Scripts_Extensions.zip`):
+FXConsole, Reach AEssential Kit, NESLayers, Project Sorter, Rollback8 Pro,
+EZ Tools, AE Viewer Pro, imgPaster, Pro IO, Anubis, GifGun, Railcut,
+3DfyPro, Face 3D, GEOLayers 3, Datamosh 2, Dojo Glitch, Matrix,
+CRT Emulator, LoFi, FredPelle VHScam, VHScam, Bleed, MXM,
+Ray Dynamic Color, Dynamic Shadow, Matte Tool, ChromeFX, Dresser,
+Fractal Noise Browser, BeatEdit, Universal Audio, NovelPro.
+패널 16개 + 셰이더 17개. API 한계(핫키/파일쓰기/인코더/오디오 분석 등)는
+각 패널·설명에 명시.
+
+총 107개. 검증: validate.py 0 errors/0 warnings, GLSL 206/206 패스,
+main.js node --check 전부 통과. 실기 룩 검증 대기 중.

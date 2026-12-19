@@ -131,14 +131,43 @@ int own_taps(float q_q) {
     if (q_i == 2) return 40;
     return 56;
 }
-float own_time(float q_speed, float q_phase) {
-    return aurea.time.x * q_speed + q_phase;
+// Perceptual Lab-like space (own approximation) for colour distances.
+vec3 own_lab(vec3 q_lin) {
+    vec3 q_s = fx_srgb(clamp(q_lin, vec3(0.0), vec3(1.5)));
+    vec3 q_xyz = vec3(dot(q_s, vec3(0.4124, 0.3576, 0.1805)),
+                      dot(q_s, vec3(0.2126, 0.7152, 0.0722)),
+                      dot(q_s, vec3(0.0193, 0.1192, 0.9505)));
+    q_xyz /= vec3(0.9505, 1.0, 1.089);
+    vec3 q_f = mix(7.787 * q_xyz + vec3(0.1379),
+                   pow(max(q_xyz, vec3(0.0)), vec3(0.3333)),
+                   step(vec3(0.008856), q_xyz));
+    return vec3(1.16 * q_f.y - 0.16, 5.0 * (q_f.x - q_f.y), 2.0 * (q_f.y - q_f.z));
+}
+float own_lab_dist2(vec3 q_a, vec3 q_b) {
+    vec3 q_d = own_lab(q_a) - own_lab(q_b);
+    q_d.x *= 0.65;
+    return dot(q_d, q_d);
+}
+float own_skin(vec3 q_rgb) {
+    vec3 q_hsv = fx_rgb2hsv(clamp(q_rgb, vec3(0.0), vec3(1.0)));
+    float q_h = smoothstep(0.015, 0.05, q_hsv.x) * (1.0 - smoothstep(0.09, 0.15, q_hsv.x));
+    float q_s = smoothstep(0.10, 0.28, q_hsv.y) * (1.0 - smoothstep(0.65, 0.9, q_hsv.y));
+    float q_v = smoothstep(0.12, 0.3, q_hsv.z);
+    return q_h * q_s * q_v;
+}
+float own_soft_knee(float q_x, float q_soft) {
+    // 0 below 0, ~q_x above, smooth in between (softplus-like, own form).
+    float q_s = max(q_soft, 0.0001);
+    return q_s * log(1.0 + exp(clamp(q_x / q_s, -30.0, 30.0)));
 }
 
 vec4 aurea_main(vec2 uv) {
-    float th = min(halationThreshold, proMistThreshold) * 0.01;
-    vec4 bright = fx_bright(fx_src(uv), th, 0.3);
-    float radius = max(halationRadius, filmBloomRadius) * 0.6;
-    return fx_blur_src(uv, radius, 32) * step(0.0, bright.a)
-         + bright * 0.35;
+    vec4 c = fx_straight(fx_src(uv));
+    float lum = fx_luma(max(c.rgb, vec3(0.0)));
+    float srcLim = mix(0.95, 0.35, halationSourceLimiter * 0.01);
+    float knee = smoothstep(srcLim * 0.55, srcLim + 0.35, lum);
+    float energy = knee * knee * max(lum - srcLim * 0.4, 0.0);
+    float bloomE = smoothstep(bloomHighlights * 0.01,
+                              bloomHighlights * 0.01 + 0.3, lum) * lum;
+    return vec4(energy, bloomE, lum, c.a);
 }

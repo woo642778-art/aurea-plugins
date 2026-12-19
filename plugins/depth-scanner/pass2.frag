@@ -112,22 +112,7 @@ float fx_voronoi(vec2 q_p, out vec2 q_id, out float q_edge) {
     return sqrt(q_f1);
 }
 
-vec3 ds_grade(vec3 rgb) {
-    rgb *= vec3(1.0 + temperature * 0.0022, 1.0 + tintShift * 0.0013,
-                1.0 - temperature * 0.0022);
-    float lum = fx_luma(rgb);
-    rgb = mix(vec3(lum), rgb, saturation * 0.01);
-    if (abs(hueShift) > 0.01) {
-        vec3 hsv = fx_rgb2hsv(fx_srgb(max(rgb, vec3(0.0))));
-        hsv.x = fract(hsv.x + hueShift / 360.0);
-        rgb = fx_lin(fx_hsv2rgb(hsv));
-    }
-    rgb = (rgb - 0.18) * (1.0 + contrast * 0.01) + 0.18 +
-          brightness * 0.004;
-    rgb = pow(max(rgb, vec3(0.0)), vec3(1.0 / max(gamma, 0.05)));
-    return rgb;
-}
-vec4 ds_finish(vec4 orig, vec3 rgb, float alpha) {
+vec4 bf_finish(vec4 orig, vec3 rgb, float alpha) {
     vec3 blended = fx_blend(orig.rgb, rgb, blendMode);
     vec3 mixed = mix(orig.rgb, blended, amount * 0.01);
     mixed = mix(mixed, orig.rgb, blendOriginal * 0.01);
@@ -135,62 +120,133 @@ vec4 ds_finish(vec4 orig, vec3 rgb, float alpha) {
     outA = mix(outA, orig.a, blendOriginal * 0.01);
     return fx_out(vec4(mixed, outA));
 }
-int ds_taps(float q) {
+int bf_taps(float q) {
     int qi = int(floor(q + 0.5));
     if (qi == 0) return 12;
     if (qi == 1) return 24;
     if (qi == 3) return 56;
     return 40;
 }
+vec3 bf_sat(vec3 rgb, float amt) {
+    return mix(vec3(fx_luma(rgb)), rgb, amt);
+}
+vec3 bf_wb(vec3 rgb, float tempAmt, float tintAmt) {
+    return rgb * vec3(1.0 + tempAmt * 0.004, 1.0 + tintAmt * 0.0025,
+                      1.0 - tempAmt * 0.004);
+}
+float bf_hash21(vec2 p) { return fx_hash(p); }
+vec3 bf_grain(vec2 px, float seedVal, float frame) {
+    vec2 g = px + vec2(seedVal * 17.31, seedVal * 9.17) +
+             vec2(frame * 61.7, frame * 37.3);
+    return vec3(fx_hash(g), fx_hash(g + vec2(19.19, 7.73)),
+                fx_hash(g + vec2(3.41, 27.97))) - 0.5;
+}
 
-float ds_depth(vec2 uv, vec4 orig, vec4 blurred) {
-    float lum = clamp(fx_luma(orig.rgb), 0.0, 1.0);
+float ds_cue(vec2 uv, vec4 sharp, vec4 blurred) {
+    float lum = clamp(fx_luma(sharp.rgb), 0.0, 1.0);
     float blum = clamp(fx_luma(blurred.rgb), 0.0, 1.0);
-    float aspect = aurea.region.z / max(aurea.region.w, 1.0);
-    vec2 rp = (uv - radialCenter) * vec2(aspect, 1.0);
-    float dRadial = 1.0 - pow(clamp(length(rp) /
-        max(radialFalloff * 0.01, 0.05), 0.0, 1.0),
-        max(radialShape, 0.05));
+    float detail = clamp(abs(lum - blum) * 7.0, 0.0, 1.0);
+    float satS = clamp(length(sharp.rgb - vec3(lum)) * 2.6, 0.0, 1.0);
+    float satB = clamp(length(blurred.rgb - vec3(blum)) * 2.6, 0.0, 1.0);
+    float blueVeil = clamp((blurred.b - blurred.r) * 2.2 + 0.5, 0.0, 1.0);
     float horizon = horizonHeight * 0.01;
-    float dVert = clamp((uv.y - horizon) / max(1.0 - horizon, 0.05),
-                        0.0, 1.0);
-    dVert = mix(step(horizon, uv.y), dVert,
-                clamp(horizonSoftness * 0.01, 0.0, 1.0));
-    float detail = clamp(abs(lum - blum) * 6.0, 0.0, 1.0);
-    float chroma = clamp(length(orig.rgb - vec3(lum)) * 2.4, 0.0, 1.0);
-    int src = int(floor(depthSource + 0.5));
-    float depth = lum;
-    if (src == 1) depth = clamp(blum * 0.65 + detail * 0.6, 0.0, 1.0);
-    else if (src == 2) depth = dRadial;
-    else if (src == 3) depth = dVert;
-    else if (src == 5) depth = chroma;
-    else if (src == 6) depth = orig.a;
-    else if (src == 4) {
-        float wSum = lumaWeight + verticalWeight + detailWeight +
-                     radialWeight + chromaWeight + alphaWeight + 1.0;
-        depth = (lum * lumaWeight + dVert * verticalWeight +
-                 detail * detailWeight + dRadial * radialWeight +
-                 chroma * chromaWeight + orig.a * alphaWeight) / wSum;
+    float ground = clamp((uv.y - horizon) / max(1.0 - horizon, 0.08),
+                         0.0, 1.0);
+    float sky = clamp((horizon - uv.y) / max(horizon, 0.08), 0.0, 1.0);
+    float heightCue = mix(ground, 0.04 + 0.10 * (1.0 - sky),
+                          step(uv.y, horizon));
+    float aspect = aurea.region.z / max(aurea.region.w, 1.0);
+    vec2 rp = (uv - centrePoint) * vec2(aspect, 1.0);
+    float centreCue = 1.0 - clamp(length(rp) * 1.35, 0.0, 1.0);
+    centreCue *= centreCue;
+    float aerialCue = clamp(1.0 - satB * 0.85 - detail * 0.55 +
+                            (blueVeil - 0.5) * 0.45, 0.0, 1.0);
+    float wH = horizonWeight; float wT = textureWeight;
+    float wA = aerialWeight; float wD = defocusWeight;
+    float wL = lumaWeight; float wC = chromaWeight;
+    float wCe = centreWeight;
+    int m = int(floor(model + 0.5));
+    if (m == 1) { wH *= 0.35; wCe *= 1.5; wT *= 1.3; }
+    else if (m == 2) { wH *= 1.7; wA *= 1.6; wCe *= 0.4; }
+    else if (m == 3) { wCe *= 2.0; wH *= 0.3; wD *= 1.5; }
+    else if (m == 4) { wH *= 1.3; wT *= 1.2; wL *= 0.4; }
+    float wSum = wH + wT + wA + wD + wL + wC + wCe + 1.0;
+    float depth = (heightCue * wH + detail * wT + (1.0 - aerialCue) * wA +
+             clamp(1.0 - detail * 1.6, 0.0, 1.0) * wD * 0.35 +
+             detail * wD * 0.65 + lum * wL + satS * wC +
+             centreCue * wCe) / wSum;
+    depth = mix(depth, blum * 0.55 + heightCue * 0.45,
+                clamp(baseResolution * 0.06, 0.0, 0.2));
+    return clamp(depth * sharp.a + heightCue * (1.0 - sharp.a),
+                 0.0, 1.0);
+}
+vec4 aurea_main(vec2 uv) {
+    vec4 sharp = fx_straight(fx_src(uv));
+    vec4 blurred = fx_straight(textureLod(fxa, uv, 0.0));
+    float raw = ds_cue(uv, sharp, blurred);
+    // Colour-guided joint bilateral smoothing: depth edges snap to
+    // image edges instead of bleeding across objects.
+    float radius = (2.0 + subpixelSmoothing * 0.10) *
+                   (1.25 - baseResolution * 0.18);
+    float sigmaC = 0.10 + edgesEnhancement * 0.0016;
+    float sum = raw * 2.0; float wsum = 2.0;
+    vec3 guide0 = fx_srgb(sharp.rgb);
+    for (int i = 0; i < 20; ++i) {
+        float t = (float(i) + 0.5) / 20.0;
+        float ang = float(i) * 2.39996323;
+        vec2 off = vec2(cos(ang), sin(ang)) * radius * sqrt(t);
+        vec2 suv = uv + fx_uv(off);
+        vec4 sSharp = fx_straight(fx_src(suv));
+        vec4 sBlur = fx_straight(textureLod(fxa, suv, 0.0));
+        float sDepth = ds_cue(suv, sSharp, sBlur);
+        float dc = length(fx_srgb(sSharp.rgb) - guide0);
+        float w = exp(-2.4 * t) * exp(-dc * dc /
+                                      max(sigmaC * sigmaC, 1e-4));
+        sum += sDepth * w; wsum += w;
     }
-    depth = mix(depth, blum, depthSmooth * 0.005);
-    float lo = farPoint * 0.01; float hi = nearPoint * 0.01;
-    depth = clamp((depth - lo) / max(hi - lo, 0.01), 0.0, 1.0);
-    depth = pow(depth, max(depthGamma, 0.05));
+    float depth = sum / max(wsum, 1e-5);
+    depth = mix(raw, depth, 0.35 + subpixelSmoothing * 0.006);
+    // Edges Enhancement: guided unsharp along image structure.
+    float detail = clamp(abs(fx_luma(sharp.rgb) -
+                             fx_luma(blurred.rgb)) * 7.0, 0.0, 1.0);
+    depth += (raw - depth) * edgesEnhancement * 0.012 *
+             (0.4 + detail);
+    depth = clamp(depth, 0.0, 1.0);
+    int mapMode = int(floor(mappingMode + 0.5));
+    if (mapMode == 1) {
+        float lo = 1.0; float hi = 0.0;
+        for (int gy = 0; gy < 5; ++gy) {
+            for (int gx = 0; gx < 5; ++gx) {
+                vec2 guv = (vec2(float(gx), float(gy)) + 0.5) / 5.0;
+                vec4 gS = fx_straight(fx_src(guv));
+                vec4 gB = fx_straight(textureLod(fxa, guv, 0.0));
+                float gd = ds_cue(guv, gS, gB);
+                lo = min(lo, gd); hi = max(hi, gd);
+            }
+        }
+        depth = clamp((depth - lo) / max(hi - lo, 0.05), 0.0, 1.0);
+    } else if (mapMode == 2) {
+        vec4 nS = fx_straight(fx_src(nearGuidePoint));
+        vec4 nB = fx_straight(textureLod(fxa, nearGuidePoint, 0.0));
+        vec4 fS = fx_straight(fx_src(farGuidePoint));
+        vec4 fB = fx_straight(textureLod(fxa, farGuidePoint, 0.0));
+        float nd = ds_cue(nearGuidePoint, nS, nB);
+        float fd = ds_cue(farGuidePoint, fS, fB);
+        float t = (depth - fd) / max(nd - fd, 0.03);
+        if (nd < fd) t = (depth - fd) / min(nd - fd, -0.03);
+        depth = clamp(mix(farDepth * 0.01, nearDepth * 0.01, t),
+                      0.0, 1.0);
+    } else {
+        depth = clamp(depth * depthMultiplier, 0.0, 1.0);
+    }
+    if (temporalStabilize > 0.5)
+        depth = floor(depth * 48.0 + 0.5) / 48.0;
+    depth = pow(clamp(depth, 0.0, 1.0), max(depthGamma, 0.05));
     depth = mix(depth, clamp(depthCurve(depth), 0.0, 1.0),
                 curveAmount * 0.01);
     depth = clamp((depth - 0.5) * (1.0 + depthContrast * 0.01) + 0.5,
                   0.0, 1.0);
     if (invertDepth > 0.5) depth = 1.0 - depth;
-    return depth;
-}
-vec4 aurea_main(vec2 uv) {
-    vec4 orig = fx_straight(fx_src(uv));
-    vec4 blurred = fx_straight(textureLod(fxa, uv, 0.0));
-    float depth = ds_depth(uv, orig, blurred);
-    float lum = clamp(fx_luma(orig.rgb), 0.0, 1.0);
-    float blum = clamp(fx_luma(blurred.rgb), 0.0, 1.0);
-    float detail = clamp(abs(lum - blum) * 6.0, 0.0, 1.0);
-    float edge = smoothstep(edgeThreshold * 0.01,
-                            edgeThreshold * 0.01 + 0.25, detail);
-    return vec4(depth, edge, detail, orig.a);
+    float edge = clamp(abs(raw - depth) * 4.0 + detail * 0.35, 0.0, 1.0);
+    return vec4(depth, edge, detail, sharp.a);
 }

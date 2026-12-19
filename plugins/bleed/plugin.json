@@ -1,0 +1,627 @@
+{
+  "aureaPlugin": 3.1,
+  "id": "community.bleed.bleed",
+  "version": "1.0.0",
+  "author": "aurea-plugins (independent implementation)",
+  "name": {
+    "en": "Bleed",
+    "pt-BR": "Bleed"
+  },
+  "description": {
+    "en": "Dripping liquid from your layer's edges: per-column drips with droplet heads, gravity loop timing, density and pressure controls, glossy shading, splatter and a pooling base. Works on text and logos; colour controllers cover blood, paint, slime and ink. Independent counterpart of the Bleed tool \"Bleed\" for AUREA, written from scratch (own maths, presets and look; no original code, presets or assets). Not affiliated with or endorsed by Bleed.",
+    "pt-BR": "Dripping liquid from your layer's edges: per-column drips with droplet heads, gravity loop timing, density and pressure controls, glossy shading, splatter and a pooling base. Works on text and logos; colour controllers cover blood, paint, slime and ink. Equivalente independente da ferramenta \"Bleed\" (Bleed) para o AUREA, escrito do zero. Sem vinculo com Bleed."
+  },
+  "category": "Bleed FX",
+  "kind": "shader",
+  "params": [
+    {
+      "id": "density",
+      "type": "float",
+      "label": "Density (%)",
+      "default": 55,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "pressure",
+      "type": "float",
+      "label": "Pressure (%)",
+      "default": 60,
+      "min": 0,
+      "max": 200
+    },
+    {
+      "id": "dripLength",
+      "type": "float",
+      "label": "Drip Length (%)",
+      "default": 55,
+      "min": 0,
+      "max": 150
+    },
+    {
+      "id": "dripWidth",
+      "type": "float",
+      "label": "Drip Width (px)",
+      "default": 9,
+      "min": 2,
+      "max": 60
+    },
+    {
+      "id": "flowSpeed",
+      "type": "float",
+      "label": "Flow Speed",
+      "default": 1.0,
+      "min": 0,
+      "max": 5
+    },
+    {
+      "id": "loopable",
+      "type": "bool",
+      "label": "Loopable Animation",
+      "default": true
+    },
+    {
+      "id": "loopDuration",
+      "type": "float",
+      "label": "Loop Duration (s)",
+      "default": 4.0,
+      "min": 0.5,
+      "max": 20
+    },
+    {
+      "id": "gravity",
+      "type": "float",
+      "label": "Gravity (%)",
+      "default": 70,
+      "min": 0,
+      "max": 200
+    },
+    {
+      "id": "viscosity",
+      "type": "float",
+      "label": "Viscosity (%)",
+      "default": 45,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "liquidColor",
+      "type": "color",
+      "label": "Liquid Color",
+      "default": "#8F0E14"
+    },
+    {
+      "id": "liquidHighlight",
+      "type": "color",
+      "label": "Highlight Color",
+      "default": "#E5484D"
+    },
+    {
+      "id": "liquidShadow",
+      "type": "color",
+      "label": "Shadow Color",
+      "default": "#3D0508"
+    },
+    {
+      "id": "glossiness",
+      "type": "float",
+      "label": "Glossiness (%)",
+      "default": 65,
+      "min": 0,
+      "max": 150
+    },
+    {
+      "id": "opacity",
+      "type": "float",
+      "label": "Liquid Opacity (%)",
+      "default": 96,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "edgeThreshold",
+      "type": "float",
+      "label": "Edge Threshold (%)",
+      "default": 45,
+      "min": 1,
+      "max": 99
+    },
+    {
+      "id": "edgeSoftness",
+      "type": "float",
+      "label": "Edge Softness (%)",
+      "default": 30,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "sourceTint",
+      "type": "float",
+      "label": "Tint Source (%)",
+      "default": 25,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "dropletSize",
+      "type": "float",
+      "label": "Droplet Size (%)",
+      "default": 70,
+      "min": 0,
+      "max": 200
+    },
+    {
+      "id": "dropletTrail",
+      "type": "float",
+      "label": "Droplet Trail (%)",
+      "default": 40,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "splatterAmount",
+      "type": "float",
+      "label": "Splatter (%)",
+      "default": 30,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "splatterSize",
+      "type": "float",
+      "label": "Splatter Size (px)",
+      "default": 5,
+      "min": 1,
+      "max": 30
+    },
+    {
+      "id": "poolAmount",
+      "type": "float",
+      "label": "Pool Amount (%)",
+      "default": 35,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "poolHeight",
+      "type": "float",
+      "label": "Pool Height (%)",
+      "default": 10,
+      "min": 0,
+      "max": 50
+    },
+    {
+      "id": "poolWave",
+      "type": "float",
+      "label": "Pool Wave (%)",
+      "default": 30,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "sceneMode",
+      "type": "enum",
+      "label": "Scene Mode",
+      "options": [
+        "Drips Only",
+        "Drips + Pool",
+        "Flood",
+        "Rain"
+      ],
+      "default": 1
+    },
+    {
+      "id": "rainAmount",
+      "type": "float",
+      "label": "Rain Amount (%)",
+      "default": 40,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "streakAmount",
+      "type": "float",
+      "label": "Wall Streaks (%)",
+      "default": 25,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "dryingAmount",
+      "type": "float",
+      "label": "Drying / Darkening (%)",
+      "default": 20,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "lightPosition",
+      "type": "point",
+      "label": "Light Position",
+      "default": [
+        0.35,
+        0.2
+      ]
+    },
+    {
+      "id": "rimLight",
+      "type": "float",
+      "label": "Rim Light (%)",
+      "default": 35,
+      "min": 0,
+      "max": 150
+    },
+    {
+      "id": "amount",
+      "type": "float",
+      "label": "Amount (%)",
+      "default": 100,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "seed",
+      "type": "int",
+      "label": "Random Seed",
+      "default": 17,
+      "min": 0,
+      "max": 100000
+    },
+    {
+      "id": "gradeBrightness",
+      "type": "float",
+      "label": "Grade: Brightness (%)",
+      "default": 100,
+      "min": 0,
+      "max": 300
+    },
+    {
+      "id": "gradeContrast",
+      "type": "float",
+      "label": "Grade: Contrast (%)",
+      "default": 100,
+      "min": 0,
+      "max": 300
+    },
+    {
+      "id": "gradeSaturation",
+      "type": "float",
+      "label": "Grade: Saturation (%)",
+      "default": 100,
+      "min": 0,
+      "max": 300
+    },
+    {
+      "id": "gradeHue",
+      "type": "angle",
+      "label": "Grade: Hue Shift",
+      "default": 0,
+      "min": -360,
+      "max": 360
+    },
+    {
+      "id": "gradeGamma",
+      "type": "float",
+      "label": "Grade: Gamma",
+      "default": 1.0,
+      "min": 0.2,
+      "max": 3
+    },
+    {
+      "id": "gradeTemperature",
+      "type": "float",
+      "label": "Grade: Temperature (%)",
+      "default": 0,
+      "min": -100,
+      "max": 100
+    },
+    {
+      "id": "gradeTint",
+      "type": "float",
+      "label": "Grade: Tint G-M (%)",
+      "default": 0,
+      "min": -100,
+      "max": 100
+    },
+    {
+      "id": "bloomAmount",
+      "type": "float",
+      "label": "Finish Bloom (%)",
+      "default": 0,
+      "min": 0,
+      "max": 300
+    },
+    {
+      "id": "bloomRadius",
+      "type": "float",
+      "label": "Finish Bloom Radius (px)",
+      "default": 36,
+      "min": 0,
+      "max": 300
+    },
+    {
+      "id": "bloomThreshold",
+      "type": "float",
+      "label": "Finish Bloom Threshold (%)",
+      "default": 60,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "grainAmount",
+      "type": "float",
+      "label": "Film Grain (%)",
+      "default": 0,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "grainSize",
+      "type": "float",
+      "label": "Grain Size (px)",
+      "default": 1.5,
+      "min": 0.5,
+      "max": 8
+    },
+    {
+      "id": "grainAnimated",
+      "type": "bool",
+      "label": "Animated Grain",
+      "default": true
+    },
+    {
+      "id": "vignetteAmount",
+      "type": "float",
+      "label": "Vignette (%)",
+      "default": 0,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "vignetteRadius",
+      "type": "float",
+      "label": "Vignette Radius (%)",
+      "default": 68,
+      "min": 5,
+      "max": 150
+    },
+    {
+      "id": "vignetteSoftness",
+      "type": "float",
+      "label": "Vignette Softness (%)",
+      "default": 45,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "masterBlendMode",
+      "type": "enum",
+      "label": "Master Blend Mode",
+      "options": [
+        "Normal",
+        "Add",
+        "Screen",
+        "Overlay",
+        "Soft Light",
+        "Lighten",
+        "Multiply"
+      ],
+      "default": 0
+    },
+    {
+      "id": "masterMix",
+      "type": "float",
+      "label": "Master Mix With Original (%)",
+      "default": 100,
+      "min": 0,
+      "max": 100
+    }
+  ],
+  "presets": [
+    {
+      "id": "default",
+      "name": "Classic Bleed",
+      "set": {
+        "density": 55,
+        "pressure": 60,
+        "dripLength": 55,
+        "dripWidth": 9,
+        "flowSpeed": 1.0,
+        "loopable": true,
+        "loopDuration": 4.0,
+        "gravity": 70,
+        "viscosity": 45,
+        "liquidColor": "#8F0E14",
+        "liquidHighlight": "#E5484D",
+        "liquidShadow": "#3D0508",
+        "glossiness": 65,
+        "opacity": 96,
+        "edgeThreshold": 45,
+        "edgeSoftness": 30,
+        "sourceTint": 25,
+        "dropletSize": 70,
+        "dropletTrail": 40,
+        "splatterAmount": 30,
+        "splatterSize": 5,
+        "poolAmount": 35,
+        "poolHeight": 10,
+        "poolWave": 30,
+        "sceneMode": 1,
+        "rainAmount": 40,
+        "streakAmount": 25,
+        "dryingAmount": 20,
+        "lightPosition": [
+          0.35,
+          0.2
+        ],
+        "rimLight": 35,
+        "amount": 100,
+        "seed": 17,
+        "gradeBrightness": 100,
+        "gradeContrast": 100,
+        "gradeSaturation": 100,
+        "gradeHue": 0,
+        "gradeGamma": 1.0,
+        "gradeTemperature": 0,
+        "gradeTint": 0,
+        "bloomAmount": 0,
+        "bloomRadius": 36,
+        "bloomThreshold": 60,
+        "grainAmount": 0,
+        "grainSize": 1.5,
+        "grainAnimated": true,
+        "vignetteAmount": 0,
+        "vignetteRadius": 68,
+        "vignetteSoftness": 45,
+        "masterBlendMode": 0,
+        "masterMix": 100
+      }
+    },
+    {
+      "id": "horror-title",
+      "name": "Horror Title",
+      "set": {
+        "density": 75,
+        "dripLength": 85,
+        "liquidColor": "#7A0A10",
+        "poolAmount": 55,
+        "splatterAmount": 45,
+        "sourceTint": 45
+      }
+    },
+    {
+      "id": "fresh-blood",
+      "name": "Fresh Blood",
+      "set": {
+        "liquidColor": "#B3121F",
+        "liquidHighlight": "#FF6B6B",
+        "glossiness": 110,
+        "flowSpeed": 1.4
+      }
+    },
+    {
+      "id": "dried-blood",
+      "name": "Dried Blood",
+      "set": {
+        "liquidColor": "#4A0D0D",
+        "dryingAmount": 80,
+        "glossiness": 15,
+        "flowSpeed": 0.4,
+        "viscosity": 85
+      }
+    },
+    {
+      "id": "paint-drips",
+      "name": "Paint Drips",
+      "set": {
+        "liquidColor": "#2456E6",
+        "liquidHighlight": "#7FA8FF",
+        "liquidShadow": "#0E1E52",
+        "density": 65,
+        "glossiness": 80
+      }
+    },
+    {
+      "id": "slime",
+      "name": "Slime",
+      "set": {
+        "liquidColor": "#3FAE2A",
+        "liquidHighlight": "#A8FF7A",
+        "liquidShadow": "#14400C",
+        "viscosity": 90,
+        "dropletSize": 120
+      }
+    },
+    {
+      "id": "ink",
+      "name": "Ink Bleed",
+      "set": {
+        "liquidColor": "#101018",
+        "liquidHighlight": "#4A4A66",
+        "liquidShadow": "#000000",
+        "density": 45,
+        "streakAmount": 60
+      }
+    },
+    {
+      "id": "gold-drip",
+      "name": "Gold Drip",
+      "set": {
+        "liquidColor": "#C9920E",
+        "liquidHighlight": "#FFE98A",
+        "liquidShadow": "#5C3D04",
+        "glossiness": 140,
+        "rimLight": 80
+      }
+    },
+    {
+      "id": "chocolate",
+      "name": "Chocolate",
+      "set": {
+        "liquidColor": "#4A2410",
+        "liquidHighlight": "#9A5A34",
+        "liquidShadow": "#1E0E06",
+        "viscosity": 80,
+        "dropletSize": 110
+      }
+    },
+    {
+      "id": "flood",
+      "name": "Flood Scene",
+      "set": {
+        "sceneMode": 2,
+        "poolAmount": 90,
+        "poolHeight": 26,
+        "density": 85,
+        "pressure": 130
+      }
+    },
+    {
+      "id": "blood-rain",
+      "name": "Blood Rain",
+      "set": {
+        "sceneMode": 3,
+        "rainAmount": 80,
+        "density": 35,
+        "splatterAmount": 60
+      }
+    },
+    {
+      "id": "subtle-drips",
+      "name": "Subtle Drips",
+      "set": {
+        "density": 28,
+        "dripLength": 35,
+        "pressure": 35,
+        "poolAmount": 12
+      }
+    },
+    {
+      "id": "heavy-flow",
+      "name": "Heavy Flow",
+      "set": {
+        "density": 95,
+        "pressure": 170,
+        "dripLength": 120,
+        "dripWidth": 15,
+        "poolAmount": 70
+      }
+    },
+    {
+      "id": "loop-perfect",
+      "name": "Perfect Loop",
+      "set": {
+        "loopable": true,
+        "loopDuration": 3.0,
+        "flowSpeed": 1.2,
+        "density": 65
+      }
+    }
+  ],
+  "passes": [
+    {
+      "shader": "pass1.frag"
+    }
+  ],
+  "margin": 320
+}

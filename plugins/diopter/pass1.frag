@@ -131,15 +131,68 @@ int own_taps(float q_q) {
     if (q_i == 2) return 40;
     return 56;
 }
-float own_time(float q_speed, float q_phase) {
-    return aurea.time.x * q_speed + q_phase;
+// Perceptual Lab-like space (own approximation) for colour distances.
+vec3 own_lab(vec3 q_lin) {
+    vec3 q_s = fx_srgb(clamp(q_lin, vec3(0.0), vec3(1.5)));
+    vec3 q_xyz = vec3(dot(q_s, vec3(0.4124, 0.3576, 0.1805)),
+                      dot(q_s, vec3(0.2126, 0.7152, 0.0722)),
+                      dot(q_s, vec3(0.0193, 0.1192, 0.9505)));
+    q_xyz /= vec3(0.9505, 1.0, 1.089);
+    vec3 q_f = mix(7.787 * q_xyz + vec3(0.1379),
+                   pow(max(q_xyz, vec3(0.0)), vec3(0.3333)),
+                   step(vec3(0.008856), q_xyz));
+    return vec3(1.16 * q_f.y - 0.16, 5.0 * (q_f.x - q_f.y), 2.0 * (q_f.y - q_f.z));
+}
+float own_lab_dist2(vec3 q_a, vec3 q_b) {
+    vec3 q_d = own_lab(q_a) - own_lab(q_b);
+    q_d.x *= 0.65;
+    return dot(q_d, q_d);
+}
+float own_skin(vec3 q_rgb) {
+    vec3 q_hsv = fx_rgb2hsv(clamp(q_rgb, vec3(0.0), vec3(1.0)));
+    float q_h = smoothstep(0.015, 0.05, q_hsv.x) * (1.0 - smoothstep(0.09, 0.15, q_hsv.x));
+    float q_s = smoothstep(0.10, 0.28, q_hsv.y) * (1.0 - smoothstep(0.65, 0.9, q_hsv.y));
+    float q_v = smoothstep(0.12, 0.3, q_hsv.z);
+    return q_h * q_s * q_v;
+}
+float own_soft_knee(float q_x, float q_soft) {
+    // 0 below 0, ~q_x above, smooth in between (softplus-like, own form).
+    float q_s = max(q_soft, 0.0001);
+    return q_s * log(1.0 + exp(clamp(q_x / q_s, -30.0, 30.0)));
 }
 
 vec4 aurea_main(vec2 uv) {
-    float radius = max(max(blurNear, blurFar),
-                       max(foregroundBlur, backgroundBlur));
-    vec4 blurred = fx_blur_src(uv, max(radius, 1.0), 40);
-    float hi = smoothstep(highlightThreshold * 0.01, 1.0, fx_luma(blurred.rgb));
-    blurred.rgb *= 1.0 + hi * highlightBoost * 0.01 * 0.7;
-    return blurred;
+    float radius = max(realisticBlur, fastBlur * 0.6);
+    if (radius < 0.75) return fx_src(uv);
+    int taps = 40;
+    vec4 acc = vec4(0.0);
+    float wsum = 0.0;
+    int shape = int(floor(apertureShape + 0.5));
+    for (int i = 0; i < 40; ++i) {
+        float t = (float(i) + 0.5) / float(taps);
+        float a = float(i) * 2.39996323 + fx_hash1(float(seed)) * 6.2831853;
+        float rr = sqrt(t);
+        vec2 disc = vec2(cos(a), sin(a)) * rr;
+        if (shape == 1) {
+            float sector = 1.0471976;
+            float aa = mod(a, sector) - sector * 0.5;
+            disc *= cos(sector * 0.5) / max(cos(aa), 0.2);
+        }
+        if (shape == 2) disc *= 0.55 + 0.45 * t;
+        if (shape == 3) disc.x *= 1.0 - abs(uv.x - 0.5) * 0.9;
+        vec2 ouv = uv + fx_uv(disc * radius);
+        vec4 s = fx_src(ouv);
+        float lum = fx_luma(s.rgb);
+        float hl = smoothstep(highlightThreshold * 0.01,
+                              highlightThreshold * 0.01 + 0.25, lum);
+        float w = mix(1.0, 0.25, apertureSoftness * 0.01 * t)
+                * (1.0 + hl * highlightBoost * 0.03);
+        if (shape == 2) w *= 0.35 + 1.5 * t;
+        acc += s * w;
+        wsum += w;
+    }
+    vec4 bokeh = acc / max(wsum, 1e-5);
+    vec4 fast = fx_blur_src(uv, fastBlur, 16);
+    float mixK = clamp(realisticBlur / max(realisticBlur + fastBlur, 1.0), 0.0, 1.0);
+    return mix(fast, bokeh, mixK);
 }

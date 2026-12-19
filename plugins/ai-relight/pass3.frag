@@ -112,8 +112,8 @@ float fx_voronoi(vec2 q_p, out vec2 q_id, out float q_edge) {
     return sqrt(q_f1);
 }
 
-vec3 rl_grade(vec3 rgb) {
-    rgb *= vec3(1.0 + temperature * 0.0022, 1.0 + tintShift * 0.0013,
+vec3 bk_grade(vec3 rgb) {
+    rgb *= vec3(1.0 + temperature * 0.0022, 1.0,
                 1.0 - temperature * 0.0022);
     float lum = fx_luma(rgb);
     rgb = mix(vec3(lum), rgb, saturation * 0.01);
@@ -124,32 +124,27 @@ vec3 rl_grade(vec3 rgb) {
     }
     rgb = (rgb - 0.18) * (1.0 + contrast * 0.01) + 0.18 +
           brightness * 0.004;
-    rgb = pow(max(rgb, vec3(0.0)), vec3(1.0 / max(gamma, 0.05)));
-    return rgb;
+    return max(rgb, vec3(0.0));
 }
-vec3 rl_texture(vec2 uv, vec3 rgb) {
+vec3 bk_texture(vec2 uv, vec3 rgb) {
     float lum = clamp(fx_luma(rgb), 0.0, 1.0);
     float frame = grainAnimated > 0.5 ?
         floor(aurea.time.y * grainSpeed) : 0.0;
     vec2 cell = floor(fx_px(uv) / max(grainSize, 0.25)) +
                 float(seed) * 0.37 + frame * 19.19;
-    vec3 gCol = vec3(fx_hash(cell), fx_hash(cell + 4.7),
-                     fx_hash(cell + 8.9)) - 0.5;
-    vec3 grain = mix(vec3(fx_hash(cell + 2.3) - 0.5), gCol,
-                     grainChroma * 0.01);
-    rgb += grain * grainAmount * 0.003 *
+    float g = fx_hash(cell) - 0.5;
+    rgb += vec3(g) * grainAmount * 0.0035 *
            (1.0 - abs(lum - 0.4) * 0.8);
     float aspect = aurea.region.z / max(aurea.region.w, 1.0);
-    vec2 rp = (uv - vignetteCenter) * vec2(aspect, 1.0);
-    float vd = length(rp);
-    float vIn = vignetteSize * 0.01 * (1.0 - vignetteSoftness * 0.008);
-    float vig = smoothstep(max(vIn, 0.01), vignetteSize * 0.016, vd);
+    vec2 rp = (uv - vec2(0.5)) * vec2(aspect, 1.0);
+    float vIn = vignetteSize * 0.008;
+    float vig = smoothstep(max(vIn, 0.01), vignetteSize * 0.016,
+                           length(rp));
     rgb *= 1.0 - vig * vignetteAmount * 0.01;
-    rgb += vec3((fx_hash(fx_px(uv) + float(seed)) - 0.5) *
-                ditherAmount * 0.002);
+    rgb += vec3((fx_hash(fx_px(uv) + float(seed)) - 0.5) * 0.004);
     return rgb;
 }
-vec4 rl_finish(vec4 orig, vec3 rgb, float alpha) {
+vec4 bk_finish(vec4 orig, vec3 rgb, float alpha) {
     vec3 blended = fx_blend(orig.rgb, rgb, blendMode);
     vec3 mixed = mix(orig.rgb, blended, amount * 0.01);
     mixed = mix(mixed, orig.rgb, blendOriginal * 0.01);
@@ -157,33 +152,34 @@ vec4 rl_finish(vec4 orig, vec3 rgb, float alpha) {
     outA = mix(outA, orig.a, blendOriginal * 0.01);
     return fx_out(vec4(mixed, outA));
 }
-int rl_taps(float q) {
-    int qi = int(floor(q + 0.5));
-    if (qi == 0) return 12;
-    if (qi == 1) return 24;
-    if (qi == 3) return 56;
-    return 40;
+float bk_aspect() {
+    return aurea.region.z / max(aurea.region.w, 1.0);
 }
-float rl_depth(vec2 uv, vec4 orig, vec4 blurred, float srcMode,
-                  float invert, float nearP, float farP,
-                  float dContrast, float dGamma) {
+// Multi-cue pseudo-depth: 1 = near, 0 = far. Large form from the blurred
+// luma, subject detail energy, chroma pop, centre/vertical priors, alpha.
+float bk_depth(vec2 uv, vec4 orig, vec4 blurred, vec4 wide,
+               float srcMode, float invert, float nearP, float farP,
+               float dContrast, float dGamma) {
     float lum = clamp(fx_luma(orig.rgb), 0.0, 1.0);
     float blum = clamp(fx_luma(blurred.rgb), 0.0, 1.0);
-    float detail = clamp(abs(lum - blum) * 6.0, 0.0, 1.0);
-    float chroma = clamp(length(orig.rgb - vec3(lum)) * 2.4, 0.0, 1.0);
-    float aspect = aurea.region.z / max(aurea.region.w, 1.0);
-    vec2 rp = (uv - vec2(0.5)) * vec2(aspect, 1.0);
-    float radial = 1.0 - clamp(length(rp) * 1.15, 0.0, 1.0);
+    float wlum = clamp(fx_luma(wide.rgb), 0.0, 1.0);
+    float detail = clamp(abs(lum - blum) * 5.0, 0.0, 1.0);
+    float surround = clamp(abs(blum - wlum) * 3.5, 0.0, 1.0);
+    float chroma = clamp(length(orig.rgb - vec3(lum)) * 2.2, 0.0, 1.0);
+    vec2 rp = (uv - vec2(0.5)) * vec2(bk_aspect(), 1.0);
+    float radial = 1.0 - clamp(length(rp) * 1.25, 0.0, 1.0);
+    float vertical = clamp(uv.y, 0.0, 1.0);
     int src = int(floor(srcMode + 0.5));
-    float depth = lum;
-    if (src == 1) depth = clamp(blum * 0.7 + detail * 0.55, 0.0, 1.0);
-    else if (src == 2) depth = radial;
-    else if (src == 3) depth = clamp(uv.y, 0.0, 1.0);
-    else if (src == 4) depth = chroma;
-    else if (src == 5) depth = orig.a;
-    else if (src == 6) depth = clamp(lum * 0.45 + uv.y * 0.3 +
-                                     radial * 0.25 + detail * 0.2,
-                                     0.0, 1.0);
+    float depth = clamp(blum * 0.34 + detail * 0.30 + surround * 0.14 +
+                        radial * 0.22 + vertical * 0.12 +
+                        chroma * 0.08, 0.0, 1.0);
+    if (src == 1) depth = lum;
+    else if (src == 2) depth = clamp(blum * 0.55 + detail * 0.6, 0.0, 1.0);
+    else if (src == 3) depth = radial;
+    else if (src == 4) depth = vertical;
+    else if (src == 5) depth = chroma;
+    else if (src == 6) depth = orig.a;
+    depth = mix(depth, orig.a, (1.0 - orig.a) * 0.0 + step(0.999, orig.a) * 0.0);
     float lo = farP * 0.01; float hi = nearP * 0.01;
     depth = clamp((depth - lo) / max(hi - lo, 0.01), 0.0, 1.0);
     depth = pow(depth, max(dGamma, 0.05));
@@ -192,90 +188,214 @@ float rl_depth(vec2 uv, vec4 orig, vec4 blurred, float srcMode,
     if (invert > 0.5) depth = 1.0 - depth;
     return depth;
 }
-
-vec3 rl_normal(vec2 uv, vec4 orig, vec4 blurred) {
-    float e = max(normalDetail, 1.0);
-    vec4 l = fx_straight(fx_src(uv + fx_uv(vec2(-e, 0.0))));
-    vec4 r = fx_straight(fx_src(uv + fx_uv(vec2(e, 0.0))));
-    vec4 u = fx_straight(fx_src(uv + fx_uv(vec2(0.0, -e))));
-    vec4 d = fx_straight(fx_src(uv + fx_uv(vec2(0.0, e))));
-    int src = int(floor(normalSource + 0.5));
-    float hl = fx_luma(l.rgb); float hr = fx_luma(r.rgb);
-    float hu = fx_luma(u.rgb); float hd = fx_luma(d.rgb);
-    if (src == 2) { hl = l.a; hr = r.a; hu = u.a; hd = d.a; }
-    else if (src == 1) {
-        float bl = fx_luma(blurred.rgb);
-        hl = abs(hl - bl); hr = abs(hr - bl);
-        hu = abs(hu - bl); hd = abs(hd - bl);
-    } else if (src == 3) {
-        hl = hl * 0.7 + l.a * 0.3; hr = hr * 0.7 + r.a * 0.3;
-        hu = hu * 0.7 + u.a * 0.3; hd = hd * 0.7 + d.a * 0.3;
+// Centre-surround saliency / attention estimate, 0..1.
+float bk_saliency(vec2 uv, vec4 orig, vec4 blurred, vec4 wide) {
+    float lum = clamp(fx_luma(orig.rgb), 0.0, 1.0);
+    float blum = clamp(fx_luma(blurred.rgb), 0.0, 1.0);
+    float wlum = clamp(fx_luma(wide.rgb), 0.0, 1.0);
+    float chroma = clamp(length(orig.rgb - vec3(lum)) * 2.0, 0.0, 1.0);
+    float bchroma = clamp(length(blurred.rgb - vec3(blum)) * 2.0, 0.0, 1.0);
+    vec2 rp = (uv - vec2(0.5)) * vec2(bk_aspect(), 1.0);
+    float centre = exp(-dot(rp, rp) * 2.6);
+    float sal = abs(lum - blum) * 2.6 + abs(blum - wlum) * 1.8 +
+                abs(chroma - bchroma) * 0.9 + chroma * 0.25;
+    sal = sal * (0.55 + 0.75 * centre) + centre * 0.18;
+    return clamp(sal, 0.0, 1.0) * orig.a;
+}
+// Own colormap approximations. 0 Jet 1 Hot 2 Viridis 3 Plasma 4 Inferno
+// 5 Magma 6 Turbo.
+vec3 bk_colormap(float t, float cmapMode) {
+    t = clamp(t, 0.0, 1.0);
+    int m = int(floor(cmapMode + 0.5));
+    vec3 c0; vec3 c1; vec3 c2; vec3 c3;
+    if (m == 1) {
+        c0 = vec3(0.0); c1 = vec3(0.75, 0.05, 0.0);
+        c2 = vec3(1.0, 0.55, 0.05); c3 = vec3(1.0, 1.0, 0.85);
+    } else if (m == 2) {
+        c0 = vec3(0.27, 0.0, 0.33); c1 = vec3(0.13, 0.45, 0.55);
+        c2 = vec3(0.37, 0.75, 0.35); c3 = vec3(0.99, 0.91, 0.14);
+    } else if (m == 3) {
+        c0 = vec3(0.05, 0.03, 0.53); c1 = vec3(0.62, 0.1, 0.62);
+        c2 = vec3(0.94, 0.44, 0.25); c3 = vec3(0.94, 0.98, 0.13);
+    } else if (m == 4) {
+        c0 = vec3(0.0, 0.0, 0.02); c1 = vec3(0.45, 0.08, 0.35);
+        c2 = vec3(0.85, 0.35, 0.08); c3 = vec3(0.99, 0.99, 0.75);
+    } else if (m == 5) {
+        c0 = vec3(0.0, 0.0, 0.02); c1 = vec3(0.35, 0.1, 0.45);
+        c2 = vec3(0.8, 0.3, 0.35); c3 = vec3(0.99, 0.95, 0.8);
+    } else if (m == 6) {
+        c0 = vec3(0.19, 0.07, 0.23); c1 = vec3(0.1, 0.55, 0.85);
+        c2 = vec3(0.45, 0.9, 0.3); c3 = vec3(0.75, 0.1, 0.05);
+    } else {
+        c0 = vec3(0.0, 0.0, 0.55); c1 = vec3(0.0, 0.65, 0.95);
+        c2 = vec3(0.95, 0.9, 0.1); c3 = vec3(0.75, 0.05, 0.0);
     }
-    vec2 grad = vec2(hr - hl, hd - hu) * normalStrength * 0.02;
+    vec3 col = mix(c0, c1, smoothstep(0.0, 0.38, t));
+    col = mix(col, c2, smoothstep(0.34, 0.72, t));
+    col = mix(col, c3, smoothstep(0.68, 1.0, t));
+    return fx_lin(col);
+}
+// Edge-preserving disc blur of the source (bilateral-ish), radius in px.
+vec4 bk_bilateral_src(vec2 uv, float radiusPx, int taps, float range) {
+    vec4 centre = fx_src(uv);
+    if (radiusPx < 0.5) return centre;
+    vec4 sum = centre; float wsum = 1.0;
+    for (int i = 0; i < 64; ++i) {
+        if (i >= taps) break;
+        float t = (float(i) + 0.5) / float(taps);
+        float a = float(i) * 2.39996323;
+        float r = radiusPx * sqrt(t);
+        vec4 s = fx_src(uv + fx_uv(vec2(cos(a), sin(a)) * r));
+        float dc = length(s.rgb - centre.rgb);
+        float w = exp(-2.0 * t) * exp(-dc * dc * range);
+        sum += s * w; wsum += w;
+    }
+    return sum / max(wsum, 1e-5);
+}
+float bk_seg_dist(vec2 p, vec2 a, vec2 b) {
+    vec2 pa = p - a; vec2 ba = b - a;
+    float h = clamp(dot(pa, ba) / max(dot(ba, ba), 1e-6), 0.0, 1.0);
+    return length(pa - ba * h);
+}
+
+float rl_height(vec2 uv) {
+    vec2 suv = uv;
+    int mt = int(floor(modelType + 0.5));
+    if (mt == 1) {
+        float a = bk_aspect();
+        suv = vec2(0.5) + (uv - vec2(0.5)) *
+              vec2(min(a, 1.0), min(1.0 / max(a, 0.01), 1.0));
+    }
+    vec4 src = fx_straight(fx_src(suv));
+    vec4 blur = fx_straight(textureLod(fxa, suv, 0.0));
+    float form = fx_luma(blur.rgb);
+    float detail = fx_luma(src.rgb) - form;
+    float h = form * 0.85 + detail * 0.9 + src.a * 0.35;
+    if (mt == 3) h = floor(h * 24.0 + 0.5) / 24.0;
+    if (temporalEnable > 0.5) {
+        float steady = clamp((temporalFrames - 2.0) / 8.0, 0.0, 1.0);
+        h = mix(h, form * 0.85 + src.a * 0.35, steady * 0.7);
+    }
+    return h;
+}
+vec3 rl_normal(vec2 uv) {
+    float e = max(normalDetail, 1.0);
+    float tl = rl_height(uv + fx_uv(vec2(-e, -e)));
+    float tc = rl_height(uv + fx_uv(vec2(0.0, -e)));
+    float tr = rl_height(uv + fx_uv(vec2(e, -e)));
+    float ml = rl_height(uv + fx_uv(vec2(-e, 0.0)));
+    float mr = rl_height(uv + fx_uv(vec2(e, 0.0)));
+    float bl = rl_height(uv + fx_uv(vec2(-e, e)));
+    float bc = rl_height(uv + fx_uv(vec2(0.0, e)));
+    float br = rl_height(uv + fx_uv(vec2(e, e)));
+    float gx = (tr + 2.0 * mr + br) - (tl + 2.0 * ml + bl);
+    float gy = (bl + 2.0 * bc + br) - (tl + 2.0 * tc + tr);
+    float aspectFix = modelType > 1.5 && modelType < 2.5 ?
+        1.0 : bk_aspect();
+    vec2 grad = vec2(gx, gy * aspectFix) * normalStrength * 0.011;
     return normalize(vec3(-grad.x, -grad.y, 1.0));
 }
-vec3 rl_light(vec2 uv, vec2 pos, float height, vec3 nrm, float radius,
-              float falloff, float depth) {
-    float aspect = aurea.region.z / max(aurea.region.w, 1.0);
-    vec2 delta = (pos - uv) * vec2(aspect, 1.0);
-    float dist = length(delta);
-    vec3 ldir = normalize(vec3(delta.x, delta.y,
-                               max(height * 0.01, 0.02)));
+float rl_shadow(vec2 uv, vec2 lightPos, float heightHere) {
+    vec2 delta = lightPos - uv;
+    float dist = length(delta * vec2(bk_aspect(), 1.0));
+    if (dist < 0.02) return 1.0;
+    int steps = quality < 1.5 ? 6 : (quality < 4.5 ? 10 : 14);
+    float occ = 0.0;
+    for (int i = 1; i <= 14; ++i) {
+        if (i > steps) break;
+        float t = float(i) / float(steps + 1);
+        vec2 p = uv + delta * t;
+        float h = fx_luma(fx_straight(textureLod(fxa, p, 0.0)).rgb) *
+                  0.85;
+        float rayH = heightHere + t * dist * 0.55;
+        float soft = mix(0.008, 0.09, shadowSoftness * 0.01);
+        occ = max(occ, smoothstep(soft, -soft, rayH - h) *
+                  (1.0 - t * 0.55));
+    }
+    return clamp(1.0 - occ * shadowAmount * 0.01, 0.0, 1.0);
+}
+vec3 rl_light(vec2 uv, vec2 pos, float zPct, vec3 col, float inten,
+              float gamma, vec3 nrm, float heightHere, float depthMask,
+              out float specOut) {
+    vec2 delta = (pos - uv) * vec2(bk_aspect(), 1.0);
+    float z = max(zPct * 0.01, 0.03);
+    vec3 ldir = normalize(vec3(delta.x, delta.y, z));
+    float dist = length(vec3(delta.x, delta.y, z));
+    float range = max(falloffDistance * 0.01, 0.1);
+    float atten = 1.0 / (1.0 + pow(dist / range, 2.0) * 2.2);
     float wrap = wrapAmount * 0.01;
-    float diff = clamp((dot(nrm, ldir) + wrap) / (1.0 + wrap),
-                       0.0, 1.0);
-    float atten = pow(clamp(1.0 - dist / max(radius * 0.01, 0.05),
-                            0.0, 1.0), max(falloff, 0.05));
-    atten *= 0.55 + 0.45 * depth;
+    float ndl = dot(nrm, ldir);
+    float diff = pow(clamp((ndl + wrap) / (1.0 + wrap), 0.0, 1.0),
+                     max(gamma, 0.02));
+    float shadow = rl_shadow(uv, pos, heightHere);
     vec3 halfVec = normalize(ldir + vec3(0.0, 0.0, 1.0));
-    float spec = pow(clamp(dot(nrm, halfVec), 0.0, 1.0),
-                     specularSharpness);
-    return vec3(diff * atten, spec * atten, atten);
+    float ndh = clamp(dot(nrm, halfVec), 0.0, 1.0);
+    float rough = clamp(roughness * 0.01, 0.05, 1.0);
+    float a2 = rough * rough * rough * rough;
+    float denom = ndh * ndh * (a2 - 1.0) + 1.0;
+    float ggx = a2 / max(3.14159265 * denom * denom, 1e-5);
+    float fres = 0.04 + 0.96 * pow(1.0 - ndh, 5.0);
+    specOut = ggx * fres * atten * shadow * depthMask *
+              inten * 0.01;
+    return col * diff * atten * shadow * depthMask * inten * 0.01;
 }
 vec4 aurea_main(vec2 uv) {
     vec4 orig = fx_straight(fx_src(uv));
     vec4 blurred = fx_straight(textureLod(fxa, uv, 0.0));
-    vec4 glowTex = fx_blur_tex(fxb, uv, glowRadius, 24);
-    float depth = rl_depth(uv, orig, blurred, depthSource, invertDepth,
-                           nearPoint, farPoint, depthContrast,
-                           depthGamma);
-    vec3 nrm = rl_normal(uv, orig, blurred);
-    vec2 keyPos = lightPosition;
-    if (animateLight > 0.5) {
-        float t = aurea.time.x * orbitSpeed * 6.2831853 +
-                  orbitPhase * 0.0628319;
-        keyPos += vec2(cos(t), sin(t)) * orbitRadius * 0.01;
+    vec4 wide = fx_straight(textureLod(fxb, uv, 0.0));
+    float depth = bk_depth(uv, orig, blurred, wide, depthSource,
+                           invertDepth, 95.0, 5.0, 18.0, 1.0);
+    vec3 nrm = rl_normal(uv);
+    float heightHere = rl_height(uv);
+    float depthMask = 1.0;
+    if (depthCutEnabled > 0.5) {
+        float hiD = clamp(1.0 - depthNear * 0.01, 0.0, 1.0);
+        float loD = clamp(1.0 - depthFar * 0.01, 0.0, 1.0);
+        float sm = max(depthSmooth * 0.01, 0.005);
+        depthMask = smoothstep(loD - sm, loD + sm, depth) *
+                    (1.0 - smoothstep(hiD - sm, hiD + sm, depth));
+        if (loD > hiD) depthMask = 1.0 - depthMask;
     }
-    vec3 key = rl_light(uv, keyPos, lightHeight, nrm, lightRadius,
-                        lightFalloff, depth);
-    vec3 fill = rl_light(uv, fillPosition, 45.0, nrm, fillRadius,
-                         1.1, depth);
-    vec3 lighting = ambientColor.rgb * ambientAmount * 0.01 +
-        lightColor.rgb * key.x * lightIntensity * 0.01 +
-        fillColor.rgb * fill.x * fillIntensity * 0.01;
-    vec3 rgb = orig.rgb * lighting * 1.6;
-    rgb += specularColor.rgb * key.y * specularAmount * 0.01 +
-           fillColor.rgb * fill.y * specularAmount * 0.004;
-    float shadow = clamp(1.0 - key.x, 0.0, 1.0);
-    vec2 shOff = fx_uv(normalize(keyPos - uv + vec2(0.001)) *
-                       shadowOffset);
-    float shBlur = fx_blur_tex(fxa, uv + shOff, shadowSoftness, 16).a;
-    shadow *= clamp(1.0 - shBlur * 0.35, 0.0, 1.0);
-    rgb = mix(rgb, shadowColor.rgb * (0.35 + orig.rgb),
-              clamp(shadow * shadowAmount * 0.006, 0.0, 0.9));
-    float rim = pow(1.0 - clamp(nrm.z, 0.0, 1.0),
-                    max(4.0 - rimWidth * 0.03, 0.4));
-    rgb += rimColor.rgb * rim * rimAmount * 0.008 *
-           (0.35 + 0.65 * key.z);
-    rgb = mix(rgb, atmosphereColor.rgb,
-              clamp((1.0 - depth) * atmosphereAmount * 0.01, 0.0, 0.85));
-    rgb += glowTex.rgb * glowAmount * 0.01;
-    int view = int(floor(viewMode + 0.5));
-    if (view == 1) rgb = nrm * 0.5 + 0.5;
-    else if (view == 2) rgb = vec3(depth);
-    else if (view == 3) rgb = lighting;
+    vec3 lightSum = vec3(0.0);
+    float specSum = 0.0; float sp = 0.0;
+    if (light1Enabled > 0.5) {
+        lightSum += rl_light(uv, light1Position, light1Z,
+                             light1Color.rgb, light1Intensity,
+                             light1Gamma, nrm, heightHere, depthMask, sp);
+        specSum += sp;
+    }
+    if (light2Enabled > 0.5 || useCompLights > 0.5) {
+        float k = light2Enabled > 0.5 ? 1.0 : 0.55;
+        lightSum += rl_light(uv, light2Position, light2Z,
+                             light2Color.rgb, light2Intensity * k,
+                             light2Gamma, nrm, heightHere, depthMask, sp);
+        specSum += sp;
+    }
+    if (light3Enabled > 0.5 || useCompLights > 0.5) {
+        float k = light3Enabled > 0.5 ? 1.0 : 0.55;
+        lightSum += rl_light(uv, light3Position, light3Z,
+                             light3Color.rgb, light3Intensity * k,
+                             light3Gamma, nrm, heightHere, depthMask, sp);
+        specSum += sp;
+    }
+    vec3 hemi = mix(bounceColor.rgb * bounceAmount * 0.01,
+                    ambientColor.rgb * ambientAmount * 0.01,
+                    nrm.y * 0.5 + 0.5);
+    float ao = clamp(1.0 - (fx_luma(wide.rgb) - fx_luma(blurred.rgb)) *
+                     1.4, 0.55, 1.15);
+    vec3 added = orig.rgb * (lightSum + hemi) * ao +
+                 vec3(specSum) * specularAmount * 0.012;
+    float rim = pow(1.0 - clamp(nrm.z, 0.0, 1.0), 2.4);
+    added += orig.rgb * rim * rimAmount * 0.01 *
+             (lightSum + vec3(0.25));
+    vec3 rgb = orig.rgb + added;
+    int view = int(floor(outputMode + 0.5));
+    float alpha = orig.a;
+    if (view == 1) { rgb = added * 1.6; alpha = 1.0; }
+    else if (view == 2) { rgb = nrm * 0.5 + 0.5; alpha = 1.0; }
+    else if (view == 3) { rgb = vec3(depth); alpha = 1.0; }
     else if (view == 4 && uv.x > splitPosition * 0.01) rgb = orig.rgb;
-    rgb = rl_grade(rgb);
-    rgb = rl_texture(uv, rgb);
-    return rl_finish(orig, rgb, orig.a);
+    rgb = bk_grade(rgb);
+    rgb = bk_texture(uv, rgb);
+    return bk_finish(orig, rgb, alpha);
 }

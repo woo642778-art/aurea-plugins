@@ -131,116 +131,134 @@ int own_taps(float q_q) {
     if (q_i == 2) return 40;
     return 56;
 }
-float own_time(float q_speed, float q_phase) {
-    return aurea.time.x * q_speed + q_phase;
+// Perceptual Lab-like space (own approximation) for colour distances.
+vec3 own_lab(vec3 q_lin) {
+    vec3 q_s = fx_srgb(clamp(q_lin, vec3(0.0), vec3(1.5)));
+    vec3 q_xyz = vec3(dot(q_s, vec3(0.4124, 0.3576, 0.1805)),
+                      dot(q_s, vec3(0.2126, 0.7152, 0.0722)),
+                      dot(q_s, vec3(0.0193, 0.1192, 0.9505)));
+    q_xyz /= vec3(0.9505, 1.0, 1.089);
+    vec3 q_f = mix(7.787 * q_xyz + vec3(0.1379),
+                   pow(max(q_xyz, vec3(0.0)), vec3(0.3333)),
+                   step(vec3(0.008856), q_xyz));
+    return vec3(1.16 * q_f.y - 0.16, 5.0 * (q_f.x - q_f.y), 2.0 * (q_f.y - q_f.z));
+}
+float own_lab_dist2(vec3 q_a, vec3 q_b) {
+    vec3 q_d = own_lab(q_a) - own_lab(q_b);
+    q_d.x *= 0.65;
+    return dot(q_d, q_d);
+}
+float own_skin(vec3 q_rgb) {
+    vec3 q_hsv = fx_rgb2hsv(clamp(q_rgb, vec3(0.0), vec3(1.0)));
+    float q_h = smoothstep(0.015, 0.05, q_hsv.x) * (1.0 - smoothstep(0.09, 0.15, q_hsv.x));
+    float q_s = smoothstep(0.10, 0.28, q_hsv.y) * (1.0 - smoothstep(0.65, 0.9, q_hsv.y));
+    float q_v = smoothstep(0.12, 0.3, q_hsv.z);
+    return q_h * q_s * q_v;
+}
+float own_soft_knee(float q_x, float q_soft) {
+    // 0 below 0, ~q_x above, smooth in between (softplus-like, own form).
+    float q_s = max(q_soft, 0.0001);
+    return q_s * log(1.0 + exp(clamp(q_x / q_s, -30.0, 30.0)));
 }
 
-vec4 diopter_blur(vec2 q_uv, float q_radius) {
-    if (q_radius < 0.5) return fx_src(q_uv);
-    int q_taps = own_taps(blurQuality);
-    vec4 q_sum = vec4(0.0);
-    float q_wsum = 0.0;
-    int q_mode = int(floor(blurMode + 0.5));
-    for (int q_i = 0; q_i < 56; ++q_i) {
-        if (q_i >= q_taps) break;
-        float q_t = (float(q_i) + 0.5) / float(q_taps);
-        float q_a = float(q_i) * 2.39996323 + blurRotation;
-        float q_r = sqrt(q_t);
-        if (q_mode == 1 || q_mode == 2) {
-            float q_sides = q_mode == 1 ? 6.0 : 8.0;
-            float q_sector = 6.2831853 / q_sides;
-            float q_m = mod(q_a, q_sector) - q_sector * 0.5;
-            q_r *= cos(q_sector * 0.5) / max(cos(q_m), 0.2);
-        }
-        vec2 q_off = vec2(cos(q_a), sin(q_a)) * q_r * q_radius;
-        q_off.x *= blurAspect * 0.01;
-        if (q_mode == 3) q_off.y *= 0.32;
-        if (q_mode == 4) {
-            q_off = fx_dir(bandAngle) * (q_t - 0.5) * 2.0 * q_radius;
-        }
-        vec4 q_c = fx_src(q_uv + fx_uv(q_off));
-        float q_hi = smoothstep(highlightThreshold * 0.01, 1.0, fx_luma(q_c.rgb));
-        float q_w = 1.0 + q_hi * highlightBoost * 0.01;
-        q_sum += q_c * q_w;
-        q_wsum += q_w;
+float diopter_mask(vec2 q_uv) {
+    vec2 q_px = fx_px(q_uv);
+    vec2 q_ctr = fx_px(lensPosition);
+    vec2 q_d = fx_rot(q_px - q_ctr, -lensRotation);
+    float q_size = lensSize * 0.01 * aurea.region.z * 0.5;
+    float q_aspect = lensAspect * 0.01;
+    int q_shape = int(floor(lensShape + 0.5));
+    float q_sdf;
+    if (q_shape == 5) {
+        q_sdf = q_d.x;
+    } else if (q_shape == 2) {
+        vec2 q_b = abs(q_d) - vec2(q_size, q_size * q_aspect);
+        q_sdf = length(max(q_b, vec2(0.0))) + min(max(q_b.x, q_b.y), 0.0);
+    } else if (q_shape == 3) {
+        float q_r = length(vec2(q_d.x, q_d.y / max(q_aspect, 0.05)));
+        q_sdf = abs(q_r - q_size * 0.72) - q_size * 0.30;
+    } else if (q_shape == 4) {
+        q_sdf = (abs(q_d.x) + abs(q_d.y) / max(q_aspect, 0.05)) - q_size;
+    } else {
+        float q_a = q_shape == 0 ? 1.0 : q_aspect;
+        q_sdf = length(vec2(q_d.x, q_d.y / max(q_a, 0.05))) - q_size;
     }
-    return q_sum / max(q_wsum, 1e-5);
+    float q_feather = max(lensFeather * 0.01 * q_size * 1.6, 1.0);
+    float q_m = 1.0 - smoothstep(-q_feather * 0.5, q_feather * 0.5,
+                                 q_sdf - maskErode);
+    if (q_shape == 6 && lensLayer_connected) {
+        vec4 q_l = textureLod(lensLayer, q_uv, 0.0);
+        q_m = clamp(fx_luma(q_l.rgb) * q_l.a, 0.0, 1.0);
+        q_m = smoothstep(0.5 - lensFeather * 0.005,
+                         0.5 + lensFeather * 0.005, q_m);
+    }
+    q_m = pow(clamp(q_m, 0.0, 1.0), focusFalloff * 0.667);
+    if (invertLens > 0.5) q_m = 1.0 - q_m;
+    return q_m;
 }
 vec4 own_effect_main(vec2 uv) {
-    vec2 px = fx_px(uv);
-    vec2 ctr = fx_px(bandCenter);
-    if (animateBand > 0.5) {
-        ctr += fx_dir(bandAngle + 1.5707963)
-             * sin(aurea.time.x * animSpeed * 6.2831853) * animRange;
+    vec4 sharp = fx_src(uv);
+    float mask = diopter_mask(uv);
+    // Optical distortion inside the lens.
+    vec2 duv = uv;
+    if (abs(distortion) > 0.5) {
+        vec2 d = uv - lensPosition;
+        float r2 = dot(d, d);
+        duv = lensPosition + d * (1.0 + distortion * 0.01 * r2 * mask * 2.2);
     }
-    vec2 d = px - ctr;
-    vec2 axis = fx_dir(bandAngle + 1.5707963);
-    float along = dot(d, fx_dir(bandAngle));
-    float side = dot(d, axis) + along * focusGradient * 0.01;
-    float halfW = bandWidth * 0.5;
-    float soft = max(bandSoftness, 1.0);
-    float cocA = smoothstep(halfW, halfW + soft, -side);
-    float cocB = smoothstep(halfW, halfW + soft, side);
-    cocA = pow(cocA, transitionCurve);
-    cocB = pow(cocB, transitionCurve);
-    vec4 src = fx_src(uv);
-    int ds = int(floor(depthSource + 0.5));
-    if (ds > 0) {
-        float depth = 0.0;
-        if (ds == 1 || ds == 3) {
-            float lum = fx_luma(fx_straight(src).rgb);
-            depth = clamp(abs(lum - lumaFocus * 0.01)
-                          / max(lumaRange * 0.01, 0.02), 0.0, 1.0);
+    vec4 blurred = textureLod(fxa, duv, 0.0);
+    // Directional blur + trail: line samples of the blurred pass.
+    if (directionalBlur > 0.5 || trailAmount > 0.5) {
+        vec4 acc = blurred;
+        float wsum = 1.0;
+        vec2 ddir = fx_dir(directionalAngle);
+        vec2 tdir = fx_dir(trailAngle);
+        for (int i = 1; i <= 10; ++i) {
+            float f = float(i) / 10.0;
+            if (directionalBlur > 0.5) {
+                float w = 1.0 - f * 0.6;
+                acc += textureLod(fxa, duv + fx_uv(ddir * directionalBlur * (f - 0.5)), 0.0) * w;
+                acc += textureLod(fxa, duv - fx_uv(ddir * directionalBlur * (f - 0.5)), 0.0) * w;
+                wsum += 2.0 * w;
+            }
+            if (trailAmount > 0.5) {
+                float w = pow(trailDecay * 0.01, f * 3.0);
+                acc += textureLod(fxa, duv - fx_uv(tdir * trailAmount * f), 0.0) * w;
+                wsum += w;
+            }
         }
-        if (ds == 2) depth = clamp(length(uv - bandCenter) * 1.6 - 0.25, 0.0, 1.0);
-        if (ds == 3) {
-            cocA = clamp(max(cocA, depth * step(side, 0.0)), 0.0, 1.0);
-            cocB = clamp(max(cocB, depth * step(0.0, side)), 0.0, 1.0);
-        } else {
-            cocA = depth * step(side, 0.0);
-            cocB = depth * step(0.0, side);
-        }
+        blurred = acc / wsum;
     }
-    float radiusA = blurNear + foregroundBlur;
-    float radiusB = blurFar + backgroundBlur;
-    vec4 blurA = diopter_blur(uv, radiusA);
-    vec4 blurB = textureLod(fxa, uv, 0.0);
-    if (abs(radiusB - max(max(blurNear, blurFar),
-                           max(foregroundBlur, backgroundBlur))) > 4.0) {
-        blurB = diopter_blur(uv, radiusB);
+    vec4 lens = fx_straight(blurred);
+    if (chromaAberration > 0.05) {
+        vec2 coff = fx_uv((uv - lensPosition) * chromaAberration * 2.0);
+        float rr = fx_straight(textureLod(fxa, duv + coff, 0.0)).r;
+        float bb = fx_straight(textureLod(fxa, duv - coff, 0.0)).b;
+        lens = vec4(rr, lens.g, bb, lens.a);
     }
-    vec4 blurred = side < 0.0 ? blurA : blurB;
-    float coc = side < 0.0 ? cocA : cocB;
-    vec4 sharp = src;
-    if (sharpenFocus > 0.5) {
-        vec4 softSrc = fx_blur_src(uv, sharpenRadius, 16);
-        sharp = vec4(src.rgb + (src.rgb - softSrc.rgb)
-                     * sharpenFocus * 0.01, src.a);
+    lens.rgb *= brightness * 0.01;
+    lens.rgb = own_sat(max(lens.rgb, vec3(0.0)), saturation * 0.01);
+    lens.rgb = mix(lens.rgb, lens.rgb * lensColor.rgb * 1.6, colorAmount * 0.01);
+    vec4 lensPrem = fx_out(lens);
+    float k = clamp(mask * intensity * 0.01, 0.0, 1.0);
+    vec4 result;
+    int bm = int(floor(blendMode + 0.5));
+    if (bm == 0) {
+        result = mix(sharp, lensPrem, k);
+    } else {
+        float mode = bm == 1 ? 3.0 : (bm == 2 ? 1.0 : 2.0);
+        vec4 comp = fx_composite(vec4(lensPrem.rgb, lensPrem.a * k), sharp, mode);
+        result = comp;
     }
-    vec4 result = mix(sharp, blurred, clamp(coc, 0.0, 1.0));
-    vec4 straight = fx_straight(result);
-    straight.rgb = own_sat(straight.rgb,
-                           mix(1.0, blurSaturation * 0.01, coc));
-    straight.rgb *= mix(1.0, blurBrightness * 0.01, coc);
-    if (chromaBlur > 0.05 && coc > 0.01) {
-        vec2 off = fx_uv(axis * chromaBlur * coc);
-        straight.r = mix(straight.r, fx_straight(fx_src(uv + off)).r, coc * 0.7);
-        straight.b = mix(straight.b, fx_straight(fx_src(uv - off)).b, coc * 0.7);
+    if (edgeGlow > 0.5) {
+        float edge = mask * (1.0 - mask) * 4.0;
+        result.rgb += edgeGlowColor.rgb * edge * edgeGlow * 0.006
+                    * (0.4 + fx_luma(sharp.rgb));
     }
-    float edgeBand = coc * (1.0 - coc) * 4.0;
-    straight.rgb += glowColor.rgb * edgeBand * edgeGlow * 0.01;
-    if (noiseAmount > 0.5) {
-        float nz = fx_hash(px + vec2(float(seed), floor(aurea.time.x * 24.0))) - 0.5;
-        straight.rgb += nz * noiseAmount * 0.01 * coc * 0.35;
+    if (showLens > 0.5) {
+        result = mix(sharp * 0.4, vec4(vec3(1.0, 0.3, 0.5), 1.0), mask * 0.75);
     }
-    int view = int(floor(viewMode + 0.5));
-    if (view == 1) {
-        straight = vec4(mix(vec3(0.1, 0.9, 0.3), vec3(0.9, 0.15, 0.1), coc), 1.0);
-    } else if (view == 2) {
-        straight = fx_straight(blurred);
-    }
-    vec4 outCol = fx_out(straight);
-    return mix(src, outCol, clamp(amount * 0.01, 0.0, 1.0));
+    return mix(sharp, result, clamp(amount * 0.01, 0.0, 1.0));
 }
 
 float own_master_mode(float q_m) {
@@ -257,45 +275,41 @@ vec4 own_finish(vec4 q_eff, vec2 q_uv) {
     vec4 q_src = fx_src(q_uv);
     vec4 q_base = fx_straight(q_src);
     vec4 q_c = fx_straight(q_eff);
-    if (bloomAmount > 0.5 && bloomRadius > 0.5) {
-        float q_th = bloomThreshold * 0.01;
-        vec4 q_b = fx_bright(q_eff, q_th, 0.25);
-        q_b += fx_bright(fx_src(q_uv + fx_uv(vec2(bloomRadius, 0.0))), q_th, 0.25);
-        q_b += fx_bright(fx_src(q_uv - fx_uv(vec2(bloomRadius, 0.0))), q_th, 0.25);
-        q_b += fx_bright(fx_src(q_uv + fx_uv(vec2(0.0, bloomRadius))), q_th, 0.25);
-        q_b += fx_bright(fx_src(q_uv - fx_uv(vec2(0.0, bloomRadius))), q_th, 0.25);
-        q_c.rgb += (q_b.rgb / 5.0) * (bloomAmount * 0.01);
+    if (bloomAmount > 0.5) {
+        vec4 q_acc = vec4(0.0);
+        float q_wsum = 0.0;
+        for (int q_i = 0; q_i < 16; ++q_i) {
+            float q_t = (float(q_i) + 0.5) / 16.0;
+            float q_a = float(q_i) * 2.39996323;
+            vec2 q_off = fx_uv(vec2(cos(q_a), sin(q_a)) * bloomRadius * sqrt(q_t));
+            float q_w = exp(-2.4 * q_t);
+            q_acc += fx_bright(fx_src(q_uv + q_off), bloomThreshold * 0.01, 0.35) * q_w;
+            q_wsum += q_w;
+        }
+        q_c.rgb += (q_acc.rgb / max(q_wsum, 1e-5)) * (bloomAmount * 0.01);
     }
-    float q_temp = gradeTemperature * 0.01;
-    float q_tint = gradeTint * 0.01;
-    q_c.rgb *= vec3(1.0 + q_temp * 0.35, 1.0 - q_tint * 0.22, 1.0 - q_temp * 0.35);
+    q_c.rgb *= vec3(1.0 + gradeTemperature * 0.003,
+                    1.0 - gradeTint * 0.0022,
+                    1.0 - gradeTemperature * 0.003);
     q_c.rgb *= gradeBrightness * 0.01;
-    q_c.rgb = (q_c.rgb - vec3(0.18)) * (gradeContrast * 0.01) + vec3(0.18);
     q_c.rgb = pow(max(q_c.rgb, vec3(0.0)), vec3(1.0 / max(gradeGamma, 0.05)));
-    q_c.rgb = own_sat(q_c.rgb, gradeSaturation * 0.01);
+    q_c.rgb = (q_c.rgb - vec3(0.18)) * (gradeContrast * 0.01) + vec3(0.18);
+    q_c.rgb = own_sat(max(q_c.rgb, vec3(0.0)), gradeSaturation * 0.01);
     if (abs(gradeHue) > 0.001) {
         vec3 q_hsv = fx_rgb2hsv(max(q_c.rgb, vec3(0.0)));
         q_hsv.x = fract(q_hsv.x + gradeHue / 6.2831853);
         q_c.rgb = fx_hsv2rgb(q_hsv);
     }
-    if (pulseAmount > 0.5) {
-        float q_p = sin(aurea.time.x * pulseSpeed * 6.2831853 + fx_hash1(seed) * 6.2831853);
-        q_c.rgb *= 1.0 + q_p * (pulseAmount * 0.01) * 0.45;
-    }
     if (vignetteAmount > 0.5) {
-        float q_d = length(q_uv - vec2(0.5)) * 1.4142;
-        float q_r = vignetteRadius * 0.01;
-        float q_v = smoothstep(q_r, q_r + max(vignetteSoftness * 0.01, 0.01), q_d);
-        q_c.rgb *= 1.0 - q_v * (vignetteAmount * 0.01);
+        float q_d = length((q_uv - vec2(0.5)) * vec2(1.0, 0.82)) * 1.55;
+        q_c.rgb *= 1.0 - smoothstep(vignetteRadius * 0.01, vignetteRadius * 0.01 + 0.65, q_d) * (vignetteAmount * 0.01);
     }
     if (grainAmount > 0.5) {
-        float q_frame = grainAnimated > 0.5 ? floor(aurea.time.x * 24.0) : 0.0;
-        vec2 q_cell = floor(fx_px(q_uv) / max(grainSize, 0.25));
-        float q_g = fx_hash(q_cell + vec2(seed, q_frame * 13.7));
-        float q_g2 = fx_hash(q_cell * 1.31 + vec2(q_frame * 7.1, seed));
-        vec3 q_grain = vec3(q_g, mix(q_g, q_g2, 0.5), q_g2) - vec3(0.5);
-        q_c.rgb += q_grain * (grainAmount * 0.01) * 0.35
-                 * (0.35 + 0.65 * (1.0 - clamp(fx_luma(q_c.rgb), 0.0, 1.0)));
+        float q_frame = floor(aurea.time.x * 24.0);
+        vec2 q_cell = floor(fx_px(q_uv) / max(grainSize, 0.3));
+        float q_g = fx_hash(q_cell + vec2(seed, q_frame * 13.7)) - 0.5;
+        float q_lum = clamp(fx_luma(q_c.rgb), 0.0, 1.0);
+        q_c.rgb += q_g * (grainAmount * 0.01) * 0.30 * (0.35 + 0.65 * (1.0 - q_lum));
     }
     float q_mix = clamp(masterMix * 0.01, 0.0, 1.0);
     vec3 q_blended = fx_blend(q_base.rgb, max(q_c.rgb, vec3(0.0)),

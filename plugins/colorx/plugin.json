@@ -1,51 +1,52 @@
 {
   "aureaPlugin": 3.1,
   "id": "community.vimager.colorx",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "author": "aurea-plugins (independent implementation)",
   "name": {
     "en": "ColorX",
     "pt-BR": "ColorX"
   },
   "description": {
-    "en": "Selective colour grading across six hue ranges plus skin tones, vibrance with neutral protection, split toning and gradient mapping, all feathered by hue distance. Independent shader approximation of the Vimager tool \"ColorX\" for AUREA, written from scratch (own maths and presets; no AI model, original code or assets). Not affiliated with or endorsed by Vimager.",
-    "pt-BR": "Selective colour grading across six hue ranges plus skin tones, vibrance with neutral protection, split toning and gradient mapping, all feathered by hue distance. Aproximacao em shader, independente, da ferramenta \"ColorX\" da Vimager para o AUREA, escrita do zero (sem modelo de IA nem codigo original). Sem vinculo com a Vimager."
+    "en": "Selective colour grading: hue, saturation, lightness and density together on specific colours, in Hue, Hue Custom, Saturation, Lightness and Advanced modes. Independent shader approximation of the Vimager tool \"ColorX\" for AUREA, written from scratch (own maths and presets; no AI model, original code or assets). Not affiliated with or endorsed by Vimager.",
+    "pt-BR": "Selective colour grading: hue, saturation, lightness and density together on specific colours, in Hue, Hue Custom, Saturation, Lightness and Advanced modes. Aproximacao em shader, independente, da ferramenta \"ColorX\" da Vimager para o AUREA, escrita do zero (sem modelo de IA nem codigo original). Sem vinculo com a Vimager."
   },
   "category": "Vimager Color",
   "kind": "shader",
   "params": [
     {
-      "id": "viewMode",
+      "id": "colorMode",
       "type": "enum",
-      "label": "View",
+      "label": "Mode",
       "options": [
-        "Result",
-        "Hue Map",
-        "Skin Mask",
-        "Split Compare"
+        "Hue",
+        "Hue Custom",
+        "Saturation",
+        "Lightness",
+        "Advanced"
       ],
       "default": 0
-    },
-    {
-      "id": "selectiveAmount",
-      "type": "float",
-      "label": "Selective Amount (%)",
-      "default": 100,
-      "min": 0,
-      "max": 200
     },
     {
       "id": "hueRangeWidth",
       "type": "float",
       "label": "Hue Range Width (%)",
       "default": 55,
-      "min": 10,
+      "min": 15,
+      "max": 100
+    },
+    {
+      "id": "maskFeather",
+      "type": "float",
+      "label": "Mask Feather (%)",
+      "default": 55,
+      "min": 0,
       "max": 100
     },
     {
       "id": "redsHue",
       "type": "float",
-      "label": "Reds Hue Shift (deg)",
+      "label": "Reds Hue (deg)",
       "default": 0,
       "min": -90,
       "max": 90
@@ -54,70 +55,30 @@
       "id": "redsSat",
       "type": "float",
       "label": "Reds Saturation (%)",
-      "default": 100,
-      "min": 0,
-      "max": 300
-    },
-    {
-      "id": "redsLum",
-      "type": "float",
-      "label": "Reds Luminance (%)",
-      "default": 100,
-      "min": 20,
-      "max": 220
-    },
-    {
-      "id": "orangesHue",
-      "type": "float",
-      "label": "Oranges Hue Shift (deg)",
       "default": 0,
-      "min": -90,
-      "max": 90
+      "min": -100,
+      "max": 150
     },
     {
-      "id": "orangesSat",
+      "id": "redsLight",
       "type": "float",
-      "label": "Oranges Saturation (%)",
-      "default": 100,
-      "min": 0,
-      "max": 300
-    },
-    {
-      "id": "orangesLum",
-      "type": "float",
-      "label": "Oranges Luminance (%)",
-      "default": 100,
-      "min": 20,
-      "max": 220
-    },
-    {
-      "id": "yellowsHue",
-      "type": "float",
-      "label": "Yellows Hue Shift (deg)",
+      "label": "Reds Lightness (%)",
       "default": 0,
-      "min": -90,
-      "max": 90
+      "min": -100,
+      "max": 100
     },
     {
-      "id": "yellowsSat",
+      "id": "redsDensity",
       "type": "float",
-      "label": "Yellows Saturation (%)",
-      "default": 100,
-      "min": 0,
-      "max": 300
-    },
-    {
-      "id": "yellowsLum",
-      "type": "float",
-      "label": "Yellows Luminance (%)",
-      "default": 100,
-      "min": 20,
-      "max": 220
+      "label": "Reds Density (%)",
+      "default": 0,
+      "min": -100,
+      "max": 100
     },
     {
       "id": "greensHue",
       "type": "float",
-      "label": "Greens Hue Shift (deg)",
+      "label": "Greens Hue (deg)",
       "default": 0,
       "min": -90,
       "max": 90
@@ -126,22 +87,30 @@
       "id": "greensSat",
       "type": "float",
       "label": "Greens Saturation (%)",
-      "default": 100,
-      "min": 0,
-      "max": 300
+      "default": 0,
+      "min": -100,
+      "max": 150
     },
     {
-      "id": "greensLum",
+      "id": "greensLight",
       "type": "float",
-      "label": "Greens Luminance (%)",
-      "default": 100,
-      "min": 20,
-      "max": 220
+      "label": "Greens Lightness (%)",
+      "default": 0,
+      "min": -100,
+      "max": 100
+    },
+    {
+      "id": "greensDensity",
+      "type": "float",
+      "label": "Greens Density (%)",
+      "default": 0,
+      "min": -100,
+      "max": 100
     },
     {
       "id": "bluesHue",
       "type": "float",
-      "label": "Blues / Cyans Hue Shift (deg)",
+      "label": "Blues Hue (deg)",
       "default": 0,
       "min": -90,
       "max": 90
@@ -149,23 +118,63 @@
     {
       "id": "bluesSat",
       "type": "float",
-      "label": "Blues / Cyans Saturation (%)",
-      "default": 100,
-      "min": 0,
-      "max": 300
+      "label": "Blues Saturation (%)",
+      "default": 0,
+      "min": -100,
+      "max": 150
     },
     {
-      "id": "bluesLum",
+      "id": "bluesLight",
       "type": "float",
-      "label": "Blues / Cyans Luminance (%)",
-      "default": 100,
-      "min": 20,
-      "max": 220
+      "label": "Blues Lightness (%)",
+      "default": 0,
+      "min": -100,
+      "max": 100
+    },
+    {
+      "id": "bluesDensity",
+      "type": "float",
+      "label": "Blues Density (%)",
+      "default": 0,
+      "min": -100,
+      "max": 100
+    },
+    {
+      "id": "cyansHue",
+      "type": "float",
+      "label": "Cyans Hue (deg)",
+      "default": 0,
+      "min": -90,
+      "max": 90
+    },
+    {
+      "id": "cyansSat",
+      "type": "float",
+      "label": "Cyans Saturation (%)",
+      "default": 0,
+      "min": -100,
+      "max": 150
+    },
+    {
+      "id": "cyansLight",
+      "type": "float",
+      "label": "Cyans Lightness (%)",
+      "default": 0,
+      "min": -100,
+      "max": 100
+    },
+    {
+      "id": "cyansDensity",
+      "type": "float",
+      "label": "Cyans Density (%)",
+      "default": 0,
+      "min": -100,
+      "max": 100
     },
     {
       "id": "magentasHue",
       "type": "float",
-      "label": "Magentas Hue Shift (deg)",
+      "label": "Magentas Hue (deg)",
       "default": 0,
       "min": -90,
       "max": 90
@@ -174,122 +183,234 @@
       "id": "magentasSat",
       "type": "float",
       "label": "Magentas Saturation (%)",
-      "default": 100,
-      "min": 0,
-      "max": 300
-    },
-    {
-      "id": "magentasLum",
-      "type": "float",
-      "label": "Magentas Luminance (%)",
-      "default": 100,
-      "min": 20,
-      "max": 220
-    },
-    {
-      "id": "skinHue",
-      "type": "float",
-      "label": "Skin Hue Shift (deg)",
       "default": 0,
-      "min": -45,
-      "max": 45
-    },
-    {
-      "id": "skinSat",
-      "type": "float",
-      "label": "Skin Saturation (%)",
-      "default": 100,
-      "min": 0,
-      "max": 250
-    },
-    {
-      "id": "skinLum",
-      "type": "float",
-      "label": "Skin Luminance (%)",
-      "default": 100,
-      "min": 40,
-      "max": 180
-    },
-    {
-      "id": "vibrance",
-      "type": "float",
-      "label": "Vibrance (%)",
-      "default": 35,
       "min": -100,
-      "max": 200
+      "max": 150
     },
     {
-      "id": "vibranceProtectSkin",
+      "id": "magentasLight",
       "type": "float",
-      "label": "Vibrance Skin Protect (%)",
-      "default": 60,
-      "min": 0,
-      "max": 100
-    },
-    {
-      "id": "protectNeutrals",
-      "type": "float",
-      "label": "Protect Neutrals (%)",
-      "default": 65,
-      "min": 0,
-      "max": 100
-    },
-    {
-      "id": "protectHighlights",
-      "type": "float",
-      "label": "Protect Highlights (%)",
-      "default": 40,
-      "min": 0,
-      "max": 100
-    },
-    {
-      "id": "splitShadowColor",
-      "type": "color",
-      "label": "Split Tone Shadows",
-      "default": "#274058"
-    },
-    {
-      "id": "splitHighlightColor",
-      "type": "color",
-      "label": "Split Tone Highlights",
-      "default": "#F2D8AE"
-    },
-    {
-      "id": "splitAmount",
-      "type": "float",
-      "label": "Split Tone Amount (%)",
-      "default": 22,
-      "min": 0,
-      "max": 100
-    },
-    {
-      "id": "splitBalance",
-      "type": "float",
-      "label": "Split Tone Balance (%)",
-      "default": 50,
-      "min": 0,
-      "max": 100
-    },
-    {
-      "id": "colorGradient",
-      "type": "gradient",
-      "label": "Gradient Map"
-    },
-    {
-      "id": "gradientAmount",
-      "type": "float",
-      "label": "Gradient Map Amount (%)",
+      "label": "Magentas Lightness (%)",
       "default": 0,
-      "min": 0,
+      "min": -100,
       "max": 100
     },
     {
-      "id": "chromaSmooth",
+      "id": "magentasDensity",
       "type": "float",
-      "label": "Chroma Smooth (%)",
-      "default": 25,
-      "min": 0,
+      "label": "Magentas Density (%)",
+      "default": 0,
+      "min": -100,
       "max": 100
+    },
+    {
+      "id": "yellowsHue",
+      "type": "float",
+      "label": "Yellows Hue (deg)",
+      "default": 0,
+      "min": -90,
+      "max": 90
+    },
+    {
+      "id": "yellowsSat",
+      "type": "float",
+      "label": "Yellows Saturation (%)",
+      "default": 0,
+      "min": -100,
+      "max": 150
+    },
+    {
+      "id": "yellowsLight",
+      "type": "float",
+      "label": "Yellows Lightness (%)",
+      "default": 0,
+      "min": -100,
+      "max": 100
+    },
+    {
+      "id": "yellowsDensity",
+      "type": "float",
+      "label": "Yellows Density (%)",
+      "default": 0,
+      "min": -100,
+      "max": 100
+    },
+    {
+      "id": "customColor1",
+      "type": "color",
+      "label": "Custom Colour 1",
+      "default": "#C2402E"
+    },
+    {
+      "id": "customColor2",
+      "type": "color",
+      "label": "Custom Colour 2",
+      "default": "#2E7AC2"
+    },
+    {
+      "id": "customColor3",
+      "type": "color",
+      "label": "Custom Colour 3",
+      "default": "#3FA34D"
+    },
+    {
+      "id": "customRange1",
+      "type": "float",
+      "label": "Custom Range 1 (%)",
+      "default": 40,
+      "min": 5,
+      "max": 100
+    },
+    {
+      "id": "customRange2",
+      "type": "float",
+      "label": "Custom Range 2 (%)",
+      "default": 40,
+      "min": 5,
+      "max": 100
+    },
+    {
+      "id": "customRange3",
+      "type": "float",
+      "label": "Custom Range 3 (%)",
+      "default": 40,
+      "min": 5,
+      "max": 100
+    },
+    {
+      "id": "rangeHue",
+      "type": "float",
+      "label": "Range Hue (deg)",
+      "default": 0,
+      "min": -90,
+      "max": 90
+    },
+    {
+      "id": "rangeSat",
+      "type": "float",
+      "label": "Range Saturation (%)",
+      "default": 0,
+      "min": -100,
+      "max": 150
+    },
+    {
+      "id": "rangeLight",
+      "type": "float",
+      "label": "Range Lightness (%)",
+      "default": 0,
+      "min": -100,
+      "max": 100
+    },
+    {
+      "id": "rangeDensity",
+      "type": "float",
+      "label": "Range Density (%)",
+      "default": 0,
+      "min": -100,
+      "max": 100
+    },
+    {
+      "id": "satLow",
+      "type": "float",
+      "label": "Saturation Range Low (%)",
+      "default": 15,
+      "min": 0,
+      "max": 90
+    },
+    {
+      "id": "satHigh",
+      "type": "float",
+      "label": "Saturation Range High (%)",
+      "default": 65,
+      "min": 10,
+      "max": 100
+    },
+    {
+      "id": "lightLow",
+      "type": "float",
+      "label": "Lightness Range Low (%)",
+      "default": 20,
+      "min": 0,
+      "max": 90
+    },
+    {
+      "id": "lightHigh",
+      "type": "float",
+      "label": "Lightness Range High (%)",
+      "default": 75,
+      "min": 10,
+      "max": 100
+    },
+    {
+      "id": "advColor",
+      "type": "color",
+      "label": "Advanced Colour",
+      "default": "#C27A2E"
+    },
+    {
+      "id": "advHueRange",
+      "type": "float",
+      "label": "Advanced Hue Range (%)",
+      "default": 45,
+      "min": 5,
+      "max": 100
+    },
+    {
+      "id": "advSatLow",
+      "type": "float",
+      "label": "Advanced Sat Low (%)",
+      "default": 10,
+      "min": 0,
+      "max": 90
+    },
+    {
+      "id": "advSatHigh",
+      "type": "float",
+      "label": "Advanced Sat High (%)",
+      "default": 95,
+      "min": 10,
+      "max": 100
+    },
+    {
+      "id": "advLumLow",
+      "type": "float",
+      "label": "Advanced Lum Low (%)",
+      "default": 8,
+      "min": 0,
+      "max": 90
+    },
+    {
+      "id": "advLumHigh",
+      "type": "float",
+      "label": "Advanced Lum High (%)",
+      "default": 92,
+      "min": 10,
+      "max": 100
+    },
+    {
+      "id": "advInvert",
+      "type": "bool",
+      "label": "Advanced Invert Mask",
+      "default": false
+    },
+    {
+      "id": "maskRadius",
+      "type": "float",
+      "label": "Mask Smooth Radius (px)",
+      "default": 10,
+      "min": 1,
+      "max": 60
+    },
+    {
+      "id": "viewMode",
+      "type": "enum",
+      "label": "View",
+      "options": [
+        "Result",
+        "Mask",
+        "Hue Map"
+      ],
+      "default": 0
     },
     {
       "id": "brightness",
@@ -340,149 +461,10 @@
       "max": 100
     },
     {
-      "id": "tintShift",
-      "type": "float",
-      "label": "Tint (%)",
-      "default": 0,
-      "min": -100,
-      "max": 100
-    },
-    {
-      "id": "toneCurve",
-      "type": "curve",
-      "label": "Tone Curve"
-    },
-    {
-      "id": "curveAmount",
-      "type": "float",
-      "label": "Tone Curve Amount (%)",
-      "default": 0,
-      "min": 0,
-      "max": 100
-    },
-    {
-      "id": "glowAmount",
-      "type": "float",
-      "label": "Glow Amount (%)",
-      "default": 12,
-      "min": 0,
-      "max": 300
-    },
-    {
-      "id": "glowThreshold",
-      "type": "float",
-      "label": "Glow Threshold (%)",
-      "default": 65,
-      "min": 0,
-      "max": 100
-    },
-    {
-      "id": "glowRadius",
-      "type": "float",
-      "label": "Glow Radius (px)",
-      "default": 36,
-      "min": 0,
-      "max": 160
-    },
-    {
-      "id": "glowTint",
-      "type": "color",
-      "label": "Glow Tint",
-      "default": "#FFFFFF"
-    },
-    {
-      "id": "glowBlend",
-      "type": "enum",
-      "label": "Glow Blend",
-      "options": [
-        "Add",
-        "Screen",
-        "Soft Light",
-        "Overlay"
-      ],
-      "default": 0
-    },
-    {
-      "id": "grainAmount",
-      "type": "float",
-      "label": "Grain Amount (%)",
-      "default": 6,
-      "min": 0,
-      "max": 100
-    },
-    {
-      "id": "grainSize",
-      "type": "float",
-      "label": "Grain Size (px)",
-      "default": 1.4,
-      "min": 0.5,
-      "max": 8
-    },
-    {
-      "id": "grainChroma",
-      "type": "float",
-      "label": "Grain Colour (%)",
-      "default": 25,
-      "min": 0,
-      "max": 100
-    },
-    {
-      "id": "grainAnimate",
-      "type": "bool",
-      "label": "Animate Grain",
-      "default": true
-    },
-    {
-      "id": "vignetteAmount",
-      "type": "float",
-      "label": "Vignette Amount (%)",
-      "default": 12,
-      "min": 0,
-      "max": 100
-    },
-    {
-      "id": "vignetteSize",
-      "type": "float",
-      "label": "Vignette Size (%)",
-      "default": 72,
-      "min": 10,
-      "max": 150
-    },
-    {
-      "id": "vignetteSoftness",
-      "type": "float",
-      "label": "Vignette Softness (%)",
-      "default": 55,
-      "min": 1,
-      "max": 100
-    },
-    {
-      "id": "vignetteColor",
-      "type": "color",
-      "label": "Vignette Colour",
-      "default": "#000000"
-    },
-    {
-      "id": "pulseAmount",
-      "type": "float",
-      "label": "Pulse Amount (%)",
-      "default": 0,
-      "min": 0,
-      "max": 100
-    },
-    {
-      "id": "pulseSpeed",
-      "type": "float",
-      "label": "Pulse Speed (Hz)",
-      "default": 0.5,
-      "min": 0,
-      "max": 8
-    },
-    {
       "id": "ditherAmount",
       "type": "float",
       "label": "Dither (%)",
-      "default": 5,
+      "default": 4,
       "min": 0,
       "max": 50
     },
@@ -548,64 +530,63 @@
       "id": "default",
       "name": "Default",
       "set": {
-        "viewMode": 0,
-        "selectiveAmount": 100,
+        "colorMode": 0,
         "hueRangeWidth": 55,
+        "maskFeather": 55,
         "redsHue": 0,
-        "redsSat": 100,
-        "redsLum": 100,
-        "orangesHue": 0,
-        "orangesSat": 100,
-        "orangesLum": 100,
-        "yellowsHue": 0,
-        "yellowsSat": 100,
-        "yellowsLum": 100,
+        "redsSat": 0,
+        "redsLight": 0,
+        "redsDensity": 0,
         "greensHue": 0,
-        "greensSat": 100,
-        "greensLum": 100,
+        "greensSat": 0,
+        "greensLight": 0,
+        "greensDensity": 0,
         "bluesHue": 0,
-        "bluesSat": 100,
-        "bluesLum": 100,
+        "bluesSat": 0,
+        "bluesLight": 0,
+        "bluesDensity": 0,
+        "cyansHue": 0,
+        "cyansSat": 0,
+        "cyansLight": 0,
+        "cyansDensity": 0,
         "magentasHue": 0,
-        "magentasSat": 100,
-        "magentasLum": 100,
-        "skinHue": 0,
-        "skinSat": 100,
-        "skinLum": 100,
-        "vibrance": 35,
-        "vibranceProtectSkin": 60,
-        "protectNeutrals": 65,
-        "protectHighlights": 40,
-        "splitShadowColor": "#274058",
-        "splitHighlightColor": "#F2D8AE",
-        "splitAmount": 22,
-        "splitBalance": 50,
-        "gradientAmount": 0,
-        "chromaSmooth": 25,
+        "magentasSat": 0,
+        "magentasLight": 0,
+        "magentasDensity": 0,
+        "yellowsHue": 0,
+        "yellowsSat": 0,
+        "yellowsLight": 0,
+        "yellowsDensity": 0,
+        "customColor1": "#C2402E",
+        "customColor2": "#2E7AC2",
+        "customColor3": "#3FA34D",
+        "customRange1": 40,
+        "customRange2": 40,
+        "customRange3": 40,
+        "rangeHue": 0,
+        "rangeSat": 0,
+        "rangeLight": 0,
+        "rangeDensity": 0,
+        "satLow": 15,
+        "satHigh": 65,
+        "lightLow": 20,
+        "lightHigh": 75,
+        "advColor": "#C27A2E",
+        "advHueRange": 45,
+        "advSatLow": 10,
+        "advSatHigh": 95,
+        "advLumLow": 8,
+        "advLumHigh": 92,
+        "advInvert": false,
+        "maskRadius": 10,
+        "viewMode": 0,
         "brightness": 0,
         "contrast": 0,
         "saturation": 100,
         "hueShift": 0,
         "gamma": 1.0,
         "temperature": 0,
-        "tintShift": 0,
-        "curveAmount": 0,
-        "glowAmount": 12,
-        "glowThreshold": 65,
-        "glowRadius": 36,
-        "glowTint": "#FFFFFF",
-        "glowBlend": 0,
-        "grainAmount": 6,
-        "grainSize": 1.4,
-        "grainChroma": 25,
-        "grainAnimate": true,
-        "vignetteAmount": 12,
-        "vignetteSize": 72,
-        "vignetteSoftness": 55,
-        "vignetteColor": "#000000",
-        "pulseAmount": 0,
-        "pulseSpeed": 0.5,
-        "ditherAmount": 5,
+        "ditherAmount": 4,
         "quality": 2,
         "seed": 0,
         "blendMode": 0,
@@ -617,154 +598,146 @@
       "id": "teal-orange",
       "name": "Teal Orange",
       "set": {
-        "bluesSat": 150,
-        "bluesHue": -12,
-        "orangesSat": 145,
-        "orangesLum": 108,
-        "splitAmount": 45,
-        "contrast": 18,
-        "vibrance": 55
+        "bluesSat": 55,
+        "bluesHue": -10,
+        "cyansSat": 45,
+        "redsSat": 40,
+        "yellowsHue": -12,
+        "contrast": 14
       }
     },
     {
       "id": "golden-hour",
       "name": "Golden Hour",
       "set": {
-        "orangesSat": 160,
-        "yellowsSat": 145,
-        "redsLum": 110,
-        "temperature": 28,
-        "splitHighlightColor": "#FFC37A",
-        "splitAmount": 40,
-        "glowAmount": 45
+        "yellowsSat": 55,
+        "redsLight": 12,
+        "redsSat": 45,
+        "temperature": 22,
+        "brightness": 4
       }
     },
     {
       "id": "forest-greens",
       "name": "Forest Greens",
       "set": {
-        "greensSat": 165,
-        "greensHue": 10,
+        "greensSat": 65,
+        "greensHue": 8,
         "yellowsHue": -14,
-        "bluesSat": 80,
-        "vibrance": 60,
-        "contrast": 14
+        "bluesSat": -25,
+        "contrast": 10
       }
     },
     {
       "id": "ocean-blues",
       "name": "Ocean Blues",
       "set": {
-        "bluesSat": 175,
-        "bluesHue": 8,
-        "greensHue": 22,
-        "orangesSat": 75,
-        "temperature": -18,
-        "vibrance": 65
+        "bluesSat": 70,
+        "bluesHue": 6,
+        "cyansSat": 55,
+        "redsSat": -30,
+        "temperature": -14
       }
     },
     {
-      "id": "skin-glow",
-      "name": "Skin Glow",
+      "id": "skin-friendly",
+      "name": "Skin Friendly",
       "set": {
-        "skinSat": 118,
-        "skinLum": 110,
-        "vibrance": 30,
-        "brightness": 5,
-        "glowAmount": 35
+        "redsSat": 18,
+        "yellowsSat": 12,
+        "redsLight": 8,
+        "maskFeather": 75,
+        "saturation": 104
       }
     },
     {
       "id": "muted-film",
       "name": "Muted Film",
       "set": {
-        "redsSat": 72,
-        "greensSat": 68,
-        "bluesSat": 78,
-        "vibrance": -25,
-        "splitAmount": 50,
-        "grainAmount": 30,
-        "contrast": -6
+        "redsSat": -32,
+        "greensSat": -36,
+        "bluesSat": -28,
+        "yellowsDensity": 18,
+        "contrast": -6,
+        "saturation": 92
       }
     },
     {
       "id": "vivid-pop",
       "name": "Vivid Pop",
       "set": {
-        "vibrance": 110,
-        "redsSat": 140,
-        "greensSat": 140,
-        "bluesSat": 145,
-        "magentasSat": 140,
-        "saturation": 112,
-        "contrast": 16
+        "redsSat": 55,
+        "greensSat": 55,
+        "bluesSat": 60,
+        "magentasSat": 55,
+        "yellowsSat": 50,
+        "saturation": 108,
+        "contrast": 12
       }
     },
     {
-      "id": "pastel-dream",
-      "name": "Pastel Dream",
+      "id": "pastel",
+      "name": "Pastel",
       "set": {
-        "redsSat": 65,
-        "bluesSat": 70,
-        "magentasSat": 75,
-        "brightness": 12,
-        "contrast": -18,
-        "glowAmount": 55,
-        "splitAmount": 35
+        "redsSat": -38,
+        "bluesSat": -34,
+        "magentasSat": -30,
+        "redsLight": 22,
+        "bluesLight": 20,
+        "brightness": 8,
+        "contrast": -14
       }
     },
     {
       "id": "autumn",
       "name": "Autumn",
       "set": {
-        "redsSat": 150,
-        "orangesSat": 165,
-        "yellowsHue": -18,
-        "greensHue": -28,
-        "temperature": 20,
-        "vibrance": 55
+        "redsSat": 55,
+        "yellowsHue": -20,
+        "greensHue": -30,
+        "greensSat": 25,
+        "temperature": 16
       }
     },
     {
       "id": "neon-night",
       "name": "Neon Night",
       "set": {
-        "magentasSat": 190,
-        "bluesSat": 185,
-        "magentasHue": 14,
-        "glowAmount": 80,
-        "glowThreshold": 35,
-        "contrast": 26,
-        "vignetteAmount": 42
+        "magentasSat": 85,
+        "bluesSat": 80,
+        "cyansSat": 75,
+        "contrast": 22,
+        "brightness": -4
       }
     },
     {
-      "id": "mono-split",
-      "name": "Mono Split",
+      "id": "custom-brand-colour",
+      "name": "Custom Brand Colour",
       "set": {
-        "saturation": 12,
-        "splitAmount": 80,
-        "splitShadowColor": "#1E2A38",
-        "splitHighlightColor": "#E8DCC4",
-        "contrast": 24,
-        "grainAmount": 24
+        "colorMode": 1,
+        "rangeSat": 60,
+        "rangeDensity": 25,
+        "customRange1": 30
       }
     },
     {
-      "id": "gradient-art",
-      "name": "Gradient Art",
+      "id": "lift-shadows-colour",
+      "name": "Lift Shadows Colour",
       "set": {
-        "gradientAmount": 75,
-        "selectiveAmount": 40,
-        "contrast": 20,
-        "vibrance": 45
+        "colorMode": 3,
+        "lightLow": 0,
+        "lightHigh": 45,
+        "rangeLight": 45,
+        "rangeSat": 30
       }
     },
     {
-      "id": "skin-debug",
-      "name": "Skin Debug",
+      "id": "mask-debug",
+      "name": "Mask Debug",
       "set": {
-        "viewMode": 2
+        "viewMode": 1,
+        "colorMode": 4,
+        "advHueRange": 55
       }
     }
   ],
@@ -784,11 +757,17 @@
     },
     {
       "shader": "pass3.frag",
+      "target": "fxc",
+      "scale": 0.25
+    },
+    {
+      "shader": "pass4.frag",
       "inputs": {
         "fxa": "fxa",
-        "fxb": "fxb"
+        "fxb": "fxb",
+        "fxc": "fxc"
       }
     }
   ],
-  "margin": 64
+  "margin": 96
 }

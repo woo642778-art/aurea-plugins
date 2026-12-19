@@ -1,0 +1,655 @@
+{
+  "aureaPlugin": 3.1,
+  "id": "community.studio-autodidact.datamosh-2",
+  "version": "1.0.0",
+  "author": "aurea-plugins (independent implementation)",
+  "name": {
+    "en": "Datamosh 2",
+    "pt-BR": "Datamosh 2"
+  },
+  "description": {
+    "en": "Codec-style datamoshing: previous frames smear through block motion fields (Default, Zoom, Random Blocks, Spatial, Average, Mirror, Sin/Cos, Sweep, Swap), with Intensity, Acceleration, Blend and Threshold, Mosh Map layer control and macroblock artefacts. Independent counterpart of the Studio Autodidact tool \"Datamosh 2\" for AUREA, written from scratch (own maths, presets and look; no original code, presets or assets). Not affiliated with or endorsed by Studio Autodidact.",
+    "pt-BR": "Codec-style datamoshing: previous frames smear through block motion fields (Default, Zoom, Random Blocks, Spatial, Average, Mirror, Sin/Cos, Sweep, Swap), with Intensity, Acceleration, Blend and Threshold, Mosh Map layer control and macroblock artefacts. Equivalente independente da ferramenta \"Datamosh 2\" (Studio Autodidact) para o AUREA, escrito do zero. Sem vinculo com Studio Autodidact."
+  },
+  "category": "Studio Autodidact",
+  "kind": "shader",
+  "params": [
+    {
+      "id": "algorithm",
+      "type": "enum",
+      "label": "Algorithm",
+      "options": [
+        "Default",
+        "Zoom In",
+        "Zoom Out",
+        "Random Blocks",
+        "Spatial",
+        "Average",
+        "Mirror",
+        "Sin / Cos",
+        "Sweep Right",
+        "Sweep Left",
+        "Swap Hijack",
+        "Experimental"
+      ],
+      "default": 0
+    },
+    {
+      "id": "intensity",
+      "type": "float",
+      "label": "Intensity (%)",
+      "default": 65,
+      "min": 0,
+      "max": 200
+    },
+    {
+      "id": "acceleration",
+      "type": "float",
+      "label": "Acceleration (%)",
+      "default": 40,
+      "min": 0,
+      "max": 200
+    },
+    {
+      "id": "blend",
+      "type": "float",
+      "label": "Blend (%)",
+      "default": 55,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "threshold",
+      "type": "float",
+      "label": "Threshold (%)",
+      "default": 18,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "blockSize",
+      "type": "float",
+      "label": "Block Size (px)",
+      "default": 16,
+      "min": 4,
+      "max": 128
+    },
+    {
+      "id": "motionScale",
+      "type": "float",
+      "label": "Motion Scale (%)",
+      "default": 100,
+      "min": 0,
+      "max": 400
+    },
+    {
+      "id": "motionAngle",
+      "type": "angle",
+      "label": "Motion Angle",
+      "default": 0,
+      "min": -360,
+      "max": 360
+    },
+    {
+      "id": "zoomCenterX",
+      "type": "float",
+      "label": "Zoom Center X (%)",
+      "default": 50,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "zoomCenterY",
+      "type": "float",
+      "label": "Zoom Center Y (%)",
+      "default": 50,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "feedbackDecay",
+      "type": "float",
+      "label": "Feedback Decay (%)",
+      "default": 88,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "refreshRate",
+      "type": "float",
+      "label": "I-Frame Refresh (Hz)",
+      "default": 0.5,
+      "min": 0,
+      "max": 10
+    },
+    {
+      "id": "refreshAmount",
+      "type": "float",
+      "label": "Refresh Amount (%)",
+      "default": 70,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "moshMap",
+      "type": "layerImage",
+      "label": "Mosh Map Layer"
+    },
+    {
+      "id": "moshMapAmount",
+      "type": "float",
+      "label": "Mosh Map Amount (%)",
+      "default": 80,
+      "min": 0,
+      "max": 200
+    },
+    {
+      "id": "moshMapChannel",
+      "type": "enum",
+      "label": "Mosh Map Channel",
+      "options": [
+        "Luminance",
+        "Red",
+        "Green",
+        "Blue",
+        "Alpha"
+      ],
+      "default": 0
+    },
+    {
+      "id": "invertMoshMap",
+      "type": "bool",
+      "label": "Invert Mosh Map",
+      "default": false
+    },
+    {
+      "id": "chromaSmear",
+      "type": "float",
+      "label": "Chroma Smear (%)",
+      "default": 45,
+      "min": 0,
+      "max": 200
+    },
+    {
+      "id": "lumaSmear",
+      "type": "float",
+      "label": "Luma Smear (%)",
+      "default": 100,
+      "min": 0,
+      "max": 200
+    },
+    {
+      "id": "blockJitter",
+      "type": "float",
+      "label": "Block Jitter (%)",
+      "default": 30,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "errorBlocks",
+      "type": "float",
+      "label": "Error Blocks (%)",
+      "default": 22,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "colorShift",
+      "type": "float",
+      "label": "Color Shift (%)",
+      "default": 18,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "rgbSplit",
+      "type": "float",
+      "label": "RGB Split (px)",
+      "default": 4,
+      "min": 0,
+      "max": 60
+    },
+    {
+      "id": "scanlineTear",
+      "type": "float",
+      "label": "Scanline Tear (%)",
+      "default": 15,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "pixelSortAmount",
+      "type": "float",
+      "label": "Pixel Sort (%)",
+      "default": 0,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "sortDirection",
+      "type": "enum",
+      "label": "Sort Direction",
+      "options": [
+        "Right",
+        "Left",
+        "Down",
+        "Up"
+      ],
+      "default": 0
+    },
+    {
+      "id": "sortThreshold",
+      "type": "float",
+      "label": "Sort Threshold (%)",
+      "default": 55,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "freezeAmount",
+      "type": "float",
+      "label": "Freeze Frames (%)",
+      "default": 0,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "timeStutter",
+      "type": "float",
+      "label": "Time Stutter (%)",
+      "default": 0,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "hijackMotion",
+      "type": "bool",
+      "label": "Hijack Motion",
+      "default": false
+    },
+    {
+      "id": "swapAmount",
+      "type": "float",
+      "label": "Swap Amount (%)",
+      "default": 50,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "edgeBleed",
+      "type": "float",
+      "label": "Edge Bleed (%)",
+      "default": 35,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "amount",
+      "type": "float",
+      "label": "Amount (%)",
+      "default": 100,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "seed",
+      "type": "int",
+      "label": "Random Seed",
+      "default": 11,
+      "min": 0,
+      "max": 100000
+    },
+    {
+      "id": "gradeBrightness",
+      "type": "float",
+      "label": "Grade: Brightness (%)",
+      "default": 100,
+      "min": 0,
+      "max": 300
+    },
+    {
+      "id": "gradeContrast",
+      "type": "float",
+      "label": "Grade: Contrast (%)",
+      "default": 100,
+      "min": 0,
+      "max": 300
+    },
+    {
+      "id": "gradeSaturation",
+      "type": "float",
+      "label": "Grade: Saturation (%)",
+      "default": 100,
+      "min": 0,
+      "max": 300
+    },
+    {
+      "id": "gradeHue",
+      "type": "angle",
+      "label": "Grade: Hue Shift",
+      "default": 0,
+      "min": -360,
+      "max": 360
+    },
+    {
+      "id": "gradeGamma",
+      "type": "float",
+      "label": "Grade: Gamma",
+      "default": 1.0,
+      "min": 0.2,
+      "max": 3
+    },
+    {
+      "id": "gradeTemperature",
+      "type": "float",
+      "label": "Grade: Temperature (%)",
+      "default": 0,
+      "min": -100,
+      "max": 100
+    },
+    {
+      "id": "gradeTint",
+      "type": "float",
+      "label": "Grade: Tint G-M (%)",
+      "default": 0,
+      "min": -100,
+      "max": 100
+    },
+    {
+      "id": "bloomAmount",
+      "type": "float",
+      "label": "Finish Bloom (%)",
+      "default": 0,
+      "min": 0,
+      "max": 300
+    },
+    {
+      "id": "bloomRadius",
+      "type": "float",
+      "label": "Finish Bloom Radius (px)",
+      "default": 36,
+      "min": 0,
+      "max": 300
+    },
+    {
+      "id": "bloomThreshold",
+      "type": "float",
+      "label": "Finish Bloom Threshold (%)",
+      "default": 60,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "grainAmount",
+      "type": "float",
+      "label": "Film Grain (%)",
+      "default": 0,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "grainSize",
+      "type": "float",
+      "label": "Grain Size (px)",
+      "default": 1.5,
+      "min": 0.5,
+      "max": 8
+    },
+    {
+      "id": "grainAnimated",
+      "type": "bool",
+      "label": "Animated Grain",
+      "default": true
+    },
+    {
+      "id": "vignetteAmount",
+      "type": "float",
+      "label": "Vignette (%)",
+      "default": 0,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "vignetteRadius",
+      "type": "float",
+      "label": "Vignette Radius (%)",
+      "default": 68,
+      "min": 5,
+      "max": 150
+    },
+    {
+      "id": "vignetteSoftness",
+      "type": "float",
+      "label": "Vignette Softness (%)",
+      "default": 45,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "masterBlendMode",
+      "type": "enum",
+      "label": "Master Blend Mode",
+      "options": [
+        "Normal",
+        "Add",
+        "Screen",
+        "Overlay",
+        "Soft Light",
+        "Lighten",
+        "Multiply"
+      ],
+      "default": 0
+    },
+    {
+      "id": "masterMix",
+      "type": "float",
+      "label": "Master Mix With Original (%)",
+      "default": 100,
+      "min": 0,
+      "max": 100
+    }
+  ],
+  "presets": [
+    {
+      "id": "default",
+      "name": "Classic Mosh",
+      "set": {
+        "algorithm": 0,
+        "intensity": 65,
+        "acceleration": 40,
+        "blend": 55,
+        "threshold": 18,
+        "blockSize": 16,
+        "motionScale": 100,
+        "motionAngle": 0,
+        "zoomCenterX": 50,
+        "zoomCenterY": 50,
+        "feedbackDecay": 88,
+        "refreshRate": 0.5,
+        "refreshAmount": 70,
+        "moshMapAmount": 80,
+        "moshMapChannel": 0,
+        "invertMoshMap": false,
+        "chromaSmear": 45,
+        "lumaSmear": 100,
+        "blockJitter": 30,
+        "errorBlocks": 22,
+        "colorShift": 18,
+        "rgbSplit": 4,
+        "scanlineTear": 15,
+        "pixelSortAmount": 0,
+        "sortDirection": 0,
+        "sortThreshold": 55,
+        "freezeAmount": 0,
+        "timeStutter": 0,
+        "hijackMotion": false,
+        "swapAmount": 50,
+        "edgeBleed": 35,
+        "amount": 100,
+        "seed": 11,
+        "gradeBrightness": 100,
+        "gradeContrast": 100,
+        "gradeSaturation": 100,
+        "gradeHue": 0,
+        "gradeGamma": 1.0,
+        "gradeTemperature": 0,
+        "gradeTint": 0,
+        "bloomAmount": 0,
+        "bloomRadius": 36,
+        "bloomThreshold": 60,
+        "grainAmount": 0,
+        "grainSize": 1.5,
+        "grainAnimated": true,
+        "vignetteAmount": 0,
+        "vignetteRadius": 68,
+        "vignetteSoftness": 45,
+        "masterBlendMode": 0,
+        "masterMix": 100
+      }
+    },
+    {
+      "id": "heavy-melt",
+      "name": "Heavy Melt",
+      "set": {
+        "intensity": 140,
+        "feedbackDecay": 96,
+        "blend": 80,
+        "blockSize": 24
+      }
+    },
+    {
+      "id": "zoom-bloom",
+      "name": "Zoom Bloom",
+      "set": {
+        "algorithm": 1,
+        "intensity": 110,
+        "acceleration": 80,
+        "chromaSmear": 80
+      }
+    },
+    {
+      "id": "zoom-collapse",
+      "name": "Zoom Collapse",
+      "set": {
+        "algorithm": 2,
+        "intensity": 120,
+        "feedbackDecay": 94
+      }
+    },
+    {
+      "id": "random-blocks",
+      "name": "Random Blocks",
+      "set": {
+        "algorithm": 3,
+        "blockSize": 32,
+        "blockJitter": 80,
+        "errorBlocks": 55
+      }
+    },
+    {
+      "id": "spatial-drift",
+      "name": "Spatial Drift",
+      "set": {
+        "algorithm": 4,
+        "intensity": 80,
+        "motionScale": 160
+      }
+    },
+    {
+      "id": "average-soup",
+      "name": "Average Soup",
+      "set": {
+        "algorithm": 5,
+        "blend": 85,
+        "feedbackDecay": 97,
+        "refreshRate": 0.2
+      }
+    },
+    {
+      "id": "mirror-mosh",
+      "name": "Mirror Mosh",
+      "set": {
+        "algorithm": 6,
+        "intensity": 90,
+        "chromaSmear": 70
+      }
+    },
+    {
+      "id": "sine-wave",
+      "name": "Sine Wave",
+      "set": {
+        "algorithm": 7,
+        "intensity": 100,
+        "scanlineTear": 45
+      }
+    },
+    {
+      "id": "sweep-smear",
+      "name": "Sweep Smear",
+      "set": {
+        "algorithm": 8,
+        "intensity": 130,
+        "motionScale": 200
+      }
+    },
+    {
+      "id": "hijack-swap",
+      "name": "Hijack Swap",
+      "set": {
+        "algorithm": 10,
+        "hijackMotion": true,
+        "swapAmount": 85,
+        "intensity": 100
+      }
+    },
+    {
+      "id": "pixel-sort",
+      "name": "Pixel Sort Melt",
+      "set": {
+        "pixelSortAmount": 75,
+        "sortThreshold": 45,
+        "intensity": 40,
+        "blend": 40
+      }
+    },
+    {
+      "id": "subtle-codec",
+      "name": "Subtle Codec",
+      "set": {
+        "intensity": 30,
+        "blend": 35,
+        "errorBlocks": 8,
+        "threshold": 35
+      }
+    },
+    {
+      "id": "broken-stream",
+      "name": "Broken Stream",
+      "set": {
+        "algorithm": 11,
+        "errorBlocks": 80,
+        "freezeAmount": 45,
+        "timeStutter": 50,
+        "rgbSplit": 14,
+        "refreshRate": 1.2
+      }
+    }
+  ],
+  "passes": [
+    {
+      "shader": "pass1.frag",
+      "target": "fxa"
+    },
+    {
+      "shader": "pass2.frag",
+      "inputs": {
+        "fxa": "fxa"
+      }
+    }
+  ],
+  "margin": 96,
+  "uses": [
+    "history"
+  ]
+}

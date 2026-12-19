@@ -1,43 +1,145 @@
 {
   "aureaPlugin": 3.1,
   "id": "community.baskl.concept-buddy",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "author": "aurea-plugins (independent implementation)",
   "name": {
     "en": "Concept Buddy",
     "pt-BR": "Concept Buddy"
   },
   "description": {
-    "en": "Concept-art grade: palette remap through a gradient, painterly smoothing, edge line work, paper texture, brush strokes, atmosphere and vignette. Shader approximation with no AI model. Independent counterpart of the BASKl tool \"Concept Buddy\" for AUREA, written from scratch (own maths, presets and look). Not affiliated with or endorsed by BASKl.",
-    "pt-BR": "Concept-art grade: palette remap through a gradient, painterly smoothing, edge line work, paper texture, brush strokes, atmosphere and vignette. Aproximacao em shader, sem modelo de IA. Equivalente independente da ferramenta \"Concept Buddy\" da BASKl para o AUREA, escrito do zero. Sem vinculo com a BASKl."
+    "en": "Realtime concept render of the layer: packshot, sketch, VJ loop and matte-painting workflows with painterly abstraction, ink lines, paper and colour script. Shader approximation with no AI model. Independent counterpart of the BASKl tool \"Concept Buddy\" for AUREA, written from scratch (own maths, presets and look). Not affiliated with or endorsed by BASKl.",
+    "pt-BR": "Realtime concept render of the layer: packshot, sketch, VJ loop and matte-painting workflows with painterly abstraction, ink lines, paper and colour script. Aproximacao em shader, sem modelo de IA. Equivalente independente da ferramenta \"Concept Buddy\" da BASKl para o AUREA, escrito do zero. Sem vinculo com a BASKl."
   },
   "category": "BASKl Stylize",
   "kind": "shader",
   "params": [
     {
-      "id": "styleMode",
+      "id": "workflowMode",
       "type": "enum",
-      "label": "Style Mode",
+      "label": "Workflow",
       "options": [
-        "Concept Paint",
-        "Palette Remap",
-        "Ink + Wash",
-        "Poster",
         "Matte Painting",
-        "Sketch Colour"
+        "Packshot",
+        "Sketch Render",
+        "VJ Loop",
+        "Environment Concept",
+        "Character Concept"
       ],
       "default": 0
     },
     {
-      "id": "paletteGradient",
-      "type": "gradient",
-      "label": "Palette Gradient"
+      "id": "promptStyle",
+      "type": "enum",
+      "label": "Prompt Style",
+      "options": [
+        "Cinematic Photo",
+        "Anime",
+        "Oil Painting",
+        "Cyberpunk",
+        "Watercolour",
+        "Fantasy Matte",
+        "Comic Ink",
+        "Golden Illustration",
+        "Dark Gothic",
+        "Pastel Dream"
+      ],
+      "default": 5
     },
     {
-      "id": "paletteAmount",
+      "id": "promptStrength",
       "type": "float",
-      "label": "Palette Amount (%)",
-      "default": 62,
+      "label": "Prompt Strength",
+      "default": 100,
+      "min": 0,
+      "max": 200
+    },
+    {
+      "id": "creativity",
+      "type": "float",
+      "label": "Creativity / Strength (%)",
+      "default": 72,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "structurePreserve",
+      "type": "float",
+      "label": "Structure Preserve (%)",
+      "default": 68,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "generationSeed",
+      "type": "float",
+      "label": "Seed (-1 = Random)",
+      "default": 42,
+      "min": -1,
+      "max": 99999
+    },
+    {
+      "id": "modelSize",
+      "type": "enum",
+      "label": "Model Size",
+      "options": [
+        "Fast (Realtime)",
+        "Balanced",
+        "Detailed"
+      ],
+      "default": 0
+    },
+    {
+      "id": "realtimeAnimate",
+      "type": "bool",
+      "label": "Realtime Animation",
+      "default": false
+    },
+    {
+      "id": "animationSpeed",
+      "type": "float",
+      "label": "Animation Speed (x)",
+      "default": 1.0,
+      "min": 0,
+      "max": 3
+    },
+    {
+      "id": "loopAmount",
+      "type": "float",
+      "label": "VJ Loop Motion (%)",
+      "default": 45,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "painterlyAmount",
+      "type": "float",
+      "label": "Painterly Abstraction (%)",
+      "default": 68,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "brushSize",
+      "type": "float",
+      "label": "Brush Size (px)",
+      "default": 10,
+      "min": 2,
+      "max": 36
+    },
+    {
+      "id": "brushStretch",
+      "type": "float",
+      "label": "Brush Stretch (%)",
+      "default": 45,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "detailAmount",
+      "type": "float",
+      "label": "Detail (%)",
+      "default": 48,
       "min": 0,
       "max": 100
     },
@@ -45,24 +147,24 @@
       "id": "paletteBands",
       "type": "float",
       "label": "Palette Bands",
-      "default": 9,
-      "min": 2,
+      "default": 10,
+      "min": 3,
       "max": 24
     },
     {
-      "id": "bandSoftness",
+      "id": "paletteAmount",
       "type": "float",
-      "label": "Band Softness (%)",
+      "label": "Palette Flatten (%)",
       "default": 42,
-      "min": 1,
+      "min": 0,
       "max": 100
     },
     {
-      "id": "paletteShift",
+      "id": "triToneAmount",
       "type": "float",
-      "label": "Palette Shift (%)",
-      "default": 0,
-      "min": -100,
+      "label": "Colour Script Tri-Tone (%)",
+      "default": 38,
+      "min": 0,
       "max": 100
     },
     {
@@ -75,97 +177,41 @@
       "id": "midtoneColor",
       "type": "color",
       "label": "Midtone Colour",
-      "default": "#7A8CA3"
+      "default": "#8A6A4A"
     },
     {
       "id": "highlightColor",
       "type": "color",
       "label": "Highlight Colour",
-      "default": "#F2E3C2"
+      "default": "#FFE3B0"
     },
     {
-      "id": "triToneAmount",
+      "id": "inkAmount",
       "type": "float",
-      "label": "Tri-Tone Amount (%)",
+      "label": "Ink Lines (%)",
       "default": 34,
       "min": 0,
       "max": 100
     },
     {
-      "id": "painterlyAmount",
-      "type": "float",
-      "label": "Painterly Amount (%)",
-      "default": 58,
-      "min": 0,
-      "max": 100
-    },
-    {
-      "id": "brushSize",
-      "type": "float",
-      "label": "Brush Size (px)",
-      "default": 14,
-      "min": 2,
-      "max": 80
-    },
-    {
-      "id": "brushDetail",
-      "type": "float",
-      "label": "Brush Detail (%)",
-      "default": 46,
-      "min": 0,
-      "max": 100
-    },
-    {
-      "id": "brushAngle",
-      "type": "angle",
-      "label": "Brush Angle",
-      "default": -18,
-      "min": -360,
-      "max": 360
-    },
-    {
-      "id": "brushStretch",
-      "type": "float",
-      "label": "Brush Stretch (%)",
-      "default": 165,
-      "min": 50,
-      "max": 400
-    },
-    {
-      "id": "edgeAmount",
-      "type": "float",
-      "label": "Edge Line Amount (%)",
-      "default": 42,
-      "min": 0,
-      "max": 150
-    },
-    {
-      "id": "edgeColor",
+      "id": "inkColor",
       "type": "color",
-      "label": "Edge Line Colour",
-      "default": "#14181F"
+      "label": "Ink Colour",
+      "default": "#14100C"
     },
     {
       "id": "edgeWidth",
       "type": "float",
-      "label": "Edge Width (px)",
-      "default": 2.2,
-      "min": 0.5,
-      "max": 14
-    },
-    {
-      "id": "edgeThreshold",
-      "type": "float",
-      "label": "Edge Threshold (%)",
-      "default": 16,
-      "min": 0,
-      "max": 90
+      "label": "Ink Width (px)",
+      "default": 5,
+      "min": 1,
+      "max": 20
     },
     {
       "id": "hatchAmount",
       "type": "float",
-      "label": "Hatching Amount (%)",
-      "default": 14,
+      "label": "Hatching (%)",
+      "default": 22,
       "min": 0,
       "max": 100
     },
@@ -173,17 +219,9 @@
       "id": "hatchSpacing",
       "type": "float",
       "label": "Hatch Spacing (px)",
-      "default": 9,
+      "default": 7,
       "min": 3,
-      "max": 40
-    },
-    {
-      "id": "hatchAngle",
-      "type": "angle",
-      "label": "Hatch Angle",
-      "default": 38,
-      "min": -360,
-      "max": 360
+      "max": 24
     },
     {
       "id": "paperAmount",
@@ -194,40 +232,16 @@
       "max": 100
     },
     {
-      "id": "paperScale",
-      "type": "float",
-      "label": "Paper Scale (px)",
-      "default": 3.2,
-      "min": 0.8,
-      "max": 16
-    },
-    {
       "id": "paperColor",
       "type": "color",
       "label": "Paper Colour",
-      "default": "#EFE6D4"
+      "default": "#F3EAD8"
     },
     {
       "id": "washAmount",
       "type": "float",
-      "label": "Wash Bleed (%)",
-      "default": 26,
-      "min": 0,
-      "max": 100
-    },
-    {
-      "id": "washRadius",
-      "type": "float",
-      "label": "Wash Radius (px)",
+      "label": "Wash / Atmosphere (%)",
       "default": 30,
-      "min": 0,
-      "max": 140
-    },
-    {
-      "id": "atmosphereAmount",
-      "type": "float",
-      "label": "Atmosphere (%)",
-      "default": 20,
       "min": 0,
       "max": 100
     },
@@ -235,63 +249,35 @@
       "id": "atmosphereColor",
       "type": "color",
       "label": "Atmosphere Colour",
-      "default": "#B9C9D8"
+      "default": "#AFC4DC"
     },
     {
-      "id": "glowAmount",
+      "id": "backdropAmount",
       "type": "float",
-      "label": "Glow Amount (%)",
-      "default": 18,
-      "min": 0,
-      "max": 180
-    },
-    {
-      "id": "glowThreshold",
-      "type": "float",
-      "label": "Glow Threshold (%)",
-      "default": 58,
+      "label": "Studio Backdrop (%)",
+      "default": 0,
       "min": 0,
       "max": 100
     },
     {
-      "id": "animateBrush",
-      "type": "bool",
-      "label": "Animate Brush Shimmer",
-      "default": false
+      "id": "backdropColor",
+      "type": "color",
+      "label": "Backdrop Colour",
+      "default": "#D8DEE6"
     },
     {
-      "id": "shimmerSpeed",
+      "id": "floorShadow",
       "type": "float",
-      "label": "Shimmer Speed (x)",
-      "default": 0.6,
+      "label": "Floor Shadow (%)",
+      "default": 35,
       "min": 0,
-      "max": 4
+      "max": 100
     },
     {
-      "id": "shimmerAmount",
+      "id": "glowAmount",
       "type": "float",
-      "label": "Shimmer Amount (%)",
-      "default": 16,
-      "min": 0,
-      "max": 80
-    },
-    {
-      "id": "quality",
-      "type": "enum",
-      "label": "Quality",
-      "options": [
-        "Low",
-        "Medium",
-        "High",
-        "Ultra"
-      ],
-      "default": 2
-    },
-    {
-      "id": "splitPosition",
-      "type": "float",
-      "label": "Split Position (%)",
-      "default": 50,
+      "label": "Glow (%)",
+      "default": 18,
       "min": 0,
       "max": 100
     },
@@ -302,144 +288,103 @@
       "default": false
     },
     {
+      "id": "splitPosition",
+      "type": "float",
+      "label": "Split Position (%)",
+      "default": 50,
+      "min": 5,
+      "max": 95
+    },
+    {
       "id": "brightness",
       "type": "float",
-      "label": "Brightness (%)",
+      "label": "Finishing: Brightness (%)",
       "default": 0,
-      "min": -100,
-      "max": 100
+      "min": -60,
+      "max": 60
     },
     {
       "id": "contrast",
       "type": "float",
-      "label": "Contrast (%)",
+      "label": "Finishing: Contrast (%)",
       "default": 0,
-      "min": -100,
-      "max": 200
+      "min": -60,
+      "max": 100
     },
     {
       "id": "saturation",
       "type": "float",
-      "label": "Saturation (%)",
-      "default": 108,
+      "label": "Finishing: Saturation (%)",
+      "default": 100,
       "min": 0,
-      "max": 300
+      "max": 200
     },
     {
       "id": "hueShift",
       "type": "float",
-      "label": "Hue Shift (deg)",
+      "label": "Finishing: Hue Shift (deg)",
       "default": 0,
       "min": -180,
       "max": 180
     },
     {
-      "id": "gamma",
-      "type": "float",
-      "label": "Gamma",
-      "default": 1.0,
-      "min": 0.2,
-      "max": 3.0
-    },
-    {
       "id": "temperature",
       "type": "float",
-      "label": "Temperature (%)",
+      "label": "Finishing: Temperature (%)",
       "default": 0,
-      "min": -100,
-      "max": 100
-    },
-    {
-      "id": "tintShift",
-      "type": "float",
-      "label": "Tint (%)",
-      "default": 0,
-      "min": -100,
-      "max": 100
+      "min": -60,
+      "max": 60
     },
     {
       "id": "grainAmount",
       "type": "float",
-      "label": "Grain Amount (%)",
-      "default": 10,
+      "label": "Finishing: Grain (%)",
+      "default": 5,
       "min": 0,
-      "max": 100
+      "max": 60
     },
     {
       "id": "grainSize",
       "type": "float",
-      "label": "Grain Size (px)",
+      "label": "Finishing: Grain Size (px)",
       "default": 1.4,
       "min": 0.5,
-      "max": 6
-    },
-    {
-      "id": "grainChroma",
-      "type": "float",
-      "label": "Grain Colour (%)",
-      "default": 25,
-      "min": 0,
-      "max": 100
+      "max": 5
     },
     {
       "id": "grainAnimated",
       "type": "bool",
-      "label": "Animate Grain",
+      "label": "Finishing: Animate Grain",
       "default": true
     },
     {
       "id": "grainSpeed",
       "type": "float",
-      "label": "Grain Speed (x)",
+      "label": "Finishing: Grain Speed (x)",
       "default": 1.0,
       "min": 0,
-      "max": 4
+      "max": 3
     },
     {
       "id": "vignetteAmount",
       "type": "float",
-      "label": "Vignette Amount (%)",
-      "default": 20,
+      "label": "Finishing: Vignette (%)",
+      "default": 12,
       "min": 0,
-      "max": 100
+      "max": 80
     },
     {
       "id": "vignetteSize",
       "type": "float",
-      "label": "Vignette Size (%)",
-      "default": 72,
-      "min": 10,
-      "max": 160
-    },
-    {
-      "id": "vignetteSoftness",
-      "type": "float",
-      "label": "Vignette Softness (%)",
-      "default": 55,
-      "min": 1,
-      "max": 100
-    },
-    {
-      "id": "vignetteCenter",
-      "type": "point",
-      "label": "Vignette Centre",
-      "default": [
-        0.5,
-        0.5
-      ]
-    },
-    {
-      "id": "ditherAmount",
-      "type": "float",
-      "label": "Dither (%)",
-      "default": 3,
-      "min": 0,
-      "max": 50
+      "label": "Finishing: Vignette Size (%)",
+      "default": 75,
+      "min": 20,
+      "max": 150
     },
     {
       "id": "seed",
       "type": "int",
-      "label": "Random Seed",
+      "label": "Finishing: Random Seed",
       "default": 7,
       "min": 0,
       "max": 100000
@@ -447,7 +392,7 @@
     {
       "id": "blendMode",
       "type": "enum",
-      "label": "Blend Mode",
+      "label": "Finishing: Blend Mode",
       "options": [
         "Normal",
         "Add",
@@ -467,7 +412,7 @@
     {
       "id": "amount",
       "type": "float",
-      "label": "Amount (%)",
+      "label": "Finishing: Amount (%)",
       "default": 100,
       "min": 0,
       "max": 100
@@ -475,7 +420,7 @@
     {
       "id": "blendOriginal",
       "type": "float",
-      "label": "Blend With Original (%)",
+      "label": "Finishing: Blend Original (%)",
       "default": 0,
       "min": 0,
       "max": 100
@@ -486,62 +431,52 @@
       "id": "default",
       "name": "Default",
       "set": {
-        "styleMode": 0,
-        "paletteAmount": 62,
-        "paletteBands": 9,
-        "bandSoftness": 42,
-        "paletteShift": 0,
+        "workflowMode": 0,
+        "promptStyle": 5,
+        "promptStrength": 100,
+        "creativity": 72,
+        "structurePreserve": 68,
+        "generationSeed": 42,
+        "modelSize": 0,
+        "realtimeAnimate": false,
+        "animationSpeed": 1.0,
+        "loopAmount": 45,
+        "painterlyAmount": 68,
+        "brushSize": 10,
+        "brushStretch": 45,
+        "detailAmount": 48,
+        "paletteBands": 10,
+        "paletteAmount": 42,
+        "triToneAmount": 38,
         "shadowColor": "#1E2A3A",
-        "midtoneColor": "#7A8CA3",
-        "highlightColor": "#F2E3C2",
-        "triToneAmount": 34,
-        "painterlyAmount": 58,
-        "brushSize": 14,
-        "brushDetail": 46,
-        "brushAngle": -18,
-        "brushStretch": 165,
-        "edgeAmount": 42,
-        "edgeColor": "#14181F",
-        "edgeWidth": 2.2,
-        "edgeThreshold": 16,
-        "hatchAmount": 14,
-        "hatchSpacing": 9,
-        "hatchAngle": 38,
+        "midtoneColor": "#8A6A4A",
+        "highlightColor": "#FFE3B0",
+        "inkAmount": 34,
+        "inkColor": "#14100C",
+        "edgeWidth": 5,
+        "hatchAmount": 22,
+        "hatchSpacing": 7,
         "paperAmount": 30,
-        "paperScale": 3.2,
-        "paperColor": "#EFE6D4",
-        "washAmount": 26,
-        "washRadius": 30,
-        "atmosphereAmount": 20,
-        "atmosphereColor": "#B9C9D8",
+        "paperColor": "#F3EAD8",
+        "washAmount": 30,
+        "atmosphereColor": "#AFC4DC",
+        "backdropAmount": 0,
+        "backdropColor": "#D8DEE6",
+        "floorShadow": 35,
         "glowAmount": 18,
-        "glowThreshold": 58,
-        "animateBrush": false,
-        "shimmerSpeed": 0.6,
-        "shimmerAmount": 16,
-        "quality": 2,
-        "splitPosition": 50,
         "splitCompare": false,
+        "splitPosition": 50,
         "brightness": 0,
         "contrast": 0,
-        "saturation": 108,
+        "saturation": 100,
         "hueShift": 0,
-        "gamma": 1.0,
         "temperature": 0,
-        "tintShift": 0,
-        "grainAmount": 10,
+        "grainAmount": 5,
         "grainSize": 1.4,
-        "grainChroma": 25,
         "grainAnimated": true,
         "grainSpeed": 1.0,
-        "vignetteAmount": 20,
-        "vignetteSize": 72,
-        "vignetteSoftness": 55,
-        "vignetteCenter": [
-          0.5,
-          0.5
-        ],
-        "ditherAmount": 3,
+        "vignetteAmount": 12,
+        "vignetteSize": 75,
         "seed": 7,
         "blendMode": 0,
         "amount": 100,
@@ -549,62 +484,105 @@
       }
     },
     {
-      "id": "matte-painting-epic",
-      "name": "Matte Painting Epic",
+      "id": "packshot-studio",
+      "name": "Packshot Studio",
       "set": {
-        "styleMode": 4,
-        "paletteAmount": 48,
-        "atmosphereAmount": 42,
-        "painterlyAmount": 66,
-        "edgeAmount": 22,
-        "contrast": 18
+        "workflowMode": 1,
+        "backdropAmount": 90,
+        "floorShadow": 55,
+        "creativity": 45,
+        "painterlyAmount": 35,
+        "structurePreserve": 85
+      }
+    },
+    {
+      "id": "sketch-to-render",
+      "name": "Sketch to Render",
+      "set": {
+        "workflowMode": 2,
+        "creativity": 82,
+        "inkAmount": 60,
+        "paperAmount": 55,
+        "paletteAmount": 55
+      }
+    },
+    {
+      "id": "vj-loop-neon",
+      "name": "VJ Loop Neon",
+      "set": {
+        "workflowMode": 3,
+        "promptStyle": 3,
+        "realtimeAnimate": true,
+        "loopAmount": 80,
+        "animationSpeed": 1.4,
+        "glowAmount": 60,
+        "saturation": 135
+      }
+    },
+    {
+      "id": "epic-matte-painting",
+      "name": "Epic Matte Painting",
+      "set": {
+        "workflowMode": 4,
+        "promptStyle": 5,
+        "creativity": 85,
+        "washAmount": 55,
+        "brushSize": 15,
+        "glowAmount": 35
+      }
+    },
+    {
+      "id": "character-concept",
+      "name": "Character Concept",
+      "set": {
+        "workflowMode": 5,
+        "promptStyle": 1,
+        "inkAmount": 55,
+        "paletteBands": 8,
+        "structurePreserve": 78
       }
     },
     {
       "id": "ink-and-wash",
       "name": "Ink and Wash",
       "set": {
-        "styleMode": 2,
-        "edgeAmount": 95,
-        "hatchAmount": 55,
-        "paletteAmount": 30,
-        "saturation": 55,
-        "paperAmount": 52
+        "promptStyle": 6,
+        "inkAmount": 85,
+        "hatchAmount": 65,
+        "paperAmount": 70,
+        "saturation": 45
       }
     },
     {
-      "id": "poster-pop",
-      "name": "Poster Pop",
+      "id": "oil-paint-thick",
+      "name": "Oil Paint Thick",
       "set": {
-        "styleMode": 3,
-        "paletteBands": 5,
-        "bandSoftness": 12,
-        "edgeAmount": 70,
-        "saturation": 142,
-        "contrast": 26
+        "promptStyle": 2,
+        "brushSize": 17,
+        "painterlyAmount": 88,
+        "detailAmount": 70,
+        "paletteAmount": 60
       }
     },
     {
-      "id": "sketch-colour",
-      "name": "Sketch Colour",
+      "id": "watercolour-storybook",
+      "name": "Watercolour Storybook",
       "set": {
-        "styleMode": 5,
-        "edgeAmount": 85,
-        "hatchAmount": 42,
-        "paperAmount": 64,
-        "painterlyAmount": 35,
-        "saturation": 78
+        "promptStyle": 4,
+        "paperAmount": 65,
+        "washAmount": 50,
+        "contrast": -12,
+        "brightness": 7
       }
     },
     {
       "id": "golden-concept",
       "name": "Golden Concept",
       "set": {
-        "highlightColor": "#FFD9A0",
-        "shadowColor": "#2A1E33",
-        "triToneAmount": 58,
-        "temperature": 18,
-        "glowAmount": 42
+        "promptStyle": 7,
+        "temperature": 20,
+        "glowAmount": 45,
+        "triToneAmount": 60
       }
     },
     {
@@ -612,79 +590,31 @@
       "name": "Cold Blue Concept",
       "set": {
         "shadowColor": "#0E1E33",
-        "midtoneColor": "#4A6B8A",
-        "highlightColor": "#D8ECF5",
+        "highlightColor": "#CFE8FF",
         "temperature": -22,
-        "atmosphereAmount": 38
-      }
-    },
-    {
-      "id": "oil-paint-thick",
-      "name": "Oil Paint Thick",
-      "set": {
-        "brushSize": 26,
-        "brushStretch": 230,
-        "painterlyAmount": 88,
-        "brushDetail": 25,
-        "edgeAmount": 18
-      }
-    },
-    {
-      "id": "watercolour-wash",
-      "name": "Watercolour Wash",
-      "set": {
-        "washAmount": 68,
-        "washRadius": 55,
-        "paperAmount": 58,
-        "edgeAmount": 30,
-        "saturation": 92,
-        "brightness": 6
-      }
-    },
-    {
-      "id": "graphic-novel",
-      "name": "Graphic Novel",
-      "set": {
-        "edgeAmount": 110,
-        "edgeWidth": 3.4,
-        "paletteBands": 6,
-        "hatchAmount": 48,
-        "contrast": 30,
-        "saturation": 125
-      }
-    },
-    {
-      "id": "soft-storybook",
-      "name": "Soft Storybook",
-      "set": {
-        "painterlyAmount": 72,
-        "edgeAmount": 24,
-        "paperAmount": 44,
-        "brightness": 7,
-        "contrast": -12,
-        "saturation": 96
+        "washAmount": 48
       }
     },
     {
       "id": "dark-fantasy",
       "name": "Dark Fantasy",
       "set": {
-        "shadowColor": "#0B0F16",
-        "midtoneColor": "#3D4A42",
-        "highlightColor": "#C9B98A",
-        "vignetteAmount": 46,
-        "contrast": 28,
-        "saturation": 84
+        "promptStyle": 8,
+        "brightness": -10,
+        "contrast": 24,
+        "inkAmount": 60,
+        "vignetteAmount": 35
       }
     },
     {
-      "id": "shimmering-paint",
-      "name": "Shimmering Paint",
+      "id": "graphic-novel",
+      "name": "Graphic Novel",
       "set": {
-        "animateBrush": true,
-        "shimmerAmount": 34,
-        "glowAmount": 36,
-        "painterlyAmount": 64
+        "promptStyle": 6,
+        "paletteBands": 6,
+        "paletteAmount": 75,
+        "inkAmount": 80,
+        "contrast": 20
       }
     },
     {
@@ -692,7 +622,7 @@
       "name": "Split Check",
       "set": {
         "splitCompare": true,
-        "splitPosition": 50
+        "creativity": 85
       }
     }
   ],
@@ -704,8 +634,14 @@
     },
     {
       "shader": "pass2.frag",
+      "target": "fxb",
+      "scale": 0.25
+    },
+    {
+      "shader": "pass3.frag",
       "inputs": {
-        "fxa": "fxa"
+        "fxa": "fxa",
+        "fxb": "fxb"
       }
     }
   ],

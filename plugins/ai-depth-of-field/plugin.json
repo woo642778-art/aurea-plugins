@@ -1,45 +1,211 @@
 {
   "aureaPlugin": 3.1,
   "id": "community.baskl.ai-depth-of-field",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "author": "aurea-plugins (independent implementation)",
   "name": {
     "en": "AI Depth of Field",
     "pt-BR": "AI Depth of Field"
   },
   "description": {
-    "en": "Pseudo-depth depth of field with focus tracking point, shaped bokeh, highlight boost, foreground/background balance, depth view and cinematic finishing. Shader approximation with no AI model. Independent counterpart of the BASKl tool \"AI Depth of Field\" for AUREA, written from scratch (own maths, presets and look). Not affiliated with or endorsed by BASKl.",
-    "pt-BR": "Pseudo-depth depth of field with focus tracking point, shaped bokeh, highlight boost, foreground/background balance, depth view and cinematic finishing. Aproximacao em shader, sem modelo de IA. Equivalente independente da ferramenta \"AI Depth of Field\" da BASKl para o AUREA, escrito do zero. Sem vinculo com a BASKl."
+    "en": "Depth-aware bokeh blur from estimated pseudo-depth: auto focus on the subject, near/far radius, shaped highlight bokeh and focus clarity. Shader approximation with no AI model. Independent counterpart of the BASKl tool \"AI Depth of Field\" for AUREA, written from scratch (own maths, presets and look). Not affiliated with or endorsed by BASKl.",
+    "pt-BR": "Depth-aware bokeh blur from estimated pseudo-depth: auto focus on the subject, near/far radius, shaped highlight bokeh and focus clarity. Aproximacao em shader, sem modelo de IA. Equivalente independente da ferramenta \"AI Depth of Field\" da BASKl para o AUREA, escrito do zero. Sem vinculo com a BASKl."
   },
   "category": "BASKl Blur",
   "kind": "shader",
   "params": [
     {
-      "id": "viewMode",
+      "id": "differentRadius",
+      "type": "bool",
+      "label": "Different Radius Near/Far",
+      "default": false
+    },
+    {
+      "id": "radius",
+      "type": "float",
+      "label": "Radius",
+      "default": 30,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "radiusFar",
+      "type": "float",
+      "label": "Radius Far",
+      "default": 30,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "aspectRatio",
+      "type": "float",
+      "label": "Aspect Ratio",
+      "default": 1.0,
+      "min": 0,
+      "max": 2
+    },
+    {
+      "id": "highlightGlow",
+      "type": "float",
+      "label": "Highlight Glow (%)",
+      "default": 10,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "qualityPct",
+      "type": "float",
+      "label": "Quality (%)",
+      "default": 100,
+      "min": 10,
+      "max": 100
+    },
+    {
+      "id": "autoFocus",
+      "type": "bool",
+      "label": "Auto Focus on Subject",
+      "default": true
+    },
+    {
+      "id": "showFocusMask",
+      "type": "bool",
+      "label": "Show Focus Mask",
+      "default": false
+    },
+    {
+      "id": "focusByPoint",
+      "type": "bool",
+      "label": "Focus By Point",
+      "default": false
+    },
+    {
+      "id": "focusPoint",
+      "type": "point",
+      "label": "Focus Point",
+      "default": [
+        0.5,
+        0.5
+      ]
+    },
+    {
+      "id": "focusDistance",
+      "type": "float",
+      "label": "Focus Distance",
+      "default": 50,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "focusRegionSize",
+      "type": "float",
+      "label": "Focus Region Size",
+      "default": 5,
+      "min": 0.1,
+      "max": 50
+    },
+    {
+      "id": "depthQuality",
+      "type": "float",
+      "label": "Depth Quality",
+      "default": 3,
+      "min": 1,
+      "max": 5
+    },
+    {
+      "id": "focusClarityEnable",
+      "type": "bool",
+      "label": "Enable Focus Clarity",
+      "default": true
+    },
+    {
+      "id": "focusClarityAmount",
+      "type": "float",
+      "label": "Focus Clarity Amount",
+      "default": 500,
+      "min": 100,
+      "max": 1000
+    },
+    {
+      "id": "bokehShape",
       "type": "enum",
-      "label": "View",
+      "label": "Bokeh Shape",
       "options": [
-        "Result",
-        "Depth Map",
-        "Focus Mask",
-        "Split Compare"
+        "Round",
+        "Hexagon",
+        "Square",
+        "Triangle",
+        "Anamorphic Oval"
       ],
       "default": 0
+    },
+    {
+      "id": "bokehRotation",
+      "type": "float",
+      "label": "Bokeh Rotation (deg)",
+      "default": 0,
+      "min": -90,
+      "max": 90
+    },
+    {
+      "id": "bokehEdge",
+      "type": "float",
+      "label": "Bokeh Edge Brightness (%)",
+      "default": 35,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "highlightThreshold",
+      "type": "float",
+      "label": "Highlight Threshold (%)",
+      "default": 55,
+      "min": 0,
+      "max": 95
+    },
+    {
+      "id": "bokehTint",
+      "type": "color",
+      "label": "Bokeh Tint",
+      "default": "#FFE9C9"
+    },
+    {
+      "id": "bokehTintAmount",
+      "type": "float",
+      "label": "Bokeh Tint Amount (%)",
+      "default": 12,
+      "min": 0,
+      "max": 80
+    },
+    {
+      "id": "chromaticAmount",
+      "type": "float",
+      "label": "Chromatic Fringe (%)",
+      "default": 18,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "edgeBleed",
+      "type": "float",
+      "label": "Edge Bleed (%)",
+      "default": 30,
+      "min": 0,
+      "max": 100
     },
     {
       "id": "depthSource",
       "type": "enum",
       "label": "Depth Source",
       "options": [
+        "Mixed (Recommended)",
         "Luma",
-        "Blur Difference",
+        "Detail",
         "Radial",
         "Horizon",
         "Chroma",
-        "Alpha",
-        "Mixed"
+        "Alpha"
       ],
-      "default": 6
+      "default": 0
     },
     {
       "id": "invertDepth",
@@ -50,34 +216,92 @@
     {
       "id": "nearPoint",
       "type": "float",
-      "label": "Near Point (%)",
+      "label": "Depth Near Point (%)",
       "default": 95,
-      "min": 0,
+      "min": 50,
       "max": 100
     },
     {
       "id": "farPoint",
       "type": "float",
-      "label": "Far Point (%)",
+      "label": "Depth Far Point (%)",
       "default": 5,
       "min": 0,
-      "max": 100
+      "max": 50
     },
     {
       "id": "depthContrast",
       "type": "float",
       "label": "Depth Contrast (%)",
-      "default": 22,
-      "min": -100,
-      "max": 200
+      "default": 20,
+      "min": -50,
+      "max": 120
     },
     {
       "id": "depthGamma",
       "type": "float",
       "label": "Depth Gamma",
       "default": 1.0,
-      "min": 0.2,
-      "max": 3.0
+      "min": 0.4,
+      "max": 2.2
+    },
+    {
+      "id": "depthSmooth",
+      "type": "float",
+      "label": "Depth Edge Smooth (px)",
+      "default": 9,
+      "min": 2,
+      "max": 32
+    },
+    {
+      "id": "showDepth",
+      "type": "bool",
+      "label": "Show Depth Map",
+      "default": false
+    },
+    {
+      "id": "animateFocus",
+      "type": "bool",
+      "label": "Animate Focus Pull",
+      "default": false
+    },
+    {
+      "id": "focusPullSpeed",
+      "type": "float",
+      "label": "Focus Pull Speed (cycles/s)",
+      "default": 0.08,
+      "min": 0,
+      "max": 1
+    },
+    {
+      "id": "focusPullRange",
+      "type": "float",
+      "label": "Focus Pull Range (%)",
+      "default": 30,
+      "min": 0,
+      "max": 90
+    },
+    {
+      "id": "glowAmount",
+      "type": "float",
+      "label": "Glow (%)",
+      "default": 14,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "splitPosition",
+      "type": "float",
+      "label": "Split Position (%)",
+      "default": 50,
+      "min": 5,
+      "max": 95
+    },
+    {
+      "id": "splitCompare",
+      "type": "bool",
+      "label": "Split Compare",
+      "default": false
     },
     {
       "id": "depthCurve",
@@ -93,362 +317,95 @@
       "max": 100
     },
     {
-      "id": "focusPoint",
-      "type": "point",
-      "label": "Focus Point",
-      "default": [
-        0.5,
-        0.45
-      ]
-    },
-    {
-      "id": "focusFromPoint",
-      "type": "bool",
-      "label": "Focus From Point Depth",
-      "default": true
-    },
-    {
-      "id": "focusDistance",
-      "type": "float",
-      "label": "Focus Distance (%)",
-      "default": 62,
-      "min": 0,
-      "max": 100
-    },
-    {
-      "id": "focusRange",
-      "type": "float",
-      "label": "Focus Range (%)",
-      "default": 22,
-      "min": 1,
-      "max": 100
-    },
-    {
-      "id": "focusFalloff",
-      "type": "float",
-      "label": "Focus Falloff",
-      "default": 1.5,
-      "min": 0.3,
-      "max": 4.0
-    },
-    {
-      "id": "blurAmount",
-      "type": "float",
-      "label": "Blur Amount (px)",
-      "default": 34,
-      "min": 0,
-      "max": 160
-    },
-    {
-      "id": "foregroundBlur",
-      "type": "float",
-      "label": "Foreground Blur (%)",
-      "default": 85,
-      "min": 0,
-      "max": 220
-    },
-    {
-      "id": "backgroundBlur",
-      "type": "float",
-      "label": "Background Blur (%)",
-      "default": 110,
-      "min": 0,
-      "max": 220
-    },
-    {
-      "id": "bokehShape",
-      "type": "enum",
-      "label": "Bokeh Shape",
-      "options": [
-        "Disc",
-        "Hexagon",
-        "Octagon",
-        "Square",
-        "Triangle",
-        "Anamorphic"
-      ],
-      "default": 1
-    },
-    {
-      "id": "bokehRotation",
-      "type": "float",
-      "label": "Bokeh Rotation (deg)",
-      "default": 0,
-      "min": -180,
-      "max": 180
-    },
-    {
-      "id": "bokehEdge",
-      "type": "float",
-      "label": "Bokeh Edge Brightness (%)",
-      "default": 35,
-      "min": 0,
-      "max": 200
-    },
-    {
-      "id": "highlightBoost",
-      "type": "float",
-      "label": "Highlight Boost (%)",
-      "default": 55,
-      "min": 0,
-      "max": 300
-    },
-    {
-      "id": "highlightThreshold",
-      "type": "float",
-      "label": "Highlight Threshold (%)",
-      "default": 58,
-      "min": 0,
-      "max": 100
-    },
-    {
-      "id": "bokehTint",
-      "type": "color",
-      "label": "Bokeh Tint",
-      "default": "#FFFFFF"
-    },
-    {
-      "id": "bokehTintAmount",
-      "type": "float",
-      "label": "Bokeh Tint Amount (%)",
-      "default": 18,
-      "min": 0,
-      "max": 100
-    },
-    {
-      "id": "chromaticAmount",
-      "type": "float",
-      "label": "Chromatic Fringe (px)",
-      "default": 2.5,
-      "min": 0,
-      "max": 30
-    },
-    {
-      "id": "edgeBleed",
-      "type": "float",
-      "label": "Edge Bleed (%)",
-      "default": 30,
-      "min": 0,
-      "max": 100
-    },
-    {
-      "id": "depthSmooth",
-      "type": "float",
-      "label": "Depth Smooth (%)",
-      "default": 40,
-      "min": 0,
-      "max": 100
-    },
-    {
-      "id": "animateFocus",
-      "type": "bool",
-      "label": "Animate Focus Pull",
-      "default": false
-    },
-    {
-      "id": "focusPullSpeed",
-      "type": "float",
-      "label": "Focus Pull Speed (cycles/s)",
-      "default": 0.12,
-      "min": 0,
-      "max": 2
-    },
-    {
-      "id": "focusPullRange",
-      "type": "float",
-      "label": "Focus Pull Range (%)",
-      "default": 26,
-      "min": 0,
-      "max": 90
-    },
-    {
-      "id": "focusPullPhase",
-      "type": "float",
-      "label": "Focus Pull Phase (%)",
-      "default": 0,
-      "min": 0,
-      "max": 100
-    },
-    {
-      "id": "glowAmount",
-      "type": "float",
-      "label": "Glow Amount (%)",
-      "default": 16,
-      "min": 0,
-      "max": 200
-    },
-    {
-      "id": "quality",
-      "type": "enum",
-      "label": "Quality",
-      "options": [
-        "Low",
-        "Medium",
-        "High",
-        "Ultra"
-      ],
-      "default": 2
-    },
-    {
-      "id": "splitPosition",
-      "type": "float",
-      "label": "Split Position (%)",
-      "default": 50,
-      "min": 0,
-      "max": 100
-    },
-    {
-      "id": "depthPalette",
-      "type": "gradient",
-      "label": "Depth Palette"
-    },
-    {
-      "id": "paletteAmount",
-      "type": "float",
-      "label": "Palette Amount (%)",
-      "default": 0,
-      "min": 0,
-      "max": 100
-    },
-    {
       "id": "brightness",
       "type": "float",
-      "label": "Brightness (%)",
+      "label": "Finishing: Brightness (%)",
       "default": 0,
-      "min": -100,
-      "max": 100
+      "min": -60,
+      "max": 60
     },
     {
       "id": "contrast",
       "type": "float",
-      "label": "Contrast (%)",
+      "label": "Finishing: Contrast (%)",
       "default": 0,
-      "min": -100,
-      "max": 200
+      "min": -60,
+      "max": 100
     },
     {
       "id": "saturation",
       "type": "float",
-      "label": "Saturation (%)",
+      "label": "Finishing: Saturation (%)",
       "default": 100,
       "min": 0,
-      "max": 300
+      "max": 200
     },
     {
       "id": "hueShift",
       "type": "float",
-      "label": "Hue Shift (deg)",
+      "label": "Finishing: Hue Shift (deg)",
       "default": 0,
       "min": -180,
       "max": 180
     },
     {
-      "id": "gamma",
-      "type": "float",
-      "label": "Gamma",
-      "default": 1.0,
-      "min": 0.2,
-      "max": 3.0
-    },
-    {
       "id": "temperature",
       "type": "float",
-      "label": "Temperature (%)",
+      "label": "Finishing: Temperature (%)",
       "default": 0,
-      "min": -100,
-      "max": 100
-    },
-    {
-      "id": "tintShift",
-      "type": "float",
-      "label": "Tint (%)",
-      "default": 0,
-      "min": -100,
-      "max": 100
+      "min": -60,
+      "max": 60
     },
     {
       "id": "grainAmount",
       "type": "float",
-      "label": "Grain Amount (%)",
-      "default": 6,
+      "label": "Finishing: Grain (%)",
+      "default": 4,
       "min": 0,
-      "max": 100
+      "max": 60
     },
     {
       "id": "grainSize",
       "type": "float",
-      "label": "Grain Size (px)",
+      "label": "Finishing: Grain Size (px)",
       "default": 1.4,
       "min": 0.5,
-      "max": 6
-    },
-    {
-      "id": "grainChroma",
-      "type": "float",
-      "label": "Grain Colour (%)",
-      "default": 25,
-      "min": 0,
-      "max": 100
+      "max": 5
     },
     {
       "id": "grainAnimated",
       "type": "bool",
-      "label": "Animate Grain",
+      "label": "Finishing: Animate Grain",
       "default": true
     },
     {
       "id": "grainSpeed",
       "type": "float",
-      "label": "Grain Speed (x)",
+      "label": "Finishing: Grain Speed (x)",
       "default": 1.0,
       "min": 0,
-      "max": 4
+      "max": 3
     },
     {
       "id": "vignetteAmount",
       "type": "float",
-      "label": "Vignette Amount (%)",
-      "default": 16,
+      "label": "Finishing: Vignette (%)",
+      "default": 12,
       "min": 0,
-      "max": 100
+      "max": 80
     },
     {
       "id": "vignetteSize",
       "type": "float",
-      "label": "Vignette Size (%)",
-      "default": 72,
-      "min": 10,
-      "max": 160
-    },
-    {
-      "id": "vignetteSoftness",
-      "type": "float",
-      "label": "Vignette Softness (%)",
-      "default": 55,
-      "min": 1,
-      "max": 100
-    },
-    {
-      "id": "vignetteCenter",
-      "type": "point",
-      "label": "Vignette Centre",
-      "default": [
-        0.5,
-        0.5
-      ]
-    },
-    {
-      "id": "ditherAmount",
-      "type": "float",
-      "label": "Dither (%)",
-      "default": 3,
-      "min": 0,
-      "max": 50
+      "label": "Finishing: Vignette Size (%)",
+      "default": 75,
+      "min": 20,
+      "max": 150
     },
     {
       "id": "seed",
       "type": "int",
-      "label": "Random Seed",
+      "label": "Finishing: Random Seed",
       "default": 7,
       "min": 0,
       "max": 100000
@@ -456,7 +413,7 @@
     {
       "id": "blendMode",
       "type": "enum",
-      "label": "Blend Mode",
+      "label": "Finishing: Blend Mode",
       "options": [
         "Normal",
         "Add",
@@ -476,7 +433,7 @@
     {
       "id": "amount",
       "type": "float",
-      "label": "Amount (%)",
+      "label": "Finishing: Amount (%)",
       "default": 100,
       "min": 0,
       "max": 100
@@ -484,7 +441,7 @@
     {
       "id": "blendOriginal",
       "type": "float",
-      "label": "Blend With Original (%)",
+      "label": "Finishing: Blend Original (%)",
       "default": 0,
       "min": 0,
       "max": 100
@@ -495,63 +452,58 @@
       "id": "default",
       "name": "Default",
       "set": {
-        "viewMode": 0,
-        "depthSource": 6,
+        "differentRadius": false,
+        "radius": 30,
+        "radiusFar": 30,
+        "aspectRatio": 1.0,
+        "highlightGlow": 10,
+        "qualityPct": 100,
+        "autoFocus": true,
+        "showFocusMask": false,
+        "focusByPoint": false,
+        "focusPoint": [
+          0.5,
+          0.5
+        ],
+        "focusDistance": 50,
+        "focusRegionSize": 5,
+        "depthQuality": 3,
+        "focusClarityEnable": true,
+        "focusClarityAmount": 500,
+        "bokehShape": 0,
+        "bokehRotation": 0,
+        "bokehEdge": 35,
+        "highlightThreshold": 55,
+        "bokehTint": "#FFE9C9",
+        "bokehTintAmount": 12,
+        "chromaticAmount": 18,
+        "edgeBleed": 30,
+        "depthSource": 0,
         "invertDepth": false,
         "nearPoint": 95,
         "farPoint": 5,
-        "depthContrast": 22,
+        "depthContrast": 20,
         "depthGamma": 1.0,
-        "curveAmount": 0,
-        "focusPoint": [
-          0.5,
-          0.45
-        ],
-        "focusFromPoint": true,
-        "focusDistance": 62,
-        "focusRange": 22,
-        "focusFalloff": 1.5,
-        "blurAmount": 34,
-        "foregroundBlur": 85,
-        "backgroundBlur": 110,
-        "bokehShape": 1,
-        "bokehRotation": 0,
-        "bokehEdge": 35,
-        "highlightBoost": 55,
-        "highlightThreshold": 58,
-        "bokehTint": "#FFFFFF",
-        "bokehTintAmount": 18,
-        "chromaticAmount": 2.5,
-        "edgeBleed": 30,
-        "depthSmooth": 40,
+        "depthSmooth": 9,
+        "showDepth": false,
         "animateFocus": false,
-        "focusPullSpeed": 0.12,
-        "focusPullRange": 26,
-        "focusPullPhase": 0,
-        "glowAmount": 16,
-        "quality": 2,
+        "focusPullSpeed": 0.08,
+        "focusPullRange": 30,
+        "glowAmount": 14,
         "splitPosition": 50,
-        "paletteAmount": 0,
+        "splitCompare": false,
+        "curveAmount": 0,
         "brightness": 0,
         "contrast": 0,
         "saturation": 100,
         "hueShift": 0,
-        "gamma": 1.0,
         "temperature": 0,
-        "tintShift": 0,
-        "grainAmount": 6,
+        "grainAmount": 4,
         "grainSize": 1.4,
-        "grainChroma": 25,
         "grainAnimated": true,
         "grainSpeed": 1.0,
-        "vignetteAmount": 16,
-        "vignetteSize": 72,
-        "vignetteSoftness": 55,
-        "vignetteCenter": [
-          0.5,
-          0.5
-        ],
-        "ditherAmount": 3,
+        "vignetteAmount": 12,
+        "vignetteSize": 75,
         "seed": 7,
         "blendMode": 0,
         "amount": 100,
@@ -562,77 +514,70 @@
       "id": "portrait-cream",
       "name": "Portrait Cream",
       "set": {
-        "blurAmount": 48,
-        "backgroundBlur": 140,
-        "foregroundBlur": 55,
-        "bokehShape": 1,
-        "highlightBoost": 85,
-        "focusRange": 16
+        "radius": 42,
+        "highlightGlow": 22,
+        "bokehEdge": 22,
+        "focusRegionSize": 7
       }
     },
     {
       "id": "anamorphic-cinema",
       "name": "Anamorphic Cinema",
       "set": {
-        "bokehShape": 5,
-        "blurAmount": 40,
-        "chromaticAmount": 6,
-        "contrast": 16,
-        "saturation": 108
+        "aspectRatio": 0.55,
+        "bokehShape": 4,
+        "radius": 48,
+        "highlightGlow": 34,
+        "chromaticAmount": 35
       }
     },
     {
       "id": "miniature-world",
       "name": "Miniature World",
       "set": {
-        "depthSource": 3,
-        "focusRange": 10,
-        "blurAmount": 62,
-        "saturation": 138,
-        "contrast": 20
+        "radius": 62,
+        "focusRegionSize": 2,
+        "saturation": 122,
+        "contrast": 14
       }
     },
     {
       "id": "macro-melt",
       "name": "Macro Melt",
       "set": {
-        "blurAmount": 85,
-        "focusRange": 8,
-        "foregroundBlur": 180,
-        "bokehEdge": 70,
-        "highlightBoost": 120
+        "radius": 78,
+        "focusRegionSize": 1.2,
+        "highlightGlow": 30,
+        "bokehEdge": 55
       }
     },
     {
       "id": "night-bokeh",
       "name": "Night Bokeh",
       "set": {
-        "highlightBoost": 190,
+        "radius": 55,
+        "highlightGlow": 75,
         "highlightThreshold": 38,
-        "bokehTint": "#FFD9A0",
-        "bokehTintAmount": 45,
-        "brightness": -6,
-        "blurAmount": 52
+        "bokehShape": 1,
+        "brightness": -6
       }
     },
     {
-      "id": "square-aperture",
-      "name": "Square Aperture",
+      "id": "foreground-frame",
+      "name": "Foreground Frame",
       "set": {
-        "bokehShape": 3,
-        "bokehRotation": 12,
-        "blurAmount": 44,
-        "bokehEdge": 60
+        "differentRadius": true,
+        "radius": 70,
+        "radiusFar": 18
       }
     },
     {
-      "id": "triangle-sparkle",
-      "name": "Triangle Sparkle",
+      "id": "background-only",
+      "name": "Background Only",
       "set": {
-        "bokehShape": 4,
-        "highlightBoost": 150,
-        "bokehEdge": 85,
-        "glowAmount": 40
+        "differentRadius": true,
+        "radius": 6,
+        "radiusFar": 58
       }
     },
     {
@@ -640,55 +585,54 @@
       "name": "Focus Pull Loop",
       "set": {
         "animateFocus": true,
-        "focusPullSpeed": 0.16,
-        "focusPullRange": 38,
-        "blurAmount": 46
-      }
-    },
-    {
-      "id": "foreground-frame",
-      "name": "Foreground Frame",
-      "set": {
-        "focusDistance": 40,
-        "foregroundBlur": 190,
-        "backgroundBlur": 35,
-        "blurAmount": 50
+        "focusPullSpeed": 0.12,
+        "focusPullRange": 55,
+        "radius": 45
       }
     },
     {
       "id": "deep-focus-clean",
       "name": "Deep Focus Clean",
       "set": {
-        "blurAmount": 10,
-        "focusRange": 55,
-        "highlightBoost": 10,
-        "grainAmount": 2
+        "radius": 8,
+        "focusRegionSize": 22,
+        "highlightGlow": 4
       }
     },
     {
       "id": "dreamy-soft",
       "name": "Dreamy Soft",
       "set": {
-        "blurAmount": 58,
-        "glowAmount": 55,
-        "contrast": -12,
-        "brightness": 5,
-        "bokehTintAmount": 30
+        "radius": 38,
+        "glowAmount": 48,
+        "highlightGlow": 40,
+        "contrast": -10,
+        "saturation": 108
       }
     },
     {
-      "id": "depth-check",
-      "name": "Depth Check",
+      "id": "square-aperture",
+      "name": "Square Aperture",
       "set": {
-        "viewMode": 1,
-        "depthContrast": 45
+        "bokehShape": 2,
+        "radius": 52,
+        "bokehRotation": 18,
+        "highlightGlow": 45
       }
     },
     {
       "id": "focus-mask-check",
       "name": "Focus Mask Check",
       "set": {
-        "viewMode": 2
+        "showFocusMask": true,
+        "radius": 45
+      }
+    },
+    {
+      "id": "depth-map-check",
+      "name": "Depth Map Check",
+      "set": {
+        "showDepth": true
       }
     }
   ],

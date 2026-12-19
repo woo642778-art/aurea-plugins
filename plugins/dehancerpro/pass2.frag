@@ -131,171 +131,247 @@ int own_taps(float q_q) {
     if (q_i == 2) return 40;
     return 56;
 }
-float own_time(float q_speed, float q_phase) {
-    return aurea.time.x * q_speed + q_phase;
+// Perceptual Lab-like space (own approximation) for colour distances.
+vec3 own_lab(vec3 q_lin) {
+    vec3 q_s = fx_srgb(clamp(q_lin, vec3(0.0), vec3(1.5)));
+    vec3 q_xyz = vec3(dot(q_s, vec3(0.4124, 0.3576, 0.1805)),
+                      dot(q_s, vec3(0.2126, 0.7152, 0.0722)),
+                      dot(q_s, vec3(0.0193, 0.1192, 0.9505)));
+    q_xyz /= vec3(0.9505, 1.0, 1.089);
+    vec3 q_f = mix(7.787 * q_xyz + vec3(0.1379),
+                   pow(max(q_xyz, vec3(0.0)), vec3(0.3333)),
+                   step(vec3(0.008856), q_xyz));
+    return vec3(1.16 * q_f.y - 0.16, 5.0 * (q_f.x - q_f.y), 2.0 * (q_f.y - q_f.z));
+}
+float own_lab_dist2(vec3 q_a, vec3 q_b) {
+    vec3 q_d = own_lab(q_a) - own_lab(q_b);
+    q_d.x *= 0.65;
+    return dot(q_d, q_d);
+}
+float own_skin(vec3 q_rgb) {
+    vec3 q_hsv = fx_rgb2hsv(clamp(q_rgb, vec3(0.0), vec3(1.0)));
+    float q_h = smoothstep(0.015, 0.05, q_hsv.x) * (1.0 - smoothstep(0.09, 0.15, q_hsv.x));
+    float q_s = smoothstep(0.10, 0.28, q_hsv.y) * (1.0 - smoothstep(0.65, 0.9, q_hsv.y));
+    float q_v = smoothstep(0.12, 0.3, q_hsv.z);
+    return q_h * q_s * q_v;
+}
+float own_soft_knee(float q_x, float q_soft) {
+    // 0 below 0, ~q_x above, smooth in between (softplus-like, own form).
+    float q_s = max(q_soft, 0.0001);
+    return q_s * log(1.0 + exp(clamp(q_x / q_s, -30.0, 30.0)));
 }
 
+// Stock character: crosstalk, toe, shoulder, saturation, halation, grain.
+void deh_stock(out vec3 q_cross, out vec3 q_curve, out float q_sat,
+               out float q_hal, out float q_mono) {
+    int q_m = int(floor(filmProfile + 0.5));
+    q_cross = vec3(0.06, 0.05, 0.07); q_curve = vec3(0.32, 1.06, 0.42);
+    q_sat = 1.02; q_hal = 1.0; q_mono = 0.0;
+    if (q_m == 1) { q_cross = vec3(0.08, 0.06, 0.05); q_curve = vec3(0.36, 1.02, 0.46); q_sat = 0.98; }
+    if (q_m == 2) { q_cross = vec3(0.10, 0.05, 0.04); q_curve = vec3(0.40, 0.98, 0.52); q_sat = 1.05; q_hal = 0.8; }
+    if (q_m == 3) { q_cross = vec3(0.12, 0.10, 0.12); q_curve = vec3(0.22, 1.22, 0.30); q_sat = 1.28; q_hal = 0.55; }
+    if (q_m == 4) { q_cross = vec3(0.07, 0.05, 0.10); q_curve = vec3(0.34, 1.04, 0.44); q_sat = 1.0; q_hal = 2.1; }
+    if (q_m == 5) { q_curve = vec3(0.34, 1.08, 0.40); q_sat = 0.0; q_hal = 0.35; q_mono = 1.0; }
+    if (q_m == 6) { q_curve = vec3(0.20, 1.34, 0.26); q_sat = 0.0; q_hal = 0.25; q_mono = 1.0; }
+    if (q_m == 7) { q_cross = vec3(0.14, 0.10, 0.06); q_curve = vec3(0.52, 0.86, 0.62); q_sat = 0.72; q_hal = 1.2; }
+    if (q_m == 8) { q_cross = vec3(0.12, 0.08, 0.10); q_curve = vec3(0.44, 0.96, 0.55); q_sat = 1.12; q_hal = 1.35; }
+}
+vec3 deh_hd_curve(vec3 q_logE, vec3 q_curve, float q_gammaBoost) {
+    // H&D style: toe + straight line + shoulder in log2 exposure.
+    float q_toe = q_curve.x;
+    float q_gamma = q_curve.y * q_gammaBoost;
+    float q_shoulder = q_curve.z;
+    vec3 q_t = q_logE * q_gamma;
+    vec3 q_out = q_t / pow(vec3(1.0) + pow(abs(q_t) * q_shoulder, vec3(2.2)), vec3(0.4545));
+    q_out -= q_toe * 0.22 * exp(-max(q_logE + 2.2, 0.0) * 1.4);
+    return q_out;
+}
 vec4 own_effect_main(vec2 uv) {
-    float frame = animateFilm > 0.5 ? floor(aurea.time.x * 24.0) : 0.0;
-    vec2 weave = vec2(0.0);
-    if (gateWeave > 0.01) {
-        float wt = aurea.time.x * gateWeaveSpeed;
-        weave = vec2(fx_noise(vec2(wt * 3.1, float(seed))) - 0.5,
-                     fx_noise(vec2(float(seed) + 9.0, wt * 2.7)) - 0.5)
-              * gateWeave * 2.0;
+    // Gate weave: irregular mechanical sway, period in frames.
+    float frame = floor(aurea.time.x * 24.0);
+    float weavePhase = frame / max(gateWeavePeriod, 1.0);
+    vec2 weave = vec2(fx_noise(vec2(weavePhase * 3.1, float(seed))),
+                      fx_noise(vec2(float(seed) * 1.7, weavePhase * 2.7))) - vec2(0.5);
+    vec2 wuv = uv + fx_uv(weave * gateWeave * 2.0);
+    vec4 src = fx_straight(fx_src(wuv));
+    vec3 col = max(src.rgb, vec3(0.0));
+    int inMode = int(floor(inputSpace + 0.5));
+    if (inMode == 1) col = pow(col, vec3(2.4)) * 1.6;
+    if (inMode == 2) col = col * 1.0;
+    // Film breath: slow irregular exposure/contrast/colour blips.
+    float breathPhase = frame / max(breathPeriod, 1.0);
+    float breath = (fx_noise(vec2(breathPhase * 2.3, float(seed) * 3.1)) - 0.5)
+                 * breathAmount * 0.01;
+    col *= exp2(exposure + pushPull * 0.55 + breath * 0.16);
+    col *= vec3(1.0 + temperature * 0.0035 + breath * 0.05,
+                1.0 - tintAmount * 0.0022,
+                1.0 - temperature * 0.0035 - breath * 0.04);
+    vec3 cross; vec3 curve; float stockSat; float stockHal; float mono;
+    deh_stock(cross, curve, stockSat, stockHal, mono);
+    // Subtractive dye density with crosstalk + DIR-style separation.
+    vec3 dens = -log(max(col, vec3(0.0008)) + vec3(0.012)) * 0.4342945;
+    vec3 densAvg = vec3((dens.g + dens.b) * 0.5, (dens.r + dens.b) * 0.5,
+                        (dens.r + dens.g) * 0.5);
+    float dirK = 0.10 + colourBoost * 0.0016;
+    dens += (dens - densAvg) * dirK;
+    dens = vec3(dens.r + cross.r * (dens.g - dens.b) * 0.35,
+                dens.g + cross.g * (dens.b - dens.r) * 0.35,
+                dens.b + cross.b * (dens.r - dens.g) * 0.35);
+    col = exp(-dens * 2.3025851) - vec3(0.012);
+    col = max(col, vec3(0.0));
+    // H&D curve in log exposure around 18% grey.
+    vec3 logE = log2(max(col, vec3(0.0008)) / 0.18);
+    float gammaBoost = 1.0 + contrastBoost * 0.0035 + pushPull * 0.045
+                     + breath * 0.10;
+    vec3 curved = deh_hd_curve(logE, curve, gammaBoost);
+    col = 0.18 * exp2(curved);
+    // Film compression: highlights roll toward midtones.
+    float comp = compressionImpact * 0.01;
+    float white = compressionWhite * 0.01;
+    vec3 over = max(col - vec3(white * 0.55), vec3(0.0));
+    col -= over * comp * 0.55;
+    col = own_sat(col, stockSat * (0.55 + colorDensity * 0.009)
+                        * (1.0 + colourBoost * 0.0022));
+    if (mono > 0.5) col = vec3(fx_luma(col));
+    // Expand black/white points.
+    float blk = expandBlack * 0.01;
+    float wht = max(expandWhite * 0.01, blk + 0.05);
+    col = clamp((col - vec3(blk * 0.18)) / (wht - blk * 0.4), vec3(0.0), vec3(2.5));
+    // Print stage.
+    int pm = int(floor(printProfile + 0.5));
+    if (pm > 0) {
+        vec3 pCurve = vec3(0.30, 1.14, 0.38);
+        float pSat = 1.04;
+        if (pm == 2) { pCurve = vec3(0.40, 1.04, 0.50); pSat = 0.96; }
+        if (pm == 3) { pCurve = vec3(0.36, 1.08, 0.48); pSat = 1.08; }
+        if (pm == 4) { pCurve = vec3(0.34, 1.10, 0.42); pSat = 0.0; }
+        col *= exp2(printExposure);
+        vec3 plog = log2(max(col, vec3(0.0008)) / 0.18);
+        col = 0.18 * exp2(deh_hd_curve(plog, pCurve,
+                                       1.0 + printContrast * 0.004));
+        col = own_sat(col, pSat * printSaturation * 0.01);
+        if (pm == 4) col = vec3(fx_luma(col)) * vec3(1.05, 1.0, 0.92);
+        if (analogRangeLimiter > 0.5) {
+            col = col / (vec3(1.0) + max(col - vec3(0.85), vec3(0.0)) * 0.55);
+            col += vec3(0.012) * exp(-col * 6.0);
+        }
     }
-    vec2 suv = uv + fx_uv(weave);
-    vec4 src = fx_straight(fx_src(suv));
-    vec3 rgb = src.rgb;
-    if (colorSeparation > 0.05) {
-        vec2 off = fx_uv(vec2(colorSeparation, 0.0));
-        rgb.r = fx_straight(fx_src(suv + off)).r;
-        rgb.b = fx_straight(fx_src(suv - off)).b;
+    // Subtractive CMY colour head (density filters).
+    col *= exp(-vec3(headCyan, headMagenta, headYellow) * 0.011);
+    // Print toning.
+    float lum = fx_luma(col);
+    vec3 toned = mix(shadowTone.rgb * (0.25 + lum), highlightTone.rgb * (0.35 + lum),
+                     smoothstep(0.08, 0.75, lum));
+    col = mix(col, toned, toningAmount * 0.01 * (1.0 - mono * 0.4));
+    // Halation + bloom from the highlight pass (two diffusion lobes).
+    vec4 haloLocal = vec4(0.0); vec4 haloGlobal = vec4(0.0);
+    float wsum = 0.0;
+    for (int i = 0; i < 20; ++i) {
+        float t = (float(i) + 0.5) / 20.0;
+        float a = float(i) * 2.39996323;
+        vec2 dir = vec2(cos(a), sin(a));
+        float w = exp(-2.0 * t);
+        haloLocal += textureLod(fxa, wuv + fx_uv(dir * halationLocalDiffusion
+                                * sqrt(t)), 0.0) * w;
+        haloGlobal += textureLod(fxa, wuv + fx_uv(dir * halationGlobalDiffusion
+                                 * sqrt(t)), 0.0) * w;
+        wsum += w;
     }
-    rgb *= exp2(exposure);
-    if (flickerAmount > 0.1) {
-        rgb *= 1.0 + (fx_hash(vec2(frame, float(seed))) - 0.5)
-             * flickerAmount * 0.01;
-    }
-    int stock = int(floor(stockMode + 0.5));
-    vec3 stockTint = vec3(1.0);
-    float stockSat = 1.0;
-    if (stock == 1) { stockTint = vec3(1.08, 1.0, 0.90); stockSat = 1.06; }
-    else if (stock == 2) { stockTint = vec3(0.92, 1.0, 1.10); stockSat = 0.96; }
-    else if (stock == 3) { stockTint = vec3(1.04, 0.98, 0.88); stockSat = 0.62; }
-    else if (stock == 5) { stockTint = vec3(0.95, 1.08, 1.02); stockSat = 1.25; }
-    else if (stock == 6) { stockTint = vec3(1.25, 0.75, 1.05); stockSat = 1.15; }
-    rgb *= stockTint;
-    rgb *= vec3(1.0 + temperature * 0.0035, 1.0 - tintAmount * 0.002,
-                1.0 - temperature * 0.0035);
-    float lum = fx_luma(rgb);
-    vec3 hsv = fx_rgb2hsv(max(rgb, vec3(0.0)));
-    float skin = smoothstep(0.02, 0.07, hsv.x) * (1.0 - smoothstep(0.10, 0.16, hsv.x))
-               * smoothstep(0.12, 0.35, hsv.y);
-    float satAmt = saturationAmount * 0.01 * stockSat
-                 * mix(1.0, colorDensity * 0.01, clamp(hsv.y, 0.0, 1.0));
-    satAmt = mix(satAmt, min(satAmt, 1.05), skin * skinProtect * 0.01);
-    rgb = own_sat(rgb, satAmt);
-    if (stock == 4) rgb = vec3(fx_luma(rgb)) * vec3(1.02, 1.0, 0.96);
-    if (stock == 6) rgb = mix(rgb, vec3(rgb.r * 1.3, rgb.g * 0.55, rgb.b * 1.1), 0.55);
-    rgb = pow(max(rgb, vec3(0.0)), vec3(1.0 / max(printGamma, 0.05)));
-    rgb = (rgb - vec3(0.18)) * (contrastAmount * 0.01) + vec3(0.18);
-    rgb += shadowLift * 0.01 * (1.0 - clamp(fx_luma(rgb), 0.0, 1.0)) * 0.35;
-    float roll = highlightRolloff * 0.01;
-    rgb = rgb / (1.0 + roll * max(rgb - vec3(0.65), vec3(0.0)) * 1.6);
-    rgb = mix(rgb, rgb * 0.82 + vec3(0.10, 0.095, 0.085), fadeAmount * 0.01);
-    if (bleachBypass > 0.5) {
-        vec3 silver = vec3(fx_luma(rgb));
-        rgb = mix(rgb, silver * 1.12, bleachBypass * 0.01 * 0.75);
-        rgb = (rgb - vec3(0.18)) * (1.0 + bleachBypass * 0.0022) + vec3(0.18);
-    }
-    lum = clamp(fx_luma(rgb), 0.0, 1.0);
-    vec3 split = mix(splitShadow.rgb, splitHighlight.rgb, lum);
-    rgb = mix(rgb, split * (0.25 + lum * 1.05), splitAmount * 0.01
-              * (0.35 + 0.65 * abs(lum - 0.5) * 2.0));
-    vec4 glowTex = textureLod(fxa, uv, 0.0);
-    float haloMask = smoothstep(halationThreshold * 0.01,
-                                halationThreshold * 0.01 + 0.35,
-                                fx_luma(glowTex.rgb));
-    rgb += halationColor.rgb * glowTex.rgb * haloMask
-         * halationAmount * 0.01 * 0.85;
-    rgb += glowTex.rgb * filmBloom * 0.01 * 0.55;
-    float mistMask = smoothstep(proMistThreshold * 0.01, 1.0, fx_luma(glowTex.rgb));
-    rgb = mix(rgb, rgb + glowTex.rgb * 0.6, proMist * 0.01 * mistMask * 0.5);
-    if (filmVignette > 0.5) {
-        float d = length(uv - vec2(0.5)) * 1.4142;
-        rgb *= 1.0 - smoothstep(0.55, 1.15, d) * filmVignette * 0.01;
-    }
-    vec2 px = fx_px(uv);
+    haloLocal /= wsum; haloGlobal /= wsum;
+    vec4 haloCentre = textureLod(fxa, wuv, 0.0);
+    float bgGain = mix(0.25, 1.6, halationBackgroundGain * 0.01);
+    float receive = clamp(1.15 - lum * bgGain, 0.05, 1.0);
+    float blueComp = 1.0 - clamp(col.b - col.r, 0.0, 0.6)
+                   * halationBlueComp * 0.012;
+    float haloE = max(haloLocal.r * 0.72 + haloGlobal.r * 0.55
+                      - haloCentre.r * 0.38, 0.0);
+    vec3 haloTint = mix(vec3(1.0, 0.16, 0.05), vec3(1.0, 0.42, 0.10),
+                        halationHue * 0.01);
+    col += haloTint * haloE * receive * blueComp * stockHal
+         * (halationImpact * 0.01) * (0.55 + halationAmplify * 0.012);
+    float bloomE = max(haloLocal.g * 0.8 + haloGlobal.g * 0.35
+                       - haloCentre.g * 0.30, 0.0);
+    col += vec3(bloomE) * bloomImpact * 0.011
+         * clamp(bloomDiffusion / 60.0, 0.3, 2.2);
+    // Exposure-based vignette.
+    float vd = length((uv - vec2(0.5)) * vec2(1.0, 0.85)) * 1.5;
+    col *= 1.0 - smoothstep(0.45, 1.3, vd) * filmVignette * 0.01
+               * (0.55 + 0.45 * clamp(lum * 2.0, 0.0, 1.0));
+    // Rebuilt grain: multi-scale clumps, bell density response.
+    int gp = int(floor(grainProfile + 0.5));
+    float fmtSize = grainSize;
+    float fmtAmt = 1.0;
+    if (gp == 0) { fmtSize *= 0.7; fmtAmt = 0.55; }
+    if (gp == 1) { fmtSize *= 1.0; fmtAmt = 1.0; }
+    if (gp == 2) { fmtSize *= 1.7; fmtAmt = 1.55; }
+    if (gp == 3) { fmtSize *= 2.6; fmtAmt = 2.3; }
     if (filmGrain > 0.5) {
-        vec2 cell = floor(px / max(filmGrainSize, 0.25));
-        float g = fx_hash(cell + vec2(frame * 17.3, float(seed)));
-        float g2 = fx_hash(cell * 1.47 + vec2(float(seed), frame * 9.1));
-        vec3 grain = mix(vec3(g - 0.5),
-                         vec3(g, mix(g, g2, 0.5), g2) - vec3(0.5),
-                         grainColorAmount * 0.01);
-        float gw = mix(1.0, 1.0 - lum, grainShadows * 0.01);
-        rgb += grain * filmGrain * 0.01 * 0.42 * gw;
+        vec2 gpix = fx_px(uv);
+        float gFrame = frame * 17.31 + float(seed) * 3.7;
+        float fine = fx_noise(gpix / max(fmtSize, 0.4) + gFrame) - 0.5;
+        float clump = fx_noise(gpix / max(fmtSize * 3.1, 0.4)
+                               + gFrame * 0.37) - 0.5;
+        float grit = fx_hash(floor(gpix / max(fmtSize * 0.7, 0.4))
+                             + vec2(gFrame)) - 0.5;
+        float rough = grainRoughness * 0.01;
+        float g = fine * (1.0 - rough * 0.5) + clump * (0.35 + rough * 0.8)
+                + grit * rough * 0.55;
+        float lumN = clamp(fx_luma(col), 0.0, 1.0);
+        float zone = lumN < 0.33 ? grainShadows * 0.01
+                   : (lumN > 0.7 ? grainHighlights * 0.01
+                                 : grainMidtones * 0.01);
+        float bell = 4.0 * lumN * (1.0 - lumN);
+        float gAmt = g * filmGrain * 0.01 * fmtAmt * zone
+                   * (0.30 + 0.70 * bell) * 0.34;
+        float gc = grainColor * 0.01;
+        vec3 gCol = vec3(gAmt,
+                         gAmt * mix(1.0, 0.72, gc),
+                         gAmt * mix(1.0, 0.55, gc));
+        col = max(col + gCol, vec3(0.0));
     }
-    if (dustAmount > 0.5) {
-        vec2 cell = floor(px / 46.0);
-        vec2 h = fx_hash2(cell + vec2(frame * 3.7, float(seed)));
-        vec2 ctr = (cell + h) * 46.0;
-        float d = length(px - ctr);
-        float speck = (1.0 - smoothstep(0.6, 2.6, d))
-                    * step(1.0 - dustAmount * 0.006, h.x);
-        rgb = mix(rgb, vec3(0.02), speck * 0.85);
-        rgb += vec3(0.5) * speck * step(0.5, h.y) * 0.4;
+    // Damage: dust specks, hair curves, vertical scratches.
+    if (damageAmount > 0.5) {
+        vec2 cell = floor(fx_px(uv) / 9.0);
+        float speck = step(1.0 - damageAmount * 0.0016,
+                           fx_hash(cell + floor(frame / 3.0) * 7.7
+                                   + float(seed)));
+        float hair = smoothstep(0.012, 0.0,
+                     abs(fx_noise(vec2(uv.x * 3.0 + float(seed), uv.y * 0.6))
+                         - 0.5) - 0.002)
+                   * step(0.72, fx_hash(vec2(floor(frame / 5.0), float(seed))));
+        col *= 1.0 - clamp(speck * 0.75 + hair * damageAmount * 0.01, 0.0, 0.9);
     }
     if (scratchAmount > 0.5) {
-        float colId = floor(px.x / 7.0);
-        float h = fx_hash(vec2(colId, frame * 0.37 + float(seed)));
-        float line = (1.0 - smoothstep(0.4, 1.6,
-                        abs(fract(px.x / 7.0) - 0.5) * 7.0))
-                   * step(1.0 - scratchAmount * 0.004, h);
-        rgb = mix(rgb, vec3(0.85), line * 0.55);
+        float sx = floor(fx_px(uv).x / 3.0);
+        float line = step(1.0 - scratchAmount * 0.0012,
+                          fx_hash(vec2(sx, float(seed) * 9.1)));
+        col += line * scratchAmount * 0.004;
     }
-    vec4 outCol = fx_out(vec4(max(rgb, vec3(0.0)), src.a));
-    return mix(fx_src(uv), outCol, clamp(amount * 0.01, 0.0, 1.0));
+    vec3 original = fx_straight(fx_src(uv)).rgb;
+    col = mix(original, col, totalImpact * 0.01);
+    return fx_out(vec4(max(col, vec3(0.0)), src.a));
 }
 
-float own_master_mode(float q_m) {
-    int q_i = int(floor(q_m + 0.5));
-    if (q_i == 1) return 1.0;
-    if (q_i == 2) return 3.0;
-    if (q_i == 3) return 4.0;
-    if (q_i == 4) return 5.0;
-    if (q_i == 5) return 8.0;
-    if (q_i == 6) return 2.0;
-    return 0.0;
-}
 vec4 own_finish(vec4 q_eff, vec2 q_uv) {
     vec4 q_src = fx_src(q_uv);
     vec4 q_base = fx_straight(q_src);
     vec4 q_c = fx_straight(q_eff);
-    if (bloomAmount > 0.5 && bloomRadius > 0.5) {
-        float q_th = bloomThreshold * 0.01;
-        vec4 q_b = fx_bright(q_eff, q_th, 0.25);
-        q_b += fx_bright(fx_src(q_uv + fx_uv(vec2(bloomRadius, 0.0))), q_th, 0.25);
-        q_b += fx_bright(fx_src(q_uv - fx_uv(vec2(bloomRadius, 0.0))), q_th, 0.25);
-        q_b += fx_bright(fx_src(q_uv + fx_uv(vec2(0.0, bloomRadius))), q_th, 0.25);
-        q_b += fx_bright(fx_src(q_uv - fx_uv(vec2(0.0, bloomRadius))), q_th, 0.25);
-        q_c.rgb += (q_b.rgb / 5.0) * (bloomAmount * 0.01);
-    }
-    float q_temp = gradeTemperature * 0.01;
-    float q_tint = gradeTint * 0.01;
-    q_c.rgb *= vec3(1.0 + q_temp * 0.35, 1.0 - q_tint * 0.22, 1.0 - q_temp * 0.35);
     q_c.rgb *= gradeBrightness * 0.01;
     q_c.rgb = (q_c.rgb - vec3(0.18)) * (gradeContrast * 0.01) + vec3(0.18);
-    q_c.rgb = pow(max(q_c.rgb, vec3(0.0)), vec3(1.0 / max(gradeGamma, 0.05)));
-    q_c.rgb = own_sat(q_c.rgb, gradeSaturation * 0.01);
+    q_c.rgb = own_sat(max(q_c.rgb, vec3(0.0)), gradeSaturation * 0.01);
     if (abs(gradeHue) > 0.001) {
         vec3 q_hsv = fx_rgb2hsv(max(q_c.rgb, vec3(0.0)));
         q_hsv.x = fract(q_hsv.x + gradeHue / 6.2831853);
         q_c.rgb = fx_hsv2rgb(q_hsv);
     }
-    if (pulseAmount > 0.5) {
-        float q_p = sin(aurea.time.x * pulseSpeed * 6.2831853 + fx_hash1(seed) * 6.2831853);
-        q_c.rgb *= 1.0 + q_p * (pulseAmount * 0.01) * 0.45;
-    }
-    if (vignetteAmount > 0.5) {
-        float q_d = length(q_uv - vec2(0.5)) * 1.4142;
-        float q_r = vignetteRadius * 0.01;
-        float q_v = smoothstep(q_r, q_r + max(vignetteSoftness * 0.01, 0.01), q_d);
-        q_c.rgb *= 1.0 - q_v * (vignetteAmount * 0.01);
-    }
-    if (grainAmount > 0.5) {
-        float q_frame = grainAnimated > 0.5 ? floor(aurea.time.x * 24.0) : 0.0;
-        vec2 q_cell = floor(fx_px(q_uv) / max(grainSize, 0.25));
-        float q_g = fx_hash(q_cell + vec2(seed, q_frame * 13.7));
-        float q_g2 = fx_hash(q_cell * 1.31 + vec2(q_frame * 7.1, seed));
-        vec3 q_grain = vec3(q_g, mix(q_g, q_g2, 0.5), q_g2) - vec3(0.5);
-        q_c.rgb += q_grain * (grainAmount * 0.01) * 0.35
-                 * (0.35 + 0.65 * (1.0 - clamp(fx_luma(q_c.rgb), 0.0, 1.0)));
-    }
     float q_mix = clamp(masterMix * 0.01, 0.0, 1.0);
-    vec3 q_blended = fx_blend(q_base.rgb, max(q_c.rgb, vec3(0.0)),
-                              own_master_mode(masterBlendMode));
+    float q_mode = masterBlendMode < 0.5 ? 0.0
+        : (masterBlendMode < 1.5 ? 1.0
+        : (masterBlendMode < 2.5 ? 3.0
+        : (masterBlendMode < 3.5 ? 4.0
+        : (masterBlendMode < 4.5 ? 5.0
+        : (masterBlendMode < 5.5 ? 8.0 : 2.0)))));
+    vec3 q_blended = fx_blend(q_base.rgb, max(q_c.rgb, vec3(0.0)), q_mode);
     vec3 q_col = mix(q_base.rgb, q_blended, q_mix);
     float q_a = mix(q_src.a, q_c.a, q_mix);
     if (masterBlendMode > 0.5) q_a = max(q_src.a, q_c.a * q_mix);

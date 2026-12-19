@@ -131,100 +131,182 @@ int own_taps(float q_q) {
     if (q_i == 2) return 40;
     return 56;
 }
-float own_time(float q_speed, float q_phase) {
-    return aurea.time.x * q_speed + q_phase;
+// Perceptual Lab-like space (own approximation) for colour distances.
+vec3 own_lab(vec3 q_lin) {
+    vec3 q_s = fx_srgb(clamp(q_lin, vec3(0.0), vec3(1.5)));
+    vec3 q_xyz = vec3(dot(q_s, vec3(0.4124, 0.3576, 0.1805)),
+                      dot(q_s, vec3(0.2126, 0.7152, 0.0722)),
+                      dot(q_s, vec3(0.0193, 0.1192, 0.9505)));
+    q_xyz /= vec3(0.9505, 1.0, 1.089);
+    vec3 q_f = mix(7.787 * q_xyz + vec3(0.1379),
+                   pow(max(q_xyz, vec3(0.0)), vec3(0.3333)),
+                   step(vec3(0.008856), q_xyz));
+    return vec3(1.16 * q_f.y - 0.16, 5.0 * (q_f.x - q_f.y), 2.0 * (q_f.y - q_f.z));
+}
+float own_lab_dist2(vec3 q_a, vec3 q_b) {
+    vec3 q_d = own_lab(q_a) - own_lab(q_b);
+    q_d.x *= 0.65;
+    return dot(q_d, q_d);
+}
+float own_skin(vec3 q_rgb) {
+    vec3 q_hsv = fx_rgb2hsv(clamp(q_rgb, vec3(0.0), vec3(1.0)));
+    float q_h = smoothstep(0.015, 0.05, q_hsv.x) * (1.0 - smoothstep(0.09, 0.15, q_hsv.x));
+    float q_s = smoothstep(0.10, 0.28, q_hsv.y) * (1.0 - smoothstep(0.65, 0.9, q_hsv.y));
+    float q_v = smoothstep(0.12, 0.3, q_hsv.z);
+    return q_h * q_s * q_v;
+}
+float own_soft_knee(float q_x, float q_soft) {
+    // 0 below 0, ~q_x above, smooth in between (softplus-like, own form).
+    float q_s = max(q_soft, 0.0001);
+    return q_s * log(1.0 + exp(clamp(q_x / q_s, -30.0, 30.0)));
 }
 
-float dust_field(vec2 q_uv) {
-    int q_dir = int(floor(directionMode + 0.5));
-    float q_f = q_uv.x;
-    if (q_dir == 1) q_f = 1.0 - q_uv.x;
-    else if (q_dir == 2) q_f = 1.0 - q_uv.y;
-    else if (q_dir == 3) q_f = q_uv.y;
-    else if (q_dir == 4) q_f = length(q_uv - centerPoint) * 1.4;
-    else if (q_dir == 5) q_f = 1.0 - length(q_uv - centerPoint) * 1.4;
-    else if (q_dir == 6) q_f = (q_uv.x + (1.0 - q_uv.y)) * 0.5;
-    else if (q_dir == 7) q_f = 0.5;
-    float q_n = fx_fbm(fx_px(q_uv) / max(noiseScale, 10.0)
-                       + float(seed) * 0.43, 4);
-    return q_f + (q_n - 0.5) * thresholdNoise * 0.01 * 0.9;
+float dust_threshold(vec2 q_uv) {
+    int q_t = int(floor(transitionType + 0.5));
+    if (q_t == 0) {
+        vec2 q_dir = fx_dir(linearAngle);
+        float q_p = dot(q_uv - vec2(0.5), q_dir) + 0.5;
+        float q_f = linearFeather * 0.01;
+        float q_n = fx_fbm(fx_px(q_uv) / max(noiseScale, 1.0)
+                           + float(seed) * 0.37, 4);
+        return clamp(q_p * (1.0 - q_f * 0.7) + (q_n - 0.5) * q_f * 0.9,
+                     0.0, 1.0);
+    }
+    if (q_t == 2) {
+        vec4 q_s = fx_straight(fx_src(q_uv));
+        float q_lum = clamp(fx_luma(q_s.rgb), 0.0, 1.0);
+        float q_v = imageInvert > 0.5 ? q_lum : 1.0 - q_lum;
+        float q_n = fx_fbm(fx_px(q_uv) / max(noiseScale, 1.0)
+                           + float(seed) * 0.61, 3);
+        return clamp(q_v * 0.82 + (q_n - 0.5) * 0.30, 0.0, 1.0);
+    }
+    vec2 q_p = fx_px(q_uv) / max(noiseScale, 1.0) + float(seed) * 0.37;
+    int q_algo = int(floor(noiseAlgorithm + 0.5));
+    float q_n;
+    if (q_algo == 1) {
+        vec2 q_w = vec2(fx_fbm(q_p, 4), fx_fbm(q_p + vec2(5.2, 1.3), 4));
+        q_n = fx_fbm(q_p + (q_w - vec2(0.5)) * 2.4, 4);
+    } else if (q_algo == 2) {
+        vec2 q_id; float q_edge;
+        q_n = clamp(fx_voronoi(q_p * 2.2, q_id, q_edge), 0.0, 1.0);
+    } else if (q_algo == 3) {
+        vec2 q_c = q_uv - vec2(0.5);
+        q_n = fract(atan(q_c.y, q_c.x) / 6.2831853 + length(q_c) * 2.4
+                    + fx_fbm(q_p, 3) * 0.35);
+    } else {
+        q_n = fx_fbm(q_p, 5);
+    }
+    float q_con = noiseContrast * 0.01;
+    return clamp((q_n - 0.5) * (0.6 + q_con * 1.8) + 0.5, 0.0, 1.0);
+}
+vec2 dust_distort(vec2 q_px, float q_age) {
+    vec2 q_p = q_px / max(distortionScale, 1.0) + float(seed) * 0.23;
+    float q_t = aurea.time.x * distortionSpeed;
+    int q_m = int(floor(distortionType + 0.5));
+    vec2 q_v;
+    if (q_m == 1) {
+        float q_e = 0.35;
+        float q_c = fx_fbm(q_p + vec2(q_t * 0.3, 0.0), 4);
+        float q_x = fx_fbm(q_p + vec2(q_e, q_t * 0.3), 4);
+        float q_y = fx_fbm(q_p + vec2(0.0, q_e) + vec2(q_t * 0.3, 0.0), 4);
+        q_v = vec2(q_c - q_y, q_x - q_c) / q_e;
+    } else if (q_m == 2) {
+        vec2 q_id; float q_edge;
+        fx_voronoi(q_p * 2.0, q_id, q_edge);
+        q_v = (fx_hash2(q_id + float(seed)) - vec2(0.5)) * 2.0;
+    } else if (q_m == 3) {
+        vec2 q_c = q_px - aurea.region.zw * 0.5;
+        float q_r = max(length(q_c), 1.0);
+        q_v = vec2(-q_c.y, q_c.x) / q_r * (0.6 + 0.4 * sin(q_r * 0.02));
+    } else if (q_m == 4) {
+        float q_a = fx_fbm(q_p, 3) * 6.2831853;
+        q_v = vec2(cos(q_a), sin(q_a))
+            * sin(dot(q_px, vec2(cos(q_a), sin(q_a))) * 0.11 + q_t * 2.0);
+    } else {
+        q_v = vec2(fx_fbm(q_p + vec2(q_t * 0.2, 0.0), 4),
+                   fx_fbm(q_p + vec2(31.7, q_t * 0.2), 4)) - vec2(0.5);
+        q_v *= 2.0;
+    }
+    return q_v * distortionAmplitude * q_age;
 }
 vec4 own_effect_main(vec2 uv) {
-    float prog = progress * 0.01;
-    if (animateProgress > 0.5) {
-        float t = aurea.time.x * animSpeed;
-        prog = loopAnim > 0.5 ? fract(t) : clamp(t, 0.0, 1.0);
+    float progress = completion * 0.01;
+    if (animateCompletion > 0.5) {
+        float ph = aurea.time.x * animSpeed;
+        progress = loopAnim > 0.5 ? fract(ph) : clamp(ph, 0.0, 1.0);
     }
-    if (invertTransition > 0.5) prog = 1.0 - prog;
-    float field = dust_field(uv);
-    float soft = max(dissolveSoftness * 0.01, 0.005);
-    float remain = smoothstep(prog - soft, prog + soft, field);
-    vec4 src = fx_straight(fx_src(uv));
     vec2 px = fx_px(uv);
-    float cellSize = max(30.0 * 100.0 / max(particleDensity, 5.0), 7.0);
-    vec2 cellId = floor(px / cellSize);
-    vec4 particles = vec4(0.0);
-    float tapsScale = qualityMode > 1.5 ? 1.0 : 0.8;
-    for (int y = -2; y <= 2; ++y) {
-        for (int x = -2; x <= 2; ++x) {
-            vec2 cid = cellId + vec2(float(x), float(y));
-            vec2 h = fx_hash2(cid * 1.71 + float(seed));
-            vec2 home = (cid + vec2(0.5) + (h - 0.5) * 0.85) * cellSize;
-            float homeField = dust_field(fx_uv(home));
-            float life = clamp((prog - homeField + soft) / (2.0 * soft + 0.35),
-                               0.0, 1.0);
-            if (life <= 0.001 || life >= 0.999) continue;
-            float ease = pow(life, fadeCurve);
-            vec2 drift = vec2(driftX, driftY) * ease
-                       + fx_dir(windAngle) * windStrength * ease * ease
-                       + vec2(0.0, gravity) * ease * ease;
-            vec2 turb = vec2(
-                fx_fbm(home / max(turbulenceScale, 10.0)
-                       + vec2(aurea.time.x * 0.22, float(seed)), 3),
-                fx_fbm(home / max(turbulenceScale, 10.0)
-                       + vec2(float(seed) + 4.0, aurea.time.x * 0.19), 3))
-                - vec2(0.5);
-            vec2 pos = home + drift + turb * turbulence * 2.0 * ease;
-            vec2 local = px - pos;
-            float spin = radians(spinAmount) * ease * (h.x - 0.5) * 2.0;
-            local = fx_rot(local, spin);
-            local.x /= 1.0 + stretchAmount * 0.01 * ease;
-            float r = particleSize * (1.0 - particleSizeVar * 0.01
-                      + particleSizeVar * 0.02 * h.y) * (1.0 - ease * 0.55);
-            float d = length(local);
-            float disc = (1.0 - smoothstep(r * 0.55, r, d)) * tapsScale;
-            float fade = sin(clamp(life, 0.0, 1.0) * 3.14159265);
-            vec3 imgCol = fx_straight(fx_src(fx_uv(home))).rgb;
-            int cm = int(floor(colorMode + 0.5));
-            vec3 pcol = imgCol;
-            if (cm == 1) pcol = particleColor.rgb;
-            else if (cm == 2) pcol = mix(imgCol, particleColor.rgb, 0.55);
-            else if (cm == 3) pcol = particleColor.rgb * 2.2;
-            float sparkle = 1.0 + sparkleAmount * 0.01
-                          * step(0.86, fx_hash(cid + floor(aurea.time.x * 9.0)));
-            float a = disc * fade * particleOpacity * 0.01;
-            vec4 p = vec4(pcol * sparkle * a, a);
-            particles = p + particles * (1.0 - p.a);
-            if (shadowAmount > 0.5) {
-                float sh = (1.0 - smoothstep(r * 0.6, r * 1.5,
-                            length(local - vec2(3.0, 5.0)))) * fade;
-                particles.rgb *= 1.0 - sh * shadowAmount * 0.004;
+    float thresh = dust_threshold(uv);
+    vec4 src = fx_src(uv);
+    vec4 result = vec4(0.0);
+    int draw = int(floor(drawMode + 0.5));
+    // Remaining image where the transition has not reached.
+    if (draw != 1) {
+        float remain = 1.0 - smoothstep(progress - 0.012, progress + 0.012, thresh);
+        result = src * remain;
+        float edgeBand = remain * (1.0 - remain) * 4.0;
+        result.rgb += edgeGlowColor.rgb * edgeBand * edgeGlow * 0.008 * src.a;
+        result.a = max(result.a, src.a * remain);
+    }
+    // Particles: inverse gather over neighbouring cells, per layer.
+    if (draw != 2 && progress > 0.001) {
+        float cell = max(dustSize * 2.6, 4.0);
+        int layers = int(clamp(particleLayers, 1.0, 10.0));
+        int layerCap = qualityMode < 0.5 ? 2 : (qualityMode < 1.5 ? 3 : 4);
+        layers = min(layers, layerCap);
+        float life = particleLife * 0.01;
+        for (int layer = 0; layer < 4; ++layer) {
+            if (layer >= layers) break;
+            vec2 layerOff = fx_hash2(vec2(float(layer) * 17.3, float(seed)))
+                          * cell;
+            vec2 baseCell = floor((px + layerOff) / cell);
+            for (int cy = -1; cy <= 1; ++cy) {
+                for (int cx = -1; cx <= 1; ++cx) {
+                    vec2 cellId = baseCell + vec2(float(cx), float(cy));
+                    vec2 h = fx_hash2(cellId * 1.37
+                                      + vec2(float(layer) * 31.7, float(seed)));
+                    if (h.x * 100.0 > visibility) continue;
+                    vec2 origin = (cellId + vec2(0.15) + 0.7 * h) * cell
+                                - layerOff;
+                    vec2 ouv = fx_uv(origin);
+                    float oth = dust_threshold(ouv);
+                    float age = (progress - oth) / max(life, 0.05);
+                    if (age < 0.0 || age > 1.0) continue;
+                    float ageE = age * age * (3.0 - 2.0 * age);
+                    vec2 wind = fx_dir(windDirection) * windStrength * 130.0;
+                    vec2 disp = wind * ageE
+                              + vec2(0.0, gravity * 190.0) * age * age
+                              + dust_distort(origin, ageE);
+                    float zScale = 1.0 - windZ * ageE * 0.45;
+                    vec2 centre = origin + disp;
+                    float radius = dustSize * (0.55 + 0.7 * h.y)
+                                 * clamp(zScale, 0.3, 2.4)
+                                 * (1.0 - age * 0.35);
+                    float d = length(px - centre);
+                    float splat = smoothstep(radius, radius * 0.25, d);
+                    if (splat < 0.003) continue;
+                    vec4 osrc = fx_src(ouv);
+                    if (osrc.a < 0.01) continue;
+                    vec3 pcol = fx_straight(osrc).rgb;
+                    float gNoise = fx_hash(cellId + float(seed)) * gradientNoise * 0.01;
+                    vec3 grad = mix(gradientStart.rgb, gradientEnd.rgb,
+                                    clamp(age + gNoise, 0.0, 1.0));
+                    pcol = mix(pcol, grad * (0.35 + fx_luma(pcol)),
+                               gradientAmount * 0.01);
+                    float shine = step(1.0 - shineDensity * 0.01,
+                                       fx_hash(cellId * 3.1 + float(seed)
+                                               + floor(aurea.time.x * 12.0)));
+                    pcol += shine * shineAmount * 0.01
+                          * smoothstep(radius * 0.6, 0.0, d);
+                    float fade = (1.0 - age) * smoothstep(0.0, 0.08, age + 0.08);
+                    float pa = splat * fade * particleOpacity * 0.01
+                             * osrc.a / sqrt(float(layers));
+                    result = vec4(pcol * pa, pa) + result * (1.0 - pa);
+                }
             }
         }
     }
-    float edgeBand = remain * (1.0 - remain) * 4.0;
-    edgeBand *= smoothstep(0.0, edgeWidth * 0.01 + 0.02, edgeBand + 0.02);
-    vec3 rgb = src.rgb + edgeColor.rgb * edgeBand * edgeGlow * 0.01;
-    float alpha = src.a * remain;
-    int bg = int(floor(backgroundMode + 0.5));
-    vec4 under = vec4(0.0);
-    if (bg == 1) under = vec4(src.rgb * 0.3, src.a);
-    else if (bg == 2) under = vec4(backgroundColor.rgb, 1.0);
-    vec3 compRgb = mix(under.rgb, rgb, clamp(alpha + edgeBand * 0.4, 0.0, 1.0));
-    float compA = max(under.a, alpha);
-    vec4 base = fx_out(vec4(compRgb, compA));
-    vec4 outCol = particles + base * (1.0 - particles.a);
-    return mix(fx_src(uv), outCol, clamp(amount * 0.01, 0.0, 1.0));
+    return mix(src, result, clamp(amount * 0.01, 0.0, 1.0));
 }
 
 float own_master_mode(float q_m) {
@@ -241,45 +323,41 @@ vec4 own_finish(vec4 q_eff, vec2 q_uv) {
     vec4 q_src = fx_src(q_uv);
     vec4 q_base = fx_straight(q_src);
     vec4 q_c = fx_straight(q_eff);
-    if (bloomAmount > 0.5 && bloomRadius > 0.5) {
-        float q_th = bloomThreshold * 0.01;
-        vec4 q_b = fx_bright(q_eff, q_th, 0.25);
-        q_b += fx_bright(fx_src(q_uv + fx_uv(vec2(bloomRadius, 0.0))), q_th, 0.25);
-        q_b += fx_bright(fx_src(q_uv - fx_uv(vec2(bloomRadius, 0.0))), q_th, 0.25);
-        q_b += fx_bright(fx_src(q_uv + fx_uv(vec2(0.0, bloomRadius))), q_th, 0.25);
-        q_b += fx_bright(fx_src(q_uv - fx_uv(vec2(0.0, bloomRadius))), q_th, 0.25);
-        q_c.rgb += (q_b.rgb / 5.0) * (bloomAmount * 0.01);
+    if (bloomAmount > 0.5) {
+        vec4 q_acc = vec4(0.0);
+        float q_wsum = 0.0;
+        for (int q_i = 0; q_i < 16; ++q_i) {
+            float q_t = (float(q_i) + 0.5) / 16.0;
+            float q_a = float(q_i) * 2.39996323;
+            vec2 q_off = fx_uv(vec2(cos(q_a), sin(q_a)) * bloomRadius * sqrt(q_t));
+            float q_w = exp(-2.4 * q_t);
+            q_acc += fx_bright(fx_src(q_uv + q_off), bloomThreshold * 0.01, 0.35) * q_w;
+            q_wsum += q_w;
+        }
+        q_c.rgb += (q_acc.rgb / max(q_wsum, 1e-5)) * (bloomAmount * 0.01);
     }
-    float q_temp = gradeTemperature * 0.01;
-    float q_tint = gradeTint * 0.01;
-    q_c.rgb *= vec3(1.0 + q_temp * 0.35, 1.0 - q_tint * 0.22, 1.0 - q_temp * 0.35);
+    q_c.rgb *= vec3(1.0 + gradeTemperature * 0.003,
+                    1.0 - gradeTint * 0.0022,
+                    1.0 - gradeTemperature * 0.003);
     q_c.rgb *= gradeBrightness * 0.01;
-    q_c.rgb = (q_c.rgb - vec3(0.18)) * (gradeContrast * 0.01) + vec3(0.18);
     q_c.rgb = pow(max(q_c.rgb, vec3(0.0)), vec3(1.0 / max(gradeGamma, 0.05)));
-    q_c.rgb = own_sat(q_c.rgb, gradeSaturation * 0.01);
+    q_c.rgb = (q_c.rgb - vec3(0.18)) * (gradeContrast * 0.01) + vec3(0.18);
+    q_c.rgb = own_sat(max(q_c.rgb, vec3(0.0)), gradeSaturation * 0.01);
     if (abs(gradeHue) > 0.001) {
         vec3 q_hsv = fx_rgb2hsv(max(q_c.rgb, vec3(0.0)));
         q_hsv.x = fract(q_hsv.x + gradeHue / 6.2831853);
         q_c.rgb = fx_hsv2rgb(q_hsv);
     }
-    if (pulseAmount > 0.5) {
-        float q_p = sin(aurea.time.x * pulseSpeed * 6.2831853 + fx_hash1(seed) * 6.2831853);
-        q_c.rgb *= 1.0 + q_p * (pulseAmount * 0.01) * 0.45;
-    }
     if (vignetteAmount > 0.5) {
-        float q_d = length(q_uv - vec2(0.5)) * 1.4142;
-        float q_r = vignetteRadius * 0.01;
-        float q_v = smoothstep(q_r, q_r + max(vignetteSoftness * 0.01, 0.01), q_d);
-        q_c.rgb *= 1.0 - q_v * (vignetteAmount * 0.01);
+        float q_d = length((q_uv - vec2(0.5)) * vec2(1.0, 0.82)) * 1.55;
+        q_c.rgb *= 1.0 - smoothstep(vignetteRadius * 0.01, vignetteRadius * 0.01 + 0.65, q_d) * (vignetteAmount * 0.01);
     }
     if (grainAmount > 0.5) {
-        float q_frame = grainAnimated > 0.5 ? floor(aurea.time.x * 24.0) : 0.0;
-        vec2 q_cell = floor(fx_px(q_uv) / max(grainSize, 0.25));
-        float q_g = fx_hash(q_cell + vec2(seed, q_frame * 13.7));
-        float q_g2 = fx_hash(q_cell * 1.31 + vec2(q_frame * 7.1, seed));
-        vec3 q_grain = vec3(q_g, mix(q_g, q_g2, 0.5), q_g2) - vec3(0.5);
-        q_c.rgb += q_grain * (grainAmount * 0.01) * 0.35
-                 * (0.35 + 0.65 * (1.0 - clamp(fx_luma(q_c.rgb), 0.0, 1.0)));
+        float q_frame = floor(aurea.time.x * 24.0);
+        vec2 q_cell = floor(fx_px(q_uv) / max(grainSize, 0.3));
+        float q_g = fx_hash(q_cell + vec2(seed, q_frame * 13.7)) - 0.5;
+        float q_lum = clamp(fx_luma(q_c.rgb), 0.0, 1.0);
+        q_c.rgb += q_g * (grainAmount * 0.01) * 0.30 * (0.35 + 0.65 * (1.0 - q_lum));
     }
     float q_mix = clamp(masterMix * 0.01, 0.0, 1.0);
     vec3 q_blended = fx_blend(q_base.rgb, max(q_c.rgb, vec3(0.0)),

@@ -1,124 +1,186 @@
 {
   "aureaPlugin": 3.1,
   "id": "community.frischluft.box-blur",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "author": "aurea-plugins (independent implementation)",
   "name": {
     "en": "Box Blur",
     "pt-BR": "Box Blur"
   },
   "description": {
-    "en": "Fast separable box blur with separate horizontal and vertical radii, repeated-iteration smoothing, rotatable axes, edge handling and gamma-correct averaging. Independent counterpart of the Frischluft tool \"Box Blur\" for AUREA, written from scratch. Not affiliated with or endorsed by Frischluft.",
-    "pt-BR": "Fast separable box blur with separate horizontal and vertical radii, repeated-iteration smoothing, rotatable axes, edge handling and gamma-correct averaging. Equivalente independente da ferramenta \"Box Blur\" da Frischluft para o AUREA, escrito do zero. Sem vinculo com a Frischluft."
+    "en": "True separable box blur: a horizontal then a vertical 1D box kernel with fractional-radius sub-pixel edge weights, gamma-correct averaging, outside X/Y assume modes, a compound per-pixel radius from an offset layer (zero at the focus grey level) plus mask, and an aberrative mode that spreads hue along the blur gradient. Independent counterpart of the Frischluft tool \"Box Blur\" for AUREA, written from scratch. Not affiliated with or endorsed by Frischluft.",
+    "pt-BR": "True separable box blur: a horizontal then a vertical 1D box kernel with fractional-radius sub-pixel edge weights, gamma-correct averaging, outside X/Y assume modes, a compound per-pixel radius from an offset layer (zero at the focus grey level) plus mask, and an aberrative mode that spreads hue along the blur gradient. Equivalente independente da ferramenta \"Box Blur\" da Frischluft para o AUREA, escrito do zero. Sem vinculo com a Frischluft."
   },
   "category": "Frischluft Blur",
   "kind": "shader",
   "params": [
     {
-      "id": "radiusX",
+      "id": "radius",
       "type": "float",
-      "label": "Horizontal Radius (px)",
-      "default": 24,
+      "label": "Radius (px)",
+      "default": 28,
       "min": 0,
       "max": 400
     },
     {
-      "id": "radiusY",
+      "id": "aspect",
       "type": "float",
-      "label": "Vertical Radius (px)",
-      "default": 24,
-      "min": 0,
+      "label": "Aspect (%)",
+      "default": 100,
+      "min": 10,
       "max": 400
     },
     {
-      "id": "linkRadii",
+      "id": "gammaCorrection",
       "type": "bool",
-      "label": "Link Radii",
+      "label": "Gamma Correction (Linear Light)",
       "default": true
     },
     {
-      "id": "iterations",
+      "id": "outsideX",
       "type": "enum",
-      "label": "Iterations",
+      "label": "Outside X Assume",
       "options": [
-        "1 (Box)",
-        "2 (Soft)",
-        "3 (Gaussian-like)",
-        "4 (Very Soft)"
+        "Border (Extend)",
+        "Mirrored",
+        "Repeated"
       ],
-      "default": 1
+      "default": 0
     },
     {
-      "id": "blurAngle",
-      "type": "angle",
-      "label": "Blur Angle",
-      "default": 0,
-      "min": -360,
+      "id": "outsideY",
+      "type": "enum",
+      "label": "Outside Y Assume",
+      "options": [
+        "Border (Extend)",
+        "Mirrored",
+        "Repeated"
+      ],
+      "default": 0
+    },
+    {
+      "id": "mode",
+      "type": "enum",
+      "label": "Mode",
+      "options": [
+        "Normal",
+        "Aberrative"
+      ],
+      "default": 0
+    },
+    {
+      "id": "offsetLayer",
+      "type": "layerImage",
+      "label": "Offset Layer (Compound Radius)"
+    },
+    {
+      "id": "offsetChannel",
+      "type": "enum",
+      "label": "Offset Channel",
+      "options": [
+        "Luminance",
+        "Red",
+        "Green",
+        "Blue",
+        "Alpha"
+      ],
+      "default": 0
+    },
+    {
+      "id": "offsetFocus",
+      "type": "float",
+      "label": "Offset Focus (Grey %)",
+      "default": 50,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "offsetAmount",
+      "type": "float",
+      "label": "Offset Amount (%)",
+      "default": 100,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "maskLayer",
+      "type": "layerImage",
+      "label": "Mask Layer"
+    },
+    {
+      "id": "maskChannel",
+      "type": "enum",
+      "label": "Mask Channel",
+      "options": [
+        "Luminance",
+        "Red",
+        "Green",
+        "Blue",
+        "Alpha"
+      ],
+      "default": 0
+    },
+    {
+      "id": "maskAmount",
+      "type": "float",
+      "label": "Mask Amount (%)",
+      "default": 100,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "invertGradientX",
+      "type": "bool",
+      "label": "Invert Gradient X",
+      "default": false
+    },
+    {
+      "id": "invertGradientY",
+      "type": "bool",
+      "label": "Invert Gradient Y",
+      "default": false
+    },
+    {
+      "id": "aberrativeSpread",
+      "type": "float",
+      "label": "Aberrative Hue Spread (deg)",
+      "default": 70,
+      "min": 0,
       "max": 360
     },
     {
-      "id": "edgeMode",
-      "type": "enum",
-      "label": "Edge Mode",
-      "options": [
-        "Transparent",
-        "Extend Edge Pixels",
-        "Wrap Around",
-        "Mirror"
-      ],
-      "default": 1
+      "id": "aberrativeSaturation",
+      "type": "float",
+      "label": "Aberrative Saturation (%)",
+      "default": 140,
+      "min": 0,
+      "max": 300
+    },
+    {
+      "id": "kernelSoftness",
+      "type": "float",
+      "label": "Kernel Softness (Box to Tent %)",
+      "default": 0,
+      "min": 0,
+      "max": 100
     },
     {
       "id": "quality",
       "type": "enum",
       "label": "Quality",
       "options": [
-        "Fast (17 taps)",
-        "Medium (33 taps)",
-        "High (49 taps)",
+        "Fast (16 taps)",
+        "Medium (32 taps)",
+        "High (48 taps)",
         "Ultra (64 taps)"
       ],
       "default": 2
     },
     {
-      "id": "gammaCorrect",
-      "type": "bool",
-      "label": "Gamma-Correct Blur",
-      "default": true
-    },
-    {
-      "id": "premultiply",
-      "type": "bool",
-      "label": "Premultiply Colour",
-      "default": true
-    },
-    {
-      "id": "blurAlpha",
-      "type": "bool",
-      "label": "Blur Alpha Channel",
-      "default": true
-    },
-    {
-      "id": "sharpen",
-      "type": "float",
-      "label": "Post Sharpen (%)",
-      "default": 0,
-      "min": 0,
-      "max": 200
-    },
-    {
       "id": "saturation",
       "type": "float",
       "label": "Saturation (%)",
-      "default": 100,
-      "min": 0,
-      "max": 300
-    },
-    {
-      "id": "brightness",
-      "type": "float",
-      "label": "Brightness (%)",
-      "default": 100,
+      "default": 102,
       "min": 0,
       "max": 300
     },
@@ -139,124 +201,126 @@
       "max": 100
     },
     {
-      "id": "horizontalOnly",
+      "id": "protectAlpha",
       "type": "bool",
-      "label": "Horizontal Only",
+      "label": "Protect Alpha Edges",
+      "default": true
+    },
+    {
+      "id": "selectionEnable",
+      "type": "bool",
+      "label": "Selection Enable",
       "default": false
     },
     {
-      "id": "verticalOnly",
+      "id": "selectionStart",
+      "type": "float",
+      "label": "Selection Lightness Start (%)",
+      "default": 0,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "selectionEnd",
+      "type": "float",
+      "label": "Selection Lightness End (%)",
+      "default": 100,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "selectionClimax",
+      "type": "float",
+      "label": "Selection Climax (%)",
+      "default": 50,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "selectionSoften",
+      "type": "float",
+      "label": "Selection Soften (%)",
+      "default": 35,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "selectionOffset",
+      "type": "float",
+      "label": "Selection Offset (%)",
+      "default": 0,
+      "min": -50,
+      "max": 50
+    },
+    {
+      "id": "channelR",
+      "type": "float",
+      "label": "Channel Control R (%)",
+      "default": 100,
+      "min": 0,
+      "max": 300
+    },
+    {
+      "id": "channelG",
+      "type": "float",
+      "label": "Channel Control G (%)",
+      "default": 100,
+      "min": 0,
+      "max": 300
+    },
+    {
+      "id": "channelB",
+      "type": "float",
+      "label": "Channel Control B (%)",
+      "default": 100,
+      "min": 0,
+      "max": 300
+    },
+    {
+      "id": "channelA",
+      "type": "float",
+      "label": "Channel Control A (%)",
+      "default": 100,
+      "min": 0,
+      "max": 200
+    },
+    {
+      "id": "colorBiasHue",
+      "type": "float",
+      "label": "Color Bias Hue (deg)",
+      "default": 0,
+      "min": -180,
+      "max": 180
+    },
+    {
+      "id": "colorBiasEnable",
       "type": "bool",
-      "label": "Vertical Only",
+      "label": "Color Bias Enable",
       "default": false
     },
     {
-      "id": "centerBias",
+      "id": "colorBiasSaturation",
       "type": "float",
-      "label": "Centre Bias (%)",
-      "default": 0,
-      "min": -100,
-      "max": 100
+      "label": "Color Bias Saturation (%)",
+      "default": 100,
+      "min": 0,
+      "max": 300
     },
     {
-      "id": "falloffShape",
-      "type": "enum",
-      "label": "Falloff Shape",
-      "options": [
-        "Box (Flat)",
-        "Triangle",
-        "Gaussian",
-        "Cosine"
-      ],
-      "default": 2
+      "id": "colorBiasLightness",
+      "type": "float",
+      "label": "Color Bias Lightness (%)",
+      "default": 100,
+      "min": 0,
+      "max": 300
     },
     {
-      "id": "blurPulse",
+      "id": "tapJitter",
       "type": "float",
-      "label": "Blur Radius Pulse (%)",
+      "label": "Tap Jitter (%)",
       "default": 0,
       "min": 0,
       "max": 100
-    },
-    {
-      "id": "blurPulseSpeed",
-      "type": "float",
-      "label": "Pulse Speed (Hz)",
-      "default": 0.4,
-      "min": 0,
-      "max": 8
-    },
-    {
-      "id": "wideMix",
-      "type": "float",
-      "label": "Wide Blur Mix (%)",
-      "default": 0,
-      "min": 0,
-      "max": 100
-    },
-    {
-      "id": "wideRadius",
-      "type": "float",
-      "label": "Wide Blur Radius (px)",
-      "default": 90,
-      "min": 0,
-      "max": 600
-    },
-    {
-      "id": "highlightPreserve",
-      "type": "float",
-      "label": "Preserve Highlights (%)",
-      "default": 0,
-      "min": 0,
-      "max": 100
-    },
-    {
-      "id": "highlightThreshold",
-      "type": "float",
-      "label": "Highlight Threshold (%)",
-      "default": 70,
-      "min": 0,
-      "max": 100
-    },
-    {
-      "id": "blurTint",
-      "type": "color",
-      "label": "Blur Tint",
-      "default": "#FFFFFF"
-    },
-    {
-      "id": "blurTintAmount",
-      "type": "float",
-      "label": "Blur Tint Amount (%)",
-      "default": 0,
-      "min": 0,
-      "max": 100
-    },
-    {
-      "id": "maskMode",
-      "type": "enum",
-      "label": "Blur Mask",
-      "options": [
-        "None",
-        "Radial",
-        "Linear Gradient",
-        "Luminance"
-      ],
-      "default": 0
-    },
-    {
-      "id": "maskSoftness",
-      "type": "float",
-      "label": "Mask Softness (%)",
-      "default": 45,
-      "min": 1,
-      "max": 100
-    },
-    {
-      "id": "maskInvert",
-      "type": "bool",
-      "label": "Invert Blur Mask",
-      "default": false
     },
     {
       "id": "seed",
@@ -265,14 +329,6 @@
       "default": 0,
       "min": 0,
       "max": 100000
-    },
-    {
-      "id": "ditherAmount",
-      "type": "float",
-      "label": "Dither (%)",
-      "default": 12,
-      "min": 0,
-      "max": 100
     },
     {
       "id": "gradeBrightness",
@@ -445,38 +501,43 @@
       "id": "default",
       "name": "Default",
       "set": {
-        "radiusX": 24,
-        "radiusY": 24,
-        "linkRadii": true,
-        "iterations": 1,
-        "blurAngle": 0,
-        "edgeMode": 1,
+        "radius": 28,
+        "aspect": 100,
+        "gammaCorrection": true,
+        "outsideX": 0,
+        "outsideY": 0,
+        "mode": 0,
+        "offsetChannel": 0,
+        "offsetFocus": 50,
+        "offsetAmount": 100,
+        "maskChannel": 0,
+        "maskAmount": 100,
+        "invertGradientX": false,
+        "invertGradientY": false,
+        "aberrativeSpread": 70,
+        "aberrativeSaturation": 140,
+        "kernelSoftness": 0,
         "quality": 2,
-        "gammaCorrect": true,
-        "premultiply": true,
-        "blurAlpha": true,
-        "sharpen": 0,
-        "saturation": 100,
-        "brightness": 100,
+        "saturation": 102,
         "opacity": 100,
         "blendWithOriginal": 0,
-        "horizontalOnly": false,
-        "verticalOnly": false,
-        "centerBias": 0,
-        "falloffShape": 2,
-        "blurPulse": 0,
-        "blurPulseSpeed": 0.4,
-        "wideMix": 0,
-        "wideRadius": 90,
-        "highlightPreserve": 0,
-        "highlightThreshold": 70,
-        "blurTint": "#FFFFFF",
-        "blurTintAmount": 0,
-        "maskMode": 0,
-        "maskSoftness": 45,
-        "maskInvert": false,
+        "protectAlpha": true,
+        "selectionEnable": false,
+        "selectionStart": 0,
+        "selectionEnd": 100,
+        "selectionClimax": 50,
+        "selectionSoften": 35,
+        "selectionOffset": 0,
+        "channelR": 100,
+        "channelG": 100,
+        "channelB": 100,
+        "channelA": 100,
+        "colorBiasHue": 0,
+        "colorBiasEnable": false,
+        "colorBiasSaturation": 100,
+        "colorBiasLightness": 100,
+        "tapJitter": 0,
         "seed": 0,
-        "ditherAmount": 12,
         "gradeBrightness": 100,
         "gradeContrast": 100,
         "gradeSaturation": 100,
@@ -500,166 +561,154 @@
       }
     },
     {
-      "id": "soft-gaussian-like",
-      "name": "Soft Gaussian-like",
+      "id": "soft-gaussian-like-box",
+      "name": "Soft Gaussian-like Box",
       "set": {
-        "radiusX": 45,
-        "radiusY": 45,
-        "iterations": 2
+        "radius": 42,
+        "kernelSoftness": 85,
+        "quality": 3
       }
     },
     {
-      "id": "horizontal-speed-streak",
-      "name": "Horizontal Speed Streak",
+      "id": "horizontal-motion-streak",
+      "name": "Horizontal Motion Streak",
       "set": {
-        "radiusX": 140,
-        "radiusY": 2,
-        "linkRadii": false,
-        "horizontalOnly": true,
-        "iterations": 0
+        "radius": 90,
+        "aspect": 380,
+        "kernelSoftness": 35
       }
     },
     {
-      "id": "vertical-rain-blur",
-      "name": "Vertical Rain Blur",
+      "id": "vertical-rain-streak",
+      "name": "Vertical Rain Streak",
       "set": {
-        "radiusX": 2,
-        "radiusY": 110,
-        "linkRadii": false,
-        "verticalOnly": true,
-        "iterations": 1
+        "radius": 90,
+        "aspect": 18,
+        "kernelSoftness": 35
       }
     },
     {
-      "id": "diagonal-motion-smear",
-      "name": "Diagonal Motion Smear",
+      "id": "aberrative-rainbow-smear",
+      "name": "Aberrative Rainbow Smear",
       "set": {
-        "radiusX": 90,
-        "radiusY": 6,
-        "linkRadii": false,
-        "blurAngle": 35,
-        "iterations": 1
+        "mode": 1,
+        "radius": 64,
+        "aberrativeSpread": 190,
+        "aberrativeSaturation": 185,
+        "saturation": 125
       }
     },
     {
-      "id": "heavy-frosted-glass",
-      "name": "Heavy Frosted Glass",
+      "id": "aberrative-inverted-gradient",
+      "name": "Aberrative Inverted Gradient",
       "set": {
-        "radiusX": 120,
-        "radiusY": 120,
-        "iterations": 3,
-        "saturation": 125,
-        "brightness": 106
+        "mode": 1,
+        "radius": 56,
+        "aberrativeSpread": 140,
+        "invertGradientX": true,
+        "invertGradientY": true
       }
     },
     {
-      "id": "subtle-diffusion",
-      "name": "Subtle Diffusion",
+      "id": "compound-depth-blur",
+      "name": "Compound Depth Blur",
       "set": {
-        "radiusX": 9,
-        "radiusY": 9,
-        "iterations": 2,
-        "blendWithOriginal": 35,
-        "sharpen": 20
+        "radius": 80,
+        "offsetFocus": 62,
+        "offsetAmount": 100,
+        "kernelSoftness": 45
       }
     },
     {
-      "id": "wrap-edge-tile-blur",
-      "name": "Wrap Edge Tile Blur",
+      "id": "masked-subject-blur",
+      "name": "Masked Subject Blur",
       "set": {
-        "radiusX": 60,
-        "radiusY": 60,
-        "edgeMode": 2
+        "radius": 72,
+        "maskAmount": 100,
+        "kernelSoftness": 55,
+        "saturation": 112
       }
     },
     {
-      "id": "true-flat-box-blur",
-      "name": "True Flat Box Blur",
+      "id": "mirrored-kaleidoscope-edges",
+      "name": "Mirrored Kaleidoscope Edges",
       "set": {
-        "falloffShape": 0,
-        "iterations": 0,
-        "radiusX": 38,
-        "radiusY": 38
+        "radius": 120,
+        "outsideX": 1,
+        "outsideY": 1,
+        "kernelSoftness": 25
       }
     },
     {
-      "id": "breathing-focus-blur",
-      "name": "Breathing Focus Blur",
+      "id": "repeated-tile-blur",
+      "name": "Repeated Tile Blur",
       "set": {
-        "blurPulse": 55,
-        "blurPulseSpeed": 0.3,
-        "radiusX": 42,
-        "radiusY": 42,
-        "iterations": 2
+        "radius": 100,
+        "outsideX": 2,
+        "outsideY": 2,
+        "tapJitter": 30
       }
     },
     {
-      "id": "dual-radius-diffusion",
-      "name": "Dual Radius Diffusion",
+      "id": "highlight-selection-blur",
+      "name": "Highlight Selection Blur",
       "set": {
-        "wideMix": 55,
-        "wideRadius": 150,
-        "radiusX": 18,
-        "radiusY": 18,
-        "bloomAmount": 45
+        "selectionEnable": true,
+        "selectionStart": 55,
+        "selectionEnd": 100,
+        "selectionClimax": 80,
+        "radius": 58,
+        "bloomAmount": 55
       }
     },
     {
-      "id": "highlight-safe-softening",
-      "name": "Highlight Safe Softening",
+      "id": "shadow-selection-blur",
+      "name": "Shadow Selection Blur",
       "set": {
-        "highlightPreserve": 85,
-        "highlightThreshold": 62,
-        "radiusX": 55,
-        "radiusY": 55,
-        "blendWithOriginal": 20
+        "selectionEnable": true,
+        "selectionStart": 0,
+        "selectionEnd": 38,
+        "selectionClimax": 15,
+        "radius": 48,
+        "gradeBrightness": 106
       }
     },
     {
-      "id": "radial-masked-blur",
-      "name": "Radial Masked Blur",
+      "id": "gamma-space-retro-blur",
+      "name": "Gamma Space Retro Blur",
       "set": {
-        "maskMode": 1,
-        "maskSoftness": 55,
-        "radiusX": 70,
-        "radiusY": 70,
-        "centerBias": -30
+        "gammaCorrection": false,
+        "radius": 52,
+        "kernelSoftness": 60,
+        "grainAmount": 16,
+        "gradeSaturation": 90
       }
     },
     {
-      "id": "warm-frosted-panel",
-      "name": "Warm Frosted Panel",
+      "id": "colour-bias-wash",
+      "name": "Colour Bias Wash",
       "set": {
-        "blurTint": "#FFD9A8",
-        "blurTintAmount": 55,
-        "radiusX": 85,
-        "radiusY": 85,
-        "iterations": 3,
-        "saturation": 118,
-        "grainAmount": 10
+        "colorBiasEnable": true,
+        "colorBiasHue": 42,
+        "colorBiasSaturation": 150,
+        "colorBiasLightness": 112,
+        "radius": 66,
+        "channelB": 135,
+        "channelR": 82
       }
     }
   ],
   "passes": [
     {
       "shader": "pass1.frag",
-      "scale": 0.5,
       "target": "fxa"
     },
     {
       "shader": "pass2.frag",
-      "scale": 0.5,
       "inputs": {
         "fxa": "fxa"
-      },
-      "target": "fxb"
-    },
-    {
-      "shader": "pass3.frag",
-      "inputs": {
-        "fxb": "fxb"
       }
     }
   ],
-  "margin": 448
+  "margin": 832
 }
