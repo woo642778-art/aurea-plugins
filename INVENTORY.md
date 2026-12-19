@@ -104,3 +104,9 @@ DigiEffects/IgnitePro/OLM/Omino 46, 작은 벤더 56, AutoKroma/Mocha/CC Rain·S
 (tools/pack_all_v2.py). 검증: pack 786/786, GLSL 1405/1423
 (실패 18은 shader3d 스텁 차이, 3D 스텁으로 검증됨), 빈 프리셋 0, 중복 0.
 잔여 누락(Continuum ~220, Sapphire 208 등)은 docs/research/*missing*.md 참조.
+
+## V3 pass (2026-12-19)
+전 플러그인 파라미터 확장: 셰이더 중앙값 131개 (82~240, 상한 252라
+1000개 불가), 원본 컨트롤 세트 완비 우선 + visible_if 확장 섹션.
+AEP 매핑 docs/aep/*.json (matchName 공개 검증된 것만 기록, 나머지는
+샘플 AEP 필요). 번들 39개 Drive 교체 완료.

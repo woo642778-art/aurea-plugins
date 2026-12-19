@@ -1577,3 +1577,125 @@ function lpPendulum() { lpGen("pendulum"); }
 function lpPulse() { lpGen("pulse"); }
 function lpBlink() { lpGen("blink"); }
 function lpBounce() { lpGen("bounce"); }
+
+// ---- V3 group C additions (own code) ----
+function v3Num(id, d) { var v = Number(ui.get(id)); return isFinite(v) ? v : d; }
+function v3Int(id, d) { return Math.round(v3Num(id, d)); }
+function v3Sel(min, what) { return wfSel(min || 1, what); }
+function v3Status() {
+    var c = wfComp();
+    var s = c.selectedLayers || [];
+    var names = [];
+    for (var i = 0; i < s.length && i < 6; i++) names.push(s[i].name);
+    wfMsg((c.name || "Comp") + ": " + c.width + "x" + c.height + ", " +
+        (Math.round(c.duration * 100) / 100) + " s, playhead " +
+        (Math.round(c.time * 100) / 100) + " s, " + s.length + " selected" +
+        (names.length ? " (" + names.join(", ") + (s.length > 6 ? ", ..." : "") + ")" : ". Select layers to work on."));
+}
+function v3KeyTotal(ls) {
+    var n = 0;
+    ls.forEach(function (l) { wfAllProps(l, true).forEach(function (p) { n += wfKeys(p); }); });
+    return n;
+}
+function v3ShiftKeys(ls, dt, afterPlayhead) {
+    var from = afterPlayhead ? wfComp().time : -1e9, n = 0;
+    ls.forEach(function (l) {
+        wfAllProps(l, true).forEach(function (p) { n += wfShiftKeys(p, from, dt); });
+    });
+    return n;
+}
+function v3DeleteKeys(ls, mode) {
+    // mode: 0 before playhead, 1 after playhead, 2 all
+    var t = wfComp().time, n = 0;
+    ls.forEach(function (l) {
+        wfAllProps(l, true).forEach(function (p) {
+            var list = wfKeyList(p);
+            var keep = list.filter(function (k) {
+                if (mode === 2) return false;
+                return mode === 0 ? k.t >= t - WF_EPS : k.t <= t + WF_EPS;
+            });
+            if (keep.length !== list.length) { wfWriteKeys(p, keep); n += list.length - keep.length; }
+        });
+    });
+    return n;
+}
+function v3Fade(ls, frames, mode) {
+    // mode: 0 in, 1 out, 2 both; opacity keys, existing opacity keys kept outside
+    var f = wfFrame(), dur = Math.max(1, Math.round(frames)) * f, n = 0;
+    ls.forEach(function (l) {
+        var p = wfTProp(l, "opacity");
+        if (!p) return;
+        var cur = Number(wfGet(p));
+        if (!isFinite(cur) || cur <= 0) cur = 100;
+        if (mode === 0 || mode === 2) {
+            p.setValueAtTime(l.inPoint, 0);
+            p.setValueAtTime(Math.min(l.outPoint, l.inPoint + dur), cur);
+        }
+        if (mode === 1 || mode === 2) {
+            p.setValueAtTime(Math.max(l.inPoint, l.outPoint - dur), cur);
+            p.setValueAtTime(l.outPoint, 0);
+        }
+        n++;
+    });
+    return n;
+}
+function v3SelectWhere(pred, label) {
+    var c = wfComp(), n = 0;
+    wfLayers(c).forEach(function (l) {
+        var yes = false;
+        try { yes = !!pred(l); } catch (err) { yes = false; }
+        l.selected = yes;
+        if (yes) n++;
+    });
+    if (!n) throw new Error("No " + label + " in this comp.");
+    wfMsg("Selected " + n + " " + label + ".");
+    return n;
+}
+function v3Markers() {
+    var c = wfComp();
+    if (!c.markers) throw new Error("This version does not list comp markers.");
+    return c.markers.slice().sort(function (a, b) { return a.time - b.time; });
+}
+function v3NeedKeys(ls, what) {
+    if (v3KeyTotal(ls) === 0)
+        throw new Error("No keyframes on the selected layers. Add keys first, then " + what + ".");
+}
+
+function v3LpMatch() {
+    var ls = v3Sel(1), n = 0;
+    ls.forEach(function (l) {
+        wfAllProps(l, true).forEach(function (p) {
+            var list = wfKeyList(p);
+            if (list.length < 2) return;
+            list[list.length - 1].v = JSON.parse(JSON.stringify(list[0].v));
+            wfWriteKeys(p, list);
+            n++;
+        });
+    });
+    if (!n) throw new Error("Need at least two keys on a property to match the loop ends.");
+    wfMsg("Matched last key to first on " + n + " properties (seamless cycle).");
+}
+function v3LpMark() {
+    var c = wfComp();
+    if (!c.addMarker) throw new Error("This version cannot add comp markers.");
+    c.addMarker(wfRound(c.time), String(ui.get("v3LpMark") || "Loop"), "#3E6AE1");
+    wfMsg("Loop marker at " + (Math.round(c.time * 100) / 100) + " s.");
+}
+function v3LpTrim() {
+    var ls = v3Sel(1), n = 0;
+    ls.forEach(function (l) {
+        var t0 = null, t1 = null;
+        wfAllProps(l, true).forEach(function (p) {
+            var list = wfKeyList(p);
+            if (list.length) {
+                t0 = t0 === null ? list[0].t : Math.min(t0, list[0].t);
+                t1 = t1 === null ? list[list.length - 1].t : Math.max(t1, list[list.length - 1].t);
+            }
+        });
+        if (t0 !== null && t1 > t0) { l.inPoint = t0; l.outPoint = t1; n++; }
+    });
+    if (!n) throw new Error("No keyframed span to trim to.");
+    wfMsg("Trimmed " + n + " layers to their keyframed span.");
+}
+function v3LpClean() { var ls = v3Sel(1); v3NeedKeys(ls, "clean"); wfMsg("Deleted " + v3DeleteKeys(ls, 1) + " keys after the playhead."); }
+
