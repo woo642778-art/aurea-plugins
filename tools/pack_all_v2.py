@@ -6,8 +6,9 @@ from collections import defaultdict
 from pathlib import Path
 ROOT=Path(__file__).resolve().parent.parent; DIST=ROOT/"dist"
 BUNDLE_MAP={
- "cx_all":"BorisFX_Continuum","cx_missing":"BorisFX_Continuum",
- "sx_all":"BorisFX_Sapphire","sx_missing":"BorisFX_Sapphire",
+ "cx_all":"BorisFX_Continuum","cx_missing":"BorisFX_Continuum","cx_missing2":"BorisFX_Continuum",
+ "sx_all":"BorisFX_Sapphire","sx_missing":"BorisFX_Sapphire","sx_missing2":"BorisFX_Sapphire",
+ "suites_missing2":"IgnitePro",
  "gx_all":"RedGiant","gx_missing":"RedGiant",
  "cycore_cc_all":"Cycore_CC","hx_all":"BorisFX_Silhouette",
  "kx_all":"Crossphere","vx_all":"Video_Copilot","rx_all":"REVisionFX",
@@ -27,7 +28,9 @@ CAT_MAP=[("DigiEffects","DigiEffects"),("Ignite Pro","IgnitePro"),("OLM","OLM_Pl
  ("Rowbyte","Rowbyte"),("ProductionCrate","ProductionCrate_LaForge"),
  ("RE:Vision","REVisionFX"),("Video Copilot","Video_Copilot"),("Mettle","Mettle"),
  ("Plugin Everything","Plugin_Everything"),("Pixel Sorter Studio","Pixel_Sorter_Studio"),
- ("Zaebects","Zaebects")]
+ ("Zaebects","Zaebects"),("AE ","AE_Native_Effects"),("Universe","RedGiant"),
+ ("Trapcode","RedGiant"),("Boris FX Silhouette","BorisFX_Silhouette"),
+ ("aescripts","aescripts_Tools"),("AEScripts","aescripts_Tools")]
 def txt(v): return v.get("en") if isinstance(v,dict) else v
 def main():
  if DIST.exists(): shutil.rmtree(DIST)
@@ -47,8 +50,8 @@ def main():
    m=json.loads((d/"plugin.json").read_text())
    if bdir.name=="misc_missing":
     bundle="Cycore_CC" if txt(m.get("name","")).startswith("CC ") else "AutoKroma_Mocha"
-   elif bdir.name in ("suites_missing","small_missing"):
-    cat=txt(m.get("category")) or ""; bundle=next((v for k,v in CAT_MAP if cat.startswith(k)),"Other_Suites")
+   elif bdir.name in ("suites_missing","small_missing","extra_missing"):
+    cat=txt(m.get("category")) or ""; bundle=next((v for k,v in CAT_MAP if cat.startswith(k)),"aescripts_Tools")
    else: bundle=BUNDLE_MAP.get(bdir.name,bdir.name)
    jobs.append((bundle,d))
  seen=set()
