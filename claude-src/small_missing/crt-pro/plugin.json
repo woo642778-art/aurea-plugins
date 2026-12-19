@@ -1,0 +1,764 @@
+{
+  "aureaPlugin": 3.1,
+  "id": "community.pssx.crt-pro",
+  "version": "1.0.0",
+  "author": "aurea-plugins (independent implementation)",
+  "name": {
+    "en": "CRT Pro",
+    "pt-BR": "CRT Pro"
+  },
+  "description": {
+    "en": "Cathode-ray tube emulation from signal to glass: RGB/S-Video/composite/RF inputs with dot crawl and colour bleed, beam scan lines that widen with brightness, phosphor masks, curved glass with glow and halation, and a Power switch-off collapse. Independent counterpart of the Pixel Sorter Studio tool \"CRT Pro\" for AUREA, written from scratch. Not affiliated with or endorsed by Pixel Sorter Studio.",
+    "pt-BR": "Cathode-ray tube emulation from signal to glass: RGB/S-Video/composite/RF inputs with dot crawl and colour bleed, beam scan lines that widen with brightness, phosphor masks, curved glass with glow and halation, and a Power switch-off collapse. Equivalente independente da ferramenta \"CRT Pro\" da Pixel Sorter Studio para o AUREA, escrito do zero. Sem vinculo com a Pixel Sorter Studio."
+  },
+  "category": "Pixel Sorter Studio",
+  "kind": "shader",
+  "params": [
+    {
+      "id": "inputType",
+      "type": "enum",
+      "label": "Input",
+      "options": [
+        "RGB",
+        "S-Video",
+        "Composite",
+        "RF (Antenna)"
+      ],
+      "default": 2
+    },
+    {
+      "id": "scanLines",
+      "type": "float",
+      "label": "Lines",
+      "default": 240,
+      "min": 60,
+      "max": 720
+    },
+    {
+      "id": "interlaced",
+      "type": "bool",
+      "label": "Interlaced",
+      "default": false
+    },
+    {
+      "id": "resolutionTVL",
+      "type": "float",
+      "label": "Resolution (TVL)",
+      "default": 420,
+      "min": 80,
+      "max": 1000
+    },
+    {
+      "id": "colorBleed",
+      "type": "float",
+      "label": "Color Bleed (%)",
+      "default": 55,
+      "min": 0,
+      "max": 200
+    },
+    {
+      "id": "signalNoise",
+      "type": "float",
+      "label": "Noise (%)",
+      "default": 22,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "ghosting",
+      "type": "float",
+      "label": "Ghosting (%)",
+      "default": 18,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "syncJitter",
+      "type": "float",
+      "label": "Sync Jitter (%)",
+      "default": 12,
+      "min": 0,
+      "max": 300
+    },
+    {
+      "id": "verticalRoll",
+      "type": "float",
+      "label": "Vertical Roll (rolls/sec)",
+      "default": 0,
+      "min": -2,
+      "max": 2
+    },
+    {
+      "id": "tintCRT",
+      "type": "angle",
+      "label": "Tint",
+      "default": 0,
+      "min": -360,
+      "max": 360
+    },
+    {
+      "id": "colorTemp",
+      "type": "float",
+      "label": "Color Temperature (K)",
+      "default": 6500,
+      "min": 3200,
+      "max": 12000
+    },
+    {
+      "id": "tubeGamma",
+      "type": "float",
+      "label": "Tube Gamma",
+      "default": 2.4,
+      "min": 1,
+      "max": 3.5
+    },
+    {
+      "id": "beamWidth",
+      "type": "float",
+      "label": "Beam Width (%)",
+      "default": 62,
+      "min": 5,
+      "max": 130
+    },
+    {
+      "id": "beamBloom",
+      "type": "float",
+      "label": "Beam Bloom (%)",
+      "default": 85,
+      "min": 0,
+      "max": 250
+    },
+    {
+      "id": "misconvergence",
+      "type": "float",
+      "label": "Misconvergence (px)",
+      "default": 1.6,
+      "min": -12,
+      "max": 12
+    },
+    {
+      "id": "maskType",
+      "type": "enum",
+      "label": "Phosphor Mask",
+      "options": [
+        "None",
+        "Aperture Grille",
+        "Slot Mask",
+        "Shadow Mask"
+      ],
+      "default": 2
+    },
+    {
+      "id": "maskSize",
+      "type": "float",
+      "label": "Mask Size (px)",
+      "default": 4.5,
+      "min": 2,
+      "max": 16
+    },
+    {
+      "id": "maskStrength",
+      "type": "float",
+      "label": "Mask Strength (%)",
+      "default": 72,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "phosphorType",
+      "type": "enum",
+      "label": "Phosphors",
+      "options": [
+        "Standard",
+        "P22 (Color TV)",
+        "White (P4)",
+        "Green (P1)",
+        "Amber (P3)"
+      ],
+      "default": 1
+    },
+    {
+      "id": "curvature",
+      "type": "float",
+      "label": "Curvature (%)",
+      "default": 34,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "cornerRadius",
+      "type": "float",
+      "label": "Corner Radius (%)",
+      "default": 42,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "glowCRT",
+      "type": "float",
+      "label": "Glow (%)",
+      "default": 45,
+      "min": 0,
+      "max": 250
+    },
+    {
+      "id": "halation",
+      "type": "float",
+      "label": "Halation (%)",
+      "default": 38,
+      "min": 0,
+      "max": 200
+    },
+    {
+      "id": "ambientLight",
+      "type": "float",
+      "label": "Ambient Light (%)",
+      "default": 10,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "backgroundMode",
+      "type": "enum",
+      "label": "Background",
+      "options": [
+        "Black",
+        "Bezel",
+        "Transparent"
+      ],
+      "default": 0
+    },
+    {
+      "id": "flicker",
+      "type": "float",
+      "label": "Flicker (%)",
+      "default": 14,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "powerPct",
+      "type": "float",
+      "label": "Power (%)",
+      "default": 100,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "seed",
+      "type": "int",
+      "label": "Random Seed",
+      "default": 7,
+      "min": 0,
+      "max": 999
+    },
+    {
+      "id": "quality",
+      "type": "enum",
+      "label": "Quality",
+      "options": [
+        "Fast (16 taps)",
+        "Medium (32 taps)",
+        "High (48 taps)",
+        "Ultra (64 taps)"
+      ],
+      "default": 1
+    },
+    {
+      "id": "edgeMode",
+      "type": "enum",
+      "label": "Edge Handling",
+      "options": [
+        "Transparent",
+        "Extend Edge Pixels",
+        "Wrap Around",
+        "Mirror"
+      ],
+      "default": 1
+    },
+    {
+      "id": "softenAmount",
+      "type": "float",
+      "label": "Soften With Source Blur (%)",
+      "default": 0,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "detailEnhance",
+      "type": "float",
+      "label": "Detail Enhance (%)",
+      "default": 0,
+      "min": -100,
+      "max": 200
+    },
+    {
+      "id": "detailRadius",
+      "type": "float",
+      "label": "Detail Radius (px)",
+      "default": 6,
+      "min": 1,
+      "max": 60
+    },
+    {
+      "id": "chromaAmount",
+      "type": "float",
+      "label": "Chromatic Shift (px)",
+      "default": 0,
+      "min": 0,
+      "max": 24
+    },
+    {
+      "id": "chromaAngle",
+      "type": "angle",
+      "label": "Chromatic Shift Angle",
+      "default": 90,
+      "min": -360,
+      "max": 360
+    },
+    {
+      "id": "highlightProtect",
+      "type": "float",
+      "label": "Highlight Protect (%)",
+      "default": 0,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "shadowLift",
+      "type": "float",
+      "label": "Shadow Lift (%)",
+      "default": 0,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "alphaFeather",
+      "type": "float",
+      "label": "Alpha Feather (%)",
+      "default": 0,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "viewMode",
+      "type": "enum",
+      "label": "View",
+      "options": [
+        "Result",
+        "Alpha",
+        "Luma",
+        "Edges",
+        "Split With Original"
+      ],
+      "default": 0
+    },
+    {
+      "id": "outBlackLevel",
+      "type": "float",
+      "label": "Output Black Level (%)",
+      "default": 0,
+      "min": -30,
+      "max": 60
+    },
+    {
+      "id": "outWhiteLevel",
+      "type": "float",
+      "label": "Output White Level (%)",
+      "default": 100,
+      "min": 40,
+      "max": 200
+    },
+    {
+      "id": "outAlphaGain",
+      "type": "float",
+      "label": "Output Alpha Gain (%)",
+      "default": 100,
+      "min": 0,
+      "max": 200
+    },
+    {
+      "id": "preSharpen",
+      "type": "float",
+      "label": "Pre Sharpen (%)",
+      "default": 0,
+      "min": 0,
+      "max": 150
+    },
+    {
+      "id": "preSharpenRadius",
+      "type": "float",
+      "label": "Pre Sharpen Radius (px)",
+      "default": 3,
+      "min": 0.5,
+      "max": 20
+    },
+    {
+      "id": "gradeBrightness",
+      "type": "float",
+      "label": "Grade: Brightness (%)",
+      "default": 100,
+      "min": 0,
+      "max": 300
+    },
+    {
+      "id": "gradeContrast",
+      "type": "float",
+      "label": "Grade: Contrast (%)",
+      "default": 100,
+      "min": 0,
+      "max": 300
+    },
+    {
+      "id": "gradeSaturation",
+      "type": "float",
+      "label": "Grade: Saturation (%)",
+      "default": 100,
+      "min": 0,
+      "max": 300
+    },
+    {
+      "id": "gradeHue",
+      "type": "angle",
+      "label": "Grade: Hue Shift",
+      "default": 0,
+      "min": -360,
+      "max": 360
+    },
+    {
+      "id": "gradeGamma",
+      "type": "float",
+      "label": "Grade: Gamma",
+      "default": 1.0,
+      "min": 0.2,
+      "max": 3
+    },
+    {
+      "id": "gradeTemperature",
+      "type": "float",
+      "label": "Grade: Temperature (%)",
+      "default": 0,
+      "min": -100,
+      "max": 100
+    },
+    {
+      "id": "gradeTint",
+      "type": "float",
+      "label": "Grade: Tint G-M (%)",
+      "default": 0,
+      "min": -100,
+      "max": 100
+    },
+    {
+      "id": "bloomAmount",
+      "type": "float",
+      "label": "Finish Bloom (%)",
+      "default": 0,
+      "min": 0,
+      "max": 300
+    },
+    {
+      "id": "bloomRadius",
+      "type": "float",
+      "label": "Finish Bloom Radius (px)",
+      "default": 36,
+      "min": 0,
+      "max": 300
+    },
+    {
+      "id": "bloomThreshold",
+      "type": "float",
+      "label": "Finish Bloom Threshold (%)",
+      "default": 60,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "grainAmount",
+      "type": "float",
+      "label": "Film Grain (%)",
+      "default": 0,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "grainSize",
+      "type": "float",
+      "label": "Grain Size (px)",
+      "default": 1.5,
+      "min": 0.5,
+      "max": 8
+    },
+    {
+      "id": "grainAnimated",
+      "type": "bool",
+      "label": "Animated Grain",
+      "default": true
+    },
+    {
+      "id": "vignetteAmount",
+      "type": "float",
+      "label": "Vignette (%)",
+      "default": 0,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "vignetteRadius",
+      "type": "float",
+      "label": "Vignette Radius (%)",
+      "default": 68,
+      "min": 5,
+      "max": 150
+    },
+    {
+      "id": "vignetteSoftness",
+      "type": "float",
+      "label": "Vignette Softness (%)",
+      "default": 45,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "pulseAmount",
+      "type": "float",
+      "label": "Pulse Animation (%)",
+      "default": 0,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "pulseSpeed",
+      "type": "float",
+      "label": "Pulse Speed (Hz)",
+      "default": 0.5,
+      "min": 0,
+      "max": 10
+    },
+    {
+      "id": "masterBlendMode",
+      "type": "enum",
+      "label": "Master Blend Mode",
+      "options": [
+        "Normal",
+        "Add",
+        "Screen",
+        "Overlay",
+        "Soft Light",
+        "Lighten",
+        "Multiply"
+      ],
+      "default": 0
+    },
+    {
+      "id": "masterMix",
+      "type": "float",
+      "label": "Master Mix With Original (%)",
+      "default": 100,
+      "min": 0,
+      "max": 100
+    }
+  ],
+  "presets": [
+    {
+      "id": "default",
+      "name": "Default",
+      "set": {
+        "inputType": 2,
+        "scanLines": 240,
+        "interlaced": false,
+        "resolutionTVL": 420,
+        "colorBleed": 55,
+        "signalNoise": 22,
+        "ghosting": 18,
+        "syncJitter": 12,
+        "verticalRoll": 0,
+        "tintCRT": 0,
+        "colorTemp": 6500,
+        "tubeGamma": 2.4,
+        "beamWidth": 62,
+        "beamBloom": 85,
+        "misconvergence": 1.6,
+        "maskType": 2,
+        "maskSize": 4.5,
+        "maskStrength": 72,
+        "phosphorType": 1,
+        "curvature": 34,
+        "cornerRadius": 42,
+        "glowCRT": 45,
+        "halation": 38,
+        "ambientLight": 10,
+        "backgroundMode": 0,
+        "flicker": 14,
+        "powerPct": 100,
+        "seed": 7,
+        "quality": 1,
+        "edgeMode": 1,
+        "softenAmount": 0,
+        "detailEnhance": 0,
+        "detailRadius": 6,
+        "chromaAmount": 0,
+        "chromaAngle": 90,
+        "highlightProtect": 0,
+        "shadowLift": 0,
+        "alphaFeather": 0,
+        "viewMode": 0,
+        "outBlackLevel": 0,
+        "outWhiteLevel": 100,
+        "outAlphaGain": 100,
+        "preSharpen": 0,
+        "preSharpenRadius": 3,
+        "gradeBrightness": 100,
+        "gradeContrast": 100,
+        "gradeSaturation": 100,
+        "gradeHue": 0,
+        "gradeGamma": 1.0,
+        "gradeTemperature": 0,
+        "gradeTint": 0,
+        "bloomAmount": 0,
+        "bloomRadius": 36,
+        "bloomThreshold": 60,
+        "grainAmount": 0,
+        "grainSize": 1.5,
+        "grainAnimated": true,
+        "vignetteAmount": 0,
+        "vignetteRadius": 68,
+        "vignetteSoftness": 45,
+        "pulseAmount": 0,
+        "pulseSpeed": 0.5,
+        "masterBlendMode": 0,
+        "masterMix": 100
+      }
+    },
+    {
+      "id": "arcade-rgb",
+      "name": "Arcade RGB",
+      "set": {
+        "inputType": 0,
+        "scanLines": 240,
+        "maskType": 3,
+        "resolutionTVL": 700,
+        "curvature": 22
+      }
+    },
+    {
+      "id": "home-tv-composite",
+      "name": "Home TV Composite",
+      "set": {
+        "inputType": 2,
+        "resolutionTVL": 330,
+        "colorBleed": 90,
+        "signalNoise": 35
+      }
+    },
+    {
+      "id": "rf-antenna",
+      "name": "RF Antenna",
+      "set": {
+        "inputType": 3,
+        "signalNoise": 70,
+        "ghosting": 65,
+        "syncJitter": 80
+      }
+    },
+    {
+      "id": "trinitron",
+      "name": "Trinitron",
+      "set": {
+        "maskType": 1,
+        "curvature": 18,
+        "colorTemp": 9300,
+        "resolutionTVL": 650
+      }
+    },
+    {
+      "id": "green-terminal",
+      "name": "Green Terminal",
+      "set": {
+        "phosphorType": 3,
+        "maskType": 0,
+        "inputType": 0,
+        "scanLines": 350
+      }
+    },
+    {
+      "id": "amber-terminal",
+      "name": "Amber Terminal",
+      "set": {
+        "phosphorType": 4,
+        "maskType": 0,
+        "glowCRT": 90
+      }
+    },
+    {
+      "id": "b-w-set",
+      "name": "B&W Set",
+      "set": {
+        "phosphorType": 2,
+        "maskType": 0,
+        "curvature": 55
+      }
+    },
+    {
+      "id": "vga-monitor",
+      "name": "VGA Monitor",
+      "set": {
+        "scanLines": 480,
+        "resolutionTVL": 900,
+        "inputType": 0,
+        "beamWidth": 85
+      }
+    },
+    {
+      "id": "worn-tube",
+      "name": "Worn Tube",
+      "set": {
+        "misconvergence": 5.5,
+        "beamBloom": 160,
+        "flicker": 45,
+        "ambientLight": 28
+      }
+    },
+    {
+      "id": "rolling-sync",
+      "name": "Rolling Sync",
+      "set": {
+        "verticalRoll": 0.35,
+        "syncJitter": 140
+      }
+    },
+    {
+      "id": "switching-off",
+      "name": "Switching Off",
+      "set": {
+        "powerPct": 32
+      }
+    },
+    {
+      "id": "bezel-in-room",
+      "name": "Bezel In Room",
+      "set": {
+        "backgroundMode": 1,
+        "ambientLight": 35
+      }
+    },
+    {
+      "id": "clean-studio",
+      "name": "Clean Studio",
+      "set": {
+        "inputType": 0,
+        "resolutionTVL": 800,
+        "maskStrength": 45,
+        "curvature": 10,
+        "signalNoise": 0,
+        "ghosting": 0
+      }
+    }
+  ],
+  "passes": [
+    {
+      "shader": "pass1.frag"
+    }
+  ],
+  "margin": 96
+}

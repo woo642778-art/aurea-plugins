@@ -1,0 +1,651 @@
+{
+  "aureaPlugin": 3.1,
+  "id": "community.pssx.jlitch",
+  "version": "1.0.0",
+  "author": "aurea-plugins (independent implementation)",
+  "name": {
+    "en": "Jlitch",
+    "pt-BR": "Jlitch"
+  },
+  "description": {
+    "en": "Runs a JPEG-style compression of every frame, measures exactly what the compression destroyed, and blends that error back over the footage: subtle digital texture to rainbow blocks, ultrasound and CMYK blobs, shaped by threshold, blur, gamma and colour space. Independent counterpart of the Pixel Sorter Studio tool \"Jlitch\" for AUREA, written from scratch. Not affiliated with or endorsed by Pixel Sorter Studio.",
+    "pt-BR": "Runs a JPEG-style compression of every frame, measures exactly what the compression destroyed, and blends that error back over the footage: subtle digital texture to rainbow blocks, ultrasound and CMYK blobs, shaped by threshold, blur, gamma and colour space. Equivalente independente da ferramenta \"Jlitch\" da Pixel Sorter Studio para o AUREA, escrito do zero. Sem vinculo com a Pixel Sorter Studio."
+  },
+  "category": "Pixel Sorter Studio",
+  "kind": "shader",
+  "params": [
+    {
+      "id": "jpegQuality",
+      "type": "float",
+      "label": "Quality",
+      "default": 22,
+      "min": 1,
+      "max": 100
+    },
+    {
+      "id": "errorSource",
+      "type": "layerImage",
+      "label": "Error Source Layer"
+    },
+    {
+      "id": "textureGrain",
+      "type": "float",
+      "label": "Texture (pre-grain) (%)",
+      "default": 30,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "amplification",
+      "type": "float",
+      "label": "Amplification (x)",
+      "default": 3.2,
+      "min": 0,
+      "max": 20
+    },
+    {
+      "id": "errorGamma",
+      "type": "float",
+      "label": "Error Gamma",
+      "default": 0.72,
+      "min": 0.1,
+      "max": 3
+    },
+    {
+      "id": "errorColorspace",
+      "type": "enum",
+      "label": "Error Colorspace",
+      "options": [
+        "RGB",
+        "YCbCr",
+        "LAB (Approx)",
+        "HSV",
+        "Luminance"
+      ],
+      "default": 1
+    },
+    {
+      "id": "errorThreshold",
+      "type": "float",
+      "label": "Error Threshold (%)",
+      "default": 4,
+      "min": 0,
+      "max": 90
+    },
+    {
+      "id": "invertError",
+      "type": "bool",
+      "label": "Invert Error",
+      "default": false
+    },
+    {
+      "id": "errorBlur",
+      "type": "float",
+      "label": "Error Blur (px)",
+      "default": 1.5,
+      "min": 0,
+      "max": 60
+    },
+    {
+      "id": "temporalSmoothing",
+      "type": "float",
+      "label": "Temporal Smoothing (%)",
+      "default": 35,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "blendModeJlitch",
+      "type": "enum",
+      "label": "Blend Mode",
+      "options": [
+        "Add",
+        "Subtract",
+        "Multiply",
+        "Screen",
+        "Overlay",
+        "Difference",
+        "Error Only"
+      ],
+      "default": 0
+    },
+    {
+      "id": "blendAmount",
+      "type": "float",
+      "label": "Blend Amount",
+      "default": 1.0,
+      "min": 0,
+      "max": 2
+    },
+    {
+      "id": "blockSize",
+      "type": "float",
+      "label": "Block Size (px)",
+      "default": 8,
+      "min": 4,
+      "max": 32
+    },
+    {
+      "id": "chromaSubsample",
+      "type": "enum",
+      "label": "Chroma Subsampling",
+      "options": [
+        "4:4:4",
+        "4:2:2",
+        "4:2:0"
+      ],
+      "default": 2
+    },
+    {
+      "id": "dcShift",
+      "type": "float",
+      "label": "DC Coefficient Shift (%)",
+      "default": 0,
+      "min": -100,
+      "max": 100
+    },
+    {
+      "id": "acCrush",
+      "type": "float",
+      "label": "AC Coefficient Crush (%)",
+      "default": 45,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "seed",
+      "type": "int",
+      "label": "Random Seed",
+      "default": 7,
+      "min": 0,
+      "max": 999
+    },
+    {
+      "id": "quality",
+      "type": "enum",
+      "label": "Quality",
+      "options": [
+        "Fast (16 taps)",
+        "Medium (32 taps)",
+        "High (48 taps)",
+        "Ultra (64 taps)"
+      ],
+      "default": 1
+    },
+    {
+      "id": "edgeMode",
+      "type": "enum",
+      "label": "Edge Handling",
+      "options": [
+        "Transparent",
+        "Extend Edge Pixels",
+        "Wrap Around",
+        "Mirror"
+      ],
+      "default": 1
+    },
+    {
+      "id": "softenAmount",
+      "type": "float",
+      "label": "Soften With Source Blur (%)",
+      "default": 0,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "detailEnhance",
+      "type": "float",
+      "label": "Detail Enhance (%)",
+      "default": 0,
+      "min": -100,
+      "max": 200
+    },
+    {
+      "id": "detailRadius",
+      "type": "float",
+      "label": "Detail Radius (px)",
+      "default": 6,
+      "min": 1,
+      "max": 60
+    },
+    {
+      "id": "chromaAmount",
+      "type": "float",
+      "label": "Chromatic Shift (px)",
+      "default": 0,
+      "min": 0,
+      "max": 24
+    },
+    {
+      "id": "chromaAngle",
+      "type": "angle",
+      "label": "Chromatic Shift Angle",
+      "default": 90,
+      "min": -360,
+      "max": 360
+    },
+    {
+      "id": "highlightProtect",
+      "type": "float",
+      "label": "Highlight Protect (%)",
+      "default": 0,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "shadowLift",
+      "type": "float",
+      "label": "Shadow Lift (%)",
+      "default": 0,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "alphaFeather",
+      "type": "float",
+      "label": "Alpha Feather (%)",
+      "default": 0,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "viewMode",
+      "type": "enum",
+      "label": "View",
+      "options": [
+        "Result",
+        "Alpha",
+        "Luma",
+        "Edges",
+        "Split With Original"
+      ],
+      "default": 0
+    },
+    {
+      "id": "outBlackLevel",
+      "type": "float",
+      "label": "Output Black Level (%)",
+      "default": 0,
+      "min": -30,
+      "max": 60
+    },
+    {
+      "id": "outWhiteLevel",
+      "type": "float",
+      "label": "Output White Level (%)",
+      "default": 100,
+      "min": 40,
+      "max": 200
+    },
+    {
+      "id": "outAlphaGain",
+      "type": "float",
+      "label": "Output Alpha Gain (%)",
+      "default": 100,
+      "min": 0,
+      "max": 200
+    },
+    {
+      "id": "preSharpen",
+      "type": "float",
+      "label": "Pre Sharpen (%)",
+      "default": 0,
+      "min": 0,
+      "max": 150
+    },
+    {
+      "id": "preSharpenRadius",
+      "type": "float",
+      "label": "Pre Sharpen Radius (px)",
+      "default": 3,
+      "min": 0.5,
+      "max": 20
+    },
+    {
+      "id": "gradeBrightness",
+      "type": "float",
+      "label": "Grade: Brightness (%)",
+      "default": 100,
+      "min": 0,
+      "max": 300
+    },
+    {
+      "id": "gradeContrast",
+      "type": "float",
+      "label": "Grade: Contrast (%)",
+      "default": 100,
+      "min": 0,
+      "max": 300
+    },
+    {
+      "id": "gradeSaturation",
+      "type": "float",
+      "label": "Grade: Saturation (%)",
+      "default": 100,
+      "min": 0,
+      "max": 300
+    },
+    {
+      "id": "gradeHue",
+      "type": "angle",
+      "label": "Grade: Hue Shift",
+      "default": 0,
+      "min": -360,
+      "max": 360
+    },
+    {
+      "id": "gradeGamma",
+      "type": "float",
+      "label": "Grade: Gamma",
+      "default": 1.0,
+      "min": 0.2,
+      "max": 3
+    },
+    {
+      "id": "gradeTemperature",
+      "type": "float",
+      "label": "Grade: Temperature (%)",
+      "default": 0,
+      "min": -100,
+      "max": 100
+    },
+    {
+      "id": "gradeTint",
+      "type": "float",
+      "label": "Grade: Tint G-M (%)",
+      "default": 0,
+      "min": -100,
+      "max": 100
+    },
+    {
+      "id": "bloomAmount",
+      "type": "float",
+      "label": "Finish Bloom (%)",
+      "default": 0,
+      "min": 0,
+      "max": 300
+    },
+    {
+      "id": "bloomRadius",
+      "type": "float",
+      "label": "Finish Bloom Radius (px)",
+      "default": 36,
+      "min": 0,
+      "max": 300
+    },
+    {
+      "id": "bloomThreshold",
+      "type": "float",
+      "label": "Finish Bloom Threshold (%)",
+      "default": 60,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "grainAmount",
+      "type": "float",
+      "label": "Film Grain (%)",
+      "default": 0,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "grainSize",
+      "type": "float",
+      "label": "Grain Size (px)",
+      "default": 1.5,
+      "min": 0.5,
+      "max": 8
+    },
+    {
+      "id": "grainAnimated",
+      "type": "bool",
+      "label": "Animated Grain",
+      "default": true
+    },
+    {
+      "id": "vignetteAmount",
+      "type": "float",
+      "label": "Vignette (%)",
+      "default": 0,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "vignetteRadius",
+      "type": "float",
+      "label": "Vignette Radius (%)",
+      "default": 68,
+      "min": 5,
+      "max": 150
+    },
+    {
+      "id": "vignetteSoftness",
+      "type": "float",
+      "label": "Vignette Softness (%)",
+      "default": 45,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "pulseAmount",
+      "type": "float",
+      "label": "Pulse Animation (%)",
+      "default": 0,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "pulseSpeed",
+      "type": "float",
+      "label": "Pulse Speed (Hz)",
+      "default": 0.5,
+      "min": 0,
+      "max": 10
+    },
+    {
+      "id": "masterBlendMode",
+      "type": "enum",
+      "label": "Master Blend Mode",
+      "options": [
+        "Normal",
+        "Add",
+        "Screen",
+        "Overlay",
+        "Soft Light",
+        "Lighten",
+        "Multiply"
+      ],
+      "default": 0
+    },
+    {
+      "id": "masterMix",
+      "type": "float",
+      "label": "Master Mix With Original (%)",
+      "default": 100,
+      "min": 0,
+      "max": 100
+    }
+  ],
+  "presets": [
+    {
+      "id": "default",
+      "name": "Default",
+      "set": {
+        "jpegQuality": 22,
+        "textureGrain": 30,
+        "amplification": 3.2,
+        "errorGamma": 0.72,
+        "errorColorspace": 1,
+        "errorThreshold": 4,
+        "invertError": false,
+        "errorBlur": 1.5,
+        "temporalSmoothing": 35,
+        "blendModeJlitch": 0,
+        "blendAmount": 1.0,
+        "blockSize": 8,
+        "chromaSubsample": 2,
+        "dcShift": 0,
+        "acCrush": 45,
+        "seed": 7,
+        "quality": 1,
+        "edgeMode": 1,
+        "softenAmount": 0,
+        "detailEnhance": 0,
+        "detailRadius": 6,
+        "chromaAmount": 0,
+        "chromaAngle": 90,
+        "highlightProtect": 0,
+        "shadowLift": 0,
+        "alphaFeather": 0,
+        "viewMode": 0,
+        "outBlackLevel": 0,
+        "outWhiteLevel": 100,
+        "outAlphaGain": 100,
+        "preSharpen": 0,
+        "preSharpenRadius": 3,
+        "gradeBrightness": 100,
+        "gradeContrast": 100,
+        "gradeSaturation": 100,
+        "gradeHue": 0,
+        "gradeGamma": 1.0,
+        "gradeTemperature": 0,
+        "gradeTint": 0,
+        "bloomAmount": 0,
+        "bloomRadius": 36,
+        "bloomThreshold": 60,
+        "grainAmount": 0,
+        "grainSize": 1.5,
+        "grainAnimated": true,
+        "vignetteAmount": 0,
+        "vignetteRadius": 68,
+        "vignetteSoftness": 45,
+        "pulseAmount": 0,
+        "pulseSpeed": 0.5,
+        "masterBlendMode": 0,
+        "masterMix": 100
+      }
+    },
+    {
+      "id": "subtle-texture",
+      "name": "Subtle Texture",
+      "set": {
+        "jpegQuality": 55,
+        "amplification": 1.6,
+        "textureGrain": 15
+      }
+    },
+    {
+      "id": "rainbow-blocks",
+      "name": "Rainbow Blocks",
+      "set": {
+        "jpegQuality": 8,
+        "amplification": 6,
+        "errorColorspace": 0
+      }
+    },
+    {
+      "id": "ultrasound",
+      "name": "Ultrasound",
+      "set": {
+        "errorBlur": 22,
+        "errorColorspace": 4,
+        "amplification": 4.5,
+        "jpegQuality": 18
+      }
+    },
+    {
+      "id": "cmyk-blobs",
+      "name": "CMYK Blobs",
+      "set": {
+        "errorBlur": 30,
+        "errorColorspace": 3,
+        "amplification": 5,
+        "blendModeJlitch": 3
+      }
+    },
+    {
+      "id": "error-only",
+      "name": "Error Only",
+      "set": {
+        "blendModeJlitch": 6,
+        "amplification": 4
+      }
+    },
+    {
+      "id": "difference-ghost",
+      "name": "Difference Ghost",
+      "set": {
+        "blendModeJlitch": 5,
+        "jpegQuality": 14
+      }
+    },
+    {
+      "id": "multiply-grime",
+      "name": "Multiply Grime",
+      "set": {
+        "blendModeJlitch": 2,
+        "amplification": 2.4,
+        "errorThreshold": 12
+      }
+    },
+    {
+      "id": "sparkle-grain",
+      "name": "Sparkle Grain",
+      "set": {
+        "textureGrain": 95,
+        "jpegQuality": 30,
+        "temporalSmoothing": 0
+      }
+    },
+    {
+      "id": "frozen-error",
+      "name": "Frozen Error",
+      "set": {
+        "temporalSmoothing": 100,
+        "textureGrain": 60
+      }
+    },
+    {
+      "id": "big-blocks",
+      "name": "Big Blocks",
+      "set": {
+        "blockSize": 24,
+        "jpegQuality": 16,
+        "amplification": 4
+      }
+    },
+    {
+      "id": "dc-shift-melt",
+      "name": "DC Shift Melt",
+      "set": {
+        "dcShift": 65,
+        "jpegQuality": 20
+      }
+    },
+    {
+      "id": "ac-crushed-flat",
+      "name": "AC Crushed Flat",
+      "set": {
+        "acCrush": 92,
+        "jpegQuality": 12,
+        "amplification": 5.5
+      }
+    },
+    {
+      "id": "overlay-crunch",
+      "name": "Overlay Crunch",
+      "set": {
+        "blendModeJlitch": 4,
+        "amplification": 3.8,
+        "errorGamma": 0.5
+      }
+    }
+  ],
+  "passes": [
+    {
+      "shader": "pass1.frag"
+    }
+  ],
+  "margin": 96
+}

@@ -1,0 +1,1499 @@
+{
+  "aureaPlugin": 3.1,
+  "id": "community.revisionfx.re-fill",
+  "version": "2.0.0",
+  "author": "aurea-plugins (independent implementation)",
+  "name": {
+    "en": "RE:Fill",
+    "pt-BR": "RE:Fill"
+  },
+  "description": {
+    "en": "Fills holes and bad regions from a matte using multi-scale diffusion, mirror or clone sources, texture and grain matching, plus alpha operators. Large holes get smooth plausible fill, not content-aware synthesis; temporal fill uses the previous frame (history). Independent counterpart of the RE:Vision Effects tool \"RE:Fill\" for AUREA, written from scratch. Not affiliated with or endorsed by RE:Vision Effects.",
+    "pt-BR": "Fills holes and bad regions from a matte using multi-scale diffusion, mirror or clone sources, texture and grain matching, plus alpha operators. Large holes get smooth plausible fill, not content-aware synthesis; temporal fill uses the previous frame (history). Equivalente independente da ferramenta \"RE:Fill\" da RE:Vision Effects para o AUREA, escrito do zero. Sem vinculo com a RE:Vision Effects."
+  },
+  "category": "RE:Vision Effects",
+  "kind": "shader",
+  "params": [
+    {
+      "id": "holeSource",
+      "type": "enum",
+      "label": "Hole Source",
+      "options": [
+        "Alpha",
+        "Mask Layer",
+        "Key Color",
+        "Luma"
+      ],
+      "default": 0
+    },
+    {
+      "id": "threshold",
+      "type": "float",
+      "label": "Hole Threshold (%)",
+      "min": 0,
+      "max": 100,
+      "default": 50,
+      "step": 1
+    },
+    {
+      "id": "maskLayer",
+      "type": "layerImage",
+      "label": "Hole Mask Layer",
+      "default": null
+    },
+    {
+      "id": "maskChannel",
+      "type": "enum",
+      "label": "Mask Channel",
+      "options": [
+        "Alpha",
+        "Red",
+        "Green",
+        "Blue",
+        "Luma"
+      ],
+      "default": 0
+    },
+    {
+      "id": "invertMask",
+      "type": "bool",
+      "label": "Invert Mask",
+      "default": false
+    },
+    {
+      "id": "keyColor",
+      "type": "color",
+      "label": "Key Color",
+      "default": "#00ff00"
+    },
+    {
+      "id": "keyTolerance",
+      "type": "float",
+      "label": "Key Tolerance (%)",
+      "min": 0,
+      "max": 100,
+      "default": 25,
+      "step": 1
+    },
+    {
+      "id": "keySoftness",
+      "type": "float",
+      "label": "Key Softness (%)",
+      "min": 0,
+      "max": 100,
+      "default": 20,
+      "step": 1
+    },
+    {
+      "id": "fillMethod",
+      "type": "enum",
+      "label": "Fill Method",
+      "options": [
+        "Diffusion",
+        "Nearest Edge",
+        "Mirror",
+        "Clone Offset",
+        "Texture Transfer"
+      ],
+      "default": 0
+    },
+    {
+      "id": "diffusionStrength",
+      "type": "float",
+      "label": "Diffusion Strength (%)",
+      "min": 0,
+      "max": 300,
+      "default": 120,
+      "step": 1
+    },
+    {
+      "id": "smoothness",
+      "type": "float",
+      "label": "Fill Smoothness (px)",
+      "min": 0,
+      "max": 80,
+      "default": 8,
+      "step": 0.5
+    },
+    {
+      "id": "cloneOffset",
+      "type": "point",
+      "label": "Clone Offset",
+      "default": [
+        0.15,
+        0.0
+      ]
+    },
+    {
+      "id": "mirrorAxis",
+      "type": "enum",
+      "label": "Mirror Axis",
+      "options": [
+        "Vertical",
+        "Horizontal",
+        "Both"
+      ],
+      "default": 0
+    },
+    {
+      "id": "textureAmt",
+      "type": "float",
+      "label": "Texture Amount (%)",
+      "min": 0,
+      "max": 200,
+      "default": 45,
+      "step": 1
+    },
+    {
+      "id": "textureScale",
+      "type": "float",
+      "label": "Texture Scale",
+      "min": 0.1,
+      "max": 8,
+      "default": 1,
+      "step": 0.05
+    },
+    {
+      "id": "detailAmt",
+      "type": "float",
+      "label": "Detail Amount (%)",
+      "min": 0,
+      "max": 200,
+      "default": 60,
+      "step": 1
+    },
+    {
+      "id": "grainFill",
+      "type": "float",
+      "label": "Fill Grain (%)",
+      "min": 0,
+      "max": 100,
+      "default": 12,
+      "step": 1
+    },
+    {
+      "id": "grainSize",
+      "type": "float",
+      "label": "Fill Grain Size (px)",
+      "min": 0.5,
+      "max": 8,
+      "default": 1.5,
+      "step": 0.25
+    },
+    {
+      "id": "edgeBlend",
+      "type": "float",
+      "label": "Edge Blend (px)",
+      "min": 0,
+      "max": 80,
+      "default": 6,
+      "step": 0.5
+    },
+    {
+      "id": "choke",
+      "type": "float",
+      "label": "Mask Choke (px)",
+      "min": -40,
+      "max": 40,
+      "default": 0,
+      "step": 0.5
+    },
+    {
+      "id": "grow",
+      "type": "float",
+      "label": "Mask Grow (px)",
+      "min": -40,
+      "max": 80,
+      "default": 0,
+      "step": 0.5
+    },
+    {
+      "id": "alphaOp",
+      "type": "enum",
+      "label": "Alpha Operator",
+      "options": [
+        "Fill Alpha",
+        "Keep Alpha",
+        "Feather Alpha",
+        "Shrink Alpha",
+        "Grow Alpha"
+      ],
+      "default": 0
+    },
+    {
+      "id": "fillOpacity",
+      "type": "float",
+      "label": "Fill Opacity (%)",
+      "min": 0,
+      "max": 100,
+      "default": 100,
+      "step": 1
+    },
+    {
+      "id": "colorMatch",
+      "type": "float",
+      "label": "Color Match (%)",
+      "min": 0,
+      "max": 200,
+      "default": 70,
+      "step": 1
+    },
+    {
+      "id": "brightnessMatch",
+      "type": "float",
+      "label": "Brightness Match (EV)",
+      "min": -2,
+      "max": 2,
+      "default": 0,
+      "step": 0.05
+    },
+    {
+      "id": "temporalFill",
+      "type": "float",
+      "label": "Temporal Fill (%)",
+      "min": 0,
+      "max": 100,
+      "default": 0,
+      "step": 1
+    },
+    {
+      "id": "historyOffset",
+      "type": "point",
+      "label": "History Offset",
+      "default": [
+        0.0,
+        0.0
+      ]
+    },
+    {
+      "id": "seed",
+      "type": "float",
+      "label": "Grain Seed",
+      "min": 0,
+      "max": 1000,
+      "default": 3,
+      "step": 1
+    },
+    {
+      "id": "edgeMode",
+      "type": "enum",
+      "label": "Edge Handling",
+      "options": [
+        "Transparent",
+        "Clamp",
+        "Mirror",
+        "Wrap"
+      ],
+      "default": 1
+    },
+    {
+      "id": "qualityTaps",
+      "type": "int",
+      "label": "Quality Taps",
+      "min": 4,
+      "max": 32,
+      "default": 16,
+      "step": 1
+    },
+    {
+      "id": "regionEnable",
+      "type": "bool",
+      "label": "Region Window Enable",
+      "default": false
+    },
+    {
+      "id": "regionCenter",
+      "type": "point",
+      "label": "Region Center",
+      "default": [
+        0.5,
+        0.5
+      ]
+    },
+    {
+      "id": "regionSize",
+      "type": "float",
+      "label": "Region Size (%)",
+      "min": 1,
+      "max": 200,
+      "default": 100,
+      "step": 1
+    },
+    {
+      "id": "regionSoft",
+      "type": "float",
+      "label": "Region Softness (px)",
+      "min": 0,
+      "max": 400,
+      "default": 40,
+      "step": 1
+    },
+    {
+      "id": "regionInvert",
+      "type": "bool",
+      "label": "Region Invert",
+      "default": false
+    },
+    {
+      "id": "chanR",
+      "type": "float",
+      "label": "Channel Red (%)",
+      "min": 0,
+      "max": 200,
+      "default": 100,
+      "step": 1
+    },
+    {
+      "id": "chanG",
+      "type": "float",
+      "label": "Channel Green (%)",
+      "min": 0,
+      "max": 200,
+      "default": 100,
+      "step": 1
+    },
+    {
+      "id": "chanB",
+      "type": "float",
+      "label": "Channel Blue (%)",
+      "min": 0,
+      "max": 200,
+      "default": 100,
+      "step": 1
+    },
+    {
+      "id": "chanA",
+      "type": "float",
+      "label": "Channel Alpha (%)",
+      "min": 0,
+      "max": 200,
+      "default": 100,
+      "step": 1
+    },
+    {
+      "id": "viewMode",
+      "type": "enum",
+      "label": "View",
+      "options": [
+        "Result",
+        "Original",
+        "Difference",
+        "Alpha",
+        "Luma"
+      ],
+      "default": 0
+    },
+    {
+      "id": "viewGain",
+      "type": "float",
+      "label": "View Difference Gain",
+      "min": 0.1,
+      "max": 20,
+      "default": 4,
+      "step": 0.1
+    },
+    {
+      "id": "mixAmt",
+      "type": "float",
+      "label": "Mix With Original (%)",
+      "min": 0,
+      "max": 100,
+      "default": 100,
+      "step": 1
+    },
+    {
+      "id": "blendMode",
+      "type": "enum",
+      "label": "Blend With Original",
+      "options": [
+        "Normal",
+        "Add",
+        "Multiply",
+        "Screen",
+        "Overlay",
+        "Soft Light",
+        "Hard Light",
+        "Darken",
+        "Lighten",
+        "Difference",
+        "Exclusion",
+        "Subtract"
+      ],
+      "default": 0
+    },
+    {
+      "id": "brightness",
+      "type": "float",
+      "label": "Brightness",
+      "min": -1,
+      "max": 1,
+      "default": 0,
+      "step": 0.01
+    },
+    {
+      "id": "contrast",
+      "type": "float",
+      "label": "Contrast",
+      "min": -1,
+      "max": 1,
+      "default": 0,
+      "step": 0.01
+    },
+    {
+      "id": "saturation",
+      "type": "float",
+      "label": "Saturation (%)",
+      "min": 0,
+      "max": 300,
+      "default": 100,
+      "step": 1
+    },
+    {
+      "id": "hueShift",
+      "type": "float",
+      "label": "Hue Shift (deg)",
+      "min": -180,
+      "max": 180,
+      "default": 0,
+      "step": 1
+    },
+    {
+      "id": "gamma",
+      "type": "float",
+      "label": "Gamma",
+      "min": 0.2,
+      "max": 3,
+      "default": 1,
+      "step": 0.01
+    },
+    {
+      "id": "glowAmt",
+      "type": "float",
+      "label": "Glow (%)",
+      "min": 0,
+      "max": 200,
+      "default": 0,
+      "step": 1
+    },
+    {
+      "id": "glowRadius",
+      "type": "float",
+      "label": "Glow Radius (px)",
+      "min": 0,
+      "max": 200,
+      "default": 40,
+      "step": 1
+    },
+    {
+      "id": "grainAmt",
+      "type": "float",
+      "label": "Grain (%)",
+      "min": 0,
+      "max": 100,
+      "default": 0,
+      "step": 1
+    },
+    {
+      "id": "vignetteAmt",
+      "type": "float",
+      "label": "Vignette (%)",
+      "min": 0,
+      "max": 100,
+      "default": 0,
+      "step": 1
+    },
+    {
+      "id": "opacity",
+      "type": "float",
+      "label": "Opacity (%)",
+      "min": 0,
+      "max": 100,
+      "default": 100,
+      "step": 1
+    }
+  ],
+  "presets": [
+    {
+      "id": "default",
+      "name": "Default",
+      "set": {
+        "holeSource": 0,
+        "threshold": 50,
+        "maskChannel": 0,
+        "invertMask": false,
+        "keyColor": "#00ff00",
+        "keyTolerance": 25,
+        "keySoftness": 20,
+        "fillMethod": 0,
+        "diffusionStrength": 120,
+        "smoothness": 8,
+        "cloneOffset": [
+          0.15,
+          0.0
+        ],
+        "mirrorAxis": 0,
+        "textureAmt": 45,
+        "textureScale": 1,
+        "detailAmt": 60,
+        "grainFill": 12,
+        "grainSize": 1.5,
+        "edgeBlend": 6,
+        "choke": 0,
+        "grow": 0,
+        "alphaOp": 0,
+        "fillOpacity": 100,
+        "colorMatch": 70,
+        "brightnessMatch": 0,
+        "temporalFill": 0,
+        "historyOffset": [
+          0.0,
+          0.0
+        ],
+        "seed": 3,
+        "edgeMode": 1,
+        "qualityTaps": 16,
+        "regionEnable": false,
+        "regionCenter": [
+          0.5,
+          0.5
+        ],
+        "regionSize": 100,
+        "regionSoft": 40,
+        "regionInvert": false,
+        "chanR": 100,
+        "chanG": 100,
+        "chanB": 100,
+        "chanA": 100,
+        "viewMode": 0,
+        "viewGain": 4,
+        "mixAmt": 100,
+        "blendMode": 0,
+        "brightness": 0,
+        "contrast": 0,
+        "saturation": 100,
+        "hueShift": 0,
+        "gamma": 1,
+        "glowAmt": 0,
+        "glowRadius": 40,
+        "grainAmt": 0,
+        "vignetteAmt": 0,
+        "opacity": 100
+      }
+    },
+    {
+      "id": "small-dust-holes",
+      "name": "Small Dust Holes",
+      "set": {
+        "holeSource": 0,
+        "threshold": 60,
+        "maskChannel": 0,
+        "invertMask": false,
+        "keyColor": "#00ff00",
+        "keyTolerance": 25,
+        "keySoftness": 20,
+        "fillMethod": 0,
+        "diffusionStrength": 120,
+        "smoothness": 4,
+        "cloneOffset": [
+          0.15,
+          0.0
+        ],
+        "mirrorAxis": 0,
+        "textureAmt": 30,
+        "textureScale": 1,
+        "detailAmt": 60,
+        "grainFill": 8,
+        "grainSize": 1.5,
+        "edgeBlend": 6,
+        "choke": 0,
+        "grow": 0,
+        "alphaOp": 0,
+        "fillOpacity": 100,
+        "colorMatch": 70,
+        "brightnessMatch": 0,
+        "temporalFill": 0,
+        "historyOffset": [
+          0.0,
+          0.0
+        ],
+        "seed": 3,
+        "edgeMode": 1,
+        "qualityTaps": 16,
+        "regionEnable": false,
+        "regionCenter": [
+          0.5,
+          0.5
+        ],
+        "regionSize": 100,
+        "regionSoft": 40,
+        "regionInvert": false,
+        "chanR": 100,
+        "chanG": 100,
+        "chanB": 100,
+        "chanA": 100,
+        "viewMode": 0,
+        "viewGain": 4,
+        "mixAmt": 100,
+        "blendMode": 0,
+        "brightness": 0,
+        "contrast": 0,
+        "saturation": 100,
+        "hueShift": 0,
+        "gamma": 1,
+        "glowAmt": 0,
+        "glowRadius": 40,
+        "grainAmt": 0,
+        "vignetteAmt": 0,
+        "opacity": 100
+      }
+    },
+    {
+      "id": "wire-removal-matte",
+      "name": "Wire Removal Matte",
+      "set": {
+        "holeSource": 1,
+        "threshold": 50,
+        "maskChannel": 0,
+        "invertMask": false,
+        "keyColor": "#00ff00",
+        "keyTolerance": 25,
+        "keySoftness": 20,
+        "fillMethod": 0,
+        "diffusionStrength": 160,
+        "smoothness": 8,
+        "cloneOffset": [
+          0.15,
+          0.0
+        ],
+        "mirrorAxis": 0,
+        "textureAmt": 45,
+        "textureScale": 1,
+        "detailAmt": 80,
+        "grainFill": 12,
+        "grainSize": 1.5,
+        "edgeBlend": 3,
+        "choke": 0,
+        "grow": 0,
+        "alphaOp": 0,
+        "fillOpacity": 100,
+        "colorMatch": 70,
+        "brightnessMatch": 0,
+        "temporalFill": 0,
+        "historyOffset": [
+          0.0,
+          0.0
+        ],
+        "seed": 3,
+        "edgeMode": 1,
+        "qualityTaps": 16,
+        "regionEnable": false,
+        "regionCenter": [
+          0.5,
+          0.5
+        ],
+        "regionSize": 100,
+        "regionSoft": 40,
+        "regionInvert": false,
+        "chanR": 100,
+        "chanG": 100,
+        "chanB": 100,
+        "chanA": 100,
+        "viewMode": 0,
+        "viewGain": 4,
+        "mixAmt": 100,
+        "blendMode": 0,
+        "brightness": 0,
+        "contrast": 0,
+        "saturation": 100,
+        "hueShift": 0,
+        "gamma": 1,
+        "glowAmt": 0,
+        "glowRadius": 40,
+        "grainAmt": 0,
+        "vignetteAmt": 0,
+        "opacity": 100
+      }
+    },
+    {
+      "id": "green-screen-patch",
+      "name": "Green Screen Patch",
+      "set": {
+        "holeSource": 2,
+        "threshold": 50,
+        "maskChannel": 0,
+        "invertMask": false,
+        "keyColor": "#00ff00",
+        "keyTolerance": 35,
+        "keySoftness": 20,
+        "fillMethod": 0,
+        "diffusionStrength": 120,
+        "smoothness": 8,
+        "cloneOffset": [
+          0.15,
+          0.0
+        ],
+        "mirrorAxis": 0,
+        "textureAmt": 45,
+        "textureScale": 1,
+        "detailAmt": 60,
+        "grainFill": 12,
+        "grainSize": 1.5,
+        "edgeBlend": 6,
+        "choke": 0,
+        "grow": 0,
+        "alphaOp": 0,
+        "fillOpacity": 100,
+        "colorMatch": 110,
+        "brightnessMatch": 0,
+        "temporalFill": 0,
+        "historyOffset": [
+          0.0,
+          0.0
+        ],
+        "seed": 3,
+        "edgeMode": 1,
+        "qualityTaps": 16,
+        "regionEnable": false,
+        "regionCenter": [
+          0.5,
+          0.5
+        ],
+        "regionSize": 100,
+        "regionSoft": 40,
+        "regionInvert": false,
+        "chanR": 100,
+        "chanG": 100,
+        "chanB": 100,
+        "chanA": 100,
+        "viewMode": 0,
+        "viewGain": 4,
+        "mixAmt": 100,
+        "blendMode": 0,
+        "brightness": 0,
+        "contrast": 0,
+        "saturation": 100,
+        "hueShift": 0,
+        "gamma": 1,
+        "glowAmt": 0,
+        "glowRadius": 40,
+        "grainAmt": 0,
+        "vignetteAmt": 0,
+        "opacity": 100
+      }
+    },
+    {
+      "id": "mirror-fill",
+      "name": "Mirror Fill",
+      "set": {
+        "holeSource": 0,
+        "threshold": 50,
+        "maskChannel": 0,
+        "invertMask": false,
+        "keyColor": "#00ff00",
+        "keyTolerance": 25,
+        "keySoftness": 20,
+        "fillMethod": 2,
+        "diffusionStrength": 120,
+        "smoothness": 8,
+        "cloneOffset": [
+          0.15,
+          0.0
+        ],
+        "mirrorAxis": 0,
+        "textureAmt": 20,
+        "textureScale": 1,
+        "detailAmt": 60,
+        "grainFill": 12,
+        "grainSize": 1.5,
+        "edgeBlend": 6,
+        "choke": 0,
+        "grow": 0,
+        "alphaOp": 0,
+        "fillOpacity": 100,
+        "colorMatch": 70,
+        "brightnessMatch": 0,
+        "temporalFill": 0,
+        "historyOffset": [
+          0.0,
+          0.0
+        ],
+        "seed": 3,
+        "edgeMode": 1,
+        "qualityTaps": 16,
+        "regionEnable": false,
+        "regionCenter": [
+          0.5,
+          0.5
+        ],
+        "regionSize": 100,
+        "regionSoft": 40,
+        "regionInvert": false,
+        "chanR": 100,
+        "chanG": 100,
+        "chanB": 100,
+        "chanA": 100,
+        "viewMode": 0,
+        "viewGain": 4,
+        "mixAmt": 100,
+        "blendMode": 0,
+        "brightness": 0,
+        "contrast": 0,
+        "saturation": 100,
+        "hueShift": 0,
+        "gamma": 1,
+        "glowAmt": 0,
+        "glowRadius": 40,
+        "grainAmt": 0,
+        "vignetteAmt": 0,
+        "opacity": 100
+      }
+    },
+    {
+      "id": "clone-stamp-area",
+      "name": "Clone Stamp Area",
+      "set": {
+        "holeSource": 0,
+        "threshold": 50,
+        "maskChannel": 0,
+        "invertMask": false,
+        "keyColor": "#00ff00",
+        "keyTolerance": 25,
+        "keySoftness": 20,
+        "fillMethod": 3,
+        "diffusionStrength": 120,
+        "smoothness": 8,
+        "cloneOffset": [
+          0.22,
+          0.05
+        ],
+        "mirrorAxis": 0,
+        "textureAmt": 45,
+        "textureScale": 1,
+        "detailAmt": 90,
+        "grainFill": 12,
+        "grainSize": 1.5,
+        "edgeBlend": 6,
+        "choke": 0,
+        "grow": 0,
+        "alphaOp": 0,
+        "fillOpacity": 100,
+        "colorMatch": 70,
+        "brightnessMatch": 0,
+        "temporalFill": 0,
+        "historyOffset": [
+          0.0,
+          0.0
+        ],
+        "seed": 3,
+        "edgeMode": 1,
+        "qualityTaps": 16,
+        "regionEnable": false,
+        "regionCenter": [
+          0.5,
+          0.5
+        ],
+        "regionSize": 100,
+        "regionSoft": 40,
+        "regionInvert": false,
+        "chanR": 100,
+        "chanG": 100,
+        "chanB": 100,
+        "chanA": 100,
+        "viewMode": 0,
+        "viewGain": 4,
+        "mixAmt": 100,
+        "blendMode": 0,
+        "brightness": 0,
+        "contrast": 0,
+        "saturation": 100,
+        "hueShift": 0,
+        "gamma": 1,
+        "glowAmt": 0,
+        "glowRadius": 40,
+        "grainAmt": 0,
+        "vignetteAmt": 0,
+        "opacity": 100
+      }
+    },
+    {
+      "id": "texture-transfer",
+      "name": "Texture Transfer",
+      "set": {
+        "holeSource": 0,
+        "threshold": 50,
+        "maskChannel": 0,
+        "invertMask": false,
+        "keyColor": "#00ff00",
+        "keyTolerance": 25,
+        "keySoftness": 20,
+        "fillMethod": 4,
+        "diffusionStrength": 120,
+        "smoothness": 8,
+        "cloneOffset": [
+          0.15,
+          0.0
+        ],
+        "mirrorAxis": 0,
+        "textureAmt": 130,
+        "textureScale": 1.6,
+        "detailAmt": 60,
+        "grainFill": 16,
+        "grainSize": 1.5,
+        "edgeBlend": 6,
+        "choke": 0,
+        "grow": 0,
+        "alphaOp": 0,
+        "fillOpacity": 100,
+        "colorMatch": 70,
+        "brightnessMatch": 0,
+        "temporalFill": 0,
+        "historyOffset": [
+          0.0,
+          0.0
+        ],
+        "seed": 3,
+        "edgeMode": 1,
+        "qualityTaps": 16,
+        "regionEnable": false,
+        "regionCenter": [
+          0.5,
+          0.5
+        ],
+        "regionSize": 100,
+        "regionSoft": 40,
+        "regionInvert": false,
+        "chanR": 100,
+        "chanG": 100,
+        "chanB": 100,
+        "chanA": 100,
+        "viewMode": 0,
+        "viewGain": 4,
+        "mixAmt": 100,
+        "blendMode": 0,
+        "brightness": 0,
+        "contrast": 0,
+        "saturation": 100,
+        "hueShift": 0,
+        "gamma": 1,
+        "glowAmt": 0,
+        "glowRadius": 40,
+        "grainAmt": 0,
+        "vignetteAmt": 0,
+        "opacity": 100
+      }
+    },
+    {
+      "id": "temporal-repair",
+      "name": "Temporal Repair",
+      "set": {
+        "holeSource": 0,
+        "threshold": 50,
+        "maskChannel": 0,
+        "invertMask": false,
+        "keyColor": "#00ff00",
+        "keyTolerance": 25,
+        "keySoftness": 20,
+        "fillMethod": 0,
+        "diffusionStrength": 120,
+        "smoothness": 5,
+        "cloneOffset": [
+          0.15,
+          0.0
+        ],
+        "mirrorAxis": 0,
+        "textureAmt": 45,
+        "textureScale": 1,
+        "detailAmt": 60,
+        "grainFill": 12,
+        "grainSize": 1.5,
+        "edgeBlend": 6,
+        "choke": 0,
+        "grow": 0,
+        "alphaOp": 0,
+        "fillOpacity": 95,
+        "colorMatch": 70,
+        "brightnessMatch": 0,
+        "temporalFill": 85,
+        "historyOffset": [
+          0.0,
+          0.0
+        ],
+        "seed": 3,
+        "edgeMode": 1,
+        "qualityTaps": 16,
+        "regionEnable": false,
+        "regionCenter": [
+          0.5,
+          0.5
+        ],
+        "regionSize": 100,
+        "regionSoft": 40,
+        "regionInvert": false,
+        "chanR": 100,
+        "chanG": 100,
+        "chanB": 100,
+        "chanA": 100,
+        "viewMode": 0,
+        "viewGain": 4,
+        "mixAmt": 100,
+        "blendMode": 0,
+        "brightness": 0,
+        "contrast": 0,
+        "saturation": 100,
+        "hueShift": 0,
+        "gamma": 1,
+        "glowAmt": 0,
+        "glowRadius": 40,
+        "grainAmt": 0,
+        "vignetteAmt": 0,
+        "opacity": 100
+      }
+    },
+    {
+      "id": "alpha-cleanup",
+      "name": "Alpha Cleanup",
+      "set": {
+        "holeSource": 0,
+        "threshold": 50,
+        "maskChannel": 0,
+        "invertMask": false,
+        "keyColor": "#00ff00",
+        "keyTolerance": 25,
+        "keySoftness": 20,
+        "fillMethod": 0,
+        "diffusionStrength": 120,
+        "smoothness": 8,
+        "cloneOffset": [
+          0.15,
+          0.0
+        ],
+        "mirrorAxis": 0,
+        "textureAmt": 45,
+        "textureScale": 1,
+        "detailAmt": 60,
+        "grainFill": 12,
+        "grainSize": 1.5,
+        "edgeBlend": 8,
+        "choke": 4,
+        "grow": 0,
+        "alphaOp": 3,
+        "fillOpacity": 100,
+        "colorMatch": 70,
+        "brightnessMatch": 0,
+        "temporalFill": 0,
+        "historyOffset": [
+          0.0,
+          0.0
+        ],
+        "seed": 3,
+        "edgeMode": 1,
+        "qualityTaps": 16,
+        "regionEnable": false,
+        "regionCenter": [
+          0.5,
+          0.5
+        ],
+        "regionSize": 100,
+        "regionSoft": 40,
+        "regionInvert": false,
+        "chanR": 100,
+        "chanG": 100,
+        "chanB": 100,
+        "chanA": 100,
+        "viewMode": 0,
+        "viewGain": 4,
+        "mixAmt": 100,
+        "blendMode": 0,
+        "brightness": 0,
+        "contrast": 0,
+        "saturation": 100,
+        "hueShift": 0,
+        "gamma": 1,
+        "glowAmt": 0,
+        "glowRadius": 40,
+        "grainAmt": 0,
+        "vignetteAmt": 0,
+        "opacity": 100
+      }
+    },
+    {
+      "id": "grow-alpha-fill",
+      "name": "Grow Alpha Fill",
+      "set": {
+        "holeSource": 0,
+        "threshold": 50,
+        "maskChannel": 0,
+        "invertMask": false,
+        "keyColor": "#00ff00",
+        "keyTolerance": 25,
+        "keySoftness": 20,
+        "fillMethod": 0,
+        "diffusionStrength": 120,
+        "smoothness": 14,
+        "cloneOffset": [
+          0.15,
+          0.0
+        ],
+        "mirrorAxis": 0,
+        "textureAmt": 45,
+        "textureScale": 1,
+        "detailAmt": 60,
+        "grainFill": 12,
+        "grainSize": 1.5,
+        "edgeBlend": 6,
+        "choke": 0,
+        "grow": 10,
+        "alphaOp": 4,
+        "fillOpacity": 100,
+        "colorMatch": 70,
+        "brightnessMatch": 0,
+        "temporalFill": 0,
+        "historyOffset": [
+          0.0,
+          0.0
+        ],
+        "seed": 3,
+        "edgeMode": 1,
+        "qualityTaps": 16,
+        "regionEnable": false,
+        "regionCenter": [
+          0.5,
+          0.5
+        ],
+        "regionSize": 100,
+        "regionSoft": 40,
+        "regionInvert": false,
+        "chanR": 100,
+        "chanG": 100,
+        "chanB": 100,
+        "chanA": 100,
+        "viewMode": 0,
+        "viewGain": 4,
+        "mixAmt": 100,
+        "blendMode": 0,
+        "brightness": 0,
+        "contrast": 0,
+        "saturation": 100,
+        "hueShift": 0,
+        "gamma": 1,
+        "glowAmt": 0,
+        "glowRadius": 40,
+        "grainAmt": 0,
+        "vignetteAmt": 0,
+        "opacity": 100
+      }
+    },
+    {
+      "id": "large-smooth-hole",
+      "name": "Large Smooth Hole",
+      "set": {
+        "holeSource": 0,
+        "threshold": 50,
+        "maskChannel": 0,
+        "invertMask": false,
+        "keyColor": "#00ff00",
+        "keyTolerance": 25,
+        "keySoftness": 20,
+        "fillMethod": 0,
+        "diffusionStrength": 240,
+        "smoothness": 36,
+        "cloneOffset": [
+          0.15,
+          0.0
+        ],
+        "mirrorAxis": 0,
+        "textureAmt": 15,
+        "textureScale": 1,
+        "detailAmt": 60,
+        "grainFill": 12,
+        "grainSize": 1.5,
+        "edgeBlend": 6,
+        "choke": 0,
+        "grow": 0,
+        "alphaOp": 0,
+        "fillOpacity": 100,
+        "colorMatch": 120,
+        "brightnessMatch": 0,
+        "temporalFill": 0,
+        "historyOffset": [
+          0.0,
+          0.0
+        ],
+        "seed": 3,
+        "edgeMode": 1,
+        "qualityTaps": 16,
+        "regionEnable": false,
+        "regionCenter": [
+          0.5,
+          0.5
+        ],
+        "regionSize": 100,
+        "regionSoft": 40,
+        "regionInvert": false,
+        "chanR": 100,
+        "chanG": 100,
+        "chanB": 100,
+        "chanA": 100,
+        "viewMode": 0,
+        "viewGain": 4,
+        "mixAmt": 100,
+        "blendMode": 0,
+        "brightness": 0,
+        "contrast": 0,
+        "saturation": 100,
+        "hueShift": 0,
+        "gamma": 1,
+        "glowAmt": 0,
+        "glowRadius": 40,
+        "grainAmt": 0,
+        "vignetteAmt": 0,
+        "opacity": 100
+      }
+    },
+    {
+      "id": "film-scratch",
+      "name": "Film Scratch",
+      "set": {
+        "holeSource": 3,
+        "threshold": 18,
+        "maskChannel": 0,
+        "invertMask": false,
+        "keyColor": "#00ff00",
+        "keyTolerance": 25,
+        "keySoftness": 20,
+        "fillMethod": 0,
+        "diffusionStrength": 120,
+        "smoothness": 8,
+        "cloneOffset": [
+          0.15,
+          0.0
+        ],
+        "mirrorAxis": 0,
+        "textureAmt": 45,
+        "textureScale": 1,
+        "detailAmt": 40,
+        "grainFill": 20,
+        "grainSize": 1.5,
+        "edgeBlend": 2,
+        "choke": 0,
+        "grow": 0,
+        "alphaOp": 0,
+        "fillOpacity": 100,
+        "colorMatch": 70,
+        "brightnessMatch": 0,
+        "temporalFill": 0,
+        "historyOffset": [
+          0.0,
+          0.0
+        ],
+        "seed": 3,
+        "edgeMode": 1,
+        "qualityTaps": 16,
+        "regionEnable": false,
+        "regionCenter": [
+          0.5,
+          0.5
+        ],
+        "regionSize": 100,
+        "regionSoft": 40,
+        "regionInvert": false,
+        "chanR": 100,
+        "chanG": 100,
+        "chanB": 100,
+        "chanA": 100,
+        "viewMode": 0,
+        "viewGain": 4,
+        "mixAmt": 100,
+        "blendMode": 0,
+        "brightness": 0,
+        "contrast": 0,
+        "saturation": 100,
+        "hueShift": 0,
+        "gamma": 1,
+        "glowAmt": 0,
+        "glowRadius": 40,
+        "grainAmt": 0,
+        "vignetteAmt": 0,
+        "opacity": 100
+      }
+    },
+    {
+      "id": "bright-sky-patch",
+      "name": "Bright Sky Patch",
+      "set": {
+        "holeSource": 0,
+        "threshold": 50,
+        "maskChannel": 0,
+        "invertMask": false,
+        "keyColor": "#00ff00",
+        "keyTolerance": 25,
+        "keySoftness": 20,
+        "fillMethod": 0,
+        "diffusionStrength": 120,
+        "smoothness": 20,
+        "cloneOffset": [
+          0.15,
+          0.0
+        ],
+        "mirrorAxis": 0,
+        "textureAmt": 45,
+        "textureScale": 1,
+        "detailAmt": 60,
+        "grainFill": 12,
+        "grainSize": 1.5,
+        "edgeBlend": 6,
+        "choke": 0,
+        "grow": 0,
+        "alphaOp": 0,
+        "fillOpacity": 100,
+        "colorMatch": 130,
+        "brightnessMatch": 0.25,
+        "temporalFill": 0,
+        "historyOffset": [
+          0.0,
+          0.0
+        ],
+        "seed": 3,
+        "edgeMode": 1,
+        "qualityTaps": 16,
+        "regionEnable": false,
+        "regionCenter": [
+          0.5,
+          0.5
+        ],
+        "regionSize": 100,
+        "regionSoft": 40,
+        "regionInvert": false,
+        "chanR": 100,
+        "chanG": 100,
+        "chanB": 100,
+        "chanA": 100,
+        "viewMode": 0,
+        "viewGain": 4,
+        "mixAmt": 100,
+        "blendMode": 0,
+        "brightness": 0,
+        "contrast": 0,
+        "saturation": 100,
+        "hueShift": 0,
+        "gamma": 1,
+        "glowAmt": 0,
+        "glowRadius": 40,
+        "grainAmt": 0,
+        "vignetteAmt": 0,
+        "opacity": 100
+      }
+    },
+    {
+      "id": "subtle-blend",
+      "name": "Subtle Blend",
+      "set": {
+        "holeSource": 0,
+        "threshold": 50,
+        "maskChannel": 0,
+        "invertMask": false,
+        "keyColor": "#00ff00",
+        "keyTolerance": 25,
+        "keySoftness": 20,
+        "fillMethod": 0,
+        "diffusionStrength": 120,
+        "smoothness": 8,
+        "cloneOffset": [
+          0.15,
+          0.0
+        ],
+        "mirrorAxis": 0,
+        "textureAmt": 55,
+        "textureScale": 1,
+        "detailAmt": 60,
+        "grainFill": 12,
+        "grainSize": 1.5,
+        "edgeBlend": 16,
+        "choke": 0,
+        "grow": 0,
+        "alphaOp": 0,
+        "fillOpacity": 65,
+        "colorMatch": 70,
+        "brightnessMatch": 0,
+        "temporalFill": 0,
+        "historyOffset": [
+          0.0,
+          0.0
+        ],
+        "seed": 3,
+        "edgeMode": 1,
+        "qualityTaps": 16,
+        "regionEnable": false,
+        "regionCenter": [
+          0.5,
+          0.5
+        ],
+        "regionSize": 100,
+        "regionSoft": 40,
+        "regionInvert": false,
+        "chanR": 100,
+        "chanG": 100,
+        "chanB": 100,
+        "chanA": 100,
+        "viewMode": 0,
+        "viewGain": 4,
+        "mixAmt": 100,
+        "blendMode": 0,
+        "brightness": 0,
+        "contrast": 0,
+        "saturation": 100,
+        "hueShift": 0,
+        "gamma": 1,
+        "glowAmt": 0,
+        "glowRadius": 40,
+        "grainAmt": 0,
+        "vignetteAmt": 0,
+        "opacity": 100
+      }
+    }
+  ],
+  "passes": [
+    {
+      "shader": "pass1.frag",
+      "target": "fxa"
+    },
+    {
+      "shader": "pass2.frag",
+      "target": "fxb",
+      "inputs": {
+        "fxa": "fxa"
+      }
+    },
+    {
+      "shader": "pass3.frag",
+      "target": "fxc",
+      "inputs": {
+        "fxb": "fxb"
+      }
+    },
+    {
+      "shader": "pass4.frag",
+      "target": "fxd",
+      "inputs": {
+        "fxc": "fxc"
+      }
+    },
+    {
+      "shader": "pass5.frag",
+      "target": "fxe",
+      "inputs": {
+        "fxd": "fxd"
+      }
+    },
+    {
+      "shader": "pass6.frag",
+      "inputs": {
+        "fxe": "fxe"
+      }
+    }
+  ],
+  "margin": 128,
+  "uses": [
+    "history"
+  ]
+}

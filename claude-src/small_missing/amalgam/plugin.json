@@ -1,0 +1,639 @@
+{
+  "aureaPlugin": 3.1,
+  "id": "community.pssx.amalgam",
+  "version": "1.0.0",
+  "author": "aurea-plugins (independent implementation)",
+  "name": {
+    "en": "Amalgam",
+    "pt-BR": "Amalgam"
+  },
+  "description": {
+    "en": "Morphs one shot into a target layer with a seamless frequency blend: both images are split into Laplacian-style bands and each band blends through a brightness/directional mask, so seams disappear. Without a target layer a mirrored, graded copy of the source stands in so the transition still reads. Independent counterpart of the Pixel Sorter Studio tool \"Amalgam\" for AUREA, written from scratch. Not affiliated with or endorsed by Pixel Sorter Studio.",
+    "pt-BR": "Morphs one shot into a target layer with a seamless frequency blend: both images are split into Laplacian-style bands and each band blends through a brightness/directional mask, so seams disappear. Without a target layer a mirrored, graded copy of the source stands in so the transition still reads. Equivalente independente da ferramenta \"Amalgam\" da Pixel Sorter Studio para o AUREA, escrito do zero. Sem vinculo com a Pixel Sorter Studio."
+  },
+  "category": "Pixel Sorter Studio",
+  "kind": "shader",
+  "params": [
+    {
+      "id": "targetLayer",
+      "type": "layerImage",
+      "label": "Target Layer"
+    },
+    {
+      "id": "resizeMode",
+      "type": "enum",
+      "label": "Resize",
+      "options": [
+        "Off",
+        "Target To Source",
+        "Source To Target"
+      ],
+      "default": 1
+    },
+    {
+      "id": "swapLayers",
+      "type": "bool",
+      "label": "Swap Source / Target",
+      "default": false
+    },
+    {
+      "id": "maskMode",
+      "type": "enum",
+      "label": "Mask",
+      "options": [
+        "Target Brightness",
+        "Source Brightness",
+        "Full"
+      ],
+      "default": 0
+    },
+    {
+      "id": "directionMode",
+      "type": "enum",
+      "label": "Direction",
+      "options": [
+        "None",
+        "Left To Right",
+        "Right To Left",
+        "Top To Bottom",
+        "Bottom To Top",
+        "Diagonal"
+      ],
+      "default": 0
+    },
+    {
+      "id": "transitionPct",
+      "type": "float",
+      "label": "Transition (%)",
+      "default": 52,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "smoothness",
+      "type": "float",
+      "label": "Smoothness (%)",
+      "default": 42,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "pyramidLevels",
+      "type": "float",
+      "label": "Pyramid Levels",
+      "default": 6,
+      "min": 1,
+      "max": 10
+    },
+    {
+      "id": "invertMask",
+      "type": "bool",
+      "label": "Invert Mask",
+      "default": false
+    },
+    {
+      "id": "warpAmount",
+      "type": "float",
+      "label": "Warp Toward Target (px)",
+      "default": 14,
+      "min": 0,
+      "max": 120
+    },
+    {
+      "id": "warpScale",
+      "type": "float",
+      "label": "Warp Scale (px)",
+      "default": 90,
+      "min": 10,
+      "max": 500
+    },
+    {
+      "id": "colorMatch",
+      "type": "float",
+      "label": "Colour Match (%)",
+      "default": 30,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "detailBoost",
+      "type": "float",
+      "label": "Detail Preserve (%)",
+      "default": 40,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "seamGlow",
+      "type": "float",
+      "label": "Seam Glow (%)",
+      "default": 0,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "seamColor",
+      "type": "color",
+      "label": "Seam Color",
+      "default": "#FFD23D"
+    },
+    {
+      "id": "fallbackMode",
+      "type": "enum",
+      "label": "No-Target Fallback",
+      "options": [
+        "Mirrored Grade",
+        "Blurred Echo",
+        "Hue Shifted"
+      ],
+      "default": 0
+    },
+    {
+      "id": "seed",
+      "type": "int",
+      "label": "Random Seed",
+      "default": 7,
+      "min": 0,
+      "max": 999
+    },
+    {
+      "id": "quality",
+      "type": "enum",
+      "label": "Quality",
+      "options": [
+        "Fast (16 taps)",
+        "Medium (32 taps)",
+        "High (48 taps)",
+        "Ultra (64 taps)"
+      ],
+      "default": 1
+    },
+    {
+      "id": "edgeMode",
+      "type": "enum",
+      "label": "Edge Handling",
+      "options": [
+        "Transparent",
+        "Extend Edge Pixels",
+        "Wrap Around",
+        "Mirror"
+      ],
+      "default": 1
+    },
+    {
+      "id": "softenAmount",
+      "type": "float",
+      "label": "Soften With Source Blur (%)",
+      "default": 0,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "detailEnhance",
+      "type": "float",
+      "label": "Detail Enhance (%)",
+      "default": 0,
+      "min": -100,
+      "max": 200
+    },
+    {
+      "id": "detailRadius",
+      "type": "float",
+      "label": "Detail Radius (px)",
+      "default": 6,
+      "min": 1,
+      "max": 60
+    },
+    {
+      "id": "chromaAmount",
+      "type": "float",
+      "label": "Chromatic Shift (px)",
+      "default": 0,
+      "min": 0,
+      "max": 24
+    },
+    {
+      "id": "chromaAngle",
+      "type": "angle",
+      "label": "Chromatic Shift Angle",
+      "default": 90,
+      "min": -360,
+      "max": 360
+    },
+    {
+      "id": "highlightProtect",
+      "type": "float",
+      "label": "Highlight Protect (%)",
+      "default": 0,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "shadowLift",
+      "type": "float",
+      "label": "Shadow Lift (%)",
+      "default": 0,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "alphaFeather",
+      "type": "float",
+      "label": "Alpha Feather (%)",
+      "default": 0,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "viewMode",
+      "type": "enum",
+      "label": "View",
+      "options": [
+        "Result",
+        "Alpha",
+        "Luma",
+        "Edges",
+        "Split With Original"
+      ],
+      "default": 0
+    },
+    {
+      "id": "outBlackLevel",
+      "type": "float",
+      "label": "Output Black Level (%)",
+      "default": 0,
+      "min": -30,
+      "max": 60
+    },
+    {
+      "id": "outWhiteLevel",
+      "type": "float",
+      "label": "Output White Level (%)",
+      "default": 100,
+      "min": 40,
+      "max": 200
+    },
+    {
+      "id": "outAlphaGain",
+      "type": "float",
+      "label": "Output Alpha Gain (%)",
+      "default": 100,
+      "min": 0,
+      "max": 200
+    },
+    {
+      "id": "preSharpen",
+      "type": "float",
+      "label": "Pre Sharpen (%)",
+      "default": 0,
+      "min": 0,
+      "max": 150
+    },
+    {
+      "id": "preSharpenRadius",
+      "type": "float",
+      "label": "Pre Sharpen Radius (px)",
+      "default": 3,
+      "min": 0.5,
+      "max": 20
+    },
+    {
+      "id": "gradeBrightness",
+      "type": "float",
+      "label": "Grade: Brightness (%)",
+      "default": 100,
+      "min": 0,
+      "max": 300
+    },
+    {
+      "id": "gradeContrast",
+      "type": "float",
+      "label": "Grade: Contrast (%)",
+      "default": 100,
+      "min": 0,
+      "max": 300
+    },
+    {
+      "id": "gradeSaturation",
+      "type": "float",
+      "label": "Grade: Saturation (%)",
+      "default": 100,
+      "min": 0,
+      "max": 300
+    },
+    {
+      "id": "gradeHue",
+      "type": "angle",
+      "label": "Grade: Hue Shift",
+      "default": 0,
+      "min": -360,
+      "max": 360
+    },
+    {
+      "id": "gradeGamma",
+      "type": "float",
+      "label": "Grade: Gamma",
+      "default": 1.0,
+      "min": 0.2,
+      "max": 3
+    },
+    {
+      "id": "gradeTemperature",
+      "type": "float",
+      "label": "Grade: Temperature (%)",
+      "default": 0,
+      "min": -100,
+      "max": 100
+    },
+    {
+      "id": "gradeTint",
+      "type": "float",
+      "label": "Grade: Tint G-M (%)",
+      "default": 0,
+      "min": -100,
+      "max": 100
+    },
+    {
+      "id": "bloomAmount",
+      "type": "float",
+      "label": "Finish Bloom (%)",
+      "default": 0,
+      "min": 0,
+      "max": 300
+    },
+    {
+      "id": "bloomRadius",
+      "type": "float",
+      "label": "Finish Bloom Radius (px)",
+      "default": 36,
+      "min": 0,
+      "max": 300
+    },
+    {
+      "id": "bloomThreshold",
+      "type": "float",
+      "label": "Finish Bloom Threshold (%)",
+      "default": 60,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "grainAmount",
+      "type": "float",
+      "label": "Film Grain (%)",
+      "default": 0,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "grainSize",
+      "type": "float",
+      "label": "Grain Size (px)",
+      "default": 1.5,
+      "min": 0.5,
+      "max": 8
+    },
+    {
+      "id": "grainAnimated",
+      "type": "bool",
+      "label": "Animated Grain",
+      "default": true
+    },
+    {
+      "id": "vignetteAmount",
+      "type": "float",
+      "label": "Vignette (%)",
+      "default": 0,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "vignetteRadius",
+      "type": "float",
+      "label": "Vignette Radius (%)",
+      "default": 68,
+      "min": 5,
+      "max": 150
+    },
+    {
+      "id": "vignetteSoftness",
+      "type": "float",
+      "label": "Vignette Softness (%)",
+      "default": 45,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "pulseAmount",
+      "type": "float",
+      "label": "Pulse Animation (%)",
+      "default": 0,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "pulseSpeed",
+      "type": "float",
+      "label": "Pulse Speed (Hz)",
+      "default": 0.5,
+      "min": 0,
+      "max": 10
+    },
+    {
+      "id": "masterBlendMode",
+      "type": "enum",
+      "label": "Master Blend Mode",
+      "options": [
+        "Normal",
+        "Add",
+        "Screen",
+        "Overlay",
+        "Soft Light",
+        "Lighten",
+        "Multiply"
+      ],
+      "default": 0
+    },
+    {
+      "id": "masterMix",
+      "type": "float",
+      "label": "Master Mix With Original (%)",
+      "default": 100,
+      "min": 0,
+      "max": 100
+    }
+  ],
+  "presets": [
+    {
+      "id": "default",
+      "name": "Default",
+      "set": {
+        "resizeMode": 1,
+        "swapLayers": false,
+        "maskMode": 0,
+        "directionMode": 0,
+        "transitionPct": 52,
+        "smoothness": 42,
+        "pyramidLevels": 6,
+        "invertMask": false,
+        "warpAmount": 14,
+        "warpScale": 90,
+        "colorMatch": 30,
+        "detailBoost": 40,
+        "seamGlow": 0,
+        "seamColor": "#FFD23D",
+        "fallbackMode": 0,
+        "seed": 7,
+        "quality": 1,
+        "edgeMode": 1,
+        "softenAmount": 0,
+        "detailEnhance": 0,
+        "detailRadius": 6,
+        "chromaAmount": 0,
+        "chromaAngle": 90,
+        "highlightProtect": 0,
+        "shadowLift": 0,
+        "alphaFeather": 0,
+        "viewMode": 0,
+        "outBlackLevel": 0,
+        "outWhiteLevel": 100,
+        "outAlphaGain": 100,
+        "preSharpen": 0,
+        "preSharpenRadius": 3,
+        "gradeBrightness": 100,
+        "gradeContrast": 100,
+        "gradeSaturation": 100,
+        "gradeHue": 0,
+        "gradeGamma": 1.0,
+        "gradeTemperature": 0,
+        "gradeTint": 0,
+        "bloomAmount": 0,
+        "bloomRadius": 36,
+        "bloomThreshold": 60,
+        "grainAmount": 0,
+        "grainSize": 1.5,
+        "grainAnimated": true,
+        "vignetteAmount": 0,
+        "vignetteRadius": 68,
+        "vignetteSoftness": 45,
+        "pulseAmount": 0,
+        "pulseSpeed": 0.5,
+        "masterBlendMode": 0,
+        "masterMix": 100
+      }
+    },
+    {
+      "id": "halfway-morph",
+      "name": "Halfway Morph",
+      "set": {
+        "transitionPct": 50
+      }
+    },
+    {
+      "id": "early-reveal",
+      "name": "Early Reveal",
+      "set": {
+        "transitionPct": 24,
+        "smoothness": 25
+      }
+    },
+    {
+      "id": "late-reveal",
+      "name": "Late Reveal",
+      "set": {
+        "transitionPct": 78,
+        "smoothness": 60
+      }
+    },
+    {
+      "id": "seamless-wipe",
+      "name": "Seamless Wipe",
+      "set": {
+        "maskMode": 2,
+        "directionMode": 1,
+        "transitionPct": 50,
+        "pyramidLevels": 9
+      }
+    },
+    {
+      "id": "diagonal-wipe",
+      "name": "Diagonal Wipe",
+      "set": {
+        "maskMode": 2,
+        "directionMode": 5,
+        "transitionPct": 55
+      }
+    },
+    {
+      "id": "source-luma-mask",
+      "name": "Source Luma Mask",
+      "set": {
+        "maskMode": 1,
+        "transitionPct": 48
+      }
+    },
+    {
+      "id": "hard-seam",
+      "name": "Hard Seam",
+      "set": {
+        "pyramidLevels": 1,
+        "smoothness": 6
+      }
+    },
+    {
+      "id": "deep-pyramid",
+      "name": "Deep Pyramid",
+      "set": {
+        "pyramidLevels": 10,
+        "smoothness": 75
+      }
+    },
+    {
+      "id": "warped-morph",
+      "name": "Warped Morph",
+      "set": {
+        "warpAmount": 55,
+        "warpScale": 140
+      }
+    },
+    {
+      "id": "glowing-seam",
+      "name": "Glowing Seam",
+      "set": {
+        "seamGlow": 80,
+        "smoothness": 30
+      }
+    },
+    {
+      "id": "inverted-reveal",
+      "name": "Inverted Reveal",
+      "set": {
+        "invertMask": true,
+        "transitionPct": 52
+      }
+    },
+    {
+      "id": "swapped-direction",
+      "name": "Swapped Direction",
+      "set": {
+        "swapLayers": true,
+        "transitionPct": 45
+      }
+    },
+    {
+      "id": "top-down-blend",
+      "name": "Top Down Blend",
+      "set": {
+        "directionMode": 3,
+        "maskMode": 2,
+        "transitionPct": 52
+      }
+    }
+  ],
+  "passes": [
+    {
+      "shader": "pass1.frag"
+    }
+  ],
+  "margin": 128
+}

@@ -1,0 +1,796 @@
+{
+  "aureaPlugin": 3.1,
+  "id": "community.crossphere.normlight",
+  "version": "1.0.0",
+  "author": "aurea-plugins (independent implementation)",
+  "name": {
+    "en": "NormLight",
+    "pt-BR": "NormLight"
+  },
+  "description": {
+    "en": "Relight a 2D layer from normal and depth maps: point, spot, parallel and ambient lights, Lambert / toon / wrapped shading, specular with roughness and metalness, backlight and rimlight edge masks, Fresnel reflection and refraction. Independent counterpart of the CROSSPHERE tool \"NormLight\" for AUREA, written from scratch. Not affiliated with or endorsed by CROSSPHERE or aescripts.",
+    "pt-BR": "Relight a 2D layer from normal and depth maps: point, spot, parallel and ambient lights, Lambert / toon / wrapped shading, specular with roughness and metalness, backlight and rimlight edge masks, Fresnel reflection and refraction. Independent counterpart of the CROSSPHERE tool \"NormLight\" for AUREA, written from scratch. Not affiliated with or endorsed by CROSSPHERE or aescripts."
+  },
+  "category": "CROSSPHERE Lighting",
+  "kind": "shader",
+  "params": [
+    {
+      "id": "normalLayer",
+      "type": "layerImage",
+      "label": "Normal Map Layer"
+    },
+    {
+      "id": "depthLayer",
+      "type": "layerImage",
+      "label": "Depth Map Layer"
+    },
+    {
+      "id": "envLayer",
+      "type": "layerImage",
+      "label": "Environment / HDRI Layer"
+    },
+    {
+      "id": "bgLayer",
+      "type": "layerImage",
+      "label": "Background Layer (Refraction)"
+    },
+    {
+      "id": "lightType",
+      "type": "enum",
+      "label": "Light Type",
+      "options": [
+        "Point",
+        "Spot",
+        "Parallel",
+        "Ambient"
+      ],
+      "default": 0
+    },
+    {
+      "id": "lightPos",
+      "type": "point",
+      "label": "Light Position",
+      "default": [
+        0.32,
+        0.28
+      ]
+    },
+    {
+      "id": "lightHeight",
+      "type": "float",
+      "label": "Light Height (%)",
+      "default": 55,
+      "min": 1,
+      "max": 300
+    },
+    {
+      "id": "lightColor",
+      "type": "color",
+      "label": "Light Color",
+      "default": "#FFD9A8"
+    },
+    {
+      "id": "lightIntensity",
+      "type": "float",
+      "label": "Light Intensity (%)",
+      "default": 135,
+      "min": 0,
+      "max": 500
+    },
+    {
+      "id": "lightFalloff",
+      "type": "float",
+      "label": "Light Falloff Radius (%)",
+      "default": 85,
+      "min": 5,
+      "max": 300
+    },
+    {
+      "id": "spotAngle",
+      "type": "angle",
+      "label": "Spot Cone Angle",
+      "default": 42,
+      "min": -360,
+      "max": 360
+    },
+    {
+      "id": "spotSoftness",
+      "type": "float",
+      "label": "Spot Softness (%)",
+      "default": 55,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "ambientColor",
+      "type": "color",
+      "label": "Ambient Color",
+      "default": "#33415E"
+    },
+    {
+      "id": "ambientIntensity",
+      "type": "float",
+      "label": "Ambient Intensity (%)",
+      "default": 38,
+      "min": 0,
+      "max": 300
+    },
+    {
+      "id": "diffuseAmount",
+      "type": "float",
+      "label": "Diffuse Amount (%)",
+      "default": 100,
+      "min": 0,
+      "max": 300
+    },
+    {
+      "id": "normalSource",
+      "type": "enum",
+      "label": "Normal Source",
+      "options": [
+        "Normal Layer / Image",
+        "From Image Relief",
+        "From Depth Map"
+      ],
+      "default": 0
+    },
+    {
+      "id": "normalStrength",
+      "type": "float",
+      "label": "Normal Strength (%)",
+      "default": 120,
+      "min": 0,
+      "max": 400
+    },
+    {
+      "id": "reliefBlur",
+      "type": "float",
+      "label": "Relief Blur (px)",
+      "default": 2.0,
+      "min": 0,
+      "max": 24
+    },
+    {
+      "id": "invertNormalX",
+      "type": "bool",
+      "label": "Invert Normal X",
+      "default": false
+    },
+    {
+      "id": "invertNormalY",
+      "type": "bool",
+      "label": "Invert Normal Y",
+      "default": true
+    },
+    {
+      "id": "invertNormalZ",
+      "type": "bool",
+      "label": "Invert Normal Z",
+      "default": false
+    },
+    {
+      "id": "normalSwap",
+      "type": "enum",
+      "label": "Normal Channel Swap",
+      "options": [
+        "RGB = XYZ",
+        "RBG = XZY",
+        "GRB = YXZ",
+        "BGR = ZYX"
+      ],
+      "default": 0
+    },
+    {
+      "id": "depthStrength",
+      "type": "float",
+      "label": "Depth Strength (%)",
+      "default": 60,
+      "min": 0,
+      "max": 300
+    },
+    {
+      "id": "depthScale",
+      "type": "float",
+      "label": "Depth Scale (%)",
+      "default": 100,
+      "min": 1,
+      "max": 400
+    },
+    {
+      "id": "invertDepth",
+      "type": "bool",
+      "label": "Invert Depth",
+      "default": false
+    },
+    {
+      "id": "shadingMode",
+      "type": "enum",
+      "label": "Shading Mode",
+      "options": [
+        "Lambert",
+        "Toon",
+        "Wrapped"
+      ],
+      "default": 0
+    },
+    {
+      "id": "toonSteps",
+      "type": "int",
+      "label": "Toon Steps",
+      "default": 4,
+      "min": 2,
+      "max": 12
+    },
+    {
+      "id": "toonSoftness",
+      "type": "float",
+      "label": "Toon Softness (%)",
+      "default": 18,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "wrapAmount",
+      "type": "float",
+      "label": "Wrap Amount (%)",
+      "default": 45,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "shadowAmount",
+      "type": "float",
+      "label": "Self Shadow (%)",
+      "default": 35,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "specularAmount",
+      "type": "float",
+      "label": "Specular Amount (%)",
+      "default": 55,
+      "min": 0,
+      "max": 400
+    },
+    {
+      "id": "specularColor",
+      "type": "color",
+      "label": "Specular Color",
+      "default": "#FFFFFF"
+    },
+    {
+      "id": "roughness",
+      "type": "float",
+      "label": "Roughness (%)",
+      "default": 38,
+      "min": 1,
+      "max": 100
+    },
+    {
+      "id": "metalness",
+      "type": "float",
+      "label": "Metalness (%)",
+      "default": 12,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "fresnelAmount",
+      "type": "float",
+      "label": "Fresnel Amount (%)",
+      "default": 35,
+      "min": 0,
+      "max": 300
+    },
+    {
+      "id": "fresnelPower",
+      "type": "float",
+      "label": "Fresnel Power",
+      "default": 3.0,
+      "min": 0.5,
+      "max": 10
+    },
+    {
+      "id": "backlightAmount",
+      "type": "float",
+      "label": "Backlight Amount (%)",
+      "default": 30,
+      "min": 0,
+      "max": 300
+    },
+    {
+      "id": "backlightColor",
+      "type": "color",
+      "label": "Backlight Color",
+      "default": "#FFB37A"
+    },
+    {
+      "id": "rimAmount",
+      "type": "float",
+      "label": "Rimlight Amount (%)",
+      "default": 45,
+      "min": 0,
+      "max": 300
+    },
+    {
+      "id": "rimColor",
+      "type": "color",
+      "label": "Rimlight Color",
+      "default": "#9FD0FF"
+    },
+    {
+      "id": "rimWidth",
+      "type": "float",
+      "label": "Rim Width (px)",
+      "default": 7,
+      "min": 0.5,
+      "max": 60
+    },
+    {
+      "id": "edgeMaskSource",
+      "type": "enum",
+      "label": "Edge Mask Source",
+      "options": [
+        "Alpha",
+        "Depth",
+        "Normal Facing"
+      ],
+      "default": 0
+    },
+    {
+      "id": "reflectionAmount",
+      "type": "float",
+      "label": "Reflection Amount (%)",
+      "default": 22,
+      "min": 0,
+      "max": 200
+    },
+    {
+      "id": "reflectionBlur",
+      "type": "float",
+      "label": "Reflection Blur (px)",
+      "default": 6,
+      "min": 0,
+      "max": 60
+    },
+    {
+      "id": "refractionAmount",
+      "type": "float",
+      "label": "Refraction Amount (%)",
+      "default": 0,
+      "min": 0,
+      "max": 200
+    },
+    {
+      "id": "ior",
+      "type": "float",
+      "label": "Index of Refraction",
+      "default": 1.42,
+      "min": 1.0,
+      "max": 2.5
+    },
+    {
+      "id": "envRotation",
+      "type": "angle",
+      "label": "Environment Rotation",
+      "default": 0,
+      "min": -360,
+      "max": 360
+    },
+    {
+      "id": "viewMode",
+      "type": "enum",
+      "label": "View",
+      "options": [
+        "Result",
+        "Normal Map",
+        "Depth Map",
+        "Lighting Only",
+        "Edge Mask"
+      ],
+      "default": 0
+    },
+    {
+      "id": "gradeBrightness",
+      "type": "float",
+      "label": "Grade: Brightness (%)",
+      "default": 100,
+      "min": 0,
+      "max": 300
+    },
+    {
+      "id": "gradeContrast",
+      "type": "float",
+      "label": "Grade: Contrast (%)",
+      "default": 100,
+      "min": 0,
+      "max": 300
+    },
+    {
+      "id": "gradeSaturation",
+      "type": "float",
+      "label": "Grade: Saturation (%)",
+      "default": 100,
+      "min": 0,
+      "max": 300
+    },
+    {
+      "id": "gradeHue",
+      "type": "angle",
+      "label": "Grade: Hue Shift",
+      "default": 0,
+      "min": -360,
+      "max": 360
+    },
+    {
+      "id": "gradeGamma",
+      "type": "float",
+      "label": "Grade: Gamma",
+      "default": 1.0,
+      "min": 0.2,
+      "max": 3
+    },
+    {
+      "id": "gradeTemperature",
+      "type": "float",
+      "label": "Grade: Temperature (%)",
+      "default": 0,
+      "min": -100,
+      "max": 100
+    },
+    {
+      "id": "gradeTint",
+      "type": "float",
+      "label": "Grade: Tint G-M (%)",
+      "default": 0,
+      "min": -100,
+      "max": 100
+    },
+    {
+      "id": "highlightGlow",
+      "type": "float",
+      "label": "Finish Highlight Glow (%)",
+      "default": 0,
+      "min": 0,
+      "max": 300
+    },
+    {
+      "id": "glowThreshold",
+      "type": "float",
+      "label": "Finish Glow Threshold (%)",
+      "default": 65,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "grainAmount",
+      "type": "float",
+      "label": "Finish Film Grain (%)",
+      "default": 0,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "grainSize",
+      "type": "float",
+      "label": "Finish Grain Size (px)",
+      "default": 1.5,
+      "min": 0.5,
+      "max": 8
+    },
+    {
+      "id": "vignetteAmount",
+      "type": "float",
+      "label": "Vignette (%)",
+      "default": 0,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "vignetteRadius",
+      "type": "float",
+      "label": "Vignette Radius (%)",
+      "default": 70,
+      "min": 5,
+      "max": 150
+    },
+    {
+      "id": "pulseAmount",
+      "type": "float",
+      "label": "Pulse Animation (%)",
+      "default": 0,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "masterBlendMode",
+      "type": "enum",
+      "label": "Master Blend Mode",
+      "options": [
+        "Normal",
+        "Add",
+        "Screen",
+        "Overlay",
+        "Soft Light",
+        "Lighten",
+        "Multiply"
+      ],
+      "default": 0
+    },
+    {
+      "id": "masterMix",
+      "type": "float",
+      "label": "Master Mix With Original (%)",
+      "default": 100,
+      "min": 0,
+      "max": 100
+    }
+  ],
+  "presets": [
+    {
+      "id": "default",
+      "name": "Default",
+      "set": {
+        "lightType": 0,
+        "lightPos": [
+          0.32,
+          0.28
+        ],
+        "lightHeight": 55,
+        "lightColor": "#FFD9A8",
+        "lightIntensity": 135,
+        "lightFalloff": 85,
+        "spotAngle": 42,
+        "spotSoftness": 55,
+        "ambientColor": "#33415E",
+        "ambientIntensity": 38,
+        "diffuseAmount": 100,
+        "normalSource": 0,
+        "normalStrength": 120,
+        "reliefBlur": 2.0,
+        "invertNormalX": false,
+        "invertNormalY": true,
+        "invertNormalZ": false,
+        "normalSwap": 0,
+        "depthStrength": 60,
+        "depthScale": 100,
+        "invertDepth": false,
+        "shadingMode": 0,
+        "toonSteps": 4,
+        "toonSoftness": 18,
+        "wrapAmount": 45,
+        "shadowAmount": 35,
+        "specularAmount": 55,
+        "specularColor": "#FFFFFF",
+        "roughness": 38,
+        "metalness": 12,
+        "fresnelAmount": 35,
+        "fresnelPower": 3.0,
+        "backlightAmount": 30,
+        "backlightColor": "#FFB37A",
+        "rimAmount": 45,
+        "rimColor": "#9FD0FF",
+        "rimWidth": 7,
+        "edgeMaskSource": 0,
+        "reflectionAmount": 22,
+        "reflectionBlur": 6,
+        "refractionAmount": 0,
+        "ior": 1.42,
+        "envRotation": 0,
+        "viewMode": 0,
+        "gradeBrightness": 100,
+        "gradeContrast": 100,
+        "gradeSaturation": 100,
+        "gradeHue": 0,
+        "gradeGamma": 1.0,
+        "gradeTemperature": 0,
+        "gradeTint": 0,
+        "highlightGlow": 0,
+        "glowThreshold": 65,
+        "grainAmount": 0,
+        "grainSize": 1.5,
+        "vignetteAmount": 0,
+        "vignetteRadius": 70,
+        "pulseAmount": 0,
+        "masterBlendMode": 0,
+        "masterMix": 100
+      }
+    },
+    {
+      "id": "warm-point-light",
+      "name": "Warm Point Light",
+      "set": {
+        "lightType": 0,
+        "lightPos": [
+          0.25,
+          0.2
+        ],
+        "lightColor": "#FFC98A",
+        "lightIntensity": 180,
+        "ambientIntensity": 22,
+        "specularAmount": 80,
+        "rimAmount": 60
+      }
+    },
+    {
+      "id": "cool-spot-stage",
+      "name": "Cool Spot Stage",
+      "set": {
+        "lightType": 1,
+        "lightPos": [
+          0.5,
+          0.12
+        ],
+        "spotAngle": 30,
+        "lightColor": "#BFD9FF",
+        "lightIntensity": 220,
+        "ambientColor": "#10182E",
+        "ambientIntensity": 30,
+        "backlightAmount": 70
+      }
+    },
+    {
+      "id": "sun-parallel",
+      "name": "Sun Parallel",
+      "set": {
+        "lightType": 2,
+        "lightPos": [
+          0.85,
+          0.15
+        ],
+        "lightColor": "#FFF2D8",
+        "lightIntensity": 165,
+        "shadowAmount": 65,
+        "ambientIntensity": 45,
+        "specularAmount": 35
+      }
+    },
+    {
+      "id": "toon-cel-shade",
+      "name": "Toon Cel Shade",
+      "set": {
+        "shadingMode": 1,
+        "toonSteps": 3,
+        "toonSoftness": 6,
+        "normalStrength": 170,
+        "specularAmount": 18,
+        "rimAmount": 85,
+        "rimColor": "#FFE9A8",
+        "ambientIntensity": 55
+      }
+    },
+    {
+      "id": "soft-wrapped-skin",
+      "name": "Soft Wrapped Skin",
+      "set": {
+        "shadingMode": 2,
+        "wrapAmount": 75,
+        "lightColor": "#FFD7C2",
+        "lightIntensity": 115,
+        "roughness": 72,
+        "specularAmount": 28,
+        "fresnelAmount": 55
+      }
+    },
+    {
+      "id": "chrome-metal",
+      "name": "Chrome Metal",
+      "set": {
+        "metalness": 92,
+        "roughness": 14,
+        "reflectionAmount": 150,
+        "diffuseAmount": 35,
+        "specularAmount": 190,
+        "ambientIntensity": 18,
+        "normalStrength": 150
+      }
+    },
+    {
+      "id": "glass-refraction",
+      "name": "Glass Refraction",
+      "set": {
+        "refractionAmount": 130,
+        "ior": 1.52,
+        "reflectionAmount": 90,
+        "fresnelAmount": 130,
+        "fresnelPower": 2.2,
+        "diffuseAmount": 55,
+        "specularAmount": 160
+      }
+    },
+    {
+      "id": "neon-rim-night",
+      "name": "Neon Rim Night",
+      "set": {
+        "ambientColor": "#0A0E24",
+        "ambientIntensity": 34,
+        "lightColor": "#7A5CFF",
+        "rimAmount": 190,
+        "rimColor": "#37E0FF",
+        "backlightAmount": 120,
+        "backlightColor": "#FF4FD8",
+        "lightIntensity": 95
+      }
+    },
+    {
+      "id": "golden-backlight",
+      "name": "Golden Backlight",
+      "set": {
+        "lightPos": [
+          0.5,
+          0.45
+        ],
+        "lightHeight": 22,
+        "backlightAmount": 210,
+        "backlightColor": "#FFB04F",
+        "diffuseAmount": 60,
+        "ambientIntensity": 26,
+        "rimAmount": 90
+      }
+    },
+    {
+      "id": "flat-ambient-only",
+      "name": "Flat Ambient Only",
+      "set": {
+        "lightType": 3,
+        "ambientIntensity": 105,
+        "ambientColor": "#E8ECF5",
+        "specularAmount": 0,
+        "rimAmount": 0,
+        "backlightAmount": 0,
+        "reflectionAmount": 0
+      }
+    },
+    {
+      "id": "deep-relief-sculpt",
+      "name": "Deep Relief Sculpt",
+      "set": {
+        "normalSource": 1,
+        "normalStrength": 280,
+        "reliefBlur": 4.5,
+        "depthStrength": 130,
+        "shadowAmount": 80,
+        "lightIntensity": 175,
+        "ambientIntensity": 20
+      }
+    },
+    {
+      "id": "pearl-sheen",
+      "name": "Pearl Sheen",
+      "set": {
+        "roughness": 55,
+        "metalness": 30,
+        "fresnelAmount": 150,
+        "fresnelPower": 1.6,
+        "reflectionAmount": 85,
+        "rimColor": "#FFD6F2",
+        "lightColor": "#FFF0FA",
+        "specularAmount": 95
+      }
+    },
+    {
+      "id": "hard-noir",
+      "name": "Hard Noir",
+      "set": {
+        "lightPos": [
+          0.12,
+          0.3
+        ],
+        "lightHeight": 30,
+        "lightFalloff": 48,
+        "ambientIntensity": 9,
+        "shadowAmount": 90,
+        "normalStrength": 190,
+        "gradeSaturation": 35,
+        "gradeContrast": 128
+      }
+    }
+  ],
+  "passes": [
+    {
+      "shader": "pass1.frag"
+    }
+  ],
+  "margin": 48
+}
