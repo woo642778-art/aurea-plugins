@@ -1,0 +1,706 @@
+{
+  "aureaPlugin": 3.1,
+  "id": "community.ccfx.smear",
+  "version": "3.2.0",
+  "author": "aurea-plugins (independent implementation)",
+  "name": {
+    "en": "CC Smear",
+    "pt-BR": "CC Smear"
+  },
+  "description": {
+    "en": "Drags pixels from one point toward another like wet paint, stretching the image smoothly without tearing. Independent counterpart of the Cycore CC effect \"CC Smear\" for AUREA, written from scratch. Not affiliated with or endorsed by Cycore Systems, Boris FX or Adobe.",
+    "pt-BR": "Drags pixels from one point toward another like wet paint, stretching the image smoothly without tearing. Equivalente independente do efeito Cycore CC \"CC Smear\" para o AUREA, escrito do zero. Sem vinculo com Cycore Systems, Boris FX ou Adobe."
+  },
+  "category": "CC Distort",
+  "kind": "shader",
+  "params": [
+    {
+      "id": "fromPoint",
+      "type": "point",
+      "label": "From",
+      "default": [
+        0.35,
+        0.5
+      ]
+    },
+    {
+      "id": "toPoint",
+      "type": "point",
+      "label": "To",
+      "default": [
+        0.65,
+        0.5
+      ]
+    },
+    {
+      "id": "reach",
+      "type": "float",
+      "label": "Reach",
+      "default": 50,
+      "min": -100,
+      "max": 100
+    },
+    {
+      "id": "radius",
+      "type": "float",
+      "label": "Radius",
+      "default": 50,
+      "min": 0,
+      "max": 4000
+    },
+    {
+      "id": "brushShape",
+      "type": "enum",
+      "label": "Brush Shape",
+      "options": [
+        "Round",
+        "Ellipse",
+        "Directional"
+      ],
+      "default": 0
+    },
+    {
+      "id": "brushAspect",
+      "type": "float",
+      "label": "Brush Aspect (%)",
+      "default": 100,
+      "min": 5,
+      "max": 800
+    },
+    {
+      "id": "brushAngle",
+      "type": "angle",
+      "label": "Brush Angle",
+      "default": 0,
+      "min": -360,
+      "max": 360
+    },
+    {
+      "id": "falloffCurve",
+      "type": "enum",
+      "label": "Falloff Curve",
+      "options": [
+        "Gaussian",
+        "Smoothstep",
+        "Linear",
+        "Inverse Square"
+      ],
+      "default": 0
+    },
+    {
+      "id": "hardness",
+      "type": "float",
+      "label": "Hardness (%)",
+      "default": 50,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "strokeCount",
+      "type": "int",
+      "label": "Stroke Count",
+      "default": 1,
+      "min": 1,
+      "max": 9
+    },
+    {
+      "id": "strokeSpacing",
+      "type": "float",
+      "label": "Stroke Spacing (px)",
+      "default": 26,
+      "min": 0,
+      "max": 500
+    },
+    {
+      "id": "dragCurve",
+      "type": "float",
+      "label": "Drag Curve (%)",
+      "default": 0,
+      "min": -200,
+      "max": 200
+    },
+    {
+      "id": "pressure",
+      "type": "float",
+      "label": "Pressure (%)",
+      "default": 100,
+      "min": 0,
+      "max": 400
+    },
+    {
+      "id": "edgePinning",
+      "type": "float",
+      "label": "Edge Pinning (%)",
+      "default": 0,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "streakAmount",
+      "type": "float",
+      "label": "Streak Blur (%)",
+      "default": 0,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "streakLength",
+      "type": "float",
+      "label": "Streak Length (px)",
+      "default": 40,
+      "min": 0,
+      "max": 600
+    },
+    {
+      "id": "turbulence",
+      "type": "float",
+      "label": "Turbulence (px)",
+      "default": 0,
+      "min": 0,
+      "max": 300
+    },
+    {
+      "id": "turbulenceScale",
+      "type": "float",
+      "label": "Turbulence Scale (%)",
+      "default": 100,
+      "min": 5,
+      "max": 800
+    },
+    {
+      "id": "flowPulse",
+      "type": "float",
+      "label": "Flow Pulse (%)",
+      "default": 0,
+      "min": 0,
+      "max": 200
+    },
+    {
+      "id": "flowSpeed",
+      "type": "float",
+      "label": "Flow Speed (Hz)",
+      "default": 0.5,
+      "min": 0,
+      "max": 10
+    },
+    {
+      "id": "solverSteps",
+      "type": "int",
+      "label": "Solver Steps",
+      "default": 24,
+      "min": 4,
+      "max": 48
+    },
+    {
+      "id": "seed",
+      "type": "int",
+      "label": "Random Seed",
+      "default": 1,
+      "min": 0,
+      "max": 9999
+    },
+    {
+      "id": "quality",
+      "type": "enum",
+      "label": "Quality",
+      "options": [
+        "Fast (16 taps)",
+        "Medium (32 taps)",
+        "High (48 taps)",
+        "Ultra (64 taps)"
+      ],
+      "default": 1
+    },
+    {
+      "id": "edgeMode",
+      "type": "enum",
+      "label": "Edge Mode",
+      "options": [
+        "Transparent",
+        "Extend Edge Pixels",
+        "Wrap Around",
+        "Mirror"
+      ],
+      "default": 0
+    },
+    {
+      "id": "edgeFeather",
+      "type": "float",
+      "label": "Edge Feather (px)",
+      "default": 1,
+      "min": 0,
+      "max": 40
+    },
+    {
+      "id": "sampleSoftness",
+      "type": "float",
+      "label": "Sample Softness (px)",
+      "default": 0,
+      "min": 0,
+      "max": 40
+    },
+    {
+      "id": "chromaticAberration",
+      "type": "float",
+      "label": "Chromatic Aberration (px)",
+      "default": 0,
+      "min": -40,
+      "max": 40
+    },
+    {
+      "id": "sharpenAmount",
+      "type": "float",
+      "label": "Sharpen (%)",
+      "default": 0,
+      "min": 0,
+      "max": 300
+    },
+    {
+      "id": "effectOpacity",
+      "type": "float",
+      "label": "Effect Opacity (%)",
+      "default": 100,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "noiseWarp",
+      "type": "float",
+      "label": "Noise Warp (px)",
+      "default": 0,
+      "min": 0,
+      "max": 200
+    },
+    {
+      "id": "noiseScale",
+      "type": "float",
+      "label": "Noise Scale (%)",
+      "default": 100,
+      "min": 5,
+      "max": 800
+    },
+    {
+      "id": "noiseSpeed",
+      "type": "float",
+      "label": "Noise Speed (Hz)",
+      "default": 0,
+      "min": 0,
+      "max": 10
+    },
+    {
+      "id": "viewMode",
+      "type": "enum",
+      "label": "View",
+      "options": [
+        "Result",
+        "Displacement",
+        "Alpha Matte",
+        "Original"
+      ],
+      "default": 0
+    },
+    {
+      "id": "backgroundMode",
+      "type": "enum",
+      "label": "Background",
+      "options": [
+        "Transparent",
+        "Color",
+        "Original Layer"
+      ],
+      "default": 0
+    },
+    {
+      "id": "backgroundColor",
+      "type": "color",
+      "label": "Background Color",
+      "default": "#101418"
+    },
+    {
+      "id": "backgroundOpacity",
+      "type": "float",
+      "label": "Background Opacity (%)",
+      "default": 100,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "gradeBrightness",
+      "type": "float",
+      "label": "Grade: Brightness (%)",
+      "default": 100,
+      "min": 0,
+      "max": 300
+    },
+    {
+      "id": "gradeContrast",
+      "type": "float",
+      "label": "Grade: Contrast (%)",
+      "default": 100,
+      "min": 0,
+      "max": 300
+    },
+    {
+      "id": "gradeSaturation",
+      "type": "float",
+      "label": "Grade: Saturation (%)",
+      "default": 100,
+      "min": 0,
+      "max": 300
+    },
+    {
+      "id": "gradeHue",
+      "type": "angle",
+      "label": "Grade: Hue Shift",
+      "default": 0,
+      "min": -360,
+      "max": 360
+    },
+    {
+      "id": "gradeGamma",
+      "type": "float",
+      "label": "Grade: Gamma",
+      "default": 1.0,
+      "min": 0.2,
+      "max": 3
+    },
+    {
+      "id": "gradeTemperature",
+      "type": "float",
+      "label": "Grade: Temperature (%)",
+      "default": 0,
+      "min": -100,
+      "max": 100
+    },
+    {
+      "id": "gradeTint",
+      "type": "float",
+      "label": "Grade: Tint G-M (%)",
+      "default": 0,
+      "min": -100,
+      "max": 100
+    },
+    {
+      "id": "bloomAmount",
+      "type": "float",
+      "label": "Finish Bloom (%)",
+      "default": 0,
+      "min": 0,
+      "max": 300
+    },
+    {
+      "id": "bloomRadius",
+      "type": "float",
+      "label": "Finish Bloom Radius (px)",
+      "default": 36,
+      "min": 0,
+      "max": 300
+    },
+    {
+      "id": "bloomThreshold",
+      "type": "float",
+      "label": "Finish Bloom Threshold (%)",
+      "default": 60,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "grainAmount",
+      "type": "float",
+      "label": "Film Grain (%)",
+      "default": 0,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "grainSize",
+      "type": "float",
+      "label": "Grain Size (px)",
+      "default": 1.5,
+      "min": 0.5,
+      "max": 8
+    },
+    {
+      "id": "grainAnimated",
+      "type": "bool",
+      "label": "Animated Grain",
+      "default": true
+    },
+    {
+      "id": "vignetteAmount",
+      "type": "float",
+      "label": "Vignette (%)",
+      "default": 0,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "vignetteRadius",
+      "type": "float",
+      "label": "Vignette Radius (%)",
+      "default": 68,
+      "min": 5,
+      "max": 150
+    },
+    {
+      "id": "vignetteSoftness",
+      "type": "float",
+      "label": "Vignette Softness (%)",
+      "default": 45,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "pulseAmount",
+      "type": "float",
+      "label": "Pulse Animation (%)",
+      "default": 0,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "pulseSpeed",
+      "type": "float",
+      "label": "Pulse Speed (Hz)",
+      "default": 0.5,
+      "min": 0,
+      "max": 10
+    },
+    {
+      "id": "masterBlendMode",
+      "type": "enum",
+      "label": "Master Blend Mode",
+      "options": [
+        "Normal",
+        "Add",
+        "Screen",
+        "Overlay",
+        "Soft Light",
+        "Lighten",
+        "Multiply"
+      ],
+      "default": 0
+    },
+    {
+      "id": "masterMix",
+      "type": "float",
+      "label": "Master Mix With Original (%)",
+      "default": 100,
+      "min": 0,
+      "max": 100
+    }
+  ],
+  "presets": [
+    {
+      "id": "default",
+      "name": "Default",
+      "set": {
+        "fromPoint": [
+          0.35,
+          0.5
+        ],
+        "toPoint": [
+          0.65,
+          0.5
+        ],
+        "reach": 50,
+        "radius": 50,
+        "brushShape": 0,
+        "brushAspect": 100,
+        "brushAngle": 0,
+        "falloffCurve": 0,
+        "hardness": 50,
+        "strokeCount": 1,
+        "strokeSpacing": 26,
+        "dragCurve": 0,
+        "pressure": 100,
+        "edgePinning": 0,
+        "streakAmount": 0,
+        "streakLength": 40,
+        "turbulence": 0,
+        "turbulenceScale": 100,
+        "flowPulse": 0,
+        "flowSpeed": 0.5,
+        "solverSteps": 24,
+        "seed": 1,
+        "quality": 1,
+        "edgeMode": 0,
+        "edgeFeather": 1,
+        "sampleSoftness": 0,
+        "chromaticAberration": 0,
+        "sharpenAmount": 0,
+        "effectOpacity": 100,
+        "noiseWarp": 0,
+        "noiseScale": 100,
+        "noiseSpeed": 0,
+        "viewMode": 0,
+        "backgroundMode": 0,
+        "backgroundColor": "#101418",
+        "backgroundOpacity": 100,
+        "gradeBrightness": 100,
+        "gradeContrast": 100,
+        "gradeSaturation": 100,
+        "gradeHue": 0,
+        "gradeGamma": 1.0,
+        "gradeTemperature": 0,
+        "gradeTint": 0,
+        "bloomAmount": 0,
+        "bloomRadius": 36,
+        "bloomThreshold": 60,
+        "grainAmount": 0,
+        "grainSize": 1.5,
+        "grainAnimated": true,
+        "vignetteAmount": 0,
+        "vignetteRadius": 68,
+        "vignetteSoftness": 45,
+        "pulseAmount": 0,
+        "pulseSpeed": 0.5,
+        "masterBlendMode": 0,
+        "masterMix": 100
+      }
+    },
+    {
+      "id": "wet-paint-drag",
+      "name": "Wet Paint Drag",
+      "set": {
+        "reach": 92,
+        "radius": 120,
+        "streakAmount": 55,
+        "streakLength": 90
+      }
+    },
+    {
+      "id": "gentle-nudge",
+      "name": "Gentle Nudge",
+      "set": {
+        "reach": 22,
+        "radius": 70,
+        "falloffCurve": 1
+      }
+    },
+    {
+      "id": "reverse-smear",
+      "name": "Reverse Smear",
+      "set": {
+        "reach": -70,
+        "radius": 90
+      }
+    },
+    {
+      "id": "wide-brush",
+      "name": "Wide Brush",
+      "set": {
+        "radius": 260,
+        "reach": 65,
+        "brushShape": 1,
+        "brushAspect": 240
+      }
+    },
+    {
+      "id": "hard-edge",
+      "name": "Hard Edge",
+      "set": {
+        "hardness": 92,
+        "falloffCurve": 2,
+        "reach": 75,
+        "radius": 85
+      }
+    },
+    {
+      "id": "triple-stroke",
+      "name": "Triple Stroke",
+      "set": {
+        "strokeCount": 3,
+        "strokeSpacing": 44,
+        "reach": 70,
+        "radius": 64
+      }
+    },
+    {
+      "id": "curved-drag",
+      "name": "Curved Drag",
+      "set": {
+        "dragCurve": 90,
+        "reach": 80,
+        "radius": 110
+      }
+    },
+    {
+      "id": "turbulent-smear",
+      "name": "Turbulent Smear",
+      "set": {
+        "turbulence": 55,
+        "turbulenceScale": 170,
+        "reach": 68,
+        "radius": 130
+      }
+    },
+    {
+      "id": "pulsing-flow",
+      "name": "Pulsing Flow",
+      "set": {
+        "flowPulse": 75,
+        "flowSpeed": 0.9,
+        "reach": 60
+      }
+    },
+    {
+      "id": "vertical-smear",
+      "name": "Vertical Smear",
+      "set": {
+        "fromPoint": [
+          0.5,
+          0.3
+        ],
+        "toPoint": [
+          0.5,
+          0.72
+        ],
+        "reach": 72,
+        "radius": 95
+      }
+    },
+    {
+      "id": "diagonal-wipe",
+      "name": "Diagonal Wipe",
+      "set": {
+        "fromPoint": [
+          0.24,
+          0.26
+        ],
+        "toPoint": [
+          0.76,
+          0.74
+        ],
+        "reach": 85,
+        "radius": 150,
+        "streakAmount": 40
+      }
+    },
+    {
+      "id": "pinned-edges",
+      "name": "Pinned Edges",
+      "set": {
+        "edgePinning": 85,
+        "reach": 95,
+        "radius": 180
+      }
+    },
+    {
+      "id": "extreme-stretch",
+      "name": "Extreme Stretch",
+      "set": {
+        "reach": 100,
+        "radius": 320,
+        "pressure": 220,
+        "chromaticAberration": 6
+      }
+    }
+  ],
+  "passes": [
+    {
+      "shader": "pass1.frag"
+    }
+  ],
+  "margin": 700
+}

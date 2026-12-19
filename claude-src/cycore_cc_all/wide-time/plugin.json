@@ -1,0 +1,663 @@
+{
+  "aureaPlugin": 3.1,
+  "id": "community.ccfx.wide-time",
+  "version": "3.2.0",
+  "author": "aurea-plugins (independent implementation)",
+  "name": {
+    "en": "CC Wide Time",
+    "pt-BR": "CC Wide Time"
+  },
+  "description": {
+    "en": "Smears motion over time by blending echo steps from frames before and after the current one. Independent counterpart of the Cycore CC effect \"CC Wide Time\" for AUREA, written from scratch. Not affiliated with or endorsed by Cycore Systems, Boris FX or Adobe.",
+    "pt-BR": "Smears motion over time by blending echo steps from frames before and after the current one. Equivalente independente do efeito Cycore CC \"CC Wide Time\" para o AUREA, escrito do zero. Sem vinculo com Cycore Systems, Boris FX ou Adobe."
+  },
+  "category": "CC Time",
+  "kind": "shader",
+  "params": [
+    {
+      "id": "forwardSteps",
+      "type": "int",
+      "label": "Forward Steps",
+      "default": 3,
+      "min": 0,
+      "max": 32
+    },
+    {
+      "id": "backwardSteps",
+      "type": "int",
+      "label": "Backward Steps",
+      "default": 3,
+      "min": 0,
+      "max": 32
+    },
+    {
+      "id": "nativeMotionBlur",
+      "type": "enum",
+      "label": "Native Motion Blur",
+      "options": [
+        "On",
+        "Off"
+      ],
+      "default": 0
+    },
+    {
+      "id": "manualVelocityX",
+      "type": "float",
+      "label": "Manual Velocity X (px/f)",
+      "default": 0,
+      "min": -200,
+      "max": 200
+    },
+    {
+      "id": "manualVelocityY",
+      "type": "float",
+      "label": "Manual Velocity Y (px/f)",
+      "default": 0,
+      "min": -200,
+      "max": 200
+    },
+    {
+      "id": "flowStrength",
+      "type": "float",
+      "label": "Flow Strength (%)",
+      "default": 100,
+      "min": 0,
+      "max": 400
+    },
+    {
+      "id": "flowSmoothing",
+      "type": "float",
+      "label": "Flow Smoothing (px)",
+      "default": 6,
+      "min": 0,
+      "max": 40
+    },
+    {
+      "id": "flowDetail",
+      "type": "float",
+      "label": "Flow Detail (px)",
+      "default": 2,
+      "min": 1,
+      "max": 16
+    },
+    {
+      "id": "maxVelocity",
+      "type": "float",
+      "label": "Max Velocity (px/f)",
+      "default": 120,
+      "min": 4,
+      "max": 600
+    },
+    {
+      "id": "velocityThreshold",
+      "type": "float",
+      "label": "Velocity Threshold (px/f)",
+      "default": 0.4,
+      "min": 0,
+      "max": 20
+    },
+    {
+      "id": "stepScale",
+      "type": "float",
+      "label": "Step Scale (%)",
+      "default": 100,
+      "min": 10,
+      "max": 400
+    },
+    {
+      "id": "stepDecay",
+      "type": "float",
+      "label": "Step Decay (%)",
+      "default": 72,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "echoOpacity",
+      "type": "float",
+      "label": "Echo Opacity (%)",
+      "default": 85,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "echoBlend",
+      "type": "enum",
+      "label": "Echo Blend",
+      "options": [
+        "Average",
+        "Add",
+        "Screen",
+        "Lighten",
+        "Darken"
+      ],
+      "default": 0
+    },
+    {
+      "id": "spacingCurve",
+      "type": "enum",
+      "label": "Spacing Curve",
+      "options": [
+        "Linear",
+        "Ease Out",
+        "Ease In",
+        "Exponential"
+      ],
+      "default": 0
+    },
+    {
+      "id": "forwardTintAmount",
+      "type": "float",
+      "label": "Forward Tint (%)",
+      "default": 0,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "forwardTintColor",
+      "type": "color",
+      "label": "Forward Tint Color",
+      "default": "#7FD4FF"
+    },
+    {
+      "id": "backwardTintAmount",
+      "type": "float",
+      "label": "Backward Tint (%)",
+      "default": 0,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "backwardTintColor",
+      "type": "color",
+      "label": "Backward Tint Color",
+      "default": "#FF9A5C"
+    },
+    {
+      "id": "ghostThreshold",
+      "type": "float",
+      "label": "Ghost Threshold (%)",
+      "default": 0,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "sampleJitter",
+      "type": "float",
+      "label": "Sample Jitter (%)",
+      "default": 15,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "highlightBoost",
+      "type": "float",
+      "label": "Highlight Boost (%)",
+      "default": 10,
+      "min": 0,
+      "max": 200
+    },
+    {
+      "id": "chromaTrail",
+      "type": "float",
+      "label": "Chroma Trail (%)",
+      "default": 0,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "edgeProtection",
+      "type": "float",
+      "label": "Edge Protection (%)",
+      "default": 35,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "centerWeight",
+      "type": "float",
+      "label": "Center Weight (%)",
+      "default": 100,
+      "min": 0,
+      "max": 300
+    },
+    {
+      "id": "temporalBlend",
+      "type": "float",
+      "label": "Temporal Blend (%)",
+      "default": 0,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "sharpenAmount",
+      "type": "float",
+      "label": "Sharpen Center (%)",
+      "default": 0,
+      "min": 0,
+      "max": 200
+    },
+    {
+      "id": "echoGamma",
+      "type": "float",
+      "label": "Echo Weight Gamma",
+      "default": 1,
+      "min": 0.2,
+      "max": 3
+    },
+    {
+      "id": "velocityDampen",
+      "type": "float",
+      "label": "Velocity Dampen (%)",
+      "default": 0,
+      "min": 0,
+      "max": 95
+    },
+    {
+      "id": "echoSoftness",
+      "type": "float",
+      "label": "Echo Softness (%)",
+      "default": 20,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "viewMode",
+      "type": "enum",
+      "label": "View",
+      "options": [
+        "Result",
+        "Velocity",
+        "Confidence"
+      ],
+      "default": 0
+    },
+    {
+      "id": "seed",
+      "type": "int",
+      "label": "Random Seed",
+      "default": 1,
+      "min": 0,
+      "max": 9999
+    },
+    {
+      "id": "gradeBrightness",
+      "type": "float",
+      "label": "Grade: Brightness (%)",
+      "default": 100,
+      "min": 0,
+      "max": 300
+    },
+    {
+      "id": "gradeContrast",
+      "type": "float",
+      "label": "Grade: Contrast (%)",
+      "default": 100,
+      "min": 0,
+      "max": 300
+    },
+    {
+      "id": "gradeSaturation",
+      "type": "float",
+      "label": "Grade: Saturation (%)",
+      "default": 100,
+      "min": 0,
+      "max": 300
+    },
+    {
+      "id": "gradeHue",
+      "type": "angle",
+      "label": "Grade: Hue Shift",
+      "default": 0,
+      "min": -360,
+      "max": 360
+    },
+    {
+      "id": "gradeGamma",
+      "type": "float",
+      "label": "Grade: Gamma",
+      "default": 1.0,
+      "min": 0.2,
+      "max": 3
+    },
+    {
+      "id": "gradeTemperature",
+      "type": "float",
+      "label": "Grade: Temperature (%)",
+      "default": 0,
+      "min": -100,
+      "max": 100
+    },
+    {
+      "id": "gradeTint",
+      "type": "float",
+      "label": "Grade: Tint G-M (%)",
+      "default": 0,
+      "min": -100,
+      "max": 100
+    },
+    {
+      "id": "bloomAmount",
+      "type": "float",
+      "label": "Finish Bloom (%)",
+      "default": 0,
+      "min": 0,
+      "max": 300
+    },
+    {
+      "id": "bloomRadius",
+      "type": "float",
+      "label": "Finish Bloom Radius (px)",
+      "default": 36,
+      "min": 0,
+      "max": 300
+    },
+    {
+      "id": "bloomThreshold",
+      "type": "float",
+      "label": "Finish Bloom Threshold (%)",
+      "default": 60,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "grainAmount",
+      "type": "float",
+      "label": "Film Grain (%)",
+      "default": 0,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "grainSize",
+      "type": "float",
+      "label": "Grain Size (px)",
+      "default": 1.5,
+      "min": 0.5,
+      "max": 8
+    },
+    {
+      "id": "grainAnimated",
+      "type": "bool",
+      "label": "Animated Grain",
+      "default": true
+    },
+    {
+      "id": "vignetteAmount",
+      "type": "float",
+      "label": "Vignette (%)",
+      "default": 0,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "vignetteRadius",
+      "type": "float",
+      "label": "Vignette Radius (%)",
+      "default": 68,
+      "min": 5,
+      "max": 150
+    },
+    {
+      "id": "vignetteSoftness",
+      "type": "float",
+      "label": "Vignette Softness (%)",
+      "default": 45,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "pulseAmount",
+      "type": "float",
+      "label": "Pulse Animation (%)",
+      "default": 0,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "pulseSpeed",
+      "type": "float",
+      "label": "Pulse Speed (Hz)",
+      "default": 0.5,
+      "min": 0,
+      "max": 10
+    },
+    {
+      "id": "masterBlendMode",
+      "type": "enum",
+      "label": "Master Blend Mode",
+      "options": [
+        "Normal",
+        "Add",
+        "Screen",
+        "Overlay",
+        "Soft Light",
+        "Lighten",
+        "Multiply"
+      ],
+      "default": 0
+    },
+    {
+      "id": "masterMix",
+      "type": "float",
+      "label": "Master Mix With Original (%)",
+      "default": 100,
+      "min": 0,
+      "max": 100
+    }
+  ],
+  "presets": [
+    {
+      "id": "default",
+      "name": "Default",
+      "set": {
+        "forwardSteps": 3,
+        "backwardSteps": 3,
+        "nativeMotionBlur": 0,
+        "manualVelocityX": 0,
+        "manualVelocityY": 0,
+        "flowStrength": 100,
+        "flowSmoothing": 6,
+        "flowDetail": 2,
+        "maxVelocity": 120,
+        "velocityThreshold": 0.4,
+        "stepScale": 100,
+        "stepDecay": 72,
+        "echoOpacity": 85,
+        "echoBlend": 0,
+        "spacingCurve": 0,
+        "forwardTintAmount": 0,
+        "forwardTintColor": "#7FD4FF",
+        "backwardTintAmount": 0,
+        "backwardTintColor": "#FF9A5C",
+        "ghostThreshold": 0,
+        "sampleJitter": 15,
+        "highlightBoost": 10,
+        "chromaTrail": 0,
+        "edgeProtection": 35,
+        "centerWeight": 100,
+        "temporalBlend": 0,
+        "sharpenAmount": 0,
+        "echoGamma": 1,
+        "velocityDampen": 0,
+        "echoSoftness": 20,
+        "viewMode": 0,
+        "seed": 1,
+        "gradeBrightness": 100,
+        "gradeContrast": 100,
+        "gradeSaturation": 100,
+        "gradeHue": 0,
+        "gradeGamma": 1.0,
+        "gradeTemperature": 0,
+        "gradeTint": 0,
+        "bloomAmount": 0,
+        "bloomRadius": 36,
+        "bloomThreshold": 60,
+        "grainAmount": 0,
+        "grainSize": 1.5,
+        "grainAnimated": true,
+        "vignetteAmount": 0,
+        "vignetteRadius": 68,
+        "vignetteSoftness": 45,
+        "pulseAmount": 0,
+        "pulseSpeed": 0.5,
+        "masterBlendMode": 0,
+        "masterMix": 100
+      }
+    },
+    {
+      "id": "trailing-echo",
+      "name": "Trailing Echo",
+      "set": {
+        "forwardSteps": 0,
+        "backwardSteps": 8,
+        "manualVelocityX": 26,
+        "stepDecay": 78
+      }
+    },
+    {
+      "id": "wide-smear",
+      "name": "Wide Smear",
+      "set": {
+        "forwardSteps": 6,
+        "backwardSteps": 6,
+        "manualVelocityX": 30,
+        "echoBlend": 0
+      }
+    },
+    {
+      "id": "low-shutter-drag",
+      "name": "Low Shutter Drag",
+      "set": {
+        "forwardSteps": 10,
+        "backwardSteps": 10,
+        "stepScale": 55,
+        "stepDecay": 88,
+        "echoOpacity": 95
+      }
+    },
+    {
+      "id": "light-trails-add",
+      "name": "Light Trails Add",
+      "set": {
+        "forwardSteps": 8,
+        "backwardSteps": 8,
+        "echoBlend": 1,
+        "highlightBoost": 120,
+        "manualVelocityX": 34
+      }
+    },
+    {
+      "id": "screen-ghosts",
+      "name": "Screen Ghosts",
+      "set": {
+        "forwardSteps": 5,
+        "backwardSteps": 5,
+        "echoBlend": 2,
+        "stepDecay": 65
+      }
+    },
+    {
+      "id": "forward-rush",
+      "name": "Forward Rush",
+      "set": {
+        "forwardSteps": 12,
+        "backwardSteps": 0,
+        "spacingCurve": 1,
+        "manualVelocityX": -30
+      }
+    },
+    {
+      "id": "backward-memory",
+      "name": "Backward Memory",
+      "set": {
+        "forwardSteps": 0,
+        "backwardSteps": 12,
+        "spacingCurve": 3,
+        "backwardTintAmount": 45
+      }
+    },
+    {
+      "id": "two-tone-time",
+      "name": "Two Tone Time",
+      "set": {
+        "forwardSteps": 6,
+        "backwardSteps": 6,
+        "forwardTintAmount": 55,
+        "backwardTintAmount": 55,
+        "manualVelocityX": 28
+      }
+    },
+    {
+      "id": "strobe-echoes",
+      "name": "Strobe Echoes",
+      "set": {
+        "forwardSteps": 4,
+        "backwardSteps": 4,
+        "stepScale": 220,
+        "stepDecay": 92,
+        "sampleJitter": 0,
+        "manualVelocityX": 22
+      }
+    },
+    {
+      "id": "chroma-echo",
+      "name": "Chroma Echo",
+      "set": {
+        "chromaTrail": 85,
+        "forwardSteps": 7,
+        "backwardSteps": 7,
+        "manualVelocityX": 30
+      }
+    },
+    {
+      "id": "threshold-ghosts",
+      "name": "Threshold Ghosts",
+      "set": {
+        "ghostThreshold": 45,
+        "echoBlend": 1,
+        "forwardSteps": 9,
+        "backwardSteps": 9,
+        "highlightBoost": 80
+      }
+    },
+    {
+      "id": "native-off-raw",
+      "name": "Native Off Raw",
+      "set": {
+        "nativeMotionBlur": 1,
+        "forwardSteps": 8,
+        "backwardSteps": 8,
+        "edgeProtection": 0
+      }
+    },
+    {
+      "id": "sharp-center-trail",
+      "name": "Sharp Center Trail",
+      "set": {
+        "centerWeight": 220,
+        "sharpenAmount": 70,
+        "forwardSteps": 6,
+        "backwardSteps": 6,
+        "manualVelocityX": 32
+      }
+    }
+  ],
+  "passes": [
+    {
+      "shader": "pass1.frag",
+      "scale": 0.5,
+      "target": "fxa"
+    },
+    {
+      "shader": "pass2.frag",
+      "inputs": {
+        "fxa": "fxa"
+      }
+    }
+  ],
+  "margin": 320,
+  "uses": [
+    "history"
+  ]
+}

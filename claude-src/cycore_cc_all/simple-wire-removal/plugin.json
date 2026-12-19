@@ -1,0 +1,656 @@
+{
+  "aureaPlugin": 3.1,
+  "id": "community.ccfx.simple-wire-removal",
+  "version": "3.2.0",
+  "author": "aurea-plugins (independent implementation)",
+  "name": {
+    "en": "CC Simple Wire Removal",
+    "pt-BR": "CC Simple Wire Removal"
+  },
+  "description": {
+    "en": "Removes a straight or gently curved wire between two points by interpolating the background from both sides. Independent counterpart of the Cycore CC effect \"CC Simple Wire Removal\" for AUREA, written from scratch. Not affiliated with or endorsed by Cycore Systems, Boris FX or Adobe.",
+    "pt-BR": "Removes a straight or gently curved wire between two points by interpolating the background from both sides. Equivalente independente do efeito Cycore CC \"CC Simple Wire Removal\" para o AUREA, escrito do zero. Sem vinculo com Cycore Systems, Boris FX ou Adobe."
+  },
+  "category": "CC Utility",
+  "kind": "shader",
+  "params": [
+    {
+      "id": "pointA",
+      "type": "point",
+      "label": "Point A",
+      "default": [
+        0.45,
+        0.08
+      ]
+    },
+    {
+      "id": "pointB",
+      "type": "point",
+      "label": "Point B",
+      "default": [
+        0.55,
+        0.92
+      ]
+    },
+    {
+      "id": "removalStyle",
+      "type": "enum",
+      "label": "Removal Style",
+      "options": [
+        "Fade",
+        "Frame Offset",
+        "Displace",
+        "Displace Horizontal"
+      ],
+      "default": 2
+    },
+    {
+      "id": "thickness",
+      "type": "float",
+      "label": "Thickness",
+      "default": 14,
+      "min": 0,
+      "max": 200
+    },
+    {
+      "id": "slope",
+      "type": "float",
+      "label": "Slope",
+      "default": 50,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "mirrorBlend",
+      "type": "float",
+      "label": "Mirror Blend",
+      "default": 25,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "frameOffset",
+      "type": "int",
+      "label": "Frame Offset",
+      "default": -1,
+      "min": -10,
+      "max": 10
+    },
+    {
+      "id": "removalAmount",
+      "type": "float",
+      "label": "Removal Amount (%)",
+      "default": 100,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "feather",
+      "type": "float",
+      "label": "Extra Feather (px)",
+      "default": 2,
+      "min": 0,
+      "max": 60
+    },
+    {
+      "id": "sampleDistance",
+      "type": "float",
+      "label": "Sample Distance (px)",
+      "default": 6,
+      "min": 0,
+      "max": 120
+    },
+    {
+      "id": "alongWire",
+      "type": "float",
+      "label": "Along-Wire Averaging (px)",
+      "default": 18,
+      "min": 0,
+      "max": 160
+    },
+    {
+      "id": "quality",
+      "type": "enum",
+      "label": "Quality",
+      "options": [
+        "Fast (16 taps)",
+        "Medium (32 taps)",
+        "High (48 taps)",
+        "Ultra (64 taps)"
+      ],
+      "default": 1
+    },
+    {
+      "id": "textureRestore",
+      "type": "float",
+      "label": "Texture Restore (%)",
+      "default": 35,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "grainRestore",
+      "type": "float",
+      "label": "Grain Restore (%)",
+      "default": 20,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "colorMatch",
+      "type": "float",
+      "label": "Colour Match (%)",
+      "default": 60,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "curveAmount",
+      "type": "float",
+      "label": "Wire Curve (%)",
+      "default": 0,
+      "min": -100,
+      "max": 100
+    },
+    {
+      "id": "curvePoint",
+      "type": "point",
+      "label": "Curve Control Point",
+      "default": [
+        0.5,
+        0.5
+      ]
+    },
+    {
+      "id": "secondWire",
+      "type": "bool",
+      "label": "Second Wire",
+      "default": false
+    },
+    {
+      "id": "pointC",
+      "type": "point",
+      "label": "Point C (2nd Wire)",
+      "default": [
+        0.62,
+        0.08
+      ]
+    },
+    {
+      "id": "pointD",
+      "type": "point",
+      "label": "Point D (2nd Wire)",
+      "default": [
+        0.7,
+        0.92
+      ]
+    },
+    {
+      "id": "thickness2",
+      "type": "float",
+      "label": "Thickness 2nd Wire",
+      "default": 10,
+      "min": 0,
+      "max": 200
+    },
+    {
+      "id": "cleanPlate",
+      "type": "layerImage",
+      "label": "Clean Plate (optional)"
+    },
+    {
+      "id": "cleanPlateMix",
+      "type": "float",
+      "label": "Clean Plate Mix (%)",
+      "default": 100,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "frameShiftX",
+      "type": "float",
+      "label": "Frame Shift X (px/frame)",
+      "default": 6,
+      "min": -60,
+      "max": 60
+    },
+    {
+      "id": "frameShiftY",
+      "type": "float",
+      "label": "Frame Shift Y (px/frame)",
+      "default": 0,
+      "min": -60,
+      "max": 60
+    },
+    {
+      "id": "viewMode",
+      "type": "enum",
+      "label": "View",
+      "options": [
+        "Final Result",
+        "Wire Matte",
+        "Sample Preview"
+      ],
+      "default": 0
+    },
+    {
+      "id": "endFade",
+      "type": "float",
+      "label": "End Fade (%)",
+      "default": 8,
+      "min": 0,
+      "max": 60
+    },
+    {
+      "id": "repairBrightness",
+      "type": "float",
+      "label": "Repair Brightness (%)",
+      "default": 100,
+      "min": 0,
+      "max": 200
+    },
+    {
+      "id": "repairSaturation",
+      "type": "float",
+      "label": "Repair Saturation (%)",
+      "default": 100,
+      "min": 0,
+      "max": 300
+    },
+    {
+      "id": "seed",
+      "type": "int",
+      "label": "Random Seed",
+      "default": 1,
+      "min": 0,
+      "max": 9999
+    },
+    {
+      "id": "gradeBrightness",
+      "type": "float",
+      "label": "Grade: Brightness (%)",
+      "default": 100,
+      "min": 0,
+      "max": 300
+    },
+    {
+      "id": "gradeContrast",
+      "type": "float",
+      "label": "Grade: Contrast (%)",
+      "default": 100,
+      "min": 0,
+      "max": 300
+    },
+    {
+      "id": "gradeSaturation",
+      "type": "float",
+      "label": "Grade: Saturation (%)",
+      "default": 100,
+      "min": 0,
+      "max": 300
+    },
+    {
+      "id": "gradeHue",
+      "type": "angle",
+      "label": "Grade: Hue Shift",
+      "default": 0,
+      "min": -360,
+      "max": 360
+    },
+    {
+      "id": "gradeGamma",
+      "type": "float",
+      "label": "Grade: Gamma",
+      "default": 1.0,
+      "min": 0.2,
+      "max": 3
+    },
+    {
+      "id": "gradeTemperature",
+      "type": "float",
+      "label": "Grade: Temperature (%)",
+      "default": 0,
+      "min": -100,
+      "max": 100
+    },
+    {
+      "id": "gradeTint",
+      "type": "float",
+      "label": "Grade: Tint G-M (%)",
+      "default": 0,
+      "min": -100,
+      "max": 100
+    },
+    {
+      "id": "bloomAmount",
+      "type": "float",
+      "label": "Finish Bloom (%)",
+      "default": 0,
+      "min": 0,
+      "max": 300
+    },
+    {
+      "id": "bloomRadius",
+      "type": "float",
+      "label": "Finish Bloom Radius (px)",
+      "default": 36,
+      "min": 0,
+      "max": 300
+    },
+    {
+      "id": "bloomThreshold",
+      "type": "float",
+      "label": "Finish Bloom Threshold (%)",
+      "default": 60,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "grainAmount",
+      "type": "float",
+      "label": "Film Grain (%)",
+      "default": 0,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "grainSize",
+      "type": "float",
+      "label": "Grain Size (px)",
+      "default": 1.5,
+      "min": 0.5,
+      "max": 8
+    },
+    {
+      "id": "grainAnimated",
+      "type": "bool",
+      "label": "Animated Grain",
+      "default": true
+    },
+    {
+      "id": "vignetteAmount",
+      "type": "float",
+      "label": "Vignette (%)",
+      "default": 0,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "vignetteRadius",
+      "type": "float",
+      "label": "Vignette Radius (%)",
+      "default": 68,
+      "min": 5,
+      "max": 150
+    },
+    {
+      "id": "vignetteSoftness",
+      "type": "float",
+      "label": "Vignette Softness (%)",
+      "default": 45,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "pulseAmount",
+      "type": "float",
+      "label": "Pulse Animation (%)",
+      "default": 0,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "pulseSpeed",
+      "type": "float",
+      "label": "Pulse Speed (Hz)",
+      "default": 0.5,
+      "min": 0,
+      "max": 10
+    },
+    {
+      "id": "masterBlendMode",
+      "type": "enum",
+      "label": "Master Blend Mode",
+      "options": [
+        "Normal",
+        "Add",
+        "Screen",
+        "Overlay",
+        "Soft Light",
+        "Lighten",
+        "Multiply"
+      ],
+      "default": 0
+    },
+    {
+      "id": "masterMix",
+      "type": "float",
+      "label": "Master Mix With Original (%)",
+      "default": 100,
+      "min": 0,
+      "max": 100
+    }
+  ],
+  "presets": [
+    {
+      "id": "default",
+      "name": "Default",
+      "set": {
+        "pointA": [
+          0.45,
+          0.08
+        ],
+        "pointB": [
+          0.55,
+          0.92
+        ],
+        "removalStyle": 2,
+        "thickness": 14,
+        "slope": 50,
+        "mirrorBlend": 25,
+        "frameOffset": -1,
+        "removalAmount": 100,
+        "feather": 2,
+        "sampleDistance": 6,
+        "alongWire": 18,
+        "quality": 1,
+        "textureRestore": 35,
+        "grainRestore": 20,
+        "colorMatch": 60,
+        "curveAmount": 0,
+        "curvePoint": [
+          0.5,
+          0.5
+        ],
+        "secondWire": false,
+        "pointC": [
+          0.62,
+          0.08
+        ],
+        "pointD": [
+          0.7,
+          0.92
+        ],
+        "thickness2": 10,
+        "cleanPlateMix": 100,
+        "frameShiftX": 6,
+        "frameShiftY": 0,
+        "viewMode": 0,
+        "endFade": 8,
+        "repairBrightness": 100,
+        "repairSaturation": 100,
+        "seed": 1,
+        "gradeBrightness": 100,
+        "gradeContrast": 100,
+        "gradeSaturation": 100,
+        "gradeHue": 0,
+        "gradeGamma": 1.0,
+        "gradeTemperature": 0,
+        "gradeTint": 0,
+        "bloomAmount": 0,
+        "bloomRadius": 36,
+        "bloomThreshold": 60,
+        "grainAmount": 0,
+        "grainSize": 1.5,
+        "grainAnimated": true,
+        "vignetteAmount": 0,
+        "vignetteRadius": 68,
+        "vignetteSoftness": 45,
+        "pulseAmount": 0,
+        "pulseSpeed": 0.5,
+        "masterBlendMode": 0,
+        "masterMix": 100
+      }
+    },
+    {
+      "id": "thin-wire",
+      "name": "Thin Wire",
+      "set": {
+        "thickness": 5,
+        "slope": 72,
+        "sampleDistance": 3,
+        "alongWire": 10
+      }
+    },
+    {
+      "id": "thick-rig-removal",
+      "name": "Thick Rig Removal",
+      "set": {
+        "thickness": 34,
+        "slope": 32,
+        "mirrorBlend": 42,
+        "sampleDistance": 16,
+        "alongWire": 42,
+        "textureRestore": 55
+      }
+    },
+    {
+      "id": "fade-to-background",
+      "name": "Fade To Background",
+      "set": {
+        "removalStyle": 0,
+        "thickness": 22,
+        "slope": 40,
+        "feather": 8
+      }
+    },
+    {
+      "id": "frame-offset-style",
+      "name": "Frame Offset Style",
+      "set": {
+        "removalStyle": 1,
+        "frameOffset": -2,
+        "frameShiftX": 10,
+        "thickness": 16
+      }
+    },
+    {
+      "id": "horizontal-displace",
+      "name": "Horizontal Displace",
+      "set": {
+        "removalStyle": 3,
+        "thickness": 18,
+        "mirrorBlend": 35
+      }
+    },
+    {
+      "id": "curved-cable",
+      "name": "Curved Cable",
+      "set": {
+        "curveAmount": 70,
+        "curvePoint": [
+          0.34,
+          0.5
+        ],
+        "thickness": 12,
+        "slope": 55
+      }
+    },
+    {
+      "id": "two-wires",
+      "name": "Two Wires",
+      "set": {
+        "secondWire": true,
+        "thickness": 12,
+        "thickness2": 9,
+        "pointC": [
+          0.63,
+          0.06
+        ],
+        "pointD": [
+          0.72,
+          0.94
+        ]
+      }
+    },
+    {
+      "id": "diagonal-power-line",
+      "name": "Diagonal Power Line",
+      "set": {
+        "pointA": [
+          0.05,
+          0.3
+        ],
+        "pointB": [
+          0.95,
+          0.42
+        ],
+        "thickness": 8,
+        "slope": 65
+      }
+    },
+    {
+      "id": "soft-wide-repair",
+      "name": "Soft Wide Repair",
+      "set": {
+        "thickness": 48,
+        "slope": 18,
+        "feather": 22,
+        "alongWire": 70,
+        "colorMatch": 85
+      }
+    },
+    {
+      "id": "textured-background",
+      "name": "Textured Background",
+      "set": {
+        "textureRestore": 85,
+        "grainRestore": 55,
+        "thickness": 20,
+        "sampleDistance": 10
+      }
+    },
+    {
+      "id": "mirror-heavy",
+      "name": "Mirror Heavy",
+      "set": {
+        "mirrorBlend": 85,
+        "thickness": 24,
+        "slope": 45
+      }
+    },
+    {
+      "id": "wire-matte-view",
+      "name": "Wire Matte View",
+      "set": {
+        "viewMode": 1,
+        "thickness": 18
+      }
+    },
+    {
+      "id": "sample-preview-view",
+      "name": "Sample Preview View",
+      "set": {
+        "viewMode": 2,
+        "thickness": 20,
+        "sampleDistance": 14
+      }
+    }
+  ],
+  "passes": [
+    {
+      "shader": "pass1.frag"
+    }
+  ],
+  "margin": 40
+}

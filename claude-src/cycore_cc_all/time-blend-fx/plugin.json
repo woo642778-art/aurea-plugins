@@ -1,0 +1,700 @@
+{
+  "aureaPlugin": 3.1,
+  "id": "community.ccfx.time-blend-fx",
+  "version": "3.2.0",
+  "author": "aurea-plugins (independent implementation)",
+  "name": {
+    "en": "CC Time Blend FX",
+    "pt-BR": "CC Time Blend FX"
+  },
+  "description": {
+    "en": "Accumulates frame echoes with transfer modes and property-driven accumulation for shared instances. Independent counterpart of the Cycore CC effect \"CC Time Blend FX\" for AUREA, written from scratch. Not affiliated with or endorsed by Cycore Systems, Boris FX or Adobe.",
+    "pt-BR": "Accumulates frame echoes with transfer modes and property-driven accumulation for shared instances. Equivalente independente do efeito Cycore CC \"CC Time Blend FX\" para o AUREA, escrito do zero. Sem vinculo com Cycore Systems, Boris FX ou Adobe."
+  },
+  "category": "CC Time",
+  "kind": "shader",
+  "params": [
+    {
+      "id": "clearBuffer",
+      "type": "bool",
+      "label": "Clear",
+      "default": false
+    },
+    {
+      "id": "instanceMode",
+      "type": "enum",
+      "label": "Instance",
+      "options": [
+        "Paste",
+        "Copy"
+      ],
+      "default": 0
+    },
+    {
+      "id": "transferMode",
+      "type": "enum",
+      "label": "Transfer",
+      "options": [
+        "Blend",
+        "Composite Over",
+        "Composite Under",
+        "Screen",
+        "Add",
+        "Soft Light",
+        "Hard Light",
+        "Lighten",
+        "Darken",
+        "Multiply",
+        "Difference",
+        "Color",
+        "Overlay",
+        "Luminosity",
+        "Blend Classic",
+        "Composite Over Classic",
+        "Composite Under Classic"
+      ],
+      "default": 0
+    },
+    {
+      "id": "accumulation",
+      "type": "float",
+      "label": "Accumulation",
+      "default": 90,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "clearTo",
+      "type": "enum",
+      "label": "Clear To",
+      "options": [
+        "Transparent",
+        "Current Frame"
+      ],
+      "default": 0
+    },
+    {
+      "id": "accumProperty",
+      "type": "enum",
+      "label": "Accumulation Property",
+      "options": [
+        "Uniform",
+        "Luminance",
+        "Red",
+        "Green",
+        "Blue",
+        "Alpha",
+        "Saturation",
+        "Motion"
+      ],
+      "default": 0
+    },
+    {
+      "id": "propertyAmount",
+      "type": "float",
+      "label": "Property Amount (%)",
+      "default": 70,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "propertyThreshold",
+      "type": "float",
+      "label": "Property Threshold (%)",
+      "default": 25,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "instanceMix",
+      "type": "float",
+      "label": "Instance Mix (%)",
+      "default": 100,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "decayCurve",
+      "type": "float",
+      "label": "Decay Curve",
+      "default": 1,
+      "min": 0.2,
+      "max": 4
+    },
+    {
+      "id": "alphaAccumulation",
+      "type": "float",
+      "label": "Alpha Accumulation (%)",
+      "default": 90,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "driftX",
+      "type": "float",
+      "label": "Feedback Drift X (px)",
+      "default": 0,
+      "min": -60,
+      "max": 60
+    },
+    {
+      "id": "driftY",
+      "type": "float",
+      "label": "Feedback Drift Y (px)",
+      "default": 0,
+      "min": -60,
+      "max": 60
+    },
+    {
+      "id": "feedbackZoom",
+      "type": "float",
+      "label": "Feedback Zoom (%)",
+      "default": 100,
+      "min": 80,
+      "max": 125
+    },
+    {
+      "id": "feedbackRotate",
+      "type": "float",
+      "label": "Feedback Rotate (deg)",
+      "default": 0,
+      "min": -30,
+      "max": 30
+    },
+    {
+      "id": "feedbackBlur",
+      "type": "float",
+      "label": "Feedback Blur (px)",
+      "default": 0,
+      "min": 0,
+      "max": 40
+    },
+    {
+      "id": "trailHueShift",
+      "type": "float",
+      "label": "Trail Hue Shift (deg)",
+      "default": 0,
+      "min": -360,
+      "max": 360
+    },
+    {
+      "id": "trailSaturation",
+      "type": "float",
+      "label": "Trail Saturation (%)",
+      "default": 100,
+      "min": 0,
+      "max": 300
+    },
+    {
+      "id": "motionThreshold",
+      "type": "float",
+      "label": "Motion Threshold (%)",
+      "default": 0,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "lumaKeyAmount",
+      "type": "float",
+      "label": "Luma Key Trails (%)",
+      "default": 0,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "colorizeAmount",
+      "type": "float",
+      "label": "Colorize Trails (%)",
+      "default": 0,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "colorizeColor",
+      "type": "color",
+      "label": "Colorize Color",
+      "default": "#7FD4FF"
+    },
+    {
+      "id": "chromaTrail",
+      "type": "float",
+      "label": "Chroma Trail (%)",
+      "default": 0,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "freezeAmount",
+      "type": "float",
+      "label": "Freeze Frame (%)",
+      "default": 0,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "strobeRate",
+      "type": "float",
+      "label": "Strobe Rate (Hz)",
+      "default": 0,
+      "min": 0,
+      "max": 30
+    },
+    {
+      "id": "breakupAmount",
+      "type": "float",
+      "label": "Trail Breakup (%)",
+      "default": 0,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "breakupScale",
+      "type": "float",
+      "label": "Breakup Scale (%)",
+      "default": 100,
+      "min": 10,
+      "max": 400
+    },
+    {
+      "id": "highlightTrails",
+      "type": "float",
+      "label": "Highlight Trails (%)",
+      "default": 0,
+      "min": 0,
+      "max": 200
+    },
+    {
+      "id": "edgeTrails",
+      "type": "float",
+      "label": "Edge Trails (%)",
+      "default": 0,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "historyBrightness",
+      "type": "float",
+      "label": "History Brightness (%)",
+      "default": 100,
+      "min": 0,
+      "max": 300
+    },
+    {
+      "id": "historyContrast",
+      "type": "float",
+      "label": "History Contrast (%)",
+      "default": 100,
+      "min": 0,
+      "max": 300
+    },
+    {
+      "id": "trailGlowAmount",
+      "type": "float",
+      "label": "Trail Glow (%)",
+      "default": 0,
+      "min": 0,
+      "max": 200
+    },
+    {
+      "id": "feedbackSharpen",
+      "type": "float",
+      "label": "Feedback Sharpen (%)",
+      "default": 0,
+      "min": 0,
+      "max": 200
+    },
+    {
+      "id": "alphaFloor",
+      "type": "float",
+      "label": "Alpha Floor (%)",
+      "default": 0,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "viewMode",
+      "type": "enum",
+      "label": "View",
+      "options": [
+        "Result",
+        "History",
+        "Difference"
+      ],
+      "default": 0
+    },
+    {
+      "id": "seed",
+      "type": "int",
+      "label": "Random Seed",
+      "default": 1,
+      "min": 0,
+      "max": 9999
+    },
+    {
+      "id": "gradeBrightness",
+      "type": "float",
+      "label": "Grade: Brightness (%)",
+      "default": 100,
+      "min": 0,
+      "max": 300
+    },
+    {
+      "id": "gradeContrast",
+      "type": "float",
+      "label": "Grade: Contrast (%)",
+      "default": 100,
+      "min": 0,
+      "max": 300
+    },
+    {
+      "id": "gradeSaturation",
+      "type": "float",
+      "label": "Grade: Saturation (%)",
+      "default": 100,
+      "min": 0,
+      "max": 300
+    },
+    {
+      "id": "gradeHue",
+      "type": "angle",
+      "label": "Grade: Hue Shift",
+      "default": 0,
+      "min": -360,
+      "max": 360
+    },
+    {
+      "id": "gradeGamma",
+      "type": "float",
+      "label": "Grade: Gamma",
+      "default": 1.0,
+      "min": 0.2,
+      "max": 3
+    },
+    {
+      "id": "gradeTemperature",
+      "type": "float",
+      "label": "Grade: Temperature (%)",
+      "default": 0,
+      "min": -100,
+      "max": 100
+    },
+    {
+      "id": "gradeTint",
+      "type": "float",
+      "label": "Grade: Tint G-M (%)",
+      "default": 0,
+      "min": -100,
+      "max": 100
+    },
+    {
+      "id": "bloomAmount",
+      "type": "float",
+      "label": "Finish Bloom (%)",
+      "default": 0,
+      "min": 0,
+      "max": 300
+    },
+    {
+      "id": "bloomRadius",
+      "type": "float",
+      "label": "Finish Bloom Radius (px)",
+      "default": 36,
+      "min": 0,
+      "max": 300
+    },
+    {
+      "id": "bloomThreshold",
+      "type": "float",
+      "label": "Finish Bloom Threshold (%)",
+      "default": 60,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "grainAmount",
+      "type": "float",
+      "label": "Film Grain (%)",
+      "default": 0,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "grainSize",
+      "type": "float",
+      "label": "Grain Size (px)",
+      "default": 1.5,
+      "min": 0.5,
+      "max": 8
+    },
+    {
+      "id": "grainAnimated",
+      "type": "bool",
+      "label": "Animated Grain",
+      "default": true
+    },
+    {
+      "id": "vignetteAmount",
+      "type": "float",
+      "label": "Vignette (%)",
+      "default": 0,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "vignetteRadius",
+      "type": "float",
+      "label": "Vignette Radius (%)",
+      "default": 68,
+      "min": 5,
+      "max": 150
+    },
+    {
+      "id": "vignetteSoftness",
+      "type": "float",
+      "label": "Vignette Softness (%)",
+      "default": 45,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "pulseAmount",
+      "type": "float",
+      "label": "Pulse Animation (%)",
+      "default": 0,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "pulseSpeed",
+      "type": "float",
+      "label": "Pulse Speed (Hz)",
+      "default": 0.5,
+      "min": 0,
+      "max": 10
+    },
+    {
+      "id": "masterBlendMode",
+      "type": "enum",
+      "label": "Master Blend Mode",
+      "options": [
+        "Normal",
+        "Add",
+        "Screen",
+        "Overlay",
+        "Soft Light",
+        "Lighten",
+        "Multiply"
+      ],
+      "default": 0
+    },
+    {
+      "id": "masterMix",
+      "type": "float",
+      "label": "Master Mix With Original (%)",
+      "default": 100,
+      "min": 0,
+      "max": 100
+    }
+  ],
+  "presets": [
+    {
+      "id": "default",
+      "name": "Default",
+      "set": {
+        "clearBuffer": false,
+        "instanceMode": 0,
+        "transferMode": 0,
+        "accumulation": 90,
+        "clearTo": 0,
+        "accumProperty": 0,
+        "propertyAmount": 70,
+        "propertyThreshold": 25,
+        "instanceMix": 100,
+        "decayCurve": 1,
+        "alphaAccumulation": 90,
+        "driftX": 0,
+        "driftY": 0,
+        "feedbackZoom": 100,
+        "feedbackRotate": 0,
+        "feedbackBlur": 0,
+        "trailHueShift": 0,
+        "trailSaturation": 100,
+        "motionThreshold": 0,
+        "lumaKeyAmount": 0,
+        "colorizeAmount": 0,
+        "colorizeColor": "#7FD4FF",
+        "chromaTrail": 0,
+        "freezeAmount": 0,
+        "strobeRate": 0,
+        "breakupAmount": 0,
+        "breakupScale": 100,
+        "highlightTrails": 0,
+        "edgeTrails": 0,
+        "historyBrightness": 100,
+        "historyContrast": 100,
+        "trailGlowAmount": 0,
+        "feedbackSharpen": 0,
+        "alphaFloor": 0,
+        "viewMode": 0,
+        "seed": 1,
+        "gradeBrightness": 100,
+        "gradeContrast": 100,
+        "gradeSaturation": 100,
+        "gradeHue": 0,
+        "gradeGamma": 1.0,
+        "gradeTemperature": 0,
+        "gradeTint": 0,
+        "bloomAmount": 0,
+        "bloomRadius": 36,
+        "bloomThreshold": 60,
+        "grainAmount": 0,
+        "grainSize": 1.5,
+        "grainAnimated": true,
+        "vignetteAmount": 0,
+        "vignetteRadius": 68,
+        "vignetteSoftness": 45,
+        "pulseAmount": 0,
+        "pulseSpeed": 0.5,
+        "masterBlendMode": 0,
+        "masterMix": 100
+      }
+    },
+    {
+      "id": "copy-instance-trails",
+      "name": "Copy Instance Trails",
+      "set": {
+        "instanceMode": 1,
+        "transferMode": 4,
+        "accumulation": 96,
+        "highlightTrails": 70
+      }
+    },
+    {
+      "id": "luma-gated-echo",
+      "name": "Luma Gated Echo",
+      "set": {
+        "accumProperty": 1,
+        "propertyThreshold": 35,
+        "transferMode": 3,
+        "accumulation": 94
+      }
+    },
+    {
+      "id": "red-channel-memory",
+      "name": "Red Channel Memory",
+      "set": {
+        "accumProperty": 2,
+        "propertyAmount": 90,
+        "transferMode": 1,
+        "accumulation": 92
+      }
+    },
+    {
+      "id": "alpha-ghosts",
+      "name": "Alpha Ghosts",
+      "set": {
+        "accumProperty": 5,
+        "propertyThreshold": 10,
+        "transferMode": 1,
+        "accumulation": 88,
+        "alphaAccumulation": 95
+      }
+    },
+    {
+      "id": "saturation-trails",
+      "name": "Saturation Trails",
+      "set": {
+        "accumProperty": 6,
+        "trailSaturation": 180,
+        "transferMode": 3,
+        "accumulation": 93
+      }
+    },
+    {
+      "id": "motion-only-fx",
+      "name": "Motion Only FX",
+      "set": {
+        "accumProperty": 7,
+        "motionThreshold": 20,
+        "transferMode": 4,
+        "accumulation": 95
+      }
+    },
+    {
+      "id": "zoom-fx-tunnel",
+      "name": "Zoom FX Tunnel",
+      "set": {
+        "feedbackZoom": 104,
+        "feedbackRotate": -2,
+        "transferMode": 3,
+        "accumulation": 95
+      }
+    },
+    {
+      "id": "hue-cycle-fx",
+      "name": "Hue Cycle FX",
+      "set": {
+        "trailHueShift": 70,
+        "transferMode": 3,
+        "accumulation": 94,
+        "instanceMix": 90
+      }
+    },
+    {
+      "id": "soft-composite-fx",
+      "name": "Soft Composite FX",
+      "set": {
+        "transferMode": 15,
+        "accumulation": 90,
+        "feedbackBlur": 10
+      }
+    },
+    {
+      "id": "classic-blend-fx",
+      "name": "Classic Blend FX",
+      "set": {
+        "transferMode": 14,
+        "accumulation": 92,
+        "driftX": -3
+      }
+    },
+    {
+      "id": "color-property-fx",
+      "name": "Color Property FX",
+      "set": {
+        "transferMode": 11,
+        "accumProperty": 1,
+        "accumulation": 90
+      }
+    },
+    {
+      "id": "luminosity-fx",
+      "name": "Luminosity FX",
+      "set": {
+        "transferMode": 13,
+        "accumulation": 91,
+        "feedbackBlur": 5
+      }
+    },
+    {
+      "id": "broken-fx-signal",
+      "name": "Broken FX Signal",
+      "set": {
+        "breakupAmount": 80,
+        "chromaTrail": 75,
+        "transferMode": 4,
+        "accumulation": 96,
+        "strobeRate": 4
+      }
+    }
+  ],
+  "passes": [
+    {
+      "shader": "pass1.frag"
+    }
+  ],
+  "margin": 0,
+  "uses": [
+    "history"
+  ]
+}

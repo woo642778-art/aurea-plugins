@@ -1,0 +1,705 @@
+{
+  "aureaPlugin": 3.1,
+  "id": "community.ccfx.split",
+  "version": "3.2.0",
+  "author": "aurea-plugins (independent implementation)",
+  "name": {
+    "en": "CC Split",
+    "pt-BR": "CC Split"
+  },
+  "description": {
+    "en": "Splits the layer open along the line between two points, pushing the pixels beside the opening aside like parting curtains. Independent counterpart of the Cycore CC effect \"CC Split\" for AUREA, written from scratch. Not affiliated with or endorsed by Cycore Systems, Boris FX or Adobe.",
+    "pt-BR": "Splits the layer open along the line between two points, pushing the pixels beside the opening aside like parting curtains. Equivalente independente do efeito Cycore CC \"CC Split\" para o AUREA, escrito do zero. Sem vinculo com Cycore Systems, Boris FX ou Adobe."
+  },
+  "category": "CC Distort",
+  "kind": "shader",
+  "params": [
+    {
+      "id": "pointA",
+      "type": "point",
+      "label": "Point A",
+      "default": [
+        0.25,
+        0.5
+      ]
+    },
+    {
+      "id": "pointB",
+      "type": "point",
+      "label": "Point B",
+      "default": [
+        0.75,
+        0.5
+      ]
+    },
+    {
+      "id": "split",
+      "type": "float",
+      "label": "Split",
+      "default": 50,
+      "min": 0,
+      "max": 1000
+    },
+    {
+      "id": "asymmetry",
+      "type": "float",
+      "label": "Asymmetry (%)",
+      "default": 0,
+      "min": -100,
+      "max": 100
+    },
+    {
+      "id": "openingProfile",
+      "type": "enum",
+      "label": "Opening Profile",
+      "options": [
+        "Ellipse",
+        "Rectangle",
+        "Lens",
+        "Triangle"
+      ],
+      "default": 0
+    },
+    {
+      "id": "profilePower",
+      "type": "float",
+      "label": "Profile Power",
+      "default": 1,
+      "min": 0.1,
+      "max": 5
+    },
+    {
+      "id": "pushFalloff",
+      "type": "float",
+      "label": "Push Falloff (%)",
+      "default": 100,
+      "min": 5,
+      "max": 600
+    },
+    {
+      "id": "pushCurve",
+      "type": "enum",
+      "label": "Push Curve",
+      "options": [
+        "Exponential",
+        "Smoothstep",
+        "Linear",
+        "Inverse"
+      ],
+      "default": 0
+    },
+    {
+      "id": "centerOffset",
+      "type": "float",
+      "label": "Opening Offset (px)",
+      "default": 0,
+      "min": -2000,
+      "max": 2000
+    },
+    {
+      "id": "innerStretch",
+      "type": "float",
+      "label": "Inner Stretch (%)",
+      "default": 0,
+      "min": -90,
+      "max": 300
+    },
+    {
+      "id": "tearRoughness",
+      "type": "float",
+      "label": "Tear Roughness (px)",
+      "default": 0,
+      "min": 0,
+      "max": 300
+    },
+    {
+      "id": "tearScale",
+      "type": "float",
+      "label": "Tear Scale (%)",
+      "default": 100,
+      "min": 5,
+      "max": 800
+    },
+    {
+      "id": "gapColor",
+      "type": "color",
+      "label": "Gap Color",
+      "default": "#05070A"
+    },
+    {
+      "id": "gapOpacity",
+      "type": "float",
+      "label": "Gap Opacity (%)",
+      "default": 0,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "edgeHighlight",
+      "type": "float",
+      "label": "Edge Highlight (%)",
+      "default": 30,
+      "min": 0,
+      "max": 200
+    },
+    {
+      "id": "edgeShadow",
+      "type": "float",
+      "label": "Edge Shadow (%)",
+      "default": 35,
+      "min": 0,
+      "max": 200
+    },
+    {
+      "id": "edgeWidth",
+      "type": "float",
+      "label": "Edge Width (px)",
+      "default": 10,
+      "min": 0.5,
+      "max": 200
+    },
+    {
+      "id": "bevelAmount",
+      "type": "float",
+      "label": "Bevel (%)",
+      "default": 25,
+      "min": 0,
+      "max": 200
+    },
+    {
+      "id": "fadeEnds",
+      "type": "float",
+      "label": "Fade Ends (%)",
+      "default": 0,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "animateAmount",
+      "type": "float",
+      "label": "Breathing (px)",
+      "default": 0,
+      "min": 0,
+      "max": 1000
+    },
+    {
+      "id": "animateSpeed",
+      "type": "float",
+      "label": "Breathing Speed (Hz)",
+      "default": 0.5,
+      "min": 0,
+      "max": 10
+    },
+    {
+      "id": "seed",
+      "type": "int",
+      "label": "Random Seed",
+      "default": 1,
+      "min": 0,
+      "max": 9999
+    },
+    {
+      "id": "quality",
+      "type": "enum",
+      "label": "Quality",
+      "options": [
+        "Fast (16 taps)",
+        "Medium (32 taps)",
+        "High (48 taps)",
+        "Ultra (64 taps)"
+      ],
+      "default": 1
+    },
+    {
+      "id": "edgeMode",
+      "type": "enum",
+      "label": "Edge Mode",
+      "options": [
+        "Transparent",
+        "Extend Edge Pixels",
+        "Wrap Around",
+        "Mirror"
+      ],
+      "default": 0
+    },
+    {
+      "id": "edgeFeather",
+      "type": "float",
+      "label": "Edge Feather (px)",
+      "default": 1,
+      "min": 0,
+      "max": 40
+    },
+    {
+      "id": "sampleSoftness",
+      "type": "float",
+      "label": "Sample Softness (px)",
+      "default": 0,
+      "min": 0,
+      "max": 40
+    },
+    {
+      "id": "chromaticAberration",
+      "type": "float",
+      "label": "Chromatic Aberration (px)",
+      "default": 0,
+      "min": -40,
+      "max": 40
+    },
+    {
+      "id": "sharpenAmount",
+      "type": "float",
+      "label": "Sharpen (%)",
+      "default": 0,
+      "min": 0,
+      "max": 300
+    },
+    {
+      "id": "effectOpacity",
+      "type": "float",
+      "label": "Effect Opacity (%)",
+      "default": 100,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "noiseWarp",
+      "type": "float",
+      "label": "Noise Warp (px)",
+      "default": 0,
+      "min": 0,
+      "max": 200
+    },
+    {
+      "id": "noiseScale",
+      "type": "float",
+      "label": "Noise Scale (%)",
+      "default": 100,
+      "min": 5,
+      "max": 800
+    },
+    {
+      "id": "noiseSpeed",
+      "type": "float",
+      "label": "Noise Speed (Hz)",
+      "default": 0,
+      "min": 0,
+      "max": 10
+    },
+    {
+      "id": "viewMode",
+      "type": "enum",
+      "label": "View",
+      "options": [
+        "Result",
+        "Displacement",
+        "Alpha Matte",
+        "Original"
+      ],
+      "default": 0
+    },
+    {
+      "id": "backgroundMode",
+      "type": "enum",
+      "label": "Background",
+      "options": [
+        "Transparent",
+        "Color",
+        "Original Layer"
+      ],
+      "default": 0
+    },
+    {
+      "id": "backgroundColor",
+      "type": "color",
+      "label": "Background Color",
+      "default": "#101418"
+    },
+    {
+      "id": "backgroundOpacity",
+      "type": "float",
+      "label": "Background Opacity (%)",
+      "default": 100,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "gradeBrightness",
+      "type": "float",
+      "label": "Grade: Brightness (%)",
+      "default": 100,
+      "min": 0,
+      "max": 300
+    },
+    {
+      "id": "gradeContrast",
+      "type": "float",
+      "label": "Grade: Contrast (%)",
+      "default": 100,
+      "min": 0,
+      "max": 300
+    },
+    {
+      "id": "gradeSaturation",
+      "type": "float",
+      "label": "Grade: Saturation (%)",
+      "default": 100,
+      "min": 0,
+      "max": 300
+    },
+    {
+      "id": "gradeHue",
+      "type": "angle",
+      "label": "Grade: Hue Shift",
+      "default": 0,
+      "min": -360,
+      "max": 360
+    },
+    {
+      "id": "gradeGamma",
+      "type": "float",
+      "label": "Grade: Gamma",
+      "default": 1.0,
+      "min": 0.2,
+      "max": 3
+    },
+    {
+      "id": "gradeTemperature",
+      "type": "float",
+      "label": "Grade: Temperature (%)",
+      "default": 0,
+      "min": -100,
+      "max": 100
+    },
+    {
+      "id": "gradeTint",
+      "type": "float",
+      "label": "Grade: Tint G-M (%)",
+      "default": 0,
+      "min": -100,
+      "max": 100
+    },
+    {
+      "id": "bloomAmount",
+      "type": "float",
+      "label": "Finish Bloom (%)",
+      "default": 0,
+      "min": 0,
+      "max": 300
+    },
+    {
+      "id": "bloomRadius",
+      "type": "float",
+      "label": "Finish Bloom Radius (px)",
+      "default": 36,
+      "min": 0,
+      "max": 300
+    },
+    {
+      "id": "bloomThreshold",
+      "type": "float",
+      "label": "Finish Bloom Threshold (%)",
+      "default": 60,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "grainAmount",
+      "type": "float",
+      "label": "Film Grain (%)",
+      "default": 0,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "grainSize",
+      "type": "float",
+      "label": "Grain Size (px)",
+      "default": 1.5,
+      "min": 0.5,
+      "max": 8
+    },
+    {
+      "id": "grainAnimated",
+      "type": "bool",
+      "label": "Animated Grain",
+      "default": true
+    },
+    {
+      "id": "vignetteAmount",
+      "type": "float",
+      "label": "Vignette (%)",
+      "default": 0,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "vignetteRadius",
+      "type": "float",
+      "label": "Vignette Radius (%)",
+      "default": 68,
+      "min": 5,
+      "max": 150
+    },
+    {
+      "id": "vignetteSoftness",
+      "type": "float",
+      "label": "Vignette Softness (%)",
+      "default": 45,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "pulseAmount",
+      "type": "float",
+      "label": "Pulse Animation (%)",
+      "default": 0,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "pulseSpeed",
+      "type": "float",
+      "label": "Pulse Speed (Hz)",
+      "default": 0.5,
+      "min": 0,
+      "max": 10
+    },
+    {
+      "id": "masterBlendMode",
+      "type": "enum",
+      "label": "Master Blend Mode",
+      "options": [
+        "Normal",
+        "Add",
+        "Screen",
+        "Overlay",
+        "Soft Light",
+        "Lighten",
+        "Multiply"
+      ],
+      "default": 0
+    },
+    {
+      "id": "masterMix",
+      "type": "float",
+      "label": "Master Mix With Original (%)",
+      "default": 100,
+      "min": 0,
+      "max": 100
+    }
+  ],
+  "presets": [
+    {
+      "id": "default",
+      "name": "Default",
+      "set": {
+        "pointA": [
+          0.25,
+          0.5
+        ],
+        "pointB": [
+          0.75,
+          0.5
+        ],
+        "split": 50,
+        "asymmetry": 0,
+        "openingProfile": 0,
+        "profilePower": 1,
+        "pushFalloff": 100,
+        "pushCurve": 0,
+        "centerOffset": 0,
+        "innerStretch": 0,
+        "tearRoughness": 0,
+        "tearScale": 100,
+        "gapColor": "#05070A",
+        "gapOpacity": 0,
+        "edgeHighlight": 30,
+        "edgeShadow": 35,
+        "edgeWidth": 10,
+        "bevelAmount": 25,
+        "fadeEnds": 0,
+        "animateAmount": 0,
+        "animateSpeed": 0.5,
+        "seed": 1,
+        "quality": 1,
+        "edgeMode": 0,
+        "edgeFeather": 1,
+        "sampleSoftness": 0,
+        "chromaticAberration": 0,
+        "sharpenAmount": 0,
+        "effectOpacity": 100,
+        "noiseWarp": 0,
+        "noiseScale": 100,
+        "noiseSpeed": 0,
+        "viewMode": 0,
+        "backgroundMode": 0,
+        "backgroundColor": "#101418",
+        "backgroundOpacity": 100,
+        "gradeBrightness": 100,
+        "gradeContrast": 100,
+        "gradeSaturation": 100,
+        "gradeHue": 0,
+        "gradeGamma": 1.0,
+        "gradeTemperature": 0,
+        "gradeTint": 0,
+        "bloomAmount": 0,
+        "bloomRadius": 36,
+        "bloomThreshold": 60,
+        "grainAmount": 0,
+        "grainSize": 1.5,
+        "grainAnimated": true,
+        "vignetteAmount": 0,
+        "vignetteRadius": 68,
+        "vignetteSoftness": 45,
+        "pulseAmount": 0,
+        "pulseSpeed": 0.5,
+        "masterBlendMode": 0,
+        "masterMix": 100
+      }
+    },
+    {
+      "id": "curtain-open",
+      "name": "Curtain Open",
+      "set": {
+        "split": 190,
+        "openingProfile": 1,
+        "pushFalloff": 160
+      }
+    },
+    {
+      "id": "narrow-slit",
+      "name": "Narrow Slit",
+      "set": {
+        "split": 16,
+        "edgeHighlight": 70,
+        "bevelAmount": 60
+      }
+    },
+    {
+      "id": "wide-chasm",
+      "name": "Wide Chasm",
+      "set": {
+        "split": 340,
+        "gapOpacity": 85,
+        "gapColor": "#0B1020",
+        "edgeShadow": 70
+      }
+    },
+    {
+      "id": "vertical-split",
+      "name": "Vertical Split",
+      "set": {
+        "pointA": [
+          0.5,
+          0.16
+        ],
+        "pointB": [
+          0.5,
+          0.84
+        ],
+        "split": 130
+      }
+    },
+    {
+      "id": "diagonal-tear",
+      "name": "Diagonal Tear",
+      "set": {
+        "pointA": [
+          0.18,
+          0.22
+        ],
+        "pointB": [
+          0.82,
+          0.78
+        ],
+        "split": 110,
+        "tearRoughness": 22,
+        "tearScale": 150
+      }
+    },
+    {
+      "id": "ragged-rip",
+      "name": "Ragged Rip",
+      "set": {
+        "split": 95,
+        "tearRoughness": 48,
+        "tearScale": 230,
+        "edgeHighlight": 55
+      }
+    },
+    {
+      "id": "lens-opening",
+      "name": "Lens Opening",
+      "set": {
+        "openingProfile": 2,
+        "split": 170,
+        "innerStretch": 60
+      }
+    },
+    {
+      "id": "triangle-wedge",
+      "name": "Triangle Wedge",
+      "set": {
+        "openingProfile": 3,
+        "split": 210,
+        "profilePower": 1.6
+      }
+    },
+    {
+      "id": "asymmetric-part",
+      "name": "Asymmetric Part",
+      "set": {
+        "split": 150,
+        "asymmetry": 65
+      }
+    },
+    {
+      "id": "breathing-split",
+      "name": "Breathing Split",
+      "set": {
+        "split": 90,
+        "animateAmount": 55,
+        "animateSpeed": 0.7
+      }
+    },
+    {
+      "id": "glowing-gap",
+      "name": "Glowing Gap",
+      "set": {
+        "split": 80,
+        "gapOpacity": 90,
+        "gapColor": "#123B6D",
+        "edgeHighlight": 110,
+        "bevelAmount": 80
+      }
+    },
+    {
+      "id": "soft-push",
+      "name": "Soft Push",
+      "set": {
+        "split": 120,
+        "pushCurve": 1,
+        "pushFalloff": 260,
+        "sampleSoftness": 2
+      }
+    },
+    {
+      "id": "hard-cut",
+      "name": "Hard Cut",
+      "set": {
+        "split": 140,
+        "pushCurve": 2,
+        "pushFalloff": 45,
+        "edgeWidth": 3,
+        "chromaticAberration": 4
+      }
+    }
+  ],
+  "passes": [
+    {
+      "shader": "pass1.frag"
+    }
+  ],
+  "margin": 800
+}

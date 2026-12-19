@@ -1,0 +1,654 @@
+{
+  "aureaPlugin": 3.1,
+  "id": "community.ccfx.vector-blur",
+  "version": "3.2.0",
+  "author": "aurea-plugins (independent implementation)",
+  "name": {
+    "en": "CC Vector Blur",
+    "pt-BR": "CC Vector Blur"
+  },
+  "description": {
+    "en": "Blurs along the contours or gradient of a property map using streamline integration. Independent counterpart of the Cycore CC effect \"CC Vector Blur\" for AUREA, written from scratch. Not affiliated with or endorsed by Cycore Systems, Boris FX or Adobe.",
+    "pt-BR": "Blurs along the contours or gradient of a property map using streamline integration. Equivalente independente do efeito Cycore CC \"CC Vector Blur\" para o AUREA, escrito do zero. Sem vinculo com Cycore Systems, Boris FX ou Adobe."
+  },
+  "category": "CC Blur & Sharpen",
+  "kind": "shader",
+  "params": [
+    {
+      "id": "blurType",
+      "type": "enum",
+      "label": "Type",
+      "options": [
+        "Natural",
+        "Constant Length",
+        "Perpendicular",
+        "Direction Center",
+        "Direction Fading"
+      ],
+      "default": 0
+    },
+    {
+      "id": "amount",
+      "type": "float",
+      "label": "Amount",
+      "default": 10,
+      "min": 0,
+      "max": 300
+    },
+    {
+      "id": "angleOffset",
+      "type": "angle",
+      "label": "Angle Offset",
+      "default": 0,
+      "min": -360,
+      "max": 360
+    },
+    {
+      "id": "ridgeSmoothness",
+      "type": "float",
+      "label": "Ridge Smoothness/Revolutions",
+      "default": 1,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "vectorMap",
+      "type": "layerImage",
+      "label": "Vector Map"
+    },
+    {
+      "id": "mapProperty",
+      "type": "enum",
+      "label": "Property",
+      "options": [
+        "Red",
+        "Green",
+        "Blue",
+        "Alpha",
+        "Luminance",
+        "Lightness",
+        "Hue",
+        "Saturation"
+      ],
+      "default": 4
+    },
+    {
+      "id": "mapSoftness",
+      "type": "float",
+      "label": "Map Softness",
+      "default": 4,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "centerPoint",
+      "type": "point",
+      "label": "Center",
+      "default": [
+        0.5,
+        0.5
+      ]
+    },
+    {
+      "id": "steps",
+      "type": "int",
+      "label": "Integration Steps",
+      "default": 24,
+      "min": 4,
+      "max": 28
+    },
+    {
+      "id": "stepScale",
+      "type": "float",
+      "label": "Step Scale (%)",
+      "default": 100,
+      "min": 10,
+      "max": 400
+    },
+    {
+      "id": "curvature",
+      "type": "float",
+      "label": "Curvature (%)",
+      "default": 65,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "gradientStrength",
+      "type": "float",
+      "label": "Gradient Strength (%)",
+      "default": 100,
+      "min": 0,
+      "max": 400
+    },
+    {
+      "id": "invertProperty",
+      "type": "bool",
+      "label": "Invert Property",
+      "default": false
+    },
+    {
+      "id": "mapContrast",
+      "type": "float",
+      "label": "Map Contrast (%)",
+      "default": 100,
+      "min": 0,
+      "max": 300
+    },
+    {
+      "id": "falloffCurve",
+      "type": "float",
+      "label": "Falloff Curve",
+      "default": 1,
+      "min": 0.2,
+      "max": 4
+    },
+    {
+      "id": "noiseFieldMix",
+      "type": "float",
+      "label": "Noise Field Mix (%)",
+      "default": 0,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "noiseFieldScale",
+      "type": "float",
+      "label": "Noise Field Scale (%)",
+      "default": 100,
+      "min": 10,
+      "max": 400
+    },
+    {
+      "id": "radialMix",
+      "type": "float",
+      "label": "Radial Mix (%)",
+      "default": 0,
+      "min": -100,
+      "max": 100
+    },
+    {
+      "id": "tangentialMix",
+      "type": "float",
+      "label": "Tangential Mix (%)",
+      "default": 0,
+      "min": -100,
+      "max": 100
+    },
+    {
+      "id": "chromaAmount",
+      "type": "float",
+      "label": "Chroma Separation (%)",
+      "default": 0,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "alphaAmount",
+      "type": "float",
+      "label": "Alpha Blur (%)",
+      "default": 100,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "highlightBoost",
+      "type": "float",
+      "label": "Highlight Boost (%)",
+      "default": 0,
+      "min": 0,
+      "max": 200
+    },
+    {
+      "id": "jitterAmount",
+      "type": "float",
+      "label": "Sample Jitter (%)",
+      "default": 20,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "fieldRotationSpeed",
+      "type": "float",
+      "label": "Field Rotation (deg/s)",
+      "default": 0,
+      "min": -180,
+      "max": 180
+    },
+    {
+      "id": "edgeMode",
+      "type": "enum",
+      "label": "Edge Mode",
+      "options": [
+        "Transparent",
+        "Clamp",
+        "Wrap",
+        "Mirror"
+      ],
+      "default": 1
+    },
+    {
+      "id": "fieldSmoothing",
+      "type": "float",
+      "label": "Field Smoothing (%)",
+      "default": 35,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "stepGamma",
+      "type": "float",
+      "label": "Step Weight Gamma",
+      "default": 1,
+      "min": 0.2,
+      "max": 3
+    },
+    {
+      "id": "centerFalloff",
+      "type": "float",
+      "label": "Center Falloff (%)",
+      "default": 0,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "propertyOffset",
+      "type": "float",
+      "label": "Property Offset (%)",
+      "default": 0,
+      "min": -100,
+      "max": 100
+    },
+    {
+      "id": "viewMode",
+      "type": "enum",
+      "label": "View",
+      "options": [
+        "Result",
+        "Vector Field",
+        "Property Map"
+      ],
+      "default": 0
+    },
+    {
+      "id": "seed",
+      "type": "int",
+      "label": "Random Seed",
+      "default": 1,
+      "min": 0,
+      "max": 9999
+    },
+    {
+      "id": "gradeBrightness",
+      "type": "float",
+      "label": "Grade: Brightness (%)",
+      "default": 100,
+      "min": 0,
+      "max": 300
+    },
+    {
+      "id": "gradeContrast",
+      "type": "float",
+      "label": "Grade: Contrast (%)",
+      "default": 100,
+      "min": 0,
+      "max": 300
+    },
+    {
+      "id": "gradeSaturation",
+      "type": "float",
+      "label": "Grade: Saturation (%)",
+      "default": 100,
+      "min": 0,
+      "max": 300
+    },
+    {
+      "id": "gradeHue",
+      "type": "angle",
+      "label": "Grade: Hue Shift",
+      "default": 0,
+      "min": -360,
+      "max": 360
+    },
+    {
+      "id": "gradeGamma",
+      "type": "float",
+      "label": "Grade: Gamma",
+      "default": 1.0,
+      "min": 0.2,
+      "max": 3
+    },
+    {
+      "id": "gradeTemperature",
+      "type": "float",
+      "label": "Grade: Temperature (%)",
+      "default": 0,
+      "min": -100,
+      "max": 100
+    },
+    {
+      "id": "gradeTint",
+      "type": "float",
+      "label": "Grade: Tint G-M (%)",
+      "default": 0,
+      "min": -100,
+      "max": 100
+    },
+    {
+      "id": "bloomAmount",
+      "type": "float",
+      "label": "Finish Bloom (%)",
+      "default": 0,
+      "min": 0,
+      "max": 300
+    },
+    {
+      "id": "bloomRadius",
+      "type": "float",
+      "label": "Finish Bloom Radius (px)",
+      "default": 36,
+      "min": 0,
+      "max": 300
+    },
+    {
+      "id": "bloomThreshold",
+      "type": "float",
+      "label": "Finish Bloom Threshold (%)",
+      "default": 60,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "grainAmount",
+      "type": "float",
+      "label": "Film Grain (%)",
+      "default": 0,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "grainSize",
+      "type": "float",
+      "label": "Grain Size (px)",
+      "default": 1.5,
+      "min": 0.5,
+      "max": 8
+    },
+    {
+      "id": "grainAnimated",
+      "type": "bool",
+      "label": "Animated Grain",
+      "default": true
+    },
+    {
+      "id": "vignetteAmount",
+      "type": "float",
+      "label": "Vignette (%)",
+      "default": 0,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "vignetteRadius",
+      "type": "float",
+      "label": "Vignette Radius (%)",
+      "default": 68,
+      "min": 5,
+      "max": 150
+    },
+    {
+      "id": "vignetteSoftness",
+      "type": "float",
+      "label": "Vignette Softness (%)",
+      "default": 45,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "pulseAmount",
+      "type": "float",
+      "label": "Pulse Animation (%)",
+      "default": 0,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "pulseSpeed",
+      "type": "float",
+      "label": "Pulse Speed (Hz)",
+      "default": 0.5,
+      "min": 0,
+      "max": 10
+    },
+    {
+      "id": "masterBlendMode",
+      "type": "enum",
+      "label": "Master Blend Mode",
+      "options": [
+        "Normal",
+        "Add",
+        "Screen",
+        "Overlay",
+        "Soft Light",
+        "Lighten",
+        "Multiply"
+      ],
+      "default": 0
+    },
+    {
+      "id": "masterMix",
+      "type": "float",
+      "label": "Master Mix With Original (%)",
+      "default": 100,
+      "min": 0,
+      "max": 100
+    }
+  ],
+  "presets": [
+    {
+      "id": "default",
+      "name": "Default",
+      "set": {
+        "blurType": 0,
+        "amount": 10,
+        "angleOffset": 0,
+        "ridgeSmoothness": 1,
+        "mapProperty": 4,
+        "mapSoftness": 4,
+        "centerPoint": [
+          0.5,
+          0.5
+        ],
+        "steps": 24,
+        "stepScale": 100,
+        "curvature": 65,
+        "gradientStrength": 100,
+        "invertProperty": false,
+        "mapContrast": 100,
+        "falloffCurve": 1,
+        "noiseFieldMix": 0,
+        "noiseFieldScale": 100,
+        "radialMix": 0,
+        "tangentialMix": 0,
+        "chromaAmount": 0,
+        "alphaAmount": 100,
+        "highlightBoost": 0,
+        "jitterAmount": 20,
+        "fieldRotationSpeed": 0,
+        "edgeMode": 1,
+        "fieldSmoothing": 35,
+        "stepGamma": 1,
+        "centerFalloff": 0,
+        "propertyOffset": 0,
+        "viewMode": 0,
+        "seed": 1,
+        "gradeBrightness": 100,
+        "gradeContrast": 100,
+        "gradeSaturation": 100,
+        "gradeHue": 0,
+        "gradeGamma": 1.0,
+        "gradeTemperature": 0,
+        "gradeTint": 0,
+        "bloomAmount": 0,
+        "bloomRadius": 36,
+        "bloomThreshold": 60,
+        "grainAmount": 0,
+        "grainSize": 1.5,
+        "grainAnimated": true,
+        "vignetteAmount": 0,
+        "vignetteRadius": 68,
+        "vignetteSoftness": 45,
+        "pulseAmount": 0,
+        "pulseSpeed": 0.5,
+        "masterBlendMode": 0,
+        "masterMix": 100
+      }
+    },
+    {
+      "id": "painterly-flow",
+      "name": "Painterly Flow",
+      "set": {
+        "blurType": 0,
+        "amount": 55,
+        "mapSoftness": 14,
+        "ridgeSmoothness": 8
+      }
+    },
+    {
+      "id": "constant-strokes",
+      "name": "Constant Strokes",
+      "set": {
+        "blurType": 1,
+        "amount": 80,
+        "mapSoftness": 20,
+        "ridgeSmoothness": 14,
+        "curvature": 85
+      }
+    },
+    {
+      "id": "perpendicular-melt",
+      "name": "Perpendicular Melt",
+      "set": {
+        "blurType": 2,
+        "amount": 65,
+        "mapSoftness": 10
+      }
+    },
+    {
+      "id": "direction-burst",
+      "name": "Direction Burst",
+      "set": {
+        "blurType": 3,
+        "amount": 120,
+        "ridgeSmoothness": 2,
+        "mapSoftness": 30
+      }
+    },
+    {
+      "id": "direction-fade-dissolve",
+      "name": "Direction Fade Dissolve",
+      "set": {
+        "blurType": 4,
+        "amount": 140,
+        "ridgeSmoothness": 1.5
+      }
+    },
+    {
+      "id": "logo-swirl",
+      "name": "Logo Swirl",
+      "set": {
+        "blurType": 3,
+        "amount": 180,
+        "ridgeSmoothness": 2.5,
+        "angleOffset": 35,
+        "mapSoftness": 45
+      }
+    },
+    {
+      "id": "hue-field",
+      "name": "Hue Field",
+      "set": {
+        "mapProperty": 6,
+        "amount": 70,
+        "mapSoftness": 18,
+        "gradientStrength": 160
+      }
+    },
+    {
+      "id": "alpha-edge-flow",
+      "name": "Alpha Edge Flow",
+      "set": {
+        "mapProperty": 3,
+        "amount": 60,
+        "mapSoftness": 8,
+        "alphaAmount": 60
+      }
+    },
+    {
+      "id": "noise-currents",
+      "name": "Noise Currents",
+      "set": {
+        "noiseFieldMix": 75,
+        "amount": 90,
+        "noiseFieldScale": 140,
+        "blurType": 1
+      }
+    },
+    {
+      "id": "radial-streaks",
+      "name": "Radial Streaks",
+      "set": {
+        "radialMix": 80,
+        "amount": 110,
+        "blurType": 1,
+        "mapSoftness": 25
+      }
+    },
+    {
+      "id": "tangential-spin-blur",
+      "name": "Tangential Spin Blur",
+      "set": {
+        "tangentialMix": 90,
+        "amount": 95,
+        "blurType": 1,
+        "fieldRotationSpeed": 12
+      }
+    },
+    {
+      "id": "chroma-flow",
+      "name": "Chroma Flow",
+      "set": {
+        "chromaAmount": 80,
+        "amount": 85,
+        "blurType": 0,
+        "mapSoftness": 16
+      }
+    },
+    {
+      "id": "silky-long-lic",
+      "name": "Silky Long LIC",
+      "set": {
+        "amount": 150,
+        "steps": 28,
+        "curvature": 92,
+        "mapSoftness": 28,
+        "ridgeSmoothness": 18,
+        "jitterAmount": 45
+      }
+    }
+  ],
+  "passes": [
+    {
+      "shader": "pass1.frag",
+      "scale": 0.5,
+      "target": "fxa"
+    },
+    {
+      "shader": "pass2.frag",
+      "inputs": {
+        "fxa": "fxa"
+      }
+    }
+  ],
+  "margin": 320
+}
