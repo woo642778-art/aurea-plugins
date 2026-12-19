@@ -178,9 +178,9 @@ vec4 ze_effect_main(vec2 uv) {
                       rgbJitter * 0.01);
     float q_split = rgbSplit * q_gate * q_jit;
     vec2 q_cuv = (uv - 0.5) * (1.0 - channelScale * 0.01 * q_gate) + 0.5;
-    vec4 q_r = textureLod(gfs, ze_edge(q_cuv + fx_uv(q_dir * q_split), edges), 0.0);
-    vec4 q_g = textureLod(gfs, ze_edge(uv, edges), 0.0);
-    vec4 q_b = textureLod(gfs, ze_edge(q_cuv - fx_uv(q_dir * q_split), edges), 0.0);
+    vec4 q_r = fx_straight(textureLod(gfs, ze_edge(q_cuv + fx_uv(q_dir * q_split), edges), 0.0));
+    vec4 q_g = fx_straight(textureLod(gfs, ze_edge(uv, edges), 0.0));
+    vec4 q_b = fx_straight(textureLod(gfs, ze_edge(q_cuv - fx_uv(q_dir * q_split), edges), 0.0));
     vec3 q_rgb = vec3(q_r.r, q_g.g, q_b.b);
     float q_a = max(q_g.a, max(q_r.a, q_b.a) * 0.85);
     // Block-local RGB split on shifted blocks.
@@ -188,8 +188,8 @@ vec4 ze_effect_main(vec2 uv) {
     vec2 q_cell = floor(q_px / max(vec2(blockWidth, blockHeight), vec2(1.0)));
     if (fx_hash(q_cell + vec2(q_bf, seed + 19.0)) * 100.0
             < blockDensity * q_gate && blockRgb > 0.5) {
-        q_rgb.r = textureLod(gfs, ze_edge(uv + fx_uv(vec2(blockRgb * q_gate, 0.0)), edges), 0.0).r;
-        q_rgb.b = textureLod(gfs, ze_edge(uv - fx_uv(vec2(blockRgb * q_gate, 0.0)), edges), 0.0).b;
+        q_rgb.r = fx_straight(textureLod(gfs, ze_edge(uv + fx_uv(vec2(blockRgb * q_gate, 0.0)), edges), 0.0)).r;
+        q_rgb.b = fx_straight(textureLod(gfs, ze_edge(uv - fx_uv(vec2(blockRgb * q_gate, 0.0)), edges), 0.0)).b;
     }
     vec3 q_srgb = fx_srgb(q_rgb);
     if (bitCrush > 0.5) {

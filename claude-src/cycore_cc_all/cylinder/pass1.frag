@@ -183,35 +183,52 @@ vec3 f_light_dir() {
 }
 vec3 f_shade(vec3 albedo, vec3 n, vec3 viewDir, float termSoft) {
     vec3 ld = f_light_dir();
-    float diff = pow(max(dot(n, ld), 0.0), mix(1.6, 0.55, termSoft));
+    float wrap = mix(0.0, 0.45, clamp(termSoft, 0.0, 1.0));
+    float diff = clamp((dot(n, ld) + wrap) / (1.0 + wrap), 0.0, 1.0);
+    diff = pow(diff, mix(1.3, 0.75, clamp(termSoft, 0.0, 1.0)));
     vec3 hv = normalize(ld + viewDir);
-    float shin = exp2(mix(7.5, 1.0, clamp(roughness * 0.01, 0.0, 1.0)));
-    float spec = pow(max(dot(n, hv), 0.0), shin);
-    vec3 specCol = mix(lightColor.rgb, albedo, clamp(metal * 0.01, 0.0, 1.0));
+    float rough = clamp(roughness * 0.01, 0.02, 1.0);
+    float alpha = rough * rough;
+    float ndh = clamp(dot(n, hv), 0.0, 1.0);
+    float den = ndh * ndh * (alpha * alpha - 1.0) + 1.0;
+    float ggx = alpha * alpha / max(3.14159265 * den * den, 1e-6);
+    float ndv = clamp(dot(n, viewDir), 0.0, 1.0);
+    vec3 f0 = mix(vec3(0.04), albedo, clamp(metal * 0.01, 0.0, 1.0));
+    vec3 fres = f0 + (1.0 - f0) * pow(1.0 - ndv, 5.0);
     float li = lightIntensity * 0.01;
-    return albedo * (ambient * 0.01
-                     + diffuse * 0.01 * diff * li * lightColor.rgb)
-         + specCol * (specular * 0.01 * spec * li);
+    vec3 spec = ggx * fres * clamp(dot(n, ld), 0.0, 1.0)
+              * lightColor.rgb * li * specular * 0.01 * 0.35;
+    // analytic studio environment reflected by fresnel
+    vec3 refl = reflect(-viewDir, n);
+    vec3 env = mix(vec3(0.03, 0.04, 0.06), vec3(0.55, 0.65, 0.82),
+                   clamp(refl.y * 0.5 + 0.5, 0.0, 1.0));
+    env += vec3(1.4) * smoothstep(0.55, 0.8, refl.y)
+         * smoothstep(0.8, 0.3, abs(refl.x + 0.3));
+    vec3 envRefl = env * fres * (1.0 - rough * 0.75)
+                 * (0.25 + 0.75 * clamp(metal * 0.01, 0.0, 1.0));
+    return albedo * (1.0 - clamp(metal * 0.01, 0.0, 1.0) * 0.85)
+             * (ambient * 0.01 + diffuse * 0.01 * diff * li * lightColor.rgb)
+         + spec + envRefl;
 }
 float f_bump_luma(vec2 tuv) { return fx_luma(fx_src(tuv).rgb); }
 
 vec4 f_cyl_ray(vec2 uv) {
-    float asp = f_aspect();
     float tanH = tan(radians(cameraFov) * 0.5);
-    vec2 ndc = f_ndc(uv);
-    vec3 ro = vec3(0.0, 0.0, cameraDistance * 0.01);
-    vec3 rd = normalize(vec3(ndc.x * tanH, ndc.y * tanH * asp, -1.0));
+    float focal = aurea.region.z * 0.5 / max(tanH, 0.01);
+    vec2 px = (uv - 0.5) * aurea.region.zw;
+    float dist = cameraDistance * 0.01 * focal;
+    vec3 ro = vec3(0.0, 0.0, dist);
+    vec3 rd = normalize(vec3(px.x, -px.y, -focal));
     vec3 orb = vec3(cameraOrbitX, cameraOrbitY, 0.0);
     ro = f_euler(ro, orb); rd = f_euler(rd, orb);
-    vec3 pos = vec3(positionX / max(aurea.region.z, 1.0) * 2.0,
-                    -positionY / max(aurea.region.z, 1.0) * 2.0,
-                    -positionZ / max(aurea.region.z, 1.0) * 2.0);
+    vec3 pos = vec3(positionX, -positionY, -positionZ);
     float spin = radians(spinSpeed) * aurea.time.x;
     vec3 rot = vec3(rotationX, rotationY + spin, rotationZ);
     vec3 lo = f_euler_inv(ro - pos, rot);
     vec3 ld = f_euler_inv(rd, rot);
-    float R = max(radius * 0.02, 0.005);
-    float halfH = (1.0 / max(asp, 0.05)) * heightScale * 0.01;
+    float radiusPx = radius * 0.01 * aurea.layer.x;
+    float R = max(dist * sin(atan(radiusPx / max(focal, 1.0))), 0.5);
+    float halfH = aurea.layer.y * 0.5 * heightScale * 0.01;
     float a = dot(ld.xz, ld.xz);
     float b = dot(lo.xz, ld.xz);
     float c = dot(lo.xz, lo.xz) - R * R;
@@ -222,7 +239,8 @@ vec4 f_cyl_ray(vec2 uv) {
     else if (backgroundMode > 1.5) bg = fx_straight(fx_src(uv));
     if (disc < 0.0 || a < 1e-6) {
         // soft ground shadow ellipse under the cylinder
-        vec2 sp = vec2(ndc.x - pos.x, (ndc.y + halfH * 0.92) * 2.6);
+        vec2 sp = vec2(px.x - pos.x, (-px.y + halfH * 0.92) * 2.6)
+                / max(radiusPx, 1.0);
         float sh = exp(-dot(sp, sp) * 2.2) * shadowAmount * 0.01;
         vec4 outc = bg;
         outc.rgb *= 1.0 - sh * 0.7;
@@ -257,13 +275,31 @@ vec4 f_cyl_ray(vec2 uv) {
                         : normalize(vec3(hit.x, 0.0, hit.z));
         if (farSide && !cap) nObj = -nObj;
         vec3 n = f_euler(nObj, rot);
+        vec3 viewDir0 = normalize(ro - (pos + f_euler(hit, rot)));
         float theta = atan(hit.x, hit.z);
         vec2 tuv = vec2(0.5 + theta / 6.2831853 * wrapRepeat
                         + textureOffsetX * 0.01,
                         0.5 - hit.y / max(halfH * 2.0, 0.001)
                         + textureOffsetY * 0.01);
         tuv.x = fract(tuv.x);
-        vec4 tex = cap ? vec4(capColor.rgb, 1.0) : fx_straight(fx_src(tuv));
+        vec4 tex;
+        if (cap) {
+            // polar cap UV from the texture, tinted by cap colour
+            vec2 cuv = vec2(hit.x, hit.z) / max(R, 0.001) * 0.5 + 0.5;
+            tex = vec4(mix(capColor.rgb,
+                           fx_straight(fx_src(cuv)).rgb, 0.55), 1.0);
+        } else {
+            float foot = clamp(1.0 / max(abs(dot(n, viewDir0)), 0.07), 1.0, 10.0);
+            vec2 texel = vec2(1.0) / max(aurea.region.zw, vec2(1.0));
+            tex = vec4(0.0);
+            for (int ti = 0; ti < 4; ++ti) {
+                vec2 toff = (vec2(float(ti & 1), float(ti >> 1)) - 0.5)
+                          * texel * foot * vec2(1.4, 0.8);
+                tex += fx_straight(fx_src(vec2(fract(tuv.x + toff.x),
+                                               clamp(tuv.y + toff.y, 0.001, 0.999))));
+            }
+            tex *= 0.25;
+        }
         if (bumpAmount > 0.5 && !cap) {
             float e = 0.004;
             float gx = f_bump_luma(tuv + vec2(e, 0.0))

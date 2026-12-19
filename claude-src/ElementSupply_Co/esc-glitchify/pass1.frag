@@ -252,5 +252,13 @@ vec4 aurea_main(vec2 uv) {
                            fx_hash(q_cell + q_bf + 9.0));
         q_c = vec4(fx_lin(q_data), max(q_c.a, 0.9));
     }
-    return vec4(q_c.rgb, q_c.a);
+    // Datamosh: shifted blocks drag the previous frame with them.
+    #ifdef AUREA_HISTORY
+    vec4 q_hist = fx_straight(textureLod(aurea_history, uv, 0.0));
+    float q_mosh = step(0.55, fx_hash(q_cell + vec2(q_bf * 0.5, seed + 101.0)))
+                 * clamp(q_gate, 0.0, 1.0) * step(0.05, q_hist.a);
+    q_c.rgb = mix(q_c.rgb, q_hist.rgb, q_mosh * 0.38);
+    q_c.a = max(q_c.a, q_hist.a * q_mosh * 0.7);
+    #endif
+    return fx_out(q_c);
 }

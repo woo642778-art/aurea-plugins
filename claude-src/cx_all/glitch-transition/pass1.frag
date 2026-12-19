@@ -271,14 +271,19 @@ vec4 cxv3_core(vec2 uv) {
         float run = floor(cell.x / max(mix(1.0, 12.0, blockRunLength / 100.0), 1.0));
         float bh = fx_hash(vec2(run * 13.7 + cell.y * 7.1, seedFrame * 0.53 + float(blockSeed)));
         float on = step(1.0 - clamp(blockK, 0.0, 1.0) * 0.75, bh);
-        vec2 blockUv = (cell * bs + bs * 0.5) / aurea.region.zw;
-        vec4 blockCol = cxv3_straight(blockUv + fx_uv(vec2((bh - 0.5) * 120.0 * blockK, 0.0)));
+        vec2 blockShift = (fx_hash2(vec2(run, cell.y) + seedFrame * 0.31 + float(blockSeed)) - 0.5) * 2.0;
+        vec2 blockUv = euv + fx_uv(blockShift * vec2(150.0, 44.0) * blockK);
+        vec4 blockCol = cxv3_straight(blockUv);
+        // A minority of blocks collapse to a flat codec colour.
+        if (bh > 0.90) blockCol = cxv3_straight((cell * bs + bs * 0.5) / aurea.region.zw);
         blockCol.rgb = cxv3_sat(blockCol.rgb, blockSaturation / 100.0);
         float pat = step(1.0 - patternAmount / 100.0, fx_hash(cell + float(blockSeed)));
         float patTex = fx_hash(floor(fx_px(uv) / max(9.0 - patternComplexity / 14.0, 1.0)) + cell);
         float patOp = patternOpacity / 100.0 * (1.0 - varyPatternOpacity / 100.0 * fx_hash(cell + 5.0));
         vec3 patCol = mix(vec3(patTex * 0.35), cxv3_hue(vec3(0.9, 0.2, 0.6), bh * 6.28), varyPatternColor / 100.0 * step(0.5, bh));
-        blockCol.rgb = mix(blockCol.rgb, patCol, pat * patOp);
+        blockCol.rgb = mix(blockCol.rgb, patCol, pat * patOp * 0.45);
+        blockCol.r = cxv3_straight(blockUv + fx_uv(vec2(rgbSplit * blockK, 0.0))).r;
+        blockCol.b = cxv3_straight(blockUv - fx_uv(vec2(rgbSplit * blockK, 0.0))).b;
         vec3 blended = fx_blend(col.rgb, blockCol.rgb, blockBlendMode);
         col.rgb = mix(col.rgb, blended, on * clamp(blockK, 0.0, 1.0));
         col.a = max(col.a, on * blockCol.a);

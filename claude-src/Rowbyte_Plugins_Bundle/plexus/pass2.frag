@@ -315,7 +315,13 @@ vec4 rb_plexus(vec2 q_uv, float q_soft) {
                     if (q_len > maxDistance || q_len < max(minDistance, 1.0))
                         continue;
                     // Cheap reject: pixel far from the segment's midpoint.
-                    float q_th = lineThickness
+                    // Depth cue: near lines thicker/brighter, far
+                    // lines thin and fogged toward the background.
+                    float q_midZ = (q_a.z + q_b.z) * 0.5;
+                    float q_perspL = perspectiveAware > 0.5
+                        ? clamp(900.0 / max(900.0 + q_midZ, 200.0), 0.35, 2.4)
+                        : 1.0;
+                    float q_th = lineThickness * q_perspL
                         * (1.0 - (thickOverDist * 0.01)
                            * clamp(q_len / max(maxDistance, 1.0), 0.0, 1.0));
                     vec2 q_mid = (q_a.xy + q_b.xy) * 0.5;
@@ -339,6 +345,10 @@ vec4 rb_plexus(vec2 q_uv, float q_soft) {
                         * q_fade * (linesOpacity * 0.01)
                         * sqrt(q_a.w * q_b.w);
                     vec3 q_lcol = mix(q_cols[q_idx], q_cols[q_bidx], q_h);
+                    float q_fogK = clamp(q_midZ * 0.0016, 0.0, 0.62);
+                    q_lcol = mix(q_lcol, q_lcol * vec3(0.55, 0.68, 0.95),
+                                 q_fogK);
+                    q_line *= clamp(1.15 - q_midZ * 0.0011, 0.35, 1.45);
                     q_acc += q_lcol * q_line;
                     q_alpha += (1.0 - q_alpha) * clamp(q_line, 0.0, 1.0);
                     // Facet: faint fill of the cell triangle.
@@ -360,7 +370,12 @@ vec4 rb_plexus(vec2 q_uv, float q_soft) {
                                            * step(q_u + q_v, 1.0);
                                 float q_fa = q_in * (facetOpacity * 0.01)
                                            * q_fade * q_a.w;
-                                q_acc += facetColor.rgb * q_fa;
+                                // Facet shading from the depth
+                                // gradient across the triangle.
+                                float q_fshade = clamp(0.85
+                                    + (q_a.z - q_b.z) * 0.004
+                                    + (q_a.z - q_c4.z) * 0.002, 0.25, 1.7);
+                                q_acc += facetColor.rgb * q_fa * q_fshade;
                                 q_alpha += (1.0 - q_alpha)
                                          * clamp(q_fa, 0.0, 1.0);
                             }
@@ -385,7 +400,8 @@ vec4 rb_plexus(vec2 q_uv, float q_soft) {
                         / max(pow(q_rad * 2.6 + q_soft_px, 2.0), 1.0))
                         * 0.65 * q_glow_k;
                     float q_pt = (q_core + q_halo)
-                        * (pointsOpacity * 0.01) * q_a.w;
+                        * (pointsOpacity * 0.01) * q_a.w
+                        * clamp(1.10 - q_a.z * 0.0010, 0.40, 1.40);
                     q_acc += pointsColor.rgb * q_pt
                            + q_cols[q_idx] * q_halo * 0.5
                              * (pointsOpacity * 0.01) * q_a.w;
@@ -696,4 +712,13 @@ vec4 v3_post(vec4 q_premul, vec2 q_uv){
     return vec4(max(q_rgb,vec3(0.0)) * q_out_a, q_out_a);
 }
 
-vec4 aurea_main(vec2 uv){ return v3_post(v3_core(uv), uv); }
+vec4 aurea_main(vec2 uv){
+    vec4 q_out = v3_post(v3_core(uv), uv);
+#ifdef AUREA_HISTORY
+    vec4 q_hist = textureLod(aurea_history, uv, 0.0);
+    float q_decay = clamp(0.25 + glowAmount * 0.004, 0.0, 0.65);
+    q_out.rgb = max(q_out.rgb, q_hist.rgb * q_decay);
+    q_out.a = max(q_out.a, q_hist.a * q_decay * 0.85);
+#endif
+    return q_out;
+}

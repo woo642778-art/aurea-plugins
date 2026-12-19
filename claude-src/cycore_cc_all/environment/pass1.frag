@@ -216,21 +216,13 @@ vec4 f_env_sample(vec2 euv) {
     vec4 c = environment_connected
         ? fx_straight(textureLod(environment, suv, 0.0))
         : fx_straight(fx_src(suv));
-    if (m == 0 && seamBlend > 0.5) {
-        float edge = smoothstep(0.06, 0.0, min(euv.x, 1.0 - euv.x));
-        vec2 alt = vec2(fract(euv.x + 0.5), suv.y);
-        vec4 c2 = environment_connected
-            ? fx_straight(textureLod(environment, alt, 0.0))
-            : fx_straight(fx_src(alt));
-        c = mix(c, c2, edge * seamBlend * 0.005);
-    }
     return c;
 }
 vec4 ob_effect_main(vec2 uv) {
-    float asp = f_aspect();
     float tanH = tan(radians(cameraFov) * 0.5) / max(zoom * 0.01, 0.05);
-    vec2 ndc = f_ndc(uv);
-    vec3 rd = normalize(vec3(ndc.x * tanH, ndc.y * tanH * asp, -1.0));
+    float focal = aurea.region.z * 0.5 / max(tanH, 0.01);
+    vec2 px = (uv - 0.5) * aurea.region.zw;
+    vec3 rd = normalize(vec3(px.x, -px.y, -focal));
     rd = f_rotz(rd, cameraRoll);
     rd = f_rotx(rd, cameraPitch);
     float pan = horizontalPan + radians(panSpeed) * aurea.time.x;
@@ -248,16 +240,26 @@ vec4 ob_effect_main(vec2 uv) {
         return fx_out(vec4(col0, max(dc.a, 0.0)));
     }
     vec2 euv = f_env_uv(d);
-    vec4 c = f_env_sample(euv);
+    // 2x2 supersample in direction space (pole/seam clean), then a
+    // tangent-space blur so the kernel stays round near the poles.
+    vec3 east = normalize(cross(vec3(0.0, 1.0, 0.0), d) + vec3(1e-5));
+    vec3 north = cross(d, east);
+    float pxAng = cameraFov * 0.0174533 / max(aurea.region.z, 1.0);
+    vec4 c = vec4(0.0);
+    for (int i = 0; i < 4; ++i) {
+        vec2 o = (vec2(float(i & 1), float(i >> 1)) - 0.5) * pxAng;
+        c += f_env_sample(f_env_uv(normalize(d + east * o.x + north * o.y)));
+    }
+    c *= 0.25;
     float blurPx = envBlur + (filterEnvironment > 0.5 ? 1.5 : 0.0);
     if (blurPx > 0.5) {
         vec4 sum = c; float wsum = 1.0;
         for (int i = 0; i < 16; ++i) {
             float t = (float(i) + 0.5) / 16.0;
             float ang = float(i) * 2.39996323 + fx_hash1(seed);
-            vec2 off = vec2(cos(ang), sin(ang)) * sqrt(t)
-                       * blurPx / max(aurea.region.z, 1.0);
-            sum += f_env_sample(euv + off) * (1.0 - t * 0.6);
+            float rr = sqrt(t) * blurPx * pxAng;
+            vec3 d2 = normalize(d + (east * cos(ang) + north * sin(ang)) * rr);
+            sum += f_env_sample(f_env_uv(d2)) * (1.0 - t * 0.6);
             wsum += 1.0 - t * 0.6;
         }
         c = sum / wsum;
@@ -295,7 +297,7 @@ vec4 ob_effect_main(vec2 uv) {
     int vm = int(floor(viewMode + 0.5));
     if (vm == 1) col = d * 0.5 + 0.5;
     else if (vm == 2) col = vec3(euv, 0.5);
-    return fx_out(vec4(col, max(c.a, 0.85)));
+    return fx_out(vec4(col, clamp(c.a, 0.0, 1.0)));
 }
 
 vec4 ob_finish(vec4 q_eff, vec2 q_uv) {

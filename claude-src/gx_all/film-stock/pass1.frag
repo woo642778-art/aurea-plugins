@@ -249,11 +249,13 @@ vec3 gx_hue(vec3 q_c, float q_deg) {
     return fx_hsv2rgb(q_hsv);
 }
 vec3 gx_contrast(vec3 q_c, float q_amt) {
-    // q_amt -1..1, filmic-ish S around 0.18 linear pivot
-    float q_k = 1.0 + q_amt * 1.6;
-    vec3 q_x = max(q_c, vec3(0.0)) / 0.18;
-    vec3 q_y = pow(q_x, vec3(q_k));
-    return q_y * 0.18 / (1.0 + abs(q_amt) * 0.35 * max(q_y - 1.0, vec3(0.0)));
+    // q_amt -1..1: contrast in log2 stops around 18% grey with a soft
+    // shoulder, so saturated highlights keep hue instead of clipping.
+    float q_k = 1.0 + q_amt * 1.05;
+    vec3 q_stops = clamp(log2(max(q_c, vec3(0.0004)) / 0.18),
+                         vec3(-6.0), vec3(5.0));
+    vec3 q_y = 0.18 * exp2(q_stops * q_k);
+    return q_y / (1.0 + 0.22 * max(q_y - vec3(0.85), vec3(0.0)));
 }
 float gx_softknee(float q_x, float q_thresh, float q_soft) {
     return smoothstep(q_thresh, q_thresh + max(q_soft, 0.001), q_x);
@@ -347,31 +349,66 @@ float b_vnoise(vec2 p){
     return mix(mix(fx_hash(i), fx_hash(i + vec2(1.0, 0.0)), u.x),
                mix(fx_hash(i + vec2(0.0, 1.0)), fx_hash(i + vec2(1.0, 1.0)), u.x), u.y);
 }
+
+// ---- C2 quality pass: crystalline multi-scale dye-cloud grain (own maths) ----
+float c2_vn(vec2 p) {
+    vec2 i = floor(p); vec2 f = fract(p);
+    vec2 u = f * f * (3.0 - 2.0 * f);
+    return mix(mix(aurea_hash(i), aurea_hash(i + vec2(1.0, 0.0)), u.x),
+               mix(aurea_hash(i + vec2(0.0, 1.0)),
+                   aurea_hash(i + vec2(1.0, 1.0)), u.x), u.y);
+}
+float c2_g1(vec2 p) {
+    float n = c2_vn(p) * 0.62 + c2_vn(p * 2.63 + 19.7) * 0.38;
+    float d = n - 0.5;
+    return sign(d) * pow(abs(d) * 2.0, 0.72) * 0.5;
+}
+vec3 c2_grain(vec2 px, float size, float frame, float seedv, float colorAmt) {
+    vec2 foff = vec2(mod(frame * 0.7548776662, 1.0),
+                     mod(frame * 0.5698402909, 1.0)) * 113.0;
+    vec2 base = px / max(size, 0.35) + vec2(seedv * 13.73, seedv * 7.91) + foff;
+    float mono = c2_g1(base);
+    float clump = c2_vn(base * 0.31 + 7.3) - 0.5;
+    vec3 ch = vec3(c2_g1(base + vec2(31.7, 11.3)),
+                   c2_g1(base + vec2(57.1, 43.9)),
+                   c2_g1(base + vec2(83.3, 67.7)));
+    vec3 g = mix(vec3(mono), ch, clamp(colorAmt, 0.0, 1.0) * 0.85);
+    return g + vec3(clump) * 0.35;
+}
+vec3 c2_grain_apply(vec3 col, vec3 g, float amt, float respFloor) {
+    float lum = clamp(aurea_luma(max(col, vec3(0.0))), 0.0, 1.0);
+    float disp = sqrt(lum);
+    float bell = pow(clamp(4.0 * disp * (1.0 - disp), 0.0, 1.0), 0.75);
+    float resp = respFloor + (1.0 - respFloor) * bell;
+    vec3 s = sqrt(max(col, vec3(0.0)));
+    s = max(s + g * amt * resp, vec3(0.0));
+    return s * s;
+}
+
 vec3 b_grain(vec3 c, vec2 uv, float q_amt, float q_size, float q_colorAmt,
              float q_seed, float q_animate, vec3 q_tonal){
     if (q_amt < 0.05) return c;
     float fr = floor(aurea.time.y) * q_animate;
-    vec2 cell = fx_px(uv) / max(q_size, 0.25);
-    float g0 = b_vnoise(cell + q_seed * 13.7 + fr * 7.31) - 0.5;
-    vec3 g = vec3(g0,
-                  b_vnoise(cell + q_seed * 29.1 + 41.0 + fr * 7.31) - 0.5,
-                  b_vnoise(cell + q_seed * 47.3 + 83.0 + fr * 7.31) - 0.5);
-    g = mix(vec3(g0), g, b01(q_colorAmt * 0.01));
-    float l = pow(b01(fx_luma(c)), 0.4545);
-    float resp = q_tonal.x * (1.0 - smoothstep(0.0, 0.45, l))
-               + q_tonal.y * (1.0 - abs(l - 0.5) * 2.0)
+    vec3 g = c2_grain(fx_px(uv), q_size, fr, q_seed, q_colorAmt * 0.01);
+    float l = sqrt(b01(fx_luma(c)));
+    float resp = q_tonal.x * (1.0 - smoothstep(0.0, 0.5, l))
+               + q_tonal.y * clamp(1.0 - abs(l - 0.5) * 2.0, 0.0, 1.0)
                + q_tonal.z * smoothstep(0.55, 1.0, l);
-    return max(c + g * q_amt * 0.0038 * resp * (1.15 - 0.6 * l), vec3(0.0));
+    return c2_grain_apply(c, g, q_amt * 0.0017 * clamp(resp, 0.0, 1.6), 0.18);
 }
 vec3 b_filmcurve(vec3 c, float q_contrast, float q_toe, float q_shoulder, float q_fade){
+    // Photochemical characteristic: log2 exposure around 18% grey through
+    // an asymmetric tanh toe/shoulder (own maths). Highlights roll off,
+    // shadows lift into a toe instead of clipping to black.
     vec3 x = max(c, vec3(0.0));
-    float k = 1.0 + q_contrast * 0.012;
-    vec3 y = pow(x / 0.18, vec3(k)) * 0.18;
-    float sh = q_shoulder * 0.01;
-    y = y / (1.0 + sh * max(y - 0.55, vec3(0.0)) * 1.6);
-    float te = q_toe * 0.01;
-    y = y + te * 0.035 * exp(-y * 14.0);
-    y = y * (1.0 - q_fade * 0.004) + vec3(q_fade * 0.0009);
+    float k = 1.0 + q_contrast * 0.008;
+    vec3 stops = clamp(log2(max(x, vec3(0.0004)) / 0.18),
+                       vec3(-5.5), vec3(4.0)) * k;
+    vec3 a = mix(vec3(0.22 + q_toe * 0.0025),
+                 vec3(0.17 + q_shoulder * 0.0022), step(vec3(0.0), stops));
+    vec3 y = 0.18 * exp2(tanh(stops * a) / a);
+    float fade = q_fade * 0.01;
+    y = y * (1.0 - fade * 0.45) + vec3(fade * 0.012);
     return max(y, vec3(0.0));
 }
 vec3 b_hsl_range(vec3 c, float q_centerDeg, float q_rangeDeg, float q_hueShift,
@@ -433,8 +470,23 @@ vec3 b_sat_luma(vec3 c, float shSat, float hiSat){
 }
 
 vec4 aurea_main(vec2 uv){
-    vec4 blur = fx_blur_src(uv, halationSize, 28);
-    vec4 diff = fx_blur_src(uv, diffusionSize, 16);
-    return fx_bright(blur, halationThresh * 0.01 * 0.8, 0.4) * 0.75
-         + fx_bright(diff, 0.22, 0.55) * 0.25;
+    // Halation/diffusion energy: extract bright areas first, then blur.
+    // rgb = tight halation lobe, a = diffusion energy (luma).
+    float thresh = halationThresh * 0.01 * 0.8;
+    float rot = aurea_hash(floor(fx_px(uv))) * 6.2831853;
+    vec3 sumH = vec3(0.0); float sumD = 0.0; float wsum = 0.0;
+    for (int i = 0; i < 28; ++i) {
+        float t = (float(i) + 0.5) / 28.0;
+        float a = float(i) * 2.39996323 + rot;
+        vec2 dir = vec2(cos(a), sin(a));
+        vec4 s = fx_src(uv + fx_uv(dir * halationSize * sqrt(t)));
+        float k = smoothstep(thresh, thresh + 0.4, fx_luma(s.rgb));
+        float w = exp(-2.4 * t);
+        sumH += s.rgb * k * w;
+        vec4 sd = fx_src(uv + fx_uv(dir * diffusionSize * sqrt(t)));
+        sumD += fx_luma(sd.rgb)
+              * smoothstep(0.22, 0.77, fx_luma(sd.rgb)) * w;
+        wsum += w;
+    }
+    return vec4(sumH / max(wsum, 1e-5), sumD / max(wsum, 1e-5));
 }
