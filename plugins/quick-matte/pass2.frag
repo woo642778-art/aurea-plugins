@@ -112,8 +112,8 @@ float fx_voronoi(vec2 q_p, out vec2 q_id, out float q_edge) {
     return sqrt(q_f1);
 }
 
-vec3 qm_grade(vec3 rgb) {
-    rgb *= vec3(1.0 + temperature * 0.0022, 1.0 + tintShift * 0.0013,
+vec3 bk_grade(vec3 rgb) {
+    rgb *= vec3(1.0 + temperature * 0.0022, 1.0,
                 1.0 - temperature * 0.0022);
     float lum = fx_luma(rgb);
     rgb = mix(vec3(lum), rgb, saturation * 0.01);
@@ -124,32 +124,27 @@ vec3 qm_grade(vec3 rgb) {
     }
     rgb = (rgb - 0.18) * (1.0 + contrast * 0.01) + 0.18 +
           brightness * 0.004;
-    rgb = pow(max(rgb, vec3(0.0)), vec3(1.0 / max(gamma, 0.05)));
-    return rgb;
+    return max(rgb, vec3(0.0));
 }
-vec3 qm_texture(vec2 uv, vec3 rgb) {
+vec3 bk_texture(vec2 uv, vec3 rgb) {
     float lum = clamp(fx_luma(rgb), 0.0, 1.0);
     float frame = grainAnimated > 0.5 ?
         floor(aurea.time.y * grainSpeed) : 0.0;
     vec2 cell = floor(fx_px(uv) / max(grainSize, 0.25)) +
                 float(seed) * 0.37 + frame * 19.19;
-    vec3 gCol = vec3(fx_hash(cell), fx_hash(cell + 4.7),
-                     fx_hash(cell + 8.9)) - 0.5;
-    vec3 grain = mix(vec3(fx_hash(cell + 2.3) - 0.5), gCol,
-                     grainChroma * 0.01);
-    rgb += grain * grainAmount * 0.003 *
+    float g = fx_hash(cell) - 0.5;
+    rgb += vec3(g) * grainAmount * 0.0035 *
            (1.0 - abs(lum - 0.4) * 0.8);
     float aspect = aurea.region.z / max(aurea.region.w, 1.0);
-    vec2 rp = (uv - vignetteCenter) * vec2(aspect, 1.0);
-    float vd = length(rp);
-    float vIn = vignetteSize * 0.01 * (1.0 - vignetteSoftness * 0.008);
-    float vig = smoothstep(max(vIn, 0.01), vignetteSize * 0.016, vd);
+    vec2 rp = (uv - vec2(0.5)) * vec2(aspect, 1.0);
+    float vIn = vignetteSize * 0.008;
+    float vig = smoothstep(max(vIn, 0.01), vignetteSize * 0.016,
+                           length(rp));
     rgb *= 1.0 - vig * vignetteAmount * 0.01;
-    rgb += vec3((fx_hash(fx_px(uv) + float(seed)) - 0.5) *
-                ditherAmount * 0.002);
+    rgb += vec3((fx_hash(fx_px(uv) + float(seed)) - 0.5) * 0.004);
     return rgb;
 }
-vec4 qm_finish(vec4 orig, vec3 rgb, float alpha) {
+vec4 bk_finish(vec4 orig, vec3 rgb, float alpha) {
     vec3 blended = fx_blend(orig.rgb, rgb, blendMode);
     vec3 mixed = mix(orig.rgb, blended, amount * 0.01);
     mixed = mix(mixed, orig.rgb, blendOriginal * 0.01);
@@ -157,33 +152,34 @@ vec4 qm_finish(vec4 orig, vec3 rgb, float alpha) {
     outA = mix(outA, orig.a, blendOriginal * 0.01);
     return fx_out(vec4(mixed, outA));
 }
-int qm_taps(float q) {
-    int qi = int(floor(q + 0.5));
-    if (qi == 0) return 12;
-    if (qi == 1) return 24;
-    if (qi == 3) return 56;
-    return 40;
+float bk_aspect() {
+    return aurea.region.z / max(aurea.region.w, 1.0);
 }
-float qm_depth(vec2 uv, vec4 orig, vec4 blurred, float srcMode,
-                  float invert, float nearP, float farP,
-                  float dContrast, float dGamma) {
+// Multi-cue pseudo-depth: 1 = near, 0 = far. Large form from the blurred
+// luma, subject detail energy, chroma pop, centre/vertical priors, alpha.
+float bk_depth(vec2 uv, vec4 orig, vec4 blurred, vec4 wide,
+               float srcMode, float invert, float nearP, float farP,
+               float dContrast, float dGamma) {
     float lum = clamp(fx_luma(orig.rgb), 0.0, 1.0);
     float blum = clamp(fx_luma(blurred.rgb), 0.0, 1.0);
-    float detail = clamp(abs(lum - blum) * 6.0, 0.0, 1.0);
-    float chroma = clamp(length(orig.rgb - vec3(lum)) * 2.4, 0.0, 1.0);
-    float aspect = aurea.region.z / max(aurea.region.w, 1.0);
-    vec2 rp = (uv - vec2(0.5)) * vec2(aspect, 1.0);
-    float radial = 1.0 - clamp(length(rp) * 1.15, 0.0, 1.0);
+    float wlum = clamp(fx_luma(wide.rgb), 0.0, 1.0);
+    float detail = clamp(abs(lum - blum) * 5.0, 0.0, 1.0);
+    float surround = clamp(abs(blum - wlum) * 3.5, 0.0, 1.0);
+    float chroma = clamp(length(orig.rgb - vec3(lum)) * 2.2, 0.0, 1.0);
+    vec2 rp = (uv - vec2(0.5)) * vec2(bk_aspect(), 1.0);
+    float radial = 1.0 - clamp(length(rp) * 1.25, 0.0, 1.0);
+    float vertical = clamp(uv.y, 0.0, 1.0);
     int src = int(floor(srcMode + 0.5));
-    float depth = lum;
-    if (src == 1) depth = clamp(blum * 0.7 + detail * 0.55, 0.0, 1.0);
-    else if (src == 2) depth = radial;
-    else if (src == 3) depth = clamp(uv.y, 0.0, 1.0);
-    else if (src == 4) depth = chroma;
-    else if (src == 5) depth = orig.a;
-    else if (src == 6) depth = clamp(lum * 0.45 + uv.y * 0.3 +
-                                     radial * 0.25 + detail * 0.2,
-                                     0.0, 1.0);
+    float depth = clamp(blum * 0.34 + detail * 0.30 + surround * 0.14 +
+                        radial * 0.22 + vertical * 0.12 +
+                        chroma * 0.08, 0.0, 1.0);
+    if (src == 1) depth = lum;
+    else if (src == 2) depth = clamp(blum * 0.55 + detail * 0.6, 0.0, 1.0);
+    else if (src == 3) depth = radial;
+    else if (src == 4) depth = vertical;
+    else if (src == 5) depth = chroma;
+    else if (src == 6) depth = orig.a;
+    depth = mix(depth, orig.a, (1.0 - orig.a) * 0.0 + step(0.999, orig.a) * 0.0);
     float lo = farP * 0.01; float hi = nearP * 0.01;
     depth = clamp((depth - lo) / max(hi - lo, 0.01), 0.0, 1.0);
     depth = pow(depth, max(dGamma, 0.05));
@@ -192,68 +188,76 @@ float qm_depth(vec2 uv, vec4 orig, vec4 blurred, float srcMode,
     if (invert > 0.5) depth = 1.0 - depth;
     return depth;
 }
-
-float qm_matte_at(vec2 uv, vec2 offPx) {
-    return textureLod(fxa, uv + fx_uv(offPx), 0.0).a;
+// Centre-surround saliency / attention estimate, 0..1.
+float bk_saliency(vec2 uv, vec4 orig, vec4 blurred, vec4 wide) {
+    float lum = clamp(fx_luma(orig.rgb), 0.0, 1.0);
+    float blum = clamp(fx_luma(blurred.rgb), 0.0, 1.0);
+    float wlum = clamp(fx_luma(wide.rgb), 0.0, 1.0);
+    float chroma = clamp(length(orig.rgb - vec3(lum)) * 2.0, 0.0, 1.0);
+    float bchroma = clamp(length(blurred.rgb - vec3(blum)) * 2.0, 0.0, 1.0);
+    vec2 rp = (uv - vec2(0.5)) * vec2(bk_aspect(), 1.0);
+    float centre = exp(-dot(rp, rp) * 2.6);
+    float sal = abs(lum - blum) * 2.6 + abs(blum - wlum) * 1.8 +
+                abs(chroma - bchroma) * 0.9 + chroma * 0.25;
+    sal = sal * (0.55 + 0.75 * centre) + centre * 0.18;
+    return clamp(sal, 0.0, 1.0) * orig.a;
 }
+// Own colormap approximations. 0 Jet 1 Hot 2 Viridis 3 Plasma 4 Inferno
+// 5 Magma 6 Turbo.
+vec3 bk_colormap(float t, float cmapMode) {
+    t = clamp(t, 0.0, 1.0);
+    int m = int(floor(cmapMode + 0.5));
+    vec3 c0; vec3 c1; vec3 c2; vec3 c3;
+    if (m == 1) {
+        c0 = vec3(0.0); c1 = vec3(0.75, 0.05, 0.0);
+        c2 = vec3(1.0, 0.55, 0.05); c3 = vec3(1.0, 1.0, 0.85);
+    } else if (m == 2) {
+        c0 = vec3(0.27, 0.0, 0.33); c1 = vec3(0.13, 0.45, 0.55);
+        c2 = vec3(0.37, 0.75, 0.35); c3 = vec3(0.99, 0.91, 0.14);
+    } else if (m == 3) {
+        c0 = vec3(0.05, 0.03, 0.53); c1 = vec3(0.62, 0.1, 0.62);
+        c2 = vec3(0.94, 0.44, 0.25); c3 = vec3(0.94, 0.98, 0.13);
+    } else if (m == 4) {
+        c0 = vec3(0.0, 0.0, 0.02); c1 = vec3(0.45, 0.08, 0.35);
+        c2 = vec3(0.85, 0.35, 0.08); c3 = vec3(0.99, 0.99, 0.75);
+    } else if (m == 5) {
+        c0 = vec3(0.0, 0.0, 0.02); c1 = vec3(0.35, 0.1, 0.45);
+        c2 = vec3(0.8, 0.3, 0.35); c3 = vec3(0.99, 0.95, 0.8);
+    } else if (m == 6) {
+        c0 = vec3(0.19, 0.07, 0.23); c1 = vec3(0.1, 0.55, 0.85);
+        c2 = vec3(0.45, 0.9, 0.3); c3 = vec3(0.75, 0.1, 0.05);
+    } else {
+        c0 = vec3(0.0, 0.0, 0.55); c1 = vec3(0.0, 0.65, 0.95);
+        c2 = vec3(0.95, 0.9, 0.1); c3 = vec3(0.75, 0.05, 0.0);
+    }
+    vec3 col = mix(c0, c1, smoothstep(0.0, 0.38, t));
+    col = mix(col, c2, smoothstep(0.34, 0.72, t));
+    col = mix(col, c3, smoothstep(0.68, 1.0, t));
+    return fx_lin(col);
+}
+// Edge-preserving disc blur of the source (bilateral-ish), radius in px.
+vec4 bk_bilateral_src(vec2 uv, float radiusPx, int taps, float range) {
+    vec4 centre = fx_src(uv);
+    if (radiusPx < 0.5) return centre;
+    vec4 sum = centre; float wsum = 1.0;
+    for (int i = 0; i < 64; ++i) {
+        if (i >= taps) break;
+        float t = (float(i) + 0.5) / float(taps);
+        float a = float(i) * 2.39996323;
+        float r = radiusPx * sqrt(t);
+        vec4 s = fx_src(uv + fx_uv(vec2(cos(a), sin(a)) * r));
+        float dc = length(s.rgb - centre.rgb);
+        float w = exp(-2.0 * t) * exp(-dc * dc * range);
+        sum += s * w; wsum += w;
+    }
+    return sum / max(wsum, 1e-5);
+}
+float bk_seg_dist(vec2 p, vec2 a, vec2 b) {
+    vec2 pa = p - a; vec2 ba = b - a;
+    float h = clamp(dot(pa, ba) / max(dot(ba, ba), 1e-6), 0.0, 1.0);
+    return length(pa - ba * h);
+}
+
 vec4 aurea_main(vec2 uv) {
-    vec4 keyed = textureLod(fxa, uv, 0.0);
-    vec4 orig = fx_straight(fx_src(uv));
-    float matte = keyed.a;
-    float morph = chokeAmount + edgeGrow;
-    if (abs(morph) > 0.05) {
-        float acc = morph > 0.0 ? 1.0 : 0.0;
-        int dirs = quality < 0.5 ? 4 : 8;
-        for (int i = 0; i < 8; ++i) {
-            if (i >= dirs) break;
-            float ang = float(i) * AUREA_PI * 2.0 / float(dirs);
-            float a = qm_matte_at(uv, vec2(cos(ang), sin(ang)) *
-                                  abs(morph));
-            acc = morph > 0.0 ? min(acc, a) : max(acc, a);
-        }
-        matte = mix(matte, acc, clamp(abs(morph) / 3.0, 0.0, 1.0));
-    }
-    if (matteBlur > 0.05) {
-        float blurred = fx_blur_tex(fxa, uv, matteBlur,
-                                    qm_taps(quality)).a;
-        matte = mix(matte, blurred,
-                    0.45 + edgeFeather * 0.005);
-    }
-    matte = clamp(matte, 0.0, 1.0);
-    vec3 rgb = keyed.rgb;
-    float edgeBand = matte * (1.0 - matte) * 4.0;
-    float wrapBlur = fx_blur_tex(fxa, uv, edgeWrapWidth, 16).a;
-    float wrapW = clamp(edgeBand * 0.7 + (1.0 - wrapBlur) * matte,
-                        0.0, 1.0);
-    rgb = mix(rgb, edgeColor.rgb,
-              clamp(wrapW * edgeWrap * 0.01, 0.0, 1.0));
-    int view = int(floor(viewMode + 0.5));
-    float alpha = matte;
-    if (view == 1) {
-        rgb = vec3(matte); alpha = 1.0;
-    } else if (view == 2) {
-        vec3 bg = bgColor.rgb *
-            (1.0 + bgGradient * 0.01 * (0.5 - uv.y));
-        if (shadowAmount > 0.05) {
-            vec2 shUv = uv - fx_uv(vec2(shadowOffsetX, shadowOffsetY));
-            float sh = fx_blur_tex(fxa, shUv, shadowBlur, 20).a;
-            bg = mix(bg, shadowColor.rgb,
-                     clamp(sh * shadowAmount * 0.01 *
-                           (1.0 - matte), 0.0, 0.95));
-        }
-        rgb = mix(bg, rgb, matte); alpha = 1.0;
-    } else if (view == 3) {
-        vec3 keySrgb = fx_srgb(keyColor.rgb);
-        float spill = clamp(length(fx_srgb(orig.rgb) - keySrgb) *
-                            -1.0 + 0.85, 0.0, 1.0);
-        rgb = mix(orig.rgb * 0.35, vec3(1.0, 0.25, 0.1),
-                  spill * (1.0 - matte));
-        alpha = 1.0;
-    } else if (view == 4 && uv.x > splitPosition * 0.01) {
-        rgb = orig.rgb; alpha = orig.a;
-    }
-    if (premultiplyOutput > 0.5 && view == 0) rgb *= matte;
-    rgb = qm_grade(rgb);
-    rgb = qm_texture(uv, rgb);
-    return qm_finish(orig, rgb, alpha);
+    return fx_blur_src(uv, 42.0, 28);
 }

@@ -1,52 +1,137 @@
 {
   "aureaPlugin": 3.1,
   "id": "community.frischluft.radical-blur",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "author": "aurea-plugins (independent implementation)",
   "name": {
     "en": "Radical Blur",
     "pt-BR": "Radical Blur"
   },
   "description": {
-    "en": "Radial zoom and spin blur around a centre point, with protected inner radius, outer falloff, sample dithering and chromatic streak weighting for speed and vortex looks. Independent counterpart of the Frischluft tool \"Radical Blur\" for AUREA, written from scratch. Not affiliated with or endorsed by Frischluft.",
-    "pt-BR": "Radial zoom and spin blur around a centre point, with protected inner radius, outer falloff, sample dithering and chromatic streak weighting for speed and vortex looks. Equivalente independente da ferramenta \"Radical Blur\" da Frischluft para o AUREA, escrito do zero. Sem vinculo com a Frischluft."
+    "en": "Radial zoom and spin blur gathered along an exponential distribution: holdout radius, contrast and gamma shaping, an aberrative mode spreading HSL hue along the streaks, and low/high colour balance. Independent counterpart of the Frischluft tool \"Radical Blur\" for AUREA, written from scratch. Not affiliated with or endorsed by Frischluft.",
+    "pt-BR": "Radial zoom and spin blur gathered along an exponential distribution: holdout radius, contrast and gamma shaping, an aberrative mode spreading HSL hue along the streaks, and low/high colour balance. Equivalente independente da ferramenta \"Radical Blur\" da Frischluft para o AUREA, escrito do zero. Sem vinculo com a Frischluft."
   },
   "category": "Frischluft Blur",
   "kind": "shader",
   "params": [
     {
-      "id": "centrePoint",
+      "id": "origin",
       "type": "point",
-      "label": "Centre Point",
+      "label": "Origin",
       "default": [
         0.5,
         0.5
       ]
     },
     {
-      "id": "blurMode",
+      "id": "intensity",
+      "type": "float",
+      "label": "Intensity (%)",
+      "default": 48,
+      "min": 0,
+      "max": 300
+    },
+    {
+      "id": "strength",
+      "type": "float",
+      "label": "Strength",
+      "default": 1.8,
+      "min": 0.1,
+      "max": 6
+    },
+    {
+      "id": "start",
+      "type": "float",
+      "label": "Start (%)",
+      "default": 0,
+      "min": -100,
+      "max": 95
+    },
+    {
+      "id": "holdoutRadius",
+      "type": "float",
+      "label": "Holdout Radius (px)",
+      "default": 70,
+      "min": 0,
+      "max": 1500
+    },
+    {
+      "id": "contrast",
+      "type": "float",
+      "label": "Contrast (%)",
+      "default": 35,
+      "min": -100,
+      "max": 200
+    },
+    {
+      "id": "gamma",
+      "type": "float",
+      "label": "Gamma",
+      "default": 1.6,
+      "min": 0.3,
+      "max": 3.5
+    },
+    {
+      "id": "mode",
       "type": "enum",
-      "label": "Blur Mode",
+      "label": "Mode",
       "options": [
-        "Zoom",
-        "Spin",
-        "Zoom + Spin"
+        "Normal",
+        "Aberrative"
       ],
       "default": 0
     },
     {
-      "id": "zoomAmount",
+      "id": "invertGradient",
+      "type": "bool",
+      "label": "Invert Gradient",
+      "default": false
+    },
+    {
+      "id": "lowColor",
+      "type": "color",
+      "label": "Low Colour",
+      "default": "#1B2A6B"
+    },
+    {
+      "id": "highColor",
+      "type": "color",
+      "label": "High Colour",
+      "default": "#FFD9A0"
+    },
+    {
+      "id": "colorBalance",
       "type": "float",
-      "label": "Zoom Amount (%)",
-      "default": 22,
+      "label": "Color Balance (%)",
+      "default": 0,
+      "min": -100,
+      "max": 100
+    },
+    {
+      "id": "colorAmount",
+      "type": "float",
+      "label": "Low/High Amount (%)",
+      "default": 25,
       "min": 0,
-      "max": 200
+      "max": 100
+    },
+    {
+      "id": "transparencySelection",
+      "type": "bool",
+      "label": "Transparency Selection",
+      "default": false
+    },
+    {
+      "id": "gammaCorrection",
+      "type": "bool",
+      "label": "Gamma Correction",
+      "default": true
     },
     {
       "id": "spinAngle",
       "type": "angle",
       "label": "Spin Angle",
-      "default": 24,
+      "default": 12,
       "min": -360,
       "max": 360
     },
@@ -63,69 +148,23 @@
       "default": 2
     },
     {
-      "id": "falloff",
+      "id": "holdoutFeather",
       "type": "float",
-      "label": "Sample Falloff",
-      "default": 1.6,
+      "label": "Holdout Feather (px)",
+      "default": 120,
       "min": 0,
-      "max": 6
+      "max": 800
     },
     {
-      "id": "innerRadius",
+      "id": "gradientAmount",
       "type": "float",
-      "label": "Protected Inner Radius (px)",
-      "default": 60,
+      "label": "Aberrative Gradient (%)",
+      "default": 65,
       "min": 0,
-      "max": 1200
+      "max": 200
     },
     {
-      "id": "innerSoftness",
-      "type": "float",
-      "label": "Inner Softness (px)",
-      "default": 140,
-      "min": 0,
-      "max": 1200
-    },
-    {
-      "id": "outerRadius",
-      "type": "float",
-      "label": "Outer Radius (px)",
-      "default": 900,
-      "min": 10,
-      "max": 3000
-    },
-    {
-      "id": "outerSoftness",
-      "type": "float",
-      "label": "Outer Softness (px)",
-      "default": 320,
-      "min": 0,
-      "max": 2000
-    },
-    {
-      "id": "reverseDirection",
-      "type": "bool",
-      "label": "Reverse Direction",
-      "default": false
-    },
-    {
-      "id": "chromatic",
-      "type": "float",
-      "label": "Chromatic Streaks (%)",
-      "default": 14,
-      "min": 0,
-      "max": 100
-    },
-    {
-      "id": "highlightBoost",
-      "type": "float",
-      "label": "Highlight Boost (%)",
-      "default": 35,
-      "min": 0,
-      "max": 300
-    },
-    {
-      "id": "saturation",
+      "id": "blurSaturation",
       "type": "float",
       "label": "Saturation (%)",
       "default": 108,
@@ -133,38 +172,106 @@
       "max": 300
     },
     {
-      "id": "gammaExpand",
+      "id": "blurBrightness",
       "type": "float",
-      "label": "Streak Gamma",
-      "default": 1.25,
-      "min": 0.5,
-      "max": 3
+      "label": "Brightness (%)",
+      "default": 102,
+      "min": 0,
+      "max": 300
     },
     {
-      "id": "edgeMode",
+      "id": "blendMode",
       "type": "enum",
-      "label": "Edge Mode",
+      "label": "Blend Mode",
       "options": [
-        "Transparent",
-        "Extend Edge Pixels",
-        "Wrap Around",
-        "Mirror"
+        "Add",
+        "Screen",
+        "Normal",
+        "Overlay",
+        "Soft Light",
+        "Lighten"
       ],
-      "default": 1
+      "default": 2
     },
     {
-      "id": "sampleJitter",
+      "id": "selectionStart",
       "type": "float",
-      "label": "Sample Jitter (%)",
-      "default": 35,
+      "label": "Selection Lightness Start (%)",
+      "default": 0,
       "min": 0,
       "max": 100
     },
     {
-      "id": "animateJitter",
-      "type": "bool",
-      "label": "Animate Jitter",
-      "default": true
+      "id": "selectionEnd",
+      "type": "float",
+      "label": "Selection Lightness End (%)",
+      "default": 100,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "selectionSoftness",
+      "type": "float",
+      "label": "Selection Softness (%)",
+      "default": 0,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "channelR",
+      "type": "float",
+      "label": "Channel R (%)",
+      "default": 100,
+      "min": 0,
+      "max": 300
+    },
+    {
+      "id": "channelG",
+      "type": "float",
+      "label": "Channel G (%)",
+      "default": 100,
+      "min": 0,
+      "max": 300
+    },
+    {
+      "id": "channelB",
+      "type": "float",
+      "label": "Channel B (%)",
+      "default": 100,
+      "min": 0,
+      "max": 300
+    },
+    {
+      "id": "channelA",
+      "type": "float",
+      "label": "Channel A (%)",
+      "default": 100,
+      "min": 0,
+      "max": 300
+    },
+    {
+      "id": "colorBiasHue",
+      "type": "angle",
+      "label": "Color Bias Hue",
+      "default": 0,
+      "min": -360,
+      "max": 360
+    },
+    {
+      "id": "colorBiasSaturation",
+      "type": "float",
+      "label": "Color Bias Saturation (%)",
+      "default": 0,
+      "min": -100,
+      "max": 200
+    },
+    {
+      "id": "colorBiasLightness",
+      "type": "float",
+      "label": "Color Bias Lightness (%)",
+      "default": 0,
+      "min": -100,
+      "max": 200
     },
     {
       "id": "opacity",
@@ -179,102 +286,6 @@
       "type": "float",
       "label": "Blend With Original (%)",
       "default": 0,
-      "min": 0,
-      "max": 100
-    },
-    {
-      "id": "protectAlpha",
-      "type": "bool",
-      "label": "Protect Alpha Edges",
-      "default": true
-    },
-    {
-      "id": "centreDrift",
-      "type": "float",
-      "label": "Centre Drift (px)",
-      "default": 0,
-      "min": 0,
-      "max": 500
-    },
-    {
-      "id": "centreDriftSpeed",
-      "type": "float",
-      "label": "Centre Drift Speed (Hz)",
-      "default": 0.2,
-      "min": 0,
-      "max": 5
-    },
-    {
-      "id": "sampleDistribution",
-      "type": "enum",
-      "label": "Sample Distribution",
-      "options": [
-        "Linear",
-        "Ease In (Outer)",
-        "Ease Out (Centre)",
-        "Centre Weighted"
-      ],
-      "default": 0
-    },
-    {
-      "id": "streakTint",
-      "type": "color",
-      "label": "Streak Tint",
-      "default": "#FFFFFF"
-    },
-    {
-      "id": "streakTintAmount",
-      "type": "float",
-      "label": "Streak Tint Amount (%)",
-      "default": 0,
-      "min": 0,
-      "max": 100
-    },
-    {
-      "id": "highlightThreshold",
-      "type": "float",
-      "label": "Highlight Threshold (%)",
-      "default": 55,
-      "min": 0,
-      "max": 100
-    },
-    {
-      "id": "darkStreakAmount",
-      "type": "float",
-      "label": "Dark Streak Boost (%)",
-      "default": 0,
-      "min": 0,
-      "max": 300
-    },
-    {
-      "id": "blurAsymmetry",
-      "type": "float",
-      "label": "Blur Asymmetry (%)",
-      "default": 0,
-      "min": -100,
-      "max": 100
-    },
-    {
-      "id": "centreGlow",
-      "type": "float",
-      "label": "Centre Glow (%)",
-      "default": 0,
-      "min": 0,
-      "max": 300
-    },
-    {
-      "id": "centreGlowSize",
-      "type": "float",
-      "label": "Centre Glow Size (px)",
-      "default": 160,
-      "min": 1,
-      "max": 1000
-    },
-    {
-      "id": "trailDecay",
-      "type": "float",
-      "label": "Trail Decay (%)",
-      "default": 20,
       "min": 0,
       "max": 100
     },
@@ -457,41 +468,43 @@
       "id": "default",
       "name": "Default",
       "set": {
-        "centrePoint": [
+        "origin": [
           0.5,
           0.5
         ],
-        "blurMode": 0,
-        "zoomAmount": 22,
-        "spinAngle": 24,
+        "intensity": 48,
+        "strength": 1.8,
+        "start": 0,
+        "holdoutRadius": 70,
+        "contrast": 35,
+        "gamma": 1.6,
+        "mode": 0,
+        "invertGradient": false,
+        "lowColor": "#1B2A6B",
+        "highColor": "#FFD9A0",
+        "colorBalance": 0,
+        "colorAmount": 25,
+        "transparencySelection": false,
+        "gammaCorrection": true,
+        "spinAngle": 12,
         "quality": 2,
-        "falloff": 1.6,
-        "innerRadius": 60,
-        "innerSoftness": 140,
-        "outerRadius": 900,
-        "outerSoftness": 320,
-        "reverseDirection": false,
-        "chromatic": 14,
-        "highlightBoost": 35,
-        "saturation": 108,
-        "gammaExpand": 1.25,
-        "edgeMode": 1,
-        "sampleJitter": 35,
-        "animateJitter": true,
+        "holdoutFeather": 120,
+        "gradientAmount": 65,
+        "blurSaturation": 108,
+        "blurBrightness": 102,
+        "blendMode": 2,
+        "selectionStart": 0,
+        "selectionEnd": 100,
+        "selectionSoftness": 0,
+        "channelR": 100,
+        "channelG": 100,
+        "channelB": 100,
+        "channelA": 100,
+        "colorBiasHue": 0,
+        "colorBiasSaturation": 0,
+        "colorBiasLightness": 0,
         "opacity": 100,
         "blendWithOriginal": 0,
-        "protectAlpha": true,
-        "centreDrift": 0,
-        "centreDriftSpeed": 0.2,
-        "sampleDistribution": 0,
-        "streakTint": "#FFFFFF",
-        "streakTintAmount": 0,
-        "highlightThreshold": 55,
-        "darkStreakAmount": 0,
-        "blurAsymmetry": 0,
-        "centreGlow": 0,
-        "centreGlowSize": 160,
-        "trailDecay": 20,
         "seed": 0,
         "gradeBrightness": 100,
         "gradeContrast": 100,
@@ -516,13 +529,13 @@
       }
     },
     {
-      "id": "speed-zoom-burst",
-      "name": "Speed Zoom Burst",
+      "id": "warp-speed-zoom",
+      "name": "Warp Speed Zoom",
       "set": {
-        "zoomAmount": 55,
-        "innerRadius": 90,
-        "innerSoftness": 220,
-        "chromatic": 35,
+        "intensity": 130,
+        "spinAngle": 0,
+        "holdoutRadius": 40,
+        "strength": 2.6,
         "quality": 3
       }
     },
@@ -530,133 +543,127 @@
       "id": "vortex-spin",
       "name": "Vortex Spin",
       "set": {
-        "blurMode": 1,
-        "spinAngle": 65,
-        "innerRadius": 40,
-        "saturation": 125
+        "intensity": 18,
+        "spinAngle": 85,
+        "holdoutRadius": 30,
+        "strength": 1.2
       }
     },
     {
-      "id": "zoom-spin-tunnel",
-      "name": "Zoom Spin Tunnel",
+      "id": "zoom-spin-combo",
+      "name": "Zoom Spin Combo",
       "set": {
-        "blurMode": 2,
-        "zoomAmount": 38,
-        "spinAngle": 38,
-        "innerRadius": 120,
-        "highlightBoost": 90
+        "intensity": 80,
+        "spinAngle": 45,
+        "holdoutRadius": 90,
+        "contrast": 55
       }
     },
     {
-      "id": "subtle-focus-pull",
-      "name": "Subtle Focus Pull",
+      "id": "aberrative-rainbow-streaks",
+      "name": "Aberrative Rainbow Streaks",
       "set": {
-        "zoomAmount": 7,
-        "innerRadius": 180,
-        "innerSoftness": 420,
+        "mode": 1,
+        "gradientAmount": 110,
+        "intensity": 85,
+        "spinAngle": 20,
+        "colorAmount": 10
+      }
+    },
+    {
+      "id": "aberrative-inverted-gradient",
+      "name": "Aberrative Inverted Gradient",
+      "set": {
+        "mode": 1,
+        "invertGradient": true,
+        "gradientAmount": 90,
+        "intensity": 70
+      }
+    },
+    {
+      "id": "protected-subject-zoom",
+      "name": "Protected Subject Zoom",
+      "set": {
+        "holdoutRadius": 260,
+        "holdoutFeather": 220,
+        "intensity": 95,
+        "spinAngle": 6
+      }
+    },
+    {
+      "id": "subtle-motion-energy",
+      "name": "Subtle Motion Energy",
+      "set": {
+        "intensity": 16,
+        "spinAngle": 4,
+        "holdoutRadius": 120,
         "opacity": 85
       }
     },
     {
-      "id": "action-pan-streaks",
-      "name": "Action Pan Streaks",
+      "id": "highlight-streaks-only",
+      "name": "Highlight Streaks Only",
       "set": {
-        "zoomAmount": 80,
-        "centrePoint": [
-          0.2,
-          0.5
-        ],
-        "innerRadius": 30,
-        "chromatic": 55
+        "selectionStart": 55,
+        "selectionEnd": 100,
+        "selectionSoftness": 35,
+        "intensity": 110,
+        "blendMode": 0
       }
     },
     {
-      "id": "dreamy-halo-spin",
-      "name": "Dreamy Halo Spin",
+      "id": "shadow-colour-zoom",
+      "name": "Shadow Colour Zoom",
       "set": {
-        "blurMode": 1,
-        "spinAngle": 18,
-        "innerRadius": 260,
-        "innerSoftness": 380,
-        "highlightBoost": 140,
-        "gammaExpand": 1.8
+        "lowColor": "#0E2A6E",
+        "highColor": "#FFFFFF",
+        "colorAmount": 55,
+        "colorBalance": -30,
+        "intensity": 65
       }
     },
     {
-      "id": "reverse-implosion",
-      "name": "Reverse Implosion",
+      "id": "golden-hour-radial",
+      "name": "Golden Hour Radial",
       "set": {
-        "zoomAmount": 45,
-        "reverseDirection": true,
-        "innerRadius": 70
-      }
-    },
-    {
-      "id": "wandering-vortex-centre",
-      "name": "Wandering Vortex Centre",
-      "set": {
-        "blurMode": 1,
-        "spinAngle": 52,
-        "centreDrift": 150,
-        "centreDriftSpeed": 0.14,
-        "innerRadius": 80
-      }
-    },
-    {
-      "id": "outer-weighted-speed-lines",
-      "name": "Outer Weighted Speed Lines",
-      "set": {
-        "sampleDistribution": 1,
-        "zoomAmount": 65,
-        "trailDecay": 8,
-        "chromatic": 48,
-        "quality": 3
-      }
-    },
-    {
-      "id": "one-sided-motion-trail",
-      "name": "One-Sided Motion Trail",
-      "set": {
-        "blurAsymmetry": 85,
-        "zoomAmount": 48,
-        "trailDecay": 55,
-        "sampleDistribution": 2
-      }
-    },
-    {
-      "id": "dark-streak-noir-spin",
-      "name": "Dark Streak Noir Spin",
-      "set": {
-        "blurMode": 1,
-        "spinAngle": 44,
-        "darkStreakAmount": 180,
-        "highlightBoost": 0,
-        "saturation": 55,
-        "vignetteAmount": 50
-      }
-    },
-    {
-      "id": "golden-centre-burst",
-      "name": "Golden Centre Burst",
-      "set": {
-        "centreGlow": 140,
-        "centreGlowSize": 240,
-        "streakTint": "#FFB35C",
-        "streakTintAmount": 60,
-        "zoomAmount": 42,
+        "highColor": "#FFB35C",
+        "lowColor": "#2A1B4D",
+        "colorAmount": 60,
+        "colorBalance": 35,
         "bloomAmount": 55
       }
     },
     {
-      "id": "centre-weighted-dream-zoom",
-      "name": "Centre Weighted Dream Zoom",
+      "id": "transparency-selected-blur",
+      "name": "Transparency Selected Blur",
       "set": {
-        "sampleDistribution": 3,
-        "zoomAmount": 30,
-        "innerRadius": 200,
-        "innerSoftness": 420,
-        "highlightBoost": 120,
-        "gradeBrightness": 105
+        "transparencySelection": true,
+        "intensity": 90,
+        "spinAngle": 16
+      }
+    },
+    {
+      "id": "hard-contrast-speed-lines",
+      "name": "Hard Contrast Speed Lines",
+      "set": {
+        "contrast": 130,
+        "gamma": 2.4,
+        "strength": 3.4,
+        "intensity": 105,
+        "quality": 3
+      }
+    },
+    {
+      "id": "dreamy-soft-zoom",
+      "name": "Dreamy Soft Zoom",
+      "set": {
+        "contrast": -35,
+        "gamma": 0.8,
+        "strength": 0.7,
+        "intensity": 55,
+        "spinAngle": 10,
+        "grainAmount": 12,
+        "vignetteAmount": 35
       }
     }
   ],

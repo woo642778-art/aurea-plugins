@@ -1,0 +1,329 @@
+{
+  "aureaPlugin": 3.1,
+  "id": "community.hyper-brew.pro-io",
+  "version": "1.0.0",
+  "author": "aurea-plugins (independent implementation)",
+  "name": {
+    "en": "Pro IO",
+    "pt-BR": "Pro IO"
+  },
+  "description": {
+    "en": "Watch-bin registry and sync tidy-up, export preset naming with tokens, versioning, destinations and an export queue. Independent implementation for AUREA; not affiliated with Hyper Brew.",
+    "pt-BR": "Watch-bin registry and sync tidy-up, export preset naming with tokens, versioning, destinations and an export queue. Independent implementation for AUREA; not affiliated with Hyper Brew."
+  },
+  "category": "Hyper Brew Tools",
+  "kind": "panel",
+  "script": "main.js",
+  "permissions": {
+    "clipboard": true
+  },
+  "ui": {
+    "panels": [
+      {
+        "id": "main",
+        "title": "Pro IO",
+        "icon": "folder",
+        "placement": [
+          "editor.panel"
+        ],
+        "controls": [
+          {
+            "id": "proioSyncBtn",
+            "type": "button",
+            "label": "Sync Watch Bins",
+            "onClick": "proioSync",
+            "style": "primary"
+          },
+          {
+            "id": "proioStatus",
+            "type": "label",
+            "text": "Register a watch bin, then Sync."
+          },
+          {
+            "id": "proioTabs",
+            "type": "tabs",
+            "children": [
+              {
+                "id": "proioTabBins",
+                "type": "section",
+                "title": "Watch Bins",
+                "collapsed": false,
+                "children": [
+                  {
+                    "id": "proioBinName",
+                    "type": "text",
+                    "label": "Bin Name",
+                    "default": "",
+                    "placeholder": "e.g. Footage",
+                    "multiline": false,
+                    "maxLength": 2000
+                  },
+                  {
+                    "id": "proioFolder",
+                    "type": "text",
+                    "label": "Folder Path",
+                    "default": "",
+                    "placeholder": "/path/to/footage",
+                    "multiline": false,
+                    "maxLength": 2000
+                  },
+                  {
+                    "id": "proioSubfolders",
+                    "type": "choice",
+                    "label": "Subfolders",
+                    "options": [
+                      "Include",
+                      "Flatten",
+                      "Ignore"
+                    ],
+                    "default": 0
+                  },
+                  {
+                    "id": "proioRow1",
+                    "type": "row",
+                    "children": [
+                      {
+                        "id": "proioAddBinBtn",
+                        "type": "button",
+                        "label": "Add Watch Bin",
+                        "onClick": "proioAddBin",
+                        "style": "primary"
+                      },
+                      {
+                        "id": "proioRemoveBinBtn",
+                        "type": "button",
+                        "label": "Remove Picked",
+                        "onClick": "proioRemoveBin",
+                        "style": "secondary"
+                      }
+                    ]
+                  },
+                  {
+                    "id": "proioBins",
+                    "type": "list",
+                    "label": "Watch Bins",
+                    "items": []
+                  },
+                  {
+                    "id": "proioScope",
+                    "type": "choice",
+                    "label": "Sync Applies To",
+                    "options": [
+                      "All Layers",
+                      "Selected Layers"
+                    ],
+                    "default": 0
+                  },
+                  {
+                    "id": "proioPrefix",
+                    "type": "text",
+                    "label": "Name Prefix on Sync",
+                    "default": "",
+                    "placeholder": "e.g. IO_",
+                    "multiline": false,
+                    "maxLength": 2000
+                  },
+                  {
+                    "id": "proioEndings",
+                    "type": "text",
+                    "label": "Allowed Endings",
+                    "default": "",
+                    "placeholder": "mp4,mov,png (blank = all)",
+                    "multiline": false,
+                    "maxLength": 2000
+                  }
+                ]
+              },
+              {
+                "id": "proioTabExport",
+                "type": "section",
+                "title": "Export Presets",
+                "collapsed": false,
+                "children": [
+                  {
+                    "id": "proioNameTpl",
+                    "type": "text",
+                    "label": "Name Template",
+                    "default": "$prj_$comp_$ver_$date",
+                    "placeholder": "",
+                    "multiline": false,
+                    "maxLength": 2000
+                  },
+                  {
+                    "id": "proioTokens",
+                    "type": "label",
+                    "text": "Tokens: $prj $comp $ver $date $fps $res $YYYY $MM $DD"
+                  },
+                  {
+                    "id": "proioVersion",
+                    "type": "ruler",
+                    "label": "Version",
+                    "default": 1,
+                    "unit": "",
+                    "step": 1,
+                    "min": 1,
+                    "max": 999
+                  },
+                  {
+                    "id": "proioFormat",
+                    "type": "choice",
+                    "label": "Format",
+                    "options": [
+                      "MP4",
+                      "MOV",
+                      "GIF",
+                      "PNG Sequence",
+                      "WebM"
+                    ],
+                    "default": 0
+                  },
+                  {
+                    "id": "proioScale",
+                    "type": "slider",
+                    "label": "Scale",
+                    "default": 100,
+                    "min": 10,
+                    "max": 100,
+                    "unit": "%",
+                    "step": 1
+                  },
+                  {
+                    "id": "proioDest",
+                    "type": "text",
+                    "label": "Destination Folder",
+                    "default": "Exports",
+                    "placeholder": "",
+                    "multiline": false,
+                    "maxLength": 2000
+                  },
+                  {
+                    "id": "proioTrim",
+                    "type": "toggle",
+                    "label": "Trim Comp on Export",
+                    "default": false
+                  },
+                  {
+                    "id": "proioOutName",
+                    "type": "text",
+                    "label": "Output Name",
+                    "default": "",
+                    "placeholder": "",
+                    "multiline": false,
+                    "maxLength": 2000
+                  },
+                  {
+                    "id": "proioRow2",
+                    "type": "row",
+                    "children": [
+                      {
+                        "id": "proioNameBtn",
+                        "type": "button",
+                        "label": "Preview Name",
+                        "onClick": "proioExportName",
+                        "style": "secondary"
+                      },
+                      {
+                        "id": "proioBumpBtn",
+                        "type": "button",
+                        "label": "Version +1",
+                        "onClick": "proioBumpVersion",
+                        "style": "secondary"
+                      }
+                    ]
+                  },
+                  {
+                    "id": "proioRow3",
+                    "type": "row",
+                    "children": [
+                      {
+                        "id": "proioQueueBtn",
+                        "type": "button",
+                        "label": "Add to Queue",
+                        "onClick": "proioQueue",
+                        "style": "primary"
+                      },
+                      {
+                        "id": "proioTrimBtn",
+                        "type": "button",
+                        "label": "Trim Comp Now",
+                        "onClick": "proioTrimComp",
+                        "style": "secondary"
+                      }
+                    ]
+                  },
+                  {
+                    "id": "proioQueue",
+                    "type": "list",
+                    "label": "Export Queue",
+                    "items": []
+                  },
+                  {
+                    "id": "proioClearQueueBtn",
+                    "type": "button",
+                    "label": "Clear Queue",
+                    "onClick": "proioClearQueue",
+                    "style": "secondary"
+                  }
+                ]
+              },
+              {
+                "id": "proioTabSet",
+                "type": "section",
+                "title": "Settings",
+                "collapsed": false,
+                "children": [
+                  {
+                    "id": "proioSettings",
+                    "type": "text",
+                    "label": "Settings JSON",
+                    "default": "",
+                    "placeholder": "",
+                    "multiline": true,
+                    "maxLength": 2000
+                  },
+                  {
+                    "id": "proioRow4",
+                    "type": "row",
+                    "children": [
+                      {
+                        "id": "proioExportSetBtn",
+                        "type": "button",
+                        "label": "Export Settings",
+                        "onClick": "proioExportSettings",
+                        "style": "secondary"
+                      },
+                      {
+                        "id": "proioImportSetBtn",
+                        "type": "button",
+                        "label": "Import Settings",
+                        "onClick": "proioImportSettings",
+                        "style": "secondary"
+                      }
+                    ]
+                  }
+                ]
+              }
+            ]
+          }
+        ],
+        "onOpen": "proioOpen"
+      }
+    ],
+    "actions": [
+      {
+        "id": "openMenu",
+        "title": "Pro IO",
+        "icon": "folder",
+        "placement": "editor.menu",
+        "panel": "main"
+      },
+      {
+        "id": "openToolbar",
+        "title": "Pro IO",
+        "icon": "folder",
+        "placement": "layer.toolbar",
+        "panel": "main"
+      }
+    ]
+  }
+}

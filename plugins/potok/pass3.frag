@@ -117,7 +117,7 @@ vec3 fin_grade(vec3 q_rgb) {
     q_rgb *= vec3(1.0 + gradeTemperature * 0.0028, 1.0 - gradeTint * 0.0022,
                   1.0 - gradeTemperature * 0.0028);
     float q_l = fx_luma(q_rgb);
-    float q_sh = (1.0 - clamp(q_l, 0.0, 1.0));
+    float q_sh = 1.0 - clamp(q_l, 0.0, 1.0);
     q_rgb += gradeShadows * 0.0016 * q_sh * q_sh;
     q_rgb += gradeHighlights * 0.0016 * clamp(q_l, 0.0, 1.0) * clamp(q_l, 0.0, 1.0);
     vec3 q_hsv = fx_rgb2hsv(max(q_rgb, vec3(0.0)));
@@ -143,7 +143,6 @@ vec4 aurea_main(vec2 uv) {
     vec4 q_comp = fx_composite(q_effect, q_src, finalBlendMode);
     float q_mix = clamp(amount * 0.01 * (1.0 - blendOriginal * 0.01), 0.0, 1.0);
     vec4 q_res = mix(q_src, q_comp, q_mix);
-    // Grain (mono/colour, animated or frozen, soft or harsh).
     if (grainAmount > 0.01) {
         vec2 q_gp = floor(fx_px(uv) / max(grainSize, 0.25));
         float q_frame = grainAnimated > 0.5 ? floor(aurea.time.y) : 0.0;
@@ -159,7 +158,6 @@ vec4 aurea_main(vec2 uv) {
         q_rst.rgb = max(q_rst.rgb + q_grain * grainAmount * 0.0035, vec3(0.0));
         q_res = fx_out(q_rst);
     }
-    // Vignette.
     if (vignetteAmount > 0.01) {
         vec2 q_luv = aurea_layer_uv(uv);
         float q_d = length((q_luv - 0.5) * vec2(1.0, 1.15)) * 1.7;

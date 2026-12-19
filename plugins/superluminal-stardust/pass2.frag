@@ -162,13 +162,33 @@ float ob_reflect(float q_x, float q_lo, float q_hi) {
     float q_t = mod(q_x - q_lo, q_w * 2.0);
     return q_lo + mix(q_t, q_w * 2.0 - q_t, step(q_w, q_t));
 }
+// Pass 2: glow, floor reflection, composite over the layer.
 vec4 ob_effect_main(vec2 uv) {
-    vec4 bodies = textureLod(fxa, uv, 0.0);
-    vec4 glow = fx_blur_tex(fxa, uv, max(glowRadius, 1.0), 24);
-    glow = fx_bright(glow, 0.14, 0.5);
-    vec4 col = bodies + glow * (glowAmount * 0.01);
-    col.a = clamp(max(bodies.a, glow.a * 0.55), 0.0, 1.0);
-    return col;
+    vec4 q_p = textureLod(fxa, uv, 0.0);
+    vec3 q_light = q_p.rgb;
+    float q_cover = q_p.a;
+    if (glowAmount > 0.5 && glowRadius > 0.5) {
+        vec4 q_glow = fx_blur_tex(fxa, uv, glowRadius,
+                                  ob_taps(quality));
+        q_light += q_glow.rgb * glowAmount * 0.01 * 1.15;
+        q_cover = max(q_cover, q_glow.a * glowAmount * 0.01 * 0.7);
+    }
+    if (reflectionAmount > 0.5) {
+        float q_level = 0.84;
+        vec2 q_mirror = vec2(uv.x, 2.0 * q_level - uv.y);
+        if (q_mirror.y >= 0.0 && q_mirror.y <= 1.0 && uv.y > q_level) {
+            vec4 q_refl = fx_blur_tex(fxa, q_mirror, 7.0, 12);
+            float q_fade = exp(-(uv.y - q_level) * 5.5);
+            q_light += q_refl.rgb * reflectionAmount * 0.01 * q_fade;
+            q_cover = max(q_cover, q_refl.a * reflectionAmount * 0.01
+                                   * q_fade);
+        }
+    }
+    vec4 q_src = fx_straight(fx_src(uv));
+    vec3 q_bg = q_src.rgb * (1.0 - backgroundDim * 0.01);
+    vec3 q_rgb = q_bg + q_light;
+    float q_a = max(q_src.a, clamp(q_cover, 0.0, 1.0));
+    return vec4(max(q_rgb, vec3(0.0)) * q_a, q_a);
 }
 
 vec4 ob_finish(vec4 q_eff, vec2 q_uv) {

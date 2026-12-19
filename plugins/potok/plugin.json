@@ -1,217 +1,262 @@
 {
   "aureaPlugin": 3.1,
   "id": "community.irrealix.potok",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "author": "aurea-plugins (independent implementation)",
   "name": {
     "en": "Potok",
     "pt-BR": "Potok"
   },
   "description": {
-    "en": "Flowing stream warp: pixels are advected backwards along a curl-noise flow field and averaged into long liquid streaks. Independent counterpart of the Irrealix tool \"Potok\" for AUREA, written from scratch. Not affiliated with or endorsed by Irrealix.",
-    "pt-BR": "Flowing stream warp: pixels are advected backwards along a curl-noise flow field and averaged into long liquid streaks. Equivalente independente da ferramenta \"Potok\" da Irrealix para o AUREA, escrito do zero. Sem vinculo com a Irrealix."
+    "en": "Fluid gradient generator: flowing noise colorized by a five-stop gradient or by layer reflection/refraction, with topographic isolines, multiply/add layer masking and alpha threshold. Independent counterpart of the Irrealix tool \"Potok\" for AUREA, written from scratch. Not affiliated with or endorsed by Irrealix.",
+    "pt-BR": "Fluid gradient generator: flowing noise colorized by a five-stop gradient or by layer reflection/refraction, with topographic isolines, multiply/add layer masking and alpha threshold. Equivalente independente da ferramenta \"Potok\" da Irrealix para o AUREA, escrito do zero. Sem vinculo com a Irrealix."
   },
-  "category": "Irrealix Distort",
+  "category": "Generate",
   "kind": "shader",
   "params": [
     {
-      "id": "flowAngle",
-      "type": "angle",
-      "label": "Flow Angle",
-      "default": 90,
-      "min": -360,
-      "max": 360
+      "id": "noiseType",
+      "type": "enum",
+      "label": "Noise Type",
+      "options": [
+        "Fluid",
+        "Voronoi",
+        "Smoke",
+        "Worley"
+      ],
+      "default": 0
     },
     {
-      "id": "flowStrength",
+      "id": "noiseContrast",
       "type": "float",
-      "label": "Flow Strength (px)",
-      "default": 90,
+      "label": "Noise Contrast (%)",
+      "default": 85,
       "min": 0,
-      "max": 600
+      "max": 300
     },
     {
-      "id": "curlAmount",
+      "id": "noiseBrightness",
       "type": "float",
-      "label": "Curl Amount (%)",
-      "default": 65,
-      "min": 0,
-      "max": 200
-    },
-    {
-      "id": "curlScale",
-      "type": "float",
-      "label": "Curl Scale (px)",
-      "default": 220,
-      "min": 20,
-      "max": 1500
-    },
-    {
-      "id": "streakLength",
-      "type": "float",
-      "label": "Streak Length (px)",
-      "default": 120,
-      "min": 0,
-      "max": 800
-    },
-    {
-      "id": "streakTaps",
-      "type": "int",
-      "label": "Streak Quality",
-      "default": 14,
-      "min": 1,
-      "max": 32
-    },
-    {
-      "id": "streakFade",
-      "type": "float",
-      "label": "Streak Fade (%)",
-      "default": 55,
-      "min": 0,
+      "label": "Noise Brightness (%)",
+      "default": 0,
+      "min": -100,
       "max": 100
     },
     {
-      "id": "speed",
+      "id": "noiseOffset",
+      "type": "point",
+      "label": "Noise Offset",
+      "default": [
+        0.5,
+        0.5
+      ]
+    },
+    {
+      "id": "evolution",
       "type": "float",
-      "label": "Flow Speed",
-      "default": 22,
+      "label": "Evolution",
+      "default": 25,
       "min": -200,
       "max": 200
     },
     {
-      "id": "turbulence",
+      "id": "loopEvolution",
+      "type": "bool",
+      "label": "Loop Evolution",
+      "default": true
+    },
+    {
+      "id": "complexity",
+      "type": "int",
+      "label": "Complexity",
+      "default": 5,
+      "min": 1,
+      "max": 8
+    },
+    {
+      "id": "noiseScale",
       "type": "float",
-      "label": "Turbulence (%)",
-      "default": 40,
+      "label": "Noise Scale",
+      "default": 2.6,
+      "min": 0.2,
+      "max": 20
+    },
+    {
+      "id": "multiplyLayer",
+      "type": "layerImage",
+      "label": "Multiply Layer"
+    },
+    {
+      "id": "multiplyAmount",
+      "type": "float",
+      "label": "Multiply Layer Amount (%)",
+      "default": 100,
       "min": 0,
+      "max": 100
+    },
+    {
+      "id": "addLayer",
+      "type": "layerImage",
+      "label": "Add Layer"
+    },
+    {
+      "id": "addAmount",
+      "type": "float",
+      "label": "Add Layer Amount (%)",
+      "default": 100,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "colorizeMode",
+      "type": "enum",
+      "label": "Colorize Mode",
+      "options": [
+        "Gradient",
+        "Gradient From Layer",
+        "Reflection From Layer",
+        "Refraction From Layer"
+      ],
+      "default": 0
+    },
+    {
+      "id": "color1",
+      "type": "color",
+      "label": "Gradient Colour 1",
+      "default": "#0B1B5C"
+    },
+    {
+      "id": "color2",
+      "type": "color",
+      "label": "Gradient Colour 2",
+      "default": "#1B6FFF"
+    },
+    {
+      "id": "color3",
+      "type": "color",
+      "label": "Gradient Colour 3",
+      "default": "#00D4C3"
+    },
+    {
+      "id": "color4",
+      "type": "color",
+      "label": "Gradient Colour 4",
+      "default": "#B6FF2B"
+    },
+    {
+      "id": "color5",
+      "type": "color",
+      "label": "Gradient Colour 5",
+      "default": "#FFF4D4"
+    },
+    {
+      "id": "gradientOffset",
+      "type": "float",
+      "label": "Gradient Offset (%)",
+      "default": 0,
+      "min": -200,
       "max": 200
     },
     {
-      "id": "viscosity",
+      "id": "gradientScale",
       "type": "float",
-      "label": "Viscosity / Smoothing (%)",
+      "label": "Gradient Scale (%)",
+      "default": 100,
+      "min": 5,
+      "max": 800
+    },
+    {
+      "id": "gradientLoop",
+      "type": "bool",
+      "label": "Gradient Loop",
+      "default": true
+    },
+    {
+      "id": "gradientRandomize",
+      "type": "float",
+      "label": "Gradient Randomize (%)",
+      "default": 0,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "alphaThreshold",
+      "type": "float",
+      "label": "Alpha Threshold (%)",
+      "default": 0,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "linesAmount",
+      "type": "float",
+      "label": "Lines Amount (%)",
       "default": 35,
       "min": 0,
       "max": 100
     },
     {
-      "id": "chromatic",
-      "type": "float",
-      "label": "Chromatic Split (px)",
-      "default": 2,
-      "min": 0,
-      "max": 40
+      "id": "linesCount",
+      "type": "int",
+      "label": "Lines Count",
+      "default": 14,
+      "min": 1,
+      "max": 80
     },
     {
-      "id": "edges",
+      "id": "linesWidth",
+      "type": "float",
+      "label": "Lines Width (px)",
+      "default": 1.6,
+      "min": 0.2,
+      "max": 12
+    },
+    {
+      "id": "linesColor",
+      "type": "color",
+      "label": "Lines Colour",
+      "default": "#FFFFFF"
+    },
+    {
+      "id": "linesBlendMode",
       "type": "enum",
-      "label": "Edges",
+      "label": "Lines Blend Mode",
       "options": [
-        "Transparent",
-        "Extend",
-        "Wrap"
+        "Normal",
+        "Add",
+        "Multiply"
       ],
       "default": 1
     },
     {
-      "id": "edgeSoftness",
+      "id": "linesRandomize",
       "type": "float",
-      "label": "Edge Softness (%)",
-      "default": 25,
-      "min": 0,
-      "max": 100
-    },
-    {
-      "id": "foamAmount",
-      "type": "float",
-      "label": "Foam Amount (%)",
-      "default": 18,
-      "min": 0,
-      "max": 100
-    },
-    {
-      "id": "foamThreshold",
-      "type": "float",
-      "label": "Foam Threshold (%)",
-      "default": 55,
-      "min": 0,
-      "max": 100
-    },
-    {
-      "id": "foamColor",
-      "type": "color",
-      "label": "Foam Colour",
-      "default": "#F4FBFF"
-    },
-    {
-      "id": "rippleAmount",
-      "type": "float",
-      "label": "Ripple Amount (px)",
-      "default": 8,
-      "min": 0,
-      "max": 80
-    },
-    {
-      "id": "rippleScale",
-      "type": "float",
-      "label": "Ripple Scale (px)",
-      "default": 70,
-      "min": 8,
-      "max": 600
-    },
-    {
-      "id": "depthDarkening",
-      "type": "float",
-      "label": "Depth Darkening (%)",
+      "label": "Lines Randomize (%)",
       "default": 20,
       "min": 0,
       "max": 100
     },
     {
-      "id": "specularAmount",
+      "id": "linesAlphaNoise",
       "type": "float",
-      "label": "Water Specular (%)",
-      "default": 22,
+      "label": "Lines Alpha Noise (%)",
+      "default": 25,
       "min": 0,
-      "max": 200
-    },
-    {
-      "id": "secondFlowAmount",
-      "type": "float",
-      "label": "Second Flow Amount (%)",
-      "default": 0,
-      "min": 0,
-      "max": 200
-    },
-    {
-      "id": "secondFlowAngle",
-      "type": "angle",
-      "label": "Second Flow Angle",
-      "default": -45,
-      "min": -360,
-      "max": 360
-    },
-    {
-      "id": "timeOffset",
-      "type": "float",
-      "label": "Time Offset (s)",
-      "default": 0,
-      "min": -30,
-      "max": 30
+      "max": 100
     },
     {
       "id": "seed",
-      "type": "int",
-      "label": "Random Seed",
-      "default": 4,
+      "type": "float",
+      "label": "Seed",
+      "default": 6,
       "min": 0,
-      "max": 100000
+      "max": 1000
     },
     {
       "id": "glowAmount",
       "type": "float",
       "label": "Glow Amount (%)",
-      "default": 32,
+      "default": 15,
       "min": 0,
       "max": 300
     },
@@ -227,7 +272,7 @@
       "id": "glowThreshold",
       "type": "float",
       "label": "Glow Threshold (%)",
-      "default": 52,
+      "default": 55,
       "min": 0,
       "max": 100
     },
@@ -235,7 +280,7 @@
       "id": "glowSoftness",
       "type": "float",
       "label": "Glow Threshold Softness (%)",
-      "default": 28,
+      "default": 30,
       "min": 0,
       "max": 100
     },
@@ -249,7 +294,7 @@
       "id": "glowSaturation",
       "type": "float",
       "label": "Glow Saturation (%)",
-      "default": 105,
+      "default": 100,
       "min": 0,
       "max": 300
     },
@@ -357,7 +402,7 @@
       "id": "grainAmount",
       "type": "float",
       "label": "Grain Amount (%)",
-      "default": 7,
+      "default": 2,
       "min": 0,
       "max": 100
     },
@@ -395,7 +440,7 @@
       "id": "vignetteAmount",
       "type": "float",
       "label": "Vignette Amount (%)",
-      "default": 16,
+      "default": 0,
       "min": 0,
       "max": 100
     },
@@ -471,36 +516,44 @@
       "id": "default",
       "name": "Default",
       "set": {
-        "flowAngle": 90,
-        "flowStrength": 90,
-        "curlAmount": 65,
-        "curlScale": 220,
-        "streakLength": 120,
-        "streakTaps": 14,
-        "streakFade": 55,
-        "speed": 22,
-        "turbulence": 40,
-        "viscosity": 35,
-        "chromatic": 2,
-        "edges": 1,
-        "edgeSoftness": 25,
-        "foamAmount": 18,
-        "foamThreshold": 55,
-        "foamColor": "#F4FBFF",
-        "rippleAmount": 8,
-        "rippleScale": 70,
-        "depthDarkening": 20,
-        "specularAmount": 22,
-        "secondFlowAmount": 0,
-        "secondFlowAngle": -45,
-        "timeOffset": 0,
-        "seed": 4,
-        "glowAmount": 32,
+        "noiseType": 0,
+        "noiseContrast": 85,
+        "noiseBrightness": 0,
+        "noiseOffset": [
+          0.5,
+          0.5
+        ],
+        "evolution": 25,
+        "loopEvolution": true,
+        "complexity": 5,
+        "noiseScale": 2.6,
+        "multiplyAmount": 100,
+        "addAmount": 100,
+        "colorizeMode": 0,
+        "color1": "#0B1B5C",
+        "color2": "#1B6FFF",
+        "color3": "#00D4C3",
+        "color4": "#B6FF2B",
+        "color5": "#FFF4D4",
+        "gradientOffset": 0,
+        "gradientScale": 100,
+        "gradientLoop": true,
+        "gradientRandomize": 0,
+        "alphaThreshold": 0,
+        "linesAmount": 35,
+        "linesCount": 14,
+        "linesWidth": 1.6,
+        "linesColor": "#FFFFFF",
+        "linesBlendMode": 1,
+        "linesRandomize": 20,
+        "linesAlphaNoise": 25,
+        "seed": 6,
+        "glowAmount": 15,
         "glowRadius": 30,
-        "glowThreshold": 52,
-        "glowSoftness": 28,
+        "glowThreshold": 55,
+        "glowSoftness": 30,
         "glowTint": "#FFD9A0",
-        "glowSaturation": 105,
+        "glowSaturation": 100,
         "glowBlendMode": 0,
         "glowQuality": 24,
         "gradeBrightness": 100,
@@ -513,12 +566,12 @@
         "gradeShadows": 0,
         "gradeHighlights": 0,
         "gradeVibrance": 0,
-        "grainAmount": 7,
+        "grainAmount": 2,
         "grainSize": 1.6,
         "grainColorAmount": 25,
         "grainAnimated": true,
         "grainSoftness": 35,
-        "vignetteAmount": 16,
+        "vignetteAmount": 0,
         "vignetteSize": 62,
         "vignetteSoftness": 58,
         "vignetteColor": "#000000",
@@ -529,140 +582,143 @@
       }
     },
     {
-      "id": "gentle-stream",
-      "name": "Gentle Stream",
+      "id": "ocean-flow",
+      "name": "Ocean Flow",
       "set": {
-        "flowStrength": 45,
-        "streakLength": 70,
-        "curlAmount": 40
+        "glowAmount": 20
       }
     },
     {
-      "id": "rapids",
-      "name": "Rapids",
+      "id": "lava-stream",
+      "name": "Lava Stream",
       "set": {
-        "flowStrength": 180,
-        "streakLength": 260,
-        "turbulence": 90,
-        "speed": 60
+        "color1": "#1B0B2B",
+        "color2": "#5C0B2B",
+        "color3": "#FF2B2B",
+        "color4": "#FF7A2B",
+        "color5": "#FFD42B",
+        "noiseType": 2
       }
     },
     {
-      "id": "ink-in-water",
-      "name": "Ink In Water",
+      "id": "voronoi-cells",
+      "name": "Voronoi Cells",
       "set": {
-        "curlAmount": 150,
-        "curlScale": 130,
-        "streakLength": 180,
-        "viscosity": 70,
-        "gradeSaturation": 120
+        "noiseType": 1,
+        "linesAmount": 55,
+        "color1": "#0B2B3C",
+        "color2": "#1B8FFF",
+        "color3": "#00F5FF",
+        "color4": "#B6FF2B",
+        "color5": "#FFFFFF"
       }
     },
     {
-      "id": "waterfall",
-      "name": "Waterfall",
+      "id": "smoke-ink",
+      "name": "Smoke Ink",
       "set": {
-        "flowAngle": 180,
-        "flowStrength": 140,
-        "streakLength": 340,
-        "curlAmount": 25
+        "noiseType": 2,
+        "color1": "#050508",
+        "color2": "#2B2B3C",
+        "color3": "#6B6B8F",
+        "color4": "#C9C9E8",
+        "color5": "#FFFFFF",
+        "linesAmount": 0
       }
     },
     {
-      "id": "frozen-flow",
-      "name": "Frozen Flow",
+      "id": "worley-foam",
+      "name": "Worley Foam",
       "set": {
-        "speed": 0,
-        "flowStrength": 110,
-        "streakLength": 150
+        "noiseType": 3,
+        "linesCount": 22,
+        "linesAmount": 60
       }
     },
     {
-      "id": "silk-ribbons",
-      "name": "Silk Ribbons",
+      "id": "topographic-map",
+      "name": "Topographic Map",
       "set": {
-        "viscosity": 90,
-        "streakFade": 25,
-        "chromatic": 5,
-        "gradeSaturation": 125
+        "linesAmount": 90,
+        "linesCount": 26,
+        "linesWidth": 1.2,
+        "color1": "#0B3C2B",
+        "color2": "#1B8F5C",
+        "color3": "#B6FF2B",
+        "color4": "#FFD42B",
+        "color5": "#FF7A2B"
       }
     },
     {
-      "id": "half-melt",
-      "name": "Half Melt",
+      "id": "pastel-fluid",
+      "name": "Pastel Fluid",
       "set": {
-        "blendOriginal": 45,
-        "flowStrength": 160,
-        "streakLength": 220
+        "color1": "#FFE8F4",
+        "color2": "#FFB6D9",
+        "color3": "#B6D9FF",
+        "color4": "#B6FFE8",
+        "color5": "#FFF4D4",
+        "noiseContrast": 55
       }
     },
     {
-      "id": "foamy-rapids",
-      "name": "Foamy Rapids",
+      "id": "neon-river",
+      "name": "Neon River",
       "set": {
-        "foamAmount": 80,
-        "foamThreshold": 38,
-        "flowStrength": 190,
-        "streakLength": 280,
-        "turbulence": 95,
-        "specularAmount": 70
+        "color1": "#0B0B2B",
+        "color2": "#7A00FF",
+        "color3": "#FF00E5",
+        "color4": "#00F5FF",
+        "color5": "#FFFFFF",
+        "glowAmount": 50
       }
     },
     {
-      "id": "calm-reflective-river",
-      "name": "Calm Reflective River",
+      "id": "slow-drift",
+      "name": "Slow Drift",
       "set": {
-        "rippleAmount": 16,
-        "rippleScale": 120,
-        "specularAmount": 85,
-        "viscosity": 80,
-        "flowStrength": 55,
-        "foamAmount": 6
+        "evolution": 6,
+        "noiseScale": 1.6,
+        "complexity": 6
       }
     },
     {
-      "id": "cross-current-confluence",
-      "name": "Cross-Current Confluence",
+      "id": "turbulent-rapids",
+      "name": "Turbulent Rapids",
       "set": {
-        "secondFlowAmount": 110,
-        "secondFlowAngle": -80,
-        "curlAmount": 95,
-        "streakLength": 200
+        "evolution": 90,
+        "noiseScale": 4.2,
+        "complexity": 7,
+        "noiseContrast": 120
       }
     },
     {
-      "id": "deep-dark-channel",
-      "name": "Deep Dark Channel",
+      "id": "alpha-cutout",
+      "name": "Alpha Cutout",
       "set": {
-        "depthDarkening": 85,
-        "foamAmount": 30,
-        "gradeContrast": 122,
-        "vignetteAmount": 42,
-        "flowStrength": 120
+        "alphaThreshold": 38,
+        "linesAmount": 50
       }
     },
     {
-      "id": "glittering-surface",
-      "name": "Glittering Surface",
+      "id": "golden-fluid",
+      "name": "Golden Fluid",
       "set": {
-        "specularAmount": 160,
-        "rippleAmount": 22,
-        "rippleScale": 42,
-        "glowAmount": 75,
-        "chromatic": 4
+        "color1": "#2B1B0B",
+        "color2": "#8F5C1B",
+        "color3": "#FFB35C",
+        "color4": "#FFD42B",
+        "color5": "#FFF8E8",
+        "glowAmount": 35
       }
     },
     {
-      "id": "slow-lava-flow",
-      "name": "Slow Lava Flow",
+      "id": "random-gradient-bands",
+      "name": "Random Gradient Bands",
       "set": {
-        "speed": 6,
-        "viscosity": 95,
-        "foamColor": "#FFD9A0",
-        "foamAmount": 45,
-        "foamThreshold": 62,
-        "gradeTemperature": 55,
-        "gradeSaturation": 130
+        "gradientRandomize": 70,
+        "gradientScale": 220,
+        "linesRandomize": 70
       }
     }
   ],
@@ -687,5 +743,5 @@
       }
     }
   ],
-  "margin": 320
+  "margin": 0.1
 }

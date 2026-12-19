@@ -1,61 +1,93 @@
 {
   "aureaPlugin": 3.1,
   "id": "community.vimager.speedx",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "author": "aurea-plugins (independent implementation)",
   "name": {
     "en": "SpeedX",
     "pt-BR": "SpeedX"
   },
   "description": {
-    "en": "Cinematic motion blur and frame-blend look from a block-match motion estimate against the previous frame, with shutter angle, ghosting, trails and highlight streaks. Independent shader approximation of the Vimager tool \"SpeedX\" for AUREA, written from scratch (own maths and presets; no AI model, original code or assets). Not affiliated with or endorsed by Vimager.",
-    "pt-BR": "Cinematic motion blur and frame-blend look from a block-match motion estimate against the previous frame, with shutter angle, ghosting, trails and highlight streaks. Aproximacao em shader, independente, da ferramenta \"SpeedX\" da Vimager para o AUREA, escrita do zero (sem modelo de IA nem codigo original). Sem vinculo com a Vimager."
+    "en": "Slow-motion and speed-ramp look: motion-compensated frame interpolation (Smooth, Sharp, Nearest, Blend) with Speed Ratio / Frame Number retiming and motion blur up to 400%. Independent shader approximation of the Vimager tool \"SpeedX\" for AUREA, written from scratch (own maths and presets; no AI model, original code or assets). Not affiliated with or endorsed by Vimager.",
+    "pt-BR": "Slow-motion and speed-ramp look: motion-compensated frame interpolation (Smooth, Sharp, Nearest, Blend) with Speed Ratio / Frame Number retiming and motion blur up to 400%. Aproximacao em shader, independente, da ferramenta \"SpeedX\" da Vimager para o AUREA, escrita do zero (sem modelo de IA nem codigo original). Sem vinculo com a Vimager."
   },
   "category": "Vimager Motion",
   "kind": "shader",
   "params": [
     {
-      "id": "viewMode",
+      "id": "retimeMode",
       "type": "enum",
-      "label": "View",
+      "label": "Retime Mode",
       "options": [
-        "Result",
-        "Motion Vectors",
-        "Frame Difference",
-        "Ghost Only"
+        "Speed Ratio",
+        "Frame Number"
       ],
       "default": 0
     },
     {
-      "id": "shutterAngle",
+      "id": "speedRatio",
       "type": "float",
-      "label": "Shutter Angle (deg)",
-      "default": 180,
-      "min": 0,
-      "max": 720
+      "label": "Speed Ratio (x)",
+      "default": 0.5,
+      "min": 0.1,
+      "max": 4.0
     },
     {
-      "id": "motionSamples",
-      "type": "int",
-      "label": "Motion Samples",
-      "default": 16,
-      "min": 2,
-      "max": 32
+      "id": "targetFps",
+      "type": "float",
+      "label": "Target Frame Rate (fps)",
+      "default": 60,
+      "min": 12,
+      "max": 240
     },
     {
-      "id": "motionStrength",
+      "id": "sourceFps",
       "type": "float",
-      "label": "Motion Strength (%)",
+      "label": "Source Frame Rate (fps)",
+      "default": 24,
+      "min": 8,
+      "max": 120
+    },
+    {
+      "id": "interpMode",
+      "type": "enum",
+      "label": "Interpolation Mode",
+      "options": [
+        "Smooth",
+        "Sharp",
+        "Nearest",
+        "Blend"
+      ],
+      "default": 1
+    },
+    {
+      "id": "motionBlur",
+      "type": "float",
+      "label": "Motion Blur (%)",
       "default": 100,
       "min": 0,
-      "max": 300
+      "max": 400
+    },
+    {
+      "id": "interpPhase",
+      "type": "float",
+      "label": "Interpolation Phase (%)",
+      "default": 50,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "autoPhase",
+      "type": "bool",
+      "label": "Auto Phase From Ratio",
+      "default": false
     },
     {
       "id": "searchRadius",
       "type": "float",
-      "label": "Search Radius (px)",
-      "default": 24,
-      "min": 2,
+      "label": "Motion Search Radius (px)",
+      "default": 32,
+      "min": 4,
       "max": 96
     },
     {
@@ -75,9 +107,41 @@
       "max": 60
     },
     {
+      "id": "occlusionProtect",
+      "type": "float",
+      "label": "Occlusion Protect (%)",
+      "default": 65,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "motionSmooth",
+      "type": "float",
+      "label": "Motion Smoothing (%)",
+      "default": 45,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "edgeProtect",
+      "type": "float",
+      "label": "Edge Protect (%)",
+      "default": 40,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "staticProtect",
+      "type": "float",
+      "label": "Static Protect (%)",
+      "default": 70,
+      "min": 0,
+      "max": 100
+    },
+    {
       "id": "directionMode",
       "type": "enum",
-      "label": "Direction",
+      "label": "Direction Override",
       "options": [
         "Auto (History)",
         "Manual Angle",
@@ -110,111 +174,31 @@
       "label": "Zoom Amount (px)",
       "default": 60,
       "min": 0,
-      "max": 400
+      "max": 300
+    },
+    {
+      "id": "motionSamples",
+      "type": "int",
+      "label": "Motion Blur Samples",
+      "default": 16,
+      "min": 4,
+      "max": 24
     },
     {
       "id": "ghostAmount",
       "type": "float",
       "label": "Ghost Amount (%)",
-      "default": 35,
-      "min": 0,
-      "max": 100
-    },
-    {
-      "id": "ghostDecay",
-      "type": "float",
-      "label": "Ghost Decay (%)",
-      "default": 60,
+      "default": 0,
       "min": 0,
       "max": 100
     },
     {
       "id": "frameBlend",
       "type": "float",
-      "label": "Frame Blend (%)",
-      "default": 35,
+      "label": "Extra Frame Blend (%)",
+      "default": 0,
       "min": 0,
       "max": 100
-    },
-    {
-      "id": "trailFade",
-      "type": "float",
-      "label": "Trail Fade (%)",
-      "default": 45,
-      "min": 0,
-      "max": 100
-    },
-    {
-      "id": "edgeProtect",
-      "type": "float",
-      "label": "Edge Protect (%)",
-      "default": 40,
-      "min": 0,
-      "max": 100
-    },
-    {
-      "id": "staticProtect",
-      "type": "float",
-      "label": "Static Protect (%)",
-      "default": 65,
-      "min": 0,
-      "max": 100
-    },
-    {
-      "id": "chromaMotion",
-      "type": "float",
-      "label": "Chroma Motion (%)",
-      "default": 85,
-      "min": 0,
-      "max": 100
-    },
-    {
-      "id": "highlightStreak",
-      "type": "float",
-      "label": "Highlight Streak (%)",
-      "default": 30,
-      "min": 0,
-      "max": 200
-    },
-    {
-      "id": "streakTint",
-      "type": "color",
-      "label": "Streak Tint",
-      "default": "#DCEBFF"
-    },
-    {
-      "id": "motionSmooth",
-      "type": "float",
-      "label": "Motion Smoothing (%)",
-      "default": 45,
-      "min": 0,
-      "max": 100
-    },
-    {
-      "id": "motionEasing",
-      "type": "enum",
-      "label": "Sample Easing",
-      "options": [
-        "Linear",
-        "Ease In",
-        "Ease Out",
-        "Ease In-Out"
-      ],
-      "default": 3
-    },
-    {
-      "id": "sampleJitter",
-      "type": "float",
-      "label": "Sample Jitter (%)",
-      "default": 20,
-      "min": 0,
-      "max": 100
-    },
-    {
-      "id": "reverseMotion",
-      "type": "bool",
-      "label": "Reverse Motion",
-      "default": false
     },
     {
       "id": "freezeAmount",
@@ -225,20 +209,83 @@
       "max": 100
     },
     {
+      "id": "detailRestore",
+      "type": "float",
+      "label": "Detail Restore (%)",
+      "default": 35,
+      "min": 0,
+      "max": 150
+    },
+    {
       "id": "detailRadius",
       "type": "float",
       "label": "Detail Radius (px)",
-      "default": 18,
-      "min": 1,
-      "max": 80
+      "default": 14,
+      "min": 2,
+      "max": 60
     },
     {
-      "id": "detailAmount",
+      "id": "chromaMotion",
       "type": "float",
-      "label": "Detail Restore (%)",
-      "default": 20,
+      "label": "Chroma Motion (%)",
+      "default": 90,
       "min": 0,
+      "max": 100
+    },
+    {
+      "id": "highlightStreak",
+      "type": "float",
+      "label": "Highlight Streak (%)",
+      "default": 0,
+      "min": 0,
+      "max": 150
+    },
+    {
+      "id": "streakTint",
+      "type": "color",
+      "label": "Streak Tint",
+      "default": "#DCEBFF"
+    },
+    {
+      "id": "trailFade",
+      "type": "float",
+      "label": "Trail Fade (%)",
+      "default": 35,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "sampleJitter",
+      "type": "float",
+      "label": "Sample Jitter (%)",
+      "default": 15,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "vectorScale",
+      "type": "float",
+      "label": "Vector Scale (%)",
+      "default": 100,
+      "min": 25,
       "max": 200
+    },
+    {
+      "id": "reverseMotion",
+      "type": "bool",
+      "label": "Reverse Motion",
+      "default": false
+    },
+    {
+      "id": "viewMode",
+      "type": "enum",
+      "label": "View",
+      "options": [
+        "Result",
+        "Motion Vectors",
+        "Frame Difference"
+      ],
+      "default": 0
     },
     {
       "id": "viewTint",
@@ -295,33 +342,12 @@
       "max": 100
     },
     {
-      "id": "tintShift",
-      "type": "float",
-      "label": "Tint (%)",
-      "default": 0,
-      "min": -100,
-      "max": 100
-    },
-    {
-      "id": "toneCurve",
-      "type": "curve",
-      "label": "Tone Curve"
-    },
-    {
-      "id": "curveAmount",
-      "type": "float",
-      "label": "Tone Curve Amount (%)",
-      "default": 0,
-      "min": 0,
-      "max": 100
-    },
-    {
       "id": "glowAmount",
       "type": "float",
       "label": "Glow Amount (%)",
-      "default": 16,
+      "default": 0,
       "min": 0,
-      "max": 300
+      "max": 200
     },
     {
       "id": "glowThreshold",
@@ -346,22 +372,10 @@
       "default": "#FFFFFF"
     },
     {
-      "id": "glowBlend",
-      "type": "enum",
-      "label": "Glow Blend",
-      "options": [
-        "Add",
-        "Screen",
-        "Soft Light",
-        "Overlay"
-      ],
-      "default": 0
-    },
-    {
       "id": "grainAmount",
       "type": "float",
       "label": "Grain Amount (%)",
-      "default": 5,
+      "default": 0,
       "min": 0,
       "max": 100
     },
@@ -374,70 +388,10 @@
       "max": 8
     },
     {
-      "id": "grainChroma",
-      "type": "float",
-      "label": "Grain Colour (%)",
-      "default": 25,
-      "min": 0,
-      "max": 100
-    },
-    {
-      "id": "grainAnimate",
-      "type": "bool",
-      "label": "Animate Grain",
-      "default": true
-    },
-    {
-      "id": "vignetteAmount",
-      "type": "float",
-      "label": "Vignette Amount (%)",
-      "default": 12,
-      "min": 0,
-      "max": 100
-    },
-    {
-      "id": "vignetteSize",
-      "type": "float",
-      "label": "Vignette Size (%)",
-      "default": 72,
-      "min": 10,
-      "max": 150
-    },
-    {
-      "id": "vignetteSoftness",
-      "type": "float",
-      "label": "Vignette Softness (%)",
-      "default": 55,
-      "min": 1,
-      "max": 100
-    },
-    {
-      "id": "vignetteColor",
-      "type": "color",
-      "label": "Vignette Colour",
-      "default": "#000000"
-    },
-    {
-      "id": "pulseAmount",
-      "type": "float",
-      "label": "Pulse Amount (%)",
-      "default": 0,
-      "min": 0,
-      "max": 100
-    },
-    {
-      "id": "pulseSpeed",
-      "type": "float",
-      "label": "Pulse Speed (Hz)",
-      "default": 0.5,
-      "min": 0,
-      "max": 8
-    },
-    {
       "id": "ditherAmount",
       "type": "float",
       "label": "Dither (%)",
-      "default": 5,
+      "default": 4,
       "min": 0,
       "max": 50
     },
@@ -503,13 +457,21 @@
       "id": "default",
       "name": "Default",
       "set": {
-        "viewMode": 0,
-        "shutterAngle": 180,
-        "motionSamples": 16,
-        "motionStrength": 100,
-        "searchRadius": 24,
+        "retimeMode": 0,
+        "speedRatio": 0.5,
+        "targetFps": 60,
+        "sourceFps": 24,
+        "interpMode": 1,
+        "motionBlur": 100,
+        "interpPhase": 50,
+        "autoPhase": false,
+        "searchRadius": 32,
         "searchSensitivity": 55,
         "motionThreshold": 4,
+        "occlusionProtect": 65,
+        "motionSmooth": 45,
+        "edgeProtect": 40,
+        "staticProtect": 70,
         "directionMode": 0,
         "manualAngle": 90,
         "zoomCenter": [
@@ -517,22 +479,20 @@
           0.5
         ],
         "zoomAmount": 60,
-        "ghostAmount": 35,
-        "ghostDecay": 60,
-        "frameBlend": 35,
-        "trailFade": 45,
-        "edgeProtect": 40,
-        "staticProtect": 65,
-        "chromaMotion": 85,
-        "highlightStreak": 30,
-        "streakTint": "#DCEBFF",
-        "motionSmooth": 45,
-        "motionEasing": 3,
-        "sampleJitter": 20,
-        "reverseMotion": false,
+        "motionSamples": 16,
+        "ghostAmount": 0,
+        "frameBlend": 0,
         "freezeAmount": 0,
-        "detailRadius": 18,
-        "detailAmount": 20,
+        "detailRestore": 35,
+        "detailRadius": 14,
+        "chromaMotion": 90,
+        "highlightStreak": 0,
+        "streakTint": "#DCEBFF",
+        "trailFade": 35,
+        "sampleJitter": 15,
+        "vectorScale": 100,
+        "reverseMotion": false,
+        "viewMode": 0,
         "viewTint": "#33E1FF",
         "brightness": 0,
         "contrast": 0,
@@ -540,24 +500,13 @@
         "hueShift": 0,
         "gamma": 1.0,
         "temperature": 0,
-        "tintShift": 0,
-        "curveAmount": 0,
-        "glowAmount": 16,
+        "glowAmount": 0,
         "glowThreshold": 65,
         "glowRadius": 36,
         "glowTint": "#FFFFFF",
-        "glowBlend": 0,
-        "grainAmount": 5,
+        "grainAmount": 0,
         "grainSize": 1.4,
-        "grainChroma": 25,
-        "grainAnimate": true,
-        "vignetteAmount": 12,
-        "vignetteSize": 72,
-        "vignetteSoftness": 55,
-        "vignetteColor": "#000000",
-        "pulseAmount": 0,
-        "pulseSpeed": 0.5,
-        "ditherAmount": 5,
+        "ditherAmount": 4,
         "quality": 2,
         "seed": 0,
         "blendMode": 0,
@@ -566,54 +515,99 @@
       }
     },
     {
-      "id": "cinema-180",
-      "name": "Cinema 180",
+      "id": "slow-motion-4x",
+      "name": "Slow Motion 4x",
       "set": {
-        "shutterAngle": 180,
+        "speedRatio": 0.25,
+        "interpMode": 1,
+        "motionBlur": 60,
+        "searchRadius": 48,
+        "occlusionProtect": 80
+      }
+    },
+    {
+      "id": "smooth-slow-mo",
+      "name": "Smooth Slow-Mo",
+      "set": {
+        "speedRatio": 0.5,
+        "interpMode": 0,
+        "motionBlur": 120,
+        "motionSmooth": 70,
+        "detailRestore": 15
+      }
+    },
+    {
+      "id": "24-to-120-fps",
+      "name": "24 to 120 fps",
+      "set": {
+        "retimeMode": 1,
+        "targetFps": 120,
+        "sourceFps": 24,
+        "autoPhase": true,
+        "motionBlur": 80
+      }
+    },
+    {
+      "id": "speed-ramp-blur",
+      "name": "Speed Ramp Blur",
+      "set": {
+        "speedRatio": 2.0,
+        "motionBlur": 300,
         "motionSamples": 24,
-        "ghostAmount": 25,
-        "frameBlend": 30,
-        "highlightStreak": 45,
-        "saturation": 108
+        "highlightStreak": 60,
+        "glowAmount": 25
+      }
+    },
+    {
+      "id": "cinema-trails",
+      "name": "Cinema Trails",
+      "set": {
+        "motionBlur": 180,
+        "ghostAmount": 30,
+        "saturation": 108,
+        "grainAmount": 10
       }
     },
     {
       "id": "long-exposure",
       "name": "Long Exposure",
       "set": {
-        "shutterAngle": 540,
-        "motionSamples": 32,
-        "motionStrength": 160,
-        "ghostAmount": 65,
-        "ghostDecay": 85,
-        "trailFade": 20,
-        "glowAmount": 40
+        "motionBlur": 400,
+        "motionSamples": 24,
+        "ghostAmount": 55,
+        "glowAmount": 40,
+        "highlightStreak": 90
       }
     },
     {
       "id": "sports-crisp",
       "name": "Sports Crisp",
       "set": {
-        "shutterAngle": 45,
-        "motionSamples": 12,
+        "motionBlur": 35,
         "staticProtect": 90,
         "edgeProtect": 75,
-        "detailAmount": 55,
-        "contrast": 18
+        "detailRestore": 70,
+        "contrast": 15
       }
     },
     {
-      "id": "dream-trails",
-      "name": "Dream Trails",
+      "id": "nearest-stutter",
+      "name": "Nearest Stutter",
       "set": {
-        "shutterAngle": 360,
-        "ghostAmount": 80,
-        "ghostDecay": 90,
-        "frameBlend": 60,
-        "glowAmount": 70,
-        "glowThreshold": 45,
-        "saturation": 120,
-        "grainAmount": 14
+        "interpMode": 2,
+        "speedRatio": 0.35,
+        "motionBlur": 0
+      }
+    },
+    {
+      "id": "blend-dream",
+      "name": "Blend Dream",
+      "set": {
+        "interpMode": 3,
+        "frameBlend": 55,
+        "ghostAmount": 45,
+        "glowAmount": 55,
+        "saturation": 118
       }
     },
     {
@@ -621,11 +615,10 @@
       "name": "Zoom Burst",
       "set": {
         "directionMode": 2,
-        "zoomAmount": 180,
-        "motionSamples": 28,
-        "shutterAngle": 270,
-        "highlightStreak": 90,
-        "vignetteAmount": 35
+        "zoomAmount": 170,
+        "motionBlur": 220,
+        "motionSamples": 24,
+        "highlightStreak": 80
       }
     },
     {
@@ -633,80 +626,21 @@
       "name": "Horizontal Pan",
       "set": {
         "directionMode": 3,
-        "searchRadius": 48,
-        "motionStrength": 150,
-        "shutterAngle": 240,
+        "searchRadius": 56,
+        "motionBlur": 240,
         "motionSamples": 24
-      }
-    },
-    {
-      "id": "vertical-drop",
-      "name": "Vertical Drop",
-      "set": {
-        "directionMode": 4,
-        "motionStrength": 140,
-        "shutterAngle": 220,
-        "ghostAmount": 50
-      }
-    },
-    {
-      "id": "manual-streak",
-      "name": "Manual Streak",
-      "set": {
-        "directionMode": 1,
-        "manualAngle": 35,
-        "searchRadius": 64,
-        "motionStrength": 180,
-        "sampleJitter": 45,
-        "streakTint": "#FFE2B8"
-      }
-    },
-    {
-      "id": "ghost-echo",
-      "name": "Ghost Echo",
-      "set": {
-        "ghostAmount": 90,
-        "ghostDecay": 95,
-        "frameBlend": 70,
-        "shutterAngle": 90,
-        "saturation": 75,
-        "brightness": 6
-      }
-    },
-    {
-      "id": "freeze-blend",
-      "name": "Freeze Blend",
-      "set": {
-        "freezeAmount": 55,
-        "frameBlend": 65,
-        "ghostAmount": 45,
-        "motionSamples": 20
       }
     },
     {
       "id": "night-traffic",
       "name": "Night Traffic",
       "set": {
-        "shutterAngle": 450,
-        "highlightStreak": 160,
+        "motionBlur": 320,
+        "highlightStreak": 130,
         "streakTint": "#FFC37A",
-        "glowAmount": 85,
-        "glowThreshold": 35,
-        "contrast": 25,
-        "temperature": 18,
-        "vignetteAmount": 40
-      }
-    },
-    {
-      "id": "subtle-smooth",
-      "name": "Subtle Smooth",
-      "set": {
-        "shutterAngle": 120,
-        "motionStrength": 70,
-        "staticProtect": 85,
-        "ghostAmount": 18,
-        "frameBlend": 45,
-        "detailAmount": 35
+        "glowAmount": 70,
+        "contrast": 22,
+        "temperature": 15
       }
     },
     {
@@ -714,8 +648,7 @@
       "name": "Vector Debug",
       "set": {
         "viewMode": 1,
-        "searchRadius": 40,
-        "motionStrength": 160
+        "searchRadius": 48
       }
     }
   ],
@@ -735,13 +668,19 @@
     },
     {
       "shader": "pass3.frag",
+      "target": "fxc",
+      "scale": 0.25
+    },
+    {
+      "shader": "pass4.frag",
       "inputs": {
         "fxa": "fxa",
-        "fxb": "fxb"
+        "fxb": "fxb",
+        "fxc": "fxc"
       }
     }
   ],
-  "margin": 320,
+  "margin": 384,
   "uses": [
     "history"
   ]

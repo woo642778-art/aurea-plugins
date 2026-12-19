@@ -162,118 +162,209 @@ float ob_reflect(float q_x, float q_lo, float q_hi) {
     float q_t = mod(q_x - q_lo, q_w * 2.0);
     return q_lo + mix(q_t, q_w * 2.0 - q_t, step(q_w, q_t));
 }
+vec2 xc_bez(vec2 q_p0, vec2 q_p1, vec2 q_p2, vec2 q_p3, float q_t) {
+    float q_u = 1.0 - q_t;
+    return q_u * q_u * q_u * q_p0 + 3.0 * q_u * q_u * q_t * q_p1
+         + 3.0 * q_u * q_t * q_t * q_p2 + q_t * q_t * q_t * q_p3;
+}
+vec2 xc_bez_d(vec2 q_p0, vec2 q_p1, vec2 q_p2, vec2 q_p3, float q_t) {
+    float q_u = 1.0 - q_t;
+    return 3.0 * q_u * q_u * (q_p1 - q_p0) + 6.0 * q_u * q_t * (q_p2 - q_p1)
+         + 3.0 * q_t * q_t * (q_p3 - q_p2);
+}
+// One clone: offset (End/Step), seeded random, time-phase simulation and
+// clone-order colour variation applied on top of the mode's base transform.
+vec4 xc_clone(vec2 q_px, vec2 q_dim, float q_idx, float q_total,
+              float q_frac, vec2 q_center, float q_rot, float q_scale,
+              float q_opacity, float q_matte_phase, float q_apply_off_pos) {
+    float q_k;
+    if (offsetMode > 0.5) {
+        q_k = reverseOffset > 0.5 ? max(q_total - 1.0 - q_idx, 0.0) : q_idx;
+    } else {
+        q_k = reverseOffset > 0.5 ? 1.0 - q_frac : q_frac;
+    }
+    if (q_apply_off_pos > 0.5) {
+        q_center += vec2(offsetPositionX, offsetPositionY) * q_k;
+    }
+    q_rot += offsetRotation * q_k;
+    q_scale *= clamp(1.0 + offsetScale * 0.01 * q_k, 0.05, 4.0);
+    q_opacity *= clamp(1.0 + offsetOpacity * 0.01 * q_k, 0.0, 1.0);
+    vec2 q_h1 = fx_hash2(vec2(q_idx * 1.37 + seed * 0.001, seed * 0.0031));
+    vec2 q_h2 = fx_hash2(vec2(seed * 0.0017, q_idx * 2.11 + seed * 0.0009));
+    q_center += (q_h1 - vec2(0.5)) * 2.0 * randomPosition;
+    q_rot += (q_h2.x - 0.5) * 2.0 * randomRotation * 0.01745329;
+    q_scale *= clamp(1.0 + (q_h2.y - 0.5) * 2.0 * randomScale * 0.01,
+                     0.05, 3.0);
+    q_opacity *= clamp(1.0 - q_h1.x * randomOpacity * 0.01, 0.0, 1.0);
+    float q_frames = offsetTime * q_k
+                   + (q_h2.x - 0.5) * randomTime + q_matte_phase;
+    if (abs(q_frames) > 0.01) {
+        // Time-offset simulation: each clone's transform phase is shifted
+        // by its frame offset, as if sampling the source at another time.
+        float q_t = aurea.time.x * 0.6 + q_frames / 24.0;
+        float q_amp = min(abs(q_frames), 90.0) * 0.14;
+        q_center += vec2(sin(q_t * 6.2831853), cos(q_t * 5.21)) * q_amp;
+        q_rot += sin(q_t * 6.2831853) * 0.05
+               * clamp(abs(q_frames) / 30.0, 0.0, 1.0);
+        q_scale *= 1.0 + sin(q_t * 6.2831853 + 1.3) * 0.035
+                 * clamp(abs(q_frames) / 30.0, 0.0, 1.0);
+    }
+    vec2 q_local = fx_rot(q_px - q_center, -q_rot);
+    float q_reach = 0.72 * length(q_dim) * max(q_scale, 0.001);
+    if (length(q_local) > q_reach) return vec4(0.0);
+    vec2 q_suv = vec2(0.5) + q_local / max(q_dim * q_scale, vec2(1.0));
+    if (q_suv.x < 0.0 || q_suv.x > 1.0 || q_suv.y < 0.0 || q_suv.y > 1.0) {
+        return vec4(0.0);
+    }
+    vec4 q_c = fx_straight(fx_src(q_suv));
+    if (sourceVariation > 0.5) {
+        // Clone Order with one source layer: Iterative cycles a colour
+        // palette, Blending interpolates it, Random hashes it.
+        int q_order = int(floor(cloneOrder + 0.5));
+        float q_hue;
+        if (q_order == 1) q_hue = reverseOffset > 0.5 ? 1.0 - q_frac : q_frac;
+        else if (q_order == 2) q_hue = fx_hash(vec2(q_idx * 3.7, seed * 0.01));
+        else q_hue = mod(q_idx, 6.0) / 6.0;
+        float q_v = sourceVariation * 0.01;
+        q_c.rgb = ob_hue(q_c.rgb, q_hue * 6.2831853 * q_v * 0.6);
+        q_c.rgb *= 1.0 + (q_hue - 0.5) * q_v * 0.35;
+    }
+    float q_a = clamp(q_c.a * q_opacity, 0.0, 1.0);
+    return vec4(max(q_c.rgb, vec3(0.0)) * q_a, q_a);
+}
 vec4 ob_effect_main(vec2 uv) {
-    vec4 src = fx_src(uv);
-    vec2 px = fx_px(uv);
-    vec2 center = fx_px(centerPoint) + vec2(offsetX, offsetY);
-    int mode = int(floor(cloneMode + 0.5));
-    int nx = int(clamp(float(countX), 1.0, 8.0));
-    int ny = int(clamp(float(countY), 1.0, 8.0));
-    if (mode == 1) { nx = int(clamp(float(countX), 1.0, 24.0)); ny = 1; }
-    if (mode == 2) { nx = int(clamp(float(countX), 1.0, 24.0)); ny = 1; }
-    if (mode == 4) { nx = 8; ny = 8; }
-    float arrayRot = animateRotationSpeed * 0.0174533 * aurea.time.x;
-    vec4 acc = showOriginal > 0.5 ? src : vec4(0.0);
-    float shadowAcc = 0.0;
-    for (int iy = 0; iy < 8; ++iy) {
-        if (iy >= ny) break;
-        for (int ix = 0; ix < 24; ++ix) {
-            if (ix >= nx) break;
-            float idx = float(iy * 24 + ix);
-            vec2 h = fx_hash2(vec2(idx * 1.61, float(seed) * 0.83));
-            vec2 h2 = fx_hash2(vec2(idx * 2.87 + 3.0, float(seed) * 1.37));
-            vec2 cPos;
-            float stepIndex = idx;
-            if (mode == 1) {
-                float ang = startAngle
-                          + (arcAngle * 0.0174533)
-                          * (float(ix) / max(float(nx), 1.0));
-                cPos = center + vec2(cos(ang), sin(ang)) * radiusAmount;
-                stepIndex = float(ix);
-            } else if (mode == 2) {
-                cPos = center + vec2(float(ix) - float(nx - 1) * 0.5, 0.0)
-                     * vec2(spacingX, spacingY)
-                     + vec2(0.0, float(ix) * spacingY * 0.35);
-                stepIndex = float(ix);
-            } else if (mode == 4) {
-                float total = 64.0;
-                float tt = idx / total;
-                float ang = tt * spiralTurns * 6.2831853 + startAngle;
-                cPos = center + vec2(cos(ang), sin(ang))
-                     * radiusAmount * (0.18 + 0.82 * tt);
-                stepIndex = idx * 0.25;
-            } else {
-                vec2 grid = vec2(float(ix) - float(nx - 1) * 0.5,
-                                 float(iy) - float(ny - 1) * 0.5);
-                cPos = center + grid * vec2(spacingX, spacingY);
-                if (mode == 3 && mod(float(iy), 2.0) > 0.5) {
-                    cPos.x += spacingX * 0.5;
-                }
-                stepIndex = float(ix + iy);
-            }
-            cPos = center + fx_rot(cPos - center, arrayRot);
-            cPos += (h - 0.5) * positionRandom * 2.0;
-            // Stagger + wave animation.
-            float stagger = sin(aurea.time.x * staggerSpeed * 6.2831853
-                                - stepIndex * 0.85)
-                          * staggerAmount * 0.01;
-            cPos.y += stagger * 46.0;
-            cPos.x += sin(stepIndex * waveFrequency
-                          + aurea.time.x * 2.2) * waveAmount;
-            float depthK = 1.0 - depthScale * 0.01
-                         * clamp(stepIndex / 14.0, 0.0, 1.0) * 0.55;
-            float pulse = 1.0 + pulseCloneAmount * 0.01 * 0.4
-                        * sin(aurea.time.x * staggerSpeed * 6.2831853
-                              - stepIndex * 0.7);
-            float scale = max(cloneScale * 0.01
-                        * (1.0 + scalePerClone * 0.01 * stepIndex)
-                        * (1.0 + (h2.x - 0.5) * scaleRandom * 0.02)
-                        * depthK * pulse, 0.02);
-            float rot = cloneRotation
-                      + rotationPerClone * 0.0174533 * stepIndex
-                      + (h2.y - 0.5) * rotationRandom * 0.0174533 * 2.0;
-            if (mode == 1 && faceCenter > 0.5) {
-                vec2 toC = center - cPos;
-                rot += atan(toC.y, toC.x) + 1.5707963;
-            }
-            // Inverse-map pixel into clone space, sample the layer.
-            vec2 local = fx_rot(px - cPos, -rot) / scale;
-            vec2 sUv = fx_uv(fx_px(centerPoint) + local);
-            if (sUv.x < -0.05 || sUv.x > 1.05
-                || sUv.y < -0.05 || sUv.y > 1.05) continue;
-            vec4 clone = fx_src(sUv);
-            if (clone.a <= 0.002) continue;
-            vec4 cS = fx_straight(clone);
-            if (abs(huePerClone) > 0.01) {
-                cS.rgb = ob_hue(cS.rgb,
-                                huePerClone * 0.0174533 * stepIndex);
-            }
-            cS.rgb = ob_sat(cS.rgb,
-                            1.0 + saturationPerClone * 0.01 * stepIndex);
-            cS.rgb = mix(cS.rgb, tintColor.rgb * fx_luma(cS.rgb) * 1.6,
-                         tintAmount * 0.01);
-            float alpha = clamp(clone.a
-                          * (1.0 + opacityPerClone * 0.01 * stepIndex)
-                          * (1.0 - h.x * opacityRandom * 0.01),
-                          0.0, 1.0);
-            vec4 top = fx_out(vec4(max(cS.rgb, vec3(0.0)), alpha));
-            acc = fx_composite(top, acc, ob_blend_mode(cloneBlendMode));
-            if (shadowAmount > 0.5) {
-                vec2 sLocal = fx_rot(px - cPos
-                              - vec2(shadowOffsetX, shadowOffsetY),
-                              -rot) / scale;
-                vec2 shUv = fx_uv(fx_px(centerPoint) + sLocal);
-                shadowAcc = max(shadowAcc, fx_src(shUv).a * alpha);
+    vec2 q_px = fx_px(uv);
+    vec2 q_dim = max(aurea.region.zw, vec2(1.0));
+    vec2 q_centre = q_dim * 0.5;
+    vec4 q_src = fx_src(uv);
+    float q_bg_a = clamp(backgroundAmount * 0.01, 0.0, 1.0);
+    vec4 q_bg = vec4(backgroundColor.rgb * q_bg_a, q_bg_a);
+    vec4 q_acc = vec4(0.0);
+    float q_blend = ob_blend_mode(cloneBlendMode);
+    int q_mode = int(floor(cloneMode + 0.5));
+    vec2 q_p0 = pathPoint1 * q_dim;
+    vec2 q_p1 = pathPoint2 * q_dim;
+    vec2 q_p2 = pathPoint3 * q_dim;
+    vec2 q_p3 = pathPoint4 * q_dim;
+    if (q_mode == 2) {
+        // Grid: inverse cell mapping, check the 3x3 neighbour cells.
+        vec2 q_counts = vec2(max(countX, 1.0), max(countY, 1.0));
+        vec2 q_area = q_dim * (sizeX * 0.01) * (globalScale * 0.01);
+        vec2 q_cell = q_area / q_counts;
+        vec2 q_origin = q_centre - q_area * 0.5;
+        float q_scale = min(q_cell.x / q_dim.x, q_cell.y / q_dim.y)
+                      * localScale * 0.01;
+        vec2 q_cc = floor((q_px - q_origin) / max(q_cell, vec2(1.0)));
+        float q_total = q_counts.x * q_counts.y;
+        for (int q_dy = -1; q_dy <= 1; ++q_dy) {
+            for (int q_dx = -1; q_dx <= 1; ++q_dx) {
+                vec2 q_cell_id = q_cc + vec2(float(q_dx), float(q_dy));
+                if (q_cell_id.x < 0.0 || q_cell_id.y < 0.0
+                    || q_cell_id.x >= q_counts.x
+                    || q_cell_id.y >= q_counts.y) continue;
+                float q_idx = q_cell_id.y * q_counts.x + q_cell_id.x;
+                vec2 q_center = q_origin + (q_cell_id + vec2(0.5)) * q_cell;
+                // Offset Position in Grid = row/column stagger.
+                q_center.x += mod(q_cell_id.y, 2.0) * offsetPositionX;
+                q_center.y += mod(q_cell_id.x, 2.0) * offsetPositionY;
+                vec4 q_clone = xc_clone(q_px, q_dim, q_idx, q_total,
+                    q_total > 1.0 ? q_idx / (q_total - 1.0) : 0.0,
+                    q_center, localRotation, q_scale, 1.0, 0.0, 0.0);
+                q_acc = fx_composite(q_clone, q_acc, q_blend);
             }
         }
+    } else if (q_mode == 4) {
+        // Object: tiles only where the layer's own alpha/luma matte is.
+        float q_cells_x = max(objectResolution, 1.0);
+        float q_cell_w = q_dim.x / q_cells_x;
+        float q_cells_y = max(ceil(q_dim.y / max(q_cell_w, 1.0)), 1.0);
+        vec2 q_cell = vec2(q_cell_w, q_dim.y / q_cells_y);
+        float q_scale = min(q_cell.x / q_dim.x, q_cell.y / q_dim.y)
+                      * localScale * 0.01 * globalScale * 0.01;
+        vec2 q_cc = floor(q_px / max(q_cell, vec2(1.0)));
+        float q_total = q_cells_x * q_cells_y;
+        int q_based = int(floor(objectBasedOn + 0.5));
+        for (int q_dy = -1; q_dy <= 1; ++q_dy) {
+            for (int q_dx = -1; q_dx <= 1; ++q_dx) {
+                vec2 q_cell_id = q_cc + vec2(float(q_dx), float(q_dy));
+                if (q_cell_id.x < 0.0 || q_cell_id.y < 0.0
+                    || q_cell_id.x >= q_cells_x
+                    || q_cell_id.y >= q_cells_y) continue;
+                vec2 q_center = (q_cell_id + vec2(0.5)) * q_cell;
+                vec4 q_matte_src = fx_src(q_center / q_dim);
+                float q_matte = (q_based == 0 || q_based == 2)
+                    ? q_matte_src.a
+                    : fx_luma(fx_straight(q_matte_src).rgb)
+                      * step(0.01, q_matte_src.a);
+                if (objectInvert > 0.5) q_matte = 1.0 - q_matte;
+                float q_gate;
+                float q_phase = 0.0;
+                float q_op = 1.0;
+                if (q_based >= 2) {
+                    // Alpha/Luma-driven time: matte value sets clone phase.
+                    q_gate = smoothstep(0.01, 0.08, q_matte);
+                    q_phase = q_matte * (abs(offsetTime) > 1.0
+                                         ? offsetTime : 90.0);
+                } else {
+                    float q_thr = objectThreshold * 0.01;
+                    q_gate = smoothstep(q_thr - 0.06, q_thr + 0.06, q_matte);
+                    if (q_based == 1) q_op = 0.35 + 0.65 * q_matte;
+                }
+                if (q_gate < 0.004) continue;
+                float q_idx = q_cell_id.y * q_cells_x + q_cell_id.x;
+                vec2 q_c2 = q_centre + (q_center - q_centre)
+                          * (globalScale * 0.01);
+                vec4 q_clone = xc_clone(q_px, q_dim, q_idx, q_total,
+                    q_total > 1.0 ? q_idx / (q_total - 1.0) : 0.0,
+                    q_c2, localRotation, q_scale, q_gate * q_op,
+                    q_phase, 0.0);
+                q_acc = fx_composite(q_clone, q_acc, q_blend);
+            }
+        }
+    } else {
+        int q_n = int(clamp(count, 1.0, 40.0));
+        float q_base_scale = 0.32 * localScale * 0.01 * globalScale * 0.01;
+        for (int q_i = 0; q_i < 40; ++q_i) {
+            if (q_i >= q_n) break;
+            float q_frac = q_n > 1 ? float(q_i) / float(q_n - 1) : 0.0;
+            vec2 q_center = q_centre;
+            float q_rot = localRotation;
+            if (q_mode == 0) {
+                // Linear: clones from point A to point B.
+                q_center = mix(q_p0, q_p1, q_frac);
+            } else if (q_mode == 1) {
+                float q_span = endAngle - startAngle;
+                float q_f = abs(q_span) > 6.0
+                    ? float(q_i) / float(q_n) : q_frac;
+                float q_ang = mix(startAngle, endAngle, q_f);
+                float q_r = radius * (1.0 + radiusModulation * 0.01
+                                      * sin(2.0 * q_ang) * 0.55);
+                q_center = q_centre + vec2(sin(q_ang), -cos(q_ang)) * q_r
+                         * (globalScale * 0.01);
+                q_rot = (lookAtCenter > 0.5 ? q_ang + 3.14159265 : 0.0)
+                      + localRotation;
+            } else {
+                float q_t = mix(pathStart, pathEnd, q_frac) * 0.01;
+                q_center = xc_bez(q_p0, q_p1, q_p2, q_p3, clamp(q_t, 0.0, 1.0));
+                if (alignToPath > 0.5) {
+                    vec2 q_tan = xc_bez_d(q_p0, q_p1, q_p2, q_p3,
+                                          clamp(q_t, 0.0, 1.0));
+                    q_rot = atan(q_tan.y, q_tan.x) + localRotation;
+                }
+            }
+            if (q_mode != 1) {
+                q_center = q_centre + (q_center - q_centre)
+                         * (globalScale * 0.01);
+            }
+            vec4 q_clone = xc_clone(q_px, q_dim, float(q_i), float(q_n),
+                q_frac, q_center, q_rot, q_base_scale, 1.0, 0.0, 1.0);
+            q_acc = fx_composite(q_clone, q_acc, q_blend);
+        }
     }
-    if (shadowAmount > 0.5 && showOriginal < 0.5) {
-        acc.rgb *= 1.0 - shadowAcc * shadowAmount * 0.01 * 0.45
-                 * (1.0 - clamp(acc.a, 0.0, 1.0));
-    }
-    vec4 col = mix(src, acc, clamp(amount * 0.01, 0.0, 1.0));
-    col = mix(col, src, clamp(blendWithOriginal * 0.01, 0.0, 1.0));
-    return col;
+    int q_layer = int(floor(layerPosition + 0.5));
+    if (q_layer == 0) return fx_composite(q_src, fx_composite(q_acc, q_bg, 0.0), 0.0);
+    if (q_layer == 1) return fx_composite(q_acc, fx_composite(q_src, q_bg, 0.0), 0.0);
+    return fx_composite(q_acc, q_bg, 0.0);
 }
 
 vec4 ob_finish(vec4 q_eff, vec2 q_uv) {

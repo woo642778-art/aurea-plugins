@@ -1,13 +1,16 @@
 #!/usr/bin/env python3
 """Generator: AndrewYang (YY_*), BGRA Entertainment, Dragoy batches.
 
-Independent from-scratch AUREA counterparts, quality pass: 40-65 functional
-params and 12+ presets per effect, multi-pass glow where it fits, plus a
-shared pro finish section (colour correction, grain, vignette, blend/mix)
-on every effect. Run from anywhere:
+QUALITY REBUILD (research-first, 2026-12-19): cores rewritten to match the
+originals' documented controls, order and promo look — see
+docs/research/andrewyang_bgra_dragoy.md. Tracery is a blob-tracking overlay
+(not contour lines), Bevelizer is matcap shading, YY_* are clean generators,
+RetroDither has hardware palettes + 12 dither methods, L3tt3rM4pp3r2 is
+textmode glyph mapping. Usability: original controls FIRST in original
+order with immediately-usable defaults and sensible ranges; generic finish
+section LAST. Own maths; no Shadertoy code copied.
+50-65 functional params, 14 presets, non-empty preset sets.
     python3 tools/batches/andrewyang_bgra_dragoy.py
-Writes plugins/<slug>/{plugin.json,passN.frag} with tools/shared.glsl
-prepended to every pass.
 """
 import json
 from pathlib import Path
@@ -17,6 +20,8 @@ SHARED = (ROOT / "tools" / "shared.glsl").read_text()
 
 BLEND = ["Normal", "Add", "Multiply", "Screen", "Overlay", "Soft Light",
          "Hard Light", "Darken", "Lighten", "Difference", "Exclusion", "Subtract"]
+BLEND20 = BLEND + ["Color Dodge", "Color Burn", "Linear Light", "Vivid Light",
+                   "Pin Light", "Hard Mix", "Linear Dodge", "Divide"]
 
 
 def F(pid, label, default, lo, hi):
@@ -60,27 +65,27 @@ def preset(pid, name, values=None):
 
 
 def finish_params():
-    """Shared pro finish section appended to every effect (19 params)."""
+    """Generic finish section, always LAST, neutral defaults (19 params)."""
     return [
-        F("ccHue", "Finish Hue Shift (deg)", 0, -180, 180),
-        F("ccSaturation", "Finish Saturation (%)", 100, 0, 250),
-        F("ccBrightness", "Finish Brightness (%)", 100, 0, 250),
-        F("ccContrast", "Finish Contrast (%)", 100, 0, 250),
-        F("ccGamma", "Finish Gamma", 1, 0.2, 3),
-        F("ccTemperature", "Finish Temperature", 0, -100, 100),
-        F("ccTint", "Finish Tint (G/M)", 0, -100, 100),
-        F("ccLift", "Finish Lift (%)", 0, -50, 50),
-        F("ccGain", "Finish Gain (%)", 100, 0, 250),
-        F("grainAmount", "Grain Amount (%)", 0, 0, 100),
-        F("grainSize", "Grain Size (px)", 1.5, 0.5, 8),
-        B("grainAnimated", "Animated Grain", True),
-        F("vignetteAmount", "Vignette Amount (%)", 0, 0, 100),
-        F("vignetteRadius", "Vignette Radius (%)", 72, 10, 150),
-        F("vignetteSoftness", "Vignette Softness (%)", 45, 1, 100),
-        C("vignetteColor", "Vignette Color", "#000000"),
-        E("blendMode", "Blend Mode", BLEND),
-        F("amount", "Amount / Mix With Original (%)", 100, 0, 100),
-        I("seed", "Random Seed", 0, 0, 100000),
+        F("ccHue", "Finish: Hue Shift (deg)", 0, -180, 180),
+        F("ccSaturation", "Finish: Saturation (%)", 100, 0, 250),
+        F("ccBrightness", "Finish: Brightness (%)", 100, 0, 250),
+        F("ccContrast", "Finish: Contrast (%)", 100, 0, 250),
+        F("ccGamma", "Finish: Gamma", 1, 0.2, 3),
+        F("ccTemperature", "Finish: Temperature", 0, -100, 100),
+        F("ccTint", "Finish: Tint (G/M)", 0, -100, 100),
+        F("ccLift", "Finish: Lift (%)", 0, -50, 50),
+        F("ccGain", "Finish: Gain (%)", 100, 0, 250),
+        F("grainAmount", "Finish: Grain Amount (%)", 0, 0, 100),
+        F("grainSize", "Finish: Grain Size (px)", 1.5, 0.5, 8),
+        B("grainAnimated", "Finish: Animated Grain", True),
+        F("vignetteAmount", "Finish: Vignette Amount (%)", 0, 0, 100),
+        F("vignetteRadius", "Finish: Vignette Radius (%)", 72, 10, 150),
+        F("vignetteSoftness", "Finish: Vignette Softness (%)", 45, 1, 100),
+        C("vignetteColor", "Finish: Vignette Color", "#000000"),
+        E("blendMode", "Finish: Blend Mode", BLEND),
+        F("amount", "Finish: Mix With Original (%)", 100, 0, 100),
+        I("seed", "Finish: Random Seed", 0, 0, 100000),
     ]
 
 
@@ -95,7 +100,6 @@ def glow_params(default_amount=0, default_radius=36):
     ]
 
 
-# GLSL for the finish section; uses finish_params() + seed. Final pass only.
 FINISH_GLSL = r"""
 vec3 yy_finish(vec3 rgb, vec2 uv) {
     if (abs(ccHue) > 0.01) {
@@ -128,9 +132,46 @@ vec3 yy_finish(vec3 rgb, vec2 uv) {
     }
     return max(rgb, vec3(0.0));
 }
+vec3 yy_blend20(vec3 base, vec3 top, float mode) {
+    int m = int(floor(mode + 0.5));
+    if (m < 12) return fx_blend(base, top, mode);
+    vec3 b = clamp(base, 0.0, 1.0); vec3 t = clamp(top, 0.0, 1.0);
+    if (m == 12) return b / max(1.0 - t, vec3(0.001));
+    if (m == 13) return 1.0 - (1.0 - b) / max(t, vec3(0.001));
+    if (m == 14) return b + 2.0 * t - 1.0;
+    if (m == 15) return mix(1.0 - (1.0 - b) / max(2.0 * t, vec3(0.001)),
+                            b / max(2.0 * (1.0 - t), vec3(0.001)), step(0.5, t));
+    if (m == 16) return mix(min(b, 2.0 * t), max(b, 2.0 * t - 1.0), step(0.5, t));
+    if (m == 17) return step(1.0, b + t);
+    if (m == 18) return b + t;
+    return b / max(t, vec3(0.001));
+}
+vec4 yy_composite20(vec4 top, vec4 bot, float mode) {
+    vec4 t = fx_straight(top); vec4 b = fx_straight(bot);
+    vec3 mixed = mix(t.rgb, yy_blend20(b.rgb, t.rgb, mode), b.a);
+    float al = t.a + b.a * (1.0 - t.a);
+    return vec4(mixed * t.a + b.rgb * b.a * (1.0 - t.a), al);
+}
+// Recursive Bayer threshold, order 1..4 (2x2..16x16), returns 0..1.
+float yy_bayer(vec2 cell, int order) {
+    vec2 p = mod(cell, exp2(float(order)));
+    float v = 0.0; float scale = 1.0;
+    for (int i = 0; i < 4; ++i) {
+        if (i >= order) break;
+        vec2 bit = mod(floor(p / exp2(float(i))), 2.0);
+        float q = bit.x + bit.y * 2.0;
+        float r = q < 0.5 ? 0.0 : (q < 1.5 ? 2.0 : (q < 2.5 ? 3.0 : 1.0));
+        v += r * scale; scale *= 4.0;
+    }
+    return (v + 0.5) / exp2(float(order * 2));
+}
+float yy_seg(vec2 p, vec2 a, vec2 b) {
+    vec2 pa = p - a; vec2 ba = b - a;
+    float h = clamp(dot(pa, ba) / max(dot(ba, ba), 1e-5), 0.0, 1.0);
+    return length(pa - ba * h);
+}
 """
 
-# Pass 2 (scaled): thresholded glow source, blurred.
 GLOW_PASS = r"""
 vec4 aurea_main(vec2 uv) {
     vec4 blurred = fx_blur_tex(fxa, uv, glowRadius, 32);
@@ -138,7 +179,6 @@ vec4 aurea_main(vec2 uv) {
 }
 """
 
-# Final pass for glow plugins: fxa = effect, fxb = glow. Finish + blend + mix.
 GLOW_FINAL = FINISH_GLSL + r"""
 vec4 aurea_main(vec2 uv) {
     vec4 src = fx_straight(fx_src(uv));
@@ -163,8 +203,8 @@ def plugin(slug, vendor, vendor_slug, name, category, summary, params, presets,
                f"para o AUREA, escrito do zero. Sem vinculo com a {vendor}.")
     assert len(desc_en) <= 512 and len(desc_pt) <= 512, (slug, len(desc_en), len(desc_pt))
     assert len(category) <= 32, category
-    assert 40 <= len(params) <= 65, (slug, len(params))
-    assert len(presets) >= 12, (slug, len(presets))
+    assert 50 <= len(params) <= 65, (slug, len(params))
+    assert len(presets) >= 14, (slug, len(presets))
     by_id = {}
     for p in params:
         assert p["id"] not in by_id, (slug, p["id"])
@@ -190,16 +230,15 @@ def plugin(slug, vendor, vendor_slug, name, category, summary, params, presets,
         elif i == 1:
             manifest_passes.append({"shader": fname, "target": "fxa"})
         elif i < len(passes):
-            entry = {"shader": fname, "target": "fxb", "scale": scale or 0.25,
-                     "inputs": {"fxa": "fxa"}}
-            manifest_passes.append(entry)
+            manifest_passes.append({"shader": fname, "target": "fxb",
+                                    "scale": scale or 0.25, "inputs": {"fxa": "fxa"}})
         else:
             manifest_passes.append({"shader": fname,
                                     "inputs": {"fxa": "fxa", "fxb": "fxb"}})
     manifest = {
         "aureaPlugin": 3.1,
         "id": f"community.{vendor_slug}.{slug}",
-        "version": "1.0.0",
+        "version": "1.1.0",
         "author": "aurea-plugins (independent implementation)",
         "name": {"en": name, "pt-BR": name},
         "description": {"en": desc_en, "pt-BR": desc_pt},
@@ -215,2034 +254,2053 @@ def plugin(slug, vendor, vendor_slug, name, category, summary, params, presets,
 
 PLUGINS = []
 
+
 # ---------------------------------------------------------------- YY_Ramp
+# Original order: start/end point+colour+opacity, shape, midpoint, scatter,
+# blend mode. Extras after, finish last.
 PLUGINS.append(plugin(
     "yy-ramp", "AndrewYang", "andrewyang", "YY_Ramp", "AndrewYang Generate",
-    "Gradient ramp generator: linear, radial, conical, diamond and square ramps "
-    "from dual custom gradients with repeat, banding, warp, dither, animation, "
-    "glow and a full colour finish over the layer.",
+    "Gradient ramp like the original: start/end colour and opacity, linear, "
+    "radial, angle, reflected and diamond shapes, midpoint, scatter and "
+    "20 blend modes, plus custom gradient, repeat and animation.",
     [
-        G("rampGradient", "Gradient"),
-        G("secondGradient", "Second Gradient"),
-        F("gradientMix", "Second Gradient Mix (%)", 0, 0, 100),
-        P("startPoint", "Start Point", [0.2, 0.5]),
-        P("endPoint", "End Point", [0.8, 0.5]),
+        P("startPoint", "Start Point", [0.15, 0.5]),
+        P("endPoint", "End Point", [0.85, 0.5]),
+        C("startColor", "Start Color", "#123BFF"),
+        F("startOpacity", "Start Opacity (%)", 100, 0, 100),
+        C("endColor", "End Color", "#00E5FF"),
+        F("endOpacity", "End Opacity (%)", 100, 0, 100),
         E("rampShape", "Ramp Shape",
-          ["Linear", "Radial", "Conical", "Diamond", "Square"]),
-        E("repeatMode", "Repeat Mode", ["Clamp", "Repeat", "Mirror"]),
+          ["Linear", "Radial", "Angle", "Reflected", "Diamond"]),
+        F("midpoint", "Ramp Midpoint (%)", 50, 1, 99),
+        F("scatter", "Ramp Scatter (%)", 6, 0, 100),
+        E("rampBlendMode", "Blend Mode", BLEND20),
+        G("customGradient", "Custom Gradient"),
+        F("gradientMix", "Custom Gradient Mix (%)", 0, 0, 100),
+        E("repeatMode", "Repeat", ["Clamp", "Repeat", "Mirror"]),
         F("repeatCount", "Repeat Count", 1, 1, 24),
         F("rampOffset", "Offset (%)", 0, -100, 100),
-        F("midpoint", "Midpoint (%)", 50, 1, 99),
-        F("rampGamma", "Ramp Gamma", 1, 0.2, 3),
         B("invertRamp", "Invert Ramp"),
-        A("rampRotation", "Ramp Rotation", 0),
-        F("aspectX", "Aspect X (%)", 100, 20, 400),
-        F("aspectY", "Aspect Y (%)", 100, 20, 400),
-        F("innerRadius", "Inner Radius (%)", 0, 0, 90),
-        F("outerFade", "Outer Fade (%)", 0, 0, 100),
+        A("rampRotation", "Rotation", 0),
+        F("rampAspect", "Aspect (%)", 100, 20, 400),
+        E("easingMode", "Easing", ["Linear", "Smooth", "Ease In", "Ease Out"]),
+        E("interpSpace", "Colour Interpolation", ["Linear", "sRGB", "HSV"]),
         I("bandSteps", "Band Steps (0 = Smooth)", 0, 0, 64),
-        F("bandSoftness", "Band Softness (%)", 25, 0, 100),
-        F("ditherAmount", "Dither Amount (%)", 35, 0, 100),
-        E("ditherMode", "Dither Type", ["Hash", "Ordered", "Blue Noise", "None"]),
+        F("bandSoftness", "Band Softness (%)", 30, 0, 100),
         F("noiseAmount", "Noise Amount (%)", 0, 0, 100),
-        F("noiseScale", "Noise Scale (px)", 64, 4, 512),
-        I("noiseDetail", "Noise Detail (Octaves)", 3, 1, 6),
+        F("noiseScale", "Noise Scale (px)", 90, 8, 600),
         F("warpAmount", "Warp Amount (px)", 0, 0, 300),
-        F("warpScale", "Warp Scale (px)", 160, 16, 900),
-        F("warpSpeed", "Warp Speed", 0.15, 0, 3),
+        F("warpScale", "Warp Scale (px)", 220, 24, 900),
         F("animateSpeed", "Animate Speed (cycles/s)", 0, -2, 2),
-        F("animatePhase", "Animate Phase (%)", 0, 0, 100),
-        B("pingPong", "Ping-Pong Animation"),
         F("hueCycleSpeed", "Hue Cycle (deg/s)", 0, -180, 180),
         F("rampOpacity", "Ramp Opacity (%)", 100, 0, 100),
-        B("alphaFromGradient", "Alpha From Gradient", True),
         B("respectLayerAlpha", "Respect Layer Alpha"),
         F("edgeFeather", "Edge Feather (px)", 0, 0, 300),
-    ] + glow_params(0, 48) + finish_params(),
+    ] + glow_params(0, 40) + finish_params(),
     [
         preset("default", "Default"),
-        preset("sunset-radial", "Sunset Radial",
-               {"rampShape": 1, "startPoint": [0.5, 0.65], "endPoint": [0.5, 0.05],
-                "midpoint": 35, "ccSaturation": 125, "ccTemperature": 28,
-                "vignetteAmount": 32}),
-        preset("neon-bands", "Neon Bands",
-               {"repeatMode": 1, "repeatCount": 6, "blendMode": 3,
-                "ccSaturation": 145, "glowAmount": 70, "glowRadius": 60,
-                "bandSteps": 12}),
-        preset("conical-sweep", "Conical Sweep",
-               {"rampShape": 2, "startPoint": [0.5, 0.5], "endPoint": [0.5, 0.1],
-                "animateSpeed": 0.1, "repeatMode": 1, "repeatCount": 2}),
-        preset("diamond-glow", "Diamond Glow",
-               {"rampShape": 3, "startPoint": [0.5, 0.5], "endPoint": [0.9, 0.5],
-                "blendMode": 3, "amount": 85, "glowAmount": 90, "outerFade": 35}),
-        preset("subtle-overlay", "Subtle Overlay",
-               {"blendMode": 4, "rampOpacity": 55, "ditherAmount": 60,
-                "ccContrast": 92}),
-        preset("mono-dither", "Mono Dither",
-               {"ccSaturation": 0, "ditherAmount": 95, "ditherMode": 1,
-                "noiseAmount": 25, "ccContrast": 122, "grainAmount": 18}),
-        preset("mirror-waves", "Mirror Waves",
-               {"repeatMode": 2, "repeatCount": 4, "noiseAmount": 15,
-                "animateSpeed": 0.05, "warpAmount": 42, "warpSpeed": 0.3}),
-        preset("square-portal", "Square Portal",
-               {"rampShape": 4, "startPoint": [0.5, 0.5], "endPoint": [0.85, 0.5],
-                "innerRadius": 28, "repeatMode": 2, "repeatCount": 3,
-                "glowAmount": 55, "rampRotation": 18}),
-        preset("dual-gradient", "Dual Gradient Blend",
-               {"gradientMix": 55, "rampShape": 1, "startPoint": [0.3, 0.4],
-                "endPoint": [0.75, 0.65], "noiseAmount": 22, "noiseScale": 220,
-                "blendMode": 5}),
-        preset("poster-bands", "Poster Bands",
-               {"bandSteps": 6, "bandSoftness": 4, "ccSaturation": 130,
-                "ccContrast": 118, "ditherAmount": 12}),
-        preset("warped-aurora", "Warped Aurora",
-               {"warpAmount": 130, "warpScale": 260, "warpSpeed": 0.22,
-                "noiseAmount": 34, "noiseDetail": 5, "blendMode": 3,
-                "hueCycleSpeed": 14, "glowAmount": 65, "amount": 88}),
-        preset("film-grade-ramp", "Film Grade Ramp",
-               {"blendMode": 4, "rampOpacity": 62, "ccTemperature": 18,
-                "ccLift": 7, "ccGamma": 1.08, "grainAmount": 26,
-                "vignetteAmount": 42, "vignetteSoftness": 60}),
-        preset("pingpong-pulse", "Ping-Pong Pulse",
-               {"rampShape": 1, "startPoint": [0.5, 0.5], "endPoint": [0.95, 0.5],
-                "animateSpeed": 0.22, "pingPong": True, "innerRadius": 12,
-                "glowAmount": 48, "outerFade": 22}),
+        preset("sunset", "Sunset", {"startColor": "#FF5E3A", "endColor": "#FFC93C",
+               "rampShape": 1, "startPoint": [0.5, 0.85], "endPoint": [0.5, 0.1]}),
+        preset("deep-ocean", "Deep Ocean", {"startColor": "#021B4D", "endColor": "#0E7CFF",
+               "midpoint": 38}),
+        preset("angle-sweep", "Angle Sweep", {"rampShape": 2, "startColor": "#FF2E88",
+               "endColor": "#2E5BFF", "startPoint": [0.5, 0.5], "endPoint": [0.85, 0.5]}),
+        preset("diamond-gem", "Diamond Gem", {"rampShape": 4, "startColor": "#7C3AED",
+               "endColor": "#22D3EE", "startPoint": [0.5, 0.5], "endPoint": [0.9, 0.5]}),
+        preset("reflected-neon", "Reflected Neon", {"rampShape": 3,
+               "startColor": "#0A0A1A", "endColor": "#00FFC8", "glowAmount": 45}),
+        preset("mono-studio", "Mono Studio", {"startColor": "#101014", "endColor": "#F2F2F5",
+               "scatter": 14}),
+        preset("soft-overlay", "Soft Overlay", {"rampBlendMode": 4, "rampOpacity": 65,
+               "startColor": "#3B2BFF", "endColor": "#FF8A3C"}),
+        preset("screen-glow", "Screen Glow", {"rampBlendMode": 3, "rampShape": 1,
+               "startColor": "#FFD23C", "endColor": "#000000", "glowAmount": 60}),
+        preset("repeat-stripes", "Repeat Stripes", {"repeatMode": 1, "repeatCount": 6,
+               "startColor": "#111827", "endColor": "#38BDF8"}),
+        preset("mirror-waves", "Mirror Waves", {"repeatMode": 2, "repeatCount": 4,
+               "warpAmount": 45, "startColor": "#0F766E", "endColor": "#A7F3D0"}),
+        preset("poster-bands", "Poster Bands", {"bandSteps": 7, "bandSoftness": 8,
+               "startColor": "#7F1D1D", "endColor": "#FDE68A"}),
+        preset("animated-flow", "Animated Flow", {"animateSpeed": 0.25,
+               "repeatMode": 2, "repeatCount": 2, "warpAmount": 30}),
+        preset("transparent-fade", "Transparent Fade", {"endOpacity": 0,
+               "rampShape": 1, "startColor": "#FFFFFF", "endColor": "#FFFFFF"}),
     ],
-    [(r"""
+    [(FINISH_GLSL + r"""
 vec4 aurea_main(vec2 uv) {
     vec4 src = fx_straight(fx_src(uv));
     vec2 p = fx_px(uv);
-    vec2 s = fx_px(startPoint);
-    vec2 e = fx_px(endPoint);
+    vec2 s = startPoint * aurea.region.zw;
+    vec2 e = endPoint * aurea.region.zw;
     vec2 axis = e - s;
     float axisLen = max(length(axis), 1.0);
-    vec2 rel = p - s;
-    if (warpAmount > 0.05) {
-        float wt = aurea.time.x * warpSpeed;
-        vec2 wq = p / max(warpScale, 1.0) + float(seed) * 0.19;
-        rel += vec2(fx_fbm(wq + vec2(wt, 0.0), 4) - 0.5,
-                    fx_fbm(wq + vec2(31.7, wt), 4) - 0.5) * warpAmount * 2.0;
+    vec2 dir = axis / axisLen;
+    vec2 rel = fx_rot(p - s, -rampRotation);
+    rel.x *= 100.0 / max(rampAspect, 1.0);
+    if (warpAmount > 0.01) {
+        float w = fx_fbm(p / max(warpScale, 8.0) + aurea.time.x * 0.05, 3) - 0.5;
+        rel += vec2(w, -w) * warpAmount;
     }
-    rel = fx_rot(rel, -rampRotation);
-    rel = vec2(rel.x / max(aspectX * 0.01, 0.05), rel.y / max(aspectY * 0.01, 0.05));
-    vec2 axisR = fx_rot(axis, -rampRotation);
-    axisR = vec2(axisR.x / max(aspectX * 0.01, 0.05),
-                 axisR.y / max(aspectY * 0.01, 0.05));
-    float axisLenR = max(length(axisR), 1.0);
     float t = 0.0;
     int shape = int(floor(rampShape + 0.5));
     if (shape == 1) {
-        t = length(rel) / axisLenR;
+        t = length(rel) / axisLen;
     } else if (shape == 2) {
-        float a0 = atan(axisR.y, axisR.x);
-        float a1 = atan(rel.y, rel.x);
-        t = fract((a1 - a0) / (2.0 * AUREA_PI));
+        float ang = atan(rel.y, rel.x) - atan(dir.y, dir.x);
+        t = fract(ang / (2.0 * AUREA_PI) + 0.5);
     } else if (shape == 3) {
-        vec2 u = axisR / axisLenR;
-        vec2 v = vec2(-u.y, u.x);
-        t = (abs(dot(rel, u)) + abs(dot(rel, v))) / axisLenR;
+        t = abs(dot(rel, dir) / axisLen);
     } else if (shape == 4) {
-        vec2 u = axisR / axisLenR;
-        vec2 v = vec2(-u.y, u.x);
-        t = max(abs(dot(rel, u)), abs(dot(rel, v))) / axisLenR;
+        vec2 q = fx_rot(rel, -atan(dir.y, dir.x));
+        t = (abs(q.x) + abs(q.y)) / axisLen;
     } else {
-        t = dot(rel, axisR) / (axisLenR * axisLenR);
+        t = dot(rel, dir) / axisLen;
     }
-    float tShape = t;
-    float inner = innerRadius * 0.01;
-    if (shape != 0 && shape != 2 && inner > 0.001) {
-        t = clamp((t - inner) / max(1.0 - inner, 0.05), 0.0, 1.0);
-    }
-    float anim = animatePhase * 0.01 + aurea.time.x * animateSpeed;
-    if (pingPong > 0.5 && abs(animateSpeed) > 0.0001) {
-        anim = animatePhase * 0.01
-             + (1.0 - abs(1.0 - 2.0 * fract(aurea.time.x * abs(animateSpeed))))
-             * sign(animateSpeed);
-    }
-    t = t * repeatCount + rampOffset * 0.01 + anim;
+    t = t * repeatCount + rampOffset * 0.01 + aurea.time.x * animateSpeed;
     int rep = int(floor(repeatMode + 0.5));
     if (rep == 1) t = fract(t);
-    else if (rep == 2) t = 1.0 - abs(1.0 - 2.0 * fract(t));
+    else if (rep == 2) t = 1.0 - abs(1.0 - 2.0 * fract(t * 0.5));
     else t = clamp(t, 0.0, 1.0);
+    if (noiseAmount > 0.01)
+        t += (fx_fbm(p / max(noiseScale, 4.0), 4) - 0.5) * noiseAmount * 0.006;
+    // Midpoint: remap so t=midpoint lands at 0.5.
     float mid = clamp(midpoint * 0.01, 0.01, 0.99);
-    t = pow(clamp(t, 0.0, 1.0), log(mid) / log(0.5));
-    t = pow(clamp(t, 0.0, 1.0), rampGamma);
-    if (invertRamp > 0.5) t = 1.0 - t;
+    t = pow(clamp(t, 0.0, 1.0), log(0.5) / log(mid));
+    int ease = int(floor(easingMode + 0.5));
+    if (ease == 1) t = t * t * (3.0 - 2.0 * t);
+    else if (ease == 2) t = t * t;
+    else if (ease == 3) t = 1.0 - (1.0 - t) * (1.0 - t);
     if (bandSteps > 0.5) {
-        float steps = max(bandSteps, 1.0);
-        float qt = floor(t * steps) / steps;
+        float steps = floor(bandSteps + 0.5);
+        float banded = floor(t * steps) / max(steps - 1.0, 1.0);
         float fracPart = fract(t * steps);
-        float softBand = clamp(bandSoftness * 0.01, 0.0, 1.0);
-        float blended = qt + smoothstep(1.0 - softBand, 1.0, fracPart) / steps;
-        t = clamp(blended, 0.0, 1.0);
+        float soft = clamp(bandSoftness * 0.01, 0.0, 0.49);
+        float blendBand = smoothstep(1.0 - soft, 1.0, fracPart);
+        t = mix(banded, min(banded + 1.0 / max(steps - 1.0, 1.0), 1.0), blendBand);
     }
-    float nz = fx_fbm(p / max(noiseScale, 1.0) + float(seed) * 0.37,
-                      int(clamp(noiseDetail, 1.0, 6.0))) - 0.5;
-    t += nz * noiseAmount * 0.01;
-    int dmode = int(floor(ditherMode + 0.5));
-    float dith = 0.0;
-    if (dmode == 0) dith = fx_hash(p + float(seed)) - 0.5;
-    else if (dmode == 1) {
-        vec2 cell = mod(floor(p), 4.0);
-        dith = (cell.x * 0.25 + cell.y * cell.y * 0.0625) - 0.5;
-    } else if (dmode == 2) {
-        dith = fx_hash(fx_rot(p, 0.785) * 1.37 + float(seed) * 1.71) - 0.5;
+    // Scatter: ordered + hash dither, breaks banding like the original.
+    float dith = yy_bayer(floor(p), 3) - 0.5;
+    float hashD = fx_hash(floor(p) + float(seed)) - 0.5;
+    t = clamp(t + (dith * 0.7 + hashD * 0.3) * scatter * 0.0016, 0.0, 1.0);
+    if (invertRamp > 0.5) t = 1.0 - t;
+    vec3 rgb;
+    int space = int(floor(interpSpace + 0.5));
+    if (space == 1) {
+        rgb = fx_lin(mix(fx_srgb(startColor.rgb), fx_srgb(endColor.rgb), t));
+    } else if (space == 2) {
+        vec3 h1 = fx_rgb2hsv(fx_srgb(startColor.rgb));
+        vec3 h2 = fx_rgb2hsv(fx_srgb(endColor.rgb));
+        float dh = h2.x - h1.x;
+        if (dh > 0.5) dh -= 1.0; else if (dh < -0.5) dh += 1.0;
+        rgb = fx_lin(fx_hsv2rgb(vec3(fract(h1.x + dh * t),
+                                     mix(h1.y, h2.y, t), mix(h1.z, h2.z, t))));
+    } else {
+        rgb = mix(startColor.rgb, endColor.rgb, t);
     }
-    t += dith * ditherAmount * 0.004;
-    vec4 grad = rampGradient(clamp(t, 0.0, 1.0));
-    if (gradientMix > 0.05) {
-        grad = mix(grad, secondGradient(clamp(t, 0.0, 1.0)), gradientMix * 0.01);
+    if (gradientMix > 0.01) {
+        vec4 g = customGradient(t);
+        rgb = mix(rgb, g.rgb, gradientMix * 0.01);
     }
-    vec3 rgb = grad.rgb;
     if (abs(hueCycleSpeed) > 0.01) {
         vec3 hsv = fx_rgb2hsv(fx_srgb(rgb));
         hsv.x = fract(hsv.x + aurea.time.x * hueCycleSpeed / 360.0);
         rgb = fx_lin(fx_hsv2rgb(hsv));
     }
-    float ga = (alphaFromGradient > 0.5 ? grad.a : 1.0) * rampOpacity * 0.01;
-    if (outerFade > 0.05) {
-        ga *= 1.0 - smoothstep(1.0 - outerFade * 0.01, 1.0, clamp(tShape, 0.0, 1.0))
-              * 0.92;
-    }
-    if (respectLayerAlpha > 0.5) ga *= src.a;
-    else ga *= fx_inlayer(uv);
-    if (edgeFeather > 0.05) {
+    float alpha = mix(startOpacity, endOpacity, t) * 0.01 * (rampOpacity * 0.01);
+    if (respectLayerAlpha > 0.5) alpha *= src.a;
+    if (edgeFeather > 0.01) {
         vec2 luv = aurea_layer_uv(uv);
-        float edgeDist = min(min(luv.x, 1.0 - luv.x) * aurea.region.z,
-                             min(luv.y, 1.0 - luv.y) * aurea.region.w);
-        ga *= clamp(edgeDist / edgeFeather, 0.0, 1.0);
+        vec2 dEdge = min(luv, 1.0 - luv) * aurea.region.zw;
+        alpha *= smoothstep(0.0, edgeFeather, min(dEdge.x, dEdge.y));
     }
-    return fx_out(vec4(max(rgb, vec3(0.0)), clamp(ga, 0.0, 1.0)));
+    vec4 ramp = vec4(rgb, clamp(alpha, 0.0, 1.0));
+    vec4 comp = yy_composite20(ramp, src, rampBlendMode);
+    return fx_out(comp);
 }
-""", None),
-     (GLOW_PASS, 0.25),
-     (GLOW_FINAL, None)],
-    96,
-))
-
-# ---------------------------------------------------------------- YY_HexTex
-PLUGINS.append(plugin(
-    "yy-hextex", "AndrewYang", "andrewyang", "YY_HexTex", "AndrewYang Stylize",
-    "Hexagonal texture and mosaic: image, palette, gradient or noise hex cells "
-    "with borders, bevel light, centre dots, gap shadow, pulse and wave "
-    "animation, glow and a full colour finish.",
-    [
-        F("cellSize", "Hex Size (px)", 36, 4, 220),
-        F("cellAspect", "Hex Aspect (%)", 100, 40, 250),
-        F("borderWidth", "Border Width (px)", 2, 0, 40),
-        C("borderColor", "Border Color", "#101018"),
-        F("borderOpacity", "Border Opacity (%)", 85, 0, 100),
-        F("borderSoftness", "Border Softness (px)", 1.5, 0, 20),
-        E("fillMode", "Fill Mode",
-          ["Image", "Palette", "Flat", "Image Tint", "Gradient", "Noise"]),
-        C("colorA", "Palette Color A", "#1B2A6B"),
-        C("colorB", "Palette Color B", "#2EC4B6"),
-        C("colorC", "Palette Color C", "#FFD166"),
-        C("colorD", "Palette Color D", "#EF476F"),
-        F("paletteMix", "Palette Random Mix (%)", 35, 0, 100),
-        F("jitterAmount", "Cell Jitter (%)", 25, 0, 100),
-        A("gridRotation", "Grid Rotation", 0),
-        F("gridOffsetX", "Grid Offset X (px)", 0, -300, 300),
-        F("gridOffsetY", "Grid Offset Y (px)", 0, -300, 300),
-        F("shadeAmount", "Inner Shading (%)", 35, 0, 100),
-        A("lightAngle", "Light Angle", -45),
-        F("lightElevation", "Light Elevation (%)", 60, 5, 100),
-        F("bevelAmount", "Bevel Highlight (%)", 30, 0, 200),
-        F("variation", "Cell Variation (%)", 20, 0, 100),
-        F("hueVariation", "Hue Variation (deg)", 8, 0, 180),
-        F("satVariation", "Saturation Variation (%)", 15, 0, 100),
-        F("dotAmount", "Centre Dot Amount (%)", 0, 0, 100),
-        F("dotSize", "Centre Dot Size (%)", 22, 2, 80),
-        C("dotColor", "Centre Dot Color", "#FFFFFF"),
-        F("gapShadowAmount", "Gap Shadow (%)", 25, 0, 100),
-        F("gapShadowOffset", "Gap Shadow Offset (px)", 3, 0, 30),
-        F("driftSpeedX", "Drift Speed X (px/s)", 0, -120, 120),
-        F("driftSpeedY", "Drift Speed Y (px/s)", 0, -120, 120),
-        F("pulseAmount", "Pulse Amount (%)", 0, 0, 100),
-        F("pulseSpeed", "Pulse Speed (Hz)", 0.6, 0, 4),
-        F("waveAmount", "Wave Amount (%)", 0, 0, 100),
-        F("waveSpeed", "Wave Speed", 1.2, 0, 6),
-        F("sampleBlur", "Cell Sample Blur (px)", 6, 0, 60),
-        B("respectAlpha", "Respect Layer Alpha", True),
-        F("alphaThreshold", "Alpha Threshold (%)", 4, 0, 90),
-    ] + glow_params(0, 36) + finish_params(),
-    [
-        preset("default", "Default"),
-        preset("honeycomb", "Honeycomb",
-               {"cellSize": 28, "borderWidth": 3, "borderColor": "#3A2405",
-                "fillMode": 3, "colorA": "#FFB703", "ccSaturation": 132,
-                "bevelAmount": 65, "dotAmount": 35, "dotColor": "#7A4A00"}),
-        preset("palette-mosaic", "Palette Mosaic",
-               {"fillMode": 1, "cellSize": 44, "jitterAmount": 60,
-                "variation": 45, "hueVariation": 26, "paletteMix": 70}),
-        preset("fine-screen", "Fine Screen",
-               {"cellSize": 12, "borderWidth": 1, "borderOpacity": 50,
-                "shadeAmount": 15, "sampleBlur": 2, "grainAmount": 10}),
-        preset("big-tiles", "Big Tiles",
-               {"cellSize": 96, "borderWidth": 6, "shadeAmount": 55,
-                "gridRotation": 30, "bevelAmount": 80, "gapShadowAmount": 55,
-                "gapShadowOffset": 8}),
-        preset("neon-grid", "Neon Grid",
-               {"borderColor": "#00F5FF", "borderWidth": 2.5, "fillMode": 2,
-                "colorA": "#0B0B2A", "blendMode": 3, "glowAmount": 110,
-                "glowColor": "#00F5FF", "glowTint": 65, "dotAmount": 55,
-                "dotColor": "#FF3DCB"}),
-        preset("soft-cells", "Soft Cells",
-               {"borderWidth": 0, "borderSoftness": 8, "shadeAmount": 20,
-                "amount": 85, "sampleBlur": 16, "ccContrast": 94}),
-        preset("drifting-hex", "Drifting Hex",
-               {"driftSpeedX": 18, "driftSpeedY": -7, "jitterAmount": 40,
-                "pulseAmount": 35, "pulseSpeed": 0.8}),
-        preset("gradient-hive", "Gradient Hive",
-               {"fillMode": 4, "cellSize": 40, "borderOpacity": 45,
-                "waveAmount": 42, "waveSpeed": 1.6, "ccSaturation": 125}),
-        preset("noise-cells", "Noise Cells",
-               {"fillMode": 5, "cellSize": 30, "variation": 55,
-                "hueVariation": 45, "borderWidth": 1.5, "grainAmount": 14}),
-        preset("stretched-hex", "Stretched Hex",
-               {"cellAspect": 165, "cellSize": 42, "gridRotation": -14,
-                "shadeAmount": 48, "lightAngle": 35}),
-        preset("dark-tech", "Dark Tech Panel",
-               {"fillMode": 2, "colorA": "#141A24", "borderColor": "#2E3B4E",
-                "bevelAmount": 95, "lightElevation": 32, "dotAmount": 70,
-                "dotSize": 12, "dotColor": "#57E6FF", "glowAmount": 42,
-                "vignetteAmount": 38}),
-        preset("warm-mosaic-print", "Warm Mosaic Print",
-               {"fillMode": 1, "colorA": "#5C2E0E", "colorB": "#C96F2B",
-                "colorC": "#E9C46A", "colorD": "#9D0208", "cellSize": 52,
-                "ccTemperature": 24, "grainAmount": 22, "borderWidth": 4}),
-        preset("pulse-wave-live", "Pulse Wave Live",
-               {"pulseAmount": 65, "pulseSpeed": 1.4, "waveAmount": 55,
-                "waveSpeed": 2.4, "glowAmount": 58, "ccSaturation": 128}),
-    ],
-    [(r"""
-// Pointy-top hex tiling in cell units: cell id, local offset, edge distance.
-float yy_hex(vec2 p, out vec2 cellId, out vec2 local) {
-    vec2 r = vec2(1.0, 1.7320508);
-    vec2 h = r * 0.5;
-    vec2 a = mod(p, r) - h;
-    vec2 b = mod(p - h, r) - h;
-    vec2 gv = dot(a, a) < dot(b, b) ? a : b;
-    cellId = p - gv;
-    local = gv;
-    return max(dot(abs(gv), vec2(0.8660254, 0.5)), abs(gv.y));
-}
-vec4 yy_sample_avg(vec2 centreP, float blurPx) {
-    vec4 acc = fx_straight(fx_src(fx_uv(centreP))) * 2.0;
-    acc += fx_straight(fx_src(fx_uv(centreP + vec2(blurPx, 0.0))));
-    acc += fx_straight(fx_src(fx_uv(centreP - vec2(blurPx, 0.0))));
-    acc += fx_straight(fx_src(fx_uv(centreP + vec2(0.0, blurPx))));
-    acc += fx_straight(fx_src(fx_uv(centreP - vec2(0.0, blurPx))));
-    return acc / 6.0;
-}
-vec4 aurea_main(vec2 uv) {
-    vec4 src = fx_straight(fx_src(uv));
-    vec2 p = fx_px(uv);
-    vec2 drift = vec2(aurea.time.x * driftSpeedX, aurea.time.x * driftSpeedY);
-    vec2 rp = fx_rot(p - vec2(gridOffsetX, gridOffsetY) - drift, -gridRotation);
-    rp.y /= max(cellAspect * 0.01, 0.2);
-    vec2 cellId; vec2 local;
-    float edgeD = yy_hex(rp / max(cellSize, 1.0), cellId, local);
-    float rnd = fx_hash(cellId * 1.7 + float(seed) * 0.61);
-    float rnd2 = fx_hash(cellId * 3.1 + float(seed) * 0.83);
-    vec2 centerRp = cellId * cellSize;
-    centerRp.y *= max(cellAspect * 0.01, 0.2);
-    vec2 jit = (fx_hash2(cellId + float(seed)) - 0.5) * jitterAmount * 0.01 * cellSize;
-    vec2 centerP = fx_rot(centerRp + jit, gridRotation)
-                 + vec2(gridOffsetX, gridOffsetY) + drift;
-    vec4 cellSrc = yy_sample_avg(centerP, sampleBlur);
-    vec3 rgb = cellSrc.rgb;
-    int fill = int(floor(fillMode + 0.5));
-    if (fill == 1 || fill == 4 || fill == 5) {
-        float t = clamp(fx_luma(cellSrc.rgb) * 1.5, 0.0, 1.0);
-        if (fill == 4) {
-            vec2 cuv = fx_uv(centerP);
-            t = clamp(cuv.x * 0.62 + cuv.y * 0.38, 0.0, 1.0);
-        } else if (fill == 5) {
-            t = fx_fbm(cellId * 0.35 + float(seed) * 0.17, 3);
-        }
-        t = clamp(mix(t, rnd, paletteMix * 0.01), 0.0, 1.0);
-        float x = t * 3.0;
-        if (x < 1.0) rgb = mix(colorA.rgb, colorB.rgb, x);
-        else if (x < 2.0) rgb = mix(colorB.rgb, colorC.rgb, x - 1.0);
-        else rgb = mix(colorC.rgb, colorD.rgb, x - 2.0);
-    } else if (fill == 2) {
-        rgb = colorA.rgb * (0.72 + 0.56 * rnd);
-    } else if (fill == 3) {
-        rgb = cellSrc.rgb * mix(vec3(1.0), colorA.rgb * 2.0, 0.45);
-    }
-    rgb *= 1.0 + (rnd - 0.5) * variation * 0.01;
-    if (hueVariation > 0.05 || satVariation > 0.05) {
-        vec3 hsv = fx_rgb2hsv(fx_srgb(rgb));
-        hsv.x = fract(hsv.x + (rnd2 - 0.5) * hueVariation / 180.0);
-        hsv.y = clamp(hsv.y * (1.0 + (rnd - 0.5) * satVariation * 0.01), 0.0, 1.0);
-        rgb = fx_lin(fx_hsv2rgb(hsv));
-    }
-    vec2 lightDir = fx_dir(lightAngle);
-    float elev = clamp(lightElevation * 0.01, 0.05, 1.0);
-    float shade = dot(normalize(local + vec2(1e-4)), lightDir) * (1.0 - elev * 0.55);
-    rgb *= 1.0 + shade * shadeAmount * 0.004;
-    float bevelBand = smoothstep(0.30, 0.48, edgeD);
-    rgb += vec3(1.0) * bevelBand * max(shade, 0.0) * bevelAmount * 0.0035;
-    rgb *= 1.0 - bevelBand * max(-shade, 0.0) * bevelAmount * 0.0022;
-    float pulse = sin(aurea.time.x * pulseSpeed * 6.2831 + rnd * 6.2831);
-    rgb *= 1.0 + pulse * pulseAmount * 0.0035;
-    float wave = sin((centerP.x + centerP.y) / max(cellSize, 1.0)
-                     + aurea.time.x * waveSpeed * 2.2);
-    rgb *= 1.0 + wave * waveAmount * 0.003;
-    if (dotAmount > 0.05) {
-        float dotR = dotSize * 0.005;
-        float dotMask = 1.0 - smoothstep(dotR - 0.02, dotR + 0.02, length(local));
-        rgb = mix(rgb, dotColor.rgb, dotMask * dotAmount * 0.01);
-    }
-    float borderT = 0.5 - borderWidth / max(cellSize, 1.0);
-    float soft = max(borderSoftness / max(cellSize, 1.0), 0.001);
-    float borderMask = smoothstep(borderT - soft, borderT + soft, edgeD)
-                     * borderOpacity * 0.01;
-    if (gapShadowAmount > 0.05) {
-        float shadowBand = smoothstep(borderT - gapShadowOffset / max(cellSize, 1.0),
-                                      borderT, edgeD)
-                         * clamp(0.5 - shade, 0.0, 1.0);
-        rgb *= 1.0 - shadowBand * gapShadowAmount * 0.006;
-    }
-    rgb = mix(rgb, borderColor.rgb, clamp(borderMask, 0.0, 1.0));
-    float alpha = fx_inlayer(uv);
-    if (respectAlpha > 0.5) {
-        float thr = alphaThreshold * 0.01;
-        alpha = smoothstep(thr, thr + 0.12, cellSrc.a);
-    }
-    return fx_out(vec4(max(rgb, vec3(0.0)), clamp(alpha, 0.0, 1.0)));
-}
-""", None),
-     (GLOW_PASS, 0.25),
-     (GLOW_FINAL, None)],
+""", None), (GLOW_PASS, 0.25), (GLOW_FINAL, None)],
     160,
 ))
 
-# ---------------------------------------------------------------- YY_MagicKey
+# ---------------------------------------------------------------- YY_HexTex
+# Original order: anchor, diameter, angle, thickness, hardness, colour,
+# alpha, invert alpha, blend mode, clip RGB.
 PLUGINS.append(plugin(
-    "yy-magickey", "AndrewYang", "andrewyang", "YY_MagicKey", "AndrewYang Keying",
-    "Chroma and luma keyer with sampled key colour, tolerance, core and shadow "
-    "matte controls, spill suppression modes, garbage matte, choke, detail "
-    "recovery, edge wrap and glow, plus a colour finish.",
+    "yy-hextex", "AndrewYang", "andrewyang", "YY_HexTex", "AndrewYang Generate",
+    "Tiled hexagon texture like the original: anchor, diameter, angle, "
+    "border thickness and hardness, colour and alpha, invert alpha, "
+    "20 blend modes and Clip RGB, with per-cell variation and drift.",
     [
-        C("keyColor", "Key Color", "#00B140"),
-        P("keyPoint", "Key Sample Point", [0.12, 0.12]),
-        B("useKeyPoint", "Sample Key From Point"),
-        F("keySampleRadius", "Key Sample Radius (px)", 8, 0, 80),
-        E("keyMode", "Key Mode", ["Chroma", "Luma", "Green Screen", "Blue Screen", "Alpha"]),
-        F("tolerance", "Tolerance (%)", 32, 0, 100),
-        F("softness", "Softness (%)", 18, 0, 100),
-        F("edgeContrast", "Edge Contrast (%)", 100, 10, 300),
-        F("alphaGamma", "Alpha Gamma", 1, 0.3, 3),
-        F("spillAmount", "Spill Suppression (%)", 70, 0, 100),
-        F("spillRange", "Spill Range (%)", 55, 0, 100),
-        F("spillDesaturate", "Spill Desaturate (%)", 35, 0, 100),
-        E("despillMode", "Despill Mode", ["Channel Cap", "Desaturate", "Hue Shift"]),
-        F("chokeAmount", "Matte Choke (px)", 1, -20, 20),
-        F("matteBlur", "Matte Blur (px)", 1.5, 0, 30),
-        F("detailRecovery", "Detail Recovery (%)", 25, 0, 200),
-        F("matteSmooth", "Matte Pre-Smooth (px)", 2, 0, 24),
-        F("blackClip", "Black Clip (%)", 4, 0, 60),
-        F("whiteClip", "White Clip (%)", 96, 40, 100),
-        F("coreThreshold", "Core Matte Threshold (%)", 78, 30, 100),
-        F("shadowAmount", "Shadow Retention (%)", 0, 0, 100),
-        F("shadowThreshold", "Shadow Threshold (%)", 32, 0, 90),
-        P("garbageCenter", "Garbage Matte Centre", [0.5, 0.5]),
-        F("garbageSizeX", "Garbage Width (%)", 170, 10, 250),
-        F("garbageSizeY", "Garbage Height (%)", 170, 10, 250),
-        F("garbageSoftness", "Garbage Softness (%)", 18, 0, 90),
-        B("garbageInvert", "Invert Garbage Matte"),
-        B("invertMatte", "Invert Matte"),
-        E("viewMode", "View", ["Result", "Matte", "Result on Color"]),
-        C("bgColor", "Background Color", "#202028"),
-        F("edgeWrapAmount", "Edge Light Wrap (%)", 0, 0, 100),
-        C("edgeWrapColor", "Edge Wrap Color", "#FFFFFF"),
-        F("edgeWrapWidth", "Edge Wrap Width (px)", 6, 1, 60),
-        F("edgeGlowAmount", "Edge Glow (%)", 0, 0, 200),
-        C("edgeGlowColor", "Edge Glow Color", "#BFEFFF"),
-        F("edgeGlowRadius", "Edge Glow Radius (px)", 18, 0, 120),
-    ] + finish_params(),
+        P("anchorPoint", "Anchor Point", [0.5, 0.5]),
+        F("diameter", "Hexagon Diameter (px)", 96, 12, 600),
+        A("hexAngle", "Angle", 0),
+        F("thickness", "Border Thickness (px)", 3, 0, 60),
+        F("hardness", "Border Hardness (%)", 85, 0, 100),
+        C("hexColor", "Color", "#35E0FF"),
+        F("hexAlpha", "Alpha (%)", 95, 0, 100),
+        B("invertAlpha", "Invert Alpha (Fill Cells)"),
+        E("hexBlendMode", "Blend Mode", BLEND20),
+        B("clipRgb", "Clip RGB To Layer Alpha"),
+        C("fillColor", "Cell Fill Color", "#0B2A4A"),
+        F("fillOpacity", "Cell Fill Opacity (%)", 14, 0, 100),
+        F("cellVariation", "Per-Cell Brightness Variation (%)", 18, 0, 100),
+        F("hueVariation", "Per-Cell Hue Variation (deg)", 0, 0, 180),
+        F("missingCells", "Missing Cells (%)", 0, 0, 90),
+        F("cellPulse", "Cell Pulse Amount (%)", 0, 0, 100),
+        F("pulseSpeed", "Pulse Speed", 0.6, 0, 4),
+        F("driftX", "Drift X (px/s)", 0, -200, 200),
+        F("driftY", "Drift Y (px/s)", 0, -200, 200),
+        F("rotationSpeed", "Rotation Speed (deg/s)", 0, -90, 90),
+        F("innerGlow", "Inner Edge Glow (%)", 25, 0, 100),
+        F("gapShadow", "Gap Shadow (%)", 0, 0, 100),
+        A("lightAngle", "Bevel Light Angle", -45),
+        F("bevelAmount", "Bevel Amount (%)", 0, 0, 100),
+        F("aspectRatio", "Aspect Ratio (%)", 100, 40, 250),
+        F("waveAmount", "Wave Distortion (px)", 0, 0, 120),
+        F("waveScale", "Wave Scale (px)", 260, 40, 900),
+        B("pointyTop", "Pointy-Top Hexagons"),
+        F("centerDot", "Center Dot Size (px)", 0, 0, 40),
+        C("centerDotColor", "Center Dot Color", "#FFFFFF"),
+        F("textureOpacity", "Texture Opacity (%)", 100, 0, 100),
+    ] + glow_params(18, 30) + finish_params(),
     [
         preset("default", "Default"),
-        preset("green-screen", "Green Screen",
-               {"keyMode": 2, "keyColor": "#00B140", "tolerance": 38,
-                "spillAmount": 85, "coreThreshold": 70, "detailRecovery": 45}),
-        preset("blue-screen", "Blue Screen",
-               {"keyMode": 3, "keyColor": "#0047BB", "tolerance": 38,
-                "spillAmount": 85, "despillMode": 2}),
-        preset("sampled-key", "Sampled Key Point",
-               {"useKeyPoint": True, "keySampleRadius": 14, "tolerance": 30,
-                "matteSmooth": 4}),
-        preset("luma-key", "Luma Key",
-               {"keyMode": 1, "keyColor": "#000000", "tolerance": 25,
-                "softness": 30, "spillAmount": 0}),
-        preset("tight-edge", "Tight Edge",
-               {"chokeAmount": 3, "matteBlur": 0.5, "edgeContrast": 165,
-                "blackClip": 10, "detailRecovery": 70}),
-        preset("soft-hair", "Soft Hair",
-               {"softness": 38, "matteBlur": 3, "chokeAmount": -1,
-                "whiteClip": 88, "detailRecovery": 90, "alphaGamma": 0.8}),
-        preset("matte-view", "Matte View", {"viewMode": 1}),
-        preset("studio-comp", "Studio Comp",
-               {"viewMode": 2, "edgeWrapAmount": 38, "edgeWrapWidth": 10,
-                "bgColor": "#2A3444", "vignetteAmount": 26}),
-        preset("shadow-keeper", "Shadow Keeper",
-               {"shadowAmount": 65, "shadowThreshold": 42, "tolerance": 36,
-                "viewMode": 2, "bgColor": "#3A3F47"}),
-        preset("garbage-cleanup", "Garbage Cleanup",
-               {"garbageSizeX": 92, "garbageSizeY": 96, "garbageSoftness": 24,
-                "tolerance": 34}),
-        preset("neon-edge", "Neon Edge",
-               {"edgeGlowAmount": 95, "edgeGlowColor": "#00E5FF",
-                "edgeGlowRadius": 26, "viewMode": 2, "bgColor": "#05070F",
-                "chokeAmount": 1.5}),
-        preset("warm-wrap", "Warm Light Wrap",
-               {"edgeWrapAmount": 62, "edgeWrapColor": "#FFD9A0",
-                "edgeWrapWidth": 16, "ccTemperature": 16, "viewMode": 2,
-                "bgColor": "#241A12"}),
-        preset("film-key-grade", "Film Key Grade",
-               {"tolerance": 34, "spillDesaturate": 48, "ccContrast": 108,
-                "ccSaturation": 94, "grainAmount": 16, "ccLift": 4,
-                "viewMode": 2, "bgColor": "#1C1E24"}),
+        preset("white-grid", "White Grid", {"hexColor": "#FFFFFF", "fillOpacity": 0,
+               "thickness": 2, "glowAmount": 0}),
+        preset("filled-cells", "Filled Cells", {"invertAlpha": True,
+               "hexColor": "#123BFF", "fillOpacity": 0}),
+        preset("honeycomb-gold", "Honeycomb Gold", {"hexColor": "#FFB92E",
+               "fillColor": "#4A2C00", "fillOpacity": 35, "bevelAmount": 55}),
+        preset("tech-hud", "Tech HUD", {"diameter": 64, "thickness": 2,
+               "centerDot": 4, "missingCells": 12, "glowAmount": 40}),
+        preset("big-cells", "Big Cells", {"diameter": 220, "thickness": 6,
+               "cellVariation": 35}),
+        preset("fine-mesh", "Fine Mesh", {"diameter": 36, "thickness": 1.5,
+               "fillOpacity": 6}),
+        preset("neon-pink", "Neon Pink", {"hexColor": "#FF2E88",
+               "fillColor": "#2A0A1E", "glowAmount": 70, "glowColor": "#FF2E88",
+               "glowTint": 70}),
+        preset("drifting", "Drifting Grid", {"driftX": 24, "driftY": -12,
+               "cellPulse": 30}),
+        preset("rotated", "Rotated 30", {"hexAngle": 30}),
+        preset("pointy", "Pointy Top", {"pointyTop": True}),
+        preset("soft-borders", "Soft Borders", {"hardness": 15, "thickness": 10,
+               "innerGlow": 60}),
+        preset("clip-to-layer", "Clip To Layer", {"clipRgb": True,
+               "fillOpacity": 30}),
+        preset("screen-blend", "Screen Blend", {"hexBlendMode": 3,
+               "hexColor": "#7DD3FC", "fillOpacity": 0}),
     ],
-    [(r"""
-vec2 yy_chroma(vec3 srgb) {
+    [(FINISH_GLSL + r"""
+vec4 aurea_main(vec2 uv) {
+    vec4 src = fx_straight(fx_src(uv));
+    vec2 p = fx_px(uv);
+    vec2 anchor = anchorPoint * aurea.region.zw;
+    vec2 q = p - anchor - vec2(driftX, driftY) * aurea.time.x;
+    if (waveAmount > 0.01) {
+        float w = fx_fbm(p / max(waveScale, 16.0), 3) - 0.5;
+        q += vec2(w, -w) * waveAmount;
+    }
+    float ang = hexAngle + radians(rotationSpeed) * aurea.time.x;
+    if (pointyTop > 0.5) ang += AUREA_PI / 6.0;
+    q = fx_rot(q, -ang);
+    q.x *= 100.0 / max(aspectRatio, 1.0);
+    float dia = max(diameter, 4.0);
+    vec2 g = q / dia;
+    vec2 r = vec2(1.0, 1.7320508);
+    vec2 a = mod(g, r) - 0.5 * r;
+    vec2 b = mod(g - 0.5 * r, r) - 0.5 * r;
+    vec2 gv = dot(a, a) < dot(b, b) ? a : b;
+    vec2 id = g - gv;
+    vec2 idn = floor(vec2(id.x * 2.0, id.y * 1.1547005) + 0.5);
+    float cellRand = fx_hash(idn + float(seed) * 0.61);
+    float cellRand2 = fx_hash(idn * 1.37 + 19.19 + float(seed));
+    // True hexagon distance: 0.5 on the wall.
+    vec2 agv = abs(gv);
+    float hexDist = max(dot(agv, vec2(0.5, 0.8660254)), agv.x);
+    float edgePx = (0.5 - hexDist) * dia;
+    float aa = mix(5.0, 0.7, hardness * 0.01);
+    float border = 1.0 - smoothstep(thickness * 0.5 - aa, thickness * 0.5 + aa, edgePx);
+    float fill = smoothstep(-aa, aa, edgePx);
+    float missing = step(missingCells * 0.01, cellRand2);
+    float pulse = 1.0 + cellPulse * 0.01 *
+        sin(aurea.time.x * pulseSpeed * 6.28318 + cellRand * 6.28318);
+    vec3 borderRgb = hexColor.rgb;
+    if (abs(hueVariation) > 0.01) {
+        vec3 hsv = fx_rgb2hsv(fx_srgb(borderRgb));
+        hsv.x = fract(hsv.x + (cellRand - 0.5) * hueVariation / 360.0);
+        borderRgb = fx_lin(fx_hsv2rgb(hsv));
+    }
+    float vary = 1.0 + (cellRand - 0.5) * cellVariation * 0.01;
+    vec3 fillRgb = fillColor.rgb * vary * pulse;
+    // Inner glow hugging the border, bevel light from edge direction.
+    float inner = exp(-max(edgePx, 0.0) / max(dia * 0.16, 1.0)) * fill;
+    fillRgb += borderRgb * inner * innerGlow * 0.004;
+    if (bevelAmount > 0.01) {
+        vec2 gradDir = normalize(gv + vec2(1e-4));
+        float lit = dot(gradDir, fx_dir(lightAngle)) * 0.5 + 0.5;
+        float bevelBand = smoothstep(dia * 0.30, 0.0, edgePx) * fill;
+        fillRgb *= 1.0 + (lit - 0.5) * bevelBand * bevelAmount * 0.012;
+    }
+    float shadow = (1.0 - fill) * gapShadow * 0.01;
+    vec3 rgb = fillRgb;
+    float alpha = fill * (fillOpacity * 0.01);
+    if (invertAlpha > 0.5) {
+        rgb = borderRgb * vary;
+        alpha = fill;
+    } else {
+        rgb = mix(rgb, borderRgb * vary, border);
+        alpha = max(alpha, border);
+    }
+    if (centerDot > 0.01) {
+        float dotMask = 1.0 - smoothstep(centerDot - aa, centerDot + aa,
+                                         length(gv) * dia);
+        rgb = mix(rgb, centerDotColor.rgb, dotMask);
+        alpha = max(alpha, dotMask);
+    }
+    alpha *= (hexAlpha * 0.01) * (textureOpacity * 0.01) * missing;
+    if (clipRgb > 0.5) alpha *= src.a;
+    vec4 tex = vec4(rgb, clamp(alpha, 0.0, 1.0));
+    vec4 comp = yy_composite20(tex, src, hexBlendMode);
+    comp.rgb *= 1.0 - shadow * comp.a;
+    return fx_out(comp);
+}
+""", None), (GLOW_PASS, 0.25), (GLOW_FINAL, None)],
+    160,
+))
+
+
+# ---------------------------------------------------------------- YY_MagicKey
+# Original short panel first: Background Color, Crush Transparent,
+# Crush Opaque, Despill Amount, Despill Size, Output. Extras after.
+PLUGINS.append(plugin(
+    "yy-magickey", "AndrewYang", "andrewyang", "YY_MagicKey", "AndrewYang Keying",
+    "Simple keyer like the original: background colour, crush transparent "
+    "and opaque, despill amount and size, source/matte/despill/final views, "
+    "with choke, feather, garbage matte and light wrap extras.",
+    [
+        C("backgroundColor", "Background Color", "#00B140"),
+        F("crushTransparent", "Crush Transparent (%)", 38, 0, 100),
+        F("crushOpaque", "Crush Opaque (%)", 62, 0, 100),
+        F("despillAmount", "Despill Amount (%)", 85, 0, 100),
+        F("despillSize", "Despill Size (0-1)", 0.35, 0, 1),
+        E("outputMode", "Output",
+          ["Final Output", "Source", "Alpha Matte", "Despill Matte"]),
+        F("similarity", "Similarity (%)", 32, 0, 100),
+        F("smoothness", "Smoothness (%)", 18, 0, 100),
+        E("keyMethod", "Key Method", ["Chroma + Difference", "Chroma Only",
+                                      "Colour Difference", "Luma"]),
+        F("chokeAmount", "Matte Choke (px)", 0, -20, 20),
+        F("matteFeather", "Matte Feather (px)", 1.2, 0, 30),
+        F("matteGamma", "Matte Gamma", 1, 0.2, 3),
+        B("invertMatte", "Invert Matte"),
+        F("garbageLeft", "Garbage Matte Left (%)", 0, 0, 50),
+        F("garbageRight", "Garbage Matte Right (%)", 0, 0, 50),
+        F("garbageTop", "Garbage Matte Top (%)", 0, 0, 50),
+        F("garbageBottom", "Garbage Matte Bottom (%)", 0, 0, 50),
+        F("garbageFeather", "Garbage Feather (px)", 24, 0, 200),
+        F("spillDesaturate", "Spill Desaturate (%)", 30, 0, 100),
+        F("fgSaturation", "Foreground Saturation (%)", 100, 0, 200),
+        F("fgBrightness", "Foreground Brightness (%)", 100, 0, 200),
+        F("edgeWrap", "Edge Light Wrap (%)", 18, 0, 100),
+        C("edgeColor", "Light Wrap Color", "#FFFFFF"),
+        F("coreMatte", "Core Matte (%)", 0, 0, 100),
+        F("shadowKeep", "Keep Screen Shadows (%)", 0, 0, 100),
+        C("bgReplaceColor", "Replace Background Color", "#202028"),
+        F("bgReplaceAmount", "Replace Background (%)", 0, 0, 100),
+        F("detailRecover", "Edge Detail Recover (%)", 35, 0, 100),
+        P("keySamplePoint", "Key Sample Point", [0.08, 0.08]),
+        B("sampleKeyFromPoint", "Sample Key From Point"),
+        F("keySampleRadius", "Key Sample Radius (px)", 12, 1, 80),
+    ] + glow_params(0, 24) + finish_params(),
+    [
+        preset("default", "Default"),
+        preset("green-screen", "Green Screen", {"backgroundColor": "#00B140",
+               "crushTransparent": 42, "despillAmount": 90}),
+        preset("blue-screen", "Blue Screen", {"backgroundColor": "#0047BB",
+               "crushTransparent": 34, "despillAmount": 70}),
+        preset("tight-key", "Tight Key", {"crushTransparent": 55,
+               "crushOpaque": 80, "chokeAmount": 2, "matteFeather": 0.6}),
+        preset("soft-hair", "Soft Hair", {"smoothness": 34, "matteFeather": 3,
+               "chokeAmount": -1, "detailRecover": 70}),
+        preset("matte-view", "Alpha Matte View", {"outputMode": 2}),
+        preset("despill-view", "Despill Matte View", {"outputMode": 3}),
+        preset("source-view", "Source View", {"outputMode": 1}),
+        preset("studio-comp", "Studio Comp", {"bgReplaceAmount": 100,
+               "bgReplaceColor": "#2A3444", "edgeWrap": 35}),
+        preset("white-bg", "White Background Key", {"backgroundColor": "#F5F5F5",
+               "keyMethod": 3, "crushTransparent": 30}),
+        preset("black-bg", "Black Background Key", {"backgroundColor": "#050505",
+               "keyMethod": 3, "crushTransparent": 30}),
+        preset("heavy-despill", "Heavy Despill", {"despillAmount": 100,
+               "despillSize": 0.8, "spillDesaturate": 60}),
+        preset("garbage-crop", "Garbage Crop", {"garbageLeft": 6,
+               "garbageRight": 6, "garbageTop": 4, "garbageBottom": 8}),
+        preset("shadow-keeper", "Shadow Keeper", {"shadowKeep": 65,
+               "crushTransparent": 30}),
+    ],
+    [(FINISH_GLSL + r"""
+vec2 mk_chroma(vec3 srgb) {
     return vec2(dot(srgb, vec3(-0.1687, -0.3313, 0.5)),
                 dot(srgb, vec3(0.5, -0.4187, -0.0813)));
 }
 vec4 aurea_main(vec2 uv) {
     vec4 src = fx_straight(fx_src(uv));
-    vec4 keySrc = src;
-    if (matteSmooth > 0.05) {
-        keySrc = fx_straight(fx_blur_src(uv, matteSmooth, 16));
+    vec3 srgb = fx_srgb(src.rgb);
+    vec3 keySrgb = fx_srgb(backgroundColor.rgb);
+    if (sampleKeyFromPoint > 0.5) {
+        vec4 sampled = fx_blur_src(keySamplePoint, keySampleRadius, 16);
+        keySrgb = fx_srgb(fx_straight(sampled).rgb);
     }
-    vec3 keyRgb = keyColor.rgb;
-    if (useKeyPoint > 0.5) {
-        vec2 kp = fx_px(keyPoint);
-        vec4 acc = fx_straight(fx_src(keyPoint)) * 2.0;
-        acc += fx_straight(fx_src(fx_uv(kp + vec2(keySampleRadius, 0.0))));
-        acc += fx_straight(fx_src(fx_uv(kp - vec2(keySampleRadius, 0.0))));
-        acc += fx_straight(fx_src(fx_uv(kp + vec2(0.0, keySampleRadius))));
-        acc += fx_straight(fx_src(fx_uv(kp - vec2(0.0, keySampleRadius))));
-        keyRgb = (acc / 6.0).rgb;
+    float chromaDist = length(mk_chroma(srgb) - mk_chroma(keySrgb));
+    // Vlahos colour difference: excess of the dominant key channel.
+    float excess;
+    if (keySrgb.g >= keySrgb.r && keySrgb.g >= keySrgb.b)
+        excess = srgb.g - max(srgb.r, srgb.b);
+    else if (keySrgb.b >= keySrgb.r)
+        excess = srgb.b - max(srgb.r, srgb.g);
+    else
+        excess = srgb.r - max(srgb.g, srgb.b);
+    float diffDist = clamp(0.5 - excess * 1.7, 0.0, 1.0);
+    float lumaDist = abs(fx_luma(src.rgb) - fx_luma(fx_lin(keySrgb)));
+    int method = int(floor(keyMethod + 0.5));
+    float dist = method == 1 ? chromaDist * 1.9
+               : method == 2 ? diffDist
+               : method == 3 ? lumaDist * 1.6
+               : min(chromaDist * 1.9, diffDist + 0.06);
+    float sim = similarity * 0.01;
+    float smoothW = max(smoothness * 0.01, 0.005);
+    float matte = smoothstep(sim - smoothW, sim + smoothW, dist);
+    // Crush: transparent crush eats the low end, opaque crush firms the top.
+    float lo = crushTransparent * 0.0045;
+    float hi = 1.0 - crushOpaque * 0.0035;
+    matte = clamp((matte - lo) / max(hi - lo, 0.05), 0.0, 1.0);
+    matte = pow(matte, matteGamma);
+    if (coreMatte > 0.01)
+        matte = max(matte, smoothstep(0.55, 0.85, matte) * coreMatte * 0.01);
+    if (shadowKeep > 0.01) {
+        float shadow = clamp(1.0 - fx_luma(src.rgb) * 2.2, 0.0, 1.0) *
+                       smoothstep(0.25, 0.0, chromaDist);
+        matte = max(matte, shadow * shadowKeep * 0.01);
     }
-    vec3 srgb = fx_srgb(keySrc.rgb);
-    vec3 keySrgb = fx_srgb(keyRgb);
-    int mode = int(floor(keyMode + 0.5));
-    float dist = 0.0;
-    if (mode == 1) {
-        dist = abs(fx_luma(keySrc.rgb) - fx_luma(keyRgb));
-    } else if (mode == 2) {
-        dist = clamp(0.5 - (srgb.g - max(srgb.r, srgb.b)) * 1.6, 0.0, 1.0);
-    } else if (mode == 3) {
-        dist = clamp(0.5 - (srgb.b - max(srgb.r, srgb.g)) * 1.6, 0.0, 1.0);
-    } else if (mode == 4) {
-        dist = keySrc.a;
-    } else {
-        dist = length(yy_chroma(srgb) - yy_chroma(keySrgb)) * 1.8;
-    }
-    float tol = tolerance * 0.01;
-    float soft = max(softness * 0.01, 0.001);
-    float matte = smoothstep(tol - soft, tol + soft, dist);
-    matte = pow(clamp(matte, 0.0, 1.0), edgeContrast * 0.01);
-    float core = smoothstep(coreThreshold * 0.01,
-                            min(coreThreshold * 0.01 + 0.12, 1.0), dist);
-    matte = max(matte, core);
-    float lo = blackClip * 0.01;
-    float hi = max(whiteClip * 0.01, lo + 0.01);
-    matte = clamp((matte - lo) / (hi - lo), 0.0, 1.0);
-    matte = pow(matte, alphaGamma);
-    if (shadowAmount > 0.05 && mode != 4) {
-        float lum = fx_luma(src.rgb);
-        float thr = max(shadowThreshold * 0.01, 0.01);
-        float shadow = clamp((thr - lum) / thr, 0.0, 1.0) * (1.0 - matte);
-        matte = max(matte, shadow * shadowAmount * 0.01);
-    }
-    vec2 luv = aurea_layer_uv(uv);
-    vec2 gRel = (luv - garbageCenter)
-              / max(vec2(garbageSizeX, garbageSizeY) * 0.005, vec2(0.02));
-    float gDist = length(gRel);
-    float gSoft = max(garbageSoftness * 0.01, 0.001);
-    float garbage = 1.0 - smoothstep(1.0 - gSoft, 1.0, gDist);
-    if (garbageInvert > 0.5) garbage = 1.0 - garbage;
-    matte *= garbage;
     if (invertMatte > 0.5) matte = 1.0 - matte;
     matte *= src.a;
     matte = clamp(matte + (fx_hash(fx_px(uv) + float(seed)) - 0.5) * 0.004, 0.0, 1.0);
+    // Garbage matte rectangle.
+    vec2 luv = aurea_layer_uv(uv);
+    vec2 gLo = vec2(garbageLeft, garbageTop) * 0.01;
+    vec2 gHi = 1.0 - vec2(garbageRight, garbageBottom) * 0.01;
+    vec2 gDist = min(luv - gLo, gHi - luv) * aurea.region.zw;
+    matte *= smoothstep(-garbageFeather, garbageFeather, min(gDist.x, gDist.y));
+    // Despill: cap the key channel, strongest where the matte is partial.
     vec3 rgb = src.rgb;
-    float spillW = spillAmount * 0.01
-                 * clamp((1.0 - matte) * (0.4 + spillRange * 0.012), 0.0, 1.0);
-    int dmode = int(floor(despillMode + 0.5));
-    if (dmode == 1) {
-        rgb = mix(rgb, vec3(fx_luma(rgb)), clamp(spillW * 0.8, 0.0, 1.0));
-    } else if (dmode == 2) {
-        vec3 hsv = fx_rgb2hsv(fx_srgb(rgb));
-        hsv.x = fract(hsv.x + spillW * 0.08);
-        hsv.y *= 1.0 - spillW * 0.45;
-        rgb = fx_lin(fx_hsv2rgb(hsv));
-    } else if (mode == 2 || (mode == 0 && keySrgb.g > keySrgb.b && keySrgb.g > keySrgb.r)) {
+    float band = clamp(despillSize * 2.2, 0.0, 1.0);
+    float spillW = despillAmount * 0.01 *
+                   clamp(band + (1.0 - matte) * (1.0 - band), 0.0, 1.0);
+    if (keySrgb.g >= keySrgb.r && keySrgb.g >= keySrgb.b) {
         float cap = max(rgb.r, rgb.b);
-        rgb.g = mix(rgb.g, min(rgb.g, cap * 1.05), spillW);
-    } else if (mode == 3 || (mode == 0 && keySrgb.b > keySrgb.r)) {
+        rgb.g = mix(rgb.g, min(rgb.g, cap * 1.04), spillW);
+    } else if (keySrgb.b >= keySrgb.r) {
         float cap = max(rgb.r, rgb.g);
-        rgb.b = mix(rgb.b, min(rgb.b, cap * 1.05), spillW);
-    } else if (mode == 0) {
+        rgb.b = mix(rgb.b, min(rgb.b, cap * 1.04), spillW);
+    } else {
         float cap = max(rgb.g, rgb.b);
-        rgb.r = mix(rgb.r, min(rgb.r, cap * 1.05), spillW);
+        rgb.r = mix(rgb.r, min(rgb.r, cap * 1.04), spillW);
     }
-    float lum2 = fx_luma(rgb);
-    float desat = spillDesaturate * 0.01 * (1.0 - matte);
-    rgb = mix(rgb, vec3(lum2), clamp(desat, 0.0, 1.0));
+    float lum = fx_luma(rgb);
+    rgb = mix(rgb, vec3(lum), clamp(spillDesaturate * 0.01 * (1.0 - matte), 0.0, 1.0));
+    rgb = mix(vec3(fx_luma(rgb)), rgb, fgSaturation * 0.01) * (fgBrightness * 0.01);
     return fx_out(vec4(max(rgb, vec3(0.0)), clamp(matte, 0.0, 1.0)));
 }
 """, None),
-     (r"""
+     (FINISH_GLSL + r"""
 vec4 aurea_main(vec2 uv) {
     vec4 keyed = fx_straight(textureLod(fxa, uv, 0.0));
     float matte = keyed.a;
-    float choke = chokeAmount;
-    if (abs(choke) > 0.05) {
-        float acc = choke > 0.0 ? 1.0 : 0.0;
+    if (abs(chokeAmount) > 0.05) {
+        float acc = chokeAmount > 0.0 ? 1.0 : 0.0;
         for (int i = 0; i < 8; ++i) {
             float ang = float(i) * AUREA_PI * 0.25;
-            vec2 off = fx_uv(vec2(cos(ang), sin(ang)) * abs(choke));
+            vec2 off = fx_uv(vec2(cos(ang), sin(ang)) * abs(chokeAmount));
             float a = textureLod(fxa, uv + off, 0.0).a;
-            acc = choke > 0.0 ? min(acc, a) : max(acc, a);
+            acc = chokeAmount > 0.0 ? min(acc, a) : max(acc, a);
         }
-        matte = mix(matte, acc, clamp(abs(choke) / 3.0, 0.0, 1.0));
+        matte = mix(matte, acc, clamp(abs(chokeAmount) / 3.0, 0.0, 1.0));
     }
-    if (matteBlur > 0.05) {
-        float blurred = fx_blur_tex(fxa, uv, matteBlur, 24).a;
-        matte = mix(matte, blurred, 0.75);
+    if (matteFeather > 0.05) {
+        float blurred = fx_blur_tex(fxa, uv, matteFeather, 24).a;
+        matte = mix(matte, blurred, 0.8);
     }
-    if (detailRecovery > 0.05) {
-        float srcA = fx_src(uv).a;
-        float blurA = fx_blur_tex(fxa, uv, 6.0, 16).a;
-        matte = clamp(matte + (srcA - blurA) * detailRecovery * 0.01
-                      * matte * (1.0 - matte) * 4.0, 0.0, 1.0);
-    }
+    // Edge detail recover: sharpen matte transitions back up.
+    float detail = matte * (1.0 - matte) * 4.0;
+    matte = clamp(matte + (matte - 0.5) * detail * detailRecover * 0.004, 0.0, 1.0);
     return fx_out(vec4(keyed.rgb, clamp(matte, 0.0, 1.0)));
 }
-""", 1.0),
+""", None),
      (FINISH_GLSL + r"""
 vec4 aurea_main(vec2 uv) {
     vec4 src = fx_straight(fx_src(uv));
+    vec4 keyedRaw = fx_straight(textureLod(fxa, uv, 0.0));
     vec4 keyed = fx_straight(textureLod(fxb, uv, 0.0));
-    float matte = keyed.a;
-    vec3 rgb = keyed.rgb;
-    if (edgeWrapAmount > 0.05 || edgeGlowAmount > 0.05) {
-        float blurA = fx_blur_tex(fxb, uv, max(edgeWrapWidth, 1.0), 24).a;
-        float band = clamp(blurA * (1.0 - blurA) * 4.0, 0.0, 1.0);
-        rgb = mix(rgb, edgeWrapColor.rgb,
-                  clamp(band * edgeWrapAmount * 0.01, 0.0, 1.0));
-        if (edgeGlowAmount > 0.05) {
-            float glowA = fx_blur_tex(fxb, uv, max(edgeGlowRadius, 1.0), 24).a;
-            float halo = clamp(glowA - matte, 0.0, 1.0);
-            rgb += edgeGlowColor.rgb * halo * edgeGlowAmount * 0.01;
-            matte = clamp(max(matte, halo * edgeGlowAmount * 0.004), 0.0, 1.0);
+    int view = int(floor(outputMode + 0.5));
+    vec4 result;
+    if (view == 1) {
+        result = src;
+    } else if (view == 2) {
+        result = vec4(vec3(keyed.a), 1.0);
+    } else if (view == 3) {
+        float despillMap = clamp(abs(keyedRaw.a - keyed.a) * 2.0 +
+                                 (1.0 - keyed.a) * despillAmount * 0.01, 0.0, 1.0);
+        result = vec4(vec3(despillMap), 1.0);
+    } else {
+        vec3 rgb = keyed.rgb;
+        float edgeBand = keyed.a * (1.0 - keyed.a) * 4.0;
+        rgb = mix(rgb, edgeColor.rgb, clamp(edgeBand * edgeWrap * 0.01, 0.0, 1.0));
+        vec4 glowBlur = fx_blur_tex(fxb, uv, glowRadius, 24);
+        float glowBand = fx_bright(glowBlur, glowThreshold * 0.01,
+                                   glowSoftness * 0.01).a;
+        vec3 glowRgb = mix(edgeColor.rgb, glowColor.rgb, glowTint * 0.01);
+        rgb += glowRgb * edgeBand * glowBand * glowAmount * 0.004;
+        result = vec4(rgb, keyed.a);
+        if (bgReplaceAmount > 0.01) {
+            vec3 over = mix(bgReplaceColor.rgb, result.rgb, result.a);
+            result = vec4(mix(result.rgb, over, bgReplaceAmount * 0.01),
+                          mix(result.a, 1.0, bgReplaceAmount * 0.01));
         }
     }
-    int view = int(floor(viewMode + 0.5));
-    vec4 top;
-    if (view == 1) {
-        top = vec4(vec3(matte), 1.0);
-    } else if (view == 2) {
-        top = vec4(yy_finish(mix(bgColor.rgb, rgb, matte), uv), 1.0);
-    } else {
-        top = vec4(yy_finish(rgb, uv), matte);
-    }
-    vec4 comp = blendMode < 0.5 ? top : fx_composite(top, src, blendMode);
+    result.rgb = yy_finish(result.rgb, uv);
+    vec4 comp = fx_composite(result, src, blendMode);
+    // Normal blend must not resurrect the keyed background.
+    if (blendMode < 0.5 && view == 0) comp = result;
     return fx_out(mix(src, comp, clamp(amount * 0.01, 0.0, 1.0)));
 }
 """, None)],
-    160,
+    96,
 ))
 
 # ---------------------------------------------------------------- YY_ShockRing
+# Original order: centre, radius, expansion, feather, opacity, outer/inner
+# colour, blend mode, scatter, smooth interpolation.
 PLUGINS.append(plugin(
-    "yy-shockring", "AndrewYang", "andrewyang", "YY_ShockRing", "AndrewYang Distort",
-    "Expanding shockwave ring with shaped wavefronts, refraction, radial blur, "
-    "chromatic split, sparks, trails, centre flash, repeats, glow and finish.",
+    "yy-shockring", "AndrewYang", "andrewyang", "YY_ShockRing", "AndrewYang Generate",
+    "Ring generator like the original: centre, radius, expansion, feather, "
+    "opacity, inner and outer colours, ring blend modes, scatter and smooth "
+    "interpolation, plus dashes, repeats, refraction and animation.",
     [
         P("centerPoint", "Center", [0.5, 0.5]),
-        F("progress", "Progress (%)", 45, 0, 100),
-        F("ringRadius", "Ring Radius (px)", 520, 10, 2600),
-        F("ringWidth", "Ring Width (px)", 46, 2, 420),
-        F("innerSoftness", "Inner Softness (%)", 55, 5, 200),
-        F("outerSoftness", "Outer Softness (%)", 55, 5, 200),
-        F("refraction", "Refraction (px)", 34, -220, 220),
-        F("chromaticSplit", "Chromatic Split (px)", 7, 0, 70),
-        C("ringColor", "Ring Color", "#7FD4FF"),
-        F("ringIntensity", "Ring Intensity (%)", 75, 0, 320),
-        F("falloff", "Falloff", 1.6, 0.3, 5),
-        I("repeatCount", "Repeat Rings", 1, 1, 6),
-        F("ringSpacing", "Ring Spacing (px)", 90, 10, 700),
-        F("repeatDecay", "Repeat Decay (%)", 18, 0, 80),
-        B("animateRing", "Animate Progress", True),
-        F("animateSpeed", "Animation Speed (cycles/s)", 0.35, 0, 3),
-        F("animatePhase", "Animation Phase (%)", 0, 0, 100),
-        E("loopMode", "Loop Mode", ["Loop", "Ping-Pong", "Once"]),
-        E("directionMode", "Direction", ["Expand", "Contract"]),
+        F("ringRadius", "Radius (px)", 300, 0, 2400),
+        F("expansion", "Expansion / Thickness (px)", 28, 0, 600),
+        F("feather", "Feather (px)", 16, 0, 400),
+        F("ringOpacity", "Opacity (%)", 100, 0, 100),
+        C("outerColor", "Outer Color", "#35E0FF"),
+        C("innerColor", "Inner Color", "#FFFFFF"),
+        E("ringBlendMode", "Blend Mode",
+          ["Normal", "None (Replace)", "Add", "Stencil Multiply", "Multiply + Alpha"]),
+        F("scatter", "Scatter (%)", 0, 0, 100),
+        B("smoothInterpolation", "Smooth Interpolation", True),
         E("ringShape", "Ring Shape", ["Circle", "Square", "Diamond", "Hexagon"]),
-        F("ringAspect", "Ring Aspect (%)", 100, 30, 300),
-        A("ringRotation", "Ring Rotation", 0),
-        E("distortMode", "Distortion Mode", ["Push Out", "Pull In", "Bulge", "Twist"]),
-        F("noiseWarp", "Noise Warp (px)", 10, 0, 160),
-        F("noiseScale", "Noise Scale (px)", 140, 10, 900),
-        F("noiseSpeed", "Noise Speed", 0.4, 0, 3),
-        F("innerDarken", "Inner Darken (%)", 18, 0, 100),
-        F("highlightSharpness", "Highlight Sharpness", 2.2, 0.5, 8),
-        F("radialBlurAmount", "Radial Blur (%)", 25, 0, 100),
-        F("flashAmount", "Centre Flash (%)", 30, 0, 250),
-        C("flashColor", "Flash Color", "#FFFFFF"),
-        F("sparkAmount", "Spark Amount (%)", 0, 0, 200),
-        F("sparkSize", "Spark Size (px)", 7, 1, 40),
-        C("sparkColor", "Spark Color", "#FFE9A8"),
-        F("trailAmount", "Trail Amount (%)", 0, 0, 200),
-        F("trailLength", "Trail Length (px)", 90, 5, 500),
-        F("fadeIn", "Fade In (%)", 12, 0, 80),
-        B("fadeWithProgress", "Fade With Progress", True),
-        F("hueByAngle", "Hue Shift By Angle (%)", 0, 0, 100),
-    ] + glow_params(65, 42) + finish_params(),
+        F("aspectRatio", "Aspect Ratio (%)", 100, 30, 300),
+        A("ringRotation", "Rotation", 0),
+        F("featherInner", "Inner Feather (px)", 16, 0, 400),
+        F("featherOuter", "Outer Feather (px)", 16, 0, 400),
+        B("linkFeather", "Link Inner/Outer Feather", True),
+        F("dashCount", "Dash Count (0 = Solid)", 0, 0, 64),
+        F("dashGap", "Dash Gap (%)", 35, 0, 90),
+        F("dashRotation", "Dash Rotation (deg)", 0, -360, 360),
+        I("repeatCount", "Repeat Rings", 1, 1, 6),
+        F("ringSpacing", "Ring Spacing (px)", 70, 8, 600),
+        F("repeatFade", "Repeat Fade (%)", 55, 0, 100),
+        B("animateRing", "Animate Radius"),
+        F("animateSpeed", "Animation Speed (cycles/s)", 0.4, 0, 3),
+        F("animateFrom", "Animate From Radius (px)", 40, 0, 1200),
+        F("animateTo", "Animate To Radius (px)", 520, 0, 2400),
+        E("animateLoop", "Animation Loop", ["Loop", "Ping-Pong", "Once"]),
+        F("refraction", "Refraction (px)", 0, -160, 160),
+        F("chromaticSplit", "Chromatic Split (px)", 0, 0, 60),
+        F("innerFillOpacity", "Inner Fill Opacity (%)", 0, 0, 100),
+        C("innerFillColor", "Inner Fill Color", "#35E0FF"),
+        F("centerFlash", "Center Flash (%)", 0, 0, 100),
+    ] + glow_params(35, 34) + finish_params(),
     [
         preset("default", "Default"),
-        preset("sonic-boom", "Sonic Boom",
-               {"refraction": 74, "ringWidth": 72, "ringIntensity": 115,
-                "animateSpeed": 0.6, "radialBlurAmount": 55, "flashAmount": 80}),
-        preset("energy-pulse", "Energy Pulse",
-               {"repeatCount": 4, "ringSpacing": 110, "ringColor": "#B388FF",
-                "glowAmount": 115, "trailAmount": 60, "trailLength": 130}),
-        preset("heat-wave", "Heat Wave",
-               {"ringIntensity": 8, "glowAmount": 0, "noiseWarp": 52,
-                "noiseSpeed": 1.1, "refraction": 28, "chromaticSplit": 2,
-                "flashAmount": 0}),
-        preset("implosion", "Implosion",
-               {"directionMode": 1, "distortMode": 1, "ringColor": "#FF8A65",
-                "innerDarken": 48, "loopMode": 1}),
-        preset("frozen-ring", "Frozen Ring",
-               {"animateRing": False, "progress": 62, "highlightSharpness": 4.5,
-                "ringWidth": 22, "sparkAmount": 70}),
-        preset("subtle-ripple", "Subtle Ripple",
-               {"refraction": 12, "ringIntensity": 25, "glowAmount": 20,
-                "amount": 82, "flashAmount": 6, "radialBlurAmount": 12}),
-        preset("solar-flare-ring", "Solar Flare Ring",
-               {"ringColor": "#FFD54F", "glowAmount": 165, "glowRadius": 95,
-                "glowColor": "#FFB703", "glowTint": 55, "chromaticSplit": 15,
-                "flashAmount": 120, "flashColor": "#FFF3B0"}),
-        preset("square-shock", "Square Shockwave",
-               {"ringShape": 1, "ringRotation": 18, "refraction": 48,
-                "ringColor": "#57E6FF", "repeatCount": 3, "ringSpacing": 76}),
-        preset("hex-pulse", "Hex Pulse",
-               {"ringShape": 3, "ringAspect": 118, "hueByAngle": 70,
-                "glowAmount": 95, "sparkAmount": 55, "sparkColor": "#B8F7FF"}),
-        preset("spark-burst", "Spark Burst",
-               {"sparkAmount": 160, "sparkSize": 5, "ringIntensity": 55,
-                "trailAmount": 85, "animateSpeed": 0.5, "flashAmount": 90}),
-        preset("twist-vortex", "Twist Vortex",
-               {"distortMode": 3, "refraction": 66, "ringWidth": 90,
-                "noiseWarp": 34, "loopMode": 1, "animateSpeed": 0.28}),
-        preset("once-impact", "Once Impact",
-               {"loopMode": 2, "animateSpeed": 0.45, "progress": 4,
-                "flashAmount": 150, "fadeIn": 4, "radialBlurAmount": 68}),
-        preset("cinematic-shock", "Cinematic Shock",
-               {"ccContrast": 112, "ccSaturation": 92, "ccTemperature": -12,
-                "grainAmount": 15, "vignetteAmount": 34, "glowAmount": 78,
-                "chromaticSplit": 10}),
+        preset("shockwave", "Shockwave", {"animateRing": True, "expansion": 18,
+               "feather": 30, "refraction": 26, "glowAmount": 55}),
+        preset("hud-circle", "HUD Circle", {"ringRadius": 240, "expansion": 3,
+               "feather": 2, "dashCount": 48, "dashGap": 45, "glowAmount": 25}),
+        preset("thin-ring", "Thin Ring", {"expansion": 4, "feather": 3,
+               "outerColor": "#FFFFFF", "innerColor": "#FFFFFF", "glowAmount": 0}),
+        preset("thick-band", "Thick Band", {"expansion": 130, "feather": 8,
+               "outerColor": "#FF2E88", "innerColor": "#FFC93C"}),
+        preset("soft-pulse", "Soft Pulse", {"expansion": 60, "feather": 90,
+               "ringOpacity": 75, "glowAmount": 60}),
+        preset("concentric", "Concentric", {"repeatCount": 5, "ringSpacing": 62,
+               "expansion": 10, "feather": 6}),
+        preset("dashed", "Dashed Ring", {"dashCount": 24, "dashGap": 40,
+               "expansion": 14}),
+        preset("square-ring", "Square Ring", {"ringShape": 1, "ringRotation": 12}),
+        preset("hex-ring", "Hex Ring", {"ringShape": 3, "expansion": 12}),
+        preset("scatter-burst", "Scatter Burst", {"scatter": 65,
+               "expansion": 34, "feather": 22, "glowAmount": 65}),
+        preset("add-blend", "Add Blend", {"ringBlendMode": 2, "glowAmount": 50}),
+        preset("stencil", "Stencil Multiply", {"ringBlendMode": 3,
+               "expansion": 90, "feather": 40}),
+        preset("filled-disc", "Filled Disc", {"innerFillOpacity": 45,
+               "centerFlash": 35, "expansion": 16}),
     ],
-    [(r"""
-float yy_ring_dist(vec2 rel, int shape) {
-    if (shape == 1) return max(abs(rel.x), abs(rel.y));
-    if (shape == 2) return (abs(rel.x) + abs(rel.y)) * 0.7071;
+    [(FINISH_GLSL + r"""
+float sr_shapeDist(vec2 q) {
+    int shape = int(floor(ringShape + 0.5));
+    if (shape == 1) return max(abs(q.x), abs(q.y));
+    if (shape == 2) return (abs(q.x) + abs(q.y)) * 0.70710678;
     if (shape == 3) {
-        return max(dot(abs(rel), vec2(0.8660254, 0.5)), abs(rel.y));
+        vec2 aq = abs(q);
+        return max(dot(aq, vec2(0.8660254, 0.5)), aq.y);
     }
-    return length(rel);
+    return length(q);
 }
 vec4 aurea_main(vec2 uv) {
+    vec4 src = fx_straight(fx_src(uv));
     vec2 p = fx_px(uv);
-    vec2 c = fx_px(centerPoint);
-    vec2 rel0 = p - c;
-    vec2 rel = fx_rot(rel0, -ringRotation);
-    rel.y /= max(ringAspect * 0.01, 0.2);
-    int shape = int(floor(ringShape + 0.5));
-    float distC = yy_ring_dist(rel, shape);
-    vec2 dir = length(rel0) > 0.001 ? rel0 / length(rel0) : vec2(1.0, 0.0);
-    float prog = progress * 0.01;
+    vec2 center = centerPoint * aurea.region.zw;
+    vec2 rel = fx_rot(p - center, -ringRotation);
+    rel.x *= 100.0 / max(aspectRatio, 1.0);
+    float radius = ringRadius;
+    float animFade = 1.0;
     if (animateRing > 0.5) {
-        float ph = animatePhase * 0.01 + aurea.time.x * animateSpeed;
-        int lm = int(floor(loopMode + 0.5));
-        if (lm == 1) prog = 1.0 - abs(1.0 - 2.0 * fract(ph));
-        else if (lm == 2) prog = clamp(prog + ph, 0.0, 1.0);
-        else prog = fract(prog + ph);
+        float phase = fract(aurea.time.x * animateSpeed);
+        int loopMode = int(floor(animateLoop + 0.5));
+        if (loopMode == 1) phase = 1.0 - abs(1.0 - 2.0 * phase);
+        else if (loopMode == 2) phase = clamp(aurea.time.x * animateSpeed, 0.0, 1.0);
+        float eased = smoothInterpolation > 0.5
+            ? phase * phase * (3.0 - 2.0 * phase) : phase;
+        radius = mix(animateFrom, animateTo, eased);
+        animFade = sin(phase * AUREA_PI);
     }
-    if (directionMode > 0.5) prog = 1.0 - prog;
-    float warp = (fx_fbm(p / max(noiseScale, 1.0) + float(seed) * 0.29
-                         + aurea.time.x * noiseSpeed * 0.23, 3) - 0.5) * noiseWarp;
-    float disp = 0.0;
-    float ringGlow = 0.0;
-    float trailGlow = 0.0;
-    int rings = int(clamp(floor(repeatCount + 0.5), 1.0, 6.0));
-    int mode = int(floor(distortMode + 0.5));
+    float ang = atan(rel.y, rel.x);
+    float scatterOff = 0.0;
+    if (scatter > 0.01) {
+        float n = fx_noise(vec2(cos(ang), sin(ang)) * 3.0 + float(seed) * 0.17);
+        float n2 = fx_noise(vec2(cos(ang), sin(ang)) * 9.0 - float(seed) * 0.11);
+        scatterOff = ((n - 0.5) * 1.4 + (n2 - 0.5) * 0.6) * scatter * 1.6;
+    }
+    float dist = sr_shapeDist(rel) + scatterOff;
+    float fIn = linkFeather > 0.5 ? feather : featherInner;
+    float fOut = linkFeather > 0.5 ? feather : featherOuter;
+    float ringMask = 0.0;
+    float ringProfile = 0.0;
+    int reps = int(floor(repeatCount + 0.5));
     for (int i = 0; i < 6; ++i) {
-        if (i >= rings) break;
-        float r = ringRadius * (0.06 + 0.94 * prog) - float(i) * ringSpacing;
-        if (r < 1.0) continue;
-        float dd = distC + warp - r;
-        float soft = (dd < 0.0 ? innerSoftness : outerSoftness) * 0.01;
-        float d = dd / max(ringWidth * soft, 1.0);
-        float band = exp(-pow(abs(d), falloff) * 2.2);
-        float fade = fadeWithProgress > 0.5 ? (1.0 - prog * 0.75) : 1.0;
-        fade *= pow(1.0 - repeatDecay * 0.01, float(i));
-        fade *= smoothstep(0.0, max(fadeIn * 0.01, 0.001), prog);
-        float shapeDisp = band * sign(dd + 0.0001);
-        if (mode == 1) shapeDisp = -shapeDisp;
-        else if (mode == 2 || mode == 3) shapeDisp = band;
-        disp += shapeDisp * refraction * fade;
-        ringGlow += pow(band, highlightSharpness) * fade;
-        if (trailAmount > 0.05 && i == 0) {
-            for (int k = 1; k <= 3; ++k) {
-                float td = (distC + warp - (r - trailLength * float(k) * 0.4))
-                         / max(ringWidth, 1.0);
-                trailGlow += exp(-abs(td) * 2.6) * fade
-                           * trailAmount * 0.01 / float(k);
-            }
-        }
+        if (i >= reps) break;
+        float r = radius + float(i) * ringSpacing;
+        float d = dist - r;
+        float halfThick = expansion * 0.5;
+        float m = smoothstep(-halfThick - fIn, -halfThick + max(fIn, 0.01), d) *
+                  (1.0 - smoothstep(halfThick - max(fOut, 0.01), halfThick + fOut, d));
+        float fade = pow(1.0 - repeatFade * 0.01, float(i));
+        ringMask = max(ringMask, m * fade);
+        ringProfile = max(ringProfile, exp(-abs(d) / max(expansion, 2.0)) * fade);
     }
-    vec2 sampleP = p - dir * disp;
-    if (mode == 3) {
-        sampleP = c + fx_rot(rel0, disp * 0.004);
+    if (dashCount > 0.5) {
+        float dashPhase = fract((ang + radians(dashRotation)) / (2.0 * AUREA_PI) *
+                                floor(dashCount + 0.5));
+        float dashMask = smoothstep(0.0, 0.04, dashPhase) *
+                         (1.0 - smoothstep(1.0 - dashGap * 0.01 - 0.04,
+                                           1.0 - dashGap * 0.01, dashPhase));
+        ringMask *= dashMask;
     }
-    float split = chromaticSplit * clamp(abs(disp) / 40.0 + ringGlow, 0.0, 1.5);
-    vec4 warped = vec4(0.0);
-    float wsum = 0.0;
-    for (int k = 0; k < 6; ++k) {
-        float fk = float(k) / 5.0 - 0.5;
-        float w = 1.0 - abs(fk) * 1.2;
-        vec2 sp = sampleP + dir * fk * radialBlurAmount * 0.55;
-        vec4 colR = fx_src(fx_uv(sp + dir * split));
-        vec4 colG = fx_src(fx_uv(sp));
-        vec4 colB = fx_src(fx_uv(sp - dir * split));
-        warped += vec4(colR.r, colG.g, colB.b, colG.a) * w;
-        wsum += w;
+    float across = clamp((dist - radius) / max(expansion, 1.0) + 0.5, 0.0, 1.0);
+    vec3 ringRgb = mix(innerColor.rgb, outerColor.rgb, across);
+    // Optional refraction of the layer through the ring profile.
+    vec4 base = src;
+    if (abs(refraction) > 0.01 || chromaticSplit > 0.01) {
+        vec2 dirOut = normalize(rel + vec2(1e-4));
+        float bend = ringProfile * refraction;
+        vec2 off = fx_uv(dirOut * bend);
+        vec2 chroma = fx_uv(dirOut * chromaticSplit * ringProfile);
+        vec4 cR = fx_straight(fx_src(uv + off + chroma));
+        vec4 cG = fx_straight(fx_src(uv + off));
+        vec4 cB = fx_straight(fx_src(uv + off - chroma));
+        base = vec4(cR.r, cG.g, cB.b, cG.a);
     }
-    warped /= max(wsum, 0.001);
-    vec4 straight = fx_straight(warped);
-    float inner = smoothstep(ringRadius * prog, ringRadius * prog * 0.55, distC);
-    straight.rgb *= 1.0 - inner * innerDarken * 0.01 * prog;
-    vec3 ringRgb = ringColor.rgb;
-    if (hueByAngle > 0.05) {
-        vec3 hsv = fx_rgb2hsv(fx_srgb(ringRgb));
-        hsv.x = fract(hsv.x + atan(rel0.y, rel0.x) / 6.2831 * hueByAngle * 0.01);
-        ringRgb = fx_lin(fx_hsv2rgb(hsv));
+    float alpha = ringMask * (ringOpacity * 0.01) * animFade;
+    vec4 ring = vec4(ringRgb, clamp(alpha, 0.0, 1.0));
+    vec4 result;
+    int mode = int(floor(ringBlendMode + 0.5));
+    if (mode == 1) {
+        result = ring;
+    } else if (mode == 2) {
+        result = vec4(base.rgb + ringRgb * alpha, max(base.a, alpha));
+    } else if (mode == 3) {
+        result = vec4(base.rgb * (1.0 - alpha * 0.85), base.a);
+    } else if (mode == 4) {
+        result = vec4(base.rgb * mix(vec3(1.0), ringRgb, alpha),
+                      clamp(base.a + alpha, 0.0, 1.0));
+    } else {
+        result = vec4(mix(base.rgb, ringRgb, alpha), max(base.a, alpha));
     }
-    straight.rgb += ringRgb * (ringGlow + trailGlow * 0.55) * ringIntensity * 0.01;
-    if (flashAmount > 0.05) {
-        float flash = exp(-distC / max(ringRadius * max(prog, 0.04) * 0.55, 1.0))
-                    * (1.0 - prog) * flashAmount * 0.01;
-        straight.rgb += flashColor.rgb * flash;
-        straight.a = max(straight.a, clamp(flash * 0.6, 0.0, 1.0));
+    if (innerFillOpacity > 0.01) {
+        float fillMask = 1.0 - smoothstep(radius - expansion * 0.5 - fIn,
+                                          radius - expansion * 0.5 + fIn, dist);
+        result.rgb = mix(result.rgb, innerFillColor.rgb,
+                         fillMask * innerFillOpacity * 0.01);
+        result.a = max(result.a, fillMask * innerFillOpacity * 0.01);
     }
-    if (sparkAmount > 0.05) {
-        float ang = atan(rel0.y, rel0.x);
-        float cell = floor(ang / 6.2831 * 220.0);
-        float srnd = fx_hash(vec2(cell, float(seed) * 0.41));
-        float sparkBand = exp(-abs(distC + warp - ringRadius * (0.06 + 0.94 * prog))
-                              / max(sparkSize, 1.0));
-        float spark = step(0.72, srnd) * sparkBand
-                    * (0.5 + 0.5 * sin(aurea.time.x * 17.0 + srnd * 40.0));
-        straight.rgb += sparkColor.rgb * spark * sparkAmount * 0.01;
-        straight.a = max(straight.a, clamp(spark * sparkAmount * 0.005, 0.0, 1.0));
+    if (centerFlash > 0.01) {
+        float flash = exp(-length(rel) / max(radius * 0.35, 8.0));
+        result.rgb += innerColor.rgb * flash * centerFlash * 0.01;
+        result.a = clamp(result.a + flash * centerFlash * 0.006, 0.0, 1.0);
     }
-    straight.a = max(straight.a,
-                     clamp((ringGlow + trailGlow) * ringIntensity * 0.006, 0.0, 1.0));
-    return fx_out(straight);
+    return fx_out(result);
 }
-""", None),
-     (GLOW_PASS, 0.25),
-     (GLOW_FINAL, None)],
+""", None), (GLOW_PASS, 0.25), (GLOW_FINAL, None)],
     420,
 ))
 
+
 # ---------------------------------------------------------------- YY_Voronoi
+# Original order: Offset, Grid Size, Color Calculation, Distance Metric,
+# Contrast 1, Dispersion, Use Image To Disperse, Evolution, Evolution
+# Period, Repeat X/Y, Random Seed, Blend Mode, RGB Only.
 PLUGINS.append(plugin(
-    "yy-voronoi", "AndrewYang", "andrewyang", "YY_Voronoi", "AndrewYang Stylize",
-    "Voronoi cell mosaic with jitter and drift, bevelled edges, centre dots, "
-    "crackle detail layer, image, palette, gradient or noise fill, posterize, "
-    "glow and a full colour finish.",
+    "yy-voronoi", "AndrewYang", "andrewyang", "YY_Voronoi", "AndrewYang Generate",
+    "Procedural Voronoi texture like the original: offset, grid size, colour "
+    "calculation modes, distance metrics, contrast, dispersion (optionally "
+    "from the image), evolution with seamless loop period and tiling repeats.",
     [
-        F("cellSize", "Cell Size (px)", 54, 6, 320),
-        F("cellAspect", "Cell Aspect (%)", 100, 40, 250),
-        F("jitterAmount", "Jitter (%)", 85, 0, 100),
-        F("edgeWidth", "Edge Width (px)", 2.5, 0, 40),
-        C("edgeColor", "Edge Color", "#0E0E14"),
-        F("edgeOpacity", "Edge Opacity (%)", 90, 0, 100),
-        F("edgeSoftness", "Edge Softness (px)", 1.5, 0, 20),
-        F("edgeHighlight", "Edge Highlight (%)", 25, 0, 200),
-        E("fillMode", "Fill Mode",
-          ["Image", "Flat Palette", "Gradient", "Image Tint", "Palette", "Noise"]),
-        C("colorA", "Color A", "#243B8F"),
-        C("colorB", "Color B", "#37E0C8"),
-        C("colorC", "Color C", "#FFD166"),
-        C("colorD", "Color D", "#EF476F"),
-        F("paletteMix", "Palette Random Mix (%)", 35, 0, 100),
-        F("cellShade", "Per-Cell Shading (%)", 40, 0, 100),
-        F("shadeVariation", "Shade Variation (%)", 30, 0, 100),
-        F("hueVariation", "Hue Variation (deg)", 10, 0, 180),
-        F("satVariation", "Saturation Variation (%)", 18, 0, 100),
-        A("lightAngle", "Light Angle", -45),
-        F("bevelAmount", "Bevel Amount (%)", 35, 0, 200),
-        F("dotAmount", "Centre Dot Amount (%)", 0, 0, 100),
-        F("dotSize", "Centre Dot Size (px)", 5, 1, 40),
-        C("dotColor", "Centre Dot Color", "#FFFFFF"),
-        F("distanceShade", "Distance Shading (%)", 30, 0, 100),
-        F("crackleAmount", "Crackle Detail (%)", 0, 0, 100),
-        F("crackleScale", "Crackle Scale (%)", 260, 120, 600),
-        F("driftSpeed", "Drift Speed", 0.12, 0, 2),
-        F("driftAmount", "Drift Amount (%)", 35, 0, 100),
-        A("gridRotation", "Grid Rotation", 0),
-        F("gridOffsetX", "Grid Offset X (px)", 0, -300, 300),
-        F("gridOffsetY", "Grid Offset Y (px)", 0, -300, 300),
-        F("sampleBlur", "Cell Sample Blur (px)", 8, 0, 70),
-        I("posterizeSteps", "Posterize Steps (0 = Off)", 0, 0, 32),
-        B("respectAlpha", "Respect Layer Alpha", True),
-        F("alphaThreshold", "Alpha Threshold (%)", 4, 0, 90),
-    ] + glow_params(0, 36) + finish_params(),
+        P("offsetPoint", "Offset", [0.5, 0.5]),
+        F("gridSize", "Grid Size (px)", 110, 16, 600),
+        E("colorCalculation", "Color Calculation",
+          ["Square Distance", "Absolute Distance", "Edge Distance",
+           "Discrete (Mosaic)", "F2 - F1", "Smooth Cells"]),
+        E("distanceMetric", "Distance Metric",
+          ["Euclidean", "Manhattan", "Chebyshev"]),
+        F("contrast1", "Contrast 1 (%)", 100, 0, 300),
+        F("dispersion", "Dispersion (%)", 85, 0, 100),
+        B("useImageToDisperse", "Use Image To Disperse"),
+        F("evolution", "Evolution (rotations)", 0, -20, 20),
+        F("evolutionPeriod", "Evolution Period (0 = No Loop)", 0, 0, 20),
+        I("repeatX", "Repeat X (0 = No Tiling)", 0, 0, 64),
+        I("repeatY", "Repeat Y (0 = No Tiling)", 0, 0, 64),
+        I("randomSeed", "Random Seed", 7, 0, 100000),
+        E("voronoiBlendMode", "Blend Mode", BLEND20),
+        B("rgbOnly", "RGB Only (Keep Layer Alpha)"),
+        F("brightness", "Brightness (%)", 100, 0, 250),
+        C("colorA", "Colour A (Low)", "#0B1026"),
+        C("colorB", "Colour B (High)", "#E8F4FF"),
+        F("colorMix", "Colour Ramp Mix (%)", 88, 0, 100),
+        G("cellGradient", "Cell Gradient"),
+        F("gradientMix", "Gradient Mix (%)", 0, 0, 100),
+        F("edgeWidth", "Edge Line Width (px)", 0, 0, 30),
+        C("edgeColor", "Edge Line Color", "#35E0FF"),
+        F("smoothAmount", "Smooth Cells Amount (%)", 45, 0, 100),
+        F("anisotropy", "Anisotropy (%)", 100, 30, 300),
+        A("patternRotation", "Pattern Rotation", 0),
+        F("evolutionSpeed", "Evolution Speed (rot/s)", 0.06, -2, 2),
+        F("cellJitter", "Cell Colour Jitter (%)", 12, 0, 100),
+        F("posterize", "Posterize Steps (0 = Off)", 0, 0, 32),
+        B("invertCells", "Invert"),
+        F("textureOpacity", "Texture Opacity (%)", 100, 0, 100),
+        F("detailLayer", "Detail Layer Mix (%)", 0, 0, 100),
+        F("detailScale", "Detail Layer Scale (%)", 38, 10, 90),
+    ] + glow_params(0, 30) + finish_params(),
     [
         preset("default", "Default"),
-        preset("stained-glass", "Stained Glass",
-               {"cellSize": 72, "edgeWidth": 5, "ccSaturation": 142,
-                "cellShade": 62, "bevelAmount": 70, "edgeHighlight": 55}),
-        preset("cracked-earth", "Cracked Earth",
-               {"fillMode": 1, "colorA": "#5D4037", "colorB": "#D7A86E",
-                "edgeWidth": 4, "jitterAmount": 100, "crackleAmount": 65,
-                "crackleScale": 340, "ccTemperature": 20}),
-        preset("gradient-cells", "Gradient Cells",
-               {"fillMode": 2, "cellSize": 44, "edgeOpacity": 55,
-                "shadeVariation": 50, "hueVariation": 30}),
-        preset("fine-crystal", "Fine Crystal",
-               {"cellSize": 20, "edgeWidth": 1, "glowAmount": 55,
-                "ccSaturation": 126, "dotAmount": 45, "dotSize": 3}),
-        preset("neon-web", "Neon Web",
-               {"edgeColor": "#00E5FF", "glowAmount": 135, "glowColor": "#00E5FF",
-                "glowTint": 70, "edgeWidth": 2, "fillMode": 3,
-                "colorA": "#101040", "edgeHighlight": 90}),
-        preset("living-cells", "Living Cells",
-               {"driftSpeed": 0.45, "driftAmount": 85, "cellSize": 64,
-                "cellShade": 55}),
-        preset("bold-mosaic", "Bold Mosaic",
-               {"cellSize": 122, "edgeWidth": 8, "ccContrast": 118,
-                "jitterAmount": 55, "posterizeSteps": 6}),
-        preset("palette-shards", "Palette Shards",
-               {"fillMode": 4, "cellSize": 58, "paletteMix": 72,
-                "hueVariation": 42, "edgeWidth": 3.5}),
-        preset("noise-terrain", "Noise Terrain",
-               {"fillMode": 5, "cellSize": 46, "crackleAmount": 42,
-                "distanceShade": 58, "ccSaturation": 88}),
-        preset("stretched-cells", "Stretched Cells",
-               {"cellAspect": 175, "cellSize": 62, "gridRotation": -20,
-                "driftAmount": 22, "bevelAmount": 60}),
-        preset("dark-crystal", "Dark Crystal",
-               {"fillMode": 3, "colorA": "#1A1033", "edgeColor": "#7B61FF",
-                "glowAmount": 72, "vignetteAmount": 44, "ccContrast": 116,
-                "dotAmount": 60, "dotColor": "#CDB4FF"}),
-        preset("warm-glass-print", "Warm Glass Print",
-               {"fillMode": 4, "colorA": "#7F1D1D", "colorB": "#D97706",
-                "colorC": "#FDE68A", "colorD": "#065F46", "cellSize": 66,
-                "grainAmount": 20, "ccTemperature": 22, "edgeWidth": 4.5}),
-        preset("poster-cells", "Poster Cells",
-               {"posterizeSteps": 4, "cellSize": 84, "edgeWidth": 6,
-                "ccSaturation": 138, "shadeVariation": 48}),
+        preset("terrain-map", "Terrain Map", {"colorA": "#123524",
+               "colorB": "#E7D8A8", "gridSize": 150, "contrast1": 130}),
+        preset("water-caustics", "Water Caustics", {"colorCalculation": 2,
+               "colorA": "#04263B", "colorB": "#BFF3FF", "gridSize": 84,
+               "evolutionSpeed": 0.22, "glowAmount": 35}),
+        preset("cracked-earth", "Cracked Earth", {"colorCalculation": 4,
+               "colorA": "#2A1A0E", "colorB": "#D9A05B", "edgeWidth": 3}),
+        preset("mosaic", "Discrete Mosaic", {"colorCalculation": 3,
+               "cellJitter": 55, "gridSize": 72}),
+        preset("manhattan", "Manhattan Cells", {"distanceMetric": 1,
+               "colorA": "#1A0B2E", "colorB": "#FF8AD8"}),
+        preset("chebyshev", "Chebyshev Blocks", {"distanceMetric": 2,
+               "dispersion": 55}),
+        preset("absolute", "Absolute Contrast", {"colorCalculation": 1,
+               "contrast1": 165}),
+        preset("smooth-organic", "Smooth Organic", {"colorCalculation": 5,
+               "smoothAmount": 75, "gridSize": 170}),
+        preset("neon-edges", "Neon Edges", {"edgeWidth": 4, "glowAmount": 65,
+               "colorA": "#05060F", "colorB": "#1B2A6B"}),
+        preset("tileable", "Tileable Texture", {"repeatX": 8, "repeatY": 8,
+               "gridSize": 96}),
+        preset("image-disperse", "Image Disperse", {"useImageToDisperse": True,
+               "voronoiBlendMode": 4, "textureOpacity": 80}),
+        preset("looping", "Seamless Loop", {"evolutionPeriod": 1,
+               "evolutionSpeed": 0.5}),
+        preset("mono-cells", "Mono Cells", {"colorA": "#000000",
+               "colorB": "#FFFFFF", "colorMix": 100}),
     ],
-    [(r"""
-// Voronoi with jitter/drift control; returns F1 and edge gap, id + centre out.
-vec2 yy_voronoi(vec2 p, float jitter, float driftAmt, float seedOff,
-                out vec2 cellId, out vec2 centre) {
-    vec2 ip = floor(p);
-    vec2 fp = fract(p);
+    [(FINISH_GLSL + r"""
+float vv_metric(vec2 r) {
+    int metric = int(floor(distanceMetric + 0.5));
+    if (metric == 1) return abs(r.x) + abs(r.y);
+    if (metric == 2) return max(abs(r.x), abs(r.y));
+    return length(r);
+}
+vec2 vv_site(vec2 cell, float disperseAmt, float evo) {
+    vec2 h = fx_hash2(cell + float(randomSeed) * 0.731);
+    vec2 off = (h - 0.5) * disperseAmt;
+    float dirSign = fx_hash(cell * 1.71 + float(randomSeed)) > 0.5 ? 1.0 : -1.0;
+    float ang = evo * 6.2831853 * dirSign + fx_hash(cell + 31.7) * 6.2831853;
+    vec2 orb = vec2(cos(ang), sin(ang)) * length(off);
+    return 0.5 + mix(off, orb, clamp(abs(evo) * 4.0, 0.0, 1.0));
+}
+vec4 vv_layer(vec2 g, float disperseAmt, float evo, out vec2 bestCell) {
+    vec2 ip = floor(g);
+    vec2 fp = fract(g);
     float f1 = 8.0; float f2 = 8.0;
-    vec2 bestId = vec2(0.0); vec2 bestCentre = vec2(0.0);
-    for (int y = -1; y <= 1; ++y) {
-        for (int x = -1; x <= 1; ++x) {
-            vec2 g = vec2(float(x), float(y));
-            vec2 id = ip + g;
-            vec2 o = fx_hash2(id + seedOff);
-            vec2 drift = vec2(sin(aurea.time.x * driftSpeed + o.x * 6.2831),
-                              cos(aurea.time.x * driftSpeed * 0.83 + o.y * 6.2831))
-                       * driftAmt * 0.22;
-            vec2 pt = g + 0.5 + (o - 0.5) * jitter + drift;
-            vec2 r = pt - fp;
-            float d = dot(r, r);
-            if (d < f1) { f2 = f1; f1 = d; bestId = id; bestCentre = ip + pt; }
+    vec2 mr = vec2(0.0); vec2 mg = vec2(0.0);
+    float smoothSum = 0.0;
+    for (int j = -1; j <= 1; ++j) {
+        for (int i = -1; i <= 1; ++i) {
+            vec2 cell = ip + vec2(float(i), float(j));
+            vec2 hashCell = cell;
+            if (repeatX > 0.5) hashCell.x = mod(cell.x, floor(repeatX + 0.5));
+            if (repeatY > 0.5) hashCell.y = mod(cell.y, floor(repeatY + 0.5));
+            vec2 site = vv_site(hashCell, disperseAmt, evo);
+            vec2 r = vec2(float(i), float(j)) + site - fp;
+            float d = vv_metric(r);
+            smoothSum += exp(-d * 6.0);
+            if (d < f1) { f2 = f1; f1 = d; mr = r; mg = cell; }
             else if (d < f2) { f2 = d; }
         }
     }
-    cellId = bestId;
-    centre = bestCentre;
-    return vec2(sqrt(f1), sqrt(f2) - sqrt(f1));
-}
-vec4 yy_sample_avg2(vec2 centreP, float blurPx) {
-    vec4 acc = fx_straight(fx_src(fx_uv(centreP))) * 2.0;
-    acc += fx_straight(fx_src(fx_uv(centreP + vec2(blurPx, 0.0))));
-    acc += fx_straight(fx_src(fx_uv(centreP - vec2(blurPx, 0.0))));
-    acc += fx_straight(fx_src(fx_uv(centreP + vec2(0.0, blurPx))));
-    acc += fx_straight(fx_src(fx_uv(centreP - vec2(0.0, blurPx))));
-    return acc / 6.0;
+    bestCell = mg;
+    // Exact distance to the cell border (perpendicular bisectors).
+    float edge = 8.0;
+    for (int j = -1; j <= 1; ++j) {
+        for (int i = -1; i <= 1; ++i) {
+            vec2 cell = ip + vec2(float(i), float(j));
+            if (cell == mg) continue;
+            vec2 hashCell = cell;
+            if (repeatX > 0.5) hashCell.x = mod(cell.x, floor(repeatX + 0.5));
+            if (repeatY > 0.5) hashCell.y = mod(cell.y, floor(repeatY + 0.5));
+            vec2 site = vv_site(hashCell, disperseAmt, evo);
+            vec2 r = vec2(float(i), float(j)) + site - fp;
+            vec2 delta = r - mr;
+            float dl = length(delta);
+            if (dl > 1e-5)
+                edge = min(edge, dot(0.5 * (mr + r), delta / dl));
+        }
+    }
+    float smoothF = -log(max(smoothSum, 1e-5)) / 6.0;
+    return vec4(f1, f2, edge, smoothF);
 }
 vec4 aurea_main(vec2 uv) {
-    vec2 p = fx_px(uv);
-    vec2 rp = fx_rot(p - vec2(gridOffsetX, gridOffsetY), -gridRotation);
-    rp.y /= max(cellAspect * 0.01, 0.2);
-    vec2 cellId; vec2 centre;
-    vec2 vor = yy_voronoi(rp / max(cellSize, 1.0), jitterAmount * 0.01,
-                          driftAmount * 0.01, float(seed) * 0.73, cellId, centre);
-    float rnd = fx_hash(cellId * 2.3 + float(seed));
-    float rnd2 = fx_hash(cellId * 4.7 + float(seed) * 0.57);
-    vec2 centreRp = centre * cellSize;
-    centreRp.y *= max(cellAspect * 0.01, 0.2);
-    vec2 centreP = fx_rot(centreRp, gridRotation) + vec2(gridOffsetX, gridOffsetY);
-    vec4 cellSrc = yy_sample_avg2(centreP, sampleBlur);
-    vec3 rgb = cellSrc.rgb;
-    int fill = int(floor(fillMode + 0.5));
-    if (fill == 1 || fill == 2 || fill == 4 || fill == 5) {
-        float t = rnd;
-        if (fill == 2) {
-            vec2 cuv = fx_uv(centreP);
-            t = clamp(cuv.x * 0.62 + cuv.y * 0.38 + (rnd - 0.5) * 0.25, 0.0, 1.0);
-        } else if (fill == 4) {
-            t = clamp(fx_luma(cellSrc.rgb) * 1.5, 0.0, 1.0);
-            t = mix(t, rnd, paletteMix * 0.01);
-        } else if (fill == 5) {
-            t = fx_fbm(cellId * 0.3 + float(seed) * 0.21, 3);
-            t = mix(t, rnd, paletteMix * 0.01);
-        }
-        float x = clamp(t, 0.0, 1.0) * 3.0;
-        if (fill == 1) rgb = mix(colorA.rgb, colorB.rgb, clamp(t, 0.0, 1.0));
-        else if (x < 1.0) rgb = mix(colorA.rgb, colorB.rgb, x);
-        else if (x < 2.0) rgb = mix(colorB.rgb, colorC.rgb, x - 1.0);
-        else rgb = mix(colorC.rgb, colorD.rgb, x - 2.0);
-    } else if (fill == 3) {
-        rgb = cellSrc.rgb * mix(vec3(1.0), colorA.rgb * 2.0, 0.4);
+    vec4 src = fx_straight(fx_src(uv));
+    vec2 p = fx_px(uv) - offsetPoint * aurea.region.zw;
+    p = fx_rot(p, -patternRotation);
+    p.x *= 100.0 / max(anisotropy, 1.0);
+    vec2 g = p / max(gridSize, 4.0);
+    float disperseAmt = dispersion * 0.01;
+    if (useImageToDisperse > 0.5)
+        disperseAmt *= clamp(fx_luma(src.rgb) * 1.6, 0.0, 1.0);
+    float evo = evolution + aurea.time.x * evolutionSpeed;
+    if (evolutionPeriod > 0.5) evo = fract(evo / evolutionPeriod) * evolutionPeriod;
+    vec2 bestCell;
+    vec4 v = vv_layer(g, disperseAmt, evo, bestCell);
+    float value;
+    int calc = int(floor(colorCalculation + 0.5));
+    if (calc == 0) value = 1.0 - clamp(v.x * v.x * 1.35, 0.0, 1.0);
+    else if (calc == 1) value = 1.0 - clamp(v.x * 1.25, 0.0, 1.0);
+    else if (calc == 2) value = clamp(v.z * 3.2, 0.0, 1.0);
+    else if (calc == 3) value = fx_hash(bestCell + float(randomSeed) * 1.13);
+    else if (calc == 4) value = clamp((v.y - v.x) * 2.4, 0.0, 1.0);
+    else value = 1.0 - clamp(mix(v.x, v.w, smoothAmount * 0.01) * 1.2, 0.0, 1.0);
+    if (detailLayer > 0.01) {
+        vec2 detailCell;
+        vec4 vd = vv_layer(g / max(detailScale * 0.01, 0.05), disperseAmt,
+                           evo * 1.7, detailCell);
+        float detailVal = 1.0 - clamp(vd.x * 1.25, 0.0, 1.0);
+        value = mix(value, detailVal, detailLayer * 0.01);
     }
-    if (posterizeSteps > 0.5) {
-        float steps = max(posterizeSteps, 1.0);
-        rgb = floor(clamp(rgb, 0.0, 1.0) * steps + 0.5) / steps;
+    value = clamp((value - 0.5) * (contrast1 * 0.01) + 0.5, 0.0, 1.0);
+    value *= brightness * 0.01;
+    if (posterize > 0.5)
+        value = floor(clamp(value, 0.0, 1.0) * floor(posterize + 0.5)) /
+                max(floor(posterize + 0.5) - 1.0, 1.0);
+    if (invertCells > 0.5) value = 1.0 - value;
+    float jitter = 1.0 + (fx_hash(bestCell * 2.3 + float(randomSeed)) - 0.5) *
+                   cellJitter * 0.01;
+    vec3 rgb = mix(vec3(clamp(value, 0.0, 1.0)),
+                   mix(colorA.rgb, colorB.rgb, clamp(value, 0.0, 1.0)),
+                   colorMix * 0.01) * jitter;
+    if (gradientMix > 0.01)
+        rgb = mix(rgb, cellGradient(clamp(value, 0.0, 1.0)).rgb, gradientMix * 0.01);
+    if (edgeWidth > 0.01) {
+        float edgePx = v.z * gridSize;
+        float edgeMask = 1.0 - smoothstep(edgeWidth * 0.5 - 1.0,
+                                          edgeWidth * 0.5 + 1.0, edgePx);
+        rgb = mix(rgb, edgeColor.rgb, edgeMask);
     }
-    float radial = clamp(1.0 - vor.x * 1.15, 0.0, 1.0);
-    rgb *= 1.0 + (radial - 0.5) * cellShade * 0.01;
-    rgb *= 1.0 + (clamp(1.0 - vor.x, 0.0, 1.0) - 0.5) * distanceShade * 0.008;
-    rgb *= 1.0 + (rnd - 0.5) * shadeVariation * 0.01;
-    if (hueVariation > 0.05 || satVariation > 0.05) {
-        vec3 hsv = fx_rgb2hsv(fx_srgb(rgb));
-        hsv.x = fract(hsv.x + (rnd2 - 0.5) * hueVariation / 180.0);
-        hsv.y = clamp(hsv.y * (1.0 + (rnd - 0.5) * satVariation * 0.01), 0.0, 1.0);
-        rgb = fx_lin(fx_hsv2rgb(hsv));
-    }
-    vec2 toCentre = normalize(centreRp - rp + vec2(1e-4));
-    float bevelLight = dot(toCentre, fx_dir(lightAngle));
-    float edgePx = vor.y * cellSize;
-    float bevelBand = exp(-edgePx / max(cellSize * 0.22, 1.0));
-    rgb *= 1.0 + bevelBand * bevelLight * bevelAmount * 0.004;
-    if (crackleAmount > 0.05) {
-        vec2 crackId; vec2 crackCentre;
-        vec2 crack = yy_voronoi(rp / max(cellSize, 1.0) * crackleScale * 0.01,
-                                0.92, 0.0, float(seed) * 1.37, crackId, crackCentre);
-        float crackPx = crack.y * cellSize / max(crackleScale * 0.01, 0.2);
-        float crackMask = 1.0 - smoothstep(0.0, 2.2, crackPx);
-        rgb *= 1.0 - crackMask * crackleAmount * 0.007;
-    }
-    if (dotAmount > 0.05) {
-        float dotDist = length(p - centreP);
-        float dotMask = 1.0 - smoothstep(dotSize - 1.0, dotSize + 1.0, dotDist);
-        rgb = mix(rgb, dotColor.rgb, dotMask * dotAmount * 0.01);
-    }
-    float soft = max(edgeSoftness, 0.05);
-    float edgeMask = (1.0 - smoothstep(edgeWidth - soft, edgeWidth + soft, edgePx))
-                   * edgeOpacity * 0.01;
-    rgb = mix(rgb, edgeColor.rgb, clamp(edgeMask, 0.0, 1.0));
-    float hiBand = exp(-edgePx / max(edgeWidth * 2.6, 1.0));
-    rgb += edgeColor.rgb * hiBand * edgeHighlight * 0.004
-         * clamp(0.5 + bevelLight, 0.0, 1.0);
-    float alpha = fx_inlayer(uv);
-    if (respectAlpha > 0.5) {
-        float thr = alphaThreshold * 0.01;
-        alpha = smoothstep(thr, thr + 0.12, cellSrc.a);
-    }
-    return fx_out(vec4(max(rgb, vec3(0.0)), clamp(alpha, 0.0, 1.0)));
+    float alpha = rgbOnly > 0.5 ? src.a : clamp(value, 0.0, 1.0);
+    alpha = mix(src.a, alpha, textureOpacity * 0.01);
+    if (rgbOnly > 0.5) alpha = src.a;
+    vec4 tex = vec4(max(rgb, vec3(0.0)), clamp(alpha, 0.0, 1.0));
+    vec4 comp = yy_composite20(tex, src, voronoiBlendMode);
+    if (voronoiBlendMode < 0.5)
+        comp = vec4(mix(src.rgb, tex.rgb, textureOpacity * 0.01), tex.a);
+    return fx_out(comp);
 }
-""", None),
-     (GLOW_PASS, 0.25),
-     (GLOW_FINAL, None)],
+""", None), (GLOW_PASS, 0.25), (GLOW_FINAL, None)],
     160,
 ))
 
 # ---------------------------------------------------------------- L3tt3rM4pp3r2
+# 5x7 glyph bitmaps (own encodings of classic density-ramp glyphs).
+GLYPHS = [
+    ["     ", "     ", "     ", "     ", "     ", "     ", "     "],  # space
+    ["     ", "     ", "     ", "     ", "     ", "  #  ", "     "],  # .
+    ["     ", "  #  ", "     ", "     ", "     ", "  #  ", "     "],  # :
+    ["     ", "     ", "     ", " ### ", "     ", "     ", "     "],  # -
+    ["     ", "     ", " ### ", "     ", " ### ", "     ", "     "],  # =
+    ["     ", "  #  ", " # # ", "#####", " # # ", "  #  ", "     "],  # *
+    ["     ", " # # ", "#####", " # # ", "#####", " # # ", "     "],  # #
+    [" ##  ", "## # ", "   # ", "  #  ", " #   ", "# ## ", "  ## "],  # %
+    [" ### ", "#   #", "# ###", "# # #", "# ###", "#    ", " ### "],  # @
+    ["     ", "     ", "     ", "     ", "     ", "     ", "#####"],  # _
+    [" #   ", " #   ", " #   ", " #   ", " #   ", " #   ", " ### "],  # L
+    ["#### ", "#   #", "#   #", "#### ", "# #  ", "#  # ", "#   #"],  # R
+    ["#####", "  #  ", "  #  ", "  #  ", "  #  ", "  #  ", "  #  "],  # T
+    ["#   #", "#   #", "#   #", "#####", "#   #", "#   #", "#   #"],  # H
+    ["#####", "#    ", "#    ", "#### ", "#    ", "#    ", "#####"],  # E
+    ["#####", "#####", "#####", "#####", "#####", "#####", "#####"],  # block
+]
+
+
+def glyph_glsl():
+    lines = ["float lm_glyphRow(int glyph, int row) {"]
+    for gi, glyph in enumerate(GLYPHS):
+        for ri, row in enumerate(glyph):
+            bits = 0
+            for ci, ch in enumerate(row):
+                if ch == "#":
+                    bits |= 1 << (4 - ci)
+            if bits:
+                lines.append(f"    if (glyph == {gi} && row == {ri}) return {float(bits)};")
+    lines.append("    return 0.0;")
+    lines.append("}")
+    lines.append(r"""
+float lm_glyphMask(int glyph, vec2 local) {
+    int col = int(clamp(floor(local.x * 5.0), 0.0, 4.0));
+    int row = int(clamp(floor(local.y * 7.0), 0.0, 6.0));
+    float bits = lm_glyphRow(glyph, row);
+    float bit = mod(floor(bits / exp2(float(4 - col))), 2.0);
+    return bit;
+}
+""")
+    return "\n".join(lines)
+
+
 PLUGINS.append(plugin(
     "l3tt3r-m4pp3r2", "BGRA Entertainment", "bgra-entertainment", "L3tt3rM4pp3r2",
     "BGRA Stylize",
-    "Image remapped into a procedural letter and glyph mosaic with outline, "
-    "drop shadow, flicker, reveal, wave, chromatic fringe, scanlines, glow "
-    "and a full colour finish.",
+    "Textmode and ASCII video mapping like the original: VGA/CGA-style "
+    "symbol sets, brightness, colour modes, supersampling, Cl34rTyp3 "
+    "letter interpolation, scale and filter controls.",
     [
-        F("cellSizeX", "Cell Width (px)", 18, 5, 90),
-        F("cellSizeY", "Cell Height (px)", 22, 5, 110),
-        F("glyphScale", "Glyph Scale (%)", 88, 30, 150),
+        E("textmodePreset", "Textmode Preset",
+          ["VGA ASCII", "CGA Blocks", "Katakana Strokes", "Angular Runes",
+           "Braille Dots", "Letters Only"]),
+        F("glyphScale", "Scale / Cell Height (px)", 22, 8, 90),
+        F("brightness", "Brightness (%)", 115, 0, 300),
+        E("colorMode", "Colour Mode",
+          ["Full Colour", "Mono", "Tinted", "Duotone", "Terminal Green",
+           "Amber Terminal"]),
+        E("supersampling", "Supersampling", ["Off", "2x2", "3x3"]),
+        E("textureInterpolation", "Texture Interpolation",
+          ["Nearest", "Linear", "Smooth"]),
+        F("clearType", "Cl34rTyp3 Interpolation (%)", 55, 0, 100),
+        E("filterMode", "Filter", ["None", "Sharpen", "Soften", "Edge Boost"]),
+        F("cellAspect", "Cell Aspect (%)", 62, 35, 110),
+        F("contrast", "Contrast (%)", 112, 0, 300),
+        F("gamma", "Gamma", 1, 0.2, 3),
+        B("invertDensity", "Invert Density"),
+        C("foregroundColor", "Foreground Color", "#E8FFF2"),
+        C("backgroundColor", "Background Color", "#04120A"),
+        F("backgroundOpacity", "Background Opacity (%)", 100, 0, 100),
         F("glyphWeight", "Glyph Weight (%)", 100, 40, 220),
-        F("densityContrast", "Density Contrast (%)", 115, 20, 320),
-        F("gammaValue", "Density Gamma", 1, 0.3, 3),
-        F("minDensity", "Min Density (%)", 0, 0, 80),
-        F("maxDensity", "Max Density (%)", 100, 20, 100),
-        E("colorMode", "Color Mode",
-          ["Original", "Mono", "Duo Tone", "Invert Mono", "Gradient"]),
-        C("glyphColor", "Glyph Color", "#33FF66"),
-        C("duoColor", "Duo Highlight Color", "#FFF3B0"),
-        C("bgColor", "Background Color", "#050807"),
-        F("bgOpacity", "Background Opacity (%)", 100, 0, 100),
-        F("bgImageMix", "Background Image Mix (%)", 0, 0, 100),
-        E("charsetMode", "Glyph Set",
-          ["Letters", "Blocks", "Bars", "Dots", "Crosses", "Rings"]),
-        F("jitterAmount", "Cell Jitter (%)", 12, 0, 100),
-        F("rotationJitter", "Rotation Jitter (deg)", 0, 0, 60),
-        F("edgeSharpness", "Edge Sharpness", 1.6, 0.3, 6),
+        F("densityCurve", "Density Curve", 1, 0.3, 3),
+        I("densityLevels", "Density Levels", 10, 2, 16),
         F("scanlineAmount", "Scanlines (%)", 18, 0, 100),
-        F("scanlinePeriod", "Scanline Period (px)", 3, 1, 16),
-        F("flickerAmount", "Flicker Amount (%)", 0, 0, 100),
-        F("flickerSpeed", "Flicker Speed (Hz)", 8, 0.5, 30),
+        F("scanlinePeriod", "Scanline Period (px)", 3, 2, 12),
+        F("flickerAmount", "Flicker (%)", 0, 0, 100),
         F("revealProgress", "Reveal Progress (%)", 100, 0, 100),
-        E("revealMode", "Reveal By",
-          ["Left to Right", "Top to Bottom", "Radial", "Random", "Density"]),
-        F("waveAmount", "Wave Amount (px)", 0, 0, 40),
-        F("waveSpeed", "Wave Speed", 1.4, 0, 6),
-        F("chromaticOffset", "Chromatic Fringe (%)", 0, 0, 100),
-        F("outlineAmount", "Outline Amount (%)", 0, 0, 100),
+        E("revealMode", "Reveal Mode",
+          ["None", "Left To Right", "Top To Bottom", "Radial", "Noise"]),
+        F("chromaticFringe", "Chromatic Fringe (px)", 0, 0, 12),
+        F("outlineAmount", "Glyph Outline (%)", 0, 0, 100),
         C("outlineColor", "Outline Color", "#000000"),
         F("shadowAmount", "Drop Shadow (%)", 0, 0, 100),
-        F("shadowOffsetX", "Shadow Offset X (px)", 3, -30, 30),
-        F("shadowOffsetY", "Shadow Offset Y (px)", 3, -30, 30),
-        C("shadowColor", "Shadow Color", "#000000"),
-        F("hueByDensity", "Hue Shift By Density (deg)", 0, 0, 360),
-        F("sampleBlur", "Cell Sample Blur (px)", 4, 0, 50),
-        B("invertDensity", "Invert Density"),
-        B("respectAlpha", "Respect Layer Alpha", True),
-        F("alphaThreshold", "Alpha Threshold (%)", 4, 0, 90),
+        F("shadowOffset", "Shadow Offset (px)", 3, 0, 24),
+        F("waveAmount", "Wave Distortion (px)", 0, 0, 60),
+        F("rotationJitter", "Rotation Jitter (deg)", 0, 0, 45),
+        F("textureOpacity", "Texture Opacity (%)", 100, 0, 100),
     ] + glow_params(22, 26) + finish_params(),
     [
         preset("default", "Default"),
-        preset("terminal", "Terminal",
-               {"colorMode": 1, "glyphColor": "#33FF66", "bgColor": "#020604",
-                "scanlineAmount": 38, "scanlinePeriod": 3, "glowAmount": 62,
-                "glowColor": "#33FF66", "glowTint": 60, "flickerAmount": 22}),
-        preset("newsprint", "Newsprint",
-               {"colorMode": 3, "glyphColor": "#111111", "bgColor": "#F2EDE3",
-                "scanlineAmount": 0, "cellSizeX": 13, "cellSizeY": 16,
-                "glowAmount": 0, "grainAmount": 16}),
-        preset("block-matrix", "Block Matrix",
-               {"charsetMode": 1, "cellSizeX": 22, "cellSizeY": 22,
-                "glyphScale": 96, "densityContrast": 92, "glyphWeight": 130}),
-        preset("dot-matrix", "Dot Matrix",
-               {"charsetMode": 3, "cellSizeX": 15, "cellSizeY": 15,
-                "colorMode": 2, "glyphColor": "#2244AA", "duoColor": "#FFCC33"}),
-        preset("duo-poster", "Duo Poster",
-               {"colorMode": 2, "glyphColor": "#7B2CBF", "duoColor": "#FFD60A",
-                "bgColor": "#10002B", "densityContrast": 152,
-                "outlineAmount": 55, "outlineColor": "#000000"}),
-        preset("fine-print", "Fine Print",
-               {"cellSizeX": 9, "cellSizeY": 11, "jitterAmount": 0,
-                "scanlineAmount": 0, "glowAmount": 0, "sampleBlur": 2}),
-        preset("bold-type", "Bold Type",
-               {"cellSizeX": 34, "cellSizeY": 42, "glyphScale": 108,
-                "glyphWeight": 150, "minDensity": 12, "densityContrast": 138,
-                "shadowAmount": 65, "shadowOffsetX": 5, "shadowOffsetY": 6}),
-        preset("gradient-type", "Gradient Type",
-               {"colorMode": 4, "glyphColor": "#00C2FF", "duoColor": "#FF3DCB",
-                "hueByDensity": 70, "glowAmount": 48}),
-        preset("ring-glyphs", "Ring Glyphs",
-               {"charsetMode": 5, "cellSizeX": 24, "cellSizeY": 24,
-                "colorMode": 2, "glyphColor": "#0B3954", "duoColor": "#BFD7EA",
-                "bgColor": "#07131C"}),
-        preset("type-reveal", "Type Reveal",
-               {"revealProgress": 55, "revealMode": 3, "flickerAmount": 30,
-                "glowAmount": 55, "colorMode": 1, "glyphColor": "#FFE45E",
-                "bgColor": "#0A0A05"}),
-        preset("wave-type", "Wave Type",
-               {"waveAmount": 9, "waveSpeed": 2.2, "rotationJitter": 16,
-                "chromaticOffset": 45, "ccSaturation": 124}),
-        preset("photo-type", "Photo Type",
-               {"bgImageMix": 42, "bgOpacity": 70, "cellSizeX": 14,
-                "cellSizeY": 17, "amount": 92, "ccContrast": 108}),
-        preset("amber-crt", "Amber CRT",
-               {"colorMode": 1, "glyphColor": "#FFB000", "bgColor": "#120800",
-                "scanlineAmount": 48, "scanlinePeriod": 4, "glowAmount": 78,
-                "glowColor": "#FFB000", "glowTint": 70, "vignetteAmount": 46,
-                "flickerAmount": 16, "flickerSpeed": 12}),
+        preset("vga-terminal", "VGA Terminal", {"colorMode": 4,
+               "backgroundColor": "#021207", "scanlineAmount": 35,
+               "glowAmount": 45, "glowColor": "#33FF66", "glowTint": 60}),
+        preset("amber-terminal", "Amber Terminal", {"colorMode": 5,
+               "backgroundColor": "#140B02", "glowAmount": 40,
+               "glowColor": "#FFB000", "glowTint": 60}),
+        preset("cga-blocks", "CGA Blocks", {"textmodePreset": 1,
+               "glyphScale": 26, "colorMode": 0}),
+        preset("katakana-rain", "Katakana Rain", {"textmodePreset": 2,
+               "colorMode": 4, "revealMode": 2, "revealProgress": 70}),
+        preset("runes", "Angular Runes", {"textmodePreset": 3,
+               "foregroundColor": "#FFD9A0", "backgroundColor": "#120A04"}),
+        preset("braille", "Braille Dots", {"textmodePreset": 4,
+               "glyphScale": 18}),
+        preset("letters-only", "Letters Only", {"textmodePreset": 5,
+               "colorMode": 2, "foregroundColor": "#FFFFFF"}),
+        preset("mono-print", "Mono Print", {"colorMode": 1,
+               "foregroundColor": "#111111", "backgroundColor": "#F4EFE4",
+               "scanlineAmount": 0, "glowAmount": 0}),
+        preset("duotone-poster", "Duotone Poster", {"colorMode": 3,
+               "foregroundColor": "#FFE45E", "backgroundColor": "#1D2BFF",
+               "contrast": 140}),
+        preset("fine-text", "Fine Text", {"glyphScale": 13,
+               "supersampling": 2, "densityLevels": 14}),
+        preset("chunky-text", "Chunky Text", {"glyphScale": 44,
+               "glyphWeight": 130, "densityLevels": 7}),
+        preset("glitch-reveal", "Glitch Reveal", {"revealMode": 4,
+               "revealProgress": 62, "chromaticFringe": 4, "flickerAmount": 30}),
+        preset("outline-pop", "Outline Pop", {"outlineAmount": 80,
+               "shadowAmount": 60, "colorMode": 0}),
     ],
-    [(r"""
-// 3x5 glyph masks for a density ramp (space . : - = + * # % @), bit = col+row*3.
-float bg_glyph_bits(float level, float idx) {
-    float mask = 0.0;
-    int lv = int(clamp(floor(level + 0.5), 0.0, 9.0));
-    if (lv == 1) mask = 4096.0;
-    else if (lv == 2) mask = 4160.0;
-    else if (lv == 3) mask = 448.0;
-    else if (lv == 4) mask = 3640.0;
-    else if (lv == 5) mask = 1488.0;
-    else if (lv == 6) mask = 10753.0;
-    else if (lv == 7) mask = 23537.0;
-    else if (lv == 8) mask = 24445.0;
-    else if (lv == 9) mask = 31727.0;
-    return mod(floor(mask / exp2(idx)), 2.0);
-}
-float bg_glyph_mask(vec2 local, float density, int charset, float scaleMul) {
-    vec2 gl = local / max(glyphScale * 0.01 * scaleMul, 0.05) + 0.5;
-    float weight = glyphWeight * 0.01;
-    if (charset == 1) {
-        vec2 q = abs(local) * 2.0 / max(scaleMul, 0.2);
-        float box = 1.0 - smoothstep(0.85, 0.95, max(q.x, q.y));
-        return box * step(0.08, density) * clamp(density * 1.35 * weight, 0.0, 1.0);
+    [(FINISH_GLSL + glyph_glsl() + r"""
+vec4 lm_cellSample(vec2 cellCenterUv, vec2 cellSizePx) {
+    int ss = int(floor(supersampling + 0.5));
+    if (ss == 0) return fx_straight(fx_src(cellCenterUv));
+    vec4 sum = vec4(0.0); float count = 0.0;
+    int n = ss == 1 ? 2 : 3;
+    for (int j = 0; j < 3; ++j) {
+        for (int i = 0; i < 3; ++i) {
+            if (i >= n || j >= n) continue;
+            vec2 off = (vec2(float(i), float(j)) / float(n - 1) - 0.5) *
+                       cellSizePx * 0.72;
+            sum += fx_straight(fx_src(cellCenterUv + fx_uv(off)));
+            count += 1.0;
+        }
     }
-    if (charset == 2) {
-        float bars = step(fract(gl.y * 5.0), density * weight);
-        return bars * step(abs(local.x), 0.42 * scaleMul)
-             * step(abs(local.y), 0.46 * scaleMul);
-    }
-    if (charset == 3) {
-        float rad = density * 0.46 * weight * scaleMul;
-        return 1.0 - smoothstep(rad - 0.05, rad + 0.05, length(local));
-    }
-    if (charset == 4) {
-        float arm = density * 0.48 * scaleMul;
-        float thick = (0.05 + density * 0.09) * weight;
-        float cross = max(step(abs(local.x), thick) * step(abs(local.y), arm),
-                          step(abs(local.y), thick) * step(abs(local.x), arm));
-        return cross * step(0.05, density);
-    }
-    if (charset == 5) {
-        float rad = (0.10 + density * 0.34) * scaleMul;
-        float ringW = 0.045 * weight + density * 0.03;
-        return (1.0 - smoothstep(ringW, ringW + 0.04, abs(length(local) - rad)))
-             * step(0.06, density);
-    }
-    if (gl.x < 0.0 || gl.x >= 1.0 || gl.y < 0.0 || gl.y >= 1.0) return 0.0;
-    float col = floor(gl.x * 3.0);
-    float row = floor(gl.y * 5.0);
-    float sub = bg_glyph_bits(density * 9.0, col + row * 3.0);
-    vec2 subLocal = vec2(fract(gl.x * 3.0), fract(gl.y * 5.0)) - 0.5;
-    float dotR = 0.32 * weight;
-    float dotShape = 1.0 - smoothstep(dotR, dotR + 0.18 / edgeSharpness,
-                                      max(abs(subLocal.x), abs(subLocal.y)));
-    return sub * dotShape;
+    return sum / max(count, 1.0);
 }
 vec4 aurea_main(vec2 uv) {
     vec4 src = fx_straight(fx_src(uv));
     vec2 p = fx_px(uv);
-    vec2 cellSize = vec2(max(cellSizeX, 1.0), max(cellSizeY, 1.0));
+    if (waveAmount > 0.01)
+        p.x += sin(p.y * 0.045 + aurea.time.x * 2.0) * waveAmount;
+    float cellH = max(glyphScale, 6.0);
+    float cellW = cellH * cellAspect * 0.01;
+    vec2 cellSize = vec2(cellW, cellH);
     vec2 cellId = floor(p / cellSize);
-    vec2 cellCentre = (cellId + 0.5) * cellSize;
-    vec4 cellSrc = fx_straight(fx_src(fx_uv(cellCentre))) * 2.0;
-    cellSrc += fx_straight(fx_src(fx_uv(cellCentre + vec2(sampleBlur, 0.0))));
-    cellSrc += fx_straight(fx_src(fx_uv(cellCentre - vec2(sampleBlur, 0.0))));
-    cellSrc += fx_straight(fx_src(fx_uv(cellCentre + vec2(0.0, sampleBlur))));
-    cellSrc += fx_straight(fx_src(fx_uv(cellCentre - vec2(0.0, sampleBlur))));
-    cellSrc /= 6.0;
-    float lum = pow(clamp(fx_luma(cellSrc.rgb), 0.0, 1.0), gammaValue);
-    float density = clamp((lum - 0.5) * (densityContrast * 0.01) + 0.5, 0.0, 1.0);
+    vec2 local = fract(p / cellSize);
+    if (rotationJitter > 0.01) {
+        float jr = (fx_hash(cellId + float(seed)) - 0.5) *
+                   radians(rotationJitter);
+        local = fx_rot(local - 0.5, jr) + 0.5;
+    }
+    vec2 cellCenterPx = (cellId + 0.5) * cellSize;
+    vec4 cell = lm_cellSample(fx_uv(cellCenterPx), cellSize);
+    float density = fx_luma(cell.rgb) * (brightness * 0.01);
+    density = pow(clamp(density, 0.0, 1.0), densityCurve);
+    density = clamp((density - 0.5) * (contrast * 0.01) + 0.5, 0.0, 1.0);
+    density = pow(clamp(density, 0.0, 1.0), gamma);
     if (invertDensity > 0.5) density = 1.0 - density;
-    density = mix(minDensity * 0.01, maxDensity * 0.01, density);
-    float cellRnd = fx_hash(cellId + float(seed) * 0.41);
-    vec2 jit = (fx_hash2(cellId + float(seed) * 0.41) - 0.5)
-             * jitterAmount * 0.01 * cellSize * 0.5;
-    vec2 localPx = p - cellCentre - jit;
-    localPx.x += sin(p.y / max(cellSize.y * 2.2, 1.0)
-                     + aurea.time.x * waveSpeed * 2.4) * waveAmount;
-    vec2 local = localPx / cellSize;
-    if (rotationJitter > 0.05) {
-        local = fx_rot(local, (cellRnd - 0.5) * rotationJitter * 0.0174533);
+    int filterSel = int(floor(filterMode + 0.5));
+    if (filterSel == 1) density = clamp(density * 1.25 - 0.08, 0.0, 1.0);
+    else if (filterSel == 2) density = mix(density, 0.5, 0.22);
+    else if (filterSel == 3) {
+        float edge = abs(fx_luma(src.rgb) - fx_luma(cell.rgb));
+        density = clamp(density + edge * 1.6, 0.0, 1.0);
     }
-    int charset = int(floor(charsetMode + 0.5));
-    float glyph = bg_glyph_mask(local, density, charset, 1.0);
-    float outline = bg_glyph_mask(local, density, charset, 1.22);
-    vec2 shadowLocal = (localPx - vec2(shadowOffsetX, shadowOffsetY)) / cellSize;
-    float shadow = bg_glyph_mask(shadowLocal, density, charset, 1.0);
-    float revealKey = fx_uv(cellCentre).x;
-    int rmode = int(floor(revealMode + 0.5));
-    if (rmode == 1) revealKey = fx_uv(cellCentre).y;
-    else if (rmode == 2) revealKey = length(fx_uv(cellCentre) - 0.5) * 1.42;
-    else if (rmode == 3) revealKey = cellRnd;
-    else if (rmode == 4) revealKey = 1.0 - density;
-    float reveal = 1.0 - smoothstep(revealProgress * 0.01 - 0.03,
-                                    revealProgress * 0.01 + 0.01, revealKey);
-    if (revealProgress >= 99.5) reveal = 1.0;
-    glyph *= reveal;
-    outline *= reveal;
-    shadow *= reveal;
-    vec3 glyphRgb = cellSrc.rgb;
+    // Reveal masks.
+    float reveal = 1.0;
+    int rMode = int(floor(revealMode + 0.5));
+    vec2 luv = aurea_layer_uv(uv);
+    if (rMode == 1) reveal = step(luv.x, revealProgress * 0.01);
+    else if (rMode == 2) reveal = step(luv.y, revealProgress * 0.01);
+    else if (rMode == 3)
+        reveal = step(length(luv - 0.5) * 1.42, revealProgress * 0.01);
+    else if (rMode == 4)
+        reveal = step(fx_hash(cellId + float(seed) * 0.31), revealProgress * 0.01);
+    density *= reveal;
+    float levels = clamp(floor(densityLevels + 0.5), 2.0, 16.0);
+    float glyphFloat = clamp(density, 0.0, 1.0) * (levels - 1.0);
+    int glyphIndex = int(clamp(floor(glyphFloat + 0.5), 0.0, 15.0));
+    int presetSet = int(floor(textmodePreset + 0.5));
+    int glyph = glyphIndex;
+    if (presetSet == 1) {           // CGA blocks: density -> block glyphs
+        glyph = glyphIndex < 2 ? 0 : (glyphIndex < 5 ? 8 :
+                (glyphIndex < 8 ? 6 : (glyphIndex < 12 ? 7 : 15)));
+    } else if (presetSet == 2) {    // Katakana-like strokes
+        glyph = 9 + int(mod(float(glyphIndex), 6.0));
+        if (glyphIndex < 1) glyph = 0;
+    } else if (presetSet == 3) {    // Angular runes
+        glyph = glyphIndex < 1 ? 0 : 3 + int(mod(float(glyphIndex * 2), 9.0));
+    } else if (presetSet == 4) {    // Braille-ish dots
+        glyph = glyphIndex < 2 ? 0 : (glyphIndex < 6 ? 1 :
+                (glyphIndex < 10 ? 2 : 4));
+    } else if (presetSet == 5) {    // Letters only
+        glyph = glyphIndex < 1 ? 0 : 9 + int(mod(float(glyphIndex), 6.0));
+    }
+    // Glyph weight: dilate/erode the bitmap by sampling neighbours.
+    vec2 glyphLocal = clamp(local, 0.0, 1.0);
+    float mask = lm_glyphMask(glyph, glyphLocal);
+    float w = glyphWeight * 0.01;
+    if (w > 1.02) {
+        float e = (w - 1.0) * 0.16;
+        mask = max(mask, lm_glyphMask(glyph, glyphLocal + vec2(e, 0.0)));
+        mask = max(mask, lm_glyphMask(glyph, glyphLocal - vec2(e, 0.0)));
+        mask = max(mask, lm_glyphMask(glyph, glyphLocal + vec2(0.0, e * 0.7)));
+        mask = max(mask, lm_glyphMask(glyph, glyphLocal - vec2(0.0, e * 0.7)));
+    } else if (w < 0.98) {
+        vec2 shrunk = (glyphLocal - 0.5) / max(w, 0.2) + 0.5;
+        mask = (shrunk.x < 0.0 || shrunk.x > 1.0 || shrunk.y < 0.0 ||
+                shrunk.y > 1.0) ? 0.0 : lm_glyphMask(glyph, shrunk);
+    }
+    // Cl34rTyp3: interpolate toward the next-density glyph.
+    if (clearType > 0.01 && presetSet == 0) {
+        int nextGlyph = int(clamp(float(glyphIndex) + 1.0, 0.0, 15.0));
+        float nextMask = lm_glyphMask(nextGlyph, glyphLocal);
+        float fracPart = fract(glyphFloat);
+        mask = mix(mask, max(mask, nextMask),
+                   fracPart * clearType * 0.01);
+    }
+    int interp = int(floor(textureInterpolation + 0.5));
+    if (interp > 0) {
+        vec2 texel = vec2(1.0 / 5.0, 1.0 / 7.0);
+        float soft = lm_glyphMask(glyph, glyphLocal + texel * 0.5) * 0.25 +
+                     lm_glyphMask(glyph, glyphLocal - texel * 0.5) * 0.25 +
+                     mask * 0.5;
+        mask = mix(mask, soft, interp == 1 ? 0.45 : 0.8);
+    }
+    if (flickerAmount > 0.01) {
+        float fl = fx_hash(cellId + floor(aurea.time.x * 18.0));
+        mask *= 1.0 - step(1.0 - flickerAmount * 0.004, fl) * 0.8;
+    }
+    vec3 fg;
     int cmode = int(floor(colorMode + 0.5));
-    if (cmode == 1 || cmode == 3) glyphRgb = glyphColor.rgb;
-    else if (cmode == 2) glyphRgb = mix(glyphColor.rgb, duoColor.rgb, density);
-    else if (cmode == 4) {
-        glyphRgb = mix(glyphColor.rgb, duoColor.rgb,
-                       clamp(fx_uv(cellCentre).y * 0.7 + density * 0.3, 0.0, 1.0));
+    if (cmode == 0) fg = cell.rgb * (0.35 + density * 0.95);
+    else if (cmode == 1) fg = foregroundColor.rgb;
+    else if (cmode == 2) fg = foregroundColor.rgb * (0.25 + density * 1.05);
+    else if (cmode == 3) fg = mix(backgroundColor.rgb, foregroundColor.rgb,
+                                  clamp(density * 1.15, 0.0, 1.0));
+    else if (cmode == 4) fg = fx_lin(vec3(0.15, 1.0, 0.35)) * (0.3 + density);
+    else fg = fx_lin(vec3(1.0, 0.62, 0.08)) * (0.3 + density);
+    vec3 rgb = backgroundColor.rgb;
+    float alpha = backgroundOpacity * 0.01;
+    if (shadowAmount > 0.01) {
+        vec2 shadowLocal = local - vec2(shadowOffset) / cellSize;
+        float shadowMask = (shadowLocal.x < 0.0 || shadowLocal.x > 1.0 ||
+                            shadowLocal.y < 0.0 || shadowLocal.y > 1.0)
+            ? 0.0 : lm_glyphMask(glyph, shadowLocal);
+        rgb = mix(rgb, vec3(0.0), shadowMask * shadowAmount * 0.01);
+        alpha = max(alpha, shadowMask * shadowAmount * 0.01);
     }
-    if (hueByDensity > 0.05) {
-        vec3 hsv = fx_rgb2hsv(fx_srgb(glyphRgb));
-        hsv.x = fract(hsv.x + density * hueByDensity / 360.0);
-        glyphRgb = fx_lin(fx_hsv2rgb(hsv));
+    if (outlineAmount > 0.01) {
+        float e = 0.09;
+        float outline = max(max(lm_glyphMask(glyph, glyphLocal + vec2(e, 0.0)),
+                                lm_glyphMask(glyph, glyphLocal - vec2(e, 0.0))),
+                            max(lm_glyphMask(glyph, glyphLocal + vec2(0.0, e)),
+                                lm_glyphMask(glyph, glyphLocal - vec2(0.0, e))));
+        rgb = mix(rgb, outlineColor.rgb,
+                  clamp(outline - mask, 0.0, 1.0) * outlineAmount * 0.01);
+        alpha = max(alpha, outline * outlineAmount * 0.01);
     }
-    if (flickerAmount > 0.05) {
-        float ft = floor(aurea.time.x * flickerSpeed);
-        float fl = fx_hash(cellId + vec2(ft * 3.17, float(seed) * 0.29));
-        glyphRgb *= 1.0 - step(0.86, fl) * flickerAmount * 0.01;
+    if (chromaticFringe > 0.01) {
+        vec2 fr = vec2(chromaticFringe) / cellSize;
+        float mR = lm_glyphMask(glyph, glyphLocal + fr);
+        float mB = lm_glyphMask(glyph, glyphLocal - fr);
+        rgb = mix(rgb, vec3(fg.r, 0.0, 0.0), mR * 0.55);
+        rgb = mix(rgb, vec3(0.0, 0.0, fg.b), mB * 0.55);
+        alpha = max(alpha, max(mR, mB) * 0.8);
     }
-    vec3 bg = mix(bgColor.rgb, src.rgb, bgImageMix * 0.01);
-    vec3 rgb = bg;
-    rgb = mix(rgb, shadowColor.rgb, clamp(shadow * shadowAmount * 0.01, 0.0, 1.0));
-    rgb = mix(rgb, outlineColor.rgb,
-              clamp(outline * outlineAmount * 0.01, 0.0, 1.0));
-    rgb = mix(rgb, glyphRgb, clamp(glyph, 0.0, 1.0));
-    if (chromaticOffset > 0.05) {
-        float fringe = clamp(outline - glyph, 0.0, 1.0) * chromaticOffset * 0.01;
-        rgb.r += fringe * 0.35;
-        rgb.b += fringe * 0.35;
-        rgb.g -= fringe * 0.12;
+    rgb = mix(rgb, fg, clamp(mask, 0.0, 1.0));
+    alpha = max(alpha, mask);
+    if (scanlineAmount > 0.01) {
+        float scan = 0.5 + 0.5 * sin(p.y / max(scanlinePeriod, 1.0) * 6.28318);
+        rgb *= 1.0 - scan * scanlineAmount * 0.004;
     }
-    float scan = 0.5 + 0.5 * sin(p.y * 6.2831 / max(scanlinePeriod, 1.0));
-    rgb *= 1.0 - scan * scanlineAmount * 0.004;
-    float alpha = fx_inlayer(uv);
-    if (respectAlpha > 0.5) {
-        float thr = alphaThreshold * 0.01;
-        alpha = smoothstep(thr, thr + 0.12, cellSrc.a);
-    }
-    alpha *= mix(bgOpacity * 0.01, 1.0, clamp(max(glyph, shadow), 0.0, 1.0));
+    alpha *= textureOpacity * 0.01;
     return fx_out(vec4(max(rgb, vec3(0.0)), clamp(alpha, 0.0, 1.0)));
 }
-""", None),
-     (GLOW_PASS, 0.25),
-     (GLOW_FINAL, None)],
+""", None), (GLOW_PASS, 0.25), (GLOW_FINAL, None)],
     96,
 ))
 
+
 # ---------------------------------------------------------------- Retro Dither
+PALETTES = [
+    ("CGA 16", ["000000", "0000AA", "00AA00", "00AAAA", "AA0000", "AA00AA",
+                "AA5500", "AAAAAA", "555555", "5555FF", "55FF55", "55FFFF",
+                "FF5555", "FF55FF", "FFFF55", "FFFFFF"]),
+    ("CGA Cyan/Magenta", ["000000", "55FFFF", "FF55FF", "FFFFFF"]),
+    ("ZX Spectrum", ["000000", "0000D7", "D70000", "D700D7", "00D700",
+                     "00D7D7", "D7D700", "D7D7D7"]),
+    ("Commodore 64", ["000000", "FFFFFF", "813338", "75CEC8", "8E3C97",
+                      "56AC4D", "2E2C9B", "EDF171", "8E5029", "553800",
+                      "C46C71", "4A4A4A", "7B7B7B", "A9FF9F", "706DEB",
+                      "B2B2B2"]),
+    ("Apple II Hi-Res", ["000000", "14F53C", "FF44FD", "FFFFFF", "FF6A3C",
+                         "14CDFD"]),
+    ("Game Boy", ["0F380F", "306230", "8BAC0F", "9BBC0F"]),
+    ("PICO-8", ["000000", "1D2B53", "7E2553", "008751", "AB5236", "5F574F",
+                "C2C3C7", "FFF1E8", "FF004D", "FFA300", "FFEC27", "00E436",
+                "29ADFF", "83769C", "FF77A8", "FFCCAA"]),
+    ("Sweetie 16", ["1A1C2C", "5D275D", "B13E53", "EF7D57", "FFCD75",
+                    "A7F070", "38B764", "257179", "29366F", "3B5DC9",
+                    "41A6F6", "73EFF7", "F4F4F4", "94B0C2", "566C86",
+                    "333C57"]),
+    ("NES Subset", ["000000", "FCFCFC", "F8F8F8", "BCBCBC", "7C7C7C",
+                    "A4E4FC", "3CBCFC", "0078F8", "0000FC", "B8B8F8",
+                    "6888FC", "0058F8", "F878F8", "D82800", "FCA044",
+                    "FCE0A8"]),
+    ("EGA 16", ["000000", "0000AA", "00AA00", "00AAAA", "AA0000", "AA00AA",
+                "AAAA00", "AAAAAA", "555555", "5555FF", "55FF55", "55FFFF",
+                "FF5555", "FF55FF", "FFFF55", "FFFFFF"]),
+    ("Atari Subset", ["000000", "6C6C6C", "8E8E8E", "B0B0B0", "D2D2D2",
+                      "F4F4F4", "7C4A00", "A85C00", "D48800", "FFB400",
+                      "004C7C", "0070B0", "0094E4", "00B8FF", "5C007C",
+                      "9C00D4"]),
+    ("MSX", ["000000", "3EB849", "74D07D", "5955E0", "8076F1", "B95E51",
+             "65DBEF", "DB6559", "FF897D", "CCC35E", "DED087", "3AA241",
+             "B766B5", "CCCCCC", "FFFFFF", "212121"]),
+    ("Amiga Workbench", ["0055AA", "FFFFFF", "000000", "FF8800", "6688BB",
+                         "99AACC", "BBCCDD", "EEF4FF"]),
+    ("Monochrome", ["000000", "FFFFFF"]),
+    ("Grayscale 8", ["000000", "242424", "494949", "6D6D6D", "929292",
+                     "B6B6B6", "DBDBDB", "FFFFFF"]),
+    ("Sepia", ["1A0F08", "3B2414", "5C3A21", "7D5233", "9E6B45", "BF8F63",
+               "DFB98F", "F5E6CC"]),
+    ("Sunset", ["1B1035", "4A1E5C", "8C2D5A", "C94B4B", "F07840", "FFB347",
+                "FFD97A", "FFF3C4"]),
+    ("Ocean", ["02182B", "063B5C", "0A5E7A", "0E8CA8", "35B6C9", "7ADCE0",
+               "C4F2F0", "F2FFFE"]),
+    ("Neon", ["05050F", "1B0F4B", "4B0F8C", "FF2E88", "FF7A18", "FFE93C",
+              "2EFF8C", "2ED9FF"]),
+    ("Pastel", ["3A3A5C", "7A7AB8", "B8B8E8", "F2C4CE", "F9E2AE", "BEE3DB",
+                "89B0AE", "555B6E"]),
+    ("Adaptive Levels", []),
+]
+
+
+def palette_glsl():
+    lines = ["int rd_paletteSize(int pal) {"]
+    for i, (_, colors) in enumerate(PALETTES):
+        if colors:
+            lines.append(f"    if (pal == {i}) return {len(colors)};")
+    lines.append("    return 0;")
+    lines.append("}")
+    lines.append("vec3 rd_paletteColor(int pal, int idx) {")
+    for i, (_, colors) in enumerate(PALETTES):
+        for j, hexcol in enumerate(colors):
+            r = int(hexcol[0:2], 16) / 255.0
+            g = int(hexcol[2:4], 16) / 255.0
+            b = int(hexcol[4:6], 16) / 255.0
+            lines.append(f"    if (pal == {i} && idx == {j}) "
+                         f"return vec3({r:.4f}, {g:.4f}, {b:.4f});")
+    lines.append("    return vec3(0.0);")
+    lines.append("}")
+    return "\n".join(lines)
+
+
 PLUGINS.append(plugin(
     "retro-dither", "BGRA Entertainment", "bgra-entertainment", "Retro Dither",
     "BGRA Stylize",
-    "Retro ordered, halftone, line and crosshatch dithering with custom and "
-    "classic palettes, per-channel threshold bias, CRT curvature, scanlines, "
-    "chromatic aberration, phosphor echo, glow and finish.",
+    "Retro dithering like the original: 20 hardware and adaptive palettes, "
+    "12 dither methods from Floyd-Steinberg to Bayer, downscale, threshold, "
+    "grayscale pre-conversion, serpentine scan and external palette image.",
     [
-        E("paletteMode", "Palette",
-          ["Custom Duo", "Custom Quad", "Game Boy", "CGA", "Monochrome",
-           "Sepia", "Sunset", "Ocean"]),
-        C("colorA", "Palette Color A (Dark)", "#0F0F1A"),
-        C("colorB", "Palette Color B", "#3A6EA5"),
-        C("colorC", "Palette Color C", "#C0D6DF"),
-        C("colorD", "Palette Color D (Light)", "#F4F1DE"),
-        F("paletteMix", "Palette / Original Mix (%)", 0, 0, 100),
-        E("patternMode", "Dither Pattern",
-          ["Bayer 2x2", "Bayer 4x4", "Bayer 8x8", "Bayer 16x16", "Halftone",
-           "Checker", "Noise", "Lines", "Crosshatch"]),
-        F("ditherScaleX", "Dither Scale X (px)", 3, 1, 28),
-        F("ditherScaleY", "Dither Scale Y (px)", 3, 1, 28),
-        F("ditherAmount", "Dither Amount (%)", 90, 0, 220),
+        E("palette", "Palette", [name for name, _ in PALETTES], 3),
+        E("ditherMethod", "Dither Method",
+          ["Floyd-Steinberg", "Jarvis-Judice-Ninke", "Stucki", "Atkinson",
+           "Burkes", "Sierra", "Stevenson-Arce", "Bayer 2x2", "Bayer 4x4",
+           "Bayer 8x8", "Bayer 16x16", "Clustered Dot", "Blue Noise (IGN)",
+           "White Noise", "Halftone Dots"], 8),
+        F("downscale", "Downscale (0-8)", 3, 0, 8),
         F("threshold", "Threshold (%)", 50, 0, 100),
-        I("levels", "Levels", 4, 2, 24),
-        E("channelMode", "Channel Mode", ["Luminance", "RGB"]),
-        F("preContrast", "Pre Contrast (%)", 110, 20, 280),
-        F("preBrightness", "Pre Brightness (%)", 100, 0, 220),
-        F("gammaValue", "Pre Gamma", 1, 0.3, 3),
-        F("preSaturation", "Pre Saturation (%)", 100, 0, 220),
-        B("invertDither", "Invert"),
-        A("halftoneAngle", "Halftone Angle", 15),
-        F("dotSharpness", "Dot Sharpness", 1.8, 0.3, 6),
-        E("dotShape", "Dot Shape", ["Round", "Square", "Diamond"]),
-        A("patternRotation", "Pattern Rotation", 0),
-        F("patternOffsetX", "Pattern Offset X (px)", 0, -100, 100),
-        F("patternOffsetY", "Pattern Offset Y (px)", 0, -100, 100),
-        F("biasR", "Threshold Bias Red (%)", 0, -50, 50),
-        F("biasG", "Threshold Bias Green (%)", 0, -50, 50),
-        F("biasB", "Threshold Bias Blue (%)", 0, -50, 50),
-        F("errorAmount", "Error Diffusion Feel (%)", 0, 0, 100),
-        F("blurAmount", "Pre Blur (px)", 0, 0, 24),
-        F("edgeEnhance", "Edge Enhance (%)", 0, 0, 200),
+        B("grayscalePre", "Grayscale Pre-Conversion"),
+        B("serpentine", "Serpentine Scan", True),
+        {"id": "externalPalette", "type": "layerImage",
+         "label": "External Palette Image"},
+        B("useExternalPalette", "Use External Palette"),
+        I("externalPaletteColors", "External Palette Colours", 8, 2, 32),
+        I("adaptiveLevels", "Adaptive Levels Per Channel", 3, 2, 6),
+        F("ditherStrength", "Dither Strength (%)", 100, 0, 200),
+        F("diffusionStrength", "Diffusion Strength (%)", 85, 0, 150),
+        F("brightness", "Brightness (%)", 104, 0, 250),
+        F("contrast", "Contrast (%)", 106, 0, 300),
+        F("saturation", "Saturation (%)", 108, 0, 250),
+        F("hueShift", "Hue Shift (deg)", 0, -180, 180),
+        F("gamma", "Gamma", 1, 0.2, 3),
+        F("paletteMix", "Palette Mix (%)", 100, 0, 100),
+        B("invertColors", "Invert Colours"),
+        F("orderedScale", "Ordered Pattern Scale", 1, 0.5, 4),
+        A("patternAngle", "Pattern Angle", 0),
+        F("pixelAspect", "Pixel Aspect (%)", 100, 50, 200),
         F("scanlineAmount", "Scanlines (%)", 0, 0, 100),
-        F("scanlinePeriod", "Scanline Period (px)", 3, 1, 16),
+        F("scanlinePeriod", "Scanline Period (px)", 4, 2, 16),
         F("crtCurvature", "CRT Curvature (%)", 0, 0, 100),
-        F("chromaticAberration", "Chromatic Aberration (px)", 0, 0, 30),
-        F("interlaceAmount", "Interlace (%)", 0, 0, 100),
-        F("flickerAmount", "Flicker (%)", 0, 0, 100),
-        F("phosphorAmount", "Phosphor Echo (%)", 0, 0, 100),
-        B("respectAlpha", "Respect Layer Alpha", True),
-        F("alphaThreshold", "Alpha Threshold (%)", 4, 0, 90),
-    ] + glow_params(0, 30) + finish_params(),
+        F("crtVignette", "CRT Vignette (%)", 0, 0, 100),
+        F("chromaticFringe", "Chromatic Fringe (px)", 0, 0, 16),
+        F("edgeSharpen", "Edge Sharpen (%)", 0, 0, 100),
+        F("posterizePre", "Posterize Before (%)", 0, 0, 100),
+        B("alphaDither", "Dither Alpha Too"),
+        F("textureOpacity", "Texture Opacity (%)", 100, 0, 100),
+    ] + glow_params(0, 24) + finish_params(),
     [
         preset("default", "Default"),
-        preset("game-boy", "Game Boy",
-               {"paletteMode": 2, "patternMode": 1, "ditherScaleX": 4,
-                "ditherScaleY": 4, "levels": 4, "ccSaturation": 96}),
-        preset("cga", "CGA",
-               {"paletteMode": 3, "patternMode": 1, "ditherScaleX": 3,
-                "ditherScaleY": 3, "preContrast": 126, "biasR": 6, "biasB": -6}),
-        preset("newsprint", "Newsprint Halftone",
-               {"paletteMode": 4, "patternMode": 4, "ditherScaleX": 7,
-                "ditherScaleY": 7, "levels": 2, "halftoneAngle": 22,
-                "grainAmount": 14}),
-        preset("one-bit", "1-Bit",
-               {"paletteMode": 4, "patternMode": 2, "levels": 2,
-                "ditherScaleX": 2, "ditherScaleY": 2, "preContrast": 142}),
-        preset("sepia-print", "Sepia Print",
-               {"paletteMode": 5, "patternMode": 4, "ditherScaleX": 6,
-                "ditherScaleY": 6, "levels": 5, "dotShape": 2,
-                "ccTemperature": 18}),
-        preset("neon-duo", "Neon Duo",
-               {"paletteMode": 0, "colorA": "#12002F", "colorB": "#00F5D4",
-                "patternMode": 2, "ditherScaleX": 3, "ditherScaleY": 3,
-                "glowAmount": 58, "glowColor": "#00F5D4", "glowTint": 62}),
-        preset("rgb-crush", "RGB Crush",
-               {"channelMode": 1, "levels": 3, "patternMode": 1,
-                "preSaturation": 138, "paletteMix": 85, "biasR": 8,
-                "biasG": -4, "biasB": 10}),
-        preset("sunset-poster", "Sunset Poster",
-               {"paletteMode": 6, "patternMode": 3, "levels": 6,
-                "ditherScaleX": 4, "ditherScaleY": 4, "ccSaturation": 122,
-                "vignetteAmount": 30}),
-        preset("ocean-print", "Ocean Print",
-               {"paletteMode": 7, "patternMode": 4, "halftoneAngle": -18,
-                "dotShape": 1, "ditherScaleX": 8, "ditherScaleY": 8,
-                "levels": 5}),
-        preset("crosshatch-ink", "Crosshatch Ink",
-               {"patternMode": 8, "paletteMode": 4, "levels": 3,
-                "ditherScaleX": 6, "ditherScaleY": 6, "preContrast": 128,
-                "grainAmount": 18}),
-        preset("line-screen", "Line Screen",
-               {"patternMode": 7, "paletteMode": 1, "ditherScaleY": 5,
-                "patternRotation": 24, "levels": 5}),
-        preset("crt-terminal", "CRT Terminal",
-               {"paletteMode": 0, "colorA": "#021207", "colorB": "#39FF6A",
-                "patternMode": 1, "scanlineAmount": 46, "crtCurvature": 42,
-                "chromaticAberration": 5, "interlaceAmount": 35,
-                "flickerAmount": 18, "phosphorAmount": 42,
-                "glowAmount": 66, "glowColor": "#39FF6A", "glowTint": 65,
-                "vignetteAmount": 48}),
-        preset("error-diffusion", "Error Diffusion Feel",
-               {"patternMode": 6, "errorAmount": 78, "levels": 5,
-                "paletteMode": 1, "blurAmount": 3, "edgeEnhance": 45}),
+        preset("c64-floyd", "C64 Floyd-Steinberg", {"palette": 3,
+               "ditherMethod": 0}),
+        preset("gameboy", "Game Boy", {"palette": 5, "ditherMethod": 8,
+               "downscale": 4, "grayscalePre": True}),
+        preset("zx-spectrum", "ZX Spectrum", {"palette": 2,
+               "ditherMethod": 9, "downscale": 4}),
+        preset("cga-magenta", "CGA Magenta", {"palette": 1,
+               "ditherMethod": 8, "downscale": 4}),
+        preset("apple-ii", "Apple II", {"palette": 4, "ditherMethod": 0,
+               "downscale": 3}),
+        preset("pico8", "PICO-8", {"palette": 6, "ditherMethod": 8,
+               "downscale": 4}),
+        preset("mono-1bit", "1-Bit Mono", {"palette": 13, "ditherMethod": 0,
+               "downscale": 2, "grayscalePre": True}),
+        preset("atkinson-mac", "Atkinson Mac", {"palette": 14,
+               "ditherMethod": 3, "downscale": 2, "grayscalePre": True}),
+        preset("halftone-print", "Halftone Print", {"palette": 14,
+               "ditherMethod": 14, "downscale": 2, "grayscalePre": True}),
+        preset("blue-noise", "Blue Noise Film", {"palette": 20,
+               "ditherMethod": 12, "downscale": 0, "adaptiveLevels": 4}),
+        preset("crt-tv", "CRT TV", {"palette": 8, "ditherMethod": 9,
+               "scanlineAmount": 55, "crtCurvature": 35, "crtVignette": 45,
+               "chromaticFringe": 3}),
+        preset("neon-retro", "Neon Retro", {"palette": 18,
+               "ditherMethod": 8, "glowAmount": 40}),
+        preset("adaptive-photo", "Adaptive Photo", {"palette": 20,
+               "ditherMethod": 0, "downscale": 1, "adaptiveLevels": 4}),
     ],
-    [(r"""
-float bg_bayer2(vec2 a) {
-    a = floor(a);
-    return fract(a.x * 0.5 + a.y * a.y * 0.75);
-}
-float bg_bayer4(vec2 a) { return bg_bayer2(a * 0.5) * 0.25 + bg_bayer2(a); }
-float bg_bayer8(vec2 a) { return bg_bayer4(a * 0.5) * 0.25 + bg_bayer2(a); }
-float bg_bayer16(vec2 a) { return bg_bayer8(a * 0.5) * 0.25 + bg_bayer2(a); }
-vec3 bg_palette(float t, int mode) {
-    vec3 c0 = colorA.rgb; vec3 c1 = colorB.rgb;
-    vec3 c2 = colorC.rgb; vec3 c3 = colorD.rgb;
-    if (mode == 2) {
-        c0 = fx_lin(vec3(0.06, 0.22, 0.06)); c1 = fx_lin(vec3(0.19, 0.38, 0.19));
-        c2 = fx_lin(vec3(0.55, 0.67, 0.12)); c3 = fx_lin(vec3(0.61, 0.74, 0.06));
-    } else if (mode == 3) {
-        c0 = vec3(0.0); c1 = fx_lin(vec3(0.0, 0.67, 0.67));
-        c2 = fx_lin(vec3(0.67, 0.0, 0.67)); c3 = fx_lin(vec3(0.67, 0.67, 0.67));
-    } else if (mode == 4) {
-        c0 = vec3(0.0); c1 = vec3(0.18); c2 = vec3(0.5); c3 = vec3(1.0);
-    } else if (mode == 5) {
-        c0 = fx_lin(vec3(0.16, 0.09, 0.04)); c1 = fx_lin(vec3(0.42, 0.27, 0.13));
-        c2 = fx_lin(vec3(0.72, 0.55, 0.35)); c3 = fx_lin(vec3(0.95, 0.88, 0.72));
-    } else if (mode == 6) {
-        c0 = fx_lin(vec3(0.13, 0.05, 0.25)); c1 = fx_lin(vec3(0.72, 0.16, 0.35));
-        c2 = fx_lin(vec3(0.98, 0.45, 0.16)); c3 = fx_lin(vec3(1.0, 0.85, 0.42));
-    } else if (mode == 7) {
-        c0 = fx_lin(vec3(0.02, 0.10, 0.22)); c1 = fx_lin(vec3(0.05, 0.36, 0.55));
-        c2 = fx_lin(vec3(0.16, 0.68, 0.72)); c3 = fx_lin(vec3(0.85, 0.97, 0.94));
+    [(FINISH_GLSL + palette_glsl() + r"""
+vec3 rd_nearest(vec3 srgb, int pal) {
+    if (useExternalPalette > 0.5 && externalPalette_connected) {
+        vec3 best = vec3(0.0); float bestDist = 1e9;
+        int count = int(clamp(floor(externalPaletteColors + 0.5), 2.0, 32.0));
+        for (int i = 0; i < 32; ++i) {
+            if (i >= count) break;
+            vec2 puv = vec2((float(i) + 0.5) / float(count), 0.5);
+            vec3 cand = fx_srgb(fx_straight(textureLod(externalPalette, puv, 0.0)).rgb);
+            vec3 d = (srgb - cand) * vec3(0.30, 0.59, 0.11);
+            float dist = dot(d, d);
+            if (dist < bestDist) { bestDist = dist; best = cand; }
+        }
+        return best;
     }
-    if (mode == 0) return mix(c0, c1, clamp(t, 0.0, 1.0));
-    float x = clamp(t, 0.0, 1.0) * 3.0;
-    if (x < 1.0) return mix(c0, c1, x);
-    if (x < 2.0) return mix(c1, c2, x - 1.0);
-    return mix(c2, c3, x - 2.0);
+    if (pal >= 20) {
+        float levels = clamp(floor(adaptiveLevels + 0.5), 2.0, 6.0);
+        return clamp(floor(clamp(srgb, 0.0, 1.0) * (levels - 1.0) + 0.5) /
+                     (levels - 1.0), 0.0, 1.0);
+    }
+    vec3 best = vec3(0.0); float bestDist = 1e9;
+    int count = rd_paletteSize(pal);
+    for (int i = 0; i < 16; ++i) {
+        if (i >= count) break;
+        vec3 cand = rd_paletteColor(pal, i);
+        // Perceptual weighting (redmean approximation).
+        float rMean = (srgb.r + cand.r) * 0.5;
+        vec3 d = srgb - cand;
+        float dist = d.r * d.r * (2.0 + rMean) + d.g * d.g * 4.0 +
+                     d.b * d.b * (3.0 - rMean);
+        if (dist < bestDist) { bestDist = dist; best = cand; }
+    }
+    return best;
+}
+vec3 rd_prepare(vec3 rgb) {
+    vec3 srgb = fx_srgb(rgb);
+    if (abs(hueShift) > 0.01) {
+        vec3 hsv = fx_rgb2hsv(srgb);
+        hsv.x = fract(hsv.x + hueShift / 360.0);
+        srgb = fx_hsv2rgb(hsv);
+    }
+    float lum = dot(srgb, vec3(0.299, 0.587, 0.114));
+    srgb = mix(vec3(lum), srgb, saturation * 0.01);
+    srgb = ((srgb - 0.5) * (contrast * 0.01) + 0.5) * (brightness * 0.01);
+    srgb = pow(clamp(srgb, 0.0, 1.0), vec3(gamma));
+    if (grayscalePre > 0.5)
+        srgb = vec3(dot(srgb, vec3(0.299, 0.587, 0.114)));
+    if (posterizePre > 0.01) {
+        float steps = mix(64.0, 4.0, posterizePre * 0.01);
+        srgb = floor(srgb * steps) / steps;
+    }
+    if (invertColors > 0.5) srgb = 1.0 - srgb;
+    return clamp(srgb, 0.0, 1.0);
 }
 vec4 aurea_main(vec2 uv) {
-    vec2 suv = uv;
     vec2 luv = aurea_layer_uv(uv);
-    if (crtCurvature > 0.05) {
-        vec2 cc = luv - 0.5;
-        float r2 = dot(cc, cc);
-        vec2 warped = 0.5 + cc * (1.0 + crtCurvature * 0.01 * r2 * 0.85);
-        suv = aurea_uv_from_layer(warped);
+    vec2 workUv = uv;
+    if (crtCurvature > 0.01) {
+        vec2 c = luv - 0.5;
+        float r2 = dot(c, c);
+        vec2 curved = 0.5 + c * (1.0 + r2 * crtCurvature * 0.004);
+        workUv = fx_uv(curved * aurea.region.zw);
     }
-    vec2 p = fx_px(suv);
-    vec4 src = fx_straight(fx_src(suv));
-    if (chromaticAberration > 0.05) {
-        vec2 dir = normalize(luv - 0.5 + vec2(1e-4));
-        float ca = chromaticAberration * length(luv - 0.5) * 2.0;
-        src.r = fx_straight(fx_src(suv + fx_uv(dir * ca))).r;
-        src.b = fx_straight(fx_src(suv - fx_uv(dir * ca))).b;
+    vec4 src = fx_straight(fx_src(workUv));
+    vec2 p = fx_px(workUv);
+    float block = 1.0 + floor(downscale + 0.5);
+    vec2 cellSize = vec2(block * pixelAspect * 0.01, block);
+    vec2 cellId = floor(p / cellSize);
+    vec2 cellCenterPx = (cellId + 0.5) * cellSize;
+    vec4 cell = fx_straight(fx_src(fx_uv(cellCenterPx)));
+    if (edgeSharpen > 0.01) {
+        vec4 blurred = fx_blur_src(fx_uv(cellCenterPx), block * 2.0, 16);
+        cell.rgb += (cell.rgb - fx_straight(blurred).rgb) * edgeSharpen * 0.01;
     }
-    vec3 rgb = src.rgb;
-    if (blurAmount > 0.05 || edgeEnhance > 0.05) {
-        vec4 blurred = fx_straight(fx_blur_src(suv, max(blurAmount, 2.0), 16));
-        if (blurAmount > 0.05) rgb = mix(rgb, blurred.rgb, 0.72);
-        rgb += (src.rgb - blurred.rgb) * edgeEnhance * 0.01;
-    }
-    if (phosphorAmount > 0.05) {
-        vec4 echo = fx_straight(fx_src(suv + fx_uv(vec2(-7.0, 2.0))));
-        rgb = mix(rgb, echo.rgb * vec3(0.55, 1.05, 0.62),
-                  phosphorAmount * 0.004);
-    }
-    float lum0 = fx_luma(rgb);
-    rgb = mix(vec3(lum0), rgb, preSaturation * 0.01);
-    rgb = ((rgb - 0.5) * (preContrast * 0.01) + 0.5) * (preBrightness * 0.01);
-    rgb = pow(max(rgb, vec3(0.0)), vec3(gammaValue));
-    vec2 rp = fx_rot(p - vec2(patternOffsetX, patternOffsetY), -patternRotation);
-    vec2 cell = floor(rp / vec2(max(ditherScaleX, 1.0), max(ditherScaleY, 1.0)));
-    int pattern = int(floor(patternMode + 0.5));
-    float thresh = 0.5;
-    if (pattern == 0) thresh = bg_bayer2(cell);
-    else if (pattern == 1) thresh = bg_bayer4(cell);
-    else if (pattern == 2) thresh = bg_bayer8(cell);
-    else if (pattern == 3) thresh = bg_bayer16(cell);
-    else if (pattern == 5) thresh = mod(cell.x + cell.y, 2.0) * 0.75 + 0.125;
-    else if (pattern == 6) thresh = fx_hash(cell + float(seed) * 0.53);
-    else if (pattern == 7) thresh = fract(rp.y / max(ditherScaleY, 1.0));
-    float lv = max(float(levels) - 1.0, 1.0);
-    float bias = (threshold - 50.0) * 0.01;
-    float dith = (thresh - 0.5) * (ditherAmount * 0.01) / lv;
-    if (errorAmount > 0.05) {
-        float neighbour = fx_luma(fx_straight(
-            fx_src(suv + fx_uv(vec2(ditherScaleX, 0.0)))).rgb);
-        dith += (fx_luma(rgb) - neighbour) * errorAmount * 0.006;
-    }
-    vec3 outRgb;
-    int pmode = int(floor(paletteMode + 0.5));
-    if (pattern == 4) {
-        vec2 hp = fx_rot(p, -halftoneAngle)
-                / vec2(max(ditherScaleX * 2.2, 1.0), max(ditherScaleY * 2.2, 1.0));
-        vec2 local = fract(hp) - 0.5;
-        float lum = clamp(fx_luma(rgb) + dith * 0.35 - bias, 0.0, 1.0);
-        if (invertDither > 0.5) lum = 1.0 - lum;
-        float rad = sqrt(clamp(lum, 0.0, 1.0)) * 0.62;
-        int dshape = int(floor(dotShape + 0.5));
-        float dd = length(local);
-        if (dshape == 1) dd = max(abs(local.x), abs(local.y)) * 1.18;
-        else if (dshape == 2) dd = (abs(local.x) + abs(local.y)) * 0.85;
-        float dotMask = 1.0 - smoothstep(rad - 0.06 / dotSharpness,
-                                         rad + 0.06 / dotSharpness, dd);
-        float q = floor(clamp(dotMask, 0.0, 1.0) * lv + 0.5) / lv;
-        outRgb = bg_palette(q, pmode);
-        if (channelMode > 0.5) outRgb = mix(colorA.rgb, rgb, q);
-    } else if (pattern == 8) {
-        float lum = clamp(fx_luma(rgb) - bias, 0.0, 1.0);
-        if (invertDither > 0.5) lum = 1.0 - lum;
-        vec2 hp = rp / vec2(max(ditherScaleX, 1.0), max(ditherScaleY, 1.0));
-        float line1 = step(fract(hp.x + hp.y), lum);
-        float line2 = step(fract(hp.x - hp.y), clamp(lum * 1.5 - 0.45, 0.0, 1.0));
-        float ink = clamp(line1 * 0.72 + line2 * 0.55, 0.0, 1.0);
-        float q = floor(ink * lv + 0.5) / lv;
-        outRgb = bg_palette(q, pmode);
-    } else if (channelMode > 0.5) {
-        vec3 biasV = vec3(biasR, biasG, biasB) * 0.01;
-        vec3 qv = clamp(rgb + dith - bias - biasV, 0.0, 1.0);
-        outRgb = floor(qv * lv + 0.5) / lv;
-        if (invertDither > 0.5) outRgb = 1.0 - outRgb;
-        outRgb = mix(bg_palette(fx_luma(outRgb), pmode), outRgb,
-                     clamp(0.35 + paletteMix * 0.01, 0.0, 1.0));
+    vec3 srgb = rd_prepare(cell.rgb);
+    int pal = int(floor(palette + 0.5));
+    int method = int(floor(ditherMethod + 0.5));
+    float thresh = (threshold - 50.0) * 0.004;
+    vec2 patCell = cellId * orderedScale;
+    if (abs(patternAngle) > 0.01)
+        patCell = fx_rot(cellId, -patternAngle) * orderedScale;
+    float offset = 0.0;
+    float strength = ditherStrength * 0.01;
+    if (method >= 7 && method <= 10) {
+        int order = method - 6;
+        offset = (yy_bayer(floor(patCell), order) - 0.5) * 0.42 * strength;
+    } else if (method == 11) {
+        vec2 m = mod(floor(patCell), 4.0);
+        float d = length(m - 1.5);
+        offset = (clamp(1.0 - d * 0.45, 0.0, 1.0) - 0.5) * 0.5 * strength;
+    } else if (method == 12) {
+        float ign = fract(52.9829189 * fract(dot(cellId,
+                        vec2(0.06711056, 0.00583715))));
+        offset = (ign - 0.5) * 0.34 * strength;
+    } else if (method == 13) {
+        offset = (fx_hash(cellId + float(seed)) - 0.5) * 0.4 * strength;
+    } else if (method == 14) {
+        vec2 m = fract(p / (cellSize * 2.2)) - 0.5;
+        float lum = dot(srgb, vec3(0.299, 0.587, 0.114));
+        offset = (length(m) * 1.4 - (1.0 - lum)) * 0.35 * strength;
     } else {
-        float lum = clamp(fx_luma(rgb) + dith - bias, 0.0, 1.0);
-        float q = floor(lum * lv + 0.5) / lv;
-        if (invertDither > 0.5) q = 1.0 - q;
-        outRgb = bg_palette(q, pmode);
-        vec3 quantised = floor(clamp(rgb, 0.0, 1.0) * lv + 0.5) / lv;
-        outRgb = mix(outRgb, quantised, paletteMix * 0.01);
+        // Error-diffusion approximation: neighbour quantisation error
+        // feedback (true diffusion is sequential; see research doc).
+        float dirSign = 1.0;
+        if (serpentine > 0.5 && mod(cellId.y, 2.0) > 0.5) dirSign = -1.0;
+        vec2 leftPx = cellCenterPx - vec2(cellSize.x * dirSign, 0.0);
+        vec2 topPx = cellCenterPx - vec2(0.0, cellSize.y);
+        vec3 leftCol = rd_prepare(fx_straight(fx_src(fx_uv(leftPx))).rgb);
+        vec3 topCol = rd_prepare(fx_straight(fx_src(fx_uv(topPx))).rgb);
+        vec3 leftErr = leftCol - rd_nearest(leftCol, pal);
+        vec3 topErr = topCol - rd_nearest(topCol, pal);
+        float wLeft = 0.44; float wTop = 0.31;
+        if (method == 3) { wLeft = 0.28; wTop = 0.28; }        // Atkinson
+        else if (method == 1 || method == 2) { wLeft = 0.30; wTop = 0.22; }
+        else if (method == 6) { wLeft = 0.36; wTop = 0.36; }   // Stevenson-Arce
+        vec3 err = (leftErr * wLeft + topErr * wTop) *
+                   (diffusionStrength * 0.01) * strength;
+        srgb = clamp(srgb + err, 0.0, 1.0);
     }
-    float scan = 0.5 + 0.5 * sin(p.y * 6.2831 / max(scanlinePeriod, 1.0));
-    outRgb *= 1.0 - scan * scanlineAmount * 0.0045;
-    if (interlaceAmount > 0.05) {
-        float row = mod(floor(p.y / max(scanlinePeriod, 1.0)), 2.0);
-        outRgb *= 1.0 - row * interlaceAmount * 0.004;
+    vec3 quantized = rd_nearest(clamp(srgb + offset + thresh, 0.0, 1.0), pal);
+    vec3 rgb = fx_lin(mix(srgb, quantized, paletteMix * 0.01));
+    if (chromaticFringe > 0.01) {
+        vec2 fr = fx_uv(vec2(chromaticFringe, 0.0));
+        float rC = fx_straight(fx_src(workUv + fr)).r;
+        float bC = fx_straight(fx_src(workUv - fr)).b;
+        rgb.r = mix(rgb.r, rC, 0.35);
+        rgb.b = mix(rgb.b, bC, 0.35);
     }
-    if (flickerAmount > 0.05) {
-        float fl = fx_hash(vec2(floor(aurea.time.x * 24.0), float(seed)));
-        outRgb *= 1.0 + (fl - 0.5) * flickerAmount * 0.004;
+    if (scanlineAmount > 0.01) {
+        float scan = 0.5 + 0.5 * sin(p.y / max(scanlinePeriod, 1.0) * 6.28318);
+        rgb *= 1.0 - scan * scanlineAmount * 0.005;
     }
-    float alpha = fx_inlayer(suv);
-    if (respectAlpha > 0.5) {
-        float thr = alphaThreshold * 0.01;
-        alpha = smoothstep(thr, thr + 0.12, src.a);
+    if (crtVignette > 0.01) {
+        float d = length(luv - 0.5) * 1.42;
+        rgb *= 1.0 - smoothstep(0.55, 1.05, d) * crtVignette * 0.01;
     }
-    if (crtCurvature > 0.05) {
-        vec2 cc = aurea_layer_uv(suv) - 0.5;
-        alpha *= 1.0 - smoothstep(0.48, 0.52, max(abs(cc.x), abs(cc.y)));
-    }
-    return fx_out(vec4(max(outRgb, vec3(0.0)), clamp(alpha, 0.0, 1.0)));
+    float alpha = cell.a;
+    if (alphaDither > 0.5)
+        alpha = step(yy_bayer(cellId, 2), alpha);
+    alpha *= textureOpacity * 0.01;
+    vec4 result = vec4(max(rgb, vec3(0.0)), clamp(alpha, 0.0, 1.0));
+    if (textureOpacity < 99.5)
+        result.rgb = mix(src.rgb, result.rgb, textureOpacity * 0.01);
+    return fx_out(result);
 }
-""", None),
-     (GLOW_PASS, 0.25),
-     (GLOW_FINAL, None)],
-    64,
+""", None), (GLOW_PASS, 0.25), (GLOW_FINAL, None)],
+    96,
 ))
 
+
 # ---------------------------------------------------------------- Bevelizer
+# Original order: Shape Source, threshold, bevel curve, matcap family/style,
+# bevel size, smoothness, height (-100..100), environment rotation, mapping
+# mode, randomize. Extras after, finish last.
+MATCAP_FAMILIES = ["Crystals", "Matte", "Metallic", "Plastic", "Stylized"]
 PLUGINS.append(plugin(
-    "bevelizer", "Dragoy", "dragoy", "Bevelizer", "Dragoy Stylize",
-    "Bevel and emboss from alpha and luminance height with profile curve, "
-    "inner bevel, texture and brushed-metal height detail, chrome reflection, "
-    "fresnel, drop shadow, glow and a full colour finish.",
+    "bevelizer", "Dragoy", "dragoy", "Bevelizer", "Dragoy 3D",
+    "Matcap bevel shading like the original: shape from luma, alpha or a "
+    "height map, bevel curve, matcap families (crystals, matte, metallic, "
+    "plastic, stylized), size, smoothness, height, environment rotation "
+    "and MatCap or Planar mapping.",
     [
-        F("bevelSize", "Bevel Size (px)", 14, 1, 90),
-        F("bevelDepth", "Bevel Depth (%)", 120, 0, 420),
-        A("lightAngle", "Light Angle", -45),
-        F("lightElevation", "Light Elevation (%)", 55, 2, 100),
-        C("highlightColor", "Highlight Color", "#FFFFFF"),
-        F("highlightAmount", "Highlight Intensity (%)", 85, 0, 320),
-        C("shadowColor", "Shadow Color", "#000000"),
-        F("shadowAmount", "Shadow Intensity (%)", 80, 0, 320),
-        F("smoothness", "Smoothness (px)", 6, 0, 44),
-        E("profileMode", "Edge Profile", ["Round", "Linear", "Sharp", "Step"]),
-        CURVE("profileCurve", "Profile Curve"),
-        E("heightSource", "Height Source",
-          ["Alpha", "Luminance", "Alpha + Luminance", "Red Channel"]),
-        F("heightContrast", "Height Contrast (%)", 110, 20, 320),
-        F("heightGamma", "Height Gamma", 1, 0.3, 3),
-        B("invertHeight", "Invert Height"),
-        E("bevelMode", "Bevel Mode", ["Outer", "Inner", "Emboss"]),
-        F("ambientAmount", "Ambient (%)", 45, 0, 160),
-        F("specularAmount", "Specular (%)", 35, 0, 240),
-        F("specularSharpness", "Specular Sharpness", 24, 2, 160),
-        C("specularColor", "Specular Color", "#FFFFFF"),
-        F("baseMix", "Keep Original (%)", 72, 0, 100),
-        F("innerBevelAmount", "Inner Bevel (%)", 0, 0, 200),
-        F("normalStrengthX", "Normal Strength X (%)", 100, 0, 300),
-        F("normalStrengthY", "Normal Strength Y (%)", 100, 0, 300),
-        E("heightQuality", "Height Quality", ["Draft", "Good", "Best"]),
-        F("textureAmount", "Texture Height (%)", 0, 0, 100),
-        F("textureScale", "Texture Scale (px)", 28, 3, 200),
-        F("brushedAmount", "Brushed Metal (%)", 0, 0, 100),
-        A("brushedAngle", "Brushed Angle", 0),
-        F("chromeAmount", "Chrome Reflection (%)", 0, 0, 200),
-        C("chromeColorA", "Chrome Sky Color", "#BFE3FF"),
-        C("chromeColorB", "Chrome Ground Color", "#2A2A33"),
-        F("fresnelAmount", "Fresnel Rim (%)", 0, 0, 200),
-        C("fresnelColor", "Fresnel Color", "#9FE8FF"),
-        F("dropShadowAmount", "Drop Shadow (%)", 0, 0, 100),
-        F("dropShadowOffsetX", "Drop Shadow X (px)", 8, -80, 80),
-        F("dropShadowOffsetY", "Drop Shadow Y (px)", 10, -80, 80),
-        F("dropShadowBlur", "Drop Shadow Blur (px)", 12, 0, 80),
-        C("dropShadowColor", "Drop Shadow Color", "#000000"),
-    ] + glow_params(0, 40) + finish_params(),
+        E("shapeSource", "Shape Source", ["Alpha", "Luma", "Height Map Layer"]),
+        F("shapeThreshold", "Shape Threshold (%)", 45, 0, 100),
+        CURVE("bevelCurve", "Bevel Curve"),
+        F("curveMix", "Bevel Curve Mix (%)", 70, 0, 100),
+        E("matcapFamily", "MatCap Family", MATCAP_FAMILIES, 2),
+        I("matcapStyle", "MatCap Style", 3, 0, 31),
+        F("bevelSize", "Bevel Size (px)", 22, 1, 160),
+        F("smoothness", "Smoothness (%)", 55, 0, 100),
+        F("bevelHeight", "Height (-100 Inset, +100 Raised)", 72, -100, 100),
+        A("envRotation", "Environment Rotation", 0),
+        E("mappingMode", "Mapping", ["MatCap", "Planar"]),
+        F("randomizeAmount", "Randomize Amount (%)", 0, 0, 100),
+        {"id": "heightMapLayer", "type": "layerImage", "label": "Height Map Layer"},
+        C("matcapColorA", "MatCap Colour A (Shadow)", "#1B2436"),
+        C("matcapColorB", "MatCap Colour B (Mid)", "#8FA8C8"),
+        C("matcapColorC", "MatCap Colour C (Highlight)", "#FFFFFF"),
+        F("customMatcapMix", "Custom Colours Mix (%)", 0, 0, 100),
+        F("envIntensity", "Environment Intensity (%)", 108, 0, 250),
+        F("specularAmount", "Specular Amount (%)", 65, 0, 200),
+        F("specularSize", "Specular Size (%)", 42, 1, 100),
+        F("rimAmount", "Rim Light (%)", 38, 0, 200),
+        C("rimColor", "Rim Colour", "#BFE3FF"),
+        F("edgeHighlight", "Edge Highlight (%)", 30, 0, 200),
+        F("shadowAmount", "Drop Shadow (%)", 35, 0, 100),
+        F("shadowOffsetX", "Shadow Offset X (px)", 6, -80, 80),
+        F("shadowOffsetY", "Shadow Offset Y (px)", 10, -80, 80),
+        F("shadowBlur", "Shadow Blur (px)", 14, 0, 80),
+        F("innerShadow", "Inner Shadow (%)", 22, 0, 100),
+        B("keepOriginalColor", "Tint With Layer Colour"),
+        F("originalColorMix", "Layer Colour Mix (%)", 35, 0, 100),
+        F("backgroundOpacity", "Background Opacity (%)", 0, 0, 100),
+    ] + glow_params(12, 30) + finish_params(),
     [
         preset("default", "Default"),
-        preset("classic-emboss", "Classic Emboss",
-               {"bevelMode": 2, "baseMix": 25, "heightSource": 1,
-                "smoothness": 3, "heightQuality": 2}),
-        preset("chrome-edge", "Chrome Edge",
-               {"specularAmount": 130, "specularSharpness": 72,
-                "highlightAmount": 145, "profileMode": 2, "ccSaturation": 62,
-                "chromeAmount": 95}),
-        preset("soft-pillow", "Soft Pillow",
-               {"bevelSize": 32, "smoothness": 19, "bevelDepth": 70,
-                "highlightAmount": 55, "shadowAmount": 45,
-                "innerBevelAmount": 40}),
-        preset("hard-chisel", "Hard Chisel",
-               {"profileMode": 2, "smoothness": 1, "bevelDepth": 195,
-                "bevelSize": 10, "heightQuality": 2}),
-        preset("gold-bevel", "Gold Bevel",
-               {"highlightColor": "#FFE9A8", "shadowColor": "#4A2C00",
-                "specularAmount": 85, "specularColor": "#FFD700",
-                "ccSaturation": 126, "chromeAmount": 45,
-                "chromeColorA": "#FFF2C4", "chromeColorB": "#5C3A00"}),
-        preset("inner-shadow", "Inner Shadow",
-               {"bevelMode": 1, "highlightAmount": 35, "shadowAmount": 125,
-                "lightAngle": 135, "innerBevelAmount": 70}),
-        preset("neon-rim", "Neon Rim",
-               {"highlightColor": "#00E5FF", "shadowColor": "#FF00A8",
-                "highlightAmount": 155, "shadowAmount": 112, "baseMix": 45,
-                "fresnelAmount": 95, "fresnelColor": "#00E5FF",
-                "glowAmount": 72}),
-        preset("brushed-steel", "Brushed Steel",
-               {"brushedAmount": 72, "brushedAngle": 18, "ccSaturation": 28,
-                "specularAmount": 95, "textureAmount": 22,
-                "textureScale": 9, "chromeAmount": 55}),
-        preset("stone-carve", "Stone Carve",
-               {"textureAmount": 68, "textureScale": 36, "bevelDepth": 165,
-                "ambientAmount": 34, "ccSaturation": 55, "grainAmount": 18,
-                "dropShadowAmount": 45}),
-        preset("glass-bevel", "Glass Bevel",
-               {"baseMix": 88, "highlightAmount": 120, "fresnelAmount": 130,
-                "fresnelColor": "#D8F6FF", "specularSharpness": 96,
-                "smoothness": 10, "glowAmount": 38}),
-        preset("deep-emboss-shadow", "Deep Emboss + Shadow",
-               {"bevelSize": 24, "bevelDepth": 210, "dropShadowAmount": 72,
-                "dropShadowOffsetX": 14, "dropShadowOffsetY": 18,
-                "dropShadowBlur": 20, "innerBevelAmount": 55}),
-        preset("stepped-terrace", "Stepped Terrace",
-               {"profileMode": 3, "heightSource": 1, "bevelSize": 20,
-                "smoothness": 2, "ccSaturation": 118}),
-        preset("warm-copper", "Warm Copper",
-               {"highlightColor": "#FFC9A3", "shadowColor": "#3D1402",
-                "chromeAmount": 62, "chromeColorA": "#FFE0C2",
-                "chromeColorB": "#4A1E05", "ccTemperature": 26,
-                "brushedAmount": 38}),
+        preset("chrome-text", "Chrome Text", {"matcapFamily": 2,
+               "matcapStyle": 1, "bevelSize": 28, "envIntensity": 125}),
+        preset("gold", "Gold", {"matcapFamily": 2, "matcapStyle": 5,
+               "customMatcapMix": 65, "matcapColorA": "#3A2404",
+               "matcapColorB": "#C9922E", "matcapColorC": "#FFF3C4"}),
+        preset("crystal", "Crystal", {"matcapFamily": 0, "matcapStyle": 2,
+               "bevelSize": 34, "specularAmount": 110, "glowAmount": 35}),
+        preset("matte-clay", "Matte Clay", {"matcapFamily": 1,
+               "matcapStyle": 4, "smoothness": 80, "specularAmount": 12}),
+        preset("plastic-toy", "Plastic Toy", {"matcapFamily": 3,
+               "matcapStyle": 6, "customMatcapMix": 55,
+               "matcapColorA": "#5C0A1E", "matcapColorB": "#E8325C",
+               "matcapColorC": "#FFE3EC"}),
+        preset("stylized-toon", "Stylized Toon", {"matcapFamily": 4,
+               "matcapStyle": 3, "edgeHighlight": 70}),
+        preset("inset-engrave", "Inset Engrave", {"bevelHeight": -72,
+               "innerShadow": 60, "shadowAmount": 0}),
+        preset("deep-emboss", "Deep Emboss", {"bevelHeight": 100,
+               "bevelSize": 44, "smoothness": 65}),
+        preset("luma-shape", "Luma Shape", {"shapeSource": 1,
+               "shapeThreshold": 38}),
+        preset("planar-map", "Planar Mapping", {"mappingMode": 1}),
+        preset("rotated-env", "Rotated Environment", {"envRotation": 140}),
+        preset("randomized", "Randomized", {"randomizeAmount": 70}),
+        preset("soft-pillow", "Soft Pillow", {"bevelSize": 60,
+               "smoothness": 92, "bevelHeight": 45, "matcapFamily": 1}),
     ],
-    [(r"""
-float dg_height(vec4 straight) {
-    int mode = int(floor(heightSource + 0.5));
-    float h = straight.a;
-    if (mode == 1) h = fx_luma(straight.rgb) * straight.a;
-    else if (mode == 2) h = straight.a * (0.35 + 0.65 * fx_luma(straight.rgb));
-    else if (mode == 3) h = straight.r * straight.a;
-    h = clamp((h - 0.5) * (heightContrast * 0.01) + 0.5, 0.0, 1.0);
-    h = pow(h, heightGamma);
-    if (invertHeight > 0.5) h = 1.0 - h;
-    return h;
-}
-float dg_height_at(vec2 uv, vec2 offPx) {
-    // Bounded probe: 1/2/4 taps by quality (9 probes max => <=36 taps).
-    int taps = heightQuality > 1.5 ? 4 : (heightQuality > 0.5 ? 2 : 1);
-    vec4 acc = vec4(0.0);
-    for (int k = 0; k < 4; ++k) {
-        if (k >= taps) break;
-        float ang = float(k) * 2.39996323;
-        vec2 jitter = smoothness > 0.05 && taps > 1
-            ? vec2(cos(ang), sin(ang)) * smoothness * 0.55 : vec2(0.0);
-        acc += fx_straight(fx_src(uv + fx_uv(offPx + jitter)));
+    [(FINISH_GLSL + r"""
+vec4 aurea_main(vec2 uv) {
+    vec4 src = fx_straight(fx_src(uv));
+    int source = int(floor(shapeSource + 0.5));
+    float h;
+    if (source == 1) {
+        h = fx_luma(src.rgb);
+    } else if (source == 2 && heightMapLayer_connected) {
+        vec4 hm = fx_straight(textureLod(heightMapLayer, uv, 0.0));
+        h = fx_luma(hm.rgb) * hm.a;
+    } else {
+        h = src.a;
     }
-    return dg_height(acc / float(taps));
+    float thresh = shapeThreshold * 0.01;
+    h = smoothstep(thresh - 0.18, thresh + 0.18, h);
+    float curved = clamp(bevelCurve(clamp(h, 0.0, 1.0)), 0.0, 1.0);
+    h = mix(h, curved, curveMix * 0.01);
+    return fx_out(vec4(vec3(h), src.a));
+}
+""", None),
+     (FINISH_GLSL + r"""
+vec4 aurea_main(vec2 uv) {
+    float radius = mix(1.0, 42.0, smoothness * 0.01) *
+                   clamp(bevelSize / 22.0, 0.4, 3.0);
+    vec4 blurred = fx_blur_tex(fxa, uv, radius, 40);
+    return fx_out(vec4(vec3(blurred.r), blurred.a));
+}
+""", 0.5),
+     (FINISH_GLSL + r"""
+float bv_height(vec2 uv) {
+    return textureLod(fxb, uv, 0.0).r;
+}
+vec3 bv_matcap(vec2 muv, int family, int style) {
+    // Procedural lit-sphere matcaps per family (own analytic shading).
+    float r2 = dot(muv, muv);
+    float nz = sqrt(clamp(1.0 - r2, 0.0, 1.0));
+    vec3 n = normalize(vec3(muv, nz));
+    float styleHue = float(style) * 0.6180339;
+    vec3 baseA; vec3 baseB; vec3 baseC;
+    if (family == 0) {          // Crystals
+        baseA = fx_lin(vec3(0.05, 0.10, 0.28));
+        baseB = fx_lin(vec3(0.35, 0.75, 0.95));
+        baseC = vec3(1.0);
+    } else if (family == 1) {   // Matte
+        baseA = fx_lin(vec3(0.16, 0.15, 0.18));
+        baseB = fx_lin(vec3(0.55, 0.53, 0.58));
+        baseC = fx_lin(vec3(0.92, 0.90, 0.88));
+    } else if (family == 2) {   // Metallic
+        baseA = fx_lin(vec3(0.04, 0.05, 0.09));
+        baseB = fx_lin(vec3(0.45, 0.52, 0.62));
+        baseC = vec3(1.0);
+    } else if (family == 3) {   // Plastic
+        baseA = fx_lin(vec3(0.10, 0.04, 0.16));
+        baseB = fx_lin(vec3(0.75, 0.25, 0.45));
+        baseC = fx_lin(vec3(1.0, 0.85, 0.92));
+    } else {                    // Stylized
+        baseA = fx_lin(vec3(0.08, 0.06, 0.22));
+        baseB = fx_lin(vec3(0.20, 0.65, 0.85));
+        baseC = fx_lin(vec3(1.0, 0.95, 0.65));
+    }
+    // Per-style hue variation.
+    vec3 hsvB = fx_rgb2hsv(fx_srgb(baseB));
+    hsvB.x = fract(hsvB.x + (fract(styleHue) - 0.5) * 0.35);
+    baseB = fx_lin(fx_hsv2rgb(hsvB));
+    if (customMatcapMix > 0.01) {
+        float cm = customMatcapMix * 0.01;
+        baseA = mix(baseA, matcapColorA.rgb, cm);
+        baseB = mix(baseB, matcapColorB.rgb, cm);
+        baseC = mix(baseC, matcapColorC.rgb, cm);
+    }
+    float grad = clamp(n.y * 0.5 + 0.5, 0.0, 1.0);
+    vec3 rgb = grad < 0.55 ? mix(baseA, baseB, grad / 0.55)
+                           : mix(baseB, baseC, (grad - 0.55) / 0.45);
+    // Environment bands (metallic/crystal reflections).
+    float bands = sin((n.y * 2.2 + n.x * 0.7) * 6.28318) * 0.5 + 0.5;
+    float bandAmt = family == 2 ? 0.30 : (family == 0 ? 0.22 : 0.08);
+    rgb *= 1.0 + (bands - 0.5) * bandAmt;
+    if (family == 0) {
+        // Crystal facets: quantised normal angle sparkle.
+        float facet = fx_hash(floor(vec2(atan(n.y, n.x) * 4.0, nz * 5.0)) +
+                              float(style) * 3.7);
+        rgb *= 0.82 + facet * 0.45;
+    }
+    if (family == 4) {
+        float steps = 4.0;
+        rgb = floor(rgb * steps + 0.5) / steps;
+    }
+    vec3 lightDir = normalize(vec3(-0.45, 0.65, 0.75));
+    float spec = pow(max(dot(n, lightDir), 0.0),
+                     mix(90.0, 6.0, specularSize * 0.01));
+    rgb += baseC * spec * specularAmount * 0.012;
+    float rim = pow(1.0 - nz, 2.4);
+    rgb += rimColor.rgb * rim * rimAmount * 0.008;
+    return rgb * (envIntensity * 0.01);
 }
 vec4 aurea_main(vec2 uv) {
     vec4 src = fx_straight(fx_src(uv));
-    vec2 p = fx_px(uv);
-    float bs = max(bevelSize, 1.0);
-    float hC = dg_height_at(uv, vec2(0.0));
-    float hL = dg_height_at(uv, vec2(-bs, 0.0));
-    float hR = dg_height_at(uv, vec2(bs, 0.0));
-    float hU = dg_height_at(uv, vec2(0.0, -bs));
-    float hD = dg_height_at(uv, vec2(0.0, bs));
-    vec2 grad = vec2(hR - hL, hD - hU);
-    if (innerBevelAmount > 0.05) {
-        float ib = max(bs * 0.32, 1.0);
-        vec2 innerGrad = vec2(dg_height_at(uv, vec2(ib, 0.0))
-                            - dg_height_at(uv, vec2(-ib, 0.0)),
-                              dg_height_at(uv, vec2(0.0, ib))
-                            - dg_height_at(uv, vec2(0.0, -ib)));
-        grad -= innerGrad * innerBevelAmount * 0.006;
+    vec4 heightTex = textureLod(fxa, uv, 0.0);
+    float h = bv_height(uv);
+    float stepPx = max(bevelSize * 0.32, 1.0);
+    vec2 ex = fx_uv(vec2(stepPx, 0.0));
+    vec2 ey = fx_uv(vec2(0.0, stepPx));
+    float hx = bv_height(uv + ex) - bv_height(uv - ex);
+    float hy = bv_height(uv + ey) - bv_height(uv - ey);
+    float strength = bevelHeight * 0.045;
+    vec3 normal = normalize(vec3(-hx * strength * 8.0, hy * strength * 8.0, 1.0));
+    int family = int(floor(matcapFamily + 0.5));
+    int style = int(floor(matcapStyle + 0.5));
+    if (randomizeAmount > 0.01) {
+        float jitter = fx_hash(vec2(float(seed), float(style))) - 0.5;
+        family = int(mod(float(family) +
+                         floor(jitter * randomizeAmount * 0.08), 5.0));
+        style = int(mod(float(style) +
+                        floor(jitter * randomizeAmount * 0.6), 32.0));
     }
-    if (textureAmount > 0.05) {
-        vec2 tq = p / max(textureScale, 1.0) + float(seed) * 0.23;
-        float texC = fx_fbm(tq, 4);
-        vec2 texGrad = vec2(fx_fbm(tq + vec2(0.35, 0.0), 4) - texC,
-                            fx_fbm(tq + vec2(0.0, 0.35), 4) - texC);
-        grad += texGrad * textureAmount * 0.012 * src.a;
+    vec2 muv;
+    if (mappingMode > 0.5) {
+        muv = (aurea_layer_uv(uv) - 0.5) * 1.7;
+        muv = fx_rot(muv, -envRotation);
+        muv = clamp(muv + normal.xy * 0.35, -1.0, 1.0);
+    } else {
+        muv = fx_rot(normal.xy, -envRotation);
     }
-    grad += (fx_hash2(fx_px(uv) + float(seed)) - 0.5) * 0.004;
-    int profile = int(floor(profileMode + 0.5));
-    if (profile == 0) grad *= 1.0 - clamp(abs(hC - 0.5) * 1.4, 0.0, 0.85);
-    else if (profile == 2) grad = sign(grad) * pow(abs(grad), vec2(0.55));
-    else if (profile == 3) grad = floor(grad * 4.0 + 0.5) * 0.25;
-    float gradMag = length(grad);
-    if (gradMag > 0.0001) {
-        grad *= clamp(profileCurve(clamp(gradMag, 0.0, 1.0))
-                      / max(gradMag, 0.001), 0.0, 3.0) * 0.62
-              + 0.38;
+    vec3 rgb = bv_matcap(muv, family, style);
+    float slope = clamp(length(vec2(hx, hy)) * 6.0, 0.0, 1.0);
+    rgb += vec3(slope) * edgeHighlight * 0.004;
+    rgb *= 1.0 - (1.0 - h) * innerShadow * 0.004 * step(0.01, bevelHeight);
+    if (keepOriginalColor > 0.5) {
+        float lum = fx_luma(rgb);
+        rgb = mix(rgb, src.rgb * (0.35 + lum * 1.3), originalColorMix * 0.01);
     }
-    int bmode = int(floor(bevelMode + 0.5));
-    if (bmode == 1) grad = -grad;
-    grad *= vec2(normalStrengthX, normalStrengthY) * 0.01;
-    float depth = bevelDepth * 0.01;
-    vec3 normal = normalize(vec3(-grad.x * depth * 2.4, -grad.y * depth * 2.4, 1.0));
-    float elev = clamp(lightElevation * 0.01, 0.02, 1.0);
-    vec2 lightXY = fx_dir(lightAngle) * sqrt(max(1.0 - elev * elev, 0.0));
-    vec3 lightDir = normalize(vec3(lightXY.x, lightXY.y, elev));
-    float diffuse = dot(normal, lightDir);
-    float hi = clamp(diffuse, 0.0, 1.0);
-    float sh = clamp(-diffuse, 0.0, 1.0);
-    vec3 halfVec = normalize(lightDir + vec3(0.0, 0.0, 1.0));
-    float spec = pow(clamp(dot(normal, halfVec), 0.0, 1.0), specularSharpness);
-    float edgeBand = clamp(length(grad) * 2.2, 0.0, 1.0);
-    vec3 rgb = src.rgb * (ambientAmount * 0.01 + (1.0 - ambientAmount * 0.01)
-                          * clamp(diffuse * 0.5 + 0.5, 0.0, 1.4));
-    rgb = mix(rgb, src.rgb, baseMix * 0.01);
-    rgb += highlightColor.rgb * hi * edgeBand * highlightAmount * 0.008;
-    rgb = mix(rgb, shadowColor.rgb, clamp(sh * edgeBand * shadowAmount * 0.008,
-                                           0.0, 0.92));
-    rgb += specularColor.rgb * spec * edgeBand * specularAmount * 0.01;
-    if (brushedAmount > 0.05) {
-        vec2 bq = fx_rot(p, -brushedAngle);
-        float brush = fx_noise(vec2(bq.x * 0.012, bq.y * 0.85)
-                               + float(seed) * 0.31) - 0.5;
-        rgb *= 1.0 + brush * brushedAmount * 0.006;
-        rgb += specularColor.rgb * max(brush, 0.0) * brushedAmount * 0.002
-             * edgeBand;
+    float alpha = clamp(heightTex.r * 1.6, 0.0, 1.0);
+    alpha = max(alpha, src.a * backgroundOpacity * 0.01);
+    vec4 result = vec4(rgb, alpha);
+    if (shadowAmount > 0.01) {
+        vec2 shadowUv = uv - fx_uv(vec2(shadowOffsetX, shadowOffsetY));
+        float shadowA = fx_blur_tex(fxa, shadowUv, shadowBlur, 24).r;
+        vec3 shadowed = result.rgb * (1.0 - shadowA * shadowAmount * 0.006);
+        result.rgb = mix(shadowed, result.rgb, alpha);
+        result.a = clamp(max(alpha, shadowA * shadowAmount * 0.008), 0.0, 1.0);
     }
-    if (chromeAmount > 0.05) {
-        vec3 env = mix(chromeColorB.rgb, chromeColorA.rgb,
-                       clamp(normal.y * 0.5 + 0.5, 0.0, 1.0));
-        env *= 0.65 + 0.7 * pow(clamp(dot(normal, halfVec), 0.0, 1.0), 3.0);
-        rgb = mix(rgb, env, clamp(edgeBand * chromeAmount * 0.006, 0.0, 0.92));
+    if (glowAmount > 0.01) {
+        vec4 blurred = fx_blur_tex(fxa, uv, glowRadius, 24);
+        vec3 glowRgb = mix(blurred.rgb, glowColor.rgb * fx_luma(blurred.rgb),
+                           glowTint * 0.01);
+        result.rgb += glowRgb * glowAmount * 0.003 *
+                      smoothstep(glowThreshold * 0.01,
+                                 glowThreshold * 0.01 + glowSoftness * 0.01,
+                                 fx_luma(rgb));
     }
-    if (fresnelAmount > 0.05) {
-        float fres = pow(clamp(1.0 - normal.z, 0.0, 1.0), 2.2);
-        rgb += fresnelColor.rgb * fres * fresnelAmount * 0.008;
-    }
-    float alpha = max(src.a, edgeBand * 0.35 * step(0.001, hC));
-    if (dropShadowAmount > 0.05) {
-        vec2 shadowUv = uv - fx_uv(vec2(dropShadowOffsetX, dropShadowOffsetY));
-        float shadowA = fx_blur_src(shadowUv, max(dropShadowBlur, 0.5), 24).a;
-        float shadowMask = clamp(shadowA * dropShadowAmount * 0.01
-                                 * (1.0 - alpha), 0.0, 1.0);
-        rgb = mix(dropShadowColor.rgb, rgb, clamp(alpha + (1.0 - shadowMask), 0.0, 1.0));
-        alpha = max(alpha, shadowMask);
-    }
-    return fx_out(vec4(max(rgb, vec3(0.0)), clamp(alpha, 0.0, 1.0)));
+    result.rgb = yy_finish(result.rgb, uv);
+    vec4 comp = fx_composite(result, src, blendMode);
+    if (blendMode < 0.5) comp = result;
+    return fx_out(mix(src, comp, clamp(amount * 0.01, 0.0, 1.0)));
 }
-""", None),
-     (GLOW_PASS, 0.25),
-     (GLOW_FINAL, None)],
-    260,
+""", None)],
+    220,
 ))
 
 # ---------------------------------------------------------------- Tracery
+# Original: blob tracking overlay. Order: colour key, threshold, mask blur,
+# mask preview, bounding box, centre marker, connections, arrows, quality.
+DIGITS = [
+    ["###", "# #", "# #", "# #", "###"],
+    [" # ", "## ", " # ", " # ", "###"],
+    ["## ", "  #", " # ", "#  ", "###"],
+    ["## ", "  #", " # ", "  #", "## "],
+    ["# #", "# #", "###", "  #", "  #"],
+    ["###", "#  ", "## ", "  #", "## "],
+    [" # ", "#  ", "## ", "# #", " # "],
+    ["###", "  #", " # ", " # ", " # "],
+    [" # ", "# #", " # ", "# #", " # "],
+    [" # ", "# #", " ##", "  #", " # "],
+]
+
+
+def digit_glsl():
+    lines = ["float tr_digitRow(int digit, int row) {"]
+    for di, glyph in enumerate(DIGITS):
+        for ri, row in enumerate(glyph):
+            bits = 0
+            for ci, ch in enumerate(row):
+                if ch == "#":
+                    bits |= 1 << (2 - ci)
+            if bits:
+                lines.append(f"    if (digit == {di} && row == {ri}) return {float(bits)};")
+    lines.append("    return 0.0;")
+    lines.append("}")
+    lines.append(r"""
+float tr_digit(int digit, vec2 local) {
+    if (local.x < 0.0 || local.x > 1.0 || local.y < 0.0 || local.y > 1.0)
+        return 0.0;
+    int col = int(clamp(floor(local.x * 3.0), 0.0, 2.0));
+    int row = int(clamp(floor(local.y * 5.0), 0.0, 4.0));
+    float bits = tr_digitRow(digit, row);
+    return mod(floor(bits / exp2(float(2 - col))), 2.0);
+}
+float tr_number(float value, vec2 p, vec2 origin, float digitH) {
+    float digitW = digitH * 0.62;
+    float mask = 0.0;
+    float v = clamp(floor(value + 0.5), 0.0, 9999.0);
+    for (int i = 0; i < 4; ++i) {
+        float place = pow(10.0, float(3 - i));
+        int digit = int(mod(floor(v / place), 10.0));
+        vec2 local = (p - origin - vec2(float(i) * digitW * 1.25, 0.0)) /
+                     vec2(digitW, digitH);
+        mask = max(mask, tr_digit(digit, local));
+    }
+    return mask;
+}
+""")
+    return "\n".join(lines)
+
+
 PLUGINS.append(plugin(
-    "tracery", "Dragoy", "dragoy", "Tracery", "Dragoy Stylize",
-    "Glowing traced contour lines from multi-scale image edges and luminance "
-    "bands, with dash, pulse, sparkle, secondary trace, region fill, reveal "
-    "animation, chromatic offset, glow and a full colour finish.",
+    "tracery", "Dragoy", "dragoy", "Tracery", "Dragoy Tracking",
+    "Blob-tracking overlay like the original: pick a colour, coloured "
+    "regions get bounding boxes, centre markers, connection lines, arrows "
+    "and coordinate readouts, with mask preview and quality presets.",
     [
-        F("edgeThreshold", "Edge Threshold (%)", 16, 0, 90),
-        F("edgeSoftness", "Edge Softness (%)", 22, 1, 100),
-        F("lineWidth", "Line Width (px)", 2.2, 0.5, 26),
-        C("lineColor", "Line Color", "#7FE7FF"),
-        F("lineIntensity", "Line Intensity (%)", 120, 0, 340),
-        E("traceMode", "Trace Mode",
-          ["Luminance Edges", "Color Edges", "Contour Bands", "Alpha Edges"]),
-        F("contourCount", "Contour Bands", 10, 2, 48),
-        F("contourSoftness", "Contour Softness (%)", 35, 1, 100),
-        F("traceProgress", "Trace Progress (%)", 100, 0, 100),
-        F("animateSpeed", "Reveal Speed (cycles/s)", 0, 0, 2),
-        F("animatePhase", "Reveal Phase (%)", 0, 0, 100),
-        E("revealMode", "Reveal By", ["Luminance", "Left to Right", "Radial", "Noise"]),
-        F("revealSoftness", "Reveal Softness (%)", 8, 0, 60),
-        F("backgroundMix", "Background Mix (%)", 28, 0, 100),
-        C("bgColor", "Background Color", "#05070D"),
-        F("bgSaturation", "Background Saturation (%)", 45, 0, 160),
-        F("bgBlur", "Background Blur (px)", 0, 0, 60),
-        F("chromaticOffset", "Chromatic Offset (px)", 1.5, 0, 26),
-        F("hueShift", "Hue Shift by Luma (deg)", 0, 0, 360),
-        F("noiseBreakup", "Noise Breakup (%)", 12, 0, 100),
-        F("breakupScale", "Breakup Scale (px)", 26, 4, 220),
-        F("lineSharpness", "Line Sharpness", 1.8, 0.4, 6),
-        B("invertEdges", "Invert Edges"),
-        F("edgeBlur", "Edge Pre-Blur (px)", 1.5, 0, 24),
-        F("detailAmount", "Detail Trace (%)", 35, 0, 100),
-        F("detailScale", "Detail Scale (%)", 220, 110, 500),
-        F("lineTaper", "Line Taper by Luma (%)", 0, 0, 100),
-        F("dashAmount", "Dash Amount (%)", 0, 0, 100),
-        F("dashLength", "Dash Length (px)", 42, 4, 240),
-        F("dashSpeed", "Dash Speed", 0.6, 0, 4),
-        F("pulseAmount", "Pulse Amount (%)", 0, 0, 100),
-        F("pulseSpeed", "Pulse Speed (Hz)", 0.8, 0, 4),
-        F("sparkleAmount", "Sparkle Amount (%)", 0, 0, 200),
-        F("sparkleSize", "Sparkle Size (px)", 9, 2, 48),
-        F("secondaryAmount", "Secondary Trace (%)", 0, 0, 200),
-        C("secondaryColor", "Secondary Color", "#FF3DCB"),
-        F("secondaryOffset", "Secondary Offset (px)", 7, 0, 60),
-        F("fillAmount", "Region Fill (%)", 0, 0, 100),
-        C("fillColor", "Region Fill Color", "#10233F"),
-        F("alphaFromLines", "Alpha From Lines (%)", 100, 0, 100),
-    ] + glow_params(75, 34) + finish_params(),
+        C("trackColor", "Track Colour", "#FF2E2E"),
+        F("colorThreshold", "Colour Threshold (%)", 42, 0, 100),
+        F("maskBlur", "Mask Blur (px)", 3, 0, 40),
+        B("maskPreview", "Mask Preview"),
+        C("bboxColor", "Bounding Box Colour", "#FF2E2E"),
+        F("bboxBorderWidth", "Box Border Width (px)", 2.5, 0, 24),
+        F("bboxBorderOpacity", "Box Border Opacity (%)", 100, 0, 100),
+        F("bboxFillOpacity", "Box Fill Opacity (%)", 8, 0, 100),
+        B("cornerSegmentsOnly", "Corner Segments Only"),
+        F("cornerLength", "Corner Segment Length (%)", 28, 4, 50),
+        E("centerMarker", "Centre Marker", ["Dot", "Plus", "Cross", "Ring", "None"]),
+        F("markerSize", "Marker Size (px)", 9, 1, 60),
+        C("markerColor", "Marker Colour", "#2EFF5E"),
+        E("connectionMode", "Connections",
+          ["Sequential", "Star", "Full Mesh", "Nearest", "None"]),
+        C("lineColor", "Connection Colour", "#2EFF5E"),
+        F("lineWidth", "Connection Width (px)", 2, 0, 20),
+        F("lineOpacity", "Connection Opacity (%)", 85, 0, 100),
+        B("showArrows", "Show Arrows"),
+        F("arrowSize", "Arrow Size (px)", 14, 2, 60),
+        F("arrowAngle", "Arrow Angle (deg)", 28, 5, 80),
+        F("arrowPosition", "Arrow Position (%)", 62, 0, 100),
+        B("arrowFilled", "Filled Arrows"),
+        E("qualityPreset", "Quality Preset",
+          ["Draft", "Balanced", "High", "Ultra"], 1),
+        F("trackingGrid", "Tracking Grid Cell (px)", 150, 48, 480),
+        F("minBlobCoverage", "Minimum Blob Coverage (%)", 4, 0, 60),
+        B("showCoordinates", "Show Coordinate Readouts"),
+        C("textColor", "Readout Colour", "#FFFFFF"),
+        F("textSize", "Readout Size (px)", 17, 8, 48),
+        B("showIds", "Show Object IDs"),
+        F("overlayOpacity", "Overlay Opacity (%)", 100, 0, 100),
+        F("sourceDim", "Dim Source (%)", 0, 0, 90),
+        B("invertMask", "Invert Mask"),
+    ] + glow_params(18, 22) + finish_params(),
     [
         preset("default", "Default"),
-        preset("neon-trace", "Neon Trace",
-               {"lineColor": "#00F5FF", "glowAmount": 135, "backgroundMix": 12,
-                "lineIntensity": 165, "detailAmount": 55}),
-        preset("blueprint", "Blueprint",
-               {"lineColor": "#DCEEFF", "bgColor": "#123A7A", "backgroundMix": 0,
-                "glowAmount": 15, "traceMode": 2, "contourCount": 14,
-                "contourSoftness": 22}),
-        preset("gold-contour", "Gold Contour",
-               {"lineColor": "#FFC94D", "traceMode": 2, "contourCount": 17,
-                "glowAmount": 58, "bgColor": "#120B02", "fillAmount": 28,
-                "fillColor": "#2A1A05"}),
-        preset("reveal-sweep", "Reveal Sweep",
-               {"traceProgress": 45, "animateSpeed": 0.18, "revealMode": 1,
-                "revealSoftness": 16, "glowAmount": 98}),
-        preset("minimal-lines", "Minimal Lines",
-               {"lineWidth": 1.2, "edgeThreshold": 30, "glowAmount": 0,
-                "backgroundMix": 72, "lineColor": "#FFFFFF",
-                "detailAmount": 12}),
-        preset("chromatic-trace", "Chromatic Trace",
-               {"chromaticOffset": 6.5, "hueShift": 120, "lineIntensity": 145,
-                "secondaryAmount": 65, "secondaryOffset": 10}),
-        preset("dark-glow", "Dark Glow",
-               {"backgroundMix": 5, "bgSaturation": 15, "glowRadius": 72,
-                "glowAmount": 165, "noiseBreakup": 30, "bgBlur": 18}),
-        preset("dashed-circuit", "Dashed Circuit",
-               {"dashAmount": 78, "dashLength": 34, "dashSpeed": 1.2,
-                "lineColor": "#57FF9A", "bgColor": "#031207",
-                "backgroundMix": 8, "glowAmount": 88, "sparkleAmount": 55}),
-        preset("pulse-web", "Pulse Web",
-               {"pulseAmount": 68, "pulseSpeed": 1.3, "detailAmount": 72,
-                "detailScale": 300, "glowAmount": 105, "hueShift": 80}),
-        preset("sparkle-trace", "Sparkle Trace",
-               {"sparkleAmount": 150, "sparkleSize": 7, "lineIntensity": 105,
-                "glowAmount": 120, "backgroundMix": 16}),
-        preset("dual-trace", "Dual Trace",
-               {"secondaryAmount": 110, "secondaryColor": "#FF3DCB",
-                "secondaryOffset": 12, "lineColor": "#00E5FF",
-                "backgroundMix": 10, "glowAmount": 95}),
-        preset("filled-regions", "Filled Regions",
-               {"fillAmount": 62, "fillColor": "#14335E", "traceMode": 2,
-                "contourCount": 9, "backgroundMix": 22, "lineWidth": 3}),
-        preset("film-trace", "Film Trace",
-               {"backgroundMix": 38, "bgBlur": 24, "bgSaturation": 30,
-                "ccContrast": 110, "grainAmount": 20, "vignetteAmount": 38,
-                "lineTaper": 55, "glowAmount": 72}),
+        preset("red-tracking", "Red Tracking", {"trackColor": "#FF2E2E",
+               "bboxColor": "#FF2E2E", "markerColor": "#2EFF5E"}),
+        preset("green-tracking", "Green Tracking", {"trackColor": "#2EFF5E",
+               "bboxColor": "#2EFF5E", "markerColor": "#FF2E2E",
+               "lineColor": "#FF2E2E"}),
+        preset("blue-tracking", "Blue Tracking", {"trackColor": "#2E7CFF",
+               "bboxColor": "#2E7CFF", "markerColor": "#FFE93C",
+               "lineColor": "#FFE93C"}),
+        preset("mask-view", "Mask Preview", {"maskPreview": True}),
+        preset("corners-only", "Corner Brackets", {"cornerSegmentsOnly": True,
+               "bboxFillOpacity": 0, "bboxBorderWidth": 3.5}),
+        preset("star-network", "Star Network", {"connectionMode": 1}),
+        preset("full-mesh", "Full Mesh", {"connectionMode": 2,
+               "lineOpacity": 55}),
+        preset("arrows", "Direction Arrows", {"showArrows": True,
+               "arrowSize": 18}),
+        preset("hud-minimal", "HUD Minimal", {"bboxFillOpacity": 0,
+               "showCoordinates": False, "centerMarker": 1,
+               "lineOpacity": 60}),
+        preset("dense-scene", "Dense Scene", {"trackingGrid": 84,
+               "qualityPreset": 2, "minBlobCoverage": 2}),
+        preset("large-objects", "Large Objects", {"trackingGrid": 280,
+               "minBlobCoverage": 10}),
+        preset("dimmed-source", "Dimmed Source", {"sourceDim": 55,
+               "glowAmount": 35}),
+        preset("cross-markers", "Cross Markers", {"centerMarker": 2,
+               "markerSize": 14, "showIds": True}),
     ],
-    [(r"""
-float dg_prop(vec4 straight) {
-    int mode = int(floor(traceMode + 0.5));
-    if (mode == 3) return straight.a;
-    return fx_luma(straight.rgb) * straight.a;
+    [(FINISH_GLSL + r"""
+vec4 aurea_main(vec2 uv) {
+    vec4 src = fx_straight(fx_src(uv));
+    vec3 srgb = fx_srgb(src.rgb);
+    vec3 key = fx_srgb(trackColor.rgb);
+    float dist = length((srgb - key) * vec3(0.55, 0.75, 0.45));
+    float thresh = colorThreshold * 0.01;
+    float mask = 1.0 - smoothstep(thresh * 0.55, thresh, dist);
+    if (invertMask > 0.5) mask = 1.0 - mask;
+    mask *= src.a;
+    return fx_out(vec4(vec3(mask), mask));
 }
-vec4 dg_sample(vec2 uv, bool blurred) {
-    if (blurred && edgeBlur > 0.05) return fx_straight(fx_blur_src(uv, edgeBlur, 8));
-    return fx_straight(fx_src(uv));
+""", None),
+     (FINISH_GLSL + r"""
+vec4 aurea_main(vec2 uv) {
+    vec4 blurred = fx_blur_tex(fxa, uv, max(maskBlur, 0.01), 32);
+    return fx_out(vec4(vec3(blurred.r), blurred.a));
 }
-float dg_edge(vec2 uv, float w, bool blurred) {
-    vec4 cL = dg_sample(uv + fx_uv(vec2(-w, 0.0)), blurred);
-    vec4 cR = dg_sample(uv + fx_uv(vec2(w, 0.0)), blurred);
-    vec4 cU = dg_sample(uv + fx_uv(vec2(0.0, -w)), blurred);
-    vec4 cD = dg_sample(uv + fx_uv(vec2(0.0, w)), blurred);
-    int mode = int(floor(traceMode + 0.5));
-    float edge = 0.0;
-    if (mode == 1) {
-        edge = (length(cR.rgb - cL.rgb) + length(cD.rgb - cU.rgb)) * 0.55;
-    } else if (mode == 2) {
-        vec4 centre = dg_sample(uv, blurred);
-        float bands = fract(dg_prop(centre) * contourCount);
-        float bandDist = min(bands, 1.0 - bands);
-        float width = 0.03 + contourSoftness * 0.0016;
-        edge = (1.0 - smoothstep(0.0, width / lineSharpness + 0.015, bandDist))
-             * step(0.01, centre.a);
-        return clamp(edge, 0.0, 1.0);
-    } else {
-        edge = abs(dg_prop(cR) - dg_prop(cL)) + abs(dg_prop(cD) - dg_prop(cU));
+""", 0.5),
+     (FINISH_GLSL + digit_glsl() + r"""
+float tr_maskAt(vec2 px) {
+    return textureLod(fxb, fx_uv(px), 0.0).r;
+}
+// Estimate one tracking cell's blob: coverage, blobCenter, bounding box.
+vec4 tr_cellBlob(vec2 cellOrigin, float cellSize, out vec2 bboxMin,
+                 out vec2 bboxMax) {
+    vec2 weighted = vec2(0.0); float total = 0.0;
+    bboxMin = cellOrigin + cellSize; bboxMax = cellOrigin;
+    for (int j = 0; j < 5; ++j) {
+        for (int i = 0; i < 5; ++i) {
+            vec2 samplePx = cellOrigin +
+                (vec2(float(i), float(j)) + 0.5) / 5.0 * cellSize;
+            float m = tr_maskAt(samplePx);
+            weighted += samplePx * m; total += m;
+            if (m > 0.35) {
+                bboxMin = min(bboxMin, samplePx - cellSize * 0.1);
+                bboxMax = max(bboxMax, samplePx + cellSize * 0.1);
+            }
+        }
     }
-    float thr = edgeThreshold * 0.01;
-    float soft = max(edgeSoftness * 0.01, 0.01);
-    edge = smoothstep(thr, thr + soft, edge);
-    return pow(clamp(edge, 0.0, 1.0), lineSharpness);
+    float coverage = total / 25.0;
+    vec2 blobCenter = total > 0.001 ? weighted / total
+                                  : cellOrigin + cellSize * 0.5;
+    return vec4(blobCenter, coverage, total);
+}
+float tr_boxBorder(vec2 p, vec2 bMin, vec2 bMax, float width) {
+    vec2 center = (bMin + bMax) * 0.5;
+    vec2 halfSize = (bMax - bMin) * 0.5;
+    vec2 d = abs(p - center) - halfSize;
+    float outside = length(max(d, vec2(0.0)));
+    float inside = min(max(d.x, d.y), 0.0);
+    float sdf = outside + inside;
+    return 1.0 - smoothstep(width * 0.5 - 1.0, width * 0.5 + 1.0, abs(sdf));
 }
 vec4 aurea_main(vec2 uv) {
     vec4 src = fx_straight(fx_src(uv));
     vec2 p = fx_px(uv);
-    float w = max(lineWidth, 0.5);
-    float edge = dg_edge(uv, w, true);
-    if (detailAmount > 0.05) {
-        float detail = dg_edge(uv, w * detailScale * 0.01, false);
-        edge = clamp(max(edge, detail * detailAmount * 0.01), 0.0, 1.0);
+    if (maskPreview > 0.5) {
+        float m = tr_maskAt(p);
+        vec3 preview = mix(src.rgb * 0.25, trackColor.rgb, m);
+        return fx_out(vec4(yy_finish(preview, uv), 1.0));
     }
-    float secondary = 0.0;
-    if (secondaryAmount > 0.05) {
-        secondary = dg_edge(uv + fx_uv(vec2(secondaryOffset,
-                                            secondaryOffset * 0.62)), w, false);
+    float qualityScale = qualityPreset < 0.5 ? 1.5
+                       : qualityPreset < 1.5 ? 1.0
+                       : qualityPreset < 2.5 ? 0.72 : 0.5;
+    float cellSize = max(trackingGrid * qualityScale, 32.0);
+    vec2 cellId = floor(p / cellSize);
+    vec2 cellOrigin = cellId * cellSize;
+    vec2 bboxMin; vec2 bboxMax;
+    vec4 blob = tr_cellBlob(cellOrigin, cellSize, bboxMin, bboxMax);
+    float coverage = blob.z;
+    bool blobActive = coverage * 100.0 >= minBlobCoverage && coverage > 0.004;
+    vec3 rgb = src.rgb * (1.0 - sourceDim * 0.01);
+    float alpha = src.a;
+    float overlay = overlayOpacity * 0.01;
+    int connMode = int(floor(connectionMode + 0.5));
+    if (blobActive) {
+        // Connection lines to neighbour cell centroids.
+        if (connMode != 4 && lineWidth > 0.01) {
+            vec2 offsets[4];
+            offsets[0] = vec2(1.0, 0.0); offsets[1] = vec2(0.0, 1.0);
+            offsets[2] = vec2(1.0, 1.0); offsets[3] = vec2(-1.0, 1.0);
+            int linkCount = connMode == 0 ? 1 : (connMode == 3 ? 2 : 4);
+            for (int i = 0; i < 4; ++i) {
+                if (i >= linkCount) break;
+                vec2 nOrigin = cellOrigin + offsets[i] * cellSize;
+                vec2 nMin; vec2 nMax;
+                vec4 nBlob = tr_cellBlob(nOrigin, cellSize, nMin, nMax);
+                if (nBlob.z * 100.0 < minBlobCoverage) continue;
+                vec2 target = connMode == 1
+                    ? aurea.region.zw * 0.5 : nBlob.xy;
+                float lineDist = yy_seg(p, blob.xy, target);
+                float lineMask = 1.0 - smoothstep(lineWidth * 0.5 - 1.0,
+                                                  lineWidth * 0.5 + 1.0, lineDist);
+                rgb = mix(rgb, lineColor.rgb,
+                          lineMask * lineOpacity * 0.01 * overlay);
+                alpha = max(alpha, lineMask * overlay);
+                if (showArrows > 0.5) {
+                    vec2 dir = normalize(target - blob.xy + vec2(1e-4));
+                    vec2 tip = mix(blob.xy, target, arrowPosition * 0.01);
+                    float halfAng = radians(arrowAngle);
+                    vec2 wing1 = tip - fx_rot(dir, halfAng) * arrowSize;
+                    vec2 wing2 = tip - fx_rot(dir, -halfAng) * arrowSize;
+                    float arrowDist = min(yy_seg(p, tip, wing1),
+                                          yy_seg(p, tip, wing2));
+                    if (arrowFilled > 0.5)
+                        arrowDist = min(arrowDist, yy_seg(p, wing1, wing2));
+                    float arrowMask = 1.0 - smoothstep(lineWidth * 0.5,
+                                                       lineWidth * 0.5 + 1.5,
+                                                       arrowDist);
+                    rgb = mix(rgb, lineColor.rgb, arrowMask * overlay);
+                    alpha = max(alpha, arrowMask * overlay);
+                }
+            }
+        }
+        // Bounding box fill + border (or corner brackets).
+        vec2 inBox = step(bboxMin, p) * step(p, bboxMax);
+        float fillMask = inBox.x * inBox.y;
+        rgb = mix(rgb, bboxColor.rgb, fillMask * bboxFillOpacity * 0.01 * overlay);
+        float border = tr_boxBorder(p, bboxMin, bboxMax, bboxBorderWidth);
+        if (cornerSegmentsOnly > 0.5) {
+            vec2 boxSize = bboxMax - bboxMin;
+            float cl = cornerLength * 0.01;
+            vec2 rel = (p - bboxMin) / max(boxSize, vec2(1.0));
+            float nearCornerX = step(rel.x, cl) + step(1.0 - cl, rel.x);
+            float nearCornerY = step(rel.y, cl) + step(1.0 - cl, rel.y);
+            border *= clamp(nearCornerX + nearCornerY - 1.0, 0.0, 1.0) +
+                      step(0.5, nearCornerX) * step(0.5, nearCornerY);
+            border = clamp(border, 0.0, 1.0);
+        }
+        rgb = mix(rgb, bboxColor.rgb,
+                  border * bboxBorderOpacity * 0.01 * overlay);
+        alpha = max(alpha, border * overlay);
+        // Centre marker.
+        int marker = int(floor(centerMarker + 0.5));
+        vec2 mp = p - blob.xy;
+        float markerMask = 0.0;
+        if (marker == 0)
+            markerMask = 1.0 - smoothstep(markerSize * 0.5 - 1.0,
+                                          markerSize * 0.5 + 1.0, length(mp));
+        else if (marker == 1)
+            markerMask = max(1.0 - smoothstep(1.5, 2.5, abs(mp.x)),
+                             1.0 - smoothstep(1.5, 2.5, abs(mp.y))) *
+                         step(length(mp), markerSize);
+        else if (marker == 2) {
+            float d1 = abs(mp.x - mp.y) * 0.7071;
+            float d2 = abs(mp.x + mp.y) * 0.7071;
+            markerMask = (1.0 - smoothstep(1.5, 2.5, min(d1, d2))) *
+                         step(length(mp), markerSize);
+        } else if (marker == 3)
+            markerMask = 1.0 - smoothstep(1.5, 2.5,
+                                          abs(length(mp) - markerSize * 0.7));
+        rgb = mix(rgb, markerColor.rgb, markerMask * overlay);
+        alpha = max(alpha, markerMask * overlay);
+        // Coordinate + ID readouts above the box.
+        if (showCoordinates > 0.5) {
+            vec2 textOrigin = vec2(bboxMin.x, bboxMin.y - textSize - 6.0);
+            float textMask = tr_number(blob.x, p, textOrigin, textSize);
+            textMask = max(textMask, tr_number(blob.y, p,
+                textOrigin + vec2(textSize * 3.4, 0.0), textSize));
+            rgb = mix(rgb, textColor.rgb, textMask * overlay);
+            alpha = max(alpha, textMask * overlay);
+        }
+        if (showIds > 0.5) {
+            float idValue = mod(cellId.x * 7.0 + cellId.y * 13.0, 100.0);
+            vec2 idOrigin = vec2(bboxMax.x - textSize * 1.7,
+                                 bboxMin.y - textSize - 6.0);
+            float idMask = tr_number(idValue, p, idOrigin, textSize);
+            rgb = mix(rgb, textColor.rgb, idMask * overlay);
+            alpha = max(alpha, idMask * overlay);
+        }
     }
-    if (invertEdges > 0.5) edge = (1.0 - edge) * src.a;
-    float prog = traceProgress * 0.01;
-    if (animateSpeed > 0.001) {
-        prog = fract(prog + animatePhase * 0.01 + aurea.time.x * animateSpeed);
+    if (glowAmount > 0.01) {
+        float m = fx_blur_tex(fxb, uv, glowRadius, 24).r;
+        vec3 glowRgb = mix(bboxColor.rgb, glowColor.rgb, glowTint * 0.01);
+        rgb += glowRgb * m * glowAmount * 0.0016 *
+               smoothstep(glowThreshold * 0.01,
+                          glowThreshold * 0.01 + glowSoftness * 0.01, m);
     }
-    int reveal = int(floor(revealMode + 0.5));
-    float revealKey = fx_luma(src.rgb);
-    if (reveal == 1) revealKey = aurea_layer_uv(uv).x;
-    else if (reveal == 2) revealKey = length(aurea_layer_uv(uv) - 0.5) * 1.42;
-    else if (reveal == 3) revealKey = fx_fbm(p / 90.0 + float(seed) * 0.31, 3);
-    float rSoft = max(revealSoftness * 0.01, 0.005);
-    float revealMask = 1.0 - smoothstep(prog - rSoft, prog + rSoft * 0.4, revealKey);
-    if (traceProgress >= 99.5 && animateSpeed < 0.001) revealMask = 1.0;
-    float breakup = fx_noise(p / max(breakupScale, 1.0) + float(seed) * 0.77);
-    edge *= revealMask
-          * clamp(1.0 - noiseBreakup * 0.01 * (breakup - 0.35), 0.0, 1.2);
-    secondary *= revealMask;
-    if (dashAmount > 0.05) {
-        float dashPhase = fract((p.x + p.y) / max(dashLength, 1.0)
-                                - aurea.time.x * dashSpeed);
-        float dashMask = step(dashPhase, 0.58);
-        edge *= mix(1.0, dashMask, dashAmount * 0.01);
-    }
-    float taper = mix(1.0, clamp(fx_luma(src.rgb) * 1.5, 0.0, 1.0),
-                      lineTaper * 0.01);
-    float pulse = 1.0 + sin(aurea.time.x * pulseSpeed * 6.2831
-                            + fx_luma(src.rgb) * 6.2831) * pulseAmount * 0.006;
-    vec3 lineRgb = lineColor.rgb;
-    if (hueShift > 0.05) {
-        vec3 hsv = fx_rgb2hsv(fx_srgb(lineRgb));
-        hsv.x = fract(hsv.x + fx_luma(src.rgb) * hueShift / 360.0);
-        lineRgb = fx_lin(fx_hsv2rgb(hsv));
-    }
-    float edgeR = edge;
-    float edgeB = edge;
-    if (chromaticOffset > 0.05) {
-        vec4 sR = fx_straight(fx_src(uv + fx_uv(vec2(chromaticOffset, 0.0))));
-        vec4 sB = fx_straight(fx_src(uv - fx_uv(vec2(chromaticOffset, 0.0))));
-        edgeR = edge * (0.55 + 0.9 * sR.r);
-        edgeB = edge * (0.55 + 0.9 * sB.b);
-    }
-    vec3 bgSrc = src.rgb;
-    if (bgBlur > 0.05) {
-        bgSrc = fx_straight(fx_blur_src(uv, bgBlur, 24)).rgb;
-    }
-    vec3 bg = mix(bgColor.rgb, bgSrc, backgroundMix * 0.01);
-    float bgLum = fx_luma(bg);
-    bg = mix(vec3(bgLum), bg, bgSaturation * 0.01);
-    vec3 rgb = bg;
-    if (fillAmount > 0.05) {
-        float fillMask = clamp(fx_luma(src.rgb) * 1.3, 0.0, 1.0)
-                       * (1.0 - clamp(edge, 0.0, 1.0)) * src.a;
-        rgb = mix(rgb, fillColor.rgb, fillMask * fillAmount * 0.01);
-    }
-    float intensity = lineIntensity * 0.01 * taper * pulse;
-    rgb.r += lineRgb.r * edgeR * intensity;
-    rgb.g += lineRgb.g * edge * intensity;
-    rgb.b += lineRgb.b * edgeB * intensity;
-    rgb += secondaryColor.rgb * secondary * secondaryAmount * 0.008 * taper;
-    if (sparkleAmount > 0.05) {
-        vec2 cell = floor(p / max(sparkleSize, 1.0));
-        float srnd = fx_hash(cell + float(seed) * 0.67);
-        float spark = step(0.93, srnd) * clamp(edge * 2.2, 0.0, 1.0)
-                    * (0.5 + 0.5 * sin(aurea.time.x * 13.0 + srnd * 50.0));
-        rgb += vec3(1.0) * spark * sparkleAmount * 0.01;
-    }
-    float alpha = max(src.a * max(backgroundMix * 0.01, step(0.001, bgColor.a)),
-                      clamp(edge, 0.0, 1.0) * alphaFromLines * 0.01);
-    alpha = max(alpha, fx_inlayer(uv) * (1.0 - backgroundMix * 0.01));
-    alpha = max(alpha, clamp(secondary, 0.0, 1.0) * secondaryAmount * 0.004);
-    return fx_out(vec4(max(rgb, vec3(0.0)), clamp(alpha, 0.0, 1.0)));
+    rgb = yy_finish(rgb, uv);
+    vec4 result = vec4(max(rgb, vec3(0.0)), clamp(alpha, 0.0, 1.0));
+    vec4 comp = fx_composite(result, src, blendMode);
+    if (blendMode < 0.5) comp = result;
+    return fx_out(mix(src, comp, clamp(amount * 0.01, 0.0, 1.0)));
 }
-""", None),
-     (GLOW_PASS, 0.25),
-     (GLOW_FINAL, None)],
-    300,
+""", None)],
+    260,
 ))
 
 
 def main():
     for slug, manifest, shaders in PLUGINS:
-        folder = ROOT / "plugins" / slug
-        folder.mkdir(parents=True, exist_ok=True)
-        # App rejects empty preset sets: list all defaults explicitly.
-        for _pr in manifest.get("presets", []):
-            if not _pr.get("set"):
-                _pr["set"] = {_p["id"]: _p["default"] for _p in manifest["params"]
-                              if _p["type"] not in ("curve", "gradient", "layerImage", "layer")
-                              and "default" in _p}
-        (folder / "plugin.json").write_text(
-            json.dumps(manifest, indent=2, ensure_ascii=False) + "\n")
+        # Default preset must list every param default explicitly (app rule).
+        defaults = {}
+        for p in manifest["params"]:
+            if p["type"] in ("curve", "gradient", "layerImage", "layer"):
+                continue
+            defaults[p["id"]] = p["default"]
+        for pr in manifest["presets"]:
+            merged = dict(defaults)
+            merged.update(pr["set"])
+            pr["set"] = merged
+            assert pr["set"], (slug, pr["id"])
+        out = ROOT / "plugins" / slug
+        out.mkdir(parents=True, exist_ok=True)
+        (out / "plugin.json").write_text(json.dumps(manifest, indent=2) + "\n")
         for fname, body in shaders.items():
-            header = (f"// {manifest['name']['en']} - {fname}\n"
-                      f"// Generated by tools/batches/andrewyang_bgra_dragoy.py\n")
-            (folder / fname).write_text(header + SHARED + "\n" + body.strip() + "\n")
+            (out / fname).write_text(SHARED.rstrip() + "\n\n" + body.strip() + "\n")
         print(f"{slug}: {len(manifest['params'])} params, "
-              f"{len(manifest['presets'])} presets, {len(shaders)} pass(es)")
+              f"{len(manifest['presets'])} presets, {len(shaders)} passes")
 
 
 if __name__ == "__main__":

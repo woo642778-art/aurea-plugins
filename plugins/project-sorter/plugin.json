@@ -1,0 +1,288 @@
+{
+  "aureaPlugin": 3.1,
+  "id": "community.leyero.project-sorter",
+  "version": "1.0.0",
+  "author": "aurea-plugins (independent implementation)",
+  "name": {
+    "en": "Project Sorter",
+    "pt-BR": "Project Sorter"
+  },
+  "description": {
+    "en": "Sort and organise layers by type, name or timing, prefix names by type, number layers, select by type and report on the comp. Independent implementation for AUREA; not affiliated with Leyero.",
+    "pt-BR": "Sort and organise layers by type, name or timing, prefix names by type, number layers, select by type and report on the comp. Independent implementation for AUREA; not affiliated with Leyero."
+  },
+  "category": "Leyero Tools",
+  "kind": "panel",
+  "script": "main.js",
+  "permissions": {
+    "clipboard": true
+  },
+  "ui": {
+    "panels": [
+      {
+        "id": "main",
+        "title": "Project Sorter",
+        "icon": "list",
+        "placement": [
+          "editor.panel"
+        ],
+        "controls": [
+          {
+            "id": "sorterSortBtn",
+            "type": "button",
+            "label": "Sort Layers",
+            "onClick": "sorterSort",
+            "style": "primary"
+          },
+          {
+            "id": "sorterBy",
+            "type": "choice",
+            "label": "Sort By",
+            "options": [
+              "Media Type",
+              "Name A-Z",
+              "Name Z-A",
+              "In Point",
+              "Duration (long first)",
+              "Duration (short first)"
+            ],
+            "default": 0
+          },
+          {
+            "id": "sorterStatus",
+            "type": "label",
+            "text": "Sort reorders the layer stack."
+          },
+          {
+            "id": "sorterTabs",
+            "type": "tabs",
+            "children": [
+              {
+                "id": "sorterTabBrowse",
+                "type": "section",
+                "title": "Browse",
+                "collapsed": false,
+                "children": [
+                  {
+                    "id": "sorterSearch",
+                    "type": "text",
+                    "label": "Search Layers",
+                    "default": "",
+                    "placeholder": "name or type",
+                    "multiline": false,
+                    "maxLength": 2000
+                  },
+                  {
+                    "id": "sorterSearchBtn",
+                    "type": "button",
+                    "label": "Search",
+                    "onClick": "sorterSearchChanged",
+                    "style": "secondary"
+                  },
+                  {
+                    "id": "sorterList",
+                    "type": "list",
+                    "label": "Layers",
+                    "items": [],
+                    "onSelect": "sorterPicked"
+                  },
+                  {
+                    "id": "sorterRefreshBtn",
+                    "type": "button",
+                    "label": "Refresh List",
+                    "onClick": "sorterRefresh",
+                    "style": "secondary"
+                  }
+                ]
+              },
+              {
+                "id": "sorterTabRules",
+                "type": "section",
+                "title": "Rules",
+                "collapsed": false,
+                "children": [
+                  {
+                    "id": "sorterScope",
+                    "type": "choice",
+                    "label": "Apply To",
+                    "options": [
+                      "All Layers",
+                      "Selected Layers"
+                    ],
+                    "default": 0
+                  },
+                  {
+                    "id": "sorterReverse",
+                    "type": "toggle",
+                    "label": "Reverse Order",
+                    "default": false
+                  },
+                  {
+                    "id": "sorterPrefixText",
+                    "type": "text",
+                    "label": "Custom Prefix",
+                    "default": "",
+                    "placeholder": "blank = by type, e.g. TXT_",
+                    "multiline": false,
+                    "maxLength": 2000
+                  },
+                  {
+                    "id": "sorterRow1",
+                    "type": "row",
+                    "children": [
+                      {
+                        "id": "sorterPrefixBtn",
+                        "type": "button",
+                        "label": "Prefix by Type",
+                        "onClick": "sorterPrefix",
+                        "style": "secondary"
+                      },
+                      {
+                        "id": "sorterStripBtn",
+                        "type": "button",
+                        "label": "Strip Prefixes",
+                        "onClick": "sorterStripPrefix",
+                        "style": "secondary"
+                      }
+                    ]
+                  },
+                  {
+                    "id": "sorterStart",
+                    "type": "ruler",
+                    "label": "Number From",
+                    "default": 1,
+                    "unit": "",
+                    "step": 1,
+                    "min": 0,
+                    "max": 999
+                  },
+                  {
+                    "id": "sorterNumberBtn",
+                    "type": "button",
+                    "label": "Append Numbers",
+                    "onClick": "sorterNumber",
+                    "style": "secondary"
+                  },
+                  {
+                    "id": "sorterRuleName",
+                    "type": "text",
+                    "label": "Rule Name",
+                    "default": "",
+                    "placeholder": "e.g. Edit Bay",
+                    "multiline": false,
+                    "maxLength": 2000
+                  },
+                  {
+                    "id": "sorterRow2",
+                    "type": "row",
+                    "children": [
+                      {
+                        "id": "sorterSaveRuleBtn",
+                        "type": "button",
+                        "label": "Save Rule",
+                        "onClick": "sorterSaveRule",
+                        "style": "secondary"
+                      },
+                      {
+                        "id": "sorterDelRuleBtn",
+                        "type": "button",
+                        "label": "Delete Rule",
+                        "onClick": "sorterDeleteRule",
+                        "style": "secondary"
+                      }
+                    ]
+                  },
+                  {
+                    "id": "sorterRules",
+                    "type": "list",
+                    "label": "Saved Rules",
+                    "items": [],
+                    "onSelect": "sorterLoadRule"
+                  }
+                ]
+              },
+              {
+                "id": "sorterTabSelect",
+                "type": "section",
+                "title": "Select & Report",
+                "collapsed": false,
+                "children": [
+                  {
+                    "id": "sorterType",
+                    "type": "choice",
+                    "label": "Layer Type",
+                    "options": [
+                      "Text",
+                      "Shape",
+                      "Video",
+                      "Image",
+                      "Audio",
+                      "Null",
+                      "Camera",
+                      "Light",
+                      "Adjustment"
+                    ],
+                    "default": 0
+                  },
+                  {
+                    "id": "sorterSelectBtn",
+                    "type": "button",
+                    "label": "Select This Type",
+                    "onClick": "sorterSelectType",
+                    "style": "primary"
+                  },
+                  {
+                    "id": "sorterMarker",
+                    "type": "toggle",
+                    "label": "Drop Marker on Report",
+                    "default": false
+                  },
+                  {
+                    "id": "sorterReportBtn",
+                    "type": "button",
+                    "label": "Comp Report",
+                    "onClick": "sorterReport",
+                    "style": "secondary"
+                  },
+                  {
+                    "id": "sorterReportText",
+                    "type": "text",
+                    "label": "Report",
+                    "default": "",
+                    "placeholder": "",
+                    "multiline": true,
+                    "maxLength": 2000
+                  },
+                  {
+                    "id": "sorterCopyBtn",
+                    "type": "button",
+                    "label": "Copy Report",
+                    "onClick": "sorterCopyReport",
+                    "style": "secondary"
+                  }
+                ]
+              }
+            ]
+          }
+        ],
+        "onOpen": "sorterOpen"
+      }
+    ],
+    "actions": [
+      {
+        "id": "openMenu",
+        "title": "Project Sorter",
+        "icon": "list",
+        "placement": "editor.menu",
+        "panel": "main"
+      },
+      {
+        "id": "openToolbar",
+        "title": "Project Sorter",
+        "icon": "list",
+        "placement": "layer.toolbar",
+        "panel": "main"
+      }
+    ]
+  }
+}

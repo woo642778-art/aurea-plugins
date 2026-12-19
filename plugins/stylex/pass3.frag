@@ -112,15 +112,126 @@ float fx_voronoi(vec2 q_p, out vec2 q_id, out float q_edge) {
     return sqrt(q_f1);
 }
 
+
 int vm_taps() {
     int qi = int(floor(quality + 0.5));
-    if (qi == 0) return 12;
-    if (qi == 1) return 24;
+    if (qi == 0) return 16;
+    if (qi == 1) return 28;
     if (qi == 3) return 56;
     return 40;
 }
+float vm_soft(float x, float knee) {
+    return x / (1.0 + abs(x) / max(knee, 0.001));
+}
+vec3 vm_core(vec3 d, float thr) {
+    float m = length(d);
+    float keep = smoothstep(thr, thr * 3.0 + 0.02, m);
+    return d * keep;
+}
+float vm_ign(vec2 px) {
+    return fract(52.9829189 * fract(dot(px, vec2(0.06711056, 0.00583715))));
+}
+vec2 vm_sobel(vec2 uv, float radiusPx) {
+    vec2 ox = fx_uv(vec2(radiusPx, 0.0));
+    vec2 oy = fx_uv(vec2(0.0, radiusPx));
+    float tl = fx_luma(fx_src(uv - ox - oy).rgb);
+    float tc = fx_luma(fx_src(uv - oy).rgb);
+    float tr = fx_luma(fx_src(uv + ox - oy).rgb);
+    float ml = fx_luma(fx_src(uv - ox).rgb);
+    float mr = fx_luma(fx_src(uv + ox).rgb);
+    float bl = fx_luma(fx_src(uv - ox + oy).rgb);
+    float bc = fx_luma(fx_src(uv + oy).rgb);
+    float br = fx_luma(fx_src(uv + ox + oy).rgb);
+    return vec2((tr + 2.0 * mr + br) - (tl + 2.0 * ml + bl),
+                (bl + 2.0 * bc + br) - (tl + 2.0 * tc + tr)) * 0.25;
+}
+float vm_edge(vec2 uv, float radiusPx) {
+    return clamp(length(vm_sobel(uv, radiusPx)) * 2.2, 0.0, 1.0);
+}
+// Edge-aware bilateral base of the source (premultiplied in/out).
+vec4 vm_bilateral_src(vec2 uv, float radiusPx, float sigmaPct, int taps) {
+    vec4 centre = fx_straight(fx_src(uv));
+    float sigma = max(sigmaPct * 0.01, 0.015);
+    vec4 acc = vec4(0.0);
+    float wSum = 0.0;
+    for (int i = 0; i < 56; ++i) {
+        if (i >= taps) break;
+        float t = (float(i) + 0.5) / float(taps);
+        float ang = float(i) * 2.39996323;
+        float rad = radiusPx * sqrt(t);
+        vec4 s = fx_src(uv + fx_uv(vec2(cos(ang), sin(ang)) * rad));
+        vec3 d = fx_straight(s).rgb - centre.rgb;
+        float w = exp(-2.0 * t) *
+                  exp(-dot(d, d) / (2.0 * sigma * sigma));
+        acc += s * w;
+        wSum += w;
+    }
+    return acc / max(wSum, 0.001);
+}
+// Skin mask: ellipse in chroma space (tone-robust), broad luma gate.
+float vm_skin(vec3 rgb, float sensitivity) {
+    vec3 s = fx_srgb(max(rgb, vec3(0.0)));
+    float lum = dot(s, vec3(0.299, 0.587, 0.114));
+    vec2 chroma = vec2((s.b - lum) * 0.564, (s.r - lum) * 0.713);
+    vec2 centre = vec2(-0.055, 0.085);
+    vec2 radii = vec2(0.075, 0.085) * (0.55 + sensitivity * 0.009);
+    vec2 q = (chroma - centre) / radii;
+    float m = exp(-dot(q, q) * 1.6);
+    m *= smoothstep(0.04, 0.18, lum) * (1.0 - smoothstep(0.92, 1.05, lum));
+    return clamp(m, 0.0, 1.0);
+}
+float vm_sky(vec3 rgb) {
+    vec3 hsv = fx_rgb2hsv(fx_srgb(max(rgb, vec3(0.0))));
+    return smoothstep(0.15, 0.04, abs(hsv.x - 0.58)) *
+           smoothstep(0.08, 0.32, hsv.y) *
+           smoothstep(0.25, 0.6, hsv.z);
+}
+vec3 vm_rgb2hsl(vec3 c) {
+    float mx = max(max(c.r, c.g), c.b);
+    float mn = min(min(c.r, c.g), c.b);
+    float l = (mx + mn) * 0.5;
+    float d = mx - mn;
+    if (d < 0.0001) return vec3(0.0, 0.0, l);
+    float s = d / max(1.0 - abs(2.0 * l - 1.0), 0.001);
+    float h = 0.0;
+    if (mx == c.r) h = mod((c.g - c.b) / d, 6.0);
+    else if (mx == c.g) h = (c.b - c.r) / d + 2.0;
+    else h = (c.r - c.g) / d + 4.0;
+    return vec3(h / 6.0, clamp(s, 0.0, 1.0), l);
+}
+vec3 vm_hsl2rgb(vec3 hsl) {
+    float c = (1.0 - abs(2.0 * hsl.z - 1.0)) * hsl.y;
+    float x = c * (1.0 - abs(mod(hsl.x * 6.0, 2.0) - 1.0));
+    float m = hsl.z - c * 0.5;
+    vec3 rgb = vec3(0.0);
+    float h6 = hsl.x * 6.0;
+    if (h6 < 1.0) rgb = vec3(c, x, 0.0);
+    else if (h6 < 2.0) rgb = vec3(x, c, 0.0);
+    else if (h6 < 3.0) rgb = vec3(0.0, c, x);
+    else if (h6 < 4.0) rgb = vec3(0.0, x, c);
+    else if (h6 < 5.0) rgb = vec3(x, 0.0, c);
+    else rgb = vec3(c, 0.0, x);
+    return rgb + m;
+}
+// HSL + density adjustment, weighted. Saturation is subtractive: raising
+// it darkens slightly instead of brightening (filmic density behaviour).
+vec3 vm_hsld(vec3 rgb, float hueDeg, float satPct, float lightPct,
+             float densityPct, float w) {
+    if (w < 0.001) return rgb;
+    vec3 hsl = vm_rgb2hsl(fx_srgb(max(rgb, vec3(0.0))));
+    hsl.x = fract(hsl.x + hueDeg / 360.0 * w);
+    float satScale = 1.0 + satPct * 0.01 * w;
+    hsl.y = clamp(hsl.y * satScale, 0.0, 1.0);
+    hsl.z = clamp(hsl.z * (1.0 - max(satPct, 0.0) * 0.0012 * w) +
+                  lightPct * 0.01 * w * hsl.z * (1.0 - hsl.z) * 2.2,
+                  0.0, 1.0);
+    vec3 outRgb = fx_lin(vm_hsl2rgb(hsl));
+    float dens = exp(densityPct * 0.008 * w);
+    outRgb = pow(max(outRgb, vec3(0.0)), vec3(dens));
+    return mix(rgb, outRgb, clamp(w, 0.0, 1.0));
+}
 vec3 vm_grade(vec3 rgb) {
-    rgb *= vec3(1.0 + temperature * 0.0022, 1.0 + tintShift * 0.0013,
+    rgb *= vec3(1.0 + temperature * 0.0022, 1.0,
                 1.0 - temperature * 0.0022);
     float lum = fx_luma(rgb);
     rgb = mix(vec3(lum), rgb, saturation * 0.01);
@@ -132,45 +243,6 @@ vec3 vm_grade(vec3 rgb) {
     rgb = (rgb - 0.18) * (1.0 + contrast * 0.01) + 0.18 +
           brightness * 0.004;
     rgb = pow(max(rgb, vec3(0.0)), vec3(1.0 / max(gamma, 0.05)));
-    if (curveAmount > 0.01) {
-        float l2 = clamp(fx_luma(rgb), 0.0, 1.0);
-        float mapped = toneCurve(l2);
-        float scale = mix(1.0, mapped / max(l2, 0.001), curveAmount * 0.01);
-        rgb *= clamp(scale, 0.0, 4.0);
-    }
-    return rgb;
-}
-vec3 vm_post(vec3 rgb, vec2 uv, vec4 glowTex) {
-    float pulse = 1.0 + pulseAmount * 0.01 *
-                  sin(aurea.time.x * pulseSpeed * 6.2831853);
-    vec3 glowCol = glowTex.rgb * glowTint.rgb *
-                   (glowAmount * 0.01) * pulse;
-    int gm = int(floor(glowBlend + 0.5));
-    if (gm == 1) rgb = rgb + glowCol - rgb * clamp(glowCol, 0.0, 1.0);
-    else if (gm == 2) rgb = fx_blend(rgb, clamp(rgb + glowCol, 0.0, 1.0),
-                                      5.0);
-    else if (gm == 3) rgb = fx_blend(rgb, clamp(rgb + glowCol, 0.0, 1.0),
-                                      4.0);
-    else rgb = rgb + glowCol;
-    float lum = clamp(fx_luma(rgb), 0.0, 1.0);
-    vec2 cell = floor(fx_px(uv) / max(grainSize, 0.25)) +
-                vec2(grainAnimate > 0.5 ? floor(aurea.time.y) * 13.0 : 0.0,
-                     float(seed));
-    vec3 gCol = vec3(fx_hash(cell + 1.7), fx_hash(cell + 4.3),
-                     fx_hash(cell + 8.9)) - 0.5;
-    vec3 grain = mix(vec3(fx_hash(cell) - 0.5), gCol,
-                     grainChroma * 0.01);
-    rgb += grain * grainAmount * 0.0035 *
-           (1.0 - abs(lum - 0.4) * 0.8);
-    vec2 radial = aurea_layer_uv(uv) - vec2(0.5);
-    radial.x *= max(aurea.region.z / max(aurea.region.w, 1.0), 0.2);
-    float vd = length(radial);
-    float vIn = vignetteSize * 0.007;
-    float vOut = vIn + vignetteSoftness * 0.008 + 0.01;
-    float vig = smoothstep(vIn, vOut, vd) * vignetteAmount * 0.01;
-    rgb = mix(rgb, vignetteColor.rgb, clamp(vig, 0.0, 1.0));
-    rgb += vec3((fx_hash(fx_px(uv) + float(seed) * 1.31) - 0.5) *
-                ditherAmount * 0.002);
     return rgb;
 }
 vec4 vm_finish(vec4 orig, vec3 rgb, float alpha) {
@@ -181,137 +253,30 @@ vec4 vm_finish(vec4 orig, vec3 rgb, float alpha) {
     outA = mix(outA, orig.a, blendOriginal * 0.01);
     return fx_out(vec4(mixed, outA));
 }
-float vm_edge(vec2 uv, float radiusPx) {
-    float c = fx_luma(fx_src(uv).rgb);
-    vec2 ox = fx_uv(vec2(radiusPx, 0.0));
-    vec2 oy = fx_uv(vec2(0.0, radiusPx));
-    float gx = fx_luma(fx_src(uv + ox).rgb) - fx_luma(fx_src(uv - ox).rgb);
-    float gy = fx_luma(fx_src(uv + oy).rgb) - fx_luma(fx_src(uv - oy).rgb);
-    return clamp(length(vec2(gx, gy)) * 2.5 + abs(c) * 0.0, 0.0, 1.0);
+
+vec3 vm_post(vec3 rgb, vec2 uv, vec4 glowTex) {
+
+    rgb += glowTex.rgb * glowTint.rgb * (glowAmount * 0.01);
+
+    float lumG = clamp(fx_luma(rgb), 0.0, 1.0);
+    vec2 cell = floor(fx_px(uv) / max(grainSize, 0.25)) +
+                vec2(floor(aurea.time.y) * 13.0, float(seed));
+    rgb += vec3(fx_hash(cell) - 0.5) * grainAmount * 0.0035 *
+           (1.0 - abs(lumG - 0.4) * 0.8);
+
+    vec2 radial = aurea_layer_uv(uv) - vec2(0.5);
+    radial.x *= max(aurea.region.z / max(aurea.region.w, 1.0), 0.2);
+    float vIn = vignetteSize * 0.007;
+    float vig = smoothstep(vIn, vIn + 0.45, length(radial)) *
+                vignetteAmount * 0.01;
+    rgb = mix(rgb, vec3(0.0), clamp(vig, 0.0, 1.0));
+
+    float dith = vm_ign(fx_px(uv) + float(seed)) - 0.5;
+    rgb += vec3(dith * ditherAmount * 0.002);
+    return rgb;
 }
 
-vec3 sx_palette(float t) {
-    vec3 c = paletteColor1.rgb;
-    c = mix(c, paletteColor2.rgb, smoothstep(0.0, 0.38, t));
-    c = mix(c, paletteColor3.rgb, smoothstep(0.38, 0.72, t));
-    c = mix(c, paletteColor4.rgb, smoothstep(0.72, 1.0, t));
-    return c;
-}
 vec4 aurea_main(vec2 uv) {
-    vec4 orig = fx_straight(fx_src(uv));
-    vec4 wash = fx_straight(textureLod(fxa, uv, 0.0));
-    vec4 glowTex = textureLod(fxb, uv, 0.0);
-    vec2 px = fx_px(uv);
-    int style = int(floor(styleMode + 0.5));
-    // per-style factor tweaks (own look recipes)
-    float fSmooth = 1.0; float fPoster = 1.0; float fEdge = 1.0;
-    float fPaper = 1.0; float fWash = 1.0; float fBrush = 1.0;
-    float fSat = 1.0;
-    if (style == 1) { fPoster = 1.7; fEdge = 1.6; fSmooth = 1.25; }
-    else if (style == 2) { fPoster = 1.6; fEdge = 1.9; fSat = 1.2; }
-    else if (style == 3) { fBrush = 1.9; fSmooth = 1.2; }
-    else if (style == 4) { fWash = 2.0; fPaper = 2.0; fEdge = 0.45; }
-    else if (style == 5) { fEdge = 1.8; fPaper = 2.2; fSat = 0.12; }
-    else if (style == 6) { fPoster = 1.5; fEdge = 1.5; fSat = 1.45; }
-    else if (style == 7) { fPaper = 1.8; fSat = 0.82; }
-    // --- brush smear offset -------------------------------------------------
-    vec2 brushDir = fx_dir(brushDirection);
-    float brushNoise = fx_fbm(px / max(brushScale, 1.0) +
-                              float(seed) * 0.37, 3) - 0.5;
-    vec2 suv = uv + fx_uv(brushDir * brushNoise * brushAmount * 0.22 *
-                          fBrush);
-    vec4 centre = fx_straight(fx_src(suv));
-    // --- bilateral smoothing --------------------------------------------------
-    vec4 acc = vec4(0.0);
-    float wSum = 0.0;
-    int taps = vm_taps();
-    float sigma = max(rangeSigma * 0.01, 0.02);
-    for (int i = 0; i < 56; ++i) {
-        if (i >= taps) break;
-        float t = (float(i) + 0.5) / float(taps);
-        float ang = float(i) * 2.39996323;
-        float rad = smoothRadius * sqrt(t);
-        vec2 off = vec2(cos(ang), sin(ang)) * rad;
-        off += brushDir * brushNoise * brushAmount * 0.1 * fBrush;
-        vec4 s = fx_src(suv + fx_uv(off));
-        vec4 ss = fx_straight(s);
-        float rangeD = length(ss.rgb - centre.rgb);
-        float w = exp(-2.0 * t) *
-                  exp(-rangeD * rangeD / (2.0 * sigma * sigma));
-        acc += s * w;
-        wSum += w;
-    }
-    vec4 smoothed = fx_straight(acc / max(wSum, 0.001));
-    float iterBoost = 0.55 + float(smoothIterations) * 0.22;
-    vec3 rgb = mix(centre.rgb, smoothed.rgb,
-                   clamp(smoothAmount * 0.01 * fSmooth * iterBoost,
-                         0.0, 1.0));
-    rgb = mix(rgb, wash.rgb, clamp(washAmount * 0.01 * fWash, 0.0, 0.92));
-    rgb += (orig.rgb - wash.rgb) * detailKeep * 0.008;
-    // --- posterize + palette ---------------------------------------------------
-    float lum = clamp(fx_luma(rgb), 0.0, 1.0);
-    vec3 srgb = fx_srgb(max(rgb, vec3(0.0)));
-    float levels = max(float(posterizeLevels), 2.0);
-    vec3 poster = floor(srgb * (levels - 1.0) + 0.5) / (levels - 1.0);
-    rgb = mix(rgb, fx_lin(poster),
-              clamp(posterizeAmount * 0.01 * fPoster, 0.0, 1.0));
-    int palMode = int(floor(paletteMode + 0.5));
-    if (style == 6 && palMode == 0) palMode = 2;
-    if (style == 7 && palMode == 0) palMode = 3;
-    vec3 palCol = rgb;
-    if (palMode == 1) palCol = sx_palette(lum) *
-                               (0.35 + lum * 1.15);
-    else if (palMode == 2) palCol = paletteGradient(lum).rgb *
-                                    (0.3 + lum * 1.2);
-    else if (palMode == 3) palCol = mix(paletteColor1.rgb,
-                                        paletteColor4.rgb,
-                                        smoothstep(0.05, 0.95, lum));
-    float palAmt = palMode == 2 ? gradientAmount : paletteAmount;
-    if (palMode != 0)
-        rgb = mix(rgb, palCol, clamp(palAmt * 0.01, 0.0, 1.0));
-    float lum2 = fx_luma(rgb);
-    rgb = mix(vec3(lum2), rgb, fSat * (1.0 + colorPop * 0.01));
-    // --- edges -------------------------------------------------------------------
-    float edge = vm_edge(suv, edgeWidth);
-    float jitter = (fx_noise(px / 6.0 + float(seed)) - 0.5) *
-                   lineJitter * 0.004;
-    float edgeMask = smoothstep(edgeThreshold * 0.01 + jitter,
-                                edgeThreshold * 0.01 + 0.3 + jitter,
-                                edge);
-    int eStyle = int(floor(edgeStyle + 0.5));
-    if (style == 5) eStyle = 1;
-    if (style == 6 && eStyle == 0) eStyle = 2;
-    float edgeW = clamp(edgeMask * edgeAmount * 0.01 * fEdge, 0.0, 1.0);
-    if (eStyle == 1) {
-        float hatch = 0.5 + 0.5 * sin((px.x + px.y) * 0.55 +
-                                      fx_noise(px / 9.0) * 4.0);
-        rgb = mix(rgb, edgeColor.rgb, edgeW * (0.35 + hatch * 0.65));
-    } else if (eStyle == 2) {
-        rgb += edgeColor.rgb * edgeW * 1.4;
-    } else if (eStyle == 3) {
-        vec2 dotCell = fract(px / 7.0) - 0.5;
-        float dots = smoothstep(0.42, 0.18, length(dotCell));
-        rgb = mix(rgb, edgeColor.rgb, edgeW * dots);
-    } else {
-        rgb = mix(rgb, edgeColor.rgb, edgeW);
-    }
-    // --- paper / canvas ------------------------------------------------------------
-    float paper = fx_fbm(px / max(paperScale, 0.25) + float(seed), 4);
-    rgb *= 1.0 + (paper - 0.5) * paperAmount * 0.006 * fPaper;
-    float canvas = sin(px.x * 1.9) * sin(px.y * 1.9);
-    rgb *= 1.0 + canvas * canvasAmount * 0.0022;
-    rgb = mix(orig.rgb, rgb, styleStrength * 0.01);
-    int view = int(floor(viewMode + 0.5));
-    if (view == 1) {
-        rgb = mix(vec3(0.96), edgeColor.rgb, edgeW);
-        rgb *= 1.0 + (paper - 0.5) * paperAmount * 0.004;
-    } else if (view == 2) {
-        rgb = palMode == 0 ? sx_palette(lum) : palCol;
-    } else if (view == 3) {
-        float lx = aurea_layer_uv(uv).x;
-        rgb = lx < splitPosition * 0.01 ? orig.rgb : rgb;
-    }
-    rgb = vm_grade(rgb);
-    rgb = vm_post(rgb, uv, glowTex);
-    return vm_finish(orig, rgb, orig.a);
+    vec4 blurred = fx_blur_src(uv, glowRadius, 24);
+    return fx_bright(blurred, glowThreshold * 0.01, 0.25);
 }

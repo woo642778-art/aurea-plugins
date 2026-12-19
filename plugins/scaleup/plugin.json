@@ -1,28 +1,26 @@
 {
   "aureaPlugin": 3.1,
   "id": "community.vimager.scaleup",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "author": "aurea-plugins (independent implementation)",
   "name": {
     "en": "ScaleUp",
     "pt-BR": "ScaleUp"
   },
   "description": {
-    "en": "Upscale look with reconstruction filtering, multi-scale detail and micro-texture enhancement, edge sharpening with halo control, flat-area denoise and highlight recovery. Independent shader approximation of the Vimager tool \"ScaleUp\" for AUREA, written from scratch (own maths and presets; no AI model, original code or assets). Not affiliated with or endorsed by Vimager.",
-    "pt-BR": "Upscale look with reconstruction filtering, multi-scale detail and micro-texture enhancement, edge sharpening with halo control, flat-area denoise and highlight recovery. Aproximacao em shader, independente, da ferramenta \"ScaleUp\" da Vimager para o AUREA, escrita do zero (sem modelo de IA nem codigo original). Sem vinculo com a Vimager."
+    "en": "Upscale look up to 10x in Sharp or Cartoon mode: reconstruction filtering, guided detail reconstruction, noise and block reduction with clean edges. Independent shader approximation of the Vimager tool \"ScaleUp\" for AUREA, written from scratch (own maths and presets; no AI model, original code or assets). Not affiliated with or endorsed by Vimager.",
+    "pt-BR": "Upscale look up to 10x in Sharp or Cartoon mode: reconstruction filtering, guided detail reconstruction, noise and block reduction with clean edges. Aproximacao em shader, independente, da ferramenta \"ScaleUp\" da Vimager para o AUREA, escrita do zero (sem modelo de IA nem codigo original). Sem vinculo com a Vimager."
   },
   "category": "Vimager Enhance",
   "kind": "shader",
   "params": [
     {
-      "id": "viewMode",
+      "id": "scaleMode",
       "type": "enum",
-      "label": "View",
+      "label": "Mode",
       "options": [
-        "Result",
-        "Detail Map",
-        "Edge Map",
-        "Split Compare"
+        "Sharp",
+        "Cartoon"
       ],
       "default": 0
     },
@@ -32,65 +30,52 @@
       "label": "Scale Factor (x)",
       "default": 2.0,
       "min": 1.0,
-      "max": 8.0
+      "max": 10.0
     },
     {
       "id": "reconstructMode",
       "type": "enum",
       "label": "Reconstruction",
       "options": [
-        "Bilinear",
-        "Nearest",
         "Bicubic",
         "Lanczos",
+        "Bilinear",
+        "Nearest",
         "Smooth"
       ],
-      "default": 2
+      "default": 0
     },
     {
       "id": "detailAmount",
       "type": "float",
       "label": "Detail Amount (%)",
-      "default": 65,
+      "default": 60,
       "min": 0,
-      "max": 300
+      "max": 200
     },
     {
       "id": "detailRadius",
       "type": "float",
       "label": "Detail Radius (px)",
-      "default": 7,
+      "default": 6,
       "min": 1,
-      "max": 60
+      "max": 40
     },
     {
       "id": "detailThreshold",
       "type": "float",
       "label": "Detail Threshold (%)",
-      "default": 6,
+      "default": 8,
       "min": 0,
       "max": 60
-    },
-    {
-      "id": "detailCurve",
-      "type": "curve",
-      "label": "Detail Curve"
-    },
-    {
-      "id": "detailCurveAmount",
-      "type": "float",
-      "label": "Detail Curve Amount (%)",
-      "default": 0,
-      "min": 0,
-      "max": 100
     },
     {
       "id": "microDetail",
       "type": "float",
       "label": "Micro Detail (%)",
-      "default": 45,
+      "default": 40,
       "min": 0,
-      "max": 300
+      "max": 200
     },
     {
       "id": "microRadius",
@@ -101,26 +86,42 @@
       "max": 8
     },
     {
+      "id": "textureEnhance",
+      "type": "float",
+      "label": "Texture Enhance (%)",
+      "default": 40,
+      "min": 0,
+      "max": 200
+    },
+    {
+      "id": "clarityAmount",
+      "type": "float",
+      "label": "Clarity (%)",
+      "default": 30,
+      "min": 0,
+      "max": 150
+    },
+    {
+      "id": "clarityRadius",
+      "type": "float",
+      "label": "Clarity Radius (px)",
+      "default": 28,
+      "min": 4,
+      "max": 120
+    },
+    {
       "id": "edgeSharpen",
       "type": "float",
       "label": "Edge Sharpen (%)",
-      "default": 55,
+      "default": 50,
       "min": 0,
-      "max": 300
-    },
-    {
-      "id": "edgeRadius",
-      "type": "float",
-      "label": "Edge Radius (px)",
-      "default": 2.0,
-      "min": 0.5,
-      "max": 12
+      "max": 200
     },
     {
       "id": "edgeThreshold",
       "type": "float",
       "label": "Edge Threshold (%)",
-      "default": 10,
+      "default": 12,
       "min": 0,
       "max": 80
     },
@@ -128,7 +129,7 @@
       "id": "haloSuppress",
       "type": "float",
       "label": "Halo Suppress (%)",
-      "default": 55,
+      "default": 60,
       "min": 0,
       "max": 100
     },
@@ -136,7 +137,7 @@
       "id": "denoiseAmount",
       "type": "float",
       "label": "Denoise Amount (%)",
-      "default": 35,
+      "default": 40,
       "min": 0,
       "max": 100
     },
@@ -149,28 +150,20 @@
       "max": 80
     },
     {
+      "id": "rangeSigma",
+      "type": "float",
+      "label": "Range Sigma (%)",
+      "default": 24,
+      "min": 4,
+      "max": 80
+    },
+    {
       "id": "flatSmooth",
       "type": "float",
       "label": "Flat Area Smooth (%)",
-      "default": 40,
-      "min": 0,
-      "max": 100
-    },
-    {
-      "id": "textureEnhance",
-      "type": "float",
-      "label": "Texture Enhance (%)",
       "default": 45,
       "min": 0,
-      "max": 300
-    },
-    {
-      "id": "textureScale",
-      "type": "float",
-      "label": "Texture Scale (px)",
-      "default": 3.0,
-      "min": 0.5,
-      "max": 16
+      "max": 100
     },
     {
       "id": "chromaDetail",
@@ -178,13 +171,37 @@
       "label": "Chroma Detail (%)",
       "default": 50,
       "min": 0,
-      "max": 200
+      "max": 150
+    },
+    {
+      "id": "chromaDenoise",
+      "type": "float",
+      "label": "Chroma Denoise (%)",
+      "default": 45,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "deblockAmount",
+      "type": "float",
+      "label": "Deblock Amount (%)",
+      "default": 35,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "blockSize",
+      "type": "float",
+      "label": "Block Size (px)",
+      "default": 8,
+      "min": 4,
+      "max": 32
     },
     {
       "id": "aliasReduce",
       "type": "float",
       "label": "Alias Reduce (%)",
-      "default": 40,
+      "default": 35,
       "min": 0,
       "max": 100
     },
@@ -192,31 +209,31 @@
       "id": "ringingSuppress",
       "type": "float",
       "label": "Ringing Suppress (%)",
-      "default": 45,
+      "default": 50,
       "min": 0,
       "max": 100
     },
     {
-      "id": "localContrast",
+      "id": "cartoonFlatten",
       "type": "float",
-      "label": "Local Contrast (%)",
-      "default": 30,
+      "label": "Cartoon Flatten (%)",
+      "default": 60,
       "min": 0,
-      "max": 200
+      "max": 100
     },
     {
-      "id": "clarityAmount",
+      "id": "cartoonEdge",
       "type": "float",
-      "label": "Clarity (%)",
+      "label": "Cartoon Edge Darken (%)",
       "default": 35,
       "min": 0,
-      "max": 200
+      "max": 100
     },
     {
       "id": "highlightRecover",
       "type": "float",
       "label": "Highlight Recover (%)",
-      "default": 25,
+      "default": 20,
       "min": 0,
       "max": 100
     },
@@ -224,9 +241,81 @@
       "id": "shadowRecover",
       "type": "float",
       "label": "Shadow Recover (%)",
-      "default": 25,
+      "default": 20,
       "min": 0,
       "max": 100
+    },
+    {
+      "id": "textureScale",
+      "type": "float",
+      "label": "Texture Scale (px)",
+      "default": 3.0,
+      "min": 0.5,
+      "max": 14
+    },
+    {
+      "id": "localContrast",
+      "type": "float",
+      "label": "Local Contrast (%)",
+      "default": 30,
+      "min": 0,
+      "max": 120
+    },
+    {
+      "id": "sharpenRadius",
+      "type": "float",
+      "label": "Sharpen Radius (px)",
+      "default": 2.0,
+      "min": 0.5,
+      "max": 10
+    },
+    {
+      "id": "detailSoftness",
+      "type": "float",
+      "label": "Detail Softness (%)",
+      "default": 35,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "grainRestore",
+      "type": "float",
+      "label": "Grain Restore (%)",
+      "default": 12,
+      "min": 0,
+      "max": 80
+    },
+    {
+      "id": "chromaSharpen",
+      "type": "float",
+      "label": "Chroma Sharpen (%)",
+      "default": 30,
+      "min": 0,
+      "max": 120
+    },
+    {
+      "id": "highlightDetail",
+      "type": "float",
+      "label": "Highlight Detail (%)",
+      "default": 35,
+      "min": 0,
+      "max": 120
+    },
+    {
+      "id": "shadowDetail",
+      "type": "float",
+      "label": "Shadow Detail (%)",
+      "default": 35,
+      "min": 0,
+      "max": 120
+    },
+    {
+      "id": "structureAmount",
+      "type": "float",
+      "label": "Structure Enhance (%)",
+      "default": 30,
+      "min": 0,
+      "max": 120
     },
     {
       "id": "pixelGridAmount",
@@ -251,10 +340,16 @@
       "max": 100
     },
     {
-      "id": "splitLineColor",
-      "type": "color",
-      "label": "Split Line Colour",
-      "default": "#FFFFFF"
+      "id": "viewMode",
+      "type": "enum",
+      "label": "View",
+      "options": [
+        "Result",
+        "Detail Map",
+        "Edge Map",
+        "Split Compare"
+      ],
+      "default": 0
     },
     {
       "id": "brightness",
@@ -305,149 +400,10 @@
       "max": 100
     },
     {
-      "id": "tintShift",
-      "type": "float",
-      "label": "Tint (%)",
-      "default": 0,
-      "min": -100,
-      "max": 100
-    },
-    {
-      "id": "toneCurve",
-      "type": "curve",
-      "label": "Tone Curve"
-    },
-    {
-      "id": "curveAmount",
-      "type": "float",
-      "label": "Tone Curve Amount (%)",
-      "default": 0,
-      "min": 0,
-      "max": 100
-    },
-    {
-      "id": "glowAmount",
-      "type": "float",
-      "label": "Glow Amount (%)",
-      "default": 8,
-      "min": 0,
-      "max": 300
-    },
-    {
-      "id": "glowThreshold",
-      "type": "float",
-      "label": "Glow Threshold (%)",
-      "default": 65,
-      "min": 0,
-      "max": 100
-    },
-    {
-      "id": "glowRadius",
-      "type": "float",
-      "label": "Glow Radius (px)",
-      "default": 36,
-      "min": 0,
-      "max": 160
-    },
-    {
-      "id": "glowTint",
-      "type": "color",
-      "label": "Glow Tint",
-      "default": "#FFFFFF"
-    },
-    {
-      "id": "glowBlend",
-      "type": "enum",
-      "label": "Glow Blend",
-      "options": [
-        "Add",
-        "Screen",
-        "Soft Light",
-        "Overlay"
-      ],
-      "default": 0
-    },
-    {
-      "id": "grainAmount",
-      "type": "float",
-      "label": "Grain Amount (%)",
-      "default": 7,
-      "min": 0,
-      "max": 100
-    },
-    {
-      "id": "grainSize",
-      "type": "float",
-      "label": "Grain Size (px)",
-      "default": 1.4,
-      "min": 0.5,
-      "max": 8
-    },
-    {
-      "id": "grainChroma",
-      "type": "float",
-      "label": "Grain Colour (%)",
-      "default": 25,
-      "min": 0,
-      "max": 100
-    },
-    {
-      "id": "grainAnimate",
-      "type": "bool",
-      "label": "Animate Grain",
-      "default": true
-    },
-    {
-      "id": "vignetteAmount",
-      "type": "float",
-      "label": "Vignette Amount (%)",
-      "default": 8,
-      "min": 0,
-      "max": 100
-    },
-    {
-      "id": "vignetteSize",
-      "type": "float",
-      "label": "Vignette Size (%)",
-      "default": 72,
-      "min": 10,
-      "max": 150
-    },
-    {
-      "id": "vignetteSoftness",
-      "type": "float",
-      "label": "Vignette Softness (%)",
-      "default": 55,
-      "min": 1,
-      "max": 100
-    },
-    {
-      "id": "vignetteColor",
-      "type": "color",
-      "label": "Vignette Colour",
-      "default": "#000000"
-    },
-    {
-      "id": "pulseAmount",
-      "type": "float",
-      "label": "Pulse Amount (%)",
-      "default": 0,
-      "min": 0,
-      "max": 100
-    },
-    {
-      "id": "pulseSpeed",
-      "type": "float",
-      "label": "Pulse Speed (Hz)",
-      "default": 0.5,
-      "min": 0,
-      "max": 8
-    },
-    {
       "id": "ditherAmount",
       "type": "float",
       "label": "Dither (%)",
-      "default": 5,
+      "default": 4,
       "min": 0,
       "max": 50
     },
@@ -513,59 +469,54 @@
       "id": "default",
       "name": "Default",
       "set": {
-        "viewMode": 0,
+        "scaleMode": 0,
         "scaleFactor": 2.0,
-        "reconstructMode": 2,
-        "detailAmount": 65,
-        "detailRadius": 7,
-        "detailThreshold": 6,
-        "detailCurveAmount": 0,
-        "microDetail": 45,
+        "reconstructMode": 0,
+        "detailAmount": 60,
+        "detailRadius": 6,
+        "detailThreshold": 8,
+        "microDetail": 40,
         "microRadius": 1.6,
-        "edgeSharpen": 55,
-        "edgeRadius": 2.0,
-        "edgeThreshold": 10,
-        "haloSuppress": 55,
-        "denoiseAmount": 35,
+        "textureEnhance": 40,
+        "clarityAmount": 30,
+        "clarityRadius": 28,
+        "edgeSharpen": 50,
+        "edgeThreshold": 12,
+        "haloSuppress": 60,
+        "denoiseAmount": 40,
         "denoiseThreshold": 18,
-        "flatSmooth": 40,
-        "textureEnhance": 45,
-        "textureScale": 3.0,
+        "rangeSigma": 24,
+        "flatSmooth": 45,
         "chromaDetail": 50,
-        "aliasReduce": 40,
-        "ringingSuppress": 45,
+        "chromaDenoise": 45,
+        "deblockAmount": 35,
+        "blockSize": 8,
+        "aliasReduce": 35,
+        "ringingSuppress": 50,
+        "cartoonFlatten": 60,
+        "cartoonEdge": 35,
+        "highlightRecover": 20,
+        "shadowRecover": 20,
+        "textureScale": 3.0,
         "localContrast": 30,
-        "clarityAmount": 35,
-        "highlightRecover": 25,
-        "shadowRecover": 25,
+        "sharpenRadius": 2.0,
+        "detailSoftness": 35,
+        "grainRestore": 12,
+        "chromaSharpen": 30,
+        "highlightDetail": 35,
+        "shadowDetail": 35,
+        "structureAmount": 30,
         "pixelGridAmount": 0,
         "gridColor": "#101418",
         "splitPosition": 50,
-        "splitLineColor": "#FFFFFF",
+        "viewMode": 0,
         "brightness": 0,
         "contrast": 0,
         "saturation": 100,
         "hueShift": 0,
         "gamma": 1.0,
         "temperature": 0,
-        "tintShift": 0,
-        "curveAmount": 0,
-        "glowAmount": 8,
-        "glowThreshold": 65,
-        "glowRadius": 36,
-        "glowTint": "#FFFFFF",
-        "glowBlend": 0,
-        "grainAmount": 7,
-        "grainSize": 1.4,
-        "grainChroma": 25,
-        "grainAnimate": true,
-        "vignetteAmount": 8,
-        "vignetteSize": 72,
-        "vignetteSoftness": 55,
-        "vignetteColor": "#000000",
-        "pulseAmount": 0,
-        "pulseSpeed": 0.5,
-        "ditherAmount": 5,
+        "ditherAmount": 4,
         "quality": 2,
         "seed": 0,
         "blendMode": 0,
@@ -578,10 +529,9 @@
       "name": "2x Clean",
       "set": {
         "scaleFactor": 2,
-        "detailAmount": 55,
-        "denoiseAmount": 45,
-        "edgeSharpen": 45,
-        "microDetail": 35
+        "detailAmount": 50,
+        "denoiseAmount": 50,
+        "edgeSharpen": 45
       }
     },
     {
@@ -589,71 +539,90 @@
       "name": "4x Restore",
       "set": {
         "scaleFactor": 4,
-        "reconstructMode": 3,
-        "detailAmount": 95,
-        "textureEnhance": 80,
+        "reconstructMode": 1,
+        "detailAmount": 85,
+        "textureEnhance": 70,
         "denoiseAmount": 55,
-        "aliasReduce": 65,
-        "grainAmount": 10
+        "aliasReduce": 60
       }
     },
     {
-      "id": "8x-archive",
-      "name": "8x Archive",
+      "id": "10x-archive",
+      "name": "10x Archive",
       "set": {
-        "scaleFactor": 8,
-        "detailAmount": 120,
-        "microDetail": 90,
-        "textureEnhance": 110,
+        "scaleFactor": 10,
+        "detailAmount": 110,
+        "microDetail": 80,
+        "textureEnhance": 95,
         "flatSmooth": 65,
-        "denoiseThreshold": 30,
-        "contrast": 14
+        "contrast": 12
+      }
+    },
+    {
+      "id": "cartoon-clean",
+      "name": "Cartoon Clean",
+      "set": {
+        "scaleMode": 1,
+        "scaleFactor": 3,
+        "cartoonFlatten": 80,
+        "cartoonEdge": 50,
+        "deblockAmount": 70,
+        "saturation": 112
+      }
+    },
+    {
+      "id": "anime-lines",
+      "name": "Anime Lines",
+      "set": {
+        "scaleMode": 1,
+        "cartoonFlatten": 65,
+        "cartoonEdge": 85,
+        "edgeSharpen": 70,
+        "detailAmount": 35
       }
     },
     {
       "id": "crisp-edges",
       "name": "Crisp Edges",
       "set": {
-        "edgeSharpen": 130,
-        "edgeRadius": 1.4,
-        "haloSuppress": 75,
-        "detailAmount": 80,
-        "clarityAmount": 55
+        "edgeSharpen": 120,
+        "haloSuppress": 80,
+        "detailAmount": 75,
+        "clarityAmount": 50
       }
     },
     {
       "id": "soft-portrait",
       "name": "Soft Portrait",
       "set": {
-        "detailAmount": 30,
-        "microDetail": 15,
+        "detailAmount": 28,
+        "microDetail": 12,
         "flatSmooth": 70,
         "denoiseAmount": 60,
-        "edgeSharpen": 25,
-        "saturation": 106
+        "edgeSharpen": 22,
+        "saturation": 105
       }
     },
     {
       "id": "texture-pop",
       "name": "Texture Pop",
       "set": {
-        "textureEnhance": 150,
-        "textureScale": 2.2,
-        "microDetail": 95,
-        "localContrast": 65,
-        "clarityAmount": 70
+        "textureEnhance": 130,
+        "microDetail": 85,
+        "clarityAmount": 65,
+        "detailAmount": 80
       }
     },
     {
       "id": "pixel-art",
       "name": "Pixel Art",
       "set": {
-        "reconstructMode": 1,
+        "reconstructMode": 3,
         "scaleFactor": 4,
         "pixelGridAmount": 55,
-        "detailAmount": 10,
+        "detailAmount": 8,
         "denoiseAmount": 0,
-        "saturation": 118
+        "saturation": 116
       }
     },
     {
@@ -661,21 +630,10 @@
       "name": "Smooth Video",
       "set": {
         "reconstructMode": 4,
-        "aliasReduce": 80,
+        "aliasReduce": 75,
         "ringingSuppress": 80,
-        "detailAmount": 45,
-        "denoiseAmount": 50
-      }
-    },
-    {
-      "id": "hdr-recover",
-      "name": "HDR Recover",
-      "set": {
-        "highlightRecover": 75,
-        "shadowRecover": 70,
-        "localContrast": 55,
-        "clarityAmount": 60,
-        "glowAmount": 30
+        "denoiseAmount": 50,
+        "detailAmount": 42
       }
     },
     {
@@ -683,42 +641,30 @@
       "name": "Low Light",
       "set": {
         "denoiseAmount": 80,
-        "denoiseThreshold": 35,
         "flatSmooth": 75,
         "shadowRecover": 55,
-        "detailAmount": 40,
-        "grainAmount": 16
+        "detailAmount": 38,
+        "chromaDenoise": 80
       }
     },
     {
       "id": "print-sharp",
       "name": "Print Sharp",
       "set": {
-        "detailAmount": 105,
-        "edgeSharpen": 95,
-        "microDetail": 75,
+        "detailAmount": 95,
+        "edgeSharpen": 90,
+        "microDetail": 70,
         "haloSuppress": 85,
-        "contrast": 20,
-        "saturation": 104
+        "contrast": 16
       }
     },
     {
-      "id": "gentle-enhance",
-      "name": "Gentle Enhance",
+      "id": "split-compare",
+      "name": "Split Compare",
       "set": {
-        "detailAmount": 35,
-        "clarityAmount": 22,
-        "localContrast": 18,
-        "denoiseAmount": 28,
-        "edgeSharpen": 30
-      }
-    },
-    {
-      "id": "detail-debug",
-      "name": "Detail Debug",
-      "set": {
-        "viewMode": 1,
-        "detailAmount": 120
+        "viewMode": 3,
+        "scaleFactor": 4,
+        "detailAmount": 90
       }
     }
   ],
@@ -738,11 +684,17 @@
     },
     {
       "shader": "pass3.frag",
+      "target": "fxc",
+      "scale": 0.25
+    },
+    {
+      "shader": "pass4.frag",
       "inputs": {
         "fxa": "fxa",
-        "fxb": "fxb"
+        "fxb": "fxb",
+        "fxc": "fxc"
       }
     }
   ],
-  "margin": 96
+  "margin": 128
 }

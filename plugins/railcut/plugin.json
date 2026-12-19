@@ -1,0 +1,318 @@
+{
+  "aureaPlugin": 3.1,
+  "id": "community.jake-in-motion.railcut",
+  "version": "1.0.0",
+  "author": "aurea-plugins (independent implementation)",
+  "name": {
+    "en": "Railcut",
+    "pt-BR": "Railcut"
+  },
+  "description": {
+    "en": "Track-style editing of layers as clips: blade, ripple delete and trim, rolling edit, slide, nudge, snap, marks and extract. Independent implementation for AUREA; not affiliated with Jake in Motion.",
+    "pt-BR": "Track-style editing of layers as clips: blade, ripple delete and trim, rolling edit, slide, nudge, snap, marks and extract. Independent implementation for AUREA; not affiliated with Jake in Motion."
+  },
+  "category": "Railcut Editing",
+  "kind": "panel",
+  "script": "main.js",
+  "ui": {
+    "panels": [
+      {
+        "id": "main",
+        "title": "Railcut",
+        "icon": "film",
+        "placement": [
+          "editor.panel"
+        ],
+        "controls": [
+          {
+            "id": "railClips",
+            "type": "list",
+            "label": "Clips (by start time)",
+            "items": [],
+            "onSelect": "railPicked"
+          },
+          {
+            "id": "railRow1",
+            "type": "row",
+            "children": [
+              {
+                "id": "railBladeBtn",
+                "type": "button",
+                "label": "Blade at Playhead",
+                "onClick": "railBlade",
+                "style": "primary"
+              },
+              {
+                "id": "railRefreshBtn",
+                "type": "button",
+                "label": "Refresh",
+                "onClick": "railRefresh",
+                "style": "secondary"
+              }
+            ]
+          },
+          {
+            "id": "railStatus",
+            "type": "label",
+            "text": "Pick a clip, then edit."
+          },
+          {
+            "id": "railTabs",
+            "type": "tabs",
+            "children": [
+              {
+                "id": "railTabEdit",
+                "type": "section",
+                "title": "Edit",
+                "collapsed": false,
+                "children": [
+                  {
+                    "id": "railRow2",
+                    "type": "row",
+                    "children": [
+                      {
+                        "id": "railRippleDelBtn",
+                        "type": "button",
+                        "label": "Ripple Delete",
+                        "onClick": "railRippleDelete",
+                        "style": "secondary"
+                      },
+                      {
+                        "id": "railLiftBtn",
+                        "type": "button",
+                        "label": "Lift (leave gap)",
+                        "onClick": "railLift",
+                        "style": "secondary"
+                      }
+                    ]
+                  },
+                  {
+                    "id": "railFrames",
+                    "type": "ruler",
+                    "label": "Trim Amount",
+                    "default": 5,
+                    "unit": "f",
+                    "step": 1,
+                    "min": 1,
+                    "max": 300
+                  },
+                  {
+                    "id": "railRow3",
+                    "type": "row",
+                    "children": [
+                      {
+                        "id": "railTrimHeadBtn",
+                        "type": "button",
+                        "label": "Trim Head",
+                        "onClick": "railTrimHead",
+                        "style": "secondary"
+                      },
+                      {
+                        "id": "railTrimTailBtn",
+                        "type": "button",
+                        "label": "Trim Tail",
+                        "onClick": "railTrimTail",
+                        "style": "secondary"
+                      }
+                    ]
+                  },
+                  {
+                    "id": "railRow4",
+                    "type": "row",
+                    "children": [
+                      {
+                        "id": "railExtHeadBtn",
+                        "type": "button",
+                        "label": "Extend Head",
+                        "onClick": "railExtendHead",
+                        "style": "secondary"
+                      },
+                      {
+                        "id": "railExtTailBtn",
+                        "type": "button",
+                        "label": "Extend Tail",
+                        "onClick": "railExtendTail",
+                        "style": "secondary"
+                      }
+                    ]
+                  },
+                  {
+                    "id": "railRow5",
+                    "type": "row",
+                    "children": [
+                      {
+                        "id": "railRippleTrimBtn",
+                        "type": "button",
+                        "label": "Ripple Trim Tail",
+                        "onClick": "railRippleTrim",
+                        "style": "secondary"
+                      },
+                      {
+                        "id": "railRollBtn",
+                        "type": "button",
+                        "label": "Rolling Edit",
+                        "onClick": "railRolling",
+                        "style": "secondary"
+                      }
+                    ]
+                  },
+                  {
+                    "id": "railRow6",
+                    "type": "row",
+                    "children": [
+                      {
+                        "id": "railSlideBtn",
+                        "type": "button",
+                        "label": "Slide Clip",
+                        "onClick": "railSlide",
+                        "style": "secondary"
+                      },
+                      {
+                        "id": "railSnapBtn",
+                        "type": "button",
+                        "label": "Snap to Previous",
+                        "onClick": "railSnap",
+                        "style": "secondary"
+                      }
+                    ]
+                  }
+                ]
+              },
+              {
+                "id": "railTabNudge",
+                "type": "section",
+                "title": "Nudge & Marks",
+                "collapsed": false,
+                "children": [
+                  {
+                    "id": "railRow7",
+                    "type": "row",
+                    "children": [
+                      {
+                        "id": "railM10Btn",
+                        "type": "button",
+                        "label": "-10f",
+                        "onClick": "railNudgeM10",
+                        "style": "secondary"
+                      },
+                      {
+                        "id": "railM1Btn",
+                        "type": "button",
+                        "label": "-1f",
+                        "onClick": "railNudgeM1",
+                        "style": "secondary"
+                      },
+                      {
+                        "id": "railP1Btn",
+                        "type": "button",
+                        "label": "+1f",
+                        "onClick": "railNudgeP1",
+                        "style": "secondary"
+                      },
+                      {
+                        "id": "railP10Btn",
+                        "type": "button",
+                        "label": "+10f",
+                        "onClick": "railNudgeP10",
+                        "style": "secondary"
+                      }
+                    ]
+                  },
+                  {
+                    "id": "railRow8",
+                    "type": "row",
+                    "children": [
+                      {
+                        "id": "railMarkInBtn",
+                        "type": "button",
+                        "label": "Mark In",
+                        "onClick": "railMarkIn",
+                        "style": "secondary"
+                      },
+                      {
+                        "id": "railMarkOutBtn",
+                        "type": "button",
+                        "label": "Mark Out",
+                        "onClick": "railMarkOut",
+                        "style": "secondary"
+                      }
+                    ]
+                  },
+                  {
+                    "id": "railExtractBtn",
+                    "type": "button",
+                    "label": "Extract Marked Range",
+                    "onClick": "railExtract",
+                    "style": "primary"
+                  }
+                ]
+              },
+              {
+                "id": "railTabClip",
+                "type": "section",
+                "title": "Clip",
+                "collapsed": false,
+                "children": [
+                  {
+                    "id": "railName",
+                    "type": "text",
+                    "label": "Clip Name",
+                    "default": "",
+                    "placeholder": "",
+                    "multiline": false,
+                    "maxLength": 2000
+                  },
+                  {
+                    "id": "railRenameBtn",
+                    "type": "button",
+                    "label": "Rename Clip",
+                    "onClick": "railRename",
+                    "style": "secondary"
+                  },
+                  {
+                    "id": "railText",
+                    "type": "text",
+                    "label": "Text Layer Content",
+                    "default": "",
+                    "placeholder": "",
+                    "multiline": true,
+                    "maxLength": 2000
+                  },
+                  {
+                    "id": "railTextBtn",
+                    "type": "button",
+                    "label": "Update Text",
+                    "onClick": "railEditText",
+                    "style": "secondary"
+                  },
+                  {
+                    "id": "railNote",
+                    "type": "label",
+                    "text": "AUREA panels are declarative, so clips are a list rather than a drawn timeline; every edit above is real."
+                  }
+                ]
+              }
+            ]
+          }
+        ],
+        "onOpen": "railOpen"
+      }
+    ],
+    "actions": [
+      {
+        "id": "openMenu",
+        "title": "Railcut",
+        "icon": "film",
+        "placement": "editor.menu",
+        "panel": "main"
+      },
+      {
+        "id": "openToolbar",
+        "title": "Railcut",
+        "icon": "film",
+        "placement": "layer.toolbar",
+        "panel": "main"
+      }
+    ]
+  }
+}

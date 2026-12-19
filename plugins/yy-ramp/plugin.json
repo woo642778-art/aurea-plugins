@@ -1,43 +1,25 @@
 {
   "aureaPlugin": 3.1,
   "id": "community.andrewyang.yy-ramp",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "author": "aurea-plugins (independent implementation)",
   "name": {
     "en": "YY_Ramp",
     "pt-BR": "YY_Ramp"
   },
   "description": {
-    "en": "Gradient ramp generator: linear, radial, conical, diamond and square ramps from dual custom gradients with repeat, banding, warp, dither, animation, glow and a full colour finish over the layer. Independent counterpart of the AndrewYang tool \"YY_Ramp\" for AUREA, written from scratch. Not affiliated with or endorsed by AndrewYang.",
-    "pt-BR": "Gradient ramp generator: linear, radial, conical, diamond and square ramps from dual custom gradients with repeat, banding, warp, dither, animation, glow and a full colour finish over the layer. Equivalente independente da ferramenta \"YY_Ramp\" da AndrewYang para o AUREA, escrito do zero. Sem vinculo com a AndrewYang."
+    "en": "Gradient ramp like the original: start/end colour and opacity, linear, radial, angle, reflected and diamond shapes, midpoint, scatter and 20 blend modes, plus custom gradient, repeat and animation. Independent counterpart of the AndrewYang tool \"YY_Ramp\" for AUREA, written from scratch. Not affiliated with or endorsed by AndrewYang.",
+    "pt-BR": "Gradient ramp like the original: start/end colour and opacity, linear, radial, angle, reflected and diamond shapes, midpoint, scatter and 20 blend modes, plus custom gradient, repeat and animation. Equivalente independente da ferramenta \"YY_Ramp\" da AndrewYang para o AUREA, escrito do zero. Sem vinculo com a AndrewYang."
   },
   "category": "AndrewYang Generate",
   "kind": "shader",
   "params": [
     {
-      "id": "rampGradient",
-      "type": "gradient",
-      "label": "Gradient"
-    },
-    {
-      "id": "secondGradient",
-      "type": "gradient",
-      "label": "Second Gradient"
-    },
-    {
-      "id": "gradientMix",
-      "type": "float",
-      "label": "Second Gradient Mix (%)",
-      "default": 0,
-      "min": 0,
-      "max": 100
-    },
-    {
       "id": "startPoint",
       "type": "point",
       "label": "Start Point",
       "default": [
-        0.2,
+        0.15,
         0.5
       ]
     },
@@ -46,9 +28,37 @@
       "type": "point",
       "label": "End Point",
       "default": [
-        0.8,
+        0.85,
         0.5
       ]
+    },
+    {
+      "id": "startColor",
+      "type": "color",
+      "label": "Start Color",
+      "default": "#123BFF"
+    },
+    {
+      "id": "startOpacity",
+      "type": "float",
+      "label": "Start Opacity (%)",
+      "default": 100,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "endColor",
+      "type": "color",
+      "label": "End Color",
+      "default": "#00E5FF"
+    },
+    {
+      "id": "endOpacity",
+      "type": "float",
+      "label": "End Opacity (%)",
+      "default": 100,
+      "min": 0,
+      "max": 100
     },
     {
       "id": "rampShape",
@@ -57,16 +67,73 @@
       "options": [
         "Linear",
         "Radial",
-        "Conical",
-        "Diamond",
-        "Square"
+        "Angle",
+        "Reflected",
+        "Diamond"
       ],
       "default": 0
     },
     {
+      "id": "midpoint",
+      "type": "float",
+      "label": "Ramp Midpoint (%)",
+      "default": 50,
+      "min": 1,
+      "max": 99
+    },
+    {
+      "id": "scatter",
+      "type": "float",
+      "label": "Ramp Scatter (%)",
+      "default": 6,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "rampBlendMode",
+      "type": "enum",
+      "label": "Blend Mode",
+      "options": [
+        "Normal",
+        "Add",
+        "Multiply",
+        "Screen",
+        "Overlay",
+        "Soft Light",
+        "Hard Light",
+        "Darken",
+        "Lighten",
+        "Difference",
+        "Exclusion",
+        "Subtract",
+        "Color Dodge",
+        "Color Burn",
+        "Linear Light",
+        "Vivid Light",
+        "Pin Light",
+        "Hard Mix",
+        "Linear Dodge",
+        "Divide"
+      ],
+      "default": 0
+    },
+    {
+      "id": "customGradient",
+      "type": "gradient",
+      "label": "Custom Gradient"
+    },
+    {
+      "id": "gradientMix",
+      "type": "float",
+      "label": "Custom Gradient Mix (%)",
+      "default": 0,
+      "min": 0,
+      "max": 100
+    },
+    {
       "id": "repeatMode",
       "type": "enum",
-      "label": "Repeat Mode",
+      "label": "Repeat",
       "options": [
         "Clamp",
         "Repeat",
@@ -91,22 +158,6 @@
       "max": 100
     },
     {
-      "id": "midpoint",
-      "type": "float",
-      "label": "Midpoint (%)",
-      "default": 50,
-      "min": 1,
-      "max": 99
-    },
-    {
-      "id": "rampGamma",
-      "type": "float",
-      "label": "Ramp Gamma",
-      "default": 1,
-      "min": 0.2,
-      "max": 3
-    },
-    {
       "id": "invertRamp",
       "type": "bool",
       "label": "Invert Ramp",
@@ -115,42 +166,41 @@
     {
       "id": "rampRotation",
       "type": "angle",
-      "label": "Ramp Rotation",
+      "label": "Rotation",
       "default": 0,
       "min": -360,
       "max": 360
     },
     {
-      "id": "aspectX",
+      "id": "rampAspect",
       "type": "float",
-      "label": "Aspect X (%)",
+      "label": "Aspect (%)",
       "default": 100,
       "min": 20,
       "max": 400
     },
     {
-      "id": "aspectY",
-      "type": "float",
-      "label": "Aspect Y (%)",
-      "default": 100,
-      "min": 20,
-      "max": 400
+      "id": "easingMode",
+      "type": "enum",
+      "label": "Easing",
+      "options": [
+        "Linear",
+        "Smooth",
+        "Ease In",
+        "Ease Out"
+      ],
+      "default": 0
     },
     {
-      "id": "innerRadius",
-      "type": "float",
-      "label": "Inner Radius (%)",
-      "default": 0,
-      "min": 0,
-      "max": 90
-    },
-    {
-      "id": "outerFade",
-      "type": "float",
-      "label": "Outer Fade (%)",
-      "default": 0,
-      "min": 0,
-      "max": 100
+      "id": "interpSpace",
+      "type": "enum",
+      "label": "Colour Interpolation",
+      "options": [
+        "Linear",
+        "sRGB",
+        "HSV"
+      ],
+      "default": 0
     },
     {
       "id": "bandSteps",
@@ -164,29 +214,9 @@
       "id": "bandSoftness",
       "type": "float",
       "label": "Band Softness (%)",
-      "default": 25,
+      "default": 30,
       "min": 0,
       "max": 100
-    },
-    {
-      "id": "ditherAmount",
-      "type": "float",
-      "label": "Dither Amount (%)",
-      "default": 35,
-      "min": 0,
-      "max": 100
-    },
-    {
-      "id": "ditherMode",
-      "type": "enum",
-      "label": "Dither Type",
-      "options": [
-        "Hash",
-        "Ordered",
-        "Blue Noise",
-        "None"
-      ],
-      "default": 0
     },
     {
       "id": "noiseAmount",
@@ -200,17 +230,9 @@
       "id": "noiseScale",
       "type": "float",
       "label": "Noise Scale (px)",
-      "default": 64,
-      "min": 4,
-      "max": 512
-    },
-    {
-      "id": "noiseDetail",
-      "type": "int",
-      "label": "Noise Detail (Octaves)",
-      "default": 3,
-      "min": 1,
-      "max": 6
+      "default": 90,
+      "min": 8,
+      "max": 600
     },
     {
       "id": "warpAmount",
@@ -224,17 +246,9 @@
       "id": "warpScale",
       "type": "float",
       "label": "Warp Scale (px)",
-      "default": 160,
-      "min": 16,
+      "default": 220,
+      "min": 24,
       "max": 900
-    },
-    {
-      "id": "warpSpeed",
-      "type": "float",
-      "label": "Warp Speed",
-      "default": 0.15,
-      "min": 0,
-      "max": 3
     },
     {
       "id": "animateSpeed",
@@ -243,20 +257,6 @@
       "default": 0,
       "min": -2,
       "max": 2
-    },
-    {
-      "id": "animatePhase",
-      "type": "float",
-      "label": "Animate Phase (%)",
-      "default": 0,
-      "min": 0,
-      "max": 100
-    },
-    {
-      "id": "pingPong",
-      "type": "bool",
-      "label": "Ping-Pong Animation",
-      "default": false
     },
     {
       "id": "hueCycleSpeed",
@@ -273,12 +273,6 @@
       "default": 100,
       "min": 0,
       "max": 100
-    },
-    {
-      "id": "alphaFromGradient",
-      "type": "bool",
-      "label": "Alpha From Gradient",
-      "default": true
     },
     {
       "id": "respectLayerAlpha",
@@ -306,7 +300,7 @@
       "id": "glowRadius",
       "type": "float",
       "label": "Glow Radius (px)",
-      "default": 48,
+      "default": 40,
       "min": 0,
       "max": 220
     },
@@ -343,7 +337,7 @@
     {
       "id": "ccHue",
       "type": "float",
-      "label": "Finish Hue Shift (deg)",
+      "label": "Finish: Hue Shift (deg)",
       "default": 0,
       "min": -180,
       "max": 180
@@ -351,7 +345,7 @@
     {
       "id": "ccSaturation",
       "type": "float",
-      "label": "Finish Saturation (%)",
+      "label": "Finish: Saturation (%)",
       "default": 100,
       "min": 0,
       "max": 250
@@ -359,7 +353,7 @@
     {
       "id": "ccBrightness",
       "type": "float",
-      "label": "Finish Brightness (%)",
+      "label": "Finish: Brightness (%)",
       "default": 100,
       "min": 0,
       "max": 250
@@ -367,7 +361,7 @@
     {
       "id": "ccContrast",
       "type": "float",
-      "label": "Finish Contrast (%)",
+      "label": "Finish: Contrast (%)",
       "default": 100,
       "min": 0,
       "max": 250
@@ -375,7 +369,7 @@
     {
       "id": "ccGamma",
       "type": "float",
-      "label": "Finish Gamma",
+      "label": "Finish: Gamma",
       "default": 1,
       "min": 0.2,
       "max": 3
@@ -383,7 +377,7 @@
     {
       "id": "ccTemperature",
       "type": "float",
-      "label": "Finish Temperature",
+      "label": "Finish: Temperature",
       "default": 0,
       "min": -100,
       "max": 100
@@ -391,7 +385,7 @@
     {
       "id": "ccTint",
       "type": "float",
-      "label": "Finish Tint (G/M)",
+      "label": "Finish: Tint (G/M)",
       "default": 0,
       "min": -100,
       "max": 100
@@ -399,7 +393,7 @@
     {
       "id": "ccLift",
       "type": "float",
-      "label": "Finish Lift (%)",
+      "label": "Finish: Lift (%)",
       "default": 0,
       "min": -50,
       "max": 50
@@ -407,7 +401,7 @@
     {
       "id": "ccGain",
       "type": "float",
-      "label": "Finish Gain (%)",
+      "label": "Finish: Gain (%)",
       "default": 100,
       "min": 0,
       "max": 250
@@ -415,7 +409,7 @@
     {
       "id": "grainAmount",
       "type": "float",
-      "label": "Grain Amount (%)",
+      "label": "Finish: Grain Amount (%)",
       "default": 0,
       "min": 0,
       "max": 100
@@ -423,7 +417,7 @@
     {
       "id": "grainSize",
       "type": "float",
-      "label": "Grain Size (px)",
+      "label": "Finish: Grain Size (px)",
       "default": 1.5,
       "min": 0.5,
       "max": 8
@@ -431,13 +425,13 @@
     {
       "id": "grainAnimated",
       "type": "bool",
-      "label": "Animated Grain",
+      "label": "Finish: Animated Grain",
       "default": true
     },
     {
       "id": "vignetteAmount",
       "type": "float",
-      "label": "Vignette Amount (%)",
+      "label": "Finish: Vignette Amount (%)",
       "default": 0,
       "min": 0,
       "max": 100
@@ -445,7 +439,7 @@
     {
       "id": "vignetteRadius",
       "type": "float",
-      "label": "Vignette Radius (%)",
+      "label": "Finish: Vignette Radius (%)",
       "default": 72,
       "min": 10,
       "max": 150
@@ -453,7 +447,7 @@
     {
       "id": "vignetteSoftness",
       "type": "float",
-      "label": "Vignette Softness (%)",
+      "label": "Finish: Vignette Softness (%)",
       "default": 45,
       "min": 1,
       "max": 100
@@ -461,13 +455,13 @@
     {
       "id": "vignetteColor",
       "type": "color",
-      "label": "Vignette Color",
+      "label": "Finish: Vignette Color",
       "default": "#000000"
     },
     {
       "id": "blendMode",
       "type": "enum",
-      "label": "Blend Mode",
+      "label": "Finish: Blend Mode",
       "options": [
         "Normal",
         "Add",
@@ -487,7 +481,7 @@
     {
       "id": "amount",
       "type": "float",
-      "label": "Amount / Mix With Original (%)",
+      "label": "Finish: Mix With Original (%)",
       "default": 100,
       "min": 0,
       "max": 100
@@ -495,7 +489,7 @@
     {
       "id": "seed",
       "type": "int",
-      "label": "Random Seed",
+      "label": "Finish: Random Seed",
       "default": 0,
       "min": 0,
       "max": 100000
@@ -506,47 +500,44 @@
       "id": "default",
       "name": "Default",
       "set": {
-        "gradientMix": 0,
         "startPoint": [
-          0.2,
+          0.15,
           0.5
         ],
         "endPoint": [
-          0.8,
+          0.85,
           0.5
         ],
+        "startColor": "#123BFF",
+        "startOpacity": 100,
+        "endColor": "#00E5FF",
+        "endOpacity": 100,
         "rampShape": 0,
+        "midpoint": 50,
+        "scatter": 6,
+        "rampBlendMode": 0,
+        "gradientMix": 0,
         "repeatMode": 0,
         "repeatCount": 1,
         "rampOffset": 0,
-        "midpoint": 50,
-        "rampGamma": 1,
         "invertRamp": false,
         "rampRotation": 0,
-        "aspectX": 100,
-        "aspectY": 100,
-        "innerRadius": 0,
-        "outerFade": 0,
+        "rampAspect": 100,
+        "easingMode": 0,
+        "interpSpace": 0,
         "bandSteps": 0,
-        "bandSoftness": 25,
-        "ditherAmount": 35,
-        "ditherMode": 0,
+        "bandSoftness": 30,
         "noiseAmount": 0,
-        "noiseScale": 64,
-        "noiseDetail": 3,
+        "noiseScale": 90,
         "warpAmount": 0,
-        "warpScale": 160,
-        "warpSpeed": 0.15,
+        "warpScale": 220,
         "animateSpeed": 0,
-        "animatePhase": 0,
-        "pingPong": false,
         "hueCycleSpeed": 0,
         "rampOpacity": 100,
-        "alphaFromGradient": true,
         "respectLayerAlpha": false,
         "edgeFeather": 0,
         "glowAmount": 0,
-        "glowRadius": 48,
+        "glowRadius": 40,
         "glowThreshold": 22,
         "glowSoftness": 45,
         "glowColor": "#FFFFFF",
@@ -573,113 +564,143 @@
       }
     },
     {
-      "id": "sunset-radial",
-      "name": "Sunset Radial",
+      "id": "sunset",
+      "name": "Sunset",
       "set": {
-        "rampShape": 1,
         "startPoint": [
           0.5,
-          0.65
-        ],
-        "endPoint": [
-          0.5,
-          0.05
-        ],
-        "midpoint": 35,
-        "ccSaturation": 125,
-        "ccTemperature": 28,
-        "vignetteAmount": 32
-      }
-    },
-    {
-      "id": "neon-bands",
-      "name": "Neon Bands",
-      "set": {
-        "repeatMode": 1,
-        "repeatCount": 6,
-        "blendMode": 3,
-        "ccSaturation": 145,
-        "glowAmount": 70,
-        "glowRadius": 60,
-        "bandSteps": 12
-      }
-    },
-    {
-      "id": "conical-sweep",
-      "name": "Conical Sweep",
-      "set": {
-        "rampShape": 2,
-        "startPoint": [
-          0.5,
-          0.5
+          0.85
         ],
         "endPoint": [
           0.5,
           0.1
         ],
-        "animateSpeed": 0.1,
-        "repeatMode": 1,
-        "repeatCount": 2
+        "startColor": "#FF5E3A",
+        "startOpacity": 100,
+        "endColor": "#FFC93C",
+        "endOpacity": 100,
+        "rampShape": 1,
+        "midpoint": 50,
+        "scatter": 6,
+        "rampBlendMode": 0,
+        "gradientMix": 0,
+        "repeatMode": 0,
+        "repeatCount": 1,
+        "rampOffset": 0,
+        "invertRamp": false,
+        "rampRotation": 0,
+        "rampAspect": 100,
+        "easingMode": 0,
+        "interpSpace": 0,
+        "bandSteps": 0,
+        "bandSoftness": 30,
+        "noiseAmount": 0,
+        "noiseScale": 90,
+        "warpAmount": 0,
+        "warpScale": 220,
+        "animateSpeed": 0,
+        "hueCycleSpeed": 0,
+        "rampOpacity": 100,
+        "respectLayerAlpha": false,
+        "edgeFeather": 0,
+        "glowAmount": 0,
+        "glowRadius": 40,
+        "glowThreshold": 22,
+        "glowSoftness": 45,
+        "glowColor": "#FFFFFF",
+        "glowTint": 0,
+        "ccHue": 0,
+        "ccSaturation": 100,
+        "ccBrightness": 100,
+        "ccContrast": 100,
+        "ccGamma": 1,
+        "ccTemperature": 0,
+        "ccTint": 0,
+        "ccLift": 0,
+        "ccGain": 100,
+        "grainAmount": 0,
+        "grainSize": 1.5,
+        "grainAnimated": true,
+        "vignetteAmount": 0,
+        "vignetteRadius": 72,
+        "vignetteSoftness": 45,
+        "vignetteColor": "#000000",
+        "blendMode": 0,
+        "amount": 100,
+        "seed": 0
       }
     },
     {
-      "id": "diamond-glow",
-      "name": "Diamond Glow",
+      "id": "deep-ocean",
+      "name": "Deep Ocean",
       "set": {
-        "rampShape": 3,
         "startPoint": [
-          0.5,
+          0.15,
           0.5
         ],
         "endPoint": [
-          0.9,
+          0.85,
           0.5
         ],
-        "blendMode": 3,
-        "amount": 85,
-        "glowAmount": 90,
-        "outerFade": 35
+        "startColor": "#021B4D",
+        "startOpacity": 100,
+        "endColor": "#0E7CFF",
+        "endOpacity": 100,
+        "rampShape": 0,
+        "midpoint": 38,
+        "scatter": 6,
+        "rampBlendMode": 0,
+        "gradientMix": 0,
+        "repeatMode": 0,
+        "repeatCount": 1,
+        "rampOffset": 0,
+        "invertRamp": false,
+        "rampRotation": 0,
+        "rampAspect": 100,
+        "easingMode": 0,
+        "interpSpace": 0,
+        "bandSteps": 0,
+        "bandSoftness": 30,
+        "noiseAmount": 0,
+        "noiseScale": 90,
+        "warpAmount": 0,
+        "warpScale": 220,
+        "animateSpeed": 0,
+        "hueCycleSpeed": 0,
+        "rampOpacity": 100,
+        "respectLayerAlpha": false,
+        "edgeFeather": 0,
+        "glowAmount": 0,
+        "glowRadius": 40,
+        "glowThreshold": 22,
+        "glowSoftness": 45,
+        "glowColor": "#FFFFFF",
+        "glowTint": 0,
+        "ccHue": 0,
+        "ccSaturation": 100,
+        "ccBrightness": 100,
+        "ccContrast": 100,
+        "ccGamma": 1,
+        "ccTemperature": 0,
+        "ccTint": 0,
+        "ccLift": 0,
+        "ccGain": 100,
+        "grainAmount": 0,
+        "grainSize": 1.5,
+        "grainAnimated": true,
+        "vignetteAmount": 0,
+        "vignetteRadius": 72,
+        "vignetteSoftness": 45,
+        "vignetteColor": "#000000",
+        "blendMode": 0,
+        "amount": 100,
+        "seed": 0
       }
     },
     {
-      "id": "subtle-overlay",
-      "name": "Subtle Overlay",
+      "id": "angle-sweep",
+      "name": "Angle Sweep",
       "set": {
-        "blendMode": 4,
-        "rampOpacity": 55,
-        "ditherAmount": 60,
-        "ccContrast": 92
-      }
-    },
-    {
-      "id": "mono-dither",
-      "name": "Mono Dither",
-      "set": {
-        "ccSaturation": 0,
-        "ditherAmount": 95,
-        "ditherMode": 1,
-        "noiseAmount": 25,
-        "ccContrast": 122,
-        "grainAmount": 18
-      }
-    },
-    {
-      "id": "mirror-waves",
-      "name": "Mirror Waves",
-      "set": {
-        "repeatMode": 2,
-        "repeatCount": 4,
-        "noiseAmount": 15,
-        "animateSpeed": 0.05,
-        "warpAmount": 42,
-        "warpSpeed": 0.3
-      }
-    },
-    {
-      "id": "square-portal",
-      "name": "Square Portal",
-      "set": {
-        "rampShape": 4,
         "startPoint": [
           0.5,
           0.5
@@ -688,90 +709,729 @@
           0.85,
           0.5
         ],
-        "innerRadius": 28,
-        "repeatMode": 2,
-        "repeatCount": 3,
-        "glowAmount": 55,
-        "rampRotation": 18
+        "startColor": "#FF2E88",
+        "startOpacity": 100,
+        "endColor": "#2E5BFF",
+        "endOpacity": 100,
+        "rampShape": 2,
+        "midpoint": 50,
+        "scatter": 6,
+        "rampBlendMode": 0,
+        "gradientMix": 0,
+        "repeatMode": 0,
+        "repeatCount": 1,
+        "rampOffset": 0,
+        "invertRamp": false,
+        "rampRotation": 0,
+        "rampAspect": 100,
+        "easingMode": 0,
+        "interpSpace": 0,
+        "bandSteps": 0,
+        "bandSoftness": 30,
+        "noiseAmount": 0,
+        "noiseScale": 90,
+        "warpAmount": 0,
+        "warpScale": 220,
+        "animateSpeed": 0,
+        "hueCycleSpeed": 0,
+        "rampOpacity": 100,
+        "respectLayerAlpha": false,
+        "edgeFeather": 0,
+        "glowAmount": 0,
+        "glowRadius": 40,
+        "glowThreshold": 22,
+        "glowSoftness": 45,
+        "glowColor": "#FFFFFF",
+        "glowTint": 0,
+        "ccHue": 0,
+        "ccSaturation": 100,
+        "ccBrightness": 100,
+        "ccContrast": 100,
+        "ccGamma": 1,
+        "ccTemperature": 0,
+        "ccTint": 0,
+        "ccLift": 0,
+        "ccGain": 100,
+        "grainAmount": 0,
+        "grainSize": 1.5,
+        "grainAnimated": true,
+        "vignetteAmount": 0,
+        "vignetteRadius": 72,
+        "vignetteSoftness": 45,
+        "vignetteColor": "#000000",
+        "blendMode": 0,
+        "amount": 100,
+        "seed": 0
       }
     },
     {
-      "id": "dual-gradient",
-      "name": "Dual Gradient Blend",
+      "id": "diamond-gem",
+      "name": "Diamond Gem",
       "set": {
-        "gradientMix": 55,
-        "rampShape": 1,
         "startPoint": [
-          0.3,
-          0.4
+          0.5,
+          0.5
         ],
         "endPoint": [
-          0.75,
-          0.65
+          0.9,
+          0.5
         ],
-        "noiseAmount": 22,
-        "noiseScale": 220,
-        "blendMode": 5
+        "startColor": "#7C3AED",
+        "startOpacity": 100,
+        "endColor": "#22D3EE",
+        "endOpacity": 100,
+        "rampShape": 4,
+        "midpoint": 50,
+        "scatter": 6,
+        "rampBlendMode": 0,
+        "gradientMix": 0,
+        "repeatMode": 0,
+        "repeatCount": 1,
+        "rampOffset": 0,
+        "invertRamp": false,
+        "rampRotation": 0,
+        "rampAspect": 100,
+        "easingMode": 0,
+        "interpSpace": 0,
+        "bandSteps": 0,
+        "bandSoftness": 30,
+        "noiseAmount": 0,
+        "noiseScale": 90,
+        "warpAmount": 0,
+        "warpScale": 220,
+        "animateSpeed": 0,
+        "hueCycleSpeed": 0,
+        "rampOpacity": 100,
+        "respectLayerAlpha": false,
+        "edgeFeather": 0,
+        "glowAmount": 0,
+        "glowRadius": 40,
+        "glowThreshold": 22,
+        "glowSoftness": 45,
+        "glowColor": "#FFFFFF",
+        "glowTint": 0,
+        "ccHue": 0,
+        "ccSaturation": 100,
+        "ccBrightness": 100,
+        "ccContrast": 100,
+        "ccGamma": 1,
+        "ccTemperature": 0,
+        "ccTint": 0,
+        "ccLift": 0,
+        "ccGain": 100,
+        "grainAmount": 0,
+        "grainSize": 1.5,
+        "grainAnimated": true,
+        "vignetteAmount": 0,
+        "vignetteRadius": 72,
+        "vignetteSoftness": 45,
+        "vignetteColor": "#000000",
+        "blendMode": 0,
+        "amount": 100,
+        "seed": 0
+      }
+    },
+    {
+      "id": "reflected-neon",
+      "name": "Reflected Neon",
+      "set": {
+        "startPoint": [
+          0.15,
+          0.5
+        ],
+        "endPoint": [
+          0.85,
+          0.5
+        ],
+        "startColor": "#0A0A1A",
+        "startOpacity": 100,
+        "endColor": "#00FFC8",
+        "endOpacity": 100,
+        "rampShape": 3,
+        "midpoint": 50,
+        "scatter": 6,
+        "rampBlendMode": 0,
+        "gradientMix": 0,
+        "repeatMode": 0,
+        "repeatCount": 1,
+        "rampOffset": 0,
+        "invertRamp": false,
+        "rampRotation": 0,
+        "rampAspect": 100,
+        "easingMode": 0,
+        "interpSpace": 0,
+        "bandSteps": 0,
+        "bandSoftness": 30,
+        "noiseAmount": 0,
+        "noiseScale": 90,
+        "warpAmount": 0,
+        "warpScale": 220,
+        "animateSpeed": 0,
+        "hueCycleSpeed": 0,
+        "rampOpacity": 100,
+        "respectLayerAlpha": false,
+        "edgeFeather": 0,
+        "glowAmount": 45,
+        "glowRadius": 40,
+        "glowThreshold": 22,
+        "glowSoftness": 45,
+        "glowColor": "#FFFFFF",
+        "glowTint": 0,
+        "ccHue": 0,
+        "ccSaturation": 100,
+        "ccBrightness": 100,
+        "ccContrast": 100,
+        "ccGamma": 1,
+        "ccTemperature": 0,
+        "ccTint": 0,
+        "ccLift": 0,
+        "ccGain": 100,
+        "grainAmount": 0,
+        "grainSize": 1.5,
+        "grainAnimated": true,
+        "vignetteAmount": 0,
+        "vignetteRadius": 72,
+        "vignetteSoftness": 45,
+        "vignetteColor": "#000000",
+        "blendMode": 0,
+        "amount": 100,
+        "seed": 0
+      }
+    },
+    {
+      "id": "mono-studio",
+      "name": "Mono Studio",
+      "set": {
+        "startPoint": [
+          0.15,
+          0.5
+        ],
+        "endPoint": [
+          0.85,
+          0.5
+        ],
+        "startColor": "#101014",
+        "startOpacity": 100,
+        "endColor": "#F2F2F5",
+        "endOpacity": 100,
+        "rampShape": 0,
+        "midpoint": 50,
+        "scatter": 14,
+        "rampBlendMode": 0,
+        "gradientMix": 0,
+        "repeatMode": 0,
+        "repeatCount": 1,
+        "rampOffset": 0,
+        "invertRamp": false,
+        "rampRotation": 0,
+        "rampAspect": 100,
+        "easingMode": 0,
+        "interpSpace": 0,
+        "bandSteps": 0,
+        "bandSoftness": 30,
+        "noiseAmount": 0,
+        "noiseScale": 90,
+        "warpAmount": 0,
+        "warpScale": 220,
+        "animateSpeed": 0,
+        "hueCycleSpeed": 0,
+        "rampOpacity": 100,
+        "respectLayerAlpha": false,
+        "edgeFeather": 0,
+        "glowAmount": 0,
+        "glowRadius": 40,
+        "glowThreshold": 22,
+        "glowSoftness": 45,
+        "glowColor": "#FFFFFF",
+        "glowTint": 0,
+        "ccHue": 0,
+        "ccSaturation": 100,
+        "ccBrightness": 100,
+        "ccContrast": 100,
+        "ccGamma": 1,
+        "ccTemperature": 0,
+        "ccTint": 0,
+        "ccLift": 0,
+        "ccGain": 100,
+        "grainAmount": 0,
+        "grainSize": 1.5,
+        "grainAnimated": true,
+        "vignetteAmount": 0,
+        "vignetteRadius": 72,
+        "vignetteSoftness": 45,
+        "vignetteColor": "#000000",
+        "blendMode": 0,
+        "amount": 100,
+        "seed": 0
+      }
+    },
+    {
+      "id": "soft-overlay",
+      "name": "Soft Overlay",
+      "set": {
+        "startPoint": [
+          0.15,
+          0.5
+        ],
+        "endPoint": [
+          0.85,
+          0.5
+        ],
+        "startColor": "#3B2BFF",
+        "startOpacity": 100,
+        "endColor": "#FF8A3C",
+        "endOpacity": 100,
+        "rampShape": 0,
+        "midpoint": 50,
+        "scatter": 6,
+        "rampBlendMode": 4,
+        "gradientMix": 0,
+        "repeatMode": 0,
+        "repeatCount": 1,
+        "rampOffset": 0,
+        "invertRamp": false,
+        "rampRotation": 0,
+        "rampAspect": 100,
+        "easingMode": 0,
+        "interpSpace": 0,
+        "bandSteps": 0,
+        "bandSoftness": 30,
+        "noiseAmount": 0,
+        "noiseScale": 90,
+        "warpAmount": 0,
+        "warpScale": 220,
+        "animateSpeed": 0,
+        "hueCycleSpeed": 0,
+        "rampOpacity": 65,
+        "respectLayerAlpha": false,
+        "edgeFeather": 0,
+        "glowAmount": 0,
+        "glowRadius": 40,
+        "glowThreshold": 22,
+        "glowSoftness": 45,
+        "glowColor": "#FFFFFF",
+        "glowTint": 0,
+        "ccHue": 0,
+        "ccSaturation": 100,
+        "ccBrightness": 100,
+        "ccContrast": 100,
+        "ccGamma": 1,
+        "ccTemperature": 0,
+        "ccTint": 0,
+        "ccLift": 0,
+        "ccGain": 100,
+        "grainAmount": 0,
+        "grainSize": 1.5,
+        "grainAnimated": true,
+        "vignetteAmount": 0,
+        "vignetteRadius": 72,
+        "vignetteSoftness": 45,
+        "vignetteColor": "#000000",
+        "blendMode": 0,
+        "amount": 100,
+        "seed": 0
+      }
+    },
+    {
+      "id": "screen-glow",
+      "name": "Screen Glow",
+      "set": {
+        "startPoint": [
+          0.15,
+          0.5
+        ],
+        "endPoint": [
+          0.85,
+          0.5
+        ],
+        "startColor": "#FFD23C",
+        "startOpacity": 100,
+        "endColor": "#000000",
+        "endOpacity": 100,
+        "rampShape": 1,
+        "midpoint": 50,
+        "scatter": 6,
+        "rampBlendMode": 3,
+        "gradientMix": 0,
+        "repeatMode": 0,
+        "repeatCount": 1,
+        "rampOffset": 0,
+        "invertRamp": false,
+        "rampRotation": 0,
+        "rampAspect": 100,
+        "easingMode": 0,
+        "interpSpace": 0,
+        "bandSteps": 0,
+        "bandSoftness": 30,
+        "noiseAmount": 0,
+        "noiseScale": 90,
+        "warpAmount": 0,
+        "warpScale": 220,
+        "animateSpeed": 0,
+        "hueCycleSpeed": 0,
+        "rampOpacity": 100,
+        "respectLayerAlpha": false,
+        "edgeFeather": 0,
+        "glowAmount": 60,
+        "glowRadius": 40,
+        "glowThreshold": 22,
+        "glowSoftness": 45,
+        "glowColor": "#FFFFFF",
+        "glowTint": 0,
+        "ccHue": 0,
+        "ccSaturation": 100,
+        "ccBrightness": 100,
+        "ccContrast": 100,
+        "ccGamma": 1,
+        "ccTemperature": 0,
+        "ccTint": 0,
+        "ccLift": 0,
+        "ccGain": 100,
+        "grainAmount": 0,
+        "grainSize": 1.5,
+        "grainAnimated": true,
+        "vignetteAmount": 0,
+        "vignetteRadius": 72,
+        "vignetteSoftness": 45,
+        "vignetteColor": "#000000",
+        "blendMode": 0,
+        "amount": 100,
+        "seed": 0
+      }
+    },
+    {
+      "id": "repeat-stripes",
+      "name": "Repeat Stripes",
+      "set": {
+        "startPoint": [
+          0.15,
+          0.5
+        ],
+        "endPoint": [
+          0.85,
+          0.5
+        ],
+        "startColor": "#111827",
+        "startOpacity": 100,
+        "endColor": "#38BDF8",
+        "endOpacity": 100,
+        "rampShape": 0,
+        "midpoint": 50,
+        "scatter": 6,
+        "rampBlendMode": 0,
+        "gradientMix": 0,
+        "repeatMode": 1,
+        "repeatCount": 6,
+        "rampOffset": 0,
+        "invertRamp": false,
+        "rampRotation": 0,
+        "rampAspect": 100,
+        "easingMode": 0,
+        "interpSpace": 0,
+        "bandSteps": 0,
+        "bandSoftness": 30,
+        "noiseAmount": 0,
+        "noiseScale": 90,
+        "warpAmount": 0,
+        "warpScale": 220,
+        "animateSpeed": 0,
+        "hueCycleSpeed": 0,
+        "rampOpacity": 100,
+        "respectLayerAlpha": false,
+        "edgeFeather": 0,
+        "glowAmount": 0,
+        "glowRadius": 40,
+        "glowThreshold": 22,
+        "glowSoftness": 45,
+        "glowColor": "#FFFFFF",
+        "glowTint": 0,
+        "ccHue": 0,
+        "ccSaturation": 100,
+        "ccBrightness": 100,
+        "ccContrast": 100,
+        "ccGamma": 1,
+        "ccTemperature": 0,
+        "ccTint": 0,
+        "ccLift": 0,
+        "ccGain": 100,
+        "grainAmount": 0,
+        "grainSize": 1.5,
+        "grainAnimated": true,
+        "vignetteAmount": 0,
+        "vignetteRadius": 72,
+        "vignetteSoftness": 45,
+        "vignetteColor": "#000000",
+        "blendMode": 0,
+        "amount": 100,
+        "seed": 0
+      }
+    },
+    {
+      "id": "mirror-waves",
+      "name": "Mirror Waves",
+      "set": {
+        "startPoint": [
+          0.15,
+          0.5
+        ],
+        "endPoint": [
+          0.85,
+          0.5
+        ],
+        "startColor": "#0F766E",
+        "startOpacity": 100,
+        "endColor": "#A7F3D0",
+        "endOpacity": 100,
+        "rampShape": 0,
+        "midpoint": 50,
+        "scatter": 6,
+        "rampBlendMode": 0,
+        "gradientMix": 0,
+        "repeatMode": 2,
+        "repeatCount": 4,
+        "rampOffset": 0,
+        "invertRamp": false,
+        "rampRotation": 0,
+        "rampAspect": 100,
+        "easingMode": 0,
+        "interpSpace": 0,
+        "bandSteps": 0,
+        "bandSoftness": 30,
+        "noiseAmount": 0,
+        "noiseScale": 90,
+        "warpAmount": 45,
+        "warpScale": 220,
+        "animateSpeed": 0,
+        "hueCycleSpeed": 0,
+        "rampOpacity": 100,
+        "respectLayerAlpha": false,
+        "edgeFeather": 0,
+        "glowAmount": 0,
+        "glowRadius": 40,
+        "glowThreshold": 22,
+        "glowSoftness": 45,
+        "glowColor": "#FFFFFF",
+        "glowTint": 0,
+        "ccHue": 0,
+        "ccSaturation": 100,
+        "ccBrightness": 100,
+        "ccContrast": 100,
+        "ccGamma": 1,
+        "ccTemperature": 0,
+        "ccTint": 0,
+        "ccLift": 0,
+        "ccGain": 100,
+        "grainAmount": 0,
+        "grainSize": 1.5,
+        "grainAnimated": true,
+        "vignetteAmount": 0,
+        "vignetteRadius": 72,
+        "vignetteSoftness": 45,
+        "vignetteColor": "#000000",
+        "blendMode": 0,
+        "amount": 100,
+        "seed": 0
       }
     },
     {
       "id": "poster-bands",
       "name": "Poster Bands",
       "set": {
-        "bandSteps": 6,
-        "bandSoftness": 4,
-        "ccSaturation": 130,
-        "ccContrast": 118,
-        "ditherAmount": 12
-      }
-    },
-    {
-      "id": "warped-aurora",
-      "name": "Warped Aurora",
-      "set": {
-        "warpAmount": 130,
-        "warpScale": 260,
-        "warpSpeed": 0.22,
-        "noiseAmount": 34,
-        "noiseDetail": 5,
-        "blendMode": 3,
-        "hueCycleSpeed": 14,
-        "glowAmount": 65,
-        "amount": 88
-      }
-    },
-    {
-      "id": "film-grade-ramp",
-      "name": "Film Grade Ramp",
-      "set": {
-        "blendMode": 4,
-        "rampOpacity": 62,
-        "ccTemperature": 18,
-        "ccLift": 7,
-        "ccGamma": 1.08,
-        "grainAmount": 26,
-        "vignetteAmount": 42,
-        "vignetteSoftness": 60
-      }
-    },
-    {
-      "id": "pingpong-pulse",
-      "name": "Ping-Pong Pulse",
-      "set": {
-        "rampShape": 1,
         "startPoint": [
-          0.5,
+          0.15,
           0.5
         ],
         "endPoint": [
-          0.95,
+          0.85,
           0.5
         ],
-        "animateSpeed": 0.22,
-        "pingPong": true,
-        "innerRadius": 12,
-        "glowAmount": 48,
-        "outerFade": 22
+        "startColor": "#7F1D1D",
+        "startOpacity": 100,
+        "endColor": "#FDE68A",
+        "endOpacity": 100,
+        "rampShape": 0,
+        "midpoint": 50,
+        "scatter": 6,
+        "rampBlendMode": 0,
+        "gradientMix": 0,
+        "repeatMode": 0,
+        "repeatCount": 1,
+        "rampOffset": 0,
+        "invertRamp": false,
+        "rampRotation": 0,
+        "rampAspect": 100,
+        "easingMode": 0,
+        "interpSpace": 0,
+        "bandSteps": 7,
+        "bandSoftness": 8,
+        "noiseAmount": 0,
+        "noiseScale": 90,
+        "warpAmount": 0,
+        "warpScale": 220,
+        "animateSpeed": 0,
+        "hueCycleSpeed": 0,
+        "rampOpacity": 100,
+        "respectLayerAlpha": false,
+        "edgeFeather": 0,
+        "glowAmount": 0,
+        "glowRadius": 40,
+        "glowThreshold": 22,
+        "glowSoftness": 45,
+        "glowColor": "#FFFFFF",
+        "glowTint": 0,
+        "ccHue": 0,
+        "ccSaturation": 100,
+        "ccBrightness": 100,
+        "ccContrast": 100,
+        "ccGamma": 1,
+        "ccTemperature": 0,
+        "ccTint": 0,
+        "ccLift": 0,
+        "ccGain": 100,
+        "grainAmount": 0,
+        "grainSize": 1.5,
+        "grainAnimated": true,
+        "vignetteAmount": 0,
+        "vignetteRadius": 72,
+        "vignetteSoftness": 45,
+        "vignetteColor": "#000000",
+        "blendMode": 0,
+        "amount": 100,
+        "seed": 0
+      }
+    },
+    {
+      "id": "animated-flow",
+      "name": "Animated Flow",
+      "set": {
+        "startPoint": [
+          0.15,
+          0.5
+        ],
+        "endPoint": [
+          0.85,
+          0.5
+        ],
+        "startColor": "#123BFF",
+        "startOpacity": 100,
+        "endColor": "#00E5FF",
+        "endOpacity": 100,
+        "rampShape": 0,
+        "midpoint": 50,
+        "scatter": 6,
+        "rampBlendMode": 0,
+        "gradientMix": 0,
+        "repeatMode": 2,
+        "repeatCount": 2,
+        "rampOffset": 0,
+        "invertRamp": false,
+        "rampRotation": 0,
+        "rampAspect": 100,
+        "easingMode": 0,
+        "interpSpace": 0,
+        "bandSteps": 0,
+        "bandSoftness": 30,
+        "noiseAmount": 0,
+        "noiseScale": 90,
+        "warpAmount": 30,
+        "warpScale": 220,
+        "animateSpeed": 0.25,
+        "hueCycleSpeed": 0,
+        "rampOpacity": 100,
+        "respectLayerAlpha": false,
+        "edgeFeather": 0,
+        "glowAmount": 0,
+        "glowRadius": 40,
+        "glowThreshold": 22,
+        "glowSoftness": 45,
+        "glowColor": "#FFFFFF",
+        "glowTint": 0,
+        "ccHue": 0,
+        "ccSaturation": 100,
+        "ccBrightness": 100,
+        "ccContrast": 100,
+        "ccGamma": 1,
+        "ccTemperature": 0,
+        "ccTint": 0,
+        "ccLift": 0,
+        "ccGain": 100,
+        "grainAmount": 0,
+        "grainSize": 1.5,
+        "grainAnimated": true,
+        "vignetteAmount": 0,
+        "vignetteRadius": 72,
+        "vignetteSoftness": 45,
+        "vignetteColor": "#000000",
+        "blendMode": 0,
+        "amount": 100,
+        "seed": 0
+      }
+    },
+    {
+      "id": "transparent-fade",
+      "name": "Transparent Fade",
+      "set": {
+        "startPoint": [
+          0.15,
+          0.5
+        ],
+        "endPoint": [
+          0.85,
+          0.5
+        ],
+        "startColor": "#FFFFFF",
+        "startOpacity": 100,
+        "endColor": "#FFFFFF",
+        "endOpacity": 0,
+        "rampShape": 1,
+        "midpoint": 50,
+        "scatter": 6,
+        "rampBlendMode": 0,
+        "gradientMix": 0,
+        "repeatMode": 0,
+        "repeatCount": 1,
+        "rampOffset": 0,
+        "invertRamp": false,
+        "rampRotation": 0,
+        "rampAspect": 100,
+        "easingMode": 0,
+        "interpSpace": 0,
+        "bandSteps": 0,
+        "bandSoftness": 30,
+        "noiseAmount": 0,
+        "noiseScale": 90,
+        "warpAmount": 0,
+        "warpScale": 220,
+        "animateSpeed": 0,
+        "hueCycleSpeed": 0,
+        "rampOpacity": 100,
+        "respectLayerAlpha": false,
+        "edgeFeather": 0,
+        "glowAmount": 0,
+        "glowRadius": 40,
+        "glowThreshold": 22,
+        "glowSoftness": 45,
+        "glowColor": "#FFFFFF",
+        "glowTint": 0,
+        "ccHue": 0,
+        "ccSaturation": 100,
+        "ccBrightness": 100,
+        "ccContrast": 100,
+        "ccGamma": 1,
+        "ccTemperature": 0,
+        "ccTint": 0,
+        "ccLift": 0,
+        "ccGain": 100,
+        "grainAmount": 0,
+        "grainSize": 1.5,
+        "grainAnimated": true,
+        "vignetteAmount": 0,
+        "vignetteRadius": 72,
+        "vignetteSoftness": 45,
+        "vignetteColor": "#000000",
+        "blendMode": 0,
+        "amount": 100,
+        "seed": 0
       }
     }
   ],
@@ -796,5 +1456,5 @@
       }
     }
   ],
-  "margin": 96
+  "margin": 160
 }

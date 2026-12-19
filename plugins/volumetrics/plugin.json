@@ -1,87 +1,236 @@
 {
   "aureaPlugin": 3.1,
   "id": "community.frischluft.volumetrics",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "author": "aurea-plugins (independent implementation)",
   "name": {
     "en": "Volumetrics",
     "pt-BR": "Volumetrics"
   },
   "description": {
-    "en": "Volumetric light rays marched from a light position through the bright parts of the layer, with density, decay, weight, exposure, dust modulation and occlusion. Independent counterpart of the Frischluft tool \"Volumetrics\" for AUREA, written from scratch. Not affiliated with or endorsed by Frischluft.",
-    "pt-BR": "Volumetric light rays marched from a light position through the bright parts of the layer, with density, decay, weight, exposure, dust modulation and occlusion. Equivalente independente da ferramenta \"Volumetrics\" da Frischluft para o AUREA, escrito do zero. Sem vinculo com a Frischluft."
+    "en": "Volumetric light rays marched from an origin through the bright, transparent parts of the layer: occlusion-aware jittered sampling at quarter resolution, ray length and radius falloff, low/high colour balance and transparency selection. Independent counterpart of the Frischluft tool \"Volumetrics\" for AUREA, written from scratch. Not affiliated with or endorsed by Frischluft.",
+    "pt-BR": "Volumetric light rays marched from an origin through the bright, transparent parts of the layer: occlusion-aware jittered sampling at quarter resolution, ray length and radius falloff, low/high colour balance and transparency selection. Equivalente independente da ferramenta \"Volumetrics\" da Frischluft para o AUREA, escrito do zero. Sem vinculo com a Frischluft."
   },
   "category": "Frischluft Light",
   "kind": "shader",
   "params": [
     {
-      "id": "lightPos",
+      "id": "origin",
       "type": "point",
-      "label": "Light Position",
+      "label": "Origin",
       "default": [
         0.5,
-        0.32
+        0.3
       ]
     },
     {
-      "id": "density",
+      "id": "intensity",
       "type": "float",
-      "label": "Density (%)",
-      "default": 82,
-      "min": 0,
-      "max": 200
-    },
-    {
-      "id": "decay",
-      "type": "float",
-      "label": "Decay (%)",
-      "default": 94,
-      "min": 50,
-      "max": 100
-    },
-    {
-      "id": "weight",
-      "type": "float",
-      "label": "Weight (%)",
-      "default": 55,
-      "min": 0,
-      "max": 200
-    },
-    {
-      "id": "exposure",
-      "type": "float",
-      "label": "Exposure (%)",
-      "default": 95,
+      "label": "Intensity (%)",
+      "default": 120,
       "min": 0,
       "max": 400
     },
     {
-      "id": "threshold",
+      "id": "rayLength",
       "type": "float",
-      "label": "Threshold (%)",
-      "default": 42,
+      "label": "Ray Length (%)",
+      "default": 90,
+      "min": 0,
+      "max": 200
+    },
+    {
+      "id": "radius",
+      "type": "float",
+      "label": "Radius (px)",
+      "default": 1400,
+      "min": 100,
+      "max": 4000
+    },
+    {
+      "id": "contrast",
+      "type": "float",
+      "label": "Contrast (%)",
+      "default": 105,
+      "min": 20,
+      "max": 300
+    },
+    {
+      "id": "gamma",
+      "type": "float",
+      "label": "Gamma",
+      "default": 1.05,
+      "min": 0.3,
+      "max": 3
+    },
+    {
+      "id": "mode",
+      "type": "enum",
+      "label": "Mode",
+      "options": [
+        "Smooth",
+        "Fast"
+      ],
+      "default": 0
+    },
+    {
+      "id": "lowColor",
+      "type": "color",
+      "label": "Low Color",
+      "default": "#B99B78"
+    },
+    {
+      "id": "highColor",
+      "type": "color",
+      "label": "High Color",
+      "default": "#FFF3DC"
+    },
+    {
+      "id": "balance",
+      "type": "float",
+      "label": "Color Balance (%)",
+      "default": 0,
+      "min": -100,
+      "max": 100
+    },
+    {
+      "id": "blendMode",
+      "type": "enum",
+      "label": "Blend Mode",
+      "options": [
+        "Add",
+        "Screen",
+        "Normal",
+        "Overlay",
+        "Soft Light",
+        "Lighten",
+        "Multiply",
+        "Difference",
+        "Exclusion",
+        "Darken"
+      ],
+      "default": 0
+    },
+    {
+      "id": "showMode",
+      "type": "enum",
+      "label": "Show",
+      "options": [
+        "Normal",
+        "Rays Only",
+        "Transparency Selection"
+      ],
+      "default": 0
+    },
+    {
+      "id": "transStart",
+      "type": "float",
+      "label": "Transparency: Start (%)",
+      "default": 0,
       "min": 0,
       "max": 100
     },
     {
-      "id": "thresholdSoftness",
+      "id": "transEnd",
       "type": "float",
-      "label": "Threshold Softness (%)",
+      "label": "Transparency: End (%)",
+      "default": 100,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "transClimax",
+      "type": "float",
+      "label": "Transparency: Climax (%)",
+      "default": 50,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "transSoften",
+      "type": "float",
+      "label": "Transparency: Soften (%)",
+      "default": 0,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "threshold",
+      "type": "float",
+      "label": "Source Threshold (%)",
+      "default": 38,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "softKnee",
+      "type": "float",
+      "label": "Soft Knee (%)",
       "default": 40,
       "min": 0,
       "max": 100
     },
     {
-      "id": "rayTint",
-      "type": "color",
-      "label": "Ray Tint",
-      "default": "#FFE9C4"
+      "id": "biasHue",
+      "type": "float",
+      "label": "Color Bias: Hue (deg)",
+      "default": 0,
+      "min": -180,
+      "max": 180
     },
     {
-      "id": "colorize",
+      "id": "biasSat",
       "type": "float",
-      "label": "Colorize (%)",
-      "default": 35,
+      "label": "Color Bias: Saturation (%)",
+      "default": 100,
+      "min": 0,
+      "max": 300
+    },
+    {
+      "id": "biasLight",
+      "type": "float",
+      "label": "Color Bias: Lightness (%)",
+      "default": 100,
+      "min": 0,
+      "max": 300
+    },
+    {
+      "id": "chanR",
+      "type": "float",
+      "label": "Channel Control: Red (%)",
+      "default": 100,
+      "min": 0,
+      "max": 300
+    },
+    {
+      "id": "chanG",
+      "type": "float",
+      "label": "Channel Control: Green (%)",
+      "default": 100,
+      "min": 0,
+      "max": 300
+    },
+    {
+      "id": "chanB",
+      "type": "float",
+      "label": "Channel Control: Blue (%)",
+      "default": 100,
+      "min": 0,
+      "max": 300
+    },
+    {
+      "id": "chanA",
+      "type": "float",
+      "label": "Channel Control: Alpha (%)",
+      "default": 100,
+      "min": 0,
+      "max": 300
+    },
+    {
+      "id": "occlusion",
+      "type": "float",
+      "label": "Occlusion by Layer (%)",
+      "default": 45,
       "min": 0,
       "max": 100
     },
@@ -98,20 +247,36 @@
       "default": 2
     },
     {
-      "id": "occlusion",
+      "id": "jitter",
       "type": "float",
-      "label": "Occlusion by Layer (%)",
-      "default": 45,
+      "label": "Sample Jitter (%)",
+      "default": 60,
       "min": 0,
       "max": 100
     },
     {
-      "id": "radiusFalloff",
+      "id": "rayDecay",
       "type": "float",
-      "label": "Radius Falloff (px)",
-      "default": 850,
-      "min": 50,
-      "max": 3000
+      "label": "Ray Decay",
+      "default": 1.1,
+      "min": 0,
+      "max": 4
+    },
+    {
+      "id": "sourceSoftness",
+      "type": "float",
+      "label": "Source Softness (px)",
+      "default": 6,
+      "min": 0,
+      "max": 60
+    },
+    {
+      "id": "smoothRadius",
+      "type": "float",
+      "label": "Smooth Radius (px)",
+      "default": 4,
+      "min": 0,
+      "max": 24
     },
     {
       "id": "centreGlow",
@@ -125,17 +290,9 @@
       "id": "centreGlowSize",
       "type": "float",
       "label": "Centre Glow Size (px)",
-      "default": 130,
+      "default": 150,
       "min": 1,
       "max": 900
-    },
-    {
-      "id": "saturation",
-      "type": "float",
-      "label": "Saturation (%)",
-      "default": 108,
-      "min": 0,
-      "max": 300
     },
     {
       "id": "dustAmount",
@@ -162,74 +319,6 @@
       "max": 2
     },
     {
-      "id": "flicker",
-      "type": "float",
-      "label": "Flicker (%)",
-      "default": 0,
-      "min": 0,
-      "max": 100
-    },
-    {
-      "id": "chromatic",
-      "type": "float",
-      "label": "Chromatic Rays (%)",
-      "default": 12,
-      "min": 0,
-      "max": 100
-    },
-    {
-      "id": "highlightClamp",
-      "type": "float",
-      "label": "Highlight Clamp",
-      "default": 2.2,
-      "min": 0.1,
-      "max": 8
-    },
-    {
-      "id": "blendMode",
-      "type": "enum",
-      "label": "Blend Mode",
-      "options": [
-        "Add",
-        "Screen",
-        "Normal",
-        "Overlay",
-        "Soft Light",
-        "Lighten"
-      ],
-      "default": 0
-    },
-    {
-      "id": "opacity",
-      "type": "float",
-      "label": "Opacity (%)",
-      "default": 100,
-      "min": 0,
-      "max": 100
-    },
-    {
-      "id": "blendWithOriginal",
-      "type": "float",
-      "label": "Blend With Original (%)",
-      "default": 0,
-      "min": 0,
-      "max": 100
-    },
-    {
-      "id": "raysOnly",
-      "type": "bool",
-      "label": "Rays Only (Show Rays)",
-      "default": false
-    },
-    {
-      "id": "raySoftness",
-      "type": "float",
-      "label": "Ray Source Softness (px)",
-      "default": 18,
-      "min": 0,
-      "max": 200
-    },
-    {
       "id": "shaftAmount",
       "type": "float",
       "label": "Shaft Modulation (%)",
@@ -246,57 +335,12 @@
       "max": 40
     },
     {
-      "id": "shaftSpeed",
+      "id": "opacity",
       "type": "float",
-      "label": "Shaft Drift Speed",
-      "default": 0.15,
-      "min": -3,
-      "max": 3
-    },
-    {
-      "id": "shadowSoftness",
-      "type": "float",
-      "label": "Occlusion Softness (px)",
-      "default": 30,
-      "min": 0,
-      "max": 300
-    },
-    {
-      "id": "secondLightPos",
-      "type": "point",
-      "label": "Second Light Position",
-      "default": [
-        0.22,
-        0.2
-      ]
-    },
-    {
-      "id": "secondLightIntensity",
-      "type": "float",
-      "label": "Second Light (%)",
-      "default": 0,
-      "min": 0,
-      "max": 300
-    },
-    {
-      "id": "secondLightColor",
-      "type": "color",
-      "label": "Second Light Colour",
-      "default": "#9FD0FF"
-    },
-    {
-      "id": "fogAmount",
-      "type": "float",
-      "label": "Atmospheric Fog (%)",
-      "default": 0,
+      "label": "Opacity (%)",
+      "default": 100,
       "min": 0,
       "max": 100
-    },
-    {
-      "id": "fogColor",
-      "type": "color",
-      "label": "Fog Colour",
-      "default": "#B8C4CC"
     },
     {
       "id": "seed",
@@ -477,47 +521,48 @@
       "id": "default",
       "name": "Default",
       "set": {
-        "lightPos": [
+        "origin": [
           0.5,
-          0.32
+          0.3
         ],
-        "density": 82,
-        "decay": 94,
-        "weight": 55,
-        "exposure": 95,
-        "threshold": 42,
-        "thresholdSoftness": 40,
-        "rayTint": "#FFE9C4",
-        "colorize": 35,
-        "quality": 2,
+        "intensity": 120,
+        "rayLength": 90,
+        "radius": 1400,
+        "contrast": 105,
+        "gamma": 1.05,
+        "mode": 0,
+        "lowColor": "#B99B78",
+        "highColor": "#FFF3DC",
+        "balance": 0,
+        "blendMode": 0,
+        "showMode": 0,
+        "transStart": 0,
+        "transEnd": 100,
+        "transClimax": 50,
+        "transSoften": 0,
+        "threshold": 38,
+        "softKnee": 40,
+        "biasHue": 0,
+        "biasSat": 100,
+        "biasLight": 100,
+        "chanR": 100,
+        "chanG": 100,
+        "chanB": 100,
+        "chanA": 100,
         "occlusion": 45,
-        "radiusFalloff": 850,
+        "quality": 2,
+        "jitter": 60,
+        "rayDecay": 1.1,
+        "sourceSoftness": 6,
+        "smoothRadius": 4,
         "centreGlow": 55,
-        "centreGlowSize": 130,
-        "saturation": 108,
+        "centreGlowSize": 150,
         "dustAmount": 22,
         "dustScale": 3.2,
         "dustSpeed": 0.12,
-        "flicker": 0,
-        "chromatic": 12,
-        "highlightClamp": 2.2,
-        "blendMode": 0,
-        "opacity": 100,
-        "blendWithOriginal": 0,
-        "raysOnly": false,
-        "raySoftness": 18,
         "shaftAmount": 0,
         "shaftFrequency": 9,
-        "shaftSpeed": 0.15,
-        "shadowSoftness": 30,
-        "secondLightPos": [
-          0.22,
-          0.2
-        ],
-        "secondLightIntensity": 0,
-        "secondLightColor": "#9FD0FF",
-        "fogAmount": 0,
-        "fogColor": "#B8C4CC",
+        "opacity": 100,
         "seed": 0,
         "gradeBrightness": 100,
         "gradeContrast": 100,
@@ -545,63 +590,64 @@
       "id": "god-rays-through-window",
       "name": "God Rays Through Window",
       "set": {
-        "lightPos": [
+        "origin": [
           0.78,
           0.18
         ],
-        "density": 95,
-        "decay": 96,
-        "exposure": 130,
-        "threshold": 35
+        "rayLength": 105,
+        "intensity": 145,
+        "threshold": 32
       }
     },
     {
       "id": "forest-canopy-shafts",
       "name": "Forest Canopy Shafts",
       "set": {
-        "lightPos": [
+        "origin": [
           0.35,
           0.08
         ],
-        "rayTint": "#DFFFC9",
-        "colorize": 45,
-        "dustAmount": 55,
-        "density": 88,
-        "threshold": 48
+        "lowColor": "#6E8A4E",
+        "highColor": "#E8FFC9",
+        "shaftAmount": 55,
+        "shaftFrequency": 13,
+        "dustAmount": 50,
+        "threshold": 46
       }
     },
     {
       "id": "stage-spotlight-haze",
       "name": "Stage Spotlight Haze",
       "set": {
-        "lightPos": [
+        "origin": [
           0.5,
           0.05
         ],
-        "centreGlow": 110,
-        "exposure": 115,
-        "threshold": 55,
-        "rayTint": "#CFE4FF"
+        "centreGlow": 120,
+        "intensity": 130,
+        "threshold": 52,
+        "lowColor": "#5A6E8A",
+        "highColor": "#E2F0FF"
       }
     },
     {
       "id": "underwater-light-shafts",
       "name": "Underwater Light Shafts",
       "set": {
-        "rayTint": "#9FE8FF",
-        "colorize": 65,
-        "dustAmount": 40,
+        "lowColor": "#2E6E7E",
+        "highColor": "#C9F4FF",
+        "dustAmount": 45,
         "dustSpeed": 0.3,
-        "decay": 97,
-        "density": 100
+        "rayDecay": 0.7,
+        "rayLength": 110
       }
     },
     {
       "id": "subtle-atmosphere",
       "name": "Subtle Atmosphere",
       "set": {
-        "exposure": 45,
-        "threshold": 30,
+        "intensity": 50,
+        "threshold": 28,
         "centreGlow": 25,
         "opacity": 80
       }
@@ -610,99 +656,91 @@
       "id": "dramatic-cathedral-rays",
       "name": "Dramatic Cathedral Rays",
       "set": {
-        "exposure": 175,
-        "density": 105,
-        "decay": 92,
-        "threshold": 52,
-        "centreGlow": 90
+        "intensity": 185,
+        "contrast": 130,
+        "threshold": 50,
+        "centreGlow": 95,
+        "rayDecay": 1.5
       }
     },
     {
       "id": "rays-only-element",
       "name": "Rays Only Element",
       "set": {
-        "raysOnly": true,
-        "exposure": 140
+        "showMode": 1,
+        "intensity": 150
       }
     },
     {
-      "id": "shafted-forest-light",
-      "name": "Shafted Forest Light",
+      "id": "check-transparency-selection",
+      "name": "Check Transparency Selection",
       "set": {
-        "shaftAmount": 65,
-        "shaftFrequency": 13,
-        "shaftSpeed": 0.2,
-        "lightPos": [
-          0.4,
-          0.06
-        ],
-        "dustAmount": 50,
-        "rayTint": "#E2FFC4"
+        "showMode": 2,
+        "transStart": 25,
+        "transSoften": 60
       }
     },
     {
-      "id": "twin-stage-lights",
-      "name": "Twin Stage Lights",
+      "id": "transparent-cutout-rays",
+      "name": "Transparent Cutout Rays",
       "set": {
-        "secondLightIntensity": 95,
-        "secondLightPos": [
-          0.16,
-          0.12
-        ],
-        "lightPos": [
-          0.84,
-          0.12
-        ],
-        "centreGlow": 80,
-        "exposure": 120
+        "transStart": 35,
+        "transEnd": 100,
+        "transClimax": 80,
+        "transSoften": 55,
+        "occlusion": 80,
+        "intensity": 150
+      }
+    },
+    {
+      "id": "fast-preview-rays",
+      "name": "Fast Preview Rays",
+      "set": {
+        "mode": 1,
+        "quality": 1,
+        "jitter": 85
       }
     },
     {
       "id": "foggy-morning-rays",
       "name": "Foggy Morning Rays",
       "set": {
-        "fogAmount": 55,
-        "fogColor": "#C8D2D8",
-        "exposure": 80,
-        "threshold": 30,
-        "raySoftness": 55,
+        "lowColor": "#9AA8AE",
+        "highColor": "#F2F6F4",
+        "intensity": 85,
+        "threshold": 28,
+        "sourceSoftness": 26,
+        "smoothRadius": 10,
         "gradeBrightness": 104
       }
     },
     {
-      "id": "soft-window-glow-rays",
-      "name": "Soft Window Glow Rays",
+      "id": "warm-sunset-shafts",
+      "name": "Warm Sunset Shafts",
       "set": {
-        "raySoftness": 90,
-        "shadowSoftness": 120,
-        "density": 70,
-        "exposure": 95,
-        "occlusion": 65
-      }
-    },
-    {
-      "id": "underwater-shaft-dance",
-      "name": "Underwater Shaft Dance",
-      "set": {
-        "shaftAmount": 80,
+        "origin": [
+          0.82,
+          0.3
+        ],
+        "lowColor": "#A85A30",
+        "highColor": "#FFE3B0",
+        "balance": 25,
+        "shaftAmount": 40,
         "shaftFrequency": 7,
-        "shaftSpeed": 0.45,
-        "rayTint": "#8FE8FF",
-        "colorize": 70,
-        "fogAmount": 40,
-        "fogColor": "#1E5A6E"
+        "dustAmount": 35
       }
     },
     {
       "id": "hard-cathedral-shafts",
       "name": "Hard Cathedral Shafts",
       "set": {
-        "shaftAmount": 45,
+        "shaftAmount": 55,
         "shaftFrequency": 5,
-        "raySoftness": 4,
-        "shadowSoftness": 8,
-        "exposure": 185,
-        "threshold": 55,
+        "sourceSoftness": 1,
+        "smoothRadius": 1,
+        "intensity": 195,
+        "contrast": 140,
+        "threshold": 54,
         "vignetteAmount": 45
       }
     }
@@ -715,8 +753,27 @@
     },
     {
       "shader": "pass2.frag",
+      "scale": 0.25,
       "inputs": {
         "fxa": "fxa"
+      },
+      "target": "fxb"
+    },
+    {
+      "shader": "pass3.frag",
+      "scale": 0.25,
+      "inputs": {
+        "fxa": "fxa",
+        "fxb": "fxb"
+      },
+      "target": "fxc"
+    },
+    {
+      "shader": "pass4.frag",
+      "inputs": {
+        "fxa": "fxa",
+        "fxb": "fxb",
+        "fxc": "fxc"
       }
     }
   ],

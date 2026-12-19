@@ -162,99 +162,246 @@ float ob_reflect(float q_x, float q_lo, float q_hi) {
     float q_t = mod(q_x - q_lo, q_w * 2.0);
     return q_lo + mix(q_t, q_w * 2.0 - q_t, step(q_w, q_t));
 }
-vec4 aurea_main(vec2 uv) {
-    float amt = sauceAmount * 0.01;
-    float t = aurea.time.x + timeOffset;
-    float frame = floor(t * max(speed, 0.001));
-    float gate = step(fract(t * 1.37), burstDuty * 0.01);
-    float freeze = step(1.0 - freezeChance * 0.01,
-                        fx_hash(vec2(floor(t * 2.0), float(seed))));
-    if (freeze > 0.5) frame = floor(frame / 6.0) * 6.0;
-    float act = amt * mix(0.15, 1.0, gate);
-    vec2 px = fx_px(uv);
-    vec2 suv = uv;
-    suv.y = fract(suv.y + fx_uv(vec2(0.0, rollAmount * act)).y);
-    // Tracking wave.
-    suv.x += fx_uv(vec2(sin(uv.y * waveFrequency * 6.2831853
-                            + t * 7.0) * waveAmount * act, 0.0)).x;
-    // Pixelate.
-    if (pixelateAmount > 0.5) {
-        vec2 cell = floor(px / pixelateAmount) * pixelateAmount
-                  + pixelateAmount * 0.5;
-        suv = mix(suv, fx_uv(cell), clamp(act, 0.0, 1.0));
-    }
-    // Blocks.
-    vec2 cellSize = vec2(max(blockSizeX, 2.0), max(blockSizeY, 2.0));
-    vec2 cell = floor(px / cellSize);
-    float cellHash = fx_hash(cell + vec2(frame * 3.71, float(seed)));
-    float blockOn = step(1.0 - blockDensity * 0.01 * act, cellHash)
-                  * clamp(blockAmount * 0.01, 0.0, 2.0);
-    vec2 shift = (fx_hash2(cell * 1.93 + vec2(frame, float(seed))) - 0.5)
-               * vec2(blockShiftX, blockShiftY) * 2.0 * act;
-    suv += fx_uv(shift * clamp(blockOn, 0.0, 1.0));
-    // Tears.
-    float row = floor(px.y / 5.0);
-    float tearHash = fx_hash(vec2(row, frame * 2.17 + float(seed)));
-    suv.x += fx_uv(vec2((tearHash - 0.5) * tearAmount * act, 0.0)).x;
-    vec4 col = fx_src(suv);
-    // Pixel sort streaks: gather along sort direction where luma in band.
-    float lum0 = fx_luma(fx_straight(col).rgb);
-    float sortMask = smoothstep(sortThresholdLow * 0.01,
-                                sortThresholdLow * 0.01 + 0.12, lum0)
-                   * (1.0 - smoothstep(sortThresholdHigh * 0.01,
-                                       sortThresholdHigh * 0.01 + 0.12, lum0));
-    if (sortAmount > 0.5 && sortLength > 1.0) {
-        vec2 sDir = fx_dir(sortAngle);
-        int taps = min(ob_taps(quality), 32);
-        vec4 acc = vec4(0.0); float wsum = 0.0;
-        for (int i = 0; i < 32; ++i) {
-            if (i >= taps) break;
-            float tt = float(i) / float(max(taps - 1, 1));
-            vec4 s = fx_src(suv - fx_uv(sDir * sortLength * tt));
-            float sl = fx_luma(fx_straight(s).rgb);
-            float w = exp(-tt * 2.2)
-                    * (0.25 + sortMask)
-                    * (0.4 + sl);
-            acc += s * w; wsum += w;
-        }
-        vec4 sorted = acc / max(wsum, 1e-5);
-        col = mix(col, sorted,
-                  clamp(sortAmount * 0.01 * act * (0.3 + sortMask), 0.0, 1.0));
-    }
-    // RGB split with jitter.
-    if (rgbSplit > 0.1) {
-        float jit = 1.0 + (fx_hash(vec2(frame, float(seed))) - 0.5)
-                  * rgbJitter * 0.02;
-        vec2 off = fx_uv(fx_dir(rgbAngle) * rgbSplit * act * jit);
-        vec4 cr = fx_src(suv + off);
-        vec4 cb = fx_src(suv - off);
-        col = vec4(cr.r, col.g, cb.b, max(col.a, max(cr.a, cb.a) * 0.9));
-    }
-    vec4 straight = fx_straight(col);
-    float swapHash = fx_hash(cell * 2.71 + vec2(frame * 5.3, float(seed)));
-    if (blockOn > 0.4 && swapHash < channelSwap * 0.01 * act) {
-        straight.rgb = straight.gbr;
-    }
-    float invHash = fx_hash(vec2(frame * 1.31, float(seed) * 2.9));
-    if (invHash < invertFlash * 0.01 * act) {
-        straight.rgb = fx_lin(vec3(1.0) - fx_srgb(straight.rgb));
-    }
-    float dataHash = fx_hash(cell * 4.37 + vec2(frame * 8.1, float(seed)));
-    float dataK = clamp(blockOn, 0.0, 1.0)
-                * step(1.0 - dataColorAmount * 0.01 * act, dataHash);
-    straight.rgb = mix(straight.rgb,
-                       dataColor.rgb * (0.3 + fx_luma(straight.rgb)),
-                       clamp(dataK, 0.0, 1.0));
-    if (hueShiftAmount > 0.5) {
-        float hk = (fx_hash(cell + vec2(frame, float(seed) * 1.7)) - 0.5)
-                 * hueShiftAmount * 0.01 * act * clamp(blockOn, 0.0, 1.0);
-        straight.rgb = ob_hue(straight.rgb, hk * 6.2831853);
-    }
-    int view = int(floor(viewMode + 0.5));
-    if (view == 1) return fx_out(vec4(vec3(sortMask), 1.0));
-    if (view == 2) {
-        return fx_out(vec4(mix(straight.rgb * 0.2, dataColor.rgb,
-                               clamp(blockOn, 0.0, 1.0)), 1.0));
-    }
-    return fx_out(straight);
+const int sc_glyph_rows[553] = int[553](0,0,0,0,0,0,0,0,0,0,0,0,12,12,0,0,0,0,12,12,16,0,12,12,0,12,12,0,0,12,12,0,12,12,16,0,0,0,31,0,0,0,0,0,31,0,31,0,0,0,4,4,31,4,4,0,0,21,14,31,14,21,0,0,17,10,4,10,17,0,10,10,31,10,31,10,10,25,26,2,4,8,22,19,12,18,20,8,21,18,13,14,17,23,21,23,16,14,14,17,17,14,17,17,14,30,17,17,30,17,17,30,31,31,31,31,31,31,31,4,0,12,4,4,4,14,24,8,8,8,8,8,28,4,4,31,4,4,4,3,6,8,31,8,8,8,8,0,0,22,25,16,16,16,0,0,30,17,17,17,17,0,0,17,17,17,19,13,0,0,14,17,17,17,14,0,0,15,1,31,17,15,0,0,14,17,31,16,14,0,0,15,16,14,1,30,0,0,14,16,16,16,14,0,0,26,21,21,21,21,0,0,17,17,21,21,10,17,27,21,21,17,17,17,17,17,17,21,21,27,17,14,19,21,25,17,17,14,4,12,20,4,4,4,31,1,2,2,4,8,8,16,16,8,8,4,2,2,1,4,4,4,4,4,4,4,3,4,8,8,8,4,3,24,4,2,2,2,4,24,2,4,8,16,8,4,2,8,4,2,1,2,4,8,4,10,17,0,0,0,0,0,0,13,19,0,0,0,14,17,1,2,4,0,4,4,4,4,4,4,0,4,4,15,20,14,5,30,4,30,17,17,30,20,18,17,15,16,16,14,1,1,30,14,17,16,19,17,17,14,14,17,17,17,21,18,13,14,17,17,17,17,17,14,28,18,17,17,17,18,28,17,17,17,31,17,17,17,17,25,21,19,17,17,17,31,1,2,4,8,16,31,14,17,17,31,17,17,17,31,16,16,30,16,16,31,17,18,20,24,20,18,17,17,17,10,4,4,4,4,17,17,17,17,17,10,4,7,1,1,1,1,17,14,16,16,16,16,16,16,31,30,17,17,30,16,16,16,17,17,17,17,17,17,14,31,4,4,4,4,4,4,31,16,16,30,16,16,16,14,17,16,16,16,17,14,31,4,4,4,4,4,31,31,4,10,17,0,4,8,16,22,16,31,4,10,17,4,31,4,10,17,0,31,24,4,31,8,18,2,4,17,10,4,31,4,8,16,31,16,30,1,6,8,16,4,10,17,31,17,0,4,22,16,31,4,10,17,0,14,16,30,17,17,14,4,16,26,20,31,4,4,8);
+const int sc_sets[128] = int[128](0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,16,0,17,18,19,20,21,22,23,24,25,26,27,28,29,32,13,0,1,33,33,33,34,33,34,34,33,34,34,14,14,15,16,0,1,3,7,8,10,11,13,14,15,16,16,16,16,16,16,0,1,3,4,7,8,9,10,11,12,46,13,14,15,47,16,0,69,70,71,72,73,74,75,76,77,78,69,72,75,78,16,0,1,3,4,7,8,10,11,12,13,14,15,16,16,16,16,0,0,1,1,3,3,5,5,7,7,10,10,13,13,16,16);
+
+float sc_bit(int q_g, int q_x, int q_y) {
+    if (q_x < 0 || q_x > 4 || q_y < 0 || q_y > 6) return 0.0;
+    int q_row = sc_glyph_rows[q_g * 7 + q_y];
+    return float((q_row >> (4 - q_x)) & 1);
 }
+float sc_glyph_sample(int q_g, vec2 q_p) {
+    // Bilinear over bitmap texels for smooth glyph edges.
+    vec2 q_c = q_p - vec2(0.5);
+    vec2 q_i = floor(q_c);
+    vec2 q_f = q_c - q_i;
+    int q_x = int(q_i.x); int q_y = int(q_i.y);
+    float q_a = mix(sc_bit(q_g, q_x, q_y), sc_bit(q_g, q_x + 1, q_y), q_f.x);
+    float q_b = mix(sc_bit(q_g, q_x, q_y + 1), sc_bit(q_g, q_x + 1, q_y + 1), q_f.x);
+    return mix(q_a, q_b, q_f.y);
+}
+float sc_mask(int q_g, vec2 q_p, float q_weight, float q_dilate) {
+    float q_v = sc_glyph_sample(q_g, q_p);
+    float q_r = q_dilate;
+    if (q_r > 0.03) {
+        q_v = max(q_v, sc_glyph_sample(q_g, q_p + vec2(q_r, 0.0)));
+        q_v = max(q_v, sc_glyph_sample(q_g, q_p - vec2(q_r, 0.0)));
+        q_v = max(q_v, sc_glyph_sample(q_g, q_p + vec2(0.0, q_r)));
+        q_v = max(q_v, sc_glyph_sample(q_g, q_p - vec2(0.0, q_r)));
+    }
+    float q_th = clamp(0.62 - (q_weight - 1.0) * 0.55, 0.08, 0.92);
+    return smoothstep(q_th - 0.16, q_th + 0.16, q_v);
+}
+vec4 sc_cell_color(vec2 q_centerUv, vec2 q_cellUvSize, int q_grid) {
+    vec4 q_sum = vec4(0.0);
+    for (int q_y = 0; q_y < 5; ++q_y) {
+        if (q_y >= q_grid) break;
+        for (int q_x = 0; q_x < 5; ++q_x) {
+            if (q_x >= q_grid) break;
+            vec2 q_o = (vec2(float(q_x), float(q_y)) + 0.5) / float(q_grid) - 0.5;
+            q_sum += fx_src(ob_edge_uv(q_centerUv + q_o * q_cellUvSize * 0.8,
+                                       edgeMode));
+        }
+    }
+    return q_sum / float(q_grid * q_grid);
+}
+vec4 ob_effect_main(vec2 uv) {
+    vec2 q_px = fx_px(uv);
+    vec2 q_region = max(aurea.region.zw, vec2(1.0));
+    float q_evoPhase = evolution * 0.01
+        + sin(aurea.time.x * evolutionSpeed * 6.2831853) * 0.5 + 0.5;
+    float q_evo = (q_evoPhase - 0.5) * evolutionAmount * 0.01;
+    float q_cellH = max(cellSize * (1.0 + q_evo * 0.45), 3.0);
+    float q_cellW = max(q_cellH * cellAspect * 0.01, 2.0);
+    vec2 q_pitch = vec2(q_cellW * spacingX * 0.01, q_cellH * spacingY * 0.01);
+    vec2 q_off = (offset - vec2(0.5)) * q_pitch;
+    vec2 q_gridPos = (q_px - q_off) / q_pitch;
+    vec2 q_cell = floor(q_gridPos);
+    vec2 q_local = q_gridPos - q_cell;
+    vec2 q_centerPx = (q_cell + 0.5) * q_pitch + q_off;
+    vec2 q_centerUv = q_centerPx / q_region;
+    int q_taps = ob_taps(quality);
+    int q_grid = q_taps <= 16 ? 2 : (q_taps <= 32 ? 3 : (q_taps <= 48 ? 4 : 5));
+    vec4 q_avg = fx_straight(sc_cell_color(q_centerUv, q_pitch / q_region, q_grid));
+    float q_lum = pow(clamp(fx_luma(q_avg.rgb) * inputBrightness * 0.01, 0.0, 1.5),
+                      1.0 / max(densityGamma, 0.05));
+    q_lum = clamp((q_lum - 0.5) * (inputContrast * 0.01) + 0.5, 0.0, 1.0);
+    // Edge boost: denser glyphs where neighbours differ.
+    if (edgeBoost > 0.5) {
+        vec2 q_du = vec2(q_pitch.x, 0.0) / q_region;
+        vec2 q_dv = vec2(0.0, q_pitch.y) / q_region;
+        float q_ex = abs(fx_luma(fx_straight(fx_src(q_centerUv + q_du)).rgb)
+                       - fx_luma(fx_straight(fx_src(q_centerUv - q_du)).rgb));
+        float q_ey = abs(fx_luma(fx_straight(fx_src(q_centerUv + q_dv)).rgb)
+                       - fx_luma(fx_straight(fx_src(q_centerUv - q_dv)).rgb));
+        q_lum = clamp(q_lum + (q_ex + q_ey) * edgeBoost * 0.01 * 0.6, 0.0, 1.0);
+    }
+    float q_density = invert > 0.5 ? 1.0 - q_lum : q_lum;
+    q_density = clamp(q_density + q_evo * 0.35, 0.0, 1.0);
+    if (ditherAmount > 0.5)
+        q_density = clamp(q_density + (ob_bayer4(q_cell) - 0.5)
+                        * ditherAmount * 0.01 * 0.14, 0.0, 1.0);
+    float q_cellHash = fx_hash(q_cell + vec2(seed * 1.7, seed));
+    if (charRandomness > 0.5)
+        q_density = clamp(q_density + (q_cellHash - 0.5)
+                        * charRandomness * 0.01 * 0.35, 0.0, 1.0);
+    float q_present = step(cutoff * 0.01, q_density)
+                    * step(alphaThreshold * 0.01, q_avg.a + 0.001);
+    int q_set = int(floor(charSet + 0.5));
+    int q_step = int(clamp(floor(q_density * 15.999), 0.0, 15.0));
+    int q_glyph = sc_sets[q_set * 16 + q_step];
+    if (q_set == 5 && q_density > cutoff * 0.01)
+        q_glyph = sc_sets[5 * 16 + 1 + int(q_cellHash * 9.99)];
+    // Per-character procedural animation.
+    float q_anim = animAmount * 0.01;
+    float q_t = aurea.time.x * animSpeed;
+    vec2 q_dir = fx_dir(animDirection);
+    float q_wavePh = dot(q_cell, q_dir * vec2(0.35, 0.55));
+    float q_scaleMul = 1.0;
+    vec2 q_shift = vec2(0.0);
+    float q_bright = 1.0;
+    int q_am = int(floor(animMode + 0.5));
+    if (q_am == 1) q_scaleMul = 1.0 + sin(q_t * 6.2831853 - q_wavePh) * 0.28 * q_anim;
+    else if (q_am == 2) q_shift.y = sin(q_t * 6.2831853 - q_wavePh * 1.6) * 0.22 * q_anim;
+    else if (q_am == 3) {
+        float q_rain = fract(q_cell.y * 0.07 - q_t * 0.45
+                           + fx_hash(vec2(q_cell.x, seed)) * 2.0);
+        q_bright = 0.35 + 1.5 * pow(1.0 - q_rain, 3.0) * q_anim + (1.0 - q_anim);
+    } else if (q_am == 4) {
+        float q_fl = fx_hash(q_cell + vec2(floor(q_t * 8.0), seed));
+        q_bright = mix(1.0, 0.25 + q_fl * 1.5, q_anim);
+        if (q_fl < q_anim * 0.18) q_present = 0.0;
+    } else if (q_am == 5) {
+        float q_leap = abs(sin(q_t * 3.14159265 - q_wavePh * 0.8));
+        q_shift.y = -q_leap * 0.55 * q_anim;
+        q_scaleMul = 1.0 + q_leap * 0.18 * q_anim;
+    }
+    if (charRandomness > 0.5)
+        q_shift += (fx_hash2(q_cell + vec2(seed, 4.0)) - 0.5)
+                 * charRandomness * 0.01 * 0.18;
+    // Glyph-space coordinates (5x7).
+    vec2 q_lp = (q_local - 0.5 - q_shift) / max(glyphScale * 0.01 * q_scaleMul, 0.05);
+    if (abs(glyphRotation) > 0.001) q_lp = fx_rot(q_lp, glyphRotation);
+    vec2 q_gp = (q_lp + 0.5) * vec2(5.0, 7.0);
+    float q_weight = glyphWeight * 0.01;
+    float q_fillMask = 0.0;
+    float q_strokeMask = 0.0;
+    if (q_set == 3) {
+        // Shade blocks: Bayer threshold inside the cell.
+        vec2 q_sub = floor(q_local * vec2(4.0, 6.0));
+        q_fillMask = step(ob_bayer4(q_sub + q_cell * 0.0), q_density)
+                   * step(abs(q_lp.x), 0.5) * step(abs(q_lp.y), 0.5);
+        q_strokeMask = q_fillMask;
+    } else if (q_set == 6) {
+        // Braille dots: 2x4 dot grid, dots appear in density order.
+        vec2 q_dotPos = (q_local - 0.5) * vec2(2.4, 4.4) + vec2(1.2, 2.2);
+        vec2 q_dotCell = floor(q_dotPos);
+        float q_order = ob_bayer4(q_dotCell * vec2(2.0, 1.0));
+        float q_d = length(fract(q_dotPos) - 0.5);
+        q_fillMask = smoothstep(0.34, 0.26, q_d) * step(q_order, q_density * 1.15);
+        q_strokeMask = smoothstep(0.44, 0.36, q_d) * step(q_order, q_density * 1.15);
+    } else {
+        q_fillMask = sc_mask(q_glyph, q_gp, q_weight, 0.0);
+        if (strokeAmount > 0.5 && strokeWidth > 0.05)
+            q_strokeMask = sc_mask(q_glyph, q_gp, q_weight,
+                                   strokeWidth / max(q_cellH, 1.0) * 7.0);
+    }
+    q_fillMask *= q_present;
+    q_strokeMask *= q_present;
+    // Fill colour.
+    vec3 q_fill = q_avg.rgb;
+    int q_fm = int(floor(fillMode + 0.5));
+    if (q_fm == 1) q_fill = fillColor.rgb;
+    else if (q_fm == 2) {
+        float q_gt = clamp(dot(uv - 0.5, fx_dir(gradientAngle)) + 0.5, 0.0, 1.0);
+        q_fill = mix(fillColor.rgb, fillColor2.rgb, q_gt);
+    } else if (q_fm == 3)
+        q_fill = mix(fillColor.rgb, fillColor2.rgb, clamp(q_lum * 1.4, 0.0, 1.0));
+    else if (q_fm == 4) {
+        float q_hue = fract(q_cellHash * 0.25 + q_lum * 0.75
+                          + aurea.time.x * 0.05);
+        q_fill = fx_hsv2rgb(vec3(q_hue, 0.85, 0.35 + q_lum * 0.85));
+    }
+    q_fill = ob_sat(max(q_fill, vec3(0.0)), colorSaturation * 0.01) * q_bright;
+    // Background.
+    vec4 q_src = fx_straight(fx_src(ob_edge_uv(uv, edgeMode)));
+    vec4 q_bg = vec4(0.0);
+    int q_bm = int(floor(backgroundMode + 0.5));
+    if (q_bm == 1) q_bg = vec4(backgroundColor.rgb, backgroundOpacity * 0.01);
+    else if (q_bm == 2) q_bg = vec4(q_src.rgb * 0.22, backgroundOpacity * 0.01);
+    else if (q_bm == 3) {
+        vec4 q_blur = fx_straight(fx_blur_src(uv, q_cellH * 1.6, ob_taps(quality)));
+        q_bg = vec4(q_blur.rgb * 0.55, backgroundOpacity * 0.01);
+    }
+    vec3 q_col = q_bg.rgb;
+    float q_alpha = q_bg.a;
+    float q_strokeA = clamp(q_strokeMask, 0.0, 1.0) * strokeAmount * 0.01;
+    q_col = mix(q_col, strokeColor.rgb, q_strokeA);
+    q_alpha = max(q_alpha, q_strokeA);
+    q_col = mix(q_col, q_fill, clamp(q_fillMask, 0.0, 1.0));
+    q_alpha = max(q_alpha, clamp(q_fillMask, 0.0, 1.0));
+    q_col *= 1.0 - scanlineAmount * 0.01 * 0.5 * step(0.5, mod(q_px.y, 3.0));
+    float q_amt = amount * 0.01;
+    q_col = mix(q_src.rgb, q_col, q_amt);
+    q_alpha = mix(q_src.a, q_alpha, q_amt);
+    int q_vm = int(floor(viewMode + 0.5));
+    if (q_vm == 1) return fx_out(vec4(q_fill, clamp(q_fillMask, 0.0, 1.0)));
+    if (q_vm == 2) return fx_out(vec4(vec3(q_density), 1.0));
+    if (q_vm == 3) {
+        float q_line = step(q_local.x, 0.06) + step(q_local.y, 0.06);
+        return fx_out(vec4(mix(q_col, vec3(0.0, 1.0, 0.4),
+                               clamp(q_line, 0.0, 1.0)), 1.0));
+    }
+    return fx_out(vec4(max(q_col, vec3(0.0)), clamp(q_alpha, 0.0, 1.0)));
+}
+
+vec4 ob_finish(vec4 q_eff, vec2 q_uv) {
+    vec4 q_src = fx_src(q_uv);
+    vec4 q_base = fx_straight(q_src);
+    vec4 q_c = fx_straight(q_eff);
+    if (bloomAmount > 0.5 && bloomRadius > 0.5) {
+        float q_th = bloomThreshold * 0.01;
+        vec4 q_b = fx_bright(q_eff, q_th, 0.25);
+        q_b += fx_bright(fx_src(q_uv + fx_uv(vec2(bloomRadius, 0.0))), q_th, 0.25);
+        q_b += fx_bright(fx_src(q_uv - fx_uv(vec2(bloomRadius, 0.0))), q_th, 0.25);
+        q_b += fx_bright(fx_src(q_uv + fx_uv(vec2(0.0, bloomRadius))), q_th, 0.25);
+        q_b += fx_bright(fx_src(q_uv - fx_uv(vec2(0.0, bloomRadius))), q_th, 0.25);
+        q_c.rgb += (q_b.rgb / 5.0) * (bloomAmount * 0.01);
+    }
+    float q_temp = gradeTemperature * 0.01;
+    float q_tint = gradeTint * 0.01;
+    q_c.rgb *= vec3(1.0 + q_temp * 0.35, 1.0 - q_tint * 0.22, 1.0 - q_temp * 0.35);
+    q_c.rgb *= gradeBrightness * 0.01;
+    q_c.rgb = (q_c.rgb - vec3(0.18)) * (gradeContrast * 0.01) + vec3(0.18);
+    q_c.rgb = pow(max(q_c.rgb, vec3(0.0)), vec3(1.0 / max(gradeGamma, 0.05)));
+    q_c.rgb = ob_sat(q_c.rgb, gradeSaturation * 0.01);
+    if (abs(gradeHue) > 0.001) q_c.rgb = ob_hue(q_c.rgb, gradeHue);
+    if (pulseAmount > 0.5) {
+        float q_p = sin(aurea.time.x * pulseSpeed * 6.2831853
+                        + fx_hash1(seed) * 6.2831853);
+        q_c.rgb *= 1.0 + q_p * (pulseAmount * 0.01) * 0.45;
+    }
+    if (vignetteAmount > 0.5) {
+        float q_d = length(q_uv - vec2(0.5)) * 1.4142;
+        float q_r = vignetteRadius * 0.01;
+        float q_soft = max(vignetteSoftness * 0.01, 0.01);
+        q_c.rgb *= 1.0 - smoothstep(q_r, q_r + q_soft, q_d) * (vignetteAmount * 0.01);
+    }
+    if (grainAmount > 0.5) {
+        float q_frame = grainAnimated > 0.5 ? floor(aurea.time.x * 24.0) : 0.0;
+        vec2 q_cell = floor(fx_px(q_uv) / max(grainSize, 0.25));
+        float q_g = fx_hash(q_cell + vec2(seed, q_frame * 13.7));
+        float q_g2 = fx_hash(q_cell * 1.31 + vec2(q_frame * 7.1, seed));
+        vec3 q_grain = vec3(q_g, mix(q_g, q_g2, 0.5), q_g2) - vec3(0.5);
+        q_c.rgb += q_grain * (grainAmount * 0.01) * 0.35
+                 * (0.35 + 0.65 * (1.0 - clamp(fx_luma(q_c.rgb), 0.0, 1.0)));
+    }
+    float q_mix = clamp(masterMix * 0.01, 0.0, 1.0);
+    vec3 q_blended = fx_blend(q_base.rgb, max(q_c.rgb, vec3(0.0)),
+                              ob_blend_mode(masterBlendMode));
+    vec3 q_col = mix(q_base.rgb, q_blended, q_mix);
+    float q_a = mix(q_src.a, q_c.a, q_mix);
+    if (masterBlendMode > 0.5) q_a = max(q_src.a, q_c.a * q_mix);
+    return fx_out(vec4(max(q_col, vec3(0.0)), clamp(q_a, 0.0, 1.0)));
+}
+vec4 aurea_main(vec2 uv) { return ob_finish(ob_effect_main(uv), uv); }
