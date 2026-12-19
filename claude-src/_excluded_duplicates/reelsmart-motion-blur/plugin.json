@@ -1,0 +1,608 @@
+{
+  "aureaPlugin": 3.1,
+  "id": "community.rxfx.reelsmart-motion-blur",
+  "version": "1.0.0",
+  "author": "aurea-plugins (independent implementation)",
+  "name": {
+    "en": "ReelSmart Motion Blur",
+    "pt-BR": "ReelSmart Motion Blur"
+  },
+  "description": {
+    "en": "Natural motion blur from per-pixel motion estimated against the previous frame, gathered along each vector with shutter control. Needs sequential playback; single-frame flow approximation. Independent counterpart of the RE:Vision Effects tool \"ReelSmart Motion Blur\" for AUREA, written from scratch. Not affiliated with or endorsed by RE:Vision Effects.",
+    "pt-BR": "Natural motion blur from per-pixel motion estimated against the previous frame, gathered along each vector with shutter control. Needs sequential playback; single-frame flow approximation. Equivalente independente da ferramenta \"ReelSmart Motion Blur\" da RE:Vision Effects para o AUREA, escrito do zero. Sem vinculo com a RE:Vision Effects."
+  },
+  "category": "RE:Vision Time",
+  "kind": "shader",
+  "params": [
+    {
+      "id": "blurAmount",
+      "type": "float",
+      "label": "Blur Amount (shutter)",
+      "default": 0.5,
+      "min": 0,
+      "max": 4
+    },
+    {
+      "id": "shutterAngle",
+      "type": "float",
+      "label": "Shutter Angle (deg)",
+      "default": 180,
+      "min": 0,
+      "max": 720
+    },
+    {
+      "id": "shutterPhase",
+      "type": "float",
+      "label": "Shutter Phase (deg)",
+      "default": 0,
+      "min": -360,
+      "max": 360
+    },
+    {
+      "id": "motionSensitivity",
+      "type": "float",
+      "label": "Motion Sensitivity (%)",
+      "default": 60,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "vectorDetail",
+      "type": "float",
+      "label": "Vector Detail (px)",
+      "default": 4,
+      "min": 1,
+      "max": 24
+    },
+    {
+      "id": "vectorSmooth",
+      "type": "float",
+      "label": "Vector Smoothing (px)",
+      "default": 8,
+      "min": 0,
+      "max": 48
+    },
+    {
+      "id": "maxDisplacement",
+      "type": "float",
+      "label": "Maximum Displacement (px)",
+      "default": 128,
+      "min": 8,
+      "max": 512
+    },
+    {
+      "id": "blurQuality",
+      "type": "float",
+      "label": "Blur Quality (%)",
+      "default": 70,
+      "min": 10,
+      "max": 100
+    },
+    {
+      "id": "foregroundProtect",
+      "type": "float",
+      "label": "Foreground Protect (%)",
+      "default": 45,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "edgeProtect",
+      "type": "float",
+      "label": "Edge Protect (%)",
+      "default": 40,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "zeroMotionBias",
+      "type": "float",
+      "label": "Zero Motion Bias (%)",
+      "default": 10,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "invertMotion",
+      "type": "bool",
+      "label": "Invert Motion",
+      "default": false
+    },
+    {
+      "id": "vectorView",
+      "type": "enum",
+      "label": "Vector View",
+      "options": [
+        "Result",
+        "Motion Vectors",
+        "Blur Amount Map"
+      ],
+      "default": 0
+    },
+    {
+      "id": "seed",
+      "type": "int",
+      "label": "Random Seed",
+      "default": 7,
+      "min": 0,
+      "max": 999
+    },
+    {
+      "id": "quality",
+      "type": "enum",
+      "label": "Quality",
+      "options": [
+        "Fast (16 taps)",
+        "Medium (32 taps)",
+        "High (48 taps)",
+        "Ultra (64 taps)"
+      ],
+      "default": 1
+    },
+    {
+      "id": "edgeMode",
+      "type": "enum",
+      "label": "Edge Handling",
+      "options": [
+        "Transparent",
+        "Extend Edge Pixels",
+        "Wrap Around",
+        "Mirror"
+      ],
+      "default": 1
+    },
+    {
+      "id": "softenAmount",
+      "type": "float",
+      "label": "Soften With Source Blur (%)",
+      "default": 0,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "detailEnhance",
+      "type": "float",
+      "label": "Detail Enhance (%)",
+      "default": 0,
+      "min": -100,
+      "max": 200
+    },
+    {
+      "id": "detailRadius",
+      "type": "float",
+      "label": "Detail Radius (px)",
+      "default": 6,
+      "min": 1,
+      "max": 60
+    },
+    {
+      "id": "chromaAmount",
+      "type": "float",
+      "label": "Chromatic Shift (px)",
+      "default": 0,
+      "min": 0,
+      "max": 24
+    },
+    {
+      "id": "chromaAngle",
+      "type": "angle",
+      "label": "Chromatic Shift Angle",
+      "default": 90,
+      "min": -360,
+      "max": 360
+    },
+    {
+      "id": "highlightProtect",
+      "type": "float",
+      "label": "Highlight Protect (%)",
+      "default": 0,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "shadowLift",
+      "type": "float",
+      "label": "Shadow Lift (%)",
+      "default": 0,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "alphaFeather",
+      "type": "float",
+      "label": "Alpha Feather (%)",
+      "default": 0,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "viewMode",
+      "type": "enum",
+      "label": "View",
+      "options": [
+        "Result",
+        "Alpha",
+        "Luma",
+        "Edges",
+        "Split With Original"
+      ],
+      "default": 0
+    },
+    {
+      "id": "outBlackLevel",
+      "type": "float",
+      "label": "Output Black Level (%)",
+      "default": 0,
+      "min": -30,
+      "max": 60
+    },
+    {
+      "id": "outWhiteLevel",
+      "type": "float",
+      "label": "Output White Level (%)",
+      "default": 100,
+      "min": 40,
+      "max": 200
+    },
+    {
+      "id": "outAlphaGain",
+      "type": "float",
+      "label": "Output Alpha Gain (%)",
+      "default": 100,
+      "min": 0,
+      "max": 200
+    },
+    {
+      "id": "preSharpen",
+      "type": "float",
+      "label": "Pre Sharpen (%)",
+      "default": 0,
+      "min": 0,
+      "max": 150
+    },
+    {
+      "id": "preSharpenRadius",
+      "type": "float",
+      "label": "Pre Sharpen Radius (px)",
+      "default": 3,
+      "min": 0.5,
+      "max": 20
+    },
+    {
+      "id": "gradeBrightness",
+      "type": "float",
+      "label": "Grade: Brightness (%)",
+      "default": 100,
+      "min": 0,
+      "max": 300
+    },
+    {
+      "id": "gradeContrast",
+      "type": "float",
+      "label": "Grade: Contrast (%)",
+      "default": 100,
+      "min": 0,
+      "max": 300
+    },
+    {
+      "id": "gradeSaturation",
+      "type": "float",
+      "label": "Grade: Saturation (%)",
+      "default": 100,
+      "min": 0,
+      "max": 300
+    },
+    {
+      "id": "gradeHue",
+      "type": "angle",
+      "label": "Grade: Hue Shift",
+      "default": 0,
+      "min": -360,
+      "max": 360
+    },
+    {
+      "id": "gradeGamma",
+      "type": "float",
+      "label": "Grade: Gamma",
+      "default": 1.0,
+      "min": 0.2,
+      "max": 3
+    },
+    {
+      "id": "gradeTemperature",
+      "type": "float",
+      "label": "Grade: Temperature (%)",
+      "default": 0,
+      "min": -100,
+      "max": 100
+    },
+    {
+      "id": "gradeTint",
+      "type": "float",
+      "label": "Grade: Tint G-M (%)",
+      "default": 0,
+      "min": -100,
+      "max": 100
+    },
+    {
+      "id": "bloomAmount",
+      "type": "float",
+      "label": "Finish Bloom (%)",
+      "default": 0,
+      "min": 0,
+      "max": 300
+    },
+    {
+      "id": "bloomRadius",
+      "type": "float",
+      "label": "Finish Bloom Radius (px)",
+      "default": 36,
+      "min": 0,
+      "max": 300
+    },
+    {
+      "id": "bloomThreshold",
+      "type": "float",
+      "label": "Finish Bloom Threshold (%)",
+      "default": 60,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "grainAmount",
+      "type": "float",
+      "label": "Film Grain (%)",
+      "default": 0,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "grainSize",
+      "type": "float",
+      "label": "Grain Size (px)",
+      "default": 1.5,
+      "min": 0.5,
+      "max": 8
+    },
+    {
+      "id": "grainAnimated",
+      "type": "bool",
+      "label": "Animated Grain",
+      "default": true
+    },
+    {
+      "id": "vignetteAmount",
+      "type": "float",
+      "label": "Vignette (%)",
+      "default": 0,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "vignetteRadius",
+      "type": "float",
+      "label": "Vignette Radius (%)",
+      "default": 68,
+      "min": 5,
+      "max": 150
+    },
+    {
+      "id": "vignetteSoftness",
+      "type": "float",
+      "label": "Vignette Softness (%)",
+      "default": 45,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "pulseAmount",
+      "type": "float",
+      "label": "Pulse Animation (%)",
+      "default": 0,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "pulseSpeed",
+      "type": "float",
+      "label": "Pulse Speed (Hz)",
+      "default": 0.5,
+      "min": 0,
+      "max": 10
+    },
+    {
+      "id": "masterBlendMode",
+      "type": "enum",
+      "label": "Master Blend Mode",
+      "options": [
+        "Normal",
+        "Add",
+        "Screen",
+        "Overlay",
+        "Soft Light",
+        "Lighten",
+        "Multiply"
+      ],
+      "default": 0
+    },
+    {
+      "id": "masterMix",
+      "type": "float",
+      "label": "Master Mix With Original (%)",
+      "default": 100,
+      "min": 0,
+      "max": 100
+    }
+  ],
+  "presets": [
+    {
+      "id": "default",
+      "name": "Default",
+      "set": {
+        "blurAmount": 0.5,
+        "shutterAngle": 180,
+        "shutterPhase": 0,
+        "motionSensitivity": 60,
+        "vectorDetail": 4,
+        "vectorSmooth": 8,
+        "maxDisplacement": 128,
+        "blurQuality": 70,
+        "foregroundProtect": 45,
+        "edgeProtect": 40,
+        "zeroMotionBias": 10,
+        "invertMotion": false,
+        "vectorView": 0,
+        "seed": 7,
+        "quality": 1,
+        "edgeMode": 1,
+        "softenAmount": 0,
+        "detailEnhance": 0,
+        "detailRadius": 6,
+        "chromaAmount": 0,
+        "chromaAngle": 90,
+        "highlightProtect": 0,
+        "shadowLift": 0,
+        "alphaFeather": 0,
+        "viewMode": 0,
+        "outBlackLevel": 0,
+        "outWhiteLevel": 100,
+        "outAlphaGain": 100,
+        "preSharpen": 0,
+        "preSharpenRadius": 3,
+        "gradeBrightness": 100,
+        "gradeContrast": 100,
+        "gradeSaturation": 100,
+        "gradeHue": 0,
+        "gradeGamma": 1.0,
+        "gradeTemperature": 0,
+        "gradeTint": 0,
+        "bloomAmount": 0,
+        "bloomRadius": 36,
+        "bloomThreshold": 60,
+        "grainAmount": 0,
+        "grainSize": 1.5,
+        "grainAnimated": true,
+        "vignetteAmount": 0,
+        "vignetteRadius": 68,
+        "vignetteSoftness": 45,
+        "pulseAmount": 0,
+        "pulseSpeed": 0.5,
+        "masterBlendMode": 0,
+        "masterMix": 100
+      }
+    },
+    {
+      "id": "film-shutter",
+      "name": "Film Shutter",
+      "set": {
+        "blurAmount": 0.5,
+        "shutterAngle": 180
+      }
+    },
+    {
+      "id": "long-shutter",
+      "name": "Long Shutter",
+      "set": {
+        "blurAmount": 1.0,
+        "shutterAngle": 360
+      }
+    },
+    {
+      "id": "short-shutter-action",
+      "name": "Short Shutter Action",
+      "set": {
+        "blurAmount": 0.22,
+        "shutterAngle": 90
+      }
+    },
+    {
+      "id": "fast-action",
+      "name": "Fast Action",
+      "set": {
+        "maxDisplacement": 300,
+        "motionSensitivity": 85
+      }
+    },
+    {
+      "id": "subtle-smoothing",
+      "name": "Subtle Smoothing",
+      "set": {
+        "blurAmount": 0.3,
+        "vectorSmooth": 16
+      }
+    },
+    {
+      "id": "heavy-streaks",
+      "name": "Heavy Streaks",
+      "set": {
+        "blurAmount": 2.2,
+        "shutterAngle": 540,
+        "blurQuality": 90
+      }
+    },
+    {
+      "id": "phase-forward",
+      "name": "Phase Forward",
+      "set": {
+        "shutterPhase": 120,
+        "blurAmount": 0.8
+      }
+    },
+    {
+      "id": "phase-backward",
+      "name": "Phase Backward",
+      "set": {
+        "shutterPhase": -120,
+        "blurAmount": 0.8
+      }
+    },
+    {
+      "id": "foreground-locked",
+      "name": "Foreground Locked",
+      "set": {
+        "foregroundProtect": 90,
+        "edgeProtect": 80
+      }
+    },
+    {
+      "id": "fine-vectors",
+      "name": "Fine Vectors",
+      "set": {
+        "vectorDetail": 1.5,
+        "vectorSmooth": 3
+      }
+    },
+    {
+      "id": "zero-bias-clean",
+      "name": "Zero Bias Clean",
+      "set": {
+        "zeroMotionBias": 65,
+        "motionSensitivity": 40
+      }
+    },
+    {
+      "id": "vector-debug",
+      "name": "Vector Debug",
+      "set": {
+        "vectorView": 1
+      }
+    },
+    {
+      "id": "blur-map-debug",
+      "name": "Blur Map Debug",
+      "set": {
+        "vectorView": 2,
+        "blurAmount": 1.2
+      }
+    }
+  ],
+  "passes": [
+    {
+      "shader": "pass1.frag"
+    }
+  ],
+  "margin": 192,
+  "uses": [
+    "history"
+  ]
+}

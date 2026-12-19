@@ -199,7 +199,7 @@ vec4 ze_effect_main(vec2 uv) {
     vec2 q_px = fx_px(uv);
     vec2 q_dim = max(aurea.region.zw, vec2(1.0));
     vec2 q_axis = reverse > 0.5 ? vec2(0.0, 1.0) : vec2(1.0, 0.0);
-    q_axis = fx_rot(q_axis, scanAngle);
+    q_axis = fx_rot(q_axis, scanAngle + orientation * 1.5707963);
     float q_coord = dot(q_px, q_axis);
     float q_span = dot(q_dim, abs(q_axis));
     float q_dir = direction > 0.5 ? -1.0 : 1.0;
