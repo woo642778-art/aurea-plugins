@@ -408,6 +408,191 @@ vec4 ob_finish(vec4 q_eff, vec2 q_uv) {
         q_c.rgb += q_grain * (grainAmount * 0.01) * 0.35
                  * (0.35 + 0.65 * (1.0 - clamp(fx_luma(q_c.rgb), 0.0, 1.0)));
     }
+    // ---- V3 original-completion + extension sections ----
+    if (xcShowLayers > 0.5) {
+        vec2 q_p = fx_rot(q_uv - xcGlobalAnchor, xcGlobalRotation)
+                 + xcGlobalAnchor + fx_uv(vec2(xcLocalPositionX, xcLocalPositionY));
+        q_p.y = (q_p.y-0.5) * clamp(620.0/max(xcSizeY,10.0), 0.35, 2.2) + 0.5;
+        q_c = fx_straight(ob_effect_main(q_p));
+        float q_gx = xcReverseOffsetX > 0.5 ? 1.0-q_uv.x : q_uv.x;
+        float q_gy = xcReverseOffsetY > 0.5 ? 1.0-q_uv.y : q_uv.y;
+        q_c.a *= mix(1.0, xcGridOffsetOpacityX/100.0, q_gx)
+               * mix(1.0, xcGridOffsetOpacityY/100.0, q_gy);
+        q_c.rgb *= 0.762 + xcGridOffsetScaleY/420.0;
+        q_c.rgb = ob_hue(q_c.rgb, (xcGridOffsetTimeX*q_gx
+                   + xcGridOffsetTimeY*q_gy) * 0.012);
+        if (xcSourceLayer2_connected && xcLayer2Visible > 0.5) {
+            vec2 q_lp = fx_rot(q_uv-0.5, xcLayer2Rotation)
+                      / max(xcLayer2Scale/100.0,0.05) + 0.5;
+            vec4 q_l2 = fx_straight(textureLod(xcSourceLayer2, q_lp, 0.0));
+            q_c.rgb = mix(q_c.rgb, q_l2.rgb, q_l2.a * xcInFront/160.0);
+            q_c.a = max(q_c.a, q_l2.a * xcInFront/100.0);
+        } else if (xcLayer2Visible > 0.5) {
+            q_c.rgb *= 0.889 + xcLayer2Scale/900.0;
+            q_c.rgb = ob_hue(q_c.rgb, xcLayer2Rotation*0.25);
+        }
+        if (xcSourceLayer3_connected && xcLayer3Visible > 0.5) {
+            vec2 q_lp = fx_rot(q_uv-0.5, xcLayer3Rotation)
+                      / max(xcLayer3Scale/100.0,0.05) + 0.5;
+            vec4 q_l3 = fx_straight(textureLod(xcSourceLayer3, q_lp, 0.0));
+            q_c.rgb = mix(q_l3.rgb, q_c.rgb, clamp(q_c.a + (1.0-xcInFront/100.0)*0.4,0.0,1.0));
+            q_c.a = max(q_c.a, q_l3.a*0.8);
+        } else if (xcLayer3Visible > 0.5) {
+            q_c.rgb *= 0.909 + xcLayer3Scale/1100.0;
+            q_c.rgb = ob_hue(q_c.rgb, xcLayer3Rotation*0.2);
+        }
+        q_c.rgb = max(q_c.rgb, vec3(0.0));
+    }
+    if (xcShowPathObject > 0.5) {
+        float q_dist_k = xcDistribution == 0.0
+            ? clamp(120.0/max(xcCloneDistance,2.0), 0.25, 2.4)
+            : xcDistribution == 2.0 ? 0.72 : 1.0;
+        float q_seg = xcPerSegment > 0.5 ? 3.0 : 1.0;
+        float q_path_t = fract(q_uv.x*q_seg + xcPathOffset/100.0
+            + (xcLoopPath > 0.5 ? aurea.time.x*0.05 : 0.0)
+            + (fx_hash(floor(fx_px(q_uv)/80.0))-0.5)*xcRandomOffset/160.0);
+        vec2 q_suv = q_uv + vec2(0.0, sin(q_path_t*6.2831)*0.007*q_dist_k);
+        q_c = fx_straight(ob_effect_main(q_suv));
+        float q_matte = q_base.a;
+        if (xcMatteLayer_connected) {
+            vec4 q_m = textureLod(xcMatteLayer, q_uv, 0.0);
+            q_matte = max(q_m.a, fx_luma(q_m.rgb));
+        }
+        if (xcLumaOpacity > 0.5)
+            q_c.a *= mix(1.0, clamp(q_matte,0.0,1.0), xcLumaOpacity/100.0);
+        if (xcAlphaTime > 0.5) {
+            vec4 q_time_c = xcTimeLayer_connected
+                ? fx_straight(textureLod(xcTimeLayer,
+                      fract(q_uv + vec2(q_matte*0.22, 0.0)), 0.0))
+                : fx_straight(ob_effect_main(fract(q_uv
+                      + vec2(q_matte*0.18, q_matte*0.06))));
+            q_c.rgb = mix(q_c.rgb, q_time_c.rgb, xcAlphaTime/130.0);
+            q_c.a = max(q_c.a, q_time_c.a * xcAlphaTime/100.0);
+        }
+        if (xcCloneShadow > 0.5) {
+            vec4 q_sh = ob_effect_main(q_uv - fx_uv(vec2(xcShadowOffset3,
+                                                         xcShadowOffset3*0.75)));
+            float q_k = q_sh.a * xcCloneShadow/100.0 * (1.0-q_c.a);
+            q_c.rgb = mix(q_c.rgb, vec3(0.03), clamp(q_k,0.0,0.9));
+            q_c.a = max(q_c.a, q_k);
+        }
+        if (xcMotionBlurClones > 0.5) {
+            vec4 q_acc = ob_effect_main(q_uv + fx_uv(vec2(xcMotionBlurClones*0.2,
+                                                          -xcMotionBlurClones*0.08)));
+            q_c = fx_straight(mix(vec4(q_c.rgb*q_c.a,q_c.a), q_acc, 0.38));
+        }
+        q_c.rgb = max(q_c.rgb, vec3(0.0));
+    }
+    if (v3ShowColor > 0.5) {
+        q_c.rgb = (q_c.rgb - v3BlackPoint) / max(v3WhitePoint - v3BlackPoint, 0.01);
+        q_c.rgb = pow(max(q_c.rgb, vec3(0.0)), vec3(1.0/max(v3GammaR,0.05),
+                      1.0/max(v3GammaG,0.05), 1.0/max(v3GammaB,0.05)));
+        q_c.rgb = q_c.rgb * vec3(v3GainR, v3GainG, v3GainB)
+                + vec3(v3LiftR, v3LiftG, v3LiftB);
+        float q_l0 = fx_luma(max(q_c.rgb, vec3(0.0)));
+        float q_sat0 = max(q_c.r, max(q_c.g, q_c.b)) - min(q_c.r, min(q_c.g, q_c.b));
+        q_c.rgb = ob_sat(q_c.rgb, 1.0 + (v3Vibrance/100.0) * (1.0 - clamp(q_sat0,0.0,1.0)));
+        q_c.rgb = mix(q_c.rgb, v3ShadowTint.rgb * max(q_l0,0.05),
+                      pow(clamp(1.0-q_l0,0.0,1.0),2.0) * v3ShadowTintAmt/100.0);
+        q_c.rgb = mix(q_c.rgb, v3HighTint.rgb * max(q_l0,0.05),
+                      pow(clamp(q_l0,0.0,1.0),2.0) * v3HighTintAmt/100.0);
+        if (v3SoftClip > 0.001) {
+            float q_k = 1.0 - v3SoftClip * 0.5;
+            q_c.rgb = mix(q_c.rgb, q_k + (q_c.rgb-q_k)/(1.0+max(q_c.rgb-q_k,vec3(0.0))),
+                          step(vec3(q_k), q_c.rgb));
+        }
+        q_c.rgb = max(q_c.rgb, vec3(0.0));
+    }
+    if (v3ShowDetail > 0.5) {
+        if (v3Sharpen > 0.01 || abs(v3Clarity) > 0.01 || abs(v3Texture) > 0.01
+            || v3EdgeDarken > 0.01 || v3EdgeLighten > 0.01) {
+            vec2 q_e = fx_uv(vec2(max(v3SharpenRadius, 0.25)));
+            float q_hp = fx_luma(q_base.rgb) - 0.25 * (
+                fx_luma(fx_straight(fx_src(q_uv+vec2(q_e.x,0.0))).rgb)
+              + fx_luma(fx_straight(fx_src(q_uv-vec2(q_e.x,0.0))).rgb)
+              + fx_luma(fx_straight(fx_src(q_uv+vec2(0.0,q_e.y))).rgb)
+              + fx_luma(fx_straight(fx_src(q_uv-vec2(0.0,q_e.y))).rgb));
+            q_c.rgb += q_hp * (v3Sharpen/100.0 + v3Texture/200.0);
+            q_c.rgb += sign(q_hp) * sqrt(abs(q_hp)) * (v3Clarity/200.0) * 0.25;
+            float q_edge = clamp(abs(q_hp) * 4.0, 0.0, 1.0);
+            q_c.rgb *= 1.0 - q_edge * v3EdgeDarken/100.0 * 0.6;
+            q_c.rgb += q_edge * v3EdgeLighten/100.0 * 0.35;
+        }
+        if (v3GlowAmt2 > 0.01 || v3Halation > 0.01) {
+            vec3 q_glow = vec3(0.0);
+            for (int q_i = 0; q_i < 8; ++q_i) {
+                float q_ang = float(q_i) * 0.78539816;
+                vec2 q_off = fx_uv(vec2(cos(q_ang), sin(q_ang)) * v3GlowRadius2 * 0.5);
+                q_glow += max(fx_straight(fx_src(q_uv + q_off)).rgb - v3GlowThr2, vec3(0.0));
+            }
+            q_glow /= 8.0;
+            q_c.rgb += q_glow * v3GlowTint.rgb * (v3GlowAmt2/100.0);
+            q_c.rgb += q_glow * vec3(1.0, 0.25, 0.08) * (v3Halation/100.0);
+        }
+        if (v3ChromaFringe > 0.01) {
+            vec2 q_dir = q_uv - 0.5;
+            vec2 q_off = fx_uv(vec2(v3ChromaFringe)) * sign(q_dir + vec2(0.0001))
+                       * length(q_dir) * 2.0;
+            float q_k = clamp(v3ChromaFringe / 32.0, 0.0, 1.0);
+            q_c.r = mix(q_c.r, fx_straight(fx_src(q_uv + q_off)).r, q_k);
+            q_c.b = mix(q_c.b, fx_straight(fx_src(q_uv - q_off)).b, q_k);
+        }
+        q_c.rgb = max(q_c.rgb, vec3(0.0));
+    }
+    if (v3ShowTransform > 0.5) {
+        vec2 q_p = q_uv - 0.5;
+        float q_r = length(q_p) * 1.4142;
+        if (abs(v3Swirl) > 0.001)
+            q_p = fx_rot(q_p, v3Swirl * exp(-q_r*q_r / max(v3SwirlRadius/100.0,0.05)));
+        if (abs(v3Lens) > 0.01) q_p *= 1.0 + (v3Lens/100.0) * q_r * q_r * 0.5;
+        if (v3Polar > 0.01) {
+            vec2 q_pol = vec2(atan(q_p.y, q_p.x) / 6.2831853 + 0.5, q_r * 0.7071);
+            q_p = mix(q_p, q_pol - 0.5, v3Polar/100.0);
+        }
+        if (v3Kaleido > 1) {
+            float q_seg = 6.2831853 / float(v3Kaleido);
+            float q_ang = atan(q_p.y, q_p.x) + v3KaleidoAngle;
+            q_ang = abs(mod(q_ang, q_seg) - q_seg * 0.5);
+            q_p = vec2(cos(q_ang), sin(q_ang)) * length(q_p);
+        } else if (abs(v3KaleidoAngle) > 0.001) {
+            q_p = fx_rot(q_p, v3KaleidoAngle * 0.1);
+        }
+        q_p = fx_rot(q_p, v3Rotation);
+        q_p /= vec2(max(v3Scale,1.0)/100.0, max(v3ScaleY,1.0)/100.0);
+        int q_fl = int(floor(v3Flip + 0.5));
+        if (q_fl == 1 || q_fl == 3) q_p.x = -q_p.x;
+        if (q_fl == 2 || q_fl == 3) q_p.y = -q_p.y;
+        vec2 q_suv = q_p + v3Offset;
+        int q_ti = int(floor(v3Tile + 0.5));
+        if (q_ti == 1) q_suv = fract(q_suv);
+        else if (q_ti == 2) { vec2 q_w = mod(q_suv, vec2(2.0));
+            q_suv = mix(q_w, vec2(2.0)-q_w, step(vec2(1.0), q_w)); }
+        else if (q_ti == 3) q_suv = clamp(q_suv, vec2(0.001), vec2(0.999));
+        q_c = fx_straight(ob_effect_main(q_suv));
+    }
+    if (v3ShowAlpha > 0.5) {
+        q_c.a = pow(clamp(q_c.a * v3AlphaGain, 0.0, 1.0), 1.0/max(v3AlphaGamma,0.05));
+        if (abs(v3AlphaChoke) > 0.01) {
+            vec2 q_e = fx_uv(vec2(abs(v3AlphaChoke)));
+            float q_na = 0.25 * (fx_src(q_uv+vec2(q_e.x,0.0)).a
+                + fx_src(q_uv-vec2(q_e.x,0.0)).a + fx_src(q_uv+vec2(0.0,q_e.y)).a
+                + fx_src(q_uv-vec2(0.0,q_e.y)).a);
+            q_c.a = clamp(v3AlphaChoke > 0.0 ? min(q_c.a, q_na) : max(q_c.a, q_na),
+                          0.0, 1.0);
+        }
+        if (v3AlphaThreshold > 0.01) {
+            float q_th = v3AlphaThreshold / 100.0;
+            float q_soft = max(v3AlphaSoftness / 100.0, 0.001);
+            q_c.a *= smoothstep(q_th - q_soft, q_th + q_soft, q_c.a);
+        }
+        if (v3PremultFix > 0.01)
+            q_c.rgb = mix(q_c.rgb, q_c.rgb * max(q_c.a, 0.001), v3PremultFix/100.0);
+        vec3 q_bl = fx_blend(max(q_base.rgb, vec3(0.0)), max(q_c.rgb, vec3(0.0)),
+                             v3BlendMode2);
+        q_c.rgb = mix(max(q_base.rgb, vec3(0.0)), q_bl, v3Mix2/100.0);
+        q_c.a = mix(q_src.a, q_c.a, v3Mix2/100.0) * v3Opacity2 / 100.0;
+    }
+
     float q_mix = clamp(masterMix * 0.01, 0.0, 1.0);
     vec3 q_blended = fx_blend(q_base.rgb, max(q_c.rgb, vec3(0.0)),
                               ob_blend_mode(masterBlendMode));

@@ -246,3 +246,124 @@ function rollSnapshot() {
     });
 }
 function rollOpen() { rollStockChanged(0); }
+
+
+function rollLaunch(){
+    try { ui.set("rollFps", 0); ui.set("rollTone", 0); ui.set("rollShake", 18);
+          ui.set("rollHalation", 10); ui.set("rollBurns", true);
+          ui.set("rollPerf", true); ui.set("rollEdges", true); } catch (e) {}
+    saStatus("rollStatus", "Launched with tutorial defaults: 12 fps, Main stock, halation 10, shake 18, Burns/Perfs/Edges on. Tune, then Confirm.");
+}
+function rollConfirm(){
+    saGuard("Rollback8 Confirm", function(){
+        var c = saComp();
+        var fps = [12, 16, 18, 24, 0][ui.get("rollFps")];
+        if (fps) { try { c.frameRate = fps; } catch (e) {} }
+        rollApply();
+        if (ui.get("rollEdges")) rollEdgesLayer(c);
+        var tone = ["Main","Cold","Warm"][ui.get("rollTone")];
+        saStatus("rollStatus", "Confirmed: " + tone + " stock" +
+                 (fps ? " at " + fps + " fps" : "") + ", " +
+                 (ui.get("rollGrainType") === 1 ? "monochrome" : "colour") + " grain, shake " +
+                 ui.get("rollShake") + (ui.get("rollExposureFix") ? ", Exposure Fix on" : "") + ".");
+    });
+}
+function rollEdgesLayer(c){
+    var amt = ui.get("rollEdgesAmt") / 100;
+    var names = ["Rollback8 Edge T","Rollback8 Edge B","Rollback8 Edge L","Rollback8 Edge R"];
+    var dims = [[c.width, Math.round(c.height*0.08), c.width/2, c.height*0.04],
+                [c.width, Math.round(c.height*0.08), c.width/2, c.height*0.96],
+                [Math.round(c.width*0.06), c.height, c.width*0.03, c.height/2],
+                [Math.round(c.width*0.06), c.height, c.width*0.97, c.height/2]];
+    for (var i = 0; i < 4; i++) {
+        var e = c.layers.addSolid([0,0,0], names[i], dims[i][0], dims[i][1]);
+        e.position.setValue([dims[i][2], dims[i][3]]);
+        try { e.opacity.setValue(amt * 70); } catch (err) {}
+    }
+}
+function rollSeeded(seed){
+    var s = seed % 2147483647; if (s <= 0) s += 2147483646;
+    return function(){ s = s * 16807 % 2147483647; return (s - 1) / 2147483646; };
+}
+function rollDamage(){
+    saGuard("Rollback8 Damage", function(){
+        var c = saComp(), rnd = rollSeeded(Math.round(ui.get("rollSeed")) * 7919 + 13);
+        var dust = Math.round(ui.get("rollDust") / 4), made = 0, i;
+        for (i = 0; i < dust; i++) {
+            var d = c.layers.addShape("circle");
+            d.name = "Rollback8 Dust " + (i + 1);
+            try { d.fillColor = rnd() > 0.5 ? "#FFFFFF" : "#111111"; } catch (e) {}
+            d.position.setValue([rnd() * c.width, rnd() * c.height]);
+            try { d.scale.setValue([6 + rnd() * 14, 6 + rnd() * 14]);
+                  d.opacity.setValue(25 + rnd() * 50); } catch (e) {}
+            made++;
+        }
+        var scratches = Math.round(ui.get("rollScratches"));
+        for (i = 0; i < scratches; i++) {
+            var s = c.layers.addShape("line");
+            s.name = "Rollback8 Scratch " + (i + 1);
+            s.position.setValue([rnd() * c.width, c.height / 2]);
+            try { s.opacity.setValue(20 + rnd() * 40); } catch (e) {}
+            made++;
+        }
+        var sel = saSel(c);
+        if (sel.length && ui.get("rollSoftness") > 0) {
+            var blur = saAddFx(sel[0], "aurea.blur.gaussian");
+            if (blur) saSetFx(blur, "radius", ui.get("rollSoftness") / 10);
+        }
+        saStatus("rollStatus", "Added " + made + " dust/scratch layer(s) (seed " + ui.get("rollSeed") +
+                 ", contrast " + ui.get("rollContrast") + "%, temperature " + ui.get("rollTemp") + "% noted for the grade).");
+    });
+}
+function rollRandomize(){
+    try { ui.set("rollSeed", 1 + Math.floor(Math.random() * 9998));
+          ui.set("rollDust", Math.round(Math.random() * 80));
+          ui.set("rollScratches", Math.round(Math.random() * 8)); } catch (e) {}
+    saStatus("rollStatus", "Damage randomized (seed " + ui.get("rollSeed") + "). Tap Add Dust + Scratches.");
+}
+function rollGateFrame(){
+    saGuard("Rollback8 Gate", function(){
+        var c = saComp();
+        var frame = c.layers.addShape("roundedSquare");
+        frame.name = "Rollback8 Gate Frame";
+        saCenter(c, frame);
+        try { frame.scale.setValue([96, 96]); frame.opacity.setValue(18); } catch (e) {}
+        saStatus("rollStatus", "Rounded gate frame overlay added (low opacity guide; adjust or delete).");
+    });
+}
+function rollSettings(){
+    return {stock:ui.get("rollStock"), grain:ui.get("rollGrain"), hal:ui.get("rollHalation"),
+        bloom:ui.get("rollBloom"), sat:ui.get("rollSat"), weave:ui.get("rollWeave"),
+        flicker:ui.get("rollFlicker"), fps:ui.get("rollFps"), tone:ui.get("rollTone"),
+        shake:ui.get("rollShake"), edges:ui.get("rollEdges"), dust:ui.get("rollDust")};
+}
+function rollSavePreset(){
+    var name = ui.get("rollPresetName");
+    if (!name) { ui.alert("Name the look preset first."); return; }
+    var p = saGet("rollPresets", {}); p[name] = rollSettings(); saSet("rollPresets", p);
+    rollShowPresets(); saStatus("rollStatus", "Look preset \"" + name + "\" saved.");
+}
+function rollShowPresets(){
+    var p = saGet("rollPresets", {}), items = [];
+    for (var k in p) items.push({id:k, label:k, detail:"Super 8 look"});
+    try { ui.setItems("rollPresets", items); } catch (e) {}
+}
+function rollLoadPreset(id){
+    var p = saGet("rollPresets", {})[id];
+    if (!p) return;
+    try { ui.set("rollStock", p.stock); ui.set("rollGrain", p.grain); ui.set("rollHalation", p.hal);
+          ui.set("rollBloom", p.bloom); ui.set("rollSat", p.sat); ui.set("rollWeave", p.weave);
+          ui.set("rollFlicker", p.flicker); ui.set("rollFps", p.fps); ui.set("rollTone", p.tone);
+          ui.set("rollShake", p.shake); ui.set("rollEdges", p.edges); ui.set("rollDust", p.dust);
+          ui.set("rollPresetName", id); } catch (e) {}
+    saStatus("rollStatus", "Look preset \"" + id + "\" loaded. Tap Confirm Look.");
+}
+function rollDeletePreset(){
+    var id = ui.get("rollPresets"), p = saGet("rollPresets", {});
+    if (!id || !p[id]) { ui.alert("Pick a preset first."); return; }
+    delete p[id]; saSet("rollPresets", p); rollShowPresets();
+    saStatus("rollStatus", "Preset \"" + id + "\" deleted.");
+}
+function rollPresetClean(){ rollStockChanged(5); try { ui.set("rollTone", 0); ui.set("rollDust", 8); } catch (e) {} }
+function rollPresetExpired(){ rollStockChanged(4); try { ui.set("rollTone", 2); ui.set("rollDust", 70); } catch (e) {} }
+function rollPresetBw(){ rollStockChanged(3); try { ui.set("rollGrainType", 1); } catch (e) {} }

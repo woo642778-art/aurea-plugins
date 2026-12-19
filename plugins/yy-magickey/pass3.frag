@@ -180,17 +180,17 @@ float yy_seg(vec2 p, vec2 a, vec2 b) {
     return length(pa - ba * h);
 }
 
-vec4 aurea_main(vec2 uv) {
+vec4 yy_core_main(vec2 uv) {
     vec4 src = fx_straight(fx_src(uv));
     vec4 keyedRaw = fx_straight(textureLod(fxa, uv, 0.0));
     vec4 keyed = fx_straight(textureLod(fxb, uv, 0.0));
     int view = int(floor(outputMode + 0.5));
     vec4 result;
-    if (view == 1) {
+    if (view == 0) {
         result = src;
-    } else if (view == 2) {
+    } else if (view == 1) {
         result = vec4(vec3(keyed.a), 1.0);
-    } else if (view == 3) {
+    } else if (view == 2) {
         float despillMap = clamp(abs(keyedRaw.a - keyed.a) * 2.0 +
                                  (1.0 - keyed.a) * despillAmount * 0.01, 0.0, 1.0);
         result = vec4(vec3(despillMap), 1.0);
@@ -213,6 +213,163 @@ vec4 aurea_main(vec2 uv) {
     result.rgb = yy_finish(result.rgb, uv);
     vec4 comp = fx_composite(result, src, blendMode);
     // Normal blend must not resurrect the keyed background.
-    if (blendMode < 0.5 && view == 0) comp = result;
+    if (blendMode < 0.5 && view == 3) comp = result;
     return fx_out(mix(src, comp, clamp(amount * 0.01, 0.0, 1.0)));
 }
+
+vec4 yy_pro(vec4 res, vec4 src, vec2 uv) {
+    if (proShowKey < 0.5) return res;
+    vec3 c = res.rgb; float a = res.a;
+    float edgeBand = a * (1.0 - a) * 4.0;
+    float lum = fx_luma(c);
+    c = mix(c, vec3(lum), edgeBand * proDespillBoost * 0.008);
+    if (abs(proSpillHueShift) > 0.01) {
+        vec3 hsv = fx_rgb2hsv(fx_srgb(c));
+        hsv.x = fract(hsv.x + proSpillHueShift / 360.0 * edgeBand);
+        c = fx_lin(fx_hsv2rgb(hsv));
+    }
+    c = ((c - 0.18) * (proFgContrast * 0.01) + 0.18);
+    c = mix(c, vec3(0.0), pow(clamp(1.0 - lum, 0.0, 1.0), 3.0) *
+            proBlackRestore * 0.006);
+    c = mix(c, vec3(1.0), pow(clamp(lum, 0.0, 1.0), 3.0) *
+            proWhiteRestore * 0.006);
+    float srcBlurA = fx_blur_src(uv, max(abs(proMatteExpand), 1.0), 16).a;
+    if (abs(proMatteExpand) > 0.01)
+        a = proMatteExpand > 0.0 ? max(a, srcBlurA * a * 1.6)
+                                 : min(a, mix(a, srcBlurA, 0.65));
+    a = mix(a, smoothstep(0.08, 0.92, a), proEdgeClean * 0.01);
+    a = pow(clamp(a, 0.0, 1.0), 1.0 / (1.0 + proEdgeSoft * 0.02));
+    float shadow = clamp(1.0 - fx_luma(src.rgb) * 2.4, 0.0, 1.0) * src.a;
+    a = max(a, shadow * proShadowOpacity * 0.01 * (1.0 - a));
+    return vec4(max(c, vec3(0.0)), clamp(a, 0.0, 1.0));
+}
+
+vec4 yy_v3_post(vec4 premul, vec2 uv) {
+    vec4 src = fx_straight(fx_src(uv));
+    vec4 res = fx_straight(premul);
+    vec3 c = max(res.rgb, vec3(0.0));
+    float a = clamp(res.a, 0.0, 1.0);
+    vec4 pro = yy_pro(vec4(c, a), src, uv);
+    c = max(pro.rgb, vec3(0.0)); a = clamp(pro.a, 0.0, 1.0);
+    if (v3ShowMask > 0.5 && v3Background_connected) {
+        vec4 bg = fx_straight(textureLod(v3Background, uv, 0.0));
+        vec3 bgRgb = bg.rgb * (v3BgBrightness * 0.01);
+        float bk = clamp(bg.a, 0.0, 1.0) * v3BgOpacity * 0.01;
+        int bm = int(floor(v3BgBlend + 0.5));
+        if (bm == 0) { c = mix(bgRgb, c, a); a = max(a, bk); }
+        else if (bm == 1) { c = mix(c, bgRgb, bk); a = max(a, bk); }
+        else if (bm == 2) c = 1.0 - (1.0 - clamp(c, 0.0, 1.0)) *
+                               (1.0 - clamp(bgRgb, 0.0, 1.0) * bk);
+        else c += bgRgb * bk;
+    }
+    if (v3ShowColor > 0.5) {
+        c = (c - v3BlackPoint) / max(v3WhitePoint - v3BlackPoint, 0.01);
+        c = max(c, vec3(0.0)) * vec3(v3GainR, v3GainG, v3GainB) +
+            vec3(v3LiftR, v3LiftG, v3LiftB);
+        float lum0 = fx_luma(c);
+        float sat0 = max(c.r, max(c.g, c.b)) - min(c.r, min(c.g, c.b));
+        c = mix(vec3(lum0), c, 1.0 + v3Vibrance * 0.01 *
+                (1.0 - clamp(sat0, 0.0, 1.0)));
+        float shW = pow(clamp(1.0 - lum0, 0.0, 1.0), 2.0);
+        float hiW = pow(clamp(lum0, 0.0, 1.0), 2.0);
+        c = mix(c, v3ShadowTint.rgb * max(lum0, 0.05),
+                shW * v3ShadowTintAmt * 0.01);
+        c = mix(c, v3HighTint.rgb * max(lum0, 0.05),
+                hiW * v3HighTintAmt * 0.01);
+        if (v3SoftClip > 0.01) {
+            float knee = 1.0 - v3SoftClip * 0.005;
+            c = mix(c, knee + (c - knee) / (1.0 + max(c - knee, vec3(0.0))),
+                    step(vec3(knee), c));
+        }
+        c = max(c, vec3(0.0));
+    }
+    if (v3ShowDetail > 0.5) {
+        float lum1 = fx_luma(c);
+        c = mix(c, c * (0.72 + 0.62 * clamp(lum1, 0.0, 1.0)),
+                v3Clarity * 0.01);
+        if (abs(v3Sharpen) > 0.01 || abs(v3Texture) > 0.01 ||
+            v3EdgeDarken > 0.01 || v3EdgeLighten > 0.01) {
+            vec3 blurred = fx_straight(fx_blur_src(uv, v3SharpenRadius, 16)).rgb;
+            vec3 hp = src.rgb - blurred;
+            c += hp * (v3Sharpen * 0.01 + v3Texture * 0.004);
+            float edge = clamp(length(hp) * 3.0, 0.0, 1.0);
+            c *= 1.0 - edge * v3EdgeDarken * 0.005;
+            c += vec3(edge) * v3EdgeLighten * 0.003;
+        }
+        if (v3Halation > 0.01) {
+            vec3 halo = fx_straight(fx_blur_src(uv, v3HalationRadius, 20)).rgb;
+            c += max(halo - vec3(0.42), vec3(0.0)) * vec3(1.0, 0.32, 0.12) *
+                 v3Halation * 0.012;
+        }
+        if (v3ChromaFringe > 0.01) {
+            vec2 off = fx_uv(fx_dir(v3ChromaAngle) * v3ChromaFringe);
+            float k = clamp(v3ChromaFringe / 32.0, 0.0, 1.0);
+            c.r = mix(c.r, fx_straight(fx_src(uv + off)).r, k * 0.7);
+            c.b = mix(c.b, fx_straight(fx_src(uv - off)).b, k * 0.7);
+        }
+        if (v3Posterize > 0.01) {
+            vec3 post = floor(clamp(c, 0.0, 1.0) * 7.0 + 0.5) / 7.0;
+            c = mix(c, post, v3Posterize * 0.01);
+        }
+        c += vec3(fx_hash(floor(fx_px(uv))) - 0.5) * v3Dither * 0.0006;
+        c = max(c, vec3(0.0));
+    }
+    if (v3ShowAnim > 0.5) {
+        if (v3GrainAmt > 0.01) {
+            vec2 gp = floor(fx_px(uv) / max(v3GrainSize, 0.5));
+            float gt = floor(aurea.time.y);
+            float g1 = fx_hash(gp + vec2(float(v3Seed) * 0.37, gt * 13.7)) - 0.5;
+            vec3 gcol = vec3(fx_hash(gp + 31.7 + gt), fx_hash(gp + 57.3 + gt),
+                             fx_hash(gp + 91.1 + gt)) - 0.5;
+            c += mix(vec3(g1), gcol, v3GrainColor * 0.01) * v3GrainAmt * 0.003;
+        }
+        if (v3Flicker > 0.01) {
+            float fl = fx_hash(vec2(floor(aurea.time.x * v3FlickerSpeed),
+                                    float(v3Seed)));
+            c *= 1.0 + (fl - 0.5) * 2.0 * v3Flicker * 0.01;
+        }
+        c *= 1.0 + sin(aurea.time.x * v3PulseSpeed * 6.28318 +
+                       radians(v3PulsePhase)) * v3Pulse * 0.005;
+        if (v3VigAmt > 0.01) {
+            float vd = length(aurea_layer_uv(uv) - 0.5) * 1.42;
+            c = mix(c, v3VigColor.rgb,
+                    smoothstep(0.55, 1.05, vd) * v3VigAmt * 0.01);
+        }
+        c = max(c, vec3(0.0));
+    }
+    if (v3ShowAlpha > 0.5) {
+        a = pow(clamp(a * v3AlphaGain * 0.01, 0.0, 1.0),
+                1.0 / max(v3AlphaGamma, 0.05));
+        if (abs(v3AlphaChoke) > 0.01) {
+            float na = fx_blur_src(uv, abs(v3AlphaChoke), 12).a;
+            a = clamp(v3AlphaChoke > 0.0 ? min(a, na + 0.25) : max(a, na * a),
+                      0.0, 1.0);
+        }
+        c = mix(c, c * max(a, 0.001), v3PremultFix * 0.01);
+        if (v3BlendAmt > 0.01)
+            c = mix(c, fx_blend(src.rgb, c, v3BlendMode), v3BlendAmt * 0.01);
+        a *= v3Opacity * 0.01;
+    }
+    if (v3ShowMask > 0.5 && v3Matte_connected) {
+        vec4 m = fx_straight(textureLod(v3Matte, uv, 0.0));
+        int mu = int(floor(v3MatteUse + 0.5));
+        float mv = mu == 0 ? fx_luma(m.rgb) : mu == 1 ? m.a
+                 : mu == 2 ? m.r : mu == 3 ? m.g : m.b;
+        if (v3MatteInvert > 0.5) mv = 1.0 - mv;
+        if (v3MatteFeather > 0.01) {
+            vec2 e = fx_uv(vec2(v3MatteFeather));
+            float avg = 0.25 * (textureLod(v3Matte, uv + vec2(e.x, 0.0), 0.0).a +
+                                textureLod(v3Matte, uv - vec2(e.x, 0.0), 0.0).a +
+                                textureLod(v3Matte, uv + vec2(0.0, e.y), 0.0).a +
+                                textureLod(v3Matte, uv - vec2(0.0, e.y), 0.0).a);
+            mv = mix(mv, avg, clamp(v3MatteFeather / 100.0, 0.0, 1.0));
+        }
+        mv = clamp(mv + v3MatteChoke * 0.01, 0.0, 1.0) *
+             v3MatteOpacity * 0.01;
+        c = mix(src.rgb, c, mv);
+        a = mix(src.a, a, mv);
+    }
+    return fx_out(vec4(max(c, vec3(0.0)), clamp(a, 0.0, 1.0)));
+}
+
+vec4 aurea_main(vec2 uv) { return yy_v3_post(yy_core_main(uv), uv); }

@@ -201,7 +201,7 @@ vec3 ir_oklab2lin(vec3 q_c) {
                 -1.2684380046 * q_v.x + 2.6097574011 * q_v.y - 0.3413193965 * q_v.z,
                 -0.0041960863 * q_v.x - 0.7034186147 * q_v.y + 1.7076147010 * q_v.z);
 }
-// Interpolate two linear colours: 0 RGB, 1 OKLab, 2 HCL (hue path by q_hueDir)
+// Interpolate two linear colors: 0 RGB, 1 OKLab, 2 HCL (hue path by q_hueDir)
 vec3 ir_mix_col(vec3 q_a, vec3 q_b, float q_t, float q_space, float q_hueDir) {
     int q_s = int(floor(q_space + 0.5));
     if (q_s == 1) return ir_oklab2lin(mix(ir_lin2oklab(q_a), ir_lin2oklab(q_b), q_t));
@@ -275,13 +275,17 @@ float ir_seg(vec2 q_p, vec2 q_a, vec2 q_b) {
 vec3 volna_grad(float q_t) {
     q_t = clamp(q_t, 0.0, 1.0) * 3.0;
     if (q_t < 1.0) return ir_mix_col(fx_lin(color1.rgb), fx_lin(color2.rgb),
-                                     q_t, interpolation, 0.0);
+                                     q_t, interpolation, hueDirection);
     if (q_t < 2.0) return ir_mix_col(fx_lin(color2.rgb), fx_lin(color3.rgb),
-                                     q_t - 1.0, interpolation, 0.0);
+                                     q_t - 1.0, interpolation, hueDirection);
     return ir_mix_col(fx_lin(color3.rgb), fx_lin(color4.rgb),
-                      q_t - 2.0, interpolation, 0.0);
+                      q_t - 2.0, interpolation, hueDirection);
 }
-vec4 aurea_main(vec2 uv) {
+float volna_ramp_u(float q_u, float q_off, float q_sc, float q_lp) {
+    float q_t = q_u * q_sc * 0.01 + q_off * 0.01;
+    return q_lp > 0.5 ? fract(q_t) : clamp(q_t, 0.0, 1.0);
+}
+vec4 ir_core_main(vec2 uv) {
     vec2 q_px = fx_px(uv);
     float q_bl = maskBlend * 0.01;
     vec2 q_p1 = mix(fx_px(mask1Point1), fx_px(mask2Point1), q_bl);
@@ -291,6 +295,14 @@ vec4 aurea_main(vec2 uv) {
     vec4 q_cp = ir_closest_bez(q_px, q_p1, q_p2, q_p3, q_p4, 32);
     float q_u = q_cp.x;
     float q_d = q_cp.y;
+    if (invertPathDirection > 0.5) q_u = 1.0 - q_u;
+    {
+        float q_cells = 4.0 + basePointsDensity * 0.3;
+        float q_snap = (floor(q_u * q_cells)
+                        + smoothstep(0.15, 0.85, fract(q_u * q_cells)))
+                     / q_cells;
+        q_u = mix(q_u, q_snap, 0.25);
+    }
     // distortion displaces the stroke bundle sideways
     if (distortionAmount > 0.01) {
         if (distortionType < 0.5)
@@ -299,6 +311,16 @@ vec4 aurea_main(vec2 uv) {
         else
             q_d += sin(q_u * 42.0 - aurea.time.x * 2.4) * distortionAmount * 0.55;
     }
+    if (sine1Amount > 0.01 || sine2Amount > 0.01) {
+        float q_s1 = sin(q_u * sine1Frequency - aurea.time.x * 2.4)
+                   * sine1Amount;
+        float q_s2 = sin(q_u * sine2Frequency + aurea.time.x * 1.7)
+                   * sine2Amount;
+        int q_so = int(floor(sinsOperation + 0.5));
+        q_d += q_so == 1 ? q_s1 * q_s2 * 0.02
+             : q_so == 2 ? (abs(q_s1) > abs(q_s2) ? q_s1 : q_s2)
+             : q_s1 + q_s2;
+    }
     float q_count = float(strokeCount);
     float q_k = clamp(round(q_d / max(strokeSpacing, 0.5)),
                       -floor(q_count * 0.5), ceil(q_count * 0.5) - 1.0);
@@ -306,15 +328,20 @@ vec4 aurea_main(vec2 uv) {
     float q_kNorm = q_count > 1.0
         ? (q_k + floor(q_count * 0.5)) / (q_count - 1.0) : 0.5;
     float q_thickProfile = mix(1.0,
-        0.25 + clamp(thicknessRamp(q_u), 0.0, 1.5) * 1.1,
+        0.25 + clamp(thicknessRamp(volna_ramp_u(
+            q_u, thicknessRampOffset, thicknessRampScale,
+            thicknessRampLoop)), 0.0, 1.5) * 1.1,
         thicknessRampAmount * 0.01);
     q_thickProfile *= sin(clamp(q_u, 0.0, 1.0) * 3.14159265) * 0.55 + 0.45;
     float q_half = thickness * 0.5 * q_thickProfile;
     // parametric arrowheads widen the bundle near both ends
     if (arrowSize > 0.01) {
         float q_arrowZone = arrowSize / max(aurea.layer.xy.x, 1.0) * 1.6;
-        float q_head = max(smoothstep(q_arrowZone, 0.0, q_u),
-                           smoothstep(1.0 - q_arrowZone, 1.0, q_u));
+        float q_head = max(arrowHeadStart > 0.5
+                               ? smoothstep(q_arrowZone, 0.0, q_u) : 0.0,
+                           arrowHeadEnd > 0.5
+                               ? smoothstep(1.0 - q_arrowZone, 1.0, q_u)
+                               : 0.0);
         q_half += arrowSize * 0.32 * q_head * (1.0 - abs(q_kNorm - 0.5) * 1.4);
     }
     float q_aa = 1.0 + feather;
@@ -327,19 +354,60 @@ vec4 aurea_main(vec2 uv) {
     }
     // trim window along the path
     float q_trimU = fract(q_u - trimOffset * 0.01);
-    q_cover *= smoothstep(trimEnd * 0.01 + 0.004, trimEnd * 0.01 - 0.004, q_trimU);
+    q_cover *= smoothstep(trimEnd * 0.01 + 0.004,
+                          trimEnd * 0.01 - 0.004, q_trimU)
+             * smoothstep(trimStart * 0.01 - 0.004,
+                          trimStart * 0.01 + 0.004, q_trimU);
     float q_opProfile = mix(1.0,
-        0.2 + clamp(opacityRamp(q_u), 0.0, 1.5) * 0.9,
+        0.2 + clamp(opacityRamp(volna_ramp_u(
+            q_u, opacityRampOffset, opacityRampScale,
+            opacityRampLoop)), 0.0, 1.5) * 0.9,
         opacityRampAmount * 0.01);
     float q_alpha = clamp(q_cover * q_opProfile * strokeOpacity * 0.01, 0.0, 1.0);
     float q_gt = q_u + gradientOffset * 0.01
-               + (fx_hash(vec2(q_k, seed)) - 0.5) * 0.08;
+               + (fx_hash(vec2(q_k, seed)) - 0.5)
+                 * gradientRandom * 0.01;
     q_gt = mix(q_gt, q_kNorm, crossLinesAmount * 0.01);
     q_gt = gradientLoop > 0.5 ? fract(q_gt) : clamp(q_gt, 0.0, 1.0);
     vec3 q_col = volna_grad(q_gt);
+    if (spriteAmount > 0.01 && spriteLayer_connected) {
+        vec4 q_spr = fx_straight(textureLod(
+            spriteLayer, vec2(fract(q_u * 6.0), q_kNorm), 0.0));
+        q_col = mix(q_col, q_spr.rgb, spriteAmount * 0.01 * q_spr.a);
+    }
     vec4 q_src = fx_src(uv);
     vec4 q_stroke = fx_out(vec4(max(q_col, vec3(0.0)), q_alpha));
     vec4 q_res = q_stroke + q_src * (1.0 - q_alpha);
     q_res.a = clamp(q_alpha + q_src.a * (1.0 - q_alpha), 0.0, 1.0);
     return q_res;
+}
+
+vec4 aurea_main(vec2 uv) {
+    vec2 q_tuv = uv;
+    if (v3ShowTransform > 0.5) {
+        vec2 q_l = aurea_layer_uv(uv) - 0.5;
+        float q_aspect = aurea.layer.xy.x / max(aurea.layer.xy.y, 1.0);
+        q_l.x *= q_aspect;
+        if (v3KaleidoAmt > 0.01) {
+            float q_r = length(q_l);
+            float q_a = atan(q_l.y, q_l.x);
+            float q_sector = 6.2831853 / max(float(v3KaleidoSegments), 1.0);
+            float q_ka = abs(mod(q_a, q_sector) - q_sector * 0.5);
+            vec2 q_kp = vec2(cos(q_ka), sin(q_ka)) * q_r;
+            q_l = mix(q_l, q_kp, v3KaleidoAmt * 0.01);
+        }
+        if (abs(v3SwirlAmt) > 0.01) {
+            float q_r = length(q_l);
+            float q_fall = exp(-q_r * q_r
+                               / max(v3SwirlRadius * 0.01, 0.02));
+            q_l = fx_rot(q_l, radians(v3SwirlAmt) * q_fall);
+        }
+        q_l = fx_rot(q_l, -v3Rotation) / max(v3Scale * 0.01, 0.05);
+        q_l.x /= q_aspect;
+        if (v3FlipH > 0.5) q_l.x = -q_l.x;
+        if (v3FlipV > 0.5) q_l.y = -q_l.y;
+        q_l += vec2(v3OffsetX, v3OffsetY) * 0.01;
+        q_tuv = aurea_uv_from_layer(q_l + 0.5);
+    }
+    return ir_core_main(q_tuv);
 }

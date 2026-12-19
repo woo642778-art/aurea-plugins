@@ -258,7 +258,7 @@ vec4 aurea_main(vec2 uv) {
     vec4 ring = vec4(ringRgb, clamp(alpha, 0.0, 1.0));
     vec4 result;
     int mode = int(floor(ringBlendMode + 0.5));
-    if (mode == 1) {
+    if (mode == 0) {
         result = ring;
     } else if (mode == 2) {
         result = vec4(base.rgb + ringRgb * alpha, max(base.a, alpha));
