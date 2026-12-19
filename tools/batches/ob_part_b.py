@@ -1054,7 +1054,7 @@ PIX_PRESETS = [
     preset("1-bit Mac", palette=9, method=1, pixelSize=2,
            errorStrength=100, crtMask=0, scanlineAmount=0),
     preset("Floyd-Steinberg C64", palette=0, method=1, pixelSize=2,
-           serpentine=True),
+           serpentine=True, preContrast=112, errorStrength=115),
     preset("Atkinson Newsprint", palette=10, method=4, pixelSize=2,
            preContrast=118, crtMask=0, scanlineAmount=0),
     preset("NES Raster", palette=4, method=10, pixelSize=3,
@@ -1065,13 +1065,13 @@ PIX_PRESETS = [
     preset("Web Safe 90s", palette=15, method=11, pixelSize=2,
            crtMask=0, scanlineAmount=0),
     preset("Custom Sunset", palette=16, method=11, pixelSize=3,
-           customCount=8),
+           customCount=8, preSaturation=135, preGamma=1.15),
     preset("Blue Noise Print", palette=11, method=18, pixelSize=2,
            crtMask=0, scanlineAmount=0),
     preset("Halftone Poster", palette=1, method=19, pixelSize=5,
            ditherAmount=130),
     preset("Palette Cycle Demo", palette=1, method=10, pixelSize=3,
-           cycleSpeed=2),
+           cycleSpeed=2, paletteShift=3, preContrast=120),
 ]
 
 # --------------------------------------------------------------- VariFont

@@ -113,7 +113,7 @@ def finishing(groups):
     p += [
         F("ditherAmount", "Dither (%)", 4, 0, 50),
         E("quality", "Quality", QUALITY, 2),
-        I("seed", "Random Seed", 0, 0, 100000),
+        I("seed", "Random Seed", 0, 0, 999),
         E("blendMode", "Blend Mode", BLEND, 0),
         F("amount", "Amount (%)", 100, 0, 100),
         F("blendOriginal", "Blend With Original (%)", 0, 0, 100),
@@ -2340,7 +2340,7 @@ def main():
         manifest = {
             "aureaPlugin": 3.1,
             "id": f"community.vimager.{p['slug']}",
-            "version": "1.1.0",
+            "version": "1.2.0",
             "author": "aurea-plugins (independent implementation)",
             "name": {"en": p["name"], "pt-BR": p["name"]},
             "description": desc(p["summary"], p["name"]),

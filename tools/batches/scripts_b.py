@@ -266,7 +266,7 @@ plugin(
         P("lightPosition", "Light Position", [0.5, 0.28]),
         C("lightColor", "Light Color", "#FFE9C9"),
         F("amount", "Amount (%)", 100, 0, 100),
-        I("seed", "Random Seed", 7, 0, 100000),
+        I("seed", "Random Seed", 7, 0, 999),
     ],
     presets(
         ("default", "Default Room", {"roomSize": 55, "shakeAmount": 18}),
@@ -470,12 +470,12 @@ plugin(
         E("viewMode", "View",
           ["Result", "Depth Map", "Normals", "Split Compare"], 0),
         F("amount", "Amount (%)", 100, 0, 100),
-        I("seed", "Random Seed", 3, 0, 100000),
+        I("seed", "Random Seed", 3, 0, 999),
     ],
     presets(
         ("default", "Living Portrait", {"headTurn": 0, "relightAmount": 45}),
-        ("look-left", "Look Left", {"headTurn": -26, "autoAnimate": False}),
-        ("look-right", "Look Right", {"headTurn": 26, "autoAnimate": False}),
+        ("look-left", "Look Left", {"headTurn": -26, "autoAnimate": False, "headTilt": -6, "rimIntensity": 85}),
+        ("look-right", "Look Right", {"headTurn": 26, "autoAnimate": False, "headTilt": 6, "relightAmount": 75}),
         ("gentle-sway", "Gentle Sway",
          {"animateRange": 7, "animateSpeed": 0.07, "parallaxAmount": 45}),
         ("studio-relight", "Studio Relight",
@@ -662,7 +662,7 @@ plugin(
         F("swapAmount", "Swap Amount (%)", 50, 0, 100),
         F("edgeBleed", "Edge Bleed (%)", 35, 0, 100),
         F("amount", "Amount (%)", 100, 0, 100),
-        I("seed", "Random Seed", 11, 0, 100000),
+        I("seed", "Random Seed", 11, 0, 999),
     ],
     presets(
         ("default", "Classic Mosh", {"intensity": 65, "blend": 55}),
@@ -896,7 +896,7 @@ plugin(
         F("shakeAmount", "Shake (px)", 8, 0, 80),
         B("alwaysOn", "Always On (No Bursts)"),
         F("amount", "Amount (%)", 100, 0, 100),
-        I("seed", "Random Seed", 5, 0, 100000),
+        I("seed", "Random Seed", 5, 0, 999),
     ],
     presets(
         ("default", "Signature Glitch", {"glitchAmount": 70, "probability": 55}),
@@ -1066,7 +1066,7 @@ plugin(
         F("backgroundImage", "Background Image (%)", 12, 0, 100),
         B("mirrorRain", "Mirror Rain (Rises Up)"),
         F("amount", "Amount (%)", 100, 0, 100),
-        I("seed", "Random Seed", 9, 0, 100000),
+        I("seed", "Random Seed", 9, 0, 999),
     ],
     presets(
         ("default", "Code Rain", {"mode": 0, "imageInfluence": 75}),
@@ -1295,7 +1295,7 @@ plugin(
         B("showBezel", "Show Bezel"),
         C("bezelColor", "Bezel Color", "#17181C"),
         F("amount", "Amount (%)", 100, 0, 100),
-        I("seed", "Random Seed", 4, 0, 100000),
+        I("seed", "Random Seed", 4, 0, 999),
     ],
     presets(
         ("default", "Living Room TV", {"signalType": 2, "scanlineCount": 240}),
@@ -1550,7 +1550,7 @@ plugin(
         F("blackLevel", "Black Level (%)", 0, -50, 100),
         F("verticalBleed", "Vertical Color Bleed (%)", 10, 0, 100),
         F("amount", "Amount (%)", 100, 0, 100),
-        I("seed", "Random Seed", 6, 0, 100000),
+        I("seed", "Random Seed", 6, 0, 999),
     ],
     presets(
         ("default", "90s Camcorder", {"era": 3, "eraAmount": 80}),
@@ -1886,7 +1886,7 @@ plugin(
         F("osdGlow", "OSD Glow (%)", 45, 0, 150),
         F("thermalAmount", "Thermal Amount (%)", 0, 0, 100),
         F("amount", "Amount (%)", 100, 0, 100),
-        I("seed", "Random Seed", 8, 0, 100000),
+        I("seed", "Random Seed", 8, 0, 999),
     ],
     presets(
         ("default", "Camcorder 1", {"cameraPreset": 3, "overlays": 80}),
@@ -2099,7 +2099,7 @@ plugin(
         F("indicatorSize", "Indicator Size (%)", 100, 40, 220),
         C("indicatorColor", "Indicator Color", "#F4F7FF"),
         F("amount", "Amount (%)", 100, 0, 100),
-        I("seed", "Random Seed", 13, 0, 100000),
+        I("seed", "Random Seed", 13, 0, 999),
     ],
     presets(
         ("default", "Play Tape", {"transportMode": 0, "tapeAge": 35}),
@@ -2128,7 +2128,7 @@ plugin(
          {"oxideShed": 90, "dropoutAmount": 80, "staticAmount": 60,
           "tapeAge": 70}),
         ("audio-meter", "With Audio Meter",
-         {"audioBar": 85, "transportMode": 0}),
+         {"audioBar": 85, "transportMode": 0, "indicatorSize": 140, "tapeAge": 45}),
         ("mosaic-tape", "Mosaic Tape",
          {"mosaicAmount": 65, "mosaicSize": 22, "glitches": 45}),
         ("four-three-tape", "4:3 Tape",
@@ -2303,7 +2303,7 @@ plugin(
         P("lightPosition", "Light Position", [0.35, 0.2]),
         F("rimLight", "Rim Light (%)", 35, 0, 150),
         F("amount", "Amount (%)", 100, 0, 100),
-        I("seed", "Random Seed", 17, 0, 100000),
+        I("seed", "Random Seed", 17, 0, 999),
     ],
     presets(
         ("default", "Classic Bleed", {"density": 55, "pressure": 60}),
@@ -2505,7 +2505,7 @@ plugin(
         C("frameColor", "Frame Color", "#EFE6D0"),
         F("frameShadow", "Frame Shadow (%)", 40, 0, 100),
         F("amount", "Amount (%)", 100, 0, 100),
-        I("seed", "Random Seed", 21, 0, 100000),
+        I("seed", "Random Seed", 21, 0, 999),
     ],
     presets(
         ("default", "Paper Cuts", {"effectMode": 0, "effectAmount": 85}),
@@ -2524,7 +2524,7 @@ plugin(
          {"effectMode": 1, "inkPalette": 3, "paperColor": "#E8E2D2",
           "paperTexture": 80, "inkBleed": 12}),
         ("grain-overlay", "Grain Overlay",
-         {"effectMode": 2, "overlayType": 0, "overlayAmount": 75}),
+         {"effectMode": 2, "overlayType": 0, "overlayAmount": 75, "paperTexture": 70, "inkBleed": 14}),
         ("light-leak-overlay", "Light Leak Overlay",
          {"effectMode": 2, "overlayType": 2, "overlayAmount": 90}),
         ("scan-lines", "Scan Lines",
@@ -3176,7 +3176,7 @@ def write_shader_plugin(p):
     manifest = {
         "aureaPlugin": 3.1,
         "id": "community.%s.%s" % (p["vendor_slug"], slug),
-        "version": "1.0.0",
+        "version": "1.1.0",
         "author": "aurea-plugins (independent implementation)",
         "name": {"en": p["name"], "pt-BR": p["name"]},
         "description": {
@@ -3209,7 +3209,7 @@ def write_geo_panel():
     manifest = {
         "aureaPlugin": 3,
         "id": "community.aescripts.geolayers-3",
-        "version": "1.0.0",
+        "version": "1.1.0",
         "author": "aurea-plugins (independent implementation)",
         "name": {"en": "GEOLayers 3", "pt-BR": "GEOLayers 3"},
         "description": {

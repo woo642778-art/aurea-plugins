@@ -252,7 +252,7 @@ PATHBLUR = plug(
         E("edgeMode", "Edge Mode", EDGE_OPTS, 0),
         F("sampleSpacing", "Dynamic Sample Spacing (px)", 7, 2, 40),
         E("quality", "Quality", QUALITY_OPTS, 2),
-        I("seed", "Random Seed", 7, 0, 100000),
+        I("seed", "Random Seed", 7, 0, 999),
     ],
     [
         preset("Default"),
@@ -509,7 +509,7 @@ PIXEL_EXTENDER = plug(
         F("startFade", "Start Fade (px)", 0, 0, 400),
         F("capRoundness", "End Cap Roundness (%)", 40, 0, 100),
         E("quality", "Quality", QUALITY_OPTS, 1),
-        I("seed", "Random Seed", 3, 0, 100000),
+        I("seed", "Random Seed", 3, 0, 999),
     ],
     [
         preset("Default"),
@@ -787,7 +787,7 @@ XCLONER = plug(
         F("randomScale", "Random Scale (%)", 0, 0, 100),
         F("randomOpacity", "Random Opacity (%)", 0, 0, 100),
         F("randomTime", "Random Time (frames)", 0, 0, 240),
-        I("seed", "Random Seed", 42, 0, 100000),
+        I("seed", "Random Seed", 42, 0, 999),
         P("pathPoint1", "Path / Linear Point A", [0.12, 0.78]),
         P("pathPoint2", "Path Control / Linear Point B", [0.38, 0.15]),
         P("pathPoint3", "Path Control 2", [0.64, 0.88]),

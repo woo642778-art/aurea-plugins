@@ -169,7 +169,7 @@ def shader_plugin(slug, name, vendor_slug, vendor, category, summary,
     manifest = {
         "aureaPlugin": 3.1,
         "id": f"community.{vendor_slug}.{slug}",
-        "version": "1.0.0",
+        "version": "1.1.0",
         "author": "aurea-plugins (independent implementation)",
         "name": {"en": name, "pt-BR": name},
         "description": desc(name, vendor, summary),
@@ -213,7 +213,7 @@ def panel_plugin(slug, name, vendor_slug, vendor, category, summary,
     manifest = {
         "aureaPlugin": 3,
         "id": f"community.{vendor_slug}.{slug}",
-        "version": "1.0.0",
+        "version": "1.1.0",
         "author": "aurea-plugins (independent implementation)",
         "name": {"en": name, "pt-BR": name},
         "description": desc(name, vendor, summary),
@@ -324,7 +324,7 @@ shader_plugin(
         F("groundOpacity", "Ground Tint (%)", 0, 0, 100),
         F("lightFalloff", "Light Falloff (%)", 35, 0, 100),
         F("amount", "Amount (%)", 100, 0, 100),
-        I("seed", "Random Seed", 0, 0, 100000),
+        I("seed", "Random Seed", 0, 0, 999),
     ],
     [
         ("default", "Default", None),
@@ -576,7 +576,7 @@ shader_plugin(
                                "Spill Map", "Split Compare"], 0),
         C("backgroundColor", "Background Colour", "#20242E"),
         F("amount", "Amount (%)", 100, 0, 100),
-        I("seed", "Random Seed", 0, 0, 100000),
+        I("seed", "Random Seed", 0, 0, 999),
     ],
     [
         ("default", "Default", None),
@@ -584,10 +584,10 @@ shader_plugin(
                                           "keyTolerance": 38, "despillAmount": 88}),
         ("blue-screen", "Blue Screen", {"matteMode": 8, "keyMode": 3,
                                         "keyColor": "#0047BB", "keyTolerance": 38}),
-        ("subtract-matte", "Subtract Matte", {"matteMode": 1}),
-        ("intersect-matte", "Intersect Matte", {"matteMode": 2}),
-        ("exclude-matte", "Exclude Matte", {"matteMode": 3}),
-        ("luma-matte", "Luma Matte", {"matteMode": 5, "keyMode": 0}),
+        ("subtract-matte", "Subtract Matte", {"matteMode": 1, "chokeAmount": 3, "matteFeather": 4}),
+        ("intersect-matte", "Intersect Matte", {"matteMode": 2, "matteGamma": 1.4, "edgeContrast": 160}),
+        ("exclude-matte", "Exclude Matte", {"matteMode": 3, "chokeAmount": -3, "matteFeather": 6}),
+        ("luma-matte", "Luma Matte", {"matteMode": 5, "keyMode": 0, "matteGamma": 0.7, "edgeContrast": 180}),
         ("fade-left-right", "Fade Left to Right",
          {"fadeEnabled": True, "keyMode": 0, "matteMode": 4}),
         ("fade-vignette", "Fade Corners",
@@ -819,7 +819,7 @@ shader_plugin(
         A("shadowAngle", "Shadow Angle", 90),
         F("backgroundMix", "Keep Original Colour (%)", 0, 0, 100),
         F("amount", "Amount (%)", 100, 0, 100),
-        I("seed", "Random Seed", 0, 0, 100000),
+        I("seed", "Random Seed", 0, 0, 999),
     ],
     [
         ("default", "Default", None),
@@ -828,15 +828,15 @@ shader_plugin(
         ("mirror-chrome", "Mirror Chrome", {"metalType": 1, "roughness": 2,
                                             "iridescence": 8,
                                             "horizonSharpness": 96}),
-        ("liquid-gold", "Liquid Gold", {"metalType": 2, "iridescence": 18}),
-        ("rose-gold", "Rose Gold", {"metalType": 3, "iridescence": 24}),
+        ("liquid-gold", "Liquid Gold", {"metalType": 2, "iridescence": 18, "skyColor": "#FFF3D6", "groundColor": "#3A2408", "envContrast": 150}),
+        ("rose-gold", "Rose Gold", {"metalType": 3, "iridescence": 24, "skyColor": "#FFE9E4", "groundColor": "#33181C", "roughness": 18}),
         ("black-chrome", "Black Chrome", {"metalType": 4, "envContrast": 150,
                                           "skyColor": "#9FB4CC"}),
         ("holographic", "Holographic", {"metalType": 5, "iridescence": 92,
                                         "iridescenceScale": 3.6}),
         ("oil-slick", "Oil Slick", {"metalType": 6, "iridescence": 80,
                                     "groundColor": "#05060A"}),
-        ("copper", "Copper", {"metalType": 7, "roughness": 20}),
+        ("copper", "Copper", {"metalType": 7, "roughness": 20, "skyColor": "#FFE8D8", "groundColor": "#2A1408", "envContrast": 140}),
         ("melted-type", "Melted Type", {"meltAmount": 72, "meltDrips": 65,
                                         "bevelWidth": 44}),
         ("sharp-bevel", "Sharp Bevel", {"bevelSoftness": 8, "bevelDepth": 140,
@@ -1070,7 +1070,7 @@ shader_plugin(
           ["Outside", "Inside", "Center"], 0),
         F("fillOpacity", "Fill Opacity (%)", 100, 0, 100),
         F("amount", "Amount (%)", 100, 0, 100),
-        I("seed", "Random Seed", 0, 0, 100000),
+        I("seed", "Random Seed", 0, 0, 999),
     ],
     [
         ("default", "Default", None),
@@ -1314,7 +1314,7 @@ shader_plugin(
         F("cyclePeriod", "Cycle (in Revolutions)", 1, 1, 32),
         B("animateEvolution", "Animate Evolution", False),
         F("evolutionSpeed", "Evolution Speed", 0.35, -4, 4),
-        I("randomSeed", "Random Seed", 0, 0, 100000),
+        I("randomSeed", "Random Seed", 0, 0, 999),
         F("opacity", "Opacity (%)", 100, 0, 100),
         E("browserCategory", "Preset Category",
           ["Atmospheric", "Fluid", "Glitch", "Granular", "Grunge", "Organic",
@@ -1510,10 +1510,17 @@ vec4 aurea_main(vec2 uv) {
 # Original: one-click "Novel" look, panel EXP / GRAIN / FLICKER / LAUNCH.
 # Shader implements the look; panel mirrors the original three sliders.
 NOVEL_JS = r"""
+function withUndo(name, fn) {
+  return function () {
+    try { app.beginUndoGroup(name); } catch (e) {}
+    try { fn(); } finally { try { app.endUndoGroup(); } catch (e2) {} }
+  };
+}
 function onOpen() {
   ui.setText("status", "Set EXP / GRAIN / FLICKER, select layers, press LAUNCH.");
 }
-function launchNovel() {
+var launchNovel = withUndo("NovelPro Launch", launchNovelInner);
+function launchNovelInner() {
   var comp = app.project.activeItem;
   if (!comp) { ui.alert("Open a composition first."); return; }
   var layers = comp.selectedLayers;
@@ -1587,11 +1594,11 @@ shader_plugin(
         F("borderAmount", "Print Border (%)", 0, 0, 30),
         C("borderColor", "Border Colour", "#FFFFFF"),
         F("amount", "Amount (%)", 100, 0, 100),
-        I("seed", "Random Seed", 0, 0, 100000),
+        I("seed", "Random Seed", 0, 0, 999),
     ],
     [
         ("default", "Default", None),
-        ("novel-classic", "Novel Classic", {}),
+        ("novel-classic", "Novel Classic", {"exposure": 100, "novelGrain": 28, "flickerAmount": 12, "contrast": 112, "halftoneAmount": 30, "inkEdges": 32}),
         ("manga-ink", "Manga Ink", {"halftoneAmount": 75, "inkEdges": 80,
                                     "saturation": 8, "posterizeLevels": 4,
                                     "duotoneAmount": 55}),
@@ -1755,6 +1762,12 @@ vec4 aurea_main(vec2 uv) {
 
 # ---------------------------------------------------------------- Ray Dynamic Color (panel)
 RAY_JS = r"""
+function withUndo(name, fn) {
+  return function () {
+    try { app.beginUndoGroup(name); } catch (e) {}
+    try { fn(); } finally { try { app.endUndoGroup(); } catch (e2) {} }
+  };
+}
 var palette = ["#FF5533", "#FFB020", "#FFE93B", "#3BD16F", "#1FA8C9", "#2B5CFF",
                "#7A3BFF", "#FF3BA7", "#FFFFFF", "#B8BDC7", "#4A4F5A", "#14161C"];
 function status(msg) { ui.setText("status", msg); }
@@ -1787,7 +1800,8 @@ function swatchChanged() {
   for (var j = 0; j < 12; j++) palette[j] = ui.get("swatch" + j);
   refreshList();
 }
-function applySwatch() {
+var applySwatch = withUndo("Ray Dynamic Color Apply", applySwatchInner);
+function applySwatchInner() {
   swatchChanged();
   var comp = app.project.activeItem;
   if (!comp) { ui.alert("Open a composition first."); return; }
@@ -1972,6 +1986,12 @@ panel_plugin(
 
 # ---------------------------------------------------------------- BeatEdit (panel)
 BEAT_JS = r"""
+function withUndo(name, fn) {
+  return function () {
+    try { app.beginUndoGroup(name); } catch (e) {}
+    try { fn(); } finally { try { app.endUndoGroup(); } catch (e2) {} }
+  };
+}
 var tapTimes = [];
 function status(msg) { ui.setText("status", msg); }
 function onOpen() {
@@ -2026,7 +2046,8 @@ function beatTimes(comp) {
   }
   return times;
 }
-function createMarkers() {
+var createMarkers = withUndo("BeatEdit Markers", createMarkersInner);
+function createMarkersInner() {
   var comp = app.project.activeItem;
   if (!comp) { ui.alert("Open a composition first."); return; }
   var times = beatTimes(comp);
@@ -2039,7 +2060,8 @@ function createMarkers() {
   status("Created " + times.length + " beat marker(s).");
   ui.toast(times.length + " beat markers created");
 }
-function clearMarkers() {
+var clearMarkers = withUndo("BeatEdit Clear Markers", clearMarkersInner);
+function clearMarkersInner() {
   var comp = app.project.activeItem;
   if (!comp) { ui.alert("Open a composition first."); return; }
   var name = ui.get("markerName") || "Beat";
@@ -2065,7 +2087,8 @@ function patternScale(index) {
   if (pattern === 4) return 1.2 - (index % 4) * 0.22;
   return 1;
 }
-function beatWiggle() {
+var beatWiggle = withUndo("BeatEdit Wiggle", beatWiggleInner);
+function beatWiggleInner() {
   var comp = app.project.activeItem;
   if (!comp) { ui.alert("Open a composition first."); return; }
   var layers = comp.selectedLayers;
@@ -2109,7 +2132,8 @@ function beatWiggle() {
   }
   status("Beat wiggle: " + times.length + " beats on " + layers.length + " layer(s).");
 }
-function repeatAnimation() {
+var repeatAnimation = withUndo("BeatEdit Repeat", repeatAnimationInner);
+function repeatAnimationInner() {
   var comp = app.project.activeItem;
   if (!comp) { ui.alert("Open a composition first."); return; }
   var layers = comp.selectedLayers;
@@ -2130,7 +2154,8 @@ function repeatAnimation() {
   status("Repeated animation over " + times.length + " beats" +
          (continuous ? " (continuous)" : "") + ".");
 }
-function staggerLayers() {
+var staggerLayers = withUndo("BeatEdit Stagger", staggerLayersInner);
+function staggerLayersInner() {
   var comp = app.project.activeItem;
   if (!comp) { ui.alert("Open a composition first."); return; }
   var layers = comp.selectedLayers;
@@ -2186,6 +2211,12 @@ panel_plugin(
 # Research: not a DSP effect — it universalizes one audio reference through
 # nested comps. Audio-kind DSP would be the wrong product; panel+script.
 UA_JS = r"""
+function withUndo(name, fn) {
+  return function () {
+    try { app.beginUndoGroup(name); } catch (e) {}
+    try { fn(); } finally { try { app.endUndoGroup(); } catch (e2) {} }
+  };
+}
 function status(msg) { ui.setText("status", msg); }
 function guideName() { return ui.get("prefix") || "Universal Audio"; }
 function onOpen() {
@@ -2235,7 +2266,8 @@ function removeGuides(comp) {
   }
   return removed;
 }
-function universalize() {
+var universalize = withUndo("Universal Audio", universalizeInner);
+function universalizeInner() {
   var comp = app.project.activeItem;
   if (!comp) { ui.alert("Open a composition first."); return; }
   var excluded = isExcluded(comp);
@@ -2278,7 +2310,8 @@ function universalize() {
   ui.toast("Universal Audio guide created");
 }
 function refreshGuide() { universalize(); }
-function removeGuide() {
+var removeGuide = withUndo("Universal Audio Remove", removeGuideInner);
+function removeGuideInner() {
   var comp = app.project.activeItem;
   if (!comp) { ui.alert("Open a composition first."); return; }
   var removed = removeGuides(comp);

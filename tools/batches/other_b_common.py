@@ -274,7 +274,7 @@ def write_plugins(PLUGINS):
         manifest = {
             "aureaPlugin": 3.1,
             "id": f"community.{p['vendor_slug']}.{p['slug']}",
-            "version": "1.0.0",
+            "version": "1.1.0",
             "author": "aurea-plugins (independent implementation)",
             "name": {"en": p["name"], "pt-BR": p["name"]},
             "description": descriptions(p),

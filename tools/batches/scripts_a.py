@@ -2595,7 +2595,7 @@ def main():
         manifest = {
             "aureaPlugin": 3.1,
             "id": "community." + t["vslug"] + "." + t["slug"],
-            "version": "1.0.0",
+            "version": "1.1.0",
             "author": "aurea-plugins (independent implementation)",
             "name": {"en": t["name"], "pt-BR": t["name"]},
             "description": {"en": desc, "pt-BR": desc},
