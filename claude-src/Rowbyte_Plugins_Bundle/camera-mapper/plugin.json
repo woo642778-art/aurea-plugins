@@ -1,0 +1,650 @@
+{
+  "aureaPlugin": 3.1,
+  "id": "community.rbfx.camera-mapper",
+  "version": "2.0.0",
+  "author": "aurea-plugins (independent implementation)",
+  "name": {
+    "en": "Camera Mapper",
+    "pt-BR": "Camera Mapper"
+  },
+  "description": {
+    "en": "Simulates a 3D scene from 2D footage: the image is projected onto its depth relief and viewed from a moved camera (truck, pedestal, dolly, orbit) around a reference distance that stays still. Depth comes from a map layer or the image, not AE solids/cameras. Independent counterpart of the Rowbyte tool \"Camera Mapper\" for AUREA, written from scratch. Not affiliated with or endorsed by Rowbyte.",
+    "pt-BR": "Simulates a 3D scene from 2D footage: the image is projected onto its depth relief and viewed from a moved camera (truck, pedestal, dolly, orbit) around a reference distance that stays still. Depth comes from a map layer or the image, not AE solids/cameras. Equivalente independente da ferramenta \"Camera Mapper\" da Rowbyte para o AUREA, escrito do zero. Sem vinculo com a Rowbyte."
+  },
+  "category": "Rowbyte Buena Depth Cue",
+  "kind": "shader",
+  "params": [
+    {
+      "id": "projectionLayer",
+      "type": "layerImage",
+      "label": "Projection Layer"
+    },
+    {
+      "id": "alphaHandling",
+      "type": "enum",
+      "label": "Alpha Handling",
+      "options": [
+        "Normal (use layer alpha)",
+        "Ignore Alpha",
+        "Alpha as Depth"
+      ],
+      "default": 0
+    },
+    {
+      "id": "depthSource",
+      "type": "enum",
+      "label": "Depth From",
+      "options": [
+        "Depth Map Layer",
+        "Layer Luminance",
+        "Layer Alpha",
+        "Ground Plane",
+        "Radial",
+        "Vertical Gradient"
+      ],
+      "default": 0
+    },
+    {
+      "id": "depthLayer",
+      "type": "layerImage",
+      "label": "Depth Map Layer"
+    },
+    {
+      "id": "depthChannel",
+      "type": "enum",
+      "label": "Depth Channel",
+      "options": [
+        "Luminance",
+        "Red",
+        "Green",
+        "Blue",
+        "Alpha"
+      ],
+      "default": 0
+    },
+    {
+      "id": "invertDepth",
+      "type": "bool",
+      "label": "Invert Depth Map (white = near)",
+      "default": false
+    },
+    {
+      "id": "mapBlack",
+      "type": "float",
+      "label": "Map Black Distance",
+      "default": 0,
+      "min": -2000,
+      "max": 4000
+    },
+    {
+      "id": "mapWhite",
+      "type": "float",
+      "label": "Map White Distance",
+      "default": 2000,
+      "min": -2000,
+      "max": 6000
+    },
+    {
+      "id": "layerDistance",
+      "type": "float",
+      "label": "Layer Distance (flat depth)",
+      "default": 1000,
+      "min": 0,
+      "max": 6000
+    },
+    {
+      "id": "radialCentre",
+      "type": "point",
+      "label": "Radial Centre",
+      "default": [
+        0.5,
+        0.5
+      ]
+    },
+    {
+      "id": "depthGamma",
+      "type": "float",
+      "label": "Depth Gamma",
+      "default": 1.0,
+      "min": 0.2,
+      "max": 3
+    },
+    {
+      "id": "depthSmooth",
+      "type": "float",
+      "label": "Depth Smoothing (px)",
+      "default": 2,
+      "min": 0,
+      "max": 64
+    },
+    {
+      "id": "refDistance",
+      "type": "float",
+      "label": "Reference Distance (no movement)",
+      "default": 1000,
+      "min": 0,
+      "max": 6000
+    },
+    {
+      "id": "camTruck",
+      "type": "float",
+      "label": "Camera Truck (px)",
+      "default": 46,
+      "min": -800,
+      "max": 800
+    },
+    {
+      "id": "camPedestal",
+      "type": "float",
+      "label": "Camera Pedestal (px)",
+      "default": 0,
+      "min": -800,
+      "max": 800
+    },
+    {
+      "id": "camDolly",
+      "type": "float",
+      "label": "Camera Dolly (%)",
+      "default": 0,
+      "min": -90,
+      "max": 300
+    },
+    {
+      "id": "orbitX",
+      "type": "float",
+      "label": "Orbit X (deg)",
+      "default": 0,
+      "min": -60,
+      "max": 60
+    },
+    {
+      "id": "orbitY",
+      "type": "float",
+      "label": "Orbit Y (deg)",
+      "default": 4,
+      "min": -60,
+      "max": 60
+    },
+    {
+      "id": "projCentre",
+      "type": "point",
+      "label": "Projection Centre",
+      "default": [
+        0.5,
+        0.5
+      ]
+    },
+    {
+      "id": "maxParallax",
+      "type": "float",
+      "label": "Maximum Parallax (px)",
+      "default": 220,
+      "min": 0,
+      "max": 1200
+    },
+    {
+      "id": "focalLength",
+      "type": "float",
+      "label": "Focal Length (px)",
+      "default": 1400,
+      "min": 200,
+      "max": 6000
+    },
+    {
+      "id": "camRoll",
+      "type": "angle",
+      "label": "Camera Roll",
+      "default": 0,
+      "min": -360,
+      "max": 360
+    },
+    {
+      "id": "holeFill",
+      "type": "float",
+      "label": "Hole Fill (%)",
+      "default": 70,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "edgeStretch",
+      "type": "float",
+      "label": "Edge Stretch (%)",
+      "default": 35,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "reliefAmount",
+      "type": "float",
+      "label": "Depth Relief (%)",
+      "default": 100,
+      "min": 0,
+      "max": 300
+    },
+    {
+      "id": "shakeAmount",
+      "type": "float",
+      "label": "Camera Shake (px)",
+      "default": 0,
+      "min": 0,
+      "max": 80
+    },
+    {
+      "id": "shakeSpeed",
+      "type": "float",
+      "label": "Shake Speed (Hz)",
+      "default": 1.2,
+      "min": 0,
+      "max": 12
+    },
+    {
+      "id": "focusBlur",
+      "type": "float",
+      "label": "Focus Blur (px)",
+      "default": 0,
+      "min": 0,
+      "max": 120
+    },
+    {
+      "id": "focusRange",
+      "type": "float",
+      "label": "Focus Range",
+      "default": 700,
+      "min": 10,
+      "max": 6000
+    },
+    {
+      "id": "bgColor",
+      "type": "color",
+      "label": "Background Color",
+      "default": "#0A0D12"
+    },
+    {
+      "id": "bgAlpha",
+      "type": "float",
+      "label": "Background Alpha (%)",
+      "default": 0,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "viewMode",
+      "type": "enum",
+      "label": "View",
+      "options": [
+        "Result",
+        "Parallax Map",
+        "Depth Map",
+        "Hole Mask"
+      ],
+      "default": 0
+    },
+    {
+      "id": "seed",
+      "type": "float",
+      "label": "Random Seed",
+      "default": 3,
+      "min": 0,
+      "max": 999
+    },
+    {
+      "id": "gradeBrightness",
+      "type": "float",
+      "label": "Grade: Brightness (%)",
+      "default": 100,
+      "min": 0,
+      "max": 300
+    },
+    {
+      "id": "gradeContrast",
+      "type": "float",
+      "label": "Grade: Contrast (%)",
+      "default": 100,
+      "min": 0,
+      "max": 300
+    },
+    {
+      "id": "gradeSaturation",
+      "type": "float",
+      "label": "Grade: Saturation (%)",
+      "default": 100,
+      "min": 0,
+      "max": 300
+    },
+    {
+      "id": "gradeHue",
+      "type": "angle",
+      "label": "Grade: Hue Shift",
+      "default": 0,
+      "min": -360,
+      "max": 360
+    },
+    {
+      "id": "gradeGamma",
+      "type": "float",
+      "label": "Grade: Gamma",
+      "default": 1.0,
+      "min": 0.2,
+      "max": 3
+    },
+    {
+      "id": "gradeTemperature",
+      "type": "float",
+      "label": "Grade: Temperature (%)",
+      "default": 0,
+      "min": -100,
+      "max": 100
+    },
+    {
+      "id": "gradeTint",
+      "type": "float",
+      "label": "Grade: Tint G-M (%)",
+      "default": 0,
+      "min": -100,
+      "max": 100
+    },
+    {
+      "id": "bloomAmount",
+      "type": "float",
+      "label": "Finish Bloom (%)",
+      "default": 0,
+      "min": 0,
+      "max": 300
+    },
+    {
+      "id": "bloomRadius",
+      "type": "float",
+      "label": "Finish Bloom Radius (px)",
+      "default": 36,
+      "min": 0,
+      "max": 300
+    },
+    {
+      "id": "bloomThreshold",
+      "type": "float",
+      "label": "Finish Bloom Threshold (%)",
+      "default": 60,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "grainAmount",
+      "type": "float",
+      "label": "Film Grain (%)",
+      "default": 0,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "grainSize",
+      "type": "float",
+      "label": "Grain Size (px)",
+      "default": 1.5,
+      "min": 0.5,
+      "max": 8
+    },
+    {
+      "id": "grainAnimated",
+      "type": "bool",
+      "label": "Animated Grain",
+      "default": true
+    },
+    {
+      "id": "vignetteAmount",
+      "type": "float",
+      "label": "Vignette (%)",
+      "default": 0,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "vignetteRadius",
+      "type": "float",
+      "label": "Vignette Radius (%)",
+      "default": 68,
+      "min": 5,
+      "max": 150
+    },
+    {
+      "id": "vignetteSoftness",
+      "type": "float",
+      "label": "Vignette Softness (%)",
+      "default": 45,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "pulseAmount",
+      "type": "float",
+      "label": "Pulse Animation (%)",
+      "default": 0,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "pulseSpeed",
+      "type": "float",
+      "label": "Pulse Speed (Hz)",
+      "default": 0.5,
+      "min": 0,
+      "max": 10
+    },
+    {
+      "id": "masterBlendMode",
+      "type": "enum",
+      "label": "Master Blend Mode",
+      "options": [
+        "Normal",
+        "Add",
+        "Screen",
+        "Overlay",
+        "Soft Light",
+        "Lighten",
+        "Multiply"
+      ],
+      "default": 0
+    },
+    {
+      "id": "masterMix",
+      "type": "float",
+      "label": "Master Mix With Original (%)",
+      "default": 100,
+      "min": 0,
+      "max": 100
+    }
+  ],
+  "presets": [
+    {
+      "id": "default",
+      "name": "Default",
+      "set": {
+        "alphaHandling": 0,
+        "depthSource": 0,
+        "depthChannel": 0,
+        "invertDepth": false,
+        "mapBlack": 0,
+        "mapWhite": 2000,
+        "layerDistance": 1000,
+        "radialCentre": [
+          0.5,
+          0.5
+        ],
+        "depthGamma": 1.0,
+        "depthSmooth": 2,
+        "refDistance": 1000,
+        "camTruck": 46,
+        "camPedestal": 0,
+        "camDolly": 0,
+        "orbitX": 0,
+        "orbitY": 4,
+        "projCentre": [
+          0.5,
+          0.5
+        ],
+        "maxParallax": 220,
+        "focalLength": 1400,
+        "camRoll": 0,
+        "holeFill": 70,
+        "edgeStretch": 35,
+        "reliefAmount": 100,
+        "shakeAmount": 0,
+        "shakeSpeed": 1.2,
+        "focusBlur": 0,
+        "focusRange": 700,
+        "bgColor": "#0A0D12",
+        "bgAlpha": 0,
+        "viewMode": 0,
+        "seed": 3,
+        "gradeBrightness": 100,
+        "gradeContrast": 100,
+        "gradeSaturation": 100,
+        "gradeHue": 0,
+        "gradeGamma": 1.0,
+        "gradeTemperature": 0,
+        "gradeTint": 0,
+        "bloomAmount": 0,
+        "bloomRadius": 36,
+        "bloomThreshold": 60,
+        "grainAmount": 0,
+        "grainSize": 1.5,
+        "grainAnimated": true,
+        "vignetteAmount": 0,
+        "vignetteRadius": 68,
+        "vignetteSoftness": 45,
+        "pulseAmount": 0,
+        "pulseSpeed": 0.5,
+        "masterBlendMode": 0,
+        "masterMix": 100
+      }
+    },
+    {
+      "id": "slow-truck-right",
+      "name": "Slow Truck Right",
+      "set": {
+        "camTruck": 90,
+        "orbitY": 0
+      }
+    },
+    {
+      "id": "truck-left-reveal",
+      "name": "Truck Left Reveal",
+      "set": {
+        "camTruck": -120,
+        "orbitY": -6
+      }
+    },
+    {
+      "id": "pedestal-up",
+      "name": "Pedestal Up",
+      "set": {
+        "camPedestal": -80,
+        "camTruck": 10
+      }
+    },
+    {
+      "id": "dolly-in",
+      "name": "Dolly In",
+      "set": {
+        "camDolly": 45,
+        "camTruck": 0,
+        "orbitY": 0
+      }
+    },
+    {
+      "id": "dolly-out-wide",
+      "name": "Dolly Out Wide",
+      "set": {
+        "camDolly": -35,
+        "camTruck": 20
+      }
+    },
+    {
+      "id": "orbit-portrait",
+      "name": "Orbit Portrait",
+      "set": {
+        "orbitY": 14,
+        "orbitX": 4,
+        "camTruck": 30
+      }
+    },
+    {
+      "id": "orbit-down",
+      "name": "Orbit Down",
+      "set": {
+        "orbitX": -16,
+        "camPedestal": 40
+      }
+    },
+    {
+      "id": "ground-plane-move",
+      "name": "Ground Plane Move",
+      "set": {
+        "depthSource": 3,
+        "camTruck": 70,
+        "camPedestal": -30,
+        "refDistance": 600
+      }
+    },
+    {
+      "id": "radial-diorama",
+      "name": "Radial Diorama",
+      "set": {
+        "depthSource": 4,
+        "camTruck": 60,
+        "orbitY": 8,
+        "maxParallax": 320
+      }
+    },
+    {
+      "id": "extreme-parallax",
+      "name": "Extreme Parallax",
+      "set": {
+        "camTruck": 220,
+        "maxParallax": 520,
+        "orbitY": 10,
+        "holeFill": 90
+      }
+    },
+    {
+      "id": "subtle-ken-burns",
+      "name": "Subtle Ken Burns",
+      "set": {
+        "camTruck": 22,
+        "camDolly": 12,
+        "orbitY": 1.5
+      }
+    },
+    {
+      "id": "dutch-roll-move",
+      "name": "Dutch Roll Move",
+      "set": {
+        "camRoll": 7,
+        "camTruck": 70,
+        "orbitY": 5
+      }
+    },
+    {
+      "id": "parallax-preview",
+      "name": "Parallax Preview",
+      "set": {
+        "viewMode": 1,
+        "camTruck": 90
+      }
+    }
+  ],
+  "passes": [
+    {
+      "shader": "pass1.frag",
+      "scale": 0.5,
+      "target": "fxa"
+    },
+    {
+      "shader": "pass2.frag",
+      "inputs": {
+        "fxa": "fxa"
+      }
+    }
+  ],
+  "margin": 256
+}

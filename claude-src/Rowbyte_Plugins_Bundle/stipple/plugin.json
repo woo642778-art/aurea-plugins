@@ -1,0 +1,617 @@
+{
+  "aureaPlugin": 3.1,
+  "id": "community.rbfx.stipple",
+  "version": "2.0.0",
+  "author": "aurea-plugins (independent implementation)",
+  "name": {
+    "en": "Stipple",
+    "pt-BR": "Stipple"
+  },
+  "description": {
+    "en": "Temporally coherent image stippling driven by the footage: dots gather where the image is dark, relax down the tone gradient, and can stretch, resize and recolour with their velocity. Approximates the original physics simulation with a tone-gated lattice. Independent counterpart of the Rowbyte tool \"Stipple\" for AUREA, written from scratch. Not affiliated with or endorsed by Rowbyte.",
+    "pt-BR": "Temporally coherent image stippling driven by the footage: dots gather where the image is dark, relax down the tone gradient, and can stretch, resize and recolour with their velocity. Approximates the original physics simulation with a tone-gated lattice. Equivalente independente da ferramenta \"Stipple\" da Rowbyte para o AUREA, escrito do zero. Sem vinculo com a Rowbyte."
+  },
+  "category": "Rowbyte Stylize",
+  "kind": "shader",
+  "params": [
+    {
+      "id": "dotSpacing",
+      "type": "float",
+      "label": "Dot Spacing (px)",
+      "default": 11,
+      "min": 3,
+      "max": 80
+    },
+    {
+      "id": "density",
+      "type": "float",
+      "label": "Density (%)",
+      "default": 88,
+      "min": 1,
+      "max": 200
+    },
+    {
+      "id": "dotSize",
+      "type": "float",
+      "label": "Dot Size (%)",
+      "default": 78,
+      "min": 5,
+      "max": 220
+    },
+    {
+      "id": "sizeFromDark",
+      "type": "float",
+      "label": "Size From Darkness (%)",
+      "default": 55,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "sizeRandom",
+      "type": "float",
+      "label": "Size Randomness (%)",
+      "default": 22,
+      "min": 0,
+      "max": 90
+    },
+    {
+      "id": "dotShape",
+      "type": "enum",
+      "label": "Dot Shape",
+      "options": [
+        "Circle",
+        "Square",
+        "Diamond",
+        "Cross",
+        "Sprite Layer"
+      ],
+      "default": 0
+    },
+    {
+      "id": "spriteLayer",
+      "type": "layerImage",
+      "label": "Sprite Layer"
+    },
+    {
+      "id": "stretchAmount",
+      "type": "float",
+      "label": "Stretch / Trails (%)",
+      "default": 30,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "stretchAngle",
+      "type": "angle",
+      "label": "Stretch Angle (flat areas)",
+      "default": -30,
+      "min": -360,
+      "max": 360
+    },
+    {
+      "id": "velocitySize",
+      "type": "float",
+      "label": "Size From Velocity (%)",
+      "default": 25,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "velocityColor",
+      "type": "float",
+      "label": "Colour From Velocity (%)",
+      "default": 0,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "velocityTint",
+      "type": "color",
+      "label": "Velocity Tint",
+      "default": "#FF5A2A"
+    },
+    {
+      "id": "softness",
+      "type": "float",
+      "label": "Dot Softness (px)",
+      "default": 1.1,
+      "min": 0,
+      "max": 10
+    },
+    {
+      "id": "relaxation",
+      "type": "float",
+      "label": "Relaxation (%)",
+      "default": 55,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "jitterAmount",
+      "type": "float",
+      "label": "Jitter (%)",
+      "default": 46,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "orderRandom",
+      "type": "float",
+      "label": "Order Randomness (%)",
+      "default": 35,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "toneSmoothing",
+      "type": "float",
+      "label": "Tone Smoothing (px)",
+      "default": 14,
+      "min": 0,
+      "max": 120
+    },
+    {
+      "id": "contrast",
+      "type": "float",
+      "label": "Contrast (%)",
+      "default": 112,
+      "min": 0,
+      "max": 300
+    },
+    {
+      "id": "brightness",
+      "type": "float",
+      "label": "Brightness (%)",
+      "default": 100,
+      "min": 0,
+      "max": 300
+    },
+    {
+      "id": "toneGamma",
+      "type": "float",
+      "label": "Gamma",
+      "default": 1.05,
+      "min": 0.2,
+      "max": 3
+    },
+    {
+      "id": "dotsInBright",
+      "type": "bool",
+      "label": "Dots In Bright Areas (invert)",
+      "default": false
+    },
+    {
+      "id": "driftAmount",
+      "type": "float",
+      "label": "Drift (px)",
+      "default": 3,
+      "min": 0,
+      "max": 60
+    },
+    {
+      "id": "driftSpeed",
+      "type": "float",
+      "label": "Drift Speed",
+      "default": 0.35,
+      "min": 0,
+      "max": 4
+    },
+    {
+      "id": "colorMode",
+      "type": "enum",
+      "label": "Dot Colour",
+      "options": [
+        "Ink",
+        "Source",
+        "Gradient"
+      ],
+      "default": 0
+    },
+    {
+      "id": "inkColor",
+      "type": "color",
+      "label": "Ink Colour",
+      "default": "#14161C"
+    },
+    {
+      "id": "stippleGradient",
+      "type": "gradient",
+      "label": "Gradient"
+    },
+    {
+      "id": "dotOpacity",
+      "type": "float",
+      "label": "Dot Opacity (%)",
+      "default": 96,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "bgMode",
+      "type": "enum",
+      "label": "Background",
+      "options": [
+        "Paper",
+        "Transparent",
+        "Source Image"
+      ],
+      "default": 0
+    },
+    {
+      "id": "paperColor",
+      "type": "color",
+      "label": "Paper Colour",
+      "default": "#F4F0E6"
+    },
+    {
+      "id": "keepAlpha",
+      "type": "bool",
+      "label": "Keep Layer Alpha",
+      "default": false
+    },
+    {
+      "id": "seed",
+      "type": "float",
+      "label": "Random Seed",
+      "default": 17,
+      "min": 0,
+      "max": 999
+    },
+    {
+      "id": "gradeBrightness",
+      "type": "float",
+      "label": "Grade: Brightness (%)",
+      "default": 100,
+      "min": 0,
+      "max": 300
+    },
+    {
+      "id": "gradeContrast",
+      "type": "float",
+      "label": "Grade: Contrast (%)",
+      "default": 100,
+      "min": 0,
+      "max": 300
+    },
+    {
+      "id": "gradeSaturation",
+      "type": "float",
+      "label": "Grade: Saturation (%)",
+      "default": 100,
+      "min": 0,
+      "max": 300
+    },
+    {
+      "id": "gradeHue",
+      "type": "angle",
+      "label": "Grade: Hue Shift",
+      "default": 0,
+      "min": -360,
+      "max": 360
+    },
+    {
+      "id": "gradeGamma",
+      "type": "float",
+      "label": "Grade: Gamma",
+      "default": 1.0,
+      "min": 0.2,
+      "max": 3
+    },
+    {
+      "id": "gradeTemperature",
+      "type": "float",
+      "label": "Grade: Temperature (%)",
+      "default": 0,
+      "min": -100,
+      "max": 100
+    },
+    {
+      "id": "gradeTint",
+      "type": "float",
+      "label": "Grade: Tint G-M (%)",
+      "default": 0,
+      "min": -100,
+      "max": 100
+    },
+    {
+      "id": "bloomAmount",
+      "type": "float",
+      "label": "Finish Bloom (%)",
+      "default": 0,
+      "min": 0,
+      "max": 300
+    },
+    {
+      "id": "bloomRadius",
+      "type": "float",
+      "label": "Finish Bloom Radius (px)",
+      "default": 36,
+      "min": 0,
+      "max": 300
+    },
+    {
+      "id": "bloomThreshold",
+      "type": "float",
+      "label": "Finish Bloom Threshold (%)",
+      "default": 60,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "grainAmount",
+      "type": "float",
+      "label": "Film Grain (%)",
+      "default": 0,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "grainSize",
+      "type": "float",
+      "label": "Grain Size (px)",
+      "default": 1.5,
+      "min": 0.5,
+      "max": 8
+    },
+    {
+      "id": "grainAnimated",
+      "type": "bool",
+      "label": "Animated Grain",
+      "default": true
+    },
+    {
+      "id": "vignetteAmount",
+      "type": "float",
+      "label": "Vignette (%)",
+      "default": 0,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "vignetteRadius",
+      "type": "float",
+      "label": "Vignette Radius (%)",
+      "default": 68,
+      "min": 5,
+      "max": 150
+    },
+    {
+      "id": "vignetteSoftness",
+      "type": "float",
+      "label": "Vignette Softness (%)",
+      "default": 45,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "pulseAmount",
+      "type": "float",
+      "label": "Pulse Animation (%)",
+      "default": 0,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "pulseSpeed",
+      "type": "float",
+      "label": "Pulse Speed (Hz)",
+      "default": 0.5,
+      "min": 0,
+      "max": 10
+    },
+    {
+      "id": "masterBlendMode",
+      "type": "enum",
+      "label": "Master Blend Mode",
+      "options": [
+        "Normal",
+        "Add",
+        "Screen",
+        "Overlay",
+        "Soft Light",
+        "Lighten",
+        "Multiply"
+      ],
+      "default": 0
+    },
+    {
+      "id": "masterMix",
+      "type": "float",
+      "label": "Master Mix With Original (%)",
+      "default": 100,
+      "min": 0,
+      "max": 100
+    }
+  ],
+  "presets": [
+    {
+      "id": "default",
+      "name": "Default",
+      "set": {
+        "dotSpacing": 11,
+        "density": 88,
+        "dotSize": 78,
+        "sizeFromDark": 55,
+        "sizeRandom": 22,
+        "dotShape": 0,
+        "stretchAmount": 30,
+        "stretchAngle": -30,
+        "velocitySize": 25,
+        "velocityColor": 0,
+        "velocityTint": "#FF5A2A",
+        "softness": 1.1,
+        "relaxation": 55,
+        "jitterAmount": 46,
+        "orderRandom": 35,
+        "toneSmoothing": 14,
+        "contrast": 112,
+        "brightness": 100,
+        "toneGamma": 1.05,
+        "dotsInBright": false,
+        "driftAmount": 3,
+        "driftSpeed": 0.35,
+        "colorMode": 0,
+        "inkColor": "#14161C",
+        "dotOpacity": 96,
+        "bgMode": 0,
+        "paperColor": "#F4F0E6",
+        "keepAlpha": false,
+        "seed": 17,
+        "gradeBrightness": 100,
+        "gradeContrast": 100,
+        "gradeSaturation": 100,
+        "gradeHue": 0,
+        "gradeGamma": 1.0,
+        "gradeTemperature": 0,
+        "gradeTint": 0,
+        "bloomAmount": 0,
+        "bloomRadius": 36,
+        "bloomThreshold": 60,
+        "grainAmount": 0,
+        "grainSize": 1.5,
+        "grainAnimated": true,
+        "vignetteAmount": 0,
+        "vignetteRadius": 68,
+        "vignetteSoftness": 45,
+        "pulseAmount": 0,
+        "pulseSpeed": 0.5,
+        "masterBlendMode": 0,
+        "masterMix": 100
+      }
+    },
+    {
+      "id": "fine-ink-stipple",
+      "name": "Fine Ink Stipple",
+      "set": {
+        "dotSpacing": 7,
+        "density": 95,
+        "dotSize": 62
+      }
+    },
+    {
+      "id": "coarse-poster",
+      "name": "Coarse Poster",
+      "set": {
+        "dotSpacing": 20,
+        "dotSize": 95,
+        "contrast": 135
+      }
+    },
+    {
+      "id": "colour-stipple",
+      "name": "Colour Stipple",
+      "set": {
+        "colorMode": 1,
+        "bgMode": 0,
+        "paperColor": "#101216",
+        "dotSpacing": 12
+      }
+    },
+    {
+      "id": "gradient-ink",
+      "name": "Gradient Ink",
+      "set": {
+        "colorMode": 2,
+        "dotSpacing": 11
+      }
+    },
+    {
+      "id": "velocity-trails",
+      "name": "Velocity Trails",
+      "set": {
+        "stretchAmount": 85,
+        "velocitySize": 60,
+        "velocityColor": 55,
+        "driftAmount": 14
+      }
+    },
+    {
+      "id": "inverted-stars",
+      "name": "Inverted Stars",
+      "set": {
+        "dotsInBright": true,
+        "inkColor": "#FFFFFF",
+        "paperColor": "#06080F",
+        "dotSpacing": 10
+      }
+    },
+    {
+      "id": "transparent-overlay",
+      "name": "Transparent Overlay",
+      "set": {
+        "bgMode": 1,
+        "dotSpacing": 10
+      }
+    },
+    {
+      "id": "source-underlay",
+      "name": "Source Underlay",
+      "set": {
+        "bgMode": 2,
+        "dotOpacity": 70,
+        "dotSpacing": 12
+      }
+    },
+    {
+      "id": "square-marks",
+      "name": "Square Marks",
+      "set": {
+        "dotShape": 1,
+        "dotSpacing": 13
+      }
+    },
+    {
+      "id": "diamond-marks",
+      "name": "Diamond Marks",
+      "set": {
+        "dotShape": 2,
+        "dotSpacing": 13,
+        "stretchAmount": 10
+      }
+    },
+    {
+      "id": "sparse-sketch",
+      "name": "Sparse Sketch",
+      "set": {
+        "density": 42,
+        "dotSpacing": 15,
+        "contrast": 90,
+        "brightness": 112
+      }
+    },
+    {
+      "id": "dense-shadow-mass",
+      "name": "Dense Shadow Mass",
+      "set": {
+        "density": 150,
+        "dotSpacing": 9,
+        "dotSize": 105,
+        "sizeFromDark": 80
+      }
+    },
+    {
+      "id": "drifting-particles",
+      "name": "Drifting Particles",
+      "set": {
+        "driftAmount": 22,
+        "driftSpeed": 1.1,
+        "stretchAmount": 55,
+        "jitterAmount": 70
+      }
+    }
+  ],
+  "passes": [
+    {
+      "shader": "pass1.frag",
+      "scale": 0.5,
+      "target": "fxa"
+    },
+    {
+      "shader": "pass2.frag",
+      "inputs": {
+        "fxa": "fxa"
+      }
+    }
+  ],
+  "margin": 64
+}

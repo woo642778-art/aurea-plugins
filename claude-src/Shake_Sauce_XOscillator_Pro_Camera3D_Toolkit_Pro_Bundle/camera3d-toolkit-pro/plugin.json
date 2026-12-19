@@ -1,0 +1,584 @@
+{
+ "aureaPlugin": 3.1,
+ "id": "community.mofx.camera3d-toolkit-pro",
+ "version": "1.1.0",
+ "author": "aurea-plugins (independent implementation)",
+ "name": {
+  "en": "Camera3D Toolkit Pro",
+  "pt-BR": "Camera3D Toolkit Pro"
+ },
+ "description": {
+  "en": "One-click 3D camera rig: layer spacing, cinematic moves, shake, focus/DOF and target tracking. Independent AUREA counterpart of \"Camera3D Toolkit Pro\", written from scratch. Not affiliated with or endorsed by its author.",
+  "pt-BR": "One-click 3D camera rig: layer spacing, cinematic moves, shake, focus/DOF and target tracking. Equivalente independente de \"Camera3D Toolkit Pro\" para o AUREA, escrito do zero. Sem vinculo com o autor original."
+ },
+ "kind": "panel",
+ "script": "main.js",
+ "ui": {
+  "panels": [
+   {
+    "id": "c3Main",
+    "title": "Camera3D Toolkit Pro",
+    "icon": "camera",
+    "placement": [
+     "editor.panel"
+    ],
+    "onOpen": "c3Init",
+    "controls": [
+     {
+      "id": "c3SuB",
+      "type": "button",
+      "label": "Set Up Camera",
+      "onClick": "c3Setup",
+      "style": "primary"
+     },
+     {
+      "id": "c3Tabs",
+      "type": "tabs",
+      "children": [
+       {
+        "id": "c3TabS",
+        "type": "section",
+        "title": "Setup",
+        "collapsed": false,
+        "children": [
+         {
+          "id": "c3Status",
+          "type": "label",
+          "text": "No camera yet"
+         },
+         {
+          "id": "c3R1",
+          "type": "row",
+          "children": [
+           {
+            "id": "c3CamDist",
+            "type": "ruler",
+            "label": "Camera Distance (0 = 50 mm look)",
+            "default": 0,
+            "unit": "px",
+            "step": 10,
+            "min": 0
+           },
+           {
+            "id": "c3Reset",
+            "type": "toggle",
+            "label": "Reset Camera Rotation",
+            "default": true
+           }
+          ]
+         },
+         {
+          "id": "c3Make3D",
+          "type": "toggle",
+          "label": "Make Selected Layers 3D",
+          "default": true
+         },
+         {
+          "id": "c3SpLb",
+          "type": "label",
+          "text": "Depth spacing for the selected layers"
+         },
+         {
+          "id": "c3R2",
+          "type": "row",
+          "children": [
+           {
+            "id": "c3SpMode",
+            "type": "choice",
+            "label": "Spacing",
+            "options": [
+             "Even Depth",
+             "Random Depth",
+             "Random X / Y / Z",
+             "Tunnel (centred)"
+            ],
+            "default": 0
+           },
+           {
+            "id": "c3SpOrder",
+            "type": "choice",
+            "label": "First Layer",
+            "options": [
+             "Nearest",
+             "Farthest"
+            ],
+            "default": 0
+           }
+          ]
+         },
+         {
+          "id": "c3R3",
+          "type": "row",
+          "children": [
+           {
+            "id": "c3Spacing",
+            "type": "ruler",
+            "label": "Spacing",
+            "default": 300,
+            "unit": "px",
+            "step": 10
+           },
+           {
+            "id": "c3ZStart",
+            "type": "ruler",
+            "label": "Start Z",
+            "default": 0,
+            "unit": "px",
+            "step": 10
+           }
+          ]
+         },
+         {
+          "id": "c3R4",
+          "type": "row",
+          "children": [
+           {
+            "id": "c3RX",
+            "type": "ruler",
+            "label": "Random X",
+            "default": 400,
+            "unit": "px",
+            "step": 10,
+            "min": 0
+           },
+           {
+            "id": "c3RY",
+            "type": "ruler",
+            "label": "Random Y",
+            "default": 250,
+            "unit": "px",
+            "step": 10,
+            "min": 0
+           },
+           {
+            "id": "c3RZ",
+            "type": "ruler",
+            "label": "Random Z",
+            "default": 800,
+            "unit": "px",
+            "step": 10,
+            "min": 0
+           }
+          ]
+         },
+         {
+          "id": "c3R5",
+          "type": "row",
+          "children": [
+           {
+            "id": "c3Seed",
+            "type": "ruler",
+            "label": "Seed",
+            "default": 1,
+            "unit": "",
+            "step": 1
+           },
+           {
+            "id": "c3Keep",
+            "type": "toggle",
+            "label": "Keep Apparent Size",
+            "default": true
+           }
+          ]
+         },
+         {
+          "id": "c3R6",
+          "type": "row",
+          "children": [
+           {
+            "id": "c3SpB",
+            "type": "button",
+            "label": "Space Layers",
+            "onClick": "c3Space",
+            "style": "primary"
+           },
+           {
+            "id": "c3FlB",
+            "type": "button",
+            "label": "Flatten (z = 0)",
+            "onClick": "c3Flatten",
+            "style": "secondary"
+           }
+          ]
+         }
+        ]
+       },
+       {
+        "id": "c3TabM",
+        "type": "section",
+        "title": "Moves",
+        "collapsed": false,
+        "children": [
+         {
+          "id": "c3Move",
+          "type": "choice",
+          "label": "Move",
+          "options": [
+           "Push In",
+           "Pull Out",
+           "Truck Left",
+           "Truck Right",
+           "Pedestal Up",
+           "Pedestal Down",
+           "Orbit Left",
+           "Orbit Right",
+           "Tilt Up",
+           "Tilt Down",
+           "Roll Left",
+           "Roll Right",
+           "Crane Up",
+           "Crane Down",
+           "Fly Through",
+           "Dolly Zoom (Vertigo)",
+           "Reveal (pull back and rise)",
+           "Spiral In"
+          ],
+          "default": 0
+         },
+         {
+          "id": "c3R7",
+          "type": "row",
+          "children": [
+           {
+            "id": "c3Amt",
+            "type": "ruler",
+            "label": "Distance",
+            "default": 600,
+            "unit": "px",
+            "step": 10
+           },
+           {
+            "id": "c3Deg",
+            "type": "ruler",
+            "label": "Angle",
+            "default": 30,
+            "unit": "deg",
+            "step": 1
+           }
+          ]
+         },
+         {
+          "id": "c3R8",
+          "type": "row",
+          "children": [
+           {
+            "id": "c3Dur",
+            "type": "ruler",
+            "label": "Duration",
+            "default": 2,
+            "unit": "s",
+            "step": 0.1,
+            "min": 0.04
+           },
+           {
+            "id": "c3MoveNext",
+            "type": "toggle",
+            "label": "Playhead To End",
+            "default": true
+           }
+          ]
+         },
+         {
+          "id": "c3R9",
+          "type": "row",
+          "children": [
+           {
+            "id": "c3EaseOut",
+            "type": "ruler",
+            "label": "Ease Out (start)",
+            "default": 75,
+            "unit": "%",
+            "step": 1,
+            "min": 0.1,
+            "max": 100
+           },
+           {
+            "id": "c3EaseIn",
+            "type": "ruler",
+            "label": "Ease In (end)",
+            "default": 75,
+            "unit": "%",
+            "step": 1,
+            "min": 0.1,
+            "max": 100
+           }
+          ]
+         },
+         {
+          "id": "c3MvB",
+          "type": "button",
+          "label": "Key Move",
+          "onClick": "c3Move",
+          "style": "primary"
+         },
+         {
+          "id": "c3GoLb",
+          "type": "label",
+          "text": "Travel to layers"
+         },
+         {
+          "id": "c3R10",
+          "type": "row",
+          "children": [
+           {
+            "id": "c3GoOffZ",
+            "type": "ruler",
+            "label": "Extra Depth",
+            "default": 0,
+            "unit": "px",
+            "step": 10
+           },
+           {
+            "id": "c3GoRot",
+            "type": "toggle",
+            "label": "Match Layer Rotation",
+            "default": false
+           }
+          ]
+         },
+         {
+          "id": "c3R11",
+          "type": "row",
+          "children": [
+           {
+            "id": "c3TourOrder",
+            "type": "choice",
+            "label": "Tour Order",
+            "options": [
+             "Layer Order",
+             "Reverse",
+             "Near To Far"
+            ],
+            "default": 0
+           },
+           {
+            "id": "c3Hold",
+            "type": "ruler",
+            "label": "Hold",
+            "default": 1,
+            "unit": "s",
+            "step": 0.1,
+            "min": 0
+           }
+          ]
+         },
+         {
+          "id": "c3R12",
+          "type": "row",
+          "children": [
+           {
+            "id": "c3GoB",
+            "type": "button",
+            "label": "Go To Layer",
+            "onClick": "c3GoToSel",
+            "style": "primary"
+           },
+           {
+            "id": "c3ToB",
+            "type": "button",
+            "label": "Tour Selected",
+            "onClick": "c3Tour",
+            "style": "secondary"
+           }
+          ]
+         }
+        ]
+       },
+       {
+        "id": "c3TabH",
+        "type": "section",
+        "title": "Shake",
+        "collapsed": false,
+        "children": [
+         {
+          "id": "c3ShPreset",
+          "type": "choice",
+          "label": "Shake",
+          "options": [
+           "Handheld Light",
+           "Handheld Heavy",
+           "Run And Gun",
+           "Subtle Drift",
+           "Smooth Float",
+           "Twitch",
+           "Nervous",
+           "Jumpy Cuts",
+           "Glitch Jumps",
+           "Impact Hit",
+           "Bass Drop",
+           "Punch Zoom",
+           "Footsteps",
+           "Earthquake",
+           "Rumble",
+           "Engine Vibration",
+           "Drunk",
+           "Seasick",
+           "Explosion",
+           "Heartbeat",
+           "3D Wobble"
+          ],
+          "default": 0
+         },
+         {
+          "id": "c3R13",
+          "type": "row",
+          "children": [
+           {
+            "id": "c3ShAmt",
+            "type": "ruler",
+            "label": "Intensity",
+            "default": 100,
+            "unit": "%",
+            "step": 1,
+            "min": 0
+           },
+           {
+            "id": "c3ShLen",
+            "type": "ruler",
+            "label": "Duration (0 = whole)",
+            "default": 0,
+            "unit": "s",
+            "step": 0.1,
+            "min": 0
+           }
+          ]
+         },
+         {
+          "id": "c3ShHow",
+          "type": "choice",
+          "label": "Method",
+          "options": [
+           "Live Expression (falls back to keys)",
+           "Bake Keys"
+          ],
+          "default": 0
+         },
+         {
+          "id": "c3R14",
+          "type": "row",
+          "children": [
+           {
+            "id": "c3ShB",
+            "type": "button",
+            "label": "Shake Camera",
+            "onClick": "c3Shake",
+            "style": "primary"
+           },
+           {
+            "id": "c3UsB",
+            "type": "button",
+            "label": "Remove Shake",
+            "onClick": "c3Unshake",
+            "style": "secondary"
+           }
+          ]
+         }
+        ]
+       },
+       {
+        "id": "c3TabD",
+        "type": "section",
+        "title": "Focus",
+        "collapsed": false,
+        "children": [
+         {
+          "id": "c3DofLb",
+          "type": "label",
+          "text": "Select an adjustment layer above the scene for the depth of field effect."
+         },
+         {
+          "id": "c3DaB",
+          "type": "button",
+          "label": "Add Depth Of Field",
+          "onClick": "c3DofAdd",
+          "style": "primary"
+         },
+         {
+          "id": "c3R15",
+          "type": "row",
+          "children": [
+           {
+            "id": "c3FocusKey",
+            "type": "toggle",
+            "label": "Key Focus",
+            "default": false
+           },
+           {
+            "id": "c3FoB",
+            "type": "button",
+            "label": "Focus On Selected",
+            "onClick": "c3Focus",
+            "style": "secondary"
+           }
+          ]
+         },
+         {
+          "id": "c3R16",
+          "type": "row",
+          "children": [
+           {
+            "id": "c3PullOrder",
+            "type": "choice",
+            "label": "Pull",
+            "options": [
+             "Top Layer To Lower",
+             "Lower To Top Layer"
+            ],
+            "default": 0
+           },
+           {
+            "id": "c3FpB",
+            "type": "button",
+            "label": "Focus Pull",
+            "onClick": "c3FocusPull",
+            "style": "secondary"
+           }
+          ]
+         },
+         {
+          "id": "c3R17",
+          "type": "row",
+          "children": [
+           {
+            "id": "c3FollowStep",
+            "type": "ruler",
+            "label": "Key Every",
+            "default": 2,
+            "unit": "f",
+            "step": 1,
+            "min": 1
+           },
+           {
+            "id": "c3FfB",
+            "type": "button",
+            "label": "Focus Follows Layer",
+            "onClick": "c3FocusAuto",
+            "style": "secondary"
+           }
+          ]
+         }
+        ]
+       }
+      ]
+     }
+    ]
+   }
+  ],
+  "actions": [
+   {
+    "id": "c3Open",
+    "title": "Camera3D Toolkit Pro",
+    "placement": "editor.menu",
+    "panel": "c3Main"
+   },
+   {
+    "id": "c3BarA",
+    "title": "Camera3D Toolkit Pro",
+    "placement": "layer.toolbar",
+    "icon": "camera",
+    "panel": "c3Main"
+   }
+  ]
+ },
+ "category": "Scripts Camera"
+}

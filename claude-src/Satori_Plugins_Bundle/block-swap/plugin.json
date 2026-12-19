@@ -1,0 +1,673 @@
+{
+  "aureaPlugin": 3.1,
+  "id": "community.safx.block-swap",
+  "version": "2.0.0",
+  "author": "aurea-plugins (independent implementation)",
+  "name": {
+    "en": "Block Swap",
+    "pt-BR": "Block Swap"
+  },
+  "description": {
+    "en": "Randomly shuffles rectangular blocks of the image (true pair swaps) for clean noise, blocky glitches and transitions, with time-shifted blocks and a mask filter. Time shift uses the previous output and optional time layers (shader approximation). Independent counterpart of the Satori tool \"Block Swap\" for AUREA, written from scratch. Not affiliated with or endorsed by Satori.",
+    "pt-BR": "Randomly shuffles rectangular blocks of the image (true pair swaps) for clean noise, blocky glitches and transitions, with time-shifted blocks and a mask filter. Time shift uses the previous output and optional time layers (shader approximation). Equivalente independente da ferramenta \"Block Swap\" da Satori para o AUREA, escrito do zero. Sem vinculo com a Satori."
+  },
+  "category": "Satori Distort",
+  "kind": "shader",
+  "params": [
+    {
+      "id": "channels",
+      "type": "enum",
+      "label": "Channels",
+      "options": [
+        "RGBA",
+        "Red",
+        "Green",
+        "Blue",
+        "Alpha"
+      ],
+      "default": 0
+    },
+    {
+      "id": "blockWidth",
+      "type": "float",
+      "label": "Block Width (px)",
+      "default": 64,
+      "min": 1,
+      "max": 1024
+    },
+    {
+      "id": "blockHeight",
+      "type": "float",
+      "label": "Block Height (px)",
+      "default": 64,
+      "min": 1,
+      "max": 1024
+    },
+    {
+      "id": "alignBlocks",
+      "type": "bool",
+      "label": "Align Blocks To Frame",
+      "default": false
+    },
+    {
+      "id": "shuffleStrength",
+      "type": "float",
+      "label": "Shuffle Strength",
+      "default": 0.65,
+      "min": 0,
+      "max": 1
+    },
+    {
+      "id": "shuffleSpread",
+      "type": "float",
+      "label": "Shuffle Spread",
+      "default": 0.45,
+      "min": 0,
+      "max": 1
+    },
+    {
+      "id": "spreadDirection",
+      "type": "enum",
+      "label": "Shuffle Spread Direction",
+      "options": [
+        "All Directions",
+        "Horizontal",
+        "Vertical"
+      ],
+      "default": 0
+    },
+    {
+      "id": "seed",
+      "type": "float",
+      "label": "Random Seed",
+      "default": 7,
+      "min": 0,
+      "max": 9999
+    },
+    {
+      "id": "frameCount",
+      "type": "int",
+      "label": "Time Shift: Frame Count",
+      "default": 4,
+      "min": 0,
+      "max": 16
+    },
+    {
+      "id": "timeProbability",
+      "type": "float",
+      "label": "Time Shift: Probability (%)",
+      "default": 0,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "timeStep",
+      "type": "float",
+      "label": "Time Shift: Time Step (frames)",
+      "default": -4,
+      "min": -16,
+      "max": 16
+    },
+    {
+      "id": "edgeTimeMode",
+      "type": "enum",
+      "label": "Time Shift: Edge Time Mode",
+      "options": [
+        "Repeat Last",
+        "Wrap Around",
+        "Mirror"
+      ],
+      "default": 0
+    },
+    {
+      "id": "timeLayer",
+      "type": "layerImage",
+      "label": "Time Shift: Frame Layer"
+    },
+    {
+      "id": "maskIntensity",
+      "type": "float",
+      "label": "Mask Filter: Intensity (%)",
+      "default": 0,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "maskType",
+      "type": "enum",
+      "label": "Mask Filter: Type",
+      "options": [
+        "Threshold",
+        "Randomized Threshold",
+        "Randomized Mask"
+      ],
+      "default": 0
+    },
+    {
+      "id": "maskSource",
+      "type": "layerImage",
+      "label": "Mask Filter: Mask Source"
+    },
+    {
+      "id": "maskThreshold",
+      "type": "float",
+      "label": "Mask Filter: Threshold (%)",
+      "default": 50,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "compositeOriginal",
+      "type": "bool",
+      "label": "Composite On Original",
+      "default": true
+    },
+    {
+      "id": "gridOffsetX",
+      "type": "float",
+      "label": "Grid Offset X (px)",
+      "default": 0,
+      "min": -512,
+      "max": 512
+    },
+    {
+      "id": "gridOffsetY",
+      "type": "float",
+      "label": "Grid Offset Y (px)",
+      "default": 0,
+      "min": -512,
+      "max": 512
+    },
+    {
+      "id": "changesPerSecond",
+      "type": "float",
+      "label": "Animate: Changes Per Second",
+      "default": 0,
+      "min": 0,
+      "max": 30
+    },
+    {
+      "id": "holdFrames",
+      "type": "float",
+      "label": "Animate: Hold (frames)",
+      "default": 1,
+      "min": 1,
+      "max": 60
+    },
+    {
+      "id": "slideProgress",
+      "type": "float",
+      "label": "Slide Progress (%)",
+      "default": 100,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "blockGap",
+      "type": "float",
+      "label": "Block Gap (px)",
+      "default": 0,
+      "min": 0,
+      "max": 64
+    },
+    {
+      "id": "gapColor",
+      "type": "color",
+      "label": "Gap Color",
+      "default": "#000000"
+    },
+    {
+      "id": "gapOpacity",
+      "type": "float",
+      "label": "Gap Opacity (%)",
+      "default": 0,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "flipProbability",
+      "type": "float",
+      "label": "Flip Blocks (%)",
+      "default": 0,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "channelShift",
+      "type": "float",
+      "label": "Channel Shift (px)",
+      "default": 0,
+      "min": 0,
+      "max": 64
+    },
+    {
+      "id": "brightnessJitter",
+      "type": "float",
+      "label": "Brightness Jitter (%)",
+      "default": 0,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "invertProbability",
+      "type": "float",
+      "label": "Invert Blocks (%)",
+      "default": 0,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "blockOpacity",
+      "type": "float",
+      "label": "Swapped Block Opacity (%)",
+      "default": 100,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "edgeMode",
+      "type": "enum",
+      "label": "Edge Mode",
+      "options": [
+        "Transparent",
+        "Repeat Last",
+        "Wrap Around",
+        "Mirror"
+      ],
+      "default": 1
+    },
+    {
+      "id": "showGrid",
+      "type": "bool",
+      "label": "Show Grid / Mask View",
+      "default": false
+    },
+    {
+      "id": "gradeBrightness",
+      "type": "float",
+      "label": "Grade: Brightness (%)",
+      "default": 100,
+      "min": 0,
+      "max": 300
+    },
+    {
+      "id": "gradeContrast",
+      "type": "float",
+      "label": "Grade: Contrast (%)",
+      "default": 100,
+      "min": 0,
+      "max": 300
+    },
+    {
+      "id": "gradeSaturation",
+      "type": "float",
+      "label": "Grade: Saturation (%)",
+      "default": 100,
+      "min": 0,
+      "max": 300
+    },
+    {
+      "id": "gradeHue",
+      "type": "angle",
+      "label": "Grade: Hue Shift",
+      "default": 0,
+      "min": -360,
+      "max": 360
+    },
+    {
+      "id": "gradeGamma",
+      "type": "float",
+      "label": "Grade: Gamma",
+      "default": 1.0,
+      "min": 0.2,
+      "max": 3
+    },
+    {
+      "id": "gradeTemperature",
+      "type": "float",
+      "label": "Grade: Temperature (%)",
+      "default": 0,
+      "min": -100,
+      "max": 100
+    },
+    {
+      "id": "gradeTint",
+      "type": "float",
+      "label": "Grade: Tint G-M (%)",
+      "default": 0,
+      "min": -100,
+      "max": 100
+    },
+    {
+      "id": "bloomAmount",
+      "type": "float",
+      "label": "Finish Bloom (%)",
+      "default": 0,
+      "min": 0,
+      "max": 300
+    },
+    {
+      "id": "bloomRadius",
+      "type": "float",
+      "label": "Finish Bloom Radius (px)",
+      "default": 36,
+      "min": 0,
+      "max": 300
+    },
+    {
+      "id": "bloomThreshold",
+      "type": "float",
+      "label": "Finish Bloom Threshold (%)",
+      "default": 60,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "grainAmount",
+      "type": "float",
+      "label": "Film Grain (%)",
+      "default": 0,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "grainSize",
+      "type": "float",
+      "label": "Grain Size (px)",
+      "default": 1.5,
+      "min": 0.5,
+      "max": 8
+    },
+    {
+      "id": "grainAnimated",
+      "type": "bool",
+      "label": "Animated Grain",
+      "default": true
+    },
+    {
+      "id": "vignetteAmount",
+      "type": "float",
+      "label": "Vignette (%)",
+      "default": 0,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "vignetteRadius",
+      "type": "float",
+      "label": "Vignette Radius (%)",
+      "default": 68,
+      "min": 5,
+      "max": 150
+    },
+    {
+      "id": "vignetteSoftness",
+      "type": "float",
+      "label": "Vignette Softness (%)",
+      "default": 45,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "pulseAmount",
+      "type": "float",
+      "label": "Pulse Animation (%)",
+      "default": 0,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "pulseSpeed",
+      "type": "float",
+      "label": "Pulse Speed (Hz)",
+      "default": 0.5,
+      "min": 0,
+      "max": 10
+    },
+    {
+      "id": "masterBlendMode",
+      "type": "enum",
+      "label": "Master Blend Mode",
+      "options": [
+        "Normal",
+        "Add",
+        "Screen",
+        "Overlay",
+        "Soft Light",
+        "Lighten",
+        "Multiply"
+      ],
+      "default": 0
+    },
+    {
+      "id": "masterMix",
+      "type": "float",
+      "label": "Master Mix With Original (%)",
+      "default": 100,
+      "min": 0,
+      "max": 100
+    }
+  ],
+  "presets": [
+    {
+      "id": "default",
+      "name": "Default",
+      "set": {
+        "channels": 0,
+        "blockWidth": 64,
+        "blockHeight": 64,
+        "alignBlocks": false,
+        "shuffleStrength": 0.65,
+        "shuffleSpread": 0.45,
+        "spreadDirection": 0,
+        "seed": 7,
+        "frameCount": 4,
+        "timeProbability": 0,
+        "timeStep": -4,
+        "edgeTimeMode": 0,
+        "maskIntensity": 0,
+        "maskType": 0,
+        "maskThreshold": 50,
+        "compositeOriginal": true,
+        "gridOffsetX": 0,
+        "gridOffsetY": 0,
+        "changesPerSecond": 0,
+        "holdFrames": 1,
+        "slideProgress": 100,
+        "blockGap": 0,
+        "gapColor": "#000000",
+        "gapOpacity": 0,
+        "flipProbability": 0,
+        "channelShift": 0,
+        "brightnessJitter": 0,
+        "invertProbability": 0,
+        "blockOpacity": 100,
+        "edgeMode": 1,
+        "showGrid": false,
+        "gradeBrightness": 100,
+        "gradeContrast": 100,
+        "gradeSaturation": 100,
+        "gradeHue": 0,
+        "gradeGamma": 1.0,
+        "gradeTemperature": 0,
+        "gradeTint": 0,
+        "bloomAmount": 0,
+        "bloomRadius": 36,
+        "bloomThreshold": 60,
+        "grainAmount": 0,
+        "grainSize": 1.5,
+        "grainAnimated": true,
+        "vignetteAmount": 0,
+        "vignetteRadius": 68,
+        "vignetteSoftness": 45,
+        "pulseAmount": 0,
+        "pulseSpeed": 0.5,
+        "masterBlendMode": 0,
+        "masterMix": 100
+      }
+    },
+    {
+      "id": "classic-shuffle",
+      "name": "Classic Shuffle",
+      "set": {
+        "blockWidth": 72,
+        "blockHeight": 72,
+        "shuffleStrength": 0.85,
+        "shuffleSpread": 0.6
+      }
+    },
+    {
+      "id": "pixel-noise",
+      "name": "Pixel Noise",
+      "set": {
+        "blockWidth": 3,
+        "blockHeight": 3,
+        "shuffleStrength": 1.0,
+        "shuffleSpread": 0.15,
+        "changesPerSecond": 12
+      }
+    },
+    {
+      "id": "wide-strips",
+      "name": "Wide Strips",
+      "set": {
+        "blockWidth": 320,
+        "blockHeight": 28,
+        "shuffleStrength": 0.8,
+        "shuffleSpread": 0.8,
+        "spreadDirection": 2
+      }
+    },
+    {
+      "id": "vertical-bars",
+      "name": "Vertical Bars",
+      "set": {
+        "blockWidth": 36,
+        "blockHeight": 360,
+        "shuffleStrength": 0.8,
+        "shuffleSpread": 0.8,
+        "spreadDirection": 1
+      }
+    },
+    {
+      "id": "neighbour-jitter",
+      "name": "Neighbour Jitter",
+      "set": {
+        "blockWidth": 48,
+        "blockHeight": 48,
+        "shuffleStrength": 0.5,
+        "shuffleSpread": 0.05,
+        "changesPerSecond": 8,
+        "holdFrames": 2
+      }
+    },
+    {
+      "id": "far-recomposition",
+      "name": "Far Recomposition",
+      "set": {
+        "blockWidth": 128,
+        "blockHeight": 96,
+        "shuffleStrength": 1.0,
+        "shuffleSpread": 1.0,
+        "alignBlocks": true
+      }
+    },
+    {
+      "id": "masked-glitch",
+      "name": "Masked Glitch",
+      "set": {
+        "blockWidth": 56,
+        "blockHeight": 56,
+        "shuffleStrength": 0.9,
+        "shuffleSpread": 0.5,
+        "maskIntensity": 85,
+        "maskType": 1,
+        "maskThreshold": 45
+      }
+    },
+    {
+      "id": "time-ghost-blocks",
+      "name": "Time Ghost Blocks",
+      "set": {
+        "blockWidth": 80,
+        "blockHeight": 80,
+        "shuffleStrength": 0.35,
+        "shuffleSpread": 0.3,
+        "timeProbability": 65,
+        "frameCount": 8,
+        "timeStep": -6
+      }
+    },
+    {
+      "id": "red-channel-swap",
+      "name": "Red Channel Swap",
+      "set": {
+        "channels": 1,
+        "blockWidth": 64,
+        "blockHeight": 64,
+        "shuffleStrength": 0.9,
+        "shuffleSpread": 0.7,
+        "channelShift": 6
+      }
+    },
+    {
+      "id": "tiled-puzzle",
+      "name": "Tiled Puzzle",
+      "set": {
+        "blockWidth": 96,
+        "blockHeight": 96,
+        "alignBlocks": true,
+        "shuffleStrength": 0.55,
+        "shuffleSpread": 0.25,
+        "blockGap": 3,
+        "gapOpacity": 70
+      }
+    },
+    {
+      "id": "corrupted-tiles",
+      "name": "Corrupted Tiles",
+      "set": {
+        "blockWidth": 44,
+        "blockHeight": 30,
+        "shuffleStrength": 0.95,
+        "shuffleSpread": 0.85,
+        "flipProbability": 40,
+        "invertProbability": 18,
+        "brightnessJitter": 35,
+        "channelShift": 10
+      }
+    },
+    {
+      "id": "transition-halfway",
+      "name": "Transition Halfway",
+      "set": {
+        "blockWidth": 90,
+        "blockHeight": 90,
+        "shuffleStrength": 1.0,
+        "shuffleSpread": 0.65,
+        "slideProgress": 45
+      }
+    },
+    {
+      "id": "alpha-only-holes",
+      "name": "Alpha Only Holes",
+      "set": {
+        "channels": 4,
+        "blockWidth": 70,
+        "blockHeight": 70,
+        "shuffleStrength": 0.8,
+        "shuffleSpread": 0.5,
+        "compositeOriginal": false
+      }
+    }
+  ],
+  "passes": [
+    {
+      "shader": "pass1.frag"
+    }
+  ],
+  "margin": 0,
+  "uses": [
+    "history"
+  ]
+}

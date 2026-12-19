@@ -1,0 +1,670 @@
+{
+  "aureaPlugin": 3.1,
+  "id": "community.safx.split-blur",
+  "version": "2.0.0",
+  "author": "aurea-plugins (independent implementation)",
+  "name": {
+    "en": "Split Blur",
+    "pt-BR": "Split Blur"
+  },
+  "description": {
+    "en": "Kaleidoscopic painterly blur: the image splits into rotating copies whose distance is driven by pixel luminosity through a curve, with grouping and luma-driven twirl rotation. Independent counterpart of the Satori tool \"Split Blur\" for AUREA, written from scratch. Not affiliated with or endorsed by Satori.",
+    "pt-BR": "Kaleidoscopic painterly blur: the image splits into rotating copies whose distance is driven by pixel luminosity through a curve, with grouping and luma-driven twirl rotation. Equivalente independente da ferramenta \"Split Blur\" da Satori para o AUREA, escrito do zero. Sem vinculo com a Satori."
+  },
+  "category": "Satori Blur & Sharpen",
+  "kind": "shader",
+  "params": [
+    {
+      "id": "channels",
+      "type": "enum",
+      "label": "Channels",
+      "options": [
+        "Luma",
+        "RGB",
+        "Red",
+        "Green",
+        "Blue",
+        "Alpha"
+      ],
+      "default": 0
+    },
+    {
+      "id": "intensitySource",
+      "type": "layerImage",
+      "label": "Intensity Source"
+    },
+    {
+      "id": "blurLevel",
+      "type": "float",
+      "label": "Blur Level (px)",
+      "default": 90,
+      "min": 0,
+      "max": 1024
+    },
+    {
+      "id": "splitCount",
+      "type": "int",
+      "label": "Split Count",
+      "default": 9,
+      "min": 1,
+      "max": 32
+    },
+    {
+      "id": "splitsRotation",
+      "type": "angle",
+      "label": "Splits Rotation",
+      "default": 0,
+      "min": -360,
+      "max": 360
+    },
+    {
+      "id": "splitsGrouping",
+      "type": "float",
+      "label": "Splits Grouping (%)",
+      "default": 0,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "curveType",
+      "type": "enum",
+      "label": "Curve",
+      "options": [
+        "Linear Ramp Up",
+        "Linear Ramp Down",
+        "Sine Half Phase",
+        "Sine Quarter Phase",
+        "Triangle",
+        "Sine Full Phase",
+        "Exponential Up",
+        "Exponential Down"
+      ],
+      "default": 0
+    },
+    {
+      "id": "curvePhase",
+      "type": "float",
+      "label": "Curve Phase (deg)",
+      "default": 0,
+      "min": -720,
+      "max": 720
+    },
+    {
+      "id": "curveSmoothness",
+      "type": "float",
+      "label": "Curve Smoothness (%)",
+      "default": 25,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "curveFloor",
+      "type": "float",
+      "label": "Curve Floor (%)",
+      "default": 6,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "curvePhaseSplit",
+      "type": "float",
+      "label": "Curve Phase Split (RGB) (deg)",
+      "default": 0,
+      "min": -360,
+      "max": 360
+    },
+    {
+      "id": "twirlAngle",
+      "type": "angle",
+      "label": "Twirl Angle",
+      "default": 0,
+      "min": -360,
+      "max": 360
+    },
+    {
+      "id": "twirlSource",
+      "type": "layerImage",
+      "label": "Twirl Intensity Source"
+    },
+    {
+      "id": "twirlCurve",
+      "type": "enum",
+      "label": "Twirl Curve",
+      "options": [
+        "Linear Ramp Up",
+        "Linear Ramp Down",
+        "Sine Half Phase",
+        "Sine Quarter Phase",
+        "Triangle",
+        "Sine Full Phase",
+        "Exponential Up",
+        "Exponential Down"
+      ],
+      "default": 0
+    },
+    {
+      "id": "twirlCurvePhase",
+      "type": "float",
+      "label": "Twirl Curve Phase (deg)",
+      "default": 0,
+      "min": -720,
+      "max": 720
+    },
+    {
+      "id": "edgeMode",
+      "type": "enum",
+      "label": "Edge Mode",
+      "options": [
+        "Transparent",
+        "Repeat Last",
+        "Wrap Around",
+        "Mirror"
+      ],
+      "default": 3
+    },
+    {
+      "id": "splitIntensity",
+      "type": "float",
+      "label": "Split Intensity (%)",
+      "default": 100,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "preBlur",
+      "type": "float",
+      "label": "Pre-Blur (px)",
+      "default": 6,
+      "min": 0,
+      "max": 80
+    },
+    {
+      "id": "centerWeight",
+      "type": "float",
+      "label": "Center Copy Weight (%)",
+      "default": 22,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "radiusRandom",
+      "type": "float",
+      "label": "Radius Randomness (%)",
+      "default": 0,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "angleRandom",
+      "type": "float",
+      "label": "Angle Randomness (deg)",
+      "default": 0,
+      "min": 0,
+      "max": 180
+    },
+    {
+      "id": "spinSpeed",
+      "type": "float",
+      "label": "Spin Speed (deg/s)",
+      "default": 0,
+      "min": -360,
+      "max": 360
+    },
+    {
+      "id": "spectrumAmount",
+      "type": "float",
+      "label": "Spectral Tint (%)",
+      "default": 0,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "copyFade",
+      "type": "float",
+      "label": "Copy Fade By Angle (%)",
+      "default": 0,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "copyBlend",
+      "type": "enum",
+      "label": "Copy Blend",
+      "options": [
+        "Average",
+        "Screen",
+        "Lighten",
+        "Additive"
+      ],
+      "default": 0
+    },
+    {
+      "id": "distanceBlur",
+      "type": "float",
+      "label": "Blur Grows With Distance (%)",
+      "default": 30,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "keepAlpha",
+      "type": "bool",
+      "label": "Keep Source Alpha",
+      "default": true
+    },
+    {
+      "id": "intensityBlack",
+      "type": "float",
+      "label": "Intensity Input Black (%)",
+      "default": 0,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "intensityWhite",
+      "type": "float",
+      "label": "Intensity Input White (%)",
+      "default": 100,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "invertDistance",
+      "type": "bool",
+      "label": "Invert Split Distance",
+      "default": false
+    },
+    {
+      "id": "twirlSmoothness",
+      "type": "float",
+      "label": "Twirl Curve Smoothness (%)",
+      "default": 25,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "distanceGamma",
+      "type": "float",
+      "label": "Distance Gamma",
+      "default": 1.0,
+      "min": 0.2,
+      "max": 3
+    },
+    {
+      "id": "seed",
+      "type": "float",
+      "label": "Random Seed",
+      "default": 8,
+      "min": 0,
+      "max": 9999
+    },
+    {
+      "id": "gradeBrightness",
+      "type": "float",
+      "label": "Grade: Brightness (%)",
+      "default": 100,
+      "min": 0,
+      "max": 300
+    },
+    {
+      "id": "gradeContrast",
+      "type": "float",
+      "label": "Grade: Contrast (%)",
+      "default": 100,
+      "min": 0,
+      "max": 300
+    },
+    {
+      "id": "gradeSaturation",
+      "type": "float",
+      "label": "Grade: Saturation (%)",
+      "default": 100,
+      "min": 0,
+      "max": 300
+    },
+    {
+      "id": "gradeHue",
+      "type": "angle",
+      "label": "Grade: Hue Shift",
+      "default": 0,
+      "min": -360,
+      "max": 360
+    },
+    {
+      "id": "gradeGamma",
+      "type": "float",
+      "label": "Grade: Gamma",
+      "default": 1.0,
+      "min": 0.2,
+      "max": 3
+    },
+    {
+      "id": "gradeTemperature",
+      "type": "float",
+      "label": "Grade: Temperature (%)",
+      "default": 0,
+      "min": -100,
+      "max": 100
+    },
+    {
+      "id": "gradeTint",
+      "type": "float",
+      "label": "Grade: Tint G-M (%)",
+      "default": 0,
+      "min": -100,
+      "max": 100
+    },
+    {
+      "id": "bloomAmount",
+      "type": "float",
+      "label": "Finish Bloom (%)",
+      "default": 0,
+      "min": 0,
+      "max": 300
+    },
+    {
+      "id": "bloomRadius",
+      "type": "float",
+      "label": "Finish Bloom Radius (px)",
+      "default": 36,
+      "min": 0,
+      "max": 300
+    },
+    {
+      "id": "bloomThreshold",
+      "type": "float",
+      "label": "Finish Bloom Threshold (%)",
+      "default": 60,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "grainAmount",
+      "type": "float",
+      "label": "Film Grain (%)",
+      "default": 0,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "grainSize",
+      "type": "float",
+      "label": "Grain Size (px)",
+      "default": 1.5,
+      "min": 0.5,
+      "max": 8
+    },
+    {
+      "id": "grainAnimated",
+      "type": "bool",
+      "label": "Animated Grain",
+      "default": true
+    },
+    {
+      "id": "vignetteAmount",
+      "type": "float",
+      "label": "Vignette (%)",
+      "default": 0,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "vignetteRadius",
+      "type": "float",
+      "label": "Vignette Radius (%)",
+      "default": 68,
+      "min": 5,
+      "max": 150
+    },
+    {
+      "id": "vignetteSoftness",
+      "type": "float",
+      "label": "Vignette Softness (%)",
+      "default": 45,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "pulseAmount",
+      "type": "float",
+      "label": "Pulse Animation (%)",
+      "default": 0,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "pulseSpeed",
+      "type": "float",
+      "label": "Pulse Speed (Hz)",
+      "default": 0.5,
+      "min": 0,
+      "max": 10
+    },
+    {
+      "id": "masterBlendMode",
+      "type": "enum",
+      "label": "Master Blend Mode",
+      "options": [
+        "Normal",
+        "Add",
+        "Screen",
+        "Overlay",
+        "Soft Light",
+        "Lighten",
+        "Multiply"
+      ],
+      "default": 0
+    },
+    {
+      "id": "masterMix",
+      "type": "float",
+      "label": "Master Mix With Original (%)",
+      "default": 100,
+      "min": 0,
+      "max": 100
+    }
+  ],
+  "presets": [
+    {
+      "id": "default",
+      "name": "Default",
+      "set": {
+        "channels": 0,
+        "blurLevel": 90,
+        "splitCount": 9,
+        "splitsRotation": 0,
+        "splitsGrouping": 0,
+        "curveType": 0,
+        "curvePhase": 0,
+        "curveSmoothness": 25,
+        "curveFloor": 6,
+        "curvePhaseSplit": 0,
+        "twirlAngle": 0,
+        "twirlCurve": 0,
+        "twirlCurvePhase": 0,
+        "edgeMode": 3,
+        "splitIntensity": 100,
+        "preBlur": 6,
+        "centerWeight": 22,
+        "radiusRandom": 0,
+        "angleRandom": 0,
+        "spinSpeed": 0,
+        "spectrumAmount": 0,
+        "copyFade": 0,
+        "copyBlend": 0,
+        "distanceBlur": 30,
+        "keepAlpha": true,
+        "intensityBlack": 0,
+        "intensityWhite": 100,
+        "invertDistance": false,
+        "twirlSmoothness": 25,
+        "distanceGamma": 1.0,
+        "seed": 8,
+        "gradeBrightness": 100,
+        "gradeContrast": 100,
+        "gradeSaturation": 100,
+        "gradeHue": 0,
+        "gradeGamma": 1.0,
+        "gradeTemperature": 0,
+        "gradeTint": 0,
+        "bloomAmount": 0,
+        "bloomRadius": 36,
+        "bloomThreshold": 60,
+        "grainAmount": 0,
+        "grainSize": 1.5,
+        "grainAnimated": true,
+        "vignetteAmount": 0,
+        "vignetteRadius": 68,
+        "vignetteSoftness": 45,
+        "pulseAmount": 0,
+        "pulseSpeed": 0.5,
+        "masterBlendMode": 0,
+        "masterMix": 100
+      }
+    },
+    {
+      "id": "soft-painterly-blur",
+      "name": "Soft Painterly Blur",
+      "set": {
+        "blurLevel": 42,
+        "splitCount": 14,
+        "preBlur": 12,
+        "centerWeight": 35
+      }
+    },
+    {
+      "id": "split-halo",
+      "name": "Split Halo",
+      "set": {
+        "blurLevel": 150,
+        "splitCount": 8,
+        "centerWeight": 8
+      }
+    },
+    {
+      "id": "kaleidoscope",
+      "name": "Kaleidoscope",
+      "set": {
+        "blurLevel": 190,
+        "splitCount": 12,
+        "splitsGrouping": 55,
+        "curveType": 2
+      }
+    },
+    {
+      "id": "twirl-flower",
+      "name": "Twirl Flower",
+      "set": {
+        "blurLevel": 165,
+        "splitCount": 10,
+        "twirlAngle": 140,
+        "twirlCurve": 0
+      }
+    },
+    {
+      "id": "ghost-pair",
+      "name": "Ghost Pair",
+      "set": {
+        "blurLevel": 120,
+        "splitCount": 2,
+        "centerWeight": 45,
+        "splitsRotation": 24
+      }
+    },
+    {
+      "id": "triangle-ghosts",
+      "name": "Triangle Ghosts",
+      "set": {
+        "blurLevel": 140,
+        "splitCount": 3,
+        "centerWeight": 20
+      }
+    },
+    {
+      "id": "rgb-split-blur",
+      "name": "RGB Split Blur",
+      "set": {
+        "channels": 1,
+        "curvePhaseSplit": 70,
+        "blurLevel": 130,
+        "splitCount": 9
+      }
+    },
+    {
+      "id": "spectral-split",
+      "name": "Spectral Split",
+      "set": {
+        "spectrumAmount": 65,
+        "blurLevel": 160,
+        "splitCount": 16,
+        "copyBlend": 1
+      }
+    },
+    {
+      "id": "dreamy-disc",
+      "name": "Dreamy Disc",
+      "set": {
+        "blurLevel": 85,
+        "splitCount": 24,
+        "preBlur": 18,
+        "copyBlend": 1,
+        "centerWeight": 15
+      }
+    },
+    {
+      "id": "crystal-shards",
+      "name": "Crystal Shards",
+      "set": {
+        "blurLevel": 220,
+        "splitCount": 6,
+        "splitsGrouping": 80,
+        "angleRandom": 22,
+        "radiusRandom": 35
+      }
+    },
+    {
+      "id": "spinning-kaleido",
+      "name": "Spinning Kaleido",
+      "set": {
+        "blurLevel": 175,
+        "splitCount": 12,
+        "spinSpeed": 24,
+        "twirlAngle": 70
+      }
+    },
+    {
+      "id": "dark-areas-split",
+      "name": "Dark Areas Split",
+      "set": {
+        "curveType": 1,
+        "blurLevel": 150,
+        "splitCount": 10
+      }
+    },
+    {
+      "id": "double-vision",
+      "name": "Double Vision",
+      "set": {
+        "blurLevel": 95,
+        "splitCount": 2,
+        "centerWeight": 0,
+        "splitsGrouping": 100,
+        "splitsRotation": 90
+      }
+    }
+  ],
+  "passes": [
+    {
+      "shader": "pass1.frag",
+      "scale": 0.5,
+      "target": "fxa"
+    },
+    {
+      "shader": "pass2.frag",
+      "inputs": {
+        "fxa": "fxa"
+      }
+    }
+  ],
+  "margin": 384
+}

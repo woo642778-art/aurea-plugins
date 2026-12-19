@@ -1,0 +1,733 @@
+{
+  "aureaPlugin": 3.1,
+  "id": "community.safx.time-bend",
+  "version": "2.0.0",
+  "author": "aurea-plugins (independent implementation)",
+  "name": {
+    "en": "Time Bend",
+    "pt-BR": "Time Bend"
+  },
+  "description": {
+    "en": "Better Time Displacement: a mapping source's luminosity distributes blending across a sequence of frames with editable transition curves, blend modes, overflow handling and loops. Shader version blends connected time layers plus a history echo (no arbitrary timeline access). Independent counterpart of the Satori tool \"Time Bend\" for AUREA, written from scratch. Not affiliated with or endorsed by Satori.",
+    "pt-BR": "Better Time Displacement: a mapping source's luminosity distributes blending across a sequence of frames with editable transition curves, blend modes, overflow handling and loops. Shader version blends connected time layers plus a history echo (no arbitrary timeline access). Equivalente independente da ferramenta \"Time Bend\" da Satori para o AUREA, escrito do zero. Sem vinculo com a Satori."
+  },
+  "category": "Satori Time",
+  "kind": "shader",
+  "params": [
+    {
+      "id": "channels",
+      "type": "enum",
+      "label": "Channels",
+      "options": [
+        "Luma",
+        "RGB",
+        "Red",
+        "Green",
+        "Blue",
+        "Alpha"
+      ],
+      "default": 0
+    },
+    {
+      "id": "mappingSource",
+      "type": "layerImage",
+      "label": "Time Mapping Source"
+    },
+    {
+      "id": "bendIntensity",
+      "type": "float",
+      "label": "Time Bend Intensity (%)",
+      "default": 100,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "frameCount",
+      "type": "int",
+      "label": "Frame Count",
+      "default": 12,
+      "min": 1,
+      "max": 64
+    },
+    {
+      "id": "steppingUnit",
+      "type": "enum",
+      "label": "Stepping Unit",
+      "options": [
+        "Frames",
+        "Seconds"
+      ],
+      "default": 0
+    },
+    {
+      "id": "timeStepFrames",
+      "type": "float",
+      "label": "Time Step (frames)",
+      "default": -2,
+      "min": -32,
+      "max": 32
+    },
+    {
+      "id": "timeStepSeconds",
+      "type": "float",
+      "label": "Time Step (seconds)",
+      "default": -0.08,
+      "min": -2,
+      "max": 2
+    },
+    {
+      "id": "timeOffset",
+      "type": "float",
+      "label": "Time Offset (%)",
+      "default": 0,
+      "min": -100,
+      "max": 100
+    },
+    {
+      "id": "edgeTimeMode",
+      "type": "enum",
+      "label": "Edge Time Mode",
+      "options": [
+        "Repeat Last",
+        "Wrap Around",
+        "Mirror"
+      ],
+      "default": 1
+    },
+    {
+      "id": "mappingCurve",
+      "type": "enum",
+      "label": "Time Mapping Curve",
+      "options": [
+        "Linear Ramp Up",
+        "Linear Ramp Down",
+        "Sine Half Phase",
+        "Sine Quarter Phase",
+        "Triangle",
+        "Sine Full Phase",
+        "Exponential Up",
+        "Exponential Down"
+      ],
+      "default": 0
+    },
+    {
+      "id": "curvePhase",
+      "type": "float",
+      "label": "Curve Phase (deg)",
+      "default": 0,
+      "min": -720,
+      "max": 720
+    },
+    {
+      "id": "curveSmoothness",
+      "type": "float",
+      "label": "Curve Smoothness (%)",
+      "default": 20,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "curveFloor",
+      "type": "float",
+      "label": "Curve Floor (%)",
+      "default": 0,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "curvePhaseSplit",
+      "type": "float",
+      "label": "Curve Phase Split (RGB) (deg)",
+      "default": 0,
+      "min": -360,
+      "max": 360
+    },
+    {
+      "id": "blendMode",
+      "type": "enum",
+      "label": "Blend Mode",
+      "options": [
+        "Normal Crossfade",
+        "Addition",
+        "Subtract",
+        "Multiply",
+        "Divide"
+      ],
+      "default": 0
+    },
+    {
+      "id": "blendOpacity",
+      "type": "float",
+      "label": "Blend Opacity (%)",
+      "default": 100,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "sourceBlendCurve",
+      "type": "enum",
+      "label": "Source Blend Curve",
+      "options": [
+        "Linear Ramp",
+        "Sine Half Phase",
+        "Sine Quarter Phase",
+        "Triangle",
+        "Sine Full Phase"
+      ],
+      "default": 1
+    },
+    {
+      "id": "sourceBlendSize",
+      "type": "float",
+      "label": "Source Blend Size (%)",
+      "default": 100,
+      "min": 1,
+      "max": 400
+    },
+    {
+      "id": "sourceBlendOffset",
+      "type": "float",
+      "label": "Source Blend Offset (%)",
+      "default": 0,
+      "min": -100,
+      "max": 100
+    },
+    {
+      "id": "destBlendCurve",
+      "type": "enum",
+      "label": "Destination Blend Curve",
+      "options": [
+        "Linear Ramp",
+        "Sine Half Phase",
+        "Sine Quarter Phase",
+        "Triangle",
+        "Sine Full Phase"
+      ],
+      "default": 1
+    },
+    {
+      "id": "destBlendSize",
+      "type": "float",
+      "label": "Destination Blend Size (%)",
+      "default": 100,
+      "min": 1,
+      "max": 400
+    },
+    {
+      "id": "destBlendOffset",
+      "type": "float",
+      "label": "Destination Blend Offset (%)",
+      "default": 0,
+      "min": -100,
+      "max": 100
+    },
+    {
+      "id": "blendOverflow",
+      "type": "enum",
+      "label": "Blend Overflow",
+      "options": [
+        "Clamp",
+        "Bounce",
+        "Overflow (wrap)"
+      ],
+      "default": 0
+    },
+    {
+      "id": "timeLayer1",
+      "type": "layerImage",
+      "label": "Frame Layer 1 (earliest)"
+    },
+    {
+      "id": "timeLayer2",
+      "type": "layerImage",
+      "label": "Frame Layer 2"
+    },
+    {
+      "id": "timeLayer3",
+      "type": "layerImage",
+      "label": "Frame Layer 3"
+    },
+    {
+      "id": "timeLayer4",
+      "type": "layerImage",
+      "label": "Frame Layer 4 (latest)"
+    },
+    {
+      "id": "proceduralMap",
+      "type": "enum",
+      "label": "Procedural Map (no source)",
+      "options": [
+        "Source Luminance",
+        "Linear Gradient",
+        "Radial Gradient",
+        "Bands",
+        "Noise"
+      ],
+      "default": 0
+    },
+    {
+      "id": "mapAngle",
+      "type": "angle",
+      "label": "Procedural Map Angle",
+      "default": 90,
+      "min": -360,
+      "max": 360
+    },
+    {
+      "id": "mapCenter",
+      "type": "point",
+      "label": "Procedural Map Center",
+      "default": [
+        0.5,
+        0.5
+      ]
+    },
+    {
+      "id": "mapScale",
+      "type": "float",
+      "label": "Procedural Map Scale (%)",
+      "default": 100,
+      "min": 5,
+      "max": 400
+    },
+    {
+      "id": "mapSmoothing",
+      "type": "float",
+      "label": "Mapping Source Smoothing (px)",
+      "default": 4,
+      "min": 0,
+      "max": 64
+    },
+    {
+      "id": "phaseSpeed",
+      "type": "float",
+      "label": "Curve Phase Speed (deg/s)",
+      "default": 0,
+      "min": -360,
+      "max": 360
+    },
+    {
+      "id": "echoDecay",
+      "type": "float",
+      "label": "History Echo Decay (%)",
+      "default": 72,
+      "min": 0,
+      "max": 98
+    },
+    {
+      "id": "spatialBend",
+      "type": "float",
+      "label": "Spatial Bend (px)",
+      "default": 0,
+      "min": 0,
+      "max": 200
+    },
+    {
+      "id": "spatialBendAngle",
+      "type": "angle",
+      "label": "Spatial Bend Angle",
+      "default": 0,
+      "min": -360,
+      "max": 360
+    },
+    {
+      "id": "showMap",
+      "type": "bool",
+      "label": "Show Time Map",
+      "default": false
+    },
+    {
+      "id": "seed",
+      "type": "float",
+      "label": "Random Seed",
+      "default": 2,
+      "min": 0,
+      "max": 9999
+    },
+    {
+      "id": "gradeBrightness",
+      "type": "float",
+      "label": "Grade: Brightness (%)",
+      "default": 100,
+      "min": 0,
+      "max": 300
+    },
+    {
+      "id": "gradeContrast",
+      "type": "float",
+      "label": "Grade: Contrast (%)",
+      "default": 100,
+      "min": 0,
+      "max": 300
+    },
+    {
+      "id": "gradeSaturation",
+      "type": "float",
+      "label": "Grade: Saturation (%)",
+      "default": 100,
+      "min": 0,
+      "max": 300
+    },
+    {
+      "id": "gradeHue",
+      "type": "angle",
+      "label": "Grade: Hue Shift",
+      "default": 0,
+      "min": -360,
+      "max": 360
+    },
+    {
+      "id": "gradeGamma",
+      "type": "float",
+      "label": "Grade: Gamma",
+      "default": 1.0,
+      "min": 0.2,
+      "max": 3
+    },
+    {
+      "id": "gradeTemperature",
+      "type": "float",
+      "label": "Grade: Temperature (%)",
+      "default": 0,
+      "min": -100,
+      "max": 100
+    },
+    {
+      "id": "gradeTint",
+      "type": "float",
+      "label": "Grade: Tint G-M (%)",
+      "default": 0,
+      "min": -100,
+      "max": 100
+    },
+    {
+      "id": "bloomAmount",
+      "type": "float",
+      "label": "Finish Bloom (%)",
+      "default": 0,
+      "min": 0,
+      "max": 300
+    },
+    {
+      "id": "bloomRadius",
+      "type": "float",
+      "label": "Finish Bloom Radius (px)",
+      "default": 36,
+      "min": 0,
+      "max": 300
+    },
+    {
+      "id": "bloomThreshold",
+      "type": "float",
+      "label": "Finish Bloom Threshold (%)",
+      "default": 60,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "grainAmount",
+      "type": "float",
+      "label": "Film Grain (%)",
+      "default": 0,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "grainSize",
+      "type": "float",
+      "label": "Grain Size (px)",
+      "default": 1.5,
+      "min": 0.5,
+      "max": 8
+    },
+    {
+      "id": "grainAnimated",
+      "type": "bool",
+      "label": "Animated Grain",
+      "default": true
+    },
+    {
+      "id": "vignetteAmount",
+      "type": "float",
+      "label": "Vignette (%)",
+      "default": 0,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "vignetteRadius",
+      "type": "float",
+      "label": "Vignette Radius (%)",
+      "default": 68,
+      "min": 5,
+      "max": 150
+    },
+    {
+      "id": "vignetteSoftness",
+      "type": "float",
+      "label": "Vignette Softness (%)",
+      "default": 45,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "pulseAmount",
+      "type": "float",
+      "label": "Pulse Animation (%)",
+      "default": 0,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "pulseSpeed",
+      "type": "float",
+      "label": "Pulse Speed (Hz)",
+      "default": 0.5,
+      "min": 0,
+      "max": 10
+    },
+    {
+      "id": "masterBlendMode",
+      "type": "enum",
+      "label": "Master Blend Mode",
+      "options": [
+        "Normal",
+        "Add",
+        "Screen",
+        "Overlay",
+        "Soft Light",
+        "Lighten",
+        "Multiply"
+      ],
+      "default": 0
+    },
+    {
+      "id": "masterMix",
+      "type": "float",
+      "label": "Master Mix With Original (%)",
+      "default": 100,
+      "min": 0,
+      "max": 100
+    }
+  ],
+  "presets": [
+    {
+      "id": "default",
+      "name": "Default",
+      "set": {
+        "channels": 0,
+        "bendIntensity": 100,
+        "frameCount": 12,
+        "steppingUnit": 0,
+        "timeStepFrames": -2,
+        "timeStepSeconds": -0.08,
+        "timeOffset": 0,
+        "edgeTimeMode": 1,
+        "mappingCurve": 0,
+        "curvePhase": 0,
+        "curveSmoothness": 20,
+        "curveFloor": 0,
+        "curvePhaseSplit": 0,
+        "blendMode": 0,
+        "blendOpacity": 100,
+        "sourceBlendCurve": 1,
+        "sourceBlendSize": 100,
+        "sourceBlendOffset": 0,
+        "destBlendCurve": 1,
+        "destBlendSize": 100,
+        "destBlendOffset": 0,
+        "blendOverflow": 0,
+        "proceduralMap": 0,
+        "mapAngle": 90,
+        "mapCenter": [
+          0.5,
+          0.5
+        ],
+        "mapScale": 100,
+        "mapSmoothing": 4,
+        "phaseSpeed": 0,
+        "echoDecay": 72,
+        "spatialBend": 0,
+        "spatialBendAngle": 0,
+        "showMap": false,
+        "seed": 2,
+        "gradeBrightness": 100,
+        "gradeContrast": 100,
+        "gradeSaturation": 100,
+        "gradeHue": 0,
+        "gradeGamma": 1.0,
+        "gradeTemperature": 0,
+        "gradeTint": 0,
+        "bloomAmount": 0,
+        "bloomRadius": 36,
+        "bloomThreshold": 60,
+        "grainAmount": 0,
+        "grainSize": 1.5,
+        "grainAnimated": true,
+        "vignetteAmount": 0,
+        "vignetteRadius": 68,
+        "vignetteSoftness": 45,
+        "pulseAmount": 0,
+        "pulseSpeed": 0.5,
+        "masterBlendMode": 0,
+        "masterMix": 100
+      }
+    },
+    {
+      "id": "luma-time-sweep",
+      "name": "Luma Time Sweep",
+      "set": {
+        "mappingCurve": 0,
+        "frameCount": 16,
+        "timeStepFrames": -3
+      }
+    },
+    {
+      "id": "bright-areas-lag",
+      "name": "Bright Areas Lag",
+      "set": {
+        "mappingCurve": 6,
+        "frameCount": 20,
+        "timeStepFrames": -2,
+        "echoDecay": 82
+      }
+    },
+    {
+      "id": "dark-areas-lag",
+      "name": "Dark Areas Lag",
+      "set": {
+        "mappingCurve": 1,
+        "frameCount": 20,
+        "timeStepFrames": -2,
+        "echoDecay": 82
+      }
+    },
+    {
+      "id": "rolling-phase-wave",
+      "name": "Rolling Phase Wave",
+      "set": {
+        "phaseSpeed": 65,
+        "mappingCurve": 2,
+        "frameCount": 14,
+        "timeStepFrames": -2
+      }
+    },
+    {
+      "id": "stepped-slices",
+      "name": "Stepped Slices",
+      "set": {
+        "mappingCurve": 4,
+        "curveSmoothness": 4,
+        "frameCount": 8,
+        "timeStepFrames": -4,
+        "sourceBlendSize": 30,
+        "destBlendSize": 30
+      }
+    },
+    {
+      "id": "additive-time-trails",
+      "name": "Additive Time Trails",
+      "set": {
+        "blendMode": 1,
+        "blendOpacity": 70,
+        "frameCount": 18,
+        "timeStepFrames": -1,
+        "echoDecay": 86
+      }
+    },
+    {
+      "id": "multiply-ghosts",
+      "name": "Multiply Ghosts",
+      "set": {
+        "blendMode": 3,
+        "blendOpacity": 80,
+        "frameCount": 12,
+        "timeStepFrames": -3
+      }
+    },
+    {
+      "id": "overflow-psychedelia",
+      "name": "Overflow Psychedelia",
+      "set": {
+        "blendMode": 1,
+        "blendOverflow": 2,
+        "mappingCurve": 5,
+        "curvePhase": 90,
+        "frameCount": 16,
+        "phaseSpeed": 30
+      }
+    },
+    {
+      "id": "gradient-time-wipe",
+      "name": "Gradient Time Wipe",
+      "set": {
+        "proceduralMap": 1,
+        "mapAngle": 90,
+        "frameCount": 16,
+        "timeStepFrames": -3,
+        "phaseSpeed": 45
+      }
+    },
+    {
+      "id": "radial-time-ripple",
+      "name": "Radial Time Ripple",
+      "set": {
+        "proceduralMap": 2,
+        "frameCount": 16,
+        "timeStepFrames": -2,
+        "phaseSpeed": 55
+      }
+    },
+    {
+      "id": "slit-scan-bands",
+      "name": "Slit Scan Bands",
+      "set": {
+        "proceduralMap": 3,
+        "mapScale": 160,
+        "frameCount": 24,
+        "timeStepFrames": -1,
+        "sourceBlendSize": 45,
+        "destBlendSize": 45
+      }
+    },
+    {
+      "id": "liquid-time-noise",
+      "name": "Liquid Time Noise",
+      "set": {
+        "proceduralMap": 4,
+        "mapScale": 70,
+        "frameCount": 16,
+        "timeStepFrames": -2,
+        "spatialBend": 26
+      }
+    },
+    {
+      "id": "bent-smear",
+      "name": "Bent Smear",
+      "set": {
+        "spatialBend": 70,
+        "spatialBendAngle": 35,
+        "frameCount": 14,
+        "timeStepFrames": -2,
+        "echoDecay": 80
+      }
+    }
+  ],
+  "passes": [
+    {
+      "shader": "pass1.frag",
+      "scale": 0.5,
+      "target": "fxa"
+    },
+    {
+      "shader": "pass2.frag",
+      "inputs": {
+        "fxa": "fxa"
+      }
+    }
+  ],
+  "margin": 64,
+  "uses": [
+    "history"
+  ]
+}

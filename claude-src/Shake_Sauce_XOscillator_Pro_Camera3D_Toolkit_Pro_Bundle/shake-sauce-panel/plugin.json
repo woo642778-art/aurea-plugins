@@ -1,0 +1,433 @@
+{
+ "aureaPlugin": 3.1,
+ "id": "community.mofx.shake-sauce-panel",
+ "version": "1.1.0",
+ "author": "aurea-plugins (independent implementation)",
+ "name": {
+  "en": "Shake Sauce 2 Presets",
+  "pt-BR": "Shake Sauce 2 Presets"
+ },
+ "description": {
+  "en": "Preset panel for Shake Sauce 2: apply, save, import/export shakes and place hits on markers. Independent AUREA counterpart of \"Shake Sauce 2 Presets\", written from scratch. Not affiliated with or endorsed by its author.",
+  "pt-BR": "Preset panel for Shake Sauce 2: apply, save, import/export shakes and place hits on markers. Equivalente independente de \"Shake Sauce 2 Presets\" para o AUREA, escrito do zero. Sem vinculo com o autor original."
+ },
+ "kind": "panel",
+ "script": "main.js",
+ "ui": {
+  "panels": [
+   {
+    "id": "ssMain",
+    "title": "Shake Sauce",
+    "icon": "bolt",
+    "placement": [
+     "editor.panel"
+    ],
+    "onOpen": "ssInit",
+    "controls": [
+     {
+      "id": "ssApB",
+      "type": "button",
+      "label": "Apply To Selected",
+      "onClick": "ssApply",
+      "style": "primary"
+     },
+     {
+      "id": "ssTabs",
+      "type": "tabs",
+      "children": [
+       {
+        "id": "ssTabP",
+        "type": "section",
+        "title": "Presets",
+        "collapsed": false,
+        "children": [
+         {
+          "id": "ssCur",
+          "type": "label",
+          "text": "Preset: -"
+         },
+         {
+          "id": "ssR1",
+          "type": "row",
+          "children": [
+           {
+            "id": "ssScale",
+            "type": "ruler",
+            "label": "Intensity Scale",
+            "default": 100,
+            "unit": "%",
+            "step": 1,
+            "min": 0,
+            "max": 1000
+           },
+           {
+            "id": "ssUnique",
+            "type": "toggle",
+            "label": "Unique Seed Per Layer",
+            "default": true
+           }
+          ]
+         },
+         {
+          "id": "ssR2",
+          "type": "row",
+          "children": [
+           {
+            "id": "ssAuto",
+            "type": "toggle",
+            "label": "Apply On Tap",
+            "default": true
+           },
+           {
+            "id": "ssImpactHere",
+            "type": "toggle",
+            "label": "Impact At Playhead",
+            "default": true
+           }
+          ]
+         },
+         {
+          "id": "ssPresets",
+          "type": "list",
+          "label": "Presets",
+          "items": [],
+          "onSelect": "ssPick"
+         },
+         {
+          "id": "ssR3",
+          "type": "row",
+          "children": [
+           {
+            "id": "ssImB",
+            "type": "button",
+            "label": "Impact Here",
+            "onClick": "ssImpactNow",
+            "style": "secondary"
+           }
+          ]
+         }
+        ]
+       },
+       {
+        "id": "ssTabT",
+        "type": "section",
+        "title": "Timing",
+        "collapsed": false,
+        "children": [
+         {
+          "id": "ssUseTiming",
+          "type": "toggle",
+          "label": "Use These Timings",
+          "default": false
+         },
+         {
+          "id": "ssR4",
+          "type": "row",
+          "children": [
+           {
+            "id": "ssStart",
+            "type": "choice",
+            "label": "Start",
+            "options": [
+             "Playhead",
+             "Layer In"
+            ],
+            "default": 0
+           },
+           {
+            "id": "ssLen",
+            "type": "ruler",
+            "label": "Duration (0 = to the end)",
+            "default": 0,
+            "unit": "s",
+            "step": 0.1,
+            "min": 0
+           }
+          ]
+         },
+         {
+          "id": "ssR5",
+          "type": "row",
+          "children": [
+           {
+            "id": "ssRampIn",
+            "type": "ruler",
+            "label": "Ramp In",
+            "default": 0.3,
+            "unit": "s",
+            "step": 0.05,
+            "min": 0
+           },
+           {
+            "id": "ssRampOut",
+            "type": "ruler",
+            "label": "Ramp Out",
+            "default": 0.3,
+            "unit": "s",
+            "step": 0.05,
+            "min": 0
+           }
+          ]
+         },
+         {
+          "id": "ssHitLb",
+          "type": "label",
+          "text": "Hits: an intensity spike that falls back exponentially."
+         },
+         {
+          "id": "ssR6",
+          "type": "row",
+          "children": [
+           {
+            "id": "ssHitBase",
+            "type": "ruler",
+            "label": "Base Intensity",
+            "default": 0,
+            "unit": "%",
+            "step": 1,
+            "min": 0
+           },
+           {
+            "id": "ssHitPeak",
+            "type": "ruler",
+            "label": "Peak Intensity",
+            "default": 100,
+            "unit": "%",
+            "step": 1,
+            "min": 0
+           }
+          ]
+         },
+         {
+          "id": "ssHitLen",
+          "type": "ruler",
+          "label": "Hit Length",
+          "default": 0.6,
+          "unit": "s",
+          "step": 0.05,
+          "min": 0
+         },
+         {
+          "id": "ssR7",
+          "type": "row",
+          "children": [
+           {
+            "id": "ssHhB",
+            "type": "button",
+            "label": "Hit At Playhead",
+            "onClick": "ssHitHere",
+            "style": "primary"
+           },
+           {
+            "id": "ssHmB",
+            "type": "button",
+            "label": "Hits On Markers",
+            "onClick": "ssHitMarkers",
+            "style": "secondary"
+           }
+          ]
+         },
+         {
+          "id": "ssHcB",
+          "type": "button",
+          "label": "Clear Hits",
+          "onClick": "ssClearHits",
+          "style": "secondary"
+         }
+        ]
+       },
+       {
+        "id": "ssTabC",
+        "type": "section",
+        "title": "Custom",
+        "collapsed": false,
+        "children": [
+         {
+          "id": "ssName",
+          "type": "text",
+          "label": "Preset Name",
+          "default": "",
+          "placeholder": "My Shake"
+         },
+         {
+          "id": "ssR8",
+          "type": "row",
+          "children": [
+           {
+            "id": "ssSvB",
+            "type": "button",
+            "label": "Save From Effect",
+            "onClick": "ssSave",
+            "style": "primary"
+           },
+           {
+            "id": "ssDlB",
+            "type": "button",
+            "label": "Delete",
+            "onClick": "ssDelete",
+            "style": "secondary"
+           }
+          ]
+         },
+         {
+          "id": "ssUserList",
+          "type": "list",
+          "label": "Custom Presets",
+          "items": [],
+          "onSelect": "ssPickUser"
+         },
+         {
+          "id": "ssR9",
+          "type": "row",
+          "children": [
+           {
+            "id": "ssExB",
+            "type": "button",
+            "label": "Export (copy)",
+            "onClick": "ssExport",
+            "style": "secondary"
+           },
+           {
+            "id": "ssIpB",
+            "type": "button",
+            "label": "Import (paste)",
+            "onClick": "ssImport",
+            "style": "secondary"
+           }
+          ]
+         }
+        ]
+       },
+       {
+        "id": "ssTabB",
+        "type": "section",
+        "title": "Transform",
+        "collapsed": false,
+        "children": [
+         {
+          "id": "ssBkLb",
+          "type": "label",
+          "text": "The same shake on cameras, nulls or any layer's transform."
+         },
+         {
+          "id": "ssR10",
+          "type": "row",
+          "children": [
+           {
+            "id": "ssBPos",
+            "type": "toggle",
+            "label": "Position",
+            "default": true
+           },
+           {
+            "id": "ssBRot",
+            "type": "toggle",
+            "label": "Rotation",
+            "default": true
+           },
+           {
+            "id": "ssBScale",
+            "type": "toggle",
+            "label": "Scale (zoom)",
+            "default": false
+           }
+          ]
+         },
+         {
+          "id": "ssFromFx",
+          "type": "toggle",
+          "label": "Use The Layer's Effect Settings (if any)",
+          "default": false
+         },
+         {
+          "id": "ssR11",
+          "type": "row",
+          "children": [
+           {
+            "id": "ssHow",
+            "type": "choice",
+            "label": "Method",
+            "options": [
+             "Live Expression (falls back to keys)",
+             "Bake Keys"
+            ],
+            "default": 0
+           },
+           {
+            "id": "ssStep",
+            "type": "ruler",
+            "label": "Key Every",
+            "default": 1,
+            "unit": "f",
+            "step": 1,
+            "min": 1
+           }
+          ]
+         },
+         {
+          "id": "ssR12",
+          "type": "row",
+          "children": [
+           {
+            "id": "ssBkB",
+            "type": "button",
+            "label": "Shake Transform",
+            "onClick": "ssBake",
+            "style": "primary"
+           },
+           {
+            "id": "ssNuB",
+            "type": "button",
+            "label": "Shake Null (parent)",
+            "onClick": "ssNull",
+            "style": "secondary"
+           }
+          ]
+         },
+         {
+          "id": "ssR13",
+          "type": "row",
+          "children": [
+           {
+            "id": "ssRemFx",
+            "type": "toggle",
+            "label": "Also Remove Effects",
+            "default": false
+           },
+           {
+            "id": "ssRmB",
+            "type": "button",
+            "label": "Remove Shake",
+            "onClick": "ssRemove",
+            "style": "secondary"
+           }
+          ]
+         }
+        ]
+       }
+      ]
+     }
+    ]
+   }
+  ],
+  "actions": [
+   {
+    "id": "ssOpen",
+    "title": "Shake Sauce",
+    "placement": "editor.menu",
+    "panel": "ssMain"
+   },
+   {
+    "id": "ssBarA",
+    "title": "Shake Sauce",
+    "placement": "layer.toolbar",
+    "icon": "bolt",
+    "panel": "ssMain"
+   }
+  ]
+ },
+ "permissions": {
+  "clipboard": true
+ },
+ "category": "Scripts Camera"
+}

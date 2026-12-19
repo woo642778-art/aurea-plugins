@@ -1,0 +1,659 @@
+{
+  "aureaPlugin": 3.1,
+  "id": "community.safx.pixelocybe",
+  "version": "2.0.0",
+  "author": "aurea-plugins (independent implementation)",
+  "name": {
+    "en": "Pixelocybe",
+    "pt-BR": "Pixelocybe"
+  },
+  "description": {
+    "en": "Hybrid mosaic/displacement filter: mosaic blocks are generated per pixel from luminosity (or a second input layer) through a curve, with per-channel modes, shading and luminosity transparency for psychedelic abstraction. Independent counterpart of the Satori tool \"Pixelocybe\" for AUREA, written from scratch. Not affiliated with or endorsed by Satori.",
+    "pt-BR": "Hybrid mosaic/displacement filter: mosaic blocks are generated per pixel from luminosity (or a second input layer) through a curve, with per-channel modes, shading and luminosity transparency for psychedelic abstraction. Equivalente independente da ferramenta \"Pixelocybe\" da Satori para o AUREA, escrito do zero. Sem vinculo com a Satori."
+  },
+  "category": "Satori Stylize",
+  "kind": "shader",
+  "params": [
+    {
+      "id": "channels",
+      "type": "enum",
+      "label": "Channels",
+      "options": [
+        "Luma",
+        "RGB",
+        "Red",
+        "Green",
+        "Blue",
+        "Alpha"
+      ],
+      "default": 0
+    },
+    {
+      "id": "intensitySource",
+      "type": "layerImage",
+      "label": "Intensity Source"
+    },
+    {
+      "id": "mosaicWidth",
+      "type": "float",
+      "label": "Mosaic Width (px)",
+      "default": 90,
+      "min": 1,
+      "max": 800
+    },
+    {
+      "id": "mosaicHeight",
+      "type": "float",
+      "label": "Mosaic Height (px)",
+      "default": 90,
+      "min": 1,
+      "max": 800
+    },
+    {
+      "id": "shadingMode",
+      "type": "enum",
+      "label": "Shading",
+      "options": [
+        "Off",
+        "Horizontal",
+        "Vertical",
+        "Both Axes"
+      ],
+      "default": 3
+    },
+    {
+      "id": "shadingAmount",
+      "type": "float",
+      "label": "Shading Amount (%)",
+      "default": 55,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "curveType",
+      "type": "enum",
+      "label": "Mosaic Curve Type",
+      "options": [
+        "Linear Ramp Up",
+        "Linear Ramp Down",
+        "Sine Half Phase",
+        "Sine Quarter Phase",
+        "Triangle",
+        "Sine Full Phase",
+        "Exponential Up",
+        "Exponential Down"
+      ],
+      "default": 0
+    },
+    {
+      "id": "curvePhase",
+      "type": "float",
+      "label": "Mosaic Curve Phase (deg)",
+      "default": 0,
+      "min": -720,
+      "max": 720
+    },
+    {
+      "id": "curveSmoothness",
+      "type": "float",
+      "label": "Curve Smoothness (%)",
+      "default": 25,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "curveFloor",
+      "type": "float",
+      "label": "Curve Floor (%)",
+      "default": 4,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "curvePhaseSplit",
+      "type": "float",
+      "label": "Curve Phase Split (RGB) (deg)",
+      "default": 0,
+      "min": -360,
+      "max": 360
+    },
+    {
+      "id": "offsetHorizontal",
+      "type": "float",
+      "label": "Offset Horizontal (px)",
+      "default": 0,
+      "min": -800,
+      "max": 800
+    },
+    {
+      "id": "offsetVertical",
+      "type": "float",
+      "label": "Offset Vertical (px)",
+      "default": 0,
+      "min": -800,
+      "max": 800
+    },
+    {
+      "id": "transparencyBelow",
+      "type": "float",
+      "label": "Transparency Below (%)",
+      "default": 0,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "transparencyAbove",
+      "type": "float",
+      "label": "Transparency Above (%)",
+      "default": 100,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "transparencyPhase",
+      "type": "float",
+      "label": "Transparency Phase (deg)",
+      "default": 0,
+      "min": -360,
+      "max": 360
+    },
+    {
+      "id": "transparencySmoothing",
+      "type": "float",
+      "label": "Transparency Smoothing (%)",
+      "default": 18,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "evolutionSpeed",
+      "type": "float",
+      "label": "Evolution Speed (deg/s)",
+      "default": 0,
+      "min": -360,
+      "max": 360
+    },
+    {
+      "id": "hueShiftSpeed",
+      "type": "float",
+      "label": "Hue Shift Speed (deg/s)",
+      "default": 0,
+      "min": -360,
+      "max": 360
+    },
+    {
+      "id": "blockGap",
+      "type": "float",
+      "label": "Block Gap (px)",
+      "default": 0,
+      "min": 0,
+      "max": 48
+    },
+    {
+      "id": "cornerRadius",
+      "type": "float",
+      "label": "Block Corner Radius (%)",
+      "default": 0,
+      "min": 0,
+      "max": 50
+    },
+    {
+      "id": "gapFill",
+      "type": "enum",
+      "label": "Gap Fill",
+      "options": [
+        "Transparent",
+        "Gap Color",
+        "Original"
+      ],
+      "default": 0
+    },
+    {
+      "id": "gapColor",
+      "type": "color",
+      "label": "Gap Color",
+      "default": "#101014"
+    },
+    {
+      "id": "brickOffset",
+      "type": "float",
+      "label": "Brick Offset (%)",
+      "default": 0,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "zoomInside",
+      "type": "float",
+      "label": "Zoom Inside Blocks (%)",
+      "default": 100,
+      "min": 25,
+      "max": 400
+    },
+    {
+      "id": "displacement",
+      "type": "float",
+      "label": "Extra Displacement (px)",
+      "default": 0,
+      "min": 0,
+      "max": 200
+    },
+    {
+      "id": "displaceAngle",
+      "type": "angle",
+      "label": "Displacement Angle",
+      "default": 45,
+      "min": -360,
+      "max": 360
+    },
+    {
+      "id": "intensityBlur",
+      "type": "float",
+      "label": "Intensity Blur (px)",
+      "default": 6,
+      "min": 0,
+      "max": 80
+    },
+    {
+      "id": "inputBlack",
+      "type": "float",
+      "label": "Intensity Input Black (%)",
+      "default": 0,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "inputWhite",
+      "type": "float",
+      "label": "Intensity Input White (%)",
+      "default": 100,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "showBlocks",
+      "type": "bool",
+      "label": "Show Block Size Map",
+      "default": false
+    },
+    {
+      "id": "seed",
+      "type": "float",
+      "label": "Random Seed",
+      "default": 4,
+      "min": 0,
+      "max": 9999
+    },
+    {
+      "id": "gradeBrightness",
+      "type": "float",
+      "label": "Grade: Brightness (%)",
+      "default": 100,
+      "min": 0,
+      "max": 300
+    },
+    {
+      "id": "gradeContrast",
+      "type": "float",
+      "label": "Grade: Contrast (%)",
+      "default": 100,
+      "min": 0,
+      "max": 300
+    },
+    {
+      "id": "gradeSaturation",
+      "type": "float",
+      "label": "Grade: Saturation (%)",
+      "default": 100,
+      "min": 0,
+      "max": 300
+    },
+    {
+      "id": "gradeHue",
+      "type": "angle",
+      "label": "Grade: Hue Shift",
+      "default": 0,
+      "min": -360,
+      "max": 360
+    },
+    {
+      "id": "gradeGamma",
+      "type": "float",
+      "label": "Grade: Gamma",
+      "default": 1.0,
+      "min": 0.2,
+      "max": 3
+    },
+    {
+      "id": "gradeTemperature",
+      "type": "float",
+      "label": "Grade: Temperature (%)",
+      "default": 0,
+      "min": -100,
+      "max": 100
+    },
+    {
+      "id": "gradeTint",
+      "type": "float",
+      "label": "Grade: Tint G-M (%)",
+      "default": 0,
+      "min": -100,
+      "max": 100
+    },
+    {
+      "id": "bloomAmount",
+      "type": "float",
+      "label": "Finish Bloom (%)",
+      "default": 0,
+      "min": 0,
+      "max": 300
+    },
+    {
+      "id": "bloomRadius",
+      "type": "float",
+      "label": "Finish Bloom Radius (px)",
+      "default": 36,
+      "min": 0,
+      "max": 300
+    },
+    {
+      "id": "bloomThreshold",
+      "type": "float",
+      "label": "Finish Bloom Threshold (%)",
+      "default": 60,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "grainAmount",
+      "type": "float",
+      "label": "Film Grain (%)",
+      "default": 0,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "grainSize",
+      "type": "float",
+      "label": "Grain Size (px)",
+      "default": 1.5,
+      "min": 0.5,
+      "max": 8
+    },
+    {
+      "id": "grainAnimated",
+      "type": "bool",
+      "label": "Animated Grain",
+      "default": true
+    },
+    {
+      "id": "vignetteAmount",
+      "type": "float",
+      "label": "Vignette (%)",
+      "default": 0,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "vignetteRadius",
+      "type": "float",
+      "label": "Vignette Radius (%)",
+      "default": 68,
+      "min": 5,
+      "max": 150
+    },
+    {
+      "id": "vignetteSoftness",
+      "type": "float",
+      "label": "Vignette Softness (%)",
+      "default": 45,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "pulseAmount",
+      "type": "float",
+      "label": "Pulse Animation (%)",
+      "default": 0,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "pulseSpeed",
+      "type": "float",
+      "label": "Pulse Speed (Hz)",
+      "default": 0.5,
+      "min": 0,
+      "max": 10
+    },
+    {
+      "id": "masterBlendMode",
+      "type": "enum",
+      "label": "Master Blend Mode",
+      "options": [
+        "Normal",
+        "Add",
+        "Screen",
+        "Overlay",
+        "Soft Light",
+        "Lighten",
+        "Multiply"
+      ],
+      "default": 0
+    },
+    {
+      "id": "masterMix",
+      "type": "float",
+      "label": "Master Mix With Original (%)",
+      "default": 100,
+      "min": 0,
+      "max": 100
+    }
+  ],
+  "presets": [
+    {
+      "id": "default",
+      "name": "Default",
+      "set": {
+        "channels": 0,
+        "mosaicWidth": 90,
+        "mosaicHeight": 90,
+        "shadingMode": 3,
+        "shadingAmount": 55,
+        "curveType": 0,
+        "curvePhase": 0,
+        "curveSmoothness": 25,
+        "curveFloor": 4,
+        "curvePhaseSplit": 0,
+        "offsetHorizontal": 0,
+        "offsetVertical": 0,
+        "transparencyBelow": 0,
+        "transparencyAbove": 100,
+        "transparencyPhase": 0,
+        "transparencySmoothing": 18,
+        "evolutionSpeed": 0,
+        "hueShiftSpeed": 0,
+        "blockGap": 0,
+        "cornerRadius": 0,
+        "gapFill": 0,
+        "gapColor": "#101014",
+        "brickOffset": 0,
+        "zoomInside": 100,
+        "displacement": 0,
+        "displaceAngle": 45,
+        "intensityBlur": 6,
+        "inputBlack": 0,
+        "inputWhite": 100,
+        "showBlocks": false,
+        "seed": 4,
+        "gradeBrightness": 100,
+        "gradeContrast": 100,
+        "gradeSaturation": 100,
+        "gradeHue": 0,
+        "gradeGamma": 1.0,
+        "gradeTemperature": 0,
+        "gradeTint": 0,
+        "bloomAmount": 0,
+        "bloomRadius": 36,
+        "bloomThreshold": 60,
+        "grainAmount": 0,
+        "grainSize": 1.5,
+        "grainAnimated": true,
+        "vignetteAmount": 0,
+        "vignetteRadius": 68,
+        "vignetteSoftness": 45,
+        "pulseAmount": 0,
+        "pulseSpeed": 0.5,
+        "masterBlendMode": 0,
+        "masterMix": 100
+      }
+    },
+    {
+      "id": "adaptive-mosaic",
+      "name": "Adaptive Mosaic",
+      "set": {
+        "mosaicWidth": 110,
+        "mosaicHeight": 110,
+        "curveType": 0
+      }
+    },
+    {
+      "id": "bright-detail",
+      "name": "Bright Detail",
+      "set": {
+        "curveType": 1,
+        "mosaicWidth": 100,
+        "mosaicHeight": 100
+      }
+    },
+    {
+      "id": "psychedelic-trip",
+      "name": "Psychedelic Trip",
+      "set": {
+        "curveType": 2,
+        "curvePhase": 70,
+        "evolutionSpeed": 55,
+        "hueShiftSpeed": 28,
+        "mosaicWidth": 130,
+        "mosaicHeight": 130,
+        "channels": 1,
+        "curvePhaseSplit": 45
+      }
+    },
+    {
+      "id": "rgb-phase-split",
+      "name": "RGB Phase Split",
+      "set": {
+        "channels": 1,
+        "curvePhaseSplit": 80,
+        "mosaicWidth": 95,
+        "mosaicHeight": 95
+      }
+    },
+    {
+      "id": "stepped-blocks",
+      "name": "Stepped Blocks",
+      "set": {
+        "curveType": 4,
+        "curveSmoothness": 5,
+        "mosaicWidth": 120,
+        "mosaicHeight": 80
+      }
+    },
+    {
+      "id": "wide-scan-blocks",
+      "name": "Wide Scan Blocks",
+      "set": {
+        "mosaicWidth": 260,
+        "mosaicHeight": 42,
+        "shadingMode": 1
+      }
+    },
+    {
+      "id": "tall-column-blocks",
+      "name": "Tall Column Blocks",
+      "set": {
+        "mosaicWidth": 42,
+        "mosaicHeight": 260,
+        "shadingMode": 2
+      }
+    },
+    {
+      "id": "transparency-key",
+      "name": "Transparency Key",
+      "set": {
+        "transparencyBelow": 28,
+        "transparencyAbove": 88,
+        "transparencySmoothing": 30,
+        "mosaicWidth": 80,
+        "mosaicHeight": 80
+      }
+    },
+    {
+      "id": "rounded-tiles",
+      "name": "Rounded Tiles",
+      "set": {
+        "blockGap": 5,
+        "cornerRadius": 38,
+        "gapFill": 1,
+        "mosaicWidth": 85,
+        "mosaicHeight": 85
+      }
+    },
+    {
+      "id": "brick-mosaic",
+      "name": "Brick Mosaic",
+      "set": {
+        "brickOffset": 50,
+        "mosaicWidth": 120,
+        "mosaicHeight": 60,
+        "blockGap": 3,
+        "gapFill": 2
+      }
+    },
+    {
+      "id": "zoomed-cells",
+      "name": "Zoomed Cells",
+      "set": {
+        "zoomInside": 230,
+        "mosaicWidth": 100,
+        "mosaicHeight": 100,
+        "displacement": 18
+      }
+    },
+    {
+      "id": "fine-to-coarse",
+      "name": "Fine To Coarse",
+      "set": {
+        "curveType": 6,
+        "mosaicWidth": 170,
+        "mosaicHeight": 170,
+        "curveFloor": 2
+      }
+    },
+    {
+      "id": "block-map-view",
+      "name": "Block Map View",
+      "set": {
+        "showBlocks": true,
+        "mosaicWidth": 120,
+        "mosaicHeight": 120,
+        "channels": 1
+      }
+    }
+  ],
+  "passes": [
+    {
+      "shader": "pass1.frag",
+      "scale": 0.5,
+      "target": "fxa"
+    },
+    {
+      "shader": "pass2.frag",
+      "inputs": {
+        "fxa": "fxa"
+      }
+    }
+  ],
+  "margin": 64
+}

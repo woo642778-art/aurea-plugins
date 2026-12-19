@@ -1,0 +1,598 @@
+{
+  "aureaPlugin": 3.1,
+  "id": "community.rbfx.depth",
+  "version": "2.0.0",
+  "author": "aurea-plugins (independent implementation)",
+  "name": {
+    "en": "Depth",
+    "pt-BR": "Depth"
+  },
+  "description": {
+    "en": "Creates a grayscale depth map from a depth layer or the image itself - an alpha channel for focus - with near/far mapping, gamma, gradient or false-colour output and quantised zones for compound effects. Independent counterpart of the Rowbyte tool \"Depth\" for AUREA, written from scratch. Not affiliated with or endorsed by Rowbyte.",
+    "pt-BR": "Creates a grayscale depth map from a depth layer or the image itself - an alpha channel for focus - with near/far mapping, gamma, gradient or false-colour output and quantised zones for compound effects. Equivalente independente da ferramenta \"Depth\" da Rowbyte para o AUREA, escrito do zero. Sem vinculo com a Rowbyte."
+  },
+  "category": "Rowbyte Buena Depth Cue",
+  "kind": "shader",
+  "params": [
+    {
+      "id": "depthSource",
+      "type": "enum",
+      "label": "Depth From",
+      "options": [
+        "Depth Map Layer",
+        "Layer Luminance",
+        "Layer Alpha",
+        "Ground Plane",
+        "Radial",
+        "Vertical Gradient"
+      ],
+      "default": 0
+    },
+    {
+      "id": "depthLayer",
+      "type": "layerImage",
+      "label": "Depth Map Layer"
+    },
+    {
+      "id": "depthChannel",
+      "type": "enum",
+      "label": "Depth Channel",
+      "options": [
+        "Luminance",
+        "Red",
+        "Green",
+        "Blue",
+        "Alpha"
+      ],
+      "default": 0
+    },
+    {
+      "id": "invertDepth",
+      "type": "bool",
+      "label": "Invert Depth Map (white = near)",
+      "default": false
+    },
+    {
+      "id": "mapBlack",
+      "type": "float",
+      "label": "Map Black Distance",
+      "default": 0,
+      "min": -2000,
+      "max": 4000
+    },
+    {
+      "id": "mapWhite",
+      "type": "float",
+      "label": "Map White Distance",
+      "default": 2000,
+      "min": -2000,
+      "max": 6000
+    },
+    {
+      "id": "layerDistance",
+      "type": "float",
+      "label": "Layer Distance (flat depth)",
+      "default": 1000,
+      "min": 0,
+      "max": 6000
+    },
+    {
+      "id": "radialCentre",
+      "type": "point",
+      "label": "Radial Centre",
+      "default": [
+        0.5,
+        0.5
+      ]
+    },
+    {
+      "id": "depthGamma",
+      "type": "float",
+      "label": "Depth Gamma",
+      "default": 1.0,
+      "min": 0.2,
+      "max": 3
+    },
+    {
+      "id": "depthSmooth",
+      "type": "float",
+      "label": "Depth Smoothing (px)",
+      "default": 2,
+      "min": 0,
+      "max": 64
+    },
+    {
+      "id": "nearDepth",
+      "type": "float",
+      "label": "Near Depth (black)",
+      "default": 150,
+      "min": -2000,
+      "max": 6000
+    },
+    {
+      "id": "farDepth",
+      "type": "float",
+      "label": "Far Depth (white)",
+      "default": 1850,
+      "min": -2000,
+      "max": 8000
+    },
+    {
+      "id": "outputGamma",
+      "type": "float",
+      "label": "Output Gamma",
+      "default": 1.0,
+      "min": 0.2,
+      "max": 3
+    },
+    {
+      "id": "whiteIsNear",
+      "type": "bool",
+      "label": "White Is Near (invert output)",
+      "default": false
+    },
+    {
+      "id": "outputMode",
+      "type": "enum",
+      "label": "Output",
+      "options": [
+        "Grayscale",
+        "Gradient",
+        "False Color",
+        "Alpha Matte",
+        "Depth Over Image",
+        "Contour Bands"
+      ],
+      "default": 0
+    },
+    {
+      "id": "depthGradient",
+      "type": "gradient",
+      "label": "Gradient"
+    },
+    {
+      "id": "quantiseSteps",
+      "type": "float",
+      "label": "Quantise Zones (0 = off)",
+      "default": 0,
+      "min": 0,
+      "max": 32
+    },
+    {
+      "id": "contrast",
+      "type": "float",
+      "label": "Contrast (%)",
+      "default": 100,
+      "min": 0,
+      "max": 300
+    },
+    {
+      "id": "brightness",
+      "type": "float",
+      "label": "Brightness (%)",
+      "default": 100,
+      "min": 0,
+      "max": 300
+    },
+    {
+      "id": "bandCount",
+      "type": "float",
+      "label": "Contour Bands",
+      "default": 12,
+      "min": 2,
+      "max": 64
+    },
+    {
+      "id": "bandWidth",
+      "type": "float",
+      "label": "Contour Band Width (%)",
+      "default": 18,
+      "min": 1,
+      "max": 90
+    },
+    {
+      "id": "nearColor",
+      "type": "color",
+      "label": "Near Color (false color)",
+      "default": "#FF4A2A"
+    },
+    {
+      "id": "midColor",
+      "type": "color",
+      "label": "Mid Color (false color)",
+      "default": "#FFD23E"
+    },
+    {
+      "id": "farColor",
+      "type": "color",
+      "label": "Far Color (false color)",
+      "default": "#2A5CFF"
+    },
+    {
+      "id": "imageMix",
+      "type": "float",
+      "label": "Image Mix (%)",
+      "default": 35,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "keepAlpha",
+      "type": "bool",
+      "label": "Keep Layer Alpha",
+      "default": false
+    },
+    {
+      "id": "ditherAmount",
+      "type": "float",
+      "label": "Dither (%)",
+      "default": 12,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "edgeAmount",
+      "type": "float",
+      "label": "Depth Edge Highlight (%)",
+      "default": 0,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "edgeColor",
+      "type": "color",
+      "label": "Edge Colour",
+      "default": "#FFFFFF"
+    },
+    {
+      "id": "outputOpacity",
+      "type": "float",
+      "label": "Output Opacity (%)",
+      "default": 100,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "seed",
+      "type": "float",
+      "label": "Random Seed",
+      "default": 4,
+      "min": 0,
+      "max": 999
+    },
+    {
+      "id": "gradeBrightness",
+      "type": "float",
+      "label": "Grade: Brightness (%)",
+      "default": 100,
+      "min": 0,
+      "max": 300
+    },
+    {
+      "id": "gradeContrast",
+      "type": "float",
+      "label": "Grade: Contrast (%)",
+      "default": 100,
+      "min": 0,
+      "max": 300
+    },
+    {
+      "id": "gradeSaturation",
+      "type": "float",
+      "label": "Grade: Saturation (%)",
+      "default": 100,
+      "min": 0,
+      "max": 300
+    },
+    {
+      "id": "gradeHue",
+      "type": "angle",
+      "label": "Grade: Hue Shift",
+      "default": 0,
+      "min": -360,
+      "max": 360
+    },
+    {
+      "id": "gradeGamma",
+      "type": "float",
+      "label": "Grade: Gamma",
+      "default": 1.0,
+      "min": 0.2,
+      "max": 3
+    },
+    {
+      "id": "gradeTemperature",
+      "type": "float",
+      "label": "Grade: Temperature (%)",
+      "default": 0,
+      "min": -100,
+      "max": 100
+    },
+    {
+      "id": "gradeTint",
+      "type": "float",
+      "label": "Grade: Tint G-M (%)",
+      "default": 0,
+      "min": -100,
+      "max": 100
+    },
+    {
+      "id": "bloomAmount",
+      "type": "float",
+      "label": "Finish Bloom (%)",
+      "default": 0,
+      "min": 0,
+      "max": 300
+    },
+    {
+      "id": "bloomRadius",
+      "type": "float",
+      "label": "Finish Bloom Radius (px)",
+      "default": 36,
+      "min": 0,
+      "max": 300
+    },
+    {
+      "id": "bloomThreshold",
+      "type": "float",
+      "label": "Finish Bloom Threshold (%)",
+      "default": 60,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "grainAmount",
+      "type": "float",
+      "label": "Film Grain (%)",
+      "default": 0,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "grainSize",
+      "type": "float",
+      "label": "Grain Size (px)",
+      "default": 1.5,
+      "min": 0.5,
+      "max": 8
+    },
+    {
+      "id": "grainAnimated",
+      "type": "bool",
+      "label": "Animated Grain",
+      "default": true
+    },
+    {
+      "id": "vignetteAmount",
+      "type": "float",
+      "label": "Vignette (%)",
+      "default": 0,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "vignetteRadius",
+      "type": "float",
+      "label": "Vignette Radius (%)",
+      "default": 68,
+      "min": 5,
+      "max": 150
+    },
+    {
+      "id": "vignetteSoftness",
+      "type": "float",
+      "label": "Vignette Softness (%)",
+      "default": 45,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "pulseAmount",
+      "type": "float",
+      "label": "Pulse Animation (%)",
+      "default": 0,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "pulseSpeed",
+      "type": "float",
+      "label": "Pulse Speed (Hz)",
+      "default": 0.5,
+      "min": 0,
+      "max": 10
+    },
+    {
+      "id": "masterBlendMode",
+      "type": "enum",
+      "label": "Master Blend Mode",
+      "options": [
+        "Normal",
+        "Add",
+        "Screen",
+        "Overlay",
+        "Soft Light",
+        "Lighten",
+        "Multiply"
+      ],
+      "default": 0
+    },
+    {
+      "id": "masterMix",
+      "type": "float",
+      "label": "Master Mix With Original (%)",
+      "default": 100,
+      "min": 0,
+      "max": 100
+    }
+  ],
+  "presets": [
+    {
+      "id": "default",
+      "name": "Default",
+      "set": {
+        "depthSource": 0,
+        "depthChannel": 0,
+        "invertDepth": false,
+        "mapBlack": 0,
+        "mapWhite": 2000,
+        "layerDistance": 1000,
+        "radialCentre": [
+          0.5,
+          0.5
+        ],
+        "depthGamma": 1.0,
+        "depthSmooth": 2,
+        "nearDepth": 150,
+        "farDepth": 1850,
+        "outputGamma": 1.0,
+        "whiteIsNear": false,
+        "outputMode": 0,
+        "quantiseSteps": 0,
+        "contrast": 100,
+        "brightness": 100,
+        "bandCount": 12,
+        "bandWidth": 18,
+        "nearColor": "#FF4A2A",
+        "midColor": "#FFD23E",
+        "farColor": "#2A5CFF",
+        "imageMix": 35,
+        "keepAlpha": false,
+        "ditherAmount": 12,
+        "edgeAmount": 0,
+        "edgeColor": "#FFFFFF",
+        "outputOpacity": 100,
+        "seed": 4,
+        "gradeBrightness": 100,
+        "gradeContrast": 100,
+        "gradeSaturation": 100,
+        "gradeHue": 0,
+        "gradeGamma": 1.0,
+        "gradeTemperature": 0,
+        "gradeTint": 0,
+        "bloomAmount": 0,
+        "bloomRadius": 36,
+        "bloomThreshold": 60,
+        "grainAmount": 0,
+        "grainSize": 1.5,
+        "grainAnimated": true,
+        "vignetteAmount": 0,
+        "vignetteRadius": 68,
+        "vignetteSoftness": 45,
+        "pulseAmount": 0,
+        "pulseSpeed": 0.5,
+        "masterBlendMode": 0,
+        "masterMix": 100
+      }
+    },
+    {
+      "id": "focus-matte",
+      "name": "Focus Matte",
+      "set": {
+        "outputMode": 3,
+        "nearDepth": 400,
+        "farDepth": 1400
+      }
+    },
+    {
+      "id": "inverted-z",
+      "name": "Inverted Z",
+      "set": {
+        "whiteIsNear": true
+      }
+    },
+    {
+      "id": "gradient-ramp",
+      "name": "Gradient Ramp",
+      "set": {
+        "outputMode": 1
+      }
+    },
+    {
+      "id": "false-color-thermal",
+      "name": "False Color Thermal",
+      "set": {
+        "outputMode": 2
+      }
+    },
+    {
+      "id": "quantised-zones-6",
+      "name": "Quantised Zones 6",
+      "set": {
+        "quantiseSteps": 6
+      }
+    },
+    {
+      "id": "contour-topo",
+      "name": "Contour Topo",
+      "set": {
+        "outputMode": 5,
+        "bandCount": 18
+      }
+    },
+    {
+      "id": "ground-plane-depth",
+      "name": "Ground Plane Depth",
+      "set": {
+        "depthSource": 3,
+        "nearDepth": 100,
+        "farDepth": 1600
+      }
+    },
+    {
+      "id": "radial-depth",
+      "name": "Radial Depth",
+      "set": {
+        "depthSource": 4
+      }
+    },
+    {
+      "id": "alpha-depth",
+      "name": "Alpha Depth",
+      "set": {
+        "depthSource": 2
+      }
+    },
+    {
+      "id": "high-contrast-z",
+      "name": "High Contrast Z",
+      "set": {
+        "contrast": 170,
+        "brightness": 92,
+        "nearDepth": 500,
+        "farDepth": 1500
+      }
+    },
+    {
+      "id": "soft-gamma-z",
+      "name": "Soft Gamma Z",
+      "set": {
+        "outputGamma": 0.55,
+        "contrast": 85
+      }
+    },
+    {
+      "id": "depth-over-image",
+      "name": "Depth Over Image",
+      "set": {
+        "outputMode": 4,
+        "imageMix": 55
+      }
+    },
+    {
+      "id": "narrow-slice",
+      "name": "Narrow Slice",
+      "set": {
+        "nearDepth": 850,
+        "farDepth": 1150,
+        "contrast": 140
+      }
+    }
+  ],
+  "passes": [
+    {
+      "shader": "pass1.frag"
+    }
+  ],
+  "margin": 32
+}

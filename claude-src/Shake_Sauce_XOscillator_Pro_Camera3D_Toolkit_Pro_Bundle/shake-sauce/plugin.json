@@ -1,0 +1,718 @@
+{
+ "aureaPlugin": 3.1,
+ "id": "community.mofx.shake-sauce",
+ "version": "1.1.0",
+ "author": "aurea-plugins (independent implementation)",
+ "name": {
+  "en": "Shake Sauce 2",
+  "pt-BR": "Shake Sauce 2"
+ },
+ "description": {
+  "en": "Camera shake presets: handheld, impact, earthquake and more, with motion blur and edge handling. Independent AUREA counterpart of \"Shake Sauce 2\", written from scratch. Not affiliated with or endorsed by its author.",
+  "pt-BR": "Camera shake presets: handheld, impact, earthquake and more, with motion blur and edge handling. Equivalente independente de \"Shake Sauce 2\" para o AUREA, escrito do zero. Sem vinculo com o autor original."
+ },
+ "category": "Motion Distort",
+ "kind": "shader",
+ "params": [
+  {
+   "id": "style",
+   "type": "enum",
+   "label": "Style",
+   "options": [
+    "Smooth",
+    "Handheld",
+    "Twitchy",
+    "Jumpy",
+    "Impact",
+    "Earthquake",
+    "Vibrate",
+    "Drunk",
+    "Explosion",
+    "Heartbeat"
+   ],
+   "default": 0
+  },
+  {
+   "id": "intensity",
+   "type": "float",
+   "label": "Intensity (%)",
+   "default": 100,
+   "min": 0,
+   "max": 1000
+  },
+  {
+   "id": "amplitudeX",
+   "type": "float",
+   "label": "Shake X (px at 1920)",
+   "default": 20,
+   "min": 0,
+   "max": 2000
+  },
+  {
+   "id": "amplitudeY",
+   "type": "float",
+   "label": "Shake Y (px at 1920)",
+   "default": 20,
+   "min": 0,
+   "max": 2000
+  },
+  {
+   "id": "rotationAmount",
+   "type": "angle",
+   "label": "Rotation",
+   "default": 1.5,
+   "min": 0,
+   "max": 180
+  },
+  {
+   "id": "zoomAmount",
+   "type": "float",
+   "label": "Zoom (%)",
+   "default": 0,
+   "min": 0,
+   "max": 200
+  },
+  {
+   "id": "tiltX",
+   "type": "angle",
+   "label": "3D Tilt X",
+   "default": 0,
+   "min": 0,
+   "max": 60
+  },
+  {
+   "id": "tiltY",
+   "type": "angle",
+   "label": "3D Tilt Y",
+   "default": 0,
+   "min": 0,
+   "max": 60
+  },
+  {
+   "id": "frequency",
+   "type": "float",
+   "label": "Frequency (Hz)",
+   "default": 6,
+   "min": 0,
+   "max": 60
+  },
+  {
+   "id": "roughness",
+   "type": "float",
+   "label": "Roughness (%)",
+   "default": 45,
+   "min": 0,
+   "max": 95
+  },
+  {
+   "id": "seed",
+   "type": "float",
+   "label": "Random Seed",
+   "default": 1,
+   "min": 0,
+   "max": 10000
+  },
+  {
+   "id": "timeOffset",
+   "type": "float",
+   "label": "Time Offset (s)",
+   "default": 0,
+   "min": -3600,
+   "max": 3600
+  },
+  {
+   "id": "burstRate",
+   "type": "float",
+   "label": "Burst Rate (Hz)",
+   "default": 1.2,
+   "min": 0,
+   "max": 20,
+   "visible_if": {
+    "param": "style",
+    "equals": 2
+   }
+  },
+  {
+   "id": "snap",
+   "type": "float",
+   "label": "Jump Snap (% of step)",
+   "default": 20,
+   "min": 0,
+   "max": 100,
+   "visible_if": {
+    "param": "style",
+    "equals": 3
+   }
+  },
+  {
+   "id": "impactTime",
+   "type": "float",
+   "label": "Impact Time (s, layer time)",
+   "default": 0,
+   "min": -3600,
+   "max": 3600
+  },
+  {
+   "id": "decay",
+   "type": "float",
+   "label": "Impact Decay (per s)",
+   "default": 4,
+   "min": 0,
+   "max": 50
+  },
+  {
+   "id": "repeatEvery",
+   "type": "float",
+   "label": "Repeat Impact Every (s, 0 = once)",
+   "default": 0,
+   "min": 0,
+   "max": 60
+  },
+  {
+   "id": "motionBlur",
+   "type": "bool",
+   "label": "Motion Blur",
+   "default": true
+  },
+  {
+   "id": "shutterAngle",
+   "type": "angle",
+   "label": "Shutter Angle",
+   "default": 180,
+   "min": 0,
+   "max": 720
+  },
+  {
+   "id": "shutterPhase",
+   "type": "angle",
+   "label": "Shutter Phase",
+   "default": 0,
+   "min": -360,
+   "max": 360
+  },
+  {
+   "id": "blurQuality",
+   "type": "enum",
+   "label": "Blur Quality",
+   "options": [
+    "Draft (6)",
+    "Normal (12)",
+    "High (24)"
+   ],
+   "default": 1
+  },
+  {
+   "id": "rgbSplit",
+   "type": "float",
+   "label": "RGB Split (%)",
+   "default": 0,
+   "min": 0,
+   "max": 300
+  },
+  {
+   "id": "edges",
+   "type": "enum",
+   "label": "Edges",
+   "options": [
+    "Mirror",
+    "Repeat",
+    "Edge Pixels",
+    "Transparent"
+   ],
+   "default": 0
+  },
+  {
+   "id": "autoScale",
+   "type": "bool",
+   "label": "Auto Scale (hide edges)",
+   "default": true
+  },
+  {
+   "id": "extraZoom",
+   "type": "float",
+   "label": "Scale (%)",
+   "default": 100,
+   "min": 10,
+   "max": 400
+  },
+  {
+   "id": "center",
+   "type": "point",
+   "label": "Center",
+   "default": [
+    0.5,
+    0.5
+   ]
+  },
+  {
+   "id": "startTime",
+   "type": "float",
+   "label": "Start Time (s, layer time)",
+   "default": 0,
+   "min": -3600,
+   "max": 3600
+  },
+  {
+   "id": "rampIn",
+   "type": "float",
+   "label": "Ramp In (s)",
+   "default": 0,
+   "min": 0,
+   "max": 60
+  },
+  {
+   "id": "endTime",
+   "type": "float",
+   "label": "End Time (s, layer time, 0 = never)",
+   "default": 0,
+   "min": 0,
+   "max": 36000
+  },
+  {
+   "id": "rampOut",
+   "type": "float",
+   "label": "Ramp Out (s)",
+   "default": 0,
+   "min": 0,
+   "max": 60
+  },
+  {
+   "id": "finMix",
+   "type": "float",
+   "label": "Finish: Mix (%)",
+   "default": 100,
+   "min": 0,
+   "max": 100
+  },
+  {
+   "id": "finBright",
+   "type": "float",
+   "label": "Finish: Brightness",
+   "default": 0,
+   "min": -1,
+   "max": 1
+  },
+  {
+   "id": "finContrast",
+   "type": "float",
+   "label": "Finish: Contrast (%)",
+   "default": 0,
+   "min": -100,
+   "max": 200
+  },
+  {
+   "id": "finSat",
+   "type": "float",
+   "label": "Finish: Saturation (%)",
+   "default": 0,
+   "min": -100,
+   "max": 300
+  },
+  {
+   "id": "finOpacity",
+   "type": "float",
+   "label": "Finish: Opacity (%)",
+   "default": 100,
+   "min": 0,
+   "max": 100
+  },
+  {
+   "id": "finHue",
+   "type": "float",
+   "label": "Finish: Hue Shift (deg)",
+   "default": 0,
+   "min": -180,
+   "max": 180
+  },
+  {
+   "id": "finGamma",
+   "type": "float",
+   "label": "Finish: Gamma",
+   "default": 1,
+   "min": 0.2,
+   "max": 3
+  },
+  {
+   "id": "finTemp",
+   "type": "float",
+   "label": "Finish: Temperature",
+   "default": 0,
+   "min": -1,
+   "max": 1
+  },
+  {
+   "id": "finTint",
+   "type": "float",
+   "label": "Finish: Tint",
+   "default": 0,
+   "min": -1,
+   "max": 1
+  },
+  {
+   "id": "finBlack",
+   "type": "float",
+   "label": "Finish: Black Point",
+   "default": 0,
+   "min": -0.5,
+   "max": 0.5
+  },
+  {
+   "id": "finWhite",
+   "type": "float",
+   "label": "Finish: White Point",
+   "default": 1,
+   "min": 0.5,
+   "max": 2
+  },
+  {
+   "id": "finFade",
+   "type": "float",
+   "label": "Finish: Fade (%)",
+   "default": 0,
+   "min": 0,
+   "max": 100
+  },
+  {
+   "id": "finBloom",
+   "type": "float",
+   "label": "Finish: Highlight Bloom (%)",
+   "default": 0,
+   "min": 0,
+   "max": 200
+  },
+  {
+   "id": "finBloomThresh",
+   "type": "float",
+   "label": "Finish: Bloom Threshold",
+   "default": 0.7,
+   "min": 0,
+   "max": 1.5
+  },
+  {
+   "id": "finGrain",
+   "type": "float",
+   "label": "Finish: Grain (%)",
+   "default": 0,
+   "min": 0,
+   "max": 100
+  },
+  {
+   "id": "finGrainSize",
+   "type": "float",
+   "label": "Finish: Grain Size (px)",
+   "default": 1,
+   "min": 0.5,
+   "max": 8
+  },
+  {
+   "id": "finVig",
+   "type": "float",
+   "label": "Finish: Vignette (%)",
+   "default": 0,
+   "min": 0,
+   "max": 100
+  },
+  {
+   "id": "finVigRad",
+   "type": "float",
+   "label": "Finish: Vignette Radius (%)",
+   "default": 75,
+   "min": 10,
+   "max": 150
+  },
+  {
+   "id": "finChroma",
+   "type": "float",
+   "label": "Finish: Chromatic Shift (px)",
+   "default": 0,
+   "min": 0,
+   "max": 20
+  },
+  {
+   "id": "finBlendAmt",
+   "type": "float",
+   "label": "Finish: Blend With Original (%)",
+   "default": 0,
+   "min": 0,
+   "max": 100
+  },
+  {
+   "id": "frameScale",
+   "type": "float",
+   "label": "Frame: Scale (%)",
+   "default": 100,
+   "min": 10,
+   "max": 400
+  },
+  {
+   "id": "frameX",
+   "type": "float",
+   "label": "Frame: Offset X (px)",
+   "default": 0,
+   "min": -1000,
+   "max": 1000
+  },
+  {
+   "id": "frameY",
+   "type": "float",
+   "label": "Frame: Offset Y (px)",
+   "default": 0,
+   "min": -1000,
+   "max": 1000
+  },
+  {
+   "id": "frameRot",
+   "type": "float",
+   "label": "Frame: Rotation (deg)",
+   "default": 0,
+   "min": -180,
+   "max": 180
+  },
+  {
+   "id": "frameMirror",
+   "type": "enum",
+   "label": "Frame: Mirror",
+   "default": 0,
+   "options": [
+    "None",
+    "Horizontal",
+    "Vertical",
+    "Both"
+   ]
+  }
+ ],
+ "presets": [
+  {
+   "id": "default",
+   "name": "Default",
+   "set": {
+    "style": 0,
+    "intensity": 100,
+    "amplitudeX": 20,
+    "amplitudeY": 20,
+    "rotationAmount": 1.5,
+    "zoomAmount": 0,
+    "tiltX": 0,
+    "tiltY": 0,
+    "frequency": 6,
+    "roughness": 45,
+    "seed": 1,
+    "timeOffset": 0,
+    "burstRate": 1.2,
+    "snap": 20,
+    "impactTime": 0,
+    "decay": 4,
+    "repeatEvery": 0,
+    "motionBlur": true,
+    "shutterAngle": 180,
+    "shutterPhase": 0,
+    "blurQuality": 1,
+    "rgbSplit": 0,
+    "edges": 0,
+    "autoScale": true,
+    "extraZoom": 100,
+    "center": [
+     0.5,
+     0.5
+    ],
+    "startTime": 0,
+    "rampIn": 0,
+    "endTime": 0,
+    "rampOut": 0,
+    "finMix": 100,
+    "finBright": 0,
+    "finContrast": 0,
+    "finSat": 0,
+    "finOpacity": 100,
+    "finHue": 0,
+    "finGamma": 1,
+    "finTemp": 0,
+    "finTint": 0,
+    "finBlack": 0,
+    "finWhite": 1,
+    "finFade": 0,
+    "finBloom": 0,
+    "finBloomThresh": 0.7,
+    "finGrain": 0,
+    "finGrainSize": 1,
+    "finVig": 0,
+    "finVigRad": 75,
+    "finChroma": 0,
+    "finBlendAmt": 0,
+    "frameScale": 100,
+    "frameX": 0,
+    "frameY": 0,
+    "frameRot": 0,
+    "frameMirror": 0
+   }
+  },
+  {
+   "name": "Handheld Light",
+   "set": {
+    "style": 1,
+    "amplitudeX": 10,
+    "amplitudeY": 12,
+    "rotationAmount": 0.8,
+    "frequency": 2.5
+   },
+   "id": "handheld-light"
+  },
+  {
+   "name": "Handheld Heavy",
+   "set": {
+    "style": 1,
+    "amplitudeX": 28,
+    "amplitudeY": 32,
+    "rotationAmount": 2.2,
+    "frequency": 3
+   },
+   "id": "handheld-heavy"
+  },
+  {
+   "name": "Run And Gun",
+   "set": {
+    "style": 1,
+    "amplitudeX": 30,
+    "amplitudeY": 45,
+    "rotationAmount": 2.5,
+    "frequency": 5,
+    "roughness": 60
+   },
+   "id": "run-and-gun"
+  },
+  {
+   "name": "Subtle Drift",
+   "set": {
+    "style": 0,
+    "amplitudeX": 6,
+    "amplitudeY": 6,
+    "rotationAmount": 0.3,
+    "frequency": 0.8,
+    "motionBlur": false
+   },
+   "id": "subtle-drift"
+  },
+  {
+   "name": "Smooth Float",
+   "set": {
+    "style": 0,
+    "amplitudeX": 18,
+    "amplitudeY": 14,
+    "rotationAmount": 1,
+    "frequency": 1.2,
+    "roughness": 20
+   },
+   "id": "smooth-float"
+  },
+  {
+   "name": "Twitch",
+   "set": {
+    "style": 2,
+    "amplitudeX": 40,
+    "amplitudeY": 40,
+    "rotationAmount": 3,
+    "frequency": 10,
+    "burstRate": 1.5,
+    "rgbSplit": 20
+   },
+   "id": "twitch"
+  },
+  {
+   "name": "Nervous",
+   "set": {
+    "style": 2,
+    "amplitudeX": 18,
+    "amplitudeY": 18,
+    "rotationAmount": 1.2,
+    "frequency": 14,
+    "burstRate": 3
+   },
+   "id": "nervous"
+  },
+  {
+   "name": "Jumpy Cuts",
+   "set": {
+    "style": 3,
+    "amplitudeX": 35,
+    "amplitudeY": 25,
+    "rotationAmount": 2,
+    "frequency": 4,
+    "snap": 12
+   },
+   "id": "jumpy-cuts"
+  },
+  {
+   "name": "Glitch Jumps",
+   "set": {
+    "style": 3,
+    "amplitudeX": 60,
+    "amplitudeY": 10,
+    "rotationAmount": 0,
+    "frequency": 8,
+    "snap": 2,
+    "rgbSplit": 60,
+    "motionBlur": false
+   },
+   "id": "glitch-jumps"
+  },
+  {
+   "name": "Impact Hit",
+   "set": {
+    "style": 4,
+    "amplitudeX": 45,
+    "amplitudeY": 55,
+    "rotationAmount": 3,
+    "zoomAmount": 6,
+    "frequency": 9,
+    "decay": 6
+   },
+   "id": "impact-hit"
+  },
+  {
+   "name": "Bass Drop",
+   "set": {
+    "style": 4,
+    "amplitudeX": 30,
+    "amplitudeY": 70,
+    "rotationAmount": 2,
+    "zoomAmount": 12,
+    "frequency": 7,
+    "decay": 3.5,
+    "rgbSplit": 35
+   },
+   "id": "bass-drop"
+  },
+  {
+   "name": "Punch Zoom",
+   "set": {
+    "style": 4,
+    "amplitudeX": 8,
+    "amplitudeY": 8,
+    "rotationAmount": 0.5,
+    "zoomAmount": 18,
+    "frequency": 5,
+    "decay": 7
+   },
+   "id": "punch-zoom"
+  },
+  {
+   "name": "Footsteps",
+   "set": {
+    "style": 4,
+    "amplitudeX": 4,
+    "amplitudeY": 22,
+    "rotationAmount": 0.6,
+    "frequency": 6,
+    "decay": 9,
+    "repeatEvery": 0.5
+   },
+   "id": "footsteps"
+  }
+ ],
+ "passes": [
+  {
+   "shader": "main.frag"
+  }
+ ],
+ "margin": 256
+}

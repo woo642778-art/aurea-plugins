@@ -1,0 +1,683 @@
+{
+  "aureaPlugin": 3.1,
+  "id": "community.rbfx.atmosphere",
+  "version": "2.0.0",
+  "author": "aurea-plugins (independent implementation)",
+  "name": {
+    "en": "Atmosphere",
+    "pt-BR": "Atmosphere"
+  },
+  "description": {
+    "en": "Depth-based haze and fog: layers fade into a coloured atmosphere between start and end depth, with height fog, drifting turbulence and light scattering. Depth comes from a map layer or the image itself, not AE 3D layer positions. Independent counterpart of the Rowbyte tool \"Atmosphere\" for AUREA, written from scratch. Not affiliated with or endorsed by Rowbyte.",
+    "pt-BR": "Depth-based haze and fog: layers fade into a coloured atmosphere between start and end depth, with height fog, drifting turbulence and light scattering. Depth comes from a map layer or the image itself, not AE 3D layer positions. Equivalente independente da ferramenta \"Atmosphere\" da Rowbyte para o AUREA, escrito do zero. Sem vinculo com a Rowbyte."
+  },
+  "category": "Rowbyte Buena Depth Cue",
+  "kind": "shader",
+  "params": [
+    {
+      "id": "fogColor",
+      "type": "color",
+      "label": "Color",
+      "default": "#DCE8F2"
+    },
+    {
+      "id": "startDepth",
+      "type": "float",
+      "label": "Start Depth",
+      "default": 250,
+      "min": -2000,
+      "max": 6000
+    },
+    {
+      "id": "endDepth",
+      "type": "float",
+      "label": "End Depth",
+      "default": 1900,
+      "min": -2000,
+      "max": 8000
+    },
+    {
+      "id": "inputGamma",
+      "type": "float",
+      "label": "Input Gamma",
+      "default": 1.0,
+      "min": 0.2,
+      "max": 3
+    },
+    {
+      "id": "densityCurve",
+      "type": "enum",
+      "label": "Density Curve",
+      "options": [
+        "Linear",
+        "Exponential",
+        "Exponential Squared",
+        "Smooth"
+      ],
+      "default": 3
+    },
+    {
+      "id": "fogDensity",
+      "type": "float",
+      "label": "Density (%)",
+      "default": 100,
+      "min": 0,
+      "max": 300
+    },
+    {
+      "id": "maxFog",
+      "type": "float",
+      "label": "Maximum Fog (%)",
+      "default": 88,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "reverseFog",
+      "type": "bool",
+      "label": "Reverse (fog in foreground)",
+      "default": false
+    },
+    {
+      "id": "depthSource",
+      "type": "enum",
+      "label": "Depth From",
+      "options": [
+        "Depth Map Layer",
+        "Layer Luminance",
+        "Layer Alpha",
+        "Ground Plane",
+        "Radial",
+        "Vertical Gradient"
+      ],
+      "default": 0
+    },
+    {
+      "id": "depthLayer",
+      "type": "layerImage",
+      "label": "Depth Map Layer"
+    },
+    {
+      "id": "depthChannel",
+      "type": "enum",
+      "label": "Depth Channel",
+      "options": [
+        "Luminance",
+        "Red",
+        "Green",
+        "Blue",
+        "Alpha"
+      ],
+      "default": 0
+    },
+    {
+      "id": "invertDepth",
+      "type": "bool",
+      "label": "Invert Depth Map (white = near)",
+      "default": false
+    },
+    {
+      "id": "mapBlack",
+      "type": "float",
+      "label": "Map Black Distance",
+      "default": 0,
+      "min": -2000,
+      "max": 4000
+    },
+    {
+      "id": "mapWhite",
+      "type": "float",
+      "label": "Map White Distance",
+      "default": 2000,
+      "min": -2000,
+      "max": 6000
+    },
+    {
+      "id": "layerDistance",
+      "type": "float",
+      "label": "Layer Distance (flat depth)",
+      "default": 1000,
+      "min": 0,
+      "max": 6000
+    },
+    {
+      "id": "radialCentre",
+      "type": "point",
+      "label": "Radial Centre",
+      "default": [
+        0.5,
+        0.5
+      ]
+    },
+    {
+      "id": "depthGamma",
+      "type": "float",
+      "label": "Depth Gamma",
+      "default": 1.0,
+      "min": 0.2,
+      "max": 3
+    },
+    {
+      "id": "depthSmooth",
+      "type": "float",
+      "label": "Depth Smoothing (px)",
+      "default": 2,
+      "min": 0,
+      "max": 64
+    },
+    {
+      "id": "heightFog",
+      "type": "float",
+      "label": "Height Fog (%)",
+      "default": 0,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "heightTop",
+      "type": "float",
+      "label": "Height Fog Top (%)",
+      "default": 35,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "heightBottom",
+      "type": "float",
+      "label": "Height Fog Bottom (%)",
+      "default": 100,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "turbulence",
+      "type": "float",
+      "label": "Turbulence (%)",
+      "default": 18,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "turbScale",
+      "type": "float",
+      "label": "Turbulence Scale (px)",
+      "default": 220,
+      "min": 16,
+      "max": 1200
+    },
+    {
+      "id": "windX",
+      "type": "float",
+      "label": "Wind X (px/s)",
+      "default": 6,
+      "min": -200,
+      "max": 200
+    },
+    {
+      "id": "windY",
+      "type": "float",
+      "label": "Wind Y (px/s)",
+      "default": 0,
+      "min": -200,
+      "max": 200
+    },
+    {
+      "id": "scattering",
+      "type": "float",
+      "label": "Light Scattering (%)",
+      "default": 35,
+      "min": 0,
+      "max": 300
+    },
+    {
+      "id": "scatterThresh",
+      "type": "float",
+      "label": "Scattering Threshold (%)",
+      "default": 55,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "scatterRadius",
+      "type": "float",
+      "label": "Scattering Radius (px)",
+      "default": 48,
+      "min": 0,
+      "max": 300
+    },
+    {
+      "id": "desatDistance",
+      "type": "float",
+      "label": "Desaturate With Distance (%)",
+      "default": 25,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "fogColorFar",
+      "type": "color",
+      "label": "Far Fog Color",
+      "default": "#B9C9DE"
+    },
+    {
+      "id": "farColorMix",
+      "type": "float",
+      "label": "Far Color Mix (%)",
+      "default": 40,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "fillTransparent",
+      "type": "bool",
+      "label": "Fill Transparent Areas With Fog",
+      "default": false
+    },
+    {
+      "id": "seed",
+      "type": "float",
+      "label": "Random Seed",
+      "default": 7,
+      "min": 0,
+      "max": 999
+    },
+    {
+      "id": "gradeBrightness",
+      "type": "float",
+      "label": "Grade: Brightness (%)",
+      "default": 100,
+      "min": 0,
+      "max": 300
+    },
+    {
+      "id": "gradeContrast",
+      "type": "float",
+      "label": "Grade: Contrast (%)",
+      "default": 100,
+      "min": 0,
+      "max": 300
+    },
+    {
+      "id": "gradeSaturation",
+      "type": "float",
+      "label": "Grade: Saturation (%)",
+      "default": 100,
+      "min": 0,
+      "max": 300
+    },
+    {
+      "id": "gradeHue",
+      "type": "angle",
+      "label": "Grade: Hue Shift",
+      "default": 0,
+      "min": -360,
+      "max": 360
+    },
+    {
+      "id": "gradeGamma",
+      "type": "float",
+      "label": "Grade: Gamma",
+      "default": 1.0,
+      "min": 0.2,
+      "max": 3
+    },
+    {
+      "id": "gradeTemperature",
+      "type": "float",
+      "label": "Grade: Temperature (%)",
+      "default": 0,
+      "min": -100,
+      "max": 100
+    },
+    {
+      "id": "gradeTint",
+      "type": "float",
+      "label": "Grade: Tint G-M (%)",
+      "default": 0,
+      "min": -100,
+      "max": 100
+    },
+    {
+      "id": "bloomAmount",
+      "type": "float",
+      "label": "Finish Bloom (%)",
+      "default": 0,
+      "min": 0,
+      "max": 300
+    },
+    {
+      "id": "bloomRadius",
+      "type": "float",
+      "label": "Finish Bloom Radius (px)",
+      "default": 36,
+      "min": 0,
+      "max": 300
+    },
+    {
+      "id": "bloomThreshold",
+      "type": "float",
+      "label": "Finish Bloom Threshold (%)",
+      "default": 60,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "grainAmount",
+      "type": "float",
+      "label": "Film Grain (%)",
+      "default": 0,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "grainSize",
+      "type": "float",
+      "label": "Grain Size (px)",
+      "default": 1.5,
+      "min": 0.5,
+      "max": 8
+    },
+    {
+      "id": "grainAnimated",
+      "type": "bool",
+      "label": "Animated Grain",
+      "default": true
+    },
+    {
+      "id": "vignetteAmount",
+      "type": "float",
+      "label": "Vignette (%)",
+      "default": 0,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "vignetteRadius",
+      "type": "float",
+      "label": "Vignette Radius (%)",
+      "default": 68,
+      "min": 5,
+      "max": 150
+    },
+    {
+      "id": "vignetteSoftness",
+      "type": "float",
+      "label": "Vignette Softness (%)",
+      "default": 45,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "pulseAmount",
+      "type": "float",
+      "label": "Pulse Animation (%)",
+      "default": 0,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "pulseSpeed",
+      "type": "float",
+      "label": "Pulse Speed (Hz)",
+      "default": 0.5,
+      "min": 0,
+      "max": 10
+    },
+    {
+      "id": "masterBlendMode",
+      "type": "enum",
+      "label": "Master Blend Mode",
+      "options": [
+        "Normal",
+        "Add",
+        "Screen",
+        "Overlay",
+        "Soft Light",
+        "Lighten",
+        "Multiply"
+      ],
+      "default": 0
+    },
+    {
+      "id": "masterMix",
+      "type": "float",
+      "label": "Master Mix With Original (%)",
+      "default": 100,
+      "min": 0,
+      "max": 100
+    }
+  ],
+  "presets": [
+    {
+      "id": "default",
+      "name": "Default",
+      "set": {
+        "fogColor": "#DCE8F2",
+        "startDepth": 250,
+        "endDepth": 1900,
+        "inputGamma": 1.0,
+        "densityCurve": 3,
+        "fogDensity": 100,
+        "maxFog": 88,
+        "reverseFog": false,
+        "depthSource": 0,
+        "depthChannel": 0,
+        "invertDepth": false,
+        "mapBlack": 0,
+        "mapWhite": 2000,
+        "layerDistance": 1000,
+        "radialCentre": [
+          0.5,
+          0.5
+        ],
+        "depthGamma": 1.0,
+        "depthSmooth": 2,
+        "heightFog": 0,
+        "heightTop": 35,
+        "heightBottom": 100,
+        "turbulence": 18,
+        "turbScale": 220,
+        "windX": 6,
+        "windY": 0,
+        "scattering": 35,
+        "scatterThresh": 55,
+        "scatterRadius": 48,
+        "desatDistance": 25,
+        "fogColorFar": "#B9C9DE",
+        "farColorMix": 40,
+        "fillTransparent": false,
+        "seed": 7,
+        "gradeBrightness": 100,
+        "gradeContrast": 100,
+        "gradeSaturation": 100,
+        "gradeHue": 0,
+        "gradeGamma": 1.0,
+        "gradeTemperature": 0,
+        "gradeTint": 0,
+        "bloomAmount": 0,
+        "bloomRadius": 36,
+        "bloomThreshold": 60,
+        "grainAmount": 0,
+        "grainSize": 1.5,
+        "grainAnimated": true,
+        "vignetteAmount": 0,
+        "vignetteRadius": 68,
+        "vignetteSoftness": 45,
+        "pulseAmount": 0,
+        "pulseSpeed": 0.5,
+        "masterBlendMode": 0,
+        "masterMix": 100
+      }
+    },
+    {
+      "id": "morning-haze",
+      "name": "Morning Haze",
+      "set": {
+        "fogColor": "#E8EEF4",
+        "startDepth": 500,
+        "endDepth": 2600,
+        "maxFog": 70,
+        "scattering": 20,
+        "turbulence": 10
+      }
+    },
+    {
+      "id": "thick-fog-bank",
+      "name": "Thick Fog Bank",
+      "set": {
+        "startDepth": 80,
+        "endDepth": 900,
+        "maxFog": 100,
+        "fogDensity": 160,
+        "heightFog": 45,
+        "turbulence": 35
+      }
+    },
+    {
+      "id": "golden-smog",
+      "name": "Golden Smog",
+      "set": {
+        "fogColor": "#E8B06A",
+        "fogColorFar": "#C96A3A",
+        "farColorMix": 80,
+        "startDepth": 300,
+        "endDepth": 1700,
+        "scattering": 70,
+        "desatDistance": 10
+      }
+    },
+    {
+      "id": "blue-distance",
+      "name": "Blue Distance",
+      "set": {
+        "fogColor": "#7FA6D9",
+        "fogColorFar": "#4A6FA5",
+        "farColorMix": 85,
+        "desatDistance": 60,
+        "startDepth": 200,
+        "endDepth": 1500
+      }
+    },
+    {
+      "id": "ground-mist",
+      "name": "Ground Mist",
+      "set": {
+        "heightFog": 90,
+        "heightTop": 55,
+        "heightBottom": 100,
+        "startDepth": 600,
+        "endDepth": 2400,
+        "windX": 18,
+        "turbulence": 30
+      }
+    },
+    {
+      "id": "storm-front",
+      "name": "Storm Front",
+      "set": {
+        "fogColor": "#5A6570",
+        "fogColorFar": "#39424C",
+        "farColorMix": 70,
+        "turbulence": 65,
+        "windX": 55,
+        "maxFog": 95,
+        "scattering": 10
+      }
+    },
+    {
+      "id": "desert-heat-haze",
+      "name": "Desert Heat Haze",
+      "set": {
+        "fogColor": "#F2D8A8",
+        "startDepth": 700,
+        "endDepth": 3000,
+        "maxFog": 55,
+        "turbulence": 45,
+        "turbScale": 90,
+        "windX": 25
+      }
+    },
+    {
+      "id": "night-fog-glow",
+      "name": "Night Fog Glow",
+      "set": {
+        "fogColor": "#2A3648",
+        "fogColorFar": "#16202E",
+        "farColorMix": 75,
+        "scattering": 160,
+        "scatterThresh": 35,
+        "scatterRadius": 90
+      }
+    },
+    {
+      "id": "foreground-veil",
+      "name": "Foreground Veil",
+      "set": {
+        "reverseFog": true,
+        "startDepth": 200,
+        "endDepth": 1400,
+        "maxFog": 65,
+        "turbulence": 25
+      }
+    },
+    {
+      "id": "exponential-deep",
+      "name": "Exponential Deep",
+      "set": {
+        "densityCurve": 2,
+        "startDepth": 0,
+        "endDepth": 2200,
+        "fogDensity": 130
+      }
+    },
+    {
+      "id": "studio-backdrop",
+      "name": "Studio Backdrop",
+      "set": {
+        "depthSource": 4,
+        "startDepth": 300,
+        "endDepth": 1600,
+        "fogColor": "#C9D4E2",
+        "maxFog": 75,
+        "turbulence": 0
+      }
+    },
+    {
+      "id": "ground-plane-valley",
+      "name": "Ground Plane Valley",
+      "set": {
+        "depthSource": 3,
+        "startDepth": 200,
+        "endDepth": 1800,
+        "heightFog": 35,
+        "fogColor": "#D8E4DA"
+      }
+    },
+    {
+      "id": "scattering-sunbreak",
+      "name": "Scattering Sunbreak",
+      "set": {
+        "scattering": 220,
+        "scatterThresh": 30,
+        "scatterRadius": 140,
+        "startDepth": 400,
+        "endDepth": 2000,
+        "fogColor": "#F4E9D2"
+      }
+    }
+  ],
+  "passes": [
+    {
+      "shader": "pass1.frag",
+      "scale": 0.25,
+      "target": "fxa"
+    },
+    {
+      "shader": "pass2.frag",
+      "inputs": {
+        "fxa": "fxa"
+      }
+    }
+  ],
+  "margin": 64
+}

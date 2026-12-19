@@ -1,0 +1,770 @@
+{
+  "aureaPlugin": 3.1,
+  "id": "community.rbfx.aura",
+  "version": "2.0.0",
+  "author": "aurea-plugins (independent implementation)",
+  "name": {
+    "en": "Aura",
+    "pt-BR": "Aura"
+  },
+  "description": {
+    "en": "Procedural radio waves in 2.5D: polygon or star waves are born at a producer point, expand, spin and fade over their lifespan, rendered as lines, bands, surface or dots with gradient colour and turbulent noise. No AE 3D layers or camera. Independent counterpart of the Rowbyte tool \"Aura\" for AUREA, written from scratch. Not affiliated with or endorsed by Rowbyte.",
+    "pt-BR": "Procedural radio waves in 2.5D: polygon or star waves are born at a producer point, expand, spin and fade over their lifespan, rendered as lines, bands, surface or dots with gradient colour and turbulent noise. No AE 3D layers or camera. Equivalente independente da ferramenta \"Aura\" da Rowbyte para o AUREA, escrito do zero. Sem vinculo com a Rowbyte."
+  },
+  "category": "Rowbyte Generate",
+  "kind": "shader",
+  "params": [
+    {
+      "id": "producerPoint",
+      "type": "point",
+      "label": "Point Location",
+      "default": [
+        0.5,
+        0.5
+      ]
+    },
+    {
+      "id": "frequency",
+      "type": "float",
+      "label": "Frequency (waves/s)",
+      "default": 2.5,
+      "min": 0,
+      "max": 40
+    },
+    {
+      "id": "timeFactor",
+      "type": "float",
+      "label": "Time Factor",
+      "default": 1.0,
+      "min": 0,
+      "max": 4
+    },
+    {
+      "id": "sides",
+      "type": "int",
+      "label": "Polygon Sides",
+      "default": 64,
+      "min": 3,
+      "max": 128
+    },
+    {
+      "id": "starShape",
+      "type": "bool",
+      "label": "Star",
+      "default": false
+    },
+    {
+      "id": "starDepth",
+      "type": "float",
+      "label": "Star Depth (%)",
+      "default": 35,
+      "min": 0,
+      "max": 95
+    },
+    {
+      "id": "evenCurvature",
+      "type": "float",
+      "label": "Even Curvature (%)",
+      "default": 60,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "oddCurvature",
+      "type": "float",
+      "label": "Odd Curvature (%)",
+      "default": 60,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "renderMode",
+      "type": "enum",
+      "label": "Render Mode",
+      "options": [
+        "Line",
+        "Bands",
+        "Surface",
+        "Dots"
+      ],
+      "default": 0
+    },
+    {
+      "id": "numDots",
+      "type": "int",
+      "label": "Num of Dots",
+      "default": 90,
+      "min": 3,
+      "max": 720
+    },
+    {
+      "id": "startSize",
+      "type": "float",
+      "label": "Start Size (px)",
+      "default": 12,
+      "min": 0,
+      "max": 2000
+    },
+    {
+      "id": "endSize",
+      "type": "float",
+      "label": "End Size (px)",
+      "default": 430,
+      "min": 0,
+      "max": 4000
+    },
+    {
+      "id": "scaleCurve",
+      "type": "float",
+      "label": "Scale Over Time (curve)",
+      "default": 1.0,
+      "min": 0.2,
+      "max": 3
+    },
+    {
+      "id": "lifespan",
+      "type": "float",
+      "label": "Lifespan (s)",
+      "default": 3.2,
+      "min": 0.1,
+      "max": 30
+    },
+    {
+      "id": "waveColor",
+      "type": "color",
+      "label": "Color",
+      "default": "#7FD4FF"
+    },
+    {
+      "id": "gradientOverTime",
+      "type": "bool",
+      "label": "Color Gradient Over Time",
+      "default": true
+    },
+    {
+      "id": "waveGradient",
+      "type": "gradient",
+      "label": "Color Gradient"
+    },
+    {
+      "id": "colorMapLayer",
+      "type": "layerImage",
+      "label": "Color Map Layer"
+    },
+    {
+      "id": "useColorMap",
+      "type": "bool",
+      "label": "Use Color Map",
+      "default": false
+    },
+    {
+      "id": "gradientPosition",
+      "type": "enum",
+      "label": "Gradient Position",
+      "options": [
+        "Age of Each Wave",
+        "Relative to Age of All Waves"
+      ],
+      "default": 0
+    },
+    {
+      "id": "waveOpacity",
+      "type": "float",
+      "label": "Opacity (%)",
+      "default": 85,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "velocity",
+      "type": "float",
+      "label": "Velocity (px/s)",
+      "default": 0,
+      "min": -600,
+      "max": 600
+    },
+    {
+      "id": "velocityAngle",
+      "type": "angle",
+      "label": "Velocity Direction",
+      "default": 0,
+      "min": -360,
+      "max": 360
+    },
+    {
+      "id": "orientation",
+      "type": "angle",
+      "label": "Orientation (rotation)",
+      "default": 0,
+      "min": -360,
+      "max": 360
+    },
+    {
+      "id": "tiltX",
+      "type": "float",
+      "label": "Orientation Tilt X (%)",
+      "default": 0,
+      "min": 0,
+      "max": 92
+    },
+    {
+      "id": "spin",
+      "type": "float",
+      "label": "Spin (deg/s)",
+      "default": 6,
+      "min": -360,
+      "max": 360
+    },
+    {
+      "id": "thicknessStart",
+      "type": "float",
+      "label": "Thickness Start (px)",
+      "default": 2.5,
+      "min": 0,
+      "max": 80
+    },
+    {
+      "id": "thicknessEnd",
+      "type": "float",
+      "label": "Thickness End (px)",
+      "default": 1.2,
+      "min": 0,
+      "max": 80
+    },
+    {
+      "id": "curviness",
+      "type": "float",
+      "label": "Curviness (%)",
+      "default": 0,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "fadeIn",
+      "type": "float",
+      "label": "Fade In (s)",
+      "default": 0.35,
+      "min": 0,
+      "max": 10
+    },
+    {
+      "id": "fadeOut",
+      "type": "float",
+      "label": "Fade Out (s)",
+      "default": 0.9,
+      "min": 0,
+      "max": 10
+    },
+    {
+      "id": "noiseStartAmp",
+      "type": "float",
+      "label": "Noise Start Amplitude (px)",
+      "default": 0,
+      "min": 0,
+      "max": 300
+    },
+    {
+      "id": "noiseEndAmp",
+      "type": "float",
+      "label": "Noise End Amplitude (px)",
+      "default": 26,
+      "min": 0,
+      "max": 600
+    },
+    {
+      "id": "noiseComplexity",
+      "type": "float",
+      "label": "Noise Complexity",
+      "default": 2.2,
+      "min": 0.1,
+      "max": 12
+    },
+    {
+      "id": "noiseVariation",
+      "type": "float",
+      "label": "Noise Variation (%)",
+      "default": 55,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "noiseEvolution",
+      "type": "float",
+      "label": "Noise Evolution Rate",
+      "default": 0.35,
+      "min": 0,
+      "max": 4
+    },
+    {
+      "id": "noiseOctaves",
+      "type": "int",
+      "label": "Noise Octaves",
+      "default": 3,
+      "min": 1,
+      "max": 6
+    },
+    {
+      "id": "dofFactor",
+      "type": "float",
+      "label": "Depth of Field Factor (px)",
+      "default": 0,
+      "min": 0,
+      "max": 60
+    },
+    {
+      "id": "nearFade",
+      "type": "float",
+      "label": "Near Fade (px)",
+      "default": 0,
+      "min": 0,
+      "max": 1000
+    },
+    {
+      "id": "farFade",
+      "type": "float",
+      "label": "Far Fade (px)",
+      "default": 900,
+      "min": 0,
+      "max": 4000
+    },
+    {
+      "id": "compositeMode",
+      "type": "enum",
+      "label": "Composite",
+      "options": [
+        "Add Over Layer",
+        "Normal Over Layer",
+        "Screen Over Layer",
+        "Replace Layer"
+      ],
+      "default": 0
+    },
+    {
+      "id": "bgColor",
+      "type": "color",
+      "label": "Background Color",
+      "default": "#05070D"
+    },
+    {
+      "id": "seed",
+      "type": "float",
+      "label": "Noise Seed",
+      "default": 11,
+      "min": 0,
+      "max": 999
+    },
+    {
+      "id": "gradeBrightness",
+      "type": "float",
+      "label": "Grade: Brightness (%)",
+      "default": 100,
+      "min": 0,
+      "max": 300
+    },
+    {
+      "id": "gradeContrast",
+      "type": "float",
+      "label": "Grade: Contrast (%)",
+      "default": 100,
+      "min": 0,
+      "max": 300
+    },
+    {
+      "id": "gradeSaturation",
+      "type": "float",
+      "label": "Grade: Saturation (%)",
+      "default": 100,
+      "min": 0,
+      "max": 300
+    },
+    {
+      "id": "gradeHue",
+      "type": "angle",
+      "label": "Grade: Hue Shift",
+      "default": 0,
+      "min": -360,
+      "max": 360
+    },
+    {
+      "id": "gradeGamma",
+      "type": "float",
+      "label": "Grade: Gamma",
+      "default": 1.0,
+      "min": 0.2,
+      "max": 3
+    },
+    {
+      "id": "gradeTemperature",
+      "type": "float",
+      "label": "Grade: Temperature (%)",
+      "default": 0,
+      "min": -100,
+      "max": 100
+    },
+    {
+      "id": "gradeTint",
+      "type": "float",
+      "label": "Grade: Tint G-M (%)",
+      "default": 0,
+      "min": -100,
+      "max": 100
+    },
+    {
+      "id": "bloomAmount",
+      "type": "float",
+      "label": "Finish Bloom (%)",
+      "default": 0,
+      "min": 0,
+      "max": 300
+    },
+    {
+      "id": "bloomRadius",
+      "type": "float",
+      "label": "Finish Bloom Radius (px)",
+      "default": 36,
+      "min": 0,
+      "max": 300
+    },
+    {
+      "id": "bloomThreshold",
+      "type": "float",
+      "label": "Finish Bloom Threshold (%)",
+      "default": 60,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "grainAmount",
+      "type": "float",
+      "label": "Film Grain (%)",
+      "default": 0,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "grainSize",
+      "type": "float",
+      "label": "Grain Size (px)",
+      "default": 1.5,
+      "min": 0.5,
+      "max": 8
+    },
+    {
+      "id": "grainAnimated",
+      "type": "bool",
+      "label": "Animated Grain",
+      "default": true
+    },
+    {
+      "id": "vignetteAmount",
+      "type": "float",
+      "label": "Vignette (%)",
+      "default": 0,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "vignetteRadius",
+      "type": "float",
+      "label": "Vignette Radius (%)",
+      "default": 68,
+      "min": 5,
+      "max": 150
+    },
+    {
+      "id": "vignetteSoftness",
+      "type": "float",
+      "label": "Vignette Softness (%)",
+      "default": 45,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "pulseAmount",
+      "type": "float",
+      "label": "Pulse Animation (%)",
+      "default": 0,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "pulseSpeed",
+      "type": "float",
+      "label": "Pulse Speed (Hz)",
+      "default": 0.5,
+      "min": 0,
+      "max": 10
+    },
+    {
+      "id": "masterBlendMode",
+      "type": "enum",
+      "label": "Master Blend Mode",
+      "options": [
+        "Normal",
+        "Add",
+        "Screen",
+        "Overlay",
+        "Soft Light",
+        "Lighten",
+        "Multiply"
+      ],
+      "default": 0
+    },
+    {
+      "id": "masterMix",
+      "type": "float",
+      "label": "Master Mix With Original (%)",
+      "default": 100,
+      "min": 0,
+      "max": 100
+    }
+  ],
+  "presets": [
+    {
+      "id": "default",
+      "name": "Default",
+      "set": {
+        "producerPoint": [
+          0.5,
+          0.5
+        ],
+        "frequency": 2.5,
+        "timeFactor": 1.0,
+        "sides": 64,
+        "starShape": false,
+        "starDepth": 35,
+        "evenCurvature": 60,
+        "oddCurvature": 60,
+        "renderMode": 0,
+        "numDots": 90,
+        "startSize": 12,
+        "endSize": 430,
+        "scaleCurve": 1.0,
+        "lifespan": 3.2,
+        "waveColor": "#7FD4FF",
+        "gradientOverTime": true,
+        "useColorMap": false,
+        "gradientPosition": 0,
+        "waveOpacity": 85,
+        "velocity": 0,
+        "velocityAngle": 0,
+        "orientation": 0,
+        "tiltX": 0,
+        "spin": 6,
+        "thicknessStart": 2.5,
+        "thicknessEnd": 1.2,
+        "curviness": 0,
+        "fadeIn": 0.35,
+        "fadeOut": 0.9,
+        "noiseStartAmp": 0,
+        "noiseEndAmp": 26,
+        "noiseComplexity": 2.2,
+        "noiseVariation": 55,
+        "noiseEvolution": 0.35,
+        "noiseOctaves": 3,
+        "dofFactor": 0,
+        "nearFade": 0,
+        "farFade": 900,
+        "compositeMode": 0,
+        "bgColor": "#05070D",
+        "seed": 11,
+        "gradeBrightness": 100,
+        "gradeContrast": 100,
+        "gradeSaturation": 100,
+        "gradeHue": 0,
+        "gradeGamma": 1.0,
+        "gradeTemperature": 0,
+        "gradeTint": 0,
+        "bloomAmount": 0,
+        "bloomRadius": 36,
+        "bloomThreshold": 60,
+        "grainAmount": 0,
+        "grainSize": 1.5,
+        "grainAnimated": true,
+        "vignetteAmount": 0,
+        "vignetteRadius": 68,
+        "vignetteSoftness": 45,
+        "pulseAmount": 0,
+        "pulseSpeed": 0.5,
+        "masterBlendMode": 0,
+        "masterMix": 100
+      }
+    },
+    {
+      "id": "sonar-rings",
+      "name": "Sonar Rings",
+      "set": {
+        "sides": 64,
+        "frequency": 1.2,
+        "lifespan": 4,
+        "endSize": 520,
+        "waveColor": "#54E0C8",
+        "gradientOverTime": false,
+        "noiseEndAmp": 0,
+        "thicknessStart": 3,
+        "thicknessEnd": 1
+      }
+    },
+    {
+      "id": "hexagon-pulse",
+      "name": "Hexagon Pulse",
+      "set": {
+        "sides": 6,
+        "evenCurvature": 0,
+        "oddCurvature": 0,
+        "frequency": 2,
+        "endSize": 460,
+        "spin": 14,
+        "waveColor": "#FFB84D",
+        "gradientOverTime": false
+      }
+    },
+    {
+      "id": "star-burst-bands",
+      "name": "Star Burst Bands",
+      "set": {
+        "sides": 9,
+        "starShape": true,
+        "starDepth": 55,
+        "renderMode": 1,
+        "frequency": 3,
+        "lifespan": 2.4,
+        "endSize": 480,
+        "spin": -20
+      }
+    },
+    {
+      "id": "dot-orbitals",
+      "name": "Dot Orbitals",
+      "set": {
+        "renderMode": 3,
+        "numDots": 140,
+        "frequency": 1.6,
+        "endSize": 500,
+        "thicknessStart": 5,
+        "thicknessEnd": 3,
+        "spin": 10
+      }
+    },
+    {
+      "id": "surface-bloom",
+      "name": "Surface Bloom",
+      "set": {
+        "renderMode": 2,
+        "frequency": 1,
+        "lifespan": 5,
+        "endSize": 560,
+        "waveOpacity": 55,
+        "noiseEndAmp": 60
+      }
+    },
+    {
+      "id": "triangle-tunnel",
+      "name": "Triangle Tunnel",
+      "set": {
+        "sides": 3,
+        "evenCurvature": 8,
+        "oddCurvature": 8,
+        "frequency": 4,
+        "lifespan": 2,
+        "endSize": 620,
+        "tiltX": 38,
+        "spin": 24
+      }
+    },
+    {
+      "id": "square-waves",
+      "name": "Square Waves",
+      "set": {
+        "sides": 4,
+        "evenCurvature": 0,
+        "oddCurvature": 0,
+        "orientation": 45,
+        "frequency": 2.2,
+        "endSize": 480,
+        "waveColor": "#B18CFF",
+        "gradientOverTime": false
+      }
+    },
+    {
+      "id": "high-frequency-field",
+      "name": "High Frequency Field",
+      "set": {
+        "frequency": 14,
+        "lifespan": 1.6,
+        "endSize": 420,
+        "thicknessStart": 1.2,
+        "thicknessEnd": 0.6,
+        "waveOpacity": 60,
+        "noiseEndAmp": 14
+      }
+    },
+    {
+      "id": "slow-nebula-rings",
+      "name": "Slow Nebula Rings",
+      "set": {
+        "frequency": 0.5,
+        "lifespan": 9,
+        "endSize": 700,
+        "noiseEndAmp": 120,
+        "noiseComplexity": 1.4,
+        "thicknessStart": 7,
+        "thicknessEnd": 3,
+        "bloomAmount": 90
+      }
+    },
+    {
+      "id": "drifting-producer",
+      "name": "Drifting Producer",
+      "set": {
+        "velocity": 55,
+        "velocityAngle": 90,
+        "frequency": 3,
+        "lifespan": 3,
+        "endSize": 380
+      }
+    },
+    {
+      "id": "tilted-disc",
+      "name": "Tilted Disc",
+      "set": {
+        "tiltX": 68,
+        "frequency": 2.4,
+        "endSize": 560,
+        "spin": 18,
+        "thicknessStart": 3
+      }
+    },
+    {
+      "id": "mono-ink-waves",
+      "name": "Mono Ink Waves",
+      "set": {
+        "waveColor": "#111111",
+        "gradientOverTime": false,
+        "compositeMode": 1,
+        "bgColor": "#F4F1EA",
+        "noiseEndAmp": 8
+      }
+    },
+    {
+      "id": "curvy-mask-waves",
+      "name": "Curvy Mask Waves",
+      "set": {
+        "curviness": 70,
+        "sides": 7,
+        "starShape": true,
+        "starDepth": 30,
+        "evenCurvature": 85,
+        "oddCurvature": 20,
+        "frequency": 2,
+        "noiseEndAmp": 40
+      }
+    }
+  ],
+  "passes": [
+    {
+      "shader": "pass1.frag"
+    }
+  ],
+  "margin": 160
+}

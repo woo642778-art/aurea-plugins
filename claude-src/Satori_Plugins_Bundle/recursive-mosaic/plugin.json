@@ -1,0 +1,641 @@
+{
+  "aureaPlugin": 3.1,
+  "id": "community.safx.recursive-mosaic",
+  "version": "2.0.0",
+  "author": "aurea-plugins (independent implementation)",
+  "name": {
+    "en": "Recursive Mosaic",
+    "pt-BR": "Recursive Mosaic"
+  },
+  "description": {
+    "en": "Pixelization that subdivides a grid recursively: detailed areas split into finer blocks while flat areas stay coarse, preserving or discarding as much detail as you like. Also great for JPEG-artifact looks. Independent counterpart of the Satori tool \"Recursive Mosaic\" for AUREA, written from scratch. Not affiliated with or endorsed by Satori.",
+    "pt-BR": "Pixelization that subdivides a grid recursively: detailed areas split into finer blocks while flat areas stay coarse, preserving or discarding as much detail as you like. Also great for JPEG-artifact looks. Equivalente independente da ferramenta \"Recursive Mosaic\" da Satori para o AUREA, escrito do zero. Sem vinculo com a Satori."
+  },
+  "category": "Satori Stylize",
+  "kind": "shader",
+  "params": [
+    {
+      "id": "channels",
+      "type": "enum",
+      "label": "Channels",
+      "options": [
+        "Luminosity",
+        "RGB",
+        "Red",
+        "Green",
+        "Blue",
+        "Alpha"
+      ],
+      "default": 0
+    },
+    {
+      "id": "mosaicIntensity",
+      "type": "float",
+      "label": "Mosaic Intensity",
+      "default": 0.55,
+      "min": 0,
+      "max": 1
+    },
+    {
+      "id": "intensitySource",
+      "type": "layerImage",
+      "label": "Intensity Source"
+    },
+    {
+      "id": "gridWidth",
+      "type": "int",
+      "label": "Grid Width",
+      "default": 8,
+      "min": 1,
+      "max": 64
+    },
+    {
+      "id": "gridHeight",
+      "type": "int",
+      "label": "Grid Height",
+      "default": 8,
+      "min": 1,
+      "max": 64
+    },
+    {
+      "id": "maxIterations",
+      "type": "int",
+      "label": "Maximum Iterations",
+      "default": 5,
+      "min": 0,
+      "max": 10
+    },
+    {
+      "id": "curveType",
+      "type": "enum",
+      "label": "Curve",
+      "options": [
+        "Linear Ramp Up",
+        "Linear Ramp Down",
+        "Sine Half Phase",
+        "Sine Quarter Phase",
+        "Triangle",
+        "Sine Full Phase",
+        "Exponential Up",
+        "Exponential Down"
+      ],
+      "default": 0
+    },
+    {
+      "id": "curvePhase",
+      "type": "float",
+      "label": "Curve Phase (deg)",
+      "default": 0,
+      "min": -720,
+      "max": 720
+    },
+    {
+      "id": "curveSmoothness",
+      "type": "float",
+      "label": "Curve Smoothness (%)",
+      "default": 20,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "curveFloor",
+      "type": "float",
+      "label": "Curve Floor (%)",
+      "default": 0,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "curvePhaseSplit",
+      "type": "float",
+      "label": "Curve Phase Split (RGB) (deg)",
+      "default": 0,
+      "min": -360,
+      "max": 360
+    },
+    {
+      "id": "detailSensitivity",
+      "type": "float",
+      "label": "Detail Sensitivity (%)",
+      "default": 100,
+      "min": 10,
+      "max": 400
+    },
+    {
+      "id": "detailBlur",
+      "type": "float",
+      "label": "Detail Blur (px)",
+      "default": 5,
+      "min": 0,
+      "max": 64
+    },
+    {
+      "id": "fillMode",
+      "type": "enum",
+      "label": "Block Fill",
+      "options": [
+        "Average Color",
+        "Center Sample",
+        "Gradient",
+        "JPEG-ish DCT"
+      ],
+      "default": 0
+    },
+    {
+      "id": "jpegQuality",
+      "type": "float",
+      "label": "JPEG Quality (%)",
+      "default": 35,
+      "min": 1,
+      "max": 100
+    },
+    {
+      "id": "colorJitter",
+      "type": "float",
+      "label": "Color Jitter (%)",
+      "default": 0,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "borderWidth",
+      "type": "float",
+      "label": "Border Width (px)",
+      "default": 0,
+      "min": 0,
+      "max": 24
+    },
+    {
+      "id": "borderColor",
+      "type": "color",
+      "label": "Border Color",
+      "default": "#14120E"
+    },
+    {
+      "id": "borderOpacity",
+      "type": "float",
+      "label": "Border Opacity (%)",
+      "default": 60,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "blockGap",
+      "type": "float",
+      "label": "Block Gap (px)",
+      "default": 0,
+      "min": 0,
+      "max": 32
+    },
+    {
+      "id": "evolutionSpeed",
+      "type": "float",
+      "label": "Evolution Speed (deg/s)",
+      "default": 0,
+      "min": -360,
+      "max": 360
+    },
+    {
+      "id": "minBlockPx",
+      "type": "float",
+      "label": "Minimum Block Size (px)",
+      "default": 2,
+      "min": 1,
+      "max": 64
+    },
+    {
+      "id": "showLevels",
+      "type": "bool",
+      "label": "Show Recursion Levels",
+      "default": false
+    },
+    {
+      "id": "keepAlpha",
+      "type": "bool",
+      "label": "Keep Source Alpha",
+      "default": true
+    },
+    {
+      "id": "intensityBlack",
+      "type": "float",
+      "label": "Intensity Input Black (%)",
+      "default": 0,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "intensityWhite",
+      "type": "float",
+      "label": "Intensity Input White (%)",
+      "default": 100,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "invertIntensity",
+      "type": "bool",
+      "label": "Invert Intensity",
+      "default": false
+    },
+    {
+      "id": "thresholdGamma",
+      "type": "float",
+      "label": "Threshold Gamma",
+      "default": 1.0,
+      "min": 0.2,
+      "max": 3
+    },
+    {
+      "id": "blockSaturation",
+      "type": "float",
+      "label": "Block Saturation (%)",
+      "default": 100,
+      "min": 0,
+      "max": 300
+    },
+    {
+      "id": "blockContrast",
+      "type": "float",
+      "label": "Block Contrast (%)",
+      "default": 100,
+      "min": 0,
+      "max": 300
+    },
+    {
+      "id": "seed",
+      "type": "float",
+      "label": "Random Seed",
+      "default": 6,
+      "min": 0,
+      "max": 9999
+    },
+    {
+      "id": "gradeBrightness",
+      "type": "float",
+      "label": "Grade: Brightness (%)",
+      "default": 100,
+      "min": 0,
+      "max": 300
+    },
+    {
+      "id": "gradeContrast",
+      "type": "float",
+      "label": "Grade: Contrast (%)",
+      "default": 100,
+      "min": 0,
+      "max": 300
+    },
+    {
+      "id": "gradeSaturation",
+      "type": "float",
+      "label": "Grade: Saturation (%)",
+      "default": 100,
+      "min": 0,
+      "max": 300
+    },
+    {
+      "id": "gradeHue",
+      "type": "angle",
+      "label": "Grade: Hue Shift",
+      "default": 0,
+      "min": -360,
+      "max": 360
+    },
+    {
+      "id": "gradeGamma",
+      "type": "float",
+      "label": "Grade: Gamma",
+      "default": 1.0,
+      "min": 0.2,
+      "max": 3
+    },
+    {
+      "id": "gradeTemperature",
+      "type": "float",
+      "label": "Grade: Temperature (%)",
+      "default": 0,
+      "min": -100,
+      "max": 100
+    },
+    {
+      "id": "gradeTint",
+      "type": "float",
+      "label": "Grade: Tint G-M (%)",
+      "default": 0,
+      "min": -100,
+      "max": 100
+    },
+    {
+      "id": "bloomAmount",
+      "type": "float",
+      "label": "Finish Bloom (%)",
+      "default": 0,
+      "min": 0,
+      "max": 300
+    },
+    {
+      "id": "bloomRadius",
+      "type": "float",
+      "label": "Finish Bloom Radius (px)",
+      "default": 36,
+      "min": 0,
+      "max": 300
+    },
+    {
+      "id": "bloomThreshold",
+      "type": "float",
+      "label": "Finish Bloom Threshold (%)",
+      "default": 60,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "grainAmount",
+      "type": "float",
+      "label": "Film Grain (%)",
+      "default": 0,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "grainSize",
+      "type": "float",
+      "label": "Grain Size (px)",
+      "default": 1.5,
+      "min": 0.5,
+      "max": 8
+    },
+    {
+      "id": "grainAnimated",
+      "type": "bool",
+      "label": "Animated Grain",
+      "default": true
+    },
+    {
+      "id": "vignetteAmount",
+      "type": "float",
+      "label": "Vignette (%)",
+      "default": 0,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "vignetteRadius",
+      "type": "float",
+      "label": "Vignette Radius (%)",
+      "default": 68,
+      "min": 5,
+      "max": 150
+    },
+    {
+      "id": "vignetteSoftness",
+      "type": "float",
+      "label": "Vignette Softness (%)",
+      "default": 45,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "pulseAmount",
+      "type": "float",
+      "label": "Pulse Animation (%)",
+      "default": 0,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "pulseSpeed",
+      "type": "float",
+      "label": "Pulse Speed (Hz)",
+      "default": 0.5,
+      "min": 0,
+      "max": 10
+    },
+    {
+      "id": "masterBlendMode",
+      "type": "enum",
+      "label": "Master Blend Mode",
+      "options": [
+        "Normal",
+        "Add",
+        "Screen",
+        "Overlay",
+        "Soft Light",
+        "Lighten",
+        "Multiply"
+      ],
+      "default": 0
+    },
+    {
+      "id": "masterMix",
+      "type": "float",
+      "label": "Master Mix With Original (%)",
+      "default": 100,
+      "min": 0,
+      "max": 100
+    }
+  ],
+  "presets": [
+    {
+      "id": "default",
+      "name": "Default",
+      "set": {
+        "channels": 0,
+        "mosaicIntensity": 0.55,
+        "gridWidth": 8,
+        "gridHeight": 8,
+        "maxIterations": 5,
+        "curveType": 0,
+        "curvePhase": 0,
+        "curveSmoothness": 20,
+        "curveFloor": 0,
+        "curvePhaseSplit": 0,
+        "detailSensitivity": 100,
+        "detailBlur": 5,
+        "fillMode": 0,
+        "jpegQuality": 35,
+        "colorJitter": 0,
+        "borderWidth": 0,
+        "borderColor": "#14120E",
+        "borderOpacity": 60,
+        "blockGap": 0,
+        "evolutionSpeed": 0,
+        "minBlockPx": 2,
+        "showLevels": false,
+        "keepAlpha": true,
+        "intensityBlack": 0,
+        "intensityWhite": 100,
+        "invertIntensity": false,
+        "thresholdGamma": 1.0,
+        "blockSaturation": 100,
+        "blockContrast": 100,
+        "seed": 6,
+        "gradeBrightness": 100,
+        "gradeContrast": 100,
+        "gradeSaturation": 100,
+        "gradeHue": 0,
+        "gradeGamma": 1.0,
+        "gradeTemperature": 0,
+        "gradeTint": 0,
+        "bloomAmount": 0,
+        "bloomRadius": 36,
+        "bloomThreshold": 60,
+        "grainAmount": 0,
+        "grainSize": 1.5,
+        "grainAnimated": true,
+        "vignetteAmount": 0,
+        "vignetteRadius": 68,
+        "vignetteSoftness": 45,
+        "pulseAmount": 0,
+        "pulseSpeed": 0.5,
+        "masterBlendMode": 0,
+        "masterMix": 100
+      }
+    },
+    {
+      "id": "detail-mosaic",
+      "name": "Detail Mosaic",
+      "set": {
+        "mosaicIntensity": 0.45,
+        "maxIterations": 6
+      }
+    },
+    {
+      "id": "coarse-quadtree",
+      "name": "Coarse Quadtree",
+      "set": {
+        "mosaicIntensity": 0.8,
+        "gridWidth": 5,
+        "gridHeight": 5,
+        "maxIterations": 3
+      }
+    },
+    {
+      "id": "fine-detail-kept",
+      "name": "Fine Detail Kept",
+      "set": {
+        "mosaicIntensity": 0.3,
+        "gridWidth": 12,
+        "gridHeight": 12,
+        "maxIterations": 7,
+        "detailSensitivity": 150
+      }
+    },
+    {
+      "id": "almost-original",
+      "name": "Almost Original",
+      "set": {
+        "mosaicIntensity": 0.12,
+        "maxIterations": 8
+      }
+    },
+    {
+      "id": "largest-blocks-only",
+      "name": "Largest Blocks Only",
+      "set": {
+        "mosaicIntensity": 1.0,
+        "gridWidth": 6,
+        "gridHeight": 6,
+        "maxIterations": 4
+      }
+    },
+    {
+      "id": "jpeg-artifacts",
+      "name": "JPEG Artifacts",
+      "set": {
+        "fillMode": 3,
+        "jpegQuality": 28,
+        "mosaicIntensity": 0.6,
+        "gridWidth": 16,
+        "gridHeight": 16,
+        "maxIterations": 2
+      }
+    },
+    {
+      "id": "heavy-jpeg",
+      "name": "Heavy JPEG",
+      "set": {
+        "fillMode": 3,
+        "jpegQuality": 8,
+        "mosaicIntensity": 0.75,
+        "gridWidth": 10,
+        "gridHeight": 10,
+        "maxIterations": 1,
+        "colorJitter": 12
+      }
+    },
+    {
+      "id": "outlined-tree",
+      "name": "Outlined Tree",
+      "set": {
+        "borderWidth": 2,
+        "borderOpacity": 75,
+        "mosaicIntensity": 0.55,
+        "maxIterations": 5
+      }
+    },
+    {
+      "id": "rgb-split-mosaic",
+      "name": "RGB Split Mosaic",
+      "set": {
+        "channels": 1,
+        "curvePhaseSplit": 60,
+        "mosaicIntensity": 0.6,
+        "maxIterations": 5
+      }
+    },
+    {
+      "id": "gradient-blocks",
+      "name": "Gradient Blocks",
+      "set": {
+        "fillMode": 2,
+        "mosaicIntensity": 0.5,
+        "maxIterations": 5
+      }
+    },
+    {
+      "id": "pop-tiles",
+      "name": "Pop Tiles",
+      "set": {
+        "colorJitter": 28,
+        "blockGap": 3,
+        "mosaicIntensity": 0.65,
+        "gridWidth": 7,
+        "gridHeight": 7
+      }
+    },
+    {
+      "id": "animated-evolution",
+      "name": "Animated Evolution",
+      "set": {
+        "evolutionSpeed": 40,
+        "curveType": 2,
+        "mosaicIntensity": 0.6,
+        "maxIterations": 5
+      }
+    },
+    {
+      "id": "level-view",
+      "name": "Level View",
+      "set": {
+        "showLevels": true,
+        "mosaicIntensity": 0.55,
+        "maxIterations": 6
+      }
+    }
+  ],
+  "passes": [
+    {
+      "shader": "pass1.frag",
+      "scale": 0.5,
+      "target": "fxa"
+    },
+    {
+      "shader": "pass2.frag",
+      "inputs": {
+        "fxa": "fxa"
+      }
+    }
+  ],
+  "margin": 32
+}

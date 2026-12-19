@@ -1,0 +1,683 @@
+{
+  "aureaPlugin": 3.1,
+  "id": "community.safx.geometric-filter",
+  "version": "2.0.0",
+  "author": "aurea-plugins (independent implementation)",
+  "name": {
+    "en": "Geometric Filter",
+    "pt-BR": "Geometric Filter"
+  },
+  "description": {
+    "en": "Rebuilds footage from many geometric shapes (lines, curves, triangles, squares, circles, rectangles) that follow similar colours and trace contours for a hand-drawn style. Shader approximation of the original proximity matching. Independent counterpart of the Satori tool \"Geometric Filter\" for AUREA, written from scratch. Not affiliated with or endorsed by Satori.",
+    "pt-BR": "Rebuilds footage from many geometric shapes (lines, curves, triangles, squares, circles, rectangles) that follow similar colours and trace contours for a hand-drawn style. Shader approximation of the original proximity matching. Equivalente independente da ferramenta \"Geometric Filter\" da Satori para o AUREA, escrito do zero. Sem vinculo com a Satori."
+  },
+  "category": "Satori Stylize",
+  "kind": "shader",
+  "params": [
+    {
+      "id": "filterIntensity",
+      "type": "float",
+      "label": "Filter Intensity (%)",
+      "default": 100,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "shapeType",
+      "type": "enum",
+      "label": "Shape: Shape Type",
+      "options": [
+        "Lines",
+        "Curves",
+        "Triangles",
+        "Squares",
+        "Circles",
+        "Rectangles"
+      ],
+      "default": 2
+    },
+    {
+      "id": "shapeCount",
+      "type": "float",
+      "label": "Shape: Count (%)",
+      "default": 55,
+      "min": 1,
+      "max": 100
+    },
+    {
+      "id": "recursionSteps",
+      "type": "int",
+      "label": "Shape: Recursion Steps",
+      "default": 3,
+      "min": 0,
+      "max": 12
+    },
+    {
+      "id": "shapeSize",
+      "type": "float",
+      "label": "Shape: Size (px)",
+      "default": 34,
+      "min": 4,
+      "max": 400
+    },
+    {
+      "id": "sizeGrowth",
+      "type": "float",
+      "label": "Shape: Size Growth (%)",
+      "default": 45,
+      "min": 0,
+      "max": 300
+    },
+    {
+      "id": "lineWidth",
+      "type": "float",
+      "label": "Shape: Line Width (px)",
+      "default": 3.5,
+      "min": 0.25,
+      "max": 64
+    },
+    {
+      "id": "shapeFill",
+      "type": "bool",
+      "label": "Shape: Fill",
+      "default": true
+    },
+    {
+      "id": "shapeOpacity",
+      "type": "float",
+      "label": "Shape: Opacity (%)",
+      "default": 88,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "startingAngle",
+      "type": "angle",
+      "label": "Shape: Starting Angle",
+      "default": 0,
+      "min": -360,
+      "max": 360
+    },
+    {
+      "id": "angleRandomize",
+      "type": "float",
+      "label": "Shape: Angle Randomize (%)",
+      "default": 35,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "angleRange",
+      "type": "float",
+      "label": "Shape: Angle Range (deg)",
+      "default": 70,
+      "min": 0,
+      "max": 360
+    },
+    {
+      "id": "matchAccuracy",
+      "type": "float",
+      "label": "Matching: Accuracy (%)",
+      "default": 62,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "fadeType",
+      "type": "enum",
+      "label": "Matching: Fade Type",
+      "options": [
+        "None",
+        "By Size",
+        "By Recursion",
+        "By Luminosity"
+      ],
+      "default": 1
+    },
+    {
+      "id": "minLuminosity",
+      "type": "float",
+      "label": "Matching: Minimum Luminosity (%)",
+      "default": 0,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "maxLuminosity",
+      "type": "float",
+      "label": "Matching: Maximum Luminosity (%)",
+      "default": 100,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "positionStrategy",
+      "type": "enum",
+      "label": "Starting Position Strategy",
+      "options": [
+        "Random",
+        "Stable Random",
+        "Grid"
+      ],
+      "default": 2
+    },
+    {
+      "id": "gridRandomization",
+      "type": "float",
+      "label": "Grid Randomization (%)",
+      "default": 45,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "seed",
+      "type": "float",
+      "label": "Random Seed (Evolution)",
+      "default": 5,
+      "min": 0,
+      "max": 9999
+    },
+    {
+      "id": "compositeOriginal",
+      "type": "bool",
+      "label": "Composite On Original",
+      "default": false
+    },
+    {
+      "id": "skipFrames",
+      "type": "float",
+      "label": "Skip Frame(s)",
+      "default": 0,
+      "min": 0,
+      "max": 12
+    },
+    {
+      "id": "colorJitter",
+      "type": "float",
+      "label": "Color Jitter (%)",
+      "default": 8,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "outlineWidth",
+      "type": "float",
+      "label": "Outline Width (px)",
+      "default": 0,
+      "min": 0,
+      "max": 24
+    },
+    {
+      "id": "outlineColor",
+      "type": "color",
+      "label": "Outline Color",
+      "default": "#1A1712"
+    },
+    {
+      "id": "outlineOpacity",
+      "type": "float",
+      "label": "Outline Opacity (%)",
+      "default": 55,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "backgroundMode",
+      "type": "enum",
+      "label": "Background",
+      "options": [
+        "Paper",
+        "Transparent",
+        "Original (soft)"
+      ],
+      "default": 0
+    },
+    {
+      "id": "paperColor",
+      "type": "color",
+      "label": "Paper Color",
+      "default": "#F2EDE0"
+    },
+    {
+      "id": "edgeAlign",
+      "type": "float",
+      "label": "Align To Contours (%)",
+      "default": 65,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "detailBoost",
+      "type": "float",
+      "label": "Detail Areas: Extra Shapes (%)",
+      "default": 40,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "boilRate",
+      "type": "float",
+      "label": "Boil Rate (Hz)",
+      "default": 0,
+      "min": 0,
+      "max": 24
+    },
+    {
+      "id": "softness",
+      "type": "float",
+      "label": "Shape Softness (px)",
+      "default": 1.2,
+      "min": 0,
+      "max": 24
+    },
+    {
+      "id": "aspectRatio",
+      "type": "float",
+      "label": "Shape Aspect Ratio (%)",
+      "default": 100,
+      "min": 10,
+      "max": 400
+    },
+    {
+      "id": "keepAlpha",
+      "type": "bool",
+      "label": "Keep Source Alpha",
+      "default": true
+    },
+    {
+      "id": "gradeBrightness",
+      "type": "float",
+      "label": "Grade: Brightness (%)",
+      "default": 100,
+      "min": 0,
+      "max": 300
+    },
+    {
+      "id": "gradeContrast",
+      "type": "float",
+      "label": "Grade: Contrast (%)",
+      "default": 100,
+      "min": 0,
+      "max": 300
+    },
+    {
+      "id": "gradeSaturation",
+      "type": "float",
+      "label": "Grade: Saturation (%)",
+      "default": 100,
+      "min": 0,
+      "max": 300
+    },
+    {
+      "id": "gradeHue",
+      "type": "angle",
+      "label": "Grade: Hue Shift",
+      "default": 0,
+      "min": -360,
+      "max": 360
+    },
+    {
+      "id": "gradeGamma",
+      "type": "float",
+      "label": "Grade: Gamma",
+      "default": 1.0,
+      "min": 0.2,
+      "max": 3
+    },
+    {
+      "id": "gradeTemperature",
+      "type": "float",
+      "label": "Grade: Temperature (%)",
+      "default": 0,
+      "min": -100,
+      "max": 100
+    },
+    {
+      "id": "gradeTint",
+      "type": "float",
+      "label": "Grade: Tint G-M (%)",
+      "default": 0,
+      "min": -100,
+      "max": 100
+    },
+    {
+      "id": "bloomAmount",
+      "type": "float",
+      "label": "Finish Bloom (%)",
+      "default": 0,
+      "min": 0,
+      "max": 300
+    },
+    {
+      "id": "bloomRadius",
+      "type": "float",
+      "label": "Finish Bloom Radius (px)",
+      "default": 36,
+      "min": 0,
+      "max": 300
+    },
+    {
+      "id": "bloomThreshold",
+      "type": "float",
+      "label": "Finish Bloom Threshold (%)",
+      "default": 60,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "grainAmount",
+      "type": "float",
+      "label": "Film Grain (%)",
+      "default": 0,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "grainSize",
+      "type": "float",
+      "label": "Grain Size (px)",
+      "default": 1.5,
+      "min": 0.5,
+      "max": 8
+    },
+    {
+      "id": "grainAnimated",
+      "type": "bool",
+      "label": "Animated Grain",
+      "default": true
+    },
+    {
+      "id": "vignetteAmount",
+      "type": "float",
+      "label": "Vignette (%)",
+      "default": 0,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "vignetteRadius",
+      "type": "float",
+      "label": "Vignette Radius (%)",
+      "default": 68,
+      "min": 5,
+      "max": 150
+    },
+    {
+      "id": "vignetteSoftness",
+      "type": "float",
+      "label": "Vignette Softness (%)",
+      "default": 45,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "pulseAmount",
+      "type": "float",
+      "label": "Pulse Animation (%)",
+      "default": 0,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "pulseSpeed",
+      "type": "float",
+      "label": "Pulse Speed (Hz)",
+      "default": 0.5,
+      "min": 0,
+      "max": 10
+    },
+    {
+      "id": "masterBlendMode",
+      "type": "enum",
+      "label": "Master Blend Mode",
+      "options": [
+        "Normal",
+        "Add",
+        "Screen",
+        "Overlay",
+        "Soft Light",
+        "Lighten",
+        "Multiply"
+      ],
+      "default": 0
+    },
+    {
+      "id": "masterMix",
+      "type": "float",
+      "label": "Master Mix With Original (%)",
+      "default": 100,
+      "min": 0,
+      "max": 100
+    }
+  ],
+  "presets": [
+    {
+      "id": "default",
+      "name": "Default",
+      "set": {
+        "filterIntensity": 100,
+        "shapeType": 2,
+        "shapeCount": 55,
+        "recursionSteps": 3,
+        "shapeSize": 34,
+        "sizeGrowth": 45,
+        "lineWidth": 3.5,
+        "shapeFill": true,
+        "shapeOpacity": 88,
+        "startingAngle": 0,
+        "angleRandomize": 35,
+        "angleRange": 70,
+        "matchAccuracy": 62,
+        "fadeType": 1,
+        "minLuminosity": 0,
+        "maxLuminosity": 100,
+        "positionStrategy": 2,
+        "gridRandomization": 45,
+        "seed": 5,
+        "compositeOriginal": false,
+        "skipFrames": 0,
+        "colorJitter": 8,
+        "outlineWidth": 0,
+        "outlineColor": "#1A1712",
+        "outlineOpacity": 55,
+        "backgroundMode": 0,
+        "paperColor": "#F2EDE0",
+        "edgeAlign": 65,
+        "detailBoost": 40,
+        "boilRate": 0,
+        "softness": 1.2,
+        "aspectRatio": 100,
+        "keepAlpha": true,
+        "gradeBrightness": 100,
+        "gradeContrast": 100,
+        "gradeSaturation": 100,
+        "gradeHue": 0,
+        "gradeGamma": 1.0,
+        "gradeTemperature": 0,
+        "gradeTint": 0,
+        "bloomAmount": 0,
+        "bloomRadius": 36,
+        "bloomThreshold": 60,
+        "grainAmount": 0,
+        "grainSize": 1.5,
+        "grainAnimated": true,
+        "vignetteAmount": 0,
+        "vignetteRadius": 68,
+        "vignetteSoftness": 45,
+        "pulseAmount": 0,
+        "pulseSpeed": 0.5,
+        "masterBlendMode": 0,
+        "masterMix": 100
+      }
+    },
+    {
+      "id": "low-poly-triangles",
+      "name": "Low Poly Triangles",
+      "set": {
+        "shapeType": 2,
+        "shapeSize": 52,
+        "shapeCount": 45,
+        "recursionSteps": 1,
+        "matchAccuracy": 70
+      }
+    },
+    {
+      "id": "circle-pointillism",
+      "name": "Circle Pointillism",
+      "set": {
+        "shapeType": 4,
+        "shapeSize": 22,
+        "shapeCount": 85,
+        "shapeOpacity": 75,
+        "gridRandomization": 80
+      }
+    },
+    {
+      "id": "square-tiles",
+      "name": "Square Tiles",
+      "set": {
+        "shapeType": 3,
+        "shapeSize": 40,
+        "shapeCount": 60,
+        "positionStrategy": 2,
+        "gridRandomization": 8,
+        "outlineWidth": 2
+      }
+    },
+    {
+      "id": "rectangle-mosaic",
+      "name": "Rectangle Mosaic",
+      "set": {
+        "shapeType": 5,
+        "shapeSize": 46,
+        "aspectRatio": 190,
+        "shapeCount": 55,
+        "startingAngle": 0
+      }
+    },
+    {
+      "id": "contour-lines",
+      "name": "Contour Lines",
+      "set": {
+        "shapeType": 0,
+        "shapeSize": 58,
+        "lineWidth": 3,
+        "recursionSteps": 8,
+        "shapeFill": false,
+        "edgeAlign": 95,
+        "compositeOriginal": true,
+        "backgroundMode": 2
+      }
+    },
+    {
+      "id": "curved-brush-strokes",
+      "name": "Curved Brush Strokes",
+      "set": {
+        "shapeType": 1,
+        "shapeSize": 64,
+        "lineWidth": 7,
+        "recursionSteps": 6,
+        "shapeOpacity": 70,
+        "angleRandomize": 60
+      }
+    },
+    {
+      "id": "paper-cutouts",
+      "name": "Paper Cutouts",
+      "set": {
+        "shapeType": 2,
+        "shapeSize": 70,
+        "shapeCount": 38,
+        "outlineWidth": 3,
+        "outlineOpacity": 80,
+        "colorJitter": 16,
+        "paperColor": "#EFE6D2"
+      }
+    },
+    {
+      "id": "fine-detail",
+      "name": "Fine Detail",
+      "set": {
+        "shapeType": 4,
+        "shapeSize": 15,
+        "shapeCount": 95,
+        "matchAccuracy": 85,
+        "detailBoost": 75
+      }
+    },
+    {
+      "id": "big-abstract",
+      "name": "Big Abstract",
+      "set": {
+        "shapeType": 5,
+        "shapeSize": 130,
+        "shapeCount": 30,
+        "sizeGrowth": 120,
+        "shapeOpacity": 82,
+        "matchAccuracy": 35
+      }
+    },
+    {
+      "id": "dark-areas-only",
+      "name": "Dark Areas Only",
+      "set": {
+        "minLuminosity": 0,
+        "maxLuminosity": 42,
+        "shapeType": 0,
+        "lineWidth": 4,
+        "recursionSteps": 7,
+        "compositeOriginal": true,
+        "backgroundMode": 2
+      }
+    },
+    {
+      "id": "highlights-sketch",
+      "name": "Highlights Sketch",
+      "set": {
+        "minLuminosity": 55,
+        "maxLuminosity": 100,
+        "shapeType": 1,
+        "lineWidth": 3,
+        "paperColor": "#20242A",
+        "compositeOriginal": false
+      }
+    },
+    {
+      "id": "boiling-sketch",
+      "name": "Boiling Sketch",
+      "set": {
+        "shapeType": 0,
+        "shapeSize": 44,
+        "lineWidth": 3.5,
+        "recursionSteps": 5,
+        "boilRate": 8,
+        "positionStrategy": 0
+      }
+    },
+    {
+      "id": "transparent-shapes",
+      "name": "Transparent Shapes",
+      "set": {
+        "backgroundMode": 1,
+        "shapeType": 4,
+        "shapeSize": 30,
+        "shapeOpacity": 90,
+        "keepAlpha": false
+      }
+    }
+  ],
+  "passes": [
+    {
+      "shader": "pass1.frag",
+      "scale": 0.5,
+      "target": "fxa"
+    },
+    {
+      "shader": "pass2.frag",
+      "inputs": {
+        "fxa": "fxa"
+      }
+    }
+  ],
+  "margin": 128
+}

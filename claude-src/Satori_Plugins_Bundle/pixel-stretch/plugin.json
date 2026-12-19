@@ -1,0 +1,657 @@
+{
+  "aureaPlugin": 3.1,
+  "id": "community.safx.pixel-stretch",
+  "version": "2.0.0",
+  "author": "aurea-plugins (independent implementation)",
+  "name": {
+    "en": "Pixel Stretch",
+    "pt-BR": "Pixel Stretch"
+  },
+  "description": {
+    "en": "Organic nonlinear pixel stretching with subpixel accuracy: pixels grow by their brightness and the stretch is cumulative along each row or column, like an old analog TV. Driven by luma, RGB channels or an intensity layer. Independent counterpart of the Satori tool \"Pixel Stretch\" for AUREA, written from scratch. Not affiliated with or endorsed by Satori.",
+    "pt-BR": "Organic nonlinear pixel stretching with subpixel accuracy: pixels grow by their brightness and the stretch is cumulative along each row or column, like an old analog TV. Driven by luma, RGB channels or an intensity layer. Equivalente independente da ferramenta \"Pixel Stretch\" da Satori para o AUREA, escrito do zero. Sem vinculo com a Satori."
+  },
+  "category": "Satori Distort",
+  "kind": "shader",
+  "params": [
+    {
+      "id": "direction",
+      "type": "enum",
+      "label": "Direction",
+      "options": [
+        "Down",
+        "Up",
+        "Right",
+        "Left"
+      ],
+      "default": 2
+    },
+    {
+      "id": "intensitySource",
+      "type": "layerImage",
+      "label": "Intensity Source"
+    },
+    {
+      "id": "channels",
+      "type": "enum",
+      "label": "Channels",
+      "options": [
+        "Luma",
+        "RGBA",
+        "Red",
+        "Green",
+        "Blue",
+        "Alpha",
+        "Luma (no Alpha)",
+        "RGB (no Alpha)"
+      ],
+      "default": 0
+    },
+    {
+      "id": "stretchIntensity",
+      "type": "float",
+      "label": "Pixel Stretch Intensity (%)",
+      "default": 100,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "pixelStretch",
+      "type": "float",
+      "label": "Pixel Stretch",
+      "default": 3.2,
+      "min": 0,
+      "max": 40
+    },
+    {
+      "id": "pixelSize",
+      "type": "float",
+      "label": "Pixel Size",
+      "default": 0.65,
+      "min": 0.05,
+      "max": 8
+    },
+    {
+      "id": "stretchCurve",
+      "type": "enum",
+      "label": "Stretch Curve",
+      "options": [
+        "Linear Ramp Up",
+        "Linear Ramp Down",
+        "Sine Half Phase",
+        "Sine Quarter Phase",
+        "Triangle",
+        "Sine Full Phase",
+        "Exponential Up",
+        "Exponential Down"
+      ],
+      "default": 0
+    },
+    {
+      "id": "curvePhase",
+      "type": "float",
+      "label": "Curve Phase (deg)",
+      "default": 0,
+      "min": -360,
+      "max": 360
+    },
+    {
+      "id": "curveSmoothness",
+      "type": "float",
+      "label": "Curve Smoothness (%)",
+      "default": 15,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "curveFloor",
+      "type": "float",
+      "label": "Curve Floor (%)",
+      "default": 0,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "curvePhaseSplit",
+      "type": "float",
+      "label": "Curve Phase Split (RGB) (deg)",
+      "default": 0,
+      "min": -360,
+      "max": 360
+    },
+    {
+      "id": "stretchStartOffset",
+      "type": "float",
+      "label": "Stretch Start Offset (%)",
+      "default": 0,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "distributionMode",
+      "type": "enum",
+      "label": "Distribution Mode",
+      "options": [
+        "Constant",
+        "Linear Ramp Up",
+        "Linear Ramp Down"
+      ],
+      "default": 0
+    },
+    {
+      "id": "distributionRange",
+      "type": "float",
+      "label": "Distribution Range",
+      "default": 2,
+      "min": 0,
+      "max": 4
+    },
+    {
+      "id": "imageShiftPhase",
+      "type": "float",
+      "label": "Image Shift Phase (%)",
+      "default": 0,
+      "min": -100,
+      "max": 100
+    },
+    {
+      "id": "imageShiftSync",
+      "type": "bool",
+      "label": "Image Shift Phase Sync",
+      "default": true
+    },
+    {
+      "id": "shading",
+      "type": "enum",
+      "label": "Shading",
+      "options": [
+        "Off",
+        "Sine Wave",
+        "Triangle Wave",
+        "Linear Ramp Up",
+        "Linear Ramp Down"
+      ],
+      "default": 0
+    },
+    {
+      "id": "shadingIntervalSize",
+      "type": "float",
+      "label": "Shading Interval Size (px)",
+      "default": 26,
+      "min": 2,
+      "max": 400
+    },
+    {
+      "id": "shadingIntervalPhase",
+      "type": "float",
+      "label": "Shading Interval Phase (deg)",
+      "default": 0,
+      "min": -720,
+      "max": 720
+    },
+    {
+      "id": "shadingChannels",
+      "type": "enum",
+      "label": "Shading Channel(s)",
+      "options": [
+        "RGB",
+        "Alpha"
+      ],
+      "default": 0
+    },
+    {
+      "id": "shadingOpacity",
+      "type": "float",
+      "label": "Shading Opacity (%)",
+      "default": 35,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "edgeMode",
+      "type": "enum",
+      "label": "Edge Mode",
+      "options": [
+        "Transparent",
+        "Repeat Last",
+        "Wrap Around",
+        "Mirror"
+      ],
+      "default": 2
+    },
+    {
+      "id": "transparencyFeather",
+      "type": "float",
+      "label": "Transparency Feather (px)",
+      "default": 8,
+      "min": 0,
+      "max": 200
+    },
+    {
+      "id": "stretchRandom",
+      "type": "float",
+      "label": "Per-Line Randomness (%)",
+      "default": 0,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "lineJitter",
+      "type": "float",
+      "label": "Line Jitter (px)",
+      "default": 0,
+      "min": 0,
+      "max": 64
+    },
+    {
+      "id": "streakTintAmount",
+      "type": "float",
+      "label": "Streak Tint Amount (%)",
+      "default": 0,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "streakTint",
+      "type": "color",
+      "label": "Streak Tint Color",
+      "default": "#7FD4FF"
+    },
+    {
+      "id": "glowStreaks",
+      "type": "float",
+      "label": "Streak Glow (%)",
+      "default": 0,
+      "min": 0,
+      "max": 200
+    },
+    {
+      "id": "bothDirections",
+      "type": "bool",
+      "label": "Stretch Both Directions",
+      "default": false
+    },
+    {
+      "id": "seed",
+      "type": "float",
+      "label": "Random Seed",
+      "default": 9,
+      "min": 0,
+      "max": 9999
+    },
+    {
+      "id": "gradeBrightness",
+      "type": "float",
+      "label": "Grade: Brightness (%)",
+      "default": 100,
+      "min": 0,
+      "max": 300
+    },
+    {
+      "id": "gradeContrast",
+      "type": "float",
+      "label": "Grade: Contrast (%)",
+      "default": 100,
+      "min": 0,
+      "max": 300
+    },
+    {
+      "id": "gradeSaturation",
+      "type": "float",
+      "label": "Grade: Saturation (%)",
+      "default": 100,
+      "min": 0,
+      "max": 300
+    },
+    {
+      "id": "gradeHue",
+      "type": "angle",
+      "label": "Grade: Hue Shift",
+      "default": 0,
+      "min": -360,
+      "max": 360
+    },
+    {
+      "id": "gradeGamma",
+      "type": "float",
+      "label": "Grade: Gamma",
+      "default": 1.0,
+      "min": 0.2,
+      "max": 3
+    },
+    {
+      "id": "gradeTemperature",
+      "type": "float",
+      "label": "Grade: Temperature (%)",
+      "default": 0,
+      "min": -100,
+      "max": 100
+    },
+    {
+      "id": "gradeTint",
+      "type": "float",
+      "label": "Grade: Tint G-M (%)",
+      "default": 0,
+      "min": -100,
+      "max": 100
+    },
+    {
+      "id": "bloomAmount",
+      "type": "float",
+      "label": "Finish Bloom (%)",
+      "default": 0,
+      "min": 0,
+      "max": 300
+    },
+    {
+      "id": "bloomRadius",
+      "type": "float",
+      "label": "Finish Bloom Radius (px)",
+      "default": 36,
+      "min": 0,
+      "max": 300
+    },
+    {
+      "id": "bloomThreshold",
+      "type": "float",
+      "label": "Finish Bloom Threshold (%)",
+      "default": 60,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "grainAmount",
+      "type": "float",
+      "label": "Film Grain (%)",
+      "default": 0,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "grainSize",
+      "type": "float",
+      "label": "Grain Size (px)",
+      "default": 1.5,
+      "min": 0.5,
+      "max": 8
+    },
+    {
+      "id": "grainAnimated",
+      "type": "bool",
+      "label": "Animated Grain",
+      "default": true
+    },
+    {
+      "id": "vignetteAmount",
+      "type": "float",
+      "label": "Vignette (%)",
+      "default": 0,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "vignetteRadius",
+      "type": "float",
+      "label": "Vignette Radius (%)",
+      "default": 68,
+      "min": 5,
+      "max": 150
+    },
+    {
+      "id": "vignetteSoftness",
+      "type": "float",
+      "label": "Vignette Softness (%)",
+      "default": 45,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "pulseAmount",
+      "type": "float",
+      "label": "Pulse Animation (%)",
+      "default": 0,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "pulseSpeed",
+      "type": "float",
+      "label": "Pulse Speed (Hz)",
+      "default": 0.5,
+      "min": 0,
+      "max": 10
+    },
+    {
+      "id": "masterBlendMode",
+      "type": "enum",
+      "label": "Master Blend Mode",
+      "options": [
+        "Normal",
+        "Add",
+        "Screen",
+        "Overlay",
+        "Soft Light",
+        "Lighten",
+        "Multiply"
+      ],
+      "default": 0
+    },
+    {
+      "id": "masterMix",
+      "type": "float",
+      "label": "Master Mix With Original (%)",
+      "default": 100,
+      "min": 0,
+      "max": 100
+    }
+  ],
+  "presets": [
+    {
+      "id": "default",
+      "name": "Default",
+      "set": {
+        "direction": 2,
+        "channels": 0,
+        "stretchIntensity": 100,
+        "pixelStretch": 3.2,
+        "pixelSize": 0.65,
+        "stretchCurve": 0,
+        "curvePhase": 0,
+        "curveSmoothness": 15,
+        "curveFloor": 0,
+        "curvePhaseSplit": 0,
+        "stretchStartOffset": 0,
+        "distributionMode": 0,
+        "distributionRange": 2,
+        "imageShiftPhase": 0,
+        "imageShiftSync": true,
+        "shading": 0,
+        "shadingIntervalSize": 26,
+        "shadingIntervalPhase": 0,
+        "shadingChannels": 0,
+        "shadingOpacity": 35,
+        "edgeMode": 2,
+        "transparencyFeather": 8,
+        "stretchRandom": 0,
+        "lineJitter": 0,
+        "streakTintAmount": 0,
+        "streakTint": "#7FD4FF",
+        "glowStreaks": 0,
+        "bothDirections": false,
+        "seed": 9,
+        "gradeBrightness": 100,
+        "gradeContrast": 100,
+        "gradeSaturation": 100,
+        "gradeHue": 0,
+        "gradeGamma": 1.0,
+        "gradeTemperature": 0,
+        "gradeTint": 0,
+        "bloomAmount": 0,
+        "bloomRadius": 36,
+        "bloomThreshold": 60,
+        "grainAmount": 0,
+        "grainSize": 1.5,
+        "grainAnimated": true,
+        "vignetteAmount": 0,
+        "vignetteRadius": 68,
+        "vignetteSoftness": 45,
+        "pulseAmount": 0,
+        "pulseSpeed": 0.5,
+        "masterBlendMode": 0,
+        "masterMix": 100
+      }
+    },
+    {
+      "id": "horizontal-highlights",
+      "name": "Horizontal Highlights",
+      "set": {
+        "direction": 2,
+        "pixelStretch": 4.5,
+        "pixelSize": 0.6
+      }
+    },
+    {
+      "id": "vertical-light-streaks",
+      "name": "Vertical Light Streaks",
+      "set": {
+        "direction": 0,
+        "pixelStretch": 5.5,
+        "pixelSize": 0.55,
+        "stretchCurve": 6
+      }
+    },
+    {
+      "id": "long-smear",
+      "name": "Long Smear",
+      "set": {
+        "direction": 2,
+        "pixelStretch": 11,
+        "pixelSize": 0.4,
+        "distributionMode": 1,
+        "distributionRange": 0.7
+      }
+    },
+    {
+      "id": "dark-stretch",
+      "name": "Dark Stretch",
+      "set": {
+        "direction": 3,
+        "stretchCurve": 1,
+        "pixelStretch": 4.2,
+        "pixelSize": 0.7
+      }
+    },
+    {
+      "id": "rgb-channel-split",
+      "name": "RGB Channel Split",
+      "set": {
+        "channels": 1,
+        "curvePhaseSplit": 55,
+        "pixelStretch": 3.8,
+        "pixelSize": 0.65
+      }
+    },
+    {
+      "id": "line-stretch-right",
+      "name": "Line Stretch Right",
+      "set": {
+        "direction": 2,
+        "stretchStartOffset": 52,
+        "pixelStretch": 26,
+        "pixelSize": 2.5,
+        "distributionMode": 1,
+        "distributionRange": 0.25
+      }
+    },
+    {
+      "id": "line-stretch-down",
+      "name": "Line Stretch Down",
+      "set": {
+        "direction": 0,
+        "stretchStartOffset": 38,
+        "pixelStretch": 24,
+        "pixelSize": 2.2,
+        "distributionMode": 1,
+        "distributionRange": 0.3
+      }
+    },
+    {
+      "id": "analog-tv-roll",
+      "name": "Analog TV Roll",
+      "set": {
+        "direction": 0,
+        "pixelStretch": 2.6,
+        "pixelSize": 0.85,
+        "shading": 1,
+        "shadingIntervalSize": 18,
+        "shadingOpacity": 45,
+        "lineJitter": 3
+      }
+    },
+    {
+      "id": "shaded-ribbons",
+      "name": "Shaded Ribbons",
+      "set": {
+        "direction": 2,
+        "shading": 2,
+        "shadingIntervalSize": 34,
+        "shadingOpacity": 55,
+        "pixelStretch": 4.0
+      }
+    },
+    {
+      "id": "extend-narrow-image",
+      "name": "Extend Narrow Image",
+      "set": {
+        "direction": 2,
+        "stretchStartOffset": 68,
+        "distributionMode": 1,
+        "distributionRange": 0.15,
+        "pixelStretch": 7,
+        "pixelSize": 0.5,
+        "bothDirections": true
+      }
+    },
+    {
+      "id": "tinted-trails",
+      "name": "Tinted Trails",
+      "set": {
+        "direction": 3,
+        "streakTintAmount": 38,
+        "streakTint": "#FF8FD0",
+        "glowStreaks": 60,
+        "pixelStretch": 5
+      }
+    },
+    {
+      "id": "subtle-drag",
+      "name": "Subtle Drag",
+      "set": {
+        "direction": 2,
+        "stretchIntensity": 42,
+        "pixelStretch": 1.8,
+        "pixelSize": 0.9
+      }
+    },
+    {
+      "id": "transparent-transition",
+      "name": "Transparent Transition",
+      "set": {
+        "direction": 2,
+        "edgeMode": 0,
+        "transparencyFeather": 42,
+        "stretchStartOffset": 30,
+        "distributionMode": 1,
+        "distributionRange": 0.5,
+        "pixelStretch": 8,
+        "pixelSize": 0.45
+      }
+    }
+  ],
+  "passes": [
+    {
+      "shader": "pass1.frag"
+    }
+  ],
+  "margin": 128
+}
