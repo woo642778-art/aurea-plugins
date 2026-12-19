@@ -156,17 +156,17 @@ vec4 sx_core(vec2 uv) {
     float lum = sx_lum(src.rgb);
 
     float r2 = dot(pc,pc);
-    vec2 wuv = uv + fx_uv(pc * (s1*r2 + s2) * radius * 0.4 / asp);
-    wuv += fx_uv(vec2(fx_noise(uv*6.0*scaleAmt+seed+t*0.3*s5)-0.5,
-                      fx_noise(uv*6.0*scaleAmt+seed+40.0-t*0.3*s5)-0.5) * radius * s3);
+    vec2 wuv = uv + fx_uv(pc * (distortionAmt*r2 + zoomOffset) * radius * 0.4 / asp);
+    wuv += fx_uv(vec2(fx_noise(uv*6.0*scaleAmt+seed+t*0.3*animAmt)-0.5,
+                      fx_noise(uv*6.0*scaleAmt+seed+40.0-t*0.3*animAmt)-0.5) * radius * turbulence);
     vec3 c;
-    c.r = sx_srcS(wuv + fx_uv(pc*s4*radius*0.1/asp)).r;
+    c.r = sx_srcS(wuv + fx_uv(pc*chromaticSplit*radius*0.1/asp)).r;
     c.g = sx_srcS(wuv).g;
-    c.b = sx_srcS(wuv - fx_uv(pc*s4*radius*0.1/asp)).b;
+    c.b = sx_srcS(wuv - fx_uv(pc*chromaticSplit*radius*0.1/asp)).b;
     float a = sx_srcS(wuv).a;
-    c = sx_hsvAdj(c, s7, s8) * s9;
-    c += colorA.rgb * smoothstep(threshold,1.0,sx_lum(c)) * glowAmt * s10 * 0.3;
-    c = mix(c, colorB.rgb, clamp(s6,0.0,1.0)*smoothstep(0.6,1.2,length(pc)));
+    c = sx_hsvAdj(c, hueShiftDeg, saturationAmt) * brightnessAmt;
+    c += colorA.rgb * smoothstep(threshold,1.0,sx_lum(c)) * glowAmt * highlightGlow * 0.3;
+    c = mix(c, colorB.rgb, clamp(edgeTint,0.0,1.0)*smoothstep(0.6,1.2,length(pc)));
     c += (fx_noise(fx_px(uv)*0.06+seed)-0.5)*noiseAmt*0.1;
     vec4 q = vec4(max(c,vec3(0.0)), a);
 

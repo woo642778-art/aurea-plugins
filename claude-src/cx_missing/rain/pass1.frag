@@ -110,93 +110,162 @@ float fx_voronoi(vec2 q_p, out vec2 q_id, out float q_edge) {
     return sqrt(q_f1);
 }
 
-
-float sx_lum(vec3 q_c) { return fx_luma(q_c); }
-vec4 sx_srcS(vec2 q_uv) { return fx_straight(fx_src(q_uv)); }
-float sx_edge(vec2 q_uv, float q_px) {
-    vec2 q_o = fx_uv(vec2(q_px));
-    float q_c = sx_lum(sx_srcS(q_uv).rgb);
-    float q_x = sx_lum(sx_srcS(q_uv + vec2(q_o.x, 0.0)).rgb) - sx_lum(sx_srcS(q_uv - vec2(q_o.x, 0.0)).rgb);
-    float q_y = sx_lum(sx_srcS(q_uv + vec2(0.0, q_o.y)).rgb) - sx_lum(sx_srcS(q_uv - vec2(0.0, q_o.y)).rgb);
-    return length(vec2(q_x, q_y)) + abs(q_c) * 0.0;
+float cx_time() { return extAnimOn > 0.5 ? aurea.time.x * extAnimSpeed + extAnimPhase : aurea.time.x; }
+int cx_taps() { int q = int(floor(extQuality + 0.5)); return q == 0 ? 12 : (q == 1 ? 20 : (q == 2 ? 32 : 48)); }
+vec2 cx_edge_uv(vec2 q_uv) {
+    float q_mode = extOutputOn > 0.5 ? extEdgeMode : 1.0;
+    int q_m = int(floor(q_mode + 0.5));
+    if (q_m == 1) return clamp(q_uv, vec2(0.001), vec2(0.999));
+    if (q_m == 2) return fract(q_uv);
+    if (q_m == 3) { vec2 q_w = mod(q_uv, vec2(2.0)); return mix(q_w, vec2(2.0) - q_w, step(vec2(1.0), q_w)); }
+    return q_uv;
 }
-vec2 sx_grad(vec2 q_uv, float q_px) {
-    vec2 q_o = fx_uv(vec2(q_px));
-    float q_x = sx_lum(sx_srcS(q_uv + vec2(q_o.x, 0.0)).rgb) - sx_lum(sx_srcS(q_uv - vec2(q_o.x, 0.0)).rgb);
-    float q_y = sx_lum(sx_srcS(q_uv + vec2(0.0, q_o.y)).rgb) - sx_lum(sx_srcS(q_uv - vec2(0.0, q_o.y)).rgb);
-    return vec2(q_x, q_y);
-}
-vec3 sx_hsvAdj(vec3 q_c, float q_hue, float q_sat) {
+vec4 cx_src(vec2 q_uv) { return fx_src(cx_edge_uv(q_uv)); }
+vec4 cx_straight(vec2 q_uv) { return fx_straight(cx_src(q_uv)); }
+vec3 cx_sat(vec3 q_c, float q_a) { float q_l = fx_luma(q_c); return max(mix(vec3(q_l), q_c, q_a), vec3(0.0)); }
+vec3 cx_hue(vec3 q_c, float q_a) {
     vec3 q_h = fx_rgb2hsv(max(q_c, vec3(0.0)));
-    q_h.x = fract(q_h.x + q_hue / 6.2831853);
-    q_h.y = clamp(q_h.y * q_sat, 0.0, 1.0);
+    q_h.x = fract(q_h.x + q_a / 6.2831853);
     return fx_hsv2rgb(q_h);
 }
-float sx_thresh(float q_l, float q_t, float q_soft) {
-    return smoothstep(q_t, q_t + max(q_soft, 0.001), q_l);
+float cx_chan(vec4 q_c, float q_mode) {
+    int q_m = int(floor(q_mode + 0.5));
+    if (q_m == 1) return q_c.r; if (q_m == 2) return q_c.g; if (q_m == 3) return q_c.b;
+    if (q_m == 4) return q_c.a;
+    return fx_luma(q_c.rgb);
 }
-vec4 sx_brightSrc(vec2 q_uv, float q_t, float q_soft) {
-    vec4 q_c = fx_src(q_uv);
-    return q_c * sx_thresh(sx_lum(q_c.rgb), q_t, q_soft);
+vec3 cx_temp(vec3 q_c, float q_t) {
+    return max(q_c * vec3(1.0 + 0.35 * q_t, 1.0 + 0.08 * q_t, 1.0 - 0.35 * q_t), vec3(0.0));
 }
-float sx_rand(float q_seed, float q_jitter) {
-    float q_f = floor(aurea.time.y / max(q_jitter, 1.0));
-    return q_seed * 17.31 + q_f * 7.77;
-}
-vec3 sx_tone(vec3 q_c, float q_black, float q_white, float q_gamma) {
-    vec3 q_v = clamp((q_c - q_black) / max(q_white - q_black, 0.001), 0.0, 4.0);
-    return pow(q_v, vec3(1.0 / max(q_gamma, 0.05)));
+vec4 cx_quantize(vec4 q_c, float q_gpu) {
+    int q_m = int(floor(q_gpu + 0.5));
+    if (q_m == 3) { vec3 q_s = fx_srgb(q_c.rgb); return vec4(fx_lin(floor(q_s * 255.0 + 0.5) / 255.0), q_c.a); }
+    if (q_m == 1) return vec4(floor(q_c.rgb * 1024.0 + 0.5) / 1024.0, q_c.a);
+    return q_c;
 }
 
-vec4 sx_core(vec2 uv) {
-    float t = aurea.time.x * animSpeed + timePhase;
-    vec2 asp = vec2(aurea.region.z / max(aurea.region.w,1.0), 1.0);
-    vec2 pc = (uv - centerPt) * asp;
-    vec4 src = sx_srcS(uv);
-    float lum = sx_lum(src.rgb);
-
-    vec3 c = src.rgb * s8;
-    float dens = s1 * scaleAmt;
-    for (int i=0;i<28;i++) {
-        float fi = float(i);
-        vec2 h = fx_hash2(vec2(fi*3.7+seed, fi*9.1));
-        vec2 p = vec2(fract(h.x + t*0.02*s5*(0.5+h.y)), fract(h.y + t*0.05*s4*(0.4+h.x)));
-        p.x += sin(t*s6 + fi)*0.02*s7;
-        float d = length((uv-p)*asp);
-        float r = (0.004 + h.x*0.012) * s2 * (0.5+radius/60.0);
-        float m = smoothstep(r, r*softness*0.4, d);
-        c += mix(colorA.rgb, colorB.rgb, h.y) * m * s3 * (0.4+glowAmt);
+float rain_layer(vec2 uv, float q_layer, float t) {
+    float q_depth_f = 0.45 + q_layer * 0.38 * rainDepth / 140.0;
+    float q_angle = rainAngle + (fx_hash1(q_layer * 7.0 + randomSeed) - 0.5)
+                    * directionVariance / 100.0 * 0.35;
+    if (extRainOn > 0.5) {
+        q_angle += sin(t * extGustRate / 22.0 + q_layer) * extWindGust / 100.0 * 0.28;
     }
-    c = sx_hsvAdj(max(c,vec3(0.0)), s9, s10);
-    c += vec3(smoothstep(threshold,1.0,lum))*edgeAmt*0.1;
-    c += (fx_noise(fx_px(uv)*0.07+seed)-0.5)*noiseAmt*0.08;
-    vec4 q = vec4(max(c,vec3(0.0)), src.a);
-
-    q.rgb += mix(colorB.rgb, colorA.rgb, lum) * glowAmt * softness * 0.04;
-    if (invertAmt > 0.5) q.rgb = mix(q.rgb, vec3(1.0) - clamp(q.rgb,0.0,1.0), 0.85);
-    if (modeSel > 2.5) q.rgb = mix(q.rgb, vec3(sx_lum(q.rgb)), 0.7);
-    else if (modeSel > 1.5) q.rgb = mix(q.rgb, q.rgb.bgr, 0.55);
-    else if (modeSel > 0.5) q.rgb = sx_hsvAdj(q.rgb, angleCtrl * 0.35, 1.0 + edgeAmt * 0.25);
-    q.rgb = mix(src.rgb, q.rgb, clamp(amount, 0.0, 1.0));
-    q.a = clamp(mix(src.a, q.a, clamp(amount,0.0,1.0)) * alphaAmt, 0.0, 1.0);
-    return fx_out(q);
-}
-
-vec4 sx_detail(vec4 q_in, vec2 q_uv) {
-    vec4 q_c = fx_straight(q_in);
-    if (detailSmooth > 0.001) {
-        vec4 q_b = fx_straight(fx_blur_src(q_uv, detailRadius, 24));
-        q_c.rgb = mix(q_c.rgb, q_b.rgb, detailSmooth * 0.8);
+    vec2 q_dir = vec2(sin(q_angle), cos(q_angle));
+    vec2 q_perp = vec2(q_dir.y, -q_dir.x);
+    vec2 q_px = fx_px(uv - panXY + 0.5);
+    float q_along = dot(q_px, q_dir);
+    float q_across = dot(q_px, q_perp);
+    float q_tile = max(tileWidth, 5.0) * q_depth_f;
+    float q_gen = max(generationWidth, 5.0);
+    float q_col = floor(q_across / (q_tile * 0.16) * (100.0 / q_gen));
+    float q_col_x = (q_col + 0.5) * q_tile * 0.16 * q_gen / 100.0;
+    float q_speed = rainSpeed * q_depth_f
+                    * (1.0 + (fx_hash(vec2(q_col, q_layer + randomSeed)) - 0.5)
+                       * speedVariance / 50.0);
+    float q_cycle = max(particleLifespan * 4.0, 40.0);
+    float q_fall = mod(q_along + t * q_speed
+                       + fx_hash(vec2(q_col, q_layer * 3.0 + randomSeed)) * q_cycle,
+                       q_cycle);
+    float q_len = dropSize * q_depth_f * (0.7 + 0.6 * fx_hash(vec2(q_col, 9.0 + randomSeed)));
+    float q_head = q_fall;
+    float q_tail = q_fall - q_len;
+    float q_in_streak = smoothstep(q_tail, q_head, 0.0) * step(0.0, q_head);
+    float q_along_mask = smoothstep(-q_len, 0.0, -q_tail) * step(q_tail, 0.0)
+                         * step(0.0, q_head);
+    float q_dist_across = abs(q_across - q_col_x);
+    float q_width = (dropShape > 0.5 ? 1.15 : 0.75) * q_depth_f + blur * 0.9;
+    float q_drop = exp(-q_dist_across * q_dist_across / max(q_width * q_width, 0.05));
+    float q_fade = clamp(q_head / max(q_len, 1.0), 0.0, 1.0);
+    float q_density = step(fx_hash(vec2(q_col, q_layer * 13.0 + randomSeed)),
+                           rainAmount / 130.0);
+    float q_bright = 1.0 - brightnessVariance / 100.0
+                     * fx_hash(vec2(q_col, 21.0 + randomSeed));
+    float q_splash_cut = 1.0;
+    if (splashOnGround > 0.5) {
+        float q_ground_px = groundHeight / 100.0 * aurea.region.w;
+        q_splash_cut = step(fx_px(uv).y, q_ground_px);
     }
-    if (abs(detailAmount) > 0.001 || detailEdge > 0.001) {
-        vec4 q_b = fx_straight(fx_blur_src(q_uv, detailRadius, 24));
-        q_c.rgb += (q_c.rgb - q_b.rgb) * detailAmount;
-        q_c.rgb += vec3(sx_edge(q_uv, 2.0)) * detailEdge * 0.25;
+    if (splashOnLayer_connected) {
+        vec4 q_sl = fx_straight(textureLod(splashOnLayer, uv, 0.0));
+        float q_sv = layerUseChannel < 0.5 ? q_sl.a
+                     : (layerUseChannel < 1.5 ? fx_luma(q_sl.rgb)
+                        : cx_chan(q_sl, layerUseChannel - 1.0));
+        if (layerMode < 0.5) q_sv = step(0.5, q_sv);
+        float q_fallthru = step(fallthruPercent / 100.0,
+                                fx_hash(vec2(q_col, 31.0 + randomSeed)));
+        float q_pc = pixelChooserInteraction > 0.5 ? q_sv : 0.0;
+        q_splash_cut *= 1.0 - q_sv * q_fallthru
+                        * clamp(float(fallthruMaximum) * 0.5 + 0.5, 0.0, 1.0)
+                        * (0.5 + q_pc * 0.5);
     }
-    q_c.rgb = sx_hsvAdj(q_c.rgb, detailHue, detailSat);
-    q_c.rgb = sx_tone(q_c.rgb, detailBlack, detailWhite, detailGamma);
-    q_c.a = clamp(q_c.a * detailAlpha, 0.0, 1.0);
-    return fx_out(q_c);
+    return q_drop * q_along_mask * q_fade * q_density * q_bright * q_splash_cut;
 }
-
-vec4 aurea_main(vec2 uv) { return sx_detail(sx_core(uv), uv); }
+vec4 aurea_main(vec2 uv) {
+    float t = cx_time();
+    vec4 src = cx_straight(uv);
+    vec4 q_bg = src;
+    if (compositeLayer_connected) {
+        vec2 q_bg_uv = (uv - 0.5) * (100.0 / max(compositeDepth, 1.0)) + 0.5;
+        q_bg = fx_straight(textureLod(compositeLayer, q_bg_uv, 0.0));
+    }
+    if (compositeOnAlpha > 0.5 && !compositeLayer_connected) q_bg = vec4(0.0);
+    vec3 q_drop_rgb = dropColor.rgb;
+    if (colorSourceLayer_connected) {
+        q_drop_rgb = fx_straight(textureLod(colorSourceLayer, uv, 0.0)).rgb;
+    }
+    float q_layers = extRainOn > 0.5 ? extLayers : 3.0;
+    float q_rain = 0.0;
+    for (int q_i = 0; q_i < 5; ++q_i) {
+        if (float(q_i) >= q_layers) break;
+        q_rain += rain_layer(uv, float(q_i), t) * (0.55 + 0.3 * float(q_i));
+    }
+    q_rain = clamp(q_rain, 0.0, 1.6) * dropOpacity / 100.0;
+    vec3 col = q_bg.rgb;
+    float q_back = extRainOn > 0.5 ? extBacklight / 100.0 : 0.3;
+    vec3 q_rain_col = q_drop_rgb * (0.55 + q_back * fx_luma(q_bg.rgb) * 1.4);
+    if (extRainOn > 0.5) {
+        col *= 1.0 - extWetLook / 100.0 * 0.35;
+        col = cx_sat(col, 1.0 - extWetLook / 100.0 * 0.25);
+        float q_mist = fx_fbm(fx_px(uv) * 0.006 + vec2(t * 0.05, 0.0), 4);
+        col = mix(col, extMistColor.rgb, q_mist * extMistAmount / 100.0 * 0.4);
+        q_rain_col += vec3(extDropGlow / 100.0 * 0.25);
+    }
+    col = mix(col, q_rain_col, clamp(q_rain, 0.0, 1.0));
+    float q_a = clamp(q_bg.a + q_rain * (1.0 - q_bg.a), 0.0, 1.0);
+    if (extRainOn > 0.5 && extSplashAmount > 0.01) {
+        float q_ground_y = splashOnGround > 0.5 ? groundHeight / 100.0 : 0.92;
+        float q_band = exp(-abs(uv.y - q_ground_y) * 46.0);
+        vec2 q_sp = vec2(fx_px(uv).x / max(extSplashSize, 1.0), floor(t * 14.0));
+        float q_splash = step(0.86, fx_hash(vec2(floor(q_sp.x), q_sp.y)));
+        float q_crown = q_band * q_splash * extSplashAmount / 100.0
+                        * (0.4 + splashHeight / 100.0)
+                        * (0.5 + abs(sin(splashAngle)) * 0.5);
+        col += q_drop_rgb * q_crown * 0.8;
+        q_a = clamp(q_a + q_crown * 0.5, 0.0, 1.0);
+    }
+    if (splashOnGround > 0.5 && viewGround > 0.5) {
+        float q_gy = groundHeight / 100.0;
+        float q_grid = step(0.96, fract(uv.x * 24.0)) + step(0.96, fract(uv.y * 24.0));
+        float q_plane = smoothstep(q_gy, q_gy + 0.01, uv.y);
+        col = mix(col, vec3(0.75, 0.25, 0.95), q_plane * clamp(q_grid, 0.0, 1.0) * 0.8);
+        col = mix(col, vec3(1.0, 0.2, 0.9), (1.0 - smoothstep(0.0, 0.004, abs(uv.y - q_gy))) * 0.9);
+        q_a = max(q_a, q_plane * 0.6);
+    }
+    if (extLensOn > 0.5 && extLensDrops > 0.01) {
+        vec2 q_cell = fx_px(uv) / max(extLensDropSize, 2.0);
+        vec2 q_id = floor(q_cell);
+        vec2 q_center = q_id + 0.25 + 0.5 * fx_hash2(q_id + randomSeed);
+        q_center.y += fract(t * 0.03 * (1.0 + extLensTrails / 40.0)
+                            + fx_hash(q_id)) * extLensTrails / 100.0 * 2.0;
+        float q_d = length((q_cell - q_center) * extLensDropSize);
+        float q_drop_mask = smoothstep(extLensDropSize * 0.42, extLensDropSize * 0.30, q_d)
+                            * step(fx_hash(q_id + 5.0), extLensDrops / 100.0);
+        vec2 q_refract = normalize(q_cell - q_center + vec2(0.001))
+                         * fx_uv(vec2(extLensRefraction * 0.12));
+        vec3 q_refracted = cx_straight(uv - q_refract).rgb * 1.15;
+        col = mix(col, q_refracted, q_drop_mask * 0.85);
+        col += vec3(0.35) * pow(q_drop_mask, 3.0);
+    }
+    return fx_out(vec4(col, q_a));
+}

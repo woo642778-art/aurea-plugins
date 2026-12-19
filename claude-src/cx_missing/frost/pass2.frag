@@ -110,8 +110,110 @@ float fx_voronoi(vec2 q_p, out vec2 q_id, out float q_edge) {
     return sqrt(q_f1);
 }
 
+float cx_time() { return extAnimOn > 0.5 ? aurea.time.x * extAnimSpeed + extAnimPhase : aurea.time.x; }
+int cx_taps() { int q = int(floor(extQuality + 0.5)); return q == 0 ? 12 : (q == 1 ? 20 : (q == 2 ? 32 : 48)); }
+vec2 cx_edge_uv(vec2 q_uv) {
+    float q_mode = extOutputOn > 0.5 ? extEdgeMode : 1.0;
+    int q_m = int(floor(q_mode + 0.5));
+    if (q_m == 1) return clamp(q_uv, vec2(0.001), vec2(0.999));
+    if (q_m == 2) return fract(q_uv);
+    if (q_m == 3) { vec2 q_w = mod(q_uv, vec2(2.0)); return mix(q_w, vec2(2.0) - q_w, step(vec2(1.0), q_w)); }
+    return q_uv;
+}
+vec4 cx_src(vec2 q_uv) { return fx_src(cx_edge_uv(q_uv)); }
+vec4 cx_straight(vec2 q_uv) { return fx_straight(cx_src(q_uv)); }
+vec3 cx_sat(vec3 q_c, float q_a) { float q_l = fx_luma(q_c); return max(mix(vec3(q_l), q_c, q_a), vec3(0.0)); }
+vec3 cx_hue(vec3 q_c, float q_a) {
+    vec3 q_h = fx_rgb2hsv(max(q_c, vec3(0.0)));
+    q_h.x = fract(q_h.x + q_a / 6.2831853);
+    return fx_hsv2rgb(q_h);
+}
+float cx_chan(vec4 q_c, float q_mode) {
+    int q_m = int(floor(q_mode + 0.5));
+    if (q_m == 1) return q_c.r; if (q_m == 2) return q_c.g; if (q_m == 3) return q_c.b;
+    if (q_m == 4) return q_c.a;
+    return fx_luma(q_c.rgb);
+}
+vec3 cx_temp(vec3 q_c, float q_t) {
+    return max(q_c * vec3(1.0 + 0.35 * q_t, 1.0 + 0.08 * q_t, 1.0 - 0.35 * q_t), vec3(0.0));
+}
+vec4 cx_quantize(vec4 q_c, float q_gpu) {
+    int q_m = int(floor(q_gpu + 0.5));
+    if (q_m == 3) { vec3 q_s = fx_srgb(q_c.rgb); return vec4(fx_lin(floor(q_s * 255.0 + 0.5) / 255.0), q_c.a); }
+    if (q_m == 1) return vec4(floor(q_c.rgb * 1024.0 + 0.5) / 1024.0, q_c.a);
+    return q_c;
+}
+
+vec3 cx_colorcorrect(vec3 q_c) {
+    vec3 q = cx_hue(q_c, ccHue);
+    q = cx_sat(q, 1.0 + ccSaturation / 100.0);
+    q = q * (1.0 + ccBrightness / 100.0);
+    q = (q - 0.18) * (1.0 + ccContrast / 100.0) + 0.18;
+    q = pow(max(q, vec3(0.0)), vec3(exp2(-ccGamma / 100.0)));
+    q = cx_temp(q, ccTemperature / 100.0);
+    q = max(q + vec3(-ccCyanMagenta, ccCyanMagenta, -ccCyanMagenta) * 0.002, vec3(0.0));
+    q = max(q + vec3(ccRed, ccGreen, ccBlue) * 0.004, vec3(0.0));
+    return q;
+}
+
+float cx_matte(vec2 q_uv) {
+    vec4 q_b = fx_blur_src(q_uv, matteBlur * 0.6, 20);
+    float q_l = fx_luma(fx_straight(q_b).rgb);
+    float q_d = abs(q_l - mattePosition / 100.0);
+    return 1.0 - smoothstep(matteRange / 200.0, matteRange / 100.0 + 0.001, q_d);
+}
 
 vec4 aurea_main(vec2 uv) {
-    vec4 q_c = textureLod(fxa, uv, 0.0);
-    return fx_bright(q_c, 0.55, 0.35);
+    vec4 src = cx_straight(uv);
+    if (view > 0.5) {
+        float q_m = cx_matte(uv);
+        return fx_out(vec4(vec3(q_m), max(src.a, 0.001)));
+    }
+    float q_smooth_r = extFrostOn > 0.5 ? extSkinSmoothRadius
+                                        : detailSmoothing * 0.35;
+    vec4 q_blur_small = fx_blur_src(uv, max(q_smooth_r, 0.5), cx_taps());
+    vec3 q_smooth = fx_straight(q_blur_small).rgb;
+    float q_edge = length(vec2(dFdx(fx_luma(src.rgb)), dFdy(fx_luma(src.rgb))));
+    float q_protect = extFrostOn > 0.5 ? extEdgeProtect / 100.0 : 0.65;
+    float q_smooth_amt = detailSmoothing / 100.0
+                         * (1.0 - clamp(q_edge * 14.0, 0.0, 1.0) * q_protect);
+    vec3 q_base = mix(src.rgb, q_smooth, clamp(q_smooth_amt, 0.0, 1.0));
+    if (extFrostOn > 0.5 && extTextureRestore > 0.01) {
+        vec3 q_detail = src.rgb - q_smooth;
+        q_base += q_detail * extTextureRestore / 100.0 * 0.6;
+    }
+    float q_by = blurGang > 0.5 ? blurX : blurY;
+    float q_radius = (blurX + q_by) * 0.5;
+    vec3 q_mist = fx_blur_tex(fxa, uv, q_radius, cx_taps()).rgb;
+    float q_soft = extFrostOn > 0.5 ? mix(0.02, 0.7, extHighlightSoft / 100.0) : 0.3;
+    q_mist *= smoothstep(0.0, q_soft, fx_luma(q_mist) + 0.001);
+    q_mist = mix(q_mist, vec3(fx_luma(q_mist)) * mistColor.rgb * 1.7, 0.4);
+    if (extFrostOn > 0.5) {
+        q_mist = cx_sat(q_mist, 1.0 + extMistSaturation / 100.0);
+        q_mist = cx_temp(q_mist, extMistWarmth / 100.0);
+    }
+    q_mist *= mistBrightness / 100.0;
+    vec3 col = cx_colorcorrect(q_base);
+    if (extFrostOn > 0.5) {
+        col = mix(col, vec3(0.35) + (col - 0.35) * (1.0 - extContrastReduce / 100.0 * 0.5),
+                  0.8);
+        col += extShadowLift / 100.0 * 0.08 * smoothstep(0.4, 0.0, fx_luma(col));
+    }
+    col = blend < 0.5 ? col + q_mist : fx_blend(col, q_mist, 3.0);
+    if (extBeautyOn > 0.5) {
+        if (extEyeSharpen > 0.01) {
+            vec3 q_detail = src.rgb - q_smooth;
+            col += q_detail * extEyeSharpen / 100.0 * 0.9;
+        }
+        float q_hi = smoothstep(0.55, 0.95, fx_luma(col));
+        col = mix(col, vec3(fx_luma(col)) * 1.12, q_hi * extTeethWhiten / 100.0 * 0.6);
+        float q_skin = smoothstep(0.14, 0.03, abs(src.r - src.g * 1.32))
+                       * smoothstep(0.06, 0.35, src.r);
+        col = mix(col, col * extBlushColor.rgb * 1.5, q_skin * extBlush / 100.0 * 0.5);
+        col += q_mist * extGlowSkin / 100.0 * q_skin;
+    }
+    vec4 outc = vec4(col, clamp(src.a + fx_luma(q_mist) * 0.3 * (1.0 - src.a), 0.0, 1.0));
+    outc = mix(outc, src, mixWithOriginal / 100.0);
+    outc = cx_quantize(outc, gpuRendering);
+    return fx_out(outc);
 }

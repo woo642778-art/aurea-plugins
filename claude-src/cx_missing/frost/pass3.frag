@@ -110,69 +110,164 @@ float fx_voronoi(vec2 q_p, out vec2 q_id, out float q_edge) {
     return sqrt(q_f1);
 }
 
-
-float sx_lum(vec3 q_c) { return fx_luma(q_c); }
-vec4 sx_srcS(vec2 q_uv) { return fx_straight(fx_src(q_uv)); }
-float sx_edge(vec2 q_uv, float q_px) {
-    vec2 q_o = fx_uv(vec2(q_px));
-    float q_c = sx_lum(sx_srcS(q_uv).rgb);
-    float q_x = sx_lum(sx_srcS(q_uv + vec2(q_o.x, 0.0)).rgb) - sx_lum(sx_srcS(q_uv - vec2(q_o.x, 0.0)).rgb);
-    float q_y = sx_lum(sx_srcS(q_uv + vec2(0.0, q_o.y)).rgb) - sx_lum(sx_srcS(q_uv - vec2(0.0, q_o.y)).rgb);
-    return length(vec2(q_x, q_y)) + abs(q_c) * 0.0;
+float cx_time() { return extAnimOn > 0.5 ? aurea.time.x * extAnimSpeed + extAnimPhase : aurea.time.x; }
+int cx_taps() { int q = int(floor(extQuality + 0.5)); return q == 0 ? 12 : (q == 1 ? 20 : (q == 2 ? 32 : 48)); }
+vec2 cx_edge_uv(vec2 q_uv) {
+    float q_mode = extOutputOn > 0.5 ? extEdgeMode : 1.0;
+    int q_m = int(floor(q_mode + 0.5));
+    if (q_m == 1) return clamp(q_uv, vec2(0.001), vec2(0.999));
+    if (q_m == 2) return fract(q_uv);
+    if (q_m == 3) { vec2 q_w = mod(q_uv, vec2(2.0)); return mix(q_w, vec2(2.0) - q_w, step(vec2(1.0), q_w)); }
+    return q_uv;
 }
-vec2 sx_grad(vec2 q_uv, float q_px) {
-    vec2 q_o = fx_uv(vec2(q_px));
-    float q_x = sx_lum(sx_srcS(q_uv + vec2(q_o.x, 0.0)).rgb) - sx_lum(sx_srcS(q_uv - vec2(q_o.x, 0.0)).rgb);
-    float q_y = sx_lum(sx_srcS(q_uv + vec2(0.0, q_o.y)).rgb) - sx_lum(sx_srcS(q_uv - vec2(0.0, q_o.y)).rgb);
-    return vec2(q_x, q_y);
-}
-vec3 sx_hsvAdj(vec3 q_c, float q_hue, float q_sat) {
+vec4 cx_src(vec2 q_uv) { return fx_src(cx_edge_uv(q_uv)); }
+vec4 cx_straight(vec2 q_uv) { return fx_straight(cx_src(q_uv)); }
+vec3 cx_sat(vec3 q_c, float q_a) { float q_l = fx_luma(q_c); return max(mix(vec3(q_l), q_c, q_a), vec3(0.0)); }
+vec3 cx_hue(vec3 q_c, float q_a) {
     vec3 q_h = fx_rgb2hsv(max(q_c, vec3(0.0)));
-    q_h.x = fract(q_h.x + q_hue / 6.2831853);
-    q_h.y = clamp(q_h.y * q_sat, 0.0, 1.0);
+    q_h.x = fract(q_h.x + q_a / 6.2831853);
     return fx_hsv2rgb(q_h);
 }
-float sx_thresh(float q_l, float q_t, float q_soft) {
-    return smoothstep(q_t, q_t + max(q_soft, 0.001), q_l);
+float cx_chan(vec4 q_c, float q_mode) {
+    int q_m = int(floor(q_mode + 0.5));
+    if (q_m == 1) return q_c.r; if (q_m == 2) return q_c.g; if (q_m == 3) return q_c.b;
+    if (q_m == 4) return q_c.a;
+    return fx_luma(q_c.rgb);
 }
-vec4 sx_brightSrc(vec2 q_uv, float q_t, float q_soft) {
-    vec4 q_c = fx_src(q_uv);
-    return q_c * sx_thresh(sx_lum(q_c.rgb), q_t, q_soft);
+vec3 cx_temp(vec3 q_c, float q_t) {
+    return max(q_c * vec3(1.0 + 0.35 * q_t, 1.0 + 0.08 * q_t, 1.0 - 0.35 * q_t), vec3(0.0));
 }
-float sx_rand(float q_seed, float q_jitter) {
-    float q_f = floor(aurea.time.y / max(q_jitter, 1.0));
-    return q_seed * 17.31 + q_f * 7.77;
+vec4 cx_quantize(vec4 q_c, float q_gpu) {
+    int q_m = int(floor(q_gpu + 0.5));
+    if (q_m == 3) { vec3 q_s = fx_srgb(q_c.rgb); return vec4(fx_lin(floor(q_s * 255.0 + 0.5) / 255.0), q_c.a); }
+    if (q_m == 1) return vec4(floor(q_c.rgb * 1024.0 + 0.5) / 1024.0, q_c.a);
+    return q_c;
 }
-vec3 sx_tone(vec3 q_c, float q_black, float q_white, float q_gamma) {
-    vec3 q_v = clamp((q_c - q_black) / max(q_white - q_black, 0.001), 0.0, 4.0);
-    return pow(q_v, vec3(1.0 / max(q_gamma, 0.05)));
+
+vec3 cx_colorcorrect(vec3 q_c) {
+    vec3 q = cx_hue(q_c, ccHue);
+    q = cx_sat(q, 1.0 + ccSaturation / 100.0);
+    q = q * (1.0 + ccBrightness / 100.0);
+    q = (q - 0.18) * (1.0 + ccContrast / 100.0) + 0.18;
+    q = pow(max(q, vec3(0.0)), vec3(exp2(-ccGamma / 100.0)));
+    q = cx_temp(q, ccTemperature / 100.0);
+    q = max(q + vec3(-ccCyanMagenta, ccCyanMagenta, -ccCyanMagenta) * 0.002, vec3(0.0));
+    q = max(q + vec3(ccRed, ccGreen, ccBlue) * 0.004, vec3(0.0));
+    return q;
+}
+
+float cx_matte(vec2 q_uv) {
+    vec4 q_b = fx_blur_src(q_uv, matteBlur * 0.6, 20);
+    float q_l = fx_luma(fx_straight(q_b).rgb);
+    float q_d = abs(q_l - mattePosition / 100.0);
+    return 1.0 - smoothstep(matteRange / 200.0, matteRange / 100.0 + 0.001, q_d);
 }
 
 vec4 aurea_main(vec2 uv) {
-    vec4 q_core = textureLod(fxa, uv, 0.0);
-    vec4 q_c = fx_straight(q_core);
-    vec4 q_src = fx_straight(fx_src(uv));
-    if (finGlow > 0.001) {
-        vec4 q_g = fx_straight(fx_blur_tex(fxb, uv, finGlowWidth, 32));
-        q_c.rgb += q_g.rgb * finGlow;
-        q_c.a = clamp(q_c.a + q_g.a * finGlow * 0.5, 0.0, 1.0);
+    vec4 src = fx_src(uv);
+    vec4 core = textureLod(fxa, uv, 0.0);
+    if (extTextureOn > 0.5 && extChromaShift > 0.01) {
+        vec2 q_off = fx_uv(vec2(extChromaShift, 0.0));
+        core.r = textureLod(fxa, uv + q_off, 0.0).r;
+        core.b = textureLod(fxa, uv - q_off, 0.0).b;
     }
-    q_c.rgb *= finBright;
-    q_c.rgb = (q_c.rgb - 0.5) * finContrast + 0.5;
-    q_c.rgb = sx_hsvAdj(max(q_c.rgb, vec3(0.0)), finHue, finSat);
-    q_c.rgb = pow(max(q_c.rgb, vec3(0.0)), vec3(1.0 / max(finGamma, 0.05)));
-    q_c.rgb *= vec3(1.0 + finTemp * 0.18, 1.0, 1.0 - finTemp * 0.18);
-    if (finGrain > 0.001) {
-        vec2 q_gp = floor(fx_px(uv) / max(finGrainSize, 0.5));
-        float q_n = fx_hash(q_gp + floor(aurea.time.y) * 13.7) - 0.5;
-        q_c.rgb += q_n * finGrain * 0.35;
+    vec4 col = fx_straight(core);
+    vec4 orig = fx_straight(src);
+    float t = cx_time();
+    if (extMaskOn > 0.5) {
+        float q_m = 1.0;
+        int q_mode = int(floor(extMaskMode + 0.5));
+        float q_range = max(extMaskRange, 1.0) / 100.0;
+        float q_feather = max(extMaskFeather, 0.5) / 100.0;
+        if (q_mode == 0) {
+            float q_d = abs(fx_luma(orig.rgb) - extMaskPosition / 100.0);
+            q_m = 1.0 - smoothstep(q_range * 0.5, q_range * 0.5 + q_feather, q_d);
+        } else if (q_mode == 1) {
+            float q_d = abs(orig.a - extMaskPosition / 100.0);
+            q_m = 1.0 - smoothstep(q_range * 0.5, q_range * 0.5 + q_feather, q_d);
+        } else if (q_mode == 2) {
+            float q_d = length(orig.rgb - extMaskColor.rgb);
+            q_m = 1.0 - smoothstep(q_range, q_range + q_feather, q_d);
+        } else if (q_mode == 3) {
+            vec2 q_p = (uv - extMaskCenter) * vec2(aurea.region.z / max(aurea.region.w, 1.0), 1.0);
+            float q_d = length(q_p) * 2.0;
+            q_m = 1.0 - smoothstep(extMaskSize / 100.0, extMaskSize / 100.0 + q_feather, q_d);
+        } else {
+            float q_d = abs(uv.x - extMaskPosition / 100.0);
+            q_m = 1.0 - smoothstep(q_range * 0.5, q_range * 0.5 + q_feather, q_d);
+        }
+        if (extMaskInvert > 0.5) q_m = 1.0 - q_m;
+        col = mix(orig, col, clamp(q_m, 0.0, 1.0));
     }
-    if (finVig > 0.001) {
-        float q_d = length((uv - 0.5) * vec2(1.15, 1.0)) * 1.4142;
-        q_c.rgb *= 1.0 - finVig * smoothstep(1.0 - finVigSoft, 1.05, q_d);
+    if (extOutputOn > 0.5) {
+        if (extBlendMode > 0.5) {
+            vec3 q_blended = fx_blend(orig.rgb, col.rgb, extBlendMode);
+            col.rgb = mix(col.rgb, q_blended, extBlendAmount / 100.0 * orig.a);
+        }
+        col = mix(col, orig, extMixOriginal / 100.0);
+        col.a *= extOpacity / 100.0;
     }
-    vec3 q_blended = fx_blend(q_src.rgb, max(q_c.rgb, vec3(0.0)), blendMode);
-    q_c.rgb = mix(q_blended, q_src.rgb, mixSource);
-    q_c.a = clamp(mix(q_c.a, q_src.a, mixSource) * opacity, 0.0, 1.0);
-    return fx_out(q_c);
+    if (extFinishOn > 0.5) {
+        float q_hue = extHue + (extAnimOn > 0.5 ? radians(extHueCycle) * t : 0.0);
+        col.rgb = cx_hue(col.rgb, q_hue);
+        col.rgb = cx_sat(col.rgb, 1.0 + extSaturation / 100.0);
+        col.rgb = col.rgb * (1.0 + extBrightness / 100.0) * (extGain / 100.0);
+        col.rgb = (col.rgb - 0.18) * (1.0 + extContrast / 100.0) + 0.18;
+        col.rgb = pow(max(col.rgb, vec3(0.0)), vec3(1.0 / max(extGamma, 0.05)));
+        col.rgb = cx_temp(col.rgb, extTemperature / 100.0);
+        col.rgb = mix(col.rgb, col.rgb * extTintColor.rgb * 1.6, extTintAmount / 100.0);
+        col.rgb = max(col.rgb + extLift / 100.0 * 0.25, vec3(0.0));
+    } else if (extAnimOn > 0.5 && extHueCycle > 0.01) {
+        col.rgb = cx_hue(col.rgb, radians(extHueCycle) * t);
+    }
+    if (extAnimOn > 0.5 && extFlicker > 0.01) {
+        float q_fl = fx_hash1(floor(t * 24.0) + extSeed);
+        col.rgb *= 1.0 + (q_fl - 0.5) * extFlicker / 100.0;
+    }
+    if (extGlowOn > 0.5 && extGlowAmount > 0.01) {
+        float q_amt = extGlowAmount / 100.0;
+        if (extAnimOn > 0.5) q_amt *= 1.0 + extGlowPulse / 100.0 * sin(t * 6.2831853);
+        vec4 q_blur = fx_blur_tex(fxa, uv, extGlowRadius, cx_taps());
+        vec4 q_bright = fx_bright(q_blur, extGlowThreshold / 100.0,
+                                   mix(0.02, 0.6, extGlowSoftness / 100.0));
+        vec3 q_glow = q_bright.rgb;
+        q_glow = mix(q_glow, vec3(fx_luma(q_glow)) * extGlowColor.rgb * 1.6,
+                     extGlowColorize / 100.0);
+        col.rgb += q_glow * q_amt;
+        col.a = clamp(col.a + fx_luma(q_glow) * q_amt * 0.5, 0.0, 1.0);
+    }
+    if (extTextureOn > 0.5) {
+        if (extGrainAmount > 0.01) {
+            float q_seed = extSeed + ((extAnimOn > 0.5 && extGrainAnimate > 0.5)
+                                      ? floor(t * 24.0) * 13.73 : 0.0);
+            vec2 q_gp = fx_px(uv) / max(extGrainSize, 0.25) + q_seed;
+            float q_g = fx_hash(floor(q_gp)) - 0.5;
+            vec3 q_gc = vec3(fx_hash(floor(q_gp) + 7.1), fx_hash(floor(q_gp) + 13.7),
+                             fx_hash(floor(q_gp) + 29.3)) - 0.5;
+            col.rgb += mix(vec3(q_g), q_gc, extGrainChroma / 100.0)
+                       * extGrainAmount / 100.0 * 0.35;
+        }
+        if (abs(extVignette) > 0.01) {
+            vec2 q_p = (uv - 0.5) * vec2(aurea.region.z / max(aurea.region.w, 1.0), 1.0);
+            float q_d = length(q_p) * 2.0;
+            float q_v = smoothstep(extVignetteSize / 100.0,
+                                   extVignetteSize / 100.0 + mix(0.05, 1.2, extVignetteSoftness / 100.0),
+                                   q_d);
+            col.rgb *= 1.0 - q_v * extVignette / 100.0 * 0.85;
+        }
+    }
+    vec4 outc = fx_out(col);
+    if (extOutputOn > 0.5 && extCompareMode > 0.5) {
+        int q_cm = int(floor(extCompareMode + 0.5));
+        float q_pos = extComparePos / 100.0;
+        if (q_cm == 1) {
+            vec2 q_uv2 = vec2(fract(uv.x * 2.0), uv.y);
+            outc = uv.x < 0.5 ? fx_src(q_uv2) : textureLod(fxa, q_uv2, 0.0);
+            if (abs(uv.x - 0.5) < 0.002) outc = vec4(vec3(1.0), 1.0);
+        } else {
+            outc = uv.x < q_pos ? src : outc;
+            if (abs(uv.x - q_pos) < 0.002) outc = vec4(vec3(1.0), 1.0);
+        }
+    }
+    return outc;
 }

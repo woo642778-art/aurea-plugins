@@ -155,14 +155,14 @@ vec4 sx_core(vec2 uv) {
     vec4 src = sx_srcS(uv);
     float lum = sx_lum(src.rgb);
 
-    vec4 b = sx_srcS(uv + fx_uv(vec2(radius*0.15*s9)));
-    vec3 c = mix(src.rgb, b.rgb, clamp(s4,0.0,1.0));
-    float steps = max(s1, 2.0);
-    c = floor(clamp(c,0.0,1.0) * steps + s2) / steps;
-    c = sx_hsvAdj(c, s7, s8) * s3 + s5 * 0.05;
+    vec4 b = sx_srcS(uv + fx_uv(vec2(radius*0.15*blurRadiusScale)));
+    vec3 c = mix(src.rgb, b.rgb, clamp(smoothSource,0.0,1.0));
+    float steps = max(coreLevels, 2.0);
+    c = floor(clamp(c,0.0,1.0) * steps + levelOffset) / steps;
+    c = sx_hsvAdj(c, hueShiftDeg, saturationAmt) * brightnessAmt + liftAmt * 0.05;
     float e = sx_edge(uv, 2.0);
-    c = mix(c, colorB.rgb, clamp(e * edgeAmt * s6, 0.0, 1.0));
-    c = mix(c, colorA.rgb * sx_lum(c), clamp(s10,0.0,1.0) * smoothstep(threshold,1.0,lum));
+    c = mix(c, colorB.rgb, clamp(e * edgeAmt * edgeMix, 0.0, 1.0));
+    c = mix(c, colorA.rgb * sx_lum(c), clamp(highlightTint,0.0,1.0) * smoothstep(threshold,1.0,lum));
     c += (fx_hash(floor(fx_px(uv)/max(scaleAmt*4.0,1.0)) + seed) - 0.5) * noiseAmt * 0.15;
     vec4 q = vec4(max(c,vec3(0.0)), src.a);
 

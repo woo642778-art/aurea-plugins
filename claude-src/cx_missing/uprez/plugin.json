@@ -1,7 +1,7 @@
 {
  "aureaPlugin": 3.1,
  "id": "community.borisfx-continuum.uprez",
- "version": "1.0.0",
+ "version": "3.0.0",
  "author": "aurea-plugins (independent implementation)",
  "name": {
   "en": "BCC UpRez",
@@ -15,55 +15,176 @@
  "kind": "shader",
  "params": [
   {
-   "id": "s1",
+   "id": "sourceLayer",
+   "type": "layerImage",
+   "label": "Source Layer"
+  },
+  {
+   "id": "sourcePAR",
+   "type": "enum",
+   "label": "Source Pixel Aspect Ratio",
+   "options": [
+    "Square",
+    "NTSC DV (0.91)",
+    "PAL DV (1.09)",
+    "HD Anamorphic (1.33)",
+    "DVCPro HD (1.5)"
+   ],
+   "default": 0
+  },
+  {
+   "id": "frameSize",
+   "type": "enum",
+   "label": "Frame Size",
+   "options": [
+    "Custom Size",
+    "NTSC DV",
+    "PAL DV",
+    "HD 720p",
+    "HD 1080p",
+    "UHD 4K"
+   ],
+   "default": 0
+  },
+  {
+   "id": "resultWidth",
+   "type": "int",
+   "label": "Result Width (px)",
+   "default": 0,
+   "min": 0,
+   "max": 7680
+  },
+  {
+   "id": "resultHeight",
+   "type": "int",
+   "label": "Result Height (px)",
+   "default": 0,
+   "min": 0,
+   "max": 4320
+  },
+  {
+   "id": "lockAspect",
+   "type": "bool",
+   "label": "Lock Aspect Ratio",
+   "default": true
+  },
+  {
+   "id": "uprezScaleX",
    "type": "float",
-   "label": "Radius Scale",
+   "label": "Scale X (%)",
+   "default": 100,
+   "min": 5,
+   "max": 800
+  },
+  {
+   "id": "uprezScaleY",
+   "type": "float",
+   "label": "Scale Y (%)",
+   "default": 100,
+   "min": 5,
+   "max": 800
+  },
+  {
+   "id": "centerPt",
+   "type": "point",
+   "label": "Center",
+   "default": [
+    0.5,
+    0.5
+   ]
+  },
+  {
+   "id": "framing",
+   "type": "enum",
+   "label": "Framing",
+   "options": [
+    "Fit in Frame (Letterbox)",
+    "Fill Frame (Crop)",
+    "Distort to Fit (Stretch)"
+   ],
+   "default": 0
+  },
+  {
+   "id": "method",
+   "type": "enum",
+   "label": "Method",
+   "options": [
+    "Draft",
+    "Fast",
+    "Sharp",
+    "Standard",
+    "Smooth",
+    "Magic Smooth",
+    "Magic Sharp"
+   ],
+   "default": 3
+  },
+  {
+   "id": "sharpness",
+   "type": "float",
+   "label": "Sharpness (%)",
+   "default": 0,
+   "min": -100,
+   "max": 200
+  },
+  {
+   "id": "mixSource",
+   "type": "float",
+   "label": "Mix with Original (x)",
+   "default": 0.0,
+   "min": 0,
+   "max": 1
+  },
+  {
+   "id": "radiusScale",
+   "type": "float",
+   "label": "Radius Scale (x)",
    "default": 0.8,
    "min": 0,
    "max": 4
   },
   {
-   "id": "s2",
+   "id": "edgePreserve",
    "type": "float",
-   "label": "Edge Preserve",
+   "label": "Edge Preserve (x)",
    "default": 0.92,
    "min": 0,
    "max": 1
   },
   {
-   "id": "s3",
+   "id": "smoothingAmt",
    "type": "float",
-   "label": "Smoothing",
+   "label": "Smoothing (x)",
    "default": 0.4,
    "min": 0,
    "max": 1
   },
   {
-   "id": "s4",
+   "id": "detailEnhance",
    "type": "float",
-   "label": "Detail Enhance",
+   "label": "Detail Enhance (x)",
    "default": 0.8,
    "min": -2,
    "max": 3
   },
   {
-   "id": "s5",
+   "id": "brightnessAmt",
    "type": "float",
-   "label": "Brightness",
+   "label": "Brightness (x)",
    "default": 1.02,
    "min": 0,
    "max": 3
   },
   {
-   "id": "s6",
+   "id": "liftAmt",
    "type": "float",
-   "label": "Lift",
+   "label": "Lift (x)",
    "default": 0,
    "min": 0,
    "max": 1
   },
   {
-   "id": "s7",
+   "id": "hueShiftDeg",
    "type": "float",
    "label": "Hue Shift (deg)",
    "default": 0,
@@ -71,25 +192,25 @@
    "max": 180
   },
   {
-   "id": "s8",
+   "id": "saturationAmt",
    "type": "float",
-   "label": "Saturation",
+   "label": "Saturation (x)",
    "default": 1.08,
    "min": 0,
    "max": 3
   },
   {
-   "id": "s9",
+   "id": "highlightTint",
    "type": "float",
-   "label": "Highlight Tint",
+   "label": "Highlight Tint (x)",
    "default": 0.12,
    "min": 0,
    "max": 1
   },
   {
-   "id": "s10",
+   "id": "glowStrength",
    "type": "float",
-   "label": "Glow",
+   "label": "Glow Strength (x)",
    "default": 0.2,
    "min": 0,
    "max": 3
@@ -157,15 +278,6 @@
    "default": 0,
    "min": -360,
    "max": 360
-  },
-  {
-   "id": "centerPt",
-   "type": "point",
-   "label": "Center",
-   "default": [
-    0.5,
-    0.5
-   ]
   },
   {
    "id": "colorA",
@@ -414,14 +526,6 @@
    "max": 1
   },
   {
-   "id": "mixSource",
-   "type": "float",
-   "label": "Mix With Source",
-   "default": 0.0,
-   "min": 0,
-   "max": 1
-  },
-  {
    "id": "blendMode",
    "type": "enum",
    "label": "Blend With Source",
@@ -448,6 +552,924 @@
    "default": 1.0,
    "min": 0,
    "max": 1
+  },
+  {
+   "id": "x3ShowMatte",
+   "type": "bool",
+   "label": "Show: Matte Keying",
+   "default": false
+  },
+  {
+   "id": "x3MatteMode",
+   "type": "enum",
+   "label": "Matte: Key Channel",
+   "options": [
+    "Off",
+    "Luma",
+    "Red",
+    "Green",
+    "Blue",
+    "Alpha",
+    "Saturation",
+    "Hue"
+   ],
+   "default": 0,
+   "visible_if": {
+    "param": "x3ShowMatte",
+    "equals": true
+   }
+  },
+  {
+   "id": "x3MatteInvert",
+   "type": "bool",
+   "label": "Matte: Invert Key",
+   "default": false,
+   "visible_if": {
+    "param": "x3ShowMatte",
+    "equals": true
+   }
+  },
+  {
+   "id": "x3MatteThresh",
+   "type": "float",
+   "label": "Matte: Threshold (%)",
+   "default": 50,
+   "min": 0,
+   "max": 100,
+   "visible_if": {
+    "param": "x3ShowMatte",
+    "equals": true
+   }
+  },
+  {
+   "id": "x3MatteSoft",
+   "type": "float",
+   "label": "Matte: Softness (%)",
+   "default": 20,
+   "min": 0,
+   "max": 100,
+   "visible_if": {
+    "param": "x3ShowMatte",
+    "equals": true
+   }
+  },
+  {
+   "id": "x3MatteChoke",
+   "type": "float",
+   "label": "Matte: Choke (px)",
+   "default": 0,
+   "min": -40,
+   "max": 40,
+   "visible_if": {
+    "param": "x3ShowMatte",
+    "equals": true
+   }
+  },
+  {
+   "id": "x3MatteBlur",
+   "type": "float",
+   "label": "Matte: Blur (px)",
+   "default": 0,
+   "min": 0,
+   "max": 60,
+   "visible_if": {
+    "param": "x3ShowMatte",
+    "equals": true
+   }
+  },
+  {
+   "id": "x3MatteGain",
+   "type": "float",
+   "label": "Matte: Gain (%)",
+   "default": 100,
+   "min": 0,
+   "max": 300,
+   "visible_if": {
+    "param": "x3ShowMatte",
+    "equals": true
+   }
+  },
+  {
+   "id": "x3ShapeCenter",
+   "type": "point",
+   "label": "Matte: Shape Center",
+   "default": [
+    0.5,
+    0.5
+   ],
+   "visible_if": {
+    "param": "x3ShowMatte",
+    "equals": true
+   }
+  },
+  {
+   "id": "x3ShapeWidth",
+   "type": "float",
+   "label": "Matte: Shape Width (%)",
+   "default": 200,
+   "min": 1,
+   "max": 300,
+   "visible_if": {
+    "param": "x3ShowMatte",
+    "equals": true
+   }
+  },
+  {
+   "id": "x3ShapeHeight",
+   "type": "float",
+   "label": "Matte: Shape Height (%)",
+   "default": 200,
+   "min": 1,
+   "max": 300,
+   "visible_if": {
+    "param": "x3ShowMatte",
+    "equals": true
+   }
+  },
+  {
+   "id": "x3ShapeFeather",
+   "type": "float",
+   "label": "Matte: Shape Feather (%)",
+   "default": 20,
+   "min": 0,
+   "max": 100,
+   "visible_if": {
+    "param": "x3ShowMatte",
+    "equals": true
+   }
+  },
+  {
+   "id": "x3ShowGrade",
+   "type": "bool",
+   "label": "Show: Color Grade",
+   "default": false
+  },
+  {
+   "id": "x3LiftR",
+   "type": "float",
+   "label": "Grade: Lift Red",
+   "default": 0,
+   "min": -0.5,
+   "max": 0.5,
+   "visible_if": {
+    "param": "x3ShowGrade",
+    "equals": true
+   }
+  },
+  {
+   "id": "x3LiftG",
+   "type": "float",
+   "label": "Grade: Lift Green",
+   "default": 0,
+   "min": -0.5,
+   "max": 0.5,
+   "visible_if": {
+    "param": "x3ShowGrade",
+    "equals": true
+   }
+  },
+  {
+   "id": "x3LiftB",
+   "type": "float",
+   "label": "Grade: Lift Blue",
+   "default": 0,
+   "min": -0.5,
+   "max": 0.5,
+   "visible_if": {
+    "param": "x3ShowGrade",
+    "equals": true
+   }
+  },
+  {
+   "id": "x3GammaR",
+   "type": "float",
+   "label": "Grade: Gamma Red",
+   "default": 1,
+   "min": 0.2,
+   "max": 3,
+   "visible_if": {
+    "param": "x3ShowGrade",
+    "equals": true
+   }
+  },
+  {
+   "id": "x3GammaG",
+   "type": "float",
+   "label": "Grade: Gamma Green",
+   "default": 1,
+   "min": 0.2,
+   "max": 3,
+   "visible_if": {
+    "param": "x3ShowGrade",
+    "equals": true
+   }
+  },
+  {
+   "id": "x3GammaB",
+   "type": "float",
+   "label": "Grade: Gamma Blue",
+   "default": 1,
+   "min": 0.2,
+   "max": 3,
+   "visible_if": {
+    "param": "x3ShowGrade",
+    "equals": true
+   }
+  },
+  {
+   "id": "x3GainR",
+   "type": "float",
+   "label": "Grade: Gain Red",
+   "default": 1,
+   "min": 0,
+   "max": 2.5,
+   "visible_if": {
+    "param": "x3ShowGrade",
+    "equals": true
+   }
+  },
+  {
+   "id": "x3GainG",
+   "type": "float",
+   "label": "Grade: Gain Green",
+   "default": 1,
+   "min": 0,
+   "max": 2.5,
+   "visible_if": {
+    "param": "x3ShowGrade",
+    "equals": true
+   }
+  },
+  {
+   "id": "x3GainB",
+   "type": "float",
+   "label": "Grade: Gain Blue",
+   "default": 1,
+   "min": 0,
+   "max": 2.5,
+   "visible_if": {
+    "param": "x3ShowGrade",
+    "equals": true
+   }
+  },
+  {
+   "id": "x3Shadows",
+   "type": "float",
+   "label": "Grade: Shadows (%)",
+   "default": 0,
+   "min": -100,
+   "max": 100,
+   "visible_if": {
+    "param": "x3ShowGrade",
+    "equals": true
+   }
+  },
+  {
+   "id": "x3Highlights",
+   "type": "float",
+   "label": "Grade: Highlights (%)",
+   "default": 0,
+   "min": -100,
+   "max": 100,
+   "visible_if": {
+    "param": "x3ShowGrade",
+    "equals": true
+   }
+  },
+  {
+   "id": "x3Vibrance",
+   "type": "float",
+   "label": "Grade: Vibrance (%)",
+   "default": 0,
+   "min": -100,
+   "max": 100,
+   "visible_if": {
+    "param": "x3ShowGrade",
+    "equals": true
+   }
+  },
+  {
+   "id": "x3Temp",
+   "type": "float",
+   "label": "Grade: Temperature",
+   "default": 0,
+   "min": -100,
+   "max": 100,
+   "visible_if": {
+    "param": "x3ShowGrade",
+    "equals": true
+   }
+  },
+  {
+   "id": "x3Tint",
+   "type": "float",
+   "label": "Grade: Tint",
+   "default": 0,
+   "min": -100,
+   "max": 100,
+   "visible_if": {
+    "param": "x3ShowGrade",
+    "equals": true
+   }
+  },
+  {
+   "id": "x3MonoAmt",
+   "type": "float",
+   "label": "Grade: Monochrome (%)",
+   "default": 0,
+   "min": 0,
+   "max": 100,
+   "visible_if": {
+    "param": "x3ShowGrade",
+    "equals": true
+   }
+  },
+  {
+   "id": "x3ShowHsl",
+   "type": "bool",
+   "label": "Show: HSL Hue Ranges",
+   "default": false
+  },
+  {
+   "id": "x3HslRedHue",
+   "type": "float",
+   "label": "HSL Red: Hue (deg)",
+   "default": 0,
+   "min": -180,
+   "max": 180,
+   "visible_if": {
+    "param": "x3ShowHsl",
+    "equals": true
+   }
+  },
+  {
+   "id": "x3HslRedSat",
+   "type": "float",
+   "label": "HSL Red: Saturation (%)",
+   "default": 0,
+   "min": -100,
+   "max": 100,
+   "visible_if": {
+    "param": "x3ShowHsl",
+    "equals": true
+   }
+  },
+  {
+   "id": "x3HslYellowHue",
+   "type": "float",
+   "label": "HSL Yellow: Hue (deg)",
+   "default": 0,
+   "min": -180,
+   "max": 180,
+   "visible_if": {
+    "param": "x3ShowHsl",
+    "equals": true
+   }
+  },
+  {
+   "id": "x3HslYellowSat",
+   "type": "float",
+   "label": "HSL Yellow: Saturation (%)",
+   "default": 0,
+   "min": -100,
+   "max": 100,
+   "visible_if": {
+    "param": "x3ShowHsl",
+    "equals": true
+   }
+  },
+  {
+   "id": "x3HslGreenHue",
+   "type": "float",
+   "label": "HSL Green: Hue (deg)",
+   "default": 0,
+   "min": -180,
+   "max": 180,
+   "visible_if": {
+    "param": "x3ShowHsl",
+    "equals": true
+   }
+  },
+  {
+   "id": "x3HslGreenSat",
+   "type": "float",
+   "label": "HSL Green: Saturation (%)",
+   "default": 0,
+   "min": -100,
+   "max": 100,
+   "visible_if": {
+    "param": "x3ShowHsl",
+    "equals": true
+   }
+  },
+  {
+   "id": "x3HslCyanHue",
+   "type": "float",
+   "label": "HSL Cyan: Hue (deg)",
+   "default": 0,
+   "min": -180,
+   "max": 180,
+   "visible_if": {
+    "param": "x3ShowHsl",
+    "equals": true
+   }
+  },
+  {
+   "id": "x3HslCyanSat",
+   "type": "float",
+   "label": "HSL Cyan: Saturation (%)",
+   "default": 0,
+   "min": -100,
+   "max": 100,
+   "visible_if": {
+    "param": "x3ShowHsl",
+    "equals": true
+   }
+  },
+  {
+   "id": "x3HslBlueHue",
+   "type": "float",
+   "label": "HSL Blue: Hue (deg)",
+   "default": 0,
+   "min": -180,
+   "max": 180,
+   "visible_if": {
+    "param": "x3ShowHsl",
+    "equals": true
+   }
+  },
+  {
+   "id": "x3HslBlueSat",
+   "type": "float",
+   "label": "HSL Blue: Saturation (%)",
+   "default": 0,
+   "min": -100,
+   "max": 100,
+   "visible_if": {
+    "param": "x3ShowHsl",
+    "equals": true
+   }
+  },
+  {
+   "id": "x3HslMagentaHue",
+   "type": "float",
+   "label": "HSL Magenta: Hue (deg)",
+   "default": 0,
+   "min": -180,
+   "max": 180,
+   "visible_if": {
+    "param": "x3ShowHsl",
+    "equals": true
+   }
+  },
+  {
+   "id": "x3ShowDetail",
+   "type": "bool",
+   "label": "Show: Detail / Glow",
+   "default": false
+  },
+  {
+   "id": "x3Sharpen",
+   "type": "float",
+   "label": "Detail: Sharpen (%)",
+   "default": 0,
+   "min": 0,
+   "max": 300,
+   "visible_if": {
+    "param": "x3ShowDetail",
+    "equals": true
+   }
+  },
+  {
+   "id": "x3SharpenRadius",
+   "type": "float",
+   "label": "Detail: Sharpen Radius (px)",
+   "default": 2,
+   "min": 0.5,
+   "max": 24,
+   "visible_if": {
+    "param": "x3ShowDetail",
+    "equals": true
+   }
+  },
+  {
+   "id": "x3SharpenThresh",
+   "type": "float",
+   "label": "Detail: Sharpen Threshold",
+   "default": 0,
+   "min": 0,
+   "max": 0.5,
+   "visible_if": {
+    "param": "x3ShowDetail",
+    "equals": true
+   }
+  },
+  {
+   "id": "x3SoftBlur",
+   "type": "float",
+   "label": "Detail: Soft Blur (%)",
+   "default": 0,
+   "min": 0,
+   "max": 100,
+   "visible_if": {
+    "param": "x3ShowDetail",
+    "equals": true
+   }
+  },
+  {
+   "id": "x3SoftRadius",
+   "type": "float",
+   "label": "Detail: Soft Radius (px)",
+   "default": 8,
+   "min": 1,
+   "max": 80,
+   "visible_if": {
+    "param": "x3ShowDetail",
+    "equals": true
+   }
+  },
+  {
+   "id": "x3CaAmt",
+   "type": "float",
+   "label": "Detail: Chromatic Aberration (px)",
+   "default": 0,
+   "min": 0,
+   "max": 40,
+   "visible_if": {
+    "param": "x3ShowDetail",
+    "equals": true
+   }
+  },
+  {
+   "id": "x3CaAngle",
+   "type": "angle",
+   "label": "Detail: CA Angle (deg)",
+   "default": 0,
+   "min": -360,
+   "max": 360,
+   "visible_if": {
+    "param": "x3ShowDetail",
+    "equals": true
+   }
+  },
+  {
+   "id": "x3GlowAmt",
+   "type": "float",
+   "label": "Detail: Glow Amount (%)",
+   "default": 0,
+   "min": 0,
+   "max": 250,
+   "visible_if": {
+    "param": "x3ShowDetail",
+    "equals": true
+   }
+  },
+  {
+   "id": "x3GlowRadius",
+   "type": "float",
+   "label": "Detail: Glow Radius (px)",
+   "default": 28,
+   "min": 1,
+   "max": 200,
+   "visible_if": {
+    "param": "x3ShowDetail",
+    "equals": true
+   }
+  },
+  {
+   "id": "x3GlowThresh",
+   "type": "float",
+   "label": "Detail: Glow Threshold",
+   "default": 0.55,
+   "min": 0,
+   "max": 2,
+   "visible_if": {
+    "param": "x3ShowDetail",
+    "equals": true
+   }
+  },
+  {
+   "id": "x3GlowColor",
+   "type": "color",
+   "label": "Detail: Glow Color",
+   "default": "#FFFFFF",
+   "visible_if": {
+    "param": "x3ShowDetail",
+    "equals": true
+   }
+  },
+  {
+   "id": "x3ShowXform",
+   "type": "bool",
+   "label": "Show: Effect Transform",
+   "default": false
+  },
+  {
+   "id": "x3XfOffset",
+   "type": "point",
+   "label": "Transform: Offset",
+   "default": [
+    0.5,
+    0.5
+   ],
+   "visible_if": {
+    "param": "x3ShowXform",
+    "equals": true
+   }
+  },
+  {
+   "id": "x3XfScaleX",
+   "type": "float",
+   "label": "Transform: Scale X (%)",
+   "default": 100,
+   "min": -300,
+   "max": 300,
+   "visible_if": {
+    "param": "x3ShowXform",
+    "equals": true
+   }
+  },
+  {
+   "id": "x3XfScaleY",
+   "type": "float",
+   "label": "Transform: Scale Y (%)",
+   "default": 100,
+   "min": -300,
+   "max": 300,
+   "visible_if": {
+    "param": "x3ShowXform",
+    "equals": true
+   }
+  },
+  {
+   "id": "x3XfRotate",
+   "type": "angle",
+   "label": "Transform: Rotation (deg)",
+   "default": 0,
+   "min": -360,
+   "max": 360,
+   "visible_if": {
+    "param": "x3ShowXform",
+    "equals": true
+   }
+  },
+  {
+   "id": "x3XfAnchor",
+   "type": "point",
+   "label": "Transform: Anchor",
+   "default": [
+    0.5,
+    0.5
+   ],
+   "visible_if": {
+    "param": "x3ShowXform",
+    "equals": true
+   }
+  },
+  {
+   "id": "x3XfSkewX",
+   "type": "float",
+   "label": "Transform: Skew X (%)",
+   "default": 0,
+   "min": -100,
+   "max": 100,
+   "visible_if": {
+    "param": "x3ShowXform",
+    "equals": true
+   }
+  },
+  {
+   "id": "x3XfSkewY",
+   "type": "float",
+   "label": "Transform: Skew Y (%)",
+   "default": 0,
+   "min": -100,
+   "max": 100,
+   "visible_if": {
+    "param": "x3ShowXform",
+    "equals": true
+   }
+  },
+  {
+   "id": "x3XfOpacity",
+   "type": "float",
+   "label": "Transform: Opacity (%)",
+   "default": 100,
+   "min": 0,
+   "max": 100,
+   "visible_if": {
+    "param": "x3ShowXform",
+    "equals": true
+   }
+  },
+  {
+   "id": "x3ShowAnim",
+   "type": "bool",
+   "label": "Show: Animation",
+   "default": false
+  },
+  {
+   "id": "x3PulseAmt",
+   "type": "float",
+   "label": "Anim: Pulse Amount (%)",
+   "default": 0,
+   "min": 0,
+   "max": 100,
+   "visible_if": {
+    "param": "x3ShowAnim",
+    "equals": true
+   }
+  },
+  {
+   "id": "x3PulseSpeed",
+   "type": "float",
+   "label": "Anim: Pulse Speed (Hz)",
+   "default": 1,
+   "min": 0,
+   "max": 12,
+   "visible_if": {
+    "param": "x3ShowAnim",
+    "equals": true
+   }
+  },
+  {
+   "id": "x3PulsePhase",
+   "type": "float",
+   "label": "Anim: Pulse Phase (deg)",
+   "default": 0,
+   "min": -360,
+   "max": 360,
+   "visible_if": {
+    "param": "x3ShowAnim",
+    "equals": true
+   }
+  },
+  {
+   "id": "x3HueCycle",
+   "type": "float",
+   "label": "Anim: Hue Cycle (deg/s)",
+   "default": 0,
+   "min": -360,
+   "max": 360,
+   "visible_if": {
+    "param": "x3ShowAnim",
+    "equals": true
+   }
+  },
+  {
+   "id": "x3StrobeAmt",
+   "type": "float",
+   "label": "Anim: Strobe Amount (%)",
+   "default": 0,
+   "min": 0,
+   "max": 100,
+   "visible_if": {
+    "param": "x3ShowAnim",
+    "equals": true
+   }
+  },
+  {
+   "id": "x3StrobeSpeed",
+   "type": "float",
+   "label": "Anim: Strobe Speed (Hz)",
+   "default": 6,
+   "min": 0,
+   "max": 30,
+   "visible_if": {
+    "param": "x3ShowAnim",
+    "equals": true
+   }
+  },
+  {
+   "id": "x3DriftX",
+   "type": "float",
+   "label": "Anim: Drift X (px/s)",
+   "default": 0,
+   "min": -400,
+   "max": 400,
+   "visible_if": {
+    "param": "x3ShowAnim",
+    "equals": true
+   }
+  },
+  {
+   "id": "x3DriftY",
+   "type": "float",
+   "label": "Anim: Drift Y (px/s)",
+   "default": 0,
+   "min": -400,
+   "max": 400,
+   "visible_if": {
+    "param": "x3ShowAnim",
+    "equals": true
+   }
+  },
+  {
+   "id": "x3ShowOutput",
+   "type": "bool",
+   "label": "Show: Output",
+   "default": false
+  },
+  {
+   "id": "x3Dither",
+   "type": "float",
+   "label": "Output: Dither (%)",
+   "default": 0,
+   "min": 0,
+   "max": 100,
+   "visible_if": {
+    "param": "x3ShowOutput",
+    "equals": true
+   }
+  },
+  {
+   "id": "x3QuantLevels",
+   "type": "float",
+   "label": "Output: Quantize Levels",
+   "default": 32,
+   "min": 2,
+   "max": 256,
+   "visible_if": {
+    "param": "x3ShowOutput",
+    "equals": true
+   }
+  },
+  {
+   "id": "x3QuantMix",
+   "type": "float",
+   "label": "Output: Quantize Mix (%)",
+   "default": 0,
+   "min": 0,
+   "max": 100,
+   "visible_if": {
+    "param": "x3ShowOutput",
+    "equals": true
+   }
+  },
+  {
+   "id": "x3AlphaGain",
+   "type": "float",
+   "label": "Output: Alpha Gain (%)",
+   "default": 100,
+   "min": 0,
+   "max": 300,
+   "visible_if": {
+    "param": "x3ShowOutput",
+    "equals": true
+   }
+  },
+  {
+   "id": "x3AlphaGamma",
+   "type": "float",
+   "label": "Output: Alpha Gamma",
+   "default": 1,
+   "min": 0.2,
+   "max": 3,
+   "visible_if": {
+    "param": "x3ShowOutput",
+    "equals": true
+   }
+  },
+  {
+   "id": "x3BlackPt",
+   "type": "float",
+   "label": "Output: Black Point",
+   "default": 0,
+   "min": -0.5,
+   "max": 0.5,
+   "visible_if": {
+    "param": "x3ShowOutput",
+    "equals": true
+   }
+  },
+  {
+   "id": "x3WhitePt",
+   "type": "float",
+   "label": "Output: White Point",
+   "default": 1,
+   "min": 0.5,
+   "max": 2,
+   "visible_if": {
+    "param": "x3ShowOutput",
+    "equals": true
+   }
+  },
+  {
+   "id": "x3ViewMode",
+   "type": "enum",
+   "label": "Output: View",
+   "options": [
+    "Normal",
+    "Matte",
+    "Alpha",
+    "Luma",
+    "Checker Alpha"
+   ],
+   "default": 0,
+   "visible_if": {
+    "param": "x3ShowOutput",
+    "equals": true
+   }
   }
  ],
  "presets": [
@@ -455,16 +1477,31 @@
    "id": "default",
    "name": "Default",
    "set": {
-    "s1": 0.8,
-    "s2": 0.92,
-    "s3": 0.4,
-    "s4": 0.8,
-    "s5": 1.02,
-    "s6": 0,
-    "s7": 0,
-    "s8": 1.08,
-    "s9": 0.12,
-    "s10": 0.2,
+    "sourcePAR": 0,
+    "frameSize": 0,
+    "resultWidth": 0,
+    "resultHeight": 0,
+    "lockAspect": true,
+    "uprezScaleX": 100,
+    "uprezScaleY": 100,
+    "centerPt": [
+     0.5,
+     0.5
+    ],
+    "framing": 0,
+    "method": 3,
+    "sharpness": 0,
+    "mixSource": 0.0,
+    "radiusScale": 0.8,
+    "edgePreserve": 0.92,
+    "smoothingAmt": 0.4,
+    "detailEnhance": 0.8,
+    "brightnessAmt": 1.02,
+    "liftAmt": 0,
+    "hueShiftDeg": 0,
+    "saturationAmt": 1.08,
+    "highlightTint": 0.12,
+    "glowStrength": 0.2,
     "amount": 1.0,
     "radius": 24,
     "softness": 0.35,
@@ -473,10 +1510,6 @@
     "animSpeed": 1.0,
     "seed": 7,
     "angleCtrl": 0,
-    "centerPt": [
-     0.5,
-     0.5
-    ],
     "colorA": "#FFB37A",
     "colorB": "#2A4A8C",
     "modeSel": 0,
@@ -508,20 +1541,107 @@
     "finVig": 0.0,
     "finVigSoft": 0.6,
     "finTemp": 0.0,
-    "mixSource": 0.0,
     "blendMode": 0,
-    "opacity": 1.0
+    "opacity": 1.0,
+    "x3ShowMatte": false,
+    "x3MatteMode": 0,
+    "x3MatteInvert": false,
+    "x3MatteThresh": 50,
+    "x3MatteSoft": 20,
+    "x3MatteChoke": 0,
+    "x3MatteBlur": 0,
+    "x3MatteGain": 100,
+    "x3ShapeCenter": [
+     0.5,
+     0.5
+    ],
+    "x3ShapeWidth": 200,
+    "x3ShapeHeight": 200,
+    "x3ShapeFeather": 20,
+    "x3ShowGrade": false,
+    "x3LiftR": 0,
+    "x3LiftG": 0,
+    "x3LiftB": 0,
+    "x3GammaR": 1,
+    "x3GammaG": 1,
+    "x3GammaB": 1,
+    "x3GainR": 1,
+    "x3GainG": 1,
+    "x3GainB": 1,
+    "x3Shadows": 0,
+    "x3Highlights": 0,
+    "x3Vibrance": 0,
+    "x3Temp": 0,
+    "x3Tint": 0,
+    "x3MonoAmt": 0,
+    "x3ShowHsl": false,
+    "x3HslRedHue": 0,
+    "x3HslRedSat": 0,
+    "x3HslYellowHue": 0,
+    "x3HslYellowSat": 0,
+    "x3HslGreenHue": 0,
+    "x3HslGreenSat": 0,
+    "x3HslCyanHue": 0,
+    "x3HslCyanSat": 0,
+    "x3HslBlueHue": 0,
+    "x3HslBlueSat": 0,
+    "x3HslMagentaHue": 0,
+    "x3ShowDetail": false,
+    "x3Sharpen": 0,
+    "x3SharpenRadius": 2,
+    "x3SharpenThresh": 0,
+    "x3SoftBlur": 0,
+    "x3SoftRadius": 8,
+    "x3CaAmt": 0,
+    "x3CaAngle": 0,
+    "x3GlowAmt": 0,
+    "x3GlowRadius": 28,
+    "x3GlowThresh": 0.55,
+    "x3GlowColor": "#FFFFFF",
+    "x3ShowXform": false,
+    "x3XfOffset": [
+     0.5,
+     0.5
+    ],
+    "x3XfScaleX": 100,
+    "x3XfScaleY": 100,
+    "x3XfRotate": 0,
+    "x3XfAnchor": [
+     0.5,
+     0.5
+    ],
+    "x3XfSkewX": 0,
+    "x3XfSkewY": 0,
+    "x3XfOpacity": 100,
+    "x3ShowAnim": false,
+    "x3PulseAmt": 0,
+    "x3PulseSpeed": 1,
+    "x3PulsePhase": 0,
+    "x3HueCycle": 0,
+    "x3StrobeAmt": 0,
+    "x3StrobeSpeed": 6,
+    "x3DriftX": 0,
+    "x3DriftY": 0,
+    "x3ShowOutput": false,
+    "x3Dither": 0,
+    "x3QuantLevels": 32,
+    "x3QuantMix": 0,
+    "x3AlphaGain": 100,
+    "x3AlphaGamma": 1,
+    "x3BlackPt": 0,
+    "x3WhitePt": 1,
+    "x3ViewMode": 0
    }
   },
   {
    "id": "soft",
    "name": "Soft",
    "set": {
-    "s1": 0.44,
-    "s3": 0.22,
-    "s5": 0.561,
-    "s7": -19.44,
-    "s9": 0.066,
+    "radiusScale": 0.44,
+    "smoothingAmt": 0.22,
+    "brightnessAmt": 0.561,
+    "hueShiftDeg": -19.44,
+    "highlightTint": 0.066,
     "amount": 0.55,
     "softness": 0.1925,
     "scaleAmt": 0.55,
@@ -540,11 +1660,11 @@
    "id": "strong",
    "name": "Strong",
    "set": {
-    "s2": 1,
-    "s4": 0.92,
-    "s6": 0.084,
-    "s8": 1.242,
-    "s10": 0.34,
+    "edgePreserve": 1,
+    "detailEnhance": 0.92,
+    "liftAmt": 0.084,
+    "saturationAmt": 1.242,
+    "glowStrength": 0.34,
     "radius": 27.6,
     "threshold": 0.595,
     "animSpeed": 1.15,
@@ -562,11 +1682,11 @@
    "id": "warm",
    "name": "Warm",
    "set": {
-    "s1": 0.92,
-    "s3": 0.46,
-    "s5": 1.173,
-    "s7": 6.48,
-    "s9": 0.138,
+    "radiusScale": 0.92,
+    "smoothingAmt": 0.46,
+    "brightnessAmt": 1.173,
+    "hueShiftDeg": 6.48,
+    "highlightTint": 0.138,
     "amount": 1.15,
     "softness": 0.4025,
     "scaleAmt": 1.15,
@@ -587,11 +1707,11 @@
    "id": "cool",
    "name": "Cool",
    "set": {
-    "s2": 0.782,
-    "s4": 1.26,
-    "s6": 0,
-    "s8": 1.701,
-    "s10": 0.17,
+    "edgePreserve": 0.782,
+    "detailEnhance": 1.26,
+    "liftAmt": 0,
+    "saturationAmt": 1.701,
+    "glowStrength": 0.17,
     "radius": 37.8,
     "threshold": 0.2975,
     "animSpeed": 1.575,
@@ -612,11 +1732,11 @@
    "id": "vintage",
    "name": "Vintage",
    "set": {
-    "s1": 0.56,
-    "s3": 0.28,
-    "s5": 0.714,
-    "s7": -12.96,
-    "s9": 0.084,
+    "radiusScale": 0.56,
+    "smoothingAmt": 0.28,
+    "brightnessAmt": 0.714,
+    "hueShiftDeg": -12.96,
+    "highlightTint": 0.084,
     "amount": 0.7,
     "softness": 0.245,
     "scaleAmt": 0.7,
@@ -634,11 +1754,11 @@
    "id": "neon",
    "name": "Neon",
    "set": {
-    "s2": 1,
-    "s4": 0.76,
-    "s6": 0.132,
-    "s8": 1.026,
-    "s10": 0.42,
+    "edgePreserve": 1,
+    "detailEnhance": 0.76,
+    "liftAmt": 0.132,
+    "saturationAmt": 1.026,
+    "glowStrength": 0.42,
     "radius": 22.8,
     "threshold": 0.735,
     "animSpeed": 0.95,
@@ -658,11 +1778,11 @@
    "id": "mono",
    "name": "Mono",
    "set": {
-    "s1": 0.72,
-    "s3": 0.36,
-    "s5": 0.918,
-    "s7": -4.32,
-    "s9": 0.108,
+    "radiusScale": 0.72,
+    "smoothingAmt": 0.36,
+    "brightnessAmt": 0.918,
+    "hueShiftDeg": -4.32,
+    "highlightTint": 0.108,
     "amount": 0.9,
     "softness": 0.315,
     "scaleAmt": 0.9,
@@ -670,7 +1790,7 @@
     "modeSel": 3,
     "noiseAmt": 0.225,
     "alphaAmt": 0.9,
-    "finSat": 0.0,
+    "finSat": 0,
     "finTemp": 0,
     "finGlow": 0.2,
     "finGrain": 0.2,
@@ -681,11 +1801,11 @@
    "id": "dreamy",
    "name": "Dreamy",
    "set": {
-    "s2": 0.414,
-    "s4": 1.42,
-    "s6": 0,
-    "s8": 1.917,
-    "s10": 0.09,
+    "edgePreserve": 0.414,
+    "detailEnhance": 1.42,
+    "liftAmt": 0,
+    "saturationAmt": 1.917,
+    "glowStrength": 0.09,
     "radius": 42.6,
     "threshold": 0.1575,
     "animSpeed": 1.775,
@@ -706,11 +1826,11 @@
    "id": "punchy",
    "name": "Punchy",
    "set": {
-    "s1": 1.16,
-    "s3": 0.58,
-    "s5": 1.479,
-    "s7": 19.44,
-    "s9": 0.174,
+    "radiusScale": 1.16,
+    "smoothingAmt": 0.58,
+    "brightnessAmt": 1.479,
+    "hueShiftDeg": 19.44,
+    "highlightTint": 0.174,
     "amount": 1.45,
     "softness": 0.5075,
     "scaleAmt": 1.45,
@@ -728,11 +1848,11 @@
    "id": "subtle",
    "name": "Subtle",
    "set": {
-    "s2": 0.322,
-    "s4": 1.46,
-    "s6": 0,
-    "s8": 1.971,
-    "s10": 0.07,
+    "edgePreserve": 0.322,
+    "detailEnhance": 1.46,
+    "liftAmt": 0,
+    "saturationAmt": 1.971,
+    "glowStrength": 0.07,
     "radius": 43.8,
     "threshold": 0.1225,
     "animSpeed": 1.825,
@@ -751,11 +1871,11 @@
    "id": "extreme",
    "name": "Extreme",
    "set": {
-    "s1": 2.08,
-    "s3": 1,
-    "s5": 2.652,
-    "s7": 69.12,
-    "s9": 0.312,
+    "radiusScale": 2.08,
+    "smoothingAmt": 1,
+    "brightnessAmt": 2.652,
+    "hueShiftDeg": 69.12,
+    "highlightTint": 0.312,
     "amount": 2,
     "softness": 0.91,
     "scaleAmt": 2.6,
@@ -775,11 +1895,11 @@
    "id": "night",
    "name": "Night",
    "set": {
-    "s2": 0.598,
-    "s4": 1.34,
-    "s6": 0,
-    "s8": 1.809,
-    "s10": 0.13,
+    "edgePreserve": 0.598,
+    "detailEnhance": 1.34,
+    "liftAmt": 0,
+    "saturationAmt": 1.809,
+    "glowStrength": 0.13,
     "radius": 40.2,
     "threshold": 0.2275,
     "animSpeed": 1.675,
@@ -797,11 +1917,11 @@
    "id": "studio",
    "name": "Studio",
    "set": {
-    "s1": 1.0,
-    "s3": 0.5,
-    "s5": 1.275,
-    "s7": 10.8,
-    "s9": 0.15,
+    "radiusScale": 1.0,
+    "smoothingAmt": 0.5,
+    "brightnessAmt": 1.275,
+    "hueShiftDeg": 10.8,
+    "highlightTint": 0.15,
     "amount": 1.25,
     "softness": 0.4375,
     "scaleAmt": 1.25,

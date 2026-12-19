@@ -148,31 +148,68 @@ vec3 sx_tone(vec3 q_c, float q_black, float q_white, float q_gamma) {
     return pow(q_v, vec3(1.0 / max(q_gamma, 0.05)));
 }
 
+
+
+
+
+
+
+
+
+// V3 core: true per-channel inversion (Channels menu) + solarize extensions.
 vec4 sx_core(vec2 uv) {
     float t = aurea.time.x * animSpeed + timePhase;
-    vec2 asp = vec2(aurea.region.z / max(aurea.region.w,1.0), 1.0);
+    vec2 asp = vec2(aurea.region.z / max(aurea.region.w, 1.0), 1.0);
     vec2 pc = (uv - centerPt) * asp;
     vec4 src = sx_srcS(uv);
     float lum = sx_lum(src.rgb);
-
-    vec4 b = sx_srcS(uv + fx_uv(vec2(radius*0.15*s9)));
-    vec3 c = mix(src.rgb, b.rgb, clamp(s4,0.0,1.0));
+    vec4 sm = fx_straight(fx_blur_src(uv, radius * 0.12 * s9 + 0.5, 16));
+    vec3 base = mix(src.rgb, sm.rgb, clamp(s4, 0.0, 1.0) * 0.8);
+    float alpha = src.a;
+    int ch = int(floor(channels + 0.5));
+    vec3 c = base;
+    if (ch == 0) c = vec3(1.0) - clamp(base, 0.0, 1.0);
+    else if (ch == 1) { c = vec3(1.0) - clamp(base, 0.0, 1.0);
+                        alpha = 1.0 - src.a; }
+    else if (ch == 2) alpha = 1.0 - src.a;
+    else if (ch == 3) c.r = 1.0 - clamp(base.r, 0.0, 1.0);
+    else if (ch == 4) c.g = 1.0 - clamp(base.g, 0.0, 1.0);
+    else if (ch == 5) c.b = 1.0 - clamp(base.b, 0.0, 1.0);
+    else if (ch == 6) c.rg = vec2(1.0) - clamp(base.rg, 0.0, 1.0);
+    else if (ch == 7) c.rb = vec2(1.0) - clamp(base.rb, 0.0, 1.0);
+    else if (ch == 8) c.gb = vec2(1.0) - clamp(base.gb, 0.0, 1.0);
+    else if (ch == 9) { float l = fx_luma(base);
+                         c = base + (1.0 - 2.0 * l); }
+    else if (ch == 10) { vec3 h = fx_rgb2hsv(max(base, vec3(0.0)));
+                          h.x = fract(h.x + 0.5); c = fx_hsv2rgb(h); }
+    else if (ch == 11) { vec3 h = fx_rgb2hsv(max(base, vec3(0.0)));
+                          h.y = 1.0 - h.y; c = fx_hsv2rgb(h); }
+    else { vec3 h = fx_rgb2hsv(max(base, vec3(0.0)));
+           h.z = 1.0 - h.z; c = fx_hsv2rgb(h); }
+    // Solarize-flavoured extensions (posterise / offset / tint / edges).
     float steps = max(s1, 2.0);
-    c = floor(clamp(c,0.0,1.0) * steps + s2) / steps;
-    c = sx_hsvAdj(c, s7, s8) * s3 + s5 * 0.05;
+    vec3 post = floor(clamp(c, 0.0, 1.0) * steps + 0.5 + s2) / steps;
+    c = mix(c, post, 0.35);
+    c = sx_hsvAdj(max(c, vec3(0.0)), radians(s7), s8) * s3 + s5 * 0.05;
     float e = sx_edge(uv, 2.0);
-    c = mix(c, colorB.rgb, clamp(e * edgeAmt * s6, 0.0, 1.0));
-    c = mix(c, colorA.rgb * sx_lum(c), clamp(s10,0.0,1.0) * smoothstep(threshold,1.0,lum));
-    c += (fx_hash(floor(fx_px(uv)/max(scaleAmt*4.0,1.0)) + seed) - 0.5) * noiseAmt * 0.15;
-    vec4 q = vec4(max(c,vec3(0.0)), src.a);
+    c = mix(c, colorB.rgb, clamp(e * edgeAmt * s6, 0.0, 1.0) * 0.7);
+    c = mix(c, colorA.rgb * sx_lum(c), clamp(s10, 0.0, 1.0)
+            * smoothstep(threshold, 1.0, lum) * 0.55);
+    vec4 q = vec4(max(c, vec3(0.0)), alpha);
+    q.rgb = mix(q.rgb, src.rgb, clamp(mixOriginal / 100.0, 0.0, 1.0));
+    q.a = mix(q.a, src.a, clamp(mixOriginal / 100.0, 0.0, 1.0));
 
     q.rgb += mix(colorB.rgb, colorA.rgb, lum) * glowAmt * softness * 0.04;
-    if (invertAmt > 0.5) q.rgb = mix(q.rgb, vec3(1.0) - clamp(q.rgb,0.0,1.0), 0.85);
+    q.rgb += (fx_noise(fx_px(uv) * 0.08 * scaleAmt + seed + t * 0.7) - 0.5)
+           * noiseAmt * 0.05;
+    if (invertAmt > 0.5) q.rgb = mix(q.rgb, vec3(1.0) - clamp(q.rgb, 0.0, 1.0), 0.85);
     if (modeSel > 2.5) q.rgb = mix(q.rgb, vec3(sx_lum(q.rgb)), 0.7);
     else if (modeSel > 1.5) q.rgb = mix(q.rgb, q.rgb.bgr, 0.55);
-    else if (modeSel > 0.5) q.rgb = sx_hsvAdj(q.rgb, angleCtrl * 0.35, 1.0 + edgeAmt * 0.25);
-    q.rgb = mix(src.rgb, q.rgb, clamp(amount, 0.0, 1.0));
-    q.a = clamp(mix(src.a, q.a, clamp(amount,0.0,1.0)) * alphaAmt, 0.0, 1.0);
+    else if (modeSel > 0.5) q.rgb = sx_hsvAdj(q.rgb, angleCtrl * 0.35,
+                                               1.0 + edgeAmt * 0.25);
+    float radFall = 1.0 - smoothstep(0.55, 1.15, length(pc)) * 0.25;
+    q.rgb = mix(src.rgb, q.rgb * radFall, clamp(amount, 0.0, 1.0));
+    q.a = clamp(mix(src.a, q.a, clamp(amount, 0.0, 1.0)) * alphaAmt, 0.0, 1.0);
     return fx_out(q);
 }
 

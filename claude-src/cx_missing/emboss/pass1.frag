@@ -157,13 +157,13 @@ vec4 sx_core(vec2 uv) {
 
     vec2 g = sx_grad(uv, max(radius*0.1,1.0));
     float e = length(g);
-    vec3 nrm = normalize(vec3(-g.x*s1, -g.y*s1, s2));
-    vec3 ldir = normalize(vec3(fx_dir(angleCtrl+s7), s3));
+    vec3 nrm = normalize(vec3(-g.x*heightScale, -g.y*heightScale, surfaceDepth));
+    vec3 ldir = normalize(vec3(fx_dir(angleCtrl+radians(lightAngleDeg)), lightHeight));
     float dif = clamp(dot(nrm,ldir)*0.5+0.5, 0.0, 1.0);
-    vec3 c = src.rgb * (s4 + dif * s5);
-    c = mix(c, colorA.rgb * dif, clamp(s6,0.0,1.0) * smoothstep(threshold, threshold+softness, e*4.0));
-    c += colorB.rgb * pow(dif, max(s8,1.0)) * glowAmt * s9;
-    c = sx_hsvAdj(max(c,vec3(0.0)), s10, scaleAmt);
+    vec3 c = src.rgb * (ambientIntensity + dif * diffuseIntensity);
+    c = mix(c, colorA.rgb * dif, clamp(colorizeAmt,0.0,1.0) * smoothstep(threshold, threshold+softness, e*4.0));
+    c += colorB.rgb * pow(dif, max(shininess,1.0)) * glowAmt * specularIntensity;
+    c = sx_hsvAdj(max(c,vec3(0.0)), radians(hueShiftDeg), scaleAmt);
     c += (fx_noise(fx_px(uv)*0.1+seed)-0.5)*noiseAmt*0.12;
     vec4 q = vec4(max(c,vec3(0.0)), src.a);
 

@@ -148,31 +148,76 @@ vec3 sx_tone(vec3 q_c, float q_black, float q_white, float q_gamma) {
     return pow(q_v, vec3(1.0 / max(q_gamma, 0.05)));
 }
 
+
+
+
+
+
+
+// V3 core: black/midpoint/white toning with repeats (own maths).
 vec4 sx_core(vec2 uv) {
     float t = aurea.time.x * animSpeed + timePhase;
-    vec2 asp = vec2(aurea.region.z / max(aurea.region.w,1.0), 1.0);
+    vec2 asp = vec2(aurea.region.z / max(aurea.region.w, 1.0), 1.0);
     vec2 pc = (uv - centerPt) * asp;
     vec4 src = sx_srcS(uv);
     float lum = sx_lum(src.rgb);
-
-    vec3 c = src.rgb;
-    c = pow(max(c,vec3(0.0)), vec3(1.0/max(s3,0.05))) * s1;
-    c = (c - 0.5) * s2 + 0.5 + s4 * 0.1;
-    float l = sx_lum(c);
-    vec3 tint = mix(colorB.rgb, colorA.rgb, smoothstep(threshold-softness, threshold+softness, l));
-    c = mix(c, tint * (0.25 + l * s5), clamp(s6,0.0,1.0));
-    c = sx_hsvAdj(max(c,vec3(0.0)), s7, s8);
-    c += (fx_noise(fx_px(uv)*0.08*scaleAmt + seed) - 0.5) * noiseAmt * s9 * 0.2;
-    c += vec3(smoothstep(0.75,1.0,l)) * glowAmt * s10 * 0.3;
-    vec4 q = vec4(max(c,vec3(0.0)), src.a);
+    vec3 sm = fx_straight(fx_blur_src(uv, radius * 0.1 + 0.5, 16)).rgb;
+    vec3 pre = pow(max(mix(src.rgb, sm, 0.35), vec3(0.0)),
+                   vec3(1.0 / max(s3, 0.05))) * s1;
+    pre = (pre - 0.5) * s2 + 0.5 + s4 * 0.1;
+    int ic = int(floor(inputChannel + 0.5));
+    float v = fx_luma(pre);
+    if (ic == 1) v = pre.r; else if (ic == 2) v = pre.g;
+    else if (ic == 3) v = pre.b;
+    else if (ic == 4) v = 1.0 - fx_luma(pre);
+    else if (ic == 5) v = 1.0 - pre.r;
+    else if (ic == 6) v = 1.0 - pre.g;
+    else if (ic == 7) v = 1.0 - pre.b;
+    float rep = max(repeats, 0.0) / 10.0;
+    float tv = clamp(v, 0.0, 1.5) * rep;
+    if (repeatMode < 0.5) tv = 1.0 - abs(fract(tv * 0.5) * 2.0 - 1.0);
+    else tv = fract(tv);
+    float mid = clamp(midpoint / 255.0, 0.02, 0.98);
+    vec3 tone;
+    if (useMidpoint > 0.5) {
+        tone = tv < mid ? mix(blackColor.rgb, midpointColor.rgb, tv / mid)
+                        : mix(midpointColor.rgb, whiteColor.rgb,
+                              (tv - mid) / (1.0 - mid));
+    } else {
+        tone = mix(blackColor.rgb, whiteColor.rgb, tv);
+    }
+    tone *= 0.35 + tv * s5 * 0.85;
+    vec3 c = mix(pre, tone, clamp(s6, 0.0, 1.0));
+    int oc = int(floor(outputChannels + 0.5));
+    if (oc == 1) c = vec3(c.r, pre.g, pre.b);
+    else if (oc == 2) c = vec3(pre.r, c.g, pre.b);
+    else if (oc == 3) c = vec3(pre.r, pre.g, c.b);
+    else if (oc == 4) c = vec3(c.r, c.g, pre.b);
+    else if (oc == 5) c = vec3(c.r, pre.g, c.b);
+    else if (oc == 6) c = vec3(pre.r, c.g, c.b);
+    else if (oc == 7) c = abs(pre - c);
+    float alpha = oc == 8 ? clamp(tv, 0.0, 1.0) : src.a;
+    c = sx_hsvAdj(max(c, vec3(0.0)), radians(s7), s8);
+    c += (fx_noise(fx_px(uv) * 0.08 * scaleAmt + seed) - 0.5) * s9 * 0.08;
+    c += vec3(smoothstep(threshold, 1.0, lum)) * glowAmt * s10 * 0.12;
+    c = mix(c, colorA.rgb * sx_lum(c), smoothstep(0.75, 1.0, lum) * 0.18);
+    c = mix(c, colorB.rgb * (1.0 - lum), (1.0 - smoothstep(0.0, 0.35, lum))
+            * softness * 0.25);
+    vec4 q = vec4(max(c, vec3(0.0)), alpha);
+    q.rgb = mix(q.rgb, src.rgb, clamp(mixOriginal / 100.0, 0.0, 1.0));
+    q.a = mix(q.a, src.a, clamp(mixOriginal / 100.0, 0.0, 1.0));
 
     q.rgb += mix(colorB.rgb, colorA.rgb, lum) * glowAmt * softness * 0.04;
-    if (invertAmt > 0.5) q.rgb = mix(q.rgb, vec3(1.0) - clamp(q.rgb,0.0,1.0), 0.85);
+    q.rgb += (fx_noise(fx_px(uv) * 0.08 * scaleAmt + seed + t * 0.7) - 0.5)
+           * noiseAmt * 0.05;
+    if (invertAmt > 0.5) q.rgb = mix(q.rgb, vec3(1.0) - clamp(q.rgb, 0.0, 1.0), 0.85);
     if (modeSel > 2.5) q.rgb = mix(q.rgb, vec3(sx_lum(q.rgb)), 0.7);
     else if (modeSel > 1.5) q.rgb = mix(q.rgb, q.rgb.bgr, 0.55);
-    else if (modeSel > 0.5) q.rgb = sx_hsvAdj(q.rgb, angleCtrl * 0.35, 1.0 + edgeAmt * 0.25);
-    q.rgb = mix(src.rgb, q.rgb, clamp(amount, 0.0, 1.0));
-    q.a = clamp(mix(src.a, q.a, clamp(amount,0.0,1.0)) * alphaAmt, 0.0, 1.0);
+    else if (modeSel > 0.5) q.rgb = sx_hsvAdj(q.rgb, angleCtrl * 0.35,
+                                               1.0 + edgeAmt * 0.25);
+    float radFall = 1.0 - smoothstep(0.55, 1.15, length(pc)) * 0.25;
+    q.rgb = mix(src.rgb, q.rgb * radFall, clamp(amount, 0.0, 1.0));
+    q.a = clamp(mix(src.a, q.a, clamp(amount, 0.0, 1.0)) * alphaAmt, 0.0, 1.0);
     return fx_out(q);
 }
 

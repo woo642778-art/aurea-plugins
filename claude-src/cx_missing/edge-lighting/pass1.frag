@@ -148,32 +148,96 @@ vec3 sx_tone(vec3 q_c, float q_black, float q_white, float q_gamma) {
     return pow(q_v, vec3(1.0 / max(q_gamma, 0.05)));
 }
 
+
+
+
+
+
+
+
+
+// V3 core: directional edge lighting from a chosen channel (own maths).
+float v3_edge_chan(vec4 c) {
+    int m = int(floor(edgesFrom + 0.5));
+    if (m == 0) return c.a;
+    if (m == 2) return c.r; if (m == 3) return c.g; if (m == 4) return c.b;
+    if (m == 5) return fx_luma(c.rgb) * c.a;
+    return fx_luma(c.rgb);
+}
+vec4 v3_edge_src(vec2 uv) {
+    if (edgeLayer_connected)
+        return fx_straight(textureLod(edgeLayer, uv, 0.0));
+    return sx_srcS(uv);
+}
 vec4 sx_core(vec2 uv) {
     float t = aurea.time.x * animSpeed + timePhase;
-    vec2 asp = vec2(aurea.region.z / max(aurea.region.w,1.0), 1.0);
+    vec2 asp = vec2(aurea.region.z / max(aurea.region.w, 1.0), 1.0);
     vec2 pc = (uv - centerPt) * asp;
     vec4 src = sx_srcS(uv);
     float lum = sx_lum(src.rgb);
-
-    vec2 g = sx_grad(uv, max(radius*0.1,1.0));
+    float pb = max(preBlur, 0.0);
+    vec2 o = fx_uv(vec2(max(radius * 0.06, 1.0) + pb * 0.3));
+    float cx1 = v3_edge_chan(v3_edge_src(uv + vec2(o.x, 0.0)));
+    float cx0 = v3_edge_chan(v3_edge_src(uv - vec2(o.x, 0.0)));
+    float cy1 = v3_edge_chan(v3_edge_src(uv + vec2(0.0, o.y)));
+    float cy0 = v3_edge_chan(v3_edge_src(uv - vec2(0.0, o.y)));
+    vec2 g = vec2(cx1 - cx0, cy1 - cy0);
     float e = length(g);
-    vec3 nrm = normalize(vec3(-g.x*s1, -g.y*s1, s2));
-    vec3 ldir = normalize(vec3(fx_dir(angleCtrl+s7), s3));
-    float dif = clamp(dot(nrm,ldir)*0.5+0.5, 0.0, 1.0);
-    vec3 c = src.rgb * (s4 + dif * s5);
-    c = mix(c, colorA.rgb * dif, clamp(s6,0.0,1.0) * smoothstep(threshold, threshold+softness, e*4.0));
-    c += colorB.rgb * pow(dif, max(s8,1.0)) * glowAmt * s9;
-    c = sx_hsvAdj(max(c,vec3(0.0)), s10, scaleAmt);
-    c += (fx_noise(fx_px(uv)*0.1+seed)-0.5)*noiseAmt*0.12;
-    vec4 q = vec4(max(c,vec3(0.0)), src.a);
+    float thr = thresholdOrig / 100.0 + (threshold - 0.35) * 0.2;
+    float edge = smoothstep(thr, thr + softness * 0.5 + 0.02, e * 2.2);
+    edge *= smoothstep(edgeFloor / 100.0, edgeFloor / 100.0 + 0.08, e * 2.2);
+    vec3 nrm = normalize(vec3(-g.x * s1, -g.y * s1, max(s2, 0.05)));
+    float elev = lightElevation / 100.0;
+    vec3 ldir = normalize(vec3(fx_dir(lightDirection + angleCtrl + radians(s7) * 0.3)
+                               * (1.0 - elev), 0.25 + elev * 1.6 + s3 * 0.2));
+    float dif = dot(nrm, ldir);
+    float hiW = clamp(dif, 0.0, 1.0) * edge;
+    float shW = clamp(-dif, 0.0, 1.0) * edge;
+    if (highlightPostBlur > 0.5 || shadowPostBlur > 0.5) {
+        vec2 po = fx_uv(vec2(max(highlightPostBlur, shadowPostBlur) * 0.4));
+        float e2 = length(vec2(
+            v3_edge_chan(v3_edge_src(uv + po)) - v3_edge_chan(v3_edge_src(uv - po)),
+            v3_edge_chan(v3_edge_src(uv + vec2(-po.y, po.x)))
+            - v3_edge_chan(v3_edge_src(uv - vec2(-po.y, po.x)))));
+        float blurK = smoothstep(thr, thr + 0.3, e2 * 1.6);
+        hiW = mix(hiW, blurK * clamp(dif, 0.0, 1.0),
+                  clamp(highlightPostBlur / 60.0, 0.0, 0.8));
+        shW = mix(shW, blurK * clamp(-dif, 0.0, 1.0),
+                  clamp(shadowPostBlur / 60.0, 0.0, 0.8));
+    }
+    float qual = postBlurQuality > 0.5 ? 1.0 : 0.85;
+    vec3 c = src.rgb * (ambientLight / 100.0) * (0.55 + s4 * 0.5);
+    vec3 hiCol = mix(src.rgb, highlightColor.rgb, clamp(s6, 0.0, 1.0));
+    vec3 hiApplied = fx_blend(c, hiCol * (0.4 + dif), highlightApplyMode);
+    hiApplied = mix(hiCol * (0.4 + dif), hiApplied,
+                    highlightApplyMix / 100.0);
+    c = mix(c, hiApplied, clamp(hiW * highlightIntensity / 100.0 * qual,
+                                0.0, 1.0));
+    vec3 shApplied = fx_blend(c, shadowColor.rgb * (0.6 - dif * 0.4),
+                              shadowApplyMode);
+    shApplied = mix(shadowColor.rgb * (0.6 - dif * 0.4), shApplied,
+                    shadowApplyMix / 100.0);
+    float follow = 1.0 - hiW * backgroundFollow / 100.0;
+    c = mix(c, shApplied, clamp(shW * shadowIntensity / 100.0 * follow,
+                                0.0, 1.0));
+    float spec = pow(clamp(dif, 0.0, 1.0), max(s8, 1.0)) * edge;
+    c += colorB.rgb * spec * glowAmt * s9 * 0.8;
+    c = sx_hsvAdj(max(c, vec3(0.0)), radians(s10), scaleAmt);
+    c *= 0.75 + s5 * 0.45;
+    vec4 q = vec4(max(c, vec3(0.0)), src.a);
+    q.rgb = mix(q.rgb, src.rgb, clamp(mixOriginal / 100.0, 0.0, 1.0));
 
     q.rgb += mix(colorB.rgb, colorA.rgb, lum) * glowAmt * softness * 0.04;
-    if (invertAmt > 0.5) q.rgb = mix(q.rgb, vec3(1.0) - clamp(q.rgb,0.0,1.0), 0.85);
+    q.rgb += (fx_noise(fx_px(uv) * 0.08 * scaleAmt + seed + t * 0.7) - 0.5)
+           * noiseAmt * 0.05;
+    if (invertAmt > 0.5) q.rgb = mix(q.rgb, vec3(1.0) - clamp(q.rgb, 0.0, 1.0), 0.85);
     if (modeSel > 2.5) q.rgb = mix(q.rgb, vec3(sx_lum(q.rgb)), 0.7);
     else if (modeSel > 1.5) q.rgb = mix(q.rgb, q.rgb.bgr, 0.55);
-    else if (modeSel > 0.5) q.rgb = sx_hsvAdj(q.rgb, angleCtrl * 0.35, 1.0 + edgeAmt * 0.25);
-    q.rgb = mix(src.rgb, q.rgb, clamp(amount, 0.0, 1.0));
-    q.a = clamp(mix(src.a, q.a, clamp(amount,0.0,1.0)) * alphaAmt, 0.0, 1.0);
+    else if (modeSel > 0.5) q.rgb = sx_hsvAdj(q.rgb, angleCtrl * 0.35,
+                                               1.0 + edgeAmt * 0.25);
+    float radFall = 1.0 - smoothstep(0.55, 1.15, length(pc)) * 0.25;
+    q.rgb = mix(src.rgb, q.rgb * radFall, clamp(amount, 0.0, 1.0));
+    q.a = clamp(mix(src.a, q.a, clamp(amount, 0.0, 1.0)) * alphaAmt, 0.0, 1.0);
     return fx_out(q);
 }
 
