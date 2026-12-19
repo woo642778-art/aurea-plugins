@@ -176,19 +176,61 @@ vec4 sx_core(vec2 uv) {
     vec4 q_src = sx_srcS(uv);
     vec3 q_base = q_src.rgb;
     if (smoothSource > 0.001)
-        q_base = fx_straight(fx_blur_src(uv, smoothSource * 26.0, 28)).rgb;
-    float q_lum = pow(clamp(sx_lum(q_base), 0.0, 1.0), 1.0 / max(gammaAdj, 0.05));
+        q_base = fx_straight(fx_blur_src(uv, smoothSource * 18.0, 24)).rgb;
+    float q_lum = pow(clamp(fx_luma(fx_srgb(q_base)), 0.0, 1.0),
+                      1.0 / max(gammaAdj, 0.05));
     q_lum = clamp((q_lum - 0.5) * contrastAdj + 0.5, 0.0, 1.0);
     if (invertLines > 0.5) q_lum = 1.0 - q_lum;
-    float q_l1 = sx_etchLine(uv, linesFreq * lines1Freq, linesAngle + lines1Angle, q_lum);
-    float q_l2 = sx_etchLine(uv, linesFreq * lines2Freq, linesAngle + lines2Angle,
-                             clamp(q_lum * 1.35 - 0.18, 0.0, 1.0));
-    q_l2 *= smoothstep(0.48, 0.12, q_lum);
-    float q_ink = clamp(max(q_l1, q_l2) + sx_edge(uv, 2.0) * edgesScale * 0.7, 0.0, 1.0);
-    float q_paper = 1.0 - paperAmt * 0.35 * fx_noise(uv * 420.0 + seed);
-    vec3 q_res = mix(color1.rgb * q_paper, color2.rgb, q_ink);
-    return sx_maskMix(fx_out(vec4(q_res, q_src.a)), uv);
+    float q_dark = 1.0 - q_lum;
+    // Form-following line field: the phase is bent by the (blurred)
+    // luminance itself and by a low-frequency warp, so lines wrap around
+    // shapes instead of ruling straight across them. Line width grows
+    // with darkness; extra families fade in only in the shadows.
+    vec2 q_p = (uv - linesShift) * vec2(aurea.region.z / max(aurea.region.w, 1.0), 1.0);
+    float q_warp = warpAmp * 6.0 * (fx_fbm(uv * (2.0 + warpSmooth * 30.0) + seed * 43.0, 3) - 0.5)
+                 + q_lum * 1.35;
+    float q_ink = 0.0;
+    for (int q_f = 0; q_f < 3; ++q_f) {
+        float q_ang = linesAngle + (q_f == 0 ? lines1Angle
+                                  : q_f == 1 ? lines2Angle
+                                  : lines1Angle + 1.5707963);
+        float q_freq = linesFreq * (q_f == 0 ? lines1Freq
+                                  : q_f == 1 ? lines2Freq : lines1Freq * 1.3);
+        vec2 q_d = vec2(cos(q_ang), sin(q_ang));
+        float q_wave = waveAmp * sin(dot(q_p, vec2(-q_d.y, q_d.x)) * waveFreq * 6.2831853
+                                     + q_lum * 4.0);
+        float q_coord = dot(q_p, q_d) * q_freq + q_warp * q_freq * 0.14 + q_wave * q_freq * 0.10;
+        float q_phase = abs(fract(q_coord) - 0.5) * 2.0;
+        float q_gate = q_f == 0 ? smoothstep(0.06, 0.30, q_dark)
+                     : q_f == 1 ? smoothstep(0.38, 0.62, q_dark)
+                                : smoothstep(0.68, 0.88, q_dark);
+        float q_width = clamp(q_dark * 1.15 - 0.06 + linesAddWidth * 0.5, 0.0, 0.96);
+        float q_aa = clamp(q_freq / max(aurea.region.w, 1.0) * 2.2, 0.02, 0.30)
+                   / max(linesSharp * 0.35, 0.35);
+        float q_line = 1.0 - smoothstep(q_width - q_aa, q_width + q_aa, q_phase);
+        // Hand-drawn break-up: ink density varies along the line.
+        float q_break = 0.72 + 0.28 * fx_noise(vec2(dot(q_p, vec2(-q_d.y, q_d.x)) * q_freq * 0.22,
+                                                    floor(q_coord) * 3.7 + seed * 19.0));
+        q_ink = max(q_ink, q_line * q_gate * q_break);
+    }
+    // Contour ink from edges of the smoothed source.
+    float q_e = sx_edge(uv, 2.0);
+    float q_contour = smoothstep(edgesThreshold * 0.22,
+                                 edgesThreshold * 0.22 + 0.10 / max(edgesSharpness * 0.4, 0.2),
+                                 q_e) * edgesScale;
+    q_ink = clamp(max(q_ink, q_contour * 0.85), 0.0, 1.0);
+    // Paper: warm tone, fibre grain, slight vignette of tone in shadows.
+    float q_fibre = fx_noise(vec2(fx_px(uv).x * 0.55, fx_px(uv).y * 0.08) + seed * 31.0)
+                  * fx_noise(vec2(fx_px(uv).x * 0.07, fx_px(uv).y * 0.5) + seed * 47.0);
+    vec3 q_paper = color1.rgb * (1.0 - paperAmt * (0.16 - q_fibre * 0.22));
+    vec3 q_inkCol = color2.rgb * (0.85 + 0.30 * q_fibre);
+    vec3 q_res = mix(q_paper, q_inkCol, q_ink);
+    // A whisper of the source colour in the mid-tones keeps it from
+    // reading as a flat photocopy.
+    q_res = mix(q_res, q_res * (0.72 + 0.55 * q_base), 0.35 * (1.0 - q_ink));
+    return sx_maskMix(fx_out(vec4(max(q_res, vec3(0.0)), q_src.a)), uv);
 }
+
 
 vec4 sx_detail(vec4 q_in, vec2 q_uv) {
     vec4 q_c = fx_straight(q_in);

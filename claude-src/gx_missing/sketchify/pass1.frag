@@ -149,33 +149,65 @@ vec3 sx_tone(vec3 q_c, float q_black, float q_white, float q_gamma) {
 }
 
 vec4 sx_core(vec2 uv) {
-    float t = aurea.time.x * animSpeed + timePhase;
-    vec2 asp = vec2(aurea.region.z / max(aurea.region.w,1.0), 1.0);
-    vec2 pc = (uv - centerPt) * asp;
     vec4 src = sx_srcS(uv);
-    float lum = sx_lum(src.rgb);
-
-    vec2 g = sx_grad(uv, max(radius*0.1,1.0));
+    vec3 srgb = fx_srgb(src.rgb);
+    float lum = clamp(fx_luma(srgb), 0.0, 1.0);
+    // Classic pencil dodge: gray divided by blurred inverted gray gives
+    // bright paper with graphite only where the image darkens / edges.
+    vec3 blurC = fx_straight(fx_blur_src(uv, max(radius * 0.45, 2.0), 28)).rgb;
+    float blurLum = clamp(fx_luma(fx_srgb(blurC)), 0.0, 1.0);
+    float dodge = clamp(lum / max(1.0 - (1.0 - blurLum) * 0.92, 0.08), 0.0, 1.0);
+    float tone = pow(clamp(mix(lum, dodge, 0.72), 0.0, 1.0), 1.15);
+    float dark = 1.0 - tone;
+    // Hatching: three pencil directions gated by darkness, phase bent by
+    // luminance so strokes wrap the form; grain breaks the graphite.
+    vec2 p = uv * vec2(aurea.region.z / max(aurea.region.w, 1.0), 1.0);
+    float freq = 46.0 * clamp(s3, 0.2, 3.0);
+    float ink = 0.0;
+    for (int f = 0; f < 3; ++f) {
+        float ang = s7 + angleCtrl + float(f) * 1.047 + 0.6;
+        vec2 d = vec2(cos(ang), sin(ang));
+        float coord = dot(p, d) * freq + lum * 2.2
+                    + (fx_fbm(uv * 4.0 + seed, 3) - 0.5) * 1.4 + float(f) * 0.41;
+        float phase = abs(fract(coord) - 0.5) * 2.0;
+        float gate = f == 0 ? smoothstep(0.10, 0.34, dark)
+                   : f == 1 ? smoothstep(0.40, 0.64, dark)
+                            : smoothstep(0.70, 0.90, dark);
+        float width = clamp(dark * 1.2 - 0.05, 0.0, 0.95);
+        float aa = clamp(freq / max(aurea.region.w, 1.0) * 2.4, 0.03, 0.3)
+                 / max(s8 * 0.06, 0.4);
+        float line = 1.0 - smoothstep(width - aa, width + aa, phase);
+        float grain = 0.62 + 0.38 * fx_noise(vec2(dot(p, vec2(-d.y, d.x)) * freq * 0.3,
+                                                  floor(coord) * 3.1 + seed));
+        ink = max(ink, line * gate * grain);
+    }
+    // Contour graphite from multi-scale edges.
+    vec2 g = sx_grad(uv, max(radius * 0.08, 1.0));
     float e = length(g);
-    vec3 nrm = normalize(vec3(-g.x*s1, -g.y*s1, s2));
-    vec3 ldir = normalize(vec3(fx_dir(angleCtrl+s7), s3));
-    float dif = clamp(dot(nrm,ldir)*0.5+0.5, 0.0, 1.0);
-    vec3 c = src.rgb * (s4 + dif * s5);
-    c = mix(c, colorA.rgb * dif, clamp(s6,0.0,1.0) * smoothstep(threshold, threshold+softness, e*4.0));
-    c += colorB.rgb * pow(dif, max(s8,1.0)) * glowAmt * s9;
-    c = sx_hsvAdj(max(c,vec3(0.0)), s10, scaleAmt);
-    c += (fx_noise(fx_px(uv)*0.1+seed)-0.5)*noiseAmt*0.12;
-    vec4 q = vec4(max(c,vec3(0.0)), src.a);
-
-    q.rgb += mix(colorB.rgb, colorA.rgb, lum) * glowAmt * softness * 0.04;
-    if (invertAmt > 0.5) q.rgb = mix(q.rgb, vec3(1.0) - clamp(q.rgb,0.0,1.0), 0.85);
+    float contour = smoothstep(threshold * 0.35, threshold * 0.35 + 0.22, e)
+                  * clamp(s1 * 0.34, 0.0, 1.0) * clamp(edgeAmt * 1.6, 0.0, 1.0);
+    ink = clamp(max(ink * clamp(s2, 0.0, 1.6), contour), 0.0, 1.0);
+    // Paper with fibre + tooth; colour wash (diffuse) under the graphite.
+    float fibre = fx_noise(vec2(fx_px(uv).x * 0.5, fx_px(uv).y * 0.07) + seed * 13.0)
+                * fx_noise(vec2(fx_px(uv).x * 0.06, fx_px(uv).y * 0.45) + seed * 29.0);
+    vec3 paper = vec3(0.96, 0.94, 0.89) * clamp(s4, 0.1, 1.4)
+               * (0.94 + fibre * 0.10 + (fx_noise(fx_px(uv) * 0.35 + seed) - 0.5) * noiseAmt * 0.35);
+    vec3 wash = mix(vec3(tone), srgb, clamp(s5 * 0.55, 0.0, 1.0));
+    vec3 base = mix(paper * tone, fx_lin(wash) * (0.35 + 0.75 * tone), clamp(s5 * 0.5, 0.0, 0.85));
+    vec3 inkCol = mix(vec3(0.05, 0.045, 0.05), colorA.rgb * 0.35, clamp(s6, 0.0, 1.0));
+    vec3 c = mix(base, inkCol, ink * 0.92);
+    c += colorB.rgb * pow(clamp(tone, 0.0, 1.0), 6.0) * s9 * glowAmt * 0.35;
+    c = sx_hsvAdj(max(c, vec3(0.0)), s10, scaleAmt);
+    vec4 q = vec4(max(c, vec3(0.0)), src.a);
+    if (invertAmt > 0.5) q.rgb = mix(q.rgb, vec3(1.0) - clamp(q.rgb, 0.0, 1.0), 0.85);
     if (modeSel > 2.5) q.rgb = mix(q.rgb, vec3(sx_lum(q.rgb)), 0.7);
     else if (modeSel > 1.5) q.rgb = mix(q.rgb, q.rgb.bgr, 0.55);
     else if (modeSel > 0.5) q.rgb = sx_hsvAdj(q.rgb, angleCtrl * 0.35, 1.0 + edgeAmt * 0.25);
     q.rgb = mix(src.rgb, q.rgb, clamp(amount, 0.0, 1.0));
-    q.a = clamp(mix(src.a, q.a, clamp(amount,0.0,1.0)) * alphaAmt, 0.0, 1.0);
+    q.a = clamp(mix(src.a, q.a, clamp(amount, 0.0, 1.0)) * alphaAmt, 0.0, 1.0);
     return fx_out(q);
 }
+
 
 vec4 sx_extra(vec4 q_in, vec2 q_uv) {
     vec4 q = fx_straight(q_in);

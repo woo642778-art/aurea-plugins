@@ -194,13 +194,12 @@ vec4 sx_core(vec2 uv) {
         + mod(rowId, 2.0) * 0.5;
     vec2 tileId = floor(tilePos);
     vec2 local = fract(tilePos);
-    // Mirror alternate tiles so edges meet seamlessly.
-    vec2 mLocal = local;
-    if (mod(tileId.x, 2.0) > 0.5) mLocal.x = 1.0 - mLocal.x;
-    if (mod(tileId.y, 2.0) > 0.5) mLocal.y = 1.0 - mLocal.y;
-    // Sample the whole layer inside the tile (Tile Scale zooms the crop),
-    // rotated slightly per tile when Angle is set.
-    vec2 inTile = (mLocal - 0.5) / max(s1, 0.05);
+    // Sample the layer inside the tile (Tile Scale zooms the crop),
+    // aspect-corrected so letterforms keep their proportions in the tile.
+    float tileAspect = (aurea.region.z / colsF)
+                     / max(aurea.region.w / rowsF, 1.0);
+    vec2 inTile = (local - 0.5) / max(s1, 0.05);
+    inTile.x *= mix(1.0, clamp(tileAspect / max(aspect, 0.2), 0.25, 2.5), 0.6);
     if (abs(angleCtrl) > 0.001) inTile = fx_rot(inTile, angleCtrl * 0.25);
     vec2 sampleLayer = vec2(0.5) + inTile
         + (centerPt - vec2(0.5)) * 0.5;
@@ -212,12 +211,12 @@ vec4 sx_core(vec2 uv) {
                                 fx_hash(tileId + refreshTick)) : 0.0));
     vec3 tint = mix(colorA.rgb, colorB.rgb, tileHash);
     float tintLum = max(sx_lum(tint), 0.001);
-    vec3 tileCol = tile.rgb * mix(vec3(1.0), tint / tintLum, 0.42)
+    vec3 tileCol = tile.rgb * mix(vec3(1.0), tint / tintLum, 0.34)
         * s9 * (0.82 + 0.36 * tileHash);
     // Dark backdrop inside tile where the layer is transparent, so the
     // tiling reads over any background; Source Dim controls it.
     vec3 backdrop = mix(colorB.rgb, colorA.rgb, tileHash * 0.5)
-        * 0.14 * clamp(s8, 0.0, 2.0);
+        * 0.10 * clamp(s8, 0.0, 2.0);
     vec3 c = mix(backdrop, tileCol, tile.a);
     // Tile seams / bars.
     vec2 seamD = min(local, 1.0 - local) * (aurea.region.zw / grid);
@@ -230,7 +229,7 @@ vec4 sx_core(vec2 uv) {
     if (corner.x > 0.0 && corner.x < 1.0 && corner.y > 0.0 && corner.y < 1.0) {
         int idx = int(mod(tileId.x + tileId.y * colsF, 36.0));
         float gm = c4_glyph(idx, corner, 1.1);
-        c = mix(c, tint * 1.4, gm * 0.8);
+        c = mix(c, tint * 1.3, gm * 0.55);
     }
     // Highlight band sweeping across the tile wall.
     float band = exp(-abs(fract(luv.x * 0.7 - t * 0.07 * max(s6, 0.01)) - 0.5) * 9.0);

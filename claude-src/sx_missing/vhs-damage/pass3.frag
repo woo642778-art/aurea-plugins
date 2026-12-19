@@ -186,11 +186,19 @@ vec4 sx_p5_post(vec4 q_in, vec2 q_uv) {
         q_c.rgb = mix(mix(q_c.rgb, q_lut1, lutStrength), q_lut2, lut2Strength*0.35);
     q_c.rgb += vec3(tintAmt*0.06, 0.0, -tintAmt*0.06);
     if (colorDownsample > 0.5) {
-        vec2 q_res = vec2(max(downsampleScale*24.0,4.0), max(downsampleScale*24.0*relHeight,4.0));
-        vec2 q_quv = (floor(q_uv*q_res)+0.5)/q_res;
+        // Chroma-only bandwidth limit: horizontal smear of colour
+        // difference, luma untouched (no pixelation).
         float q_l = fx_luma(q_c.rgb);
-        q_c.rgb = mix(q_c.rgb, vec3(q_l) + (fx_straight(fx_src(q_quv)).rgb
-                  - vec3(fx_luma(fx_straight(fx_src(q_quv)).rgb))), 0.55);
+        vec3 q_chr = vec3(0.0); float q_cw = 0.0;
+        for (int i = -3; i <= 4; i++) {
+            float fi = float(i);
+            float w = fi < 0.0 ? exp(-fi * fi * 0.5) : exp(-fi * 0.4);
+            vec3 s = fx_straight(fx_src(q_uv + fx_uv(vec2(
+                         fi * downsampleScale * relHeight * 1.4, 0.0)))).rgb;
+            q_chr += (s - vec3(fx_luma(s))) * w; q_cw += w;
+        }
+        q_c.rgb = vec3(q_l) + mix(q_c.rgb - vec3(q_l),
+                                  q_chr / max(q_cw, 0.001), 0.6);
     }
     if (colorAberration > 0.5) {
         vec2 q_sh = (shiftAmount - 0.5) * 2.0;
@@ -202,7 +210,8 @@ vec4 sx_p5_post(vec4 q_in, vec2 q_uv) {
     float q_l0 = fx_luma(q_c.rgb);
     q_c.rgb = mix(vec3(q_l0), q_c.rgb, vhsSaturation);
     vec3 q_blur = fx_straight(fx_blur_src(q_uv, 6.0, 24)).rgb;
-    q_c.rgb += (q_c.rgb - q_blur) * sharpenAmount * 0.08;
+    vec3 q_sharp = (q_c.rgb - q_blur) * sharpenAmount * 0.08;
+    q_c.rgb += q_sharp / (1.0 + abs(q_sharp) * 2.5);
     if (colorBloom > 0.5)
         q_c.rgb += max(q_blur - 0.45, vec3(0.0)) * bloomAmount;
     if (lumaAdjust > 0.5) {
@@ -220,27 +229,39 @@ vec4 sx_p5_post(vec4 q_in, vec2 q_uv) {
                  * noiseAmt * 0.12;
     float q_ff = smoothstep(0.08,0.0,abs(fract(q_uv.y*3.0 - aurea.time.x*0.7)-0.5));
     q_c.rgb += vec3(q_ff * fastForward * 0.25);
-    if (scanlinesOn > 0.5)
-        q_c.rgb *= 1.0 - scanlinesAmount*0.35*(0.5+0.5*cos(q_uv.y*720.0*3.14159));
+    if (scanlinesOn > 0.5) {
+        float q_phase = fract(q_uv.y * 480.0) - 0.5;
+        float q_sigma = mix(0.12, 0.32,
+                            clamp(fx_luma(q_c.rgb) * 1.6, 0.0, 1.0));
+        float q_beam = exp(-0.5 * q_phase * q_phase
+                           / max(q_sigma * q_sigma, 0.001));
+        q_c.rgb *= mix(1.0, 0.25 + 0.9 * q_beam,
+                       clamp(scanlinesAmount, 0.0, 1.0))
+                 * mix(1.0, 1.22, clamp(scanlinesAmount, 0.0, 1.0));
+    }
     float q_band = fract(q_uv.y + aurea.time.x*streaksBandRollSpeed*0.05);
     float q_drop = step(0.92, fx_hash(vec2(floor(q_band*24.0), floor(aurea.time.y*2.0)+seed*17.0)));
     vec3 q_dropCol = streaksColor < 0.5 ? vec3(0.9,0.95,1.0)
                    : streaksColor < 1.5 ? vec3(1.0) : vec3(0.0);
     if (streaksOn > 0.5)
         q_c.rgb = mix(q_c.rgb, q_dropCol,
-            q_drop * clamp(streaksAmt*streaksOpacity,0.0,1.0) * 0.35
+            q_drop * clamp(streaksAmt*streaksOpacity,0.0,1.0) * 0.16
             * clamp(streaksLength/24.0,0.2,2.0) * clamp(streaksFreq/960.0,0.2,2.0));
     q_c.rgb += vec3(fx_hash(floor(q_uv*vec2(320.0,240.0))+floor(aurea.time.y))-0.5)
              * addStreaksNoise * 0.15;
     if (sparklesOn > 0.5) {
         vec2 q_sp = floor(q_uv * vec2(sparklesFrequency*0.25, sparklesFrequency*0.19));
         float q_spark = step(1.0 - sparklesAmt*0.01, fx_hash(q_sp + floor(aurea.time.y)*0.61 + seed*67.0));
-        q_c.rgb += vec3(q_spark * clamp(sparklesOpacity,0.0,2.0) * 0.4
+        q_c.rgb += vec3(q_spark * clamp(sparklesOpacity,0.0,2.0) * 0.18
                   * clamp(sparklesLength/5.0,0.2,2.0));
     }
     return fx_out(q_c);
 }
-vec4 sx_v3_core(vec2 uv) { return sx_p5_post(sx_p5_core(uv), uv); }
+vec4 sx_v3_core(vec2 uv) {
+    vec4 q_out = sx_p5_post(sx_p5_core(uv), uv);
+    vec4 q_prev = textureLod(aurea_history, uv, 0.0);
+    return mix(q_out, q_prev, 0.12 * q_prev.a);
+}
 
 
 // ---- V3 extension pipeline (own maths, neutral defaults) ----

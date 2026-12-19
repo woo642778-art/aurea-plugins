@@ -171,19 +171,43 @@ float sx_hatch(vec2 q_uv, float q_ang, float q_off) {
 vec4 sx_core(vec2 uv) {
     vec4 q_src = sx_srcS(uv);
     vec3 q_base = smoothSource > 0.001
-        ? fx_straight(fx_blur_src(uv, smoothSource * 24.0, 28)).rgb : q_src.rgb;
-    float q_lum = pow(clamp(sx_lum(q_base), 0.0, 1.0), 1.0 / max(gammaAdj, 0.05));
+        ? fx_straight(fx_blur_src(uv, smoothSource * 16.0, 24)).rgb : q_src.rgb;
+    float q_lum = pow(clamp(fx_luma(fx_srgb(q_base)), 0.0, 1.0),
+                      1.0 / max(gammaAdj, 0.05));
+    float q_dark = 1.0 - q_lum;
+    // Four hatch families, each gated to a darker tonal band, phase bent
+    // by luminance + wobble so strokes follow the form. Stroke width also
+    // grows with darkness (pressure), and strokes break up along length.
+    vec2 q_p = uv * vec2(aurea.region.z / max(aurea.region.w, 1.0), 1.0);
+    float q_bend = q_lum * 1.5 + wobble * 1.6 * (fx_fbm(uv * 5.0 + seed * 37.0, 3) - 0.5);
     float q_ink = 0.0;
-    q_ink = max(q_ink, sx_hatch(uv, angle1, 0.0) * smoothstep(band1 + 0.08, band1 - 0.08, q_lum));
-    q_ink = max(q_ink, sx_hatch(uv, angle2, 0.37) * smoothstep(band2 + 0.08, band2 - 0.08, q_lum));
-    q_ink = max(q_ink, sx_hatch(uv, angle3, 0.61) * smoothstep(band3 + 0.08, band3 - 0.08, q_lum));
-    q_ink = max(q_ink, sx_hatch(uv, angle4, 0.83) * smoothstep(band4 + 0.08, band4 - 0.08, q_lum));
-    q_ink = clamp(q_ink + sx_edge(uv, 2.0) * edgeAmt * 0.8, 0.0, 1.0) * inkOpacity;
-    vec3 q_inkCol = (colorInk > 0.5) ? q_src.rgb * 0.55 : inkColor.rgb;
-    float q_paper = 1.0 - paperAmt * 0.3 * fx_noise(uv * 380.0 + seed);
-    vec3 q_res = mix(paperColor.rgb * q_paper, q_inkCol, q_ink);
-    return sx_maskMix(fx_out(vec4(q_res, q_src.a)), uv);
+    for (int q_f = 0; q_f < 4; ++q_f) {
+        float q_ang = q_f == 0 ? angle1 : q_f == 1 ? angle2 : q_f == 2 ? angle3 : angle4;
+        float q_band = q_f == 0 ? band1 : q_f == 1 ? band2 : q_f == 2 ? band3 : band4;
+        vec2 q_d = vec2(cos(q_ang), sin(q_ang));
+        float q_coord = dot(q_p, q_d) * frequency + q_bend * frequency * 0.06
+                      + float(q_f) * 0.37;
+        float q_phase = abs(fract(q_coord) - 0.5) * 2.0;
+        float q_gate = smoothstep(q_band + 0.10, q_band - 0.10, q_lum);
+        float q_width = clamp(strokeWidth * (0.45 + q_dark * 0.95), 0.02, 0.97);
+        float q_aa = clamp(frequency / max(aurea.region.w, 1.0) * 2.4, 0.03, 0.32);
+        float q_line = 1.0 - smoothstep(q_width - q_aa, q_width + q_aa, q_phase);
+        float q_break = smoothstep(0.18, 0.55,
+            fx_noise(vec2(dot(q_p, vec2(-q_d.y, q_d.x)) * frequency * 0.16,
+                          floor(q_coord) * 2.9 + float(q_f) * 13.0 + seed * 23.0)));
+        q_ink = max(q_ink, q_line * q_gate * mix(0.55, 1.0, q_break));
+    }
+    float q_e = sx_edge(uv, 2.0);
+    q_ink = clamp(q_ink + smoothstep(0.10, 0.34, q_e) * edgeAmt * 0.75, 0.0, 1.0)
+          * inkOpacity;
+    vec3 q_inkCol = (colorInk > 0.5) ? q_src.rgb * 0.5 : inkColor.rgb;
+    float q_fibre = fx_noise(vec2(fx_px(uv).x * 0.5, fx_px(uv).y * 0.07) + seed * 41.0);
+    vec3 q_paper = paperColor.rgb * (1.0 - paperAmt * (0.14 - q_fibre * 0.18));
+    vec3 q_res = mix(q_paper, q_inkCol, q_ink);
+    q_res = mix(q_res, q_res * (0.74 + 0.5 * q_base), 0.30 * (1.0 - q_ink));
+    return sx_maskMix(fx_out(vec4(max(q_res, vec3(0.0)), q_src.a)), uv);
 }
+
 
 vec4 sx_detail(vec4 q_in, vec2 q_uv) {
     vec4 q_c = fx_straight(q_in);

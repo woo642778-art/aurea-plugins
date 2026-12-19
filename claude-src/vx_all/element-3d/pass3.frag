@@ -142,6 +142,7 @@ vec4 vc_finish(vec4 col, vec2 uv, vec4 orig, sampler2D glowTex) {
     vec4 graded = aurea_premultiply(vec4(max(rgb, vec3(0.0)),
                                          clamp(st.a, 0.0, 1.0) *
                                          (opacity / 100.0)));
+    if (renderMode > 0.5) return graded;   // Object Only / Normals / Depth
     vec4 comp = fx_composite(graded, orig, blendMode);
     return mix(orig, comp, clamp(mixAmt / 100.0, 0.0, 1.0));
 }

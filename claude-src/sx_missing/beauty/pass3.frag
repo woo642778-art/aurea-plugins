@@ -273,7 +273,7 @@ vec4 sx4_wrap(vec4 q_c, vec2 q_uv) {
     }
     // Face region (garbage matte) suppression.
     float q_face = 1.0;
-    if (suppressBG > 0.5 || showFinal > 1.5) {
+    {  // face prior always evaluated (soft), suppressBG hardens it
         vec2 q_d = (q_uv - sx4_sap(faceCenter))
                  * vec2(sx4_aspect(), 1.0);
         q_d = fx_rot(q_d, faceRotate);
@@ -282,6 +282,8 @@ vec4 sx4_wrap(vec4 q_c, vec2 q_uv) {
                                    faceRadius + max(faceSoftness, 0.01),
                                    length(q_d));
         if (suppressBG > 0.5) q_matte *= q_face;
+        else if (skinDetect > 0.5)
+            q_matte *= mix(0.7, 1.0, q_face);  // gentle face prior
     }
     int q_show = int(floor(showFinal + 0.5));
     if (q_show == 1) return vec4(vec3(q_matte), 1.0);
@@ -302,6 +304,12 @@ vec4 sx4_wrap(vec4 q_c, vec2 q_uv) {
     // toward the source that re-injects blemishes too.
     vec3 q_fine = q_s - fx_straight(fx_blur_src(
                       q_uv, max(q_rad * 0.22, 1.5), 16)).rgb;
+    // Pore guardrail: small fine deviations (pores) pass, large
+    // ones (blemish edges) are attenuated before re-adding.
+    q_fine *= 1.0 - 0.45 * smoothstep(0.08, 0.25, length(q_fine));
+    // Spatial coherence: wide-blur skin score gates the matte so
+    // isolated skin-coloured background is not retouched.
+    q_k *= 0.55 + 0.45 * b3_skin(q_blur, 1.0);
     vec3 q_smooth = q_blur + q_fine * clamp(0.20 + poreSize * 16.0,
                                             0.0, 0.85);
     float q_lipg = smoothstep(0.10, 0.03,
@@ -336,7 +344,16 @@ vec4 sx4_wrap(vec4 q_c, vec2 q_uv) {
 }
 
 vec4 sx_v3_core(vec2 uv) {
-    return sx4_crop(sx4_wrap(sx4_core(uv), uv), uv);
+    vec4 q_out = sx4_crop(sx4_wrap(sx4_core(uv), uv), uv);
+#ifdef AUREA_HISTORY
+    // Temporal stabilisation: motion-gated blend toward the
+    // previous frame result damps matte flicker on skin.
+    vec4 q_hist = textureLod(aurea_history, uv, 0.0);
+    vec3 q_d = fx_straight(q_out).rgb - fx_straight(q_hist).rgb;
+    float q_gate = exp(-dot(q_d, q_d) * 90.0) * step(0.02, q_hist.a);
+    q_out = mix(q_out, q_hist, 0.25 * q_gate);
+#endif
+    return q_out;
 }
 
 

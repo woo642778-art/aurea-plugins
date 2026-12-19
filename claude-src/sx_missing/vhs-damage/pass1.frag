@@ -162,13 +162,53 @@ vec4 sx_maskMix(vec4 q_res, vec2 q_uv) {
     return fx_out(vec4(mix(q_s.rgb, q_r.rgb, q_k), mix(q_s.a, q_r.a, q_k)));
 }
 
+
+// ---- C2 quality pass: crystalline multi-scale dye-cloud grain (own maths) ----
+float c2_vn(vec2 p) {
+    vec2 i = floor(p); vec2 f = fract(p);
+    vec2 u = f * f * (3.0 - 2.0 * f);
+    return mix(mix(aurea_hash(i), aurea_hash(i + vec2(1.0, 0.0)), u.x),
+               mix(aurea_hash(i + vec2(0.0, 1.0)),
+                   aurea_hash(i + vec2(1.0, 1.0)), u.x), u.y);
+}
+float c2_g1(vec2 p) {
+    float n = c2_vn(p) * 0.62 + c2_vn(p * 2.63 + 19.7) * 0.38;
+    float d = n - 0.5;
+    return sign(d) * pow(abs(d) * 2.0, 0.72) * 0.5;
+}
+vec3 c2_grain(vec2 px, float size, float frame, float seedv, float colorAmt) {
+    vec2 foff = vec2(mod(frame * 0.7548776662, 1.0),
+                     mod(frame * 0.5698402909, 1.0)) * 113.0;
+    vec2 base = px / max(size, 0.35) + vec2(seedv * 13.73, seedv * 7.91) + foff;
+    float mono = c2_g1(base);
+    float clump = c2_vn(base * 0.31 + 7.3) - 0.5;
+    vec3 ch = vec3(c2_g1(base + vec2(31.7, 11.3)),
+                   c2_g1(base + vec2(57.1, 43.9)),
+                   c2_g1(base + vec2(83.3, 67.7)));
+    vec3 g = mix(vec3(mono), ch, clamp(colorAmt, 0.0, 1.0) * 0.85);
+    return g + vec3(clump) * 0.35;
+}
+vec3 c2_grain_apply(vec3 col, vec3 g, float amt, float respFloor) {
+    float lum = clamp(aurea_luma(max(col, vec3(0.0))), 0.0, 1.0);
+    float disp = sqrt(lum);
+    float bell = pow(clamp(4.0 * disp * (1.0 - disp), 0.0, 1.0), 0.75);
+    float resp = respFloor + (1.0 - respFloor) * bell;
+    vec3 s = sqrt(max(col, vec3(0.0)));
+    s = max(s + g * amt * resp, vec3(0.0));
+    return s * s;
+}
+
 vec4 sx_core(vec2 uv) {
     float q_t = aurea.time.x * speed;
     vec2 q_uv = uv;
     float q_row = floor(uv.y * 480.0);
     q_uv.x += wobble * 0.004 * (fx_noise(vec2(q_row * 0.11, q_t * 3.0 + seed * 17.0)) - 0.5);
     float q_track = exp(-pow((uv.y - trackingPos) * 14.0, 2.0)) * trackingAmt;
-    q_uv.x += q_track * 0.03 * (fx_hash(vec2(q_row, floor(aurea.time.y))) - 0.5);
+    q_uv.x += q_track * 0.03 * (fx_hash(vec2(q_row, floor(aurea.time.y))) - 0.5)
+            + q_track * (uv.y - trackingPos) * 0.55;
+    float q_tear = exp(-pow((uv.y - trackingPos - 0.07) * 40.0, 2.0))
+                 * trackingAmt;
+    q_uv.x += q_tear * 0.045;
     if (downsample > 0.5) {
         vec2 q_res = vec2(downRes * aurea.region.z / max(aurea.region.w, 1.0), downRes);
         q_uv = (floor(q_uv * q_res) + 0.5) / q_res;
@@ -178,12 +218,35 @@ vec4 sx_core(vec2 uv) {
         q_uv.x += (q_field - 0.5) * 0.006;
     }
     vec4 q_c = sx_srcS(q_uv);
-    vec3 q_chroma = fx_straight(fx_blur_src(q_uv + fx_uv(vec2(chromaShift, 0.0)), chromaBlur, 24)).rgb;
+    // Colour-under chroma: asymmetric horizontal smear with delay plus
+    // vertical line averaging; luma keeps more bandwidth with ringing.
+    vec3 q_chroma = vec3(0.0); float q_wsum = 0.0;
+    for (int i = -4; i <= 7; i++) {
+        float fi = float(i);
+        float w = fi < 0.0 ? exp(-fi * fi * 0.5) : exp(-fi * 0.38);
+        vec2 cuv = q_uv + fx_uv(vec2(fi * max(chromaBlur, 0.5) * 0.55
+                                     + chromaShift, 0.0));
+        vec3 s = fx_straight(fx_src(cuv)).rgb;
+        vec2 lo = fx_uv(vec2(0.0, 1.6));
+        s = s * 0.55 + fx_straight(fx_src(cuv + lo)).rgb * 0.225
+                     + fx_straight(fx_src(cuv - lo)).rgb * 0.225;
+        q_chroma += s * w; q_wsum += w;
+    }
+    q_chroma /= max(q_wsum, 0.001);
     float q_lum = sx_lum(q_c.rgb);
     vec3 q_res = vec3(q_lum) + (q_chroma - vec3(sx_lum(q_chroma))) * (1.0 - satLoss);
-    vec3 q_smear = fx_straight(fx_blur_src(q_uv - fx_uv(vec2(lumaSmear, 0.0)), lumaSmear, 16)).rgb;
-    q_res = mix(q_res, q_smear, 0.3);
-    q_res += (q_c.rgb - q_smear) * edgeRing * 0.5;
+    vec3 q_smear = vec3(0.0); float q_lw = 0.0;
+    for (int i = -3; i <= 3; i++) {
+        float w = exp(-float(i * i) * 0.35);
+        q_smear += fx_straight(fx_src(q_uv + fx_uv(
+                       vec2(float(i) * max(lumaSmear, 0.4), 0.0)))).rgb * w;
+        q_lw += w;
+    }
+    q_smear /= max(q_lw, 0.001);
+    q_res = mix(q_res, vec3(sx_lum(q_smear))
+                + (q_res - vec3(sx_lum(q_res))), 0.35);
+    vec3 q_ring = (q_c.rgb - q_smear) * edgeRing * 0.5;
+    q_res += q_ring / (1.0 + abs(q_ring) * 2.5);
     if (colorStyle > 0.5) {
         vec3 q_vhs = q_res * vec3(1.06, 0.97, 1.1) + vec3(0.015, 0.0, 0.03);
         q_vhs = mix(vec3(sx_lum(q_vhs)), q_vhs, 0.82);
@@ -200,14 +263,30 @@ vec4 sx_core(vec2 uv) {
         q_res += vec3(step(1.0 - sparklesAmt * 0.002, fx_hash(q_sp + seed * 67.0))) * 0.85;
     }
     float q_head = smoothstep(0.94, 1.0, uv.y) * headSwitch;
-    q_res = mix(q_res, vec3(fx_hash(vec2(floor(uv.x * 200.0), floor(aurea.time.y)))), q_head * 0.55);
-    q_res += q_track * 0.35 * vec3(fx_hash(vec2(q_row, floor(aurea.time.y * 3.0))));
+    float q_headN = fx_noise(vec2(uv.x * 90.0, floor(aurea.time.y) * 7.31))
+                  * 0.7 + fx_hash(vec2(floor(uv.x * 200.0),
+                                       floor(aurea.time.y))) * 0.3;
+    q_res = mix(q_res, vec3(q_headN), q_head * 0.6);
+    q_res = mix(q_res, vec3(0.02), smoothstep(0.992, 1.0, uv.y) * headSwitch * 0.7);
+    float q_trackN = fx_noise(vec2(uv.x * 60.0, q_row * 0.5
+                                   + floor(aurea.time.y) * 7.31));
+    q_res = mix(q_res, vec3(q_trackN) * vec3(1.05, 0.95, 1.1),
+                clamp(q_track * 0.55 + q_tear * 0.4, 0.0, 1.0));
     float q_roll = exp(-pow((fract(uv.y - q_t * 0.07) - 0.5) * 6.0, 2.0)) * rollBar;
     q_res *= 1.0 - q_roll * 0.35;
+    float q_dropRow = floor(uv.y * 220.0);
     float q_drop = step(1.0 - dropouts * 0.01,
-                     fx_hash(vec2(floor(uv.y * 220.0), floor(aurea.time.y * 1.5) + seed)));
-    q_res = mix(q_res, vec3(0.75), q_drop * 0.6);
-    q_res += (fx_hash(floor(fx_px(uv) / 2.0) + floor(aurea.time.y) * 9.1 + seed) - 0.5) * noiseAmt * 0.16;
+                     fx_hash(vec2(q_dropRow, floor(aurea.time.y * 1.5) + seed)));
+    float q_dashX = fx_hash(vec2(q_dropRow * 1.37, seed));
+    float q_dash = smoothstep(0.0, 0.03, uv.x - q_dashX)
+                 * smoothstep(0.35, 0.1, uv.x - q_dashX);
+    q_res = mix(q_res, vec3(0.85), q_drop * q_dash * 0.75);
+    float q_nStreak = fx_noise(vec2(uv.x * aurea.region.z * 0.03,
+                                    uv.y * aurea.region.w * 0.5)
+                               + floor(aurea.time.y) * 7.31 + seed);
+    float q_nFine = fx_hash(floor(fx_px(uv) / 2.0)
+                            + floor(aurea.time.y) * 9.1 + seed);
+    q_res += ((q_nStreak * 0.7 + q_nFine * 0.3) - 0.5) * noiseAmt * 0.16;
     return sx_maskMix(fx_out(vec4(max(q_res, vec3(0.0)), q_c.a)), uv);
 }
 

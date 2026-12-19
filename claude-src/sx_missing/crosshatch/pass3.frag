@@ -210,13 +210,15 @@ vec4 sx4_crop(vec4 q_c, vec2 q_uv) {
 
 float sx4_strokes(vec2 q_p, float q_ang, float q_seed) {
     vec2 q_r = fx_rot(q_p, q_ang);
-    float q_line = abs(fract(q_r.y * strokeFreq + q_seed) - 0.5) * 2.0;
+    float q_bend = (fx_fbm(q_p * 1.4 + q_seed, 3) - 0.5) * 0.55;
+    float q_line = abs(fract(q_r.y * strokeFreq + q_seed + q_bend) - 0.5) * 2.0;
     float q_dash = fx_noise(vec2(floor(q_r.y * strokeFreq + q_seed) * 3.1,
                                  q_r.x * strokeFreq / max(strokeLength, 0.1)
                                  + q_seed * 7.0
                                  + aurea.time.x * animateSpeed * 0.7));
     float q_w = strokeStrength * (0.35 + 0.65 * q_dash);
-    return 1.0 - smoothstep(q_w, q_w + strokeSoftness + 0.02, q_line);
+    float q_break = smoothstep(0.15, 0.5, q_dash);
+    return (1.0 - smoothstep(q_w, q_w + strokeSoftness + 0.02, q_line)) * mix(0.45, 1.0, q_break);
 }
 vec4 sx4_wrap(vec4 q_c, vec2 q_uv) {
     vec4 q_src = fx_src(q_uv);

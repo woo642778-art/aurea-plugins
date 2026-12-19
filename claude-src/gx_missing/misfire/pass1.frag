@@ -150,32 +150,73 @@ vec3 sx_tone(vec3 q_c, float q_black, float q_white, float q_gamma) {
 
 vec4 sx_core(vec2 uv) {
     float t = aurea.time.x * animSpeed + timePhase;
-    vec2 asp = vec2(aurea.region.z / max(aurea.region.w,1.0), 1.0);
-    vec2 pc = (uv - centerPt) * asp;
     vec4 src = sx_srcS(uv);
-    float lum = sx_lum(src.rgb);
-
-    float n = fx_fbm(uv*4.0*scaleAmt + vec2(t*0.05*s5, -t*0.03*s6) + seed, 4);
-    float m = smoothstep(threshold-softness, threshold+softness, n*s1 + (1.0-lum)*s2);
-    vec3 fog = mix(colorB.rgb, colorA.rgb, n);
-    vec3 c = mix(src.rgb, fog, clamp(m*s3,0.0,1.0));
-    vec4 bl = fx_straight(fx_blur_src(uv, radius*s4, 24));
-    c = mix(c, bl.rgb, clamp(s7,0.0,1.0));
-    c += vec3(smoothstep(0.6,1.0,lum)) * glowAmt * s8 * 0.4;
-    c = sx_hsvAdj(max(c,vec3(0.0)), s9, s10);
-    c += (fx_hash(floor(fx_px(uv)/3.0)+seed+floor(t*12.0))-0.5)*noiseAmt*0.15;
-    c += vec3(sx_edge(uv,2.0))*edgeAmt*0.08;
-    vec4 q = vec4(max(c,vec3(0.0)), src.a);
-
-    q.rgb += mix(colorB.rgb, colorA.rgb, lum) * glowAmt * softness * 0.04;
-    if (invertAmt > 0.5) q.rgb = mix(q.rgb, vec3(1.0) - clamp(q.rgb,0.0,1.0), 0.85);
+    float damage = clamp(s1 * 0.55, 0.0, 1.6);
+    // Burst envelope: hits land a few times a second, decay fast.
+    float tick = floor(t * 2.6);
+    float tickF = fract(t * 2.6);
+    float fire = step(0.38, fx_hash(vec2(tick, seed * 3.1)));
+    float burst = fire * exp(-tickF * 5.0) * damage;
+    float frame = floor(t * 24.0);
+    vec2 px = fx_px(uv);
+    vec2 work = uv;
+    // Rolling bar: a bright band crawling up the frame, tearing the image
+    // sideways and bursting colour inside it.
+    float barY = fract(0.85 - t * 0.16 * max(s6, 0.2));
+    float barD = abs(uv.y - barY);
+    barD = min(barD, 1.0 - barD);
+    float bar = exp(-barD * barD / (0.012 * max(s4, 0.15))) * clamp(damage, 0.0, 1.0);
+    work.x += bar * 0.035 * s5 * (fx_hash(vec2(floor(uv.y * 90.0), frame)) - 0.5) * 2.0;
+    work.y += bar * 0.012 * s6;
+    // Slice tears during bursts.
+    float rowBand = floor(px.y / mix(6.0, 42.0, fx_hash(vec2(floor(px.y / 42.0), tick))));
+    float tearH = fx_hash(vec2(rowBand, frame * 0.7 + seed));
+    if (tearH > 1.0 - 0.30 * burst)
+        work.x += (tearH - 0.85) * 0.22 * s5 * burst;
+    // Splotch displacement: analog blobs shove the picture around.
+    float splotch = fx_fbm(uv * (3.0 * max(s2, 0.1)) + vec2(t * 0.11, -t * 0.07) + seed, 4);
+    float splotchMask = smoothstep(0.58, 0.82, splotch) * clamp(damage, 0.0, 1.0);
+    work += (vec2(fx_fbm(uv * 2.2 + t * 0.2 + seed, 3),
+                  fx_fbm(uv * 2.2 - t * 0.17 + seed + 7.0, 3)) - 0.5)
+          * 0.05 * vec2(s5, s6) * (0.35 + splotchMask);
+    // Sample with RGB split that grows in the bar / burst / splotches.
+    float splitPx = (2.0 + 14.0 * burst + 10.0 * bar + 6.0 * splotchMask) * max(s5, 0.1);
+    vec2 split = fx_uv(vec2(splitPx, splitPx * 0.22));
+    vec4 cR = sx_srcS(work + split);
+    vec4 cG = sx_srcS(work);
+    vec4 cB = sx_srcS(work - split);
+    vec3 c = vec3(cR.r, cG.g, cB.b);
+    float alpha = max(cG.a, max(cR.a, cB.a) * 0.85);
+    if (s7 > 0.01) {
+        vec3 bl = fx_straight(fx_blur_src(work, radius * s7 * 0.35, 16)).rgb;
+        c = mix(c, bl, clamp(s7, 0.0, 0.65));
+    }
+    // Colour bursts: hue rotation + saturation surge inside splotches/bar,
+    // channel swap on the hardest hits.
+    float burstCol = clamp(splotchMask * 0.9 + bar * 0.8 + burst * 0.35, 0.0, 1.0) * s3;
+    c = sx_hsvAdj(max(c, vec3(0.0)), s9 * burstCol * 2.2, 1.0 + (s10 - 1.0) * (0.4 + burstCol));
+    if (burst > 0.55 && fx_hash(vec2(tick, seed + 5.0)) > 0.55)
+        c = mix(c, c.bgr, clamp((burst - 0.55) * 1.6, 0.0, 0.8));
+    c = mix(c, mix(colorB.rgb, colorA.rgb, splotch), burstCol * 0.16);
+    // Flicker glow + scanline noise + static in the bar.
+    float lum = sx_lum(c);
+    c += vec3(smoothstep(0.55, 1.0, lum)) * glowAmt * s8 * (0.12 + 0.30 * burst);
+    c *= 1.0 + bar * 0.35 * s8 + (fx_hash(vec2(frame, seed)) - 0.5) * 0.16 * burst;
+    float scan = 0.92 + 0.08 * sin(px.y * 3.14159265);
+    c *= mix(1.0, scan, clamp(0.35 + bar, 0.0, 1.0));
+    c += (fx_hash(floor(px / 2.0) + frame * 7.0 + seed) - 0.5)
+       * noiseAmt * (0.05 + 0.22 * bar + 0.15 * burst);
+    c += vec3(sx_edge(work, 2.0)) * edgeAmt * 0.05 * burstCol;
+    vec4 q = vec4(max(c, vec3(0.0)), alpha);
+    if (invertAmt > 0.5) q.rgb = mix(q.rgb, vec3(1.0) - clamp(q.rgb, 0.0, 1.0), 0.85);
     if (modeSel > 2.5) q.rgb = mix(q.rgb, vec3(sx_lum(q.rgb)), 0.7);
     else if (modeSel > 1.5) q.rgb = mix(q.rgb, q.rgb.bgr, 0.55);
     else if (modeSel > 0.5) q.rgb = sx_hsvAdj(q.rgb, angleCtrl * 0.35, 1.0 + edgeAmt * 0.25);
     q.rgb = mix(src.rgb, q.rgb, clamp(amount, 0.0, 1.0));
-    q.a = clamp(mix(src.a, q.a, clamp(amount,0.0,1.0)) * alphaAmt, 0.0, 1.0);
+    q.a = clamp(mix(src.a, q.a, clamp(amount, 0.0, 1.0)) * alphaAmt, 0.0, 1.0);
     return fx_out(q);
 }
+
 
 vec4 sx_extra(vec4 q_in, vec2 q_uv) {
     vec4 q = fx_straight(q_in);

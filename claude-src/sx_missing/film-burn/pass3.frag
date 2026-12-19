@@ -208,6 +208,42 @@ vec4 sx4_crop(vec4 q_c, vec2 q_uv) {
     return q_in > 0.5 ? q_c : fx_src(q_uv);
 }
 
+
+// ---- C2 quality pass: crystalline multi-scale dye-cloud grain (own maths) ----
+float c2_vn(vec2 p) {
+    vec2 i = floor(p); vec2 f = fract(p);
+    vec2 u = f * f * (3.0 - 2.0 * f);
+    return mix(mix(aurea_hash(i), aurea_hash(i + vec2(1.0, 0.0)), u.x),
+               mix(aurea_hash(i + vec2(0.0, 1.0)),
+                   aurea_hash(i + vec2(1.0, 1.0)), u.x), u.y);
+}
+float c2_g1(vec2 p) {
+    float n = c2_vn(p) * 0.62 + c2_vn(p * 2.63 + 19.7) * 0.38;
+    float d = n - 0.5;
+    return sign(d) * pow(abs(d) * 2.0, 0.72) * 0.5;
+}
+vec3 c2_grain(vec2 px, float size, float frame, float seedv, float colorAmt) {
+    vec2 foff = vec2(mod(frame * 0.7548776662, 1.0),
+                     mod(frame * 0.5698402909, 1.0)) * 113.0;
+    vec2 base = px / max(size, 0.35) + vec2(seedv * 13.73, seedv * 7.91) + foff;
+    float mono = c2_g1(base);
+    float clump = c2_vn(base * 0.31 + 7.3) - 0.5;
+    vec3 ch = vec3(c2_g1(base + vec2(31.7, 11.3)),
+                   c2_g1(base + vec2(57.1, 43.9)),
+                   c2_g1(base + vec2(83.3, 67.7)));
+    vec3 g = mix(vec3(mono), ch, clamp(colorAmt, 0.0, 1.0) * 0.85);
+    return g + vec3(clump) * 0.35;
+}
+vec3 c2_grain_apply(vec3 col, vec3 g, float amt, float respFloor) {
+    float lum = clamp(aurea_luma(max(col, vec3(0.0))), 0.0, 1.0);
+    float disp = sqrt(lum);
+    float bell = pow(clamp(4.0 * disp * (1.0 - disp), 0.0, 1.0), 0.75);
+    float resp = respFloor + (1.0 - respFloor) * bell;
+    vec3 s = sqrt(max(col, vec3(0.0)));
+    s = max(s + g * amt * resp, vec3(0.0));
+    return s * s;
+}
+
 vec3 sx4_flash(vec2 q_uv, float q_size, float q_stretch, float q_rot,
                float q_bright, vec2 q_center, vec3 q_outer,
                vec3 q_inner, float q_mid, float q_soft, float q_shape,
@@ -224,8 +260,15 @@ vec3 sx4_flash(vec2 q_uv, float q_size, float q_stretch, float q_rot,
     }
     float q_k = pow(clamp(1.0 - q_r, 0.0, 1.0),
                     max(q_soft, 0.05));
+    float q_phase = q_center.x * 7.0 + q_center.y * 13.0 + q_size * 3.0;
+    float q_env = 0.45 + 0.75 * pow(clamp(
+        fx_noise(vec2(aurea.time.x * flashSpeed * 1.6 + q_phase, seed * 5.0))
+        * 0.8 + fx_noise(vec2(aurea.time.x * flashSpeed * 5.1 + q_phase,
+                              seed)) * 0.4, 0.0, 1.0), 1.8);
+    q_k *= q_env;
     vec3 q_col = mix(q_outer, q_inner,
                      smoothstep(q_mid - 0.35, q_mid + 0.35, q_k));
+    q_col = mix(q_col, vec3(1.25, 1.02, 0.82), smoothstep(0.6, 1.0, q_k));
     return q_col * q_k * q_bright;
 }
 vec4 sx4_wrap(vec4 q_c, vec2 q_uv) {
@@ -254,24 +297,36 @@ vec4 sx4_wrap(vec4 q_c, vec2 q_uv) {
                                      * (1.0 - clamp(q_flash, 0.0, 1.0));
     else if (q_cm == 3) q_rgb *= 1.0 + q_flash;
     else if (q_cm == 4) q_rgb = fx_blend(q_rgb, q_rgb + q_flash, 4.0);
-    else q_rgb += q_flash;
+    else q_rgb = q_rgb * (1.0 - clamp(fx_luma(q_flash) * 0.5, 0.0, 0.75))
+               + q_flash;
     if (dust > 0.5 && dustDensity > 0.5) {
-        vec2 q_cell = floor(q_uv * vec2(sx4_aspect(), 1.0)
-                            * sqrt(dustDensity) * 2.0);
+        vec2 q_cellP = q_uv * vec2(sx4_aspect(), 1.0)
+                     * sqrt(dustDensity) * 2.0;
+        vec2 q_cell = floor(q_cellP);
         float q_h = sx4_hash(q_cell.x * 17.3 + q_cell.y * 31.7
                              + floor(aurea.time.y) * 0.61 + seed * 91.0);
-        if (q_h > 0.93) q_rgb += vec3(0.35) * (q_h - 0.93) * 14.0;
+        float q_shape = smoothstep(0.22, 0.08,
+                            length(fract(q_cellP)
+                                   - fx_hash2(q_cell
+                                              + floor(aurea.time.y) * 0.61)));
+        if (q_h > 0.93) q_rgb += vec3(0.35) * (q_h - 0.93) * 14.0 * q_shape;
     }
     if (grainOn > 0.5) {
-        vec2 q_gp = floor(q_uv * aurea.region.zw / max(grainSize, 0.25));
-        q_rgb += (fx_hash(q_gp + floor(aurea.time.y) * 7.7) - 0.5) * 0.08;
+        q_rgb = c2_grain_apply(q_rgb,
+                    c2_grain(q_uv * aurea.region.zw,
+                             max(grainSize * 1.4, 0.5),
+                             floor(aurea.time.y), seed * 10.0 + 4.0, 0.35),
+                    grainAmt * 0.03, 0.25);
     }
     vec4 q_out = vec4(max(q_rgb, vec3(0.0)) * q_c.a, q_c.a);
     return q_out;
 }
 
 vec4 sx_v3_core(vec2 uv) {
-    return sx4_crop(sx4_wrap(sx4_core(uv), uv), uv);
+    vec4 q_out = sx4_crop(sx4_wrap(sx4_core(uv), uv), uv);
+    // Burn afterglow: previous frame's leak decays instead of cutting off.
+    vec4 q_prev = textureLod(aurea_history, uv, 0.0);
+    return mix(q_out, q_prev, 0.18 * q_prev.a * clamp(burnAmount, 0.0, 1.0));
 }
 
 

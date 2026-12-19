@@ -343,24 +343,34 @@ float el_prim(vec3 p) {
     return length(max(w, vec2(0.0))) + min(max(w.x, w.y), 0.0);
 }
 float el_extrude(vec3 p, vec2 uvHint) {
-    // Map object xy back to layer uv (object centred on the layer).
+    // True signed distance to the silhouette from the JFA texture:
+    // rg = nearest boundary uv, b = own alpha (sign).
     vec2 luv = vec2(0.5) + p.xy / max(aurea.region.zw, vec2(1.0)) *
                (100.0 / max(objScale, 1.0));
-    float a = textureLod(e3a, aurea_uv_from_layer(luv), 0.0).a;
-    float d2 = (0.5 - a) * 90.0;
+    vec2 ruv = aurea_uv_from_layer(luv);
+    vec4 sdfTex = textureLod(e3a, ruv, 0.0);
+    float dist = length((sdfTex.rg - ruv) * aurea.region.zw);
+    float d2 = sdfTex.b > 0.5 ? -dist : dist;   // negative inside, px
     float hd = extrudeDepth * 0.5;
+    float bev = clamp(bevelSize, 0.0, hd);
     int bp = int(floor(bevelProfile + 0.5));
-    float bev = bevelSize;
-    float edgeT = clamp(-d2 / max(bev, 1.0), 0.0, 1.0);
+    float u = -d2;                              // depth inside silhouette
+    if (bp == 0 && bev > 0.5) {
+        // rounded bevel: exact rounded-rect cross-section in (u, z)
+        vec2 q = vec2(bev - u, abs(p.z) - (hd - bev));
+        return length(max(q, vec2(0.0))) + min(max(q.x, q.y), 0.0) - bev;
+    }
+    float edgeT = clamp(u / max(bev, 1.0), 0.0, 1.0);
     float prof;
-    if (bp == 0) prof = sqrt(max(1.0 - pow(1.0 - edgeT, 2.0), 0.0));
-    else if (bp == 1) prof = edgeT;
+    if (bp == 1) prof = edgeT;
     else if (bp == 2) prof = floor(edgeT * 3.0 + 0.5) / 3.0;
-    else prof = 1.0 - sqrt(max(1.0 - edgeT * edgeT, 0.0));
+    else if (bp == 3) prof = 1.0 - sqrt(max(1.0 - edgeT * edgeT, 0.0));
+    else prof = sqrt(max(1.0 - pow(1.0 - edgeT, 2.0), 0.0));
     float halfD = hd - bev * (1.0 - prof);
-    vec2 w = vec2(d2 + bev * 0.55, abs(p.z) - halfD);
-    return length(max(w, vec2(0.0))) + min(max(w.x, w.y), 0.0);
+    vec2 w = vec2(d2, abs(p.z) - halfD);
+    return (length(max(w, vec2(0.0))) + min(max(w.x, w.y), 0.0)) * 0.85;
 }
+
 float el_single(vec3 p) {
     if (objType < 0.5) return el_extrude(p, vec2(0.0));
     return el_prim(p);
@@ -465,14 +475,16 @@ vec4 aurea_main(vec2 uv) {
         tMax = -bq + sqrt(disc);
     }
     int q = int(floor(quality + 0.5));
-    int steps = q == 0 ? 34 : (q == 1 ? 52 : 64);
+    int steps = q == 0 ? 44 : (q == 1 ? 72 : 96);
     float hitT = -1.0;
+    float minRatio = 1e7;
     if (mayHit) {
-        for (int i = 0; i < 64; ++i) {
+        for (int i = 0; i < 96; ++i) {
             if (i >= steps || t > tMax) break;
             vec3 p = ro + rd * t;
             float d = el_sdf(p);
-            if (d < max(0.6, t * 0.0006)) { hitT = t; break; }
+            minRatio = min(minRatio, d / max(t * 0.0011, 0.35));
+            if (d < max(0.35, t * 0.00035)) { hitT = t; break; }
             t += max(d * 0.82, 0.7);
         }
     }
@@ -538,6 +550,8 @@ vec4 aurea_main(vec2 uv) {
         vec3 reflDir = reflect(rd, n);
         vec3 env = vc_env(reflDir, envType, envRot, envLayer,
                           envLayer_connected) * (envBright / 100.0);
+        env = mix(env, vec3(0.32, 0.38, 0.48) * (envBright / 100.0),
+                  clamp(rough, 0.0, 1.0) * 0.55);
         vec3 col = vc_shade(albedo, clamp(rough, 0.02, 1.0), metal,
                             emissive, n, -rd, keyDir,
                             keyCol * shadow, keyInt / 100.0,
@@ -546,7 +560,7 @@ vec4 aurea_main(vec2 uv) {
             float f = 1.0 - exp(-hitT / 3200.0 * (fogAmt / 100.0) * 2.2);
             col = mix(col, vec3(0.6, 0.65, 0.72), clamp(f, 0.0, 1.0));
         }
-        outc = vec4(col, 1.0);
+        outc = vec4(col, clamp(1.25 - minRatio * 0.55, 0.0, 1.0));
     }
     // Floor catcher with soft shadow from the object bounds.
     int fm = int(floor(floorMode + 0.5));
@@ -559,7 +573,39 @@ vec4 aurea_main(vec2 uv) {
             vec3 env = vc_env(reflect(rd, fn), envType, envRot, envLayer,
                               envLayer_connected) * (envBright / 100.0);
             vec3 fcol = fx_straight(floorColor).rgb * 0.35 +
-                        env * (fm == 1 ? 0.5 : 0.12);
+                        env * (fm == 1 ? 0.26 : 0.10);
+            if (fm == 1) {
+                // march the reflected ray against the object SDF
+                vec3 rro = fp + fn * 2.0;
+                vec3 rrd = reflect(rd, fn);
+                float rt = 4.0; float rHit = -1.0;
+                for (int i = 0; i < 40; ++i) {
+                    float dd = el_sdf(rro + rrd * rt);
+                    if (dd < max(0.6, rt * 0.001)) { rHit = rt; break; }
+                    rt += max(dd * 0.85, 1.2);
+                    if (rt > 3200.0) break;
+                }
+                if (rHit > 0.0) {
+                    vec3 rp = rro + rrd * rHit;
+                    vec3 rn = el_normal(rp);
+                    mat3 rrot = el_rot();
+                    vec3 rlp = transpose(rrot) * (rp - centre) /
+                               max(objScale / 100.0, 0.01);
+                    float rr2, rm2; vec3 rem2;
+                    vec3 ralb = vc_material(faceMaterial, rlp,
+                        fx_straight(faceColor).rgb,
+                        fx_straight(edgeColor).rgb,
+                        patternScale, rr2, rm2, rem2);
+                    vec3 renv = vc_env(reflect(rrd, rn), envType, envRot,
+                                       envLayer, envLayer_connected)
+                              * (envBright / 100.0);
+                    vec3 rcol = vc_shade(ralb, clamp(rr2, 0.02, 1.0), rm2,
+                        rem2, rn, -rrd, keyDir, keyCol, keyInt / 100.0,
+                        0.32, renv, 1.0);
+                    float fresF = pow(1.0 - abs(dot(rd, fn)), 3.0);
+                    fcol = mix(fcol, rcol, 0.35 + 0.55 * fresF);
+                }
+            }
             if (shadowsOn > 0.5) {
                 float res = 1.0;
                 float st = 10.0;

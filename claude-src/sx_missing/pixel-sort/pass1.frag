@@ -163,44 +163,119 @@ vec4 sx_maskMix(vec4 q_res, vec2 q_uv) {
 }
 
 vec4 sx_core(vec2 uv) {
+    // True threshold pixel sort: sample a strip along the sort direction,
+    // find the contiguous in-threshold run containing this pixel, then take
+    // the sample whose rank (by the Sort Type value) matches this pixel's
+    // position in the run. That produces ordered streaks, not a smear of
+    // the brightest neighbour.
     vec4 q_src = sx_srcS(uv);
-    vec2 q_dir = fx_dir(direction) * ((reverse > 0.5) ? -1.0 : 1.0);
+    float q_asp = aurea.region.z / max(aurea.region.w, 1.0);
+    vec2 q_dir;
+    if (mode < 0.5) {
+        q_dir = fx_dir(direction);
+    } else {
+        vec2 q_rel = (uv - sortCenter) * vec2(q_asp, 1.0);
+        vec2 q_rad = normalize(q_rel + vec2(1e-5, 0.0));
+        q_dir = mode < 1.5 ? q_rad : vec2(-q_rad.y, q_rad.x);
+        q_dir = normalize(q_dir / vec2(q_asp, 1.0));
+    }
+    if (reverse > 0.5) q_dir = -q_dir;
     vec2 q_perp = vec2(-q_dir.y, q_dir.x);
-    float q_band = fx_hash(vec2(floor(dot(uv, q_perp) * bandFreq), seed * 43.0));
-    float q_jit = 1.0 + jitter * (q_band - 0.5) * 1.6;
-    vec3 q_best = q_src.rgb;
-    float q_bestK = -1.0;
-    float q_anim = fract(aurea.time.x * animSpeed) * 0.15;
-    for (int q_i = 0; q_i < 48; ++q_i) {
-        if (q_i >= steps) break;
-        float q_t = float(q_i) / float(max(steps - 1, 1));
-        vec2 q_p = uv - q_dir * (q_t * sortLength * q_jit + q_anim * q_t);
-        vec4 q_s = fx_src(q_p);
-        float q_l = sx_lum(q_s.rgb);
-        float q_k = mode < 0.5 ? sx_thresh(q_l, threshold, softness)
-                  : mode < 1.5 ? sx_thresh(1.0 - q_l, threshold, softness)
-                  : mode < 2.5 ? sx_thresh(sx_edge(q_p, 2.0) * 2.0, threshold, softness)
-                  : sx_thresh(q_l, threshold, softness);
-        float q_score = q_k * pow(1.0 - q_t, falloff * 0.35);
-        if (q_score > q_bestK) { q_bestK = q_score; q_best = q_s.rgb; }
+    // Randomly Restart Sort: each row band gets its own window offset so
+    // streaks start at different places instead of one global window.
+    float q_band = floor(dot(fx_px(uv), q_perp) / 3.0);
+    float q_restart = (fx_hash(vec2(q_band, seed * 91.0 + 3.0)) - 0.5)
+                    * (randomlyRestartSort * 0.01);
+    float q_jit = 1.0 + jitter * (fx_hash(vec2(q_band, seed * 43.0)) - 0.5) * 0.8;
+    float q_lenPx = sortLength * min(aurea.region.z, aurea.region.w) * q_jit;
+    if (downsample > 0.5) q_lenPx *= 0.6;
+    float q_anim = fract(aurea.time.x * animSpeed) * 0.35;
+    vec2 q_center = uv + fx_uv(q_dir * q_lenPx * (q_restart * 0.6 + q_anim * 0.15));
+    const int QN = 33;
+    float q_vals[33];
+    vec4 q_cols[33];
+    float q_in[33];
+    float q_step = q_lenPx / float(QN - 1);
+    for (int q_i = 0; q_i < QN; ++q_i) {
+        float q_t = (float(q_i) - 16.0) * q_step;
+        vec2 q_p = q_center + fx_uv(q_dir * q_t);
+        vec4 q_s = sx_srcS(q_p);
+        q_cols[q_i] = q_s;
+        vec3 q_srgb = fx_srgb(q_s.rgb);
+        float q_lum = fx_luma(q_srgb);
+        float q_key = q_lum;
+        if (sortType > 0.5 && sortType < 1.5)
+            q_key = max(q_srgb.r, max(q_srgb.g, q_srgb.b));
+        else if (sortType > 1.5 && sortType < 2.5) q_key = q_srgb.r;
+        else if (sortType > 2.5 && sortType < 3.5) q_key = q_srgb.g;
+        else if (sortType > 3.5) q_key = q_srgb.b;
+        q_vals[q_i] = q_key;
+        float q_soft = max(softenThresholdMask, 0.004);
+        float q_mask = sortDirection < 0.5
+            ? smoothstep(threshold - q_soft, threshold + q_soft, q_lum)
+            : 1.0 - smoothstep(threshold - q_soft, threshold + q_soft, q_lum);
+        q_in[q_i] = q_mask * step(0.02, q_s.a);
     }
-    float q_selfK = sx_thresh(sx_lum(q_src.rgb), threshold, softness);
-    float q_mixK = clamp(q_bestK * amount, 0.0, 1.0);
-    if (mode > 2.5) {
-        float q_shift = (q_band - 0.5) * sortLength * bandAmt;
-        q_best = sx_srcS(uv + q_dir * q_shift).rgb;
-        q_mixK = clamp(amount * (0.35 + q_selfK), 0.0, 1.0);
+    if (showMode > 0.5) {
+        float q_m = q_in[16];
+        vec3 q_show = showMode < 1.5 ? vec3(q_m)
+                    : mix(q_src.rgb, vec3(1.0, 0.2, 0.6), q_m * 0.75);
+        return sx_maskMix(fx_out(vec4(q_show, 1.0)), uv);
     }
-    vec3 q_res = mix(q_src.rgb, q_best, q_mixK);
-    q_res = mix(q_res, fx_straight(fx_blur_src(uv, maskBlur, 20)).rgb, 0.12 * q_mixK);
-    vec3 q_chr = sx_srcS(uv + fx_uv(vec2(chromaShift, 0.0))).rgb;
-    q_res.r = mix(q_res.r, q_chr.r, 0.35 * q_mixK);
-    q_res = sx_hsvAdj(q_res, hueShift, satBoost);
+    if (q_in[16] < 0.03) return sx_maskMix(fx_out(q_src), uv);
+    int q_start = 16; int q_end = 16;
+    for (int q_i = 15; q_i >= 0; --q_i) {
+        if (q_in[q_i] < 0.5) break;
+        q_start = q_i;
+    }
+    for (int q_i = 17; q_i < QN; ++q_i) {
+        if (q_in[q_i] < 0.5) break;
+        q_end = q_i;
+    }
+    float q_span = max(float(q_end - q_start), 1.0);
+    float q_pos = clamp((16.0 - float(q_start)) / q_span, 0.0, 1.0);
+    // Rank-pick with interpolation between the two nearest ranks so the
+    // streak gradient is smooth instead of stepped.
+    vec4 q_lo = q_cols[16]; vec4 q_hi = q_cols[16];
+    float q_loR = -1.0; float q_hiR = 2.0;
+    for (int q_i = 0; q_i < QN; ++q_i) {
+        if (q_i < q_start || q_i > q_end) continue;
+        float q_below = 0.0; float q_total = 0.0;
+        for (int q_j = 0; q_j < QN; ++q_j) {
+            if (q_j < q_start || q_j > q_end) continue;
+            q_total += 1.0;
+            if (q_vals[q_j] < q_vals[q_i]
+                    || (q_vals[q_j] == q_vals[q_i] && q_j < q_i))
+                q_below += 1.0;
+        }
+        float q_rank = q_below / max(q_total - 1.0, 1.0);
+        if (q_rank <= q_pos && q_rank > q_loR) { q_loR = q_rank; q_lo = q_cols[q_i]; }
+        if (q_rank >= q_pos && q_rank < q_hiR) { q_hiR = q_rank; q_hi = q_cols[q_i]; }
+    }
+    float q_frac = clamp((q_pos - q_loR) / max(q_hiR - q_loR, 1e-4), 0.0, 1.0);
+    vec4 q_sorted = mix(q_lo, q_hi, q_frac);
+    // Feather where the run ends / threshold is soft so streaks melt into
+    // the source instead of cutting hard.
+    float q_edgeFade = smoothstep(0.0, 0.10, q_pos)
+                     * (1.0 - smoothstep(0.90, 1.0, q_pos));
+    float q_mixK = clamp(amount, 0.0, 1.0)
+                 * clamp(q_in[16] * 1.6, 0.0, 1.0)
+                 * mix(0.55, 1.0, q_edgeFade)
+                 * pow(clamp(q_span / 16.0, 0.0, 1.0), falloff * 0.25);
+    vec3 q_res = mix(q_src.rgb, q_sorted.rgb, clamp(q_mixK, 0.0, 1.0));
+    if (chromaShift > 0.01) {
+        vec3 q_chr = sx_srcS(uv + fx_uv(q_dir * chromaShift)).rgb;
+        q_res.r = mix(q_res.r, q_chr.r, 0.30 * q_mixK);
+        vec3 q_chb = sx_srcS(uv - fx_uv(q_dir * chromaShift)).rgb;
+        q_res.b = mix(q_res.b, q_chb.b, 0.30 * q_mixK);
+    }
+    q_res = sx_hsvAdj(max(q_res, vec3(0.0)), hueShift, satBoost);
     q_res = clamp((q_res - 0.5) * contrastAdj + 0.5, 0.0, 1.0);
-    q_res += q_best * glowAmt * q_mixK * 0.25;
-    q_res *= 1.0 - bandAmt * 0.12 * step(0.8, q_band);
-    return sx_maskMix(fx_out(vec4(max(q_res, vec3(0.0)), q_src.a)), uv);
+    q_res += q_sorted.rgb * glowAmt * q_mixK * 0.10;
+    float q_a = mix(q_src.a, q_sorted.a, clamp(q_mixK, 0.0, 1.0));
+    return sx_maskMix(fx_out(vec4(max(q_res, vec3(0.0)), q_a)), uv);
 }
+
 
 vec4 sx_detail(vec4 q_in, vec2 q_uv) {
     vec4 q_c = fx_straight(q_in);

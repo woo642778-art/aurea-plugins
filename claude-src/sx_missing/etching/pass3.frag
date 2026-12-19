@@ -209,30 +209,18 @@ vec4 sx4_crop(vec4 q_c, vec2 q_uv) {
 }
 
 vec4 sx4_wrap(vec4 q_c, vec2 q_uv) {
+    // Keep the etched core intact; only add the source-edge overlay.
     vec3 q_rgb = fx_straight(q_c).rgb;
-    // Lines Add Width: thicken/thin lines via luma remap toward Color0.
-    float q_l = fx_luma(q_rgb);
-    float q_k = clamp(q_l - linesAddWidth * 0.35, 0.0, 1.0);
-    q_rgb = mix(color2.rgb, color1.rgb,
-                clamp(q_k * (0.5 + linesSharp * 0.125), 0.0, 1.0))
-          * mix(1.0, q_l + 0.35, 0.35);
-    // Wave Frequency: phase modulation of the line pattern.
-    float q_wave = sin((q_uv.x * sx4_aspect() + q_uv.y)
-                       * waveFreq * 6.2831853) * waveAmp;
-    q_rgb *= 1.0 + q_wave * 0.15;
-    // Source edges overlay (Edges Scale/Threshold/Width/Sharpness).
     if (edgesScale > 0.001) {
-        float q_e = sx_edge(q_uv,
-                            max(1.0 + edgesWidth * aurea.region.w, 1.0));
+        float q_e = sx_edge(q_uv, max(1.0 + edgesWidth * aurea.region.w, 1.0));
         q_e = smoothstep(edgesThreshold * 0.25,
-                         edgesThreshold * 0.25
-                         + 0.12 / max(edgesSharpness, 0.1), q_e);
-        q_rgb = mix(q_rgb, color2.rgb,
-                    clamp(q_e * edgesScale, 0.0, 1.0) * 0.7);
+                         edgesThreshold * 0.25 + 0.12 / max(edgesSharpness, 0.1), q_e);
+        q_rgb = mix(q_rgb, color2.rgb, clamp(q_e * edgesScale, 0.0, 1.0) * 0.45);
     }
     vec4 q_out = vec4(max(q_rgb, vec3(0.0)) * q_c.a, q_c.a);
     return sx4_opacity(q_out, opacityMode);
 }
+
 
 vec4 sx_v3_core(vec2 uv) {
     return sx4_crop(sx4_wrap(sx4_core(uv), uv), uv);

@@ -1,14 +1,14 @@
 {
   "aureaPlugin": 3.1,
   "id": "community.red-giant.box-bokeh",
-  "version": "3.2.0",
+  "version": "3.3.0",
   "author": "aurea-plugins (independent implementation)",
   "name": {
     "en": "Uni.Box Bokeh",
     "pt-BR": "Uni.Box Bokeh"
   },
   "description": {
-    "en": "Square and diamond shaped bokeh defocus. Independent counterpart of the Maxon Red Giant Universe effect \"Uni.Box Bokeh\" for AUREA, written from scratch. Not affiliated with or endorsed by Maxon Red Giant Universe.",
+    "en": "Square and diamond shaped bokeh defocus with depth-occlusion gathering: foreground discs spread over the background without background bleed or dark alpha halos, using a classical multi-cue depth estimate (no AI model) refined edge-aware. Independent counterpart of the Maxon Red Giant Universe effect \"Uni.Box Bokeh\" for AUREA, written from scratch. Not affiliated with or endorsed by Maxon Red Giant Universe.",
     "pt-BR": "Square and diamond shaped bokeh defocus. Equivalente independente do efeito \"Uni.Box Bokeh\" para o AUREA, escrito do zero. Sem vinculo com Maxon Red Giant Universe."
   },
   "category": "Universe Blur",
@@ -2468,17 +2468,49 @@
   ],
   "passes": [
     {
+      "shader": "dc_cue.frag",
+      "scale": 0.5,
+      "target": "dcA"
+    },
+    {
+      "shader": "dc_ref1.frag",
+      "scale": 0.5,
+      "inputs": {
+        "dcIn": "dcA"
+      },
+      "target": "dcB"
+    },
+    {
+      "shader": "dc_ref2.frag",
+      "scale": 0.5,
+      "inputs": {
+        "dcIn": "dcB"
+      },
+      "target": "dcC"
+    },
+    {
+      "shader": "dc_ref3.frag",
+      "scale": 0.5,
+      "inputs": {
+        "dcIn": "dcC"
+      },
+      "target": "dcD"
+    },
+    {
       "shader": "pass1.frag",
-      "target": "fxa",
-      "scale": 0.5
+      "scale": 0.5,
+      "inputs": {
+        "dcIn": "dcD"
+      },
+      "target": "fxa"
     },
     {
       "shader": "pass2.frag",
-      "target": "fxb",
       "scale": 0.25,
       "inputs": {
         "fxa": "fxa"
-      }
+      },
+      "target": "fxb"
     },
     {
       "shader": "pass3.frag",

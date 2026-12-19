@@ -200,6 +200,9 @@ vec4 sx_core(vec2 uv) {
     float q_decay = min(clamp(prevBrightness, 0.0, 0.98), q_cap + 0.08);
     q_decay = pow(q_decay, 1.0 / max(decayPow, 0.2));
     q_decay *= mix(0.55, 1.0, trailLength) * clamp(historyMix, 0.0, 1.0);
+    // Echoes = how many past frames stay visible: fold into decay so
+    // the Ave normalisation below stays a fixed point at any setting.
+    q_decay = 1.0 - (1.0 - q_decay) * 7.0 / max(float(echoes), 1.0);
     q_decay = clamp(q_decay, 0.0, 0.97);
     // Age the echo: hue walks every frame, colour fades toward Fade
     // Color, saturation boosts; threshold keeps only bright trails.
@@ -212,8 +215,7 @@ vec4 sx_core(vec2 uv) {
     q_pc = mix(q_pc, fx_lin(fadeColor.rgb) * fx_luma(q_pc) * 2.2,
                fadeAmt * (1.0 - q_decay));
     q_prev = fx_out(vec4(max(q_pc, vec3(0.0)), q_prevS.a));
-    q_prev *= q_decay * q_gate * float(max(echoes, 1)) / 7.0
-            * clamp(amount, 0.0, 2.0);
+    q_prev *= q_decay * q_gate * clamp(amount, 0.0, 2.0);
     q_prev = min(q_prev, vec4(1.5));
     // Combine New (Sapphire modes) in premultiplied space. Ave is
     // normalised so a static image is a fixed point (no grey fog).
@@ -225,7 +227,8 @@ vec4 sx_core(vec2 uv) {
     else if (q_mode == 4) q_res = q_new + q_prev * (1.0 - q_new.a);
     else if (q_mode == 5) q_res = q_prev + q_new * (1.0 - clamp(q_prev.a, 0.0, 1.0));
     else if (q_mode == 6) q_res = min(q_new + q_prev, q_new + q_prev * 0.15);
-    else q_res = (q_new + q_prev) / (1.0 + q_decay * q_gate);
+    else q_res = (q_new + q_prev)
+               / (1.0 + q_decay * q_gate * clamp(amount, 0.0, 2.0));
     // Extension blend styles re-weight the echo for non-Ave looks.
     if (blendStyle > 0.5 && q_mode == 0)
         q_res = mix(q_res, max(q_new, q_prev), 0.55);
@@ -236,6 +239,7 @@ vec4 sx_core(vec2 uv) {
     int q_om = int(floor(opacityMode + 0.5));
     if (q_om == 1) q_res.a = clamp(q_res.a, 0.0, 1.0);
     else if (q_om == 2) q_res = fx_out(fx_straight(q_res));
+    q_res.rgb += (fx_hash(floor(fx_px(uv)) + seed * 37.0) - 0.5) * 0.004;
     q_res.a = clamp(max(q_res.a, q_srcP.a), 0.0, 1.0);
     q_res.rgb = max(q_res.rgb, vec3(0.0));
     return sx_maskMix(q_res, uv);
