@@ -1,0 +1,1596 @@
+{
+ "aureaPlugin": 3.1,
+ "id": "community.sxfx.spotlight",
+ "version": "4.0.0",
+ "author": "aurea-plugins (independent implementation)",
+ "name": {
+  "en": "S_SpotLight",
+  "pt-BR": "S_SpotLight"
+ },
+ "description": {
+  "en": "Lights the input with one or two 3D spotlight cones plus ambient light, from light position, aim and spread angle. Independent counterpart of the Boris FX Sapphire effect \"S_SpotLight\" for AUREA, written from scratch. Not affiliated with or endorsed by Boris FX.",
+  "pt-BR": "Lights the input with one or two 3D spotlight cones plus ambient light, from light position, aim and spread angle. Equivalente independente do efeito \"S_SpotLight\" do Boris FX Sapphire para o AUREA, escrito do zero. Sem vinculo com a Boris FX."
+ },
+ "category": "Sapphire Lighting",
+ "kind": "shader",
+ "params": [
+  {
+   "id": "light1Enable",
+   "type": "bool",
+   "label": "Light1 Enable",
+   "default": true
+  },
+  {
+   "id": "light1Bright",
+   "type": "float",
+   "label": "Light1 Bright",
+   "default": 0.8,
+   "min": -4.0,
+   "max": 8.0
+  },
+  {
+   "id": "light1Color",
+   "type": "color",
+   "label": "Light1 Color",
+   "default": "#FFFFFF"
+  },
+  {
+   "id": "light1Pos",
+   "type": "point",
+   "label": "Light1",
+   "default": [
+    0.0,
+    0.139
+   ]
+  },
+  {
+   "id": "light1Z",
+   "type": "float",
+   "label": "Light1 Z",
+   "default": 0.5,
+   "min": 0.03,
+   "max": 4.0
+  },
+  {
+   "id": "aim1",
+   "type": "point",
+   "label": "Aim1",
+   "default": [
+    0.333,
+    0.5
+   ]
+  },
+  {
+   "id": "spreadAngle1",
+   "type": "float",
+   "label": "Spread Angle1 (deg)",
+   "default": 45.0,
+   "min": 0.0,
+   "max": 360.0
+  },
+  {
+   "id": "softness1",
+   "type": "float",
+   "label": "Softness1",
+   "default": 0.3,
+   "min": 0.01,
+   "max": 1.0
+  },
+  {
+   "id": "falloffPower1",
+   "type": "float",
+   "label": "Falloff Power1",
+   "default": 0.0,
+   "min": 0.0,
+   "max": 8.0
+  },
+  {
+   "id": "light2Enable",
+   "type": "bool",
+   "label": "Light2 Enable",
+   "default": false
+  },
+  {
+   "id": "light2Bright",
+   "type": "float",
+   "label": "Light2 Bright",
+   "default": 0.8,
+   "min": -4.0,
+   "max": 8.0
+  },
+  {
+   "id": "light2Color",
+   "type": "color",
+   "label": "Light2 Color",
+   "default": "#FFE0B0"
+  },
+  {
+   "id": "light2Pos",
+   "type": "point",
+   "label": "Light2",
+   "default": [
+    1.0,
+    0.139
+   ]
+  },
+  {
+   "id": "light2Z",
+   "type": "float",
+   "label": "Light2 Z",
+   "default": 0.5,
+   "min": 0.03,
+   "max": 4.0
+  },
+  {
+   "id": "aim2",
+   "type": "point",
+   "label": "Aim2",
+   "default": [
+    0.667,
+    0.5
+   ]
+  },
+  {
+   "id": "spreadAngle2",
+   "type": "float",
+   "label": "Spread Angle2 (deg)",
+   "default": 45.0,
+   "min": 0.0,
+   "max": 360.0
+  },
+  {
+   "id": "softness2",
+   "type": "float",
+   "label": "Softness2",
+   "default": 0.3,
+   "min": 0.01,
+   "max": 1.0
+  },
+  {
+   "id": "falloffPower2",
+   "type": "float",
+   "label": "Falloff Power2",
+   "default": 0.0,
+   "min": 0.0,
+   "max": 8.0
+  },
+  {
+   "id": "ambientBright",
+   "type": "float",
+   "label": "Ambient Bright",
+   "default": 0.2,
+   "min": -2.0,
+   "max": 4.0
+  },
+  {
+   "id": "ambientColor",
+   "type": "color",
+   "label": "Ambient Color",
+   "default": "#FFFFFF"
+  },
+  {
+   "id": "allLightsBright",
+   "type": "float",
+   "label": "All Lights Bright",
+   "default": 1.0,
+   "min": -4.0,
+   "max": 8.0
+  },
+  {
+   "id": "allLightsColor",
+   "type": "color",
+   "label": "All Lights Color",
+   "default": "#FFFFFF"
+  },
+  {
+   "id": "allAimsShift",
+   "type": "point",
+   "label": "All Aims Shift",
+   "default": [
+    0.0,
+    0.0
+   ]
+  },
+  {
+   "id": "allShift",
+   "type": "point",
+   "label": "All Shift",
+   "default": [
+    0.0,
+    0.0
+   ]
+  },
+  {
+   "id": "combine",
+   "type": "enum",
+   "label": "Combine",
+   "options": [
+    "Lights Only",
+    "Mult",
+    "Add",
+    "Screen",
+    "Overlay"
+   ],
+   "default": 1
+  },
+  {
+   "id": "beamHaze",
+   "type": "float",
+   "label": "Beam Haze",
+   "default": 0.25,
+   "min": 0.0,
+   "max": 2.0
+  },
+  {
+   "id": "distanceFalloff",
+   "type": "float",
+   "label": "Distance Falloff",
+   "default": 0.6,
+   "min": 0.0,
+   "max": 8.0
+  },
+  {
+   "id": "gobo",
+   "type": "enum",
+   "label": "Gobo Pattern",
+   "options": [
+    "None",
+    "Stripes",
+    "Dots",
+    "Window",
+    "Noise"
+   ],
+   "default": 0
+  },
+  {
+   "id": "goboScale",
+   "type": "float",
+   "label": "Gobo Scale",
+   "default": 6.0,
+   "min": 0.1,
+   "max": 40.0
+  },
+  {
+   "id": "goboRotate",
+   "type": "angle",
+   "label": "Gobo Rotate",
+   "default": 0,
+   "min": -360,
+   "max": 360
+  },
+  {
+   "id": "goboSoftness",
+   "type": "float",
+   "label": "Gobo Softness",
+   "default": 0.3,
+   "min": 0.01,
+   "max": 1.0
+  },
+  {
+   "id": "flickerAmp",
+   "type": "float",
+   "label": "Flicker Amp",
+   "default": 0.0,
+   "min": 0.0,
+   "max": 1.0
+  },
+  {
+   "id": "flickerSpeed",
+   "type": "float",
+   "label": "Flicker Speed",
+   "default": 1.0,
+   "min": 0.0,
+   "max": 20.0
+  },
+  {
+   "id": "aimOrbitSpeed",
+   "type": "float",
+   "label": "Aim Orbit Speed",
+   "default": 0.0,
+   "min": -4.0,
+   "max": 4.0
+  },
+  {
+   "id": "aimOrbitRadius",
+   "type": "float",
+   "label": "Aim Orbit Radius",
+   "default": 0.08,
+   "min": 0.0,
+   "max": 0.5
+  },
+  {
+   "id": "bgBright",
+   "type": "float",
+   "label": "Bg Brightness",
+   "default": 1.0,
+   "min": 0.0,
+   "max": 4.0
+  },
+  {
+   "id": "seed",
+   "type": "float",
+   "label": "Seed",
+   "default": 0.123,
+   "min": 0.0,
+   "max": 100.0
+  },
+  {
+   "id": "maskLayer",
+   "type": "layerImage",
+   "label": "Mask"
+  },
+  {
+   "id": "maskUse",
+   "type": "enum",
+   "label": "Mask Use",
+   "options": [
+    "Luma",
+    "Alpha"
+   ],
+   "default": 0
+  },
+  {
+   "id": "maskBlur",
+   "type": "float",
+   "label": "Blur Mask",
+   "default": 0.05,
+   "min": 0.0,
+   "max": 2.0
+  },
+  {
+   "id": "maskInvert",
+   "type": "bool",
+   "label": "Invert Mask",
+   "default": false
+  },
+  {
+   "id": "opacityMode",
+   "type": "enum",
+   "label": "Opacity",
+   "options": [
+    "All Opaque",
+    "Normal",
+    "As Premult"
+   ],
+   "default": 1
+  },
+  {
+   "id": "finBrightness",
+   "type": "float",
+   "label": "Finish: Brightness",
+   "default": 1.0,
+   "min": 0.0,
+   "max": 4.0
+  },
+  {
+   "id": "finContrast",
+   "type": "float",
+   "label": "Finish: Contrast",
+   "default": 1.0,
+   "min": 0.0,
+   "max": 4.0
+  },
+  {
+   "id": "finSaturation",
+   "type": "float",
+   "label": "Finish: Saturation",
+   "default": 1.0,
+   "min": 0.0,
+   "max": 4.0
+  },
+  {
+   "id": "finHue",
+   "type": "angle",
+   "label": "Finish: Hue Shift (deg)",
+   "default": 0,
+   "min": -360,
+   "max": 360
+  },
+  {
+   "id": "finGamma",
+   "type": "float",
+   "label": "Finish: Gamma",
+   "default": 1.0,
+   "min": 0.1,
+   "max": 4.0
+  },
+  {
+   "id": "finTemp",
+   "type": "float",
+   "label": "Finish: Temperature",
+   "default": 0.0,
+   "min": -1.0,
+   "max": 1.0
+  },
+  {
+   "id": "finTint",
+   "type": "float",
+   "label": "Finish: Tint (G-M)",
+   "default": 0.0,
+   "min": -1.0,
+   "max": 1.0
+  },
+  {
+   "id": "finFade",
+   "type": "float",
+   "label": "Finish: Fade (%)",
+   "default": 0.0,
+   "min": 0.0,
+   "max": 100.0
+  },
+  {
+   "id": "finGrain",
+   "type": "float",
+   "label": "Finish: Grain (%)",
+   "default": 0.0,
+   "min": 0.0,
+   "max": 100.0
+  },
+  {
+   "id": "finGrainSize",
+   "type": "float",
+   "label": "Finish: Grain Size (px)",
+   "default": 1.0,
+   "min": 0.25,
+   "max": 8.0
+  },
+  {
+   "id": "finVignette",
+   "type": "float",
+   "label": "Finish: Vignette (%)",
+   "default": 0.0,
+   "min": 0.0,
+   "max": 100.0
+  },
+  {
+   "id": "finVigSoft",
+   "type": "float",
+   "label": "Finish: Vignette Softness",
+   "default": 0.5,
+   "min": 0.0,
+   "max": 1.0
+  },
+  {
+   "id": "finBlend",
+   "type": "enum",
+   "label": "Finish: Blend With Original",
+   "options": [
+    "Normal",
+    "Add",
+    "Multiply",
+    "Screen",
+    "Overlay",
+    "Soft Light",
+    "Hard Light",
+    "Darken",
+    "Lighten",
+    "Difference",
+    "Exclusion",
+    "Subtract"
+   ],
+   "default": 0
+  },
+  {
+   "id": "finOpacity",
+   "type": "float",
+   "label": "Finish: Opacity (%)",
+   "default": 100.0,
+   "min": 0.0,
+   "max": 100.0
+  }
+ ],
+ "presets": [
+  {
+   "id": "default",
+   "name": "Default",
+   "set": {
+    "light1Enable": true,
+    "light1Bright": 0.8,
+    "light1Color": "#FFFFFF",
+    "light1Pos": [
+     0.0,
+     0.139
+    ],
+    "light1Z": 0.5,
+    "aim1": [
+     0.333,
+     0.5
+    ],
+    "spreadAngle1": 45.0,
+    "softness1": 0.3,
+    "falloffPower1": 0.0,
+    "light2Enable": false,
+    "light2Bright": 0.8,
+    "light2Color": "#FFE0B0",
+    "light2Pos": [
+     1.0,
+     0.139
+    ],
+    "light2Z": 0.5,
+    "aim2": [
+     0.667,
+     0.5
+    ],
+    "spreadAngle2": 45.0,
+    "softness2": 0.3,
+    "falloffPower2": 0.0,
+    "ambientBright": 0.2,
+    "ambientColor": "#FFFFFF",
+    "allLightsBright": 1.0,
+    "allLightsColor": "#FFFFFF",
+    "allAimsShift": [
+     0.0,
+     0.0
+    ],
+    "allShift": [
+     0.0,
+     0.0
+    ],
+    "combine": 1,
+    "beamHaze": 0.25,
+    "distanceFalloff": 0.6,
+    "gobo": 0,
+    "goboScale": 6.0,
+    "goboRotate": 0,
+    "goboSoftness": 0.3,
+    "flickerAmp": 0.0,
+    "flickerSpeed": 1.0,
+    "aimOrbitSpeed": 0.0,
+    "aimOrbitRadius": 0.08,
+    "bgBright": 1.0,
+    "seed": 0.123,
+    "maskUse": 0,
+    "maskBlur": 0.05,
+    "maskInvert": false,
+    "opacityMode": 1,
+    "finBrightness": 1.0,
+    "finContrast": 1.0,
+    "finSaturation": 1.0,
+    "finHue": 0,
+    "finGamma": 1.0,
+    "finTemp": 0.0,
+    "finTint": 0.0,
+    "finFade": 0.0,
+    "finGrain": 0.0,
+    "finGrainSize": 1.0,
+    "finVignette": 0.0,
+    "finVigSoft": 0.5,
+    "finBlend": 0,
+    "finOpacity": 100.0
+   }
+  },
+  {
+   "id": "two-stage-lights",
+   "name": "Two Stage Lights",
+   "set": {
+    "light1Enable": true,
+    "light1Bright": 0.8,
+    "light1Color": "#FFD9A0",
+    "light1Pos": [
+     0.0,
+     0.139
+    ],
+    "light1Z": 0.5,
+    "aim1": [
+     0.333,
+     0.5
+    ],
+    "spreadAngle1": 45.0,
+    "softness1": 0.3,
+    "falloffPower1": 0.0,
+    "light2Enable": true,
+    "light2Bright": 0.8,
+    "light2Color": "#9FD0FF",
+    "light2Pos": [
+     1.0,
+     0.139
+    ],
+    "light2Z": 0.5,
+    "aim2": [
+     0.667,
+     0.5
+    ],
+    "spreadAngle2": 45.0,
+    "softness2": 0.3,
+    "falloffPower2": 0.0,
+    "ambientBright": 0.08,
+    "ambientColor": "#FFFFFF",
+    "allLightsBright": 1.0,
+    "allLightsColor": "#FFFFFF",
+    "allAimsShift": [
+     0.0,
+     0.0
+    ],
+    "allShift": [
+     0.0,
+     0.0
+    ],
+    "combine": 1,
+    "beamHaze": 0.25,
+    "distanceFalloff": 0.6,
+    "gobo": 0,
+    "goboScale": 6.0,
+    "goboRotate": 0,
+    "goboSoftness": 0.3,
+    "flickerAmp": 0.0,
+    "flickerSpeed": 1.0,
+    "aimOrbitSpeed": 0.0,
+    "aimOrbitRadius": 0.08,
+    "bgBright": 1.0,
+    "seed": 0.123,
+    "maskUse": 0,
+    "maskBlur": 0.05,
+    "maskInvert": false,
+    "opacityMode": 1,
+    "finBrightness": 1.0,
+    "finContrast": 1.0,
+    "finSaturation": 1.0,
+    "finHue": 0,
+    "finGamma": 1.0,
+    "finTemp": 0.0,
+    "finTint": 0.0,
+    "finFade": 0.0,
+    "finGrain": 0.0,
+    "finGrainSize": 1.0,
+    "finVignette": 0.0,
+    "finVigSoft": 0.5,
+    "finBlend": 0,
+    "finOpacity": 100.0
+   }
+  },
+  {
+   "id": "narrow-beam",
+   "name": "Narrow Beam",
+   "set": {
+    "light1Enable": true,
+    "light1Bright": 0.8,
+    "light1Color": "#FFFFFF",
+    "light1Pos": [
+     0.0,
+     0.139
+    ],
+    "light1Z": 0.5,
+    "aim1": [
+     0.333,
+     0.5
+    ],
+    "spreadAngle1": 22.0,
+    "softness1": 0.12,
+    "falloffPower1": 0.0,
+    "light2Enable": false,
+    "light2Bright": 0.8,
+    "light2Color": "#FFE0B0",
+    "light2Pos": [
+     1.0,
+     0.139
+    ],
+    "light2Z": 0.5,
+    "aim2": [
+     0.667,
+     0.5
+    ],
+    "spreadAngle2": 45.0,
+    "softness2": 0.3,
+    "falloffPower2": 0.0,
+    "ambientBright": 0.05,
+    "ambientColor": "#FFFFFF",
+    "allLightsBright": 1.0,
+    "allLightsColor": "#FFFFFF",
+    "allAimsShift": [
+     0.0,
+     0.0
+    ],
+    "allShift": [
+     0.0,
+     0.0
+    ],
+    "combine": 1,
+    "beamHaze": 0.5,
+    "distanceFalloff": 0.6,
+    "gobo": 0,
+    "goboScale": 6.0,
+    "goboRotate": 0,
+    "goboSoftness": 0.3,
+    "flickerAmp": 0.0,
+    "flickerSpeed": 1.0,
+    "aimOrbitSpeed": 0.0,
+    "aimOrbitRadius": 0.08,
+    "bgBright": 1.0,
+    "seed": 0.123,
+    "maskUse": 0,
+    "maskBlur": 0.05,
+    "maskInvert": false,
+    "opacityMode": 1,
+    "finBrightness": 1.0,
+    "finContrast": 1.0,
+    "finSaturation": 1.0,
+    "finHue": 0,
+    "finGamma": 1.0,
+    "finTemp": 0.0,
+    "finTint": 0.0,
+    "finFade": 0.0,
+    "finGrain": 0.0,
+    "finGrainSize": 1.0,
+    "finVignette": 0.0,
+    "finVigSoft": 0.5,
+    "finBlend": 0,
+    "finOpacity": 100.0
+   }
+  },
+  {
+   "id": "wide-wash",
+   "name": "Wide Wash",
+   "set": {
+    "light1Enable": true,
+    "light1Bright": 0.8,
+    "light1Color": "#FFFFFF",
+    "light1Pos": [
+     0.0,
+     0.139
+    ],
+    "light1Z": 0.5,
+    "aim1": [
+     0.333,
+     0.5
+    ],
+    "spreadAngle1": 95.0,
+    "softness1": 0.7,
+    "falloffPower1": 0.0,
+    "light2Enable": false,
+    "light2Bright": 0.8,
+    "light2Color": "#FFE0B0",
+    "light2Pos": [
+     1.0,
+     0.139
+    ],
+    "light2Z": 0.5,
+    "aim2": [
+     0.667,
+     0.5
+    ],
+    "spreadAngle2": 45.0,
+    "softness2": 0.3,
+    "falloffPower2": 0.0,
+    "ambientBright": 0.35,
+    "ambientColor": "#FFFFFF",
+    "allLightsBright": 1.0,
+    "allLightsColor": "#FFFFFF",
+    "allAimsShift": [
+     0.0,
+     0.0
+    ],
+    "allShift": [
+     0.0,
+     0.0
+    ],
+    "combine": 1,
+    "beamHaze": 0.25,
+    "distanceFalloff": 0.6,
+    "gobo": 0,
+    "goboScale": 6.0,
+    "goboRotate": 0,
+    "goboSoftness": 0.3,
+    "flickerAmp": 0.0,
+    "flickerSpeed": 1.0,
+    "aimOrbitSpeed": 0.0,
+    "aimOrbitRadius": 0.08,
+    "bgBright": 1.0,
+    "seed": 0.123,
+    "maskUse": 0,
+    "maskBlur": 0.05,
+    "maskInvert": false,
+    "opacityMode": 1,
+    "finBrightness": 1.0,
+    "finContrast": 1.0,
+    "finSaturation": 1.0,
+    "finHue": 0,
+    "finGamma": 1.0,
+    "finTemp": 0.0,
+    "finTint": 0.0,
+    "finFade": 0.0,
+    "finGrain": 0.0,
+    "finGrainSize": 1.0,
+    "finVignette": 0.0,
+    "finVigSoft": 0.5,
+    "finBlend": 0,
+    "finOpacity": 100.0
+   }
+  },
+  {
+   "id": "warm-theatre",
+   "name": "Warm Theatre",
+   "set": {
+    "light1Enable": true,
+    "light1Bright": 1.3,
+    "light1Color": "#FFB36B",
+    "light1Pos": [
+     0.0,
+     0.139
+    ],
+    "light1Z": 0.5,
+    "aim1": [
+     0.333,
+     0.5
+    ],
+    "spreadAngle1": 45.0,
+    "softness1": 0.3,
+    "falloffPower1": 0.0,
+    "light2Enable": false,
+    "light2Bright": 0.8,
+    "light2Color": "#FFE0B0",
+    "light2Pos": [
+     1.0,
+     0.139
+    ],
+    "light2Z": 0.5,
+    "aim2": [
+     0.667,
+     0.5
+    ],
+    "spreadAngle2": 45.0,
+    "softness2": 0.3,
+    "falloffPower2": 0.0,
+    "ambientBright": 0.25,
+    "ambientColor": "#402818",
+    "allLightsBright": 1.0,
+    "allLightsColor": "#FFFFFF",
+    "allAimsShift": [
+     0.0,
+     0.0
+    ],
+    "allShift": [
+     0.0,
+     0.0
+    ],
+    "combine": 1,
+    "beamHaze": 0.25,
+    "distanceFalloff": 0.6,
+    "gobo": 0,
+    "goboScale": 6.0,
+    "goboRotate": 0,
+    "goboSoftness": 0.3,
+    "flickerAmp": 0.0,
+    "flickerSpeed": 1.0,
+    "aimOrbitSpeed": 0.0,
+    "aimOrbitRadius": 0.08,
+    "bgBright": 1.0,
+    "seed": 0.123,
+    "maskUse": 0,
+    "maskBlur": 0.05,
+    "maskInvert": false,
+    "opacityMode": 1,
+    "finBrightness": 1.0,
+    "finContrast": 1.0,
+    "finSaturation": 1.0,
+    "finHue": 0,
+    "finGamma": 1.0,
+    "finTemp": 0.0,
+    "finTint": 0.0,
+    "finFade": 0.0,
+    "finGrain": 0.0,
+    "finGrainSize": 1.0,
+    "finVignette": 0.0,
+    "finVigSoft": 0.5,
+    "finBlend": 0,
+    "finOpacity": 100.0
+   }
+  },
+  {
+   "id": "cool-moon-spot",
+   "name": "Cool Moon Spot",
+   "set": {
+    "light1Enable": true,
+    "light1Bright": 0.8,
+    "light1Color": "#A8C8FF",
+    "light1Pos": [
+     0.0,
+     0.139
+    ],
+    "light1Z": 0.5,
+    "aim1": [
+     0.333,
+     0.5
+    ],
+    "spreadAngle1": 45.0,
+    "softness1": 0.3,
+    "falloffPower1": 0.0,
+    "light2Enable": false,
+    "light2Bright": 0.8,
+    "light2Color": "#FFE0B0",
+    "light2Pos": [
+     1.0,
+     0.139
+    ],
+    "light2Z": 0.5,
+    "aim2": [
+     0.667,
+     0.5
+    ],
+    "spreadAngle2": 45.0,
+    "softness2": 0.3,
+    "falloffPower2": 0.0,
+    "ambientBright": 0.1,
+    "ambientColor": "#18243C",
+    "allLightsBright": 1.0,
+    "allLightsColor": "#FFFFFF",
+    "allAimsShift": [
+     0.0,
+     0.0
+    ],
+    "allShift": [
+     0.0,
+     0.0
+    ],
+    "combine": 1,
+    "beamHaze": 0.4,
+    "distanceFalloff": 0.6,
+    "gobo": 0,
+    "goboScale": 6.0,
+    "goboRotate": 0,
+    "goboSoftness": 0.3,
+    "flickerAmp": 0.0,
+    "flickerSpeed": 1.0,
+    "aimOrbitSpeed": 0.0,
+    "aimOrbitRadius": 0.08,
+    "bgBright": 1.0,
+    "seed": 0.123,
+    "maskUse": 0,
+    "maskBlur": 0.05,
+    "maskInvert": false,
+    "opacityMode": 1,
+    "finBrightness": 1.0,
+    "finContrast": 1.0,
+    "finSaturation": 1.0,
+    "finHue": 0,
+    "finGamma": 1.0,
+    "finTemp": 0.0,
+    "finTint": 0.0,
+    "finFade": 0.0,
+    "finGrain": 0.0,
+    "finGrainSize": 1.0,
+    "finVignette": 0.0,
+    "finVigSoft": 0.5,
+    "finBlend": 0,
+    "finOpacity": 100.0
+   }
+  },
+  {
+   "id": "dark-spot",
+   "name": "Dark Spot",
+   "set": {
+    "light1Enable": true,
+    "light1Bright": -0.9,
+    "light1Color": "#FFFFFF",
+    "light1Pos": [
+     0.0,
+     0.139
+    ],
+    "light1Z": 0.5,
+    "aim1": [
+     0.333,
+     0.5
+    ],
+    "spreadAngle1": 45.0,
+    "softness1": 0.3,
+    "falloffPower1": 0.0,
+    "light2Enable": false,
+    "light2Bright": 0.8,
+    "light2Color": "#FFE0B0",
+    "light2Pos": [
+     1.0,
+     0.139
+    ],
+    "light2Z": 0.5,
+    "aim2": [
+     0.667,
+     0.5
+    ],
+    "spreadAngle2": 45.0,
+    "softness2": 0.3,
+    "falloffPower2": 0.0,
+    "ambientBright": 0.9,
+    "ambientColor": "#FFFFFF",
+    "allLightsBright": 1.0,
+    "allLightsColor": "#FFFFFF",
+    "allAimsShift": [
+     0.0,
+     0.0
+    ],
+    "allShift": [
+     0.0,
+     0.0
+    ],
+    "combine": 1,
+    "beamHaze": 0.25,
+    "distanceFalloff": 0.6,
+    "gobo": 0,
+    "goboScale": 6.0,
+    "goboRotate": 0,
+    "goboSoftness": 0.3,
+    "flickerAmp": 0.0,
+    "flickerSpeed": 1.0,
+    "aimOrbitSpeed": 0.0,
+    "aimOrbitRadius": 0.08,
+    "bgBright": 1.0,
+    "seed": 0.123,
+    "maskUse": 0,
+    "maskBlur": 0.05,
+    "maskInvert": false,
+    "opacityMode": 1,
+    "finBrightness": 1.0,
+    "finContrast": 1.0,
+    "finSaturation": 1.0,
+    "finHue": 0,
+    "finGamma": 1.0,
+    "finTemp": 0.0,
+    "finTint": 0.0,
+    "finFade": 0.0,
+    "finGrain": 0.0,
+    "finGrainSize": 1.0,
+    "finVignette": 0.0,
+    "finVigSoft": 0.5,
+    "finBlend": 0,
+    "finOpacity": 100.0
+   }
+  },
+  {
+   "id": "lights-only",
+   "name": "Lights Only",
+   "set": {
+    "light1Enable": true,
+    "light1Bright": 0.8,
+    "light1Color": "#FFFFFF",
+    "light1Pos": [
+     0.0,
+     0.139
+    ],
+    "light1Z": 0.5,
+    "aim1": [
+     0.333,
+     0.5
+    ],
+    "spreadAngle1": 45.0,
+    "softness1": 0.3,
+    "falloffPower1": 0.0,
+    "light2Enable": true,
+    "light2Bright": 0.8,
+    "light2Color": "#FFE0B0",
+    "light2Pos": [
+     1.0,
+     0.139
+    ],
+    "light2Z": 0.5,
+    "aim2": [
+     0.667,
+     0.5
+    ],
+    "spreadAngle2": 45.0,
+    "softness2": 0.3,
+    "falloffPower2": 0.0,
+    "ambientBright": 0.05,
+    "ambientColor": "#FFFFFF",
+    "allLightsBright": 1.0,
+    "allLightsColor": "#FFFFFF",
+    "allAimsShift": [
+     0.0,
+     0.0
+    ],
+    "allShift": [
+     0.0,
+     0.0
+    ],
+    "combine": 0,
+    "beamHaze": 0.25,
+    "distanceFalloff": 0.6,
+    "gobo": 0,
+    "goboScale": 6.0,
+    "goboRotate": 0,
+    "goboSoftness": 0.3,
+    "flickerAmp": 0.0,
+    "flickerSpeed": 1.0,
+    "aimOrbitSpeed": 0.0,
+    "aimOrbitRadius": 0.08,
+    "bgBright": 1.0,
+    "seed": 0.123,
+    "maskUse": 0,
+    "maskBlur": 0.05,
+    "maskInvert": false,
+    "opacityMode": 1,
+    "finBrightness": 1.0,
+    "finContrast": 1.0,
+    "finSaturation": 1.0,
+    "finHue": 0,
+    "finGamma": 1.0,
+    "finTemp": 0.0,
+    "finTint": 0.0,
+    "finFade": 0.0,
+    "finGrain": 0.0,
+    "finGrainSize": 1.0,
+    "finVignette": 0.0,
+    "finVigSoft": 0.5,
+    "finBlend": 0,
+    "finOpacity": 100.0
+   }
+  },
+  {
+   "id": "window-gobo",
+   "name": "Window Gobo",
+   "set": {
+    "light1Enable": true,
+    "light1Bright": 0.8,
+    "light1Color": "#FFFFFF",
+    "light1Pos": [
+     0.0,
+     0.139
+    ],
+    "light1Z": 0.5,
+    "aim1": [
+     0.333,
+     0.5
+    ],
+    "spreadAngle1": 70.0,
+    "softness1": 0.3,
+    "falloffPower1": 0.0,
+    "light2Enable": false,
+    "light2Bright": 0.8,
+    "light2Color": "#FFE0B0",
+    "light2Pos": [
+     1.0,
+     0.139
+    ],
+    "light2Z": 0.5,
+    "aim2": [
+     0.667,
+     0.5
+    ],
+    "spreadAngle2": 45.0,
+    "softness2": 0.3,
+    "falloffPower2": 0.0,
+    "ambientBright": 0.12,
+    "ambientColor": "#FFFFFF",
+    "allLightsBright": 1.0,
+    "allLightsColor": "#FFFFFF",
+    "allAimsShift": [
+     0.0,
+     0.0
+    ],
+    "allShift": [
+     0.0,
+     0.0
+    ],
+    "combine": 1,
+    "beamHaze": 0.25,
+    "distanceFalloff": 0.6,
+    "gobo": 3,
+    "goboScale": 3.0,
+    "goboRotate": 0,
+    "goboSoftness": 0.3,
+    "flickerAmp": 0.0,
+    "flickerSpeed": 1.0,
+    "aimOrbitSpeed": 0.0,
+    "aimOrbitRadius": 0.08,
+    "bgBright": 1.0,
+    "seed": 0.123,
+    "maskUse": 0,
+    "maskBlur": 0.05,
+    "maskInvert": false,
+    "opacityMode": 1,
+    "finBrightness": 1.0,
+    "finContrast": 1.0,
+    "finSaturation": 1.0,
+    "finHue": 0,
+    "finGamma": 1.0,
+    "finTemp": 0.0,
+    "finTint": 0.0,
+    "finFade": 0.0,
+    "finGrain": 0.0,
+    "finGrainSize": 1.0,
+    "finVignette": 0.0,
+    "finVigSoft": 0.5,
+    "finBlend": 0,
+    "finOpacity": 100.0
+   }
+  },
+  {
+   "id": "striped-blinds",
+   "name": "Striped Blinds",
+   "set": {
+    "light1Enable": true,
+    "light1Bright": 0.8,
+    "light1Color": "#FFFFFF",
+    "light1Pos": [
+     0.0,
+     0.139
+    ],
+    "light1Z": 0.5,
+    "aim1": [
+     0.333,
+     0.5
+    ],
+    "spreadAngle1": 80.0,
+    "softness1": 0.3,
+    "falloffPower1": 0.0,
+    "light2Enable": false,
+    "light2Bright": 0.8,
+    "light2Color": "#FFE0B0",
+    "light2Pos": [
+     1.0,
+     0.139
+    ],
+    "light2Z": 0.5,
+    "aim2": [
+     0.667,
+     0.5
+    ],
+    "spreadAngle2": 45.0,
+    "softness2": 0.3,
+    "falloffPower2": 0.0,
+    "ambientBright": 0.2,
+    "ambientColor": "#FFFFFF",
+    "allLightsBright": 1.0,
+    "allLightsColor": "#FFFFFF",
+    "allAimsShift": [
+     0.0,
+     0.0
+    ],
+    "allShift": [
+     0.0,
+     0.0
+    ],
+    "combine": 1,
+    "beamHaze": 0.25,
+    "distanceFalloff": 0.6,
+    "gobo": 1,
+    "goboScale": 9.0,
+    "goboRotate": 18.0,
+    "goboSoftness": 0.3,
+    "flickerAmp": 0.0,
+    "flickerSpeed": 1.0,
+    "aimOrbitSpeed": 0.0,
+    "aimOrbitRadius": 0.08,
+    "bgBright": 1.0,
+    "seed": 0.123,
+    "maskUse": 0,
+    "maskBlur": 0.05,
+    "maskInvert": false,
+    "opacityMode": 1,
+    "finBrightness": 1.0,
+    "finContrast": 1.0,
+    "finSaturation": 1.0,
+    "finHue": 0,
+    "finGamma": 1.0,
+    "finTemp": 0.0,
+    "finTint": 0.0,
+    "finFade": 0.0,
+    "finGrain": 0.0,
+    "finGrainSize": 1.0,
+    "finVignette": 0.0,
+    "finVigSoft": 0.5,
+    "finBlend": 0,
+    "finOpacity": 100.0
+   }
+  },
+  {
+   "id": "dotted-disco",
+   "name": "Dotted Disco",
+   "set": {
+    "light1Enable": true,
+    "light1Bright": 0.8,
+    "light1Color": "#FF8CD0",
+    "light1Pos": [
+     0.0,
+     0.139
+    ],
+    "light1Z": 0.5,
+    "aim1": [
+     0.333,
+     0.5
+    ],
+    "spreadAngle1": 45.0,
+    "softness1": 0.3,
+    "falloffPower1": 0.0,
+    "light2Enable": true,
+    "light2Bright": 0.8,
+    "light2Color": "#7AE0FF",
+    "light2Pos": [
+     1.0,
+     0.139
+    ],
+    "light2Z": 0.5,
+    "aim2": [
+     0.667,
+     0.5
+    ],
+    "spreadAngle2": 45.0,
+    "softness2": 0.3,
+    "falloffPower2": 0.0,
+    "ambientBright": 0.2,
+    "ambientColor": "#FFFFFF",
+    "allLightsBright": 1.0,
+    "allLightsColor": "#FFFFFF",
+    "allAimsShift": [
+     0.0,
+     0.0
+    ],
+    "allShift": [
+     0.0,
+     0.0
+    ],
+    "combine": 1,
+    "beamHaze": 0.25,
+    "distanceFalloff": 0.6,
+    "gobo": 2,
+    "goboScale": 10.0,
+    "goboRotate": 0,
+    "goboSoftness": 0.3,
+    "flickerAmp": 0.0,
+    "flickerSpeed": 1.0,
+    "aimOrbitSpeed": 0.0,
+    "aimOrbitRadius": 0.08,
+    "bgBright": 1.0,
+    "seed": 0.123,
+    "maskUse": 0,
+    "maskBlur": 0.05,
+    "maskInvert": false,
+    "opacityMode": 1,
+    "finBrightness": 1.0,
+    "finContrast": 1.0,
+    "finSaturation": 1.0,
+    "finHue": 0,
+    "finGamma": 1.0,
+    "finTemp": 0.0,
+    "finTint": 0.0,
+    "finFade": 0.0,
+    "finGrain": 0.0,
+    "finGrainSize": 1.0,
+    "finVignette": 0.0,
+    "finVigSoft": 0.5,
+    "finBlend": 0,
+    "finOpacity": 100.0
+   }
+  },
+  {
+   "id": "orbiting-aim",
+   "name": "Orbiting Aim",
+   "set": {
+    "light1Enable": true,
+    "light1Bright": 0.8,
+    "light1Color": "#FFFFFF",
+    "light1Pos": [
+     0.0,
+     0.139
+    ],
+    "light1Z": 0.5,
+    "aim1": [
+     0.333,
+     0.5
+    ],
+    "spreadAngle1": 45.0,
+    "softness1": 0.3,
+    "falloffPower1": 0.0,
+    "light2Enable": false,
+    "light2Bright": 0.8,
+    "light2Color": "#FFE0B0",
+    "light2Pos": [
+     1.0,
+     0.139
+    ],
+    "light2Z": 0.5,
+    "aim2": [
+     0.667,
+     0.5
+    ],
+    "spreadAngle2": 45.0,
+    "softness2": 0.3,
+    "falloffPower2": 0.0,
+    "ambientBright": 0.2,
+    "ambientColor": "#FFFFFF",
+    "allLightsBright": 1.0,
+    "allLightsColor": "#FFFFFF",
+    "allAimsShift": [
+     0.0,
+     0.0
+    ],
+    "allShift": [
+     0.0,
+     0.0
+    ],
+    "combine": 1,
+    "beamHaze": 0.45,
+    "distanceFalloff": 0.6,
+    "gobo": 0,
+    "goboScale": 6.0,
+    "goboRotate": 0,
+    "goboSoftness": 0.3,
+    "flickerAmp": 0.0,
+    "flickerSpeed": 1.0,
+    "aimOrbitSpeed": 0.25,
+    "aimOrbitRadius": 0.16,
+    "bgBright": 1.0,
+    "seed": 0.123,
+    "maskUse": 0,
+    "maskBlur": 0.05,
+    "maskInvert": false,
+    "opacityMode": 1,
+    "finBrightness": 1.0,
+    "finContrast": 1.0,
+    "finSaturation": 1.0,
+    "finHue": 0,
+    "finGamma": 1.0,
+    "finTemp": 0.0,
+    "finTint": 0.0,
+    "finFade": 0.0,
+    "finGrain": 0.0,
+    "finGrainSize": 1.0,
+    "finVignette": 0.0,
+    "finVigSoft": 0.5,
+    "finBlend": 0,
+    "finOpacity": 100.0
+   }
+  },
+  {
+   "id": "flickering-lamp",
+   "name": "Flickering Lamp",
+   "set": {
+    "light1Enable": true,
+    "light1Bright": 0.8,
+    "light1Color": "#FFE2B0",
+    "light1Pos": [
+     0.0,
+     0.139
+    ],
+    "light1Z": 0.5,
+    "aim1": [
+     0.333,
+     0.5
+    ],
+    "spreadAngle1": 45.0,
+    "softness1": 0.3,
+    "falloffPower1": 0.0,
+    "light2Enable": false,
+    "light2Bright": 0.8,
+    "light2Color": "#FFE0B0",
+    "light2Pos": [
+     1.0,
+     0.139
+    ],
+    "light2Z": 0.5,
+    "aim2": [
+     0.667,
+     0.5
+    ],
+    "spreadAngle2": 45.0,
+    "softness2": 0.3,
+    "falloffPower2": 0.0,
+    "ambientBright": 0.2,
+    "ambientColor": "#FFFFFF",
+    "allLightsBright": 1.0,
+    "allLightsColor": "#FFFFFF",
+    "allAimsShift": [
+     0.0,
+     0.0
+    ],
+    "allShift": [
+     0.0,
+     0.0
+    ],
+    "combine": 1,
+    "beamHaze": 0.25,
+    "distanceFalloff": 0.6,
+    "gobo": 0,
+    "goboScale": 6.0,
+    "goboRotate": 0,
+    "goboSoftness": 0.3,
+    "flickerAmp": 0.6,
+    "flickerSpeed": 2.0,
+    "aimOrbitSpeed": 0.0,
+    "aimOrbitRadius": 0.08,
+    "bgBright": 1.0,
+    "seed": 0.123,
+    "maskUse": 0,
+    "maskBlur": 0.05,
+    "maskInvert": false,
+    "opacityMode": 1,
+    "finBrightness": 1.0,
+    "finContrast": 1.0,
+    "finSaturation": 1.0,
+    "finHue": 0,
+    "finGamma": 1.0,
+    "finTemp": 0.0,
+    "finTint": 0.0,
+    "finFade": 0.0,
+    "finGrain": 0.0,
+    "finGrainSize": 1.0,
+    "finVignette": 0.0,
+    "finVigSoft": 0.5,
+    "finBlend": 0,
+    "finOpacity": 100.0
+   }
+  },
+  {
+   "id": "hard-edge-ellipse",
+   "name": "Hard Edge Ellipse",
+   "set": {
+    "light1Enable": true,
+    "light1Bright": 0.8,
+    "light1Color": "#FFFFFF",
+    "light1Pos": [
+     0.0,
+     0.139
+    ],
+    "light1Z": 0.5,
+    "aim1": [
+     0.55,
+     0.62
+    ],
+    "spreadAngle1": 38.0,
+    "softness1": 0.03,
+    "falloffPower1": 0.0,
+    "light2Enable": false,
+    "light2Bright": 0.8,
+    "light2Color": "#FFE0B0",
+    "light2Pos": [
+     1.0,
+     0.139
+    ],
+    "light2Z": 0.5,
+    "aim2": [
+     0.667,
+     0.5
+    ],
+    "spreadAngle2": 45.0,
+    "softness2": 0.3,
+    "falloffPower2": 0.0,
+    "ambientBright": 0.15,
+    "ambientColor": "#FFFFFF",
+    "allLightsBright": 1.0,
+    "allLightsColor": "#FFFFFF",
+    "allAimsShift": [
+     0.0,
+     0.0
+    ],
+    "allShift": [
+     0.0,
+     0.0
+    ],
+    "combine": 1,
+    "beamHaze": 0.25,
+    "distanceFalloff": 0.6,
+    "gobo": 0,
+    "goboScale": 6.0,
+    "goboRotate": 0,
+    "goboSoftness": 0.3,
+    "flickerAmp": 0.0,
+    "flickerSpeed": 1.0,
+    "aimOrbitSpeed": 0.0,
+    "aimOrbitRadius": 0.08,
+    "bgBright": 1.0,
+    "seed": 0.123,
+    "maskUse": 0,
+    "maskBlur": 0.05,
+    "maskInvert": false,
+    "opacityMode": 1,
+    "finBrightness": 1.0,
+    "finContrast": 1.0,
+    "finSaturation": 1.0,
+    "finHue": 0,
+    "finGamma": 1.0,
+    "finTemp": 0.0,
+    "finTint": 0.0,
+    "finFade": 0.0,
+    "finGrain": 0.0,
+    "finGrainSize": 1.0,
+    "finVignette": 0.0,
+    "finVigSoft": 0.5,
+    "finBlend": 0,
+    "finOpacity": 100.0
+   }
+  }
+ ],
+ "passes": [
+  {
+   "shader": "pass1.frag"
+  }
+ ],
+ "margin": 64
+}
