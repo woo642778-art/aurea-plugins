@@ -70,8 +70,10 @@ def add(slug, name, category, summary, params, presets, shader, margin,
     for q in common:  # per-effect neutral/promo finishing defaults
         if finish and q["id"] in finish:
             q["default"] = finish[q["id"]]
-    params = params + common
-    assert 50 <= len(params) <= 65, (slug, len(params))
+    orig = copy.deepcopy(ORIG_EXTRA[slug])
+    orig_ids = [q["id"] for q in params] + [q["id"] for q in orig]
+    params = params + orig + common + copy.deepcopy(V3_PARAMS)
+    assert 90 <= len(params) <= 160, (slug, len(params))
     assert len({q["id"] for q in params}) == len(params), (slug, "duplicate param id")
     assert len(presets) == 13, (slug, len(presets))  # + Default = 14
     en = (f"{summary} Independent counterpart of the Irrealix tool \"{name}\" "
@@ -79,7 +81,14 @@ def add(slug, name, category, summary, params, presets, shader, margin,
     pt = (f"{summary} Equivalente independente da ferramenta \"{name}\" da "
           f"Irrealix para o AUREA, escrito do zero. Sem vinculo com a Irrealix.")
     assert len(en) <= 512 and len(pt) <= 512, (slug, len(en), len(pt))
-    shaders = [CORE_HELPERS + shader, GLOW_EXTRACT, FINISH_COMPOSITE]
+    for idx, (old, new) in enumerate(CORE_PATCHES[slug]):
+        want = CORE_PATCH_COUNTS.get((slug, idx), 1)
+        assert shader.count(old) == want, (slug, idx, shader.count(old))
+        shader = shader.replace(old, new)
+    assert shader.count("vec4 aurea_main") == 1, slug
+    core = shader.replace("vec4 aurea_main", "vec4 ir_core_main")
+    shaders = [CORE_HELPERS + core + TRANSFORM_WRAPPER, GLOW_EXTRACT,
+               V3_GLSL + FINISH_COMPOSITE]
     p1 = {"shader": "pass1.frag", "target": "fxa"}
     if core_scale != 1.0:
         p1["scale"] = core_scale
@@ -88,11 +97,11 @@ def add(slug, name, category, summary, params, presets, shader, margin,
                "scale": 0.25, "inputs": {"fxa": "fxa"}},
               {"shader": "pass3.frag", "inputs": {"fxa": "fxa", "fxb": "fxb"}}]
     PLUGINS.append({
-        "slug": slug, "shaders": shaders,
+        "slug": slug, "shaders": shaders, "orig_ids": orig_ids,
         "manifest": {
             "aureaPlugin": 3.1,
             "id": f"community.irrealix.{slug}",
-            "version": "1.1.0",
+            "version": "2.0.0",
             "author": "aurea-plugins (independent implementation)",
             "name": {"en": name, "pt-BR": name},
             "description": {"en": en, "pt-BR": pt},
@@ -108,7 +117,7 @@ def add(slug, name, category, summary, params, presets, shader, margin,
 
 # ------------------------------------------------------------ core GLSL helpers
 # Own maths: gradient noise + rotated-octave fbm, curl of a noise potential,
-# Worley cells, OKLab/HCL colour interpolation, cubic bezier closest point.
+# Worley cells, OKLab/HCL color interpolation, cubic bezier closest point.
 CORE_HELPERS = r"""
 vec2 ir_grad(vec2 q_i) {
     float q_a = fx_hash(q_i) * 6.2831853;
@@ -201,7 +210,7 @@ vec3 ir_oklab2lin(vec3 q_c) {
                 -1.2684380046 * q_v.x + 2.6097574011 * q_v.y - 0.3413193965 * q_v.z,
                 -0.0041960863 * q_v.x - 0.7034186147 * q_v.y + 1.7076147010 * q_v.z);
 }
-// Interpolate two linear colours: 0 RGB, 1 OKLab, 2 HCL (hue path by q_hueDir)
+// Interpolate two linear colors: 0 RGB, 1 OKLab, 2 HCL (hue path by q_hueDir)
 vec3 ir_mix_col(vec3 q_a, vec3 q_b, float q_t, float q_space, float q_hueDir) {
     int q_s = int(floor(q_space + 0.5));
     if (q_s == 1) return ir_oklab2lin(mix(ir_lin2oklab(q_a), ir_lin2oklab(q_b), q_t));
@@ -296,13 +305,13 @@ COMMON_PARAMS = [
     F("gradeVibrance", "Grade Vibrance", 0, -100, 100),
     F("grainAmount", "Grain Amount (%)", 0, 0, 100),
     F("grainSize", "Grain Size (px)", 1.6, 0.5, 12),
-    F("grainColorAmount", "Grain Colour (%)", 25, 0, 100),
+    F("grainColorAmount", "Grain Color (%)", 25, 0, 100),
     B("grainAnimated", "Animated Grain", True),
     F("grainSoftness", "Grain Softness (%)", 35, 0, 100),
     F("vignetteAmount", "Vignette Amount (%)", 0, 0, 100),
     F("vignetteSize", "Vignette Size (%)", 62, 0, 100),
     F("vignetteSoftness", "Vignette Softness (%)", 58, 0, 100),
-    C("vignetteColor", "Vignette Colour", "#000000"),
+    C("vignetteColor", "Vignette Color", "#000000"),
     E("finalBlendMode", "Final Blend Mode", BLEND, 0),
     F("amount", "Amount (%)", 100, 0, 100),
     F("blendOriginal", "Blend With Original (%)", 0, 0, 100),
@@ -342,6 +351,26 @@ vec3 fin_grade(vec3 q_rgb) {
 vec4 aurea_main(vec2 uv) {
     vec4 q_base = textureLod(fxa, uv, 0.0);
     vec4 q_glow = textureLod(fxb, uv, 0.0);
+    if (v3ShowDetail > 0.5) {
+        if (v3ChromaAmt > 0.01) {
+            vec2 q_caOff = vec2(cos(v3ChromaAngle), sin(v3ChromaAngle))
+                         * v3ChromaAmt / aurea.resolution.xy;
+            q_base.r = textureLod(fxa, uv + q_caOff, 0.0).r;
+            q_base.b = textureLod(fxa, uv - q_caOff, 0.0).b;
+        }
+        if (v3SoftBlurAmt > 0.01)
+            q_base = mix(q_base,
+                         fx_blur_tex(fxa, uv, v3SoftRadius, 16),
+                         v3SoftBlurAmt * 0.01);
+        if (v3SharpenAmt > 0.01) {
+            vec4 q_blurS = fx_blur_tex(fxa, uv, v3SharpenRadius, 12);
+            vec4 q_diff = q_base - q_blurS;
+            float q_gate = smoothstep(v3SharpenThresh,
+                                      v3SharpenThresh + 0.05,
+                                      fx_luma(abs(q_diff.rgb)));
+            q_base += q_diff * v3SharpenAmt * 0.01 * q_gate;
+        }
+    }
     vec4 q_st = fx_straight(q_base);
     int q_gm = int(floor(glowBlendMode + 0.5));
     vec3 q_rgb = q_st.rgb;
@@ -351,11 +380,59 @@ vec4 aurea_main(vec2 uv) {
     else q_rgb = q_rgb + q_glow.rgb;
     float q_a = clamp(q_base.a + q_glow.a * (1.0 - q_base.a), 0.0, 1.0);
     q_rgb = fin_grade(max(q_rgb, vec3(0.0)));
+    if (v3ShowGrade > 0.5) q_rgb = v3_grade_ext(q_rgb);
+    if (v3ShowHsl > 0.5) q_rgb = v3_hsl_ext(q_rgb);
+    if (v3ShowDetail > 0.5) {
+        if (v3PosterizeMix > 0.01) {
+            float q_lv = max(v3PosterizeLevels, 2.0);
+            vec3 q_post = floor(clamp(q_rgb, 0.0, 1.0) * q_lv) / q_lv;
+            q_rgb = mix(q_rgb, q_post, v3PosterizeMix * 0.01);
+        }
+        if (v3InvertAmt > 0.01)
+            q_rgb = mix(q_rgb, max(vec3(0.72) - q_rgb, vec3(0.0)),
+                        v3InvertAmt * 0.01);
+        if (v3PulseAmt > 0.01)
+            q_rgb *= 1.0 + sin(aurea.time.x * v3PulseSpeed * 6.2831853)
+                   * v3PulseAmt * 0.005;
+        if (v3DitherAmt > 0.01)
+            q_rgb += (fx_hash(floor(fx_px(uv)) + seed) - 0.5)
+                   * v3DitherAmt * 0.0008;
+    }
     vec4 q_effect = fx_out(vec4(q_rgb, q_a));
     vec4 q_src = fx_src(uv);
     vec4 q_comp = fx_composite(q_effect, q_src, finalBlendMode);
     float q_mix = clamp(amount * 0.01 * (1.0 - blendOriginal * 0.01), 0.0, 1.0);
     vec4 q_res = mix(q_src, q_comp, q_mix);
+    if (v3ShowMask > 0.5) {
+        if (v3BlendAmt > 0.01) {
+            float q_bmMap = v3BlendMode < 0.5 ? 0.0
+                : v3BlendMode < 1.5 ? 1.0 : v3BlendMode < 2.5 ? 3.0
+                : v3BlendMode < 3.5 ? 4.0 : v3BlendMode < 4.5 ? 5.0
+                : v3BlendMode < 5.5 ? 8.0 : v3BlendMode < 6.5 ? 2.0 : 9.0;
+            q_res = mix(q_res, fx_composite(q_res, q_src, q_bmMap),
+                        v3BlendAmt * 0.01);
+        }
+        vec2 q_luvM = aurea_layer_uv(uv);
+        vec2 q_md = (q_luvM - v3MaskCenter)
+                  / max(vec2(v3MaskWidth, v3MaskHeight) * 0.005, vec2(0.01));
+        float q_m = smoothstep(1.0, 1.0 - v3MaskFeather * 0.01,
+                               length(q_md));
+        if (v3MaskInvert > 0.5) q_m = 1.0 - q_m;
+        q_res = mix(q_src, q_res,
+                    mix(1.0, v3MaskInside * 0.01, q_m));
+        vec4 q_rstM = fx_straight(q_res);
+        q_rstM.a = clamp(pow(clamp(q_rstM.a, 0.0, 1.0),
+                             1.0 / max(v3AlphaGamma, 0.05))
+                         * v3AlphaGain * 0.01, 0.0, 1.0);
+        if (v3VigAmt > 0.01) {
+            float q_vd = length((q_luvM - 0.5) * vec2(1.0, 1.15)) * 1.7;
+            float q_vv = smoothstep(v3VigMid * 0.011, v3VigMid * 0.011 + 0.45,
+                                    q_vd) * v3VigAmt * 0.01;
+            q_rstM.rgb = mix(q_rstM.rgb, fx_lin(v3VigColor.rgb),
+                             clamp(q_vv, 0.0, 1.0));
+        }
+        q_res = fx_out(q_rstM);
+    }
     if (grainAmount > 0.01) {
         vec2 q_gp = floor(fx_px(uv) / max(grainSize, 0.25));
         float q_frame = grainAnimated > 0.5 ? floor(aurea.time.y) : 0.0;
@@ -382,6 +459,951 @@ vec4 aurea_main(vec2 uv) {
         q_res = fx_out(q_rst);
     }
     return q_res * clamp(finalOpacity * 0.01, 0.0, 1.0);
+}
+"""
+
+
+# ================================================================ v3 pass
+# Complete original control sets (docs/research/irrealix.md + vendor docs
+# re-checked 2026-12-19) first, then functional extensions behind
+# visible_if section toggles (hidden by default; toggle also enables the
+# section in GLSL). Extension defaults are neutral: promo look unchanged.
+def vis(params, toggle):
+    for q in params:
+        q["visible_if"] = {"param": toggle, "equals": True}
+    return params
+
+
+V3_PARAMS = (
+    [B("v3ShowGrade", "Show: Color Grade", False)] + vis([
+        F("v3LiftR", "Grade: Lift Red", 0, -0.5, 0.5),
+        F("v3LiftG", "Grade: Lift Green", 0, -0.5, 0.5),
+        F("v3LiftB", "Grade: Lift Blue", 0, -0.5, 0.5),
+        F("v3GainR", "Grade: Gain Red", 1, 0, 2),
+        F("v3GainG", "Grade: Gain Green", 1, 0, 2),
+        F("v3GainB", "Grade: Gain Blue", 1, 0, 2),
+        F("v3Whites", "Grade: Whites (%)", 0, -100, 100),
+        F("v3Blacks", "Grade: Blacks (%)", 0, -100, 100),
+        F("v3Dehaze", "Grade: Dehaze (%)", 0, -100, 100),
+        C("v3SplitShadowColor", "Grade: Split Shadow Color", "#224466"),
+        F("v3SplitShadowAmt", "Grade: Split Shadow (%)", 0, 0, 100),
+        C("v3SplitHighColor", "Grade: Split Highlight Color", "#FFCC99"),
+        F("v3SplitHighAmt", "Grade: Split Highlight (%)", 0, 0, 100),
+        F("v3SplitBalance", "Grade: Split Balance (%)", 0, -100, 100),
+        F("v3MonoAmt", "Grade: Monochrome (%)", 0, 0, 100),
+        C("v3MonoColor", "Grade: Mono Tint", "#FFFFFF"),
+    ], "v3ShowGrade")
+    + [B("v3ShowHsl", "Show: HSL Bands", False)] + vis([
+        F(f"v3Hsl{n}Hue", f"HSL {n}: Hue (deg)", 0, -180, 180)
+        for n in ("Red", "Yellow", "Green", "Cyan", "Blue", "Magenta")
+    ] + [
+        F(f"v3Hsl{n}Sat", f"HSL {n}: Saturation (%)", 0, -100, 100)
+        for n in ("Red", "Yellow", "Green", "Cyan", "Blue", "Magenta")
+    ], "v3ShowHsl")
+    + [B("v3ShowDetail", "Show: Detail / FX", False)] + vis([
+        F("v3SharpenAmt", "Detail: Sharpen (%)", 0, 0, 300),
+        F("v3SharpenRadius", "Detail: Sharpen Radius (px)", 2, 0.5, 20),
+        F("v3SharpenThresh", "Detail: Sharpen Threshold", 0, 0, 0.5),
+        F("v3SoftBlurAmt", "Detail: Soft Blur (%)", 0, 0, 100),
+        F("v3SoftRadius", "Detail: Soft Radius (px)", 8, 1, 80),
+        F("v3ChromaAmt", "Detail: Chromatic Aberration (px)", 0, 0, 40),
+        A("v3ChromaAngle", "Detail: CA Angle", 0),
+        F("v3PosterizeMix", "Detail: Posterize Mix (%)", 0, 0, 100),
+        F("v3PosterizeLevels", "Detail: Posterize Levels", 8, 2, 64),
+        F("v3InvertAmt", "Detail: Invert (%)", 0, 0, 100),
+        F("v3DitherAmt", "Detail: Dither (%)", 0, 0, 100),
+        F("v3PulseAmt", "Detail: Pulse Amount (%)", 0, 0, 100),
+        F("v3PulseSpeed", "Detail: Pulse Speed (Hz)", 1, 0, 10),
+    ], "v3ShowDetail")
+    + [B("v3ShowMask", "Show: Mask / Blend", False)] + vis([
+        Pt("v3MaskCenter", "Mask: Ellipse Center", [0.5, 0.5]),
+        F("v3MaskWidth", "Mask: Width (%)", 200, 1, 300),
+        F("v3MaskHeight", "Mask: Height (%)", 200, 1, 300),
+        F("v3MaskFeather", "Mask: Feather (%)", 20, 0, 100),
+        B("v3MaskInvert", "Mask: Invert", False),
+        F("v3MaskInside", "Mask: Effect Inside (%)", 100, 0, 100),
+        F("v3AlphaGamma", "Mask: Alpha Gamma", 1, 0.2, 3),
+        F("v3AlphaGain", "Mask: Alpha Gain (%)", 100, 0, 300),
+        E("v3BlendMode", "Mask: Blend Mode",
+          ["Normal", "Add", "Screen", "Overlay", "Soft Light", "Lighten",
+           "Multiply", "Difference"], 0),
+        F("v3BlendAmt", "Mask: Blend Amount (%)", 0, 0, 100),
+        F("v3VigMid", "Mask: Vignette Midpoint (%)", 50, 0, 100),
+        F("v3VigAmt", "Mask: Vignette Amount (%)", 0, 0, 100),
+        C("v3VigColor", "Mask: Vignette Color", "#000000"),
+    ], "v3ShowMask")
+    + [B("v3ShowTransform", "Show: Transform / Warp", False)] + vis([
+        F("v3Scale", "Transform: Scale (%)", 100, 10, 400),
+        F("v3OffsetX", "Transform: Offset X (%)", 0, -100, 100),
+        F("v3OffsetY", "Transform: Offset Y (%)", 0, -100, 100),
+        A("v3Rotation", "Transform: Rotation", 0),
+        B("v3FlipH", "Transform: Flip Horizontal", False),
+        B("v3FlipV", "Transform: Flip Vertical", False),
+        F("v3KaleidoAmt", "Warp: Kaleidoscope (%)", 0, 0, 100),
+        I("v3KaleidoSegments", "Warp: Kaleido Segments", 6, 2, 24),
+        F("v3SwirlAmt", "Warp: Swirl (deg)", 0, -360, 360),
+        F("v3SwirlRadius", "Warp: Swirl Radius (%)", 60, 5, 200),
+    ], "v3ShowTransform")
+)
+
+# Missing original controls per effect (vendor docs), appended after the
+# existing core controls and before finishing sections.
+ORIG_EXTRA = {
+    "dust-transition": [
+        F("gradientNoiseAmount", "Gradient Ramp Noise (%)", 25, 0, 100),
+        F("gradientNoiseScale", "Gradient Noise Scale", 3.0, 0.2, 20),
+        E("gradientBlendMode", "Gradient Blend Mode",
+          ["Normal", "Add", "Multiply", "Screen"], 0),
+        E("drawMode", "Draw Mode", ["All", "Particles Only", "Solid Only"], 0),
+        F("edgeAA", "Edge Anti-Aliasing (%)", 50, 0, 100),
+        C("shineColor", "Shine Color", "#FFFFFF"),
+        F("particleLife", "Particle Life (%)", 62, 10, 100),
+        F("turbulenceAmount", "Turbulence Amount (%)", 0, 0, 200),
+        F("turbulenceScale", "Turbulence Scale", 2.5, 0.2, 20),
+        F("distortionEvolution", "Distortion Evolution", 0, -200, 200),
+        B("reverseTransition", "Reverse Transition", False),
+    ],
+    "free-gradient": [
+        E("placementMode", "Placement Mode", ["2 Points", "Parametric"], 0),
+        A("parametricAngle", "Parametric Angle", -35),
+        Pt("parametricCenter", "Parametric Center", [0.5, 0.5]),
+        F("parametricLength", "Parametric Length (%)", 70, 1, 200),
+        B("gradientReflect", "Gradient Reflect", False),
+        F("stop2Position", "Color Stop 2 Position (%)", 25, 0, 100),
+        F("stop3Position", "Color Stop 3 Position (%)", 50, 0, 100),
+        F("stop4Position", "Color Stop 4 Position (%)", 75, 0, 100),
+        E("distortionType", "Distortion Noise Type",
+          ["Fractal", "Fluid", "Cubic", "Spiral", "Gabor"], 1),
+        F("distortionEvolution", "Distortion Evolution", 0, -200, 200),
+        F("ditheringSeed", "Dithering Seed", 0, 0, 999),
+        B("ditheringFixLoopEdge", "Dithering Fix Loop Edge", False),
+        E("opacityMode", "Opacity Mode",
+          ["Affect Result", "Affect Gradient"], 0),
+        F("stripesGap", "Stripes Gap (%)", 0, 0, 90),
+    ],
+    "gaussian-splatting": [
+        F("alignRotationX", "Align Rotation X (deg)", 0, -180, 180),
+        F("alignRotationY", "Align Rotation Y (deg)", 0, -180, 180),
+        F("alignRotationZ", "Align Rotation Z (deg)", 0, -180, 180),
+        E("cropShape", "Crop Shape", ["None", "Sphere", "Box"], 0),
+        F("cropRadius", "Crop Radius (%)", 70, 1, 200),
+        Pt("cropCenter", "Crop Center", [0.5, 0.5]),
+        F("cropYPlane", "Crop Y Plane (%)", 100, -100, 100),
+        F("modelScale", "Model Scale (%)", 100, 10, 400),
+        Pt("modelPosition", "Model Position", [0.5, 0.5]),
+        F("rampColorAmount", "Ramp Color Amount (%)", 0, 0, 100),
+        C("rampColorLow", "Ramp Color Low", "#1B2B8F"),
+        C("rampColorHigh", "Ramp Color High", "#FF7A3C"),
+        F("hdrAmount", "HDR Amount (%)", 0, 0, 200),
+        F("depthPassAmount", "Depth Pass Amount (%)", 0, 0, 100),
+        F("splatScaleNoise", "Splat Scale Noise (%)", 0, 0, 100),
+    ],
+    "loop-flow": [
+        Cv("blendCurve1", "Blend Curve Layer 1"),
+        F("blendCurve1Amount", "Blend Curve 1 Amount (%)", 0, 0, 100),
+        Cv("blendCurve2", "Blend Curve Layer 2"),
+        F("blendCurve2Amount", "Blend Curve 2 Amount (%)", 0, 0, 100),
+        F("distortionAmount", "Distortion Amount (%)", 0, 0, 100),
+        F("distortionScale", "Distortion Scale", 3.0, 0.2, 20),
+        E("cycleMode", "Cycle Mode", ["Loop", "Start Once", "Stop At End"], 0),
+        A("flowAngleOffset", "Flow Angle Offset", 0),
+        F("phaseRandomize", "Phase Randomize (%)", 0, 0, 100),
+        B("maskInvert", "Invert Mask Area", False),
+        F("blendSoftness", "Blend Softness (%)", 50, 0, 100),
+        F("flowStretch", "Flow Stretch (%)", 100, 0, 300),
+    ],
+    "mosaic-art": [
+        L("cellScaleLayer", "Cell Scale Layer"),
+        F("cellScaleLayerFactor", "Cell Scale Layer Factor (%)", 0, -200, 200),
+        Cv("cellOffsetRamp", "Cell Offset Ramp"),
+        F("cellOffsetRampAmount", "Cell Offset Ramp Amount (%)", 0, 0, 100),
+        F("cellOffsetRowsDelay", "Cell Offset Rows Delay (%)", 0, 0, 100),
+        F("cellOffsetRandomize", "Cell Offset Randomize (px)", 0, 0, 200),
+        E("tileTextureType", "Tile Texture Type",
+          ["Current Frame", "Timeline"], 0),
+        E("tileBlendMode", "Tile Blend Mode", ["Multiply", "Normal"], 0),
+        F("tileIndexSourceFactor", "Tile Index Source Factor (%)", 50, 0, 100),
+        F("tileIndexOffset", "Tile Index Offset", 0, -100, 100),
+        F("tileIndexRandomize", "Tile Index Randomize (%)", 0, 0, 100),
+        I("colorCircleCount", "Color Circle Colors Count", 5, 1, 16),
+        F("colorCircleMaxOffset", "Color Circle Max Offset", 60, 0, 180),
+        E("colorCircleInvertMode", "Color Circle Invert Mode",
+          ["Normal", "Inverted", "Checkmate Inverted"], 0),
+        F("colorCircleNoiseAmplitude", "Color Circle Noise Amplitude (%)",
+          0, 0, 100),
+        F("colorCircleNoiseScale", "Color Circle Noise Scale", 3.0, 0.2, 20),
+        F("tileOffsetXValue", "Tile Offset X Value (%)", 0, -100, 100),
+        F("tileOffsetYValue", "Tile Offset Y Value (%)", 0, -100, 100),
+        F("tileOffsetRandomize", "Tile Offset Randomize (%)", 0, 0, 100),
+        A("tileRotationOffset", "Tile Rotation Offset", 0),
+        F("tileRotationRandomize", "Tile Rotation Randomize (deg)", 0, 0, 360),
+        F("tileShutterAmount", "Tile Shutter Amount (%)", 0, 0, 100),
+        F("antiAliasing", "Anti-Aliasing (%)", 50, 0, 100),
+        E("renderBlendMode", "Render Blend Mode", ["Normal", "Add"], 0),
+    ],
+    "nebulosity": [
+        F("formWidth", "Form Width (%)", 100, 10, 300),
+        F("formHeight", "Form Height (%)", 100, 10, 300),
+        F("formDepth", "Form Depth (%)", 100, 10, 300),
+        E("maskingMode", "Masking Mode", ["Subtract", "Multiply"], 0),
+        Pt("transformPosition", "Transform Position", [0.5, 0.5]),
+        A("transformRotation", "Transform Rotation", 0),
+        F("transformScale", "Transform Scale (%)", 100, 10, 300),
+        B("noise1Enabled", "Noise 1 Enabled", True),
+        B("noise2Enabled", "Noise 2 Enabled", True),
+        B("noise3Enabled", "Noise 3 Enabled", True),
+        E("emissionGradientBase", "Emission Gradient Base",
+          ["Density", "Radial Coords", "Noise"], 0),
+        F("emissionAmount", "Emission Amount (%)", 100, 0, 250),
+        F("starsCount", "Stars Count (%)", 100, 0, 300),
+        F("fastStarsAmount", "Fast Stars Amount (%)", 0, 0, 100),
+        F("jitterAmount", "Render Steps Jittering (%)", 50, 0, 100),
+        F("lightFalloff", "Light Falloff (%)", 100, 0, 300),
+        F("zDepthNear", "Z Depth Near (%)", 0, 0, 100),
+        F("zDepthFar", "Z Depth Far (%)", 100, 0, 100),
+    ],
+    "potok": [
+        B("drawNoise", "Draw Noise", True),
+        B("drawLines", "Draw Lines", True),
+        F("noiseSpeed", "Noise Speed (%)", 100, 0, 300),
+        F("noiseScaleY", "Noise Scale Y (%)", 100, 5, 400),
+        F("layerMultiplierValue", "Layer Multiplier Value (%)", 100, 0, 300),
+        B("layerLightnessInvert", "Layer Lightness Invert", False),
+        F("gradientScaleBase", "Gradient Scale Base (%)", 50, 0, 100),
+        F("gradientRandomizeFrequency", "Gradient Randomize Frequency",
+          9, 1, 40),
+        F("reflectionScale", "Reflection Scale (%)", 100, 0, 300),
+        E("gradientInterpolation", "Gradient Interpolation",
+          ["RGB", "OKLab", "HCL"], 1),
+        F("linesOffset", "Lines Offset (%)", 0, -100, 100),
+        B("linesOffsetLoop", "Lines Offset Loop", True),
+        F("linesGradientOffset", "Lines Gradient Offset", 0, -180, 180),
+        F("linesGradientScale", "Lines Gradient Scale (%)", 100, 5, 400),
+        F("linesAlpha", "Lines Alpha (%)", 100, 0, 100),
+        F("linesWidthRandomize", "Lines Width Randomize (%)", 0, 0, 100),
+        F("linesGradientRandomize", "Lines Gradient Randomize (%)", 0, 0, 100),
+        E("alphaNoiseType", "Lines Alpha Noise Type",
+          ["Fluid", "Voronoi", "Smoke", "Worley"], 0),
+        F("alphaNoiseThreshold", "Lines Alpha Threshold (%)", 50, 0, 100),
+        F("alphaNoiseScale", "Alpha Noise Scale", 3.0, 0.2, 20),
+        F("alphaNoiseEvolution", "Alpha Noise Evolution", 0, -200, 200),
+        I("alphaNoiseComplexity", "Alpha Noise Complexity", 4, 1, 8),
+        F("alphaNoiseRandomize", "Alpha Noise Randomize (%)", 0, 0, 100),
+    ],
+    "reka-grid": [
+        F("radiusNoiseOffset", "Radius Noise&Layer Offset (%)", 0, -100, 100),
+        F("rotationLayerFactor", "Rotation Layer Factor (deg)", 0, -360, 360),
+        F("offsetXLayerFactor", "Offset X Layer Factor (px)", 0, -200, 200),
+        F("offsetYLayerFactor", "Offset Y Layer Factor (px)", 0, -200, 200),
+        F("colorLayerFactor", "Color Layer Factor (%)", 60, -200, 200),
+        F("alphaLayerFactor", "Alpha Layer Factor (%)", 0, -100, 100),
+        F("visibilityLayerFactor", "Visibility Layer Factor (%)", 0, -100, 100),
+        Pt("noiseOffset", "Noise Offset", [0.5, 0.5]),
+        L("noiseMultLayer", "Noise Mult Layer"),
+        F("noiseLayerAmount", "Noise Mult Layer Amount (%)", 0, 0, 100),
+        F("gradientAmount", "Gradient Amount (%)", 0, 0, 100),
+        C("color3", "Color 3", "#FFD42B"),
+        F("zOffsetNoise", "Z Offset Noise (%)", 0, 0, 100),
+        F("spriteTimelineOffset", "Sprite Timeline Offset (%)", 0, -100, 100),
+        F("shapeScaleX", "Shape Scale X (%)", 100, 10, 300),
+        F("shapeScaleY", "Shape Scale Y (%)", 100, 10, 300),
+    ],
+    "stretch": [
+        Cv("distortionRamp", "Distortion Ramp"),
+        F("distortionRampAmount", "Distortion Ramp Amount (%)", 0, 0, 100),
+        F("opacityAcrossAmount", "Opacity Across Amount (%)", 0, 0, 100),
+        F("opacityAcrossStart", "Opacity Across Start (%)", 100, 0, 100),
+        F("opacityAcrossEnd", "Opacity Across End (%)", 20, 0, 100),
+        E("noiseType", "Noise Type",
+          ["Fractal", "Fluid", "Cubic", "Spiral", "Gabor"], 1),
+        F("stripsCount", "Strips Count (%)", 100, 5, 400),
+        C("meshPreviewColor", "Mesh Preview Color", "#00E5FF"),
+        F("stretchCenter", "Stretch Center (%)", 50, 0, 100),
+        F("loopSpeed", "Loop Speed (%)", 100, 0, 300),
+        F("bandOffset", "Band Offset (%)", 0, -100, 100),
+        F("sourceOffset", "Source Offset (%)", 0, -100, 100),
+    ],
+    "volna": [
+        F("basePointsDensity", "Base Points Density (%)", 55, 0, 100),
+        F("thicknessRampOffset", "Thickness Ramp Offset (%)", 0, -200, 200),
+        F("thicknessRampScale", "Thickness Ramp Scale (%)", 100, 5, 400),
+        B("thicknessRampLoop", "Thickness Ramp Loop", False),
+        F("opacityRampOffset", "Opacity Ramp Offset (%)", 0, -200, 200),
+        F("opacityRampScale", "Opacity Ramp Scale (%)", 100, 5, 400),
+        B("opacityRampLoop", "Opacity Ramp Loop", False),
+        F("gradientRandom", "Gradient Offset Random (%)", 8, 0, 100),
+        F("sine1Amount", "Sine 1 Amount (px)", 0, 0, 200),
+        F("sine1Frequency", "Sine 1 Frequency", 42, 0, 200),
+        F("sine2Amount", "Sine 2 Amount (px)", 0, 0, 200),
+        F("sine2Frequency", "Sine 2 Frequency", 17, 0, 200),
+        E("sinsOperation", "Sins Operation", ["Add", "Multiply", "Max"], 0),
+        B("invertPathDirection", "Invert Path Direction", False),
+        E("arrowHeadStart", "Arrow Head Start", ["None", "Arrow"], 0),
+        E("arrowHeadEnd", "Arrow Head End", ["None", "Arrow"], 1),
+        F("trimStart", "Trim Start (%)", 0, 0, 100),
+        F("spriteAmount", "Sprites Amount (%)", 0, 0, 100),
+        L("spriteLayer", "Sprite Layer"),
+        E("hueDirection", "Hue Direction",
+          ["Shortest", "Longest", "Clockwise", "Counter-Clockwise"], 0),
+    ],
+}
+
+# Core-shader wiring for ORIG_EXTRA: (old, new) exact replacements applied
+# to each effect's shader string in add(); count asserted in add().
+CORE_PATCHES = {
+    "dust-transition": [
+        ("float q_comp = transitionCompletion * 0.01;",
+         "float q_comp = transitionCompletion * 0.01;\n"
+         "    if (reverseTransition > 0.5) q_comp = 1.0 - q_comp;"),
+        ("float q_edge = smoothstep(0.012, -0.012, q_age);",
+         "float q_ew = 0.002 + edgeAA * 0.0004;\n"
+         "    float q_edge = smoothstep(q_ew, -q_ew, q_age);"),
+        ("float q_life = 0.62;",
+         "float q_life = clamp(particleLife * 0.01, 0.05, 1.0);"),
+        ("float q_t = aurea.time.x * distortionSpeed * 0.02;",
+         "float q_t = aurea.time.x * distortionSpeed * 0.02\n"
+         "              + distortionEvolution * 0.05;"),
+        ("vec2 q_px = q_noise * distortionAmplitude * q_age",
+         "if (turbulenceAmount > 0.01)\n"
+         "        q_noise += ir_curl(q_p * turbulenceScale, q_t * 1.3)\n"
+         "                 * turbulenceAmount * 0.008;\n"
+         "    vec2 q_px = q_noise * distortionAmplitude * q_age"),
+        ("""        q_col.rgb = mix(q_col.rgb, q_ramp * (0.35 + fx_luma(q_col.rgb)),
+                        gradientRampAmount * 0.01);""",
+         """        float q_gn = ir_fbm(aurea_layer_uv(q_cellUv) * gradientNoiseScale
+                            + q_lseed, 3);
+        float q_gamt = clamp(gradientRampAmount * 0.01
+                             * (1.0 + q_gn * gradientNoiseAmount * 0.02),
+                             0.0, 1.0);
+        vec3 q_rampCol = q_ramp * (0.35 + fx_luma(q_col.rgb));
+        int q_gb = int(floor(gradientBlendMode + 0.5));
+        if (q_gb == 1) q_rampCol = q_col.rgb + q_rampCol;
+        else if (q_gb == 2) q_rampCol = q_col.rgb * q_rampCol * 2.2;
+        else if (q_gb == 3)
+            q_rampCol = q_col.rgb + q_rampCol - q_col.rgb * q_rampCol;
+        q_col.rgb = mix(q_col.rgb, q_rampCol, q_gamt);"""),
+        ("* mix(vec3(1.0), q_ramp, 0.5);",
+         "* mix(fx_lin(shineColor.rgb), q_ramp, 0.5);"),
+        ("""    vec4 q_res = q_solid + q_dust * (1.0 - q_solid.a);
+    return q_res;""",
+         """    int q_dm = int(floor(drawMode + 0.5));
+    if (q_dm == 1) return q_dust;
+    if (q_dm == 2) return q_solid;
+    return q_solid + q_dust * (1.0 - q_solid.a);"""),
+    ],
+    "free-gradient": [
+        ("""    vec2 q_sp = fx_px(startPoint);
+    vec2 q_ep = fx_px(endPoint);""",
+         """    vec2 q_sp = fx_px(startPoint);
+    vec2 q_ep = fx_px(endPoint);
+    if (placementMode > 0.5) {
+        vec2 q_ctr = fx_px(parametricCenter);
+        vec2 q_dirP = vec2(cos(parametricAngle), sin(parametricAngle))
+                    * parametricLength * 0.01 * aurea.layer.xy.x * 0.5;
+        q_sp = q_ctr - q_dirP;
+        q_ep = q_ctr + q_dirP;
+    }"""),
+        ("float q_band = 0.0;",
+         "float q_band = 0.0;\n    float q_gapA = 1.0;"),
+        ("""        q_t += ir_fbm((q_luv - 0.5) * distortionScale + seed * 0.29, 4)
+             * distortionAmount * 0.004;""",
+         """        q_t += ir_noise_type((q_luv - 0.5) * distortionScale
+                             + seed * 0.29, distortionType,
+                             distortionEvolution * 0.05)
+             * distortionAmount * 0.004;"""),
+        ("        q_t += (q_local - 0.5) * 0.02;  // keep a hint of within-stripe ramp",
+         """        q_t += (q_local - 0.5) * 0.02;
+        float q_gapW = stripesGap * 0.005;
+        q_gapA = smoothstep(q_gapW, q_gapW + 0.03, q_local)
+               * smoothstep(1.0 - q_gapW, 1.0 - q_gapW - 0.03, q_local);"""),
+        ("    if (invert > 0.5) q_t = 1.0 - q_t;",
+         """    if (gradientReflect > 0.5)
+        q_t = 1.0 - abs(1.0 - fract(q_t * 0.5) * 2.0);
+    if (invert > 0.5) q_t = 1.0 - q_t;"""),
+        ("float grad_contour_t(vec2 q_uv) {",
+         """vec3 grad_stops(float q_t) {
+    float q_p2 = clamp(stop2Position * 0.01, 0.01, 0.99);
+    float q_p3 = clamp(stop3Position * 0.01, q_p2 + 0.01, 0.99);
+    float q_p4 = clamp(stop4Position * 0.01, q_p3 + 0.01, 1.0);
+    if (q_t < q_p2) return ir_mix_col(fx_lin(color1.rgb), fx_lin(color2.rgb),
+                                       q_t / q_p2, interpolation, hueDirection);
+    if (q_t < q_p3) return ir_mix_col(fx_lin(color2.rgb), fx_lin(color3.rgb),
+                                       (q_t - q_p2) / (q_p3 - q_p2),
+                                       interpolation, hueDirection);
+    if (q_t < q_p4) return ir_mix_col(fx_lin(color3.rgb), fx_lin(color4.rgb),
+                                       (q_t - q_p3) / (q_p4 - q_p3),
+                                       interpolation, hueDirection);
+    return ir_mix_col(fx_lin(color4.rgb), fx_lin(color5.rgb),
+                      (q_t - q_p4) / max(1.0 - q_p4, 0.01),
+                      interpolation, hueDirection);
+}
+float grad_contour_t(vec2 q_uv) {"""),
+        ("""    vec3 q_col = ir_grad5(q_t, fx_lin(color1.rgb), fx_lin(color2.rgb),
+                          fx_lin(color3.rgb), fx_lin(color4.rgb),
+                          fx_lin(color5.rgb), interpolation, hueDirection);""",
+         "    vec3 q_col = grad_stops(q_t);"),
+        ("    float q_alpha = q_op;",
+         """    float q_alpha = q_op;
+    if (opacityMode > 0.5) {
+        q_col = mix(fx_straight(fx_src(uv)).rgb, q_col, q_op);
+        q_alpha = 1.0;
+    }"""),
+        ("float q_dith = (fx_hash(floor(q_px) + seed) - 0.5) * dithering * 0.0006;",
+         """float q_dith = (fx_hash(floor(q_px) + seed + ditheringSeed) - 0.5)
+                     * dithering * 0.0006;
+        if (ditheringFixLoopEdge > 0.5)
+            q_dith *= smoothstep(0.0, 0.03, q_t)
+                    * smoothstep(1.0, 0.97, q_t);"""),
+        ("return fx_out(vec4(max(q_col, vec3(0.0)), clamp(q_alpha, 0.0, 1.0)));",
+         "return fx_out(vec4(max(q_col, vec3(0.0)),\n"
+         "                       clamp(q_alpha * q_gapA, 0.0, 1.0)));"),
+    ],
+    "gaussian-splatting": [
+        ("    vec2 q_px = fx_px(uv);",
+         """    vec2 q_px = fx_px(uv);
+    {
+        vec2 q_ctr = fx_px(vec2(0.5));
+        float q_za = radians(alignRotationZ);
+        q_px = q_ctr + fx_rot(q_px - fx_px(modelPosition), q_za)
+             / max(modelScale * 0.01, 0.05);
+    }"""),
+        ("vec2 q_orbit = vec2(tan(radians(cameraOrbitX)), tan(radians(cameraOrbitY)));",
+         "vec2 q_orbit = vec2(tan(radians(cameraOrbitX + alignRotationY)),\n"
+         "                        tan(radians(cameraOrbitY + alignRotationX)));"),
+        ("        vec4 q_col = fx_straight(fx_src(q_cuv));",
+         """        vec4 q_col = fx_straight(fx_src(q_cuv));
+        {
+            vec2 q_cl = aurea_layer_uv(q_cuv);
+            int q_cs = int(floor(cropShape + 0.5));
+            float q_cr = cropRadius * 0.01;
+            if (q_cs == 1 && length(q_cl - cropCenter) > q_cr) q_col.a = 0.0;
+            if (q_cs == 2 && (abs(q_cl.x - cropCenter.x) > q_cr
+                              || abs(q_cl.y - cropCenter.y) > q_cr))
+                q_col.a = 0.0;
+            if (q_cl.y > cropYPlane * 0.01) q_col.a = 0.0;
+        }"""),
+        ("""        float q_size = q_cell * splatSize * 0.01 * q_focal
+                     * (0.55 + 0.9 * q_depth) * (1.0 + q_dof * 2.2)
+                     / max(cameraDistance * 0.01, 0.2);""",
+         """        float q_size = q_cell * splatSize * 0.01 * q_focal
+                     * (0.55 + 0.9 * q_depth) * (1.0 + q_dof * 2.2)
+                     / max(cameraDistance * 0.01, 0.2)
+                     * (1.0 + (fx_hash(q_cid + seed * 2.71) - 0.5)
+                        * splatScaleNoise * 0.02);"""),
+        ("        q_acc.rgb += q_rgb * q_alpha * q_trans;",
+         """        if (rampColorAmount > 0.01)
+            q_rgb = mix(q_rgb,
+                        mix(fx_lin(rampColorLow.rgb), fx_lin(rampColorHigh.rgb),
+                            clamp(q_depth, 0.0, 1.0))
+                        * (0.3 + fx_luma(q_rgb)),
+                        rampColorAmount * 0.01);
+        if (hdrAmount > 0.01)
+            q_rgb *= 1.0 + hdrAmount * 0.01
+                   * max(fx_luma(q_rgb) - 0.5, 0.0) * 2.0;
+        q_acc.rgb += q_rgb * q_alpha * q_trans;"""),
+        ("""    vec4 q_res = q_acc + q_back * (1.0 - q_acc.a);
+    q_res.a = clamp(q_acc.a + q_back.a * (1.0 - q_acc.a), 0.0, 1.0);
+    return q_res;""",
+         """    vec4 q_res = q_acc + q_back * (1.0 - q_acc.a);
+    q_res.a = clamp(q_acc.a + q_back.a * (1.0 - q_acc.a), 0.0, 1.0);
+    if (depthPassAmount > 0.01) {
+        float q_dv = gs_depth(uv, fx_straight(fx_src(uv)));
+        vec4 q_dpass = fx_out(vec4(vec3(q_dv * q_dv), 1.0));
+        q_res = mix(q_res, q_dpass, depthPassAmount * 0.01);
+    }
+    return q_res;"""),
+    ],
+    "loop-flow": [
+        ("    float q_off = (q_phase - 0.5) * flowSpeed;",
+         "    float q_off = (q_phase - 0.5) * flowSpeed * flowStretch * 0.01;"),
+        ("    vec2 q_suv = q_uv - q_dirPx * q_off * q_weight / aurea.resolution.xy;",
+         """    vec2 q_suv = q_uv - q_dirPx * q_off * q_weight / aurea.resolution.xy;
+    if (distortionAmount > 0.01)
+        q_suv += vec2(ir_fbm(q_uv * distortionScale + seed, 3),
+                      ir_fbm(q_uv * distortionScale + 7.3 - seed, 3))
+               * distortionAmount * 0.0006;"""),
+        ("""    float q_mask = smoothstep(-q_feather, q_feather, q_v)
+                 * smoothstep(1.0 + q_feather, 1.0 - q_feather, q_v);""",
+         """    float q_mask = smoothstep(-q_feather, q_feather, q_v)
+                 * smoothstep(1.0 + q_feather, 1.0 - q_feather, q_v);
+    if (maskInvert > 0.5) q_mask = 1.0 - q_mask;"""),
+        ("""    vec2 q_dir = animationDirection < 0.5
+        ? q_tangent
+        : q_across / max(length(q_across), 1.0);""",
+         """    vec2 q_dir = animationDirection < 0.5
+        ? q_tangent
+        : q_across / max(length(q_across), 1.0);
+    q_dir = fx_rot(q_dir, flowAngleOffset);"""),
+        ("""    float q_phase = fract(aurea.time.x / max(loopDuration, 0.05)
+                          + startOffset * 0.01);
+    if (direction > 0.5) q_phase = 1.0 - q_phase;""",
+         """    float q_rawPhase = aurea.time.x / max(loopDuration, 0.05)
+                     + startOffset * 0.01;
+    float q_phase = cycleMode > 0.5 ? clamp(q_rawPhase, 0.0, 1.0)
+                                    : fract(q_rawPhase);
+    if (direction > 0.5) q_phase = 1.0 - q_phase;
+    q_phase = clamp(q_phase + q_noise * phaseRandomize * 0.005, 0.0, 1.0);"""),
+        ("    q_w = q_w * q_w * (3.0 - 2.0 * q_w);",
+         """    q_w = q_w * q_w * (3.0 - 2.0 * q_w);
+    q_w = clamp(0.5 + (q_w - 0.5) * (0.5 + blendSoftness * 0.01), 0.0, 1.0);
+    if (blendCurve1Amount > 0.01)
+        q_w = mix(q_w, clamp(blendCurve1(q_w), 0.0, 1.0),
+                  blendCurve1Amount * 0.01);
+    if (blendCurve2Amount > 0.01)
+        q_w = mix(q_w, clamp(blendCurve2(1.0 - q_w), 0.0, 1.0),
+                  blendCurve2Amount * 0.01);"""),
+    ],
+    "mosaic-art": [
+        ("""    vec2 q_centered = (q_local - 0.5) / max(q_scale, 0.02) + 0.5;
+    float q_inside = step(0.0, q_centered.x) * step(q_centered.x, 1.0)
+                   * step(0.0, q_centered.y) * step(q_centered.y, 1.0);""",
+         """    if (cellScaleLayer_connected) {
+        float q_sl = fx_luma(fx_straight(
+            textureLod(cellScaleLayer, uv, 0.0)).rgb);
+        q_scale *= 1.0 + (q_sl - 0.5) * cellScaleLayerFactor * 0.02;
+    }
+    q_offset *= mix(1.0, clamp(cellOffsetRamp(q_ramp), 0.0, 1.5),
+                    cellOffsetRampAmount * 0.01);
+    q_offset += q_offDir * ((q_hash - 0.5) * cellOffsetRandomize
+                + cellOffsetRowsDelay * 0.4
+                  * sin(aurea.time.x * 0.7 + q_ramp * 12.566));
+    vec2 q_centered = (q_local - 0.5) / max(q_scale, 0.02) + 0.5
+                    - q_offset / max(q_size, 1.0);
+    float q_aaW = 0.002 + antiAliasing * 0.0006;
+    float q_inside = smoothstep(-q_aaW, q_aaW, q_centered.x)
+                   * smoothstep(1.0 + q_aaW, 1.0 - q_aaW, q_centered.x)
+                   * smoothstep(-q_aaW, q_aaW, q_centered.y)
+                   * smoothstep(1.0 + q_aaW, 1.0 - q_aaW, q_centered.y);"""),
+        ("    vec2 q_cellCenterWorld =",
+         """    q_tileUv += vec2(tileOffsetXValue, tileOffsetYValue) * 0.01
+              + (fx_hash2(q_cellId + seed * 3.3) - 0.5)
+                * tileOffsetRandomize * 0.01;
+    {
+        float q_tr = tileRotationOffset
+                   + radians((q_hash - 0.5) * tileRotationRandomize);
+        q_tileUv = vec2(0.5) + fx_rot(q_tileUv - 0.5, q_tr);
+    }
+    vec2 q_cellCenterWorld ="""),
+        ("""        if (textureLayer_connected) {
+            q_tile = fx_straight(textureLod(textureLayer, q_tileUv, 0.0));
+            q_tile.rgb *= 0.35 + q_mean.rgb * 1.3;
+            q_tile.a = q_mean.a;
+        }""",
+         """        if (textureLayer_connected) {
+            vec2 q_tuv2 = q_tileUv;
+            if (tileTextureType > 0.5) {
+                float q_idx = q_luma * tileIndexSourceFactor * 0.01
+                            + tileIndexOffset * 0.01
+                            + (q_hash - 0.5) * tileIndexRandomize * 0.01;
+                q_tuv2 = vec2(fract(q_tileUv.x + q_idx), q_tileUv.y);
+            }
+            q_tile = fx_straight(textureLod(textureLayer, q_tuv2, 0.0));
+            if (tileBlendMode < 0.5) q_tile.rgb *= 0.35 + q_mean.rgb * 1.3;
+            q_tile.a = q_mean.a;
+        }"""),
+        ("""        float q_r = length(q_centered - 0.5) * 2.0;
+        float q_circle = smoothstep(1.0, 0.92, q_r / max(0.25 + q_luma * 0.75, 0.05));
+        q_tile.a *= q_circle;
+        q_inside *= q_circle;""",
+         """        float q_r = length(q_centered - 0.5) * 2.0
+                  + ir_fbm(q_centered * colorCircleNoiseScale + q_hash * 9.0, 3)
+                    * colorCircleNoiseAmplitude * 0.008;
+        float q_circle = smoothstep(1.0, 0.92, q_r / max(0.25 + q_luma * 0.75, 0.05));
+        float q_ring = floor(clamp(q_r, 0.0, 0.999) * float(colorCircleCount));
+        int q_im = int(floor(colorCircleInvertMode + 0.5));
+        if (q_im == 1) q_ring = float(colorCircleCount) - 1.0 - q_ring;
+        if (q_im == 2 && mod(q_cellId.x + q_cellId.y, 2.0) > 0.5)
+            q_ring = float(colorCircleCount) - 1.0 - q_ring;
+        vec3 q_chsv = fx_rgb2hsv(max(q_mean.rgb, vec3(0.0)));
+        q_chsv.x = fract(q_chsv.x + colorCircleMaxOffset / 360.0
+                         * (q_ring / max(float(colorCircleCount) - 1.0, 1.0)
+                            - 0.5));
+        q_tile.rgb = fx_hsv2rgb(q_chsv);
+        q_tile.a *= q_circle;
+        q_inside *= q_circle;"""),
+        ("    q_tile.rgb = mix(vec3(fx_luma(q_tile.rgb)), q_tile.rgb,",
+         """    if (tileShutterAmount > 0.01) {
+        float q_sang = atan(q_centered.y - 0.5, q_centered.x - 0.5)
+                     / 6.2831853 + 0.5;
+        q_inside *= smoothstep(tileShutterAmount * 0.01 + 0.02,
+                               tileShutterAmount * 0.01 - 0.02, q_sang);
+    }
+    q_tile.rgb = mix(vec3(fx_luma(q_tile.rgb)), q_tile.rgb,"""),
+        ("""    vec4 q_res = mix(q_back, q_tile, clamp(q_inside, 0.0, 1.0));
+    return fx_out(vec4(max(q_res.rgb, vec3(0.0)), clamp(q_res.a, 0.0, 1.0)));""",
+         """    vec4 q_res = mix(q_back, q_tile, clamp(q_inside, 0.0, 1.0));
+    if (renderBlendMode > 0.5)
+        q_res.rgb += fx_straight(fx_src(uv)).rgb * clamp(q_inside, 0.0, 1.0);
+    return fx_out(vec4(max(q_res.rgb, vec3(0.0)), clamp(q_res.a, 0.0, 1.0)));"""),
+    ],
+    "nebulosity": [
+        ("    vec3 q_q = q_p / vec3(1.0, max(formScaleY, 5.0) * 0.01, 1.0);",
+         "    vec3 q_q = q_p / vec3(max(formWidth, 5.0) * 0.01,\n"
+         "                          max(formScaleY, 5.0) * 0.01\n"
+         "                          * max(formHeight, 5.0) * 0.01,\n"
+         "                          max(formDepth, 5.0) * 0.01);"),
+        ("    float q_n = neb_noise3(q_np, noise1Type, q_evo) * noise1Amount * 0.01;",
+         "    float q_n = neb_noise3(q_np, noise1Type, q_evo) * noise1Amount * 0.01\n"
+         "              * noise1Enabled;"),
+        ("""        q_n += neb_noise3(q_np * 2.13 + 7.7, noise2Type, q_evo * 1.3)
+             * noise2Amount * 0.01;""",
+         """        q_n += neb_noise3(q_np * 2.13 + 7.7, noise2Type, q_evo * 1.3)
+             * noise2Amount * 0.01 * noise2Enabled;"""),
+        ("""        q_n += neb_noise3(q_np * 4.31 + 19.1, noise3Type, q_evo * 0.7)
+             * noise3Amount * 0.01;""",
+         """        q_n += neb_noise3(q_np * 4.31 + 19.1, noise3Type, q_evo * 0.7)
+             * noise3Amount * 0.01 * noise3Enabled;"""),
+        ("    vec2 q_luv = aurea_layer_uv(q_uv);",
+         """    vec2 q_luv = aurea_layer_uv(q_uv);
+    q_luv = vec2(0.5) + fx_rot(q_luv - transformPosition,
+                               transformRotation)
+          / max(transformScale * 0.01, 0.05);"""),
+        ("""        float q_ma = textureLod(maskLayer, q_uv, 0.0).a;
+        q_mask = layerMaskMode < 1.5 ? 1.0 - q_ma : q_ma;""",
+         """        float q_ma = textureLod(maskLayer, q_uv, 0.0).a;
+        float q_mb = layerMaskMode < 1.5 ? 1.0 - q_ma : q_ma;
+        q_mask = maskingMode < 0.5 ? clamp(q_mb * 1.25 - 0.12, 0.0, 1.0)
+                                   : q_mb;"""),
+        ("    float q_jitter = fx_hash(floor(fx_px(q_uv)) + seed);",
+         "    float q_jitter = 0.5 + (fx_hash(floor(fx_px(q_uv)) + seed) - 0.5)\n"
+         "                   * jitterAmount * 0.02;"),
+        ("        vec3 q_em = mix(q_em1, q_em2, clamp(q_dens * 1.15, 0.0, 1.0));",
+         """        float q_emT = clamp(q_dens * 1.15, 0.0, 1.0);
+        int q_eb = int(floor(emissionGradientBase + 0.5));
+        if (q_eb == 1) q_emT = clamp(1.0 - length(q_p) * 0.55, 0.0, 1.0);
+        else if (q_eb == 2)
+            q_emT = neb_noise3(q_p * 1.7 + seed, 0.0, q_evo);
+        vec3 q_em = mix(q_em1, q_em2, q_emT) * emissionAmount * 0.01;"""),
+        ("* exp(-length(q_p - q_l1) * 1.15)",
+         "* exp(-length(q_p - q_l1) * 1.15 * lightFalloff * 0.01)"),
+        ("* exp(-length(q_p - q_l2) * 1.15);",
+         "* exp(-length(q_p - q_l2) * 1.15 * lightFalloff * 0.01);"),
+        ("                * smoothstep(0.28, 0.0, q_dist) * starsAmount * 0.035;",
+         """                * smoothstep(0.28, 0.0, q_dist) * starsAmount * 0.035
+                * starsCount * 0.01;
+        if (fastStarsAmount > 0.01) {
+            vec2 q_fp = q_luv * vec2(q_aspect, 1.0) * 260.0;
+            float q_fh = fx_hash(floor(q_fp) + seed * 4.7);
+            q_stars += vec3(0.9) * step(0.997, q_fh)
+                     * fastStarsAmount * 0.012;
+        }"""),
+        ("""    vec3 q_rgb = q_col + q_stars * q_trans;
+    return fx_out(vec4(max(q_rgb, vec3(0.0)), 1.0));""",
+         """    vec3 q_rgb = q_col + q_stars * q_trans;
+    if (zDepthNear > 0.01 || zDepthFar < 99.9) {
+        float q_zf = clamp(((1.0 - q_trans) * 100.0 - zDepthNear)
+                           / max(zDepthFar - zDepthNear, 1.0), 0.0, 1.0);
+        q_rgb *= q_zf;
+    }
+    return fx_out(vec4(max(q_rgb, vec3(0.0)), 1.0));"""),
+    ],
+    "potok": [
+        ("""    float q_evo = evolution * 0.02 * (loopEvolution > 0.5
+                  ? sin(q_time * 0.45) * 2.2 : q_time * 0.35);""",
+         """    float q_evo = evolution * 0.02 * noiseSpeed * 0.01
+                  * (loopEvolution > 0.5
+                     ? sin(q_time * 0.45) * 2.2 : q_time * 0.35);"""),
+        ("""    vec2 q_p = (q_luv - noiseOffset) * vec2(q_aspect, 1.0) * noiseScale
+             + seed * 0.43;""",
+         """    vec2 q_p = (q_luv - noiseOffset)
+             * vec2(q_aspect, noiseScaleY * 0.01) * noiseScale
+             + seed * 0.43;"""),
+        ("    float q_t = q_h * gradientScale * 0.01 + gradientOffset * 0.01;",
+         """    float q_gbase = gradientScaleBase * 0.01;
+    float q_t = q_gbase + (q_h - q_gbase) * gradientScale * 0.01
+              + gradientOffset * 0.01;"""),
+        ("        float q_band = floor(q_t * 9.0);",
+         "        float q_band = floor(q_t * gradientRandomizeFrequency);"),
+        ("                         fx_lin(color5.rgb), 1.0, 0.0);",
+         "                         fx_lin(color5.rgb), gradientInterpolation, 0.0);"),
+        ("        vec2 q_refl = clamp(q_luv + q_grad * 0.055, 0.0, 1.0);",
+         "        vec2 q_refl = clamp(q_luv + q_grad * 0.055\n"
+         "                            * reflectionScale * 0.01, 0.0, 1.0);"),
+        ("        vec2 q_refr = clamp(q_luv - q_grad * 0.035, 0.0, 1.0);",
+         "        vec2 q_refr = clamp(q_luv - q_grad * 0.035\n"
+         "                            * reflectionScale * 0.01, 0.0, 1.0);"),
+        ("""        vec4 q_m = fx_straight(textureLod(multiplyLayer, uv, 0.0));
+        q_col = mix(q_col, q_col * q_m.rgb * 2.2, multiplyAmount * 0.01);""",
+         """        vec4 q_m = fx_straight(textureLod(multiplyLayer, uv, 0.0));
+        vec3 q_mrgb = layerLightnessInvert > 0.5
+            ? vec3(1.0 - fx_luma(q_m.rgb)) : q_m.rgb;
+        q_col = mix(q_col, q_col * q_mrgb * 2.2 * layerMultiplierValue * 0.01,
+                    multiplyAmount * 0.01);"""),
+        ("    // isolines over the height field, width corrected by gradient magnitude",
+         """    if (drawNoise < 0.5) { q_col = vec3(0.0); q_alpha *= 0.2; }
+    // isolines over the height field, width corrected by gradient magnitude"""),
+        ("    if (linesAmount > 0.01) {\n        float q_lines = q_h * float(linesCount);",
+         """    if (linesAmount > 0.01 && drawLines > 0.5) {
+        float q_loff = linesOffset * 0.01 * float(linesCount);
+        float q_lines = q_h * float(linesCount)
+                      + (linesOffsetLoop > 0.5 ? fract(q_loff) : q_loff);"""),
+        ("        float q_widthH = linesWidth * 0.5 / max(aurea.layer.xy.y, 1.0)",
+         """        float q_wRand = 1.0 + (fx_hash(vec2(floor(q_lines), seed)) - 0.5)
+                        * linesWidthRandomize * 0.02;
+        float q_widthH = linesWidth * q_wRand * 0.5
+                       / max(aurea.layer.xy.y, 1.0)"""),
+        ("""        float q_noiseA = 1.0 - linesAlphaNoise * 0.01
+                       * (0.5 + 0.5 * ir_fbm(q_p * 5.0 - q_evo, 3));""",
+         """        float q_an = 0.5 + 0.5 * ir_noise_type(
+            q_p * alphaNoiseScale * (0.5 + float(alphaNoiseComplexity) * 0.125),
+            alphaNoiseType,
+            alphaNoiseEvolution * 0.05
+            + (fx_hash(vec2(floor(q_lines), seed + 2.0)) - 0.5)
+              * alphaNoiseRandomize * 0.05);
+        float q_noiseA = mix(1.0,
+            smoothstep(alphaNoiseThreshold * 0.01 - 0.18,
+                       alphaNoiseThreshold * 0.01 + 0.18, q_an),
+            linesAlphaNoise * 0.01);"""),
+        ("        float q_la = q_line * linesAmount * 0.01 * clamp(q_noiseA, 0.0, 1.0);",
+         "        float q_la = q_line * linesAmount * 0.01 * linesAlpha * 0.01\n"
+         "                   * clamp(q_noiseA, 0.0, 1.0);"),
+        ("        vec3 q_lc = fx_lin(linesColor.rgb);",
+         """        vec3 q_lhsv = fx_rgb2hsv(fx_lin(linesColor.rgb));
+        q_lhsv.x = fract(q_lhsv.x + (linesGradientOffset
+            + (fx_hash(vec2(floor(q_lines), seed + 5.0)) - 0.5)
+              * linesGradientRandomize * 1.8)
+            * linesGradientScale * 0.01 / 360.0);
+        vec3 q_lc = fx_hsv2rgb(q_lhsv);"""),
+    ],
+    "reka-grid": [
+        ("        vec2 q_noiseP = q_instUv * noiseScale + seed * 0.31;",
+         "        vec2 q_noiseP = q_instUv * noiseScale + seed * 0.31\n"
+         "                      + (noiseOffset - 0.5) * 4.0;"),
+        ("        float q_hash = fx_hash(q_cid + seed * 1.53);",
+         """        if (noiseMultLayer_connected && noiseLayerAmount > 0.01) {
+            float q_ml = fx_luma(fx_straight(textureLod(
+                noiseMultLayer, aurea_uv_from_layer(q_instUv), 0.0)).rgb);
+            float q_mf = mix(1.0, q_ml * 2.0, noiseLayerAmount * 0.01);
+            q_n1 *= q_mf; q_n2 *= q_mf; q_n3 *= q_mf;
+        }
+        float q_hash = fx_hash(q_cid + seed * 1.53);"""),
+        ("        if (q_hash < visibilityNoise * 0.01 * (0.5 + 0.5 * q_n3)) continue;",
+         """        float q_visL = fx_luma(fx_straight(
+            fx_src(aurea_uv_from_layer(q_instUv))).rgb);
+        if (q_hash < visibilityNoise * 0.01 * (0.5 + 0.5 * q_n3)
+                     + (q_visL - 0.5) * visibilityLayerFactor * 0.01)
+            continue;"""),
+        ("""        q_instPx += vec2(offsetXValue + q_n2 * offsetXNoise,
+                         offsetYValue + q_n3 * offsetYNoise);""",
+         """        q_instPx += vec2(offsetXValue + q_n2 * offsetXNoise
+                             + (q_layerLuma - 0.5) * offsetXLayerFactor,
+                         offsetYValue + q_n3 * offsetYNoise
+                             + (q_layerLuma - 0.5) * offsetYLayerFactor);"""),
+        ("""        float q_radius = max(radiusValue + q_n1 * radiusNoise
+                             + (q_layerLuma - 0.5) * radiusLayerFactor * 0.55, 0.5);""",
+         """        float q_radius = max(radiusValue
+                             + (q_n1 + radiusNoiseOffset * 0.01) * radiusNoise
+                             + (q_layerLuma - 0.5) * radiusLayerFactor * 0.55,
+                             0.5)
+                       * (1.0 + q_n2 * zOffsetNoise * 0.005);"""),
+        ("        float q_rot = rotationValue + radians(q_n2 * rotationNoise);",
+         "        float q_rot = rotationValue + radians(q_n2 * rotationNoise\n"
+         "                      + (q_layerLuma - 0.5) * rotationLayerFactor);"),
+        ("        vec2 q_local = mat2(q_ca, q_sa, -q_sa, q_ca) * q_d;",
+         "        vec2 q_local = mat2(q_ca, q_sa, -q_sa, q_ca) * q_d\n"
+         "                     / vec2(max(shapeScaleX, 5.0),\n"
+         "                            max(shapeScaleY, 5.0)) * 100.0;"),
+        ("                       + (q_layerLuma - 0.5) * 0.6, 0.0, 1.0);",
+         "                       + (q_layerLuma - 0.5) * colorLayerFactor * 0.01,\n"
+         "                       0.0, 1.0);"),
+        ("""        vec3 q_col = ir_mix_col(fx_lin(color1.rgb), fx_lin(color2.rgb),
+                                q_colorT, 1.0, 0.0);""",
+         """        vec3 q_col = ir_mix_col(fx_lin(color1.rgb), fx_lin(color2.rgb),
+                                q_colorT, 1.0, 0.0);
+        q_col = mix(q_col, fx_lin(color3.rgb),
+                    gradientAmount * 0.01 * q_instUv.y);"""),
+        ("            vec2 q_tuv = q_local / max(q_radius * 2.0, 1.0) + 0.5;",
+         "            vec2 q_tuv = q_local / max(q_radius * 2.0, 1.0) + 0.5;\n"
+         "            q_tuv.x = fract(q_tuv.x + spriteTimelineOffset * 0.01);"),
+        ("""        float q_alpha = clamp(alphaValue * 0.01 + q_n3 * alphaNoise * 0.01,
+                              0.0, 1.0) * q_cover;""",
+         """        float q_alpha = clamp(alphaValue * 0.01 + q_n3 * alphaNoise * 0.01
+                              + (q_layerLuma - 0.5) * alphaLayerFactor * 0.01,
+                              0.0, 1.0) * q_cover;"""),
+    ],
+    "stretch": [
+        ("    float q_v = dot(q_px - q_pA, q_across) / max(dot(q_across, q_across), 1.0);",
+         "    float q_v = dot(q_px - q_pA, q_across)\n"
+         "              / max(dot(q_across, q_across), 1.0) + bandOffset * 0.01;"),
+        ("""    if (stretchMode < 0.5) {
+        // along: centre line of the band is stretched across the band
+        q_sv = 0.5 + (q_v - 0.5) * (1.0 - q_amt);
+    } else {
+        q_su = 0.5 + (q_u - 0.5) * (1.0 - q_amt);
+    }""",
+         """    float q_ctr = stretchCenter * 0.01;
+    if (stretchMode < 0.5) {
+        q_sv = q_ctr + (q_v - q_ctr) * (1.0 - q_amt);
+    } else {
+        q_su = q_ctr + (q_u - q_ctr) * (1.0 - q_amt);
+    }
+    q_sv += sourceOffset * 0.01;"""),
+        ("    float q_strip = floor(q_u * float(baseMeshPoints) * 2.0);",
+         "    float q_strip = floor(q_u * float(baseMeshPoints) * 2.0\n"
+         "                          * stripsCount * 0.01);"),
+        ("""    q_su += ir_fbm(q_np + q_t, 4) * noiseAmount * 0.0011;
+    q_sv += ir_fbm(q_np + vec2(6.3, 2.1) - q_t, 4) * noiseAmount * 0.0016;""",
+         """    float q_noiseAmt = noiseAmount * mix(1.0,
+        clamp(distortionRamp(q_u), 0.0, 1.5), distortionRampAmount * 0.01);
+    q_su += ir_noise_type(q_np, noiseType, q_t) * q_noiseAmt * 0.0011;
+    q_sv += ir_noise_type(q_np + vec2(6.3, 2.1), noiseType, -q_t)
+          * q_noiseAmt * 0.0016;"""),
+        ("        float q_phase = fract(aurea.time.x / max(loopDuration, 0.05));",
+         "        float q_phase = fract(aurea.time.x * loopSpeed * 0.01\n"
+         "                              / max(loopDuration, 0.05));"),
+        ("""    float q_op = mix(1.0, mix(opacityStart, opacityEnd, q_u) * 0.01,
+                     opacityRampAmount * 0.01);""",
+         """    float q_op = mix(1.0, mix(opacityStart, opacityEnd, q_u) * 0.01,
+                     opacityRampAmount * 0.01)
+               * mix(1.0, mix(opacityAcrossStart, opacityAcrossEnd,
+                              clamp(q_v, 0.0, 1.0)) * 0.01,
+                     opacityAcrossAmount * 0.01);"""),
+        ("        q_res = mix(q_res, vec4(0.0, 0.9, 1.0, 1.0), q_wire * q_band * 0.85);",
+         "        q_res = mix(q_res, vec4(fx_lin(meshPreviewColor.rgb), 1.0),\n"
+         "                    q_wire * q_band * 0.85);"),
+    ],
+    "volna": [
+        (", interpolation, 0.0)", ", interpolation, hueDirection)"),
+        ("vec4 aurea_main(vec2 uv) {",
+         """float volna_ramp_u(float q_u, float q_off, float q_sc, float q_lp) {
+    float q_t = q_u * q_sc * 0.01 + q_off * 0.01;
+    return q_lp > 0.5 ? fract(q_t) : clamp(q_t, 0.0, 1.0);
+}
+vec4 aurea_main(vec2 uv) {"""),
+        ("""    float q_u = q_cp.x;
+    float q_d = q_cp.y;""",
+         """    float q_u = q_cp.x;
+    float q_d = q_cp.y;
+    if (invertPathDirection > 0.5) q_u = 1.0 - q_u;
+    {
+        float q_cells = 4.0 + basePointsDensity * 0.3;
+        float q_snap = (floor(q_u * q_cells)
+                        + smoothstep(0.15, 0.85, fract(q_u * q_cells)))
+                     / q_cells;
+        q_u = mix(q_u, q_snap, 0.25);
+    }"""),
+        ("    float q_count = float(strokeCount);",
+         """    if (sine1Amount > 0.01 || sine2Amount > 0.01) {
+        float q_s1 = sin(q_u * sine1Frequency - aurea.time.x * 2.4)
+                   * sine1Amount;
+        float q_s2 = sin(q_u * sine2Frequency + aurea.time.x * 1.7)
+                   * sine2Amount;
+        int q_so = int(floor(sinsOperation + 0.5));
+        q_d += q_so == 1 ? q_s1 * q_s2 * 0.02
+             : q_so == 2 ? (abs(q_s1) > abs(q_s2) ? q_s1 : q_s2)
+             : q_s1 + q_s2;
+    }
+    float q_count = float(strokeCount);"""),
+        ("        0.25 + clamp(thicknessRamp(q_u), 0.0, 1.5) * 1.1,",
+         "        0.25 + clamp(thicknessRamp(volna_ramp_u(\n"
+         "            q_u, thicknessRampOffset, thicknessRampScale,\n"
+         "            thicknessRampLoop)), 0.0, 1.5) * 1.1,"),
+        ("""        float q_head = max(smoothstep(q_arrowZone, 0.0, q_u),
+                           smoothstep(1.0 - q_arrowZone, 1.0, q_u));""",
+         """        float q_head = max(arrowHeadStart > 0.5
+                               ? smoothstep(q_arrowZone, 0.0, q_u) : 0.0,
+                           arrowHeadEnd > 0.5
+                               ? smoothstep(1.0 - q_arrowZone, 1.0, q_u)
+                               : 0.0);"""),
+        ("    q_cover *= smoothstep(trimEnd * 0.01 + 0.004, trimEnd * 0.01 - 0.004, q_trimU);",
+         """    q_cover *= smoothstep(trimEnd * 0.01 + 0.004,
+                          trimEnd * 0.01 - 0.004, q_trimU)
+             * smoothstep(trimStart * 0.01 - 0.004,
+                          trimStart * 0.01 + 0.004, q_trimU);"""),
+        ("        0.2 + clamp(opacityRamp(q_u), 0.0, 1.5) * 0.9,",
+         "        0.2 + clamp(opacityRamp(volna_ramp_u(\n"
+         "            q_u, opacityRampOffset, opacityRampScale,\n"
+         "            opacityRampLoop)), 0.0, 1.5) * 0.9,"),
+        ("               + (fx_hash(vec2(q_k, seed)) - 0.5) * 0.08;",
+         "               + (fx_hash(vec2(q_k, seed)) - 0.5)\n"
+         "                 * gradientRandom * 0.01;"),
+        ("    vec3 q_col = volna_grad(q_gt);",
+         """    vec3 q_col = volna_grad(q_gt);
+    if (spriteAmount > 0.01 && spriteLayer_connected) {
+        vec4 q_spr = fx_straight(textureLod(
+            spriteLayer, vec2(fract(q_u * 6.0), q_kNorm), 0.0));
+        q_col = mix(q_col, q_spr.rgb, spriteAmount * 0.01 * q_spr.a);
+    }"""),
+    ],
+}
+# volna hueDirection patch replaces all three gradient mixes.
+CORE_PATCH_COUNTS = {("volna", 0): 3}
+
+# Pass-1 wrapper: optional transform/warp of the sample position.
+TRANSFORM_WRAPPER = r"""
+vec4 aurea_main(vec2 uv) {
+    vec2 q_tuv = uv;
+    if (v3ShowTransform > 0.5) {
+        vec2 q_l = aurea_layer_uv(uv) - 0.5;
+        float q_aspect = aurea.layer.xy.x / max(aurea.layer.xy.y, 1.0);
+        q_l.x *= q_aspect;
+        if (v3KaleidoAmt > 0.01) {
+            float q_r = length(q_l);
+            float q_a = atan(q_l.y, q_l.x);
+            float q_sector = 6.2831853 / max(float(v3KaleidoSegments), 1.0);
+            float q_ka = abs(mod(q_a, q_sector) - q_sector * 0.5);
+            vec2 q_kp = vec2(cos(q_ka), sin(q_ka)) * q_r;
+            q_l = mix(q_l, q_kp, v3KaleidoAmt * 0.01);
+        }
+        if (abs(v3SwirlAmt) > 0.01) {
+            float q_r = length(q_l);
+            float q_fall = exp(-q_r * q_r
+                               / max(v3SwirlRadius * 0.01, 0.02));
+            q_l = fx_rot(q_l, radians(v3SwirlAmt) * q_fall);
+        }
+        q_l = fx_rot(q_l, -v3Rotation) / max(v3Scale * 0.01, 0.05);
+        q_l.x /= q_aspect;
+        if (v3FlipH > 0.5) q_l.x = -q_l.x;
+        if (v3FlipV > 0.5) q_l.y = -q_l.y;
+        q_l += vec2(v3OffsetX, v3OffsetY) * 0.01;
+        q_tuv = aurea_uv_from_layer(q_l + 0.5);
+    }
+    return ir_core_main(q_tuv);
+}
+"""
+
+# Pass-3 extension functions (grade / HSL / detail / mask), neutral defaults.
+V3_GLSL = r"""
+vec3 v3_hsl_band(vec3 q_c, float q_center, float q_hue, float q_sat) {
+    if (abs(q_hue) < 0.01 && abs(q_sat) < 0.01) return q_c;
+    vec3 q_h = fx_rgb2hsv(max(q_c, vec3(0.0)));
+    float q_d = abs(fract(q_h.x - q_center + 0.5) - 0.5);
+    float q_w = smoothstep(0.1667, 0.0, q_d) * clamp(q_h.y * 2.0, 0.0, 1.0);
+    q_h.x = fract(q_h.x + q_hue / 360.0 * q_w);
+    q_h.y = clamp(q_h.y * (1.0 + q_sat * 0.01 * q_w), 0.0, 1.0);
+    return fx_hsv2rgb(q_h);
+}
+vec3 v3_grade_ext(vec3 q_rgb) {
+    q_rgb = q_rgb * vec3(v3GainR, v3GainG, v3GainB)
+          + vec3(v3LiftR, v3LiftG, v3LiftB)
+            * (1.0 - clamp(q_rgb, 0.0, 1.0));
+    float q_l = clamp(fx_luma(q_rgb), 0.0, 1.0);
+    q_rgb += v3Whites * 0.002 * q_l * q_l * q_l;
+    q_rgb += v3Blacks * 0.002 * (1.0 - q_l) * (1.0 - q_l) * (1.0 - q_l);
+    if (abs(v3Dehaze) > 0.01) {
+        float q_min = min(q_rgb.r, min(q_rgb.g, q_rgb.b));
+        q_rgb = (q_rgb - q_min * v3Dehaze * 0.004)
+              / max(1.0 - v3Dehaze * 0.002, 0.4);
+    }
+    float q_bal = clamp(q_l + v3SplitBalance * 0.005, 0.0, 1.0);
+    q_rgb = mix(q_rgb, q_rgb * fx_lin(v3SplitShadowColor.rgb) * 2.4,
+                v3SplitShadowAmt * 0.01 * (1.0 - q_bal) * (1.0 - q_bal));
+    q_rgb = mix(q_rgb, q_rgb * fx_lin(v3SplitHighColor.rgb) * 2.4,
+                v3SplitHighAmt * 0.01 * q_bal * q_bal);
+    if (v3MonoAmt > 0.01) {
+        vec3 q_mono = vec3(fx_luma(q_rgb)) * fx_lin(v3MonoColor.rgb) * 1.6;
+        q_rgb = mix(q_rgb, q_mono, v3MonoAmt * 0.01);
+    }
+    return max(q_rgb, vec3(0.0));
+}
+vec3 v3_hsl_ext(vec3 q_rgb) {
+    q_rgb = v3_hsl_band(q_rgb, 0.0, v3HslRedHue, v3HslRedSat);
+    q_rgb = v3_hsl_band(q_rgb, 0.1667, v3HslYellowHue, v3HslYellowSat);
+    q_rgb = v3_hsl_band(q_rgb, 0.3333, v3HslGreenHue, v3HslGreenSat);
+    q_rgb = v3_hsl_band(q_rgb, 0.5, v3HslCyanHue, v3HslCyanSat);
+    q_rgb = v3_hsl_band(q_rgb, 0.6667, v3HslBlueHue, v3HslBlueSat);
+    q_rgb = v3_hsl_band(q_rgb, 0.8333, v3HslMagentaHue, v3HslMagentaSat);
+    return q_rgb;
 }
 """
 
@@ -415,9 +1437,9 @@ add("dust-transition", "DustTransition", "Transitions",
         F("distortionSpeed", "Distortion Speed", 35, -200, 200),
         F("windZ", "Wind Z - To Camera (%)", 0, -100, 100),
         F("gradientRampAmount", "Gradient Ramp Amount (%)", 35, 0, 100),
-        C("dustColorStart", "Dust Colour Start", "#FFB35C"),
-        C("dustColorMid", "Dust Colour Middle", "#FF5C7A"),
-        C("dustColorEnd", "Dust Colour End", "#7A4DFF"),
+        C("dustColorStart", "Dust Color Start", "#FFB35C"),
+        C("dustColorMid", "Dust Color Middle", "#FF5C7A"),
+        C("dustColorEnd", "Dust Color End", "#7A4DFF"),
         F("roughness", "Edge Roughness (%)", 45, 0, 100),
         I("particleLayers", "Particle Layers", 2, 1, 10),
         F("particleOpacity", "Particle Opacity (%)", 90, 0, 100),
@@ -583,17 +1605,17 @@ vec4 aurea_main(vec2 uv) {
 # opacity ramp, gradient-from-layer, dithering. Mask path = bezier points.
 add("free-gradient", "FreeGradient", "Generate",
     "Professional gradient generator: linear, radial, angular, magnetic-field, "
-    "contour, mask-path and stripes modes with OKLab/HCL colour interpolation, "
+    "contour, mask-path and stripes modes with OKLab/HCL color interpolation, "
     "opacity ramp and gradient-from-layer sampling.",
     [
         E("mode", "Mode", ["Linear", "Radial", "Angular", "Magnet Along",
                            "Magnet Cross", "Contour", "Mask Path Along",
                            "Mask Path Across", "Stripes"], 0),
-        C("color1", "Colour 1", "#2B1BFF"),
-        C("color2", "Colour 2", "#7A2BFF"),
-        C("color3", "Colour 3", "#FF2B8F"),
-        C("color4", "Colour 4", "#FF7A2B"),
-        C("color5", "Colour 5", "#FFD42B"),
+        C("color1", "Color 1", "#2B1BFF"),
+        C("color2", "Color 2", "#7A2BFF"),
+        C("color3", "Color 3", "#FF2B8F"),
+        C("color4", "Color 4", "#FF7A2B"),
+        C("color5", "Color 5", "#FFD42B"),
         E("interpolation", "Interpolation", ["RGB", "OKLab", "HCL"], 1),
         E("hueDirection", "Hue Direction",
           ["Shortest", "Longest", "Clockwise", "Counter-Clockwise"], 0),
@@ -789,11 +1811,11 @@ vec4 aurea_main(vec2 uv) {
 # Original renders 3D .ply splat scenes with a camera. A shader plugin cannot
 # load .ply files, so this is an honest 2D counterpart: anisotropic Gaussian
 # splats derived from the layer (structure-tensor orientation, depth from
-# luma/layer), camera-orbit parallax and view-dependent colour.
+# luma/layer), camera-orbit parallax and view-dependent color.
 add("gaussian-splatting", "Gaussian Splatting", "3D",
     "2D Gaussian-splat renderer: the layer is rebuilt from anisotropic "
     "elliptical splats oriented by image structure, with depth parallax, "
-    "camera orbit, view-dependent colour and depth of field. Approximation "
+    "camera orbit, view-dependent color and depth of field. Approximation "
     "of 3D splatting; does not load .ply scenes.",
     [
         F("splatDensity", "Splat Density (px)", 10, 2, 40),
@@ -809,7 +1831,7 @@ add("gaussian-splatting", "Gaussian Splatting", "3D",
         F("cameraOrbitY", "Camera Orbit Y (deg)", -6, -60, 60),
         F("cameraDistance", "Camera Distance (%)", 100, 30, 300),
         F("focalLength", "Focal Length (mm)", 35, 10, 200),
-        F("viewDependentColor", "View-Dependent Colour (%)", 45, 0, 100),
+        F("viewDependentColor", "View-Dependent Color (%)", 45, 0, 100),
         F("splatOpacity", "Splat Opacity (%)", 92, 1, 100),
         F("splatSaturation", "Splat Saturation (%)", 118, 0, 200),
         F("splatSoftness", "Splat Softness (%)", 45, 0, 100),
@@ -1142,12 +2164,12 @@ vec4 aurea_main(vec2 uv) {
 )
 
 # ================================================================ MosaicArt
-# Original: grid tiles that UNITE into bigger cells where colours are similar
+# Original: grid tiles that UNITE into bigger cells where colors are similar
 # (Unite Tiles Iterations/Threshold), then texture/circle/line/stretch/
 # magnification tile types, truchet rotation, cell scale/offset ramps.
 add("mosaic-art", "MosaicArt", "Stylize",
-    "Artistic mosaic: neighbouring tiles unite into larger cells where colours "
-    "match, with texture, colour-circle, colour-line, stretch and "
+    "Artistic mosaic: neighbouring tiles unite into larger cells where colors "
+    "match, with texture, color-circle, color-line, stretch and "
     "magnification tile types, truchet rotation and cell offset ramps.",
     [
         F("baseSize", "Base Size (px)", 30, 4, 160),
@@ -1156,7 +2178,7 @@ add("mosaic-art", "MosaicArt", "Stylize",
         E("tileType", "Tile Type", ["Texture", "Color Circles", "Color Lines",
                                     "Stretch", "Magnification"], 0),
         F("cellScale", "Cell Scale (%)", 88, 5, 200),
-        F("gapColorAmount", "Gap Colour Amount (%)", 35, 0, 100),
+        F("gapColorAmount", "Gap Color Amount (%)", 35, 0, 100),
         Pt("gridPivot", "Base Grid Pivot", [0.5, 0.5]),
         F("gridScaleX", "Base Grid Scale X (%)", 100, 20, 400),
         F("gridScaleY", "Base Grid Scale Y (%)", 100, 20, 400),
@@ -1173,7 +2195,7 @@ add("mosaic-art", "MosaicArt", "Stylize",
         E("magnificationType", "Magnification Type",
           ["Sphere", "Waves", "Displacement"], 0),
         F("magnificationAmount", "Magnification Amount (%)", 65, 0, 100),
-        C("gapColor", "Gap Colour", "#101018"),
+        C("gapColor", "Gap Color", "#101018"),
         F("tileSaturation", "Tile Saturation (%)", 112, 0, 200),
         F("seed", "Seed", 11, 0, 999),
     ],
@@ -1250,7 +2272,7 @@ vec4 aurea_main(vec2 uv) {
     mat2 q_inv = mat2(q_ca, -q_sa, q_sa, q_ca);
     vec2 q_gp = q_inv * (q_px - q_pivot);
     q_gp /= vec2(max(gridScaleX, 1.0), max(gridScaleY, 1.0)) * 0.01;
-    // quadtree unite: largest block whose colour variance is under threshold
+    // quadtree unite: largest block whose color variance is under threshold
     float q_size = baseSize;
     vec2 q_origin = floor(q_gp / q_size) * q_size;
     vec4 q_mean = mosaic_block_color(q_origin, q_size, q_rot, q_pivot);
@@ -1374,16 +2396,16 @@ add("nebulosity", "Nebulosity", "Generate",
         F("noise3Amount", "Noise 3 Amount (%)", 30, 0, 200),
         F("densityOffset", "Density Offset (%)", 16, -100, 100),
         F("evolution", "Evolution", 0, -100, 100),
-        C("absorptionColor", "Absorption Colour", "#2B1B4D"),
-        E("emissionMode", "Emission Source", ["Gradient", "Layer", "Colour"], 0),
-        C("emissionColor1", "Emission Colour Low", "#1B2B8F"),
-        C("emissionColor2", "Emission Colour High", "#FF7A3C"),
+        C("absorptionColor", "Absorption Color", "#2B1B4D"),
+        E("emissionMode", "Emission Source", ["Gradient", "Layer", "Color"], 0),
+        C("emissionColor1", "Emission Color Low", "#1B2B8F"),
+        C("emissionColor2", "Emission Color High", "#FF7A3C"),
         L("emissionLayer", "Emission Layer"),
         Pt("light1Position", "Light 1 Position", [0.72, 0.30]),
-        C("light1Color", "Light 1 Colour", "#FFD9A0"),
+        C("light1Color", "Light 1 Color", "#FFD9A0"),
         F("light1Intensity", "Light 1 Intensity (%)", 110, 0, 250),
         Pt("light2Position", "Light 2 Position", [0.24, 0.74]),
-        C("light2Color", "Light 2 Colour", "#4DC3FF"),
+        C("light2Color", "Light 2 Color", "#4DC3FF"),
         F("light2Intensity", "Light 2 Intensity (%)", 70, 0, 250),
         F("starsAmount", "Stars Amount (%)", 75, 0, 100),
         F("starsSize", "Stars Size (px)", 1.6, 0.5, 6),
@@ -1590,11 +2612,11 @@ add("potok", "Potok", "Generate",
         F("multiplyAmount", "Multiply Layer Amount (%)", 100, 0, 100),
         L("addLayer", "Add Layer"),
         F("addAmount", "Add Layer Amount (%)", 100, 0, 100),
-        C("color1", "Gradient Colour 1", "#0B1B5C"),
-        C("color2", "Gradient Colour 2", "#1B6FFF"),
-        C("color3", "Gradient Colour 3", "#00D4C3"),
-        C("color4", "Gradient Colour 4", "#B6FF2B"),
-        C("color5", "Gradient Colour 5", "#FFF4D4"),
+        C("color1", "Gradient Color 1", "#0B1B5C"),
+        C("color2", "Gradient Color 2", "#1B6FFF"),
+        C("color3", "Gradient Color 3", "#00D4C3"),
+        C("color4", "Gradient Color 4", "#B6FF2B"),
+        C("color5", "Gradient Color 5", "#FFF4D4"),
         F("gradientOffset", "Gradient Offset (%)", 0, -200, 200),
         F("gradientScale", "Gradient Scale (%)", 100, 5, 400),
         B("gradientLoop", "Gradient Loop", True),
@@ -1602,7 +2624,7 @@ add("potok", "Potok", "Generate",
         F("alphaThreshold", "Alpha Threshold (%)", 0, 0, 100),
         I("linesCount", "Lines Count", 16, 1, 80),
         F("linesWidth", "Lines Width (px)", 1.6, 0.2, 12),
-        C("linesColor", "Lines Colour", "#FFFFFF"),
+        C("linesColor", "Lines Color", "#FFFFFF"),
         E("linesBlendMode", "Lines Blend Mode",
           ["Normal", "Add", "Multiply"], 1),
         F("linesRandomize", "Lines Randomize (%)", 20, 0, 100),
@@ -1784,14 +2806,14 @@ vec4 aurea_main(vec2 uv) {
 add("reka-grid", "RekaGrid", "Generate",
     "Parametric shape-instance grid: polygon, star and rounded shapes on "
     "regular or hexagonal grids, with per-instance radius, rotation, offset, "
-    "colour and alpha driven by value plus noise plus layer.",
+    "color and alpha driven by value plus noise plus layer.",
     [
         I("columns", "Grid Columns", 10, 1, 80),
         I("rows", "Grid Rows", 7, 1, 80),
         I("shapePoints", "Shape Points", 6, 3, 24),
         F("radiusValue", "Radius Value (px)", 42, 0, 200),
         E("gridType", "Grid Type", ["Regular", "Hexagonal"], 0),
-        C("color1", "Colour 1", "#2B8FFF"),
+        C("color1", "Color 1", "#2B8FFF"),
         F("gridWidth", "Grid Width (%)", 92, 5, 300),
         F("gridHeight", "Grid Height (%)", 92, 5, 300),
         Pt("gridCenter", "Grid Centre", [0.5, 0.5]),
@@ -1808,8 +2830,8 @@ add("reka-grid", "RekaGrid", "Generate",
         F("offsetXNoise", "Offset X Noise (px)", 8, -200, 200),
         F("offsetYValue", "Offset Y Value (px)", 0, -200, 200),
         F("offsetYNoise", "Offset Y Noise (px)", 8, -200, 200),
-        C("color2", "Colour 2", "#FF2B8F"),
-        F("colorNoise", "Colour Noise (%)", 75, 0, 100),
+        C("color2", "Color 2", "#FF2B8F"),
+        F("colorNoise", "Color Noise (%)", 75, 0, 100),
         F("alphaValue", "Alpha Value (%)", 95, 0, 100),
         F("alphaNoise", "Alpha Noise (%)", 18, -100, 100),
         F("visibilityNoise", "Visibility Noise (%)", 12, 0, 100),
@@ -2150,10 +3172,10 @@ add("volna", "Volna", "Generate",
         F("thicknessRampAmount", "Thickness Ramp Amount (%)", 40, 0, 100),
         Cv("opacityRamp", "Opacity Ramp"),
         F("opacityRampAmount", "Opacity Ramp Amount (%)", 25, 0, 100),
-        C("color1", "Gradient Colour 1", "#2B1BFF"),
-        C("color2", "Gradient Colour 2", "#FF2B8F"),
-        C("color3", "Gradient Colour 3", "#FF7A2B"),
-        C("color4", "Gradient Colour 4", "#FFD42B"),
+        C("color1", "Gradient Color 1", "#2B1BFF"),
+        C("color2", "Gradient Color 2", "#FF2B8F"),
+        C("color3", "Gradient Color 3", "#FF7A2B"),
+        C("color4", "Gradient Color 4", "#FFD42B"),
         F("gradientOffset", "Gradient Offset (%)", 0, -200, 200),
         B("gradientLoop", "Gradient Loop", True),
         E("interpolation", "Interpolation", ["RGB", "OKLab", "HCL"], 1),
@@ -2302,6 +3324,7 @@ SKIP_IN_DEFAULT = {"curve", "gradient", "layerImage"}
 
 
 def main():
+    aep = []
     for entry in PLUGINS:
         manifest = entry["manifest"]
         # AUREA rejects empty preset sets: Default lists every default.
@@ -2319,6 +3342,36 @@ def main():
         print(f"{entry['slug']}: {len(manifest['params'])} params, "
               f"{len(manifest['presets'])} presets, "
               f"{len(entry['shaders'])} passes")
+        orig = set(entry["orig_ids"])
+        aep_params = []
+        for q in manifest["params"]:
+            label = q["label"]
+            unit = None
+            if label.endswith(")") and "(" in label:
+                unit = label[label.rindex("(") + 1:-1]
+                label = label[:label.rindex("(")].strip()
+            aep_params.append({
+                "id": q["id"], "aeMatchName": None,
+                "aeLabel": label if q["id"] in orig else None,
+                "unit": unit,
+                "scale": 1 if q["type"] in ("float", "int", "angle") else None,
+                "extension": q["id"] not in orig,
+            })
+        aep.append({
+            "pluginId": manifest["id"], "slug": entry["slug"],
+            "aeMatchName": None, "aeName": manifest["name"]["en"],
+            "matchNameConfidence": "no public AE matchName found for "
+                "Irrealix effects (vendor docs/aescripts searched "
+                "2026-12-19); labels from vendor documentation, "
+                "matchNames left null rather than invented",
+            "params": aep_params,
+        })
+    aep_path = os.path.join(ROOT, "docs", "aep", "mine_irrealix.json")
+    os.makedirs(os.path.dirname(aep_path), exist_ok=True)
+    with open(aep_path, "w") as fh:
+        json.dump(aep, fh, indent=2, ensure_ascii=False)
+        fh.write("\n")
+    print(f"wrote {aep_path}")
 
 
 if __name__ == "__main__":

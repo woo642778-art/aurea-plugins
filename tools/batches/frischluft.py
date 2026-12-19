@@ -47,7 +47,16 @@ def L(i, label):
     return {"id": i, "type": "layerImage", "label": label}
 
 
-BLEND_OPTS = ["Add", "Screen", "Normal", "Overlay", "Soft Light", "Lighten"]
+# Flair manual Blend modes. Legacy indices 0-9 kept (presets), manual modes
+# appended: max weight, subtraction, divide, maximum, minimum,
+# hue/saturation/color/luminosity, alpha add/sub/mult/replace, none.
+FLAIR_BLEND_OPTS = ["Add", "Screen", "Normal", "Overlay", "Soft Light",
+                    "Lighten", "Multiply", "Difference", "Exclusion",
+                    "Darken", "Max Weight", "Subtraction", "Divide",
+                    "Maximum", "Minimum", "Hue", "Saturation", "Color",
+                    "Luminosity", "Alpha Add", "Alpha Sub", "Alpha Mult",
+                    "Alpha Replace", "None (Replace)"]
+BLEND_OPTS = FLAIR_BLEND_OPTS
 QUALITY_OPTS = ["Fast (16 taps)", "Medium (32 taps)", "High (48 taps)", "Ultra (64 taps)"]
 EDGE_OPTS = ["Transparent", "Extend Edge Pixels", "Wrap Around", "Mirror"]
 BOKEH_OPTS = ["Disc", "Hexagon", "Octagon", "Square", "Triangle"]
@@ -61,7 +70,14 @@ float own_blend_mode(float q_m) {
     if (q_i == 2) return 0.0;
     if (q_i == 3) return 4.0;
     if (q_i == 4) return 5.0;
-    return 8.0;
+    if (q_i == 6) return 2.0;
+    if (q_i == 7) return 9.0;
+    if (q_i == 8) return 10.0;
+    if (q_i == 9) return 7.0;
+    if (q_i == 11) return 11.0;
+    if (q_i == 13 || q_i == 10) return 8.0;
+    if (q_i == 14) return 7.0;
+    return 0.0;
 }
 vec3 own_sat(vec3 q_c, float q_amt) {
     float q_l = fx_luma(q_c);
@@ -204,8 +220,10 @@ float own_selection(vec4 q_c, float q_start, float q_end, float q_climax,
                      + min(min(q_s.r, q_s.g), q_s.b));
     float q_lo = clamp(q_start + q_offset, 0.0, 1.0);
     float q_hi = clamp(q_end + q_offset, q_lo + 0.001, 1.0);
-    float q_in = smoothstep(q_lo - 0.02, q_lo + 0.02, q_l)
-               * (1.0 - smoothstep(q_hi - 0.02, q_hi + 0.02, q_l));
+    float q_in = (q_lo <= 0.001 ? 1.0
+                    : smoothstep(q_lo - 0.02, q_lo + 0.02, q_l))
+               * (q_hi >= 0.999 ? 1.0
+                    : 1.0 - smoothstep(q_hi - 0.02, q_hi + 0.02, q_l));
     float q_peak = mix(q_lo, q_hi, clamp(q_climax, 0.0, 1.0));
     float q_span = max(q_hi - q_lo, 0.001);
     float q_fall = 1.0 - clamp(abs(q_l - q_peak) / q_span, 0.0, 1.0);
@@ -238,8 +256,7 @@ float own_aperture_r(float q_angle, float q_shape, float q_rot) {
 }
 """
 
-ownl_BLEND_OPTS = ["Add", "Screen", "Normal", "Overlay", "Soft Light",
-                   "Lighten", "Multiply", "Difference", "Exclusion", "Darken"]
+ownl_BLEND_OPTS = FLAIR_BLEND_OPTS
 ownl_SHOW_OPTS = ["Normal", "Effect Only", "Selection Only"]
 ownl_QUALITY_OPTS = ["Fast (16 samples)", "Medium (24 samples)",
                      "High (32 samples)", "Ultra (48 samples)"]
@@ -273,6 +290,7 @@ vec3 ownl_hsl2rgb(vec3 q_c) {
 }
 // Frischluft Color Bias: hue (deg), saturation (%), lightness (%).
 vec3 ownl_bias(vec3 q_c, float q_hue_deg, float q_sat, float q_light) {
+    if (biasEnable < 0.5) return q_c;
     if (abs(q_hue_deg) < 0.01 && abs(q_sat - 100.0) < 0.01
         && abs(q_light - 100.0) < 0.01) return q_c;
     float q_scale = max(max(q_c.r, q_c.g), q_c.b);
@@ -285,6 +303,7 @@ vec3 ownl_bias(vec3 q_c, float q_hue_deg, float q_sat, float q_light) {
 }
 // Frischluft Channel Control: R/G/B/A multipliers in percent.
 vec4 ownl_chan(vec4 q_c, float q_r, float q_g, float q_b, float q_a) {
+    if (chanEnable < 0.5) return q_c;
     return q_c * vec4(q_r, q_g, q_b, q_a) * 0.01;
 }
 // Scalar start/end/climax/soften selection window (transparency etc.).
@@ -292,8 +311,10 @@ float ownl_range_select(float q_v, float q_start, float q_end,
                         float q_climax, float q_soften) {
     float q_lo = clamp(q_start, 0.0, 1.0);
     float q_hi = clamp(q_end, q_lo + 0.001, 1.0);
-    float q_in = smoothstep(q_lo - 0.02, q_lo + 0.02, q_v)
-               * (1.0 - smoothstep(q_hi - 0.02, q_hi + 0.02, q_v));
+    float q_in = (q_lo <= 0.001 ? 1.0
+                    : smoothstep(q_lo - 0.02, q_lo + 0.02, q_v))
+               * (q_hi >= 0.999 ? 1.0
+                    : 1.0 - smoothstep(q_hi - 0.02, q_hi + 0.02, q_v));
     float q_peak = mix(q_lo, q_hi, clamp(q_climax, 0.0, 1.0));
     float q_span = max(q_hi - q_lo, 0.001);
     float q_fall = 1.0 - clamp(abs(q_v - q_peak) / q_span, 0.0, 1.0);
@@ -301,12 +322,32 @@ float ownl_range_select(float q_v, float q_start, float q_end,
 }
 // Soft-knee bright extract gated by the lightness Selection controls.
 // Selection values arrive normalised (0..1); soft knee / clamp raw.
-vec4 ownl_extract(vec4 q_c, float q_start, float q_end, float q_climax,
-                  float q_soften, float q_offset, float q_soft_knee,
-                  float q_clamp) {
-    float q_sel = own_selection(q_c, q_start, q_end, q_climax, q_soften,
-                                q_offset);
-    float q_thresh = pow(clamp(q_start + q_offset, 0.0, 1.0), 2.2) * 0.85;
+float ownl_hsl_select(vec4 q_c) {
+    // Flair Selection hue + saturation windows (start/end/climax/soften/
+    // offset each), evaluated on the alternative selection layer if set.
+    vec3 q_s = fx_srgb(fx_straight(q_c).rgb);
+    vec3 q_hsl = ownl_rgb2hsl(clamp(q_s, vec3(0.0), vec3(1.0)));
+    float q_h = ownl_range_select(q_hsl.x,
+        clamp(selHueStart * 0.01 + selHueOffset * 0.01, 0.0, 1.0),
+        clamp(selHueEnd * 0.01 + selHueOffset * 0.01, 0.0, 1.0),
+        selHueClimax * 0.01, selHueSoften * 0.01);
+    float q_sat = ownl_range_select(q_hsl.y,
+        clamp(selSatStart * 0.01 + selSatOffset * 0.01, 0.0, 1.0),
+        clamp(selSatEnd * 0.01 + selSatOffset * 0.01, 0.0, 1.0),
+        selSatClimax * 0.01, selSatSoften * 0.01);
+    return q_h * q_sat;
+}
+vec4 ownl_extract(vec4 q_c, vec2 q_uv, float q_start, float q_end,
+                  float q_climax, float q_soften, float q_offset,
+                  float q_soft_knee, float q_clamp) {
+    vec4 q_basis = altSelLayer_connected
+        ? textureLod(altSelLayer, q_uv, 0.0) : q_c;
+    float q_sel = selEnable > 0.5
+        ? own_selection(q_basis, q_start, q_end, q_climax, q_soften,
+                        q_offset) * ownl_hsl_select(q_basis)
+        : 1.0;
+    float q_thresh = selEnable > 0.5
+        ? pow(clamp(q_start + q_offset, 0.0, 1.0), 2.2) * 0.85 : 0.0;
     float q_soft = 0.02 + q_soft_knee * 0.004;
     vec4 q_e = own_bright_extract(
         vec4(min(q_c.rgb, vec3(q_clamp)), q_c.a), q_thresh, q_soft, 0.0);
@@ -427,6 +468,27 @@ vec3 ownl_blend_light(vec3 q_base, vec4 q_eff, float q_mode) {
         vec3 q_straight = min(q_eff.rgb / max(q_eff.a, 0.02), vec3(2.0));
         return mix(q_base, q_straight, clamp(q_eff.a, 0.0, 1.0));
     }
+    vec3 q_top = q_base + q_eff.rgb;
+    if (q_m == 10) {  // max weight
+        float q_w = clamp(max(q_eff.r, max(q_eff.g, q_eff.b)), 0.0, 1.0);
+        return mix(q_base, q_top, q_w);
+    }
+    if (q_m == 11) return max(q_base - q_eff.rgb, vec3(0.0));
+    if (q_m == 12) return q_base / max(vec3(1.0) - clamp(q_eff.rgb, vec3(0.0), vec3(0.95)), vec3(0.05));
+    if (q_m == 13) return max(q_base, q_top);
+    if (q_m == 14) return min(q_base, q_top);
+    if (q_m >= 15 && q_m <= 18) {  // hue/saturation/color/luminosity
+        vec3 q_b = ownl_rgb2hsl(clamp(q_base, vec3(0.0), vec3(1.0)));
+        vec3 q_t = ownl_rgb2hsl(clamp(q_top, vec3(0.0), vec3(1.0)));
+        vec3 q_r = q_b;
+        if (q_m == 15) q_r.x = q_t.x;
+        if (q_m == 16) q_r.y = q_t.y;
+        if (q_m == 17) { q_r.x = q_t.x; q_r.y = q_t.y; }
+        if (q_m == 18) q_r.z = q_t.z;
+        return ownl_hsl2rgb(q_r);
+    }
+    if (q_m >= 19 && q_m <= 22) return q_base;  // alpha modes: colour kept
+    if (q_m == 23) return q_eff.rgb / max(q_eff.a, 0.02);
     float q_fx = 4.0;
     if (q_m == 4) q_fx = 5.0;
     if (q_m == 5) q_fx = 8.0;
@@ -434,7 +496,7 @@ vec3 ownl_blend_light(vec3 q_base, vec4 q_eff, float q_mode) {
     if (q_m == 7) q_fx = 9.0;
     if (q_m == 8) q_fx = 10.0;
     if (q_m == 9) q_fx = 7.0;
-    return fx_blend(q_base, q_base + q_eff.rgb, q_fx);
+    return fx_blend(q_base, q_top, q_fx);
 }
 // Show / blend / opacity composite shared by the four light effects.
 // q_show: 0 normal, 1 effect only, 2 selection only (q_vis preview).
@@ -450,11 +512,23 @@ vec4 ownl_composite(vec4 q_src, vec4 q_eff, float q_blend, float q_opacity,
     if (q_s == 2) {
         return fx_out(vec4(q_vis, max(q_src.a, 0.001)));
     }
+    if (q_s == 3) {  // selected footage (manual Show mode)
+        float q_sel = clamp(fx_luma(q_vis), 0.0, 1.0);
+        return fx_out(vec4(fx_straight(q_src).rgb * q_sel,
+                           q_src.a * q_sel));
+    }
     vec3 q_base = fx_straight(q_src).rgb;
     vec3 q_col = mix(q_base, ownl_blend_light(q_base, q_eff, q_blend), q_op);
     float q_ea = clamp(max(q_eff.a, fx_luma(q_eff.rgb) * 0.7) * q_op,
                        0.0, 1.0);
     float q_a = clamp(q_src.a + (1.0 - q_src.a) * q_ea, 0.0, 1.0);
+    int q_bm = int(floor(q_blend + 0.5));
+    float q_eb = clamp(fx_luma(q_eff.rgb), 0.0, 1.0) * q_op;
+    if (q_bm == 19) q_a = clamp(q_src.a + q_eb, 0.0, 1.0);
+    if (q_bm == 20) q_a = clamp(q_src.a - q_eb, 0.0, 1.0);
+    if (q_bm == 21) q_a = clamp(q_src.a * q_eb, 0.0, 1.0);
+    if (q_bm == 22) q_a = q_eb;
+    if (q_bm == 23) q_a = clamp(q_eff.a * q_op, 0.0, 1.0);
     return fx_out(vec4(q_col, q_a));
 }
 """
@@ -893,14 +967,17 @@ float owng_fog(float q_t, float q_dist, float q_amount, float q_curve) {
 vec4 owng_bias(vec4 q_c, vec4 q_chan, float q_hue, float q_sat,
                float q_light) {
     vec3 q_rgb = max(q_c.rgb, vec3(0.0));
-    if (abs(q_hue) > 0.0001 || abs(q_sat) > 0.5 || abs(q_light) > 0.5) {
+    if (colorBiasEnable > 0.5
+        && (abs(q_hue) > 0.0001 || abs(q_sat) > 0.5
+            || abs(q_light) > 0.5)) {
         vec3 q_hsv = fx_rgb2hsv(q_rgb);
         q_hsv.x = fract(q_hsv.x + q_hue / 6.2831853);
         q_hsv.y = clamp(q_hsv.y * (1.0 + q_sat * 0.01), 0.0, 1.0);
         q_hsv.z = max(q_hsv.z * (1.0 + q_light * 0.01), 0.0);
         q_rgb = fx_hsv2rgb(q_hsv);
     }
-    return vec4(q_rgb * q_chan.rgb, clamp(q_c.a * q_chan.a, 0.0, 1.0));
+    vec4 q_ch = channelEnable > 0.5 ? q_chan : vec4(1.0);
+    return vec4(q_rgb * q_ch.rgb, clamp(q_c.a * q_ch.a, 0.0, 1.0));
 }
 vec4 owng_unpremult(vec4 q_c) {
     return vec4(q_c.rgb / max(q_c.a, 1e-4), clamp(q_c.a, 0.0, 1.0));
@@ -1011,6 +1088,667 @@ vec4 aurea_main(vec2 uv) {
 """
 
 
+# ---- v3 pass: complete original sets + functional extensions -------------
+# Original controls first in manual order (Flair v1.1 manual / Lenscare
+# pages, see docs/research/frischluft.md), then completion params (Selection
+# hue/saturation + enable + alternative layer, Color Bias / Channel Control
+# enables, full Blend list, Show selected-footage), then extension sections
+# behind visible_if toggles. Extension GLSL is a post pipeline wrapped
+# around the existing finish; neutral defaults keep the promo look.
+def _vis(param, toggle):
+    param = dict(param)
+    param["visible_if"] = {"param": toggle, "equals": True}
+    return param
+
+
+# Existing ids that are original controls, in manual order per effect.
+ORIGINAL_ORDER = {
+    "fl-glow": ["showMode", "radius", "amount", "gamma", "aspect",
+                "aspectAngle", "glowMode", "blendMode", "selStart", "selEnd",
+                "selClimax", "selSoften", "selOffset", "biasHue", "biasSat",
+                "biasLight", "chanR", "chanG", "chanB", "chanA"],
+    "flair": ["showMode", "blendMode", "biasHue", "biasSat", "biasLight",
+              "chanR", "chanG", "chanB", "chanA"],
+    "lenscare": ["depthLayer", "focalPoint", "focalFromPoint",
+                 "focalPointPos", "irisRadius", "irisShape", "irisRotation",
+                 "highlightBoost", "highlightThreshold", "gammaCorrection"],
+    "depth-of-field": ["depthLayer", "focalPoint", "irisRadius", "irisShape",
+                       "irisRotation", "highlightBoost",
+                       "highlightThreshold", "gammaCorrection"],
+    "amiga-rules": ["sourceLayer", "origin", "orientation", "plane", "zAxis",
+                    "size", "repeatX", "repeatY", "originOffsetX",
+                    "originOffsetY", "rotationOffsetX", "rotationOffsetY",
+                    "aspect", "shearAxis", "shearStrength", "distanceFalloff",
+                    "falloffCurve", "outsideX", "outsideY", "outsideColor",
+                    "outsideAlpha", "antialias"],
+    "box-blur": ["radius", "aspect", "gammaCorrection", "outsideX",
+                 "outsideY", "mode", "invertGradientX", "invertGradientY",
+                 "offsetLayer", "offsetChannel", "offsetFocus"],
+    "glas-sphere": ["origin", "direction", "radiusX", "radiusY",
+                    "refraction", "antialias", "outsideAssume",
+                    "outsideColor", "refractionLayer", "lightDirection",
+                    "lightInclination", "lightColor", "diffuse", "specular",
+                    "glossiness", "backLight", "fresnel", "fresnelCurve",
+                    "materialColor", "colorFresnel", "colorFresnelCurve",
+                    "transparency", "transparencyFresnel",
+                    "transparencyCurve"],
+    "mosaic-plane": ["origin", "orientation", "plane", "zAxis", "resolution",
+                     "originOffsetX", "originOffsetY", "rotationOffsetX",
+                     "rotationOffsetY", "aspect", "shearAxis",
+                     "shearStrength", "antialias", "offsetLayer",
+                     "offsetAlter", "offsetScale"],
+    "highlight": ["showMode", "radius", "amount", "gamma", "streakCount",
+                  "streakAngle", "blendMode", "selStart", "selEnd",
+                  "selClimax", "selSoften", "selOffset", "biasHue",
+                  "biasSat", "biasLight", "chanR", "chanG", "chanB",
+                  "chanA"],
+    "radical-blur": ["showMode", "origin", "intensity", "strength", "start",
+                     "holdoutRadius", "contrast", "gamma", "gammaCorrection",
+                     "mode", "invertGradient", "blendMode", "lowColor",
+                     "highColor", "colorBalance", "transparencySelection"],
+    "volumetrics": ["showMode", "origin", "intensity", "rayLength", "radius",
+                    "contrast", "gamma", "mode", "blendMode", "lowColor",
+                    "highColor", "balance", "transStart", "transEnd",
+                    "transClimax", "transSoften", "biasHue", "biasSat",
+                    "biasLight", "chanR", "chanG", "chanB", "chanA"],
+    "out-of-focus": ["radius", "irisShape", "irisRotation", "apertureLayer",
+                     "highlightBoost", "highlightThreshold",
+                     "gammaCorrection", "backgroundDistortion", "borderGrow"],
+}
+# Manual labels for original ids (aeLabel in the AEP mapping).
+AE_LABELS = {
+    "showMode": "Show", "blendMode": "Blend", "radius": "radius",
+    "amount": "amount", "gamma": "gamma", "aspect": "aspect",
+    "aspectAngle": "aspect angle", "glowMode": "mode",
+    "selStart": "lightness start", "selEnd": "lightness end",
+    "selClimax": "lightness climax", "selSoften": "lightness soften",
+    "selOffset": "lightness offset", "biasHue": "hue",
+    "biasSat": "saturation", "biasLight": "lightness",
+    "chanR": "red", "chanG": "green", "chanB": "blue", "chanA": "alpha",
+    "depthLayer": "depth layer", "focalPoint": "focal point",
+    "focalFromPoint": "select depth", "irisRadius": "radius",
+    "irisShape": "iris shape", "irisRotation": "iris rotation",
+    "highlightBoost": "highlight boost",
+    "highlightThreshold": "highlight threshold",
+    "gammaCorrection": "gamma correction", "sourceLayer": "source layer",
+    "origin": "origin", "orientation": "orientation", "plane": "plane",
+    "zAxis": "z-axis", "size": "size", "repeatX": "repeat x",
+    "repeatY": "repeat y", "originOffsetX": "origin offset x",
+    "originOffsetY": "origin offset y",
+    "rotationOffsetX": "rotation offset x",
+    "rotationOffsetY": "rotation offset y", "shearAxis": "shear axis",
+    "shearStrength": "shear strength",
+    "distanceFalloff": "distance falloff", "falloffCurve": "falloff curve",
+    "outsideX": "outside X assume", "outsideY": "outside Y assume",
+    "outsideColor": "outside color", "outsideAlpha": "outside color alpha",
+    "antialias": "antialias", "mode": "mode",
+    "invertGradientX": "invert gradient X",
+    "invertGradientY": "invert gradient Y", "offsetLayer": "offset layer",
+    "offsetChannel": "offset channel", "offsetFocus": "focus",
+    "direction": "direction", "radiusX": "radius x", "radiusY": "radius y",
+    "refraction": "refraction", "outsideAssume": "outside assume",
+    "refractionLayer": "refraction layer",
+    "lightDirection": "light direction",
+    "lightInclination": "light inclination", "lightColor": "light color",
+    "diffuse": "diffuse", "specular": "specular",
+    "glossiness": "glossiness", "backLight": "back light",
+    "fresnel": "fresnel", "fresnelCurve": "fresnel curve",
+    "materialColor": "material color", "colorFresnel": "color fresnel",
+    "colorFresnelCurve": "color fresnel curve",
+    "transparency": "transparency",
+    "transparencyFresnel": "transparency fresnel",
+    "transparencyCurve": "transparency curve", "resolution": "resolution",
+    "offsetAlter": "alter", "offsetScale": "offset scale",
+    "streakCount": "streak count", "streakAngle": "angle",
+    "intensity": "intensity", "strength": "strength", "start": "start",
+    "holdoutRadius": "holdout radius", "contrast": "contrast",
+    "invertGradient": "invert gradient", "lowColor": "low color",
+    "highColor": "high color", "colorBalance": "color balance",
+    "balance": "balance", "rayLength": "ray length",
+    "transStart": "lightness start", "transEnd": "lightness end",
+    "transClimax": "lightness climax", "transSoften": "lightness soften",
+    "apertureLayer": "custom aperture",
+    "backgroundDistortion": "background distortion",
+    "borderGrow": "border growing",
+    "selEnable": "enable", "altSelLayer": "alternative selection layer",
+    "selHueStart": "hue start", "selHueEnd": "hue end",
+    "selHueClimax": "hue climax", "selHueSoften": "hue soften",
+    "selHueOffset": "hue offset", "selSatStart": "saturation start",
+    "selSatEnd": "saturation end", "selSatClimax": "saturation climax",
+    "selSatSoften": "saturation soften", "selSatOffset": "saturation offset",
+    "biasEnable": "enable", "chanEnable": "enable",
+    "colorBiasEnable": "enable", "channelEnable": "enable",
+    "transOffset": "lightness offset",
+    "selectionClimax": "lightness climax",
+    "selectionOffset": "lightness offset",
+}
+RELABEL = {
+    "blendMode": "Blend", "amount": None,  # per-slug below
+    "selStart": "Selection: lightness start (%)",
+    "selEnd": "Selection: lightness end (%)",
+    "selClimax": "Selection: lightness climax (%)",
+    "selSoften": "Selection: lightness soften (%)",
+    "selOffset": "Selection: lightness offset (%)",
+    "biasHue": "Color Bias: hue (deg)",
+    "biasSat": "Color Bias: saturation (%)",
+    "biasLight": "Color Bias: lightness (%)",
+    "chanR": "Channel Control: red (%)",
+    "chanG": "Channel Control: green (%)",
+    "chanB": "Channel Control: blue (%)",
+    "chanA": "Channel Control: alpha (%)",
+    "transStart": "Transparency Selection: lightness start (%)",
+    "transEnd": "Transparency Selection: lightness end (%)",
+    "transClimax": "Transparency Selection: lightness climax (%)",
+    "transSoften": "Transparency Selection: lightness soften (%)",
+    "irisRadius": "Radius (Iris, px)",
+    "focalPoint": "Focal Point (Depth Grey %)",
+    "outsideX": "outside X assume", "outsideY": "outside Y assume",
+    "outsideColor": "outside color", "outsideAlpha": "outside color alpha (%)",
+    "antialias": "antialias (%)",
+}
+_OWNL = {"fl-glow", "flair", "highlight", "volumetrics"}
+_OWNG = {"amiga-rules", "glas-sphere", "mosaic-plane", "radical-blur"}
+_LENS = {"lenscare", "depth-of-field", "out-of-focus"}
+
+
+def _selection_params(slug):
+    """Flair Selection completion: enable, alternative layer, hue and
+    saturation windows. Gated by the enable toggle in the UI; defaults are
+    full-range so the promo look is unchanged."""
+    t = "selEnable"
+    ps = [B("selEnable", "Selection: enable", True),
+          L("altSelLayer", "Selection: alternative selection layer")]
+    for pre, name, climax in (("selHue", "hue", 50), ("selSat", "saturation", 50)):
+        ps += [_vis(F(pre + "Start", f"Selection: {name} start (%)", 0, 0, 100), t),
+               _vis(F(pre + "End", f"Selection: {name} end (%)", 100, 0, 100), t),
+               _vis(F(pre + "Climax", f"Selection: {name} climax (%)", climax, 0, 100), t),
+               _vis(F(pre + "Soften", f"Selection: {name} soften (%)", 0, 0, 100), t),
+               _vis(F(pre + "Offset", f"Selection: {name} offset (%)", 0, -50, 50), t)]
+    return ps
+
+
+def _completion_params(slug):
+    ps = _selection_params(slug)
+    if slug in _OWNL:
+        ps += [B("biasEnable", "Color Bias: enable", True),
+               B("chanEnable", "Channel Control: enable", True)]
+    elif slug in _OWNG:
+        ps += [B("colorBiasEnable", "Color Bias: enable", True),
+               B("channelEnable", "Channel Control: enable", True)]
+    elif slug == "box-blur":
+        ps += [B("channelEnable", "Channel Control: enable", True)]
+    elif slug in _LENS:
+        # No Color Bias / Channel Control in Lenscare; added as a
+        # Flair-style finishing section, applied in the post pipeline.
+        ps += [B("biasEnable", "Color Bias: enable", True),
+               F("biasHue", "Color Bias: hue (deg)", 0, -180, 180),
+               F("biasSat", "Color Bias: saturation (%)", 100, 0, 300),
+               F("biasLight", "Color Bias: lightness (%)", 100, 0, 300),
+               B("chanEnable", "Channel Control: enable", True),
+               F("chanR", "Channel Control: red (%)", 100, 0, 300),
+               F("chanG", "Channel Control: green (%)", 100, 0, 300),
+               F("chanB", "Channel Control: blue (%)", 100, 0, 300),
+               F("chanA", "Channel Control: alpha (%)", 100, 0, 300)]
+    if slug == "volumetrics":
+        ps += [_vis(F("transOffset",
+                      "Transparency Selection: lightness offset (%)",
+                      0, -50, 50), "selEnable")]
+    if slug == "radical-blur":
+        ps += [F("selectionClimax", "Selection: lightness climax (%)",
+                 50, 0, 100),
+               F("selectionOffset", "Selection: lightness offset (%)",
+                 0, -50, 50)]
+    return ps
+
+
+def _extension_params():
+    ps = []
+    t = "v3ShowMatte"
+    ps += [B(t, "Matte / Background: Show Section"),
+           L("v3Matte", "Matte Layer"),
+           _vis(E("v3MatteUse", "Matte: Use",
+                  ["Luminance", "Alpha", "Red", "Green", "Blue"], 0), t),
+           _vis(B("v3MatteInvert", "Matte: Invert"), t),
+           _vis(F("v3MatteOpacity", "Matte: Opacity (%)", 100, 0, 100), t),
+           _vis(F("v3MatteFeather", "Matte: Feather (px)", 0, 0, 100), t),
+           _vis(F("v3MatteChoke", "Matte: Choke (px)", 0, -50, 50), t),
+           L("v3Background", "Background Layer"),
+           _vis(F("v3BgBrightness", "Background Brightness (%)", 100, 0, 400), t),
+           _vis(F("v3BgOpacity", "Background Opacity (%)", 100, 0, 100), t),
+           _vis(E("v3BgBlend", "Background Blend",
+                  ["Under Result", "Over Result", "Screen", "Add"], 0), t)]
+    t = "v3ShowColor"
+    ps += [B(t, "Color: Show Section"),
+           _vis(F("v3BlackPoint", "Color: Black Point", 0, -0.5, 0.5), t),
+           _vis(F("v3WhitePoint", "Color: White Point", 1, 0.5, 2), t),
+           _vis(F("v3LiftR", "Color: Lift Red", 0, -0.5, 0.5), t),
+           _vis(F("v3LiftG", "Color: Lift Green", 0, -0.5, 0.5), t),
+           _vis(F("v3LiftB", "Color: Lift Blue", 0, -0.5, 0.5), t),
+           _vis(F("v3GainR", "Color: Gain Red (%)", 100, 0, 400), t),
+           _vis(F("v3GainG", "Color: Gain Green (%)", 100, 0, 400), t),
+           _vis(F("v3GainB", "Color: Gain Blue (%)", 100, 0, 400), t),
+           _vis(F("v3GammaR", "Color: Gamma Red", 1, 0.1, 4), t),
+           _vis(F("v3GammaG", "Color: Gamma Green", 1, 0.1, 4), t),
+           _vis(F("v3GammaB", "Color: Gamma Blue", 1, 0.1, 4), t),
+           _vis(F("v3Vibrance", "Color: Vibrance (%)", 0, -100, 200), t),
+           _vis(C("v3ShadowTint", "Color: Shadow Tint", "#000000"), t),
+           _vis(F("v3ShadowTintAmt", "Color: Shadow Tint Amount (%)", 0, 0, 100), t),
+           _vis(C("v3HighTint", "Color: Highlight Tint", "#FFFFFF"), t),
+           _vis(F("v3HighTintAmt", "Color: Highlight Tint Amount (%)", 0, 0, 100), t),
+           _vis(F("v3MidContrast", "Color: Midtone Contrast (%)", 100, 0, 300), t),
+           _vis(F("v3SoftClip", "Color: Soft Clip Knee (%)", 0, 0, 100), t)]
+    t = "v3ShowOptics"
+    ps += [B(t, "Optics / Detail: Show Section"),
+           _vis(F("v3Sharpen", "Detail: Sharpen Amount (%)", 0, 0, 300), t),
+           _vis(F("v3SharpenRadius", "Detail: Sharpen Radius (px)", 1, 0.25, 16), t),
+           _vis(F("v3Clarity", "Detail: Clarity (%)", 0, -100, 200), t),
+           _vis(F("v3Texture", "Detail: Texture Amount (%)", 0, -100, 200), t),
+           _vis(F("v3EdgeDarken", "Detail: Edge Darken (%)", 0, 0, 100), t),
+           _vis(F("v3EdgeLighten", "Detail: Edge Lighten (%)", 0, 0, 100), t),
+           _vis(F("v3GlowAmt", "Extra Glow: Amount (%)", 0, 0, 300), t),
+           _vis(F("v3GlowThr", "Extra Glow: Threshold (%)", 70, 0, 200), t),
+           _vis(F("v3GlowRadius", "Extra Glow: Radius (px)", 24, 1, 256), t),
+           _vis(C("v3GlowTint", "Extra Glow: Tint", "#FFFFFF"), t),
+           _vis(F("v3Halation", "Optics: Halation (%)", 0, 0, 200), t),
+           _vis(F("v3ChromaFringe", "Optics: Chromatic Fringe (px)", 0, 0, 32), t),
+           _vis(A("v3ChromaAngle", "Optics: Fringe Angle"), t),
+           _vis(F("v3ChromaFalloff", "Optics: Fringe Falloff", 1, 0, 3), t)]
+    t = "v3ShowAnim"
+    ps += [B(t, "Texture / Animation: Show Section"),
+           _vis(F("v3GrainAmt", "Texture: Grain Amount (%)", 0, 0, 100), t),
+           _vis(F("v3GrainSize", "Texture: Grain Size (px)", 1, 0.25, 8), t),
+           _vis(F("v3GrainColor", "Texture: Grain Colour (%)", 0, 0, 100), t),
+           _vis(I("v3Seed", "Texture: Seed", 1, 0, 999), t),
+           _vis(F("v3Flicker", "Animation: Flicker (%)", 0, 0, 100), t),
+           _vis(F("v3FlickerSpeed", "Animation: Flicker Speed (Hz)", 8, 0.1, 60), t),
+           _vis(F("v3Pulse", "Animation: Pulse Amount (%)", 0, 0, 100), t),
+           _vis(F("v3PulseSpeed", "Animation: Pulse Speed (Hz)", 1, 0.01, 10), t),
+           _vis(F("v3PulsePhase", "Animation: Pulse Phase (deg)", 0, -360, 360), t),
+           _vis(F("v3EvoPhase", "Animation: Evolution Phase", 0, 0, 100), t),
+           _vis(F("v3EvoSpeed", "Animation: Evolution Speed (x)", 1, -4, 4), t)]
+    t = "v3ShowAlpha"
+    ps += [B(t, "Alpha / Output: Show Section"),
+           _vis(F("v3AlphaGain", "Alpha: Gain (%)", 100, 0, 400), t),
+           _vis(F("v3AlphaGamma", "Alpha: Gamma", 1, 0.1, 4), t),
+           _vis(F("v3AlphaChoke", "Alpha: Choke (px)", 0, -32, 32), t),
+           _vis(F("v3PremultFix", "Alpha: Premultiply Fix (%)", 0, 0, 100), t),
+           _vis(E("v3BlendMode", "Blend: Mode", FLAIR_BLEND_OPTS, 2), t),
+           _vis(F("v3Mix", "Blend: Mix With Source (%)", 100, 0, 100), t),
+           _vis(F("v3Opacity", "Blend: Opacity (%)", 100, 0, 100), t),
+           _vis(F("v3Exposure", "Output: Exposure (stops)", 0, -4, 4), t),
+           _vis(I("v3Posterize", "Output: Posterize Levels", 0, 0, 64), t),
+           _vis(F("v3Dither", "Output: Dither Amount (%)", 0, 0, 100), t),
+           _vis(E("v3Compare", "Output: Compare",
+                  ["Off", "Side By Side", "Wipe"], 0), t),
+           _vis(F("v3ComparePos", "Output: Compare Position (%)", 50, 0, 100), t)]
+    return ps
+
+
+# Post pipeline. Selection hue/saturation mask restricts the effect delta
+# for effects whose core does not already apply it in the extract
+# (glow/highlight apply it in ownl_extract, so they skip the post mask).
+_V3_POST = r"""
+float v3_lum(vec3 q_c) { return dot(max(q_c, vec3(0.0)),
+                                     vec3(0.2126, 0.7152, 0.0722)); }
+float v3_range(float q_v, float q_lo, float q_hi, float q_climax,
+               float q_soften) {
+    float q_in = (q_lo <= 0.001 ? 1.0
+                    : smoothstep(q_lo - 0.02, q_lo + 0.02, q_v))
+               * (q_hi >= 0.999 ? 1.0
+                    : 1.0 - smoothstep(q_hi - 0.02, q_hi + 0.02, q_v));
+    float q_peak = mix(q_lo, q_hi, clamp(q_climax, 0.0, 1.0));
+    float q_span = max(q_hi - q_lo, 0.001);
+    float q_fall = 1.0 - clamp(abs(q_v - q_peak) / q_span, 0.0, 1.0);
+    return q_in * mix(1.0, q_fall * q_fall, clamp(q_soften, 0.0, 1.0));
+}
+float v3_hsl_mask(vec2 q_uv) {
+    if (selEnable < 0.5) return 1.0;
+    vec4 q_basis = altSelLayer_connected
+        ? textureLod(altSelLayer, q_uv, 0.0) : fx_src(q_uv);
+    vec3 q_s = clamp(fx_srgb(fx_straight(q_basis).rgb), vec3(0.0), vec3(1.0));
+    vec3 q_hsv = fx_rgb2hsv(q_s);
+    float q_mx = max(q_s.r, max(q_s.g, q_s.b));
+    float q_mn = min(q_s.r, min(q_s.g, q_s.b));
+    float q_light = 0.5 * (q_mx + q_mn);
+    float q_sat = (q_mx - q_mn)
+                / max(1.0 - abs(2.0 * q_light - 1.0), 1e-4);
+    float q_h = v3_range(q_hsv.x,
+        clamp((selHueStart + selHueOffset) * 0.01, 0.0, 1.0),
+        clamp((selHueEnd + selHueOffset) * 0.01, 0.0, 1.0),
+        selHueClimax * 0.01, selHueSoften * 0.01);
+    float q_sa = v3_range(q_sat,
+        clamp((selSatStart + selSatOffset) * 0.01, 0.0, 1.0),
+        clamp((selSatEnd + selSatOffset) * 0.01, 0.0, 1.0),
+        selSatClimax * 0.01, selSatSoften * 0.01);
+    return q_h * q_sa;
+}
+vec4 v3_post(vec4 q_premul, vec2 q_uv) {
+    vec4 q_src_p = fx_src(q_uv);
+    vec3 q_src = fx_straight(q_src_p).rgb;
+    float q_a = clamp(q_premul.a, 0.0, 1.0);
+    vec3 q_c = q_a > 0.001 ? q_premul.rgb / q_a : q_premul.rgb;
+    // Selection hue/saturation restricts where the effect applies.
+    float q_mask = V3_MASK_EXPR;
+    q_c = mix(q_src, q_c, q_mask);
+    q_a = mix(q_src_p.a, q_a, q_mask);
+    V3_BIAS_CHAN
+    if (v3ShowMatte > 0.5 && v3Background_connected) {
+        vec4 q_bg_p = textureLod(v3Background, q_uv, 0.0);
+        vec3 q_bg = fx_straight(q_bg_p).rgb * (v3BgBrightness * 0.01);
+        float q_bk = clamp(q_bg_p.a, 0.0, 1.0) * v3BgOpacity * 0.01;
+        int q_bm = int(floor(v3BgBlend + 0.5));
+        if (q_bm == 0) { q_c = mix(q_bg, q_c, q_a); q_a = max(q_a, q_bk); }
+        else if (q_bm == 1) { q_c = mix(q_c, q_bg, q_bk); q_a = max(q_a, q_bk); }
+        else if (q_bm == 2) q_c = 1.0 - (1.0 - clamp(q_c, 0.0, 1.0))
+                                       * (1.0 - clamp(q_bg, 0.0, 1.0) * q_bk);
+        else q_c += q_bg * q_bk;
+    }
+    if (v3ShowColor > 0.5) {
+        q_c = max((q_c - v3BlackPoint)
+                  / max(v3WhitePoint - v3BlackPoint, 0.01), vec3(0.0));
+        q_c = pow(q_c, vec3(1.0 / max(v3GammaR, 0.05),
+                            1.0 / max(v3GammaG, 0.05),
+                            1.0 / max(v3GammaB, 0.05)));
+        q_c = q_c * vec3(v3GainR, v3GainG, v3GainB) * 0.01
+            + vec3(v3LiftR, v3LiftG, v3LiftB);
+        float q_l0 = v3_lum(q_c);
+        float q_sat0 = max(q_c.r, max(q_c.g, q_c.b))
+                     - min(q_c.r, min(q_c.g, q_c.b));
+        q_c = mix(vec3(q_l0), q_c,
+                  1.0 + (v3Vibrance * 0.01) * (1.0 - clamp(q_sat0, 0.0, 1.0)));
+        float q_sh = pow(clamp(1.0 - q_l0, 0.0, 1.0), 2.0);
+        float q_hi = pow(clamp(q_l0, 0.0, 1.0), 2.0);
+        q_c = mix(q_c, v3ShadowTint.rgb * max(q_l0, 0.05),
+                  q_sh * v3ShadowTintAmt * 0.01);
+        q_c = mix(q_c, v3HighTint.rgb * max(q_l0, 0.05),
+                  q_hi * v3HighTintAmt * 0.01);
+        q_c = max((q_c - 0.18) * (v3MidContrast * 0.01) + 0.18, vec3(0.0));
+        if (v3SoftClip > 0.01) {
+            float q_k = 1.0 - v3SoftClip * 0.005;
+            q_c = mix(q_c, vec3(q_k) + (q_c - q_k)
+                           / (1.0 + max(q_c - q_k, vec3(0.0))),
+                      step(vec3(q_k), q_c));
+        }
+    }
+    if (v3ShowOptics > 0.5) {
+        if (abs(v3Sharpen) > 0.01 || abs(v3Clarity) > 0.01
+            || abs(v3Texture) > 0.01 || v3EdgeDarken > 0.01
+            || v3EdgeLighten > 0.01) {
+            vec2 q_e = fx_uv(vec2(max(v3SharpenRadius, 0.25)));
+            float q_c0 = v3_lum(q_src);
+            float q_bl = 0.25 * (
+                v3_lum(fx_src(q_uv + vec2(q_e.x, 0.0)).rgb)
+              + v3_lum(fx_src(q_uv - vec2(q_e.x, 0.0)).rgb)
+              + v3_lum(fx_src(q_uv + vec2(0.0, q_e.y)).rgb)
+              + v3_lum(fx_src(q_uv - vec2(0.0, q_e.y)).rgb));
+            float q_hp = q_c0 - q_bl;
+            q_c += q_hp * (v3Sharpen * 0.01 + v3Texture * 0.005);
+            q_c += sign(q_hp) * sqrt(abs(q_hp)) * (v3Clarity * 0.005) * 0.25;
+            float q_edge = clamp(abs(q_hp) * 4.0, 0.0, 1.0);
+            q_c *= 1.0 - q_edge * v3EdgeDarken * 0.006;
+            q_c += q_edge * v3EdgeLighten * 0.0035;
+        }
+        if (v3GlowAmt > 0.01 || v3Halation > 0.01) {
+            vec3 q_glow = vec3(0.0);
+            for (int q_i = 0; q_i < 8; ++q_i) {
+                float q_ang = float(q_i) * 0.78539816;
+                vec2 q_off = fx_uv(vec2(cos(q_ang), sin(q_ang))
+                                   * v3GlowRadius * 0.5);
+                vec4 q_s = fx_src(q_uv + q_off);
+                q_glow += max(fx_straight(q_s).rgb
+                              - v3GlowThr * 0.01, vec3(0.0));
+            }
+            q_glow /= 8.0;
+            q_c += q_glow * v3GlowTint.rgb * (v3GlowAmt * 0.01);
+            q_c += q_glow * vec3(1.0, 0.25, 0.08) * (v3Halation * 0.01);
+        }
+        if (v3ChromaFringe > 0.01) {
+            vec2 q_dir = fx_rot(q_uv - vec2(0.5), v3ChromaAngle);
+            float q_r = pow(length(q_dir) * 1.4142,
+                            max(v3ChromaFalloff, 0.05));
+            vec2 q_off = fx_uv(vec2(v3ChromaFringe)) * q_dir * q_r * 2.0;
+            float q_k = clamp(v3ChromaFringe / 32.0, 0.0, 1.0);
+            q_c.r = mix(q_c.r, fx_straight(fx_src(q_uv + q_off)).r, q_k);
+            q_c.b = mix(q_c.b, fx_straight(fx_src(q_uv - q_off)).b, q_k);
+        }
+    }
+    float q_evo = v3EvoPhase + aurea.time.x * v3EvoSpeed;
+    if (v3ShowAnim > 0.5) {
+        if (v3GrainAmt > 0.01) {
+            vec2 q_gp = floor(fx_px(q_uv) / max(v3GrainSize, 0.1));
+            float q_t = floor(aurea.time.y) + floor(q_evo * 24.0);
+            float q_g = fx_hash(q_gp + q_t * 0.37
+                                + float(v3Seed) * 13.7) - 0.5;
+            vec3 q_gc = vec3(fx_hash(q_gp + 91.7 + q_t * 0.37),
+                             fx_hash(q_gp + 47.3 + q_t * 0.37),
+                             fx_hash(q_gp + 23.9 + q_t * 0.37)) - 0.5;
+            q_c += mix(vec3(q_g), q_gc, v3GrainColor * 0.01)
+                 * (v3GrainAmt * 0.01) * 0.35;
+        }
+        if (v3Flicker > 0.01) {
+            float q_f = fx_hash(vec2(
+                floor(aurea.time.x * v3FlickerSpeed + q_evo),
+                float(v3Seed)));
+            q_c *= 1.0 + (q_f - 0.5) * 2.0 * v3Flicker * 0.01;
+        }
+        if (v3Pulse > 0.01) {
+            float q_p = sin((aurea.time.x * v3PulseSpeed + q_evo)
+                            * 6.2831853 + v3PulsePhase * 0.0174533);
+            q_c *= 1.0 + q_p * v3Pulse * 0.005;
+        }
+    }
+    if (v3ShowAlpha > 0.5) {
+        q_c *= exp2(v3Exposure);
+        q_a = pow(clamp(q_a * v3AlphaGain * 0.01, 0.0, 1.0),
+                  1.0 / max(v3AlphaGamma, 0.05));
+        if (abs(v3AlphaChoke) > 0.01) {
+            vec2 q_e = fx_uv(vec2(abs(v3AlphaChoke)));
+            float q_na = 0.25 * (fx_src(q_uv + vec2(q_e.x, 0.0)).a
+                               + fx_src(q_uv - vec2(q_e.x, 0.0)).a
+                               + fx_src(q_uv + vec2(0.0, q_e.y)).a
+                               + fx_src(q_uv - vec2(0.0, q_e.y)).a);
+            q_a = v3AlphaChoke > 0.0 ? min(q_a, q_na) : max(q_a, q_na);
+        }
+        if (v3PremultFix > 0.01)
+            q_c = mix(q_c, q_c * max(q_a, 0.001), v3PremultFix * 0.01);
+        if (v3Posterize > 0.5) {
+            float q_lv = max(v3Posterize, 2.0);
+            q_c = floor(clamp(q_c, vec3(0.0), vec3(1.0)) * q_lv) / q_lv;
+        }
+        if (v3Dither > 0.01) {
+            float q_d = fx_hash(fx_px(q_uv) + float(v3Seed)) - 0.5;
+            q_c += q_d * (v3Dither * 0.01) / 32.0;
+        }
+    }
+    float q_mixk = v3ShowAlpha > 0.5 ? v3Mix * 0.01 : 1.0;
+    if (v3ShowMatte > 0.5 && v3Matte_connected) {
+        vec4 q_m = textureLod(v3Matte, q_uv, 0.0);
+        int q_mu = int(floor(v3MatteUse + 0.5));
+        float q_mv = q_mu == 0 ? v3_lum(fx_straight(q_m).rgb)
+                   : q_mu == 1 ? q_m.a : q_mu == 2 ? q_m.r
+                   : q_mu == 3 ? q_m.g : q_m.b;
+        if (v3MatteInvert > 0.5) q_mv = 1.0 - q_mv;
+        if (v3MatteFeather > 0.01 || abs(v3MatteChoke) > 0.01) {
+            vec2 q_e = fx_uv(vec2(max(max(v3MatteFeather,
+                                          abs(v3MatteChoke)), 0.5)));
+            float q_avg = 0.25 * (
+                textureLod(v3Matte, q_uv + vec2(q_e.x, 0.0), 0.0).a
+              + textureLod(v3Matte, q_uv - vec2(q_e.x, 0.0), 0.0).a
+              + textureLod(v3Matte, q_uv + vec2(0.0, q_e.y), 0.0).a
+              + textureLod(v3Matte, q_uv - vec2(0.0, q_e.y), 0.0).a);
+            q_mv = mix(q_mv, q_avg, clamp(v3MatteFeather * 0.01, 0.0, 1.0));
+            q_mv = clamp(q_mv + v3MatteChoke * 0.01, 0.0, 1.0);
+        }
+        q_mixk *= clamp(q_mv, 0.0, 1.0) * clamp(v3MatteOpacity * 0.01, 0.0, 1.0);
+    }
+    vec3 q_blended = q_c;
+    if (v3ShowAlpha > 0.5 && abs(v3BlendMode - 2.0) > 0.5) {
+        int q_bm = int(floor(v3BlendMode + 0.5));
+        float q_fx = q_bm == 0 ? 1.0 : q_bm == 1 ? 3.0 : q_bm == 3 ? 4.0
+                   : q_bm == 4 ? 5.0 : q_bm == 5 || q_bm == 10
+                   || q_bm == 13 ? 8.0 : q_bm == 6 ? 2.0 : q_bm == 7 ? 9.0
+                   : q_bm == 8 ? 10.0 : q_bm == 9 || q_bm == 14 ? 7.0
+                   : q_bm == 11 ? 11.0 : 0.0;
+        q_blended = q_bm == 12
+            ? q_src / max(vec3(1.0) - clamp(q_c, vec3(0.0), vec3(0.95)),
+                          vec3(0.05))
+            : q_bm >= 19 ? q_src
+            : fx_blend(max(q_src, vec3(0.0)), max(q_c, vec3(0.0)), q_fx);
+        if (q_bm >= 15 && q_bm <= 18) {
+            vec3 q_bh = fx_rgb2hsv(clamp(q_src, vec3(0.0), vec3(1.0)));
+            vec3 q_th = fx_rgb2hsv(clamp(q_c, vec3(0.0), vec3(1.0)));
+            if (q_bm == 15) q_bh.x = q_th.x;
+            if (q_bm == 16) q_bh.y = q_th.y;
+            if (q_bm == 17) { q_bh.x = q_th.x; q_bh.y = q_th.y; }
+            if (q_bm == 18) q_bh.z = q_th.z;
+            q_blended = fx_hsv2rgb(q_bh);
+        }
+    }
+    vec3 q_rgb = mix(max(q_src, vec3(0.0)), max(q_blended, vec3(0.0)), q_mixk);
+    float q_out_a = mix(q_src_p.a, q_a, q_mixk);
+    if (v3ShowAlpha > 0.5) {
+        q_out_a *= v3Opacity * 0.01;
+        int q_bm = int(floor(v3BlendMode + 0.5));
+        float q_eb = clamp(v3_lum(q_c), 0.0, 1.0);
+        if (q_bm == 19) q_out_a = clamp(q_src_p.a + q_eb, 0.0, 1.0);
+        if (q_bm == 20) q_out_a = clamp(q_src_p.a - q_eb, 0.0, 1.0);
+        if (q_bm == 21) q_out_a = clamp(q_src_p.a * q_eb, 0.0, 1.0);
+        if (q_bm == 22) q_out_a = q_eb;
+        if (q_bm == 23) q_out_a = q_a;
+        int q_cmp = int(floor(v3Compare + 0.5));
+        if (q_cmp == 1 && q_uv.x < v3ComparePos * 0.01) {
+            q_rgb = q_src; q_out_a = q_src_p.a;
+        }
+        if (q_cmp == 2) {
+            float q_w = smoothstep(v3ComparePos * 0.01 - 0.002,
+                                   v3ComparePos * 0.01 + 0.002, q_uv.x);
+            q_rgb = mix(q_src, q_rgb, q_w);
+            q_out_a = mix(q_src_p.a, q_out_a, q_w);
+        }
+    }
+    return vec4(max(q_rgb, vec3(0.0)) * clamp(q_out_a, 0.0, 1.0),
+                clamp(q_out_a, 0.0, 1.0));
+}
+"""
+
+_V3_BIAS_CHAN = r"""
+    if (biasEnable > 0.5
+        && (abs(biasHue) > 0.01 || abs(biasSat - 100.0) > 0.01
+            || abs(biasLight - 100.0) > 0.01)) {
+        vec3 q_hsv = fx_rgb2hsv(max(q_c, vec3(0.0)));
+        q_hsv.x = fract(q_hsv.x + biasHue / 360.0);
+        q_hsv.y = clamp(q_hsv.y * biasSat * 0.01, 0.0, 1.0);
+        q_hsv.z = max(q_hsv.z * biasLight * 0.01, 0.0);
+        q_c = fx_hsv2rgb(q_hsv);
+    }
+    if (chanEnable > 0.5) {
+        q_c *= vec3(chanR, chanG, chanB) * 0.01;
+        q_a = clamp(q_a * chanA * 0.01, 0.0, 1.0);
+    }
+"""
+
+
+def v3_post_glsl(slug):
+    mask = "1.0" if slug in ("fl-glow", "highlight") else "v3_hsl_mask(q_uv)"
+    bias = _V3_BIAS_CHAN if slug in _LENS else ""
+    return (_V3_POST.replace("V3_MASK_EXPR", mask)
+            .replace("V3_BIAS_CHAN", bias))
+
+
+# Rotating extension looks so presets exercise the v3 sections too.
+_V3_PRESET_LOOKS = [
+    dict(v3ShowColor=True, v3Vibrance=35, v3ShadowTint="#1B2A6B",
+         v3ShadowTintAmt=22, v3HighTint="#FFE3B3", v3HighTintAmt=18),
+    dict(v3ShowOptics=True, v3Sharpen=45, v3Clarity=30, v3Halation=35),
+    dict(v3ShowAnim=True, v3GrainAmt=18, v3GrainColor=25, v3Pulse=12),
+    dict(v3ShowColor=True, v3LiftB=0.04, v3GainR=112, v3MidContrast=112,
+         v3SoftClip=30),
+    dict(v3ShowOptics=True, v3GlowAmt=55, v3GlowRadius=42, v3ChromaFringe=6),
+    dict(v3ShowAlpha=True, v3Exposure=0.35, v3Dither=40),
+    dict(v3ShowColor=True, v3BlackPoint=0.03, v3WhitePoint=0.94,
+         v3Vibrance=-25),
+    dict(v3ShowAnim=True, v3Flicker=14, v3FlickerSpeed=12, v3GrainAmt=24),
+    dict(v3ShowOptics=True, v3EdgeDarken=30, v3Texture=40, v3Sharpen=30),
+    dict(v3ShowColor=True, v3GammaR=1.12, v3GammaB=0.9, v3GainB=108),
+    dict(v3ShowAlpha=True, v3Posterize=24, v3Exposure=-0.2),
+    dict(v3ShowAnim=True, v3Pulse=22, v3PulseSpeed=0.6, v3EvoSpeed=0.5),
+    dict(v3ShowOptics=True, v3Halation=70, v3GlowAmt=35,
+         v3GlowTint="#FFB37F"),
+]
+
+
+def v3_apply(slug, params, presets):
+    """Insert completion + extension params, order originals first,
+    relabel to manual names, augment presets. Returns (params, presets)."""
+    ids = {q["id"] for q in params}
+    completion = [q for q in _completion_params(slug) if q["id"] not in ids]
+    ids |= {q["id"] for q in completion}
+    extension = [q for q in _extension_params() if q["id"] not in ids]
+    for q in params:
+        if q["id"] in RELABEL and RELABEL[q["id"]]:
+            q["label"] = RELABEL[q["id"]]
+        if q["id"] == "amount":
+            q["label"] = ("Intensity (%)" if slug == "highlight"
+                          else "Amount (%)")
+        if q["id"] == "showMode" and "Selected Footage" not in q["options"]:
+            q["options"] = q["options"] + ["Selected Footage"]
+        if q["id"] == "colorBiasEnable":
+            q["label"] = "Color Bias: enable"
+            q["default"] = True
+        if q["id"] == "selectionEnable":
+            q["label"] = "Selection: enable"
+    # First-screen order: core controls before Show/layer pickers
+    # (usability rule); ORIGINAL_ORDER still drives the AEP mapping.
+    first = dict(ORIGINAL_ORDER)
+    first["fl-glow"] = [i for i in ORIGINAL_ORDER["fl-glow"]
+                        if i != "showMode"][:6] + ["showMode"] + \
+        [i for i in ORIGINAL_ORDER["fl-glow"] if i != "showMode"][6:]
+    first["highlight"] = [i for i in ORIGINAL_ORDER["highlight"]
+                          if i != "showMode"][:6] + ["showMode"] + \
+        [i for i in ORIGINAL_ORDER["highlight"] if i != "showMode"][6:]
+    first["volumetrics"] = [i for i in ORIGINAL_ORDER["volumetrics"]
+                            if i != "showMode"][:8] + ["showMode"] + \
+        [i for i in ORIGINAL_ORDER["volumetrics"] if i != "showMode"][8:]
+    first["flair"] = ["lightPos", "intensity", "coreSize", "coreIntensity",
+                      "ghostCount", "haloRadius", "streakCount", "threshold",
+                      "blendMode", "showMode", "biasHue", "biasSat",
+                      "biasLight", "chanR", "chanG", "chanB", "chanA"]
+    first["lenscare"] = ["irisRadius", "focalPoint", "focalFromPoint",
+                         "focalPointPos", "irisShape", "irisRotation",
+                         "highlightBoost", "highlightThreshold",
+                         "gammaCorrection", "depthLayer"]
+    first["depth-of-field"] = ["depthSourceMode", "focusPoint", "focalPoint",
+                               "irisRadius", "irisShape", "irisRotation",
+                               "highlightBoost", "highlightThreshold",
+                               "gammaCorrection", "depthLayer"]
+    orig = first.get(slug, [])
+    comp_ids = {q["id"] for q in completion}
+    ext_ids = {q["id"] for q in extension}
+
+    def key(item):
+        idx, q = item
+        if q["id"] in orig:
+            return (0, orig.index(q["id"]))
+        if q["id"] in comp_ids:
+            return (1, idx)
+        if q["id"] in ext_ids:
+            return (3, idx)
+        return (2, idx)
+
+    all_params = params + completion + extension
+    all_params = [q for _, q in sorted(enumerate(all_params), key=key)]
+    # Presets: add rotating v3 looks (explicit preset values win).
+    n = 0
+    for pr in presets:
+        if pr["name"] == "Default":
+            continue
+        look = _V3_PRESET_LOOKS[n % len(_V3_PRESET_LOOKS)]
+        n += 1
+        for k, v in look.items():
+            pr["set"].setdefault(k, v)
+    return all_params, presets
+
+
 def preset(name, **kw):
     slug = re.sub(r"[^a-z0-9]+", "-", name.lower()).strip("-")
     return {"id": slug, "name": name, "set": kw}
@@ -1019,17 +1757,8 @@ def preset(name, **kw):
 def plug(slug, name, category, summary, params, presets, passes, margin):
     """passes: list of (scale, glsl_body). Targets/inputs wired automatically."""
     params = params + [dict(q) for q in COMMON_PARAMS]
-    # Self-audit: main controls first. Layer pickers (unconnected by
-    # default) must not bury the controls that shape the default look.
-    _front = {"lenscare": ["irisRadius", "focalPoint", "irisShape",
-                           "highlightBoost", "depthLayer", "depthChannel"],
-              "amiga-rules": ["origin", "orientation", "plane", "size",
-                              "repeatX", "repeatY", "sourceLayer"],
-              "out-of-focus": ["radius", "irisShape", "highlightBoost",
-                               "backgroundDistortion", "apertureLayer"]}
-    if slug in _front:
-        order = {pid: i for i, pid in enumerate(_front[slug])}
-        params = sorted(params, key=lambda q: order.get(q["id"], 99))
+    # v3: originals first in manual order, completion, extensions last.
+    params, presets = v3_apply(slug, params, presets)
     # Self-audit: presets must be distinct looks (>=8 changed params).
     # Fill missing finishing values from curated grades; explicit wins.
     _ids = {q["id"] for q in params}
@@ -1148,7 +1877,7 @@ PLUGINS.append(plug(
         (0.5, OWN_COMMON + OWN_EDGE + OWN_PYR + ownl_COMMON + r"""
 vec4 aurea_main(vec2 uv) {
     vec4 c = own_down(aurea_source, uv, 1.0);
-    return ownl_extract(c, selStart * 0.01, selEnd * 0.01,
+    return ownl_extract(c, uv, selStart * 0.01, selEnd * 0.01,
                         selClimax * 0.01, selSoften * 0.01,
                         selOffset * 0.01, softKnee, highlightClamp);
 }
@@ -2010,8 +2739,10 @@ vec4 aurea_main(vec2 uv) {
     vec4 blurred = ownb_box_axis(fxa, uv, vec2(0.0, 1.0), r,
                                  own_taps(quality), grad_sign);
     vec4 straight = fx_straight(blurred);
-    straight.rgb *= vec3(channelR, channelG, channelB) * 0.01;
-    straight.a = clamp(straight.a * (channelA * 0.01), 0.0, 1.0);
+    if (channelEnable > 0.5) {
+        straight.rgb *= vec3(channelR, channelG, channelB) * 0.01;
+        straight.a = clamp(straight.a * (channelA * 0.01), 0.0, 1.0);
+    }
     if (colorBiasEnable > 0.5) {
         vec3 hsv = fx_rgb2hsv(max(straight.rgb, vec3(0.0)));
         hsv.x = fract(hsv.x + colorBiasHue / 360.0);
@@ -2498,7 +3229,7 @@ PLUGINS.append(plug(
         (0.5, OWN_COMMON + OWN_EDGE + OWN_PYR + ownl_COMMON + r"""
 vec4 aurea_main(vec2 uv) {
     vec4 c = own_down(aurea_source, uv, 1.0);
-    return ownl_extract(c, selStart * 0.01, selEnd * 0.01,
+    return ownl_extract(c, uv, selStart * 0.01, selEnd * 0.01,
                         selClimax * 0.01, selSoften * 0.01,
                         selOffset * 0.01, softKnee, highlightClamp);
 }
@@ -2713,8 +3444,10 @@ vec4 aurea_main(vec2 uv) {
         vec4(channelR, channelG, channelB, channelA) * 0.01,
         colorBiasHue, colorBiasSaturation, colorBiasLightness);
     float q_sel = own_selection(q_src, selectionStart * 0.01,
-                                selectionEnd * 0.01, 0.5,
-                                selectionSoftness * 0.01, 0.0);
+                                selectionEnd * 0.01,
+                                selectionClimax * 0.01,
+                                selectionSoftness * 0.01,
+                                selectionOffset * 0.01);
     if (transparencySelection > 0.5) q_sel *= q_src.a;
     float q_k = q_hold * q_sel * (opacity * 0.01)
               * (1.0 - blendWithOriginal * 0.01);
@@ -2824,8 +3557,10 @@ vec4 aurea_main(vec2 uv) {
     float softR = clamp(sourceSoftness * 0.35, 0.5, 24.0);
     vec4 c = own_down(aurea_source, uv, softR);
     vec4 bright = ownl_bright(c, threshold, softKnee, 3.0);
-    float trans = ownl_range_select(1.0 - c.a, transStart * 0.01,
-                                    transEnd * 0.01, transClimax * 0.01,
+    float trans = ownl_range_select(1.0 - c.a,
+                                    (transStart + transOffset) * 0.01,
+                                    (transEnd + transOffset) * 0.01,
+                                    transClimax * 0.01,
                                     transSoften * 0.01);
     return vec4(bright.rgb * trans, c.a);
 }
@@ -2900,8 +3635,10 @@ vec4 aurea_main(vec2 uv) {
     }
     rays = ownl_bias(max(rays, vec3(0.0)), biasHue, biasSat, biasLight);
     vec4 eff = ownl_chan(vec4(rays, rays4.a), chanR, chanG, chanB, chanA);
-    float trans = ownl_range_select(1.0 - src.a, transStart * 0.01,
-                                    transEnd * 0.01, transClimax * 0.01,
+    float trans = ownl_range_select(1.0 - src.a,
+                                    (transStart + transOffset) * 0.01,
+                                    (transEnd + transOffset) * 0.01,
+                                    transClimax * 0.01,
                                     transSoften * 0.01);
     return ownl_composite(src, eff, blendMode, opacity, showMode,
                           vec3(trans));
@@ -3052,8 +3789,8 @@ def descriptions(name, summary):
 
 
 def validate_local(p):
-    assert 40 <= len(p["params"]) <= 65, (p["slug"], len(p["params"]))
-    assert len(p["presets"]) >= 12, p["slug"]
+    assert 90 <= len(p["params"]) <= 160, (p["slug"], len(p["params"]))
+    assert len(p["presets"]) == 14, p["slug"]
     assert len(p["category"]) <= 32, p["category"]
     ids = [q["id"] for q in p["params"]]
     assert len(set(ids)) == len(ids), p["slug"]
@@ -3075,6 +3812,47 @@ def validate_local(p):
                 assert isinstance(val, list) and len(val) == 2, (p["slug"], key)
             elif q["type"] == "bool":
                 assert isinstance(val, bool), (p["slug"], key, val)
+
+
+
+def write_aep_mapping():
+    """docs/aep/mine_frischluft.json. No public AE matchNames were found
+    for Frischluft effects (searched 2026-12-19), so aeMatchName is null
+    rather than invented; aeLabel records the manual label for originals.
+    scale: AE value = AUREA value * scale (selection/focal grey levels
+    are 0-255 in AE, percent here)."""
+    out = []
+    for p in PLUGINS:
+        orig = set(ORIGINAL_ORDER.get(p["slug"], []))
+        comp = {q["id"] for q in _completion_params(p["slug"])}
+        entries = []
+        for q in p["params"]:
+            label = q["label"]
+            unit = None
+            if label.endswith(")") and "(" in label:
+                unit = label[label.rfind("(") + 1:-1]
+            scale = 2.55 if q["id"].startswith(
+                ("sel", "selection", "trans", "focalPoint")) \
+                and q["type"] == "float" else 1
+            entries.append({
+                "id": q["id"], "aeMatchName": None,
+                "aeLabel": AE_LABELS.get(q["id"]),
+                "unit": unit, "scale": scale,
+                "extension": q["id"] not in orig and q["id"] not in comp,
+            })
+        out.append({
+            "pluginId": f"community.frischluft.{p['slug']}",
+            "slug": p["slug"], "aeMatchName": None, "aeName": p["name"],
+            "matchNameVerified": False,
+            "matchNameConfidence": "no public matchName found; "
+                "needs sample AEP verification",
+            "params": entries,
+        })
+    path = ROOT / "docs" / "aep" / "mine_frischluft.json"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(out, indent=1, ensure_ascii=False) + "\n",
+                    encoding="utf-8")
+    print(f"aep mapping: {path.relative_to(ROOT)} ({len(out)} effects)")
 
 
 def main():
@@ -3099,7 +3877,11 @@ def main():
                 assert body.count("vec4 aurea_main(vec2 uv)") == 1, p["slug"]
                 body = body.replace("vec4 aurea_main(vec2 uv)",
                                     "vec4 own_effect_main(vec2 uv)")
-                body = body.rstrip() + "\n" + OWN_FINISH
+                finish = OWN_FINISH.replace("vec4 aurea_main(vec2 uv)",
+                                            "vec4 v3_finish_main(vec2 uv)")
+                body = (body.rstrip() + "\n" + finish + v3_post_glsl(p["slug"])
+                        + "\nvec4 aurea_main(vec2 uv) {\n"
+                        + "    return v3_post(v3_finish_main(uv), uv);\n}\n")
             text = (f"// {p['name']} - {shader}\n"
                     f"// Generated by tools/batches/frischluft.py; "
                     f"edit that generator, not this file.\n"
@@ -3108,7 +3890,7 @@ def main():
         manifest = {
             "aureaPlugin": 3.1,
             "id": f"community.frischluft.{p['slug']}",
-            "version": "1.1.0",
+            "version": "3.0.0",
             "author": "aurea-plugins (independent implementation)",
             "name": {"en": p["name"], "pt-BR": p["name"]},
             "description": descriptions(p["name"], p["summary"]),
@@ -3130,6 +3912,7 @@ def main():
             encoding="utf-8")
         print(f"{p['slug']}: {len(p['params'])} params, "
               f"{len(p['presets'])} presets, {n} pass(es), margin {p['margin']}")
+    write_aep_mapping()
 
 
 if __name__ == "__main__":
