@@ -415,7 +415,7 @@ vec4 aurea_main(vec2 uv) {
     if (gpuRendering > 2.5) c = fx_lin(floor(fx_srgb(c) * 255.0 + 0.5) / 255.0);
     else if (gpuRendering > 0.5 && gpuRendering < 1.5) c = floor(c * 1024.0 + 0.5) / 1024.0;
     vec4 q_out = fx_out(vec4(max(c, vec3(0.0)), a));
-    if (xOutShow > 0.5 && xCompareMode > 0.5) {
+    if (xCompareMode > 0.5) {
         int q_cm = int(floor(xCompareMode + 0.5));
         if (q_cm == 1) {
             vec2 q_uv2 = vec2(fract(uv.x * 2.0), uv.y);

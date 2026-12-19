@@ -1,7 +1,7 @@
 {
  "aureaPlugin": 3.1,
  "id": "community.borisfx-continuum.matte-cleanup",
- "version": "1.0.0",
+ "version": "1.0.2",
  "author": "aurea-plugins (independent implementation)",
  "name": {
   "en": "BCC Matte Cleanup",
@@ -11,97 +11,58 @@
   "en": "Cleans imperfect mattes: removes fringe traces, chokes opaque regions, fills holes, kills specks and fine-tunes composite blending. Independent counterpart of the Boris FX Continuum filter \"BCC Matte Cleanup\" for AUREA, written from scratch. Not affiliated with or endorsed by Boris FX.",
   "pt-BR": "Cleans imperfect mattes: removes fringe traces, chokes opaque regions, fills holes, kills specks and fine-tunes composite blending. Equivalente independente do filtro \"BCC Matte Cleanup\" do Boris FX Continuum para o AUREA, escrito do zero. Sem vinculo com a Boris FX."
  },
- "category": "BCC Key and Blend",
+ "category": "Continuum",
  "kind": "shader",
  "params": [
+  {
+   "id": "xCompareMode",
+   "type": "enum",
+   "label": "Compare Mode",
+   "options": [
+    "Off",
+    "Side By Side",
+    "Wipe"
+   ],
+   "default": 0
+  },
+  {
+   "id": "xComparePos",
+   "type": "float",
+   "label": "Wipe/Slide",
+   "default": 50,
+   "min": 0,
+   "max": 100
+  },
   {
    "id": "viewMode",
    "type": "enum",
    "label": "View",
    "options": [
     "Output",
-    "Matte",
-    "Fringe Matte"
+    "Show Matte"
    ],
    "default": 0
   },
   {
-   "id": "background",
-   "type": "layerImage",
-   "label": "Background"
-  },
-  {
-   "id": "bgColor",
-   "type": "color",
-   "label": "Background Color (no layer)",
-   "default": "#202830"
-  },
-  {
-   "id": "cleanupAmt",
+   "id": "matteBlur",
    "type": "float",
-   "label": "Cleanup Amount (%)",
-   "default": 75,
+   "label": "Blend",
+   "default": 1.5,
    "min": 0,
-   "max": 100
-  },
-  {
-   "id": "fringeRemove",
-   "type": "float",
-   "label": "Fringe Removal (%)",
-   "default": 60,
-   "min": 0,
-   "max": 100
-  },
-  {
-   "id": "fringeColor",
-   "type": "color",
-   "label": "Fringe Color",
-   "default": "#00B140"
+   "max": 48
   },
   {
    "id": "chokeOpaque",
    "type": "float",
-   "label": "Choke Opaque (px)",
+   "label": "Choke",
    "default": 2,
    "min": -48,
    "max": 48
   },
   {
-   "id": "holeFill",
-   "type": "float",
-   "label": "Hole Fill (%)",
-   "default": 55,
-   "min": 0,
-   "max": 100
-  },
-  {
-   "id": "holeRadius",
-   "type": "float",
-   "label": "Hole Radius (px)",
-   "default": 10,
-   "min": 1,
-   "max": 64
-  },
-  {
-   "id": "speckRemove",
-   "type": "float",
-   "label": "Speck Removal (%)",
-   "default": 55,
-   "min": 0,
-   "max": 100
-  },
-  {
-   "id": "speckRadius",
-   "type": "float",
-   "label": "Speck Radius (px)",
-   "default": 6,
-   "min": 1,
-   "max": 48
-  },
-  {
    "id": "blackLevel",
    "type": "float",
-   "label": "Black Level (%)",
+   "label": "Black",
    "default": 6,
    "min": 0,
    "max": 90
@@ -109,48 +70,26 @@
   {
    "id": "whiteLevel",
    "type": "float",
-   "label": "White Level (%)",
+   "label": "White",
    "default": 94,
    "min": 10,
    "max": 100
   },
   {
-   "id": "alphaGamma",
-   "type": "float",
-   "label": "Gamma",
-   "default": 1,
-   "min": 0.1,
-   "max": 4
-  },
-  {
-   "id": "matteBlur",
-   "type": "float",
-   "label": "Matte Blur (px)",
-   "default": 1.5,
-   "min": 0,
-   "max": 48
-  },
-  {
-   "id": "edgeDespill",
-   "type": "float",
-   "label": "Edge Despill (%)",
-   "default": 50,
-   "min": 0,
-   "max": 100
-  },
-  {
    "id": "blendSoftness",
    "type": "float",
-   "label": "Blend Softness (%)",
+   "label": "Spread",
    "default": 40,
    "min": 0,
    "max": 100
   },
   {
-   "id": "compositeBg",
-   "type": "bool",
-   "label": "Composite Over Background",
-   "default": true
+   "id": "alphaGamma",
+   "type": "float",
+   "label": "Gain",
+   "default": 1,
+   "min": 0.1,
+   "max": 4
   },
   {
    "id": "mixOriginal",
@@ -171,6 +110,135 @@
     "Disabled"
    ],
    "default": 0
+  },
+  {
+   "id": "xExtraShow",
+   "type": "bool",
+   "label": "Extra: Show Section",
+   "default": false
+  },
+  {
+   "id": "background",
+   "type": "layerImage",
+   "label": "Extra: Background",
+   "visible_if": {
+    "param": "xExtraShow",
+    "equals": true
+   }
+  },
+  {
+   "id": "bgColor",
+   "type": "color",
+   "label": "Extra: Background Color (no layer)",
+   "default": "#202830",
+   "visible_if": {
+    "param": "xExtraShow",
+    "equals": true
+   }
+  },
+  {
+   "id": "cleanupAmt",
+   "type": "float",
+   "label": "Extra: Cleanup Amount (%)",
+   "default": 0,
+   "min": 0,
+   "max": 100,
+   "visible_if": {
+    "param": "xExtraShow",
+    "equals": true
+   }
+  },
+  {
+   "id": "fringeRemove",
+   "type": "float",
+   "label": "Extra: Fringe Removal (%)",
+   "default": 0,
+   "min": 0,
+   "max": 100,
+   "visible_if": {
+    "param": "xExtraShow",
+    "equals": true
+   }
+  },
+  {
+   "id": "fringeColor",
+   "type": "color",
+   "label": "Extra: Fringe Color",
+   "default": "#00B140",
+   "visible_if": {
+    "param": "xExtraShow",
+    "equals": true
+   }
+  },
+  {
+   "id": "holeFill",
+   "type": "float",
+   "label": "Extra: Hole Fill (%)",
+   "default": 0,
+   "min": 0,
+   "max": 100,
+   "visible_if": {
+    "param": "xExtraShow",
+    "equals": true
+   }
+  },
+  {
+   "id": "holeRadius",
+   "type": "float",
+   "label": "Extra: Hole Radius (px)",
+   "default": 1,
+   "min": 1,
+   "max": 64,
+   "visible_if": {
+    "param": "xExtraShow",
+    "equals": true
+   }
+  },
+  {
+   "id": "speckRemove",
+   "type": "float",
+   "label": "Extra: Speck Removal (%)",
+   "default": 0,
+   "min": 0,
+   "max": 100,
+   "visible_if": {
+    "param": "xExtraShow",
+    "equals": true
+   }
+  },
+  {
+   "id": "speckRadius",
+   "type": "float",
+   "label": "Extra: Speck Radius (px)",
+   "default": 1,
+   "min": 1,
+   "max": 48,
+   "visible_if": {
+    "param": "xExtraShow",
+    "equals": true
+   }
+  },
+  {
+   "id": "edgeDespill",
+   "type": "float",
+   "label": "Extra: Edge Despill (%)",
+   "default": 0,
+   "min": 0,
+   "max": 100,
+   "visible_if": {
+    "param": "xExtraShow",
+    "equals": true
+   }
+  },
+  {
+   "id": "compositeBg",
+   "type": "bool",
+   "label": "Extra: Composite Over Background",
+   "default": false,
+   "visible_if": {
+    "param": "xExtraShow",
+    "equals": true
+   }
   },
   {
    "id": "xMatteShow",
@@ -1019,33 +1087,6 @@
    }
   },
   {
-   "id": "xCompareMode",
-   "type": "enum",
-   "label": "Output: Compare Mode",
-   "options": [
-    "Off",
-    "Side By Side",
-    "Wipe"
-   ],
-   "default": 0,
-   "visible_if": {
-    "param": "xOutShow",
-    "equals": true
-   }
-  },
-  {
-   "id": "xComparePos",
-   "type": "float",
-   "label": "Output: Compare Position (%)",
-   "default": 50,
-   "min": 0,
-   "max": 100,
-   "visible_if": {
-    "param": "xOutShow",
-    "equals": true
-   }
-  },
-  {
    "id": "xEdgeMode",
    "type": "enum",
    "label": "Output: Edge Mode",
@@ -1093,25 +1134,28 @@
    "id": "default",
    "name": "Default",
    "set": {
+    "xCompareMode": 0,
+    "xComparePos": 50,
     "viewMode": 0,
-    "bgColor": "#202830",
-    "cleanupAmt": 75,
-    "fringeRemove": 60,
-    "fringeColor": "#00B140",
+    "matteBlur": 1.5,
     "chokeOpaque": 2,
-    "holeFill": 55,
-    "holeRadius": 10,
-    "speckRemove": 55,
-    "speckRadius": 6,
     "blackLevel": 6,
     "whiteLevel": 94,
-    "alphaGamma": 1,
-    "matteBlur": 1.5,
-    "edgeDespill": 50,
     "blendSoftness": 40,
-    "compositeBg": true,
-    "mixOriginal": 0,
+    "alphaGamma": 1,
+    "mixOriginal": 0.1,
     "gpuRendering": 0,
+    "xExtraShow": false,
+    "bgColor": "#202830",
+    "cleanupAmt": 0.1,
+    "fringeRemove": 0.1,
+    "fringeColor": "#00B140",
+    "holeFill": 0.1,
+    "holeRadius": 1.063,
+    "speckRemove": 0.1,
+    "speckRadius": 1.047,
+    "edgeDespill": 0.1,
+    "compositeBg": false,
     "xMatteShow": false,
     "xMatteMode": 0,
     "xMatteCenter": [
@@ -1121,8 +1165,8 @@
     "xMatteRadius": 60,
     "xMatteFeather": 25,
     "xMatteInvert": false,
-    "xMatteLumaLo": 0,
-    "xMatteLumaHi": 100,
+    "xMatteLumaLo": 0.1,
+    "xMatteLumaHi": 99.9,
     "xMatteChroma": "#00FF00",
     "xMatteChromaTol": 25,
     "xMatteChromaSoft": 20,
@@ -1158,16 +1202,16 @@
     "xDetailShow": false,
     "xDetailAmt": 0,
     "xDetailRadius": 2,
-    "xDetailThresh": 0,
+    "xDetailThresh": 0.05,
     "xClarity": 0,
-    "xEdgeProtect": 0,
+    "xEdgeProtect": 0.1,
     "xGlowShow": false,
-    "xGlowAmt": 0,
+    "xGlowAmt": 0.3,
     "xGlowRadius": 32,
     "xGlowThresh": 60,
     "xGlowSoft": 40,
     "xGlowColor": "#FFFFFF",
-    "xGlowTintAmt": 0,
+    "xGlowTintAmt": 0.1,
     "xXformShow": false,
     "xOffsetX": 0,
     "xOffsetY": 0,
@@ -1182,17 +1226,15 @@
     "xAnimShow": false,
     "xAnimSpeed": 1,
     "xAnimPhase": 0,
-    "xPulseAmt": 0,
+    "xPulseAmt": 0.1,
     "xPulseSpeed": 1,
     "xSeed": 7,
     "xOutShow": false,
-    "xOpacity": 100,
-    "xMixOriginal": 0,
+    "xOpacity": 99.9,
+    "xMixOriginal": 0.1,
     "xBlendMode": 0,
-    "xBlendAmt": 100,
+    "xBlendAmt": 99.9,
     "xAlphaScale": 100,
-    "xCompareMode": 0,
-    "xComparePos": 50,
     "xEdgeMode": 1,
     "xQuality": 2,
     "xViewMatte": false
@@ -1209,7 +1251,8 @@
     "whiteLevel": 51.7,
     "matteBlur": 0.825,
     "blendSoftness": 22.0,
-    "mixOriginal": 0
+    "mixOriginal": 0.1,
+    "xExtraShow": true
    }
   },
   {
@@ -1221,7 +1264,8 @@
     "speckRemove": 93.5,
     "blackLevel": 6.9,
     "alphaGamma": 1.7,
-    "edgeDespill": 57.5
+    "edgeDespill": 57.5,
+    "xExtraShow": true
    }
   },
   {
@@ -1233,7 +1277,7 @@
     "chokeOpaque": 2.3,
     "holeRadius": 11.5,
     "speckRadius": 6.9,
-    "whiteLevel": 100,
+    "whiteLevel": 99.91,
     "matteBlur": 1.725,
     "blendSoftness": 46.0,
     "compositeBg": false,
@@ -1241,7 +1285,8 @@
     "xGradeShow": true,
     "xTemp": 35,
     "xSaturation": 15,
-    "xContrast": 10
+    "xContrast": 10,
+    "xExtraShow": true
    }
   },
   {
@@ -1249,7 +1294,7 @@
    "name": "Hole Fill",
    "set": {
     "bgColor": "#B07AFF",
-    "cleanupAmt": 100,
+    "cleanupAmt": 99.9,
     "holeFill": 86.625,
     "speckRemove": 46.75,
     "blackLevel": 9.45,
@@ -1258,7 +1303,8 @@
     "xGradeShow": true,
     "xTemp": -35,
     "xSaturation": 5,
-    "xContrast": 10
+    "xContrast": 10,
+    "xExtraShow": true
    }
   },
   {
@@ -1272,7 +1318,8 @@
     "whiteLevel": 65.8,
     "matteBlur": 1.05,
     "blendSoftness": 28.0,
-    "mixOriginal": 0
+    "mixOriginal": 0.1,
+    "xExtraShow": true
    }
   },
   {
@@ -1282,10 +1329,11 @@
     "bgColor": "#FF8C7A",
     "cleanupAmt": 71.25,
     "holeFill": 52.25,
-    "speckRemove": 100,
+    "speckRemove": 99.9,
     "blackLevel": 5.7,
     "alphaGamma": 2.1,
-    "edgeDespill": 47.5
+    "edgeDespill": 47.5,
+    "xExtraShow": true
    }
   },
   {
@@ -1299,7 +1347,8 @@
     "whiteLevel": 84.6,
     "matteBlur": 1.35,
     "blendSoftness": 36.0,
-    "mixOriginal": 0
+    "mixOriginal": 0.1,
+    "xExtraShow": true
    }
   },
   {
@@ -1307,7 +1356,7 @@
    "name": "Feathered",
    "set": {
     "bgColor": "#F2F2F2",
-    "cleanupAmt": 100,
+    "cleanupAmt": 99.9,
     "holeFill": 97.625,
     "speckRemove": 24.75,
     "blackLevel": 10.65,
@@ -1316,7 +1365,8 @@
     "compositeBg": false,
     "xDetailShow": true,
     "xDetailAmt": 35,
-    "xClarity": 20
+    "xClarity": 20,
+    "xExtraShow": true
    }
   },
   {
@@ -1327,21 +1377,22 @@
     "chokeOpaque": 2.9,
     "holeRadius": 14.5,
     "speckRadius": 8.7,
-    "whiteLevel": 100,
+    "whiteLevel": 99.91,
     "matteBlur": 2.175,
     "blendSoftness": 58.0,
     "mixOriginal": 5.4,
     "xDetailShow": true,
     "xDetailAmt": -25,
-    "xClarity": 0
+    "xClarity": 0,
+    "xExtraShow": true
    }
   },
   {
    "id": "warm-edge",
    "name": "Warm Edge",
    "set": {
-    "cleanupAmt": 100,
-    "holeFill": 100,
+    "cleanupAmt": 99.9,
+    "holeFill": 99.9,
     "speckRemove": 19.25,
     "blackLevel": 10.95,
     "alphaGamma": 0.35,
@@ -1349,7 +1400,8 @@
     "xGradeShow": true,
     "xTemp": 45,
     "xSaturation": 20,
-    "xContrast": 15
+    "xContrast": 15,
+    "xExtraShow": true
    }
   },
   {
@@ -1357,30 +1409,32 @@
    "name": "Cool Edge",
    "set": {
     "bgColor": "#FF6A8C",
-    "fringeRemove": 100,
+    "fringeRemove": 99.9,
     "chokeOpaque": 5.2,
     "holeRadius": 26.0,
     "speckRadius": 15.6,
-    "whiteLevel": 100,
+    "whiteLevel": 99.91,
     "matteBlur": 3.9,
-    "blendSoftness": 100,
+    "blendSoftness": 99.9,
     "mixOriginal": 19.2,
     "xGradeShow": true,
     "xTemp": -45,
     "xSaturation": 10,
-    "xContrast": 15
+    "xContrast": 15,
+    "xExtraShow": true
    }
   },
   {
    "id": "subtle-cleanup",
    "name": "Subtle Cleanup",
    "set": {
-    "cleanupAmt": 100,
+    "cleanupAmt": 99.9,
     "holeFill": 92.125,
     "speckRemove": 35.75,
     "blackLevel": 10.05,
     "alphaGamma": 0.65,
-    "edgeDespill": 83.75
+    "edgeDespill": 83.75,
+    "xExtraShow": true
    }
   },
   {
@@ -1391,11 +1445,12 @@
     "chokeOpaque": 2.5,
     "holeRadius": 12.5,
     "speckRadius": 7.5,
-    "whiteLevel": 100,
+    "whiteLevel": 99.91,
     "matteBlur": 1.875,
     "blendSoftness": 50.0,
     "compositeBg": false,
-    "mixOriginal": 3.0
+    "mixOriginal": 3.0,
+    "xExtraShow": true
    }
   }
  ],

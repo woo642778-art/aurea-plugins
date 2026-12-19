@@ -236,16 +236,16 @@ vec4 cxv3_core(vec2 uv) {
            + vec2(float(seed) * 9.7, float(seed) * 4.3) + t * 0.11;
     int nt = int(floor(noiseType + 0.5));
     float n;
-    if (nt == 1) n = b7_ridged(p, octaves);
+    if (nt == 1) n = b7_ridged(p, octavesN);
     else if (nt == 2) {
         vec2 vid; float vedge;
         float vd = fx_voronoi(p * 2.4, vid, vedge);
         n = clamp(1.0 - vd * 1.15 + vedge * 0.35, 0.0, 1.0);
     } else if (nt == 3) {
         vec2 w = vec2(b7_fbm(p + t * 0.05, 4.0), b7_fbm(p + 5.2 - t * 0.04, 4.0)) - 0.5;
-        n = b7_fbm(p + w * warpAmount / 28.0, octaves);
-    } else if (nt == 4) n = abs(b7_fbm(p, octaves) * 2.0 - 1.0);
-    else n = b7_fbm(p, octaves);
+        n = b7_fbm(p + w * warpAmount / 28.0, octavesN);
+    } else if (nt == 4) n = abs(b7_fbm(p, octavesN) * 2.0 - 1.0);
+    else n = b7_fbm(p, octavesN);
     n = clamp((n - noiseBrightness / 140.0) * (0.5 + noiseContrast / 55.0) + 0.42, 0.0, 1.0);
     if (posterizeSteps > 1.5) n = floor(n * posterizeSteps) / max(posterizeSteps - 1.0, 1.0);
     if (invertNoise > 0.5) n = 1.0 - n;
@@ -370,7 +370,7 @@ vec4 aurea_main(vec2 uv) {
     q_c = mix(max(q_c, vec3(0.0)), q_orig.rgb, q_mo);
     q_a = mix(q_a, q_orig.a, q_mo);
     if (xOutShow > 0.5) q_a = clamp(q_a * (xAlphaScale / 100.0) * (xOpacity / 100.0), 0.0, 1.0);
-    int q_cm = xOutShow > 0.5 ? int(floor(xCompareMode + 0.5)) : 0;
+    int q_cm = int(floor(xCompareMode + 0.5));
     if (q_cm == 1) { float q_s = step(xComparePos / 100.0, uv.x); q_c = mix(q_orig.rgb, q_c, q_s); q_a = mix(q_orig.a, q_a, q_s); }
     if (q_cm == 2) { float q_s = smoothstep(xComparePos / 100.0 - 0.002, xComparePos / 100.0 + 0.002, uv.x); q_c = mix(q_orig.rgb, q_c, q_s); q_a = mix(q_orig.a, q_a, q_s); }
     return fx_out(vec4(max(q_c, vec3(0.0)), q_a));

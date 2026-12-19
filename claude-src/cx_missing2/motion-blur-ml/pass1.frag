@@ -234,17 +234,12 @@ vec4 cx2_finish(vec4 eff, vec2 uv){
     col=floor(clamp(col,0.0,1.0)*(lv-1.0)+0.5)/(lv-1.0); }
   if(extDither>0.01) col+=(fx_hash(fx_px(uv))-0.5)*extDither*0.01*0.06;
   vec4 outc=vec4(max(col,vec3(0.0)),clamp(al,0.0,1.0));
-  if(extCompareOn>0.5){
+  if(extCompareMode>0.5){
     float pos=extComparePos*0.01;
-    if(extCompareMode<0.5){ if(uv.x<pos) outc=src;
-      if(abs(uv.x-pos)*aurea.region.z<extCompareLine) outc=vec4(vec3(1.0),1.0); }
-    else if(extCompareMode<1.5){ if(uv.y<pos) outc=src;
-      if(abs(uv.y-pos)*aurea.region.w<extCompareLine) outc=vec4(vec3(1.0),1.0); }
-    else if(extCompareMode<2.5){
+    if(extCompareMode<1.5){
       vec2 suv=vec2(uv.x<0.5?uv.x*2.0:(uv.x-0.5)*2.0,uv.y);
-      if(uv.x<0.5) outc=fx_straight(fx_src(suv));
-      if(abs(uv.x-0.5)*aurea.region.z<extCompareLine) outc=vec4(vec3(1.0),1.0); }
-    else outc=vec4(abs(outc.rgb-src.rgb)*2.0,1.0);
+      if(uv.x<0.5) outc=fx_straight(fx_src(suv)); }
+    else if(uv.x<pos) outc=src;
   }
   return fx_out(outc);
 }
