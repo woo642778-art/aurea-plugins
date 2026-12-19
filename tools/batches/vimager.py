@@ -1,5 +1,14 @@
 #!/usr/bin/env python3
-"""Generator: Vimager Bundle (8 effects) — quality rebuild.
+"""Generator: Vimager Bundle (8 effects) — quality rebuild + v3 pass.
+
+V3: complete documented original control sets first (SpeedX Frame
+Number, ScaleUp Fast/Bicubic/Nearest modes, ColorX per-custom-colour
+HSL+density, DeepClear Blend, FacePro AI Mask approx. option), then
+48 functional extension params/effect (Detail / Colour Ext / Matte /
+Output) behind visible_if section toggles, neutral defaults so promo
+looks are unchanged. Totals 100-122 params. Writes
+plugins/<slug>/ plus docs/aep/mine_vimager.json (AE matchNames are
+not publicly documented for Vimager; recorded as null).
 
 Independent, from-scratch AUREA counterparts of the Vimager tools SpeedX,
 ScaleUp, StyleX, ContrastUp, ClearPlus, ColorX, DeepClear and FacePro.
@@ -26,9 +35,15 @@ BLEND = ["Normal", "Add", "Multiply", "Screen", "Overlay", "Soft Light",
 QUALITY = ["Low", "Medium", "High", "Ultra"]
 
 
-def F(pid, label, default, lo, hi):
-    return {"id": pid, "type": "float", "label": label,
-            "default": default, "min": lo, "max": hi}
+def _vis(d, sec):
+    if sec:
+        d["visible_if"] = {"param": sec, "equals": True}
+    return d
+
+
+def F(pid, label, default, lo, hi, sec=None):
+    return _vis({"id": pid, "type": "float", "label": label,
+                 "default": default, "min": lo, "max": hi}, sec)
 
 
 def I(pid, label, default, lo, hi):
@@ -36,26 +51,29 @@ def I(pid, label, default, lo, hi):
             "default": default, "min": lo, "max": hi}
 
 
-def B(pid, label, default=False):
-    return {"id": pid, "type": "bool", "label": label, "default": default}
+def B(pid, label, default=False, sec=None):
+    return _vis({"id": pid, "type": "bool", "label": label,
+                 "default": default}, sec)
 
 
-def E(pid, label, options, default=0):
-    return {"id": pid, "type": "enum", "label": label,
-            "options": options, "default": default}
+def E(pid, label, options, default=0, sec=None):
+    return _vis({"id": pid, "type": "enum", "label": label,
+                 "options": options, "default": default}, sec)
 
 
-def C(pid, label, default):
-    return {"id": pid, "type": "color", "label": label, "default": default}
+def C(pid, label, default, sec=None):
+    return _vis({"id": pid, "type": "color", "label": label,
+                 "default": default}, sec)
 
 
-def Pt(pid, label, default):
-    return {"id": pid, "type": "point", "label": label, "default": default}
+def Pt(pid, label, default, sec=None):
+    return _vis({"id": pid, "type": "point", "label": label,
+                 "default": default}, sec)
 
 
-def A(pid, label, default=0):
-    return {"id": pid, "type": "angle", "label": label,
-            "default": default, "min": -360, "max": 360}
+def A(pid, label, default=0, sec=None):
+    return _vis({"id": pid, "type": "angle", "label": label,
+                 "default": default, "min": -360, "max": 360}, sec)
 
 
 def Gradient(pid, label):
@@ -332,12 +350,225 @@ vec4 aurea_main(vec2 uv) {
 """, 0.25, ())
 
 
+
+# ---- v3 extension sections (neutral defaults, visible_if toggles) -------
+def ext_params():
+    D, Cc, M, O = ("showExtDetail", "showExtColor", "showExtMatte",
+                   "showExtOutput")
+    return [
+        B(D, "Show Detail Section"),
+        F("extSharpen", "Detail: Sharpen (%)", 0, 0, 300, D),
+        F("extSharpenRadius", "Detail: Sharpen Radius (px)", 2, 0.5, 20, D),
+        F("extSharpenThresh", "Detail: Sharpen Threshold (%)", 4, 0, 100, D),
+        F("extClarity", "Detail: Clarity (%)", 0, -100, 100, D),
+        F("extClarityRadius", "Detail: Clarity Radius (px)", 24, 2, 200, D),
+        F("extEdgeGlow", "Detail: Edge Glow (%)", 0, 0, 300, D),
+        C("extEdgeColor", "Detail: Edge Glow Colour", "#FFFFFF", D),
+        F("extEdgeThresh", "Detail: Edge Threshold (%)", 12, 0, 100, D),
+        F("extTexture", "Detail: Texture Enhance (%)", 0, 0, 200, D),
+        F("extTextureScale", "Detail: Texture Scale (px)", 3, 0.5, 24, D),
+        B(Cc, "Show Colour Ext Section"),
+        F("extVibrance", "Colour Ext: Vibrance (%)", 0, -100, 150, Cc),
+        F("extBlackPoint", "Colour Ext: Black Point (%)", 0, -50, 50, Cc),
+        F("extWhitePoint", "Colour Ext: White Point (%)", 100, 50, 150, Cc),
+        C("extShadowTint", "Colour Ext: Shadow Tint", "#1A2A4A", Cc),
+        F("extShadowTintAmt", "Colour Ext: Shadow Tint (%)", 0, 0, 100, Cc),
+        C("extHighlightTint", "Colour Ext: Highlight Tint", "#FFE8C8", Cc),
+        F("extHighlightTintAmt", "Colour Ext: Highlight Tint (%)", 0, 0, 100, Cc),
+        F("extSplitBalance", "Colour Ext: Split Balance (%)", 0, -100, 100, Cc),
+        E("extChannelMix", "Colour Ext: Channel Mix",
+          ["Normal", "Swap R-B", "Swap R-G", "Swap G-B", "Mono Red",
+           "Mono Green", "Mono Blue"], 0, Cc),
+        F("extFade", "Colour Ext: Fade (%)", 0, 0, 100, Cc),
+        F("extDensity", "Colour Ext: Density (%)", 0, -100, 100, Cc),
+        F("extFilmToe", "Colour Ext: Film Toe (%)", 0, 0, 100, Cc),
+        F("extFilmShoulder", "Colour Ext: Film Shoulder (%)", 0, 0, 100, Cc),
+        B(M, "Show Matte Section"),
+        F("extAlphaGain", "Matte: Alpha Gain (%)", 100, 0, 400, M),
+        F("extAlphaGamma", "Matte: Alpha Gamma", 1.0, 0.2, 3.0, M),
+        F("extAlphaChoke", "Matte: Choke (px)", 0, -20, 20, M),
+        F("extAlphaFeather", "Matte: Feather (px)", 0, 0, 40, M),
+        E("extMaskSource", "Matte: Mask Source",
+          ["None", "Source Alpha", "Source Luma", "Inverse Luma",
+           "Effect Alpha"], 0, M),
+        F("extMaskAmount", "Matte: Mask Amount (%)", 100, 0, 100, M),
+        F("extMaskSoftness", "Matte: Mask Softness (%)", 10, 0, 100, M),
+        B("extMaskInvert", "Matte: Invert Mask", False, M),
+        C("extBgColor", "Matte: Background Colour", "#000000", M),
+        F("extBgAmount", "Matte: Background Amount (%)", 0, 0, 100, M),
+        B(O, "Show Output Section"),
+        F("extScale", "Output: Scale (%)", 100, 10, 400, O),
+        Pt("extOffset", "Output: Offset", [0.5, 0.5], O),
+        A("extRotation", "Output: Rotation", 0, O),
+        E("extFlip", "Output: Flip",
+          ["None", "Flip Horizontal", "Flip Vertical", "Flip Both"], 0, O),
+        F("extCaAmount", "Output: Chromatic Aberration (px)", 0, 0, 40, O),
+        A("extCaAngle", "Output: CA Angle", 0, O),
+        F("extPosterizeLevels", "Output: Posterize Levels", 256, 2, 256, O),
+        F("extPosterizeMix", "Output: Posterize Mix (%)", 0, 0, 100, O),
+        F("extDither", "Output: Dither (%)", 0, 0, 100, O),
+        F("extScanlines", "Output: Scanlines (%)", 0, 0, 100, O),
+        F("extScanScale", "Output: Scanline Scale (px)", 3, 1, 24, O),
+        F("extPixelate", "Output: Pixelate (px)", 1, 1, 64, O),
+    ]
+
+
+EXT_GLSL = r"""
+// ---- v3 extension layer (Detail / Colour Ext / Matte / Output) ----
+vec4 aurea_main(vec2 uv) {
+    vec2 q_p = uv - vec2(0.5);
+    if (showExtOutput > 0.5) {
+        q_p = fx_rot(q_p, -extRotation) /
+              max(extScale * 0.01, 0.01);
+        int q_flip = int(floor(extFlip + 0.5));
+        if (q_flip == 1) q_p.x = -q_p.x;
+        else if (q_flip == 2) q_p.y = -q_p.y;
+        else if (q_flip == 3) q_p = -q_p;
+        q_p += extOffset - vec2(0.5);
+    }
+    vec2 q_suv = q_p + vec2(0.5);
+    if (showExtOutput > 0.5 && extPixelate > 1.01) {
+        vec2 q_px = fx_px(q_suv);
+        q_suv = fx_uv((floor(q_px / extPixelate) + 0.5) * extPixelate);
+    }
+    vec4 q_c = fx_straight(vm_base_main(q_suv));
+    if (showExtOutput > 0.5 && extCaAmount > 0.01) {
+        vec2 q_ca = fx_dir(extCaAngle) * extCaAmount;
+        vec4 q_r = fx_straight(vm_base_main(q_suv + fx_uv(q_ca)));
+        vec4 q_b = fx_straight(vm_base_main(q_suv - fx_uv(q_ca)));
+        q_c = vec4(q_r.r, q_c.g, q_b.b, q_c.a);
+    }
+    vec4 q_src = fx_straight(fx_src(q_suv));
+    if (showExtDetail > 0.5) {
+        float q_r = max(extSharpenRadius, 0.5);
+        vec3 q_blur = (fx_straight(fx_src(q_suv + fx_uv(vec2(q_r, 0.0)))).rgb +
+                       fx_straight(fx_src(q_suv - fx_uv(vec2(q_r, 0.0)))).rgb +
+                       fx_straight(fx_src(q_suv + fx_uv(vec2(0.0, q_r)))).rgb +
+                       fx_straight(fx_src(q_suv - fx_uv(vec2(0.0, q_r)))).rgb) * 0.25;
+        vec3 q_hp = q_src.rgb - q_blur;
+        float q_gate = smoothstep(extSharpenThresh * 0.002,
+                                  extSharpenThresh * 0.002 + 0.05,
+                                  length(q_hp));
+        q_c.rgb += q_hp * extSharpen * 0.01 * q_gate * q_c.a;
+        float q_cr = max(extClarityRadius, 1.0);
+        vec3 q_cblur = (fx_straight(fx_src(q_suv + fx_uv(vec2(q_cr, 0.0)))).rgb +
+                        fx_straight(fx_src(q_suv - fx_uv(vec2(q_cr, 0.0)))).rgb +
+                        fx_straight(fx_src(q_suv + fx_uv(vec2(0.0, q_cr)))).rgb +
+                        fx_straight(fx_src(q_suv - fx_uv(vec2(0.0, q_cr)))).rgb) * 0.25;
+        float q_mid = clamp(1.0 - abs(clamp(fx_luma(q_c.rgb), 0.0, 1.0) -
+                                      0.5) * 1.6, 0.0, 1.0);
+        q_c.rgb += (q_src.rgb - q_cblur) * extClarity * 0.01 * q_mid *
+                   q_c.a;
+        float q_edge = clamp(length(vm_sobel(q_suv, 2.0)) * 2.2, 0.0, 1.0);
+        float q_eg = smoothstep(extEdgeThresh * 0.01,
+                                extEdgeThresh * 0.01 + 0.35, q_edge);
+        q_c.rgb += extEdgeColor.rgb * q_eg * extEdgeGlow * 0.01;
+        float q_tex = fx_fbm(fx_px(q_suv) / max(extTextureScale, 0.5) +
+                             float(seed) * 0.61, 3) - 0.5;
+        q_c.rgb += q_hp * q_tex * extTexture * 0.02 * q_c.a;
+    }
+    if (showExtColor > 0.5) {
+        float q_lum = fx_luma(q_c.rgb);
+        float q_sat = clamp(length(q_c.rgb - vec3(q_lum)) * 2.4, 0.0, 1.0);
+        q_c.rgb = vec3(q_lum) + (q_c.rgb - vec3(q_lum)) *
+                  (1.0 + extVibrance * 0.01 * (1.0 - q_sat));
+        float q_lo = extBlackPoint * 0.01;
+        float q_hi = max(extWhitePoint * 0.01, q_lo + 0.05);
+        q_c.rgb = clamp((q_c.rgb - q_lo) / (q_hi - q_lo), 0.0, 4.0);
+        float q_bal = extSplitBalance * 0.005;
+        float q_sh = clamp(1.0 - q_lum * 2.0 + q_bal, 0.0, 1.0);
+        float q_hl = clamp(q_lum * 2.0 - 1.0 + q_bal, 0.0, 1.0);
+        q_c.rgb = mix(q_c.rgb, extShadowTint.rgb * (0.25 + q_lum * 1.4),
+                      q_sh * extShadowTintAmt * 0.01);
+        q_c.rgb = mix(q_c.rgb, extHighlightTint.rgb * (0.25 + q_lum * 1.1),
+                      q_hl * extHighlightTintAmt * 0.01);
+        int q_mix = int(floor(extChannelMix + 0.5));
+        if (q_mix == 1) q_c.rgb = q_c.bgr;
+        else if (q_mix == 2) q_c.rgb = q_c.grb;
+        else if (q_mix == 3) q_c.rgb = q_c.rbg;
+        else if (q_mix == 4) q_c.rgb = vec3(q_c.r);
+        else if (q_mix == 5) q_c.rgb = vec3(q_c.g);
+        else if (q_mix == 6) q_c.rgb = vec3(q_c.b);
+        q_c.rgb = mix(q_c.rgb, vec3(0.18) + q_c.rgb * 0.72,
+                      extFade * 0.01);
+        q_c.rgb = pow(max(q_c.rgb, vec3(0.0)),
+                      vec3(exp(extDensity * 0.008)));
+        float q_toe = extFilmToe * 0.01;
+        q_c.rgb = mix(q_c.rgb, q_c.rgb * q_c.rgb * (3.0 - 2.0 * q_c.rgb),
+                      q_toe * (1.0 - smoothstep(0.0, 0.5, q_lum)));
+        float q_sho = extFilmShoulder * 0.01;
+        q_c.rgb = mix(q_c.rgb, q_c.rgb / (q_c.rgb + vec3(0.45)) * 1.45,
+                      q_sho * smoothstep(0.5, 1.0, q_lum));
+    }
+    if (showExtMatte > 0.5) {
+        float q_a = pow(clamp(q_c.a, 0.0, 1.0),
+                        1.0 / max(extAlphaGamma, 0.05)) *
+                    extAlphaGain * 0.01;
+        float q_rad = abs(extAlphaChoke) + extAlphaFeather;
+        if (q_rad > 0.01) {
+            vec2 q_o = fx_uv(vec2(q_rad, q_rad));
+            float q_nb = (fx_src(q_suv + q_o).a + fx_src(q_suv - q_o).a +
+                          fx_src(q_suv + vec2(q_o.x, -q_o.y)).a +
+                          fx_src(q_suv + vec2(-q_o.x, q_o.y)).a) * 0.25;
+            float q_target = extAlphaChoke > 0.0
+                ? min(q_a, q_nb * extAlphaGain * 0.01)
+                : max(q_a, q_nb * extAlphaGain * 0.01);
+            q_a = mix(q_a, q_target,
+                      clamp(0.35 + extAlphaFeather * 0.02, 0.0, 1.0));
+        }
+        int q_ms = int(floor(extMaskSource + 0.5));
+        if (q_ms != 0) {
+            float q_m = q_ms == 1 ? q_src.a
+                : q_ms == 2 ? clamp(fx_luma(q_src.rgb), 0.0, 1.0)
+                : q_ms == 3 ? 1.0 - clamp(fx_luma(q_src.rgb), 0.0, 1.0)
+                : q_c.a;
+            float q_soft = max(extMaskSoftness * 0.01, 0.001);
+            q_m = smoothstep(0.5 - q_soft, 0.5 + q_soft, q_m);
+            if (extMaskInvert > 0.5) q_m = 1.0 - q_m;
+            q_a *= mix(1.0, q_m, extMaskAmount * 0.01);
+        }
+        q_c.a = clamp(q_a, 0.0, 1.0);
+        q_c.rgb = mix(q_c.rgb, extBgColor.rgb,
+                      extBgAmount * 0.01 * (1.0 - q_c.a));
+        q_c.a = mix(q_c.a, 1.0, extBgAmount * 0.01);
+    }
+    if (showExtOutput > 0.5) {
+        if (extPosterizeMix > 0.01) {
+            float q_lv = max(extPosterizeLevels - 1.0, 1.0);
+            vec3 q_post = floor(fx_srgb(max(q_c.rgb, vec3(0.0))) * q_lv +
+                                0.5) / q_lv;
+            q_c.rgb = mix(q_c.rgb, fx_lin(q_post), extPosterizeMix * 0.01);
+        }
+        q_c.rgb += vec3((vm_ign(fx_px(uv) + float(seed) * 7.3) - 0.5) *
+                        extDither * 0.002);
+        float q_scan = 0.5 + 0.5 * sin(fx_px(uv).y * 6.2831853 /
+                                       max(extScanScale, 1.0));
+        q_c.rgb *= 1.0 - q_scan * extScanlines * 0.008;
+    }
+    return fx_out(q_c);
+}
+"""
+
+
 PLUGINS = []
 
 
 def plugin(slug, name, category, summary, core_params, preset_list,
            final_body, margin, groups=(), p1=None, p2=None, uses=None):
-    params = core_params + finishing(set(groups))
+    params = core_params + finishing(set(groups)) + ext_params()
+    assert final_body.count("vec4 aurea_main(vec2 uv)") == 1, slug
+    final_body = (final_body.replace("vec4 aurea_main(vec2 uv)",
+                                     "vec4 vm_base_main(vec2 uv)")
+                  + EXT_GLSL)
+    # Showcase the extension sections in a few existing presets.
+    enrich = {2: {"showExtDetail": True, "extSharpen": 55,
+                  "extClarity": 35},
+              6: {"showExtColor": True, "extVibrance": 30,
+                  "extFilmShoulder": 35},
+              10: {"showExtOutput": True, "extDither": 18,
+                   "extPosterizeLevels": 64, "extPosterizeMix": 25}}
+    preset_list = [dict(pr, set={**pr["set"], **enrich.get(i, {})})
+                   for i, pr in enumerate(preset_list)]
     glow = GLOW_PASS if "glow" in groups else REF_PASS
     passes = [p1, p2, glow,
               (final_body, None, ("fxa", "fxb", "fxc"))]
@@ -418,11 +649,12 @@ plugin(
     core_params=[
         E("retimeMode", "Retime Mode", ["Speed Ratio", "Frame Number"], 0),
         F("speedRatio", "Speed Ratio (x)", 0.5, 0.1, 4.0),
-        F("targetFps", "Target Frame Rate (fps)", 60, 12, 240),
-        F("sourceFps", "Source Frame Rate (fps)", 24, 8, 120),
+        F("frameNumber", "Frame Number", 0, 0, 100000),
         E("interpMode", "Interpolation Mode",
           ["Smooth", "Sharp", "Nearest", "Blend"], 1),
         F("motionBlur", "Motion Blur (%)", 100, 0, 400),
+        F("targetFps", "Target Frame Rate (fps)", 60, 12, 240),
+        F("sourceFps", "Source Frame Rate (fps)", 24, 8, 120),
         F("interpPhase", "Interpolation Phase (%)", 50, 0, 100),
         B("autoPhase", "Auto Phase From Ratio", False),
         F("searchRadius", "Motion Search Radius (px)", 32, 4, 96),
@@ -463,7 +695,8 @@ plugin(
         ("Smooth Slow-Mo", {"speedRatio": 0.5, "interpMode": 0,
                             "motionBlur": 120, "motionSmooth": 70,
                             "detailRestore": 15}),
-        ("24 to 120 fps", {"retimeMode": 1, "targetFps": 120,
+        ("24 to 120 fps", {"retimeMode": 1, "frameNumber": 27,
+                           "targetFps": 120,
                            "sourceFps": 24, "autoPhase": True,
                            "motionBlur": 80}),
         ("Speed Ramp Blur", {"speedRatio": 2.0, "motionBlur": 300,
@@ -522,6 +755,8 @@ vec4 aurea_main(vec2 uv) {
     float ratio = int(floor(retimeMode + 0.5)) == 1
         ? sourceFps / max(targetFps, 1.0) : speedRatio;
     float phase = interpPhase * 0.01;
+    if (int(floor(retimeMode + 0.5)) == 1 && frameNumber > 0.5)
+        phase = fract(frameNumber * sourceFps / max(targetFps, 1.0));
     if (autoPhase > 0.5)
         phase = fract(aurea.time.y * abs(1.0 - ratio) + 0.5);
     int mode = int(floor(interpMode + 0.5));
@@ -622,7 +857,8 @@ plugin(
              "reconstruction filtering, guided detail reconstruction, "
              "noise and block reduction with clean edges."),
     core_params=[
-        E("scaleMode", "Mode", ["Sharp", "Cartoon"], 0),
+        E("scaleMode", "Mode", ["Sharp", "Cartoon", "Fast", "Bicubic",
+                               "Nearest"], 0),
         F("scaleFactor", "Scale Factor (x)", 2.0, 1.0, 10.0),
         E("reconstructMode", "Reconstruction",
           ["Bicubic", "Lanczos", "Bilinear", "Nearest", "Smooth"], 0),
@@ -731,6 +967,8 @@ vec4 aurea_main(vec2 uv) {
     vec2 px = fx_px(uv);
     int recon = int(floor(reconstructMode + 0.5));
     int mode = int(floor(scaleMode + 0.5));
+    if (mode == 3) recon = 0;
+    else if (mode == 4) recon = 3;
     // --- reconstruction from the simulated low-resolution grid ----------
     vec3 rgb = orig.rgb;
     if (scaleFactor > 1.05 && recon != 4) {
@@ -753,6 +991,7 @@ vec4 aurea_main(vec2 uv) {
     } else if (recon == 4) {
         rgb = mix(orig.rgb, base.rgb, 0.55);
     }
+    if (mode == 2) rgb = mix(rgb, base.rgb, 0.18);  // Fast mode
     // --- guided base + multi-band detail with coring ----------------------
     vec3 midBand = orig.rgb - base.rgb;
     float localVar = dot(midBand, midBand);
@@ -906,15 +1145,15 @@ plugin(
              "chroma blend and luma blend controls."),
     core_params=[
         E("styleMode", "Mode", ["Cartoon", "Style Transfer"], 0),
+        Layer("styleRef", "Style Reference Layer"),
+        F("styleScale", "Style Scale (%)", 50, 0, 100),
+        F("chromaBlend", "Chroma Blend (%)", 55, 0, 100),
+        F("lumaBlend", "Luma Blend (%)", 45, 0, 100),
+        F("styleStrength", "Style Strength (%)", 90, 0, 100),
         E("stylePreset", "Style", ["Cartoon", "Anime", "Comic", "Drawing",
                                    "Painting", "Oil Painting",
                                    "Watercolour", "Halftone", "Pencil",
                                    "Neon Poster", "Vintage Print"], 0),
-        Layer("styleRef", "Style Reference Layer"),
-        F("styleScale", "Style Scale (%)", 50, 0, 100),
-        F("styleStrength", "Style Strength (%)", 90, 0, 100),
-        F("chromaBlend", "Chroma Blend (%)", 55, 0, 100),
-        F("lumaBlend", "Luma Blend (%)", 45, 0, 100),
         F("smoothAmount", "Smoothing Amount (%)", 75, 0, 100),
         F("smoothRadius", "Smoothing Radius (px)", 9, 2, 40),
         F("rangeSigma", "Range Sigma (%)", 26, 4, 80),
@@ -1672,20 +1911,23 @@ plugin(
     core_params=[
         E("colorMode", "Mode", ["Hue", "Hue Custom", "Saturation",
                                 "Lightness", "Advanced"], 0),
-        F("hueRangeWidth", "Hue Range Width (%)", 55, 15, 100),
-        F("maskFeather", "Mask Feather (%)", 55, 0, 100),
         *_hsld("reds", "Reds"),
         *_hsld("greens", "Greens"),
         *_hsld("blues", "Blues"),
         *_hsld("cyans", "Cyans"),
         *_hsld("magentas", "Magentas"),
         *_hsld("yellows", "Yellows"),
+        F("hueRangeWidth", "Hue Range Width (%)", 55, 15, 100),
+        F("maskFeather", "Mask Feather (%)", 55, 0, 100),
         C("customColor1", "Custom Colour 1", "#C2402E"),
         C("customColor2", "Custom Colour 2", "#2E7AC2"),
         C("customColor3", "Custom Colour 3", "#3FA34D"),
         F("customRange1", "Custom Range 1 (%)", 40, 5, 100),
         F("customRange2", "Custom Range 2 (%)", 40, 5, 100),
         F("customRange3", "Custom Range 3 (%)", 40, 5, 100),
+        *_hsld("custom1", "Custom 1"),
+        *_hsld("custom2", "Custom 2"),
+        *_hsld("custom3", "Custom 3"),
         F("rangeHue", "Range Hue (deg)", 0, -90, 90),
         F("rangeSat", "Range Saturation (%)", 0, -100, 150),
         F("rangeLight", "Range Lightness (%)", 0, -100, 100),
@@ -1735,7 +1977,8 @@ plugin(
         ("Neon Night", {"magentasSat": 85, "bluesSat": 80,
                         "cyansSat": 75, "contrast": 22,
                         "brightness": -4}),
-        ("Custom Brand Colour", {"colorMode": 1, "rangeSat": 60,
+        ("Custom Brand Colour", {"colorMode": 1, "custom1Sat": 55,
+                                 "custom1Density": 20, "rangeSat": 60,
                                  "rangeDensity": 25,
                                  "customRange1": 30}),
         ("Lift Shadows Colour", {"colorMode": 3, "lightLow": 0,
@@ -1810,12 +2053,19 @@ vec4 aurea_main(vec2 uv) {
         vec3 c1 = vm_rgb2hsl(fx_srgb(customColor1.rgb));
         vec3 c2 = vm_rgb2hsl(fx_srgb(customColor2.rgb));
         vec3 c3 = vm_rgb2hsl(fx_srgb(customColor3.rgb));
-        w = max(w, cx_hue_weight(hue, c1.x, customRange1,
-                                 maskFeather, sat));
-        w = max(w, cx_hue_weight(hue, c2.x, customRange2,
-                                 maskFeather, sat));
-        w = max(w, cx_hue_weight(hue, c3.x, customRange3,
-                                 maskFeather, sat));
+        float w1 = cx_hue_weight(hue, c1.x, customRange1,
+                                 maskFeather, sat);
+        float w2 = cx_hue_weight(hue, c2.x, customRange2,
+                                 maskFeather, sat);
+        float w3 = cx_hue_weight(hue, c3.x, customRange3,
+                                 maskFeather, sat);
+        rgb = vm_hsld(rgb, custom1Hue, custom1Sat, custom1Light,
+                      custom1Density, w1);
+        rgb = vm_hsld(rgb, custom2Hue, custom2Sat, custom2Light,
+                      custom2Density, w2);
+        rgb = vm_hsld(rgb, custom3Hue, custom3Sat, custom3Light,
+                      custom3Density, w3);
+        w = max(w1, max(w2, w3));
         rgb = vm_hsld(rgb, rangeHue, rangeSat, rangeLight,
                       rangeDensity, w);
         maskShow = w;
@@ -1875,6 +2125,7 @@ plugin(
         F("denoiseAmount", "Denoise (%)", 50, 0, 100),
         F("contrastAmount", "Contrast (%)", 35, -50, 120),
         F("histogramAmount", "Histogram (%)", 35, 0, 100),
+        F("blendAmount", "Blend (%)", 100, 0, 100),
         A("motionAngle", "Motion Angle", 90),
         F("motionLength", "Motion Length (px)", 12, 2, 64),
         F("defocusRadius", "Defocus Radius (px)", 6, 1, 32),
@@ -2066,6 +2317,7 @@ vec4 aurea_main(vec2 uv) {
     float lo = blackPoint * 0.01;
     float hi = max(whitePoint * 0.01, lo + 0.05);
     rgb = clamp((rgb - lo) / (hi - lo), 0.0, 4.0) * mix(1.0, hi, 0.35);
+    rgb = mix(orig.rgb, rgb, blendAmount * 0.01);
     int view = int(floor(viewMode + 0.5));
     if (view == 1) rgb = vec3(clamp(length(orig.rgb - guided) * 3.2,
                                     0.0, 1.0));
@@ -2094,8 +2346,8 @@ plugin(
              "natural skin smoothing with detail kept, whitening, shine "
              "removal and skin colour correction."),
     core_params=[
-        E("maskMode", "Mask Mode", ["Skin Color", "External Mask",
-                                    "None"], 0),
+        E("maskMode", "Mask Mode", ["AI Mask (Approx)", "Skin Color",
+                                    "External Mask", "None"], 0),
         Layer("externalMask", "External Mask Layer"),
         F("blemishRemoval", "Blemish Removal (%)", 50, 0, 100),
         F("smoothing", "Skin Smoothing (%)", 50, 0, 100),
@@ -2165,7 +2417,7 @@ plugin(
         ("Soft Dream", {"smoothing": 72, "glowAmount": 65,
                         "brightness": 8, "contrast": -10,
                         "detailsAmount": 35}),
-        ("External Mask", {"maskMode": 1, "blemishRemoval": 65,
+        ("External Mask", {"maskMode": 2, "blemishRemoval": 65,
                            "smoothing": 60, "maskFeather": 70}),
         ("Mask Debug", {"viewMode": 1, "skinSensitivity": 70}),
     ),
@@ -2182,14 +2434,16 @@ vec4 aurea_main(vec2 uv) {
     // --- mask ------------------------------------------------------------------
     int mm = int(floor(maskMode + 0.5));
     float mask = 1.0;
-    if (mm == 0) {
+    if (mm <= 1) {
         float maskOrig = vm_skin(orig.rgb, skinSensitivity);
         float maskBlur = vm_skin(mid.rgb, skinSensitivity);
         mask = mix(maskOrig, maskBlur, maskFeather * 0.01);
         mask = smoothstep(maskThreshold * 0.01 - maskExpand * 0.003,
                           maskThreshold * 0.01 + 0.35 -
                           maskExpand * 0.003, mask);
-    } else if (mm == 1 && externalMask_connected) {
+        // AI Mask approx: extra edge-aware refinement (no learned model)
+        if (mm == 0) mask *= 1.0 - edge * 0.45;
+    } else if (mm == 2 && externalMask_connected) {
         vec4 em = textureLod(externalMask, uv, 0.0);
         mask = clamp(fx_luma(fx_straight(em).rgb) * em.a +
                      em.a * 0.0, 0.0, 1.0);
@@ -2288,12 +2542,15 @@ vec4 aurea_main(vec2 uv) {
 def check_plugin(p):
     by_id = {q["id"]: q for q in p["params"]}
     assert len(by_id) == len(p["params"]), (p["slug"], "duplicate param id")
-    assert 50 <= len(p["params"]) <= 65, (p["slug"], len(p["params"]))
+    assert 90 <= len(p["params"]) <= 160, (p["slug"], len(p["params"]))
     assert len(p["presets"]) == 14, (p["slug"], len(p["presets"]))
     assert len(p["category"]) <= 32, p["category"]
     bodies = HELPERS + make_post(p["groups"]) + "\n".join(
         body for body, _s, _i in p["passes"])
     for q in p["params"]:
+        if "visible_if" in q:
+            assert q["visible_if"]["param"] in by_id, (p["slug"], q["id"])
+            assert q["visible_if"]["equals"] is True
         assert len(q["label"]) <= 48, (p["slug"], q["label"])
         assert len(q["id"]) <= 32, (p["slug"], q["id"])
         assert re.search(rf"\b{re.escape(q['id'])}\b", bodies), \
@@ -2312,6 +2569,80 @@ def check_plugin(p):
                 assert isinstance(val, list) and len(val) == 2, (key, val)
             elif q["type"] == "bool":
                 assert isinstance(val, bool), (key, val)
+
+
+
+# Documented original controls (research/vimager_other_a.md); everything
+# else is an extension. AE matchNames for Vimager effects are not
+# publicly documented (searched 2026-12-19), so they stay null rather
+# than guessed; a sample AEP is needed to verify.
+ORIGINAL_IDS = {
+    "speedx": {"retimeMode", "speedRatio", "frameNumber", "interpMode",
+               "motionBlur"},
+    "scaleup": {"scaleMode", "scaleFactor"},
+    "stylex": {"styleMode", "styleRef", "styleScale", "chromaBlend",
+               "lumaBlend"},
+    "contrastup": {"contrastAmount", "shadowsAmount", "midtonesAmount",
+                   "highlightsAmount", "histogramAmount"},
+    "clearplus": {"dehazeAmount", "dehazeMode", "shadowsAmount",
+                  "highlightsAmount", "histogramAmount",
+                  "whiteBalanceTemp", "whiteBalanceTint",
+                  "detailsAmount"},
+    "colorx": ({"colorMode", "customColor1", "customColor2",
+                "customColor3", "customRange1", "customRange2",
+                "customRange3", "rangeHue", "rangeSat", "rangeLight",
+                "rangeDensity", "satLow", "satHigh", "lightLow",
+                "lightHigh", "advColor", "advHueRange", "advSatLow",
+                "advSatHigh", "advLumLow", "advLumHigh", "advInvert"} |
+               {f"{c}{s}" for c in ("reds", "greens", "blues", "cyans",
+                                     "magentas", "yellows", "custom1",
+                                     "custom2", "custom3")
+                for s in ("Hue", "Sat", "Light", "Density")}),
+    "deepclear": {"deblurMode", "deblurAmount", "denoiseAmount",
+                  "contrastAmount", "histogramAmount", "blendAmount"},
+    "facepro": {"maskMode", "externalMask", "blemishRemoval",
+                "smoothing", "detailsAmount", "whitening",
+                "shineRemoval", "skinHue", "skinSaturation",
+                "skinLightness", "skinDensity", "skinContrast"},
+}
+
+
+def write_aep():
+    entries = []
+    for p in PLUGINS:
+        originals = ORIGINAL_IDS[p["slug"]]
+        params = []
+        for q in p["params"]:
+            is_orig = q["id"] in originals
+            unit = None
+            m = re.search(r"\(([^)]*)\)\s*$", q["label"])
+            if m:
+                unit = m.group(1)
+            params.append({
+                "id": q["id"],
+                "aeMatchName": None,
+                "aeLabel": (re.sub(r"\s*\([^)]*\)\s*$", "", q["label"])
+                            if is_orig else None),
+                "unit": unit if is_orig else None,
+                "scale": 1,
+                "extension": not is_orig,
+            })
+        entries.append({
+            "pluginId": f"community.vimager.{p['slug']}",
+            "slug": p["slug"],
+            "aeMatchName": None,
+            "aeName": p["name"],
+            "matchNameConfidence": (
+                "not publicly documented; searched 2026-12-19 and no "
+                "public AE matchName found for Vimager effects, so "
+                "none is guessed - needs sample AEP verification"),
+            "params": params,
+        })
+    out = ROOT / "docs" / "aep" / "mine_vimager.json"
+    out.parent.mkdir(parents=True, exist_ok=True)
+    out.write_text(json.dumps(entries, indent=1, ensure_ascii=False) +
+                   "\n", encoding="utf-8")
+    print(f"aep: {out} ({len(entries)} effects)")
 
 
 def main():
@@ -2340,7 +2671,7 @@ def main():
         manifest = {
             "aureaPlugin": 3.1,
             "id": f"community.vimager.{p['slug']}",
-            "version": "1.2.0",
+            "version": "3.0.0",
             "author": "aurea-plugins (independent implementation)",
             "name": {"en": p["name"], "pt-BR": p["name"]},
             "description": desc(p["summary"], p["name"]),
@@ -2366,6 +2697,7 @@ def main():
             encoding="utf-8")
         print(f"{p['slug']}: {len(p['params'])} params, "
               f"{len(p['presets'])} presets, {len(passes)} pass(es)")
+    write_aep()
 
 
 if __name__ == "__main__":

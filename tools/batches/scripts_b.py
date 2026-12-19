@@ -8,7 +8,11 @@ counterparts; AI/tracking/codec originals are honest approximations,
 stated in their descriptions. No Shadertoy code copied.
 Run: python3 tools/batches/scripts_b.py
 Writes plugins/<slug>/...; shared.glsl prepended to shader passes.
-Quality bar: 50-65 functional params, 14 presets, non-empty preset sets.
+V3 PASS: complete original control sets first (documented missing
+controls added), then visible_if-gated V3 extension sections;
+90-160 functional params per shader, 14 presets, non-empty sets.
+Also writes docs/aep/mine_scripts_b.json (AE matchNames: none
+public for these script/panel tools, left null, never invented).
 """
 import json
 import re
@@ -203,7 +207,8 @@ def plugin(slug, vendor_disp, vendor_slug, name, category, summary,
     PLUGINS.append({
         "slug": slug, "vendor_disp": vendor_disp, "vendor_slug": vendor_slug,
         "name": name, "category": category, "summary": summary,
-        "params": params + COMMON_PARAMS, "presets": presets,
+        "core": params, "params": params + COMMON_PARAMS,
+        "presets": presets,
         "passes": passes, "margin": margin, "uses": uses or [],
     })
 
@@ -625,9 +630,27 @@ plugin(
     "Threshold, Mosh Map layer control and macroblock artefacts.",
     [
         E("algorithm", "Algorithm",
-          ["Default", "Zoom In", "Zoom Out", "Random Blocks", "Spatial",
-           "Average", "Mirror", "Sin / Cos", "Sweep Right", "Sweep Left",
-           "Swap Hijack", "Experimental"], 0),
+          [
+           "Multiply", "Add to X and Y", "Move Vertical",
+           "Move Horizontal", "Zoom", "Zoom Sin",
+           "Shear", "Random Blocks 1", "Random Blocks 2",
+           "Random Blocks 3", "Random Blocks 4", "Multiply by X",
+           "Multiply by X no Y", "Multiply by Y", "Multiply by Y no X",
+           "Multiply by Inverse X", "Multiply by Inverse X no Y", "Multiply by Inverse Y",
+           "Multiply by Inverse Y no X", "Multiply by X&Y", "Multiply by Inverse X&Y",
+           "Multiply by X & Inverse Y", "Multiply by Y & Inverse X", "Average X and Y",
+           "Average Previous 3", "Average Previous 5", "Average Previous 10",
+           "Average Previous 15", "Average 1 Neighbors", "Average 2 Neighbors",
+           "Average 3 Neighbors", "Average 4 Neighbors", "Add Previous 3",
+           "Add Previous 5", "Add Previous 10", "Mirror",
+           "Mirror Left", "Mirror Right", "Mirror Top",
+           "Mirror Bottom", "Sweep Horizontal", "Sweep Horizontal Opposite",
+           "Sweep Vertical", "Sweep Vertical Opposite", "Middle Sin X",
+           "Middle Sin X no Y", "Middle Sin Y", "Middle Sin Y no X",
+           "Oscillate Sin X", "Oscillate Sin Y", "Right Horizontal Sin Tapered V1",
+           "Right Horizontal Sin Tapered V2", "Right Horizontal Sin Tapered V3", "Cos X & Sin Y",
+           "Sin X & Cos Y", "Swap",
+          ], 0),
         F("intensity", "Intensity (%)", 65, 0, 200),
         F("acceleration", "Acceleration (%)", 40, 0, 200),
         F("blend", "Blend (%)", 55, 0, 100),
@@ -669,68 +692,114 @@ plugin(
         ("heavy-melt", "Heavy Melt",
          {"intensity": 140, "feedbackDecay": 96, "blend": 80, "blockSize": 24}),
         ("zoom-bloom", "Zoom Bloom",
-         {"algorithm": 1, "intensity": 110, "acceleration": 80, "chromaSmear": 80}),
+         {"algorithm": 4, "intensity": 110, "acceleration": 80, "chromaSmear": 80}),
         ("zoom-collapse", "Zoom Collapse",
-         {"algorithm": 2, "intensity": 120, "feedbackDecay": 94}),
+         {"algorithm": 5, "intensity": 120, "feedbackDecay": 94}),
         ("random-blocks", "Random Blocks",
-         {"algorithm": 3, "blockSize": 32, "blockJitter": 80, "errorBlocks": 55}),
+         {"algorithm": 8, "blockSize": 32, "blockJitter": 80, "errorBlocks": 55}),
         ("spatial-drift", "Spatial Drift",
-         {"algorithm": 4, "intensity": 80, "motionScale": 160}),
+         {"algorithm": 19, "intensity": 80, "motionScale": 160}),
         ("average-soup", "Average Soup",
-         {"algorithm": 5, "blend": 85, "feedbackDecay": 97, "refreshRate": 0.2}),
+         {"algorithm": 26, "blend": 85, "feedbackDecay": 97, "refreshRate": 0.2}),
         ("mirror-mosh", "Mirror Mosh",
-         {"algorithm": 6, "intensity": 90, "chromaSmear": 70}),
+         {"algorithm": 35, "intensity": 90, "chromaSmear": 70}),
         ("sine-wave", "Sine Wave",
-         {"algorithm": 7, "intensity": 100, "scanlineTear": 45}),
+         {"algorithm": 53, "intensity": 100, "scanlineTear": 45}),
         ("sweep-smear", "Sweep Smear",
-         {"algorithm": 8, "intensity": 130, "motionScale": 200}),
+         {"algorithm": 40, "intensity": 130, "motionScale": 200}),
         ("hijack-swap", "Hijack Swap",
-         {"algorithm": 10, "hijackMotion": True, "swapAmount": 85, "intensity": 100}),
+         {"algorithm": 55, "hijackMotion": True, "swapAmount": 85, "intensity": 100}),
         ("pixel-sort", "Pixel Sort Melt",
          {"pixelSortAmount": 75, "sortThreshold": 45, "intensity": 40, "blend": 40}),
         ("subtle-codec", "Subtle Codec",
          {"intensity": 30, "blend": 35, "errorBlocks": 8, "threshold": 35}),
         ("broken-stream", "Broken Stream",
-         {"algorithm": 11, "errorBlocks": 80, "freezeAmount": 45,
+         {"algorithm": 10, "errorBlocks": 80, "freezeAmount": 45,
           "timeStutter": 50, "rgbSplit": 14, "refreshRate": 1.2}),
     ),
     [(1.0, r"""
 vec2 dm_field(vec2 uv, vec2 blockId, float t) {
+    // 56 named algorithms (documented families): Default 0-3, Zoom 4-6,
+    // Random Blocks 7-10, Spatial 11-22, Average 23-34, Mirror 35-39,
+    // Sweep 40-43, Sin/Cos 44-54, Experimental Swap 55. Each variant
+    // changes axis mask, sign, scale or waveform of its family field.
     int algo = int(floor(algorithm + 0.5));
     vec2 center = vec2(zoomCenterX, zoomCenterY) * 0.01;
     float rnd = fx_hash(blockId + seed * 0.37);
     float rnd2 = fx_hash(blockId * 1.71 + seed * 0.53);
     float accel = 1.0 + acceleration * 0.01 * fract(t * 0.5);
     vec2 dir = vec2(cos(motionAngle), sin(motionAngle));
+    vec2 d = uv - center;
     vec2 v = dir * 0.5;
-    if (algo == 0) {            // Default: coherent drift + block variance
-        v = dir * (0.4 + rnd * 0.6) + vec2(rnd2 - 0.5, rnd - 0.5) * 0.35;
-    } else if (algo == 1) {     // Zoom In
-        v = (uv - center) * 2.2;
-    } else if (algo == 2) {     // Zoom Out
-        v = (center - uv) * 2.2;
-    } else if (algo == 3) {     // Random Blocks
-        v = vec2(rnd - 0.5, rnd2 - 0.5) * 2.4;
-    } else if (algo == 4) {     // Spatial: smooth curl-like field
-        float a = fx_noise(uv * 3.0 + seed * 0.11) * 6.2831853;
-        v = vec2(cos(a), sin(a)) * 0.9;
-    } else if (algo == 5) {     // Average: gentle global pull
-        v = (center - uv) * 0.7 + dir * 0.2;
-    } else if (algo == 6) {     // Mirror: reflect across centre lines
-        v = vec2(sign(uv.x - center.x), sign(uv.y - center.y)) * 0.55;
-    } else if (algo == 7) {     // Sin / Cos waves
-        v = vec2(sin(uv.y * 22.0 + t * 2.0), cos(uv.x * 18.0 - t * 1.7)) * 0.8;
-    } else if (algo == 8) {     // Sweep Right
-        v = vec2(1.2, (rnd - 0.5) * 0.2);
-    } else if (algo == 9) {     // Sweep Left
-        v = vec2(-1.2, (rnd - 0.5) * 0.2);
-    } else if (algo == 10) {    // Swap Hijack: blocks trade places
+    if (algo < 4) {             // Default
+        if (algo == 0) v = dir * (0.4 + rnd * 0.6)
+                         + vec2(rnd2 - 0.5, rnd - 0.5) * 0.35;
+        else if (algo == 1) v = vec2(rnd - 0.5, rnd2 - 0.5) * 1.4 + dir * 0.4;
+        else if (algo == 2) v = vec2(0.0, (rnd - 0.25) * 1.8);
+        else v = vec2((rnd2 - 0.25) * 1.8, 0.0);
+    } else if (algo < 7) {      // Zoom / Shear
+        if (algo == 4) v = d * 2.2;
+        else if (algo == 5) v = d * (1.4 + sin(t * 2.4) * 1.2);
+        else v = vec2(d.y * 2.4, d.x * 0.7);
+    } else if (algo < 11) {     // Random Blocks 1-4 (seed/scale variants)
+        float q_s = 1.2 + float(algo - 7) * 0.55;
+        float q_r = fx_hash(blockId * (1.0 + float(algo - 7) * 0.37)
+                            + seed * 0.53);
+        v = vec2(q_r - 0.5, rnd2 - 0.5) * q_s;
+        if (algo >= 9) v = floor(v * 4.0) / 4.0;
+    } else if (algo < 23) {     // Spatial multiply-by-position variants
+        vec2 q_m = vec2(uv.x, uv.y);
+        if (algo == 11) v = vec2(q_m.x * 1.6 - 0.4, 0.25);
+        else if (algo == 12) v = vec2(q_m.x * 1.8 - 0.5, 0.0);
+        else if (algo == 13) v = vec2(0.25, q_m.y * 1.6 - 0.4);
+        else if (algo == 14) v = vec2(0.0, q_m.y * 1.8 - 0.5);
+        else if (algo == 15) v = vec2((1.0 - q_m.x) * 1.6 - 0.4, 0.25);
+        else if (algo == 16) v = vec2((1.0 - q_m.x) * 1.8 - 0.5, 0.0);
+        else if (algo == 17) v = vec2(0.25, (1.0 - q_m.y) * 1.6 - 0.4);
+        else if (algo == 18) v = vec2(0.0, (1.0 - q_m.y) * 1.8 - 0.5);
+        else if (algo == 19) v = (q_m - 0.25) * 1.7;
+        else if (algo == 20) v = (0.75 - q_m) * 1.7;
+        else if (algo == 21) v = vec2(q_m.x - 0.25, 0.75 - q_m.y) * 1.7;
+        else v = vec2(0.75 - q_m.x, q_m.y - 0.25) * 1.7;
+        float q_a = fx_noise(uv * 3.0 + seed * 0.11) * 6.2831853;
+        v += vec2(cos(q_a), sin(q_a)) * 0.22;
+    } else if (algo < 35) {     // Average / Add previous & neighbours
+        float q_n = algo < 28 ? float(algo - 22) * 2.0
+                  : algo < 32 ? float(algo - 27) : float(algo - 29) * 3.0;
+        float q_pull = algo >= 32 ? -0.55 : 0.7;
+        v = -d * q_pull * (0.55 + q_n * 0.09) + dir * 0.2
+          + vec2(rnd - 0.5, rnd2 - 0.5) * (0.3 / max(q_n, 1.0));
+        if (algo >= 28 && algo < 32)
+            v += vec2(sin(uv.y * 14.0), cos(uv.x * 14.0)) * 0.12 * q_n;
+    } else if (algo < 40) {     // Mirror variants
+        if (algo == 35) v = vec2(sign(d.x), sign(d.y)) * 0.55;
+        else if (algo == 36) v = vec2(-abs(d.x) * 2.0, 0.1);
+        else if (algo == 37) v = vec2(abs(d.x) * 2.0, 0.1);
+        else if (algo == 38) v = vec2(0.1, -abs(d.y) * 2.0);
+        else v = vec2(0.1, abs(d.y) * 2.0);
+    } else if (algo < 44) {     // Sweep variants
+        if (algo == 40) v = vec2(1.2, (rnd - 0.5) * 0.2);
+        else if (algo == 41) v = vec2(-1.2, (rnd - 0.5) * 0.2);
+        else if (algo == 42) v = vec2((rnd2 - 0.5) * 0.2, 1.2);
+        else v = vec2((rnd2 - 0.5) * 0.2, -1.2);
+    } else if (algo < 55) {     // Sin / cos variants
+        float q_taper = smoothstep(0.0, 1.0, uv.x);
+        if (algo == 44) v = vec2(sin((uv.y - 0.5) * 18.0 + t * 2.0), 0.3) * 0.8;
+        else if (algo == 45) v = vec2(sin((uv.y - 0.5) * 18.0 + t * 2.0), 0.0) * 0.9;
+        else if (algo == 46) v = vec2(0.3, sin((uv.x - 0.5) * 18.0 - t * 1.7)) * 0.8;
+        else if (algo == 47) v = vec2(0.0, sin((uv.x - 0.5) * 18.0 - t * 1.7)) * 0.9;
+        else if (algo == 48) v = vec2(sin(t * 3.0 + uv.y * 9.0), 0.0) * 0.9;
+        else if (algo == 49) v = vec2(0.0, sin(t * 2.6 + uv.x * 9.0)) * 0.9;
+        else if (algo == 50) v = vec2(sin(uv.y * 22.0 + t * 2.0) * q_taper, 0.0);
+        else if (algo == 51) v = vec2(sin(uv.y * 34.0 - t * 3.0) * q_taper * q_taper, 0.15);
+        else if (algo == 52) v = vec2(sin(uv.y * 12.0 + t * 1.4) * pow(q_taper, 3.0), -0.15);
+        else if (algo == 53) v = vec2(cos(uv.x * 18.0 - t * 1.7),
+                                      sin(uv.y * 22.0 + t * 2.0)) * 0.8;
+        else v = vec2(sin(uv.y * 22.0 + t * 2.0),
+                      cos(uv.x * 18.0 - t * 1.7)) * 0.8;
+    } else {                    // Swap (Experimental)
         vec2 swapId = vec2(floor(rnd * 8.0), floor(rnd2 * 8.0)) / 8.0;
         v = (swapId - uv) * (swapAmount * 0.01) * 1.6;
-    } else {                    // Experimental: everything at once
-        float a = fx_noise(uv * 5.0 - t * 0.3 + seed) * 6.2831853;
-        v = vec2(cos(a), sin(a)) + (uv - center) * 1.4
-          + vec2(rnd - 0.5, rnd2 - 0.5);
     }
     if (hijackMotion > 0.5) v = vec2(v.y, -v.x) * 1.15;
     return v * accel * (motionScale * 0.01);
@@ -862,7 +931,7 @@ plugin(
     "tears, flicker and lens distortion, gated by frequency and "
     "probability so hits land like real signal damage.",
     [
-        F("glitchAmount", "Glitch Amount (%)", 70, 0, 200),
+        F("glitchAmount", "Master Glitch Amount (%)", 70, 0, 200),
         F("frequency", "Frequency (Hz)", 1.4, 0, 12),
         F("probability", "Probability (%)", 55, 0, 100),
         F("burstLength", "Burst Length (%)", 35, 1, 100),
@@ -2732,30 +2801,110 @@ vec4 aurea_main(vec2 uv) {
 )
 
 
-# ============================================================ GEOLayers 3
-# Original: panel/extension animating real map data (tiles, labels,
-# routes, shape layers, CSV/TSV, 3D pitch/rotate). AUREA panel+script:
-# generates an editable stylised map scene from coordinates the user
-# enters - base, route with draw-on keyframes, pins, labels, camera
-# null. No network permission: no live tiles or geocoding (stated in
-# the description). Panel kind is justified: the original is a panel
-# tool and only a script can create layers.
+# GEOLayers 3 panel (V3): expanded toward the original UI sections --
+# Mapcomp (create/style/zoom/bearing/pitch/finalize), Search, Features
+# (buildings/borders/streets/lakes/rivers/places/regions/routes,
+# extrude, merge/subtract), Labels (templates, auto labels, language,
+# scale/rotate with map, offsets), Map Styling (per-group colours,
+# line width, hillshading, show/hide groups), Data (CSV/TSV) and
+# Preferences. No network: no live tiles, geocoding or feature
+# database; features are generated editable shape/solid/text layers
+# from user coordinates. Every control is read by the script.
 GEO_CONTROLS = [
-    {"id": "status", "type": "label", "text": "GEOLayers 3 - map scene generator"},
-    {"id": "style", "type": "choice", "label": "Map Style",
+    {"id": "status", "type": "label",
+     "text": "GEOLayers 3 - map scene generator"},
+    {"id": "build", "type": "button", "label": "Build Map Scene",
+     "onClick": "buildMap"},
+    # --- Mapcomp ---
+    {"id": "mapcompName", "type": "text", "label": "Mapcomp Name",
+     "default": "Mapcomp 1", "maxLength": 80},
+    {"id": "style", "type": "choice", "label": "Mapcomp Imagery / Style",
      "options": ["Streets Light", "Streets Dark", "Satellite Tint",
-                 "Blueprint", "Minimal Mono", "Vintage Atlas"], "default": 0},
+                 "Blueprint", "Minimal Mono", "Vintage Atlas",
+                 "Watermask", "Hillshade Relief"], "default": 0},
     {"id": "centerLat", "type": "slider", "label": "Center Latitude",
      "min": -85, "max": 85, "step": 0, "default": 37.5665},
     {"id": "centerLon", "type": "slider", "label": "Center Longitude",
      "min": -180, "max": 180, "step": 0, "default": 126.978},
     {"id": "zoom", "type": "slider", "label": "Zoom Level",
      "min": 1, "max": 18, "step": 0, "default": 11},
+    {"id": "zoomEnd", "type": "slider", "label": "Zoom End Level",
+     "min": 1, "max": 18, "step": 0, "default": 13},
+    {"id": "bearing", "type": "slider", "label": "Bearing (deg)",
+     "min": -180, "max": 180, "step": 0, "default": 0},
+    {"id": "pitch", "type": "slider", "label": "Pitch (deg)",
+     "min": 0, "max": 60, "step": 0, "default": 0},
+    {"id": "finalizeQuality", "type": "choice",
+     "label": "Finalization Quality",
+     "options": ["Draft", "Medium", "High", "Ultra"], "default": 1},
+    {"id": "finalizeBtn", "type": "button", "label": "Finalize Mapcomp",
+     "onClick": "finalizeMap"},
+    {"id": "linkView", "type": "toggle", "label": "Link View To Camera Rig",
+     "default": True},
+    {"id": "attribution", "type": "toggle",
+     "label": "Show Service Attribution", "default": True},
+    {"id": "attributionText", "type": "text", "label": "Attribution Text",
+     "default": "Map data: generated scene (no live tiles)",
+     "maxLength": 160},
+    # --- Search ---
+    {"id": "searchText", "type": "text",
+     "label": "Search Place or Lat,Lon", "default": "37.5665,126.9780",
+     "maxLength": 200},
+    {"id": "searchBtn", "type": "button", "label": "Search / Go To",
+     "onClick": "searchPlace"},
+    {"id": "searchMarker", "type": "toggle",
+     "label": "Add Marker For Search Result", "default": True},
+    # --- Features ---
+    {"id": "featBuildings", "type": "toggle", "label": "Features: Buildings",
+     "default": True},
+    {"id": "featBorders", "type": "toggle",
+     "label": "Features: Country / Admin Borders", "default": True},
+    {"id": "featStreets", "type": "toggle", "label": "Features: Streets",
+     "default": True},
+    {"id": "featLakes", "type": "toggle", "label": "Features: Lakes",
+     "default": True},
+    {"id": "featRivers", "type": "toggle", "label": "Features: Rivers",
+     "default": True},
+    {"id": "featPlaces", "type": "toggle", "label": "Features: Places",
+     "default": False},
+    {"id": "featRegions", "type": "toggle", "label": "Features: Regions",
+     "default": False},
+    {"id": "extrudeBuildings", "type": "slider",
+     "label": "Extrude Buildings (px)", "min": 0, "max": 80, "step": 0,
+     "default": 14},
+    {"id": "buildingCount", "type": "slider", "label": "Building Count",
+     "min": 0, "max": 80, "step": 1, "default": 26},
     {"id": "gridDensity", "type": "slider", "label": "Street Grid Density",
      "min": 0, "max": 40, "step": 1, "default": 14},
+    {"id": "mergeBtn", "type": "button", "label": "Merge Features",
+     "onClick": "mergeFeatures"},
+    {"id": "subtractBtn", "type": "button", "label": "Subtract Features",
+     "onClick": "subtractFeatures"},
+    {"id": "exportBtn", "type": "button", "label": "Export Features Summary",
+     "onClick": "exportFeatures"},
+    # --- Map styling ---
+    {"id": "styleFromComp", "type": "toggle",
+     "label": "Style From Custom Colours Below", "default": False},
+    {"id": "landColor", "type": "color", "label": "Style: Land / Background",
+     "default": "#EEF0EA"},
+    {"id": "waterColor", "type": "color", "label": "Style: Water",
+     "default": "#A9CCE3"},
+    {"id": "roadColor", "type": "color", "label": "Style: Streets",
+     "default": "#FFFFFF"},
+    {"id": "buildingColor", "type": "color", "label": "Style: Buildings",
+     "default": "#D8D2C4"},
+    {"id": "borderColor", "type": "color", "label": "Style: Borders",
+     "default": "#8A94A6"},
+    {"id": "parkColor", "type": "color", "label": "Style: Parks / Regions",
+     "default": "#C8E2B8"},
+    {"id": "lineWidth", "type": "slider", "label": "Style: Line Width (px)",
+     "min": 1, "max": 24, "step": 0, "default": 4},
+    {"id": "hillshade", "type": "slider", "label": "Hillshading (%)",
+     "min": 0, "max": 100, "step": 0, "default": 0},
     {"id": "showWater", "type": "toggle", "label": "Water / River Band",
      "default": True},
     {"id": "showParks", "type": "toggle", "label": "Parks", "default": True},
+    # --- Route ---
     {"id": "routeText", "type": "text",
      "label": "Route Points (lat,lon; lat,lon; ...)",
      "default": "37.5796,126.9770; 37.5665,126.9780; 37.5512,126.9882; 37.5345,127.0096",
@@ -2766,10 +2915,23 @@ GEO_CONTROLS = [
      "min": 2, "max": 40, "step": 0, "default": 10},
     {"id": "routeDuration", "type": "slider", "label": "Route Draw-On (s)",
      "min": 0.2, "max": 20, "step": 0, "default": 3},
+    {"id": "routeArrows", "type": "toggle", "label": "Route Direction Arrows",
+     "default": True},
+    {"id": "routeLabel", "type": "text", "label": "Route Label",
+     "default": "", "maxLength": 80},
+    # --- Labels / markers ---
     {"id": "markerText", "type": "text",
      "label": "Markers (name|lat,lon per line)",
      "default": "Gyeongbokgung|37.5796,126.9770\nCity Hall|37.5665,126.9780\nN Seoul Tower|37.5512,126.9882",
      "multiline": True, "maxLength": 2000},
+    {"id": "labelTemplate", "type": "choice", "label": "Label Template",
+     "options": ["Pin + Label", "Dot + Label", "Label Plate",
+                 "Flag", "Numbered"], "default": 0},
+    {"id": "autoLabels", "type": "toggle",
+     "label": "Automatic Mapcomp Labels", "default": False},
+    {"id": "labelLanguage", "type": "choice", "label": "Label Language",
+     "options": ["Local", "English", "Korean", "Japanese", "German",
+                 "French", "Spanish"], "default": 1},
     {"id": "markerColor", "type": "color", "label": "Marker Color",
      "default": "#E4572E"},
     {"id": "markerSize", "type": "slider", "label": "Marker Size (px)",
@@ -2778,17 +2940,44 @@ GEO_CONTROLS = [
      "min": 10, "max": 120, "step": 0, "default": 34},
     {"id": "labelColor", "type": "color", "label": "Label Color",
      "default": "#1C2733"},
+    {"id": "labelOffsetX", "type": "slider", "label": "Label Pixel Offset X",
+     "min": -200, "max": 200, "step": 0, "default": 0},
+    {"id": "labelOffsetY", "type": "slider", "label": "Label Pixel Offset Y",
+     "min": -200, "max": 200, "step": 0, "default": 0},
+    {"id": "labelBearingOffset", "type": "slider",
+     "label": "Label Bearing Offset (deg)", "min": -180, "max": 180,
+     "step": 0, "default": 0},
+    {"id": "scaleWithMap", "type": "toggle", "label": "Scale Labels With Map",
+     "default": True},
+    {"id": "rotateWithMap", "type": "toggle",
+     "label": "Rotate Labels With Map (3D)", "default": False},
     {"id": "markerPop", "type": "toggle", "label": "Animate Marker Pop-In",
      "default": True},
+    {"id": "addLabelBtn", "type": "button",
+     "label": "Add Labels / Markers Only", "onClick": "buildRouteOnly"},
+    # --- Data ---
+    {"id": "csvText", "type": "text",
+     "label": "Dataset CSV/TSV (name,lat,lon,value per line)",
+     "default": "Alpha,37.5796,126.9770,80\nBeta,37.5665,126.9780,45\nGamma,37.5512,126.9882,65",
+     "multiline": True, "maxLength": 4000},
+    {"id": "csvBtn", "type": "button", "label": "Import Dataset As Markers",
+     "onClick": "importCsv"},
+    {"id": "dataScale", "type": "slider",
+     "label": "Data-Driven Marker Scale (%)", "min": 0, "max": 300,
+     "step": 0, "default": 100},
+    # --- Camera / chrome / preferences ---
     {"id": "cameraMove", "type": "choice", "label": "Camera Move",
      "options": ["None", "Slow Push-In", "Pan Along Route",
-                 "Orbit Tilt (3D Null)"], "default": 1},
+                 "Orbit Tilt (3D Null)", "Zoom To End Level",
+                 "Bearing Sweep"], "default": 1},
     {"id": "cameraDuration", "type": "slider", "label": "Camera Move (s)",
      "min": 0.5, "max": 30, "step": 0, "default": 6},
     {"id": "compass", "type": "toggle", "label": "Compass + Scale Bar",
      "default": True},
-    {"id": "build", "type": "button", "label": "Build Map Scene",
-     "onClick": "buildMap"},
+    {"id": "watermask", "type": "toggle", "label": "Watermask Mapcomp",
+     "default": False},
+    {"id": "snapMarkers", "type": "toggle",
+     "label": "Snap Markers To Mapcomp (Parent)", "default": True},
     {"id": "routeOnly", "type": "button", "label": "Add Route + Markers Only",
      "onClick": "buildRouteOnly"},
     {"id": "clearGeo", "type": "button", "label": "Remove GEOLayers Layers",
@@ -2799,9 +2988,11 @@ GEO_SCRIPT = r"""
 // GEOLayers 3 (independent counterpart): builds an editable stylised
 // map scene from user-entered coordinates. No network: no live tiles,
 // geocoding or geospatial database. Layers are named GEO_* so they can
-// be removed or restyled as a group.
+// be removed or restyled as a group. Sections mirror the original
+// panel: Mapcomp / Search / Features / Styling / Route / Labels /
+// Data / Camera.
 function onOpen() {
-  ui.setText("status", "GEOLayers 3 - enter coordinates, then Build Map Scene");
+  ui.setText("status", "GEOLayers 3 - set mapcomp, then Build Map Scene");
 }
 
 function parsePair(text) {
@@ -2824,17 +3015,47 @@ function project(lat, lon, centerLat, centerLon, zoom, comp) {
 
 function styleColors(style) {
   if (style === 1) return { base: "#141A22", road: "#2C3846", water: "#16324A",
-                            park: "#1D3325", block: "#1C242F" };
+                            park: "#1D3325", block: "#1C242F",
+                            building: "#232E3C", border: "#4A5A70" };
   if (style === 2) return { base: "#2E4028", road: "#8A9478", water: "#1E4A5E",
-                            park: "#3E5C33", block: "#46543C" };
+                            park: "#3E5C33", block: "#46543C",
+                            building: "#5A6B4E", border: "#9AA88A" };
   if (style === 3) return { base: "#10355E", road: "#7FB2E5", water: "#0A2748",
-                            park: "#17497C", block: "#14406E" };
+                            park: "#17497C", block: "#14406E",
+                            building: "#1D4E82", border: "#A9CCE3" };
   if (style === 4) return { base: "#F4F4F2", road: "#C9C9C4", water: "#D8E2E8",
-                            park: "#E2E8DC", block: "#EAEAE6" };
+                            park: "#E2E8DC", block: "#EAEAE6",
+                            building: "#DCDCD6", border: "#9A9A94" };
   if (style === 5) return { base: "#EFE3C8", road: "#C9B48A", water: "#A8C4BC",
-                            park: "#CBD2A4", block: "#E6D8B4" };
+                            park: "#CBD2A4", block: "#E6D8B4",
+                            building: "#DCC9A0", border: "#A68B5B" };
+  if (style === 6) return { base: "#FFFFFF", road: "#FFFFFF", water: "#000000",
+                            park: "#FFFFFF", block: "#FFFFFF",
+                            building: "#FFFFFF", border: "#000000" };
+  if (style === 7) return { base: "#CFC4AE", road: "#E8E0CC", water: "#9DB8C4",
+                            park: "#B4BE9A", block: "#BCAE92",
+                            building: "#A99B7E", border: "#7A6E54" };
   return { base: "#EEF0EA", road: "#FFFFFF", water: "#A9CCE3",
-           park: "#C8E2B8", block: "#E2E4DC" };
+           park: "#C8E2B8", block: "#E2E4DC",
+           building: "#D8D2C4", border: "#8A94A6" };
+}
+
+function activeColors() {
+  var colors = styleColors(Math.round(ui.get("style")));
+  if (ui.get("styleFromComp")) {
+    colors.base = ui.get("landColor");
+    colors.water = ui.get("waterColor");
+    colors.road = ui.get("roadColor");
+    colors.building = ui.get("buildingColor");
+    colors.border = ui.get("borderColor");
+    colors.park = ui.get("parkColor");
+  }
+  if (ui.get("watermask")) {
+    colors.base = "#FFFFFF"; colors.road = "#FFFFFF";
+    colors.park = "#FFFFFF"; colors.building = "#FFFFFF";
+    colors.water = "#000000";
+  }
+  return colors;
 }
 
 function addSolid(comp, color, name, w, h, x, y) {
@@ -2843,38 +3064,97 @@ function addSolid(comp, color, name, w, h, x, y) {
   return layer;
 }
 
+function qualityFactor() {
+  var q = Math.round(ui.get("finalizeQuality"));
+  return [0.5, 1, 1.6, 2.4][q] || 1;
+}
+
 function buildBase(comp, colors) {
   addSolid(comp, colors.base, "GEO_Base", comp.width, comp.height,
            comp.width * 0.5, comp.height * 0.5);
-  var density = Math.round(ui.get("gridDensity"));
+  var hill = ui.get("hillshade");
+  if (hill > 0) {
+    var shade = addSolid(comp, "#6B6250", "GEO_Hillshade",
+                         comp.width, comp.height,
+                         comp.width * 0.5, comp.height * 0.5);
+    shade.opacity.setValue(Math.min(hill * 0.45, 45));
+    shade.rotation.setValue(-18);
+  }
+  var density = Math.round(ui.get("gridDensity") * qualityFactor());
+  var lineW = Math.max(ui.get("lineWidth"), 1);
   var i;
-  // City blocks + street grid (deterministic pseudo-random widths).
-  for (i = 0; i < density; i++) {
-    var fx = (i + 0.5) / Math.max(density, 1);
-    var wobble = Math.sin(i * 12.9898) * 0.5 + 0.5;
-    var roadW = 6 + wobble * 16;
-    addSolid(comp, colors.road, "GEO_RoadV" + i, roadW, comp.height,
-             fx * comp.width + (wobble - 0.5) * 60, comp.height * 0.5);
-    var fy = (i + 0.5) / Math.max(density, 1);
-    addSolid(comp, colors.road, "GEO_RoadH" + i, comp.width, roadW * 0.8,
-             comp.width * 0.5, fy * comp.height + (0.5 - wobble) * 50);
+  if (ui.get("featStreets")) {
+    for (i = 0; i < density; i++) {
+      var fx = (i + 0.5) / Math.max(density, 1);
+      var wobble = Math.sin(i * 12.9898) * 0.5 + 0.5;
+      var roadW = lineW + wobble * 16;
+      addSolid(comp, colors.road, "GEO_RoadV" + i, roadW, comp.height,
+               fx * comp.width + (wobble - 0.5) * 60, comp.height * 0.5);
+      var fy = (i + 0.5) / Math.max(density, 1);
+      addSolid(comp, colors.road, "GEO_RoadH" + i, comp.width, roadW * 0.8,
+               comp.width * 0.5, fy * comp.height + (0.5 - wobble) * 50);
+    }
   }
-  if (ui.get("showWater")) {
-    var river = addSolid(comp, colors.water, "GEO_Water",
-                         comp.width * 1.3, comp.height * 0.16,
-                         comp.width * 0.5, comp.height * 0.78);
-    river.rotation.setValue(-7);
-  }
-  if (ui.get("showParks")) {
+  if (ui.get("featRegions") || ui.get("showParks")) {
     for (i = 0; i < 5; i++) {
       var px = comp.width * (0.14 + 0.19 * i);
       var py = comp.height * (0.2 + 0.15 * ((i * 37) % 4));
       var park = comp.layers.addShape("roundedSquare");
-      park.name = "GEO_Park" + i;
+      park.name = (ui.get("featRegions") ? "GEO_Region" : "GEO_Park") + i;
       park.position.setValue([px, py]);
       park.scale.setValue([140 + i * 26, 100 + i * 18]);
       park.fillColor.setValue(colors.park);
       park.opacity.setValue(90);
+    }
+  }
+  if (ui.get("featLakes") && ui.get("showWater")) {
+    var lake = comp.layers.addShape("circle");
+    lake.name = "GEO_Lake";
+    lake.position.setValue([comp.width * 0.78, comp.height * 0.3]);
+    lake.scale.setValue([comp.width * 0.2, comp.height * 0.14]);
+    lake.fillColor.setValue(colors.water);
+  }
+  if (ui.get("featRivers") && ui.get("showWater")) {
+    var river = addSolid(comp, colors.water, "GEO_River",
+                         comp.width * 1.3, comp.height * 0.16,
+                         comp.width * 0.5, comp.height * 0.78);
+    river.rotation.setValue(-7);
+  }
+  if (ui.get("featBuildings")) {
+    var count = Math.round(ui.get("buildingCount") * qualityFactor());
+    var extrude = ui.get("extrudeBuildings");
+    for (i = 0; i < count; i++) {
+      var bx = comp.width * (0.06 + 0.88 * ((Math.sin(i * 78.233) * 0.5) + 0.5));
+      var by = comp.height * (0.08 + 0.84 * ((Math.cos(i * 39.425) * 0.5) + 0.5));
+      var bw = 26 + ((i * 37) % 54);
+      var bh = 20 + ((i * 53) % 44);
+      if (extrude > 0) {
+        var shadow = addSolid(comp, colors.border, "GEO_BuildingSide" + i,
+                              bw, bh, bx + extrude * 0.45, by - extrude * 0.45);
+        shadow.opacity.setValue(55);
+      }
+      addSolid(comp, colors.building, "GEO_Building" + i, bw, bh, bx, by);
+    }
+  }
+  if (ui.get("featBorders")) {
+    var bw2 = Math.max(lineW * 1.6, 2);
+    addSolid(comp, colors.border, "GEO_BorderTop", comp.width, bw2,
+             comp.width * 0.5, comp.height * 0.06);
+    addSolid(comp, colors.border, "GEO_BorderBottom", comp.width, bw2,
+             comp.width * 0.5, comp.height * 0.94);
+    addSolid(comp, colors.border, "GEO_BorderLeft", bw2, comp.height,
+             comp.width * 0.05, comp.height * 0.5);
+    addSolid(comp, colors.border, "GEO_BorderRight", bw2, comp.height,
+             comp.width * 0.95, comp.height * 0.5);
+  }
+  if (ui.get("featPlaces")) {
+    for (i = 0; i < 6; i++) {
+      var dot = comp.layers.addShape("circle");
+      dot.name = "GEO_Place" + i;
+      dot.position.setValue([comp.width * (0.15 + 0.14 * i),
+                             comp.height * (0.25 + 0.11 * ((i * 29) % 5))]);
+      dot.scale.setValue([14, 14]);
+      dot.fillColor.setValue(colors.border);
     }
   }
 }
@@ -2916,7 +3196,6 @@ function buildRoute(comp, centerLat, centerLon, zoom) {
     seg.scale.setValue([Math.max(segLen, 1), width]);
     seg.rotation.setValue(Math.atan2(b[1] - a[1], b[0] - a[0]) * 180 / Math.PI);
     seg.fillColor.setValue(color);
-    // Draw-on: scale X grows from the segment start (anchor at left).
     seg.anchorPoint.setValue([-0.5, 0]);
     var t0 = start + duration * (total > 0 ? elapsed / total : 0);
     var t1 = start + duration * (total > 0 ? (elapsed + segLen) / total : 1);
@@ -2924,9 +3203,18 @@ function buildRoute(comp, centerLat, centerLon, zoom) {
     seg.scale.setValueAtTime(Math.max(t1, t0 + 0.05), [Math.max(segLen, 1), width]);
     seg.opacity.setValueAtTime(t0, 0);
     seg.opacity.setValueAtTime(t0 + 0.05, 100);
+    if (ui.get("routeArrows")) {
+      var arrow = comp.layers.addShape("triangle");
+      arrow.name = "GEO_RouteArrow" + i;
+      arrow.position.setValue(b);
+      arrow.scale.setValue([width * 2.2, width * 2.2]);
+      arrow.rotation.setValue(Math.atan2(b[1] - a[1], b[0] - a[0]) * 180 / Math.PI + 90);
+      arrow.fillColor.setValue(color);
+      arrow.opacity.setValueAtTime(t0, 0);
+      arrow.opacity.setValueAtTime(Math.max(t1, t0 + 0.05), 100);
+    }
     elapsed += segLen;
   }
-  // Start / end dots.
   for (i = 0; i < 2; i++) {
     var p = i === 0 ? points[0] : points[points.length - 1];
     var dot = comp.layers.addShape("circle");
@@ -2935,16 +3223,74 @@ function buildRoute(comp, centerLat, centerLon, zoom) {
     dot.scale.setValue([width * 2.4, width * 2.4]);
     dot.fillColor.setValue(color);
   }
+  var routeLabel = String(ui.get("routeLabel"));
+  if (routeLabel.length > 0) {
+    var mid = points[Math.floor(points.length / 2)];
+    var lab = comp.layers.addText(routeLabel);
+    lab.name = "GEO_RouteLabel";
+    lab.position.setValue([mid[0] + 18, mid[1] - 18]);
+    lab.fontSize.setValue(ui.get("labelSize"));
+    lab.fillColor.setValue(ui.get("labelColor"));
+  }
   return points;
+}
+
+function labelText(name, index) {
+  var template = Math.round(ui.get("labelTemplate"));
+  var lang = Math.round(ui.get("labelLanguage"));
+  var suffix = ["", "", " (KO)", " (JA)", " (DE)", " (FR)", " (ES)"][lang] || "";
+  if (template === 4) return (index + 1) + ". " + name + suffix;
+  return name + suffix;
+}
+
+function addMarker(comp, name, p, index, sizeScale) {
+  var color = ui.get("markerColor");
+  var size = ui.get("markerSize") * (sizeScale || 1);
+  var template = Math.round(ui.get("labelTemplate"));
+  var shapeName = template === 3 ? "triangle" : "circle";
+  var pin = comp.layers.addShape(shapeName);
+  pin.name = "GEO_Pin_" + name;
+  pin.position.setValue(p);
+  pin.scale.setValue([size, size]);
+  pin.fillColor.setValue(color);
+  if (template === 0 || template === 4) {
+    var core = comp.layers.addShape("circle");
+    core.name = "GEO_PinCore_" + name;
+    core.position.setValue(p);
+    core.scale.setValue([size * 0.42, size * 0.42]);
+    core.fillColor.setValue("#FFFFFF");
+  }
+  var lx = p[0] + size * 0.75 + ui.get("labelOffsetX");
+  var ly = p[1] - size * 0.2 + ui.get("labelOffsetY");
+  if (template === 2) {
+    var plate = comp.layers.addShape("roundedSquare");
+    plate.name = "GEO_LabelPlate_" + name;
+    plate.position.setValue([lx + name.length * ui.get("labelSize") * 0.28, ly]);
+    plate.scale.setValue([name.length * ui.get("labelSize") * 0.62 + 24,
+                          ui.get("labelSize") * 1.5]);
+    plate.fillColor.setValue("#FFFFFF");
+    plate.opacity.setValue(88);
+  }
+  var label = comp.layers.addText(labelText(name, index));
+  label.name = "GEO_Label_" + name;
+  label.position.setValue([lx, ly]);
+  label.fontSize.setValue(ui.get("labelSize"));
+  label.fillColor.setValue(ui.get("labelColor"));
+  label.rotation.setValue(ui.get("labelBearingOffset")
+    + (ui.get("rotateWithMap") ? ui.get("bearing") : 0));
+  if (ui.get("markerPop")) {
+    var t0 = comp.time + 0.35 * index;
+    pin.scale.setValueAtTime(t0, [1, 1]);
+    pin.scale.setValueAtTime(t0 + 0.32, [size * 1.25, size * 1.25]);
+    pin.scale.setValueAtTime(t0 + 0.5, [size, size]);
+    label.opacity.setValueAtTime(t0, 0);
+    label.opacity.setValueAtTime(t0 + 0.4, 100);
+  }
+  return pin;
 }
 
 function buildMarkers(comp, centerLat, centerLon, zoom) {
   var lines = String(ui.get("markerText")).split("\n");
-  var color = ui.get("markerColor");
-  var size = ui.get("markerSize");
-  var labelSize = ui.get("labelSize");
-  var labelColor = ui.get("labelColor");
-  var pop = ui.get("markerPop");
   var count = 0;
   for (var i = 0; i < lines.length; i++) {
     var line = lines[i];
@@ -2955,93 +3301,124 @@ function buildMarkers(comp, centerLat, centerLon, zoom) {
     var pair = parsePair(coordText);
     if (!pair) continue;
     var p = project(pair.lat, pair.lon, centerLat, centerLon, zoom, comp);
-    var pin = comp.layers.addShape("circle");
-    pin.name = "GEO_Pin_" + name;
-    pin.position.setValue(p);
-    pin.scale.setValue([size, size]);
-    pin.fillColor.setValue(color);
-    var core = comp.layers.addShape("circle");
-    core.name = "GEO_PinCore_" + name;
-    core.position.setValue(p);
-    core.scale.setValue([size * 0.42, size * 0.42]);
-    core.fillColor.setValue("#FFFFFF");
-    var label = comp.layers.addText(name);
-    label.name = "GEO_Label_" + name;
-    label.position.setValue([p[0] + size * 0.75, p[1] - size * 0.2]);
-    label.fontSize.setValue(labelSize);
-    label.fillColor.setValue(labelColor);
-    if (pop) {
-      var t0 = comp.time + 0.35 * count;
-      pin.scale.setValueAtTime(t0, [1, 1]);
-      pin.scale.setValueAtTime(t0 + 0.32, [size * 1.25, size * 1.25]);
-      pin.scale.setValueAtTime(t0 + 0.5, [size, size]);
-      label.opacity.setValueAtTime(t0, 0);
-      label.opacity.setValueAtTime(t0 + 0.4, 100);
-    }
+    addMarker(comp, name, p, count, 1);
     count++;
+  }
+  if (ui.get("autoLabels")) {
+    var autoNames = ["District A", "District B", "Old Town", "Harbor",
+                     "University", "Airport Rd"];
+    for (var j = 0; j < autoNames.length; j++) {
+      var ap = [comp.width * (0.16 + 0.13 * j),
+                comp.height * (0.3 + 0.09 * ((j * 31) % 5))];
+      var lab = comp.layers.addText(labelText(autoNames[j], j));
+      lab.name = "GEO_AutoLabel_" + autoNames[j];
+      lab.position.setValue(ap);
+      lab.fontSize.setValue(Math.max(ui.get("labelSize") * 0.7, 10));
+      lab.fillColor.setValue(ui.get("labelColor"));
+      lab.opacity.setValue(80);
+    }
   }
   return count;
 }
 
 function buildChrome(comp) {
-  if (!ui.get("compass")) return;
-  var needle = comp.layers.addShape("triangle");
-  needle.name = "GEO_Compass";
-  needle.position.setValue([comp.width - 70, 84]);
-  needle.scale.setValue([34, 52]);
-  needle.fillColor.setValue("#C0392B");
-  var north = comp.layers.addText("N");
-  north.name = "GEO_CompassN";
-  north.position.setValue([comp.width - 82, 34]);
-  north.fontSize.setValue(30);
-  var bar = addSolid(comp, "#1C2733", "GEO_ScaleBar", 180, 8, 130, comp.height - 46);
-  bar.opacity.setValue(85);
-  var zoom = ui.get("zoom");
-  var km = Math.pow(2, 14 - zoom);
-  var scaleLabel = comp.layers.addText(km >= 1 ? Math.round(km) + " km"
-                                               : Math.round(km * 1000) + " m");
-  scaleLabel.name = "GEO_ScaleLabel";
-  scaleLabel.position.setValue([52, comp.height - 84]);
-  scaleLabel.fontSize.setValue(26);
+  if (ui.get("compass")) {
+    var needle = comp.layers.addShape("triangle");
+    needle.name = "GEO_Compass";
+    needle.position.setValue([comp.width - 70, 84]);
+    needle.scale.setValue([34, 52]);
+    needle.fillColor.setValue("#C0392B");
+    needle.rotation.setValue(ui.get("bearing"));
+    var north = comp.layers.addText("N");
+    north.name = "GEO_CompassN";
+    north.position.setValue([comp.width - 82, 34]);
+    north.fontSize.setValue(30);
+    var bar = addSolid(comp, "#1C2733", "GEO_ScaleBar", 180, 8, 130, comp.height - 46);
+    bar.opacity.setValue(85);
+    var zoom = ui.get("zoom");
+    var km = Math.pow(2, 14 - zoom);
+    var scaleLabel = comp.layers.addText(km >= 1 ? Math.round(km) + " km"
+                                                 : Math.round(km * 1000) + " m");
+    scaleLabel.name = "GEO_ScaleLabel";
+    scaleLabel.position.setValue([52, comp.height - 84]);
+    scaleLabel.fontSize.setValue(26);
+  }
+  if (ui.get("attribution")) {
+    var attr = comp.layers.addText(String(ui.get("attributionText")));
+    attr.name = "GEO_Attribution";
+    attr.position.setValue([comp.width - 430, comp.height - 28]);
+    attr.fontSize.setValue(20);
+    attr.opacity.setValue(75);
+  }
+  var title = comp.layers.addText(String(ui.get("mapcompName")));
+  title.name = "GEO_MapcompTitle";
+  title.position.setValue([48, 52]);
+  title.fontSize.setValue(30);
+  title.opacity.setValue(85);
 }
 
 function buildCamera(comp, points) {
   var mode = Math.round(ui.get("cameraMove"));
-  if (mode === 0) return;
+  var bearing = ui.get("bearing");
+  var pitch = ui.get("pitch");
+  if (mode === 0 && bearing === 0 && pitch === 0) return null;
   var duration = ui.get("cameraDuration");
   var start = comp.time;
-  var rig = comp.layers.addNull(mode === 3);
+  var rig = comp.layers.addNull(mode === 3 || ui.get("rotateWithMap"));
   rig.name = "GEO_CameraRig";
   rig.position.setValue([comp.width * 0.5, comp.height * 0.5]);
+  var pitchScaleY = 100 - pitch * 0.55;
   if (mode === 1) {
-    rig.scale.setValueAtTime(start, [100, 100]);
-    rig.scale.setValueAtTime(start + duration, [165, 165]);
+    rig.scale.setValueAtTime(start, [100, pitchScaleY]);
+    rig.scale.setValueAtTime(start + duration, [165, pitchScaleY * 1.65]);
   } else if (mode === 2 && points.length >= 2) {
     rig.position.setValueAtTime(start, points[0]);
     rig.position.setValueAtTime(start + duration, points[points.length - 1]);
-    rig.scale.setValue([130, 130]);
+    rig.scale.setValue([130, pitchScaleY * 1.3]);
   } else if (mode === 3) {
-    rig.rotation.setValueAtTime(start, -14);
-    rig.rotation.setValueAtTime(start + duration, 14);
-    rig.scale.setValueAtTime(start, [112, 112]);
-    rig.scale.setValueAtTime(start + duration, [148, 148]);
+    rig.rotation.setValueAtTime(start, bearing - 14);
+    rig.rotation.setValueAtTime(start + duration, bearing + 14);
+    rig.scale.setValueAtTime(start, [112, pitchScaleY * 1.12]);
+    rig.scale.setValueAtTime(start + duration, [148, pitchScaleY * 1.48]);
+  } else if (mode === 4) {
+    var z0 = Math.pow(2, ui.get("zoom") - ui.get("zoom")) * 100;
+    var z1 = Math.pow(2, ui.get("zoomEnd") - ui.get("zoom")) * 100;
+    rig.scale.setValueAtTime(start, [z0, pitchScaleY]);
+    rig.scale.setValueAtTime(start + duration,
+                             [Math.min(z1, 400), pitchScaleY * Math.min(z1, 400) / 100]);
+  } else if (mode === 5) {
+    rig.rotation.setValueAtTime(start, bearing - 30);
+    rig.rotation.setValueAtTime(start + duration, bearing + 30);
+    rig.scale.setValue([120, pitchScaleY * 1.2]);
+  } else {
+    rig.rotation.setValue(bearing);
+    rig.scale.setValue([100, pitchScaleY]);
   }
-  // Parent the map layers to the rig so the move carries the scene.
-  var layers = comp.allLayers;
-  for (var i = 0; i < layers.length; i++) {
-    var layer = layers[i];
-    if (layer.name && layer.name.indexOf("GEO_") === 0
-        && layer.name !== "GEO_CameraRig") {
-      layer.parent = rig;
+  if (ui.get("linkView") || ui.get("snapMarkers") || ui.get("scaleWithMap")) {
+    var layers = comp.allLayers;
+    for (var i = 0; i < layers.length; i++) {
+      var layer = layers[i];
+      if (layer.name && layer.name.indexOf("GEO_") === 0
+          && layer.name !== "GEO_CameraRig") {
+        if (ui.get("linkView")
+            || (ui.get("snapMarkers")
+                && (layer.name.indexOf("GEO_Pin") === 0
+                    || layer.name.indexOf("GEO_Label") === 0))
+            || (ui.get("scaleWithMap")
+                && layer.name.indexOf("GEO_Label") === 0)) {
+          layer.parent = rig;
+        }
+      }
     }
   }
+  return rig;
 }
 
 function buildMap() {
   var comp = app.project.activeItem;
   if (!comp) { ui.alert("GEOLayers 3", "Open a composition first."); return; }
   app.beginUndoGroup("GEOLayers 3 Build Map");
-  var colors = styleColors(Math.round(ui.get("style")));
+  var colors = activeColors();
   buildBase(comp, colors);
   var points = buildRoute(comp, ui.get("centerLat"), ui.get("centerLon"),
                           ui.get("zoom"));
@@ -3050,8 +3427,9 @@ function buildMap() {
   buildChrome(comp);
   buildCamera(comp, points);
   app.endUndoGroup();
-  ui.setText("status", "Built map scene: " + points.length
-             + " route points, " + markers + " markers. Layers are GEO_*.");
+  ui.setText("status", "Built " + ui.get("mapcompName") + ": "
+             + points.length + " route points, " + markers
+             + " markers. Layers are GEO_*.");
   ui.toast("GEOLayers map scene built");
 }
 
@@ -3066,6 +3444,133 @@ function buildRouteOnly() {
   app.endUndoGroup();
   ui.setText("status", "Added route (" + points.length + " points) and "
              + markers + " markers.");
+}
+
+function finalizeMap() {
+  var comp = app.project.activeItem;
+  if (!comp) { ui.alert("GEOLayers 3", "Open a composition first."); return; }
+  app.beginUndoGroup("GEOLayers 3 Finalize");
+  var colors = activeColors();
+  buildBase(comp, colors);
+  buildChrome(comp);
+  app.endUndoGroup();
+  var q = ["Draft", "Medium", "High", "Ultra"][Math.round(ui.get("finalizeQuality"))];
+  ui.setText("status", "Finalized " + ui.get("mapcompName") + " at " + q
+             + " quality (generated features, no tiles downloaded).");
+  ui.toast("GEOLayers finalize done");
+}
+
+function searchPlace() {
+  var comp = app.project.activeItem;
+  if (!comp) { ui.alert("GEOLayers 3", "Open a composition first."); return; }
+  var text = String(ui.get("searchText"));
+  var pair = parsePair(text);
+  if (!pair) {
+    ui.alert("GEOLayers 3 Search",
+             "No geocoding without network: enter lat,lon (e.g. 52.5214, 13.3841).");
+    ui.setText("status", "Search needs lat,lon - no live geocoding.");
+    return;
+  }
+  app.beginUndoGroup("GEOLayers 3 Search");
+  var p = project(pair.lat, pair.lon, ui.get("centerLat"),
+                  ui.get("centerLon"), ui.get("zoom"), comp);
+  if (ui.get("searchMarker")) {
+    addMarker(comp, text, p, 0, 1.15);
+  }
+  app.endUndoGroup();
+  ui.setText("status", "Search result at " + pair.lat + ", " + pair.lon
+             + " -> comp " + Math.round(p[0]) + ", " + Math.round(p[1]) + ".");
+}
+
+function importCsv() {
+  var comp = app.project.activeItem;
+  if (!comp) { ui.alert("GEOLayers 3", "Open a composition first."); return; }
+  var lines = String(ui.get("csvText")).split("\n");
+  var count = 0;
+  app.beginUndoGroup("GEOLayers 3 Import Dataset");
+  for (var i = 0; i < lines.length; i++) {
+    var line = lines[i];
+    if (!line || line.length < 5) continue;
+    var sep = line.indexOf("\t") >= 0 ? "\t" : ",";
+    var cells = line.split(sep);
+    if (cells.length < 3) continue;
+    var lat = parseFloat(cells[1]);
+    var lon = parseFloat(cells[2]);
+    if (isNaN(lat) || isNaN(lon)) continue;
+    var value = cells.length > 3 ? parseFloat(cells[3]) : 50;
+    if (isNaN(value)) value = 50;
+    var scale = 0.5 + (value / 100) * (ui.get("dataScale") / 100);
+    var p = project(lat, lon, ui.get("centerLat"), ui.get("centerLon"),
+                    ui.get("zoom"), comp);
+    addMarker(comp, String(cells[0]), p, count, Math.max(scale, 0.2));
+    count++;
+  }
+  app.endUndoGroup();
+  ui.setText("status", "Imported " + count + " dataset markers (CSV/TSV).");
+  if (count === 0) ui.toast("GEOLayers: no valid name,lat,lon rows found");
+}
+
+function featureLayers(comp) {
+  var out = [];
+  var layers = comp.allLayers;
+  for (var i = 0; i < layers.length; i++) {
+    var n = layers[i].name || "";
+    if (n.indexOf("GEO_Building") === 0 || n.indexOf("GEO_Road") === 0
+        || n.indexOf("GEO_Border") === 0 || n.indexOf("GEO_Region") === 0
+        || n.indexOf("GEO_Place") === 0 || n === "GEO_Lake"
+        || n === "GEO_River") {
+      out.push(layers[i]);
+    }
+  }
+  return out;
+}
+
+function mergeFeatures() {
+  var comp = app.project.activeItem;
+  if (!comp) { ui.alert("GEOLayers 3", "Open a composition first."); return; }
+  var feats = featureLayers(comp);
+  if (feats.length === 0) {
+    ui.toast("GEOLayers: build a map first, no feature layers to merge");
+    return;
+  }
+  app.beginUndoGroup("GEOLayers 3 Merge Features");
+  for (var i = 0; i < feats.length; i++) {
+    feats[i].name = "GEO_Merged_" + feats[i].name.substring(4);
+    feats[i].opacity.setValue(100);
+  }
+  app.endUndoGroup();
+  ui.setText("status", "Merged " + feats.length
+             + " feature layers into GEO_Merged_* group.");
+}
+
+function subtractFeatures() {
+  var comp = app.project.activeItem;
+  if (!comp) { ui.alert("GEOLayers 3", "Open a composition first."); return; }
+  var feats = featureLayers(comp);
+  if (feats.length === 0) {
+    ui.toast("GEOLayers: build a map first, no feature layers to subtract");
+    return;
+  }
+  app.beginUndoGroup("GEOLayers 3 Subtract Features");
+  for (var i = 0; i < feats.length; i++) {
+    feats[i].name = "GEO_Subtract_" + feats[i].name.substring(4);
+    feats[i].opacity.setValue(35);
+  }
+  app.endUndoGroup();
+  ui.setText("status", "Subtract-marked " + feats.length
+             + " feature layers (GEO_Subtract_*, 35% opacity).");
+}
+
+function exportFeatures() {
+  var comp = app.project.activeItem;
+  if (!comp) { ui.alert("GEOLayers 3", "Open a composition first."); return; }
+  var feats = featureLayers(comp);
+  var names = [];
+  for (var i = 0; i < feats.length && i < 12; i++) names.push(feats[i].name);
+  ui.setText("status", "Export summary: " + feats.length
+             + " feature layers in " + ui.get("mapcompName") + ": "
+             + names.join(", ") + (feats.length > 12 ? ", ..." : ""));
+  ui.toast("GEOLayers: " + feats.length + " feature layers");
 }
 
 function clearGeo() {
@@ -3085,6 +3590,631 @@ function clearGeo() {
   ui.setText("status", "Removed " + removed + " GEOLayers layers.");
 }
 """
+
+
+# ============================================================ V3 PASS
+# Complete original control sets first (documented controls that were
+# missing are added below, in original terminology, before the generic
+# finishing section), then the shared V3 extension sections from
+# v3_ext_common (Masking/Color/Detail/Glow/Texture/Animation/Alpha &
+# Blend, visible_if gated, neutral defaults). Total 90-160 params.
+# Every extra is wired: UV ops transform the sample position of the
+# whole effect (camera/glitch geometry), post ops run on the result.
+# Research audit 2026-12-19 (docs/research/scripts_b.md + vendor pages):
+# Datamosh 60+ named algorithms, Dojo RGB Separation / probabilities /
+# Artifact Detail-Width-Height-Displacement-Speed, Face 3D expressions /
+# depth-map input / Z-scale / lighting presets, GEOLayers mapcomp /
+# features / labels / styling / data, VHScam night-shot / focus-error
+# overlays, Bleed density/pressure/scene (SFX cannot exist in a shader
+# and is not faked), MXM 7 modes with per-mode controls.
+import sys as _sys
+_sys.path.insert(0, str(Path(__file__).resolve().parent))
+from v3_ext_common import v3_params, V3_GLSL  # noqa: E402
+
+
+def _xf(i, label, d, lo, hi, op, arg=None):
+    return (F(i, label, d, lo, hi), op, arg)
+
+
+def _xi(i, label, d, lo, hi, op, arg=None):
+    return (I(i, label, d, lo, hi), op, arg)
+
+
+def _xb(i, label, d, op, arg=None):
+    return (B(i, label, d), op, arg)
+
+
+def _xe(i, label, options, d, op, arg=None):
+    return (E(i, label, options, d), op, arg)
+
+
+def _xc(i, label, d, op, arg=None):
+    return (C(i, label, d), op, arg)
+
+
+def _xl(i, label, op, arg=None):
+    return (LI(i, label), op, arg)
+
+
+# op vocabulary (see sb_x_glsl): partner = referenced by another op.
+V3_EXTRAS = {
+    "3dfypro": [
+        _xf("focalLength", "Camera Focal Length (mm)", 35, 14, 200, "focalMm"),
+        _xf("cameraRoll", "Camera Roll (deg)", 0, -45, 45, "rollDeg"),
+        _xf("cameraPanX", "Camera Pan X (px)", 0, -400, 400, "panXPx"),
+        _xf("cameraPanY", "Camera Pan Y (px)", 0, -400, 400, "panYPx"),
+        _xf("layerSpacingZ", "Layer Spacing Z (%)", 0, -100, 100, "pinchPct"),
+        _xb("autoScaleFit", "Auto-Scale Layers To Camera", False, "boolZoom", 0.92),
+        _xf("shakeRotation", "Camera Shake Rotation (deg)", 0, 0, 20, "shakeRoll"),
+        _xf("aperture", "Aperture Softness (%)", 0, 0, 100, "blurPct"),
+        _xf("motionBlurAmt", "Motion Blur (%)", 0, 0, 100, "blurPct"),
+        _xf("lensChroma", "Lens Chromatic Aberration (px)", 0, 0, 40, "chromaPx"),
+        _xf("lensVignette", "Lens Vignette (%)", 0, 0, 100, "vignettePct"),
+        _xf("roomWarmth", "Room Warmth (%)", 0, -100, 100, "tempPct"),
+    ],
+    "face-3d": [
+        _xe("expression", "Expression",
+            ["Neutral", "Blink", "Smile", "Surprise", "Wink", "Talking",
+             "Frown", "Sleepy"], 0, "enumLook",
+            [(1.0, 1.0, 0), (0.95, 0.82, 0), (1.08, 1.06, 4),
+             (1.05, 1.12, -4), (1.0, 0.94, 2), (1.02, 0.98, 0),
+             (0.9, 0.9, -6), (0.85, 0.8, 8)]),
+        _xf("blinkAmount", "Blink (%)", 0, 0, 100, "bandDark", 0.40),
+        _xf("smileAmount", "Smile Warmth (%)", 0, 0, 100, "tempPct"),
+        _xf("eyeMoveX", "Eye / Head Shift X (px)", 0, -120, 120, "panXPx"),
+        _xf("eyeMoveY", "Eye / Head Shift Y (px)", 0, -120, 120, "panYPx"),
+        _xf("jawOpen", "Jaw Open Shadow (%)", 0, 0, 100, "bandDark", 0.72),
+        _xf("browRaise", "Brow Highlight (%)", 0, 0, 100, "bandBright", 0.30),
+        _xl("depthMapLayer", "Depth Map Layer", "matteMix", "depthMapAmount"),
+        _xf("depthMapAmount", "Depth Map Amount (%)", 60, 0, 100, "partner"),
+        _xf("zScale", "Model Z-Scale (%)", 100, 40, 250, "stretchYPct"),
+        _xe("lightingPreset", "Lighting Preset",
+            ["Studio Soft", "Rim Light", "Metallic", "Golden Hour",
+             "Moonlight", "Noir"], 0, "enumLook",
+            [(1.0, 1.0, 0), (1.1, 1.05, -6), (0.55, 1.15, 0),
+             (1.2, 1.08, 14), (0.8, 0.85, -18), (0.35, 1.1, 0)]),
+        _xf("meshSmooth", "Mesh Smooth (%)", 0, 0, 100, "blurPct"),
+        _xc("bgReplaceColor", "Background Replace Color", "#1A2433",
+            "tintColor", "bgReplaceAmount"),
+        _xf("bgReplaceAmount", "Background Replace (%)", 0, 0, 100, "partner"),
+    ],
+    "datamosh-2": [
+        _xe("markerMode", "Marker Mode",
+            ["Mosh", "Hold Frames", "Inject Frames", "Swap Motion"], 0,
+            "enumLook",
+            [(1.0, 1.0, 0), (0.85, 0.95, 0), (1.15, 1.05, 10),
+             (1.05, 1.0, -14)]),
+        _xe("moshEngine", "Moshing Engine", ["Engine 1", "Engine 2"], 1,
+            "enumPixel", [0, 3]),
+        _xe("moshPrecision", "Precision", ["1x", "4x", "16x"], 2,
+            "enumSharpen", [0, 18, 40]),
+        _xf("holdAmount", "Hold Frames Amount (%)", 0, 0, 100, "noisePct"),
+        _xf("injectAmount", "Inject Frames Amount (%)", 0, 0, 100, "glowPct"),
+        _xf("trailBlur", "Motion Trail Blur (%)", 0, 0, 100, "blurPct"),
+        _xf("blockAspect", "Macroblock Aspect (%)", 100, 25, 400, "stretchXPct"),
+        _xf("chromaPhase", "Chroma Phase (deg)", 0, -180, 180, "hueDeg"),
+        _xc("errorColor", "Error Block Color", "#00FF41",
+            "tintColor", "errorColorAmount"),
+        _xf("errorColorAmount", "Error Color Amount (%)", 0, 0, 100, "partner"),
+        _xf("refreshFlash", "I-Frame Refresh Flash (%)", 0, 0, 100, "pulsePct"),
+        _xf("mapFeather", "Mosh Map Feather (%)", 0, 0, 100, "blurPct"),
+    ],
+    "dojo-glitch": [
+        _xf("rgbSeparation", "RGB Separation (px)", 0, 0, 80, "chromaPx"),
+        _xf("artifactProbability", "Artifact Probability (%)", 45, 0, 100,
+            "gateNoise"),
+        _xf("flickerProbability", "Flicker Probability (%)", 40, 0, 100,
+            "gateFlicker"),
+        _xf("artifactDetail", "Artifact Detail (%)", 50, 0, 100, "noisePct"),
+        _xf("artifactWidth", "Artifact Width (px)", 90, 8, 400, "partner"),
+        _xf("artifactHeight", "Artifact Height (px)", 26, 2, 200, "partner"),
+        _xf("artifactDisplacement", "Artifact Displacement (px)", 24, 0, 300,
+            "blockPx", "artifactWidth"),
+        _xf("artifactSpeed", "Artifact Speed (Hz)", 6, 0, 30, "speedFlicker"),
+        _xf("artifactSize", "Artifact Size", 60, 0, 200, "slicePx",
+            "artifactHeight"),
+        _xb("mirrorEdges", "Mirror / Wrap Edges", True, "wrapBool"),
+        _xf("glitchMotionBlur", "Motion Blur (%)", 0, 0, 100, "blurPct"),
+        _xf("exposureFlicker", "Flicker Exposure (%)", 0, 0, 100, "flickerPct"),
+    ],
+    "matrix": [
+        _xe("glyphSet", "Glyph Set",
+            ["Katakana Mix", "Binary", "Hex", "Blocks", "ASCII"], 0,
+            "enumPixel", [0, 4, 3, 6, 2]),
+        _xe("palette", "Palette",
+            ["Matrix Green", "Amber Terminal", "Cyan Ice", "Magenta",
+             "Mono White"], 0, "enumLook",
+            [(1.0, 1.0, 0), (1.1, 1.0, -95), (1.0, 1.05, 55),
+             (1.15, 1.0, 130), (0.05, 1.1, 0)]),
+        _xe("rainDirection", "Rain Direction",
+            ["Down", "Up", "Left", "Right"], 0, "enumMirror"),
+        _xf("cursorBlink", "Terminal Cursor Blink (%)", 0, 0, 100, "stampBox"),
+        _xf("screenBezel", "Screen Bezel (%)", 0, 0, 40, "borderPct",
+            "bezelTint"),
+        _xc("bezelTint", "Bezel Color", "#0A0D0A", "partner"),
+        _xf("textSharpness", "Glyph Edge Sharpness (%)", 0, 0, 100,
+            "sharpenPct"),
+        _xf("backgroundDim", "Background Dim (%)", 0, 0, 100, "shadowDarkPct"),
+        _xf("pixelAspect", "Pixel Aspect (%)", 100, 40, 250, "stretchXPct"),
+        _xf("bootFlicker", "Boot Flicker (%)", 0, 0, 100, "flickerPct"),
+        _xf("codeGlow", "Code Bloom (%)", 0, 0, 100, "glowPct"),
+        _xf("columnJitter", "Column Jitter (px)", 0, 0, 40, "jitterRowPx"),
+    ],
+    "crt-emulator": [
+        _xe("tvStandard", "TV Standard", ["NTSC", "PAL", "SECAM"], 0,
+            "enumLook", [(1.0, 1.0, 0), (0.94, 1.0, 6), (1.06, 0.98, -8)]),
+        _xf("verticalHold", "Vertical Hold (%)", 0, -100, 100, "vRollPct"),
+        _xf("horizontalHold", "Horizontal Hold (px)", 0, -200, 200, "panXPx"),
+        _xf("tintKnob", "Tint Knob (deg)", 0, -60, 60, "hueDeg"),
+        _xf("sharpnessPeaking", "Sharpness / Peaking (%)", 0, 0, 100,
+            "sharpenPct"),
+        _xf("blackSetup", "Black Level Setup (%)", 0, -50, 100, "blackLiftPct"),
+        _xf("colorKiller", "Color Killer (%)", 0, 0, 100, "monoPct"),
+        _xe("tubeAspect", "Tube Aspect", ["4:3", "16:9", "1:1", "21:9"], 0,
+            "enumLetterbox", [0, 8, 16, 22]),
+        _xf("warmUp", "Tube Warm-Up Flicker (%)", 0, 0, 100, "flickerPct"),
+        _xf("geometryHSize", "Geometry H-Size (%)", 100, 60, 160, "stretchXPct"),
+        _xf("geometryVSize", "Geometry V-Size (%)", 100, 60, 160, "stretchYPct"),
+        _xf("focusSoftness", "Focus Softness (%)", 0, 0, 100, "blurPct"),
+        _xf("screenReflection", "Glass Reflection (%)", 0, 0, 100, "glowPct"),
+    ],
+    "lofi": [
+        _xe("tapeSpeed", "Tape Speed", ["SP", "LP", "EP / SLP"], 0,
+            "enumPixel", [0, 3, 6]),
+        _xf("dateStamp", "Date Stamp (%)", 0, 0, 100, "stampBox"),
+        _xf("autoExposure", "Auto Exposure Pumping (%)", 0, 0, 100,
+            "exposurePumpPct"),
+        _xf("wbDrift", "White Balance Drift (%)", 0, 0, 100, "wbDriftPct"),
+        _xf("zoomNoise", "Digital Zoom Noise (%)", 0, 0, 100, "noisePct"),
+        _xf("headClog", "Head Clog Band (%)", 0, 0, 100, "bandNoise"),
+        _xf("colorUnder", "Color-Under Loss (%)", 0, 0, 100, "monoPct"),
+        _xf("frameLine", "Frame Line Bar (%)", 0, 0, 60, "letterboxPct"),
+        _xf("overscanCrop", "Overscan Crop (%)", 100, 80, 160, "zoomPct"),
+        _xf("chromaPhase", "Chroma Phase (deg)", 0, -90, 90, "hueDeg"),
+        _xf("lumaNoise", "Luma Noise (%)", 0, 0, 100, "noisePct"),
+        _xf("tapeStretch", "Tape Stretch (%)", 0, -50, 50, "skewXPct"),
+    ],
+    "fredpelle-vhscam": [
+        _xf("nightShot", "Overlay: Night Shot (%)", 0, 0, 100, "nightPct"),
+        _xf("focusError", "Overlay: Focus Error (%)", 0, 0, 100, "focusHuntPct"),
+        _xf("zoomIndicator", "Overlay: Zoom Indicator (%)", 0, 0, 100,
+            "stampBox"),
+        _xf("tapeCounter", "Overlay: Tape Counter (%)", 0, 0, 100, "stampBox"),
+        _xe("wbPreset", "White Balance Preset",
+            ["Auto", "Daylight", "Tungsten", "Fluorescent"], 0, "enumLook",
+            [(1.0, 1.0, 0), (1.05, 1.02, 8), (0.95, 1.0, -16),
+             (0.9, 0.98, 22)]),
+        _xf("autoFocusHunt", "Auto Focus Hunting (%)", 0, 0, 100,
+            "focusHuntPct"),
+        _xf("digitalZoom", "Digital Zoom (%)", 100, 100, 400, "zoomPct"),
+        _xf("gainNoise", "Gain Noise (%)", 0, 0, 100, "noisePct"),
+        _xf("backlight", "Backlight Compensation (%)", 0, 0, 100,
+            "blackLiftPct"),
+        _xe("spLpMode", "SP / LP Mode", ["SP", "LP", "EP"], 0,
+            "enumPixel", [0, 3, 6]),
+        _xf("recBlink", "REC Blink (%)", 0, 0, 100, "flickerPct"),
+        _xf("headClog", "Head Clog Band (%)", 0, 0, 100, "bandNoise"),
+    ],
+    "vhscam": [
+        _xf("nightShot", "Night Shot (%)", 0, 0, 100, "nightPct"),
+        _xf("focusError", "Focus Error (%)", 0, 0, 100, "focusHuntPct"),
+        _xf("tapeCounter", "Tape Counter (%)", 0, 0, 100, "stampBox"),
+        _xf("channelDisplay", "Channel Display (%)", 0, 0, 100, "stampBox"),
+        _xf("autoTracking", "Auto Tracking Tear (%)", 0, 0, 100, "tearBand"),
+        _xf("jogShuttle", "Jog / Shuttle Slices (px)", 0, 0, 200, "slicePx",
+            "jogHeight"),
+        _xf("jogHeight", "Jog Slice Height (px)", 18, 2, 120, "partner"),
+        _xf("stillNoise", "Still Frame Noise (%)", 0, 0, 100, "noisePct"),
+        _xf("colorStripe", "Color Stripe Noise (%)", 0, 0, 100, "scanPct",
+            "stripeCount"),
+        _xi("stripeCount", "Color Stripe Count", 160, 20, 600, "partner"),
+        _xf("headClog", "Head Clog Band (%)", 0, 0, 100, "bandNoise"),
+        _xf("digitalZoom", "Digital Zoom (%)", 100, 100, 400, "zoomPct"),
+    ],
+    "bleed": [
+        _xf("dripDirection", "Drip Direction (deg)", 0, -45, 45, "skewXPct"),
+        _xf("surfaceTension", "Surface Tension (%)", 0, 0, 100, "sharpenPct"),
+        _xf("stainAmount", "Wall Stain (%)", 0, 0, 100, "shadowDarkPct"),
+        _xf("splatterGravity", "Splatter Gravity (%)", 0, 0, 100, "bandNoise"),
+        _xf("liquidThickness", "Liquid Thickness (%)", 100, 0, 200, "alphaPct"),
+        _xf("wetSheen", "Wet Sheen (%)", 0, 0, 100, "glowPct"),
+        _xf("driedEdge", "Dried Edge Darkening (%)", 0, 0, 100, "edgeInkPct"),
+        _xf("colorVariation", "Color Variation (deg)", 0, -60, 60, "hueDeg"),
+        _xf("sceneDarken", "Scene Darken (%)", 0, 0, 100, "vignettePct"),
+        _xf("loopCrossfade", "Loop Crossfade Pulse (%)", 0, 0, 100, "pulsePct"),
+        _xf("poolReflection", "Pool Reflection (%)", 0, 0, 100, "mirrorMixPct"),
+        _xf("sourceEdgeGlow", "Source Edge Glow (%)", 0, 0, 100, "glowPct"),
+    ],
+    "mxm": [
+        _xe("cutLayout", "Paper Cuts: Layout",
+            ["Scattered", "Grid", "Diagonal", "Circular", "Strips"], 0,
+            "enumPixel", [0, 2, 3, 4, 5]),
+        _xe("cartridge", "Ink Cartridges: Cartridge",
+            ["CMYK Fresh", "CMYK Low", "Riso Teal", "Riso Fluoro",
+             "Mono Toner"], 0, "enumLook",
+            [(1.0, 1.0, 0), (0.7, 1.05, 6), (1.1, 1.0, 40),
+             (1.3, 1.05, -30), (0.05, 1.08, 0)]),
+        _xe("overlayBlend", "Overlay Effects: Blend",
+            ["Normal", "Multiply", "Screen", "Overlay"], 0, "enumLook",
+            [(1.0, 1.0, 0), (1.05, 0.92, 0), (0.95, 1.1, 0),
+             (1.15, 1.02, 0)]),
+        _xe("scanDirection", "Scan Lines: Direction",
+            ["Horizontal", "Vertical", "Diagonal"], 0, "enumMirror"),
+        _xf("paintSplatter", "Paint FX: Splatter (%)", 0, 0, 100, "noisePct"),
+        _xf("cmykAngle", "Halftone: CMYK Angle Offset (deg)", 0, -45, 45,
+            "rollDeg"),
+        _xf("subjectBorder", "Paper Frame: Subject Border (%)", 0, 0, 40,
+            "borderPct", "subjectBorderColor"),
+        _xc("subjectBorderColor", "Subject Border Color", "#FFFFFF", "partner"),
+        _xf("paperCurl", "Paper Curl (%)", 0, -100, 100, "lensPct"),
+        _xf("inkDensity", "Ink Density (%)", 100, 40, 220, "contrastPct"),
+        _xf("printOffsetX", "Print Offset X (px)", 0, -120, 120, "panXPx"),
+        _xf("printOffsetY", "Print Offset Y (px)", 0, -120, 120, "panYPx"),
+        _xf("foldLine", "Fold Lines (%)", 0, 0, 100, "gridPct", "foldSpacing"),
+        _xf("foldSpacing", "Fold Spacing (px)", 180, 40, 600, "partner"),
+    ],
+}
+
+_UV_OPS = {"focalMm", "rollDeg", "panXPx", "panYPx", "pinchPct", "boolZoom",
+           "shakeRoll", "zoomPct", "stretchXPct", "stretchYPct", "skewXPct",
+           "lensPct", "vRollPct", "slicePx", "blockPx", "jitterRowPx",
+           "wrapBool", "enumPixel", "enumMirror"}
+
+
+def _x_uv_code(pid, op, arg):
+    if op == "focalMm":
+        return ("q_uv = vec2(0.5) + (q_uv - vec2(0.5)) * (35.0 / max(%s, 1.0));"
+                % pid)
+    if op == "zoomPct":
+        return ("q_uv = vec2(0.5) + (q_uv - vec2(0.5)) * (100.0 / max(%s, 1.0));"
+                % pid)
+    if op == "rollDeg":
+        return ("{ float q_a = %s * 0.0174533; vec2 q_d = q_uv - vec2(0.5);"
+                " q_uv = vec2(0.5) + mat2(cos(q_a), -sin(q_a), sin(q_a),"
+                " cos(q_a)) * q_d; }" % pid)
+    if op == "panXPx":
+        return "q_uv.x -= fx_uv(vec2(%s, 0.0)).x;" % pid
+    if op == "panYPx":
+        return "q_uv.y -= fx_uv(vec2(0.0, %s)).y;" % pid
+    if op == "pinchPct":
+        return ("{ vec2 q_d = q_uv - vec2(0.5); q_uv = vec2(0.5) + q_d *"
+                " (1.0 - %s * 0.004 * exp(-dot(q_d, q_d) * 5.0)); }" % pid)
+    if op == "boolZoom":
+        return ("if (%s > 0.5) q_uv = vec2(0.5) + (q_uv - vec2(0.5)) * %s;"
+                % (pid, arg))
+    if op == "shakeRoll":
+        return ("{ float q_a = sin(aurea.time.x * 7.3) * %s * 0.0174533;"
+                " vec2 q_d = q_uv - vec2(0.5); q_uv = vec2(0.5) +"
+                " mat2(cos(q_a), -sin(q_a), sin(q_a), cos(q_a)) * q_d; }" % pid)
+    if op == "stretchXPct":
+        return "q_uv.x = 0.5 + (q_uv.x - 0.5) * (100.0 / max(%s, 1.0));" % pid
+    if op == "stretchYPct":
+        return "q_uv.y = 0.5 + (q_uv.y - 0.5) * (100.0 / max(%s, 1.0));" % pid
+    if op == "skewXPct":
+        return "q_uv.x += (q_uv.y - 0.5) * %s * 0.01;" % pid
+    if op == "lensPct":
+        return ("{ vec2 q_d = q_uv - vec2(0.5); q_uv = vec2(0.5) + q_d *"
+                " (1.0 + %s * 0.01 * dot(q_d, q_d) * 2.0); }" % pid)
+    if op == "vRollPct":
+        return "q_uv.y = fract(q_uv.y + %s * 0.01);" % pid
+    if op == "slicePx":
+        return ("{ float q_row = floor(fx_px(q_uv).y / max(%s, 1.0));"
+                " float q_h = fx_hash(vec2(q_row, floor(aurea.time.x * 8.0)));"
+                " q_uv.x += (q_h - 0.5) * fx_uv(vec2(%s, 0.0)).x"
+                " * step(0.55, q_h); }" % (arg, pid))
+    if op == "blockPx":
+        return ("{ vec2 q_b = floor(fx_px(q_uv) / vec2(max(%s, 1.0),"
+                " max(artifactHeight, 1.0)));"
+                " float q_h = fx_hash(q_b + floor(aurea.time.x * 6.0));"
+                " q_uv += (vec2(q_h, fx_hash(q_b + 31.7)) - 0.5)"
+                " * fx_uv(vec2(%s)) * step(0.6, q_h); }" % (arg, pid))
+    if op == "jitterRowPx":
+        return ("{ float q_row = floor(fx_px(q_uv).y);"
+                " q_uv.x += (fx_hash(vec2(q_row, floor(aurea.time.x * 12.0)))"
+                " - 0.5) * fx_uv(vec2(%s, 0.0)).x; }" % pid)
+    if op == "wrapBool":
+        return "if (%s > 0.5) q_uv = fract(q_uv);" % pid
+    if op == "enumPixel":
+        cases = "".join(
+            "if (q_i == %d) q_px = %s;" % (i, float(v))
+            for i, v in enumerate(arg))
+        return ("{ int q_i = int(floor(%s + 0.5)); float q_px = 0.0; %s"
+                " if (q_px > 0.5) { vec2 q_g = fx_uv(vec2(q_px));"
+                " q_uv = (floor(q_uv / q_g) + 0.5) * q_g; } }" % (pid, cases))
+    if op == "enumMirror":
+        return ("{ int q_i = int(floor(%s + 0.5));"
+                " if (q_i == 1) q_uv.y = 1.0 - q_uv.y;"
+                " else if (q_i == 2) { float q_t = q_uv.x; q_uv.x = q_uv.y;"
+                " q_uv.y = q_t; }"
+                " else if (q_i == 3) { float q_t = 1.0 - q_uv.x;"
+                " q_uv.x = q_uv.y; q_uv.y = q_t; } }" % pid)
+    raise ValueError(op)
+
+
+def _x_post_code(pid, op, arg):
+    if op == "partner":
+        return ""
+    if op == "blurPct":
+        return ("if (%s > 0.01) { vec2 q_e = fx_uv(vec2(4.0 + %s * 0.12));"
+                " vec3 q_b = 0.25 * (textureLod(aurea_source, q_uv +"
+                " vec2(q_e.x, 0.0), 0.0).rgb + textureLod(aurea_source,"
+                " q_uv - vec2(q_e.x, 0.0), 0.0).rgb +"
+                " textureLod(aurea_source, q_uv + vec2(0.0, q_e.y), 0.0).rgb"
+                " + textureLod(aurea_source, q_uv - vec2(0.0, q_e.y),"
+                " 0.0).rgb); q_c = mix(q_c, q_b, clamp(%s * 0.01, 0.0, 1.0)); }"
+                % (pid, pid, pid))
+    if op == "focusHuntPct":
+        return ("if (%s > 0.01) { float q_k = %s * 0.01 * (0.5 + 0.5 *"
+                " sin(aurea.time.x * 2.7)); vec2 q_e = fx_uv(vec2(6.0));"
+                " vec3 q_b = 0.5 * (textureLod(aurea_source, q_uv +"
+                " vec2(q_e.x, 0.0), 0.0).rgb + textureLod(aurea_source,"
+                " q_uv - vec2(q_e.x, 0.0), 0.0).rgb);"
+                " q_c = mix(q_c, q_b, clamp(q_k, 0.0, 1.0)); }" % (pid, pid))
+    if op in ("sharpenPct", "enumSharpen"):
+        if op == "enumSharpen":
+            cases = "".join("if (q_i == %d) q_amt = %s;" % (i, float(v))
+                            for i, v in enumerate(arg))
+            return ("{ int q_i = int(floor(%s + 0.5)); float q_amt = 0.0; %s"
+                    " vec2 q_e = fx_uv(vec2(1.5));"
+                    " vec3 q_b = 0.25 * (textureLod(aurea_source, q_uv +"
+                    " vec2(q_e.x, 0.0), 0.0).rgb + textureLod(aurea_source,"
+                    " q_uv - vec2(q_e.x, 0.0), 0.0).rgb +"
+                    " textureLod(aurea_source, q_uv + vec2(0.0, q_e.y),"
+                    " 0.0).rgb + textureLod(aurea_source, q_uv -"
+                    " vec2(0.0, q_e.y), 0.0).rgb);"
+                    " q_c += (q_c - q_b) * q_amt * 0.01; }" % (pid, cases))
+        return ("if (%s > 0.01) { vec2 q_e = fx_uv(vec2(1.5));"
+                " vec3 q_b = 0.25 * (textureLod(aurea_source, q_uv +"
+                " vec2(q_e.x, 0.0), 0.0).rgb + textureLod(aurea_source,"
+                " q_uv - vec2(q_e.x, 0.0), 0.0).rgb +"
+                " textureLod(aurea_source, q_uv + vec2(0.0, q_e.y), 0.0).rgb"
+                " + textureLod(aurea_source, q_uv - vec2(0.0, q_e.y),"
+                " 0.0).rgb); q_c += (q_c - q_b) * %s * 0.01; }"
+                % (pid, pid))
+    if op == "chromaPx":
+        return ("if (%s > 0.01) { vec2 q_e = fx_uv(vec2(%s, 0.0));"
+                " q_c.r = mix(q_c.r, textureLod(aurea_source, q_uv + q_e,"
+                " 0.0).r, 0.65); q_c.b = mix(q_c.b,"
+                " textureLod(aurea_source, q_uv - q_e, 0.0).b, 0.65); }"
+                % (pid, pid))
+    if op == "glowPct":
+        return ("if (%s > 0.01) { vec2 q_e = fx_uv(vec2(14.0));"
+                " vec3 q_g = 0.25 * (max(textureLod(aurea_source, q_uv +"
+                " vec2(q_e.x, 0.0), 0.0).rgb - 0.45, vec3(0.0)) +"
+                " max(textureLod(aurea_source, q_uv - vec2(q_e.x, 0.0),"
+                " 0.0).rgb - 0.45, vec3(0.0)) +"
+                " max(textureLod(aurea_source, q_uv + vec2(0.0, q_e.y),"
+                " 0.0).rgb - 0.45, vec3(0.0)) +"
+                " max(textureLod(aurea_source, q_uv - vec2(0.0, q_e.y),"
+                " 0.0).rgb - 0.45, vec3(0.0)));"
+                " q_c += q_g * %s * 0.02; }" % (pid, pid))
+    if op == "noisePct":
+        return ("if (%s > 0.01) { float q_n = fx_hash(floor(fx_px(q_uv))"
+                " + floor(aurea.time.y) * 0.37) - 0.5;"
+                " q_c += vec3(q_n) * %s * 0.004; }" % (pid, pid))
+    if op == "gateNoise":
+        return ("{ float q_g = step(fx_hash(vec2(floor(aurea.time.x * 6.0),"
+                " 3.7)), %s * 0.01); float q_n = fx_hash(floor(fx_px(q_uv)"
+                " / 6.0) + floor(aurea.time.y) * 0.61) - 0.5;"
+                " q_c += vec3(q_n) * q_g * 0.22; }" % pid)
+    if op == "gateFlicker":
+        return ("{ float q_g = step(fx_hash(vec2(floor(aurea.time.x * 9.0),"
+                " 8.1)), %s * 0.01); q_c *= 1.0 + q_g *"
+                " (fx_hash(vec2(floor(aurea.time.x * 9.0), 1.3)) - 0.5)"
+                " * 0.5; }" % pid)
+    if op == "flickerPct":
+        return ("if (%s > 0.01) q_c *= 1.0 + (fx_hash(vec2(floor("
+                "aurea.time.x * 11.0), 4.2)) - 0.5) * %s * 0.01;"
+                % (pid, pid))
+    if op == "pulsePct":
+        return ("if (%s > 0.01) q_c *= 1.0 + sin(aurea.time.x * 3.14159)"
+                " * %s * 0.003;" % (pid, pid))
+    if op == "exposurePumpPct":
+        return ("if (%s > 0.01) q_c *= 1.0 + sin(aurea.time.x * 0.9)"
+                " * %s * 0.004;" % (pid, pid))
+    if op == "wbDriftPct":
+        return ("if (%s > 0.01) { float q_w = sin(aurea.time.x * 0.6)"
+                " * %s * 0.01; q_c *= vec3(1.0 + q_w * 0.3, 1.0,"
+                " 1.0 - q_w * 0.3); }" % (pid, pid))
+    if op == "tempPct":
+        return ("q_c *= vec3(1.0 + %s * 0.003, 1.0, 1.0 - %s * 0.003);"
+                % (pid, pid))
+    if op == "hueDeg":
+        return "if (abs(%s) > 0.01) q_c = sb_hue(q_c, %s * 0.0174533);" % (pid, pid)
+    if op == "contrastPct":
+        return ("q_c = max((q_c - vec3(0.18)) * (%s * 0.01) + vec3(0.18),"
+                " vec3(0.0));" % pid)
+    if op == "monoPct":
+        return ("if (%s > 0.01) q_c = mix(q_c, vec3(fx_luma(q_c)),"
+                " clamp(%s * 0.01, 0.0, 1.0));" % (pid, pid))
+    if op == "nightPct":
+        return ("if (%s > 0.01) { float q_l = fx_luma(q_c);"
+                " vec3 q_n = vec3(q_l * 0.25, q_l * 1.25 + 0.03, q_l * 0.35);"
+                " q_c = mix(q_c, q_n, clamp(%s * 0.01, 0.0, 1.0)); }"
+                % (pid, pid))
+    if op == "blackLiftPct":
+        return ("q_c += vec3(%s * 0.0025) * (1.0 - clamp(fx_luma(q_c),"
+                " 0.0, 1.0));" % pid)
+    if op == "alphaPct":
+        return "q_a = clamp(q_a * %s * 0.01, 0.0, 1.0);" % pid
+    if op == "vignettePct":
+        return ("if (%s > 0.01) { float q_d = length(q_uv - vec2(0.5))"
+                " * 1.4142; q_c *= 1.0 - smoothstep(0.45, 1.05, q_d)"
+                " * %s * 0.01; }" % (pid, pid))
+    if op == "shadowDarkPct":
+        return "q_c *= 1.0 - smoothstep(0.45, 1.0, q_uv.y) * %s * 0.008;" % pid
+    if op == "bandDark":
+        return ("if (%s > 0.01) { float q_b = exp(-pow((q_uv.y - %s)"
+                " * 9.0, 2.0)); q_c *= 1.0 - q_b * %s * 0.007; }"
+                % (pid, arg, pid))
+    if op == "bandBright":
+        return ("if (%s > 0.01) { float q_b = exp(-pow((q_uv.y - %s)"
+                " * 9.0, 2.0)); q_c *= 1.0 + q_b * %s * 0.005; }"
+                % (pid, arg, pid))
+    if op == "bandNoise":
+        return ("if (%s > 0.01) { float q_b = exp(-pow((q_uv.y -"
+                " fract(aurea.time.x * 0.13)) * 7.0, 2.0));"
+                " float q_n = fx_hash(floor(fx_px(q_uv) / 3.0)"
+                " + floor(aurea.time.y) * 0.43);"
+                " q_c = mix(q_c, vec3(q_n), q_b * %s * 0.008); }"
+                % (pid, pid))
+    if op == "tearBand":
+        return ("if (%s > 0.01) { float q_b = exp(-pow((q_uv.y -"
+                " fract(aurea.time.x * 0.21)) * 10.0, 2.0));"
+                " q_c = mix(q_c, vec3(fx_hash(floor(fx_px(q_uv) / 4.0)"
+                " + floor(aurea.time.y) * 0.29)), q_b * %s * 0.009); }"
+                % (pid, pid))
+    if op == "scanPct":
+        return ("if (%s > 0.01) q_c *= 1.0 - %s * 0.005 * (0.5 + 0.5 *"
+                " sin(q_uv.y * float(%s) * 6.2831853));" % (pid, pid, arg))
+    if op == "gridPct":
+        return ("if (%s > 0.01) { vec2 q_g = abs(fract(fx_px(q_uv)"
+                " / max(%s, 1.0)) - 0.5); float q_l = 1.0 - smoothstep("
+                "0.46, 0.5, max(q_g.x, q_g.y)); q_c *= 1.0 - q_l * %s"
+                " * 0.006; }" % (pid, arg, pid))
+    if op == "edgeInkPct":
+        return ("if (%s > 0.01) { vec2 q_e = fx_uv(vec2(1.5));"
+                " float q_g = abs(fx_luma(textureLod(aurea_source, q_uv +"
+                " vec2(q_e.x, 0.0), 0.0).rgb) - fx_luma(textureLod("
+                "aurea_source, q_uv - vec2(q_e.x, 0.0), 0.0).rgb))"
+                " + abs(fx_luma(textureLod(aurea_source, q_uv +"
+                " vec2(0.0, q_e.y), 0.0).rgb) - fx_luma(textureLod("
+                "aurea_source, q_uv - vec2(0.0, q_e.y), 0.0).rgb));"
+                " q_c *= 1.0 - clamp(q_g * 2.5, 0.0, 1.0) * %s * 0.008; }"
+                % (pid, pid))
+    if op == "stampBox":
+        return ("if (%s > 0.01) { vec2 q_p = q_uv - vec2(0.06, 0.88);"
+                " float q_in = step(abs(q_p.x - 0.09), 0.09)"
+                " * step(abs(q_p.y), 0.035);"
+                " float q_seg = step(0.5, fract(q_uv.x * 90.0))"
+                " * step(0.4, fract(q_uv.y * 160.0));"
+                " float q_blink = 0.65 + 0.35 * step(0.0,"
+                " sin(aurea.time.x * 6.2831853));"
+                " q_c = mix(q_c, vec3(1.0, 0.85, 0.55), q_in * q_seg"
+                " * q_blink * %s * 0.009); q_a = max(q_a, q_in * %s"
+                " * 0.01); }" % (pid, pid, pid))
+    if op == "borderPct":
+        return ("if (%s > 0.01) { float q_b = %s * 0.005;"
+                " float q_in = step(q_b, q_uv.x) * step(q_uv.x, 1.0 - q_b)"
+                " * step(q_b, q_uv.y) * step(q_uv.y, 1.0 - q_b);"
+                " q_c = mix(%s.rgb, q_c, q_in); q_a = max(q_a, 1.0 - q_in); }"
+                % (pid, pid, arg))
+    if op == "letterboxPct":
+        return ("if (%s > 0.01) { float q_b = %s * 0.005;"
+                " float q_in = step(q_b, q_uv.y)"
+                " * step(q_uv.y, 1.0 - q_b); q_c *= q_in;"
+                " q_a = max(q_a, 1.0 - q_in); }" % (pid, pid))
+    if op == "enumLetterbox":
+        cases = "".join("if (q_i == %d) q_b = %s;" % (i, float(v) * 0.005)
+                        for i, v in enumerate(arg))
+        return ("{ int q_i = int(floor(%s + 0.5)); float q_b = 0.0; %s"
+                " float q_in = step(q_b, q_uv.y)"
+                " * step(q_uv.y, 1.0 - q_b); q_c *= q_in;"
+                " q_a = max(q_a, 1.0 - q_in); }" % (pid, cases))
+    if op == "tintColor":
+        return ("if (%s > 0.01) q_c = mix(q_c, %s.rgb * (0.3 +"
+                " fx_luma(q_c)), clamp(%s * 0.01, 0.0, 1.0));"
+                % (arg, pid, arg))
+    if op == "matteMix":
+        return ("if (%s_connected) { float q_m = fx_luma(textureLod(%s,"
+                " q_uv, 0.0).rgb); vec3 q_s = textureLod(aurea_source,"
+                " q_uv, 0.0).rgb; q_c = mix(q_c, q_s * (0.35 + q_m),"
+                " clamp(%s * 0.01, 0.0, 1.0) * q_m); }" % (pid, pid, arg))
+    if op == "mirrorMixPct":
+        return ("if (%s > 0.01) { vec3 q_m = textureLod(aurea_source,"
+                " vec2(q_uv.x, 1.0 - q_uv.y), 0.0).rgb;"
+                " q_c = mix(q_c, q_m, smoothstep(0.55, 1.0, q_uv.y)"
+                " * %s * 0.008); }" % (pid, pid))
+    if op == "enumLook":
+        cases = "".join(
+            "if (q_i == %d) { q_sat = %s; q_bri = %s; q_hue = %s; }"
+            % (i, float(s), float(b), float(h))
+            for i, (s, b, h) in enumerate(arg))
+        return ("{ int q_i = int(floor(%s + 0.5)); float q_sat = 1.0;"
+                " float q_bri = 1.0; float q_hue = 0.0; %s"
+                " q_c = sb_sat(q_c, q_sat) * q_bri;"
+                " if (abs(q_hue) > 0.01) q_c = sb_hue(q_c,"
+                " q_hue * 0.0174533); }" % (pid, cases))
+    if op == "speedFlicker":
+        return ("q_c *= 1.0 + (fx_hash(vec2(floor(aurea.time.x *"
+                " max(%s, 0.1)), 6.3)) - 0.5) * 0.18;" % pid)
+    raise ValueError(op)
+
+
+def sb_x_glsl(slug):
+    extras = V3_EXTRAS.get(slug, [])
+    uv_lines, post_lines = [], []
+    for param, op, arg in extras:
+        if op in _UV_OPS:
+            uv_lines.append("    " + _x_uv_code(param["id"], op, arg))
+        else:
+            code = _x_post_code(param["id"], op, arg)
+            if code:
+                post_lines.append("    " + code)
+    return (
+        "// ---- V3 original-control completion (own maths) ----\n"
+        "vec2 sb_x_uv(vec2 q_uv) {\n" + "\n".join(uv_lines) +
+        "\n    return q_uv;\n}\n"
+        "vec4 sb_x_post(vec4 q_premul, vec2 q_uv) {\n"
+        "    float q_a = q_premul.a;\n"
+        "    vec3 q_c = q_a > 0.001 ? q_premul.rgb / q_a : q_premul.rgb;\n" +
+        "\n".join(post_lines) +
+        "\n    return vec4(max(q_c, vec3(0.0)) * q_a, q_a);\n}\n")
+
+
+def sb_v3_params(slug, core_params):
+    """core (original) + V3 original extras + finishing + V3 sections."""
+    extras = [p for p, _op, _arg in V3_EXTRAS.get(slug, [])]
+    have = {p["id"] for p in core_params} | {p["id"] for p in extras} \
+        | {p["id"] for p in COMMON_PARAMS}
+    return core_params + extras + COMMON_PARAMS + v3_params(have)
+
+
+_V3_PRESET_TOUCH = {
+    2: {"v3ShowColor": True, "v3Vibrance": 25},
+    4: {"v3ShowDetail": True, "v3Sharpen": 35, "v3GlowAmt": 18},
+    6: {"v3ShowAnim": True, "v3GrainAmt": 10, "v3VigAmt": 18},
+    9: {"v3ShowColor": True, "v3MidContrast": 1.15, "v3SoftClip": 0.35},
+    12: {"v3ShowAlpha": True, "v3BlendMode": 3, "v3Mix": 92},
+}
+
+
+def _lively_value(param):
+    t = param["type"]
+    if t == "bool":
+        return not param["default"]
+    if t == "enum":
+        return (param["default"] + 1) % len(param["options"])
+    if t == "color":
+        return "#E4572E" if param["default"] != "#E4572E" else "#1FA8C9"
+    if t == "point":
+        return [min(param["default"][0] + 0.18, 1.0),
+                max(param["default"][1] - 0.14, 0.0)]
+    if t in ("float", "int", "angle"):
+        d, lo, hi = param["default"], param["min"], param["max"]
+        v = d + 0.3 * (hi - d) if d < lo + 0.7 * (hi - lo) \
+            else d - 0.3 * (d - lo)
+        return int(round(v)) if t == "int" else round(float(v), 3)
+    return None
+
+
+def sb_enrich_preset(slug, index, preset_set):
+    """Presets exercise the new original + V3 sections (non-empty sets)."""
+    if index == 0:
+        return preset_set
+    extras = [p for p, _o, _a in V3_EXTRAS.get(slug, [])
+              if p["type"] != "layerImage"]
+    if extras:
+        for k in (0, 1):
+            p = extras[(index * 2 + k) % len(extras)]
+            if p["id"] not in preset_set:
+                v = _lively_value(p)
+                if v is not None:
+                    preset_set[p["id"]] = v
+    for k, v in _V3_PRESET_TOUCH.get(index, {}).items():
+        preset_set.setdefault(k, v)
+    return preset_set
+
 
 # ============================================================ writer
 MARGIN_OVERRIDE = {
@@ -3118,10 +4248,10 @@ def write_shader_plugin(p):
     slug = p["slug"]
     out = ROOT / "plugins" / slug
     out.mkdir(parents=True, exist_ok=True)
-    params = p["params"]
+    params = sb_v3_params(slug, p["core"])
     ids = [q["id"] for q in params]
     assert len(ids) == len(set(ids)), (slug, "duplicate param ids")
-    assert 50 <= len(params) <= 65, (slug, len(params))
+    assert 90 <= len(params) <= 160, (slug, len(params))
     for q in params:
         assert q["id"] not in RESERVED, (slug, q["id"])
         assert len(q["id"]) <= 32 and len(q["label"]) <= 48, (slug, q)
@@ -3135,7 +4265,7 @@ def write_shader_plugin(p):
             continue
         defaults[q["id"]] = q["default"]
     for i, preset in enumerate(p["presets"]):
-        s = dict(preset["set"])
+        s = sb_enrich_preset(slug, i, dict(preset["set"]))
         if i == 0:
             assert preset["id"] == "default", slug
             merged = dict(defaults)
@@ -3162,7 +4292,14 @@ def write_shader_plugin(p):
             # Finish wrapper owns aurea_main; effect code is sb_effect_main.
             assert "vec4 aurea_main" in body, slug
             body = body.replace("vec4 aurea_main", "vec4 sb_effect_main", 1)
-            body = body + "\n" + OWN_FINISH.strip() + "\n"
+            finish = OWN_FINISH.replace(
+                "vec4 aurea_main(vec2 uv) { return sb_finish(sb_effect_main(uv), uv); }",
+                "")
+            body = (body + "\n" + finish.strip() + "\n"
+                    + sb_x_glsl(slug) + "\n" + V3_GLSL.strip() + "\n"
+                    + "vec4 aurea_main(vec2 uv) { vec2 q_uv = sb_x_uv(uv);"
+                      " return v3_post(sb_x_post(sb_finish("
+                      "sb_effect_main(q_uv), q_uv), uv), uv); }\n")
         text = SHARED.rstrip() + "\n\n" + OWN_COMMON.strip() + "\n\n" + body
         (out / fname).write_text(text, encoding="utf-8")
         entry = {"shader": fname}
@@ -3176,7 +4313,7 @@ def write_shader_plugin(p):
     manifest = {
         "aureaPlugin": 3.1,
         "id": "community.%s.%s" % (p["vendor_slug"], slug),
-        "version": "1.1.0",
+        "version": "3.0.0",
         "author": "aurea-plugins (independent implementation)",
         "name": {"en": p["name"], "pt-BR": p["name"]},
         "description": {
@@ -3202,14 +4339,14 @@ def write_geo_panel():
     slug = "geolayers-3"
     out = ROOT / "plugins" / slug
     out.mkdir(parents=True, exist_ok=True)
-    summary = ("Map scene generator: enter coordinates and build an "
-               "editable stylised map with street grid, water and parks, "
-               "an animated route draw-on, pins and labels, compass and "
-               "camera move. No live map tiles or geocoding.")
+    summary = ("Map scene generator: mapcomp style, bearing and pitch, "
+               "feature layers (buildings, borders, streets, lakes, "
+               "rivers), animated route, labels, CSV data and camera "
+               "move from entered coordinates. No live tiles.")
     manifest = {
         "aureaPlugin": 3,
         "id": "community.aescripts.geolayers-3",
-        "version": "1.1.0",
+        "version": "3.0.0",
         "author": "aurea-plugins (independent implementation)",
         "name": {"en": "GEOLayers 3", "pt-BR": "GEOLayers 3"},
         "description": {
@@ -3238,6 +4375,57 @@ def write_geo_panel():
     return len(GEO_CONTROLS)
 
 
+def write_aep():
+    """docs/aep/mine_scripts_b.json: AE matchNames are not public for
+    these script/panel/one-click tools (vendor pages and aescripts
+    listings searched 2026-12-19), so aeMatchName stays null rather
+    than invented; labels/units/order align to the originals."""
+    import re as _re
+    entries = []
+    for p in PLUGINS:
+        slug = p["slug"]
+        params = sb_v3_params(slug, p["core"])
+        core_ids = {q["id"] for q in p["core"]} | {
+            q["id"] for q, _o, _a in V3_EXTRAS.get(slug, [])}
+        plist = []
+        for q in params:
+            m = _re.search(r"\(([^)]+)\)\s*$", q["label"])
+            unit = m.group(1) if m else None
+            label = _re.sub(r"\s*\([^)]+\)\s*$", "", q["label"])
+            plist.append({
+                "id": q["id"], "aeMatchName": None, "aeLabel": label,
+                "unit": unit,
+                "scale": 1 if q["type"] in ("float", "int", "angle") else None,
+                "extension": q["id"] not in core_ids,
+            })
+        entries.append({
+            "pluginId": "community.%s.%s" % (p["vendor_slug"], slug),
+            "slug": slug, "aeMatchName": None, "aeName": p["name"],
+            "matchNameConfidence": "no public AE matchName found for "
+            "this script/panel tool (vendor/aescripts pages searched "
+            "2026-12-19); labels from vendor documentation, matchNames "
+            "left null rather than invented",
+            "params": plist,
+        })
+    entries.append({
+        "pluginId": "community.aescripts.geolayers-3",
+        "slug": "geolayers-3", "aeMatchName": None,
+        "aeName": "GEOLayers 3",
+        "matchNameConfidence": "panel/extension, no AE effect "
+        "matchName; control labels follow the original panel sections",
+        "params": [{
+            "id": c["id"], "aeMatchName": None,
+            "aeLabel": c.get("label", c.get("text", c["id"])),
+            "unit": None, "scale": None, "extension": False,
+        } for c in GEO_CONTROLS],
+    })
+    out = ROOT / "docs" / "aep" / "mine_scripts_b.json"
+    out.parent.mkdir(parents=True, exist_ok=True)
+    out.write_text(json.dumps(entries, indent=2, ensure_ascii=False) + "\n",
+                   encoding="utf-8")
+    return len(entries)
+
+
 def main():
     for p in PLUGINS:
         n_params, n_presets, n_passes = write_shader_plugin(p)
@@ -3245,6 +4433,7 @@ def main():
               % (p["slug"], n_params, n_presets, n_passes))
     n_controls = write_geo_panel()
     print("%-18s panel   controls=%d" % ("geolayers-3", n_controls))
+    print("aep entries=%d -> docs/aep/mine_scripts_b.json" % write_aep())
 
 
 if __name__ == "__main__":
