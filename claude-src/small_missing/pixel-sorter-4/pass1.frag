@@ -308,12 +308,12 @@ vec4 sd_core(vec2 uv) {
                 * offsetRandom * 0.01 * q_strip_len;
     vec2 q_center = q_uv + fx_uv(q_dir * q_off);
     // Sample the strip line; find the contiguous in-band run and my rank.
-    float q_vals[25];
-    vec4 q_cols[25];
-    float q_inband[25];
-    float q_step = q_strip_len / 24.0;
-    for (int q_i = 0; q_i < 25; ++q_i) {
-        float q_t = (float(q_i) - 12.0) * q_step;
+    float q_vals[41];
+    vec4 q_cols[41];
+    float q_inband[41];
+    float q_step = q_strip_len / 40.0;
+    for (int q_i = 0; q_i < 41; ++q_i) {
+        float q_t = (float(q_i) - 20.0) * q_step;
         vec2 q_suv = q_center + fx_uv(q_dir * q_t);
         vec4 q_c = sd_src(q_suv);
         q_cols[q_i] = q_c;
@@ -329,31 +329,33 @@ vec4 sd_core(vec2 uv) {
         q_vals[q_i] = ps4_value(fx_straight(q_c).rgb, sortBy);
     }
     vec4 q_orig = sd_src(uv);
-    if (q_inband[12] < 0.5 && outputMode < 3.5) return q_orig;
-    int q_start = 12; int q_end = 12;
-    for (int q_i = 11; q_i >= 0; --q_i) {
+    if (q_inband[20] < 0.5 && outputMode < 3.5) return q_orig;
+    int q_start = 20; int q_end = 20;
+    for (int q_i = 19; q_i >= 0; --q_i) {
         if (q_inband[q_i] < 0.5) break;
         q_start = q_i;
     }
-    for (int q_i = 13; q_i < 25; ++q_i) {
+    for (int q_i = 21; q_i < 41; ++q_i) {
         if (q_inband[q_i] < 0.5) break;
         q_end = q_i;
     }
     float q_span = max(float(q_end - q_start), 1.0);
-    float q_pos = (12.0 - float(q_start)) / q_span;
+    float q_pos = (20.0 - float(q_start)) / q_span;
     float q_rank_target = q_pos;
     if (mirrorSort > 0.5) q_rank_target = 1.0 - abs(q_pos * 2.0 - 1.0);
     if (invertSort > 0.5) q_rank_target = 1.0 - q_rank_target;
     q_rank_target = fract(q_rank_target + cycle * 0.01 + 1.0);
     // Pick the in-band sample whose sort value sits at the target rank.
-    vec4 q_best = q_cols[12];
+    vec4 q_best = q_cols[20];
     float q_best_err = 1e9;
+    vec4 q_loC = q_cols[20]; vec4 q_hiC = q_cols[20];
+    float q_loR = -1.0; float q_hiR = 2.0;
     float q_first_v = 1e9; float q_last_v = -1e9;
-    vec4 q_first = q_cols[12]; vec4 q_last = q_cols[12];
-    for (int q_i = 0; q_i < 25; ++q_i) {
+    vec4 q_first = q_cols[20]; vec4 q_last = q_cols[20];
+    for (int q_i = 0; q_i < 41; ++q_i) {
         if (q_i < q_start || q_i > q_end) continue;
         float q_below = 0.0; float q_total = 0.0;
-        for (int q_j = 0; q_j < 25; ++q_j) {
+        for (int q_j = 0; q_j < 41; ++q_j) {
             if (q_j < q_start || q_j > q_end) continue;
             q_total += 1.0;
             if (q_vals[q_j] < q_vals[q_i]
@@ -363,18 +365,22 @@ vec4 sd_core(vec2 uv) {
         float q_rank = q_below / max(q_total - 1.0, 1.0);
         float q_err = abs(q_rank - q_rank_target);
         if (q_err < q_best_err) { q_best_err = q_err; q_best = q_cols[q_i]; }
+        if (q_rank <= q_rank_target && q_rank > q_loR) { q_loR = q_rank; q_loC = q_cols[q_i]; }
+        if (q_rank >= q_rank_target && q_rank < q_hiR) { q_hiR = q_rank; q_hiC = q_cols[q_i]; }
         if (q_vals[q_i] < q_first_v) { q_first_v = q_vals[q_i]; q_first = q_cols[q_i]; }
         if (q_vals[q_i] > q_last_v) { q_last_v = q_vals[q_i]; q_last = q_cols[q_i]; }
     }
+    q_best = mix(q_loC, q_hiC,
+                 clamp((q_rank_target - q_loR) / max(q_hiR - q_loR, 1e-4), 0.0, 1.0));
     int q_out = int(floor(outputMode + 0.5));
     if (q_out == 4) {
-        float q_m = q_inband[12];
+        float q_m = q_inband[20];
         return fx_out(vec4(vec3(q_m), 1.0));
     }
     if (q_out == 5) {
-        return fx_out(vec4(q_pos, q_rank_target, q_inband[12], 1.0));
+        return fx_out(vec4(q_pos, q_rank_target, q_inband[20], 1.0));
     }
-    if (q_inband[12] < 0.5) return q_orig;
+    if (q_inband[20] < 0.5) return q_orig;
     vec4 q_res = q_best;
     if (q_out == 1) {
         vec3 q_grad = mix(fx_straight(q_first).rgb, fx_straight(q_last).rgb,

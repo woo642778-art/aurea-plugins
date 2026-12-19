@@ -359,10 +359,16 @@ vec2 sb_cube_uv(vec3 q_d, float q_strip, out float q_ok) {
 }
 vec3 sb_dir_for(vec2 q_uv, float q_fmt) {
     int q_f = int(floor(q_fmt + 0.5));
+    float q_asp = aurea.region.z / max(aurea.region.w, 1.0);
     if (q_f == 0) return sm_dir_from_uv(q_uv);
-    if (q_f == 1) return sb_cube_dir(q_uv, 0.0);
-    if (q_f == 2) return sb_cube_dir(q_uv, 1.0);
-    vec2 q_p = (q_uv - 0.5) * 2.0;
+    if (q_f == 1 || q_f == 2) {
+        // letterbox so cube faces stay square on any frame aspect
+        float q_layout_asp = q_f == 1 ? 4.0 / 3.0 : 6.0;
+        vec2 q_c = vec2(0.5 + (q_uv.x - 0.5) * q_asp / q_layout_asp, q_uv.y);
+        if (q_c.x < 0.0 || q_c.x > 1.0) return vec3(0.0);
+        return sb_cube_dir(q_c, q_f == 2 ? 1.0 : 0.0);
+    }
+    vec2 q_p = (q_uv - 0.5) * 2.0 * vec2(q_asp, 1.0);
     float q_r = length(q_p);
     if (q_r > 1.0) return vec3(0.0);
     float q_half = clamp(fovDeg, 30.0, 360.0) * 0.00872665;
@@ -394,26 +400,29 @@ vec2 sb_uv_for(vec3 q_d, float q_fmt, out float q_ok) {
     q_ok = step(length(q_p), 1.0);
     return vec2(0.5) + q_p * 0.5;
 }
-vec4 sm_core(vec2 uv) {
+// SkyBox Convertor core (hard-effects pass): aspect-correct output
+// layouts (square cube faces, round fisheye/planet on any frame),
+// 2x2 supersampling, seamless equirect input sampling.
+vec4 sbc_sample(vec2 uv) {
     vec2 q_uv = (uv - center) / max(scalePct * 0.01, 0.05) + vec2(0.5);
     if (flipHorizontal > 0.5) q_uv.x = 1.0 - q_uv.x;
     if (flipVertical > 0.5) q_uv.y = 1.0 - q_uv.y;
-    vec3 q_dir = sb_dir_for(q_uv, outputFormat);
-    vec4 q_bg = fx_out(vec4(bgColor.rgb, bgOpacity * 0.01));
-    if (dot(q_dir, q_dir) < 0.001) return q_bg;
-    q_dir = sm_rot3(normalize(q_dir), tiltX, panY, rollZ);
-    float q_ok = 1.0;
-    vec2 q_suv = sb_uv_for(q_dir, inputFormat, q_ok);
-    float q_eye = 0.0;
-    vec2 q_euv = sm_eye_uv(uv, frameLayout, q_eye);
-    vec4 q_col = sm_wrap(sm_eye_place(q_suv, uv, frameLayout));
-    if (seamBlend > 0.5 && inputFormat < 0.5) {
-        float q_seam = smoothstep(0.05, 0.0, min(q_suv.x, 1.0 - q_suv.x));
-        q_col = mix(q_col, sm_wblur(sm_eye_place(q_suv, uv, frameLayout), 6.0),
-                    q_seam * seamBlend * 0.01);
-    }
-    vec4 q_res = mix(q_bg, q_col, q_ok);
-    return mix(sm_wrap(uv), q_res, clamp(interpolate * 0.01, 0.0, 1.0));
+    vec3 dir = sb_dir_for(q_uv, outputFormat);
+    vec4 bg = fx_out(vec4(bgColor.rgb, bgOpacity * 0.01));
+    if (dot(dir, dir) < 0.001) return bg;
+    dir = sm_rot3(normalize(dir), tiltX, panY, rollZ);
+    float ok = 1.0;
+    vec2 suv = sb_uv_for(dir, inputFormat, ok);
+    vec4 col = sm_wrap(sm_eye_place(suv, uv, frameLayout));
+    return mix(bg, col, ok);
+}
+vec4 sm_core(vec2 uv) {
+    vec2 px = vec2(1.0) / max(aurea.resolution.xy, vec2(1.0));
+    vec4 sum = sbc_sample(uv + vec2(-0.375, -0.125) * px)
+             + sbc_sample(uv + vec2( 0.125, -0.375) * px)
+             + sbc_sample(uv + vec2( 0.375,  0.125) * px)
+             + sbc_sample(uv + vec2(-0.125,  0.375) * px);
+    return mix(sm_wrap(uv), sum * 0.25, clamp(interpolate * 0.01, 0.0, 1.0));
 }
 
 vec4 ob_effect_main(vec2 uv) { return sm_post(sm_core(uv), uv); }

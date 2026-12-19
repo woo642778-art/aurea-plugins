@@ -312,63 +312,88 @@ vec4 sm_post(vec4 q_eff, vec2 q_uv) {
     return fx_out(q_c);
 }
 
+// SkyBox 360 Post FX core (hard-effects pass): all spatial kernels
+// (blur, glow, denoise, sharpen, chromatic aberration) run in the
+// sphere's tangent space, so they stay round at the poles and seamless
+// at the longitude wrap instead of stretching in equirect UV space.
+vec4 sbx_at(vec3 dir) {
+    return sm_wrap(sm_uv_from_dir(dir));
+}
+vec4 sbx_blur(vec2 uv, float radiusPx) {
+    if (radiusPx < 0.5) return sm_wrap(uv);
+    vec3 dir = sm_dir_from_uv(uv);
+    vec3 east = normalize(cross(vec3(0.0, 1.0, 0.0), dir) + vec3(1e-5));
+    vec3 north = cross(dir, east);
+    float angPerPx = 3.14159265 / max(aurea.region.w, 1.0);
+    vec4 sum = vec4(0.0); float wsum = 0.0;
+    int taps = sm_taps();
+    for (int i = 0; i < 64; ++i) {
+        if (i >= taps) break;
+        float tt = (float(i) + 0.5) / float(taps);
+        float a = float(i) * 2.39996323;
+        float rr = radiusPx * sqrt(tt) * angPerPx;
+        vec3 d2 = normalize(dir + (east * cos(a) + north * sin(a)) * rr);
+        float w = exp(-2.2 * tt);
+        sum += sbx_at(d2) * w;
+        wsum += w;
+    }
+    return sum / max(wsum, 1e-5);
+}
 vec4 sm_core(vec2 uv) {
     vec2 q_uv = uv;
-    // Stereo layouts halve the per-eye height/width, so pixel radii scale.
-    float q_layout_scale = frameLayout > 0.5 && frameLayout < 2.5 ? 0.62 : 1.0;
     if (glitchAmount > 0.5) {
-        float q_row = floor(q_uv.y * 90.0);
-        float q_frame = floor(aurea.time.x * 12.0);
-        float q_h = fx_hash(vec2(q_row, q_frame + seed));
-        float q_shift = step(0.82, q_h) * (q_h - 0.9)
-                      * glitchAmount * 0.01 * 0.6;
-        q_uv.x = fract(q_uv.x + q_shift);
+        float row = floor(q_uv.y * 90.0);
+        float frame = floor(aurea.time.x * 12.0);
+        float h = fx_hash(vec2(row, frame + seed));
+        float shift = step(0.82, h) * (h - 0.9) * glitchAmount * 0.01 * 0.6;
+        q_uv.x = fract(q_uv.x + shift);
     }
-    vec4 q_src = sm_wrap(q_uv);
-    vec4 q_blur = sm_wblur(q_uv, max(blurriness * q_layout_scale, 1.0));
-    vec4 q_c = fx_straight(mix(q_src, q_blur,
-                               clamp(blurriness / 60.0, 0.0, 0.85)));
+    vec4 src = sm_wrap(q_uv);
+    vec4 blur = sbx_blur(q_uv, max(blurriness, 1.0));
+    vec4 c = fx_straight(mix(src, blur, clamp(blurriness / 60.0, 0.0, 0.85)));
     if (denoiseAmount > 0.5) {
-        vec4 q_nb = fx_straight(sm_wblur(q_uv, 2.0 + noiseLevel * 0.08));
-        float q_dev = length(q_c.rgb - q_nb.rgb);
-        float q_gate = noiseType > 0.5
-            ? smoothstep(0.12, 0.55, q_dev)
-            : smoothstep(0.02, 0.35, q_dev) * (0.4 + noiseLevel * 0.006);
-        q_c.rgb = mix(q_c.rgb, q_nb.rgb,
-                      clamp(q_gate, 0.0, 1.0) * denoiseAmount * 0.01);
+        // edge-aware: blend toward the spherical neighbourhood only
+        // where the pixel deviates from it (impulse/noise gate)
+        vec4 nb = fx_straight(sbx_blur(q_uv, 2.0 + noiseLevel * 0.08));
+        float dev = length(c.rgb - nb.rgb);
+        float gate = noiseType > 0.5
+            ? smoothstep(0.12, 0.55, dev)
+            : smoothstep(0.02, 0.35, dev) * (0.4 + noiseLevel * 0.006);
+        c.rgb = mix(c.rgb, nb.rgb, clamp(gate, 0.0, 1.0) * denoiseAmount * 0.01);
     }
     if (sharpenAmount > 0.5) {
-        vec4 q_nb2 = fx_straight(sm_wblur(q_uv, 3.0));
-        q_c.rgb += (q_c.rgb - q_nb2.rgb) * sharpenAmount * 0.01 * 1.4;
+        vec4 nb2 = fx_straight(sbx_blur(q_uv, 3.0));
+        c.rgb += (c.rgb - nb2.rgb) * sharpenAmount * 0.01 * 1.4;
     }
     if (chromAberr > 0.05) {
-        vec2 q_off = fx_uv(vec2(chromAberr, 0.0));
-        q_c.r = fx_straight(sm_wrap(q_uv + q_off)).r;
-        q_c.b = fx_straight(sm_wrap(q_uv - q_off)).b;
+        vec3 dir = sm_dir_from_uv(q_uv);
+        vec3 east = normalize(cross(vec3(0.0, 1.0, 0.0), dir) + vec3(1e-5));
+        float off = chromAberr * 3.14159265 / max(aurea.region.w, 1.0);
+        c.r = fx_straight(sbx_at(normalize(dir + east * off))).r;
+        c.b = fx_straight(sbx_at(normalize(dir - east * off))).b;
     }
     if (glowBrightness > 0.01 && glowRadius > 0.5) {
-        vec4 q_gb = fx_straight(sm_wblur(q_uv, glowRadius * q_layout_scale));
-        float q_l = fx_luma(q_gb.rgb);
-        float q_k = smoothstep(glowThreshold, glowThreshold + 0.35, q_l);
-        vec3 q_glow = q_gb.rgb * q_k;
-        float q_gl = fx_luma(q_glow);
-        q_glow = max(mix(vec3(q_gl), q_glow, glowSaturation), vec3(0.0));
-        if (useTint > 0.5) q_glow *= tintColor.rgb * 1.6;
-        q_c.rgb += q_glow * glowBrightness;
+        vec4 gb = fx_straight(sbx_blur(q_uv, glowRadius));
+        float l = fx_luma(gb.rgb);
+        float k = smoothstep(glowThreshold, glowThreshold + 0.35, l);
+        vec3 glow = gb.rgb * k;
+        float gl = fx_luma(glow);
+        glow = max(mix(vec3(gl), glow, glowSaturation), vec3(0.0));
+        if (useTint > 0.5) glow *= tintColor.rgb * 1.6;
+        c.rgb += glow * glowBrightness;
     }
     if (fractalAmount > 0.5) {
-        vec3 q_dir = sm_dir_from_uv(q_uv);
-        float q_n = fx_fbm(q_dir.xy * 3.0 + vec2(seed, q_dir.z * 2.0), 5);
-        q_c.rgb += (q_n - 0.5) * fractalAmount * 0.01 * 0.7;
+        vec3 dir = sm_dir_from_uv(q_uv);
+        float n = fx_fbm(dir.xy * 3.0 + vec2(seed, dir.z * 2.0), 5);
+        c.rgb += (n - 0.5) * fractalAmount * 0.01 * 0.7;
     }
     if (gradientAmount > 0.5) {
-        vec3 q_grad = mix(gradientTop.rgb, gradientBottom.rgb,
-                          smoothstep(0.05, 0.95, q_uv.y));
-        q_c.rgb = mix(q_c.rgb, q_c.rgb * q_grad * 1.8,
-                      gradientAmount * 0.01);
+        vec3 grad = mix(gradientTop.rgb, gradientBottom.rgb,
+                        smoothstep(0.05, 0.95, q_uv.y));
+        c.rgb = mix(c.rgb, c.rgb * grad * 1.8, gradientAmount * 0.01);
     }
-    q_c.a = max(q_c.a, fx_straight(q_src).a);
-    return fx_out(q_c);
+    c.a = max(c.a, fx_straight(src).a);
+    return fx_out(c);
 }
 
 vec4 ob_effect_main(vec2 uv) { return sm_post(sm_core(uv), uv); }
