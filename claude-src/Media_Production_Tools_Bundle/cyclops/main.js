@@ -1398,3 +1398,122 @@ function cyRestore() {
     storage.remove("cy.wire");
     wfMsg("Artwork restored");
 }
+
+// ---- V3 group C additions (own code) ----
+function v3Num(id, d) { var v = Number(ui.get(id)); return isFinite(v) ? v : d; }
+function v3Int(id, d) { return Math.round(v3Num(id, d)); }
+function v3Sel(min, what) { return wfSel(min || 1, what); }
+function v3Status() {
+    var c = wfComp();
+    var s = c.selectedLayers || [];
+    var names = [];
+    for (var i = 0; i < s.length && i < 6; i++) names.push(s[i].name);
+    wfMsg((c.name || "Comp") + ": " + c.width + "x" + c.height + ", " +
+        (Math.round(c.duration * 100) / 100) + " s, playhead " +
+        (Math.round(c.time * 100) / 100) + " s, " + s.length + " selected" +
+        (names.length ? " (" + names.join(", ") + (s.length > 6 ? ", ..." : "") + ")" : ". Select layers to work on."));
+}
+function v3KeyTotal(ls) {
+    var n = 0;
+    ls.forEach(function (l) { wfAllProps(l, true).forEach(function (p) { n += wfKeys(p); }); });
+    return n;
+}
+function v3ShiftKeys(ls, dt, afterPlayhead) {
+    var from = afterPlayhead ? wfComp().time : -1e9, n = 0;
+    ls.forEach(function (l) {
+        wfAllProps(l, true).forEach(function (p) { n += wfShiftKeys(p, from, dt); });
+    });
+    return n;
+}
+function v3DeleteKeys(ls, mode) {
+    // mode: 0 before playhead, 1 after playhead, 2 all
+    var t = wfComp().time, n = 0;
+    ls.forEach(function (l) {
+        wfAllProps(l, true).forEach(function (p) {
+            var list = wfKeyList(p);
+            var keep = list.filter(function (k) {
+                if (mode === 2) return false;
+                return mode === 0 ? k.t >= t - WF_EPS : k.t <= t + WF_EPS;
+            });
+            if (keep.length !== list.length) { wfWriteKeys(p, keep); n += list.length - keep.length; }
+        });
+    });
+    return n;
+}
+function v3Fade(ls, frames, mode) {
+    // mode: 0 in, 1 out, 2 both; opacity keys, existing opacity keys kept outside
+    var f = wfFrame(), dur = Math.max(1, Math.round(frames)) * f, n = 0;
+    ls.forEach(function (l) {
+        var p = wfTProp(l, "opacity");
+        if (!p) return;
+        var cur = Number(wfGet(p));
+        if (!isFinite(cur) || cur <= 0) cur = 100;
+        if (mode === 0 || mode === 2) {
+            p.setValueAtTime(l.inPoint, 0);
+            p.setValueAtTime(Math.min(l.outPoint, l.inPoint + dur), cur);
+        }
+        if (mode === 1 || mode === 2) {
+            p.setValueAtTime(Math.max(l.inPoint, l.outPoint - dur), cur);
+            p.setValueAtTime(l.outPoint, 0);
+        }
+        n++;
+    });
+    return n;
+}
+function v3SelectWhere(pred, label) {
+    var c = wfComp(), n = 0;
+    wfLayers(c).forEach(function (l) {
+        var yes = false;
+        try { yes = !!pred(l); } catch (err) { yes = false; }
+        l.selected = yes;
+        if (yes) n++;
+    });
+    if (!n) throw new Error("No " + label + " in this comp.");
+    wfMsg("Selected " + n + " " + label + ".");
+    return n;
+}
+function v3Markers() {
+    var c = wfComp();
+    if (!c.markers) throw new Error("This version does not list comp markers.");
+    return c.markers.slice().sort(function (a, b) { return a.time - b.time; });
+}
+function v3NeedKeys(ls, what) {
+    if (v3KeyTotal(ls) === 0)
+        throw new Error("No keyframes on the selected layers. Add keys first, then " + what + ".");
+}
+
+function v3CyOutside() {
+    var c = wfComp(), m = Number(ui.get("v3CySafe")) === 1 ? 0.05 : 0.1;
+    var box = {x0: c.width * m, y0: c.height * m, x1: c.width * (1 - m), y1: c.height * (1 - m)};
+    return wfLayers(c).filter(function (l) {
+        if (wfIsPointLayer(l)) return false;
+        var b = wfBounds(l, 0);
+        return b.x0 < box.x0 - 1 || b.y0 < box.y0 - 1 || b.x1 > box.x1 + 1 || b.y1 > box.y1 + 1;
+    });
+}
+function v3CySafeReport() {
+    var out = v3CyOutside();
+    wfMsg(out.length ? out.length + " layers cross the safe area: " +
+        out.slice(0, 6).map(function (l) { return l.name; }).join(", ") + (out.length > 6 ? ", ..." : "")
+        : "All layers are inside the safe area.");
+}
+function v3CySafeSel() {
+    var out = v3CyOutside();
+    if (!out.length) throw new Error("All layers are inside the safe area; nothing to select.");
+    wfLayers().forEach(function (l) { l.selected = out.indexOf(l) >= 0; });
+    wfMsg("Selected " + out.length + " layers crossing the safe area.");
+}
+function v3CyTiming() {
+    var c = wfComp(), ls = wfLayers(c);
+    var first = null, last = null, keys = 0;
+    ls.forEach(function (l) {
+        first = first === null ? l.inPoint : Math.min(first, l.inPoint);
+        last = last === null ? l.outPoint : Math.max(last, l.outPoint);
+        keys += v3KeyTotal([l]);
+    });
+    wfMsg(ls.length + " layers, " + keys + " keys, span " +
+        (Math.round((first || 0) * 100) / 100) + "-" + (Math.round((last || 0) * 100) / 100) +
+        " s of " + (Math.round(c.duration * 100) / 100) + " s comp.");
+}
+function v3CySelAnim() { v3SelectWhere(function (l) { return v3KeyTotal([l]) > 0; }, "animated layers"); }
+
