@@ -1,0 +1,233 @@
+{
+  "aureaPlugin": 3.1,
+  "id": "community.boris-fx.mocha-pro",
+  "version": "1.0.0",
+  "author": "aurea-plugins (independent implementation)",
+  "name": {
+    "en": "Mocha Pro",
+    "pt-BR": "Mocha Pro"
+  },
+  "description": {
+    "en": "Manual planar-track workspace: track shapes, corner-pin nulls, insert and clean-plate placeholders, stabilize keyframes and track-data export. AUREA has no planar/PowerMesh/AI tracker, so tracking is manual keyframing. Independent implementation for AUREA; not affiliated with Boris FX.",
+    "pt-BR": "Manual planar-track workspace: track shapes, corner-pin nulls, insert and clean-plate placeholders, stabilize keyframes and track-data export. AUREA has no planar/PowerMesh/AI tracker, so tracking is manual keyframing. Independent implementation for AUREA; not affiliated with Boris FX."
+  },
+  "category": "Boris FX Tracking",
+  "kind": "panel",
+  "script": "main.js",
+  "permissions": {
+    "clipboard": true
+  },
+  "ui": {
+    "panels": [
+      {
+        "id": "main",
+        "title": "Mocha Pro",
+        "icon": "eye",
+        "placement": [
+          "editor.panel"
+        ],
+        "controls": [
+          {
+            "id": "moNote",
+            "type": "label",
+            "text": "Main: create the track shape. Tracking is manual keyframes - AUREA has no planar/AI tracker."
+          },
+          {
+            "id": "moName",
+            "type": "text",
+            "label": "Shape name",
+            "default": "Mocha Shape",
+            "placeholder": "",
+            "multiline": false,
+            "maxLength": 2000
+          },
+          {
+            "id": "moShapeBtn",
+            "type": "button",
+            "label": "Create Track Shape",
+            "onClick": "moCreateShape",
+            "style": "primary"
+          },
+          {
+            "id": "moStatus",
+            "type": "label",
+            "text": "Create a shape to start."
+          },
+          {
+            "id": "moTabs",
+            "type": "tabs",
+            "children": [
+              {
+                "id": "moTabShape",
+                "type": "section",
+                "title": "Shape",
+                "collapsed": false,
+                "children": [
+                  {
+                    "id": "moShape",
+                    "type": "choice",
+                    "label": "Spline type",
+                    "options": [
+                      "X-Spline (rounded)",
+                      "Ellipse",
+                      "Freehand star",
+                      "Hexagon",
+                      "Triangle",
+                      "Ring / donut"
+                    ],
+                    "default": 0
+                  },
+                  {
+                    "id": "moWidth",
+                    "type": "slider",
+                    "label": "Shape width",
+                    "default": 40,
+                    "min": 2,
+                    "max": 200,
+                    "unit": "%",
+                    "step": 1
+                  },
+                  {
+                    "id": "moHeight",
+                    "type": "slider",
+                    "label": "Shape height",
+                    "default": 30,
+                    "min": 2,
+                    "max": 200,
+                    "unit": "%",
+                    "step": 1
+                  },
+                  {
+                    "id": "moFeather",
+                    "type": "slider",
+                    "label": "Edge feather",
+                    "default": 4,
+                    "min": 0,
+                    "max": 100,
+                    "unit": "px",
+                    "step": 1
+                  },
+                  {
+                    "id": "moNullsBtn",
+                    "type": "button",
+                    "label": "Create Corner-Pin Nulls",
+                    "onClick": "moCornerNulls",
+                    "style": "secondary"
+                  }
+                ]
+              },
+              {
+                "id": "moTabTrack",
+                "type": "section",
+                "title": "Track (manual)",
+                "collapsed": false,
+                "children": [
+                  {
+                    "id": "moDriftX",
+                    "type": "slider",
+                    "label": "Surface drift X",
+                    "default": 120,
+                    "min": -2000,
+                    "max": 2000,
+                    "unit": "px",
+                    "step": 1
+                  },
+                  {
+                    "id": "moDriftY",
+                    "type": "slider",
+                    "label": "Surface drift Y",
+                    "default": 40,
+                    "min": -2000,
+                    "max": 2000,
+                    "unit": "px",
+                    "step": 1
+                  },
+                  {
+                    "id": "moTrackDur",
+                    "type": "slider",
+                    "label": "Track duration",
+                    "default": 3,
+                    "min": 0.1,
+                    "max": 60,
+                    "unit": "s",
+                    "step": 0.1
+                  },
+                  {
+                    "id": "moStabilize",
+                    "type": "toggle",
+                    "label": "Stabilize (inverse motion)",
+                    "default": false
+                  },
+                  {
+                    "id": "moTrackBtn",
+                    "type": "button",
+                    "label": "Keyframe Selected (Manual Track)",
+                    "onClick": "moManualTrack",
+                    "style": "primary"
+                  }
+                ]
+              },
+              {
+                "id": "moTabModules",
+                "type": "section",
+                "title": "Modules",
+                "collapsed": false,
+                "children": [
+                  {
+                    "id": "moRow1",
+                    "type": "row",
+                    "children": [
+                      {
+                        "id": "moInsertBtn",
+                        "type": "button",
+                        "label": "Insert Placeholder",
+                        "onClick": "moInsert",
+                        "style": "secondary"
+                      },
+                      {
+                        "id": "moRemoveBtn",
+                        "type": "button",
+                        "label": "Clean Plate",
+                        "onClick": "moRemovePlate",
+                        "style": "secondary"
+                      }
+                    ]
+                  },
+                  {
+                    "id": "moExportBtn",
+                    "type": "button",
+                    "label": "Copy Track Data (JSON)",
+                    "onClick": "moExport",
+                    "style": "secondary"
+                  },
+                  {
+                    "id": "moLimit",
+                    "type": "label",
+                    "text": "Lens, Remove, MegaPlates, 3D camera solve and PowerMesh need the real Mocha; here they are placeholders + manual keys."
+                  }
+                ]
+              }
+            ]
+          }
+        ],
+        "onOpen": "moOpen"
+      }
+    ],
+    "actions": [
+      {
+        "id": "openMenu",
+        "title": "Mocha Pro",
+        "icon": "eye",
+        "placement": "editor.menu",
+        "panel": "main"
+      },
+      {
+        "id": "openToolbar",
+        "title": "Mocha Pro",
+        "icon": "eye",
+        "placement": "layer.toolbar",
+        "panel": "main"
+      }
+    ]
+  }
+}

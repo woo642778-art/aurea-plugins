@@ -1,0 +1,281 @@
+{
+  "aureaPlugin": 3.1,
+  "id": "community.autokroma.braw-studio",
+  "version": "1.0.0",
+  "author": "aurea-plugins (independent implementation)",
+  "name": {
+    "en": "BRAW Studio",
+    "pt-BR": "BRAW Studio"
+  },
+  "description": {
+    "en": "Blackmagic RAW grade panel: white balance, exposure, contrast, saturation, ISO, A/B compare, global presets and sidecar settings export. AUREA cannot decode .braw, so decoding stays in the external BRAW tools. Independent implementation for AUREA; not affiliated with Autokroma.",
+    "pt-BR": "Blackmagic RAW grade panel: white balance, exposure, contrast, saturation, ISO, A/B compare, global presets and sidecar settings export. AUREA cannot decode .braw, so decoding stays in the external BRAW tools. Independent implementation for AUREA; not affiliated with Autokroma."
+  },
+  "category": "AutoKroma RAW",
+  "kind": "panel",
+  "script": "main.js",
+  "permissions": {
+    "clipboard": true
+  },
+  "ui": {
+    "panels": [
+      {
+        "id": "main",
+        "title": "BRAW Studio",
+        "icon": "camera",
+        "placement": [
+          "editor.panel"
+        ],
+        "controls": [
+          {
+            "id": "brNote",
+            "type": "label",
+            "text": "Main: set the RAW grade and Apply. .braw decoding is external; settings export as sidecar JSON."
+          },
+          {
+            "id": "brTemp",
+            "type": "slider",
+            "label": "White Balance",
+            "default": 5600,
+            "min": 2000,
+            "max": 10000,
+            "unit": "K",
+            "step": 10
+          },
+          {
+            "id": "brExposure",
+            "type": "slider",
+            "label": "Exposure",
+            "default": 0,
+            "min": -4,
+            "max": 4,
+            "unit": "EV",
+            "step": 0.01
+          },
+          {
+            "id": "brApplyBtn",
+            "type": "button",
+            "label": "Apply RAW Grade",
+            "onClick": "brApply",
+            "style": "primary"
+          },
+          {
+            "id": "brStatus",
+            "type": "label",
+            "text": "Select a layer, set WB/exposure, Apply."
+          },
+          {
+            "id": "brTabs",
+            "type": "tabs",
+            "children": [
+              {
+                "id": "brTabGrade",
+                "type": "section",
+                "title": "Grade",
+                "collapsed": false,
+                "children": [
+                  {
+                    "id": "brTint",
+                    "type": "slider",
+                    "label": "Tint",
+                    "default": 0,
+                    "min": -50,
+                    "max": 50,
+                    "unit": "",
+                    "step": 0.1
+                  },
+                  {
+                    "id": "brContrast",
+                    "type": "slider",
+                    "label": "Contrast",
+                    "default": 0,
+                    "min": -100,
+                    "max": 100,
+                    "unit": "",
+                    "step": 1
+                  },
+                  {
+                    "id": "brSat",
+                    "type": "slider",
+                    "label": "Saturation",
+                    "default": 0,
+                    "min": -100,
+                    "max": 100,
+                    "unit": "",
+                    "step": 1
+                  },
+                  {
+                    "id": "brHigh",
+                    "type": "slider",
+                    "label": "Highlights",
+                    "default": 0,
+                    "min": -100,
+                    "max": 100,
+                    "unit": "",
+                    "step": 1
+                  },
+                  {
+                    "id": "brMid",
+                    "type": "slider",
+                    "label": "Midtones",
+                    "default": 0,
+                    "min": -100,
+                    "max": 100,
+                    "unit": "",
+                    "step": 1
+                  },
+                  {
+                    "id": "brShadow",
+                    "type": "slider",
+                    "label": "Shadows",
+                    "default": 0,
+                    "min": -100,
+                    "max": 100,
+                    "unit": "",
+                    "step": 1
+                  },
+                  {
+                    "id": "brIso",
+                    "type": "slider",
+                    "label": "ISO",
+                    "default": 400,
+                    "min": 100,
+                    "max": 6400,
+                    "unit": "",
+                    "step": 10
+                  },
+                  {
+                    "id": "brRecovery",
+                    "type": "toggle",
+                    "label": "Highlight recovery",
+                    "default": true
+                  }
+                ]
+              },
+              {
+                "id": "brTabColor",
+                "type": "section",
+                "title": "Color Science",
+                "collapsed": false,
+                "children": [
+                  {
+                    "id": "brSpace",
+                    "type": "choice",
+                    "label": "Color space",
+                    "options": [
+                      "Blackmagic Design Film",
+                      "Blackmagic Design Video",
+                      "Rec.709",
+                      "Rec.2020",
+                      "ACEScg"
+                    ],
+                    "default": 0
+                  },
+                  {
+                    "id": "brGamma",
+                    "type": "choice",
+                    "label": "Gamma",
+                    "options": [
+                      "Film",
+                      "Video",
+                      "Linear",
+                      "sRGB",
+                      "Hybrid Log Gamma"
+                    ],
+                    "default": 0
+                  },
+                  {
+                    "id": "brSharp",
+                    "type": "slider",
+                    "label": "Sharpness",
+                    "default": 0,
+                    "min": -100,
+                    "max": 100,
+                    "unit": "",
+                    "step": 1
+                  },
+                  {
+                    "id": "brDenoise",
+                    "type": "slider",
+                    "label": "Noise reduction",
+                    "default": 0,
+                    "min": 0,
+                    "max": 100,
+                    "unit": "",
+                    "step": 1
+                  }
+                ]
+              },
+              {
+                "id": "brTabTools",
+                "type": "section",
+                "title": "Tools",
+                "collapsed": false,
+                "children": [
+                  {
+                    "id": "brRow1",
+                    "type": "row",
+                    "children": [
+                      {
+                        "id": "brABBtn",
+                        "type": "button",
+                        "label": "A/B Compare",
+                        "onClick": "brAB",
+                        "style": "secondary"
+                      },
+                      {
+                        "id": "brResetBtn",
+                        "type": "button",
+                        "label": "Camera Defaults",
+                        "onClick": "brReset",
+                        "style": "secondary"
+                      }
+                    ]
+                  },
+                  {
+                    "id": "brPresetBtn",
+                    "type": "button",
+                    "label": "Save Global Preset",
+                    "onClick": "brPreset",
+                    "style": "secondary"
+                  },
+                  {
+                    "id": "brSidecarBtn",
+                    "type": "button",
+                    "label": "Copy Sidecar Settings (JSON)",
+                    "onClick": "brSidecar",
+                    "style": "secondary"
+                  },
+                  {
+                    "id": "brMetaBtn",
+                    "type": "button",
+                    "label": "Metadata Text Layer",
+                    "onClick": "brMetaLayer",
+                    "style": "secondary"
+                  }
+                ]
+              }
+            ]
+          }
+        ],
+        "onOpen": "brOpen"
+      }
+    ],
+    "actions": [
+      {
+        "id": "openMenu",
+        "title": "BRAW Studio",
+        "icon": "camera",
+        "placement": "editor.menu",
+        "panel": "main"
+      },
+      {
+        "id": "openToolbar",
+        "title": "BRAW Studio",
+        "icon": "camera",
+        "placement": "layer.toolbar",
+        "panel": "main"
+      }
+    ]
+  }
+}

@@ -1,0 +1,760 @@
+{
+  "aureaPlugin": 3.1,
+  "id": "community.mettle-mantra.mobius-raw",
+  "version": "2.0.0",
+  "author": "aurea-plugins (independent implementation)",
+  "name": {
+    "en": "Mantra Mobius Raw",
+    "pt-BR": "Mantra Mobius Raw"
+  },
+  "description": {
+    "en": "Free Mobius transform of the 360 sphere from a complex 2x2 matrix A, B, C, D (real and imaginary parts), for custom spherical warps. Independent counterpart of the Mettle Mantra tool \"Mantra Mobius Raw\" for AUREA, written from scratch. Not affiliated with or endorsed by Mettle.",
+    "pt-BR": "Free Mobius transform of the 360 sphere from a complex 2x2 matrix A, B, C, D (real and imaginary parts), for custom spherical warps. Equivalente independente da ferramenta \"Mantra Mobius Raw\" da Mettle Mantra para o AUREA, escrito do zero. Sem vinculo com a Mettle."
+  },
+  "category": "Mettle Mantra",
+  "kind": "shader",
+  "params": [
+    {
+      "id": "frameLayout",
+      "type": "enum",
+      "label": "Frame Layout",
+      "options": [
+        "360 Mono",
+        "360 Stereo Over / Under",
+        "360 Stereo Side by Side",
+        "Rectilinear (Flat)"
+      ],
+      "default": 0
+    },
+    {
+      "id": "flatFov",
+      "type": "float",
+      "label": "Flat Field of View (deg)",
+      "default": 90,
+      "min": 10,
+      "max": 170
+    },
+    {
+      "id": "edgeMode",
+      "type": "enum",
+      "label": "Flat Edges",
+      "options": [
+        "Transparent",
+        "Extend Edge Pixels",
+        "Wrap Around",
+        "Mirror"
+      ],
+      "default": 0
+    },
+    {
+      "id": "interpolate",
+      "type": "float",
+      "label": "Interpolate (%)",
+      "default": 100,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "poiPoint",
+      "type": "point",
+      "label": "Point of Interest",
+      "default": [
+        0.5,
+        0.5
+      ]
+    },
+    {
+      "id": "aRe",
+      "type": "float",
+      "label": "A (re)",
+      "default": 1.15,
+      "min": -3,
+      "max": 3
+    },
+    {
+      "id": "aIm",
+      "type": "float",
+      "label": "A (im)",
+      "default": 0.25,
+      "min": -3,
+      "max": 3
+    },
+    {
+      "id": "bRe",
+      "type": "float",
+      "label": "B (re)",
+      "default": 0.35,
+      "min": -3,
+      "max": 3
+    },
+    {
+      "id": "bIm",
+      "type": "float",
+      "label": "B (im)",
+      "default": -0.2,
+      "min": -3,
+      "max": 3
+    },
+    {
+      "id": "cRe",
+      "type": "float",
+      "label": "C (re)",
+      "default": -0.28,
+      "min": -3,
+      "max": 3
+    },
+    {
+      "id": "cIm",
+      "type": "float",
+      "label": "C (im)",
+      "default": 0.18,
+      "min": -3,
+      "max": 3
+    },
+    {
+      "id": "dRe",
+      "type": "float",
+      "label": "D (re)",
+      "default": 1,
+      "min": -3,
+      "max": 3
+    },
+    {
+      "id": "dIm",
+      "type": "float",
+      "label": "D (im)",
+      "default": 0,
+      "min": -3,
+      "max": 3
+    },
+    {
+      "id": "normalizeDet",
+      "type": "bool",
+      "label": "Normalize Determinant",
+      "default": true
+    },
+    {
+      "id": "inverseTransform",
+      "type": "bool",
+      "label": "Inverse Transform",
+      "default": false
+    },
+    {
+      "id": "conjugateInput",
+      "type": "bool",
+      "label": "Conjugate Input",
+      "default": false
+    },
+    {
+      "id": "preScale",
+      "type": "float",
+      "label": "Pre Scale (%)",
+      "default": 100,
+      "min": 10,
+      "max": 400
+    },
+    {
+      "id": "preRotation",
+      "type": "angle",
+      "label": "Pre Rotation",
+      "default": 0,
+      "min": -360,
+      "max": 360
+    },
+    {
+      "id": "postScale",
+      "type": "float",
+      "label": "Post Scale (%)",
+      "default": 100,
+      "min": 10,
+      "max": 400
+    },
+    {
+      "id": "postRotation",
+      "type": "angle",
+      "label": "Post Rotation",
+      "default": 0,
+      "min": -360,
+      "max": 360
+    },
+    {
+      "id": "phaseSpeed",
+      "type": "float",
+      "label": "Phase Speed (deg/s)",
+      "default": 0,
+      "min": -180,
+      "max": 180
+    },
+    {
+      "id": "zoomSpeed",
+      "type": "float",
+      "label": "Zoom Speed (%/s)",
+      "default": 0,
+      "min": -100,
+      "max": 100
+    },
+    {
+      "id": "orbitAmt",
+      "type": "float",
+      "label": "Orbit Amount (%)",
+      "default": 0,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "orbitSpeed",
+      "type": "float",
+      "label": "Orbit Speed (Hz)",
+      "default": 0.5,
+      "min": 0,
+      "max": 5
+    },
+    {
+      "id": "poleGuard",
+      "type": "float",
+      "label": "Pole Guard (%)",
+      "default": 50,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "scaleShade",
+      "type": "float",
+      "label": "Shade By Scale (%)",
+      "default": 25,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "gridOverlay",
+      "type": "float",
+      "label": "Grid Overlay (%)",
+      "default": 0,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "gridColor",
+      "type": "color",
+      "label": "Grid Color",
+      "default": "#FFFFFF"
+    },
+    {
+      "id": "gridSpacing",
+      "type": "float",
+      "label": "Grid Spacing (deg)",
+      "default": 30,
+      "min": 5,
+      "max": 90
+    },
+    {
+      "id": "colorShift",
+      "type": "float",
+      "label": "Colour Shift (%)",
+      "default": 0,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "blendOriginal",
+      "type": "float",
+      "label": "Blend Original (%)",
+      "default": 0,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "tiltX",
+      "type": "angle",
+      "label": "Tilt (X)",
+      "default": 0,
+      "min": -360,
+      "max": 360
+    },
+    {
+      "id": "panY",
+      "type": "angle",
+      "label": "Pan (Y)",
+      "default": 0,
+      "min": -360,
+      "max": 360
+    },
+    {
+      "id": "rollZ",
+      "type": "angle",
+      "label": "Roll (Z)",
+      "default": 0,
+      "min": -360,
+      "max": 360
+    },
+    {
+      "id": "sampleBlur",
+      "type": "float",
+      "label": "Sample Blur (px)",
+      "default": 0,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "sharpen",
+      "type": "float",
+      "label": "Sharpen (%)",
+      "default": 15,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "quality",
+      "type": "enum",
+      "label": "Quality",
+      "options": [
+        "Fast (1x AA)",
+        "Medium (2x AA)",
+        "High (4x AA)",
+        "Ultra (4x AA)"
+      ],
+      "default": 1
+    },
+    {
+      "id": "seed",
+      "type": "int",
+      "label": "Random Seed",
+      "default": 1,
+      "min": 0,
+      "max": 9999
+    },
+    {
+      "id": "gradeBrightness",
+      "type": "float",
+      "label": "Grade: Brightness (%)",
+      "default": 100,
+      "min": 0,
+      "max": 300
+    },
+    {
+      "id": "gradeContrast",
+      "type": "float",
+      "label": "Grade: Contrast (%)",
+      "default": 100,
+      "min": 0,
+      "max": 300
+    },
+    {
+      "id": "gradeSaturation",
+      "type": "float",
+      "label": "Grade: Saturation (%)",
+      "default": 100,
+      "min": 0,
+      "max": 300
+    },
+    {
+      "id": "gradeHue",
+      "type": "angle",
+      "label": "Grade: Hue Shift",
+      "default": 0,
+      "min": -360,
+      "max": 360
+    },
+    {
+      "id": "gradeGamma",
+      "type": "float",
+      "label": "Grade: Gamma",
+      "default": 1.0,
+      "min": 0.2,
+      "max": 3
+    },
+    {
+      "id": "gradeTemperature",
+      "type": "float",
+      "label": "Grade: Temperature (%)",
+      "default": 0,
+      "min": -100,
+      "max": 100
+    },
+    {
+      "id": "gradeTint",
+      "type": "float",
+      "label": "Grade: Tint G-M (%)",
+      "default": 0,
+      "min": -100,
+      "max": 100
+    },
+    {
+      "id": "bloomAmount",
+      "type": "float",
+      "label": "Finish Bloom (%)",
+      "default": 0,
+      "min": 0,
+      "max": 300
+    },
+    {
+      "id": "bloomRadius",
+      "type": "float",
+      "label": "Finish Bloom Radius (px)",
+      "default": 36,
+      "min": 0,
+      "max": 300
+    },
+    {
+      "id": "bloomThreshold",
+      "type": "float",
+      "label": "Finish Bloom Threshold (%)",
+      "default": 60,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "grainAmount",
+      "type": "float",
+      "label": "Film Grain (%)",
+      "default": 0,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "grainSize",
+      "type": "float",
+      "label": "Grain Size (px)",
+      "default": 1.5,
+      "min": 0.5,
+      "max": 8
+    },
+    {
+      "id": "grainAnimated",
+      "type": "bool",
+      "label": "Animated Grain",
+      "default": true
+    },
+    {
+      "id": "vignetteAmount",
+      "type": "float",
+      "label": "Vignette (%)",
+      "default": 0,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "vignetteRadius",
+      "type": "float",
+      "label": "Vignette Radius (%)",
+      "default": 68,
+      "min": 5,
+      "max": 150
+    },
+    {
+      "id": "vignetteSoftness",
+      "type": "float",
+      "label": "Vignette Softness (%)",
+      "default": 45,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "pulseAmount",
+      "type": "float",
+      "label": "Pulse Animation (%)",
+      "default": 0,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "pulseSpeed",
+      "type": "float",
+      "label": "Pulse Speed (Hz)",
+      "default": 0.5,
+      "min": 0,
+      "max": 10
+    },
+    {
+      "id": "masterBlendMode",
+      "type": "enum",
+      "label": "Master Blend Mode",
+      "options": [
+        "Normal",
+        "Add",
+        "Screen",
+        "Overlay",
+        "Soft Light",
+        "Lighten",
+        "Multiply"
+      ],
+      "default": 0
+    },
+    {
+      "id": "masterMix",
+      "type": "float",
+      "label": "Master Mix With Original (%)",
+      "default": 100,
+      "min": 0,
+      "max": 100
+    }
+  ],
+  "presets": [
+    {
+      "id": "default",
+      "name": "Default",
+      "set": {
+        "frameLayout": 0,
+        "flatFov": 90,
+        "edgeMode": 0,
+        "interpolate": 100,
+        "poiPoint": [
+          0.5,
+          0.5
+        ],
+        "aRe": 1.15,
+        "aIm": 0.25,
+        "bRe": 0.35,
+        "bIm": -0.2,
+        "cRe": -0.28,
+        "cIm": 0.18,
+        "dRe": 1,
+        "dIm": 0,
+        "normalizeDet": true,
+        "inverseTransform": false,
+        "conjugateInput": false,
+        "preScale": 100,
+        "preRotation": 0,
+        "postScale": 100,
+        "postRotation": 0,
+        "phaseSpeed": 0,
+        "zoomSpeed": 0,
+        "orbitAmt": 0,
+        "orbitSpeed": 0.5,
+        "poleGuard": 50,
+        "scaleShade": 25,
+        "gridOverlay": 0,
+        "gridColor": "#FFFFFF",
+        "gridSpacing": 30,
+        "colorShift": 0,
+        "blendOriginal": 0,
+        "tiltX": 0,
+        "panY": 0,
+        "rollZ": 0,
+        "sampleBlur": 0,
+        "sharpen": 15,
+        "quality": 1,
+        "seed": 1,
+        "gradeBrightness": 100,
+        "gradeContrast": 100,
+        "gradeSaturation": 100,
+        "gradeHue": 0,
+        "gradeGamma": 1.0,
+        "gradeTemperature": 0,
+        "gradeTint": 0,
+        "bloomAmount": 0,
+        "bloomRadius": 36,
+        "bloomThreshold": 60,
+        "grainAmount": 0,
+        "grainSize": 1.5,
+        "grainAnimated": true,
+        "vignetteAmount": 0,
+        "vignetteRadius": 68,
+        "vignetteSoftness": 45,
+        "pulseAmount": 0,
+        "pulseSpeed": 0.5,
+        "masterBlendMode": 0,
+        "masterMix": 100
+      }
+    },
+    {
+      "id": "identity",
+      "name": "Identity",
+      "set": {
+        "aRe": 1,
+        "aIm": 0,
+        "bRe": 0,
+        "bIm": 0,
+        "cRe": 0,
+        "cIm": 0,
+        "dRe": 1,
+        "dIm": 0
+      }
+    },
+    {
+      "id": "little-planet",
+      "name": "Little Planet",
+      "set": {
+        "aRe": 0.35,
+        "aIm": 0,
+        "bRe": 0,
+        "bIm": 0,
+        "cRe": 0,
+        "cIm": 0,
+        "dRe": 1,
+        "dIm": 0,
+        "poiPoint": [
+          0.5,
+          0.9
+        ]
+      }
+    },
+    {
+      "id": "tiny-planet",
+      "name": "Tiny Planet",
+      "set": {
+        "aRe": 0.12,
+        "aIm": 0.05,
+        "bRe": 0.1,
+        "bIm": 0,
+        "cRe": 0,
+        "cIm": 0,
+        "dRe": 1,
+        "dIm": 0,
+        "poiPoint": [
+          0.5,
+          0.92
+        ]
+      }
+    },
+    {
+      "id": "wormhole",
+      "name": "Wormhole",
+      "set": {
+        "aRe": 2.6,
+        "aIm": 0,
+        "bRe": 0,
+        "bIm": 0,
+        "cRe": 0.4,
+        "cIm": 0,
+        "dRe": 1,
+        "dIm": 0
+      }
+    },
+    {
+      "id": "virtual-dolly",
+      "name": "Virtual Dolly",
+      "set": {
+        "aRe": 1.7,
+        "aIm": 0,
+        "bRe": 0.25,
+        "bIm": 0.1,
+        "cRe": 0,
+        "cIm": 0,
+        "dRe": 1,
+        "dIm": 0,
+        "zoomSpeed": 6
+      }
+    },
+    {
+      "id": "spiral-matrix",
+      "name": "Spiral Matrix",
+      "set": {
+        "aRe": 0.8,
+        "aIm": 0.7,
+        "bRe": 0.2,
+        "bIm": -0.3,
+        "cRe": -0.15,
+        "cIm": 0.25,
+        "dRe": 0.9,
+        "dIm": -0.2,
+        "phaseSpeed": 20
+      }
+    },
+    {
+      "id": "inversion",
+      "name": "Inversion",
+      "set": {
+        "aRe": 0,
+        "aIm": 0,
+        "bRe": 1,
+        "bIm": 0,
+        "cRe": 1,
+        "cIm": 0,
+        "dRe": 0,
+        "dIm": 0
+      }
+    },
+    {
+      "id": "parabolic-drift",
+      "name": "Parabolic Drift",
+      "set": {
+        "aRe": 1,
+        "aIm": 0,
+        "bRe": 0.8,
+        "bIm": 0.35,
+        "cRe": 0,
+        "cIm": 0,
+        "dRe": 1,
+        "dIm": 0,
+        "orbitAmt": 40
+      }
+    },
+    {
+      "id": "elliptic-spin",
+      "name": "Elliptic Spin",
+      "set": {
+        "aRe": 0.7,
+        "aIm": 0.7,
+        "bRe": 0,
+        "bIm": 0,
+        "cRe": 0,
+        "cIm": 0,
+        "dRe": 0.7,
+        "dIm": -0.7,
+        "phaseSpeed": 35
+      }
+    },
+    {
+      "id": "hyperbolic-stretch",
+      "name": "Hyperbolic Stretch",
+      "set": {
+        "aRe": 1.9,
+        "aIm": 0,
+        "bRe": 0,
+        "bIm": 0,
+        "cRe": 0,
+        "cIm": 0,
+        "dRe": 0.55,
+        "dIm": 0
+      }
+    },
+    {
+      "id": "grid-check",
+      "name": "Grid Check",
+      "set": {
+        "gridOverlay": 70,
+        "gridSpacing": 15,
+        "scaleShade": 45
+      }
+    },
+    {
+      "id": "conjugate-mirror",
+      "name": "Conjugate Mirror",
+      "set": {
+        "conjugateInput": true,
+        "aRe": 1.2,
+        "aIm": 0.4,
+        "cRe": 0.3,
+        "cIm": -0.2
+      }
+    },
+    {
+      "id": "inverse-world",
+      "name": "Inverse World",
+      "set": {
+        "inverseTransform": true,
+        "aRe": 1.4,
+        "aIm": -0.3,
+        "bRe": -0.4,
+        "bIm": 0.2,
+        "cRe": 0.2,
+        "cIm": 0.15
+      }
+    }
+  ],
+  "passes": [
+    {
+      "shader": "pass1.frag",
+      "target": "fxa",
+      "scale": 0.25
+    },
+    {
+      "shader": "pass2.frag",
+      "inputs": {
+        "fxa": "fxa"
+      }
+    }
+  ],
+  "margin": 96
+}

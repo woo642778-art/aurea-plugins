@@ -1,0 +1,701 @@
+{
+  "aureaPlugin": 3.1,
+  "id": "community.mettle-mantra.globe-preview",
+  "version": "2.0.0",
+  "author": "aurea-plugins (independent implementation)",
+  "name": {
+    "en": "Mantra Globe Preview",
+    "pt-BR": "Mantra Globe Preview"
+  },
+  "description": {
+    "en": "Preview the 360 frame wrapped on a globe: outside sphere, interior HMD view and first-person view with wireframe, horizon and seam markers. Independent counterpart of the Mettle Mantra tool \"Mantra Globe Preview\" for AUREA, written from scratch. Not affiliated with or endorsed by Mettle.",
+    "pt-BR": "Preview the 360 frame wrapped on a globe: outside sphere, interior HMD view and first-person view with wireframe, horizon and seam markers. Equivalente independente da ferramenta \"Mantra Globe Preview\" da Mettle Mantra para o AUREA, escrito do zero. Sem vinculo com a Mettle."
+  },
+  "category": "Mettle Mantra",
+  "kind": "shader",
+  "params": [
+    {
+      "id": "frameLayout",
+      "type": "enum",
+      "label": "Frame Layout",
+      "options": [
+        "360 Mono",
+        "360 Stereo Over / Under",
+        "360 Stereo Side by Side",
+        "Rectilinear (Flat)"
+      ],
+      "default": 0
+    },
+    {
+      "id": "flatFov",
+      "type": "float",
+      "label": "Flat Field of View (deg)",
+      "default": 90,
+      "min": 10,
+      "max": 170
+    },
+    {
+      "id": "edgeMode",
+      "type": "enum",
+      "label": "Flat Edges",
+      "options": [
+        "Transparent",
+        "Extend Edge Pixels",
+        "Wrap Around",
+        "Mirror"
+      ],
+      "default": 0
+    },
+    {
+      "id": "interpolate",
+      "type": "float",
+      "label": "Interpolate (%)",
+      "default": 100,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "poiPoint",
+      "type": "point",
+      "label": "Point of Interest",
+      "default": [
+        0.5,
+        0.5
+      ]
+    },
+    {
+      "id": "viewMode",
+      "type": "enum",
+      "label": "View Mode",
+      "options": [
+        "Outside Globe",
+        "Inside (HMD POV)",
+        "First Person",
+        "Rectilinear",
+        "Fisheye",
+        "Little Planet",
+        "Mirror Ball",
+        "Equirectangular"
+      ],
+      "default": 0
+    },
+    {
+      "id": "globeSize",
+      "type": "float",
+      "label": "Globe Size (%)",
+      "default": 78,
+      "min": 10,
+      "max": 150
+    },
+    {
+      "id": "globeCenter",
+      "type": "point",
+      "label": "Globe Centre",
+      "default": [
+        0.5,
+        0.5
+      ]
+    },
+    {
+      "id": "viewYaw",
+      "type": "angle",
+      "label": "View Yaw",
+      "default": 0,
+      "min": -360,
+      "max": 360
+    },
+    {
+      "id": "viewPitch",
+      "type": "angle",
+      "label": "View Pitch",
+      "default": 0,
+      "min": -360,
+      "max": 360
+    },
+    {
+      "id": "viewRoll",
+      "type": "angle",
+      "label": "View Roll",
+      "default": 0,
+      "min": -360,
+      "max": 360
+    },
+    {
+      "id": "viewFov",
+      "type": "float",
+      "label": "View Field of View (deg)",
+      "default": 75,
+      "min": 20,
+      "max": 160
+    },
+    {
+      "id": "autoRotate",
+      "type": "float",
+      "label": "Auto Rotate (deg/s)",
+      "default": 8,
+      "min": -180,
+      "max": 180
+    },
+    {
+      "id": "wireframe",
+      "type": "bool",
+      "label": "Wireframe Overlay",
+      "default": true
+    },
+    {
+      "id": "wireOpacity",
+      "type": "float",
+      "label": "Wireframe Opacity (%)",
+      "default": 35,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "wireColor",
+      "type": "color",
+      "label": "Wireframe Color",
+      "default": "#FFFFFF"
+    },
+    {
+      "id": "wireSpacing",
+      "type": "float",
+      "label": "Wireframe Spacing (deg)",
+      "default": 15,
+      "min": 5,
+      "max": 90
+    },
+    {
+      "id": "horizonLine",
+      "type": "bool",
+      "label": "Horizon Line",
+      "default": true
+    },
+    {
+      "id": "seamMarker",
+      "type": "bool",
+      "label": "Seam Marker",
+      "default": true
+    },
+    {
+      "id": "poleMarkers",
+      "type": "bool",
+      "label": "Pole Markers",
+      "default": false
+    },
+    {
+      "id": "globeLighting",
+      "type": "float",
+      "label": "Globe Lighting (%)",
+      "default": 45,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "globeLightYaw",
+      "type": "angle",
+      "label": "Light Yaw",
+      "default": -35,
+      "min": -360,
+      "max": 360
+    },
+    {
+      "id": "globeLightPitch",
+      "type": "angle",
+      "label": "Light Pitch",
+      "default": 40,
+      "min": -360,
+      "max": 360
+    },
+    {
+      "id": "globeRimAmt",
+      "type": "float",
+      "label": "Rim Light (%)",
+      "default": 35,
+      "min": 0,
+      "max": 200
+    },
+    {
+      "id": "globeRimColor",
+      "type": "color",
+      "label": "Rim Color",
+      "default": "#9FD0FF"
+    },
+    {
+      "id": "backgroundMode",
+      "type": "enum",
+      "label": "Background",
+      "options": [
+        "Gradient",
+        "Solid",
+        "Transparent",
+        "Blurred Source"
+      ],
+      "default": 0
+    },
+    {
+      "id": "bgColor",
+      "type": "color",
+      "label": "Background Color",
+      "default": "#101820"
+    },
+    {
+      "id": "bgColor2",
+      "type": "color",
+      "label": "Background Color 2",
+      "default": "#2A3A4A"
+    },
+    {
+      "id": "floorReflection",
+      "type": "float",
+      "label": "Floor Reflection (%)",
+      "default": 0,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "globeShadow",
+      "type": "float",
+      "label": "Globe Shadow (%)",
+      "default": 35,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "cubemapOverlay",
+      "type": "bool",
+      "label": "Cubemap Overlay",
+      "default": false
+    },
+    {
+      "id": "tiltX",
+      "type": "angle",
+      "label": "Tilt (X)",
+      "default": 0,
+      "min": -360,
+      "max": 360
+    },
+    {
+      "id": "panY",
+      "type": "angle",
+      "label": "Pan (Y)",
+      "default": 0,
+      "min": -360,
+      "max": 360
+    },
+    {
+      "id": "rollZ",
+      "type": "angle",
+      "label": "Roll (Z)",
+      "default": 0,
+      "min": -360,
+      "max": 360
+    },
+    {
+      "id": "sampleBlur",
+      "type": "float",
+      "label": "Sample Blur (px)",
+      "default": 0,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "sharpen",
+      "type": "float",
+      "label": "Sharpen (%)",
+      "default": 15,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "quality",
+      "type": "enum",
+      "label": "Quality",
+      "options": [
+        "Fast (1x AA)",
+        "Medium (2x AA)",
+        "High (4x AA)",
+        "Ultra (4x AA)"
+      ],
+      "default": 1
+    },
+    {
+      "id": "seed",
+      "type": "int",
+      "label": "Random Seed",
+      "default": 1,
+      "min": 0,
+      "max": 9999
+    },
+    {
+      "id": "gradeBrightness",
+      "type": "float",
+      "label": "Grade: Brightness (%)",
+      "default": 100,
+      "min": 0,
+      "max": 300
+    },
+    {
+      "id": "gradeContrast",
+      "type": "float",
+      "label": "Grade: Contrast (%)",
+      "default": 100,
+      "min": 0,
+      "max": 300
+    },
+    {
+      "id": "gradeSaturation",
+      "type": "float",
+      "label": "Grade: Saturation (%)",
+      "default": 100,
+      "min": 0,
+      "max": 300
+    },
+    {
+      "id": "gradeHue",
+      "type": "angle",
+      "label": "Grade: Hue Shift",
+      "default": 0,
+      "min": -360,
+      "max": 360
+    },
+    {
+      "id": "gradeGamma",
+      "type": "float",
+      "label": "Grade: Gamma",
+      "default": 1.0,
+      "min": 0.2,
+      "max": 3
+    },
+    {
+      "id": "gradeTemperature",
+      "type": "float",
+      "label": "Grade: Temperature (%)",
+      "default": 0,
+      "min": -100,
+      "max": 100
+    },
+    {
+      "id": "gradeTint",
+      "type": "float",
+      "label": "Grade: Tint G-M (%)",
+      "default": 0,
+      "min": -100,
+      "max": 100
+    },
+    {
+      "id": "bloomAmount",
+      "type": "float",
+      "label": "Finish Bloom (%)",
+      "default": 0,
+      "min": 0,
+      "max": 300
+    },
+    {
+      "id": "bloomRadius",
+      "type": "float",
+      "label": "Finish Bloom Radius (px)",
+      "default": 36,
+      "min": 0,
+      "max": 300
+    },
+    {
+      "id": "bloomThreshold",
+      "type": "float",
+      "label": "Finish Bloom Threshold (%)",
+      "default": 60,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "grainAmount",
+      "type": "float",
+      "label": "Film Grain (%)",
+      "default": 0,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "grainSize",
+      "type": "float",
+      "label": "Grain Size (px)",
+      "default": 1.5,
+      "min": 0.5,
+      "max": 8
+    },
+    {
+      "id": "grainAnimated",
+      "type": "bool",
+      "label": "Animated Grain",
+      "default": true
+    },
+    {
+      "id": "vignetteAmount",
+      "type": "float",
+      "label": "Vignette (%)",
+      "default": 0,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "vignetteRadius",
+      "type": "float",
+      "label": "Vignette Radius (%)",
+      "default": 68,
+      "min": 5,
+      "max": 150
+    },
+    {
+      "id": "vignetteSoftness",
+      "type": "float",
+      "label": "Vignette Softness (%)",
+      "default": 45,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "pulseAmount",
+      "type": "float",
+      "label": "Pulse Animation (%)",
+      "default": 0,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "pulseSpeed",
+      "type": "float",
+      "label": "Pulse Speed (Hz)",
+      "default": 0.5,
+      "min": 0,
+      "max": 10
+    },
+    {
+      "id": "masterBlendMode",
+      "type": "enum",
+      "label": "Master Blend Mode",
+      "options": [
+        "Normal",
+        "Add",
+        "Screen",
+        "Overlay",
+        "Soft Light",
+        "Lighten",
+        "Multiply"
+      ],
+      "default": 0
+    },
+    {
+      "id": "masterMix",
+      "type": "float",
+      "label": "Master Mix With Original (%)",
+      "default": 100,
+      "min": 0,
+      "max": 100
+    }
+  ],
+  "presets": [
+    {
+      "id": "default",
+      "name": "Default",
+      "set": {
+        "frameLayout": 0,
+        "flatFov": 90,
+        "edgeMode": 0,
+        "interpolate": 100,
+        "poiPoint": [
+          0.5,
+          0.5
+        ],
+        "viewMode": 0,
+        "globeSize": 78,
+        "globeCenter": [
+          0.5,
+          0.5
+        ],
+        "viewYaw": 0,
+        "viewPitch": 0,
+        "viewRoll": 0,
+        "viewFov": 75,
+        "autoRotate": 8,
+        "wireframe": true,
+        "wireOpacity": 35,
+        "wireColor": "#FFFFFF",
+        "wireSpacing": 15,
+        "horizonLine": true,
+        "seamMarker": true,
+        "poleMarkers": false,
+        "globeLighting": 45,
+        "globeLightYaw": -35,
+        "globeLightPitch": 40,
+        "globeRimAmt": 35,
+        "globeRimColor": "#9FD0FF",
+        "backgroundMode": 0,
+        "bgColor": "#101820",
+        "bgColor2": "#2A3A4A",
+        "floorReflection": 0,
+        "globeShadow": 35,
+        "cubemapOverlay": false,
+        "tiltX": 0,
+        "panY": 0,
+        "rollZ": 0,
+        "sampleBlur": 0,
+        "sharpen": 15,
+        "quality": 1,
+        "seed": 1,
+        "gradeBrightness": 100,
+        "gradeContrast": 100,
+        "gradeSaturation": 100,
+        "gradeHue": 0,
+        "gradeGamma": 1.0,
+        "gradeTemperature": 0,
+        "gradeTint": 0,
+        "bloomAmount": 0,
+        "bloomRadius": 36,
+        "bloomThreshold": 60,
+        "grainAmount": 0,
+        "grainSize": 1.5,
+        "grainAnimated": true,
+        "vignetteAmount": 0,
+        "vignetteRadius": 68,
+        "vignetteSoftness": 45,
+        "pulseAmount": 0,
+        "pulseSpeed": 0.5,
+        "masterBlendMode": 0,
+        "masterMix": 100
+      }
+    },
+    {
+      "id": "hmd-interior",
+      "name": "HMD Interior",
+      "set": {
+        "viewMode": 1,
+        "viewFov": 90,
+        "wireOpacity": 20
+      }
+    },
+    {
+      "id": "first-person-zoom",
+      "name": "First Person Zoom",
+      "set": {
+        "viewMode": 2,
+        "viewFov": 55,
+        "autoRotate": 0
+      }
+    },
+    {
+      "id": "studio-globe",
+      "name": "Studio Globe",
+      "set": {
+        "globeSize": 62,
+        "backgroundMode": 1,
+        "bgColor": "#05070A",
+        "globeLighting": 70
+      }
+    },
+    {
+      "id": "wireframe-globe",
+      "name": "Wireframe Globe",
+      "set": {
+        "wireOpacity": 85,
+        "wireSpacing": 10,
+        "gradeSaturation": 60
+      }
+    },
+    {
+      "id": "cubemap-check",
+      "name": "Cubemap Check",
+      "set": {
+        "cubemapOverlay": true,
+        "wireSpacing": 90,
+        "seamMarker": true
+      }
+    },
+    {
+      "id": "little-planet",
+      "name": "Little Planet",
+      "set": {
+        "viewMode": 5,
+        "viewPitch": -80,
+        "autoRotate": 14
+      }
+    },
+    {
+      "id": "mirror-ball",
+      "name": "Mirror Ball",
+      "set": {
+        "viewMode": 6,
+        "globeSize": 85,
+        "globeRimAmt": 80
+      }
+    },
+    {
+      "id": "fisheye-preview",
+      "name": "Fisheye Preview",
+      "set": {
+        "viewMode": 4,
+        "viewFov": 160
+      }
+    },
+    {
+      "id": "rectilinear-frame",
+      "name": "Rectilinear Frame",
+      "set": {
+        "viewMode": 3,
+        "viewFov": 70,
+        "wireframe": false
+      }
+    },
+    {
+      "id": "equirect-check",
+      "name": "Equirect Check",
+      "set": {
+        "viewMode": 7,
+        "seamMarker": true,
+        "horizonLine": true,
+        "autoRotate": 0
+      }
+    },
+    {
+      "id": "floating-globe",
+      "name": "Floating Globe",
+      "set": {
+        "floorReflection": 55,
+        "globeShadow": 60,
+        "globeCenter": [
+          0.5,
+          0.42
+        ]
+      }
+    },
+    {
+      "id": "transparent-globe",
+      "name": "Transparent Globe",
+      "set": {
+        "backgroundMode": 2,
+        "globeSize": 90
+      }
+    },
+    {
+      "id": "blurred-backdrop",
+      "name": "Blurred Backdrop",
+      "set": {
+        "backgroundMode": 3,
+        "globeSize": 70,
+        "globeLighting": 30
+      }
+    }
+  ],
+  "passes": [
+    {
+      "shader": "pass1.frag",
+      "target": "fxa",
+      "scale": 0.25
+    },
+    {
+      "shader": "pass2.frag",
+      "inputs": {
+        "fxa": "fxa"
+      }
+    }
+  ],
+  "margin": 96
+}

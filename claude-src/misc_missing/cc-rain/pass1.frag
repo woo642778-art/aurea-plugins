@@ -1,0 +1,215 @@
+// ---- aurea-plugins shared helpers (prepended to every pass) ----
+// Colour: linear RGB, premultiplied alpha in/out; fx_straight/fx_out convert.
+vec2 fx_px(vec2 q_uv) { return q_uv * aurea.region.zw; }
+vec2 fx_uv(vec2 q_px) { return q_px / max(aurea.region.zw, vec2(1.0)); }
+vec4 fx_src(vec2 q_uv) { return textureLod(aurea_source, q_uv, 0.0); }
+vec4 fx_straight(vec4 q_c) { return aurea_unpremultiply(q_c); }
+vec4 fx_out(vec4 q_c) { return aurea_premultiply(vec4(max(q_c.rgb, vec3(0.0)), clamp(q_c.a, 0.0, 1.0))); }
+float fx_luma(vec3 q_c) { return aurea_luma(max(q_c, vec3(0.0))); }
+vec3 fx_srgb(vec3 q_c) { return aurea_linear_to_srgb(max(q_c, vec3(0.0))); }
+vec3 fx_lin(vec3 q_c) { return aurea_srgb_to_linear(max(q_c, vec3(0.0))); }
+float fx_hash(vec2 q_p) { return aurea_hash(q_p); }
+float fx_hash1(float q_p) { return aurea_hash(vec2(q_p, q_p * 1.37 + 11.1)); }
+vec2 fx_hash2(vec2 q_p) { return aurea_hash2(q_p); }
+float fx_noise(vec2 q_p) { return aurea_noise(q_p); }
+float fx_fbm(vec2 q_p, int q_oct) { return aurea_fbm(q_p, q_oct); }
+vec2 fx_rot(vec2 q_v, float q_a) { float q_c = cos(q_a); float q_s = sin(q_a); return vec2(q_c * q_v.x - q_s * q_v.y, q_s * q_v.x + q_c * q_v.y); }
+// AE direction convention: 0 = up, clockwise, y down.
+vec2 fx_dir(float q_a) { return vec2(sin(q_a), -cos(q_a)); }
+float fx_inlayer(vec2 q_uv) {
+    vec2 q_l = aurea_layer_uv(q_uv);
+    return step(0.0, q_l.x) * step(q_l.x, 1.0) * step(0.0, q_l.y) * step(q_l.y, 1.0);
+}
+vec3 fx_rgb2hsv(vec3 q_c) {
+    vec4 q_K = vec4(0.0, -1.0 / 3.0, 2.0 / 3.0, -1.0);
+    vec4 q_p = mix(vec4(q_c.bg, q_K.wz), vec4(q_c.gb, q_K.xy), step(q_c.b, q_c.g));
+    vec4 q_q = mix(vec4(q_p.xyw, q_c.r), vec4(q_c.r, q_p.yzx), step(q_p.x, q_c.r));
+    float q_d = q_q.x - min(q_q.w, q_q.y);
+    return vec3(abs(q_q.z + (q_q.w - q_q.y) / (6.0 * q_d + 1e-6)), q_d / (q_q.x + 1e-6), q_q.x);
+}
+vec3 fx_hsv2rgb(vec3 q_c) {
+    vec3 q_p = abs(fract(q_c.xxx + vec3(1.0, 2.0 / 3.0, 1.0 / 3.0)) * 6.0 - 3.0);
+    return q_c.z * mix(vec3(1.0), clamp(q_p - 1.0, 0.0, 1.0), q_c.y);
+}
+// Blend modes on straight-alpha linear colours. 0 Normal 1 Add 2 Multiply
+// 3 Screen 4 Overlay 5 Soft Light 6 Hard Light 7 Darken 8 Lighten
+// 9 Difference 10 Exclusion 11 Subtract
+vec3 fx_blend(vec3 q_base, vec3 q_top, float q_mode) {
+    int q_m = int(floor(q_mode + 0.5));
+    if (q_m == 1) return q_base + q_top;
+    if (q_m == 2) return q_base * q_top;
+    if (q_m == 3) return q_base + q_top - q_base * q_top;
+    if (q_m == 4) return mix(2.0 * q_base * q_top, 1.0 - 2.0 * (1.0 - q_base) * (1.0 - q_top), step(0.5, q_base));
+    if (q_m == 5) return mix(q_base - (1.0 - 2.0 * q_top) * q_base * (1.0 - q_base),
+                             q_base + (2.0 * q_top - 1.0) * (sqrt(max(q_base, 0.0)) - q_base), step(0.5, q_top));
+    if (q_m == 6) return mix(2.0 * q_base * q_top, 1.0 - 2.0 * (1.0 - q_base) * (1.0 - q_top), step(0.5, q_top));
+    if (q_m == 7) return min(q_base, q_top);
+    if (q_m == 8) return max(q_base, q_top);
+    if (q_m == 9) return abs(q_base - q_top);
+    if (q_m == 10) return q_base + q_top - 2.0 * q_base * q_top;
+    if (q_m == 11) return max(q_base - q_top, 0.0);
+    return q_top;
+}
+vec4 fx_composite(vec4 q_top, vec4 q_bot, float q_mode) {
+    vec4 q_t = fx_straight(q_top); vec4 q_b = fx_straight(q_bot);
+    vec3 q_mixed = mix(q_t.rgb, fx_blend(q_b.rgb, q_t.rgb, q_mode), q_b.a);
+    float q_al = q_t.a + q_b.a * (1.0 - q_t.a);
+    return vec4(q_mixed * q_t.a + q_b.rgb * q_b.a * (1.0 - q_t.a), q_al);
+}
+// Golden-angle disc blur of the source, radius in layer px. q_taps <= 64.
+vec4 fx_blur_src(vec2 q_uv, float q_radius_px, int q_taps) {
+    if (q_radius_px < 0.5) return fx_src(q_uv);
+    vec4 q_sum = vec4(0.0); float q_wsum = 0.0;
+    for (int q_i = 0; q_i < 64; ++q_i) {
+        if (q_i >= q_taps) break;
+        float q_t = (float(q_i) + 0.5) / float(q_taps);
+        float q_a = float(q_i) * 2.39996323;
+        float q_r = q_radius_px * sqrt(q_t);
+        float q_w = exp(-2.2 * q_t);
+        q_sum += fx_src(q_uv + fx_uv(vec2(cos(q_a), sin(q_a)) * q_r)) * q_w;
+        q_wsum += q_w;
+    }
+    return q_sum / max(q_wsum, 1e-5);
+}
+// Same disc blur for an arbitrary sampler (previous pass).
+vec4 fx_blur_tex(sampler2D q_s, vec2 q_uv, float q_radius_px, int q_taps) {
+    if (q_radius_px < 0.5) return textureLod(q_s, q_uv, 0.0);
+    vec4 q_sum = vec4(0.0); float q_wsum = 0.0;
+    for (int q_i = 0; q_i < 64; ++q_i) {
+        if (q_i >= q_taps) break;
+        float q_t = (float(q_i) + 0.5) / float(q_taps);
+        float q_a = float(q_i) * 2.39996323;
+        float q_r = q_radius_px * sqrt(q_t);
+        float q_w = exp(-2.2 * q_t);
+        q_sum += textureLod(q_s, q_uv + fx_uv(vec2(cos(q_a), sin(q_a)) * q_r), 0.0) * q_w;
+        q_wsum += q_w;
+    }
+    return q_sum / max(q_wsum, 1e-5);
+}
+// Soft thresholded highlights (premultiplied), for glow/flare passes.
+vec4 fx_bright(vec4 q_c, float q_thresh, float q_soft) {
+    float q_l = fx_luma(q_c.rgb);
+    float q_k = smoothstep(q_thresh, q_thresh + max(q_soft, 0.001), q_l);
+    return q_c * q_k;
+}
+float fx_voronoi(vec2 q_p, out vec2 q_id, out float q_edge) {
+    vec2 q_i = floor(q_p); vec2 q_f = fract(q_p);
+    float q_f1 = 8.0; float q_f2 = 8.0; vec2 q_best = vec2(0.0);
+    for (int q_y = -1; q_y <= 1; ++q_y) {
+        for (int q_x = -1; q_x <= 1; ++q_x) {
+            vec2 q_g = vec2(float(q_x), float(q_y));
+            vec2 q_o = fx_hash2(q_i + q_g);
+            vec2 q_r = q_g + q_o - q_f;
+            float q_d = dot(q_r, q_r);
+            if (q_d < q_f1) { q_f2 = q_f1; q_f1 = q_d; q_best = q_i + q_g; }
+            else if (q_d < q_f2) { q_f2 = q_d; }
+        }
+    }
+    q_id = q_best;
+    q_edge = sqrt(q_f2) - sqrt(q_f1);
+    return sqrt(q_f1);
+}
+
+vec4 mm_finish(vec4 fxCol, vec4 srcCol, vec2 uv) {
+    vec3 c = fxCol.rgb / max(fxCol.a, 1e-4);
+    c += finBrightness / 100.0;
+    c = (c - 0.18) * (1.0 + finContrast / 100.0) + 0.18;
+    float l = fx_luma(c);
+    c = mix(vec3(l), c, 1.0 + finSaturation / 100.0);
+    vec3 hsv = fx_rgb2hsv(max(c, vec3(0.0)));
+    hsv.x = fract(hsv.x + finHue / 360.0);
+    c = fx_hsv2rgb(hsv);
+    c = pow(max(c, vec3(0.0)), vec3(1.0 / max(finGamma, 0.05)));
+    c += fx_bright(vec4(c, 1.0), 0.6, 0.4).rgb * finGlow / 100.0;
+    float gr = fx_hash(floor(uv * aurea.region.zw) + floor(aurea.time.x * 24.0)) - 0.5;
+    c += gr * finGrain / 100.0 * 0.25;
+    vec2 d = uv - 0.5;
+    c *= 1.0 - finVignette / 100.0 * smoothstep(0.25, 0.85, length(d) * 1.4);
+    vec4 outCol = vec4(c * fxCol.a, fxCol.a);
+    vec4 blended = fx_composite(outCol, srcCol, finBlend);
+    return mix(srcCol, blended, finMix / 100.0);
+}
+
+float mm_rain_layer(vec2 px, float layer, float t, vec2 res) {
+    float density = clamp(amount / 50000.0, 0.0, 1.0);
+    float cell = mix(90.0, 14.0, pow(density, 0.6)) * (1.0 + layer * 0.55);
+    vec2 gp = px / cell;
+    vec2 id = floor(gp);
+    float acc = 0.0;
+    for (int j = -1; j <= 1; j++) {
+        for (int i = -1; i <= 1; i++) {
+            vec2 cellId = id + vec2(float(i), float(j));
+            vec2 rnd = fx_hash2(cellId * 1.7 + layer * 31.0 + seed);
+            if (rnd.x > 0.25 + density * 0.75) continue;
+            float spd = speed * (1.0 - layer * 0.22) *
+                        (1.0 + (rnd.y - 0.5) * speedVariation / 50.0);
+            float ang = radians(angle + (fx_hash(cellId + layer) - 0.5) *
+                                2.0 * angleVariation);
+            vec2 dir = normalize(vec2(sin(ang), cos(ang)));
+            float fall = fract(rnd.y + t * max(spd, 1.0) / max(res.y, 1.0) +
+                               phase * 0.01);
+            vec2 head = (cellId + vec2(rnd.x, fall * 1.6 - 0.3)) * cell;
+            head.x += wind * t * 0.15 + sin(t * gustSpeed * 6.2831 + rnd.x * 6.28) *
+                      gustAmount * 0.6;
+            vec2 rel = px - head;
+            float along = dot(rel, dir);
+            float across = dot(rel, vec2(-dir.y, dir.x));
+            float len = streakLength * (dropSize / 10.0) *
+                        (1.0 + motionBlur / 100.0) * (1.0 - layer * 0.25) *
+                        (1.0 + (rnd.x - 0.5) * sizeVariation / 50.0);
+            float wid = max(streakWidth * (1.0 - layer * 0.2), 0.4);
+            float body = smoothstep(0.0, len * 0.25, along) *
+                         smoothstep(len, len * 0.55, along);
+            float core = exp(-across * across / (wid * wid)) * body;
+            acc += core * (1.0 - layer * depthFade / 130.0);
+        }
+    }
+    return acc;
+}
+vec4 aurea_main(vec2 uv) {
+    vec4 src = fx_src(uv);
+    vec2 res = aurea.region.zw;
+    vec2 px = uv * res;
+    float t = aurea.time.x * timeScale / 100.0;
+    if (loopable > 0.5) t = mod(t, max(loopDuration, 0.1));
+    vec2 ec = emitterCenter * res;
+    vec2 half_ = res * vec2(emitterWidth, emitterHeight) / 200.0;
+    float emitMask = smoothstep(1.0, 0.85, abs(px.x - ec.x) / max(half_.x, 1.0)) *
+                     smoothstep(1.0, 0.85, abs(px.y - ec.y) / max(half_.y, 1.0));
+    float rain = 0.0;
+    int layers = int(clamp(depthLayers, 1.0, 5.0));
+    int maxLayers = quality > 66.0 ? layers : (quality > 33.0 ? min(layers, 3) : 2);
+    for (int l = 0; l < 5; l++) {
+        if (l >= maxLayers) break;
+        rain += mm_rain_layer(px, float(l), t, res);
+    }
+    rain *= emitMask * opacity / 100.0;
+    rain *= mix(1.0, smoothstep(0.0, 0.35, uv.y), fadeTop / 100.0);
+    rain *= mix(1.0, smoothstep(1.0, 0.65, uv.y), fadeBottom / 100.0);
+    float splashBand = smoothstep(0.06, 0.0, abs(uv.y - splashLevel / 100.0));
+    float splash = splashBand * splashAmount / 100.0 *
+        step(0.92, fx_hash(vec2(floor(px.x / 7.0), floor(t * 18.0) + seed)));
+    vec2 refr = vec2(rain * refraction / 100.0 * 6.0, rain * 2.0) / res;
+    vec4 bg = fx_blur_src(uv + refr, bgBlur, 16);
+    vec3 bgRgb = bg.rgb / max(bg.a, 1e-4);
+    bgRgb = mix(bgRgb, vec3(fx_luma(bgRgb)), bgDesaturate / 100.0);
+    bgRgb *= 1.0 - bgDarken / 100.0;
+    bg = vec4(bgRgb * bg.a, bg.a);
+    float depthGate = clamp(0.5 + sourceDepth / 100.0, 0.0, 1.0);
+    float vis = mix(1.0, 1.0 - src.a * 0.85, 1.0 - depthGate);
+    vec3 dropRgb = dropColor.rgb * (0.75 + highlight / 100.0);
+    float a = clamp((rain * vis + splash) * softness / 100.0 +
+                    (rain * vis + splash) * (1.0 - softness / 100.0), 0.0, 1.0);
+    vec4 rainCol = vec4(dropRgb * a, a);
+    vec4 comp = bg;
+    if (compositeOriginal > 0.5) {
+        float mode = transferMode < 0.5 ? 0.0 : (transferMode < 1.5 ? 8.0 :
+                     (transferMode < 2.5 ? 3.0 : 1.0));
+        comp = fx_composite(rainCol, bg, mode);
+    } else {
+        comp = rainCol;
+    }
+    if (viewMode > 1.5) comp = vec4(vec3(a), 1.0);
+    else if (viewMode > 0.5) comp = rainCol;
+    return mm_finish(comp, src, uv);
+}

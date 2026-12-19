@@ -1,0 +1,648 @@
+{
+  "aureaPlugin": 3.1,
+  "id": "community.mettle-mantra.stretcher",
+  "version": "2.0.0",
+  "author": "aurea-plugins (independent implementation)",
+  "name": {
+    "en": "Mantra Stretcher",
+    "pt-BR": "Mantra Stretcher"
+  },
+  "description": {
+    "en": "Stretches the sphere along an axis with squeeze, shift and independent north and south pole blurring. Independent counterpart of the Mettle Mantra tool \"Mantra Stretcher\" for AUREA, written from scratch. Not affiliated with or endorsed by Mettle.",
+    "pt-BR": "Stretches the sphere along an axis with squeeze, shift and independent north and south pole blurring. Equivalente independente da ferramenta \"Mantra Stretcher\" da Mettle Mantra para o AUREA, escrito do zero. Sem vinculo com a Mettle."
+  },
+  "category": "Mettle Mantra",
+  "kind": "shader",
+  "params": [
+    {
+      "id": "frameLayout",
+      "type": "enum",
+      "label": "Frame Layout",
+      "options": [
+        "360 Mono",
+        "360 Stereo Over / Under",
+        "360 Stereo Side by Side",
+        "Rectilinear (Flat)"
+      ],
+      "default": 0
+    },
+    {
+      "id": "flatFov",
+      "type": "float",
+      "label": "Flat Field of View (deg)",
+      "default": 90,
+      "min": 10,
+      "max": 170
+    },
+    {
+      "id": "edgeMode",
+      "type": "enum",
+      "label": "Flat Edges",
+      "options": [
+        "Transparent",
+        "Extend Edge Pixels",
+        "Wrap Around",
+        "Mirror"
+      ],
+      "default": 0
+    },
+    {
+      "id": "interpolate",
+      "type": "float",
+      "label": "Interpolate (%)",
+      "default": 100,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "poiPoint",
+      "type": "point",
+      "label": "Point of Interest",
+      "default": [
+        0.5,
+        0.5
+      ]
+    },
+    {
+      "id": "stretchPower",
+      "type": "float",
+      "label": "Stretch Power (%)",
+      "default": 65,
+      "min": -100,
+      "max": 300
+    },
+    {
+      "id": "squeezeAmount",
+      "type": "float",
+      "label": "Squeeze (%)",
+      "default": 0,
+      "min": -100,
+      "max": 100
+    },
+    {
+      "id": "squeezeAngle",
+      "type": "angle",
+      "label": "Squeeze Angle",
+      "default": 0,
+      "min": -360,
+      "max": 360
+    },
+    {
+      "id": "shiftAmount",
+      "type": "float",
+      "label": "Shift (%)",
+      "default": 0,
+      "min": -100,
+      "max": 100
+    },
+    {
+      "id": "poleBlurNorth",
+      "type": "float",
+      "label": "North Pole Blur (%)",
+      "default": 20,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "poleBlurSouth",
+      "type": "float",
+      "label": "South Pole Blur (%)",
+      "default": 20,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "equatorPinch",
+      "type": "float",
+      "label": "Equator Pinch (%)",
+      "default": 0,
+      "min": -100,
+      "max": 100
+    },
+    {
+      "id": "stretchTwist",
+      "type": "angle",
+      "label": "Stretch Twist",
+      "default": 0,
+      "min": -360,
+      "max": 360
+    },
+    {
+      "id": "axisTilt",
+      "type": "angle",
+      "label": "Axis Tilt",
+      "default": 0,
+      "min": -360,
+      "max": 360
+    },
+    {
+      "id": "axisPan",
+      "type": "angle",
+      "label": "Axis Pan",
+      "default": 0,
+      "min": -360,
+      "max": 360
+    },
+    {
+      "id": "animAmount",
+      "type": "float",
+      "label": "Animation Amount (%)",
+      "default": 0,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "animSpeed",
+      "type": "float",
+      "label": "Animation Speed (Hz)",
+      "default": 0.25,
+      "min": 0,
+      "max": 5
+    },
+    {
+      "id": "bandStretch",
+      "type": "float",
+      "label": "Band Stretch (%)",
+      "default": 0,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "bandCount",
+      "type": "float",
+      "label": "Stretch Bands",
+      "default": 4,
+      "min": 1,
+      "max": 24
+    },
+    {
+      "id": "mirrorStretch",
+      "type": "bool",
+      "label": "Mirror Stretch",
+      "default": false
+    },
+    {
+      "id": "chromaAmount",
+      "type": "float",
+      "label": "Chromatic Aberration (px)",
+      "default": 0,
+      "min": 0,
+      "max": 24
+    },
+    {
+      "id": "centerZoom",
+      "type": "float",
+      "label": "Centre Zoom (%)",
+      "default": 100,
+      "min": 10,
+      "max": 300
+    },
+    {
+      "id": "stretchBlend",
+      "type": "enum",
+      "label": "Blend Mode",
+      "options": [
+        "Normal",
+        "Add",
+        "Screen",
+        "Overlay",
+        "Soft Light",
+        "Lighten",
+        "Multiply"
+      ],
+      "default": 0
+    },
+    {
+      "id": "blendAmount",
+      "type": "float",
+      "label": "Blend With Original (%)",
+      "default": 0,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "detailBoost",
+      "type": "float",
+      "label": "Detail Boost (%)",
+      "default": 0,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "tiltX",
+      "type": "angle",
+      "label": "Tilt (X)",
+      "default": 0,
+      "min": -360,
+      "max": 360
+    },
+    {
+      "id": "panY",
+      "type": "angle",
+      "label": "Pan (Y)",
+      "default": 0,
+      "min": -360,
+      "max": 360
+    },
+    {
+      "id": "rollZ",
+      "type": "angle",
+      "label": "Roll (Z)",
+      "default": 0,
+      "min": -360,
+      "max": 360
+    },
+    {
+      "id": "sampleBlur",
+      "type": "float",
+      "label": "Sample Blur (px)",
+      "default": 0,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "sharpen",
+      "type": "float",
+      "label": "Sharpen (%)",
+      "default": 15,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "quality",
+      "type": "enum",
+      "label": "Quality",
+      "options": [
+        "Fast (1x AA)",
+        "Medium (2x AA)",
+        "High (4x AA)",
+        "Ultra (4x AA)"
+      ],
+      "default": 1
+    },
+    {
+      "id": "seed",
+      "type": "int",
+      "label": "Random Seed",
+      "default": 1,
+      "min": 0,
+      "max": 9999
+    },
+    {
+      "id": "gradeBrightness",
+      "type": "float",
+      "label": "Grade: Brightness (%)",
+      "default": 100,
+      "min": 0,
+      "max": 300
+    },
+    {
+      "id": "gradeContrast",
+      "type": "float",
+      "label": "Grade: Contrast (%)",
+      "default": 100,
+      "min": 0,
+      "max": 300
+    },
+    {
+      "id": "gradeSaturation",
+      "type": "float",
+      "label": "Grade: Saturation (%)",
+      "default": 100,
+      "min": 0,
+      "max": 300
+    },
+    {
+      "id": "gradeHue",
+      "type": "angle",
+      "label": "Grade: Hue Shift",
+      "default": 0,
+      "min": -360,
+      "max": 360
+    },
+    {
+      "id": "gradeGamma",
+      "type": "float",
+      "label": "Grade: Gamma",
+      "default": 1.0,
+      "min": 0.2,
+      "max": 3
+    },
+    {
+      "id": "gradeTemperature",
+      "type": "float",
+      "label": "Grade: Temperature (%)",
+      "default": 0,
+      "min": -100,
+      "max": 100
+    },
+    {
+      "id": "gradeTint",
+      "type": "float",
+      "label": "Grade: Tint G-M (%)",
+      "default": 0,
+      "min": -100,
+      "max": 100
+    },
+    {
+      "id": "bloomAmount",
+      "type": "float",
+      "label": "Finish Bloom (%)",
+      "default": 0,
+      "min": 0,
+      "max": 300
+    },
+    {
+      "id": "bloomRadius",
+      "type": "float",
+      "label": "Finish Bloom Radius (px)",
+      "default": 36,
+      "min": 0,
+      "max": 300
+    },
+    {
+      "id": "bloomThreshold",
+      "type": "float",
+      "label": "Finish Bloom Threshold (%)",
+      "default": 60,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "grainAmount",
+      "type": "float",
+      "label": "Film Grain (%)",
+      "default": 0,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "grainSize",
+      "type": "float",
+      "label": "Grain Size (px)",
+      "default": 1.5,
+      "min": 0.5,
+      "max": 8
+    },
+    {
+      "id": "grainAnimated",
+      "type": "bool",
+      "label": "Animated Grain",
+      "default": true
+    },
+    {
+      "id": "vignetteAmount",
+      "type": "float",
+      "label": "Vignette (%)",
+      "default": 0,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "vignetteRadius",
+      "type": "float",
+      "label": "Vignette Radius (%)",
+      "default": 68,
+      "min": 5,
+      "max": 150
+    },
+    {
+      "id": "vignetteSoftness",
+      "type": "float",
+      "label": "Vignette Softness (%)",
+      "default": 45,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "pulseAmount",
+      "type": "float",
+      "label": "Pulse Animation (%)",
+      "default": 0,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "pulseSpeed",
+      "type": "float",
+      "label": "Pulse Speed (Hz)",
+      "default": 0.5,
+      "min": 0,
+      "max": 10
+    },
+    {
+      "id": "masterBlendMode",
+      "type": "enum",
+      "label": "Master Blend Mode",
+      "options": [
+        "Normal",
+        "Add",
+        "Screen",
+        "Overlay",
+        "Soft Light",
+        "Lighten",
+        "Multiply"
+      ],
+      "default": 0
+    },
+    {
+      "id": "masterMix",
+      "type": "float",
+      "label": "Master Mix With Original (%)",
+      "default": 100,
+      "min": 0,
+      "max": 100
+    }
+  ],
+  "presets": [
+    {
+      "id": "default",
+      "name": "Default",
+      "set": {
+        "frameLayout": 0,
+        "flatFov": 90,
+        "edgeMode": 0,
+        "interpolate": 100,
+        "poiPoint": [
+          0.5,
+          0.5
+        ],
+        "stretchPower": 65,
+        "squeezeAmount": 0,
+        "squeezeAngle": 0,
+        "shiftAmount": 0,
+        "poleBlurNorth": 20,
+        "poleBlurSouth": 20,
+        "equatorPinch": 0,
+        "stretchTwist": 0,
+        "axisTilt": 0,
+        "axisPan": 0,
+        "animAmount": 0,
+        "animSpeed": 0.25,
+        "bandStretch": 0,
+        "bandCount": 4,
+        "mirrorStretch": false,
+        "chromaAmount": 0,
+        "centerZoom": 100,
+        "stretchBlend": 0,
+        "blendAmount": 0,
+        "detailBoost": 0,
+        "tiltX": 0,
+        "panY": 0,
+        "rollZ": 0,
+        "sampleBlur": 0,
+        "sharpen": 15,
+        "quality": 1,
+        "seed": 1,
+        "gradeBrightness": 100,
+        "gradeContrast": 100,
+        "gradeSaturation": 100,
+        "gradeHue": 0,
+        "gradeGamma": 1.0,
+        "gradeTemperature": 0,
+        "gradeTint": 0,
+        "bloomAmount": 0,
+        "bloomRadius": 36,
+        "bloomThreshold": 60,
+        "grainAmount": 0,
+        "grainSize": 1.5,
+        "grainAnimated": true,
+        "vignetteAmount": 0,
+        "vignetteRadius": 68,
+        "vignetteSoftness": 45,
+        "pulseAmount": 0,
+        "pulseSpeed": 0.5,
+        "masterBlendMode": 0,
+        "masterMix": 100
+      }
+    },
+    {
+      "id": "pole-to-pole-smear",
+      "name": "Pole To Pole Smear",
+      "set": {
+        "stretchPower": 170,
+        "poleBlurNorth": 55,
+        "poleBlurSouth": 55
+      }
+    },
+    {
+      "id": "equator-squeeze",
+      "name": "Equator Squeeze",
+      "set": {
+        "squeezeAmount": 68,
+        "stretchPower": 25
+      }
+    },
+    {
+      "id": "vertical-stretch",
+      "name": "Vertical Stretch",
+      "set": {
+        "stretchPower": 120,
+        "squeezeAngle": 90,
+        "squeezeAmount": 35
+      }
+    },
+    {
+      "id": "north-pole-melt",
+      "name": "North Pole Melt",
+      "set": {
+        "stretchPower": 90,
+        "poleBlurNorth": 92,
+        "poleBlurSouth": 4,
+        "shiftAmount": 28
+      }
+    },
+    {
+      "id": "south-pole-melt",
+      "name": "South Pole Melt",
+      "set": {
+        "stretchPower": 90,
+        "poleBlurSouth": 92,
+        "poleBlurNorth": 4,
+        "shiftAmount": -28
+      }
+    },
+    {
+      "id": "twisted-stretcher",
+      "name": "Twisted Stretcher",
+      "set": {
+        "stretchPower": 95,
+        "stretchTwist": 150
+      }
+    },
+    {
+      "id": "banded-stretch",
+      "name": "Banded Stretch",
+      "set": {
+        "bandStretch": 72,
+        "bandCount": 7,
+        "stretchPower": 45
+      }
+    },
+    {
+      "id": "mirror-stretch",
+      "name": "Mirror Stretch",
+      "set": {
+        "mirrorStretch": true,
+        "stretchPower": 110
+      }
+    },
+    {
+      "id": "pulsing-stretch",
+      "name": "Pulsing Stretch",
+      "set": {
+        "stretchPower": 80,
+        "animAmount": 65,
+        "animSpeed": 0.5
+      }
+    },
+    {
+      "id": "pinched-equator",
+      "name": "Pinched Equator",
+      "set": {
+        "equatorPinch": 78,
+        "stretchPower": 55
+      }
+    },
+    {
+      "id": "chromatic-smear",
+      "name": "Chromatic Smear",
+      "set": {
+        "stretchPower": 140,
+        "chromaAmount": 10
+      }
+    },
+    {
+      "id": "ghost-blend-stretch",
+      "name": "Ghost Blend Stretch",
+      "set": {
+        "stretchPower": 100,
+        "blendAmount": 42,
+        "stretchBlend": 2
+      }
+    },
+    {
+      "id": "flat-stretch-warp",
+      "name": "Flat Stretch Warp",
+      "set": {
+        "frameLayout": 3,
+        "stretchPower": 95,
+        "edgeMode": 3
+      }
+    }
+  ],
+  "passes": [
+    {
+      "shader": "pass1.frag",
+      "target": "fxa",
+      "scale": 0.25
+    },
+    {
+      "shader": "pass2.frag",
+      "inputs": {
+        "fxa": "fxa"
+      }
+    }
+  ],
+  "margin": 128
+}

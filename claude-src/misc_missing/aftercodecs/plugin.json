@@ -1,0 +1,228 @@
+{
+  "aureaPlugin": 3.1,
+  "id": "community.autokroma.aftercodecs",
+  "version": "1.0.0",
+  "author": "aurea-plugins (independent implementation)",
+  "name": {
+    "en": "AfterCodecs",
+    "pt-BR": "AfterCodecs"
+  },
+  "description": {
+    "en": "Export preset builder for ProRes/H.264/H.265/HAP/MP3: bitrate and size estimates, filename tokens, MultiRender queue and settings export. AUREA has no codec encoder, so encoding runs in AUREA export or externally. Independent implementation for AUREA; not affiliated with Autokroma.",
+    "pt-BR": "Export preset builder for ProRes/H.264/H.265/HAP/MP3: bitrate and size estimates, filename tokens, MultiRender queue and settings export. AUREA has no codec encoder, so encoding runs in AUREA export or externally. Independent implementation for AUREA; not affiliated with Autokroma."
+  },
+  "category": "AutoKroma Export",
+  "kind": "panel",
+  "script": "main.js",
+  "permissions": {
+    "clipboard": true
+  },
+  "ui": {
+    "panels": [
+      {
+        "id": "main",
+        "title": "AfterCodecs",
+        "icon": "film",
+        "placement": [
+          "editor.panel"
+        ],
+        "controls": [
+          {
+            "id": "acNote",
+            "type": "label",
+            "text": "Main: choose codec and queue the export. Encoding itself is AUREA export / external."
+          },
+          {
+            "id": "acCodec",
+            "type": "choice",
+            "label": "Codec",
+            "options": [
+              "ProRes 422 HQ",
+              "ProRes 422",
+              "ProRes 422 LT",
+              "ProRes 422 Proxy",
+              "ProRes 4444",
+              "ProRes 4444 XQ",
+              "H.264",
+              "H.265 / HEVC",
+              "HAP",
+              "HAP Alpha",
+              "HAP Q",
+              "MP3 audio"
+            ],
+            "default": 0
+          },
+          {
+            "id": "acQueueBtn",
+            "type": "button",
+            "label": "Queue Export",
+            "onClick": "acQueue",
+            "style": "primary"
+          },
+          {
+            "id": "acQueueList",
+            "type": "list",
+            "label": "MultiRender Queue",
+            "items": []
+          },
+          {
+            "id": "acStatus",
+            "type": "label",
+            "text": "Pick a codec, then Queue."
+          },
+          {
+            "id": "acTabs",
+            "type": "tabs",
+            "children": [
+              {
+                "id": "acTabSet",
+                "type": "section",
+                "title": "Settings",
+                "collapsed": false,
+                "children": [
+                  {
+                    "id": "acScale",
+                    "type": "choice",
+                    "label": "Resolution",
+                    "options": [
+                      "Full",
+                      "Half",
+                      "Quarter",
+                      "2x upscale"
+                    ],
+                    "default": 0
+                  },
+                  {
+                    "id": "acQuality",
+                    "type": "slider",
+                    "label": "Quality",
+                    "default": 80,
+                    "min": 1,
+                    "max": 100,
+                    "unit": "%",
+                    "step": 1
+                  },
+                  {
+                    "id": "acBitrate",
+                    "type": "slider",
+                    "label": "Bitrate override (Mbps, 0=auto)",
+                    "default": 0,
+                    "min": 0,
+                    "max": 2000,
+                    "unit": "Mbps",
+                    "step": 0.1
+                  },
+                  {
+                    "id": "acAlpha",
+                    "type": "toggle",
+                    "label": "Keep alpha channel",
+                    "default": false
+                  },
+                  {
+                    "id": "acTwoPass",
+                    "type": "toggle",
+                    "label": "2-pass VBR (H.264/H.265)",
+                    "default": false
+                  },
+                  {
+                    "id": "acHw",
+                    "type": "choice",
+                    "label": "Hardware encoding",
+                    "options": [
+                      "Auto",
+                      "NVENC",
+                      "QuickSync",
+                      "AMF",
+                      "Software only"
+                    ],
+                    "default": 0
+                  },
+                  {
+                    "id": "acAudio",
+                    "type": "choice",
+                    "label": "Audio",
+                    "options": [
+                      "AAC 320k",
+                      "PCM 48kHz",
+                      "MP3 320k",
+                      "None"
+                    ],
+                    "default": 0
+                  },
+                  {
+                    "id": "acName",
+                    "type": "text",
+                    "label": "File name tokens",
+                    "default": "$comp_$codec_$res",
+                    "placeholder": "$comp $codec $res $fps",
+                    "multiline": false,
+                    "maxLength": 2000
+                  },
+                  {
+                    "id": "acRow1",
+                    "type": "row",
+                    "children": [
+                      {
+                        "id": "acEstBtn",
+                        "type": "button",
+                        "label": "Estimate Size",
+                        "onClick": "acEstimate",
+                        "style": "secondary"
+                      },
+                      {
+                        "id": "acCopyBtn",
+                        "type": "button",
+                        "label": "Copy Settings (JSON)",
+                        "onClick": "acCopy",
+                        "style": "secondary"
+                      }
+                    ]
+                  }
+                ]
+              },
+              {
+                "id": "acTabQueue",
+                "type": "section",
+                "title": "Queue Tools",
+                "collapsed": false,
+                "children": [
+                  {
+                    "id": "acSlateBtn",
+                    "type": "button",
+                    "label": "Export Slate + Marker",
+                    "onClick": "acSlate",
+                    "style": "secondary"
+                  },
+                  {
+                    "id": "acClearBtn",
+                    "type": "button",
+                    "label": "Clear Queue",
+                    "onClick": "acClearQueue",
+                    "style": "secondary"
+                  }
+                ]
+              }
+            ]
+          }
+        ],
+        "onOpen": "acOpen"
+      }
+    ],
+    "actions": [
+      {
+        "id": "openMenu",
+        "title": "AfterCodecs",
+        "icon": "film",
+        "placement": "editor.menu",
+        "panel": "main"
+      },
+      {
+        "id": "openToolbar",
+        "title": "AfterCodecs",
+        "icon": "film",
+        "placement": "layer.toolbar",
+        "panel": "main"
+      }
+    ]
+  }
+}

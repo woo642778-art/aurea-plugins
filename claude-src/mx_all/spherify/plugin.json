@@ -1,0 +1,658 @@
+{
+  "aureaPlugin": 3.1,
+  "id": "community.mettle-mantra.spherify",
+  "version": "2.0.0",
+  "author": "aurea-plugins (independent implementation)",
+  "name": {
+    "en": "Mantra Spherify",
+    "pt-BR": "Mantra Spherify"
+  },
+  "description": {
+    "en": "Turns 360 or flat footage into 3D spheres (portals) with a separate backside image, shading, rim light and reflections. Independent counterpart of the Mettle Mantra tool \"Mantra Spherify\" for AUREA, written from scratch. Not affiliated with or endorsed by Mettle.",
+    "pt-BR": "Turns 360 or flat footage into 3D spheres (portals) with a separate backside image, shading, rim light and reflections. Equivalente independente da ferramenta \"Mantra Spherify\" da Mettle Mantra para o AUREA, escrito do zero. Sem vinculo com a Mettle."
+  },
+  "category": "Mettle Mantra",
+  "kind": "shader",
+  "params": [
+    {
+      "id": "frameLayout",
+      "type": "enum",
+      "label": "Frame Layout",
+      "options": [
+        "360 Mono",
+        "360 Stereo Over / Under",
+        "360 Stereo Side by Side",
+        "Rectilinear (Flat)"
+      ],
+      "default": 0
+    },
+    {
+      "id": "flatFov",
+      "type": "float",
+      "label": "Flat Field of View (deg)",
+      "default": 90,
+      "min": 10,
+      "max": 170
+    },
+    {
+      "id": "edgeMode",
+      "type": "enum",
+      "label": "Flat Edges",
+      "options": [
+        "Transparent",
+        "Extend Edge Pixels",
+        "Wrap Around",
+        "Mirror"
+      ],
+      "default": 0
+    },
+    {
+      "id": "interpolate",
+      "type": "float",
+      "label": "Interpolate (%)",
+      "default": 100,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "poiPoint",
+      "type": "point",
+      "label": "Point of Interest",
+      "default": [
+        0.5,
+        0.5
+      ]
+    },
+    {
+      "id": "sphereSize",
+      "type": "float",
+      "label": "Sphere Size (deg)",
+      "default": 34,
+      "min": 2,
+      "max": 90
+    },
+    {
+      "id": "backImage",
+      "type": "layerImage",
+      "label": "Backside Image Layer"
+    },
+    {
+      "id": "frontBackMix",
+      "type": "float",
+      "label": "Front / Back Mix (%)",
+      "default": 0,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "sphereSpin",
+      "type": "angle",
+      "label": "Sphere Spin",
+      "default": 0,
+      "min": -360,
+      "max": 360
+    },
+    {
+      "id": "spinSpeed",
+      "type": "float",
+      "label": "Spin Speed (deg/s)",
+      "default": 8,
+      "min": -180,
+      "max": 180
+    },
+    {
+      "id": "shadingAmount",
+      "type": "float",
+      "label": "Shading (%)",
+      "default": 55,
+      "min": 0,
+      "max": 200
+    },
+    {
+      "id": "rimAmount",
+      "type": "float",
+      "label": "Rim Light (%)",
+      "default": 40,
+      "min": 0,
+      "max": 200
+    },
+    {
+      "id": "rimColor",
+      "type": "color",
+      "label": "Rim Colour",
+      "default": "#FFFFFF"
+    },
+    {
+      "id": "envReflect",
+      "type": "float",
+      "label": "Environment Reflection (%)",
+      "default": 25,
+      "min": 0,
+      "max": 200
+    },
+    {
+      "id": "bgMode",
+      "type": "enum",
+      "label": "Background",
+      "options": [
+        "Original Panorama",
+        "Solid Colour",
+        "Transparent",
+        "Blurred Panorama"
+      ],
+      "default": 0
+    },
+    {
+      "id": "bgColor",
+      "type": "color",
+      "label": "Background Colour",
+      "default": "#101418"
+    },
+    {
+      "id": "bgBlur",
+      "type": "float",
+      "label": "Background Blur (%)",
+      "default": 0,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "flattenAmount",
+      "type": "float",
+      "label": "Flatten (%)",
+      "default": 0,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "sphereOpacity",
+      "type": "float",
+      "label": "Sphere Opacity (%)",
+      "default": 100,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "distType",
+      "type": "enum",
+      "label": "Distribution Type",
+      "options": [
+        "Fibonacci",
+        "Circle",
+        "Tetrahedron",
+        "Cube",
+        "Octahedron",
+        "Dodecahedron",
+        "Icosahedron",
+        "Grid"
+      ],
+      "default": 1
+    },
+    {
+      "id": "instances",
+      "type": "int",
+      "label": "Number of Instances",
+      "default": 1,
+      "min": 1,
+      "max": 24
+    },
+    {
+      "id": "distLatitude",
+      "type": "float",
+      "label": "Distribution Latitude",
+      "default": 100,
+      "min": -100,
+      "max": 100
+    },
+    {
+      "id": "distRotation",
+      "type": "angle",
+      "label": "Distribution Rotation",
+      "default": 0,
+      "min": -360,
+      "max": 360
+    },
+    {
+      "id": "distScale",
+      "type": "float",
+      "label": "Instance Scale (%)",
+      "default": 100,
+      "min": 10,
+      "max": 400
+    },
+    {
+      "id": "incScale",
+      "type": "float",
+      "label": "Incremental Scale (%)",
+      "default": 0,
+      "min": -90,
+      "max": 200
+    },
+    {
+      "id": "distRandom",
+      "type": "float",
+      "label": "Distribution Random (%)",
+      "default": 0,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "tiltX",
+      "type": "angle",
+      "label": "Tilt (X)",
+      "default": 0,
+      "min": -360,
+      "max": 360
+    },
+    {
+      "id": "panY",
+      "type": "angle",
+      "label": "Pan (Y)",
+      "default": 0,
+      "min": -360,
+      "max": 360
+    },
+    {
+      "id": "rollZ",
+      "type": "angle",
+      "label": "Roll (Z)",
+      "default": 0,
+      "min": -360,
+      "max": 360
+    },
+    {
+      "id": "sampleBlur",
+      "type": "float",
+      "label": "Sample Blur (px)",
+      "default": 0,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "sharpen",
+      "type": "float",
+      "label": "Sharpen (%)",
+      "default": 15,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "quality",
+      "type": "enum",
+      "label": "Quality",
+      "options": [
+        "Fast (1x AA)",
+        "Medium (2x AA)",
+        "High (4x AA)",
+        "Ultra (4x AA)"
+      ],
+      "default": 1
+    },
+    {
+      "id": "seed",
+      "type": "int",
+      "label": "Random Seed",
+      "default": 1,
+      "min": 0,
+      "max": 9999
+    },
+    {
+      "id": "gradeBrightness",
+      "type": "float",
+      "label": "Grade: Brightness (%)",
+      "default": 100,
+      "min": 0,
+      "max": 300
+    },
+    {
+      "id": "gradeContrast",
+      "type": "float",
+      "label": "Grade: Contrast (%)",
+      "default": 100,
+      "min": 0,
+      "max": 300
+    },
+    {
+      "id": "gradeSaturation",
+      "type": "float",
+      "label": "Grade: Saturation (%)",
+      "default": 100,
+      "min": 0,
+      "max": 300
+    },
+    {
+      "id": "gradeHue",
+      "type": "angle",
+      "label": "Grade: Hue Shift",
+      "default": 0,
+      "min": -360,
+      "max": 360
+    },
+    {
+      "id": "gradeGamma",
+      "type": "float",
+      "label": "Grade: Gamma",
+      "default": 1.0,
+      "min": 0.2,
+      "max": 3
+    },
+    {
+      "id": "gradeTemperature",
+      "type": "float",
+      "label": "Grade: Temperature (%)",
+      "default": 0,
+      "min": -100,
+      "max": 100
+    },
+    {
+      "id": "gradeTint",
+      "type": "float",
+      "label": "Grade: Tint G-M (%)",
+      "default": 0,
+      "min": -100,
+      "max": 100
+    },
+    {
+      "id": "bloomAmount",
+      "type": "float",
+      "label": "Finish Bloom (%)",
+      "default": 0,
+      "min": 0,
+      "max": 300
+    },
+    {
+      "id": "bloomRadius",
+      "type": "float",
+      "label": "Finish Bloom Radius (px)",
+      "default": 36,
+      "min": 0,
+      "max": 300
+    },
+    {
+      "id": "bloomThreshold",
+      "type": "float",
+      "label": "Finish Bloom Threshold (%)",
+      "default": 60,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "grainAmount",
+      "type": "float",
+      "label": "Film Grain (%)",
+      "default": 0,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "grainSize",
+      "type": "float",
+      "label": "Grain Size (px)",
+      "default": 1.5,
+      "min": 0.5,
+      "max": 8
+    },
+    {
+      "id": "grainAnimated",
+      "type": "bool",
+      "label": "Animated Grain",
+      "default": true
+    },
+    {
+      "id": "vignetteAmount",
+      "type": "float",
+      "label": "Vignette (%)",
+      "default": 0,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "vignetteRadius",
+      "type": "float",
+      "label": "Vignette Radius (%)",
+      "default": 68,
+      "min": 5,
+      "max": 150
+    },
+    {
+      "id": "vignetteSoftness",
+      "type": "float",
+      "label": "Vignette Softness (%)",
+      "default": 45,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "pulseAmount",
+      "type": "float",
+      "label": "Pulse Animation (%)",
+      "default": 0,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "pulseSpeed",
+      "type": "float",
+      "label": "Pulse Speed (Hz)",
+      "default": 0.5,
+      "min": 0,
+      "max": 10
+    },
+    {
+      "id": "masterBlendMode",
+      "type": "enum",
+      "label": "Master Blend Mode",
+      "options": [
+        "Normal",
+        "Add",
+        "Screen",
+        "Overlay",
+        "Soft Light",
+        "Lighten",
+        "Multiply"
+      ],
+      "default": 0
+    },
+    {
+      "id": "masterMix",
+      "type": "float",
+      "label": "Master Mix With Original (%)",
+      "default": 100,
+      "min": 0,
+      "max": 100
+    }
+  ],
+  "presets": [
+    {
+      "id": "default",
+      "name": "Default",
+      "set": {
+        "frameLayout": 0,
+        "flatFov": 90,
+        "edgeMode": 0,
+        "interpolate": 100,
+        "poiPoint": [
+          0.5,
+          0.5
+        ],
+        "sphereSize": 34,
+        "frontBackMix": 0,
+        "sphereSpin": 0,
+        "spinSpeed": 8,
+        "shadingAmount": 55,
+        "rimAmount": 40,
+        "rimColor": "#FFFFFF",
+        "envReflect": 25,
+        "bgMode": 0,
+        "bgColor": "#101418",
+        "bgBlur": 0,
+        "flattenAmount": 0,
+        "sphereOpacity": 100,
+        "distType": 1,
+        "instances": 1,
+        "distLatitude": 100,
+        "distRotation": 0,
+        "distScale": 100,
+        "incScale": 0,
+        "distRandom": 0,
+        "tiltX": 0,
+        "panY": 0,
+        "rollZ": 0,
+        "sampleBlur": 0,
+        "sharpen": 15,
+        "quality": 1,
+        "seed": 1,
+        "gradeBrightness": 100,
+        "gradeContrast": 100,
+        "gradeSaturation": 100,
+        "gradeHue": 0,
+        "gradeGamma": 1.0,
+        "gradeTemperature": 0,
+        "gradeTint": 0,
+        "bloomAmount": 0,
+        "bloomRadius": 36,
+        "bloomThreshold": 60,
+        "grainAmount": 0,
+        "grainSize": 1.5,
+        "grainAnimated": true,
+        "vignetteAmount": 0,
+        "vignetteRadius": 68,
+        "vignetteSoftness": 45,
+        "pulseAmount": 0,
+        "pulseSpeed": 0.5,
+        "masterBlendMode": 0,
+        "masterMix": 100
+      }
+    },
+    {
+      "id": "single-portal-sphere",
+      "name": "Single Portal Sphere",
+      "set": {
+        "instances": 1,
+        "sphereSize": 44,
+        "shadingAmount": 35
+      }
+    },
+    {
+      "id": "row-of-planets",
+      "name": "Row Of Planets",
+      "set": {
+        "instances": 5,
+        "distLatitude": 62,
+        "sphereSize": 17,
+        "spinSpeed": 18
+      }
+    },
+    {
+      "id": "fibonacci-orbs",
+      "name": "Fibonacci Orbs",
+      "set": {
+        "distType": 0,
+        "instances": 12,
+        "sphereSize": 11,
+        "distRandom": 25
+      }
+    },
+    {
+      "id": "glass-portal",
+      "name": "Glass Portal",
+      "set": {
+        "envReflect": 95,
+        "rimAmount": 90,
+        "shadingAmount": 18,
+        "sphereOpacity": 88
+      }
+    },
+    {
+      "id": "backside-reveal",
+      "name": "Backside Reveal",
+      "set": {
+        "frontBackMix": 72,
+        "sphereSpin": 40
+      }
+    },
+    {
+      "id": "solid-backdrop-sphere",
+      "name": "Solid Backdrop Sphere",
+      "set": {
+        "bgMode": 1,
+        "bgColor": "#1B2A3A",
+        "sphereSize": 38
+      }
+    },
+    {
+      "id": "transparent-cutout",
+      "name": "Transparent Cutout",
+      "set": {
+        "bgMode": 2,
+        "sphereSize": 36
+      }
+    },
+    {
+      "id": "blurred-backdrop",
+      "name": "Blurred Backdrop",
+      "set": {
+        "bgMode": 3,
+        "bgBlur": 80,
+        "sphereSize": 30
+      }
+    },
+    {
+      "id": "flattened-disc",
+      "name": "Flattened Disc",
+      "set": {
+        "flattenAmount": 68,
+        "sphereSize": 40
+      }
+    },
+    {
+      "id": "fast-spinning-globe",
+      "name": "Fast Spinning Globe",
+      "set": {
+        "spinSpeed": 85,
+        "sphereSize": 36
+      }
+    },
+    {
+      "id": "cube-distribution-spheres",
+      "name": "Cube Distribution Spheres",
+      "set": {
+        "distType": 3,
+        "sphereSize": 15,
+        "envReflect": 55
+      }
+    },
+    {
+      "id": "warm-rim-planet",
+      "name": "Warm Rim Planet",
+      "set": {
+        "rimColor": "#FFC98A",
+        "rimAmount": 110,
+        "shadingAmount": 80
+      }
+    },
+    {
+      "id": "flat-layer-sphere",
+      "name": "Flat Layer Sphere",
+      "set": {
+        "frameLayout": 3,
+        "sphereSize": 38,
+        "edgeMode": 1
+      }
+    }
+  ],
+  "passes": [
+    {
+      "shader": "pass1.frag",
+      "target": "fxa",
+      "scale": 0.25
+    },
+    {
+      "shader": "pass2.frag",
+      "inputs": {
+        "fxa": "fxa"
+      }
+    }
+  ],
+  "margin": 160
+}

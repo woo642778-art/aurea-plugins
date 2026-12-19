@@ -1,0 +1,660 @@
+{
+  "aureaPlugin": 3.1,
+  "id": "community.mettle-mantra.turbulence",
+  "version": "2.0.0",
+  "author": "aurea-plugins (independent implementation)",
+  "name": {
+    "en": "Mantra Turbulence",
+    "pt-BR": "Mantra Turbulence"
+  },
+  "description": {
+    "en": "Seamless turbulent displacement of the panorama with curl flow, vortex, evolution and blending modes. Independent counterpart of the Mettle Mantra tool \"Mantra Turbulence\" for AUREA, written from scratch. Not affiliated with or endorsed by Mettle.",
+    "pt-BR": "Seamless turbulent displacement of the panorama with curl flow, vortex, evolution and blending modes. Equivalente independente da ferramenta \"Mantra Turbulence\" da Mettle Mantra para o AUREA, escrito do zero. Sem vinculo com a Mettle."
+  },
+  "category": "Mettle Mantra",
+  "kind": "shader",
+  "params": [
+    {
+      "id": "frameLayout",
+      "type": "enum",
+      "label": "Frame Layout",
+      "options": [
+        "360 Mono",
+        "360 Stereo Over / Under",
+        "360 Stereo Side by Side",
+        "Rectilinear (Flat)"
+      ],
+      "default": 0
+    },
+    {
+      "id": "flatFov",
+      "type": "float",
+      "label": "Flat Field of View (deg)",
+      "default": 90,
+      "min": 10,
+      "max": 170
+    },
+    {
+      "id": "edgeMode",
+      "type": "enum",
+      "label": "Flat Edges",
+      "options": [
+        "Transparent",
+        "Extend Edge Pixels",
+        "Wrap Around",
+        "Mirror"
+      ],
+      "default": 0
+    },
+    {
+      "id": "interpolate",
+      "type": "float",
+      "label": "Interpolate (%)",
+      "default": 100,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "poiPoint",
+      "type": "point",
+      "label": "Point of Interest",
+      "default": [
+        0.5,
+        0.5
+      ]
+    },
+    {
+      "id": "turbType",
+      "type": "enum",
+      "label": "Turbulence Type",
+      "options": [
+        "Turbulent",
+        "Smooth",
+        "Curl Flow",
+        "Billow",
+        "Ridged",
+        "Vortex Mix"
+      ],
+      "default": 0
+    },
+    {
+      "id": "turbAmount",
+      "type": "float",
+      "label": "Amount (deg)",
+      "default": 14,
+      "min": 0,
+      "max": 90
+    },
+    {
+      "id": "turbSize",
+      "type": "float",
+      "label": "Size (%)",
+      "default": 100,
+      "min": 5,
+      "max": 400
+    },
+    {
+      "id": "turbComplex",
+      "type": "int",
+      "label": "Complexity (octaves)",
+      "default": 4,
+      "min": 1,
+      "max": 8
+    },
+    {
+      "id": "turbEvo",
+      "type": "float",
+      "label": "Evolution (deg)",
+      "default": 0,
+      "min": -720,
+      "max": 720
+    },
+    {
+      "id": "turbEvoSpeed",
+      "type": "float",
+      "label": "Evolution Speed (deg/s)",
+      "default": 18,
+      "min": -360,
+      "max": 360
+    },
+    {
+      "id": "flowDirection",
+      "type": "angle",
+      "label": "Flow Direction",
+      "default": 0,
+      "min": -360,
+      "max": 360
+    },
+    {
+      "id": "flowAmount",
+      "type": "float",
+      "label": "Flow Amount (%)",
+      "default": 35,
+      "min": 0,
+      "max": 200
+    },
+    {
+      "id": "anisoAmount",
+      "type": "float",
+      "label": "Anisotropy (%)",
+      "default": 0,
+      "min": -100,
+      "max": 100
+    },
+    {
+      "id": "anisoAngle",
+      "type": "angle",
+      "label": "Anisotropy Angle",
+      "default": 0,
+      "min": -360,
+      "max": 360
+    },
+    {
+      "id": "vortexAmount",
+      "type": "float",
+      "label": "Vortex Amount (%)",
+      "default": 0,
+      "min": -100,
+      "max": 100
+    },
+    {
+      "id": "vortexRadius",
+      "type": "float",
+      "label": "Vortex Radius (deg)",
+      "default": 55,
+      "min": 5,
+      "max": 180
+    },
+    {
+      "id": "warpIterations",
+      "type": "float",
+      "label": "Domain Warp Iterations",
+      "default": 1,
+      "min": 0,
+      "max": 4
+    },
+    {
+      "id": "warpStrength",
+      "type": "float",
+      "label": "Domain Warp Strength (%)",
+      "default": 45,
+      "min": 0,
+      "max": 200
+    },
+    {
+      "id": "seamlessLoop",
+      "type": "bool",
+      "label": "Seamless Evolution Loop",
+      "default": false
+    },
+    {
+      "id": "loopDuration",
+      "type": "float",
+      "label": "Loop Duration (s)",
+      "default": 4,
+      "min": 0.5,
+      "max": 30
+    },
+    {
+      "id": "turbBlend",
+      "type": "enum",
+      "label": "Blend Mode",
+      "options": [
+        "Normal",
+        "Add",
+        "Screen",
+        "Overlay",
+        "Soft Light",
+        "Lighten",
+        "Multiply"
+      ],
+      "default": 0
+    },
+    {
+      "id": "blendAmount",
+      "type": "float",
+      "label": "Blend With Original (%)",
+      "default": 0,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "chromaAmount",
+      "type": "float",
+      "label": "Chromatic Aberration (px)",
+      "default": 0,
+      "min": 0,
+      "max": 24
+    },
+    {
+      "id": "detailBoost",
+      "type": "float",
+      "label": "Detail Boost (%)",
+      "default": 0,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "tiltX",
+      "type": "angle",
+      "label": "Tilt (X)",
+      "default": 0,
+      "min": -360,
+      "max": 360
+    },
+    {
+      "id": "panY",
+      "type": "angle",
+      "label": "Pan (Y)",
+      "default": 0,
+      "min": -360,
+      "max": 360
+    },
+    {
+      "id": "rollZ",
+      "type": "angle",
+      "label": "Roll (Z)",
+      "default": 0,
+      "min": -360,
+      "max": 360
+    },
+    {
+      "id": "sampleBlur",
+      "type": "float",
+      "label": "Sample Blur (px)",
+      "default": 0,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "sharpen",
+      "type": "float",
+      "label": "Sharpen (%)",
+      "default": 15,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "quality",
+      "type": "enum",
+      "label": "Quality",
+      "options": [
+        "Fast (1x AA)",
+        "Medium (2x AA)",
+        "High (4x AA)",
+        "Ultra (4x AA)"
+      ],
+      "default": 1
+    },
+    {
+      "id": "seed",
+      "type": "int",
+      "label": "Random Seed",
+      "default": 1,
+      "min": 0,
+      "max": 9999
+    },
+    {
+      "id": "gradeBrightness",
+      "type": "float",
+      "label": "Grade: Brightness (%)",
+      "default": 100,
+      "min": 0,
+      "max": 300
+    },
+    {
+      "id": "gradeContrast",
+      "type": "float",
+      "label": "Grade: Contrast (%)",
+      "default": 100,
+      "min": 0,
+      "max": 300
+    },
+    {
+      "id": "gradeSaturation",
+      "type": "float",
+      "label": "Grade: Saturation (%)",
+      "default": 100,
+      "min": 0,
+      "max": 300
+    },
+    {
+      "id": "gradeHue",
+      "type": "angle",
+      "label": "Grade: Hue Shift",
+      "default": 0,
+      "min": -360,
+      "max": 360
+    },
+    {
+      "id": "gradeGamma",
+      "type": "float",
+      "label": "Grade: Gamma",
+      "default": 1.0,
+      "min": 0.2,
+      "max": 3
+    },
+    {
+      "id": "gradeTemperature",
+      "type": "float",
+      "label": "Grade: Temperature (%)",
+      "default": 0,
+      "min": -100,
+      "max": 100
+    },
+    {
+      "id": "gradeTint",
+      "type": "float",
+      "label": "Grade: Tint G-M (%)",
+      "default": 0,
+      "min": -100,
+      "max": 100
+    },
+    {
+      "id": "bloomAmount",
+      "type": "float",
+      "label": "Finish Bloom (%)",
+      "default": 0,
+      "min": 0,
+      "max": 300
+    },
+    {
+      "id": "bloomRadius",
+      "type": "float",
+      "label": "Finish Bloom Radius (px)",
+      "default": 36,
+      "min": 0,
+      "max": 300
+    },
+    {
+      "id": "bloomThreshold",
+      "type": "float",
+      "label": "Finish Bloom Threshold (%)",
+      "default": 60,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "grainAmount",
+      "type": "float",
+      "label": "Film Grain (%)",
+      "default": 0,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "grainSize",
+      "type": "float",
+      "label": "Grain Size (px)",
+      "default": 1.5,
+      "min": 0.5,
+      "max": 8
+    },
+    {
+      "id": "grainAnimated",
+      "type": "bool",
+      "label": "Animated Grain",
+      "default": true
+    },
+    {
+      "id": "vignetteAmount",
+      "type": "float",
+      "label": "Vignette (%)",
+      "default": 0,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "vignetteRadius",
+      "type": "float",
+      "label": "Vignette Radius (%)",
+      "default": 68,
+      "min": 5,
+      "max": 150
+    },
+    {
+      "id": "vignetteSoftness",
+      "type": "float",
+      "label": "Vignette Softness (%)",
+      "default": 45,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "pulseAmount",
+      "type": "float",
+      "label": "Pulse Animation (%)",
+      "default": 0,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "pulseSpeed",
+      "type": "float",
+      "label": "Pulse Speed (Hz)",
+      "default": 0.5,
+      "min": 0,
+      "max": 10
+    },
+    {
+      "id": "masterBlendMode",
+      "type": "enum",
+      "label": "Master Blend Mode",
+      "options": [
+        "Normal",
+        "Add",
+        "Screen",
+        "Overlay",
+        "Soft Light",
+        "Lighten",
+        "Multiply"
+      ],
+      "default": 0
+    },
+    {
+      "id": "masterMix",
+      "type": "float",
+      "label": "Master Mix With Original (%)",
+      "default": 100,
+      "min": 0,
+      "max": 100
+    }
+  ],
+  "presets": [
+    {
+      "id": "default",
+      "name": "Default",
+      "set": {
+        "frameLayout": 0,
+        "flatFov": 90,
+        "edgeMode": 0,
+        "interpolate": 100,
+        "poiPoint": [
+          0.5,
+          0.5
+        ],
+        "turbType": 0,
+        "turbAmount": 14,
+        "turbSize": 100,
+        "turbComplex": 4,
+        "turbEvo": 0,
+        "turbEvoSpeed": 18,
+        "flowDirection": 0,
+        "flowAmount": 35,
+        "anisoAmount": 0,
+        "anisoAngle": 0,
+        "vortexAmount": 0,
+        "vortexRadius": 55,
+        "warpIterations": 1,
+        "warpStrength": 45,
+        "seamlessLoop": false,
+        "loopDuration": 4,
+        "turbBlend": 0,
+        "blendAmount": 0,
+        "chromaAmount": 0,
+        "detailBoost": 0,
+        "tiltX": 0,
+        "panY": 0,
+        "rollZ": 0,
+        "sampleBlur": 0,
+        "sharpen": 15,
+        "quality": 1,
+        "seed": 1,
+        "gradeBrightness": 100,
+        "gradeContrast": 100,
+        "gradeSaturation": 100,
+        "gradeHue": 0,
+        "gradeGamma": 1.0,
+        "gradeTemperature": 0,
+        "gradeTint": 0,
+        "bloomAmount": 0,
+        "bloomRadius": 36,
+        "bloomThreshold": 60,
+        "grainAmount": 0,
+        "grainSize": 1.5,
+        "grainAnimated": true,
+        "vignetteAmount": 0,
+        "vignetteRadius": 68,
+        "vignetteSoftness": 45,
+        "pulseAmount": 0,
+        "pulseSpeed": 0.5,
+        "masterBlendMode": 0,
+        "masterMix": 100
+      }
+    },
+    {
+      "id": "gentle-liquid",
+      "name": "Gentle Liquid",
+      "set": {
+        "turbType": 1,
+        "turbAmount": 7,
+        "turbSize": 150,
+        "turbEvoSpeed": 8
+      }
+    },
+    {
+      "id": "hard-turbulence",
+      "name": "Hard Turbulence",
+      "set": {
+        "turbAmount": 30,
+        "turbSize": 70,
+        "turbComplex": 6
+      }
+    },
+    {
+      "id": "curl-smoke-flow",
+      "name": "Curl Smoke Flow",
+      "set": {
+        "turbType": 2,
+        "turbAmount": 22,
+        "flowAmount": 90
+      }
+    },
+    {
+      "id": "billow-clouds",
+      "name": "Billow Clouds",
+      "set": {
+        "turbType": 3,
+        "turbAmount": 18,
+        "turbSize": 180
+      }
+    },
+    {
+      "id": "ridged-fracture",
+      "name": "Ridged Fracture",
+      "set": {
+        "turbType": 4,
+        "turbAmount": 16,
+        "turbComplex": 5,
+        "detailBoost": 35
+      }
+    },
+    {
+      "id": "vortex-storm",
+      "name": "Vortex Storm",
+      "set": {
+        "turbType": 5,
+        "vortexAmount": 82,
+        "vortexRadius": 70,
+        "turbAmount": 12
+      }
+    },
+    {
+      "id": "streaky-aniso-flow",
+      "name": "Streaky Aniso Flow",
+      "set": {
+        "anisoAmount": 78,
+        "anisoAngle": 35,
+        "turbAmount": 18,
+        "flowAmount": 70
+      }
+    },
+    {
+      "id": "domain-warped-melt",
+      "name": "Domain Warped Melt",
+      "set": {
+        "warpIterations": 3,
+        "warpStrength": 130,
+        "turbAmount": 20
+      }
+    },
+    {
+      "id": "seamless-loop-turbulence",
+      "name": "Seamless Loop Turbulence",
+      "set": {
+        "seamlessLoop": true,
+        "loopDuration": 5,
+        "turbAmount": 15
+      }
+    },
+    {
+      "id": "frozen-evolution",
+      "name": "Frozen Evolution",
+      "set": {
+        "turbEvoSpeed": 0,
+        "turbEvo": 140,
+        "turbAmount": 24
+      }
+    },
+    {
+      "id": "chromatic-turbulence",
+      "name": "Chromatic Turbulence",
+      "set": {
+        "turbAmount": 20,
+        "chromaAmount": 9
+      }
+    },
+    {
+      "id": "ghost-blend-turbulence",
+      "name": "Ghost Blend Turbulence",
+      "set": {
+        "turbAmount": 26,
+        "blendAmount": 45,
+        "turbBlend": 2
+      }
+    },
+    {
+      "id": "flat-liquid-warp",
+      "name": "Flat Liquid Warp",
+      "set": {
+        "frameLayout": 3,
+        "turbAmount": 16,
+        "edgeMode": 3
+      }
+    }
+  ],
+  "passes": [
+    {
+      "shader": "pass1.frag",
+      "target": "fxa",
+      "scale": 0.25
+    },
+    {
+      "shader": "pass2.frag",
+      "inputs": {
+        "fxa": "fxa"
+      }
+    }
+  ],
+  "margin": 128
+}
