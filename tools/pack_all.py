@@ -35,7 +35,18 @@ OTHER_VENDORS = {"bendio", "color-llama", "colour-scheme-generator",
                  "superluminal"}
 
 
-def vendor_of(plugin_id):
+# Scripts/extensions batch shares one bundle.
+SCRIPTS = {"fxconsole","reach-aessential-kit","neslayers","project-sorter",
+ "rollback8-pro","ez-tools","ae-viewer-pro","imgpaster","pro-io","anubis",
+ "gifgun","railcut","3dfypro","face-3d","geolayers-3","datamosh-2",
+ "dojo-glitch","matrix","crt-emulator","lofi","fredpelle-vhscam","vhscam",
+ "bleed","mxm","ray-dynamic-color","dynamic-shadow","matte-tool","chromefx",
+ "dresser","fractal-noise-browser","beat-edit","universal-audio","novelpro"}
+
+
+def vendor_of(plugin_id, slug=""):
+    if slug in SCRIPTS:
+        return "Scripts_Extensions"
     parts = plugin_id.split(".")
     key = parts[1] if len(parts) > 2 else "misc"
     if key in OTHER_VENDORS:
@@ -47,7 +58,7 @@ def main():
     bundles = defaultdict(list)
     for d in sorted(p for p in (ROOT / "plugins").iterdir() if p.is_dir()):
         m = json.loads((d / "plugin.json").read_text(encoding="utf-8"))
-        vendor = vendor_of(m["id"])
+        vendor = vendor_of(m["id"], d.name)
         out_dir = DIST / vendor
         out_dir.mkdir(parents=True, exist_ok=True)
         out = out_dir / f"{d.name}.aureaplugin"

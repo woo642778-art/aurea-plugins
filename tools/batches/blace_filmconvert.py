@@ -1,12 +1,12 @@
 #!/usr/bin/env python3
-"""Generator: Blace Plugins + FilmConvert batches (7 effects), quality pass.
+"""Generator: Blace Plugins + FilmConvert batches (7 effects), v1.1.0 rebuild.
 
-Independent, from-scratch AUREA counterparts. Every effect carries 40-65
-functional parameters and 12+ presets (user quality bar, 2026-12-19):
-core controls plus pro sections (colour correction, glow/bloom, grain,
-edge handling, animation, blend mode + mix, seed, quality, view modes).
-Emits plugins/<slug>/{plugin.json,passN.frag} with tools/shared.glsl
-prepended to every pass. Run from anywhere:
+Research-first rewrite (docs/research/blace_filmconvert.md): core algorithms
+modelled on the originals' documented controls/order/default look, own maths,
+no original code/presets/LUTs/assets. Usability: original controls first in
+original order, promo-like defaults, sensible ranges, generic finishing last.
+50-65 functional params and 14 one-tap presets per effect. Emits
+plugins/<slug>/{plugin.json,passN.frag} with tools/shared.glsl prepended.
     python3 tools/batches/blace_filmconvert.py
 """
 import json
@@ -19,7 +19,7 @@ SHARED = (ROOT / "tools" / "shared.glsl").read_text(encoding="utf-8")
 BLEND = ["Normal", "Add", "Multiply", "Screen", "Overlay", "Soft Light",
          "Hard Light", "Darken", "Lighten", "Difference", "Exclusion",
          "Subtract"]
-QUALITY = ["Low", "Medium", "High", "Ultra"]
+QUALITY = ["Performance", "Balanced", "Quality", "Ultra"]
 
 
 # ---- param helpers -------------------------------------------------------
@@ -52,7 +52,7 @@ def Pt(pid, label, default):
 
 def A(pid, label, default=0):
     return {"id": pid, "type": "angle", "label": label,
-            "default": default, "min": -360, "max": 360}
+            "default": default, "min": -180, "max": 180}
 
 
 def Layer(pid, label):
@@ -88,18 +88,16 @@ def desc(summary, vendor, name):
     return {"en": en, "pt-BR": pt}
 
 
-# Colour-correction + output section shared by several effects. The matching
-# GLSL lives in GRADE_GLSL below (prefix-free names are per-plugin via the
-# `pfx` argument so helpers never collide with fx_ shared helpers).
-def grade_params(brightness=0, contrast=0, saturation=100):
+def grade_params():
+    """Generic finishing grade, always LAST before output."""
     return [
-        F("brightness", "Brightness (%)", brightness, -100, 100),
-        F("contrast", "Contrast (%)", contrast, -100, 200),
-        F("saturation", "Saturation (%)", saturation, 0, 300),
+        F("brightness", "Brightness (%)", 0, -50, 50),
+        F("contrast", "Contrast (%)", 0, -50, 100),
+        F("saturation", "Saturation (%)", 100, 0, 200),
         F("hueShift", "Hue Shift (deg)", 0, -180, 180),
-        F("gamma", "Gamma", 1.0, 0.2, 3.0),
-        F("temperature", "Temperature (%)", 0, -100, 100),
-        F("tintShift", "Tint (%)", 0, -100, 100),
+        F("gamma", "Gamma", 1.0, 0.5, 2.0),
+        F("temperature", "Temperature (%)", 0, -50, 50),
+        F("tintShift", "Tint (%)", 0, -50, 50),
     ]
 
 
@@ -111,48 +109,60 @@ def output_params():
     ]
 
 
-def grade_glsl(pfx):
-    return f"""
-vec3 {pfx}_grade(vec3 rgb) {{
-    rgb *= vec3(1.0 + temperature * 0.0022, 1.0 + tintShift * 0.0013,
-                1.0 - temperature * 0.0022);
-    float lum = fx_luma(rgb);
-    rgb = mix(vec3(lum), rgb, saturation * 0.01);
-    if (abs(hueShift) > 0.01) {{
-        vec3 hsv = fx_rgb2hsv(fx_srgb(max(rgb, vec3(0.0))));
-        hsv.x = fract(hsv.x + hueShift / 360.0);
-        rgb = fx_lin(fx_hsv2rgb(hsv));
-    }}
-    rgb = (rgb - 0.18) * (1.0 + contrast * 0.01) + 0.18 +
-          brightness * 0.004;
-    rgb = pow(max(rgb, vec3(0.0)), vec3(1.0 / max(gamma, 0.05)));
-    return rgb;
-}}
-vec4 {pfx}_finish(vec4 orig, vec3 rgb, float alpha) {{
+# ---- shared GLSL snippets (bf_ prefix; shared.glsl fx_ helpers exist) ----
+FINISH = """
+vec4 bf_finish(vec4 orig, vec3 rgb, float alpha) {
     vec3 blended = fx_blend(orig.rgb, rgb, blendMode);
     vec3 mixed = mix(orig.rgb, blended, amount * 0.01);
     mixed = mix(mixed, orig.rgb, blendOriginal * 0.01);
     float outA = mix(orig.a, alpha, amount * 0.01);
     outA = mix(outA, orig.a, blendOriginal * 0.01);
     return fx_out(vec4(mixed, outA));
-}}
-int {pfx}_taps(float q) {{
+}
+int bf_taps(float q) {
     int qi = int(floor(q + 0.5));
     if (qi == 0) return 12;
     if (qi == 1) return 24;
     if (qi == 3) return 56;
     return 40;
-}}
+}
+vec3 bf_sat(vec3 rgb, float amt) {
+    return mix(vec3(fx_luma(rgb)), rgb, amt);
+}
+vec3 bf_wb(vec3 rgb, float tempAmt, float tintAmt) {
+    return rgb * vec3(1.0 + tempAmt * 0.004, 1.0 + tintAmt * 0.0025,
+                      1.0 - tempAmt * 0.004);
+}
+float bf_hash21(vec2 p) { return fx_hash(p); }
+vec3 bf_grain(vec2 px, float seedVal, float frame) {
+    vec2 g = px + vec2(seedVal * 17.31, seedVal * 9.17) +
+             vec2(frame * 61.7, frame * 37.3);
+    return vec3(fx_hash(g), fx_hash(g + vec2(19.19, 7.73)),
+                fx_hash(g + vec2(3.41, 27.97))) - 0.5;
+}
 """
 
+GRADE = """
+vec3 bf_grade(vec3 rgb) {
+    rgb = bf_wb(rgb, temperature, tintShift);
+    rgb = bf_sat(rgb, saturation * 0.01);
+    if (abs(hueShift) > 0.01) {
+        vec3 hsv = fx_rgb2hsv(fx_srgb(max(rgb, vec3(0.0))));
+        hsv.x = fract(hsv.x + hueShift / 360.0);
+        rgb = fx_lin(fx_hsv2rgb(hsv));
+    }
+    rgb = (rgb - 0.18) * (1.0 + contrast * 0.01) + 0.18 +
+          brightness * 0.004;
+    rgb = pow(max(rgb, vec3(0.0)), vec3(1.0 / max(gamma, 0.05)));
+    return rgb;
+}
+"""
 
 PLUGINS = []
 
 
 def plugin(slug, name, vendor, vendor_slug, category, summary, params,
            preset_list, passes, margin):
-    """passes: list of (shader_body, scale_or_None, inputs_tuple).
-    Non-last passes write targets fxa, fxb, ... in order."""
     PLUGINS.append(dict(slug=slug, name=name, vendor=vendor,
                         vendor_slug=vendor_slug, category=category,
                         summary=summary, params=params,
@@ -160,187 +170,261 @@ def plugin(slug, name, vendor, vendor_slug, category, summary, params,
 
 # ==========================================================================
 # 1. Depth Scanner (Blace Plugins)
+# Original order: Model, Base Resolution, Temporal stabilize, Edges
+# Enhancement, Subpixel smoothing, Mapping Mode (+guide points), Mode,
+# Colormap, Minimum/Maximum/Soft Border. Default: grayscale Depth Map.
+# Cue fusion + colour-guided joint-bilateral depth smoothing (own maths).
+# Pass1 (0.25): blurred source for detail/aerial cues.
+# Pass2 (0.5):  cue fusion + edge-aware smoothing + mapping -> depth field.
+# Pass3:        Depth Map / Colormap / Slicing / overlay / fog / DOF.
 # ==========================================================================
 plugin(
     slug="depth-scanner", name="Depth Scanner", vendor="Blace Plugins",
     vendor_slug="blace-plugins", category="Blace Stylize",
-    summary=("Estimates pseudo-depth from luma, detail, chroma, alpha, "
-             "radial and horizon cues, then shows depth or false colour, "
-             "adds layered fog, or depth-of-field blur with bokeh boost "
-             "and edge overlay."),
+    summary=("Estimates a depth map from monocular cues (horizon, texture, "
+             "aerial perspective, defocus) with edge-aware smoothing, "
+             "Raw/Normalize/Guided mapping, colormaps and depth slicing. "
+             "Shader approximation only - no AI model runs in AUREA."),
     params=[
-        E("viewMode", "View", ["Depth Map", "False Colour", "Fog",
-                               "Depth of Field", "Depth + Edges",
-                               "Split Compare"], 3),
-        E("depthSource", "Depth Source",
-          ["Luma", "Blur Difference", "Radial", "Horizon", "Mixed",
-           "Chroma", "Alpha"], 4),
+        E("model", "Model", ["Balanced", "Indoor", "Landscape",
+                             "Portrait", "Metric"], 0),
+        E("baseResolution", "Base Resolution",
+          ["Small (384px)", "Medium (512px)", "Large (768px)",
+           "Full"], 1),
+        B("temporalStabilize", "Temporal Stabilize", False),
+        F("edgesEnhancement", "Edges Enhancement (%)", 35, 0, 100),
+        F("subpixelSmoothing", "Subpixel Smoothing (%)", 25, 0, 100),
+        E("mappingMode", "Mapping Mode", ["Raw", "Normalize", "Guided"], 1),
+        Pt("nearGuidePoint", "Near Guide Point", [0.5, 0.75]),
+        Pt("farGuidePoint", "Far Guide Point", [0.5, 0.25]),
+        F("nearDepth", "Near Depth (%)", 100, 0, 100),
+        F("farDepth", "Far Depth (%)", 0, 0, 100),
+        F("depthMultiplier", "Depth Multiplier", 1.0, 0.25, 3.0),
         B("invertDepth", "Invert Depth", False),
-        F("nearPoint", "Near Point (%)", 95, 0, 100),
-        F("farPoint", "Far Point (%)", 5, 0, 100),
-        F("depthContrast", "Depth Contrast (%)", 20, -100, 200),
-        F("depthGamma", "Depth Gamma", 1.0, 0.2, 3.0),
+        E("mode", "Mode", ["Depth Map", "Slicing", "Depth + Image",
+                           "Aerial Fog", "Depth of Field"], 0),
+        E("colormap", "Colormap",
+          ["None", "Turbo", "Viridis", "Magma", "Inferno", "Plasma",
+           "Jet", "Ocean", "Hot", "Bone", "Rainbow", "Cividis",
+           "Twilight", "Custom"], 0),
+        F("sliceMinimum", "Minimum (%)", 55, 0, 100),
+        F("sliceMaximum", "Maximum (%)", 100, 0, 100),
+        F("softBorder", "Soft Border (%)", 8, 0, 50),
+        E("sliceBackground", "Slicing Background",
+          ["Transparent", "Dimmed", "Blurred", "Gray"], 0),
+        # cue tuning (the approximation's exposed priors)
+        F("horizonHeight", "Horizon Height (%)", 38, 0, 90),
+        F("horizonWeight", "Horizon Cue (%)", 55, 0, 100),
+        F("textureWeight", "Texture Cue (%)", 45, 0, 100),
+        F("aerialWeight", "Aerial Cue (%)", 40, 0, 100),
+        F("defocusWeight", "Defocus Cue (%)", 30, 0, 100),
+        F("lumaWeight", "Luma Cue (%)", 25, 0, 100),
+        F("chromaWeight", "Chroma Cue (%)", 20, 0, 100),
+        F("centreWeight", "Centre Cue (%)", 30, 0, 100),
+        Pt("centrePoint", "Centre Point", [0.5, 0.55]),
+        F("depthContrast", "Depth Contrast (%)", 10, -50, 100),
+        F("depthGamma", "Depth Gamma", 1.0, 0.5, 2.0),
         Curve("depthCurve", "Depth Curve"),
         F("curveAmount", "Curve Amount (%)", 0, 0, 100),
-        F("depthSmooth", "Depth Smooth (%)", 35, 0, 100),
-        F("lumaWeight", "Luma Weight (%)", 60, 0, 200),
-        F("detailWeight", "Detail Weight (%)", 60, 0, 200),
-        F("verticalWeight", "Vertical Weight (%)", 45, 0, 200),
-        F("radialWeight", "Radial Weight (%)", 30, 0, 200),
-        F("chromaWeight", "Chroma Weight (%)", 25, 0, 200),
-        F("alphaWeight", "Alpha Weight (%)", 20, 0, 200),
-        Pt("radialCenter", "Radial Centre", [0.5, 0.5]),
-        F("radialFalloff", "Radial Falloff (%)", 85, 5, 200),
-        F("radialShape", "Radial Shape", 1.0, 0.3, 3.0),
-        F("horizonHeight", "Horizon Height (%)", 35, 0, 100),
-        F("horizonSoftness", "Horizon Softness (%)", 50, 0, 100),
-        F("focusDistance", "Focus Distance (%)", 65, 0, 100),
-        F("focusRange", "Focus Range (%)", 25, 1, 100),
-        F("focusFalloff", "Focus Falloff", 1.4, 0.3, 4.0),
-        F("blurAmount", "Blur Amount (px)", 28, 0, 120),
-        E("blurQuality", "Blur Quality", QUALITY, 2),
-        F("foregroundBlur", "Foreground Blur (%)", 80, 0, 200),
-        F("backgroundBlur", "Background Blur (%)", 100, 0, 200),
-        F("bokehBoost", "Bokeh Highlight Boost (%)", 35, 0, 200),
-        F("edgeEnhance", "Edge Enhance (%)", 25, 0, 200),
-        F("edgeThreshold", "Edge Threshold (%)", 12, 0, 90),
+        Gradient("customGradient", "Custom Colormap"),
+        F("paletteBanding", "Colormap Bands", 0, 0, 24),
+        # fog / DOF application modes
+        F("fogAmount", "Fog Amount (%)", 65, 0, 100),
+        C("fogColor", "Fog Colour", "#C7D3E0"),
+        F("focusDistance", "Focus Distance (%)", 70, 0, 100),
+        F("focusRange", "Focus Range (%)", 22, 2, 80),
+        F("blurAmount", "Blur Amount (px)", 26, 0, 80),
+        F("bokehBoost", "Bokeh Boost (%)", 30, 0, 100),
+        F("edgeOverlay", "Edge Overlay (%)", 0, 0, 100),
         C("edgeColor", "Edge Colour", "#FFFFFF"),
-        E("palette", "False Colour Palette",
-          ["Thermal", "Spectrum", "Ocean", "Magma", "Meadow", "Custom"], 0),
-        Gradient("customGradient", "Custom Palette"),
-        F("paletteShift", "Palette Shift (%)", 0, -100, 100),
-        I("paletteBanding", "Palette Bands", 0, 0, 32),
-        F("fogAmount", "Fog Amount (%)", 70, 0, 100),
-        C("fogColor", "Fog Colour (Near)", "#B8C7D9"),
-        C("fogFarColor", "Fog Colour (Far)", "#E8EEF4"),
-        F("fogStart", "Fog Start (%)", 35, 0, 100),
-        F("fogEnd", "Fog End (%)", 95, 0, 100),
-        F("fogHeight", "Fog Height Falloff (%)", 30, 0, 100),
-        F("glowAmount", "Glow Amount (%)", 18, 0, 200),
-        F("ditherAmount", "Dither (%)", 4, 0, 50),
-        F("splitPosition", "Split Position (%)", 50, 0, 100),
-        I("seed", "Random Seed", 7, 0, 100000),
+        F("ditherAmount", "Dither (%)", 3, 0, 25),
+        I("seed", "Random Seed", 7, 0, 9999),
     ] + grade_params() + output_params(),
     preset_list=presets(
         ("Default", {}),
-        ("Depth Map Clean", {"viewMode": 0, "depthContrast": 35,
-                             "edgeEnhance": 0, "curveAmount": 0}),
-        ("Thermal Scan", {"viewMode": 1, "palette": 0, "depthContrast": 45,
-                          "edgeEnhance": 60, "paletteBanding": 0}),
-        ("Banded Spectrum", {"viewMode": 1, "palette": 1,
-                             "paletteBanding": 12, "depthGamma": 0.8}),
-        ("Ocean Depth", {"viewMode": 1, "palette": 2, "depthSource": 0,
-                         "depthGamma": 1.3, "saturation": 115}),
-        ("Magma Relief", {"viewMode": 4, "palette": 3, "edgeEnhance": 90,
-                          "edgeColor": "#FFE9C9", "detailWeight": 110}),
-        ("Morning Fog", {"viewMode": 2, "fogAmount": 80,
-                         "fogColor": "#D9E2EC", "fogFarColor": "#F4F7FA",
-                         "fogStart": 25, "glowAmount": 30}),
-        ("Night Fog", {"viewMode": 2, "fogAmount": 85,
-                       "fogColor": "#1C2733", "fogFarColor": "#0D141C",
-                       "depthSource": 3, "brightness": -6}),
-        ("Golden Valley Fog", {"viewMode": 2, "fogAmount": 72,
-                               "fogColor": "#E8C9A0",
-                               "fogFarColor": "#F7E3C2", "fogHeight": 65,
-                               "temperature": 22}),
-        ("Portrait DOF", {"viewMode": 3, "focusDistance": 70,
-                          "focusRange": 18, "blurAmount": 42,
-                          "bokehBoost": 60, "foregroundBlur": 55}),
-        ("Miniature Tilt", {"viewMode": 3, "depthSource": 3,
-                            "focusDistance": 55, "focusRange": 12,
-                            "blurAmount": 55, "depthContrast": 40,
-                            "saturation": 130}),
-        ("Foreground Melt", {"viewMode": 3, "focusDistance": 38,
-                             "focusRange": 16, "foregroundBlur": 170,
-                             "backgroundBlur": 35, "blurAmount": 48}),
-        ("Split Check", {"viewMode": 5, "splitPosition": 50,
-                         "edgeEnhance": 45}),
-        ("Chroma Depth Art", {"viewMode": 1, "depthSource": 5,
-                              "palette": 4, "chromaWeight": 160,
-                              "paletteShift": 18, "saturation": 125}),
+        ("Depth Map Clean", {"mappingMode": 1, "edgesEnhancement": 45,
+                             "subpixelSmoothing": 35, "depthContrast": 18}),
+        ("Turbo Colormap", {"colormap": 1, "depthContrast": 15}),
+        ("Viridis Relief", {"colormap": 2, "edgesEnhancement": 60,
+                            "textureWeight": 65}),
+        ("Magma Scan", {"colormap": 3, "edgeOverlay": 35,
+                        "depthGamma": 0.85}),
+        ("Jet Thermal", {"colormap": 6, "lumaWeight": 55,
+                         "aerialWeight": 15}),
+        ("Slice Foreground", {"mode": 1, "sliceMinimum": 58,
+                              "softBorder": 6}),
+        ("Slice Midground", {"mode": 1, "sliceMinimum": 35,
+                             "sliceMaximum": 72, "softBorder": 10,
+                             "sliceBackground": 1}),
+        ("Slice Background", {"mode": 1, "sliceMinimum": 0,
+                              "sliceMaximum": 42, "sliceBackground": 2}),
+        ("Guided Portrait", {"model": 3, "mappingMode": 2,
+                             "centreWeight": 60, "horizonWeight": 15}),
+        ("Landscape Depth", {"model": 2, "horizonWeight": 80,
+                             "aerialWeight": 65, "centreWeight": 10}),
+        ("Morning Fog", {"mode": 3, "fogAmount": 72,
+                         "fogColor": "#DCE6EF", "model": 2}),
+        ("Portrait DOF", {"mode": 4, "model": 3, "focusDistance": 72,
+                          "focusRange": 18, "blurAmount": 38,
+                          "bokehBoost": 55}),
+        ("Miniature Tilt", {"mode": 4, "model": 2, "focusDistance": 52,
+                            "focusRange": 12, "blurAmount": 48,
+                            "saturation": 125}),
     ),
     passes=[
-        (grade_glsl("ds") + """
+        (FINISH + """
 vec4 aurea_main(vec2 uv) {
-    return fx_blur_src(uv, blurAmount, ds_taps(blurQuality));
+    float r = blurAmount * (0.6 + baseResolution * 0.25);
+    return fx_blur_src(uv, max(r, 6.0), 32);
 }
 """, 0.25, ()),
-        (grade_glsl("ds") + """
-float ds_depth(vec2 uv, vec4 orig, vec4 blurred) {
-    float lum = clamp(fx_luma(orig.rgb), 0.0, 1.0);
+        (FINISH + """
+float ds_cue(vec2 uv, vec4 sharp, vec4 blurred) {
+    float lum = clamp(fx_luma(sharp.rgb), 0.0, 1.0);
     float blum = clamp(fx_luma(blurred.rgb), 0.0, 1.0);
-    float aspect = aurea.region.z / max(aurea.region.w, 1.0);
-    vec2 rp = (uv - radialCenter) * vec2(aspect, 1.0);
-    float dRadial = 1.0 - pow(clamp(length(rp) /
-        max(radialFalloff * 0.01, 0.05), 0.0, 1.0),
-        max(radialShape, 0.05));
+    float detail = clamp(abs(lum - blum) * 7.0, 0.0, 1.0);
+    float satS = clamp(length(sharp.rgb - vec3(lum)) * 2.6, 0.0, 1.0);
+    float satB = clamp(length(blurred.rgb - vec3(blum)) * 2.6, 0.0, 1.0);
+    float blueVeil = clamp((blurred.b - blurred.r) * 2.2 + 0.5, 0.0, 1.0);
     float horizon = horizonHeight * 0.01;
-    float dVert = clamp((uv.y - horizon) / max(1.0 - horizon, 0.05),
-                        0.0, 1.0);
-    dVert = mix(step(horizon, uv.y), dVert,
-                clamp(horizonSoftness * 0.01, 0.0, 1.0));
-    float detail = clamp(abs(lum - blum) * 6.0, 0.0, 1.0);
-    float chroma = clamp(length(orig.rgb - vec3(lum)) * 2.4, 0.0, 1.0);
-    int src = int(floor(depthSource + 0.5));
-    float depth = lum;
-    if (src == 1) depth = clamp(blum * 0.65 + detail * 0.6, 0.0, 1.0);
-    else if (src == 2) depth = dRadial;
-    else if (src == 3) depth = dVert;
-    else if (src == 5) depth = chroma;
-    else if (src == 6) depth = orig.a;
-    else if (src == 4) {
-        float wSum = lumaWeight + verticalWeight + detailWeight +
-                     radialWeight + chromaWeight + alphaWeight + 1.0;
-        depth = (lum * lumaWeight + dVert * verticalWeight +
-                 detail * detailWeight + dRadial * radialWeight +
-                 chroma * chromaWeight + orig.a * alphaWeight) / wSum;
+    float ground = clamp((uv.y - horizon) / max(1.0 - horizon, 0.08),
+                         0.0, 1.0);
+    float sky = clamp((horizon - uv.y) / max(horizon, 0.08), 0.0, 1.0);
+    float heightCue = mix(ground, 0.04 + 0.10 * (1.0 - sky),
+                          step(uv.y, horizon));
+    float aspect = aurea.region.z / max(aurea.region.w, 1.0);
+    vec2 rp = (uv - centrePoint) * vec2(aspect, 1.0);
+    float centreCue = 1.0 - clamp(length(rp) * 1.35, 0.0, 1.0);
+    centreCue *= centreCue;
+    float aerialCue = clamp(1.0 - satB * 0.85 - detail * 0.55 +
+                            (blueVeil - 0.5) * 0.45, 0.0, 1.0);
+    float wH = horizonWeight; float wT = textureWeight;
+    float wA = aerialWeight; float wD = defocusWeight;
+    float wL = lumaWeight; float wC = chromaWeight;
+    float wCe = centreWeight;
+    int m = int(floor(model + 0.5));
+    if (m == 1) { wH *= 0.35; wCe *= 1.5; wT *= 1.3; }
+    else if (m == 2) { wH *= 1.7; wA *= 1.6; wCe *= 0.4; }
+    else if (m == 3) { wCe *= 2.0; wH *= 0.3; wD *= 1.5; }
+    else if (m == 4) { wH *= 1.3; wT *= 1.2; wL *= 0.4; }
+    float wSum = wH + wT + wA + wD + wL + wC + wCe + 1.0;
+    float depth = (heightCue * wH + detail * wT + (1.0 - aerialCue) * wA +
+             clamp(1.0 - detail * 1.6, 0.0, 1.0) * wD * 0.35 +
+             detail * wD * 0.65 + lum * wL + satS * wC +
+             centreCue * wCe) / wSum;
+    depth = mix(depth, blum * 0.55 + heightCue * 0.45,
+                clamp(baseResolution * 0.06, 0.0, 0.2));
+    return clamp(depth * sharp.a + heightCue * (1.0 - sharp.a),
+                 0.0, 1.0);
+}
+vec4 aurea_main(vec2 uv) {
+    vec4 sharp = fx_straight(fx_src(uv));
+    vec4 blurred = fx_straight(textureLod(fxa, uv, 0.0));
+    float raw = ds_cue(uv, sharp, blurred);
+    // Colour-guided joint bilateral smoothing: depth edges snap to
+    // image edges instead of bleeding across objects.
+    float radius = (2.0 + subpixelSmoothing * 0.10) *
+                   (1.25 - baseResolution * 0.18);
+    float sigmaC = 0.10 + edgesEnhancement * 0.0016;
+    float sum = raw * 2.0; float wsum = 2.0;
+    vec3 guide0 = fx_srgb(sharp.rgb);
+    for (int i = 0; i < 20; ++i) {
+        float t = (float(i) + 0.5) / 20.0;
+        float ang = float(i) * 2.39996323;
+        vec2 off = vec2(cos(ang), sin(ang)) * radius * sqrt(t);
+        vec2 suv = uv + fx_uv(off);
+        vec4 sSharp = fx_straight(fx_src(suv));
+        vec4 sBlur = fx_straight(textureLod(fxa, suv, 0.0));
+        float sDepth = ds_cue(suv, sSharp, sBlur);
+        float dc = length(fx_srgb(sSharp.rgb) - guide0);
+        float w = exp(-2.4 * t) * exp(-dc * dc /
+                                      max(sigmaC * sigmaC, 1e-4));
+        sum += sDepth * w; wsum += w;
     }
-    depth = mix(depth, blum, depthSmooth * 0.005);
-    float lo = farPoint * 0.01; float hi = nearPoint * 0.01;
-    depth = clamp((depth - lo) / max(hi - lo, 0.01), 0.0, 1.0);
-    depth = pow(depth, max(depthGamma, 0.05));
+    float depth = sum / max(wsum, 1e-5);
+    depth = mix(raw, depth, 0.35 + subpixelSmoothing * 0.006);
+    // Edges Enhancement: guided unsharp along image structure.
+    float detail = clamp(abs(fx_luma(sharp.rgb) -
+                             fx_luma(blurred.rgb)) * 7.0, 0.0, 1.0);
+    depth += (raw - depth) * edgesEnhancement * 0.012 *
+             (0.4 + detail);
+    depth = clamp(depth, 0.0, 1.0);
+    int mapMode = int(floor(mappingMode + 0.5));
+    if (mapMode == 1) {
+        float lo = 1.0; float hi = 0.0;
+        for (int gy = 0; gy < 5; ++gy) {
+            for (int gx = 0; gx < 5; ++gx) {
+                vec2 guv = (vec2(float(gx), float(gy)) + 0.5) / 5.0;
+                vec4 gS = fx_straight(fx_src(guv));
+                vec4 gB = fx_straight(textureLod(fxa, guv, 0.0));
+                float gd = ds_cue(guv, gS, gB);
+                lo = min(lo, gd); hi = max(hi, gd);
+            }
+        }
+        depth = clamp((depth - lo) / max(hi - lo, 0.05), 0.0, 1.0);
+    } else if (mapMode == 2) {
+        vec4 nS = fx_straight(fx_src(nearGuidePoint));
+        vec4 nB = fx_straight(textureLod(fxa, nearGuidePoint, 0.0));
+        vec4 fS = fx_straight(fx_src(farGuidePoint));
+        vec4 fB = fx_straight(textureLod(fxa, farGuidePoint, 0.0));
+        float nd = ds_cue(nearGuidePoint, nS, nB);
+        float fd = ds_cue(farGuidePoint, fS, fB);
+        float t = (depth - fd) / max(nd - fd, 0.03);
+        if (nd < fd) t = (depth - fd) / min(nd - fd, -0.03);
+        depth = clamp(mix(farDepth * 0.01, nearDepth * 0.01, t),
+                      0.0, 1.0);
+    } else {
+        depth = clamp(depth * depthMultiplier, 0.0, 1.0);
+    }
+    if (temporalStabilize > 0.5)
+        depth = floor(depth * 48.0 + 0.5) / 48.0;
+    depth = pow(clamp(depth, 0.0, 1.0), max(depthGamma, 0.05));
     depth = mix(depth, clamp(depthCurve(depth), 0.0, 1.0),
                 curveAmount * 0.01);
     depth = clamp((depth - 0.5) * (1.0 + depthContrast * 0.01) + 0.5,
                   0.0, 1.0);
     if (invertDepth > 0.5) depth = 1.0 - depth;
-    return depth;
-}
-vec4 aurea_main(vec2 uv) {
-    vec4 orig = fx_straight(fx_src(uv));
-    vec4 blurred = fx_straight(textureLod(fxa, uv, 0.0));
-    float depth = ds_depth(uv, orig, blurred);
-    float lum = clamp(fx_luma(orig.rgb), 0.0, 1.0);
-    float blum = clamp(fx_luma(blurred.rgb), 0.0, 1.0);
-    float detail = clamp(abs(lum - blum) * 6.0, 0.0, 1.0);
-    float edge = smoothstep(edgeThreshold * 0.01,
-                            edgeThreshold * 0.01 + 0.25, detail);
-    return vec4(depth, edge, detail, orig.a);
+    float edge = clamp(abs(raw - depth) * 4.0 + detail * 0.35, 0.0, 1.0);
+    return vec4(depth, edge, detail, sharp.a);
 }
 """, 0.5, ("fxa",)),
-        (grade_glsl("ds") + """
-vec3 ds_palette(float d) {
-    float t = fract(d + paletteShift * 0.01);
+        (FINISH + GRADE + """
+vec3 ds_map(float t) {
     if (paletteBanding > 0.5) {
         float bands = floor(paletteBanding + 0.5);
-        t = floor(t * bands) / max(bands - 1.0, 1.0);
+        t = floor(clamp(t, 0.0, 1.0) * bands) / max(bands - 1.0, 1.0);
     }
-    int p = int(floor(palette + 0.5));
-    if (p == 5) return customGradient(clamp(t, 0.0, 1.0)).rgb;
+    int p = int(floor(colormap + 0.5));
+    if (p == 13) return customGradient(clamp(t, 0.0, 1.0)).rgb;
     vec3 c0; vec3 c1; vec3 c2; vec3 c3;
-    if (p == 1) { c0 = vec3(0.10,0.05,0.45); c1 = vec3(0.05,0.55,0.85);
-                  c2 = vec3(0.20,0.85,0.35); c3 = vec3(0.98,0.85,0.15); }
-    else if (p == 2) { c0 = vec3(0.01,0.05,0.20); c1 = vec3(0.02,0.30,0.55);
-                  c2 = vec3(0.10,0.65,0.75); c3 = vec3(0.85,0.97,0.95); }
-    else if (p == 3) { c0 = vec3(0.02,0.01,0.08); c1 = vec3(0.45,0.08,0.35);
-                  c2 = vec3(0.90,0.35,0.15); c3 = vec3(0.99,0.90,0.65); }
-    else if (p == 4) { c0 = vec3(0.05,0.12,0.05); c1 = vec3(0.15,0.45,0.20);
-                  c2 = vec3(0.55,0.80,0.30); c3 = vec3(0.98,0.95,0.70); }
-    else { c0 = vec3(0.0,0.0,0.05); c1 = vec3(0.55,0.05,0.45);
-           c2 = vec3(0.95,0.45,0.05); c3 = vec3(1.0,0.98,0.85); }
-    vec3 col = mix(c0, c1, smoothstep(0.0, 0.4, t));
-    col = mix(col, c2, smoothstep(0.35, 0.75, t));
-    col = mix(col, c3, smoothstep(0.7, 1.0, t));
+    if (p == 1) { c0=vec3(0.19,0.07,0.23); c1=vec3(0.13,0.55,0.85);
+                  c2=vec3(0.35,0.85,0.30); c3=vec3(0.85,0.15,0.10); }
+    else if (p == 2) { c0=vec3(0.27,0.00,0.33); c1=vec3(0.13,0.45,0.55);
+                  c2=vec3(0.20,0.75,0.35); c3=vec3(0.99,0.91,0.14); }
+    else if (p == 3) { c0=vec3(0.00,0.00,0.02); c1=vec3(0.35,0.07,0.42);
+                  c2=vec3(0.85,0.30,0.25); c3=vec3(0.99,0.95,0.75); }
+    else if (p == 4) { c0=vec3(0.00,0.00,0.02); c1=vec3(0.42,0.05,0.45);
+                  c2=vec3(0.92,0.42,0.08); c3=vec3(0.99,0.98,0.80); }
+    else if (p == 5) { c0=vec3(0.05,0.03,0.53); c1=vec3(0.55,0.05,0.65);
+                  c2=vec3(0.95,0.45,0.15); c3=vec3(0.94,0.97,0.13); }
+    else if (p == 6) { c0=vec3(0.00,0.00,0.55); c1=vec3(0.00,0.75,0.95);
+                  c2=vec3(0.95,0.90,0.10); c3=vec3(0.65,0.00,0.00); }
+    else if (p == 7) { c0=vec3(0.01,0.05,0.22); c1=vec3(0.02,0.35,0.60);
+                  c2=vec3(0.10,0.70,0.75); c3=vec3(0.88,0.98,0.95); }
+    else if (p == 8) { c0=vec3(0.05,0.00,0.00); c1=vec3(0.75,0.08,0.00);
+                  c2=vec3(0.98,0.65,0.05); c3=vec3(1.00,1.00,0.95); }
+    else if (p == 9) { c0=vec3(0.05,0.05,0.08); c1=vec3(0.32,0.36,0.42);
+                  c2=vec3(0.68,0.72,0.75); c3=vec3(0.98,0.98,0.96); }
+    else if (p == 10) { c0=vec3(0.55,0.00,0.85); c1=vec3(0.05,0.45,0.95);
+                  c2=vec3(0.15,0.85,0.35); c3=vec3(0.98,0.25,0.10); }
+    else if (p == 11) { c0=vec3(0.00,0.13,0.30); c1=vec3(0.35,0.35,0.45);
+                  c2=vec3(0.65,0.62,0.45); c3=vec3(0.99,0.92,0.30); }
+    else if (p == 12) { c0=vec3(0.10,0.08,0.25); c1=vec3(0.55,0.30,0.45);
+                  c2=vec3(0.90,0.75,0.65); c3=vec3(0.15,0.10,0.30); }
+    else { c0=vec3(0.0); c1=vec3(0.33); c2=vec3(0.66); c3=vec3(1.0); }
+    vec3 col = mix(c0, c1, smoothstep(0.0, 0.38, t));
+    col = mix(col, c2, smoothstep(0.33, 0.72, t));
+    col = mix(col, c3, smoothstep(0.68, 1.0, t));
     return fx_lin(col);
 }
 vec4 aurea_main(vec2 uv) {
@@ -348,1101 +432,1249 @@ vec4 aurea_main(vec2 uv) {
     vec4 blurred = fx_straight(textureLod(fxa, uv, 0.0));
     vec4 field = textureLod(fxb, uv, 0.0);
     float depth = clamp(field.r, 0.0, 1.0);
-    float edge = field.g * edgeEnhance * 0.01;
-    int view = int(floor(viewMode + 0.5));
-    vec3 rgb = orig.rgb;
-    float alpha = orig.a;
-    if (view == 0) {
-        rgb = vec3(depth);
-    } else if (view == 1) {
-        rgb = ds_palette(depth);
-    } else if (view == 2) {
-        float fogF = smoothstep(fogStart * 0.01, max(fogEnd * 0.01, 0.01),
-                                1.0 - depth);
-        fogF *= 1.0 - fogHeight * 0.01 * smoothstep(0.4, 1.0, uv.y);
-        vec3 fogCol = mix(fogColor.rgb, fogFarColor.rgb,
-                          clamp(1.0 - depth, 0.0, 1.0));
-        rgb = mix(orig.rgb, fogCol, clamp(fogF * fogAmount * 0.01,
-                                          0.0, 1.0));
-        rgb += blurred.rgb * glowAmount * 0.002 * fogF;
-    } else if (view == 4) {
-        rgb = ds_palette(depth) * 0.85;
-    } else {
+    int md = int(floor(mode + 0.5));
+    vec3 rgb; float alpha = orig.a;
+    if (md == 1) {
+        float lo = sliceMinimum * 0.01; float hi = sliceMaximum * 0.01;
+        float soft = max(softBorder * 0.01, 0.001);
+        float keep = smoothstep(lo - soft, lo + soft, depth) *
+                     (1.0 - smoothstep(hi - soft, hi + soft, depth));
+        int bg = int(floor(sliceBackground + 0.5));
+        if (bg == 0) { rgb = orig.rgb; alpha = orig.a * keep; }
+        else if (bg == 1) {
+            rgb = mix(orig.rgb * 0.22, orig.rgb, keep);
+        } else if (bg == 2) {
+            rgb = mix(blurred.rgb * 0.75, orig.rgb, keep);
+            alpha = mix(blurred.a, orig.a, keep);
+        } else {
+            rgb = mix(vec3(0.18), orig.rgb, keep);
+        }
+    } else if (md == 2) {
+        rgb = mix(orig.rgb, ds_map(depth), 0.55);
+    } else if (md == 3) {
+        float fogF = pow(1.0 - depth, 1.6) * fogAmount * 0.01;
+        rgb = mix(orig.rgb, fogColor.rgb, clamp(fogF, 0.0, 0.95));
+        rgb += blurred.rgb * 0.05 * fogF;
+    } else if (md == 4) {
         float dd = depth - focusDistance * 0.01;
-        float coc = clamp(abs(dd) / max(focusRange * 0.01, 0.01), 0.0, 1.0);
-        coc = pow(coc * coc * (3.0 - 2.0 * coc), max(focusFalloff, 0.05));
-        coc *= (dd > 0.0 ? foregroundBlur : backgroundBlur) * 0.01;
-        coc = clamp(coc, 0.0, 1.0);
+        float coc = clamp(abs(dd) / max(focusRange * 0.01, 0.01),
+                          0.0, 1.0);
+        coc = coc * coc * (3.0 - 2.0 * coc);
         rgb = mix(orig.rgb, blurred.rgb, coc);
         alpha = mix(orig.a, blurred.a, coc);
-        vec3 bokeh = fx_bright(blurred, 0.55, 0.35).rgb;
-        rgb += bokeh * bokehBoost * 0.006 * coc;
-        rgb += blurred.rgb * glowAmount * 0.0012 * coc;
-        if (view == 5 && uv.x < splitPosition * 0.01)
-            rgb = vec3(depth);
+        rgb += fx_bright(blurred, 0.5, 0.4).rgb *
+               bokehBoost * 0.005 * coc;
+    } else {
+        rgb = ds_map(depth);
     }
-    rgb = mix(rgb, edgeColor.rgb, clamp(edge, 0.0, 0.9));
+    rgb = mix(rgb, edgeColor.rgb,
+              clamp(field.g * edgeOverlay * 0.01, 0.0, 0.9));
     float dith = (fx_hash(fx_px(uv) + float(seed)) - 0.5) *
                  ditherAmount * 0.002;
-    rgb = ds_grade(rgb + vec3(dith));
-    return ds_finish(orig, rgb, alpha);
+    return bf_finish(orig, bf_grade(rgb + vec3(dith)), alpha);
 }
 """, None, ("fxa", "fxb")),
-    ],
-    margin=160,
-)
-
-# ==========================================================================
-# 2. I Ate Mushrooms (Blace Plugins)
-# ==========================================================================
-plugin(
-    slug="i-ate-mushrooms", name="I Ate Mushrooms", vendor="Blace Plugins",
-    vendor_slug="blace-plugins", category="Blace Stylize",
-    summary=("Psychedelic trip look: cycling hue and palette remap, "
-             "kaleidoscope folding, breathing and swirl warp, melting "
-             "drips, echo trails, RGB split, glow, grain and a pulsing "
-             "vignette, animated over time."),
-    params=[
-        F("timeSpeed", "Time Speed (%)", 100, 0, 400),
-        F("timeOffset", "Time Offset (s)", 0, -60, 60),
-        F("hueCycleSpeed", "Hue Cycle Speed (%)", 25, -200, 200),
-        F("hueCycleAmount", "Hue Cycle Amount (%)", 70, 0, 100),
-        Gradient("paletteGradient", "Palette Gradient"),
-        F("paletteAmount", "Palette Remap (%)", 0, 0, 100),
-        I("kaleidoSegments", "Kaleidoscope Segments", 6, 0, 24),
-        F("kaleidoAmount", "Kaleidoscope Amount (%)", 55, 0, 100),
-        A("kaleidoRotation", "Kaleidoscope Rotation", 0),
-        F("kaleidoSpin", "Kaleidoscope Spin (%)", 12, -200, 200),
-        F("kaleidoZoom", "Kaleidoscope Zoom (%)", 100, 25, 300),
-        B("kaleidoMirror", "Kaleidoscope Mirror", True),
-        F("breathingAmount", "Breathing Amount (%)", 35, 0, 100),
-        F("breathingSpeed", "Breathing Speed (%)", 60, 0, 300),
-        F("breathingPhase", "Breathing Phase (%)", 0, 0, 100),
-        F("zoomPulse", "Zoom Pulse (%)", 18, 0, 100),
-        F("rotationWobble", "Rotation Wobble (deg)", 3, 0, 45),
-        F("warpAmount", "Warp Amount (px)", 26, 0, 120),
-        F("warpScale", "Warp Scale (%)", 35, 1, 200),
-        F("warpSpeed", "Warp Speed (%)", 50, 0, 300),
-        I("warpOctaves", "Warp Detail (octaves)", 3, 1, 6),
-        F("swirlAmount", "Swirl Amount (deg)", 18, -180, 180),
-        F("meltAmount", "Melt Amount (px)", 0, 0, 160),
-        F("meltSpeed", "Melt Speed (%)", 40, 0, 300),
-        I("echoCount", "Echo Trails", 5, 0, 8),
-        F("echoAmount", "Echo Amount (%)", 55, 0, 100),
-        F("echoZoom", "Echo Zoom (%)", 6, -50, 50),
-        A("echoRotation", "Echo Rotation", 4),
-        F("echoHueShift", "Echo Hue Shift (deg)", 18, -180, 180),
-        F("trailsFade", "Trails Fade (%)", 65, 0, 100),
-        F("rgbSplit", "RGB Split (px)", 6, 0, 60),
-        A("rgbAngle", "RGB Split Angle", 0),
-        F("rgbPulse", "RGB Pulse (%)", 35, 0, 100),
-        Pt("center", "Centre", [0.5, 0.5]),
-        I("posterizeLevels", "Posterize Levels", 0, 0, 32),
-        F("posterizeAmount", "Posterize Amount (%)", 60, 0, 100),
-        F("invertPulse", "Invert Pulse (%)", 0, 0, 100),
-        F("invertSpeed", "Invert Pulse Speed (%)", 50, 0, 300),
-        F("glowAmount", "Glow Amount (%)", 45, 0, 250),
-        F("glowThreshold", "Glow Threshold (%)", 42, 0, 100),
-        F("glowRadius", "Glow Radius (px)", 46, 0, 140),
-        E("glowQuality", "Glow Quality", QUALITY, 1),
-        F("grainAmount", "Grain Amount (%)", 14, 0, 100),
-        F("grainSize", "Grain Size (px)", 1.6, 0.5, 8),
-        F("vignetteAmount", "Vignette Amount (%)", 35, 0, 100),
-        F("vignetteSize", "Vignette Size (%)", 80, 10, 180),
-        F("vignettePulse", "Vignette Pulse (%)", 50, 0, 100),
-        C("vignetteColor", "Vignette Colour", "#12041F"),
-        I("seed", "Random Seed", 3, 0, 100000),
-    ] + grade_params(brightness=5, contrast=15, saturation=145)
-      + output_params(),
-    preset_list=presets(
-        ("Default", {}),
-        ("Gentle Trip", {"kaleidoAmount": 25, "warpAmount": 12,
-                         "saturation": 125, "echoCount": 3,
-                         "breathingAmount": 20, "glowAmount": 25}),
-        ("Full Kaleidoscope", {"kaleidoSegments": 12, "kaleidoAmount": 100,
-                               "warpAmount": 10, "echoAmount": 30,
-                               "kaleidoSpin": 30}),
-        ("Melting Walls", {"kaleidoAmount": 0, "warpAmount": 70,
-                           "warpScale": 18, "warpSpeed": 35,
-                           "breathingAmount": 55, "meltAmount": 70,
-                           "meltSpeed": 55}),
-        ("Echo Chamber", {"echoCount": 8, "echoAmount": 85,
-                          "echoZoom": 10, "echoRotation": 9,
-                          "echoHueShift": 45, "kaleidoAmount": 20}),
-        ("Acid Rainbow", {"hueCycleSpeed": 90, "saturation": 210,
-                          "contrast": 30, "rgbSplit": 14,
-                          "paletteAmount": 35, "glowAmount": 70}),
-        ("Slow Breathing", {"timeSpeed": 45, "breathingAmount": 70,
-                            "breathingSpeed": 35, "hueCycleSpeed": 10,
-                            "vignettePulse": 80, "zoomPulse": 30}),
-        ("Fractal Bloom", {"kaleidoSegments": 8, "kaleidoAmount": 85,
-                           "echoCount": 6, "echoZoom": -8,
-                           "saturation": 175, "swirlAmount": 55}),
-        ("Poster Trip", {"posterizeLevels": 6, "posterizeAmount": 90,
-                         "saturation": 190, "kaleidoAmount": 35,
-                         "grainAmount": 30}),
-        ("Invert Strobe", {"invertPulse": 65, "invertSpeed": 110,
-                           "rgbSplit": 18, "rgbPulse": 80,
-                           "contrast": 35}),
-        ("Deep Swirl", {"swirlAmount": 120, "kaleidoAmount": 15,
-                        "warpAmount": 45, "echoCount": 7,
-                        "echoRotation": -12}),
-        ("Palette Dream", {"paletteAmount": 75, "hueCycleAmount": 30,
-                           "saturation": 130, "glowAmount": 80,
-                           "vignetteColor": "#1F0530"}),
-        ("Microdose", {"amount": 55, "kaleidoAmount": 12,
-                       "warpAmount": 8, "saturation": 118,
-                       "breathingAmount": 18, "echoCount": 2}),
-        ("Overdose", {"kaleidoSegments": 16, "kaleidoAmount": 100,
-                      "warpAmount": 85, "meltAmount": 90,
-                      "hueCycleSpeed": 140, "saturation": 240,
-                      "invertPulse": 35, "glowAmount": 110}),
-    ),
-    passes=[
-        (grade_glsl("im") + """
-vec3 im_hue(vec3 rgb, float deg) {
-    vec3 hsv = fx_rgb2hsv(fx_srgb(max(rgb, vec3(0.0))));
-    hsv.x = fract(hsv.x + deg / 360.0);
-    return fx_lin(fx_hsv2rgb(hsv));
-}
-vec4 aurea_main(vec2 uv) {
-    float t = aurea.time.x * timeSpeed * 0.01 + timeOffset +
-              float(seed) * 0.37;
-    float aspect = aurea.region.z / max(aurea.region.w, 1.0);
-    vec2 p = (uv - center) * vec2(aspect, 1.0);
-    float rad = length(p);
-    float breathe = 1.0 + breathingAmount * 0.0016 *
-        sin(t * breathingSpeed * 0.045 + rad * 4.0 +
-            breathingPhase * 0.0628);
-    breathe *= 1.0 + zoomPulse * 0.0009 *
-        sin(t * breathingSpeed * 0.03 + 1.7);
-    vec2 q = p * breathe;
-    q = fx_rot(q, rotationWobble * 0.01745 *
-               sin(t * breathingSpeed * 0.025));
-    q = fx_rot(q, swirlAmount * 0.01745 * exp(-rad * 2.2) *
-               (0.6 + 0.4 * sin(t * 0.35)));
-    float segs = floor(kaleidoSegments + 0.5);
-    if (segs >= 2.0 && kaleidoAmount > 0.5) {
-        float seg = 6.2831853 / segs;
-        float ang = atan(q.y, q.x) + kaleidoRotation +
-                    t * kaleidoSpin * 0.004;
-        ang = mod(ang, seg);
-        if (kaleidoMirror > 0.5) ang = abs(ang - seg * 0.5);
-        vec2 kq = vec2(cos(ang), sin(ang)) * length(q) *
-                  (100.0 / max(kaleidoZoom, 1.0));
-        q = mix(q, kq, kaleidoAmount * 0.01);
-    }
-    vec2 warpUv = q * warpScale * 0.06;
-    int oct = int(floor(warpOctaves + 0.5));
-    float w1 = fx_fbm(warpUv + vec2(t * warpSpeed * 0.012, 0.0), oct);
-    float w2 = fx_fbm(warpUv + vec2(5.2, 1.3 - t * warpSpeed * 0.01), oct);
-    vec2 warpOff = (vec2(w1, w2) - 0.5) * fx_uv(vec2(warpAmount));
-    float melt = fx_noise(vec2(uv.x * 26.0 + float(seed),
-                               t * meltSpeed * 0.02));
-    warpOff.y += melt * melt * fx_uv(vec2(meltAmount)).y;
-    vec2 baseUv = center + q / vec2(aspect, 1.0) + warpOff;
-    float splitPulse = 1.0 + rgbPulse * 0.01 *
-        sin(t * breathingSpeed * 0.05);
-    vec2 splitOff = fx_dir(rgbAngle) * fx_uv(vec2(rgbSplit * splitPulse));
-    vec4 colR = fx_straight(fx_src(baseUv + splitOff));
-    vec4 colB = fx_straight(fx_src(baseUv - splitOff));
-    vec4 acc = fx_straight(fx_src(baseUv));
-    acc.rgb = vec3(colR.r, acc.g, colB.b);
-    float wSum = 1.0;
-    float weight = echoAmount * 0.01;
-    vec2 eUv = baseUv;
-    for (int i = 0; i < 8; ++i) {
-        if (float(i) >= floor(echoCount + 0.5)) break;
-        vec2 ep = fx_rot(eUv - center, echoRotation) *
-                  (1.0 - echoZoom * 0.01);
-        eUv = center + ep;
-        vec4 echo = fx_straight(fx_src(eUv));
-        echo.rgb = im_hue(echo.rgb, echoHueShift * float(i + 1));
-        acc += echo * weight;
-        wSum += weight;
-        weight *= trailsFade * 0.01;
-    }
-    acc /= max(wSum, 0.001);
-    float cycle = t * hueCycleSpeed * 0.32 * hueCycleAmount * 0.01;
-    vec3 rgb = im_hue(acc.rgb, cycle);
-    if (paletteAmount > 0.5) {
-        float lum = clamp(fx_luma(rgb), 0.0, 1.0);
-        vec3 pal = paletteGradient(lum).rgb;
-        rgb = mix(rgb, pal * (0.35 + lum), paletteAmount * 0.01);
-    }
-    if (posterizeLevels > 0.5) {
-        float lv = floor(posterizeLevels + 0.5);
-        vec3 post = floor(clamp(fx_srgb(rgb), 0.0, 1.0) * lv) /
-                    max(lv - 1.0, 1.0);
-        rgb = mix(rgb, fx_lin(post), posterizeAmount * 0.01);
-    }
-    float inv = invertPulse * 0.01 *
-        (0.5 + 0.5 * sin(t * invertSpeed * 0.06));
-    rgb = mix(rgb, vec3(1.0) - clamp(rgb, 0.0, 1.0), inv);
-    return vec4(max(rgb, vec3(0.0)), acc.a);
-}
-""", None, ()),
-        (grade_glsl("im") + """
-vec4 aurea_main(vec2 uv) {
-    vec4 blurred = fx_blur_tex(fxa, uv, glowRadius, im_taps(glowQuality));
-    vec4 bright = fx_bright(fx_straight(blurred),
-                            glowThreshold * 0.01, 0.3);
-    return vec4(max(bright.rgb, vec3(0.0)), bright.a);
-}
-""", 0.25, ("fxa",)),
-        (grade_glsl("im") + """
-vec4 aurea_main(vec2 uv) {
-    vec4 orig = fx_straight(fx_src(uv));
-    vec4 trip = textureLod(fxa, uv, 0.0);
-    vec4 glow = textureLod(fxb, uv, 0.0);
-    float t = aurea.time.x * timeSpeed * 0.01 + timeOffset;
-    vec3 rgb = trip.rgb + glow.rgb * glowAmount * 0.008;
-    vec2 cell = floor(fx_px(uv) / max(grainSize, 0.25)) +
-                vec2(floor(aurea.time.y) * 13.0, float(seed));
-    rgb += vec3(fx_hash(cell) - 0.5) * grainAmount * 0.0028;
-    float aspect = aurea.region.z / max(aurea.region.w, 1.0);
-    float rad = length((uv - center) * vec2(aspect, 1.0));
-    float pulse = 0.7 + 0.3 * sin(t * breathingSpeed * 0.045) *
-                  vignettePulse * 0.01;
-    float vig = smoothstep(vignetteSize * 0.006, vignetteSize * 0.014,
-                           rad) * vignetteAmount * 0.01 * pulse;
-    rgb = mix(rgb, vignetteColor.rgb, clamp(vig, 0.0, 0.95));
-    rgb = im_grade(rgb);
-    return im_finish(orig, rgb, trip.a);
-}
-""", None, ("fxa", "fxb")),
-    ],
-    margin=220,
-)
-
-# ==========================================================================
-# 3. Mask Prompter (Blace Plugins) -- honest shader approximation, no AI
-# ==========================================================================
-def _prompt_params():
-    out = []
-    spots = [(0.5, 0.45), (0.38, 0.6), (0.62, 0.55),
-             (0.12, 0.15), (0.88, 0.85), (0.5, 0.12)]
-    modes = [1, 1, 0, 2, 0, 0]
-    for i, (xy, md) in enumerate(zip(spots, modes), start=1):
-        out.append(Pt(f"prompt{i}", f"Prompt {i} Point", list(xy)))
-        out.append(E(f"prompt{i}Mode", f"Prompt {i} Mode",
-                     ["Off", "Include", "Exclude"], md))
-    return out
-
-
-plugin(
-    slug="mask-prompter", name="Mask Prompter", vendor="Blace Plugins",
-    vendor_slug="blace-plugins", category="Blace Keying",
-    summary=("Point-prompt matte approximation: six include/exclude "
-             "prompts sample colour, hue, luma and texture and build a "
-             "soft matte with spatial falloff, edge refine, feather, "
-             "decontamination and background treatment. Shader "
-             "approximation only - no AI model runs in AUREA."),
-    params=[
-        E("viewMode", "View", ["Result", "Matte", "Overlay", "Alpha",
-                               "Split Compare"], 0),
-    ] + _prompt_params() + [
-        F("sampleRadius", "Sample Radius (px)", 6, 0, 40),
-        F("tolerance", "Tolerance (%)", 32, 0, 100),
-        F("softness", "Softness (%)", 35, 0, 100),
-        F("falloffCurve", "Falloff Curve", 1.2, 0.3, 4.0),
-        F("colorWeight", "Colour Weight (%)", 100, 0, 300),
-        F("lumaWeight", "Luma Weight (%)", 60, 0, 300),
-        F("chromaWeight", "Chroma Weight (%)", 70, 0, 300),
-        F("hueWeight", "Hue Weight (%)", 45, 0, 300),
-        F("satWeight", "Saturation Weight (%)", 40, 0, 300),
-        F("textureWeight", "Texture Weight (%)", 35, 0, 300),
-        F("spatialFalloff", "Spatial Falloff (%)", 25, 0, 100),
-        F("spatialRadius", "Spatial Radius (%)", 65, 5, 200),
-        F("includeStrength", "Include Strength (%)", 100, 0, 200),
-        F("excludeStrength", "Exclude Strength (%)", 100, 0, 200),
-        F("matteContrast", "Matte Contrast (%)", 20, -100, 300),
-        F("matteGamma", "Matte Gamma", 1.0, 0.2, 3.0),
-        F("matteBlackClip", "Matte Black Clip (%)", 4, 0, 60),
-        F("matteWhiteClip", "Matte White Clip (%)", 96, 40, 100),
-        B("invertMatte", "Invert Matte", False),
-        F("edgeRefine", "Edge Refine (px)", 0, -50, 50),
-        F("edgeBlur", "Edge Blur (px)", 3, 0, 40),
-        F("featherAmount", "Feather Amount (%)", 45, 0, 100),
-        F("featherRadius", "Feather Radius (px)", 9, 0, 60),
-        F("decontaminate", "Decontaminate Edge (%)", 35, 0, 100),
-        F("spillSuppression", "Spill Suppression (%)", 25, 0, 100),
-        F("backgroundOpacity", "Background Opacity (%)", 0, 0, 100),
-        F("backgroundDim", "Background Dim (%)", 70, 0, 100),
-        F("backgroundBlur", "Background Blur (px)", 0, 0, 60),
-        F("backgroundSaturation", "Background Saturation (%)", 55, 0, 200),
-        C("backgroundTint", "Background Tint", "#24304A"),
-        F("backgroundTintAmount", "Background Tint Amount (%)", 0, 0, 100),
-        C("overlayColor", "Overlay Colour", "#22CC66"),
-        F("overlayOpacity", "Overlay Opacity (%)", 55, 0, 100),
-        B("overlayEdgeOnly", "Overlay Edge Only", False),
-        F("edgeGlowAmount", "Edge Glow (%)", 0, 0, 200),
-        C("edgeGlowColor", "Edge Glow Colour", "#7FE7FF"),
-        F("edgeGlowWidth", "Edge Glow Width (px)", 6, 0, 40),
-        B("showPrompts", "Show Prompt Points", True),
-        F("promptDotSize", "Prompt Dot Size (px)", 7, 1, 40),
-        F("splitPosition", "Split Position (%)", 50, 0, 100),
-        F("ditherAmount", "Matte Dither (%)", 3, 0, 50),
-    ] + grade_params() + output_params(),
-    preset_list=presets(
-        ("Default", {}),
-        ("Tight Subject", {"tolerance": 18, "softness": 18,
-                           "matteContrast": 60, "edgeRefine": -4,
-                           "featherAmount": 25}),
-        ("Loose Selection", {"tolerance": 52, "softness": 60,
-                             "edgeBlur": 8, "featherRadius": 18}),
-        ("Colour Only", {"lumaWeight": 0, "textureWeight": 0,
-                         "colorWeight": 160, "chromaWeight": 120,
-                         "hueWeight": 90}),
-        ("Luma Key", {"colorWeight": 10, "chromaWeight": 0,
-                      "hueWeight": 0, "lumaWeight": 220,
-                      "tolerance": 25}),
-        ("Texture Match", {"textureWeight": 170, "colorWeight": 55,
-                           "tolerance": 38, "sampleRadius": 12}),
-        ("Local Prompt", {"spatialFalloff": 85, "spatialRadius": 38,
-                          "tolerance": 45}),
-        ("Strong Exclude", {"excludeStrength": 180,
-                            "includeStrength": 90, "softness": 25}),
-        ("Matte Check", {"viewMode": 1, "matteContrast": 40,
-                         "showPrompts": False, "matteBlackClip": 10,
-                         "matteWhiteClip": 90, "featherAmount": 20}),
-        ("Overlay Check", {"viewMode": 2, "overlayOpacity": 70}),
-        ("Edge Outline", {"viewMode": 2, "overlayEdgeOnly": True,
-                          "overlayOpacity": 95, "edgeGlowAmount": 80}),
-        ("Dim Background", {"backgroundOpacity": 100, "backgroundDim": 85,
-                            "edgeBlur": 5, "backgroundSaturation": 35}),
-        ("Blurred Background", {"backgroundOpacity": 100,
-                                "backgroundBlur": 34,
-                                "backgroundDim": 25,
-                                "backgroundTintAmount": 30}),
-        ("Alpha Preview", {"viewMode": 3, "featherAmount": 60}),
-    ),
-    passes=[
-        (grade_glsl("mp") + """
-vec3 mp_cols[6];
-float mp_detail[6];
-vec3 mp_sample(vec2 pt) {
-    vec2 o = fx_uv(vec2(sampleRadius));
-    vec3 s = fx_straight(fx_src(pt)).rgb;
-    s += fx_straight(fx_src(pt + vec2(o.x, 0.0))).rgb;
-    s += fx_straight(fx_src(pt - vec2(o.x, 0.0))).rgb;
-    s += fx_straight(fx_src(pt + vec2(0.0, o.y))).rgb;
-    s += fx_straight(fx_src(pt - vec2(0.0, o.y))).rgb;
-    return s * 0.2;
-}
-float mp_detail_at(vec2 pt) {
-    vec2 o = fx_uv(vec2(3.0));
-    float c = fx_luma(fx_straight(fx_src(pt)).rgb);
-    float n = fx_luma(fx_straight(fx_src(pt + vec2(o.x, 0.0))).rgb) +
-              fx_luma(fx_straight(fx_src(pt - vec2(o.x, 0.0))).rgb) +
-              fx_luma(fx_straight(fx_src(pt + vec2(0.0, o.y))).rgb) +
-              fx_luma(fx_straight(fx_src(pt - vec2(0.0, o.y))).rgb);
-    return abs(c - n * 0.25);
-}
-float mp_score(vec3 rgb, float detail, vec3 promptCol, float promptDetail,
-               vec2 promptPt, vec2 uv) {
-    vec3 d = rgb - promptCol;
-    float lumD = fx_luma(rgb) - fx_luma(promptCol);
-    vec3 chrD = (rgb - vec3(fx_luma(rgb))) -
-                (promptCol - vec3(fx_luma(promptCol)));
-    vec3 hsvA = fx_rgb2hsv(fx_srgb(rgb));
-    vec3 hsvB = fx_rgb2hsv(fx_srgb(promptCol));
-    float hueD = abs(hsvA.x - hsvB.x);
-    hueD = min(hueD, 1.0 - hueD) * min(hsvA.y, hsvB.y) * 2.0;
-    float satD = hsvA.y - hsvB.y;
-    float texD = detail - promptDetail;
-    float dist = sqrt(dot(d, d) * colorWeight * 0.01 +
-                      lumD * lumD * lumaWeight * 0.03 +
-                      dot(chrD, chrD) * chromaWeight * 0.02 +
-                      hueD * hueD * hueWeight * 0.05 +
-                      satD * satD * satWeight * 0.03 +
-                      texD * texD * textureWeight * 0.6);
-    float tol = tolerance * 0.008;
-    float soft = max(softness * 0.006, 0.001);
-    float score = 1.0 - smoothstep(tol, tol + soft, dist);
-    score = pow(clamp(score, 0.0, 1.0), max(falloffCurve, 0.05));
-    float aspect = aurea.region.z / max(aurea.region.w, 1.0);
-    float sd = length((uv - promptPt) * vec2(aspect, 1.0));
-    float spatial = exp(-sd * sd /
-                        max(spatialRadius * 0.01, 0.05) /
-                        max(spatialRadius * 0.01, 0.05));
-    score *= mix(1.0, spatial, spatialFalloff * 0.01);
-    return score;
-}
-vec4 aurea_main(vec2 uv) {
-    vec2 pts[6];
-    pts[0] = prompt1; pts[1] = prompt2; pts[2] = prompt3;
-    pts[3] = prompt4; pts[4] = prompt5; pts[5] = prompt6;
-    float modes[6];
-    modes[0] = prompt1Mode; modes[1] = prompt2Mode; modes[2] = prompt3Mode;
-    modes[3] = prompt4Mode; modes[4] = prompt5Mode; modes[5] = prompt6Mode;
-    for (int i = 0; i < 6; ++i) {
-        if (modes[i] > 0.5) {
-            mp_cols[i] = mp_sample(pts[i]);
-            mp_detail[i] = mp_detail_at(pts[i]);
-        } else {
-            mp_cols[i] = vec3(0.0);
-            mp_detail[i] = 0.0;
-        }
-    }
-    vec4 orig = fx_straight(fx_src(uv));
-    float detail = mp_detail_at(uv);
-    float inc = 0.0; float exc = 0.0;
-    for (int i = 0; i < 6; ++i) {
-        int md = int(floor(modes[i] + 0.5));
-        if (md == 1) inc = max(inc, mp_score(orig.rgb, detail,
-                                             mp_cols[i], mp_detail[i],
-                                             pts[i], uv));
-        else if (md == 2) exc = max(exc, mp_score(orig.rgb, detail,
-                                                  mp_cols[i], mp_detail[i],
-                                                  pts[i], uv));
-    }
-    inc = clamp(inc * includeStrength * 0.01, 0.0, 1.0);
-    exc = clamp(exc * excludeStrength * 0.01, 0.0, 1.0);
-    float matte = inc * (1.0 - exc);
-    matte = pow(clamp(matte, 0.0, 1.0), max(matteGamma, 0.05));
-    matte = clamp((matte - 0.5) * (1.0 + matteContrast * 0.01) + 0.5,
-                  0.0, 1.0);
-    float lo = matteBlackClip * 0.01;
-    float hi = max(matteWhiteClip * 0.01, lo + 0.01);
-    matte = clamp((matte - lo) / (hi - lo), 0.0, 1.0);
-    if (invertMatte > 0.5) matte = 1.0 - matte;
-    matte += (fx_hash(fx_px(uv) + 4.0) - 0.5) *
-             ditherAmount * 0.002;
-    return vec4(orig.rgb, clamp(matte, 0.0, 1.0) * orig.a);
-}
-""", None, ()),
-        (grade_glsl("mp") + """
-float mp_matte_at(vec2 uv) {
-    return textureLod(fxa, uv, 0.0).a;
-}
-vec4 aurea_main(vec2 uv) {
-    vec4 orig = fx_straight(fx_src(uv));
-    float matte = mp_matte_at(uv);
-    float reach = max(featherRadius, max(edgeBlur, abs(edgeRefine)));
-    float sum = matte; float hi = matte; float lo = matte;
-    for (int i = 0; i < 8; ++i) {
-        float ang = float(i) * AUREA_PI * 0.25;
-        vec2 off = fx_uv(vec2(cos(ang), sin(ang)) * max(reach, 0.5));
-        float n = mp_matte_at(uv + off);
-        sum += n; hi = max(hi, n); lo = min(lo, n);
-    }
-    float avg = sum / 9.0;
-    matte = mix(matte, avg, clamp(featherAmount * 0.008 +
-                                  edgeBlur * 0.012, 0.0, 0.9));
-    if (edgeRefine > 0.0)
-        matte = mix(matte, hi, clamp(edgeRefine * 0.02, 0.0, 1.0));
-    else if (edgeRefine < 0.0)
-        matte = mix(matte, lo, clamp(-edgeRefine * 0.02, 0.0, 1.0));
-    matte = clamp(matte, 0.0, 1.0);
-    float edgeBand = clamp((hi - lo) * 1.6, 0.0, 1.0) *
-                     (0.35 + 0.65 * matte * (1.0 - matte) * 4.0);
-    vec3 fg = orig.rgb;
-    float fgLum = fx_luma(fg);
-    fg = mix(fg, vec3(fgLum),
-             edgeBand * decontaminate * 0.006);
-    float spillCap = max(fg.r, max(fg.g, fg.b));
-    fg = mix(fg, vec3(min(fg.r, spillCap), min(fg.g, spillCap),
-                       min(fg.b, spillCap)),
-             edgeBand * spillSuppression * 0.004);
-    vec3 bg = orig.rgb;
-    if (backgroundBlur > 0.5) {
-        vec4 blurred = fx_blur_src(uv, backgroundBlur, 24);
-        bg = fx_straight(blurred).rgb;
-    }
-    bg = mix(vec3(fx_luma(bg)), bg, backgroundSaturation * 0.01);
-    bg = mix(bg, backgroundTint.rgb, backgroundTintAmount * 0.01);
-    bg *= 1.0 - backgroundDim * 0.01;
-    int view = int(floor(viewMode + 0.5));
-    vec3 rgb; float alpha;
-    if (view == 1) {
-        rgb = vec3(matte); alpha = 1.0;
-    } else if (view == 2) {
-        float ov = overlayEdgeOnly > 0.5 ? edgeBand : matte;
-        rgb = mix(orig.rgb, overlayColor.rgb,
-                  clamp(ov, 0.0, 1.0) * overlayOpacity * 0.01);
-        alpha = orig.a;
-    } else if (view == 3) {
-        vec2 cell = floor(fx_px(uv) / 18.0);
-        float chk = mod(cell.x + cell.y, 2.0);
-        vec3 checker = mix(vec3(0.16), vec3(0.42), chk);
-        rgb = mix(fx_lin(checker), fg, matte);
-        alpha = 1.0;
-    } else {
-        rgb = mix(bg, fg, matte);
-        alpha = mix(orig.a * backgroundOpacity * 0.01, orig.a, matte);
-        if (view == 4 && uv.x < splitPosition * 0.01) {
-            rgb = vec3(matte); alpha = 1.0;
-        }
-    }
-    if (edgeGlowAmount > 0.5 && view != 1) {
-        vec2 go = fx_uv(vec2(max(edgeGlowWidth, 0.5)));
-        float glowMatte = (mp_matte_at(uv + vec2(go.x, 0.0)) +
-                           mp_matte_at(uv - vec2(go.x, 0.0)) +
-                           mp_matte_at(uv + vec2(0.0, go.y)) +
-                           mp_matte_at(uv - vec2(0.0, go.y))) * 0.25;
-        float rim = clamp(glowMatte - matte, 0.0, 1.0) + edgeBand * 0.5;
-        rgb += edgeGlowColor.rgb * rim * edgeGlowAmount * 0.008;
-        alpha = max(alpha, clamp(rim * edgeGlowAmount * 0.01, 0.0, 1.0));
-    }
-    if (showPrompts > 0.5 && view != 1) {
-        vec2 px = fx_px(uv);
-        vec2 pts[6];
-        pts[0] = prompt1; pts[1] = prompt2; pts[2] = prompt3;
-        pts[3] = prompt4; pts[4] = prompt5; pts[5] = prompt6;
-        float modes[6];
-        modes[0] = prompt1Mode; modes[1] = prompt2Mode;
-        modes[2] = prompt3Mode; modes[3] = prompt4Mode;
-        modes[4] = prompt5Mode; modes[5] = prompt6Mode;
-        for (int i = 0; i < 6; ++i) {
-            int md = int(floor(modes[i] + 0.5));
-            if (md == 0) continue;
-            float dd = length(px - fx_px(pts[i]));
-            if (dd < promptDotSize) {
-                vec3 dotCol = md == 1 ? fx_lin(vec3(0.1, 0.9, 0.3))
-                                      : fx_lin(vec3(0.95, 0.15, 0.1));
-                float ring = smoothstep(promptDotSize,
-                                        promptDotSize - 2.0, dd);
-                float hole = smoothstep(promptDotSize * 0.45,
-                                        promptDotSize * 0.3, dd);
-                rgb = mix(rgb, dotCol, ring);
-                rgb = mix(rgb, vec3(1.0), hole * 0.85);
-                alpha = max(alpha, ring);
-            }
-        }
-    }
-    rgb = mp_grade(rgb);
-    return mp_finish(orig, rgb, alpha);
-}
-""", None, ("fxa",)),
     ],
     margin=96,
 )
 
 # ==========================================================================
-# 4. Nitrate (FilmConvert)
+# 2. I Ate Mushrooms (Blace Plugins)
+# Original order: Mode, Ingredients (class + influence), Noise (loopable
+# 360deg offset + seed), Resolution, Variety, Content/Noise Multiplicator
+# + Addition, Scaling, Interpolation, Superresolution, Automatic keying.
+# Procedural latent-field generator: ingredient fields blend in field space
+# (morphing, not crossfade), colourised after. Honest AI approximation.
 # ==========================================================================
+INGREDIENTS = ["Animal", "Bird", "Landscape", "Food", "Object",
+               "Abstract", "Underwater", "Botanical"]
+plugin(
+    slug="i-ate-mushrooms", name="I Ate Mushrooms", vendor="Blace Plugins",
+    vendor_slug="blace-plugins", category="Blace Stylize",
+    summary=("Generates bizarre, hypnotic, loopable morphing imagery from "
+             "mixed ingredient classes and loopable noise, with Variety, "
+             "Content/Noise sliders, resolution and interpolation modes. "
+             "Shader approximation only - no AI model runs in AUREA."),
+    params=[
+        E("mode", "Mode", ["Generated", "Neural Transition",
+                           "Frame Interpolation", "Text-to-Image"], 0),
+        E("class1", "Ingredients > Class 1", INGREDIENTS, 0),
+        F("influence1", "Class 1 Influence (%)", 70, 0, 100),
+        E("class2", "Ingredients > Class 2", INGREDIENTS, 5),
+        F("influence2", "Class 2 Influence (%)", 45, 0, 100),
+        E("class3", "Ingredients > Class 3", INGREDIENTS, 2),
+        F("influence3", "Class 3 Influence (%)", 25, 0, 100),
+        E("class4", "Ingredients > Class 4", INGREDIENTS, 7),
+        F("influence4", "Class 4 Influence (%)", 0, 0, 100),
+        E("noiseType", "Noise", ["Generated", "Custom Layer"], 0),
+        Layer("customNoise", "Custom Noise Layer"),
+        A("noiseOffset", "Noise Offset (deg, loops)", 0),
+        F("animationSpeed", "Animation Speed", 0.25, 0, 2.0),
+        I("seed", "Seed", 11, 0, 9999),
+        F("noiseStrength", "Noise Strength (%)", 55, 0, 100),
+        E("resolution", "Resolution", ["Low", "Medium", "High", "Full"], 2),
+        F("variety", "Variety (%)", 55, 0, 100),
+        F("contentMultiplicator", "Content Multiplicator", 1.0, 0.2, 2.5),
+        F("contentAddition", "Content Addition", 0.0, -1.0, 1.0),
+        F("noiseMultiplicator", "Noise Multiplicator", 1.0, 0.2, 2.5),
+        F("noiseAddition", "Noise Addition", 0.0, -1.0, 1.0),
+        F("scaling", "Scaling (%)", 100, 40, 220),
+        Pt("offsetPoint", "Offset", [0.5, 0.5]),
+        E("interpolation", "Interpolation",
+          ["Nearest", "Bilinear", "Bicubic"], 1),
+        B("superresolution", "Use Superresolution", True),
+        F("detailAmount", "Detail Amount (%)", 45, 0, 100),
+        B("automaticKeying", "Automatic Keying", False),
+        F("keyThreshold", "Key Threshold (%)", 35, 0, 90),
+        F("keySoftness", "Key Softness (%)", 25, 1, 80),
+        F("sourceAmount", "Source Footage (%)", 18, 0, 100),
+        F("sourceWarp", "Source Warp (%)", 45, 0, 100),
+        Gradient("paletteGradient", "Palette"),
+        F("paletteAmount", "Palette Amount (%)", 35, 0, 100),
+        F("colourCycle", "Colour Cycle (deg)", 0, -180, 180),
+        F("bands", "Colour Bands", 0, 0, 16),
+        F("warpAmount", "Latent Warp (%)", 55, 0, 100),
+        F("warpScale", "Latent Warp Scale", 2.2, 0.5, 6.0),
+        F("glowAmount", "Glow (%)", 22, 0, 100),
+        F("glowThreshold", "Glow Threshold (%)", 55, 0, 95),
+        F("grainAmount", "Grain (%)", 8, 0, 60),
+        F("grainSize", "Grain Size (px)", 1.6, 0.5, 5.0),
+        F("vignetteAmount", "Vignette (%)", 18, 0, 80),
+    ] + grade_params() + output_params(),
+    preset_list=presets(
+        ("Default", {}),
+        ("Animal Dream", {"class1": 0, "influence1": 85, "class2": 7,
+                          "influence2": 35, "variety": 45}),
+        ("Bird Fusion", {"class1": 1, "influence1": 80, "class2": 6,
+                         "influence2": 40, "colourCycle": 40}),
+        ("Landscape Trip", {"class1": 2, "influence1": 85, "class2": 5,
+                            "influence2": 30, "animationSpeed": 0.12}),
+        ("Food Hallucination", {"class1": 3, "influence1": 80,
+                                "class2": 0, "influence2": 45,
+                                "variety": 70}),
+        ("Abstract Corners", {"class1": 5, "influence1": 90,
+                              "class2": 4, "influence2": 50,
+                              "contentMultiplicator": 1.6,
+                              "noiseMultiplicator": 1.5}),
+        ("Underwater Botanical", {"class1": 6, "influence1": 75,
+                                  "class2": 7, "influence2": 55,
+                                  "colourCycle": -50}),
+        ("Neural Transition", {"mode": 1, "sourceAmount": 65,
+                               "sourceWarp": 70, "paletteAmount": 55}),
+        ("Frame Melt", {"mode": 2, "sourceAmount": 80,
+                        "sourceWarp": 85, "animationSpeed": 0.5}),
+        ("Text Prompt Look", {"mode": 3, "class1": 0, "influence1": 95,
+                              "influence2": 10, "influence3": 0,
+                              "automaticKeying": True}),
+        ("Blocky Low Res", {"resolution": 0, "interpolation": 0,
+                            "superresolution": False, "scaling": 130}),
+        ("Smooth Superres", {"resolution": 1, "interpolation": 2,
+                             "detailAmount": 75, "glowAmount": 35}),
+        ("Microdose", {"variety": 25, "noiseStrength": 25,
+                       "sourceAmount": 45, "glowAmount": 10,
+                       "animationSpeed": 0.1}),
+        ("Overdose", {"variety": 95, "noiseStrength": 95,
+                      "contentMultiplicator": 2.0,
+                      "noiseMultiplicator": 2.0, "bands": 9,
+                      "animationSpeed": 0.8, "glowAmount": 45}),
+    ),
+    passes=[
+        (FINISH + """
+float mu_field(vec2 p, float cls, vec2 phase) {
+    int c = int(floor(cls + 0.5));
+    vec2 q = p + phase;
+    if (c == 0) {  // Animal: cellular spots in fur-like fbm
+        vec2 id; float edge;
+        float v = fx_voronoi(q * 2.6, id, edge);
+        float spot = smoothstep(0.85, 0.15, v);
+        return clamp(spot * 0.75 + fx_fbm(q * 3.0, 4) * 0.55, 0.0, 1.0);
+    }
+    if (c == 1) {  // Bird: ridged feather barbs
+        float w = fx_fbm(q * 2.0, 4);
+        float barb = abs(sin((q.x * 3.0 + q.y * 7.0 + w * 9.0) * 3.14159));
+        return clamp(pow(1.0 - barb, 1.6) * 0.8 + w * 0.45, 0.0, 1.0);
+    }
+    if (c == 2) {  // Landscape: warped strata
+        float w = fx_fbm(q * 1.8, 5);
+        float strata = 0.5 + 0.5 * sin((q.y * 4.5 + w * 7.0) * 3.14159);
+        return clamp(strata * 0.55 + w * 0.65, 0.0, 1.0);
+    }
+    if (c == 3) {  // Food: soft blobs
+        vec2 id; float edge;
+        float v = fx_voronoi(q * 1.9, id, edge);
+        return clamp(smoothstep(0.95, 0.05, v) * 0.85 +
+                     fx_fbm(q * 2.4, 3) * 0.35, 0.0, 1.0);
+    }
+    if (c == 4) {  // Object: faceted cells
+        vec2 id; float edge;
+        float v = fx_voronoi(q * 2.2, id, edge);
+        float facet = fx_hash(id * 1.7);
+        return clamp(facet * 0.75 + smoothstep(0.02, 0.22, edge) * 0.4,
+                     0.0, 1.0);
+    }
+    if (c == 6) {  // Underwater: caustic interference
+        float a = sin(q.x * 9.0 + fx_fbm(q * 2.6, 3) * 12.0);
+        float b = sin(q.y * 8.0 - fx_fbm(q * 2.2 + 4.7, 3) * 12.0);
+        return clamp(pow(abs(a * b), 1.8) * 1.15, 0.0, 1.0);
+    }
+    if (c == 7) {  // Botanical: branching ridges
+        float w = fx_fbm(q * 2.8, 5);
+        float branch = pow(1.0 - abs(w * 2.0 - 1.0), 3.0);
+        float leaf = fx_fbm(q * 5.0, 3);
+        return clamp(branch * 0.85 + leaf * 0.4, 0.0, 1.0);
+    }
+    // Abstract: ridged multifractal
+    float w = fx_fbm(q * 2.4, 5);
+    float ridge = pow(1.0 - abs(w * 2.0 - 1.0), 2.2);
+    return clamp(ridge * 0.8 + fx_fbm(q * 6.0, 3) * 0.45, 0.0, 1.0);
+}
+vec3 mu_palette(float cls) {
+    int c = int(floor(cls + 0.5));
+    if (c == 0) return vec3(0.85, 0.45, 0.18);
+    if (c == 1) return vec3(0.15, 0.55, 0.90);
+    if (c == 2) return vec3(0.25, 0.60, 0.35);
+    if (c == 3) return vec3(0.95, 0.55, 0.20);
+    if (c == 4) return vec3(0.55, 0.50, 0.85);
+    if (c == 6) return vec3(0.10, 0.65, 0.75);
+    if (c == 7) return vec3(0.30, 0.75, 0.30);
+    return vec3(0.80, 0.25, 0.75);
+}
+vec4 aurea_main(vec2 uv) {
+    float aspect = aurea.region.z / max(aurea.region.w, 1.0);
+    vec2 p = (uv - offsetPoint) * vec2(aspect, 1.0) *
+             (3.2 * 100.0 / max(scaling, 10.0)) + 0.5;
+    float cells = 220.0;
+    int res = int(floor(resolution + 0.5));
+    if (res == 0) cells = 56.0;
+    else if (res == 1) cells = 110.0;
+    else if (res == 2) cells = 180.0;
+    vec2 gp = p * cells;
+    int interp = int(floor(interpolation + 0.5));
+    if (interp == 0) p = (floor(gp) + 0.5) / cells;
+    else if (interp == 2) {
+        vec2 f = fract(gp);
+        vec2 s = f * f * (3.0 - 2.0 * f);
+        s = s * s * (3.0 - 2.0 * s);
+        p = (floor(gp) + s) / cells;
+    } else {
+        vec2 f = fract(gp);
+        p = (floor(gp) + f * f * (3.0 - 2.0 * f)) / cells;
+    }
+    float ang = noiseOffset + aurea.time.x * animationSpeed *
+                6.2831853;
+    vec2 phase = vec2(cos(ang), sin(ang)) *
+                 (0.35 + noiseStrength * 0.022) * noiseMultiplicator +
+                 vec2(noiseAddition * 1.7, -noiseAddition * 1.3) +
+                 vec2(float(seed) * 0.137, float(seed) * 0.071);
+    if (noiseType > 0.5 && customNoise_connected) {
+        vec4 cn = fx_straight(textureLod(customNoise, uv, 0.0));
+        phase += (cn.rg - 0.5) * 2.4 * noiseMultiplicator;
+    }
+    vec2 warp = vec2(fx_fbm(p * warpScale + phase, 4),
+                     fx_fbm(p * warpScale - phase + 7.3, 4)) - 0.5;
+    vec2 wp = p + warp * warpAmount * 0.028 * noiseMultiplicator;
+    float w1 = influence1; float w2 = influence2;
+    float w3 = influence3; float w4 = influence4;
+    if (mode > 2.5) { w1 *= 2.2; w2 *= 0.35; w3 *= 0.35; w4 *= 0.35; }
+    float wSum = w1 + w2 + w3 + w4 + 0.001;
+    float field = (mu_field(wp, class1, phase) * w1 +
+                   mu_field(wp * 1.13 + 2.1, class2, phase * 0.8) * w2 +
+                   mu_field(wp * 0.87 - 1.4, class3, -phase) * w3 +
+                   mu_field(wp * 1.31 + 4.2, class4, phase * 1.2) * w4)
+                  / wSum;
+    vec3 tint = (mu_palette(class1) * w1 + mu_palette(class2) * w2 +
+                 mu_palette(class3) * w3 + mu_palette(class4) * w4) / wSum;
+    field = clamp((field - 0.5) * contentMultiplicator + 0.5 +
+                  contentAddition * 0.45, 0.0, 1.0);
+    float truncAmt = 0.55 + variety * 0.016;
+    field = clamp(0.5 + tanh((field - 0.5) * 2.0 * truncAmt) * 0.62,
+                  0.0, 1.0);
+    float detail = fx_fbm(p * 14.0 + phase * 2.0, 3);
+    if (superresolution > 0.5)
+        field = clamp(field + (detail - 0.5) * detailAmount * 0.006,
+                      0.0, 1.0);
+    float banded = field;
+    if (bands > 0.5) {
+        float nb = floor(bands + 0.5);
+        banded = mix(field, floor(field * nb) / max(nb - 1.0, 1.0),
+                     0.72);
+    }
+    vec3 hsv = vec3(fract(0.72 - banded * 0.85 + colourCycle / 360.0),
+                    clamp(0.45 + banded * 0.55, 0.0, 1.0),
+                    clamp(0.12 + banded * 1.05, 0.0, 1.0));
+    vec3 gen = fx_lin(fx_hsv2rgb(hsv));
+    gen = mix(gen, gen * tint * 1.9, 0.42);
+    gen = mix(gen, paletteGradient(clamp(banded, 0.0, 1.0)).rgb,
+              paletteAmount * 0.01);
+    float alpha = 1.0;
+    if (automaticKeying > 0.5) {
+        float soft = max(keySoftness * 0.01, 0.01);
+        alpha = smoothstep(keyThreshold * 0.01,
+                           keyThreshold * 0.01 + soft, field);
+    }
+    return vec4(gen, alpha);
+}
+""", None, ()),
+        (FINISH + GRADE + """
+vec4 aurea_main(vec2 uv) {
+    vec4 orig = fx_straight(fx_src(uv));
+    vec4 gen = textureLod(fxa, uv, 0.0);
+    vec3 rgb = gen.rgb;
+    float alpha = gen.a;
+    int md = int(floor(mode + 0.5));
+    vec2 flow = vec2(fx_fbm(uv * 3.0 + aurea.time.x * animationSpeed, 3),
+                     fx_fbm(uv * 3.0 - aurea.time.x * animationSpeed +
+                            5.1, 3)) - 0.5;
+    vec2 warpedUv = uv + flow * sourceWarp * 0.0016;
+    vec4 warped = fx_straight(fx_src(warpedUv));
+    if (md == 1) {
+        vec3 transferred = mix(warped.rgb,
+                               warped.rgb * (rgb + 0.35) * 1.6,
+                               paletteAmount * 0.01 + 0.25);
+        rgb = mix(rgb, transferred, sourceAmount * 0.01);
+        alpha = max(alpha, warped.a * sourceAmount * 0.01);
+    } else if (md == 2) {
+        vec4 other = fx_straight(fx_src(uv - flow * sourceWarp *
+                                        0.0022));
+        vec3 interp = mix(warped.rgb, other.rgb, 0.5);
+        rgb = mix(rgb, interp, sourceAmount * 0.01);
+        alpha = max(alpha, orig.a);
+    } else {
+        rgb = mix(rgb, warped.rgb, sourceAmount * 0.01 * orig.a);
+        alpha = max(alpha, orig.a * sourceAmount * 0.01);
+    }
+    vec4 glowBlur = fx_blur_tex(fxa, uv, 18.0, 20);
+    rgb += fx_bright(glowBlur, glowThreshold * 0.01, 0.3).rgb *
+           glowAmount * 0.012;
+    float frame = floor(aurea.time.y);
+    vec3 gr = bf_grain(fx_px(uv) / max(grainSize, 0.25), float(seed),
+                       frame);
+    rgb += gr * grainAmount * 0.0016;
+    float vig = 1.0 - vignetteAmount * 0.01 *
+                smoothstep(0.35, 0.95, length(uv - 0.5) * 1.4);
+    rgb *= vig;
+    if (automaticKeying < 0.5 && md != 3) alpha = max(alpha, orig.a);
+    return bf_finish(orig, bf_grade(rgb), clamp(alpha, 0.0, 1.0));
+}
+""", None, ("fxa",)),
+    ],
+    margin=64,
+)
+
+# ==========================================================================
+# 3. Mask Prompter (Blace Plugins)
+# Original order: Points, Boxes, Text Prompts, Negative Points, Matte
+# Refinement, Filter Width, High Resolution, Output, Overlay Hints.
+# (Output first here for one-tap usability; it is the promo choice.)
+# FG/BG Gaussian models in opponent space + guided-filter matte refinement.
+# ==========================================================================
+CONCEPTS = ["Off", "Centre Subject", "Skin Tones", "Sky", "Vegetation",
+            "Warm Object", "Bright Object", "Dark Object"]
+plugin(
+    slug="mask-prompter", name="Mask Prompter", vendor="Blace Plugins",
+    vendor_slug="blace-plugins", category="Blace Keying",
+    summary=("Point, box and concept prompts build a soft matte with "
+             "negative points, HQ guided refinement and Overlay / Matte / "
+             "On Transparent output. Shader approximation only - no AI "
+             "model runs in AUREA."),
+    params=[
+        E("output", "Output", ["Overlay", "Matte", "On Transparent"], 2),
+        F("overlayStrength", "Overlay Strength (%)", 55, 0, 100),
+        B("overlayHints", "Overlay Hints", True),
+        Pt("point1", "Point 1", [0.5, 0.5]),
+        E("point1Mode", "Point 1 Active", ["Off", "Include"], 1),
+        Pt("point2", "Point 2", [0.38, 0.42]),
+        E("point2Mode", "Point 2 Active", ["Off", "Include"], 0),
+        Pt("point3", "Point 3", [0.62, 0.42]),
+        E("point3Mode", "Point 3 Active", ["Off", "Include"], 0),
+        Pt("point4", "Point 4", [0.5, 0.68]),
+        E("point4Mode", "Point 4 Active", ["Off", "Include"], 0),
+        Pt("negative1", "Negative Point 1", [0.08, 0.08]),
+        B("negative1Active", "Negative 1 Active", True),
+        Pt("negative2", "Negative Point 2", [0.92, 0.92]),
+        B("negative2Active", "Negative 2 Active", False),
+        Pt("box1A", "Box 1 Top-Left", [0.3, 0.2]),
+        Pt("box1B", "Box 1 Bottom-Right", [0.7, 0.85]),
+        B("box1Active", "Box 1 Active", False),
+        Pt("box2A", "Box 2 Top-Left", [0.1, 0.1]),
+        Pt("box2B", "Box 2 Bottom-Right", [0.45, 0.6]),
+        B("box2Active", "Box 2 Active", False),
+        E("textPrompt1", "Text Prompt 1 (approx.)", CONCEPTS, 1),
+        F("textStrength1", "Text 1 Strength (%)", 40, 0, 100),
+        E("textPrompt2", "Text Prompt 2 (approx.)", CONCEPTS, 0),
+        F("textStrength2", "Text 2 Strength (%)", 40, 0, 100),
+        E("textPrompt3", "Text Prompt 3 (approx.)", CONCEPTS, 0),
+        F("textStrength3", "Text 3 Strength (%)", 40, 0, 100),
+        F("detectionThreshold", "Detection Threshold (%)", 25, 0, 90),
+        F("scaleRectangles", "Scale Rectangles (%)", 100, 50, 200),
+        B("multiple", "Multiple Objects", True),
+        E("matteRefinement", "Matte Refinement",
+          ["Legacy", "HQ", "HQ 2026"], 1),
+        F("filterWidth", "Filter Width (px)", 6, 1, 24),
+        B("highResolution", "High Resolution", False),
+        F("tolerance", "Tolerance (%)", 42, 5, 95),
+        F("softness", "Softness (%)", 30, 1, 90),
+        F("spatialFalloff", "Spatial Falloff (%)", 35, 0, 100),
+        F("textureWeight", "Texture Weight (%)", 30, 0, 100),
+        F("matteContrast", "Matte Contrast (%)", 15, -50, 100),
+        F("matteGamma", "Matte Gamma", 1.0, 0.5, 2.0),
+        F("blackClip", "Matte Black Clip (%)", 4, 0, 60),
+        F("whiteClip", "Matte White Clip (%)", 96, 40, 100),
+        B("invertMatte", "Invert Matte", False),
+        F("feather", "Feather (px)", 1.5, 0, 12),
+        F("decontaminate", "Decontaminate (%)", 45, 0, 100),
+        F("spillSuppression", "Spill Suppression (%)", 35, 0, 100),
+        F("backgroundDim", "Background Dim (%)", 55, 0, 100),
+        F("backgroundDesat", "Background Desaturate (%)", 40, 0, 100),
+        C("backgroundTint", "Background Tint", "#202830"),
+        F("backgroundTintAmount", "Background Tint (%)", 0, 0, 100),
+        F("edgeGlow", "Edge Glow (%)", 0, 0, 100),
+        C("edgeGlowColor", "Edge Glow Colour", "#FFFFFF"),
+        F("promptDotSize", "Prompt Hint Size (px)", 14, 4, 40),
+        F("splitPosition", "Split Compare (%)", 100, 0, 100),
+        F("ditherAmount", "Dither (%)", 2, 0, 20),
+    ] + grade_params() + output_params(),
+    preset_list=presets(
+        ("Default", {}),
+        ("Overlay Check", {"output": 0, "overlayStrength": 65}),
+        ("Matte Check", {"output": 1, "overlayHints": False}),
+        ("Tight Subject", {"tolerance": 28, "softness": 18,
+                           "spatialFalloff": 55, "matteContrast": 30}),
+        ("Loose Selection", {"tolerance": 62, "softness": 50,
+                             "spatialFalloff": 15}),
+        ("Box Prompt", {"box1Active": True, "textPrompt1": 0,
+                        "spatialFalloff": 20}),
+        ("Skin Tones", {"textPrompt1": 2, "textStrength1": 75,
+                        "point1Mode": 0}),
+        ("Sky Key", {"textPrompt1": 3, "textStrength1": 80,
+                     "point1": [0.5, 0.15]}),
+        ("Vegetation", {"textPrompt1": 4, "textStrength1": 75}),
+        ("Strong Exclude", {"negative2Active": True, "tolerance": 34,
+                            "matteContrast": 35}),
+        ("Hair HQ", {"matteRefinement": 2, "filterWidth": 12,
+                     "highResolution": True, "feather": 2.5,
+                     "decontaminate": 70}),
+        ("Dim Background", {"output": 0, "overlayStrength": 0,
+                            "backgroundDim": 78,
+                            "backgroundDesat": 65}),
+        ("Edge Outline", {"edgeGlow": 80, "output": 0,
+                          "overlayStrength": 15}),
+        ("Split Compare", {"splitPosition": 50, "output": 2}),
+    ),
+    passes=[
+        (FINISH + """
+vec3 mp_opp(vec3 rgb) {
+    vec3 s = fx_srgb(rgb);
+    return vec3(dot(s, vec3(0.299, 0.587, 0.114)), s.r - s.g,
+                s.b - 0.5 * (s.r + s.g));
+}
+vec3 mp_sample(vec2 uv) {
+    vec3 sum = vec3(0.0);
+    sum += mp_opp(fx_straight(fx_src(uv)).rgb);
+    sum += mp_opp(fx_straight(fx_src(uv + fx_uv(vec2(6.0, 0.0)))).rgb);
+    sum += mp_opp(fx_straight(fx_src(uv - fx_uv(vec2(6.0, 0.0)))).rgb);
+    sum += mp_opp(fx_straight(fx_src(uv + fx_uv(vec2(0.0, 6.0)))).rgb);
+    sum += mp_opp(fx_straight(fx_src(uv - fx_uv(vec2(0.0, 6.0)))).rgb);
+    return sum / 5.0;
+}
+float mp_concept(float concept, vec2 uv, vec3 rgb, vec3 opp) {
+    int c = int(floor(concept + 0.5));
+    if (c == 0) return 0.0;
+    vec3 hsv = fx_rgb2hsv(fx_srgb(rgb));
+    float aspect = aurea.region.z / max(aurea.region.w, 1.0);
+    if (c == 1) {
+        vec2 rp = (uv - vec2(0.5, 0.52)) * vec2(aspect, 1.0);
+        return clamp(1.0 - length(rp) * 1.7, 0.0, 1.0) * 2.0 - 0.7;
+    }
+    if (c == 2) {  // skin: warm hue, moderate sat/value
+        float hueD = min(abs(hsv.x - 0.07), 1.0 - abs(hsv.x - 0.07));
+        return (smoothstep(0.09, 0.02, hueD) *
+                smoothstep(0.08, 0.25, hsv.y) *
+                smoothstep(0.12, 0.35, hsv.z)) * 2.2 - 0.7;
+    }
+    if (c == 3) {  // sky: blue, upper frame
+        return (smoothstep(0.02, 0.16, -opp.z) *
+                smoothstep(0.85, 0.25, uv.y) +
+                smoothstep(0.55, 0.9, opp.x) * 0.4) * 2.0 - 0.7;
+    }
+    if (c == 4)  // vegetation: green dominant
+        return smoothstep(0.0, 0.18, -opp.y) * 2.2 - 0.7;
+    if (c == 5)  // warm object
+        return smoothstep(0.0, 0.22, opp.y - opp.z) * 2.2 - 0.7;
+    if (c == 6) return smoothstep(0.45, 0.85, opp.x) * 2.2 - 0.7;
+    return smoothstep(0.45, 0.08, opp.x) * 2.2 - 0.7;
+}
+float mp_box(vec2 uv, vec2 a, vec2 b, float isActive) {
+    if (isActive < 0.5) return 0.0;
+    vec2 lo = min(a, b); vec2 hi = max(a, b);
+    vec2 centre = (lo + hi) * 0.5;
+    vec2 halfSize = (hi - lo) * 0.5 * scaleRectangles * 0.01;
+    vec2 d = abs(uv - centre) - halfSize;
+    float outside = length(max(d, vec2(0.0)));
+    float inside = min(max(d.x, d.y), 0.0);
+    return clamp(-(outside + inside) * 6.0, -1.2, 1.2);
+}
+vec4 aurea_main(vec2 uv) {
+    vec4 orig = fx_straight(fx_src(uv));
+    vec3 opp = mp_opp(orig.rgb);
+    vec3 fg = vec3(0.0); float fgW = 0.0;
+    float nearest = 10.0;
+    if (point1Mode > 0.5) { fg += mp_sample(point1); fgW += 1.0;
+        nearest = min(nearest, length(uv - point1)); }
+    if (point2Mode > 0.5) { fg += mp_sample(point2); fgW += 1.0;
+        nearest = min(nearest, length(uv - point2)); }
+    if (point3Mode > 0.5) { fg += mp_sample(point3); fgW += 1.0;
+        nearest = min(nearest, length(uv - point3)); }
+    if (point4Mode > 0.5) { fg += mp_sample(point4); fgW += 1.0;
+        nearest = min(nearest, length(uv - point4)); }
+    if (box1Active > 0.5) {
+        fg += mp_sample((box1A + box1B) * 0.5); fgW += 0.8;
+    }
+    if (box2Active > 0.5) {
+        fg += mp_sample((box2A + box2B) * 0.5); fgW += 0.8;
+    }
+    vec3 bg = mp_sample(vec2(0.04, 0.04)) + mp_sample(vec2(0.96, 0.04)) +
+              mp_sample(vec2(0.04, 0.96)) + mp_sample(vec2(0.96, 0.96));
+    float bgW = 4.0;
+    if (negative1Active > 0.5) { bg += mp_sample(negative1) * 2.0;
+        bgW += 2.0; }
+    if (negative2Active > 0.5) { bg += mp_sample(negative2) * 2.0;
+        bgW += 2.0; }
+    bg /= bgW;
+    float score = 0.0;
+    if (fgW > 0.01) {
+        fg /= fgW;
+        vec3 wgt = vec3(1.4, 2.6, 2.6);
+        float dFg = length((opp - fg) * wgt);
+        float dBg = length((opp - bg) * wgt);
+        float tol = 0.10 + tolerance * 0.006;
+        score += (dBg - dFg) / tol;
+        vec4 blurC = fx_blur_src(uv, 5.0, 12);
+        float detail = abs(opp.x - mp_opp(fx_straight(blurC).rgb).x);
+        score -= detail * textureWeight * 0.06;
+    }
+    float spatial = exp(-nearest * nearest /
+                        max(0.02 + (1.0 - spatialFalloff * 0.01) * 0.35,
+                            0.01));
+    if (fgW > 0.01) score += (spatial - 0.45) * spatialFalloff * 0.045;
+    if (multiple < 0.5) score += (spatial - 0.5) * 1.2;
+    score += mp_box(uv, box1A, box1B, box1Active);
+    score += mp_box(uv, box2A, box2B, box2Active);
+    score += mp_concept(textPrompt1, uv, orig.rgb, opp) *
+             textStrength1 * 0.022;
+    score += mp_concept(textPrompt2, uv, orig.rgb, opp) *
+             textStrength2 * 0.022;
+    score += mp_concept(textPrompt3, uv, orig.rgb, opp) *
+             textStrength3 * 0.022;
+    score -= (detectionThreshold - 25.0) * 0.022;
+    float k = 2.6 - softness * 0.018;
+    float matte = 1.0 / (1.0 + exp(-score * max(k, 0.4)));
+    float conf = clamp(abs(matte - 0.5) * 2.0, 0.0, 1.0);
+    return vec4(matte, conf, spatial, orig.a);
+}
+""", None, ()),
+        (FINISH + GRADE + """
+float mp_hint(vec2 uv, vec2 pt, float isActive) {
+    if (isActive < 0.5) return 0.0;
+    vec2 d = abs(fx_px(uv - pt));
+    float s = promptDotSize;
+    float ring = step(abs(max(d.x, d.y) - s), 1.6);
+    float dotMark = step(length(d), 3.0);
+    return max(ring, dotMark);
+}
+vec4 aurea_main(vec2 uv) {
+    vec4 orig = fx_straight(fx_src(uv));
+    vec4 field = textureLod(fxa, uv, 0.0);
+    float matte = field.r;
+    int refine = int(floor(matteRefinement + 0.5));
+    int taps = refine == 0 ? 12 : (refine == 1 ? 24 : 36);
+    if (highResolution > 0.5) taps = min(taps + 12, 48);
+    float radius = filterWidth * (refine == 0 ? 0.6 : 1.0);
+    float guide0 = fx_luma(orig.rgb);
+    float sumM = matte * 2.0; float sumG = guide0 * 2.0;
+    float sumGG = guide0 * guide0 * 2.0;
+    float sumGM = guide0 * matte * 2.0; float wsum = 2.0;
+    float featherSum = matte; float featherW = 1.0;
+    for (int i = 0; i < 48; ++i) {
+        if (i >= taps) break;
+        float t = (float(i) + 0.5) / float(taps);
+        float ang = float(i) * 2.39996323;
+        vec2 off = vec2(cos(ang), sin(ang)) * radius * sqrt(t);
+        vec2 suv = uv + fx_uv(off);
+        vec4 sOrig = fx_straight(fx_src(suv));
+        float sMatte = textureLod(fxa, suv, 0.0).r;
+        float dc = length(fx_srgb(sOrig.rgb) - fx_srgb(orig.rgb));
+        float w = exp(-2.2 * t) * exp(-dc * dc / 0.012);
+        float g = fx_luma(sOrig.rgb);
+        sumM += sMatte * w; sumG += g * w;
+        sumGG += g * g * w; sumGM += g * sMatte * w; wsum += w;
+        if (i < 12) {
+            vec2 foff = vec2(cos(ang), sin(ang)) *
+                        max(feather * 2.0, 0.5) * sqrt(t * 2.0);
+            featherSum += textureLod(fxa, uv + fx_uv(foff), 0.0).r;
+            featherW += 1.0;
+        }
+    }
+    float meanM = sumM / wsum; float meanG = sumG / wsum;
+    float varG = max(sumGG / wsum - meanG * meanG, 0.0);
+    float covGM = sumGM / wsum - meanG * meanM;
+    float eps = refine == 2 ? 0.0006 : (refine == 1 ? 0.002 : 0.01);
+    float slope = covGM / (varG + eps);
+    float guided = clamp(meanM + slope * (guide0 - meanG), 0.0, 1.0);
+    float bilateral = clamp(meanM, 0.0, 1.0);
+    matte = mix(bilateral, guided, refine == 0 ? 0.25 : 0.8);
+    matte = mix(matte, featherSum / featherW,
+                clamp(feather * 0.06, 0.0, 0.65));
+    matte = clamp((matte - blackClip * 0.01) /
+                  max(whiteClip * 0.01 - blackClip * 0.01, 0.05),
+                  0.0, 1.0);
+    matte = pow(matte, max(matteGamma, 0.05));
+    matte = clamp((matte - 0.5) * (1.0 + matteContrast * 0.01) + 0.5,
+                  0.0, 1.0);
+    if (invertMatte > 0.5) matte = 1.0 - matte;
+    vec3 bgCol = (fx_straight(fx_src(vec2(0.04, 0.04))).rgb +
+                  fx_straight(fx_src(vec2(0.96, 0.96))).rgb) * 0.5;
+    vec3 fgCol = orig.rgb;
+    if (decontaminate > 0.5 && matte > 0.02) {
+        vec3 unmixed = (orig.rgb - bgCol * (1.0 - matte)) /
+                       max(matte, 0.08);
+        fgCol = mix(orig.rgb, clamp(unmixed, 0.0, 1.5),
+                    decontaminate * 0.01 * smoothstep(0.9, 0.25, matte));
+    }
+    float spill = spillSuppression * 0.01;
+    fgCol = mix(fgCol, vec3(fx_luma(fgCol)),
+                spill * 0.35 * smoothstep(0.9, 0.3, matte));
+    int outMode = int(floor(output + 0.5));
+    vec3 rgb; float alpha;
+    if (outMode == 1) {
+        rgb = vec3(matte); alpha = 1.0;
+    } else if (outMode == 2) {
+        rgb = fgCol; alpha = orig.a * matte;
+    } else {
+        vec3 bgTreated = bf_sat(orig.rgb,
+                                1.0 - backgroundDesat * 0.01) *
+                         (1.0 - backgroundDim * 0.008);
+        bgTreated = mix(bgTreated, backgroundTint.rgb,
+                        backgroundTintAmount * 0.01);
+        rgb = mix(bgTreated, fgCol, matte);
+        rgb = mix(rgb, vec3(1.0), matte * overlayStrength * 0.006);
+        alpha = orig.a;
+    }
+    float edgeBand = smoothstep(0.08, 0.5, matte) *
+                     smoothstep(0.92, 0.5, matte);
+    rgb += edgeGlowColor.rgb * edgeBand * edgeGlow * 0.01;
+    if (overlayHints > 0.5 && outMode != 1) {
+        float hint = 0.0;
+        hint = max(hint, mp_hint(uv, point1, point1Mode));
+        hint = max(hint, mp_hint(uv, point2, point2Mode));
+        hint = max(hint, mp_hint(uv, point3, point3Mode));
+        hint = max(hint, mp_hint(uv, point4, point4Mode));
+        rgb = mix(rgb, vec3(0.1, 0.95, 0.35), hint * 0.9);
+        float neg = max(mp_hint(uv, negative1, negative1Active),
+                        mp_hint(uv, negative2, negative2Active));
+        rgb = mix(rgb, vec3(0.98, 0.2, 0.15), neg * 0.9);
+        if (outMode == 2) alpha = max(alpha, max(hint, neg));
+    }
+    if (uv.x > splitPosition * 0.01) { rgb = orig.rgb; alpha = orig.a; }
+    float dith = (fx_hash(fx_px(uv)) - 0.5) * ditherAmount * 0.002;
+    return bf_finish(orig, bf_grade(rgb + vec3(dith)), alpha);
+}
+""", None, ("fxa",)),
+    ],
+    margin=48,
+)
+
+# ==========================================================================
+# 4. Nitrate (FilmConvert)
+# Original order: Camera, Primary Exposure/Temp/Tint/Saturation, Film Stock,
+# Film Color / Cineon to Print / Film Luma / Film Chroma, Film Size, Grain
+# (response curve + Strength/Size/Saturation, Image Softness), Halation,
+# Film Response, Color Wheels, Levels. Print-density style pipeline:
+# log-exposure -> per-stock characteristic curve -> print curve; grain in
+# density domain; halation added to exposure before the curve.
+# ==========================================================================
+STOCKS = ["KD 5207 Vis3", "KD 5213 Vis3", "FJ 8543 VD", "FJ 8553 ET",
+          "FJ H400 Pro", "FJ H160s Pro", "FJ SuperX 400", "KD P400 Ptra",
+          "Plrd 600", "FJ Neo", "IL D400", "IL D3200", "IL FN P4",
+          "KD TMx 100", "KD TrX 400", "FJ Ast 100", "FJ Prov 100",
+          "FJ Velvia 100", "None (Grain Only)"]
 plugin(
     slug="nitrate", name="Nitrate", vendor="FilmConvert",
     vendor_slug="filmconvert", category="FilmConvert Color",
-    summary=("Film emulation with eight own stock looks, exposure, tone "
-             "curve, split toning, colour grain with shadow/highlight "
-             "weighting, halation, bloom, diffusion, vignette, gate "
-             "weave, dust, scratches, flicker and fringe."),
+    summary=("Film emulation with 19 stock looks, primary exposure and "
+             "white balance, Film Color and Cineon-to-Print blending, "
+             "gauge-sized density grain with a response curve, halation, "
+             "film response curve, colour wheels and levels."),
     params=[
-        E("filmStock", "Film Stock",
-          ["Daylight 250 (own look)", "Tungsten 500 (own look)",
-           "Vintage 100 (own look)", "Mono 400 (own look)",
-           "Faded 70s (own look)", "Vivid Slide (own look)",
-           "Bleach Bypass (own look)", "Sepia Archive (own look)"], 0),
-        F("stockAmount", "Stock Amount (%)", 100, 0, 100),
-        F("exposure", "Exposure (EV)", 0, -3, 3),
-        F("blackPoint", "Black Point (%)", 0, -50, 50),
-        F("whitePoint", "White Point (%)", 100, 50, 150),
-        F("shadowLift", "Shadow Lift (%)", 8, 0, 100),
-        C("shadowTint", "Shadow Tint", "#2A3B52"),
-        F("shadowTintAmount", "Shadow Tint Amount (%)", 18, 0, 100),
-        F("highlightRolloff", "Highlight Rolloff (%)", 45, 0, 100),
-        C("highlightTint", "Highlight Tint", "#FFE3C2"),
-        F("highlightTintAmount", "Highlight Tint Amount (%)", 14, 0, 100),
-        F("splitToneBalance", "Split Tone Balance (%)", 50, 0, 100),
-        F("fadeAmount", "Fade (%)", 6, 0, 100),
-        Curve("toneCurve", "Tone Curve"),
-        F("curveAmount", "Curve Amount (%)", 0, 0, 100),
-        F("grainAmount", "Grain Amount (%)", 32, 0, 100),
-        F("grainSize", "Grain Size (px)", 1.6, 0.5, 8),
-        F("grainChroma", "Colour Grain (%)", 35, 0, 100),
+        E("sourceProfile", "Source Profile",
+          ["Default (Rec.709)", "Log", "Linear"], 0),
+        F("exposure", "Exposure (stops)", 0, -2.5, 2.5),
+        F("temp", "Temp (%)", 0, -60, 60),
+        F("tint", "Tint (%)", 0, -60, 60),
+        F("primarySaturation", "Saturation (%)", 100, 0, 180),
+        E("filmStock", "Film Stock", STOCKS, 0),
+        F("filmColor", "Film Color (%)", 100, 0, 100),
+        F("cineonToPrint", "Cineon to Print Film (%)", 100, 0, 100),
+        F("filmLuma", "Film Luma (%)", 100, 0, 100),
+        F("filmChroma", "Film Chroma (%)", 100, 0, 100),
+        E("filmSize", "Film Size",
+          ["Super 8mm", "16mm", "35mm", "65mm"], 2),
+        F("grainStrength", "Grain Strength (%)", 38, 0, 100),
+        F("grainSize", "Grain Size (%)", 100, 40, 220),
+        F("grainSaturation", "Grain Saturation (%)", 55, 0, 100),
+        F("imageSoftness", "Image Softness (%)", 18, 0, 80),
+        F("grainBlacks", "Grain Curve: Blacks (%)", 35, 0, 150),
+        F("grainShadows", "Grain Curve: Shadows (%)", 75, 0, 150),
+        F("grainMidtones", "Grain Curve: Midtones (%)", 100, 0, 150),
+        F("grainHighlights", "Grain Curve: Highlights (%)", 65, 0, 150),
+        F("grainWhites", "Grain Curve: Whites (%)", 30, 0, 150),
         B("grainAnimated", "Animated Grain", True),
-        F("grainSpeed", "Grain Speed (%)", 100, 0, 300),
-        F("grainShadowWeight", "Grain in Shadows (%)", 80, 0, 200),
-        F("grainHighlightWeight", "Grain in Highlights (%)", 45, 0, 200),
-        F("grainSoftness", "Grain Softness (%)", 30, 0, 100),
-        F("halationAmount", "Halation Amount (%)", 35, 0, 200),
-        F("halationRadius", "Halation Radius (px)", 34, 0, 100),
-        F("halationThreshold", "Halation Threshold (%)", 55, 0, 100),
-        F("halationSoftness", "Halation Softness (%)", 55, 0, 100),
-        C("halationTint", "Halation Tint", "#FF5A26"),
-        E("halationQuality", "Halation Quality", QUALITY, 1),
-        F("bloomAmount", "Bloom Amount (%)", 22, 0, 200),
-        F("bloomRadius", "Bloom Radius (px)", 52, 0, 140),
-        F("bloomThreshold", "Bloom Threshold (%)", 60, 0, 100),
-        F("diffusionAmount", "Diffusion (%)", 12, 0, 100),
-        F("sharpenAmount", "Sharpen (%)", 10, 0, 200),
-        F("fringeAmount", "Colour Fringe (px)", 1.2, 0, 20),
-        F("vignetteAmount", "Vignette Amount (%)", 28, 0, 100),
-        F("vignetteSize", "Vignette Size (%)", 75, 10, 150),
-        F("vignetteSoftness", "Vignette Softness (%)", 60, 0, 100),
-        Pt("vignetteCenter", "Vignette Centre", [0.5, 0.5]),
-        F("gateWeave", "Gate Weave (px)", 1.2, 0, 12),
-        F("weaveSpeed", "Weave Speed (%)", 60, 0, 300),
-        F("weaveRotation", "Weave Rotation (deg)", 0.4, 0, 5),
-        F("dustAmount", "Dust (%)", 12, 0, 100),
-        F("dustSize", "Dust Size (%)", 50, 5, 200),
-        F("dustDarkness", "Dust Darkness (%)", 80, 0, 100),
-        F("scratchAmount", "Scratches (%)", 8, 0, 100),
-        F("scratchBrightness", "Scratch Brightness (%)", 55, 0, 200),
-        F("flickerAmount", "Flicker (%)", 6, 0, 100),
-        F("flickerSpeed", "Flicker Speed (%)", 100, 0, 300),
-        I("seed", "Random Seed", 11, 0, 100000),
-    ] + grade_params(contrast=18, saturation=105) + output_params(),
+        B("halationEnable", "Halation Enable", True),
+        B("viewHalation", "View Halation Alone", False),
+        F("halSensitivity", "Halation Sensitivity (%)", 42, 0, 100),
+        F("halStrength", "Halation Strength (%)", 38, 0, 100),
+        F("halHue", "Halation Hue (deg)", 0, -60, 60),
+        F("halSoften", "Halation Soften (%)", 55, 0, 100),
+        Curve("filmResponse", "Film Response Curve"),
+        F("curveAmount", "Response Curve Amount (%)", 0, 0, 100),
+        F("toe", "Toe (%)", 50, 0, 100),
+        F("shoulder", "Shoulder (%)", 50, 0, 100),
+        F("printContrast", "Print Contrast (%)", 50, 0, 100),
+        F("crossover", "Dye Crossover (%)", 45, 0, 100),
+        F("skinProtect", "Skin Protect (%)", 35, 0, 100),
+        C("shadowWheel", "Shadows Wheel", "#24304A"),
+        F("shadowWheelAmount", "Shadows Wheel (%)", 0, 0, 80),
+        F("shadowBrightness", "Shadows Brightness (%)", 0, -40, 40),
+        C("midtoneWheel", "Midtones Wheel", "#4A3A28"),
+        F("midtoneWheelAmount", "Midtones Wheel (%)", 0, 0, 80),
+        F("midtoneBrightness", "Midtones Brightness (%)", 0, -40, 40),
+        C("highlightWheel", "Highlights Wheel", "#F2D8B0"),
+        F("highlightWheelAmount", "Highlights Wheel (%)", 0, 0, 80),
+        F("highlightBrightness", "Highlights Brightness (%)", 0, -40, 40),
+        F("levelsBlack", "Levels: Blacks (%)", 0, 0, 40),
+        F("levelsWhite", "Levels: Whites (%)", 100, 60, 100),
+        F("levelsMid", "Levels: Mid Point", 1.0, 0.5, 1.8),
+        F("fade", "Fade (%)", 0, 0, 70),
+        F("vignette", "Vignette (%)", 8, 0, 60),
+        I("seed", "Random Seed", 3, 0, 9999),
+    ] + output_params(),
     preset_list=presets(
         ("Default", {}),
-        ("Clean Daylight", {"grainAmount": 14, "dustAmount": 0,
-                            "scratchAmount": 0, "gateWeave": 0.4,
-                            "flickerAmount": 0, "saturation": 102,
-                            "contrast": 12}),
-        ("Tungsten Night", {"filmStock": 1, "exposure": 0.3,
-                            "grainAmount": 45, "halationAmount": 55,
-                            "bloomAmount": 40, "saturation": 100}),
-        ("Vintage Reel", {"filmStock": 2, "fadeAmount": 22,
-                          "dustAmount": 45, "scratchAmount": 35,
-                          "gateWeave": 3.5, "flickerAmount": 18,
-                          "saturation": 92}),
-        ("Mono Newsreel", {"filmStock": 3, "contrast": 35,
-                           "grainAmount": 55, "grainChroma": 0,
-                           "scratchAmount": 25, "saturation": 100}),
-        ("Faded Seventies", {"filmStock": 4, "fadeAmount": 30,
-                             "saturation": 80, "temperature": 18,
-                             "shadowTintAmount": 30}),
-        ("Vivid Slide", {"filmStock": 5, "saturation": 135,
-                         "contrast": 28, "grainAmount": 10,
-                         "sharpenAmount": 35}),
-        ("Bleach Bypass", {"filmStock": 6, "contrast": 42,
-                           "saturation": 62, "grainAmount": 38,
-                           "shadowLift": 2}),
-        ("Sepia Archive", {"filmStock": 7, "fadeAmount": 26,
-                           "dustAmount": 55, "scratchAmount": 42,
-                           "gateWeave": 4.5, "vignetteAmount": 55}),
-        ("Heavy Halation", {"halationAmount": 110, "halationRadius": 60,
-                            "halationThreshold": 40, "exposure": 0.2,
-                            "bloomAmount": 45}),
-        ("Dream Diffusion", {"diffusionAmount": 55, "bloomAmount": 70,
-                             "bloomRadius": 85, "contrast": 2,
-                             "grainAmount": 18}),
-        ("Split Tone Teal", {"shadowTint": "#173F4A",
-                             "shadowTintAmount": 55,
-                             "highlightTint": "#FFD9A8",
-                             "highlightTintAmount": 45,
-                             "splitToneBalance": 42}),
-        ("Crushed Noir", {"filmStock": 3, "blackPoint": 14,
-                          "contrast": 55, "shadowLift": 0,
-                          "vignetteAmount": 60, "grainAmount": 48}),
-        ("Soft Portrait Film", {"diffusionAmount": 32,
-                                "highlightRolloff": 70,
-                                "saturation": 96, "contrast": 6,
-                                "grainAmount": 20, "sharpenAmount": 0}),
+        ("KD 5207 Daylight", {"filmStock": 0, "grainStrength": 34}),
+        ("KD 5213 Tungsten", {"filmStock": 1, "temp": 14,
+                              "halStrength": 50}),
+        ("FJ Vivid Punch", {"filmStock": 2, "primarySaturation": 112,
+                            "printContrast": 62}),
+        ("FJ Eterna Soft", {"filmStock": 3, "printContrast": 38,
+                            "imageSoftness": 30, "grainStrength": 30}),
+        ("Portra Portrait", {"filmStock": 7, "skinProtect": 65,
+                             "imageSoftness": 28, "exposure": 0.25}),
+        ("Pro 400H Wedding", {"filmStock": 4, "exposure": 0.4,
+                              "fade": 12, "grainStrength": 28}),
+        ("Velvia Landscape", {"filmStock": 17, "primarySaturation": 118,
+                              "printContrast": 66, "grainStrength": 22}),
+        ("Astia Skin Slide", {"filmStock": 15, "skinProtect": 70,
+                              "printContrast": 44}),
+        ("Polaroid 600", {"filmStock": 8, "fade": 22, "vignette": 28,
+                          "grainStrength": 45, "filmSize": 1}),
+        ("Tri-X Street", {"filmStock": 14, "grainStrength": 62,
+                          "printContrast": 64, "filmSize": 1}),
+        ("Delta 3200 Night", {"filmStock": 11, "grainStrength": 85,
+                              "exposure": -0.3, "halStrength": 60}),
+        ("Super 8 Home Movie", {"filmStock": 6, "filmSize": 0,
+                                "grainStrength": 72, "imageSoftness": 45,
+                                "fade": 16, "halStrength": 55}),
+        ("Clean 65mm", {"filmStock": 0, "filmSize": 3,
+                        "grainStrength": 16, "imageSoftness": 6,
+                        "halStrength": 22}),
     ),
     passes=[
-        (grade_glsl("nt") + """
+        (FINISH + """
 vec4 aurea_main(vec2 uv) {
-    vec4 blurred = fx_straight(fx_blur_src(uv, halationRadius,
-                                           nt_taps(halationQuality)));
-    vec4 bright = fx_bright(blurred, halationThreshold * 0.01,
-                            0.05 + halationSoftness * 0.006);
-    return vec4(max(blurred.rgb, vec3(0.0)), fx_luma(bright.rgb));
+    float gauge = filmSize < 0.5 ? 2.2 : (filmSize < 1.5 ? 1.5 :
+                  (filmSize < 2.5 ? 1.0 : 0.6));
+    return fx_blur_src(uv, max(imageSoftness * 0.22 * gauge, 2.0), 28);
 }
 """, 0.25, ()),
-        (grade_glsl("nt") + """
+        (FINISH + """
+vec3 ni_extract(vec3 lin) {
+    float thresh = mix(0.85, 0.10, halSensitivity * 0.01);
+    float energy = max(max(lin.r * 1.15, lin.g * 0.75),
+                       lin.b * 0.4);
+    float over = max(energy - thresh, 0.0);
+    float knee = over / (over + 0.22);
+    return vec3(knee * (0.55 + lin.r), knee * lin.g * 0.55,
+                knee * lin.b * 0.18);
+}
 vec4 aurea_main(vec2 uv) {
-    vec4 blurred = fx_straight(fx_blur_src(uv, bloomRadius, 28));
-    vec4 bright = fx_bright(blurred, bloomThreshold * 0.01, 0.3);
-    return vec4(max(blurred.rgb, vec3(0.0)), fx_luma(bright.rgb));
+    float radius = 6.0 + halSoften * 0.55;
+    vec3 sum = vec3(0.0); float wsum = 0.0;
+    for (int i = 0; i < 36; ++i) {
+        float t = (float(i) + 0.5) / 36.0;
+        float ang = float(i) * 2.39996323;
+        vec2 off = vec2(cos(ang), sin(ang)) * radius * sqrt(t);
+        vec4 s = fx_straight(fx_src(uv + fx_uv(off)));
+        float w = exp(-2.6 * t);
+        sum += ni_extract(s.rgb) * w; wsum += w;
+    }
+    return vec4(sum / max(wsum, 1e-5), 1.0);
 }
 """, 0.25, ()),
-        (grade_glsl("nt") + """
+        (FINISH + """
+// Stock table (own parameterisation): contrast, saturation, warmth,
+// grain / toe, shoulder, fade, mono. Values evoke each stock's
+// documented character; they are not measured profiles.
+void ni_stock(out vec4 a, out vec4 b) {
+    int s = int(floor(filmStock + 0.5));
+    a = vec4(1.00, 1.00, 0.10, 0.80); b = vec4(0.55, 0.60, 0.00, 0.0);
+    if (s == 1) { a = vec4(1.02, 0.98, -0.35, 0.85);
+                  b = vec4(0.55, 0.60, 0.00, 0.0); }
+    else if (s == 2) { a = vec4(1.16, 1.22, -0.10, 0.70);
+                  b = vec4(0.45, 0.45, 0.00, 0.0); }
+    else if (s == 3) { a = vec4(0.90, 0.92, 0.22, 0.75);
+                  b = vec4(0.65, 0.70, 0.04, 0.0); }
+    else if (s == 4) { a = vec4(0.88, 0.94, 0.05, 0.85);
+                  b = vec4(0.70, 0.75, 0.06, 0.0); }
+    else if (s == 5) { a = vec4(0.90, 0.96, 0.02, 0.65);
+                  b = vec4(0.68, 0.72, 0.03, 0.0); }
+    else if (s == 6) { a = vec4(1.04, 1.10, 0.08, 1.00);
+                  b = vec4(0.50, 0.50, 0.05, 0.0); }
+    else if (s == 7) { a = vec4(0.92, 1.05, 0.24, 0.80);
+                  b = vec4(0.66, 0.72, 0.02, 0.0); }
+    else if (s == 8) { a = vec4(1.12, 0.78, 0.18, 1.05);
+                  b = vec4(0.42, 0.40, 0.16, 0.0); }
+    else if (s == 9) { a = vec4(1.06, 0.00, 0.00, 0.90);
+                  b = vec4(0.48, 0.50, 0.00, 1.0); }
+    else if (s == 10) { a = vec4(0.98, 0.00, 0.00, 0.85);
+                  b = vec4(0.58, 0.62, 0.00, 1.0); }
+    else if (s == 11) { a = vec4(1.02, 0.00, 0.00, 1.45);
+                  b = vec4(0.52, 0.55, 0.03, 1.0); }
+    else if (s == 12) { a = vec4(0.94, 0.00, 0.00, 0.45);
+                  b = vec4(0.62, 0.66, 0.00, 1.0); }
+    else if (s == 13) { a = vec4(1.00, 0.00, 0.00, 0.55);
+                  b = vec4(0.60, 0.64, 0.00, 1.0); }
+    else if (s == 14) { a = vec4(1.14, 0.00, 0.00, 1.10);
+                  b = vec4(0.44, 0.46, 0.00, 1.0); }
+    else if (s == 15) { a = vec4(1.02, 1.04, 0.06, 0.50);
+                  b = vec4(0.55, 0.58, 0.00, 0.0); }
+    else if (s == 16) { a = vec4(1.08, 1.12, -0.04, 0.50);
+                  b = vec4(0.50, 0.52, 0.00, 0.0); }
+    else if (s == 17) { a = vec4(1.18, 1.38, 0.04, 0.45);
+                  b = vec4(0.42, 0.42, 0.00, 0.0); }
+    else if (s == 18) { a = vec4(1.00, 1.00, 0.00, 0.80);
+                  b = vec4(0.55, 0.60, 0.00, 0.0); }
+}
+float ni_char(float stops, float contrast, float toeAmt,
+              float shoulderAmt) {
+    float slope = stops >= 0.0 ? contrast * (1.25 - shoulderAmt * 0.7)
+                               : contrast * (1.25 - toeAmt * 0.7);
+    return 0.5 + 0.5 * tanh(stops * slope * 0.62);
+}
+float ni_grainResponse(float y) {
+    float r = mix(grainBlacks, grainShadows,
+                  smoothstep(0.0, 0.28, y));
+    r = mix(r, grainMidtones, smoothstep(0.28, 0.52, y));
+    r = mix(r, grainHighlights, smoothstep(0.52, 0.78, y));
+    r = mix(r, grainWhites, smoothstep(0.78, 1.0, y));
+    return r * 0.01;
+}
 vec4 aurea_main(vec2 uv) {
-    float frame = floor(aurea.time.y);
-    float weaveStep = floor(aurea.time.x * weaveSpeed * 0.24);
-    vec2 weave = (fx_hash2(vec2(weaveStep, float(seed))) - 0.5) *
-                 fx_uv(vec2(gateWeave * 2.0));
-    float wobble = (fx_hash(vec2(weaveStep, float(seed) + 3.0)) - 0.5) *
-                   weaveRotation * 0.01745;
-    vec2 wuv = vec2(0.5) + fx_rot(uv - vec2(0.5), wobble) + weave;
     vec4 orig = fx_straight(fx_src(uv));
-    vec4 src = fx_straight(fx_src(wuv));
-    float aspect = aurea.region.z / max(aurea.region.w, 1.0);
-    vec2 radial = (uv - vec2(0.5)) * vec2(aspect, 1.0);
-    vec2 fringeOff = radial * fx_uv(vec2(fringeAmount));
-    vec3 fringe = vec3(
-        fx_straight(fx_src(wuv + fringeOff)).r, src.g,
-        fx_straight(fx_src(wuv - fringeOff)).b);
-    vec3 rgb = mix(src.rgb, fringe, clamp(length(radial) * 1.6, 0.0, 1.0));
-    rgb *= exp2(exposure);
-    int stock = int(floor(filmStock + 0.5));
-    float satMul = saturation * 0.01;
-    float conAdd = contrast * 0.01;
-    float tempAdd = temperature * 0.01;
-    float fadeAdd = fadeAmount * 0.01;
-    float mono = 0.0;
-    vec3 stockTint = vec3(1.0);
-    if (stock == 1) { tempAdd -= 0.35; satMul *= 0.92; conAdd += 0.06;
-                      stockTint = vec3(0.94, 1.0, 1.10); }
-    else if (stock == 2) { tempAdd += 0.22; satMul *= 0.78;
-                      fadeAdd += 0.10; stockTint = vec3(1.08, 1.0, 0.88); }
-    else if (stock == 3) { mono = 1.0; conAdd += 0.12;
-                      stockTint = vec3(1.02, 1.0, 0.97); }
-    else if (stock == 4) { tempAdd += 0.15; satMul *= 0.72;
-                      fadeAdd += 0.20; conAdd -= 0.10;
-                      stockTint = vec3(1.10, 0.98, 0.82); }
-    else if (stock == 5) { satMul *= 1.30; conAdd += 0.14; }
-    else if (stock == 6) { satMul *= 0.55; conAdd += 0.30;
-                      stockTint = vec3(0.98, 1.0, 1.02); }
-    else if (stock == 7) { mono = 0.85; tempAdd += 0.30;
-                      fadeAdd += 0.14; stockTint = vec3(1.16, 0.98, 0.72); }
-    float stockF = stockAmount * 0.01;
-    rgb *= mix(vec3(1.0), stockTint, stockF);
-    rgb *= vec3(1.0 + tempAdd * 0.25 * stockF + temperature * 0.0012,
-                1.0 + tintShift * 0.0012,
-                1.0 - tempAdd * 0.25 * stockF - temperature * 0.0012);
-    float lum = fx_luma(rgb);
-    rgb = mix(vec3(lum), rgb, mix(saturation * 0.01, satMul, stockF));
-    rgb = mix(rgb, vec3(fx_luma(rgb)), mono * stockF);
-    rgb = (rgb - 0.18) * (1.0 + mix(contrast * 0.01, conAdd, stockF)) +
-          0.18 + brightness * 0.004;
-    float bp = blackPoint * 0.01;
-    float wp = max(whitePoint * 0.01, bp + 0.05);
-    rgb = clamp((rgb - bp) / (wp - bp), 0.0, 4.0);
-    lum = clamp(fx_luma(rgb), 0.0, 1.0);
-    rgb += vec3(shadowLift * 0.002) * pow(1.0 - lum, 2.0);
-    float balance = splitToneBalance * 0.01;
-    float shW = pow(clamp(1.0 - lum - balance * 0.3, 0.0, 1.0), 2.0);
-    float hiW = pow(clamp(lum - balance * 0.4, 0.0, 1.0), 2.0);
-    rgb = mix(rgb, shadowTint.rgb * (0.25 + lum),
-              shW * shadowTintAmount * 0.01);
-    rgb = mix(rgb, highlightTint.rgb * (0.4 + lum * 0.8),
-              hiW * highlightTintAmount * 0.01);
-    float roll = highlightRolloff * 0.01;
-    rgb = mix(rgb, rgb / (rgb + vec3(0.45)) * 1.45,
-              roll * smoothstep(0.35, 1.2, lum));
-    if (curveAmount > 0.5) {
-        vec3 curved = vec3(toneCurve(clamp(rgb.r, 0.0, 1.0)),
-                           toneCurve(clamp(rgb.g, 0.0, 1.0)),
-                           toneCurve(clamp(rgb.b, 0.0, 1.0)));
-        rgb = mix(rgb, curved, curveAmount * 0.01);
+    vec4 soft = fx_straight(textureLod(fxa, uv, 0.0));
+    vec3 halo = textureLod(fxb, uv, 0.0).rgb;
+    vec3 lin = orig.rgb;
+    if (sourceProfile > 0.5 && sourceProfile < 1.5) {
+        vec3 lg = fx_srgb(lin);
+        lin = fx_lin(pow(clamp((lg - 0.08) / 0.78, 0.0, 1.0),
+                         vec3(1.6)));
     }
-    rgb = pow(max(rgb, vec3(0.0)), vec3(1.0 / max(gamma, 0.05)));
-    if (abs(hueShift) > 0.01) {
-        vec3 hsv = fx_rgb2hsv(fx_srgb(max(rgb, vec3(0.0))));
-        hsv.x = fract(hsv.x + hueShift / 360.0);
-        rgb = fx_lin(fx_hsv2rgb(hsv));
+    lin *= exp2(exposure);
+    lin = bf_wb(lin, temp, tint);
+    lin = bf_sat(lin, primarySaturation * 0.01);
+    float gauge = filmSize < 0.5 ? 2.3 : (filmSize < 1.5 ? 1.55 :
+                  (filmSize < 2.5 ? 1.0 : 0.62));
+    lin = mix(lin, soft.rgb * exp2(exposure),
+              clamp(imageSoftness * 0.008 * gauge, 0.0, 0.75));
+    vec3 haloCol = halo * vec3(1.0, 0.34 + halHue * 0.006,
+                               0.05 + max(halHue, 0.0) * 0.002);
+    if (halationEnable > 0.5)
+        lin += haloCol * halStrength * 0.011;
+    if (viewHalation > 0.5) {
+        return bf_finish(orig, haloCol * halStrength * 0.03, orig.a);
     }
-    float fade = mix(fadeAmount * 0.01, fadeAdd, stockF);
-    rgb = rgb * (1.0 - fade * 0.55) +
-          fade * 0.16 * vec3(1.05, 0.98, 0.88);
-    vec4 halo = textureLod(fxa, wuv, 0.0);
-    vec4 bloom = textureLod(fxb, wuv, 0.0);
-    rgb += halationTint.rgb * halo.a * halationAmount * 0.012;
-    rgb += bloom.rgb * bloom.a * bloomAmount * 0.010;
-    rgb = mix(rgb, bloom.rgb * (0.6 + lum * 0.7),
-              diffusionAmount * 0.006);
-    rgb += (src.rgb - bloom.rgb) * sharpenAmount * 0.008;
-    float gFrame = grainAnimated > 0.5 ?
-        floor(frame * grainSpeed * 0.01) : 0.0;
-    vec2 gCell = floor(fx_px(uv) / max(grainSize, 0.25)) +
-                 vec2(gFrame * 17.0, float(seed));
-    float gMono = fx_hash(gCell) - 0.5;
-    float gSoft = fx_noise(fx_px(uv) / max(grainSize * 2.2, 0.5) +
-                           gFrame * 7.0) - 0.5;
-    gMono = mix(gMono, gSoft * 1.4, grainSoftness * 0.01);
-    vec3 gCol = vec3(fx_hash(gCell + 1.7), fx_hash(gCell + 4.3),
-                     fx_hash(gCell + 8.9)) - 0.5;
-    vec3 grain = mix(vec3(gMono), gCol, grainChroma * 0.01);
-    float gWeight = mix(grainShadowWeight, grainHighlightWeight,
-                        clamp(lum, 0.0, 1.0)) * 0.01;
-    gWeight *= 1.0 - abs(lum - 0.42) * 0.55;
-    rgb += grain * grainAmount * 0.0035 * clamp(gWeight, 0.05, 2.0);
-    if (dustAmount > 0.5) {
-        float cellPx = 110.0 * 50.0 / max(dustSize, 1.0);
-        vec2 cell = floor(fx_px(uv) / cellPx);
-        vec2 cellUv = fract(fx_px(uv) / cellPx);
-        vec2 spot = fx_hash2(cell + vec2(floor(frame / 6.0), float(seed)));
-        float h = fx_hash(cell + 31.0 + floor(frame / 6.0));
-        float speck = smoothstep(0.05, 0.0, length(cellUv - spot)) *
-                      step(1.0 - dustAmount * 0.008, h);
-        rgb = mix(rgb, vec3(0.02), speck * dustDarkness * 0.01);
-    }
-    if (scratchAmount > 0.5) {
-        float col = floor(fx_px(uv).x / 2.0);
-        float h = fx_hash(vec2(col, floor(frame / 18.0) + float(seed)));
-        float line = step(1.0 - scratchAmount * 0.0016, h) *
-                     (0.5 + 0.5 * fx_noise(vec2(uv.y * 40.0, col)));
-        rgb += vec3(line * 0.16 * scratchBrightness * 0.01);
-    }
-    float flickStep = floor(aurea.time.x * flickerSpeed * 0.24);
-    rgb *= 1.0 + (fx_hash(vec2(flickStep, float(seed) + 5.0)) - 0.5) *
-           flickerAmount * 0.004;
-    float vd = length((uv - vignetteCenter) * vec2(aspect, 1.0));
-    float vIn = vignetteSize * 0.006;
-    float vOut = vIn + vignetteSoftness * 0.008 + 0.05;
-    float vig = smoothstep(vIn, vOut, vd);
-    rgb *= 1.0 - vig * vignetteAmount * 0.01;
-    return nt_finish(orig, rgb, src.a);
+    vec4 sa; vec4 sb; ni_stock(sa, sb);
+    vec3 stops = log2(max(lin, vec3(0.0004)) / 0.18);
+    float crossAmt = crossover * 0.0016;
+    vec3 crossed = stops + crossAmt * vec3(
+        stops.g - stops.b, stops.b - stops.r, stops.r - stops.g);
+    stops = mix(stops, crossed, 1.0 - sb.w);
+    stops += vec3(sa.z, sa.z * 0.25, -sa.z) * 0.55;
+    float frame = grainAnimated > 0.5 ? floor(aurea.time.y) : 0.0;
+    float cell = max(grainSize * 0.01 * gauge * 1.5, 0.4);
+    vec3 gr = bf_grain(fx_px(uv) / cell, float(seed), frame);
+    float grMono = (gr.r + gr.g + gr.b) / 3.0;
+    vec3 grainVec = mix(vec3(grMono), gr * vec3(0.85, 1.0, 1.25),
+                        grainSaturation * 0.01);
+    vec3 yPre = vec3(ni_char(stops.r, sa.x, sb.x, sb.y),
+                     ni_char(stops.g, sa.x, sb.x, sb.y),
+                     ni_char(stops.b, sa.x, sb.x, sb.y));
+    float resp = ni_grainResponse(fx_luma(fx_lin(yPre)));
+    stops += grainVec * grainStrength * 0.0038 * sa.w * gauge *
+             (0.25 + resp);
+    float toeAmt = clamp(sb.x + (toe - 50.0) * 0.006, 0.05, 1.0);
+    float shAmt = clamp(sb.y + (shoulder - 50.0) * 0.006, 0.05, 1.0);
+    vec3 y = vec3(ni_char(stops.r, sa.x, toeAmt, shAmt),
+                  ni_char(stops.g, sa.x, toeAmt, shAmt),
+                  ni_char(stops.b, sa.x, toeAmt, shAmt));
+    float printK = 0.75 + printContrast * 0.009;
+    vec3 printed = 0.5 + 0.5 * tanh((y - 0.5) * 2.0 * printK);
+    vec3 cineon = clamp(0.52 + stops * 0.085, 0.0, 1.0);
+    y = mix(cineon, printed, cineonToPrint * 0.01);
+    vec3 yCurve = vec3(filmResponse(clamp(y.r, 0.0, 1.0)),
+                       filmResponse(clamp(y.g, 0.0, 1.0)),
+                       filmResponse(clamp(y.b, 0.0, 1.0)));
+    y = mix(y, clamp(yCurve, 0.0, 1.0), curveAmount * 0.01);
+    float yLuma = dot(y, vec3(0.299, 0.587, 0.114));
+    vec3 hsv0 = fx_rgb2hsv(fx_srgb(orig.rgb));
+    float skin = smoothstep(0.10, 0.03,
+                 min(abs(hsv0.x - 0.07), 1.0 - abs(hsv0.x - 0.07))) *
+                 smoothstep(0.10, 0.30, hsv0.y);
+    float stockSat = mix(sa.y, 1.0, skin * skinProtect * 0.006);
+    y = mix(vec3(yLuma), y, stockSat * filmChroma * 0.01);
+    if (sb.w > 0.5) y = vec3(dot(y, vec3(0.30, 0.52, 0.18)));
+    vec3 baseDisp = fx_srgb(bf_sat(orig.rgb * exp2(exposure),
+                                   primarySaturation * 0.01));
+    float baseLuma = dot(baseDisp, vec3(0.299, 0.587, 0.114));
+    vec3 lumaMixed = y + (baseLuma - yLuma) *
+                     (1.0 - filmLuma * 0.01);
+    y = mix(baseDisp, lumaMixed, filmColor * 0.01);
+    float fadeAmt = clamp(sb.z + fade * 0.01, 0.0, 0.85);
+    y = mix(y, y * (1.0 - fadeAmt * 0.55) + fadeAmt * 0.16,
+            fadeAmt);
+    float lumY = dot(y, vec3(0.299, 0.587, 0.114));
+    float wShadow = pow(1.0 - clamp(lumY, 0.0, 1.0), 2.0);
+    float wHigh = pow(clamp(lumY, 0.0, 1.0), 2.0);
+    float wMid = clamp(1.0 - wShadow - wHigh, 0.0, 1.0);
+    y += (fx_srgb(shadowWheel.rgb) - 0.25) * shadowWheelAmount *
+         0.004 * wShadow + shadowBrightness * 0.002 * wShadow;
+    y += (fx_srgb(midtoneWheel.rgb) - 0.25) * midtoneWheelAmount *
+         0.004 * wMid + midtoneBrightness * 0.002 * wMid;
+    y += (fx_srgb(highlightWheel.rgb) - 0.75) * highlightWheelAmount *
+         0.004 * wHigh + highlightBrightness * 0.002 * wHigh;
+    y = clamp((y - levelsBlack * 0.01) /
+              max(levelsWhite * 0.01 - levelsBlack * 0.01, 0.05),
+              0.0, 1.0);
+    y = pow(y, vec3(1.0 / max(levelsMid, 0.05)));
+    vec3 rgb = fx_lin(clamp(y, 0.0, 1.0));
+    float vig = 1.0 - vignette * 0.01 *
+                smoothstep(0.35, 0.95, length(uv - 0.5) * 1.4);
+    return bf_finish(orig, rgb * vig, orig.a);
 }
 """, None, ("fxa", "fxb")),
     ],
-    margin=160,
+    margin=128,
 )
 
 # ==========================================================================
 # 5. Cinematch (FilmConvert)
+# Original order: Source, Target, Data Range, Exposure, White Balance
+# (Temperature/Tint), Apply REC.709 Transform, False Color guides, HSL
+# Match Refinement, RGB Curves, Color Wheels, Saturation. Reference-layer
+# statistics (Reinhard opponent-space + Gaussian-CDF quantile matching)
+# stand in for sensor profiling when a reference is connected.
 # ==========================================================================
+PROFILES = ["Rec.709", "ARRI LogC", "Sony S-Log3", "Canon Log",
+            "Panasonic V-Log", "Blackmagic Film", "GoPro Protune",
+            "DJI D-Log"]
 plugin(
     slug="cinematch", name="Cinematch", vendor="FilmConvert",
     vendor_slug="filmconvert", category="FilmConvert Color",
-    summary=("Matches this layer's colours to one or two reference layers "
-             "by comparing per-channel mean, spread, black/white points "
-             "and chroma sampled on a grid in the shader, with white "
-             "balance, zone saturation, lift/gamma/gain and skin-tone "
-             "protection."),
+    summary=("Matches footage to a target camera profile or reference "
+             "layer: source/target profiles, exposure and white balance, "
+             "Rec.709 transform, false-colour guides and HSL refinement. "
+             "Approximation - no sensor profiles are used."),
     params=[
-        Layer("reference", "Reference Layer"),
-        Layer("reference2", "Reference Layer 2"),
-        F("referenceBlend", "Reference Blend (%)", 0, 0, 100),
+        E("sourceProfile", "Source Camera", PROFILES, 0),
+        E("targetProfile", "Target Camera", PROFILES, 0),
+        E("dataRange", "Data Range", ["Auto", "Limited", "Full"], 0),
+        F("exposure", "Exposure (stops)", 0, -2.5, 2.5),
+        F("temperature", "Temperature (%)", 0, -60, 60),
+        F("tint", "Tint (%)", 0, -60, 60),
+        B("applyRec709", "Apply REC.709 Transform", True),
+        E("falseColor", "False Color Guide",
+          ["Off", "Exposure - Middle Grey", "Exposure - Skin Tones",
+           "Temperature", "Tint"], 0),
+        Layer("reference", "Reference Layer (A-Cam)"),
+        F("matchStrength", "Match Strength (%)", 75, 0, 100),
         E("matchMode", "Match Mode",
-          ["Mean + Spread", "Mean Only", "Spread Only",
-           "White Balance Only", "Black/White Points"], 0),
-        E("viewMode", "View", ["Result", "Reference", "Split",
-                               "Reference 2", "Stats"], 0),
-        F("strength", "Match Strength (%)", 85, 0, 100),
-        F("matchColor", "Colour Match (%)", 100, 0, 100),
-        F("matchLuma", "Luma Match (%)", 100, 0, 100),
-        F("contrastMatch", "Contrast Match (%)", 80, 0, 100),
-        F("saturationMatch", "Saturation Match (%)", 70, 0, 100),
-        F("whiteBalance", "White Balance (%)", 60, 0, 100),
-        F("exposureMatch", "Exposure Match (%)", 70, 0, 100),
-        F("blackMatch", "Black Point Match (%)", 50, 0, 100),
-        F("whiteMatch", "White Point Match (%)", 50, 0, 100),
-        F("midtoneMatch", "Midtone Match (%)", 45, 0, 100),
-        E("sampleQuality", "Sample Grid", ["3 x 3", "4 x 4", "5 x 5"], 2),
+          ["Hybrid", "Reinhard Statistics", "Histogram CDF",
+           "White Balance Only", "Luma Only"], 0),
+        F("exposureMatch", "Exposure Match (%)", 80, 0, 100),
+        F("whiteBalanceMatch", "White Balance Match (%)", 80, 0, 100),
+        F("contrastMatch", "Contrast Match (%)", 70, 0, 100),
+        F("colourMatch", "Colour Match (%)", 75, 0, 100),
+        F("lumaMatch", "Luma Match (%)", 75, 0, 100),
+        F("blackMatch", "Black Point Match (%)", 60, 0, 100),
+        F("whiteMatch", "White Point Match (%)", 60, 0, 100),
         F("sampleInset", "Sample Inset (%)", 8, 0, 40),
-        F("sampleCenterWeight", "Centre Sample Weight (%)", 35, 0, 100),
-        F("sampleAlphaThreshold", "Sample Alpha Threshold (%)", 12, 0, 90),
-        F("redTrim", "Red Trim (%)", 100, 0, 200),
-        F("greenTrim", "Green Trim (%)", 100, 0, 200),
-        F("blueTrim", "Blue Trim (%)", 100, 0, 200),
-        C("liftColor", "Lift Colour", "#101820"),
-        F("liftAmount", "Lift Amount (%)", 0, 0, 100),
-        C("gammaColor", "Gamma Colour", "#808080"),
-        F("gammaAmount", "Gamma Colour Amount (%)", 0, 0, 100),
-        C("gainColor", "Gain Colour", "#FFFFFF"),
-        F("gainAmount", "Gain Amount (%)", 0, 0, 100),
-        F("shadowSaturation", "Shadow Saturation (%)", 100, 0, 250),
-        F("midtoneSaturation", "Midtone Saturation (%)", 100, 0, 250),
-        F("highlightSaturation", "Highlight Saturation (%)", 100, 0, 250),
-        F("skinProtect", "Skin Tone Protect (%)", 55, 0, 100),
-        F("skinHueCenter", "Skin Hue Centre (deg)", 24, 0, 90),
-        F("skinHueWidth", "Skin Hue Width (deg)", 32, 4, 90),
-        F("highlightProtect", "Highlight Protect (%)", 30, 0, 100),
-        F("shadowProtect", "Shadow Protect (%)", 30, 0, 100),
-        F("gamutSoftClip", "Gamut Soft Clip (%)", 35, 0, 100),
-        F("clampAmount", "Output Clamp", 1.6, 0.5, 4.0),
-        F("splitPosition", "Split Position (%)", 50, 0, 100),
-        F("splitLineWidth", "Split Line Width (px)", 2, 0, 20),
-        C("splitLineColor", "Split Line Colour", "#FFFFFF"),
-        F("referenceOpacity", "Reference Opacity (%)", 100, 0, 100),
-        F("ditherAmount", "Dither (%)", 3, 0, 50),
-        I("seed", "Random Seed", 6, 0, 100000),
-    ] + grade_params() + output_params(),
+        F("centreWeight", "Centre Sample Weight (%)", 35, 0, 100),
+        C("hslSource", "HSL Source Colour", "#C0392B"),
+        C("hslTarget", "HSL Target Colour", "#E67E22"),
+        F("hslAmount", "HSL Match Amount (%)", 0, 0, 100),
+        F("hslHue", "Hue vs Hue (deg)", 0, -60, 60),
+        F("hslSaturation", "Hue vs Saturation (%)", 0, -80, 80),
+        F("hslLightness", "Hue vs Lightness (%)", 0, -60, 60),
+        F("hslRange", "HSL Range (deg)", 45, 10, 120),
+        Curve("rgbCurve", "RGB Curve"),
+        F("curveAmount", "RGB Curve Amount (%)", 0, 0, 100),
+        C("shadowWheel", "Shadows Wheel", "#24304A"),
+        F("shadowWheelAmount", "Shadows Wheel (%)", 0, 0, 80),
+        C("midtoneWheel", "Midtones Wheel", "#4A3A28"),
+        F("midtoneWheelAmount", "Midtones Wheel (%)", 0, 0, 80),
+        C("highlightWheel", "Highlights Wheel", "#F2D8B0"),
+        F("highlightWheelAmount", "Highlights Wheel (%)", 0, 0, 80),
+        F("saturation", "Saturation (%)", 100, 0, 180),
+        F("redTrim", "Red Trim (%)", 0, -30, 30),
+        F("greenTrim", "Green Trim (%)", 0, -30, 30),
+        F("blueTrim", "Blue Trim (%)", 0, -30, 30),
+        F("skinProtect", "Skin Protect (%)", 40, 0, 100),
+        F("highlightProtect", "Highlight Protect (%)", 45, 0, 100),
+        F("shadowProtect", "Shadow Protect (%)", 45, 0, 100),
+        F("gamutSoftClip", "Gamut Soft Clip (%)", 50, 0, 100),
+        B("viewReference", "View Reference", False),
+        F("splitPosition", "Split Compare (%)", 100, 0, 100),
+        F("ditherAmount", "Dither (%)", 2, 0, 20),
+        I("seed", "Random Seed", 5, 0, 9999),
+    ] + output_params(),
     preset_list=presets(
         ("Default", {}),
-        ("Full Match", {"strength": 100, "contrastMatch": 100,
-                        "saturationMatch": 100, "whiteBalance": 100,
-                        "exposureMatch": 100, "blackMatch": 85,
-                        "whiteMatch": 85}),
-        ("Gentle Nudge", {"strength": 45, "contrastMatch": 40,
-                          "saturationMatch": 40, "exposureMatch": 35}),
-        ("White Balance Only", {"matchMode": 3, "whiteBalance": 100}),
-        ("Luma Only", {"matchColor": 0, "matchLuma": 100,
-                       "saturationMatch": 0, "whiteBalance": 0}),
-        ("Colour Only", {"matchLuma": 0, "matchColor": 100,
-                         "exposureMatch": 0}),
-        ("Black White Points", {"matchMode": 4, "blackMatch": 100,
-                                "whiteMatch": 100, "midtoneMatch": 70}),
-        ("Protect Skin", {"skinProtect": 92, "strength": 90,
-                          "skinHueWidth": 42}),
-        ("Two References", {"referenceBlend": 50, "strength": 92}),
-        ("Warm Trim", {"redTrim": 112, "blueTrim": 88,
-                       "temperature": 14, "gainAmount": 25,
-                       "gainColor": "#FFE8CC"}),
-        ("Cool Shadows", {"liftColor": "#12283C", "liftAmount": 55,
-                          "shadowSaturation": 80,
-                          "highlightSaturation": 108}),
-        ("Split Compare", {"viewMode": 2, "splitPosition": 50,
-                           "splitLineWidth": 3, "strength": 95,
-                           "saturationMatch": 85}),
-        ("Stats Check", {"viewMode": 4, "strength": 92,
-                         "sampleQuality": 2, "contrastMatch": 90}),
-        ("Broadcast Safe", {"gamutSoftClip": 85, "clampAmount": 1.0,
-                            "highlightProtect": 60, "strength": 88}),
+        ("Match to Reference", {"matchStrength": 90, "matchMode": 0}),
+        ("Gentle Match", {"matchStrength": 40, "contrastMatch": 40,
+                          "colourMatch": 45}),
+        ("White Balance Only", {"matchMode": 3, "matchStrength": 85}),
+        ("Luma Only", {"matchMode": 4, "matchStrength": 85}),
+        ("Histogram Match", {"matchMode": 2, "matchStrength": 85,
+                             "blackMatch": 80, "whiteMatch": 80}),
+        ("Sony to ARRI", {"sourceProfile": 2, "targetProfile": 1}),
+        ("Canon to Sony", {"sourceProfile": 3, "targetProfile": 2}),
+        ("GoPro to Rec709", {"sourceProfile": 6, "targetProfile": 0,
+                             "saturation": 88}),
+        ("Log to Rec709", {"sourceProfile": 4, "targetProfile": 0,
+                           "applyRec709": True}),
+        ("False Colour Exposure", {"falseColor": 1}),
+        ("False Colour Skin", {"falseColor": 2}),
+        ("HSL Red to Orange", {"hslAmount": 80, "hslRange": 40}),
+        ("Split Compare", {"splitPosition": 50, "matchStrength": 90}),
     ),
     passes=[
-        (grade_glsl("cm") + """
+        (FINISH + """
+vec3 cm_opp(vec3 rgb) {
+    vec3 s = fx_srgb(rgb);
+    return vec3(dot(s, vec3(0.299, 0.587, 0.114)), s.r - s.g,
+                s.b - 0.5 * (s.r + s.g));
+}
+vec3 cm_fromOpp(vec3 o) {
+    float r = o.x + o.y * 0.587 + o.z * -0.114;
+    float g = o.x - o.y * 0.413 + o.z * -0.114;
+    float b = o.x + o.z * 0.886;
+    return fx_lin(clamp(vec3(r, g, b), 0.0, 1.0));
+}
+float cm_cdf(float x, float mean, float sd) {
+    float z = (x - mean) / max(sd, 0.02);
+    return 0.5 * (1.0 + tanh(z * 0.79788456 *
+                             (1.0 + 0.044715 * z * z)));
+}
+float cm_invCdf(float p, float mean, float sd) {
+    float q = clamp(p, 0.001, 0.999);
+    float z = log(q / (1.0 - q)) * 0.62665707;
+    return mean + z * sd;
+}
+vec3 cm_profile(vec3 lin, float profile, float decode) {
+    int p = int(floor(profile + 0.5));
+    if (p == 0) return lin;
+    float lift = 0.10; float gain = 0.78; float gam = 1.55;
+    vec3 warm = vec3(1.0);
+    if (p == 1) { lift = 0.09; gain = 0.80; gam = 1.65;
+                  warm = vec3(1.03, 1.0, 0.97); }
+    else if (p == 2) { lift = 0.12; gain = 0.74; gam = 1.45;
+                  warm = vec3(0.98, 1.0, 1.04); }
+    else if (p == 3) { lift = 0.10; gain = 0.76; gam = 1.50;
+                  warm = vec3(1.05, 1.0, 0.95); }
+    else if (p == 4) { lift = 0.11; gain = 0.75; gam = 1.48;
+                  warm = vec3(1.0, 1.02, 0.99); }
+    else if (p == 5) { lift = 0.08; gain = 0.82; gam = 1.70;
+                  warm = vec3(1.02, 1.0, 0.98); }
+    else if (p == 6) { lift = 0.05; gain = 0.88; gam = 1.25;
+                  warm = vec3(0.99, 1.0, 1.02); }
+    else { lift = 0.11; gain = 0.75; gam = 1.50;
+           warm = vec3(1.01, 1.0, 0.99); }
+    if (decode > 0.5) {
+        vec3 s = fx_srgb(lin);
+        vec3 d = pow(clamp((s - lift) / gain, 0.0, 1.0), vec3(gam));
+        return fx_lin(d) * warm;
+    }
+    vec3 s = pow(fx_srgb(lin / warm), vec3(1.0 / gam));
+    return fx_lin(clamp(s * gain + lift, 0.0, 1.0));
+}
 vec4 aurea_main(vec2 uv) {
     vec4 orig = fx_straight(fx_src(uv));
-    if (!reference_connected && !reference2_connected)
-        return fx_out(orig);
-    float inset = sampleInset * 0.01;
-    int grid = int(floor(sampleQuality + 0.5)) + 3;
-    vec3 sMean = vec3(0.0); vec3 sSq = vec3(0.0);
-    vec3 rMean = vec3(0.0); vec3 rSq = vec3(0.0);
-    vec3 sMin = vec3(10.0); vec3 sMax = vec3(0.0);
-    vec3 rMin = vec3(10.0); vec3 rMax = vec3(0.0);
-    float sChroma = 0.0; float rChroma = 0.0;
-    float sW = 0.0; float rW = 0.0;
-    float refBlendF = reference2_connected ?
-        (reference_connected ? referenceBlend * 0.01 : 1.0) : 0.0;
-    for (int j = 0; j < 5; ++j) {
-        if (j >= grid) break;
-        for (int i = 0; i < 5; ++i) {
-            if (i >= grid) break;
-            vec2 guv = vec2(inset) +
-                (vec2(float(i), float(j)) + 0.5) / float(grid) *
-                (1.0 - 2.0 * inset);
-            float centreW = 1.0 - sampleCenterWeight * 0.01 *
-                clamp(length(guv - vec2(0.5)) * 1.8, 0.0, 1.0);
-            vec4 s = fx_straight(fx_src(guv));
-            vec4 r = reference_connected ?
-                fx_straight(textureLod(reference, guv, 0.0)) : vec4(0.0);
-            if (reference2_connected) {
-                vec4 r2 = fx_straight(textureLod(reference2, guv, 0.0));
-                r = mix(r, r2, refBlendF);
-            }
-            float sw = centreW * smoothstep(sampleAlphaThreshold * 0.01,
-                sampleAlphaThreshold * 0.01 + 0.2, s.a);
-            float rw = centreW * smoothstep(sampleAlphaThreshold * 0.01,
-                sampleAlphaThreshold * 0.01 + 0.2, r.a);
-            sMean += s.rgb * sw; sSq += s.rgb * s.rgb * sw; sW += sw;
-            rMean += r.rgb * rw; rSq += r.rgb * r.rgb * rw; rW += rw;
-            if (sw > 0.01) { sMin = min(sMin, s.rgb);
-                             sMax = max(sMax, s.rgb); }
-            if (rw > 0.01) { rMin = min(rMin, r.rgb);
-                             rMax = max(rMax, r.rgb); }
-            sChroma += length(s.rgb - vec3(fx_luma(s.rgb))) * sw;
-            rChroma += length(r.rgb - vec3(fx_luma(r.rgb))) * rw;
-        }
-    }
-    sMean /= max(sW, 0.001); rMean /= max(rW, 0.001);
-    vec3 sStd = sqrt(max(sSq / max(sW, 0.001) - sMean * sMean,
-                         vec3(0.0004)));
-    vec3 rStd = sqrt(max(rSq / max(rW, 0.001) - rMean * rMean,
-                         vec3(0.0004)));
-    int mode = int(floor(matchMode + 0.5));
-    float meanF = (mode == 2) ? 0.0 : 1.0;
-    float stdF = (mode == 1 || mode == 3) ? 0.0 : 1.0;
-    vec3 ratio = clamp(rStd / max(sStd, vec3(0.02)), vec3(0.3), vec3(3.0));
-    ratio = mix(vec3(1.0), ratio, stdF * contrastMatch * 0.01);
-    vec3 matched = (orig.rgb - sMean) * ratio + mix(sMean, rMean, meanF);
-    if (mode == 4 || blackMatch > 0.5 || whiteMatch > 0.5) {
-        vec3 sRange = max(sMax - sMin, vec3(0.05));
-        vec3 rRange = max(rMax - rMin, vec3(0.05));
-        vec3 bw = (orig.rgb - sMin) / sRange * rRange + rMin;
-        float bwF = mode == 4 ? 1.0 :
-            max(blackMatch, whiteMatch) * 0.01;
-        matched = mix(matched, bw, bwF * 0.65);
-        matched = mix(matched, matched +
-            (rMin - sMin) * blackMatch * 0.004, 0.5);
-        matched = mix(matched, matched +
-            (rMax - sMax) * whiteMatch * 0.004, 0.5);
-    }
-    float sLumMean = max(fx_luma(sMean), 0.01);
-    float rLumMean = max(fx_luma(rMean), 0.01);
-    float expGain = clamp(rLumMean / sLumMean, 0.35, 2.8);
-    matched *= mix(1.0, expGain, exposureMatch * 0.01 * 0.55);
-    float midGamma = clamp(log(max(rLumMean, 0.02)) /
-                           log(max(sLumMean, 0.02)), 0.55, 1.8);
-    matched = pow(max(matched, vec3(0.0)),
-                  vec3(mix(1.0, midGamma, midtoneMatch * 0.01)));
-    float mLum = fx_luma(matched);
-    float oLum = fx_luma(orig.rgb);
-    matched = mix(vec3(oLum) + (matched - vec3(mLum)), matched,
-                  matchColor * 0.01);
-    float newLum = fx_luma(matched);
-    matched += vec3(mix(oLum, newLum, matchLuma * 0.01) - newLum);
-    if (mode == 3 || whiteBalance > 0.5) {
-        vec3 gains = clamp(rMean / max(sMean, vec3(0.02)),
-                           vec3(0.4), vec3(2.5));
-        gains /= max(fx_luma(gains), 0.001);
-        float wbF = (mode == 3) ? 1.0 : whiteBalance * 0.01;
-        matched *= mix(vec3(1.0), gains, wbF * 0.7);
-    }
-    float satRatio = clamp((rChroma / max(rW, 0.001)) /
-                           max(sChroma / max(sW, 0.001), 0.005), 0.3, 3.0);
-    float satF = mix(1.0, satRatio, saturationMatch * 0.01);
-    matched = mix(vec3(fx_luma(matched)), matched, satF);
-    matched *= vec3(redTrim, greenTrim, blueTrim) * 0.01;
-    float lumNow = clamp(fx_luma(matched), 0.0, 1.0);
-    float zoneSat = shadowSaturation * pow(1.0 - lumNow, 2.0) +
-        midtoneSaturation * (1.0 - abs(lumNow - 0.5) * 2.0) +
-        highlightSaturation * lumNow * lumNow;
-    matched = mix(vec3(fx_luma(matched)), matched,
-                  clamp(zoneSat * 0.01, 0.0, 2.5));
-    matched += liftColor.rgb * liftAmount * 0.01 *
-               pow(1.0 - lumNow, 2.0);
-    vec3 gammaVec = mix(vec3(1.0),
-        clamp(gammaColor.rgb * 2.0, vec3(0.25), vec3(3.0)),
-        gammaAmount * 0.01);
-    matched = pow(max(matched, vec3(0.0)), 1.0 / gammaVec);
-    matched *= mix(vec3(1.0), gainColor.rgb * 1.6, gainAmount * 0.01);
-    float str = strength * 0.01;
-    vec3 hsv = fx_rgb2hsv(fx_srgb(orig.rgb));
-    float hueDeg = hsv.x * 360.0;
-    float hueD = abs(hueDeg - skinHueCenter);
-    hueD = min(hueD, 360.0 - hueD);
-    float skin = (1.0 - smoothstep(skinHueWidth * 0.5,
-                                   skinHueWidth, hueD)) *
-                 smoothstep(0.08, 0.25, hsv.y) *
-                 (1.0 - smoothstep(0.75, 0.95, hsv.y)) *
-                 smoothstep(0.08, 0.25, hsv.z);
-    str *= 1.0 - skin * skinProtect * 0.01;
-    str *= 1.0 - highlightProtect * 0.01 * smoothstep(0.75, 1.1, oLum);
-    str *= 1.0 - shadowProtect * 0.01 * (1.0 - smoothstep(0.0, 0.18, oLum));
-    vec3 rgb = mix(orig.rgb, matched, clamp(str, 0.0, 1.0));
-    float soft = gamutSoftClip * 0.01;
-    rgb = mix(rgb, rgb / (rgb + vec3(0.55)) * 1.55 *
-              clampAmount, soft * smoothstep(0.5, 1.2, fx_luma(rgb)));
-    rgb = clamp(rgb, vec3(0.0), vec3(clampAmount));
-    rgb = cm_grade(rgb);
-    rgb += vec3((fx_hash(fx_px(uv) + float(seed)) - 0.5) *
-                ditherAmount * 0.002);
-    int view = int(floor(viewMode + 0.5));
-    float alpha = orig.a;
-    if (view == 1 || view == 3) {
-        vec4 ref = (view == 3 && reference2_connected) ?
-            fx_straight(textureLod(reference2, uv, 0.0)) :
-            fx_straight(textureLod(reference, uv, 0.0));
-        rgb = mix(orig.rgb, ref.rgb, referenceOpacity * 0.01);
-        alpha = mix(orig.a, ref.a, referenceOpacity * 0.01);
-    } else if (view == 2) {
-        float splitX = splitPosition * 0.01;
-        if (uv.x > splitX) {
-            vec4 ref = fx_straight(textureLod(reference, uv, 0.0));
-            rgb = mix(rgb, ref.rgb, referenceOpacity * 0.01);
-        }
-        float lineD = abs(fx_px(uv).x - splitX * aurea.region.z);
-        if (lineD < splitLineWidth)
-            rgb = splitLineColor.rgb;
-    } else if (view == 4) {
-        rgb = orig.rgb * 0.35;
-        float barY = uv.y;
-        vec3 means[2];
-        means[0] = sMean; means[1] = rMean;
-        for (int row = 0; row < 2; ++row) {
-            float y0 = 0.78 + float(row) * 0.09;
-            if (barY > y0 && barY < y0 + 0.06) {
-                vec3 mv = means[row];
-                float chan = uv.x < 0.34 ? mv.r :
-                             (uv.x < 0.67 ? mv.g : mv.b);
-                float localX = fract(uv.x * 3.0);
-                vec3 barCol = uv.x < 0.34 ? vec3(0.9, 0.25, 0.2) :
-                    (uv.x < 0.67 ? vec3(0.25, 0.85, 0.3)
-                                 : vec3(0.3, 0.45, 0.95));
-                if (localX < clamp(chan, 0.0, 1.0))
-                    rgb = fx_lin(barCol) * (row == 0 ? 0.75 : 1.1);
+    vec3 lin = orig.rgb;
+    if (dataRange > 0.5 && dataRange < 1.5)
+        lin = clamp((lin - 0.0625) / 0.859, 0.0, 1.0);
+    lin = cm_profile(lin, sourceProfile, 1.0);
+    lin *= exp2(exposure);
+    lin = bf_wb(lin, temperature, tint);
+    if (reference_connected && matchStrength > 0.5) {
+        vec3 srcMean = vec3(0.0); vec3 srcSq = vec3(0.0);
+        vec3 refMean = vec3(0.0); vec3 refSq = vec3(0.0);
+        float wTotal = 0.0;
+        float inset = sampleInset * 0.01;
+        for (int gy = 0; gy < 5; ++gy) {
+            for (int gx = 0; gx < 5; ++gx) {
+                vec2 guv = inset + (vec2(float(gx), float(gy)) + 0.5) /
+                           5.0 * (1.0 - 2.0 * inset);
+                float cw = 1.0 + centreWeight * 0.04 *
+                           (1.0 - length(guv - 0.5) * 1.4);
+                vec3 so = cm_opp(cm_profile(
+                    fx_straight(fx_src(guv)).rgb, sourceProfile, 1.0));
+                vec3 ro = cm_opp(fx_straight(
+                    textureLod(reference, guv, 0.0)).rgb);
+                srcMean += so * cw; srcSq += so * so * cw;
+                refMean += ro * cw; refSq += ro * ro * cw;
+                wTotal += cw;
             }
         }
-        alpha = 1.0;
+        srcMean /= wTotal; refMean /= wTotal;
+        vec3 srcSd = sqrt(max(srcSq / wTotal - srcMean * srcMean,
+                              vec3(0.0004)));
+        vec3 refSd = sqrt(max(refSq / wTotal - refMean * refMean,
+                              vec3(0.0004)));
+        vec3 opp = cm_opp(lin);
+        vec3 reinhard = (opp - srcMean) * (refSd / srcSd) + refMean;
+        vec3 cdfMapped = vec3(
+            cm_invCdf(cm_cdf(opp.x, srcMean.x, srcSd.x),
+                      refMean.x, refSd.x),
+            cm_invCdf(cm_cdf(opp.y, srcMean.y, srcSd.y),
+                      refMean.y, refSd.y),
+            cm_invCdf(cm_cdf(opp.z, srcMean.z, srcSd.z),
+                      refMean.z, refSd.z));
+        int mm = int(floor(matchMode + 0.5));
+        vec3 matched = mix(reinhard, cdfMapped, 0.45);
+        if (mm == 1) matched = reinhard;
+        else if (mm == 2) matched = cdfMapped;
+        else if (mm == 3) {
+            matched = opp + vec3(0.0, refMean.y - srcMean.y,
+                                 refMean.z - srcMean.z);
+        } else if (mm == 4) {
+            matched = vec3(matched.x, opp.y, opp.z);
+        }
+        vec3 zone = vec3(lumaMatch, colourMatch, colourMatch) * 0.01;
+        zone.x *= (exposureMatch * 0.01) *
+                  (0.4 + contrastMatch * 0.006);
+        zone.yz *= whiteBalanceMatch * 0.01;
+        float lumNow = clamp(opp.x, 0.0, 1.0);
+        float protect = 1.0 -
+            shadowProtect * 0.006 * pow(1.0 - lumNow, 3.0) -
+            highlightProtect * 0.006 * pow(lumNow, 3.0);
+        vec3 hsv0 = fx_rgb2hsv(fx_srgb(orig.rgb));
+        float skin = smoothstep(0.10, 0.03,
+                     min(abs(hsv0.x - 0.07),
+                         1.0 - abs(hsv0.x - 0.07))) *
+                     smoothstep(0.10, 0.30, hsv0.y);
+        protect *= 1.0 - skin * skinProtect * 0.005;
+        vec3 blended = mix(opp, matched,
+                           clamp(zone * matchStrength * 0.01 *
+                                 protect, 0.0, 1.0));
+        float blackPt = refMean.x - refSd.x * 2.2;
+        float whitePt = refMean.x + refSd.x * 2.2;
+        blended.x = mix(blended.x,
+                        clamp((blended.x - blackPt) /
+                              max(whitePt - blackPt, 0.05), 0.0, 1.0) *
+                        (whitePt - blackPt) + blackPt,
+                        (blackMatch + whiteMatch) * 0.0025);
+        lin = cm_fromOpp(blended);
     }
-    return cm_finish(orig, rgb, alpha);
+    if (applyRec709 < 0.5 || targetProfile > 0.5)
+        lin = cm_profile(lin, targetProfile, 0.0);
+    lin *= vec3(1.0 + redTrim * 0.01, 1.0 + greenTrim * 0.01,
+                1.0 + blueTrim * 0.01);
+    lin = bf_sat(lin, saturation * 0.01);
+    vec3 disp = fx_srgb(lin);
+    vec3 hsv = fx_rgb2hsv(disp);
+    if (hslAmount > 0.5) {
+        vec3 srcHsv = fx_rgb2hsv(fx_srgb(hslSource.rgb));
+        vec3 tgtHsv = fx_rgb2hsv(fx_srgb(hslTarget.rgb));
+        float hueD = abs(hsv.x - srcHsv.x);
+        hueD = min(hueD, 1.0 - hueD) * 360.0;
+        float w = smoothstep(hslRange, hslRange * 0.25, hueD) *
+                  hslAmount * 0.01 * smoothstep(0.05, 0.25, hsv.y);
+        float hueDelta = tgtHsv.x - srcHsv.x;
+        if (hueDelta > 0.5) hueDelta -= 1.0;
+        if (hueDelta < -0.5) hueDelta += 1.0;
+        hsv.x = fract(hsv.x + (hueDelta + hslHue / 360.0) * w);
+        hsv.y = clamp(hsv.y * (1.0 + (tgtHsv.y - srcHsv.y) * w) *
+                      (1.0 + hslSaturation * 0.01 * w), 0.0, 1.0);
+        hsv.z = clamp(hsv.z * (1.0 + (tgtHsv.z - srcHsv.z) * w) *
+                      (1.0 + hslLightness * 0.01 * w), 0.0, 1.0);
+        disp = fx_hsv2rgb(hsv);
+    }
+    vec3 curved = vec3(rgbCurve(clamp(disp.r, 0.0, 1.0)),
+                       rgbCurve(clamp(disp.g, 0.0, 1.0)),
+                       rgbCurve(clamp(disp.b, 0.0, 1.0)));
+    disp = mix(disp, clamp(curved, 0.0, 1.0), curveAmount * 0.01);
+    float lumY = dot(disp, vec3(0.299, 0.587, 0.114));
+    float wShadow = pow(1.0 - clamp(lumY, 0.0, 1.0), 2.0);
+    float wHigh = pow(clamp(lumY, 0.0, 1.0), 2.0);
+    float wMid = clamp(1.0 - wShadow - wHigh, 0.0, 1.0);
+    disp += (fx_srgb(shadowWheel.rgb) - 0.25) * shadowWheelAmount *
+            0.004 * wShadow;
+    disp += (fx_srgb(midtoneWheel.rgb) - 0.25) * midtoneWheelAmount *
+            0.004 * wMid;
+    disp += (fx_srgb(highlightWheel.rgb) - 0.75) *
+            highlightWheelAmount * 0.004 * wHigh;
+    float clipAmt = gamutSoftClip * 0.01;
+    disp = mix(disp, disp / (1.0 + max(disp - 0.85, 0.0) * 2.0),
+               clipAmt);
+    vec3 rgb = fx_lin(clamp(disp, 0.0, 1.0));
+    int fc = int(floor(falseColor + 0.5));
+    if (fc > 0) {
+        float lum = clamp(dot(disp, vec3(0.299, 0.587, 0.114)),
+                          0.0, 1.0);
+        vec3 grey = vec3(lum);
+        if (fc == 1) {
+            float band = smoothstep(0.10, 0.03, abs(lum - 0.46));
+            rgb = fx_lin(mix(grey, vec3(0.1, 0.9, 0.25), band));
+        } else if (fc == 2) {
+            vec3 hsvF = fx_rgb2hsv(disp);
+            float skinBand = smoothstep(0.12, 0.04,
+                             min(abs(hsvF.x - 0.07),
+                                 1.0 - abs(hsvF.x - 0.07))) *
+                             smoothstep(0.18, 0.05, abs(lum - 0.62));
+            rgb = fx_lin(mix(grey, vec3(0.98, 0.55, 0.15), skinBand));
+        } else if (fc == 3) {
+            float warm = clamp((disp.r - disp.b) * 2.4, -1.0, 1.0);
+            vec3 tinted = warm > 0.0 ?
+                mix(grey, vec3(0.98, 0.55, 0.15), warm) :
+                mix(grey, vec3(0.15, 0.45, 0.98), -warm);
+            float neutral = smoothstep(0.08, 0.02, abs(warm));
+            rgb = fx_lin(mix(tinted, grey, neutral));
+        } else {
+            float tintAmt = clamp((disp.g -
+                            0.5 * (disp.r + disp.b)) * 2.4,
+                            -1.0, 1.0);
+            vec3 tinted = tintAmt > 0.0 ?
+                mix(grey, vec3(0.15, 0.9, 0.3), tintAmt) :
+                mix(grey, vec3(0.9, 0.2, 0.85), -tintAmt);
+            float neutral = smoothstep(0.08, 0.02, abs(tintAmt));
+            rgb = fx_lin(mix(tinted, grey, neutral));
+        }
+    }
+    if (viewReference > 0.5 && reference_connected)
+        rgb = fx_straight(textureLod(reference, uv, 0.0)).rgb;
+    if (uv.x > splitPosition * 0.01) rgb = orig.rgb;
+    float dith = (fx_hash(fx_px(uv) + float(seed)) - 0.5) *
+                 ditherAmount * 0.002;
+    return bf_finish(orig, rgb + vec3(dith), orig.a);
 }
 """, None, ()),
     ],
@@ -1451,207 +1683,263 @@ vec4 aurea_main(vec2 uv) {
 
 # ==========================================================================
 # 6. Hazy (FilmConvert)
+# Original order: Input Gamma, Filter Style, Filter Strength (Eighth..One),
+# Intensity, Spread, Customize Response nodes, White Balance, Saturation
+# (+Color Averaging, Qualify), Exposure (+R/G/B, Tone Mapping, Qualify),
+# Diffusion Map. Three-component scatter PSF; black-particle styles retain
+# blacks, white-particle styles lift them (own maths).
 # ==========================================================================
+HAZY_STYLES = ["Black Pro Mist", "Bloom", "Diffusion", "Glimmer", "Haze",
+               "Edge Glow", "Pearlescent", "Pro Mist", "Soft", "Smoke",
+               "Smooth"]
 plugin(
     slug="hazy", name="Hazy", vendor="FilmConvert",
     vendor_slug="filmconvert", category="FilmConvert Color",
-    summary=("Atmospheric haze and fog glow: layered distance falloff "
-             "from luma, radial and horizon cues, two-scale highlight "
-             "bloom, sun glow with light rays, drifting haze texture, "
-             "contrast and saturation loss."),
+    summary=("Mist-filter diffusion in post: 11 filter styles from Black "
+             "Pro Mist to Smoke, Eighth-to-One strengths, Intensity and "
+             "Spread, three response nodes, mist white balance, saturation "
+             "and exposure controls, and a Diffusion Map view."),
     params=[
-        F("hazeDensity", "Haze Density (%)", 45, 0, 100),
-        C("hazeColor", "Haze Colour (Near)", "#C9D6E4"),
-        C("hazeFarColor", "Haze Colour (Far)", "#E6EEF6"),
-        Gradient("hazeGradient", "Haze Gradient"),
-        F("hazeGradientAmount", "Gradient Amount (%)", 0, 0, 100),
-        E("falloffMode", "Falloff Mode",
-          ["Luma", "Radial", "Horizon", "Mixed"], 3),
-        F("falloffPower", "Falloff Power", 1.2, 0.2, 4.0),
-        F("fogNear", "Fog Near (%)", 20, 0, 100),
-        F("fogFar", "Fog Far (%)", 95, 0, 100),
-        F("lumaWeight", "Luma Weight (%)", 40, 0, 200),
-        F("radialWeight", "Radial Weight (%)", 30, 0, 200),
-        F("horizonWeight", "Horizon Weight (%)", 30, 0, 200),
-        F("glowAmount", "Glow Amount (%)", 55, 0, 200),
-        F("glowThreshold", "Glow Threshold (%)", 45, 0, 100),
-        F("glowRadius", "Glow Radius (px)", 55, 0, 140),
-        F("glowSoftness", "Glow Softness (%)", 60, 0, 100),
-        E("glowQuality", "Glow Quality", QUALITY, 1),
-        F("wideGlowAmount", "Wide Glow Amount (%)", 35, 0, 200),
-        F("wideGlowRadius", "Wide Glow Radius (px)", 120, 0, 240),
-        F("contrastLoss", "Contrast Loss (%)", 30, 0, 100),
-        F("saturationLoss", "Saturation Loss (%)", 35, 0, 100),
-        F("brightnessLift", "Brightness Lift (%)", 12, -50, 100),
-        F("blackLift", "Black Lift (%)", 10, 0, 100),
-        A("lightDirection", "Light Direction", -35),
-        F("lightStrength", "Light Strength (%)", 45, 0, 100),
-        Pt("sunPoint", "Sun Point", [0.72, 0.24]),
-        F("sunAmount", "Sun Glow (%)", 35, 0, 200),
-        F("sunSize", "Sun Size (%)", 42, 2, 150),
-        C("sunColor", "Sun Colour", "#FFE9C4"),
-        F("raysAmount", "Light Rays (%)", 22, 0, 200),
-        F("raysDecay", "Rays Decay (%)", 82, 10, 100),
-        E("raysQuality", "Rays Quality", QUALITY, 1),
-        Pt("center", "Centre", [0.5, 0.42]),
-        F("radialSize", "Radial Size (%)", 80, 5, 200),
-        F("horizonHeight", "Horizon Height (%)", 40, 0, 100),
-        F("noiseAmount", "Haze Texture (%)", 30, 0, 100),
-        F("noiseScale", "Texture Scale (%)", 30, 1, 200),
-        F("noiseSpeed", "Texture Drift (%)", 25, 0, 200),
-        I("noiseOctaves", "Texture Detail (octaves)", 3, 1, 6),
-        F("noiseContrast", "Texture Contrast (%)", 50, 0, 200),
-        F("vignetteAmount", "Vignette Amount (%)", 12, 0, 100),
-        F("vignetteSize", "Vignette Size (%)", 85, 10, 180),
-        F("grainAmount", "Grain Amount (%)", 8, 0, 100),
-        F("grainSize", "Grain Size (px)", 1.5, 0.5, 8),
-        I("seed", "Random Seed", 5, 0, 100000),
-    ] + grade_params() + output_params(),
+        E("inputGamma", "Input Gamma",
+          ["Rec.709", "Log", "Linear", "HDR (PQ/HLG)"], 0),
+        E("filterStyle", "Filter Style", HAZY_STYLES, 0),
+        E("filterStrength", "Filter Strength",
+          ["Eighth", "Quarter", "Half", "One", "Two"], 2),
+        F("intensity", "Intensity (%)", 65, 0, 150),
+        F("spread", "Spread (%)", 35, 0, 100),
+        F("node1Size", "Response Node 1 Size (%)", 100, 20, 250),
+        F("node1Intensity", "Response Node 1 Intensity (%)", 100, 0, 200),
+        F("node2Size", "Response Node 2 Size (%)", 100, 20, 250),
+        F("node2Intensity", "Response Node 2 Intensity (%)", 100, 0, 200),
+        F("node3Size", "Response Node 3 Size (%)", 100, 20, 250),
+        F("node3Intensity", "Response Node 3 Intensity (%)", 100, 0, 200),
+        F("mistTemperature", "White Balance: Temperature (%)", 0, -60, 60),
+        F("mistTint", "White Balance: Tint (%)", 0, -60, 60),
+        B("saturationEnable", "Saturation Enable", True),
+        F("mistSaturation", "Saturation (%)", 100, 0, 200),
+        F("colorAveraging", "Color Averaging (%)", 35, 0, 100),
+        F("saturationQualify", "Saturation Qualify (%)", 45, 0, 100),
+        B("exposureEnable", "Exposure Enable", False),
+        F("mistExposure", "Exposure (stops)", 0, -3.0, 3.0),
+        F("redExposure", "Red Exposure (stops)", 0, -2.0, 2.0),
+        F("greenExposure", "Green Exposure (stops)", 0, -2.0, 2.0),
+        F("blueExposure", "Blue Exposure (stops)", 0, -2.0, 2.0),
+        B("toneMappingEnable", "Tone Mapping Enable", True),
+        F("toneMapping", "Tone Mapping (%)", 60, 0, 100),
+        F("exposureQualify", "Exposure Qualify (%)", 45, 0, 100),
+        B("diffusionMap", "Diffusion Map", False),
+        F("threshold", "Highlight Threshold (%)", 38, 0, 90),
+        F("thresholdSoftness", "Threshold Softness (%)", 45, 5, 95),
+        F("blackProtect", "Black Protect (%)", 65, 0, 100),
+        F("detailRetain", "Detail Retain (%)", 55, 0, 100),
+        F("coreRetention", "Core Retention (%)", 60, 0, 100),
+        F("falloffPower", "Falloff Power", 1.4, 0.5, 3.0),
+        F("radiusScale", "Radius Scale (%)", 100, 30, 250),
+        F("redScatter", "Red Scatter (%)", 100, 0, 180),
+        F("greenScatter", "Green Scatter (%)", 100, 0, 180),
+        F("blueScatter", "Blue Scatter (%)", 100, 0, 180),
+        C("mistTintColour", "Mist Tint Colour", "#FFFFFF"),
+        F("mistTintAmount", "Mist Tint Amount (%)", 0, 0, 80),
+        F("contrastLoss", "Contrast Loss (%)", 18, 0, 70),
+        F("blackLift", "Black Lift (%)", 8, 0, 60),
+        F("sparkleAmount", "Sparkle (%)", 25, 0, 100),
+        F("skinSoftness", "Skin Softness (%)", 35, 0, 100),
+        E("quality", "Quality", QUALITY, 2),
+        F("grainAmount", "Grain (%)", 0, 0, 50),
+        F("grainSize", "Grain Size (px)", 1.6, 0.5, 5.0),
+        F("vignette", "Vignette (%)", 0, 0, 60),
+        I("seed", "Random Seed", 9, 0, 9999),
+    ] + output_params(),
     preset_list=presets(
         ("Default", {}),
-        ("Morning Mist", {"hazeDensity": 60, "hazeColor": "#E3EBF2",
-                          "hazeFarColor": "#F2F6FA", "falloffMode": 2,
-                          "glowAmount": 40, "sunAmount": 55}),
-        ("Golden Haze", {"hazeColor": "#F2D8A8",
-                         "hazeFarColor": "#FAEBC8", "hazeDensity": 50,
-                         "glowAmount": 85, "lightStrength": 70,
-                         "brightnessLift": 18, "sunAmount": 90,
-                         "temperature": 16}),
-        ("City Smog", {"hazeColor": "#B9B4A6", "hazeFarColor": "#CFC9BA",
-                       "hazeDensity": 70, "saturationLoss": 60,
-                       "contrastLoss": 45, "sunAmount": 12}),
-        ("Dream Glow", {"hazeDensity": 30, "glowAmount": 120,
-                        "glowRadius": 90, "glowThreshold": 30,
-                        "wideGlowAmount": 80, "contrastLoss": 20}),
-        ("Blue Hour Fog", {"hazeColor": "#5E7694",
-                           "hazeFarColor": "#7E97B4", "hazeDensity": 65,
-                           "brightnessLift": -8, "glowAmount": 35,
-                           "temperature": -18}),
-        ("Light Leak Haze", {"lightDirection": -70, "lightStrength": 95,
-                             "hazeColor": "#F5E3C2", "glowAmount": 90,
-                             "sunPoint": [0.12, 0.18], "sunAmount": 120}),
-        ("Thick Fog", {"hazeDensity": 92, "fogNear": 5, "fogFar": 70,
-                       "noiseAmount": 50, "noiseContrast": 90}),
-        ("God Rays Forest", {"raysAmount": 95, "raysDecay": 88,
-                             "sunAmount": 80, "hazeDensity": 38,
-                             "glowThreshold": 55, "contrastLoss": 12}),
-        ("Sunset Atmosphere", {"hazeColor": "#E8A37C",
-                               "hazeFarColor": "#F6C79B",
-                               "sunColor": "#FFB37A", "sunAmount": 110,
-                               "sunPoint": [0.5, 0.62],
-                               "temperature": 24, "saturation": 112}),
-        ("Gradient Dusk", {"hazeGradientAmount": 75, "hazeDensity": 58,
-                           "brightnessLift": -4, "vignetteAmount": 30}),
-        ("Studio Diffusion", {"hazeDensity": 18, "glowAmount": 95,
-                              "glowRadius": 70, "wideGlowAmount": 55,
-                              "contrastLoss": 16, "noiseAmount": 8}),
-        ("Mountain Layers", {"falloffMode": 2, "horizonHeight": 30,
-                             "hazeDensity": 66, "horizonWeight": 160,
-                             "noiseAmount": 42, "raysAmount": 40}),
-        ("Night Mist", {"hazeColor": "#33465E", "hazeFarColor": "#4A6076",
-                        "hazeDensity": 62, "brightnessLift": -14,
-                        "sunColor": "#BFD4FF", "sunAmount": 45,
-                        "grainAmount": 22}),
+        ("Black Pro Mist Eighth", {"filterStrength": 0, "intensity": 55}),
+        ("Black Pro Mist Half", {"filterStrength": 2, "intensity": 80,
+                                 "spread": 30}),
+        ("Night Neon Bloom", {"filterStyle": 1, "filterStrength": 3,
+                              "intensity": 95, "spread": 55,
+                              "mistSaturation": 135}),
+        ("Glimmer Beauty", {"filterStyle": 3, "filterStrength": 1,
+                            "intensity": 70, "sparkleAmount": 65,
+                            "skinSoftness": 60}),
+        ("Pearlescent Glow", {"filterStyle": 6, "filterStrength": 2,
+                              "mistTemperature": 18, "intensity": 75}),
+        ("White Pro Mist Dream", {"filterStyle": 7, "filterStrength": 3,
+                                  "intensity": 85, "spread": 65,
+                                  "blackProtect": 15}),
+        ("Smoke Atmosphere", {"filterStyle": 9, "filterStrength": 3,
+                              "intensity": 80, "mistSaturation": 45,
+                              "contrastLoss": 38}),
+        ("Smooth Skin", {"filterStyle": 10, "filterStrength": 2,
+                         "skinSoftness": 85, "intensity": 70,
+                         "detailRetain": 35}),
+        ("Edge Glow Titles", {"filterStyle": 5, "filterStrength": 2,
+                              "intensity": 90, "threshold": 55}),
+        ("Soft Diffusion", {"filterStyle": 8, "filterStrength": 2,
+                            "intensity": 75, "spread": 60}),
+        ("Haze Wash", {"filterStyle": 4, "filterStrength": 4,
+                       "intensity": 90, "spread": 80,
+                       "blackLift": 30}),
+        ("Warm Golden Mist", {"filterStyle": 0, "filterStrength": 2,
+                              "mistTemperature": 35,
+                              "mistTintAmount": 25,
+                              "mistTintColour": "#FFD9A0"}),
+        ("Diffusion Map Check", {"diffusionMap": True,
+                                 "intensity": 100}),
     ),
     passes=[
-        (grade_glsl("hz") + """
-vec4 aurea_main(vec2 uv) {
-    vec4 blurred = fx_straight(fx_blur_src(uv, glowRadius,
-                                           hz_taps(glowQuality)));
-    vec4 bright = fx_bright(blurred, glowThreshold * 0.01,
-                            0.1 + glowSoftness * 0.006);
-    return vec4(max(bright.rgb, vec3(0.0)), bright.a);
+        (FINISH + """
+vec3 hz_extract(vec3 lin) {
+    float lum = fx_luma(lin);
+    float t = threshold * 0.01;
+    float soft = max(thresholdSoftness * 0.01, 0.02);
+    float w = smoothstep(t, t + soft, lum);
+    w = pow(w, max(falloffPower, 0.1));
+    vec3 hi = max(lin - vec3(t * 0.55), vec3(0.0));
+    return hi * (0.25 + 0.75 * w);
 }
-""", 0.25, ()),
-        (grade_glsl("hz") + """
 vec4 aurea_main(vec2 uv) {
-    vec4 blurred = fx_straight(fx_blur_src(uv, wideGlowRadius, 32));
-    vec4 bright = fx_bright(blurred, glowThreshold * 0.008, 0.4);
-    return vec4(max(bright.rgb, vec3(0.0)), bright.a);
+    float strengthScale = filterStrength < 0.5 ? 0.35 :
+        (filterStrength < 1.5 ? 0.6 : (filterStrength < 2.5 ? 1.0 :
+        (filterStrength < 3.5 ? 1.6 : 2.3)));
+    float radius = (5.0 + spread * 0.16) * strengthScale *
+                   radiusScale * 0.01 * node1Size * 0.01;
+    int taps = bf_taps(quality);
+    vec3 sum = vec3(0.0); float wsum = 0.0;
+    for (int i = 0; i < 56; ++i) {
+        if (i >= taps) break;
+        float t = (float(i) + 0.5) / float(taps);
+        float ang = float(i) * 2.39996323;
+        vec2 off = vec2(cos(ang), sin(ang)) * radius * sqrt(t);
+        vec4 s = fx_straight(fx_src(uv + fx_uv(off)));
+        float w = exp(-2.8 * t);
+        sum += hz_extract(s.rgb) * w; wsum += w;
+    }
+    vec4 centre = fx_straight(fx_src(uv));
+    return vec4(sum / max(wsum, 1e-5), centre.a);
 }
-""", 0.125, ()),
-        (grade_glsl("hz") + """
+""", 0.5, ()),
+        (FINISH + """
+vec4 aurea_main(vec2 uv) {
+    float strengthScale = filterStrength < 0.5 ? 0.35 :
+        (filterStrength < 1.5 ? 0.6 : (filterStrength < 2.5 ? 1.0 :
+        (filterStrength < 3.5 ? 1.6 : 2.3)));
+    float radius = (26.0 + spread * 0.85) * strengthScale *
+                   radiusScale * 0.01 * node3Size * 0.01;
+    return fx_blur_tex(fxa, uv, radius, bf_taps(quality));
+}
+""", 0.25, ("fxa",)),
+        (FINISH + """
+void hz_style(out vec3 weights, out vec3 character) {
+    // weights: tight/mid/wide. character: shadowLift, saturation, warmth
+    int s = int(floor(filterStyle + 0.5));
+    weights = vec3(0.62, 0.30, 0.08); character = vec3(0.08, 1.0, 0.0);
+    if (s == 1) { weights = vec3(0.42, 0.40, 0.30);
+                  character = vec3(0.18, 1.12, 0.0); }
+    else if (s == 2) { weights = vec3(0.35, 0.45, 0.35);
+                  character = vec3(0.35, 0.92, 0.0); }
+    else if (s == 3) { weights = vec3(0.72, 0.22, 0.04);
+                  character = vec3(0.05, 1.0, 0.03); }
+    else if (s == 4) { weights = vec3(0.15, 0.40, 0.70);
+                  character = vec3(0.55, 0.88, 0.0); }
+    else if (s == 5) { weights = vec3(0.85, 0.18, 0.03);
+                  character = vec3(0.04, 1.05, 0.0); }
+    else if (s == 6) { weights = vec3(0.45, 0.42, 0.25);
+                  character = vec3(0.28, 0.95, 0.22); }
+    else if (s == 7) { weights = vec3(0.48, 0.40, 0.30);
+                  character = vec3(0.48, 0.94, 0.05); }
+    else if (s == 8) { weights = vec3(0.30, 0.48, 0.40);
+                  character = vec3(0.38, 0.90, 0.0); }
+    else if (s == 9) { weights = vec3(0.20, 0.42, 0.58);
+                  character = vec3(0.42, 0.55, -0.05); }
+    else if (s == 10) { weights = vec3(0.55, 0.38, 0.15);
+                  character = vec3(0.16, 0.98, 0.06); }
+}
 vec4 aurea_main(vec2 uv) {
     vec4 orig = fx_straight(fx_src(uv));
-    float lum = clamp(fx_luma(orig.rgb), 0.0, 1.0);
-    float aspect = aurea.region.z / max(aurea.region.w, 1.0);
-    vec2 rp = (uv - center) * vec2(aspect, 1.0);
-    float dRadial = clamp(length(rp) / max(radialSize * 0.01, 0.05),
-                          0.0, 1.0);
-    float horizon = horizonHeight * 0.01;
-    float dHorizon = clamp((horizon - uv.y) / max(horizon, 0.05) * 0.5 +
-                           0.25, 0.0, 1.0);
-    float dLuma = 1.0 - lum;
-    int mode = int(floor(falloffMode + 0.5));
-    float dist = dLuma;
-    if (mode == 1) dist = dRadial;
-    else if (mode == 2) dist = dHorizon;
-    else if (mode == 3) {
-        float wSum = lumaWeight + radialWeight + horizonWeight + 1.0;
-        dist = (dLuma * lumaWeight + dRadial * radialWeight +
-                dHorizon * horizonWeight) / wSum;
+    vec3 tight = textureLod(fxa, uv, 0.0).rgb;
+    vec3 wide = textureLod(fxb, uv, 0.0).rgb;
+    vec3 mid = mix(tight, wide, 0.55);
+    vec3 weights; vec3 character; hz_style(weights, character);
+    weights *= vec3(node1Intensity, node2Intensity, node3Intensity) *
+               0.01;
+    float strengthScale = filterStrength < 0.5 ? 0.45 :
+        (filterStrength < 1.5 ? 0.7 : (filterStrength < 2.5 ? 1.0 :
+        (filterStrength < 3.5 ? 1.45 : 1.9)));
+    float scatterAmt = clamp(intensity * 0.01 * strengthScale *
+                             (0.55 + spread * 0.008), 0.0, 1.6);
+    vec3 scattered = (tight * weights.x + mid * weights.y *
+                      node2Size * 0.01 + wide * weights.z) /
+                     max(weights.x + weights.y + weights.z, 0.01);
+    scattered *= vec3(redScatter, greenScatter, blueScatter) * 0.01;
+    scattered = bf_wb(scattered, mistTemperature, mistTint);
+    scattered = bf_wb(scattered, character.z * 60.0, 0.0);
+    if (saturationEnable > 0.5) {
+        vec3 avgCol = mix(scattered, wide, colorAveraging * 0.01);
+        float q = smoothstep(1.0 - saturationQualify * 0.01, 1.0,
+                             clamp(fx_luma(orig.rgb), 0.0, 1.0) +
+                             saturationQualify * 0.005);
+        scattered = mix(scattered,
+                        bf_sat(avgCol, mistSaturation * 0.01 *
+                               character.y), 0.35 + 0.65 * q);
     }
-    float fogF = smoothstep(fogNear * 0.01, max(fogFar * 0.01, 0.01), dist);
-    fogF = pow(fogF, max(falloffPower, 0.05));
-    float t = aurea.time.x * noiseSpeed * 0.01;
-    int oct = int(floor(noiseOctaves + 0.5));
-    float tex = fx_fbm(uv * noiseScale * 0.12 +
-                       vec2(t * 0.6, float(seed)), oct);
-    tex = clamp((tex - 0.5) * (0.5 + noiseContrast * 0.01) + 0.5,
-                0.0, 1.0);
-    fogF *= 1.0 + (tex - 0.5) * noiseAmount * 0.012;
-    fogF = clamp(fogF * hazeDensity * 0.01, 0.0, 1.0);
-    vec3 rgb = orig.rgb;
-    rgb = mix(vec3(lum), rgb, 1.0 - saturationLoss * 0.01 * fogF * 1.6);
-    rgb = mix(rgb, vec3(0.35), contrastLoss * 0.01 * fogF * 0.7);
-    rgb += vec3(brightnessLift * 0.004) * (0.35 + fogF);
-    rgb += vec3(blackLift * 0.002) * pow(1.0 - lum, 2.0);
-    vec3 fogCol = mix(hazeColor.rgb, hazeFarColor.rgb,
-                      clamp(dist, 0.0, 1.0));
-    if (hazeGradientAmount > 0.5) {
-        vec3 grad = hazeGradient(clamp(fogF, 0.0, 1.0)).rgb;
-        fogCol = mix(fogCol, grad, hazeGradientAmount * 0.01);
+    if (exposureEnable > 0.5) {
+        float q = smoothstep(1.0 - exposureQualify * 0.01, 1.0,
+                             clamp(fx_luma(orig.rgb), 0.0, 1.0) +
+                             exposureQualify * 0.005);
+        vec3 expGain = exp2(vec3(mistExposure + redExposure,
+                                 mistExposure + greenExposure,
+                                 mistExposure + blueExposure));
+        scattered *= mix(vec3(1.0), expGain, q);
     }
-    rgb = mix(rgb, fogCol, fogF);
-    vec4 glow = textureLod(fxa, uv, 0.0);
-    vec4 wide = textureLod(fxb, uv, 0.0);
-    vec2 toPx = (uv - center) * vec2(aspect, 1.0);
-    float lightGrad = 0.5 + 0.5 * dot(normalize(toPx + vec2(0.0001)),
-                                       fx_dir(lightDirection));
-    float glowF = glowAmount * 0.01 *
-                  mix(1.0, lightGrad * 1.6, lightStrength * 0.01);
-    rgb += glow.rgb * glowF * 0.55;
-    rgb += wide.rgb * wideGlowAmount * 0.0035;
-    rgb += fogCol * fogF * lightGrad * lightStrength * 0.0016;
-    vec2 sunVec = (uv - sunPoint) * vec2(aspect, 1.0);
-    float sunDist = length(sunVec);
-    float sunGlow = exp(-sunDist * sunDist /
-                        max(sunSize * 0.004, 0.001));
-    rgb += sunColor.rgb * sunGlow * sunAmount * 0.006 *
-           (0.35 + 0.65 * fogF + 0.3);
-    if (raysAmount > 0.5) {
-        int steps = hz_taps(raysQuality) / 2;
-        vec2 stepUv = (sunPoint - uv) / float(steps);
-        vec3 raySum = vec3(0.0);
-        float decay = 1.0;
-        vec2 rayUv = uv;
-        for (int i = 0; i < 28; ++i) {
-            if (i >= steps) break;
-            rayUv += stepUv;
-            raySum += textureLod(fxa, rayUv, 0.0).rgb * decay;
-            decay *= raysDecay * 0.01;
-        }
-        rgb += raySum / float(steps) * raysAmount * 0.012 *
-               sunColor.rgb;
+    scattered = mix(scattered, scattered * mistTintColour.rgb * 1.6,
+                    mistTintAmount * 0.01);
+    vec3 lin = orig.rgb;
+    if (inputGamma > 0.5 && inputGamma < 1.5)
+        lin = fx_lin(pow(clamp(fx_srgb(lin), 0.0, 1.0), vec3(1.5)));
+    else if (inputGamma > 2.5)
+        lin = lin * 0.85 + vec3(0.02);
+    float lum = clamp(fx_luma(lin), 0.0, 1.0);
+    float shadowLift = character.x * (1.0 - blackProtect * 0.008);
+    float veil = shadowLift * scatterAmt * (1.0 - lum) *
+                 (0.4 + fx_luma(wide) * 1.6);
+    float directKeep = 1.0 - scatterAmt * 0.22 *
+                       (1.0 - detailRetain * 0.007);
+    vec3 rgb = lin * directKeep + scattered * scatterAmt * 0.85 +
+               vec3(veil) * (0.5 + blackLift * 0.02);
+    vec3 hsv = fx_rgb2hsv(fx_srgb(orig.rgb));
+    float skin = smoothstep(0.10, 0.03,
+                 min(abs(hsv.x - 0.07), 1.0 - abs(hsv.x - 0.07))) *
+                 smoothstep(0.10, 0.30, hsv.y);
+    float styleSkin = filterStyle > 9.5 ? 1.0 :
+                      (filterStyle > 2.5 && filterStyle < 3.5 ? 0.7 :
+                       0.25);
+    rgb = mix(rgb, mix(rgb, tight + lin * 0.55, 0.5),
+              skin * skinSoftness * 0.006 * styleSkin);
+    float detail = abs(lum - clamp(fx_luma(tight), 0.0, 1.0));
+    float sparkle = pow(clamp(detail * 3.2, 0.0, 1.0), 3.0) *
+                    sparkleAmount * 0.01 *
+                    (filterStyle > 2.5 && filterStyle < 3.5 ? 1.6 :
+                     0.35);
+    rgb += vec3(sparkle * 0.35);
+    rgb = mix(rgb, lin, coreRetention * 0.004 *
+              smoothstep(0.75, 1.0, lum));
+    float contrastK = 1.0 - contrastLoss * 0.005 * scatterAmt;
+    rgb = (rgb - 0.18) * contrastK + 0.18 +
+          blackLift * 0.0008 * scatterAmt;
+    if (toneMappingEnable > 0.5) {
+        vec3 rolled = rgb / (1.0 + max(rgb - 0.72, vec3(0.0)) * 1.8);
+        rgb = mix(rgb, rolled, toneMapping * 0.01);
     }
-    float vd = length(rp);
-    float vig = smoothstep(vignetteSize * 0.007, vignetteSize * 0.016, vd);
-    rgb *= 1.0 - vig * vignetteAmount * 0.01;
-    vec2 cell = floor(fx_px(uv) / max(grainSize, 0.25)) +
-                vec2(floor(aurea.time.y) * 11.0, float(seed));
-    rgb += vec3(fx_hash(cell) - 0.5) * grainAmount * 0.0024;
-    rgb = hz_grade(rgb);
-    return hz_finish(orig, rgb, orig.a);
+    if (diffusionMap > 0.5) {
+        vec3 diff = abs(rgb - orig.rgb) * 3.2;
+        return bf_finish(orig, diff, orig.a);
+    }
+    vec3 gr = bf_grain(fx_px(uv) / max(grainSize, 0.25), float(seed),
+                       floor(aurea.time.y));
+    rgb += gr * grainAmount * 0.0016;
+    float vig = 1.0 - vignette * 0.01 *
+                smoothstep(0.35, 0.95, length(uv - 0.5) * 1.4);
+    return bf_finish(orig, rgb * vig, orig.a);
 }
 """, None, ("fxa", "fxb")),
     ],
@@ -1660,248 +1948,235 @@ vec4 aurea_main(vec2 uv) {
 
 # ==========================================================================
 # 7. Halation (FilmConvert)
+# Original order: Input Gamma, View Halation Alone, Sensitivity, Strength,
+# Hue, Soften, Highlights, Green Channel, Brightness, Saturation, Spread,
+# Boost, Quality. Physics: red-weighted exposure above a linear threshold
+# scatters off the film base back into the deepest (red) layer; two-scale
+# exponential scatter, core subtraction so white cores stay white.
 # ==========================================================================
 plugin(
     slug="halation", name="Halation", vendor="FilmConvert",
     vendor_slug="filmconvert", category="FilmConvert Color",
     summary=("Film halation: bright highlights bleed a soft red-orange "
-             "halo into surrounding shadows at two radii, with "
-             "anamorphic stretch, per-channel weights, threshold modes, "
-             "highlight rolloff, core protection, grain and vignette."),
+             "halo into surrounding shadows, with Sensitivity, Strength, "
+             "Hue, Soften, Highlights, Green Channel, Brightness, "
+             "Saturation, Spread, Boost and a Halation Map view."),
     params=[
-        F("intensity", "Intensity (%)", 80, 0, 300),
-        F("threshold", "Threshold (%)", 50, 0, 100),
-        F("softness", "Threshold Softness (%)", 55, 0, 100),
-        E("thresholdMode", "Threshold Mode",
-          ["Luma", "Max Channel", "Red Channel", "Saturation"], 0),
-        F("radius", "Radius (px)", 42, 0, 140),
-        F("wideRadius", "Wide Radius (px)", 110, 0, 260),
-        F("wideAmount", "Wide Halo Amount (%)", 45, 0, 200),
-        F("innerAmount", "Inner Halo Amount (%)", 100, 0, 200),
-        E("haloQuality", "Halo Quality", QUALITY, 1),
-        C("tintColor", "Tint Colour", "#FF4A1F"),
-        C("secondaryTint", "Secondary Tint", "#FF9A3C"),
-        F("tintMix", "Tint Mix (%)", 45, 0, 100),
-        F("tintSaturation", "Tint Saturation (%)", 110, 0, 250),
-        F("tintHueShift", "Tint Hue Shift (deg)", 0, -180, 180),
-        F("falloff", "Falloff", 1.3, 0.2, 4.0),
-        F("highlightRolloff", "Highlight Rolloff (%)", 40, 0, 100),
-        F("coreProtection", "Core Protection (%)", 55, 0, 100),
-        F("shadowBleed", "Shadow Bleed (%)", 60, 0, 100),
+        E("inputGamma", "Input Gamma",
+          ["Rec.709", "Log", "Linear", "HDR (PQ/HLG)"], 0),
+        B("viewHalationAlone", "View Halation Alone", False),
+        F("sensitivity", "Sensitivity (%)", 45, 0, 100),
+        F("strength", "Strength (%)", 55, 0, 150),
+        F("hue", "Hue (deg)", 0, -90, 90),
+        F("soften", "Soften (%)", 55, 0, 100),
+        F("highlights", "Highlights (%)", 50, 0, 100),
+        F("greenChannel", "Green Channel (%)", 35, 0, 100),
+        F("brightness", "Brightness (%)", 50, 0, 100),
+        F("saturation", "Saturation (%)", 85, 0, 150),
+        F("spread", "Spread (%)", 40, 0, 100),
+        F("boost", "Boost (%)", 0, 0, 100),
+        E("quality", "Quality Control", QUALITY, 1),
+        F("antiHalation", "Anti-Halation Backing (%)", 35, 0, 95),
+        F("thresholdSoftness", "Threshold Softness (%)", 40, 5, 95),
+        F("energyGamma", "Energy Gamma", 1.3, 0.6, 2.4),
+        F("radiusScale", "Radius Scale (%)", 100, 30, 250),
+        F("wideAmount", "Wide Halo (%)", 55, 0, 100),
+        F("innerAmount", "Inner Halo (%)", 70, 0, 100),
+        F("coreProtection", "Core Protection (%)", 65, 0, 100),
+        F("falloff", "Falloff Power", 1.5, 0.6, 3.0),
+        F("redWeight", "Red Return (%)", 100, 0, 160),
+        F("blueWeight", "Blue Return (%)", 8, 0, 80),
+        F("shadowBleed", "Shadow Bleed (%)", 70, 0, 100),
         F("midtoneBleed", "Midtone Bleed (%)", 45, 0, 100),
-        F("redWeight", "Red Weight (%)", 100, 0, 200),
-        F("greenWeight", "Green Weight (%)", 55, 0, 200),
-        F("blueWeight", "Blue Weight (%)", 18, 0, 200),
-        F("anamorphicAmount", "Anamorphic Stretch (%)", 0, 0, 200),
-        A("anamorphicAngle", "Anamorphic Angle", 90),
-        F("chromaticFringe", "Chromatic Fringe (px)", 1.5, 0, 24),
-        F("highlightDesat", "Highlight Desaturation (%)", 25, 0, 100),
-        C("filmBaseTint", "Film Base Tint", "#3A1408"),
-        F("filmBaseAmount", "Film Base Amount (%)", 12, 0, 100),
-        F("diffusionAmount", "Diffusion (%)", 10, 0, 100),
-        F("sharpenAmount", "Sharpen (%)", 8, 0, 200),
-        F("grainAmount", "Grain Amount (%)", 14, 0, 100),
-        F("grainSize", "Grain Size (px)", 1.5, 0.5, 8),
-        F("grainChroma", "Colour Grain (%)", 30, 0, 100),
-        F("vignetteAmount", "Vignette Amount (%)", 16, 0, 100),
-        F("vignetteSize", "Vignette Size (%)", 82, 10, 180),
-        E("haloBlend", "Halo Blend", ["Add", "Screen", "Soft Light",
-                                      "Overlay"], 0),
-        F("baseExposure", "Base Exposure (EV)", 0, -2, 2),
-        F("thresholdGamma", "Threshold Gamma", 1.0, 0.3, 3.0),
-        F("wideTintShift", "Wide Halo Hue Shift (deg)", -12, -180, 180),
+        F("thresholdOffset", "Threshold Offset (stops)", 0, -1.5, 1.5),
+        F("highlightRolloff", "Highlight Rolloff (%)", 45, 0, 100),
+        F("highlightDesat", "Highlight Desaturate (%)", 25, 0, 90),
+        C("filmBaseTint", "Film Base Tint", "#7A2A18"),
+        F("filmBaseAmount", "Film Base Tint (%)", 12, 0, 70),
+        F("diffusionAmount", "Diffusion (%)", 10, 0, 70),
+        F("sharpenAmount", "Sharpen (%)", 0, 0, 80),
+        F("baseExposure", "Base Exposure (stops)", 0, -1.5, 1.5),
+        F("baseSaturation", "Base Saturation (%)", 100, 0, 160),
+        F("baseContrast", "Base Contrast (%)", 0, -40, 60),
+        F("temperature", "Temperature (%)", 0, -50, 50),
+        F("tintShift", "Tint (%)", 0, -50, 50),
+        F("chromaticFringe", "Chromatic Fringe (%)", 0, 0, 70),
+        F("anamorphicAmount", "Anamorphic Stretch (%)", 0, 0, 90),
+        A("anamorphicAngle", "Anamorphic Angle (deg)", 0),
         F("haloOpacity", "Halo Opacity (%)", 100, 0, 100),
-        F("ditherAmount", "Dither (%)", 5, 0, 50),
-        I("seed", "Random Seed", 9, 0, 100000),
-    ] + grade_params() + output_params(),
+        F("grainAmount", "Grain (%)", 0, 0, 50),
+        F("grainSize", "Grain Size (px)", 1.6, 0.5, 5.0),
+        F("grainChroma", "Grain Chroma (%)", 40, 0, 100),
+        F("vignette", "Vignette (%)", 0, 0, 60),
+        F("ditherAmount", "Dither (%)", 2, 0, 20),
+        I("seed", "Random Seed", 4, 0, 9999),
+    ] + output_params(),
     preset_list=presets(
         ("Default", {}),
-        ("Subtle Glow", {"intensity": 40, "radius": 26, "threshold": 62,
-                         "wideAmount": 25, "grainAmount": 8}),
-        ("Strong Halation", {"intensity": 150, "radius": 70,
-                             "threshold": 38, "wideAmount": 85,
-                             "wideRadius": 160}),
-        ("Red Neon", {"tintColor": "#FF1E3C", "secondaryTint": "#FF5A7A",
-                      "intensity": 120, "tintSaturation": 150,
-                      "thresholdMode": 2}),
-        ("Amber Streetlight", {"tintColor": "#FF7A1A",
-                               "secondaryTint": "#FFC46B",
-                               "radius": 58, "shadowBleed": 85,
-                               "wideAmount": 70}),
-        ("Wide Soft Bleed", {"radius": 80, "wideRadius": 220,
-                             "softness": 85, "intensity": 90,
-                             "falloff": 0.8, "wideAmount": 110}),
-        ("Tight Hot Core", {"radius": 18, "threshold": 68,
-                            "coreProtection": 25, "intensity": 110,
-                            "innerAmount": 140, "wideAmount": 15}),
-        ("Screen Blend", {"haloBlend": 1, "intensity": 130,
-                          "highlightRolloff": 65}),
-        ("Anamorphic Streak", {"anamorphicAmount": 130,
-                               "anamorphicAngle": 90, "intensity": 105,
-                               "tintColor": "#FF6A2A", "radius": 36}),
-        ("Cyan Sci-Fi", {"tintColor": "#18C8FF",
-                         "secondaryTint": "#7AE7FF",
-                         "tintSaturation": 135, "intensity": 115,
-                         "filmBaseTint": "#06222E"}),
-        ("Vintage Base", {"filmBaseAmount": 42, "grainAmount": 38,
-                          "vignetteAmount": 42, "diffusionAmount": 28,
-                          "tintColor": "#E83A12"}),
-        ("Highlight Only", {"threshold": 74, "softness": 30,
-                            "shadowBleed": 90, "midtoneBleed": 15,
-                            "coreProtection": 80}),
-        ("Saturation Trigger", {"thresholdMode": 3, "threshold": 34,
-                                "intensity": 125, "tintSaturation": 160}),
-        ("Dream Halation", {"diffusionAmount": 52, "intensity": 95,
-                            "wideAmount": 95, "highlightDesat": 55,
-                            "contrast": -12, "grainAmount": 20}),
+        ("Subtle Film", {"sensitivity": 30, "strength": 32,
+                         "antiHalation": 60}),
+        ("CineStill Night", {"sensitivity": 62, "strength": 95,
+                             "antiHalation": 0, "spread": 58,
+                             "greenChannel": 42}),
+        ("Red Neon", {"sensitivity": 55, "strength": 90,
+                      "greenChannel": 12, "saturation": 120,
+                      "hue": -12}),
+        ("Amber Streetlight", {"sensitivity": 50, "strength": 78,
+                               "greenChannel": 58, "hue": 14}),
+        ("Wide Soft Bleed", {"spread": 85, "soften": 85,
+                             "wideAmount": 85, "strength": 65}),
+        ("Tight Hot Core", {"spread": 12, "soften": 22,
+                            "innerAmount": 95, "strength": 80,
+                            "coreProtection": 35}),
+        ("Bloom Only", {"saturation": 0, "strength": 70,
+                        "brightness": 80}),
+        ("Highlights Only", {"sensitivity": 18, "strength": 85,
+                             "boost": 35}),
+        ("Midtone Halation", {"sensitivity": 82, "strength": 55,
+                              "shadowBleed": 90}),
+        ("Cyan Sci-Fi", {"hue": 78, "blueWeight": 55,
+                         "greenChannel": 70, "strength": 75}),
+        ("Vintage Base", {"filmBaseAmount": 42, "strength": 65,
+                          "baseSaturation": 88, "grainAmount": 18}),
+        ("Anamorphic Streak", {"anamorphicAmount": 70, "strength": 72,
+                               "spread": 62}),
+        ("Halation Map Check", {"viewHalationAlone": True,
+                                "strength": 100}),
     ),
     passes=[
-        (grade_glsl("ha") + """
-float ha_trigger(vec3 rgb) {
-    int mode = int(floor(thresholdMode + 0.5));
-    if (mode == 1) return max(rgb.r, max(rgb.g, rgb.b));
-    if (mode == 2) return rgb.r;
-    if (mode == 3) {
-        vec3 hsv = fx_rgb2hsv(fx_srgb(rgb));
-        return hsv.y * hsv.z;
-    }
-    return fx_luma(rgb);
+        (FINISH + """
+vec3 ha_extract(vec3 lin) {
+    float thresh = mix(0.92, 0.08, sensitivity * 0.01) * exp2(thresholdOffset);
+    float energy = max(lin.r * 1.18, max(lin.g * 0.78, lin.b * 0.42));
+    float soft = max(thresholdSoftness * 0.01, 0.02);
+    float over = smoothstep(thresh, thresh + soft, energy);
+    float amt = pow(over, max(energyGamma, 0.1)) *
+                clamp(energy - thresh * 0.55, 0.0, 1.6);
+    return vec3(amt * (0.45 + lin.r * 0.75),
+                amt * lin.g * 0.8, amt * lin.b * 0.5);
 }
 vec4 aurea_main(vec2 uv) {
-    vec4 blurred = fx_straight(fx_blur_src(uv, radius,
-                                           ha_taps(haloQuality)));
-    float trig = ha_trigger(blurred.rgb);
-    float k = smoothstep(threshold * 0.01,
-                         threshold * 0.01 + 0.05 + softness * 0.007,
-                         trig);
-    k = pow(clamp(k, 0.0, 1.0), max(thresholdGamma, 0.05));
-    return vec4(max(blurred.rgb, vec3(0.0)), k);
+    float radius = (3.0 + soften * 0.30) * radiusScale * 0.01;
+    int taps = bf_taps(quality);
+    vec2 stretch = vec2(1.0 + anamorphicAmount * 0.035, 1.0);
+    vec3 sum = vec3(0.0); float wsum = 0.0;
+    for (int i = 0; i < 56; ++i) {
+        if (i >= taps) break;
+        float t = (float(i) + 0.5) / float(taps);
+        float ang = float(i) * 2.39996323;
+        vec2 off = fx_rot(vec2(cos(ang), sin(ang)) * stretch,
+                          anamorphicAngle) * radius * sqrt(t);
+        vec4 s = fx_straight(fx_src(uv + fx_uv(off)));
+        float w = exp(-2.4 * t);
+        sum += ha_extract(s.rgb) * w; wsum += w;
+    }
+    return vec4(sum / max(wsum, 1e-5), 1.0);
 }
 """, 0.25, ()),
-        (grade_glsl("ha") + """
-float ha_trigger(vec3 rgb) {
-    int mode = int(floor(thresholdMode + 0.5));
-    if (mode == 1) return max(rgb.r, max(rgb.g, rgb.b));
-    if (mode == 2) return rgb.r;
-    if (mode == 3) {
-        vec3 hsv = fx_rgb2hsv(fx_srgb(rgb));
-        return hsv.y * hsv.z;
-    }
-    return fx_luma(rgb);
-}
+        (FINISH + """
 vec4 aurea_main(vec2 uv) {
-    vec2 dir = fx_dir(anamorphicAngle);
-    vec4 acc = vec4(0.0);
-    float wSum = 0.0;
-    for (int i = -2; i <= 2; ++i) {
-        float fi = float(i);
-        vec2 off = dir * fx_uv(vec2(fi * wideRadius * 0.22 *
-                                    anamorphicAmount * 0.01));
-        vec4 blurred = fx_straight(fx_blur_src(uv + off, wideRadius, 20));
-        float w = 1.0 - abs(fi) * 0.16;
-        acc += blurred * w;
-        wSum += w;
-    }
-    vec4 blurred = acc / max(wSum, 0.001);
-    float trig = ha_trigger(blurred.rgb);
-    float k = smoothstep(threshold * 0.008,
-                         threshold * 0.008 + 0.12 + softness * 0.007,
-                         trig);
-    k = pow(clamp(k, 0.0, 1.0), max(thresholdGamma, 0.05));
-    return vec4(max(blurred.rgb, vec3(0.0)), k);
+    float radius = (14.0 + spread * 1.15) * radiusScale * 0.01;
+    vec4 wide = fx_blur_tex(fxa, uv, radius, bf_taps(quality));
+    vec4 tight = textureLod(fxa, uv, 0.0);
+    return vec4(mix(tight.rgb, wide.rgb, 0.82), 1.0);
 }
-""", 0.125, ()),
-        (grade_glsl("ha") + """
+""", 0.25, ("fxa",)),
+        (FINISH + """
+vec3 ha_extractCore(vec3 lin) {
+    float thresh = mix(0.92, 0.08, sensitivity * 0.01) * exp2(thresholdOffset);
+    float energy = max(lin.r * 1.18, max(lin.g * 0.78, lin.b * 0.42));
+    float soft = max(thresholdSoftness * 0.01, 0.02);
+    return vec3(smoothstep(thresh, thresh + soft, energy));
+}
 vec4 aurea_main(vec2 uv) {
     vec4 orig = fx_straight(fx_src(uv));
-    float aspect = aurea.region.z / max(aurea.region.w, 1.0);
-    vec2 radial = (uv - vec2(0.5)) * vec2(aspect, 1.0);
-    vec2 fringeOff = radial * fx_uv(vec2(chromaticFringe));
-    vec3 base = vec3(fx_straight(fx_src(uv + fringeOff)).r, orig.g,
-                     fx_straight(fx_src(uv - fringeOff)).b);
-    base = mix(orig.rgb, base, clamp(length(radial) * 1.7, 0.0, 1.0));
-    base *= exp2(baseExposure);
-    vec4 tight = textureLod(fxa, uv, 0.0);
-    vec4 wide = textureLod(fxb, uv, 0.0);
-    float lum = fx_luma(base);
-    float tightLum = pow(clamp(fx_luma(tight.rgb) * tight.a, 0.0, 1.5),
-                         max(falloff, 0.05));
-    float wideLum = pow(clamp(fx_luma(wide.rgb) * wide.a, 0.0, 1.5),
-                        max(falloff, 0.05));
-    float haloLum = tightLum * innerAmount * 0.01 +
-                    wideLum * wideAmount * 0.01;
-    vec3 tint = mix(tintColor.rgb, secondaryTint.rgb,
-                    clamp(haloLum, 0.0, 1.0) * tintMix * 0.01);
-    vec3 hsv = fx_rgb2hsv(fx_srgb(tint));
-    hsv.x = fract(hsv.x + tintHueShift / 360.0);
-    hsv.y = clamp(hsv.y * tintSaturation * 0.01, 0.0, 1.0);
-    tint = fx_lin(fx_hsv2rgb(hsv));
-    vec3 weights = vec3(redWeight, greenWeight, blueWeight) * 0.01;
-    float core = 1.0 - coreProtection * 0.01 *
-                 smoothstep(threshold * 0.01, 1.0, lum);
-    float shadowW = pow(clamp(1.0 - lum, 0.0, 1.0), 1.5);
-    float midW = 1.0 - abs(clamp(lum, 0.0, 1.0) - 0.5) * 2.0;
-    float bleed = 0.3 + shadowBleed * 0.01 * shadowW +
-                  midtoneBleed * 0.01 * midW;
-    vec3 wideHsv = fx_rgb2hsv(fx_srgb(tint));
-    wideHsv.x = fract(wideHsv.x + wideTintShift / 360.0);
-    vec3 wideTint = fx_lin(fx_hsv2rgb(wideHsv));
-    float tightPart = tightLum * innerAmount * 0.01;
-    float widePart = wideLum * wideAmount * 0.01;
-    vec3 haloCol = (tint * tightPart + wideTint * widePart) /
-                   max(tightPart + widePart, 0.0001) *
-                   weights * haloLum * intensity * 0.011 *
-                   core * bleed * haloOpacity * 0.01;
-    float roll = highlightRolloff * 0.01;
-    vec3 rgb = mix(base, base / (base + vec3(0.5)) * 1.5,
-                   roll * smoothstep(0.4, 1.2, lum));
+    vec3 tight = textureLod(fxa, uv, 0.0).rgb;
+    vec3 wide = textureLod(fxb, uv, 0.0).rgb;
+    vec3 lin = orig.rgb * exp2(baseExposure);
+    if (inputGamma > 0.5 && inputGamma < 1.5)
+        lin = fx_lin(pow(clamp(fx_srgb(lin), 0.0, 1.0), vec3(1.5)));
+    else if (inputGamma > 2.5)
+        lin = lin * 0.85 + vec3(0.02);
+    lin = bf_wb(lin, temperature, tintShift);
+    lin = bf_sat(lin, baseSaturation * 0.01);
+    lin = (lin - 0.18) * (1.0 + baseContrast * 0.01) + 0.18;
+    vec3 haloEnergy = tight * innerAmount * 0.01 +
+                      wide * wideAmount * 0.01;
+    float core = ha_extractCore(orig.rgb).r;
+    haloEnergy *= 1.0 - core * coreProtection * 0.009;
+    float lum = clamp(fx_luma(orig.rgb), 0.0, 1.0);
+    float midBand = 1.0 - abs(lum - 0.45) * 2.2;
+    float surround = mix(shadowBleed * 0.01 * (1.0 - lum) + 0.25 +
+                         midtoneBleed * 0.004 * max(midBand, 0.0),
+                         1.0, highlights * 0.01 * lum + 0.18);
+    haloEnergy *= clamp(surround, 0.0, 1.25);
+    haloEnergy = pow(max(haloEnergy, vec3(0.0)),
+                     vec3(max(falloff, 0.1) * 0.72));
+    float backing = 1.0 - antiHalation * 0.009;
+    vec3 channelReturn = vec3(redWeight * 0.01,
+                              greenChannel * 0.011,
+                              blueWeight * 0.01);
+    vec3 halo = haloEnergy * channelReturn * backing *
+                strength * 0.016;
+    halo *= 1.0 + boost * 0.012 * clamp(fx_luma(halo) * 6.0, 0.0, 1.5);
+    vec3 haloHsv = fx_rgb2hsv(fx_srgb(max(halo, vec3(0.0))));
+    haloHsv.x = fract(haloHsv.x + hue / 360.0);
+    haloHsv.y = clamp(haloHsv.y * saturation * 0.01, 0.0, 1.0);
+    halo = fx_lin(fx_hsv2rgb(haloHsv)) *
+           max(fx_luma(halo), 0.0001) /
+           max(fx_luma(fx_lin(fx_hsv2rgb(haloHsv))), 0.0001);
+    halo = mix(halo, halo * filmBaseTint.rgb * 2.4,
+               filmBaseAmount * 0.01);
+    float haloLuma = fx_luma(halo);
+    vec3 chromaOnly = max(halo - vec3(haloLuma), vec3(0.0)) +
+                      vec3(haloLuma * 0.22);
+    halo = mix(chromaOnly, halo, brightness * 0.01);
+    if (viewHalationAlone > 0.5)
+        return bf_finish(orig, halo * 2.6, orig.a);
+    vec3 rgb = lin + halo * haloOpacity * 0.01;
+    rgb += wide * diffusionAmount * 0.0022;
+    if (chromaticFringe > 0.5) {
+        vec2 foff = fx_uv(vec2(chromaticFringe * 0.06, 0.0));
+        rgb.r += fx_straight(fx_src(uv + foff)).r *
+                 chromaticFringe * 0.0012;
+        rgb.b += fx_straight(fx_src(uv - foff)).b *
+                 chromaticFringe * 0.0012;
+    }
+    if (sharpenAmount > 0.5) {
+        vec3 blurApprox = mix(lin, wide + lin * 0.6, 0.45);
+        rgb += (lin - blurApprox) * sharpenAmount * 0.008;
+    }
     float hiDesat = highlightDesat * 0.01 *
-                    smoothstep(0.55, 1.05, lum);
-    rgb = mix(rgb, vec3(fx_luma(rgb)), hiDesat);
-    rgb = mix(rgb, wide.rgb * (0.55 + lum * 0.75),
-              diffusionAmount * 0.006);
-    rgb += (base - wide.rgb) * sharpenAmount * 0.008;
-    rgb = mix(rgb, filmBaseTint.rgb,
-              filmBaseAmount * 0.01 * pow(clamp(1.0 - lum, 0.0, 1.0),
-                                          2.0));
-    int mode = int(floor(haloBlend + 0.5));
-    if (mode == 1) rgb = rgb + haloCol - rgb * clamp(haloCol, 0.0, 1.0);
-    else if (mode == 2) rgb = fx_blend(rgb, clamp(rgb + haloCol, 0.0, 1.0),
-                                       5.0);
-    else if (mode == 3) rgb = fx_blend(rgb, clamp(rgb + haloCol, 0.0, 1.0),
-                                       4.0);
-    else rgb = rgb + haloCol;
-    vec2 cell = floor(fx_px(uv) / max(grainSize, 0.25)) +
-                vec2(floor(aurea.time.y) * 13.0, float(seed));
-    vec3 gCol = vec3(fx_hash(cell + 1.7), fx_hash(cell + 4.3),
-                     fx_hash(cell + 8.9)) - 0.5;
-    vec3 grain = mix(vec3(fx_hash(cell) - 0.5), gCol,
-                     grainChroma * 0.01);
-    rgb += grain * grainAmount * 0.003 *
-           (1.0 - abs(clamp(lum, 0.0, 1.0) - 0.4) * 0.8);
-    float vd = length(radial);
-    float vig = smoothstep(vignetteSize * 0.007, vignetteSize * 0.016, vd);
-    rgb *= 1.0 - vig * vignetteAmount * 0.01;
-    rgb += vec3((fx_hash(fx_px(uv) + float(seed)) - 0.5) *
-                ditherAmount * 0.002);
-    rgb = ha_grade(rgb);
-    return ha_finish(orig, rgb, orig.a);
+                    smoothstep(0.62, 0.98, lum);
+    rgb = bf_sat(rgb, 1.0 - hiDesat * 0.7);
+    vec3 rolled = rgb / (1.0 + max(rgb - 0.78, vec3(0.0)) * 1.6);
+    rgb = mix(rgb, rolled, highlightRolloff * 0.01);
+    vec3 gr = bf_grain(fx_px(uv) / max(grainSize, 0.25), float(seed),
+                       floor(aurea.time.y));
+    float grMono = (gr.r + gr.g + gr.b) / 3.0;
+    rgb += mix(vec3(grMono), gr, grainChroma * 0.01) *
+           grainAmount * 0.0016;
+    float vig = 1.0 - vignette * 0.01 *
+                smoothstep(0.35, 0.95, length(uv - 0.5) * 1.4);
+    float dith = (fx_hash(fx_px(uv) + float(seed)) - 0.5) *
+                 ditherAmount * 0.002;
+    return bf_finish(orig, rgb * vig + vec3(dith), orig.a);
 }
 """, None, ("fxa", "fxb")),
     ],
     margin=260,
 )
 
-
 # ---- emitter -------------------------------------------------------------
 def check_presets(p):
     by_id = {q["id"]: q for q in p["params"]}
     assert len(by_id) == len(p["params"]), (p["slug"], "duplicate param id")
-    assert 40 <= len(p["params"]) <= 65, (p["slug"], len(p["params"]))
-    assert len(p["presets"]) >= 12, (p["slug"], len(p["presets"]))
+    assert 50 <= len(p["params"]) <= 65, (p["slug"], len(p["params"]))
+    assert len(p["presets"]) == 14, (p["slug"], len(p["presets"]))
     assert len(p["category"]) <= 32, p["category"]
     for q in p["params"]:
         assert len(q["label"]) <= 48, (p["slug"], q["label"])
+        assert len(q["id"]) <= 32, (p["slug"], q["id"])
     for preset in p["presets"]:
         for key, val in preset["set"].items():
             assert key in by_id, (p["slug"], preset["name"], key)
@@ -1924,6 +2199,8 @@ def main():
         check_presets(p)
         folder = ROOT / "plugins" / p["slug"]
         folder.mkdir(parents=True, exist_ok=True)
+        for stale in folder.glob("pass*.frag"):
+            stale.unlink()
         passes = []
         for idx, (body, scale, inputs) in enumerate(p["passes"]):
             fname = f"pass{idx + 1}.frag"
@@ -1944,7 +2221,7 @@ def main():
         manifest = {
             "aureaPlugin": 3.1,
             "id": f"community.{p['vendor_slug']}.{p['slug']}",
-            "version": "1.0.0",
+            "version": "1.1.0",
             "author": "aurea-plugins (independent implementation)",
             "name": {"en": p["name"], "pt-BR": p["name"]},
             "description": desc(p["summary"], p["vendor"], p["name"]),
@@ -1958,8 +2235,10 @@ def main():
         # App rejects empty preset sets: list all defaults explicitly.
         for _pr in manifest.get("presets", []):
             if not _pr.get("set"):
-                _pr["set"] = {_p["id"]: _p["default"] for _p in manifest["params"]
-                              if _p["type"] not in ("curve", "gradient", "layerImage", "layer")
+                _pr["set"] = {_p["id"]: _p["default"]
+                              for _p in manifest["params"]
+                              if _p["type"] not in ("curve", "gradient",
+                                                    "layerImage", "layer")
                               and "default" in _p}
         (folder / "plugin.json").write_text(
             json.dumps(manifest, indent=2, ensure_ascii=False) + "\n",
