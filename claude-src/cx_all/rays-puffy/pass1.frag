@@ -149,7 +149,8 @@ vec4 aurea_main(vec2 uv) {
     // occlusion density (dark opaque matter) in alpha for the march.
     vec4 q_p = cx_src(uv);
     if (smoothDetails > 1.0)
-        q_p = mix(q_p, fx_blur_src(uv, smoothDetails * 0.35, 16), 0.65);
+        q_p = mix(q_p, fx_blur_src(uv, smoothDetails * 0.35,
+                             int(clamp(smoothDetails * 0.7, 8.0, 16.0))), 0.65);
     vec4 q_st = fx_straight(q_p);
     int q_from = int(floor(lightFrom + 0.5));
     float q_v;

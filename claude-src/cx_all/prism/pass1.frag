@@ -224,6 +224,7 @@ vec3 cx_prism_tint(float q_t) {
     return mix(q_a, longColor.rgb, smoothstep(0.5, 1.0, q_t));
 }
 vec4 aurea_main(vec2 uv) {
+    float _showExtControls = showExtControls;
     vec2 q_cs = centerStart;
     vec2 q_ce = lockCenterStartEnd > 0.5 ? centerStart : centerEnd;
     float q_global = globalTransform * 0.01;

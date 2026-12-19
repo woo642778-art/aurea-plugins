@@ -218,9 +218,12 @@ vec4 cx_compare(vec4 q_eff, vec2 q_uv, float q_mode, float q_pos,
     float q_w = q_pos * 0.01;
     return q_uv.x < q_w ? fx_src(q_uv) : q_eff;
 }
+float cx_light_value_c(vec2 q_uv, vec4 q_c);
 float cx_light_value(vec2 q_uv) {
+    return cx_light_value_c(q_uv, fx_src(q_uv));
+}
+float cx_light_value_c(vec2 q_uv, vec4 q_c) {
     int q_m = int(floor(lightFrom + 0.5));
-    vec4 q_c = fx_src(q_uv);
     vec3 q_s = fx_straight(q_c).rgb;
     if (q_m == 1) return q_s.r * q_c.a;
     if (q_m == 2) return q_s.g * q_c.a;
@@ -255,7 +258,7 @@ vec3 cx_preset_color(float q_t) {
 vec3 rs_emit(vec2 q_uv, out float q_density) {
     vec4 q_p = fx_src(q_uv);
     vec3 q_s = fx_straight(q_p).rgb;
-    float q_v = cx_light_value(q_uv);
+    float q_v = cx_light_value_c(q_uv, q_p);
     int q_m = int(floor(lightFrom + 0.5));
     float q_pv = (q_m >= 7 && q_m <= 10) ? clamp(q_v, 0.0, 1.5)
                                          : pow(max(q_v, 0.0), 0.4545);
@@ -277,6 +280,7 @@ vec3 rs_emit(vec2 q_uv, out float q_density) {
     return q_col * q_k * (0.3 + q_pv * q_pv * 1.5);
 }
 vec4 aurea_main(vec2 uv) {
+    float _showExtControls = showExtControls;
     // Volumetric streaky march: thin perpendicular spread, strong angular
     // string breakup (long needle shafts), transmittance occlusion,
     // chromatic decay along the ray, HDR rolloff.
@@ -328,6 +332,9 @@ vec4 aurea_main(vec2 uv) {
         q_tex = mix(1.0, clamp(q_comb * 1.9, 0.0, 2.0), textureIntensity * 0.01);
     }
     float q_reach = clamp(q_lenPx / max(q_dist_px, 1.0), 0.0, 1.0);
+    q_steps = int(clamp(ceil(float(q_steps)
+                      * clamp(q_reach * q_dist_px / max(q_lenPx, 1.0), 0.3, 1.0)),
+                      8.0, 48.0));
     float q_stepPx = q_reach * q_dist_px / float(q_steps);
     vec2 q_perp = vec2(-q_dirVec.y, q_dirVec.x);
     float q_spread = rayStyle > 0.5 ? 6.0 : 1.8;
@@ -349,6 +356,7 @@ vec4 aurea_main(vec2 uv) {
                * vec3(1.0 + q_t * 0.14, 1.0, 1.0 - q_t * 0.1);
         q_trans *= exp(-(q_dens1 + q_dens2) * 0.5 * q_stepPx / 80.0);
         q_trans = mix(q_trans, 1.0, 0.015);
+        if (q_trans < 0.008) break;
     }
     vec3 q_light = q_acc * (2.8 / float(q_steps)) * q_tex
                  * (intensity * 0.01) * (lightOpacity * 0.01);
@@ -383,41 +391,7 @@ vec4 aurea_main(vec2 uv) {
     if (q_pct == 0) q_light *= q_pc_mask;
     else if (q_pct == 3) q_light *= mix(0.25, 1.0, q_pc_mask);
     else if (q_pct == 4) q_light *= mix(1.4, 0.6, q_pc_mask);
-    vec4 q_src = fx_src(uv);
-    vec3 q_fg = fx_straight(q_src).rgb;
-    if (q_pct == 2) q_fg *= q_pc_mask;
-    if (reduceFlicker > 0.5) {
-        vec2 q_o = fx_uv(vec2(0.0, 1.0));
-        vec3 q_up = fx_straight(fx_src(uv - q_o)).rgb;
-        vec3 q_dn = fx_straight(fx_src(uv + q_o)).rgb;
-        float q_wc = reduceFlicker < 1.5 ? 0.25
-                   : reduceFlicker < 2.5 ? 0.375 : 0.3333;
-        q_fg = mix(q_fg, (q_up + q_dn) * 0.5, q_wc);
-    }
-    int q_cm = int(floor(colorMode + 0.5));
-    vec3 q_col; float q_a = q_src.a;
-    if (q_cm == 2 || q_cm == 3) {
-        float q_m = clamp(fx_luma(q_light) * 1.6, 0.0, 1.0);
-        if (q_cm == 3) q_m = 1.0 - q_m;
-        q_col = vec3(q_m); q_a = 1.0;
-    } else if (q_cm == 4) {
-        q_col = q_fg;
-        q_a = clamp(q_src.a + fx_luma(q_light), 0.0, 1.0);
-    } else if (q_cm == 5) {
-        q_col = vec3(clamp(cx_light_value(uv), 0.0, 1.0)); q_a = 1.0;
-    } else {
-        vec3 q_base = q_fg * (sourceOpacity * 0.01);
-        q_col = cx_apply(q_base, q_base + q_light, applyMode);
-        if (extRaysOn > 0.5)
-            q_col = mix(q_col, q_fg, extDetailKeepR * 0.01 * 0.25
-                        * clamp(cx_edge_mag(uv, 1.5), 0.0, 1.0));
-        q_a = clamp(q_src.a + fx_luma(q_light) * 0.5 * (1.0 - q_src.a), 0.0, 1.0);
-    }
-    q_col = q_col / (1.0 + max(q_col - 0.95, vec3(0.0)) * 0.3);
-    vec4 q_eff = fx_out(vec4(max(q_col, vec3(0.0)), q_a));
-    float q_mixv = clamp(mixWithOriginal * 0.01, 0.0, 1.0);
-    if (q_pct == 1) q_mixv = mix(q_mixv, 1.0, 1.0 - q_pc_mask);
-    return fx_out(vec4(mix(fx_straight(q_eff).rgb,
-                           fx_straight(q_src).rgb, q_mixv),
-                       mix(q_eff.a, q_src.a, q_mixv)));
+    // Half-res light pass: light rgb + pixel-chooser mask in alpha;
+    // the full-res pass composites over the sharp source.
+    return vec4(max(q_light, vec3(0.0)), q_pc_mask);
 }

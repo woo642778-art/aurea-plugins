@@ -224,6 +224,7 @@ vec4 cx_bg_sample(vec2 q_uv) {
     return textureLod(background, q_uv, 0.0);
 }
 vec4 aurea_main(vec2 uv) {
+    float _showExtControls = showExtControls;
     vec4 q_src = fx_src(uv);
     float q_w = max(width, 0.1);
     float q_soft_r = 2.0 + softness * 0.35;

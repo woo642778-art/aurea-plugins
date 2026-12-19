@@ -400,6 +400,7 @@ vec3 v3_hueRanges(vec3 c, float anim) {
     return fx_hsv2rgb(hsv);
 }
 vec4 aurea_main(vec2 uv) {
+    float _showExtControls = showExtControls;
     float anim = v3_animVal();
     vec2 quv = v3_transform(uv);
     vec4 coreP = cx_v3_core(quv);

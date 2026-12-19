@@ -218,9 +218,75 @@ vec4 cx_compare(vec4 q_eff, vec2 q_uv, float q_mode, float q_pos,
     float q_w = q_pos * 0.01;
     return q_uv.x < q_w ? fx_src(q_uv) : q_eff;
 }
+float cx_light_value(vec2 q_uv) {
+    int q_m = int(floor(lightFrom + 0.5));
+    vec4 q_c = fx_src(q_uv);
+    vec3 q_s = fx_straight(q_c).rgb;
+    if (q_m == 1) return q_s.r * q_c.a;
+    if (q_m == 2) return q_s.g * q_c.a;
+    if (q_m == 3) return q_s.b * q_c.a;
+    if (q_m == 4) return (1.0 - fx_luma(q_s)) * q_c.a;
+    if (q_m == 5) return fx_luma(q_s);
+    if (q_m == 6) return q_c.a;
+    if (q_m >= 7 && q_m <= 10) {
+        float q_e = cx_edge_mag(q_uv, 1.0 + smoothDetails * 0.05);
+        float q_v = clamp((q_e - edgeFloor * 0.002)
+                          * (0.5 + thicknessIntensity * 0.03), 0.0, 1.5);
+        if (q_m == 7 || q_m == 8)
+            q_v = smoothstep(cartoonThreshold * 0.01,
+                             cartoonThreshold * 0.01 + 0.2, q_v)
+                * (0.5 + thicknessIntensity * 0.01);
+        if (q_m == 8 || q_m == 10) q_v *= q_c.a;
+        q_v *= 0.6 + edgeBloom * 0.01;
+        return q_v;
+    }
+    if (q_m == 11) return fx_luma(q_s) * q_c.a;
+    return fx_luma(q_s) * q_c.a;
+}
+
 vec4 aurea_main(vec2 uv) {
     vec4 q_src = fx_src(uv);
-    vec4 q_eff = textureLod(fxa, uv, 0.0);
+    // Composite half-res light (rgb + chooser mask in alpha) full res.
+    vec4 q_light4 = textureLod(fxa, uv, 0.0);
+    vec3 q_light = max(q_light4.rgb, vec3(0.0));
+    float q_pc_mask = q_light4.a;
+    int q_pct = int(floor(pixelChooserTarget + 0.5));
+    vec3 q_fg = fx_straight(q_src).rgb;
+    if (q_pct == 2) q_fg *= q_pc_mask;
+    if (reduceFlicker > 0.5) {
+        vec2 q_o = fx_uv(vec2(0.0, 1.0));
+        vec3 q_up = fx_straight(fx_src(uv - q_o)).rgb;
+        vec3 q_dn = fx_straight(fx_src(uv + q_o)).rgb;
+        float q_wc = reduceFlicker < 1.5 ? 0.25
+                   : reduceFlicker < 2.5 ? 0.375 : 0.3333;
+        q_fg = mix(q_fg, (q_up + q_dn) * 0.5, q_wc);
+    }
+    int q_cm = int(floor(colorMode + 0.5));
+    vec3 q_comp; float q_comp_a = q_src.a;
+    if (q_cm == 2 || q_cm == 3) {
+        float q_m = clamp(fx_luma(q_light) * 1.6, 0.0, 1.0);
+        if (q_cm == 3) q_m = 1.0 - q_m;
+        q_comp = vec3(q_m); q_comp_a = 1.0;
+    } else if (q_cm == 4) {
+        q_comp = q_fg;
+        q_comp_a = clamp(q_src.a + fx_luma(q_light), 0.0, 1.0);
+    } else if (q_cm == 5) {
+        q_comp = vec3(clamp(cx_light_value(uv), 0.0, 1.0)); q_comp_a = 1.0;
+    } else {
+        vec3 q_base = q_fg * (sourceOpacity * 0.01);
+        q_comp = cx_apply(q_base, q_base + q_light, applyMode);
+        if (extRaysOn > 0.5)
+            q_comp = mix(q_comp, q_fg, extDetailKeepR * 0.01 * 0.25
+                        * clamp(cx_edge_mag(uv, 1.5), 0.0, 1.0));
+        q_comp_a = clamp(q_src.a + fx_luma(q_light) * 0.5 * (1.0 - q_src.a), 0.0, 1.0);
+    }
+    q_comp = q_comp / (1.0 + max(q_comp - 0.95, vec3(0.0)) * 0.3);
+    vec4 q_eff = fx_out(vec4(max(q_comp, vec3(0.0)), q_comp_a));
+    float q_mixv = clamp(mixWithOriginal * 0.01, 0.0, 1.0);
+    if (q_pct == 1) q_mixv = mix(q_mixv, 1.0, 1.0 - q_pc_mask);
+    q_eff = fx_out(vec4(mix(fx_straight(q_eff).rgb,
+                            fx_straight(q_src).rgb, q_mixv),
+                        mix(q_eff.a, q_src.a, q_mixv)));
     vec4 q_c = fx_straight(q_eff);
     vec4 q_b = fx_straight(q_src);
     if (extDetailOn > 0.5) {

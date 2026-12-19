@@ -554,6 +554,7 @@ vec4 v3_orig(vec4 q_res, vec2 q_uv, vec2 q_quv) {
 }
 
 vec4 aurea_main(vec2 uv) {
+    float _showExtControls = showExtControls;
     vec2 quv = v3_ext_uv(uv);
     vec4 res = fx_straight(v3_core_main(quv));
     res = v3_orig(res, uv, quv);

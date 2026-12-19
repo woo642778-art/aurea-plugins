@@ -186,9 +186,13 @@ float cxv3_time() { return aurea.time.x * xAnimSpeed + xAnimPhase; }
 // string/shimmer breakup, corona ring + halo driven by the actual
 // luminance around the source point, HDR rolloff.
 float rc_perc(float q_x) { return pow(max(q_x, 0.0), 0.4545); }
+float cxv3_light_chan_c(vec2 uv, vec4 q_premult);
 float cxv3_light_chan(vec2 uv) {
+    return cxv3_light_chan_c(uv, fx_src(uv));
+}
+float cxv3_light_chan_c(vec2 uv, vec4 q_premult) {
     int m = int(floor(lightFrom + 0.5));
-    vec4 c = cxv3_straight(uv);
+    vec4 c = fx_straight(q_premult);
     float v;
     if (m == 1) v = c.r * c.a; else if (m == 2) v = c.g * c.a;
     else if (m == 3) v = c.b * c.a;
@@ -223,11 +227,13 @@ vec3 rc_emit(vec2 q_uv, out float q_density) {
         : fx_straight(q_p).rgb;
     float q_pv = rc_perc(fx_luma(fx_straight(q_p).rgb));
     q_density = q_p.a * pow(clamp(1.0 - q_pv, 0.0, 1.0), 3.0);
-    return q_c * cxv3_light_chan(q_uv);
+    return q_c * cxv3_light_chan_c(q_uv, q_p);
 }
+// Half-res light pass: returns rays rgb only (alpha 1); the full-res
+// pass composites over the sharp source. Rays are volumetric/soft, so
+// half res + bilinear upsample preserves the look and reduces flicker.
 vec4 cxv3_core(vec2 uv) {
-    vec4 orig = cxv3_straight(uv);
-    if (colorMode > 4.5) return vec4(vec3(cxv3_light_chan(uv)), 1.0);
+    if (colorMode > 4.5) return vec4(0.0, 0.0, 0.0, 1.0);
     float ext = extendRays; float con = contractRays; float lenK = 1.0;
     int lk = int(floor(look + 0.5));
     if (lk == 2) { ext = 70.0; } else if (lk == 3) { ext = 95.0; lenK = 1.3; }
@@ -266,7 +272,15 @@ vec4 cxv3_core(vec2 uv) {
         }
     }
     int steps = rayStyle > 0.5 ? 24 : 40;
+    float q_qk = xQuality < 0.5 ? 0.5 : xQuality < 1.5 ? 0.75
+               : xQuality < 2.5 ? 1.0 : 1.4;
+    steps = int(clamp(float(steps) * q_qk, 10.0, 56.0));
     float reach = clamp(lenPx / max(distPx, 1.0), 0.0, 1.0);
+    // Chord-adaptive: short marches (near the source) need fewer steps
+    // for the same step length; normalisation below uses steps too.
+    steps = int(clamp(ceil(float(steps)
+                      * clamp(reach * distPx / max(lenPx, 1.0), 0.3, 1.0)),
+                      10.0, 56.0));
     float stepPx = reach * distPx / float(steps);
     vec2 perp = vec2(-dirVec.y, dirVec.x);
     float spread = (rayStyle > 0.5 ? 7.0 : 2.5) + smoothDetails * 0.5;
@@ -274,7 +288,7 @@ vec4 cxv3_core(vec2 uv) {
     float trans = 1.0;
     float hold = holdoutRadius / 100.0 * h * 0.5;
     float jitter = fx_hash(fx_px(uv)) / float(steps);
-    for (int i = 0; i < 40; ++i) {
+    for (int i = 0; i < 56; ++i) {
         if (i >= steps) break;
         float t = (float(i) + 0.5) / float(steps) + jitter;
         vec2 suv = mix(uv, lightSource, t * reach);
@@ -293,6 +307,7 @@ vec4 cxv3_core(vec2 uv) {
         float dens = (dens1 + dens2) * 0.5;
         trans *= exp(-dens * stepPx / 75.0);
         trans = mix(trans, 1.0, 0.015);
+        if (trans < 0.008) break;
     }
     vec3 rays = accum * (2.7 / float(steps)) * (intensity / 100.0) * tex;
     // Corona ring + halo, driven by luminance actually at the source.
@@ -312,26 +327,7 @@ vec4 cxv3_core(vec2 uv) {
           * (intensity / 100.0) * tex;
     rays = max(rays - lightThreshold / 100.0 * 0.5, vec3(0.0));
     rays = rays / (1.0 + max(rays - 0.9, vec3(0.0)) * 0.35);
-    if (reduceFlicker > 0.5) {
-        float k = reduceFlicker < 1.5 ? 0.25 : (reduceFlicker < 2.5 ? 0.375 : 0.333);
-        vec3 vert = (cxv3_straight(uv - fx_uv(vec2(0.0, 1.0))).rgb
-                   + cxv3_straight(uv + fx_uv(vec2(0.0, 1.0))).rgb) * 0.5;
-        rays = mix(rays, vert * fx_luma(rays) + rays * 0.5, k * 0.35);
-    }
-    int cm = int(floor(colorMode + 0.5));
-    vec3 lightCol = rays;
-    if (cm == 0) lightCol = colorizeColor.rgb * fx_luma(rays) * 1.7;
-    if (cm == 2) return vec4(vec3(clamp(fx_luma(rays) * 1.6, 0.0, 1.0)), 1.0);
-    if (cm == 3) return vec4(vec3(1.0 - clamp(fx_luma(rays) * 1.6, 0.0, 1.0)), 1.0);
-    vec3 base = orig.rgb * sourceOpacity / 100.0;
-    vec3 c = cxv3_apply(base, base + lightCol * lightOpacity / 100.0, applyMode, 1.0);
-    if (applyMode < 0.5) c = base + lightCol * lightOpacity / 100.0;
-    c = c / (1.0 + max(c - 0.95, vec3(0.0)) * 0.3);
-    float a = orig.a;
-    if (cm == 4) a = clamp(orig.a + fx_luma(rays), 0.0, 1.0);
-    a = max(a, clamp(fx_luma(lightCol) * 0.8, 0.0, 1.0) * step(0.01, lightOpacity));
-    float mo = clamp(mixOriginal / 100.0, 0.0, 1.0);
-    return vec4(mix(max(c, vec3(0.0)), orig.rgb, mo), mix(a, orig.a, mo));
+    return vec4(max(rays, vec3(0.0)), 1.0);
 }
 
 // ---- cx v3 extension pipeline wrapping the core (neutral defaults) ----
@@ -387,68 +383,4 @@ vec3 cxv3_hue_ranges(vec3 q_c) {
     q_hsv.y = clamp(q_hsv.y * (1.0 + q_sat / 100.0), 0.0, 1.0);
     return fx_hsv2rgb(q_hsv);
 }
-vec4 aurea_main(vec2 uv) {
-    vec2 q_tuv = uv;
-    vec2 q_d = fx_px(uv - xAnchor);
-    if (xXformShow < 0.5) { q_d = fx_px(uv - xAnchor); }
-    if (xXformShow > 0.5 && xFlipX > 0.5) q_d.x = -q_d.x;
-    if (xXformShow > 0.5 && xFlipY > 0.5) q_d.y = -q_d.y;
-    q_d = xXformShow > 0.5 ? fx_rot(q_d, -xRotate) / max(xScale / 100.0, 0.01) : q_d;
-    q_tuv = xAnchor + fx_uv(q_d) - (xXformShow > 0.5 ? fx_uv(vec2(xOffsetX, xOffsetY)) : vec2(0.0));
-    q_tuv = cxv3_edge_uv(q_tuv, xEdgeMode);
-    vec4 q_col = cxv3_core(q_tuv);
-    vec4 q_orig = cxv3_straight(uv);
-    vec3 q_c = max(q_col.rgb, vec3(0.0));
-    float q_a = clamp(q_col.a, 0.0, 1.0);
-    float q_matte = xMatteShow > 0.5 ? cxv3_matte(uv, q_orig) : 1.0;
-    if (xOutShow > 0.5 && xViewMatte > 0.5) return fx_out(vec4(vec3(q_matte), 1.0));
-    // grade: lift / gamma / gain per channel + temp/tint/contrast/sat/vibrance
-    vec3 q_preGrade = q_c;
-    q_c = pow(max(q_c, vec3(0.0)), vec3(1.0 / max(xGammaR, 0.05), 1.0 / max(xGammaG, 0.05), 1.0 / max(xGammaB, 0.05)));
-    q_c = q_c * vec3(xGainR, xGainG, xGainB) + vec3(xLiftR, xLiftG, xLiftB);
-    q_c.r *= 1.0 + xTemp / 200.0; q_c.b *= 1.0 - xTemp / 200.0;
-    q_c.g *= 1.0 + xTint / 200.0; q_c.r *= 1.0 - xTint / 400.0; q_c.b *= 1.0 - xTint / 400.0;
-    q_c = (max(q_c, vec3(0.0)) - 0.18) * (1.0 + xContrast / 100.0) + 0.18;
-    q_c = cxv3_sat(max(q_c, vec3(0.0)), 1.0 + xSaturation / 100.0);
-    float q_l0 = fx_luma(q_c);
-    float q_sat0 = max(q_c.r, max(q_c.g, q_c.b)) - min(q_c.r, min(q_c.g, q_c.b));
-    q_c = mix(vec3(q_l0), q_c, 1.0 + (xVibrance / 100.0) * (1.0 - clamp(q_sat0, 0.0, 1.0)));
-    if (xGradeShow < 0.5) q_c = q_preGrade;
-    if (xHueShow > 0.5) q_c = cxv3_hue_ranges(max(q_c, vec3(0.0)));
-    // detail / clarity from source high-pass
-    if (xDetailShow > 0.5 && (abs(xDetailAmt) > 0.01 || abs(xClarity) > 0.01)) {
-        vec3 q_blur = fx_straight(cxv3_blur(uv, max(xDetailRadius, 0.25) * (1.0 + abs(xClarity) / 50.0))).rgb;
-        vec3 q_hp = q_orig.rgb - q_blur;
-        float q_mag = length(q_hp);
-        float q_gate = smoothstep(xDetailThresh / 100.0, xDetailThresh / 100.0 + 0.05, q_mag);
-        float q_edge = clamp(cxv3_edge(uv, max(xDetailRadius, 0.5)) * 2.0, 0.0, 1.0);
-        float q_protect = 1.0 - q_edge * (xEdgeProtect / 100.0) * 0.9;
-        q_c += q_hp * (xDetailAmt / 100.0) * q_gate * q_protect;
-        q_c += sign(q_hp) * sqrt(abs(q_hp)) * (xClarity / 200.0) * 0.2 * q_protect;
-    }
-    // glow from thresholded blurred source
-    if (xGlowShow > 0.5 && xGlowAmt > 0.01) {
-        vec3 q_blur = fx_straight(cxv3_blur(uv, xGlowRadius)).rgb;
-        float q_k = smoothstep(xGlowThresh / 100.0, xGlowThresh / 100.0 + max(xGlowSoft / 100.0, 0.01), fx_luma(q_blur));
-        vec3 q_glow = q_blur * q_k;
-        q_glow = mix(q_glow, q_glow * xGlowColor.rgb * 2.0, xGlowTintAmt / 100.0);
-        q_c += q_glow * (xGlowAmt / 100.0);
-        q_a = clamp(q_a + q_k * (xGlowAmt / 200.0), 0.0, 1.0);
-    }
-    // matte + animation pulse mix against original
-    float q_pulse = 1.0 + (xAnimShow > 0.5 ? xPulseAmt / 100.0 : 0.0) * 0.5 * sin(cxv3_time() * xPulseSpeed * 6.2831853 + float(xSeed));
-    float q_mixk = clamp(q_matte * q_pulse, 0.0, 1.0);
-    q_c = mix(q_orig.rgb, max(q_c, vec3(0.0)), q_mixk);
-    q_a = mix(q_orig.a, q_a, q_mixk);
-    // output blend / mix / opacity / alpha / compare
-    vec3 q_blended = fx_blend(q_orig.rgb, max(q_c, vec3(0.0)), xBlendMode);
-    q_c = mix(q_c, q_blended, xOutShow > 0.5 ? xBlendAmt / 100.0 : 0.0);
-    float q_mo = xOutShow > 0.5 ? clamp(xMixOriginal / 100.0, 0.0, 1.0) : 0.0;
-    q_c = mix(max(q_c, vec3(0.0)), q_orig.rgb, q_mo);
-    q_a = mix(q_a, q_orig.a, q_mo);
-    if (xOutShow > 0.5) q_a = clamp(q_a * (xAlphaScale / 100.0) * (xOpacity / 100.0), 0.0, 1.0);
-    int q_cm = xOutShow > 0.5 ? int(floor(xCompareMode + 0.5)) : 0;
-    if (q_cm == 1) { float q_s = step(xComparePos / 100.0, uv.x); q_c = mix(q_orig.rgb, q_c, q_s); q_a = mix(q_orig.a, q_a, q_s); }
-    if (q_cm == 2) { float q_s = smoothstep(xComparePos / 100.0 - 0.002, xComparePos / 100.0 + 0.002, uv.x); q_c = mix(q_orig.rgb, q_c, q_s); q_a = mix(q_orig.a, q_a, q_s); }
-    return fx_out(vec4(max(q_c, vec3(0.0)), q_a));
-}
+vec4 aurea_main(vec2 uv) { return cxv3_core(uv); }

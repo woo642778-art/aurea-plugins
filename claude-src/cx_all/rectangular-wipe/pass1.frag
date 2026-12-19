@@ -338,6 +338,7 @@ float v3_matte_at(vec2 v3_uv) {
 }
 
 vec4 aurea_main(vec2 uv) {
+    float _showExtControls = showExtControls;
     float v3_t = aurea.time.x;
     vec2 v3_tuv = uv;
     if (showXform > 0.5) {

@@ -152,8 +152,47 @@ vec4 aurea_main(vec2 uv) {
         core.r = textureLod(fxa, uv + q_off, 0.0).r;
         core.b = textureLod(fxa, uv - q_off, 0.0).b;
     }
-    vec4 col = fx_straight(core);
     vec4 orig = fx_straight(src);
+    // Composite the half-res light (rgb + luma in alpha) over the
+    // full-res source; this logic lived in the march pass before.
+    vec3 q_light_col = max(core.rgb, vec3(0.0));
+    float q_luma_light = core.a;
+    vec4 col;
+    int q_cm = int(floor(colorMode + 0.5));
+    if (q_cm == 2) {
+        float q_m = clamp(q_luma_light * lightOpacity / 100.0 * 1.6, 0.0, 1.0);
+        col = vec4(vec3(q_m), max(orig.a, 0.001));
+    } else if (q_cm == 3) {
+        float q_m = 1.0 - clamp(q_luma_light * lightOpacity / 100.0 * 1.6, 0.0, 1.0);
+        col = vec4(vec3(q_m), max(orig.a, 0.001));
+    } else if (q_cm == 5) {
+        vec4 q_emit = textureLod(fxe, uv, 0.0);
+        col = vec4(q_emit.rgb, max(orig.a, 0.001));
+    } else {
+        vec3 q_base = orig.rgb * sourceOpacity / 100.0;
+        vec3 q_applied = fx_blend(q_base, q_base + q_light_col, applyMode);
+        col = vec4(mix(q_base, q_applied, lightOpacity / 100.0), orig.a);
+        if (q_cm == 4) col.a = clamp(orig.a + q_luma_light * lightOpacity / 100.0, 0.0, 1.0);
+        else col.a = clamp(orig.a + q_luma_light * 0.4 * (1.0 - orig.a), 0.0, 1.0);
+    }
+    if (extRaysOn > 0.5 && extSourceGlow > 0.01) {
+        float q_srcGlow = fx_luma(textureLod(fxe, lightSource, 0.0).rgb);
+        float q_glow = exp(-length(fx_px(uv - lightSource))
+                           / max(extSourceGlowSize * 1.6, 1.0));
+        col.rgb += vec3(1.0, 0.95, 0.88) * q_glow * q_srcGlow
+                 * extSourceGlow / 100.0;
+        col.a = clamp(col.a + q_glow * q_srcGlow * 0.3, 0.0, 1.0);
+    }
+    int q_rf = int(floor(reduceFlicker + 0.5));
+    if (q_rf > 0) {
+        vec2 q_off = fx_uv(vec2(0.0, 1.0));
+        vec3 q_up = cx_straight(uv - q_off).rgb;
+        vec3 q_dn = cx_straight(uv + q_off).rgb;
+        float q_amt = q_rf == 1 ? 0.25 : (q_rf == 2 ? 0.375 : 0.333);
+        col.rgb = mix(col.rgb, (q_up + q_dn) * 0.5 + q_light_col * 0.5, q_amt * 0.6);
+    }
+    col.rgb = col.rgb / (1.0 + max(col.rgb - 0.95, vec3(0.0)) * 0.3);
+    col = mix(col, orig, mixWithOriginal / 100.0);
     float t = cx_time();
     if (extMaskOn > 0.5) {
         float q_m = 1.0;

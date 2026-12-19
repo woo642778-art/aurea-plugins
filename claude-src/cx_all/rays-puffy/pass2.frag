@@ -167,8 +167,9 @@ vec4 aurea_main(vec2 uv) {
     // Volumetric puffy march: wide perpendicular spread growing along the
     // ray (soft billowing shafts), transmittance occlusion from the
     // emission pass density, cloud/string angular breakup, HDR rolloff.
+    // Half-res light pass: returns light rgb + luma in alpha; the
+    // full-res pass composites over the sharp source.
     float t = cx_time();
-    vec4 src = cx_straight(uv);
     float q_extend = extendRays; float q_contract = contractRays;
     float q_holdout = holdoutRadius;
     int q_look = int(floor(look + 0.5));
@@ -187,6 +188,9 @@ vec4 aurea_main(vec2 uv) {
     vec2 q_dirVec = q_distPx > 0.5 ? q_relPx / q_distPx : vec2(1.0, 0.0);
     vec2 q_perp = vec2(-q_dirVec.y, q_dirVec.x);
     float q_reach = clamp(q_lenPx / max(q_distPx, 1.0), 0.0, 1.0);
+    q_steps = int(clamp(ceil(float(q_steps)
+                      * clamp(q_reach * q_distPx / max(q_lenPx, 1.0), 0.3, 1.0)),
+                      8.0, 48.0));
     float q_stepPx = q_reach * q_distPx / float(q_steps);
     float q_falloff = extRaysOn > 0.5 ? extRayFalloff / 100.0 : 0.6;
     float q_occ = extRaysOn > 0.5 ? 0.4 + extOcclusionBoost / 100.0 : 0.9;
@@ -212,6 +216,7 @@ vec4 aurea_main(vec2 uv) {
         float q_dens = (q_s0.a * 0.5 + (q_s1.a + q_s2.a) * 0.25) * q_occ;
         q_trans *= exp(-q_dens * q_stepPx / 85.0);
         q_trans = mix(q_trans, 1.0, 0.02);
+        if (q_trans < 0.008) break;
     }
     q_light *= (2.8 / float(q_steps)) * (intensity / 100.0);
     if (edgeBloom > 0.5 && lightFrom > 6.5)
@@ -251,39 +256,5 @@ vec4 aurea_main(vec2 uv) {
     vec3 q_light_col = q_light;
     if (q_cm == 0) q_light_col = grad6(clamp(q_luma_light * 1.5, 0.0, 1.0))
                                * clamp(q_luma_light * 2.0, 0.0, 1.7);
-    vec4 col;
-    if (q_cm == 2) {
-        float q_m = clamp(q_luma_light * lightOpacity / 100.0 * 1.6, 0.0, 1.0);
-        col = vec4(vec3(q_m), max(src.a, 0.001));
-    } else if (q_cm == 3) {
-        float q_m = 1.0 - clamp(q_luma_light * lightOpacity / 100.0 * 1.6, 0.0, 1.0);
-        col = vec4(vec3(q_m), max(src.a, 0.001));
-    } else if (q_cm == 5) {
-        vec4 q_emit = textureLod(fxa, uv, 0.0);
-        col = vec4(q_emit.rgb, max(src.a, 0.001));
-    } else {
-        vec3 q_base = src.rgb * sourceOpacity / 100.0;
-        vec3 q_applied = fx_blend(q_base, q_base + q_light_col, applyMode);
-        col = vec4(mix(q_base, q_applied, lightOpacity / 100.0), src.a);
-        if (q_cm == 4) col.a = clamp(src.a + q_luma_light * lightOpacity / 100.0, 0.0, 1.0);
-        else col.a = clamp(src.a + q_luma_light * 0.4 * (1.0 - src.a), 0.0, 1.0);
-    }
-    if (extRaysOn > 0.5 && extSourceGlow > 0.01) {
-        float q_srcGlow = fx_luma(textureLod(fxa, lightSource, 0.0).rgb);
-        float q_glow = exp(-q_distPx / max(extSourceGlowSize * 1.6, 1.0));
-        col.rgb += vec3(1.0, 0.95, 0.88) * q_glow * q_srcGlow
-                 * extSourceGlow / 100.0;
-        col.a = clamp(col.a + q_glow * q_srcGlow * 0.3, 0.0, 1.0);
-    }
-    int q_rf = int(floor(reduceFlicker + 0.5));
-    if (q_rf > 0) {
-        vec2 q_off = fx_uv(vec2(0.0, 1.0));
-        vec3 q_up = cx_straight(uv - q_off).rgb;
-        vec3 q_dn = cx_straight(uv + q_off).rgb;
-        float q_amt = q_rf == 1 ? 0.25 : (q_rf == 2 ? 0.375 : 0.333);
-        col.rgb = mix(col.rgb, (q_up + q_dn) * 0.5 + q_light_col * 0.5, q_amt * 0.6);
-    }
-    col.rgb = col.rgb / (1.0 + max(col.rgb - 0.95, vec3(0.0)) * 0.3);
-    col = mix(col, src, mixWithOriginal / 100.0);
-    return fx_out(col);
+    return vec4(max(q_light_col, vec3(0.0)), q_luma_light);
 }

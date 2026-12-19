@@ -236,6 +236,7 @@ float cx_spots(vec2 q_px, float q_scale, float q_amount, float q_seed,
     return q_best;
 }
 vec4 aurea_main(vec2 uv) {
+    float _showExtControls = showExtControls;
     float q_frame = floor(aurea.time.x * 24.0);
     float q_seed = randomize + grainRandomSeed;
     vec2 q_uv = uv;

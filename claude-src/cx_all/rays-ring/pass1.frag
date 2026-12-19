@@ -276,6 +276,10 @@ vec3 cx_rays(vec2 uv, float variant) {
     int steps = quality < 0.5 ? 20 : (quality < 1.5 ? 30 : (quality < 2.5 ? 40 : 48));
     if (rayStyle > 0.5) steps = min(steps, 26);
     float reach = clamp(lenPx / max(distPx, 1.0), 0.0, 1.0);
+    // Chord-adaptive steps (normalisation below uses steps too).
+    steps = int(clamp(ceil(float(steps)
+                      * clamp(reach * distPx / max(lenPx, 1.0), 0.3, 1.0)),
+                      10.0, 48.0));
     float stepPx = reach * distPx / float(steps);
     vec2 perp = vec2(-dirVec.y, dirVec.x);
     float spread = ((rayStyle > 0.5 ? 8.0 : 2.5) + softenAmt * 0.09)
@@ -303,6 +307,7 @@ vec3 cx_rays(vec2 uv, float variant) {
                * vec3(1.0 + ft * ch, 1.0, 1.0 - ft * ch * 0.7);
         trans *= exp(-(dens1 + dens2) * 0.5 * stepPx / 80.0);
         trans = mix(trans, 1.0, 0.015);
+        if (trans < 0.008) break;
     }
     vec3 rays = accum * (2.7 / float(steps));
     // Angular breakup (strings/shimmer detail lives in the wrapper too).
@@ -486,178 +491,5 @@ vec3 v3_hueRanges(vec3 c, float anim) {
 #endif
     return fx_hsv2rgb(hsv);
 }
-vec4 aurea_main(vec2 uv) {
-    float anim = v3_animVal();
-    vec2 quv = v3_transform(uv);
-    vec4 coreP = cx_v3_core(quv);
-    vec4 srcP = fx_src(uv);
-    vec4 colP = coreP;
-    {
-        vec4 s0 = fx_straight(colP); vec3 c0 = s0.rgb;
-        vec3 srcC = fx_straight(srcP).rgb;
-        if (look > 0.5 && look < 1.5) c0 = srcC + (c0 - srcC) / 0.72;
-        vec2 d = uv - lightSource;
-        d.x *= aurea.region.z / max(aurea.region.w, 1.0);
-        d.x /= 1.0 + ringAspect / 100.0;
-        float dist = length(d) * 2.0 / max(ringScale / 100.0, 0.05);
-        float ringR = ringRadius / 100.0;
-        float ringW = max(ringThickness / 100.0 * 0.5, 0.01);
-        float ringM = 1.0 - smoothstep(ringW * (1.0 - ringSoftness / 100.0), ringW, abs(dist - ringR));
-        int rm = int(floor(ringMode + 0.5));
-        float lightM = clamp(fx_luma(max(c0 - srcC, vec3(0.0))) * 3.0, 0.0, 1.0);
-        if (rm == 0) c0 = srcC + (c0 - srcC) * mix(1.0, ringM + 0.35, 0.65);
-        else if (rm == 1) c0 = srcC + (c0 - srcC) * mix(1.0, 1.0 - ringM, 0.65);
-        else if (rm == 2) c0 = srcC + (c0 - srcC) * (1.0 - smoothstep(ringR, ringR + ringW, dist));
-        else if (rm == 3) c0 = srcC + (c0 - srcC) * smoothstep(ringR - ringW, ringR, dist);
-        else if (rm == 4) c0 = vec3(1.0 - ringM);
-        // Colorize gradient / presets on the light component
-        vec3 light = max(c0 - srcC, vec3(0.0));
-        float lt = clamp(fx_luma(light) * 2.0, 0.0, 1.0);
-        vec3 grad = lt < 0.33 ? mix(gradColor1.rgb, gradColor2.rgb, lt * 3.0)
-            : lt < 0.66 ? mix(gradColor2.rgb, gradColor3.rgb, (lt - 0.33) * 3.0)
-            : mix(gradColor3.rgb, gradColor4.rgb, (lt - 0.66) * 3.0);
-        int cp = int(floor(colorPreset + 0.5));
-        if (cp == 1) grad *= vec3(1.1, 0.85, 0.6);
-        else if (cp == 2) grad *= vec3(0.6, 0.85, 1.15);
-        else if (cp == 3) grad *= vec3(1.15, 0.6, 0.75);
-        else if (cp == 4) grad = vec3(fx_luma(grad));
-        else if (cp == 5) grad = fx_hsv2rgb(vec3(lt, 0.8, max(fx_luma(grad), 0.05)));
-        int cm3 = int(floor(colorMode + 0.5));
-        if (cm3 == 0) c0 = srcC + mix(light, grad * clamp(fx_luma(light) * 2.5, 0.0, 1.5), 0.45);
-        else if (cm3 == 1 && colorSourceLayer_connected) {
-            vec3 cs = fx_straight(textureLod(colorSourceLayer, quv, 0.0)).rgb;
-            c0 = srcC + light * (0.4 + cs);
-        } else if (cm3 == 2) c0 = vec3(clamp(fx_luma(light) * 2.0, 0.0, 1.0));
-        else if (cm3 == 3) c0 = vec3(1.0 - clamp(fx_luma(light) * 2.0, 0.0, 1.0));
-        else if (cm3 == 4) c0 = srcC * clamp(fx_luma(light) * 3.0, 0.0, 1.0);
-        else if (cm3 == 5) {
-            float ch = lightFrom < 0.5 ? fx_luma(srcC) : lightFrom < 1.5 ? srcC.r
-                : lightFrom < 2.5 ? srcC.g : lightFrom < 3.5 ? srcC.b
-                : lightFrom < 4.5 ? 1.0 - fx_luma(srcC) : lightFrom < 6.5 ? srcP.a : fx_luma(srcC);
-            c0 = vec3(ch);
-        }
-        // Edges group: edge-derived light boost
-        int lf = int(floor(lightFrom + 0.5));
-        if (lf >= 7 && lf <= 10) {
-            vec3 sm = fx_straight(fx_blur_src(quv, max(smoothDetails, 0.5), 12)).rgb;
-            float e = abs(fx_luma(srcC) - fx_luma(sm));
-            if (lf >= 9) e = max(e - edgeFloor / 500.0, 0.0);
-            else e = smoothstep(cartoonThreshold / 200.0, cartoonThreshold / 100.0, e);
-            vec3 eb = fx_straight(fx_blur_src(quv, max(edgeBloom, 0.5), 12)).rgb;
-            c0 += (0.3 + eb) * e * (thicknessIntensity / 50.0);
-        }
-        // Texture: strings / shimmer modulation of light
-        int tm = int(floor(textureMode + 0.5));
-        if (tm != 5) {
-            float ang = atan(d.y, d.x);
-            float strings = fx_noise(vec2(ang * (10.0 + stringiness), stringSeed
-                + aurea.time.x * stringMorphRate));
-            strings = mix(1.0, 0.4 + strings * 1.2, stringSoftness / 100.0);
-            float shimmer = 0.6 + 0.8 * fx_noise(vec2(ang * (4.0 + shimmerDetail * 0.4)
-                + shimmerRotate, shimmerSeed + aurea.time.x * shimmerMorphRate));
-            float tex = 1.0;
-            if (tm == 0 || tm == 1) tex = strings;
-            else if (tm == 2) tex = mix(1.0, shimmer, shimmerIntensity / 100.0);
-            else tex = strings * mix(1.0, shimmer, shimmerIntensity / 100.0);
-            if (tm == 1 || tm == 4) tex = pow(tex, 1.8);
-            c0 = srcC + (c0 - srcC) * mix(1.0, tex, clamp(textureIntensity / 100.0, 0.0, 1.0));
-        }
-        if (reduceFlicker > 0.5) {
-            vec3 v1 = fx_straight(fx_src(uv + fx_uv(vec2(0.0, 1.0)))).rgb;
-            vec3 v2 = fx_straight(fx_src(uv - fx_uv(vec2(0.0, 1.0)))).rgb;
-            float w = reduceFlicker < 1.5 ? 0.25 : reduceFlicker < 2.5 ? 0.35 : 0.45;
-            c0 = mix(c0, (v1 + v2) * 0.5, w * lightM);
-        }
-        if (expandSource > 0.01) {
-            float edge = smoothstep(0.5, 0.0, min(min(uv.x, 1.0 - uv.x), min(uv.y, 1.0 - uv.y)));
-            c0 += light * edge * expandSource / 100.0;
-        }
-        int pct = int(floor(pixelChooserTarget + 0.5));
-        if (pct != 5) {
-            float pc = v3_matte(uv, srcP, 0.0);
-            if (pct == 0) c0 = srcC + (c0 - srcC) * pc;
-            else if (pct == 1) c0 = mix(srcC, c0, pc);
-            else if (pct == 2) c0 *= mix(0.4, 1.0, pc);
-            else if (pct == 3) c0 = srcC + (c0 - srcC) * (0.3 + 0.7 * pc);
-            else if (pct == 4) c0 = srcC + (c0 - srcC) * (1.3 - 0.6 * pc);
-        }
-        vec3 applied = fx_blend(srcC, max(c0, vec3(0.0)), applyMode);
-        c0 = mix(c0, applied, 0.35);
-        colP = fx_out(vec4(max(c0, vec3(0.0)), s0.a));
-    }
-    float matte = v3_matte(uv, srcP, anim);
-    colP = mix(srcP, colP, matte);
-    vec4 s = fx_straight(colP);
-    vec3 c = s.rgb;
-    float clarityAmt = 0.0; float detailRad = 6.0;
-#if !V3_COMPACT
-    clarityAmt = xClarity; detailRad = xDetailRadius;
-#endif
-    if (xDetailOn > 0.5 && (abs(xSharpen) > 0.01 || abs(clarityAmt) > 0.01)) {
-        float sr = detailRad;
-#if V3_EXTRA
-        sr = xSharpenRadius;
-#endif
-        vec3 blurS = fx_straight(fx_blur_src(uv, sr, 16)).rgb;
-        vec3 blurC = fx_straight(fx_blur_src(uv, detailRad * 4.0, 16)).rgb;
-        vec3 det = (fx_straight(srcP).rgb - blurS) * (xSharpen / 100.0)
-                 + (fx_straight(srcP).rgb - blurC) * (clarityAmt / 100.0) * 0.6;
-#if V3_EXTRA
-        float dthr = xDetailThreshold / 100.0 * 0.2;
-        det *= smoothstep(dthr, dthr + 0.05, length(det));
-        det += (fx_noise(fx_px(uv) / 2.0) - 0.5) * (xTexture / 100.0) * 0.2;
-#endif
-        c = max(c + det, vec3(0.0));
-    }
-    float glowAmtK = xGlowAmount * (xAnimTarget < 0.5 ? 1.0 + anim : 1.0);
-    if (xGlowOn > 0.5 && glowAmtK > 0.01) {
-        int taps = 24;
-        float colorize = 0.0; float gblend = 0.0;
-#if V3_EXTRA
-        taps = xGlowQuality < 0.5 ? 12 : (xGlowQuality < 1.5 ? 24 : 40);
-        colorize = xGlowColorize / 100.0; gblend = xGlowBlend;
-#endif
-        vec3 gb = fx_straight(fx_blur_src(uv, xGlowRadius, taps)).rgb;
-        float gthr = 0.6; vec3 gcolr = vec3(1.0);
-#if !V3_COMPACT
-        gthr = xGlowThreshold / 100.0; gcolr = xGlowColor.rgb;
-#endif
-        vec3 bright = fx_bright(vec4(gb, 1.0), gthr, 0.25).rgb;
-        bright = mix(bright, bright * gcolr * 2.0, colorize);
-        vec3 gcol = bright * (glowAmtK / 100.0);
-        int gm = int(floor(gblend + 0.5));
-        if (gm == 1) c = c + gcol - c * gcol;
-        else if (gm == 2) c = mix(c, gcol, clamp(glowAmtK / 200.0, 0.0, 1.0));
-        else c += gcol;
-    }
-    c = v3_hueRanges(v3_grade(c, anim), anim);
-    float alpha = s.a;
-    float opacity = 1.0; float blendAmtK = 1.0;
-    if (xOutputOn > 0.5) {
-        opacity = xOpacity / 100.0 * (xAnimTarget > 3.5 ? 1.0 + anim * 0.5 : 1.0);
-        vec3 blended = fx_blend(fx_straight(srcP).rgb, max(c, vec3(0.0)), xBlendMode);
-#if V3_EXTRA
-        blendAmtK = xBlendAmount / 100.0;
-        int am = int(floor(xAlphaMode + 0.5));
-        if (am == 1) alpha = srcP.a;
-        else if (am == 2) alpha = 1.0;
-        else if (am == 3) alpha = matte;
-        int cm2 = int(floor(xClampMode + 0.5));
-        if (cm2 == 1) c = c / (1.0 + max(c - 1.0, vec3(0.0)));
-        else if (cm2 == 2) c = clamp(c, 0.0, 1.0);
-#endif
-        c = mix(c, blended, blendAmtK);
-        if (xDither > 0.01) {
-            float dscale = 1.0;
-#if V3_EXTRA
-            dscale = xDitherScale;
-#endif
-            c += (fx_hash(floor(fx_px(uv) / max(dscale, 0.25))) - 0.5) * (xDither / 100.0) / 64.0;
-        }
-        int vm = int(floor(xView + 0.5));
-        if (vm == 1) { c = vec3(matte); alpha = 1.0; }
-        else if (vm == 2) { c = fx_straight(srcP).rgb; alpha = srcP.a; }
-        else if (vm == 3) { c = abs(c - fx_straight(srcP).rgb) * 4.0; alpha = 1.0; }
-    }
-    return fx_out(vec4(max(c, vec3(0.0)), clamp(alpha * opacity, 0.0, 1.0)));
-}
+// Half-res light pass: rays rgb only; full-res pass composites.
+vec4 aurea_main(vec2 uv) { return vec4(cx_rays(uv, 2.0), 1.0); }
