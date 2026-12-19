@@ -1,0 +1,650 @@
+{
+ "aureaPlugin": 3.1,
+ "id": "community.borisfx-continuum.glare",
+ "version": "2.0.0",
+ "author": "aurea-plugins (independent implementation)",
+ "name": {
+  "en": "BCC Glare",
+  "pt-BR": "BCC Glare"
+ },
+ "description": {
+  "en": "Sharp star glare generated from bright areas: thresholded luminance spawns tapered rays with ring, colour variance and scale variance. Independent counterpart of the Boris FX Continuum filter \"BCC Glare\" for AUREA, written from scratch. Not affiliated with or endorsed by Boris FX.",
+  "pt-BR": "Sharp star glare generated from bright areas: thresholded luminance spawns tapered rays with ring, colour variance and scale variance. Equivalente independente do filtro \"BCC Glare\" do Boris FX Continuum para o AUREA, escrito do zero. Sem vinculo com a Boris FX."
+ },
+ "category": "BCC Lights",
+ "kind": "shader",
+ "params": [
+  {
+   "id": "threshold",
+   "type": "float",
+   "label": "Glare Threshold (%)",
+   "default": 34,
+   "min": 0,
+   "max": 100
+  },
+  {
+   "id": "brightness",
+   "type": "float",
+   "label": "Glare Brightness (%)",
+   "default": 85,
+   "min": 0,
+   "max": 300
+  },
+  {
+   "id": "scale",
+   "type": "float",
+   "label": "Glare Scale (x)",
+   "default": 1.15,
+   "min": 0.1,
+   "max": 4
+  },
+  {
+   "id": "scaleAspect",
+   "type": "float",
+   "label": "Glare Scale Aspect (%)",
+   "default": 0,
+   "min": -100,
+   "max": 100
+  },
+  {
+   "id": "angle",
+   "type": "angle",
+   "label": "Glare Angle (deg)",
+   "default": 0,
+   "min": -360,
+   "max": 360
+  },
+  {
+   "id": "rayColor",
+   "type": "color",
+   "label": "Glare Ray Color",
+   "default": "#cfe4ff"
+  },
+  {
+   "id": "rayShape",
+   "type": "enum",
+   "label": "Glare Ray Shape",
+   "options": [
+    "Taper",
+    "Straight"
+   ],
+   "default": 0
+  },
+  {
+   "id": "rayWidth",
+   "type": "float",
+   "label": "Glare Ray Width (px)",
+   "default": 150,
+   "min": 10,
+   "max": 600
+  },
+  {
+   "id": "rayHeight",
+   "type": "float",
+   "label": "Glare Ray Height (px)",
+   "default": 150,
+   "min": 10,
+   "max": 600
+  },
+  {
+   "id": "rayCount",
+   "type": "int",
+   "label": "Glare Ray Counts",
+   "default": 4,
+   "min": 2,
+   "max": 12
+  },
+  {
+   "id": "scaleVariance",
+   "type": "float",
+   "label": "Glare Ray Scale Variance (%)",
+   "default": 28,
+   "min": 0,
+   "max": 100
+  },
+  {
+   "id": "colorVariance",
+   "type": "float",
+   "label": "Glare Ray Color Variance (%)",
+   "default": 22,
+   "min": 0,
+   "max": 100
+  },
+  {
+   "id": "ringOn",
+   "type": "bool",
+   "label": "Glare Ring On",
+   "default": true
+  },
+  {
+   "id": "ringScale",
+   "type": "float",
+   "label": "Glare Ring Scale (x)",
+   "default": 1.1,
+   "min": 0.1,
+   "max": 4
+  },
+  {
+   "id": "ringSaturation",
+   "type": "float",
+   "label": "Glare Ring Saturation (%)",
+   "default": 45,
+   "min": 0,
+   "max": 150
+  },
+  {
+   "id": "ringIntensity",
+   "type": "float",
+   "label": "Glare Ring Intensity (%)",
+   "default": 42,
+   "min": 0,
+   "max": 200
+  },
+  {
+   "id": "preserveAlpha",
+   "type": "float",
+   "label": "Glare Preserve Alpha (%)",
+   "default": 55,
+   "min": 0,
+   "max": 100
+  },
+  {
+   "id": "sourceOpacity",
+   "type": "float",
+   "label": "Source Opacity (%)",
+   "default": 100,
+   "min": 0,
+   "max": 100
+  },
+  {
+   "id": "glowAmt",
+   "type": "float",
+   "label": "Core Glow Amount (%)",
+   "default": 35,
+   "min": 0,
+   "max": 200
+  },
+  {
+   "id": "glowRadius",
+   "type": "float",
+   "label": "Core Glow Radius (px)",
+   "default": 34,
+   "min": 2,
+   "max": 200
+  },
+  {
+   "id": "twinkleAmt",
+   "type": "float",
+   "label": "Twinkle Amount (%)",
+   "default": 18,
+   "min": 0,
+   "max": 100
+  },
+  {
+   "id": "twinkleSpeed",
+   "type": "float",
+   "label": "Twinkle Speed (Hz)",
+   "default": 2.4,
+   "min": 0,
+   "max": 12
+  },
+  {
+   "id": "rotationSpeed",
+   "type": "float",
+   "label": "Rotation Speed (deg/s)",
+   "default": 0,
+   "min": -90,
+   "max": 90
+  },
+  {
+   "id": "blendMode",
+   "type": "enum",
+   "label": "Blend Mode",
+   "options": [
+    "Normal",
+    "Add",
+    "Multiply",
+    "Screen",
+    "Overlay",
+    "Soft Light",
+    "Hard Light",
+    "Darken",
+    "Lighten",
+    "Difference",
+    "Exclusion",
+    "Subtract"
+   ],
+   "default": 1
+  },
+  {
+   "id": "blendAmt",
+   "type": "float",
+   "label": "Blend Amount (%)",
+   "default": 100,
+   "min": 0,
+   "max": 100
+  },
+  {
+   "id": "glareOnly",
+   "type": "bool",
+   "label": "Glare Only View",
+   "default": false
+  },
+  {
+   "id": "saturation",
+   "type": "float",
+   "label": "Saturation (%)",
+   "default": 8,
+   "min": -100,
+   "max": 100
+  },
+  {
+   "id": "warmth",
+   "type": "float",
+   "label": "Warmth (%)",
+   "default": 0,
+   "min": -100,
+   "max": 100
+  },
+  {
+   "id": "chromaAmt",
+   "type": "float",
+   "label": "Chromatic Rays (px)",
+   "default": 3,
+   "min": 0,
+   "max": 40
+  },
+  {
+   "id": "detailKeep",
+   "type": "float",
+   "label": "Detail Keep (%)",
+   "default": 55,
+   "min": 0,
+   "max": 100
+  },
+  {
+   "id": "diffusion",
+   "type": "float",
+   "label": "Diffusion (%)",
+   "default": 6,
+   "min": 0,
+   "max": 100
+  },
+  {
+   "id": "highlightBoost",
+   "type": "float",
+   "label": "Highlight Boost (%)",
+   "default": 22,
+   "min": 0,
+   "max": 200
+  },
+  {
+   "id": "compareMode",
+   "type": "enum",
+   "label": "Compare Mode",
+   "options": [
+    "Off",
+    "Side By Side",
+    "Wipe"
+   ],
+   "default": 0
+  },
+  {
+   "id": "comparePos",
+   "type": "float",
+   "label": "Compare Position (%)",
+   "default": 50,
+   "min": 0,
+   "max": 100
+  },
+  {
+   "id": "edgeMode",
+   "type": "enum",
+   "label": "Edge Mode",
+   "options": [
+    "Transparent",
+    "Extend Edge Pixels",
+    "Wrap Around",
+    "Mirror"
+   ],
+   "default": 1
+  },
+  {
+   "id": "quality",
+   "type": "enum",
+   "label": "Quality",
+   "options": [
+    "Fast (16 taps)",
+    "Medium (32 taps)",
+    "High (48 taps)",
+    "Ultra (64 taps)"
+   ],
+   "default": 2
+  },
+  {
+   "id": "seed",
+   "type": "float",
+   "label": "Random Seed",
+   "default": 7,
+   "min": 0,
+   "max": 999
+  },
+  {
+   "id": "autoAnimate",
+   "type": "bool",
+   "label": "Auto Animate",
+   "default": true
+  },
+  {
+   "id": "animSpeed",
+   "type": "float",
+   "label": "Animation Speed (x)",
+   "default": 1,
+   "min": 0,
+   "max": 4
+  },
+  {
+   "id": "animPhase",
+   "type": "float",
+   "label": "Animation Phase (s)",
+   "default": 0,
+   "min": 0,
+   "max": 60
+  },
+  {
+   "id": "finBrightness",
+   "type": "float",
+   "label": "Finish: Brightness (%)",
+   "default": 0,
+   "min": -100,
+   "max": 100
+  },
+  {
+   "id": "finContrast",
+   "type": "float",
+   "label": "Finish: Contrast (%)",
+   "default": 0,
+   "min": -100,
+   "max": 100
+  },
+  {
+   "id": "finSaturation",
+   "type": "float",
+   "label": "Finish: Saturation (%)",
+   "default": 0,
+   "min": -100,
+   "max": 100
+  },
+  {
+   "id": "finHue",
+   "type": "angle",
+   "label": "Finish: Hue Shift (deg)",
+   "default": 0,
+   "min": -360,
+   "max": 360
+  },
+  {
+   "id": "finGamma",
+   "type": "float",
+   "label": "Finish: Gamma",
+   "default": 1,
+   "min": 0.2,
+   "max": 3
+  },
+  {
+   "id": "finGlowAmt",
+   "type": "float",
+   "label": "Finish: Glow Amount (%)",
+   "default": 0,
+   "min": 0,
+   "max": 200
+  },
+  {
+   "id": "finGlowRadius",
+   "type": "float",
+   "label": "Finish: Glow Radius (px)",
+   "default": 24,
+   "min": 0,
+   "max": 200
+  },
+  {
+   "id": "finGlowThresh",
+   "type": "float",
+   "label": "Finish: Glow Threshold (%)",
+   "default": 60,
+   "min": 0,
+   "max": 100
+  },
+  {
+   "id": "finGrainAmt",
+   "type": "float",
+   "label": "Finish: Grain Amount (%)",
+   "default": 0,
+   "min": 0,
+   "max": 100
+  },
+  {
+   "id": "finGrainSize",
+   "type": "float",
+   "label": "Finish: Grain Size (px)",
+   "default": 1.5,
+   "min": 0.5,
+   "max": 8
+  },
+  {
+   "id": "finVignette",
+   "type": "float",
+   "label": "Finish: Vignette (%)",
+   "default": 0,
+   "min": -100,
+   "max": 100
+  },
+  {
+   "id": "mixOriginal",
+   "type": "float",
+   "label": "Mix with Original (%)",
+   "default": 0,
+   "min": 0,
+   "max": 100
+  }
+ ],
+ "presets": [
+  {
+   "id": "default",
+   "name": "Default",
+   "set": {
+    "threshold": 34,
+    "brightness": 85,
+    "scale": 1.15,
+    "scaleAspect": 0,
+    "angle": 0,
+    "rayColor": "#cfe4ff",
+    "rayShape": 0,
+    "rayWidth": 150,
+    "rayHeight": 150,
+    "rayCount": 4,
+    "scaleVariance": 28,
+    "colorVariance": 22,
+    "ringOn": true,
+    "ringScale": 1.1,
+    "ringSaturation": 45,
+    "ringIntensity": 42,
+    "preserveAlpha": 55,
+    "sourceOpacity": 100,
+    "glowAmt": 35,
+    "glowRadius": 34,
+    "twinkleAmt": 18,
+    "twinkleSpeed": 2.4,
+    "rotationSpeed": 0,
+    "blendMode": 1,
+    "blendAmt": 100,
+    "glareOnly": false,
+    "saturation": 8,
+    "warmth": 0,
+    "chromaAmt": 3,
+    "detailKeep": 55,
+    "diffusion": 6,
+    "highlightBoost": 22,
+    "compareMode": 0,
+    "comparePos": 50,
+    "edgeMode": 1,
+    "quality": 2,
+    "seed": 7,
+    "autoAnimate": true,
+    "animSpeed": 1,
+    "animPhase": 0,
+    "finBrightness": 0,
+    "finContrast": 0,
+    "finSaturation": 0,
+    "finHue": 0,
+    "finGamma": 1,
+    "finGlowAmt": 0,
+    "finGlowRadius": 24,
+    "finGlowThresh": 60,
+    "finGrainAmt": 0,
+    "finGrainSize": 1.5,
+    "finVignette": 0,
+    "mixOriginal": 0
+   }
+  },
+  {
+   "id": "classic-4-point",
+   "name": "Classic 4-Point",
+   "set": {
+    "rayCount": 4,
+    "brightness": 105,
+    "threshold": 30,
+    "ringIntensity": 55
+   }
+  },
+  {
+   "id": "6-point-star",
+   "name": "6-Point Star",
+   "set": {
+    "rayCount": 6,
+    "rayWidth": 190,
+    "rayHeight": 190,
+    "brightness": 95
+   }
+  },
+  {
+   "id": "anamorphic-glare",
+   "name": "Anamorphic Glare",
+   "set": {
+    "rayCount": 2,
+    "scaleAspect": 85,
+    "rayWidth": 340,
+    "rayHeight": 60,
+    "rayColor": "#7ab8ff"
+   }
+  },
+  {
+   "id": "warm-sun-glare",
+   "name": "Warm Sun Glare",
+   "set": {
+    "rayColor": "#ffd9a0",
+    "warmth": 45,
+    "brightness": 125,
+    "threshold": 26,
+    "ringSaturation": 70
+   }
+  },
+  {
+   "id": "rainbow-rays",
+   "name": "Rainbow Rays",
+   "set": {
+    "colorVariance": 90,
+    "rayCount": 8,
+    "brightness": 110,
+    "chromaAmt": 12
+   }
+  },
+  {
+   "id": "twinkling",
+   "name": "Twinkling",
+   "set": {
+    "twinkleAmt": 85,
+    "twinkleSpeed": 4.5,
+    "rayCount": 6,
+    "brightness": 115
+   }
+  },
+  {
+   "id": "rotating-star",
+   "name": "Rotating Star",
+   "set": {
+    "rotationSpeed": 24,
+    "rayCount": 5,
+    "brightness": 100
+   }
+  },
+  {
+   "id": "subtle-sparkle",
+   "name": "Subtle Sparkle",
+   "set": {
+    "brightness": 42,
+    "threshold": 58,
+    "rayWidth": 90,
+    "rayHeight": 90,
+    "glowAmt": 18
+   }
+  },
+  {
+   "id": "huge-flare-star",
+   "name": "Huge Flare Star",
+   "set": {
+    "scale": 2.2,
+    "rayWidth": 260,
+    "rayHeight": 260,
+    "brightness": 150,
+    "threshold": 22
+   }
+  },
+  {
+   "id": "straight-rays",
+   "name": "Straight Rays",
+   "set": {
+    "rayShape": 1,
+    "rayCount": 4,
+    "brightness": 95,
+    "ringOn": false
+   }
+  },
+  {
+   "id": "ring-halo",
+   "name": "Ring Halo",
+   "set": {
+    "ringScale": 2.3,
+    "ringIntensity": 110,
+    "brightness": 70,
+    "glowAmt": 55
+   }
+  },
+  {
+   "id": "glare-only",
+   "name": "Glare Only",
+   "set": {
+    "glareOnly": true,
+    "brightness": 140,
+    "rayCount": 6
+   }
+  },
+  {
+   "id": "cold-diamond",
+   "name": "Cold Diamond",
+   "set": {
+    "rayColor": "#bfe8ff",
+    "colorVariance": 35,
+    "chromaAmt": 16,
+    "brightness": 120,
+    "threshold": 28
+   }
+  }
+ ],
+ "passes": [
+  {
+   "shader": "pass1.frag"
+  }
+ ],
+ "margin": 512
+}

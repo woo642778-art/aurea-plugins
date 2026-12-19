@@ -1,0 +1,664 @@
+{
+ "aureaPlugin": 3.1,
+ "id": "community.borisfx-continuum.displacement-map",
+ "version": "2.0.0",
+ "author": "aurea-plugins (independent implementation)",
+ "name": {
+  "en": "BCC Displacement Map",
+  "pt-BR": "BCC Displacement Map"
+ },
+ "description": {
+  "en": "Displaces pixels by a map layer or procedural field with per-channel control, edge handling, chromatic split and optional normal shading. Independent counterpart of the Boris FX Continuum filter \"BCC Displacement Map\" for AUREA, written from scratch. Not affiliated with or endorsed by Boris FX.",
+  "pt-BR": "Displaces pixels by a map layer or procedural field with per-channel control, edge handling, chromatic split and optional normal shading. Equivalente independente do filtro \"BCC Displacement Map\" do Boris FX Continuum para o AUREA, escrito do zero. Sem vinculo com a Boris FX."
+ },
+ "category": "BCC Warp",
+ "kind": "shader",
+ "params": [
+  {
+   "id": "mapLayer",
+   "type": "layerImage",
+   "label": "Displacement Map Layer"
+  },
+  {
+   "id": "horizontalDisp",
+   "type": "float",
+   "label": "Horizontal Displacement (px)",
+   "default": 60,
+   "min": -400,
+   "max": 400
+  },
+  {
+   "id": "verticalDisp",
+   "type": "float",
+   "label": "Vertical Displacement (px)",
+   "default": 60,
+   "min": -400,
+   "max": 400
+  },
+  {
+   "id": "mapChannelX",
+   "type": "enum",
+   "label": "Map Channel X",
+   "options": [
+    "Luma",
+    "Red",
+    "Green",
+    "Blue",
+    "Alpha",
+    "Saturation"
+   ],
+   "default": 1
+  },
+  {
+   "id": "mapChannelY",
+   "type": "enum",
+   "label": "Map Channel Y",
+   "options": [
+    "Luma",
+    "Red",
+    "Green",
+    "Blue",
+    "Alpha",
+    "Saturation"
+   ],
+   "default": 2
+  },
+  {
+   "id": "mapBlur",
+   "type": "float",
+   "label": "Map Blur (px)",
+   "default": 6,
+   "min": 0,
+   "max": 60
+  },
+  {
+   "id": "mapContrast",
+   "type": "float",
+   "label": "Map Contrast (%)",
+   "default": 0,
+   "min": -80,
+   "max": 150
+  },
+  {
+   "id": "mapOffset",
+   "type": "float",
+   "label": "Map Offset (%)",
+   "default": 50,
+   "min": 0,
+   "max": 100
+  },
+  {
+   "id": "invertX",
+   "type": "bool",
+   "label": "Invert X",
+   "default": false
+  },
+  {
+   "id": "invertY",
+   "type": "bool",
+   "label": "Invert Y",
+   "default": false
+  },
+  {
+   "id": "mapSource",
+   "type": "enum",
+   "label": "Map Source",
+   "options": [
+    "Layer / Self",
+    "Noise",
+    "Voronoi",
+    "Waves",
+    "Gradient"
+   ],
+   "default": 0
+  },
+  {
+   "id": "noiseScale",
+   "type": "float",
+   "label": "Noise Scale (px)",
+   "default": 120,
+   "min": 10,
+   "max": 600
+  },
+  {
+   "id": "noiseOctaves",
+   "type": "float",
+   "label": "Noise Octaves",
+   "default": 4,
+   "min": 1,
+   "max": 7
+  },
+  {
+   "id": "dispAngle",
+   "type": "angle",
+   "label": "Displacement Angle (deg)",
+   "default": 0,
+   "min": -360,
+   "max": 360
+  },
+  {
+   "id": "chromaAmt",
+   "type": "float",
+   "label": "Chromatic Split (px)",
+   "default": 3,
+   "min": 0,
+   "max": 40
+  },
+  {
+   "id": "edgeProtect",
+   "type": "float",
+   "label": "Edge Protection (%)",
+   "default": 20,
+   "min": 0,
+   "max": 100
+  },
+  {
+   "id": "lumaProtect",
+   "type": "float",
+   "label": "Luma Protection (%)",
+   "default": 0,
+   "min": 0,
+   "max": 100
+  },
+  {
+   "id": "alphaDisp",
+   "type": "float",
+   "label": "Alpha Displacement (%)",
+   "default": 60,
+   "min": 0,
+   "max": 100
+  },
+  {
+   "id": "normalShade",
+   "type": "float",
+   "label": "Normal Shading (%)",
+   "default": 12,
+   "min": 0,
+   "max": 100
+  },
+  {
+   "id": "lightPos",
+   "type": "point",
+   "label": "Light Position",
+   "default": [
+    0.35,
+    0.3
+   ]
+  },
+  {
+   "id": "shadeColor",
+   "type": "color",
+   "label": "Shade Color",
+   "default": "#ffffff"
+  },
+  {
+   "id": "detailKeep",
+   "type": "float",
+   "label": "Detail Keep (%)",
+   "default": 15,
+   "min": 0,
+   "max": 100
+  },
+  {
+   "id": "scaleMap",
+   "type": "float",
+   "label": "Map Scale (%)",
+   "default": 100,
+   "min": 10,
+   "max": 400
+  },
+  {
+   "id": "mapCenter",
+   "type": "point",
+   "label": "Map Center",
+   "default": [
+    0.5,
+    0.5
+   ]
+  },
+  {
+   "id": "mapRotation",
+   "type": "angle",
+   "label": "Map Rotation (deg)",
+   "default": 0,
+   "min": -360,
+   "max": 360
+  },
+  {
+   "id": "wrapAmt",
+   "type": "float",
+   "label": "Wrap Amount (%)",
+   "default": 0,
+   "min": 0,
+   "max": 100
+  },
+  {
+   "id": "viewMode",
+   "type": "enum",
+   "label": "View",
+   "options": [
+    "Result",
+    "Map Only",
+    "Displacement Field"
+   ],
+   "default": 0
+  },
+  {
+   "id": "blendMode",
+   "type": "enum",
+   "label": "Blend Mode",
+   "options": [
+    "Normal",
+    "Add",
+    "Multiply",
+    "Screen",
+    "Overlay",
+    "Soft Light",
+    "Hard Light",
+    "Darken",
+    "Lighten",
+    "Difference",
+    "Exclusion",
+    "Subtract"
+   ],
+   "default": 0
+  },
+  {
+   "id": "blendAmt",
+   "type": "float",
+   "label": "Blend Amount (%)",
+   "default": 100,
+   "min": 0,
+   "max": 100
+  },
+  {
+   "id": "softenResult",
+   "type": "float",
+   "label": "Soften Result (px)",
+   "default": 0,
+   "min": 0,
+   "max": 30
+  },
+  {
+   "id": "sharpenResult",
+   "type": "float",
+   "label": "Sharpen Result (%)",
+   "default": 10,
+   "min": 0,
+   "max": 100
+  },
+  {
+   "id": "compareMode",
+   "type": "enum",
+   "label": "Compare Mode",
+   "options": [
+    "Off",
+    "Side By Side",
+    "Wipe"
+   ],
+   "default": 0
+  },
+  {
+   "id": "comparePos",
+   "type": "float",
+   "label": "Compare Position (%)",
+   "default": 50,
+   "min": 0,
+   "max": 100
+  },
+  {
+   "id": "edgeMode",
+   "type": "enum",
+   "label": "Edge Mode",
+   "options": [
+    "Transparent",
+    "Extend Edge Pixels",
+    "Wrap Around",
+    "Mirror"
+   ],
+   "default": 1
+  },
+  {
+   "id": "quality",
+   "type": "enum",
+   "label": "Quality",
+   "options": [
+    "Fast (16 taps)",
+    "Medium (32 taps)",
+    "High (48 taps)",
+    "Ultra (64 taps)"
+   ],
+   "default": 2
+  },
+  {
+   "id": "seed",
+   "type": "float",
+   "label": "Random Seed",
+   "default": 7,
+   "min": 0,
+   "max": 999
+  },
+  {
+   "id": "autoAnimate",
+   "type": "bool",
+   "label": "Auto Animate",
+   "default": true
+  },
+  {
+   "id": "animSpeed",
+   "type": "float",
+   "label": "Animation Speed (x)",
+   "default": 1,
+   "min": 0,
+   "max": 4
+  },
+  {
+   "id": "animPhase",
+   "type": "float",
+   "label": "Animation Phase (s)",
+   "default": 0,
+   "min": 0,
+   "max": 60
+  },
+  {
+   "id": "finBrightness",
+   "type": "float",
+   "label": "Finish: Brightness (%)",
+   "default": 0,
+   "min": -100,
+   "max": 100
+  },
+  {
+   "id": "finContrast",
+   "type": "float",
+   "label": "Finish: Contrast (%)",
+   "default": 0,
+   "min": -100,
+   "max": 100
+  },
+  {
+   "id": "finSaturation",
+   "type": "float",
+   "label": "Finish: Saturation (%)",
+   "default": 0,
+   "min": -100,
+   "max": 100
+  },
+  {
+   "id": "finHue",
+   "type": "angle",
+   "label": "Finish: Hue Shift (deg)",
+   "default": 0,
+   "min": -360,
+   "max": 360
+  },
+  {
+   "id": "finGamma",
+   "type": "float",
+   "label": "Finish: Gamma",
+   "default": 1,
+   "min": 0.2,
+   "max": 3
+  },
+  {
+   "id": "finGlowAmt",
+   "type": "float",
+   "label": "Finish: Glow Amount (%)",
+   "default": 0,
+   "min": 0,
+   "max": 200
+  },
+  {
+   "id": "finGlowRadius",
+   "type": "float",
+   "label": "Finish: Glow Radius (px)",
+   "default": 24,
+   "min": 0,
+   "max": 200
+  },
+  {
+   "id": "finGlowThresh",
+   "type": "float",
+   "label": "Finish: Glow Threshold (%)",
+   "default": 60,
+   "min": 0,
+   "max": 100
+  },
+  {
+   "id": "finGrainAmt",
+   "type": "float",
+   "label": "Finish: Grain Amount (%)",
+   "default": 0,
+   "min": 0,
+   "max": 100
+  },
+  {
+   "id": "finGrainSize",
+   "type": "float",
+   "label": "Finish: Grain Size (px)",
+   "default": 1.5,
+   "min": 0.5,
+   "max": 8
+  },
+  {
+   "id": "finVignette",
+   "type": "float",
+   "label": "Finish: Vignette (%)",
+   "default": 0,
+   "min": -100,
+   "max": 100
+  },
+  {
+   "id": "mixOriginal",
+   "type": "float",
+   "label": "Mix with Original (%)",
+   "default": 0,
+   "min": 0,
+   "max": 100
+  }
+ ],
+ "presets": [
+  {
+   "id": "default",
+   "name": "Default",
+   "set": {
+    "horizontalDisp": 60,
+    "verticalDisp": 60,
+    "mapChannelX": 1,
+    "mapChannelY": 2,
+    "mapBlur": 6,
+    "mapContrast": 0,
+    "mapOffset": 50,
+    "invertX": false,
+    "invertY": false,
+    "mapSource": 0,
+    "noiseScale": 120,
+    "noiseOctaves": 4,
+    "dispAngle": 0,
+    "chromaAmt": 3,
+    "edgeProtect": 20,
+    "lumaProtect": 0,
+    "alphaDisp": 60,
+    "normalShade": 12,
+    "lightPos": [
+     0.35,
+     0.3
+    ],
+    "shadeColor": "#ffffff",
+    "detailKeep": 15,
+    "scaleMap": 100,
+    "mapCenter": [
+     0.5,
+     0.5
+    ],
+    "mapRotation": 0,
+    "wrapAmt": 0,
+    "viewMode": 0,
+    "blendMode": 0,
+    "blendAmt": 100,
+    "softenResult": 0,
+    "sharpenResult": 10,
+    "compareMode": 0,
+    "comparePos": 50,
+    "edgeMode": 1,
+    "quality": 2,
+    "seed": 7,
+    "autoAnimate": true,
+    "animSpeed": 1,
+    "animPhase": 0,
+    "finBrightness": 0,
+    "finContrast": 0,
+    "finSaturation": 0,
+    "finHue": 0,
+    "finGamma": 1,
+    "finGlowAmt": 0,
+    "finGlowRadius": 24,
+    "finGlowThresh": 60,
+    "finGrainAmt": 0,
+    "finGrainSize": 1.5,
+    "finVignette": 0,
+    "mixOriginal": 0
+   }
+  },
+  {
+   "id": "liquid-noise",
+   "name": "Liquid Noise",
+   "set": {
+    "mapSource": 1,
+    "horizontalDisp": 85,
+    "verticalDisp": 85,
+    "noiseScale": 150,
+    "animSpeed": 0.7
+   }
+  },
+  {
+   "id": "self-warp",
+   "name": "Self Warp",
+   "set": {
+    "mapSource": 0,
+    "horizontalDisp": 70,
+    "verticalDisp": 45,
+    "mapBlur": 10
+   }
+  },
+  {
+   "id": "voronoi-shatter",
+   "name": "Voronoi Shatter",
+   "set": {
+    "mapSource": 2,
+    "horizontalDisp": 95,
+    "verticalDisp": 95,
+    "noiseScale": 85,
+    "chromaAmt": 9
+   }
+  },
+  {
+   "id": "wave-refraction",
+   "name": "Wave Refraction",
+   "set": {
+    "mapSource": 3,
+    "horizontalDisp": 38,
+    "verticalDisp": 38,
+    "noiseScale": 64,
+    "animSpeed": 1.1
+   }
+  },
+  {
+   "id": "glass-blocks",
+   "name": "Glass Blocks",
+   "set": {
+    "mapSource": 2,
+    "noiseScale": 46,
+    "horizontalDisp": 60,
+    "verticalDisp": 60,
+    "normalShade": 45
+   }
+  },
+  {
+   "id": "subtle-heat",
+   "name": "Subtle Heat",
+   "set": {
+    "mapSource": 1,
+    "horizontalDisp": 18,
+    "verticalDisp": 26,
+    "noiseScale": 90,
+    "animSpeed": 1.6
+   }
+  },
+  {
+   "id": "extreme-melt",
+   "name": "Extreme Melt",
+   "set": {
+    "mapSource": 1,
+    "horizontalDisp": 190,
+    "verticalDisp": 150,
+    "noiseScale": 210,
+    "chromaAmt": 14
+   }
+  },
+  {
+   "id": "horizontal-only",
+   "name": "Horizontal Only",
+   "set": {
+    "mapSource": 1,
+    "horizontalDisp": 130,
+    "verticalDisp": 0
+   }
+  },
+  {
+   "id": "vertical-drip",
+   "name": "Vertical Drip",
+   "set": {
+    "mapSource": 1,
+    "horizontalDisp": 8,
+    "verticalDisp": 150,
+    "noiseScale": 70
+   }
+  },
+  {
+   "id": "chroma-glitch",
+   "name": "Chroma Glitch",
+   "set": {
+    "mapSource": 2,
+    "chromaAmt": 26,
+    "horizontalDisp": 80,
+    "verticalDisp": 30
+   }
+  },
+  {
+   "id": "map-view",
+   "name": "Map View",
+   "set": {
+    "viewMode": 1,
+    "mapSource": 1
+   }
+  },
+  {
+   "id": "protected-edges",
+   "name": "Protected Edges",
+   "set": {
+    "mapSource": 1,
+    "edgeProtect": 85,
+    "horizontalDisp": 90,
+    "verticalDisp": 90
+   }
+  },
+  {
+   "id": "rotated-field",
+   "name": "Rotated Field",
+   "set": {
+    "mapSource": 1,
+    "mapRotation": 40,
+    "dispAngle": 25,
+    "horizontalDisp": 95,
+    "verticalDisp": 95
+   }
+  }
+ ],
+ "passes": [
+  {
+   "shader": "pass1.frag"
+  }
+ ],
+ "margin": 256
+}
