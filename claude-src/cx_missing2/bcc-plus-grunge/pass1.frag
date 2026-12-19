@@ -233,8 +233,8 @@ vec4 cxv3_core(vec2 uv) {
     vec2 px = fx_px(uv);
     float t = aurea.time.x * animSpeed;
     vec2 p = px / max(grungeScale, 1.0) + vec2(float(seed) * 7.1, float(seed) * 2.9) + t * 0.07;
-    float stain = b7_fbm(p, octaves);
-    float rough = b7_ridged(p * 2.7, octaves);
+    float stain = b7_fbm(p, octavesN);
+    float rough = b7_ridged(p * 2.7, octavesN);
     vec2 vid; float vedge;
     float vd = fx_voronoi(p * 2.2, vid, vedge);
     float crack = 1.0 - smoothstep(0.0, 0.09, vedge);
