@@ -192,14 +192,14 @@ plugin(
           ["Small (384px)", "Medium (512px)", "Large (768px)",
            "Full"], 1),
         B("temporalStabilize", "Temporal Stabilize", False),
-        F("edgesEnhancement", "Edges Enhancement (%)", 35, 0, 100),
-        F("subpixelSmoothing", "Subpixel Smoothing (%)", 25, 0, 100),
+        F("edgesEnhancement", "Edges Enhancement (%)", 50, 0, 100),
+        F("subpixelSmoothing", "Subpixel Smoothing (%)", 35, 0, 100),
         E("mappingMode", "Mapping Mode", ["Raw", "Normalize", "Guided"], 1),
         Pt("nearGuidePoint", "Near Guide Point", [0.5, 0.75]),
         Pt("farGuidePoint", "Far Guide Point", [0.5, 0.25]),
         F("nearDepth", "Near Depth (%)", 100, 0, 100),
         F("farDepth", "Far Depth (%)", 0, 0, 100),
-        F("depthMultiplier", "Depth Multiplier", 1.0, 0.25, 3.0),
+        F("depthMultiplier", "Depth Multiplier (x)", 1.0, 0.25, 3.0),
         B("invertDepth", "Invert Depth", False),
         E("mode", "Mode", ["Depth Map", "Slicing", "Depth + Image",
                            "Aerial Fog", "Depth of Field"], 0),
@@ -214,20 +214,20 @@ plugin(
           ["Transparent", "Dimmed", "Blurred", "Gray"], 0),
         # cue tuning (the approximation's exposed priors)
         F("horizonHeight", "Horizon Height (%)", 38, 0, 90),
-        F("horizonWeight", "Horizon Cue (%)", 55, 0, 100),
-        F("textureWeight", "Texture Cue (%)", 45, 0, 100),
+        F("horizonWeight", "Horizon Cue (%)", 65, 0, 100),
+        F("textureWeight", "Texture Cue (%)", 55, 0, 100),
         F("aerialWeight", "Aerial Cue (%)", 40, 0, 100),
         F("defocusWeight", "Defocus Cue (%)", 30, 0, 100),
         F("lumaWeight", "Luma Cue (%)", 25, 0, 100),
         F("chromaWeight", "Chroma Cue (%)", 20, 0, 100),
         F("centreWeight", "Centre Cue (%)", 30, 0, 100),
         Pt("centrePoint", "Centre Point", [0.5, 0.55]),
-        F("depthContrast", "Depth Contrast (%)", 10, -50, 100),
+        F("depthContrast", "Depth Contrast (%)", 28, -50, 100),
         F("depthGamma", "Depth Gamma", 1.0, 0.5, 2.0),
         Curve("depthCurve", "Depth Curve"),
         F("curveAmount", "Curve Amount (%)", 0, 0, 100),
         Gradient("customGradient", "Custom Colormap"),
-        F("paletteBanding", "Colormap Bands", 0, 0, 24),
+        F("paletteBanding", "Colormap Bands (count)", 0, 0, 24),
         # fog / DOF application modes
         F("fogAmount", "Fog Amount (%)", 65, 0, 100),
         C("fogColor", "Fog Colour", "#C7D3E0"),
@@ -238,40 +238,55 @@ plugin(
         F("edgeOverlay", "Edge Overlay (%)", 0, 0, 100),
         C("edgeColor", "Edge Colour", "#FFFFFF"),
         F("ditherAmount", "Dither (%)", 3, 0, 25),
-        I("seed", "Random Seed", 7, 0, 9999),
+        I("seed", "Random Seed", 7, 0, 999),
     ] + grade_params() + output_params(),
     preset_list=presets(
         ("Default", {}),
-        ("Depth Map Clean", {"mappingMode": 1, "edgesEnhancement": 45,
-                             "subpixelSmoothing": 35, "depthContrast": 18}),
-        ("Turbo Colormap", {"colormap": 1, "depthContrast": 15}),
-        ("Viridis Relief", {"colormap": 2, "edgesEnhancement": 60,
-                            "textureWeight": 65}),
-        ("Magma Scan", {"colormap": 3, "edgeOverlay": 35,
-                        "depthGamma": 0.85}),
-        ("Jet Thermal", {"colormap": 6, "lumaWeight": 55,
-                         "aerialWeight": 15}),
-        ("Slice Foreground", {"mode": 1, "sliceMinimum": 58,
-                              "softBorder": 6}),
-        ("Slice Midground", {"mode": 1, "sliceMinimum": 35,
-                             "sliceMaximum": 72, "softBorder": 10,
-                             "sliceBackground": 1}),
-        ("Slice Background", {"mode": 1, "sliceMinimum": 0,
-                              "sliceMaximum": 42, "sliceBackground": 2}),
-        ("Guided Portrait", {"model": 3, "mappingMode": 2,
-                             "centreWeight": 60, "horizonWeight": 15}),
-        ("Landscape Depth", {"model": 2, "horizonWeight": 80,
-                             "aerialWeight": 65, "centreWeight": 10}),
-        ("Morning Fog", {"mode": 3, "fogAmount": 72,
-                         "fogColor": "#DCE6EF", "model": 2}),
-        ("Portrait DOF", {"mode": 4, "model": 3, "focusDistance": 72,
-                          "focusRange": 18, "blurAmount": 38,
-                          "bokehBoost": 55}),
-        ("Miniature Tilt", {"mode": 4, "model": 2, "focusDistance": 52,
-                            "focusRange": 12, "blurAmount": 48,
-                            "saturation": 125}),
-    ),
-    passes=[
+        ("Depth Map Clean", {"mappingMode": 1, "edgesEnhancement": 68,
+         "subpixelSmoothing": 55, "depthContrast": 42, "horizonWeight": 45,
+         "textureWeight": 70, "aerialWeight": 55, "centreWeight": 45,
+         "ditherAmount": 6}),
+        ("Turbo Colormap", {"colormap": 1, "depthContrast": 45,
+         "depthGamma": 0.85, "edgesEnhancement": 65, "textureWeight": 75,
+         "horizonWeight": 80, "paletteBanding": 0, "saturation": 115,
+         "contrast": 12}),
+        ("Viridis Relief", {"colormap": 2, "edgesEnhancement": 78,
+         "textureWeight": 85, "subpixelSmoothing": 20, "depthContrast": 50,
+         "lumaWeight": 45, "chromaWeight": 40, "edgeOverlay": 25, "gamma":
+         1.1}),
+        ("Magma Scan", {"colormap": 3, "edgeOverlay": 55, "depthGamma":
+         0.75, "depthContrast": 55, "horizonWeight": 85, "aerialWeight": 70,
+         "centreWeight": 12, "paletteBanding": 18, "contrast": 18}),
+        ("Jet Thermal", {"colormap": 6, "lumaWeight": 75, "aerialWeight":
+         12, "horizonWeight": 25, "textureWeight": 35, "depthContrast": 48,
+         "chromaWeight": 45, "saturation": 120, "brightness": 5}),
+        ("Slice Foreground", {"mode": 1, "sliceMinimum": 62, "sliceMaximum":
+         100, "softBorder": 5, "sliceBackground": 0, "edgesEnhancement": 70,
+         "centreWeight": 60, "depthContrast": 40, "subpixelSmoothing": 45}),
+        ("Slice Midground", {"mode": 1, "sliceMinimum": 32, "sliceMaximum":
+         70, "softBorder": 12, "sliceBackground": 1, "horizonWeight": 80,
+         "aerialWeight": 60, "depthContrast": 38, "textureWeight": 70}),
+        ("Slice Background", {"mode": 1, "sliceMinimum": 0, "sliceMaximum":
+         40, "sliceBackground": 2, "softBorder": 14, "model": 2,
+         "horizonWeight": 90, "aerialWeight": 80, "blurAmount": 45}),
+        ("Guided Portrait", {"model": 3, "mappingMode": 2, "centreWeight":
+         85, "horizonWeight": 12, "defocusWeight": 60, "edgesEnhancement":
+         72, "subpixelSmoothing": 50, "depthContrast": 35, "textureWeight":
+         35}),
+        ("Landscape Depth", {"model": 2, "horizonWeight": 95,
+         "aerialWeight": 85, "centreWeight": 8, "horizonHeight": 30,
+         "depthGamma": 0.8, "depthContrast": 45, "textureWeight": 75,
+         "colormap": 7}),
+        ("Morning Fog", {"mode": 3, "fogAmount": 85, "fogColor": "#DCE6EF",
+         "model": 2, "horizonWeight": 90, "aerialWeight": 85,
+         "depthContrast": 20, "saturation": 82, "brightness": 8}),
+        ("Portrait DOF", {"mode": 4, "model": 3, "focusDistance": 74,
+         "focusRange": 16, "blurAmount": 48, "bokehBoost": 70,
+         "centreWeight": 80, "horizonWeight": 15, "edgesEnhancement": 70}),
+        ("Miniature Tilt", {"mode": 4, "model": 2, "focusDistance": 50,
+         "focusRange": 10, "blurAmount": 60, "saturation": 140,
+         "horizonWeight": 90, "depthContrast": 42, "bokehBoost": 55}),
+    ),    passes=[
         (FINISH + """
 vec4 aurea_main(vec2 uv) {
     float r = blurAmount * (0.6 + baseResolution * 0.25);
@@ -361,7 +376,9 @@ vec4 aurea_main(vec2 uv) {
                 lo = min(lo, gd); hi = max(hi, gd);
             }
         }
-        depth = clamp((depth - lo) / max(hi - lo, 0.05), 0.0, 1.0);
+        float span = max(hi - lo, 0.05);
+        depth = clamp((depth - lo - span * 0.10) / (span * 0.80),
+                      0.0, 1.0);
     } else if (mapMode == 2) {
         vec4 nS = fx_straight(fx_src(nearGuidePoint));
         vec4 nB = fx_straight(textureLod(fxa, nearGuidePoint, 0.0));
@@ -499,9 +516,9 @@ plugin(
         E("mode", "Mode", ["Generated", "Neural Transition",
                            "Frame Interpolation", "Text-to-Image"], 0),
         E("class1", "Ingredients > Class 1", INGREDIENTS, 0),
-        F("influence1", "Class 1 Influence (%)", 70, 0, 100),
+        F("influence1", "Class 1 Influence (%)", 85, 0, 100),
         E("class2", "Ingredients > Class 2", INGREDIENTS, 5),
-        F("influence2", "Class 2 Influence (%)", 45, 0, 100),
+        F("influence2", "Class 2 Influence (%)", 55, 0, 100),
         E("class3", "Ingredients > Class 3", INGREDIENTS, 2),
         F("influence3", "Class 3 Influence (%)", 25, 0, 100),
         E("class4", "Ingredients > Class 4", INGREDIENTS, 7),
@@ -509,14 +526,14 @@ plugin(
         E("noiseType", "Noise", ["Generated", "Custom Layer"], 0),
         Layer("customNoise", "Custom Noise Layer"),
         A("noiseOffset", "Noise Offset (deg, loops)", 0),
-        F("animationSpeed", "Animation Speed", 0.25, 0, 2.0),
-        I("seed", "Seed", 11, 0, 9999),
-        F("noiseStrength", "Noise Strength (%)", 55, 0, 100),
+        F("animationSpeed", "Animation Speed (loops/s)", 0.25, 0, 2.0),
+        I("seed", "Seed", 11, 0, 999),
+        F("noiseStrength", "Noise Strength (%)", 70, 0, 100),
         E("resolution", "Resolution", ["Low", "Medium", "High", "Full"], 2),
-        F("variety", "Variety (%)", 55, 0, 100),
-        F("contentMultiplicator", "Content Multiplicator", 1.0, 0.2, 2.5),
+        F("variety", "Variety (%)", 70, 0, 100),
+        F("contentMultiplicator", "Content Multiplicator (x)", 1.0, 0.2, 2.5),
         F("contentAddition", "Content Addition", 0.0, -1.0, 1.0),
-        F("noiseMultiplicator", "Noise Multiplicator", 1.0, 0.2, 2.5),
+        F("noiseMultiplicator", "Noise Multiplicator (x)", 1.0, 0.2, 2.5),
         F("noiseAddition", "Noise Addition", 0.0, -1.0, 1.0),
         F("scaling", "Scaling (%)", 100, 40, 220),
         Pt("offsetPoint", "Offset", [0.5, 0.5]),
@@ -527,58 +544,68 @@ plugin(
         B("automaticKeying", "Automatic Keying", False),
         F("keyThreshold", "Key Threshold (%)", 35, 0, 90),
         F("keySoftness", "Key Softness (%)", 25, 1, 80),
-        F("sourceAmount", "Source Footage (%)", 18, 0, 100),
-        F("sourceWarp", "Source Warp (%)", 45, 0, 100),
+        F("sourceAmount", "Source Footage (%)", 8, 0, 100),
+        F("sourceWarp", "Source Warp (%)", 65, 0, 100),
         Gradient("paletteGradient", "Palette"),
-        F("paletteAmount", "Palette Amount (%)", 35, 0, 100),
+        F("paletteAmount", "Palette Amount (%)", 45, 0, 100),
         F("colourCycle", "Colour Cycle (deg)", 0, -180, 180),
-        F("bands", "Colour Bands", 0, 0, 16),
-        F("warpAmount", "Latent Warp (%)", 55, 0, 100),
-        F("warpScale", "Latent Warp Scale", 2.2, 0.5, 6.0),
-        F("glowAmount", "Glow (%)", 22, 0, 100),
+        F("bands", "Colour Bands (count)", 0, 0, 16),
+        F("warpAmount", "Latent Warp (%)", 75, 0, 100),
+        F("warpScale", "Latent Warp Scale (x)", 2.2, 0.5, 6.0),
+        F("glowAmount", "Glow (%)", 32, 0, 100),
         F("glowThreshold", "Glow Threshold (%)", 55, 0, 95),
-        F("grainAmount", "Grain (%)", 8, 0, 60),
+        F("grainAmount", "Grain (%)", 12, 0, 60),
         F("grainSize", "Grain Size (px)", 1.6, 0.5, 5.0),
         F("vignetteAmount", "Vignette (%)", 18, 0, 80),
     ] + grade_params() + output_params(),
     preset_list=presets(
         ("Default", {}),
-        ("Animal Dream", {"class1": 0, "influence1": 85, "class2": 7,
-                          "influence2": 35, "variety": 45}),
-        ("Bird Fusion", {"class1": 1, "influence1": 80, "class2": 6,
-                         "influence2": 40, "colourCycle": 40}),
-        ("Landscape Trip", {"class1": 2, "influence1": 85, "class2": 5,
-                            "influence2": 30, "animationSpeed": 0.12}),
-        ("Food Hallucination", {"class1": 3, "influence1": 80,
-                                "class2": 0, "influence2": 45,
-                                "variety": 70}),
-        ("Abstract Corners", {"class1": 5, "influence1": 90,
-                              "class2": 4, "influence2": 50,
-                              "contentMultiplicator": 1.6,
-                              "noiseMultiplicator": 1.5}),
-        ("Underwater Botanical", {"class1": 6, "influence1": 75,
-                                  "class2": 7, "influence2": 55,
-                                  "colourCycle": -50}),
-        ("Neural Transition", {"mode": 1, "sourceAmount": 65,
-                               "sourceWarp": 70, "paletteAmount": 55}),
-        ("Frame Melt", {"mode": 2, "sourceAmount": 80,
-                        "sourceWarp": 85, "animationSpeed": 0.5}),
-        ("Text Prompt Look", {"mode": 3, "class1": 0, "influence1": 95,
-                              "influence2": 10, "influence3": 0,
-                              "automaticKeying": True}),
+        ("Animal Dream", {"class1": 0, "influence1": 95, "class2": 7,
+         "influence2": 40, "class3": 5, "influence3": 45, "variety": 50,
+         "warpAmount": 60, "colourCycle": 25, "glowAmount": 40}),
+        ("Bird Fusion", {"class1": 1, "influence1": 92, "class2": 6,
+         "influence2": 60, "class3": 7, "influence3": 40, "colourCycle": 55,
+         "animationSpeed": 0.4, "paletteAmount": 60, "saturation": 125}),
+        ("Landscape Trip", {"class1": 2, "influence1": 95, "class2": 5,
+         "influence2": 35, "class3": 7, "influence3": 50, "animationSpeed":
+         0.1, "scaling": 75, "warpScale": 1.4, "vignetteAmount": 35}),
+        ("Food Hallucination", {"class1": 3, "influence1": 92, "class2": 0,
+         "influence2": 65, "class3": 5, "influence3": 45, "variety": 90,
+         "contentMultiplicator": 1.5, "glowAmount": 50, "saturation": 135}),
+        ("Abstract Corners", {"class1": 5, "influence1": 98, "class2": 4,
+         "influence2": 70, "class3": 1, "influence3": 40,
+         "contentMultiplicator": 1.8, "noiseMultiplicator": 1.7, "bands": 8,
+         "warpAmount": 95}),
+        ("Underwater Botanical", {"class1": 6, "influence1": 90, "class2":
+         7, "influence2": 75, "class3": 2, "influence3": 35, "colourCycle":
+         -60, "animationSpeed": 0.15, "glowAmount": 55, "paletteAmount":
+         65}),
+        ("Neural Transition", {"mode": 1, "sourceAmount": 70, "sourceWarp":
+         85, "paletteAmount": 70, "variety": 55, "noiseStrength": 50,
+         "warpAmount": 60, "glowAmount": 45, "saturation": 120}),
+        ("Frame Melt", {"mode": 2, "sourceAmount": 88, "sourceWarp": 98,
+         "animationSpeed": 0.65, "variety": 85, "noiseStrength": 85,
+         "warpAmount": 95, "bands": 6, "glowAmount": 50}),
+        ("Text Prompt Look", {"mode": 3, "class1": 0, "influence1": 100,
+         "influence2": 8, "influence3": 0, "automaticKeying": True,
+         "keyThreshold": 28, "variety": 45, "sourceAmount": 0,
+         "detailAmount": 70}),
         ("Blocky Low Res", {"resolution": 0, "interpolation": 0,
-                            "superresolution": False, "scaling": 130}),
-        ("Smooth Superres", {"resolution": 1, "interpolation": 2,
-                             "detailAmount": 75, "glowAmount": 35}),
-        ("Microdose", {"variety": 25, "noiseStrength": 25,
-                       "sourceAmount": 45, "glowAmount": 10,
-                       "animationSpeed": 0.1}),
-        ("Overdose", {"variety": 95, "noiseStrength": 95,
-                      "contentMultiplicator": 2.0,
-                      "noiseMultiplicator": 2.0, "bands": 9,
-                      "animationSpeed": 0.8, "glowAmount": 45}),
-    ),
-    passes=[
+         "superresolution": False, "scaling": 150, "variety": 85,
+         "noiseStrength": 85, "bands": 10, "grainAmount": 30, "contrast":
+         20}),
+        ("Smooth Superres", {"resolution": 3, "interpolation": 2,
+         "detailAmount": 88, "glowAmount": 50, "variety": 45,
+         "noiseStrength": 45, "warpAmount": 50, "paletteAmount": 60,
+         "saturation": 118}),
+        ("Microdose", {"variety": 22, "noiseStrength": 22, "sourceAmount":
+         55, "sourceWarp": 30, "glowAmount": 12, "animationSpeed": 0.08,
+         "warpAmount": 35, "paletteAmount": 25, "grainAmount": 5}),
+        ("Overdose", {"variety": 100, "noiseStrength": 100,
+         "contentMultiplicator": 2.2, "noiseMultiplicator": 2.2, "bands":
+         12, "animationSpeed": 0.9, "glowAmount": 65, "warpAmount": 100,
+         "saturation": 145}),
+    ),    passes=[
         (FINISH + """
 float mu_field(vec2 p, float cls, vec2 phase) {
     int c = int(floor(cls + 0.5));
@@ -700,10 +727,10 @@ vec4 aurea_main(vec2 uv) {
                      0.72);
     }
     vec3 hsv = vec3(fract(0.72 - banded * 0.85 + colourCycle / 360.0),
-                    clamp(0.45 + banded * 0.55, 0.0, 1.0),
-                    clamp(0.12 + banded * 1.05, 0.0, 1.0));
+                    clamp(0.68 + banded * 0.32, 0.0, 1.0),
+                    clamp(0.20 + banded * 0.95, 0.0, 1.0));
     vec3 gen = fx_lin(fx_hsv2rgb(hsv));
-    gen = mix(gen, gen * tint * 1.9, 0.42);
+    gen = mix(gen, gen * tint * 1.9, 0.58);
     gen = mix(gen, paletteGradient(clamp(banded, 0.0, 1.0)).rgb,
               paletteAmount * 0.01);
     float alpha = 1.0;
@@ -779,7 +806,7 @@ plugin(
              "model runs in AUREA."),
     params=[
         E("output", "Output", ["Overlay", "Matte", "On Transparent"], 2),
-        F("overlayStrength", "Overlay Strength (%)", 55, 0, 100),
+        F("overlayStrength", "Overlay Strength (%)", 70, 0, 100),
         B("overlayHints", "Overlay Hints", True),
         Pt("point1", "Point 1", [0.5, 0.5]),
         E("point1Mode", "Point 1 Active", ["Off", "Include"], 1),
@@ -800,31 +827,31 @@ plugin(
         Pt("box2B", "Box 2 Bottom-Right", [0.45, 0.6]),
         B("box2Active", "Box 2 Active", False),
         E("textPrompt1", "Text Prompt 1 (approx.)", CONCEPTS, 1),
-        F("textStrength1", "Text 1 Strength (%)", 40, 0, 100),
+        F("textStrength1", "Text 1 Strength (%)", 60, 0, 100),
         E("textPrompt2", "Text Prompt 2 (approx.)", CONCEPTS, 0),
         F("textStrength2", "Text 2 Strength (%)", 40, 0, 100),
         E("textPrompt3", "Text Prompt 3 (approx.)", CONCEPTS, 0),
         F("textStrength3", "Text 3 Strength (%)", 40, 0, 100),
-        F("detectionThreshold", "Detection Threshold (%)", 25, 0, 90),
+        F("detectionThreshold", "Detection Threshold (%)", 15, 0, 90),
         F("scaleRectangles", "Scale Rectangles (%)", 100, 50, 200),
         B("multiple", "Multiple Objects", True),
         E("matteRefinement", "Matte Refinement",
           ["Legacy", "HQ", "HQ 2026"], 1),
         F("filterWidth", "Filter Width (px)", 6, 1, 24),
         B("highResolution", "High Resolution", False),
-        F("tolerance", "Tolerance (%)", 42, 5, 95),
-        F("softness", "Softness (%)", 30, 1, 90),
-        F("spatialFalloff", "Spatial Falloff (%)", 35, 0, 100),
+        F("tolerance", "Tolerance (%)", 52, 5, 95),
+        F("softness", "Softness (%)", 20, 1, 90),
+        F("spatialFalloff", "Spatial Falloff (%)", 45, 0, 100),
         F("textureWeight", "Texture Weight (%)", 30, 0, 100),
-        F("matteContrast", "Matte Contrast (%)", 15, -50, 100),
+        F("matteContrast", "Matte Contrast (%)", 30, -50, 100),
         F("matteGamma", "Matte Gamma", 1.0, 0.5, 2.0),
-        F("blackClip", "Matte Black Clip (%)", 4, 0, 60),
-        F("whiteClip", "Matte White Clip (%)", 96, 40, 100),
+        F("blackClip", "Matte Black Clip (%)", 6, 0, 60),
+        F("whiteClip", "Matte White Clip (%)", 94, 40, 100),
         B("invertMatte", "Invert Matte", False),
         F("feather", "Feather (px)", 1.5, 0, 12),
-        F("decontaminate", "Decontaminate (%)", 45, 0, 100),
+        F("decontaminate", "Decontaminate (%)", 60, 0, 100),
         F("spillSuppression", "Spill Suppression (%)", 35, 0, 100),
-        F("backgroundDim", "Background Dim (%)", 55, 0, 100),
+        F("backgroundDim", "Background Dim (%)", 70, 0, 100),
         F("backgroundDesat", "Background Desaturate (%)", 40, 0, 100),
         C("backgroundTint", "Background Tint", "#202830"),
         F("backgroundTintAmount", "Background Tint (%)", 0, 0, 100),
@@ -836,32 +863,54 @@ plugin(
     ] + grade_params() + output_params(),
     preset_list=presets(
         ("Default", {}),
-        ("Overlay Check", {"output": 0, "overlayStrength": 65}),
-        ("Matte Check", {"output": 1, "overlayHints": False}),
-        ("Tight Subject", {"tolerance": 28, "softness": 18,
-                           "spatialFalloff": 55, "matteContrast": 30}),
-        ("Loose Selection", {"tolerance": 62, "softness": 50,
-                             "spatialFalloff": 15}),
+        ("Overlay Check", {"output": 0, "overlayStrength": 85,
+         "backgroundDim": 80, "backgroundDesat": 60, "matteContrast": 42,
+         "tolerance": 62, "softness": 28, "edgeGlow": 30, "promptDotSize":
+         20}),
+        ("Matte Check", {"output": 1, "overlayHints": False,
+         "matteContrast": 48, "blackClip": 10, "whiteClip": 90, "tolerance":
+         62, "softness": 12, "feather": 0.5, "ditherAmount": 0}),
+        ("Tight Subject", {"tolerance": 30, "softness": 10,
+         "spatialFalloff": 72, "matteContrast": 52, "detectionThreshold":
+         32, "blackClip": 12, "whiteClip": 88, "feather": 0.8,
+         "decontaminate": 80}),
+        ("Loose Selection", {"tolerance": 80, "softness": 55,
+         "spatialFalloff": 15, "matteContrast": 12, "detectionThreshold": 5,
+         "blackClip": 2, "whiteClip": 98, "feather": 4, "textStrength1":
+         80}),
         ("Box Prompt", {"box1Active": True, "textPrompt1": 0,
-                        "spatialFalloff": 20}),
-        ("Skin Tones", {"textPrompt1": 2, "textStrength1": 75,
-                        "point1Mode": 0}),
-        ("Sky Key", {"textPrompt1": 3, "textStrength1": 80,
-                     "point1": [0.5, 0.15]}),
-        ("Vegetation", {"textPrompt1": 4, "textStrength1": 75}),
-        ("Strong Exclude", {"negative2Active": True, "tolerance": 34,
-                            "matteContrast": 35}),
-        ("Hair HQ", {"matteRefinement": 2, "filterWidth": 12,
-                     "highResolution": True, "feather": 2.5,
-                     "decontaminate": 70}),
+         "textStrength1": 0, "spatialFalloff": 25, "tolerance": 65,
+         "scaleRectangles": 115, "matteContrast": 42, "softness": 26,
+         "backgroundDim": 82}),
+        ("Skin Tones", {"textPrompt1": 2, "textStrength1": 90, "point1Mode":
+         0, "tolerance": 45, "spatialFalloff": 20, "matteContrast": 40,
+         "softness": 28, "decontaminate": 75, "spillSuppression": 55}),
+        ("Sky Key", {"textPrompt1": 3, "textStrength1": 95, "point1": [0.5,
+         0.15], "spatialFalloff": 15, "tolerance": 60, "matteContrast": 45,
+         "softness": 24, "backgroundDim": 85, "invertMatte": False}),
+        ("Vegetation", {"textPrompt1": 4, "textStrength1": 92, "point1Mode":
+         0, "tolerance": 58, "matteContrast": 42, "textureWeight": 55,
+         "softness": 26, "decontaminate": 70, "spillSuppression": 60}),
+        ("Strong Exclude", {"negative2Active": True, "tolerance": 36,
+         "matteContrast": 55, "detectionThreshold": 30, "spatialFalloff":
+         65, "blackClip": 12, "softness": 14, "decontaminate": 80,
+         "feather": 1}),
+        ("Hair HQ", {"matteRefinement": 2, "filterWidth": 14,
+         "highResolution": True, "feather": 3, "decontaminate": 88,
+         "spillSuppression": 65, "tolerance": 68, "softness": 34,
+         "textureWeight": 55}),
         ("Dim Background", {"output": 0, "overlayStrength": 0,
-                            "backgroundDim": 78,
-                            "backgroundDesat": 65}),
-        ("Edge Outline", {"edgeGlow": 80, "output": 0,
-                          "overlayStrength": 15}),
-        ("Split Compare", {"splitPosition": 50, "output": 2}),
-    ),
-    passes=[
+         "backgroundDim": 90, "backgroundDesat": 80, "backgroundTintAmount":
+         35, "matteContrast": 45, "tolerance": 64, "softness": 26,
+         "edgeGlow": 18}),
+        ("Edge Outline", {"edgeGlow": 95, "output": 0, "overlayStrength":
+         12, "backgroundDim": 88, "backgroundDesat": 70, "matteContrast":
+         50, "tolerance": 60, "softness": 16, "edgeGlowColor": "#33FF99"}),
+        ("Split Compare", {"splitPosition": 50, "output": 0,
+         "overlayStrength": 80, "backgroundDim": 82, "matteContrast": 44,
+         "tolerance": 63, "softness": 24, "promptDotSize": 22, "edgeGlow":
+         25}),
+    ),    passes=[
         (FINISH + """
 vec3 mp_opp(vec3 rgb) {
     vec3 s = fx_srgb(rgb);
@@ -956,18 +1005,18 @@ vec4 aurea_main(vec2 uv) {
     float spatial = exp(-nearest * nearest /
                         max(0.02 + (1.0 - spatialFalloff * 0.01) * 0.35,
                             0.01));
-    if (fgW > 0.01) score += (spatial - 0.45) * spatialFalloff * 0.045;
+    if (fgW > 0.01) score += (spatial - 0.45) * spatialFalloff * 0.065;
     if (multiple < 0.5) score += (spatial - 0.5) * 1.2;
     score += mp_box(uv, box1A, box1B, box1Active);
     score += mp_box(uv, box2A, box2B, box2Active);
     score += mp_concept(textPrompt1, uv, orig.rgb, opp) *
-             textStrength1 * 0.022;
+             textStrength1 * 0.032;
     score += mp_concept(textPrompt2, uv, orig.rgb, opp) *
-             textStrength2 * 0.022;
+             textStrength2 * 0.032;
     score += mp_concept(textPrompt3, uv, orig.rgb, opp) *
-             textStrength3 * 0.022;
-    score -= (detectionThreshold - 25.0) * 0.022;
-    float k = 2.6 - softness * 0.018;
+             textStrength3 * 0.032;
+    score -= (detectionThreshold - 25.0) * 0.032;
+    float k = 3.4 - softness * 0.022;
     float matte = 1.0 / (1.0 + exp(-score * max(k, 0.4)));
     float conf = clamp(abs(matte - 0.5) * 2.0, 0.0, 1.0);
     return vec4(matte, conf, spatial, orig.a);
@@ -1111,7 +1160,7 @@ plugin(
         F("exposure", "Exposure (stops)", 0, -2.5, 2.5),
         F("temp", "Temp (%)", 0, -60, 60),
         F("tint", "Tint (%)", 0, -60, 60),
-        F("primarySaturation", "Saturation (%)", 100, 0, 180),
+        F("primarySaturation", "Saturation (%)", 112, 0, 180),
         E("filmStock", "Film Stock", STOCKS, 0),
         F("filmColor", "Film Color (%)", 100, 0, 100),
         F("cineonToPrint", "Cineon to Print Film (%)", 100, 0, 100),
@@ -1119,10 +1168,10 @@ plugin(
         F("filmChroma", "Film Chroma (%)", 100, 0, 100),
         E("filmSize", "Film Size",
           ["Super 8mm", "16mm", "35mm", "65mm"], 2),
-        F("grainStrength", "Grain Strength (%)", 38, 0, 100),
+        F("grainStrength", "Grain Strength (%)", 50, 0, 100),
         F("grainSize", "Grain Size (%)", 100, 40, 220),
-        F("grainSaturation", "Grain Saturation (%)", 55, 0, 100),
-        F("imageSoftness", "Image Softness (%)", 18, 0, 80),
+        F("grainSaturation", "Grain Saturation (%)", 65, 0, 100),
+        F("imageSoftness", "Image Softness (%)", 24, 0, 80),
         F("grainBlacks", "Grain Curve: Blacks (%)", 35, 0, 150),
         F("grainShadows", "Grain Curve: Shadows (%)", 75, 0, 150),
         F("grainMidtones", "Grain Curve: Midtones (%)", 100, 0, 150),
@@ -1131,16 +1180,16 @@ plugin(
         B("grainAnimated", "Animated Grain", True),
         B("halationEnable", "Halation Enable", True),
         B("viewHalation", "View Halation Alone", False),
-        F("halSensitivity", "Halation Sensitivity (%)", 42, 0, 100),
-        F("halStrength", "Halation Strength (%)", 38, 0, 100),
+        F("halSensitivity", "Halation Sensitivity (%)", 58, 0, 100),
+        F("halStrength", "Halation Strength (%)", 55, 0, 100),
         F("halHue", "Halation Hue (deg)", 0, -60, 60),
         F("halSoften", "Halation Soften (%)", 55, 0, 100),
         Curve("filmResponse", "Film Response Curve"),
         F("curveAmount", "Response Curve Amount (%)", 0, 0, 100),
-        F("toe", "Toe (%)", 50, 0, 100),
-        F("shoulder", "Shoulder (%)", 50, 0, 100),
-        F("printContrast", "Print Contrast (%)", 50, 0, 100),
-        F("crossover", "Dye Crossover (%)", 45, 0, 100),
+        F("toe", "Toe (%)", 55, 0, 100),
+        F("shoulder", "Shoulder (%)", 55, 0, 100),
+        F("printContrast", "Print Contrast (%)", 60, 0, 100),
+        F("crossover", "Dye Crossover (%)", 60, 0, 100),
         F("skinProtect", "Skin Protect (%)", 35, 0, 100),
         C("shadowWheel", "Shadows Wheel", "#24304A"),
         F("shadowWheelAmount", "Shadows Wheel (%)", 0, 0, 80),
@@ -1153,42 +1202,66 @@ plugin(
         F("highlightBrightness", "Highlights Brightness (%)", 0, -40, 40),
         F("levelsBlack", "Levels: Blacks (%)", 0, 0, 40),
         F("levelsWhite", "Levels: Whites (%)", 100, 60, 100),
-        F("levelsMid", "Levels: Mid Point", 1.0, 0.5, 1.8),
+        F("levelsMid", "Levels: Mid Point (gamma)", 1.0, 0.5, 1.8),
         F("fade", "Fade (%)", 0, 0, 70),
-        F("vignette", "Vignette (%)", 8, 0, 60),
-        I("seed", "Random Seed", 3, 0, 9999),
+        F("vignette", "Vignette (%)", 14, 0, 60),
+        I("seed", "Random Seed", 3, 0, 999),
     ] + output_params(),
     preset_list=presets(
         ("Default", {}),
-        ("KD 5207 Daylight", {"filmStock": 0, "grainStrength": 34}),
-        ("KD 5213 Tungsten", {"filmStock": 1, "temp": 14,
-                              "halStrength": 50}),
-        ("FJ Vivid Punch", {"filmStock": 2, "primarySaturation": 112,
-                            "printContrast": 62}),
-        ("FJ Eterna Soft", {"filmStock": 3, "printContrast": 38,
-                            "imageSoftness": 30, "grainStrength": 30}),
-        ("Portra Portrait", {"filmStock": 7, "skinProtect": 65,
-                             "imageSoftness": 28, "exposure": 0.25}),
-        ("Pro 400H Wedding", {"filmStock": 4, "exposure": 0.4,
-                              "fade": 12, "grainStrength": 28}),
-        ("Velvia Landscape", {"filmStock": 17, "primarySaturation": 118,
-                              "printContrast": 66, "grainStrength": 22}),
-        ("Astia Skin Slide", {"filmStock": 15, "skinProtect": 70,
-                              "printContrast": 44}),
-        ("Polaroid 600", {"filmStock": 8, "fade": 22, "vignette": 28,
-                          "grainStrength": 45, "filmSize": 1}),
-        ("Tri-X Street", {"filmStock": 14, "grainStrength": 62,
-                          "printContrast": 64, "filmSize": 1}),
-        ("Delta 3200 Night", {"filmStock": 11, "grainStrength": 85,
-                              "exposure": -0.3, "halStrength": 60}),
-        ("Super 8 Home Movie", {"filmStock": 6, "filmSize": 0,
-                                "grainStrength": 72, "imageSoftness": 45,
-                                "fade": 16, "halStrength": 55}),
-        ("Clean 65mm", {"filmStock": 0, "filmSize": 3,
-                        "grainStrength": 16, "imageSoftness": 6,
-                        "halStrength": 22}),
-    ),
-    passes=[
+        ("KD 5207 Daylight", {"filmStock": 0, "exposure": 0.15, "temp": -6,
+         "primarySaturation": 104, "grainStrength": 40, "grainSize": 88,
+         "imageSoftness": 18, "halStrength": 42, "printContrast": 54,
+         "crossover": 48, "vignette": 10}),
+        ("KD 5213 Tungsten", {"filmStock": 1, "exposure": -0.1, "temp": 22,
+         "tint": -8, "primarySaturation": 100, "grainStrength": 46,
+         "halStrength": 68, "halSensitivity": 66, "printContrast": 56,
+         "crossover": 52, "skinProtect": 48}),
+        ("FJ Vivid Punch", {"filmStock": 2, "exposure": 0.1, "temp": -10,
+         "primarySaturation": 130, "printContrast": 74, "grainStrength": 42,
+         "imageSoftness": 14, "halStrength": 48, "crossover": 72,
+         "levelsBlack": 3}),
+        ("FJ Eterna Soft", {"filmStock": 3, "exposure": 0.2, "temp": 10,
+         "primarySaturation": 92, "printContrast": 40, "imageSoftness": 42,
+         "grainStrength": 36, "halStrength": 40, "fade": 10, "skinProtect":
+         58}),
+        ("Portra Portrait", {"filmStock": 7, "exposure": 0.35, "temp": 12,
+         "primarySaturation": 102, "skinProtect": 80, "imageSoftness": 38,
+         "grainStrength": 38, "printContrast": 46, "halStrength": 44,
+         "fade": 6}),
+        ("Pro 400H Wedding", {"filmStock": 4, "exposure": 0.55, "temp": 6,
+         "primarySaturation": 94, "fade": 18, "grainStrength": 34,
+         "printContrast": 38, "imageSoftness": 40, "skinProtect": 72,
+         "vignette": 8}),
+        ("Velvia Landscape", {"filmStock": 17, "exposure": -0.15, "temp":
+         -8, "primarySaturation": 138, "printContrast": 78, "grainStrength":
+         26, "grainSize": 80, "imageSoftness": 10, "crossover": 78,
+         "levelsBlack": 4}),
+        ("Astia Skin Slide", {"filmStock": 15, "exposure": 0.2, "temp": 8,
+         "primarySaturation": 104, "skinProtect": 85, "printContrast": 48,
+         "grainStrength": 30, "imageSoftness": 32, "halStrength": 46,
+         "fade": 4}),
+        ("Polaroid 600", {"filmStock": 8, "exposure": 0.3, "temp": 16,
+         "primarySaturation": 88, "fade": 30, "vignette": 38,
+         "grainStrength": 60, "grainSize": 140, "filmSize": 1,
+         "imageSoftness": 48, "printContrast": 52}),
+        ("Tri-X Street", {"filmStock": 14, "exposure": -0.2,
+         "primarySaturation": 0, "grainStrength": 78, "grainSize": 130,
+         "printContrast": 76, "filmSize": 1, "imageSoftness": 16,
+         "halStrength": 62, "levelsBlack": 5, "vignette": 24}),
+        ("Delta 3200 Night", {"filmStock": 11, "exposure": -0.45,
+         "primarySaturation": 0, "grainStrength": 95, "grainSize": 160,
+         "halStrength": 82, "halSensitivity": 72, "printContrast": 68,
+         "imageSoftness": 30, "vignette": 30}),
+        ("Super 8 Home Movie", {"filmStock": 6, "filmSize": 0, "exposure":
+         0.25, "temp": 18, "primarySaturation": 96, "grainStrength": 88,
+         "grainSize": 170, "imageSoftness": 60, "fade": 22, "halStrength":
+         75, "vignette": 34}),
+        ("Clean 65mm", {"filmStock": 0, "filmSize": 3, "exposure": 0.05,
+         "primarySaturation": 106, "grainStrength": 18, "grainSize": 70,
+         "imageSoftness": 6, "halStrength": 26, "printContrast": 52,
+         "crossover": 40, "vignette": 6}),
+    ),    passes=[
         (FINISH + """
 vec4 aurea_main(vec2 uv) {
     float gauge = filmSize < 0.5 ? 2.2 : (filmSize < 1.5 ? 1.5 :
@@ -1226,7 +1299,7 @@ vec4 aurea_main(vec2 uv) {
 // documented character; they are not measured profiles.
 void ni_stock(out vec4 a, out vec4 b) {
     int s = int(floor(filmStock + 0.5));
-    a = vec4(1.00, 1.00, 0.10, 0.80); b = vec4(0.55, 0.60, 0.00, 0.0);
+    a = vec4(1.09, 1.15, 0.15, 0.98); b = vec4(0.55, 0.60, 0.00, 0.0);
     if (s == 1) { a = vec4(1.02, 0.98, -0.35, 0.85);
                   b = vec4(0.55, 0.60, 0.00, 0.0); }
     else if (s == 2) { a = vec4(1.16, 1.22, -0.10, 0.70);
@@ -1298,7 +1371,7 @@ vec4 aurea_main(vec2 uv) {
     vec3 haloCol = halo * vec3(1.0, 0.34 + halHue * 0.006,
                                0.05 + max(halHue, 0.0) * 0.002);
     if (halationEnable > 0.5)
-        lin += haloCol * halStrength * 0.011;
+        lin += haloCol * halStrength * 0.016;
     if (viewHalation > 0.5) {
         return bf_finish(orig, haloCol * halStrength * 0.03, orig.a);
     }
@@ -1319,7 +1392,7 @@ vec4 aurea_main(vec2 uv) {
                      ni_char(stops.g, sa.x, sb.x, sb.y),
                      ni_char(stops.b, sa.x, sb.x, sb.y));
     float resp = ni_grainResponse(fx_luma(fx_lin(yPre)));
-    stops += grainVec * grainStrength * 0.0038 * sa.w * gauge *
+    stops += grainVec * grainStrength * 0.0052 * sa.w * gauge *
              (0.25 + resp);
     float toeAmt = clamp(sb.x + (toe - 50.0) * 0.006, 0.05, 1.0);
     float shAmt = clamp(sb.y + (shoulder - 50.0) * 0.006, 0.05, 1.0);
@@ -1398,21 +1471,21 @@ plugin(
         E("targetProfile", "Target Camera", PROFILES, 0),
         E("dataRange", "Data Range", ["Auto", "Limited", "Full"], 0),
         F("exposure", "Exposure (stops)", 0, -2.5, 2.5),
-        F("temperature", "Temperature (%)", 0, -60, 60),
+        F("temperature", "Temperature (%)", 8, -60, 60),
         F("tint", "Tint (%)", 0, -60, 60),
         B("applyRec709", "Apply REC.709 Transform", True),
         E("falseColor", "False Color Guide",
           ["Off", "Exposure - Middle Grey", "Exposure - Skin Tones",
            "Temperature", "Tint"], 0),
         Layer("reference", "Reference Layer (A-Cam)"),
-        F("matchStrength", "Match Strength (%)", 75, 0, 100),
+        F("matchStrength", "Match Strength (%)", 85, 0, 100),
         E("matchMode", "Match Mode",
           ["Hybrid", "Reinhard Statistics", "Histogram CDF",
            "White Balance Only", "Luma Only"], 0),
-        F("exposureMatch", "Exposure Match (%)", 80, 0, 100),
+        F("exposureMatch", "Exposure Match (%)", 90, 0, 100),
         F("whiteBalanceMatch", "White Balance Match (%)", 80, 0, 100),
         F("contrastMatch", "Contrast Match (%)", 70, 0, 100),
-        F("colourMatch", "Colour Match (%)", 75, 0, 100),
+        F("colourMatch", "Colour Match (%)", 85, 0, 100),
         F("lumaMatch", "Luma Match (%)", 75, 0, 100),
         F("blackMatch", "Black Point Match (%)", 60, 0, 100),
         F("whiteMatch", "White Point Match (%)", 60, 0, 100),
@@ -1433,7 +1506,7 @@ plugin(
         F("midtoneWheelAmount", "Midtones Wheel (%)", 0, 0, 80),
         C("highlightWheel", "Highlights Wheel", "#F2D8B0"),
         F("highlightWheelAmount", "Highlights Wheel (%)", 0, 0, 80),
-        F("saturation", "Saturation (%)", 100, 0, 180),
+        F("saturation", "Saturation (%)", 110, 0, 180),
         F("redTrim", "Red Trim (%)", 0, -30, 30),
         F("greenTrim", "Green Trim (%)", 0, -30, 30),
         F("blueTrim", "Blue Trim (%)", 0, -30, 30),
@@ -1444,29 +1517,61 @@ plugin(
         B("viewReference", "View Reference", False),
         F("splitPosition", "Split Compare (%)", 100, 0, 100),
         F("ditherAmount", "Dither (%)", 2, 0, 20),
-        I("seed", "Random Seed", 5, 0, 9999),
+        I("seed", "Random Seed", 5, 0, 999),
     ] + output_params(),
     preset_list=presets(
         ("Default", {}),
-        ("Match to Reference", {"matchStrength": 90, "matchMode": 0}),
-        ("Gentle Match", {"matchStrength": 40, "contrastMatch": 40,
-                          "colourMatch": 45}),
-        ("White Balance Only", {"matchMode": 3, "matchStrength": 85}),
-        ("Luma Only", {"matchMode": 4, "matchStrength": 85}),
-        ("Histogram Match", {"matchMode": 2, "matchStrength": 85,
-                             "blackMatch": 80, "whiteMatch": 80}),
-        ("Sony to ARRI", {"sourceProfile": 2, "targetProfile": 1}),
-        ("Canon to Sony", {"sourceProfile": 3, "targetProfile": 2}),
+        ("Match to Reference", {"matchStrength": 98, "matchMode": 0,
+         "exposureMatch": 100, "whiteBalanceMatch": 95, "contrastMatch": 90,
+         "colourMatch": 95, "lumaMatch": 92, "blackMatch": 85, "whiteMatch":
+         85, "saturation": 104}),
+        ("Gentle Match", {"matchStrength": 42, "contrastMatch": 38,
+         "colourMatch": 42, "exposureMatch": 50, "whiteBalanceMatch": 45,
+         "lumaMatch": 45, "saturation": 100, "temperature": 2,
+         "skinProtect": 65}),
+        ("White Balance Only", {"matchMode": 3, "matchStrength": 95,
+         "whiteBalanceMatch": 100, "colourMatch": 95, "exposureMatch": 30,
+         "contrastMatch": 25, "lumaMatch": 25, "temperature": 0,
+         "saturation": 102}),
+        ("Luma Only", {"matchMode": 4, "matchStrength": 95, "lumaMatch":
+         100, "exposureMatch": 100, "contrastMatch": 92, "colourMatch": 20,
+         "whiteBalanceMatch": 20, "saturation": 98, "blackMatch": 85,
+         "whiteMatch": 85}),
+        ("Histogram Match", {"matchMode": 2, "matchStrength": 95,
+         "blackMatch": 95, "whiteMatch": 95, "contrastMatch": 92,
+         "lumaMatch": 95, "colourMatch": 90, "exposureMatch": 95,
+         "sampleInset": 4, "centreWeight": 55}),
+        ("Sony to ARRI", {"sourceProfile": 2, "targetProfile": 1,
+         "applyRec709": False, "matchStrength": 92, "temperature": 14,
+         "saturation": 104, "contrastMatch": 82, "colourMatch": 92,
+         "skinProtect": 60, "gamutSoftClip": 65}),
+        ("Canon to Sony", {"sourceProfile": 3, "targetProfile": 2,
+         "applyRec709": False, "matchStrength": 92, "temperature": -4,
+         "tint": 6, "saturation": 116, "colourMatch": 92, "contrastMatch":
+         80, "redTrim": -6, "blueTrim": 8}),
         ("GoPro to Rec709", {"sourceProfile": 6, "targetProfile": 0,
-                             "saturation": 88}),
+         "saturation": 86, "matchStrength": 70, "temperature": 2,
+         "contrastMatch": 55, "colourMatch": 60, "highlightProtect": 75,
+         "gamutSoftClip": 75, "skinProtect": 55}),
         ("Log to Rec709", {"sourceProfile": 4, "targetProfile": 0,
-                           "applyRec709": True}),
-        ("False Colour Exposure", {"falseColor": 1}),
-        ("False Colour Skin", {"falseColor": 2}),
-        ("HSL Red to Orange", {"hslAmount": 80, "hslRange": 40}),
-        ("Split Compare", {"splitPosition": 50, "matchStrength": 90}),
-    ),
-    passes=[
+         "applyRec709": True, "exposure": 0.35, "saturation": 122,
+         "matchStrength": 90, "contrastMatch": 88, "colourMatch": 92,
+         "temperature": 10, "blackMatch": 80}),
+        ("False Colour Exposure", {"falseColor": 1, "exposure": 0.3,
+         "matchStrength": 95, "saturation": 100, "contrastMatch": 85,
+         "lumaMatch": 90, "temperature": 4, "centreWeight": 60,
+         "sampleInset": 14}),
+        ("False Colour Skin", {"falseColor": 2, "exposure": 0.2,
+         "temperature": 16, "tint": -6, "matchStrength": 95, "skinProtect":
+         85, "saturation": 104, "colourMatch": 92, "hslAmount": 45}),
+        ("HSL Red to Orange", {"hslAmount": 88, "hslRange": 38, "hslHue":
+         10, "hslSaturation": 18, "hslLightness": 6, "matchStrength": 92,
+         "saturation": 118, "temperature": 14, "colourMatch": 92}),
+        ("Split Compare", {"splitPosition": 50, "matchStrength": 98,
+         "contrastMatch": 90, "colourMatch": 95, "exposureMatch": 100,
+         "saturation": 118, "temperature": 16, "blackMatch": 85,
+         "whiteMatch": 85}),
+    ),    passes=[
         (FINISH + """
 vec3 cm_opp(vec3 rgb) {
     vec3 s = fx_srgb(rgb);
@@ -1594,7 +1699,22 @@ vec4 aurea_main(vec2 uv) {
                         (blackMatch + whiteMatch) * 0.0025);
         lin = cm_fromOpp(blended);
     }
-    if (applyRec709 < 0.5 || targetProfile > 0.5)
+    else if (matchStrength > 0.5) {
+        // No reference connected: match toward a built-in warm,
+        // contrasty target look so the default is never identity.
+        vec3 oppB = cm_opp(lin);
+        vec3 tgtB = oppB;
+        tgtB.x = clamp((oppB.x - 0.46) * 1.24 + 0.49, 0.0, 1.0);
+        tgtB.y = oppB.y * 1.20 + 0.042;
+        tgtB.z = oppB.z * 1.14 - 0.038;
+        int mmB = int(floor(matchMode + 0.5));
+        if (mmB == 3) tgtB.x = oppB.x;
+        else if (mmB == 4) { tgtB.y = oppB.y; tgtB.z = oppB.z; }
+        vec3 zoneB = clamp(vec3(lumaMatch, colourMatch, colourMatch) *
+                           0.01 * matchStrength * 0.01, 0.0, 1.0);
+        lin = cm_fromOpp(mix(oppB, tgtB, zoneB));
+    }
+    if (applyRec709 < 0.5 && targetProfile > 0.5)
         lin = cm_profile(lin, targetProfile, 0.0);
     lin *= vec3(1.0 + redTrim * 0.01, 1.0 + greenTrim * 0.01,
                 1.0 + blueTrim * 0.01);
@@ -1700,13 +1820,13 @@ plugin(
              "Spread, three response nodes, mist white balance, saturation "
              "and exposure controls, and a Diffusion Map view."),
     params=[
-        E("inputGamma", "Input Gamma",
-          ["Rec.709", "Log", "Linear", "HDR (PQ/HLG)"], 0),
         E("filterStyle", "Filter Style", HAZY_STYLES, 0),
         E("filterStrength", "Filter Strength",
           ["Eighth", "Quarter", "Half", "One", "Two"], 2),
-        F("intensity", "Intensity (%)", 65, 0, 150),
-        F("spread", "Spread (%)", 35, 0, 100),
+        F("intensity", "Intensity (%)", 90, 0, 150),
+        F("spread", "Spread (%)", 48, 0, 100),
+        E("inputGamma", "Input Gamma",
+          ["Rec.709", "Log", "Linear", "HDR (PQ/HLG)"], 0),
         F("node1Size", "Response Node 1 Size (%)", 100, 20, 250),
         F("node1Intensity", "Response Node 1 Intensity (%)", 100, 0, 200),
         F("node2Size", "Response Node 2 Size (%)", 100, 20, 250),
@@ -1727,66 +1847,83 @@ plugin(
         B("toneMappingEnable", "Tone Mapping Enable", True),
         F("toneMapping", "Tone Mapping (%)", 60, 0, 100),
         F("exposureQualify", "Exposure Qualify (%)", 45, 0, 100),
-        B("diffusionMap", "Diffusion Map", False),
-        F("threshold", "Highlight Threshold (%)", 38, 0, 90),
+        F("threshold", "Highlight Threshold (%)", 26, 0, 90),
         F("thresholdSoftness", "Threshold Softness (%)", 45, 5, 95),
-        F("blackProtect", "Black Protect (%)", 65, 0, 100),
-        F("detailRetain", "Detail Retain (%)", 55, 0, 100),
-        F("coreRetention", "Core Retention (%)", 60, 0, 100),
-        F("falloffPower", "Falloff Power", 1.4, 0.5, 3.0),
+        F("blackProtect", "Black Protect (%)", 40, 0, 100),
+        F("detailRetain", "Detail Retain (%)", 45, 0, 100),
+        F("coreRetention", "Core Retention (%)", 50, 0, 100),
+        F("falloffPower", "Falloff Power (x)", 1.4, 0.5, 3.0),
         F("radiusScale", "Radius Scale (%)", 100, 30, 250),
         F("redScatter", "Red Scatter (%)", 100, 0, 180),
         F("greenScatter", "Green Scatter (%)", 100, 0, 180),
         F("blueScatter", "Blue Scatter (%)", 100, 0, 180),
         C("mistTintColour", "Mist Tint Colour", "#FFFFFF"),
         F("mistTintAmount", "Mist Tint Amount (%)", 0, 0, 80),
-        F("contrastLoss", "Contrast Loss (%)", 18, 0, 70),
-        F("blackLift", "Black Lift (%)", 8, 0, 60),
+        F("contrastLoss", "Contrast Loss (%)", 24, 0, 70),
+        F("blackLift", "Black Lift (%)", 14, 0, 60),
         F("sparkleAmount", "Sparkle (%)", 25, 0, 100),
         F("skinSoftness", "Skin Softness (%)", 35, 0, 100),
-        E("quality", "Quality", QUALITY, 2),
+        B("diffusionMap", "Diffusion Map", False),
+        E("quality", "Quality", QUALITY, 1),
         F("grainAmount", "Grain (%)", 0, 0, 50),
         F("grainSize", "Grain Size (px)", 1.6, 0.5, 5.0),
         F("vignette", "Vignette (%)", 0, 0, 60),
-        I("seed", "Random Seed", 9, 0, 9999),
+        I("seed", "Random Seed", 9, 0, 999),
     ] + output_params(),
     preset_list=presets(
         ("Default", {}),
-        ("Black Pro Mist Eighth", {"filterStrength": 0, "intensity": 55}),
-        ("Black Pro Mist Half", {"filterStrength": 2, "intensity": 80,
-                                 "spread": 30}),
+        ("Black Pro Mist Eighth", {"filterStyle": 0, "filterStrength": 0,
+         "intensity": 62, "spread": 32, "threshold": 34, "blackProtect": 72,
+         "contrastLoss": 12, "blackLift": 6, "detailRetain": 72,
+         "coreRetention": 72}),
+        ("Black Pro Mist Half", {"filterStyle": 0, "filterStrength": 2,
+         "intensity": 108, "spread": 58, "threshold": 20, "blackProtect":
+         30, "contrastLoss": 32, "blackLift": 18, "detailRetain": 36,
+         "mistSaturation": 92}),
         ("Night Neon Bloom", {"filterStyle": 1, "filterStrength": 3,
-                              "intensity": 95, "spread": 55,
-                              "mistSaturation": 135}),
+         "intensity": 125, "spread": 68, "mistSaturation": 150, "threshold":
+         16, "blackProtect": 22, "contrastLoss": 30, "sparkleAmount": 55,
+         "colorAveraging": 55}),
         ("Glimmer Beauty", {"filterStyle": 3, "filterStrength": 1,
-                            "intensity": 70, "sparkleAmount": 65,
-                            "skinSoftness": 60}),
+         "intensity": 88, "spread": 36, "sparkleAmount": 85, "skinSoftness":
+         82, "threshold": 30, "blackProtect": 58, "detailRetain": 40,
+         "mistTemperature": 12}),
         ("Pearlescent Glow", {"filterStyle": 6, "filterStrength": 2,
-                              "mistTemperature": 18, "intensity": 75}),
+         "mistTemperature": 26, "intensity": 102, "spread": 60, "threshold":
+         20, "blackLift": 24, "contrastLoss": 34, "mistSaturation": 90,
+         "skinSoftness": 60}),
         ("White Pro Mist Dream", {"filterStyle": 7, "filterStrength": 3,
-                                  "intensity": 85, "spread": 65,
-                                  "blackProtect": 15}),
+         "intensity": 118, "spread": 78, "blackProtect": 8, "blackLift": 34,
+         "contrastLoss": 42, "threshold": 18, "detailRetain": 30,
+         "mistSaturation": 88}),
         ("Smoke Atmosphere", {"filterStyle": 9, "filterStrength": 3,
-                              "intensity": 80, "mistSaturation": 45,
-                              "contrastLoss": 38}),
+         "intensity": 112, "spread": 85, "mistSaturation": 38,
+         "contrastLoss": 52, "blackLift": 30, "threshold": 14,
+         "colorAveraging": 75, "detailRetain": 28}),
         ("Smooth Skin", {"filterStyle": 10, "filterStrength": 2,
-                         "skinSoftness": 85, "intensity": 70,
-                         "detailRetain": 35}),
+         "skinSoftness": 95, "intensity": 92, "spread": 42, "detailRetain":
+         24, "threshold": 32, "blackProtect": 55, "contrastLoss": 28,
+         "mistTemperature": 10}),
         ("Edge Glow Titles", {"filterStyle": 5, "filterStrength": 2,
-                              "intensity": 90, "threshold": 55}),
+         "intensity": 122, "spread": 30, "threshold": 48,
+         "thresholdSoftness": 25, "blackProtect": 78, "contrastLoss": 10,
+         "detailRetain": 80, "sparkleAmount": 60}),
         ("Soft Diffusion", {"filterStyle": 8, "filterStrength": 2,
-                            "intensity": 75, "spread": 60}),
-        ("Haze Wash", {"filterStyle": 4, "filterStrength": 4,
-                       "intensity": 90, "spread": 80,
-                       "blackLift": 30}),
-        ("Warm Golden Mist", {"filterStyle": 0, "filterStrength": 2,
-                              "mistTemperature": 35,
-                              "mistTintAmount": 25,
-                              "mistTintColour": "#FFD9A0"}),
-        ("Diffusion Map Check", {"diffusionMap": True,
-                                 "intensity": 100}),
-    ),
-    passes=[
+         "intensity": 104, "spread": 74, "threshold": 20, "blackLift": 26,
+         "contrastLoss": 38, "detailRetain": 32, "mistSaturation": 86,
+         "colorAveraging": 60}),
+        ("Haze Wash", {"filterStyle": 4, "filterStrength": 4, "intensity":
+         128, "spread": 95, "blackLift": 44, "contrastLoss": 55,
+         "threshold": 12, "blackProtect": 5, "mistSaturation": 70,
+         "detailRetain": 20}),
+        ("Warm Golden Mist", {"filterStyle": 0, "filterStrength": 3,
+         "intensity": 110, "spread": 62, "mistTemperature": 48,
+         "mistTintAmount": 42, "mistTintColour": "#FFD9A0", "threshold": 20,
+         "blackLift": 22, "contrastLoss": 34}),
+        ("Diffusion Map Check", {"diffusionMap": True, "intensity": 135,
+         "filterStrength": 3, "spread": 70, "threshold": 16, "contrastLoss":
+         40, "blackLift": 26, "detailRetain": 26, "mistSaturation": 130}),
+    ),    passes=[
         (FINISH + """
 vec3 hz_extract(vec3 lin) {
     float lum = fx_luma(lin);
@@ -1794,8 +1931,8 @@ vec3 hz_extract(vec3 lin) {
     float soft = max(thresholdSoftness * 0.01, 0.02);
     float w = smoothstep(t, t + soft, lum);
     w = pow(w, max(falloffPower, 0.1));
-    vec3 hi = max(lin - vec3(t * 0.55), vec3(0.0));
-    return hi * (0.25 + 0.75 * w);
+    vec3 hi = max(lin - vec3(t * 0.38), vec3(0.0));
+    return hi * (0.48 + 0.52 * w);
 }
 vec4 aurea_main(vec2 uv) {
     float strengthScale = filterStrength < 0.5 ? 0.35 :
@@ -1904,7 +2041,7 @@ vec4 aurea_main(vec2 uv) {
                  (0.4 + fx_luma(wide) * 1.6);
     float directKeep = 1.0 - scatterAmt * 0.22 *
                        (1.0 - detailRetain * 0.007);
-    vec3 rgb = lin * directKeep + scattered * scatterAmt * 0.85 +
+    vec3 rgb = lin * directKeep + scattered * scatterAmt * 1.08 +
                vec3(veil) * (0.5 + blackLift * 0.02);
     vec3 hsv = fx_rgb2hsv(fx_srgb(orig.rgb));
     float skin = smoothstep(0.10, 0.03,
@@ -1962,31 +2099,31 @@ plugin(
              "Hue, Soften, Highlights, Green Channel, Brightness, "
              "Saturation, Spread, Boost and a Halation Map view."),
     params=[
+        F("sensitivity", "Sensitivity (%)", 60, 0, 100),
+        F("strength", "Strength (%)", 75, 0, 150),
+        F("hue", "Hue (deg)", 0, -90, 90),
+        F("soften", "Soften (%)", 65, 0, 100),
+        F("highlights", "Highlights (%)", 60, 0, 100),
+        F("greenChannel", "Green Channel (%)", 45, 0, 100),
+        F("brightness", "Brightness (%)", 65, 0, 100),
+        F("saturation", "Saturation (%)", 100, 0, 150),
+        F("spread", "Spread (%)", 52, 0, 100),
+        F("boost", "Boost (%)", 18, 0, 100),
+        E("quality", "Quality Control", QUALITY, 1),
         E("inputGamma", "Input Gamma",
           ["Rec.709", "Log", "Linear", "HDR (PQ/HLG)"], 0),
         B("viewHalationAlone", "View Halation Alone", False),
-        F("sensitivity", "Sensitivity (%)", 45, 0, 100),
-        F("strength", "Strength (%)", 55, 0, 150),
-        F("hue", "Hue (deg)", 0, -90, 90),
-        F("soften", "Soften (%)", 55, 0, 100),
-        F("highlights", "Highlights (%)", 50, 0, 100),
-        F("greenChannel", "Green Channel (%)", 35, 0, 100),
-        F("brightness", "Brightness (%)", 50, 0, 100),
-        F("saturation", "Saturation (%)", 85, 0, 150),
-        F("spread", "Spread (%)", 40, 0, 100),
-        F("boost", "Boost (%)", 0, 0, 100),
-        E("quality", "Quality Control", QUALITY, 1),
-        F("antiHalation", "Anti-Halation Backing (%)", 35, 0, 95),
+        F("antiHalation", "Anti-Halation Backing (%)", 18, 0, 95),
         F("thresholdSoftness", "Threshold Softness (%)", 40, 5, 95),
-        F("energyGamma", "Energy Gamma", 1.3, 0.6, 2.4),
+        F("energyGamma", "Energy Gamma (x)", 1.3, 0.6, 2.4),
         F("radiusScale", "Radius Scale (%)", 100, 30, 250),
-        F("wideAmount", "Wide Halo (%)", 55, 0, 100),
-        F("innerAmount", "Inner Halo (%)", 70, 0, 100),
+        F("wideAmount", "Wide Halo (%)", 70, 0, 100),
+        F("innerAmount", "Inner Halo (%)", 85, 0, 100),
         F("coreProtection", "Core Protection (%)", 65, 0, 100),
-        F("falloff", "Falloff Power", 1.5, 0.6, 3.0),
+        F("falloff", "Falloff Power (x)", 1.5, 0.6, 3.0),
         F("redWeight", "Red Return (%)", 100, 0, 160),
         F("blueWeight", "Blue Return (%)", 8, 0, 80),
-        F("shadowBleed", "Shadow Bleed (%)", 70, 0, 100),
+        F("shadowBleed", "Shadow Bleed (%)", 85, 0, 100),
         F("midtoneBleed", "Midtone Bleed (%)", 45, 0, 100),
         F("thresholdOffset", "Threshold Offset (stops)", 0, -1.5, 1.5),
         F("highlightRolloff", "Highlight Rolloff (%)", 45, 0, 100),
@@ -2009,44 +2146,60 @@ plugin(
         F("grainChroma", "Grain Chroma (%)", 40, 0, 100),
         F("vignette", "Vignette (%)", 0, 0, 60),
         F("ditherAmount", "Dither (%)", 2, 0, 20),
-        I("seed", "Random Seed", 4, 0, 9999),
+        I("seed", "Random Seed", 4, 0, 999),
     ] + output_params(),
     preset_list=presets(
         ("Default", {}),
-        ("Subtle Film", {"sensitivity": 30, "strength": 32,
-                         "antiHalation": 60}),
-        ("CineStill Night", {"sensitivity": 62, "strength": 95,
-                             "antiHalation": 0, "spread": 58,
-                             "greenChannel": 42}),
-        ("Red Neon", {"sensitivity": 55, "strength": 90,
-                      "greenChannel": 12, "saturation": 120,
-                      "hue": -12}),
-        ("Amber Streetlight", {"sensitivity": 50, "strength": 78,
-                               "greenChannel": 58, "hue": 14}),
-        ("Wide Soft Bleed", {"spread": 85, "soften": 85,
-                             "wideAmount": 85, "strength": 65}),
-        ("Tight Hot Core", {"spread": 12, "soften": 22,
-                            "innerAmount": 95, "strength": 80,
-                            "coreProtection": 35}),
-        ("Bloom Only", {"saturation": 0, "strength": 70,
-                        "brightness": 80}),
-        ("Highlights Only", {"sensitivity": 18, "strength": 85,
-                             "boost": 35}),
-        ("Midtone Halation", {"sensitivity": 82, "strength": 55,
-                              "shadowBleed": 90}),
-        ("Cyan Sci-Fi", {"hue": 78, "blueWeight": 55,
-                         "greenChannel": 70, "strength": 75}),
-        ("Vintage Base", {"filmBaseAmount": 42, "strength": 65,
-                          "baseSaturation": 88, "grainAmount": 18}),
-        ("Anamorphic Streak", {"anamorphicAmount": 70, "strength": 72,
-                               "spread": 62}),
-        ("Halation Map Check", {"viewHalationAlone": True,
-                                "strength": 100}),
-    ),
-    passes=[
+        ("Subtle Film", {"sensitivity": 38, "strength": 42, "antiHalation":
+         68, "spread": 34, "soften": 48, "boost": 0, "brightness": 48,
+         "saturation": 78, "wideAmount": 42, "shadowBleed": 55}),
+        ("CineStill Night", {"sensitivity": 78, "strength": 122,
+         "antiHalation": 0, "spread": 72, "greenChannel": 52, "boost": 42,
+         "brightness": 78, "saturation": 112, "wideAmount": 88,
+         "shadowBleed": 98}),
+        ("Red Neon", {"sensitivity": 72, "strength": 118, "greenChannel": 8,
+         "saturation": 140, "hue": -14, "spread": 64, "boost": 38,
+         "brightness": 55, "redWeight": 140, "blueWeight": 0}),
+        ("Amber Streetlight", {"sensitivity": 68, "strength": 102,
+         "greenChannel": 72, "hue": 16, "spread": 66, "boost": 30,
+         "brightness": 82, "saturation": 92, "filmBaseAmount": 30,
+         "shadowBleed": 95}),
+        ("Wide Soft Bleed", {"spread": 96, "soften": 95, "wideAmount": 96,
+         "strength": 88, "sensitivity": 70, "innerAmount": 45, "boost": 34,
+         "brightness": 76, "radiusScale": 165, "shadowBleed": 98}),
+        ("Tight Hot Core", {"spread": 14, "soften": 24, "innerAmount": 100,
+         "strength": 105, "coreProtection": 28, "sensitivity": 66,
+         "wideAmount": 25, "boost": 44, "radiusScale": 62, "brightness":
+         72}),
+        ("Bloom Only", {"saturation": 0, "strength": 96, "brightness": 100,
+         "sensitivity": 70, "spread": 74, "soften": 82, "greenChannel": 80,
+         "boost": 36, "wideAmount": 90, "diffusionAmount": 34}),
+        ("Highlights Only", {"sensitivity": 24, "strength": 112, "boost":
+         58, "thresholdOffset": 0.7, "spread": 58, "brightness": 78,
+         "saturation": 108, "coreProtection": 82, "shadowBleed": 60,
+         "highlights": 88}),
+        ("Midtone Halation", {"sensitivity": 94, "strength": 72,
+         "shadowBleed": 100, "midtoneBleed": 88, "thresholdOffset": -0.8,
+         "spread": 68, "brightness": 74, "saturation": 96, "antiHalation":
+         6, "boost": 26}),
+        ("Cyan Sci-Fi", {"hue": 82, "blueWeight": 68, "greenChannel": 86,
+         "strength": 100, "sensitivity": 72, "spread": 70, "saturation":
+         125, "boost": 40, "brightness": 76, "redWeight": 55}),
+        ("Vintage Base", {"filmBaseAmount": 52, "strength": 88,
+         "baseSaturation": 82, "grainAmount": 26, "sensitivity": 68,
+         "spread": 64, "saturation": 88, "baseContrast": 14, "temperature":
+         18, "vignette": 26}),
+        ("Anamorphic Streak", {"anamorphicAmount": 82, "strength": 98,
+         "spread": 78, "sensitivity": 70, "soften": 72, "boost": 42,
+         "brightness": 80, "saturation": 110, "wideAmount": 90,
+         "chromaticFringe": 30}),
+        ("Halation Map Check", {"viewHalationAlone": True, "strength": 130,
+         "sensitivity": 76, "spread": 72, "boost": 48, "brightness": 88,
+         "saturation": 118, "wideAmount": 92, "shadowBleed": 98}),
+    ),    passes=[
         (FINISH + """
 vec3 ha_extract(vec3 lin) {
-    float thresh = mix(0.92, 0.08, sensitivity * 0.01) * exp2(thresholdOffset);
+    float thresh = mix(0.78, 0.03, sensitivity * 0.01) * exp2(thresholdOffset);
     float energy = max(lin.r * 1.18, max(lin.g * 0.78, lin.b * 0.42));
     float soft = max(thresholdSoftness * 0.01, 0.02);
     float over = smoothstep(thresh, thresh + soft, energy);
@@ -2083,7 +2236,7 @@ vec4 aurea_main(vec2 uv) {
 """, 0.25, ("fxa",)),
         (FINISH + """
 vec3 ha_extractCore(vec3 lin) {
-    float thresh = mix(0.92, 0.08, sensitivity * 0.01) * exp2(thresholdOffset);
+    float thresh = mix(0.78, 0.03, sensitivity * 0.01) * exp2(thresholdOffset);
     float energy = max(lin.r * 1.18, max(lin.g * 0.78, lin.b * 0.42));
     float soft = max(thresholdSoftness * 0.01, 0.02);
     return vec3(smoothstep(thresh, thresh + soft, energy));
@@ -2117,7 +2270,7 @@ vec4 aurea_main(vec2 uv) {
                               greenChannel * 0.011,
                               blueWeight * 0.01);
     vec3 halo = haloEnergy * channelReturn * backing *
-                strength * 0.016;
+                strength * 0.021;
     halo *= 1.0 + boost * 0.012 * clamp(fx_luma(halo) * 6.0, 0.0, 1.5);
     vec3 haloHsv = fx_rgb2hsv(fx_srgb(max(halo, vec3(0.0))));
     haloHsv.x = fract(haloHsv.x + hue / 360.0);

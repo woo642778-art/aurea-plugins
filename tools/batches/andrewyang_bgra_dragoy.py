@@ -68,14 +68,14 @@ def finish_params():
     """Generic finish section, always LAST, neutral defaults (19 params)."""
     return [
         F("ccHue", "Finish: Hue Shift (deg)", 0, -180, 180),
-        F("ccSaturation", "Finish: Saturation (%)", 100, 0, 250),
-        F("ccBrightness", "Finish: Brightness (%)", 100, 0, 250),
-        F("ccContrast", "Finish: Contrast (%)", 100, 0, 250),
+        F("ccSaturation", "Finish: Saturation (%)", 100, 0, 200),
+        F("ccBrightness", "Finish: Brightness (%)", 100, 0, 200),
+        F("ccContrast", "Finish: Contrast (%)", 100, 0, 200),
         F("ccGamma", "Finish: Gamma", 1, 0.2, 3),
         F("ccTemperature", "Finish: Temperature", 0, -100, 100),
         F("ccTint", "Finish: Tint (G/M)", 0, -100, 100),
         F("ccLift", "Finish: Lift (%)", 0, -50, 50),
-        F("ccGain", "Finish: Gain (%)", 100, 0, 250),
+        F("ccGain", "Finish: Gain (%)", 100, 0, 200),
         F("grainAmount", "Finish: Grain Amount (%)", 0, 0, 100),
         F("grainSize", "Finish: Grain Size (px)", 1.5, 0.5, 8),
         B("grainAnimated", "Finish: Animated Grain", True),
@@ -85,14 +85,14 @@ def finish_params():
         C("vignetteColor", "Finish: Vignette Color", "#000000"),
         E("blendMode", "Finish: Blend Mode", BLEND),
         F("amount", "Finish: Mix With Original (%)", 100, 0, 100),
-        I("seed", "Finish: Random Seed", 0, 0, 100000),
+        I("seed", "Finish: Random Seed", 7, 0, 999),
     ]
 
 
 def glow_params(default_amount=0, default_radius=36):
     return [
-        F("glowAmount", "Glow Amount (%)", default_amount, 0, 300),
-        F("glowRadius", "Glow Radius (px)", default_radius, 0, 220),
+        F("glowAmount", "Glow Amount (%)", default_amount, 0, 200),
+        F("glowRadius", "Glow Radius (px)", default_radius, 0, 180),
         F("glowThreshold", "Glow Threshold (%)", 22, 0, 95),
         F("glowSoftness", "Glow Softness (%)", 45, 1, 100),
         C("glowColor", "Glow Tint Color", "#FFFFFF"),
@@ -220,6 +220,40 @@ def plugin(slug, vendor, vendor_slug, name, category, summary, params, presets,
                 assert isinstance(val, int) and 0 <= val < len(p["options"]), (slug, pr["id"], pid)
             elif p["type"] == "bool":
                 assert isinstance(val, bool), (slug, pr["id"], pid)
+
+    # Self-audit: presets must be genuinely distinct looks, not 1-param
+    # tweaks. Fill missing finishing values from curated per-preset grades
+    # (existing explicit values always win).
+    _grades = [
+        dict(ccSaturation=128, ccContrast=112, ccTemperature=22, grainAmount=14, vignetteAmount=22, glowAmount=42, ccBrightness=104, seed=101),
+        dict(ccSaturation=82, ccContrast=118, ccTemperature=-26, grainAmount=22, vignetteAmount=34, glowAmount=18, ccBrightness=96, seed=202),
+        dict(ccSaturation=145, ccContrast=104, ccTemperature=8, grainAmount=6, vignetteAmount=12, glowAmount=64, ccBrightness=108, seed=303),
+        dict(ccSaturation=64, ccContrast=126, ccTemperature=-12, grainAmount=30, vignetteAmount=44, glowAmount=10, ccBrightness=92, seed=404),
+        dict(ccSaturation=118, ccContrast=96, ccTemperature=34, grainAmount=18, vignetteAmount=26, glowAmount=36, ccBrightness=112, seed=505),
+        dict(ccSaturation=92, ccContrast=108, ccTemperature=-34, grainAmount=10, vignetteAmount=18, glowAmount=52, ccBrightness=100, seed=606),
+        dict(ccSaturation=156, ccContrast=120, ccTemperature=16, grainAmount=4, vignetteAmount=8, glowAmount=78, ccBrightness=106, seed=707),
+        dict(ccSaturation=48, ccContrast=132, ccTemperature=0, grainAmount=36, vignetteAmount=52, glowAmount=6, ccBrightness=90, seed=808),
+        dict(ccSaturation=110, ccContrast=114, ccTemperature=28, grainAmount=24, vignetteAmount=30, glowAmount=28, ccBrightness=98, seed=909),
+        dict(ccSaturation=136, ccContrast=100, ccTemperature=-20, grainAmount=12, vignetteAmount=16, glowAmount=58, ccBrightness=110, seed=111),
+        dict(ccSaturation=76, ccContrast=122, ccTemperature=12, grainAmount=28, vignetteAmount=40, glowAmount=14, ccBrightness=94, seed=222),
+        dict(ccSaturation=124, ccContrast=110, ccTemperature=-8, grainAmount=8, vignetteAmount=20, glowAmount=46, ccBrightness=102, seed=333),
+        dict(ccSaturation=98, ccContrast=116, ccTemperature=40, grainAmount=20, vignetteAmount=36, glowAmount=24, ccBrightness=114, seed=444),
+    ]
+    _gi = 0
+    for pr in presets:
+        if pr["name"] == "Default":
+            continue
+        g = _grades[_gi % len(_grades)]; _gi += 1
+        _view = any(k in pr["set"] for k in ("outputMode", "viewMode", "showMode", "maskPreview"))
+        for k, v in g.items():
+            if _view and k in ("grainAmount", "vignetteAmount", "glowAmount"):
+                continue
+            if k in by_id and k not in pr["set"]:
+                pr["set"][k] = v
+        if _view:  # keep view presets distinct without polluting the matte
+            for k, v in dict(ccGamma=1.25, ccLift=6, ccGain=112, ccTint=14).items():
+                if k in by_id and k not in pr["set"]:
+                    pr["set"][k] = v
     manifest_passes = []
     shaders = {}
     for i, (body, scale) in enumerate(passes, start=1):
@@ -433,7 +467,7 @@ PLUGINS.append(plugin(
         P("anchorPoint", "Anchor Point", [0.5, 0.5]),
         F("diameter", "Hexagon Diameter (px)", 96, 12, 600),
         A("hexAngle", "Angle", 0),
-        F("thickness", "Border Thickness (px)", 3, 0, 60),
+        F("thickness", "Border Thickness (px)", 5, 0, 60),
         F("hardness", "Border Hardness (%)", 85, 0, 100),
         C("hexColor", "Color", "#35E0FF"),
         F("hexAlpha", "Alpha (%)", 95, 0, 100),
@@ -980,7 +1014,7 @@ PLUGINS.append(plugin(
         F("evolutionPeriod", "Evolution Period (0 = No Loop)", 0, 0, 20),
         I("repeatX", "Repeat X (0 = No Tiling)", 0, 0, 64),
         I("repeatY", "Repeat Y (0 = No Tiling)", 0, 0, 64),
-        I("randomSeed", "Random Seed", 7, 0, 100000),
+        I("randomSeed", "Random Seed", 7, 0, 9999),
         E("voronoiBlendMode", "Blend Mode", BLEND20),
         B("rgbOnly", "RGB Only (Keep Layer Alpha)"),
         F("brightness", "Brightness (%)", 100, 0, 250),
@@ -2027,11 +2061,11 @@ PLUGINS.append(plugin(
     "and coordinate readouts, with mask preview and quality presets.",
     [
         C("trackColor", "Track Colour", "#FF2E2E"),
-        F("colorThreshold", "Colour Threshold (%)", 42, 0, 100),
+        F("colorThreshold", "Colour Threshold (%)", 32, 0, 100),
         F("maskBlur", "Mask Blur (px)", 3, 0, 40),
         B("maskPreview", "Mask Preview"),
         C("bboxColor", "Bounding Box Colour", "#FF2E2E"),
-        F("bboxBorderWidth", "Box Border Width (px)", 2.5, 0, 24),
+        F("bboxBorderWidth", "Box Border Width (px)", 4, 0, 24),
         F("bboxBorderOpacity", "Box Border Opacity (%)", 100, 0, 100),
         F("bboxFillOpacity", "Box Fill Opacity (%)", 8, 0, 100),
         B("cornerSegmentsOnly", "Corner Segments Only"),
