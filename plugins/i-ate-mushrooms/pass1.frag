@@ -206,7 +206,7 @@ vec4 aurea_main(vec2 uv) {
     vec2 p = (uv - offsetPoint) * vec2(aspect, 1.0) *
              (3.2 * 100.0 / max(scaling, 10.0)) + 0.5;
     float cells = 220.0;
-    int res = int(floor(resolution + 0.5));
+    int res = int(floor(genResolution + 0.5));
     if (res == 0) cells = 56.0;
     else if (res == 1) cells = 110.0;
     else if (res == 2) cells = 180.0;

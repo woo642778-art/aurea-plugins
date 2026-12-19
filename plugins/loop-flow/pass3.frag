@@ -110,6 +110,48 @@ float fx_voronoi(vec2 q_p, out vec2 q_id, out float q_edge) {
     return sqrt(q_f1);
 }
 
+vec3 v3_hsl_band(vec3 q_c, float q_center, float q_hue, float q_sat) {
+    if (abs(q_hue) < 0.01 && abs(q_sat) < 0.01) return q_c;
+    vec3 q_h = fx_rgb2hsv(max(q_c, vec3(0.0)));
+    float q_d = abs(fract(q_h.x - q_center + 0.5) - 0.5);
+    float q_w = smoothstep(0.1667, 0.0, q_d) * clamp(q_h.y * 2.0, 0.0, 1.0);
+    q_h.x = fract(q_h.x + q_hue / 360.0 * q_w);
+    q_h.y = clamp(q_h.y * (1.0 + q_sat * 0.01 * q_w), 0.0, 1.0);
+    return fx_hsv2rgb(q_h);
+}
+vec3 v3_grade_ext(vec3 q_rgb) {
+    q_rgb = q_rgb * vec3(v3GainR, v3GainG, v3GainB)
+          + vec3(v3LiftR, v3LiftG, v3LiftB)
+            * (1.0 - clamp(q_rgb, 0.0, 1.0));
+    float q_l = clamp(fx_luma(q_rgb), 0.0, 1.0);
+    q_rgb += v3Whites * 0.002 * q_l * q_l * q_l;
+    q_rgb += v3Blacks * 0.002 * (1.0 - q_l) * (1.0 - q_l) * (1.0 - q_l);
+    if (abs(v3Dehaze) > 0.01) {
+        float q_min = min(q_rgb.r, min(q_rgb.g, q_rgb.b));
+        q_rgb = (q_rgb - q_min * v3Dehaze * 0.004)
+              / max(1.0 - v3Dehaze * 0.002, 0.4);
+    }
+    float q_bal = clamp(q_l + v3SplitBalance * 0.005, 0.0, 1.0);
+    q_rgb = mix(q_rgb, q_rgb * fx_lin(v3SplitShadowColor.rgb) * 2.4,
+                v3SplitShadowAmt * 0.01 * (1.0 - q_bal) * (1.0 - q_bal));
+    q_rgb = mix(q_rgb, q_rgb * fx_lin(v3SplitHighColor.rgb) * 2.4,
+                v3SplitHighAmt * 0.01 * q_bal * q_bal);
+    if (v3MonoAmt > 0.01) {
+        vec3 q_mono = vec3(fx_luma(q_rgb)) * fx_lin(v3MonoColor.rgb) * 1.6;
+        q_rgb = mix(q_rgb, q_mono, v3MonoAmt * 0.01);
+    }
+    return max(q_rgb, vec3(0.0));
+}
+vec3 v3_hsl_ext(vec3 q_rgb) {
+    q_rgb = v3_hsl_band(q_rgb, 0.0, v3HslRedHue, v3HslRedSat);
+    q_rgb = v3_hsl_band(q_rgb, 0.1667, v3HslYellowHue, v3HslYellowSat);
+    q_rgb = v3_hsl_band(q_rgb, 0.3333, v3HslGreenHue, v3HslGreenSat);
+    q_rgb = v3_hsl_band(q_rgb, 0.5, v3HslCyanHue, v3HslCyanSat);
+    q_rgb = v3_hsl_band(q_rgb, 0.6667, v3HslBlueHue, v3HslBlueSat);
+    q_rgb = v3_hsl_band(q_rgb, 0.8333, v3HslMagentaHue, v3HslMagentaSat);
+    return q_rgb;
+}
+
 vec3 fin_grade(vec3 q_rgb) {
     q_rgb = pow(max(q_rgb, vec3(0.0)), vec3(1.0 / max(gradeGamma, 0.05)));
     q_rgb = (q_rgb - 0.18) * gradeContrast * 0.01 + 0.18;
@@ -129,6 +171,26 @@ vec3 fin_grade(vec3 q_rgb) {
 vec4 aurea_main(vec2 uv) {
     vec4 q_base = textureLod(fxa, uv, 0.0);
     vec4 q_glow = textureLod(fxb, uv, 0.0);
+    if (v3ShowDetail > 0.5) {
+        if (v3ChromaAmt > 0.01) {
+            vec2 q_caOff = vec2(cos(v3ChromaAngle), sin(v3ChromaAngle))
+                         * v3ChromaAmt / aurea.resolution.xy;
+            q_base.r = textureLod(fxa, uv + q_caOff, 0.0).r;
+            q_base.b = textureLod(fxa, uv - q_caOff, 0.0).b;
+        }
+        if (v3SoftBlurAmt > 0.01)
+            q_base = mix(q_base,
+                         fx_blur_tex(fxa, uv, v3SoftRadius, 16),
+                         v3SoftBlurAmt * 0.01);
+        if (v3SharpenAmt > 0.01) {
+            vec4 q_blurS = fx_blur_tex(fxa, uv, v3SharpenRadius, 12);
+            vec4 q_diff = q_base - q_blurS;
+            float q_gate = smoothstep(v3SharpenThresh,
+                                      v3SharpenThresh + 0.05,
+                                      fx_luma(abs(q_diff.rgb)));
+            q_base += q_diff * v3SharpenAmt * 0.01 * q_gate;
+        }
+    }
     vec4 q_st = fx_straight(q_base);
     int q_gm = int(floor(glowBlendMode + 0.5));
     vec3 q_rgb = q_st.rgb;
@@ -138,11 +200,59 @@ vec4 aurea_main(vec2 uv) {
     else q_rgb = q_rgb + q_glow.rgb;
     float q_a = clamp(q_base.a + q_glow.a * (1.0 - q_base.a), 0.0, 1.0);
     q_rgb = fin_grade(max(q_rgb, vec3(0.0)));
+    if (v3ShowGrade > 0.5) q_rgb = v3_grade_ext(q_rgb);
+    if (v3ShowHsl > 0.5) q_rgb = v3_hsl_ext(q_rgb);
+    if (v3ShowDetail > 0.5) {
+        if (v3PosterizeMix > 0.01) {
+            float q_lv = max(v3PosterizeLevels, 2.0);
+            vec3 q_post = floor(clamp(q_rgb, 0.0, 1.0) * q_lv) / q_lv;
+            q_rgb = mix(q_rgb, q_post, v3PosterizeMix * 0.01);
+        }
+        if (v3InvertAmt > 0.01)
+            q_rgb = mix(q_rgb, max(vec3(0.72) - q_rgb, vec3(0.0)),
+                        v3InvertAmt * 0.01);
+        if (v3PulseAmt > 0.01)
+            q_rgb *= 1.0 + sin(aurea.time.x * v3PulseSpeed * 6.2831853)
+                   * v3PulseAmt * 0.005;
+        if (v3DitherAmt > 0.01)
+            q_rgb += (fx_hash(floor(fx_px(uv)) + seed) - 0.5)
+                   * v3DitherAmt * 0.0008;
+    }
     vec4 q_effect = fx_out(vec4(q_rgb, q_a));
     vec4 q_src = fx_src(uv);
     vec4 q_comp = fx_composite(q_effect, q_src, finalBlendMode);
     float q_mix = clamp(amount * 0.01 * (1.0 - blendOriginal * 0.01), 0.0, 1.0);
     vec4 q_res = mix(q_src, q_comp, q_mix);
+    if (v3ShowMask > 0.5) {
+        if (v3BlendAmt > 0.01) {
+            float q_bmMap = v3BlendMode < 0.5 ? 0.0
+                : v3BlendMode < 1.5 ? 1.0 : v3BlendMode < 2.5 ? 3.0
+                : v3BlendMode < 3.5 ? 4.0 : v3BlendMode < 4.5 ? 5.0
+                : v3BlendMode < 5.5 ? 8.0 : v3BlendMode < 6.5 ? 2.0 : 9.0;
+            q_res = mix(q_res, fx_composite(q_res, q_src, q_bmMap),
+                        v3BlendAmt * 0.01);
+        }
+        vec2 q_luvM = aurea_layer_uv(uv);
+        vec2 q_md = (q_luvM - v3MaskCenter)
+                  / max(vec2(v3MaskWidth, v3MaskHeight) * 0.005, vec2(0.01));
+        float q_m = smoothstep(1.0, 1.0 - v3MaskFeather * 0.01,
+                               length(q_md));
+        if (v3MaskInvert > 0.5) q_m = 1.0 - q_m;
+        q_res = mix(q_src, q_res,
+                    mix(1.0, v3MaskInside * 0.01, q_m));
+        vec4 q_rstM = fx_straight(q_res);
+        q_rstM.a = clamp(pow(clamp(q_rstM.a, 0.0, 1.0),
+                             1.0 / max(v3AlphaGamma, 0.05))
+                         * v3AlphaGain * 0.01, 0.0, 1.0);
+        if (v3VigAmt > 0.01) {
+            float q_vd = length((q_luvM - 0.5) * vec2(1.0, 1.15)) * 1.7;
+            float q_vv = smoothstep(v3VigMid * 0.011, v3VigMid * 0.011 + 0.45,
+                                    q_vd) * v3VigAmt * 0.01;
+            q_rstM.rgb = mix(q_rstM.rgb, fx_lin(v3VigColor.rgb),
+                             clamp(q_vv, 0.0, 1.0));
+        }
+        q_res = fx_out(q_rstM);
+    }
     if (grainAmount > 0.01) {
         vec2 q_gp = floor(fx_px(uv) / max(grainSize, 0.25));
         float q_frame = grainAnimated > 0.5 ? floor(aurea.time.y) : 0.0;

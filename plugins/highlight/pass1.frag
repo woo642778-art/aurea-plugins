@@ -118,7 +118,14 @@ float own_blend_mode(float q_m) {
     if (q_i == 2) return 0.0;
     if (q_i == 3) return 4.0;
     if (q_i == 4) return 5.0;
-    return 8.0;
+    if (q_i == 6) return 2.0;
+    if (q_i == 7) return 9.0;
+    if (q_i == 8) return 10.0;
+    if (q_i == 9) return 7.0;
+    if (q_i == 11) return 11.0;
+    if (q_i == 13 || q_i == 10) return 8.0;
+    if (q_i == 14) return 7.0;
+    return 0.0;
 }
 vec3 own_sat(vec3 q_c, float q_amt) {
     float q_l = fx_luma(q_c);
@@ -204,8 +211,10 @@ float own_selection(vec4 q_c, float q_start, float q_end, float q_climax,
                      + min(min(q_s.r, q_s.g), q_s.b));
     float q_lo = clamp(q_start + q_offset, 0.0, 1.0);
     float q_hi = clamp(q_end + q_offset, q_lo + 0.001, 1.0);
-    float q_in = smoothstep(q_lo - 0.02, q_lo + 0.02, q_l)
-               * (1.0 - smoothstep(q_hi - 0.02, q_hi + 0.02, q_l));
+    float q_in = (q_lo <= 0.001 ? 1.0
+                    : smoothstep(q_lo - 0.02, q_lo + 0.02, q_l))
+               * (q_hi >= 0.999 ? 1.0
+                    : 1.0 - smoothstep(q_hi - 0.02, q_hi + 0.02, q_l));
     float q_peak = mix(q_lo, q_hi, clamp(q_climax, 0.0, 1.0));
     float q_span = max(q_hi - q_lo, 0.001);
     float q_fall = 1.0 - clamp(abs(q_l - q_peak) / q_span, 0.0, 1.0);
@@ -266,6 +275,7 @@ vec3 ownl_hsl2rgb(vec3 q_c) {
 }
 // Frischluft Color Bias: hue (deg), saturation (%), lightness (%).
 vec3 ownl_bias(vec3 q_c, float q_hue_deg, float q_sat, float q_light) {
+    if (biasEnable < 0.5) return q_c;
     if (abs(q_hue_deg) < 0.01 && abs(q_sat - 100.0) < 0.01
         && abs(q_light - 100.0) < 0.01) return q_c;
     float q_scale = max(max(q_c.r, q_c.g), q_c.b);
@@ -278,6 +288,7 @@ vec3 ownl_bias(vec3 q_c, float q_hue_deg, float q_sat, float q_light) {
 }
 // Frischluft Channel Control: R/G/B/A multipliers in percent.
 vec4 ownl_chan(vec4 q_c, float q_r, float q_g, float q_b, float q_a) {
+    if (chanEnable < 0.5) return q_c;
     return q_c * vec4(q_r, q_g, q_b, q_a) * 0.01;
 }
 // Scalar start/end/climax/soften selection window (transparency etc.).
@@ -285,8 +296,10 @@ float ownl_range_select(float q_v, float q_start, float q_end,
                         float q_climax, float q_soften) {
     float q_lo = clamp(q_start, 0.0, 1.0);
     float q_hi = clamp(q_end, q_lo + 0.001, 1.0);
-    float q_in = smoothstep(q_lo - 0.02, q_lo + 0.02, q_v)
-               * (1.0 - smoothstep(q_hi - 0.02, q_hi + 0.02, q_v));
+    float q_in = (q_lo <= 0.001 ? 1.0
+                    : smoothstep(q_lo - 0.02, q_lo + 0.02, q_v))
+               * (q_hi >= 0.999 ? 1.0
+                    : 1.0 - smoothstep(q_hi - 0.02, q_hi + 0.02, q_v));
     float q_peak = mix(q_lo, q_hi, clamp(q_climax, 0.0, 1.0));
     float q_span = max(q_hi - q_lo, 0.001);
     float q_fall = 1.0 - clamp(abs(q_v - q_peak) / q_span, 0.0, 1.0);
@@ -294,12 +307,32 @@ float ownl_range_select(float q_v, float q_start, float q_end,
 }
 // Soft-knee bright extract gated by the lightness Selection controls.
 // Selection values arrive normalised (0..1); soft knee / clamp raw.
-vec4 ownl_extract(vec4 q_c, float q_start, float q_end, float q_climax,
-                  float q_soften, float q_offset, float q_soft_knee,
-                  float q_clamp) {
-    float q_sel = own_selection(q_c, q_start, q_end, q_climax, q_soften,
-                                q_offset);
-    float q_thresh = pow(clamp(q_start + q_offset, 0.0, 1.0), 2.2) * 0.85;
+float ownl_hsl_select(vec4 q_c) {
+    // Flair Selection hue + saturation windows (start/end/climax/soften/
+    // offset each), evaluated on the alternative selection layer if set.
+    vec3 q_s = fx_srgb(fx_straight(q_c).rgb);
+    vec3 q_hsl = ownl_rgb2hsl(clamp(q_s, vec3(0.0), vec3(1.0)));
+    float q_h = ownl_range_select(q_hsl.x,
+        clamp(selHueStart * 0.01 + selHueOffset * 0.01, 0.0, 1.0),
+        clamp(selHueEnd * 0.01 + selHueOffset * 0.01, 0.0, 1.0),
+        selHueClimax * 0.01, selHueSoften * 0.01);
+    float q_sat = ownl_range_select(q_hsl.y,
+        clamp(selSatStart * 0.01 + selSatOffset * 0.01, 0.0, 1.0),
+        clamp(selSatEnd * 0.01 + selSatOffset * 0.01, 0.0, 1.0),
+        selSatClimax * 0.01, selSatSoften * 0.01);
+    return q_h * q_sat;
+}
+vec4 ownl_extract(vec4 q_c, vec2 q_uv, float q_start, float q_end,
+                  float q_climax, float q_soften, float q_offset,
+                  float q_soft_knee, float q_clamp) {
+    vec4 q_basis = altSelLayer_connected
+        ? textureLod(altSelLayer, q_uv, 0.0) : q_c;
+    float q_sel = selEnable > 0.5
+        ? own_selection(q_basis, q_start, q_end, q_climax, q_soften,
+                        q_offset) * ownl_hsl_select(q_basis)
+        : 1.0;
+    float q_thresh = selEnable > 0.5
+        ? pow(clamp(q_start + q_offset, 0.0, 1.0), 2.2) * 0.85 : 0.0;
     float q_soft = 0.02 + q_soft_knee * 0.004;
     vec4 q_e = own_bright_extract(
         vec4(min(q_c.rgb, vec3(q_clamp)), q_c.a), q_thresh, q_soft, 0.0);
@@ -420,6 +453,27 @@ vec3 ownl_blend_light(vec3 q_base, vec4 q_eff, float q_mode) {
         vec3 q_straight = min(q_eff.rgb / max(q_eff.a, 0.02), vec3(2.0));
         return mix(q_base, q_straight, clamp(q_eff.a, 0.0, 1.0));
     }
+    vec3 q_top = q_base + q_eff.rgb;
+    if (q_m == 10) {  // max weight
+        float q_w = clamp(max(q_eff.r, max(q_eff.g, q_eff.b)), 0.0, 1.0);
+        return mix(q_base, q_top, q_w);
+    }
+    if (q_m == 11) return max(q_base - q_eff.rgb, vec3(0.0));
+    if (q_m == 12) return q_base / max(vec3(1.0) - clamp(q_eff.rgb, vec3(0.0), vec3(0.95)), vec3(0.05));
+    if (q_m == 13) return max(q_base, q_top);
+    if (q_m == 14) return min(q_base, q_top);
+    if (q_m >= 15 && q_m <= 18) {  // hue/saturation/color/luminosity
+        vec3 q_b = ownl_rgb2hsl(clamp(q_base, vec3(0.0), vec3(1.0)));
+        vec3 q_t = ownl_rgb2hsl(clamp(q_top, vec3(0.0), vec3(1.0)));
+        vec3 q_r = q_b;
+        if (q_m == 15) q_r.x = q_t.x;
+        if (q_m == 16) q_r.y = q_t.y;
+        if (q_m == 17) { q_r.x = q_t.x; q_r.y = q_t.y; }
+        if (q_m == 18) q_r.z = q_t.z;
+        return ownl_hsl2rgb(q_r);
+    }
+    if (q_m >= 19 && q_m <= 22) return q_base;  // alpha modes: colour kept
+    if (q_m == 23) return q_eff.rgb / max(q_eff.a, 0.02);
     float q_fx = 4.0;
     if (q_m == 4) q_fx = 5.0;
     if (q_m == 5) q_fx = 8.0;
@@ -427,7 +481,7 @@ vec3 ownl_blend_light(vec3 q_base, vec4 q_eff, float q_mode) {
     if (q_m == 7) q_fx = 9.0;
     if (q_m == 8) q_fx = 10.0;
     if (q_m == 9) q_fx = 7.0;
-    return fx_blend(q_base, q_base + q_eff.rgb, q_fx);
+    return fx_blend(q_base, q_top, q_fx);
 }
 // Show / blend / opacity composite shared by the four light effects.
 // q_show: 0 normal, 1 effect only, 2 selection only (q_vis preview).
@@ -443,17 +497,29 @@ vec4 ownl_composite(vec4 q_src, vec4 q_eff, float q_blend, float q_opacity,
     if (q_s == 2) {
         return fx_out(vec4(q_vis, max(q_src.a, 0.001)));
     }
+    if (q_s == 3) {  // selected footage (manual Show mode)
+        float q_sel = clamp(fx_luma(q_vis), 0.0, 1.0);
+        return fx_out(vec4(fx_straight(q_src).rgb * q_sel,
+                           q_src.a * q_sel));
+    }
     vec3 q_base = fx_straight(q_src).rgb;
     vec3 q_col = mix(q_base, ownl_blend_light(q_base, q_eff, q_blend), q_op);
     float q_ea = clamp(max(q_eff.a, fx_luma(q_eff.rgb) * 0.7) * q_op,
                        0.0, 1.0);
     float q_a = clamp(q_src.a + (1.0 - q_src.a) * q_ea, 0.0, 1.0);
+    int q_bm = int(floor(q_blend + 0.5));
+    float q_eb = clamp(fx_luma(q_eff.rgb), 0.0, 1.0) * q_op;
+    if (q_bm == 19) q_a = clamp(q_src.a + q_eb, 0.0, 1.0);
+    if (q_bm == 20) q_a = clamp(q_src.a - q_eb, 0.0, 1.0);
+    if (q_bm == 21) q_a = clamp(q_src.a * q_eb, 0.0, 1.0);
+    if (q_bm == 22) q_a = q_eb;
+    if (q_bm == 23) q_a = clamp(q_eff.a * q_op, 0.0, 1.0);
     return fx_out(vec4(q_col, q_a));
 }
 
 vec4 aurea_main(vec2 uv) {
     vec4 c = own_down(aurea_source, uv, 1.0);
-    return ownl_extract(c, selStart * 0.01, selEnd * 0.01,
+    return ownl_extract(c, uv, selStart * 0.01, selEnd * 0.01,
                         selClimax * 0.01, selSoften * 0.01,
                         selOffset * 0.01, softKnee, highlightClamp);
 }

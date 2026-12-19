@@ -341,3 +341,120 @@ function fxImportSettings() {
     } catch (e) { ui.alert("That settings text is not valid JSON."); }
 }
 function fxOpen() { fxRefresh(); fxShowGallery(); }
+
+
+function fxAliases(){ return saGet("fxAliases", {}); }
+function fxSetAlias(){
+    var key = ui.get("fxResults"), alias = String(ui.get("fxAlias") || "").trim();
+    if (!key) { ui.alert("Pick an effect in the list first."); return; }
+    if (!alias) { ui.alert("Type an alias first, e.g. FB."); return; }
+    var a = fxAliases(); a[alias.toLowerCase()] = key; saSet("fxAliases", a);
+    fxShowAliases(); saStatus("fxStatus", "Alias \"" + alias + "\" now finds " + fxEntry(key)[0] + ".");
+}
+function fxDeleteAlias(){
+    var alias = ui.get("fxAliasList"), a = fxAliases();
+    if (!alias || !a[alias]) { ui.alert("Pick an alias in the Aliases list first."); return; }
+    delete a[alias]; saSet("fxAliases", a); fxShowAliases();
+    saStatus("fxStatus", "Alias \"" + alias + "\" deleted.");
+}
+function fxShowAliases(){
+    var a = fxAliases(), items = [];
+    for (var k in a) { var e = fxEntry(a[k]); items.push({id:k, label:k, detail:e ? e[0] : a[k]}); }
+    try { ui.setItems("fxAliasList", items); } catch (e) {}
+    saStatus("fxStatus", items.length + " alias(es). Search by alias text to jump to the effect.");
+}
+function fxAliasPicked(alias){
+    var key = fxAliases()[alias], e = key && fxEntry(key);
+    if (e) { fxShow([e], "Alias " + alias + ": "); }
+}
+function fxBlacklist(){
+    var key = ui.get("fxResults");
+    if (!key) { ui.alert("Pick an effect first."); return; }
+    var bl = saGet("fxBlacklist", []);
+    if (bl.indexOf(key) < 0) bl.push(key);
+    saSet("fxBlacklist", bl); fxApplySearchOpts();
+    saStatus("fxStatus", fxEntry(key)[0] + " blacklisted; it will not show in search.");
+}
+function fxUnblacklist(){
+    var key = ui.get("fxResults"), bl = saGet("fxBlacklist", []);
+    var i = bl.indexOf(key);
+    if (i >= 0) bl.splice(i, 1);
+    saSet("fxBlacklist", bl); fxApplySearchOpts();
+    saStatus("fxStatus", "Removed from blacklist (if it was on it).");
+}
+function fxShowBlacklist(){
+    var bl = saGet("fxBlacklist", []), out = [];
+    for (var i = 0; i < bl.length; i++) { var e = fxEntry(bl[i]); if (e) out.push(e); }
+    fxShow(out, "Blacklist: ");
+}
+function fxApplySearchOpts(){
+    var q = String(ui.get("fxSearch") || "").toLowerCase();
+    var aliasKey = fxAliases()[q];
+    var entries = aliasKey && fxEntry(aliasKey) ? [fxEntry(aliasKey)] : fxFind(q);
+    var scope = ui.get("fxSearchScope");
+    if (scope === 2) { var favs = saGet("fxFavs", []); entries = entries.filter(function(e){ return favs.indexOf(e[1]) >= 0; }); }
+    if (scope === 3) { var rec = saGet("fxRecent", []); entries = entries.filter(function(e){ return rec.indexOf(e[1]) >= 0; }); }
+    if (ui.get("fxHideBlack")) { var bl = saGet("fxBlacklist", []); entries = entries.filter(function(e){ return bl.indexOf(e[1]) < 0; }); }
+    if (ui.get("fxSortMode") === 1) entries.sort(function(a,b){ return a[0] < b[0] ? -1 : 1; });
+    if (ui.get("fxSortMode") === 2) { var f2 = saGet("fxFavs", []); entries.sort(function(a,b){ return (f2.indexOf(b[1])>=0) - (f2.indexOf(a[1])>=0); }); }
+    entries = entries.slice(0, Math.max(5, Math.round(ui.get("fxMaxResults"))));
+    fxShow(entries, scope === 1 ? "Effects only: " : "");
+    if (ui.get("fxAutoSnap")) saStatus("fxStatus", "Search updated. Automatic snapshot is on: it fires after Apply (use Snapshot tab to capture now).");
+}
+function fxSnapshot2(){
+    saGuard("FXConsole Snapshot", function(){
+        var c = saComp();
+        var frame = saSnapshot(c, "fxSnap", Math.round(ui.get("fxSnapSize")));
+        var fmt = ui.get("fxSnapFormat") === 1 ? "jpg" : "png";
+        var name = saTokens(ui.get("fxSnapName") || "$comp_$date", c, {}) + "." + fmt;
+        var gallery = saGet("fxGallery", []);
+        gallery.unshift({name:name, avg:saAvgColor(frame), w:frame.width, h:frame.height});
+        saSet("fxGallery", gallery.slice(0, 24)); fxShowGallery();
+        saStatus("fxStatus", "Snapshot " + name + (fmt === "jpg" ? " (quality " + ui.get("fxJpgQuality") + "%)" : "") +
+                 " captured to the gallery. AUREA panels cannot write PNG/JPG files, so export the frame from AUREA to save it.");
+    });
+}
+function fxDeleteSnapshot(){
+    var i = Number(ui.get("fxGallery")), g = saGet("fxGallery", []);
+    if (!g[i]) { ui.alert("Pick a snapshot in the gallery first."); return; }
+    var gone = g.splice(i, 1)[0]; saSet("fxGallery", g); fxShowGallery();
+    saStatus("fxStatus", "Deleted snapshot " + gone.name + ".");
+}
+function fxClearGallery(){ saSet("fxGallery", []); fxShowGallery(); saStatus("fxStatus", "Snapshot gallery cleared."); }
+function fxApplySample(){
+    saGuard("FXConsole Sample Colour", function(){
+        var c = saComp(), sel = saNeedSel(c), hex = ui.get("fxSampleColor"), done = 0;
+        for (var i = 0; i < sel.length; i++) {
+            try { sel[i].fillColor = hex; done++; } catch (e) {}
+            var fx = saAddFx(sel[i], "aurea.color.saturation");
+            if (fx) done++;
+        }
+        if (!done) throw new Error("Could not apply the sampled colour to the selection.");
+        try { clipboard.writeText(hex); } catch (e) {}
+        saStatus("fxStatus", "Sample colour " + hex + " copied and applied as fill where supported (" + done + " change(s)).");
+    });
+}
+function fxSavePrefs(){
+    saSet("fxPrefs", {theme:ui.get("fxTheme"), uiColor:ui.get("fxUiColor"),
+        launchKey:ui.get("fxLaunchKey"), closeAfter:ui.get("fxCloseAfter"),
+        confirmRemove:ui.get("fxConfirmRemove"), hideBlack:ui.get("fxHideBlack")});
+    saStatus("fxStatus", "Preferences saved. Launch shortcut \"" + ui.get("fxLaunchKey") +
+             "\" is recorded here; AUREA panels cannot register a global hotkey.");
+}
+function fxLoadPrefs(){
+    var p = saGet("fxPrefs", null);
+    if (!p) { ui.alert("No saved preferences yet. Set them and tap Save Preferences."); return; }
+    try { ui.set("fxTheme", p.theme); ui.set("fxUiColor", p.uiColor);
+          ui.set("fxLaunchKey", p.launchKey); ui.set("fxCloseAfter", p.closeAfter);
+          ui.set("fxConfirmRemove", p.confirmRemove); ui.set("fxHideBlack", p.hideBlack); } catch (e) {}
+    saStatus("fxStatus", "Preferences loaded (theme " + ["Dark","Light","Match AUREA"][p.theme] + ").");
+}
+function fxClearRecent(){ saSet("fxRecent", []); saStatus("fxStatus", "Recents cleared."); }
+function fxClearFavs(){ saSet("fxFavs", []); fxRefresh(); saStatus("fxStatus", "Favourites cleared."); }
+function fxStats(){
+    saStatus("fxStatus", FX_CATALOG.length + " effects in catalog, " + saGet("fxFavs", []).length +
+        " favourites, " + saGet("fxRecent", []).length + " recents, " +
+        Object.keys(fxAliases()).length + " aliases, " + saGet("fxBlacklist", []).length +
+        " blacklisted, " + saGet("fxGallery", []).length + " snapshots, " +
+        Object.keys(saGet("fxOverrides", {})).length + " overrides.");
+}

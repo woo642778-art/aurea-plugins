@@ -220,3 +220,96 @@ function imgFitSelected() {
     });
 }
 function imgOpen() { imgShowHistory(); imgInspect(); }
+
+
+function imgFileName(){
+    var c = null; try { c = saComp(); } catch (e) {}
+    var exts = [".png",".png",".jpg",".webp",".gif"];
+    var tpl = ui.get("imgNameTpl") || "pasted_{counter}";
+    var name = tpl.split("{counter}").join(saPad(Math.round(ui.get("imgCounter")), 3))
+                  .split("{date}").join(saTokens("$date", c, {}))
+                  .split("{comp}").join(c ? c.name : "Comp");
+    return name + exts[ui.get("imgFormat")];
+}
+function imgSavePath(){
+    var locs = ["Desktop","Documents","Project Folder", ui.get("imgCustomPath") || "Custom Folder"];
+    return locs[ui.get("imgSaveLoc")] + "/" + imgFileName();
+}
+function imgPreviewName(){
+    saStatus("imgStatus", "Would save as " + imgSavePath() + " (quality " + ui.get("imgQuality") +
+             "%). AUREA panels cannot write files; this names the placeholder layer.");
+    try { ui.set("imgName", imgFileName()); } catch (e) {}
+}
+function imgSaveSettings(){
+    saSet("imgSettings", {loc:ui.get("imgSaveLoc"), path:ui.get("imgCustomPath"),
+        tpl:ui.get("imgNameTpl"), counter:ui.get("imgCounter"), format:ui.get("imgFormat"),
+        quality:ui.get("imgQuality"), scaleMode:ui.get("imgScaleMode"),
+        anchor:ui.get("imgAnchor"), shortcut:ui.get("imgShortcut")});
+    saStatus("imgStatus", "imgPaster settings saved. Shortcut \"" + ui.get("imgShortcut") +
+             "\" recorded; AUREA panels cannot register a global paste shortcut.");
+}
+function imgAnchorPos(c){
+    var pts = [[0.5,0.5],[0,0],[0.5,0],[1,0],[0,0.5],[1,0.5],[0,1],[0.5,1],[1,1]];
+    var p = pts[ui.get("imgAnchor")];
+    return [c.width * p[0], c.height * p[1]];
+}
+function imgApplyPlacement(){
+    saGuard("imgPaster Placement", function(){
+        var c = saComp(), sel = saNeedSel(c), mode = ui.get("imgScaleMode");
+        for (var i = 0; i < sel.length; i++) {
+            var l = sel[i];
+            try { l.position.setValue(imgAnchorPos(c)); } catch (e) {}
+            try { l.opacity.setValue(ui.get("imgOpacity")); } catch (e) {}
+            var w = l.width || c.width, h = l.height || c.height, s = null;
+            if (mode === 0) s = 100;
+            else if (mode === 1) s = Math.min(c.width/w, c.height/h) * 100;
+            else if (mode === 2) s = Math.max(c.width/w, c.height/h) * 100;
+            else if (mode === 3) s = ui.get("imgCustomWidth") / w * 100;
+            else s = ui.get("imgScale");
+            try { l.scale.setValue([s, s]); } catch (e) {}
+        }
+        saStatus("imgStatus", "Placement applied to " + sel.length + " layer(s)" +
+                 (ui.get("imgReplace") ? " (replace mode on for next paste)" : "") + ".");
+    });
+}
+function imgPasteBatch(){
+    saGuard("imgPaster Batch", function(){
+        var lines = String(ui.get("imgBatch") || "").split("\n")
+            .map(function(s){ return s.trim(); }).filter(function(s){ return s.length; });
+        if (!lines.length) throw new Error("Paste one URL or payload per line first.");
+        var c = saComp();
+        for (var i = 0; i < lines.length; i++) imgPlace(c, lines[i], "Batch");
+        try { ui.set("imgCounter", Math.round(ui.get("imgCounter")) + lines.length); } catch (e) {}
+        saStatus("imgStatus", "Pasted " + lines.length + " batch item(s) as placeholder/note layers" +
+                 (ui.get("imgDownload") ? " (URL download recorded; no network/file API)." : "."));
+    });
+}
+function imgReplaceHistory(){
+    saGuard("imgPaster Re-place", function(){
+        var entry = saGet("imgHistory", [])[Number(ui.get("imgHistory"))];
+        if (!entry) throw new Error("Pick a history item first.");
+        imgPlace(saComp(), entry.name, "History");
+        saStatus("imgStatus", "Re-placed " + entry.name + " from history.");
+    });
+}
+function imgDeleteHistory(){
+    var hist = saGet("imgHistory", []), i = Number(ui.get("imgHistory"));
+    if (!hist[i]) { ui.alert("Pick a history item first."); return; }
+    var gone = hist.splice(i, 1)[0]; saSet("imgHistory", hist); imgShowHistory();
+    saStatus("imgStatus", "Deleted history item " + gone.name + ".");
+}
+function imgExportSettings(){
+    var data = JSON.stringify(saGet("imgSettings", {}));
+    try { ui.set("imgSettings", data); clipboard.writeText(data); saToast("Settings copied"); }
+    catch (e) { saStatus("imgStatus", "Settings JSON is in the box below."); }
+}
+function imgImportSettings(){
+    try {
+        var s = JSON.parse(ui.get("imgSettings"));
+        saSet("imgSettings", s);
+        try { ui.set("imgSaveLoc", s.loc); ui.set("imgCustomPath", s.path || "");
+              ui.set("imgNameTpl", s.tpl); ui.set("imgCounter", s.counter);
+              ui.set("imgFormat", s.format); ui.set("imgQuality", s.quality); } catch (e) {}
+        saStatus("imgStatus", "Settings imported.");
+    } catch (e) { ui.alert("That settings text is not valid JSON."); }
+}

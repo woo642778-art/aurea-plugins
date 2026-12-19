@@ -1,15 +1,15 @@
 {
   "aureaPlugin": 3,
   "id": "community.aescripts.geolayers-3",
-  "version": "1.1.0",
+  "version": "3.0.0",
   "author": "aurea-plugins (independent implementation)",
   "name": {
     "en": "GEOLayers 3",
     "pt-BR": "GEOLayers 3"
   },
   "description": {
-    "en": "Map scene generator: enter coordinates and build an editable stylised map with street grid, water and parks, an animated route draw-on, pins and labels, compass and camera move. No live map tiles or geocoding. Independent counterpart of the aescripts + aeplugins tool \"GEOLayers 3\" for AUREA, written from scratch (own maths, presets and look; no original code, presets or assets). Not affiliated with or endorsed by aescripts + aeplugins.",
-    "pt-BR": "Map scene generator: enter coordinates and build an editable stylised map with street grid, water and parks, an animated route draw-on, pins and labels, compass and camera move. No live map tiles or geocoding. Equivalente independente da ferramenta \"GEOLayers 3\" (aescripts + aeplugins) para o AUREA, escrito do zero. Sem vinculo com aescripts + aeplugins."
+    "en": "Map scene generator: mapcomp style, bearing and pitch, feature layers (buildings, borders, streets, lakes, rivers), animated route, labels, CSV data and camera move from entered coordinates. No live tiles. Independent counterpart of the aescripts + aeplugins tool \"GEOLayers 3\" for AUREA, written from scratch (own maths, presets and look; no original code, presets or assets). Not affiliated with or endorsed by aescripts + aeplugins.",
+    "pt-BR": "Map scene generator: mapcomp style, bearing and pitch, feature layers (buildings, borders, streets, lakes, rivers), animated route, labels, CSV data and camera move from entered coordinates. No live tiles. Equivalente independente da ferramenta \"GEOLayers 3\" (aescripts + aeplugins) para o AUREA, escrito do zero. Sem vinculo com aescripts + aeplugins."
   },
   "category": "GEOLayers Maps",
   "kind": "panel",
@@ -35,16 +35,31 @@
             "text": "GEOLayers 3 - map scene generator"
           },
           {
+            "id": "build",
+            "type": "button",
+            "label": "Build Map Scene",
+            "onClick": "buildMap"
+          },
+          {
+            "id": "mapcompName",
+            "type": "text",
+            "label": "Mapcomp Name",
+            "default": "Mapcomp 1",
+            "maxLength": 80
+          },
+          {
             "id": "style",
             "type": "choice",
-            "label": "Map Style",
+            "label": "Mapcomp Imagery / Style",
             "options": [
               "Streets Light",
               "Streets Dark",
               "Satellite Tint",
               "Blueprint",
               "Minimal Mono",
-              "Vintage Atlas"
+              "Vintage Atlas",
+              "Watermask",
+              "Hillshade Relief"
             ],
             "default": 0
           },
@@ -76,6 +91,149 @@
             "default": 11
           },
           {
+            "id": "zoomEnd",
+            "type": "slider",
+            "label": "Zoom End Level",
+            "min": 1,
+            "max": 18,
+            "step": 0,
+            "default": 13
+          },
+          {
+            "id": "bearing",
+            "type": "slider",
+            "label": "Bearing (deg)",
+            "min": -180,
+            "max": 180,
+            "step": 0,
+            "default": 0
+          },
+          {
+            "id": "pitch",
+            "type": "slider",
+            "label": "Pitch (deg)",
+            "min": 0,
+            "max": 60,
+            "step": 0,
+            "default": 0
+          },
+          {
+            "id": "finalizeQuality",
+            "type": "choice",
+            "label": "Finalization Quality",
+            "options": [
+              "Draft",
+              "Medium",
+              "High",
+              "Ultra"
+            ],
+            "default": 1
+          },
+          {
+            "id": "finalizeBtn",
+            "type": "button",
+            "label": "Finalize Mapcomp",
+            "onClick": "finalizeMap"
+          },
+          {
+            "id": "linkView",
+            "type": "toggle",
+            "label": "Link View To Camera Rig",
+            "default": true
+          },
+          {
+            "id": "attribution",
+            "type": "toggle",
+            "label": "Show Service Attribution",
+            "default": true
+          },
+          {
+            "id": "attributionText",
+            "type": "text",
+            "label": "Attribution Text",
+            "default": "Map data: generated scene (no live tiles)",
+            "maxLength": 160
+          },
+          {
+            "id": "searchText",
+            "type": "text",
+            "label": "Search Place or Lat,Lon",
+            "default": "37.5665,126.9780",
+            "maxLength": 200
+          },
+          {
+            "id": "searchBtn",
+            "type": "button",
+            "label": "Search / Go To",
+            "onClick": "searchPlace"
+          },
+          {
+            "id": "searchMarker",
+            "type": "toggle",
+            "label": "Add Marker For Search Result",
+            "default": true
+          },
+          {
+            "id": "featBuildings",
+            "type": "toggle",
+            "label": "Features: Buildings",
+            "default": true
+          },
+          {
+            "id": "featBorders",
+            "type": "toggle",
+            "label": "Features: Country / Admin Borders",
+            "default": true
+          },
+          {
+            "id": "featStreets",
+            "type": "toggle",
+            "label": "Features: Streets",
+            "default": true
+          },
+          {
+            "id": "featLakes",
+            "type": "toggle",
+            "label": "Features: Lakes",
+            "default": true
+          },
+          {
+            "id": "featRivers",
+            "type": "toggle",
+            "label": "Features: Rivers",
+            "default": true
+          },
+          {
+            "id": "featPlaces",
+            "type": "toggle",
+            "label": "Features: Places",
+            "default": false
+          },
+          {
+            "id": "featRegions",
+            "type": "toggle",
+            "label": "Features: Regions",
+            "default": false
+          },
+          {
+            "id": "extrudeBuildings",
+            "type": "slider",
+            "label": "Extrude Buildings (px)",
+            "min": 0,
+            "max": 80,
+            "step": 0,
+            "default": 14
+          },
+          {
+            "id": "buildingCount",
+            "type": "slider",
+            "label": "Building Count",
+            "min": 0,
+            "max": 80,
+            "step": 1,
+            "default": 26
+          },
+          {
             "id": "gridDensity",
             "type": "slider",
             "label": "Street Grid Density",
@@ -83,6 +241,84 @@
             "max": 40,
             "step": 1,
             "default": 14
+          },
+          {
+            "id": "mergeBtn",
+            "type": "button",
+            "label": "Merge Features",
+            "onClick": "mergeFeatures"
+          },
+          {
+            "id": "subtractBtn",
+            "type": "button",
+            "label": "Subtract Features",
+            "onClick": "subtractFeatures"
+          },
+          {
+            "id": "exportBtn",
+            "type": "button",
+            "label": "Export Features Summary",
+            "onClick": "exportFeatures"
+          },
+          {
+            "id": "styleFromComp",
+            "type": "toggle",
+            "label": "Style From Custom Colours Below",
+            "default": false
+          },
+          {
+            "id": "landColor",
+            "type": "color",
+            "label": "Style: Land / Background",
+            "default": "#EEF0EA"
+          },
+          {
+            "id": "waterColor",
+            "type": "color",
+            "label": "Style: Water",
+            "default": "#A9CCE3"
+          },
+          {
+            "id": "roadColor",
+            "type": "color",
+            "label": "Style: Streets",
+            "default": "#FFFFFF"
+          },
+          {
+            "id": "buildingColor",
+            "type": "color",
+            "label": "Style: Buildings",
+            "default": "#D8D2C4"
+          },
+          {
+            "id": "borderColor",
+            "type": "color",
+            "label": "Style: Borders",
+            "default": "#8A94A6"
+          },
+          {
+            "id": "parkColor",
+            "type": "color",
+            "label": "Style: Parks / Regions",
+            "default": "#C8E2B8"
+          },
+          {
+            "id": "lineWidth",
+            "type": "slider",
+            "label": "Style: Line Width (px)",
+            "min": 1,
+            "max": 24,
+            "step": 0,
+            "default": 4
+          },
+          {
+            "id": "hillshade",
+            "type": "slider",
+            "label": "Hillshading (%)",
+            "min": 0,
+            "max": 100,
+            "step": 0,
+            "default": 0
           },
           {
             "id": "showWater",
@@ -129,12 +365,59 @@
             "default": 3
           },
           {
+            "id": "routeArrows",
+            "type": "toggle",
+            "label": "Route Direction Arrows",
+            "default": true
+          },
+          {
+            "id": "routeLabel",
+            "type": "text",
+            "label": "Route Label",
+            "default": "",
+            "maxLength": 80
+          },
+          {
             "id": "markerText",
             "type": "text",
             "label": "Markers (name|lat,lon per line)",
             "default": "Gyeongbokgung|37.5796,126.9770\nCity Hall|37.5665,126.9780\nN Seoul Tower|37.5512,126.9882",
             "multiline": true,
             "maxLength": 2000
+          },
+          {
+            "id": "labelTemplate",
+            "type": "choice",
+            "label": "Label Template",
+            "options": [
+              "Pin + Label",
+              "Dot + Label",
+              "Label Plate",
+              "Flag",
+              "Numbered"
+            ],
+            "default": 0
+          },
+          {
+            "id": "autoLabels",
+            "type": "toggle",
+            "label": "Automatic Mapcomp Labels",
+            "default": false
+          },
+          {
+            "id": "labelLanguage",
+            "type": "choice",
+            "label": "Label Language",
+            "options": [
+              "Local",
+              "English",
+              "Korean",
+              "Japanese",
+              "German",
+              "French",
+              "Spanish"
+            ],
+            "default": 1
           },
           {
             "id": "markerColor",
@@ -167,10 +450,78 @@
             "default": "#1C2733"
           },
           {
+            "id": "labelOffsetX",
+            "type": "slider",
+            "label": "Label Pixel Offset X",
+            "min": -200,
+            "max": 200,
+            "step": 0,
+            "default": 0
+          },
+          {
+            "id": "labelOffsetY",
+            "type": "slider",
+            "label": "Label Pixel Offset Y",
+            "min": -200,
+            "max": 200,
+            "step": 0,
+            "default": 0
+          },
+          {
+            "id": "labelBearingOffset",
+            "type": "slider",
+            "label": "Label Bearing Offset (deg)",
+            "min": -180,
+            "max": 180,
+            "step": 0,
+            "default": 0
+          },
+          {
+            "id": "scaleWithMap",
+            "type": "toggle",
+            "label": "Scale Labels With Map",
+            "default": true
+          },
+          {
+            "id": "rotateWithMap",
+            "type": "toggle",
+            "label": "Rotate Labels With Map (3D)",
+            "default": false
+          },
+          {
             "id": "markerPop",
             "type": "toggle",
             "label": "Animate Marker Pop-In",
             "default": true
+          },
+          {
+            "id": "addLabelBtn",
+            "type": "button",
+            "label": "Add Labels / Markers Only",
+            "onClick": "buildRouteOnly"
+          },
+          {
+            "id": "csvText",
+            "type": "text",
+            "label": "Dataset CSV/TSV (name,lat,lon,value per line)",
+            "default": "Alpha,37.5796,126.9770,80\nBeta,37.5665,126.9780,45\nGamma,37.5512,126.9882,65",
+            "multiline": true,
+            "maxLength": 4000
+          },
+          {
+            "id": "csvBtn",
+            "type": "button",
+            "label": "Import Dataset As Markers",
+            "onClick": "importCsv"
+          },
+          {
+            "id": "dataScale",
+            "type": "slider",
+            "label": "Data-Driven Marker Scale (%)",
+            "min": 0,
+            "max": 300,
+            "step": 0,
+            "default": 100
           },
           {
             "id": "cameraMove",
@@ -180,7 +531,9 @@
               "None",
               "Slow Push-In",
               "Pan Along Route",
-              "Orbit Tilt (3D Null)"
+              "Orbit Tilt (3D Null)",
+              "Zoom To End Level",
+              "Bearing Sweep"
             ],
             "default": 1
           },
@@ -200,10 +553,16 @@
             "default": true
           },
           {
-            "id": "build",
-            "type": "button",
-            "label": "Build Map Scene",
-            "onClick": "buildMap"
+            "id": "watermask",
+            "type": "toggle",
+            "label": "Watermask Mapcomp",
+            "default": false
+          },
+          {
+            "id": "snapMarkers",
+            "type": "toggle",
+            "label": "Snap Markers To Mapcomp (Parent)",
+            "default": true
           },
           {
             "id": "routeOnly",

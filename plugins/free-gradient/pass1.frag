@@ -201,7 +201,7 @@ vec3 ir_oklab2lin(vec3 q_c) {
                 -1.2684380046 * q_v.x + 2.6097574011 * q_v.y - 0.3413193965 * q_v.z,
                 -0.0041960863 * q_v.x - 0.7034186147 * q_v.y + 1.7076147010 * q_v.z);
 }
-// Interpolate two linear colours: 0 RGB, 1 OKLab, 2 HCL (hue path by q_hueDir)
+// Interpolate two linear colors: 0 RGB, 1 OKLab, 2 HCL (hue path by q_hueDir)
 vec3 ir_mix_col(vec3 q_a, vec3 q_b, float q_t, float q_space, float q_hueDir) {
     int q_s = int(floor(q_space + 0.5));
     if (q_s == 1) return ir_oklab2lin(mix(ir_lin2oklab(q_a), ir_lin2oklab(q_b), q_t));
@@ -272,6 +272,22 @@ float ir_seg(vec2 q_p, vec2 q_a, vec2 q_b) {
 }
 
 
+vec3 grad_stops(float q_t) {
+    float q_p2 = clamp(stop2Position * 0.01, 0.01, 0.99);
+    float q_p3 = clamp(stop3Position * 0.01, q_p2 + 0.01, 0.99);
+    float q_p4 = clamp(stop4Position * 0.01, q_p3 + 0.01, 1.0);
+    if (q_t < q_p2) return ir_mix_col(fx_lin(color1.rgb), fx_lin(color2.rgb),
+                                       q_t / q_p2, interpolation, hueDirection);
+    if (q_t < q_p3) return ir_mix_col(fx_lin(color2.rgb), fx_lin(color3.rgb),
+                                       (q_t - q_p2) / (q_p3 - q_p2),
+                                       interpolation, hueDirection);
+    if (q_t < q_p4) return ir_mix_col(fx_lin(color3.rgb), fx_lin(color4.rgb),
+                                       (q_t - q_p3) / (q_p4 - q_p3),
+                                       interpolation, hueDirection);
+    return ir_mix_col(fx_lin(color4.rgb), fx_lin(color5.rgb),
+                      (q_t - q_p4) / max(1.0 - q_p4, 0.01),
+                      interpolation, hueDirection);
+}
 float grad_contour_t(vec2 q_uv) {
     // signed-distance estimate from alpha rings (inside positive)
     float q_a0 = fx_src(q_uv).a;
@@ -293,13 +309,21 @@ float grad_contour_t(vec2 q_uv) {
     float q_signed = q_a0 > 0.5 ? q_dist : -q_dist;
     return clamp(0.5 - q_signed / max(contourScale, 1.0), 0.0, 1.0);
 }
-vec4 aurea_main(vec2 uv) {
+vec4 ir_core_main(vec2 uv) {
     vec2 q_px = fx_px(uv);
     vec2 q_sp = fx_px(startPoint);
     vec2 q_ep = fx_px(endPoint);
+    if (placementMode > 0.5) {
+        vec2 q_ctr = fx_px(parametricCenter);
+        vec2 q_dirP = vec2(cos(parametricAngle), sin(parametricAngle))
+                    * parametricLength * 0.01 * aurea.layer.xy.x * 0.5;
+        q_sp = q_ctr - q_dirP;
+        q_ep = q_ctr + q_dirP;
+    }
     int q_mode = int(floor(mode + 0.5));
     float q_t = 0.0;
     float q_band = 0.0;
+    float q_gapA = 1.0;
     if (q_mode == 0 || q_mode == 8) {
         vec2 q_axis = q_ep - q_sp;
         q_t = dot(q_px - q_sp, q_axis) / max(dot(q_axis, q_axis), 1.0);
@@ -326,7 +350,9 @@ vec4 aurea_main(vec2 uv) {
     }
     if (distortionAmount > 0.01) {
         vec2 q_luv = aurea_layer_uv(uv);
-        q_t += ir_fbm((q_luv - 0.5) * distortionScale + seed * 0.29, 4)
+        q_t += ir_noise_type((q_luv - 0.5) * distortionScale
+                             + seed * 0.29, distortionType,
+                             distortionEvolution * 0.05)
              * distortionAmount * 0.004;
     }
     q_t = q_t * scale * 0.01 + offset * 0.01;
@@ -335,16 +361,19 @@ vec4 aurea_main(vec2 uv) {
         float q_local = fract(q_t * float(stripesCount));
         q_t = (q_band + 0.5 + (fx_hash(vec2(q_band, seed)) - 0.5)
                * stripesRandom * 0.01) / float(stripesCount);
-        q_t += (q_local - 0.5) * 0.02;  // keep a hint of within-stripe ramp
+        q_t += (q_local - 0.5) * 0.02;
+        float q_gapW = stripesGap * 0.005;
+        q_gapA = smoothstep(q_gapW, q_gapW + 0.03, q_local)
+               * smoothstep(1.0 - q_gapW, 1.0 - q_gapW - 0.03, q_local);
     }
     int q_loop = int(floor(loopMode + 0.5));
     if (q_loop == 1) q_t = fract(q_t);
     else if (q_loop == 2) q_t = 1.0 - abs(1.0 - fract(q_t * 0.5) * 2.0);
     else q_t = clamp(q_t, 0.0, 1.0);
+    if (gradientReflect > 0.5)
+        q_t = 1.0 - abs(1.0 - fract(q_t * 0.5) * 2.0);
     if (invert > 0.5) q_t = 1.0 - q_t;
-    vec3 q_col = ir_grad5(q_t, fx_lin(color1.rgb), fx_lin(color2.rgb),
-                          fx_lin(color3.rgb), fx_lin(color4.rgb),
-                          fx_lin(color5.rgb), interpolation, hueDirection);
+    vec3 q_col = grad_stops(q_t);
     if (gradientFromLayerAmount > 0.01 && gradientLayer_connected) {
         float q_row = 0.5;
         if (randomStripesAmount > 0.01) {
@@ -358,10 +387,49 @@ vec4 aurea_main(vec2 uv) {
     float q_op = mix(1.0, mix(opacityStart, opacityEnd, q_t) * 0.01,
                      opacityRampAmount * 0.01);
     float q_alpha = q_op;
+    if (opacityMode > 0.5) {
+        q_col = mix(fx_straight(fx_src(uv)).rgb, q_col, q_op);
+        q_alpha = 1.0;
+    }
     if (useLayerAlpha > 0.5) q_alpha *= fx_src(uv).a;
     if (dithering > 0.01) {
-        float q_dith = (fx_hash(floor(q_px) + seed) - 0.5) * dithering * 0.0006;
+        float q_dith = (fx_hash(floor(q_px) + seed + ditheringSeed) - 0.5)
+                     * dithering * 0.0006;
+        if (ditheringFixLoopEdge > 0.5)
+            q_dith *= smoothstep(0.0, 0.03, q_t)
+                    * smoothstep(1.0, 0.97, q_t);
         q_col += q_dith;
     }
-    return fx_out(vec4(max(q_col, vec3(0.0)), clamp(q_alpha, 0.0, 1.0)));
+    return fx_out(vec4(max(q_col, vec3(0.0)),
+                       clamp(q_alpha * q_gapA, 0.0, 1.0)));
+}
+
+vec4 aurea_main(vec2 uv) {
+    vec2 q_tuv = uv;
+    if (v3ShowTransform > 0.5) {
+        vec2 q_l = aurea_layer_uv(uv) - 0.5;
+        float q_aspect = aurea.layer.xy.x / max(aurea.layer.xy.y, 1.0);
+        q_l.x *= q_aspect;
+        if (v3KaleidoAmt > 0.01) {
+            float q_r = length(q_l);
+            float q_a = atan(q_l.y, q_l.x);
+            float q_sector = 6.2831853 / max(float(v3KaleidoSegments), 1.0);
+            float q_ka = abs(mod(q_a, q_sector) - q_sector * 0.5);
+            vec2 q_kp = vec2(cos(q_ka), sin(q_ka)) * q_r;
+            q_l = mix(q_l, q_kp, v3KaleidoAmt * 0.01);
+        }
+        if (abs(v3SwirlAmt) > 0.01) {
+            float q_r = length(q_l);
+            float q_fall = exp(-q_r * q_r
+                               / max(v3SwirlRadius * 0.01, 0.02));
+            q_l = fx_rot(q_l, radians(v3SwirlAmt) * q_fall);
+        }
+        q_l = fx_rot(q_l, -v3Rotation) / max(v3Scale * 0.01, 0.05);
+        q_l.x /= q_aspect;
+        if (v3FlipH > 0.5) q_l.x = -q_l.x;
+        if (v3FlipV > 0.5) q_l.y = -q_l.y;
+        q_l += vec2(v3OffsetX, v3OffsetY) * 0.01;
+        q_tuv = aurea_uv_from_layer(q_l + 0.5);
+    }
+    return ir_core_main(q_tuv);
 }

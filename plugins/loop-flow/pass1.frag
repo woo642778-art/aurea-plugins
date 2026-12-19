@@ -201,7 +201,7 @@ vec3 ir_oklab2lin(vec3 q_c) {
                 -1.2684380046 * q_v.x + 2.6097574011 * q_v.y - 0.3413193965 * q_v.z,
                 -0.0041960863 * q_v.x - 0.7034186147 * q_v.y + 1.7076147010 * q_v.z);
 }
-// Interpolate two linear colours: 0 RGB, 1 OKLab, 2 HCL (hue path by q_hueDir)
+// Interpolate two linear colors: 0 RGB, 1 OKLab, 2 HCL (hue path by q_hueDir)
 vec3 ir_mix_col(vec3 q_a, vec3 q_b, float q_t, float q_space, float q_hueDir) {
     int q_s = int(floor(q_space + 0.5));
     if (q_s == 1) return ir_oklab2lin(mix(ir_lin2oklab(q_a), ir_lin2oklab(q_b), q_t));
@@ -273,11 +273,15 @@ float ir_seg(vec2 q_p, vec2 q_a, vec2 q_b) {
 
 
 vec4 loop_sample(vec2 q_uv, vec2 q_dirPx, float q_phase, float q_weight) {
-    float q_off = (q_phase - 0.5) * flowSpeed;
+    float q_off = (q_phase - 0.5) * flowSpeed * flowStretch * 0.01;
     vec2 q_suv = q_uv - q_dirPx * q_off * q_weight / aurea.resolution.xy;
+    if (distortionAmount > 0.01)
+        q_suv += vec2(ir_fbm(q_uv * distortionScale + seed, 3),
+                      ir_fbm(q_uv * distortionScale + 7.3 - seed, 3))
+               * distortionAmount * 0.0006;
     return fx_src(q_suv);
 }
-vec4 aurea_main(vec2 uv) {
+vec4 ir_core_main(vec2 uv) {
     vec2 q_px = fx_px(uv);
     vec2 q_a1 = fx_px(mask1Point1); vec2 q_a2 = fx_px(mask1Point2);
     vec2 q_a3 = fx_px(mask1Point3); vec2 q_a4 = fx_px(mask1Point4);
@@ -302,6 +306,7 @@ vec4 aurea_main(vec2 uv) {
     float q_feather = 0.02 + edgeFeather * 0.004;
     float q_mask = smoothstep(-q_feather, q_feather, q_v)
                  * smoothstep(1.0 + q_feather, 1.0 - q_feather, q_v);
+    if (maskInvert > 0.5) q_mask = 1.0 - q_mask;
     float q_weight = mix(1.0, q_mask, freezeOutside * 0.01);
     // flow profile: strongest mid-band, shaped by flow-map noise
     float q_profile = sin(clamp(q_v, 0.0, 1.0) * 3.14159265);
@@ -312,9 +317,13 @@ vec4 aurea_main(vec2 uv) {
     vec2 q_dir = animationDirection < 0.5
         ? q_tangent
         : q_across / max(length(q_across), 1.0);
-    float q_phase = fract(aurea.time.x / max(loopDuration, 0.05)
-                          + startOffset * 0.01);
+    q_dir = fx_rot(q_dir, flowAngleOffset);
+    float q_rawPhase = aurea.time.x / max(loopDuration, 0.05)
+                     + startOffset * 0.01;
+    float q_phase = cycleMode > 0.5 ? clamp(q_rawPhase, 0.0, 1.0)
+                                    : fract(q_rawPhase);
     if (direction > 0.5) q_phase = 1.0 - q_phase;
+    q_phase = clamp(q_phase + q_noise * phaseRandomize * 0.005, 0.0, 1.0);
     if (speedRampAmount > 0.01)
         q_phase = mix(q_phase, clamp(speedRamp(q_phase), 0.0, 1.0),
                       speedRampAmount * 0.01);
@@ -327,9 +336,46 @@ vec4 aurea_main(vec2 uv) {
     else if (q_bm == 2) q_w = smoothstep(0.35, 0.65,
                                          q_w * 0.7 + clamp(q_v, 0.0, 1.0) * 0.45);
     q_w = q_w * q_w * (3.0 - 2.0 * q_w);
+    q_w = clamp(0.5 + (q_w - 0.5) * (0.5 + blendSoftness * 0.01), 0.0, 1.0);
+    if (blendCurve1Amount > 0.01)
+        q_w = mix(q_w, clamp(blendCurve1(q_w), 0.0, 1.0),
+                  blendCurve1Amount * 0.01);
+    if (blendCurve2Amount > 0.01)
+        q_w = mix(q_w, clamp(blendCurve2(1.0 - q_w), 0.0, 1.0),
+                  blendCurve2Amount * 0.01);
     vec4 q_flow = mix(q_s1, q_s2, q_w);
     vec4 q_src = fx_src(uv);
     return mix(q_src, q_flow, clamp((q_mask * freezeOutside * 0.01
                                     + (1.0 - freezeOutside * 0.01))
                                     * flowOpacity * 0.01, 0.0, 1.0));
+}
+
+vec4 aurea_main(vec2 uv) {
+    vec2 q_tuv = uv;
+    if (v3ShowTransform > 0.5) {
+        vec2 q_l = aurea_layer_uv(uv) - 0.5;
+        float q_aspect = aurea.layer.xy.x / max(aurea.layer.xy.y, 1.0);
+        q_l.x *= q_aspect;
+        if (v3KaleidoAmt > 0.01) {
+            float q_r = length(q_l);
+            float q_a = atan(q_l.y, q_l.x);
+            float q_sector = 6.2831853 / max(float(v3KaleidoSegments), 1.0);
+            float q_ka = abs(mod(q_a, q_sector) - q_sector * 0.5);
+            vec2 q_kp = vec2(cos(q_ka), sin(q_ka)) * q_r;
+            q_l = mix(q_l, q_kp, v3KaleidoAmt * 0.01);
+        }
+        if (abs(v3SwirlAmt) > 0.01) {
+            float q_r = length(q_l);
+            float q_fall = exp(-q_r * q_r
+                               / max(v3SwirlRadius * 0.01, 0.02));
+            q_l = fx_rot(q_l, radians(v3SwirlAmt) * q_fall);
+        }
+        q_l = fx_rot(q_l, -v3Rotation) / max(v3Scale * 0.01, 0.05);
+        q_l.x /= q_aspect;
+        if (v3FlipH > 0.5) q_l.x = -q_l.x;
+        if (v3FlipV > 0.5) q_l.y = -q_l.y;
+        q_l += vec2(v3OffsetX, v3OffsetY) * 0.01;
+        q_tuv = aurea_uv_from_layer(q_l + 0.5);
+    }
+    return ir_core_main(q_tuv);
 }

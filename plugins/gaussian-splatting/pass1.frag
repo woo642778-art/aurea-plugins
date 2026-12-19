@@ -201,7 +201,7 @@ vec3 ir_oklab2lin(vec3 q_c) {
                 -1.2684380046 * q_v.x + 2.6097574011 * q_v.y - 0.3413193965 * q_v.z,
                 -0.0041960863 * q_v.x - 0.7034186147 * q_v.y + 1.7076147010 * q_v.z);
 }
-// Interpolate two linear colours: 0 RGB, 1 OKLab, 2 HCL (hue path by q_hueDir)
+// Interpolate two linear colors: 0 RGB, 1 OKLab, 2 HCL (hue path by q_hueDir)
 vec3 ir_mix_col(vec3 q_a, vec3 q_b, float q_t, float q_space, float q_hueDir) {
     int q_s = int(floor(q_space + 0.5));
     if (q_s == 1) return ir_oklab2lin(mix(ir_lin2oklab(q_a), ir_lin2oklab(q_b), q_t));
@@ -283,11 +283,18 @@ float gs_depth(vec2 q_uv, vec4 q_col) {
         q_d = clamp(fx_luma(q_col.rgb), 0.0, 1.0);
     return clamp(0.5 + (q_d - 0.5) * depthScale * 0.01, 0.0, 1.0);
 }
-vec4 aurea_main(vec2 uv) {
+vec4 ir_core_main(vec2 uv) {
     vec2 q_px = fx_px(uv);
+    {
+        vec2 q_ctr = fx_px(vec2(0.5));
+        float q_za = radians(alignRotationZ);
+        q_px = q_ctr + fx_rot(q_px - fx_px(modelPosition), q_za)
+             / max(modelScale * 0.01, 0.05);
+    }
     float q_cell = max(splatDensity, 1.0);
     vec2 q_grid = floor(q_px / q_cell);
-    vec2 q_orbit = vec2(tan(radians(cameraOrbitX)), tan(radians(cameraOrbitY)));
+    vec2 q_orbit = vec2(tan(radians(cameraOrbitX + alignRotationY)),
+                        tan(radians(cameraOrbitY + alignRotationX)));
     float q_focal = focalLength / 35.0;
     // gather 5x5 splat cells once; orientation gradient reuses stored luma
     vec4 q_cols[25];
@@ -303,6 +310,16 @@ vec4 aurea_main(vec2 uv) {
         vec2 q_center = (q_cid + 0.5) * q_cell + q_jit;
         vec2 q_cuv = aurea_px_to_uv(q_center);
         vec4 q_col = fx_straight(fx_src(q_cuv));
+        {
+            vec2 q_cl = aurea_layer_uv(q_cuv);
+            int q_cs = int(floor(cropShape + 0.5));
+            float q_cr = cropRadius * 0.01;
+            if (q_cs == 1 && length(q_cl - cropCenter) > q_cr) q_col.a = 0.0;
+            if (q_cs == 2 && (abs(q_cl.x - cropCenter.x) > q_cr
+                              || abs(q_cl.y - cropCenter.y) > q_cr))
+                q_col.a = 0.0;
+            if (q_cl.y > cropYPlane * 0.01) q_col.a = 0.0;
+        }
         q_cols[q_idx] = q_col;
         q_centers[q_idx] = q_center;
         q_depths[q_idx] = gs_depth(q_cuv, q_col);
@@ -339,7 +356,9 @@ vec4 aurea_main(vec2 uv) {
         float q_dof = abs(q_depth - focusDepth * 0.01) * depthOfField * 0.01;
         float q_size = q_cell * splatSize * 0.01 * q_focal
                      * (0.55 + 0.9 * q_depth) * (1.0 + q_dof * 2.2)
-                     / max(cameraDistance * 0.01, 0.2);
+                     / max(cameraDistance * 0.01, 0.2)
+                     * (1.0 + (fx_hash(q_cid + seed * 2.71) - 0.5)
+                        * splatScaleNoise * 0.02);
         float q_aniso = anisotropy * 0.01 * q_gmag;
         float q_sa = q_size * (1.0 + q_aniso * 1.6);
         float q_sb = q_size * (1.0 - q_aniso * 0.55);
@@ -365,6 +384,15 @@ vec4 aurea_main(vec2 uv) {
                             * (cameraOrbitX * 0.004 + (q_depth - 0.5) * 0.35));
             q_rgb = fx_hsv2rgb(q_hsv);
         }
+        if (rampColorAmount > 0.01)
+            q_rgb = mix(q_rgb,
+                        mix(fx_lin(rampColorLow.rgb), fx_lin(rampColorHigh.rgb),
+                            clamp(q_depth, 0.0, 1.0))
+                        * (0.3 + fx_luma(q_rgb)),
+                        rampColorAmount * 0.01);
+        if (hdrAmount > 0.01)
+            q_rgb *= 1.0 + hdrAmount * 0.01
+                   * max(fx_luma(q_rgb) - 0.5, 0.0) * 2.0;
         q_acc.rgb += q_rgb * q_alpha * q_trans;
         q_acc.a += q_alpha * q_trans;
         q_trans *= 1.0 - q_alpha;
@@ -376,5 +404,40 @@ vec4 aurea_main(vec2 uv) {
     else if (q_bg == 3) q_back = fx_blur_src(uv, 26.0, 24);
     vec4 q_res = q_acc + q_back * (1.0 - q_acc.a);
     q_res.a = clamp(q_acc.a + q_back.a * (1.0 - q_acc.a), 0.0, 1.0);
+    if (depthPassAmount > 0.01) {
+        float q_dv = gs_depth(uv, fx_straight(fx_src(uv)));
+        vec4 q_dpass = fx_out(vec4(vec3(q_dv * q_dv), 1.0));
+        q_res = mix(q_res, q_dpass, depthPassAmount * 0.01);
+    }
     return q_res;
+}
+
+vec4 aurea_main(vec2 uv) {
+    vec2 q_tuv = uv;
+    if (v3ShowTransform > 0.5) {
+        vec2 q_l = aurea_layer_uv(uv) - 0.5;
+        float q_aspect = aurea.layer.xy.x / max(aurea.layer.xy.y, 1.0);
+        q_l.x *= q_aspect;
+        if (v3KaleidoAmt > 0.01) {
+            float q_r = length(q_l);
+            float q_a = atan(q_l.y, q_l.x);
+            float q_sector = 6.2831853 / max(float(v3KaleidoSegments), 1.0);
+            float q_ka = abs(mod(q_a, q_sector) - q_sector * 0.5);
+            vec2 q_kp = vec2(cos(q_ka), sin(q_ka)) * q_r;
+            q_l = mix(q_l, q_kp, v3KaleidoAmt * 0.01);
+        }
+        if (abs(v3SwirlAmt) > 0.01) {
+            float q_r = length(q_l);
+            float q_fall = exp(-q_r * q_r
+                               / max(v3SwirlRadius * 0.01, 0.02));
+            q_l = fx_rot(q_l, radians(v3SwirlAmt) * q_fall);
+        }
+        q_l = fx_rot(q_l, -v3Rotation) / max(v3Scale * 0.01, 0.05);
+        q_l.x /= q_aspect;
+        if (v3FlipH > 0.5) q_l.x = -q_l.x;
+        if (v3FlipV > 0.5) q_l.y = -q_l.y;
+        q_l += vec2(v3OffsetX, v3OffsetY) * 0.01;
+        q_tuv = aurea_uv_from_layer(q_l + 0.5);
+    }
+    return ir_core_main(q_tuv);
 }

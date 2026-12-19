@@ -354,6 +354,15 @@ vec4 aurea_main(vec2 uv) {
         mask = (shrunk.x < 0.0 || shrunk.x > 1.0 || shrunk.y < 0.0 ||
                 shrunk.y > 1.0) ? 0.0 : lm_glyphMask(glyph, shrunk);
     }
+    if (useCustomSymbols > 0.5 && customSymbols_connected) {
+        float cols = clamp(floor(symbolColumns + 0.5), 1.0, 32.0);
+        float rows = clamp(floor(symbolRows + 0.5), 1.0, 32.0);
+        float tile = mod(float(glyphIndex), cols * rows);
+        vec2 tileId = vec2(mod(tile, cols), floor(tile / cols));
+        vec2 atlasUv = (tileId + clamp(local, 0.0, 1.0)) / vec2(cols, rows);
+        vec4 sym = fx_straight(textureLod(customSymbols, atlasUv, 0.0));
+        mask = clamp(fx_luma(sym.rgb) * sym.a * 1.6, 0.0, 1.0);
+    }
     // Cl34rTyp3: interpolate toward the next-density glyph.
     if (clearType > 0.01 && presetSet == 0) {
         int nextGlyph = int(clamp(float(glyphIndex) + 1.0, 0.0, 15.0));
