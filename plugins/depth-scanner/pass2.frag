@@ -161,6 +161,8 @@ float ds_cue(vec2 uv, vec4 sharp, vec4 blurred) {
     centreCue *= centreCue;
     float aerialCue = clamp(1.0 - satB * 0.85 - detail * 0.55 +
                             (blueVeil - 0.5) * 0.45, 0.0, 1.0);
+    // focus estimate: sharp areas keep detail AND saturation under blur
+    float focusCue = clamp(detail * 0.8 + max(satS - satB, 0.0) * 0.9, 0.0, 1.0);
     float wH = horizonWeight; float wT = textureWeight;
     float wA = aerialWeight; float wD = defocusWeight;
     float wL = lumaWeight; float wC = chromaWeight;
@@ -170,10 +172,12 @@ float ds_cue(vec2 uv, vec4 sharp, vec4 blurred) {
     else if (m == 2) { wH *= 1.7; wA *= 1.6; wCe *= 0.4; }
     else if (m == 3) { wCe *= 2.0; wH *= 0.3; wD *= 1.5; }
     else if (m == 4) { wH *= 1.3; wT *= 1.2; wL *= 0.4; }
-    float wSum = wH + wT + wA + wD + wL + wC + wCe + 1.0;
+    else if (m == 5) { wCe *= 1.8; wD *= 1.6; wH *= 0.4; }
+    else if (m == 6) { wH *= 1.8; wA *= 1.7; wCe *= 0.3; }
+    else if (m == 7) { wT *= 1.4; wD *= 1.4; wA *= 1.2; wL *= 0.5; }
+    float wSum = wH + wT + wA + wD + wL + wC + wCe + 12.0;
     float depth = (heightCue * wH + detail * wT + (1.0 - aerialCue) * wA +
-             clamp(1.0 - detail * 1.6, 0.0, 1.0) * wD * 0.35 +
-             detail * wD * 0.65 + lum * wL + satS * wC +
+             focusCue * wD + lum * wL + satS * wC +
              centreCue * wCe) / wSum;
     depth = mix(depth, blum * 0.55 + heightCue * 0.45,
                 clamp(baseResolution * 0.06, 0.0, 0.2));
@@ -184,6 +188,14 @@ vec4 aurea_main(vec2 uv) {
     vec4 sharp = fx_straight(fx_src(uv));
     vec4 blurred = fx_straight(textureLod(fxa, uv, 0.0));
     float raw = ds_cue(uv, sharp, blurred);
+    if (temporalStabilize > 0.5) {
+        vec4 hist = fx_straight(textureLod(aurea_history, uv, 0.0));
+        if (hist.a > 0.01) {
+            float prevRaw = ds_cue(uv, hist, blurred);
+            float similar = exp(-length(hist.rgb - sharp.rgb) * 5.0);
+            raw = mix(raw, prevRaw, 0.45 * similar);
+        }
+    }
     // Colour-guided joint bilateral smoothing: depth edges snap to
     // image edges instead of bleeding across objects.
     float radius = (2.0 + subpixelSmoothing * 0.10) *
@@ -241,8 +253,6 @@ vec4 aurea_main(vec2 uv) {
     } else {
         depth = clamp(depth * depthMultiplier, 0.0, 1.0);
     }
-    if (temporalStabilize > 0.5)
-        depth = floor(depth * 48.0 + 0.5) / 48.0;
     depth = pow(clamp(depth, 0.0, 1.0), max(depthGamma, 0.05));
     depth = mix(depth, clamp(depthCurve(depth), 0.0, 1.0),
                 curveAmount * 0.01);

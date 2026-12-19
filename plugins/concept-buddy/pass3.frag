@@ -258,29 +258,41 @@ float bk_seg_dist(vec2 p, vec2 a, vec2 b) {
     return length(pa - ba * h);
 }
 
-vec3 cb_kuwahara(vec2 uv, vec3 centre, float orient) {
-    float r = max(brushSize, 1.0);
+vec3 b3_kuwahara(sampler2D tex, vec2 uv, vec3 centre, float r,
+                 float orient, float stretch) {
+    // Generalised Kuwahara: 8 sectors x 3 taps, proper per-sector
+    // variance, soft (inverse-variance) sector weighting instead of
+    // a hard pick, so painterly regions do not show sector seams.
+    // Sectors stretch along the edge tangent when orient is given.
     vec3 sum = vec3(0.0); float wsum = 0.0;
-    float stretch = 1.0 + brushStretch * 0.02;
+    vec2 along = vec2(cos(orient), sin(orient));
     for (int i = 0; i < 8; ++i) {
         float a = float(i) * 0.78539816;
         vec2 dir = vec2(cos(a), sin(a));
-        vec2 along = vec2(cos(orient), sin(orient));
         float align = abs(dot(dir, along));
-        float rr = r * mix(1.0, stretch, align) *
-                   mix(1.0, 0.55, (1.0 - align) *
-                       brushStretch * 0.01);
-        vec3 s1 = fx_straight(textureLod(fxa,
-                    uv + fx_uv(dir * rr * 0.55), 0.0)).rgb;
-        vec3 s2 = fx_straight(textureLod(fxa,
-                    uv + fx_uv(dir * rr), 0.0)).rgb;
-        vec3 sector = (s1 + s2) * 0.5;
-        float variance = length(s2 - s1) +
-                         length(sector - centre) * 0.6;
-        float w = 1.0 / (1.0 + pow(variance * 8.5, 2.0));
-        sum += sector * w; wsum += w;
+        float rr = r * mix(1.0, stretch, align)
+                 * mix(1.0, 0.6, (1.0 - align) * clamp(stretch - 1.0,
+                                                        0.0, 1.0));
+        vec3 s1 = fx_straight(textureLod(tex,
+                      uv + fx_uv(dir * rr * 0.38), 0.0)).rgb;
+        vec3 s2 = fx_straight(textureLod(tex,
+                      uv + fx_uv(dir * rr * 0.72), 0.0)).rgb;
+        vec3 s3 = fx_straight(textureLod(tex,
+                      uv + fx_uv(dir * rr), 0.0)).rgb;
+        vec3 mean = (s1 + s2 + s3) / 3.0;
+        float var = (dot(s1 - mean, s1 - mean)
+                   + dot(s2 - mean, s2 - mean)
+                   + dot(s3 - mean, s3 - mean)) / 3.0
+                  + dot(mean - centre, mean - centre) * 0.35;
+        float w = 1.0 / (1.0 + var * 260.0);
+        w *= w;
+        sum += mean * w; wsum += w;
     }
     return sum / max(wsum, 1e-5);
+}
+vec3 cb_kuwahara(vec2 uv, vec3 centre, float orient) {
+    return b3_kuwahara(fxa, uv, centre, max(brushSize, 1.0), orient,
+                       1.0 + brushStretch * 0.022);
 }
 vec4 v3_core(vec2 uv) {
     vec4 orig = fx_straight(fx_src(uv));
@@ -330,18 +342,63 @@ vec4 v3_core(vec2 uv) {
               triToneAmount * 0.006 *
               clamp(promptStrength * 0.01, 0.0, 1.8));
     int ps = int(floor(promptStyle + 0.5));
+    // Prompt-look presets (shader approximation of a style prompt):
+    // each look is a distinct hue/saturation/flatten/split-tone
+    // recipe, scaled by Prompt Strength.
+    float pSat = 1.08; float pHue = 0.0; float pFlat = 0.25;
+    float pLift = 0.0; float pContrast = 1.06;
+    vec3 pShadow = vec3(0.03, 0.07, 0.11);
+    vec3 pHigh = vec3(1.0, 0.78, 0.52);
+    if (ps == 1) { pSat = 1.32; pFlat = 0.85; pContrast = 1.12;
+                   pShadow = vec3(0.10, 0.12, 0.34);
+                   pHigh = vec3(1.0, 0.93, 0.86); }
+    else if (ps == 2) { pSat = 1.20; pHue = 0.018; pFlat = 0.55;
+                        pShadow = vec3(0.11, 0.07, 0.04);
+                        pHigh = vec3(0.99, 0.86, 0.62); }
+    else if (ps == 3) { pSat = 1.48; pHue = -0.045; pFlat = 0.5;
+                         pContrast = 1.18;
+                         pShadow = vec3(0.02, 0.05, 0.20);
+                         pHigh = vec3(1.0, 0.36, 0.86); }
+    else if (ps == 4) { pSat = 0.88; pFlat = 0.65; pLift = 0.10;
+                         pContrast = 0.92;
+                         pShadow = vec3(0.34, 0.40, 0.52);
+                         pHigh = vec3(0.99, 0.97, 0.91); }
+    else if (ps == 5) { pSat = 1.24; pHue = 0.028; pFlat = 0.6;
+                         pShadow = vec3(0.06, 0.11, 0.17);
+                         pHigh = vec3(1.0, 0.79, 0.45); }
+    else if (ps == 6) { pSat = 1.34; pFlat = 0.92; pContrast = 1.16;
+                         pShadow = vec3(0.03, 0.03, 0.07);
+                         pHigh = vec3(1.0, 0.96, 0.81); }
+    else if (ps == 7) { pSat = 1.26; pHue = 0.04; pFlat = 0.58;
+                         pShadow = vec3(0.17, 0.08, 0.10);
+                         pHigh = vec3(1.0, 0.73, 0.32); }
+    else if (ps == 8) { pSat = 0.58; pFlat = 0.55; pContrast = 1.14;
+                         pShadow = vec3(0.015, 0.025, 0.045);
+                         pHigh = vec3(0.74, 0.77, 0.85); }
+    else if (ps == 9) { pSat = 0.82; pFlat = 0.68; pLift = 0.14;
+                         pContrast = 0.88;
+                         pShadow = vec3(0.40, 0.36, 0.50);
+                         pHigh = vec3(1.0, 0.89, 0.93); }
+    float pK = clamp(promptStrength * 0.01, 0.0, 1.6);
     vec3 hsv = fx_rgb2hsv(fx_srgb(max(rgb, vec3(0.0))));
-    if (ps == 1) hsv.y = clamp(hsv.y * 1.25, 0.0, 1.0);
-    else if (ps == 3) {
-        hsv.x = fract(hsv.x + 0.06 + sin(animT * 0.7) * 0.03 *
-                      loopAmount * 0.01);
-        hsv.y = clamp(hsv.y * 1.4, 0.0, 1.0);
-    } else if (ps == 4) hsv.y = clamp(hsv.y * 0.9, 0.0, 1.0);
-    else if (ps == 6) hsv.y = clamp(hsv.y * 1.3, 0.0, 1.0);
-    else if (ps == 8) hsv.y = clamp(hsv.y * 0.6, 0.0, 1.0);
-    else if (ps == 9) hsv.y = clamp(hsv.y * 0.85, 0.0, 1.0);
+    hsv.x = fract(hsv.x + pHue * pK
+                  + (ps == 3 ? sin(animT * 0.7) * 0.02
+                               * loopAmount * 0.01 : 0.0));
+    hsv.y = clamp(hsv.y * mix(1.0, pSat, clamp(pK, 0.0, 1.0)),
+                  0.0, 1.0);
     rgb = fx_lin(fx_hsv2rgb(hsv));
-    vec2 np = fx_px(uv) * 0.05 + seedVal * 0.613 + animT * 0.9;
+    float pLum = clamp(fx_luma(rgb), 0.0, 1.0);
+    vec3 split = mix(fx_lin(pShadow), fx_lin(pHigh),
+                     pow(pLum, 0.62)) * (0.22 + pLum * 1.2);
+    rgb = mix(rgb, split, pFlat * 0.34 * pK);
+    rgb = (rgb - 0.18) * mix(1.0, pContrast, clamp(pK, 0.0, 1.0))
+        + 0.18 + pLift * pK * 0.12;
+    rgb = max(rgb, vec3(0.0));
+    vec2 tang2 = vec2(cos(orient), sin(orient));
+    vec2 norm2 = vec2(-tang2.y, tang2.x);
+    vec2 np = vec2(dot(fx_px(uv), tang2) * 0.018,
+                   dot(fx_px(uv), norm2) * 0.09)
+            + seedVal * 0.613 + animT * 0.9;
     float detailNoise = fx_fbm(np, 4);
     rgb *= 1.0 + (detailNoise - 0.5) * detailAmount * 0.008 *
            (0.4 + edge);

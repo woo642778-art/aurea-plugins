@@ -110,11 +110,42 @@ float fx_voronoi(vec2 q_p, out vec2 q_id, out float q_edge) {
     return sqrt(q_f1);
 }
 
+// ---- Optical Flares core (own maths) ----
+// Multi-element lens model: HDR hot core, two-lobe glow with veiling
+// glare, tapered anamorphic streak with chromatic split, diffraction
+// rays, rainbow-fringed halo ring, polygonal iris ghosts plus smaller
+// secondary reflections along the flare-centre axis, a large coated orb
+// and lens dirt lit by the glow. Brightness is modulated by the source
+// luminance at the flare position and by off-screen distance, so the
+// flare dies naturally when its light is occluded or leaves frame.
 float of_poly_dist(vec2 p, float r, float sides, float rot) {
     vec2 q = fx_rot(p, -rot);
     float seg = 6.2831853 / sides;
     float a = mod(atan(q.y, q.x), seg) - seg * 0.5;
     return length(q) * cos(a) - r * cos(seg * 0.5);
+}
+vec3 of_coat(vec3 base, float q_hue, float q_sat) {
+    vec3 hsv = fx_rgb2hsv(max(base, vec3(0.0)));
+    hsv.x = fract(hsv.x + q_hue);
+    hsv.y = clamp(hsv.y * q_sat, 0.0, 1.0);
+    hsv.z = max(hsv.z, 0.55);
+    return fx_hsv2rgb(hsv);
+}
+float of_src_lum(vec2 fpPx) {
+    float s = 0.0;
+    for (int i = 0; i < 5; ++i) {
+        vec2 off = i == 0 ? vec2(0.0)
+                 : vec2(i == 1 || i == 2 ? (i == 1 ? 14.0 : -14.0) : 0.0,
+                        i >= 3 ? (i == 3 ? 14.0 : -14.0) : 0.0);
+        vec4 c = fx_straight(fx_src(fx_uv(fpPx + off)));
+        s += fx_luma(c.rgb) * c.a;
+    }
+    return s * 0.2;
+}
+float of_streak_prof(float y, float th) {
+    return exp(-pow(y / th, 2.0))
+         + 0.42 * exp(-pow(y / (th * 3.4), 2.0))
+         + 0.10 * exp(-abs(y) / (th * 9.0));
 }
 vec2 of_flare_px() {
     if (positionMode > 0.5 && aurea_layer_valid(lightLayer)) {
@@ -136,18 +167,20 @@ vec4 aurea_main(vec2 uv) {
     vec2 p = fx_px(uv);
     vec2 fp = of_flare_px();
     vec2 cp = fx_px(centerPos);
-    float sc = flareScale / 100.0;
+    float res = clamp(aurea.region.w / 1080.0, 0.45, 2.0);
+    float sc = (flareScale / 100.0) * res;
+    float tAnim = aurea.time.x * animSpeed;
     float flick = 1.0 - (flickerAmt / 100.0) * 0.6 *
         (0.5 + 0.5 * sin(aurea.time.x * flickerSpeed * 6.2831 +
          fx_noise(vec2(aurea.time.x * flickerSpeed * 1.7,
                        float(seed))) * 16.0));
-    float bright = (flareBrightness / 100.0) * flick;
-    // Fade as the source leaves the frame; obscuration samples the
-    // foreground matte around the source point.
     vec2 outside = max(-fp, fp - aurea.region.zw);
-    float edge = 1.0 - smoothstep(0.0, max(edgeFade, 1.0),
+    float edge = 1.0 - smoothstep(0.0, max(edgeFade * res, 1.0),
                                   max(outside.x, outside.y));
-    float obscure = 1.0;
+    // Occlusion: an explicit matte wins; otherwise the luminance under
+    // the light modulates brightness with a floor, so a generated flare
+    // over a dark plate still reads but dims behind foreground.
+    float obscure;
     if (obscureLayer_connected) {
         vec2 fuv = aurea_layer_uv(fx_uv(fp));
         float a = 0.0;
@@ -156,124 +189,186 @@ vec4 aurea_main(vec2 uv) {
             a += textureLod(obscureLayer, fuv + off, 0.0).a;
         }
         obscure = 1.0 - clamp(a / 9.0, 0.0, 1.0) * (obscureAmt / 100.0);
+    } else {
+        float lumAt = of_src_lum(fp);
+        obscure = mix(0.62, 1.28, smoothstep(0.015, 0.5, lumAt));
+        obscure = mix(1.0, obscure, clamp(obscureAmt / 100.0, 0.0, 1.0));
     }
-    bright *= edge * obscure;
+    float bright = (flareBrightness / 100.0) * flick * edge * obscure;
     vec2 d = p - fp;
     float dist = length(d);
+    float ang = atan(d.y, d.x);
     vec3 tint = fx_straight(flareColor).rgb;
     vec3 light = vec3(0.0);
-    // Glow: two-lobe falloff (tight + veiling) so it reads as light in
-    // glass, not a radial gradient disc.
+
+    // Glow: tight lobe + wide lobe + veiling glare, warming toward the
+    // core and cooling outward like coated glass.
+    float gs = max(glowSize * sc, 1.0);
     if (glowBright > 0.5) {
-        float gs = max(glowSize * sc, 1.0);
-        float g = exp(-pow(dist / (gs * 0.34), 1.7)) * 0.85 +
-                  exp(-dist / (gs * 1.15)) * 0.4;
-        light += fx_straight(glowColor).rgb * g *
-                 (glowBright / 100.0) * 0.62;
+        float g = 0.90 * exp(-pow(dist / (gs * 0.30), 1.6))
+                + 0.38 * exp(-dist / (gs * 0.85))
+                + 0.10 * exp(-dist / (gs * 2.2));
+        vec3 gc = fx_straight(glowColor).rgb;
+        gc = mix(gc * vec3(1.08, 0.98, 0.88),
+                 gc * vec3(0.72, 0.84, 1.18),
+                 clamp(dist / gs, 0.0, 1.0));
+        light += gc * g * (glowBright / 100.0) * 0.34;
     }
-    // Hot core.
+    // Hot core: HDR centre, exponential shoulder, power-law skirt.
     {
         float cs = max(coreSize * sc, 0.5);
-        float core = exp(-pow(dist / cs, 2.0)) +
-                     0.35 * exp(-dist / (cs * 2.6));
+        float core = 2.2 * exp(-pow(dist / (cs * 0.42), 2.0))
+                   + 0.75 * exp(-dist / (cs * 0.90))
+                   + 0.30 / (1.0 + pow(dist / (cs * 1.6), 2.2));
         light += fx_straight(coreColor).rgb * core *
-                 (coreBright / 100.0) * 0.8;
+                 (coreBright / 100.0) * 0.55;
     }
-    // Anamorphic streak: thin anisotropic gaussian, tapered ends, slight
-    // breakup along its length.
+    // Anamorphic streak: long power-tapered line, three-lobe cross
+    // profile, per-channel offset for the chromatic split, slow
+    // intensity breakup along its length, faint perpendicular ghost.
     if (streakOn > 0.5) {
         vec2 sd = fx_rot(d, -(streakAngle + rotationOffset));
         float len = max(streakLength * sc, 1.0);
         float th = max(streakThick * sc, 0.3);
-        float along = exp(-pow(sd.x / (len * 0.5), 2.4));
-        float across = exp(-pow(sd.y / th, 2.0)) +
-                       0.3 * exp(-pow(sd.y / (th * 3.2), 2.0));
-        float breakup = 0.82 + 0.18 *
-            fx_noise(vec2(sd.x / 140.0 + float(seed),
-                          aurea.time.x * animSpeed * 0.7));
-        light += fx_straight(streakColor).rgb * along * across *
-                 breakup * (streakBright / 100.0) * 0.85;
+        float along = 1.0 / (1.0 + pow(abs(sd.x) / (len * 0.32), 2.6));
+        vec3 prof = vec3(of_streak_prof(sd.y + th * 0.85, th),
+                         of_streak_prof(sd.y, th),
+                         of_streak_prof(sd.y - th * 0.85, th));
+        float breakup = 0.86 + 0.14 *
+            fx_noise(vec2(sd.x / 160.0 + float(seed), tAnim * 0.6));
+        vec3 scol = fx_straight(streakColor).rgb;
+        light += scol * prof * along * breakup *
+                 (streakBright / 100.0) * 0.62;
+        float alongV = 1.0 / (1.0 + pow(abs(sd.y) / (len * 0.10), 2.6));
+        light += scol * of_streak_prof(sd.x, th * 1.6) * alongV *
+                 (streakBright / 100.0) * 0.07;
     }
-    // Starburst rays with per-ray random lengths.
+    // Diffraction rays: primary blades with per-ray length variation
+    // plus a finer interleaved set, power-law radial falloff.
     if (raysBright > 0.5) {
-        float ang = atan(d.y, d.x) + rotationOffset;
         float n = float(int(clamp(raysCount, 2.0, 40.0)));
-        float rayId = floor((ang / 6.2831853 + 0.5) * n);
-        float rnd = 0.55 + 0.75 * fx_hash(vec2(rayId, float(seed)));
-        float blade = pow(abs(cos(ang * n * 0.5)), raysSharp * 6.0);
+        float a2 = ang + rotationOffset;
+        float rayId = floor((a2 / 6.2831853 + 0.5) * n);
+        float rnd = 0.55 + 0.8 * fx_hash(vec2(rayId, float(seed)));
+        float blade = pow(abs(cos(a2 * n * 0.5)), raysSharp * 7.0)
+                    + 0.55 * pow(abs(cos(a2 * n * 0.5 + 1.5708)),
+                                 raysSharp * 16.0);
         float rl = max(raysLength * sc * rnd, 1.0);
-        float fall = exp(-dist / (rl * 0.42)) *
-                     smoothstep(rl, rl * 0.25, dist);
+        float fall = exp(-dist / (rl * 1.05)) /
+                     (1.0 + pow(dist / (rl * 0.34), 2.0));
         light += fx_straight(raysColor).rgb * blade * fall *
-                 (raysBright / 100.0) * 0.75;
+                 (raysBright / 100.0) * 0.85;
     }
-    // Halo ring with chromatic fringe.
+    // Halo ring: sharp inner ring + soft outer ring, RGB rings offset
+    // radially for the rainbow fringe, angular coating variation.
     if (haloBright > 0.5) {
         float hr = haloRadius * sc;
         float hw = max(haloWidth * sc, 0.5);
-        float ring = exp(-pow((dist - hr) / hw, 2.0));
-        vec3 hc = fx_straight(haloColor).rgb;
-        float fringe = clamp((dist - hr) / hw, -1.0, 1.0);
-        hc *= vec3(1.0 + fringe * 0.35, 1.0, 1.0 - fringe * 0.35);
-        light += hc * ring * (haloBright / 100.0) * 0.7;
+        vec3 rings = vec3(
+            exp(-pow((dist - hr + hw * 0.38) / (hw * 0.60), 2.0)),
+            exp(-pow((dist - hr) / (hw * 0.60), 2.0)),
+            exp(-pow((dist - hr - hw * 0.38) / (hw * 0.60), 2.0)));
+        float soft = exp(-pow((dist - hr) / (hw * 1.9), 2.0));
+        float coat = 0.72 + 0.28 * cos(ang * 2.0 + rotationOffset * 2.0)
+                   + 0.18 * fx_noise(vec2(cos(ang), sin(ang)) * 2.4
+                                     + float(seed));
+        vec3 hc = of_coat(fx_straight(haloColor).rgb,
+                          clamp((dist - hr) / (hw * 3.0), -1.0, 1.0) * 0.08,
+                          1.3);
+        light += hc * (rings + vec3(soft * 0.35)) * coat *
+                 (haloBright / 100.0) * 0.42;
     }
-    // Iris ghosts along the optical axis: centre + k*(centre - source),
-    // polygonal aperture shape, bright rim, soft fill, chromatic rim,
-    // per-ghost size/hue variation, weaker near the centre.
+    // Iris ghosts on the optical axis. Non-uniform spacing, mixed disc
+    // and polygonal aperture shapes, bright coated rims, per-ghost hue,
+    // then a second set of small offset secondary reflections.
     if (ghostOn > 0.5) {
         vec2 axis = cp - fp;
+        vec2 axisN = axis / max(length(axis), 1.0);
+        vec2 perp = vec2(-axisN.y, axisN.x);
         int n = int(clamp(ghostCount, 1.0, 16.0));
         float sides = float(int(clamp(ghostSides, 3.0, 12.0)));
-        float soft = mix(2.0, 42.0, ghostSoft / 100.0);
+        vec3 gbase = fx_straight(ghostColor).rgb;
         for (int i = 0; i < 16; ++i) {
             if (i >= n) break;
             float fi = float(i);
-            float k = (fi + 0.5) / float(n) * ghostSpread * 1.35 - 0.18;
+            float tt = n > 1 ? fi / float(n - 1) : 0.5;
+            float h1 = fx_hash(vec2(fi * 3.1, float(seed)));
+            float h2 = fx_hash(vec2(fi * 7.7 + 4.0, float(seed)));
+            float h3 = fx_hash(vec2(fi * 13.3 + 9.0, float(seed)));
+            float k = mix(-0.10, ghostSpread, pow(tt, 1.12))
+                    + (h1 - 0.5) * 0.07;
             vec2 gp = cp + axis * k;
-            float hrnd = fx_hash(vec2(fi * 3.1, float(seed)));
-            float gr = max(ghostSize * sc *
-                           (0.45 + 1.15 * hrnd) *
-                           (0.7 + 0.5 * abs(k)), 1.0);
+            vec2 gout = max(-gp, gp - aurea.region.zw);
+            float gfade = 1.0 - smoothstep(0.0, 420.0 * res,
+                                           max(gout.x, gout.y));
+            if (gfade < 0.01) continue;
+            float gr = max(ghostSize * sc * (0.34 + 1.45 * h2) *
+                           (0.72 + 0.5 * abs(k)), 1.0);
             vec2 gd = p - gp;
-            if (length(gd) > gr * 2.4) continue;
-            float pd = of_poly_dist(gd, gr, sides,
-                                    rotationOffset + hrnd * 0.8);
-            float fill = smoothstep(soft, -soft, pd);
-            float rim = exp(-pow(pd / max(soft * 0.55, 1.0), 2.0));
-            vec3 gc = fx_straight(ghostColor).rgb;
-            vec3 ghsv = fx_rgb2hsv(max(gc, vec3(0.0)));
-            ghsv.x = fract(ghsv.x + (hrnd - 0.5) * 0.22);
-            gc = fx_hsv2rgb(ghsv);
-            float chroma = ghostChroma / 100.0;
-            vec3 rimCol = gc * vec3(1.0 + chroma * 0.5, 1.0,
-                                    1.0 + chroma * 0.9);
+            if (length(gd) > gr * 2.6) continue;
+            float soft = mix(2.5 * res, gr * 0.55, ghostSoft / 100.0)
+                       * (0.5 + h3);
+            float pdPoly = of_poly_dist(gd, gr, sides,
+                                        rotationOffset + h1 * 0.9);
+            float pdDisc = length(gd) - gr;
+            float pd = mix(pdDisc, pdPoly, step(0.38, h3));
+            float fill = 1.0 - smoothstep(-soft, soft, pd);
+            float rim = exp(-pow(pd / max(soft * 0.45, 1.2), 2.0));
+            float inner = 0.45 + 0.55 *
+                smoothstep(-gr, -gr * 0.1, pd);
+            float blades = 0.86 + 0.14 *
+                cos(atan(gd.y, gd.x) * sides + rotationOffset);
+            vec3 gc = of_coat(gbase, (h1 - 0.5) * 0.34 + fi * 0.04, 1.35);
+            vec3 rimCol = of_coat(gc, (ghostChroma / 100.0) * 0.16, 1.5);
             float strength = (ghostBright / 100.0) *
-                (0.35 + 0.65 * smoothstep(0.0, 0.55, abs(k))) /
-                (1.0 + fi * 0.14);
-            light += (gc * fill * 0.34 + rimCol * rim * 0.85) * strength;
+                (0.45 + 0.95 * h3) / (1.0 + fi * 0.10) * gfade;
+            light += (gc * fill * inner * blades * 0.30
+                    + rimCol * rim * 0.85) * strength * 0.55;
+            // Secondary reflection: small, offset off-axis, sharper.
+            vec2 sp = gp + axis * 0.055 + perp * (h2 - 0.5) * 64.0 * sc;
+            float sr = gr * (0.16 + 0.22 * h1);
+            vec2 sdd = p - sp;
+            if (length(sdd) < sr * 3.0) {
+                float spd = of_poly_dist(sdd, sr, sides,
+                                         rotationOffset - h2);
+                float sfill = 1.0 - smoothstep(-sr * 0.35, sr * 0.35, spd);
+                float srim = exp(-pow(spd / max(sr * 0.16, 1.0), 2.0));
+                light += of_coat(gbase, (h2 - 0.5) * 0.5, 1.5) *
+                         (sfill * 0.22 + srim * 0.7) * strength * 0.30;
+            }
         }
     }
-    // Large soft orb on the axis.
+    // Large coated orb past the centre: gradient fill, rainbow rim.
     {
         vec2 op = cp + (cp - fp) * orbPosition;
         float od = length(p - op);
         float os = max(orbSize * sc, 1.0);
-        float orb = exp(-pow(od / os, 2.0)) * 0.8 +
-                    exp(-pow(abs(od - os * 0.82) / (os * 0.16), 2.0)) * 0.5;
-        light += fx_straight(orbColor).rgb * orb *
-                 (orbBright / 100.0) * 0.55;
+        float fill = exp(-pow(od / os, 2.0));
+        vec3 rim = vec3(
+            exp(-pow((od - os * 0.80) / (os * 0.13), 2.0)),
+            exp(-pow((od - os * 0.86) / (os * 0.13), 2.0)),
+            exp(-pow((od - os * 0.92) / (os * 0.13), 2.0)));
+        vec3 oc = fx_straight(orbColor).rgb;
+        light += oc * (fill * 0.5 + rim * 0.65) *
+                 (orbBright / 100.0) * 0.5;
     }
-    // Lens dirt: cellular specks lit by the glow falloff.
+    // Lens dirt: cellular specks and smudge sparkle, lit by the glow.
     if (dirtAmt > 0.5) {
-        vec2 dp = p / max(dirtScale, 1.0) + vec2(float(seed) * 5.3);
+        vec2 dp = p / max(dirtScale * res, 1.0) + vec2(float(seed) * 5.3);
         vec2 id; float edgeD;
         float cd = fx_voronoi(dp, id, edgeD);
-        float speck = smoothstep(0.42, 0.05, cd) *
-                      step(0.45, fx_hash(id + float(seed)));
-        float lit = exp(-dist / max(glowSize * sc * 0.9, 1.0));
-        light += tint * speck * lit * (dirtAmt / 100.0) * 0.5;
+        float speck = (1.0 - smoothstep(0.04, 0.40, cd)) *
+                      step(0.42, fx_hash(id + float(seed)));
+        float smudge = smoothstep(0.55, 0.95,
+            fx_fbm(p / (dirtScale * res * 2.6) + float(seed), 4));
+        float lit = exp(-dist / max(gs * 0.8, 1.0));
+        light += tint * (speck * 0.85 + smudge * speck * 0.9
+                         + smudge * 0.10) * lit *
+                 (dirtAmt / 100.0) * 0.55;
     }
     light *= tint * bright;
-    float alpha = clamp(fx_luma(light) * 1.15, 0.0, 1.0);
+    // Gentle highlight rolloff keeps colour in the core shoulder.
+    light = light / (1.0 + max(light - vec3(1.7), vec3(0.0)) * 0.30);
+    float alpha = clamp(fx_luma(light) * 1.2, 0.0, 1.0);
     return vec4(light, alpha);
 }

@@ -163,23 +163,31 @@ float bk_depth(vec2 uv, vec4 orig, vec4 blurred, vec4 wide,
     float lum = clamp(fx_luma(orig.rgb), 0.0, 1.0);
     float blum = clamp(fx_luma(blurred.rgb), 0.0, 1.0);
     float wlum = clamp(fx_luma(wide.rgb), 0.0, 1.0);
+    // focus/blur estimate: local detail energy vs the blurred plate, plus
+    // saturation loss under blur (defocused areas lose both)
     float detail = clamp(abs(lum - blum) * 5.0, 0.0, 1.0);
+    float sat = clamp(length(orig.rgb - vec3(lum)) * 2.2, 0.0, 1.0);
+    float bsat = clamp(length(blurred.rgb - vec3(blum)) * 2.2, 0.0, 1.0);
+    float focus = clamp(detail * 0.75 + max(sat - bsat, 0.0) * 0.8, 0.0, 1.0);
     float surround = clamp(abs(blum - wlum) * 3.5, 0.0, 1.0);
-    float chroma = clamp(length(orig.rgb - vec3(lum)) * 2.2, 0.0, 1.0);
+    float chroma = sat;
+    // aerial perspective: distant areas veil toward blue and desaturate
+    float veil = clamp((wide.b - wide.r) * 2.0 + 0.5, 0.0, 1.0);
+    float aerial = clamp(1.0 - veil * 0.55 - (1.0 - bsat) * 0.25, 0.0, 1.0);
     vec2 rp = (uv - vec2(0.5)) * vec2(bk_aspect(), 1.0);
-    float radial = 1.0 - clamp(length(rp) * 1.25, 0.0, 1.0);
+    float radial = exp(-dot(rp, rp) * 2.2);
     float vertical = clamp(uv.y, 0.0, 1.0);
     int src = int(floor(srcMode + 0.5));
-    float depth = clamp(blum * 0.34 + detail * 0.30 + surround * 0.14 +
-                        radial * 0.22 + vertical * 0.12 +
-                        chroma * 0.08, 0.0, 1.0);
+    float depth = clamp(blum * 0.22 + focus * 0.30 + surround * 0.12 +
+                        radial * 0.20 + vertical * 0.14 +
+                        chroma * 0.10 + aerial * 0.10 - 0.06, 0.0, 1.0);
     if (src == 1) depth = lum;
     else if (src == 2) depth = clamp(blum * 0.55 + detail * 0.6, 0.0, 1.0);
     else if (src == 3) depth = radial;
     else if (src == 4) depth = vertical;
     else if (src == 5) depth = chroma;
     else if (src == 6) depth = orig.a;
-    depth = mix(depth, orig.a, (1.0 - orig.a) * 0.0 + step(0.999, orig.a) * 0.0);
+    depth = mix(depth, 0.0, (1.0 - orig.a) * 0.85);  // transparent = far
     float lo = farP * 0.01; float hi = nearP * 0.01;
     depth = clamp((depth - lo) / max(hi - lo, 0.01), 0.0, 1.0);
     depth = pow(depth, max(dGamma, 0.05));
@@ -356,6 +364,9 @@ vec4 v3_core(vec2 uv) {
     }
     vec3 rgb = sum / max(wsum, 1e-5);
     float blurMix = smoothstep(0.5, 7.0, myRadius);
+    // very large CoC: blend the scaled wide plate in so the gather does
+    // not go noisy/sparse at big radii
+    rgb = mix(rgb, wide.rgb, smoothstep(16.0, 42.0, myRadius) * 0.4);
     rgb = mix(orig.rgb, rgb, blurMix);
     if (focusClarityEnable > 0.5) {
         float clarity = exp(-abs(coc) * focusClarityAmount * 0.012);

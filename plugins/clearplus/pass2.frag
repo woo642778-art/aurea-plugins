@@ -268,5 +268,23 @@ vec3 vm_post(vec3 rgb, vec2 uv, vec4 glowTex) {
 }
 
 vec4 aurea_main(vec2 uv) {
-    return fx_blur_tex(fxa, uv, darkRadius, 28);
+    // B2 guided refinement of the dark channel: edge-aware (joint
+    // bilateral guided by source luma) instead of a plain blur, which
+    // bled transmission across depth edges and caused halos. The dark
+    // value rides in alpha; mean colour in rgb (premultiplied by it).
+    vec4 centre = textureLod(fxa, uv, 0.0);
+    float guide0 = fx_luma(fx_straight(fx_src(uv)).rgb);
+    vec4 acc = centre * 2.0; float wsum = 2.0;
+    float rad = max(darkRadius, 1.0);
+    for (int i = 0; i < 24; ++i) {
+        float t = (float(i) + 0.5) / 24.0;
+        float ang = float(i) * 2.39996323;
+        vec2 off = fx_uv(vec2(cos(ang), sin(ang)) * rad * sqrt(t));
+        vec4 s = textureLod(fxa, uv + off, 0.0);
+        float guide = fx_luma(fx_straight(fx_src(uv + off)).rgb);
+        float dg = (guide - guide0) * (2.0 + haloSuppress * 0.08);
+        float w = exp(-2.0 * t) * exp(-dg * dg);
+        acc += s * w; wsum += w;
+    }
+    return acc / max(wsum, 0.001);
 }

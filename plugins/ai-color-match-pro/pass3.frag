@@ -305,23 +305,28 @@ void cm_style_target(out vec3 mean, out vec3 std, out vec3 sh,
 vec4 v3_core(vec2 uv) {
     vec4 orig = fx_straight(fx_src(uv));
     vec4 blurredSrc = fx_straight(textureLod(fxa, uv, 0.0));
-    int grid = quality < 0.5 ? 3 : (quality < 1.5 ? 4 : 5);
+    // Sampled-grid statistics over the downscaled passes (fxa/fxb
+    // are 0.25-scale, so each tap already averages a neighbourhood).
+    int grid = quality < 0.5 ? 4 : (quality < 1.5 ? 6 : 8);
     vec3 srcMean = vec3(0.0); vec3 srcSq = vec3(0.0);
     vec3 refMean = vec3(0.0); vec3 refSq = vec3(0.0);
     vec3 srcSh = vec3(0.0); vec3 refSh = vec3(0.0);
     vec3 srcMid = vec3(0.0); vec3 refMid = vec3(0.0);
     vec3 srcHi = vec3(0.0); vec3 refHi = vec3(0.0);
     float wSh = 0.0; float wMid = 0.0; float wHi = 0.0; float wSum = 0.0;
+    float wShR = 0.0; float wMidR = 0.0; float wHiR = 0.0;
+    float wSumR = 0.0;
     float srcHist[8]; float refHist[8];
-    vec3 srcPal[6]; vec3 refPal[6]; float palW[6];
+    vec3 srcPal[6]; vec3 refPal[6]; float palW[6]; float palWR[6];
     for (int i = 0; i < 8; ++i) { srcHist[i] = 0.0; refHist[i] = 0.0; }
     for (int i = 0; i < 6; ++i) {
-        srcPal[i] = vec3(0.0); refPal[i] = vec3(0.0); palW[i] = 0.0;
+        srcPal[i] = vec3(0.0); refPal[i] = vec3(0.0);
+        palW[i] = 0.0; palWR[i] = 0.0;
     }
     float area = sampleArea * 0.01;
-    for (int gy = 0; gy < 5; ++gy) {
+    for (int gy = 0; gy < 8; ++gy) {
         if (gy >= grid) break;
-        for (int gx = 0; gx < 5; ++gx) {
+        for (int gx = 0; gx < 8; ++gx) {
             if (gx >= grid) break;
             vec2 g = (vec2(float(gx), float(gy)) + 0.5) / float(grid);
             vec2 guv = vec2(0.5) + (g - 0.5) * area;
@@ -333,49 +338,70 @@ vec4 v3_core(vec2 uv) {
             float rl0 = fx_luma(r.rgb);
             r.rgb = mix(vec3(rl0), r.rgb, referenceSaturation * 0.01);
             vec3 so = cm_to_opp(s.rgb); vec3 ro = cm_to_opp(r.rgb);
-            srcMean += so * w; srcSq += so * so * w;
-            refMean += ro * w; refSq += ro * ro * w;
+            // Alpha-weighted: transparent pixels carry no colour.
+            float wS = w * s.a; float wR = w * r.a;
+            srcMean += so * wS; srcSq += so * so * wS;
+            refMean += ro * wR; refSq += ro * ro * wR;
             float sl = clamp(fx_luma(s.rgb), 0.0, 1.0);
             float rl = clamp(fx_luma(r.rgb), 0.0, 1.0);
             int sb = int(clamp(floor(pow(sl, 0.4545) * 8.0), 0.0, 7.0));
             int rb = int(clamp(floor(pow(rl, 0.4545) * 8.0), 0.0, 7.0));
-            srcHist[sb] += w; refHist[rb] += w;
+            srcHist[sb] += wS; refHist[rb] += wR;
             float soft = max(zoneSoftness * 0.01, 0.05);
-            float zSh = (1.0 - smoothstep(0.10, 0.10 + soft * 0.5, sl)) * w;
-            float zHi = smoothstep(0.55 - soft * 0.3, 0.85, sl) * w;
-            float zMid = max(w - zSh - zHi, 0.0);
-            srcSh += s.rgb * zSh; refSh += r.rgb * zSh; wSh += zSh;
-            srcMid += s.rgb * zMid; refMid += r.rgb * zMid; wMid += zMid;
-            srcHi += s.rgb * zHi; refHi += r.rgb * zHi; wHi += zHi;
+            // Zones are classified per image: reference shadows are
+            // the reference's own dark pixels, not the pixels that
+            // happen to be dark in the source at the same position.
+            float zSh = (1.0 - smoothstep(0.10, 0.10 + soft * 0.5, sl)) * wS;
+            float zHi = smoothstep(0.55 - soft * 0.3, 0.85, sl) * wS;
+            float zMid = max(wS - zSh - zHi, 0.0);
+            float zShR = (1.0 - smoothstep(0.10, 0.10 + soft * 0.5, rl)) * wR;
+            float zHiR = smoothstep(0.55 - soft * 0.3, 0.85, rl) * wR;
+            float zMidR = max(wR - zShR - zHiR, 0.0);
+            srcSh += s.rgb * zSh; refSh += r.rgb * zShR;
+            wSh += zSh; wShR += zShR;
+            srcMid += s.rgb * zMid; refMid += r.rgb * zMidR;
+            wMid += zMid; wMidR += zMidR;
+            srcHi += s.rgb * zHi; refHi += r.rgb * zHiR;
+            wHi += zHi; wHiR += zHiR;
             vec3 hsv = fx_rgb2hsv(fx_srgb(max(s.rgb, vec3(0.0))));
             float hb = hsv.x * 6.0;
             int h0 = int(floor(hb)) % 6;
             int h1 = (h0 + 1) % 6;
             float hf = fract(hb);
-            float pw = w * smoothstep(0.08, 0.45, hsv.y);
+            float pw = wS * smoothstep(0.08, 0.45, hsv.y);
             srcPal[h0] += s.rgb * pw * (1.0 - hf);
-            refPal[h0] += r.rgb * pw * (1.0 - hf);
             srcPal[h1] += s.rgb * pw * hf;
-            refPal[h1] += r.rgb * pw * hf;
             palW[h0] += pw * (1.0 - hf); palW[h1] += pw * hf;
-            wSum += w;
+            // Reference palette binned by the reference's own hues.
+            vec3 hsvR = fx_rgb2hsv(fx_srgb(max(r.rgb, vec3(0.0))));
+            float hbR = hsvR.x * 6.0;
+            int hr0 = int(floor(hbR)) % 6;
+            int hr1 = (hr0 + 1) % 6;
+            float hfR = fract(hbR);
+            float pwR = wR * smoothstep(0.08, 0.45, hsvR.y);
+            refPal[hr0] += r.rgb * pwR * (1.0 - hfR);
+            refPal[hr1] += r.rgb * pwR * hfR;
+            palWR[hr0] += pwR * (1.0 - hfR);
+            palWR[hr1] += pwR * hfR;
+            wSum += wS; wSumR += wR;
         }
     }
-    srcMean /= wSum; refMean /= wSum;
-    vec3 srcStd = sqrt(max(srcSq / wSum - srcMean * srcMean,
-                           vec3(0.0006)));
-    vec3 refStd = sqrt(max(refSq / wSum - refMean * refMean,
-                           vec3(0.0006)));
-    srcSh /= max(wSh, 0.001); refSh /= max(wSh, 0.001);
-    srcMid /= max(wMid, 0.001); refMid /= max(wMid, 0.001);
-    srcHi /= max(wHi, 0.001); refHi /= max(wHi, 0.001);
+    srcMean /= max(wSum, 1e-4); refMean /= max(wSumR, 1e-4);
+    vec3 srcStd = sqrt(max(srcSq / max(wSum, 1e-4)
+                           - srcMean * srcMean, vec3(0.0006)));
+    vec3 refStd = sqrt(max(refSq / max(wSumR, 1e-4)
+                           - refMean * refMean, vec3(0.0006)));
+    srcSh /= max(wSh, 0.001); refSh /= max(wShR, 0.001);
+    srcMid /= max(wMid, 0.001); refMid /= max(wMidR, 0.001);
+    srcHi /= max(wHi, 0.001); refHi /= max(wHiR, 0.001);
     if (!reference_connected) {
         vec3 m; vec3 sd; vec3 sh; vec3 mid; vec3 hi;
         cm_style_target(m, sd, sh, mid, hi);
         refMean = cm_to_opp(m); refStd = vec3(sd.x, sd.y, sd.z);
         refSh = sh; refMid = mid; refHi = hi;
         for (int i = 0; i < 6; ++i) {
-            refPal[i] = mix(sh, hi, float(i) / 5.0) * max(palW[i], 0.001);
+            refPal[i] = mix(sh, hi, float(i) / 5.0)
+                      * max(palWR[i], 0.001);
         }
         for (int i = 0; i < 8; ++i) {
             float c = (float(i) + 0.5) / 8.0;
@@ -445,8 +471,8 @@ vec4 v3_core(vec2 uv) {
         float hf = fract(hb);
         vec3 palSrc = mix(srcPal[h0] / max(palW[h0], 0.001),
                           srcPal[h1] / max(palW[h1], 0.001), hf);
-        vec3 palRef = mix(refPal[h0] / max(palW[h0], 0.001),
-                          refPal[h1] / max(palW[h1], 0.001), hf);
+        vec3 palRef = mix(refPal[h0] / max(palWR[h0], 0.001),
+                          refPal[h1] / max(palWR[h1], 0.001), hf);
         float pw = paletteAmount * 0.01 *
                    mix(1.0, 0.5, paletteSoftness * 0.01) *
                    smoothstep(0.05, 0.4, hsv.y) * ts;
@@ -457,14 +483,23 @@ vec4 v3_core(vec2 uv) {
     rgb = mix(rgb, rgb + (refHi - srcHi),
               whitePointMatch * 0.005 * lum0);
     if (skinProtect > 0.5) {
-        vec3 hsv = fx_rgb2hsv(fx_srgb(max(orig.rgb, vec3(0.0))));
-        float dh = abs(hsv.x * 360.0 - skinHueCenter);
-        dh = min(dh, 360.0 - dh);
-        float skinW = (1.0 - smoothstep(skinHueWidth * 0.5,
-                                        skinHueWidth, dh)) *
-                      smoothstep(0.08, 0.3, hsv.y) *
-                      smoothstep(0.10, 0.35, hsv.z);
-        rgb = mix(rgb, orig.rgb, skinW * skinAmount * 0.01);
+        // YCbCr skin-locus ellipse (rotated by Skin Hue Center,
+        // scaled by Skin Hue Width), not a hue wedge: saturated
+        // oranges/reds outside the locus are not protected.
+        vec3 sS = fx_srgb(clamp(orig.rgb, 0.0, 1.0));
+        float sY = dot(sS, vec3(0.299, 0.587, 0.114));
+        vec2 cbcr = vec2((sS.b - sY) * 0.564, (sS.r - sY) * 0.713);
+        float rot = radians(skinHueCenter - 28.0) * 0.6;
+        vec2 ax = vec2(cos(rot - 2.214), sin(rot - 2.214));
+        vec2 dd = cbcr - vec2(-0.075, 0.095);
+        vec2 qq = vec2(dot(dd, ax), dot(dd, vec2(-ax.y, ax.x)))
+                / (vec2(0.082, 0.034)
+                   * clamp(skinHueWidth / 36.0, 0.4, 2.5));
+        float skinW = exp(-dot(qq, qq) * 1.25)
+                    * smoothstep(0.035, 0.15, sY)
+                    * (1.0 - smoothstep(0.93, 1.02, sY));
+        rgb = mix(rgb, orig.rgb,
+                  clamp(skinW, 0.0, 1.0) * skinAmount * 0.01);
     }
     rgb = mix(rgb, orig.rgb,
               highlightProtect * 0.01 * smoothstep(0.7, 1.0, lum0));

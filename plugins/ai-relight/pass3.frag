@@ -268,13 +268,24 @@ float rl_height(vec2 uv) {
     }
     vec4 src = fx_straight(fx_src(suv));
     vec4 blur = fx_straight(textureLod(fxa, suv, 0.0));
-    float form = fx_luma(blur.rgb);
-    float detail = fx_luma(src.rgb) - form;
-    float h = form * 0.85 + detail * 0.9 + src.a * 0.35;
+    vec4 wide = fx_straight(textureLod(fxb, suv, 0.0));
+    // Pseudo-height from log-luma form (highlight cliffs compressed),
+    // soft-clipped detail, alpha, and a gentle centre dome weighted
+    // by local structure so flat backgrounds stay flat. This is a
+    // luminance/depth-cue estimate, not a depth model.
+    float form = log(1.0 + fx_luma(blur.rgb) * 3.0) / 1.3863;
+    float detail = tanh((fx_luma(src.rgb) - fx_luma(blur.rgb)) * 4.0)
+                 * 0.22;
+    float structure = clamp(abs(fx_luma(blur.rgb) - fx_luma(wide.rgb))
+                            * 4.0 + abs(detail) * 1.5, 0.0, 1.0);
+    vec2 rp = (suv - vec2(0.5)) * vec2(bk_aspect(), 1.0);
+    float dome = exp(-dot(rp, rp) * 3.2) * 0.16
+               * (0.25 + 0.75 * structure);
+    float h = form * 0.78 + detail + src.a * 0.30 + dome;
     if (mt == 3) h = floor(h * 24.0 + 0.5) / 24.0;
     if (temporalEnable > 0.5) {
         float steady = clamp((temporalFrames - 2.0) / 8.0, 0.0, 1.0);
-        h = mix(h, form * 0.85 + src.a * 0.35, steady * 0.7);
+        h = mix(h, form * 0.78 + src.a * 0.30, steady * 0.7);
     }
     return h;
 }
@@ -293,6 +304,9 @@ vec3 rl_normal(vec2 uv) {
     float aspectFix = modelType > 1.5 && modelType < 2.5 ?
         1.0 : bk_aspect();
     vec2 grad = vec2(gx, gy * aspectFix) * normalStrength * 0.011;
+    // Soft-limit the gradient: silhouette/texture cliffs would
+    // otherwise become hard normal halos around every edge.
+    grad /= 1.0 + length(grad) * 0.85;
     return normalize(vec3(-grad.x, -grad.y, 1.0));
 }
 float rl_shadow(vec2 uv, vec2 lightPos, float heightHere) {
@@ -316,7 +330,7 @@ float rl_shadow(vec2 uv, vec2 lightPos, float heightHere) {
 }
 vec3 rl_light(vec2 uv, vec2 pos, float zPct, vec3 col, float inten,
               float gamma, vec3 nrm, float heightHere, float depthMask,
-              out float specOut) {
+              vec3 albedo, out float specOut) {
     vec2 delta = (pos - uv) * vec2(bk_aspect(), 1.0);
     float z = max(zPct * 0.01, 0.03);
     vec3 ldir = normalize(vec3(delta.x, delta.y, z));
@@ -337,7 +351,15 @@ vec3 rl_light(vec2 uv, vec2 pos, float zPct, vec3 col, float inten,
     float fres = 0.04 + 0.96 * pow(1.0 - ndh, 5.0);
     specOut = ggx * fres * atten * shadow * depthMask *
               inten * 0.01;
-    return col * diff * atten * shadow * depthMask * inten * 0.01;
+    // Wrap-region warm scatter on warm (skin-like) albedo: light
+    // bleeding around the terminator, gated by albedo chroma.
+    float warmGate = clamp((albedo.r - albedo.b) * 3.2, 0.0, 1.0)
+                   * clamp(albedo.r * 2.2, 0.0, 1.0);
+    vec3 sss = vec3(1.0, 0.42, 0.26)
+             * pow(clamp(1.0 - abs(ndl), 0.0, 1.0), 3.0)
+             * wrap * 0.55 * warmGate;
+    return (col * diff + sss * col) * atten * shadow * depthMask
+         * inten * 0.01;
 }
 vec4 v3_core(vec2 uv) {
     vec4 orig = fx_straight(fx_src(uv));
@@ -361,21 +383,21 @@ vec4 v3_core(vec2 uv) {
     if (light1Enabled > 0.5) {
         lightSum += rl_light(uv, light1Position, light1Z,
                              light1Color.rgb, light1Intensity,
-                             light1Gamma, nrm, heightHere, depthMask, sp);
+                             light1Gamma, nrm, heightHere, depthMask, orig.rgb, sp);
         specSum += sp;
     }
     if (light2Enabled > 0.5 || useCompLights > 0.5) {
         float k = light2Enabled > 0.5 ? 1.0 : 0.55;
         lightSum += rl_light(uv, light2Position, light2Z,
                              light2Color.rgb, light2Intensity * k,
-                             light2Gamma, nrm, heightHere, depthMask, sp);
+                             light2Gamma, nrm, heightHere, depthMask, orig.rgb, sp);
         specSum += sp;
     }
     if (light3Enabled > 0.5 || useCompLights > 0.5) {
         float k = light3Enabled > 0.5 ? 1.0 : 0.55;
         lightSum += rl_light(uv, light3Position, light3Z,
                              light3Color.rgb, light3Intensity * k,
-                             light3Gamma, nrm, heightHere, depthMask, sp);
+                             light3Gamma, nrm, heightHere, depthMask, orig.rgb, sp);
         specSum += sp;
     }
     vec3 hemi = mix(bounceColor.rgb * bounceAmount * 0.01,
@@ -383,12 +405,15 @@ vec4 v3_core(vec2 uv) {
                     nrm.y * 0.5 + 0.5);
     float ao = clamp(1.0 - (fx_luma(wide.rgb) - fx_luma(blurred.rgb)) *
                      1.4, 0.55, 1.15);
+    // True relight balance: the original (already-lit) image is
+    // dimmed to a base and the virtual lights rebuild the lighting,
+    // so moving a light darkens the far side instead of only adding.
     vec3 added = orig.rgb * (lightSum + hemi) * ao +
                  vec3(specSum) * specularAmount * 0.012;
     float rim = pow(1.0 - clamp(nrm.z, 0.0, 1.0), 2.4);
     added += orig.rgb * rim * rimAmount * 0.01 *
              (lightSum + vec3(0.25));
-    vec3 rgb = orig.rgb + added;
+    vec3 rgb = orig.rgb * 0.52 + added;
     int view = int(floor(outputMode + 0.5));
     float alpha = orig.a;
     if (view == 1) { rgb = added * 1.6; alpha = 1.0; }

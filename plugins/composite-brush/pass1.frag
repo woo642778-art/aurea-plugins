@@ -143,6 +143,9 @@ vec3 own_lab(vec3 q_lin) {
                    step(vec3(0.008856), q_xyz));
     return vec3(1.16 * q_f.y - 0.16, 5.0 * (q_f.x - q_f.y), 2.0 * (q_f.y - q_f.z));
 }
+vec2 own_cbcr(vec3 c){ vec3 s=fx_srgb(max(c,vec3(0.0)));
+  float y=dot(s,vec3(0.299,0.587,0.114));
+  return vec2((s.b-y)*0.564,(s.r-y)*0.713); }
 float own_lab_dist2(vec3 q_a, vec3 q_b) {
     vec3 q_d = own_lab(q_a) - own_lab(q_b);
     q_d.x *= 0.65;
@@ -173,12 +176,19 @@ float brush_matte(vec3 q_rgb, vec2 q_uv) {
     q_nw[2] = negative3Weight * 0.01; q_nw[3] = negative4Weight * 0.01;
     float q_dPos = 1e9; float q_dNeg = 1e9;
     for (int q_i = 0; q_i < 4; ++q_i) {
-        if (q_pw[q_i] > 0.01)
-            q_dPos = min(q_dPos, sqrt(own_lab_dist2(q_rgb, q_pos[q_i]))
-                         / max(q_pw[q_i], 0.05));
-        if (q_nw[q_i] > 0.01)
-            q_dNeg = min(q_dNeg, sqrt(own_lab_dist2(q_rgb, q_neg[q_i]))
-                         / max(q_nw[q_i], 0.05));
+        float q_ck = chromaKeyAmt * 0.01;
+        if (q_pw[q_i] > 0.01) {
+            float q_lab = sqrt(own_lab_dist2(q_rgb, q_pos[q_i]));
+            float q_chr = length(own_cbcr(q_rgb) - own_cbcr(q_pos[q_i])) * 2.4
+                        + abs(fx_luma(q_rgb) - fx_luma(q_pos[q_i])) * 0.35;
+            q_dPos = min(q_dPos, mix(q_lab, q_chr, q_ck) / max(q_pw[q_i], 0.05));
+        }
+        if (q_nw[q_i] > 0.01) {
+            float q_lab = sqrt(own_lab_dist2(q_rgb, q_neg[q_i]));
+            float q_chr = length(own_cbcr(q_rgb) - own_cbcr(q_neg[q_i])) * 2.4
+                        + abs(fx_luma(q_rgb) - fx_luma(q_neg[q_i])) * 0.35;
+            q_dNeg = min(q_dNeg, mix(q_lab, q_chr, q_ck) / max(q_nw[q_i], 0.05));
+        }
     }
     int q_mt = int(floor(matteType + 0.5));
     float q_soft = 0.16;
@@ -215,11 +225,25 @@ vec4 own_effect_main(vec2 uv) {
             float om = brush_matte(fx_straight(fx_src(ouv)).rgb, ouv);
             acc += om; mn = min(mn, om); mx = max(mx, om);
         }
-        float blurred = acc / 9.0;
+        float acc2 = 0.0;
+        for (int i = 0; i < 8; ++i) {
+            float a2 = float(i) * 0.78539816 + 0.39;
+            vec2 ouv2 = uv + fx_uv(vec2(cos(a2), sin(a2)) * ringR * 2.2);
+            acc2 += brush_matte(fx_straight(fx_src(ouv2)).rgb, ouv2);
+        }
+        float blurred = mix(acc / 9.0, acc2 / 8.0, 0.35);
         matte = matteBlur > 0.5 ? mix(matte, blurred,
                                       clamp(matteBlur / 12.0, 0.25, 1.0)) : matte;
         if (matteChoke > 0.5) matte = mix(matte, mn, clamp(matteChoke / 14.0, 0.0, 1.0));
         if (matteChoke < -0.5) matte = mix(matte, mx, clamp(-matteChoke / 14.0, 0.0, 1.0));
+    }
+    if (temporalMatte > 0.5) {
+        vec4 hist = fx_straight(textureLod(aurea_history, uv, 0.0));
+        if (hist.a > 0.01) {
+            float prevM = brush_matte(hist.rgb, uv);
+            float similar = exp(-length(hist.rgb - src.rgb) * 6.0);
+            matte = mix(matte, prevM, temporalMatte * 0.01 * 0.6 * similar);
+        }
     }
     if (optimizeSoften > 0.5) matte = matte * matte * (3.0 - 2.0 * matte);
     if (keySoftness > 0.5) {
@@ -259,10 +283,21 @@ vec4 own_effect_main(vec2 uv) {
     // Edge cleanup: pull selection-edge colour toward its despilled self.
     float edgeBand = matte * (1.0 - matte) * 4.0;
     if (despillAmount > 0.5) {
-        vec3 desp = result;
-        float lim = (result.r + result.b) * 0.5;
-        desp.g = min(desp.g, mix(desp.g, lim, despillAmount * 0.01));
+        // despill whichever channel the negative (background) colour dominates
+        vec3 desp = result; float dk = despillAmount * 0.01;
+        if (negative1.g >= negative1.b && negative1.g >= negative1.r) {
+            float lim = (result.r + result.b) * 0.5;
+            desp.g = min(desp.g, mix(desp.g, lim, dk));
+        } else if (negative1.b >= negative1.r) {
+            float lim = (result.r + result.g) * 0.5;
+            desp.b = min(desp.b, mix(desp.b, lim, dk));
+        } else {
+            float lim = (result.g + result.b) * 0.5;
+            desp.r = min(desp.r, mix(desp.r, lim, dk));
+        }
         result = mix(result, desp, edgeBand);
+        result = mix(result, spillReplaceColor.rgb * (0.25 + fx_luma(result) * 1.4),
+                     spillReplaceAmt * 0.01 * edgeBand * 0.7);
     }
     if (edgeColorAmount > 0.5) {
         vec3 clean = own_sat(result, 1.0 - edgeColorAmount * 0.004);

@@ -184,244 +184,194 @@ float sb_seg_digit(vec2 q_p, float q_digit) {
     return q_cov * step(0.0, q_vseg);
 }
 
-vec4 sb_effect_main(vec2 uv) {
+vec2 dm_field(vec2 uv, vec2 blockId, float t) {
+    // 56 named algorithms (documented families): Default 0-3, Zoom 4-6,
+    // Random Blocks 7-10, Spatial 11-22, Average 23-34, Mirror 35-39,
+    // Sweep 40-43, Sin/Cos 44-54, Experimental Swap 55. Each variant
+    // changes axis mask, sign, scale or waveform of its family field.
+    int algo = int(floor(algorithm + 0.5));
+    vec2 center = vec2(zoomCenterX, zoomCenterY) * 0.01;
+    float rnd = fx_hash(blockId + seed * 0.37);
+    float rnd2 = fx_hash(blockId * 1.71 + seed * 0.53);
+    float accel = 1.0 + acceleration * 0.01 * fract(t * 0.5);
+    vec2 dir = vec2(cos(motionAngle), sin(motionAngle));
+    vec2 d = uv - center;
+    vec2 v = dir * 0.5;
+    if (algo < 4) {             // Default
+        if (algo == 0) v = dir * (0.4 + rnd * 0.6)
+                         + vec2(rnd2 - 0.5, rnd - 0.5) * 0.35;
+        else if (algo == 1) v = vec2(rnd - 0.5, rnd2 - 0.5) * 1.4 + dir * 0.4;
+        else if (algo == 2) v = vec2(0.0, (rnd - 0.25) * 1.8);
+        else v = vec2((rnd2 - 0.25) * 1.8, 0.0);
+    } else if (algo < 7) {      // Zoom / Shear
+        if (algo == 4) v = d * 2.2;
+        else if (algo == 5) v = d * (1.4 + sin(t * 2.4) * 1.2);
+        else v = vec2(d.y * 2.4, d.x * 0.7);
+    } else if (algo < 11) {     // Random Blocks 1-4 (seed/scale variants)
+        float q_s = 1.2 + float(algo - 7) * 0.55;
+        float q_r = fx_hash(blockId * (1.0 + float(algo - 7) * 0.37)
+                            + seed * 0.53);
+        v = vec2(q_r - 0.5, rnd2 - 0.5) * q_s;
+        if (algo >= 9) v = floor(v * 4.0) / 4.0;
+    } else if (algo < 23) {     // Spatial multiply-by-position variants
+        vec2 q_m = vec2(uv.x, uv.y);
+        if (algo == 11) v = vec2(q_m.x * 1.6 - 0.4, 0.25);
+        else if (algo == 12) v = vec2(q_m.x * 1.8 - 0.5, 0.0);
+        else if (algo == 13) v = vec2(0.25, q_m.y * 1.6 - 0.4);
+        else if (algo == 14) v = vec2(0.0, q_m.y * 1.8 - 0.5);
+        else if (algo == 15) v = vec2((1.0 - q_m.x) * 1.6 - 0.4, 0.25);
+        else if (algo == 16) v = vec2((1.0 - q_m.x) * 1.8 - 0.5, 0.0);
+        else if (algo == 17) v = vec2(0.25, (1.0 - q_m.y) * 1.6 - 0.4);
+        else if (algo == 18) v = vec2(0.0, (1.0 - q_m.y) * 1.8 - 0.5);
+        else if (algo == 19) v = (q_m - 0.25) * 1.7;
+        else if (algo == 20) v = (0.75 - q_m) * 1.7;
+        else if (algo == 21) v = vec2(q_m.x - 0.25, 0.75 - q_m.y) * 1.7;
+        else v = vec2(0.75 - q_m.x, q_m.y - 0.25) * 1.7;
+        float q_a = fx_noise(uv * 3.0 + seed * 0.11) * 6.2831853;
+        v += vec2(cos(q_a), sin(q_a)) * 0.22;
+    } else if (algo < 35) {     // Average / Add previous & neighbours
+        float q_n = algo < 28 ? float(algo - 22) * 2.0
+                  : algo < 32 ? float(algo - 27) : float(algo - 29) * 3.0;
+        float q_pull = algo >= 32 ? -0.55 : 0.7;
+        v = -d * q_pull * (0.55 + q_n * 0.09) + dir * 0.2
+          + vec2(rnd - 0.5, rnd2 - 0.5) * (0.3 / max(q_n, 1.0));
+        if (algo >= 28 && algo < 32)
+            v += vec2(sin(uv.y * 14.0), cos(uv.x * 14.0)) * 0.12 * q_n;
+    } else if (algo < 40) {     // Mirror variants
+        if (algo == 35) v = vec2(sign(d.x), sign(d.y)) * 0.55;
+        else if (algo == 36) v = vec2(-abs(d.x) * 2.0, 0.1);
+        else if (algo == 37) v = vec2(abs(d.x) * 2.0, 0.1);
+        else if (algo == 38) v = vec2(0.1, -abs(d.y) * 2.0);
+        else v = vec2(0.1, abs(d.y) * 2.0);
+    } else if (algo < 44) {     // Sweep variants
+        if (algo == 40) v = vec2(1.2, (rnd - 0.5) * 0.2);
+        else if (algo == 41) v = vec2(-1.2, (rnd - 0.5) * 0.2);
+        else if (algo == 42) v = vec2((rnd2 - 0.5) * 0.2, 1.2);
+        else v = vec2((rnd2 - 0.5) * 0.2, -1.2);
+    } else if (algo < 55) {     // Sin / cos variants
+        float q_taper = smoothstep(0.0, 1.0, uv.x);
+        if (algo == 44) v = vec2(sin((uv.y - 0.5) * 18.0 + t * 2.0), 0.3) * 0.8;
+        else if (algo == 45) v = vec2(sin((uv.y - 0.5) * 18.0 + t * 2.0), 0.0) * 0.9;
+        else if (algo == 46) v = vec2(0.3, sin((uv.x - 0.5) * 18.0 - t * 1.7)) * 0.8;
+        else if (algo == 47) v = vec2(0.0, sin((uv.x - 0.5) * 18.0 - t * 1.7)) * 0.9;
+        else if (algo == 48) v = vec2(sin(t * 3.0 + uv.y * 9.0), 0.0) * 0.9;
+        else if (algo == 49) v = vec2(0.0, sin(t * 2.6 + uv.x * 9.0)) * 0.9;
+        else if (algo == 50) v = vec2(sin(uv.y * 22.0 + t * 2.0) * q_taper, 0.0);
+        else if (algo == 51) v = vec2(sin(uv.y * 34.0 - t * 3.0) * q_taper * q_taper, 0.15);
+        else if (algo == 52) v = vec2(sin(uv.y * 12.0 + t * 1.4) * pow(q_taper, 3.0), -0.15);
+        else if (algo == 53) v = vec2(cos(uv.x * 18.0 - t * 1.7),
+                                      sin(uv.y * 22.0 + t * 2.0)) * 0.8;
+        else v = vec2(sin(uv.y * 22.0 + t * 2.0),
+                      cos(uv.x * 18.0 - t * 1.7)) * 0.8;
+    } else {                    // Swap (Experimental)
+        vec2 swapId = vec2(floor(rnd * 8.0), floor(rnd2 * 8.0)) / 8.0;
+        v = (swapId - uv) * (swapAmount * 0.01) * 1.6;
+    }
+    if (hijackMotion > 0.5) v = vec2(v.y, -v.x) * 1.15;
+    return v * accel * (motionScale * 0.01);
+}
+
+vec4 aurea_main(vec2 uv) {
     float t = aurea.time.x;
-    vec2 px = fx_uv(vec2(1.0, 1.0));
-    vec2 split = vec2(rgbSplit, rgbSplit * 0.35) * px;
-    vec4 col = textureLod(fxa, uv, 0.0);
-    col.r = textureLod(fxa, uv + split, 0.0).r;
-    col.b = textureLod(fxa, uv - split, 0.0).b;
-    // Scanline tear: whole rows offset in bursts.
-    float row = floor(uv.y * aurea.region.zw.y / 3.0);
-    float tearGate = step(1.0 - scanlineTear * 0.01,
-                          fx_hash(vec2(row, floor(t * 9.0) + seed)));
-    if (tearGate > 0.5) {
-        float off = (fx_hash(vec2(row * 1.3, floor(t * 9.0))) - 0.5) * 0.08;
-        col = textureLod(fxa, vec2(uv.x + off, uv.y), 0.0);
+    float qt = t;
+    if (freezeAmount > 0.5) qt = floor(t * mix(24.0, 2.0, freezeAmount * 0.01))
+                               / mix(24.0, 2.0, freezeAmount * 0.01);
+    if (timeStutter > 0.5 && fx_hash(vec2(floor(t * 8.0), seed)) < timeStutter * 0.01)
+        qt = floor(t * 2.0) / 2.0;
+    vec2 res = aurea.region.zw;
+    vec2 blockPx = vec2(max(blockSize, 2.0),
+                        max(blockSize, 2.0) * 100.0 / max(blockAspect, 10.0));
+    vec2 blockId = floor(uv * res / blockPx);
+    vec2 blockUv = (blockId + 0.5) * blockPx / res;
+    float mapK = 1.0;
+    if (moshMap_connected) {
+        vec4 m = textureLod(moshMap, blockUv, 0.0);
+        int ch = int(floor(moshMapChannel + 0.5));
+        float mv = fx_luma(fx_straight(m).rgb);
+        if (ch == 1) mv = fx_straight(m).r;
+        else if (ch == 2) mv = fx_straight(m).g;
+        else if (ch == 3) mv = fx_straight(m).b;
+        else if (ch == 4) mv = m.a;
+        if (invertMoshMap > 0.5) mv = 1.0 - mv;
+        mapK = clamp(mv * (moshMapAmount * 0.01), 0.0, 1.5);
+        if (mapFeather > 0.5)
+            mapK = mix(mapK, clamp(mapK, 0.0, 1.0), mapFeather * 0.01);
     }
-    vec4 straight = fx_straight(col);
-    // Colour shift: hue-rotate the moshed result.
-    straight.rgb = sb_hue(straight.rgb, colorShift * 0.01 * 0.5);
-    // Pixel sort: streak bright pixels along the sort direction.
-    if (pixelSortAmount > 0.5) {
-        int dirMode = int(floor(sortDirection + 0.5));
-        vec2 dir = vec2(1.0, 0.0);
-        if (dirMode == 1) dir = vec2(-1.0, 0.0);
-        else if (dirMode == 2) dir = vec2(0.0, 1.0);
-        else if (dirMode == 3) dir = vec2(0.0, -1.0);
-        vec4 sorted = straight;
-        float best = fx_luma(straight.rgb);
-        for (int i = 1; i <= 24; i++) {
-            vec2 suv = uv - dir * px * float(i) * 3.0;
-            vec4 s = fx_straight(textureLod(fxa, suv, 0.0));
-            float lum = fx_luma(s.rgb);
-            if (lum > sortThreshold * 0.01 && lum >= best - 0.02) {
-                sorted = s;
-                best = lum;
-            }
-        }
-        float sortK = smoothstep(sortThreshold * 0.01 - 0.15,
-                                 sortThreshold * 0.01 + 0.1, best);
-        straight = mix(straight, sorted, sortK * (pixelSortAmount * 0.01));
+    vec4 cur = fx_src(uv);
+    // Block-constant motion: estimated (pass 1) blended with the
+    // named algorithm field; Engine 1 = field only (legacy look).
+    vec4 flow = textureLod(fxa, blockUv, 0.0);
+    vec2 estVel = (flow.rg - 0.5) * 128.0;
+    float conf = flow.b; float change = flow.a;
+    vec2 fieldVel = dm_field(blockUv, blockId, qt) * blockSize * 1.35;
+    int algo = int(floor(algorithm + 0.5));
+    float fieldW = algo < 4 ? 0.30 : algo < 7 ? 0.82 : 0.55;
+    if (moshEngine < 0.5) fieldW = 1.0;
+    vec2 vel = mix(estVel * (0.45 + 0.55 * conf), fieldVel, fieldW);
+    vel *= (intensity * 0.01) * (motionScale * 0.01)
+         * (1.0 + acceleration * 0.006);
+    vec2 jitter = (vec2(fx_hash(blockId + floor(qt * 6.0)),
+                        fx_hash(blockId * 2.3 + floor(qt * 6.0))) - 0.5)
+                * blockSize * 0.36 * (blockJitter * 0.01);
+    vel += jitter;
+    float gate = smoothstep(threshold * 0.01, threshold * 0.01 + 0.25, change);
+    gate = mix(0.55, 1.0, gate);
+    // Macroblock copy: every pixel in the block reads history shifted
+    // by the same vector, so block texture survives the smear.
+    vec2 advUv = uv - fx_uv(vel * mapK * gate);
+    vec4 hist = textureLod(aurea_history, advUv, 0.0);
+    if (trailBlur > 0.5) {
+        vec4 h2 = textureLod(aurea_history,
+                             advUv + fx_uv(vel * 0.5), 0.0);
+        hist = mix(hist, h2, trailBlur * 0.004);
     }
-    // Edge bleed: soften block boundaries with a small blur blend.
-    if (edgeBleed > 0.5) {
-        vec4 soft = fx_blur_tex(fxa, uv, 3.0, 16);
-        straight = mix(straight, fx_straight(soft), edgeBleed * 0.01 * 0.6);
+    // Chroma dragged further than luma (4:2:0-style error).
+    vec2 chromaUv = advUv - fx_uv(vel * (chromaSmear * 0.01) * 0.22
+                                  + vec2(blockPx.x * 0.25, 0.0)
+                                  * (chromaSmear * 0.01));
+    vec4 histChroma = textureLod(aurea_history, chromaUv, 0.0);
+    vec4 moshed = hist;
+    float ck = clamp(chromaSmear * 0.01, 0.0, 1.0);
+    moshed.r = mix(hist.r, histChroma.r, ck);
+    moshed.b = mix(hist.b, histChroma.b, ck);
+    moshed = mix(cur, moshed, clamp(lumaSmear * 0.01, 0.0, 1.0));
+    // I-frame refresh: a rotating subset of macroblocks snaps back to
+    // the true frame; refreshFlash adds a global punch on the beat.
+    float refresh = 0.0;
+    if (refreshRate > 0.01) {
+        float period = floor(t * refreshRate);
+        float rh = fx_hash(blockId * 1.93 + period * 17.7 + seed);
+        refresh = step(rh, refreshAmount * 0.01 * 0.55);
+        float phase = fract(t * refreshRate);
+        refresh = max(refresh, smoothstep(0.10, 0.0, phase)
+                               * refreshFlash * 0.01);
     }
-    vec4 outCol = fx_out(straight);
-    return mix(fx_src(uv), outCol, clamp(amount * 0.01, 0.0, 1.0));
+    float blendK = clamp(blend * 0.01, 0.0, 1.0)
+                 * clamp(0.30 + feedbackDecay * 0.007, 0.0, 1.0)
+                 * clamp(mapK, 0.0, 1.0);
+    if (hist.a < 0.004 && fx_luma(hist.rgb) < 0.004) blendK = 0.0;
+    vec4 col = mix(cur, moshed, blendK * (1.0 - refresh));
+    // Hold / inject marker modes.
+    if (holdAmount > 0.5) col = mix(col, hist, holdAmount * 0.008);
+    if (injectAmount > 0.5) col = mix(col, cur, injectAmount * 0.01);
+    // Error blocks: stale garbage macroblocks, tinted only on request.
+    float errRnd = fx_hash(blockId * 3.7 + floor(qt * 3.0) + seed);
+    if (errRnd < errorBlocks * 0.01 * 0.35) {
+        vec4 garbage = textureLod(aurea_history,
+                                  blockUv + vec2(errRnd - 0.5) * 0.35, 0.0);
+        vec3 g = garbage.a > 0.01 ? fx_straight(garbage).rgb
+                                  : fx_straight(col).rgb;
+        if (errRnd < errorBlocks * 0.0015) g = g.brg;
+        g = mix(g, errorColor.rgb * (0.35 + fx_luma(g)),
+                errorColorAmount * 0.01);
+        col = mix(col, fx_out(vec4(max(g, vec3(0.0)),
+                                   max(col.a, garbage.a))), 0.85);
+    }
+    // Per-macroblock DC error, scaled by Error Blocks (was always on).
+    float dc = fx_hash(blockId * 1.37 + seed + floor(qt * 3.0) * 7.31);
+    vec3 colS = fx_straight(col).rgb;
+    colS *= 1.0 + (dc - 0.5) * 0.30 * (errorBlocks * 0.01)
+          * clamp(intensity * 0.01, 0.0, 1.5);
+    col = fx_out(vec4(max(colS, vec3(0.0)), col.a));
+    return col;
 }
-
-vec4 sb_finish(vec4 q_eff, vec2 q_uv) {
-    vec4 q_src = fx_src(q_uv);
-    vec4 q_c = fx_straight(q_eff);
-    if (bloomAmount > 0.5 && bloomRadius > 0.5) {
-        float q_th = bloomThreshold * 0.01;
-        vec4 q_b = fx_bright(q_eff, q_th, 0.25);
-        q_b += fx_bright(fx_src(q_uv + fx_uv(vec2(bloomRadius, 0.0))), q_th, 0.25);
-        q_b += fx_bright(fx_src(q_uv - fx_uv(vec2(bloomRadius, 0.0))), q_th, 0.25);
-        q_b += fx_bright(fx_src(q_uv + fx_uv(vec2(0.0, bloomRadius))), q_th, 0.25);
-        q_b += fx_bright(fx_src(q_uv - fx_uv(vec2(0.0, bloomRadius))), q_th, 0.25);
-        q_c.rgb += (q_b.rgb / 5.0) * (bloomAmount * 0.01);
-    }
-    float q_temp = gradeTemperature * 0.01;
-    float q_tint = gradeTint * 0.01;
-    q_c.rgb *= vec3(1.0 + q_temp * 0.35, 1.0 - q_tint * 0.22, 1.0 - q_temp * 0.35);
-    q_c.rgb *= gradeBrightness * 0.01;
-    q_c.rgb = (q_c.rgb - vec3(0.18)) * (gradeContrast * 0.01) + vec3(0.18);
-    q_c.rgb = pow(max(q_c.rgb, vec3(0.0)), vec3(1.0 / max(gradeGamma, 0.05)));
-    q_c.rgb = sb_sat(q_c.rgb, gradeSaturation * 0.01);
-    if (abs(gradeHue) > 0.001) q_c.rgb = sb_hue(q_c.rgb, gradeHue);
-    if (grainAmount > 0.5) {
-        float q_gt = grainAnimated > 0.5 ? floor(aurea.time.y) : 0.0;
-        vec2 q_gp = floor(fx_px(q_uv) / max(grainSize, 0.25));
-        float q_g = fx_hash(q_gp + vec2(q_gt * 17.31, q_gt * 9.17)) - 0.5;
-        q_c.rgb += vec3(q_g) * (grainAmount * 0.01) * 0.35 * max(q_c.a, 0.15);
-    }
-    if (vignetteAmount > 0.5) {
-        float q_d = length((q_uv - vec2(0.5)) * vec2(1.0, aurea.region.z / max(aurea.region.w, 1.0))) * 1.4142;
-        float q_r = vignetteRadius * 0.01;
-        float q_s = max(vignetteSoftness * 0.01, 0.01);
-        q_c.rgb *= 1.0 - smoothstep(q_r - q_s, q_r + q_s, q_d) * (vignetteAmount * 0.01);
-    }
-    vec4 q_out = fx_out(q_c);
-    vec4 q_comp = fx_composite(q_out, q_src, sb_blend_mode(masterBlendMode));
-    return mix(q_src, q_comp, clamp(masterMix * 0.01, 0.0, 1.0));
-}
-// ---- V3 original-control completion (own maths) ----
-vec2 sb_x_uv(vec2 q_uv) {
-    { int q_i = int(floor(moshEngine + 0.5)); float q_px = 0.0; if (q_i == 0) q_px = 0.0;if (q_i == 1) q_px = 3.0; if (q_px > 0.5) { vec2 q_g = fx_uv(vec2(q_px)); q_uv = (floor(q_uv / q_g) + 0.5) * q_g; } }
-    q_uv.x = 0.5 + (q_uv.x - 0.5) * (100.0 / max(blockAspect, 1.0));
-    return q_uv;
-}
-vec4 sb_x_post(vec4 q_premul, vec2 q_uv) {
-    float q_a = q_premul.a;
-    vec3 q_c = q_a > 0.001 ? q_premul.rgb / q_a : q_premul.rgb;
-    { int q_i = int(floor(markerMode + 0.5)); float q_sat = 1.0; float q_bri = 1.0; float q_hue = 0.0; if (q_i == 0) { q_sat = 1.0; q_bri = 1.0; q_hue = 0.0; }if (q_i == 1) { q_sat = 0.85; q_bri = 0.95; q_hue = 0.0; }if (q_i == 2) { q_sat = 1.15; q_bri = 1.05; q_hue = 10.0; }if (q_i == 3) { q_sat = 1.05; q_bri = 1.0; q_hue = -14.0; } q_c = sb_sat(q_c, q_sat) * q_bri; if (abs(q_hue) > 0.01) q_c = sb_hue(q_c, q_hue * 0.0174533); }
-    { int q_i = int(floor(moshPrecision + 0.5)); float q_amt = 0.0; if (q_i == 0) q_amt = 0.0;if (q_i == 1) q_amt = 18.0;if (q_i == 2) q_amt = 40.0; vec2 q_e = fx_uv(vec2(1.5)); vec3 q_b = 0.25 * (textureLod(aurea_source, q_uv + vec2(q_e.x, 0.0), 0.0).rgb + textureLod(aurea_source, q_uv - vec2(q_e.x, 0.0), 0.0).rgb + textureLod(aurea_source, q_uv + vec2(0.0, q_e.y), 0.0).rgb + textureLod(aurea_source, q_uv - vec2(0.0, q_e.y), 0.0).rgb); q_c += (q_c - q_b) * q_amt * 0.01; }
-    if (holdAmount > 0.01) { float q_n = fx_hash(floor(fx_px(q_uv)) + floor(aurea.time.y) * 0.37) - 0.5; q_c += vec3(q_n) * holdAmount * 0.004; }
-    if (injectAmount > 0.01) { vec2 q_e = fx_uv(vec2(14.0)); vec3 q_g = 0.25 * (max(textureLod(aurea_source, q_uv + vec2(q_e.x, 0.0), 0.0).rgb - 0.45, vec3(0.0)) + max(textureLod(aurea_source, q_uv - vec2(q_e.x, 0.0), 0.0).rgb - 0.45, vec3(0.0)) + max(textureLod(aurea_source, q_uv + vec2(0.0, q_e.y), 0.0).rgb - 0.45, vec3(0.0)) + max(textureLod(aurea_source, q_uv - vec2(0.0, q_e.y), 0.0).rgb - 0.45, vec3(0.0))); q_c += q_g * injectAmount * 0.02; }
-    if (trailBlur > 0.01) { vec2 q_e = fx_uv(vec2(4.0 + trailBlur * 0.12)); vec3 q_b = 0.25 * (textureLod(aurea_source, q_uv + vec2(q_e.x, 0.0), 0.0).rgb + textureLod(aurea_source, q_uv - vec2(q_e.x, 0.0), 0.0).rgb + textureLod(aurea_source, q_uv + vec2(0.0, q_e.y), 0.0).rgb + textureLod(aurea_source, q_uv - vec2(0.0, q_e.y), 0.0).rgb); q_c = mix(q_c, q_b, clamp(trailBlur * 0.01, 0.0, 1.0)); }
-    if (abs(chromaPhase) > 0.01) q_c = sb_hue(q_c, chromaPhase * 0.0174533);
-    if (errorColorAmount > 0.01) q_c = mix(q_c, errorColor.rgb * (0.3 + fx_luma(q_c)), clamp(errorColorAmount * 0.01, 0.0, 1.0));
-    if (refreshFlash > 0.01) q_c *= 1.0 + sin(aurea.time.x * 3.14159) * refreshFlash * 0.003;
-    if (mapFeather > 0.01) { vec2 q_e = fx_uv(vec2(4.0 + mapFeather * 0.12)); vec3 q_b = 0.25 * (textureLod(aurea_source, q_uv + vec2(q_e.x, 0.0), 0.0).rgb + textureLod(aurea_source, q_uv - vec2(q_e.x, 0.0), 0.0).rgb + textureLod(aurea_source, q_uv + vec2(0.0, q_e.y), 0.0).rgb + textureLod(aurea_source, q_uv - vec2(0.0, q_e.y), 0.0).rgb); q_c = mix(q_c, q_b, clamp(mapFeather * 0.01, 0.0, 1.0)); }
-    return vec4(max(q_c, vec3(0.0)) * q_a, q_a);
-}
-
-// ---- V3 extension pipeline (own maths, neutral defaults) ----
-float v3_lum(vec3 q_c){return dot(max(q_c,vec3(0.0)),vec3(0.2126,0.7152,0.0722));}
-vec4 v3_post(vec4 q_premul, vec2 q_uv){
-    vec4 q_src_p = textureLod(aurea_source, q_uv, 0.0);
-    vec3 q_src = q_src_p.a > 0.001 ? q_src_p.rgb / q_src_p.a : q_src_p.rgb;
-    float q_a = q_premul.a;
-    vec3 q_c = q_a > 0.001 ? q_premul.rgb / q_a : q_premul.rgb;
-    // background layer composite
-    if (v3Background_connected) {
-        vec4 q_bg_p = textureLod(v3Background, q_uv, 0.0);
-        vec3 q_bg = (q_bg_p.a > 0.001 ? q_bg_p.rgb / q_bg_p.a : q_bg_p.rgb) * v3BgBrightness;
-        float q_bk = clamp(q_bg_p.a,0.0,1.0) * v3BgOpacity / 100.0;
-        int q_bm = int(floor(v3BgBlend + 0.5));
-        if (q_bm == 0) { q_c = mix(q_bg, q_c, clamp(q_a,0.0,1.0)); q_a = max(q_a, q_bk); }
-        else if (q_bm == 1) { q_c = mix(q_c, q_bg, q_bk); q_a = max(q_a, q_bk); }
-        else if (q_bm == 2) { q_c = 1.0 - (1.0 - clamp(q_c,0.0,1.0)) * (1.0 - clamp(q_bg,0.0,1.0) * q_bk); }
-        else { q_c += q_bg * q_bk; }
-    }
-    // colour section
-    q_c = (q_c - v3BlackPoint) / max(v3WhitePoint - v3BlackPoint, 0.01);
-    q_c = max(q_c, vec3(0.0));
-    q_c = pow(q_c, vec3(1.0/max(v3GammaR,0.05), 1.0/max(v3GammaG,0.05), 1.0/max(v3GammaB,0.05)));
-    q_c = q_c * vec3(v3GainR, v3GainG, v3GainB) + vec3(v3LiftR, v3LiftG, v3LiftB);
-    float q_l0 = v3_lum(q_c);
-    float q_sat0 = max(q_c.r, max(q_c.g, q_c.b)) - min(q_c.r, min(q_c.g, q_c.b));
-    q_c = mix(vec3(q_l0), q_c, 1.0 + (v3Vibrance/100.0) * (1.0 - clamp(q_sat0,0.0,1.0)));
-    float q_sh = pow(clamp(1.0 - q_l0, 0.0, 1.0), 2.0);
-    float q_hi = pow(clamp(q_l0, 0.0, 1.0), 2.0);
-    q_c = mix(q_c, v3ShadowTint.rgb * max(q_l0,0.05), q_sh * v3ShadowTintAmt/100.0);
-    q_c = mix(q_c, v3HighTint.rgb * max(q_l0,0.05), q_hi * v3HighTintAmt/100.0);
-    q_c = max((q_c - 0.18) * v3MidContrast + 0.18, vec3(0.0));
-    if (v3SoftClip > 0.001) {
-        float q_k = 1.0 - v3SoftClip * 0.5;
-        q_c = mix(q_c, q_k + (q_c - q_k) / (1.0 + max(q_c - q_k, vec3(0.0))), step(vec3(q_k), q_c));
-    }
-    // detail from source high-pass
-    if (abs(v3Sharpen) > 0.01 || abs(v3Clarity) > 0.01 || abs(v3Texture) > 0.01 || v3EdgeDarken > 0.01 || v3EdgeLighten > 0.01) {
-        vec2 q_e = fx_uv(vec2(max(v3SharpenRadius, 0.25)));
-        float q_c0 = v3_lum(q_src);
-        float q_bl = 0.25 * (v3_lum(textureLod(aurea_source, q_uv+vec2(q_e.x,0.0),0.0).rgb)
-                           + v3_lum(textureLod(aurea_source, q_uv-vec2(q_e.x,0.0),0.0).rgb)
-                           + v3_lum(textureLod(aurea_source, q_uv+vec2(0.0,q_e.y),0.0).rgb)
-                           + v3_lum(textureLod(aurea_source, q_uv-vec2(0.0,q_e.y),0.0).rgb));
-        float q_hp = q_c0 - q_bl;
-        q_c += q_hp * (v3Sharpen/100.0 + v3Texture/200.0);
-        q_c += sign(q_hp) * sqrt(abs(q_hp)) * (v3Clarity/200.0) * 0.25;
-        float q_edge = clamp(abs(q_hp) * 4.0, 0.0, 1.0);
-        q_c *= 1.0 - q_edge * v3EdgeDarken/100.0 * 0.6;
-        q_c += q_edge * v3EdgeLighten/100.0 * 0.35;
-    }
-    // glow / halation (screen-space, thresholded result, radial falloff approx
-    // via 8-tap ring at radius)
-    if (v3GlowAmt > 0.01 || v3Halation > 0.01) {
-        vec3 q_glow = vec3(0.0);
-        for (int q_i = 0; q_i < 8; ++q_i) {
-            float q_ang = float(q_i) * 0.78539816;
-            vec2 q_off = fx_uv(vec2(cos(q_ang), sin(q_ang)) * v3GlowRadius * 0.5);
-            vec4 q_s = textureLod(aurea_source, q_uv + q_off, 0.0);
-            vec3 q_sc = q_s.a > 0.001 ? q_s.rgb / q_s.a : q_s.rgb;
-            q_glow += max(q_sc - v3GlowThr, vec3(0.0));
-        }
-        q_glow /= 8.0;
-        q_c += q_glow * v3GlowTint.rgb * (v3GlowAmt/100.0);
-        q_c += q_glow * vec3(1.0, 0.25, 0.08) * (v3Halation/100.0);
-    }
-    if (v3ChromaFringe > 0.01) {
-        vec2 q_dir = q_uv - 0.5;
-        vec2 q_off = fx_uv(vec2(v3ChromaFringe)) * sign(q_dir + vec2(0.0001)) * length(q_dir) * 2.0;
-        vec4 q_r = textureLod(aurea_source, q_uv + q_off, 0.0);
-        vec4 q_b = textureLod(aurea_source, q_uv - q_off, 0.0);
-        float q_k = clamp(v3ChromaFringe / 32.0, 0.0, 1.0);
-        q_c.r = mix(q_c.r, q_r.a > 0.001 ? q_r.r/q_r.a : q_r.r, q_k);
-        q_c.b = mix(q_c.b, q_b.a > 0.001 ? q_b.b/q_b.a : q_b.b, q_k);
-    }
-    // grain / flicker / pulse / vignette
-    if (v3GrainAmt > 0.01) {
-        vec2 q_gp = floor(fx_px(q_uv) / max(v3GrainSize, 0.1));
-        float q_t = floor(aurea.time.y);
-        float q_g = fx_hash(q_gp + q_t * 0.37 + float(v3Seed) * 13.7) - 0.5;
-        vec3 q_gc = vec3(fx_hash(q_gp + 91.7 + q_t*0.37), fx_hash(q_gp + 47.3 + q_t*0.37), fx_hash(q_gp + 23.9 + q_t*0.37)) - 0.5;
-        q_c += mix(vec3(q_g), q_gc, v3GrainColor/100.0) * (v3GrainAmt/100.0) * 0.35;
-    }
-    if (v3Flicker > 0.01) {
-        float q_f = fx_hash(vec2(floor(aurea.time.x * v3FlickerSpeed), float(v3Seed)));
-        q_c *= 1.0 + (q_f - 0.5) * 2.0 * v3Flicker/100.0;
-    }
-    if (v3Pulse > 0.01) {
-        float q_p = sin(aurea.time.x * v3PulseSpeed * 6.2831853 + v3PulsePhase * 0.0174533);
-        q_c *= 1.0 + q_p * v3Pulse/200.0;
-    }
-    if (v3VigAmt > 0.01) {
-        vec2 q_d = (q_uv - 0.5) * vec2(aurea.region.z / max(aurea.region.w,1.0), 1.0);
-        float q_r = length(q_d) * 1.4142;
-        float q_v = smoothstep(v3VigRadius, v3VigRadius - max(v3VigSoft,0.01), q_r);
-        q_c *= mix(1.0, q_v, v3VigAmt/100.0);
-    }
-    // alpha tools
-    q_a = pow(clamp(q_a * v3AlphaGain, 0.0, 1.0), 1.0/max(v3AlphaGamma,0.05));
-    if (abs(v3AlphaChoke) > 0.01) {
-        vec2 q_e = fx_uv(vec2(abs(v3AlphaChoke)));
-        float q_na = 0.25 * (textureLod(aurea_source, q_uv+vec2(q_e.x,0.0),0.0).a
-                           + textureLod(aurea_source, q_uv-vec2(q_e.x,0.0),0.0).a
-                           + textureLod(aurea_source, q_uv+vec2(0.0,q_e.y),0.0).a
-                           + textureLod(aurea_source, q_uv-vec2(0.0,q_e.y),0.0).a);
-        q_a = v3AlphaChoke > 0.0 ? min(q_a, q_na + (1.0-q_na)*0.0 + q_a*0.0 + min(q_a,q_na)) : max(q_a, q_na);
-        q_a = clamp(q_a, 0.0, 1.0);
-    }
-    if (v3PremultFix > 0.01) q_c = mix(q_c, q_c * max(q_a,0.001), v3PremultFix/100.0);
-    // matte gating (mix result toward source outside matte)
-    float q_mixk = v3Mix / 100.0;
-    if (v3Matte_connected) {
-        vec4 q_m = textureLod(v3Matte, q_uv, 0.0);
-        int q_mu = int(floor(v3MatteUse + 0.5));
-        float q_mv = q_mu==0 ? v3_lum(q_m.rgb) : q_mu==1 ? q_m.a : q_mu==2 ? q_m.r : q_mu==3 ? q_m.g : q_m.b;
-        if (v3MatteInvert > 0.5) q_mv = 1.0 - q_mv;
-        if (v3MatteFeather > 0.01 || abs(v3MatteChoke) > 0.01) {
-            vec2 q_e = fx_uv(vec2(max(max(v3MatteFeather, abs(v3MatteChoke)), 0.5)));
-            float q_avg = 0.25 * (textureLod(v3Matte, q_uv+vec2(q_e.x,0.0),0.0).a
-                                + textureLod(v3Matte, q_uv-vec2(q_e.x,0.0),0.0).a
-                                + textureLod(v3Matte, q_uv+vec2(0.0,q_e.y),0.0).a
-                                + textureLod(v3Matte, q_uv-vec2(0.0,q_e.y),0.0).a);
-            q_mv = mix(q_mv, q_avg, clamp(v3MatteFeather/100.0,0.0,1.0));
-            q_mv = clamp(q_mv + v3MatteChoke/100.0, 0.0, 1.0);
-        }
-        int q_cm = int(floor(v3CombineMasks + 0.5));
-        float q_gate = q_cm==0 ? q_mv : q_cm==1 ? q_mv*q_mv : q_cm==2 ? 1.0-q_mv : abs(q_mv-0.5)*2.0;
-        q_mixk *= clamp(q_gate, 0.0, 1.0) * clamp(v3MochaOpacity, 0.0, 1.0);
-    }
-    // blend with source + opacity
-    vec3 q_blended = fx_blend(max(q_src,vec3(0.0)), max(q_c,vec3(0.0)), v3BlendMode);
-    vec3 q_rgb = mix(max(q_src,vec3(0.0)), q_blended, q_mixk);
-    float q_out_a = mix(q_src_p.a, q_a, q_mixk) * v3Opacity/100.0;
-    return vec4(max(q_rgb,vec3(0.0)) * q_out_a, q_out_a);
-}
-vec4 aurea_main(vec2 uv) { vec2 q_uv = sb_x_uv(uv); return v3_post(sb_x_post(sb_finish(sb_effect_main(q_uv), q_uv), uv), uv); }

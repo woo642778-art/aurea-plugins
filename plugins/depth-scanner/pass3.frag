@@ -188,6 +188,15 @@ vec3 ds_map(float t) {
                   c2=vec3(0.65,0.62,0.45); c3=vec3(0.99,0.92,0.30); }
     else if (p == 12) { c0=vec3(0.10,0.08,0.25); c1=vec3(0.55,0.30,0.45);
                   c2=vec3(0.90,0.75,0.65); c3=vec3(0.15,0.10,0.30); }
+    else if (p == 14) { c0=vec3(0.0); c1=vec3(0.85,0.1,0.0); c2=vec3(1.0,0.65,0.0); c3=vec3(1.0,1.0,0.6); }
+    else if (p == 15) { c0=vec3(0.0,0.0,0.55); c1=vec3(0.0,0.45,0.85); c2=vec3(0.35,0.85,0.75); c3=vec3(0.95,1.0,0.95); }
+    else if (p == 16) { c0=vec3(0.0,0.25,0.05); c1=vec3(0.15,0.65,0.15); c2=vec3(0.75,0.9,0.2); c3=vec3(1.0,0.95,0.55); }
+    else if (p == 17) { c0=vec3(0.35,0.0,0.45); c1=vec3(0.9,0.25,0.55); c2=vec3(1.0,0.65,0.35); c3=vec3(1.0,0.95,0.65); }
+    else if (p == 18) { c0=vec3(0.0,0.85,0.9); c1=vec3(0.3,0.5,0.95); c2=vec3(0.75,0.3,0.9); c3=vec3(0.95,0.2,0.75); }
+    else if (p == 19) { c0=vec3(0.9,0.05,0.05); c1=vec3(0.9,0.85,0.1); c2=vec3(0.1,0.85,0.35); c3=vec3(0.15,0.3,0.95); }
+    else if (p == 20) { c0=vec3(0.08,0.02,0.08); c1=vec3(0.65,0.25,0.45); c2=vec3(0.95,0.65,0.7); c3=vec3(1.0,0.95,0.95); }
+    else if (p == 21) { c0=vec3(0.05,0.1,0.45); c1=vec3(0.05,0.55,0.75); c2=vec3(0.35,0.8,0.55); c3=vec3(0.95,0.9,0.35); }
+    else if (p == 22) { c0=vec3(0.0,0.08,0.03); c1=vec3(0.02,0.4,0.18); c2=vec3(0.25,0.75,0.4); c3=vec3(0.85,1.0,0.8); }
     else { c0=vec3(0.0); c1=vec3(0.33); c2=vec3(0.66); c3=vec3(1.0); }
     vec3 col = mix(c0, c1, smoothstep(0.0, 0.38, t));
     col = mix(col, c2, smoothstep(0.33, 0.72, t));
@@ -219,13 +228,14 @@ vec4 v3_core(vec2 uv) {
     } else if (md == 2) {
         rgb = mix(orig.rgb, ds_map(depth), 0.55);
     } else if (md == 3) {
-        float fogF = pow(1.0 - depth, 1.6) * fogAmount * 0.01;
+        float fogF = pow(1.0 - depth, 1.6) * fogAmount * 0.01
+                   * clamp(sceneDepth / 10.0, 0.25, 3.0);
         rgb = mix(orig.rgb, fogColor.rgb, clamp(fogF, 0.0, 0.95));
         rgb += blurred.rgb * 0.05 * fogF;
     } else if (md == 4) {
         float dd = depth - focusDistance * 0.01;
-        float coc = clamp(abs(dd) / max(focusRange * 0.01, 0.01),
-                          0.0, 1.0);
+        float coc = clamp(abs(dd) / max(focusRange * 0.01, 0.01)
+                          * clamp(sceneDepth / 10.0, 0.25, 3.0), 0.0, 1.0);
         coc = coc * coc * (3.0 - 2.0 * coc);
         rgb = mix(orig.rgb, blurred.rgb, coc);
         alpha = mix(orig.a, blurred.a, coc);

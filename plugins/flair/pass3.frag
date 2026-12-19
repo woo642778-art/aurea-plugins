@@ -517,102 +517,264 @@ vec4 ownl_composite(vec4 q_src, vec4 q_eff, float q_blend, float q_opacity,
     return fx_out(vec4(q_col, q_a));
 }
 
+// ---- Flair core (own maths) ----
+// Analytic multi-element flare (iris-shaped HDR core, glowball,
+// dominant anamorphic streak plus weaker cross streaks, rainbow halo
+// rings, polygonal iris ghosts with secondary reflections along the
+// light-centre axis, lens dirt lit by the glow) layered with the
+// footage-driven bright-pass ghosting/halo Flair is known for, so
+// bright areas in the plate ghost through the lens as well.
+// Brightness follows the source luminance at the light position
+// (occlusion control) and fades as the light leaves frame.
+float fl_poly(vec2 p, float r, float sides, float rot) {
+    vec2 q = fx_rot(p, -rot);
+    float seg = 6.2831853 / sides;
+    float a = mod(atan(q.y, q.x), seg) - seg * 0.5;
+    return length(q) * cos(a) - r * cos(seg * 0.5);
+}
+float fl_sides(float shape) {
+    int s = int(floor(shape + 0.5));
+    if (s == 1) return 5.0;
+    if (s == 2) return 6.0;
+    if (s == 3) return 8.0;
+    if (s == 4) return 4.0;
+    if (s == 5) return 3.0;
+    return 24.0;
+}
+vec3 fl_coat(vec3 base, float hueShift, float satBoost) {
+    vec3 hsv = fx_rgb2hsv(max(base, vec3(0.0)));
+    hsv.x = fract(hsv.x + hueShift);
+    hsv.y = clamp(hsv.y * satBoost, 0.0, 1.0);
+    hsv.z = max(hsv.z, 0.6);
+    return fx_hsv2rgb(hsv);
+}
+float fl_streak_prof(float y, float th) {
+    return exp(-pow(y / th, 2.0))
+         + 0.42 * exp(-pow(y / (th * 3.5), 2.0))
+         + 0.10 * exp(-abs(y) / (th * 9.0));
+}
 vec4 own_effect_main(vec2 uv) {
     vec4 src = fx_src(uv);
-    vec2 centre = vec2(0.5);
-    vec2 toCentre = centre - uv;
-    float centreDist = length(toCentre);
-    vec2 dirCentre = toCentre / max(centreDist, 1e-5);
-    float chromaPx = chromatic * 0.06;
-    vec2 chromaOff = fx_uv(dirCentre * chromaPx);
-    float tintK = flareTintAmount * 0.01;
-
-    // Ghosts: each ghost mirrors the bright pass through the centre
-    // at its own scale, thresholded already, faded toward the frame
-    // edges, with per-channel offsets for chromatic fringing.
-    vec3 ghosts = vec3(0.0);
-    int ghostN = int(floor(ghostCount + 0.5));
-    for (int i = 0; i < 8; ++i) {
-        if (i >= ghostN) break;
-        float k = (ghostSpacing * 0.01) * float(i + 1);
-        vec2 p = centre - (uv - centre) / max(k, 0.02);
-        float fade = pow(clamp(1.0 - length(p - centre)
-                               * (0.6 + edgeFade * 0.014), 0.0, 1.0),
-                         2.0);
-        fade *= smoothstep(-0.05, 0.08, p.x)
-              * smoothstep(1.05, 0.92, p.x)
-              * smoothstep(-0.05, 0.08, p.y)
-              * smoothstep(1.05, 0.92, p.y);
-        vec2 off = chromaOff * (0.5 + float(i) * 0.35);
-        vec3 g;
-        g.r = textureLod(fxb, p + off, 0.0).r;
-        g.g = textureLod(fxb, p, 0.0).g;
-        g.b = textureLod(fxb, p - off, 0.0).b;
-        g = mix(g, g * ghostColor.rgb * 1.7, tintK);
-        ghosts += g * fade / (1.0 + float(i) * 0.55);
-    }
-    ghosts *= (ghostIntensity * 0.01) * 0.9;
-
-    // Halo: sample the bright pass a fixed length toward the centre;
-    // a cubic window on centre distance plus a gaussian around the
-    // halo radius shapes the ring.
-    vec2 haloPos = uv + fx_uv(dirCentre * haloRadius);
-    vec3 halo;
-    halo.r = textureLod(fxb, haloPos + chromaOff, 0.0).r;
-    halo.g = textureLod(fxb, haloPos, 0.0).g;
-    halo.b = textureLod(fxb, haloPos - chromaOff, 0.0).b;
-    float distPx = length(fx_px(uv) - fx_px(centre));
-    float cubic = pow(clamp(1.0 - centreDist / 0.75, 0.0, 1.0), 3.0);
-    float ringD = (distPx - haloRadius) / max(haloWidth * 3.0, 1.0);
-    halo *= cubic * exp(-ringD * ringD);
-    halo = mix(halo, halo * haloColor.rgb * 1.7, tintK);
-    halo *= (haloIntensity * 0.01) * 1.2;
-
-    // Point light: iris-shaped core and analytic streaks.
-    vec2 d = fx_px(uv) - fx_px(lightPos);
+    vec2 p = fx_px(uv);
+    vec2 fp = fx_px(lightPos);
+    vec2 cp = aurea.region.zw * 0.5;
+    float res = clamp(aurea.region.w / 1080.0, 0.45, 2.0);
+    vec2 d = p - fp;
+    float dist = length(d);
     float ang = atan(d.y, d.x);
-    float irisR = own_aperture_r(ang, irisShape, irisRotation);
-    float coreDist = length(vec2(d.x / max(coreAspect * 0.01, 0.05), d.y))
-                   / max(irisR, 0.3);
-    float core = exp(-coreDist * coreDist / max(coreSize * coreSize, 1.0))
-               + 0.4 * exp(-coreDist / max(coreSize * 2.4, 1.0));
-    vec3 flare = coreColor.rgb * core * (coreIntensity * 0.01) * 0.8;
-    int streakN = int(floor(streakCount + 0.5));
-    for (int i = 0; i < 6; ++i) {
-        if (i >= streakN) break;
-        vec2 sd = fx_dir(streakAngle
-                         + float(i) * 3.14159265 / float(max(streakN, 1)));
-        float along = dot(d, sd);
-        float across = dot(d, vec2(-sd.y, sd.x));
-        float s = exp(-abs(across) / max(streakThickness, 0.1))
-                * exp(-abs(along) / max(streakLength, 1.0));
-        float sGlow = exp(-abs(across) / max(streakThickness * 6.0, 1.0))
-                * exp(-abs(along) / max(streakLength * 0.7, 1.0));
-        flare += mix(coreColor.rgb, ghostColor.rgb, 0.35)
-               * (s + sGlow * 0.35) * (streakIntensity * 0.01);
-    }
-    flare += ghosts + halo;
+    float tintK = flareTintAmount * 0.01;
+    float chromaK = chromatic * 0.01;
 
-    // Occlusion: opaque layer alpha at the light dims the whole flare.
-    float occ = fx_src(lightPos).a;
-    occ += fx_src(lightPos + fx_uv(vec2(coreSize * 0.4, 0.0))).a;
-    occ += fx_src(lightPos - fx_uv(vec2(coreSize * 0.4, 0.0))).a;
-    occ += fx_src(lightPos + fx_uv(vec2(0.0, coreSize * 0.4))).a;
-    occ += fx_src(lightPos - fx_uv(vec2(0.0, coreSize * 0.4))).a;
-    occ *= 0.2;
+    // Occlusion: luminance under the light vs the bright threshold,
+    // floored so a generated flare over a dark plate still reads.
+    float lumAt = 0.0;
+    for (int i = 0; i < 5; ++i) {
+        vec2 off = i == 0 ? vec2(0.0)
+                 : vec2(i == 1 || i == 2 ? (i == 1 ? 16.0 : -16.0) : 0.0,
+                        i >= 3 ? (i == 3 ? 16.0 : -16.0) : 0.0);
+        vec4 c = fx_straight(fx_src(fx_uv(fp + off * res)));
+        lumAt += fx_luma(c.rgb) * c.a;
+    }
+    lumAt *= 0.2;
+    float brightK = smoothstep(threshold * 0.01 - 0.25,
+                               threshold * 0.01 + 0.20, sqrt(max(lumAt, 0.0)));
+    float occ = 1.0 - (occlusion * 0.01) * 0.5 * (1.0 - brightK);
+    vec2 outside = max(-fp, fp - aurea.region.zw);
+    float edge = 1.0 - smoothstep(0.0, aurea.region.w * 0.45,
+                                  max(outside.x, outside.y));
     float flick = 1.0 + (flicker * 0.01) * 0.5
         * sin(aurea.time.x * flickerSpeed * 6.2831853
               + fx_hash1(seed) * 6.2831853);
-    flare *= flick * (1.0 - occ * (occlusion * 0.01) * 0.9);
-    if (dirtAmount > 0.5) {
-        float dirt = fx_fbm(fx_px(uv) * 0.006 * dirtScale + seed, 4);
-        float specks = smoothstep(0.6, 0.92,
-            fx_noise(fx_px(uv) * 0.045 * dirtScale + seed * 1.3));
-        flare *= max(0.1, 1.0 + (dirt - 0.5) * (dirtAmount * 0.01) * 1.8
-                     - specks * (dirtAmount * 0.01) * 0.5)
-               + specks * (dirtAmount * 0.01) * 0.12;
+    float master = (intensity * 0.01) * occ * edge * flick;
+    vec3 flare = vec3(0.0);
+
+    // Glowball + veiling glare.
+    float gs = max(coreSize * 7.5 * res, 1.0);
+    {
+        float g = 0.88 * exp(-pow(dist / (gs * 0.30), 1.6))
+                + 0.36 * exp(-dist / (gs * 0.85))
+                + 0.10 * exp(-dist / (gs * 2.3));
+        vec3 gc = mix(coreColor.rgb * vec3(1.06, 0.98, 0.9),
+                      mix(coreColor.rgb, ghostColor.rgb * 1.6, 0.55),
+                      clamp(dist / gs, 0.0, 1.0));
+        flare += gc * g * (coreIntensity * 0.01) * 0.30;
     }
-    flare *= intensity * 0.01;
+    // Iris-shaped HDR core.
+    {
+        float irisR = own_aperture_r(ang, irisShape, irisRotation);
+        float coreDist = length(vec2(d.x / max(coreAspect * 0.01, 0.05),
+                                     d.y)) / max(irisR, 0.3);
+        float cs = max(coreSize * res, 0.5);
+        float core = 2.3 * exp(-pow(coreDist / (cs * 0.42), 2.0))
+                   + 0.8 * exp(-coreDist / (cs * 0.92))
+                   + 0.30 / (1.0 + pow(coreDist / (cs * 1.65), 2.2));
+        flare += coreColor.rgb * core * (coreIntensity * 0.01) * 0.52;
+    }
+    // Streaks: dominant anamorphic line, weaker cross streaks,
+    // chromatic split across the profile.
+    {
+        int streakN = int(floor(streakCount + 0.5));
+        float len = max(streakLength * 2.4 * res, 1.0);
+        float th = max(streakThickness * 1.4 * res, 0.3);
+        for (int i = 0; i < 6; ++i) {
+            if (i >= streakN) break;
+            vec2 sd = fx_dir(streakAngle
+                             + float(i) * 3.14159265
+                               / float(max(streakN, 1)));
+            float along = dot(d, sd);
+            float across = dot(d, vec2(-sd.y, sd.x));
+            float taper = 1.0 / (1.0 + pow(abs(along) / (len * 0.34), 2.6));
+            float split = th * (0.35 + chromaK * 1.1);
+            vec3 prof = vec3(fl_streak_prof(across + split, th),
+                             fl_streak_prof(across, th),
+                             fl_streak_prof(across - split, th));
+            float w = i == 0 ? 1.0 : 0.30;
+            flare += mix(coreColor.rgb, ghostColor.rgb * 1.5, 0.45)
+                   * prof * taper * w * (streakIntensity * 0.01) * 0.80;
+        }
+    }
+    // Halo rings with rainbow fringe, centred between frame centre
+    // and the light, plus the bright-pass halo from the plate.
+    {
+        vec2 hc = mix(cp, fp, 0.30);
+        float hd = length(p - hc);
+        float hr = max(haloRadius * res, 1.0);
+        float hw = max(haloWidth * res, 0.5);
+        float sep = hw * (0.25 + chromaK * 0.8);
+        vec3 rings = vec3(
+            exp(-pow((hd - hr + sep) / (hw * 0.62), 2.0)),
+            exp(-pow((hd - hr) / (hw * 0.62), 2.0)),
+            exp(-pow((hd - hr - sep) / (hw * 0.62), 2.0)));
+        float hr2 = hr * 1.38;
+        vec3 rings2 = vec3(
+            exp(-pow((hd - hr2 + sep) / (hw * 0.8), 2.0)),
+            exp(-pow((hd - hr2) / (hw * 0.8), 2.0)),
+            exp(-pow((hd - hr2 - sep) / (hw * 0.8), 2.0)));
+        float coat = 0.72 + 0.28 * cos(atan(p.y - hc.y, p.x - hc.x) * 2.0)
+                   + 0.18 * fx_noise(vec2(cos(ang), sin(ang)) * 2.4
+                                     + float(seed));
+        flare += fl_coat(haloColor.rgb,
+                         clamp((hd - hr) / (hw * 3.0), -1.0, 1.0) * 0.08,
+                         1.3)
+               * (rings + rings2 * 0.45) * coat
+               * (haloIntensity * 0.01) * 0.42;
+        vec2 toCentre = (cp - p) / max(length(cp - p), 1.0);
+        vec2 haloPos = uv + fx_uv(toCentre * haloRadius * res);
+        vec2 chromaOff = fx_uv(toCentre * chromatic * 0.06 * res);
+        vec3 bpHalo;
+        bpHalo.r = textureLod(fxb, haloPos + chromaOff, 0.0).r;
+        bpHalo.g = textureLod(fxb, haloPos, 0.0).g;
+        bpHalo.b = textureLod(fxb, haloPos - chromaOff, 0.0).b;
+        float cubic = pow(clamp(1.0 - length(uv - 0.5) / 0.75, 0.0, 1.0),
+                          3.0);
+        float ringD = (length(p - cp) - haloRadius * res)
+                    / max(haloWidth * 3.0 * res, 1.0);
+        flare += mix(bpHalo, bpHalo * haloColor.rgb * 1.7, tintK)
+               * cubic * exp(-ringD * ringD)
+               * (haloIntensity * 0.01) * 1.5;
+    }
+    // Analytic iris ghosts along the axis + secondary reflections.
+    {
+        vec2 axis = cp - fp;
+        vec2 axisN = axis / max(length(axis), 1.0);
+        vec2 perp = vec2(-axisN.y, axisN.x);
+        int n = int(floor(ghostCount + 0.5));
+        float sides = fl_sides(irisShape);
+        for (int i = 0; i < 8; ++i) {
+            if (i >= n) break;
+            float fi = float(i);
+            float h1 = fx_hash(vec2(fi * 3.1, float(seed)));
+            float h2 = fx_hash(vec2(fi * 7.7 + 4.0, float(seed)));
+            float h3 = fx_hash(vec2(fi * 13.3 + 9.0, float(seed)));
+            float k = -0.06 + (fi + 0.5) * ghostSpacing * 0.0062
+                    + (h1 - 0.5) * 0.05;
+            vec2 gp = cp + axis * k;
+            vec2 gout = max(-gp, gp - aurea.region.zw);
+            float gfade = 1.0 - smoothstep(0.0,
+                                           (30.0 + edgeFade * 4.0) * res,
+                                           max(gout.x, gout.y));
+            if (gfade < 0.01) continue;
+            float gr = max(78.0 * res * (0.35 + 1.4 * h2) *
+                           (0.7 + 0.5 * abs(k)), 1.0);
+            vec2 gd = p - gp;
+            if (length(gd) > gr * 2.6) continue;
+            float soft = gr * mix(0.10, 0.55, softKnee * 0.01)
+                       * (0.5 + h3);
+            float pd = mix(length(gd) - gr,
+                           fl_poly(gd, gr, sides,
+                                   irisRotation + h1 * 0.9),
+                           step(0.35, h3));
+            float fill = 1.0 - smoothstep(-soft, soft, pd);
+            float rim = exp(-pow(pd / max(soft * 0.45, 1.2), 2.0));
+            float inner = 0.4 + 0.6 * smoothstep(-gr, -gr * 0.1, pd);
+            vec3 gc = fl_coat(ghostColor.rgb,
+                              (h1 - 0.5) * 0.36 + fi * 0.045,
+                              1.0 + tintK * 0.7);
+            float strength = (ghostIntensity * 0.01) *
+                (0.45 + 0.95 * h3) / (1.0 + fi * 0.10) * gfade;
+            flare += (gc * fill * inner * 0.28
+                    + fl_coat(gc, 0.10 * chromaK + 0.04, 1.5)
+                      * rim * 0.85) * strength * 0.50;
+            vec2 sp = gp + axis * 0.055 + perp * (h2 - 0.5) * 64.0 * res;
+            float sr = gr * (0.15 + 0.22 * h1);
+            vec2 sdd = p - sp;
+            if (length(sdd) < sr * 3.0) {
+                float spd = fl_poly(sdd, sr, sides, -h2);
+                float sfill = 1.0 - smoothstep(-sr * 0.35, sr * 0.35, spd);
+                float srim = exp(-pow(spd / max(sr * 0.16, 1.0), 2.0));
+                flare += fl_coat(ghostColor.rgb, (h2 - 0.5) * 0.55, 1.5) *
+                         (sfill * 0.2 + srim * 0.7) * strength * 0.28;
+            }
+        }
+    }
+    // Bright-pass ghosting: bright plate areas mirrored through the
+    // centre at several scales, chromatic offsets per channel.
+    {
+        vec2 centre = vec2(0.5);
+        vec2 toCentre = centre - uv;
+        float centreDist = length(toCentre);
+        vec2 dirCentre = toCentre / max(centreDist, 1e-5);
+        vec2 chromaOff = fx_uv(dirCentre * chromatic * 0.06 * res);
+        vec3 ghosts = vec3(0.0);
+        int ghostN = int(floor(ghostCount + 0.5));
+        for (int i = 0; i < 8; ++i) {
+            if (i >= ghostN) break;
+            float k = (ghostSpacing * 0.01) * float(i + 1);
+            vec2 bp = centre - (uv - centre) / max(k, 0.02);
+            float fade = pow(clamp(1.0 - length(bp - centre)
+                                   * (0.45 + edgeFade * 0.010), 0.0, 1.0),
+                             2.0);
+            fade *= smoothstep(-0.05, 0.08, bp.x)
+                  * (1.0 - smoothstep(0.92, 1.05, bp.x))
+                  * smoothstep(-0.05, 0.08, bp.y)
+                  * (1.0 - smoothstep(0.92, 1.05, bp.y));
+            vec2 off = chromaOff * (0.5 + float(i) * 0.35);
+            vec3 g;
+            g.r = textureLod(fxb, bp + off, 0.0).r;
+            g.g = textureLod(fxb, bp, 0.0).g;
+            g.b = textureLod(fxb, bp - off, 0.0).b;
+            g = mix(g, g * ghostColor.rgb * 1.7, tintK);
+            ghosts += g * fade / (1.0 + float(i) * 0.55);
+        }
+        flare += ghosts * (ghostIntensity * 0.01) * 1.5;
+    }
+    // Lens dirt sparkling inside the glow.
+    if (dirtAmount > 0.5) {
+        float cell = max(50.0 * res / max(dirtScale, 0.1), 1.0);
+        vec2 dp = p / cell + vec2(float(seed) * 5.3);
+        vec2 id; float edgeD;
+        float cd = fx_voronoi(dp, id, edgeD);
+        float speck = (1.0 - smoothstep(0.04, 0.40, cd)) *
+                      step(0.42, fx_hash(id + float(seed)));
+        float smudge = smoothstep(0.55, 0.95,
+            fx_fbm(p / (cell * 2.6) + float(seed), 4));
+        float lit = exp(-dist / max(gs * 0.8, 1.0));
+        flare += mix(coreColor.rgb, vec3(1.0), 0.35) *
+                 (speck * 0.8 + smudge * speck * 0.85 + smudge * 0.09) *
+                 lit * (dirtAmount * 0.01) * 0.55;
+    }
+    flare *= master;
+    flare = flare / (1.0 + max(flare - vec3(1.7), vec3(0.0)) * 0.30);
     flare = ownl_bias(max(flare, vec3(0.0)), biasHue, biasSat, biasLight);
     vec4 eff = ownl_chan(vec4(flare, clamp(fx_luma(flare), 0.0, 1.0)),
                          chanR, chanG, chanB, chanA);

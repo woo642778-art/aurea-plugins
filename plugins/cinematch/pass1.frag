@@ -201,30 +201,36 @@ vec4 v3_core(vec2 uv) {
     if (reference_connected && matchStrength > 0.5) {
         vec3 srcMean = vec3(0.0); vec3 srcSq = vec3(0.0);
         vec3 refMean = vec3(0.0); vec3 refSq = vec3(0.0);
-        float wTotal = 0.0;
+        float wTotal = 0.0; float wRefTotal = 0.0;
         float inset = sampleInset * 0.01;
-        for (int gy = 0; gy < 5; ++gy) {
-            for (int gx = 0; gx < 5; ++gx) {
+        // 7x7 stratified grid over the frame, alpha-weighted so
+        // transparent margins do not pollute the statistics.
+        for (int gy = 0; gy < 7; ++gy) {
+            for (int gx = 0; gx < 7; ++gx) {
                 vec2 guv = inset + (vec2(float(gx), float(gy)) + 0.5) /
-                           5.0 * (1.0 - 2.0 * inset);
+                           7.0 * (1.0 - 2.0 * inset);
                 float cw = 1.0 + centreWeight * 0.04 *
                            (1.0 - length(guv - 0.5) * 1.4);
-                vec3 so = cm_opp(cm_profile(
-                    fx_straight(fx_src(guv)).rgb, sourceProfile, 1.0));
-                vec3 ro = cm_opp(fx_straight(
-                    textureLod(reference, guv, 0.0)).rgb);
-                srcMean += so * cw; srcSq += so * so * cw;
-                refMean += ro * cw; refSq += ro * ro * cw;
-                wTotal += cw;
+                vec4 sPx = fx_straight(fx_src(guv));
+                vec4 rPx = fx_straight(textureLod(reference, guv, 0.0));
+                vec3 so = cm_opp(cm_profile(sPx.rgb, sourceProfile, 1.0));
+                vec3 ro = cm_opp(rPx.rgb);
+                float sw = cw * sPx.a; float rw = cw * rPx.a;
+                srcMean += so * sw; srcSq += so * so * sw;
+                refMean += ro * rw; refSq += ro * ro * rw;
+                wTotal += sw; wRefTotal += rw;
             }
         }
-        srcMean /= wTotal; refMean /= wTotal;
-        vec3 srcSd = sqrt(max(srcSq / wTotal - srcMean * srcMean,
-                              vec3(0.0004)));
-        vec3 refSd = sqrt(max(refSq / wTotal - refMean * refMean,
-                              vec3(0.0004)));
+        srcMean /= max(wTotal, 1e-4); refMean /= max(wRefTotal, 1e-4);
+        vec3 srcSd = sqrt(max(srcSq / max(wTotal, 1e-4)
+                              - srcMean * srcMean, vec3(0.0004)));
+        vec3 refSd = sqrt(max(refSq / max(wRefTotal, 1e-4)
+                              - refMean * refMean, vec3(0.0004)));
+        // Clamp the Reinhard spread ratio: a near-flat source or
+        // reference would otherwise explode contrast/chroma.
+        vec3 sdRatio = clamp(refSd / srcSd, vec3(0.45), vec3(2.2));
         vec3 opp = cm_opp(lin);
-        vec3 reinhard = (opp - srcMean) * (refSd / srcSd) + refMean;
+        vec3 reinhard = (opp - srcMean) * sdRatio + refMean;
         vec3 cdfMapped = vec3(
             cm_invCdf(cm_cdf(opp.x, srcMean.x, srcSd.x),
                       refMean.x, refSd.x),

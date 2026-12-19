@@ -304,22 +304,51 @@ void df_style(float style, out float hue, out float sat,
     shadowTint = fx_lin(shadowTint);
     highTint = fx_lin(highTint);
 }
-vec3 df_kuwahara(vec2 uv, vec3 centre) {
-    float r = max(brushSize, 1.0);
+vec3 b3_kuwahara(sampler2D tex, vec2 uv, vec3 centre, float r,
+                 float orient, float stretch) {
+    // Generalised Kuwahara: 8 sectors x 3 taps, proper per-sector
+    // variance, soft (inverse-variance) sector weighting instead of
+    // a hard pick, so painterly regions do not show sector seams.
+    // Sectors stretch along the edge tangent when orient is given.
     vec3 sum = vec3(0.0); float wsum = 0.0;
+    vec2 along = vec2(cos(orient), sin(orient));
     for (int i = 0; i < 8; ++i) {
         float a = float(i) * 0.78539816;
         vec2 dir = vec2(cos(a), sin(a));
-        vec3 s1 = fx_straight(textureLod(fxa,
-                    uv + fx_uv(dir * r * 0.55), 0.0)).rgb;
-        vec3 s2 = fx_straight(textureLod(fxa,
-                    uv + fx_uv(dir * r), 0.0)).rgb;
-        vec3 sector = (s1 + s2) * 0.5;
-        float variance = length(s2 - s1) + length(sector - centre) * 0.6;
-        float w = 1.0 / (1.0 + pow(variance * 9.0, 2.0));
-        sum += sector * w; wsum += w;
+        float align = abs(dot(dir, along));
+        float rr = r * mix(1.0, stretch, align)
+                 * mix(1.0, 0.6, (1.0 - align) * clamp(stretch - 1.0,
+                                                        0.0, 1.0));
+        vec3 s1 = fx_straight(textureLod(tex,
+                      uv + fx_uv(dir * rr * 0.38), 0.0)).rgb;
+        vec3 s2 = fx_straight(textureLod(tex,
+                      uv + fx_uv(dir * rr * 0.72), 0.0)).rgb;
+        vec3 s3 = fx_straight(textureLod(tex,
+                      uv + fx_uv(dir * rr), 0.0)).rgb;
+        vec3 mean = (s1 + s2 + s3) / 3.0;
+        float var = (dot(s1 - mean, s1 - mean)
+                   + dot(s2 - mean, s2 - mean)
+                   + dot(s3 - mean, s3 - mean)) / 3.0
+                  + dot(mean - centre, mean - centre) * 0.35;
+        float w = 1.0 / (1.0 + var * 260.0);
+        w *= w;
+        sum += mean * w; wsum += w;
     }
     return sum / max(wsum, 1e-5);
+}
+vec3 df_kuwahara(vec2 uv, vec3 centre) {
+    float e = max(brushSize * 0.5, 1.5);
+    float hl = fx_luma(fx_straight(textureLod(fxa,
+               uv + fx_uv(vec2(-e, 0.0)), 0.0)).rgb);
+    float hr = fx_luma(fx_straight(textureLod(fxa,
+               uv + fx_uv(vec2(e, 0.0)), 0.0)).rgb);
+    float hu = fx_luma(fx_straight(textureLod(fxa,
+               uv + fx_uv(vec2(0.0, -e)), 0.0)).rgb);
+    float hd = fx_luma(fx_straight(textureLod(fxa,
+               uv + fx_uv(vec2(0.0, e)), 0.0)).rgb);
+    float orient = atan(hd - hu, hr - hl) + 1.5707963;
+    return b3_kuwahara(fxa, uv, centre, max(brushSize, 1.0),
+                       orient, 1.7);
 }
 vec4 v3_core(vec2 uv) {
     vec4 orig = fx_straight(fx_src(uv));
@@ -356,6 +385,16 @@ vec4 v3_core(vec2 uv) {
     float q = (floor(disp * bands) + 0.5) / bands;
     float qSmooth = mix(disp, q, paletteAmount * 0.01);
     rgb *= pow(qSmooth, 2.2) / max(lum, 0.01);
+    // Palette quantization in chroma too (soft, sRGB): flat colour
+    // shapes instead of only luma banding over noisy chroma.
+    {
+        vec3 qs = fx_srgb(max(rgb, vec3(0.0)));
+        float ql = max(bands * 1.6, 3.0);
+        vec3 qf = qs * (ql - 1.0);
+        vec3 qcol = (floor(qf) + smoothstep(0.3, 0.7, fract(qf)))
+                  / (ql - 1.0);
+        rgb = mix(rgb, fx_lin(qcol), paletteAmount * 0.0042);
+    }
     float hue1; float sat1; vec3 sh1; vec3 hi1; float flat1;
     float hue2; float sat2; vec3 sh2; vec3 hi2; float flat2;
     df_style(promptStyle, hue1, sat1, sh1, hi1, flat1);
@@ -381,7 +420,29 @@ vec4 v3_core(vec2 uv) {
         floor(aurea.time.y) : generationSeed;
     float timeK = animateDetail > 0.5 ?
         aurea.time.x * (1.0 - temporalAmount * 0.008) : 0.0;
-    vec2 np = fx_px(uv) * 0.045 + seedVal * 0.731 + timeK * 1.7;
+    // Structure-guided detail synthesis: noise coordinates are
+    // stretched along the local edge tangent (structure tensor
+    // from the blurred pass), so invented texture reads as brush
+    // strokes following form, not isotropic grain over everything.
+    vec2 gpx = fx_px(uv);
+    float ge = 3.0;
+    float gl = fx_luma(fx_straight(textureLod(fxa,
+               uv + fx_uv(vec2(-ge, 0.0)), 0.0)).rgb);
+    float gr = fx_luma(fx_straight(textureLod(fxa,
+               uv + fx_uv(vec2(ge, 0.0)), 0.0)).rgb);
+    float gu = fx_luma(fx_straight(textureLod(fxa,
+               uv + fx_uv(vec2(0.0, -ge)), 0.0)).rgb);
+    float gd = fx_luma(fx_straight(textureLod(fxa,
+               uv + fx_uv(vec2(0.0, ge)), 0.0)).rgb);
+    vec2 ggrad = vec2(gr - gl, gd - gu);
+    float gmag = length(ggrad);
+    vec2 gnorm = gmag > 0.001 ? ggrad / gmag : vec2(1.0, 0.0);
+    vec2 gtang = vec2(-gnorm.y, gnorm.x);
+    vec2 strokeP = vec2(dot(gpx, gtang) * 0.016,
+                        dot(gpx, gnorm) * 0.085);
+    vec2 np = mix(gpx * 0.045, strokeP,
+                  clamp(gmag * 7.0, 0.25, 0.92))
+            + seedVal * 0.731 + timeK * 1.7;
     float sched = scheduler;
     float detailNoise;
     if (sched > 0.5 && sched < 1.5) {
@@ -397,8 +458,9 @@ vec4 v3_core(vec2 uv) {
     } else {
         detailNoise = fx_fbm(np, 4);
     }
-    float edge = clamp(abs(fx_luma(orig.rgb) - fx_luma(blurred.rgb)) *
-                       6.0, 0.0, 1.0);
+    // Edge lines from the blurred structure gradient, so texture
+    // noise does not turn into ink (Canny-style conditioning look).
+    float edge = clamp(gmag * 5.2, 0.0, 1.0);
     float guideWindow = smoothstep(guidanceStart * 0.01,
                                    guidanceStart * 0.01 + 0.25, lum2) *
                         (1.0 - smoothstep(guidanceEnd * 0.01 - 0.25,

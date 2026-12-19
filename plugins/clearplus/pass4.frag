@@ -280,7 +280,14 @@ vec4 vm_base_main(vec2 uv) {
     float lum = fx_luma(rgb);
     float skyMask = vm_sky(rgb);
     // --- dark-channel transmission -----------------------------------------
-    vec3 air = airlightColor.rgb * (0.35 + airlightAmount * 0.0085);
+    // B2 airlight estimation: blend the manual airlight colour toward the
+    // local mean in bright, high-dark-channel (hazy) areas, where the
+    // observed colour approaches the true airlight.
+    vec3 airEst = largeMean * (0.75 + airlightAmount * 0.004);
+    float hazeW = clamp(darkSmooth * 1.6, 0.0, 1.0)
+                * smoothstep(0.25, 0.75, fx_luma(largeMean));
+    vec3 air = mix(airlightColor.rgb * (0.35 + airlightAmount * 0.0085),
+                   airEst, hazeW * 0.55);
     float airLum = max(fx_luma(air), 0.05);
     float omega = dehazeAmount * 0.01;
     float darkUse = mix(dark, darkSmooth, 0.55);
@@ -298,6 +305,10 @@ vec4 vm_base_main(vec2 uv) {
     transmission *= 1.0 - skyMask * skyProtect * 0.006 * omega;
     transmission = clamp(transmission, transmissionFloor * 0.01, 1.0);
     vec3 dehazed = (rgb - air) / transmission + air;
+    // soft-knee clamp: transmission floor alone still blows out bright
+    // haze; compress overshoot instead of hard clipping
+    dehazed = dehazed / (1.0 + max(dehazed - 1.0, vec3(0.0)) * 0.65);
+    dehazed = max(dehazed, vec3(0.0));
     rgb = mix(rgb, dehazed, clamp(omega * 1.15, 0.0, 1.0));
     // --- underwater: red attenuates fastest, compensate by depth proxy ----
     if (underwaterAmount > 0.01) {

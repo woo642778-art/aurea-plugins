@@ -186,6 +186,42 @@ vec3 deh_hd_curve(vec3 q_logE, vec3 q_curve, float q_gammaBoost) {
     q_out -= q_toe * 0.22 * exp(-max(q_logE + 2.2, 0.0) * 1.4);
     return q_out;
 }
+
+// ---- C2 quality pass: crystalline multi-scale dye-cloud grain (own maths) ----
+float c2_vn(vec2 p) {
+    vec2 i = floor(p); vec2 f = fract(p);
+    vec2 u = f * f * (3.0 - 2.0 * f);
+    return mix(mix(aurea_hash(i), aurea_hash(i + vec2(1.0, 0.0)), u.x),
+               mix(aurea_hash(i + vec2(0.0, 1.0)),
+                   aurea_hash(i + vec2(1.0, 1.0)), u.x), u.y);
+}
+float c2_g1(vec2 p) {
+    float n = c2_vn(p) * 0.62 + c2_vn(p * 2.63 + 19.7) * 0.38;
+    float d = n - 0.5;
+    return sign(d) * pow(abs(d) * 2.0, 0.72) * 0.5;
+}
+vec3 c2_grain(vec2 px, float size, float frame, float seedv, float colorAmt) {
+    vec2 foff = vec2(mod(frame * 0.7548776662, 1.0),
+                     mod(frame * 0.5698402909, 1.0)) * 113.0;
+    vec2 base = px / max(size, 0.35) + vec2(seedv * 13.73, seedv * 7.91) + foff;
+    float mono = c2_g1(base);
+    float clump = c2_vn(base * 0.31 + 7.3) - 0.5;
+    vec3 ch = vec3(c2_g1(base + vec2(31.7, 11.3)),
+                   c2_g1(base + vec2(57.1, 43.9)),
+                   c2_g1(base + vec2(83.3, 67.7)));
+    vec3 g = mix(vec3(mono), ch, clamp(colorAmt, 0.0, 1.0) * 0.85);
+    return g + vec3(clump) * 0.35;
+}
+vec3 c2_grain_apply(vec3 col, vec3 g, float amt, float respFloor) {
+    float lum = clamp(aurea_luma(max(col, vec3(0.0))), 0.0, 1.0);
+    float disp = sqrt(lum);
+    float bell = pow(clamp(4.0 * disp * (1.0 - disp), 0.0, 1.0), 0.75);
+    float resp = respFloor + (1.0 - respFloor) * bell;
+    vec3 s = sqrt(max(col, vec3(0.0)));
+    s = max(s + g * amt * resp, vec3(0.0));
+    return s * s;
+}
+
 vec4 own_effect_main(vec2 uv) {
     // Gate weave: irregular mechanical sway, period in frames.
     float frame = floor(aurea.time.x * 24.0);
@@ -235,14 +271,16 @@ vec4 own_effect_main(vec2 uv) {
                      + breath * 0.20 * breathContrast * 0.01
                      + gammaCorrection * 0.0022 * devGate;
     vec3 curved = deh_hd_curve(logE, curve, gammaBoost);
-    col = 0.18 * exp2(curved);
+    // Blend the H&D result with the exposure-preserved input so saturated
+    // colours keep their hue instead of collapsing to brown.
+    col = mix(col, 0.18 * exp2(curved), 0.62);
     // Film compression: highlights roll toward midtones.
     float comp = compressionImpact * 0.01;
     float white = compressionWhite * 0.01;
     vec3 over = max(col - vec3(white * (0.85 - compressionTonalRange * 0.006)),
                     vec3(0.0));
     col -= over * comp * 0.55;
-    col = own_sat(col, stockSat * (0.55 + colorDensity * 0.009)
+    col = own_sat(col, stockSat * (0.78 + colorDensity * 0.005)
                         * (1.0 + colourBoost * 0.0022));
     if (abs(colorSeparation) > 0.5) {
         float satAmt = clamp(length(col - vec3(fx_luma(col))) * 2.2, 0.0, 1.0);
@@ -270,10 +308,10 @@ vec4 own_effect_main(vec2 uv) {
         if (pm == 4) { pCurve = vec3(0.34, 1.10, 0.42); pSat = 0.0; }
         col *= exp2(printExposure);
         vec3 plog = log2(max(col, vec3(0.0008)) / 0.18);
-        col = 0.18 * exp2(deh_hd_curve(plog, pCurve,
-                                       1.0 + printContrast * 0.004));
+        col = mix(col, 0.18 * exp2(deh_hd_curve(plog, pCurve,
+                                       1.0 + printContrast * 0.004)), 0.5);
         col = own_sat(col, pSat * printSaturation * 0.01
-                           * (0.45 + printColorDensity * 0.011));
+                           * (0.72 + printColorDensity * 0.006));
         if (pm == 4) col = vec3(fx_luma(col)) * vec3(1.05, 1.0, 0.92);
         if (analogRangeLimiter > 0.5) {
             col = col / (vec3(1.0) + max(col - vec3(0.85), vec3(0.0)) * 0.55);
@@ -294,24 +332,25 @@ vec4 own_effect_main(vec2 uv) {
     }
     // Print toning.
     float lum = fx_luma(col);
-    vec3 toned = mix(shadowTone.rgb * (0.25 + lum), highlightTone.rgb * (0.35 + lum),
+    vec3 toned = mix(shadowTone.rgb * (0.45 + lum * 0.8),
+                     highlightTone.rgb * (0.55 + lum * 0.7),
                      smoothstep(0.08, 0.75, lum));
-    col = mix(col, toned, toningAmount * 0.01 * (1.0 - mono * 0.4));
+    col = mix(col, toned, toningAmount * 0.006 * (1.0 - mono * 0.4));
     // Halation + bloom from the highlight pass (two diffusion lobes).
-    vec4 haloLocal = vec4(0.0); vec4 haloGlobal = vec4(0.0);
+    vec4 haloLocal = vec4(0.0);
     float wsum = 0.0;
-    for (int i = 0; i < 20; ++i) {
-        float t = (float(i) + 0.5) / 20.0;
-        float a = float(i) * 2.39996323;
+    float haloRot = aurea_hash(floor(fx_px(uv))) * 6.2831853;
+    for (int i = 0; i < 24; ++i) {
+        float t = (float(i) + 0.5) / 24.0;
+        float a = float(i) * 2.39996323 + haloRot;
         vec2 dir = vec2(cos(a), sin(a));
-        float w = exp(-2.0 * t);
+        float w = exp(-2.2 * t);
         haloLocal += textureLod(fxa, wuv + fx_uv(dir * halationLocalDiffusion
                                 * sqrt(t)), 0.0) * w;
-        haloGlobal += textureLod(fxa, wuv + fx_uv(dir * halationGlobalDiffusion
-                                 * sqrt(t)), 0.0) * w;
         wsum += w;
     }
-    haloLocal /= wsum; haloGlobal /= wsum;
+    haloLocal /= wsum;
+    vec4 haloGlobal = textureLod(fxb, wuv, 0.0);
     vec4 haloCentre = textureLod(fxa, wuv, 0.0);
     float bgGain = mix(0.25, 1.6, halationBackgroundGain * 0.01);
     float receive = clamp(1.15 - lum * bgGain, 0.05, 1.0);
@@ -346,40 +385,34 @@ vec4 own_effect_main(vec2 uv) {
     if (gp == 2) { fmtSize *= 1.7; fmtAmt = 1.55; }
     if (gp == 3) { fmtSize *= 2.6; fmtAmt = 2.3; }
     if (filmGrain > 0.5) {
-        vec2 gpix = fx_px(uv);
-        float gFrame = frame * 17.31 + float(seed) * 3.7;
-        float fine = fx_noise(gpix / max(fmtSize, 0.4) + gFrame) - 0.5;
-        float clump = fx_noise(gpix / max(fmtSize * 3.1, 0.4)
-                               + gFrame * 0.37) - 0.5;
-        float grit = fx_hash(floor(gpix / max(fmtSize * 0.7, 0.4))
-                             + vec2(gFrame)) - 0.5;
+        vec3 g = c2_grain(fx_px(uv), max(fmtSize, 0.4), frame,
+                          float(seed), grainColor * 0.01);
         float rough = grainRoughness * 0.01;
-        float g = fine * (1.0 - rough * 0.5) + clump * (0.35 + rough * 0.8)
-                + grit * rough * 0.55;
-        float lumN = clamp(fx_luma(col), 0.0, 1.0);
-        float zone = lumN < 0.33 ? grainShadows * 0.01
-                   : (lumN > 0.7 ? grainHighlights * 0.01
-                                 : grainMidtones * 0.01);
-        float bell = 4.0 * lumN * (1.0 - lumN);
-        float gAmt = g * filmGrain * 0.01 * fmtAmt * zone
-                   * (0.30 + 0.70 * bell) * 0.34;
-        float gc = grainColor * 0.01;
-        vec3 gCol = vec3(gAmt,
-                         gAmt * mix(1.0, 0.72, gc),
-                         gAmt * mix(1.0, 0.55, gc));
-        col = max(col + gCol, vec3(0.0));
+        g *= 0.8 + rough * 0.55;
+        float lumN = sqrt(clamp(fx_luma(col), 0.0, 1.0));
+        float zone = mix(grainShadows, grainMidtones,
+                         smoothstep(0.08, 0.48, lumN)) * 0.01;
+        zone = mix(zone, grainHighlights * 0.01,
+                   smoothstep(0.55, 0.92, lumN));
+        col = c2_grain_apply(col, g,
+                             filmGrain * 0.0011 * fmtAmt * zone, 0.22);
     }
     // Damage: dust specks, hair curves, vertical scratches.
     if (damageAmount > 0.5) {
-        vec2 cell = floor(fx_px(uv) / 9.0);
-        float speck = step(1.0 - damageAmount * 0.0016,
-                           fx_hash(cell + floor(frame / 3.0) * 7.7
+        vec2 cellP = fx_px(uv) / 11.0;
+        vec2 cell = floor(cellP);
+        float speck = smoothstep(0.20, 0.07,
+                          length(fract(cellP)
+                                 - fx_hash2(cell + floor(frame / 3.0) * 7.7
+                                            + float(seed))))
+                    * step(1.0 - damageAmount * 0.006,
+                           fx_hash(cell * 1.71 + floor(frame / 3.0) * 7.7
                                    + float(seed)));
         float hair = smoothstep(0.012, 0.0,
                      abs(fx_noise(vec2(uv.x * 3.0 + float(seed), uv.y * 0.6))
                          - 0.5) - 0.002)
                    * step(0.72, fx_hash(vec2(floor(frame / 5.0), float(seed))));
-        col *= 1.0 - clamp(speck * 0.75 + hair * damageAmount * 0.01, 0.0, 0.9);
+        col *= 1.0 - clamp(speck * 0.40 + hair * damageAmount * 0.01, 0.0, 0.9);
     }
     if (scratchAmount > 0.5) {
         float sx = floor(fx_px(uv).x / 3.0);

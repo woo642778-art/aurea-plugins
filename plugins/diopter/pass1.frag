@@ -162,15 +162,24 @@ float own_soft_knee(float q_x, float q_soft) {
 }
 
 vec4 aurea_main(vec2 uv) {
+    // C1 optics: 128-tap aperture gather at half res. Highlight energy
+    // is boosted in the numerator only (divided by base weights), so
+    // bright points become luminous discs with a rim instead of being
+    // averaged away. Aperture is cat-eye clipped toward frame centre.
     float radius = max(realisticBlur, fastBlur * 0.6);
     if (radius < 0.75) return fx_src(uv);
-    int taps = 40;
+    int taps = 128;
     vec4 acc = vec4(0.0);
     float wsum = 0.0;
     int shape = int(floor(apertureShape + 0.5));
-    for (int i = 0; i < 40; ++i) {
+    vec2 luv = aurea_layer_uv(uv);
+    vec2 radial = (luv - vec2(0.5)) * vec2(aurea.region.z / max(aurea.region.w, 1.0), 1.0);
+    float edge = smoothstep(0.18, 0.85, length(radial) * 1.35);
+    vec2 rdir = length(radial) > 0.001 ? normalize(radial) : vec2(1.0, 0.0);
+    float rot_j = fx_hash(floor(fx_px(uv) * 0.5) + float(seed)) * 6.2831853;
+    for (int i = 0; i < 128; ++i) {
         float t = (float(i) + 0.5) / float(taps);
-        float a = float(i) * 2.39996323 + fx_hash1(float(seed)) * 6.2831853;
+        float a = float(i) * 2.39996323 + rot_j;
         float rr = sqrt(t);
         vec2 disc = vec2(cos(a), sin(a)) * rr;
         if (shape == 1) {
@@ -180,19 +189,23 @@ vec4 aurea_main(vec2 uv) {
         }
         if (shape == 2) disc *= 0.55 + 0.45 * t;
         if (shape == 3) disc.x *= 1.0 - abs(uv.x - 0.5) * 0.9;
-        vec2 ouv = uv + fx_uv(disc * radius);
-        vec4 s = fx_src(ouv);
+        vec2 off = disc * radius;
+        float along = dot(off, rdir);
+        off += rdir * (along * (-0.40 * edge) - edge * radius * 0.14);
+        vec4 s = fx_src(uv + fx_uv(off));
         float lum = fx_luma(s.rgb);
         float hl = smoothstep(highlightThreshold * 0.01,
                               highlightThreshold * 0.01 + 0.25, lum);
-        float w = mix(1.0, 0.25, apertureSoftness * 0.01 * t)
-                * (1.0 + hl * highlightBoost * 0.03);
+        float boost = 1.0 + hl * hl * highlightBoost * 0.045;
+        float rim = 1.0 + 0.55 * pow(smoothstep(0.5, 1.0, rr), 2.0) * hl;
+        float w = mix(1.0, 0.35, apertureSoftness * 0.01 * t);
         if (shape == 2) w *= 0.35 + 1.5 * t;
-        acc += s * w;
+        acc += vec4(s.rgb * boost * rim, s.a) * w;
         wsum += w;
     }
     vec4 bokeh = acc / max(wsum, 1e-5);
-    vec4 fast = fx_blur_src(uv, fastBlur, 16);
+    bokeh.a = clamp(bokeh.a, 0.0, 1.0);
+    vec4 fast = fx_blur_src(uv, fastBlur, 24);
     float mixK = clamp(realisticBlur / max(realisticBlur + fastBlur, 1.0), 0.0, 1.0);
     return mix(fast, bokeh, mixK);
 }

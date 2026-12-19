@@ -168,17 +168,29 @@ vec4 vm_bilateral_src(vec2 uv, float radiusPx, float sigmaPct, int taps) {
     }
     return acc / max(wSum, 0.001);
 }
-// Skin mask: ellipse in chroma space (tone-robust), broad luma gate.
-float vm_skin(vec3 rgb, float sensitivity) {
-    vec3 s = fx_srgb(max(rgb, vec3(0.0)));
-    float lum = dot(s, vec3(0.299, 0.587, 0.114));
-    vec2 chroma = vec2((s.b - lum) * 0.564, (s.r - lum) * 0.713);
-    vec2 centre = vec2(-0.055, 0.085);
-    vec2 radii = vec2(0.075, 0.085) * (0.55 + sensitivity * 0.009);
-    vec2 q = (chroma - centre) / radii;
-    float m = exp(-dot(q, q) * 1.6);
-    m *= smoothstep(0.04, 0.18, lum) * (1.0 - smoothstep(0.92, 1.05, lum));
+float vm_skin_b3(vec3 lin, float sens) {
+    // YCbCr skin locus: rotated ellipse along the Cb/Cr line skin tones
+    // follow across depth (own fit, sRGB space). No face detection.
+    vec3 s = fx_srgb(clamp(lin, 0.0, 1.0));
+    float y = dot(s, vec3(0.299, 0.587, 0.114));
+    vec2 cbcr = vec2((s.b - y) * 0.564, (s.r - y) * 0.713);
+    vec2 d = cbcr - vec2(-0.075, 0.095);
+    vec2 q = vec2(dot(d, vec2(-0.6, 0.8)), dot(d, vec2(-0.8, -0.6)))
+             / (vec2(0.082, 0.034) * sens);
+    float m = exp(-dot(q, q) * 1.25);
+    float sat = max(s.r, max(s.g, s.b)) - min(s.r, min(s.g, s.b));
+    m *= smoothstep(0.025, 0.09, sat) * (1.0 - smoothstep(0.58, 0.82, sat));
+    m *= smoothstep(0.035, 0.15, y) * (1.0 - smoothstep(0.93, 1.02, y));
+    // Lip / eye guard: saturated red-pink and neutral dark/bright are
+    // not skin even when their chroma lands near the ellipse.
+    float lip = smoothstep(0.14, 0.22, cbcr.y) * smoothstep(0.30, 0.55, sat);
+    float neutral = (1.0 - smoothstep(0.05, 0.13, sat))
+                  * (smoothstep(0.75, 0.95, y) + (1.0 - smoothstep(0.05, 0.18, y)));
+    m *= 1.0 - clamp(lip * 0.9 + neutral * 0.8, 0.0, 1.0);
     return clamp(m, 0.0, 1.0);
+}
+float vm_skin(vec3 rgb, float sensitivity) {
+    return vm_skin_b3(rgb, 0.62 + sensitivity * 0.008);
 }
 float vm_sky(vec3 rgb) {
     vec3 hsv = fx_rgb2hsv(fx_srgb(max(rgb, vec3(0.0))));

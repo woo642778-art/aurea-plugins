@@ -297,14 +297,44 @@ vec4 vm_base_main(vec2 uv) {
     vec3 blurChroma = large.rgb - vec3(fx_luma(large.rgb));
     chroma = mix(chroma, blurChroma, chromaDenoise * 0.008);
     rgb = vec3(mix(lum, lumD, lumaDenoise * 0.01)) + chroma;
-    // temporal denoise on static areas
-    float frameDiff = length(orig.rgb - hist.rgb);
-    float staticMask = 1.0 - smoothstep(motionThreshold * 0.004,
-                                        motionThreshold * 0.004 + 0.13,
-                                        frameDiff);
-    rgb = mix(rgb, hist.rgb,
-              clamp((temporalDenoise * 0.007 + flickerReduce * 0.002) *
-              staticMask, 0.0, 0.85));
+    // B2 motion-compensated temporal denoise: patch block search aligns
+    // the previous frame; gate on aligned patch error, not raw frame diff
+    // (which rejected every moving pixel).
+    {
+        vec2 bestOff = vec2(0.0); float bestErr = 1e6;
+        float stepSz = 6.0;
+        for (int level = 0; level < 4; ++level) {
+            for (int i = 0; i < 9; ++i) {
+                if (i >= 4 && i < 8 && level > 0) continue;
+                float ang = float(i - (i / 4) * 4) * AUREA_PI * 0.5 + (i >= 4 ? AUREA_PI * 0.25 : 0.0);
+                vec2 off = i == 8 ? vec2(0.0)
+                    : bestOff + vec2(cos(ang), sin(ang)) * stepSz;
+                float err = 0.0;
+                for (int k = 0; k < 5; ++k) {
+                    vec2 po = vec2(0.0);
+                    if (k == 1) po = vec2(3.0, 0.0);
+                    if (k == 2) po = vec2(-3.0, 0.0);
+                    if (k == 3) po = vec2(0.0, 3.0);
+                    if (k == 4) po = vec2(0.0, -3.0);
+                    vec3 a = fx_straight(fx_src(uv + fx_uv(po))).rgb;
+                    vec3 h = fx_straight(textureLod(aurea_history,
+                                         uv + fx_uv(po + off), 0.0)).rgb;
+                    err += abs(fx_luma(a) - fx_luma(h))
+                         + length(a - h) * 0.3;
+                }
+                err += length(off) * 0.0008;
+                if (err < bestErr) { bestErr = err; bestOff = off; }
+            }
+            stepSz *= 0.5;
+        }
+        vec3 histAligned = fx_straight(textureLod(aurea_history,
+            uv + fx_uv(bestOff), 0.0)).rgb;
+        float gate = exp(-bestErr * bestErr
+                         * (2.0 + motionThreshold * 0.06));
+        rgb = mix(rgb, histAligned,
+                  clamp((temporalDenoise * 0.008 + flickerReduce * 0.002)
+                        * gate, 0.0, 0.85));
+    }
     // flat smoothing / deblock / deband (secondary cleanup)
     vec2 px = fx_px(uv);
     float flatMask = (1.0 - edge) *

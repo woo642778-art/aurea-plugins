@@ -150,36 +150,43 @@ vec3 vc_softclip3(vec3 c) {
     return vec3(vc_softclip(c.r), vc_softclip(c.g), vc_softclip(c.b));
 }
 
-// One operator's twitch value at time t: events arrive on a seeded grid at
-// rate events/sec, each event fires with probability = chance, carries a
-// random signed magnitude, and is shaped by the Behaviour envelope over
-// its duration. Returns signed value in about -1..1 (0 = no twitch).
-float tw_event(float t, float rate, float opSeed, out float fired) {
-    float dur = clamp(2.2 / max(rate, 0.2), 0.03, 0.45);
-    float k = floor(t * rate + opSeed * 17.31);
-    float phase = fract(t * rate + opSeed * 17.31) / max(rate * dur, 0.02);
+// One operator's twitch value at time t. All operators share one burst
+// clock (2 bursts/sec at Speed 100%, peaks on the half-second grid, so a
+// burst is at full strength at t = 0, 0.5, 1.0, ...); each operator gets
+// a small seeded phase offset, its own per-burst sign/magnitude (with a
+// magnitude floor so a fired burst is never a whisper), and fires with
+// probability = Twitch Chance. Operator Speed sharpens/widens its
+// envelope. Returns signed value in about -1..1 (0 = no twitch).
+float tw_event(float t, float masterRate, float opSpeed, float opSeed,
+               out float fired) {
+    float freq = clamp(masterRate / 2.6, 0.05, 4.0) * 2.0;
+    float off = (fx_hash(vec2(opSeed * 3.1, float(seed) * 0.37)) - 0.5)
+                * 0.05;
+    float cycle = t * freq + off;
+    float k = floor(cycle + 0.5);          // nearest burst peak
+    float s = cycle - k;                   // signed phase, -0.5..0.5
     fired = 0.0;
-    if (phase > 1.0) return 0.0;
     float hFire = fx_hash(vec2(k * 1.37 + opSeed * 91.7,
                                float(seed) * 3.1 + opSeed));
-    float prob = clamp(chanceAmt / 100.0, 0.0, 1.0);
-    if (hFire > prob) return 0.0;
+    if (hFire > clamp(chanceAmt / 100.0, 0.0, 1.0)) return 0.0;
+    float width = 0.26 * clamp(1.15 - opSpeed * 0.15, 0.6, 1.3);
+    float w = s < 0.0 ? width * 0.55 : width;   // fast attack, slower fall
+    float u = clamp(abs(s) / max(w, 0.01), 0.0, 1.0);
+    int beh = int(floor(behavior + 0.5));
+    float env;
+    if (beh == 0) env = pow(1.0 - u, 1.6);                    // sharp
+    else if (beh == 1) env = pow(cos(u * 1.5707963), 1.3);    // ease
+    else if (beh == 2) env = 1.0 - smoothstep(0.55, 1.0, u);  // hold
+    else env = exp(-u * 3.0) * (1.0 - smoothstep(0.85, 1.0, u)); // decay
+    if (freezeTwitch > 0.5) env = 1.0;
+    if (env < 0.02) return 0.0;
     fired = 1.0;
     float hMag = fx_hash(vec2(k * 2.91 + opSeed * 47.3,
                               float(seed) + opSeed * 13.7));
     float hSign = fx_hash(vec2(k * 4.13 + opSeed * 29.9,
                                float(seed) * 7.7));
-    float mag = mix(1.0, 0.25 + 0.75 * hMag, randomness / 100.0);
+    float mag = mix(1.0, 0.55 + 0.45 * hMag, randomness / 100.0);
     float signv = hSign < 0.5 ? -1.0 : 1.0;
-    int beh = int(floor(behavior + 0.5));
-    float env;
-    if (beh == 0) env = pow(1.0 - phase, 1.6);                    // sharp
-    else if (beh == 1) env = sin(phase * 3.14159265);             // ease
-    else if (beh == 2) env = smoothstep(0.0, 0.12, phase) *
-                             (1.0 - smoothstep(0.8, 1.0, phase)); // hold
-    else env = exp(-phase * 4.5) * (1.0 - phase * 0.4);          // decay
-    env = pow(max(env, 0.0), 1.15);
-    if (freezeTwitch > 0.5) env = 1.0;
     return signv * mag * env;
 }
 vec2 tw_border(vec2 uv, out float valid) {
@@ -210,17 +217,17 @@ vec4 v3_core(vec2 uv) {
     float t = aurea.time.x;
     float baseRate = 2.6 * (speedAmt / 100.0);
     float fBlur, fColor, fLight, fScale, fSlide, fTime;
-    float vBlur = blurOn > 0.5 ? tw_event(t, baseRate * blurSpeed / 100.0,
+    float vBlur = blurOn > 0.5 ? tw_event(t, baseRate, blurSpeed / 100.0,
                     blurSeed, fBlur) : 0.0;
-    float vColor = colorOn > 0.5 ? tw_event(t, baseRate * colorSpeed / 100.0,
+    float vColor = colorOn > 0.5 ? tw_event(t, baseRate, colorSpeed / 100.0,
                     colorSeed, fColor) : 0.0;
-    float vLight = lightOn > 0.5 ? tw_event(t, baseRate * lightSpeed / 100.0,
+    float vLight = lightOn > 0.5 ? tw_event(t, baseRate, lightSpeed / 100.0,
                     lightSeed, fLight) : 0.0;
-    float vScale = scaleOn > 0.5 ? tw_event(t, baseRate * scaleSpeed / 100.0,
+    float vScale = scaleOn > 0.5 ? tw_event(t, baseRate, scaleSpeed / 100.0,
                     scaleSeed, fScale) : 0.0;
-    float vSlide = slideOn > 0.5 ? tw_event(t, baseRate * slideSpeed / 100.0,
+    float vSlide = slideOn > 0.5 ? tw_event(t, baseRate, slideSpeed / 100.0,
                     slideSeed, fSlide) : 0.0;
-    float vTime = timeOn > 0.5 ? tw_event(t, baseRate * timeSpeed / 100.0,
+    float vTime = timeOn > 0.5 ? tw_event(t, baseRate, timeSpeed / 100.0,
                     timeSeed, fTime) : 0.0;
     float anyFire = max(max(fBlur, fColor),
                         max(max(fLight, fScale), max(fSlide, fTime)));
@@ -233,7 +240,7 @@ vec4 v3_core(vec2 uv) {
         int sa = int(floor(scaleAnchor + 0.5));
         vec2 anchor = centre;
         if (sa == 1) {
-            float hk = floor(t * baseRate * scaleSpeed / 100.0);
+            float hk = floor(t * 2.0 * speedAmt / 100.0 + 0.5);
             anchor = fx_px(vec2(fx_hash(vec2(hk, float(scaleSeed))),
                                 fx_hash(vec2(float(scaleSeed), hk))));
         } else if (sa == 2) {
@@ -245,8 +252,8 @@ vec4 v3_core(vec2 uv) {
     }
     vec2 slideVec = vec2(0.0);
     if (abs(vSlide) > 0.001) {
-        float hk = floor(t * baseRate * slideSpeed / 100.0 +
-                         slideSeed * 17.31);
+        float hk = floor(t * 2.0 * speedAmt / 100.0 + 0.5) +
+                         slideSeed * 17.31;
         float ang = fx_hash(vec2(hk * 3.7, float(slideSeed))) * 6.2831;
         int tend = int(floor(slideTendency + 0.5));
         if (tend == 1) ang = fx_hash(vec2(hk, 1.0)) < 0.5 ? 0.0 : 3.1416;
@@ -339,7 +346,7 @@ vec4 v3_core(vec2 uv) {
         } else if (cm == 3) {
             cc = vColor > 0.0 ? st.rgb.gbr : st.rgb.brg;
         } else {
-            float hk = floor(t * baseRate * colorSpeed / 100.0);
+            float hk = floor(t * 2.0 * speedAmt / 100.0 + 0.5);
             vec3 rnd = fx_hsv2rgb(vec3(fx_hash(vec2(hk, float(colorSeed))),
                                        0.85, 1.0));
             cc = rnd * max(fx_luma(st.rgb), 0.05) * 1.8;

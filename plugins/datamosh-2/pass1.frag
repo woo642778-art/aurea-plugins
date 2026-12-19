@@ -110,225 +110,66 @@ float fx_voronoi(vec2 q_p, out vec2 q_id, out float q_edge) {
     return sqrt(q_f1);
 }
 
-float sb_blend_mode(float q_m) {
-    int q_i = int(floor(q_m + 0.5));
-    if (q_i == 1) return 1.0;
-    if (q_i == 2) return 3.0;
-    if (q_i == 3) return 4.0;
-    if (q_i == 4) return 5.0;
-    if (q_i == 5) return 8.0;
-    if (q_i == 6) return 2.0;
-    return 0.0;
-}
-vec3 sb_sat(vec3 q_c, float q_amt) {
-    float q_l = fx_luma(q_c);
-    return max(mix(vec3(q_l), q_c, q_amt), vec3(0.0));
-}
-vec3 sb_hue(vec3 q_c, float q_ang) {
-    vec3 q_hsv = fx_rgb2hsv(max(q_c, vec3(0.0)));
-    q_hsv.x = fract(q_hsv.x + q_ang / 6.2831853);
-    return fx_hsv2rgb(q_hsv);
-}
-int sb_taps(float q_quality) {
-    int q_i = int(floor(q_quality + 0.5));
-    if (q_i == 0) return 16;
-    if (q_i == 1) return 32;
-    if (q_i == 2) return 48;
-    return 64;
-}
-float sb_inside(vec2 q_uv) {
-    return step(0.0, q_uv.x) * step(q_uv.x, 1.0)
-         * step(0.0, q_uv.y) * step(q_uv.y, 1.0);
-}
-vec2 sb_mirror_uv(vec2 q_uv) {
-    vec2 q_w = mod(q_uv, vec2(2.0));
-    return mix(q_w, vec2(2.0) - q_w, step(vec2(1.0), q_w));
-}
-// RGB <-> YIQ (NTSC). Chroma lives in I/Q so it can be smeared/delayed
-// while luma stays sharp: the core of composite/VHS looks.
-vec3 sb_rgb2yiq(vec3 q_c) {
-    return vec3(dot(q_c, vec3(0.299, 0.587, 0.114)),
-                dot(q_c, vec3(0.596, -0.274, -0.322)),
-                dot(q_c, vec3(0.211, -0.523, 0.312)));
-}
-vec3 sb_yiq2rgb(vec3 q_c) {
-    return vec3(q_c.x + 0.956 * q_c.y + 0.619 * q_c.z,
-                q_c.x - 0.272 * q_c.y - 0.647 * q_c.z,
-                q_c.x - 1.106 * q_c.y + 1.703 * q_c.z);
-}
-// 7-segment digit, q_p in cell space 0..1, returns coverage.
-float sb_seg_digit(vec2 q_p, float q_digit) {
-    int q_d = int(floor(q_digit + 0.5));
-    float q_a = 1.0; float q_b = 1.0; float q_c = 1.0; float q_dd = 1.0;
-    float q_e = 1.0; float q_f = 1.0; float q_g = 1.0;
-    if (q_d == 0) { q_g = 0.0; }
-    else if (q_d == 1) { q_a = 0.0; q_dd = 0.0; q_e = 0.0; q_f = 0.0; q_g = 0.0; }
-    else if (q_d == 2) { q_c = 0.0; q_f = 0.0; }
-    else if (q_d == 3) { q_e = 0.0; q_f = 0.0; }
-    else if (q_d == 4) { q_a = 0.0; q_dd = 0.0; q_e = 0.0; }
-    else if (q_d == 5) { q_b = 0.0; q_e = 0.0; }
-    else if (q_d == 6) { q_b = 0.0; }
-    else if (q_d == 7) { q_dd = 0.0; q_e = 0.0; q_f = 0.0; q_g = 0.0; }
-    else if (q_d == 9) { q_e = 0.0; }
-    float q_t = 0.16;
-    float q_hseg = step(abs(q_p.x - 0.5), 0.42);
-    float q_vseg = step(abs(q_p.y - 0.25), 0.25) + step(abs(q_p.y - 0.75), 0.25);
-    float q_cov = 0.0;
-    q_cov = max(q_cov, q_a * q_hseg * step(abs(q_p.y - 0.06), q_t * 0.5));
-    q_cov = max(q_cov, q_g * q_hseg * step(abs(q_p.y - 0.5), q_t * 0.5));
-    q_cov = max(q_cov, q_dd * q_hseg * step(abs(q_p.y - 0.94), q_t * 0.5));
-    q_cov = max(q_cov, q_f * step(abs(q_p.x - 0.08), q_t * 0.5) * step(abs(q_p.y - 0.25), 0.25));
-    q_cov = max(q_cov, q_b * step(abs(q_p.x - 0.92), q_t * 0.5) * step(abs(q_p.y - 0.25), 0.25));
-    q_cov = max(q_cov, q_e * step(abs(q_p.x - 0.08), q_t * 0.5) * step(abs(q_p.y - 0.75), 0.25));
-    q_cov = max(q_cov, q_c * step(abs(q_p.x - 0.92), q_t * 0.5) * step(abs(q_p.y - 0.75), 0.25));
-    return q_cov * step(0.0, q_vseg);
+
+// Lucas-Kanade structure-tensor flow vs the history frame, with one
+// warp refinement iteration. Returns vec3(velocity px/frame in THIS
+// pass's pixels, confidence 0..1). Colour+alpha gradients, regularised
+// 2x2 solve: far stabler than single-pixel aperture flow.
+vec3 ha3_flow(vec2 uv, float detail, float rad) {
+    vec2 vel = vec2(0.0); float conf = 0.0;
+    for (int iter = 0; iter < 2; ++iter) {
+        float Axx = 0.0; float Axy = 0.0; float Ayy = 0.0;
+        float bx = 0.0; float by = 0.0;
+        for (int iy = -1; iy <= 1; ++iy)
+        for (int ix = -1; ix <= 1; ++ix) {
+            vec2 suv = uv + fx_uv(vec2(float(ix), float(iy)) * rad * 0.5);
+            vec4 c = fx_src(suv);
+            vec4 h = textureLod(aurea_history, suv - fx_uv(vel), 0.0);
+            vec2 ex = fx_uv(vec2(detail, 0.0));
+            vec2 ey = fx_uv(vec2(0.0, detail));
+            float lx = (fx_luma(fx_src(suv + ex).rgb)
+                      - fx_luma(fx_src(suv - ex).rgb)) / (2.0 * detail);
+            float ly = (fx_luma(fx_src(suv + ey).rgb)
+                      - fx_luma(fx_src(suv - ey).rgb)) / (2.0 * detail);
+            float ax = (fx_src(suv + ex).a - fx_src(suv - ex).a)
+                     / (2.0 * detail);
+            float ay = (fx_src(suv + ey).a - fx_src(suv - ey).a)
+                     / (2.0 * detail);
+            float dt = fx_luma(c.rgb) - fx_luma(h.rgb);
+            float dta = c.a - h.a;
+            float w = (ix == 0 && iy == 0) ? 2.0 : 1.0;
+            w *= 0.3 + 0.7 * max(c.a, h.a);
+            Axx += w * (lx * lx + 0.6 * ax * ax);
+            Axy += w * (lx * ly + 0.6 * ax * ay);
+            Ayy += w * (ly * ly + 0.6 * ay * ay);
+            bx += w * (lx * dt + 0.6 * ax * dta);
+            by += w * (ly * dt + 0.6 * ay * dta);
+        }
+        float trace = Axx + Ayy;
+        float lam = trace * 0.03 + 1e-5;
+        float det = (Axx + lam) * (Ayy + lam) - Axy * Axy;
+        vec2 dv = -vec2((Ayy + lam) * bx - Axy * by,
+                        (Axx + lam) * by - Axy * bx) / max(det, 1e-9);
+        float dl = length(dv);
+        float cap = iter == 0 ? 30.0 : 12.0;
+        if (dl > cap) dv *= cap / dl;
+        vel += dv;
+        float iso = clamp(det * 4.0 / (trace * trace + 1e-9), 0.0, 1.0);
+        conf = clamp(trace * 45.0, 0.0, 1.0) * (0.35 + 0.65 * iso);
+    }
+    return vec3(vel, conf);
 }
 
-vec2 dm_field(vec2 uv, vec2 blockId, float t) {
-    // 56 named algorithms (documented families): Default 0-3, Zoom 4-6,
-    // Random Blocks 7-10, Spatial 11-22, Average 23-34, Mirror 35-39,
-    // Sweep 40-43, Sin/Cos 44-54, Experimental Swap 55. Each variant
-    // changes axis mask, sign, scale or waveform of its family field.
-    int algo = int(floor(algorithm + 0.5));
-    vec2 center = vec2(zoomCenterX, zoomCenterY) * 0.01;
-    float rnd = fx_hash(blockId + seed * 0.37);
-    float rnd2 = fx_hash(blockId * 1.71 + seed * 0.53);
-    float accel = 1.0 + acceleration * 0.01 * fract(t * 0.5);
-    vec2 dir = vec2(cos(motionAngle), sin(motionAngle));
-    vec2 d = uv - center;
-    vec2 v = dir * 0.5;
-    if (algo < 4) {             // Default
-        if (algo == 0) v = dir * (0.4 + rnd * 0.6)
-                         + vec2(rnd2 - 0.5, rnd - 0.5) * 0.35;
-        else if (algo == 1) v = vec2(rnd - 0.5, rnd2 - 0.5) * 1.4 + dir * 0.4;
-        else if (algo == 2) v = vec2(0.0, (rnd - 0.25) * 1.8);
-        else v = vec2((rnd2 - 0.25) * 1.8, 0.0);
-    } else if (algo < 7) {      // Zoom / Shear
-        if (algo == 4) v = d * 2.2;
-        else if (algo == 5) v = d * (1.4 + sin(t * 2.4) * 1.2);
-        else v = vec2(d.y * 2.4, d.x * 0.7);
-    } else if (algo < 11) {     // Random Blocks 1-4 (seed/scale variants)
-        float q_s = 1.2 + float(algo - 7) * 0.55;
-        float q_r = fx_hash(blockId * (1.0 + float(algo - 7) * 0.37)
-                            + seed * 0.53);
-        v = vec2(q_r - 0.5, rnd2 - 0.5) * q_s;
-        if (algo >= 9) v = floor(v * 4.0) / 4.0;
-    } else if (algo < 23) {     // Spatial multiply-by-position variants
-        vec2 q_m = vec2(uv.x, uv.y);
-        if (algo == 11) v = vec2(q_m.x * 1.6 - 0.4, 0.25);
-        else if (algo == 12) v = vec2(q_m.x * 1.8 - 0.5, 0.0);
-        else if (algo == 13) v = vec2(0.25, q_m.y * 1.6 - 0.4);
-        else if (algo == 14) v = vec2(0.0, q_m.y * 1.8 - 0.5);
-        else if (algo == 15) v = vec2((1.0 - q_m.x) * 1.6 - 0.4, 0.25);
-        else if (algo == 16) v = vec2((1.0 - q_m.x) * 1.8 - 0.5, 0.0);
-        else if (algo == 17) v = vec2(0.25, (1.0 - q_m.y) * 1.6 - 0.4);
-        else if (algo == 18) v = vec2(0.0, (1.0 - q_m.y) * 1.8 - 0.5);
-        else if (algo == 19) v = (q_m - 0.25) * 1.7;
-        else if (algo == 20) v = (0.75 - q_m) * 1.7;
-        else if (algo == 21) v = vec2(q_m.x - 0.25, 0.75 - q_m.y) * 1.7;
-        else v = vec2(0.75 - q_m.x, q_m.y - 0.25) * 1.7;
-        float q_a = fx_noise(uv * 3.0 + seed * 0.11) * 6.2831853;
-        v += vec2(cos(q_a), sin(q_a)) * 0.22;
-    } else if (algo < 35) {     // Average / Add previous & neighbours
-        float q_n = algo < 28 ? float(algo - 22) * 2.0
-                  : algo < 32 ? float(algo - 27) : float(algo - 29) * 3.0;
-        float q_pull = algo >= 32 ? -0.55 : 0.7;
-        v = -d * q_pull * (0.55 + q_n * 0.09) + dir * 0.2
-          + vec2(rnd - 0.5, rnd2 - 0.5) * (0.3 / max(q_n, 1.0));
-        if (algo >= 28 && algo < 32)
-            v += vec2(sin(uv.y * 14.0), cos(uv.x * 14.0)) * 0.12 * q_n;
-    } else if (algo < 40) {     // Mirror variants
-        if (algo == 35) v = vec2(sign(d.x), sign(d.y)) * 0.55;
-        else if (algo == 36) v = vec2(-abs(d.x) * 2.0, 0.1);
-        else if (algo == 37) v = vec2(abs(d.x) * 2.0, 0.1);
-        else if (algo == 38) v = vec2(0.1, -abs(d.y) * 2.0);
-        else v = vec2(0.1, abs(d.y) * 2.0);
-    } else if (algo < 44) {     // Sweep variants
-        if (algo == 40) v = vec2(1.2, (rnd - 0.5) * 0.2);
-        else if (algo == 41) v = vec2(-1.2, (rnd - 0.5) * 0.2);
-        else if (algo == 42) v = vec2((rnd2 - 0.5) * 0.2, 1.2);
-        else v = vec2((rnd2 - 0.5) * 0.2, -1.2);
-    } else if (algo < 55) {     // Sin / cos variants
-        float q_taper = smoothstep(0.0, 1.0, uv.x);
-        if (algo == 44) v = vec2(sin((uv.y - 0.5) * 18.0 + t * 2.0), 0.3) * 0.8;
-        else if (algo == 45) v = vec2(sin((uv.y - 0.5) * 18.0 + t * 2.0), 0.0) * 0.9;
-        else if (algo == 46) v = vec2(0.3, sin((uv.x - 0.5) * 18.0 - t * 1.7)) * 0.8;
-        else if (algo == 47) v = vec2(0.0, sin((uv.x - 0.5) * 18.0 - t * 1.7)) * 0.9;
-        else if (algo == 48) v = vec2(sin(t * 3.0 + uv.y * 9.0), 0.0) * 0.9;
-        else if (algo == 49) v = vec2(0.0, sin(t * 2.6 + uv.x * 9.0)) * 0.9;
-        else if (algo == 50) v = vec2(sin(uv.y * 22.0 + t * 2.0) * q_taper, 0.0);
-        else if (algo == 51) v = vec2(sin(uv.y * 34.0 - t * 3.0) * q_taper * q_taper, 0.15);
-        else if (algo == 52) v = vec2(sin(uv.y * 12.0 + t * 1.4) * pow(q_taper, 3.0), -0.15);
-        else if (algo == 53) v = vec2(cos(uv.x * 18.0 - t * 1.7),
-                                      sin(uv.y * 22.0 + t * 2.0)) * 0.8;
-        else v = vec2(sin(uv.y * 22.0 + t * 2.0),
-                      cos(uv.x * 18.0 - t * 1.7)) * 0.8;
-    } else {                    // Swap (Experimental)
-        vec2 swapId = vec2(floor(rnd * 8.0), floor(rnd2 * 8.0)) / 8.0;
-        v = (swapId - uv) * (swapAmount * 0.01) * 1.6;
-    }
-    if (hijackMotion > 0.5) v = vec2(v.y, -v.x) * 1.15;
-    return v * accel * (motionScale * 0.01);
-}
 vec4 aurea_main(vec2 uv) {
-    float t = aurea.time.x;
-    // Freeze / stutter quantise time for the field.
-    float qt = t;
-    if (freezeAmount > 0.5) qt = floor(t * mix(24.0, 2.0, freezeAmount * 0.01))
-                               / mix(24.0, 2.0, freezeAmount * 0.01);
-    if (timeStutter > 0.5 && fx_hash(vec2(floor(t * 8.0), seed)) < timeStutter * 0.01)
-        qt = floor(t * 2.0) / 2.0;
-    vec2 res = aurea.region.zw;
-    vec2 blockPx = vec2(max(blockSize, 2.0));
-    vec2 blockId = floor(uv * res / blockPx);
-    vec2 blockUv = (blockId + 0.5) * blockPx / res;
-    // Mosh Map gates where the mosh is allowed to live.
-    float mapK = 1.0;
-    if (moshMap_connected) {
-        vec4 m = textureLod(moshMap, uv, 0.0);
-        int ch = int(floor(moshMapChannel + 0.5));
-        float mv = fx_luma(fx_straight(m).rgb);
-        if (ch == 1) mv = fx_straight(m).r;
-        else if (ch == 2) mv = fx_straight(m).g;
-        else if (ch == 3) mv = fx_straight(m).b;
-        else if (ch == 4) mv = m.a;
-        if (invertMoshMap > 0.5) mv = 1.0 - mv;
-        mapK = clamp(mv * (moshMapAmount * 0.01), 0.0, 1.5);
-    }
-    vec4 cur = fx_src(uv);
-    // Threshold: only areas that changed enough (vs blurred self) mosh.
-    vec4 blur = fx_blur_src(uv, 10.0, 16);
-    float change = clamp(length(fx_straight(cur).rgb - fx_straight(blur).rgb)
-                         * 2.2, 0.0, 1.0);
-    float gate = smoothstep(threshold * 0.01, threshold * 0.01 + 0.25, change);
-    gate = mix(1.0, gate, 0.75);
-    vec2 jitter = (vec2(fx_hash(blockId + floor(qt * 6.0)),
-                        fx_hash(blockId * 2.3 + floor(qt * 6.0))) - 0.5)
-                * (blockJitter * 0.01) * 0.03;
-    vec2 vel = dm_field(blockUv, blockId, qt) + jitter * 30.0;
-    vec2 advUv = uv - vel * (intensity * 0.01) * 0.035 * mapK * gate;
-    // History feedback: previous output advected along the field.
-    vec4 hist = textureLod(aurea_history, advUv, 0.0);
-    vec4 histChroma = textureLod(aurea_history, advUv - vel * (chromaSmear * 0.01) * 0.012, 0.0);
-    vec4 moshed = hist;
-    moshed.r = mix(hist.r, histChroma.r, clamp(chromaSmear * 0.01, 0.0, 1.0));
-    moshed.b = mix(hist.b, histChroma.b, clamp(chromaSmear * 0.01, 0.0, 1.0));
-    moshed = mix(cur, moshed, clamp(lumaSmear * 0.01, 0.0, 1.0));
-    // I-frame refresh: periodically the true frame punches back in.
-    float refresh = 0.0;
-    if (refreshRate > 0.01) {
-        float phase = fract(t * refreshRate);
-        refresh = smoothstep(0.12, 0.0, phase) * (refreshAmount * 0.01);
-    }
-    float blendK = clamp(blend * 0.01, 0.0, 1.0)
-                 * clamp(feedbackDecay * 0.01 + 0.25, 0.0, 1.0)
-                 * clamp(mapK, 0.0, 1.0);
-    vec4 col = mix(cur, moshed, blendK * (1.0 - refresh));
-    // Error blocks: some macroblocks freeze on stale/garbage colours.
-    float errRnd = fx_hash(blockId * 3.7 + floor(qt * 3.0) + seed);
-    if (errRnd < errorBlocks * 0.01 * 0.35) {
-        vec4 garbage = textureLod(aurea_history, blockUv + vec2(errRnd - 0.5) * 0.2, 0.0);
-        col = mix(col, garbage, 0.75);
-    }
-    return col;
+    // Quarter-res motion field: RG velocity (full-res px, /128),
+    // B confidence, A temporal change. History is the reconstructed
+    // previous output, exactly what a codec P-frame references.
+    float detail = moshPrecision < 0.5 ? 3.0 : moshPrecision < 1.5 ? 2.0 : 1.0;
+    vec3 fl = ha3_flow(uv, detail, clamp(blockSize * 0.16, 2.0, 14.0));
+    vec2 vel = fl.xy * 4.0;
+    vec4 c = fx_src(uv);
+    vec4 h = textureLod(aurea_history, uv, 0.0);
+    float change = clamp(length(fx_straight(c).rgb - fx_straight(h).rgb)
+                         * 1.8 + abs(c.a - h.a), 0.0, 1.0);
+    return vec4(clamp(vel / 128.0, -0.5, 0.5) + 0.5, fl.z, change);
 }
