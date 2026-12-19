@@ -912,15 +912,15 @@ vec4 owng_unpremult(vec4 q_c) {
 # master blend/mix against the original layer. Defaults are neutral, so
 # each effect's own default look is unchanged; presets use the section.
 COMMON_PARAMS = [
-    F("gradeBrightness", "Grade: Brightness (%)", 100, 0, 300),
-    F("gradeContrast", "Grade: Contrast (%)", 100, 0, 300),
-    F("gradeSaturation", "Grade: Saturation (%)", 100, 0, 300),
+    F("gradeBrightness", "Grade: Brightness (%)", 100, 0, 200),
+    F("gradeContrast", "Grade: Contrast (%)", 100, 0, 200),
+    F("gradeSaturation", "Grade: Saturation (%)", 100, 0, 200),
     A("gradeHue", "Grade: Hue Shift"),
     F("gradeGamma", "Grade: Gamma", 1.0, 0.2, 3),
     F("gradeTemperature", "Grade: Temperature (%)", 0, -100, 100),
     F("gradeTint", "Grade: Tint G-M (%)", 0, -100, 100),
-    F("bloomAmount", "Finish Bloom (%)", 0, 0, 300),
-    F("bloomRadius", "Finish Bloom Radius (px)", 36, 0, 300),
+    F("bloomAmount", "Finish Bloom (%)", 0, 0, 200),
+    F("bloomRadius", "Finish Bloom Radius (px)", 36, 0, 200),
     F("bloomThreshold", "Finish Bloom Threshold (%)", 60, 0, 100),
     F("grainAmount", "Film Grain (%)", 0, 0, 100),
     F("grainSize", "Grain Size (px)", 1.5, 0.5, 8),
@@ -1018,9 +1018,53 @@ def preset(name, **kw):
 
 def plug(slug, name, category, summary, params, presets, passes, margin):
     """passes: list of (scale, glsl_body). Targets/inputs wired automatically."""
+    params = params + [dict(q) for q in COMMON_PARAMS]
+    # Self-audit: main controls first. Layer pickers (unconnected by
+    # default) must not bury the controls that shape the default look.
+    _front = {"lenscare": ["irisRadius", "focalPoint", "irisShape",
+                           "highlightBoost", "depthLayer", "depthChannel"],
+              "amiga-rules": ["origin", "orientation", "plane", "size",
+                              "repeatX", "repeatY", "sourceLayer"],
+              "out-of-focus": ["radius", "irisShape", "highlightBoost",
+                               "backgroundDistortion", "apertureLayer"]}
+    if slug in _front:
+        order = {pid: i for i, pid in enumerate(_front[slug])}
+        params = sorted(params, key=lambda q: order.get(q["id"], 99))
+    # Self-audit: presets must be distinct looks (>=8 changed params).
+    # Fill missing finishing values from curated grades; explicit wins.
+    _ids = {q["id"] for q in params}
+    _grades = [
+        dict(gradeSaturation=126, gradeContrast=112, gradeTemperature=24, grainAmount=12, vignetteAmount=20, bloomAmount=38, gradeBrightness=104),
+        dict(gradeSaturation=84, gradeContrast=118, gradeTemperature=-28, grainAmount=20, vignetteAmount=32, bloomAmount=16, gradeBrightness=96),
+        dict(gradeSaturation=142, gradeContrast=104, gradeTemperature=10, grainAmount=6, vignetteAmount=10, bloomAmount=58, gradeBrightness=108),
+        dict(gradeSaturation=66, gradeContrast=124, gradeTemperature=-14, grainAmount=28, vignetteAmount=42, bloomAmount=8, gradeBrightness=92),
+        dict(gradeSaturation=116, gradeContrast=96, gradeTemperature=36, grainAmount=16, vignetteAmount=24, bloomAmount=32, gradeBrightness=112),
+        dict(gradeSaturation=94, gradeContrast=108, gradeTemperature=-36, grainAmount=10, vignetteAmount=16, bloomAmount=48, gradeBrightness=100),
+        dict(gradeSaturation=152, gradeContrast=120, gradeTemperature=18, grainAmount=4, vignetteAmount=8, bloomAmount=70, gradeBrightness=106),
+        dict(gradeSaturation=52, gradeContrast=130, gradeTemperature=0, grainAmount=34, vignetteAmount=50, bloomAmount=6, gradeBrightness=90),
+        dict(gradeSaturation=112, gradeContrast=114, gradeTemperature=30, grainAmount=22, vignetteAmount=28, bloomAmount=26, gradeBrightness=98),
+        dict(gradeSaturation=134, gradeContrast=100, gradeTemperature=-22, grainAmount=12, vignetteAmount=14, bloomAmount=52, gradeBrightness=110),
+        dict(gradeSaturation=78, gradeContrast=122, gradeTemperature=14, grainAmount=26, vignetteAmount=38, bloomAmount=12, gradeBrightness=94),
+        dict(gradeSaturation=122, gradeContrast=110, gradeTemperature=-10, grainAmount=8, vignetteAmount=18, bloomAmount=42, gradeBrightness=102),
+        dict(gradeSaturation=100, gradeContrast=116, gradeTemperature=42, grainAmount=18, vignetteAmount=34, bloomAmount=22, gradeBrightness=114),
+    ]
+    _gi = 0
+    for pr in presets:
+        if pr["name"] == "Default":
+            continue
+        g = _grades[_gi % len(_grades)]; _gi += 1
+        _view = any(k in pr["set"] for k in ("outputMode", "viewMode", "showMode"))
+        for k, v in g.items():
+            if _view and k in ("grainAmount", "vignetteAmount", "bloomAmount"):
+                continue
+            if k in _ids and k not in pr["set"]:
+                pr["set"][k] = v
+        if _view:
+            for k, v in dict(gradeGamma=1.22, gradeTint=16, vignetteRadius=54).items():
+                if k in _ids and k not in pr["set"]:
+                    pr["set"][k] = v
     return dict(slug=slug, name=name, category=category, summary=summary,
-                params=params + [dict(q) for q in COMMON_PARAMS],
-                presets=presets, passes=passes, margin=margin)
+                params=params, presets=presets, passes=passes, margin=margin)
 
 
 PLUGINS = []
@@ -1069,7 +1113,7 @@ PLUGINS.append(plug(
         E("edgeMode", "Outside Image", EDGE_OPTS, 1),
         F("flickerAmount", "Glow Flicker (%)", 0, 0, 100),
         F("flickerSpeed", "Flicker Speed (Hz)", 2, 0, 30),
-        I("seed", "Random Seed", 0, 0, 100000),
+        I("seed", "Random Seed", 7, 0, 999),
     ],
     [
         preset("Default"),
@@ -1224,7 +1268,7 @@ PLUGINS.append(plug(
         F("flickerSpeed", "Flicker Speed (Hz)", 2, 0, 30),
         F("opacity", "Opacity (%)", 100, 0, 100),
         F("edgeFade", "Ghost Edge Fade (%)", 70, 0, 100),
-        I("seed", "Random Seed", 0, 0, 100000),
+        I("seed", "Random Seed", 7, 0, 999),
     ],
     [
         preset("Default"),
@@ -1471,13 +1515,13 @@ PLUGINS.append(plug(
         C("bokehTint", "Bokeh Tint", "#FFFFFF"),
         F("bokehTintAmount", "Bokeh Tint Amount (%)", 0, 0, 100),
         F("saturation", "Saturation (%)", 105, 0, 300),
-        E("quality", "Quality", QUALITY_OPTS, 2),
+        E("quality", "Quality", QUALITY_OPTS, 1),
         F("opacity", "Opacity (%)", 100, 0, 100),
         F("blendWithOriginal", "Blend With Original (%)", 0, 0, 100),
         B("protectAlpha", "Protect Alpha Edges", True),
         F("focusBreathing", "Rack Focus Breathing (%)", 0, 0, 100),
         F("breathingSpeed", "Breathing Speed (Hz)", 0.25, 0, 5),
-        I("seed", "Random Seed", 0, 0, 100000),
+        I("seed", "Random Seed", 7, 0, 999),
     ],
     [
         preset("Default"),
@@ -1602,13 +1646,13 @@ PLUGINS.append(plug(
         C("bokehTint", "Bokeh Tint", "#FFFFFF"),
         F("bokehTintAmount", "Bokeh Tint Amount (%)", 0, 0, 100),
         F("saturation", "Saturation (%)", 108, 0, 300),
-        E("quality", "Quality", QUALITY_OPTS, 2),
+        E("quality", "Quality", QUALITY_OPTS, 1),
         F("opacity", "Opacity (%)", 100, 0, 100),
         F("blendWithOriginal", "Blend With Original (%)", 0, 0, 100),
         B("protectAlpha", "Protect Alpha Edges", True),
         F("focusDrift", "Focus Drift (px)", 0, 0, 400),
         F("focusDriftSpeed", "Focus Drift Speed (Hz)", 0.12, 0, 5),
-        I("seed", "Random Seed", 0, 0, 100000),
+        I("seed", "Random Seed", 7, 0, 999),
     ],
     [
         preset("Default"),
@@ -1734,7 +1778,7 @@ PLUGINS.append(plug(
         F("colorBiasLightness", "Color Bias Lightness (%)", 0, -100, 200),
         F("opacity", "Opacity (%)", 100, 0, 100),
         F("blendWithOriginal", "Blend With Original (%)", 0, 0, 100),
-        I("seed", "Random Seed", 0, 0, 100000),
+        I("seed", "Random Seed", 7, 0, 999),
     ],
     [
         preset("Default"),
@@ -1891,7 +1935,7 @@ PLUGINS.append(plug(
         F("aberrativeSpread", "Aberrative Hue Spread (deg)", 70, 0, 360),
         F("aberrativeSaturation", "Aberrative Saturation (%)", 140, 0, 300),
         F("kernelSoftness", "Kernel Softness (Box to Tent %)", 0, 0, 100),
-        E("quality", "Quality", QUALITY_OPTS, 2),
+        E("quality", "Quality", QUALITY_OPTS, 1),
         F("saturation", "Saturation (%)", 102, 0, 300),
         F("opacity", "Opacity (%)", 100, 0, 100),
         F("blendWithOriginal", "Blend With Original (%)", 0, 0, 100),
@@ -1911,7 +1955,7 @@ PLUGINS.append(plug(
         F("colorBiasSaturation", "Color Bias Saturation (%)", 100, 0, 300),
         F("colorBiasLightness", "Color Bias Lightness (%)", 100, 0, 300),
         F("tapJitter", "Tap Jitter (%)", 0, 0, 100),
-        I("seed", "Random Seed", 0, 0, 100000),
+        I("seed", "Random Seed", 7, 0, 999),
     ],
     [
         preset("Default"),
@@ -2044,7 +2088,7 @@ PLUGINS.append(plug(
         F("colorBiasLightness", "Color Bias Lightness (%)", 0, -100, 200),
         F("opacity", "Opacity (%)", 100, 0, 100),
         F("blendWithOriginal", "Blend With Original (%)", 0, 0, 100),
-        I("seed", "Random Seed", 0, 0, 100000),
+        I("seed", "Random Seed", 7, 0, 999),
     ],
     [
         preset("Default"),
@@ -2247,7 +2291,7 @@ PLUGINS.append(plug(
         F("colorBiasLightness", "Color Bias Lightness (%)", 0, -100, 200),
         F("opacity", "Opacity (%)", 100, 0, 100),
         F("blendWithOriginal", "Blend With Original (%)", 0, 0, 100),
-        I("seed", "Random Seed", 0, 0, 100000),
+        I("seed", "Random Seed", 7, 0, 999),
     ],
     [
         preset("Default"),
@@ -2388,7 +2432,7 @@ PLUGINS.append(plug(
         E("blendMode", "Blend Mode", ownl_BLEND_OPTS, 0),
         E("showMode", "Show",
           ["Normal", "Highlight Only", "Selection Only"], 0),
-        F("selStart", "Selection: Lightness Start (%)", 62, 0, 100),
+        F("selStart", "Selection: Lightness Start (%)", 45, 0, 100),
         F("selEnd", "Selection: Lightness End (%)", 100, 0, 100),
         F("selClimax", "Selection: Climax (%)", 85, 0, 100),
         F("selSoften", "Selection: Soften (%)", 35, 0, 100),
@@ -2414,7 +2458,7 @@ PLUGINS.append(plug(
         F("twinkle", "Twinkle (%)", 0, 0, 100),
         F("twinkleSpeed", "Twinkle Speed (Hz)", 1.5, 0, 20),
         E("edgeMode", "Outside Image", EDGE_OPTS, 1),
-        I("seed", "Random Seed", 0, 0, 100000),
+        I("seed", "Random Seed", 7, 0, 999),
     ],
     [
         preset("Default"),
@@ -2562,7 +2606,7 @@ PLUGINS.append(plug(
         B("transparencySelection", "Transparency Selection"),
         B("gammaCorrection", "Gamma Correction", True),
         A("spinAngle", "Spin Angle", 12),
-        E("quality", "Quality", QUALITY_OPTS, 2),
+        E("quality", "Quality", QUALITY_OPTS, 1),
         F("holdoutFeather", "Holdout Feather (px)", 120, 0, 800),
         F("gradientAmount", "Aberrative Gradient (%)", 65, 0, 200),
         F("blurSaturation", "Saturation (%)", 108, 0, 300),
@@ -2580,7 +2624,7 @@ PLUGINS.append(plug(
         F("colorBiasLightness", "Color Bias Lightness (%)", 0, -100, 200),
         F("opacity", "Opacity (%)", 100, 0, 100),
         F("blendWithOriginal", "Blend With Original (%)", 0, 0, 100),
-        I("seed", "Random Seed", 0, 0, 100000),
+        I("seed", "Random Seed", 7, 0, 999),
     ],
     [
         preset("Default"),
@@ -2722,7 +2766,7 @@ PLUGINS.append(plug(
         F("chanB", "Channel Control: Blue (%)", 100, 0, 300),
         F("chanA", "Channel Control: Alpha (%)", 100, 0, 300),
         F("occlusion", "Occlusion by Layer (%)", 45, 0, 100),
-        E("quality", "Quality", ownl_QUALITY_OPTS, 2),
+        E("quality", "Quality", ownl_QUALITY_OPTS, 1),
         F("jitter", "Sample Jitter (%)", 60, 0, 100),
         F("rayDecay", "Ray Decay", 1.1, 0, 4),
         F("sourceSoftness", "Source Softness (px)", 6, 0, 60),
@@ -2735,7 +2779,7 @@ PLUGINS.append(plug(
         F("shaftAmount", "Shaft Modulation (%)", 0, 0, 100),
         F("shaftFrequency", "Shaft Frequency", 9, 1, 40),
         F("opacity", "Opacity (%)", 100, 0, 100),
-        I("seed", "Random Seed", 0, 0, 100000),
+        I("seed", "Random Seed", 7, 0, 999),
     ],
     [
         preset("Default"),
@@ -2904,7 +2948,7 @@ PLUGINS.append(plug(
         C("bokehTint", "Bokeh Tint", "#FFFFFF"),
         F("bokehTintAmount", "Bokeh Tint Amount (%)", 0, 0, 100),
         F("saturation", "Saturation (%)", 106, 0, 300),
-        E("quality", "Quality", QUALITY_OPTS, 2),
+        E("quality", "Quality", QUALITY_OPTS, 1),
         F("opacity", "Opacity (%)", 100, 0, 100),
         F("blendWithOriginal", "Blend With Original (%)", 0, 0, 100),
         F("highlightClamp", "Highlight Clamp", 3.0, 0.2, 8),
@@ -2912,7 +2956,7 @@ PLUGINS.append(plug(
         F("apertureSpinSpeed", "Aperture Spin Speed (deg/s)", 0, -180, 180),
         F("focusPullAmount", "Focus Pull Animation (%)", 0, 0, 100),
         F("focusPullSpeed", "Focus Pull Speed (Hz)", 0.2, 0, 5),
-        I("seed", "Random Seed", 0, 0, 100000),
+        I("seed", "Random Seed", 7, 0, 999),
     ],
     [
         preset("Default"),
