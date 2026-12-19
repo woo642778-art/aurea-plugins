@@ -295,38 +295,30 @@ vec4 vm_base_main(vec2 uv) {
         vec2 frac_ = grid - cellId;
         vec4 acc = vec4(0.0);
         float wSum = 0.0;
+        // Structure gradient of the guided base, once (was per tap):
+        // steers reconstruction along the edge tangent (NEDI-style).
+        vec2 ge0 = fx_uv(vec2(2.0));
+        vec2 grad0 = vec2(
+            fx_luma(fx_straight(textureLod(fxa, uv + vec2(ge0.x, 0.0), 0.0)).rgb)
+          - fx_luma(fx_straight(textureLod(fxa, uv - vec2(ge0.x, 0.0), 0.0)).rgb),
+            fx_luma(fx_straight(textureLod(fxa, uv + vec2(0.0, ge0.y), 0.0)).rgb)
+          - fx_luma(fx_straight(textureLod(fxa, uv - vec2(0.0, ge0.y), 0.0)).rgb));
+        float gLen0 = length(grad0);
+        vec2 gradDir = gLen0 > 0.001 ? grad0 / gLen0 : vec2(1.0, 0.0);
+        float steer0 = clamp(clamp(gLen0 * 3.0, 0.0, 1.0)
+                       * clamp(edgeSharpen / 100.0, 0.0, 1.5), 0.0, 1.0);
         for (int j = -1; j <= 2; ++j) {
             for (int i = -1; i <= 2; ++i) {
                 vec2 cell = cellId + vec2(float(i), float(j));
                 vec2 centrePx = (cell + 0.5) * scaleFactor;
                 float w = su_kernel(frac_.x - float(i), recon) *
                           su_kernel(frac_.y - float(j), recon);
-                // B2 edge-directed reconstruction: taps across a strong
-                // edge (along the gradient) are down-weighted, taps along
-                // the edge tangent keep full weight (NEDI-style steering
-                // from the structure tensor of the guided base).
-                {
-                    vec2 ge = fx_uv(vec2(2.0));
-                    float gx = fx_luma(fx_straight(textureLod(fxa,
-                        uv + vec2(ge.x, 0.0), 0.0)).rgb)
-                        - fx_luma(fx_straight(textureLod(fxa,
-                        uv - vec2(ge.x, 0.0), 0.0)).rgb);
-                    float gy = fx_luma(fx_straight(textureLod(fxa,
-                        uv + vec2(0.0, ge.y), 0.0)).rgb)
-                        - fx_luma(fx_straight(textureLod(fxa,
-                        uv - vec2(0.0, ge.y), 0.0)).rgb);
-                    vec2 grad = vec2(gx, gy);
-                    float gLen = length(grad);
-                    if (gLen > 0.02) {
-                        vec2 tapDir = vec2(float(i) - frac_.x,
-                                           float(j) - frac_.y);
-                        float across = abs(dot(normalize(tapDir + vec2(0.0001)),
-                                               grad / gLen));
-                        float steer = clamp(gLen * 3.0, 0.0, 1.0)
-                            * clamp(edgeSharpen / 100.0, 0.0, 1.5);
-                        w *= mix(1.0, 1.0 - across * across * 0.75,
-                                 clamp(steer, 0.0, 1.0));
-                    }
+                if (gLen0 > 0.02) {
+                    vec2 tapDir = vec2(float(i) - frac_.x,
+                                       float(j) - frac_.y);
+                    float across = abs(dot(
+                        normalize(tapDir + vec2(0.0001)), gradDir));
+                    w *= mix(1.0, 1.0 - across * across * 0.75, steer0);
                 }
                 acc += fx_src(fx_uv(centrePx)) * w;
                 wSum += w;
@@ -354,7 +346,17 @@ vec4 vm_base_main(vec2 uv) {
     float edgeMask = smoothstep(edgeThreshold * 0.01,
                                 edgeThreshold * 0.01 + 0.35, edge);
     float halo = 1.0 - edgeMask * haloSuppress * 0.006;
-    rgb += vm_core(midBand, thr) * detailAmount * 0.01 * halo;
+    // Detail-synthesis guardrails: synthesised detail is scaled by
+    // local structure (not flat noise), suppressed in flat areas and
+    // near clipped black/white where it would only ring.
+    float lumOrig = fx_luma(orig.rgb);
+    float clipGuard = smoothstep(0.008, 0.07, lumOrig)
+                    * (1.0 - smoothstep(0.9, 1.02, lumOrig));
+    float synthGuard = mix(0.4, 1.0,
+                           clamp(length(midBand) * 6.0, 0.0, 1.0))
+                     * (1.0 - flatMask * 0.45) * clipGuard;
+    rgb += vm_core(midBand, thr) * detailAmount * 0.01 * halo
+         * synthGuard;
     vec2 mo = fx_uv(vec2(microRadius, microRadius));
     vec3 microAvg = (fx_straight(fx_src(uv + mo)).rgb +
                      fx_straight(fx_src(uv - mo)).rgb +
@@ -362,9 +364,24 @@ vec4 vm_base_main(vec2 uv) {
                      fx_straight(fx_src(uv + vec2(-mo.x, mo.y))).rgb) *
                     0.25;
     vec3 micro = orig.rgb - microAvg;
-    rgb += vm_core(micro, thr * 0.7) * microDetail * 0.01 * halo;
+    // Anisotropic micro-detail: detail measured along the edge
+    // tangent (coherent texture) is synthesised; detail across a
+    // strong edge (halo/ringing territory) is not.
+    vec2 sob = vm_sobel(uv, sharpenRadius);
+    float sobLen = length(sob);
+    if (sobLen > 0.015) {
+        vec2 tang = vec2(-sob.y, sob.x) / sobLen;
+        vec2 toff = fx_uv(tang * microRadius);
+        vec3 alongAvg = (fx_straight(fx_src(uv + toff)).rgb
+                       + fx_straight(fx_src(uv - toff)).rgb) * 0.5;
+        float coherence = clamp(sobLen * 3.5, 0.0, 1.0);
+        micro = mix(micro, (orig.rgb - alongAvg) * 1.15,
+                    coherence * 0.65);
+    }
+    rgb += vm_core(micro, thr * 0.7) * microDetail * 0.01 * halo
+         * synthGuard;
     rgb += vm_core(midBand, thr * 1.6) * textureEnhance * 0.007 *
-           clamp(length(midBand) * 5.0, 0.0, 1.0);
+           clamp(length(midBand) * 5.0, 0.0, 1.0) * synthGuard;
     rgb += vm_core(base.rgb - large.rgb, thr * 2.0) *
            clarityAmount * 0.01;
     rgb += vm_core(base.rgb - large.rgb, thr * 2.6) *
@@ -431,6 +448,17 @@ vec4 vm_base_main(vec2 uv) {
                     + detailAmount * 0.0004;
         rgb = clamp(rgb, lo - vec3(allow), hi + vec3(allow));
     }
+    // Temporal stabilisation vs previous frame result (history):
+    // motion-gated so moving areas never ghost; static areas converge
+    // and mask/detail flicker is damped.
+#ifdef AUREA_HISTORY
+    {
+        vec4 histT = fx_straight(textureLod(aurea_history, uv, 0.0));
+        float gateT = exp(-dot(rgb - histT.rgb, rgb - histT.rgb) * 90.0)
+                    * step(0.02, histT.a);
+        rgb = mix(rgb, histT.rgb, 0.22 * gateT);
+    }
+#endif
     int view = int(floor(viewMode + 0.5));
     if (view == 1) rgb = vec3(0.5) + midBand * 2.4;
     else if (view == 2) rgb = vec3(edgeMask);

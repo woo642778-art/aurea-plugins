@@ -274,7 +274,11 @@ vec4 vm_base_main(vec2 uv) {
     vec4 motionTex = fx_straight(textureLod(fxa, uv, 0.0));
     vec4 blur = fx_straight(textureLod(fxb, uv, 0.0));
     vec4 glowTex = textureLod(fxc, uv, 0.0);
+#ifdef AUREA_HISTORY
     vec4 hist = fx_straight(textureLod(aurea_history, uv, 0.0));
+#else
+    vec4 hist = orig;
+#endif
     vec2 motion = (motionTex.rg - 0.5) * 2.0 * searchRadius;
     float confidence = motionTex.b;
     int dirMode = int(floor(directionMode + 0.5));
@@ -322,9 +326,20 @@ vec4 vm_base_main(vec2 uv) {
             vec2 offCur = motion * ((1.0 - phase) + along);
             vec2 offPrev = motion * (-phase + along);
             vec4 cur = fx_src(uv + fx_uv(offCur));
+#ifdef AUREA_HISTORY
             vec4 prev = textureLod(aurea_history,
                                    uv + fx_uv(offPrev), 0.0);
+#else
+            vec4 prev = cur;
+#endif
             float w = pow(1.0 - abs(t - 0.5) * 1.15, trailFade * 0.02) + 0.12;
+            // Occlusion weighting: where warped current and previous
+            // disagree, the sample is likely occluded — down-weight
+            // it instead of averaging a ghost edge in.
+            float occDiff = length(fx_straight(cur).rgb
+                                 - fx_straight(prev).rgb);
+            w *= mix(1.0, exp(-occDiff * occDiff * 26.0),
+                     occlusionProtect * 0.007);
             acc += (cur * (1.0 - histW) + prev * histW) * w;
             wSum += w;
         }
@@ -350,8 +365,12 @@ vec4 vm_base_main(vec2 uv) {
     rgb = vec3(lumR) + mix(orig.rgb - vec3(fx_luma(orig.rgb)),
                            rgb - vec3(lumR), chromaMotion * 0.01);
     if (ghostAmount > 0.01) {
+#ifdef AUREA_HISTORY
         vec4 ghost = fx_straight(textureLod(
             aurea_history, uv - fx_uv(motion * 0.6), 0.0));
+#else
+        vec4 ghost = orig;
+#endif
         rgb = mix(rgb, ghost.rgb, ghostAmount * 0.008);
         alpha = mix(alpha, ghost.a, ghostAmount * 0.008);
     }

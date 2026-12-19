@@ -355,11 +355,24 @@ vec4 vm_base_main(vec2 uv) {
         pals[1] = fx_srgb(paletteColor2.rgb);
         pals[2] = fx_srgb(paletteColor3.rgb);
         pals[3] = fx_srgb(paletteColor4.rgb);
-        vec3 best = pals[0]; float bestD = 1e5;
+        // Soft perceptual palette quantization: YCbCr-weighted
+        // distance (chroma counts more than luma) with inverse-
+        // distance soft assignment, so palette regions blend at
+        // boundaries instead of hard-snapping into banding.
+        float lumS = dot(srgb, vec3(0.299, 0.587, 0.114));
+        vec2 chroma0 = vec2((srgb.b - lumS) * 0.564,
+                            (srgb.r - lumS) * 0.713);
+        vec3 palAcc = vec3(0.0); float palW = 0.0;
         for (int i = 0; i < 4; ++i) {
-            float dd = dot(srgb - pals[i], srgb - pals[i]);
-            if (dd < bestD) { bestD = dd; best = pals[i]; }
+            float pl = dot(pals[i], vec3(0.299, 0.587, 0.114));
+            vec2 pc = vec2((pals[i].b - pl) * 0.564,
+                           (pals[i].r - pl) * 0.713);
+            float dd = (lumS - pl) * (lumS - pl) * 1.4
+                     + dot(chroma0 - pc, chroma0 - pc) * 3.2;
+            float pw = exp(-dd * 42.0);
+            palAcc += pals[i] * pw; palW += pw;
         }
+        vec3 best = palAcc / max(palW, 1e-5);
         vec3 snapped = fx_lin(best);
         palCol = snapped * mix(1.0, lum / max(fx_luma(snapped), 0.02),
                                0.55);
@@ -399,7 +412,11 @@ vec4 vm_base_main(vec2 uv) {
         rgb = mix(rgb, transferred, 0.85);
     }
     // edges
-    float edge = vm_edge(suv, edgeWidth);
+    // Contour from Sobel plus a difference-of-Gaussians term
+    // (orig vs wash base) so painterly region boundaries ink too.
+    float edge = max(vm_edge(suv, edgeWidth),
+                     clamp(length(orig.rgb - wash.rgb) * 1.7, 0.0, 1.0)
+                     * 0.72);
     float edgeMask = smoothstep(edgeThreshold * 0.01,
                                 edgeThreshold * 0.01 + 0.3, edge);
     int eStyle = int(floor(edgeStyle + 0.5));
@@ -440,6 +457,17 @@ vec4 vm_base_main(vec2 uv) {
     float canvas = sin(px.x * 1.9) * sin(px.y * 1.9);
     rgb *= 1.0 + canvas * canvasAmount * 0.0022;
     rgb = mix(orig.rgb, rgb, styleStrength * 0.01);
+    // Temporal stabilisation vs previous frame result (history):
+    // motion-gated so moving areas never ghost; static areas converge
+    // and mask/detail flicker is damped.
+#ifdef AUREA_HISTORY
+    {
+        vec4 histT = fx_straight(textureLod(aurea_history, uv, 0.0));
+        float gateT = exp(-dot(rgb - histT.rgb, rgb - histT.rgb) * 90.0)
+                    * step(0.02, histT.a);
+        rgb = mix(rgb, histT.rgb, 0.28 * gateT);
+    }
+#endif
     int view = int(floor(viewMode + 0.5));
     if (view == 1) {
         rgb = mix(vec3(0.96), edgeColor.rgb, edgeW);

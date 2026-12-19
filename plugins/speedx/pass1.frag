@@ -272,14 +272,16 @@ vec3 vm_post(vec3 rgb, vec2 uv, vec4 glowTex) {
 vec4 aurea_main(vec2 uv) {
     vec4 orig = fx_straight(fx_src(uv));
     // patch offsets (px) for a robust block-match cost
-    vec2 patchOff[2];
+    vec2 patchOff[3];
     patchOff[0] = vec2(0.0, 0.0);
     patchOff[1] = vec2(3.0, -3.0);
-    vec3 origPatch[2];
-    for (int k = 0; k < 2; ++k)
+    patchOff[2] = vec2(-3.0, 3.0);
+    vec3 origPatch[3];
+    for (int k = 0; k < 3; ++k)
         origPatch[k] = fx_straight(fx_src(uv + fx_uv(patchOff[k]))).rgb;
     vec2 best = vec2(0.0);
     float bestCost = 1e5;
+#ifdef AUREA_HISTORY
     // coarse search: 8 directions x 2 rings
     for (int i = 0; i < 16; ++i) {
         int dirIdx = i - (i / 8) * 8;
@@ -288,7 +290,7 @@ vec4 aurea_main(vec2 uv) {
         float rad = searchRadius * (ring == 0 ? 0.35 : 1.0);
         vec2 cand = vec2(cos(ang), sin(ang)) * rad;
         float cost = 0.0;
-        for (int k = 0; k < 2; ++k) {
+        for (int k = 0; k < 3; ++k) {
             vec3 hs = fx_straight(textureLod(
                 aurea_history, uv + fx_uv(patchOff[k] - cand), 0.0)).rgb;
             cost += length(hs - origPatch[k]);
@@ -302,7 +304,7 @@ vec4 aurea_main(vec2 uv) {
         float ang = float(i) * AUREA_PI * 0.25;
         vec2 cand = best + vec2(cos(ang), sin(ang)) * searchRadius * 0.22;
         float cost = 0.0;
-        for (int k = 0; k < 2; ++k) {
+        for (int k = 0; k < 3; ++k) {
             vec3 hs = fx_straight(textureLod(
                 aurea_history, uv + fx_uv(patchOff[k] - cand), 0.0)).rgb;
             cost += length(hs - origPatch[k]);
@@ -310,7 +312,7 @@ vec4 aurea_main(vec2 uv) {
         if (cost < bestCost) { bestCost = cost; best = cand; }
     }
     float stillCost = 0.0;
-    for (int k = 0; k < 2; ++k) {
+    for (int k = 0; k < 3; ++k) {
         vec3 hs = fx_straight(textureLod(
             aurea_history, uv + fx_uv(patchOff[k]), 0.0)).rgb;
         stillCost += length(hs - origPatch[k]);
@@ -319,7 +321,23 @@ vec4 aurea_main(vec2 uv) {
         best = vec2(0.0);
         bestCost = stillCost;
     }
+    // Sub-pixel refine at 1/16 search radius around the winner.
+    for (int i = 0; i < 8; ++i) {
+        float ang = float(i) * AUREA_PI * 0.25;
+        vec2 cand = best + vec2(cos(ang), sin(ang))
+                  * max(searchRadius * 0.06, 0.75);
+        float cost = 0.0;
+        for (int k = 0; k < 3; ++k) {
+            vec3 hs = fx_straight(textureLod(
+                aurea_history, uv + fx_uv(patchOff[k] - cand), 0.0)).rgb;
+            cost += length(hs - origPatch[k]);
+        }
+        if (cost < bestCost) { bestCost = cost; best = cand; }
+    }
     float confidence = 1.0 / (1.0 + bestCost * 2.4);
+#else
+    float confidence = 0.0;
+#endif
     vec2 encoded = clamp(best / max(searchRadius, 1.0), -1.0, 1.0) *
                    0.5 + 0.5;
     return fx_out(vec4(encoded, confidence, 0.9));

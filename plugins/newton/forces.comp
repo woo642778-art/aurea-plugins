@@ -1,0 +1,109 @@
+
+// Newton GPU rigid-body state (format 3.2 compute).
+// Units: y 0..1, x 0..1.7778, velocities units/sec (1080px = 1 unit).
+// bodies: pos.xy vel.xy | spin: rot omega squash alpha
+// aux: radius kind shape seedv | force: accel.xy waterDrag alpha
+// kind: 0 dynamic 1 static 2 kinematic 3 dormant 4 AEmatic 5 dead
+float nw_h(float n) { return fract(n * 0.7548776662 + seed * 0.1731); }
+float nw_kind(float fi) {
+    float kind = 0.0;
+    int m = int(floor(bodyTypeMix + 0.5));
+    if (m == 1) {
+        if (mod(fi, 7.0) == 3.0) kind = 1.0;
+        else if (mod(fi, 7.0) == 5.0) kind = 2.0;
+        else if (mod(fi, 9.0) == 7.0) kind = 4.0;
+    } else if (m == 2) {
+        if (mod(fi, 3.0) != 0.0) kind = 3.0;
+    } else if (m == 3) {
+        if (fi < max(bodyCount, 1.0) * 0.3) kind = 2.0;
+        else if (mod(fi, 8.0) == 6.0) kind = 5.0;
+    }
+    return kind;
+}
+float nw_radius(float fi, float kind) {
+    float r = bodySize * 0.5
+        * mix(1.0 - sizeRandom * 0.006, 1.0 + sizeRandom * 0.009,
+              nw_h(fi * 3.7 + 1.3));
+    r *= 0.82 + density * 0.10;
+    if (kind == 1.0) r *= 1.7;
+    return max(r, 4.0) / 1080.0;
+}
+vec2 nw_spawn(float fi) {
+    float n = max(bodyCount, 1.0);
+    float frac = n > 1.0 ? fi / (n - 1.0) : 0.5;
+    return vec2(spawnPoint.x * 1.7778
+        + ((frac - 0.5) * spawnWidth
+           + (nw_h(fi * 1.37 + 0.7) - 0.5) * spawnWidth * 0.16) / 1080.0,
+        spawnPoint.y
+        + ((nw_h(fi * 2.91 + 4.1) - 0.5) * 150.0
+           - floor(mod(fi, 3.0)) * bodySize * 0.9) / 1080.0);
+}
+
+void aurea_compute(uint index) {
+    float fi = float(index);
+    vec4 body = aurea_load_bodies(index);
+    vec4 aux = aurea_load_aux(index);
+    float kind = aux.y;
+    float t = AUREA_SIM_TIME;
+    float loopT = max(loopDuration, 0.5);
+    float delay = fi * spawnStagger
+        + (kind == 3.0 ? 0.9 + nw_h(fi * 7.1 + 0.3) * 1.6 : 0.0);
+    float tb = mod(t, loopT) - delay;
+    float alpha = smoothstep(0.0, 0.12, tb + 0.12);
+    if (kind == 1.0 || kind == 2.0) alpha = 1.0;
+    if (kind == 3.0 && tb <= 0.0) alpha = 0.55 + 0.2 * sin(t * 3.0 + fi);
+    if (kind == 5.0) alpha *= 1.0 - smoothstep(2.2, 3.4, tb) * 0.75;
+    vec2 acc = vec2(sin(gravityAngle), -cos(gravityAngle))
+             * gravity * gravityScale / 1080.0;
+    if (kind == 4.0) acc *= 0.22;
+    float waterDrag = 0.0;
+    int joint = int(floor(jointType + 0.5));
+    if (joint > 0 && fi < 16.0 && tb > 0.0) {
+        uint partner = uint(mod(fi, 2.0) < 0.5 ? fi + 1.0 : fi - 1.0);
+        vec4 other = aurea_load_bodies(partner);
+        vec2 to = other.xy - body.xy;
+        float dist = max(length(to), 0.001);
+        float stiff = jointStiffness * 0.26;
+        if (joint == 3) stiff *= 2.2;
+        if (joint == 5) stiff *= 4.0;
+        if (joint == 2) stiff *= 0.55;
+        acc += to / dist * (dist - jointLength / 1080.0) * stiff
+             + (other.zw - body.zw) * jointStiffness * 0.012;
+    }
+    int mag = int(floor(magnetismType + 0.5));
+    if (mag > 0 && magnetIntensity > 0.5 && ntAcceptMagnet > 0.5 && tb > 0.0) {
+        vec2 to = vec2(magnetPoint.x * 1.7778, magnetPoint.y) - body.xy;
+        float dist = max(length(to), 0.001);
+        float pull = magnetIntensity * 0.026
+                   * exp(-dist * 1080.0 / max(ntMagnetDistance, 40.0))
+                   / max(density, 0.2);
+        if (mag == 1) acc += to / dist * pull;
+        else if (mag == 2) acc -= to / dist * pull;
+        else acc += vec2(-to.y, to.x) / dist * pull * 1.4
+                  + to / dist * pull * 0.35;
+    }
+    if (kind == 4.0 && tb > 0.0) {
+        vec2 target = nw_spawn(fi) + vec2(
+            sin(t * 0.9 + fi) * spawnWidth * 0.30 / 1080.0,
+            0.34 + cos(t * 1.27 + fi * 2.0) * bodySize / 1080.0);
+        float k = clamp(aematicTension * 0.01, 0.0, 1.0);
+        acc += (target - body.xy) * (6.0 + 30.0 * k)
+             - body.zw * (1.2 + 3.0 * k + ntAematicDamping * 0.02);
+    }
+    if (buoyancyAmount > 0.5 && tb > 0.0) {
+        float rad = max(aux.x, 0.004);
+        float sub = clamp((body.y + rad - buoyancyLevel * 0.01)
+                          / (2.0 * rad), 0.0, 1.0);
+        if (sub > 0.0) {
+            acc.y -= gravity * gravityScale / 1080.0 * sub
+                   * clamp(buoyancyAmount * 0.01, 0.0, 1.0)
+                   * 1.35 / max(density, 0.25);
+            acc.x += sin(t * 2.1 + fi * 1.7) * 0.05 * sub;
+            waterDrag = sub * (0.8 + ntWaterDrag * 0.03);
+        }
+    }
+    aurea_store_force(index, vec4(acc, waterDrag, alpha));
+    aurea_store_bodies(index, body);
+    aurea_store_spin(index, aurea_load_spin(index));
+    aurea_store_aux(index, aux);
+}

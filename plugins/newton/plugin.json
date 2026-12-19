@@ -1,7 +1,7 @@
 {
-  "aureaPlugin": 3.1,
+  "aureaPlugin": 3.2,
   "id": "community.motion-boutique.newton",
-  "version": "3.0.0",
+  "version": "3.2.0",
   "author": "aurea-plugins (independent implementation)",
   "name": {
     "en": "Newton",
@@ -2609,13 +2609,198 @@
     },
     {
       "shader": "pass2.frag",
+      "target": "fxb",
       "inputs": {
         "fxa": "fxa"
+      }
+    },
+    {
+      "shader": "pass3.frag",
+      "target": "fxc",
+      "inputs": {
+        "fxb": "fxb"
+      }
+    },
+    {
+      "shader": "pass4.frag",
+      "target": "fxd",
+      "inputs": {
+        "fxc": "fxc"
+      }
+    },
+    {
+      "shader": "pass5.frag",
+      "target": "fxe",
+      "inputs": {
+        "fxd": "fxd"
+      }
+    },
+    {
+      "shader": "pass6.frag",
+      "target": "fxf",
+      "inputs": {
+        "fxe": "fxe"
+      }
+    },
+    {
+      "shader": "pass7.frag",
+      "target": "fxg",
+      "inputs": {
+        "fxf": "fxf"
+      }
+    },
+    {
+      "shader": "pass8.frag",
+      "target": "fxh",
+      "inputs": {
+        "fxg": "fxg"
+      }
+    },
+    {
+      "shader": "pass9.frag",
+      "target": "fxi",
+      "inputs": {
+        "fxh": "fxh"
+      }
+    },
+    {
+      "shader": "pass10.frag",
+      "target": "fxj",
+      "inputs": {
+        "fxi": "fxi"
+      }
+    },
+    {
+      "shader": "pass11.frag",
+      "target": "fxk",
+      "inputs": {
+        "fxj": "fxj"
+      }
+    },
+    {
+      "shader": "pass12.frag",
+      "target": "fxl",
+      "inputs": {
+        "fxk": "fxk"
+      }
+    },
+    {
+      "shader": "pass13.frag",
+      "target": "fxm",
+      "inputs": {
+        "fxl": "fxl"
+      }
+    },
+    {
+      "shader": "pass14.frag",
+      "target": "fxn",
+      "inputs": {
+        "fxm": "fxm"
+      }
+    },
+    {
+      "shader": "pass15.frag",
+      "target": "fxo",
+      "inputs": {
+        "fxn": "fxn"
+      }
+    },
+    {
+      "shader": "pass16.frag",
+      "target": "fxp",
+      "inputs": {
+        "fxo": "fxo"
+      }
+    },
+    {
+      "shader": "pass17.frag",
+      "inputs": {
+        "fxp": "fxp"
       }
     }
   ],
   "margin": 96,
   "uses": [
     "history"
-  ]
+  ],
+  "buffers": [
+    {
+      "name": "bodies",
+      "type": "vec4",
+      "count": 32
+    },
+    {
+      "name": "spin",
+      "type": "vec4",
+      "count": 32
+    },
+    {
+      "name": "aux",
+      "type": "vec4",
+      "count": 32
+    },
+    {
+      "name": "force",
+      "type": "vec4",
+      "count": 32
+    }
+  ],
+  "compute": {
+    "passes": [
+      {
+        "shader": "forces.comp",
+        "workgroupSize": 32,
+        "elements": 32,
+        "reads": [
+          "bodies",
+          "spin",
+          "aux",
+          "force"
+        ],
+        "writes": [
+          "bodies",
+          "spin",
+          "aux",
+          "force"
+        ]
+      },
+      {
+        "shader": "integrate.comp",
+        "workgroupSize": 32,
+        "elements": 32,
+        "reads": [
+          "bodies",
+          "spin",
+          "aux",
+          "force"
+        ],
+        "writes": [
+          "bodies",
+          "spin",
+          "aux",
+          "force"
+        ]
+      },
+      {
+        "shader": "collide.comp",
+        "workgroupSize": 32,
+        "elements": 32,
+        "reads": [
+          "bodies",
+          "spin",
+          "aux",
+          "force"
+        ],
+        "writes": [
+          "bodies",
+          "spin",
+          "aux",
+          "force"
+        ]
+      }
+    ],
+    "stepsPerFrame": 4,
+    "checkpointInterval": 15,
+    "resetOnParameterChange": false
+  }
 }

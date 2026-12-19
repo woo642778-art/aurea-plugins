@@ -285,8 +285,14 @@ vec4 vm_base_main(vec2 uv) {
         mix(orig.rgb, guide.rgb, 0.35 + maskFeather * 0.006),
         vec3(0.0))));
     float hue = guideHsl.x;
-    float sat = guideHsl.y;
-    float light = guideHsl.z;
+    // Saturation/lightness partly from the original pixel so mask
+    // edges follow the image, not only the blurred guide.
+    vec3 origHsl = vm_rgb2hsl(fx_srgb(max(orig.rgb, vec3(0.0))));
+    float sat = mix(guideHsl.y, origHsl.y, 0.4);
+    float light = mix(guideHsl.z, origHsl.z, 0.3);
+    // Skin-tone protection: non-skin hue bands are damped on skin
+    // so a greens/blues grade does not pull faces with it.
+    float skinMask = vm_skin(orig.rgb, 55.0);
     vec3 rgb = orig.rgb;
     float maskShow = 0.0;
     int mode = int(floor(colorMode + 0.5));
@@ -295,19 +301,23 @@ vec4 vm_base_main(vec2 uv) {
         w = cx_hue_weight(hue, 0.0, hueRangeWidth, maskFeather, sat);
         rgb = vm_hsld(rgb, redsHue, redsSat, redsLight, redsDensity, w);
         maskShow = max(maskShow, w);
-        w = cx_hue_weight(hue, 0.333, hueRangeWidth, maskFeather, sat);
+        w = cx_hue_weight(hue, 0.333, hueRangeWidth, maskFeather, sat)
+            * (1.0 - skinMask * 0.45);
         rgb = vm_hsld(rgb, greensHue, greensSat, greensLight,
                       greensDensity, w);
         maskShow = max(maskShow, w);
-        w = cx_hue_weight(hue, 0.667, hueRangeWidth, maskFeather, sat);
+        w = cx_hue_weight(hue, 0.667, hueRangeWidth, maskFeather, sat)
+            * (1.0 - skinMask * 0.45);
         rgb = vm_hsld(rgb, bluesHue, bluesSat, bluesLight,
                       bluesDensity, w);
         maskShow = max(maskShow, w);
-        w = cx_hue_weight(hue, 0.5, hueRangeWidth, maskFeather, sat);
+        w = cx_hue_weight(hue, 0.5, hueRangeWidth, maskFeather, sat)
+            * (1.0 - skinMask * 0.45);
         rgb = vm_hsld(rgb, cyansHue, cyansSat, cyansLight,
                       cyansDensity, w);
         maskShow = max(maskShow, w);
-        w = cx_hue_weight(hue, 0.833, hueRangeWidth, maskFeather, sat);
+        w = cx_hue_weight(hue, 0.833, hueRangeWidth, maskFeather, sat)
+            * (1.0 - skinMask * 0.45);
         rgb = vm_hsld(rgb, magentasHue, magentasSat, magentasLight,
                       magentasDensity, w);
         maskShow = max(maskShow, w);
@@ -362,6 +372,17 @@ vec4 vm_base_main(vec2 uv) {
     vec3 largeChroma = large.rgb - vec3(fx_luma(large.rgb));
     rgb = vec3(lumC) + mix(rgb - vec3(lumC), largeChroma,
                            maskFeather * 0.0012);
+    // Temporal stabilisation vs previous frame result (history):
+    // motion-gated so moving areas never ghost; static areas converge
+    // and mask/detail flicker is damped.
+#ifdef AUREA_HISTORY
+    {
+        vec4 histT = fx_straight(textureLod(aurea_history, uv, 0.0));
+        float gateT = exp(-dot(rgb - histT.rgb, rgb - histT.rgb) * 90.0)
+                    * step(0.02, histT.a);
+        rgb = mix(rgb, histT.rgb, 0.18 * gateT);
+    }
+#endif
     int view = int(floor(viewMode + 0.5));
     if (view == 1) rgb = mix(orig.rgb * 0.3, vec3(1.0, 0.45, 0.3),
                              maskShow);

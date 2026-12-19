@@ -272,7 +272,11 @@ vec4 vm_base_main(vec2 uv) {
     vec4 base = fx_straight(textureLod(fxa, uv, 0.0));
     vec4 large = fx_straight(textureLod(fxb, uv, 0.0));
     vec4 glowTex = textureLod(fxc, uv, 0.0);
+#ifdef AUREA_HISTORY
     vec4 hist = fx_straight(textureLod(aurea_history, uv, 0.0));
+#else
+    vec4 hist = orig;
+#endif
     float lum = fx_luma(orig.rgb);
     float edge = vm_edge(uv, 2.0);
     int mode = int(floor(deblurMode + 0.5));
@@ -297,7 +301,8 @@ vec4 vm_base_main(vec2 uv) {
     vec3 blurChroma = large.rgb - vec3(fx_luma(large.rgb));
     chroma = mix(chroma, blurChroma, chromaDenoise * 0.008);
     rgb = vec3(mix(lum, lumD, lumaDenoise * 0.01)) + chroma;
-    // B2 motion-compensated temporal denoise: patch block search aligns
+#ifdef AUREA_HISTORY
+    // Motion-compensated temporal denoise: patch block search aligns
     // the previous frame; gate on aligned patch error, not raw frame diff
     // (which rejected every moving pixel).
     {
@@ -335,6 +340,7 @@ vec4 vm_base_main(vec2 uv) {
                   clamp((temporalDenoise * 0.008 + flickerReduce * 0.002)
                         * gate, 0.0, 0.85));
     }
+#endif
     // flat smoothing / deblock / deband (secondary cleanup)
     vec2 px = fx_px(uv);
     float flatMask = (1.0 - edge) *
@@ -353,27 +359,52 @@ vec4 vm_base_main(vec2 uv) {
                 debandAmount * 0.0016 * lowGrad);
     // --- deblur: regularized multi-band amplification -------------------------
     float thr = (detailThreshold + deblurThreshold * 0.6) * 0.0016;
-    float noiseEst = 0.0006 + denoiseAmount * 0.000012;
-    float bandGain = localVar / (localVar + noiseEst);
-    float deblurGain = deblurAmount * 0.01 * bandGain;
+    // Wiener-ish regularisation per band: gain = S/(S+N) with the
+    // noise power N estimated from the denoise setting and the
+    // flat-area residual; the wider band gets a smaller N (less
+    // noise power at low frequencies), so it deblurs more freely.
+    float noiseVar = 0.00035 + denoiseAmount * 0.000016
+                   + flatMask * 0.0006;
+    float wienerMid = localVar / (localVar + noiseVar * 2.4);
+    vec3 largeBand = base.rgb - large.rgb;
+    float largeVar = dot(largeBand, largeBand);
+    float wienerLarge = largeVar / (largeVar + noiseVar * 0.7);
+    float deblurGain = deblurAmount * 0.01;
     if (mode == 0) {
-        rgb += vm_core(midBand, thr) * deblurGain * 0.85;
-        rgb += vm_core(base.rgb - large.rgb, thr * 2.0) *
-               deblurGain * 0.45;
+        rgb += vm_core(midBand, thr) * deblurGain * 0.95 * wienerMid;
+        rgb += vm_core(largeBand, thr * 2.0) *
+               deblurGain * 0.5 * wienerLarge;
     } else if (mode == 1) {
-        rgb += vm_core(midBand, thr * 0.7) * deblurGain * 1.25;
-        rgb += vm_core(base.rgb - large.rgb, thr * 1.6) *
-               deblurGain * 0.6;
+        rgb += vm_core(midBand, thr * 0.7) * deblurGain * 1.4
+             * wienerMid;
+        rgb += vm_core(largeBand, thr * 1.6) *
+               deblurGain * 0.65 * wienerLarge;
     } else {
-        // directional deconvolution approx along the motion angle
+        // Directional inverse-kernel approximation along the motion
+        // angle: a 5-tap sharpening kernel (centre vs two rings)
+        // inverts a box motion PSF to first order; Wiener gain and
+        // the extrema clamp below suppress its ringing.
         vec2 dir = fx_dir(motionAngle);
-        vec3 ahead = fx_straight(fx_src(
+        vec3 a1 = fx_straight(fx_src(
+            uv + fx_uv(dir * motionLength * 0.25))).rgb;
+        vec3 b1 = fx_straight(fx_src(
+            uv - fx_uv(dir * motionLength * 0.25))).rgb;
+        vec3 a2 = fx_straight(fx_src(
             uv + fx_uv(dir * motionLength * 0.5))).rgb;
-        vec3 behind = fx_straight(fx_src(
+        vec3 b2 = fx_straight(fx_src(
             uv - fx_uv(dir * motionLength * 0.5))).rgb;
-        vec3 dirHigh = orig.rgb - (ahead + behind) * 0.5;
-        rgb += vm_core(dirHigh, thr) * deblurGain * 1.1;
-        rgb += vm_core(midBand, thr) * deblurGain * 0.35;
+        vec3 dirHigh = orig.rgb * 1.6 - (a1 + b1) * 0.45
+                     - (a2 + b2) * 0.15;
+        rgb += vm_core(dirHigh, thr) * deblurGain * 0.85 * wienerMid;
+        rgb += vm_core(midBand, thr) * deblurGain * 0.35 * wienerMid;
+    }
+    // Ringing suppression: deblurred result may not overshoot the
+    // local source/base extrema by more than the allowance.
+    {
+        vec3 loE = min(orig.rgb, base.rgb);
+        vec3 hiE = max(orig.rgb, base.rgb);
+        float allow = (1.0 - ringingSuppress * 0.01) * 0.09 + 0.012;
+        rgb = clamp(rgb, loE - vec3(allow), hiE + vec3(allow));
     }
     vec2 mo = fx_uv(vec2(1.6, 1.6));
     vec3 microAvg = (fx_straight(fx_src(uv + mo)).rgb +

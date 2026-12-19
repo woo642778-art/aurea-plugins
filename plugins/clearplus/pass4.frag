@@ -291,7 +291,8 @@ vec4 vm_base_main(vec2 uv) {
     float airLum = max(fx_luma(air), 0.05);
     float omega = dehazeAmount * 0.01;
     float darkUse = mix(dark, darkSmooth, 0.55);
-    float transmission = 1.0 - omega * clamp(darkUse / airLum, 0.0, 1.2);
+    // darkUse is already the airlight-normalised dark channel.
+    float transmission = 1.0 - omega * clamp(darkUse, 0.0, 1.2);
     // distance fade: haze usually thickens toward the horizon (top)
     float horizon = clamp((horizonPosition * 0.01 -
                            aurea_layer_uv(uv).y) * 2.2 + 0.5, 0.0, 1.0);
@@ -385,10 +386,13 @@ vec4 vm_base_main(vec2 uv) {
     float lo = blackPoint * 0.01;
     float hi = max(whitePoint * 0.01, lo + 0.05);
     rgb = clamp((rgb - lo) / (hi - lo), 0.0, 4.0) * mix(1.0, hi, 0.35);
+#ifdef AUREA_HISTORY
     vec4 hist = fx_straight(textureLod(aurea_history, uv, 0.0));
-    float frameDiff = length(orig.rgb - hist.rgb);
-    float staticMask = 1.0 - smoothstep(0.015, 0.16, frameDiff);
-    rgb = mix(rgb, hist.rgb, temporalSmooth * 0.0035 * staticMask);
+    float frameDiff = length(rgb - hist.rgb);
+    float staticMask = exp(-frameDiff * frameDiff * 60.0)
+                     * step(0.02, hist.a);
+    rgb = mix(rgb, hist.rgb, temporalSmooth * 0.004 * staticMask);
+#endif
     int view = int(floor(viewMode + 0.5));
     if (view == 1) rgb = vec3(transmission);
     else if (view == 2) rgb = vec3(darkUse);

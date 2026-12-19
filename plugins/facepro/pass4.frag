@@ -295,7 +295,13 @@ vec4 vm_base_main(vec2 uv) {
     if (mm <= 1) {
         float maskOrig = vm_skin(orig.rgb, skinSensitivity);
         float maskBlur = vm_skin(mid.rgb, skinSensitivity);
-        mask = mix(maskOrig, maskBlur, maskFeather * 0.01);
+        // Spatial-coherence prior: skin is a large coherent region,
+        // so the wide low-band skin score gates isolated skin-coloured
+        // pixels (wood, clothing) that pass the per-pixel test.
+        float maskLow = vm_skin(low.rgb, skinSensitivity);
+        mask = mix(maskOrig, maskBlur, maskFeather * 0.01)
+             * (0.45 + 0.55 * maskLow)
+             + maskLow * 0.18;
         mask = smoothstep(maskThreshold * 0.01 - maskExpand * 0.003,
                           maskThreshold * 0.01 + 0.35 -
                           maskExpand * 0.003, mask);
@@ -321,7 +327,13 @@ vec4 vm_base_main(vec2 uv) {
                                 wrinkleSoften * 0.004 *
                                 smoothstep(0.05, 0.16, midMag),
                                 0.0, 0.96);
-    vec3 skin = low.rgb + midBand * midKeep;
+    // Frequency separation split by channel type: mid-band CHROMA
+    // (blotch, redness patches) is attenuated far more than mid-band
+    // LUMA (form, fine lines), which is what reads as retouching
+    // rather than blur.
+    vec3 midLuma = vec3(fx_luma(midBand));
+    vec3 skin = low.rgb + midLuma * midKeep
+              + (midBand - midLuma) * midKeep * 0.42;
     // Chroma blotch removal on the low band only: colour evens out
     // while luma texture (pores, fine lines) stays from the bands.
     float skinL0 = fx_luma(skin);
@@ -341,14 +353,22 @@ vec4 vm_base_main(vec2 uv) {
     skin += vm_core(orig.rgb - microAvg, 0.005) * poreDetail * 0.007;
     // tone evening + redness on the low band
     vec3 evenTone = low.rgb * (0.55 + lum * 0.75);
-    skin = mix(skin, evenTone + midBand * midKeep + highBand * highKeep,
+    skin = mix(skin, evenTone + midLuma * midKeep
+               + (midBand - midLuma) * midKeep * 0.42
+               + highBand * highKeep,
                toneEven * 0.006);
     float redness = clamp((skin.r - skin.g) * 2.2, 0.0, 1.0);
     skin.g += redness * rednessReduce * 0.0018;
     skin.r -= redness * rednessReduce * 0.0012;
     // whitening + shine removal
+    // Specular shine is bright AND desaturated relative to skin;
+    // bright saturated skin (lit cheek) is not shine.
+    float origSat = (max(orig.r, max(orig.g, orig.b))
+                   - min(orig.r, min(orig.g, orig.b)))
+                  / max(max(orig.r, max(orig.g, orig.b)), 0.02);
     float shineW = smoothstep(shineThreshold * 0.01,
-                              shineThreshold * 0.01 + 0.35, lum);
+                              shineThreshold * 0.01 + 0.35, lum)
+                 * (1.0 - smoothstep(0.22, 0.5, origSat));
     skin = mix(skin, skin / (skin + vec3(0.55)) * 1.38,
                shineRemoval * 0.01 * shineW *
                (0.5 + shineSoftness * 0.01));
@@ -395,6 +415,17 @@ vec4 vm_base_main(vec2 uv) {
                     smoothstep(0.15, 0.4, hsv.z);
     rgb = mix(rgb, lipColor.rgb * (0.35 + lum * 1.15),
               lipAmount * 0.009 * lipMask);
+    // Temporal stabilisation vs previous frame result (history):
+    // motion-gated so moving areas never ghost; static areas converge
+    // and mask/detail flicker is damped.
+#ifdef AUREA_HISTORY
+    {
+        vec4 histT = fx_straight(textureLod(aurea_history, uv, 0.0));
+        float gateT = exp(-dot(rgb - histT.rgb, rgb - histT.rgb) * 90.0)
+                    * step(0.02, histT.a);
+        rgb = mix(rgb, histT.rgb, 0.25 * gateT);
+    }
+#endif
     int view = int(floor(viewMode + 0.5));
     if (view == 1) rgb = mix(orig.rgb * 0.35, vec3(1.0, 0.5, 0.35), mask);
     else if (view == 2) rgb = vec3(0.5) + highBand * 2.4;

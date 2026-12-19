@@ -279,10 +279,32 @@ vec4 aurea_main(vec2 uv) {
         float rad = darkRadius * sqrt(t);
         vec4 s = fx_src(uv + fx_uv(vec2(cos(ang), sin(ang)) * rad));
         vec3 ss = fx_straight(s).rgb;
-        dark = min(dark, min(min(ss.r, ss.g), ss.b));
+        // Normalised dark channel (dark-channel prior proper):
+        // min over channels of I_c / A_c, so a coloured airlight
+        // does not bias transmission.
+        vec3 air0 = max(airlightColor.rgb
+                        * (0.35 + airlightAmount * 0.0085), vec3(0.03));
+        vec3 norm = ss / air0;
+        dark = min(dark, min(min(norm.r, norm.g), norm.b));
         float w = exp(-1.8 * t);
         acc += s * w;
         wSum += w;
+    }
+    // Centre + cardinal ring at half radius: sparse disc taps can
+    // miss the true patch minimum the prior depends on.
+    {
+        vec3 air0 = max(airlightColor.rgb
+                        * (0.35 + airlightAmount * 0.0085), vec3(0.03));
+        for (int i = 0; i < 5; ++i) {
+            vec2 off = vec2(0.0);
+            if (i == 1) off = vec2(darkRadius * 0.5, 0.0);
+            if (i == 2) off = vec2(-darkRadius * 0.5, 0.0);
+            if (i == 3) off = vec2(0.0, darkRadius * 0.5);
+            if (i == 4) off = vec2(0.0, -darkRadius * 0.5);
+            vec3 ss = fx_straight(fx_src(uv + fx_uv(off))).rgb;
+            vec3 norm = ss / air0;
+            dark = min(dark, min(min(norm.r, norm.g), norm.b));
+        }
     }
     vec3 mean = fx_straight(acc / max(wSum, 0.001)).rgb;
     // pack dark channel in alpha (clamped for premultiply safety)

@@ -1,0 +1,69 @@
+
+// Newton body-body collision: impulse + positional correction.
+// Compute shaders ban loops and cap execution at 2048 instructions,
+// so each substep checks 4 partner offsets; the offset set rotates
+// by substep parity, covering every pair distance 1..16 over four
+// substeps (stepsPerFrame 4 => all pairs once per frame). Both
+// bodies of a pair read the same snapshot and apply opposite
+// impulses, so momentum is conserved and piles stack and settle.
+// force buffer carries packed collision data from integrate:
+// radius, kind, alpha, inverse mass.
+vec2 nw_pos; vec2 nw_vel; vec2 nw_pos0; vec2 nw_vel0;
+float nw_omega; float nw_squash;
+void nw_collide(uint index, uint partner, float rad, float invM, float alpha) {
+    if (alpha < 0.35 || float(partner) >= bodyCount) return;
+    vec4 other = aurea_load_bodies(partner);
+    vec4 opack = aurea_load_force(partner);
+    if (opack.z < 0.35) return;
+    vec2 delta = nw_pos0 - other.xy;
+    float dist = length(delta);
+    float minDist = (rad + opack.x) * 0.94;
+    if (dist >= minDist || dist < 0.00001) return;
+    vec2 n = delta / dist;
+    float invSum = invM + opack.w;
+    if (invSum < 0.0001) return;
+    nw_pos += n * (minDist - dist) * (invM / invSum) * 0.82;
+    vec2 relVel = nw_vel0 - other.zw;
+    float vn = dot(relVel, n);
+    if (vn < 0.0) {
+        float rest = vn < -0.09 ? clamp(bounciness, 0.0, 0.95) : 0.0;
+        float j = -(1.0 + rest) * vn / invSum;
+        nw_vel += n * j * invM;
+        vec2 tangent = vec2(-n.y, n.x);
+        float jt = clamp(-dot(relVel, tangent) / invSum
+                         * clamp(friction, 0.0, 1.0),
+                         -abs(j) * 0.6, abs(j) * 0.6);
+        nw_vel += tangent * jt * invM;
+        nw_omega += jt * invM / max(rad, 0.004) * 0.45;
+        if (vn < -0.14)
+            nw_squash = max(nw_squash, clamp(-vn, 0.0, 1.0)
+                            * squashAmount * 0.01);
+    }
+}
+void aurea_compute(uint index) {
+    float fi = float(index);
+    vec4 body = aurea_load_bodies(index);
+    vec4 spin = aurea_load_spin(index);
+    vec4 aux = aurea_load_aux(index);
+    vec4 pack = aurea_load_force(index);
+    nw_pos = body.xy; nw_vel = body.zw;
+    nw_pos0 = body.xy; nw_vel0 = body.zw;
+    nw_omega = spin.y; nw_squash = spin.z;
+    uint base = uint(mod(AUREA_SIM_STEP, 4.0)) * 4u;
+    if (fi < bodyCount && pack.w > 0.0) {
+        nw_collide(index, (index + base + 1u) % 32u, pack.x, pack.w, pack.z);
+        nw_collide(index, (index + base + 2u) % 32u, pack.x, pack.w, pack.z);
+        nw_collide(index, (index + base + 3u) % 32u, pack.x, pack.w, pack.z);
+        nw_collide(index, (index + base + 4u) % 32u, pack.x, pack.w, pack.z);
+    }
+    int cont = int(floor(containerMode + 0.5));
+    if (cont < 3) nw_pos.y = min(nw_pos.y, groundLevel * 0.01 - aux.x);
+    if (cont == 0 || cont == 1) {
+        float wall = cont == 1 ? 1.7778 * 0.06 : 0.0;
+        nw_pos.x = clamp(nw_pos.x, wall + aux.x, 1.7778 - wall - aux.x);
+    }
+    aurea_store_bodies(index, vec4(nw_pos, nw_vel));
+    aurea_store_spin(index, vec4(spin.x, nw_omega, nw_squash, spin.w));
+    aurea_store_aux(index, aux);
+    aurea_store_force(index, pack);
+}

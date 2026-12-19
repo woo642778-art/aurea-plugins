@@ -1,0 +1,162 @@
+
+// Newton GPU rigid-body state (format 3.2 compute).
+// Units: y 0..1, x 0..1.7778, velocities units/sec (1080px = 1 unit).
+// bodies: pos.xy vel.xy | spin: rot omega squash alpha
+// aux: radius kind shape seedv | force: accel.xy waterDrag alpha
+// kind: 0 dynamic 1 static 2 kinematic 3 dormant 4 AEmatic 5 dead
+float nw_h(float n) { return fract(n * 0.7548776662 + seed * 0.1731); }
+float nw_kind(float fi) {
+    float kind = 0.0;
+    int m = int(floor(bodyTypeMix + 0.5));
+    if (m == 1) {
+        if (mod(fi, 7.0) == 3.0) kind = 1.0;
+        else if (mod(fi, 7.0) == 5.0) kind = 2.0;
+        else if (mod(fi, 9.0) == 7.0) kind = 4.0;
+    } else if (m == 2) {
+        if (mod(fi, 3.0) != 0.0) kind = 3.0;
+    } else if (m == 3) {
+        if (fi < max(bodyCount, 1.0) * 0.3) kind = 2.0;
+        else if (mod(fi, 8.0) == 6.0) kind = 5.0;
+    }
+    return kind;
+}
+float nw_radius(float fi, float kind) {
+    float r = bodySize * 0.5
+        * mix(1.0 - sizeRandom * 0.006, 1.0 + sizeRandom * 0.009,
+              nw_h(fi * 3.7 + 1.3));
+    r *= 0.82 + density * 0.10;
+    if (kind == 1.0) r *= 1.7;
+    return max(r, 4.0) / 1080.0;
+}
+vec2 nw_spawn(float fi) {
+    float n = max(bodyCount, 1.0);
+    float frac = n > 1.0 ? fi / (n - 1.0) : 0.5;
+    return vec2(spawnPoint.x * 1.7778
+        + ((frac - 0.5) * spawnWidth
+           + (nw_h(fi * 1.37 + 0.7) - 0.5) * spawnWidth * 0.16) / 1080.0,
+        spawnPoint.y
+        + ((nw_h(fi * 2.91 + 4.1) - 0.5) * 150.0
+           - floor(mod(fi, 3.0)) * bodySize * 0.9) / 1080.0);
+}
+
+void nw_reset(uint index, float fi, float kind, float rad) {
+    vec2 pos = nw_spawn(fi);
+    if (kind == 1.0) {
+        pos = vec2(pos.x, groundLevel * 0.01 - rad * 0.55
+                   - mod(fi, 3.0) * bodySize * 1.15 / 1080.0);
+    }
+    int mode = int(floor(bodyShape + 0.5));
+    float shape = mode == 0 ? floor(nw_h(fi * 5.3 + 2.9) * 2.99)
+                            : float(mode - 1);
+    if (kind == 1.0) shape = 1.0;
+    vec2 v0 = (vec2(sin(velocityDirection), -cos(velocityDirection))
+                   * velocityMagnitude
+               + vec2(nw_h(fi * 1.37 + 0.7) - 0.5,
+                      nw_h(fi * 5.3 + 2.9) - 0.5) * velocitySpread) / 1080.0;
+    float omega = angularVelocity * 0.0174533
+        * (0.4 + nw_h(fi * 9.7 + 1.1) * 1.2)
+        * sign(nw_h(fi * 1.37 + 0.7) - 0.5 + 0.01);
+    float rot = kind == 1.0 ? (nw_h(fi * 3.7 + 1.3) - 0.5) * 0.16
+                            : nw_h(fi * 5.3 + 2.9) * 6.2831853;
+    aurea_store_bodies(index, vec4(pos, v0));
+    aurea_store_spin(index, vec4(rot, omega, 0.0, 0.0));
+    aurea_store_aux(index, vec4(rad, kind, shape, nw_h(fi * 1.37 + 0.7)));
+    aurea_store_force(index, vec4(0.0));
+}
+void aurea_compute(uint index) {
+    float fi = float(index);
+    float kind = nw_kind(fi);
+    float rad = nw_radius(fi, kind);
+    float dt = clamp(AUREA_SIM_DT, 0.0001, 0.05);
+    float t = AUREA_SIM_TIME;
+    float loopT = max(loopDuration, 0.5);
+    bool wrap = t > 1.0 && mod(t, loopT) < dt * 1.01;
+    if (AUREA_SIM_RESET || wrap || fi >= bodyCount) {
+        nw_reset(index, fi, kind, rad);
+        return;
+    }
+    vec4 body = aurea_load_bodies(index);
+    vec4 spin = aurea_load_spin(index);
+    vec4 aux = aurea_load_aux(index);
+    vec4 force = aurea_load_force(index);
+    vec2 pos = body.xy;
+    vec2 vel = body.zw;
+    float rot = spin.x;
+    float omega = spin.y;
+    float squash = spin.z * exp(-dt * 9.0) * cos(dt * 34.0);
+    float alpha = force.w;
+    float ground = groundLevel * 0.01;
+    int cont = int(floor(containerMode + 0.5));
+    float delay = fi * spawnStagger
+        + (kind == 3.0 ? 0.9 + nw_h(fi * 7.1 + 0.3) * 1.6 : 0.0);
+    float tb = mod(t, loopT) - delay;
+
+    if (kind == 1.0) {
+        pos = vec2(nw_spawn(fi).x, ground - rad * 0.55
+                   - mod(fi, 3.0) * bodySize * 1.15 / 1080.0);
+        vel = vec2(0.0);
+    } else if (kind == 2.0) {
+        float ph = t * (0.5 + nw_h(fi * 3.7 + 1.3) * 0.5)
+                 + nw_h(fi * 5.3 + 2.9) * 6.2831853;
+        vec2 next = nw_spawn(fi) + vec2(
+            sin(ph) * spawnWidth * 0.22 / 1080.0,
+            0.30 + cos(ph * 1.31) * bodySize * 1.1 / 1080.0);
+        vel = (next - pos) / dt;
+        pos = next;
+        rot = sin(ph) * 0.35;
+        omega = 0.0;
+    } else if (tb <= 0.0) {
+        pos = nw_spawn(fi);
+        vel = (vec2(sin(velocityDirection), -cos(velocityDirection))
+                   * velocityMagnitude
+               + vec2(nw_h(fi * 1.37 + 0.7) - 0.5,
+                      nw_h(fi * 5.3 + 2.9) - 0.5) * velocitySpread) / 1080.0;
+    } else {
+        vel += force.xy * dt;
+        vel *= exp(-(ntLinearDamping * 0.016 + force.z) * dt);
+        omega *= exp(-(ntAngularDamping * 0.022 + force.z * 0.7) * dt);
+        pos += vel * dt;
+        rot += omega * dt;
+        float rest = clamp(bounciness * (0.75 + nw_h(fi * 3.7 + 1.3) * 0.36)
+                           / (0.75 + density * 0.25), 0.0, 0.98);
+        float fric = clamp(friction * 0.7 + ntGroundFriction * 0.003, 0.0, 1.0);
+        if (cont < 3 && pos.y > ground - rad) {
+            float impact = vel.y;
+            pos.y = ground - rad;
+            if (impact > 0.055 && rest > 0.03) {
+                vel.y = -impact * rest;
+                vel.x *= 1.0 - fric * 0.35;
+                squash = clamp(impact * 1080.0 / 900.0, 0.0, 1.0)
+                       * squashAmount * 0.01 / (0.6 + density * 0.4);
+            } else {
+                vel.y = 0.0;
+                vel.x *= exp(-fric * 7.0 * dt);
+                omega = mix(omega, vel.x / max(rad, 0.004),
+                            clamp(fric * 9.0 * dt, 0.0, 1.0));
+                if (abs(vel.x) < 0.004) { vel.x = 0.0; omega *= exp(-6.0 * dt); }
+            }
+        }
+        if (cont == 0 || cont == 1) {
+            float wall = cont == 1 ? 1.7778 * 0.06 : 0.0;
+            if (pos.x < wall + rad) {
+                pos.x = wall + rad;
+                if (vel.x < 0.0) vel.x = -vel.x * rest;
+            }
+            if (pos.x > 1.7778 - wall - rad) {
+                pos.x = 1.7778 - wall - rad;
+                if (vel.x > 0.0) vel.x = -vel.x * rest;
+            }
+            if (cont == 1 && pos.y < rad) {
+                pos.y = rad;
+                if (vel.y < 0.0) vel.y = -vel.y * rest;
+            }
+        }
+        if (cont == 3) alpha *= 1.0 - smoothstep(1.0, 1.25, pos.y);
+    }
+    aurea_store_bodies(index, vec4(pos, vel));
+    aurea_store_spin(index, vec4(rot, omega, squash, alpha));
+    aurea_store_aux(index, vec4(rad, kind, aux.z, aux.w));
+    float invM = (kind == 1.0 || kind == 2.0)
+        ? 0.0 : 1.0 / max(density * rad * rad * 900.0, 0.05);
+    aurea_store_force(index, vec4(rad, kind, alpha, invM));
+}

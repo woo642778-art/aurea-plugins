@@ -205,14 +205,14 @@ vec4 aurea_main(vec2 uv) {
     float q_qual_k = quality < 0.5 ? 0.5 : quality < 1.5 ? 0.75
                    : quality < 2.5 ? 1.0 : 1.25;
     int q_count = int(clamp(particleCount * q_birth_k * q_qual_k,
-                            0.0, 640.0) + 0.5);
+                            0.0, 1024.0) + 0.5);
     int q_replicas = replicaMode < 0.5 ? 1
                    : int(floor(replicaCount + 0.5));
     int q_emitter = int(floor(emitterType + 0.5));
     int q_deformer = int(floor(deformerType + 0.5));
     int q_sprite = int(floor(spriteType + 0.5));
     int q_rmode = int(floor(replicaMode + 0.5));
-    float q_comp = clamp(sqrt(170.0 / max(float(q_count * q_replicas),
+    float q_comp = clamp(sqrt(260.0 / max(float(q_count * q_replicas),
                                           1.0)), 0.30, 1.0);
     vec2 q_dir_vec = fx_dir(direction);
     vec2 q_dp = deformerPoint * q_res;
@@ -230,7 +230,7 @@ vec4 aurea_main(vec2 uv) {
     vec2 q_sp2 = q_center + vec2(emitterSizeX * 0.25,
                 emitterSizeY * (0.65 + 0.25 * cos(q_t * 0.5)));
     vec2 q_sp3 = q_center + vec2(emitterSizeX * 0.5, -emitterSizeY * 0.3);
-    for (int q_i = 0; q_i < 640; ++q_i) {
+    for (int q_i = 0; q_i < 1024; ++q_i) {
         if (q_i >= q_count) break;
         float q_fi = float(q_i);
         vec2 q_h1 = fx_hash2(vec2(q_fi * 1.71 + seed, 2.3));
@@ -302,11 +302,16 @@ vec4 aurea_main(vec2 uv) {
             q_pos.xy = q_center + fx_rot(q_rel, q_swirl);
         }
         if (turbulenceAmount > 0.5) {
-            vec2 q_turb = vec2(
-                sin(q_pos.y * q_tk + q_t * 0.7 + q_h2.x * 6.28)
-              + 0.5 * sin(q_pos.x * q_tk * 1.7 - q_t * 0.91),
-                cos(q_pos.x * q_tk - q_t * 0.7 + q_h2.y * 6.28));
-            q_pos.xy += q_turb * turbulenceAmount * 0.34
+            // Curl of a two-octave potential: divergence-free swirl,
+            // particles stream around vortices instead of clumping.
+            vec2 q_tp = q_pos.xy * q_tk + vec2(q_t * 0.7, -q_t * 0.53)
+                      + q_h2 * 6.28;
+            vec2 q_curl = vec2(
+                -sin(q_tp.x) * sin(q_tp.y)
+                - 0.5 * sin(q_tp.x * 1.7 + 1.3) * sin(q_tp.y * 1.7),
+                -cos(q_tp.x) * cos(q_tp.y)
+                - 0.5 * cos(q_tp.x * 1.7 + 1.3) * cos(q_tp.y * 1.7));
+            q_pos.xy += q_curl * turbulenceAmount * 0.42
                       * (0.3 + q_phase);
         }
         if (q_deformer == 1) {
@@ -367,6 +372,15 @@ vec4 aurea_main(vec2 uv) {
         if (dot(q_delta0, q_delta0) > q_cull * q_cull) continue;
         float q_opacity = sd_life_curve(q_phase, opacityOverLife)
                         * q_mask * (1.0 - q_dof * 0.45) * q_comp;
+        // Signed depth cue + black-hole accretion brightening.
+        q_opacity *= clamp(1.0 - q_pos.z * 0.0011, 0.45, 1.30);
+        float q_accrete = 0.0;
+        if (q_deformer == 1) {
+            float q_dd = length(q_pos.xy - q_dp);
+            q_accrete = exp(-q_dd * q_dd
+                            / max(deformerRadius * deformerRadius * 0.35, 1.0));
+            q_opacity *= 1.0 + q_accrete * 1.6 * q_phase;
+        }
         float q_twinkle = 1.0 - twinkleAmount * 0.01
             + twinkleAmount * 0.01
             * pow(0.5 + 0.5 * sin(q_t * 10.05 + q_h1.x * 40.0), 2.0);
@@ -456,12 +470,21 @@ vec4 aurea_main(vec2 uv) {
                     q_sprite_a = exp(-q_d2 * 7.0) * 1.45
                                + exp(-q_d2 * 1.7) * 0.62
                                + exp(-q_d2 * 0.55) * 0.20;
+                    // DOF bokeh: out-of-focus sprites grow a bright
+                    // rim disc instead of just blurring out.
+                    float q_bokeh = smoothstep(1.25, 0.95, sqrt(q_d2))
+                                  * smoothstep(0.35, 1.0, sqrt(q_d2));
+                    q_sprite_a += q_bokeh * q_dof * 0.85;
                 }
                 float q_a = q_sprite_a * q_opacity
                           * particleOpacity * 0.01;
                 vec3 q_hot = mix(q_rcol, vec3(1.0, 0.97, 0.92),
                                  clamp(exp(-q_d2 * 7.0) * 0.55,
                                        0.0, 0.7));
+                q_hot = mix(q_hot, vec3(1.0, 0.82, 0.55),
+                            clamp(q_accrete * 0.8, 0.0, 0.8));
+                q_hot = mix(q_hot, q_hot * vec3(0.72, 0.84, 1.18),
+                            clamp(q_pos.z * 0.0022, 0.0, 0.5));
                 q_light += q_hot * q_a;
                 q_cover = max(q_cover, clamp(q_a, 0.0, 1.0));
             }

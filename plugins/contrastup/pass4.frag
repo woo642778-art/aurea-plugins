@@ -303,6 +303,16 @@ vec4 vm_base_main(vec2 uv) {
     eqLum = mix(eqLum, histEq * (0.22 + lum * 0.98),
                 histogramAmount * 0.008 * globalW *
                 (0.4 + histogramBalance * 0.012));
+    // Local histogram equalisation, Gaussian-CDF model: the local
+    // mean/std (pass 1) define a CDF that maps luma to its local
+    // percentile; tanh is the clip limit that stops flat-area
+    // noise blow-up (CLAHE's raison d'etre).
+    float zLoc = (lum - meanL) / max(localStd * 2.2, 0.03);
+    float cdfLum = (0.5 + 0.5 * tanh(zLoc * (0.55 + clipLimit * 0.008)))
+                 * (0.3 + meanL * 1.05);
+    eqLum = mix(eqLum, cdfLum,
+                clamp(tileContrast * 0.0045 * localW
+                      * (1.0 - protect * 0.55), 0.0, 0.8));
     rgb *= clamp(eqLum / max(lum, 0.001), 0.3, 3.2);
     // --- local / clarity / detail bands ------------------------------------
     float edge = vm_edge(uv, 2.5);
@@ -366,6 +376,17 @@ vec4 vm_base_main(vec2 uv) {
           (1.0 + vibrance * 0.006 *
            (1.0 - clamp(length(rgb - vec3(lumV)) * 2.4, 0.0, 1.0)));
     rgb = mix(rgb, rgb * 0.82 + vec3(0.055), fadeAmount * 0.01);
+    // Temporal stabilisation vs previous frame result (history):
+    // motion-gated so moving areas never ghost; static areas converge
+    // and mask/detail flicker is damped.
+#ifdef AUREA_HISTORY
+    {
+        vec4 histT = fx_straight(textureLod(aurea_history, uv, 0.0));
+        float gateT = exp(-dot(rgb - histT.rgb, rgb - histT.rgb) * 90.0)
+                    * step(0.02, histT.a);
+        rgb = mix(rgb, histT.rgb, 0.18 * gateT);
+    }
+#endif
     int view = int(floor(viewMode + 0.5));
     if (view == 1) rgb = vec3(0.5) + detail * 2.2;
     else if (view == 2)

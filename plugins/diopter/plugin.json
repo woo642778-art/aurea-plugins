@@ -1,14 +1,14 @@
 {
   "aureaPlugin": 3.1,
   "id": "community.diopter.diopter",
-  "version": "2.1.0",
+  "version": "2.2.0",
   "author": "aurea-plugins (independent implementation)",
   "name": {
     "en": "Diopter",
     "pt-BR": "Diopter"
   },
   "description": {
-    "en": "Optical lens effects inside a shaped, feathered lens: realistic bokeh blur, directional blur, trail, distortion and colouration. Independent counterpart of the Diopter tool \"Diopter\" for AUREA, written from scratch. Not affiliated with or endorsed by Diopter.",
+    "en": "Optical lens effects inside a shaped, feathered lens: realistic bokeh blur with depth-occlusion gathering (foreground discs spread over background, no background bleed or dark halos), directional blur, trail, distortion and colouration. Depth is a classical multi-cue estimate, no AI model. Independent counterpart of the Diopter tool \"Diopter\" for AUREA, written from scratch. Not affiliated with or endorsed by Diopter.",
     "pt-BR": "Optical lens effects inside a shaped, feathered lens: realistic bokeh blur, directional blur, trail, distortion and colouration. Equivalente independente da ferramenta \"Diopter\" para o AUREA, escrito do zero. Sem vinculo com Diopter."
   },
   "category": "Diopter Blur",
@@ -1298,8 +1298,40 @@
   ],
   "passes": [
     {
+      "shader": "dc_cue.frag",
+      "scale": 0.5,
+      "target": "dcA"
+    },
+    {
+      "shader": "dc_ref1.frag",
+      "scale": 0.5,
+      "inputs": {
+        "dcIn": "dcA"
+      },
+      "target": "dcB"
+    },
+    {
+      "shader": "dc_ref2.frag",
+      "scale": 0.5,
+      "inputs": {
+        "dcIn": "dcB"
+      },
+      "target": "dcC"
+    },
+    {
+      "shader": "dc_ref3.frag",
+      "scale": 0.5,
+      "inputs": {
+        "dcIn": "dcC"
+      },
+      "target": "dcD"
+    },
+    {
       "shader": "pass1.frag",
       "scale": 0.5,
+      "inputs": {
+        "dcIn": "dcD"
+      },
       "target": "fxa"
     },
     {
