@@ -226,11 +226,14 @@ vec4 sx_finish(vec4 q_res, vec4 q_orig, vec2 q_uv) {
 
 // finishing via sx_finish: finBrightness finContrast finSaturation finHue finGamma finTemp finTint finFade finGrain finGrainSize finVignette finVigSoft finBlend finOpacity
 
-float gate(float always, float salt, float frame) {
+float gate2(float always, float blink, float salt, float frame) {
     // Blink gate: damage family active on a hash-chosen subset of frames.
-    float slot = floor(frame * max(blinkFreq, 0.1) / 12.0);
+    float slot = floor(frame * max(blink, 0.1) * max(blinkFreq, 0.1) / 120.0);
     float h = fx_hash(vec2(slot * 0.37 + salt * 13.7, seed * 3.1));
     return step(h, clamp(always * timeIntensity, 0.0, 1.0));
+}
+float gate(float always, float salt, float frame) {
+    return gate2(always, blinkFreq, salt, frame);
 }
 float areaMask(vec2 uv, float scale, float threshold, float salt, float frame) {
     vec2 p = uv * vec2(scale / max(damageSizeRelX, 0.05), scale)
@@ -238,7 +241,7 @@ float areaMask(vec2 uv, float scale, float threshold, float salt, float frame) {
     float n = sx_fbm(p + floor(frame * 0.5) * 0.13, 3);
     return smoothstep(threshold, threshold + 0.18, n);
 }
-vec4 aurea_main(vec2 uv) {
+vec4 sx_v3_core(vec2 uv) {
     vec4 orig = fx_straight(fx_src(uv));
     float frame = aurea.time.y;
     vec2 px = fx_px(uv);
@@ -252,7 +255,7 @@ vec4 aurea_main(vec2 uv) {
     // Block shift displacement.
     if (shiftOn > 0.5) {
         float m = areaMask(uv, 7.0, shiftThreshold, 2.0, frame)
-                * gate(shiftAlways, 2.0, frame);
+                * gate2(shiftAlways, shiftBlinkFreq, 2.0, frame);
         vec2 blockId = floor(uv * vec2(14.0 / max(damageSizeRelX, 0.05), 14.0)
                              / max(damageSize, 0.02));
         vec2 off = (fx_hash2(blockId + floor(frame) * 0.61 + seed) - 0.5)
@@ -274,7 +277,7 @@ vec4 aurea_main(vec2 uv) {
     // Pixelate areas with overdriven colour.
     if (pixelateOn > 0.5) {
         float m = areaMask(uv, 5.0, pixelateThreshold + 0.35, 4.0, frame)
-                * gate(0.6, 4.0, frame);
+                * gate2(pixelateAlways + 0.45, pixelateBlinkFreq, 4.0, frame);
         float cell = max(aurea.region.y / max(pixelateFreq, 1.0), 1.0);
         vec2 puv = fx_uv((floor(px / cell) + 0.5) * cell);
         vec3 pix = fx_straight(fx_src(puv)).rgb;
@@ -285,7 +288,7 @@ vec4 aurea_main(vec2 uv) {
     // Freeze areas: quantized, over-saturated, JPEG-error speckled.
     if (freezeOn > 0.5) {
         float m = areaMask(uv, 4.0, freezeThreshold + 0.45, 1.0, frame)
-                * gate(freezeAlways + 0.35, 1.0, frame);
+                * gate2(freezeAlways + 0.35, freezeBlinkFreq, 1.0, frame);
         float levels = mix(4.0, 32.0, clamp(freezeQuality, 0.0, 1.0));
         vec3 frozen = floor(col * levels) / levels;
         frozen = sx_sat(frozen, freezeSaturation);
@@ -297,7 +300,7 @@ vec4 aurea_main(vec2 uv) {
     // Block noise bands with chroma overdrive.
     if (blockNoiseOn > 0.5) {
         float m = areaMask(uv, 9.0, blocksThreshold, 5.0, frame)
-                * gate(0.65, 5.0, frame);
+                * gate2(blocksAlways + 0.5, blocksBlinkFreq, 5.0, frame);
         vec2 blockId = floor(vec2(px.x / (26.0 * damageSize * damageSizeRelX),
                                   px.y / (9.0 * damageSize)));
         vec3 noiseCol = fx_hash2(blockId + floor(frame) * 0.83 + seed).xyx;
@@ -311,14 +314,14 @@ vec4 aurea_main(vec2 uv) {
         float band = sx_fbm(vec2(uv.y * brightsBandFreq * 3.0, floor(frame) * 0.29 + seed), 2);
         float m = smoothstep(brightsBandThreshold, brightsBandThreshold + 0.2, band)
                 * smoothstep(brightsThreshold, brightsThreshold + 0.25, sx_lum(col))
-                * gate(0.6, 3.0, frame);
+                * gate2(brightsAlways + 0.37, brightsBlinkFreq, 3.0, frame);
         float n = fx_hash(floor(px / 2.0) + floor(frame) * 1.7);
         col += (n - 0.5) * m * 0.9 * intensity;
     }
     // Inverted recoloured bands.
     if (invertOn > 0.5) {
         float m = areaMask(uv, invertPatternFreq * 2.5, invertThreshold + 0.3, 6.0, frame)
-                * gate(0.55, 6.0, frame);
+                * gate2(invertAlways + 0.34, invertBlinkFreq, 6.0, frame);
         vec3 inv = (1.0 - col) * (1.0 - invertDarken * 0.45);
         inv = sx_sat(inv, 1.7);
         col = mix(col, max(inv, vec3(0.0)), m * 0.85);
@@ -337,5 +340,163 @@ vec4 aurea_main(vec2 uv) {
     col = mix(col, orig.rgb, mixWithSource);
     // quality: extra smoothing tap count is honoured via a light denoise mix
     if (quality > 2.5) col = mix(col, fx_straight(fx_blur_src(uv, 1.2, 16)).rgb, 0.12);
+
+    if (maskLayer_connected) {
+        vec4 q_mk = textureLod(maskLayer, uv, 0.0);
+        if (maskBlur > 0.001) {
+            vec2 q_mo = fx_uv(vec2(maskBlur * 60.0));
+            q_mk = (q_mk + textureLod(maskLayer, uv + vec2(q_mo.x, 0.0), 0.0)
+                  + textureLod(maskLayer, uv - vec2(q_mo.x, 0.0), 0.0)
+                  + textureLod(maskLayer, uv + vec2(0.0, q_mo.y), 0.0)
+                  + textureLod(maskLayer, uv - vec2(0.0, q_mo.y), 0.0)) * 0.2;
+        }
+        int q_mu = int(floor(maskUse + 0.5));
+        float q_mv = q_mu == 1 ? q_mk.a : q_mu == 2 ? q_mk.r
+                   : q_mu == 3 ? q_mk.g : q_mu == 4 ? q_mk.b
+                   : dot(q_mk.rgb, vec3(0.2126, 0.7152, 0.0722));
+        if (maskInvert > 0.5) q_mv = 1.0 - q_mv;
+        col = mix(orig.rgb, col, clamp(q_mv, 0.0, 1.0));
+        alpha = mix(orig.a, alpha, clamp(q_mv, 0.0, 1.0));
+    }
+    if (opacityMode < 0.5) alpha = 1.0;
+    else if (opacityMode > 1.5) col *= max(alpha, 0.001);
     return sx_finish(vec4(max(col, vec3(0.0)), alpha), orig, uv);
 }
+
+
+// ---- V3 extension pipeline (own maths, neutral defaults) ----
+float v3_lum(vec3 q_c){return dot(max(q_c,vec3(0.0)),vec3(0.2126,0.7152,0.0722));}
+vec4 sx_v3_post(vec4 q_premul, vec2 q_uv){
+    vec4 q_src_p = textureLod(aurea_source, q_uv, 0.0);
+    vec3 q_src = q_src_p.a > 0.001 ? q_src_p.rgb / q_src_p.a : q_src_p.rgb;
+    float q_a = q_premul.a;
+    vec3 q_c = q_a > 0.001 ? q_premul.rgb / q_a : q_premul.rgb;
+    // background layer composite
+    if (v3Background_connected) {
+        vec4 q_bg_p = textureLod(v3Background, q_uv, 0.0);
+        vec3 q_bg = (q_bg_p.a > 0.001 ? q_bg_p.rgb / q_bg_p.a : q_bg_p.rgb) * v3BgBrightness;
+        float q_bk = clamp(q_bg_p.a,0.0,1.0) * v3BgOpacity / 100.0;
+        int q_bm = int(floor(v3BgBlend + 0.5));
+        if (q_bm == 0) { q_c = mix(q_bg, q_c, clamp(q_a,0.0,1.0)); q_a = max(q_a, q_bk); }
+        else if (q_bm == 1) { q_c = mix(q_c, q_bg, q_bk); q_a = max(q_a, q_bk); }
+        else if (q_bm == 2) { q_c = 1.0 - (1.0 - clamp(q_c,0.0,1.0)) * (1.0 - clamp(q_bg,0.0,1.0) * q_bk); }
+        else { q_c += q_bg * q_bk; }
+    }
+    // colour section
+    q_c = (q_c - v3BlackPoint) / max(v3WhitePoint - v3BlackPoint, 0.01);
+    q_c = max(q_c, vec3(0.0));
+    q_c = pow(q_c, vec3(1.0/max(v3GammaR,0.05), 1.0/max(v3GammaG,0.05), 1.0/max(v3GammaB,0.05)));
+    q_c = q_c * vec3(v3GainR, v3GainG, v3GainB) + vec3(v3LiftR, v3LiftG, v3LiftB);
+    float q_l0 = v3_lum(q_c);
+    float q_sat0 = max(q_c.r, max(q_c.g, q_c.b)) - min(q_c.r, min(q_c.g, q_c.b));
+    q_c = mix(vec3(q_l0), q_c, 1.0 + (v3Vibrance/100.0) * (1.0 - clamp(q_sat0,0.0,1.0)));
+    float q_sh = pow(clamp(1.0 - q_l0, 0.0, 1.0), 2.0);
+    float q_hi = pow(clamp(q_l0, 0.0, 1.0), 2.0);
+    q_c = mix(q_c, v3ShadowTint.rgb * max(q_l0,0.05), q_sh * v3ShadowTintAmt/100.0);
+    q_c = mix(q_c, v3HighTint.rgb * max(q_l0,0.05), q_hi * v3HighTintAmt/100.0);
+    q_c = max((q_c - 0.18) * v3MidContrast + 0.18, vec3(0.0));
+    if (v3SoftClip > 0.001) {
+        float q_k = 1.0 - v3SoftClip * 0.5;
+        q_c = mix(q_c, q_k + (q_c - q_k) / (1.0 + max(q_c - q_k, vec3(0.0))), step(vec3(q_k), q_c));
+    }
+    // detail from source high-pass
+    if (abs(v3Sharpen) > 0.01 || abs(v3Clarity) > 0.01 || abs(v3Texture) > 0.01 || v3EdgeDarken > 0.01 || v3EdgeLighten > 0.01) {
+        vec2 q_e = fx_uv(vec2(max(v3SharpenRadius, 0.25)));
+        float q_c0 = v3_lum(q_src);
+        float q_bl = 0.25 * (v3_lum(textureLod(aurea_source, q_uv+vec2(q_e.x,0.0),0.0).rgb)
+                           + v3_lum(textureLod(aurea_source, q_uv-vec2(q_e.x,0.0),0.0).rgb)
+                           + v3_lum(textureLod(aurea_source, q_uv+vec2(0.0,q_e.y),0.0).rgb)
+                           + v3_lum(textureLod(aurea_source, q_uv-vec2(0.0,q_e.y),0.0).rgb));
+        float q_hp = q_c0 - q_bl;
+        q_c += q_hp * (v3Sharpen/100.0 + v3Texture/200.0);
+        q_c += sign(q_hp) * sqrt(abs(q_hp)) * (v3Clarity/200.0) * 0.25;
+        float q_edge = clamp(abs(q_hp) * 4.0, 0.0, 1.0);
+        q_c *= 1.0 - q_edge * v3EdgeDarken/100.0 * 0.6;
+        q_c += q_edge * v3EdgeLighten/100.0 * 0.35;
+    }
+    // glow / halation (screen-space, thresholded result, radial falloff approx
+    // via 8-tap ring at radius)
+    if (v3GlowAmt > 0.01 || v3Halation > 0.01) {
+        vec3 q_glow = vec3(0.0);
+        for (int q_i = 0; q_i < 8; ++q_i) {
+            float q_ang = float(q_i) * 0.78539816;
+            vec2 q_off = fx_uv(vec2(cos(q_ang), sin(q_ang)) * v3GlowRadius * 0.5);
+            vec4 q_s = textureLod(aurea_source, q_uv + q_off, 0.0);
+            vec3 q_sc = q_s.a > 0.001 ? q_s.rgb / q_s.a : q_s.rgb;
+            q_glow += max(q_sc - v3GlowThr, vec3(0.0));
+        }
+        q_glow /= 8.0;
+        q_c += q_glow * v3GlowTint.rgb * (v3GlowAmt/100.0);
+        q_c += q_glow * vec3(1.0, 0.25, 0.08) * (v3Halation/100.0);
+    }
+    if (v3ChromaFringe > 0.01) {
+        vec2 q_dir = q_uv - 0.5;
+        vec2 q_off = fx_uv(vec2(v3ChromaFringe)) * sign(q_dir + vec2(0.0001)) * length(q_dir) * 2.0;
+        vec4 q_r = textureLod(aurea_source, q_uv + q_off, 0.0);
+        vec4 q_b = textureLod(aurea_source, q_uv - q_off, 0.0);
+        float q_k = clamp(v3ChromaFringe / 32.0, 0.0, 1.0);
+        q_c.r = mix(q_c.r, q_r.a > 0.001 ? q_r.r/q_r.a : q_r.r, q_k);
+        q_c.b = mix(q_c.b, q_b.a > 0.001 ? q_b.b/q_b.a : q_b.b, q_k);
+    }
+    // grain / flicker / pulse / vignette
+    if (v3GrainAmt > 0.01) {
+        vec2 q_gp = floor(fx_px(q_uv) / max(v3GrainSize, 0.1));
+        float q_t = floor(aurea.time.y);
+        float q_g = fx_hash(q_gp + q_t * 0.37 + float(v3Seed) * 13.7) - 0.5;
+        vec3 q_gc = vec3(fx_hash(q_gp + 91.7 + q_t*0.37), fx_hash(q_gp + 47.3 + q_t*0.37), fx_hash(q_gp + 23.9 + q_t*0.37)) - 0.5;
+        q_c += mix(vec3(q_g), q_gc, v3GrainColor/100.0) * (v3GrainAmt/100.0) * 0.35;
+    }
+    if (v3Flicker > 0.01) {
+        float q_f = fx_hash(vec2(floor(aurea.time.x * v3FlickerSpeed), float(v3Seed)));
+        q_c *= 1.0 + (q_f - 0.5) * 2.0 * v3Flicker/100.0;
+    }
+    if (v3Pulse > 0.01) {
+        float q_p = sin(aurea.time.x * v3PulseSpeed * 6.2831853 + v3PulsePhase * 0.0174533);
+        q_c *= 1.0 + q_p * v3Pulse/200.0;
+    }
+    if (v3VigAmt > 0.01) {
+        vec2 q_d = (q_uv - 0.5) * vec2(aurea.region.z / max(aurea.region.w,1.0), 1.0);
+        float q_r = length(q_d) * 1.4142;
+        float q_v = smoothstep(v3VigRadius, v3VigRadius - max(v3VigSoft,0.01), q_r);
+        q_c *= mix(1.0, q_v, v3VigAmt/100.0);
+    }
+    // alpha tools
+    q_a = pow(clamp(q_a * v3AlphaGain, 0.0, 1.0), 1.0/max(v3AlphaGamma,0.05));
+    if (abs(v3AlphaChoke) > 0.01) {
+        vec2 q_e = fx_uv(vec2(abs(v3AlphaChoke)));
+        float q_na = 0.25 * (textureLod(aurea_source, q_uv+vec2(q_e.x,0.0),0.0).a
+                           + textureLod(aurea_source, q_uv-vec2(q_e.x,0.0),0.0).a
+                           + textureLod(aurea_source, q_uv+vec2(0.0,q_e.y),0.0).a
+                           + textureLod(aurea_source, q_uv-vec2(0.0,q_e.y),0.0).a);
+        q_a = v3AlphaChoke > 0.0 ? min(q_a, q_na + (1.0-q_na)*0.0 + q_a*0.0 + min(q_a,q_na)) : max(q_a, q_na);
+        q_a = clamp(q_a, 0.0, 1.0);
+    }
+    if (v3PremultFix > 0.01) q_c = mix(q_c, q_c * max(q_a,0.001), v3PremultFix/100.0);
+    // matte gating (mix result toward source outside matte)
+    float q_mixk = v3Mix / 100.0;
+    if (v3Matte_connected) {
+        vec4 q_m = textureLod(v3Matte, q_uv, 0.0);
+        int q_mu = int(floor(v3MatteUse + 0.5));
+        float q_mv = q_mu==0 ? v3_lum(q_m.rgb) : q_mu==1 ? q_m.a : q_mu==2 ? q_m.r : q_mu==3 ? q_m.g : q_m.b;
+        if (v3MatteInvert > 0.5) q_mv = 1.0 - q_mv;
+        if (v3MatteFeather > 0.01 || abs(v3MatteChoke) > 0.01) {
+            vec2 q_e = fx_uv(vec2(max(max(v3MatteFeather, abs(v3MatteChoke)), 0.5)));
+            float q_avg = 0.25 * (textureLod(v3Matte, q_uv+vec2(q_e.x,0.0),0.0).a
+                                + textureLod(v3Matte, q_uv-vec2(q_e.x,0.0),0.0).a
+                                + textureLod(v3Matte, q_uv+vec2(0.0,q_e.y),0.0).a
+                                + textureLod(v3Matte, q_uv-vec2(0.0,q_e.y),0.0).a);
+            q_mv = mix(q_mv, q_avg, clamp(v3MatteFeather/100.0,0.0,1.0));
+            q_mv = clamp(q_mv + v3MatteChoke/100.0, 0.0, 1.0);
+        }
+        int q_cm = int(floor(v3CombineMasks + 0.5));
+        float q_gate = q_cm==0 ? q_mv : q_cm==1 ? q_mv*q_mv : q_cm==2 ? 1.0-q_mv : abs(q_mv-0.5)*2.0;
+        q_mixk *= clamp(q_gate, 0.0, 1.0) * clamp(v3MochaOpacity, 0.0, 1.0);
+    }
+    // blend with source + opacity
+    vec3 q_blended = fx_blend(max(q_src,vec3(0.0)), max(q_c,vec3(0.0)), v3BlendMode);
+    vec3 q_rgb = mix(max(q_src,vec3(0.0)), q_blended, q_mixk);
+    float q_out_a = mix(q_src_p.a, q_a, q_mixk) * v3Opacity/100.0;
+    return vec4(max(q_rgb,vec3(0.0)) * q_out_a, q_out_a);
+}
+
+vec4 aurea_main(vec2 uv){ return sx_v3_post(sx_v3_core(uv), uv); }
