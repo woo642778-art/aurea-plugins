@@ -233,8 +233,8 @@ vec4 cxv3_core(vec2 uv) {
     vec2 px = fx_px(uv);
     float t = aurea.time.x * animSpeed;
     vec2 p = px / max(grungeScale, 1.0) + vec2(float(seed) * 3.7, float(seed) * 1.3) + t * 0.13;
-    float n = b7_fbm(p, octaves);
-    n = mix(n, b7_ridged(p * 1.4, octaves), roughness / 160.0);
+    float n = b7_fbm(p, octavesN);
+    n = mix(n, b7_ridged(p * 1.4, octavesN), roughness / 160.0);
     n = clamp((n - 0.5) * (0.5 + grungeContrast / 60.0) + 0.5, 0.0, 1.0);
     if (invertGrunge > 0.5) n = 1.0 - n;
     float inner = b7_blurA(uv, edgeWidth);
@@ -366,7 +366,7 @@ vec4 aurea_main(vec2 uv) {
     q_c = mix(max(q_c, vec3(0.0)), q_orig.rgb, q_mo);
     q_a = mix(q_a, q_orig.a, q_mo);
     if (xOutShow > 0.5) q_a = clamp(q_a * (xAlphaScale / 100.0) * (xOpacity / 100.0), 0.0, 1.0);
-    int q_cm = xOutShow > 0.5 ? int(floor(xCompareMode + 0.5)) : 0;
+    int q_cm = int(floor(xCompareMode + 0.5));
     if (q_cm == 1) { float q_s = step(xComparePos / 100.0, uv.x); q_c = mix(q_orig.rgb, q_c, q_s); q_a = mix(q_orig.a, q_a, q_s); }
     if (q_cm == 2) { float q_s = smoothstep(xComparePos / 100.0 - 0.002, xComparePos / 100.0 + 0.002, uv.x); q_c = mix(q_orig.rgb, q_c, q_s); q_a = mix(q_orig.a, q_a, q_s); }
     return fx_out(vec4(max(q_c, vec3(0.0)), q_a));
