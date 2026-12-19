@@ -1,230 +1,431 @@
 {
-  "aureaPlugin": 3.1,
-  "id": "community.autokroma.influx",
-  "version": "1.0.0",
-  "author": "aurea-plugins (independent implementation)",
-  "name": {
-    "en": "Influx",
-    "pt-BR": "Influx"
-  },
-  "description": {
-    "en": "Import planner for MKV/WebM/AVI/FLV/Bink and other containers: format analysis, .influx suffix builder, override rules, placeholders and reports. AUREA cannot decode these codecs, so decoding stays external. Independent implementation for AUREA; not affiliated with Autokroma.",
-    "pt-BR": "Import planner for MKV/WebM/AVI/FLV/Bink and other containers: format analysis, .influx suffix builder, override rules, placeholders and reports. AUREA cannot decode these codecs, so decoding stays external. Independent implementation for AUREA; not affiliated with Autokroma."
-  },
-  "category": "AutoKroma Import",
-  "kind": "panel",
-  "script": "main.js",
-  "permissions": {
-    "clipboard": true
-  },
-  "ui": {
-    "panels": [
-      {
-        "id": "main",
-        "title": "Influx",
-        "icon": "film",
-        "placement": [
-          "editor.panel"
-        ],
-        "controls": [
-          {
-            "id": "inNote",
-            "type": "label",
-            "text": "Main: analyze footage names. AUREA has no codec importer, so this plans imports and placeholders instead of decoding."
-          },
-          {
-            "id": "inName",
-            "type": "text",
-            "label": "File name(s)",
-            "default": "clip.mkv",
-            "placeholder": "one per line, or select layers",
-            "multiline": true,
-            "maxLength": 2000
-          },
-          {
-            "id": "inAnalyzeBtn",
-            "type": "button",
-            "label": "Analyze Import",
-            "onClick": "inAnalyze",
-            "style": "primary"
-          },
-          {
-            "id": "inResults",
-            "type": "list",
-            "label": "Analysis",
-            "items": []
-          },
-          {
-            "id": "inStatus",
-            "type": "label",
-            "text": "Select layers or type names, then Analyze."
-          },
-          {
-            "id": "inTabs",
-            "type": "tabs",
-            "children": [
-              {
-                "id": "inTabSuffix",
-                "type": "section",
-                "title": "Import Suffix",
-                "collapsed": false,
-                "children": [
-                  {
-                    "id": "inForce",
-                    "type": "toggle",
-                    "label": "Force Influx importer",
-                    "default": true
-                  },
-                  {
-                    "id": "inWidth",
-                    "type": "slider",
-                    "label": "Width override (px, 0=auto)",
-                    "default": 0,
-                    "min": 0,
-                    "max": 7680,
-                    "unit": "px",
-                    "step": 1
-                  },
-                  {
-                    "id": "inHeight",
-                    "type": "slider",
-                    "label": "Height override (px, 0=auto)",
-                    "default": 0,
-                    "min": 0,
-                    "max": 4320,
-                    "unit": "px",
-                    "step": 1
-                  },
-                  {
-                    "id": "inFps",
-                    "type": "slider",
-                    "label": "Frame rate override (0=auto)",
-                    "default": 0,
-                    "min": 0,
-                    "max": 240,
-                    "unit": "fps",
-                    "step": 0.01
-                  },
-                  {
-                    "id": "inAccurate",
-                    "type": "toggle",
-                    "label": "Accurate duration scan",
-                    "default": false
-                  },
-                  {
-                    "id": "inSuffixOut",
-                    "type": "text",
-                    "label": "Resulting import name",
-                    "default": "",
-                    "placeholder": "",
-                    "multiline": false,
-                    "maxLength": 2000
-                  },
-                  {
-                    "id": "inRow1",
-                    "type": "row",
-                    "children": [
-                      {
-                        "id": "inBuildBtn",
-                        "type": "button",
-                        "label": "Build Suffix",
-                        "onClick": "inBuildSuffix",
-                        "style": "secondary"
-                      },
-                      {
-                        "id": "inRenameBtn",
-                        "type": "button",
-                        "label": "Rename Selected",
-                        "onClick": "inRename",
-                        "style": "secondary"
-                      }
-                    ]
-                  }
-                ]
-              },
-              {
-                "id": "inTabRules",
-                "type": "section",
-                "title": "Override Rules",
-                "collapsed": false,
-                "children": [
-                  {
-                    "id": "inMode",
-                    "type": "choice",
-                    "label": "Importer behaviour",
-                    "options": [
-                      "New formats + fallback (default)",
-                      "Force override all",
-                      "Only listed extensions"
-                    ],
-                    "default": 0
-                  },
-                  {
-                    "id": "inExts",
-                    "type": "text",
-                    "label": "Extensions to override",
-                    "default": "mkv, webm, avi, flv, bik",
-                    "placeholder": "comma separated",
-                    "multiline": false,
-                    "maxLength": 2000
-                  },
-                  {
-                    "id": "inRuleBtn",
-                    "type": "button",
-                    "label": "Save Rule",
-                    "onClick": "inSaveRule",
-                    "style": "secondary"
-                  },
-                  {
-                    "id": "inCopyBtn",
-                    "type": "button",
-                    "label": "Copy Import Report (JSON)",
-                    "onClick": "inCopyReport",
-                    "style": "secondary"
-                  }
-                ]
-              },
-              {
-                "id": "inTabPlace",
-                "type": "section",
-                "title": "Placeholder",
-                "collapsed": false,
-                "children": [
-                  {
-                    "id": "inPlaceNote",
-                    "type": "label",
-                    "text": "Create a labelled placeholder to edit against while the file transcodes externally."
-                  },
-                  {
-                    "id": "inPlaceBtn",
-                    "type": "button",
-                    "label": "Create Placeholder",
-                    "onClick": "inPlaceholder",
-                    "style": "primary"
-                  }
-                ]
-              }
-            ]
-          }
-        ],
-        "onOpen": "inOpen"
-      }
+ "aureaPlugin": 3.1,
+ "id": "community.autokroma.influx",
+ "version": "3.0.0",
+ "author": "aurea-plugins (independent implementation)",
+ "name": {
+  "en": "Influx",
+  "pt-BR": "Influx"
+ },
+ "description": {
+  "en": "Import planner for MKV/WebM/AVI/FLV/Bink and other containers: format analysis, .influx suffix builder, override rules, placeholders and reports. AUREA cannot decode these codecs, so decoding stays external. Independent implementation for AUREA; not affiliated with Autokroma.",
+  "pt-BR": "Import planner for MKV/WebM/AVI/FLV/Bink and other containers: format analysis, .influx suffix builder, override rules, placeholders and reports. AUREA cannot decode these codecs, so decoding stays external. Independent implementation for AUREA; not affiliated with Autokroma."
+ },
+ "category": "AutoKroma Import",
+ "kind": "panel",
+ "script": "main.js",
+ "permissions": {
+  "clipboard": true
+ },
+ "ui": {
+  "panels": [
+   {
+    "id": "main",
+    "title": "Influx",
+    "icon": "film",
+    "placement": [
+     "editor.panel"
     ],
-    "actions": [
-      {
-        "id": "openMenu",
-        "title": "Influx",
-        "icon": "film",
-        "placement": "editor.menu",
-        "panel": "main"
-      },
-      {
-        "id": "openToolbar",
-        "title": "Influx",
-        "icon": "film",
-        "placement": "layer.toolbar",
-        "panel": "main"
-      }
-    ]
-  }
+    "controls": [
+     {
+      "id": "inNote",
+      "type": "label",
+      "text": "Main: analyze footage names. AUREA has no codec importer, so this plans imports and placeholders instead of decoding."
+     },
+     {
+      "id": "inName",
+      "type": "text",
+      "label": "File name(s)",
+      "default": "clip.mkv",
+      "placeholder": "one per line, or select layers",
+      "multiline": true,
+      "maxLength": 2000
+     },
+     {
+      "id": "inAnalyzeBtn",
+      "type": "button",
+      "label": "Analyze Import",
+      "onClick": "inAnalyze",
+      "style": "primary"
+     },
+     {
+      "id": "inResults",
+      "type": "list",
+      "label": "Analysis",
+      "items": []
+     },
+     {
+      "id": "inStatus",
+      "type": "label",
+      "text": "Select layers or type names, then Analyze."
+     },
+     {
+      "id": "inTabs",
+      "type": "tabs",
+      "children": [
+       {
+        "id": "inTabSuffix",
+        "type": "section",
+        "title": "Import Suffix",
+        "collapsed": false,
+        "children": [
+         {
+          "id": "inForce",
+          "type": "toggle",
+          "label": "Force Influx importer",
+          "default": true
+         },
+         {
+          "id": "inWidth",
+          "type": "slider",
+          "label": "Width override (px, 0=auto)",
+          "default": 0,
+          "min": 0,
+          "max": 7680,
+          "unit": "px",
+          "step": 1
+         },
+         {
+          "id": "inHeight",
+          "type": "slider",
+          "label": "Height override (px, 0=auto)",
+          "default": 0,
+          "min": 0,
+          "max": 4320,
+          "unit": "px",
+          "step": 1
+         },
+         {
+          "id": "inFps",
+          "type": "slider",
+          "label": "Frame rate override (0=auto)",
+          "default": 0,
+          "min": 0,
+          "max": 240,
+          "unit": "fps",
+          "step": 0.01
+         },
+         {
+          "id": "inAccurate",
+          "type": "toggle",
+          "label": "Accurate duration scan",
+          "default": false
+         },
+         {
+          "id": "inSuffixOut",
+          "type": "text",
+          "label": "Resulting import name",
+          "default": "",
+          "placeholder": "",
+          "multiline": false,
+          "maxLength": 2000
+         },
+         {
+          "id": "inRow1",
+          "type": "row",
+          "children": [
+           {
+            "id": "inBuildBtn",
+            "type": "button",
+            "label": "Build Suffix",
+            "onClick": "inBuildSuffix",
+            "style": "secondary"
+           },
+           {
+            "id": "inRenameBtn",
+            "type": "button",
+            "label": "Rename Selected",
+            "onClick": "inRename",
+            "style": "secondary"
+           }
+          ]
+         }
+        ]
+       },
+       {
+        "id": "inTabRules",
+        "type": "section",
+        "title": "Override Rules",
+        "collapsed": false,
+        "children": [
+         {
+          "id": "inMode",
+          "type": "choice",
+          "label": "Importer behaviour",
+          "options": [
+           "New formats + fallback (default)",
+           "Force override all",
+           "Only listed extensions"
+          ],
+          "default": 0
+         },
+         {
+          "id": "inExts",
+          "type": "text",
+          "label": "Extensions to override",
+          "default": "mkv, webm, avi, flv, bik",
+          "placeholder": "comma separated",
+          "multiline": false,
+          "maxLength": 2000
+         },
+         {
+          "id": "inRuleBtn",
+          "type": "button",
+          "label": "Save Rule",
+          "onClick": "inSaveRule",
+          "style": "secondary"
+         },
+         {
+          "id": "inCopyBtn",
+          "type": "button",
+          "label": "Copy Import Report (JSON)",
+          "onClick": "inCopyReport",
+          "style": "secondary"
+         }
+        ]
+       },
+       {
+        "id": "inTabPlace",
+        "type": "section",
+        "title": "Placeholder",
+        "collapsed": false,
+        "children": [
+         {
+          "id": "inPlaceNote",
+          "type": "label",
+          "text": "Create a labelled placeholder to edit against while the file transcodes externally."
+         },
+         {
+          "id": "inPlaceBtn",
+          "type": "button",
+          "label": "Create Placeholder",
+          "onClick": "inPlaceholder",
+          "style": "primary"
+         }
+        ]
+       }
+      ]
+     },
+     {
+      "id": "v3Studio",
+      "type": "section",
+      "title": "Import Studio",
+      "collapsed": true,
+      "children": [
+       {
+        "id": "v3Note",
+        "type": "label",
+        "text": "Batch import housekeeping: rename placeholders, label sources."
+       },
+       {
+        "id": "v3RowPreset",
+        "type": "row",
+        "children": [
+         {
+          "id": "v3PresetName",
+          "type": "text",
+          "label": "Panel Preset Name",
+          "default": "My Preset",
+          "placeholder": "Preset name",
+          "multiline": false,
+          "maxLength": 200
+         },
+         {
+          "id": "v3Scope",
+          "type": "choice",
+          "label": "Scope",
+          "options": [
+           "Selected layers",
+           "All layers"
+          ],
+          "default": 0
+         }
+        ]
+       },
+       {
+        "id": "v3RowPresetBtns",
+        "type": "row",
+        "children": [
+         {
+          "id": "v3SaveBtn",
+          "type": "button",
+          "label": "Save Panel Preset",
+          "onClick": "v3SavePreset",
+          "style": "secondary"
+         },
+         {
+          "id": "v3LoadBtn",
+          "type": "button",
+          "label": "Load Panel Preset",
+          "onClick": "v3LoadPreset",
+          "style": "secondary"
+         }
+        ]
+       },
+       {
+        "id": "v3RowPanelBtns",
+        "type": "row",
+        "children": [
+         {
+          "id": "v3ResetBtn",
+          "type": "button",
+          "label": "Reset Panel",
+          "onClick": "v3ResetPanel",
+          "style": "secondary"
+         },
+         {
+          "id": "v3CopyBtn",
+          "type": "button",
+          "label": "Copy Settings (JSON)",
+          "onClick": "v3CopySettings",
+          "style": "secondary"
+         }
+        ]
+       },
+       {
+        "id": "v3Mode",
+        "type": "choice",
+        "label": "Label Colour Name",
+        "options": [
+         "Red",
+         "Yellow",
+         "Green",
+         "Blue",
+         "Purple"
+        ],
+        "default": 0
+       },
+       {
+        "id": "v3RowAmt",
+        "type": "row",
+        "children": [
+         {
+          "id": "v3Amount",
+          "type": "ruler",
+          "label": "Placeholder Offset Y",
+          "default": 60,
+          "unit": "px",
+          "step": 0
+         },
+         {
+          "id": "v3Duration",
+          "type": "ruler",
+          "label": "Duration",
+          "default": 0.8,
+          "unit": "s",
+          "step": 0
+         }
+        ]
+       },
+       {
+        "id": "v3RowStagger",
+        "type": "row",
+        "children": [
+         {
+          "id": "v3Stagger",
+          "type": "ruler",
+          "label": "Stagger",
+          "default": 2,
+          "unit": "frames",
+          "step": 0
+         },
+         {
+          "id": "v3Seed",
+          "type": "ruler",
+          "label": "Random Seed",
+          "default": 1,
+          "unit": "",
+          "step": 1
+         }
+        ]
+       },
+       {
+        "id": "v3Keyframes",
+        "type": "toggle",
+        "label": "Keyframe The Change",
+        "default": true
+       },
+       {
+        "id": "v3Prefix",
+        "type": "text",
+        "label": "Import Prefix",
+        "default": "",
+        "placeholder": "Optional prefix",
+        "multiline": false,
+        "maxLength": 200
+       },
+       {
+        "id": "v3BtnA",
+        "type": "button",
+        "label": "Rename With Prefix + Index",
+        "onClick": "v3ActionA",
+        "style": "primary"
+       },
+       {
+        "id": "v3BtnB",
+        "type": "button",
+        "label": "Label Imported Layers",
+        "onClick": "v3ActionB",
+        "style": "secondary"
+       },
+       {
+        "id": "v3ExtraMode",
+        "type": "choice",
+        "label": "Report Style",
+        "options": [
+         "Full",
+         "Short"
+        ],
+        "default": 0
+       },
+       {
+        "id": "v3ExtraAmt",
+        "type": "ruler",
+        "label": "Report Offset",
+        "default": 40,
+        "unit": "px",
+        "step": 0
+       },
+       {
+        "id": "v3BtnC",
+        "type": "button",
+        "label": "Add Import Report Layer",
+        "onClick": "v3ActionC",
+        "style": "secondary"
+       },
+       {
+        "id": "v3SummaryBtn",
+        "type": "button",
+        "label": "Add Summary Layer",
+        "onClick": "v3Summary",
+        "style": "secondary"
+       },
+       {
+        "id": "v3Status",
+        "type": "label",
+        "text": "Ready."
+       }
+      ]
+     }
+    ],
+    "onOpen": "inOpen"
+   }
+  ],
+  "actions": [
+   {
+    "id": "openMenu",
+    "title": "Influx",
+    "icon": "film",
+    "placement": "editor.menu",
+    "panel": "main"
+   },
+   {
+    "id": "openToolbar",
+    "title": "Influx",
+    "icon": "film",
+    "placement": "layer.toolbar",
+    "panel": "main"
+   }
+  ]
+ }
 }

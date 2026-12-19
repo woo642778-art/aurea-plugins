@@ -1,228 +1,426 @@
 {
-  "aureaPlugin": 3.1,
-  "id": "community.autokroma.aftercodecs",
-  "version": "1.0.0",
-  "author": "aurea-plugins (independent implementation)",
-  "name": {
-    "en": "AfterCodecs",
-    "pt-BR": "AfterCodecs"
-  },
-  "description": {
-    "en": "Export preset builder for ProRes/H.264/H.265/HAP/MP3: bitrate and size estimates, filename tokens, MultiRender queue and settings export. AUREA has no codec encoder, so encoding runs in AUREA export or externally. Independent implementation for AUREA; not affiliated with Autokroma.",
-    "pt-BR": "Export preset builder for ProRes/H.264/H.265/HAP/MP3: bitrate and size estimates, filename tokens, MultiRender queue and settings export. AUREA has no codec encoder, so encoding runs in AUREA export or externally. Independent implementation for AUREA; not affiliated with Autokroma."
-  },
-  "category": "AutoKroma Export",
-  "kind": "panel",
-  "script": "main.js",
-  "permissions": {
-    "clipboard": true
-  },
-  "ui": {
-    "panels": [
-      {
-        "id": "main",
-        "title": "AfterCodecs",
-        "icon": "film",
-        "placement": [
-          "editor.panel"
-        ],
-        "controls": [
-          {
-            "id": "acNote",
-            "type": "label",
-            "text": "Main: choose codec and queue the export. Encoding itself is AUREA export / external."
-          },
-          {
-            "id": "acCodec",
-            "type": "choice",
-            "label": "Codec",
-            "options": [
-              "ProRes 422 HQ",
-              "ProRes 422",
-              "ProRes 422 LT",
-              "ProRes 422 Proxy",
-              "ProRes 4444",
-              "ProRes 4444 XQ",
-              "H.264",
-              "H.265 / HEVC",
-              "HAP",
-              "HAP Alpha",
-              "HAP Q",
-              "MP3 audio"
-            ],
-            "default": 0
-          },
-          {
-            "id": "acQueueBtn",
-            "type": "button",
-            "label": "Queue Export",
-            "onClick": "acQueue",
-            "style": "primary"
-          },
-          {
-            "id": "acQueueList",
-            "type": "list",
-            "label": "MultiRender Queue",
-            "items": []
-          },
-          {
-            "id": "acStatus",
-            "type": "label",
-            "text": "Pick a codec, then Queue."
-          },
-          {
-            "id": "acTabs",
-            "type": "tabs",
-            "children": [
-              {
-                "id": "acTabSet",
-                "type": "section",
-                "title": "Settings",
-                "collapsed": false,
-                "children": [
-                  {
-                    "id": "acScale",
-                    "type": "choice",
-                    "label": "Resolution",
-                    "options": [
-                      "Full",
-                      "Half",
-                      "Quarter",
-                      "2x upscale"
-                    ],
-                    "default": 0
-                  },
-                  {
-                    "id": "acQuality",
-                    "type": "slider",
-                    "label": "Quality",
-                    "default": 80,
-                    "min": 1,
-                    "max": 100,
-                    "unit": "%",
-                    "step": 1
-                  },
-                  {
-                    "id": "acBitrate",
-                    "type": "slider",
-                    "label": "Bitrate override (Mbps, 0=auto)",
-                    "default": 0,
-                    "min": 0,
-                    "max": 2000,
-                    "unit": "Mbps",
-                    "step": 0.1
-                  },
-                  {
-                    "id": "acAlpha",
-                    "type": "toggle",
-                    "label": "Keep alpha channel",
-                    "default": false
-                  },
-                  {
-                    "id": "acTwoPass",
-                    "type": "toggle",
-                    "label": "2-pass VBR (H.264/H.265)",
-                    "default": false
-                  },
-                  {
-                    "id": "acHw",
-                    "type": "choice",
-                    "label": "Hardware encoding",
-                    "options": [
-                      "Auto",
-                      "NVENC",
-                      "QuickSync",
-                      "AMF",
-                      "Software only"
-                    ],
-                    "default": 0
-                  },
-                  {
-                    "id": "acAudio",
-                    "type": "choice",
-                    "label": "Audio",
-                    "options": [
-                      "AAC 320k",
-                      "PCM 48kHz",
-                      "MP3 320k",
-                      "None"
-                    ],
-                    "default": 0
-                  },
-                  {
-                    "id": "acName",
-                    "type": "text",
-                    "label": "File name tokens",
-                    "default": "$comp_$codec_$res",
-                    "placeholder": "$comp $codec $res $fps",
-                    "multiline": false,
-                    "maxLength": 2000
-                  },
-                  {
-                    "id": "acRow1",
-                    "type": "row",
-                    "children": [
-                      {
-                        "id": "acEstBtn",
-                        "type": "button",
-                        "label": "Estimate Size",
-                        "onClick": "acEstimate",
-                        "style": "secondary"
-                      },
-                      {
-                        "id": "acCopyBtn",
-                        "type": "button",
-                        "label": "Copy Settings (JSON)",
-                        "onClick": "acCopy",
-                        "style": "secondary"
-                      }
-                    ]
-                  }
-                ]
-              },
-              {
-                "id": "acTabQueue",
-                "type": "section",
-                "title": "Queue Tools",
-                "collapsed": false,
-                "children": [
-                  {
-                    "id": "acSlateBtn",
-                    "type": "button",
-                    "label": "Export Slate + Marker",
-                    "onClick": "acSlate",
-                    "style": "secondary"
-                  },
-                  {
-                    "id": "acClearBtn",
-                    "type": "button",
-                    "label": "Clear Queue",
-                    "onClick": "acClearQueue",
-                    "style": "secondary"
-                  }
-                ]
-              }
-            ]
-          }
-        ],
-        "onOpen": "acOpen"
-      }
+ "aureaPlugin": 3.1,
+ "id": "community.autokroma.aftercodecs",
+ "version": "3.0.0",
+ "author": "aurea-plugins (independent implementation)",
+ "name": {
+  "en": "AfterCodecs",
+  "pt-BR": "AfterCodecs"
+ },
+ "description": {
+  "en": "Export preset builder for ProRes/H.264/H.265/HAP/MP3: bitrate and size estimates, filename tokens, MultiRender queue and settings export. AUREA has no codec encoder, so encoding runs in AUREA export or externally. Independent implementation for AUREA; not affiliated with Autokroma.",
+  "pt-BR": "Export preset builder for ProRes/H.264/H.265/HAP/MP3: bitrate and size estimates, filename tokens, MultiRender queue and settings export. AUREA has no codec encoder, so encoding runs in AUREA export or externally. Independent implementation for AUREA; not affiliated with Autokroma."
+ },
+ "category": "AutoKroma Export",
+ "kind": "panel",
+ "script": "main.js",
+ "permissions": {
+  "clipboard": true
+ },
+ "ui": {
+  "panels": [
+   {
+    "id": "main",
+    "title": "AfterCodecs",
+    "icon": "film",
+    "placement": [
+     "editor.panel"
     ],
-    "actions": [
-      {
-        "id": "openMenu",
-        "title": "AfterCodecs",
-        "icon": "film",
-        "placement": "editor.menu",
-        "panel": "main"
-      },
-      {
-        "id": "openToolbar",
-        "title": "AfterCodecs",
-        "icon": "film",
-        "placement": "layer.toolbar",
-        "panel": "main"
-      }
-    ]
-  }
+    "controls": [
+     {
+      "id": "acNote",
+      "type": "label",
+      "text": "Main: choose codec and queue the export. Encoding itself is AUREA export / external."
+     },
+     {
+      "id": "acCodec",
+      "type": "choice",
+      "label": "Codec",
+      "options": [
+       "ProRes 422 HQ",
+       "ProRes 422",
+       "ProRes 422 LT",
+       "ProRes 422 Proxy",
+       "ProRes 4444",
+       "ProRes 4444 XQ",
+       "H.264",
+       "H.265 / HEVC",
+       "HAP",
+       "HAP Alpha",
+       "HAP Q",
+       "MP3 audio"
+      ],
+      "default": 0
+     },
+     {
+      "id": "acQueueBtn",
+      "type": "button",
+      "label": "Queue Export",
+      "onClick": "acQueue",
+      "style": "primary"
+     },
+     {
+      "id": "acQueueList",
+      "type": "list",
+      "label": "MultiRender Queue",
+      "items": []
+     },
+     {
+      "id": "acStatus",
+      "type": "label",
+      "text": "Pick a codec, then Queue."
+     },
+     {
+      "id": "acTabs",
+      "type": "tabs",
+      "children": [
+       {
+        "id": "acTabSet",
+        "type": "section",
+        "title": "Settings",
+        "collapsed": false,
+        "children": [
+         {
+          "id": "acScale",
+          "type": "choice",
+          "label": "Resolution",
+          "options": [
+           "Full",
+           "Half",
+           "Quarter",
+           "2x upscale"
+          ],
+          "default": 0
+         },
+         {
+          "id": "acQuality",
+          "type": "slider",
+          "label": "Quality",
+          "default": 80,
+          "min": 1,
+          "max": 100,
+          "unit": "%",
+          "step": 1
+         },
+         {
+          "id": "acBitrate",
+          "type": "slider",
+          "label": "Bitrate override (Mbps, 0=auto)",
+          "default": 0,
+          "min": 0,
+          "max": 2000,
+          "unit": "Mbps",
+          "step": 0.1
+         },
+         {
+          "id": "acAlpha",
+          "type": "toggle",
+          "label": "Keep alpha channel",
+          "default": false
+         },
+         {
+          "id": "acTwoPass",
+          "type": "toggle",
+          "label": "2-pass VBR (H.264/H.265)",
+          "default": false
+         },
+         {
+          "id": "acHw",
+          "type": "choice",
+          "label": "Hardware encoding",
+          "options": [
+           "Auto",
+           "NVENC",
+           "QuickSync",
+           "AMF",
+           "Software only"
+          ],
+          "default": 0
+         },
+         {
+          "id": "acAudio",
+          "type": "choice",
+          "label": "Audio",
+          "options": [
+           "AAC 320k",
+           "PCM 48kHz",
+           "MP3 320k",
+           "None"
+          ],
+          "default": 0
+         },
+         {
+          "id": "acName",
+          "type": "text",
+          "label": "File name tokens",
+          "default": "$comp_$codec_$res",
+          "placeholder": "$comp $codec $res $fps",
+          "multiline": false,
+          "maxLength": 2000
+         },
+         {
+          "id": "acRow1",
+          "type": "row",
+          "children": [
+           {
+            "id": "acEstBtn",
+            "type": "button",
+            "label": "Estimate Size",
+            "onClick": "acEstimate",
+            "style": "secondary"
+           },
+           {
+            "id": "acCopyBtn",
+            "type": "button",
+            "label": "Copy Settings (JSON)",
+            "onClick": "acCopy",
+            "style": "secondary"
+           }
+          ]
+         }
+        ]
+       },
+       {
+        "id": "acTabQueue",
+        "type": "section",
+        "title": "Queue Tools",
+        "collapsed": false,
+        "children": [
+         {
+          "id": "acSlateBtn",
+          "type": "button",
+          "label": "Export Slate + Marker",
+          "onClick": "acSlate",
+          "style": "secondary"
+         },
+         {
+          "id": "acClearBtn",
+          "type": "button",
+          "label": "Clear Queue",
+          "onClick": "acClearQueue",
+          "style": "secondary"
+         }
+        ]
+       }
+      ]
+     },
+     {
+      "id": "v3Studio",
+      "type": "section",
+      "title": "Render Studio",
+      "collapsed": true,
+      "children": [
+       {
+        "id": "v3Note",
+        "type": "label",
+        "text": "Queue housekeeping: slate/summary layer, rename render layers."
+       },
+       {
+        "id": "v3RowPreset",
+        "type": "row",
+        "children": [
+         {
+          "id": "v3PresetName",
+          "type": "text",
+          "label": "Panel Preset Name",
+          "default": "My Preset",
+          "placeholder": "Preset name",
+          "multiline": false,
+          "maxLength": 200
+         },
+         {
+          "id": "v3Scope",
+          "type": "choice",
+          "label": "Scope",
+          "options": [
+           "Selected layers",
+           "All layers"
+          ],
+          "default": 0
+         }
+        ]
+       },
+       {
+        "id": "v3RowPresetBtns",
+        "type": "row",
+        "children": [
+         {
+          "id": "v3SaveBtn",
+          "type": "button",
+          "label": "Save Panel Preset",
+          "onClick": "v3SavePreset",
+          "style": "secondary"
+         },
+         {
+          "id": "v3LoadBtn",
+          "type": "button",
+          "label": "Load Panel Preset",
+          "onClick": "v3LoadPreset",
+          "style": "secondary"
+         }
+        ]
+       },
+       {
+        "id": "v3RowPanelBtns",
+        "type": "row",
+        "children": [
+         {
+          "id": "v3ResetBtn",
+          "type": "button",
+          "label": "Reset Panel",
+          "onClick": "v3ResetPanel",
+          "style": "secondary"
+         },
+         {
+          "id": "v3CopyBtn",
+          "type": "button",
+          "label": "Copy Settings (JSON)",
+          "onClick": "v3CopySettings",
+          "style": "secondary"
+         }
+        ]
+       },
+       {
+        "id": "v3Mode",
+        "type": "choice",
+        "label": "Summary Scope",
+        "options": [
+         "Selected Layers",
+         "All Layers"
+        ],
+        "default": 0
+       },
+       {
+        "id": "v3RowAmt",
+        "type": "row",
+        "children": [
+         {
+          "id": "v3Amount",
+          "type": "ruler",
+          "label": "Slate Offset Y",
+          "default": 80,
+          "unit": "px",
+          "step": 0
+         },
+         {
+          "id": "v3Duration",
+          "type": "ruler",
+          "label": "Duration",
+          "default": 0.8,
+          "unit": "s",
+          "step": 0
+         }
+        ]
+       },
+       {
+        "id": "v3RowStagger",
+        "type": "row",
+        "children": [
+         {
+          "id": "v3Stagger",
+          "type": "ruler",
+          "label": "Stagger",
+          "default": 2,
+          "unit": "frames",
+          "step": 0
+         },
+         {
+          "id": "v3Seed",
+          "type": "ruler",
+          "label": "Random Seed",
+          "default": 1,
+          "unit": "",
+          "step": 1
+         }
+        ]
+       },
+       {
+        "id": "v3Keyframes",
+        "type": "toggle",
+        "label": "Keyframe The Change",
+        "default": true
+       },
+       {
+        "id": "v3Prefix",
+        "type": "text",
+        "label": "Render Prefix",
+        "default": "",
+        "placeholder": "Optional prefix",
+        "multiline": false,
+        "maxLength": 200
+       },
+       {
+        "id": "v3BtnA",
+        "type": "button",
+        "label": "Rename With Prefix + Index",
+        "onClick": "v3ActionA",
+        "style": "primary"
+       },
+       {
+        "id": "v3BtnB",
+        "type": "button",
+        "label": "Label Render Layers",
+        "onClick": "v3ActionB",
+        "style": "secondary"
+       },
+       {
+        "id": "v3ExtraMode",
+        "type": "choice",
+        "label": "Slate Style",
+        "options": [
+         "Full Settings",
+         "Short"
+        ],
+        "default": 0
+       },
+       {
+        "id": "v3ExtraAmt",
+        "type": "ruler",
+        "label": "Handles",
+        "default": 12,
+        "unit": "frames",
+        "step": 0
+       },
+       {
+        "id": "v3BtnC",
+        "type": "button",
+        "label": "Add Slate Summary Layer",
+        "onClick": "v3ActionC",
+        "style": "secondary"
+       },
+       {
+        "id": "v3SummaryBtn",
+        "type": "button",
+        "label": "Add Summary Layer",
+        "onClick": "v3Summary",
+        "style": "secondary"
+       },
+       {
+        "id": "v3Status",
+        "type": "label",
+        "text": "Ready."
+       }
+      ]
+     }
+    ],
+    "onOpen": "acOpen"
+   }
+  ],
+  "actions": [
+   {
+    "id": "openMenu",
+    "title": "AfterCodecs",
+    "icon": "film",
+    "placement": "editor.menu",
+    "panel": "main"
+   },
+   {
+    "id": "openToolbar",
+    "title": "AfterCodecs",
+    "icon": "film",
+    "placement": "layer.toolbar",
+    "panel": "main"
+   }
+  ]
+ }
 }

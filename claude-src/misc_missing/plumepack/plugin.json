@@ -1,179 +1,380 @@
 {
-  "aureaPlugin": 3.1,
-  "id": "community.autokroma.plumepack",
-  "version": "1.0.0",
-  "author": "aurea-plugins (independent implementation)",
-  "name": {
-    "en": "PlumePack",
-    "pt-BR": "PlumePack"
-  },
-  "description": {
-    "en": "Project packaging planner: scan layers, find duplicate names, trim plan with handles, size estimate and a collect manifest. AUREA cannot copy or transcode media files, so the manifest drives the external collect. Independent implementation for AUREA; not affiliated with Autokroma.",
-    "pt-BR": "Project packaging planner: scan layers, find duplicate names, trim plan with handles, size estimate and a collect manifest. AUREA cannot copy or transcode media files, so the manifest drives the external collect. Independent implementation for AUREA; not affiliated with Autokroma."
-  },
-  "category": "AutoKroma Project",
-  "kind": "panel",
-  "script": "main.js",
-  "permissions": {
-    "clipboard": true
-  },
-  "ui": {
-    "panels": [
-      {
-        "id": "main",
-        "title": "PlumePack",
-        "icon": "folder",
-        "placement": [
-          "editor.panel"
-        ],
-        "controls": [
-          {
-            "id": "ppNote",
-            "type": "label",
-            "text": "Main: scan the comp, then export a collect manifest. File copying/transcoding happens outside AUREA."
-          },
-          {
-            "id": "ppScanBtn",
-            "type": "button",
-            "label": "Scan Project",
-            "onClick": "ppScan",
-            "style": "primary"
-          },
-          {
-            "id": "ppResults",
-            "type": "list",
-            "label": "Layers",
-            "items": []
-          },
-          {
-            "id": "ppStatus",
-            "type": "label",
-            "text": "Open a comp and Scan."
-          },
-          {
-            "id": "ppTabs",
-            "type": "tabs",
-            "children": [
-              {
-                "id": "ppTabPack",
-                "type": "section",
-                "title": "Package",
-                "collapsed": false,
-                "children": [
-                  {
-                    "id": "ppMode",
-                    "type": "choice",
-                    "label": "Mode",
-                    "options": [
-                      "Collect + trim",
-                      "Collect only",
-                      "Trim + transcode",
-                      "Archive manifest"
-                    ],
-                    "default": 0
-                  },
-                  {
-                    "id": "ppHandles",
-                    "type": "slider",
-                    "label": "Handles",
-                    "default": 12,
-                    "min": 0,
-                    "max": 250,
-                    "unit": "frames",
-                    "step": 1
-                  },
-                  {
-                    "id": "ppCodec",
-                    "type": "choice",
-                    "label": "Transcode target",
-                    "options": [
-                      "Keep original",
-                      "ProRes 422",
-                      "ProRes 4444",
-                      "H.264",
-                      "H.265",
-                      "HAP"
-                    ],
-                    "default": 0
-                  },
-                  {
-                    "id": "ppAudio",
-                    "type": "toggle",
-                    "label": "Include audio",
-                    "default": true
-                  },
-                  {
-                    "id": "ppRow1",
-                    "type": "row",
-                    "children": [
-                      {
-                        "id": "ppCopyBtn",
-                        "type": "button",
-                        "label": "Copy Manifest (JSON)",
-                        "onClick": "ppCopy",
-                        "style": "secondary"
-                      },
-                      {
-                        "id": "ppLayerBtn",
-                        "type": "button",
-                        "label": "Manifest Layer",
-                        "onClick": "ppManifestLayer",
-                        "style": "secondary"
-                      }
-                    ]
-                  },
-                  {
-                    "id": "ppPresetBtn",
-                    "type": "button",
-                    "label": "Save Package Preset",
-                    "onClick": "ppSavePreset",
-                    "style": "secondary"
-                  }
-                ]
-              },
-              {
-                "id": "ppTabFix",
-                "type": "section",
-                "title": "Fix Before Packing",
-                "collapsed": false,
-                "children": [
-                  {
-                    "id": "ppDedupeBtn",
-                    "type": "button",
-                    "label": "Make Duplicate Names Unique",
-                    "onClick": "ppDedupe",
-                    "style": "secondary"
-                  },
-                  {
-                    "id": "ppTrimBtn",
-                    "type": "button",
-                    "label": "Trim Layers To Comp + Handles",
-                    "onClick": "ppTrim",
-                    "style": "secondary"
-                  }
-                ]
-              }
-            ]
-          }
-        ],
-        "onOpen": "ppOpen"
-      }
+ "aureaPlugin": 3.1,
+ "id": "community.autokroma.plumepack",
+ "version": "3.0.0",
+ "author": "aurea-plugins (independent implementation)",
+ "name": {
+  "en": "PlumePack",
+  "pt-BR": "PlumePack"
+ },
+ "description": {
+  "en": "Project packaging planner: scan layers, find duplicate names, trim plan with handles, size estimate and a collect manifest. AUREA cannot copy or transcode media files, so the manifest drives the external collect. Independent implementation for AUREA; not affiliated with Autokroma.",
+  "pt-BR": "Project packaging planner: scan layers, find duplicate names, trim plan with handles, size estimate and a collect manifest. AUREA cannot copy or transcode media files, so the manifest drives the external collect. Independent implementation for AUREA; not affiliated with Autokroma."
+ },
+ "category": "AutoKroma Project",
+ "kind": "panel",
+ "script": "main.js",
+ "permissions": {
+  "clipboard": true
+ },
+ "ui": {
+  "panels": [
+   {
+    "id": "main",
+    "title": "PlumePack",
+    "icon": "folder",
+    "placement": [
+     "editor.panel"
     ],
-    "actions": [
-      {
-        "id": "openMenu",
-        "title": "PlumePack",
-        "icon": "folder",
-        "placement": "editor.menu",
-        "panel": "main"
-      },
-      {
-        "id": "openToolbar",
-        "title": "PlumePack",
-        "icon": "folder",
-        "placement": "layer.toolbar",
-        "panel": "main"
-      }
-    ]
-  }
+    "controls": [
+     {
+      "id": "ppNote",
+      "type": "label",
+      "text": "Main: scan the comp, then export a collect manifest. File copying/transcoding happens outside AUREA."
+     },
+     {
+      "id": "ppScanBtn",
+      "type": "button",
+      "label": "Scan Project",
+      "onClick": "ppScan",
+      "style": "primary"
+     },
+     {
+      "id": "ppResults",
+      "type": "list",
+      "label": "Layers",
+      "items": []
+     },
+     {
+      "id": "ppStatus",
+      "type": "label",
+      "text": "Open a comp and Scan."
+     },
+     {
+      "id": "ppTabs",
+      "type": "tabs",
+      "children": [
+       {
+        "id": "ppTabPack",
+        "type": "section",
+        "title": "Package",
+        "collapsed": false,
+        "children": [
+         {
+          "id": "ppMode",
+          "type": "choice",
+          "label": "Mode",
+          "options": [
+           "Collect + trim",
+           "Collect only",
+           "Trim + transcode",
+           "Archive manifest"
+          ],
+          "default": 0
+         },
+         {
+          "id": "ppHandles",
+          "type": "slider",
+          "label": "Handles",
+          "default": 12,
+          "min": 0,
+          "max": 250,
+          "unit": "frames",
+          "step": 1
+         },
+         {
+          "id": "ppCodec",
+          "type": "choice",
+          "label": "Transcode target",
+          "options": [
+           "Keep original",
+           "ProRes 422",
+           "ProRes 4444",
+           "H.264",
+           "H.265",
+           "HAP"
+          ],
+          "default": 0
+         },
+         {
+          "id": "ppAudio",
+          "type": "toggle",
+          "label": "Include audio",
+          "default": true
+         },
+         {
+          "id": "ppRow1",
+          "type": "row",
+          "children": [
+           {
+            "id": "ppCopyBtn",
+            "type": "button",
+            "label": "Copy Manifest (JSON)",
+            "onClick": "ppCopy",
+            "style": "secondary"
+           },
+           {
+            "id": "ppLayerBtn",
+            "type": "button",
+            "label": "Manifest Layer",
+            "onClick": "ppManifestLayer",
+            "style": "secondary"
+           }
+          ]
+         },
+         {
+          "id": "ppPresetBtn",
+          "type": "button",
+          "label": "Save Package Preset",
+          "onClick": "ppSavePreset",
+          "style": "secondary"
+         }
+        ]
+       },
+       {
+        "id": "ppTabFix",
+        "type": "section",
+        "title": "Fix Before Packing",
+        "collapsed": false,
+        "children": [
+         {
+          "id": "ppDedupeBtn",
+          "type": "button",
+          "label": "Make Duplicate Names Unique",
+          "onClick": "ppDedupe",
+          "style": "secondary"
+         },
+         {
+          "id": "ppTrimBtn",
+          "type": "button",
+          "label": "Trim Layers To Comp + Handles",
+          "onClick": "ppTrim",
+          "style": "secondary"
+         }
+        ]
+       }
+      ]
+     },
+     {
+      "id": "v3Studio",
+      "type": "section",
+      "title": "Package Studio",
+      "collapsed": true,
+      "children": [
+       {
+        "id": "v3Note",
+        "type": "label",
+        "text": "Pre-pack chores: rename uniquely, label, summarise the package."
+       },
+       {
+        "id": "v3RowPreset",
+        "type": "row",
+        "children": [
+         {
+          "id": "v3PresetName",
+          "type": "text",
+          "label": "Panel Preset Name",
+          "default": "My Preset",
+          "placeholder": "Preset name",
+          "multiline": false,
+          "maxLength": 200
+         },
+         {
+          "id": "v3Scope",
+          "type": "choice",
+          "label": "Scope",
+          "options": [
+           "Selected layers",
+           "All layers"
+          ],
+          "default": 0
+         }
+        ]
+       },
+       {
+        "id": "v3RowPresetBtns",
+        "type": "row",
+        "children": [
+         {
+          "id": "v3SaveBtn",
+          "type": "button",
+          "label": "Save Panel Preset",
+          "onClick": "v3SavePreset",
+          "style": "secondary"
+         },
+         {
+          "id": "v3LoadBtn",
+          "type": "button",
+          "label": "Load Panel Preset",
+          "onClick": "v3LoadPreset",
+          "style": "secondary"
+         }
+        ]
+       },
+       {
+        "id": "v3RowPanelBtns",
+        "type": "row",
+        "children": [
+         {
+          "id": "v3ResetBtn",
+          "type": "button",
+          "label": "Reset Panel",
+          "onClick": "v3ResetPanel",
+          "style": "secondary"
+         },
+         {
+          "id": "v3CopyBtn",
+          "type": "button",
+          "label": "Copy Settings (JSON)",
+          "onClick": "v3CopySettings",
+          "style": "secondary"
+         }
+        ]
+       },
+       {
+        "id": "v3Mode",
+        "type": "choice",
+        "label": "Label Colour Name",
+        "options": [
+         "Red",
+         "Yellow",
+         "Green",
+         "Blue",
+         "Purple"
+        ],
+        "default": 0
+       },
+       {
+        "id": "v3RowAmt",
+        "type": "row",
+        "children": [
+         {
+          "id": "v3Amount",
+          "type": "ruler",
+          "label": "Label Colour",
+          "default": 2,
+          "unit": "",
+          "step": 0
+         },
+         {
+          "id": "v3Duration",
+          "type": "ruler",
+          "label": "Duration",
+          "default": 0.8,
+          "unit": "s",
+          "step": 0
+         }
+        ]
+       },
+       {
+        "id": "v3RowStagger",
+        "type": "row",
+        "children": [
+         {
+          "id": "v3Stagger",
+          "type": "ruler",
+          "label": "Stagger",
+          "default": 2,
+          "unit": "frames",
+          "step": 0
+         },
+         {
+          "id": "v3Seed",
+          "type": "ruler",
+          "label": "Random Seed",
+          "default": 1,
+          "unit": "",
+          "step": 1
+         }
+        ]
+       },
+       {
+        "id": "v3Keyframes",
+        "type": "toggle",
+        "label": "Keyframe The Change",
+        "default": true
+       },
+       {
+        "id": "v3Prefix",
+        "type": "text",
+        "label": "Package Prefix",
+        "default": "",
+        "placeholder": "Optional prefix",
+        "multiline": false,
+        "maxLength": 200
+       },
+       {
+        "id": "v3BtnA",
+        "type": "button",
+        "label": "Rename With Prefix + Index",
+        "onClick": "v3ActionA",
+        "style": "primary"
+       },
+       {
+        "id": "v3BtnB",
+        "type": "button",
+        "label": "Label Package Layers",
+        "onClick": "v3ActionB",
+        "style": "secondary"
+       },
+       {
+        "id": "v3ExtraMode",
+        "type": "choice",
+        "label": "Manifest Style",
+        "options": [
+         "Full Manifest",
+         "Short"
+        ],
+        "default": 0
+       },
+       {
+        "id": "v3ExtraAmt",
+        "type": "ruler",
+        "label": "Handles",
+        "default": 12,
+        "unit": "frames",
+        "step": 0
+       },
+       {
+        "id": "v3BtnC",
+        "type": "button",
+        "label": "Add Package Summary Layer",
+        "onClick": "v3ActionC",
+        "style": "secondary"
+       },
+       {
+        "id": "v3SummaryBtn",
+        "type": "button",
+        "label": "Add Summary Layer",
+        "onClick": "v3Summary",
+        "style": "secondary"
+       },
+       {
+        "id": "v3Status",
+        "type": "label",
+        "text": "Ready."
+       }
+      ]
+     }
+    ],
+    "onOpen": "ppOpen"
+   }
+  ],
+  "actions": [
+   {
+    "id": "openMenu",
+    "title": "PlumePack",
+    "icon": "folder",
+    "placement": "editor.menu",
+    "panel": "main"
+   },
+   {
+    "id": "openToolbar",
+    "title": "PlumePack",
+    "icon": "folder",
+    "placement": "layer.toolbar",
+    "panel": "main"
+   }
+  ]
+ }
 }
