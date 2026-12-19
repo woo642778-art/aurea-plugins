@@ -245,3 +245,142 @@ function nesRemoveBorders() {
     });
 }
 function nesOpen() { saStatus("nesStatus", "Select a layer, then tap a create button. New layers match its duration."); }
+
+
+function nesNameFor(kind, i){
+    var c = null; try { c = saComp(); } catch (e) {}
+    var tpl = ui.get("nesNameTpl") || "{kind} {index}";
+    return tpl.split("{kind}").join(kind).split("{index}").join(String(i + 1))
+              .split("{comp}").join(c ? c.name : "Comp")
+              .split("{date}").join(saTokens("$date", c, {}));
+}
+function nesFinish(layer, i){
+    try { layer.opacity.setValue(ui.get("nesOpacity")); } catch (e) {}
+    var blends = ["normal","screen","multiply","overlay","add","difference"];
+    if (ui.get("nesBlend") > 0) { try { layer.blendMode = blends[ui.get("nesBlend")]; } catch (e) {} }
+    try { var p = layer.position.value;
+          layer.position.setValue([p[0] + ui.get("nesOffsetX"), p[1] + ui.get("nesOffsetY")]); } catch (e) {}
+    if (ui.get("nesLock")) { try { layer.locked = true; } catch (e) {} }
+    if (ui.get("nesGuide")) { try { layer.guide = true; } catch (e) {} }
+}
+function nesPer(kind){
+    saGuard("NESLayers Per Layer", function(){
+        var c = saComp(), sel = saNeedSel(c), made = 0;
+        if (ui.get("nesPerMode") === 0 && sel.length > 1)
+            saStatus("nesStatus", "Create Mode is One Layer; creating per selected layer anyway via this button.");
+        for (var i = 0; i < sel.length; i++) {
+            var layer = null, name = nesNameFor(kind, i);
+            if (kind === "Adjustment") layer = saAdjustment(c, name);
+            else if (kind === "Null") { layer = c.layers.addNull(ui.get("nes3d")); layer.name = name; saCenter(c, layer); }
+            else { var s = ui.get("nesSizePct") / 100;
+                   layer = c.layers.addSolid(saHex(ui.get("nesColor")), name,
+                       Math.round(c.width * s), Math.round(c.height * s)); saCenter(c, layer); }
+            if (!layer) throw new Error("Could not create " + kind + " layer.");
+            saTrim(layer, sel[i].inPoint, sel[i].outPoint);
+            saPlaceAbove(layer, sel[i]);
+            nesFinish(layer, i);
+            made++;
+        }
+        saStatus("nesStatus", "Created " + made + " " + kind + " layer(s), one trimmed to each selected layer.");
+        saToast(made + " layers created");
+    });
+}
+function nesPerAdjustment(){ nesPer("Adjustment"); }
+function nesPerNull(){ nesPer("Null"); }
+function nesPerSolid(){ nesPer("Solid"); }
+function nesBorders2(){
+    saGuard("NESLayers Borders", function(){
+        var before = saAll(saComp()).length;
+        nesBorders();
+        var c = saComp(), all = saAll(c), extra = ui.get("nesBorderExtra");
+        for (var i = 0; i < all.length; i++) {
+            if (all[i].name.indexOf("Border ") === 0) {
+                try { all[i].opacity.setValue(ui.get("nesBorderOpacity")); } catch (e) {}
+                if (extra > 0) { try { var sc = 100 + extra; all[i].scale.setValue([sc, sc]); } catch (e) {} }
+                if (ui.get("nesBorderAnim")) {
+                    all[i].opacity.setValueAtTime(all[i].inPoint, 0);
+                    all[i].opacity.setValueAtTime(all[i].inPoint + 12 * c.frameDuration, ui.get("nesBorderOpacity"));
+                }
+            }
+        }
+        if (saAll(c).length === before) throw new Error("No borders were added (comp may already match the ratio).");
+        saStatus("nesStatus", "Borders added with opacity " + ui.get("nesBorderOpacity") + "%" +
+                 (ui.get("nesBorderAnim") ? ", animated in over 12 frames." : "."));
+    });
+}
+function nesSafeGuides(){
+    saGuard("NESLayers Safe Area", function(){
+        var c = saComp(), mode = ui.get("nesSafe"), made = 0;
+        function guide(x, y, rot, name){
+            var g = c.layers.addShape("line"); g.name = "NES Guide " + name;
+            try { g.position.setValue([x, y]); if (rot) g.rotation.setValue(90); } catch (e) {}
+            made++;
+        }
+        if (mode === 3) {
+            [1/3, 2/3].forEach(function(f){ guide(c.width*f, c.height/2, false, "V"); guide(c.width/2, c.height*f, true, "H"); });
+        } else if (mode === 2) {
+            guide(c.width/2, c.height/2, false, "Center V"); guide(c.width/2, c.height/2, true, "Center H");
+        } else {
+            var f = mode === 0 ? 0.05 : 0.035;
+            guide(c.width*f, c.height/2, false, "Left"); guide(c.width*(1-f), c.height/2, false, "Right");
+            guide(c.width/2, c.height*f, true, "Top"); guide(c.width/2, c.height*(1-f), true, "Bottom");
+        }
+        saStatus("nesStatus", "Added " + made + " safe-area guide line(s). Remove them before export.");
+    });
+}
+function nesRemoveGuides(){
+    saGuard("NESLayers Remove Guides", function(){
+        var all = saAll(saComp()), gone = 0;
+        for (var i = all.length - 1; i >= 0; i--)
+            if (all[i].name.indexOf("NES Guide") === 0) { all[i].remove(); gone++; }
+        saStatus("nesStatus", "Removed " + gone + " guide layer(s).");
+    });
+}
+function nesSettings(){
+    return {span:ui.get("nesSpan"), place:ui.get("nesPlace"), count:ui.get("nesCount"),
+        offset:ui.get("nesOffset"), color:ui.get("nesColor"), effect:ui.get("nesEffect"),
+        shape:ui.get("nesShape"), ratio:ui.get("nesRatio"), borderColor:ui.get("nesBorderColor"),
+        opacity:ui.get("nesOpacity"), blend:ui.get("nesBlend"), perMode:ui.get("nesPerMode")};
+}
+function nesSavePreset(){
+    var name = ui.get("nesPresetName");
+    if (!name) { ui.alert("Name the preset first."); return; }
+    var p = saGet("nesPresets", {}); p[name] = nesSettings(); saSet("nesPresets", p);
+    nesShowPresets(); saStatus("nesStatus", "Preset \"" + name + "\" saved.");
+}
+function nesShowPresets(){
+    var p = saGet("nesPresets", {}), items = [];
+    for (var k in p) items.push({id:k, label:k, detail:"NESLayers settings"});
+    try { ui.setItems("nesPresets", items); } catch (e) {}
+}
+function nesLoadPreset(id){
+    var p = saGet("nesPresets", {})[id];
+    if (!p) return;
+    try { ui.set("nesSpan", p.span); ui.set("nesPlace", p.place); ui.set("nesCount", p.count);
+          ui.set("nesOffset", p.offset); ui.set("nesColor", p.color); ui.set("nesEffect", p.effect);
+          ui.set("nesShape", p.shape); ui.set("nesRatio", p.ratio);
+          ui.set("nesBorderColor", p.borderColor); ui.set("nesOpacity", p.opacity);
+          ui.set("nesBlend", p.blend); ui.set("nesPerMode", p.perMode);
+          ui.set("nesPresetName", id); } catch (e) {}
+    saStatus("nesStatus", "Preset \"" + id + "\" loaded.");
+}
+function nesDeletePreset(){
+    var id = ui.get("nesPresets"), p = saGet("nesPresets", {});
+    if (!id || !p[id]) { ui.alert("Pick a preset first."); return; }
+    delete p[id]; saSet("nesPresets", p); nesShowPresets();
+    saStatus("nesStatus", "Preset \"" + id + "\" deleted.");
+}
+function nesSequence(){
+    saGuard("NESLayers Sequence", function(){
+        var c = saComp(), sel = saNeedSel(c).slice()
+            .sort(function(a,b){ return a.inPoint - b.inPoint; });
+        var overlap = ui.get("nesSeqOverlap") * c.frameDuration, t = sel[0].inPoint;
+        for (var i = 0; i < sel.length; i++) {
+            var dur = sel[i].outPoint - sel[i].inPoint;
+            saTrim(sel[i], t, t + dur);
+            t = t + dur - overlap;
+        }
+        saStatus("nesStatus", "Sequenced " + sel.length + " layer(s) end-to-end (overlap " +
+                 ui.get("nesSeqOverlap") + "f).");
+    });
+}

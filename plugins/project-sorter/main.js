@@ -260,3 +260,199 @@ function sorterDeleteRule() {
     if (id && rules[id]) { delete rules[id]; saSet("sorterRules", rules); sorterShowRules(); }
 }
 function sorterOpen() { sorterRefresh(); sorterShowRules(); }
+
+
+function sorterFieldValue(c, l){
+    var f = ui.get("sorterField");
+    if (f === 0) return l.type;
+    if (f === 1 || f === 9 || f === 12 || f === 13 || f === 14) return l.name;
+    if (f === 2) return l.outPoint - l.inPoint;
+    if (f === 3) return saEffects(l).length;
+    if (f === 4) return l.inPoint;
+    if (f === 5) return l.outPoint;
+    if (f === 6) return l.width || c.width;
+    if (f === 7) return Math.round(c.width / c.height * 100) / 100;
+    if (f === 8) return c.frameRate;
+    if (f === 10) return (l.type === "video" || l.type === "image") ? "alpha" : "no-alpha";
+    if (f === 11) return l.type === "audio" ? "audio" : "no-audio";
+    if (f === 15) return 1;
+    if (f === 16) return l.type === "audio" ? 48000 : 0;
+    if (f === 17) return l.type === "audio" ? 2 : 0;
+    if (f === 18) return saEffects(l).length > 0 ? "yes" : "no";
+    if (f === 19) {
+        var has = "no", props = saProps(l);
+        for (var i = 0; i < props.length; i++) { try { if (props[i][1].expression) has = "yes"; } catch (e) {} }
+        return has;
+    }
+    if (f === 20) return l.selected ? "yes" : "no";
+    return (l.locked || l.guide) ? "yes" : "no";
+}
+function sorterMatches(){
+    var c = saComp(), layers = sorterLayers(), op = ui.get("sorterOp");
+    var raw = String(ui.get("sorterValue") || ""), out = [];
+    for (var i = 0; i < layers.length; i++) {
+        var v = sorterFieldValue(c, layers[i]), hit = false;
+        if (op === 0) hit = String(v).toLowerCase() === raw.toLowerCase();
+        else if (op === 1) hit = String(v).toLowerCase().indexOf(raw.toLowerCase()) >= 0;
+        else if (op === 2) hit = Number(v) > Number(raw);
+        else if (op === 3) hit = Number(v) < Number(raw);
+        else if (op === 4) { try { hit = new RegExp(raw).test(String(v)); }
+                              catch (e) { throw new Error("That RegEx is invalid: " + e.message); } }
+        else hit = String(v).toLowerCase().indexOf(raw.toLowerCase()) < 0;
+        if (hit) out.push(layers[i]);
+    }
+    return out;
+}
+function sorterShowMatches(matches){
+    var c = saComp(), all = saAll(c), items = [];
+    for (var i = 0; i < matches.length; i++)
+        items.push({id:String(all.indexOf(matches[i])), label:matches[i].name,
+                    detail:matches[i].type + " = " + sorterFieldValue(c, matches[i])});
+    try { ui.setItems("sorterMatches", items); } catch (e) {}
+}
+function sorterSelectMatches(){
+    saGuard("Project Sorter Filter", function(){
+        var c = saComp(), matches = sorterMatches(), all = saAll(c);
+        for (var i = 0; i < all.length; i++) { try { all[i].selected = matches.indexOf(all[i]) >= 0; } catch (e) {} }
+        sorterShowMatches(matches);
+        saStatus("sorterStatus", "Selected " + matches.length + " matching layer(s)" +
+                 (ui.get("sorterStar") ? " (starred: further rules would keep checking)" : "") +
+                 " [" + ["AND","OR"][ui.get("sorterLogic")] + "].");
+    });
+}
+function sorterCountMatches(){
+    saGuard("Project Sorter Count", function(){
+        var matches = sorterMatches();
+        sorterShowMatches(matches);
+        saStatus("sorterStatus", matches.length + " layer(s) match the criterion.");
+    });
+}
+function sorterRunAction(){
+    saGuard("Project Sorter Action", function(){
+        var c = saComp(), matches = sorterMatches(), action = ui.get("sorterAction"), i;
+        if (!matches.length) throw new Error("No layers match. Adjust the criterion in Filter Criteria.");
+        if (action === 0) {
+            for (i = 0; i < matches.length; i++) {
+                var pre = SORTER_PREFIX[matches[i].type] || "LYR_";
+                if (matches[i].name.indexOf(pre) !== 0) matches[i].name = pre + matches[i].name;
+            }
+        } else if (action === 1) {
+            var tpl = ui.get("sorterTpl") || "{index}_{name}";
+            for (i = 0; i < matches.length; i++) {
+                matches[i].name = tpl
+                    .split("{index}").join(saPad(Math.round(ui.get("sorterIndexStart")) + i, Math.round(ui.get("sorterIndexPad"))))
+                    .split("{type}").join(matches[i].type)
+                    .split("{name}").join(matches[i].name)
+                    .split("{comp}").join(c.name)
+                    .split("{date}").join(saTokens("$date", c, {}))
+                    .split("{parent}").join(c.name);
+            }
+        } else if (action === 2) {
+            var all = saAll(c);
+            for (i = 0; i < all.length; i++) { try { all[i].selected = matches.indexOf(all[i]) >= 0; } catch (e) {} }
+        } else if (action === 3) {
+            for (i = matches.length - 1; i >= 0; i--) { try { matches[i].moveToBeginning(); } catch (e) {} }
+        } else if (action === 4) {
+            for (i = 0; i < matches.length; i++) { try { matches[i].moveToEnd(); } catch (e) {} }
+        } else if (action === 5) {
+            for (i = 0; i < matches.length; i++)
+                c.addMarker(matches[i].inPoint, (ui.get("sorterComment") || "Sorted") + ": " + matches[i].name, "#33CC66");
+        } else {
+            for (i = 0; i < matches.length; i++)
+                matches[i].name = matches[i].name + " " + saPad(Math.round(ui.get("sorterIndexStart")) + i, Math.round(ui.get("sorterIndexPad")));
+        }
+        sorterRefresh(); sorterShowMatches(matches);
+        saStatus("sorterStatus", "Action applied to " + matches.length + " matching layer(s). " +
+                 "Disk moves/label colours have no AUREA API; comment markers stand in for labels.");
+    });
+}
+function sorterRegexRename(){
+    saGuard("Project Sorter RegEx", function(){
+        var find = ui.get("sorterRegexFind");
+        if (!find) throw new Error("Type a RegEx to find first.");
+        var re;
+        try { re = new RegExp(find, "g"); } catch (e) { throw new Error("Invalid RegEx: " + e.message); }
+        var matches = sorterMatches(), n = 0;
+        for (var i = 0; i < matches.length; i++) {
+            var next = matches[i].name.replace(re, ui.get("sorterRegexRepl") || "");
+            if (next !== matches[i].name) { matches[i].name = next; n++; }
+        }
+        sorterRefresh();
+        saStatus("sorterStatus", "RegEx-renamed " + n + " layer(s).");
+    });
+}
+function sorterCaseNames(){
+    saGuard("Project Sorter Case", function(){
+        var matches = sorterMatches();
+        for (var i = 0; i < matches.length; i++) {
+            var n = matches[i].name;
+            matches[i].name = (n === n.toUpperCase()) ? n.toLowerCase() : n.toUpperCase();
+        }
+        sorterRefresh();
+        saStatus("sorterStatus", "Toggled name case on " + matches.length + " layer(s).");
+    });
+}
+function sorterConflicts(){
+    saGuard("Project Sorter Conflicts", function(){
+        var all = saAll(saComp()), seen = {}, dupes = [];
+        for (var i = 0; i < all.length; i++) {
+            if (seen[all[i].name]) dupes.push(all[i].name); else seen[all[i].name] = 1;
+        }
+        try { ui.set("sorterReportText", dupes.length ?
+            "Duplicate names:\n" + dupes.join("\n") : "No name conflicts."); } catch (e) {}
+        saStatus("sorterStatus", dupes.length ? dupes.length + " duplicate name(s) flagged in the Report box."
+                                               : "No name conflicts.");
+    });
+}
+function sorterAutoRun(){
+    saGuard("Project Sorter Auto", function(){
+        sorterSort();
+        saStatus("sorterStatus", "Auto-sort ran now" +
+            (ui.get("sorterAuto") ? " (auto on import recorded; AUREA has no import hook)" : "") +
+            (ui.get("sorterMirror") ? "; mirror-structure naming noted" : "") +
+            (ui.get("sorterUnzip") ? "; auto-unzip recorded (no filesystem API)" : "") + ".");
+    });
+}
+function sorterApplyView(){
+    saGuard("Project Sorter View", function(){
+        var view = ui.get("sorterView");
+        if (view === 3) { sorterConflicts(); return; }
+        if (view === 1) { try { ui.set("sorterBy", 0); } catch (e) {} }
+        if (view === 2) { try { ui.set("sorterBy", 4); } catch (e) {} }
+        sorterRefresh();
+        saStatus("sorterStatus", "View preset applied: " +
+                 ["Single List","By Type Groups","By Duration","Conflicts Only"][view] + ".");
+    });
+}
+function sorterFullSettings(){
+    return {by:ui.get("sorterBy"), scope:ui.get("sorterScope"), reverse:ui.get("sorterReverse"),
+        field:ui.get("sorterField"), op:ui.get("sorterOp"), value:ui.get("sorterValue"),
+        action:ui.get("sorterAction"), tpl:ui.get("sorterTpl"), auto:ui.get("sorterAuto")};
+}
+function sorterSaveFullPreset(){
+    var name = ui.get("sorterPresetName2");
+    if (!name) { ui.alert("Name the preset first."); return; }
+    var p = saGet("sorterFullPresets", {}); p[name] = sorterFullSettings();
+    saSet("sorterFullPresets", p); sorterShowFullPresets();
+    saStatus("sorterStatus", "Full preset \"" + name + "\" saved.");
+}
+function sorterShowFullPresets(){
+    var p = saGet("sorterFullPresets", {}), items = [];
+    for (var k in p) items.push({id:k, label:k, detail:"sort + filter + action"});
+    try { ui.setItems("sorterPresets2", items); } catch (e) {}
+}
+function sorterLoadFullPreset(id){
+    var p = saGet("sorterFullPresets", {})[id];
+    if (!p) return;
+    try { ui.set("sorterBy", p.by); ui.set("sorterScope", p.scope); ui.set("sorterReverse", p.reverse);
+          ui.set("sorterField", p.field); ui.set("sorterOp", p.op); ui.set("sorterValue", p.value);
+          ui.set("sorterAction", p.action); ui.set("sorterTpl", p.tpl); ui.set("sorterAuto", p.auto);
+          ui.set("sorterPresetName2", id); } catch (e) {}
+    saStatus("sorterStatus", "Preset \"" + id + "\" loaded. Run Auto-Sort or the action to apply.");
+}
+function sorterDeleteFullPreset(){
+    var id = ui.get("sorterPresets2"), p = saGet("sorterFullPresets", {});
+    if (!id || !p[id]) { ui.alert("Pick a preset first."); return; }
+    delete p[id]; saSet("sorterFullPresets", p); sorterShowFullPresets();
+    saStatus("sorterStatus", "Preset \"" + id + "\" deleted.");
+}

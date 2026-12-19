@@ -201,7 +201,7 @@ vec3 ir_oklab2lin(vec3 q_c) {
                 -1.2684380046 * q_v.x + 2.6097574011 * q_v.y - 0.3413193965 * q_v.z,
                 -0.0041960863 * q_v.x - 0.7034186147 * q_v.y + 1.7076147010 * q_v.z);
 }
-// Interpolate two linear colours: 0 RGB, 1 OKLab, 2 HCL (hue path by q_hueDir)
+// Interpolate two linear colors: 0 RGB, 1 OKLab, 2 HCL (hue path by q_hueDir)
 vec3 ir_mix_col(vec3 q_a, vec3 q_b, float q_t, float q_space, float q_hueDir) {
     int q_s = int(floor(q_space + 0.5));
     if (q_s == 1) return ir_oklab2lin(mix(ir_lin2oklab(q_a), ir_lin2oklab(q_b), q_t));
@@ -293,30 +293,37 @@ float neb_density(vec3 q_p, float q_evo) {
     float q_ang = spiralAmount * 0.012 * q_p.y;
     float q_ca = cos(q_ang); float q_sa = sin(q_ang);
     q_p.xz = mat2(q_ca, q_sa, -q_sa, q_ca) * q_p.xz;
-    vec3 q_q = q_p / vec3(1.0, max(formScaleY, 5.0) * 0.01, 1.0);
+    vec3 q_q = q_p / vec3(max(formWidth, 5.0) * 0.01,
+                          max(formScaleY, 5.0) * 0.01
+                          * max(formHeight, 5.0) * 0.01,
+                          max(formDepth, 5.0) * 0.01);
     float q_r = baseForm < 0.5 ? length(q_q)
                                : max(max(abs(q_q.x), abs(q_q.y)), abs(q_q.z));
     float q_rad = diameter * 0.011;
     float q_shape = smoothstep(q_rad, q_rad * (1.0 - densityFeather * 0.009), q_r);
     if (q_shape <= 0.001) return 0.0;
     vec3 q_np = q_p * noiseScale + seed * 0.37;
-    float q_n = neb_noise3(q_np, noise1Type, q_evo) * noise1Amount * 0.01;
+    float q_n = neb_noise3(q_np, noise1Type, q_evo) * noise1Amount * 0.01
+              * noise1Enabled;
     if (noise2Amount > 0.5)
         q_n += neb_noise3(q_np * 2.13 + 7.7, noise2Type, q_evo * 1.3)
-             * noise2Amount * 0.01;
+             * noise2Amount * 0.01 * noise2Enabled;
     if (noise3Amount > 0.5)
         q_n += neb_noise3(q_np * 4.31 + 19.1, noise3Type, q_evo * 0.7)
-             * noise3Amount * 0.01;
+             * noise3Amount * 0.01 * noise3Enabled;
     float q_d = (q_n - 0.62 + densityOffset * 0.01) * densityContrast * 0.01;
     return clamp(q_d, 0.0, 1.6) * q_shape;
 }
-vec4 aurea_main(vec2 uv) {
+vec4 ir_core_main(vec2 uv) {
     vec2 q_uv = uv;
     if (mosaicAmount > 0.5) {
         vec2 q_cell = mosaicAmount / aurea.resolution.xy;
         q_uv = (floor(uv / q_cell) + 0.5) * q_cell;
     }
     vec2 q_luv = aurea_layer_uv(q_uv);
+    q_luv = vec2(0.5) + fx_rot(q_luv - transformPosition,
+                               transformRotation)
+          / max(transformScale * 0.01, 0.05);
     float q_aspect = aurea.layer.xy.x / max(aurea.layer.xy.y, 1.0);
     vec3 q_ro = vec3(0.0, 0.0, -3.2);
     vec3 q_rd = normalize(vec3((q_luv.x - 0.5) * 2.0 * q_aspect,
@@ -325,7 +332,9 @@ vec4 aurea_main(vec2 uv) {
     float q_mask = 1.0;
     if (layerMaskMode > 0.5 && maskLayer_connected) {
         float q_ma = textureLod(maskLayer, q_uv, 0.0).a;
-        q_mask = layerMaskMode < 1.5 ? 1.0 - q_ma : q_ma;
+        float q_mb = layerMaskMode < 1.5 ? 1.0 - q_ma : q_ma;
+        q_mask = maskingMode < 0.5 ? clamp(q_mb * 1.25 - 0.12, 0.0, 1.0)
+                                   : q_mb;
     }
     vec3 q_l1 = vec3((light1Position.x - 0.5) * 2.4, (0.5 - light1Position.y) * 1.8, 0.4);
     vec3 q_l2 = vec3((light2Position.x - 0.5) * 2.4, (0.5 - light2Position.y) * 1.8, 0.4);
@@ -335,7 +344,8 @@ vec4 aurea_main(vec2 uv) {
     int q_steps = int(maxSteps + 0.5);
     float q_t0 = 1.1; float q_t1 = 5.3;
     float q_dt = (q_t1 - q_t0) / float(q_steps);
-    float q_jitter = fx_hash(floor(fx_px(q_uv)) + seed);
+    float q_jitter = 0.5 + (fx_hash(floor(fx_px(q_uv)) + seed) - 0.5)
+                   * jitterAmount * 0.02;
     vec3 q_col = vec3(0.0);
     float q_trans = 1.0;
     for (int q_i = 0; q_i < 56; ++q_i) {
@@ -346,7 +356,12 @@ vec4 aurea_main(vec2 uv) {
         if (q_dens <= 0.001) continue;
         float q_sigma = q_dens * scatteringDensity * 0.085;
         float q_alpha = 1.0 - exp(-q_sigma * q_dt * 3.2);
-        vec3 q_em = mix(q_em1, q_em2, clamp(q_dens * 1.15, 0.0, 1.0));
+        float q_emT = clamp(q_dens * 1.15, 0.0, 1.0);
+        int q_eb = int(floor(emissionGradientBase + 0.5));
+        if (q_eb == 1) q_emT = clamp(1.0 - length(q_p) * 0.55, 0.0, 1.0);
+        else if (q_eb == 2)
+            q_emT = neb_noise3(q_p * 1.7 + seed, 0.0, q_evo);
+        vec3 q_em = mix(q_em1, q_em2, q_emT) * emissionAmount * 0.01;
         if (emissionMode > 0.5 && emissionMode < 1.5 && emissionLayer_connected) {
             vec2 q_euv = vec2(clamp(q_p.x * 0.32 + 0.5, 0.0, 1.0),
                               clamp(0.5 - q_p.y * 0.32, 0.0, 1.0));
@@ -355,9 +370,9 @@ vec4 aurea_main(vec2 uv) {
             q_em = q_em2;
         }
         vec3 q_light = fx_lin(light1Color.rgb) * light1Intensity * 0.01
-                     * exp(-length(q_p - q_l1) * 1.15)
+                     * exp(-length(q_p - q_l1) * 1.15 * lightFalloff * 0.01)
                      + fx_lin(light2Color.rgb) * light2Intensity * 0.01
-                     * exp(-length(q_p - q_l2) * 1.15);
+                     * exp(-length(q_p - q_l2) * 1.15 * lightFalloff * 0.01);
         vec3 q_scat = q_em * (0.35 + q_dens * 0.9) + q_light * q_dens * 1.6;
         q_col += q_trans * q_alpha * q_scat;
         q_trans *= exp(-q_sigma * q_dt * 3.2
@@ -375,8 +390,50 @@ vec4 aurea_main(vec2 uv) {
         float q_twinkle = 0.75 + 0.25 * sin(aurea.time.x * 2.0
                                             + fx_hash(q_cell) * 40.0);
         q_stars = vec3(0.85, 0.9, 1.0) * q_bright * q_twinkle
-                * smoothstep(0.28, 0.0, q_dist) * starsAmount * 0.035;
+                * smoothstep(0.28, 0.0, q_dist) * starsAmount * 0.035
+                * starsCount * 0.01;
+        if (fastStarsAmount > 0.01) {
+            vec2 q_fp = q_luv * vec2(q_aspect, 1.0) * 260.0;
+            float q_fh = fx_hash(floor(q_fp) + seed * 4.7);
+            q_stars += vec3(0.9) * step(0.997, q_fh)
+                     * fastStarsAmount * 0.012;
+        }
     }
     vec3 q_rgb = q_col + q_stars * q_trans;
+    if (zDepthNear > 0.01 || zDepthFar < 99.9) {
+        float q_zf = clamp(((1.0 - q_trans) * 100.0 - zDepthNear)
+                           / max(zDepthFar - zDepthNear, 1.0), 0.0, 1.0);
+        q_rgb *= q_zf;
+    }
     return fx_out(vec4(max(q_rgb, vec3(0.0)), 1.0));
+}
+
+vec4 aurea_main(vec2 uv) {
+    vec2 q_tuv = uv;
+    if (v3ShowTransform > 0.5) {
+        vec2 q_l = aurea_layer_uv(uv) - 0.5;
+        float q_aspect = aurea.layer.xy.x / max(aurea.layer.xy.y, 1.0);
+        q_l.x *= q_aspect;
+        if (v3KaleidoAmt > 0.01) {
+            float q_r = length(q_l);
+            float q_a = atan(q_l.y, q_l.x);
+            float q_sector = 6.2831853 / max(float(v3KaleidoSegments), 1.0);
+            float q_ka = abs(mod(q_a, q_sector) - q_sector * 0.5);
+            vec2 q_kp = vec2(cos(q_ka), sin(q_ka)) * q_r;
+            q_l = mix(q_l, q_kp, v3KaleidoAmt * 0.01);
+        }
+        if (abs(v3SwirlAmt) > 0.01) {
+            float q_r = length(q_l);
+            float q_fall = exp(-q_r * q_r
+                               / max(v3SwirlRadius * 0.01, 0.02));
+            q_l = fx_rot(q_l, radians(v3SwirlAmt) * q_fall);
+        }
+        q_l = fx_rot(q_l, -v3Rotation) / max(v3Scale * 0.01, 0.05);
+        q_l.x /= q_aspect;
+        if (v3FlipH > 0.5) q_l.x = -q_l.x;
+        if (v3FlipV > 0.5) q_l.y = -q_l.y;
+        q_l += vec2(v3OffsetX, v3OffsetY) * 0.01;
+        q_tuv = aurea_uv_from_layer(q_l + 0.5);
+    }
+    return ir_core_main(q_tuv);
 }

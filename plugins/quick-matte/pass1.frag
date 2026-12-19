@@ -259,8 +259,8 @@ float bk_seg_dist(vec2 p, vec2 a, vec2 b) {
 }
 
 vec4 aurea_main(vec2 uv) {
-    float resScale = resolution < 0.5 ? 1.8 :
-        (resolution < 1.5 ? 1.25 : (resolution < 2.5 ? 0.9 : 0.65));
+    float resScale = analysisResolution < 0.5 ? 1.8 :
+        (analysisResolution < 1.5 ? 1.25 : (analysisResolution < 2.5 ? 0.9 : 0.65));
     if (preview256 > 0.5) resScale = 1.8;
     return bk_bilateral_src(uv, guidedRadius * resScale, 28, 16.0);
 }

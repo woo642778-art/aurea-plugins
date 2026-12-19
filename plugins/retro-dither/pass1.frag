@@ -414,7 +414,7 @@ vec3 rd_paletteColor(int pal, int idx) {
     return vec3(0.0);
 }
 vec3 rd_nearest(vec3 srgb, int pal) {
-    if (useExternalPalette > 0.5 && externalPalette_connected) {
+    if ((useExternalPalette > 0.5 || pal >= 21) && externalPalette_connected) {
         vec3 best = vec3(0.0); float bestDist = 1e9;
         int count = int(clamp(floor(externalPaletteColors + 0.5), 2.0, 32.0));
         for (int i = 0; i < 32; ++i) {
@@ -427,7 +427,7 @@ vec3 rd_nearest(vec3 srgb, int pal) {
         }
         return best;
     }
-    if (pal >= 20) {
+    if (pal >= 20) {  // Adaptive Levels (and Custom without a layer)
         float levels = clamp(floor(adaptiveLevels + 0.5), 2.0, 6.0);
         return clamp(floor(clamp(srgb, 0.0, 1.0) * (levels - 1.0) + 0.5) /
                      (levels - 1.0), 0.0, 1.0);

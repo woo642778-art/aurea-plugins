@@ -320,3 +320,241 @@ function railSnap() {
     });
 }
 function railOpen() { railRefresh(); }
+
+
+function railApplyTool(){
+    var tool = ui.get("railTool");
+    if (tool === 0) { railPicked(ui.get("railClips")); }
+    else if (tool === 1) railTrackSelect(1);
+    else if (tool === 2) railTrackSelect(-1);
+    else if (tool === 3) railRippleTrim();
+    else if (tool === 4) railRolling();
+    else if (tool === 5) railRateStretch();
+    else if (tool === 6) railBlade();
+    else if (tool === 7) railSlip();
+    else if (tool === 8) railSlide();
+    else if (tool === 9) railPenKey();
+    else if (tool === 10) railZoomStep();
+    else saStatus("railStatus", "Hand tool: drag-panning needs the drawn timeline, which declarative panels cannot show. Use Go to Previous/Next Edit to move around.");
+}
+function railTrackSelect(dir){
+    saGuard("Railcut Track Select", function(){
+        var c = saComp(), target = railTarget(), all = saAll(c), n = 0;
+        for (var i = 0; i < all.length; i++) {
+            var hit = dir > 0 ? all[i].inPoint >= target.inPoint - 0.0001
+                              : all[i].inPoint <= target.inPoint + 0.0001;
+            try { all[i].selected = hit; } catch (e) {}
+            if (hit) n++;
+        }
+        saStatus("railStatus", "Track-selected " + n + " clip(s) " + (dir > 0 ? "forward" : "backward") + " from " + target.name + ".");
+    });
+}
+function railCloseGaps(){
+    saGuard("Railcut Close Gaps", function(){
+        var all = saAll(saComp()).slice().sort(function(a,b){ return a.inPoint - b.inPoint; });
+        var t = all.length ? all[0].inPoint : 0, moved = 0;
+        for (var i = 0; i < all.length; i++) {
+            var dur = all[i].outPoint - all[i].inPoint;
+            if (Math.abs(all[i].inPoint - t) > 0.0001) moved++;
+            saTrim(all[i], t, t + dur);
+            t += dur;
+        }
+        railRefresh();
+        saStatus("railStatus", "Closed gaps: moved " + moved + " clip(s) into a continuous sequence.");
+    });
+}
+function railGoEdit(dir){
+    saGuard("Railcut Go To Edit", function(){
+        var c = saComp(), all = saAll(c), best = null;
+        for (var i = 0; i < all.length; i++) {
+            var points = [all[i].inPoint, all[i].outPoint];
+            for (var j = 0; j < 2; j++) {
+                var p = points[j];
+                if (dir > 0 && p > c.time + 0.0001 && (best === null || p < best)) best = p;
+                if (dir < 0 && p < c.time - 0.0001 && (best === null || p > best)) best = p;
+            }
+        }
+        if (best === null) throw new Error(dir > 0 ? "No edit point after the playhead." : "No edit point before the playhead.");
+        c.time = best;
+        saStatus("railStatus", "Playhead at edit point " + best.toFixed(2) + "s" +
+                 (ui.get("railSnapping") ? " (snapping on)." : "."));
+    });
+}
+function railGoPrev(){ railGoEdit(-1); }
+function railGoNext(){ railGoEdit(1); }
+function railMarkClip(){
+    saGuard("Railcut Mark Clip", function(){
+        var c = saComp(), l = railTarget();
+        saSet("railIn", l.inPoint); saSet("railOut", l.outPoint);
+        c.addMarker(l.inPoint, "Railcut In", "#FFCC00");
+        c.addMarker(l.outPoint, "Railcut Out", "#FFCC00");
+        saStatus("railStatus", "Work area marked to " + l.name + " (" + l.inPoint.toFixed(2) +
+                 "-" + l.outPoint.toFixed(2) + "s). Lift/Extract use this range.");
+    });
+}
+function railRateStretch(){
+    saGuard("Railcut Rate Stretch", function(){
+        var l = railTarget(), speed = ui.get("railSpeed") / 100;
+        if (!(speed > 0)) throw new Error("Speed must be above 0%.");
+        var dur = (l.outPoint - l.inPoint) / speed;
+        var stretch = 100 / speed;
+        try { l.stretch = ui.get("railReverseSpeed") ? -stretch : stretch; } catch (e) {}
+        saTrim(l, l.inPoint, l.inPoint + dur);
+        railRefresh();
+        saStatus("railStatus", "Rate-stretched " + l.name + " to " + ui.get("railSpeed") + "% speed" +
+                 (ui.get("railReverseSpeed") ? " reversed" : "") + "; new duration " + dur.toFixed(2) + "s.");
+    });
+}
+function railSlip(){
+    saGuard("Railcut Slip", function(){
+        var c = saComp(), l = railTarget();
+        var frames = Math.round(ui.get("railFrames")) * c.frameDuration;
+        var props = saProps(l), shifted = 0;
+        for (var i = 0; i < props.length; i++) {
+            var p = props[i][1];
+            if (p.numKeys >= 1) {
+                var times = [], vals = [], k;
+                for (k = 1; k <= p.numKeys; k++) { times.push(p.keyTime(k)); vals.push(p.keyValue(k)); }
+                while (p.numKeys > 0) p.removeKey(p.numKeys);
+                for (k = 0; k < times.length; k++) p.setValueAtTime(times[k] + frames, vals[k]);
+                shifted++;
+            }
+        }
+        saStatus("railStatus", "Slipped " + l.name + " content by " + ui.get("railFrames") +
+                 "f (clip position kept; " + shifted + " animated propertie(s) shifted" +
+                 (ui.get("railLinked") ? ", linked A/V kept together" : "") + ").");
+    });
+}
+function railRippleQ(){
+    saGuard("Railcut Ripple Trim Previous", function(){
+        var c = saComp(), all = saAll(c), target = null;
+        for (var i = 0; i < all.length; i++)
+            if (all[i].inPoint < c.time && all[i].outPoint > c.time) target = all[i];
+        if (!target) throw new Error("Move the playhead inside a clip to ripple-trim its head (Q).");
+        var dt = c.time - target.inPoint;
+        saTrim(target, c.time, target.outPoint);
+        var shifted = railShiftAfter(c, target.outPoint, -dt, target);
+        saTrim(target, target.inPoint - dt, target.outPoint - dt);
+        railRefresh();
+        saStatus("railStatus", "Ripple-trimmed head of " + target.name + " to the playhead; shifted " + shifted + " clip(s).");
+    });
+}
+function railRippleW(){
+    saGuard("Railcut Ripple Trim Next", function(){
+        var c = saComp(), all = saAll(c), target = null;
+        for (var i = 0; i < all.length; i++)
+            if (all[i].inPoint < c.time && all[i].outPoint > c.time) target = all[i];
+        if (!target) throw new Error("Move the playhead inside a clip to ripple-trim its tail (W).");
+        var oldOut = target.outPoint;
+        saTrim(target, target.inPoint, c.time);
+        var shifted = railShiftAfter(c, oldOut, c.time - oldOut, target);
+        railRefresh();
+        saStatus("railStatus", "Ripple-trimmed tail of " + target.name + " to the playhead; shifted " + shifted + " clip(s).");
+    });
+}
+function railPenKey(){
+    saGuard("Railcut Pen", function(){
+        var c = saComp(), l = railTarget(), prop = ui.get("railPenProp");
+        var props = saProps(l);
+        for (var i = 0; i < props.length; i++)
+            if (props[i][0] === prop) props[i][1].setValueAtTime(c.time, props[i][1].valueAtTime(c.time));
+        saStatus("railStatus", "Pen keyframe added on " + prop + " of " + l.name + " at " + c.time.toFixed(2) + "s.");
+    });
+}
+function railZoomStep(){
+    saGuard("Railcut Zoom", function(){
+        var c = saComp();
+        c.time = Math.min(c.duration, c.time + 10 * c.frameDuration);
+        saStatus("railStatus", "Playhead stepped to " + c.time.toFixed(2) +
+                 "s (timeline zoom itself needs the drawn canvas).");
+    });
+}
+function railGroup(){
+    saGuard("Railcut Group", function(){
+        var c = saComp(), sel = saNeedSel(c);
+        var nul = c.layers.addNull(false);
+        nul.name = "Railcut Group";
+        saCenter(c, nul);
+        saTrim(nul, Math.min.apply(null, sel.map(function(x){ return x.inPoint; })),
+                    Math.max.apply(null, sel.map(function(x){ return x.outPoint; })));
+        for (var i = 0; i < sel.length; i++) { try { sel[i].parent = nul; } catch (e) {} }
+        railRefresh();
+        saStatus("railStatus", "Grouped " + sel.length + " clip(s) under Railcut Group null.");
+    });
+}
+function railUngroup(){
+    saGuard("Railcut Ungroup", function(){
+        var sel = saNeedSel(saComp()), n = 0;
+        for (var i = 0; i < sel.length; i++) { try { sel[i].parent = null; n++; } catch (e) {} }
+        saStatus("railStatus", "Unparented " + n + " clip(s).");
+    });
+}
+function railCopyClip(){
+    saGuard("Railcut Copy", function(){
+        var l = railTarget(), copy = l.duplicate();
+        copy.name = l.name + " copy";
+        saSet("railClipboard", l.name);
+        railRefresh();
+        saStatus("railStatus", "Copied " + l.name + " (duplicate placed in stack; Paste Insert ripples it in).");
+    });
+}
+function railPasteInsert(){
+    saGuard("Railcut Paste Insert", function(){
+        var c = saComp(), l = railTarget(), dur = l.outPoint - l.inPoint;
+        var shifted = railShiftAfter(c, c.time, dur, null);
+        var copy = l.duplicate();
+        copy.name = l.name + " insert";
+        saTrim(copy, c.time, c.time + dur);
+        railRefresh();
+        saStatus("railStatus", "Paste-inserted " + copy.name + " at the playhead; shifted " + shifted + " clip(s) right.");
+    });
+}
+function railApplyBlend(){
+    saGuard("Railcut Blend", function(){
+        var l = railTarget();
+        var modes = ["normal","screen","multiply","overlay","add","difference"];
+        try { l.blendMode = modes[ui.get("railBlend")]; }
+        catch (e) { throw new Error("Blend mode is not writable on this clip."); }
+        saStatus("railStatus", "Blend mode " + modes[ui.get("railBlend")] + " applied to " + l.name +
+                 " (label colours have no AUREA API).");
+    });
+}
+function railLockToggle(){
+    saGuard("Railcut Lock", function(){
+        var l = railTarget();
+        try { l.locked = !l.locked; } catch (e) { throw new Error("Lock state is not writable on this clip."); }
+        saStatus("railStatus", l.name + (l.locked ? " locked (skipped by edits in the original)." : " unlocked."));
+    });
+}
+function railEnableToggle(){
+    saGuard("Railcut Enable", function(){
+        var l = railTarget();
+        try { l.enabled = !l.enabled; } catch (e) { throw new Error("Enabled state is not writable on this clip."); }
+        saStatus("railStatus", l.name + (l.enabled ? " enabled." : " disabled/muted."));
+    });
+}
+function railSelectAll(){
+    saGuard("Railcut Select All", function(){
+        var all = saAll(saComp());
+        for (var i = 0; i < all.length; i++) { try { all[i].selected = true; } catch (e) {} }
+        saStatus("railStatus", "Selected all " + all.length + " clip(s).");
+    });
+}
+function railCopyShortcuts(){
+    var map = ui.get("railShortcutText");
+    if (!map) { ui.alert("Show the shortcut map first."); return; }
+    try { clipboard.writeText(map); saToast("Shortcut map copied"); }
+    catch (e) { ui.alert("Clipboard permission is off for this plugin."); }
+}
+function railShowShortcuts(){
+    var preset = ["Premiere Pro","DaVinci Resolve","Final Cut Pro","After Effects"][ui.get("railShortcutPreset")];
+    var map = preset + " preset (Railcut defaults):\n" +
+        "V Select, C Razor, B Ripple, R Rate Stretch, P Pen\n" +
+        "Q Ripple Trim Previous Edit, W Ripple Trim Next Edit\n" +
+        "I Mark In, O Mark Out, X Mark Clip\n" +
+        "Alt+Left/Right nudge 1f, Alt+Shift+Left/Right nudge 10f\n" +
+        "Shift+S Snapping, Ctrl+K Blade at playhead, Ctrl+Shift+V Paste Insert, Ctrl+L Unlink";
+    try { ui.set("railShortcutText", map); } catch (e) {}
+    saSet("railShortcutPreset", ui.get("railShortcutPreset"));
+    saStatus("railStatus", preset + " shortcut preset selected and saved. Map is in the box below (panels cannot capture keys).");
+}

@@ -201,7 +201,7 @@ vec3 ir_oklab2lin(vec3 q_c) {
                 -1.2684380046 * q_v.x + 2.6097574011 * q_v.y - 0.3413193965 * q_v.z,
                 -0.0041960863 * q_v.x - 0.7034186147 * q_v.y + 1.7076147010 * q_v.z);
 }
-// Interpolate two linear colours: 0 RGB, 1 OKLab, 2 HCL (hue path by q_hueDir)
+// Interpolate two linear colors: 0 RGB, 1 OKLab, 2 HCL (hue path by q_hueDir)
 vec3 ir_mix_col(vec3 q_a, vec3 q_b, float q_t, float q_space, float q_hueDir) {
     int q_s = int(floor(q_space + 0.5));
     if (q_s == 1) return ir_oklab2lin(mix(ir_lin2oklab(q_a), ir_lin2oklab(q_b), q_t));
@@ -288,7 +288,7 @@ float reka_shape_sdf(vec2 q_p, float q_radius) {
     float q_round = rounding * 0.01 * q_radius * 0.55;
     return q_d - q_round * 0.35 + q_round * 0.35 * q_edge * q_edge;
 }
-vec4 aurea_main(vec2 uv) {
+vec4 ir_core_main(vec2 uv) {
     vec2 q_px = fx_px(uv);
     vec2 q_center = fx_px(gridCenter);
     vec2 q_gridPx = aurea.layer.xy * vec2(gridWidth, gridHeight) * 0.01;
@@ -304,25 +304,44 @@ vec4 aurea_main(vec2 uv) {
         if (q_cid.x < 0.0 || q_cid.y < 0.0
             || q_cid.x >= float(columns) || q_cid.y >= float(rows)) continue;
         vec2 q_instUv = (q_cid + 0.5) / vec2(float(columns), float(rows));
-        vec2 q_noiseP = q_instUv * noiseScale + seed * 0.31;
+        vec2 q_noiseP = q_instUv * noiseScale + seed * 0.31
+                      + (noiseOffset - 0.5) * 4.0;
         float q_n1 = ir_fbm(q_noiseP + q_evo, 3);
         float q_n2 = ir_fbm(q_noiseP + vec2(9.2, 3.7) - q_evo, 3);
         float q_n3 = ir_fbm(q_noiseP + vec2(4.1, 12.9) + q_evo * 0.6, 3);
+        if (noiseMultLayer_connected && noiseLayerAmount > 0.01) {
+            float q_ml = fx_luma(fx_straight(textureLod(
+                noiseMultLayer, aurea_uv_from_layer(q_instUv), 0.0)).rgb);
+            float q_mf = mix(1.0, q_ml * 2.0, noiseLayerAmount * 0.01);
+            q_n1 *= q_mf; q_n2 *= q_mf; q_n3 *= q_mf;
+        }
         float q_hash = fx_hash(q_cid + seed * 1.53);
-        if (q_hash < visibilityNoise * 0.01 * (0.5 + 0.5 * q_n3)) continue;
+        float q_visL = fx_luma(fx_straight(
+            fx_src(aurea_uv_from_layer(q_instUv))).rgb);
+        if (q_hash < visibilityNoise * 0.01 * (0.5 + 0.5 * q_n3)
+                     + (q_visL - 0.5) * visibilityLayerFactor * 0.01)
+            continue;
         vec2 q_instPx = q_origin + (q_cid + 0.5) * q_cell;
         if (gridType > 0.5 && mod(q_cid.y, 2.0) > 0.5)
             q_instPx.x += q_cell.x * 0.5;
         vec4 q_layerCol = fx_straight(fx_src(aurea_px_to_uv(q_instPx)));
         float q_layerLuma = clamp(fx_luma(q_layerCol.rgb) * q_layerCol.a, 0.0, 1.0);
-        q_instPx += vec2(offsetXValue + q_n2 * offsetXNoise,
-                         offsetYValue + q_n3 * offsetYNoise);
-        float q_radius = max(radiusValue + q_n1 * radiusNoise
-                             + (q_layerLuma - 0.5) * radiusLayerFactor * 0.55, 0.5);
-        float q_rot = rotationValue + radians(q_n2 * rotationNoise);
+        q_instPx += vec2(offsetXValue + q_n2 * offsetXNoise
+                             + (q_layerLuma - 0.5) * offsetXLayerFactor,
+                         offsetYValue + q_n3 * offsetYNoise
+                             + (q_layerLuma - 0.5) * offsetYLayerFactor);
+        float q_radius = max(radiusValue
+                             + (q_n1 + radiusNoiseOffset * 0.01) * radiusNoise
+                             + (q_layerLuma - 0.5) * radiusLayerFactor * 0.55,
+                             0.5)
+                       * (1.0 + q_n2 * zOffsetNoise * 0.005);
+        float q_rot = rotationValue + radians(q_n2 * rotationNoise
+                      + (q_layerLuma - 0.5) * rotationLayerFactor);
         vec2 q_d = q_px - q_instPx;
         float q_ca = cos(-q_rot); float q_sa = sin(-q_rot);
-        vec2 q_local = mat2(q_ca, q_sa, -q_sa, q_ca) * q_d;
+        vec2 q_local = mat2(q_ca, q_sa, -q_sa, q_ca) * q_d
+                     / vec2(max(shapeScaleX, 5.0),
+                            max(shapeScaleY, 5.0)) * 100.0;
         float q_sdf = reka_shape_sdf(q_local, q_radius);
         float q_aa = 1.2;
         float q_cover;
@@ -333,15 +352,20 @@ vec4 aurea_main(vec2 uv) {
             q_cover = smoothstep(q_aa, -q_aa, q_sdf);
         if (q_cover <= 0.001) continue;
         float q_colorT = clamp(0.5 + q_n1 * colorNoise * 0.01
-                               + (q_layerLuma - 0.5) * 0.6, 0.0, 1.0);
+                               + (q_layerLuma - 0.5) * colorLayerFactor * 0.01,
+                       0.0, 1.0);
         vec3 q_col = ir_mix_col(fx_lin(color1.rgb), fx_lin(color2.rgb),
                                 q_colorT, 1.0, 0.0);
+        q_col = mix(q_col, fx_lin(color3.rgb),
+                    gradientAmount * 0.01 * q_instUv.y);
         if (texturedAmount > 0.01 && textureLayer_connected) {
             vec2 q_tuv = q_local / max(q_radius * 2.0, 1.0) + 0.5;
+            q_tuv.x = fract(q_tuv.x + spriteTimelineOffset * 0.01);
             vec4 q_tex = fx_straight(textureLod(textureLayer, q_tuv, 0.0));
             q_col = mix(q_col, q_tex.rgb, texturedAmount * 0.01);
         }
-        float q_alpha = clamp(alphaValue * 0.01 + q_n3 * alphaNoise * 0.01,
+        float q_alpha = clamp(alphaValue * 0.01 + q_n3 * alphaNoise * 0.01
+                              + (q_layerLuma - 0.5) * alphaLayerFactor * 0.01,
                               0.0, 1.0) * q_cover;
         q_acc.rgb += q_col * q_alpha * (1.0 - q_acc.a);
         q_acc.a += q_alpha * (1.0 - q_acc.a);
@@ -350,4 +374,34 @@ vec4 aurea_main(vec2 uv) {
     vec4 q_res = q_acc + q_src * (1.0 - q_acc.a);
     q_res.a = clamp(q_acc.a + q_src.a * (1.0 - q_acc.a), 0.0, 1.0);
     return q_res;
+}
+
+vec4 aurea_main(vec2 uv) {
+    vec2 q_tuv = uv;
+    if (v3ShowTransform > 0.5) {
+        vec2 q_l = aurea_layer_uv(uv) - 0.5;
+        float q_aspect = aurea.layer.xy.x / max(aurea.layer.xy.y, 1.0);
+        q_l.x *= q_aspect;
+        if (v3KaleidoAmt > 0.01) {
+            float q_r = length(q_l);
+            float q_a = atan(q_l.y, q_l.x);
+            float q_sector = 6.2831853 / max(float(v3KaleidoSegments), 1.0);
+            float q_ka = abs(mod(q_a, q_sector) - q_sector * 0.5);
+            vec2 q_kp = vec2(cos(q_ka), sin(q_ka)) * q_r;
+            q_l = mix(q_l, q_kp, v3KaleidoAmt * 0.01);
+        }
+        if (abs(v3SwirlAmt) > 0.01) {
+            float q_r = length(q_l);
+            float q_fall = exp(-q_r * q_r
+                               / max(v3SwirlRadius * 0.01, 0.02));
+            q_l = fx_rot(q_l, radians(v3SwirlAmt) * q_fall);
+        }
+        q_l = fx_rot(q_l, -v3Rotation) / max(v3Scale * 0.01, 0.05);
+        q_l.x /= q_aspect;
+        if (v3FlipH > 0.5) q_l.x = -q_l.x;
+        if (v3FlipV > 0.5) q_l.y = -q_l.y;
+        q_l += vec2(v3OffsetX, v3OffsetY) * 0.01;
+        q_tuv = aurea_uv_from_layer(q_l + 0.5);
+    }
+    return ir_core_main(q_tuv);
 }

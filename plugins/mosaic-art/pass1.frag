@@ -201,7 +201,7 @@ vec3 ir_oklab2lin(vec3 q_c) {
                 -1.2684380046 * q_v.x + 2.6097574011 * q_v.y - 0.3413193965 * q_v.z,
                 -0.0041960863 * q_v.x - 0.7034186147 * q_v.y + 1.7076147010 * q_v.z);
 }
-// Interpolate two linear colours: 0 RGB, 1 OKLab, 2 HCL (hue path by q_hueDir)
+// Interpolate two linear colors: 0 RGB, 1 OKLab, 2 HCL (hue path by q_hueDir)
 vec3 ir_mix_col(vec3 q_a, vec3 q_b, float q_t, float q_space, float q_hueDir) {
     int q_s = int(floor(q_space + 0.5));
     if (q_s == 1) return ir_oklab2lin(mix(ir_lin2oklab(q_a), ir_lin2oklab(q_b), q_t));
@@ -282,7 +282,7 @@ vec4 mosaic_block_color(vec2 q_origin, float q_size, mat2 q_rot, vec2 q_pivot) {
     }
     return fx_straight(q_sum * 0.25);  // unpremultiply once: no dark fringes
 }
-vec4 aurea_main(vec2 uv) {
+vec4 ir_core_main(vec2 uv) {
     vec2 q_px = fx_px(uv);
     vec2 q_pivot = fx_px(gridPivot);
     float q_ca = cos(gridRotation); float q_sa = sin(gridRotation);
@@ -290,7 +290,7 @@ vec4 aurea_main(vec2 uv) {
     mat2 q_inv = mat2(q_ca, -q_sa, q_sa, q_ca);
     vec2 q_gp = q_inv * (q_px - q_pivot);
     q_gp /= vec2(max(gridScaleX, 1.0), max(gridScaleY, 1.0)) * 0.01;
-    // quadtree unite: largest block whose colour variance is under threshold
+    // quadtree unite: largest block whose color variance is under threshold
     float q_size = baseSize;
     vec2 q_origin = floor(q_gp / q_size) * q_size;
     vec4 q_mean = mosaic_block_color(q_origin, q_size, q_rot, q_pivot);
@@ -324,26 +324,67 @@ vec4 aurea_main(vec2 uv) {
     vec2 q_offset = q_offDir * (cellOffsetFactor * (q_ramp - 0.5)
                     + cellOffsetAnimate * sin(aurea.time.x * 0.7
                     + q_ramp * 6.2831853) * 0.25);
-    vec2 q_centered = (q_local - 0.5) / max(q_scale, 0.02) + 0.5;
-    float q_inside = step(0.0, q_centered.x) * step(q_centered.x, 1.0)
-                   * step(0.0, q_centered.y) * step(q_centered.y, 1.0);
+    if (cellScaleLayer_connected) {
+        float q_sl = fx_luma(fx_straight(
+            textureLod(cellScaleLayer, uv, 0.0)).rgb);
+        q_scale *= 1.0 + (q_sl - 0.5) * cellScaleLayerFactor * 0.02;
+    }
+    q_offset *= mix(1.0, clamp(cellOffsetRamp(q_ramp), 0.0, 1.5),
+                    cellOffsetRampAmount * 0.01);
+    q_offset += q_offDir * ((q_hash - 0.5) * cellOffsetRandomize
+                + cellOffsetRowsDelay * 0.4
+                  * sin(aurea.time.x * 0.7 + q_ramp * 12.566));
+    vec2 q_centered = (q_local - 0.5) / max(q_scale, 0.02) + 0.5
+                    - q_offset / max(q_size, 1.0);
+    float q_aaW = 0.002 + antiAliasing * 0.0006;
+    float q_inside = smoothstep(-q_aaW, q_aaW, q_centered.x)
+                   * smoothstep(1.0 + q_aaW, 1.0 - q_aaW, q_centered.x)
+                   * smoothstep(-q_aaW, q_aaW, q_centered.y)
+                   * smoothstep(1.0 + q_aaW, 1.0 - q_aaW, q_centered.y);
     // truchet: random 90-degree rotation of tile content
     vec2 q_tileUv = q_centered;
     if (truchetAmount > 0.01 && q_hash < truchetAmount * 0.01)
         q_tileUv = vec2(q_tileUv.y, 1.0 - q_tileUv.x);
+    q_tileUv += vec2(tileOffsetXValue, tileOffsetYValue) * 0.01
+              + (fx_hash2(q_cellId + seed * 3.3) - 0.5)
+                * tileOffsetRandomize * 0.01;
+    {
+        float q_tr = tileRotationOffset
+                   + radians((q_hash - 0.5) * tileRotationRandomize);
+        q_tileUv = vec2(0.5) + fx_rot(q_tileUv - 0.5, q_tr);
+    }
     vec2 q_cellCenterWorld = q_pivot + q_rot * ((q_origin + q_size * 0.5)
                              * vec2(gridScaleX, gridScaleY) * 0.01) + q_offset;
     int q_type = int(floor(tileType + 0.5));
     vec4 q_tile = q_mean;
     if (q_type == 0) {
         if (textureLayer_connected) {
-            q_tile = fx_straight(textureLod(textureLayer, q_tileUv, 0.0));
-            q_tile.rgb *= 0.35 + q_mean.rgb * 1.3;
+            vec2 q_tuv2 = q_tileUv;
+            if (tileTextureType > 0.5) {
+                float q_idx = q_luma * tileIndexSourceFactor * 0.01
+                            + tileIndexOffset * 0.01
+                            + (q_hash - 0.5) * tileIndexRandomize * 0.01;
+                q_tuv2 = vec2(fract(q_tileUv.x + q_idx), q_tileUv.y);
+            }
+            q_tile = fx_straight(textureLod(textureLayer, q_tuv2, 0.0));
+            if (tileBlendMode < 0.5) q_tile.rgb *= 0.35 + q_mean.rgb * 1.3;
             q_tile.a = q_mean.a;
         }
     } else if (q_type == 1) {
-        float q_r = length(q_centered - 0.5) * 2.0;
+        float q_r = length(q_centered - 0.5) * 2.0
+                  + ir_fbm(q_centered * colorCircleNoiseScale + q_hash * 9.0, 3)
+                    * colorCircleNoiseAmplitude * 0.008;
         float q_circle = smoothstep(1.0, 0.92, q_r / max(0.25 + q_luma * 0.75, 0.05));
+        float q_ring = floor(clamp(q_r, 0.0, 0.999) * float(colorCircleCount));
+        int q_im = int(floor(colorCircleInvertMode + 0.5));
+        if (q_im == 1) q_ring = float(colorCircleCount) - 1.0 - q_ring;
+        if (q_im == 2 && mod(q_cellId.x + q_cellId.y, 2.0) > 0.5)
+            q_ring = float(colorCircleCount) - 1.0 - q_ring;
+        vec3 q_chsv = fx_rgb2hsv(max(q_mean.rgb, vec3(0.0)));
+        q_chsv.x = fract(q_chsv.x + colorCircleMaxOffset / 360.0
+                         * (q_ring / max(float(colorCircleCount) - 1.0, 1.0)
+                            - 0.5));
+        q_tile.rgb = fx_hsv2rgb(q_chsv);
         q_tile.a *= q_circle;
         q_inside *= q_circle;
     } else if (q_type == 2) {
@@ -372,10 +413,48 @@ vec4 aurea_main(vec2 uv) {
                      + q_rot * (q_warp * q_size));
         q_tile = fx_straight(fx_src(q_suv));
     }
+    if (tileShutterAmount > 0.01) {
+        float q_sang = atan(q_centered.y - 0.5, q_centered.x - 0.5)
+                     / 6.2831853 + 0.5;
+        q_inside *= smoothstep(tileShutterAmount * 0.01 + 0.02,
+                               tileShutterAmount * 0.01 - 0.02, q_sang);
+    }
     q_tile.rgb = mix(vec3(fx_luma(q_tile.rgb)), q_tile.rgb,
                      tileSaturation * 0.01);
     vec4 q_gap = vec4(fx_lin(gapColor.rgb), 1.0);
     vec4 q_back = mix(fx_straight(fx_src(uv)), q_gap, gapColorAmount * 0.01);
     vec4 q_res = mix(q_back, q_tile, clamp(q_inside, 0.0, 1.0));
+    if (renderBlendMode > 0.5)
+        q_res.rgb += fx_straight(fx_src(uv)).rgb * clamp(q_inside, 0.0, 1.0);
     return fx_out(vec4(max(q_res.rgb, vec3(0.0)), clamp(q_res.a, 0.0, 1.0)));
+}
+
+vec4 aurea_main(vec2 uv) {
+    vec2 q_tuv = uv;
+    if (v3ShowTransform > 0.5) {
+        vec2 q_l = aurea_layer_uv(uv) - 0.5;
+        float q_aspect = aurea.layer.xy.x / max(aurea.layer.xy.y, 1.0);
+        q_l.x *= q_aspect;
+        if (v3KaleidoAmt > 0.01) {
+            float q_r = length(q_l);
+            float q_a = atan(q_l.y, q_l.x);
+            float q_sector = 6.2831853 / max(float(v3KaleidoSegments), 1.0);
+            float q_ka = abs(mod(q_a, q_sector) - q_sector * 0.5);
+            vec2 q_kp = vec2(cos(q_ka), sin(q_ka)) * q_r;
+            q_l = mix(q_l, q_kp, v3KaleidoAmt * 0.01);
+        }
+        if (abs(v3SwirlAmt) > 0.01) {
+            float q_r = length(q_l);
+            float q_fall = exp(-q_r * q_r
+                               / max(v3SwirlRadius * 0.01, 0.02));
+            q_l = fx_rot(q_l, radians(v3SwirlAmt) * q_fall);
+        }
+        q_l = fx_rot(q_l, -v3Rotation) / max(v3Scale * 0.01, 0.05);
+        q_l.x /= q_aspect;
+        if (v3FlipH > 0.5) q_l.x = -q_l.x;
+        if (v3FlipV > 0.5) q_l.y = -q_l.y;
+        q_l += vec2(v3OffsetX, v3OffsetY) * 0.01;
+        q_tuv = aurea_uv_from_layer(q_l + 0.5);
+    }
+    return ir_core_main(q_tuv);
 }

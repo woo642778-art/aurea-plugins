@@ -1,7 +1,7 @@
 {
   "aureaPlugin": 3.1,
   "id": "community.jake-in-motion.railcut",
-  "version": "1.1.0",
+  "version": "2.0.0",
   "author": "aurea-plugins (independent implementation)",
   "name": {
     "en": "Railcut",
@@ -14,6 +14,9 @@
   "category": "Railcut Editing",
   "kind": "panel",
   "script": "main.js",
+  "permissions": {
+    "clipboard": true
+  },
   "ui": {
     "panels": [
       {
@@ -289,6 +292,314 @@
                     "id": "railNote",
                     "type": "label",
                     "text": "AUREA panels are declarative, so clips are a list rather than a drawn timeline; every edit above is real."
+                  }
+                ]
+              },
+              {
+                "id": "railTabTools",
+                "type": "section",
+                "title": "Tool Palette",
+                "collapsed": false,
+                "children": [
+                  {
+                    "id": "railTool",
+                    "type": "choice",
+                    "label": "Active Tool",
+                    "options": [
+                      "Select",
+                      "Track Select Forward",
+                      "Track Select Back",
+                      "Ripple Edit",
+                      "Rolling Edit",
+                      "Rate Stretch",
+                      "Razor / Blade",
+                      "Slip",
+                      "Slide",
+                      "Pen (keyframe)",
+                      "Zoom (step playhead)",
+                      "Hand (pan note)"
+                    ],
+                    "default": 0
+                  },
+                  {
+                    "id": "railApplyToolBtn",
+                    "type": "button",
+                    "label": "Apply Tool to Picked Clip",
+                    "onClick": "railApplyTool",
+                    "style": "primary"
+                  },
+                  {
+                    "id": "railSnapping",
+                    "type": "toggle",
+                    "label": "Snapping",
+                    "default": true
+                  },
+                  {
+                    "id": "railLinked",
+                    "type": "toggle",
+                    "label": "Linked A/V (edit together)",
+                    "default": true
+                  },
+                  {
+                    "id": "railRowT1",
+                    "type": "row",
+                    "children": [
+                      {
+                        "id": "railCloseGapsBtn",
+                        "type": "button",
+                        "label": "Close Gaps",
+                        "onClick": "railCloseGaps",
+                        "style": "secondary"
+                      },
+                      {
+                        "id": "railGoPrevBtn",
+                        "type": "button",
+                        "label": "Go to Previous Edit",
+                        "onClick": "railGoPrev",
+                        "style": "secondary"
+                      }
+                    ]
+                  },
+                  {
+                    "id": "railRowT2",
+                    "type": "row",
+                    "children": [
+                      {
+                        "id": "railGoNextBtn",
+                        "type": "button",
+                        "label": "Go to Next Edit",
+                        "onClick": "railGoNext",
+                        "style": "secondary"
+                      },
+                      {
+                        "id": "railMarkClipBtn",
+                        "type": "button",
+                        "label": "Mark Clip (X)",
+                        "onClick": "railMarkClip",
+                        "style": "secondary"
+                      }
+                    ]
+                  }
+                ]
+              },
+              {
+                "id": "railTabSpeed",
+                "type": "section",
+                "title": "Slip / Rate Stretch / Speed",
+                "collapsed": false,
+                "children": [
+                  {
+                    "id": "railSpeed",
+                    "type": "slider",
+                    "label": "Speed",
+                    "default": 100,
+                    "min": 10,
+                    "max": 400,
+                    "unit": "%",
+                    "step": 1
+                  },
+                  {
+                    "id": "railReverseSpeed",
+                    "type": "toggle",
+                    "label": "Reverse Speed",
+                    "default": false
+                  },
+                  {
+                    "id": "railRowT3",
+                    "type": "row",
+                    "children": [
+                      {
+                        "id": "railRateStretchBtn",
+                        "type": "button",
+                        "label": "Rate Stretch Clip",
+                        "onClick": "railRateStretch",
+                        "style": "primary"
+                      },
+                      {
+                        "id": "railSlipBtn",
+                        "type": "button",
+                        "label": "Slip Clip",
+                        "onClick": "railSlip",
+                        "style": "secondary"
+                      }
+                    ]
+                  },
+                  {
+                    "id": "railRowT4",
+                    "type": "row",
+                    "children": [
+                      {
+                        "id": "railRippleQBtn",
+                        "type": "button",
+                        "label": "Ripple Trim Prev (Q)",
+                        "onClick": "railRippleQ",
+                        "style": "secondary"
+                      },
+                      {
+                        "id": "railRippleWBtn",
+                        "type": "button",
+                        "label": "Ripple Trim Next (W)",
+                        "onClick": "railRippleW",
+                        "style": "secondary"
+                      }
+                    ]
+                  },
+                  {
+                    "id": "railPenProp",
+                    "type": "choice",
+                    "label": "Pen Keyframe Property",
+                    "options": [
+                      "Position",
+                      "Scale",
+                      "Rotation",
+                      "Opacity",
+                      "Anchor Point"
+                    ],
+                    "default": 0
+                  },
+                  {
+                    "id": "railPenBtn",
+                    "type": "button",
+                    "label": "Pen: Keyframe at Playhead",
+                    "onClick": "railPenKey",
+                    "style": "secondary"
+                  }
+                ]
+              },
+              {
+                "id": "railTabTracks",
+                "type": "section",
+                "title": "Tracks, Groups & Shortcuts",
+                "collapsed": false,
+                "children": [
+                  {
+                    "id": "railRowT5",
+                    "type": "row",
+                    "children": [
+                      {
+                        "id": "railGroupBtn",
+                        "type": "button",
+                        "label": "Group Selected Clips",
+                        "onClick": "railGroup",
+                        "style": "secondary"
+                      },
+                      {
+                        "id": "railUngroupBtn",
+                        "type": "button",
+                        "label": "Ungroup (unparent)",
+                        "onClick": "railUngroup",
+                        "style": "secondary"
+                      }
+                    ]
+                  },
+                  {
+                    "id": "railRowT6",
+                    "type": "row",
+                    "children": [
+                      {
+                        "id": "railCopyBtn",
+                        "type": "button",
+                        "label": "Copy Clip (duplicate)",
+                        "onClick": "railCopyClip",
+                        "style": "secondary"
+                      },
+                      {
+                        "id": "railPasteInsertBtn",
+                        "type": "button",
+                        "label": "Paste Insert (ripple)",
+                        "onClick": "railPasteInsert",
+                        "style": "secondary"
+                      }
+                    ]
+                  },
+                  {
+                    "id": "railBlend",
+                    "type": "choice",
+                    "label": "Clip Blend Mode",
+                    "options": [
+                      "Normal",
+                      "Screen",
+                      "Multiply",
+                      "Overlay",
+                      "Add",
+                      "Difference"
+                    ],
+                    "default": 0
+                  },
+                  {
+                    "id": "railRowT7",
+                    "type": "row",
+                    "children": [
+                      {
+                        "id": "railBlendBtn",
+                        "type": "button",
+                        "label": "Apply Blend Mode",
+                        "onClick": "railApplyBlend",
+                        "style": "secondary"
+                      },
+                      {
+                        "id": "railTrackLockBtn",
+                        "type": "button",
+                        "label": "Lock/Unlock Clip",
+                        "onClick": "railLockToggle",
+                        "style": "secondary"
+                      }
+                    ]
+                  },
+                  {
+                    "id": "railRowT8",
+                    "type": "row",
+                    "children": [
+                      {
+                        "id": "railMuteBtn",
+                        "type": "button",
+                        "label": "Enable/Disable Clip",
+                        "onClick": "railEnableToggle",
+                        "style": "secondary"
+                      },
+                      {
+                        "id": "railSelectAllBtn",
+                        "type": "button",
+                        "label": "Select All Clips",
+                        "onClick": "railSelectAll",
+                        "style": "secondary"
+                      }
+                    ]
+                  },
+                  {
+                    "id": "railShortcutPreset",
+                    "type": "choice",
+                    "label": "Keyboard Shortcut Preset",
+                    "options": [
+                      "Premiere Pro",
+                      "DaVinci Resolve",
+                      "Final Cut Pro",
+                      "After Effects"
+                    ],
+                    "default": 0
+                  },
+                  {
+                    "id": "railShortcutsBtn",
+                    "type": "button",
+                    "label": "Show Shortcut Map",
+                    "onClick": "railShowShortcuts",
+                    "style": "secondary"
+                  },
+                  {
+                    "id": "railShortcutText",
+                    "type": "text",
+                    "label": "Shortcut Map",
+                    "default": "",
+                    "placeholder": "",
+                    "multiline": true,
+                    "maxLength": 2000
+                  },
+                  {
+                    "id": "railCopyShortcutsBtn",
+                    "type": "button",
+                    "label": "Copy Shortcut Map",
+                    "onClick": "railCopyShortcuts",
+                    "style": "secondary"
                   }
                 ]
               }

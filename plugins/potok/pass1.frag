@@ -201,7 +201,7 @@ vec3 ir_oklab2lin(vec3 q_c) {
                 -1.2684380046 * q_v.x + 2.6097574011 * q_v.y - 0.3413193965 * q_v.z,
                 -0.0041960863 * q_v.x - 0.7034186147 * q_v.y + 1.7076147010 * q_v.z);
 }
-// Interpolate two linear colours: 0 RGB, 1 OKLab, 2 HCL (hue path by q_hueDir)
+// Interpolate two linear colors: 0 RGB, 1 OKLab, 2 HCL (hue path by q_hueDir)
 vec3 ir_mix_col(vec3 q_a, vec3 q_b, float q_t, float q_space, float q_hueDir) {
     int q_s = int(floor(q_space + 0.5));
     if (q_s == 1) return ir_oklab2lin(mix(ir_lin2oklab(q_a), ir_lin2oklab(q_b), q_t));
@@ -301,13 +301,15 @@ float potok_height(vec2 q_p, float q_evo) {
                 + noiseBrightness * 0.01, 0.0, 1.0);
     return q_h;
 }
-vec4 aurea_main(vec2 uv) {
+vec4 ir_core_main(vec2 uv) {
     vec2 q_luv = aurea_layer_uv(uv);
     float q_aspect = aurea.layer.xy.x / max(aurea.layer.xy.y, 1.0);
     float q_time = aurea.time.x;
-    float q_evo = evolution * 0.02 * (loopEvolution > 0.5
-                  ? sin(q_time * 0.45) * 2.2 : q_time * 0.35);
-    vec2 q_p = (q_luv - noiseOffset) * vec2(q_aspect, 1.0) * noiseScale
+    float q_evo = evolution * 0.02 * noiseSpeed * 0.01
+                  * (loopEvolution > 0.5
+                     ? sin(q_time * 0.45) * 2.2 : q_time * 0.35);
+    vec2 q_p = (q_luv - noiseOffset)
+             * vec2(q_aspect, noiseScaleY * 0.01) * noiseScale
              + seed * 0.43;
     float q_h = potok_height(q_p, q_evo);
     vec2 q_grad = vec2(0.0);
@@ -318,9 +320,11 @@ vec4 aurea_main(vec2 uv) {
         float q_hy = potok_height(q_p + vec2(0.0, q_e), q_evo);
         q_grad = vec2(q_hx - q_h, q_hy - q_h) / max(q_e, 1e-4);
     }
-    float q_t = q_h * gradientScale * 0.01 + gradientOffset * 0.01;
+    float q_gbase = gradientScaleBase * 0.01;
+    float q_t = q_gbase + (q_h - q_gbase) * gradientScale * 0.01
+              + gradientOffset * 0.01;
     if (gradientRandomize > 0.01) {
-        float q_band = floor(q_t * 9.0);
+        float q_band = floor(q_t * gradientRandomizeFrequency);
         q_t += (fx_hash(vec2(q_band, seed)) - 0.5) * gradientRandomize * 0.006;
     }
     q_t = gradientLoop > 0.5 ? fract(q_t) : clamp(q_t, 0.0, 1.0);
@@ -329,43 +333,68 @@ vec4 aurea_main(vec2 uv) {
     if (q_cm == 1 && multiplyLayer_connected) {
         q_col = fx_straight(textureLod(multiplyLayer, vec2(q_t, 0.5), 0.0)).rgb;
     } else if (q_cm == 2 && multiplyLayer_connected) {
-        vec2 q_refl = clamp(q_luv + q_grad * 0.055, 0.0, 1.0);
+        vec2 q_refl = clamp(q_luv + q_grad * 0.055
+                            * reflectionScale * 0.01, 0.0, 1.0);
         q_col = fx_straight(textureLod(multiplyLayer,
                                        aurea_uv_from_layer(q_refl), 0.0)).rgb;
         q_col *= 0.75 + q_h * 0.6;
     } else if (q_cm == 3 && multiplyLayer_connected) {
-        vec2 q_refr = clamp(q_luv - q_grad * 0.035, 0.0, 1.0);
+        vec2 q_refr = clamp(q_luv - q_grad * 0.035
+                            * reflectionScale * 0.01, 0.0, 1.0);
         q_col = fx_straight(textureLod(multiplyLayer,
                                        aurea_uv_from_layer(q_refr), 0.0)).rgb;
     } else {
         q_col = ir_grad5(q_t, fx_lin(color1.rgb), fx_lin(color2.rgb),
                          fx_lin(color3.rgb), fx_lin(color4.rgb),
-                         fx_lin(color5.rgb), 1.0, 0.0);
+                         fx_lin(color5.rgb), gradientInterpolation, 0.0);
     }
     float q_alpha = 1.0;
     if (multiplyLayer_connected && q_cm == 0) {
         vec4 q_m = fx_straight(textureLod(multiplyLayer, uv, 0.0));
-        q_col = mix(q_col, q_col * q_m.rgb * 2.2, multiplyAmount * 0.01);
+        vec3 q_mrgb = layerLightnessInvert > 0.5
+            ? vec3(1.0 - fx_luma(q_m.rgb)) : q_m.rgb;
+        q_col = mix(q_col, q_col * q_mrgb * 2.2 * layerMultiplierValue * 0.01,
+                    multiplyAmount * 0.01);
         q_alpha *= mix(1.0, q_m.a, multiplyAmount * 0.01);
     }
     if (addLayer_connected) {
         vec4 q_a = fx_straight(textureLod(addLayer, uv, 0.0));
         q_col += q_a.rgb * q_a.a * addAmount * 0.01;
     }
+    if (drawNoise < 0.5) { q_col = vec3(0.0); q_alpha *= 0.2; }
     // isolines over the height field, width corrected by gradient magnitude
-    if (linesAmount > 0.01) {
-        float q_lines = q_h * float(linesCount);
+    if (linesAmount > 0.01 && drawLines > 0.5) {
+        float q_loff = linesOffset * 0.01 * float(linesCount);
+        float q_lines = q_h * float(linesCount)
+                      + (linesOffsetLoop > 0.5 ? fract(q_loff) : q_loff);
         if (linesRandomize > 0.01)
             q_lines += ir_fbm(q_p * 2.2 + seed, 3) * linesRandomize * 0.012;
         float q_frac = abs(fract(q_lines) - 0.5);
         float q_gradMag = max(length(q_grad), 0.05);
-        float q_widthH = linesWidth * 0.5 / max(aurea.layer.xy.y, 1.0)
+        float q_wRand = 1.0 + (fx_hash(vec2(floor(q_lines), seed)) - 0.5)
+                        * linesWidthRandomize * 0.02;
+        float q_widthH = linesWidth * q_wRand * 0.5
+                       / max(aurea.layer.xy.y, 1.0)
                        * noiseScale * q_gradMag * float(linesCount);
         float q_line = smoothstep(0.5, 0.5 - max(q_widthH, 0.012), q_frac);
-        float q_noiseA = 1.0 - linesAlphaNoise * 0.01
-                       * (0.5 + 0.5 * ir_fbm(q_p * 5.0 - q_evo, 3));
-        float q_la = q_line * linesAmount * 0.01 * clamp(q_noiseA, 0.0, 1.0);
-        vec3 q_lc = fx_lin(linesColor.rgb);
+        float q_an = 0.5 + 0.5 * ir_noise_type(
+            q_p * alphaNoiseScale * (0.5 + float(alphaNoiseComplexity) * 0.125),
+            alphaNoiseType,
+            alphaNoiseEvolution * 0.05
+            + (fx_hash(vec2(floor(q_lines), seed + 2.0)) - 0.5)
+              * alphaNoiseRandomize * 0.05);
+        float q_noiseA = mix(1.0,
+            smoothstep(alphaNoiseThreshold * 0.01 - 0.18,
+                       alphaNoiseThreshold * 0.01 + 0.18, q_an),
+            linesAlphaNoise * 0.01);
+        float q_la = q_line * linesAmount * 0.01 * linesAlpha * 0.01
+                   * clamp(q_noiseA, 0.0, 1.0);
+        vec3 q_lhsv = fx_rgb2hsv(fx_lin(linesColor.rgb));
+        q_lhsv.x = fract(q_lhsv.x + (linesGradientOffset
+            + (fx_hash(vec2(floor(q_lines), seed + 5.0)) - 0.5)
+              * linesGradientRandomize * 1.8)
+            * linesGradientScale * 0.01 / 360.0);
+        vec3 q_lc = fx_hsv2rgb(q_lhsv);
         int q_lb = int(floor(linesBlendMode + 0.5));
         if (q_lb == 1) q_col += q_lc * q_la * 1.6;
         else if (q_lb == 2) q_col = mix(q_col, q_col * q_lc * 2.0, q_la);
@@ -375,4 +404,34 @@ vec4 aurea_main(vec2 uv) {
         q_alpha *= smoothstep(alphaThreshold * 0.01 - 0.04,
                               alphaThreshold * 0.01 + 0.04, q_h);
     return fx_out(vec4(max(q_col, vec3(0.0)), clamp(q_alpha, 0.0, 1.0)));
+}
+
+vec4 aurea_main(vec2 uv) {
+    vec2 q_tuv = uv;
+    if (v3ShowTransform > 0.5) {
+        vec2 q_l = aurea_layer_uv(uv) - 0.5;
+        float q_aspect = aurea.layer.xy.x / max(aurea.layer.xy.y, 1.0);
+        q_l.x *= q_aspect;
+        if (v3KaleidoAmt > 0.01) {
+            float q_r = length(q_l);
+            float q_a = atan(q_l.y, q_l.x);
+            float q_sector = 6.2831853 / max(float(v3KaleidoSegments), 1.0);
+            float q_ka = abs(mod(q_a, q_sector) - q_sector * 0.5);
+            vec2 q_kp = vec2(cos(q_ka), sin(q_ka)) * q_r;
+            q_l = mix(q_l, q_kp, v3KaleidoAmt * 0.01);
+        }
+        if (abs(v3SwirlAmt) > 0.01) {
+            float q_r = length(q_l);
+            float q_fall = exp(-q_r * q_r
+                               / max(v3SwirlRadius * 0.01, 0.02));
+            q_l = fx_rot(q_l, radians(v3SwirlAmt) * q_fall);
+        }
+        q_l = fx_rot(q_l, -v3Rotation) / max(v3Scale * 0.01, 0.05);
+        q_l.x /= q_aspect;
+        if (v3FlipH > 0.5) q_l.x = -q_l.x;
+        if (v3FlipV > 0.5) q_l.y = -q_l.y;
+        q_l += vec2(v3OffsetX, v3OffsetY) * 0.01;
+        q_tuv = aurea_uv_from_layer(q_l + 0.5);
+    }
+    return ir_core_main(q_tuv);
 }

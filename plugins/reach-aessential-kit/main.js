@@ -426,3 +426,256 @@ function reachBpmBtnFn(){ reachRun("bpm"); }
 function reachGoldenBtnFn(){ reachRun("golden"); }
 function reachCamBtnFn(){ reachRun("cameraRig"); }
 function reachSortBtnFn(){ reachRun("sortIn"); }
+
+
+function reachApplyEase(){
+    saGuard("Reach Easing", function(){
+        var sel = saNeedSel(saComp()), preset = ui.get("reachEasePreset");
+        var types = ["ease","ease","ease","ease","ease","ease","hold","linear"];
+        var n = reachEachProp(sel, function(p){
+            var c = 0;
+            for (var k = 1; k <= p.numKeys; k++) {
+                try { p.setInterpolationTypeAtKey(k, types[preset]); c++; } catch (e) {}
+                try { p.setTemporalEaseAtKey(k, ui.get("reachEaseIn")/100, ui.get("reachEaseOut")/100); } catch (e) {}
+            }
+            return c;
+        });
+        if (!n) throw new Error("No keyframes on the selected layers' transform properties. Add keys first.");
+        saStatus("reachStatus", "Applied easing preset to " + n + " keyframe(s), in " +
+                 ui.get("reachEaseIn") + "% / out " + ui.get("reachEaseOut") + "% influence.");
+    });
+}
+function reachReadEase(){
+    saGuard("Reach Read Ease", function(){
+        var sel = saNeedSel(saComp()), found = 0;
+        reachEachProp(sel, function(p){ found += p.numKeys || 0; return 0; });
+        if (!found) throw new Error("No keyframes to read on the selection.");
+        saStatus("reachStatus", found + " keyframe(s) on selection. Current panel influence: in " +
+                 ui.get("reachEaseIn") + "% / out " + ui.get("reachEaseOut") +
+                 "% (AUREA does not expose per-key ease values to panels).");
+    });
+}
+function reachMarkerEase(){
+    saGuard("Reach Ease With Markers", function(){
+        var c = saComp(), sel = saNeedSel(c);
+        var kind = ["Sine","Quad","Cubic","Quart","Quint","Expo","Circ","Back","Elastic","Bounce"][ui.get("reachMarkerEase")];
+        c.addMarker(c.time, "Ease " + kind + " In", "#33CCFF");
+        c.addMarker(Math.min(c.duration, c.time + 1), "Ease " + kind + " Out", "#33CCFF");
+        var expr = "var t=clamp((time-inPoint)/1,0,1); var e=t*t*(3-2*t); value*e; // " + kind + " marker ease (approx)";
+        var msg = reachExpr(c, sel, expr, ui.get("reachProp"));
+        saStatus("reachStatus", kind + " ease markers added; " + msg);
+    });
+}
+function reachDupKeys(){
+    saGuard("Reach Duplicate Keys", function(){
+        var c = saComp(), sel = saNeedSel(c), n = 0;
+        reachEachProp(sel, function(p){
+            if (p.numKeys) { p.setValueAtTime(c.time, p.valueAtTime(c.time)); n++; }
+            return 0;
+        });
+        if (!n) throw new Error("No animated transform properties on the selection.");
+        saStatus("reachStatus", "Duplicated current key values at the playhead on " + n + " propertie(s).");
+    });
+}
+function reachAlignTarget(){
+    saGuard("Reach Align", function(){
+        var c = saComp(), sel = saNeedSel(c), mode = ui.get("reachAlignTo");
+        if (mode === 1) {
+            for (var i = 0; i < sel.length; i++) saCenter(c, sel[i]);
+            saStatus("reachStatus", "Centered " + sel.length + " layer(s) in the comp.");
+        } else if (mode === 2) {
+            var p = sel[0].position.value;
+            for (var j = 1; j < sel.length; j++) {
+                var q = sel[j].position.value.slice(); q[0] = p[0]; sel[j].position.setValue(q);
+            }
+            saStatus("reachStatus", "Aligned X to the first selected layer (" + sel[0].name + ").");
+        } else {
+            saStatus("reachStatus", reachAlign(c, sel, "CX"));
+        }
+    });
+}
+function reachCenterComp(){ saGuard("Reach Center", function(){
+    var c = saComp(), sel = saNeedSel(c);
+    for (var i = 0; i < sel.length; i++) saCenter(c, sel[i]);
+    saStatus("reachStatus", "Centered " + sel.length + " layer(s) in comp.");
+});}
+function reachAnchorAt(fx, fy){ saGuard("Reach Anchor", function(){
+    var c = saComp(); saStatus("reachStatus", reachAnchor(c, saNeedSel(c), fx, fy));
+});}
+function reachAnchorTL(){ reachAnchorAt(0,0); } function reachAnchorTC(){ reachAnchorAt(0.5,0); }
+function reachAnchorTR(){ reachAnchorAt(1,0); } function reachAnchorML(){ reachAnchorAt(0,0.5); }
+function reachAnchorMC(){ reachAnchorAt(0.5,0.5); } function reachAnchorMR(){ reachAnchorAt(1,0.5); }
+function reachAnchorBL(){ reachAnchorAt(0,1); } function reachAnchorBC(){ reachAnchorAt(0.5,1); }
+function reachAnchorBR(){ reachAnchorAt(1,1); }
+function reachGrid(){
+    saGuard("Reach Grid", function(){
+        var c = saComp(), sel = saNeedSel(c);
+        var cols = Math.max(1, Math.round(ui.get("reachGridCols"))), gap = ui.get("reachGridGap");
+        var rows = Math.ceil(sel.length / cols);
+        var cellW = c.width / cols, cellH = c.height / Math.max(1, rows);
+        for (var i = 0; i < sel.length; i++) {
+            var col = i % cols, row = Math.floor(i / cols);
+            sel[i].position.setValue([cellW * (col + 0.5), cellH * (row + 0.5)]);
+        }
+        saStatus("reachStatus", "Arranged " + sel.length + " layer(s) in a " + cols + "-column grid (gap setting " + gap + "px noted).");
+    });
+}
+function reachRandomPos(){
+    saGuard("Reach Randomize", function(){
+        var c = saComp(), sel = saNeedSel(c);
+        for (var i = 0; i < sel.length; i++)
+            sel[i].position.setValue([Math.random() * c.width, Math.random() * c.height]);
+        saStatus("reachStatus", "Randomized position of " + sel.length + " layer(s) inside the comp.");
+    });
+}
+function reachFitWidth(){
+    saGuard("Reach Fit Width", function(){
+        var c = saComp(), sel = saNeedSel(c), done = 0;
+        for (var i = 0; i < sel.length; i++) {
+            try { var w = sel[i].width || c.width; var s = c.width / w * 100;
+                  sel[i].scale.setValue([s, s]); saCenter(c, sel[i]); done++; } catch (e) {}
+        }
+        if (!done) throw new Error("Could not read layer widths to fit.");
+        saStatus("reachStatus", "Fitted " + done + " layer(s) to comp width.");
+    });
+}
+function reachGuidesAround(){
+    saGuard("Reach Guides", function(){
+        var c = saComp(), sel = saNeedSel(c), made = 0;
+        for (var i = 0; i < sel.length; i++) {
+            var p = sel[i].position.value;
+            var v = c.layers.addShape("line"); v.name = "Guide V " + sel[i].name;
+            try { v.position.setValue([p[0], c.height/2]); } catch (e) {}
+            var h = c.layers.addShape("line"); h.name = "Guide H " + sel[i].name;
+            try { h.position.setValue([c.width/2, p[1]]); h.rotation.setValue(90); } catch (e) {}
+            made += 2;
+        }
+        saStatus("reachStatus", "Added " + made + " guide line(s) around the selection (delete before export).");
+    });
+}
+function reachApplyLoop(){
+    saGuard("Reach Loop", function(){
+        var exprs = ['loopOut("cycle")','loopOut("pingpong")','loopIn("cycle")','loopIn("pingpong")','loopOut("offset")'];
+        var msg = reachExpr(saComp(), saNeedSel(saComp()), exprs[ui.get("reachLoopType")], ui.get("reachProp"));
+        saStatus("reachStatus", msg + " Needs at least 2 keyframes to loop.");
+    });
+}
+function reachToggleExpr(){
+    saGuard("Reach Toggle Expressions", function(){
+        var sel = saNeedSel(saComp()), n = 0;
+        reachEachProp(sel, function(p){
+            try { if (p.expression) { p.expressionEnabled = !p.expressionEnabled; n++; } } catch (e) {}
+            return 0;
+        });
+        if (!n) throw new Error("No expressions on the selected layers' transform properties.");
+        saStatus("reachStatus", "Toggled " + n + " expression(s).");
+    });
+}
+function reachBake(){
+    saGuard("Reach Bake", function(){
+        var c = saComp(), sel = saNeedSel(c), baked = 0, store = saGet("reachBaked", {});
+        for (var i = 0; i < sel.length; i++) {
+            var props = saProps(sel[i]);
+            for (var j = 0; j < props.length; j++) {
+                var p = props[j][1];
+                try {
+                    if (p.expression && p.expressionEnabled) {
+                        store[sel[i].name + "|" + props[j][0]] = p.expression;
+                        var t0 = sel[i].inPoint, t1 = sel[i].outPoint;
+                        for (var t = t0; t <= t1; t += c.frameDuration)
+                            p.setValueAtTime(t, p.valueAtTime(t));
+                        p.expressionEnabled = false; baked++;
+                    }
+                } catch (e) {}
+            }
+        }
+        if (!baked) throw new Error("No enabled expressions to bake on the selection.");
+        saSet("reachBaked", store);
+        saStatus("reachStatus", "Baked " + baked + " expression(s) to per-frame keys. Unbake restores them.");
+    });
+}
+function reachUnbake(){
+    saGuard("Reach Unbake", function(){
+        var sel = saNeedSel(saComp()), store = saGet("reachBaked", {}), n = 0;
+        for (var i = 0; i < sel.length; i++) {
+            var props = saProps(sel[i]);
+            for (var j = 0; j < props.length; j++) {
+                var key = sel[i].name + "|" + props[j][0];
+                if (store[key]) { props[j][1].expression = store[key];
+                                  props[j][1].expressionEnabled = true; n++; }
+            }
+        }
+        if (!n) throw new Error("Nothing baked for these layers. Bake first.");
+        saStatus("reachStatus", "Restored " + n + " expression(s) (baked keys remain; delete them if unwanted).");
+    });
+}
+function reachExprMarkers(){
+    saGuard("Reach Expression Markers", function(){
+        var c = saComp(), all = saAll(c), n = 0;
+        for (var i = 0; i < all.length; i++) {
+            var has = false, props = saProps(all[i]);
+            for (var j = 0; j < props.length; j++) { try { if (props[j][1].expression) has = true; } catch (e) {} }
+            if (has) { c.addMarker(all[i].inPoint, "Expr: " + all[i].name, "#FF66CC"); n++; }
+        }
+        saStatus("reachStatus", "Marked " + n + " layer(s) that carry expressions.");
+    });
+}
+function reachCopyNames(){
+    var sel;
+    try { sel = saNeedSel(saComp()); } catch (e) { ui.alert(String(e.message || e)); return; }
+    var lines = [];
+    for (var i = 0; i < sel.length; i++) {
+        var props = saProps(sel[i]);
+        for (var j = 0; j < props.length; j++) lines.push(sel[i].name + " / " + props[j][0]);
+    }
+    try { clipboard.writeText(lines.join("\n")); saToast("Property names copied"); }
+    catch (e) { ui.alert("Clipboard permission is off. Properties:\n" + lines.join("\n")); }
+    saStatus("reachStatus", "Copied " + lines.length + " property name(s).");
+}
+function reachApplyWiggle(){
+    saGuard("Reach Wiggle", function(){
+        var expr = "wiggle(" + ui.get("reachWiggleFreq") + ", " + ui.get("reachWiggleAmp") + ")";
+        saStatus("reachStatus", reachExpr(saComp(), saNeedSel(saComp()), expr, ui.get("reachProp")));
+    });
+}
+function reachCti(dir){ saGuard("Reach CTI", function(){
+    var c = saComp(), frames = Math.round(ui.get("reachCtiFrames"));
+    c.time = Math.max(0, Math.min(c.duration, c.time + dir * frames * c.frameDuration));
+    saStatus("reachStatus", "Playhead at " + c.time.toFixed(2) + "s.");
+});}
+function reachCtiBack(){ reachCti(-1); } function reachCtiFwd(){ reachCti(1); }
+function reachSnapshot(){ saGuard("Reach Snapshot", function(){
+    var c = saComp(), frame = saSnapshot(c, "reachSnap", 640);
+    saStatus("reachStatus", "Snapshot of " + c.name + " @ " + c.time.toFixed(2) + "s, avg " + saAvgColor(frame) + ".");
+});}
+function reachSwapFill(){
+    saGuard("Reach Swap Fill/Stroke", function(){
+        var sel = saNeedSel(saComp()), done = 0;
+        for (var i = 0; i < sel.length; i++) {
+            try { var f = sel[i].fillColor, s = sel[i].strokeColor;
+                  if (f && s) { sel[i].fillColor = s; sel[i].strokeColor = f; done++; } } catch (e) {}
+        }
+        if (!done) throw new Error("Selected layers expose no fill/stroke colours to swap (shape layers only).");
+        saStatus("reachStatus", "Swapped fill/stroke on " + done + " layer(s).");
+    });
+}
+function reachParaAlign(){
+    saGuard("Reach Paragraph", function(){
+        var sel = saNeedSel(saComp()), align = ["left","center","right"][ui.get("reachParaAlign")], done = 0;
+        for (var i = 0; i < sel.length; i++) {
+            if (sel[i].type === "text") { try { sel[i].textAlign = align; done++; } catch (e) {} }
+        }
+        if (!done) throw new Error("Select text layers first (alignment may be read-only in AUREA).");
+        saStatus("reachStatus", "Paragraph align " + align + " applied to " + done + " text layer(s).");
+    });
+}
+function reachCropComp(){
+    saGuard("Reach Crop", function(){
+        var c = saComp(), sel = saNeedSel(c);
+        var tOut = Math.max.apply(null, sel.map(function(x){ return x.outPoint; }));
+        var tIn = Math.min.apply(null, sel.map(function(x){ return x.inPoint; }));
+        c.duration = tOut;
+        saStatus("reachStatus", "Comp trimmed to selection end " + tOut.toFixed(2) +
+                 "s (start " + tIn.toFixed(2) + "s). AUREA panels cannot crop comp size or precompose.");
+    });
+}

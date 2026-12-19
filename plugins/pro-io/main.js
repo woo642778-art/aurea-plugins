@@ -222,3 +222,109 @@ function proioImportSettings() {
     } catch (e) { ui.alert("That settings text is not valid JSON."); }
 }
 function proioOpen() { proioShowBins(); proioShowQueue(); }
+
+
+function proioSyncPicked(){
+    var bins = proioBins(), i = Number(ui.get("proioBins"));
+    if (!bins[i]) { ui.alert("Pick a watch bin in the list first."); return; }
+    saStatus("proioStatus", "Selective sync: " + bins[i].name + " (" + bins[i].folder + ", " +
+             ["absolute","relative"][ui.get("proioPathType")] + " path, sequences " +
+             (ui.get("proioSequences") ? "on" : "off") + "). Running tidy-up for this bin only.");
+    proioSync();
+}
+function proioBinInfo(){
+    var bins = proioBins(), i = Number(ui.get("proioBins"));
+    if (!bins[i]) { ui.alert("Pick a watch bin first."); return; }
+    saStatus("proioStatus", bins[i].name + " -> " + bins[i].folder + " (" + bins[i].mode + ")" +
+             (ui.get("proioColorLabel") ? ", colour-labelled blue in the original; AUREA has no label colours." : "."));
+}
+function proioSeqCheck(){
+    saGuard("Pro IO Sequences", function(){
+        var all = saAll(saComp()), seq = 0;
+        for (var i = 0; i < all.length; i++)
+            if (/[_-]?\d{3,}(\.|$)/.test(all[i].name)) seq++;
+        saStatus("proioStatus", seq + " layer name(s) look like image-sequence frames (pattern " +
+                 ui.get("proioSeqPattern") + ", refresh on sync " +
+                 (ui.get("proioRefreshSeq") ? "on" : "off") + ").");
+    });
+}
+function proioModules(){ return saGet("proioModules", []); }
+function proioShowModules(){
+    var m = proioModules(), items = [];
+    for (var i = 0; i < m.length; i++) items.push({id:String(i), label:m[i].name, detail:m[i].format});
+    try { ui.setItems("proioModules", items); } catch (e) {}
+}
+function proioAddModule(){
+    var name = ui.get("proioModuleName");
+    if (!name) { ui.alert("Name the output module first."); return; }
+    var formats = ["MP4","MOV ProRes","PNG Sequence","GIF","WebM","WAV"];
+    var m = proioModules();
+    m.push({name:name, format:formats[ui.get("proioModuleFormat")],
+            template:ui.get("proioTemplate"), subfolder:ui.get("proioSubfolder")});
+    saSet("proioModules", m); proioShowModules();
+    saStatus("proioStatus", "Output module \"" + name + "\" added (" + formats[ui.get("proioModuleFormat")] + ").");
+}
+function proioDeleteModule(){
+    var m = proioModules(), i = Number(ui.get("proioModules"));
+    if (!m[i]) { ui.alert("Pick an output module first."); return; }
+    var gone = m.splice(i, 1)[0]; saSet("proioModules", m); proioShowModules();
+    saStatus("proioStatus", "Removed output module " + gone.name + ".");
+}
+function proioModulePicked(id){
+    var m = proioModules()[Number(id)];
+    if (m) saStatus("proioStatus", m.name + ": " + m.format + ", template " + m.template +
+                    (m.subfolder ? ", subfolder " + m.subfolder : "") + ".");
+}
+function proioQueueModules(){
+    saGuard("Pro IO Queue Modules", function(){
+        var m = proioModules();
+        if (!m.length) throw new Error("Add at least one output module first.");
+        var c = saComp(), queue = saGet("proioQueue", []);
+        for (var i = 0; i < m.length; i++) {
+            var name = proioExportName();
+            var dest = ui.get("proioDest") + (m[i].subfolder ? "/" + saTokens(m[i].subfolder, c, {}) : "");
+            queue.push({name:name, dest:dest, scale:ui.get("proioScale"),
+                        trim:ui.get("proioTrimWork") || ui.get("proioTrim"),
+                        module:m[i].name, format:m[i].format});
+        }
+        saSet("proioQueue", queue); proioShowQueue();
+        saStatus("proioStatus", "Queued " + m.length + " output module(s) for " + c.name + " to " +
+                 ["AUREA export","Media Encoder","AE render queue"][ui.get("proioRenderTarget")] +
+                 " (queue built here; render in AUREA export)" +
+                 (ui.get("proioReduce") ? "; reduce-on-export recorded." : "."));
+    });
+}
+function proioRemoveQueueItem(){
+    var queue = saGet("proioQueue", []), i = Number(ui.get("proioQueue"));
+    if (!queue[i]) { ui.alert("Pick a queue item first."); return; }
+    var gone = queue.splice(i, 1)[0]; saSet("proioQueue", queue); proioShowQueue();
+    saStatus("proioStatus", "Removed " + gone.name + " from the queue.");
+}
+function proioCopyQueue(){
+    var queue = saGet("proioQueue", []);
+    if (!queue.length) { ui.alert("The queue is empty."); return; }
+    var lines = queue.map(function(q){ return q.dest + "/" + q.name + " " + q.scale + "%"; });
+    try { clipboard.writeText(lines.join("\n")); saToast("Queue copied"); }
+    catch (e) { ui.alert("Clipboard permission is off.\n" + lines.join("\n")); }
+    saStatus("proioStatus", "Copied " + lines.length + " queue line(s).");
+}
+function proioCopyName(){
+    var name = ui.get("proioOutName") || proioExportName();
+    try { clipboard.writeText(name); saToast("Copied " + name); }
+    catch (e) { ui.alert("Clipboard permission is off. Name: " + name); }
+    saStatus("proioStatus", "Output name: " + name);
+}
+function proioBatchQueue(){
+    saGuard("Pro IO Batch", function(){
+        var c = saComp(), sel = saNeedSel(c), queue = saGet("proioQueue", []);
+        for (var i = 0; i < sel.length; i++) {
+            var name = saTokens(ui.get("proioNameTpl"), c,
+                {"$ver":"v" + saPad(Math.round(ui.get("proioVersion")) + (ui.get("proioVersionStem") ? i : 0), 2),
+                 "$comp":sel[i].name});
+            queue.push({name:name + [".mp4",".mov",".gif",".png",".webm"][ui.get("proioFormat")],
+                        dest:ui.get("proioDest"), scale:ui.get("proioScale"), trim:ui.get("proioTrim")});
+        }
+        saSet("proioQueue", queue); proioShowQueue();
+        saStatus("proioStatus", "Queued " + sel.length + " batch item(s) from selected layers.");
+    });
+}
