@@ -1,0 +1,741 @@
+{
+  "aureaPlugin": 3.1,
+  "id": "community.lxfx.crates-3d-displace",
+  "version": "2.0.0",
+  "author": "aurea-plugins (independent implementation)",
+  "name": {
+    "en": "Crates 3D Displace",
+    "pt-BR": "Crates 3D Displace"
+  },
+  "description": {
+    "en": "Turns the layer into a 3D height field from its luma, alpha or a depth/height map layer, ray-marched from an orbiting camera with lighting, shadows, grid and fog. Independent counterpart of the ProductionCrate tool \"Crates 3D Displace\" for AUREA, written from scratch. Not affiliated with or endorsed by ProductionCrate.",
+    "pt-BR": "Turns the layer into a 3D height field from its luma, alpha or a depth/height map layer, ray-marched from an orbiting camera with lighting, shadows, grid and fog. Equivalente independente da ferramenta \"Crates 3D Displace\" da ProductionCrate para o AUREA, escrito do zero. Sem vinculo com a ProductionCrate."
+  },
+  "category": "ProductionCrate 3D",
+  "kind": "shader3d",
+  "params": [
+    {
+      "id": "heightSource",
+      "type": "enum",
+      "label": "Height From",
+      "options": [
+        "Layer Luma",
+        "Map Layer Luma",
+        "Map Layer Alpha",
+        "Layer Alpha",
+        "Map Red Channel"
+      ],
+      "default": 1
+    },
+    {
+      "id": "mapLayer",
+      "type": "layerImage",
+      "label": "Depth / Height Map Layer"
+    },
+    {
+      "id": "heightAmount",
+      "type": "float",
+      "label": "Height (%)",
+      "default": 22,
+      "min": 0,
+      "max": 200
+    },
+    {
+      "id": "baseOffset",
+      "type": "float",
+      "label": "Base Offset (%)",
+      "default": 0,
+      "min": -100,
+      "max": 100
+    },
+    {
+      "id": "heightContrast",
+      "type": "float",
+      "label": "Height Contrast (%)",
+      "default": 100,
+      "min": 0,
+      "max": 400
+    },
+    {
+      "id": "heightGamma",
+      "type": "float",
+      "label": "Height Gamma",
+      "default": 1.0,
+      "min": 0.2,
+      "max": 3
+    },
+    {
+      "id": "invertHeight",
+      "type": "bool",
+      "label": "Invert Height",
+      "default": false
+    },
+    {
+      "id": "smoothing",
+      "type": "float",
+      "label": "Smoothing (px)",
+      "default": 6,
+      "min": 0,
+      "max": 64
+    },
+    {
+      "id": "alphaZero",
+      "type": "bool",
+      "label": "Transparent Areas Are Low",
+      "default": true
+    },
+    {
+      "id": "edgeFade",
+      "type": "float",
+      "label": "Edge Fade (%)",
+      "default": 4,
+      "min": 0,
+      "max": 50
+    },
+    {
+      "id": "camYaw",
+      "type": "angle",
+      "label": "Camera Yaw",
+      "default": -18,
+      "min": -360,
+      "max": 360
+    },
+    {
+      "id": "camPitch",
+      "type": "angle",
+      "label": "Camera Pitch",
+      "default": 38,
+      "min": -360,
+      "max": 360
+    },
+    {
+      "id": "camDist",
+      "type": "float",
+      "label": "Camera Distance",
+      "default": 2.4,
+      "min": 0.4,
+      "max": 8
+    },
+    {
+      "id": "camFov",
+      "type": "float",
+      "label": "Field Of View (deg)",
+      "default": 42,
+      "min": 10,
+      "max": 120
+    },
+    {
+      "id": "camOrbit",
+      "type": "float",
+      "label": "Orbit Speed (deg/s)",
+      "default": 0,
+      "min": -90,
+      "max": 90
+    },
+    {
+      "id": "camTarget",
+      "type": "point",
+      "label": "Look Offset",
+      "default": [
+        0.5,
+        0.5
+      ]
+    },
+    {
+      "id": "lightAngle",
+      "type": "angle",
+      "label": "Light Direction",
+      "default": -40,
+      "min": -360,
+      "max": 360
+    },
+    {
+      "id": "lightHeight",
+      "type": "angle",
+      "label": "Light Height",
+      "default": 42,
+      "min": 0,
+      "max": 90
+    },
+    {
+      "id": "lightColor",
+      "type": "color",
+      "label": "Light Colour",
+      "default": "#FFFFFF"
+    },
+    {
+      "id": "lighting",
+      "type": "float",
+      "label": "Lighting Amount (%)",
+      "default": 75,
+      "min": 0,
+      "max": 200
+    },
+    {
+      "id": "lightIntensity",
+      "type": "float",
+      "label": "Light Intensity (%)",
+      "default": 115,
+      "min": 0,
+      "max": 400
+    },
+    {
+      "id": "ambient",
+      "type": "float",
+      "label": "Ambient (%)",
+      "default": 34,
+      "min": 0,
+      "max": 200
+    },
+    {
+      "id": "specular",
+      "type": "float",
+      "label": "Specular (%)",
+      "default": 14,
+      "min": 0,
+      "max": 200
+    },
+    {
+      "id": "gloss",
+      "type": "float",
+      "label": "Glossiness (%)",
+      "default": 55,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "shadowsOn",
+      "type": "bool",
+      "label": "Shadows",
+      "default": true
+    },
+    {
+      "id": "shadowAmount",
+      "type": "float",
+      "label": "Shadow Amount (%)",
+      "default": 65,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "shadowSoft",
+      "type": "float",
+      "label": "Shadow Softness",
+      "default": 1.0,
+      "min": 0.1,
+      "max": 4
+    },
+    {
+      "id": "sideShade",
+      "type": "float",
+      "label": "Side Wall Brightness (%)",
+      "default": 48,
+      "min": 0,
+      "max": 200
+    },
+    {
+      "id": "colorMode",
+      "type": "enum",
+      "label": "Surface Colour",
+      "options": [
+        "Layer Colour",
+        "Height Ramp",
+        "Mono Tint",
+        "Normal Map"
+      ],
+      "default": 0
+    },
+    {
+      "id": "rampLow",
+      "type": "color",
+      "label": "Ramp Low Colour",
+      "default": "#101828"
+    },
+    {
+      "id": "rampHigh",
+      "type": "color",
+      "label": "Ramp High Colour",
+      "default": "#F2C879"
+    },
+    {
+      "id": "gridAmount",
+      "type": "float",
+      "label": "Grid (%)",
+      "default": 0,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "gridLines",
+      "type": "float",
+      "label": "Grid Lines",
+      "default": 28,
+      "min": 2,
+      "max": 120
+    },
+    {
+      "id": "gridWidth",
+      "type": "float",
+      "label": "Grid Line Width",
+      "default": 1.0,
+      "min": 0.2,
+      "max": 4
+    },
+    {
+      "id": "gridColor",
+      "type": "color",
+      "label": "Grid Colour",
+      "default": "#7FE6FF"
+    },
+    {
+      "id": "fogAmount",
+      "type": "float",
+      "label": "Depth Fog (%)",
+      "default": 0,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "fogColor",
+      "type": "color",
+      "label": "Fog Colour",
+      "default": "#0B0D12"
+    },
+    {
+      "id": "background",
+      "type": "enum",
+      "label": "Background",
+      "options": [
+        "Transparent",
+        "Solid Colour",
+        "Gradient",
+        "Layer"
+      ],
+      "default": 0
+    },
+    {
+      "id": "bgColor",
+      "type": "color",
+      "label": "Background Colour",
+      "default": "#0B0D12"
+    },
+    {
+      "id": "bgTopColor",
+      "type": "color",
+      "label": "Background Top Colour",
+      "default": "#1B2740"
+    },
+    {
+      "id": "solidSurface",
+      "type": "bool",
+      "label": "Solid Surface (ignore alpha)",
+      "default": false
+    },
+    {
+      "id": "viewMode",
+      "type": "enum",
+      "label": "View",
+      "options": [
+        "Render",
+        "Height Map",
+        "Normals",
+        "Depth"
+      ],
+      "default": 0
+    },
+    {
+      "id": "quality",
+      "type": "enum",
+      "label": "Quality",
+      "options": [
+        "Fast",
+        "Medium",
+        "High",
+        "Ultra"
+      ],
+      "default": 1
+    },
+    {
+      "id": "seed",
+      "type": "int",
+      "label": "Random Seed",
+      "default": 0,
+      "min": 0,
+      "max": 9999
+    },
+    {
+      "id": "gradeBrightness",
+      "type": "float",
+      "label": "Grade: Brightness (%)",
+      "default": 100,
+      "min": 0,
+      "max": 300
+    },
+    {
+      "id": "gradeContrast",
+      "type": "float",
+      "label": "Grade: Contrast (%)",
+      "default": 100,
+      "min": 0,
+      "max": 300
+    },
+    {
+      "id": "gradeSaturation",
+      "type": "float",
+      "label": "Grade: Saturation (%)",
+      "default": 100,
+      "min": 0,
+      "max": 300
+    },
+    {
+      "id": "gradeHue",
+      "type": "angle",
+      "label": "Grade: Hue Shift",
+      "default": 0,
+      "min": -360,
+      "max": 360
+    },
+    {
+      "id": "gradeGamma",
+      "type": "float",
+      "label": "Grade: Gamma",
+      "default": 1.0,
+      "min": 0.2,
+      "max": 3
+    },
+    {
+      "id": "gradeTemperature",
+      "type": "float",
+      "label": "Grade: Temperature (%)",
+      "default": 0,
+      "min": -100,
+      "max": 100
+    },
+    {
+      "id": "gradeTint",
+      "type": "float",
+      "label": "Grade: Tint G-M (%)",
+      "default": 0,
+      "min": -100,
+      "max": 100
+    },
+    {
+      "id": "bloomAmount",
+      "type": "float",
+      "label": "Finish Bloom (%)",
+      "default": 0,
+      "min": 0,
+      "max": 300
+    },
+    {
+      "id": "bloomRadius",
+      "type": "float",
+      "label": "Finish Bloom Radius (px)",
+      "default": 36,
+      "min": 0,
+      "max": 300
+    },
+    {
+      "id": "bloomThreshold",
+      "type": "float",
+      "label": "Finish Bloom Threshold (%)",
+      "default": 60,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "grainAmount",
+      "type": "float",
+      "label": "Film Grain (%)",
+      "default": 0,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "grainSize",
+      "type": "float",
+      "label": "Grain Size (px)",
+      "default": 1.5,
+      "min": 0.5,
+      "max": 8
+    },
+    {
+      "id": "grainAnimated",
+      "type": "bool",
+      "label": "Animated Grain",
+      "default": true
+    },
+    {
+      "id": "vignetteAmount",
+      "type": "float",
+      "label": "Vignette (%)",
+      "default": 0,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "vignetteRadius",
+      "type": "float",
+      "label": "Vignette Radius (%)",
+      "default": 68,
+      "min": 5,
+      "max": 150
+    },
+    {
+      "id": "vignetteSoftness",
+      "type": "float",
+      "label": "Vignette Softness (%)",
+      "default": 45,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "pulseAmount",
+      "type": "float",
+      "label": "Pulse Animation (%)",
+      "default": 0,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "pulseSpeed",
+      "type": "float",
+      "label": "Pulse Speed (Hz)",
+      "default": 0.5,
+      "min": 0,
+      "max": 10
+    },
+    {
+      "id": "masterBlendMode",
+      "type": "enum",
+      "label": "Master Blend Mode",
+      "options": [
+        "Normal",
+        "Add",
+        "Screen",
+        "Overlay",
+        "Soft Light",
+        "Lighten",
+        "Multiply"
+      ],
+      "default": 0
+    },
+    {
+      "id": "masterMix",
+      "type": "float",
+      "label": "Master Mix With Original (%)",
+      "default": 100,
+      "min": 0,
+      "max": 100
+    }
+  ],
+  "presets": [
+    {
+      "id": "default",
+      "name": "Default",
+      "set": {
+        "heightSource": 1,
+        "heightAmount": 22,
+        "baseOffset": 0,
+        "heightContrast": 100,
+        "heightGamma": 1.0,
+        "invertHeight": false,
+        "smoothing": 6,
+        "alphaZero": true,
+        "edgeFade": 4,
+        "camYaw": -18,
+        "camPitch": 38,
+        "camDist": 2.4,
+        "camFov": 42,
+        "camOrbit": 0,
+        "camTarget": [
+          0.5,
+          0.5
+        ],
+        "lightAngle": -40,
+        "lightHeight": 42,
+        "lightColor": "#FFFFFF",
+        "lighting": 75,
+        "lightIntensity": 115,
+        "ambient": 34,
+        "specular": 14,
+        "gloss": 55,
+        "shadowsOn": true,
+        "shadowAmount": 65,
+        "shadowSoft": 1.0,
+        "sideShade": 48,
+        "colorMode": 0,
+        "rampLow": "#101828",
+        "rampHigh": "#F2C879",
+        "gridAmount": 0,
+        "gridLines": 28,
+        "gridWidth": 1.0,
+        "gridColor": "#7FE6FF",
+        "fogAmount": 0,
+        "fogColor": "#0B0D12",
+        "background": 0,
+        "bgColor": "#0B0D12",
+        "bgTopColor": "#1B2740",
+        "solidSurface": false,
+        "viewMode": 0,
+        "quality": 1,
+        "seed": 0,
+        "gradeBrightness": 100,
+        "gradeContrast": 100,
+        "gradeSaturation": 100,
+        "gradeHue": 0,
+        "gradeGamma": 1.0,
+        "gradeTemperature": 0,
+        "gradeTint": 0,
+        "bloomAmount": 0,
+        "bloomRadius": 36,
+        "bloomThreshold": 60,
+        "grainAmount": 0,
+        "grainSize": 1.5,
+        "grainAnimated": true,
+        "vignetteAmount": 0,
+        "vignetteRadius": 68,
+        "vignetteSoftness": 45,
+        "pulseAmount": 0,
+        "pulseSpeed": 0.5,
+        "masterBlendMode": 0,
+        "masterMix": 100
+      }
+    },
+    {
+      "id": "terrain-from-luma",
+      "name": "Terrain From Luma",
+      "set": {
+        "heightSource": 0,
+        "heightAmount": 34,
+        "camPitch": 46,
+        "camYaw": -24,
+        "colorMode": 1
+      }
+    },
+    {
+      "id": "top-down-relief",
+      "name": "Top Down Relief",
+      "set": {
+        "camPitch": 82,
+        "camYaw": 0,
+        "heightAmount": 16,
+        "lighting": 55
+      }
+    },
+    {
+      "id": "hologram-grid",
+      "name": "Hologram Grid",
+      "set": {
+        "colorMode": 2,
+        "rampHigh": "#35E0FF",
+        "gridAmount": 85,
+        "background": 1,
+        "bgColor": "#03121C",
+        "lightColor": "#BFF3FF"
+      }
+    },
+    {
+      "id": "deep-extrude",
+      "name": "Deep Extrude",
+      "set": {
+        "heightAmount": 85,
+        "camPitch": 30,
+        "camDist": 3.0,
+        "sideShade": 30
+      }
+    },
+    {
+      "id": "inverted-dents",
+      "name": "Inverted Dents",
+      "set": {
+        "invertHeight": true,
+        "heightAmount": 30,
+        "camPitch": 44
+      }
+    },
+    {
+      "id": "slow-orbit",
+      "name": "Slow Orbit",
+      "set": {
+        "camOrbit": 9,
+        "heightAmount": 26,
+        "camPitch": 40
+      }
+    },
+    {
+      "id": "low-angle-drama",
+      "name": "Low Angle Drama",
+      "set": {
+        "camPitch": 14,
+        "camDist": 2.0,
+        "heightAmount": 40,
+        "lightHeight": 18,
+        "fogAmount": 35
+      }
+    },
+    {
+      "id": "golden-height-ramp",
+      "name": "Golden Height Ramp",
+      "set": {
+        "colorMode": 1,
+        "rampLow": "#1A0E04",
+        "rampHigh": "#FFD98A",
+        "lightIntensity": 150
+      }
+    },
+    {
+      "id": "normal-map-view",
+      "name": "Normal Map View",
+      "set": {
+        "viewMode": 2
+      }
+    },
+    {
+      "id": "height-map-view",
+      "name": "Height Map View",
+      "set": {
+        "viewMode": 1
+      }
+    },
+    {
+      "id": "studio-relief",
+      "name": "Studio Relief",
+      "set": {
+        "background": 2,
+        "lighting": 95,
+        "ambient": 48,
+        "specular": 30
+      }
+    },
+    {
+      "id": "alpha-sculpture",
+      "name": "Alpha Sculpture",
+      "set": {
+        "heightSource": 3,
+        "solidSurface": true,
+        "heightAmount": 45,
+        "camYaw": 22
+      }
+    },
+    {
+      "id": "foggy-peaks",
+      "name": "Foggy Peaks",
+      "set": {
+        "heightSource": 0,
+        "heightAmount": 55,
+        "fogAmount": 60,
+        "fogColor": "#AFC6D8",
+        "background": 2,
+        "bgTopColor": "#DCE9F2",
+        "bgColor": "#7E97AC"
+      }
+    }
+  ],
+  "passes": [
+    {
+      "shader": "pass1.frag"
+    }
+  ],
+  "margin": 160
+}

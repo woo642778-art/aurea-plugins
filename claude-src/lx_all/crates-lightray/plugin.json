@@ -1,0 +1,669 @@
+{
+  "aureaPlugin": 3.1,
+  "id": "community.lxfx.crates-lightray",
+  "version": "2.0.0",
+  "author": "aurea-plugins (independent implementation)",
+  "name": {
+    "en": "Crates Easy Godrays",
+    "pt-BR": "Crates Easy Godrays"
+  },
+  "description": {
+    "en": "Volumetric godrays streaming from bright areas or a light point: threshold extraction, radial decay accumulation, tint, chromatic fringing and flicker. Independent counterpart of the ProductionCrate tool \"Crates Easy Godrays\" for AUREA, written from scratch. Not affiliated with or endorsed by ProductionCrate.",
+    "pt-BR": "Volumetric godrays streaming from bright areas or a light point: threshold extraction, radial decay accumulation, tint, chromatic fringing and flicker. Equivalente independente da ferramenta \"Crates Easy Godrays\" da ProductionCrate para o AUREA, escrito do zero. Sem vinculo com a ProductionCrate."
+  },
+  "category": "ProductionCrate Light",
+  "kind": "shader",
+  "params": [
+    {
+      "id": "rayLength",
+      "type": "float",
+      "label": "Length (%)",
+      "default": 100,
+      "min": -200,
+      "max": 300
+    },
+    {
+      "id": "quality",
+      "type": "enum",
+      "label": "Quality",
+      "options": [
+        "Fast",
+        "Medium",
+        "High",
+        "Ultra"
+      ],
+      "default": 2
+    },
+    {
+      "id": "blurring",
+      "type": "float",
+      "label": "Blurring (px)",
+      "default": 6,
+      "min": 0,
+      "max": 200
+    },
+    {
+      "id": "tintColor",
+      "type": "color",
+      "label": "Tint Colour",
+      "default": "#FFE9C4"
+    },
+    {
+      "id": "tintAmount",
+      "type": "float",
+      "label": "Tint (%)",
+      "default": 35,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "thresholdMode",
+      "type": "enum",
+      "label": "Threshold Mode",
+      "options": [
+        "Luma",
+        "Chroma",
+        "Alpha"
+      ],
+      "default": 0
+    },
+    {
+      "id": "threshold",
+      "type": "float",
+      "label": "Threshold (%)",
+      "default": 42,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "thresholdSmooth",
+      "type": "float",
+      "label": "Threshold Smoothness (%)",
+      "default": 30,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "exposure",
+      "type": "float",
+      "label": "Exposure (%)",
+      "default": 130,
+      "min": 0,
+      "max": 600
+    },
+    {
+      "id": "decay",
+      "type": "float",
+      "label": "Decay",
+      "default": 1.15,
+      "min": 0.05,
+      "max": 4
+    },
+    {
+      "id": "center",
+      "type": "point",
+      "label": "Light Position",
+      "default": [
+        0.5,
+        0.32
+      ]
+    },
+    {
+      "id": "directionMode",
+      "type": "enum",
+      "label": "Direction",
+      "options": [
+        "Radial From Light",
+        "Parallel"
+      ],
+      "default": 0
+    },
+    {
+      "id": "rayAngle",
+      "type": "angle",
+      "label": "Ray Direction",
+      "default": 180,
+      "min": -360,
+      "max": 360
+    },
+    {
+      "id": "rayReach",
+      "type": "float",
+      "label": "Parallel Reach (px)",
+      "default": 700,
+      "min": 10,
+      "max": 4000
+    },
+    {
+      "id": "chromaAmount",
+      "type": "float",
+      "label": "Chromatic Aberration (%)",
+      "default": 6,
+      "min": 0,
+      "max": 60
+    },
+    {
+      "id": "blendMode",
+      "type": "enum",
+      "label": "Blend Mode",
+      "options": [
+        "Screen",
+        "Add"
+      ],
+      "default": 0
+    },
+    {
+      "id": "viewMode",
+      "type": "enum",
+      "label": "View",
+      "options": [
+        "Final Composite",
+        "Rays Solo"
+      ],
+      "default": 0
+    },
+    {
+      "id": "rayOpacity",
+      "type": "float",
+      "label": "Ray Opacity (%)",
+      "default": 100,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "raySaturation",
+      "type": "float",
+      "label": "Ray Saturation (%)",
+      "default": 110,
+      "min": 0,
+      "max": 300
+    },
+    {
+      "id": "rayHue",
+      "type": "angle",
+      "label": "Ray Hue Shift",
+      "default": 0,
+      "min": -360,
+      "max": 360
+    },
+    {
+      "id": "centerFalloff",
+      "type": "float",
+      "label": "Centre Falloff (%)",
+      "default": 35,
+      "min": 0,
+      "max": 200
+    },
+    {
+      "id": "centerReach",
+      "type": "float",
+      "label": "Centre Reach (px)",
+      "default": 1100,
+      "min": 50,
+      "max": 6000
+    },
+    {
+      "id": "rayNoise",
+      "type": "float",
+      "label": "Ray Noise (%)",
+      "default": 22,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "noiseScale",
+      "type": "float",
+      "label": "Noise Scale",
+      "default": 5,
+      "min": 0.5,
+      "max": 30
+    },
+    {
+      "id": "noiseSpeed",
+      "type": "float",
+      "label": "Noise Speed",
+      "default": 0.25,
+      "min": -4,
+      "max": 4
+    },
+    {
+      "id": "flickerAmount",
+      "type": "float",
+      "label": "Flicker (%)",
+      "default": 8,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "flickerSpeed",
+      "type": "float",
+      "label": "Flicker Speed (Hz)",
+      "default": 2.5,
+      "min": 0,
+      "max": 30
+    },
+    {
+      "id": "occLayer",
+      "type": "layerImage",
+      "label": "Occluder Layer"
+    },
+    {
+      "id": "occStrength",
+      "type": "float",
+      "label": "Occluder Strength (%)",
+      "default": 85,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "seed",
+      "type": "float",
+      "label": "Seed",
+      "default": 9,
+      "min": 0,
+      "max": 999
+    },
+    {
+      "id": "gradeBrightness",
+      "type": "float",
+      "label": "Grade: Brightness (%)",
+      "default": 100,
+      "min": 0,
+      "max": 300
+    },
+    {
+      "id": "gradeContrast",
+      "type": "float",
+      "label": "Grade: Contrast (%)",
+      "default": 100,
+      "min": 0,
+      "max": 300
+    },
+    {
+      "id": "gradeSaturation",
+      "type": "float",
+      "label": "Grade: Saturation (%)",
+      "default": 100,
+      "min": 0,
+      "max": 300
+    },
+    {
+      "id": "gradeHue",
+      "type": "angle",
+      "label": "Grade: Hue Shift",
+      "default": 0,
+      "min": -360,
+      "max": 360
+    },
+    {
+      "id": "gradeGamma",
+      "type": "float",
+      "label": "Grade: Gamma",
+      "default": 1.0,
+      "min": 0.2,
+      "max": 3
+    },
+    {
+      "id": "gradeTemperature",
+      "type": "float",
+      "label": "Grade: Temperature (%)",
+      "default": 0,
+      "min": -100,
+      "max": 100
+    },
+    {
+      "id": "gradeTint",
+      "type": "float",
+      "label": "Grade: Tint G-M (%)",
+      "default": 0,
+      "min": -100,
+      "max": 100
+    },
+    {
+      "id": "bloomAmount",
+      "type": "float",
+      "label": "Finish Bloom (%)",
+      "default": 0,
+      "min": 0,
+      "max": 300
+    },
+    {
+      "id": "bloomRadius",
+      "type": "float",
+      "label": "Finish Bloom Radius (px)",
+      "default": 36,
+      "min": 0,
+      "max": 300
+    },
+    {
+      "id": "bloomThreshold",
+      "type": "float",
+      "label": "Finish Bloom Threshold (%)",
+      "default": 60,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "grainAmount",
+      "type": "float",
+      "label": "Film Grain (%)",
+      "default": 0,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "grainSize",
+      "type": "float",
+      "label": "Grain Size (px)",
+      "default": 1.5,
+      "min": 0.5,
+      "max": 8
+    },
+    {
+      "id": "grainAnimated",
+      "type": "bool",
+      "label": "Animated Grain",
+      "default": true
+    },
+    {
+      "id": "vignetteAmount",
+      "type": "float",
+      "label": "Vignette (%)",
+      "default": 0,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "vignetteRadius",
+      "type": "float",
+      "label": "Vignette Radius (%)",
+      "default": 68,
+      "min": 5,
+      "max": 150
+    },
+    {
+      "id": "vignetteSoftness",
+      "type": "float",
+      "label": "Vignette Softness (%)",
+      "default": 45,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "pulseAmount",
+      "type": "float",
+      "label": "Pulse Animation (%)",
+      "default": 0,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "pulseSpeed",
+      "type": "float",
+      "label": "Pulse Speed (Hz)",
+      "default": 0.5,
+      "min": 0,
+      "max": 10
+    },
+    {
+      "id": "masterBlendMode",
+      "type": "enum",
+      "label": "Master Blend Mode",
+      "options": [
+        "Normal",
+        "Add",
+        "Screen",
+        "Overlay",
+        "Soft Light",
+        "Lighten",
+        "Multiply"
+      ],
+      "default": 0
+    },
+    {
+      "id": "masterMix",
+      "type": "float",
+      "label": "Master Mix With Original (%)",
+      "default": 100,
+      "min": 0,
+      "max": 100
+    }
+  ],
+  "presets": [
+    {
+      "id": "default",
+      "name": "Default",
+      "set": {
+        "rayLength": 100,
+        "quality": 2,
+        "blurring": 6,
+        "tintColor": "#FFE9C4",
+        "tintAmount": 35,
+        "thresholdMode": 0,
+        "threshold": 42,
+        "thresholdSmooth": 30,
+        "exposure": 130,
+        "decay": 1.15,
+        "center": [
+          0.5,
+          0.32
+        ],
+        "directionMode": 0,
+        "rayAngle": 180,
+        "rayReach": 700,
+        "chromaAmount": 6,
+        "blendMode": 0,
+        "viewMode": 0,
+        "rayOpacity": 100,
+        "raySaturation": 110,
+        "rayHue": 0,
+        "centerFalloff": 35,
+        "centerReach": 1100,
+        "rayNoise": 22,
+        "noiseScale": 5,
+        "noiseSpeed": 0.25,
+        "flickerAmount": 8,
+        "flickerSpeed": 2.5,
+        "occStrength": 85,
+        "seed": 9,
+        "gradeBrightness": 100,
+        "gradeContrast": 100,
+        "gradeSaturation": 100,
+        "gradeHue": 0,
+        "gradeGamma": 1.0,
+        "gradeTemperature": 0,
+        "gradeTint": 0,
+        "bloomAmount": 0,
+        "bloomRadius": 36,
+        "bloomThreshold": 60,
+        "grainAmount": 0,
+        "grainSize": 1.5,
+        "grainAnimated": true,
+        "vignetteAmount": 0,
+        "vignetteRadius": 68,
+        "vignetteSoftness": 45,
+        "pulseAmount": 0,
+        "pulseSpeed": 0.5,
+        "masterBlendMode": 0,
+        "masterMix": 100
+      }
+    },
+    {
+      "id": "sunset-shafts",
+      "name": "Sunset Shafts",
+      "set": {
+        "center": [
+          0.5,
+          0.62
+        ],
+        "tintColor": "#FF9A3D",
+        "tintAmount": 70,
+        "threshold": 30,
+        "exposure": 180,
+        "rayLength": 140
+      }
+    },
+    {
+      "id": "forest-canopy",
+      "name": "Forest Canopy",
+      "set": {
+        "center": [
+          0.72,
+          0.1
+        ],
+        "threshold": 48,
+        "decay": 1.5,
+        "rayNoise": 55,
+        "noiseScale": 9,
+        "exposure": 150
+      }
+    },
+    {
+      "id": "hologram-projector",
+      "name": "Hologram Projector",
+      "set": {
+        "directionMode": 1,
+        "rayAngle": 0,
+        "tintColor": "#37C8FF",
+        "tintAmount": 80,
+        "threshold": 25,
+        "chromaAmount": 14
+      }
+    },
+    {
+      "id": "underwater",
+      "name": "Underwater",
+      "set": {
+        "center": [
+          0.5,
+          0.05
+        ],
+        "tintColor": "#4DD8FF",
+        "tintAmount": 65,
+        "rayNoise": 70,
+        "noiseSpeed": 0.6,
+        "decay": 1.8
+      }
+    },
+    {
+      "id": "explosion-rays",
+      "name": "Explosion Rays",
+      "set": {
+        "center": [
+          0.5,
+          0.5
+        ],
+        "rayLength": 220,
+        "exposure": 260,
+        "threshold": 55,
+        "blendMode": 1,
+        "chromaAmount": 18
+      }
+    },
+    {
+      "id": "soft-window-light",
+      "name": "Soft Window Light",
+      "set": {
+        "blurring": 42,
+        "threshold": 35,
+        "exposure": 85,
+        "decay": 0.8,
+        "rayNoise": 12
+      }
+    },
+    {
+      "id": "rays-solo-matte",
+      "name": "Rays Solo Matte",
+      "set": {
+        "viewMode": 1,
+        "exposure": 170
+      }
+    },
+    {
+      "id": "inverted-suck-in",
+      "name": "Inverted Suck-In",
+      "set": {
+        "rayLength": -120,
+        "exposure": 160,
+        "center": [
+          0.5,
+          0.5
+        ]
+      }
+    },
+    {
+      "id": "chroma-streaks",
+      "name": "Chroma Streaks",
+      "set": {
+        "chromaAmount": 38,
+        "threshold": 38,
+        "exposure": 190,
+        "rayLength": 160
+      }
+    },
+    {
+      "id": "candle-flicker",
+      "name": "Candle Flicker",
+      "set": {
+        "center": [
+          0.5,
+          0.55
+        ],
+        "flickerAmount": 55,
+        "flickerSpeed": 7,
+        "tintColor": "#FFB35C",
+        "tintAmount": 75,
+        "rayLength": 70,
+        "exposure": 110
+      }
+    },
+    {
+      "id": "parallel-blinds",
+      "name": "Parallel Blinds",
+      "set": {
+        "directionMode": 1,
+        "rayAngle": 135,
+        "rayReach": 1100,
+        "rayNoise": 65,
+        "noiseScale": 14,
+        "threshold": 40
+      }
+    },
+    {
+      "id": "alpha-logo-rays",
+      "name": "Alpha Logo Rays",
+      "set": {
+        "thresholdMode": 2,
+        "threshold": 8,
+        "exposure": 200,
+        "rayLength": 180,
+        "tintAmount": 20
+      }
+    },
+    {
+      "id": "faint-atmosphere",
+      "name": "Faint Atmosphere",
+      "set": {
+        "exposure": 55,
+        "threshold": 22,
+        "thresholdSmooth": 70,
+        "decay": 0.6,
+        "blurring": 30
+      }
+    }
+  ],
+  "passes": [
+    {
+      "shader": "pass1.frag",
+      "scale": 0.5,
+      "target": "fxa"
+    },
+    {
+      "shader": "pass2.frag",
+      "inputs": {
+        "fxa": "fxa"
+      }
+    }
+  ],
+  "margin": 320
+}

@@ -1,0 +1,621 @@
+{
+  "aureaPlugin": 3.1,
+  "id": "community.lxfx.crates-fidelityfx-upscale",
+  "version": "2.0.0",
+  "author": "aurea-plugins (independent implementation)",
+  "name": {
+    "en": "Crates FidelityFX Upscale",
+    "pt-BR": "Crates FidelityFX Upscale"
+  },
+  "description": {
+    "en": "Edge-directed spatial reconstruction for footage scaled up from a lower input scale, plus contrast-adaptive sharpening with halo and noise limiting. Not AMD FSR. Independent counterpart of the ProductionCrate tool \"Crates FidelityFX Upscale\" for AUREA, written from scratch. Not affiliated with or endorsed by ProductionCrate.",
+    "pt-BR": "Edge-directed spatial reconstruction for footage scaled up from a lower input scale, plus contrast-adaptive sharpening with halo and noise limiting. Not AMD FSR. Equivalente independente da ferramenta \"Crates FidelityFX Upscale\" da ProductionCrate para o AUREA, escrito do zero. Sem vinculo com a ProductionCrate."
+  },
+  "category": "ProductionCrate Sharpen",
+  "kind": "shader",
+  "params": [
+    {
+      "id": "qualityPreset",
+      "type": "enum",
+      "label": "Quality Preset",
+      "options": [
+        "Custom",
+        "Ultra Quality (77%)",
+        "Quality (67%)",
+        "Balanced (58%)",
+        "Performance (50%)",
+        "Ultra Performance (33%)"
+      ],
+      "default": 0
+    },
+    {
+      "id": "inputScale",
+      "type": "float",
+      "label": "Input Scale (%)",
+      "default": 67,
+      "min": 20,
+      "max": 100
+    },
+    {
+      "id": "edgeAdaptivity",
+      "type": "float",
+      "label": "Edge Adaptivity (%)",
+      "default": 100,
+      "min": 0,
+      "max": 200
+    },
+    {
+      "id": "kernelLength",
+      "type": "float",
+      "label": "Kernel Length",
+      "default": 1.0,
+      "min": 0.4,
+      "max": 2.5
+    },
+    {
+      "id": "deringing",
+      "type": "float",
+      "label": "De-Ringing (%)",
+      "default": 85,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "sharpness",
+      "type": "float",
+      "label": "Sharpness (%)",
+      "default": 62,
+      "min": 0,
+      "max": 200
+    },
+    {
+      "id": "sharpRadius",
+      "type": "float",
+      "label": "Sharpen Radius (px)",
+      "default": 1.0,
+      "min": 0.4,
+      "max": 4
+    },
+    {
+      "id": "limitHalos",
+      "type": "bool",
+      "label": "Limit Halos",
+      "default": true
+    },
+    {
+      "id": "haloLimit",
+      "type": "float",
+      "label": "Halo Limit (%)",
+      "default": 55,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "noiseLimit",
+      "type": "float",
+      "label": "Noise Limit (%)",
+      "default": 45,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "detailBoost",
+      "type": "float",
+      "label": "Detail Boost (%)",
+      "default": 25,
+      "min": 0,
+      "max": 200
+    },
+    {
+      "id": "textureBoost",
+      "type": "float",
+      "label": "Texture Boost (%)",
+      "default": 15,
+      "min": 0,
+      "max": 200
+    },
+    {
+      "id": "edgeThreshold",
+      "type": "float",
+      "label": "Edge Threshold (%)",
+      "default": 12,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "lumaSharp",
+      "type": "float",
+      "label": "Luma Sharpen (%)",
+      "default": 100,
+      "min": 0,
+      "max": 200
+    },
+    {
+      "id": "chromaSharp",
+      "type": "float",
+      "label": "Chroma Sharpen (%)",
+      "default": 55,
+      "min": 0,
+      "max": 200
+    },
+    {
+      "id": "denoiseAmt",
+      "type": "float",
+      "label": "Pre-Denoise (%)",
+      "default": 12,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "deblockAmt",
+      "type": "float",
+      "label": "De-Block (%)",
+      "default": 0,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "gradientReversal",
+      "type": "float",
+      "label": "Gradient Reversal (%)",
+      "default": 60,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "anisotropy",
+      "type": "float",
+      "label": "Anisotropy (%)",
+      "default": 80,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "reconstruction",
+      "type": "float",
+      "label": "Reconstruction Mix (%)",
+      "default": 100,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "viewMode",
+      "type": "enum",
+      "label": "View",
+      "options": [
+        "Result",
+        "Sharpened Detail",
+        "Edge Map",
+        "Difference"
+      ],
+      "default": 0
+    },
+    {
+      "id": "microContrast",
+      "type": "float",
+      "label": "Micro Contrast (%)",
+      "default": 100,
+      "min": 0,
+      "max": 300
+    },
+    {
+      "id": "edgeEnhance",
+      "type": "float",
+      "label": "Edge Enhance (%)",
+      "default": 30,
+      "min": 0,
+      "max": 200
+    },
+    {
+      "id": "flatSmooth",
+      "type": "float",
+      "label": "Flat Area Smoothing (%)",
+      "default": 20,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "chromaDenoise",
+      "type": "float",
+      "label": "Chroma Denoise (%)",
+      "default": 25,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "upscaleBias",
+      "type": "float",
+      "label": "Upscale Bias (%)",
+      "default": 0,
+      "min": -60,
+      "max": 60
+    },
+    {
+      "id": "sourceGamma",
+      "type": "float",
+      "label": "Source Gamma",
+      "default": 1.0,
+      "min": 0.4,
+      "max": 2.5
+    },
+    {
+      "id": "outputGamma",
+      "type": "float",
+      "label": "Output Gamma",
+      "default": 1.0,
+      "min": 0.4,
+      "max": 2.5
+    },
+    {
+      "id": "maskBlur",
+      "type": "float",
+      "label": "Sharpen Mask Blur (%)",
+      "default": 35,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "preserveAlpha",
+      "type": "bool",
+      "label": "Preserve Alpha",
+      "default": true
+    },
+    {
+      "id": "seed",
+      "type": "int",
+      "label": "Random Seed",
+      "default": 0,
+      "min": 0,
+      "max": 9999
+    },
+    {
+      "id": "gradeBrightness",
+      "type": "float",
+      "label": "Grade: Brightness (%)",
+      "default": 100,
+      "min": 0,
+      "max": 300
+    },
+    {
+      "id": "gradeContrast",
+      "type": "float",
+      "label": "Grade: Contrast (%)",
+      "default": 100,
+      "min": 0,
+      "max": 300
+    },
+    {
+      "id": "gradeSaturation",
+      "type": "float",
+      "label": "Grade: Saturation (%)",
+      "default": 100,
+      "min": 0,
+      "max": 300
+    },
+    {
+      "id": "gradeHue",
+      "type": "angle",
+      "label": "Grade: Hue Shift",
+      "default": 0,
+      "min": -360,
+      "max": 360
+    },
+    {
+      "id": "gradeGamma",
+      "type": "float",
+      "label": "Grade: Gamma",
+      "default": 1.0,
+      "min": 0.2,
+      "max": 3
+    },
+    {
+      "id": "gradeTemperature",
+      "type": "float",
+      "label": "Grade: Temperature (%)",
+      "default": 0,
+      "min": -100,
+      "max": 100
+    },
+    {
+      "id": "gradeTint",
+      "type": "float",
+      "label": "Grade: Tint G-M (%)",
+      "default": 0,
+      "min": -100,
+      "max": 100
+    },
+    {
+      "id": "bloomAmount",
+      "type": "float",
+      "label": "Finish Bloom (%)",
+      "default": 0,
+      "min": 0,
+      "max": 300
+    },
+    {
+      "id": "bloomRadius",
+      "type": "float",
+      "label": "Finish Bloom Radius (px)",
+      "default": 36,
+      "min": 0,
+      "max": 300
+    },
+    {
+      "id": "bloomThreshold",
+      "type": "float",
+      "label": "Finish Bloom Threshold (%)",
+      "default": 60,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "grainAmount",
+      "type": "float",
+      "label": "Film Grain (%)",
+      "default": 0,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "grainSize",
+      "type": "float",
+      "label": "Grain Size (px)",
+      "default": 1.5,
+      "min": 0.5,
+      "max": 8
+    },
+    {
+      "id": "grainAnimated",
+      "type": "bool",
+      "label": "Animated Grain",
+      "default": true
+    },
+    {
+      "id": "vignetteAmount",
+      "type": "float",
+      "label": "Vignette (%)",
+      "default": 0,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "vignetteRadius",
+      "type": "float",
+      "label": "Vignette Radius (%)",
+      "default": 68,
+      "min": 5,
+      "max": 150
+    },
+    {
+      "id": "vignetteSoftness",
+      "type": "float",
+      "label": "Vignette Softness (%)",
+      "default": 45,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "pulseAmount",
+      "type": "float",
+      "label": "Pulse Animation (%)",
+      "default": 0,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "pulseSpeed",
+      "type": "float",
+      "label": "Pulse Speed (Hz)",
+      "default": 0.5,
+      "min": 0,
+      "max": 10
+    },
+    {
+      "id": "masterBlendMode",
+      "type": "enum",
+      "label": "Master Blend Mode",
+      "options": [
+        "Normal",
+        "Add",
+        "Screen",
+        "Overlay",
+        "Soft Light",
+        "Lighten",
+        "Multiply"
+      ],
+      "default": 0
+    },
+    {
+      "id": "masterMix",
+      "type": "float",
+      "label": "Master Mix With Original (%)",
+      "default": 100,
+      "min": 0,
+      "max": 100
+    }
+  ],
+  "presets": [
+    {
+      "id": "default",
+      "name": "Default",
+      "set": {
+        "qualityPreset": 0,
+        "inputScale": 67,
+        "edgeAdaptivity": 100,
+        "kernelLength": 1.0,
+        "deringing": 85,
+        "sharpness": 62,
+        "sharpRadius": 1.0,
+        "limitHalos": true,
+        "haloLimit": 55,
+        "noiseLimit": 45,
+        "detailBoost": 25,
+        "textureBoost": 15,
+        "edgeThreshold": 12,
+        "lumaSharp": 100,
+        "chromaSharp": 55,
+        "denoiseAmt": 12,
+        "deblockAmt": 0,
+        "gradientReversal": 60,
+        "anisotropy": 80,
+        "reconstruction": 100,
+        "viewMode": 0,
+        "microContrast": 100,
+        "edgeEnhance": 30,
+        "flatSmooth": 20,
+        "chromaDenoise": 25,
+        "upscaleBias": 0,
+        "sourceGamma": 1.0,
+        "outputGamma": 1.0,
+        "maskBlur": 35,
+        "preserveAlpha": true,
+        "seed": 0,
+        "gradeBrightness": 100,
+        "gradeContrast": 100,
+        "gradeSaturation": 100,
+        "gradeHue": 0,
+        "gradeGamma": 1.0,
+        "gradeTemperature": 0,
+        "gradeTint": 0,
+        "bloomAmount": 0,
+        "bloomRadius": 36,
+        "bloomThreshold": 60,
+        "grainAmount": 0,
+        "grainSize": 1.5,
+        "grainAnimated": true,
+        "vignetteAmount": 0,
+        "vignetteRadius": 68,
+        "vignetteSoftness": 45,
+        "pulseAmount": 0,
+        "pulseSpeed": 0.5,
+        "masterBlendMode": 0,
+        "masterMix": 100
+      }
+    },
+    {
+      "id": "sharpen-only",
+      "name": "Sharpen Only",
+      "set": {
+        "inputScale": 100,
+        "sharpness": 55
+      }
+    },
+    {
+      "id": "strong-sharpen",
+      "name": "Strong Sharpen",
+      "set": {
+        "inputScale": 100,
+        "sharpness": 130,
+        "detailBoost": 70
+      }
+    },
+    {
+      "id": "upscale-from-77",
+      "name": "Upscale From 77%",
+      "set": {
+        "qualityPreset": 1,
+        "sharpness": 55
+      }
+    },
+    {
+      "id": "upscale-from-67",
+      "name": "Upscale From 67%",
+      "set": {
+        "qualityPreset": 2,
+        "sharpness": 68
+      }
+    },
+    {
+      "id": "upscale-from-58",
+      "name": "Upscale From 58%",
+      "set": {
+        "qualityPreset": 3,
+        "sharpness": 78
+      }
+    },
+    {
+      "id": "upscale-from-50",
+      "name": "Upscale From 50%",
+      "set": {
+        "qualityPreset": 4,
+        "sharpness": 92,
+        "edgeAdaptivity": 130
+      }
+    },
+    {
+      "id": "upscale-from-33",
+      "name": "Upscale From 33%",
+      "set": {
+        "qualityPreset": 5,
+        "sharpness": 115,
+        "denoiseAmt": 28
+      }
+    },
+    {
+      "id": "soft-detail-boost",
+      "name": "Soft Detail Boost",
+      "set": {
+        "inputScale": 85,
+        "sharpness": 38,
+        "noiseLimit": 75,
+        "haloLimit": 80
+      }
+    },
+    {
+      "id": "anime-lines",
+      "name": "Anime Lines",
+      "set": {
+        "edgeAdaptivity": 165,
+        "sharpness": 95,
+        "chromaSharp": 90,
+        "deringing": 95
+      }
+    },
+    {
+      "id": "grainy-footage-safe",
+      "name": "Grainy Footage Safe",
+      "set": {
+        "denoiseAmt": 45,
+        "noiseLimit": 85,
+        "sharpness": 48
+      }
+    },
+    {
+      "id": "text-and-ui",
+      "name": "Text And UI",
+      "set": {
+        "inputScale": 50,
+        "sharpness": 105,
+        "edgeThreshold": 6,
+        "lumaSharp": 140
+      }
+    },
+    {
+      "id": "detail-view",
+      "name": "Detail View",
+      "set": {
+        "viewMode": 1
+      }
+    },
+    {
+      "id": "edge-map-view",
+      "name": "Edge Map View",
+      "set": {
+        "viewMode": 2
+      }
+    }
+  ],
+  "passes": [
+    {
+      "shader": "pass1.frag",
+      "target": "fxa"
+    },
+    {
+      "shader": "pass2.frag",
+      "inputs": {
+        "fxa": "fxa"
+      }
+    }
+  ],
+  "margin": 16
+}

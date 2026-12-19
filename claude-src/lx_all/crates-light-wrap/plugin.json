@@ -1,0 +1,636 @@
+{
+  "aureaPlugin": 3.1,
+  "id": "community.lxfx.crates-light-wrap",
+  "version": "2.0.0",
+  "author": "aurea-plugins (independent implementation)",
+  "name": {
+    "en": "Crates Light Wrap",
+    "pt-BR": "Crates Light Wrap"
+  },
+  "description": {
+    "en": "Bleeds blurred background light onto the foreground edges so composites sit in the plate: wrap width, exposure, tint, luminance bias and blend controls. Independent counterpart of the ProductionCrate tool \"Crates Light Wrap\" for AUREA, written from scratch. Not affiliated with or endorsed by ProductionCrate.",
+    "pt-BR": "Bleeds blurred background light onto the foreground edges so composites sit in the plate: wrap width, exposure, tint, luminance bias and blend controls. Equivalente independente da ferramenta \"Crates Light Wrap\" da ProductionCrate para o AUREA, escrito do zero. Sem vinculo com a ProductionCrate."
+  },
+  "category": "ProductionCrate Light",
+  "kind": "shader",
+  "params": [
+    {
+      "id": "bgLayer",
+      "type": "layerImage",
+      "label": "Background Layer"
+    },
+    {
+      "id": "wrapColor",
+      "type": "color",
+      "label": "Wrap Colour (No Background)",
+      "default": "#FFD9A0"
+    },
+    {
+      "id": "bgBlur",
+      "type": "float",
+      "label": "Background Blur (px)",
+      "default": 42,
+      "min": 0,
+      "max": 600
+    },
+    {
+      "id": "wrapWidth",
+      "type": "float",
+      "label": "Wrap Width (px)",
+      "default": 26,
+      "min": 0,
+      "max": 400
+    },
+    {
+      "id": "wrapAmount",
+      "type": "float",
+      "label": "Wrap Amount (%)",
+      "default": 85,
+      "min": 0,
+      "max": 300
+    },
+    {
+      "id": "wrapIntensity",
+      "type": "float",
+      "label": "Wrap Intensity (%)",
+      "default": 100,
+      "min": 0,
+      "max": 500
+    },
+    {
+      "id": "blendMode",
+      "type": "enum",
+      "label": "Blend Mode",
+      "options": [
+        "Screen",
+        "Add",
+        "Overlay",
+        "Normal"
+      ],
+      "default": 0
+    },
+    {
+      "id": "exposure",
+      "type": "float",
+      "label": "Exposure (stops)",
+      "default": 0.35,
+      "min": -4,
+      "max": 4
+    },
+    {
+      "id": "tintColor",
+      "type": "color",
+      "label": "Tint Colour",
+      "default": "#FFFFFF"
+    },
+    {
+      "id": "tintAmount",
+      "type": "float",
+      "label": "Tint (%)",
+      "default": 0,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "lumaBias",
+      "type": "float",
+      "label": "Luminance Bias",
+      "default": 1.4,
+      "min": 0.1,
+      "max": 6
+    },
+    {
+      "id": "biasAmount",
+      "type": "float",
+      "label": "Bias Amount (%)",
+      "default": 80,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "linearWorkflow",
+      "type": "bool",
+      "label": "Linear Workflow",
+      "default": true
+    },
+    {
+      "id": "premult",
+      "type": "bool",
+      "label": "Premult",
+      "default": true
+    },
+    {
+      "id": "edgeFalloff",
+      "type": "float",
+      "label": "Edge Falloff",
+      "default": 1.3,
+      "min": 0.2,
+      "max": 5
+    },
+    {
+      "id": "bgThreshold",
+      "type": "float",
+      "label": "Background Threshold (%)",
+      "default": 4,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "thresholdSoft",
+      "type": "float",
+      "label": "Threshold Softness (%)",
+      "default": 22,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "wrapSaturation",
+      "type": "float",
+      "label": "Wrap Saturation (%)",
+      "default": 110,
+      "min": 0,
+      "max": 300
+    },
+    {
+      "id": "fgSaturation",
+      "type": "float",
+      "label": "Foreground Saturation (%)",
+      "default": 100,
+      "min": 0,
+      "max": 300
+    },
+    {
+      "id": "outerGlow",
+      "type": "float",
+      "label": "Outer Halo (%)",
+      "default": 12,
+      "min": 0,
+      "max": 200
+    },
+    {
+      "id": "wrapQuality",
+      "type": "enum",
+      "label": "Wrap Quality",
+      "options": [
+        "Fast",
+        "Medium",
+        "High",
+        "Ultra"
+      ],
+      "default": 1
+    },
+    {
+      "id": "choke",
+      "type": "float",
+      "label": "Choke (%)",
+      "default": 0,
+      "min": -50,
+      "max": 90
+    },
+    {
+      "id": "dirAmount",
+      "type": "float",
+      "label": "Directional Wrap (%)",
+      "default": 0,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "dirAngle",
+      "type": "angle",
+      "label": "Light Direction",
+      "default": 45,
+      "min": -360,
+      "max": 360
+    },
+    {
+      "id": "bgGamma",
+      "type": "float",
+      "label": "Background Gamma",
+      "default": 1.0,
+      "min": 0.2,
+      "max": 3
+    },
+    {
+      "id": "bgContrast",
+      "type": "float",
+      "label": "Background Contrast (%)",
+      "default": 100,
+      "min": 0,
+      "max": 300
+    },
+    {
+      "id": "wrapHue",
+      "type": "angle",
+      "label": "Wrap Hue Shift",
+      "default": 0,
+      "min": -360,
+      "max": 360
+    },
+    {
+      "id": "protectDark",
+      "type": "float",
+      "label": "Protect Dark Foreground (%)",
+      "default": 0,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "edgeDetail",
+      "type": "float",
+      "label": "Edge Detail (%)",
+      "default": 50,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "composite",
+      "type": "enum",
+      "label": "Composite",
+      "options": [
+        "Foreground Only",
+        "Over Background",
+        "Wrap Only",
+        "Wrap Matte"
+      ],
+      "default": 0
+    },
+    {
+      "id": "seed",
+      "type": "float",
+      "label": "Seed",
+      "default": 5,
+      "min": 0,
+      "max": 999
+    },
+    {
+      "id": "gradeBrightness",
+      "type": "float",
+      "label": "Grade: Brightness (%)",
+      "default": 100,
+      "min": 0,
+      "max": 300
+    },
+    {
+      "id": "gradeContrast",
+      "type": "float",
+      "label": "Grade: Contrast (%)",
+      "default": 100,
+      "min": 0,
+      "max": 300
+    },
+    {
+      "id": "gradeSaturation",
+      "type": "float",
+      "label": "Grade: Saturation (%)",
+      "default": 100,
+      "min": 0,
+      "max": 300
+    },
+    {
+      "id": "gradeHue",
+      "type": "angle",
+      "label": "Grade: Hue Shift",
+      "default": 0,
+      "min": -360,
+      "max": 360
+    },
+    {
+      "id": "gradeGamma",
+      "type": "float",
+      "label": "Grade: Gamma",
+      "default": 1.0,
+      "min": 0.2,
+      "max": 3
+    },
+    {
+      "id": "gradeTemperature",
+      "type": "float",
+      "label": "Grade: Temperature (%)",
+      "default": 0,
+      "min": -100,
+      "max": 100
+    },
+    {
+      "id": "gradeTint",
+      "type": "float",
+      "label": "Grade: Tint G-M (%)",
+      "default": 0,
+      "min": -100,
+      "max": 100
+    },
+    {
+      "id": "bloomAmount",
+      "type": "float",
+      "label": "Finish Bloom (%)",
+      "default": 0,
+      "min": 0,
+      "max": 300
+    },
+    {
+      "id": "bloomRadius",
+      "type": "float",
+      "label": "Finish Bloom Radius (px)",
+      "default": 36,
+      "min": 0,
+      "max": 300
+    },
+    {
+      "id": "bloomThreshold",
+      "type": "float",
+      "label": "Finish Bloom Threshold (%)",
+      "default": 60,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "grainAmount",
+      "type": "float",
+      "label": "Film Grain (%)",
+      "default": 0,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "grainSize",
+      "type": "float",
+      "label": "Grain Size (px)",
+      "default": 1.5,
+      "min": 0.5,
+      "max": 8
+    },
+    {
+      "id": "grainAnimated",
+      "type": "bool",
+      "label": "Animated Grain",
+      "default": true
+    },
+    {
+      "id": "vignetteAmount",
+      "type": "float",
+      "label": "Vignette (%)",
+      "default": 0,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "vignetteRadius",
+      "type": "float",
+      "label": "Vignette Radius (%)",
+      "default": 68,
+      "min": 5,
+      "max": 150
+    },
+    {
+      "id": "vignetteSoftness",
+      "type": "float",
+      "label": "Vignette Softness (%)",
+      "default": 45,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "pulseAmount",
+      "type": "float",
+      "label": "Pulse Animation (%)",
+      "default": 0,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "pulseSpeed",
+      "type": "float",
+      "label": "Pulse Speed (Hz)",
+      "default": 0.5,
+      "min": 0,
+      "max": 10
+    },
+    {
+      "id": "masterBlendMode",
+      "type": "enum",
+      "label": "Master Blend Mode",
+      "options": [
+        "Normal",
+        "Add",
+        "Screen",
+        "Overlay",
+        "Soft Light",
+        "Lighten",
+        "Multiply"
+      ],
+      "default": 0
+    },
+    {
+      "id": "masterMix",
+      "type": "float",
+      "label": "Master Mix With Original (%)",
+      "default": 100,
+      "min": 0,
+      "max": 100
+    }
+  ],
+  "presets": [
+    {
+      "id": "default",
+      "name": "Default",
+      "set": {
+        "wrapColor": "#FFD9A0",
+        "bgBlur": 42,
+        "wrapWidth": 26,
+        "wrapAmount": 85,
+        "wrapIntensity": 100,
+        "blendMode": 0,
+        "exposure": 0.35,
+        "tintColor": "#FFFFFF",
+        "tintAmount": 0,
+        "lumaBias": 1.4,
+        "biasAmount": 80,
+        "linearWorkflow": true,
+        "premult": true,
+        "edgeFalloff": 1.3,
+        "bgThreshold": 4,
+        "thresholdSoft": 22,
+        "wrapSaturation": 110,
+        "fgSaturation": 100,
+        "outerGlow": 12,
+        "wrapQuality": 1,
+        "choke": 0,
+        "dirAmount": 0,
+        "dirAngle": 45,
+        "bgGamma": 1.0,
+        "bgContrast": 100,
+        "wrapHue": 0,
+        "protectDark": 0,
+        "edgeDetail": 50,
+        "composite": 0,
+        "seed": 5,
+        "gradeBrightness": 100,
+        "gradeContrast": 100,
+        "gradeSaturation": 100,
+        "gradeHue": 0,
+        "gradeGamma": 1.0,
+        "gradeTemperature": 0,
+        "gradeTint": 0,
+        "bloomAmount": 0,
+        "bloomRadius": 36,
+        "bloomThreshold": 60,
+        "grainAmount": 0,
+        "grainSize": 1.5,
+        "grainAnimated": true,
+        "vignetteAmount": 0,
+        "vignetteRadius": 68,
+        "vignetteSoftness": 45,
+        "pulseAmount": 0,
+        "pulseSpeed": 0.5,
+        "masterBlendMode": 0,
+        "masterMix": 100
+      }
+    },
+    {
+      "id": "golden-hour",
+      "name": "Golden Hour",
+      "set": {
+        "wrapColor": "#FFB35C",
+        "exposure": 0.9,
+        "wrapWidth": 44,
+        "wrapAmount": 120,
+        "tintColor": "#FF9A3D",
+        "tintAmount": 45
+      }
+    },
+    {
+      "id": "subtle-seat-in",
+      "name": "Subtle Seat-In",
+      "set": {
+        "wrapAmount": 38,
+        "wrapWidth": 14,
+        "bgBlur": 70,
+        "exposure": -0.2,
+        "outerGlow": 4
+      }
+    },
+    {
+      "id": "neon-backlight",
+      "name": "Neon Backlight",
+      "set": {
+        "wrapColor": "#37E0FF",
+        "wrapIntensity": 190,
+        "blendMode": 1,
+        "outerGlow": 55,
+        "wrapWidth": 36
+      }
+    },
+    {
+      "id": "over-background",
+      "name": "Over Background",
+      "set": {
+        "composite": 1,
+        "wrapAmount": 95
+      }
+    },
+    {
+      "id": "wrap-only-check",
+      "name": "Wrap Only Check",
+      "set": {
+        "composite": 2,
+        "wrapAmount": 130
+      }
+    },
+    {
+      "id": "matte-check",
+      "name": "Matte Check",
+      "set": {
+        "composite": 3
+      }
+    },
+    {
+      "id": "hard-rim",
+      "name": "Hard Rim",
+      "set": {
+        "wrapWidth": 9,
+        "edgeFalloff": 0.55,
+        "wrapAmount": 150,
+        "bgBlur": 12,
+        "lumaBias": 2.4
+      }
+    },
+    {
+      "id": "soft-haze-wrap",
+      "name": "Soft Haze Wrap",
+      "set": {
+        "wrapWidth": 90,
+        "bgBlur": 160,
+        "edgeFalloff": 2.2,
+        "wrapAmount": 65,
+        "outerGlow": 40
+      }
+    },
+    {
+      "id": "bright-sky-only",
+      "name": "Bright Sky Only",
+      "set": {
+        "bgThreshold": 38,
+        "thresholdSoft": 30,
+        "lumaBias": 2.8,
+        "wrapAmount": 125
+      }
+    },
+    {
+      "id": "warm-interior",
+      "name": "Warm Interior",
+      "set": {
+        "wrapColor": "#FFC98A",
+        "tintAmount": 30,
+        "tintColor": "#FFB066",
+        "exposure": 0.5,
+        "wrapSaturation": 85
+      }
+    },
+    {
+      "id": "cold-night",
+      "name": "Cold Night",
+      "set": {
+        "wrapColor": "#7FA8FF",
+        "exposure": 0.2,
+        "wrapSaturation": 70,
+        "wrapAmount": 75,
+        "outerGlow": 25
+      }
+    },
+    {
+      "id": "additive-fire",
+      "name": "Additive Fire",
+      "set": {
+        "wrapColor": "#FF7A2E",
+        "blendMode": 1,
+        "wrapIntensity": 230,
+        "wrapWidth": 52,
+        "outerGlow": 30
+      }
+    },
+    {
+      "id": "no-bias-flat",
+      "name": "No Bias Flat",
+      "set": {
+        "biasAmount": 0,
+        "bgThreshold": 0,
+        "wrapAmount": 90,
+        "blendMode": 3
+      }
+    }
+  ],
+  "passes": [
+    {
+      "shader": "pass1.frag",
+      "scale": 0.5,
+      "target": "fxa"
+    },
+    {
+      "shader": "pass2.frag",
+      "inputs": {
+        "fxa": "fxa"
+      }
+    }
+  ],
+  "margin": 200
+}
