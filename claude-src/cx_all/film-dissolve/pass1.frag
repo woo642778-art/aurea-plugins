@@ -226,6 +226,7 @@ float cx_ease(float q_t, float q_in, float q_mid, float q_out) {
     return mix(q_t, q_e, 0.35 + q_mid * 0.006);
 }
 vec4 aurea_main(vec2 uv) {
+    float _showExtControls = showExtControls;
     float q_prog;
     if (animation > 0.5) q_prog = percentDone * 0.01;
     else {

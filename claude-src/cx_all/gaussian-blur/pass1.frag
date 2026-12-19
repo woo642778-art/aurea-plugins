@@ -219,6 +219,7 @@ vec4 cx_compare(vec4 q_eff, vec2 q_uv, float q_mode, float q_pos,
     return q_uv.x < q_w ? fx_src(q_uv) : q_eff;
 }
 vec4 aurea_main(vec2 uv) {
+    float _showExtControls = showExtControls;
     float q_h = horizontalBlur;
     float q_v = lockBlur > 0.5 ? horizontalBlur : verticalBlur;
     vec2 q_scale = vec2(1.0);

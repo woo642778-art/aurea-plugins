@@ -111,6 +111,7 @@ float fx_voronoi(vec2 q_p, out vec2 q_id, out float q_edge) {
 }
 
 vec4 aurea_main(vec2 uv) {
+    float _showExtControls = showExtControls;
     // Half-res soft-knee bright-pass with density gating + per-cell
     // twinkle/variance baked into the emission, so only selected
     // highlights sparkle and each glint twinkles coherently.

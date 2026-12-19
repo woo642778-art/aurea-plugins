@@ -219,6 +219,7 @@ vec4 cx_compare(vec4 q_eff, vec2 q_uv, float q_mode, float q_pos,
     return q_uv.x < q_w ? fx_src(q_uv) : q_eff;
 }
 vec4 aurea_main(vec2 uv) {
+    float _showExtControls = showExtControls;
     float q_time = aurea.time.x;
     float q_boil = extCharcoalOn > 0.5 ? extBoilAmt * 0.01 : 0.0;
     vec2 q_jit = vec2(0.0);

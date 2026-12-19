@@ -111,6 +111,7 @@ float fx_voronoi(vec2 q_p, out vec2 q_id, out float q_edge) {
 }
 
 vec4 aurea_main(vec2 uv) {
+    float _showExtControls = showExtControls;
     // Half-res soft-knee bright-pass (perceptual domain, HDR-weighted):
     // the star gather in pass2 samples this so taps have a real footprint.
     vec2 q_uv = uv;
