@@ -388,4 +388,113 @@ vec4 ob_finish(vec4 q_eff, vec2 q_uv) {
     if (masterBlendMode > 0.5) q_a = max(q_src.a, q_c.a * q_mix);
     return fx_out(vec4(max(q_col, vec3(0.0)), clamp(q_a, 0.0, 1.0)));
 }
-vec4 aurea_main(vec2 uv) { return ob_finish(ob_effect_main(uv), uv); }
+vec4 cc_v3_base_main(vec2 uv) { return ob_finish(ob_effect_main(uv), uv); }
+
+// ---- v3 extension layer (Detail / Colour Ext / Matte / Output) ----
+vec4 cc_v3_apply(vec2 q_uv) {
+    vec2 q_p = q_uv - vec2(0.5);
+    float q_sc = max(outScale * 0.01, 0.01);
+    q_p = fx_rot(q_p, -outRotation) / q_sc;
+    if (flipMode > 0.5 && flipMode < 1.5) q_p.x = -q_p.x;
+    else if (flipMode > 1.5 && flipMode < 2.5) q_p.y = -q_p.y;
+    else if (flipMode > 2.5) q_p = -q_p;
+    vec2 q_suv = q_p + outOffset;
+    vec4 q_eff = cc_v3_base_main(q_suv);
+    vec4 q_c = fx_straight(q_eff);
+    vec4 q_src = fx_src(q_suv);
+    vec4 q_ss = fx_straight(q_src);
+    // Detail: source high-frequency detail, clarity and edge glow.
+    if (detailSharpen > 0.5 || clarityAmount != 0.0 || edgeGlowAmount > 0.5) {
+        float q_r = max(detailRadius, 0.5);
+        vec3 q_blur = (fx_straight(fx_src(q_suv + fx_uv(vec2(q_r, 0.0)))).rgb
+                     + fx_straight(fx_src(q_suv - fx_uv(vec2(q_r, 0.0)))).rgb
+                     + fx_straight(fx_src(q_suv + fx_uv(vec2(0.0, q_r)))).rgb
+                     + fx_straight(fx_src(q_suv - fx_uv(vec2(0.0, q_r)))).rgb) * 0.25;
+        vec3 q_hp = q_ss.rgb - q_blur;
+        float q_mag = length(q_hp);
+        float q_gate = smoothstep(detailThreshold * 0.002,
+                                  detailThreshold * 0.002 + 0.05, q_mag);
+        q_c.rgb += q_hp * (detailSharpen * 0.01) * q_gate * q_c.a;
+        float q_cr = max(clarityRadius, 1.0);
+        vec3 q_cblur = (fx_straight(fx_src(q_suv + fx_uv(vec2(q_cr, 0.0)))).rgb
+                      + fx_straight(fx_src(q_suv - fx_uv(vec2(q_cr, 0.0)))).rgb
+                      + fx_straight(fx_src(q_suv + fx_uv(vec2(0.0, q_cr)))).rgb
+                      + fx_straight(fx_src(q_suv - fx_uv(vec2(0.0, q_cr)))).rgb) * 0.25;
+        float q_mid = 1.0 - abs(clamp(fx_luma(q_c.rgb), 0.0, 1.0) * 2.0 - 1.0);
+        q_c.rgb += (q_ss.rgb - q_cblur) * (clarityAmount * 0.01) * q_mid;
+        q_c.rgb += detailEdgeColor.rgb * q_mag * (edgeGlowAmount * 0.01)
+                 * smoothstep(edgeGlowThreshold * 0.002,
+                              edgeGlowThreshold * 0.002 + 0.08, q_mag);
+    }
+    // Colour Ext: vibrance, levels, split tone, channel mix.
+    float q_l = fx_luma(q_c.rgb);
+    float q_sat = max(max(q_c.r, q_c.g), q_c.b) - min(min(q_c.r, q_c.g), q_c.b);
+    q_c.rgb = mix(vec3(q_l), q_c.rgb,
+                  1.0 + (vibrance * 0.01) * (1.0 - clamp(q_sat, 0.0, 1.0)));
+    float q_bp = extBlackPoint * 0.01;
+    float q_wp = max(extWhitePoint * 0.01, q_bp + 0.05);
+    q_c.rgb = clamp((q_c.rgb - vec3(q_bp)) / (q_wp - q_bp), vec3(0.0), vec3(8.0));
+    float q_bal = splitBalance * 0.005;
+    float q_sh = clamp(1.0 - q_l * 2.0 + q_bal, 0.0, 1.0);
+    float q_hi = clamp(q_l * 2.0 - 1.0 + q_bal, 0.0, 1.0);
+    q_c.rgb = mix(q_c.rgb, extShadowTint.rgb * (0.25 + q_l),
+                  q_sh * extShadowTintAmt * 0.01);
+    q_c.rgb = mix(q_c.rgb, highlightTintColor.rgb * (0.5 + q_l * 0.5),
+                  q_hi * highlightTintAmount * 0.01);
+    int q_cm = int(floor(channelMix + 0.5));
+    if (q_cm == 1) q_c.rgb = q_c.bgr;
+    else if (q_cm == 2) q_c.rgb = q_c.grb;
+    else if (q_cm == 3) q_c.rgb = q_c.rbg;
+    else if (q_cm == 4) q_c.rgb = vec3(q_c.r);
+    else if (q_cm == 5) q_c.rgb = vec3(q_c.g);
+    else if (q_cm == 6) q_c.rgb = vec3(q_c.b);
+    // Output: chromatic aberration from source, posterize, dither.
+    if (caAmount > 0.01) {
+        vec2 q_off = fx_dir(caAngle) * caAmount;
+        vec3 q_ca = vec3(fx_straight(fx_src(q_suv + fx_uv(q_off))).r,
+                         q_c.g,
+                         fx_straight(fx_src(q_suv - fx_uv(q_off))).b);
+        q_c.rgb = mix(q_c.rgb, q_ca, clamp(q_c.a, 0.0, 1.0));
+    }
+    if (posterizeMix > 0.5) {
+        float q_lv = max(outPosterizeLevels - 1.0, 1.0);
+        vec3 q_post = floor(clamp(q_c.rgb, 0.0, 1.0) * q_lv + 0.5) / q_lv;
+        q_c.rgb = mix(q_c.rgb, q_post, posterizeMix * 0.01);
+    }
+    if (outDitherAmount > 0.5) {
+        float q_d = fx_hash(floor(fx_px(q_uv))) - 0.5;
+        q_c.rgb += vec3(q_d) * (outDitherAmount * 0.01) * 0.08;
+    }
+    // Matte: alpha shaping, mask, background.
+    float q_a = q_c.a;
+    if (alphaChoke != 0.0 || alphaFeather > 0.01) {
+        float q_cr2 = max(abs(alphaChoke), alphaFeather);
+        float q_na = (fx_src(q_suv + fx_uv(vec2(q_cr2, 0.0))).a
+                    + fx_src(q_suv - fx_uv(vec2(q_cr2, 0.0))).a
+                    + fx_src(q_suv + fx_uv(vec2(0.0, q_cr2))).a
+                    + fx_src(q_suv - fx_uv(vec2(0.0, q_cr2))).a) * 0.25;
+        float q_mixv = clamp(alphaFeather / max(q_cr2, 0.01), 0.0, 1.0);
+        q_a = mix(q_a, q_na, q_mixv * 0.75);
+        q_a = clamp(q_a + alphaChoke * 0.02 * (q_na - 0.5), 0.0, 1.0);
+    }
+    q_a = pow(clamp(q_a, 0.0, 1.0), 1.0 / max(alphaGamma, 0.05));
+    q_a = clamp(q_a * alphaGain * 0.01, 0.0, 1.0);
+    int q_ms = int(floor(maskSource + 0.5));
+    if (q_ms > 0) {
+        float q_m = q_src.a;
+        if (q_ms == 2) q_m = clamp(fx_luma(q_ss.rgb), 0.0, 1.0);
+        else if (q_ms == 3) q_m = 1.0 - clamp(fx_luma(q_ss.rgb), 0.0, 1.0);
+        else if (q_ms == 4) q_m = q_c.a;
+        float q_soft = max(maskSoftness * 0.01, 0.001);
+        q_m = smoothstep(0.5 - q_soft, 0.5 + q_soft, q_m);
+        if (maskInvert > 0.5) q_m = 1.0 - q_m;
+        q_a *= mix(1.0, q_m, maskAmount * 0.01);
+    }
+    vec3 q_rgb = max(q_c.rgb, vec3(0.0));
+    if (bgAmount > 0.5) {
+        q_rgb = mix(q_rgb, bgColor.rgb, (1.0 - q_a) * bgAmount * 0.01);
+        q_a = mix(q_a, 1.0, bgAmount * 0.01);
+    }
+    return fx_out(vec4(q_rgb, clamp(q_a, 0.0, 1.0)));
+}
+vec4 aurea_main(vec2 uv) { return cc_v3_apply(uv); }
