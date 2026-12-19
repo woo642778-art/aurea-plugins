@@ -193,6 +193,11 @@ float ps_key(vec4 q_c, float q_mode) {
     if (q_m == 8) return 0.5 * (max(q_rgb.r, max(q_rgb.g, q_rgb.b)) +
                                 min(q_rgb.r, min(q_rgb.g, q_rgb.b)));
     if (q_m == 9) return q_c.a;
+    if (q_m == 10) {  // XOR key (documented for Pixel Sorter 4)
+        int q_x = int(q_rgb.r * 255.0) ^ int(q_rgb.g * 255.0) ^
+                  int(q_rgb.b * 255.0);
+        return float(q_x) / 255.0;
+    }
     return dot(q_rgb, vec3(0.2126, 0.7152, 0.0722));
 }
 vec4 ps_sort(vec2 uv, vec2 q_dir) {
@@ -230,26 +235,36 @@ vec4 ps_sort(vec2 uv, vec2 q_dir) {
         vec2 q_suv = fx_uv(q_spx);
         vec4 q_c = fx_src(q_suv);
         q_cols[q_i] = q_c;
-        float q_trig = ps_key(q_c, trigger);
+        float q_trig = triggerFrom_connected
+            ? ps_key(textureLod(triggerFrom, q_suv, 0.0), trigger)
+            : ps_key(q_c, trigger);
 
         float q_nz = (fx_fbm(q_spx / max(noiseScale, 4.0) +
-                              aurea.time.x * noiseSpeed * 0.35 + float(seed),
+                              aurea.time.x * noiseSpeed * 0.35 + float(noiseSeed),
                               int(noiseComplexity)) - 0.5) * noiseAmount / 100.0;
         q_trig = clamp(q_trig + q_nz, 0.0, 1.0);
 
         float q_in = smoothstep(q_lo - q_soft, q_lo + q_soft + 0.001, q_trig) *
                      (1.0 - smoothstep(q_hi - q_soft - 0.001, q_hi + q_soft, q_trig));
         if (affect > 0.5) q_in = 1.0 - q_in;
-        q_in *= step(0.02, q_c.a + 0.001);
+        // Fill: also sort the last strip touching the frame edge
+        // (no alpha gate on edge samples).
+        q_in *= fill > 0.5 ? 1.0 : step(0.02, q_c.a + 0.001);
 
         if (maskLayer_connected) {
             float q_m = ps_chan(textureLod(maskLayer, q_suv, 0.0), maskChannel);
             if (invertMask > 0.5) q_m = 1.0 - q_m;
-            q_in *= mix(1.0, step(0.5, q_m), maskAmount / 100.0);
+            // Use All Masks: soft combined-mask value instead of a
+            // hard single-mask threshold.
+            q_in *= useAllMasks > 0.5
+                ? mix(1.0, clamp(q_m, 0.0, 1.0), maskAmount / 100.0)
+                : mix(1.0, step(0.5, q_m), maskAmount / 100.0);
         }
 
         q_ins[q_i] = q_in;
-        float q_key = ps_key(q_c, sortBy);
+        float q_key = sortFrom_connected
+            ? ps_key(textureLod(sortFrom, q_suv, 0.0), sortBy)
+            : ps_key(q_c, sortBy);
         q_key += (fx_hash(q_spx * 0.37 + float(seed)) - 0.5) * sortNoise / 100.0 * 0.5;
         q_keys[q_i] = clamp(q_key, 0.0, 1.0);
     }
