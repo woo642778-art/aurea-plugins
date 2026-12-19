@@ -1,0 +1,1641 @@
+{
+  "aureaPlugin": 3.1,
+  "id": "community.gxfx.reflection",
+  "version": "2.0.0",
+  "author": "aurea-plugins (independent implementation)",
+  "name": {
+    "en": "Reflection",
+    "pt-BR": "Reflection"
+  },
+  "description": {
+    "en": "Instant realistic floor reflection: axis plane with slant and height, progressive softness, fade types, scale and offset, bend with seam, displacement-map or water ripple, surface tint and fresnel brightening. Independent counterpart of the Red Giant VFX tool \"Reflection\" for AUREA, written from scratch. Not affiliated with or endorsed by Maxon or Red Giant.",
+    "pt-BR": "Instant realistic floor reflection: axis plane with slant and height, progressive softness, fade types, scale and offset, bend with seam, displacement-map or water ripple, surface tint and fresnel brightening. Equivalente independente da ferramenta \"Reflection\" da Red Giant VFX para o AUREA, escrito do zero. Sem vinculo com a Maxon ou a Red Giant."
+  },
+  "category": "Red Giant Composite",
+  "kind": "shader",
+  "params": [
+    {
+      "id": "clipToBox",
+      "type": "bool",
+      "label": "Clip to Bounding Box",
+      "default": false
+    },
+    {
+      "id": "axisSetup",
+      "type": "enum",
+      "label": "Axis Setup",
+      "options": [
+        "Bottom",
+        "Top",
+        "Left",
+        "Right",
+        "Custom"
+      ],
+      "default": 0
+    },
+    {
+      "id": "axisStart",
+      "type": "point",
+      "label": "Axis Start",
+      "default": [
+        0.06,
+        0.78
+      ]
+    },
+    {
+      "id": "axisEnd",
+      "type": "point",
+      "label": "Axis End",
+      "default": [
+        0.94,
+        0.78
+      ]
+    },
+    {
+      "id": "slantHeight",
+      "type": "point",
+      "label": "Slant && Height",
+      "default": [
+        0.5,
+        1.04
+      ]
+    },
+    {
+      "id": "reflOpacity",
+      "type": "float",
+      "label": "Opacity (%)",
+      "default": 62,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "softness",
+      "type": "float",
+      "label": "Softness (px)",
+      "default": 12,
+      "min": 0,
+      "max": 160
+    },
+    {
+      "id": "softnessAspect",
+      "type": "float",
+      "label": "Softness Aspect",
+      "default": 1.6,
+      "min": 0.1,
+      "max": 6
+    },
+    {
+      "id": "softnessType",
+      "type": "enum",
+      "label": "Softness Type",
+      "options": [
+        "Simple",
+        "Mipmap",
+        "Progressive Linear",
+        "Progressive Square"
+      ],
+      "default": 2
+    },
+    {
+      "id": "fadeStart",
+      "type": "float",
+      "label": "Fade Start (%)",
+      "default": 4,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "fadeLength",
+      "type": "float",
+      "label": "Fade Length (%)",
+      "default": 78,
+      "min": 1,
+      "max": 200
+    },
+    {
+      "id": "fadeType",
+      "type": "enum",
+      "label": "Fade Type",
+      "options": [
+        "Linear",
+        "Square",
+        "Inverse Square"
+      ],
+      "default": 0
+    },
+    {
+      "id": "scaleReflection",
+      "type": "float",
+      "label": "Scale Reflection (%)",
+      "default": 88,
+      "min": 5,
+      "max": 300
+    },
+    {
+      "id": "offsetReflection",
+      "type": "point",
+      "label": "Offset Reflection",
+      "default": [
+        0.0,
+        0.0
+      ]
+    },
+    {
+      "id": "enableBend",
+      "type": "bool",
+      "label": "Enable Bend",
+      "default": false
+    },
+    {
+      "id": "bendCenter",
+      "type": "point",
+      "label": "Bend Axis Center",
+      "default": [
+        0.5,
+        0.93
+      ]
+    },
+    {
+      "id": "bendSlant",
+      "type": "point",
+      "label": "Bend Slant && Height",
+      "default": [
+        0.62,
+        1.12
+      ]
+    },
+    {
+      "id": "seamStyle",
+      "type": "enum",
+      "label": "Seam Style",
+      "options": [
+        "Constant",
+        "Linear",
+        "Square",
+        "Inverse Square"
+      ],
+      "default": 1
+    },
+    {
+      "id": "seamSize",
+      "type": "float",
+      "label": "Seam Size (%)",
+      "default": 6,
+      "min": 0.5,
+      "max": 60
+    },
+    {
+      "id": "seamIntensity",
+      "type": "float",
+      "label": "Seam Intensity (%)",
+      "default": 25,
+      "min": -100,
+      "max": 200
+    },
+    {
+      "id": "seamColor",
+      "type": "color",
+      "label": "Seam Color",
+      "default": "#2A3A5E"
+    },
+    {
+      "id": "gammaAmt",
+      "type": "float",
+      "label": "Blend: Gamma",
+      "default": 1,
+      "min": 0.1,
+      "max": 10
+    },
+    {
+      "id": "brightness",
+      "type": "float",
+      "label": "Blend: Brightness",
+      "default": 1,
+      "min": 0,
+      "max": 10
+    },
+    {
+      "id": "randomSeed",
+      "type": "float",
+      "label": "Random Seed",
+      "default": 4,
+      "min": 0,
+      "max": 999
+    },
+    {
+      "id": "fadeNoise",
+      "type": "float",
+      "label": "Fade Noise",
+      "default": 1,
+      "min": 0,
+      "max": 10
+    },
+    {
+      "id": "postSoftness",
+      "type": "float",
+      "label": "Post Softness",
+      "default": 1,
+      "min": 0,
+      "max": 10
+    },
+    {
+      "id": "sourceOpacity",
+      "type": "float",
+      "label": "Source Opacity (%)",
+      "default": 100,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "reflectionOnly",
+      "type": "bool",
+      "label": "Reflection Only",
+      "default": false
+    },
+    {
+      "id": "blendMode",
+      "type": "enum",
+      "label": "Blend Mode",
+      "options": [
+        "Normal",
+        "Add",
+        "Screen",
+        "Overlay",
+        "Soft Light",
+        "Lighten",
+        "Multiply"
+      ],
+      "default": 0
+    },
+    {
+      "id": "displacementMap",
+      "type": "layerImage",
+      "label": "Displacement Map Layer"
+    },
+    {
+      "id": "dispChannel",
+      "type": "enum",
+      "label": "Use for Displacement",
+      "options": [
+        "Luminance",
+        "Red",
+        "Green",
+        "Blue",
+        "Alpha"
+      ],
+      "default": 0
+    },
+    {
+      "id": "dispHoriz",
+      "type": "float",
+      "label": "Horizontal Displacement (px)",
+      "default": 14,
+      "min": -200,
+      "max": 200
+    },
+    {
+      "id": "dispVert",
+      "type": "float",
+      "label": "Vertical Displacement (px)",
+      "default": 4,
+      "min": -200,
+      "max": 200
+    },
+    {
+      "id": "dispFalloff",
+      "type": "float",
+      "label": "Displacement Falloff (%)",
+      "default": 30,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "contourDetail",
+      "type": "float",
+      "label": "Contour Detail (%)",
+      "default": 50,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "dispSmooth",
+      "type": "float",
+      "label": "Displacement Smooth (%)",
+      "default": 50,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "tintColor",
+      "type": "color",
+      "label": "Surface Tint",
+      "default": "#8FB4D8"
+    },
+    {
+      "id": "tintAmt",
+      "type": "float",
+      "label": "Tint Amount (%)",
+      "default": 28,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "rippleAmt",
+      "type": "float",
+      "label": "Water Ripple (px)",
+      "default": 7,
+      "min": 0,
+      "max": 60
+    },
+    {
+      "id": "rippleFreq",
+      "type": "float",
+      "label": "Ripple Frequency",
+      "default": 7,
+      "min": 0.5,
+      "max": 40
+    },
+    {
+      "id": "rippleSpeed",
+      "type": "float",
+      "label": "Ripple Speed",
+      "default": 0.7,
+      "min": -4,
+      "max": 4
+    },
+    {
+      "id": "fresnelAmt",
+      "type": "float",
+      "label": "Fresnel Brightening (%)",
+      "default": 30,
+      "min": 0,
+      "max": 200
+    },
+    {
+      "id": "saturation",
+      "type": "float",
+      "label": "Reflection Saturation (%)",
+      "default": 88,
+      "min": 0,
+      "max": 200
+    },
+    {
+      "id": "shutterAngle",
+      "type": "float",
+      "label": "Motion Blur Shutter (deg)",
+      "default": 0,
+      "min": 0,
+      "max": 720
+    },
+    {
+      "id": "showAxisGuide",
+      "type": "bool",
+      "label": "Show Axis Guide",
+      "default": false
+    },
+    {
+      "id": "axisColor",
+      "type": "color",
+      "label": "Axis Color",
+      "default": "#FFCC33"
+    },
+    {
+      "id": "finishExposure",
+      "type": "float",
+      "label": "Finish: Exposure (stops)",
+      "default": 0,
+      "min": -3,
+      "max": 3
+    },
+    {
+      "id": "finishContrast",
+      "type": "float",
+      "label": "Finish: Contrast (%)",
+      "default": 0,
+      "min": -100,
+      "max": 100
+    },
+    {
+      "id": "finishSaturation",
+      "type": "float",
+      "label": "Finish: Saturation (%)",
+      "default": 100,
+      "min": 0,
+      "max": 300
+    },
+    {
+      "id": "finishHue",
+      "type": "float",
+      "label": "Finish: Hue Shift (deg)",
+      "default": 0,
+      "min": -180,
+      "max": 180
+    },
+    {
+      "id": "finishGamma",
+      "type": "float",
+      "label": "Finish: Gamma",
+      "default": 1,
+      "min": 0.3,
+      "max": 3
+    },
+    {
+      "id": "finishTemp",
+      "type": "float",
+      "label": "Finish: Temperature",
+      "default": 0,
+      "min": -100,
+      "max": 100
+    },
+    {
+      "id": "finishGlow",
+      "type": "float",
+      "label": "Finish: Glow (%)",
+      "default": 0,
+      "min": 0,
+      "max": 200
+    },
+    {
+      "id": "finishGrain",
+      "type": "float",
+      "label": "Finish: Grain (%)",
+      "default": 0,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "finishVignette",
+      "type": "float",
+      "label": "Finish: Vignette (%)",
+      "default": 0,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "finishFade",
+      "type": "float",
+      "label": "Finish: Fade (%)",
+      "default": 0,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "finishSeed",
+      "type": "float",
+      "label": "Finish: Grain Seed",
+      "default": 7,
+      "min": 0,
+      "max": 999
+    },
+    {
+      "id": "mixAmount",
+      "type": "float",
+      "label": "Mix With Original (%)",
+      "default": 100,
+      "min": 0,
+      "max": 100
+    }
+  ],
+  "presets": [
+    {
+      "id": "default",
+      "name": "Default",
+      "set": {
+        "clipToBox": false,
+        "axisSetup": 0,
+        "axisStart": [
+          0.06,
+          0.78
+        ],
+        "axisEnd": [
+          0.94,
+          0.78
+        ],
+        "slantHeight": [
+          0.5,
+          1.04
+        ],
+        "reflOpacity": 62,
+        "softness": 12,
+        "softnessAspect": 1.6,
+        "softnessType": 2,
+        "fadeStart": 4,
+        "fadeLength": 78,
+        "fadeType": 0,
+        "scaleReflection": 88,
+        "offsetReflection": [
+          0.0,
+          0.0
+        ],
+        "enableBend": false,
+        "bendCenter": [
+          0.5,
+          0.93
+        ],
+        "bendSlant": [
+          0.62,
+          1.12
+        ],
+        "seamStyle": 1,
+        "seamSize": 6,
+        "seamIntensity": 25,
+        "seamColor": "#2A3A5E",
+        "gammaAmt": 1,
+        "brightness": 1,
+        "randomSeed": 4,
+        "fadeNoise": 1,
+        "postSoftness": 1,
+        "sourceOpacity": 100,
+        "reflectionOnly": false,
+        "blendMode": 0,
+        "dispChannel": 0,
+        "dispHoriz": 14,
+        "dispVert": 4,
+        "dispFalloff": 30,
+        "contourDetail": 50,
+        "dispSmooth": 50,
+        "tintColor": "#8FB4D8",
+        "tintAmt": 28,
+        "rippleAmt": 7,
+        "rippleFreq": 7,
+        "rippleSpeed": 0.7,
+        "fresnelAmt": 30,
+        "saturation": 88,
+        "shutterAngle": 0,
+        "showAxisGuide": false,
+        "axisColor": "#FFCC33",
+        "finishExposure": 0,
+        "finishContrast": 0,
+        "finishSaturation": 100,
+        "finishHue": 0,
+        "finishGamma": 1,
+        "finishTemp": 0,
+        "finishGlow": 0,
+        "finishGrain": 0,
+        "finishVignette": 0,
+        "finishFade": 0,
+        "finishSeed": 7,
+        "mixAmount": 100
+      }
+    },
+    {
+      "id": "polished-floor",
+      "name": "Polished Floor",
+      "set": {
+        "clipToBox": false,
+        "axisSetup": 0,
+        "axisStart": [
+          0.06,
+          0.78
+        ],
+        "axisEnd": [
+          0.94,
+          0.78
+        ],
+        "slantHeight": [
+          0.5,
+          1.04
+        ],
+        "reflOpacity": 58,
+        "softness": 7,
+        "softnessAspect": 1.6,
+        "softnessType": 2,
+        "fadeStart": 4,
+        "fadeLength": 70,
+        "fadeType": 0,
+        "scaleReflection": 88,
+        "offsetReflection": [
+          0.0,
+          0.0
+        ],
+        "enableBend": false,
+        "bendCenter": [
+          0.5,
+          0.93
+        ],
+        "bendSlant": [
+          0.62,
+          1.12
+        ],
+        "seamStyle": 1,
+        "seamSize": 6,
+        "seamIntensity": 25,
+        "seamColor": "#2A3A5E",
+        "gammaAmt": 1,
+        "brightness": 1,
+        "randomSeed": 4,
+        "fadeNoise": 1,
+        "postSoftness": 1,
+        "sourceOpacity": 100,
+        "reflectionOnly": false,
+        "blendMode": 0,
+        "dispChannel": 0,
+        "dispHoriz": 0,
+        "dispVert": 4,
+        "dispFalloff": 30,
+        "contourDetail": 50,
+        "dispSmooth": 50,
+        "tintColor": "#8FB4D8",
+        "tintAmt": 28,
+        "rippleAmt": 0,
+        "rippleFreq": 7,
+        "rippleSpeed": 0.7,
+        "fresnelAmt": 30,
+        "saturation": 88,
+        "shutterAngle": 0,
+        "showAxisGuide": false,
+        "axisColor": "#FFCC33",
+        "finishExposure": 0,
+        "finishContrast": 0,
+        "finishSaturation": 100,
+        "finishHue": 0,
+        "finishGamma": 1,
+        "finishTemp": 0,
+        "finishGlow": 0,
+        "finishGrain": 0,
+        "finishVignette": 0,
+        "finishFade": 0,
+        "finishSeed": 7,
+        "mixAmount": 100
+      }
+    },
+    {
+      "id": "calm-lake",
+      "name": "Calm Lake",
+      "set": {
+        "clipToBox": false,
+        "axisSetup": 0,
+        "axisStart": [
+          0.06,
+          0.72
+        ],
+        "axisEnd": [
+          0.94,
+          0.78
+        ],
+        "slantHeight": [
+          0.5,
+          1.04
+        ],
+        "reflOpacity": 72,
+        "softness": 10,
+        "softnessAspect": 1.6,
+        "softnessType": 2,
+        "fadeStart": 4,
+        "fadeLength": 78,
+        "fadeType": 0,
+        "scaleReflection": 88,
+        "offsetReflection": [
+          0.0,
+          0.0
+        ],
+        "enableBend": false,
+        "bendCenter": [
+          0.5,
+          0.93
+        ],
+        "bendSlant": [
+          0.62,
+          1.12
+        ],
+        "seamStyle": 1,
+        "seamSize": 6,
+        "seamIntensity": 25,
+        "seamColor": "#2A3A5E",
+        "gammaAmt": 1,
+        "brightness": 1,
+        "randomSeed": 4,
+        "fadeNoise": 1,
+        "postSoftness": 1,
+        "sourceOpacity": 100,
+        "reflectionOnly": false,
+        "blendMode": 0,
+        "dispChannel": 0,
+        "dispHoriz": 14,
+        "dispVert": 4,
+        "dispFalloff": 30,
+        "contourDetail": 50,
+        "dispSmooth": 50,
+        "tintColor": "#8FB4D8",
+        "tintAmt": 38,
+        "rippleAmt": 9,
+        "rippleFreq": 6,
+        "rippleSpeed": 0.5,
+        "fresnelAmt": 30,
+        "saturation": 88,
+        "shutterAngle": 0,
+        "showAxisGuide": false,
+        "axisColor": "#FFCC33",
+        "finishExposure": 0,
+        "finishContrast": 0,
+        "finishSaturation": 100,
+        "finishHue": 0,
+        "finishGamma": 1,
+        "finishTemp": 0,
+        "finishGlow": 0,
+        "finishGrain": 0,
+        "finishVignette": 0,
+        "finishFade": 0,
+        "finishSeed": 7,
+        "mixAmount": 100
+      }
+    },
+    {
+      "id": "choppy-water",
+      "name": "Choppy Water",
+      "set": {
+        "clipToBox": false,
+        "axisSetup": 0,
+        "axisStart": [
+          0.06,
+          0.78
+        ],
+        "axisEnd": [
+          0.94,
+          0.78
+        ],
+        "slantHeight": [
+          0.5,
+          1.04
+        ],
+        "reflOpacity": 66,
+        "softness": 16,
+        "softnessAspect": 1.6,
+        "softnessType": 2,
+        "fadeStart": 4,
+        "fadeLength": 78,
+        "fadeType": 0,
+        "scaleReflection": 88,
+        "offsetReflection": [
+          0.0,
+          0.0
+        ],
+        "enableBend": false,
+        "bendCenter": [
+          0.5,
+          0.93
+        ],
+        "bendSlant": [
+          0.62,
+          1.12
+        ],
+        "seamStyle": 1,
+        "seamSize": 6,
+        "seamIntensity": 25,
+        "seamColor": "#2A3A5E",
+        "gammaAmt": 1,
+        "brightness": 1,
+        "randomSeed": 4,
+        "fadeNoise": 1,
+        "postSoftness": 1,
+        "sourceOpacity": 100,
+        "reflectionOnly": false,
+        "blendMode": 0,
+        "dispChannel": 0,
+        "dispHoriz": 26,
+        "dispVert": 4,
+        "dispFalloff": 30,
+        "contourDetail": 50,
+        "dispSmooth": 50,
+        "tintColor": "#8FB4D8",
+        "tintAmt": 28,
+        "rippleAmt": 22,
+        "rippleFreq": 13,
+        "rippleSpeed": 1.6,
+        "fresnelAmt": 30,
+        "saturation": 88,
+        "shutterAngle": 0,
+        "showAxisGuide": false,
+        "axisColor": "#FFCC33",
+        "finishExposure": 0,
+        "finishContrast": 0,
+        "finishSaturation": 100,
+        "finishHue": 0,
+        "finishGamma": 1,
+        "finishTemp": 0,
+        "finishGlow": 0,
+        "finishGrain": 0,
+        "finishVignette": 0,
+        "finishFade": 0,
+        "finishSeed": 7,
+        "mixAmount": 100
+      }
+    },
+    {
+      "id": "mirror-sharp",
+      "name": "Mirror Sharp",
+      "set": {
+        "clipToBox": false,
+        "axisSetup": 0,
+        "axisStart": [
+          0.06,
+          0.78
+        ],
+        "axisEnd": [
+          0.94,
+          0.78
+        ],
+        "slantHeight": [
+          0.5,
+          1.04
+        ],
+        "reflOpacity": 88,
+        "softness": 1.5,
+        "softnessAspect": 1.6,
+        "softnessType": 2,
+        "fadeStart": 4,
+        "fadeLength": 120,
+        "fadeType": 0,
+        "scaleReflection": 100,
+        "offsetReflection": [
+          0.0,
+          0.0
+        ],
+        "enableBend": false,
+        "bendCenter": [
+          0.5,
+          0.93
+        ],
+        "bendSlant": [
+          0.62,
+          1.12
+        ],
+        "seamStyle": 1,
+        "seamSize": 6,
+        "seamIntensity": 25,
+        "seamColor": "#2A3A5E",
+        "gammaAmt": 1,
+        "brightness": 1,
+        "randomSeed": 4,
+        "fadeNoise": 1,
+        "postSoftness": 1,
+        "sourceOpacity": 100,
+        "reflectionOnly": false,
+        "blendMode": 0,
+        "dispChannel": 0,
+        "dispHoriz": 0,
+        "dispVert": 4,
+        "dispFalloff": 30,
+        "contourDetail": 50,
+        "dispSmooth": 50,
+        "tintColor": "#8FB4D8",
+        "tintAmt": 6,
+        "rippleAmt": 0,
+        "rippleFreq": 7,
+        "rippleSpeed": 0.7,
+        "fresnelAmt": 30,
+        "saturation": 88,
+        "shutterAngle": 0,
+        "showAxisGuide": false,
+        "axisColor": "#FFCC33",
+        "finishExposure": 0,
+        "finishContrast": 0,
+        "finishSaturation": 100,
+        "finishHue": 0,
+        "finishGamma": 1,
+        "finishTemp": 0,
+        "finishGlow": 0,
+        "finishGrain": 0,
+        "finishVignette": 0,
+        "finishFade": 0,
+        "finishSeed": 7,
+        "mixAmount": 100
+      }
+    },
+    {
+      "id": "frosted-glass",
+      "name": "Frosted Glass",
+      "set": {
+        "clipToBox": false,
+        "axisSetup": 0,
+        "axisStart": [
+          0.06,
+          0.78
+        ],
+        "axisEnd": [
+          0.94,
+          0.78
+        ],
+        "slantHeight": [
+          0.5,
+          1.04
+        ],
+        "reflOpacity": 52,
+        "softness": 46,
+        "softnessAspect": 2.6,
+        "softnessType": 2,
+        "fadeStart": 4,
+        "fadeLength": 62,
+        "fadeType": 0,
+        "scaleReflection": 88,
+        "offsetReflection": [
+          0.0,
+          0.0
+        ],
+        "enableBend": false,
+        "bendCenter": [
+          0.5,
+          0.93
+        ],
+        "bendSlant": [
+          0.62,
+          1.12
+        ],
+        "seamStyle": 1,
+        "seamSize": 6,
+        "seamIntensity": 25,
+        "seamColor": "#2A3A5E",
+        "gammaAmt": 1,
+        "brightness": 1,
+        "randomSeed": 4,
+        "fadeNoise": 1,
+        "postSoftness": 1,
+        "sourceOpacity": 100,
+        "reflectionOnly": false,
+        "blendMode": 0,
+        "dispChannel": 0,
+        "dispHoriz": 14,
+        "dispVert": 4,
+        "dispFalloff": 30,
+        "contourDetail": 50,
+        "dispSmooth": 50,
+        "tintColor": "#8FB4D8",
+        "tintAmt": 28,
+        "rippleAmt": 2,
+        "rippleFreq": 7,
+        "rippleSpeed": 0.7,
+        "fresnelAmt": 30,
+        "saturation": 88,
+        "shutterAngle": 0,
+        "showAxisGuide": false,
+        "axisColor": "#FFCC33",
+        "finishExposure": 0,
+        "finishContrast": 0,
+        "finishSaturation": 100,
+        "finishHue": 0,
+        "finishGamma": 1,
+        "finishTemp": 0,
+        "finishGlow": 0,
+        "finishGrain": 0,
+        "finishVignette": 0,
+        "finishFade": 0,
+        "finishSeed": 7,
+        "mixAmount": 100
+      }
+    },
+    {
+      "id": "wet-pavement",
+      "name": "Wet Pavement",
+      "set": {
+        "clipToBox": false,
+        "axisSetup": 0,
+        "axisStart": [
+          0.06,
+          0.78
+        ],
+        "axisEnd": [
+          0.94,
+          0.78
+        ],
+        "slantHeight": [
+          0.5,
+          1.04
+        ],
+        "reflOpacity": 48,
+        "softness": 20,
+        "softnessAspect": 3.2,
+        "softnessType": 2,
+        "fadeStart": 4,
+        "fadeLength": 78,
+        "fadeType": 0,
+        "scaleReflection": 88,
+        "offsetReflection": [
+          0.0,
+          0.0
+        ],
+        "enableBend": false,
+        "bendCenter": [
+          0.5,
+          0.93
+        ],
+        "bendSlant": [
+          0.62,
+          1.12
+        ],
+        "seamStyle": 1,
+        "seamSize": 6,
+        "seamIntensity": 25,
+        "seamColor": "#2A3A5E",
+        "gammaAmt": 1,
+        "brightness": 1,
+        "randomSeed": 4,
+        "fadeNoise": 1,
+        "postSoftness": 1,
+        "sourceOpacity": 100,
+        "reflectionOnly": false,
+        "blendMode": 0,
+        "dispChannel": 0,
+        "dispHoriz": 14,
+        "dispVert": 4,
+        "dispFalloff": 30,
+        "contourDetail": 50,
+        "dispSmooth": 50,
+        "tintColor": "#5E6E82",
+        "tintAmt": 45,
+        "rippleAmt": 5,
+        "rippleFreq": 7,
+        "rippleSpeed": 0.7,
+        "fresnelAmt": 65,
+        "saturation": 88,
+        "shutterAngle": 0,
+        "showAxisGuide": false,
+        "axisColor": "#FFCC33",
+        "finishExposure": 0,
+        "finishContrast": 0,
+        "finishSaturation": 100,
+        "finishHue": 0,
+        "finishGamma": 1,
+        "finishTemp": 0,
+        "finishGlow": 0,
+        "finishGrain": 0,
+        "finishVignette": 0,
+        "finishFade": 0,
+        "finishSeed": 7,
+        "mixAmount": 100
+      }
+    },
+    {
+      "id": "bent-shore-line",
+      "name": "Bent Shore Line",
+      "set": {
+        "clipToBox": false,
+        "axisSetup": 0,
+        "axisStart": [
+          0.06,
+          0.78
+        ],
+        "axisEnd": [
+          0.94,
+          0.78
+        ],
+        "slantHeight": [
+          0.5,
+          1.04
+        ],
+        "reflOpacity": 62,
+        "softness": 12,
+        "softnessAspect": 1.6,
+        "softnessType": 2,
+        "fadeStart": 4,
+        "fadeLength": 78,
+        "fadeType": 0,
+        "scaleReflection": 88,
+        "offsetReflection": [
+          0.0,
+          0.0
+        ],
+        "enableBend": true,
+        "bendCenter": [
+          0.5,
+          0.92
+        ],
+        "bendSlant": [
+          0.72,
+          1.08
+        ],
+        "seamStyle": 1,
+        "seamSize": 6,
+        "seamIntensity": 40,
+        "seamColor": "#2A3A5E",
+        "gammaAmt": 1,
+        "brightness": 1,
+        "randomSeed": 4,
+        "fadeNoise": 1,
+        "postSoftness": 1,
+        "sourceOpacity": 100,
+        "reflectionOnly": false,
+        "blendMode": 0,
+        "dispChannel": 0,
+        "dispHoriz": 14,
+        "dispVert": 4,
+        "dispFalloff": 30,
+        "contourDetail": 50,
+        "dispSmooth": 50,
+        "tintColor": "#8FB4D8",
+        "tintAmt": 28,
+        "rippleAmt": 12,
+        "rippleFreq": 7,
+        "rippleSpeed": 0.7,
+        "fresnelAmt": 30,
+        "saturation": 88,
+        "shutterAngle": 0,
+        "showAxisGuide": false,
+        "axisColor": "#FFCC33",
+        "finishExposure": 0,
+        "finishContrast": 0,
+        "finishSaturation": 100,
+        "finishHue": 0,
+        "finishGamma": 1,
+        "finishTemp": 0,
+        "finishGlow": 0,
+        "finishGrain": 0,
+        "finishVignette": 0,
+        "finishFade": 0,
+        "finishSeed": 7,
+        "mixAmount": 100
+      }
+    },
+    {
+      "id": "golden-sunset-water",
+      "name": "Golden Sunset Water",
+      "set": {
+        "clipToBox": false,
+        "axisSetup": 0,
+        "axisStart": [
+          0.06,
+          0.78
+        ],
+        "axisEnd": [
+          0.94,
+          0.78
+        ],
+        "slantHeight": [
+          0.5,
+          1.04
+        ],
+        "reflOpacity": 74,
+        "softness": 12,
+        "softnessAspect": 1.6,
+        "softnessType": 2,
+        "fadeStart": 4,
+        "fadeLength": 78,
+        "fadeType": 0,
+        "scaleReflection": 88,
+        "offsetReflection": [
+          0.0,
+          0.0
+        ],
+        "enableBend": false,
+        "bendCenter": [
+          0.5,
+          0.93
+        ],
+        "bendSlant": [
+          0.62,
+          1.12
+        ],
+        "seamStyle": 1,
+        "seamSize": 6,
+        "seamIntensity": 25,
+        "seamColor": "#2A3A5E",
+        "gammaAmt": 1,
+        "brightness": 1.25,
+        "randomSeed": 4,
+        "fadeNoise": 1,
+        "postSoftness": 1,
+        "sourceOpacity": 100,
+        "reflectionOnly": false,
+        "blendMode": 0,
+        "dispChannel": 0,
+        "dispHoriz": 14,
+        "dispVert": 4,
+        "dispFalloff": 30,
+        "contourDetail": 50,
+        "dispSmooth": 50,
+        "tintColor": "#E8A85C",
+        "tintAmt": 55,
+        "rippleAmt": 13,
+        "rippleFreq": 7,
+        "rippleSpeed": 0.7,
+        "fresnelAmt": 30,
+        "saturation": 108,
+        "shutterAngle": 0,
+        "showAxisGuide": false,
+        "axisColor": "#FFCC33",
+        "finishExposure": 0,
+        "finishContrast": 0,
+        "finishSaturation": 100,
+        "finishHue": 0,
+        "finishGamma": 1,
+        "finishTemp": 0,
+        "finishGlow": 0,
+        "finishGrain": 0,
+        "finishVignette": 0,
+        "finishFade": 0,
+        "finishSeed": 7,
+        "mixAmount": 100
+      }
+    },
+    {
+      "id": "reflection-only",
+      "name": "Reflection Only",
+      "set": {
+        "clipToBox": false,
+        "axisSetup": 0,
+        "axisStart": [
+          0.06,
+          0.78
+        ],
+        "axisEnd": [
+          0.94,
+          0.78
+        ],
+        "slantHeight": [
+          0.5,
+          1.04
+        ],
+        "reflOpacity": 85,
+        "softness": 9,
+        "softnessAspect": 1.6,
+        "softnessType": 2,
+        "fadeStart": 4,
+        "fadeLength": 78,
+        "fadeType": 0,
+        "scaleReflection": 88,
+        "offsetReflection": [
+          0.0,
+          0.0
+        ],
+        "enableBend": false,
+        "bendCenter": [
+          0.5,
+          0.93
+        ],
+        "bendSlant": [
+          0.62,
+          1.12
+        ],
+        "seamStyle": 1,
+        "seamSize": 6,
+        "seamIntensity": 25,
+        "seamColor": "#2A3A5E",
+        "gammaAmt": 1,
+        "brightness": 1,
+        "randomSeed": 4,
+        "fadeNoise": 1,
+        "postSoftness": 1,
+        "sourceOpacity": 100,
+        "reflectionOnly": true,
+        "blendMode": 0,
+        "dispChannel": 0,
+        "dispHoriz": 14,
+        "dispVert": 4,
+        "dispFalloff": 30,
+        "contourDetail": 50,
+        "dispSmooth": 50,
+        "tintColor": "#8FB4D8",
+        "tintAmt": 28,
+        "rippleAmt": 7,
+        "rippleFreq": 7,
+        "rippleSpeed": 0.7,
+        "fresnelAmt": 30,
+        "saturation": 88,
+        "shutterAngle": 0,
+        "showAxisGuide": false,
+        "axisColor": "#FFCC33",
+        "finishExposure": 0,
+        "finishContrast": 0,
+        "finishSaturation": 100,
+        "finishHue": 0,
+        "finishGamma": 1,
+        "finishTemp": 0,
+        "finishGlow": 0,
+        "finishGrain": 0,
+        "finishVignette": 0,
+        "finishFade": 0,
+        "finishSeed": 7,
+        "mixAmount": 100
+      }
+    },
+    {
+      "id": "wall-mirror-right",
+      "name": "Wall Mirror Right",
+      "set": {
+        "clipToBox": false,
+        "axisSetup": 3,
+        "axisStart": [
+          0.8,
+          0.5
+        ],
+        "axisEnd": [
+          0.94,
+          0.78
+        ],
+        "slantHeight": [
+          1.02,
+          0.5
+        ],
+        "reflOpacity": 62,
+        "softness": 5,
+        "softnessAspect": 1.6,
+        "softnessType": 2,
+        "fadeStart": 4,
+        "fadeLength": 78,
+        "fadeType": 0,
+        "scaleReflection": 88,
+        "offsetReflection": [
+          0.0,
+          0.0
+        ],
+        "enableBend": false,
+        "bendCenter": [
+          0.5,
+          0.93
+        ],
+        "bendSlant": [
+          0.62,
+          1.12
+        ],
+        "seamStyle": 1,
+        "seamSize": 6,
+        "seamIntensity": 25,
+        "seamColor": "#2A3A5E",
+        "gammaAmt": 1,
+        "brightness": 1,
+        "randomSeed": 4,
+        "fadeNoise": 1,
+        "postSoftness": 1,
+        "sourceOpacity": 100,
+        "reflectionOnly": false,
+        "blendMode": 0,
+        "dispChannel": 0,
+        "dispHoriz": 0,
+        "dispVert": 4,
+        "dispFalloff": 30,
+        "contourDetail": 50,
+        "dispSmooth": 50,
+        "tintColor": "#8FB4D8",
+        "tintAmt": 28,
+        "rippleAmt": 0,
+        "rippleFreq": 7,
+        "rippleSpeed": 0.7,
+        "fresnelAmt": 30,
+        "saturation": 88,
+        "shutterAngle": 0,
+        "showAxisGuide": false,
+        "axisColor": "#FFCC33",
+        "finishExposure": 0,
+        "finishContrast": 0,
+        "finishSaturation": 100,
+        "finishHue": 0,
+        "finishGamma": 1,
+        "finishTemp": 0,
+        "finishGlow": 0,
+        "finishGrain": 0,
+        "finishVignette": 0,
+        "finishFade": 0,
+        "finishSeed": 7,
+        "mixAmount": 100
+      }
+    },
+    {
+      "id": "faint-ghost-reflection",
+      "name": "Faint Ghost Reflection",
+      "set": {
+        "clipToBox": false,
+        "axisSetup": 0,
+        "axisStart": [
+          0.06,
+          0.78
+        ],
+        "axisEnd": [
+          0.94,
+          0.78
+        ],
+        "slantHeight": [
+          0.5,
+          1.04
+        ],
+        "reflOpacity": 28,
+        "softness": 26,
+        "softnessAspect": 1.6,
+        "softnessType": 2,
+        "fadeStart": 4,
+        "fadeLength": 48,
+        "fadeType": 1,
+        "scaleReflection": 88,
+        "offsetReflection": [
+          0.0,
+          0.0
+        ],
+        "enableBend": false,
+        "bendCenter": [
+          0.5,
+          0.93
+        ],
+        "bendSlant": [
+          0.62,
+          1.12
+        ],
+        "seamStyle": 1,
+        "seamSize": 6,
+        "seamIntensity": 25,
+        "seamColor": "#2A3A5E",
+        "gammaAmt": 1,
+        "brightness": 1,
+        "randomSeed": 4,
+        "fadeNoise": 1,
+        "postSoftness": 1,
+        "sourceOpacity": 100,
+        "reflectionOnly": false,
+        "blendMode": 0,
+        "dispChannel": 0,
+        "dispHoriz": 14,
+        "dispVert": 4,
+        "dispFalloff": 30,
+        "contourDetail": 50,
+        "dispSmooth": 50,
+        "tintColor": "#8FB4D8",
+        "tintAmt": 28,
+        "rippleAmt": 7,
+        "rippleFreq": 7,
+        "rippleSpeed": 0.7,
+        "fresnelAmt": 30,
+        "saturation": 88,
+        "shutterAngle": 0,
+        "showAxisGuide": false,
+        "axisColor": "#FFCC33",
+        "finishExposure": 0,
+        "finishContrast": 0,
+        "finishSaturation": 100,
+        "finishHue": 0,
+        "finishGamma": 1,
+        "finishTemp": 0,
+        "finishGlow": 0,
+        "finishGrain": 0,
+        "finishVignette": 0,
+        "finishFade": 0,
+        "finishSeed": 7,
+        "mixAmount": 100
+      }
+    },
+    {
+      "id": "ice-surface",
+      "name": "Ice Surface",
+      "set": {
+        "clipToBox": false,
+        "axisSetup": 0,
+        "axisStart": [
+          0.06,
+          0.78
+        ],
+        "axisEnd": [
+          0.94,
+          0.78
+        ],
+        "slantHeight": [
+          0.5,
+          1.04
+        ],
+        "reflOpacity": 62,
+        "softness": 13,
+        "softnessAspect": 1.6,
+        "softnessType": 2,
+        "fadeStart": 4,
+        "fadeLength": 78,
+        "fadeType": 0,
+        "scaleReflection": 88,
+        "offsetReflection": [
+          0.0,
+          0.0
+        ],
+        "enableBend": false,
+        "bendCenter": [
+          0.5,
+          0.93
+        ],
+        "bendSlant": [
+          0.62,
+          1.12
+        ],
+        "seamStyle": 1,
+        "seamSize": 6,
+        "seamIntensity": 25,
+        "seamColor": "#2A3A5E",
+        "gammaAmt": 1,
+        "brightness": 1.15,
+        "randomSeed": 4,
+        "fadeNoise": 1,
+        "postSoftness": 1,
+        "sourceOpacity": 100,
+        "reflectionOnly": false,
+        "blendMode": 0,
+        "dispChannel": 0,
+        "dispHoriz": 14,
+        "dispVert": 4,
+        "dispFalloff": 30,
+        "contourDetail": 50,
+        "dispSmooth": 50,
+        "tintColor": "#BFE0F2",
+        "tintAmt": 48,
+        "rippleAmt": 3,
+        "rippleFreq": 7,
+        "rippleSpeed": 0.7,
+        "fresnelAmt": 80,
+        "saturation": 88,
+        "shutterAngle": 0,
+        "showAxisGuide": false,
+        "axisColor": "#FFCC33",
+        "finishExposure": 0,
+        "finishContrast": 0,
+        "finishSaturation": 100,
+        "finishHue": 0,
+        "finishGamma": 1,
+        "finishTemp": 0,
+        "finishGlow": 0,
+        "finishGrain": 0,
+        "finishVignette": 0,
+        "finishFade": 0,
+        "finishSeed": 7,
+        "mixAmount": 100
+      }
+    },
+    {
+      "id": "long-slant-reflection",
+      "name": "Long Slant Reflection",
+      "set": {
+        "clipToBox": false,
+        "axisSetup": 0,
+        "axisStart": [
+          0.06,
+          0.78
+        ],
+        "axisEnd": [
+          0.94,
+          0.78
+        ],
+        "slantHeight": [
+          0.78,
+          1.08
+        ],
+        "reflOpacity": 64,
+        "softness": 18,
+        "softnessAspect": 1.6,
+        "softnessType": 3,
+        "fadeStart": 4,
+        "fadeLength": 78,
+        "fadeType": 0,
+        "scaleReflection": 125,
+        "offsetReflection": [
+          0.0,
+          0.0
+        ],
+        "enableBend": false,
+        "bendCenter": [
+          0.5,
+          0.93
+        ],
+        "bendSlant": [
+          0.62,
+          1.12
+        ],
+        "seamStyle": 1,
+        "seamSize": 6,
+        "seamIntensity": 25,
+        "seamColor": "#2A3A5E",
+        "gammaAmt": 1,
+        "brightness": 1,
+        "randomSeed": 4,
+        "fadeNoise": 1,
+        "postSoftness": 1,
+        "sourceOpacity": 100,
+        "reflectionOnly": false,
+        "blendMode": 0,
+        "dispChannel": 0,
+        "dispHoriz": 14,
+        "dispVert": 4,
+        "dispFalloff": 30,
+        "contourDetail": 50,
+        "dispSmooth": 50,
+        "tintColor": "#8FB4D8",
+        "tintAmt": 28,
+        "rippleAmt": 7,
+        "rippleFreq": 7,
+        "rippleSpeed": 0.7,
+        "fresnelAmt": 30,
+        "saturation": 88,
+        "shutterAngle": 0,
+        "showAxisGuide": false,
+        "axisColor": "#FFCC33",
+        "finishExposure": 0,
+        "finishContrast": 0,
+        "finishSaturation": 100,
+        "finishHue": 0,
+        "finishGamma": 1,
+        "finishTemp": 0,
+        "finishGlow": 0,
+        "finishGrain": 0,
+        "finishVignette": 0,
+        "finishFade": 0,
+        "finishSeed": 7,
+        "mixAmount": 100
+      }
+    }
+  ],
+  "passes": [
+    {
+      "shader": "pass1.frag"
+    }
+  ],
+  "margin": 1024
+}
