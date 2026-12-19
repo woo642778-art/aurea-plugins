@@ -886,8 +886,8 @@ var WF_EXPR = [
     {id: "pulse", label: "Pulse Scale", prop: "scale", code: "s = 100 + 6 * Math.sin(time * 6.2832); [s, s]"},
     {id: "flicker", label: "Flicker Opacity", prop: "opacity", code: "random(40, 100)"},
     {id: "inertia", label: "Inertial Bounce", prop: "",
-     code: "amp = 0.06; freq = 2.5; decay = 6;\nn = 0;\nif (numKeys > 0) { n = nearestKey(time).index; if (key(n).time > time) n--; }\nif (n > 0 && time - key(n).time < 3) {\n  t = time - key(n).time;\n  v = velocityAtTime(key(n).time - thisComp.frameDuration / 10);\n  value + v * amp * Math.sin(freq * t * 2 * Math.PI) / Math.exp(decay * t);\n} else { value; }"},
-    {id: "timeOffset", label: "Follow Layer Above (delay)", prop: "", code: "d = 0.1;\nthisComp.layer(index - 1).transform(thisProperty.name).valueAtTime(time - d)"},
+     code: ("amp = 0.06; freq = 2.5; decay = 6;" + String.fromCharCode(10) + "n = 0;" + String.fromCharCode(10) + "if (numKeys > 0) { n = nearestKey(time).index; if (key(n).time > time) n--; }" + String.fromCharCode(10) + "if (n > 0 && time - key(n).time < 3) {" + String.fromCharCode(10) + "  t = time - key(n).time;" + String.fromCharCode(10) + "  v = velocityAtTime(key(n).time - thisComp.frameDuration / 10);" + String.fromCharCode(10) + "  value + v * amp * Math.sin(freq * t * 2 * Math.PI) / Math.exp(decay * t);" + String.fromCharCode(10) + "} else { value; }")},
+    {id: "timeOffset", label: "Follow Layer Above (delay)", prop: "", code: ("d = 0.1;" + String.fromCharCode(10) + "thisComp.layer(index - 1).transform(thisProperty.name).valueAtTime(time - d)")},
     {id: "random", label: "Random Seeded Value", prop: "", code: "seedRandom(index, true); random(value * 0.5, value * 1.5)"},
     {id: "smooth", label: "Smooth", prop: "", code: "smooth(0.2, 5)"},
 ];
@@ -1113,7 +1113,7 @@ wfCmd("textLower", "Text", "Text To Lower Case", function () { var ls = wfTextLa
 wfCmd("splitLines", "Text", "Split Text Into Lines", function () {
     var ls = wfTextLayers(), n = 0, t = wfComp().time;
     ls.forEach(function (l) {
-        var d = wfDoc(l, t), lines = String(d.text).split("\n");
+        var d = wfDoc(l, t), lines = String(d.text).split(String.fromCharCode(10));
         if (lines.length < 2) return;
         var lh = (Number(d.fontSize) || Number(l.fontSize) || 72) * 1.2;
         for (var i = lines.length - 1; i >= 0; i--) {
@@ -1466,7 +1466,7 @@ function c6Find(id) { var all = wfLayers(); for (var i = 0; i < all.length; i++)
 
 // ---- keyboardFX Typing ----
 var KT_KEY = "community.c6fx.keyboardfx", KT_NAME = "keyboardFX";
-var KT_MAPS = [{"`": 0, "1": 1, "2": 2, "3": 3, "4": 4, "5": 5, "6": 6, "7": 7, "8": 8, "9": 9, "0": 10, "-": 11, "=": 12, "q": 15, "Q": 15, "w": 16, "W": 16, "e": 17, "E": 17, "r": 18, "R": 18, "t": 19, "T": 19, "y": 20, "Y": 20, "u": 21, "U": 21, "i": 22, "I": 22, "o": 23, "O": 23, "p": 24, "P": 24, "[": 25, "]": 26, "\\": 27, "a": 29, "A": 29, "s": 30, "S": 30, "d": 31, "D": 31, "f": 32, "F": 32, "g": 33, "G": 33, "h": 34, "H": 34, "j": 35, "J": 35, "k": 36, "K": 36, "l": 37, "L": 37, ";": 38, "'": 39, "z": 42, "Z": 42, "x": 43, "X": 43, "c": 44, "C": 44, "v": 45, "V": 45, "b": 46, "B": 46, "n": 47, "N": 47, "m": 48, "M": 48, ",": 49, ".": 50, "/": 51, " ": 56, "\n": 40, "\b": 13}, {"`": 0, "1": 1, "2": 2, "3": 3, "4": 4, "5": 5, "6": 6, "7": 7, "8": 8, "9": 9, "0": 10, ")": 11, "=": 12, "a": 15, "A": 15, "z": 16, "Z": 16, "e": 17, "E": 17, "r": 18, "R": 18, "t": 19, "T": 19, "y": 20, "Y": 20, "u": 21, "U": 21, "i": 22, "I": 22, "o": 23, "O": 23, "p": 24, "P": 24, "^": 25, "$": 26, "*": 27, "q": 29, "Q": 29, "s": 30, "S": 30, "d": 31, "D": 31, "f": 32, "F": 32, "g": 33, "G": 33, "h": 34, "H": 34, "j": 35, "J": 35, "k": 36, "K": 36, "l": 37, "L": 37, "m": 38, "M": 38, "%": 39, "w": 42, "W": 42, "x": 43, "X": 43, "c": 44, "C": 44, "v": 45, "V": 45, "b": 46, "B": 46, "n": 47, "N": 47, ",": 48, ";": 49, ":": 50, "!": 51, " ": 56, "\n": 40, "\b": 13}, {"`": 0, "1": 1, "2": 2, "3": 3, "4": 4, "5": 5, "6": 6, "7": 7, "8": 8, "9": 9, "0": 10, "[": 11, "]": 12, "'": 15, ",": 16, ".": 17, "p": 18, "P": 18, "y": 19, "Y": 19, "f": 20, "F": 20, "g": 21, "G": 21, "c": 22, "C": 22, "r": 23, "R": 23, "l": 24, "L": 24, "/": 25, "=": 26, "\\": 27, "a": 29, "A": 29, "o": 30, "O": 30, "e": 31, "E": 31, "u": 32, "U": 32, "i": 33, "I": 33, "d": 34, "D": 34, "h": 35, "H": 35, "t": 36, "T": 36, "n": 37, "N": 37, "s": 38, "S": 38, "-": 39, ";": 42, "q": 43, "Q": 43, "j": 44, "J": 44, "k": 45, "K": 45, "x": 46, "X": 46, "b": 47, "B": 47, "m": 48, "M": 48, "w": 49, "W": 49, "v": 50, "V": 50, "z": 51, "Z": 51, " ": 56, "\n": 40, "\b": 13}];
+var KT_MAPS = [{"`": 0, "1": 1, "2": 2, "3": 3, "4": 4, "5": 5, "6": 6, "7": 7, "8": 8, "9": 9, "0": 10, "-": 11, "=": 12, "q": 15, "Q": 15, "w": 16, "W": 16, "e": 17, "E": 17, "r": 18, "R": 18, "t": 19, "T": 19, "y": 20, "Y": 20, "u": 21, "U": 21, "i": 22, "I": 22, "o": 23, "O": 23, "p": 24, "P": 24, "[": 25, "]": 26, "\\": 27, "a": 29, "A": 29, "s": 30, "S": 30, "d": 31, "D": 31, "f": 32, "F": 32, "g": 33, "G": 33, "h": 34, "H": 34, "j": 35, "J": 35, "k": 36, "K": 36, "l": 37, "L": 37, ";": 38, "'": 39, "z": 42, "Z": 42, "x": 43, "X": 43, "c": 44, "C": 44, "v": 45, "V": 45, "b": 46, "B": 46, "n": 47, "N": 47, "m": 48, "M": 48, ",": 49, ".": 50, "/": 51, " ": 56, String.fromCharCode(10): 40, "\b": 13}, {"`": 0, "1": 1, "2": 2, "3": 3, "4": 4, "5": 5, "6": 6, "7": 7, "8": 8, "9": 9, "0": 10, ")": 11, "=": 12, "a": 15, "A": 15, "z": 16, "Z": 16, "e": 17, "E": 17, "r": 18, "R": 18, "t": 19, "T": 19, "y": 20, "Y": 20, "u": 21, "U": 21, "i": 22, "I": 22, "o": 23, "O": 23, "p": 24, "P": 24, "^": 25, "$": 26, "*": 27, "q": 29, "Q": 29, "s": 30, "S": 30, "d": 31, "D": 31, "f": 32, "F": 32, "g": 33, "G": 33, "h": 34, "H": 34, "j": 35, "J": 35, "k": 36, "K": 36, "l": 37, "L": 37, "m": 38, "M": 38, "%": 39, "w": 42, "W": 42, "x": 43, "X": 43, "c": 44, "C": 44, "v": 45, "V": 45, "b": 46, "B": 46, "n": 47, "N": 47, ",": 48, ";": 49, ":": 50, "!": 51, " ": 56, String.fromCharCode(10): 40, "\b": 13}, {"`": 0, "1": 1, "2": 2, "3": 3, "4": 4, "5": 5, "6": 6, "7": 7, "8": 8, "9": 9, "0": 10, "[": 11, "]": 12, "'": 15, ",": 16, ".": 17, "p": 18, "P": 18, "y": 19, "Y": 19, "f": 20, "F": 20, "g": 21, "G": 21, "c": 22, "C": 22, "r": 23, "R": 23, "l": 24, "L": 24, "/": 25, "=": 26, "\\": 27, "a": 29, "A": 29, "o": 30, "O": 30, "e": 31, "E": 31, "u": 32, "U": 32, "i": 33, "I": 33, "d": 34, "D": 34, "h": 35, "H": 35, "t": 36, "T": 36, "n": 37, "N": 37, "s": 38, "S": 38, "-": 39, ";": 42, "q": 43, "Q": 43, "j": 44, "J": 44, "k": 45, "K": 45, "x": 46, "X": 46, "b": 47, "B": 47, "m": 48, "M": 48, "w": 49, "W": 49, "v": 50, "V": 50, "z": 51, "Z": 51, " ": 56, String.fromCharCode(10): 40, "\b": 13}];
 function ktFx(l) { return bxEffect(l, KT_NAME, KT_KEY, !!ui.get("ktAdd")); }
 function ktTimes(text) {
     var c = wfComp(), t0 = Number(ui.get("ktStartAt")) === 0 ? c.time : 0, cps = Math.max(0.2, Number(ui.get("ktCps"))), jit = Number(ui.get("ktJitter")) / 100;
@@ -1590,7 +1590,7 @@ function v3ApplySettings(s) {
     return n;
 }
 function v3PresetName() {
-    var name = String(ui.get("v3PresetName") || "").replace(/^\s+|\s+$/g, "");
+    var name = String(ui.get("v3PresetName") || "").trim();
     if (!name) throw new Error("Type a preset name first.");
     return name;
 }
@@ -1664,7 +1664,7 @@ function v3Run(op, label) {
                            "  in " + Number(layers[i].inPoint || 0).toFixed(2) +
                            "s out " + Number(layers[i].outPoint || 0).toFixed(2) + "s");
             lines.push(JSON.stringify(v3Settings()));
-            var tl = c.layers.addText(lines.join("\n"));
+            var tl = c.layers.addText(lines.join(String.fromCharCode(10)));
             tl.name = V3_NAME + " Summary";
             try { tl.position.setValue([c.width / 2, c.height / 2]); } catch (e) {}
             v3Status("Summary text layer created (" + layers.length + " layers listed).");

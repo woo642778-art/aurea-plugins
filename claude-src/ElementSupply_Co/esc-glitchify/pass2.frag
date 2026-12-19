@@ -482,4 +482,4 @@ vec4 v3_post(vec4 q_premul, vec2 q_uv){
     return vec4(max(q_rgb,vec3(0.0)) * q_out_a, q_out_a);
 }
 
-vec4 aurea_main(vec2 uv){ return v3_post(v3_core(uv), uv); }
+vec4 aurea_main(vec2 uv){ vec4 q_c = v3_post(v3_core(uv), uv); if (fillGaps > 0.5) { vec4 q_s = fx_src(uv); q_c = vec4(q_c.rgb + q_s.rgb * (1.0 - q_c.a), max(q_c.a, q_s.a)); } return q_c; }
