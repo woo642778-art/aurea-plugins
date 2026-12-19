@@ -142,7 +142,11 @@ vec3 bf_grain(vec2 px, float seedVal, float frame) {
                 fx_hash(g + vec2(3.41, 27.97))) - 0.5;
 }
 
+
 vec4 aurea_main(vec2 uv) {
-    float r = blurAmount * (0.6 + baseResolution * 0.25);
-    return fx_blur_src(uv, max(r, 6.0), 32);
+    float r = 24.0 * clamp(min(aurea.region.z, aurea.region.w) / 900.0,
+                           0.28, 1.4)
+            * (0.75 + baseResolution * 0.18);
+    return fx_blur_src(uv, max(r, 5.0), 32);
 }
+

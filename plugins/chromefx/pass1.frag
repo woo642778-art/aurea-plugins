@@ -160,14 +160,34 @@ vec4 aurea_main(vec2 uv) {
         * fx_fbm(q_px * 0.006 + vec2(0.0, aurea.time.x * flowSpeed * 0.35)
                  + float(seed) * 0.17, 3);
     q_warp += vec2(q_flow * 26.0, q_flow * 10.0);
-    vec4 q_h = fx_blur_src(uv + fx_uv(q_warp), max(bevelWidth, 1.0), 40);
-    float q_height = clamp(q_h.a, 0.0, 1.0);
+    vec2 q_wuv = uv + fx_uv(q_warp);
+    float q_a0 = sc_alpha_at(q_wuv);
+    // Distance-to-edge height by ring sampling: a domed chrome bevel over
+    // bevelWidth px with a plateau, instead of blurred alpha.
+    float q_dist = 0.0;
+    if (q_a0 > 0.001) {
+        float q_acc = 0.0;
+        for (int q_ring = 0; q_ring < 4; ++q_ring) {
+            float q_r = max(bevelWidth, 1.0) * (0.22 + 0.26 * float(q_ring));
+            float q_mn = 1.0;
+            for (int q_k = 0; q_k < 8; ++q_k) {
+                float q_ang = float(q_k) * 0.7853981 + float(q_ring) * 0.39;
+                q_mn = min(q_mn, sc_alpha_at(q_wuv + fx_uv(vec2(cos(q_ang), sin(q_ang)) * q_r)));
+            }
+            q_acc += q_mn;
+        }
+        q_dist = q_acc * 0.25;
+    }
+    float q_height = clamp(q_a0 * (0.15 + 0.85 * q_dist), 0.0, 1.0);
     q_height = pow(q_height, mix(0.55, 1.6, bevelSoftness * 0.01));
     int q_bp = int(floor(bevelProfile + 0.5));
-    if (q_bp == 1) q_height = pow(q_height, 0.45);                 // Sharp
+    if (q_bp == 0) q_height = sin(q_height * 1.5707963);           // Round
+    else if (q_bp == 1) q_height = pow(q_height, 0.45);           // Sharp
     else if (q_bp == 2) q_height = floor(q_height * 4.0) / 4.0
                                   + fract(q_height * 4.0) * 0.25;  // Step
     else if (q_bp == 3) q_height = 1.0 - pow(1.0 - q_height, 2.4); // Concave
-    else if (q_bp == 4) q_height = sin(q_height * 1.5707963);      // Inflated
-    return vec4(q_height, q_h.a, sc_alpha_at(uv), 1.0);
+    else if (q_bp == 4) q_height = sin(q_height * 1.5707963)
+                                  * (0.75 + 0.25 * q_dist);        // Inflated
+    return vec4(q_height, q_a0, sc_alpha_at(uv), 1.0);
 }
+

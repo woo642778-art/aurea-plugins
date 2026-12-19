@@ -220,8 +220,13 @@ vec4 sb_effect_main(vec2 uv) {
     // Pixel blocks: quantise UV inside random blocks.
     vec2 blockId = floor(work * aurea.region.zw / max(blockSize, 2.0));
     float blockRnd = fx_hash(blockId + tick + seed * 0.31);
-    if (blockRnd < blockAmount * 0.01 * amt) {
-        work = (blockId + 0.5) * max(blockSize, 2.0) / aurea.region.zw;
+    float blockOn = step(1.0 - blockAmount * 0.01 * clamp(amt * 1.6, 0.0, 1.0), blockRnd);
+    if (blockOn > 0.5) {
+        // Displace whole blocks (datamosh rectangles), some pixelated.
+        vec2 bShift = (fx_hash2(blockId + tick * 1.7 + seed) - 0.5) * 2.0;
+        work += bShift * vec2(90.0, 26.0) * px * amt;
+        if (blockRnd > 0.82)
+            work = (blockId + 0.5) * max(blockSize, 2.0) / aurea.region.zw;
     }
     // Scanline tear.
     float row = floor(work.y * aurea.region.zw.y / 2.0);
@@ -262,6 +267,10 @@ vec4 sb_effect_main(vec2 uv) {
     straight.rgb *= flick;
     // Freeze chance: hold the previous frame during a burst.
     vec4 outCol = fx_out(straight);
+    // Datamosh smear: displaced blocks drag the previous frame along.
+    vec4 hist = textureLod(aurea_history, uv + vec2(sliceAmount * px.x * amt * 0.4, 0.0), 0.0);
+    float mosh = blockOn * clamp(amt * 1.4, 0.0, 1.0) * step(0.05, hist.a);
+    outCol = mix(outCol, hist, mosh * 0.42);
     if (fx_hash(vec2(tick * 2.7, seed * 0.41)) < freezeChance * 0.01 * gate) {
         outCol = mix(outCol, textureLod(aurea_history, uv, 0.0), 0.9);
     }

@@ -181,7 +181,11 @@ vec3 cx_env(vec3 q_dir) {
     // Ground reflection streak + sky gradient for value structure.
     q_col += groundColor.rgb * 0.6 * pow(clamp(1.0 - abs(q_dir.y - q_horizon) * 3.0,
                                                0.0, 1.0), 3.0);
-    q_col *= 0.75 + 0.45 * clamp(q_dir.y, 0.0, 1.0);
+    q_col *= 0.62 + 0.55 * clamp(q_dir.y, 0.0, 1.0);
+    // Dark reflected band just below the horizon + bright sky dome:
+    // the value structure that makes chrome read as chrome.
+    q_col *= 1.0 - 0.55 * exp(-pow((q_dir.y - q_horizon + 0.16) * 4.5, 2.0));
+    q_col += skyColor.rgb * 0.35 * pow(clamp(q_dir.y, 0.0, 1.0), 2.0);
     // Softbox strips: bright vertical bands in azimuth.
     float q_az = atan(q_xz.y, q_xz.x);
     float q_sb = 0.0;
@@ -214,8 +218,8 @@ vec3 cx_shade(vec2 uv, float q_ca) {
     float q_hy = textureLod(fxa, uv + vec2(0.0, q_e.y), 0.0).r
                - textureLod(fxa, uv - vec2(0.0, q_e.y + q_ca), 0.0).r;
     float q_depth = bevelDepth * 0.028;
-    vec3 q_n = normalize(vec3(-q_hx * q_depth * 22.0,
-                              q_hy * q_depth * 22.0, 1.0));
+    vec3 q_n = normalize(vec3(-q_hx * q_depth * 7.5,
+                              q_hy * q_depth * 7.5, 1.0));
     if (roughness > 1.0) {
         vec2 q_jit = vec2(fx_hash(floor(fx_px(uv) / 3.0) + float(seed)),
                           fx_hash(floor(fx_px(uv) / 3.0) + 31.7)) - 0.5;

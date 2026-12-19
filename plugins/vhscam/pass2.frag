@@ -232,6 +232,8 @@ vec4 sb_effect_main(vec2 uv) {
         s.rgb *= 1.0 - line * 0.18 * tk;
         col = fx_out(s);
     }
+    vec4 prevF = textureLod(aurea_history, uv, 0.0);
+    col = mix(col, prevF, 0.14 * prevF.a);
     vec4 straight = fx_straight(col);
     // Play/pause/rewind indicator (procedural triangles/bars).
     if (showPlayIndicator > 0.5) {

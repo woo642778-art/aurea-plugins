@@ -200,12 +200,18 @@ vec4 vhs_tape(vec2 uv, float t) {
     float trackDist = abs(uv.y - trackPos);
     float trackBand = smoothstep(trackingWidth * 0.01, 0.0, trackDist)
                     * (trackingAmount * 0.01);
-    work.x += trackBand * (fx_hash(vec2(lineId, floor(t * 24.0))) - 0.5) * 0.09;
+    float trackSkew = (uv.y - trackPos) / max(trackingWidth * 0.01, 0.01);
+    work.x += trackBand * (fx_hash(vec2(lineId, floor(t * 24.0))) - 0.5) * 0.09
+            + trackBand * trackSkew * 0.035;
+    float syncTear = exp(-pow(trackSkew - 1.0, 2.0) * 6.0)
+                   * (trackingAmount * 0.01);
+    work.x += syncTear * 0.05 * (0.5 + fx_noise(vec2(t * 9.0, seed)));
     // Head-switching tear near the bottom edge.
     float headZone = smoothstep(1.0 - headSwitchHeight * 0.01, 1.0, uv.y);
     float headTear = headZone * (headSwitchAmount * 0.01);
-    work.x += headTear * (0.03 + 0.05 * fx_noise(vec2(t * 5.0, seed)));
-    work.y -= headTear * 0.012;
+    work.x += headTear * (0.05 + 0.09 * fx_noise(vec2(t * 5.0, seed))
+                          + 0.04 * sin(uv.y * 220.0 + t * 40.0));
+    work.y -= headTear * 0.02;
     // Glitch bursts: random slice shoves.
     float gTick = floor(t * 3.0);
     float gFire = step(1.0 - glitchProbability * 0.01,
@@ -223,18 +229,32 @@ vec4 vhs_tape(vec2 uv, float t) {
     vec3 sharpYiq = sb_rgb2yiq(fx_straight(sharp).rgb);
     vec3 chromaSum = vec3(0.0);
     float wsum = 0.0;
-    for (int i = -4; i <= 4; i++) {
-        float w = exp(-float(i * i) * 0.3);
-        vec2 cuv = work + fx_uv(vec2(float(i) * max(chromaBleed, 0.5) * 0.38
+    for (int i = -4; i <= 6; i++) {
+        float fi = float(i);
+        // Asymmetric kernel: chroma lags and smears to the right.
+        float w = fi < 0.0 ? exp(-fi * fi * 0.55) : exp(-fi * 0.42);
+        vec2 cuv = work + fx_uv(vec2(fi * max(chromaBleed, 0.5) * 0.34
                                      + chromaDelay, 0.0));
-        chromaSum += sb_rgb2yiq(fx_straight(fx_src(cuv)).rgb) * w;
+        vec3 yiqC = sb_rgb2yiq(fx_straight(fx_src(cuv)).rgb);
+        // Vertical chroma averaging across adjacent lines (colour-under).
+        vec2 lineOff = fx_uv(vec2(0.0, 1.6));
+        yiqC.yz = yiqC.yz * 0.55
+                + sb_rgb2yiq(fx_straight(fx_src(cuv + lineOff)).rgb).yz * 0.225
+                + sb_rgb2yiq(fx_straight(fx_src(cuv - lineOff)).rgb).yz * 0.225;
+        chromaSum += yiqC * w;
         wsum += w;
     }
     chromaSum /= max(wsum, 0.001);
     // Sharpness: luma unsharp against a small blur.
     vec4 blur = fx_blur_src(work, 3.0, 16);
     float blurLuma = fx_luma(fx_straight(blur).rgb);
-    float luma = sharpYiq.x + (sharpYiq.x - blurLuma) * (sharpness * 0.01 - 0.5);
+    vec2 hOff = fx_uv(vec2(2.2, 0.0));
+    float hLuma = (sb_rgb2yiq(fx_straight(fx_src(work + hOff)).rgb).x
+                 + sb_rgb2yiq(fx_straight(fx_src(work - hOff)).rgb).x) * 0.5;
+    float lumaBW = mix(sharpYiq.x, hLuma, 0.38);
+    float ring = (sharpYiq.x - blurLuma) * (sharpness * 0.01 - 0.5);
+    ring = ring / (1.0 + abs(ring) * 3.0);
+    float luma = lumaBW + ring;
     vec3 col = sb_yiq2rgb(vec3(luma, chromaSum.yz * (chromaAmount * 0.01)));
     // Camera grade: exposure, gamma, shadows, brightness.
     col *= exposure * 0.01;
@@ -242,9 +262,21 @@ vec4 vhs_tape(vec2 uv, float t) {
     col += vec3(shadows * 0.01) * (1.0 - clamp(fx_luma(col), 0.0, 1.0)) * 0.25;
     col *= brightness * 0.01;
     // Tracking band noise + static + flicker.
-    float n = fx_hash(floor(uv * res / 2.0) + floor(t * 30.0) + seed);
-    col = mix(col, vec3(n), trackBand * 0.75);
+    float nStreak = fx_noise(vec2(uv.x * res.x * 0.03, uv.y * res.y * 0.5)
+                             + floor(t * 30.0) * 7.31 + seed);
+    float nFine = fx_hash(floor(uv * res / 2.0) + floor(t * 30.0) + seed);
+    float n = nStreak * 0.7 + nFine * 0.3;
+    vec3 trackCol = vec3(n) * vec3(1.05, 0.95, 1.1);
+    col = mix(col, trackCol, clamp(trackBand * 0.85 + syncTear * 0.5, 0.0, 1.0));
     col += (n - 0.5) * (staticAmount * 0.01) * 0.5;
+    // Chroma phase rotation inside the tracking band (rainbow shift).
+    if (trackBand > 0.01) {
+        vec3 yiqT = sb_rgb2yiq(col);
+        float ph = trackBand * 2.2;
+        float cs = cos(ph); float sn = sin(ph);
+        yiqT.yz = mat2(cs, -sn, sn, cs) * yiqT.yz;
+        col = sb_yiq2rgb(yiqT);
+    }
     float flick = 1.0 - (flickerAmount * 0.01) * 0.3
                 * fx_hash(vec2(floor(t * 18.0), seed * 0.29));
     col *= flick;
@@ -262,9 +294,15 @@ vec4 vhs_tape(vec2 uv, float t) {
     float dropRow = floor(uv.y * 110.0);
     float dropRnd = fx_hash(vec2(dropRow, floor(t * 7.0) + seed * 0.51));
     if (dropRnd < dropoutAmount * 0.01 * 0.14) {
-        float streak = smoothstep(0.0, 0.3, uv.x) * smoothstep(1.0, 0.55, uv.x);
-        col = mix(col, vec3(0.9), streak * 0.85);
+        float dashX = fx_hash(vec2(dropRow * 1.37, floor(t * 7.0) + seed));
+        float dashLen = 0.06 + 0.30 * fx_hash(vec2(dropRow * 2.9, seed));
+        float streak = smoothstep(0.0, 0.03, uv.x - dashX)
+                     * smoothstep(dashLen, dashLen * 0.4, uv.x - dashX);
+        float dashCol = fx_hash(vec2(dropRow * 4.1, seed)) > 0.35 ? 0.92 : 0.04;
+        col = mix(col, vec3(dashCol), streak * 0.85);
     }
+    float headBar = smoothstep(0.985, 1.0, uv.y) * (headSwitchAmount * 0.01);
+    col = mix(col, vec3(nFine * 0.7), headBar * 0.8);
     float alpha = fx_straight(sharp).a;
     if (squeeze > 0.5 && (work.x < 0.0 || work.x > 1.0)) {
         col = vec3(0.01);

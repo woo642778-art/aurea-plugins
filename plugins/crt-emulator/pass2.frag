@@ -224,56 +224,58 @@ vec4 sb_effect_main(vec2 uv) {
     }
     vec4 straight = fx_straight(col4);
     vec3 col = straight.rgb;
-    // Beam scanlines: bright areas bloom wider, dark gaps stay dark.
-    float linePhase = fract(work.y * scanlineCount);
+    // Beam scanlines: gaussian electron-beam profile whose width grows
+    // with brightness (blooming beam), with energy compensation so the
+    // picture does not just get darker.
+    float linePhase = fract(work.y * scanlineCount) - 0.5;
     float lum = fx_luma(col);
-    float beam = mix(beamWidth * 0.01, 1.0, clamp(lum * 1.4, 0.0, 1.0));
-    float beamProfile = smoothstep(0.0, beam * (0.4 + beamSoftness * 0.01),
-                                   linePhase)
-                      * smoothstep(1.0, 1.0 - beam * (0.4 + beamSoftness * 0.01),
-                                   linePhase);
-    float scanK = mix(1.0, 0.25 + 0.75 * beamProfile,
-                      scanlineStrength * 0.01);
-    col *= scanK;
-    // Phosphor mask.
+    float beam = mix(beamWidth * 0.01, 1.0, clamp(lum * 1.5, 0.0, 1.0));
+    float sigma = mix(0.09, 0.34, beam)
+                * (0.75 + beamSoftness * 0.005);
+    float beamProfile = exp(-0.5 * linePhase * linePhase
+                            / max(sigma * sigma, 0.001));
+    float scanAmt = scanlineStrength * 0.01;
+    float scanK = mix(1.0, 0.16 + 0.98 * beamProfile, scanAmt);
+    col *= scanK * mix(1.0, 1.38, scanAmt);
+    // Phosphor mask: smooth (anti-aliased) RGB triads in curved screen
+    // coordinates, so the grille follows the tube geometry without moire.
     int mask = int(floor(maskType + 0.5));
     if (mask > 0) {
-        vec2 mpos = uv * aurea.region.zw / max(maskPitch, 1.0);
-        vec3 maskCol = vec3(1.0);
-        if (mask == 1) {          // aperture grille: vertical RGB stripes
-            float s = mod(floor(mpos.x), 3.0);
-            maskCol = vec3(s < 0.5 ? 1.35 : 0.45,
-                           (s > 0.5 && s < 1.5) ? 1.35 : 0.45,
-                           s > 1.5 ? 1.35 : 0.45);
-        } else if (mask == 2) {   // slot mask: staggered slots
-            float rowOff = mod(floor(mpos.y), 2.0) * 1.5;
-            float s = mod(floor(mpos.x + rowOff), 3.0);
-            float slot = step(0.25, fract(mpos.y * 0.5));
-            maskCol = vec3(s < 0.5 ? 1.3 : 0.5,
-                           (s > 0.5 && s < 1.5) ? 1.3 : 0.5,
-                           s > 1.5 ? 1.3 : 0.5) * mix(0.55, 1.0, slot);
-        } else {                  // shadow mask: dot triads
-            vec2 cell = fract(mpos) - 0.5;
-            float d = length(cell * vec2(1.0, 1.25));
-            float dotK = smoothstep(0.52, 0.3, d);
-            float s = mod(floor(mpos.x) + floor(mpos.y), 3.0);
-            vec3 tint = vec3(s < 0.5 ? 1.3 : 0.55,
-                             (s > 0.5 && s < 1.5) ? 1.3 : 0.55,
-                             s > 1.5 ? 1.3 : 0.55);
-            maskCol = tint * mix(0.35, 1.15, dotK);
+        vec2 mpos = work * aurea.region.zw / max(maskPitch, 1.0);
+        if (mask == 2) mpos.x += mod(floor(mpos.y), 2.0) * 1.5;
+        float ph = mod(mpos.x, 3.0);
+        vec3 dTri = vec3(min(abs(ph - 0.5), 3.0 - abs(ph - 0.5)),
+                         min(abs(ph - 1.5), 3.0 - abs(ph - 1.5)),
+                         min(abs(ph - 2.5), 3.0 - abs(ph - 2.5)));
+        vec3 maskCol = vec3(0.30) + 1.12 * exp(-dTri * dTri * 2.4);
+        if (mask == 2) {
+            float slot = 0.55 + 0.45 * smoothstep(0.0, 0.35,
+                             abs(fract(mpos.y * 0.5) - 0.5));
+            maskCol *= slot;
+        } else if (mask == 3) {
+            vec2 cell = fract(mpos * vec2(1.0, 1.4)) - 0.5;
+            float dotK = smoothstep(0.55, 0.18, length(cell));
+            maskCol *= mix(0.38, 1.12, dotK);
         }
-        col *= mix(vec3(1.0), maskCol, maskStrength * 0.01);
+        float aa = clamp((maskPitch - 1.6) / 3.2, 0.30, 1.0);
+        maskCol = mix(vec3(0.74), maskCol, aa);
+        col *= mix(vec3(1.0), maskCol * 1.22, maskStrength * 0.01);
     }
-    // Halation + bloom from a blurred highlight copy.
-    vec4 blur = fx_blur_tex(fxa, work, 12.0, 32);
-    vec3 glow = fx_straight(fx_bright(blur, 0.18, 0.4)).rgb;
+    // Halation + bloom: tight disc + wide downsampled lobe.
+    vec4 blur = fx_blur_tex(fxa, work, 9.0, 24);
+    vec3 glow = fx_straight(fx_bright(blur, 0.30, 0.35)).rgb * 0.5
+              + fx_straight(textureLod(fxb, work, 0.0)).rgb * 0.38;
+    glow = glow * glow * 1.7 / (1.0 + glow * 1.3);
     col += glow * vec3(1.0, 0.82, 0.62) * (halation * 0.01) * 0.55;
     col += glow * (bloomStrength * 0.01) * 0.5;
-    // Phosphor persistence: previous input frame trails behind.
+    // Phosphor persistence: brightness-weighted max-decay of the previous
+    // OUTPUT frame (screen space), like a real phosphor afterglow.
     if (persistence > 0.5) {
-        vec4 prev = textureLod(aurea_history, work, 0.0);
-        col = mix(col, fx_straight(prev).rgb * scanK,
-                  persistence * 0.01 * 0.55);
+        vec4 prev = textureLod(aurea_history, uv, 0.0);
+        vec3 prevRgb = fx_straight(prev).rgb;
+        float decay = persistence * 0.01
+                    * (0.45 + 0.55 * clamp(fx_luma(prevRgb) * 2.0, 0.0, 1.0));
+        col = max(col, prevRgb * decay * prev.a);
     }
     // Rolling scan bar (camera filming a screen).
     float barPos = fract(t * rollingSpeed);

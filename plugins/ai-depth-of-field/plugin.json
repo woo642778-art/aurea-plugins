@@ -1,14 +1,14 @@
 {
   "aureaPlugin": 3.1,
   "id": "community.baskl.ai-depth-of-field",
-  "version": "3.1.0",
+  "version": "3.2.0",
   "author": "aurea-plugins (independent implementation)",
   "name": {
     "en": "AI Depth of Field",
     "pt-BR": "AI Depth of Field"
   },
   "description": {
-    "en": "Depth-aware bokeh blur from estimated pseudo-depth (focus/blur, vertical position, saturation, aerial veil and centre cues - no AI model): auto focus on the subject, near/far CoC radius, shaped highlight bokeh gather with depth-gated edges and focus clarity. Independent counterpart of the BASKl tool \"AI Depth of Field\" for AUREA, written from scratch (own maths, presets and look). Not affiliated with or endorsed by BASKl.",
+    "en": "Depth-aware bokeh from a classical monocular depth estimate (no AI model): subject saliency, texture/defocus, aerial perspective, vertical and centre cues, edge-aware bilateral refinement, auto focus on the subject, and a two-layer foreground/background gather so background blur never bleeds over the subject. Near is white in the depth view. Independent counterpart of the BASKl tool \"AI Depth of Field\" for AUREA, written from scratch. Not affiliated with or endorsed by BASKl.",
     "pt-BR": "Depth-aware bokeh blur from estimated pseudo-depth: auto focus on the subject, near/far radius, shaped highlight bokeh and focus clarity. Aproximacao em shader, sem modelo de IA. Equivalente independente da ferramenta \"AI Depth of Field\" da BASKl para o AUREA, escrito do zero. Sem vinculo com a BASKl."
   },
   "category": "BASKl Blur",
@@ -1695,20 +1695,67 @@
   ],
   "passes": [
     {
-      "shader": "pass1.frag",
-      "target": "fxa",
-      "scale": 0.5
+      "shader": "pass2.frag",
+      "scale": 0.25,
+      "target": "fxb"
     },
     {
-      "shader": "pass2.frag",
-      "target": "fxb",
-      "scale": 0.25
+      "shader": "dc_cue.frag",
+      "scale": 0.5,
+      "target": "dcA"
+    },
+    {
+      "shader": "dc_ref1.frag",
+      "scale": 0.5,
+      "inputs": {
+        "dcIn": "dcA"
+      },
+      "target": "dcB"
+    },
+    {
+      "shader": "dc_ref2.frag",
+      "scale": 0.5,
+      "inputs": {
+        "dcIn": "dcB"
+      },
+      "target": "dcC"
+    },
+    {
+      "shader": "dc_ref3.frag",
+      "scale": 0.5,
+      "inputs": {
+        "dcIn": "dcC"
+      },
+      "target": "dcD"
+    },
+    {
+      "shader": "dc_ref4.frag",
+      "scale": 0.5,
+      "inputs": {
+        "dcIn": "dcD"
+      },
+      "target": "dcE"
+    },
+    {
+      "shader": "dc_ref5.frag",
+      "scale": 0.5,
+      "inputs": {
+        "dcIn": "dcE"
+      },
+      "target": "dcF"
+    },
+    {
+      "shader": "dc_full.frag",
+      "inputs": {
+        "dcIn": "dcF"
+      },
+      "target": "dcDepth"
     },
     {
       "shader": "pass3.frag",
       "inputs": {
-        "fxa": "fxa",
-        "fxb": "fxb"
+        "fxb": "fxb",
+        "dcDepth": "dcDepth"
       }
     }
   ],

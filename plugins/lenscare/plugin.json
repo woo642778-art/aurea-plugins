@@ -1,14 +1,14 @@
 {
   "aureaPlugin": 3.1,
   "id": "community.frischluft.lenscare",
-  "version": "3.1.0",
+  "version": "3.2.0",
   "author": "aurea-plugins (independent implementation)",
   "name": {
     "en": "Lenscare",
     "pt-BR": "Lenscare"
   },
   "description": {
-    "en": "Z-pass depth of field: connect a depth layer, set the focal point as a depth grey level and the iris radius, and out-of-focus areas melt into shaped, highlight-boosted bokeh with no background bleed over sharp foreground. Without a depth layer it falls back to a radial, luminance or alpha depth so the default look works on plain footage. Independent counterpart of the Frischluft tool \"Lenscare\" for AUREA, written from scratch. Not affiliated with or endorsed by Frischluft.",
+    "en": "Z-pass depth of field (near = white): focal depth grey level and iris radius melt out-of-focus areas into shaped, highlight-boosted bokeh via a two-layer foreground/background gather, so background blur never bleeds over sharp foreground. Without a depth layer, depth is a classical multi-cue estimate (no AI model) refined edge-aware. Independent counterpart of the Frischluft tool \"Lenscare\" for AUREA, written from scratch. Not affiliated with or endorsed by Frischluft.",
     "pt-BR": "Z-pass depth of field: connect a depth layer, set the focal point as a depth grey level and the iris radius, and out-of-focus areas melt into shaped, highlight-boosted bokeh with no background bleed over sharp foreground. Without a depth layer it falls back to a radial, luminance or alpha depth so the default look works on plain footage. Equivalente independente da ferramenta \"Lenscare\" da Frischluft para o AUREA, escrito do zero. Sem vinculo com a Frischluft."
   },
   "category": "Frischluft Blur",
@@ -71,7 +71,7 @@
       "id": "highlightBoost",
       "type": "float",
       "label": "Highlight Boost (%)",
-      "default": 220,
+      "default": 190,
       "min": 0,
       "max": 500
     },
@@ -1974,17 +1974,71 @@
       "target": "prep"
     },
     {
-      "shader": "pass2.frag",
-      "target": "blurred",
+      "shader": "dc_cue.frag",
+      "scale": 0.5,
+      "target": "dcA"
+    },
+    {
+      "shader": "dc_ref1.frag",
       "scale": 0.5,
       "inputs": {
-        "prep": "prep"
-      }
+        "dcIn": "dcA"
+      },
+      "target": "dcB"
+    },
+    {
+      "shader": "dc_ref2.frag",
+      "scale": 0.5,
+      "inputs": {
+        "dcIn": "dcB"
+      },
+      "target": "dcC"
+    },
+    {
+      "shader": "dc_ref3.frag",
+      "scale": 0.5,
+      "inputs": {
+        "dcIn": "dcC"
+      },
+      "target": "dcD"
+    },
+    {
+      "shader": "dc_ref4.frag",
+      "scale": 0.5,
+      "inputs": {
+        "dcIn": "dcD"
+      },
+      "target": "dcE"
+    },
+    {
+      "shader": "dc_ref5.frag",
+      "scale": 0.5,
+      "inputs": {
+        "dcIn": "dcE"
+      },
+      "target": "dcF"
+    },
+    {
+      "shader": "dc_full.frag",
+      "inputs": {
+        "dcIn": "dcF"
+      },
+      "target": "dcDepth"
+    },
+    {
+      "shader": "pass2.frag",
+      "scale": 0.5,
+      "inputs": {
+        "prep": "prep",
+        "dcDepth": "dcDepth"
+      },
+      "target": "blurred"
     },
     {
       "shader": "pass3.frag",
       "inputs": {
-        "blurred": "blurred"
+        "blurred": "blurred",
+        "dcDepth": "dcDepth"
       }
     }
   ],

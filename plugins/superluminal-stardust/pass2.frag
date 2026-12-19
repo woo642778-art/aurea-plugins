@@ -194,6 +194,14 @@ vec4 ob_effect_main(vec2 uv) {
                                 max(q_mapped.g, q_mapped.b)), 0.0, 1.0);
     vec3 q_rgb = q_bg * (1.0 - q_light_k * 0.55) + q_mapped * 1.18;
     float q_a = max(q_src.a, clamp(q_cover, 0.0, 1.0));
+#ifdef AUREA_HISTORY
+    {
+        vec4 q_hist = fx_straight(textureLod(aurea_history, uv, 0.0));
+        float q_decay = clamp(0.32 + motionBlur * 0.004, 0.0, 0.70);
+        q_rgb = max(q_rgb, q_hist.rgb * q_decay);
+        q_a = max(q_a, q_hist.a * q_decay * 0.85);
+    }
+#endif
     return vec4(max(q_rgb, vec3(0.0)) * q_a, q_a);
 }
 

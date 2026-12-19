@@ -221,7 +221,10 @@ vec4 aurea_main(vec2 uv) {
     col += rainbow * detail * (rainbowAmount * 0.01)
          * (signal >= 2 ? 0.9 : 0.2);
     // Signal noise + RF interference bands.
-    float n = fx_hash(floor(pxPos / 2.0) + floor(t * 30.0) + seed);
+    float nStreak = fx_noise(vec2(pxPos.x * 0.045, pxPos.y * 0.55)
+                             + floor(t * 30.0) * 7.31 + seed);
+    float nFine = fx_hash(floor(pxPos / 2.0) + floor(t * 30.0) + seed);
+    float n = nStreak * 0.65 + nFine * 0.35;
     col += (n - 0.5) * (signalNoise * 0.01) * 0.55;
     float rf = sin(uv.y * 320.0 - t * 47.0) * sin(uv.x * 24.0 + t * 3.0);
     col += vec3(rf) * (rfInterference * 0.01) * 0.16;

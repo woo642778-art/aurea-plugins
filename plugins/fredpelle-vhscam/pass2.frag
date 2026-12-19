@@ -205,6 +205,8 @@ float osd_number(vec2 p, vec2 origin, vec2 size, float value, float digits) {
 }
 vec4 sb_effect_main(vec2 uv) {
     vec4 col = textureLod(fxa, uv, 0.0);
+    vec4 prevF = textureLod(aurea_history, uv, 0.0);
+    col = mix(col, prevF, 0.14 * prevF.a);
     float t = aurea.time.x;
     float osdK = overlays * 0.01;
     if (osdK < 0.01) return mix(fx_src(uv), col, clamp(amount * 0.01, 0.0, 1.0));
