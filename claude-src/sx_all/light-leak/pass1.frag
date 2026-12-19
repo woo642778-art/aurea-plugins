@@ -237,36 +237,42 @@ float q_soft01(float q_x) { q_x = clamp(q_x, 0.0, 1.0); return q_x * q_x * (3.0 
 
 vec3 q_leak_el(vec2 q_uv, float q_en, float q_size, float q_relh, float q_bright,
                float q_angle, vec2 q_center, vec3 q_outer, vec3 q_mid, vec3 q_cen,
-               float q_soft, float q_noise, float q_seed_off) {
+               float q_soft, float q_noise, float q_seed_off,
+               float q_speed, float q_midpt, float q_nfreq) {
     if (q_en < 0.5 || q_bright <= 0.001) return vec3(0.0);
-    float q_t = aurea.time.x * speed;
+    float q_t = aurea.time.x * speed * q_speed;
     vec2 q_dir = vec2(cos(radians(q_angle)), sin(radians(q_angle)));
-    vec2 q_ctr = q_center + shift + q_dir * sin(q_t * 0.16 + q_seed_off * 2.1) * 0.16;
+    vec2 q_ctr = q_center + shift + q_dir * sin(q_t * 0.16 + q_seed_off * 2.1) * 0.16
+        + randomMotion * 0.1 * vec2(
+            sin(aurea.time.x * randomFreq + q_seed_off * 3.1),
+            cos(aurea.time.x * randomFreq * 0.83 + q_seed_off * 1.7));
     vec2 q_d = q_p(q_uv) - q_pt(q_ctr);
     q_d = fx_rot(q_d, -radians(q_angle));
     q_d.y /= max(q_relh, 0.05);
-    float q_warp = sx_fbm(q_p(q_uv) * 2.2 + vec2(seed * 31.0 + q_seed_off * 13.0)
+    float q_warp = sx_fbm(q_p(q_uv) * (2.2 * q_nfreq / 1.5) + vec2(seed * 31.0 + q_seed_off * 13.0)
                           + vec2(q_t * 0.07, -q_t * 0.05), 4) - 0.5;
     float q_r = length(q_d) / max(q_size * 0.42, 0.001) + q_warp * q_noise * 0.22;
     float q_fall = pow(clamp(1.0 - q_r, 0.0, 1.0), mix(2.6, 0.7, clamp(q_soft, 0.0, 1.0)));
-    vec3 q_col = (q_r < 0.5) ? mix(q_cen, q_mid, q_soft01(q_r * 2.0))
-                             : mix(q_mid, q_outer, q_soft01((q_r - 0.5) * 2.0));
+    float q_mp = clamp(q_midpt, 0.01, 0.99);
+    vec3 q_col = (q_r < q_mp) ? mix(q_cen, q_mid, q_soft01(q_r / q_mp))
+                             : mix(q_mid, q_outer, q_soft01((q_r - q_mp) / (1.0 - q_mp)));
     return q_col * q_fall * q_bright * 3.2;
 }
 vec3 q_leak_field(vec2 q_uv) {
     vec3 q_leak = vec3(0.0);
     q_leak += q_leak_el(q_uv, el1Enable, size1, relHeight1, brightness1, angle1, center1,
-                        outerColor1.rgb, midColor1.rgb, centerColor1.rgb, softness1, noiseAmp1, 0.0);
+                        outerColor1.rgb, midColor1.rgb, centerColor1.rgb, softness1, noiseAmp1, 0.0, speed1, midpoint1, noiseFreq1);
     q_leak += q_leak_el(q_uv, el2Enable, size2, relHeight2, brightness2, angle2, center2,
-                        outerColor2.rgb, midColor2.rgb, centerColor2.rgb, softness2, noiseAmp2, 1.0);
+                        outerColor2.rgb, midColor2.rgb, centerColor2.rgb, softness2, noiseAmp2, 1.0, speed2, midpoint2, noiseFreq2);
     q_leak += q_leak_el(q_uv, el3Enable, size3, relHeight3, brightness3, angle3, center3,
-                        outerColor3.rgb, midColor3.rgb, centerColor3.rgb, softness3, noiseAmp3, 2.0);
-    float q_flick = 1.0 + flickerAmp * 0.35 * sin(aurea.time.x * speed * 2.3 + seed * 20.0)
-                  + flickerAmp * 0.2 * (sx_fbm(vec2(aurea.time.x * speed * 0.8, seed * 9.0), 3) - 0.5) * 2.0;
+                        outerColor3.rgb, midColor3.rgb, centerColor3.rgb, softness3, noiseAmp3, 2.0, speed3, midpoint3, noiseFreq3);
+    float q_flick = 1.0 + flickerAmp * 0.35 * sin(aurea.time.x * speed * flickerFreq * 0.575 + seed * 20.0)
+                  + flickerAmp * 0.2 * (sx_fbm(vec2(aurea.time.x * speed * flickerFreq * 0.2, seed * 9.0), 3) - 0.5) * 2.0;
     q_leak *= scaleLights * q_flick * leakColor.rgb;
     q_leak = pow(max(q_leak, vec3(0.0)), vec3(1.0 / max(gamma, 0.05)));
+    q_leak = q_huesat(q_leak, hueShift, 1.0);
     q_leak = sx_sat(q_leak, max(saturation, 0.0));
-    return q_leak;
+    return q_leak + vec3(offsetDarks);
 }
 
 vec4 aurea_main(vec2 q_uv) { return fx_out(vec4(q_leak_field(q_uv), 1.0)); }
