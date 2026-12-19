@@ -122,3 +122,16 @@ Usability (user: v1 was "very hard to use"): main/original controls first in
 original order, defaults immediately usable like the promo, sensible ranges,
 clear labels with units, generic finishing sections last. A flat list of
 60 params with clutter first is a failure even if each param works.
+
+## v3 pass: full original control sets + AEP compatibility (2026-12-19)
+User asked 1000+ params: impossible in shader kind (max 252, shader3d 189;
+stack/audio 1024 but stack = built-in effects only, loses custom shader).
+Target instead: COMPLETE original control set first (exact AE labels, order,
+defaults, ranges, units, enum options), then functional extensions, total
+typically 80-160, complex systems (Particular/Form/Stardust) up to ~240.
+Use visible_if section toggles so UI stays usable. Every param functional.
+AEP import compat: research AE matchName per effect + param matchNames;
+align param ids/labels/order/defaults to AE; record mapping in
+docs/aep/<bundle>.json {pluginId, aeMatchName, params:[{id, aeMatchName,
+aeLabel, unit, scale}]}. App AEP mapping mechanism unverified — sample AEP
+test needed from user.
