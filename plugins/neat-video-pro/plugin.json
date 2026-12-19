@@ -8,271 +8,294 @@
     "pt-BR": "Neat Video Pro"
   },
   "description": {
-    "en": "Spatial and temporal noise reduction approximation: profile-driven bilateral filtering, chroma cleanup, detail preservation, flicker reduction and sharpening. Not the original algorithm. Independent counterpart of the Neat Video tool \"Neat Video Pro\" for AUREA, written from scratch. Not affiliated with or endorsed by Neat Video.",
-    "pt-BR": "Spatial and temporal noise reduction approximation: profile-driven bilateral filtering, chroma cleanup, detail preservation, flicker reduction and sharpening. Not the original algorithm. Equivalente independente da ferramenta \"Neat Video Pro\" da Neat Video para o AUREA, escrito do zero. Sem vinculo com a Neat Video."
+    "en": "Profile-driven denoise approximation: noise sigma is estimated from a flat sample area per Y/Cr/Cb channel, removed by multi-scale frequency shrinkage plus temporal history filtering, flicker control and Y-only sharpening. Not the original algorithm. Independent counterpart of the Neat Video tool \"Neat Video Pro\" for AUREA, written from scratch. Not affiliated with or endorsed by Neat Video.",
+    "pt-BR": "Profile-driven denoise approximation: noise sigma is estimated from a flat sample area per Y/Cr/Cb channel, removed by multi-scale frequency shrinkage plus temporal history filtering, flicker control and Y-only sharpening. Not the original algorithm. Equivalente independente da ferramenta \"Neat Video Pro\" da Neat Video para o AUREA, escrito do zero. Sem vinculo com a Neat Video."
   },
   "category": "Neat Video Denoise",
   "kind": "shader",
   "params": [
     {
-      "id": "amount",
+      "id": "denoiseAmount",
       "type": "float",
       "label": "Denoise Amount (%)",
-      "default": 80,
+      "default": 100,
       "min": 0,
       "max": 150
+    },
+    {
+      "id": "temporalRadius",
+      "type": "int",
+      "label": "Temporal Filter Radius (frames)",
+      "default": 2,
+      "min": 0,
+      "max": 5
+    },
+    {
+      "id": "temporalAmount",
+      "type": "float",
+      "label": "Temporal Amount (%)",
+      "default": 72,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "spatialAmount",
+      "type": "float",
+      "label": "Spatial Filter Amount (%)",
+      "default": 82,
+      "min": 0,
+      "max": 150
+    },
+    {
+      "id": "noiseLevel",
+      "type": "float",
+      "label": "Noise Level (%)",
+      "default": 50,
+      "min": 0,
+      "max": 100
     },
     {
       "id": "profileMode",
       "type": "enum",
       "label": "Noise Profile",
       "options": [
-        "Auto",
+        "Auto Profile (sample area)",
+        "Manual Noise Level",
         "Low ISO",
         "High ISO",
         "Film Grain",
-        "Webcam / Stream",
-        "Underwater"
+        "Webcam / Stream"
       ],
       "default": 0
     },
     {
-      "id": "noiseLevel",
+      "id": "profilePoint",
+      "type": "point",
+      "label": "Profile Sample Point",
+      "default": [
+        0.5,
+        0.42
+      ]
+    },
+    {
+      "id": "profileSize",
       "type": "float",
-      "label": "Noise Level (%)",
-      "default": 45,
+      "label": "Profile Sample Size (px)",
+      "default": 110,
+      "min": 24,
+      "max": 480
+    },
+    {
+      "id": "profileBlend",
+      "type": "float",
+      "label": "Auto Profile Blend (%)",
+      "default": 72,
       "min": 0,
       "max": 100
     },
     {
-      "id": "radius",
+      "id": "yAmount",
       "type": "float",
-      "label": "Spatial Radius (px)",
-      "default": 7,
-      "min": 0,
-      "max": 40
-    },
-    {
-      "id": "lumaAmount",
-      "type": "float",
-      "label": "Luminance Noise Reduction (%)",
-      "default": 75,
+      "label": "Y (Luminance) Reduction (%)",
+      "default": 86,
       "min": 0,
       "max": 150
     },
     {
-      "id": "chromaAmount",
+      "id": "crAmount",
       "type": "float",
-      "label": "Chroma Noise Reduction (%)",
-      "default": 90,
+      "label": "Cr Reduction (%)",
+      "default": 96,
       "min": 0,
       "max": 150
     },
     {
-      "id": "chromaRadius",
+      "id": "cbAmount",
       "type": "float",
-      "label": "Chroma Radius (px)",
-      "default": 12,
+      "label": "Cb Reduction (%)",
+      "default": 96,
       "min": 0,
-      "max": 60
+      "max": 150
+    },
+    {
+      "id": "highFreq",
+      "type": "float",
+      "label": "High Frequency Noise (%)",
+      "default": 92,
+      "min": 0,
+      "max": 150
+    },
+    {
+      "id": "midFreq",
+      "type": "float",
+      "label": "Mid Frequency Noise (%)",
+      "default": 82,
+      "min": 0,
+      "max": 150
+    },
+    {
+      "id": "lowFreq",
+      "type": "float",
+      "label": "Low Frequency Noise (%)",
+      "default": 66,
+      "min": 0,
+      "max": 150
+    },
+    {
+      "id": "veryLowFreq",
+      "type": "float",
+      "label": "Very Low Freq. / Blotch (%)",
+      "default": 48,
+      "min": 0,
+      "max": 150
     },
     {
       "id": "detailPreserve",
       "type": "float",
       "label": "Detail Preservation (%)",
+      "default": 62,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "jitterDetails",
+      "type": "float",
+      "label": "Jitter of Details (%)",
+      "default": 42,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "motionThreshold",
+      "type": "float",
+      "label": "Temporal Motion Threshold (%)",
+      "default": 38,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "ghostingProtection",
+      "type": "float",
+      "label": "Ghosting Protection (%)",
       "default": 55,
       "min": 0,
       "max": 100
     },
     {
-      "id": "edgeProtect",
+      "id": "flickerLocal",
       "type": "float",
-      "label": "Edge Protection (%)",
-      "default": 70,
+      "label": "Local Flicker Reduction (%)",
+      "default": 52,
       "min": 0,
       "max": 100
     },
     {
-      "id": "threshold",
+      "id": "flickerFrame",
       "type": "float",
-      "label": "Noise Threshold (%)",
-      "default": 30,
-      "min": 0,
-      "max": 100
-    },
-    {
-      "id": "falloff",
-      "type": "float",
-      "label": "Range Falloff",
-      "default": 2.0,
-      "min": 0.3,
-      "max": 6
-    },
-    {
-      "id": "shadowDenoise",
-      "type": "float",
-      "label": "Shadow Denoise (%)",
-      "default": 85,
-      "min": 0,
-      "max": 150
-    },
-    {
-      "id": "midtoneDenoise",
-      "type": "float",
-      "label": "Midtone Denoise (%)",
-      "default": 70,
-      "min": 0,
-      "max": 150
-    },
-    {
-      "id": "highlightDenoise",
-      "type": "float",
-      "label": "Highlight Denoise (%)",
-      "default": 45,
-      "min": 0,
-      "max": 150
-    },
-    {
-      "id": "redNoise",
-      "type": "float",
-      "label": "Red Channel Noise (%)",
-      "default": 60,
-      "min": 0,
-      "max": 150
-    },
-    {
-      "id": "greenNoise",
-      "type": "float",
-      "label": "Green Channel Noise (%)",
-      "default": 45,
-      "min": 0,
-      "max": 150
-    },
-    {
-      "id": "blueNoise",
-      "type": "float",
-      "label": "Blue Channel Noise (%)",
-      "default": 80,
-      "min": 0,
-      "max": 150
-    },
-    {
-      "id": "noiseScale",
-      "type": "float",
-      "label": "Noise Grain Size (px)",
-      "default": 1.6,
-      "min": 0.5,
-      "max": 10
-    },
-    {
-      "id": "temporalAmount",
-      "type": "float",
-      "label": "Temporal Reduction (%)",
-      "default": 55,
-      "min": 0,
-      "max": 100
-    },
-    {
-      "id": "temporalMotionProtect",
-      "type": "float",
-      "label": "Motion Protection (%)",
-      "default": 65,
-      "min": 0,
-      "max": 100
-    },
-    {
-      "id": "ghostReduce",
-      "type": "float",
-      "label": "Ghost Reduction (%)",
-      "default": 50,
-      "min": 0,
-      "max": 100
-    },
-    {
-      "id": "flickerReduce",
-      "type": "float",
-      "label": "Flicker Reduction (%)",
-      "default": 40,
+      "label": "Frame Flicker Reduction (%)",
+      "default": 42,
       "min": 0,
       "max": 100
     },
     {
       "id": "sharpenAmount",
       "type": "float",
-      "label": "Sharpening (%)",
-      "default": 30,
-      "min": 0,
-      "max": 200
-    },
-    {
-      "id": "sharpenRadius",
-      "type": "float",
-      "label": "Sharpen Radius (px)",
-      "default": 2.2,
-      "min": 0.4,
-      "max": 12
-    },
-    {
-      "id": "detailBoost",
-      "type": "float",
-      "label": "Fine Detail Boost (%)",
-      "default": 20,
+      "label": "Sharpening Amount (Y) (%)",
+      "default": 34,
       "min": 0,
       "max": 150
     },
     {
-      "id": "softness",
+      "id": "sharpenRadius",
       "type": "float",
-      "label": "Softness (%)",
-      "default": 15,
-      "min": 0,
-      "max": 100
+      "label": "Sharpening Radius (px)",
+      "default": 2.2,
+      "min": 0.5,
+      "max": 10
     },
     {
-      "id": "contrastProtect",
+      "id": "sharpenThreshold",
       "type": "float",
-      "label": "Contrast Protection (%)",
-      "default": 50,
-      "min": 0,
-      "max": 100
-    },
-    {
-      "id": "skinProtect",
-      "type": "float",
-      "label": "Skin Tone Protection (%)",
-      "default": 45,
+      "label": "Sharpening Threshold (%)",
+      "default": 22,
       "min": 0,
       "max": 100
     },
     {
       "id": "adaptiveAmount",
       "type": "float",
-      "label": "Adaptive Amount (%)",
-      "default": 60,
+      "label": "Adaptive Filtration (%)",
+      "default": 62,
       "min": 0,
       "max": 100
     },
     {
-      "id": "quality",
-      "type": "enum",
-      "label": "Quality",
-      "options": [
-        "Fast (16 taps)",
-        "Medium (32 taps)",
-        "High (48 taps)",
-        "Ultra (64 taps)"
-      ],
-      "default": 2
+      "id": "artifactDots",
+      "type": "float",
+      "label": "Artifact Removal: Dots (%)",
+      "default": 34,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "artifactLines",
+      "type": "float",
+      "label": "Artifact Removal: Lines (%)",
+      "default": 30,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "chromaRadiusScale",
+      "type": "float",
+      "label": "Chroma Radius Scale (%)",
+      "default": 165,
+      "min": 50,
+      "max": 400
+    },
+    {
+      "id": "grainPreserve",
+      "type": "float",
+      "label": "Grain Preserve / Add Back (%)",
+      "default": 18,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "shadowAmount",
+      "type": "float",
+      "label": "Shadow Noise Amount (%)",
+      "default": 88,
+      "min": 0,
+      "max": 150
+    },
+    {
+      "id": "highlightAmount",
+      "type": "float",
+      "label": "Highlight Noise Amount (%)",
+      "default": 62,
+      "min": 0,
+      "max": 150
+    },
+    {
+      "id": "bandingReduction",
+      "type": "float",
+      "label": "Banding Reduction (%)",
+      "default": 42,
+      "min": 0,
+      "max": 100
     },
     {
       "id": "viewMode",
       "type": "enum",
-      "label": "View",
+      "label": "Preview View",
       "options": [
         "Result",
-        "Noise Map",
-        "Detail Only",
-        "Before / After Split"
+        "Before / After Split",
+        "Noise Removed",
+        "Profile Check",
+        "Y Channel",
+        "Cr/Cb Channels"
       ],
       "default": 0
     },
@@ -285,34 +308,24 @@
       "max": 100
     },
     {
-      "id": "splitVertical",
-      "type": "bool",
-      "label": "Vertical Split",
-      "default": true
-    },
-    {
-      "id": "opacityAmount",
-      "type": "float",
-      "label": "Opacity (%)",
-      "default": 100,
-      "min": 0,
-      "max": 100
-    },
-    {
-      "id": "blendWithOriginal",
-      "type": "float",
-      "label": "Blend With Original (%)",
-      "default": 0,
-      "min": 0,
-      "max": 100
-    },
-    {
       "id": "seed",
       "type": "int",
-      "label": "Random Seed",
-      "default": 0,
+      "label": "Profile Seed",
+      "default": 3,
       "min": 0,
-      "max": 100000
+      "max": 999
+    },
+    {
+      "id": "quality",
+      "type": "enum",
+      "label": "Quality",
+      "options": [
+        "Fast (16 taps)",
+        "Medium (32 taps)",
+        "High (48 taps)",
+        "Ultra (64 taps)"
+      ],
+      "default": 2
     },
     {
       "id": "gradeBrightness",
@@ -485,42 +498,46 @@
       "id": "default",
       "name": "Default",
       "set": {
-        "amount": 80,
+        "denoiseAmount": 100,
+        "temporalRadius": 2,
+        "temporalAmount": 72,
+        "spatialAmount": 82,
+        "noiseLevel": 50,
         "profileMode": 0,
-        "noiseLevel": 45,
-        "radius": 7,
-        "lumaAmount": 75,
-        "chromaAmount": 90,
-        "chromaRadius": 12,
-        "detailPreserve": 55,
-        "edgeProtect": 70,
-        "threshold": 30,
-        "falloff": 2.0,
-        "shadowDenoise": 85,
-        "midtoneDenoise": 70,
-        "highlightDenoise": 45,
-        "redNoise": 60,
-        "greenNoise": 45,
-        "blueNoise": 80,
-        "noiseScale": 1.6,
-        "temporalAmount": 55,
-        "temporalMotionProtect": 65,
-        "ghostReduce": 50,
-        "flickerReduce": 40,
-        "sharpenAmount": 30,
+        "profilePoint": [
+          0.5,
+          0.42
+        ],
+        "profileSize": 110,
+        "profileBlend": 72,
+        "yAmount": 86,
+        "crAmount": 96,
+        "cbAmount": 96,
+        "highFreq": 92,
+        "midFreq": 82,
+        "lowFreq": 66,
+        "veryLowFreq": 48,
+        "detailPreserve": 62,
+        "jitterDetails": 42,
+        "motionThreshold": 38,
+        "ghostingProtection": 55,
+        "flickerLocal": 52,
+        "flickerFrame": 42,
+        "sharpenAmount": 34,
         "sharpenRadius": 2.2,
-        "detailBoost": 20,
-        "softness": 15,
-        "contrastProtect": 50,
-        "skinProtect": 45,
-        "adaptiveAmount": 60,
-        "quality": 2,
+        "sharpenThreshold": 22,
+        "adaptiveAmount": 62,
+        "artifactDots": 34,
+        "artifactLines": 30,
+        "chromaRadiusScale": 165,
+        "grainPreserve": 18,
+        "shadowAmount": 88,
+        "highlightAmount": 62,
+        "bandingReduction": 42,
         "viewMode": 0,
         "splitPosition": 50,
-        "splitVertical": true,
-        "opacityAmount": 100,
-        "blendWithOriginal": 0,
-        "seed": 0,
+        "seed": 3,
+        "quality": 2,
         "gradeBrightness": 100,
         "gradeContrast": 100,
         "gradeSaturation": 100,
@@ -544,142 +561,159 @@
       }
     },
     {
-      "id": "gentle-cleanup",
-      "name": "Gentle Cleanup",
+      "id": "high-iso-night",
+      "name": "High ISO Night",
       "set": {
-        "amount": 45,
-        "radius": 4,
-        "temporalAmount": 35,
-        "detailPreserve": 75,
-        "sharpenAmount": 18
+        "profileMode": 3,
+        "noiseLevel": 72,
+        "temporalRadius": 3,
+        "spatialAmount": 105,
+        "yAmount": 100,
+        "crAmount": 120,
+        "cbAmount": 120,
+        "shadowAmount": 115,
+        "sharpenAmount": 22
       }
     },
     {
-      "id": "high-iso-rescue",
-      "name": "High ISO Rescue",
+      "id": "gentle-cleanup",
+      "name": "Gentle Cleanup",
       "set": {
-        "profileMode": 2,
-        "amount": 125,
-        "radius": 13,
-        "noiseLevel": 80,
-        "chromaAmount": 135,
-        "temporalAmount": 75,
-        "detailPreserve": 35
+        "denoiseAmount": 62,
+        "temporalRadius": 1,
+        "spatialAmount": 55,
+        "noiseLevel": 34,
+        "detailPreserve": 82,
+        "grainPreserve": 38,
+        "sharpenAmount": 42
+      }
+    },
+    {
+      "id": "film-grain-keep",
+      "name": "Film Grain Keep",
+      "set": {
+        "profileMode": 4,
+        "noiseLevel": 44,
+        "yAmount": 52,
+        "crAmount": 80,
+        "cbAmount": 80,
+        "grainPreserve": 55,
+        "highFreq": 48,
+        "temporalAmount": 45
       }
     },
     {
       "id": "webcam-stream",
       "name": "Webcam Stream",
       "set": {
-        "profileMode": 4,
-        "amount": 95,
-        "radius": 9,
-        "flickerReduce": 80,
-        "temporalAmount": 80,
-        "sharpenAmount": 45
+        "profileMode": 5,
+        "noiseLevel": 58,
+        "temporalRadius": 2,
+        "crAmount": 125,
+        "cbAmount": 125,
+        "flickerLocal": 75,
+        "flickerFrame": 70,
+        "artifactLines": 55
       }
     },
     {
-      "id": "film-grain-tame",
-      "name": "Film Grain Tame",
+      "id": "locked-off-maximum",
+      "name": "Locked-Off Maximum",
       "set": {
-        "profileMode": 3,
-        "amount": 60,
-        "radius": 5,
-        "noiseScale": 2.6,
-        "detailPreserve": 65,
-        "grainAmount": 18
+        "temporalRadius": 5,
+        "temporalAmount": 92,
+        "spatialAmount": 95,
+        "noiseLevel": 62,
+        "motionThreshold": 22,
+        "ghostingProtection": 35,
+        "jitterDetails": 65
       }
     },
     {
-      "id": "chroma-only",
-      "name": "Chroma Only",
+      "id": "fast-action-safe",
+      "name": "Fast Action Safe",
       "set": {
-        "lumaAmount": 8,
-        "chromaAmount": 145,
-        "chromaRadius": 26,
-        "amount": 100
+        "temporalRadius": 1,
+        "temporalAmount": 42,
+        "motionThreshold": 68,
+        "ghostingProtection": 88,
+        "spatialAmount": 88,
+        "sharpenAmount": 48
       }
     },
     {
-      "id": "shadow-lift-clean",
-      "name": "Shadow Lift Clean",
+      "id": "chroma-blotch-fix",
+      "name": "Chroma Blotch Fix",
       "set": {
-        "shadowDenoise": 145,
-        "highlightDenoise": 15,
-        "amount": 105,
-        "radius": 10,
-        "gradeBrightness": 112
+        "crAmount": 135,
+        "cbAmount": 135,
+        "lowFreq": 105,
+        "veryLowFreq": 92,
+        "chromaRadiusScale": 260,
+        "yAmount": 58
       }
     },
     {
-      "id": "portrait-skin-safe",
-      "name": "Portrait Skin Safe",
+      "id": "underwater-haze",
+      "name": "Underwater / Haze",
       "set": {
-        "skinProtect": 90,
-        "detailPreserve": 70,
-        "amount": 70,
-        "radius": 6,
-        "sharpenAmount": 22
+        "noiseLevel": 66,
+        "lowFreq": 95,
+        "veryLowFreq": 80,
+        "spatialAmount": 100,
+        "temporalRadius": 3,
+        "detailPreserve": 48
       }
     },
     {
-      "id": "temporal-max",
-      "name": "Temporal Max",
-      "set": {
-        "temporalAmount": 95,
-        "ghostReduce": 80,
-        "temporalMotionProtect": 85,
-        "amount": 90
-      }
-    },
-    {
-      "id": "detail-boost-finish",
-      "name": "Detail Boost Finish",
-      "set": {
-        "amount": 75,
-        "sharpenAmount": 95,
-        "detailBoost": 85,
-        "detailPreserve": 80
-      }
-    },
-    {
-      "id": "noise-map-check",
-      "name": "Noise Map Check",
+      "id": "before-after-check",
+      "name": "Before After Check",
       "set": {
         "viewMode": 1,
-        "amount": 100,
-        "radius": 9
+        "splitPosition": 50,
+        "denoiseAmount": 110,
+        "temporalRadius": 3
       }
     },
     {
-      "id": "detail-only-check",
-      "name": "Detail Only Check",
-      "set": {
-        "viewMode": 2,
-        "detailBoost": 60
-      }
-    },
-    {
-      "id": "before-after-split",
-      "name": "Before After Split",
+      "id": "profile-check",
+      "name": "Profile Check",
       "set": {
         "viewMode": 3,
-        "splitPosition": 50,
-        "amount": 110,
-        "radius": 11
+        "profileSize": 160
       }
     },
     {
-      "id": "underwater-haze-clean",
-      "name": "Underwater Haze Clean",
+      "id": "noise-removed-view",
+      "name": "Noise Removed View",
       "set": {
-        "profileMode": 5,
-        "amount": 100,
-        "blueNoise": 120,
-        "chromaAmount": 120,
-        "gradeTemperature": -18,
-        "gradeContrast": 112
+        "viewMode": 2,
+        "denoiseAmount": 115
+      }
+    },
+    {
+      "id": "crisp-detail-restore",
+      "name": "Crisp Detail Restore",
+      "set": {
+        "spatialAmount": 72,
+        "detailPreserve": 88,
+        "sharpenAmount": 78,
+        "sharpenRadius": 1.6,
+        "sharpenThreshold": 12,
+        "grainPreserve": 26
+      }
+    },
+    {
+      "id": "archive-restoration",
+      "name": "Archive Restoration",
+      "set": {
+        "profileMode": 4,
+        "noiseLevel": 78,
+        "artifactDots": 72,
+        "artifactLines": 66,
+        "flickerFrame": 78,
+        "temporalRadius": 4,
+        "bandingReduction": 70
       }
     }
   ],
@@ -695,7 +729,7 @@
       }
     }
   ],
-  "margin": 96,
+  "margin": 48,
   "uses": [
     "history"
   ]

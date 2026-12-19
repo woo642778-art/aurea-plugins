@@ -1,0 +1,305 @@
+{
+  "aureaPlugin": 3.1,
+  "id": "community.video-copilot.fxconsole",
+  "version": "1.0.0",
+  "author": "aurea-plugins (independent implementation)",
+  "name": {
+    "en": "FXConsole",
+    "pt-BR": "FXConsole"
+  },
+  "description": {
+    "en": "Search and apply effects to selected layers, with favourites, recents, shortcut slots, saved overrides and frame snapshots with a gallery. Independent implementation for AUREA; not affiliated with Video Copilot.",
+    "pt-BR": "Search and apply effects to selected layers, with favourites, recents, shortcut slots, saved overrides and frame snapshots with a gallery. Independent implementation for AUREA; not affiliated with Video Copilot."
+  },
+  "category": "Video Copilot Tools",
+  "kind": "panel",
+  "script": "main.js",
+  "permissions": {
+    "clipboard": true
+  },
+  "ui": {
+    "panels": [
+      {
+        "id": "main",
+        "title": "FXConsole",
+        "icon": "bolt",
+        "placement": [
+          "editor.panel"
+        ],
+        "controls": [
+          {
+            "id": "fxSearch",
+            "type": "text",
+            "label": "Search effects",
+            "default": "",
+            "placeholder": "type to filter, e.g. glow",
+            "multiline": false,
+            "maxLength": 2000
+          },
+          {
+            "id": "fxSearchBtn",
+            "type": "button",
+            "label": "Search",
+            "onClick": "fxSearchChanged",
+            "style": "primary"
+          },
+          {
+            "id": "fxResults",
+            "type": "list",
+            "label": "Effects",
+            "items": [],
+            "onSelect": "fxPicked"
+          },
+          {
+            "id": "fxRow1",
+            "type": "row",
+            "children": [
+              {
+                "id": "fxApplyBtn",
+                "type": "button",
+                "label": "Apply to Selected",
+                "onClick": "fxApply",
+                "style": "primary"
+              },
+              {
+                "id": "fxFavBtn",
+                "type": "button",
+                "label": "Favourite",
+                "onClick": "fxToggleFav",
+                "style": "secondary"
+              }
+            ]
+          },
+          {
+            "id": "fxStatus",
+            "type": "label",
+            "text": "Pick an effect, then Apply."
+          },
+          {
+            "id": "fxTabs",
+            "type": "tabs",
+            "children": [
+              {
+                "id": "fxTabLists",
+                "type": "section",
+                "title": "Lists",
+                "collapsed": false,
+                "children": [
+                  {
+                    "id": "fxRow2",
+                    "type": "row",
+                    "children": [
+                      {
+                        "id": "fxFavsBtn",
+                        "type": "button",
+                        "label": "Favourites",
+                        "onClick": "fxShowFavs",
+                        "style": "secondary"
+                      },
+                      {
+                        "id": "fxRecentBtn",
+                        "type": "button",
+                        "label": "Recent",
+                        "onClick": "fxShowRecent",
+                        "style": "secondary"
+                      },
+                      {
+                        "id": "fxAllBtn",
+                        "type": "button",
+                        "label": "All Effects",
+                        "onClick": "fxRefresh",
+                        "style": "secondary"
+                      }
+                    ]
+                  },
+                  {
+                    "id": "fxSlot",
+                    "type": "choice",
+                    "label": "Shortcut Slot",
+                    "options": [
+                      "1",
+                      "2",
+                      "3",
+                      "4",
+                      "5",
+                      "6",
+                      "7",
+                      "8"
+                    ],
+                    "default": 0
+                  },
+                  {
+                    "id": "fxRow3",
+                    "type": "row",
+                    "children": [
+                      {
+                        "id": "fxAssignBtn",
+                        "type": "button",
+                        "label": "Assign Picked",
+                        "onClick": "fxAssignSlot",
+                        "style": "secondary"
+                      },
+                      {
+                        "id": "fxRunBtn",
+                        "type": "button",
+                        "label": "Run Shortcut",
+                        "onClick": "fxRunSlot",
+                        "style": "primary"
+                      }
+                    ]
+                  },
+                  {
+                    "id": "fxRow4",
+                    "type": "row",
+                    "children": [
+                      {
+                        "id": "fxRemoveBtn",
+                        "type": "button",
+                        "label": "Remove Last Effect",
+                        "onClick": "fxRemoveLast",
+                        "style": "secondary"
+                      },
+                      {
+                        "id": "fxToggleBtn",
+                        "type": "button",
+                        "label": "Toggle Effects On/Off",
+                        "onClick": "fxToggleEffects",
+                        "style": "secondary"
+                      }
+                    ]
+                  }
+                ]
+              },
+              {
+                "id": "fxTabOver",
+                "type": "section",
+                "title": "Overrides",
+                "collapsed": false,
+                "children": [
+                  {
+                    "id": "fxOverHelp",
+                    "type": "label",
+                    "text": "Tune an effect on a layer, save it as the override, and FXConsole applies your settings every time."
+                  },
+                  {
+                    "id": "fxSaveOverBtn",
+                    "type": "button",
+                    "label": "Save Last Effect as Override",
+                    "onClick": "fxSaveOverride",
+                    "style": "primary"
+                  },
+                  {
+                    "id": "fxClearOverBtn",
+                    "type": "button",
+                    "label": "Clear Override for Picked",
+                    "onClick": "fxClearOverride",
+                    "style": "secondary"
+                  }
+                ]
+              },
+              {
+                "id": "fxTabSnap",
+                "type": "section",
+                "title": "Snapshot",
+                "collapsed": false,
+                "children": [
+                  {
+                    "id": "fxSnapSize",
+                    "type": "ruler",
+                    "label": "Snapshot Size",
+                    "default": 640,
+                    "unit": "px",
+                    "step": 64,
+                    "min": 128,
+                    "max": 1024
+                  },
+                  {
+                    "id": "fxSnapBtn",
+                    "type": "button",
+                    "label": "Take Snapshot",
+                    "onClick": "fxSnapshot",
+                    "style": "primary"
+                  },
+                  {
+                    "id": "fxSnap",
+                    "type": "image",
+                    "label": "Snapshot",
+                    "aspect": 1.777
+                  },
+                  {
+                    "id": "fxGallery",
+                    "type": "list",
+                    "label": "Gallery",
+                    "items": [],
+                    "onSelect": "fxGalleryPicked"
+                  },
+                  {
+                    "id": "fxCopyAvgBtn",
+                    "type": "button",
+                    "label": "Copy Average Colour",
+                    "onClick": "fxCopyAvg",
+                    "style": "secondary"
+                  }
+                ]
+              },
+              {
+                "id": "fxTabSet",
+                "type": "section",
+                "title": "Settings",
+                "collapsed": false,
+                "children": [
+                  {
+                    "id": "fxSettings",
+                    "type": "text",
+                    "label": "Settings JSON",
+                    "default": "",
+                    "placeholder": "export fills this; paste to import",
+                    "multiline": true,
+                    "maxLength": 2000
+                  },
+                  {
+                    "id": "fxRow5",
+                    "type": "row",
+                    "children": [
+                      {
+                        "id": "fxExportBtn",
+                        "type": "button",
+                        "label": "Export Settings",
+                        "onClick": "fxExportSettings",
+                        "style": "secondary"
+                      },
+                      {
+                        "id": "fxImportBtn",
+                        "type": "button",
+                        "label": "Import Settings",
+                        "onClick": "fxImportSettings",
+                        "style": "secondary"
+                      }
+                    ]
+                  }
+                ]
+              }
+            ]
+          }
+        ],
+        "onOpen": "fxOpen"
+      }
+    ],
+    "actions": [
+      {
+        "id": "openMenu",
+        "title": "FXConsole",
+        "icon": "bolt",
+        "placement": "editor.menu",
+        "panel": "main"
+      },
+      {
+        "id": "openToolbar",
+        "title": "FXConsole",
+        "icon": "bolt",
+        "placement": "layer.toolbar",
+        "panel": "main"
+      }
+    ]
+  }
+}

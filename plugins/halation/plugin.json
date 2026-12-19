@@ -1,148 +1,174 @@
 {
   "aureaPlugin": 3.1,
   "id": "community.filmconvert.halation",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "author": "aurea-plugins (independent implementation)",
   "name": {
     "en": "Halation",
     "pt-BR": "Halation"
   },
   "description": {
-    "en": "Film halation: bright highlights bleed a soft red-orange halo into surrounding shadows at two radii, with anamorphic stretch, per-channel weights, threshold modes, highlight rolloff, core protection, grain and vignette. Independent counterpart of the FilmConvert tool \"Halation\" for AUREA, written from scratch (own maths, presets and look; no original code, presets or assets). Not affiliated with or endorsed by FilmConvert.",
-    "pt-BR": "Film halation: bright highlights bleed a soft red-orange halo into surrounding shadows at two radii, with anamorphic stretch, per-channel weights, threshold modes, highlight rolloff, core protection, grain and vignette. Equivalente independente da ferramenta \"Halation\" da FilmConvert para o AUREA, escrito do zero (matematica, presets e visual proprios). Sem vinculo com a FilmConvert."
+    "en": "Film halation: bright highlights bleed a soft red-orange halo into surrounding shadows, with Sensitivity, Strength, Hue, Soften, Highlights, Green Channel, Brightness, Saturation, Spread, Boost and a Halation Map view. Independent counterpart of the FilmConvert tool \"Halation\" for AUREA, written from scratch (own maths, presets and look; no original code, presets or assets). Not affiliated with or endorsed by FilmConvert.",
+    "pt-BR": "Film halation: bright highlights bleed a soft red-orange halo into surrounding shadows, with Sensitivity, Strength, Hue, Soften, Highlights, Green Channel, Brightness, Saturation, Spread, Boost and a Halation Map view. Equivalente independente da ferramenta \"Halation\" da FilmConvert para o AUREA, escrito do zero (matematica, presets e visual proprios). Sem vinculo com a FilmConvert."
   },
   "category": "FilmConvert Color",
   "kind": "shader",
   "params": [
     {
-      "id": "intensity",
-      "type": "float",
-      "label": "Intensity (%)",
-      "default": 80,
-      "min": 0,
-      "max": 300
+      "id": "inputGamma",
+      "type": "enum",
+      "label": "Input Gamma",
+      "options": [
+        "Rec.709",
+        "Log",
+        "Linear",
+        "HDR (PQ/HLG)"
+      ],
+      "default": 0
     },
     {
-      "id": "threshold",
+      "id": "viewHalationAlone",
+      "type": "bool",
+      "label": "View Halation Alone",
+      "default": false
+    },
+    {
+      "id": "sensitivity",
       "type": "float",
-      "label": "Threshold (%)",
-      "default": 50,
+      "label": "Sensitivity (%)",
+      "default": 45,
       "min": 0,
       "max": 100
     },
     {
-      "id": "softness",
+      "id": "strength",
       "type": "float",
-      "label": "Threshold Softness (%)",
+      "label": "Strength (%)",
+      "default": 55,
+      "min": 0,
+      "max": 150
+    },
+    {
+      "id": "hue",
+      "type": "float",
+      "label": "Hue (deg)",
+      "default": 0,
+      "min": -90,
+      "max": 90
+    },
+    {
+      "id": "soften",
+      "type": "float",
+      "label": "Soften (%)",
       "default": 55,
       "min": 0,
       "max": 100
     },
     {
-      "id": "thresholdMode",
+      "id": "highlights",
+      "type": "float",
+      "label": "Highlights (%)",
+      "default": 50,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "greenChannel",
+      "type": "float",
+      "label": "Green Channel (%)",
+      "default": 35,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "brightness",
+      "type": "float",
+      "label": "Brightness (%)",
+      "default": 50,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "saturation",
+      "type": "float",
+      "label": "Saturation (%)",
+      "default": 85,
+      "min": 0,
+      "max": 150
+    },
+    {
+      "id": "spread",
+      "type": "float",
+      "label": "Spread (%)",
+      "default": 40,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "boost",
+      "type": "float",
+      "label": "Boost (%)",
+      "default": 0,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "quality",
       "type": "enum",
-      "label": "Threshold Mode",
+      "label": "Quality Control",
       "options": [
-        "Luma",
-        "Max Channel",
-        "Red Channel",
-        "Saturation"
-      ],
-      "default": 0
-    },
-    {
-      "id": "radius",
-      "type": "float",
-      "label": "Radius (px)",
-      "default": 42,
-      "min": 0,
-      "max": 140
-    },
-    {
-      "id": "wideRadius",
-      "type": "float",
-      "label": "Wide Radius (px)",
-      "default": 110,
-      "min": 0,
-      "max": 260
-    },
-    {
-      "id": "wideAmount",
-      "type": "float",
-      "label": "Wide Halo Amount (%)",
-      "default": 45,
-      "min": 0,
-      "max": 200
-    },
-    {
-      "id": "innerAmount",
-      "type": "float",
-      "label": "Inner Halo Amount (%)",
-      "default": 100,
-      "min": 0,
-      "max": 200
-    },
-    {
-      "id": "haloQuality",
-      "type": "enum",
-      "label": "Halo Quality",
-      "options": [
-        "Low",
-        "Medium",
-        "High",
+        "Performance",
+        "Balanced",
+        "Quality",
         "Ultra"
       ],
       "default": 1
     },
     {
-      "id": "tintColor",
-      "type": "color",
-      "label": "Tint Colour",
-      "default": "#FF4A1F"
-    },
-    {
-      "id": "secondaryTint",
-      "type": "color",
-      "label": "Secondary Tint",
-      "default": "#FF9A3C"
-    },
-    {
-      "id": "tintMix",
+      "id": "antiHalation",
       "type": "float",
-      "label": "Tint Mix (%)",
-      "default": 45,
+      "label": "Anti-Halation Backing (%)",
+      "default": 35,
+      "min": 0,
+      "max": 95
+    },
+    {
+      "id": "thresholdSoftness",
+      "type": "float",
+      "label": "Threshold Softness (%)",
+      "default": 40,
+      "min": 5,
+      "max": 95
+    },
+    {
+      "id": "energyGamma",
+      "type": "float",
+      "label": "Energy Gamma",
+      "default": 1.3,
+      "min": 0.6,
+      "max": 2.4
+    },
+    {
+      "id": "radiusScale",
+      "type": "float",
+      "label": "Radius Scale (%)",
+      "default": 100,
+      "min": 30,
+      "max": 250
+    },
+    {
+      "id": "wideAmount",
+      "type": "float",
+      "label": "Wide Halo (%)",
+      "default": 55,
       "min": 0,
       "max": 100
     },
     {
-      "id": "tintSaturation",
+      "id": "innerAmount",
       "type": "float",
-      "label": "Tint Saturation (%)",
-      "default": 110,
-      "min": 0,
-      "max": 250
-    },
-    {
-      "id": "tintHueShift",
-      "type": "float",
-      "label": "Tint Hue Shift (deg)",
-      "default": 0,
-      "min": -180,
-      "max": 180
-    },
-    {
-      "id": "falloff",
-      "type": "float",
-      "label": "Falloff",
-      "default": 1.3,
-      "min": 0.2,
-      "max": 4.0
-    },
-    {
-      "id": "highlightRolloff",
-      "type": "float",
-      "label": "Highlight Rolloff (%)",
-      "default": 40,
+      "label": "Inner Halo (%)",
+      "default": 70,
       "min": 0,
       "max": 100
     },
@@ -150,15 +176,39 @@
       "id": "coreProtection",
       "type": "float",
       "label": "Core Protection (%)",
-      "default": 55,
+      "default": 65,
       "min": 0,
       "max": 100
+    },
+    {
+      "id": "falloff",
+      "type": "float",
+      "label": "Falloff Power",
+      "default": 1.5,
+      "min": 0.6,
+      "max": 3.0
+    },
+    {
+      "id": "redWeight",
+      "type": "float",
+      "label": "Red Return (%)",
+      "default": 100,
+      "min": 0,
+      "max": 160
+    },
+    {
+      "id": "blueWeight",
+      "type": "float",
+      "label": "Blue Return (%)",
+      "default": 8,
+      "min": 0,
+      "max": 80
     },
     {
       "id": "shadowBleed",
       "type": "float",
       "label": "Shadow Bleed (%)",
-      "default": 60,
+      "default": 70,
       "min": 0,
       "max": 100
     },
@@ -171,74 +221,42 @@
       "max": 100
     },
     {
-      "id": "redWeight",
+      "id": "thresholdOffset",
       "type": "float",
-      "label": "Red Weight (%)",
-      "default": 100,
-      "min": 0,
-      "max": 200
-    },
-    {
-      "id": "greenWeight",
-      "type": "float",
-      "label": "Green Weight (%)",
-      "default": 55,
-      "min": 0,
-      "max": 200
-    },
-    {
-      "id": "blueWeight",
-      "type": "float",
-      "label": "Blue Weight (%)",
-      "default": 18,
-      "min": 0,
-      "max": 200
-    },
-    {
-      "id": "anamorphicAmount",
-      "type": "float",
-      "label": "Anamorphic Stretch (%)",
+      "label": "Threshold Offset (stops)",
       "default": 0,
-      "min": 0,
-      "max": 200
+      "min": -1.5,
+      "max": 1.5
     },
     {
-      "id": "anamorphicAngle",
-      "type": "angle",
-      "label": "Anamorphic Angle",
-      "default": 90,
-      "min": -360,
-      "max": 360
-    },
-    {
-      "id": "chromaticFringe",
+      "id": "highlightRolloff",
       "type": "float",
-      "label": "Chromatic Fringe (px)",
-      "default": 1.5,
+      "label": "Highlight Rolloff (%)",
+      "default": 45,
       "min": 0,
-      "max": 24
+      "max": 100
     },
     {
       "id": "highlightDesat",
       "type": "float",
-      "label": "Highlight Desaturation (%)",
+      "label": "Highlight Desaturate (%)",
       "default": 25,
       "min": 0,
-      "max": 100
+      "max": 90
     },
     {
       "id": "filmBaseTint",
       "type": "color",
       "label": "Film Base Tint",
-      "default": "#3A1408"
+      "default": "#7A2A18"
     },
     {
       "id": "filmBaseAmount",
       "type": "float",
-      "label": "Film Base Amount (%)",
+      "label": "Film Base Tint (%)",
       "default": 12,
       "min": 0,
-      "max": 100
+      "max": 70
     },
     {
       "id": "diffusionAmount",
@@ -246,89 +264,77 @@
       "label": "Diffusion (%)",
       "default": 10,
       "min": 0,
-      "max": 100
+      "max": 70
     },
     {
       "id": "sharpenAmount",
       "type": "float",
       "label": "Sharpen (%)",
-      "default": 8,
+      "default": 0,
       "min": 0,
-      "max": 200
-    },
-    {
-      "id": "grainAmount",
-      "type": "float",
-      "label": "Grain Amount (%)",
-      "default": 14,
-      "min": 0,
-      "max": 100
-    },
-    {
-      "id": "grainSize",
-      "type": "float",
-      "label": "Grain Size (px)",
-      "default": 1.5,
-      "min": 0.5,
-      "max": 8
-    },
-    {
-      "id": "grainChroma",
-      "type": "float",
-      "label": "Colour Grain (%)",
-      "default": 30,
-      "min": 0,
-      "max": 100
-    },
-    {
-      "id": "vignetteAmount",
-      "type": "float",
-      "label": "Vignette Amount (%)",
-      "default": 16,
-      "min": 0,
-      "max": 100
-    },
-    {
-      "id": "vignetteSize",
-      "type": "float",
-      "label": "Vignette Size (%)",
-      "default": 82,
-      "min": 10,
-      "max": 180
-    },
-    {
-      "id": "haloBlend",
-      "type": "enum",
-      "label": "Halo Blend",
-      "options": [
-        "Add",
-        "Screen",
-        "Soft Light",
-        "Overlay"
-      ],
-      "default": 0
+      "max": 80
     },
     {
       "id": "baseExposure",
       "type": "float",
-      "label": "Base Exposure (EV)",
+      "label": "Base Exposure (stops)",
       "default": 0,
-      "min": -2,
-      "max": 2
+      "min": -1.5,
+      "max": 1.5
     },
     {
-      "id": "thresholdGamma",
+      "id": "baseSaturation",
       "type": "float",
-      "label": "Threshold Gamma",
-      "default": 1.0,
-      "min": 0.3,
-      "max": 3.0
+      "label": "Base Saturation (%)",
+      "default": 100,
+      "min": 0,
+      "max": 160
     },
     {
-      "id": "wideTintShift",
+      "id": "baseContrast",
       "type": "float",
-      "label": "Wide Halo Hue Shift (deg)",
-      "default": -12,
+      "label": "Base Contrast (%)",
+      "default": 0,
+      "min": -40,
+      "max": 60
+    },
+    {
+      "id": "temperature",
+      "type": "float",
+      "label": "Temperature (%)",
+      "default": 0,
+      "min": -50,
+      "max": 50
+    },
+    {
+      "id": "tintShift",
+      "type": "float",
+      "label": "Tint (%)",
+      "default": 0,
+      "min": -50,
+      "max": 50
+    },
+    {
+      "id": "chromaticFringe",
+      "type": "float",
+      "label": "Chromatic Fringe (%)",
+      "default": 0,
+      "min": 0,
+      "max": 70
+    },
+    {
+      "id": "anamorphicAmount",
+      "type": "float",
+      "label": "Anamorphic Stretch (%)",
+      "default": 0,
+      "min": 0,
+      "max": 90
+    },
+    {
+      "id": "anamorphicAngle",
+      "type": "angle",
+      "label": "Anamorphic Angle (deg)",
+      "default": 0,
       "min": -180,
       "max": 180
     },
@@ -341,76 +347,52 @@
       "max": 100
     },
     {
+      "id": "grainAmount",
+      "type": "float",
+      "label": "Grain (%)",
+      "default": 0,
+      "min": 0,
+      "max": 50
+    },
+    {
+      "id": "grainSize",
+      "type": "float",
+      "label": "Grain Size (px)",
+      "default": 1.6,
+      "min": 0.5,
+      "max": 5.0
+    },
+    {
+      "id": "grainChroma",
+      "type": "float",
+      "label": "Grain Chroma (%)",
+      "default": 40,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "vignette",
+      "type": "float",
+      "label": "Vignette (%)",
+      "default": 0,
+      "min": 0,
+      "max": 60
+    },
+    {
       "id": "ditherAmount",
       "type": "float",
       "label": "Dither (%)",
-      "default": 5,
+      "default": 2,
       "min": 0,
-      "max": 50
+      "max": 20
     },
     {
       "id": "seed",
       "type": "int",
       "label": "Random Seed",
-      "default": 9,
+      "default": 4,
       "min": 0,
-      "max": 100000
-    },
-    {
-      "id": "brightness",
-      "type": "float",
-      "label": "Brightness (%)",
-      "default": 0,
-      "min": -100,
-      "max": 100
-    },
-    {
-      "id": "contrast",
-      "type": "float",
-      "label": "Contrast (%)",
-      "default": 0,
-      "min": -100,
-      "max": 200
-    },
-    {
-      "id": "saturation",
-      "type": "float",
-      "label": "Saturation (%)",
-      "default": 100,
-      "min": 0,
-      "max": 300
-    },
-    {
-      "id": "hueShift",
-      "type": "float",
-      "label": "Hue Shift (deg)",
-      "default": 0,
-      "min": -180,
-      "max": 180
-    },
-    {
-      "id": "gamma",
-      "type": "float",
-      "label": "Gamma",
-      "default": 1.0,
-      "min": 0.2,
-      "max": 3.0
-    },
-    {
-      "id": "temperature",
-      "type": "float",
-      "label": "Temperature (%)",
-      "default": 0,
-      "min": -100,
-      "max": 100
-    },
-    {
-      "id": "tintShift",
-      "type": "float",
-      "label": "Tint (%)",
-      "default": 0,
-      "min": -100,
-      "max": 100
+      "max": 9999
     },
     {
       "id": "blendMode",
@@ -454,157 +436,155 @@
       "id": "default",
       "name": "Default",
       "set": {
-        "intensity": 80,
-        "threshold": 50,
-        "softness": 55,
-        "thresholdMode": 0,
-        "radius": 42,
-        "wideRadius": 110,
-        "wideAmount": 45,
-        "innerAmount": 100,
-        "haloQuality": 1,
-        "tintColor": "#FF4A1F",
-        "secondaryTint": "#FF9A3C",
-        "tintMix": 45,
-        "tintSaturation": 110,
-        "tintHueShift": 0,
-        "falloff": 1.3,
-        "highlightRolloff": 40,
-        "coreProtection": 55,
-        "shadowBleed": 60,
-        "midtoneBleed": 45,
+        "inputGamma": 0,
+        "viewHalationAlone": false,
+        "sensitivity": 45,
+        "strength": 55,
+        "hue": 0,
+        "soften": 55,
+        "highlights": 50,
+        "greenChannel": 35,
+        "brightness": 50,
+        "saturation": 85,
+        "spread": 40,
+        "boost": 0,
+        "quality": 1,
+        "antiHalation": 35,
+        "thresholdSoftness": 40,
+        "energyGamma": 1.3,
+        "radiusScale": 100,
+        "wideAmount": 55,
+        "innerAmount": 70,
+        "coreProtection": 65,
+        "falloff": 1.5,
         "redWeight": 100,
-        "greenWeight": 55,
-        "blueWeight": 18,
-        "anamorphicAmount": 0,
-        "anamorphicAngle": 90,
-        "chromaticFringe": 1.5,
+        "blueWeight": 8,
+        "shadowBleed": 70,
+        "midtoneBleed": 45,
+        "thresholdOffset": 0,
+        "highlightRolloff": 45,
         "highlightDesat": 25,
-        "filmBaseTint": "#3A1408",
+        "filmBaseTint": "#7A2A18",
         "filmBaseAmount": 12,
         "diffusionAmount": 10,
-        "sharpenAmount": 8,
-        "grainAmount": 14,
-        "grainSize": 1.5,
-        "grainChroma": 30,
-        "vignetteAmount": 16,
-        "vignetteSize": 82,
-        "haloBlend": 0,
+        "sharpenAmount": 0,
         "baseExposure": 0,
-        "thresholdGamma": 1.0,
-        "wideTintShift": -12,
-        "haloOpacity": 100,
-        "ditherAmount": 5,
-        "seed": 9,
-        "brightness": 0,
-        "contrast": 0,
-        "saturation": 100,
-        "hueShift": 0,
-        "gamma": 1.0,
+        "baseSaturation": 100,
+        "baseContrast": 0,
         "temperature": 0,
         "tintShift": 0,
+        "chromaticFringe": 0,
+        "anamorphicAmount": 0,
+        "anamorphicAngle": 0,
+        "haloOpacity": 100,
+        "grainAmount": 0,
+        "grainSize": 1.6,
+        "grainChroma": 40,
+        "vignette": 0,
+        "ditherAmount": 2,
+        "seed": 4,
         "blendMode": 0,
         "amount": 100,
         "blendOriginal": 0
       }
     },
     {
-      "id": "subtle-glow",
-      "name": "Subtle Glow",
+      "id": "subtle-film",
+      "name": "Subtle Film",
       "set": {
-        "intensity": 40,
-        "radius": 26,
-        "threshold": 62,
-        "wideAmount": 25,
-        "grainAmount": 8
+        "sensitivity": 30,
+        "strength": 32,
+        "antiHalation": 60
       }
     },
     {
-      "id": "strong-halation",
-      "name": "Strong Halation",
+      "id": "cinestill-night",
+      "name": "CineStill Night",
       "set": {
-        "intensity": 150,
-        "radius": 70,
-        "threshold": 38,
-        "wideAmount": 85,
-        "wideRadius": 160
+        "sensitivity": 62,
+        "strength": 95,
+        "antiHalation": 0,
+        "spread": 58,
+        "greenChannel": 42
       }
     },
     {
       "id": "red-neon",
       "name": "Red Neon",
       "set": {
-        "tintColor": "#FF1E3C",
-        "secondaryTint": "#FF5A7A",
-        "intensity": 120,
-        "tintSaturation": 150,
-        "thresholdMode": 2
+        "sensitivity": 55,
+        "strength": 90,
+        "greenChannel": 12,
+        "saturation": 120,
+        "hue": -12
       }
     },
     {
       "id": "amber-streetlight",
       "name": "Amber Streetlight",
       "set": {
-        "tintColor": "#FF7A1A",
-        "secondaryTint": "#FFC46B",
-        "radius": 58,
-        "shadowBleed": 85,
-        "wideAmount": 70
+        "sensitivity": 50,
+        "strength": 78,
+        "greenChannel": 58,
+        "hue": 14
       }
     },
     {
       "id": "wide-soft-bleed",
       "name": "Wide Soft Bleed",
       "set": {
-        "radius": 80,
-        "wideRadius": 220,
-        "softness": 85,
-        "intensity": 90,
-        "falloff": 0.8,
-        "wideAmount": 110
+        "spread": 85,
+        "soften": 85,
+        "wideAmount": 85,
+        "strength": 65
       }
     },
     {
       "id": "tight-hot-core",
       "name": "Tight Hot Core",
       "set": {
-        "radius": 18,
-        "threshold": 68,
-        "coreProtection": 25,
-        "intensity": 110,
-        "innerAmount": 140,
-        "wideAmount": 15
+        "spread": 12,
+        "soften": 22,
+        "innerAmount": 95,
+        "strength": 80,
+        "coreProtection": 35
       }
     },
     {
-      "id": "screen-blend",
-      "name": "Screen Blend",
+      "id": "bloom-only",
+      "name": "Bloom Only",
       "set": {
-        "haloBlend": 1,
-        "intensity": 130,
-        "highlightRolloff": 65
+        "saturation": 0,
+        "strength": 70,
+        "brightness": 80
       }
     },
     {
-      "id": "anamorphic-streak",
-      "name": "Anamorphic Streak",
+      "id": "highlights-only",
+      "name": "Highlights Only",
       "set": {
-        "anamorphicAmount": 130,
-        "anamorphicAngle": 90,
-        "intensity": 105,
-        "tintColor": "#FF6A2A",
-        "radius": 36
+        "sensitivity": 18,
+        "strength": 85,
+        "boost": 35
+      }
+    },
+    {
+      "id": "midtone-halation",
+      "name": "Midtone Halation",
+      "set": {
+        "sensitivity": 82,
+        "strength": 55,
+        "shadowBleed": 90
       }
     },
     {
       "id": "cyan-sci-fi",
       "name": "Cyan Sci-Fi",
       "set": {
-        "tintColor": "#18C8FF",
-        "secondaryTint": "#7AE7FF",
-        "tintSaturation": 135,
-        "intensity": 115,
-        "filmBaseTint": "#06222E"
+        "hue": 78,
+        "blueWeight": 55,
+        "greenChannel": 70,
+        "strength": 75
       }
     },
     {
@@ -612,43 +592,26 @@
       "name": "Vintage Base",
       "set": {
         "filmBaseAmount": 42,
-        "grainAmount": 38,
-        "vignetteAmount": 42,
-        "diffusionAmount": 28,
-        "tintColor": "#E83A12"
+        "strength": 65,
+        "baseSaturation": 88,
+        "grainAmount": 18
       }
     },
     {
-      "id": "highlight-only",
-      "name": "Highlight Only",
+      "id": "anamorphic-streak",
+      "name": "Anamorphic Streak",
       "set": {
-        "threshold": 74,
-        "softness": 30,
-        "shadowBleed": 90,
-        "midtoneBleed": 15,
-        "coreProtection": 80
+        "anamorphicAmount": 70,
+        "strength": 72,
+        "spread": 62
       }
     },
     {
-      "id": "saturation-trigger",
-      "name": "Saturation Trigger",
+      "id": "halation-map-check",
+      "name": "Halation Map Check",
       "set": {
-        "thresholdMode": 3,
-        "threshold": 34,
-        "intensity": 125,
-        "tintSaturation": 160
-      }
-    },
-    {
-      "id": "dream-halation",
-      "name": "Dream Halation",
-      "set": {
-        "diffusionAmount": 52,
-        "intensity": 95,
-        "wideAmount": 95,
-        "highlightDesat": 55,
-        "contrast": -12,
-        "grainAmount": 20
+        "viewHalationAlone": true,
+        "strength": 100
       }
     }
   ],
@@ -660,8 +623,11 @@
     },
     {
       "shader": "pass2.frag",
+      "inputs": {
+        "fxa": "fxa"
+      },
       "target": "fxb",
-      "scale": 0.125
+      "scale": 0.25
     },
     {
       "shader": "pass3.frag",

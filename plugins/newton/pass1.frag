@@ -162,120 +162,400 @@ float ob_reflect(float q_x, float q_lo, float q_hi) {
     float q_t = mod(q_x - q_lo, q_w * 2.0);
     return q_lo + mix(q_t, q_w * 2.0 - q_t, step(q_w, q_t));
 }
-vec2 nw_body_pos(float q_id, float q_age, out vec2 q_vel) {
-    vec2 h1 = fx_hash2(vec2(q_id * 1.37, float(seed) * 0.61));
-    vec2 h2 = fx_hash2(vec2(q_id * 2.91 + 7.0, float(seed) * 1.13));
-    vec2 emit = fx_px(emitterPoint);
-    emit.x += (h1.x - 0.5) * emitterWidth;
-    emit.y += (h1.y - 0.5) * emitterWidth * 0.12;
-    float mass = 1.0 + (h2.x - 0.5) * massRandom * 0.01;
-    vec2 vel = fx_dir(velocityAngle) * initialVelocity
-             * (1.0 + (h2.y - 0.5) * velocityRandom * 0.02);
-    vec2 grav = fx_dir(gravityAngle) * gravity / max(mass, 0.2);
-    float dragK = exp(-airDrag * 0.01 * q_age * 0.9);
-    vec2 pos = emit + vel * q_age * dragK
-             + 0.5 * grav * q_age * q_age * (0.55 + 0.45 * dragK)
-             + vec2(windX, windY) * q_age * 0.6;
-    // Attractor / repulsor pull (analytic ease toward the point).
-    vec2 att = fx_px(attractorPoint);
-    float pull = attractorStrength * 0.01;
-    pos = mix(pos, att, clamp(pull * 0.22 * sin(q_age * 1.4 + h1.x * 6.28),
-                              -0.6, 0.6));
-    // Turbulence wander.
-    pos += (vec2(fx_fbm(vec2(q_id * 3.1, q_age * 0.7) * turbulenceScale, 3),
-                 fx_fbm(vec2(q_id * 5.7 + 9.0, q_age * 0.6)
-                        * turbulenceScale, 3)) - 0.5)
-         * turbulence * 2.0;
-    q_vel = vel + grav * q_age;
-    // Floor / wall reflection with bounce energy loss faked by squash
-    // of the reflected coordinate toward the floor line.
-    float floorPx = aurea.region.w * floorY * 0.01;
-    float rest = clamp(bounce * 0.01
-                 * (1.0 + (h1.y - 0.5) * restitutionRandom * 0.01), 0.0, 1.0);
-    if (pos.y > floorPx) {
-        float over = pos.y - floorPx;
-        pos.y = floorPx - over * rest;
-        pos.x = mix(pos.x, emit.x, friction * 0.002
-                    * clamp(over / 220.0, 0.0, 1.0));
-        q_vel.y = -abs(q_vel.y) * rest;
+// Pass 1: render bodies + joints + shadows on transparent background.
+struct NwBody { vec2 pos; float rot; float rad; float squash; float alpha;
+                float kind; float shape; vec3 col; float seedv; };
+vec3 nw_palette(float q_h) {
+    int q_p = int(floor(colorPalette + 0.5));
+    vec3 q_a = fx_lin(colorA.rgb); vec3 q_b = fx_lin(colorB.rgb);
+    if (q_p == 0) {  // Candy
+        vec3 q_cols[6];
+        q_cols[0] = vec3(0.95, 0.30, 0.42); q_cols[1] = vec3(0.98, 0.65, 0.20);
+        q_cols[2] = vec3(0.98, 0.85, 0.25); q_cols[3] = vec3(0.30, 0.80, 0.45);
+        q_cols[4] = vec3(0.20, 0.60, 0.95); q_cols[5] = vec3(0.62, 0.40, 0.95);
+        return fx_lin(q_cols[int(floor(q_h * 5.99))]);
     }
-    if (wallBounce > 0.5) {
-        pos.x = ob_reflect(pos.x, 0.0, aurea.region.z);
-        pos.y = max(pos.y, -aurea.region.w * 0.25);
-    }
-    return pos;
+    if (q_p == 1) return fx_lin(mix(vec3(0.98, 0.45, 0.25),
+                                    vec3(0.45, 0.20, 0.65), q_h));
+    if (q_p == 2) return fx_lin(mix(vec3(0.10, 0.75, 0.85),
+                                    vec3(0.08, 0.25, 0.70), q_h));
+    if (q_p == 3) return fx_lin(mix(vec3(0.16), vec3(0.92), q_h));
+    if (q_p == 4) return fx_hsv2rgb(vec3(q_h, 0.85, 1.0)) * 1.25;
+    return mix(q_a, q_b, q_h);
 }
-float nw_sdf(vec2 q_local, float q_size, float q_shape) {
-    int s = int(floor(q_shape + 0.5));
-    if (s == 1 || s == 3) {
-        vec2 d = abs(q_local) - vec2(q_size * 0.72);
-        return length(max(d, vec2(0.0))) + min(max(d.x, d.y), 0.0);
+NwBody nw_state(int q_i, float q_t) {
+    NwBody q_b;
+    float q_fi = float(q_i);
+    vec2 q_h1 = fx_hash2(vec2(q_fi * 1.37 + seed, 4.1));
+    vec2 q_h2 = fx_hash2(vec2(q_fi * 2.91 + seed, 9.7));
+    float q_n = max(bodyCount, 1.0);
+    q_b.seedv = q_h1.x;
+    q_b.rad = bodySize * 0.5 * mix(1.0 - sizeRandom * 0.006,
+                                   1.0 + sizeRandom * 0.009, q_h1.y);
+    q_b.rad *= 0.82 + density * 0.10;
+    // Body type assignment by mix mode: 0 dynamic 1 static 2 kinematic
+    // 3 dormant 4 AEmatic 5 dead.
+    q_b.kind = 0.0;
+    int q_mix = int(floor(bodyTypeMix + 0.5));
+    if (q_mix == 1) {
+        if (mod(q_fi, 7.0) == 3.0) q_b.kind = 1.0;
+        else if (mod(q_fi, 7.0) == 5.0) q_b.kind = 2.0;
+        else if (mod(q_fi, 9.0) == 7.0) q_b.kind = 4.0;
+    } else if (q_mix == 2) {
+        if (mod(q_fi, 3.0) != 0.0) q_b.kind = 3.0;
+    } else if (q_mix == 3) {
+        if (q_fi < q_n * 0.3) q_b.kind = 2.0;
+        else if (mod(q_fi, 8.0) == 6.0) q_b.kind = 5.0;
     }
-    return length(q_local) - q_size * 0.72;
-}
-vec4 aurea_main(vec2 uv) {
-    vec4 src = fx_src(uv);
-    vec2 px = fx_px(uv);
-    float now = aurea.time.x * timeScale * 0.01 + timeOffset;
-    vec4 acc = vec4(0.0);
-    float shadowAcc = 0.0;
-    int count = int(clamp(float(bodyCount), 1.0, 40.0));
-    int shapeMode = int(floor(bodyShape + 0.5));
-    for (int i = 0; i < 40; ++i) {
-        if (i >= count) break;
-        float id = float(i) + 1.0;
-        vec2 h = fx_hash2(vec2(id * 4.3, float(seed) * 0.97));
-        float ageRaw = now + h.x * lifeTime;
-        float age = loopTime > 0.5 ? mod(ageRaw, lifeTime)
-                                   : clamp(ageRaw, 0.0, lifeTime);
-        float lifeK = smoothstep(0.0, 0.12, age / lifeTime)
-                    * (1.0 - smoothstep(0.88, 1.0, age / lifeTime));
-        float size = bodySize * (1.0 + (h.y - 0.5) * sizeRandom * 0.02);
-        float shape = float(shapeMode);
-        if (shapeMode == 2) shape = h.x > 0.5 ? 1.0 : 0.0;
-        float spin = (spinAmount * 0.0174533)
-                   * (1.0 + (h.y - 0.5) * spinRandom * 0.02);
-        // Trail ghosts first (3 analytic echoes).
-        for (int g = 3; g >= 0; --g) {
-            float gAge = max(age - float(g) * trailLength * 0.34, 0.0);
-            vec2 vel;
-            vec2 center = nw_body_pos(id, gAge, vel);
-            vec2 local = fx_rot(px - center, -(spin * gAge + h.x * 6.28));
-            float d = nw_sdf(local, size, shape);
-            float cover = 1.0 - smoothstep(-edgeSoftness, edgeSoftness, d);
-            if (cover <= 0.001) continue;
-            float ghostK = g == 0 ? 1.0
-                         : (trailAmount * 0.01) * (1.0 - float(g) * 0.26);
-            vec3 rgb;
-            int cm = int(floor(colorMode + 0.5));
-            if (cm == 3) {
-                rgb = fx_hsv2rgb(vec3(fract(h.x + age * 0.05), 0.85, 1.0));
-            } else if (cm == 2) {
-                rgb = mix(bodyColor.rgb, bodyColor2.rgb, age / lifeTime);
-            } else if (cm == 1 || shapeMode == 3) {
-                vec2 sUv = fx_uv(center)
-                         + fx_uv(local) * (shapeMode == 3 ? 1.0 : 0.0);
-                rgb = fx_straight(fx_src(clamp(sUv, vec2(0.0), vec2(1.0)))).rgb;
-                if (shapeMode != 3) rgb = mix(rgb, bodyColor.rgb, 0.25);
-            } else {
-                rgb = mix(bodyColor.rgb, bodyColor2.rgb, h.y);
-            }
-            float a = cover * lifeK * ghostK * bodyOpacity * 0.01;
-            vec4 body = vec4(rgb * a, a);
-            acc = body + acc * (1.0 - a);
-            if (g == 0 && shadowAmount > 0.5) {
-                vec2 sLocal = px - center
-                            - vec2(shadowOffsetX, shadowOffsetY);
-                float sd = length(sLocal * vec2(1.0, 2.6)) - size * 0.9;
-                shadowAcc = max(shadowAcc,
-                    (1.0 - smoothstep(0.0, size * 0.8, sd)) * lifeK);
-            }
+    int q_shape_mode = int(floor(bodyShape + 0.5));
+    q_b.shape = q_shape_mode == 0 ? floor(q_h2.x * 2.99)
+              : float(q_shape_mode - 1);
+    if (q_b.kind == 1.0) q_b.shape = 1.0;
+    q_b.col = nw_palette(fract(q_h2.y * 7.31));
+    vec2 q_res = aurea.region.zw;
+    float q_ground = groundLevel * 0.01 * q_res.y;
+    // Stratified spawn so bodies start spread out, not stacked in one column.
+    float q_frac = q_n > 1.0 ? q_fi / (q_n - 1.0) : 0.5;
+    vec2 q_spawn = spawnPoint * q_res
+        + vec2((q_frac - 0.5) * spawnWidth
+               + (q_h1.x - 0.5) * spawnWidth * 0.16,
+               (q_h2.y - 0.5) * 150.0
+               - floor(mod(q_fi, 3.0)) * bodySize * 0.9);
+    float q_delay = q_fi * spawnStagger;
+    if (q_b.kind == 3.0) q_delay += 0.9 + q_h1.x * 1.6;  // dormant wake-up
+    float q_tb = q_t - q_delay;
+    q_b.alpha = smoothstep(0.0, 0.12, q_tb + 0.12);
+    q_b.squash = 0.0;
+    q_b.rot = q_h2.x * 6.2831853;
+    if (q_b.kind == 1.0) {  // static platform
+        q_b.pos = vec2(q_spawn.x, q_ground - q_b.rad * 0.55
+                       - mod(q_fi, 3.0) * bodySize * 1.15);
+        q_b.rad *= 1.7; q_b.rot = (q_h1.y - 0.5) * 0.16;
+        return q_b;
+    }
+    if (q_b.kind == 2.0) {  // kinematic mover on a sine path
+        float q_ph = q_t * (0.5 + q_h1.y * 0.5) + q_h2.x * 6.2831853;
+        q_b.pos = q_spawn + vec2(sin(q_ph) * spawnWidth * 0.22,
+                                 cos(q_ph * 1.31) * bodySize * 1.1
+                                 + q_res.y * 0.30);
+        q_b.rot = sin(q_ph) * 0.35;
+        return q_b;
+    }
+    if (q_tb <= 0.0) {  // not spawned / dormant: held at spawn, pulsing
+        q_b.pos = q_spawn;
+        if (q_b.kind == 3.0) q_b.alpha = 0.55 + 0.2 * sin(q_t * 3.0 + q_fi);
+        return q_b;
+    }
+    vec2 q_gdir = fx_dir(gravityAngle);
+    vec2 q_g = q_gdir * gravity * gravityScale;
+    vec2 q_v0 = fx_dir(velocityDirection) * velocityMagnitude
+              + vec2((q_h1.x - 0.5), (q_h2.x - 0.5)) * velocitySpread;
+    float q_omega = angularVelocity * 0.0174533
+                  * (0.4 + q_h2.y * 1.2) * sign(q_h1.x - 0.5 + 0.01);
+    vec2 q_pos = q_spawn;
+    vec2 q_vel = q_v0;
+    float q_rest_y = containerMode > 2.5 ? q_res.y * 4.0
+                                        : q_ground - q_b.rad;
+    float q_bounce = clamp(bounciness * (0.82 + q_h1.y * 0.36)
+                           / (0.75 + density * 0.25), 0.0, 0.98);
+    float q_fric = clamp(friction, 0.0, 1.0);
+    float q_tseg = 0.0;
+    float q_roll_rot = q_b.rot;
+    bool q_resting = false;
+    float q_last_impact = -10.0; float q_impact_speed = 0.0;
+    // Analytic bounce series against the ground plane.
+    for (int q_k = 0; q_k < 8; ++q_k) {
+        float q_remain = q_tb - q_tseg;
+        if (q_remain <= 0.0) break;
+        float q_gy = max(q_g.y, 1.0);
+        float q_dy = q_rest_y - q_pos.y;
+        float q_disc = q_vel.y * q_vel.y + 2.0 * q_gy * q_dy;
+        float q_thit = q_disc > 0.0
+            ? (-q_vel.y + sqrt(q_disc)) / q_gy : 1e5;
+        if (q_thit < 0.0) q_thit = 1e5;
+        if (q_remain < q_thit) {
+            q_pos += q_vel * q_remain + 0.5 * q_g * q_remain * q_remain;
+            q_vel += q_g * q_remain;
+            q_roll_rot += q_omega * q_remain
+                        * exp(-0.12 * q_remain);
+            q_tseg = q_tb;
+            break;
+        }
+        // Advance to impact.
+        q_pos += q_vel * q_thit + 0.5 * q_g * q_thit * q_thit;
+        q_vel += q_g * q_thit;
+        q_roll_rot += q_omega * q_thit;
+        q_tseg += q_thit;
+        q_pos.y = q_rest_y;
+        q_last_impact = q_tseg;
+        q_impact_speed = abs(q_vel.y);
+        if (q_impact_speed < 55.0 || q_bounce < 0.03) {
+            q_resting = true;
+            break;
+        }
+        q_vel.y = -q_vel.y * q_bounce;
+        q_vel.x *= (1.0 - q_fric * 0.55);
+        // Friction spins the body toward rolling without slipping.
+        float q_roll_omega = q_vel.x / max(q_b.rad, 4.0);
+        q_omega = mix(q_omega, q_roll_omega, q_fric * 0.8);
+        q_vel.x = mix(q_vel.x, q_omega * q_b.rad, q_fric * 0.35);
+    }
+    if (q_resting) {
+        float q_rt = max(q_tb - q_tseg, 0.0);
+        float q_decel = q_fric * 900.0 + 30.0;
+        float q_dir = sign(q_vel.x + 0.001);
+        float q_stop_t = abs(q_vel.x) / q_decel;
+        float q_slide_t = min(q_rt, q_stop_t);
+        float q_dx = q_vel.x * q_slide_t
+                   - q_dir * 0.5 * q_decel * q_slide_t * q_slide_t;
+        q_pos.x += q_dx;
+        q_pos.y = q_rest_y;
+        q_roll_rot += q_dx / max(q_b.rad, 4.0);
+        q_vel.x = q_dir * max(abs(q_vel.x) - q_decel * q_rt, 0.0);
+    }
+    q_b.rot = q_roll_rot;
+    // Squash and stretch around impacts.
+    float q_since = q_tb - q_last_impact;
+    if (q_last_impact > 0.0 && q_since < 0.45) {
+        float q_amp = clamp(q_impact_speed / 900.0, 0.0, 1.0)
+                    * squashAmount * 0.01 / (0.6 + density * 0.4);
+        q_b.squash = q_amp * exp(-q_since * 9.0)
+                   * cos(q_since * 34.0);
+    }
+    // Container walls / infinite ground.
+    int q_cont = int(floor(containerMode + 0.5));
+    if (q_cont == 0 || q_cont == 1) {
+        float q_wall = q_cont == 1 ? q_res.x * 0.06 : q_b.rad;
+        q_pos.x = ob_reflect(q_pos.x, q_wall + q_b.rad,
+                             q_res.x - q_wall - q_b.rad);
+    }
+    if (q_cont == 3) q_pos.y = min(q_pos.y, q_res.y + q_b.rad * 3.0);
+    // Magnetism: attract / repel / orbit around the magnet point.
+    int q_mag = int(floor(magnetismType + 0.5));
+    if (q_mag > 0 && magnetIntensity > 0.5) {
+        vec2 q_mp = magnetPoint * q_res;
+        vec2 q_to = q_mp - q_pos;
+        float q_dist = length(q_to);
+        float q_fall = exp(-q_dist / 420.0);
+        float q_pull = magnetIntensity * 0.01 * 260.0 * q_fall
+                     / max(density, 0.2) * (1.0 - exp(-q_tb * 1.4));
+        if (q_mag == 1) q_pos += normalize(q_to + vec2(0.01)) * q_pull;
+        else if (q_mag == 2) q_pos -= normalize(q_to + vec2(0.01)) * q_pull;
+        else {
+            vec2 q_tan = vec2(-q_to.y, q_to.x) / max(q_dist, 1.0);
+            q_pos += q_tan * q_pull * 1.4
+                   + normalize(q_to + vec2(0.01)) * q_pull * 0.35;
+            q_b.rot += q_tb * 0.6;
         }
     }
-    vec4 bg = src * (backgroundMix * 0.01);
-    bg.rgb *= 1.0 - shadowAcc * shadowAmount * 0.01 * 0.75;
-    vec4 col = acc + bg * (1.0 - acc.a);
-    col = mix(src, col, clamp(amount * 0.01, 0.0, 1.0));
-    col = mix(col, src, clamp(blendWithOriginal * 0.01, 0.0, 1.0));
-    return col;
+    // Buoyancy: float at the waterline with bob and drag.
+    if (buoyancyAmount > 0.5) {
+        float q_water = buoyancyLevel * 0.01 * q_res.y;
+        float q_sub = clamp((q_pos.y + q_b.rad - q_water)
+                            / (2.0 * q_b.rad), 0.0, 1.0);
+        if (q_sub > 0.0) {
+            float q_float_y = q_water - q_b.rad
+                * (1.0 - buoyancyAmount * 0.01 / max(density, 0.25) * 0.9);
+            float q_bob = sin(q_t * 2.1 + q_fi * 1.7) * q_b.rad * 0.10;
+            float q_k = q_sub * clamp(buoyancyAmount * 0.01, 0.0, 1.0);
+            q_pos.y = mix(q_pos.y, q_float_y + q_bob, q_k);
+            q_b.rot = mix(q_b.rot, sin(q_t * 1.3 + q_fi) * 0.22, q_k);
+            q_b.squash *= 1.0 - q_k * 0.7;
+        }
+    }
+    // AEmatic: spring toward an animated target (tension / damping).
+    if (q_b.kind == 4.0) {
+        vec2 q_target = q_spawn + vec2(
+            sin(q_t * 0.9 + q_fi) * spawnWidth * 0.30,
+            q_res.y * 0.34 + cos(q_t * 1.27 + q_fi * 2.0) * bodySize);
+        float q_k = clamp(aematicTension * 0.01, 0.0, 1.0);
+        float q_wob = sin(q_t * (2.0 + aematicTension * 0.05) + q_fi * 3.0)
+                    * exp(-0.76) * bodySize * 0.35;
+        q_pos = mix(q_pos, q_target + vec2(0.0, q_wob), q_k);
+        q_b.rot = mix(q_b.rot, sin(q_t + q_fi) * 0.4, q_k);
+    }
+    if (q_b.kind == 5.0) {  // dead: grey out and fade after settling
+        float q_dead = smoothstep(2.2, 3.4, q_tb);
+        q_b.col = mix(q_b.col, vec3(0.35), q_dead);
+        q_b.alpha *= 1.0 - q_dead * 0.75;
+    }
+    q_b.pos = q_pos;
+    return q_b;
+}
+float nw_sdf(NwBody q_b, vec2 q_px) {
+    vec2 q_local = fx_rot(q_px - q_b.pos, -q_b.rot);
+    q_local.x /= 1.0 + q_b.squash * 0.55;
+    q_local.y /= max(1.0 - q_b.squash, 0.35);
+    int q_shape = int(floor(q_b.shape + 0.5));
+    if (q_shape == 1) {  // rounded box
+        vec2 q_half = vec2(q_b.rad * (q_b.kind == 1.0 ? 1.55 : 0.92),
+                           q_b.rad * 0.78);
+        vec2 q_d = abs(q_local) - q_half + q_b.rad * 0.22;
+        return length(max(q_d, vec2(0.0)))
+             + min(max(q_d.x, q_d.y), 0.0) - q_b.rad * 0.22;
+    }
+    if (q_shape == 2) {  // polygon (5-6 sides by seed)
+        float q_sides = q_b.seedv > 0.5 ? 6.0 : 5.0;
+        float q_ang = atan(q_local.y, q_local.x);
+        float q_seg = 6.2831853 / q_sides;
+        float q_a = mod(q_ang, q_seg) - q_seg * 0.5;
+        return cos(q_a) * length(q_local) - q_b.rad * 0.88;
+    }
+    return length(q_local) - q_b.rad;  // circle / sprite disc
+}
+float nw_seg_dist(vec2 q_p, vec2 q_a, vec2 q_b) {
+    vec2 q_pa = q_p - q_a; vec2 q_ba = q_b - q_a;
+    float q_h = clamp(dot(q_pa, q_ba) / max(dot(q_ba, q_ba), 1.0), 0.0, 1.0);
+    return length(q_pa - q_ba * q_h);
+}
+vec4 aurea_main(vec2 uv) {
+    float q_t = mod(aurea.time.x,
+                    max(loopDuration, 0.5));
+    vec2 q_px = fx_px(uv);
+    vec2 q_res = aurea.region.zw;
+    float q_ground = groundLevel * 0.01 * q_res.y;
+    vec4 q_acc = vec4(0.0);       // premultiplied bodies
+    float q_shadow = 0.0;
+    int q_count = int(floor(bodyCount + 0.5));
+    // Joints first (under bodies): pair bodies (0,1), (2,3), ...
+    int q_joint = int(floor(jointType + 0.5));
+    if (q_joint > 0) {
+        for (int q_k = 0; q_k < 8; ++q_k) {
+            int q_i = q_k * 2;
+            if (q_i + 1 >= q_count) break;
+            NwBody q_a = nw_state(q_i, q_t);
+            NwBody q_b = nw_state(q_i + 1, q_t);
+            if (q_a.alpha < 0.05 || q_b.alpha < 0.05) continue;
+            float q_d = nw_seg_dist(q_px, q_a.pos, q_b.pos);
+            float q_w = 3.5;
+            if (q_joint == 2) {  // spring zigzag
+                vec2 q_axis = normalize(q_b.pos - q_a.pos + vec2(0.01));
+                float q_along = dot(q_px - q_a.pos, q_axis);
+                float q_perp = dot(q_px - q_a.pos,
+                                   vec2(-q_axis.y, q_axis.x));
+                float q_len = length(q_b.pos - q_a.pos);
+                float q_zig = sin(q_along / max(q_len, 1.0) * 40.0)
+                            * 9.1;
+                q_d = abs(q_perp - q_zig);
+                if (q_along < 0.0 || q_along > q_len) q_d = 1e4;
+                q_w = 2.8;
+            } else if (q_joint == 4) {  // piston: twin rails
+                vec2 q_axis = normalize(q_b.pos - q_a.pos + vec2(0.01));
+                vec2 q_off = vec2(-q_axis.y, q_axis.x) * 6.3;
+                q_d = min(nw_seg_dist(q_px, q_a.pos + q_off, q_b.pos + q_off),
+                          nw_seg_dist(q_px, q_a.pos - q_off, q_b.pos - q_off));
+            } else if (q_joint == 5) q_w = 8.4;  // weld
+            float q_line = (1.0 - smoothstep(q_w * 0.5, q_w * 0.5 + 1.4, q_d))
+                         * min(q_a.alpha, q_b.alpha);
+            if (q_joint == 3) {  // pivot anchor dot at midpoint
+                float q_dot = 1.0 - smoothstep(5.6,
+                    7.0,
+                    length(q_px - (q_a.pos + q_b.pos) * 0.5));
+                q_line = max(q_line, q_dot);
+            }
+            if (q_joint == 6) {  // blob: soft metaball field
+                float q_f = exp(-pow(length(q_px - q_a.pos)
+                                     / max(q_a.rad * 1.5, 1.0), 2.0))
+                          + exp(-pow(length(q_px - q_b.pos)
+                                     / max(q_b.rad * 1.5, 1.0), 2.0));
+                q_line = smoothstep(0.42, 0.62, q_f) * 0.85;
+            }
+            vec3 q_jc = fx_lin(vec3(0.91, 0.93, 0.96));
+            q_acc.rgb = mix(q_acc.rgb, q_jc * q_line, q_line);
+            q_acc.a = max(q_acc.a, q_line);
+        }
+    }
+    for (int q_i = 0; q_i < 32; ++q_i) {
+        if (q_i >= q_count) break;
+        NwBody q_b = nw_state(q_i, q_t);
+        if (q_b.alpha < 0.01) continue;
+        // Joint length constraint (approx): pull paired bodies together.
+        if (q_joint > 0 && q_i < 16) {
+            int q_partner = mod(float(q_i), 2.0) < 0.5 ? q_i + 1 : q_i - 1;
+            if (q_partner < q_count) {
+                NwBody q_p = nw_state(q_partner, q_t);
+                vec2 q_to = q_p.pos - q_b.pos;
+                float q_dist = length(q_to);
+                float q_err = (q_dist - jointLength) / max(q_dist, 1.0);
+                float q_k = jointStiffness * 0.01 * 0.5;
+                if (q_joint == 3) q_k *= 1.6;        // pivot: rigid
+                if (q_joint == 5) q_k = 0.5;         // weld: locked
+                q_b.pos += q_to * q_err * clamp(q_k, 0.0, 0.5);
+            }
+        }
+        // Contact shadow on the ground plane.
+        if (shadowAmount > 0.5 && containerMode < 2.5) {
+            float q_h = clamp((q_ground - q_b.pos.y) / max(q_res.y, 1.0),
+                              0.0, 1.0);
+            vec2 q_sp = vec2(q_b.pos.x + 26.0 * q_h,
+                             q_ground + q_b.rad * 0.16);
+            vec2 q_sd = (q_px - q_sp)
+                      / vec2(q_b.rad * (1.05 + q_h * 0.8),
+                             q_b.rad * 0.30 + 14.0);
+            float q_sh = exp(-dot(q_sd, q_sd) * 1.6)
+                       * (1.0 - q_h * 0.75) * q_b.alpha;
+            q_shadow = max(q_shadow, q_sh);
+        }
+        float q_sdf = nw_sdf(q_b, q_px);
+        float q_aa = 1.0 - smoothstep(-1.2, 1.2, q_sdf);
+        if (q_aa <= 0.003) continue;
+        vec2 q_local = fx_rot(q_px - q_b.pos, -q_b.rot) / max(q_b.rad, 1.0);
+        vec3 q_col = q_b.col;
+        int q_shape = int(floor(q_b.shape + 0.5));
+        int q_shape_mode = int(floor(bodyShape + 0.5));
+        if (q_shape_mode == 3) {  // layer sprite crop per body
+            vec2 q_crop = vec2(fract(float(q_i) * 0.37 + seed * 0.11),
+                               fract(float(q_i) * 0.53 + 0.21));
+            vec2 q_suv = q_crop * 0.55 + (q_local * 0.5 + 0.5)
+                       * 0.42;
+            vec4 q_spr = fx_straight(fx_src(clamp(q_suv, vec2(0.01),
+                                                  vec2(0.99))));
+            q_col = mix(q_col, q_spr.rgb, 0.92);
+        }
+        // Glossy shading: top light, rim, specular dot.
+        float q_grad = clamp(0.72 - q_local.y * 0.38, 0.35, 1.25);
+        float q_spec = exp(-pow(length(q_local - vec2(-0.34, -0.42))
+                                * 2.6, 2.0));
+        float q_rim = smoothstep(0.55, 1.0, length(q_local));
+        q_col *= mix(1.0, q_grad, glossAmount * 0.01);
+        q_col += vec3(1.0) * q_spec * glossAmount * 0.01 * 0.55;
+        q_col *= 1.0 - q_rim * glossAmount * 0.01 * 0.22;
+        // Outline band inside the silhouette.
+        if (outlineWidth > 0.1) {
+            float q_ol = smoothstep(-outlineWidth - 1.0, -outlineWidth + 1.0,
+                                    q_sdf);
+            q_col = mix(q_col, fx_lin(vec3(0.08, 0.09, 0.12)), q_ol);
+        }
+        float q_a = q_aa * q_b.alpha;
+        q_acc.rgb = q_col * q_a + q_acc.rgb * (1.0 - q_a);
+        q_acc.a = q_a + q_acc.a * (1.0 - q_a);
+    }
+    // Ground / water / container rendering under bodies.
+    vec4 q_bg = vec4(0.0);
+    if (containerMode < 2.5) {
+        float q_g = smoothstep(q_ground - 1.0, q_ground + 1.0, q_px.y);
+        vec3 q_gc = fx_lin(vec3(0.165, 0.18, 0.23));
+        float q_fade = exp(-(q_px.y - q_ground) / max(q_res.y * 0.16, 1.0));
+        q_bg = vec4(q_gc * q_g * q_fade, q_g * 0.85 * q_fade);
+        float q_edge = exp(-abs(q_px.y - q_ground) * 0.35);
+        q_bg.rgb += vec3(1.0) * q_edge * 0.10;
+        q_bg.a = max(q_bg.a, q_edge * 0.5);
+    }
+    if (buoyancyAmount > 0.5) {
+        float q_water = buoyancyLevel * 0.01 * q_res.y
+                      + sin(q_px.x * 0.02 + q_t * 2.4) * 3.0;
+        float q_w = smoothstep(q_water - 1.5, q_water + 1.5, q_px.y);
+        vec3 q_wc = fx_lin(vec3(0.12, 0.44, 0.66));
+        q_bg.rgb = mix(q_bg.rgb, q_wc * 0.55, q_w * 0.55);
+        q_bg.a = max(q_bg.a, q_w * 0.55);
+        q_bg.rgb += vec3(0.7, 0.9, 1.0)
+                  * exp(-abs(q_px.y - q_water) * 0.22) * 0.35;
+    }
+    vec4 q_out = q_bg;
+    float q_sh_a = q_shadow * shadowAmount * 0.01;
+    q_out.rgb = mix(q_out.rgb, vec3(0.0), q_sh_a * (1.0 - q_acc.a));
+    q_out.a = max(q_out.a, q_sh_a);
+    q_out.rgb = q_acc.rgb + q_out.rgb * (1.0 - q_acc.a);
+    q_out.a = q_acc.a + q_out.a * (1.0 - q_acc.a);
+    return q_out;
 }

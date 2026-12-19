@@ -112,22 +112,7 @@ float fx_voronoi(vec2 q_p, out vec2 q_id, out float q_edge) {
     return sqrt(q_f1);
 }
 
-vec3 nt_grade(vec3 rgb) {
-    rgb *= vec3(1.0 + temperature * 0.0022, 1.0 + tintShift * 0.0013,
-                1.0 - temperature * 0.0022);
-    float lum = fx_luma(rgb);
-    rgb = mix(vec3(lum), rgb, saturation * 0.01);
-    if (abs(hueShift) > 0.01) {
-        vec3 hsv = fx_rgb2hsv(fx_srgb(max(rgb, vec3(0.0))));
-        hsv.x = fract(hsv.x + hueShift / 360.0);
-        rgb = fx_lin(fx_hsv2rgb(hsv));
-    }
-    rgb = (rgb - 0.18) * (1.0 + contrast * 0.01) + 0.18 +
-          brightness * 0.004;
-    rgb = pow(max(rgb, vec3(0.0)), vec3(1.0 / max(gamma, 0.05)));
-    return rgb;
-}
-vec4 nt_finish(vec4 orig, vec3 rgb, float alpha) {
+vec4 bf_finish(vec4 orig, vec3 rgb, float alpha) {
     vec3 blended = fx_blend(orig.rgb, rgb, blendMode);
     vec3 mixed = mix(orig.rgb, blended, amount * 0.01);
     mixed = mix(mixed, orig.rgb, blendOriginal * 0.01);
@@ -135,18 +120,30 @@ vec4 nt_finish(vec4 orig, vec3 rgb, float alpha) {
     outA = mix(outA, orig.a, blendOriginal * 0.01);
     return fx_out(vec4(mixed, outA));
 }
-int nt_taps(float q) {
+int bf_taps(float q) {
     int qi = int(floor(q + 0.5));
     if (qi == 0) return 12;
     if (qi == 1) return 24;
     if (qi == 3) return 56;
     return 40;
 }
+vec3 bf_sat(vec3 rgb, float amt) {
+    return mix(vec3(fx_luma(rgb)), rgb, amt);
+}
+vec3 bf_wb(vec3 rgb, float tempAmt, float tintAmt) {
+    return rgb * vec3(1.0 + tempAmt * 0.004, 1.0 + tintAmt * 0.0025,
+                      1.0 - tempAmt * 0.004);
+}
+float bf_hash21(vec2 p) { return fx_hash(p); }
+vec3 bf_grain(vec2 px, float seedVal, float frame) {
+    vec2 g = px + vec2(seedVal * 17.31, seedVal * 9.17) +
+             vec2(frame * 61.7, frame * 37.3);
+    return vec3(fx_hash(g), fx_hash(g + vec2(19.19, 7.73)),
+                fx_hash(g + vec2(3.41, 27.97))) - 0.5;
+}
 
 vec4 aurea_main(vec2 uv) {
-    vec4 blurred = fx_straight(fx_blur_src(uv, halationRadius,
-                                           nt_taps(halationQuality)));
-    vec4 bright = fx_bright(blurred, halationThreshold * 0.01,
-                            0.05 + halationSoftness * 0.006);
-    return vec4(max(blurred.rgb, vec3(0.0)), fx_luma(bright.rgb));
+    float gauge = filmSize < 0.5 ? 2.2 : (filmSize < 1.5 ? 1.5 :
+                  (filmSize < 2.5 ? 1.0 : 0.6));
+    return fx_blur_src(uv, max(imageSoftness * 0.22 * gauge, 2.0), 28);
 }

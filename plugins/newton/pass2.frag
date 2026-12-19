@@ -162,14 +162,35 @@ float ob_reflect(float q_x, float q_lo, float q_hi) {
     float q_t = mod(q_x - q_lo, q_w * 2.0);
     return q_lo + mix(q_t, q_w * 2.0 - q_t, step(q_w, q_t));
 }
+// Pass 2: composite bodies over the layer, history motion trails, dim bg.
 vec4 ob_effect_main(vec2 uv) {
-    vec4 bodies = textureLod(fxa, uv, 0.0);
-    vec4 glowSrc = fx_bright(bodies, 0.32, 0.45);
-    vec4 glow = fx_blur_tex(fxa, uv, 38.0, 24);
-    glow = fx_bright(glow, 0.18, 0.5);
-    vec4 col = bodies + glow * 0.5 + glowSrc * 0.18;
-    col.a = clamp(max(bodies.a, glow.a * 0.6), 0.0, 1.0);
-    return col;
+    vec4 q_bodies = textureLod(fxa, uv, 0.0);
+    vec4 q_src = fx_straight(fx_src(uv));
+    vec3 q_bg = q_src.rgb * (1.0 - backgroundDim * 0.01);
+    float q_bg_a = q_src.a;
+    if (backgroundMode > 1.5) {  // solid studio backdrop
+        q_bg = fx_lin(vec3(0.14, 0.15, 0.20))
+             * (0.75 + 0.45 * (1.0 - uv.y));
+        q_bg_a = 1.0;
+    } else if (backgroundMode > 0.5) {  // blurred layer backdrop
+        vec4 q_blur = fx_blur_src(uv, 36.0,
+                                  ob_taps(quality) / 2);
+        q_bg = fx_straight(q_blur).rgb * (1.0 - backgroundDim * 0.01);
+    }
+    vec3 q_rgb = q_bodies.rgb + q_bg * (1.0 - q_bodies.a);
+    float q_a = q_bodies.a + q_bg_a * (1.0 - q_bodies.a);
+    // Motion trails from previous frame (decaying ghost of the bodies).
+    if (trailAmount > 0.5) {
+        vec4 q_hist = textureLod(aurea_history, uv, 0.0);
+        if (q_hist.a > 0.01) {
+            vec3 q_h = fx_straight(q_hist).rgb;
+            float q_diff = clamp(length(q_h - q_bg) * 1.6, 0.0, 1.0);
+            float q_w = trailAmount * 0.01 * 0.55 * q_diff
+                      * (1.0 - q_bodies.a);
+            q_rgb = mix(q_rgb, q_h, clamp(q_w, 0.0, 0.6));
+        }
+    }
+    return vec4(q_rgb * q_a, q_a);
 }
 
 vec4 ob_finish(vec4 q_eff, vec2 q_uv) {

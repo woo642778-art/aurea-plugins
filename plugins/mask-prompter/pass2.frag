@@ -112,11 +112,39 @@ float fx_voronoi(vec2 q_p, out vec2 q_id, out float q_edge) {
     return sqrt(q_f1);
 }
 
-vec3 mp_grade(vec3 rgb) {
-    rgb *= vec3(1.0 + temperature * 0.0022, 1.0 + tintShift * 0.0013,
-                1.0 - temperature * 0.0022);
-    float lum = fx_luma(rgb);
-    rgb = mix(vec3(lum), rgb, saturation * 0.01);
+vec4 bf_finish(vec4 orig, vec3 rgb, float alpha) {
+    vec3 blended = fx_blend(orig.rgb, rgb, blendMode);
+    vec3 mixed = mix(orig.rgb, blended, amount * 0.01);
+    mixed = mix(mixed, orig.rgb, blendOriginal * 0.01);
+    float outA = mix(orig.a, alpha, amount * 0.01);
+    outA = mix(outA, orig.a, blendOriginal * 0.01);
+    return fx_out(vec4(mixed, outA));
+}
+int bf_taps(float q) {
+    int qi = int(floor(q + 0.5));
+    if (qi == 0) return 12;
+    if (qi == 1) return 24;
+    if (qi == 3) return 56;
+    return 40;
+}
+vec3 bf_sat(vec3 rgb, float amt) {
+    return mix(vec3(fx_luma(rgb)), rgb, amt);
+}
+vec3 bf_wb(vec3 rgb, float tempAmt, float tintAmt) {
+    return rgb * vec3(1.0 + tempAmt * 0.004, 1.0 + tintAmt * 0.0025,
+                      1.0 - tempAmt * 0.004);
+}
+float bf_hash21(vec2 p) { return fx_hash(p); }
+vec3 bf_grain(vec2 px, float seedVal, float frame) {
+    vec2 g = px + vec2(seedVal * 17.31, seedVal * 9.17) +
+             vec2(frame * 61.7, frame * 37.3);
+    return vec3(fx_hash(g), fx_hash(g + vec2(19.19, 7.73)),
+                fx_hash(g + vec2(3.41, 27.97))) - 0.5;
+}
+
+vec3 bf_grade(vec3 rgb) {
+    rgb = bf_wb(rgb, temperature, tintShift);
+    rgb = bf_sat(rgb, saturation * 0.01);
     if (abs(hueShift) > 0.01) {
         vec3 hsv = fx_rgb2hsv(fx_srgb(max(rgb, vec3(0.0))));
         hsv.x = fract(hsv.x + hueShift / 360.0);
@@ -127,120 +155,109 @@ vec3 mp_grade(vec3 rgb) {
     rgb = pow(max(rgb, vec3(0.0)), vec3(1.0 / max(gamma, 0.05)));
     return rgb;
 }
-vec4 mp_finish(vec4 orig, vec3 rgb, float alpha) {
-    vec3 blended = fx_blend(orig.rgb, rgb, blendMode);
-    vec3 mixed = mix(orig.rgb, blended, amount * 0.01);
-    mixed = mix(mixed, orig.rgb, blendOriginal * 0.01);
-    float outA = mix(orig.a, alpha, amount * 0.01);
-    outA = mix(outA, orig.a, blendOriginal * 0.01);
-    return fx_out(vec4(mixed, outA));
-}
-int mp_taps(float q) {
-    int qi = int(floor(q + 0.5));
-    if (qi == 0) return 12;
-    if (qi == 1) return 24;
-    if (qi == 3) return 56;
-    return 40;
-}
 
-float mp_matte_at(vec2 uv) {
-    return textureLod(fxa, uv, 0.0).a;
+float mp_hint(vec2 uv, vec2 pt, float isActive) {
+    if (isActive < 0.5) return 0.0;
+    vec2 d = abs(fx_px(uv - pt));
+    float s = promptDotSize;
+    float ring = step(abs(max(d.x, d.y) - s), 1.6);
+    float dotMark = step(length(d), 3.0);
+    return max(ring, dotMark);
 }
 vec4 aurea_main(vec2 uv) {
     vec4 orig = fx_straight(fx_src(uv));
-    float matte = mp_matte_at(uv);
-    float reach = max(featherRadius, max(edgeBlur, abs(edgeRefine)));
-    float sum = matte; float hi = matte; float lo = matte;
-    for (int i = 0; i < 8; ++i) {
-        float ang = float(i) * AUREA_PI * 0.25;
-        vec2 off = fx_uv(vec2(cos(ang), sin(ang)) * max(reach, 0.5));
-        float n = mp_matte_at(uv + off);
-        sum += n; hi = max(hi, n); lo = min(lo, n);
+    vec4 field = textureLod(fxa, uv, 0.0);
+    float matte = field.r;
+    int refine = int(floor(matteRefinement + 0.5));
+    int taps = refine == 0 ? 12 : (refine == 1 ? 24 : 36);
+    if (highResolution > 0.5) taps = min(taps + 12, 48);
+    float radius = filterWidth * (refine == 0 ? 0.6 : 1.0);
+    float guide0 = fx_luma(orig.rgb);
+    float sumM = matte * 2.0; float sumG = guide0 * 2.0;
+    float sumGG = guide0 * guide0 * 2.0;
+    float sumGM = guide0 * matte * 2.0; float wsum = 2.0;
+    float featherSum = matte; float featherW = 1.0;
+    for (int i = 0; i < 48; ++i) {
+        if (i >= taps) break;
+        float t = (float(i) + 0.5) / float(taps);
+        float ang = float(i) * 2.39996323;
+        vec2 off = vec2(cos(ang), sin(ang)) * radius * sqrt(t);
+        vec2 suv = uv + fx_uv(off);
+        vec4 sOrig = fx_straight(fx_src(suv));
+        float sMatte = textureLod(fxa, suv, 0.0).r;
+        float dc = length(fx_srgb(sOrig.rgb) - fx_srgb(orig.rgb));
+        float w = exp(-2.2 * t) * exp(-dc * dc / 0.012);
+        float g = fx_luma(sOrig.rgb);
+        sumM += sMatte * w; sumG += g * w;
+        sumGG += g * g * w; sumGM += g * sMatte * w; wsum += w;
+        if (i < 12) {
+            vec2 foff = vec2(cos(ang), sin(ang)) *
+                        max(feather * 2.0, 0.5) * sqrt(t * 2.0);
+            featherSum += textureLod(fxa, uv + fx_uv(foff), 0.0).r;
+            featherW += 1.0;
+        }
     }
-    float avg = sum / 9.0;
-    matte = mix(matte, avg, clamp(featherAmount * 0.008 +
-                                  edgeBlur * 0.012, 0.0, 0.9));
-    if (edgeRefine > 0.0)
-        matte = mix(matte, hi, clamp(edgeRefine * 0.02, 0.0, 1.0));
-    else if (edgeRefine < 0.0)
-        matte = mix(matte, lo, clamp(-edgeRefine * 0.02, 0.0, 1.0));
-    matte = clamp(matte, 0.0, 1.0);
-    float edgeBand = clamp((hi - lo) * 1.6, 0.0, 1.0) *
-                     (0.35 + 0.65 * matte * (1.0 - matte) * 4.0);
-    vec3 fg = orig.rgb;
-    float fgLum = fx_luma(fg);
-    fg = mix(fg, vec3(fgLum),
-             edgeBand * decontaminate * 0.006);
-    float spillCap = max(fg.r, max(fg.g, fg.b));
-    fg = mix(fg, vec3(min(fg.r, spillCap), min(fg.g, spillCap),
-                       min(fg.b, spillCap)),
-             edgeBand * spillSuppression * 0.004);
-    vec3 bg = orig.rgb;
-    if (backgroundBlur > 0.5) {
-        vec4 blurred = fx_blur_src(uv, backgroundBlur, 24);
-        bg = fx_straight(blurred).rgb;
+    float meanM = sumM / wsum; float meanG = sumG / wsum;
+    float varG = max(sumGG / wsum - meanG * meanG, 0.0);
+    float covGM = sumGM / wsum - meanG * meanM;
+    float eps = refine == 2 ? 0.0006 : (refine == 1 ? 0.002 : 0.01);
+    float slope = covGM / (varG + eps);
+    float guided = clamp(meanM + slope * (guide0 - meanG), 0.0, 1.0);
+    float bilateral = clamp(meanM, 0.0, 1.0);
+    matte = mix(bilateral, guided, refine == 0 ? 0.25 : 0.8);
+    matte = mix(matte, featherSum / featherW,
+                clamp(feather * 0.06, 0.0, 0.65));
+    matte = clamp((matte - blackClip * 0.01) /
+                  max(whiteClip * 0.01 - blackClip * 0.01, 0.05),
+                  0.0, 1.0);
+    matte = pow(matte, max(matteGamma, 0.05));
+    matte = clamp((matte - 0.5) * (1.0 + matteContrast * 0.01) + 0.5,
+                  0.0, 1.0);
+    if (invertMatte > 0.5) matte = 1.0 - matte;
+    vec3 bgCol = (fx_straight(fx_src(vec2(0.04, 0.04))).rgb +
+                  fx_straight(fx_src(vec2(0.96, 0.96))).rgb) * 0.5;
+    vec3 fgCol = orig.rgb;
+    if (decontaminate > 0.5 && matte > 0.02) {
+        vec3 unmixed = (orig.rgb - bgCol * (1.0 - matte)) /
+                       max(matte, 0.08);
+        fgCol = mix(orig.rgb, clamp(unmixed, 0.0, 1.5),
+                    decontaminate * 0.01 * smoothstep(0.9, 0.25, matte));
     }
-    bg = mix(vec3(fx_luma(bg)), bg, backgroundSaturation * 0.01);
-    bg = mix(bg, backgroundTint.rgb, backgroundTintAmount * 0.01);
-    bg *= 1.0 - backgroundDim * 0.01;
-    int view = int(floor(viewMode + 0.5));
+    float spill = spillSuppression * 0.01;
+    fgCol = mix(fgCol, vec3(fx_luma(fgCol)),
+                spill * 0.35 * smoothstep(0.9, 0.3, matte));
+    int outMode = int(floor(output + 0.5));
     vec3 rgb; float alpha;
-    if (view == 1) {
+    if (outMode == 1) {
         rgb = vec3(matte); alpha = 1.0;
-    } else if (view == 2) {
-        float ov = overlayEdgeOnly > 0.5 ? edgeBand : matte;
-        rgb = mix(orig.rgb, overlayColor.rgb,
-                  clamp(ov, 0.0, 1.0) * overlayOpacity * 0.01);
-        alpha = orig.a;
-    } else if (view == 3) {
-        vec2 cell = floor(fx_px(uv) / 18.0);
-        float chk = mod(cell.x + cell.y, 2.0);
-        vec3 checker = mix(vec3(0.16), vec3(0.42), chk);
-        rgb = mix(fx_lin(checker), fg, matte);
-        alpha = 1.0;
+    } else if (outMode == 2) {
+        rgb = fgCol; alpha = orig.a * matte;
     } else {
-        rgb = mix(bg, fg, matte);
-        alpha = mix(orig.a * backgroundOpacity * 0.01, orig.a, matte);
-        if (view == 4 && uv.x < splitPosition * 0.01) {
-            rgb = vec3(matte); alpha = 1.0;
-        }
+        vec3 bgTreated = bf_sat(orig.rgb,
+                                1.0 - backgroundDesat * 0.01) *
+                         (1.0 - backgroundDim * 0.008);
+        bgTreated = mix(bgTreated, backgroundTint.rgb,
+                        backgroundTintAmount * 0.01);
+        rgb = mix(bgTreated, fgCol, matte);
+        rgb = mix(rgb, vec3(1.0), matte * overlayStrength * 0.006);
+        alpha = orig.a;
     }
-    if (edgeGlowAmount > 0.5 && view != 1) {
-        vec2 go = fx_uv(vec2(max(edgeGlowWidth, 0.5)));
-        float glowMatte = (mp_matte_at(uv + vec2(go.x, 0.0)) +
-                           mp_matte_at(uv - vec2(go.x, 0.0)) +
-                           mp_matte_at(uv + vec2(0.0, go.y)) +
-                           mp_matte_at(uv - vec2(0.0, go.y))) * 0.25;
-        float rim = clamp(glowMatte - matte, 0.0, 1.0) + edgeBand * 0.5;
-        rgb += edgeGlowColor.rgb * rim * edgeGlowAmount * 0.008;
-        alpha = max(alpha, clamp(rim * edgeGlowAmount * 0.01, 0.0, 1.0));
+    float edgeBand = smoothstep(0.08, 0.5, matte) *
+                     smoothstep(0.92, 0.5, matte);
+    rgb += edgeGlowColor.rgb * edgeBand * edgeGlow * 0.01;
+    if (overlayHints > 0.5 && outMode != 1) {
+        float hint = 0.0;
+        hint = max(hint, mp_hint(uv, point1, point1Mode));
+        hint = max(hint, mp_hint(uv, point2, point2Mode));
+        hint = max(hint, mp_hint(uv, point3, point3Mode));
+        hint = max(hint, mp_hint(uv, point4, point4Mode));
+        rgb = mix(rgb, vec3(0.1, 0.95, 0.35), hint * 0.9);
+        float neg = max(mp_hint(uv, negative1, negative1Active),
+                        mp_hint(uv, negative2, negative2Active));
+        rgb = mix(rgb, vec3(0.98, 0.2, 0.15), neg * 0.9);
+        if (outMode == 2) alpha = max(alpha, max(hint, neg));
     }
-    if (showPrompts > 0.5 && view != 1) {
-        vec2 px = fx_px(uv);
-        vec2 pts[6];
-        pts[0] = prompt1; pts[1] = prompt2; pts[2] = prompt3;
-        pts[3] = prompt4; pts[4] = prompt5; pts[5] = prompt6;
-        float modes[6];
-        modes[0] = prompt1Mode; modes[1] = prompt2Mode;
-        modes[2] = prompt3Mode; modes[3] = prompt4Mode;
-        modes[4] = prompt5Mode; modes[5] = prompt6Mode;
-        for (int i = 0; i < 6; ++i) {
-            int md = int(floor(modes[i] + 0.5));
-            if (md == 0) continue;
-            float dd = length(px - fx_px(pts[i]));
-            if (dd < promptDotSize) {
-                vec3 dotCol = md == 1 ? fx_lin(vec3(0.1, 0.9, 0.3))
-                                      : fx_lin(vec3(0.95, 0.15, 0.1));
-                float ring = smoothstep(promptDotSize,
-                                        promptDotSize - 2.0, dd);
-                float hole = smoothstep(promptDotSize * 0.45,
-                                        promptDotSize * 0.3, dd);
-                rgb = mix(rgb, dotCol, ring);
-                rgb = mix(rgb, vec3(1.0), hole * 0.85);
-                alpha = max(alpha, ring);
-            }
-        }
-    }
-    rgb = mp_grade(rgb);
-    return mp_finish(orig, rgb, alpha);
+    if (uv.x > splitPosition * 0.01) { rgb = orig.rgb; alpha = orig.a; }
+    float dith = (fx_hash(fx_px(uv)) - 0.5) * ditherAmount * 0.002;
+    return bf_finish(orig, bf_grade(rgb + vec3(dith)), alpha);
 }

@@ -112,22 +112,7 @@ float fx_voronoi(vec2 q_p, out vec2 q_id, out float q_edge) {
     return sqrt(q_f1);
 }
 
-vec3 im_grade(vec3 rgb) {
-    rgb *= vec3(1.0 + temperature * 0.0022, 1.0 + tintShift * 0.0013,
-                1.0 - temperature * 0.0022);
-    float lum = fx_luma(rgb);
-    rgb = mix(vec3(lum), rgb, saturation * 0.01);
-    if (abs(hueShift) > 0.01) {
-        vec3 hsv = fx_rgb2hsv(fx_srgb(max(rgb, vec3(0.0))));
-        hsv.x = fract(hsv.x + hueShift / 360.0);
-        rgb = fx_lin(fx_hsv2rgb(hsv));
-    }
-    rgb = (rgb - 0.18) * (1.0 + contrast * 0.01) + 0.18 +
-          brightness * 0.004;
-    rgb = pow(max(rgb, vec3(0.0)), vec3(1.0 / max(gamma, 0.05)));
-    return rgb;
-}
-vec4 im_finish(vec4 orig, vec3 rgb, float alpha) {
+vec4 bf_finish(vec4 orig, vec3 rgb, float alpha) {
     vec3 blended = fx_blend(orig.rgb, rgb, blendMode);
     vec3 mixed = mix(orig.rgb, blended, amount * 0.01);
     mixed = mix(mixed, orig.rgb, blendOriginal * 0.01);
@@ -135,92 +120,159 @@ vec4 im_finish(vec4 orig, vec3 rgb, float alpha) {
     outA = mix(outA, orig.a, blendOriginal * 0.01);
     return fx_out(vec4(mixed, outA));
 }
-int im_taps(float q) {
+int bf_taps(float q) {
     int qi = int(floor(q + 0.5));
     if (qi == 0) return 12;
     if (qi == 1) return 24;
     if (qi == 3) return 56;
     return 40;
 }
+vec3 bf_sat(vec3 rgb, float amt) {
+    return mix(vec3(fx_luma(rgb)), rgb, amt);
+}
+vec3 bf_wb(vec3 rgb, float tempAmt, float tintAmt) {
+    return rgb * vec3(1.0 + tempAmt * 0.004, 1.0 + tintAmt * 0.0025,
+                      1.0 - tempAmt * 0.004);
+}
+float bf_hash21(vec2 p) { return fx_hash(p); }
+vec3 bf_grain(vec2 px, float seedVal, float frame) {
+    vec2 g = px + vec2(seedVal * 17.31, seedVal * 9.17) +
+             vec2(frame * 61.7, frame * 37.3);
+    return vec3(fx_hash(g), fx_hash(g + vec2(19.19, 7.73)),
+                fx_hash(g + vec2(3.41, 27.97))) - 0.5;
+}
 
-vec3 im_hue(vec3 rgb, float deg) {
-    vec3 hsv = fx_rgb2hsv(fx_srgb(max(rgb, vec3(0.0))));
-    hsv.x = fract(hsv.x + deg / 360.0);
-    return fx_lin(fx_hsv2rgb(hsv));
+float mu_field(vec2 p, float cls, vec2 phase) {
+    int c = int(floor(cls + 0.5));
+    vec2 q = p + phase;
+    if (c == 0) {  // Animal: cellular spots in fur-like fbm
+        vec2 id; float edge;
+        float v = fx_voronoi(q * 2.6, id, edge);
+        float spot = smoothstep(0.85, 0.15, v);
+        return clamp(spot * 0.75 + fx_fbm(q * 3.0, 4) * 0.55, 0.0, 1.0);
+    }
+    if (c == 1) {  // Bird: ridged feather barbs
+        float w = fx_fbm(q * 2.0, 4);
+        float barb = abs(sin((q.x * 3.0 + q.y * 7.0 + w * 9.0) * 3.14159));
+        return clamp(pow(1.0 - barb, 1.6) * 0.8 + w * 0.45, 0.0, 1.0);
+    }
+    if (c == 2) {  // Landscape: warped strata
+        float w = fx_fbm(q * 1.8, 5);
+        float strata = 0.5 + 0.5 * sin((q.y * 4.5 + w * 7.0) * 3.14159);
+        return clamp(strata * 0.55 + w * 0.65, 0.0, 1.0);
+    }
+    if (c == 3) {  // Food: soft blobs
+        vec2 id; float edge;
+        float v = fx_voronoi(q * 1.9, id, edge);
+        return clamp(smoothstep(0.95, 0.05, v) * 0.85 +
+                     fx_fbm(q * 2.4, 3) * 0.35, 0.0, 1.0);
+    }
+    if (c == 4) {  // Object: faceted cells
+        vec2 id; float edge;
+        float v = fx_voronoi(q * 2.2, id, edge);
+        float facet = fx_hash(id * 1.7);
+        return clamp(facet * 0.75 + smoothstep(0.02, 0.22, edge) * 0.4,
+                     0.0, 1.0);
+    }
+    if (c == 6) {  // Underwater: caustic interference
+        float a = sin(q.x * 9.0 + fx_fbm(q * 2.6, 3) * 12.0);
+        float b = sin(q.y * 8.0 - fx_fbm(q * 2.2 + 4.7, 3) * 12.0);
+        return clamp(pow(abs(a * b), 1.8) * 1.15, 0.0, 1.0);
+    }
+    if (c == 7) {  // Botanical: branching ridges
+        float w = fx_fbm(q * 2.8, 5);
+        float branch = pow(1.0 - abs(w * 2.0 - 1.0), 3.0);
+        float leaf = fx_fbm(q * 5.0, 3);
+        return clamp(branch * 0.85 + leaf * 0.4, 0.0, 1.0);
+    }
+    // Abstract: ridged multifractal
+    float w = fx_fbm(q * 2.4, 5);
+    float ridge = pow(1.0 - abs(w * 2.0 - 1.0), 2.2);
+    return clamp(ridge * 0.8 + fx_fbm(q * 6.0, 3) * 0.45, 0.0, 1.0);
+}
+vec3 mu_palette(float cls) {
+    int c = int(floor(cls + 0.5));
+    if (c == 0) return vec3(0.85, 0.45, 0.18);
+    if (c == 1) return vec3(0.15, 0.55, 0.90);
+    if (c == 2) return vec3(0.25, 0.60, 0.35);
+    if (c == 3) return vec3(0.95, 0.55, 0.20);
+    if (c == 4) return vec3(0.55, 0.50, 0.85);
+    if (c == 6) return vec3(0.10, 0.65, 0.75);
+    if (c == 7) return vec3(0.30, 0.75, 0.30);
+    return vec3(0.80, 0.25, 0.75);
 }
 vec4 aurea_main(vec2 uv) {
-    float t = aurea.time.x * timeSpeed * 0.01 + timeOffset +
-              float(seed) * 0.37;
     float aspect = aurea.region.z / max(aurea.region.w, 1.0);
-    vec2 p = (uv - center) * vec2(aspect, 1.0);
-    float rad = length(p);
-    float breathe = 1.0 + breathingAmount * 0.0016 *
-        sin(t * breathingSpeed * 0.045 + rad * 4.0 +
-            breathingPhase * 0.0628);
-    breathe *= 1.0 + zoomPulse * 0.0009 *
-        sin(t * breathingSpeed * 0.03 + 1.7);
-    vec2 q = p * breathe;
-    q = fx_rot(q, rotationWobble * 0.01745 *
-               sin(t * breathingSpeed * 0.025));
-    q = fx_rot(q, swirlAmount * 0.01745 * exp(-rad * 2.2) *
-               (0.6 + 0.4 * sin(t * 0.35)));
-    float segs = floor(kaleidoSegments + 0.5);
-    if (segs >= 2.0 && kaleidoAmount > 0.5) {
-        float seg = 6.2831853 / segs;
-        float ang = atan(q.y, q.x) + kaleidoRotation +
-                    t * kaleidoSpin * 0.004;
-        ang = mod(ang, seg);
-        if (kaleidoMirror > 0.5) ang = abs(ang - seg * 0.5);
-        vec2 kq = vec2(cos(ang), sin(ang)) * length(q) *
-                  (100.0 / max(kaleidoZoom, 1.0));
-        q = mix(q, kq, kaleidoAmount * 0.01);
+    vec2 p = (uv - offsetPoint) * vec2(aspect, 1.0) *
+             (3.2 * 100.0 / max(scaling, 10.0)) + 0.5;
+    float cells = 220.0;
+    int res = int(floor(resolution + 0.5));
+    if (res == 0) cells = 56.0;
+    else if (res == 1) cells = 110.0;
+    else if (res == 2) cells = 180.0;
+    vec2 gp = p * cells;
+    int interp = int(floor(interpolation + 0.5));
+    if (interp == 0) p = (floor(gp) + 0.5) / cells;
+    else if (interp == 2) {
+        vec2 f = fract(gp);
+        vec2 s = f * f * (3.0 - 2.0 * f);
+        s = s * s * (3.0 - 2.0 * s);
+        p = (floor(gp) + s) / cells;
+    } else {
+        vec2 f = fract(gp);
+        p = (floor(gp) + f * f * (3.0 - 2.0 * f)) / cells;
     }
-    vec2 warpUv = q * warpScale * 0.06;
-    int oct = int(floor(warpOctaves + 0.5));
-    float w1 = fx_fbm(warpUv + vec2(t * warpSpeed * 0.012, 0.0), oct);
-    float w2 = fx_fbm(warpUv + vec2(5.2, 1.3 - t * warpSpeed * 0.01), oct);
-    vec2 warpOff = (vec2(w1, w2) - 0.5) * fx_uv(vec2(warpAmount));
-    float melt = fx_noise(vec2(uv.x * 26.0 + float(seed),
-                               t * meltSpeed * 0.02));
-    warpOff.y += melt * melt * fx_uv(vec2(meltAmount)).y;
-    vec2 baseUv = center + q / vec2(aspect, 1.0) + warpOff;
-    float splitPulse = 1.0 + rgbPulse * 0.01 *
-        sin(t * breathingSpeed * 0.05);
-    vec2 splitOff = fx_dir(rgbAngle) * fx_uv(vec2(rgbSplit * splitPulse));
-    vec4 colR = fx_straight(fx_src(baseUv + splitOff));
-    vec4 colB = fx_straight(fx_src(baseUv - splitOff));
-    vec4 acc = fx_straight(fx_src(baseUv));
-    acc.rgb = vec3(colR.r, acc.g, colB.b);
-    float wSum = 1.0;
-    float weight = echoAmount * 0.01;
-    vec2 eUv = baseUv;
-    for (int i = 0; i < 8; ++i) {
-        if (float(i) >= floor(echoCount + 0.5)) break;
-        vec2 ep = fx_rot(eUv - center, echoRotation) *
-                  (1.0 - echoZoom * 0.01);
-        eUv = center + ep;
-        vec4 echo = fx_straight(fx_src(eUv));
-        echo.rgb = im_hue(echo.rgb, echoHueShift * float(i + 1));
-        acc += echo * weight;
-        wSum += weight;
-        weight *= trailsFade * 0.01;
+    float ang = noiseOffset + aurea.time.x * animationSpeed *
+                6.2831853;
+    vec2 phase = vec2(cos(ang), sin(ang)) *
+                 (0.35 + noiseStrength * 0.022) * noiseMultiplicator +
+                 vec2(noiseAddition * 1.7, -noiseAddition * 1.3) +
+                 vec2(float(seed) * 0.137, float(seed) * 0.071);
+    if (noiseType > 0.5 && customNoise_connected) {
+        vec4 cn = fx_straight(textureLod(customNoise, uv, 0.0));
+        phase += (cn.rg - 0.5) * 2.4 * noiseMultiplicator;
     }
-    acc /= max(wSum, 0.001);
-    float cycle = t * hueCycleSpeed * 0.32 * hueCycleAmount * 0.01;
-    vec3 rgb = im_hue(acc.rgb, cycle);
-    if (paletteAmount > 0.5) {
-        float lum = clamp(fx_luma(rgb), 0.0, 1.0);
-        vec3 pal = paletteGradient(lum).rgb;
-        rgb = mix(rgb, pal * (0.35 + lum), paletteAmount * 0.01);
+    vec2 warp = vec2(fx_fbm(p * warpScale + phase, 4),
+                     fx_fbm(p * warpScale - phase + 7.3, 4)) - 0.5;
+    vec2 wp = p + warp * warpAmount * 0.028 * noiseMultiplicator;
+    float w1 = influence1; float w2 = influence2;
+    float w3 = influence3; float w4 = influence4;
+    if (mode > 2.5) { w1 *= 2.2; w2 *= 0.35; w3 *= 0.35; w4 *= 0.35; }
+    float wSum = w1 + w2 + w3 + w4 + 0.001;
+    float field = (mu_field(wp, class1, phase) * w1 +
+                   mu_field(wp * 1.13 + 2.1, class2, phase * 0.8) * w2 +
+                   mu_field(wp * 0.87 - 1.4, class3, -phase) * w3 +
+                   mu_field(wp * 1.31 + 4.2, class4, phase * 1.2) * w4)
+                  / wSum;
+    vec3 tint = (mu_palette(class1) * w1 + mu_palette(class2) * w2 +
+                 mu_palette(class3) * w3 + mu_palette(class4) * w4) / wSum;
+    field = clamp((field - 0.5) * contentMultiplicator + 0.5 +
+                  contentAddition * 0.45, 0.0, 1.0);
+    float truncAmt = 0.55 + variety * 0.016;
+    field = clamp(0.5 + tanh((field - 0.5) * 2.0 * truncAmt) * 0.62,
+                  0.0, 1.0);
+    float detail = fx_fbm(p * 14.0 + phase * 2.0, 3);
+    if (superresolution > 0.5)
+        field = clamp(field + (detail - 0.5) * detailAmount * 0.006,
+                      0.0, 1.0);
+    float banded = field;
+    if (bands > 0.5) {
+        float nb = floor(bands + 0.5);
+        banded = mix(field, floor(field * nb) / max(nb - 1.0, 1.0),
+                     0.72);
     }
-    if (posterizeLevels > 0.5) {
-        float lv = floor(posterizeLevels + 0.5);
-        vec3 post = floor(clamp(fx_srgb(rgb), 0.0, 1.0) * lv) /
-                    max(lv - 1.0, 1.0);
-        rgb = mix(rgb, fx_lin(post), posterizeAmount * 0.01);
+    vec3 hsv = vec3(fract(0.72 - banded * 0.85 + colourCycle / 360.0),
+                    clamp(0.45 + banded * 0.55, 0.0, 1.0),
+                    clamp(0.12 + banded * 1.05, 0.0, 1.0));
+    vec3 gen = fx_lin(fx_hsv2rgb(hsv));
+    gen = mix(gen, gen * tint * 1.9, 0.42);
+    gen = mix(gen, paletteGradient(clamp(banded, 0.0, 1.0)).rgb,
+              paletteAmount * 0.01);
+    float alpha = 1.0;
+    if (automaticKeying > 0.5) {
+        float soft = max(keySoftness * 0.01, 0.01);
+        alpha = smoothstep(keyThreshold * 0.01,
+                           keyThreshold * 0.01 + soft, field);
     }
-    float inv = invertPulse * 0.01 *
-        (0.5 + 0.5 * sin(t * invertSpeed * 0.06));
-    rgb = mix(rgb, vec3(1.0) - clamp(rgb, 0.0, 1.0), inv);
-    return vec4(max(rgb, vec3(0.0)), acc.a);
+    return vec4(gen, alpha);
 }

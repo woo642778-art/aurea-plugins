@@ -162,81 +162,246 @@ float ob_reflect(float q_x, float q_lo, float q_hi) {
     float q_t = mod(q_x - q_lo, q_w * 2.0);
     return q_lo + mix(q_t, q_w * 2.0 - q_t, step(q_w, q_t));
 }
-float ml_gate(float q_t) {
-    float q_cycle = fract(q_t * burstRate);
-    float q_on = step(q_cycle, burstDuty * 0.01);
-    return mix(1.0, q_on, step(0.01, burstRate));
+float ml_hash(float q_i, float q_s) {
+    return fx_hash(vec2(mod(q_i, 8192.0), floor(q_i / 8192.0) + q_s * 17.31));
 }
-vec4 aurea_main(vec2 uv) {
-    float amt = amount * 0.01;
-    float t = aurea.time.x + timeOffset;
-    float frame = floor(t * max(glitchSpeed, 0.001));
-    float gate = ml_gate(t);
-    float act = amt * mix(0.18, 1.0, gate);
-    vec2 px = fx_px(uv);
-    vec2 suv = uv;
-    // Vertical roll.
-    float roll = rollAmount + rollSpeed * t;
-    suv.y = fract(suv.y + fx_uv(vec2(0.0, roll * act)).y);
-    // Block corruption.
-    vec2 cellSize = vec2(max(blockSizeX, 2.0), max(blockSizeY, 2.0));
-    vec2 cell = floor(px / cellSize);
-    float cellHash = fx_hash(cell + vec2(frame * 3.17, float(seed)));
-    float blockOn = step(1.0 - blockDensity * 0.01 * act, cellHash);
-    vec2 shift = (fx_hash2(cell * 1.71 + vec2(frame, float(seed))) - 0.5)
-               * vec2(blockShiftX, blockShiftY) * 2.0 * act;
-    suv += fx_uv(shift * blockOn);
-    // Line tears.
-    float row = floor(px.y / 6.0);
-    float tearHash = fx_hash(vec2(row, frame * 1.93 + float(seed)));
-    float tearOn = step(1.0 - tearDensity * 0.01 * act, tearHash);
-    suv.x += fx_uv(vec2((tearHash - 0.5) * tearAmount * 2.0
-                        * tearOn * act, 0.0)).x;
-    // Data-mosh smear: stretch samples along the mosh direction in blocks.
-    vec2 moshDir = fx_dir(moshAngle);
-    vec4 col = fx_src(suv);
-    if (moshAmount > 0.5 && moshLength > 1.0) {
-        int taps = min(ob_taps(quality), 24);
-        vec4 acc = vec4(0.0); float wsum = 0.0;
-        float moshCell = fx_hash(floor(px / vec2(90.0, 34.0))
-                                 + vec2(frame * 0.71, float(seed)));
-        float moshK = step(0.35, moshCell) * (moshAmount * 0.01) * act;
-        for (int i = 0; i < 24; ++i) {
-            if (i >= taps) break;
-            float tt = float(i) / float(max(taps - 1, 1));
-            float w = exp(-tt * 2.6);
-            acc += fx_src(suv - fx_uv(moshDir * moshLength * tt * moshK)) * w;
-            wsum += w;
+// One byte of the procedural memory dump. Heap blocks (blockBytes long)
+// each hold one region type: random heap, text, pointers, zero page,
+// float array or code, so the picture has structured garbage, not noise.
+float ml_byte(float q_idx, float q_dump) {
+    float q_blockBytes = max(heapBlockKB, 0.05) * 1024.0;
+    float q_block = floor(q_idx / q_blockBytes);
+    float q_inBlock = q_idx - q_block * q_blockBytes;
+    float q_s = seed + q_dump * 131.7;
+    float q_type = fx_hash(vec2(q_block * 1.37 + 3.1, q_s));
+    float q_struct = structureAmount * 0.01;
+    float q_byte = floor(ml_hash(q_idx, q_s) * 256.0);
+    // Alignment padding at the end of every 64-byte cache line.
+    float q_linePos = mod(q_idx, 64.0);
+    if (q_linePos >= 56.0
+        && fx_hash(vec2(floor(q_idx / 64.0), q_s + 5.0)) < alignmentAmount * 0.01) {
+        int q_fb = int(floor(fillByte + 0.5));
+        if (q_fb == 0) return 205.0;
+        if (q_fb == 1) return 221.0;
+        if (q_fb == 2) return 0.0;
+        if (q_fb == 3) return 255.0;
+        return q_byte;
+    }
+    if (q_type > q_struct) return q_byte;
+    float q_kind = fx_hash(vec2(q_block * 2.91 + 7.7, q_s + 1.0));
+    float q_textW = textRunAmount * 0.01;
+    float q_ptrW = q_textW + pointerAmount * 0.01;
+    float q_zeroW = q_ptrW + zeroPageAmount * 0.01;
+    if (q_kind < q_textW * 0.55) {
+        // Text run: word-shaped ASCII with spaces and string terminators.
+        float q_word = floor(q_inBlock / 6.0);
+        float q_pos = mod(q_inBlock, 6.0);
+        float q_wlen = 2.0 + floor(fx_hash(vec2(q_word, q_block + q_s)) * 4.0);
+        if (q_pos >= q_wlen) return q_pos > q_wlen ? 0.0 : 32.0;
+        float q_ch = fx_hash(vec2(q_inBlock * 1.13, q_block * 3.7 + q_s));
+        if (q_ch < 0.72) return 97.0 + floor(q_ch / 0.72 * 26.0);
+        if (q_ch < 0.85) return 65.0 + floor((q_ch - 0.72) / 0.13 * 26.0);
+        if (q_ch < 0.94) return 48.0 + floor((q_ch - 0.85) / 0.09 * 10.0);
+        return 33.0 + floor((q_ch - 0.94) / 0.06 * 14.0);
+    }
+    if (q_kind < q_ptrW * 0.55) {
+        // Pointer table: 8-byte little-endian addresses, slowly varying
+        // low bytes, 0x55/0x7f high-ish byte, zero top bytes.
+        float q_pos = mod(q_inBlock, 8.0);
+        float q_ptr = floor(q_inBlock / 8.0);
+        float q_base = fx_hash(vec2(q_ptr * 0.031, q_block + q_s)) * 65536.0;
+        if (q_pos < 2.0) return mod(floor(q_base / pow(256.0, q_pos))
+                                  + q_ptr * (q_pos + 1.0) * 16.0, 256.0);
+        if (q_pos == 2.0) return 32.0 + mod(q_ptr * 7.0, 96.0);
+        if (q_pos == 3.0) return fx_hash(vec2(q_block, q_s)) < 0.5 ? 85.0 : 127.0;
+        return 0.0;
+    }
+    if (q_kind < q_zeroW * 0.55) {
+        // Zero page with rare stray values.
+        return ml_hash(q_idx, q_s + 9.0) < 0.015 ? q_byte : 0.0;
+    }
+    if (q_kind < 0.82) {
+        // Float array: plausible IEEE-754 values (constrained exponent).
+        float q_pos = mod(q_inBlock, 4.0);
+        float q_fl = floor(q_inBlock / 4.0);
+        float q_h = fx_hash(vec2(q_fl * 1.71, q_block + q_s));
+        if (q_pos == 3.0) return (q_h < 0.5 ? 63.0 : 191.0)
+                               + floor(fract(q_h * 7.0) * 3.0);
+        if (q_pos == 2.0) return floor(fract(q_h * 13.0) * 128.0)
+                               + (fract(q_h * 29.0) < 0.5 ? 0.0 : 128.0);
+        return floor(ml_hash(q_idx, q_s + 3.0) * 256.0);
+    }
+    // Code segment: repeating opcode-ish pattern with operands.
+    float q_op = mod(q_inBlock, 5.0);
+    if (q_op == 0.0) return 72.0 + floor(fx_hash(vec2(floor(q_inBlock / 5.0),
+                                       q_block + q_s)) * 16.0);
+    if (q_op == 1.0) return 139.0;
+    return floor(ml_hash(q_idx, q_s + 6.0) * 256.0);
+}
+float ml_float(vec4 q_b) {
+    // Manual IEEE-754 decode of 4 bytes (little-endian).
+    float q_sign = q_b.w >= 128.0 ? -1.0 : 1.0;
+    float q_exp = mod(q_b.w, 128.0) * 2.0 + (q_b.z >= 128.0 ? 1.0 : 0.0);
+    float q_mant = (mod(q_b.z, 128.0) * 65536.0 + q_b.y * 256.0 + q_b.x)
+                 / 8388608.0;
+    if (q_exp >= 255.0) return q_mant > 0.0 ? 0.0 : q_sign * 64.0;
+    if (q_exp <= 0.0) return q_sign * q_mant * 1e-30;
+    return q_sign * (1.0 + q_mant) * pow(2.0, clamp(q_exp - 127.0, -40.0, 40.0));
+}
+float ml_map_float(float q_v) {
+    int q_m = int(floor(floatMode + 0.5));
+    float q_g = hdrGain * 0.01;
+    if (q_m == 1) return clamp(q_v * q_g, 0.0, 4.0);
+    if (q_m == 2) { float q_a = abs(q_v) * q_g; return q_a / (1.0 + q_a) * 1.6; }
+    if (q_m == 3) return fract(abs(q_v) * q_g);
+    float q_w = fract(q_v * q_g * 0.5 + 0.5);
+    return q_w * q_w * 2.2;
+}
+vec4 ob_effect_main(vec2 uv) {
+    vec2 q_px = fx_px(uv);
+    vec2 q_region = max(aurea.region.zw, vec2(1.0));
+    float q_dump = redumpRate > 0.01 ? floor(aurea.time.x * redumpRate) : 0.0;
+    float q_memW = max(size / max(pixelScale * 0.01, 0.05), 8.0);
+    float q_cellW = q_region.x / q_memW;
+    float q_cellH = q_cellW * max(aspectStretch * 0.01, 0.05);
+    vec2 q_cell = floor(q_px / vec2(q_cellW, q_cellH));
+    // Row tears + corruption bursts re-dump whole bands.
+    float q_rowHash = fx_hash(vec2(q_cell.y * 1.93, seed + q_dump * 7.0));
+    if (q_rowHash < tearAmount * 0.01 * 0.35)
+        q_cell.x += (q_rowHash - 0.5) * q_memW * 0.6;
+    float q_band = floor(q_cell.y / 9.0);
+    if (fx_hash(vec2(q_band * 3.3, seed + q_dump)) < burstAmount * 0.01 * 0.4)
+        q_dump += 57.0 + q_band;
+    q_cell.x += q_cell.y * strideSkew / max(q_cellW, 0.001) * 0.25;
+    int q_depth = int(floor(bitDepth + 0.5));
+    float q_bpp = q_depth == 0 ? 4.0 : (q_depth == 1 ? 8.0 : 16.0);
+    float q_base = (q_cell.y * q_memW + q_cell.x) * q_bpp
+                 + shiftBytes + offsetKB * 1024.0
+                 + floor(aurea.time.x * scrollSpeed * 1024.0);
+    vec4 q_mem = vec4(0.0);
+    if (q_depth == 0) {
+        for (int q_i = 0; q_i < 4; ++q_i)
+            q_mem[q_i] = ml_byte(q_base + float(q_i)
+                       + (q_i < 3 ? float(q_i) * chromaShift : 0.0), q_dump) / 255.0;
+        q_mem.rgb = fx_lin(q_mem.rgb);
+    } else if (q_depth == 1) {
+        for (int q_i = 0; q_i < 4; ++q_i) {
+            float q_lo = ml_byte(q_base + float(q_i * 2)
+                       + (q_i < 3 ? float(q_i) * chromaShift : 0.0), q_dump);
+            float q_hi = ml_byte(q_base + float(q_i * 2 + 1)
+                       + (q_i < 3 ? float(q_i) * chromaShift : 0.0), q_dump);
+            q_mem[q_i] = (q_hi * 256.0 + q_lo) / 65535.0;
         }
-        col = mix(col, acc / max(wsum, 1e-5), clamp(moshK, 0.0, 1.0));
+        q_mem.rgb = fx_lin(pow(q_mem.rgb, vec3(0.72)));
+    } else {
+        for (int q_i = 0; q_i < 4; ++q_i) {
+            vec4 q_bytes = vec4(
+                ml_byte(q_base + float(q_i * 4), q_dump),
+                ml_byte(q_base + float(q_i * 4 + 1), q_dump),
+                ml_byte(q_base + float(q_i * 4 + 2), q_dump),
+                ml_byte(q_base + float(q_i * 4 + 3), q_dump));
+            q_mem[q_i] = ml_map_float(ml_float(q_bytes));
+        }
     }
-    // Channel leak.
-    if (channelLeak > 0.1) {
-        vec2 leak = fx_uv(fx_dir(channelLeakAngle) * channelLeak * act);
-        vec4 cr = fx_src(suv + leak);
-        vec4 cb = fx_src(suv - leak);
-        col = vec4(cr.r, col.g, cb.b, max(col.a, max(cr.a, cb.a) * 0.85));
+    // Byte order permutation.
+    int q_bo = int(floor(byteOrder + 0.5));
+    if (q_bo == 1) q_mem = q_mem.bgra;
+    else if (q_bo == 2) q_mem = q_mem.gbar;
+    else if (q_bo == 3) q_mem = q_mem.abgr;
+    float q_memA = clamp(q_mem.a, 0.0, 1.0);
+    q_mem.rgb = max(q_mem.rgb, vec3(0.0));
+    if (invert > 0.5) q_mem.rgb = vec3(1.0) - clamp(q_mem.rgb, 0.0, 1.0);
+    float q_bp = blackPoint * 0.01;
+    float q_wp = max(whitePoint * 0.01, q_bp + 0.01);
+    q_mem.rgb = clamp((q_mem.rgb - q_bp) / (q_wp - q_bp), 0.0, 4.0);
+    q_mem.rgb = (q_mem.rgb - vec3(0.18)) * (contrast * 0.01) + vec3(0.18);
+    q_mem.rgb = ob_sat(max(q_mem.rgb, vec3(0.0)), saturation * 0.01);
+    if (abs(hueRotate) > 0.001) q_mem.rgb = ob_hue(q_mem.rgb, hueRotate);
+    if (posterize > 1.5) {
+        float q_lv = posterize - 1.0;
+        q_mem.rgb = floor(clamp(q_mem.rgb, 0.0, 1.0) * q_lv + 0.5) / q_lv;
     }
-    vec4 straight = fx_straight(col);
-    // Per-block channel swap / invert / data colour.
-    float swapHash = fx_hash(cell * 2.39 + vec2(frame * 5.1, float(seed)));
-    if (blockOn > 0.5 && swapHash < channelSwapChance * 0.01 * act) {
-        straight.rgb = straight.brg;
+    q_mem.rgb *= 1.0 - scanlineAmount * 0.01 * 0.55
+               * step(0.5, mod(q_cell.y, 2.0));
+    // Source interaction.
+    vec2 q_srcUv = ob_edge_uv(uv, edgeMode);
+    vec4 q_src = fx_straight(fx_src(q_srcUv));
+    if (sourceBleed > 0.5) {
+        vec4 q_blur = fx_straight(fx_blur_src(q_srcUv, 24.0, ob_taps(quality)));
+        q_mem.rgb *= mix(vec3(1.0), q_blur.rgb * 2.2, sourceBleed * 0.01);
     }
-    float invHash = fx_hash(cell * 3.71 + vec2(frame * 7.3, float(seed)));
-    if (blockOn > 0.5 && invHash < invertChance * 0.01 * act) {
-        straight.rgb = fx_lin(vec3(1.0) - fx_srgb(straight.rgb));
+    float q_mask = 1.0;
+    int q_mm = int(floor(maskMode + 0.5));
+    if (q_mm == 1) q_mask = clamp(fx_luma(q_src.rgb) * 1.6, 0.0, 1.0);
+    else if (q_mm == 2) q_mask = q_src.a;
+    else if (q_mm == 3) q_mask = 1.0 - clamp(fx_luma(q_src.rgb) * 1.6, 0.0, 1.0);
+    vec3 q_blended = fx_blend(q_src.rgb, q_mem.rgb, ob_blend_mode(blendMode));
+    float q_mixAmt = amount * 0.01 * q_mask;
+    vec3 q_col = mix(q_src.rgb, q_blended, q_mixAmt);
+    int q_am = int(floor(alphaMode + 0.5));
+    float q_alpha = q_am == 0 ? q_memA : (q_am == 2 ? q_src.a
+                  : (q_am == 3 ? 1.0 - q_memA : 1.0));
+    if (alphaThreshold > 0.5)
+        q_alpha = step(alphaThreshold * 0.01, q_alpha);
+    q_alpha = mix(q_src.a, q_alpha, max(q_mixAmt, blendMode > 0.5 ? q_mixAmt : 0.0));
+    if (blendMode < 0.5 && amount > 99.5 && maskMode < 0.5) q_alpha = q_alpha;
+    int q_vm = int(floor(viewMode + 0.5));
+    if (q_vm == 1) return fx_out(vec4(q_mem.rgb, 1.0));
+    if (q_vm == 2) {
+        float q_b0 = ml_byte(q_base, q_dump) / 255.0;
+        return fx_out(vec4(vec3(q_b0), 1.0));
     }
-    float dataHash = fx_hash(cell * 4.13 + vec2(frame * 9.7, float(seed)));
-    float dataK = blockOn * step(1.0 - blockColorAmount * 0.01 * act, dataHash);
-    straight.rgb = mix(straight.rgb,
-                       dataColor.rgb * (0.35 + fx_luma(straight.rgb)),
-                       clamp(dataK, 0.0, 1.0));
-    if (hueCorrupt > 0.5) {
-        float hk = (fx_hash(cell + vec2(frame, float(seed) * 1.3)) - 0.5)
-                 * hueCorrupt * 0.01 * act * blockOn;
-        straight.rgb = ob_hue(straight.rgb, hk * 6.2831853);
-    }
-    // Freeze matte is computed in pass 2; encode block mask in alpha lift.
-    return fx_out(straight);
+    if (q_vm == 3) return fx_out(vec4(vec3(q_alpha), 1.0));
+    return fx_out(vec4(max(q_col, vec3(0.0)), clamp(q_alpha, 0.0, 1.0)));
 }
+
+vec4 ob_finish(vec4 q_eff, vec2 q_uv) {
+    vec4 q_src = fx_src(q_uv);
+    vec4 q_base = fx_straight(q_src);
+    vec4 q_c = fx_straight(q_eff);
+    if (bloomAmount > 0.5 && bloomRadius > 0.5) {
+        float q_th = bloomThreshold * 0.01;
+        vec4 q_b = fx_bright(q_eff, q_th, 0.25);
+        q_b += fx_bright(fx_src(q_uv + fx_uv(vec2(bloomRadius, 0.0))), q_th, 0.25);
+        q_b += fx_bright(fx_src(q_uv - fx_uv(vec2(bloomRadius, 0.0))), q_th, 0.25);
+        q_b += fx_bright(fx_src(q_uv + fx_uv(vec2(0.0, bloomRadius))), q_th, 0.25);
+        q_b += fx_bright(fx_src(q_uv - fx_uv(vec2(0.0, bloomRadius))), q_th, 0.25);
+        q_c.rgb += (q_b.rgb / 5.0) * (bloomAmount * 0.01);
+    }
+    float q_temp = gradeTemperature * 0.01;
+    float q_tint = gradeTint * 0.01;
+    q_c.rgb *= vec3(1.0 + q_temp * 0.35, 1.0 - q_tint * 0.22, 1.0 - q_temp * 0.35);
+    q_c.rgb *= gradeBrightness * 0.01;
+    q_c.rgb = (q_c.rgb - vec3(0.18)) * (gradeContrast * 0.01) + vec3(0.18);
+    q_c.rgb = pow(max(q_c.rgb, vec3(0.0)), vec3(1.0 / max(gradeGamma, 0.05)));
+    q_c.rgb = ob_sat(q_c.rgb, gradeSaturation * 0.01);
+    if (abs(gradeHue) > 0.001) q_c.rgb = ob_hue(q_c.rgb, gradeHue);
+    if (pulseAmount > 0.5) {
+        float q_p = sin(aurea.time.x * pulseSpeed * 6.2831853
+                        + fx_hash1(seed) * 6.2831853);
+        q_c.rgb *= 1.0 + q_p * (pulseAmount * 0.01) * 0.45;
+    }
+    if (vignetteAmount > 0.5) {
+        float q_d = length(q_uv - vec2(0.5)) * 1.4142;
+        float q_r = vignetteRadius * 0.01;
+        float q_soft = max(vignetteSoftness * 0.01, 0.01);
+        q_c.rgb *= 1.0 - smoothstep(q_r, q_r + q_soft, q_d) * (vignetteAmount * 0.01);
+    }
+    if (grainAmount > 0.5) {
+        float q_frame = grainAnimated > 0.5 ? floor(aurea.time.x * 24.0) : 0.0;
+        vec2 q_cell = floor(fx_px(q_uv) / max(grainSize, 0.25));
+        float q_g = fx_hash(q_cell + vec2(seed, q_frame * 13.7));
+        float q_g2 = fx_hash(q_cell * 1.31 + vec2(q_frame * 7.1, seed));
+        vec3 q_grain = vec3(q_g, mix(q_g, q_g2, 0.5), q_g2) - vec3(0.5);
+        q_c.rgb += q_grain * (grainAmount * 0.01) * 0.35
+                 * (0.35 + 0.65 * (1.0 - clamp(fx_luma(q_c.rgb), 0.0, 1.0)));
+    }
+    float q_mix = clamp(masterMix * 0.01, 0.0, 1.0);
+    vec3 q_blended = fx_blend(q_base.rgb, max(q_c.rgb, vec3(0.0)),
+                              ob_blend_mode(masterBlendMode));
+    vec3 q_col = mix(q_base.rgb, q_blended, q_mix);
+    float q_a = mix(q_src.a, q_c.a, q_mix);
+    if (masterBlendMode > 0.5) q_a = max(q_src.a, q_c.a * q_mix);
+    return fx_out(vec4(max(q_col, vec3(0.0)), clamp(q_a, 0.0, 1.0)));
+}
+vec4 aurea_main(vec2 uv) { return ob_finish(ob_effect_main(uv), uv); }

@@ -112,22 +112,7 @@ float fx_voronoi(vec2 q_p, out vec2 q_id, out float q_edge) {
     return sqrt(q_f1);
 }
 
-vec3 mp_grade(vec3 rgb) {
-    rgb *= vec3(1.0 + temperature * 0.0022, 1.0 + tintShift * 0.0013,
-                1.0 - temperature * 0.0022);
-    float lum = fx_luma(rgb);
-    rgb = mix(vec3(lum), rgb, saturation * 0.01);
-    if (abs(hueShift) > 0.01) {
-        vec3 hsv = fx_rgb2hsv(fx_srgb(max(rgb, vec3(0.0))));
-        hsv.x = fract(hsv.x + hueShift / 360.0);
-        rgb = fx_lin(fx_hsv2rgb(hsv));
-    }
-    rgb = (rgb - 0.18) * (1.0 + contrast * 0.01) + 0.18 +
-          brightness * 0.004;
-    rgb = pow(max(rgb, vec3(0.0)), vec3(1.0 / max(gamma, 0.05)));
-    return rgb;
-}
-vec4 mp_finish(vec4 orig, vec3 rgb, float alpha) {
+vec4 bf_finish(vec4 orig, vec3 rgb, float alpha) {
     vec3 blended = fx_blend(orig.rgb, rgb, blendMode);
     vec3 mixed = mix(orig.rgb, blended, amount * 0.01);
     mixed = mix(mixed, orig.rgb, blendOriginal * 0.01);
@@ -135,103 +120,134 @@ vec4 mp_finish(vec4 orig, vec3 rgb, float alpha) {
     outA = mix(outA, orig.a, blendOriginal * 0.01);
     return fx_out(vec4(mixed, outA));
 }
-int mp_taps(float q) {
+int bf_taps(float q) {
     int qi = int(floor(q + 0.5));
     if (qi == 0) return 12;
     if (qi == 1) return 24;
     if (qi == 3) return 56;
     return 40;
 }
+vec3 bf_sat(vec3 rgb, float amt) {
+    return mix(vec3(fx_luma(rgb)), rgb, amt);
+}
+vec3 bf_wb(vec3 rgb, float tempAmt, float tintAmt) {
+    return rgb * vec3(1.0 + tempAmt * 0.004, 1.0 + tintAmt * 0.0025,
+                      1.0 - tempAmt * 0.004);
+}
+float bf_hash21(vec2 p) { return fx_hash(p); }
+vec3 bf_grain(vec2 px, float seedVal, float frame) {
+    vec2 g = px + vec2(seedVal * 17.31, seedVal * 9.17) +
+             vec2(frame * 61.7, frame * 37.3);
+    return vec3(fx_hash(g), fx_hash(g + vec2(19.19, 7.73)),
+                fx_hash(g + vec2(3.41, 27.97))) - 0.5;
+}
 
-vec3 mp_cols[6];
-float mp_detail[6];
-vec3 mp_sample(vec2 pt) {
-    vec2 o = fx_uv(vec2(sampleRadius));
-    vec3 s = fx_straight(fx_src(pt)).rgb;
-    s += fx_straight(fx_src(pt + vec2(o.x, 0.0))).rgb;
-    s += fx_straight(fx_src(pt - vec2(o.x, 0.0))).rgb;
-    s += fx_straight(fx_src(pt + vec2(0.0, o.y))).rgb;
-    s += fx_straight(fx_src(pt - vec2(0.0, o.y))).rgb;
-    return s * 0.2;
+vec3 mp_opp(vec3 rgb) {
+    vec3 s = fx_srgb(rgb);
+    return vec3(dot(s, vec3(0.299, 0.587, 0.114)), s.r - s.g,
+                s.b - 0.5 * (s.r + s.g));
 }
-float mp_detail_at(vec2 pt) {
-    vec2 o = fx_uv(vec2(3.0));
-    float c = fx_luma(fx_straight(fx_src(pt)).rgb);
-    float n = fx_luma(fx_straight(fx_src(pt + vec2(o.x, 0.0))).rgb) +
-              fx_luma(fx_straight(fx_src(pt - vec2(o.x, 0.0))).rgb) +
-              fx_luma(fx_straight(fx_src(pt + vec2(0.0, o.y))).rgb) +
-              fx_luma(fx_straight(fx_src(pt - vec2(0.0, o.y))).rgb);
-    return abs(c - n * 0.25);
+vec3 mp_sample(vec2 uv) {
+    vec3 sum = vec3(0.0);
+    sum += mp_opp(fx_straight(fx_src(uv)).rgb);
+    sum += mp_opp(fx_straight(fx_src(uv + fx_uv(vec2(6.0, 0.0)))).rgb);
+    sum += mp_opp(fx_straight(fx_src(uv - fx_uv(vec2(6.0, 0.0)))).rgb);
+    sum += mp_opp(fx_straight(fx_src(uv + fx_uv(vec2(0.0, 6.0)))).rgb);
+    sum += mp_opp(fx_straight(fx_src(uv - fx_uv(vec2(0.0, 6.0)))).rgb);
+    return sum / 5.0;
 }
-float mp_score(vec3 rgb, float detail, vec3 promptCol, float promptDetail,
-               vec2 promptPt, vec2 uv) {
-    vec3 d = rgb - promptCol;
-    float lumD = fx_luma(rgb) - fx_luma(promptCol);
-    vec3 chrD = (rgb - vec3(fx_luma(rgb))) -
-                (promptCol - vec3(fx_luma(promptCol)));
-    vec3 hsvA = fx_rgb2hsv(fx_srgb(rgb));
-    vec3 hsvB = fx_rgb2hsv(fx_srgb(promptCol));
-    float hueD = abs(hsvA.x - hsvB.x);
-    hueD = min(hueD, 1.0 - hueD) * min(hsvA.y, hsvB.y) * 2.0;
-    float satD = hsvA.y - hsvB.y;
-    float texD = detail - promptDetail;
-    float dist = sqrt(dot(d, d) * colorWeight * 0.01 +
-                      lumD * lumD * lumaWeight * 0.03 +
-                      dot(chrD, chrD) * chromaWeight * 0.02 +
-                      hueD * hueD * hueWeight * 0.05 +
-                      satD * satD * satWeight * 0.03 +
-                      texD * texD * textureWeight * 0.6);
-    float tol = tolerance * 0.008;
-    float soft = max(softness * 0.006, 0.001);
-    float score = 1.0 - smoothstep(tol, tol + soft, dist);
-    score = pow(clamp(score, 0.0, 1.0), max(falloffCurve, 0.05));
+float mp_concept(float concept, vec2 uv, vec3 rgb, vec3 opp) {
+    int c = int(floor(concept + 0.5));
+    if (c == 0) return 0.0;
+    vec3 hsv = fx_rgb2hsv(fx_srgb(rgb));
     float aspect = aurea.region.z / max(aurea.region.w, 1.0);
-    float sd = length((uv - promptPt) * vec2(aspect, 1.0));
-    float spatial = exp(-sd * sd /
-                        max(spatialRadius * 0.01, 0.05) /
-                        max(spatialRadius * 0.01, 0.05));
-    score *= mix(1.0, spatial, spatialFalloff * 0.01);
-    return score;
+    if (c == 1) {
+        vec2 rp = (uv - vec2(0.5, 0.52)) * vec2(aspect, 1.0);
+        return clamp(1.0 - length(rp) * 1.7, 0.0, 1.0) * 2.0 - 0.7;
+    }
+    if (c == 2) {  // skin: warm hue, moderate sat/value
+        float hueD = min(abs(hsv.x - 0.07), 1.0 - abs(hsv.x - 0.07));
+        return (smoothstep(0.09, 0.02, hueD) *
+                smoothstep(0.08, 0.25, hsv.y) *
+                smoothstep(0.12, 0.35, hsv.z)) * 2.2 - 0.7;
+    }
+    if (c == 3) {  // sky: blue, upper frame
+        return (smoothstep(0.02, 0.16, -opp.z) *
+                smoothstep(0.85, 0.25, uv.y) +
+                smoothstep(0.55, 0.9, opp.x) * 0.4) * 2.0 - 0.7;
+    }
+    if (c == 4)  // vegetation: green dominant
+        return smoothstep(0.0, 0.18, -opp.y) * 2.2 - 0.7;
+    if (c == 5)  // warm object
+        return smoothstep(0.0, 0.22, opp.y - opp.z) * 2.2 - 0.7;
+    if (c == 6) return smoothstep(0.45, 0.85, opp.x) * 2.2 - 0.7;
+    return smoothstep(0.45, 0.08, opp.x) * 2.2 - 0.7;
+}
+float mp_box(vec2 uv, vec2 a, vec2 b, float isActive) {
+    if (isActive < 0.5) return 0.0;
+    vec2 lo = min(a, b); vec2 hi = max(a, b);
+    vec2 centre = (lo + hi) * 0.5;
+    vec2 halfSize = (hi - lo) * 0.5 * scaleRectangles * 0.01;
+    vec2 d = abs(uv - centre) - halfSize;
+    float outside = length(max(d, vec2(0.0)));
+    float inside = min(max(d.x, d.y), 0.0);
+    return clamp(-(outside + inside) * 6.0, -1.2, 1.2);
 }
 vec4 aurea_main(vec2 uv) {
-    vec2 pts[6];
-    pts[0] = prompt1; pts[1] = prompt2; pts[2] = prompt3;
-    pts[3] = prompt4; pts[4] = prompt5; pts[5] = prompt6;
-    float modes[6];
-    modes[0] = prompt1Mode; modes[1] = prompt2Mode; modes[2] = prompt3Mode;
-    modes[3] = prompt4Mode; modes[4] = prompt5Mode; modes[5] = prompt6Mode;
-    for (int i = 0; i < 6; ++i) {
-        if (modes[i] > 0.5) {
-            mp_cols[i] = mp_sample(pts[i]);
-            mp_detail[i] = mp_detail_at(pts[i]);
-        } else {
-            mp_cols[i] = vec3(0.0);
-            mp_detail[i] = 0.0;
-        }
-    }
     vec4 orig = fx_straight(fx_src(uv));
-    float detail = mp_detail_at(uv);
-    float inc = 0.0; float exc = 0.0;
-    for (int i = 0; i < 6; ++i) {
-        int md = int(floor(modes[i] + 0.5));
-        if (md == 1) inc = max(inc, mp_score(orig.rgb, detail,
-                                             mp_cols[i], mp_detail[i],
-                                             pts[i], uv));
-        else if (md == 2) exc = max(exc, mp_score(orig.rgb, detail,
-                                                  mp_cols[i], mp_detail[i],
-                                                  pts[i], uv));
+    vec3 opp = mp_opp(orig.rgb);
+    vec3 fg = vec3(0.0); float fgW = 0.0;
+    float nearest = 10.0;
+    if (point1Mode > 0.5) { fg += mp_sample(point1); fgW += 1.0;
+        nearest = min(nearest, length(uv - point1)); }
+    if (point2Mode > 0.5) { fg += mp_sample(point2); fgW += 1.0;
+        nearest = min(nearest, length(uv - point2)); }
+    if (point3Mode > 0.5) { fg += mp_sample(point3); fgW += 1.0;
+        nearest = min(nearest, length(uv - point3)); }
+    if (point4Mode > 0.5) { fg += mp_sample(point4); fgW += 1.0;
+        nearest = min(nearest, length(uv - point4)); }
+    if (box1Active > 0.5) {
+        fg += mp_sample((box1A + box1B) * 0.5); fgW += 0.8;
     }
-    inc = clamp(inc * includeStrength * 0.01, 0.0, 1.0);
-    exc = clamp(exc * excludeStrength * 0.01, 0.0, 1.0);
-    float matte = inc * (1.0 - exc);
-    matte = pow(clamp(matte, 0.0, 1.0), max(matteGamma, 0.05));
-    matte = clamp((matte - 0.5) * (1.0 + matteContrast * 0.01) + 0.5,
-                  0.0, 1.0);
-    float lo = matteBlackClip * 0.01;
-    float hi = max(matteWhiteClip * 0.01, lo + 0.01);
-    matte = clamp((matte - lo) / (hi - lo), 0.0, 1.0);
-    if (invertMatte > 0.5) matte = 1.0 - matte;
-    matte += (fx_hash(fx_px(uv) + 4.0) - 0.5) *
-             ditherAmount * 0.002;
-    return vec4(orig.rgb, clamp(matte, 0.0, 1.0) * orig.a);
+    if (box2Active > 0.5) {
+        fg += mp_sample((box2A + box2B) * 0.5); fgW += 0.8;
+    }
+    vec3 bg = mp_sample(vec2(0.04, 0.04)) + mp_sample(vec2(0.96, 0.04)) +
+              mp_sample(vec2(0.04, 0.96)) + mp_sample(vec2(0.96, 0.96));
+    float bgW = 4.0;
+    if (negative1Active > 0.5) { bg += mp_sample(negative1) * 2.0;
+        bgW += 2.0; }
+    if (negative2Active > 0.5) { bg += mp_sample(negative2) * 2.0;
+        bgW += 2.0; }
+    bg /= bgW;
+    float score = 0.0;
+    if (fgW > 0.01) {
+        fg /= fgW;
+        vec3 wgt = vec3(1.4, 2.6, 2.6);
+        float dFg = length((opp - fg) * wgt);
+        float dBg = length((opp - bg) * wgt);
+        float tol = 0.10 + tolerance * 0.006;
+        score += (dBg - dFg) / tol;
+        vec4 blurC = fx_blur_src(uv, 5.0, 12);
+        float detail = abs(opp.x - mp_opp(fx_straight(blurC).rgb).x);
+        score -= detail * textureWeight * 0.06;
+    }
+    float spatial = exp(-nearest * nearest /
+                        max(0.02 + (1.0 - spatialFalloff * 0.01) * 0.35,
+                            0.01));
+    if (fgW > 0.01) score += (spatial - 0.45) * spatialFalloff * 0.045;
+    if (multiple < 0.5) score += (spatial - 0.5) * 1.2;
+    score += mp_box(uv, box1A, box1B, box1Active);
+    score += mp_box(uv, box2A, box2B, box2Active);
+    score += mp_concept(textPrompt1, uv, orig.rgb, opp) *
+             textStrength1 * 0.022;
+    score += mp_concept(textPrompt2, uv, orig.rgb, opp) *
+             textStrength2 * 0.022;
+    score += mp_concept(textPrompt3, uv, orig.rgb, opp) *
+             textStrength3 * 0.022;
+    score -= (detectionThreshold - 25.0) * 0.022;
+    float k = 2.6 - softness * 0.018;
+    float matte = 1.0 / (1.0 + exp(-score * max(k, 0.4)));
+    float conf = clamp(abs(matte - 0.5) * 2.0, 0.0, 1.0);
+    return vec4(matte, conf, spatial, orig.a);
 }

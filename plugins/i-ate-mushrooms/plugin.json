@@ -1,362 +1,374 @@
 {
   "aureaPlugin": 3.1,
   "id": "community.blace-plugins.i-ate-mushrooms",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "author": "aurea-plugins (independent implementation)",
   "name": {
     "en": "I Ate Mushrooms",
     "pt-BR": "I Ate Mushrooms"
   },
   "description": {
-    "en": "Psychedelic trip look: cycling hue and palette remap, kaleidoscope folding, breathing and swirl warp, melting drips, echo trails, RGB split, glow, grain and a pulsing vignette, animated over time. Independent counterpart of the Blace Plugins tool \"I Ate Mushrooms\" for AUREA, written from scratch (own maths, presets and look; no original code, presets or assets). Not affiliated with or endorsed by Blace Plugins.",
-    "pt-BR": "Psychedelic trip look: cycling hue and palette remap, kaleidoscope folding, breathing and swirl warp, melting drips, echo trails, RGB split, glow, grain and a pulsing vignette, animated over time. Equivalente independente da ferramenta \"I Ate Mushrooms\" da Blace Plugins para o AUREA, escrito do zero (matematica, presets e visual proprios). Sem vinculo com a Blace Plugins."
+    "en": "Generates bizarre, hypnotic, loopable morphing imagery from mixed ingredient classes and loopable noise, with Variety, Content/Noise sliders, resolution and interpolation modes. Shader approximation only - no AI model runs in AUREA. Independent counterpart of the Blace Plugins tool \"I Ate Mushrooms\" for AUREA, written from scratch (own maths, presets and look; no original code, presets or assets). Not affiliated with or endorsed by Blace Plugins.",
+    "pt-BR": "Generates bizarre, hypnotic, loopable morphing imagery from mixed ingredient classes and loopable noise, with Variety, Content/Noise sliders, resolution and interpolation modes. Shader approximation only - no AI model runs in AUREA. Equivalente independente da ferramenta \"I Ate Mushrooms\" da Blace Plugins para o AUREA, escrito do zero (matematica, presets e visual proprios). Sem vinculo com a Blace Plugins."
   },
   "category": "Blace Stylize",
   "kind": "shader",
   "params": [
     {
-      "id": "timeSpeed",
-      "type": "float",
-      "label": "Time Speed (%)",
-      "default": 100,
-      "min": 0,
-      "max": 400
+      "id": "mode",
+      "type": "enum",
+      "label": "Mode",
+      "options": [
+        "Generated",
+        "Neural Transition",
+        "Frame Interpolation",
+        "Text-to-Image"
+      ],
+      "default": 0
     },
     {
-      "id": "timeOffset",
-      "type": "float",
-      "label": "Time Offset (s)",
-      "default": 0,
-      "min": -60,
-      "max": 60
+      "id": "class1",
+      "type": "enum",
+      "label": "Ingredients > Class 1",
+      "options": [
+        "Animal",
+        "Bird",
+        "Landscape",
+        "Food",
+        "Object",
+        "Abstract",
+        "Underwater",
+        "Botanical"
+      ],
+      "default": 0
     },
     {
-      "id": "hueCycleSpeed",
+      "id": "influence1",
       "type": "float",
-      "label": "Hue Cycle Speed (%)",
-      "default": 25,
-      "min": -200,
-      "max": 200
-    },
-    {
-      "id": "hueCycleAmount",
-      "type": "float",
-      "label": "Hue Cycle Amount (%)",
+      "label": "Class 1 Influence (%)",
       "default": 70,
       "min": 0,
       "max": 100
     },
     {
-      "id": "paletteGradient",
-      "type": "gradient",
-      "label": "Palette Gradient"
+      "id": "class2",
+      "type": "enum",
+      "label": "Ingredients > Class 2",
+      "options": [
+        "Animal",
+        "Bird",
+        "Landscape",
+        "Food",
+        "Object",
+        "Abstract",
+        "Underwater",
+        "Botanical"
+      ],
+      "default": 5
     },
     {
-      "id": "paletteAmount",
+      "id": "influence2",
       "type": "float",
-      "label": "Palette Remap (%)",
+      "label": "Class 2 Influence (%)",
+      "default": 45,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "class3",
+      "type": "enum",
+      "label": "Ingredients > Class 3",
+      "options": [
+        "Animal",
+        "Bird",
+        "Landscape",
+        "Food",
+        "Object",
+        "Abstract",
+        "Underwater",
+        "Botanical"
+      ],
+      "default": 2
+    },
+    {
+      "id": "influence3",
+      "type": "float",
+      "label": "Class 3 Influence (%)",
+      "default": 25,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "class4",
+      "type": "enum",
+      "label": "Ingredients > Class 4",
+      "options": [
+        "Animal",
+        "Bird",
+        "Landscape",
+        "Food",
+        "Object",
+        "Abstract",
+        "Underwater",
+        "Botanical"
+      ],
+      "default": 7
+    },
+    {
+      "id": "influence4",
+      "type": "float",
+      "label": "Class 4 Influence (%)",
       "default": 0,
       "min": 0,
       "max": 100
     },
     {
-      "id": "kaleidoSegments",
-      "type": "int",
-      "label": "Kaleidoscope Segments",
-      "default": 6,
-      "min": 0,
-      "max": 24
+      "id": "noiseType",
+      "type": "enum",
+      "label": "Noise",
+      "options": [
+        "Generated",
+        "Custom Layer"
+      ],
+      "default": 0
     },
     {
-      "id": "kaleidoAmount",
+      "id": "customNoise",
+      "type": "layerImage",
+      "label": "Custom Noise Layer"
+    },
+    {
+      "id": "noiseOffset",
+      "type": "angle",
+      "label": "Noise Offset (deg, loops)",
+      "default": 0,
+      "min": -180,
+      "max": 180
+    },
+    {
+      "id": "animationSpeed",
       "type": "float",
-      "label": "Kaleidoscope Amount (%)",
+      "label": "Animation Speed",
+      "default": 0.25,
+      "min": 0,
+      "max": 2.0
+    },
+    {
+      "id": "seed",
+      "type": "int",
+      "label": "Seed",
+      "default": 11,
+      "min": 0,
+      "max": 9999
+    },
+    {
+      "id": "noiseStrength",
+      "type": "float",
+      "label": "Noise Strength (%)",
       "default": 55,
       "min": 0,
       "max": 100
     },
     {
-      "id": "kaleidoRotation",
-      "type": "angle",
-      "label": "Kaleidoscope Rotation",
-      "default": 0,
-      "min": -360,
-      "max": 360
+      "id": "resolution",
+      "type": "enum",
+      "label": "Resolution",
+      "options": [
+        "Low",
+        "Medium",
+        "High",
+        "Full"
+      ],
+      "default": 2
     },
     {
-      "id": "kaleidoSpin",
+      "id": "variety",
       "type": "float",
-      "label": "Kaleidoscope Spin (%)",
-      "default": 12,
-      "min": -200,
-      "max": 200
+      "label": "Variety (%)",
+      "default": 55,
+      "min": 0,
+      "max": 100
     },
     {
-      "id": "kaleidoZoom",
+      "id": "contentMultiplicator",
       "type": "float",
-      "label": "Kaleidoscope Zoom (%)",
+      "label": "Content Multiplicator",
+      "default": 1.0,
+      "min": 0.2,
+      "max": 2.5
+    },
+    {
+      "id": "contentAddition",
+      "type": "float",
+      "label": "Content Addition",
+      "default": 0.0,
+      "min": -1.0,
+      "max": 1.0
+    },
+    {
+      "id": "noiseMultiplicator",
+      "type": "float",
+      "label": "Noise Multiplicator",
+      "default": 1.0,
+      "min": 0.2,
+      "max": 2.5
+    },
+    {
+      "id": "noiseAddition",
+      "type": "float",
+      "label": "Noise Addition",
+      "default": 0.0,
+      "min": -1.0,
+      "max": 1.0
+    },
+    {
+      "id": "scaling",
+      "type": "float",
+      "label": "Scaling (%)",
       "default": 100,
-      "min": 25,
-      "max": 300
+      "min": 40,
+      "max": 220
     },
     {
-      "id": "kaleidoMirror",
-      "type": "bool",
-      "label": "Kaleidoscope Mirror",
-      "default": true
-    },
-    {
-      "id": "breathingAmount",
-      "type": "float",
-      "label": "Breathing Amount (%)",
-      "default": 35,
-      "min": 0,
-      "max": 100
-    },
-    {
-      "id": "breathingSpeed",
-      "type": "float",
-      "label": "Breathing Speed (%)",
-      "default": 60,
-      "min": 0,
-      "max": 300
-    },
-    {
-      "id": "breathingPhase",
-      "type": "float",
-      "label": "Breathing Phase (%)",
-      "default": 0,
-      "min": 0,
-      "max": 100
-    },
-    {
-      "id": "zoomPulse",
-      "type": "float",
-      "label": "Zoom Pulse (%)",
-      "default": 18,
-      "min": 0,
-      "max": 100
-    },
-    {
-      "id": "rotationWobble",
-      "type": "float",
-      "label": "Rotation Wobble (deg)",
-      "default": 3,
-      "min": 0,
-      "max": 45
-    },
-    {
-      "id": "warpAmount",
-      "type": "float",
-      "label": "Warp Amount (px)",
-      "default": 26,
-      "min": 0,
-      "max": 120
-    },
-    {
-      "id": "warpScale",
-      "type": "float",
-      "label": "Warp Scale (%)",
-      "default": 35,
-      "min": 1,
-      "max": 200
-    },
-    {
-      "id": "warpSpeed",
-      "type": "float",
-      "label": "Warp Speed (%)",
-      "default": 50,
-      "min": 0,
-      "max": 300
-    },
-    {
-      "id": "warpOctaves",
-      "type": "int",
-      "label": "Warp Detail (octaves)",
-      "default": 3,
-      "min": 1,
-      "max": 6
-    },
-    {
-      "id": "swirlAmount",
-      "type": "float",
-      "label": "Swirl Amount (deg)",
-      "default": 18,
-      "min": -180,
-      "max": 180
-    },
-    {
-      "id": "meltAmount",
-      "type": "float",
-      "label": "Melt Amount (px)",
-      "default": 0,
-      "min": 0,
-      "max": 160
-    },
-    {
-      "id": "meltSpeed",
-      "type": "float",
-      "label": "Melt Speed (%)",
-      "default": 40,
-      "min": 0,
-      "max": 300
-    },
-    {
-      "id": "echoCount",
-      "type": "int",
-      "label": "Echo Trails",
-      "default": 5,
-      "min": 0,
-      "max": 8
-    },
-    {
-      "id": "echoAmount",
-      "type": "float",
-      "label": "Echo Amount (%)",
-      "default": 55,
-      "min": 0,
-      "max": 100
-    },
-    {
-      "id": "echoZoom",
-      "type": "float",
-      "label": "Echo Zoom (%)",
-      "default": 6,
-      "min": -50,
-      "max": 50
-    },
-    {
-      "id": "echoRotation",
-      "type": "angle",
-      "label": "Echo Rotation",
-      "default": 4,
-      "min": -360,
-      "max": 360
-    },
-    {
-      "id": "echoHueShift",
-      "type": "float",
-      "label": "Echo Hue Shift (deg)",
-      "default": 18,
-      "min": -180,
-      "max": 180
-    },
-    {
-      "id": "trailsFade",
-      "type": "float",
-      "label": "Trails Fade (%)",
-      "default": 65,
-      "min": 0,
-      "max": 100
-    },
-    {
-      "id": "rgbSplit",
-      "type": "float",
-      "label": "RGB Split (px)",
-      "default": 6,
-      "min": 0,
-      "max": 60
-    },
-    {
-      "id": "rgbAngle",
-      "type": "angle",
-      "label": "RGB Split Angle",
-      "default": 0,
-      "min": -360,
-      "max": 360
-    },
-    {
-      "id": "rgbPulse",
-      "type": "float",
-      "label": "RGB Pulse (%)",
-      "default": 35,
-      "min": 0,
-      "max": 100
-    },
-    {
-      "id": "center",
+      "id": "offsetPoint",
       "type": "point",
-      "label": "Centre",
+      "label": "Offset",
       "default": [
         0.5,
         0.5
       ]
     },
     {
-      "id": "posterizeLevels",
-      "type": "int",
-      "label": "Posterize Levels",
-      "default": 0,
-      "min": 0,
-      "max": 32
+      "id": "interpolation",
+      "type": "enum",
+      "label": "Interpolation",
+      "options": [
+        "Nearest",
+        "Bilinear",
+        "Bicubic"
+      ],
+      "default": 1
     },
     {
-      "id": "posterizeAmount",
+      "id": "superresolution",
+      "type": "bool",
+      "label": "Use Superresolution",
+      "default": true
+    },
+    {
+      "id": "detailAmount",
       "type": "float",
-      "label": "Posterize Amount (%)",
-      "default": 60,
+      "label": "Detail Amount (%)",
+      "default": 45,
       "min": 0,
       "max": 100
     },
     {
-      "id": "invertPulse",
+      "id": "automaticKeying",
+      "type": "bool",
+      "label": "Automatic Keying",
+      "default": false
+    },
+    {
+      "id": "keyThreshold",
       "type": "float",
-      "label": "Invert Pulse (%)",
-      "default": 0,
+      "label": "Key Threshold (%)",
+      "default": 35,
+      "min": 0,
+      "max": 90
+    },
+    {
+      "id": "keySoftness",
+      "type": "float",
+      "label": "Key Softness (%)",
+      "default": 25,
+      "min": 1,
+      "max": 80
+    },
+    {
+      "id": "sourceAmount",
+      "type": "float",
+      "label": "Source Footage (%)",
+      "default": 18,
       "min": 0,
       "max": 100
     },
     {
-      "id": "invertSpeed",
+      "id": "sourceWarp",
       "type": "float",
-      "label": "Invert Pulse Speed (%)",
-      "default": 50,
+      "label": "Source Warp (%)",
+      "default": 45,
       "min": 0,
-      "max": 300
+      "max": 100
+    },
+    {
+      "id": "paletteGradient",
+      "type": "gradient",
+      "label": "Palette"
+    },
+    {
+      "id": "paletteAmount",
+      "type": "float",
+      "label": "Palette Amount (%)",
+      "default": 35,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "colourCycle",
+      "type": "float",
+      "label": "Colour Cycle (deg)",
+      "default": 0,
+      "min": -180,
+      "max": 180
+    },
+    {
+      "id": "bands",
+      "type": "float",
+      "label": "Colour Bands",
+      "default": 0,
+      "min": 0,
+      "max": 16
+    },
+    {
+      "id": "warpAmount",
+      "type": "float",
+      "label": "Latent Warp (%)",
+      "default": 55,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "warpScale",
+      "type": "float",
+      "label": "Latent Warp Scale",
+      "default": 2.2,
+      "min": 0.5,
+      "max": 6.0
     },
     {
       "id": "glowAmount",
       "type": "float",
-      "label": "Glow Amount (%)",
-      "default": 45,
+      "label": "Glow (%)",
+      "default": 22,
       "min": 0,
-      "max": 250
+      "max": 100
     },
     {
       "id": "glowThreshold",
       "type": "float",
       "label": "Glow Threshold (%)",
-      "default": 42,
+      "default": 55,
       "min": 0,
-      "max": 100
-    },
-    {
-      "id": "glowRadius",
-      "type": "float",
-      "label": "Glow Radius (px)",
-      "default": 46,
-      "min": 0,
-      "max": 140
-    },
-    {
-      "id": "glowQuality",
-      "type": "enum",
-      "label": "Glow Quality",
-      "options": [
-        "Low",
-        "Medium",
-        "High",
-        "Ultra"
-      ],
-      "default": 1
+      "max": 95
     },
     {
       "id": "grainAmount",
       "type": "float",
-      "label": "Grain Amount (%)",
-      "default": 14,
+      "label": "Grain (%)",
+      "default": 8,
       "min": 0,
-      "max": 100
+      "max": 60
     },
     {
       "id": "grainSize",
@@ -364,69 +376,39 @@
       "label": "Grain Size (px)",
       "default": 1.6,
       "min": 0.5,
-      "max": 8
+      "max": 5.0
     },
     {
       "id": "vignetteAmount",
       "type": "float",
-      "label": "Vignette Amount (%)",
-      "default": 35,
+      "label": "Vignette (%)",
+      "default": 18,
       "min": 0,
-      "max": 100
-    },
-    {
-      "id": "vignetteSize",
-      "type": "float",
-      "label": "Vignette Size (%)",
-      "default": 80,
-      "min": 10,
-      "max": 180
-    },
-    {
-      "id": "vignettePulse",
-      "type": "float",
-      "label": "Vignette Pulse (%)",
-      "default": 50,
-      "min": 0,
-      "max": 100
-    },
-    {
-      "id": "vignetteColor",
-      "type": "color",
-      "label": "Vignette Colour",
-      "default": "#12041F"
-    },
-    {
-      "id": "seed",
-      "type": "int",
-      "label": "Random Seed",
-      "default": 3,
-      "min": 0,
-      "max": 100000
+      "max": 80
     },
     {
       "id": "brightness",
       "type": "float",
       "label": "Brightness (%)",
-      "default": 5,
-      "min": -100,
-      "max": 100
+      "default": 0,
+      "min": -50,
+      "max": 50
     },
     {
       "id": "contrast",
       "type": "float",
       "label": "Contrast (%)",
-      "default": 15,
-      "min": -100,
-      "max": 200
+      "default": 0,
+      "min": -50,
+      "max": 100
     },
     {
       "id": "saturation",
       "type": "float",
       "label": "Saturation (%)",
-      "default": 145,
+      "default": 100,
       "min": 0,
-      "max": 300
+      "max": 200
     },
     {
       "id": "hueShift",
@@ -441,24 +423,24 @@
       "type": "float",
       "label": "Gamma",
       "default": 1.0,
-      "min": 0.2,
-      "max": 3.0
+      "min": 0.5,
+      "max": 2.0
     },
     {
       "id": "temperature",
       "type": "float",
       "label": "Temperature (%)",
       "default": 0,
-      "min": -100,
-      "max": 100
+      "min": -50,
+      "max": 50
     },
     {
       "id": "tintShift",
       "type": "float",
       "label": "Tint (%)",
       "default": 0,
-      "min": -100,
-      "max": 100
+      "min": -50,
+      "max": 50
     },
     {
       "id": "blendMode",
@@ -502,60 +484,52 @@
       "id": "default",
       "name": "Default",
       "set": {
-        "timeSpeed": 100,
-        "timeOffset": 0,
-        "hueCycleSpeed": 25,
-        "hueCycleAmount": 70,
-        "paletteAmount": 0,
-        "kaleidoSegments": 6,
-        "kaleidoAmount": 55,
-        "kaleidoRotation": 0,
-        "kaleidoSpin": 12,
-        "kaleidoZoom": 100,
-        "kaleidoMirror": true,
-        "breathingAmount": 35,
-        "breathingSpeed": 60,
-        "breathingPhase": 0,
-        "zoomPulse": 18,
-        "rotationWobble": 3,
-        "warpAmount": 26,
-        "warpScale": 35,
-        "warpSpeed": 50,
-        "warpOctaves": 3,
-        "swirlAmount": 18,
-        "meltAmount": 0,
-        "meltSpeed": 40,
-        "echoCount": 5,
-        "echoAmount": 55,
-        "echoZoom": 6,
-        "echoRotation": 4,
-        "echoHueShift": 18,
-        "trailsFade": 65,
-        "rgbSplit": 6,
-        "rgbAngle": 0,
-        "rgbPulse": 35,
-        "center": [
+        "mode": 0,
+        "class1": 0,
+        "influence1": 70,
+        "class2": 5,
+        "influence2": 45,
+        "class3": 2,
+        "influence3": 25,
+        "class4": 7,
+        "influence4": 0,
+        "noiseType": 0,
+        "noiseOffset": 0,
+        "animationSpeed": 0.25,
+        "seed": 11,
+        "noiseStrength": 55,
+        "resolution": 2,
+        "variety": 55,
+        "contentMultiplicator": 1.0,
+        "contentAddition": 0.0,
+        "noiseMultiplicator": 1.0,
+        "noiseAddition": 0.0,
+        "scaling": 100,
+        "offsetPoint": [
           0.5,
           0.5
         ],
-        "posterizeLevels": 0,
-        "posterizeAmount": 60,
-        "invertPulse": 0,
-        "invertSpeed": 50,
-        "glowAmount": 45,
-        "glowThreshold": 42,
-        "glowRadius": 46,
-        "glowQuality": 1,
-        "grainAmount": 14,
+        "interpolation": 1,
+        "superresolution": true,
+        "detailAmount": 45,
+        "automaticKeying": false,
+        "keyThreshold": 35,
+        "keySoftness": 25,
+        "sourceAmount": 18,
+        "sourceWarp": 45,
+        "paletteAmount": 35,
+        "colourCycle": 0,
+        "bands": 0,
+        "warpAmount": 55,
+        "warpScale": 2.2,
+        "glowAmount": 22,
+        "glowThreshold": 55,
+        "grainAmount": 8,
         "grainSize": 1.6,
-        "vignetteAmount": 35,
-        "vignetteSize": 80,
-        "vignettePulse": 50,
-        "vignetteColor": "#12041F",
-        "seed": 3,
-        "brightness": 5,
-        "contrast": 15,
-        "saturation": 145,
+        "vignetteAmount": 18,
+        "brightness": 0,
+        "contrast": 0,
+        "saturation": 100,
         "hueShift": 0,
         "gamma": 1.0,
         "temperature": 0,
@@ -566,157 +540,146 @@
       }
     },
     {
-      "id": "gentle-trip",
-      "name": "Gentle Trip",
+      "id": "animal-dream",
+      "name": "Animal Dream",
       "set": {
-        "kaleidoAmount": 25,
-        "warpAmount": 12,
-        "saturation": 125,
-        "echoCount": 3,
-        "breathingAmount": 20,
-        "glowAmount": 25
+        "class1": 0,
+        "influence1": 85,
+        "class2": 7,
+        "influence2": 35,
+        "variety": 45
       }
     },
     {
-      "id": "full-kaleidoscope",
-      "name": "Full Kaleidoscope",
+      "id": "bird-fusion",
+      "name": "Bird Fusion",
       "set": {
-        "kaleidoSegments": 12,
-        "kaleidoAmount": 100,
-        "warpAmount": 10,
-        "echoAmount": 30,
-        "kaleidoSpin": 30
+        "class1": 1,
+        "influence1": 80,
+        "class2": 6,
+        "influence2": 40,
+        "colourCycle": 40
       }
     },
     {
-      "id": "melting-walls",
-      "name": "Melting Walls",
+      "id": "landscape-trip",
+      "name": "Landscape Trip",
       "set": {
-        "kaleidoAmount": 0,
-        "warpAmount": 70,
-        "warpScale": 18,
-        "warpSpeed": 35,
-        "breathingAmount": 55,
-        "meltAmount": 70,
-        "meltSpeed": 55
+        "class1": 2,
+        "influence1": 85,
+        "class2": 5,
+        "influence2": 30,
+        "animationSpeed": 0.12
       }
     },
     {
-      "id": "echo-chamber",
-      "name": "Echo Chamber",
+      "id": "food-hallucination",
+      "name": "Food Hallucination",
       "set": {
-        "echoCount": 8,
-        "echoAmount": 85,
-        "echoZoom": 10,
-        "echoRotation": 9,
-        "echoHueShift": 45,
-        "kaleidoAmount": 20
+        "class1": 3,
+        "influence1": 80,
+        "class2": 0,
+        "influence2": 45,
+        "variety": 70
       }
     },
     {
-      "id": "acid-rainbow",
-      "name": "Acid Rainbow",
+      "id": "abstract-corners",
+      "name": "Abstract Corners",
       "set": {
-        "hueCycleSpeed": 90,
-        "saturation": 210,
-        "contrast": 30,
-        "rgbSplit": 14,
-        "paletteAmount": 35,
-        "glowAmount": 70
+        "class1": 5,
+        "influence1": 90,
+        "class2": 4,
+        "influence2": 50,
+        "contentMultiplicator": 1.6,
+        "noiseMultiplicator": 1.5
       }
     },
     {
-      "id": "slow-breathing",
-      "name": "Slow Breathing",
+      "id": "underwater-botanical",
+      "name": "Underwater Botanical",
       "set": {
-        "timeSpeed": 45,
-        "breathingAmount": 70,
-        "breathingSpeed": 35,
-        "hueCycleSpeed": 10,
-        "vignettePulse": 80,
-        "zoomPulse": 30
+        "class1": 6,
+        "influence1": 75,
+        "class2": 7,
+        "influence2": 55,
+        "colourCycle": -50
       }
     },
     {
-      "id": "fractal-bloom",
-      "name": "Fractal Bloom",
+      "id": "neural-transition",
+      "name": "Neural Transition",
       "set": {
-        "kaleidoSegments": 8,
-        "kaleidoAmount": 85,
-        "echoCount": 6,
-        "echoZoom": -8,
-        "saturation": 175,
-        "swirlAmount": 55
+        "mode": 1,
+        "sourceAmount": 65,
+        "sourceWarp": 70,
+        "paletteAmount": 55
       }
     },
     {
-      "id": "poster-trip",
-      "name": "Poster Trip",
+      "id": "frame-melt",
+      "name": "Frame Melt",
       "set": {
-        "posterizeLevels": 6,
-        "posterizeAmount": 90,
-        "saturation": 190,
-        "kaleidoAmount": 35,
-        "grainAmount": 30
+        "mode": 2,
+        "sourceAmount": 80,
+        "sourceWarp": 85,
+        "animationSpeed": 0.5
       }
     },
     {
-      "id": "invert-strobe",
-      "name": "Invert Strobe",
+      "id": "text-prompt-look",
+      "name": "Text Prompt Look",
       "set": {
-        "invertPulse": 65,
-        "invertSpeed": 110,
-        "rgbSplit": 18,
-        "rgbPulse": 80,
-        "contrast": 35
+        "mode": 3,
+        "class1": 0,
+        "influence1": 95,
+        "influence2": 10,
+        "influence3": 0,
+        "automaticKeying": true
       }
     },
     {
-      "id": "deep-swirl",
-      "name": "Deep Swirl",
+      "id": "blocky-low-res",
+      "name": "Blocky Low Res",
       "set": {
-        "swirlAmount": 120,
-        "kaleidoAmount": 15,
-        "warpAmount": 45,
-        "echoCount": 7,
-        "echoRotation": -12
+        "resolution": 0,
+        "interpolation": 0,
+        "superresolution": false,
+        "scaling": 130
       }
     },
     {
-      "id": "palette-dream",
-      "name": "Palette Dream",
+      "id": "smooth-superres",
+      "name": "Smooth Superres",
       "set": {
-        "paletteAmount": 75,
-        "hueCycleAmount": 30,
-        "saturation": 130,
-        "glowAmount": 80,
-        "vignetteColor": "#1F0530"
+        "resolution": 1,
+        "interpolation": 2,
+        "detailAmount": 75,
+        "glowAmount": 35
       }
     },
     {
       "id": "microdose",
       "name": "Microdose",
       "set": {
-        "amount": 55,
-        "kaleidoAmount": 12,
-        "warpAmount": 8,
-        "saturation": 118,
-        "breathingAmount": 18,
-        "echoCount": 2
+        "variety": 25,
+        "noiseStrength": 25,
+        "sourceAmount": 45,
+        "glowAmount": 10,
+        "animationSpeed": 0.1
       }
     },
     {
       "id": "overdose",
       "name": "Overdose",
       "set": {
-        "kaleidoSegments": 16,
-        "kaleidoAmount": 100,
-        "warpAmount": 85,
-        "meltAmount": 90,
-        "hueCycleSpeed": 140,
-        "saturation": 240,
-        "invertPulse": 35,
-        "glowAmount": 110
+        "variety": 95,
+        "noiseStrength": 95,
+        "contentMultiplicator": 2.0,
+        "noiseMultiplicator": 2.0,
+        "bands": 9,
+        "animationSpeed": 0.8,
+        "glowAmount": 45
       }
     }
   ],
@@ -729,17 +692,8 @@
       "shader": "pass2.frag",
       "inputs": {
         "fxa": "fxa"
-      },
-      "target": "fxb",
-      "scale": 0.25
-    },
-    {
-      "shader": "pass3.frag",
-      "inputs": {
-        "fxa": "fxa",
-        "fxb": "fxb"
       }
     }
   ],
-  "margin": 220
+  "margin": 64
 }

@@ -1,0 +1,296 @@
+{
+  "aureaPlugin": 3.1,
+  "id": "community.extrabite.gifgun",
+  "version": "1.0.0",
+  "author": "aurea-plugins (independent implementation)",
+  "name": {
+    "en": "GifGun",
+    "pt-BR": "GifGun"
+  },
+  "description": {
+    "en": "One-click GIF export prep: resize, fps, colours, compression, loop, alpha, target size, presets and a batch queue. Independent implementation for AUREA; not affiliated with Extrabite.",
+    "pt-BR": "One-click GIF export prep: resize, fps, colours, compression, loop, alpha, target size, presets and a batch queue. Independent implementation for AUREA; not affiliated with Extrabite."
+  },
+  "category": "Extrabite Tools",
+  "kind": "panel",
+  "script": "main.js",
+  "permissions": {
+    "clipboard": true
+  },
+  "ui": {
+    "panels": [
+      {
+        "id": "main",
+        "title": "GifGun",
+        "icon": "film",
+        "placement": [
+          "editor.panel"
+        ],
+        "controls": [
+          {
+            "id": "gifExportBtn",
+            "type": "button",
+            "label": "Export GIF",
+            "onClick": "gifExport",
+            "style": "primary"
+          },
+          {
+            "id": "gifStatus",
+            "type": "label",
+            "text": "Set width and fps, then Export."
+          },
+          {
+            "id": "gifTabs",
+            "type": "tabs",
+            "children": [
+              {
+                "id": "gifTabSet",
+                "type": "section",
+                "title": "Settings",
+                "collapsed": false,
+                "children": [
+                  {
+                    "id": "gifFormat",
+                    "type": "choice",
+                    "label": "Format",
+                    "options": [
+                      "GIF",
+                      "WEBP",
+                      "WEBM",
+                      "MP4"
+                    ],
+                    "default": 0
+                  },
+                  {
+                    "id": "gifWidth",
+                    "type": "ruler",
+                    "label": "Resize to Width",
+                    "default": 800,
+                    "unit": "px",
+                    "step": 10,
+                    "min": 64,
+                    "max": 3840
+                  },
+                  {
+                    "id": "gifFps",
+                    "type": "ruler",
+                    "label": "Frame Rate",
+                    "default": 15,
+                    "unit": "fps",
+                    "step": 1,
+                    "min": 1,
+                    "max": 60
+                  },
+                  {
+                    "id": "gifColors",
+                    "type": "ruler",
+                    "label": "Max Colours",
+                    "default": 256,
+                    "unit": "",
+                    "step": 1,
+                    "min": 2,
+                    "max": 256
+                  },
+                  {
+                    "id": "gifCompression",
+                    "type": "slider",
+                    "label": "Compression",
+                    "default": 30,
+                    "min": 0,
+                    "max": 100,
+                    "unit": "%",
+                    "step": 1
+                  },
+                  {
+                    "id": "gifLoop",
+                    "type": "toggle",
+                    "label": "Loop Forever",
+                    "default": true
+                  },
+                  {
+                    "id": "gifAlpha",
+                    "type": "toggle",
+                    "label": "Alpha Matte",
+                    "default": false
+                  },
+                  {
+                    "id": "gifTarget",
+                    "type": "ruler",
+                    "label": "Target Size",
+                    "default": 2,
+                    "unit": "MB",
+                    "step": 0.5,
+                    "min": 0,
+                    "max": 50
+                  },
+                  {
+                    "id": "gifFolder",
+                    "type": "text",
+                    "label": "Output Folder",
+                    "default": "Exports",
+                    "placeholder": "",
+                    "multiline": false,
+                    "maxLength": 2000
+                  },
+                  {
+                    "id": "gifNameTpl",
+                    "type": "text",
+                    "label": "Name Template",
+                    "default": "$comp",
+                    "placeholder": "",
+                    "multiline": false,
+                    "maxLength": 2000
+                  },
+                  {
+                    "id": "gifRow1",
+                    "type": "row",
+                    "children": [
+                      {
+                        "id": "gifPreviewBtn",
+                        "type": "button",
+                        "label": "Preview + Estimate",
+                        "onClick": "gifPreview",
+                        "style": "secondary"
+                      },
+                      {
+                        "id": "gifJsonBtn",
+                        "type": "button",
+                        "label": "Copy Settings JSON",
+                        "onClick": "gifExportJson",
+                        "style": "secondary"
+                      }
+                    ]
+                  },
+                  {
+                    "id": "gifSnap",
+                    "type": "image",
+                    "label": "Preview",
+                    "aspect": 1.777
+                  }
+                ]
+              },
+              {
+                "id": "gifTabPreset",
+                "type": "section",
+                "title": "Presets",
+                "collapsed": false,
+                "children": [
+                  {
+                    "id": "gifRow2",
+                    "type": "row",
+                    "children": [
+                      {
+                        "id": "gifWebBtn",
+                        "type": "button",
+                        "label": "Web Banner",
+                        "onClick": "gifPresetWeb",
+                        "style": "secondary"
+                      },
+                      {
+                        "id": "gifSocialBtn",
+                        "type": "button",
+                        "label": "Social",
+                        "onClick": "gifPresetSocial",
+                        "style": "secondary"
+                      },
+                      {
+                        "id": "gifTinyBtn",
+                        "type": "button",
+                        "label": "Tiny",
+                        "onClick": "gifPresetTiny",
+                        "style": "secondary"
+                      }
+                    ]
+                  },
+                  {
+                    "id": "gifPresetName",
+                    "type": "text",
+                    "label": "Preset Name",
+                    "default": "",
+                    "placeholder": "e.g. Client GIF",
+                    "multiline": false,
+                    "maxLength": 2000
+                  },
+                  {
+                    "id": "gifRow3",
+                    "type": "row",
+                    "children": [
+                      {
+                        "id": "gifSavePresetBtn",
+                        "type": "button",
+                        "label": "Save Preset",
+                        "onClick": "gifSavePreset",
+                        "style": "secondary"
+                      },
+                      {
+                        "id": "gifDelPresetBtn",
+                        "type": "button",
+                        "label": "Delete Picked",
+                        "onClick": "gifDeletePreset",
+                        "style": "secondary"
+                      }
+                    ]
+                  },
+                  {
+                    "id": "gifPresets",
+                    "type": "list",
+                    "label": "Saved Presets",
+                    "items": [],
+                    "onSelect": "gifLoadPreset"
+                  },
+                  {
+                    "id": "gifJson",
+                    "type": "text",
+                    "label": "Settings JSON",
+                    "default": "",
+                    "placeholder": "",
+                    "multiline": true,
+                    "maxLength": 2000
+                  }
+                ]
+              },
+              {
+                "id": "gifTabQueue",
+                "type": "section",
+                "title": "Queue",
+                "collapsed": false,
+                "children": [
+                  {
+                    "id": "gifQueue",
+                    "type": "list",
+                    "label": "Export Queue",
+                    "items": []
+                  },
+                  {
+                    "id": "gifClearBtn",
+                    "type": "button",
+                    "label": "Clear Queue",
+                    "onClick": "gifClearQueue",
+                    "style": "secondary"
+                  }
+                ]
+              }
+            ]
+          }
+        ],
+        "onOpen": "gifOpen"
+      }
+    ],
+    "actions": [
+      {
+        "id": "openMenu",
+        "title": "GifGun",
+        "icon": "film",
+        "placement": "editor.menu",
+        "panel": "main"
+      },
+      {
+        "id": "openToolbar",
+        "title": "GifGun",
+        "icon": "film",
+        "placement": "layer.toolbar",
+        "panel": "main"
+      }
+    ]
+  }
+}

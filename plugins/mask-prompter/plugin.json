@@ -1,282 +1,367 @@
 {
   "aureaPlugin": 3.1,
   "id": "community.blace-plugins.mask-prompter",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "author": "aurea-plugins (independent implementation)",
   "name": {
     "en": "Mask Prompter",
     "pt-BR": "Mask Prompter"
   },
   "description": {
-    "en": "Point-prompt matte approximation: six include/exclude prompts sample colour, hue, luma and texture and build a soft matte with spatial falloff, edge refine, feather, decontamination and background treatment. Shader approximation only - no AI model runs in AUREA. Independent counterpart of the Blace Plugins tool \"Mask Prompter\" for AUREA, written from scratch (own maths, presets and look; no original code, presets or assets). Not affiliated with or endorsed by Blace Plugins.",
-    "pt-BR": "Point-prompt matte approximation: six include/exclude prompts sample colour, hue, luma and texture and build a soft matte with spatial falloff, edge refine, feather, decontamination and background treatment. Shader approximation only - no AI model runs in AUREA. Equivalente independente da ferramenta \"Mask Prompter\" da Blace Plugins para o AUREA, escrito do zero (matematica, presets e visual proprios). Sem vinculo com a Blace Plugins."
+    "en": "Point, box and concept prompts build a soft matte with negative points, HQ guided refinement and Overlay / Matte / On Transparent output. Shader approximation only - no AI model runs in AUREA. Independent counterpart of the Blace Plugins tool \"Mask Prompter\" for AUREA, written from scratch (own maths, presets and look; no original code, presets or assets). Not affiliated with or endorsed by Blace Plugins.",
+    "pt-BR": "Point, box and concept prompts build a soft matte with negative points, HQ guided refinement and Overlay / Matte / On Transparent output. Shader approximation only - no AI model runs in AUREA. Equivalente independente da ferramenta \"Mask Prompter\" da Blace Plugins para o AUREA, escrito do zero (matematica, presets e visual proprios). Sem vinculo com a Blace Plugins."
   },
   "category": "Blace Keying",
   "kind": "shader",
   "params": [
     {
-      "id": "viewMode",
+      "id": "output",
       "type": "enum",
-      "label": "View",
+      "label": "Output",
       "options": [
-        "Result",
-        "Matte",
         "Overlay",
-        "Alpha",
-        "Split Compare"
-      ],
-      "default": 0
-    },
-    {
-      "id": "prompt1",
-      "type": "point",
-      "label": "Prompt 1 Point",
-      "default": [
-        0.5,
-        0.45
-      ]
-    },
-    {
-      "id": "prompt1Mode",
-      "type": "enum",
-      "label": "Prompt 1 Mode",
-      "options": [
-        "Off",
-        "Include",
-        "Exclude"
-      ],
-      "default": 1
-    },
-    {
-      "id": "prompt2",
-      "type": "point",
-      "label": "Prompt 2 Point",
-      "default": [
-        0.38,
-        0.6
-      ]
-    },
-    {
-      "id": "prompt2Mode",
-      "type": "enum",
-      "label": "Prompt 2 Mode",
-      "options": [
-        "Off",
-        "Include",
-        "Exclude"
-      ],
-      "default": 1
-    },
-    {
-      "id": "prompt3",
-      "type": "point",
-      "label": "Prompt 3 Point",
-      "default": [
-        0.62,
-        0.55
-      ]
-    },
-    {
-      "id": "prompt3Mode",
-      "type": "enum",
-      "label": "Prompt 3 Mode",
-      "options": [
-        "Off",
-        "Include",
-        "Exclude"
-      ],
-      "default": 0
-    },
-    {
-      "id": "prompt4",
-      "type": "point",
-      "label": "Prompt 4 Point",
-      "default": [
-        0.12,
-        0.15
-      ]
-    },
-    {
-      "id": "prompt4Mode",
-      "type": "enum",
-      "label": "Prompt 4 Mode",
-      "options": [
-        "Off",
-        "Include",
-        "Exclude"
+        "Matte",
+        "On Transparent"
       ],
       "default": 2
     },
     {
-      "id": "prompt5",
+      "id": "overlayStrength",
+      "type": "float",
+      "label": "Overlay Strength (%)",
+      "default": 55,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "overlayHints",
+      "type": "bool",
+      "label": "Overlay Hints",
+      "default": true
+    },
+    {
+      "id": "point1",
       "type": "point",
-      "label": "Prompt 5 Point",
+      "label": "Point 1",
       "default": [
-        0.88,
+        0.5,
+        0.5
+      ]
+    },
+    {
+      "id": "point1Mode",
+      "type": "enum",
+      "label": "Point 1 Active",
+      "options": [
+        "Off",
+        "Include"
+      ],
+      "default": 1
+    },
+    {
+      "id": "point2",
+      "type": "point",
+      "label": "Point 2",
+      "default": [
+        0.38,
+        0.42
+      ]
+    },
+    {
+      "id": "point2Mode",
+      "type": "enum",
+      "label": "Point 2 Active",
+      "options": [
+        "Off",
+        "Include"
+      ],
+      "default": 0
+    },
+    {
+      "id": "point3",
+      "type": "point",
+      "label": "Point 3",
+      "default": [
+        0.62,
+        0.42
+      ]
+    },
+    {
+      "id": "point3Mode",
+      "type": "enum",
+      "label": "Point 3 Active",
+      "options": [
+        "Off",
+        "Include"
+      ],
+      "default": 0
+    },
+    {
+      "id": "point4",
+      "type": "point",
+      "label": "Point 4",
+      "default": [
+        0.5,
+        0.68
+      ]
+    },
+    {
+      "id": "point4Mode",
+      "type": "enum",
+      "label": "Point 4 Active",
+      "options": [
+        "Off",
+        "Include"
+      ],
+      "default": 0
+    },
+    {
+      "id": "negative1",
+      "type": "point",
+      "label": "Negative Point 1",
+      "default": [
+        0.08,
+        0.08
+      ]
+    },
+    {
+      "id": "negative1Active",
+      "type": "bool",
+      "label": "Negative 1 Active",
+      "default": true
+    },
+    {
+      "id": "negative2",
+      "type": "point",
+      "label": "Negative Point 2",
+      "default": [
+        0.92,
+        0.92
+      ]
+    },
+    {
+      "id": "negative2Active",
+      "type": "bool",
+      "label": "Negative 2 Active",
+      "default": false
+    },
+    {
+      "id": "box1A",
+      "type": "point",
+      "label": "Box 1 Top-Left",
+      "default": [
+        0.3,
+        0.2
+      ]
+    },
+    {
+      "id": "box1B",
+      "type": "point",
+      "label": "Box 1 Bottom-Right",
+      "default": [
+        0.7,
         0.85
       ]
     },
     {
-      "id": "prompt5Mode",
-      "type": "enum",
-      "label": "Prompt 5 Mode",
-      "options": [
-        "Off",
-        "Include",
-        "Exclude"
-      ],
-      "default": 0
+      "id": "box1Active",
+      "type": "bool",
+      "label": "Box 1 Active",
+      "default": false
     },
     {
-      "id": "prompt6",
+      "id": "box2A",
       "type": "point",
-      "label": "Prompt 6 Point",
+      "label": "Box 2 Top-Left",
       "default": [
-        0.5,
-        0.12
+        0.1,
+        0.1
       ]
     },
     {
-      "id": "prompt6Mode",
+      "id": "box2B",
+      "type": "point",
+      "label": "Box 2 Bottom-Right",
+      "default": [
+        0.45,
+        0.6
+      ]
+    },
+    {
+      "id": "box2Active",
+      "type": "bool",
+      "label": "Box 2 Active",
+      "default": false
+    },
+    {
+      "id": "textPrompt1",
       "type": "enum",
-      "label": "Prompt 6 Mode",
+      "label": "Text Prompt 1 (approx.)",
       "options": [
         "Off",
-        "Include",
-        "Exclude"
+        "Centre Subject",
+        "Skin Tones",
+        "Sky",
+        "Vegetation",
+        "Warm Object",
+        "Bright Object",
+        "Dark Object"
+      ],
+      "default": 1
+    },
+    {
+      "id": "textStrength1",
+      "type": "float",
+      "label": "Text 1 Strength (%)",
+      "default": 40,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "textPrompt2",
+      "type": "enum",
+      "label": "Text Prompt 2 (approx.)",
+      "options": [
+        "Off",
+        "Centre Subject",
+        "Skin Tones",
+        "Sky",
+        "Vegetation",
+        "Warm Object",
+        "Bright Object",
+        "Dark Object"
       ],
       "default": 0
     },
     {
-      "id": "sampleRadius",
+      "id": "textStrength2",
       "type": "float",
-      "label": "Sample Radius (px)",
-      "default": 6,
+      "label": "Text 2 Strength (%)",
+      "default": 40,
       "min": 0,
-      "max": 40
+      "max": 100
+    },
+    {
+      "id": "textPrompt3",
+      "type": "enum",
+      "label": "Text Prompt 3 (approx.)",
+      "options": [
+        "Off",
+        "Centre Subject",
+        "Skin Tones",
+        "Sky",
+        "Vegetation",
+        "Warm Object",
+        "Bright Object",
+        "Dark Object"
+      ],
+      "default": 0
+    },
+    {
+      "id": "textStrength3",
+      "type": "float",
+      "label": "Text 3 Strength (%)",
+      "default": 40,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "detectionThreshold",
+      "type": "float",
+      "label": "Detection Threshold (%)",
+      "default": 25,
+      "min": 0,
+      "max": 90
+    },
+    {
+      "id": "scaleRectangles",
+      "type": "float",
+      "label": "Scale Rectangles (%)",
+      "default": 100,
+      "min": 50,
+      "max": 200
+    },
+    {
+      "id": "multiple",
+      "type": "bool",
+      "label": "Multiple Objects",
+      "default": true
+    },
+    {
+      "id": "matteRefinement",
+      "type": "enum",
+      "label": "Matte Refinement",
+      "options": [
+        "Legacy",
+        "HQ",
+        "HQ 2026"
+      ],
+      "default": 1
+    },
+    {
+      "id": "filterWidth",
+      "type": "float",
+      "label": "Filter Width (px)",
+      "default": 6,
+      "min": 1,
+      "max": 24
+    },
+    {
+      "id": "highResolution",
+      "type": "bool",
+      "label": "High Resolution",
+      "default": false
     },
     {
       "id": "tolerance",
       "type": "float",
       "label": "Tolerance (%)",
-      "default": 32,
-      "min": 0,
-      "max": 100
+      "default": 42,
+      "min": 5,
+      "max": 95
     },
     {
       "id": "softness",
       "type": "float",
       "label": "Softness (%)",
-      "default": 35,
-      "min": 0,
-      "max": 100
-    },
-    {
-      "id": "falloffCurve",
-      "type": "float",
-      "label": "Falloff Curve",
-      "default": 1.2,
-      "min": 0.3,
-      "max": 4.0
-    },
-    {
-      "id": "colorWeight",
-      "type": "float",
-      "label": "Colour Weight (%)",
-      "default": 100,
-      "min": 0,
-      "max": 300
-    },
-    {
-      "id": "lumaWeight",
-      "type": "float",
-      "label": "Luma Weight (%)",
-      "default": 60,
-      "min": 0,
-      "max": 300
-    },
-    {
-      "id": "chromaWeight",
-      "type": "float",
-      "label": "Chroma Weight (%)",
-      "default": 70,
-      "min": 0,
-      "max": 300
-    },
-    {
-      "id": "hueWeight",
-      "type": "float",
-      "label": "Hue Weight (%)",
-      "default": 45,
-      "min": 0,
-      "max": 300
-    },
-    {
-      "id": "satWeight",
-      "type": "float",
-      "label": "Saturation Weight (%)",
-      "default": 40,
-      "min": 0,
-      "max": 300
-    },
-    {
-      "id": "textureWeight",
-      "type": "float",
-      "label": "Texture Weight (%)",
-      "default": 35,
-      "min": 0,
-      "max": 300
+      "default": 30,
+      "min": 1,
+      "max": 90
     },
     {
       "id": "spatialFalloff",
       "type": "float",
       "label": "Spatial Falloff (%)",
-      "default": 25,
+      "default": 35,
       "min": 0,
       "max": 100
     },
     {
-      "id": "spatialRadius",
+      "id": "textureWeight",
       "type": "float",
-      "label": "Spatial Radius (%)",
-      "default": 65,
-      "min": 5,
-      "max": 200
-    },
-    {
-      "id": "includeStrength",
-      "type": "float",
-      "label": "Include Strength (%)",
-      "default": 100,
+      "label": "Texture Weight (%)",
+      "default": 30,
       "min": 0,
-      "max": 200
-    },
-    {
-      "id": "excludeStrength",
-      "type": "float",
-      "label": "Exclude Strength (%)",
-      "default": 100,
-      "min": 0,
-      "max": 200
+      "max": 100
     },
     {
       "id": "matteContrast",
       "type": "float",
       "label": "Matte Contrast (%)",
-      "default": 20,
-      "min": -100,
-      "max": 300
+      "default": 15,
+      "min": -50,
+      "max": 100
     },
     {
       "id": "matteGamma",
       "type": "float",
       "label": "Matte Gamma",
       "default": 1.0,
-      "min": 0.2,
-      "max": 3.0
+      "min": 0.5,
+      "max": 2.0
     },
     {
-      "id": "matteBlackClip",
+      "id": "blackClip",
       "type": "float",
       "label": "Matte Black Clip (%)",
       "default": 4,
@@ -284,7 +369,7 @@
       "max": 60
     },
     {
-      "id": "matteWhiteClip",
+      "id": "whiteClip",
       "type": "float",
       "label": "Matte White Clip (%)",
       "default": 96,
@@ -298,42 +383,18 @@
       "default": false
     },
     {
-      "id": "edgeRefine",
+      "id": "feather",
       "type": "float",
-      "label": "Edge Refine (px)",
-      "default": 0,
-      "min": -50,
-      "max": 50
-    },
-    {
-      "id": "edgeBlur",
-      "type": "float",
-      "label": "Edge Blur (px)",
-      "default": 3,
+      "label": "Feather (px)",
+      "default": 1.5,
       "min": 0,
-      "max": 40
-    },
-    {
-      "id": "featherAmount",
-      "type": "float",
-      "label": "Feather Amount (%)",
-      "default": 45,
-      "min": 0,
-      "max": 100
-    },
-    {
-      "id": "featherRadius",
-      "type": "float",
-      "label": "Feather Radius (px)",
-      "default": 9,
-      "min": 0,
-      "max": 60
+      "max": 12
     },
     {
       "id": "decontaminate",
       "type": "float",
-      "label": "Decontaminate Edge (%)",
-      "default": 35,
+      "label": "Decontaminate (%)",
+      "default": 45,
       "min": 0,
       "max": 100
     },
@@ -341,15 +402,7 @@
       "id": "spillSuppression",
       "type": "float",
       "label": "Spill Suppression (%)",
-      "default": 25,
-      "min": 0,
-      "max": 100
-    },
-    {
-      "id": "backgroundOpacity",
-      "type": "float",
-      "label": "Background Opacity (%)",
-      "default": 0,
+      "default": 35,
       "min": 0,
       "max": 100
     },
@@ -357,127 +410,85 @@
       "id": "backgroundDim",
       "type": "float",
       "label": "Background Dim (%)",
-      "default": 70,
+      "default": 55,
       "min": 0,
       "max": 100
     },
     {
-      "id": "backgroundBlur",
+      "id": "backgroundDesat",
       "type": "float",
-      "label": "Background Blur (px)",
-      "default": 0,
+      "label": "Background Desaturate (%)",
+      "default": 40,
       "min": 0,
-      "max": 60
-    },
-    {
-      "id": "backgroundSaturation",
-      "type": "float",
-      "label": "Background Saturation (%)",
-      "default": 55,
-      "min": 0,
-      "max": 200
+      "max": 100
     },
     {
       "id": "backgroundTint",
       "type": "color",
       "label": "Background Tint",
-      "default": "#24304A"
+      "default": "#202830"
     },
     {
       "id": "backgroundTintAmount",
       "type": "float",
-      "label": "Background Tint Amount (%)",
+      "label": "Background Tint (%)",
       "default": 0,
       "min": 0,
       "max": 100
     },
     {
-      "id": "overlayColor",
-      "type": "color",
-      "label": "Overlay Colour",
-      "default": "#22CC66"
-    },
-    {
-      "id": "overlayOpacity",
-      "type": "float",
-      "label": "Overlay Opacity (%)",
-      "default": 55,
-      "min": 0,
-      "max": 100
-    },
-    {
-      "id": "overlayEdgeOnly",
-      "type": "bool",
-      "label": "Overlay Edge Only",
-      "default": false
-    },
-    {
-      "id": "edgeGlowAmount",
+      "id": "edgeGlow",
       "type": "float",
       "label": "Edge Glow (%)",
       "default": 0,
       "min": 0,
-      "max": 200
+      "max": 100
     },
     {
       "id": "edgeGlowColor",
       "type": "color",
       "label": "Edge Glow Colour",
-      "default": "#7FE7FF"
-    },
-    {
-      "id": "edgeGlowWidth",
-      "type": "float",
-      "label": "Edge Glow Width (px)",
-      "default": 6,
-      "min": 0,
-      "max": 40
-    },
-    {
-      "id": "showPrompts",
-      "type": "bool",
-      "label": "Show Prompt Points",
-      "default": true
+      "default": "#FFFFFF"
     },
     {
       "id": "promptDotSize",
       "type": "float",
-      "label": "Prompt Dot Size (px)",
-      "default": 7,
-      "min": 1,
+      "label": "Prompt Hint Size (px)",
+      "default": 14,
+      "min": 4,
       "max": 40
     },
     {
       "id": "splitPosition",
       "type": "float",
-      "label": "Split Position (%)",
-      "default": 50,
+      "label": "Split Compare (%)",
+      "default": 100,
       "min": 0,
       "max": 100
     },
     {
       "id": "ditherAmount",
       "type": "float",
-      "label": "Matte Dither (%)",
-      "default": 3,
+      "label": "Dither (%)",
+      "default": 2,
       "min": 0,
-      "max": 50
+      "max": 20
     },
     {
       "id": "brightness",
       "type": "float",
       "label": "Brightness (%)",
       "default": 0,
-      "min": -100,
-      "max": 100
+      "min": -50,
+      "max": 50
     },
     {
       "id": "contrast",
       "type": "float",
       "label": "Contrast (%)",
       "default": 0,
-      "min": -100,
-      "max": 200
+      "min": -50,
+      "max": 100
     },
     {
       "id": "saturation",
@@ -485,7 +496,7 @@
       "label": "Saturation (%)",
       "default": 100,
       "min": 0,
-      "max": 300
+      "max": 200
     },
     {
       "id": "hueShift",
@@ -500,24 +511,24 @@
       "type": "float",
       "label": "Gamma",
       "default": 1.0,
-      "min": 0.2,
-      "max": 3.0
+      "min": 0.5,
+      "max": 2.0
     },
     {
       "id": "temperature",
       "type": "float",
       "label": "Temperature (%)",
       "default": 0,
-      "min": -100,
-      "max": 100
+      "min": -50,
+      "max": 50
     },
     {
       "id": "tintShift",
       "type": "float",
       "label": "Tint (%)",
       "default": 0,
-      "min": -100,
-      "max": 100
+      "min": -50,
+      "max": 50
     },
     {
       "id": "blendMode",
@@ -561,78 +572,90 @@
       "id": "default",
       "name": "Default",
       "set": {
-        "viewMode": 0,
-        "prompt1": [
+        "output": 2,
+        "overlayStrength": 55,
+        "overlayHints": true,
+        "point1": [
           0.5,
-          0.45
+          0.5
         ],
-        "prompt1Mode": 1,
-        "prompt2": [
+        "point1Mode": 1,
+        "point2": [
           0.38,
-          0.6
+          0.42
         ],
-        "prompt2Mode": 1,
-        "prompt3": [
+        "point2Mode": 0,
+        "point3": [
           0.62,
-          0.55
+          0.42
         ],
-        "prompt3Mode": 0,
-        "prompt4": [
-          0.12,
-          0.15
+        "point3Mode": 0,
+        "point4": [
+          0.5,
+          0.68
         ],
-        "prompt4Mode": 2,
-        "prompt5": [
-          0.88,
+        "point4Mode": 0,
+        "negative1": [
+          0.08,
+          0.08
+        ],
+        "negative1Active": true,
+        "negative2": [
+          0.92,
+          0.92
+        ],
+        "negative2Active": false,
+        "box1A": [
+          0.3,
+          0.2
+        ],
+        "box1B": [
+          0.7,
           0.85
         ],
-        "prompt5Mode": 0,
-        "prompt6": [
-          0.5,
-          0.12
+        "box1Active": false,
+        "box2A": [
+          0.1,
+          0.1
         ],
-        "prompt6Mode": 0,
-        "sampleRadius": 6,
-        "tolerance": 32,
-        "softness": 35,
-        "falloffCurve": 1.2,
-        "colorWeight": 100,
-        "lumaWeight": 60,
-        "chromaWeight": 70,
-        "hueWeight": 45,
-        "satWeight": 40,
-        "textureWeight": 35,
-        "spatialFalloff": 25,
-        "spatialRadius": 65,
-        "includeStrength": 100,
-        "excludeStrength": 100,
-        "matteContrast": 20,
+        "box2B": [
+          0.45,
+          0.6
+        ],
+        "box2Active": false,
+        "textPrompt1": 1,
+        "textStrength1": 40,
+        "textPrompt2": 0,
+        "textStrength2": 40,
+        "textPrompt3": 0,
+        "textStrength3": 40,
+        "detectionThreshold": 25,
+        "scaleRectangles": 100,
+        "multiple": true,
+        "matteRefinement": 1,
+        "filterWidth": 6,
+        "highResolution": false,
+        "tolerance": 42,
+        "softness": 30,
+        "spatialFalloff": 35,
+        "textureWeight": 30,
+        "matteContrast": 15,
         "matteGamma": 1.0,
-        "matteBlackClip": 4,
-        "matteWhiteClip": 96,
+        "blackClip": 4,
+        "whiteClip": 96,
         "invertMatte": false,
-        "edgeRefine": 0,
-        "edgeBlur": 3,
-        "featherAmount": 45,
-        "featherRadius": 9,
-        "decontaminate": 35,
-        "spillSuppression": 25,
-        "backgroundOpacity": 0,
-        "backgroundDim": 70,
-        "backgroundBlur": 0,
-        "backgroundSaturation": 55,
-        "backgroundTint": "#24304A",
+        "feather": 1.5,
+        "decontaminate": 45,
+        "spillSuppression": 35,
+        "backgroundDim": 55,
+        "backgroundDesat": 40,
+        "backgroundTint": "#202830",
         "backgroundTintAmount": 0,
-        "overlayColor": "#22CC66",
-        "overlayOpacity": 55,
-        "overlayEdgeOnly": false,
-        "edgeGlowAmount": 0,
-        "edgeGlowColor": "#7FE7FF",
-        "edgeGlowWidth": 6,
-        "showPrompts": true,
-        "promptDotSize": 7,
-        "splitPosition": 50,
-        "ditherAmount": 3,
+        "edgeGlow": 0,
+        "edgeGlowColor": "#FFFFFF",
+        "promptDotSize": 14,
+        "splitPosition": 100,
+        "ditherAmount": 2,
         "brightness": 0,
         "contrast": 0,
         "saturation": 100,
@@ -646,132 +669,123 @@
       }
     },
     {
-      "id": "tight-subject",
-      "name": "Tight Subject",
+      "id": "overlay-check",
+      "name": "Overlay Check",
       "set": {
-        "tolerance": 18,
-        "softness": 18,
-        "matteContrast": 60,
-        "edgeRefine": -4,
-        "featherAmount": 25
-      }
-    },
-    {
-      "id": "loose-selection",
-      "name": "Loose Selection",
-      "set": {
-        "tolerance": 52,
-        "softness": 60,
-        "edgeBlur": 8,
-        "featherRadius": 18
-      }
-    },
-    {
-      "id": "colour-only",
-      "name": "Colour Only",
-      "set": {
-        "lumaWeight": 0,
-        "textureWeight": 0,
-        "colorWeight": 160,
-        "chromaWeight": 120,
-        "hueWeight": 90
-      }
-    },
-    {
-      "id": "luma-key",
-      "name": "Luma Key",
-      "set": {
-        "colorWeight": 10,
-        "chromaWeight": 0,
-        "hueWeight": 0,
-        "lumaWeight": 220,
-        "tolerance": 25
-      }
-    },
-    {
-      "id": "texture-match",
-      "name": "Texture Match",
-      "set": {
-        "textureWeight": 170,
-        "colorWeight": 55,
-        "tolerance": 38,
-        "sampleRadius": 12
-      }
-    },
-    {
-      "id": "local-prompt",
-      "name": "Local Prompt",
-      "set": {
-        "spatialFalloff": 85,
-        "spatialRadius": 38,
-        "tolerance": 45
-      }
-    },
-    {
-      "id": "strong-exclude",
-      "name": "Strong Exclude",
-      "set": {
-        "excludeStrength": 180,
-        "includeStrength": 90,
-        "softness": 25
+        "output": 0,
+        "overlayStrength": 65
       }
     },
     {
       "id": "matte-check",
       "name": "Matte Check",
       "set": {
-        "viewMode": 1,
-        "matteContrast": 40,
-        "showPrompts": false,
-        "matteBlackClip": 10,
-        "matteWhiteClip": 90,
-        "featherAmount": 20
+        "output": 1,
+        "overlayHints": false
       }
     },
     {
-      "id": "overlay-check",
-      "name": "Overlay Check",
+      "id": "tight-subject",
+      "name": "Tight Subject",
       "set": {
-        "viewMode": 2,
-        "overlayOpacity": 70
+        "tolerance": 28,
+        "softness": 18,
+        "spatialFalloff": 55,
+        "matteContrast": 30
       }
     },
     {
-      "id": "edge-outline",
-      "name": "Edge Outline",
+      "id": "loose-selection",
+      "name": "Loose Selection",
       "set": {
-        "viewMode": 2,
-        "overlayEdgeOnly": true,
-        "overlayOpacity": 95,
-        "edgeGlowAmount": 80
+        "tolerance": 62,
+        "softness": 50,
+        "spatialFalloff": 15
+      }
+    },
+    {
+      "id": "box-prompt",
+      "name": "Box Prompt",
+      "set": {
+        "box1Active": true,
+        "textPrompt1": 0,
+        "spatialFalloff": 20
+      }
+    },
+    {
+      "id": "skin-tones",
+      "name": "Skin Tones",
+      "set": {
+        "textPrompt1": 2,
+        "textStrength1": 75,
+        "point1Mode": 0
+      }
+    },
+    {
+      "id": "sky-key",
+      "name": "Sky Key",
+      "set": {
+        "textPrompt1": 3,
+        "textStrength1": 80,
+        "point1": [
+          0.5,
+          0.15
+        ]
+      }
+    },
+    {
+      "id": "vegetation",
+      "name": "Vegetation",
+      "set": {
+        "textPrompt1": 4,
+        "textStrength1": 75
+      }
+    },
+    {
+      "id": "strong-exclude",
+      "name": "Strong Exclude",
+      "set": {
+        "negative2Active": true,
+        "tolerance": 34,
+        "matteContrast": 35
+      }
+    },
+    {
+      "id": "hair-hq",
+      "name": "Hair HQ",
+      "set": {
+        "matteRefinement": 2,
+        "filterWidth": 12,
+        "highResolution": true,
+        "feather": 2.5,
+        "decontaminate": 70
       }
     },
     {
       "id": "dim-background",
       "name": "Dim Background",
       "set": {
-        "backgroundOpacity": 100,
-        "backgroundDim": 85,
-        "edgeBlur": 5,
-        "backgroundSaturation": 35
+        "output": 0,
+        "overlayStrength": 0,
+        "backgroundDim": 78,
+        "backgroundDesat": 65
       }
     },
     {
-      "id": "blurred-background",
-      "name": "Blurred Background",
+      "id": "edge-outline",
+      "name": "Edge Outline",
       "set": {
-        "backgroundOpacity": 100,
-        "backgroundBlur": 34,
-        "backgroundDim": 25,
-        "backgroundTintAmount": 30
+        "edgeGlow": 80,
+        "output": 0,
+        "overlayStrength": 15
       }
     },
     {
-      "id": "alpha-preview",
-      "name": "Alpha Preview",
+      "id": "split-compare",
+      "name": "Split Compare",
       "set": {
-        "viewMode": 3,
-        "featherAmount": 60
+        "splitPosition": 50,
+        "output": 2
       }
     }
   ],
@@ -787,5 +801,5 @@
       }
     }
   ],
-  "margin": 96
+  "margin": 48
 }

@@ -162,86 +162,282 @@ float ob_reflect(float q_x, float q_lo, float q_hi) {
     float q_t = mod(q_x - q_lo, q_w * 2.0);
     return q_lo + mix(q_t, q_w * 2.0 - q_t, step(q_w, q_t));
 }
-// Projective map unit square -> quad (TL,TR,BR,BL); returns source uv.
-vec2 ld_quad_uv(vec2 q_uv) {
-    vec2 p0 = cornerTL; vec2 p1 = cornerTR;
-    vec2 p2 = cornerBR; vec2 p3 = cornerBL;
-    vec2 d1 = p1 - p2; vec2 d2 = p3 - p2;
-    vec2 s = p0 - p1 + p2 - p3;
-    float den = d1.x * d2.y - d1.y * d2.x;
-    float g = 0.0; float h = 0.0;
-    if (abs(den) > 1e-6) {
-        g = (s.x * d2.y - s.y * d2.x) / den;
-        h = (d1.x * s.y - d1.y * s.x) / den;
+// Pseudo-track surface field: spatially coherent fbm drift shaped per
+// surface type, so mesh vertices move like tracked cloth/skin/page points.
+vec2 ld_surface(vec2 q_p, float q_t, out float q_z) {
+    int q_type = int(floor(surfaceType + 0.5));
+    float q_freq = 2.3; vec2 q_aniso = vec2(1.0, 0.72); float q_amp = 1.0;
+    if (q_type == 1) { q_freq = 1.35; q_aniso = vec2(1.0, 1.15); q_amp = 0.72; }
+    if (q_type == 2) { q_freq = 1.15; q_aniso = vec2(0.55, 1.5); q_amp = 0.85; }
+    if (q_type == 3) { q_freq = 1.7; q_aniso = vec2(0.8, 1.25); q_amp = 1.3; }
+    if (q_type == 4) { q_freq = 0.65; q_aniso = vec2(1.0, 1.0); q_amp = 0.5; }
+    if (q_type == 5) { q_freq = 2.9; q_aniso = vec2(1.2, 0.9); q_amp = 1.1; }
+    float q_aspect = aurea.region.z / max(aurea.region.w, 1.0);
+    vec2 q_a = vec2(q_p.x * q_aspect, q_p.y) * q_freq * q_aniso;
+    float q_seed = seed * 0.173;
+    // Periodic loop support: orbit the noise domain when loopDuration > 0.
+    vec2 q_orb = vec2(0.0);
+    float q_tt = q_t;
+    if (loopDuration > 0.1) {
+        float q_ph = q_t / loopDuration * 6.2831853;
+        q_orb = vec2(cos(q_ph), sin(q_ph)) * 0.85;
+        q_tt = 0.0;
     }
-    // Forward matrix columns for (u,v,1); invert 3x3 via adjugate.
-    vec3 c0 = vec3(p1.x - p0.x + g * p1.x, p1.y - p0.y + g * p1.y, g);
-    vec3 c1 = vec3(p3.x - p0.x + h * p3.x, p3.y - p0.y + h * p3.y, h);
-    vec3 c2 = vec3(p0.x, p0.y, 1.0);
-    vec3 r0 = cross(c1, c2); vec3 r1 = cross(c2, c0); vec3 r2 = cross(c0, c1);
-    float det = dot(c0, r0);
-    vec3 q = vec3(dot(r0, vec3(q_uv, 1.0)), dot(r1, vec3(q_uv, 1.0)),
-                  dot(r2, vec3(q_uv, 1.0))) / max(det, 1e-9);
-    if (abs(det) < 1e-9) return q_uv;
-    return q.xy / max(q.z, 1e-6);
+    float q_nx = fx_fbm(q_a + vec2(q_tt * 0.31, q_tt * 0.13) + q_orb
+                        + vec2(q_seed, 3.7), 2);
+    float q_ny = fx_fbm(q_a * 1.13 + vec2(-q_tt * 0.17, q_tt * 0.27) - q_orb
+                        + vec2(9.2, q_seed), 2);
+    q_z = fx_fbm(q_a * 0.62 + vec2(q_tt * 0.11, -q_tt * 0.09) + q_orb
+                 + vec2(4.4, q_seed), 2);
+    vec2 q_d = vec2(q_nx - 0.5, q_ny - 0.5) * 2.0;
+    // Travelling wave for flag / page curl / face bulge shaping.
+    if (q_type == 3) {
+        float q_w = sin(q_p.x * 9.0 - q_t * 4.2 + q_p.y * 2.0);
+        q_d += vec2(0.12 * q_w, 0.55 * q_w) * (0.25 + q_p.x);
+        q_z += 0.16 * q_w * q_p.x;
+    } else if (q_type == 2) {
+        float q_curl = sin((q_p.x - 0.5) * 3.4 + sin(q_t * 0.8) * 0.7);
+        q_d += vec2(q_curl * 0.35, q_curl * q_curl * 0.22);
+        q_z += 0.22 * (1.0 - abs(q_p.x - 0.5) * 2.0);
+    } else if (q_type == 1) {
+        vec2 q_c = q_p - vec2(0.5, 0.46);
+        float q_bulge = exp(-dot(q_c, q_c) * 5.5) * (0.75 + 0.25 * sin(q_t * 1.6));
+        q_d += q_c * q_bulge * 0.9;
+        q_z += q_bulge * 0.35;
+    } else if (q_type == 4) {
+        float q_tilt = sin(q_t * 0.55);
+        q_d += vec2((q_p.y - 0.5) * q_tilt * 0.55,
+                    (q_p.x - 0.5) * cos(q_t * 0.42) * 0.4);
+        q_z += (q_p.x - 0.5) * q_tilt * 0.3;
+    }
+    // Whole-surface drift + slight rotation, like a tracked object moving.
+    vec2 q_drift = vec2(sin(q_t * 0.62 + q_seed), cos(q_t * 0.47)) * 0.16;
+    float q_rot = sin(q_t * 0.38) * 0.10;
+    q_d += q_drift + fx_rot(q_p - vec2(0.5), q_rot) - (q_p - vec2(0.5));
+    // Edge pinning: tracked mesh borders move less than the middle.
+    vec2 q_edge = smoothstep(vec2(0.0), vec2(0.30), q_p)
+                * smoothstep(vec2(1.0), vec2(0.70), q_p);
+    float q_mask = mix(1.0, q_edge.x * q_edge.y, edgePinning * 0.01);
+    float q_scale = surfaceMotion * 0.01 * 0.085 * q_amp * q_mask;
+    return q_d * q_scale;
 }
-vec4 aurea_main(vec2 uv) {
-    int mode = int(floor(warpMode + 0.5));
-    float amt = warpAmount * 0.01;
-    vec2 srcUv = uv;
-    if (mode == 0 || mode == 3) {
-        vec2 quad = ld_quad_uv(uv);
-        srcUv = mix(uv, quad, clamp(amt, 0.0, 2.0));
+// Triangulated mesh displacement: barycentric interpolation inside the
+// triangle containing q_p, blended toward the smooth field by meshSmoothing.
+vec2 ld_mesh(vec2 q_p, float q_t, out float q_z, out vec3 q_bary,
+             out vec2 q_cell) {
+    vec2 q_grid = vec2(meshCols, meshRows);
+    vec2 q_g = clamp(q_p, vec2(0.0), vec2(0.9999)) * q_grid;
+    vec2 q_id = floor(q_g);
+    vec2 q_f = q_g - q_id;
+    q_cell = q_id;
+    vec2 q_v00 = q_id / q_grid;
+    vec2 q_v10 = (q_id + vec2(1.0, 0.0)) / q_grid;
+    vec2 q_v01 = (q_id + vec2(0.0, 1.0)) / q_grid;
+    vec2 q_v11 = (q_id + vec2(1.0, 1.0)) / q_grid;
+    float q_z00; float q_z10; float q_z01; float q_z11;
+    vec2 q_d00 = ld_surface(q_v00, q_t, q_z00);
+    vec2 q_d10 = ld_surface(q_v10, q_t, q_z10);
+    vec2 q_d01 = ld_surface(q_v01, q_t, q_z01);
+    vec2 q_d11 = ld_surface(q_v11, q_t, q_z11);
+    vec2 q_disp; float q_zz;
+    if (q_f.x + q_f.y < 1.0) {
+        q_bary = vec3(1.0 - q_f.x - q_f.y, q_f.x, q_f.y);
+        q_disp = q_d00 * q_bary.x + q_d10 * q_bary.y + q_d01 * q_bary.z;
+        q_zz = q_z00 * q_bary.x + q_z10 * q_bary.y + q_z01 * q_bary.z;
+    } else {
+        q_bary = vec3(q_f.x + q_f.y - 1.0, 1.0 - q_f.y, 1.0 - q_f.x);
+        q_disp = q_d11 * q_bary.x + q_d01 * q_bary.y + q_d10 * q_bary.z;
+        q_zz = q_z11 * q_bary.x + q_z01 * q_bary.y + q_z10 * q_bary.z;
     }
-    if (mode == 1) {
-        vec2 ctr = (cornerTL + cornerTR + cornerBR + cornerBL) * 0.25;
-        vec2 drift = (ctr - vec2(0.5)) * (stabilizeAmount * 0.01);
-        float sm = 1.0 - trackSmooth * 0.006;
-        srcUv = uv + drift * sm
-              + fx_uv(vec2(sin(aurea.time.x * 1.7 + seed),
-                           cos(aurea.time.x * 1.3 + seed * 0.7))
-                      * trackSmooth * 0.04);
+    float q_smooth = meshSmoothing * 0.01;
+    if (q_smooth > 0.01) {
+        float q_zs;
+        vec2 q_ds = ld_surface(q_p, q_t, q_zs);
+        q_disp = mix(q_disp, q_ds, q_smooth);
+        q_zz = mix(q_zz, q_zs, q_smooth);
     }
-    // Anchor transform: rotate / scale / offset / perspective.
-    vec2 rel = srcUv - anchorPoint;
-    rel = fx_rot(rel, rotationAmount * amt);
-    rel /= max(vec2(scaleX, scaleY) * 0.01, vec2(0.05));
-    rel.x *= 1.0 + rel.y * (perspectiveAmount * 0.01) * 0.8;
-    srcUv = anchorPoint + rel + fx_uv(vec2(offsetX, offsetY));
-    // Bulge around a centre.
-    vec2 bRel = fx_px(uv - bulgeCenter);
-    float bDist = length(bRel);
-    float bRad = max(bulgeRadius * 0.01, 0.01)
-               * max(aurea.region.z, aurea.region.w);
-    float bK = exp(-(bDist * bDist) / max(bRad * bRad, 1.0));
-    srcUv -= fx_uv(normalize(bRel + vec2(1e-5)) * bulgeAmount * bK * amt);
-    // Subdivided mesh warp (animated fbm displacement).
-    if (mode == 2 || mode == 3) {
-        vec2 cell = vec2(float(meshCols), float(meshRows));
-        vec2 mp = uv * cell * meshNoiseScale;
-        float tt = aurea.time.x * meshAnimateSpeed + meshPhase * 0.1
-                 + float(seed) * 0.37;
-        int oct = int(clamp(meshDetail, 1.0, 6.0));
-        float nx = fx_fbm(mp + vec2(tt, 0.0), oct) - 0.5;
-        float ny = fx_fbm(mp + vec2(31.7, tt * 0.83), oct) - 0.5;
-        float cellK = sin(uv.x * cell.x * 3.14159)
-                    * sin(uv.y * cell.y * 3.14159);
-        srcUv += fx_uv(vec2(nx, ny) * meshWarpAmount * 2.0
-                       * (0.35 + 0.65 * abs(cellK)) * amt);
-    }
-    if (invertWarp > 0.5) srcUv = uv - (srcUv - uv);
-    vec2 delta = srcUv - uv;
-    vec4 col = vec4(0.0);
-    int taps = ob_taps(quality);
-    float mb = motionBlurAmount * 0.01;
-    int steps = mb > 0.02 ? min(taps, 16) : 1;
-    for (int i = 0; i < 16; ++i) {
-        if (i >= steps) break;
-        float t = steps > 1 ? (float(i) / float(steps - 1) - 0.5) : 0.0;
-        col += fx_src(ob_edge_uv(srcUv + delta * t * mb, edgeMode));
-    }
-    col /= float(steps);
-    // Pack warp info into alpha-safe channels for pass 2 via rgb scaling:
-    // pass 2 recomputes overlay from uv, so just return the warped image.
-    return col;
+    q_z = q_zz;
+    return q_disp * (warpAmount * 0.01);
 }
+// Planar corner-pin: Newton solve of the bilinear patch through 4 corners.
+vec2 ld_planar(vec2 q_p) {
+    vec2 q_uv = clamp(q_p, vec2(0.0), vec2(1.0));
+    for (int q_i = 0; q_i < 5; ++q_i) {
+        vec2 q_top = mix(cornerTL, cornerTR, q_uv.x);
+        vec2 q_bot = mix(cornerBL, cornerBR, q_uv.x);
+        vec2 q_pos = mix(q_top, q_bot, q_uv.y);
+        vec2 q_du = mix(cornerTR - cornerTL, cornerBR - cornerBL, q_uv.y);
+        vec2 q_dv = q_bot - q_top;
+        vec2 q_err = q_p - q_pos;
+        float q_det = q_du.x * q_dv.y - q_du.y * q_dv.x;
+        if (abs(q_det) < 1e-6) break;
+        q_uv += vec2(q_err.x * q_dv.y - q_err.y * q_dv.x,
+                     q_du.x * q_err.y - q_du.y * q_err.x) / q_det;
+        q_uv = clamp(q_uv, vec2(-0.5), vec2(1.5));
+    }
+    return q_uv;
+}
+vec4 ld_graphic(vec2 q_s, float q_z, vec3 q_bary, float q_t) {
+    int q_view = int(floor(viewMode + 0.5));
+    vec2 q_c = (q_s - vec2(0.5)) / max(graphicScale * 0.01, 0.05);
+    q_c = fx_rot(q_c, -graphicRotation) + vec2(0.5);
+    vec4 q_layer = fx_src(ob_edge_uv(q_c, edgeMode));
+    float q_check = mod(floor(q_s.x * checkerSize)
+                        + floor(q_s.y * checkerSize), 2.0);
+    vec3 q_check_col = mix(fx_lin(checkerColorA.rgb),
+                           fx_lin(checkerColorB.rgb), q_check);
+    vec4 q_col;
+    if (q_view == 2) {
+        q_col = vec4(q_check_col, 1.0);
+    } else if (q_view == 5) {
+        float q_depth = clamp(q_z * depthAmount * 0.01 + 0.5, 0.0, 1.0);
+        q_col = vec4(mix(vec3(0.02, 0.05, 0.16), vec3(0.95, 0.75, 0.35),
+                         q_depth), 1.0);
+        q_col.rgb = mix(q_col.rgb, fx_straight(q_layer).rgb, 0.25);
+    } else {
+        q_col = fx_straight(q_layer);
+        if (q_view == 3) q_col.rgb = mix(q_col.rgb, q_check_col, 0.35);
+    }
+    // Fold shading + depth relight from the mesh height gradient.
+    vec3 q_n = normalize(vec3(-dFdx(q_z) * depthAmount * 0.55,
+                              -dFdy(q_z) * depthAmount * 0.55, 1.0));
+    vec2 q_ld = fx_dir(lightAngle);
+    vec3 q_light = normalize(vec3(q_ld * 0.85, 0.75));
+    float q_diff = clamp(dot(q_n, q_light), 0.0, 1.0);
+    float q_shade = mix(1.0, 0.35 + 0.95 * q_diff, depthRelight * 0.01);
+    float q_fold = 0.72 + 0.28 * min(min(q_bary.x, q_bary.y), q_bary.z) * 3.0;
+    q_shade *= mix(1.0, clamp(q_fold, 0.55, 1.05), foldShading * 0.01);
+    q_col.rgb *= q_shade;
+    // Occlusion fade where the surface folds away from camera.
+    float q_facing = clamp(q_n.z, 0.0, 1.0);
+    q_col.a *= mix(1.0, smoothstep(0.15, 0.75, q_facing),
+                   occlusionFade * 0.01);
+    return q_col;
+}
+vec4 ob_effect_main(vec2 uv) {
+    float q_t = aurea.time.x * motionSpeed + timeOffset;
+    int q_view = int(floor(viewMode + 0.5));
+    vec4 q_orig = fx_straight(fx_src(uv));
+    vec4 q_acc = vec4(0.0);
+    int q_samples = 1;
+    if (motionBlur > 1.0 && q_view != 1) {
+        q_samples = 1 + int(floor(quality + 0.5)) * 1;
+        if (q_samples > 4) q_samples = 4;
+        if (motionBlur > 55.0 && q_samples < 3) q_samples = 3;
+    }
+    float q_shutter = motionBlur * 0.01 * 0.045;
+    for (int q_i = 0; q_i < 4; ++q_i) {
+        if (q_i >= q_samples) break;
+        float q_frac = q_samples > 1
+            ? float(q_i) / float(q_samples - 1) - 0.5 : 0.0;
+        float q_tt = q_t + q_frac * q_shutter * 24.0;
+        vec2 q_s; float q_z; vec3 q_bary; vec2 q_cell;
+        if (q_view == 4) {
+            q_s = ld_planar(uv);
+            vec2 q_d = ld_mesh(q_s, q_tt, q_z, q_bary, q_cell);
+            q_s -= q_d * 0.35;
+        } else if (q_view == 1) {
+            // Stabilized precomp: inverse warp holds the surface still.
+            vec2 q_d = ld_mesh(uv, q_tt, q_z, q_bary, q_cell);
+            q_s = uv + q_d * (stabilizeAmount * 0.01);
+            q_s = uv + ld_mesh(q_s, q_tt, q_z, q_bary, q_cell)
+                * (stabilizeAmount * 0.01);
+        } else {
+            // Forward warp via fixed-point inverse mapping.
+            q_s = uv;
+            for (int q_k = 0; q_k < 2; ++q_k) {
+                vec2 q_d = ld_mesh(q_s, q_tt, q_z, q_bary, q_cell);
+                q_s = uv - q_d;
+            }
+            ld_mesh(q_s, q_tt, q_z, q_bary, q_cell);
+        }
+        // Track-point jitter (imperfect tracks) in the mesh views.
+        if (trackingJitter > 0.5) {
+            vec2 q_j = fx_hash2(q_cell + vec2(seed, floor(q_tt * 24.0))) - 0.5;
+            q_s += q_j * trackingJitter * 0.01 * 0.006;
+        }
+        q_acc += ld_graphic(q_s, q_z, q_bary, q_tt);
+    }
+    vec4 q_warped = q_acc / float(q_samples);
+    // Mesh wireframe + track point overlay.
+    if (q_view == 3 || showMeshOverlay > 0.5) {
+        vec2 q_grid = vec2(meshCols, meshRows);
+        vec2 q_g = clamp(uv, vec2(0.0), vec2(0.9999)) * q_grid;
+        vec2 q_f = fract(q_g);
+        vec2 q_cell_px = aurea.region.zw / q_grid;
+        float q_edge_d = min(min(q_f.x, 1.0 - q_f.x) * q_cell_px.x,
+                             min(q_f.y, 1.0 - q_f.y) * q_cell_px.y);
+        float q_diag = abs(q_f.x + q_f.y - 1.0)
+                     * min(q_cell_px.x, q_cell_px.y) * 0.7071;
+        float q_line = 1.0 - smoothstep(meshLineWidth * 0.5,
+                                        meshLineWidth * 0.5 + 1.2,
+                                        min(q_edge_d, q_diag));
+        vec2 q_vtx = (floor(q_g + 0.5) / q_grid - uv) * aurea.region.zw;
+        float q_pt = 1.0 - smoothstep(pointSize * 0.5, pointSize * 0.5 + 1.2,
+                                      length(q_vtx));
+        vec3 q_mc = fx_lin(meshColor.rgb);
+        float q_ov = q_view == 3 ? 0.9 : 0.55;
+        q_warped.rgb = mix(q_warped.rgb, q_mc, q_line * q_ov);
+        q_warped.rgb = mix(q_warped.rgb, vec3(1.0, 0.85, 0.25),
+                           q_pt * q_ov);
+        q_warped.a = max(q_warped.a, max(q_line, q_pt) * q_ov);
+    }
+    float q_op = graphicOpacity * 0.01;
+    vec3 q_blended = fx_blend(q_orig.rgb, q_warped.rgb,
+                              ob_blend_mode(graphicBlend));
+    vec3 q_rgb = mix(q_orig.rgb, q_blended, q_op * q_warped.a);
+    float q_a = mix(q_orig.a, max(q_orig.a, q_warped.a), q_op);
+    if (q_view == 2 || q_view == 5) { q_rgb = q_warped.rgb; q_a = 1.0; }
+    return vec4(q_rgb * q_a, q_a);
+}
+
+vec4 ob_finish(vec4 q_eff, vec2 q_uv) {
+    vec4 q_src = fx_src(q_uv);
+    vec4 q_base = fx_straight(q_src);
+    vec4 q_c = fx_straight(q_eff);
+    if (bloomAmount > 0.5 && bloomRadius > 0.5) {
+        float q_th = bloomThreshold * 0.01;
+        vec4 q_b = fx_bright(q_eff, q_th, 0.25);
+        q_b += fx_bright(fx_src(q_uv + fx_uv(vec2(bloomRadius, 0.0))), q_th, 0.25);
+        q_b += fx_bright(fx_src(q_uv - fx_uv(vec2(bloomRadius, 0.0))), q_th, 0.25);
+        q_b += fx_bright(fx_src(q_uv + fx_uv(vec2(0.0, bloomRadius))), q_th, 0.25);
+        q_b += fx_bright(fx_src(q_uv - fx_uv(vec2(0.0, bloomRadius))), q_th, 0.25);
+        q_c.rgb += (q_b.rgb / 5.0) * (bloomAmount * 0.01);
+    }
+    float q_temp = gradeTemperature * 0.01;
+    float q_tint = gradeTint * 0.01;
+    q_c.rgb *= vec3(1.0 + q_temp * 0.35, 1.0 - q_tint * 0.22, 1.0 - q_temp * 0.35);
+    q_c.rgb *= gradeBrightness * 0.01;
+    q_c.rgb = (q_c.rgb - vec3(0.18)) * (gradeContrast * 0.01) + vec3(0.18);
+    q_c.rgb = pow(max(q_c.rgb, vec3(0.0)), vec3(1.0 / max(gradeGamma, 0.05)));
+    q_c.rgb = ob_sat(q_c.rgb, gradeSaturation * 0.01);
+    if (abs(gradeHue) > 0.001) q_c.rgb = ob_hue(q_c.rgb, gradeHue);
+    if (pulseAmount > 0.5) {
+        float q_p = sin(aurea.time.x * pulseSpeed * 6.2831853
+                        + fx_hash1(seed) * 6.2831853);
+        q_c.rgb *= 1.0 + q_p * (pulseAmount * 0.01) * 0.45;
+    }
+    if (vignetteAmount > 0.5) {
+        float q_d = length(q_uv - vec2(0.5)) * 1.4142;
+        float q_r = vignetteRadius * 0.01;
+        float q_soft = max(vignetteSoftness * 0.01, 0.01);
+        q_c.rgb *= 1.0 - smoothstep(q_r, q_r + q_soft, q_d) * (vignetteAmount * 0.01);
+    }
+    if (grainAmount > 0.5) {
+        float q_frame = grainAnimated > 0.5 ? floor(aurea.time.x * 24.0) : 0.0;
+        vec2 q_cell = floor(fx_px(q_uv) / max(grainSize, 0.25));
+        float q_g = fx_hash(q_cell + vec2(seed, q_frame * 13.7));
+        float q_g2 = fx_hash(q_cell * 1.31 + vec2(q_frame * 7.1, seed));
+        vec3 q_grain = vec3(q_g, mix(q_g, q_g2, 0.5), q_g2) - vec3(0.5);
+        q_c.rgb += q_grain * (grainAmount * 0.01) * 0.35
+                 * (0.35 + 0.65 * (1.0 - clamp(fx_luma(q_c.rgb), 0.0, 1.0)));
+    }
+    float q_mix = clamp(masterMix * 0.01, 0.0, 1.0);
+    vec3 q_blended = fx_blend(q_base.rgb, max(q_c.rgb, vec3(0.0)),
+                              ob_blend_mode(masterBlendMode));
+    vec3 q_col = mix(q_base.rgb, q_blended, q_mix);
+    float q_a = mix(q_src.a, q_c.a, q_mix);
+    if (masterBlendMode > 0.5) q_a = max(q_src.a, q_c.a * q_mix);
+    return fx_out(vec4(max(q_col, vec3(0.0)), clamp(q_a, 0.0, 1.0)));
+}
+vec4 aurea_main(vec2 uv) { return ob_finish(ob_effect_main(uv), uv); }

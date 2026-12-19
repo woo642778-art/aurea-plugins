@@ -8,8 +8,8 @@
     "pt-BR": "Newton"
   },
   "description": {
-    "en": "2D physics-look bodies with gravity, bounce, friction, spin and trails, computed analytically in the shader. Approximation only: no true rigid-body simulation or body-to-body collision. Independent counterpart of the Motion Boutique tool \"Newton\" for AUREA, written from scratch. Not affiliated with or endorsed by Motion Boutique.",
-    "pt-BR": "2D physics-look bodies with gravity, bounce, friction, spin and trails, computed analytically in the shader. Approximation only: no true rigid-body simulation or body-to-body collision. Equivalente independente da ferramenta \"Newton\" da Motion Boutique para o AUREA, escrito do zero. Sem vinculo com a Motion Boutique."
+    "en": "2D rigid-body look approximation: analytic bodies drop, bounce with restitution, roll with friction, squash on impact and react to magnetism, buoyancy and joints. No true body-to-body collision solver. Independent counterpart of the Motion Boutique tool \"Newton\" for AUREA, written from scratch. Not affiliated with or endorsed by Motion Boutique.",
+    "pt-BR": "2D rigid-body look approximation: analytic bodies drop, bounce with restitution, roll with friction, squash on impact and react to magnetism, buoyancy and joints. No true body-to-body collision solver. Equivalente independente da ferramenta \"Newton\" da Motion Boutique para o AUREA, escrito do zero. Sem vinculo com a Motion Boutique."
   },
   "category": "Motion Boutique Physics",
   "kind": "shader",
@@ -18,29 +18,30 @@
       "id": "bodyCount",
       "type": "int",
       "label": "Body Count",
-      "default": 18,
+      "default": 16,
       "min": 1,
-      "max": 40
+      "max": 32
     },
     {
       "id": "bodyShape",
       "type": "enum",
       "label": "Body Shape",
       "options": [
+        "Mixed Shapes",
         "Circles",
         "Boxes",
-        "Mixed",
-        "Layer Sprites"
+        "Layer Sprites",
+        "Polygons"
       ],
-      "default": 2
+      "default": 0
     },
     {
       "id": "bodySize",
       "type": "float",
       "label": "Body Size (px)",
-      "default": 46,
-      "min": 4,
-      "max": 300
+      "default": 58,
+      "min": 10,
+      "max": 220
     },
     {
       "id": "sizeRandom",
@@ -51,29 +52,24 @@
       "max": 100
     },
     {
-      "id": "emitterPoint",
-      "type": "point",
-      "label": "Emitter Point",
-      "default": [
-        0.5,
-        0.18
-      ]
-    },
-    {
-      "id": "emitterWidth",
-      "type": "float",
-      "label": "Emitter Width (px)",
-      "default": 420,
-      "min": 0,
-      "max": 1600
+      "id": "bodyTypeMix",
+      "type": "enum",
+      "label": "Body Types",
+      "options": [
+        "All Dynamic",
+        "Mixed (Static/Kinematic/AEmatic)",
+        "Dormant Wave",
+        "Kinematic Row + Dead"
+      ],
+      "default": 1
     },
     {
       "id": "gravity",
       "type": "float",
-      "label": "Gravity (px/s^2)",
-      "default": 900,
+      "label": "Gravity (px/s2)",
+      "default": 1500,
       "min": 0,
-      "max": 4000
+      "max": 3200
     },
     {
       "id": "gravityAngle",
@@ -84,289 +80,310 @@
       "max": 360
     },
     {
-      "id": "initialVelocity",
+      "id": "gravityScale",
       "type": "float",
-      "label": "Initial Velocity (px/s)",
-      "default": 160,
+      "label": "Gravity Scale (x)",
+      "default": 1.0,
       "min": 0,
-      "max": 1600
+      "max": 3
     },
     {
-      "id": "velocityAngle",
+      "id": "bounciness",
+      "type": "float",
+      "label": "Bounciness (0-1)",
+      "default": 0.62,
+      "min": 0,
+      "max": 1
+    },
+    {
+      "id": "friction",
+      "type": "float",
+      "label": "Friction (0-1)",
+      "default": 0.45,
+      "min": 0,
+      "max": 1
+    },
+    {
+      "id": "density",
+      "type": "float",
+      "label": "Density",
+      "default": 1.0,
+      "min": 0.1,
+      "max": 4
+    },
+    {
+      "id": "velocityMagnitude",
+      "type": "float",
+      "label": "Velocity Magnitude (px/s)",
+      "default": 240,
+      "min": 0,
+      "max": 1400
+    },
+    {
+      "id": "velocityDirection",
       "type": "angle",
       "label": "Velocity Direction",
-      "default": 0,
+      "default": 115,
       "min": -360,
       "max": 360
     },
     {
-      "id": "velocityRandom",
+      "id": "velocitySpread",
       "type": "float",
-      "label": "Velocity Randomness (%)",
-      "default": 60,
+      "label": "Velocity Spread (px/s)",
+      "default": 190,
+      "min": 0,
+      "max": 900
+    },
+    {
+      "id": "angularVelocity",
+      "type": "float",
+      "label": "Angular Velocity (deg/s)",
+      "default": 150,
+      "min": 0,
+      "max": 720
+    },
+    {
+      "id": "spawnPoint",
+      "type": "point",
+      "label": "Spawn Point",
+      "default": [
+        0.5,
+        0.14
+      ]
+    },
+    {
+      "id": "spawnWidth",
+      "type": "float",
+      "label": "Spawn Width (px)",
+      "default": 620,
+      "min": 0,
+      "max": 1800
+    },
+    {
+      "id": "spawnStagger",
+      "type": "float",
+      "label": "Spawn Stagger (s each)",
+      "default": 0.09,
+      "min": 0,
+      "max": 1
+    },
+    {
+      "id": "loopDuration",
+      "type": "float",
+      "label": "Simulation Loop (s)",
+      "default": 7,
+      "min": 2,
+      "max": 30
+    },
+    {
+      "id": "containerMode",
+      "type": "enum",
+      "label": "World Container",
+      "options": [
+        "Ground + Walls",
+        "Box Container",
+        "Infinite Ground",
+        "No Container"
+      ],
+      "default": 0
+    },
+    {
+      "id": "groundLevel",
+      "type": "float",
+      "label": "Ground Level (%)",
+      "default": 88,
+      "min": 30,
+      "max": 100
+    },
+    {
+      "id": "magnetismType",
+      "type": "enum",
+      "label": "Magnetism",
+      "options": [
+        "Off",
+        "Attract",
+        "Repel",
+        "Orbit"
+      ],
+      "default": 0
+    },
+    {
+      "id": "magnetPoint",
+      "type": "point",
+      "label": "Magnet Point",
+      "default": [
+        0.5,
+        0.45
+      ]
+    },
+    {
+      "id": "magnetIntensity",
+      "type": "float",
+      "label": "Magnet Intensity (%)",
+      "default": 45,
+      "min": 0,
+      "max": 150
+    },
+    {
+      "id": "buoyancyAmount",
+      "type": "float",
+      "label": "Buoyancy / Waterlike (%)",
+      "default": 0,
+      "min": 0,
+      "max": 150
+    },
+    {
+      "id": "buoyancyLevel",
+      "type": "float",
+      "label": "Water Level (%)",
+      "default": 76,
+      "min": 20,
+      "max": 100
+    },
+    {
+      "id": "jointType",
+      "type": "enum",
+      "label": "Joints",
+      "options": [
+        "None",
+        "Distance",
+        "Spring",
+        "Pivot",
+        "Piston",
+        "Weld",
+        "Blob"
+      ],
+      "default": 0
+    },
+    {
+      "id": "jointStiffness",
+      "type": "float",
+      "label": "Joint Stiffness (%)",
+      "default": 55,
       "min": 0,
       "max": 100
     },
     {
-      "id": "bounce",
+      "id": "jointLength",
       "type": "float",
-      "label": "Bounciness (%)",
+      "label": "Joint Rest Length (px)",
+      "default": 150,
+      "min": 20,
+      "max": 700
+    },
+    {
+      "id": "aematicTension",
+      "type": "float",
+      "label": "AEmatic Tension (%)",
       "default": 62,
       "min": 0,
       "max": 100
     },
     {
-      "id": "friction",
+      "id": "squashAmount",
       "type": "float",
-      "label": "Floor Friction (%)",
-      "default": 35,
+      "label": "Impact Squash (%)",
+      "default": 55,
       "min": 0,
-      "max": 100
+      "max": 150
     },
     {
-      "id": "floorY",
-      "type": "float",
-      "label": "Floor Position (%)",
-      "default": 88,
-      "min": 10,
-      "max": 110
-    },
-    {
-      "id": "wallBounce",
-      "type": "bool",
-      "label": "Bounce Off Walls",
-      "default": true
-    },
-    {
-      "id": "airDrag",
-      "type": "float",
-      "label": "Air Drag (%)",
-      "default": 12,
-      "min": 0,
-      "max": 100
-    },
-    {
-      "id": "spinAmount",
-      "type": "float",
-      "label": "Spin (deg/s)",
-      "default": 140,
-      "min": -1080,
-      "max": 1080
-    },
-    {
-      "id": "spinRandom",
-      "type": "float",
-      "label": "Spin Randomness (%)",
-      "default": 70,
-      "min": 0,
-      "max": 100
-    },
-    {
-      "id": "lifeTime",
-      "type": "float",
-      "label": "Life Time (s)",
-      "default": 5,
-      "min": 0.5,
-      "max": 30
-    },
-    {
-      "id": "loopTime",
-      "type": "bool",
-      "label": "Loop Time",
-      "default": true
-    },
-    {
-      "id": "timeScale",
-      "type": "float",
-      "label": "Time Scale (%)",
-      "default": 100,
-      "min": 0,
-      "max": 400
-    },
-    {
-      "id": "timeOffset",
-      "type": "float",
-      "label": "Time Offset (s)",
-      "default": 0,
-      "min": -60,
-      "max": 60
-    },
-    {
-      "id": "turbulence",
-      "type": "float",
-      "label": "Turbulence (px)",
-      "default": 26,
-      "min": 0,
-      "max": 300
-    },
-    {
-      "id": "turbulenceScale",
-      "type": "float",
-      "label": "Turbulence Scale",
-      "default": 1.0,
-      "min": 0.1,
-      "max": 6
-    },
-    {
-      "id": "windX",
-      "type": "float",
-      "label": "Wind X (px/s)",
-      "default": 0,
-      "min": -800,
-      "max": 800
-    },
-    {
-      "id": "windY",
-      "type": "float",
-      "label": "Wind Y (px/s)",
-      "default": 0,
-      "min": -800,
-      "max": 800
-    },
-    {
-      "id": "attractorPoint",
-      "type": "point",
-      "label": "Attractor Point",
-      "default": [
-        0.5,
-        0.5
-      ]
-    },
-    {
-      "id": "attractorStrength",
-      "type": "float",
-      "label": "Attractor Strength (%)",
-      "default": 0,
-      "min": -200,
-      "max": 200
-    },
-    {
-      "id": "colorMode",
+      "id": "colorPalette",
       "type": "enum",
-      "label": "Body Colour",
+      "label": "Body Colours",
       "options": [
-        "Palette",
-        "Source Colour",
-        "Age Gradient",
-        "Rainbow"
+        "Candy",
+        "Sunset",
+        "Ocean",
+        "Mono Ink",
+        "Neon",
+        "Custom A-B"
       ],
       "default": 0
     },
     {
-      "id": "bodyColor",
+      "id": "colorA",
       "type": "color",
-      "label": "Body Colour A",
-      "default": "#FFB03A"
+      "label": "Custom Colour A",
+      "default": "#FF5A76"
     },
     {
-      "id": "bodyColor2",
+      "id": "colorB",
       "type": "color",
-      "label": "Body Colour B",
-      "default": "#3AC6FF"
+      "label": "Custom Colour B",
+      "default": "#2E7CF6"
     },
     {
-      "id": "bodyOpacity",
+      "id": "glossAmount",
       "type": "float",
-      "label": "Body Opacity (%)",
-      "default": 95,
+      "label": "Glossy Shading (%)",
+      "default": 58,
       "min": 0,
       "max": 100
     },
     {
-      "id": "edgeSoftness",
+      "id": "outlineWidth",
       "type": "float",
-      "label": "Edge Softness (px)",
+      "label": "Outline Width (px)",
       "default": 2.5,
-      "min": 0.2,
-      "max": 30
-    },
-    {
-      "id": "trailAmount",
-      "type": "float",
-      "label": "Motion Trail (%)",
-      "default": 45,
       "min": 0,
-      "max": 100
-    },
-    {
-      "id": "trailLength",
-      "type": "float",
-      "label": "Trail Length (s)",
-      "default": 0.16,
-      "min": 0,
-      "max": 1.5
+      "max": 14
     },
     {
       "id": "shadowAmount",
       "type": "float",
-      "label": "Floor Shadow (%)",
-      "default": 45,
+      "label": "Contact Shadows (%)",
+      "default": 52,
       "min": 0,
       "max": 100
     },
     {
-      "id": "shadowOffsetX",
-      "type": "float",
-      "label": "Shadow Offset X (px)",
-      "default": 14,
-      "min": -200,
-      "max": 200
+      "id": "backgroundMode",
+      "type": "enum",
+      "label": "Background",
+      "options": [
+        "Layer (dimmed)",
+        "Layer Blurred",
+        "Studio Backdrop"
+      ],
+      "default": 1
     },
     {
-      "id": "shadowOffsetY",
+      "id": "backgroundDim",
       "type": "float",
-      "label": "Shadow Offset Y (px)",
-      "default": 10,
-      "min": -200,
-      "max": 200
-    },
-    {
-      "id": "backgroundMix",
-      "type": "float",
-      "label": "Background Mix (%)",
-      "default": 100,
+      "label": "Background Dim (%)",
+      "default": 28,
       "min": 0,
-      "max": 100
+      "max": 90
     },
     {
-      "id": "massRandom",
+      "id": "trailAmount",
       "type": "float",
-      "label": "Mass Randomness (%)",
-      "default": 40,
-      "min": 0,
-      "max": 100
-    },
-    {
-      "id": "restitutionRandom",
-      "type": "float",
-      "label": "Bounce Randomness (%)",
-      "default": 35,
-      "min": 0,
-      "max": 100
-    },
-    {
-      "id": "amount",
-      "type": "float",
-      "label": "Amount (%)",
-      "default": 100,
-      "min": 0,
-      "max": 100
-    },
-    {
-      "id": "blendWithOriginal",
-      "type": "float",
-      "label": "Blend With Original (%)",
-      "default": 0,
+      "label": "Motion Trails (%)",
+      "default": 22,
       "min": 0,
       "max": 100
     },
     {
       "id": "seed",
       "type": "int",
-      "label": "Random Seed",
-      "default": 0,
+      "label": "Simulation Seed",
+      "default": 11,
       "min": 0,
-      "max": 100000
+      "max": 999
+    },
+    {
+      "id": "quality",
+      "type": "enum",
+      "label": "Quality",
+      "options": [
+        "Fast (16 taps)",
+        "Medium (32 taps)",
+        "High (48 taps)",
+        "Ultra (64 taps)"
+      ],
+      "default": 2
     },
     {
       "id": "gradeBrightness",
@@ -539,56 +556,54 @@
       "id": "default",
       "name": "Default",
       "set": {
-        "bodyCount": 18,
-        "bodyShape": 2,
-        "bodySize": 46,
+        "bodyCount": 16,
+        "bodyShape": 0,
+        "bodySize": 58,
         "sizeRandom": 55,
-        "emitterPoint": [
-          0.5,
-          0.18
-        ],
-        "emitterWidth": 420,
-        "gravity": 900,
+        "bodyTypeMix": 1,
+        "gravity": 1500,
         "gravityAngle": 180,
-        "initialVelocity": 160,
-        "velocityAngle": 0,
-        "velocityRandom": 60,
-        "bounce": 62,
-        "friction": 35,
-        "floorY": 88,
-        "wallBounce": true,
-        "airDrag": 12,
-        "spinAmount": 140,
-        "spinRandom": 70,
-        "lifeTime": 5,
-        "loopTime": true,
-        "timeScale": 100,
-        "timeOffset": 0,
-        "turbulence": 26,
-        "turbulenceScale": 1.0,
-        "windX": 0,
-        "windY": 0,
-        "attractorPoint": [
+        "gravityScale": 1.0,
+        "bounciness": 0.62,
+        "friction": 0.45,
+        "density": 1.0,
+        "velocityMagnitude": 240,
+        "velocityDirection": 115,
+        "velocitySpread": 190,
+        "angularVelocity": 150,
+        "spawnPoint": [
           0.5,
-          0.5
+          0.14
         ],
-        "attractorStrength": 0,
-        "colorMode": 0,
-        "bodyColor": "#FFB03A",
-        "bodyColor2": "#3AC6FF",
-        "bodyOpacity": 95,
-        "edgeSoftness": 2.5,
-        "trailAmount": 45,
-        "trailLength": 0.16,
-        "shadowAmount": 45,
-        "shadowOffsetX": 14,
-        "shadowOffsetY": 10,
-        "backgroundMix": 100,
-        "massRandom": 40,
-        "restitutionRandom": 35,
-        "amount": 100,
-        "blendWithOriginal": 0,
-        "seed": 0,
+        "spawnWidth": 620,
+        "spawnStagger": 0.09,
+        "loopDuration": 7,
+        "containerMode": 0,
+        "groundLevel": 88,
+        "magnetismType": 0,
+        "magnetPoint": [
+          0.5,
+          0.45
+        ],
+        "magnetIntensity": 45,
+        "buoyancyAmount": 0,
+        "buoyancyLevel": 76,
+        "jointType": 0,
+        "jointStiffness": 55,
+        "jointLength": 150,
+        "aematicTension": 62,
+        "squashAmount": 55,
+        "colorPalette": 0,
+        "colorA": "#FF5A76",
+        "colorB": "#2E7CF6",
+        "glossAmount": 58,
+        "outlineWidth": 2.5,
+        "shadowAmount": 52,
+        "backgroundMode": 1,
+        "backgroundDim": 28,
+        "trailAmount": 22,
+        "seed": 11,
+        "quality": 2,
         "gradeBrightness": 100,
         "gradeContrast": 100,
         "gradeSaturation": 100,
@@ -612,156 +627,156 @@
       }
     },
     {
-      "id": "bouncing-balls",
-      "name": "Bouncing Balls",
+      "id": "candy-drop",
+      "name": "Candy Drop",
       "set": {
-        "bodyShape": 0,
-        "bodyCount": 24,
-        "bounce": 82,
-        "gravity": 1100,
-        "bodySize": 38
+        "backgroundMode": 2,
+        "bodyCount": 20,
+        "bounciness": 0.72,
+        "colorPalette": 0,
+        "spawnStagger": 0.07,
+        "squashAmount": 70
       }
     },
     {
-      "id": "falling-crates",
-      "name": "Falling Crates",
+      "id": "bouncy-balls",
+      "name": "Bouncy Balls",
       "set": {
         "bodyShape": 1,
-        "bodyCount": 16,
-        "bounce": 28,
-        "friction": 70,
-        "spinAmount": 60,
-        "bodySize": 64
+        "bodyCount": 18,
+        "bounciness": 0.88,
+        "friction": 0.18,
+        "gravity": 1350,
+        "angularVelocity": 60
       }
     },
     {
-      "id": "confetti-burst",
-      "name": "Confetti Burst",
+      "id": "heavy-crates",
+      "name": "Heavy Crates",
       "set": {
         "bodyShape": 2,
-        "bodyCount": 40,
-        "bodySize": 22,
-        "initialVelocity": 650,
-        "velocityAngle": 0,
-        "gravity": 520,
-        "colorMode": 3,
-        "trailAmount": 25
+        "bodyCount": 12,
+        "density": 2.6,
+        "bounciness": 0.22,
+        "friction": 0.82,
+        "gravity": 1750,
+        "squashAmount": 22,
+        "colorPalette": 5,
+        "colorA": "#C98A4B",
+        "colorB": "#7A5230"
+      }
+    },
+    {
+      "id": "layer-pieces-fall",
+      "name": "Layer Pieces Fall",
+      "set": {
+        "bodyShape": 3,
+        "bodyCount": 14,
+        "backgroundMode": 0,
+        "backgroundDim": 45,
+        "bounciness": 0.5
+      }
+    },
+    {
+      "id": "magnet-vortex",
+      "name": "Magnet Vortex",
+      "set": {
+        "magnetismType": 3,
+        "magnetIntensity": 85,
+        "bodyCount": 18,
+        "gravity": 650,
+        "bounciness": 0.7,
+        "trailAmount": 45
+      }
+    },
+    {
+      "id": "magnet-repel-burst",
+      "name": "Magnet Repel Burst",
+      "set": {
+        "magnetismType": 2,
+        "magnetIntensity": 95,
+        "velocityMagnitude": 420,
+        "gravity": 900
+      }
+    },
+    {
+      "id": "pool-party",
+      "name": "Pool Party",
+      "set": {
+        "buoyancyAmount": 95,
+        "buoyancyLevel": 72,
+        "bodyCount": 16,
+        "bounciness": 0.45,
+        "gravity": 1250,
+        "colorPalette": 2
+      }
+    },
+    {
+      "id": "spring-chain",
+      "name": "Spring Chain",
+      "set": {
+        "jointType": 2,
+        "jointStiffness": 72,
+        "jointLength": 130,
+        "bodyCount": 14,
+        "bounciness": 0.55
+      }
+    },
+    {
+      "id": "pivot-mobile",
+      "name": "Pivot Mobile",
+      "set": {
+        "jointType": 3,
+        "jointStiffness": 85,
+        "gravity": 800,
+        "bodyCount": 12,
+        "angularVelocity": 220
+      }
+    },
+    {
+      "id": "blob-buddies",
+      "name": "Blob Buddies",
+      "set": {
+        "jointType": 6,
+        "jointLength": 105,
+        "bodyCount": 14,
+        "squashAmount": 85,
+        "colorPalette": 1
+      }
+    },
+    {
+      "id": "dormant-dominoes",
+      "name": "Dormant Dominoes",
+      "set": {
+        "bodyTypeMix": 2,
+        "spawnStagger": 0.16,
+        "bodyCount": 18,
+        "friction": 0.6
       }
     },
     {
       "id": "zero-gravity-drift",
       "name": "Zero Gravity Drift",
       "set": {
-        "gravity": 40,
-        "initialVelocity": 90,
-        "turbulence": 70,
-        "bounce": 95,
-        "timeScale": 60
+        "gravity": 60,
+        "velocityMagnitude": 150,
+        "velocitySpread": 260,
+        "angularVelocity": 90,
+        "trailAmount": 40,
+        "backgroundMode": 2,
+        "backgroundDim": 10
       }
     },
     {
-      "id": "heavy-rain-bodies",
-      "name": "Heavy Rain Bodies",
+      "id": "neon-arcade",
+      "name": "Neon Arcade",
       "set": {
-        "emitterPoint": [
-          0.5,
-          0.02
-        ],
-        "emitterWidth": 1400,
-        "gravity": 1900,
-        "bounce": 18,
-        "bodyCount": 36,
-        "bodySize": 26,
-        "trailAmount": 80
-      }
-    },
-    {
-      "id": "sprite-rain",
-      "name": "Sprite Rain",
-      "set": {
-        "bodyShape": 3,
-        "bodyCount": 20,
-        "bodySize": 72,
-        "bounce": 55,
-        "backgroundMix": 35
-      }
-    },
-    {
-      "id": "attractor-orbit",
-      "name": "Attractor Orbit",
-      "set": {
-        "attractorStrength": 130,
-        "gravity": 120,
-        "initialVelocity": 420,
-        "velocityAngle": 90,
-        "bodyCount": 26
-      }
-    },
-    {
-      "id": "repulsor-blast",
-      "name": "Repulsor Blast",
-      "set": {
-        "attractorStrength": -160,
-        "gravity": 300,
-        "bodyCount": 32,
-        "initialVelocity": 240
-      }
-    },
-    {
-      "id": "slow-motion-physics",
-      "name": "Slow Motion Physics",
-      "set": {
-        "timeScale": 28,
-        "trailLength": 0.5,
-        "trailAmount": 75,
-        "bodyCount": 22
-      }
-    },
-    {
-      "id": "windy-day",
-      "name": "Windy Day",
-      "set": {
-        "windX": 340,
-        "windY": -60,
-        "turbulence": 90,
-        "gravity": 760,
-        "spinAmount": 320
-      }
-    },
-    {
-      "id": "neon-bodies",
-      "name": "Neon Bodies",
-      "set": {
-        "bodyColor": "#00F5FF",
-        "bodyColor2": "#FF2BD6",
-        "bloomAmount": 90,
-        "bloomThreshold": 25,
-        "backgroundMix": 55,
-        "gradeSaturation": 135
-      }
-    },
-    {
-      "id": "mono-studio",
-      "name": "Mono Studio",
-      "set": {
-        "colorMode": 1,
-        "backgroundMix": 80,
-        "gradeSaturation": 35,
-        "shadowAmount": 70,
-        "vignetteAmount": 30
-      }
-    },
-    {
-      "id": "pile-up-illusion",
-      "name": "Pile Up Illusion",
-      "set": {
-        "floorY": 82,
-        "bounce": 12,
-        "friction": 88,
-        "bodyCount": 38,
-        "bodySize": 54,
-        "gravity": 1250,
-        "lifeTime": 8
+        "backgroundMode": 2,
+        "colorPalette": 4,
+        "outlineWidth": 0,
+        "glossAmount": 30,
+        "trailAmount": 55,
+        "bounciness": 0.8
       }
     }
   ],
@@ -777,5 +792,8 @@
       }
     }
   ],
-  "margin": 384
+  "margin": 96,
+  "uses": [
+    "history"
+  ]
 }

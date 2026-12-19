@@ -162,116 +162,221 @@ float ob_reflect(float q_x, float q_lo, float q_hi) {
     float q_t = mod(q_x - q_lo, q_w * 2.0);
     return q_lo + mix(q_t, q_w * 2.0 - q_t, step(q_w, q_t));
 }
-vec2 pe_search_dir(vec2 q_uv) {
-    int m = int(floor(directionMode + 0.5));
-    vec2 toCenter = centerPoint - q_uv;
-    toCenter.x *= aurea.region.z / max(aurea.region.w, 1.0);
-    vec2 dir = normalize(toCenter + vec2(1e-5));
-    if (m == 1) dir = vec2(sign(toCenter.x + 1e-5), 0.0);
-    else if (m == 2) dir = vec2(0.0, sign(toCenter.y + 1e-5));
-    else if (m == 3) dir = vec2(1.0, 0.0);
-    else if (m == 4) dir = vec2(-1.0, 0.0);
-    else if (m == 5) dir = vec2(0.0, 1.0);
-    else if (m == 6) dir = vec2(0.0, -1.0);
-    // Extend Angle rotates the search direction (90 deg = neutral).
-    return fx_rot(dir, extendAngle - 1.5707963);
-}
-vec4 aurea_main(vec2 uv) {
-    vec4 src = fx_src(uv);
-    float grow = 1.0;
-    if (animateAmount > 0.5) {
-        grow = mix(1.0, 0.5 + 0.5 * sin(aurea.time.x * animateSpeed
-                                         * 6.2831853),
-                   animateAmount * 0.01);
+// Analytic coverage: pixel is covered iff the backward ray along -d hits
+// the area-thick band around segment A-B within the extension length.
+// Returns premultiplied streak colour; q_hfrac = extrusion distance / length.
+vec4 pe_streak(vec2 q_px, vec2 q_a, vec2 q_b, float q_area, float q_len,
+               float q_ang, out float q_hfrac) {
+    q_hfrac = 0.0;
+    vec2 q_ab = q_b - q_a;
+    float q_seg = max(length(q_ab), 1.0);
+    vec2 q_e = q_ab / q_seg;
+    vec2 q_n = vec2(-q_e.y, q_e.x);
+    int q_amode = int(floor(angleMode + 0.5));
+    vec2 q_d;
+    if (q_amode == 1) {
+        vec2 q_perp = q_n.y > 0.0 ? -q_n : q_n;
+        q_d = fx_rot(q_perp, q_ang);
+    } else if (q_amode == 2) {
+        q_d = fx_rot(q_e, q_ang);
+    } else {
+        q_d = fx_dir(q_ang);
     }
-    float ext = extendAmount * grow;
-    vec2 dir = pe_search_dir(uv);
-    vec2 perp = vec2(-dir.y, dir.x);
-    float jitter = (fx_noise(fx_px(uv) * 0.01 * noiseScale
-                             + float(seed)) - 0.5) * jitterAmount;
-    int taps = ob_taps(quality);
-    float thresh = edgeThreshold * 0.01;
-    vec4 found = vec4(0.0);
-    float foundDist = -1.0;
-    // Search inward for the first solid pixel.
-    for (int i = 0; i < 64; ++i) {
-        if (i >= taps) break;
-        float tt = float(i) / float(max(taps - 1, 1));
-        float dist = pow(tt, stretchCurve) * ext + sourceInset;
-        vec2 sUv = uv + fx_uv(dir * dist + perp * jitter * tt);
-        vec4 s = fx_src(sUv);
-        if (s.a > thresh && foundDist < 0.0) {
-            found = s; foundDist = dist;
+    if (reverseDirection > 0.5) q_d = -q_d;
+    float q_r = max(q_area * 0.5, 0.5);
+    float q_cap = q_r * clamp(capRoundness * 0.01, 0.0, 1.0);
+    vec2 q_rel = q_px - q_a;
+    float q_x = dot(q_rel, q_e);
+    float q_y = dot(q_rel, q_n);
+    float q_de = dot(q_d, q_e);
+    float q_dn = dot(q_d, q_n);
+    float q_lo = 0.0;
+    float q_hi = q_len;
+    // Band constraint |y - dn*h| <= r
+    if (abs(q_dn) < 0.0001) {
+        if (abs(q_y) > q_r) return vec4(0.0);
+    } else {
+        float q_h1 = (q_y - q_r) / q_dn;
+        float q_h2 = (q_y + q_r) / q_dn;
+        q_lo = max(q_lo, min(q_h1, q_h2));
+        q_hi = min(q_hi, max(q_h1, q_h2));
+    }
+    // Segment-range constraint -cap <= x - de*h <= seg + cap
+    if (abs(q_de) < 0.0001) {
+        if (q_x < -q_cap || q_x > q_seg + q_cap) return vec4(0.0);
+    } else {
+        float q_h1 = (q_x + q_cap) / q_de;
+        float q_h2 = (q_x - q_seg - q_cap) / q_de;
+        q_lo = max(q_lo, min(q_h1, q_h2));
+        q_hi = min(q_hi, max(q_h1, q_h2));
+    }
+    if (q_lo > q_hi) return vec4(0.0);
+    int q_capmode = int(floor(endCap + 0.5));
+    if (q_capmode >= 2 && q_len > 1.0) {
+        // Taper: band narrows toward the end; one refinement iteration.
+        float q_r2 = q_r * max(1.0 - taperAmount * 0.01 * (q_lo / q_len), 0.02);
+        if (abs(q_dn) >= 0.0001) {
+            float q_h1 = (q_y - q_r2) / q_dn;
+            float q_h2 = (q_y + q_r2) / q_dn;
+            q_lo = max(q_lo, min(q_h1, q_h2));
+            q_hi = min(q_hi, max(q_h1, q_h2));
+            if (q_lo > q_hi) return vec4(0.0);
         }
     }
-    if (foundDist < 0.0) {
-        // Mirror / repeat fallbacks sample the folded image.
-        vec2 mUv = uv;
-        vec2 w = mod(mUv, vec2(2.0));
-        mUv = mix(w, vec2(2.0) - w, step(vec2(1.0), w));
-        vec4 mirrored = fx_src(mUv);
-        vec4 repeated = fx_src(fract(uv));
-        found = mix(mirrored, repeated, repeatAmount * 0.01);
-        foundDist = ext;
+    float q_h = q_lo;
+    float q_xs = q_x - q_de * q_h;
+    // Length variation along the segment (noise + source luma at the line).
+    float q_len_eff = q_len;
+    if (lengthVariation > 0.5) {
+        vec2 q_q = q_a + q_e * clamp(q_xs, 0.0, q_seg);
+        float q_noise = fx_noise(vec2(q_xs / max(variationScale, 4.0),
+                                      seed * 0.017));
+        float q_lum = fx_luma(fx_straight(fx_src(fx_uv(q_q))).rgb);
+        float q_v = (q_noise - 0.5) * 1.4 + (q_lum - 0.5) * 0.8;
+        q_len_eff = q_len * max(1.0 + q_v * lengthVariation * 0.01, 0.05);
+    }
+    if (q_h > q_len_eff) return vec4(0.0);
+    q_hfrac = q_len_eff > 1.0 ? q_h / q_len_eff : 0.0;
+    // Clean-edge coverage from constraint slack at the interval midpoint.
+    float q_hm = (q_lo + q_hi) * 0.5;
+    float q_slack_y = q_r - abs(q_y - q_dn * q_hm);
+    float q_xm = q_x - q_de * q_hm;
+    float q_slack_x = min(q_xm + q_cap, q_seg + q_cap - q_xm);
+    float q_feather = max(sideFeather, 0.75);
+    float q_cov = smoothstep(-q_feather, q_feather,
+                             min(q_slack_y, q_slack_x));
+    float q_alpha = q_cov * streakOpacity * 0.01;
+    if (q_capmode == 0 || q_capmode == 3) {
+        float q_fade = clamp(endFade * 0.01, 0.0, 1.0);
+        q_alpha *= 1.0 - smoothstep(1.0 - q_fade, 1.0, q_hfrac);
+    }
+    if (startFade > 0.5) q_alpha *= smoothstep(0.0, startFade, q_h);
+    // Source colour.
+    int q_smode = int(floor(sampleMode + 0.5));
+    vec4 q_col;
+    if (q_smode == 0) {
+        // Exact band: the source pixel where the ray enters the band.
+        q_col = fx_straight(fx_src(fx_uv(q_px - q_d * q_h)));
+    } else if (q_smode == 2) {
+        vec2 q_q = q_a + q_e * clamp(q_xs, 0.0, q_seg);
+        q_col = fx_straight(fx_src(fx_uv(q_q)));
     } else {
-        vec2 mUv = uv + fx_uv(dir * foundDist * 2.0);
-        vec2 w = mod(mUv, vec2(2.0));
-        mUv = mix(w, vec2(2.0) - w, step(vec2(1.0), w));
-        found = mix(found, fx_src(mUv), mirrorAmount * 0.01);
-        found = mix(found, fx_src(fract(uv + fx_uv(dir * foundDist))),
-                    repeatAmount * 0.01);
+        // Strip average across the area band at this segment position.
+        vec2 q_q = q_a + q_e * clamp(q_xs, 0.0, q_seg);
+        int q_taps = ob_taps(quality) / 2;
+        vec3 q_acc = vec3(0.0);
+        float q_aw = 0.0;
+        for (int q_i = 0; q_i < 32; ++q_i) {
+            if (q_i >= q_taps) break;
+            float q_f = q_taps > 1 ? float(q_i) / float(q_taps - 1) : 0.5;
+            float q_off = (q_f - 0.5) * 2.0 * q_r;
+            float q_w = exp(-2.4 * (q_f - 0.5) * (q_f - 0.5) * 4.0);
+            vec4 q_c = fx_src(fx_uv(q_q + q_n * q_off));
+            q_acc += q_c.rgb * q_w;
+            q_aw += q_c.a * q_w;
+        }
+        float q_den = max(q_aw, 1e-5);
+        q_col = vec4(q_acc / q_den, clamp(q_aw / float(q_taps) * 2.2, 0.0, 1.0));
     }
-    float distK = clamp(foundDist / max(ext, 1.0), 0.0, 1.0);
-    vec4 extS = fx_straight(found);
-    // Streak texture: modulate along the extension direction.
-    if (streakAmount > 0.5) {
-        float streak = fx_fbm(vec2(dot(fx_px(uv), perp) * 0.02,
-                                   dot(fx_px(uv), dir)
-                                   / max(streakLength, 4.0))
-                              + float(seed), 3);
-        extS.rgb *= 1.0 + (streak - 0.5) * streakAmount * 0.01 * 0.9;
-    }
-    if (noiseBreakup > 0.5) {
-        float n = fx_fbm(uv * 14.0 * noiseScale + float(seed) * 0.7, 4);
-        extS.rgb *= 1.0 + (n - 0.5) * noiseBreakup * 0.01 * distK;
-    }
-    extS.rgb *= 1.0 + colorShift * 0.004 * distK;
-    extS.rgb = ob_sat(extS.rgb, 1.0 + saturationShift * 0.01 * distK);
-    extS.rgb *= 1.0 + brightnessShift * 0.01 * distK;
-    extS.rgb = (extS.rgb - vec3(0.18))
-             * (1.0 + contrastShift * 0.01 * distK) + vec3(0.18);
-    extS.rgb = pow(max(extS.rgb, vec3(0.0)),
-                   vec3(mix(1.0, 1.0 / max(gammaShift, 0.05), distK)));
-    if (abs(hueShift) > 0.001) extS.rgb = ob_hue(extS.rgb, hueShift * distK);
-    extS.rgb = mix(extS.rgb, fadeColor.rgb,
-                   gradientFade * 0.01 * pow(distK, falloff));
-    // Alpha by mode and feather.
-    int am = int(floor(alphaMode + 0.5));
-    float alpha = found.a;
-    if (am == 0) alpha *= 1.0 - alphaFade * 0.01 * pow(distK, falloff);
-    else if (am == 1) alpha = max(alpha, 1.0 - distK * 0.25);
-    float featherK = smoothstep(0.0, max(feather, 1.0),
-                                foundDist + feather * 0.35);
-    alpha *= mix(1.0, featherK, 0.65) * (outerOpacity * 0.01);
-    vec4 extension = fx_out(vec4(max(extS.rgb, vec3(0.0)),
-                                 clamp(alpha, 0.0, 1.0)));
-    int view = int(floor(viewMode + 0.5));
-    if (view == 2) {
-        return fx_out(vec4(vec3(distK), 1.0));
-    }
-    if (view == 1) return extension;
-    // Original on top where it exists; extension fills the rest.
-    float keepK = clamp(src.a * (innerKeep * 0.01)
-                        + (1.0 - innerKeep * 0.01) * src.a, 0.0, 1.0);
-    vec4 col = fx_composite(src, extension, 0.0);
-    col = mix(extension, col, max(keepK, step(0.98, innerKeep * 0.01)));
-    if (edgeGlowAmount > 0.5) {
-        float edge = smoothstep(0.55, 0.0, abs(foundDist - feather * 0.4)
-                                / max(feather, 8.0));
-        col.rgb += edgeGlowColor.rgb * edge * edgeGlowAmount * 0.01 * 0.6;
-        col.a = max(col.a, edge * 0.7);
-    }
-    col = mix(src, col, clamp(amount * 0.01, 0.0, 1.0));
-    col = mix(col, src, clamp(blendWithOriginal * 0.01, 0.0, 1.0));
-    return col;
+    float q_thr = clamp(alphaThreshold * 0.01, 0.0, 0.95);
+    q_alpha *= smoothstep(q_thr, q_thr + 0.10, q_col.a);
+    vec3 q_rgb = mix(q_col.rgb, fillColor.rgb, clamp(fillAmount * 0.01, 0.0, 1.0));
+    q_rgb *= 1.0 + brightnessGradient * 0.01 * q_hfrac;
+    q_rgb = ob_sat(q_rgb, 1.0 + saturationGradient * 0.01 * q_hfrac);
+    q_alpha = clamp(q_alpha, 0.0, 1.0);
+    return vec4(max(q_rgb, vec3(0.0)) * q_alpha, q_alpha);
 }
+float pe_seg_dist(vec2 q_px, vec2 q_a, vec2 q_b) {
+    vec2 q_ab = q_b - q_a;
+    float q_t = clamp(dot(q_px - q_a, q_ab) / max(dot(q_ab, q_ab), 1.0),
+                      0.0, 1.0);
+    return length(q_px - (q_a + q_ab * q_t));
+}
+vec4 ob_effect_main(vec2 uv) {
+    vec2 q_px = fx_px(uv);
+    vec2 q_dim = max(aurea.region.zw, vec2(1.0));
+    vec2 q_a = lineStart * q_dim;
+    vec2 q_b = lineEnd * q_dim;
+    float q_hf = 0.0;
+    vec4 q_streak = pe_streak(q_px, q_a, q_b, areaSize, extendLength,
+                              extendAngle, q_hf);
+    if (bidirectional > 0.5) {
+        float q_hf2 = 0.0;
+        vec4 q_back = pe_streak(q_px, q_a, q_b, areaSize, extendLength,
+                                extendAngle + 3.14159265, q_hf2);
+        q_streak = fx_composite(q_back, q_streak, 0.0);
+    }
+    if (line2Enable > 0.5) {
+        vec2 q_a2 = line2Start * q_dim;
+        vec2 q_b2 = line2End * q_dim;
+        float q_hf3 = 0.0;
+        vec4 q_s2 = pe_streak(q_px, q_a2, q_b2, areaSize2,
+                              extendLength * length2Scale * 0.01,
+                              extendAngle + angle2Offset, q_hf3);
+        q_streak = fx_composite(q_s2, q_streak, 0.0);
+    }
+    vec4 q_src = fx_src(uv);
+    vec4 q_result = drawBehind > 0.5 ? fx_composite(q_src, q_streak, 0.0)
+                                     : fx_composite(q_streak, q_src, 0.0);
+    if (hideLine < 0.5) {
+        float q_d = pe_seg_dist(q_px, q_a, q_b);
+        if (line2Enable > 0.5) {
+            q_d = min(q_d, pe_seg_dist(q_px, line2Start * q_dim,
+                                       line2End * q_dim));
+        }
+        float q_line = 1.0 - smoothstep(lineWidth * 0.5, lineWidth, q_d);
+        q_result = mix(q_result, vec4(lineColor.rgb, 1.0), q_line * 0.95);
+    }
+    return q_result;
+}
+
+vec4 ob_finish(vec4 q_eff, vec2 q_uv) {
+    vec4 q_src = fx_src(q_uv);
+    vec4 q_base = fx_straight(q_src);
+    vec4 q_c = fx_straight(q_eff);
+    if (bloomAmount > 0.5 && bloomRadius > 0.5) {
+        float q_th = bloomThreshold * 0.01;
+        vec4 q_b = fx_bright(q_eff, q_th, 0.25);
+        q_b += fx_bright(fx_src(q_uv + fx_uv(vec2(bloomRadius, 0.0))), q_th, 0.25);
+        q_b += fx_bright(fx_src(q_uv - fx_uv(vec2(bloomRadius, 0.0))), q_th, 0.25);
+        q_b += fx_bright(fx_src(q_uv + fx_uv(vec2(0.0, bloomRadius))), q_th, 0.25);
+        q_b += fx_bright(fx_src(q_uv - fx_uv(vec2(0.0, bloomRadius))), q_th, 0.25);
+        q_c.rgb += (q_b.rgb / 5.0) * (bloomAmount * 0.01);
+    }
+    float q_temp = gradeTemperature * 0.01;
+    float q_tint = gradeTint * 0.01;
+    q_c.rgb *= vec3(1.0 + q_temp * 0.35, 1.0 - q_tint * 0.22, 1.0 - q_temp * 0.35);
+    q_c.rgb *= gradeBrightness * 0.01;
+    q_c.rgb = (q_c.rgb - vec3(0.18)) * (gradeContrast * 0.01) + vec3(0.18);
+    q_c.rgb = pow(max(q_c.rgb, vec3(0.0)), vec3(1.0 / max(gradeGamma, 0.05)));
+    q_c.rgb = ob_sat(q_c.rgb, gradeSaturation * 0.01);
+    if (abs(gradeHue) > 0.001) q_c.rgb = ob_hue(q_c.rgb, gradeHue);
+    if (pulseAmount > 0.5) {
+        float q_p = sin(aurea.time.x * pulseSpeed * 6.2831853
+                        + fx_hash1(seed) * 6.2831853);
+        q_c.rgb *= 1.0 + q_p * (pulseAmount * 0.01) * 0.45;
+    }
+    if (vignetteAmount > 0.5) {
+        float q_d = length(q_uv - vec2(0.5)) * 1.4142;
+        float q_r = vignetteRadius * 0.01;
+        float q_soft = max(vignetteSoftness * 0.01, 0.01);
+        q_c.rgb *= 1.0 - smoothstep(q_r, q_r + q_soft, q_d) * (vignetteAmount * 0.01);
+    }
+    if (grainAmount > 0.5) {
+        float q_frame = grainAnimated > 0.5 ? floor(aurea.time.x * 24.0) : 0.0;
+        vec2 q_cell = floor(fx_px(q_uv) / max(grainSize, 0.25));
+        float q_g = fx_hash(q_cell + vec2(seed, q_frame * 13.7));
+        float q_g2 = fx_hash(q_cell * 1.31 + vec2(q_frame * 7.1, seed));
+        vec3 q_grain = vec3(q_g, mix(q_g, q_g2, 0.5), q_g2) - vec3(0.5);
+        q_c.rgb += q_grain * (grainAmount * 0.01) * 0.35
+                 * (0.35 + 0.65 * (1.0 - clamp(fx_luma(q_c.rgb), 0.0, 1.0)));
+    }
+    float q_mix = clamp(masterMix * 0.01, 0.0, 1.0);
+    vec3 q_blended = fx_blend(q_base.rgb, max(q_c.rgb, vec3(0.0)),
+                              ob_blend_mode(masterBlendMode));
+    vec3 q_col = mix(q_base.rgb, q_blended, q_mix);
+    float q_a = mix(q_src.a, q_c.a, q_mix);
+    if (masterBlendMode > 0.5) q_a = max(q_src.a, q_c.a * q_mix);
+    return fx_out(vec4(max(q_col, vec3(0.0)), clamp(q_a, 0.0, 1.0)));
+}
+vec4 aurea_main(vec2 uv) { return ob_finish(ob_effect_main(uv), uv); }

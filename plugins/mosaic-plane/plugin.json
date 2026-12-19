@@ -1,32 +1,191 @@
 {
   "aureaPlugin": 3.1,
   "id": "community.frischluft.mosaic-plane",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "author": "aurea-plugins (independent implementation)",
   "name": {
     "en": "Mosaic Plane",
     "pt-BR": "Mosaic Plane"
   },
   "description": {
-    "en": "The layer rebuilt as a perspective mosaic plane: ceramic tiles with grout, bevel light, per-tile jitter and shading, plane tilt, rotation, extent and drop shadow. Independent counterpart of the Frischluft tool \"Mosaic Plane\" for AUREA, written from scratch. Not affiliated with or endorsed by Frischluft.",
-    "pt-BR": "The layer rebuilt as a perspective mosaic plane: ceramic tiles with grout, bevel light, per-tile jitter and shading, plane tilt, rotation, extent and drop shadow. Equivalente independente da ferramenta \"Mosaic Plane\" da Frischluft para o AUREA, escrito do zero. Sem vinculo com a Frischluft."
+    "en": "The layer rebuilt as mosaic cells on a freely rotated virtual plane: sub-pixel cell resolution, shear, an offset layer that alters cell rotation and size, grout, bevel light and fog. Independent counterpart of the Frischluft tool \"Mosaic Plane\" for AUREA, written from scratch. Not affiliated with or endorsed by Frischluft.",
+    "pt-BR": "The layer rebuilt as mosaic cells on a freely rotated virtual plane: sub-pixel cell resolution, shear, an offset layer that alters cell rotation and size, grout, bevel light and fog. Equivalente independente da ferramenta \"Mosaic Plane\" da Frischluft para o AUREA, escrito do zero. Sem vinculo com a Frischluft."
   },
   "category": "Frischluft Stylize",
   "kind": "shader",
   "params": [
     {
-      "id": "tileSize",
-      "type": "float",
-      "label": "Tile Size (px)",
-      "default": 34,
-      "min": 3,
-      "max": 300
+      "id": "origin",
+      "type": "point",
+      "label": "Origin",
+      "default": [
+        0.5,
+        0.48
+      ]
     },
     {
-      "id": "tileGap",
+      "id": "orientation",
+      "type": "angle",
+      "label": "Orientation (X Tilt)",
+      "default": 42,
+      "min": -360,
+      "max": 360
+    },
+    {
+      "id": "plane",
+      "type": "angle",
+      "label": "Plane (Y Swing)",
+      "default": -20,
+      "min": -360,
+      "max": 360
+    },
+    {
+      "id": "zAxis",
+      "type": "angle",
+      "label": "Z-Axis Rotation",
+      "default": 6,
+      "min": -360,
+      "max": 360
+    },
+    {
+      "id": "resolution",
       "type": "float",
-      "label": "Grout Width (px)",
-      "default": 3,
+      "label": "Resolution (px)",
+      "default": 16,
+      "min": 0.25,
+      "max": 160
+    },
+    {
+      "id": "aspect",
+      "type": "float",
+      "label": "Aspect (%)",
+      "default": 100,
+      "min": 10,
+      "max": 400
+    },
+    {
+      "id": "shearAxis",
+      "type": "angle",
+      "label": "Shear Axis",
+      "default": 0,
+      "min": -360,
+      "max": 360
+    },
+    {
+      "id": "shearStrength",
+      "type": "float",
+      "label": "Shear Strength (%)",
+      "default": 0,
+      "min": -200,
+      "max": 200
+    },
+    {
+      "id": "originOffsetX",
+      "type": "float",
+      "label": "Origin Offset X (tiles)",
+      "default": 0,
+      "min": -8,
+      "max": 8
+    },
+    {
+      "id": "originOffsetY",
+      "type": "float",
+      "label": "Origin Offset Y (tiles)",
+      "default": 0,
+      "min": -8,
+      "max": 8
+    },
+    {
+      "id": "rotationOffsetX",
+      "type": "angle",
+      "label": "Rotation Offset X",
+      "default": 0,
+      "min": -360,
+      "max": 360
+    },
+    {
+      "id": "rotationOffsetY",
+      "type": "angle",
+      "label": "Rotation Offset Y",
+      "default": 0,
+      "min": -360,
+      "max": 360
+    },
+    {
+      "id": "antialias",
+      "type": "float",
+      "label": "Antialias (%)",
+      "default": 75,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "offsetLayer",
+      "type": "layerImage",
+      "label": "Offset Layer"
+    },
+    {
+      "id": "offsetAlter",
+      "type": "enum",
+      "label": "Offset Alter",
+      "options": [
+        "None",
+        "Rotation",
+        "Size",
+        "Rotation + Size"
+      ],
+      "default": 3
+    },
+    {
+      "id": "offsetScale",
+      "type": "float",
+      "label": "Offset Scale (%)",
+      "default": 100,
+      "min": 0,
+      "max": 400
+    },
+    {
+      "id": "offsetChannel",
+      "type": "enum",
+      "label": "Offset Channel",
+      "options": [
+        "Red",
+        "Green",
+        "Blue",
+        "Alpha",
+        "Luminance"
+      ],
+      "default": 4
+    },
+    {
+      "id": "size",
+      "type": "float",
+      "label": "Size (plane units)",
+      "default": 1.9,
+      "min": 0.1,
+      "max": 6
+    },
+    {
+      "id": "planeDistance",
+      "type": "float",
+      "label": "Plane Distance",
+      "default": 2.3,
+      "min": 0.5,
+      "max": 8
+    },
+    {
+      "id": "focalLength",
+      "type": "float",
+      "label": "Focal Length",
+      "default": 1.15,
+      "min": 0.4,
+      "max": 3
+    },
+    {
+      "id": "cellGap",
+      "type": "float",
+      "label": "Cell Gap / Grout (%)",
+      "default": 8,
       "min": 0,
       "max": 60
     },
@@ -34,188 +193,101 @@
       "id": "groutColor",
       "type": "color",
       "label": "Grout Colour",
-      "default": "#20242A"
+      "default": "#14161C"
     },
     {
-      "id": "groutOpacity",
+      "id": "cellBevel",
       "type": "float",
-      "label": "Grout Opacity (%)",
-      "default": 92,
-      "min": 0,
-      "max": 100
-    },
-    {
-      "id": "planeCentre",
-      "type": "point",
-      "label": "Plane Centre",
-      "default": [
-        0.5,
-        0.5
-      ]
-    },
-    {
-      "id": "planeWidth",
-      "type": "float",
-      "label": "Plane Width (%)",
-      "default": 100,
-      "min": 5,
-      "max": 300
-    },
-    {
-      "id": "planeHeight",
-      "type": "float",
-      "label": "Plane Height (%)",
-      "default": 100,
-      "min": 5,
-      "max": 300
-    },
-    {
-      "id": "planeRotation",
-      "type": "angle",
-      "label": "Plane Rotation",
-      "default": 0,
-      "min": -360,
-      "max": 360
-    },
-    {
-      "id": "perspectiveTilt",
-      "type": "float",
-      "label": "Perspective Tilt (%)",
-      "default": 28,
-      "min": -95,
-      "max": 95
-    },
-    {
-      "id": "perspectiveSkew",
-      "type": "float",
-      "label": "Perspective Skew (%)",
-      "default": 0,
-      "min": -95,
-      "max": 95
-    },
-    {
-      "id": "tileJitter",
-      "type": "float",
-      "label": "Tile Position Jitter (px)",
-      "default": 1.5,
-      "min": 0,
-      "max": 40
-    },
-    {
-      "id": "tileShadeVariation",
-      "type": "float",
-      "label": "Tile Shade Variation (%)",
-      "default": 16,
-      "min": 0,
-      "max": 100
-    },
-    {
-      "id": "tileHueVariation",
-      "type": "float",
-      "label": "Tile Hue Variation (%)",
-      "default": 8,
-      "min": 0,
-      "max": 100
-    },
-    {
-      "id": "bevelAmount",
-      "type": "float",
-      "label": "Tile Bevel Light (%)",
-      "default": 42,
+      "label": "Cell Bevel Light (%)",
+      "default": 35,
       "min": 0,
       "max": 200
     },
     {
-      "id": "bevelAngle",
-      "type": "angle",
-      "label": "Bevel Light Angle",
-      "default": -45,
-      "min": -360,
-      "max": 360
-    },
-    {
-      "id": "tileRoundness",
+      "id": "cellJitter",
       "type": "float",
-      "label": "Tile Roundness (%)",
-      "default": 18,
+      "label": "Cell Brightness Jitter (%)",
+      "default": 12,
       "min": 0,
       "max": 100
     },
     {
-      "id": "saturation",
+      "id": "outsideColor",
+      "type": "color",
+      "label": "Outside Colour",
+      "default": "#0B1026"
+    },
+    {
+      "id": "outsideAlpha",
+      "type": "float",
+      "label": "Outside Alpha (%)",
+      "default": 100,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "distanceFalloff",
+      "type": "float",
+      "label": "Distance Falloff (%)",
+      "default": 45,
+      "min": 0,
+      "max": 200
+    },
+    {
+      "id": "falloffCurve",
+      "type": "float",
+      "label": "Falloff Curve",
+      "default": 1.5,
+      "min": 0.2,
+      "max": 6
+    },
+    {
+      "id": "spinSpeed",
+      "type": "float",
+      "label": "Spin Speed (deg/s)",
+      "default": 0,
+      "min": -90,
+      "max": 90
+    },
+    {
+      "id": "mosaicBrightness",
+      "type": "float",
+      "label": "Brightness (%)",
+      "default": 104,
+      "min": 0,
+      "max": 300
+    },
+    {
+      "id": "mosaicSaturation",
       "type": "float",
       "label": "Saturation (%)",
-      "default": 112,
+      "default": 114,
       "min": 0,
       "max": 300
     },
     {
-      "id": "contrast",
-      "type": "float",
-      "label": "Contrast (%)",
-      "default": 106,
-      "min": 0,
-      "max": 300
-    },
-    {
-      "id": "backgroundColor",
-      "type": "color",
-      "label": "Background Colour",
-      "default": "#101216"
-    },
-    {
-      "id": "backgroundOpacity",
-      "type": "float",
-      "label": "Background Opacity (%)",
+      "id": "colorBiasHue",
+      "type": "angle",
+      "label": "Color Bias Hue",
       "default": 0,
-      "min": 0,
-      "max": 100
+      "min": -360,
+      "max": 360
     },
     {
-      "id": "originalOutside",
-      "type": "bool",
-      "label": "Original Outside Plane",
-      "default": true
-    },
-    {
-      "id": "edgeFade",
+      "id": "colorBiasSaturation",
       "type": "float",
-      "label": "Plane Edge Fade (px)",
-      "default": 6,
-      "min": 0,
+      "label": "Color Bias Saturation (%)",
+      "default": 0,
+      "min": -100,
       "max": 200
     },
     {
-      "id": "shadowOpacity",
+      "id": "colorBiasLightness",
       "type": "float",
-      "label": "Drop Shadow Opacity (%)",
-      "default": 30,
-      "min": 0,
-      "max": 100
-    },
-    {
-      "id": "shadowOffsetX",
-      "type": "float",
-      "label": "Shadow Offset X (px)",
-      "default": 18,
-      "min": -300,
-      "max": 300
-    },
-    {
-      "id": "shadowOffsetY",
-      "type": "float",
-      "label": "Shadow Offset Y (px)",
-      "default": 30,
-      "min": -300,
-      "max": 300
-    },
-    {
-      "id": "shadowSoftness",
-      "type": "float",
-      "label": "Shadow Softness (px)",
-      "default": 40,
-      "min": 0,
-      "max": 300
+      "label": "Color Bias Lightness (%)",
+      "default": 0,
+      "min": -100,
+      "max": 200
     },
     {
       "id": "opacity",
@@ -232,90 +304,6 @@
       "default": 0,
       "min": 0,
       "max": 100
-    },
-    {
-      "id": "tileShape",
-      "type": "enum",
-      "label": "Tile Shape",
-      "options": [
-        "Square",
-        "Brick Offset",
-        "Hex Offset",
-        "Diamond"
-      ],
-      "default": 0
-    },
-    {
-      "id": "tileAspect",
-      "type": "float",
-      "label": "Tile Aspect (%)",
-      "default": 100,
-      "min": 25,
-      "max": 400
-    },
-    {
-      "id": "groutGlow",
-      "type": "float",
-      "label": "Grout Glow (%)",
-      "default": 0,
-      "min": 0,
-      "max": 200
-    },
-    {
-      "id": "tileTexture",
-      "type": "float",
-      "label": "Tile Surface Texture (%)",
-      "default": 18,
-      "min": 0,
-      "max": 100
-    },
-    {
-      "id": "tileTextureScale",
-      "type": "float",
-      "label": "Texture Scale",
-      "default": 1.0,
-      "min": 0.1,
-      "max": 6
-    },
-    {
-      "id": "missingTiles",
-      "type": "float",
-      "label": "Missing Tiles (%)",
-      "default": 0,
-      "min": 0,
-      "max": 80
-    },
-    {
-      "id": "tileDepth",
-      "type": "float",
-      "label": "Tile Depth Shading (%)",
-      "default": 35,
-      "min": 0,
-      "max": 100
-    },
-    {
-      "id": "glossAmount",
-      "type": "float",
-      "label": "Gloss Sweep (%)",
-      "default": 0,
-      "min": 0,
-      "max": 200
-    },
-    {
-      "id": "planeFloat",
-      "type": "float",
-      "label": "Plane Float Animation (px)",
-      "default": 0,
-      "min": 0,
-      "max": 200
-    },
-    {
-      "id": "planeFloatSpeed",
-      "type": "float",
-      "label": "Float Speed (Hz)",
-      "default": 0.25,
-      "min": 0,
-      "max": 5
     },
     {
       "id": "seed",
@@ -496,47 +484,44 @@
       "id": "default",
       "name": "Default",
       "set": {
-        "tileSize": 34,
-        "tileGap": 3,
-        "groutColor": "#20242A",
-        "groutOpacity": 92,
-        "planeCentre": [
+        "origin": [
           0.5,
-          0.5
+          0.48
         ],
-        "planeWidth": 100,
-        "planeHeight": 100,
-        "planeRotation": 0,
-        "perspectiveTilt": 28,
-        "perspectiveSkew": 0,
-        "tileJitter": 1.5,
-        "tileShadeVariation": 16,
-        "tileHueVariation": 8,
-        "bevelAmount": 42,
-        "bevelAngle": -45,
-        "tileRoundness": 18,
-        "saturation": 112,
-        "contrast": 106,
-        "backgroundColor": "#101216",
-        "backgroundOpacity": 0,
-        "originalOutside": true,
-        "edgeFade": 6,
-        "shadowOpacity": 30,
-        "shadowOffsetX": 18,
-        "shadowOffsetY": 30,
-        "shadowSoftness": 40,
+        "orientation": 42,
+        "plane": -20,
+        "zAxis": 6,
+        "resolution": 16,
+        "aspect": 100,
+        "shearAxis": 0,
+        "shearStrength": 0,
+        "originOffsetX": 0,
+        "originOffsetY": 0,
+        "rotationOffsetX": 0,
+        "rotationOffsetY": 0,
+        "antialias": 75,
+        "offsetAlter": 3,
+        "offsetScale": 100,
+        "offsetChannel": 4,
+        "size": 1.9,
+        "planeDistance": 2.3,
+        "focalLength": 1.15,
+        "cellGap": 8,
+        "groutColor": "#14161C",
+        "cellBevel": 35,
+        "cellJitter": 12,
+        "outsideColor": "#0B1026",
+        "outsideAlpha": 100,
+        "distanceFalloff": 45,
+        "falloffCurve": 1.5,
+        "spinSpeed": 0,
+        "mosaicBrightness": 104,
+        "mosaicSaturation": 114,
+        "colorBiasHue": 0,
+        "colorBiasSaturation": 0,
+        "colorBiasLightness": 0,
         "opacity": 100,
         "blendWithOriginal": 0,
-        "tileShape": 0,
-        "tileAspect": 100,
-        "groutGlow": 0,
-        "tileTexture": 18,
-        "tileTextureScale": 1.0,
-        "missingTiles": 0,
-        "tileDepth": 35,
-        "glossAmount": 0,
-        "planeFloat": 0,
-        "planeFloatSpeed": 0.25,
         "seed": 0,
         "gradeBrightness": 100,
         "gradeContrast": 100,
@@ -561,157 +546,144 @@
       }
     },
     {
-      "id": "ceramic-wall",
-      "name": "Ceramic Wall",
+      "id": "fine-gallery-mosaic",
+      "name": "Fine Gallery Mosaic",
       "set": {
-        "tileSize": 52,
-        "tileGap": 5,
-        "groutColor": "#D8D2C4",
-        "perspectiveTilt": 0,
-        "bevelAmount": 55,
-        "tileRoundness": 30
+        "resolution": 7,
+        "orientation": 18,
+        "plane": -10,
+        "cellGap": 4,
+        "cellBevel": 22
       }
     },
     {
-      "id": "floor-perspective",
-      "name": "Floor Perspective",
+      "id": "chunky-floor-tiles",
+      "name": "Chunky Floor Tiles",
       "set": {
-        "perspectiveTilt": 62,
-        "tileSize": 44,
-        "planeHeight": 82,
-        "shadowOpacity": 45
+        "resolution": 42,
+        "orientation": 64,
+        "plane": 0,
+        "zAxis": 0,
+        "cellGap": 12,
+        "cellBevel": 55
       }
     },
     {
-      "id": "tiny-glass-mosaic",
-      "name": "Tiny Glass Mosaic",
+      "id": "ceramic-wall-swing",
+      "name": "Ceramic Wall Swing",
       "set": {
-        "tileSize": 13,
-        "tileGap": 1.5,
-        "tileHueVariation": 28,
-        "saturation": 145,
-        "bevelAmount": 80
+        "orientation": 6,
+        "plane": -38,
+        "resolution": 20,
+        "groutColor": "#E8E2D4",
+        "cellGap": 10
       }
     },
     {
-      "id": "chunky-stone-tiles",
-      "name": "Chunky Stone Tiles",
+      "id": "offset-layer-shatter",
+      "name": "Offset Layer Shatter",
       "set": {
-        "tileSize": 86,
-        "tileGap": 9,
-        "groutColor": "#3A342C",
-        "tileShadeVariation": 34,
-        "tileJitter": 4,
-        "saturation": 88
+        "offsetAlter": 3,
+        "offsetScale": 220,
+        "resolution": 18,
+        "cellJitter": 30
       }
     },
     {
-      "id": "tilted-art-panel",
-      "name": "Tilted Art Panel",
+      "id": "offset-rotation-swirl",
+      "name": "Offset Rotation Swirl",
       "set": {
-        "planeRotation": -8,
-        "planeWidth": 78,
-        "planeHeight": 78,
-        "backgroundOpacity": 100,
-        "originalOutside": false,
-        "shadowOpacity": 55
+        "offsetAlter": 1,
+        "offsetScale": 300,
+        "resolution": 14,
+        "orientation": 30
       }
     },
     {
-      "id": "golden-byzantine",
-      "name": "Golden Byzantine",
+      "id": "offset-size-pulse",
+      "name": "Offset Size Pulse",
       "set": {
-        "tileSize": 26,
-        "tileHueVariation": 18,
-        "groutColor": "#6B4E12",
-        "saturation": 130,
-        "bevelAmount": 95
+        "offsetAlter": 2,
+        "offsetScale": 260,
+        "resolution": 22,
+        "pulseAmount": 30
       }
     },
     {
-      "id": "flat-pixel-mosaic",
-      "name": "Flat Pixel Mosaic",
+      "id": "sheared-perspective-grid",
+      "name": "Sheared Perspective Grid",
       "set": {
-        "perspectiveTilt": 0,
-        "tileGap": 0,
-        "bevelAmount": 0,
-        "tileShadeVariation": 0,
-        "tileJitter": 0
+        "shearStrength": 55,
+        "shearAxis": 20,
+        "resolution": 18,
+        "orientation": 50,
+        "plane": 14
       }
     },
     {
-      "id": "subway-brick-tiles",
-      "name": "Subway Brick Tiles",
+      "id": "tiny-sub-pixel-cells",
+      "name": "Tiny Sub-Pixel Cells",
       "set": {
-        "tileShape": 1,
-        "tileAspect": 220,
-        "tileSize": 42,
-        "tileGap": 4,
-        "groutColor": "#E4DED2",
-        "perspectiveTilt": 0,
-        "tileTexture": 30
+        "resolution": 2.5,
+        "cellGap": 0,
+        "cellBevel": 10,
+        "antialias": 90
       }
     },
     {
-      "id": "hex-bathroom-mosaic",
-      "name": "Hex Bathroom Mosaic",
+      "id": "bold-poster-mosaic",
+      "name": "Bold Poster Mosaic",
       "set": {
-        "tileShape": 2,
-        "tileSize": 36,
-        "tileGap": 3,
-        "saturation": 125,
-        "bevelAmount": 70,
-        "glossAmount": 45
+        "resolution": 64,
+        "cellGap": 16,
+        "mosaicSaturation": 150,
+        "orientation": 26,
+        "plane": -16,
+        "groutColor": "#0A0A0A"
       }
     },
     {
-      "id": "diamond-harlequin-floor",
-      "name": "Diamond Harlequin Floor",
+      "id": "foggy-mosaic-horizon",
+      "name": "Foggy Mosaic Horizon",
       "set": {
-        "tileShape": 3,
-        "tileSize": 48,
-        "perspectiveTilt": 55,
-        "tileShadeVariation": 28,
-        "groutColor": "#14181E"
+        "orientation": 70,
+        "resolution": 15,
+        "distanceFalloff": 110,
+        "falloffCurve": 0.9,
+        "outsideColor": "#241243",
+        "bloomAmount": 55
       }
     },
     {
-      "id": "ruined-ancient-mosaic",
-      "name": "Ruined Ancient Mosaic",
+      "id": "spinning-mosaic-plane",
+      "name": "Spinning Mosaic Plane",
       "set": {
-        "missingTiles": 22,
-        "tileTexture": 75,
-        "tileJitter": 5,
-        "saturation": 82,
-        "groutColor": "#4A4034",
-        "grainAmount": 16
+        "spinSpeed": 14,
+        "resolution": 17,
+        "orientation": 46,
+        "plane": 18
       }
     },
     {
-      "id": "neon-grout-grid",
-      "name": "Neon Grout Grid",
+      "id": "transparent-outside-mosaic",
+      "name": "Transparent Outside Mosaic",
       "set": {
-        "groutColor": "#22E6FF",
-        "groutGlow": 130,
-        "tileSize": 30,
-        "backgroundColor": "#05070D",
-        "backgroundOpacity": 100,
-        "originalOutside": false,
-        "bloomAmount": 60
+        "outsideAlpha": 0,
+        "resolution": 19,
+        "distanceFalloff": 80
       }
     },
     {
-      "id": "floating-gloss-panel",
-      "name": "Floating Gloss Panel",
+      "id": "vintage-tile-finish",
+      "name": "Vintage Tile Finish",
       "set": {
-        "planeFloat": 26,
-        "planeFloatSpeed": 0.3,
-        "glossAmount": 90,
-        "planeWidth": 80,
-        "planeHeight": 80,
-        "backgroundOpacity": 100,
-        "originalOutside": false,
-        "shadowOpacity": 60
+        "resolution": 24,
+        "cellGap": 14,
+        "groutColor": "#3A2E22",
+        "grainAmount": 16,
+        "vignetteAmount": 40,
+        "gradeTemperature": 24,
+        "mosaicSaturation": 92
       }
     }
   ],
@@ -720,5 +692,5 @@
       "shader": "pass1.frag"
     }
   ],
-  "margin": 192
+  "margin": 512
 }

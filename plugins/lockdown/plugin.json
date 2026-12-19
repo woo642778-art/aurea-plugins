@@ -8,59 +8,25 @@
     "pt-BR": "Lockdown"
   },
   "description": {
-    "en": "Planar-track style warp approximation: four corner pins with a projective solve, subdivided mesh warp, stabilize view, grid and marker overlays. No real tracking is performed. Independent counterpart of the Chris Vranos tool \"Lockdown\" for AUREA, written from scratch. Not affiliated with or endorsed by Chris Vranos.",
-    "pt-BR": "Planar-track style warp approximation: four corner pins with a projective solve, subdivided mesh warp, stabilize view, grid and marker overlays. No real tracking is performed. Equivalente independente da ferramenta \"Lockdown\" da Chris Vranos para o AUREA, escrito do zero. Sem vinculo com a Chris Vranos."
+    "en": "Warping-surface mesh warp approximation: an animated triangulated tracked mesh deforms the graphic like cloth, skin or a page, with stabilized, checkerboard UV, mesh, planar corner-pin and depth views. No real tracking is performed. Independent counterpart of the Chris Vranos tool \"Lockdown\" for AUREA, written from scratch. Not affiliated with or endorsed by Chris Vranos.",
+    "pt-BR": "Warping-surface mesh warp approximation: an animated triangulated tracked mesh deforms the graphic like cloth, skin or a page, with stabilized, checkerboard UV, mesh, planar corner-pin and depth views. No real tracking is performed. Equivalente independente da ferramenta \"Lockdown\" da Chris Vranos para o AUREA, escrito do zero. Sem vinculo com a Chris Vranos."
   },
   "category": "Chris Vranos Track",
   "kind": "shader",
   "params": [
     {
-      "id": "warpMode",
+      "id": "viewMode",
       "type": "enum",
-      "label": "Warp Mode",
+      "label": "View / Workflow Step",
       "options": [
-        "Corner Pin",
-        "Stabilize",
-        "Mesh Warp",
-        "Corner + Mesh"
+        "Warped Graphic (Lockdown)",
+        "Stabilized Precomp",
+        "Checkerboard UV",
+        "Mesh + Track Points",
+        "Planar Corner Pin",
+        "Depth Mesh + Relight"
       ],
-      "default": 3
-    },
-    {
-      "id": "cornerTL",
-      "type": "point",
-      "label": "Corner: Top Left",
-      "default": [
-        0.06,
-        0.08
-      ]
-    },
-    {
-      "id": "cornerTR",
-      "type": "point",
-      "label": "Corner: Top Right",
-      "default": [
-        0.94,
-        0.05
-      ]
-    },
-    {
-      "id": "cornerBR",
-      "type": "point",
-      "label": "Corner: Bottom Right",
-      "default": [
-        0.96,
-        0.93
-      ]
-    },
-    {
-      "id": "cornerBL",
-      "type": "point",
-      "label": "Corner: Bottom Left",
-      "default": [
-        0.04,
-        0.95
-      ]
+      "default": 0
     },
     {
       "id": "warpAmount",
@@ -71,169 +37,282 @@
       "max": 200
     },
     {
-      "id": "meshCols",
-      "type": "int",
-      "label": "Mesh Columns",
-      "default": 10,
-      "min": 2,
-      "max": 40
-    },
-    {
-      "id": "meshRows",
-      "type": "int",
-      "label": "Mesh Rows",
-      "default": 8,
-      "min": 2,
-      "max": 40
-    },
-    {
-      "id": "meshWarpAmount",
+      "id": "surfaceMotion",
       "type": "float",
-      "label": "Mesh Warp Amount (px)",
-      "default": 14,
+      "label": "Surface Motion (%)",
+      "default": 72,
       "min": 0,
       "max": 200
     },
     {
-      "id": "meshNoiseScale",
+      "id": "motionSpeed",
       "type": "float",
-      "label": "Mesh Noise Scale",
+      "label": "Track Motion Speed (x)",
       "default": 1.0,
-      "min": 0.1,
-      "max": 6
-    },
-    {
-      "id": "meshAnimateSpeed",
-      "type": "float",
-      "label": "Mesh Animation Speed",
-      "default": 0.35,
       "min": 0,
-      "max": 5
+      "max": 4
     },
     {
-      "id": "meshPhase",
+      "id": "surfaceType",
+      "type": "enum",
+      "label": "Surface Type",
+      "options": [
+        "Cloth / Shirt",
+        "Face / Skin",
+        "Book Page",
+        "Flag / Banner",
+        "Screen / Planar",
+        "Custom Folds"
+      ],
+      "default": 0
+    },
+    {
+      "id": "meshCols",
+      "type": "int",
+      "label": "Mesh Columns (points)",
+      "default": 9,
+      "min": 2,
+      "max": 24
+    },
+    {
+      "id": "meshRows",
+      "type": "int",
+      "label": "Mesh Rows (points)",
+      "default": 7,
+      "min": 2,
+      "max": 18
+    },
+    {
+      "id": "meshSmoothing",
       "type": "float",
-      "label": "Mesh Phase",
-      "default": 0,
+      "label": "Mesh Smoothing (%)",
+      "default": 22,
       "min": 0,
       "max": 100
     },
     {
-      "id": "meshDetail",
+      "id": "edgePinning",
       "type": "float",
-      "label": "Mesh Detail (Octaves)",
-      "default": 3,
-      "min": 1,
-      "max": 6
+      "label": "Edge Pinning (%)",
+      "default": 38,
+      "min": 0,
+      "max": 100
     },
     {
-      "id": "bulgeAmount",
+      "id": "depthAmount",
       "type": "float",
-      "label": "Bulge Amount (px)",
-      "default": 0,
-      "min": -300,
-      "max": 300
+      "label": "Depth Estimator (%)",
+      "default": 55,
+      "min": 0,
+      "max": 200
     },
     {
-      "id": "bulgeCenter",
-      "type": "point",
-      "label": "Bulge Center",
-      "default": [
-        0.5,
-        0.5
-      ]
-    },
-    {
-      "id": "bulgeRadius",
+      "id": "depthRelight",
       "type": "float",
-      "label": "Bulge Radius (%)",
+      "label": "Relight Mesh (%)",
       "default": 45,
-      "min": 5,
-      "max": 150
-    },
-    {
-      "id": "perspectiveAmount",
-      "type": "float",
-      "label": "Perspective Amount (%)",
-      "default": 0,
-      "min": -100,
+      "min": 0,
       "max": 100
     },
     {
-      "id": "rotationAmount",
+      "id": "lightAngle",
       "type": "angle",
-      "label": "Rotation",
-      "default": 0,
+      "label": "Relight Direction",
+      "default": 35,
       "min": -360,
       "max": 360
     },
     {
-      "id": "scaleX",
+      "id": "foldShading",
       "type": "float",
-      "label": "Scale X (%)",
-      "default": 100,
-      "min": 10,
-      "max": 400
+      "label": "Fold Shading (%)",
+      "default": 42,
+      "min": 0,
+      "max": 100
     },
     {
-      "id": "scaleY",
+      "id": "occlusionFade",
       "type": "float",
-      "label": "Scale Y (%)",
-      "default": 100,
-      "min": 10,
-      "max": 400
+      "label": "Occlusion Fade (%)",
+      "default": 30,
+      "min": 0,
+      "max": 100
     },
     {
-      "id": "offsetX",
+      "id": "motionBlur",
       "type": "float",
-      "label": "Offset X (px)",
-      "default": 0,
-      "min": -1000,
-      "max": 1000
-    },
-    {
-      "id": "offsetY",
-      "type": "float",
-      "label": "Offset Y (px)",
-      "default": 0,
-      "min": -1000,
-      "max": 1000
-    },
-    {
-      "id": "anchorPoint",
-      "type": "point",
-      "label": "Anchor Point",
-      "default": [
-        0.5,
-        0.5
-      ]
+      "label": "Motion Blur Shutter (%)",
+      "default": 38,
+      "min": 0,
+      "max": 100
     },
     {
       "id": "stabilizeAmount",
       "type": "float",
       "label": "Stabilize Amount (%)",
-      "default": 70,
+      "default": 100,
       "min": 0,
       "max": 150
     },
     {
-      "id": "trackSmooth",
+      "id": "checkerSize",
       "type": "float",
-      "label": "Track Smoothing (%)",
-      "default": 40,
+      "label": "Checkerboard Squares",
+      "default": 12,
+      "min": 2,
+      "max": 40
+    },
+    {
+      "id": "checkerColorA",
+      "type": "color",
+      "label": "Checker Colour A",
+      "default": "#F2F2F2"
+    },
+    {
+      "id": "checkerColorB",
+      "type": "color",
+      "label": "Checker Colour B",
+      "default": "#232323"
+    },
+    {
+      "id": "showMeshOverlay",
+      "type": "bool",
+      "label": "Show Mesh Overlay",
+      "default": false
+    },
+    {
+      "id": "meshLineWidth",
+      "type": "float",
+      "label": "Mesh Line Width (px)",
+      "default": 1.6,
+      "min": 0.5,
+      "max": 8
+    },
+    {
+      "id": "meshColor",
+      "type": "color",
+      "label": "Mesh Colour",
+      "default": "#37E0C8"
+    },
+    {
+      "id": "pointSize",
+      "type": "float",
+      "label": "Track Point Size (px)",
+      "default": 7,
+      "min": 2,
+      "max": 24
+    },
+    {
+      "id": "trackingJitter",
+      "type": "float",
+      "label": "Track Jitter (%)",
+      "default": 0,
       "min": 0,
       "max": 100
     },
     {
-      "id": "invertWarp",
-      "type": "bool",
-      "label": "Invert Warp",
-      "default": false
+      "id": "cornerTL",
+      "type": "point",
+      "label": "Planar Corner: Top Left",
+      "default": [
+        0.1,
+        0.14
+      ]
+    },
+    {
+      "id": "cornerTR",
+      "type": "point",
+      "label": "Planar Corner: Top Right",
+      "default": [
+        0.92,
+        0.07
+      ]
+    },
+    {
+      "id": "cornerBR",
+      "type": "point",
+      "label": "Planar Corner: Bottom Right",
+      "default": [
+        0.88,
+        0.9
+      ]
+    },
+    {
+      "id": "cornerBL",
+      "type": "point",
+      "label": "Planar Corner: Bottom Left",
+      "default": [
+        0.07,
+        0.94
+      ]
+    },
+    {
+      "id": "graphicOpacity",
+      "type": "float",
+      "label": "Graphic Opacity (%)",
+      "default": 100,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "graphicBlend",
+      "type": "enum",
+      "label": "Graphic Blend Mode",
+      "options": [
+        "Normal",
+        "Add",
+        "Screen",
+        "Overlay",
+        "Soft Light",
+        "Lighten",
+        "Multiply"
+      ],
+      "default": 0
+    },
+    {
+      "id": "graphicScale",
+      "type": "float",
+      "label": "Graphic Scale (%)",
+      "default": 100,
+      "min": 20,
+      "max": 300
+    },
+    {
+      "id": "graphicRotation",
+      "type": "angle",
+      "label": "Graphic Rotation",
+      "default": 0,
+      "min": -360,
+      "max": 360
+    },
+    {
+      "id": "timeOffset",
+      "type": "float",
+      "label": "Track Time Offset (s)",
+      "default": 0,
+      "min": -30,
+      "max": 30
+    },
+    {
+      "id": "loopDuration",
+      "type": "float",
+      "label": "Loop Duration (s, 0=off)",
+      "default": 0,
+      "min": 0,
+      "max": 30
+    },
+    {
+      "id": "seed",
+      "type": "int",
+      "label": "Track Seed",
+      "default": 7,
+      "min": 0,
+      "max": 999
     },
     {
       "id": "edgeMode",
       "type": "enum",
-      "label": "Edge Mode",
+      "label": "Edge Behaviour",
       "options": [
         "Transparent",
         "Extend Edge Pixels",
@@ -241,22 +320,6 @@
         "Mirror"
       ],
       "default": 1
-    },
-    {
-      "id": "edgeFeather",
-      "type": "float",
-      "label": "Edge Feather (px)",
-      "default": 2,
-      "min": 0,
-      "max": 80
-    },
-    {
-      "id": "motionBlurAmount",
-      "type": "float",
-      "label": "Motion Blur (%)",
-      "default": 25,
-      "min": 0,
-      "max": 200
     },
     {
       "id": "quality",
@@ -268,79 +331,7 @@
         "High (48 taps)",
         "Ultra (64 taps)"
       ],
-      "default": 1
-    },
-    {
-      "id": "gridOverlay",
-      "type": "bool",
-      "label": "Show Mesh Grid",
-      "default": true
-    },
-    {
-      "id": "gridColor",
-      "type": "color",
-      "label": "Grid Color",
-      "default": "#35E0FF"
-    },
-    {
-      "id": "gridOpacity",
-      "type": "float",
-      "label": "Grid Opacity (%)",
-      "default": 45,
-      "min": 0,
-      "max": 100
-    },
-    {
-      "id": "gridWidth",
-      "type": "float",
-      "label": "Grid Width (px)",
-      "default": 1.4,
-      "min": 0.4,
-      "max": 8
-    },
-    {
-      "id": "markerSize",
-      "type": "float",
-      "label": "Corner Marker Size (px)",
-      "default": 11,
-      "min": 0,
-      "max": 60
-    },
-    {
-      "id": "viewMode",
-      "type": "enum",
-      "label": "View",
-      "options": [
-        "Result",
-        "Result + Grid",
-        "Alpha Matte",
-        "Warp Map"
-      ],
-      "default": 1
-    },
-    {
-      "id": "opacityAmount",
-      "type": "float",
-      "label": "Opacity (%)",
-      "default": 100,
-      "min": 0,
-      "max": 100
-    },
-    {
-      "id": "blendWithOriginal",
-      "type": "float",
-      "label": "Blend With Original (%)",
-      "default": 0,
-      "min": 0,
-      "max": 100
-    },
-    {
-      "id": "seed",
-      "type": "int",
-      "label": "Random Seed",
-      "default": 0,
-      "min": 0,
-      "max": 100000
+      "default": 2
     },
     {
       "id": "gradeBrightness",
@@ -513,63 +504,55 @@
       "id": "default",
       "name": "Default",
       "set": {
-        "warpMode": 3,
+        "viewMode": 0,
+        "warpAmount": 100,
+        "surfaceMotion": 72,
+        "motionSpeed": 1.0,
+        "surfaceType": 0,
+        "meshCols": 9,
+        "meshRows": 7,
+        "meshSmoothing": 22,
+        "edgePinning": 38,
+        "depthAmount": 55,
+        "depthRelight": 45,
+        "lightAngle": 35,
+        "foldShading": 42,
+        "occlusionFade": 30,
+        "motionBlur": 38,
+        "stabilizeAmount": 100,
+        "checkerSize": 12,
+        "checkerColorA": "#F2F2F2",
+        "checkerColorB": "#232323",
+        "showMeshOverlay": false,
+        "meshLineWidth": 1.6,
+        "meshColor": "#37E0C8",
+        "pointSize": 7,
+        "trackingJitter": 0,
         "cornerTL": [
-          0.06,
-          0.08
+          0.1,
+          0.14
         ],
         "cornerTR": [
-          0.94,
-          0.05
+          0.92,
+          0.07
         ],
         "cornerBR": [
-          0.96,
-          0.93
+          0.88,
+          0.9
         ],
         "cornerBL": [
-          0.04,
-          0.95
+          0.07,
+          0.94
         ],
-        "warpAmount": 100,
-        "meshCols": 10,
-        "meshRows": 8,
-        "meshWarpAmount": 14,
-        "meshNoiseScale": 1.0,
-        "meshAnimateSpeed": 0.35,
-        "meshPhase": 0,
-        "meshDetail": 3,
-        "bulgeAmount": 0,
-        "bulgeCenter": [
-          0.5,
-          0.5
-        ],
-        "bulgeRadius": 45,
-        "perspectiveAmount": 0,
-        "rotationAmount": 0,
-        "scaleX": 100,
-        "scaleY": 100,
-        "offsetX": 0,
-        "offsetY": 0,
-        "anchorPoint": [
-          0.5,
-          0.5
-        ],
-        "stabilizeAmount": 70,
-        "trackSmooth": 40,
-        "invertWarp": false,
+        "graphicOpacity": 100,
+        "graphicBlend": 0,
+        "graphicScale": 100,
+        "graphicRotation": 0,
+        "timeOffset": 0,
+        "loopDuration": 0,
+        "seed": 7,
         "edgeMode": 1,
-        "edgeFeather": 2,
-        "motionBlurAmount": 25,
-        "quality": 1,
-        "gridOverlay": true,
-        "gridColor": "#35E0FF",
-        "gridOpacity": 45,
-        "gridWidth": 1.4,
-        "markerSize": 11,
-        "viewMode": 1,
-        "opacityAmount": 100,
-        "blendWithOriginal": 0,
-        "seed": 0,
+        "quality": 2,
         "gradeBrightness": 100,
         "gradeContrast": 100,
         "gradeSaturation": 100,
@@ -593,169 +576,163 @@
       }
     },
     {
-      "id": "screen-insert",
-      "name": "Screen Insert",
+      "id": "t-shirt-graphic",
+      "name": "T-Shirt Graphic",
       "set": {
-        "warpMode": 0,
-        "gridOverlay": false,
-        "viewMode": 0,
-        "cornerTL": [
-          0.18,
-          0.22
-        ],
-        "cornerTR": [
-          0.82,
-          0.18
-        ],
-        "cornerBR": [
-          0.85,
-          0.78
-        ],
-        "cornerBL": [
-          0.15,
-          0.82
-        ]
+        "surfaceType": 0,
+        "surfaceMotion": 88,
+        "meshCols": 11,
+        "meshRows": 9,
+        "foldShading": 55,
+        "depthRelight": 50
       }
     },
     {
-      "id": "stabilized-plate",
-      "name": "Stabilized Plate",
+      "id": "face-paint-lock",
+      "name": "Face Paint Lock",
       "set": {
-        "warpMode": 1,
-        "stabilizeAmount": 100,
-        "trackSmooth": 75,
-        "viewMode": 0,
-        "gridOverlay": false
+        "surfaceType": 1,
+        "surfaceMotion": 52,
+        "meshCols": 13,
+        "meshRows": 11,
+        "meshSmoothing": 45,
+        "edgePinning": 55,
+        "foldShading": 30
       }
     },
     {
-      "id": "soft-surface-bend",
-      "name": "Soft Surface Bend",
+      "id": "book-page-curl",
+      "name": "Book Page Curl",
       "set": {
-        "warpMode": 2,
-        "meshWarpAmount": 42,
+        "surfaceType": 2,
+        "surfaceMotion": 80,
+        "meshCols": 12,
+        "meshRows": 6,
+        "depthAmount": 85,
+        "depthRelight": 60
+      }
+    },
+    {
+      "id": "flag-wave",
+      "name": "Flag Wave",
+      "set": {
+        "surfaceType": 3,
+        "surfaceMotion": 110,
+        "motionSpeed": 1.5,
         "meshCols": 14,
-        "meshRows": 10,
-        "viewMode": 0,
-        "gridOverlay": false
+        "meshRows": 7,
+        "edgePinning": 70,
+        "motionBlur": 55
       }
     },
     {
-      "id": "breathing-mesh",
-      "name": "Breathing Mesh",
-      "set": {
-        "warpMode": 3,
-        "meshWarpAmount": 30,
-        "meshAnimateSpeed": 1.2,
-        "viewMode": 0,
-        "gridOverlay": false,
-        "pulseAmount": 12
-      }
-    },
-    {
-      "id": "grid-check",
-      "name": "Grid Check",
+      "id": "stabilized-cleanup",
+      "name": "Stabilized Cleanup",
       "set": {
         "viewMode": 1,
-        "gridOpacity": 90,
-        "markerSize": 18,
-        "meshCols": 16,
-        "meshRows": 12
+        "surfaceMotion": 65,
+        "stabilizeAmount": 100,
+        "meshCols": 12,
+        "meshRows": 9
       }
     },
     {
-      "id": "warp-map-debug",
-      "name": "Warp Map Debug",
-      "set": {
-        "viewMode": 3,
-        "meshWarpAmount": 55
-      }
-    },
-    {
-      "id": "matte-check",
-      "name": "Matte Check",
+      "id": "checkerboard-uv-check",
+      "name": "Checkerboard UV Check",
       "set": {
         "viewMode": 2,
-        "edgeFeather": 8
+        "surfaceMotion": 80,
+        "checkerSize": 16,
+        "showMeshOverlay": true
       }
     },
     {
-      "id": "fisheye-bulge",
-      "name": "Fisheye Bulge",
+      "id": "mesh-track-view",
+      "name": "Mesh Track View",
       "set": {
-        "bulgeAmount": 150,
-        "bulgeRadius": 70,
-        "warpMode": 3,
-        "viewMode": 0,
-        "gridOverlay": false
+        "viewMode": 3,
+        "meshCols": 12,
+        "meshRows": 9,
+        "pointSize": 9,
+        "meshLineWidth": 2.0,
+        "surfaceMotion": 70
       }
     },
     {
-      "id": "pinch-in",
-      "name": "Pinch In",
+      "id": "planar-screen-replace",
+      "name": "Planar Screen Replace",
       "set": {
-        "bulgeAmount": -130,
-        "bulgeRadius": 55,
-        "viewMode": 0,
-        "gridOverlay": false
+        "viewMode": 4,
+        "surfaceType": 4,
+        "surfaceMotion": 34,
+        "graphicScale": 96
       }
     },
     {
-      "id": "tilted-billboard",
-      "name": "Tilted Billboard",
+      "id": "depth-relight",
+      "name": "Depth Relight",
       "set": {
-        "perspectiveAmount": 55,
-        "rotationAmount": 8,
-        "scaleX": 88,
-        "viewMode": 0,
-        "gridOverlay": false
+        "viewMode": 5,
+        "depthAmount": 120,
+        "depthRelight": 80,
+        "lightAngle": -40,
+        "surfaceMotion": 75
       }
     },
     {
-      "id": "half-warp-blend",
-      "name": "Half Warp Blend",
+      "id": "gentle-breathing-cloth",
+      "name": "Gentle Breathing Cloth",
       "set": {
-        "warpAmount": 50,
-        "blendWithOriginal": 35,
-        "viewMode": 0,
-        "gridOverlay": false
+        "surfaceMotion": 34,
+        "motionSpeed": 0.55,
+        "meshSmoothing": 60,
+        "foldShading": 25,
+        "motionBlur": 20
       }
     },
     {
-      "id": "motion-smeared-track",
-      "name": "Motion Smeared Track",
+      "id": "storm-fabric",
+      "name": "Storm Fabric",
       "set": {
-        "motionBlurAmount": 140,
-        "quality": 3,
-        "meshWarpAmount": 36,
-        "viewMode": 0,
-        "gridOverlay": false
+        "surfaceType": 3,
+        "surfaceMotion": 150,
+        "motionSpeed": 2.1,
+        "warpAmount": 125,
+        "motionBlur": 70,
+        "occlusionFade": 55,
+        "seed": 21
       }
     },
     {
-      "id": "warm-graded-insert",
-      "name": "Warm Graded Insert",
+      "id": "looped-logo-lock",
+      "name": "Looped Logo Lock",
       "set": {
-        "warpMode": 0,
-        "viewMode": 0,
-        "gridOverlay": false,
-        "gradeTemperature": 35,
-        "gradeSaturation": 112,
-        "vignetteAmount": 22
+        "surfaceMotion": 62,
+        "loopDuration": 6,
+        "meshCols": 10,
+        "meshRows": 8,
+        "graphicScale": 88,
+        "foldShading": 48
+      }
+    },
+    {
+      "id": "handheld-rough-track",
+      "name": "Handheld Rough Track",
+      "set": {
+        "surfaceMotion": 95,
+        "trackingJitter": 45,
+        "meshCols": 8,
+        "meshRows": 6,
+        "meshSmoothing": 8,
+        "motionBlur": 60,
+        "seed": 33
       }
     }
   ],
   "passes": [
     {
-      "shader": "pass1.frag",
-      "target": "fxa"
-    },
-    {
-      "shader": "pass2.frag",
-      "inputs": {
-        "fxa": "fxa"
-      }
+      "shader": "pass1.frag"
     }
   ],
-  "margin": 256
+  "margin": 160
 }

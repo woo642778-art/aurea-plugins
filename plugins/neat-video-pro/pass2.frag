@@ -162,49 +162,93 @@ float ob_reflect(float q_x, float q_lo, float q_hi) {
     float q_t = mod(q_x - q_lo, q_w * 2.0);
     return q_lo + mix(q_t, q_w * 2.0 - q_t, step(q_w, q_t));
 }
+// Pass 2: temporal filtration vs previous frame, flicker stabilisation,
+// Y-only smart sharpening, grain add-back, preview views.
+vec3 nv_to_ycc(vec3 q_rgb) {
+    float q_y = dot(q_rgb, vec3(0.299, 0.587, 0.114));
+    return vec3(q_y, (q_rgb.r - q_y) * 0.713, (q_rgb.b - q_y) * 0.564);
+}
 vec4 ob_effect_main(vec2 uv) {
-    vec4 denoised = textureLod(fxa, uv, 0.0);
-    vec4 src = fx_src(uv);
-    vec4 dS = fx_straight(denoised);
-    vec4 sS = fx_straight(src);
-    // Temporal: blend previous result where motion is low.
-    vec4 hist = textureLod(aurea_history, uv, 0.0);
-    vec4 hS = fx_straight(hist);
-    float motion = clamp(length(sS.rgb - hS.rgb) * 3.0, 0.0, 1.0);
-    float tempK = (temporalAmount * 0.01)
-                * (1.0 - motion * temporalMotionProtect * 0.01)
-                * (1.0 - ghostReduce * 0.004 * motion);
-    vec3 rgb = mix(dS.rgb, hS.rgb, clamp(tempK * 0.75, 0.0, 0.9));
-    // Flicker: pull toward history average luminance.
-    float flick = (fx_luma(hS.rgb) - fx_luma(rgb)) * flickerReduce * 0.005;
-    rgb += vec3(flick);
-    // Detail preservation + sharpening.
-    vec4 blurSmall = fx_blur_src(uv, max(sharpenRadius, 0.4), 16);
-    vec3 detail = sS.rgb - fx_straight(blurSmall).rgb;
-    rgb += detail * (detailPreserve * 0.006 + detailBoost * 0.008);
-    rgb += (dS.rgb - fx_straight(fx_blur_tex(fxa, uv,
-            max(sharpenRadius, 0.4), 16)).rgb) * (sharpenAmount * 0.01);
-    int view = int(floor(viewMode + 0.5));
-    if (view == 1) {
-        vec3 noise = abs(sS.rgb - dS.rgb) * 5.0;
-        return fx_out(vec4(noise, 1.0));
+    vec4 q_cur = fx_straight(textureLod(fxa, uv, 0.0));
+    vec4 q_src = fx_src(uv);
+    vec3 q_rgb = q_cur.rgb;
+    float q_alpha = max(q_cur.a, q_src.a);
+    // Temporal filter: radius scales how much history is trusted; motion
+    // gate (widened by jitter-of-details) prevents ghosting.
+    vec4 q_hist = textureLod(aurea_history, uv, 0.0);
+    if (temporalRadius > 0.5 && q_hist.a > 0.01) {
+        vec3 q_h = fx_straight(q_hist).rgb;
+        float q_diff = abs(fx_luma(q_rgb) - fx_luma(q_h))
+                     + length(q_rgb - q_h) * 0.35;
+        float q_thr = 0.015 + motionThreshold * 0.01 * 0.16
+                    + jitterDetails * 0.01 * 0.10;
+        float q_gate = exp(-(q_diff * q_diff) / (2.0 * q_thr * q_thr));
+        float q_radius_w = temporalRadius / (temporalRadius + 1.15);
+        float q_w = temporalAmount * 0.01 * q_radius_w * q_gate
+                  * (denoiseAmount * 0.01);
+        q_w = min(q_w, 0.82 * (1.0 - ghostingProtection * 0.01 * 0.5));
+        q_rgb = mix(q_rgb, q_h, clamp(q_w, 0.0, 0.85));
+        // Flicker: local (per-pixel luma) + frame (global-ish pull).
+        float q_luma_now = fx_luma(q_rgb);
+        float q_luma_hist = fx_luma(q_h);
+        float q_flick = (flickerLocal * 0.01 * q_gate
+                       + flickerFrame * 0.01 * 0.5)
+                      * clamp(1.0 - q_diff * 4.0, 0.0, 1.0);
+        float q_target = mix(q_luma_now, q_luma_hist,
+                             clamp(q_flick, 0.0, 0.8));
+        q_rgb *= q_target / max(q_luma_now, 0.004);
     }
-    if (view == 2) {
-        return fx_out(vec4(detail * 2.5 + vec3(0.18), 1.0));
+    // Smart sharpening: Y only, thresholded so residual noise is not boosted.
+    if (sharpenAmount > 0.5) {
+        vec4 q_blur = fx_blur_tex(fxa, uv, sharpenRadius,
+                                  ob_taps(quality) / 4);
+        float q_detail = fx_luma(q_cur.rgb) - fx_luma(q_blur.rgb);
+        float q_gate = smoothstep(sharpenThreshold * 0.01 * 0.08,
+                                  sharpenThreshold * 0.01 * 0.08 + 0.03,
+                                  abs(q_detail));
+        q_rgb += vec3(q_detail * sharpenAmount * 0.01 * 1.6 * q_gate);
     }
-    vec4 col = fx_out(vec4(max(rgb, vec3(0.0)),
-                          clamp(mix(src.a, denoised.a, 0.8), 0.0, 1.0)));
-    if (view == 3) {
-        float coord = splitVertical > 0.5 ? uv.x : uv.y;
-        float side = step(splitPosition * 0.01, coord);
-        col = mix(src, col, side);
-        float line = 1.0 - smoothstep(0.0, 0.0025,
-                                      abs(coord - splitPosition * 0.01));
-        col.rgb += vec3(line * 0.6);
+    // Grain preserve: add back a slice of the removed fine detail.
+    if (grainPreserve > 0.5) {
+        vec3 q_removed = fx_straight(q_src).rgb - q_cur.rgb;
+        q_rgb += q_removed * grainPreserve * 0.01 * 0.8;
     }
-    col = mix(src, col, clamp(opacityAmount * 0.01, 0.0, 1.0));
-    col = mix(col, src, clamp(blendWithOriginal * 0.01, 0.0, 1.0));
-    return col;
+    // Banding reduction: ordered dither in smooth gradients.
+    if (bandingReduction > 0.5) {
+        float q_d = ob_bayer8(fx_px(uv)) - 0.5;
+        q_rgb += vec3(q_d) * bandingReduction * 0.01 * 0.012;
+    }
+    int q_view = int(floor(viewMode + 0.5));
+    if (q_view == 1) {
+        float q_split = splitPosition * 0.01;
+        float q_side = step(q_split, uv.x);
+        q_rgb = mix(fx_straight(q_src).rgb, q_rgb, q_side);
+        float q_line = 1.0 - smoothstep(0.0, 0.004, abs(uv.x - q_split));
+        q_rgb = mix(q_rgb, vec3(1.0, 0.8, 0.2), q_line);
+    } else if (q_view == 2) {
+        vec3 q_noise = fx_straight(q_src).rgb - q_cur.rgb;
+        q_rgb = vec3(0.5) + q_noise * 3.0;
+    } else if (q_view == 3) {
+        vec2 q_half = fx_uv(vec2(profileSize * 0.5));
+        vec2 q_d = abs(uv - profilePoint) - q_half;
+        float q_box = 1.0 - smoothstep(0.0, 0.004,
+                                       max(q_d.x, q_d.y));
+        float q_inside = step(max(q_d.x, q_d.y), 0.0);
+        float q_var = abs(fx_luma(fx_straight(q_src).rgb)
+                        - fx_luma(q_cur.rgb));
+        vec3 q_tint = mix(vec3(0.15, 0.75, 0.35), vec3(0.9, 0.25, 0.2),
+                          clamp(q_var * 7.0, 0.0, 1.0));
+        q_rgb = mix(q_rgb, mix(q_rgb, q_tint, 0.45), q_inside);
+        q_rgb = mix(q_rgb, vec3(1.0, 0.85, 0.25), q_box * 0.9);
+    } else if (q_view == 4) {
+        q_rgb = vec3(nv_to_ycc(fx_srgb(q_rgb)).x);
+        q_rgb = fx_lin(q_rgb);
+    } else if (q_view == 5) {
+        vec3 q_ycc = nv_to_ycc(fx_srgb(q_rgb));
+        q_rgb = fx_lin(clamp(vec3(0.5 + q_ycc.y, 0.5, 0.5 + q_ycc.z),
+                             vec3(0.0), vec3(1.0)));
+    }
+    return vec4(max(q_rgb, vec3(0.0)) * q_alpha, q_alpha);
 }
 
 vec4 ob_finish(vec4 q_eff, vec2 q_uv) {

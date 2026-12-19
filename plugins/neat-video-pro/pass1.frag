@@ -162,78 +162,118 @@ float ob_reflect(float q_x, float q_lo, float q_hi) {
     float q_t = mod(q_x - q_lo, q_w * 2.0);
     return q_lo + mix(q_t, q_w * 2.0 - q_t, step(q_w, q_t));
 }
-float nv_profile_sigma() {
-    int m = int(floor(profileMode + 0.5));
-    float base = noiseLevel * 0.01;
-    if (m == 1) return base * 0.45;
-    if (m == 2) return base * 1.7;
-    if (m == 3) return base * 0.9;
-    if (m == 4) return base * 1.35;
-    if (m == 5) return base * 1.15;
-    return base;
+// Pass 1: spatial filtration. Noise profile sigma per Y/Cr/Cb estimated from
+// the sample area, multi-scale band decomposition, per-band per-channel
+// soft-threshold shrinkage (wavelet-style), edge/adaptive protection.
+vec3 nv_to_ycc(vec3 q_rgb) {
+    float q_y = dot(q_rgb, vec3(0.299, 0.587, 0.114));
+    return vec3(q_y, (q_rgb.r - q_y) * 0.713, (q_rgb.b - q_y) * 0.564);
+}
+vec3 nv_from_ycc(vec3 q_c) {
+    float q_r = q_c.x + q_c.y / 0.713;
+    float q_b = q_c.x + q_c.z / 0.564;
+    float q_g = (q_c.x - 0.299 * q_r - 0.114 * q_b) / 0.587;
+    return vec3(q_r, q_g, q_b);
+}
+vec3 nv_profile_sigma() {
+    // Sample the profile area: variance of Y/Cr/Cb in a flat region is the
+    // noise profile. 12 taps on a jittered grid inside the sample box.
+    vec2 q_half = fx_uv(vec2(profileSize * 0.5));
+    vec3 q_mean = vec3(0.0); vec3 q_sq = vec3(0.0);
+    for (int q_i = 0; q_i < 12; ++q_i) {
+        vec2 q_g = vec2(mod(float(q_i), 4.0) / 3.0 - 0.5,
+                        floor(float(q_i) / 4.0) / 2.0 - 0.5);
+        vec2 q_j = (fx_hash2(vec2(float(q_i), seed)) - 0.5) * 0.18;
+        vec2 q_uv = clamp(profilePoint + (q_g + q_j) * 2.0 * q_half,
+                          vec2(0.002), vec2(0.998));
+        vec3 q_c = nv_to_ycc(fx_srgb(fx_straight(fx_src(q_uv)).rgb));
+        q_mean += q_c; q_sq += q_c * q_c;
+    }
+    q_mean /= 12.0; q_sq /= 12.0;
+    vec3 q_var = max(q_sq - q_mean * q_mean, vec3(0.0));
+    vec3 q_auto = sqrt(q_var);
+    // Manual / preset profile levels (Noise Level slider, middle = typical).
+    int q_mode = int(floor(profileMode + 0.5));
+    float q_base = noiseLevel * 0.01;
+    vec3 q_manual = vec3(0.16, 0.11, 0.11) * q_base;
+    if (q_mode == 2) q_manual *= 0.45;              // Low ISO
+    if (q_mode == 3) q_manual *= 1.9;               // High ISO
+    if (q_mode == 4) q_manual *= vec3(1.5, 0.55, 0.55);  // Film grain
+    if (q_mode == 5) q_manual *= vec3(1.15, 1.5, 1.5);   // Webcam
+    float q_blend = q_mode == 0 ? profileBlend * 0.01
+                  : (q_mode == 1 ? 0.0 : 0.35);
+    vec3 q_sigma = mix(q_manual, clamp(q_auto, vec3(0.004), vec3(0.18)),
+                       q_blend);
+    return q_sigma * (denoiseAmount * 0.01);
+}
+float nv_shrink(float q_band, float q_thr, float q_strength) {
+    float q_soft = sign(q_band) * max(abs(q_band) - q_thr, 0.0);
+    return mix(q_band, q_soft, clamp(q_strength, 0.0, 1.0));
+}
+vec3 nv_shrink3(vec3 q_band, vec3 q_thr, vec3 q_strength) {
+    return vec3(nv_shrink(q_band.x, q_thr.x, q_strength.x),
+                nv_shrink(q_band.y, q_thr.y, q_strength.y),
+                nv_shrink(q_band.z, q_thr.z, q_strength.z));
 }
 vec4 aurea_main(vec2 uv) {
-    vec4 center = fx_src(uv);
-    vec4 cStraight = fx_straight(center);
-    float amt = amount * 0.01;
-    float sigma = max(nv_profile_sigma(), 0.004)
-                * (0.35 + threshold * 0.01);
-    float lum = fx_luma(cStraight.rgb);
-    float zone = lum < 0.33 ? shadowDenoise
-               : (lum > 0.66 ? highlightDenoise : midtoneDenoise);
-    float zoneK = zone * 0.01;
-    // Skin-tone protection: warm hue window reduces strength.
-    vec3 hsv = fx_rgb2hsv(fx_srgb(cStraight.rgb));
-    float skin = smoothstep(0.14, 0.03, abs(hsv.x - 0.07))
-               * smoothstep(0.12, 0.35, hsv.y)
-               * smoothstep(0.25, 0.6, hsv.z);
-    float protect = 1.0 - skin * skinProtect * 0.006;
-    float strength = clamp(amt * zoneK * protect, 0.0, 1.6);
-    int taps = ob_taps(quality);
-    float rad = max(radius, 0.0) * (0.6 + noiseScale * 0.25);
-    vec4 acc = vec4(0.0); float wsum = 0.0;
-    vec3 chromaAcc = vec3(0.0); float cwsum = 0.0;
-    vec3 chanSigma = sigma * vec3(redNoise, greenNoise, blueNoise) * 0.02;
-    for (int i = 0; i < 64; ++i) {
-        if (i >= taps) break;
-        float tt = (float(i) + 0.5) / float(taps);
-        float ang = float(i) * 2.39996323 + float(seed) * 0.01;
-        vec2 off = vec2(cos(ang), sin(ang)) * rad * sqrt(tt);
-        vec4 s = fx_src(uv + fx_uv(off));
-        vec4 ss = fx_straight(s);
-        float spatial = exp(-tt * falloff * 1.6);
-        vec3 diff = (ss.rgb - cStraight.rgb) / max(chanSigma, vec3(0.002));
-        float rangeW = exp(-dot(diff, diff) * (0.4 + edgeProtect * 0.012));
-        float w = spatial * mix(1.0, rangeW,
-                                clamp(edgeProtect * 0.01, 0.0, 1.0));
-        acc += s * w; wsum += w;
-        // Wider chroma gather reuses taps at chroma radius.
-        vec2 coff = vec2(cos(ang), sin(ang)) * max(chromaRadius, rad) * sqrt(tt);
-        vec4 cs = fx_straight(fx_src(uv + fx_uv(coff)));
-        float cw = spatial * rangeW;
-        chromaAcc += (cs.rgb - vec3(fx_luma(cs.rgb))) * cw;
-        cwsum += cw;
-    }
-    vec4 denoised = acc / max(wsum, 1e-5);
-    vec4 dStraight = fx_straight(denoised);
-    // Recombine: denoised luma + cleaned chroma.
-    float dLum = fx_luma(dStraight.rgb);
-    vec3 cleanChroma = chromaAcc / max(cwsum, 1e-5);
-    vec3 chromaMix = mix(dStraight.rgb - vec3(dLum), cleanChroma,
-                         clamp(chromaAmount * 0.01 * amt, 0.0, 1.0));
-    vec3 lumaMix = mix(cStraight.rgb,
-                       vec3(dLum) + (dStraight.rgb - vec3(dLum)),
-                       clamp(lumaAmount * 0.01, 0.0, 1.0));
-    vec3 rgb = vec3(fx_luma(lumaMix)) + chromaMix;
-    // Adaptive: keep more original where local contrast is high.
-    float localContrast = clamp(abs(lum - dLum) * 6.0, 0.0, 1.0);
-    float adapt = 1.0 - localContrast * adaptiveAmount * 0.007
-                        * contrastProtect * 0.01;
-    rgb = mix(cStraight.rgb, rgb, clamp(strength * adapt, 0.0, 1.0));
-    if (softness > 0.5) {
-        vec4 soft = fx_blur_src(uv, 3.0 + softness * 0.08, 16);
-        rgb = mix(rgb, fx_straight(soft).rgb, softness * 0.004);
-    }
-    float alpha = mix(center.a, denoised.a, clamp(strength, 0.0, 1.0));
-    return fx_out(vec4(max(rgb, vec3(0.0)), clamp(alpha, 0.0, 1.0)));
+    vec4 q_src = fx_src(uv);
+    vec3 q_center = nv_to_ycc(fx_srgb(fx_straight(q_src).rgb));
+    vec3 q_sigma = nv_profile_sigma();
+    int q_taps = ob_taps(quality);
+    float q_r = 1.6 + spatialAmount * 0.045;
+    float q_cr = q_r * chromaRadiusScale * 0.01;
+    // Multi-scale decomposition (blur levels). Chroma blurred wider: the
+    // Y bands come from the luma-radius blurs, Cr/Cb from the wider ones.
+    vec3 q_l1 = nv_to_ycc(fx_srgb(fx_straight(
+        fx_blur_src(uv, q_r, q_taps * 3 / 8)).rgb));
+    vec3 q_l2 = nv_to_ycc(fx_srgb(fx_straight(
+        fx_blur_src(uv, q_r * 2.6, q_taps / 8)).rgb));
+    vec3 q_l3 = nv_to_ycc(fx_srgb(fx_straight(
+        fx_blur_src(uv, q_r * 6.0, q_taps / 8)).rgb));
+    vec3 q_c1 = nv_to_ycc(fx_srgb(fx_straight(
+        fx_blur_src(uv, q_cr, q_taps / 8)).rgb));
+    q_l1.yz = q_c1.yz;
+    vec3 q_high = q_center - q_l1;
+    vec3 q_mid = q_l1 - q_l2;
+    vec3 q_low = q_l2 - q_l3;
+    vec3 q_base = q_l3;
+    // Edge / adaptive protection: strong coherent detail raises the bar for
+    // removal, flat areas get full filtration (adaptive filtration).
+    float q_edge = clamp(abs(q_mid.x) * 6.0 + abs(q_low.x) * 4.0, 0.0, 1.0);
+    float q_protect = 1.0 / (1.0 + detailPreserve * 0.01 * q_edge * 5.0);
+    float q_adapt = mix(1.0, 0.45 + 0.55 * (1.0 - q_edge),
+                        adaptiveAmount * 0.01);
+    // Shadow / highlight weighting: noise hides in shadows, protect highlights.
+    float q_lum_w = mix(shadowAmount, highlightAmount,
+                        smoothstep(0.12, 0.75, q_center.x)) * 0.01;
+    vec3 q_chan = vec3(yAmount, crAmount, cbAmount) * 0.01
+                * (spatialAmount * 0.01) * q_adapt * q_lum_w;
+    vec3 q_thr_h = q_sigma * (highFreq * 0.01) * 1.55 * q_protect;
+    vec3 q_thr_m = q_sigma * (midFreq * 0.01) * 1.05 * q_protect;
+    vec3 q_thr_l = q_sigma * (lowFreq * 0.01) * 0.62;
+    vec3 q_thr_v = q_sigma * (veryLowFreq * 0.01) * 0.30;
+    q_high = nv_shrink3(q_high, q_thr_h, q_chan);
+    q_mid = nv_shrink3(q_mid, q_thr_m, q_chan * 0.92);
+    q_low = nv_shrink3(q_low, q_thr_l, q_chan * 0.85);
+    // Very-low band: pull the base toward a wider average via thresholding
+    // its deviation from local mean luma/chroma (blotch removal).
+    vec3 q_vlow = q_base - vec3(q_l2.x, 0.0, 0.0);
+    q_base = vec3(q_l2.x, 0.0, 0.0)
+           + nv_shrink3(q_vlow, q_thr_v, q_chan * 0.7);
+    // Artifact removal: dots = outlier clamp vs neighbourhood, lines =
+    // directional attenuation when one axis agrees and the other does not.
+    vec2 q_px = fx_uv(vec2(2.0, 0.0)); vec2 q_py = fx_uv(vec2(0.0, 2.0));
+    float q_h = nv_to_ycc(fx_srgb(fx_straight(fx_src(uv + q_px)).rgb)).x
+              + nv_to_ycc(fx_srgb(fx_straight(fx_src(uv - q_px)).rgb)).x;
+    float q_v = nv_to_ycc(fx_srgb(fx_straight(fx_src(uv + q_py)).rgb)).x
+              + nv_to_ycc(fx_srgb(fx_straight(fx_src(uv - q_py)).rgb)).x;
+    float q_dot_thr = mix(0.35, 0.03, artifactDots * 0.01)
+                    + q_sigma.x * 2.0;
+    float q_outlier = clamp(abs(q_high.x) / max(q_dot_thr, 0.01), 0.0, 1.0);
+    q_high.x *= mix(1.0, 1.0 - q_outlier * 0.75, artifactDots * 0.01);
+    float q_line = clamp(abs(q_h - q_v) * 3.0, 0.0, 1.0);
+    q_high.x *= mix(1.0, 1.0 - q_line * 0.45, artifactLines * 0.01);
+    vec3 q_ycc = q_base + q_low + q_mid + q_high;
+    vec3 q_rgb = fx_lin(clamp(nv_from_ycc(q_ycc), vec3(0.0), vec3(1.5)));
+    return vec4(q_rgb * q_src.a, q_src.a);
 }

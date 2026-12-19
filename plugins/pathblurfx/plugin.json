@@ -8,19 +8,85 @@
     "pt-BR": "PathBlurFX"
   },
   "description": {
-    "en": "Motion blur that follows a four-point bezier path: tangent, inward or custom direction, distance falloff, taper, chromatic fringing and a path overlay for setup. Independent counterpart of the PathBlurFX tool \"PathBlurFX\" for AUREA, written from scratch. Not affiliated with or endorsed by PathBlurFX.",
-    "pt-BR": "Motion blur that follows a four-point bezier path: tangent, inward or custom direction, distance falloff, taper, chromatic fringing and a path overlay for setup. Equivalente independente da ferramenta \"PathBlurFX\" da PathBlurFX para o AUREA, escrito do zero. Sem vinculo com a PathBlurFX."
+    "en": "Blur that follows a path: a vector field from a four-point curve smears, melts or motion-blurs the layer along the flow, with blur amount at the path start and end, offset window, smoothing and dynamic sampling. Curve stands in for the mask path. Independent counterpart of the PathBlurFX tool \"PathBlurFX\" for AUREA, written from scratch. Not affiliated with or endorsed by PathBlurFX.",
+    "pt-BR": "Blur that follows a path: a vector field from a four-point curve smears, melts or motion-blurs the layer along the flow, with blur amount at the path start and end, offset window, smoothing and dynamic sampling. Curve stands in for the mask path. Equivalente independente da ferramenta \"PathBlurFX\" da PathBlurFX para o AUREA, escrito do zero. Sem vinculo com a PathBlurFX."
   },
   "category": "PathBlurFX Blur",
   "kind": "shader",
   "params": [
     {
+      "id": "blurStart",
+      "type": "float",
+      "label": "Blur at Path Start (%)",
+      "default": 25,
+      "min": 0,
+      "max": 200
+    },
+    {
+      "id": "blurEnd",
+      "type": "float",
+      "label": "Blur at Path End (%)",
+      "default": 110,
+      "min": 0,
+      "max": 200
+    },
+    {
+      "id": "blurLength",
+      "type": "float",
+      "label": "Blur Length (px)",
+      "default": 240,
+      "min": 0,
+      "max": 800
+    },
+    {
+      "id": "offsetStart",
+      "type": "float",
+      "label": "Offset Start Position (%)",
+      "default": 0,
+      "min": -50,
+      "max": 100
+    },
+    {
+      "id": "offsetEnd",
+      "type": "float",
+      "label": "Offset End Position (%)",
+      "default": 100,
+      "min": 0,
+      "max": 150
+    },
+    {
+      "id": "smoothing",
+      "type": "float",
+      "label": "Direction Smoothing (%)",
+      "default": 55,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "dynamicSampling",
+      "type": "bool",
+      "label": "Dynamic Sampling",
+      "default": true
+    },
+    {
+      "id": "blurMode",
+      "type": "enum",
+      "label": "Blur Mode",
+      "options": [
+        "Motion Blur",
+        "Smear (Ignore Opacity)",
+        "Melt",
+        "Flow Streaks"
+      ],
+      "default": 1
+    },
+    {
       "id": "pathPoint1",
       "type": "point",
       "label": "Path Point 1 (Start)",
       "default": [
-        0.12,
-        0.78
+        0.08,
+        0.82
       ]
     },
     {
@@ -28,8 +94,8 @@
       "type": "point",
       "label": "Path Point 2 (Control)",
       "default": [
-        0.35,
-        0.18
+        0.38,
+        0.12
       ]
     },
     {
@@ -37,8 +103,8 @@
       "type": "point",
       "label": "Path Point 3 (Control)",
       "default": [
-        0.68,
-        0.88
+        0.62,
+        0.9
       ]
     },
     {
@@ -46,171 +112,184 @@
       "type": "point",
       "label": "Path Point 4 (End)",
       "default": [
-        0.9,
-        0.3
+        0.92,
+        0.2
       ]
     },
     {
-      "id": "blurLength",
+      "id": "falloffRadius",
       "type": "float",
-      "label": "Blur Length (px)",
-      "default": 130,
+      "label": "Field Falloff Radius (px)",
+      "default": 750,
       "min": 0,
-      "max": 900
+      "max": 1600
     },
     {
-      "id": "blurAmount",
+      "id": "falloffSoftness",
       "type": "float",
-      "label": "Blur Amount (%)",
-      "default": 85,
+      "label": "Field Falloff Softness (%)",
+      "default": 75,
       "min": 0,
-      "max": 150
+      "max": 100
     },
     {
-      "id": "directionMode",
+      "id": "blurDirection",
       "type": "enum",
       "label": "Blur Direction",
       "options": [
-        "Along Path Tangent",
+        "Along Path",
+        "Reverse Path",
         "Toward Path",
-        "Away From Path",
-        "Custom Angle"
+        "Away From Path"
       ],
       "default": 0
     },
     {
-      "id": "customAngle",
-      "type": "angle",
-      "label": "Custom Angle",
-      "default": 90,
-      "min": -360,
-      "max": 360
-    },
-    {
-      "id": "reverseDirection",
-      "type": "bool",
-      "label": "Reverse Direction",
-      "default": false
-    },
-    {
-      "id": "pathInfluence",
+      "id": "windowSoftness",
       "type": "float",
-      "label": "Path Influence Radius (px)",
-      "default": 340,
-      "min": 10,
-      "max": 1600
-    },
-    {
-      "id": "falloff",
-      "type": "float",
-      "label": "Distance Falloff",
-      "default": 1.8,
-      "min": 0.2,
-      "max": 6
-    },
-    {
-      "id": "centerWeight",
-      "type": "float",
-      "label": "Centre Weight (%)",
-      "default": 55,
+      "label": "Offset Window Softness (%)",
+      "default": 18,
       "min": 0,
       "max": 100
     },
     {
-      "id": "taperStart",
+      "id": "shutterCenter",
       "type": "float",
-      "label": "Taper at Path Start (%)",
-      "default": 35,
-      "min": 0,
-      "max": 100
-    },
-    {
-      "id": "taperEnd",
-      "type": "float",
-      "label": "Taper at Path End (%)",
-      "default": 35,
-      "min": 0,
-      "max": 100
-    },
-    {
-      "id": "speedMapAmount",
-      "type": "float",
-      "label": "Speed Map From Luma (%)",
-      "default": 0,
-      "min": 0,
-      "max": 100
-    },
-    {
-      "id": "lumaInfluence",
-      "type": "float",
-      "label": "Luma Influence (%)",
+      "label": "Shutter Centre (%)",
       "default": 0,
       "min": -100,
       "max": 100
     },
     {
-      "id": "alphaInfluence",
-      "type": "float",
-      "label": "Alpha Influence (%)",
-      "default": 30,
-      "min": 0,
-      "max": 100
-    },
-    {
-      "id": "chromaticAmount",
-      "type": "float",
-      "label": "Chromatic Fringe (px)",
-      "default": 5,
-      "min": 0,
-      "max": 60
-    },
-    {
-      "id": "highlightBoost",
-      "type": "float",
-      "label": "Highlight Boost (%)",
-      "default": 35,
-      "min": 0,
-      "max": 200
+      "id": "sampleProfile",
+      "type": "enum",
+      "label": "Sample Profile",
+      "options": [
+        "Linear",
+        "Gaussian",
+        "Ease Out (Head Heavy)",
+        "Ease In (Tail Heavy)",
+        "Triangle"
+      ],
+      "default": 1
     },
     {
       "id": "blurGamma",
       "type": "float",
-      "label": "Blur Gamma",
-      "default": 1.25,
-      "min": 0.4,
+      "label": "Blur Ramp Gamma",
+      "default": 1.0,
+      "min": 0.2,
       "max": 3
     },
     {
-      "id": "jitterAmount",
+      "id": "meltAmount",
       "type": "float",
-      "label": "Sample Jitter (px)",
-      "default": 2.5,
+      "label": "Melt Droop (%)",
+      "default": 45,
       "min": 0,
-      "max": 30
+      "max": 200
     },
     {
-      "id": "noiseAmount",
+      "id": "meltAngle",
+      "type": "angle",
+      "label": "Melt Direction",
+      "default": 180,
+      "min": -360,
+      "max": 360
+    },
+    {
+      "id": "turbulence",
       "type": "float",
-      "label": "Blur Noise (%)",
-      "default": 12,
+      "label": "Flow Turbulence (%)",
+      "default": 0,
       "min": 0,
       "max": 100
     },
     {
-      "id": "sharpenAmount",
+      "id": "turbulenceScale",
       "type": "float",
-      "label": "Post Sharpen (%)",
-      "default": 18,
-      "min": 0,
-      "max": 150
+      "label": "Turbulence Scale (px)",
+      "default": 140,
+      "min": 10,
+      "max": 800
     },
     {
-      "id": "edgeProtect",
+      "id": "flowSpeed",
       "type": "float",
-      "label": "Edge Protection (%)",
-      "default": 40,
+      "label": "Flow Animation Speed (%/s)",
+      "default": 0,
+      "min": -200,
+      "max": 200
+    },
+    {
+      "id": "chromaticFringe",
+      "type": "float",
+      "label": "Chromatic Fringe (px)",
+      "default": 6,
       "min": 0,
-      "max": 100
+      "max": 60
+    },
+    {
+      "id": "streakSaturation",
+      "type": "float",
+      "label": "Streak Saturation (%)",
+      "default": 115,
+      "min": 0,
+      "max": 300
+    },
+    {
+      "id": "alphaThreshold",
+      "type": "float",
+      "label": "Smear Alpha Threshold (%)",
+      "default": 4,
+      "min": 0,
+      "max": 90
+    },
+    {
+      "id": "preserveAlpha",
+      "type": "bool",
+      "label": "Preserve Original Alpha",
+      "default": false
+    },
+    {
+      "id": "showPath",
+      "type": "bool",
+      "label": "Show Path (Setup)",
+      "default": false
+    },
+    {
+      "id": "pathColor",
+      "type": "color",
+      "label": "Path Guide Colour",
+      "default": "#FFCC33"
+    },
+    {
+      "id": "pathWidth",
+      "type": "float",
+      "label": "Path Guide Width (px)",
+      "default": 3,
+      "min": 1,
+      "max": 20
+    },
+    {
+      "id": "edgeMode",
+      "type": "enum",
+      "label": "Edge Mode",
+      "options": [
+        "Transparent",
+        "Extend Edge Pixels",
+        "Wrap Around",
+        "Mirror"
+      ],
+      "default": 0
+    },
+    {
+      "id": "sampleSpacing",
+      "type": "float",
+      "label": "Dynamic Sample Spacing (px)",
+      "default": 7,
+      "min": 2,
+      "max": 40
     },
     {
       "id": "quality",
@@ -225,81 +304,10 @@
       "default": 2
     },
     {
-      "id": "viewMode",
-      "type": "enum",
-      "label": "View",
-      "options": [
-        "Result",
-        "Path Overlay",
-        "Blur Map"
-      ],
-      "default": 0
-    },
-    {
-      "id": "pathColor",
-      "type": "color",
-      "label": "Path Colour",
-      "default": "#FFD23A"
-    },
-    {
-      "id": "pathWidth",
-      "type": "float",
-      "label": "Path Width (px)",
-      "default": 2.4,
-      "min": 0.4,
-      "max": 16
-    },
-    {
-      "id": "animatePath",
-      "type": "bool",
-      "label": "Animate Path Flow",
-      "default": false
-    },
-    {
-      "id": "animateSpeed",
-      "type": "float",
-      "label": "Flow Speed (cycles/s)",
-      "default": 0.4,
-      "min": 0,
-      "max": 5
-    },
-    {
-      "id": "pathOffset",
-      "type": "float",
-      "label": "Path Phase Offset (%)",
-      "default": 0,
-      "min": 0,
-      "max": 100
-    },
-    {
-      "id": "glowAmount",
-      "type": "float",
-      "label": "Path Glow (%)",
-      "default": 20,
-      "min": 0,
-      "max": 200
-    },
-    {
-      "id": "opacityAmount",
-      "type": "float",
-      "label": "Opacity (%)",
-      "default": 100,
-      "min": 0,
-      "max": 100
-    },
-    {
-      "id": "blendWithOriginal",
-      "type": "float",
-      "label": "Blend With Original (%)",
-      "default": 0,
-      "min": 0,
-      "max": 100
-    },
-    {
       "id": "seed",
       "type": "int",
       "label": "Random Seed",
-      "default": 0,
+      "default": 7,
       "min": 0,
       "max": 100000
     },
@@ -474,53 +482,53 @@
       "id": "default",
       "name": "Default",
       "set": {
+        "blurStart": 25,
+        "blurEnd": 110,
+        "blurLength": 240,
+        "offsetStart": 0,
+        "offsetEnd": 100,
+        "smoothing": 55,
+        "dynamicSampling": true,
+        "blurMode": 1,
         "pathPoint1": [
-          0.12,
-          0.78
+          0.08,
+          0.82
         ],
         "pathPoint2": [
-          0.35,
-          0.18
+          0.38,
+          0.12
         ],
         "pathPoint3": [
-          0.68,
-          0.88
+          0.62,
+          0.9
         ],
         "pathPoint4": [
-          0.9,
-          0.3
+          0.92,
+          0.2
         ],
-        "blurLength": 130,
-        "blurAmount": 85,
-        "directionMode": 0,
-        "customAngle": 90,
-        "reverseDirection": false,
-        "pathInfluence": 340,
-        "falloff": 1.8,
-        "centerWeight": 55,
-        "taperStart": 35,
-        "taperEnd": 35,
-        "speedMapAmount": 0,
-        "lumaInfluence": 0,
-        "alphaInfluence": 30,
-        "chromaticAmount": 5,
-        "highlightBoost": 35,
-        "blurGamma": 1.25,
-        "jitterAmount": 2.5,
-        "noiseAmount": 12,
-        "sharpenAmount": 18,
-        "edgeProtect": 40,
+        "falloffRadius": 750,
+        "falloffSoftness": 75,
+        "blurDirection": 0,
+        "windowSoftness": 18,
+        "shutterCenter": 0,
+        "sampleProfile": 1,
+        "blurGamma": 1.0,
+        "meltAmount": 45,
+        "meltAngle": 180,
+        "turbulence": 0,
+        "turbulenceScale": 140,
+        "flowSpeed": 0,
+        "chromaticFringe": 6,
+        "streakSaturation": 115,
+        "alphaThreshold": 4,
+        "preserveAlpha": false,
+        "showPath": false,
+        "pathColor": "#FFCC33",
+        "pathWidth": 3,
+        "edgeMode": 0,
+        "sampleSpacing": 7,
         "quality": 2,
-        "viewMode": 0,
-        "pathColor": "#FFD23A",
-        "pathWidth": 2.4,
-        "animatePath": false,
-        "animateSpeed": 0.4,
-        "pathOffset": 0,
-        "glowAmount": 20,
-        "opacityAmount": 100,
-        "blendWithOriginal": 0,
-        "seed": 0,
+        "seed": 7,
         "gradeBrightness": 100,
         "gradeContrast": 100,
         "gradeSaturation": 100,
@@ -544,143 +552,185 @@
       }
     },
     {
-      "id": "swoosh-trail",
-      "name": "Swoosh Trail",
+      "id": "melting-text",
+      "name": "Melting Text",
       "set": {
-        "blurLength": 320,
-        "blurAmount": 110,
-        "taperStart": 80,
-        "taperEnd": 10,
-        "highlightBoost": 70
+        "blurMode": 2,
+        "blurStart": 55,
+        "blurEnd": 130,
+        "blurLength": 300,
+        "meltAmount": 120,
+        "falloffRadius": 900,
+        "sampleProfile": 2,
+        "streakSaturation": 125
       }
     },
     {
-      "id": "gentle-flow",
-      "name": "Gentle Flow",
+      "id": "gentle-motion-flow",
+      "name": "Gentle Motion Flow",
       "set": {
-        "blurLength": 60,
-        "blurAmount": 55,
-        "pathInfluence": 600,
-        "falloff": 2.6
+        "blurMode": 0,
+        "blurStart": 40,
+        "blurEnd": 40,
+        "blurLength": 110,
+        "smoothing": 80,
+        "chromaticFringe": 2,
+        "streakSaturation": 100
       }
     },
     {
-      "id": "toward-path-suck",
-      "name": "Toward Path Suck",
+      "id": "speed-smear",
+      "name": "Speed Smear",
       "set": {
-        "directionMode": 1,
-        "blurLength": 210,
-        "blurAmount": 100
-      }
-    },
-    {
-      "id": "away-burst",
-      "name": "Away Burst",
-      "set": {
-        "directionMode": 2,
-        "blurLength": 240,
-        "chromaticAmount": 14
-      }
-    },
-    {
-      "id": "custom-angle-smear",
-      "name": "Custom Angle Smear",
-      "set": {
-        "directionMode": 3,
-        "customAngle": 35,
-        "blurLength": 280,
-        "pathInfluence": 1200
-      }
-    },
-    {
-      "id": "path-setup-overlay",
-      "name": "Path Setup Overlay",
-      "set": {
-        "viewMode": 1,
-        "pathWidth": 3.5
-      }
-    },
-    {
-      "id": "blur-map-check",
-      "name": "Blur Map Check",
-      "set": {
-        "viewMode": 2,
-        "blurLength": 200
-      }
-    },
-    {
-      "id": "animated-flow",
-      "name": "Animated Flow",
-      "set": {
-        "animatePath": true,
-        "animateSpeed": 1.1,
-        "blurLength": 180,
-        "glowAmount": 55
-      }
-    },
-    {
-      "id": "neon-path-glow",
-      "name": "Neon Path Glow",
-      "set": {
-        "glowAmount": 130,
-        "chromaticAmount": 18,
-        "bloomAmount": 70,
-        "bloomThreshold": 35,
-        "gradeSaturation": 130
-      }
-    },
-    {
-      "id": "luma-speed-map",
-      "name": "Luma Speed Map",
-      "set": {
-        "speedMapAmount": 85,
-        "lumaInfluence": 70,
-        "blurLength": 260
-      }
-    },
-    {
-      "id": "tight-ribbon",
-      "name": "Tight Ribbon",
-      "set": {
-        "pathInfluence": 130,
-        "falloff": 3.2,
-        "blurLength": 170,
-        "edgeProtect": 75
-      }
-    },
-    {
-      "id": "full-frame-wash",
-      "name": "Full Frame Wash",
-      "set": {
-        "pathInfluence": 1500,
-        "falloff": 0.7,
-        "blurLength": 150,
-        "blurAmount": 70,
-        "centerWeight": 15
+        "blurMode": 1,
+        "blurStart": 90,
+        "blurEnd": 150,
+        "blurLength": 460,
+        "shutterCenter": -45,
+        "sampleProfile": 2,
+        "chromaticFringe": 14
       }
     },
     {
       "id": "reverse-trail",
       "name": "Reverse Trail",
       "set": {
-        "reverseDirection": true,
+        "blurMode": 1,
+        "blurDirection": 1,
+        "blurStart": 120,
+        "blurEnd": 30,
+        "blurLength": 320,
+        "shutterCenter": 35
+      }
+    },
+    {
+      "id": "half-path-only",
+      "name": "Half Path Only",
+      "set": {
+        "blurMode": 1,
+        "offsetStart": 45,
+        "offsetEnd": 100,
+        "blurStart": 0,
+        "blurEnd": 140,
         "blurLength": 300,
-        "taperStart": 5,
-        "taperEnd": 85
+        "windowSoftness": 35
+      }
+    },
+    {
+      "id": "tight-ribbon",
+      "name": "Tight Ribbon",
+      "set": {
+        "blurMode": 1,
+        "falloffRadius": 180,
+        "falloffSoftness": 45,
+        "blurLength": 280,
+        "blurStart": 70,
+        "blurEnd": 70
+      }
+    },
+    {
+      "id": "liquid-flow",
+      "name": "Liquid Flow",
+      "set": {
+        "blurMode": 2,
+        "turbulence": 45,
+        "turbulenceScale": 110,
+        "meltAmount": 70,
+        "blurLength": 340,
+        "flowSpeed": 22
+      }
+    },
+    {
+      "id": "animated-stream",
+      "name": "Animated Stream",
+      "set": {
+        "blurMode": 3,
+        "flowSpeed": 55,
+        "blurLength": 380,
+        "blurStart": 80,
+        "blurEnd": 120,
+        "streakSaturation": 150,
+        "chromaticFringe": 10
+      }
+    },
+    {
+      "id": "neon-streaks",
+      "name": "Neon Streaks",
+      "set": {
+        "blurMode": 3,
+        "blurLength": 420,
+        "blurStart": 100,
+        "blurEnd": 160,
+        "streakSaturation": 190,
+        "chromaticFringe": 22,
+        "sampleProfile": 0
+      }
+    },
+    {
+      "id": "inward-pull",
+      "name": "Inward Pull",
+      "set": {
+        "blurMode": 0,
+        "blurDirection": 2,
+        "blurLength": 200,
+        "blurStart": 70,
+        "blurEnd": 70,
+        "falloffRadius": 600
+      }
+    },
+    {
+      "id": "outward-burst",
+      "name": "Outward Burst",
+      "set": {
+        "blurMode": 1,
+        "blurDirection": 3,
+        "blurLength": 260,
+        "blurStart": 60,
+        "blurEnd": 130,
+        "falloffRadius": 650
+      }
+    },
+    {
+      "id": "setup-show-path",
+      "name": "Setup: Show Path",
+      "set": {
+        "showPath": true,
+        "blurLength": 90,
+        "blurStart": 35,
+        "blurEnd": 35
+      }
+    },
+    {
+      "id": "arc-sweep",
+      "name": "Arc Sweep",
+      "set": {
+        "pathPoint1": [
+          0.1,
+          0.85
+        ],
+        "pathPoint2": [
+          0.15,
+          0.1
+        ],
+        "pathPoint3": [
+          0.85,
+          0.1
+        ],
+        "pathPoint4": [
+          0.9,
+          0.85
+        ],
+        "blurMode": 0,
+        "blurStart": 85,
+        "blurEnd": 85,
+        "blurLength": 260
       }
     }
   ],
   "passes": [
     {
-      "shader": "pass1.frag",
-      "target": "fxa"
-    },
-    {
-      "shader": "pass2.frag",
-      "inputs": {
-        "fxa": "fxa"
-      }
+      "shader": "pass1.frag"
     }
   ],
-  "margin": 384
+  "margin": 512
 }

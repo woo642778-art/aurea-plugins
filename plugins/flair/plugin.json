@@ -1,15 +1,15 @@
 {
   "aureaPlugin": 3.1,
   "id": "community.frischluft.flair",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "author": "aurea-plugins (independent implementation)",
   "name": {
     "en": "Flair",
     "pt-BR": "Flair"
   },
   "description": {
-    "en": "Photographic lens flare with a bright core, iris shape, halo ring, ghost reflections along the optical axis, anamorphic streaks, chromatic fringing and occlusion by the layer alpha. Independent counterpart of the Frischluft tool \"Flair\" for AUREA, written from scratch. Not affiliated with or endorsed by Frischluft.",
-    "pt-BR": "Photographic lens flare with a bright core, iris shape, halo ring, ghost reflections along the optical axis, anamorphic streaks, chromatic fringing and occlusion by the layer alpha. Equivalente independente da ferramenta \"Flair\" da Frischluft para o AUREA, escrito do zero. Sem vinculo com a Frischluft."
+    "en": "Photographic lens flare built from the image itself: ghosts and a halo ring sampled from a bright pass through the optical centre with chromatic fringing, plus an iris-shaped core and streaks at the light position, occluded by the layer alpha. Independent counterpart of the Frischluft tool \"Flair\" for AUREA, written from scratch. Not affiliated with or endorsed by Frischluft.",
+    "pt-BR": "Photographic lens flare built from the image itself: ghosts and a halo ring sampled from a bright pass through the optical centre with chromatic fringing, plus an iris-shaped core and streaks at the light position, occluded by the layer alpha. Equivalente independente da ferramenta \"Flair\" da Frischluft para o AUREA, escrito do zero. Sem vinculo com a Frischluft."
   },
   "category": "Frischluft Lens",
   "kind": "shader",
@@ -35,7 +35,7 @@
       "id": "coreSize",
       "type": "float",
       "label": "Core Size (px)",
-      "default": 55,
+      "default": 60,
       "min": 1,
       "max": 600
     },
@@ -43,17 +43,31 @@
       "id": "coreIntensity",
       "type": "float",
       "label": "Core Intensity (%)",
-      "default": 160,
+      "default": 150,
       "min": 0,
       "max": 500
     },
     {
-      "id": "irisBlades",
-      "type": "int",
-      "label": "Iris Blades",
-      "default": 6,
-      "min": 0,
-      "max": 16
+      "id": "coreAspect",
+      "type": "float",
+      "label": "Core Aspect (%)",
+      "default": 100,
+      "min": 15,
+      "max": 400
+    },
+    {
+      "id": "irisShape",
+      "type": "enum",
+      "label": "Iris Shape",
+      "options": [
+        "Round",
+        "Pentagon",
+        "Hexagon",
+        "Octagon",
+        "Square",
+        "Triangle"
+      ],
+      "default": 2
     },
     {
       "id": "irisRotation",
@@ -64,10 +78,34 @@
       "max": 360
     },
     {
+      "id": "ghostCount",
+      "type": "int",
+      "label": "Screen Ghosts",
+      "default": 5,
+      "min": 0,
+      "max": 8
+    },
+    {
+      "id": "ghostSpacing",
+      "type": "float",
+      "label": "Ghost Spacing (%)",
+      "default": 38,
+      "min": 5,
+      "max": 120
+    },
+    {
+      "id": "ghostIntensity",
+      "type": "float",
+      "label": "Ghost Intensity (%)",
+      "default": 85,
+      "min": 0,
+      "max": 300
+    },
+    {
       "id": "haloRadius",
       "type": "float",
       "label": "Halo Radius (px)",
-      "default": 180,
+      "default": 260,
       "min": 0,
       "max": 1200
     },
@@ -75,7 +113,7 @@
       "id": "haloIntensity",
       "type": "float",
       "label": "Halo Intensity (%)",
-      "default": 45,
+      "default": 55,
       "min": 0,
       "max": 300
     },
@@ -83,49 +121,9 @@
       "id": "haloWidth",
       "type": "float",
       "label": "Halo Width (px)",
-      "default": 26,
+      "default": 40,
       "min": 1,
       "max": 300
-    },
-    {
-      "id": "ghostCount",
-      "type": "int",
-      "label": "Ghost Count",
-      "default": 7,
-      "min": 0,
-      "max": 16
-    },
-    {
-      "id": "ghostSpacing",
-      "type": "float",
-      "label": "Ghost Spacing (%)",
-      "default": 32,
-      "min": 0,
-      "max": 200
-    },
-    {
-      "id": "ghostSize",
-      "type": "float",
-      "label": "Ghost Size (px)",
-      "default": 70,
-      "min": 1,
-      "max": 600
-    },
-    {
-      "id": "ghostIntensity",
-      "type": "float",
-      "label": "Ghost Intensity (%)",
-      "default": 55,
-      "min": 0,
-      "max": 300
-    },
-    {
-      "id": "ghostRing",
-      "type": "float",
-      "label": "Ghost Ring (%)",
-      "default": 45,
-      "min": 0,
-      "max": 100
     },
     {
       "id": "streakCount",
@@ -139,7 +137,7 @@
       "id": "streakLength",
       "type": "float",
       "label": "Streak Length (px)",
-      "default": 420,
+      "default": 520,
       "min": 0,
       "max": 2000
     },
@@ -147,7 +145,7 @@
       "id": "streakThickness",
       "type": "float",
       "label": "Streak Thickness (px)",
-      "default": 3,
+      "default": 2.5,
       "min": 0.2,
       "max": 60
     },
@@ -155,7 +153,7 @@
       "id": "streakIntensity",
       "type": "float",
       "label": "Streak Intensity (%)",
-      "default": 70,
+      "default": 65,
       "min": 0,
       "max": 300
     },
@@ -176,6 +174,30 @@
       "max": 200
     },
     {
+      "id": "threshold",
+      "type": "float",
+      "label": "Bright Threshold (%)",
+      "default": 55,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "softKnee",
+      "type": "float",
+      "label": "Soft Knee (%)",
+      "default": 35,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "highlightClamp",
+      "type": "float",
+      "label": "Highlight Clamp",
+      "default": 3.0,
+      "min": 0.1,
+      "max": 8
+    },
+    {
       "id": "coreColor",
       "type": "color",
       "label": "Core Colour",
@@ -194,12 +216,121 @@
       "default": "#FFB37F"
     },
     {
+      "id": "flareTintAmount",
+      "type": "float",
+      "label": "Flare Tint Amount (%)",
+      "default": 45,
+      "min": 0,
+      "max": 100
+    },
+    {
       "id": "occlusion",
       "type": "float",
       "label": "Occlusion by Layer (%)",
-      "default": 35,
+      "default": 55,
       "min": 0,
       "max": 100
+    },
+    {
+      "id": "blendMode",
+      "type": "enum",
+      "label": "Blend Mode",
+      "options": [
+        "Add",
+        "Screen",
+        "Normal",
+        "Overlay",
+        "Soft Light",
+        "Lighten",
+        "Multiply",
+        "Difference",
+        "Exclusion",
+        "Darken"
+      ],
+      "default": 0
+    },
+    {
+      "id": "showMode",
+      "type": "enum",
+      "label": "Show",
+      "options": [
+        "Normal",
+        "Flare Only",
+        "Bright Pass Only"
+      ],
+      "default": 0
+    },
+    {
+      "id": "biasHue",
+      "type": "float",
+      "label": "Color Bias: Hue (deg)",
+      "default": 0,
+      "min": -180,
+      "max": 180
+    },
+    {
+      "id": "biasSat",
+      "type": "float",
+      "label": "Color Bias: Saturation (%)",
+      "default": 100,
+      "min": 0,
+      "max": 300
+    },
+    {
+      "id": "biasLight",
+      "type": "float",
+      "label": "Color Bias: Lightness (%)",
+      "default": 100,
+      "min": 0,
+      "max": 300
+    },
+    {
+      "id": "chanR",
+      "type": "float",
+      "label": "Channel Control: Red (%)",
+      "default": 100,
+      "min": 0,
+      "max": 300
+    },
+    {
+      "id": "chanG",
+      "type": "float",
+      "label": "Channel Control: Green (%)",
+      "default": 100,
+      "min": 0,
+      "max": 300
+    },
+    {
+      "id": "chanB",
+      "type": "float",
+      "label": "Channel Control: Blue (%)",
+      "default": 100,
+      "min": 0,
+      "max": 300
+    },
+    {
+      "id": "chanA",
+      "type": "float",
+      "label": "Channel Control: Alpha (%)",
+      "default": 100,
+      "min": 0,
+      "max": 300
+    },
+    {
+      "id": "dirtAmount",
+      "type": "float",
+      "label": "Lens Dirt (%)",
+      "default": 0,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "dirtScale",
+      "type": "float",
+      "label": "Dirt Scale",
+      "default": 1.0,
+      "min": 0.1,
+      "max": 6
     },
     {
       "id": "flicker",
@@ -218,20 +349,6 @@
       "max": 30
     },
     {
-      "id": "blendMode",
-      "type": "enum",
-      "label": "Blend Mode",
-      "options": [
-        "Add",
-        "Screen",
-        "Normal",
-        "Overlay",
-        "Soft Light",
-        "Lighten"
-      ],
-      "default": 0
-    },
-    {
       "id": "opacity",
       "type": "float",
       "label": "Opacity (%)",
@@ -240,88 +357,10 @@
       "max": 100
     },
     {
-      "id": "blendWithOriginal",
+      "id": "edgeFade",
       "type": "float",
-      "label": "Blend With Original (%)",
-      "default": 0,
-      "min": 0,
-      "max": 100
-    },
-    {
-      "id": "flareOnly",
-      "type": "bool",
-      "label": "Flare Only (Show Flare)",
-      "default": false
-    },
-    {
-      "id": "coreAspect",
-      "type": "float",
-      "label": "Core Aspect (%)",
-      "default": 100,
-      "min": 15,
-      "max": 400
-    },
-    {
-      "id": "ghostHueSpread",
-      "type": "float",
-      "label": "Ghost Hue Spread (deg)",
-      "default": 24,
-      "min": -180,
-      "max": 180
-    },
-    {
-      "id": "ghostFalloff",
-      "type": "float",
-      "label": "Ghost Size Falloff (%)",
-      "default": 6,
-      "min": -20,
-      "max": 80
-    },
-    {
-      "id": "ghostAxisOffset",
-      "type": "float",
-      "label": "Ghost Axis Offset (%)",
-      "default": 0,
-      "min": -100,
-      "max": 200
-    },
-    {
-      "id": "ghostSoftness",
-      "type": "float",
-      "label": "Ghost Softness (%)",
-      "default": 55,
-      "min": 0,
-      "max": 100
-    },
-    {
-      "id": "secondaryHalo",
-      "type": "float",
-      "label": "Secondary Halo (%)",
-      "default": 22,
-      "min": 0,
-      "max": 300
-    },
-    {
-      "id": "secondaryHaloRadius",
-      "type": "float",
-      "label": "Secondary Halo Radius (%)",
-      "default": 165,
-      "min": 20,
-      "max": 400
-    },
-    {
-      "id": "streakGlow",
-      "type": "float",
-      "label": "Streak Glow (%)",
-      "default": 40,
-      "min": 0,
-      "max": 300
-    },
-    {
-      "id": "dirtAmount",
-      "type": "float",
-      "label": "Lens Dirt (%)",
-      "default": 0,
+      "label": "Ghost Edge Fade (%)",
+      "default": 70,
       "min": 0,
       "max": 100
     },
@@ -509,43 +548,46 @@
           0.28
         ],
         "intensity": 110,
-        "coreSize": 55,
-        "coreIntensity": 160,
-        "irisBlades": 6,
+        "coreSize": 60,
+        "coreIntensity": 150,
+        "coreAspect": 100,
+        "irisShape": 2,
         "irisRotation": 0,
-        "haloRadius": 180,
-        "haloIntensity": 45,
-        "haloWidth": 26,
-        "ghostCount": 7,
-        "ghostSpacing": 32,
-        "ghostSize": 70,
-        "ghostIntensity": 55,
-        "ghostRing": 45,
+        "ghostCount": 5,
+        "ghostSpacing": 38,
+        "ghostIntensity": 85,
+        "haloRadius": 260,
+        "haloIntensity": 55,
+        "haloWidth": 40,
         "streakCount": 2,
-        "streakLength": 420,
-        "streakThickness": 3,
-        "streakIntensity": 70,
+        "streakLength": 520,
+        "streakThickness": 2.5,
+        "streakIntensity": 65,
         "streakAngle": 90,
         "chromatic": 35,
+        "threshold": 55,
+        "softKnee": 35,
+        "highlightClamp": 3.0,
         "coreColor": "#FFF3D6",
         "ghostColor": "#7FB2FF",
         "haloColor": "#FFB37F",
-        "occlusion": 35,
+        "flareTintAmount": 45,
+        "occlusion": 55,
+        "blendMode": 0,
+        "showMode": 0,
+        "biasHue": 0,
+        "biasSat": 100,
+        "biasLight": 100,
+        "chanR": 100,
+        "chanG": 100,
+        "chanB": 100,
+        "chanA": 100,
+        "dirtAmount": 0,
+        "dirtScale": 1.0,
         "flicker": 0,
         "flickerSpeed": 2,
-        "blendMode": 0,
         "opacity": 100,
-        "blendWithOriginal": 0,
-        "flareOnly": false,
-        "coreAspect": 100,
-        "ghostHueSpread": 24,
-        "ghostFalloff": 6,
-        "ghostAxisOffset": 0,
-        "ghostSoftness": 55,
-        "secondaryHalo": 22,
-        "secondaryHaloRadius": 165,
-        "streakGlow": 40,
-        "dirtAmount": 0,
+        "edgeFade": 70,
         "seed": 0,
         "gradeBrightness": 100,
         "gradeContrast": 100,
@@ -574,12 +616,13 @@
       "name": "Anamorphic Cinema",
       "set": {
         "streakCount": 1,
-        "streakLength": 900,
+        "streakLength": 950,
         "streakThickness": 2,
         "coreColor": "#D6ECFF",
         "ghostColor": "#5FA8FF",
         "ghostCount": 3,
-        "haloIntensity": 20
+        "haloIntensity": 22,
+        "coreAspect": 230
       }
     },
     {
@@ -591,9 +634,9 @@
           0.2
         ],
         "intensity": 150,
-        "coreSize": 90,
-        "ghostCount": 9,
-        "occlusion": 70
+        "coreSize": 95,
+        "ghostCount": 7,
+        "occlusion": 80
       }
     },
     {
@@ -601,10 +644,11 @@
       "name": "Subtle Window Light",
       "set": {
         "intensity": 55,
-        "coreSize": 140,
-        "ghostIntensity": 25,
+        "coreSize": 150,
+        "ghostIntensity": 30,
         "streakIntensity": 25,
-        "haloIntensity": 30
+        "haloIntensity": 32,
+        "threshold": 62
       }
     },
     {
@@ -614,8 +658,9 @@
         "coreColor": "#BFE6FF",
         "ghostColor": "#4D7DFF",
         "haloColor": "#7FF2FF",
-        "chromatic": 70,
-        "irisBlades": 8
+        "chromatic": 75,
+        "irisShape": 3,
+        "flareTintAmount": 70
       }
     },
     {
@@ -625,8 +670,9 @@
         "coreColor": "#FFE3B0",
         "ghostColor": "#FF9A5C",
         "haloColor": "#FF6B4A",
-        "ghostRing": 75,
-        "streakCount": 4
+        "streakCount": 4,
+        "flareTintAmount": 65,
+        "dirtAmount": 30
       }
     },
     {
@@ -634,17 +680,18 @@
       "name": "Star Burst",
       "set": {
         "streakCount": 6,
-        "streakLength": 650,
+        "streakLength": 680,
         "streakThickness": 1.5,
-        "coreSize": 30,
-        "coreIntensity": 240
+        "coreSize": 32,
+        "coreIntensity": 250
       }
     },
     {
       "id": "flare-only-element",
       "name": "Flare Only Element",
       "set": {
-        "flareOnly": true,
+        "flareTintAmount": 45,
+        "showMode": 1,
         "intensity": 140
       }
     },
@@ -652,24 +699,23 @@
       "id": "rainbow-ghost-chain",
       "name": "Rainbow Ghost Chain",
       "set": {
-        "ghostCount": 12,
-        "ghostHueSpread": 95,
-        "ghostSpacing": 26,
-        "ghostRing": 70,
-        "chromatic": 80,
+        "ghostCount": 8,
+        "ghostSpacing": 30,
+        "chromatic": 90,
+        "ghostIntensity": 120,
+        "edgeFade": 45,
         "dirtAmount": 25
       }
     },
     {
-      "id": "anamorphic-oval-core",
-      "name": "Anamorphic Oval Core",
+      "id": "double-halo-eclipse",
+      "name": "Double Halo Eclipse",
       "set": {
-        "coreAspect": 260,
-        "streakCount": 1,
-        "streakLength": 1100,
-        "streakGlow": 90,
-        "coreColor": "#D6ECFF",
-        "ghostCount": 2
+        "haloRadius": 300,
+        "haloWidth": 16,
+        "haloIntensity": 110,
+        "coreSize": 38,
+        "ghostCount": 4
       }
     },
     {
@@ -677,23 +723,17 @@
       "name": "Dirty Vintage Lens",
       "set": {
         "dirtAmount": 75,
-        "ghostSoftness": 85,
-        "haloIntensity": 70,
-        "secondaryHalo": 55,
+        "haloIntensity": 75,
+        "ghostIntensity": 100,
         "grainAmount": 18,
         "gradeTemperature": 22
       }
     },
     {
-      "id": "double-halo-eclipse",
-      "name": "Double Halo Eclipse",
+      "id": "check-bright-pass",
+      "name": "Check Bright Pass",
       "set": {
-        "haloRadius": 240,
-        "haloWidth": 14,
-        "secondaryHalo": 95,
-        "secondaryHaloRadius": 145,
-        "coreSize": 36,
-        "ghostCount": 4
+        "showMode": 2
       }
     },
     {
@@ -713,18 +753,35 @@
       "id": "minimal-ghost-optics",
       "name": "Minimal Ghost Optics",
       "set": {
-        "ghostCount": 5,
-        "ghostSoftness": 20,
-        "ghostRing": 90,
-        "ghostHueSpread": -60,
-        "coreIntensity": 90,
-        "opacity": 85
+        "ghostCount": 4,
+        "ghostSpacing": 55,
+        "coreIntensity": 95,
+        "opacity": 85,
+        "chromatic": 60,
+        "flareTintAmount": 25
       }
     }
   ],
   "passes": [
     {
-      "shader": "pass1.frag"
+      "shader": "pass1.frag",
+      "scale": 0.5,
+      "target": "fxa"
+    },
+    {
+      "shader": "pass2.frag",
+      "scale": 0.25,
+      "inputs": {
+        "fxa": "fxa"
+      },
+      "target": "fxb"
+    },
+    {
+      "shader": "pass3.frag",
+      "inputs": {
+        "fxa": "fxa",
+        "fxb": "fxb"
+      }
     }
   ],
   "margin": 640

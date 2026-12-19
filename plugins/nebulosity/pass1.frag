@@ -110,66 +110,271 @@ float fx_voronoi(vec2 q_p, out vec2 q_id, out float q_edge) {
     return sqrt(q_f1);
 }
 
-vec4 aurea_main(vec2 uv) {
-    vec2 q_px = fx_px(uv);
-    vec2 q_drift = fx_dir(driftDirection) * aurea.time.x * driftSpeed;
-    vec2 q_dom = (q_px + q_drift) / max(gasScale, 1.0) + seed * 0.53;
-    float q_warp = fx_fbm(q_dom * 1.7 + 13.1, 3);
-    float q_gas = fx_fbm(q_dom + q_warp * gasWarp * 0.02, int(gasDetail + 0.5));
-    float q_gas2 = fx_fbm(q_dom * 2.3 - q_warp * 0.6 + 71.7, int(gasDetail + 0.5));
-    float q_dust = fx_fbm(q_dom * 3.1 + 37.3, 4);
-    float q_g = pow(clamp(q_gas * gasContrast * 0.01, 0.0, 1.5),
-                    0.6 + gasSharpness * 0.02)
-              * gasDensity * 0.01;
-    q_g *= 1.0 - dustLanes * 0.01 * smoothstep(0.45, 0.85, q_dust);
-    vec3 q_pal = mix(fx_lin(colorGas1.rgb), fx_lin(colorGas2.rgb),
-                     clamp(q_gas2 * 1.6 - 0.3 + (paletteBalance - 50.0) * 0.008, 0.0, 1.0));
-    q_pal = mix(q_pal, fx_lin(colorGas3.rgb),
-                smoothstep(0.55, 0.95, q_gas) * 0.7);
-    vec3 q_neb = fx_lin(colorDeep.rgb) + q_pal * q_g;
-    // Stars: two hashed grids, round falloff, optional twinkle.
-    float q_stars = 0.0;
-    for (int q_l = 0; q_l < 2; ++q_l) {
-        float q_cell = q_l == 0 ? 26.0 : 11.0;
-        vec2 q_id = floor((q_px + q_drift * (0.3 + 0.4 * float(q_l))) / q_cell);
-        vec2 q_h = fx_hash2(q_id + seed * 1.93 + float(q_l) * 91.0);
-        if (q_h.x * 100.0 < starDensity) {
-            vec2 q_c = (q_id + q_h) * q_cell - q_drift * (0.3 + 0.4 * float(q_l));
-            float q_d = length(q_px - q_c);
-            float q_tw = 1.0 - twinkle * 0.01 * 0.5
-                       * (0.5 + 0.5 * sin(aurea.time.x * (2.0 + q_h.y * 5.0) + q_h.x * 40.0));
-            vec2 q_sd2 = abs(q_px - q_c);
-            float q_spike = (exp(-q_sd2.y * q_sd2.y / 1.2)
-                             * exp(-q_sd2.x / max(spikeLength, 0.5))
-                           + exp(-q_sd2.x * q_sd2.x / 1.2)
-                             * exp(-q_sd2.y / max(spikeLength, 0.5)))
-                          * starSpikes * 0.01;
-            q_stars += (exp(-q_d * q_d / max(starSize * starSize, 0.05)) + q_spike)
-                     * (0.35 + q_h.y) * q_tw * (q_l == 0 ? 1.0 : 0.55);
+vec2 ir_grad(vec2 q_i) {
+    float q_a = fx_hash(q_i) * 6.2831853;
+    return vec2(cos(q_a), sin(q_a));
+}
+float ir_gnoise(vec2 q_p) {
+    vec2 q_i = floor(q_p); vec2 q_f = q_p - q_i;
+    vec2 q_u = q_f * q_f * q_f * (q_f * (q_f * 6.0 - 15.0) + 10.0);
+    float q_a = dot(ir_grad(q_i), q_f);
+    float q_b = dot(ir_grad(q_i + vec2(1.0, 0.0)), q_f - vec2(1.0, 0.0));
+    float q_c = dot(ir_grad(q_i + vec2(0.0, 1.0)), q_f - vec2(0.0, 1.0));
+    float q_d = dot(ir_grad(q_i + vec2(1.0, 1.0)), q_f - vec2(1.0, 1.0));
+    return 1.4142 * mix(mix(q_a, q_b, q_u.x), mix(q_c, q_d, q_u.x), q_u.y);
+}
+float ir_fbm(vec2 q_p, int q_oct) {
+    float q_s = 0.0; float q_a = 0.5; float q_n = 0.0;
+    mat2 q_rot = mat2(0.8, 0.6, -0.6, 0.8);
+    for (int q_k = 0; q_k < 8; ++q_k) {
+        if (q_k >= q_oct) break;
+        q_s += q_a * ir_gnoise(q_p);
+        q_p = q_rot * q_p * 2.02 + vec2(11.3, 7.9);
+        q_n += q_a; q_a *= 0.5;
+    }
+    return q_s / max(q_n, 1e-5);
+}
+vec2 ir_curl(vec2 q_p, float q_evo) {
+    float q_e = 0.35;
+    float q_x1 = ir_fbm(q_p + vec2(q_e, 0.0) + q_evo, 2);
+    float q_x0 = ir_fbm(q_p - vec2(q_e, 0.0) + q_evo, 2);
+    float q_y1 = ir_fbm(q_p + vec2(0.0, q_e) + q_evo * 1.7, 2);
+    float q_y0 = ir_fbm(q_p - vec2(0.0, q_e) + q_evo * 1.7, 2);
+    return vec2(q_y1 - q_y0, -(q_x1 - q_x0)) / (2.0 * q_e);
+}
+vec2 ir_worley(vec2 q_p, out vec2 q_id) {
+    vec2 q_i = floor(q_p); vec2 q_f = fract(q_p);
+    float q_f1 = 8.0; float q_f2 = 8.0; q_id = q_i;
+    for (int q_y = -1; q_y <= 1; ++q_y)
+    for (int q_x = -1; q_x <= 1; ++q_x) {
+        vec2 q_g = vec2(float(q_x), float(q_y));
+        vec2 q_o = fx_hash2(q_i + q_g);
+        vec2 q_r = q_g + q_o - q_f;
+        float q_d = dot(q_r, q_r);
+        if (q_d < q_f1) { q_f2 = q_f1; q_f1 = q_d; q_id = q_i + q_g; }
+        else if (q_d < q_f2) { q_f2 = q_d; }
+    }
+    return vec2(sqrt(q_f1), sqrt(q_f2));
+}
+// Noise flavours used across the batch. Returns roughly -1..1.
+// 0 Fractal, 1 Fluid (domain-warped), 2 Cubic (blocky value), 3 Spiral, 4 Gabor-ish
+float ir_noise_type(vec2 q_p, float q_type, float q_evo) {
+    int q_t = int(floor(q_type + 0.5));
+    if (q_t == 1) {
+        vec2 q_w = vec2(ir_fbm(q_p + q_evo, 3), ir_fbm(q_p + vec2(5.2, 1.3) - q_evo, 3));
+        return ir_fbm(q_p + q_w * 1.6 + q_evo * 0.6, 4);
+    }
+    if (q_t == 2) {
+        vec2 q_i = floor(q_p);
+        return fx_hash(q_i + floor(q_evo)) * 2.0 - 1.0;
+    }
+    if (q_t == 3) {
+        float q_r = length(q_p);
+        float q_a = atan(q_p.y, q_p.x);
+        return sin(q_r * 3.0 - q_a * 3.0 + q_evo * 2.0
+                   + ir_fbm(q_p, 3) * 2.5) * exp(-q_r * 0.08);
+    }
+    if (q_t == 4) {
+        vec2 q_id; vec2 q_w = ir_worley(q_p * 1.4 + q_evo * 0.3, q_id);
+        float q_dir = fx_hash(q_id) * 6.2831853;
+        return cos(dot(q_p, vec2(cos(q_dir), sin(q_dir))) * 6.0)
+               * exp(-q_w.x * q_w.x * 3.0);
+    }
+    return ir_fbm(q_p + q_evo, 5);
+}
+vec3 ir_lin2oklab(vec3 q_c) {
+    float q_l = 0.4122214708 * q_c.r + 0.5363325363 * q_c.g + 0.0514459929 * q_c.b;
+    float q_m = 0.2119034982 * q_c.r + 0.6806995451 * q_c.g + 0.1073969566 * q_c.b;
+    float q_s = 0.0883024619 * q_c.r + 0.2817188376 * q_c.g + 0.6299787005 * q_c.b;
+    vec3 q_v = pow(max(vec3(q_l, q_m, q_s), vec3(0.0)), vec3(0.3333333));
+    return vec3(0.2104542553 * q_v.x + 0.7936177850 * q_v.y - 0.0040720468 * q_v.z,
+                1.9779984951 * q_v.x - 2.4285922050 * q_v.y + 0.4505937099 * q_v.z,
+                0.0259040371 * q_v.x + 0.7827717662 * q_v.y - 0.8086757660 * q_v.z);
+}
+vec3 ir_oklab2lin(vec3 q_c) {
+    float q_l = q_c.x + 0.3963377774 * q_c.y + 0.2158037573 * q_c.z;
+    float q_m = q_c.x - 0.1055613458 * q_c.y - 0.0638541728 * q_c.z;
+    float q_s = q_c.x - 0.0894841775 * q_c.y - 1.2914855480 * q_c.z;
+    vec3 q_v = vec3(q_l, q_m, q_s);
+    q_v = q_v * q_v * q_v;
+    return vec3( 4.0767416621 * q_v.x - 3.3077115913 * q_v.y + 0.2309699292 * q_v.z,
+                -1.2684380046 * q_v.x + 2.6097574011 * q_v.y - 0.3413193965 * q_v.z,
+                -0.0041960863 * q_v.x - 0.7034186147 * q_v.y + 1.7076147010 * q_v.z);
+}
+// Interpolate two linear colours: 0 RGB, 1 OKLab, 2 HCL (hue path by q_hueDir)
+vec3 ir_mix_col(vec3 q_a, vec3 q_b, float q_t, float q_space, float q_hueDir) {
+    int q_s = int(floor(q_space + 0.5));
+    if (q_s == 1) return ir_oklab2lin(mix(ir_lin2oklab(q_a), ir_lin2oklab(q_b), q_t));
+    if (q_s == 2) {
+        vec3 q_la = ir_lin2oklab(q_a); vec3 q_lb = ir_lin2oklab(q_b);
+        float q_ca = length(q_la.yz); float q_cb = length(q_lb.yz);
+        float q_ha = atan(q_la.z, q_la.y); float q_hb = atan(q_lb.z, q_lb.y);
+        float q_d = q_hb - q_ha;
+        int q_hd = int(floor(q_hueDir + 0.5));
+        if (q_hd == 0) q_d = mod(q_d + 3.14159265, 6.2831853) - 3.14159265;
+        else if (q_hd == 1) { q_d = mod(q_d + 3.14159265, 6.2831853) - 3.14159265;
+                              q_d = q_d > 0.0 ? q_d - 6.2831853 : q_d + 6.2831853; }
+        else if (q_hd == 2) q_d = mod(q_d, 6.2831853);
+        else q_d = mod(q_d, 6.2831853) - 6.2831853;
+        float q_h = q_ha + q_d * q_t;
+        float q_c = mix(q_ca, q_cb, q_t);
+        return ir_oklab2lin(vec3(mix(q_la.x, q_lb.x, q_t),
+                                 q_c * cos(q_h), q_c * sin(q_h)));
+    }
+    return mix(q_a, q_b, q_t);
+}
+vec3 ir_grad5(float q_t, vec3 q_c1, vec3 q_c2, vec3 q_c3, vec3 q_c4, vec3 q_c5,
+              float q_space, float q_hueDir) {
+    q_t = clamp(q_t, 0.0, 1.0) * 4.0;
+    if (q_t < 1.0) return ir_mix_col(q_c1, q_c2, q_t, q_space, q_hueDir);
+    if (q_t < 2.0) return ir_mix_col(q_c2, q_c3, q_t - 1.0, q_space, q_hueDir);
+    if (q_t < 3.0) return ir_mix_col(q_c3, q_c4, q_t - 2.0, q_space, q_hueDir);
+    return ir_mix_col(q_c4, q_c5, q_t - 3.0, q_space, q_hueDir);
+}
+vec2 ir_bez(vec2 q_a, vec2 q_b, vec2 q_c, vec2 q_d, float q_t) {
+    float q_u = 1.0 - q_t;
+    return q_u * q_u * q_u * q_a + 3.0 * q_u * q_u * q_t * q_b
+         + 3.0 * q_u * q_t * q_t * q_c + q_t * q_t * q_t * q_d;
+}
+vec2 ir_bez_tan(vec2 q_a, vec2 q_b, vec2 q_c, vec2 q_d, float q_t) {
+    float q_u = 1.0 - q_t;
+    vec2 q_v = 3.0 * q_u * q_u * (q_b - q_a) + 6.0 * q_u * q_t * (q_c - q_b)
+             + 3.0 * q_t * q_t * (q_d - q_c);
+    return q_v / max(length(q_v), 1e-5);
+}
+// Closest point on a cubic bezier (all in layer px). Returns vec4(u, signedDist,
+// closest.x, closest.y); sign from tangent cross product.
+vec4 ir_closest_bez(vec2 q_p, vec2 q_a, vec2 q_b, vec2 q_c, vec2 q_d, int q_steps) {
+    float q_bestD = 1e9; float q_bestU = 0.0; vec2 q_bestP = q_a;
+    vec2 q_prev = q_a;
+    for (int q_i = 1; q_i <= 40; ++q_i) {
+        if (q_i > q_steps) break;
+        float q_t = float(q_i) / float(q_steps);
+        vec2 q_cur = ir_bez(q_a, q_b, q_c, q_d, q_t);
+        vec2 q_pa = q_p - q_prev; vec2 q_ba = q_cur - q_prev;
+        float q_h = clamp(dot(q_pa, q_ba) / max(dot(q_ba, q_ba), 1e-5), 0.0, 1.0);
+        vec2 q_cp = q_prev + q_ba * q_h;
+        float q_dist = length(q_p - q_cp);
+        if (q_dist < q_bestD) {
+            q_bestD = q_dist; q_bestP = q_cp;
+            q_bestU = (float(q_i - 1) + q_h) / float(q_steps);
         }
+        q_prev = q_cur;
     }
-    q_neb += fx_lin(starColor.rgb) * 1.25 * q_stars * starBrightness * 0.01
-           * (1.0 - clamp(q_g, 0.0, 0.8));
-    vec2 q_core_d = (q_px - fx_px(corePoint)) / max(aurea.layer.xy, vec2(1.0));
-    q_neb += fx_lin(coreColor.rgb) * coreAmount * 0.01
-           * exp(-dot(q_core_d, q_core_d) * 7.0);
-    if (shootingStars > 0.5) {
-        float q_st2 = fract(aurea.time.x * shootingSpeed * 0.02 + seed * 0.37);
-        vec2 q_luv2 = aurea_layer_uv(uv);
-        float q_band = abs((q_luv2.x * 0.8 + q_luv2.y * 0.55) - q_st2 * 1.7 + 0.15);
-        float q_head = smoothstep(0.35, 0.0, abs(q_luv2.x - (q_st2 * 1.3 - 0.15)));
-        q_neb += vec3(0.9, 0.95, 1.0) * exp(-q_band * q_band * 2600.0)
-               * q_head * sin(q_st2 * 3.14159) * shootingStars * 0.02;
+    vec2 q_tan = ir_bez_tan(q_a, q_b, q_c, q_d, q_bestU);
+    float q_sign = sign(q_tan.x * (q_p.y - q_bestP.y) - q_tan.y * (q_p.x - q_bestP.x));
+    return vec4(q_bestU, q_bestD * (q_sign == 0.0 ? 1.0 : q_sign), q_bestP);
+}
+float ir_seg(vec2 q_p, vec2 q_a, vec2 q_b) {
+    vec2 q_pa = q_p - q_a; vec2 q_ba = q_b - q_a;
+    float q_h = clamp(dot(q_pa, q_ba) / max(dot(q_ba, q_ba), 1e-5), 0.0, 1.0);
+    return length(q_pa - q_ba * q_h);
+}
+
+
+float neb_noise3(vec3 q_p, float q_type, float q_evo) {
+    int q_t = int(floor(q_type + 0.5));
+    vec2 q_a = q_p.xy + q_p.z * 0.83;
+    vec2 q_b = q_p.zy - q_p.x * 0.61;
+    if (q_t == 2) {
+        vec2 q_id; vec2 q_w = ir_worley(q_a * 1.6 + q_evo * 0.2, q_id);
+        return clamp(1.0 - q_w.x, 0.0, 1.0);
     }
-    vec2 q_luv = aurea_layer_uv(uv);
-    float q_vig = 1.0 - vignetteAmount * 0.01
-                * smoothstep(0.35, 1.05, length(q_luv - 0.5) * 1.6);
-    q_neb *= q_vig;
-    vec4 q_src = fx_src(uv);
-    vec4 q_st = fx_straight(q_src);
-    vec3 q_blended = fx_blend(q_st.rgb, max(q_neb, vec3(0.0)), blendMode);
-    vec3 q_rgb = mix(q_st.rgb, q_blended, mixLayer * 0.01);
-    float q_a = useLayerAlpha > 0.5 ? q_st.a : fx_inlayer(uv);
-    vec4 q_res = fx_out(vec4(q_rgb, max(q_a, q_st.a * (1.0 - mixLayer * 0.01))));
-    return q_res;
+    float q_n = ir_fbm(q_a + q_evo, 4) * 0.65 + ir_fbm(q_b - q_evo, 4) * 0.35;
+    if (q_t == 1) {
+        float q_r = length(q_p.xz);
+        q_n += 0.45 * sin(q_r * 5.0 - atan(q_p.z, q_p.x) * 2.0 + q_evo * 2.0);
+    }
+    if (q_t == 3) q_n = -abs(q_n) * 1.4 + 0.35;  // inverted/ridged carve
+    return clamp(0.5 + q_n * 0.75, 0.0, 1.0);
+}
+float neb_density(vec3 q_p, float q_evo) {
+    // spiral distortion around Y
+    float q_ang = spiralAmount * 0.012 * q_p.y;
+    float q_ca = cos(q_ang); float q_sa = sin(q_ang);
+    q_p.xz = mat2(q_ca, q_sa, -q_sa, q_ca) * q_p.xz;
+    vec3 q_q = q_p / vec3(1.0, max(formScaleY, 5.0) * 0.01, 1.0);
+    float q_r = baseForm < 0.5 ? length(q_q)
+                               : max(max(abs(q_q.x), abs(q_q.y)), abs(q_q.z));
+    float q_rad = diameter * 0.011;
+    float q_shape = smoothstep(q_rad, q_rad * (1.0 - densityFeather * 0.009), q_r);
+    if (q_shape <= 0.001) return 0.0;
+    vec3 q_np = q_p * noiseScale + seed * 0.37;
+    float q_n = neb_noise3(q_np, noise1Type, q_evo) * noise1Amount * 0.01
+              + neb_noise3(q_np * 2.13 + 7.7, noise2Type, q_evo * 1.3)
+                * noise2Amount * 0.01
+              + neb_noise3(q_np * 4.31 + 19.1, noise3Type, q_evo * 0.7)
+                * noise3Amount * 0.01;
+    float q_d = (q_n - 0.62 + densityOffset * 0.01) * densityContrast * 0.01;
+    return clamp(q_d, 0.0, 1.6) * q_shape;
+}
+vec4 aurea_main(vec2 uv) {
+    vec2 q_uv = uv;
+    if (mosaicAmount > 0.5) {
+        vec2 q_cell = mosaicAmount / aurea.resolution.xy;
+        q_uv = (floor(uv / q_cell) + 0.5) * q_cell;
+    }
+    vec2 q_luv = aurea_layer_uv(q_uv);
+    float q_aspect = aurea.layer.xy.x / max(aurea.layer.xy.y, 1.0);
+    vec3 q_ro = vec3(0.0, 0.0, -3.2);
+    vec3 q_rd = normalize(vec3((q_luv.x - 0.5) * 2.0 * q_aspect,
+                               (0.5 - q_luv.y) * 2.0, 1.9));
+    float q_evo = evolution * 0.05 + aurea.time.x * 0.03;
+    float q_mask = 1.0;
+    if (layerMaskMode > 0.5 && maskLayer_connected) {
+        float q_ma = textureLod(maskLayer, q_uv, 0.0).a;
+        q_mask = layerMaskMode < 1.5 ? 1.0 - q_ma : q_ma;
+    }
+    vec3 q_l1 = vec3((light1Position.x - 0.5) * 2.4, (0.5 - light1Position.y) * 1.8, 0.4);
+    vec3 q_l2 = vec3((light2Position.x - 0.5) * 2.4, (0.5 - light2Position.y) * 1.8, 0.4);
+    vec3 q_absorb = fx_lin(absorptionColor.rgb);
+    vec3 q_em1 = fx_lin(emissionColor1.rgb);
+    vec3 q_em2 = fx_lin(emissionColor2.rgb);
+    int q_steps = int(maxSteps + 0.5);
+    float q_t0 = 1.1; float q_t1 = 5.3;
+    float q_dt = (q_t1 - q_t0) / float(q_steps);
+    float q_jitter = fx_hash(floor(fx_px(q_uv)) + seed);
+    vec3 q_col = vec3(0.0);
+    float q_trans = 1.0;
+    for (int q_i = 0; q_i < 56; ++q_i) {
+        if (q_i >= q_steps || q_trans < 0.01) break;
+        float q_t = q_t0 + (float(q_i) + q_jitter) * q_dt;
+        vec3 q_p = q_ro + q_rd * q_t;
+        float q_dens = neb_density(q_p, q_evo) * q_mask;
+        if (q_dens <= 0.001) continue;
+        float q_sigma = q_dens * scatteringDensity * 0.028;
+        float q_alpha = 1.0 - exp(-q_sigma * q_dt * 3.2);
+        vec3 q_em = mix(q_em1, q_em2, clamp(q_dens * 1.15, 0.0, 1.0));
+        if (emissionMode > 0.5 && emissionMode < 1.5 && emissionLayer_connected) {
+            vec2 q_euv = vec2(clamp(q_p.x * 0.32 + 0.5, 0.0, 1.0),
+                              clamp(0.5 - q_p.y * 0.32, 0.0, 1.0));
+            q_em = fx_straight(textureLod(emissionLayer, q_euv, 0.0)).rgb;
+        } else if (emissionMode > 1.5) {
+            q_em = q_em2;
+        }
+        vec3 q_light = fx_lin(light1Color.rgb) * light1Intensity * 0.01
+                     * exp(-length(q_p - q_l1) * 1.15)
+                     + fx_lin(light2Color.rgb) * light2Intensity * 0.01
+                     * exp(-length(q_p - q_l2) * 1.15);
+        vec3 q_scat = q_em * (0.35 + q_dens * 0.9) + q_light * q_dens * 1.6;
+        q_col += q_trans * q_alpha * q_scat;
+        q_trans *= exp(-q_sigma * q_dt * 3.2
+                       * (0.35 + fx_luma(q_absorb) * 1.6));
+        q_col *= mix(vec3(1.0), 0.92 + q_absorb * 1.8, q_alpha * 0.35);
+    }
+    // generated stars behind the volume
+    vec3 q_stars = vec3(0.0);
+    if (starsAmount > 0.01) {
+        vec2 q_sp = q_luv * vec2(q_aspect, 1.0) * 90.0 / max(starsSize, 0.3);
+        vec2 q_cell = floor(q_sp);
+        vec2 q_pos = fx_hash2(q_cell + seed * 2.9);
+        float q_dist = length(fract(q_sp) - q_pos);
+        float q_bright = pow(fx_hash(q_cell + seed + 31.0), 14.0);
+        float q_twinkle = 0.75 + 0.25 * sin(aurea.time.x * 2.0
+                                            + fx_hash(q_cell) * 40.0);
+        q_stars = vec3(0.85, 0.9, 1.0) * q_bright * q_twinkle
+                * smoothstep(0.28, 0.0, q_dist) * starsAmount * 0.035;
+    }
+    vec3 q_rgb = q_col + q_stars * q_trans;
+    return fx_out(vec4(max(q_rgb, vec3(0.0)), 1.0));
 }

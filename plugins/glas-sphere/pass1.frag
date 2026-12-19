@@ -132,102 +132,178 @@ int own_taps(float q_quality) {
     return 64;
 }
 
+mat3 owng_rot(float q_ox, float q_oy, float q_oz) {
+    float q_cx = cos(q_ox); float q_sx = sin(q_ox);
+    float q_cy = cos(q_oy); float q_sy = sin(q_oy);
+    float q_cz = cos(q_oz); float q_sz = sin(q_oz);
+    mat3 q_rx = mat3(1.0, 0.0, 0.0,  0.0, q_cx, q_sx,  0.0, -q_sx, q_cx);
+    mat3 q_ry = mat3(q_cy, 0.0, -q_sy,  0.0, 1.0, 0.0,  q_sy, 0.0, q_cy);
+    mat3 q_rz = mat3(q_cz, q_sz, 0.0,  -q_sz, q_cz, 0.0,  0.0, 0.0, 1.0);
+    return q_rz * q_ry * q_rx;
+}
+bool owng_plane(vec2 q_uv, vec2 q_origin, mat3 q_r, float q_dist,
+                float q_focal, out vec2 q_local, out float q_t) {
+    float q_asp = aurea.region.z / max(aurea.region.w, 1.0);
+    vec2 q_s = vec2((q_uv.x - q_origin.x) * q_asp, -(q_uv.y - q_origin.y));
+    vec3 q_d = normalize(vec3(q_s, max(q_focal, 0.05)));
+    vec3 q_n = q_r * vec3(0.0, 0.0, -1.0);
+    vec3 q_c = vec3(0.0, 0.0, q_dist);
+    float q_den = dot(q_d, q_n);
+    q_local = vec2(0.0); q_t = 1e5;
+    if (q_den > -1e-4) return false;
+    q_t = dot(q_c, q_n) / q_den;
+    if (q_t <= 0.0 || q_t > 80.0) return false;
+    vec3 q_hit = q_d * q_t;
+    q_local = (transpose(q_r) * (q_hit - q_c)).xy;
+    return true;
+}
+vec2 owng_shear(vec2 q_p, float q_axis, float q_k) {
+    vec2 q_a = vec2(cos(q_axis), sin(q_axis));
+    vec2 q_perp = vec2(-q_a.y, q_a.x);
+    return q_p + q_a * dot(q_perp, q_p) * q_k;
+}
+// Outside assume per axis: 0 border (clamp, report overshoot),
+// 1 mirrored, 2 repeated.
+float owng_assume(float q_v, float q_mode, out float q_out) {
+    int q_m = int(floor(q_mode + 0.5));
+    q_out = 0.0;
+    if (q_m == 2) return fract(q_v);
+    if (q_m == 1) {
+        float q_w = mod(q_v, 2.0);
+        return mix(q_w, 2.0 - q_w, step(1.0, q_w));
+    }
+    q_out = max(max(-q_v, q_v - 1.0), 0.0);
+    return clamp(q_v, 0.001, 0.999);
+}
+float owng_fog(float q_t, float q_dist, float q_amount, float q_curve) {
+    float q_f = 1.0 - exp(-max(q_t - q_dist, 0.0) * q_amount * 0.014);
+    return clamp(pow(clamp(q_f, 0.0, 1.0), max(q_curve, 0.05)), 0.0, 1.0);
+}
+vec4 owng_bias(vec4 q_c, vec4 q_chan, float q_hue, float q_sat,
+               float q_light) {
+    vec3 q_rgb = max(q_c.rgb, vec3(0.0));
+    if (abs(q_hue) > 0.0001 || abs(q_sat) > 0.5 || abs(q_light) > 0.5) {
+        vec3 q_hsv = fx_rgb2hsv(q_rgb);
+        q_hsv.x = fract(q_hsv.x + q_hue / 6.2831853);
+        q_hsv.y = clamp(q_hsv.y * (1.0 + q_sat * 0.01), 0.0, 1.0);
+        q_hsv.z = max(q_hsv.z * (1.0 + q_light * 0.01), 0.0);
+        q_rgb = fx_hsv2rgb(q_hsv);
+    }
+    return vec4(q_rgb * q_chan.rgb, clamp(q_c.a * q_chan.a, 0.0, 1.0));
+}
+vec4 owng_unpremult(vec4 q_c) {
+    return vec4(q_c.rgb / max(q_c.a, 1e-4), clamp(q_c.a, 0.0, 1.0));
+}
+
+vec4 owng_glas_sample(vec2 q_suv) {
+    float q_out_x; float q_out_y;
+    vec2 q_uv = vec2(owng_assume(q_suv.x, outsideAssume, q_out_x),
+                     owng_assume(q_suv.y, outsideAssume, q_out_y));
+    vec4 q_c = refractionLayer_connected
+        ? fx_straight(textureLod(refractionLayer, q_uv, 0.0))
+        : fx_straight(fx_src(q_uv));
+    float q_border = smoothstep(0.0, 0.25, max(q_out_x, q_out_y));
+    return mix(q_c, vec4(outsideColor.rgb, 1.0), q_border);
+}
+// Trace one ray through the unit sphere; returns the layer sample.
+vec4 owng_glas_trace(vec2 q_q, float q_z, vec3 q_inc, float q_ior) {
+    vec3 q_s = vec3(q_q, -q_z);
+    vec3 q_n = normalize(q_s);
+    vec3 q_t1 = refract(q_inc, q_n, 1.0 / max(q_ior, 1.001));
+    if (dot(q_t1, q_t1) < 1e-6) q_t1 = reflect(q_inc, q_n);
+    float q_chord = -2.0 * dot(q_s, q_t1);
+    vec3 q_s2 = q_s + q_t1 * max(q_chord, 0.0);
+    vec3 q_n2 = normalize(q_s2);
+    vec3 q_t2 = refract(q_t1, q_n2, max(q_ior, 1.001));
+    if (dot(q_t2, q_t2) < 1e-6) q_t2 = reflect(q_t1, q_n2);
+    float q_bg = backgroundDistance;
+    float q_step = (q_bg - q_s2.z) / max(q_t2.z, 0.08);
+    vec3 q_hit = q_s2 + q_t2 * clamp(q_step, 0.0, 12.0);
+    vec2 q_off = q_hit.xy * (refractionStrength * 0.01);
+    vec2 q_suv = origin + fx_uv(q_off * vec2(radiusX, radiusY));
+    return owng_glas_sample(q_suv);
+}
 vec4 own_effect_main(vec2 uv) {
-    vec4 src = fx_src(uv);
-    vec2 px = fx_px(uv);
-    vec2 centre = fx_px(sphereCentre);
-    centre.y += sin(aurea.time.x * bounceSpeed * 6.2831853) * bounceAmount;
-    vec2 p = px - centre;
-    vec2 radii = vec2(sphereRadius * (ellipseAspect * 0.01), sphereRadius);
-    vec2 q = p / max(radii, vec2(1.0));
-    float r2 = dot(q, q);
-    float r = sqrt(r2);
-    vec3 col = fx_straight(src).rgb;
-    float alpha = src.a;
-    vec2 shadowP = (px - centre - vec2(shadowOffsetX, shadowOffsetY))
-                 / max(radii + vec2(shadowSoftness), vec2(1.0));
-    float shadow = smoothstep(1.0, 0.55, length(shadowP));
-    col *= 1.0 - shadow * (shadowOpacity * 0.01) * src.a;
-    float causticD = length((px - centre - vec2(shadowOffsetX * 0.6,
-        sphereRadius * 0.85)) / max(radii * vec2(0.75, 0.32), vec2(1.0)));
-    float caustic = exp(-causticD * causticD * 2.2)
-        * (0.7 + 0.3 * fx_noise(px * 0.045 + seed));
-    col += vec3(1.0, 0.96, 0.88) * caustic * (causticIntensity * 0.01) * 0.45 * src.a;
-    float bgRing = exp(-pow((r - 1.12) * 5.0, 2.0)) * (backgroundDistort * 0.01);
-    if (bgRing > 0.003 && r >= 1.0) {
-        vec2 bgUv = uv + fx_uv(normalize(p + vec2(0.001)) * bgRing * sphereRadius * 0.25);
-        col = mix(col, fx_straight(fx_src(bgUv)).rgb, clamp(bgRing, 0.0, 1.0));
+    vec4 q_bg = fx_straight(fx_src(uv));
+    vec2 q_px = fx_px(uv);
+    vec2 q_ctr = fx_px(origin);
+    vec2 q_radii = vec2(max(radiusX, 1.0), max(radiusY, 1.0));
+    vec2 q_q = (q_px - q_ctr) / q_radii;
+    float q_r2 = dot(q_q, q_q);
+    float q_r = sqrt(q_r2);
+    // Soft drop shadow cast away from the light.
+    vec2 q_sh_ctr = q_ctr - fx_dir(lightDirection)
+                  * length(q_radii) * 0.22 + vec2(0.0, radiusY * 0.22);
+    float q_sh_d = length((q_px - q_sh_ctr) / (q_radii * 1.04));
+    float q_shadow = (1.0 - smoothstep(1.0 - shadowSoftness
+                        / max(min(radiusX, radiusY), 1.0), 1.0, q_sh_d))
+                   * (shadowAmount * 0.01);
+    q_bg.rgb *= 1.0 - q_shadow * 0.75;
+    if (q_r > 1.02) {
+        float q_k0 = (opacity * 0.01) * (1.0 - blendWithOriginal * 0.01);
+        vec4 q_base0 = fx_straight(fx_src(uv));
+        return fx_out(mix(q_base0, q_bg, q_k0));
     }
-    float edge = 1.0 - smoothstep(1.0 - edgeSoftness / max(sphereRadius, 1.0),
-                                  1.0 + edgeSoftness / max(sphereRadius, 1.0), r);
-    if (edge > 0.001) {
-        float z = sqrt(max(1.0 - r2, 0.0));
-        vec3 n = normalize(vec3(q.x, q.y, max(z, 0.02)));
-        if (surfaceRoughness > 0.5) {
-            float rough = surfaceRoughness * 0.01;
-            n.xy += (fx_hash2(floor(px * 0.35) + seed) - vec2(0.5)) * rough * 0.7;
-            n = normalize(n);
-        }
-        if (bubbleAmount > 0.5) {
-            vec2 bcell = floor(px / max(bubbleSize, 1.0));
-            float bub = smoothstep(0.72, 0.97,
-                fx_hash(bcell + seed * 1.9));
-            vec2 bdir = fx_hash2(bcell + seed) - vec2(0.5);
-            n.xy += bdir * bub * (bubbleAmount * 0.01) * 0.9;
-            n = normalize(n);
-        }
-        float bend = (1.0 - 1.0 / max(refractionIndex, 1.001))
-                   * (refractionStrength * 0.01);
-        vec2 refractOff = n.xy * bend * sphereRadius * 1.35;
-        vec2 magnifyOff = p * (magnification * 0.01) * z;
-        vec2 baseUv = uv - fx_uv(refractOff + magnifyOff);
-        vec2 chromaDir = normalize(p + vec2(0.001)) * chromatic * r
-            * (1.0 + (dispersion * 0.01) * r * 2.0);
-        vec4 cr = fx_src(baseUv + fx_uv(chromaDir));
-        vec4 cg = fx_src(baseUv);
-        vec4 cb = fx_src(baseUv - fx_uv(chromaDir));
-        vec3 refr = vec3(cr.r, cg.g, cb.b);
-        float refrA = max(max(cr.a, cg.a), cb.a);
-        vec2 mirrorUv = fx_uv(centre - p * 0.82);
-        vec3 refl = fx_straight(fx_src(mirrorUv)).rgb;
-        vec3 sphere = mix(refr, refl, (reflectionAmount * 0.01) * (1.0 - z * 0.6));
-        sphere = mix(sphere, sphere * glassTint.rgb * 1.35, tintAmount * 0.01);
-        float fresnel = pow(1.0 - z, fresnelPower * (rimSharpness * 0.01))
-                      * (fresnelStrength * 0.01);
-        sphere += rimColor.rgb * fresnel;
-        vec3 lightDir = normalize(vec3(fx_dir(lightAngle) * -1.0,
-                                       max(lightElevation * 0.01, 0.05) * 1.6));
-        vec3 halfVec = normalize(lightDir + vec3(0.0, 0.0, 1.0));
-        float spec = pow(max(dot(n, halfVec), 0.0),
-                         220.0 / max(highlightSize, 1.0));
-        sphere += highlightColor.rgb * spec * (highlightIntensity * 0.01);
-        vec3 lightDir2 = normalize(vec3(
-            fx_dir(lightAngle + 2.44) * -1.0, 0.55));
-        vec3 halfVec2 = normalize(lightDir2 + vec3(0.0, 0.0, 1.0));
-        float spec2 = pow(max(dot(n, halfVec2), 0.0),
-                          160.0 / max(highlightSize, 1.0));
-        sphere += rimColor.rgb * spec2 * (secondaryHighlight * 0.01);
-        if (envReflection > 0.5) {
-            vec3 env = mix(vec3(0.05, 0.06, 0.08), vec3(0.75, 0.85, 1.0),
-                           clamp(n.y * 0.5 + 0.5, 0.0, 1.0));
-            env += vec3(0.9, 0.75, 0.55)
-                 * pow(clamp(1.0 - abs(n.y), 0.0, 1.0), 6.0);
-            sphere = mix(sphere, env, (envReflection * 0.01) * (1.0 - z * 0.55));
-        }
-        if (scratchAmount > 0.5) {
-            float scr = smoothstep(0.93, 1.0,
-                sin((px.x + px.y * 0.35) * 0.85
-                    + fx_noise(px * 0.02 + seed) * 9.0));
-            sphere += vec3(scr) * (scratchAmount * 0.01) * 0.35 * z;
-        }
-        sphere += glassTint.rgb * z * z * (innerGlow * 0.01) * 0.35;
-        float k = edge * (sphereOpacity * 0.01)
-                * (1.0 - blendWithOriginal * 0.01);
-        col = mix(col, sphere, k);
-        alpha = max(alpha, refrA * k);
-        alpha = max(alpha, edge * k * 0.85);
+    float q_z = sqrt(max(1.0 - q_r2, 0.0));
+    vec3 q_n = normalize(vec3(q_q, -q_z));
+    vec3 q_inc = normalize(vec3(fx_dir(direction) * 0.22, 1.0));
+    float q_cos = clamp(dot(-q_inc, q_n), 0.0, 1.0);
+    float q_f0 = pow((refraction - 1.0) / max(refraction + 1.0, 0.01), 2.0);
+    float q_fres = q_f0 + (1.0 - q_f0) * pow(1.0 - q_cos, 5.0);
+    float q_fres_k = clamp(pow(q_fres, fresnelCurve)
+                           * (fresnel * 0.01) * 2.2, 0.0, 1.0);
+    // Double refraction, traced per channel for dispersion.
+    float q_disp = (dispersion * 0.01) * 0.09;
+    vec4 q_refr = owng_glas_trace(q_q, q_z, q_inc, refraction);
+    if (q_disp > 0.0005) {
+        vec4 q_rr = owng_glas_trace(q_q, q_z, q_inc, refraction + q_disp);
+        vec4 q_rb = owng_glas_trace(q_q, q_z, q_inc, refraction - q_disp);
+        q_refr = vec4(q_rr.r, q_refr.g, q_rb.b, q_refr.a);
     }
-    return fx_out(vec4(max(col, vec3(0.0)), clamp(alpha, 0.0, 1.0)));
+    vec3 q_col = q_refr.rgb;
+    // Material colour enters through its own fresnel curve.
+    float q_col_k = clamp(pow(q_fres, colorFresnelCurve)
+                          * (colorFresnel * 0.01) * 2.4, 0.0, 1.0);
+    q_col = mix(q_col, materialColor.rgb
+                * (0.35 + 0.65 * q_z), q_col_k);
+    // Lighting: diffuse, Blinn specular, back-light rim, caustic crescent.
+    float q_incl = lightInclination * 0.0174533;
+    vec3 q_l = normalize(vec3(fx_dir(lightDirection) * cos(q_incl),
+                              -sin(q_incl)));
+    float q_diff = max(dot(q_n, q_l), 0.0);
+    q_col += lightColor.rgb * q_diff * (diffuse * 0.01) * 0.55
+           * materialColor.rgb;
+    vec3 q_h = normalize(q_l - q_inc);
+    float q_gloss = mix(6.0, 640.0, pow(glossiness * 0.01, 1.6));
+    float q_spec = pow(max(dot(q_n, q_h), 0.0), q_gloss);
+    q_col += lightColor.rgb * q_spec * (specular * 0.01) * 1.6;
+    float q_rim = pow(1.0 - q_z, 3.0);
+    q_col += lightColor.rgb * q_rim * (backLight * 0.01) * 0.8
+           * (0.4 + 0.6 * materialColor.rgb);
+    vec2 q_ld = fx_dir(lightDirection);
+    float q_caus = pow(clamp(dot(normalize(q_q + vec2(1e-4)), -q_ld)
+                             * 0.5 + 0.5, 0.0, 1.0), 6.0)
+                 * (1.0 - q_r2);
+    q_col += lightColor.rgb * q_caus * (causticAmount * 0.01) * 0.7;
+    q_col += materialColor.rgb * q_z * (innerGlow * 0.01) * 0.35;
+    q_col = mix(q_col, lightColor.rgb, q_fres_k * 0.35);
+    // Transparency with its own fresnel curve: rim turns opaque.
+    float q_alpha = 1.0 - transparency * 0.01;
+    q_alpha += clamp(pow(q_fres, transparencyCurve)
+                     * (transparencyFresnel * 0.01) * 2.2, 0.0, 1.0)
+             * (transparency * 0.01);
+    q_alpha = clamp(q_alpha + q_fres_k * 0.25, 0.0, 1.0);
+    float q_aa = max(antialias * 0.01, 0.001);
+    float q_cover = 1.0 - smoothstep(1.0 - q_aa * 2.5
+                        / max(min(radiusX, radiusY), 1.0), 1.0, q_r);
+    vec4 q_eff = vec4(mix(q_bg.rgb, q_col, q_alpha * q_cover),
+                      mix(q_bg.a, max(q_bg.a, q_alpha), q_cover));
+    q_eff = owng_bias(q_eff,
+        vec4(channelR, channelG, channelB, channelA) * 0.01,
+        colorBiasHue, colorBiasSaturation, colorBiasLightness);
+    vec4 q_base = fx_straight(fx_src(uv));
+    float q_k = (opacity * 0.01) * (1.0 - blendWithOriginal * 0.01);
+    return fx_out(mix(q_base, q_eff, q_k));
 }
 
 float own_master_mode(float q_m) {

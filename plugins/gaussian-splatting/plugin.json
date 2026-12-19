@@ -1,230 +1,191 @@
 {
   "aureaPlugin": 3.1,
   "id": "community.irrealix.gaussian-splatting",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "author": "aurea-plugins (independent implementation)",
   "name": {
     "en": "Gaussian Splatting",
     "pt-BR": "Gaussian Splatting"
   },
   "description": {
-    "en": "Rebuilds the layer from soft elliptical gaussian splats sampled from the image, with luma-driven scale, rotation, stretch and colour jitter. Independent counterpart of the Irrealix tool \"Gaussian Splatting\" for AUREA, written from scratch. Not affiliated with or endorsed by Irrealix.",
-    "pt-BR": "Rebuilds the layer from soft elliptical gaussian splats sampled from the image, with luma-driven scale, rotation, stretch and colour jitter. Equivalente independente da ferramenta \"Gaussian Splatting\" da Irrealix para o AUREA, escrito do zero. Sem vinculo com a Irrealix."
+    "en": "2D Gaussian-splat renderer: the layer is rebuilt from anisotropic elliptical splats oriented by image structure, with depth parallax, camera orbit, view-dependent colour and depth of field. Approximation of 3D splatting; does not load .ply scenes. Independent counterpart of the Irrealix tool \"Gaussian Splatting\" for AUREA, written from scratch. Not affiliated with or endorsed by Irrealix.",
+    "pt-BR": "2D Gaussian-splat renderer: the layer is rebuilt from anisotropic elliptical splats oriented by image structure, with depth parallax, camera orbit, view-dependent colour and depth of field. Approximation of 3D splatting; does not load .ply scenes. Equivalente independente da ferramenta \"Gaussian Splatting\" da Irrealix para o AUREA, escrito do zero. Sem vinculo com a Irrealix."
   },
-  "category": "Irrealix Stylize",
+  "category": "3D",
   "kind": "shader",
   "params": [
     {
+      "id": "splatDensity",
+      "type": "float",
+      "label": "Splat Density (px)",
+      "default": 7,
+      "min": 2,
+      "max": 40
+    },
+    {
       "id": "splatSize",
       "type": "float",
-      "label": "Splat Size (px)",
-      "default": 26,
-      "min": 2,
-      "max": 200
+      "label": "Splat Size (%)",
+      "default": 150,
+      "min": 20,
+      "max": 500
     },
     {
-      "id": "density",
+      "id": "anisotropy",
       "type": "float",
-      "label": "Splat Density (%)",
-      "default": 100,
-      "min": 10,
-      "max": 300
-    },
-    {
-      "id": "softness",
-      "type": "float",
-      "label": "Splat Softness (%)",
+      "label": "Anisotropy (%)",
       "default": 65,
       "min": 0,
       "max": 100
     },
     {
-      "id": "rotation",
-      "type": "angle",
-      "label": "Splat Rotation",
-      "default": 0,
-      "min": -360,
-      "max": 360
-    },
-    {
-      "id": "stretch",
+      "id": "orientationAmount",
       "type": "float",
-      "label": "Splat Stretch (%)",
-      "default": 45,
+      "label": "Structure Orientation (%)",
+      "default": 85,
       "min": 0,
-      "max": 300
+      "max": 100
     },
     {
-      "id": "rotationJitter",
+      "id": "depthSource",
+      "type": "enum",
+      "label": "Depth Source",
+      "options": [
+        "Luma",
+        "Depth Layer",
+        "Noise"
+      ],
+      "default": 0
+    },
+    {
+      "id": "depthLayer",
+      "type": "layerImage",
+      "label": "Depth Layer"
+    },
+    {
+      "id": "depthScale",
       "type": "float",
-      "label": "Rotation Jitter (%)",
+      "label": "Depth Scale (%)",
+      "default": 100,
+      "min": 0,
+      "max": 400
+    },
+    {
+      "id": "cameraOrbitX",
+      "type": "float",
+      "label": "Camera Orbit X (deg)",
+      "default": 14,
+      "min": -60,
+      "max": 60
+    },
+    {
+      "id": "cameraOrbitY",
+      "type": "float",
+      "label": "Camera Orbit Y (deg)",
+      "default": -6,
+      "min": -60,
+      "max": 60
+    },
+    {
+      "id": "cameraDistance",
+      "type": "float",
+      "label": "Camera Distance (%)",
+      "default": 100,
+      "min": 30,
+      "max": 400
+    },
+    {
+      "id": "focalLength",
+      "type": "float",
+      "label": "Focal Length (mm)",
+      "default": 35,
+      "min": 10,
+      "max": 200
+    },
+    {
+      "id": "viewDependentColor",
+      "type": "float",
+      "label": "View-Dependent Colour (%)",
+      "default": 35,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "splatOpacity",
+      "type": "float",
+      "label": "Splat Opacity (%)",
+      "default": 88,
+      "min": 1,
+      "max": 100
+    },
+    {
+      "id": "splatSoftness",
+      "type": "float",
+      "label": "Splat Softness (%)",
       "default": 55,
       "min": 0,
       "max": 100
     },
     {
-      "id": "sizeJitter",
+      "id": "backgroundMode",
+      "type": "enum",
+      "label": "Background",
+      "options": [
+        "Original",
+        "Black",
+        "Transparent",
+        "Blurred"
+      ],
+      "default": 0
+    },
+    {
+      "id": "depthOfField",
       "type": "float",
-      "label": "Size Jitter (%)",
-      "default": 40,
+      "label": "Depth Of Field (%)",
+      "default": 25,
       "min": 0,
       "max": 100
     },
     {
-      "id": "positionJitter",
+      "id": "focusDepth",
       "type": "float",
-      "label": "Position Jitter (%)",
-      "default": 70,
+      "label": "Focus Depth (%)",
+      "default": 55,
       "min": 0,
       "max": 100
-    },
-    {
-      "id": "lumaScale",
-      "type": "float",
-      "label": "Scale By Luma (%)",
-      "default": 45,
-      "min": -100,
-      "max": 100
-    },
-    {
-      "id": "detailBias",
-      "type": "float",
-      "label": "Detail Bias (%)",
-      "default": 30,
-      "min": 0,
-      "max": 100
-    },
-    {
-      "id": "colorJitter",
-      "type": "float",
-      "label": "Colour Jitter (%)",
-      "default": 18,
-      "min": 0,
-      "max": 100
-    },
-    {
-      "id": "opacity",
-      "type": "float",
-      "label": "Splat Opacity (%)",
-      "default": 92,
-      "min": 0,
-      "max": 100
-    },
-    {
-      "id": "flowAlign",
-      "type": "bool",
-      "label": "Align To Image Flow",
-      "default": true
-    },
-    {
-      "id": "flowAmount",
-      "type": "float",
-      "label": "Flow Align Amount (%)",
-      "default": 60,
-      "min": 0,
-      "max": 100
-    },
-    {
-      "id": "backgroundColor",
-      "type": "color",
-      "label": "Background Colour",
-      "default": "#101018"
-    },
-    {
-      "id": "backgroundOpacity",
-      "type": "float",
-      "label": "Background Opacity (%)",
-      "default": 0,
-      "min": 0,
-      "max": 100
-    },
-    {
-      "id": "respectAlpha",
-      "type": "bool",
-      "label": "Respect Layer Alpha",
-      "default": true
     },
     {
       "id": "splatShape",
       "type": "enum",
       "label": "Splat Shape",
       "options": [
-        "Ellipse",
-        "Circle",
-        "Diamond",
-        "Star"
+        "Gaussian",
+        "Disc",
+        "Ring"
       ],
       "default": 0
     },
     {
-      "id": "highlightBoost",
+      "id": "positionJitter",
       "type": "float",
-      "label": "Highlight Boost (%)",
-      "default": 25,
-      "min": 0,
-      "max": 200
-    },
-    {
-      "id": "shadowDensity",
-      "type": "float",
-      "label": "Shadow Density (%)",
+      "label": "Position Jitter (%)",
       "default": 30,
-      "min": 0,
-      "max": 200
-    },
-    {
-      "id": "edgePreserve",
-      "type": "float",
-      "label": "Edge Preserve (%)",
-      "default": 35,
-      "min": 0,
-      "max": 100
-    },
-    {
-      "id": "sparkleAmount",
-      "type": "float",
-      "label": "Sparkle Glints (%)",
-      "default": 12,
-      "min": 0,
-      "max": 100
-    },
-    {
-      "id": "colorBleed",
-      "type": "float",
-      "label": "Colour Bleed (%)",
-      "default": 20,
-      "min": 0,
-      "max": 100
-    },
-    {
-      "id": "depthScale",
-      "type": "float",
-      "label": "Perspective Depth Scale (%)",
-      "default": 20,
-      "min": -100,
-      "max": 100
-    },
-    {
-      "id": "rimAmount",
-      "type": "float",
-      "label": "Splat Rim Light (%)",
-      "default": 18,
       "min": 0,
       "max": 100
     },
     {
       "id": "seed",
-      "type": "int",
-      "label": "Random Seed",
-      "default": 11,
+      "type": "float",
+      "label": "Seed",
+      "default": 5,
       "min": 0,
-      "max": 100000
+      "max": 1000
     },
     {
       "id": "glowAmount",
       "type": "float",
       "label": "Glow Amount (%)",
-      "default": 32,
+      "default": 12,
       "min": 0,
       "max": 300
     },
@@ -240,7 +201,7 @@
       "id": "glowThreshold",
       "type": "float",
       "label": "Glow Threshold (%)",
-      "default": 52,
+      "default": 55,
       "min": 0,
       "max": 100
     },
@@ -248,7 +209,7 @@
       "id": "glowSoftness",
       "type": "float",
       "label": "Glow Threshold Softness (%)",
-      "default": 28,
+      "default": 30,
       "min": 0,
       "max": 100
     },
@@ -262,7 +223,7 @@
       "id": "glowSaturation",
       "type": "float",
       "label": "Glow Saturation (%)",
-      "default": 105,
+      "default": 100,
       "min": 0,
       "max": 300
     },
@@ -370,7 +331,7 @@
       "id": "grainAmount",
       "type": "float",
       "label": "Grain Amount (%)",
-      "default": 7,
+      "default": 2,
       "min": 0,
       "max": 100
     },
@@ -408,7 +369,7 @@
       "id": "vignetteAmount",
       "type": "float",
       "label": "Vignette Amount (%)",
-      "default": 16,
+      "default": 0,
       "min": 0,
       "max": 100
     },
@@ -484,38 +445,31 @@
       "id": "default",
       "name": "Default",
       "set": {
-        "splatSize": 26,
-        "density": 100,
-        "softness": 65,
-        "rotation": 0,
-        "stretch": 45,
-        "rotationJitter": 55,
-        "sizeJitter": 40,
-        "positionJitter": 70,
-        "lumaScale": 45,
-        "detailBias": 30,
-        "colorJitter": 18,
-        "opacity": 92,
-        "flowAlign": true,
-        "flowAmount": 60,
-        "backgroundColor": "#101018",
-        "backgroundOpacity": 0,
-        "respectAlpha": true,
+        "splatDensity": 7,
+        "splatSize": 150,
+        "anisotropy": 65,
+        "orientationAmount": 85,
+        "depthSource": 0,
+        "depthScale": 100,
+        "cameraOrbitX": 14,
+        "cameraOrbitY": -6,
+        "cameraDistance": 100,
+        "focalLength": 35,
+        "viewDependentColor": 35,
+        "splatOpacity": 88,
+        "splatSoftness": 55,
+        "backgroundMode": 0,
+        "depthOfField": 25,
+        "focusDepth": 55,
         "splatShape": 0,
-        "highlightBoost": 25,
-        "shadowDensity": 30,
-        "edgePreserve": 35,
-        "sparkleAmount": 12,
-        "colorBleed": 20,
-        "depthScale": 20,
-        "rimAmount": 18,
-        "seed": 11,
-        "glowAmount": 32,
+        "positionJitter": 30,
+        "seed": 5,
+        "glowAmount": 12,
         "glowRadius": 30,
-        "glowThreshold": 52,
-        "glowSoftness": 28,
+        "glowThreshold": 55,
+        "glowSoftness": 30,
         "glowTint": "#FFD9A0",
-        "glowSaturation": 105,
+        "glowSaturation": 100,
         "glowBlendMode": 0,
         "glowQuality": 24,
         "gradeBrightness": 100,
@@ -528,12 +482,12 @@
         "gradeShadows": 0,
         "gradeHighlights": 0,
         "gradeVibrance": 0,
-        "grainAmount": 7,
+        "grainAmount": 2,
         "grainSize": 1.6,
         "grainColorAmount": 25,
         "grainAnimated": true,
         "grainSoftness": 35,
-        "vignetteAmount": 16,
+        "vignetteAmount": 0,
         "vignetteSize": 62,
         "vignetteSoftness": 58,
         "vignetteColor": "#000000",
@@ -544,140 +498,131 @@
       }
     },
     {
-      "id": "painterly-soft",
-      "name": "Painterly Soft",
+      "id": "dense-photo-splats",
+      "name": "Dense Photo Splats",
       "set": {
-        "splatSize": 38,
-        "softness": 85,
-        "stretch": 80,
-        "opacity": 85
+        "splatDensity": 4,
+        "splatSize": 130,
+        "anisotropy": 75,
+        "cameraOrbitX": 8
       }
     },
     {
-      "id": "fine-pointillism",
-      "name": "Fine Pointillism",
+      "id": "painterly-strokes",
+      "name": "Painterly Strokes",
       "set": {
-        "splatSize": 10,
-        "density": 180,
-        "softness": 35,
-        "positionJitter": 90,
-        "colorJitter": 30
+        "splatDensity": 13,
+        "splatSize": 210,
+        "anisotropy": 90,
+        "splatSoftness": 35,
+        "positionJitter": 55
       }
     },
     {
-      "id": "bold-strokes",
-      "name": "Bold Strokes",
+      "id": "point-cloud",
+      "name": "Point Cloud",
       "set": {
+        "splatDensity": 6,
         "splatSize": 55,
-        "stretch": 180,
-        "rotationJitter": 25,
-        "flowAmount": 90,
-        "gradeSaturation": 125
+        "anisotropy": 0,
+        "splatShape": 1,
+        "backgroundMode": 1
       }
     },
     {
-      "id": "bokeh-dots",
-      "name": "Bokeh Dots",
+      "id": "orbit-left",
+      "name": "Orbit Left",
       "set": {
-        "splatSize": 34,
-        "stretch": 0,
-        "softness": 95,
-        "lumaScale": 80,
-        "backgroundOpacity": 60
+        "cameraOrbitX": -32,
+        "cameraOrbitY": 10,
+        "depthScale": 160
       }
     },
     {
-      "id": "glitch-splats",
-      "name": "Glitch Splats",
+      "id": "orbit-right",
+      "name": "Orbit Right",
       "set": {
-        "rotationJitter": 100,
-        "colorJitter": 70,
-        "sizeJitter": 85,
-        "gradeSaturation": 150
+        "cameraOrbitX": 32,
+        "cameraOrbitY": -12,
+        "depthScale": 160
       }
     },
     {
-      "id": "half-original",
-      "name": "Half Original",
+      "id": "telephoto-flat",
+      "name": "Telephoto Flat",
       "set": {
-        "blendOriginal": 50,
-        "splatSize": 30
+        "focalLength": 135,
+        "cameraDistance": 260,
+        "cameraOrbitX": 6,
+        "depthOfField": 55
       }
     },
     {
-      "id": "dark-canvas",
-      "name": "Dark Canvas",
+      "id": "wide-angle-dive",
+      "name": "Wide Angle Dive",
       "set": {
-        "backgroundOpacity": 100,
-        "backgroundColor": "#05050A",
-        "opacity": 80,
-        "lumaScale": 70
+        "focalLength": 16,
+        "cameraDistance": 55,
+        "cameraOrbitX": 22,
+        "splatSize": 180
       }
     },
     {
-      "id": "star-glint-field",
-      "name": "Star Glint Field",
+      "id": "bokeh-splats",
+      "name": "Bokeh Splats",
       "set": {
-        "splatShape": 3,
-        "sparkleAmount": 85,
-        "highlightBoost": 90,
-        "splatSize": 30,
-        "glowAmount": 95,
-        "backgroundOpacity": 45
+        "depthOfField": 85,
+        "focusDepth": 70,
+        "splatSize": 190,
+        "splatSoftness": 85
       }
     },
     {
-      "id": "diamond-mosaic-splats",
-      "name": "Diamond Mosaic Splats",
+      "id": "ring-halftone",
+      "name": "Ring Halftone",
       "set": {
         "splatShape": 2,
-        "splatSize": 34,
-        "softness": 30,
-        "edgePreserve": 70,
-        "gradeContrast": 115
+        "splatDensity": 11,
+        "anisotropy": 15,
+        "backgroundMode": 1
       }
     },
     {
-      "id": "circle-bokeh-portrait",
-      "name": "Circle Bokeh Portrait",
+      "id": "iridescent-view",
+      "name": "Iridescent View",
       "set": {
-        "splatShape": 1,
-        "splatSize": 42,
-        "softness": 92,
-        "stretch": 0,
-        "highlightBoost": 65,
-        "blendOriginal": 25
+        "viewDependentColor": 90,
+        "cameraOrbitX": 26,
+        "glowAmount": 35
       }
     },
     {
-      "id": "edge-safe-painterly",
-      "name": "Edge-Safe Painterly",
+      "id": "ghost-transparent",
+      "name": "Ghost Transparent",
       "set": {
-        "edgePreserve": 95,
-        "splatSize": 30,
-        "detailBias": 75,
-        "colorBleed": 45
+        "backgroundMode": 2,
+        "splatOpacity": 55,
+        "splatSoftness": 75
       }
     },
     {
-      "id": "deep-perspective-floor",
-      "name": "Deep Perspective Floor",
+      "id": "noise-depth-sculpt",
+      "name": "Noise Depth Sculpt",
       "set": {
-        "depthScale": 95,
-        "splatSize": 34,
-        "backgroundOpacity": 70,
-        "vignetteAmount": 42
+        "depthSource": 2,
+        "depthScale": 220,
+        "cameraOrbitX": 20,
+        "splatDensity": 8
       }
     },
     {
-      "id": "rim-lit-relief",
-      "name": "Rim-Lit Relief",
+      "id": "macro-splats",
+      "name": "Macro Splats",
       "set": {
-        "rimAmount": 90,
-        "shadowDensity": 85,
-        "highlightBoost": 45,
-        "gradeContrast": 122,
-        "grainAmount": 15
+        "splatDensity": 20,
+        "splatSize": 240,
+        "anisotropy": 80,
+        "depthOfField": 40
       }
     }
   ],
@@ -702,5 +647,5 @@
       }
     }
   ],
-  "margin": 224
+  "margin": 0.3
 }

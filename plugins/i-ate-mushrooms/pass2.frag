@@ -112,11 +112,39 @@ float fx_voronoi(vec2 q_p, out vec2 q_id, out float q_edge) {
     return sqrt(q_f1);
 }
 
-vec3 im_grade(vec3 rgb) {
-    rgb *= vec3(1.0 + temperature * 0.0022, 1.0 + tintShift * 0.0013,
-                1.0 - temperature * 0.0022);
-    float lum = fx_luma(rgb);
-    rgb = mix(vec3(lum), rgb, saturation * 0.01);
+vec4 bf_finish(vec4 orig, vec3 rgb, float alpha) {
+    vec3 blended = fx_blend(orig.rgb, rgb, blendMode);
+    vec3 mixed = mix(orig.rgb, blended, amount * 0.01);
+    mixed = mix(mixed, orig.rgb, blendOriginal * 0.01);
+    float outA = mix(orig.a, alpha, amount * 0.01);
+    outA = mix(outA, orig.a, blendOriginal * 0.01);
+    return fx_out(vec4(mixed, outA));
+}
+int bf_taps(float q) {
+    int qi = int(floor(q + 0.5));
+    if (qi == 0) return 12;
+    if (qi == 1) return 24;
+    if (qi == 3) return 56;
+    return 40;
+}
+vec3 bf_sat(vec3 rgb, float amt) {
+    return mix(vec3(fx_luma(rgb)), rgb, amt);
+}
+vec3 bf_wb(vec3 rgb, float tempAmt, float tintAmt) {
+    return rgb * vec3(1.0 + tempAmt * 0.004, 1.0 + tintAmt * 0.0025,
+                      1.0 - tempAmt * 0.004);
+}
+float bf_hash21(vec2 p) { return fx_hash(p); }
+vec3 bf_grain(vec2 px, float seedVal, float frame) {
+    vec2 g = px + vec2(seedVal * 17.31, seedVal * 9.17) +
+             vec2(frame * 61.7, frame * 37.3);
+    return vec3(fx_hash(g), fx_hash(g + vec2(19.19, 7.73)),
+                fx_hash(g + vec2(3.41, 27.97))) - 0.5;
+}
+
+vec3 bf_grade(vec3 rgb) {
+    rgb = bf_wb(rgb, temperature, tintShift);
+    rgb = bf_sat(rgb, saturation * 0.01);
     if (abs(hueShift) > 0.01) {
         vec3 hsv = fx_rgb2hsv(fx_srgb(max(rgb, vec3(0.0))));
         hsv.x = fract(hsv.x + hueShift / 360.0);
@@ -127,25 +155,44 @@ vec3 im_grade(vec3 rgb) {
     rgb = pow(max(rgb, vec3(0.0)), vec3(1.0 / max(gamma, 0.05)));
     return rgb;
 }
-vec4 im_finish(vec4 orig, vec3 rgb, float alpha) {
-    vec3 blended = fx_blend(orig.rgb, rgb, blendMode);
-    vec3 mixed = mix(orig.rgb, blended, amount * 0.01);
-    mixed = mix(mixed, orig.rgb, blendOriginal * 0.01);
-    float outA = mix(orig.a, alpha, amount * 0.01);
-    outA = mix(outA, orig.a, blendOriginal * 0.01);
-    return fx_out(vec4(mixed, outA));
-}
-int im_taps(float q) {
-    int qi = int(floor(q + 0.5));
-    if (qi == 0) return 12;
-    if (qi == 1) return 24;
-    if (qi == 3) return 56;
-    return 40;
-}
 
 vec4 aurea_main(vec2 uv) {
-    vec4 blurred = fx_blur_tex(fxa, uv, glowRadius, im_taps(glowQuality));
-    vec4 bright = fx_bright(fx_straight(blurred),
-                            glowThreshold * 0.01, 0.3);
-    return vec4(max(bright.rgb, vec3(0.0)), bright.a);
+    vec4 orig = fx_straight(fx_src(uv));
+    vec4 gen = textureLod(fxa, uv, 0.0);
+    vec3 rgb = gen.rgb;
+    float alpha = gen.a;
+    int md = int(floor(mode + 0.5));
+    vec2 flow = vec2(fx_fbm(uv * 3.0 + aurea.time.x * animationSpeed, 3),
+                     fx_fbm(uv * 3.0 - aurea.time.x * animationSpeed +
+                            5.1, 3)) - 0.5;
+    vec2 warpedUv = uv + flow * sourceWarp * 0.0016;
+    vec4 warped = fx_straight(fx_src(warpedUv));
+    if (md == 1) {
+        vec3 transferred = mix(warped.rgb,
+                               warped.rgb * (rgb + 0.35) * 1.6,
+                               paletteAmount * 0.01 + 0.25);
+        rgb = mix(rgb, transferred, sourceAmount * 0.01);
+        alpha = max(alpha, warped.a * sourceAmount * 0.01);
+    } else if (md == 2) {
+        vec4 other = fx_straight(fx_src(uv - flow * sourceWarp *
+                                        0.0022));
+        vec3 interp = mix(warped.rgb, other.rgb, 0.5);
+        rgb = mix(rgb, interp, sourceAmount * 0.01);
+        alpha = max(alpha, orig.a);
+    } else {
+        rgb = mix(rgb, warped.rgb, sourceAmount * 0.01 * orig.a);
+        alpha = max(alpha, orig.a * sourceAmount * 0.01);
+    }
+    vec4 glowBlur = fx_blur_tex(fxa, uv, 18.0, 20);
+    rgb += fx_bright(glowBlur, glowThreshold * 0.01, 0.3).rgb *
+           glowAmount * 0.012;
+    float frame = floor(aurea.time.y);
+    vec3 gr = bf_grain(fx_px(uv) / max(grainSize, 0.25), float(seed),
+                       frame);
+    rgb += gr * grainAmount * 0.0016;
+    float vig = 1.0 - vignetteAmount * 0.01 *
+                smoothstep(0.35, 0.95, length(uv - 0.5) * 1.4);
+    rgb *= vig;
+    if (automaticKeying < 0.5 && md != 3) alpha = max(alpha, orig.a);
+    return bf_finish(orig, bf_grade(rgb), clamp(alpha, 0.0, 1.0));
 }

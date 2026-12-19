@@ -132,112 +132,150 @@ int own_taps(float q_quality) {
     return 64;
 }
 
-vec2 own_plane_inv(vec2 q_u, float q_kt, float q_ks, float q_h) {
-    float q_denom = max(1.0 - (q_kt * q_u.y + q_ks * q_u.x) / q_h, 0.08);
-    return q_u / q_denom;
+mat3 owng_rot(float q_ox, float q_oy, float q_oz) {
+    float q_cx = cos(q_ox); float q_sx = sin(q_ox);
+    float q_cy = cos(q_oy); float q_sy = sin(q_oy);
+    float q_cz = cos(q_oz); float q_sz = sin(q_oz);
+    mat3 q_rx = mat3(1.0, 0.0, 0.0,  0.0, q_cx, q_sx,  0.0, -q_sx, q_cx);
+    mat3 q_ry = mat3(q_cy, 0.0, -q_sy,  0.0, 1.0, 0.0,  q_sy, 0.0, q_cy);
+    mat3 q_rz = mat3(q_cz, q_sz, 0.0,  -q_sz, q_cz, 0.0,  0.0, 0.0, 1.0);
+    return q_rz * q_ry * q_rx;
+}
+bool owng_plane(vec2 q_uv, vec2 q_origin, mat3 q_r, float q_dist,
+                float q_focal, out vec2 q_local, out float q_t) {
+    float q_asp = aurea.region.z / max(aurea.region.w, 1.0);
+    vec2 q_s = vec2((q_uv.x - q_origin.x) * q_asp, -(q_uv.y - q_origin.y));
+    vec3 q_d = normalize(vec3(q_s, max(q_focal, 0.05)));
+    vec3 q_n = q_r * vec3(0.0, 0.0, -1.0);
+    vec3 q_c = vec3(0.0, 0.0, q_dist);
+    float q_den = dot(q_d, q_n);
+    q_local = vec2(0.0); q_t = 1e5;
+    if (q_den > -1e-4) return false;
+    q_t = dot(q_c, q_n) / q_den;
+    if (q_t <= 0.0 || q_t > 80.0) return false;
+    vec3 q_hit = q_d * q_t;
+    q_local = (transpose(q_r) * (q_hit - q_c)).xy;
+    return true;
+}
+vec2 owng_shear(vec2 q_p, float q_axis, float q_k) {
+    vec2 q_a = vec2(cos(q_axis), sin(q_axis));
+    vec2 q_perp = vec2(-q_a.y, q_a.x);
+    return q_p + q_a * dot(q_perp, q_p) * q_k;
+}
+// Outside assume per axis: 0 border (clamp, report overshoot),
+// 1 mirrored, 2 repeated.
+float owng_assume(float q_v, float q_mode, out float q_out) {
+    int q_m = int(floor(q_mode + 0.5));
+    q_out = 0.0;
+    if (q_m == 2) return fract(q_v);
+    if (q_m == 1) {
+        float q_w = mod(q_v, 2.0);
+        return mix(q_w, 2.0 - q_w, step(1.0, q_w));
+    }
+    q_out = max(max(-q_v, q_v - 1.0), 0.0);
+    return clamp(q_v, 0.001, 0.999);
+}
+float owng_fog(float q_t, float q_dist, float q_amount, float q_curve) {
+    float q_f = 1.0 - exp(-max(q_t - q_dist, 0.0) * q_amount * 0.014);
+    return clamp(pow(clamp(q_f, 0.0, 1.0), max(q_curve, 0.05)), 0.0, 1.0);
+}
+vec4 owng_bias(vec4 q_c, vec4 q_chan, float q_hue, float q_sat,
+               float q_light) {
+    vec3 q_rgb = max(q_c.rgb, vec3(0.0));
+    if (abs(q_hue) > 0.0001 || abs(q_sat) > 0.5 || abs(q_light) > 0.5) {
+        vec3 q_hsv = fx_rgb2hsv(q_rgb);
+        q_hsv.x = fract(q_hsv.x + q_hue / 6.2831853);
+        q_hsv.y = clamp(q_hsv.y * (1.0 + q_sat * 0.01), 0.0, 1.0);
+        q_hsv.z = max(q_hsv.z * (1.0 + q_light * 0.01), 0.0);
+        q_rgb = fx_hsv2rgb(q_hsv);
+    }
+    return vec4(q_rgb * q_chan.rgb, clamp(q_c.a * q_chan.a, 0.0, 1.0));
+}
+vec4 owng_unpremult(vec4 q_c) {
+    return vec4(q_c.rgb / max(q_c.a, 1e-4), clamp(q_c.a, 0.0, 1.0));
+}
+
+float owng_offset_value(vec2 q_uv) {
+    if (!offsetLayer_connected) return 0.5;
+    vec4 q_m = textureLod(offsetLayer, q_uv, 0.0);
+    int q_ch = int(floor(offsetChannel + 0.5));
+    if (q_ch == 0) return q_m.r;
+    if (q_ch == 1) return q_m.g;
+    if (q_ch == 2) return q_m.b;
+    if (q_ch == 3) return q_m.a;
+    return fx_luma(fx_straight(q_m).rgb);
+}
+vec4 owng_mosaic_eval(vec2 q_uv) {
+    vec4 q_outside = vec4(outsideColor.rgb, outsideAlpha * 0.01);
+    mat3 q_r = owng_rot(orientation + rotationOffsetX,
+                        plane + rotationOffsetY,
+                        zAxis + aurea.time.x * spinSpeed * 0.0174533);
+    vec2 q_local; float q_t;
+    if (!owng_plane(q_uv, origin, q_r, planeDistance, focalLength,
+                    q_local, q_t)) {
+        return q_outside;
+    }
+    vec2 q_tile = q_local / max(size, 0.01);
+    q_tile.x /= max(aspect * 0.01, 0.05);
+    q_tile = owng_shear(q_tile, shearAxis, shearStrength * 0.01);
+    q_tile += vec2(originOffsetX, originOffsetY);
+    float q_off = owng_offset_value(q_uv) - 0.5;
+    int q_alter = int(floor(offsetAlter + 0.5));
+    float q_res = resolution;
+    if (q_alter == 1 || q_alter == 3) {
+        q_tile = fx_rot(q_tile, q_off * (offsetScale * 0.01) * 1.2);
+    }
+    if (q_alter == 2 || q_alter == 3) {
+        q_res *= clamp(1.0 + q_off * (offsetScale * 0.01) * 1.6, 0.1, 6.0);
+    }
+    // Cell size in plane units: resolution px at the plane centre.
+    float q_cell = max(q_res, 0.05) * planeDistance
+                 / (max(focalLength, 0.05) * max(aurea.region.w, 1.0)
+                    * max(size, 0.01));
+    vec2 q_grid = q_tile / q_cell;
+    vec2 q_id = floor(q_grid);
+    vec2 q_frac = fract(q_grid);
+    vec2 q_centre = (q_id + vec2(0.5)) * q_cell;
+    vec2 q_img = q_centre + vec2(0.5);
+    float q_edge = smoothstep(0.5, 0.5 + q_cell,
+                              max(abs(q_img.x - 0.5), abs(q_img.y - 0.5)));
+    vec4 q_c = fx_straight(fx_src(clamp(q_img, vec2(0.001), vec2(0.999))));
+    float q_jit = fx_hash(q_id + vec2(seed, seed * 0.37));
+    q_c.rgb *= 1.0 + (q_jit - 0.5) * (cellJitter * 0.01) * 0.9;
+    float q_bevel = ((q_frac.x + q_frac.y) - 1.0) * (cellBevel * 0.01);
+    q_c.rgb *= 1.0 + q_bevel * 0.35;
+    float q_gap = cellGap * 0.01;
+    if (q_gap > 0.001) {
+        float q_ed = min(min(q_frac.x, 1.0 - q_frac.x),
+                         min(q_frac.y, 1.0 - q_frac.y));
+        float q_grout = 1.0 - smoothstep(q_gap * 0.5, q_gap * 0.5 + 0.035,
+                                         q_ed);
+        q_c = mix(q_c, vec4(groutColor.rgb, q_c.a), q_grout);
+    }
+    q_c = mix(q_c, q_outside, q_edge);
+    float q_fog = owng_fog(q_t, planeDistance, distanceFalloff,
+                           falloffCurve);
+    q_c = mix(q_c, q_outside, q_fog);
+    q_c.rgb = own_sat(max(q_c.rgb * (mosaicBrightness * 0.01), vec3(0.0)),
+                      mosaicSaturation * 0.01);
+    return q_c;
 }
 vec4 own_effect_main(vec2 uv) {
-    vec4 src = fx_src(uv);
-    vec3 base = fx_straight(src).rgb;
-    vec2 size = max(aurea.region.zw, vec2(1.0));
-    vec2 px = fx_px(uv);
-    vec2 centre = fx_px(planeCentre) + vec2(
-        sin(aurea.time.x * planeFloatSpeed * 6.2831853),
-        cos(aurea.time.x * planeFloatSpeed * 5.213)) * planeFloat;
-    vec2 rel = fx_rot(px - centre, -planeRotation);
-    float kt = perspectiveTilt * 0.01;
-    float ks = perspectiveSkew * 0.01;
-    float denom = 1.0 + (kt * rel.y + ks * rel.x) / size.y;
-    vec2 plane = rel / max(denom, 0.08);
-    vec2 halfExtent = size * vec2(planeWidth, planeHeight) * 0.005;
-    vec2 extentD = abs(plane) - halfExtent;
-    float outside = max(extentD.x, extentD.y);
-    float planeMask = 1.0 - smoothstep(-edgeFade, edgeFade, outside);
-    vec3 col = base;
-    float alpha = src.a;
-    vec2 shadowRel = fx_rot(px - centre - vec2(shadowOffsetX, shadowOffsetY),
-                            -planeRotation);
-    vec2 shadowPlane = shadowRel / max(1.0 + (kt * shadowRel.y) / size.y, 0.08);
-    vec2 shadowD = abs(shadowPlane) - halfExtent;
-    float shadow = 1.0 - smoothstep(0.0, max(shadowSoftness, 1.0),
-                                    max(shadowD.x, shadowD.y));
-    col *= 1.0 - shadow * (shadowOpacity * 0.01) * src.a * (1.0 - planeMask);
-    if (backgroundOpacity > 0.5 && originalOutside < 0.5) {
-        col = mix(backgroundColor.rgb, col, planeMask);
-        alpha = max(alpha, (backgroundOpacity * 0.01) * (1.0 - planeMask));
+    float q_aa = antialias * 0.01;
+    vec4 q_sum = vec4(0.0);
+    for (int i = 0; i < 4; ++i) {
+        vec2 q_off = vec2(i == 0 || i == 3 ? 0.35 : -0.35,
+                          i < 2 ? 0.35 : -0.35);
+        q_off = fx_rot(q_off, 0.45) * q_aa;
+        vec4 q_c = owng_mosaic_eval(uv + fx_uv(q_off));
+        q_sum += vec4(q_c.rgb * q_c.a, q_c.a);
     }
-    float ts = max(tileSize, 2.0);
-    int tshape = int(floor(tileShape + 0.5));
-    vec2 tilePlane = plane;
-    tilePlane.x /= max(tileAspect * 0.01, 0.05);
-    if (tshape == 3) tilePlane = fx_rot(tilePlane, 0.78539816);
-    float rowOffset = 0.0;
-    if (tshape == 1 || tshape == 2) {
-        rowOffset = mod(floor(tilePlane.y / ts), 2.0) * ts * 0.5;
-        tilePlane.x += rowOffset;
-        if (tshape == 2) tilePlane.y *= 0.866;
-    }
-    vec2 tileId = floor(tilePlane / ts);
-    vec2 tileLocal = fract(tilePlane / ts);
-    vec2 tileCentrePlane = (tileId + vec2(0.5)) * ts;
-    if (tshape == 1 || tshape == 2) {
-        if (tshape == 2) tileCentrePlane.y /= 0.866;
-        tileCentrePlane.x -= mod(tileId.y, 2.0) * ts * 0.5;
-    }
-    if (tshape == 3) tileCentrePlane = fx_rot(tileCentrePlane, -0.78539816);
-    tileCentrePlane.x *= max(tileAspect * 0.01, 0.05);
-    vec2 jitter = (fx_hash2(tileId + vec2(seed)) - vec2(0.5)) * tileJitter * 2.0;
-    vec2 samplePlane = tileCentrePlane + jitter;
-    vec2 sampleRel = own_plane_inv(samplePlane, kt, ks, size.y);
-    vec2 samplePx = centre + fx_rot(sampleRel, planeRotation);
-    vec4 tileSample = fx_straight(fx_src(fx_uv(samplePx)));
-    vec3 tile = own_sat(tileSample.rgb, saturation * 0.01);
-    float shadeHash = fx_hash(tileId * 1.71 + seed);
-    tile *= 1.0 + (shadeHash - 0.5) * (tileShadeVariation * 0.01) * 1.6;
-    vec3 hsv = fx_rgb2hsv(max(tile, vec3(0.0)));
-    hsv.x = fract(hsv.x + (fx_hash(tileId * 3.13 + seed) - 0.5)
-                  * (tileHueVariation * 0.01) * 0.35);
-    tile = fx_hsv2rgb(hsv);
-    tile = (tile - vec3(0.18)) * (contrast * 0.01) + vec3(0.18);
-    if (tileTexture > 0.5) {
-        float tex = fx_fbm(plane * 0.05 * tileTextureScale
-                           + tileId * 3.7 + seed, 3);
-        tile *= 1.0 + (tex - 0.5) * (tileTexture * 0.01) * 0.9;
-    }
-    float depthBand = smoothstep(0.72, 1.0, tileLocal.y) * 0.6
-                    + smoothstep(0.72, 1.0, tileLocal.x) * 0.4;
-    tile *= 1.0 - depthBand * (tileDepth * 0.01) * 0.55;
-    tile *= 1.0 + (1.0 - depthBand) * (tileDepth * 0.01) * 0.12;
-    vec2 edgeDist = min(tileLocal, vec2(1.0) - tileLocal) * ts;
-    float groutD = min(edgeDist.x, edgeDist.y);
-    float roundCut = (tileRoundness * 0.01) * ts * 0.22;
-    vec2 cornerD = abs(tileLocal - vec2(0.5)) * ts - vec2(ts * 0.5 - roundCut);
-    float rounded = length(max(cornerD, vec2(0.0))) - roundCut;
-    float groutMask = 1.0 - smoothstep(tileGap * 0.5 - 0.75, tileGap * 0.5 + 0.75,
-                                       groutD);
-    groutMask = max(groutMask, smoothstep(-0.75, 0.75, rounded)
-                    * step(0.5, tileRoundness));
-    vec2 bevelDir = fx_dir(bevelAngle);
-    float bevel = (dot(tileLocal - vec2(0.5), bevelDir) + 0.5);
-    float bevelBand = smoothstep(0.0, 0.22, groutD / ts)
-                    * (1.0 - smoothstep(0.22, 0.5, groutD / ts));
-    tile *= 1.0 + (bevel - 0.5) * bevelBand * (bevelAmount * 0.01) * 1.4;
-    vec3 mosaic = mix(tile, groutColor.rgb,
-                      groutMask * (groutOpacity * 0.01));
-    mosaic += groutColor.rgb * groutMask * (groutGlow * 0.01) * 0.8;
-    if (glossAmount > 0.5) {
-        float sweep = fract(aurea.time.x * 0.07 + 0.5) * 2.4 - 1.2;
-        float gloss = exp(-pow((plane.x + plane.y) / max(size.x, 1.0)
-                               - sweep, 2.0) * 14.0);
-        mosaic += vec3(gloss) * (glossAmount * 0.01) * 0.4;
-    }
-    float missing = step(fx_hash(tileId * 7.71 + seed),
-                         missingTiles * 0.01);
-    mosaic = mix(mosaic, base, missing * 0.92);
-    float k = planeMask * (opacity * 0.01) * (1.0 - blendWithOriginal * 0.01);
-    col = mix(col, max(mosaic, vec3(0.0)), k);
-    alpha = max(alpha, tileSample.a * k);
-    return fx_out(vec4(max(col, vec3(0.0)), clamp(alpha, 0.0, 1.0)));
+    vec4 q_eff = owng_unpremult(q_sum / 4.0);
+    q_eff = owng_bias(q_eff, vec4(1.0), colorBiasHue,
+                      colorBiasSaturation, colorBiasLightness);
+    vec4 q_base = fx_straight(fx_src(uv));
+    float q_k = (opacity * 0.01) * (1.0 - blendWithOriginal * 0.01);
+    return fx_out(mix(q_base, q_eff, q_k));
 }
 
 float own_master_mode(float q_m) {

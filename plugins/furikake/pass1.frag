@@ -131,129 +131,178 @@ int own_taps(float q_q) {
     if (q_i == 2) return 40;
     return 56;
 }
-float own_time(float q_speed, float q_phase) {
-    return aurea.time.x * q_speed + q_phase;
+// Perceptual Lab-like space (own approximation) for colour distances.
+vec3 own_lab(vec3 q_lin) {
+    vec3 q_s = fx_srgb(clamp(q_lin, vec3(0.0), vec3(1.5)));
+    vec3 q_xyz = vec3(dot(q_s, vec3(0.4124, 0.3576, 0.1805)),
+                      dot(q_s, vec3(0.2126, 0.7152, 0.0722)),
+                      dot(q_s, vec3(0.0193, 0.1192, 0.9505)));
+    q_xyz /= vec3(0.9505, 1.0, 1.089);
+    vec3 q_f = mix(7.787 * q_xyz + vec3(0.1379),
+                   pow(max(q_xyz, vec3(0.0)), vec3(0.3333)),
+                   step(vec3(0.008856), q_xyz));
+    return vec3(1.16 * q_f.y - 0.16, 5.0 * (q_f.x - q_f.y), 2.0 * (q_f.y - q_f.z));
+}
+float own_lab_dist2(vec3 q_a, vec3 q_b) {
+    vec3 q_d = own_lab(q_a) - own_lab(q_b);
+    q_d.x *= 0.65;
+    return dot(q_d, q_d);
+}
+float own_skin(vec3 q_rgb) {
+    vec3 q_hsv = fx_rgb2hsv(clamp(q_rgb, vec3(0.0), vec3(1.0)));
+    float q_h = smoothstep(0.015, 0.05, q_hsv.x) * (1.0 - smoothstep(0.09, 0.15, q_hsv.x));
+    float q_s = smoothstep(0.10, 0.28, q_hsv.y) * (1.0 - smoothstep(0.65, 0.9, q_hsv.y));
+    float q_v = smoothstep(0.12, 0.3, q_hsv.z);
+    return q_h * q_s * q_v;
+}
+float own_soft_knee(float q_x, float q_soft) {
+    // 0 below 0, ~q_x above, smooth in between (softplus-like, own form).
+    float q_s = max(q_soft, 0.0001);
+    return q_s * log(1.0 + exp(clamp(q_x / q_s, -30.0, 30.0)));
 }
 
-float furikake_shape(vec2 q_local, float q_r, float q_shape) {
-    int q_m = int(floor(q_shape + 0.5));
-    float q_d = length(q_local);
-    if (q_m == 1) {
-        vec2 q_b = abs(q_local) - vec2(q_r * 0.55, q_r * 1.15);
-        float q_sd = length(max(q_b, vec2(0.0)))
-                   + min(max(q_b.x, q_b.y), 0.0);
-        return 1.0 - smoothstep(-1.5, 1.5, q_sd);
+float furi_sdf(vec2 q_p, int q_shape, float q_aspect) {
+    if (q_shape == 0) {
+        vec2 q_d = vec2(max(abs(q_p.x) - 0.62, 0.0), q_p.y);
+        return length(q_d) - q_aspect;
     }
-    if (q_m == 2) {
-        float q_ang = atan(q_local.y, q_local.x);
-        float q_star = q_r * (0.62 + 0.38 * cos(q_ang * 5.0));
-        return 1.0 - smoothstep(q_star * 0.82, q_star, q_d);
+    if (q_shape == 1) return length(q_p) - 0.72;
+    if (q_shape == 2) {
+        vec2 q_b = abs(q_p) - vec2(0.78, q_aspect * 1.5);
+        return length(max(q_b, vec2(0.0))) + min(max(q_b.x, q_b.y), 0.0);
     }
-    if (q_m == 3) {
-        vec2 q_b = abs(q_local) - vec2(q_r * 0.22, q_r * 1.25);
-        float q_sd = length(max(q_b, vec2(0.0)))
-                   + min(max(q_b.x, q_b.y), 0.0) - q_r * 0.2;
-        return 1.0 - smoothstep(-1.2, 1.2, q_sd);
+    if (q_shape == 3) {
+        float q_a = atan(q_p.y, q_p.x);
+        float q_r = length(q_p);
+        float q_star = 0.52 + 0.34 * cos(q_a * 5.0);
+        return q_r - q_star;
     }
-    if (q_m == 4) {
-        float q_ang = atan(q_local.y, q_local.x);
-        float q_sector = 6.2831853 / 6.0;
-        float q_poly = q_r * cos(q_sector * 0.5)
-                     / max(cos(mod(q_ang, q_sector) - q_sector * 0.5), 0.2);
-        return 1.0 - smoothstep(q_poly * 0.85, q_poly, q_d);
-    }
-    return 1.0 - smoothstep(q_r * 0.78, q_r, q_d);
-}
-vec3 furikake_color(float q_pick, vec2 q_home, float q_layer) {
-    int q_m = int(floor(colorMode + 0.5));
-    if (q_m == 1) return fx_straight(fx_src(fx_uv(q_home))).rgb * 1.25;
-    if (q_m == 2) {
-        float q_t = clamp(q_home.y / max(aurea.region.w, 1.0), 0.0, 1.0);
-        return q_t < 0.5 ? mix(color1.rgb, color2.rgb, q_t * 2.0)
-                         : mix(color2.rgb, color3.rgb, q_t * 2.0 - 1.0);
-    }
-    if (q_m == 3) return fx_hsv2rgb(vec3(fract(q_pick + q_layer * 0.13), 0.82, 0.96));
-    int q_k = int(mod(floor(q_pick * 4.0), 4.0));
-    if (q_k == 1) return color2.rgb;
-    if (q_k == 2) return color3.rgb;
-    if (q_k == 3) return color4.rgb;
-    return color1.rgb;
+    if (q_shape == 4) return abs(length(q_p) - 0.62) - q_aspect * 0.75;
+    vec2 q_t = vec2(abs(q_p.x), q_p.y);
+    return max(q_t.x * 0.866 + q_t.y * 0.5, -q_t.y) - 0.55;
 }
 vec4 own_effect_main(vec2 uv) {
     vec2 px = fx_px(uv);
-    vec2 res = aurea.region.zw;
-    float time = animateParticles > 0.5 ? aurea.time.x * animSpeed : 0.0;
-    if (loopAnim > 0.5) time = mod(time, max(loopDuration, 0.1));
-    vec4 particles = vec4(0.0);
-    int layers = int(clamp(floor(layerCount + 0.5), 1.0, 4.0));
-    float qualityScale = qualityMode > 1.5 ? 1.0 : 0.85;
+    vec4 src = fx_src(uv);
+    vec3 bg = fx_straight(src).rgb * (1.0 - backgroundDim * 0.01);
+    vec4 result = vec4(bg * src.a, src.a);
+    int layers = int(clamp(depthLayers, 1.0, 4.0));
+    vec3 pal[4];
+    pal[0] = color1.rgb; pal[1] = color2.rgb;
+    pal[2] = color3.rgb; pal[3] = color4.rgb;
+    vec2 fallDir = fx_dir(fallAngle);
     for (int layer = 0; layer < 4; ++layer) {
         if (layer >= layers) break;
-        float depth = layers > 1 ? float(layer) / float(layers - 1) : 0.5;
-        float layerScale = mix(0.55, 1.45, depth * depthParallax * 0.01 + 0.28);
-        float cellSize = max(64.0 * 100.0 / max(density, 5.0), 16.0)
-                       / layerScale;
-        vec2 fallDir = fx_dir(fallAngle + 3.14159265);
-        float fallDist = fallSpeed * time * layerScale;
-        if (loopAnim > 0.5) {
-            float cycle = max(res.y + cellSize * 4.0, 1.0);
-            fallDist = mod(fallDist, cycle);
-        }
-        vec2 offset = fallDir * pow(abs(fallDist), gravityCurve)
-                    * sign(fallDist + 0.001) * 0.12
-                    + vec2(windAmount * time * 0.12 * layerScale, fallDist);
-        vec2 gridPx = px - offset;
-        vec2 cellId = floor(gridPx / cellSize);
-        for (int y = -2; y <= 2; ++y) {
-            for (int x = -2; x <= 2; ++x) {
-                vec2 cid = cellId + vec2(float(x), float(y));
-                vec2 h = fx_hash2(cid * 1.93 + float(seed)
-                                  + float(layer) * 57.0);
-                vec2 home = (cid + vec2(0.5) + (h - 0.5) * 0.9) * cellSize;
-                vec2 spreadHome = mix(fx_px(spawnCenter), home + offset,
-                                      spreadAmount * 0.01);
-                vec2 pos = spreadHome;
-                pos.x += sin(time * swaySpeed * 6.2831853
-                             + h.x * 6.2831853) * swayAmount * layerScale;
-                pos += (vec2(fx_fbm(home / 240.0 + time * 0.3, 3),
-                             fx_fbm(home / 240.0 + 8.0 - time * 0.24, 3))
-                        - vec2(0.5)) * turbulence * 2.0;
-                vec2 local = px - pos;
-                float spin = radians(spinSpeed) * time * (h.y - 0.5) * 2.0
-                           + h.x * 6.2831853;
-                local = fx_rot(local, spin);
-                float r = particleSize * layerScale
-                        * (1.0 - sizeVariation * 0.01
-                           + sizeVariation * 0.02 * h.y);
-                float shapePick = shapeMode;
-                if (shapeMode > 4.5) shapePick = floor(h.x * 5.0);
-                float soft = 1.0 + depthBlur * 0.01 * abs(depth - 0.5) * 6.0;
-                float mask = furikake_shape(local, r * soft, shapePick)
-                           * qualityScale;
-                if (mask <= 0.002) continue;
-                vec3 pcol = furikake_color(h.x, home + offset, float(layer));
-                if (outlineAmount > 0.5) {
-                    float inner = furikake_shape(local, r * 0.72, shapePick);
-                    pcol = mix(outlineColor.rgb, pcol,
-                               mix(1.0, inner, outlineAmount * 0.01));
+        float depth = layers > 1
+            ? float(layer) / float(layers - 1) : 0.5;
+        float depthScale = mix(1.0 - depthRange * 0.005,
+                               1.0 + depthRange * 0.009, depth);
+        float cell = particleSize * 2.35 * depthScale
+                   * mix(1.25, 0.72, density * 0.01);
+        cell = max(cell, 7.0);
+        vec2 layerOff = fx_hash2(vec2(float(layer) * 23.7, float(seed))) * cell;
+        vec2 baseCell = floor((px + layerOff) / cell);
+        float soft = mix(0.06, 0.55, abs(depth - 0.5) * 2.0 * dofBlur * 0.01);
+        for (int cy = -1; cy <= 1; ++cy) {
+            for (int cx = -1; cx <= 1; ++cx) {
+                vec2 cellId = baseCell + vec2(float(cx), float(cy));
+                vec2 h1 = fx_hash2(cellId * 1.71
+                                   + vec2(float(layer) * 41.3, float(seed)));
+                vec2 h2 = fx_hash2(cellId * 2.93
+                                   + vec2(float(seed) * 1.3, float(layer) * 7.9));
+                if (h1.x * 100.0 > density * 1.45) continue;
+                float age = fract(aurea.time.x / max(lifeTime, 0.1)
+                                  * (0.55 + fallSpeed)
+                                  + h1.y);
+                vec2 spawn = (cellId + vec2(0.5)) * cell - layerOff;
+                // Emitter shaping.
+                int em = int(floor(emitterMode + 0.5));
+                float emitMask = 1.0;
+                if (em == 1) {
+                    vec2 ep = fx_px(emitterPoint);
+                    float ed = length(spawn - ep)
+                             / max(emitterSpread * 0.01
+                                   * aurea.region.z, 1.0);
+                    emitMask = 1.0 - smoothstep(0.55, 1.15, ed);
+                    spawn = mix(ep, spawn, 0.25 + 0.75 * h2.x);
+                } else if (em == 2) {
+                    spawn.y = mod(spawn.y, aurea.region.w * 0.22);
+                } else if (em == 3) {
+                    emitMask = fx_src(fx_uv(spawn)).a;
                 }
-                pcol += glowColor.rgb * glowAmount * 0.01 * 0.35;
-                float a = mask * particleOpacity * 0.01
-                        * mix(0.55, 1.0, depth);
+                if (emitMask < 0.02) continue;
+                float travel = cell * (1.15 + initialVelocity * 0.012);
+                vec2 vel = fallDir * travel * (0.35 + fallSpeed * 0.75)
+                         + vec2(windAmount, gravity * 0.9) * age * 0.55;
+                vec2 centre = spawn + vel * (age - 0.5);
+                centre.x += sin(aurea.time.x * swaySpeed * 6.2831853
+                                * (0.6 + h2.y) + h1.x * 40.0)
+                          * swayAmount * depthScale;
+                if (turbulence > 0.5) {
+                    centre += (vec2(fx_noise(spawn * 0.012
+                                             + aurea.time.x * 0.35),
+                                    fx_noise(spawn * 0.012 + 31.7
+                                             - aurea.time.x * 0.3))
+                               - vec2(0.5)) * turbulence * 0.55;
+                }
+                float size = particleSize * depthScale
+                           * mix(1.0, 0.35 + h2.x * 1.3, sizeVariation * 0.01);
+                float rot = h1.x * 6.2831853
+                          + aurea.time.x * spinSpeed * (h2.y - 0.5) * 2.4;
+                vec2 lp = fx_rot(px - centre, -rot) / max(size, 1.0);
+                lp.y /= 1.0 + stretchAmount * 0.01 * fallSpeed;
+                int shape = int(floor(shapeMode + 0.5));
+                if (shape == 6) shape = int(mod(h2.x * 6.0, 6.0));
+                float sdf = furi_sdf(lp, shape, aspectRatio * 0.01);
+                float cover = 1.0 - smoothstep(-soft, soft + 0.04, sdf);
+                float shadowCover = 0.0;
                 if (shadowAmount > 0.5) {
-                    float sh = furikake_shape(local - vec2(shadowOffset),
-                                              r, shapePick);
-                    particles.rgb *= 1.0 - sh * shadowAmount * 0.003;
+                    vec2 sp = fx_rot(px - centre
+                                     - vec2(shadowOffset, shadowOffset * 1.3),
+                                     -rot) / max(size, 1.0);
+                    shadowCover = 1.0 - smoothstep(-soft - 0.18, soft + 0.22,
+                                        furi_sdf(sp, shape, aspectRatio * 0.01));
                 }
-                vec4 p = vec4(pcol * a, a);
-                particles = p + particles * (1.0 - p.a);
+                if (cover < 0.003 && shadowCover < 0.003) continue;
+                float fade = smoothstep(0.0, max(fadeInOut * 0.01, 0.01), age)
+                           * (1.0 - smoothstep(1.0 - fadeInOut * 0.01, 1.0, age));
+                int cm = int(floor(colorMode + 0.5));
+                vec3 pcol;
+                if (cm == 1) {
+                    pcol = age < 0.5 ? mix(pal[0], pal[1], age * 2.0)
+                                     : mix(pal[2], pal[3], age * 2.0 - 1.0);
+                } else if (cm == 2) {
+                    pcol = fx_straight(fx_src(fx_uv(spawn))).rgb * 1.25;
+                } else if (cm == 3) {
+                    pcol = fx_hsv2rgb(vec3(fract(h1.x + age * 0.35),
+                                           0.82, 1.0));
+                } else {
+                    pcol = pal[int(mod(h1.y * 4.0, 4.0))];
+                }
+                float shade = 0.82 + 0.36 * clamp(lp.y + 0.5, 0.0, 1.0);
+                pcol *= shade;
+                if (outlineAmount > 0.5) {
+                    float rim = smoothstep(-0.16, -0.02, sdf)
+                              * (1.0 - smoothstep(-0.02, 0.05, sdf));
+                    pcol = mix(pcol, outlineColor.rgb,
+                               rim * outlineAmount * 0.01);
+                }
+                float pa = cover * fade * emitMask * particleOpacity * 0.01
+                         * mix(0.72, 1.0, depth);
+                if (shadowCover > 0.003) {
+                    float sa = shadowCover * fade * emitMask
+                             * shadowAmount * 0.01 * (1.0 - cover);
+                    result = vec4(vec3(0.0), sa) + result * (1.0 - sa);
+                }
+                if (glowAmount > 0.5) {
+                    float glow = exp(-max(sdf, 0.0) * 3.2) * glowAmount * 0.01;
+                    result.rgb += glowColor.rgb * glow * fade * 0.35;
+                }
+                result = vec4(pcol * pa, pa) + result * (1.0 - pa);
             }
         }
     }
-    vec4 src = fx_src(uv);
-    vec4 base = vec4(src.rgb * (1.0 - backgroundDim * 0.01), src.a);
-    vec4 outCol = particles + base * (1.0 - particles.a);
-    return mix(src, outCol, clamp(amount * 0.01, 0.0, 1.0));
+    return mix(src, result, clamp(amount * 0.01, 0.0, 1.0));
 }
 
 float own_master_mode(float q_m) {
@@ -270,45 +319,41 @@ vec4 own_finish(vec4 q_eff, vec2 q_uv) {
     vec4 q_src = fx_src(q_uv);
     vec4 q_base = fx_straight(q_src);
     vec4 q_c = fx_straight(q_eff);
-    if (bloomAmount > 0.5 && bloomRadius > 0.5) {
-        float q_th = bloomThreshold * 0.01;
-        vec4 q_b = fx_bright(q_eff, q_th, 0.25);
-        q_b += fx_bright(fx_src(q_uv + fx_uv(vec2(bloomRadius, 0.0))), q_th, 0.25);
-        q_b += fx_bright(fx_src(q_uv - fx_uv(vec2(bloomRadius, 0.0))), q_th, 0.25);
-        q_b += fx_bright(fx_src(q_uv + fx_uv(vec2(0.0, bloomRadius))), q_th, 0.25);
-        q_b += fx_bright(fx_src(q_uv - fx_uv(vec2(0.0, bloomRadius))), q_th, 0.25);
-        q_c.rgb += (q_b.rgb / 5.0) * (bloomAmount * 0.01);
+    if (bloomAmount > 0.5) {
+        vec4 q_acc = vec4(0.0);
+        float q_wsum = 0.0;
+        for (int q_i = 0; q_i < 16; ++q_i) {
+            float q_t = (float(q_i) + 0.5) / 16.0;
+            float q_a = float(q_i) * 2.39996323;
+            vec2 q_off = fx_uv(vec2(cos(q_a), sin(q_a)) * bloomRadius * sqrt(q_t));
+            float q_w = exp(-2.4 * q_t);
+            q_acc += fx_bright(fx_src(q_uv + q_off), bloomThreshold * 0.01, 0.35) * q_w;
+            q_wsum += q_w;
+        }
+        q_c.rgb += (q_acc.rgb / max(q_wsum, 1e-5)) * (bloomAmount * 0.01);
     }
-    float q_temp = gradeTemperature * 0.01;
-    float q_tint = gradeTint * 0.01;
-    q_c.rgb *= vec3(1.0 + q_temp * 0.35, 1.0 - q_tint * 0.22, 1.0 - q_temp * 0.35);
+    q_c.rgb *= vec3(1.0 + gradeTemperature * 0.003,
+                    1.0 - gradeTint * 0.0022,
+                    1.0 - gradeTemperature * 0.003);
     q_c.rgb *= gradeBrightness * 0.01;
-    q_c.rgb = (q_c.rgb - vec3(0.18)) * (gradeContrast * 0.01) + vec3(0.18);
     q_c.rgb = pow(max(q_c.rgb, vec3(0.0)), vec3(1.0 / max(gradeGamma, 0.05)));
-    q_c.rgb = own_sat(q_c.rgb, gradeSaturation * 0.01);
+    q_c.rgb = (q_c.rgb - vec3(0.18)) * (gradeContrast * 0.01) + vec3(0.18);
+    q_c.rgb = own_sat(max(q_c.rgb, vec3(0.0)), gradeSaturation * 0.01);
     if (abs(gradeHue) > 0.001) {
         vec3 q_hsv = fx_rgb2hsv(max(q_c.rgb, vec3(0.0)));
         q_hsv.x = fract(q_hsv.x + gradeHue / 6.2831853);
         q_c.rgb = fx_hsv2rgb(q_hsv);
     }
-    if (pulseAmount > 0.5) {
-        float q_p = sin(aurea.time.x * pulseSpeed * 6.2831853 + fx_hash1(seed) * 6.2831853);
-        q_c.rgb *= 1.0 + q_p * (pulseAmount * 0.01) * 0.45;
-    }
     if (vignetteAmount > 0.5) {
-        float q_d = length(q_uv - vec2(0.5)) * 1.4142;
-        float q_r = vignetteRadius * 0.01;
-        float q_v = smoothstep(q_r, q_r + max(vignetteSoftness * 0.01, 0.01), q_d);
-        q_c.rgb *= 1.0 - q_v * (vignetteAmount * 0.01);
+        float q_d = length((q_uv - vec2(0.5)) * vec2(1.0, 0.82)) * 1.55;
+        q_c.rgb *= 1.0 - smoothstep(vignetteRadius * 0.01, vignetteRadius * 0.01 + 0.65, q_d) * (vignetteAmount * 0.01);
     }
     if (grainAmount > 0.5) {
-        float q_frame = grainAnimated > 0.5 ? floor(aurea.time.x * 24.0) : 0.0;
-        vec2 q_cell = floor(fx_px(q_uv) / max(grainSize, 0.25));
-        float q_g = fx_hash(q_cell + vec2(seed, q_frame * 13.7));
-        float q_g2 = fx_hash(q_cell * 1.31 + vec2(q_frame * 7.1, seed));
-        vec3 q_grain = vec3(q_g, mix(q_g, q_g2, 0.5), q_g2) - vec3(0.5);
-        q_c.rgb += q_grain * (grainAmount * 0.01) * 0.35
-                 * (0.35 + 0.65 * (1.0 - clamp(fx_luma(q_c.rgb), 0.0, 1.0)));
+        float q_frame = floor(aurea.time.x * 24.0);
+        vec2 q_cell = floor(fx_px(q_uv) / max(grainSize, 0.3));
+        float q_g = fx_hash(q_cell + vec2(seed, q_frame * 13.7)) - 0.5;
+        float q_lum = clamp(fx_luma(q_c.rgb), 0.0, 1.0);
+        q_c.rgb += q_g * (grainAmount * 0.01) * 0.30 * (0.35 + 0.65 * (1.0 - q_lum));
     }
     float q_mix = clamp(masterMix * 0.01, 0.0, 1.0);
     vec3 q_blended = fx_blend(q_base.rgb, max(q_c.rgb, vec3(0.0)),

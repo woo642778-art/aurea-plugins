@@ -131,114 +131,149 @@ int own_taps(float q_q) {
     if (q_i == 2) return 40;
     return 56;
 }
-float own_time(float q_speed, float q_phase) {
-    return aurea.time.x * q_speed + q_phase;
+// Perceptual Lab-like space (own approximation) for colour distances.
+vec3 own_lab(vec3 q_lin) {
+    vec3 q_s = fx_srgb(clamp(q_lin, vec3(0.0), vec3(1.5)));
+    vec3 q_xyz = vec3(dot(q_s, vec3(0.4124, 0.3576, 0.1805)),
+                      dot(q_s, vec3(0.2126, 0.7152, 0.0722)),
+                      dot(q_s, vec3(0.0193, 0.1192, 0.9505)));
+    q_xyz /= vec3(0.9505, 1.0, 1.089);
+    vec3 q_f = mix(7.787 * q_xyz + vec3(0.1379),
+                   pow(max(q_xyz, vec3(0.0)), vec3(0.3333)),
+                   step(vec3(0.008856), q_xyz));
+    return vec3(1.16 * q_f.y - 0.16, 5.0 * (q_f.x - q_f.y), 2.0 * (q_f.y - q_f.z));
+}
+float own_lab_dist2(vec3 q_a, vec3 q_b) {
+    vec3 q_d = own_lab(q_a) - own_lab(q_b);
+    q_d.x *= 0.65;
+    return dot(q_d, q_d);
+}
+float own_skin(vec3 q_rgb) {
+    vec3 q_hsv = fx_rgb2hsv(clamp(q_rgb, vec3(0.0), vec3(1.0)));
+    float q_h = smoothstep(0.015, 0.05, q_hsv.x) * (1.0 - smoothstep(0.09, 0.15, q_hsv.x));
+    float q_s = smoothstep(0.10, 0.28, q_hsv.y) * (1.0 - smoothstep(0.65, 0.9, q_hsv.y));
+    float q_v = smoothstep(0.12, 0.3, q_hsv.z);
+    return q_h * q_s * q_v;
+}
+float own_soft_knee(float q_x, float q_soft) {
+    // 0 below 0, ~q_x above, smooth in between (softplus-like, own form).
+    float q_s = max(q_soft, 0.0001);
+    return q_s * log(1.0 + exp(clamp(q_x / q_s, -30.0, 30.0)));
 }
 
-vec2 fluid_time_offset() {
-    if (animateFlow < 0.5) return vec2(0.0);
-    if (seamlessLoop > 0.5) {
-        float ph = fract(aurea.time.x * animSpeed / max(loopDuration, 0.1))
-                 * 6.2831853;
-        return vec2(cos(ph), sin(ph)) * 1.35;
-    }
-    return vec2(aurea.time.x * flowSpeed * animSpeed * 0.14,
-                aurea.time.x * flowSpeed * animSpeed * 0.09);
+float fluid_potential(vec2 q_p, vec2 q_timeOff) {
+    return fx_fbm(q_p + q_timeOff + float(seed) * 0.37,
+                  int(clamp(detailOctaves, 1.0, 6.0)));
 }
-vec2 fluid_field(vec2 q_px) {
-    vec2 q_to = fluid_time_offset();
-    vec2 q_p = q_px / max(flowScale, 10.0) + float(seed) * 0.29;
-    float q_e = 0.045;
-    float q_n0 = fx_fbm(q_p + q_to, 4);
-    float q_nx = fx_fbm(q_p + vec2(q_e, 0.0) + q_to, 4);
-    float q_ny = fx_fbm(q_p + vec2(0.0, q_e) + q_to, 4);
-    vec2 q_grad = vec2(q_nx - q_n0, q_ny - q_n0) / q_e;
-    vec2 q_curl = vec2(q_grad.y, -q_grad.x);
-    vec2 q_flow = fx_dir(flowAngle) * flowAmount
-                + q_curl * turbulence * curlAmount * 0.01;
-    vec2 q_tp = q_px / max(turbulenceScale, 10.0) - q_to * 0.7;
-    q_flow += (vec2(fx_fbm(q_tp, 4), fx_fbm(q_tp + vec2(17.3, 9.1), 4))
-               - vec2(0.5)) * turbulence * 1.6;
-    return q_flow;
+vec2 fluid_velocity(vec2 q_p, vec2 q_timeOff) {
+    int q_m = int(floor(noiseType + 0.5));
+    if (q_m == 1) {
+        // Seeded vortices: rotational field, falls off with distance.
+        vec2 q_v = vec2(0.0);
+        int q_n = int(clamp(swirlCount, 1.0, 6.0));
+        for (int q_i = 0; q_i < 6; ++q_i) {
+            if (q_i >= q_n) break;
+            vec2 q_c = fx_hash2(vec2(float(q_i) * 13.7, float(seed))) * 3.0 - 0.5;
+            vec2 q_d = q_p - q_c;
+            float q_r2 = dot(q_d, q_d);
+            float q_dir = mod(float(q_i), 2.0) < 0.5 ? 1.0 : -1.0;
+            q_v += vec2(-q_d.y, q_d.x) * q_dir
+                 * exp(-q_r2 * 1.4) * swirlStrength * 0.014;
+        }
+        return q_v;
+    }
+    // Curl of the noise potential: divergence-free flow.
+    float q_e = mix(0.10, 0.42, viscosity * 0.01);
+    float q_c = fluid_potential(q_p, q_timeOff);
+    float q_x = fluid_potential(q_p + vec2(q_e, 0.0), q_timeOff);
+    float q_y = fluid_potential(q_p + vec2(0.0, q_e), q_timeOff);
+    vec2 q_curl = vec2(q_c - q_y, q_x - q_c) / q_e;
+    if (q_m == 0) {
+        vec2 q_dir = fx_dir(flowAngle);
+        vec2 q_perp = vec2(-q_dir.y, q_dir.x);
+        float q_streak = fx_fbm(vec2(dot(q_p, q_perp) * 2.6,
+                                     dot(q_p, q_dir) * 0.35)
+                                + q_timeOff, 4);
+        return q_dir * (0.55 + q_streak * 0.9)
+             + q_perp * (q_streak - 0.5) * 0.55
+             + q_curl * 0.18;
+    }
+    return q_curl;
 }
 vec4 own_effect_main(vec2 uv) {
-    vec2 px = fx_px(uv);
-    vec2 flow = fluid_field(px);
-    if (viscosity > 0.5) {
-        vec2 smoothFlow = fluid_field(px + vec2(flowScale * 0.18, 0.0))
-                        + fluid_field(px - vec2(flowScale * 0.18, 0.0))
-                        + fluid_field(px + vec2(0.0, flowScale * 0.18))
-                        + fluid_field(px - vec2(0.0, flowScale * 0.18));
-        flow = mix(flow, smoothFlow * 0.25, viscosity * 0.01 * 0.75);
-    }
-    int ms = int(floor(mapSource + 0.5));
-    vec4 srcHere = fx_straight(fx_src(uv));
-    if (ms == 1) {
-        float lum = fx_luma(srcHere.rgb);
-        flow *= 0.35 + lum * lumaInfluence * 0.01;
-        flow += fx_dir(flowAngle + 1.5707963) * (lum - 0.5)
-              * lumaInfluence * 0.9;
-    } else if (ms == 2) {
-        float e = 3.0;
-        float gx = fx_luma(fx_straight(fx_src(uv + fx_uv(vec2(e, 0.0)))).rgb)
-                 - fx_luma(fx_straight(fx_src(uv - fx_uv(vec2(e, 0.0)))).rgb);
-        float gy = fx_luma(fx_straight(fx_src(uv + fx_uv(vec2(0.0, e)))).rgb)
-                 - fx_luma(fx_straight(fx_src(uv - fx_uv(vec2(0.0, e)))).rgb);
-        flow += vec2(-gy, gx) * edgeInfluence * 2.4;
-    } else if (ms == 3) {
-        float g = clamp(dot(uv - vec2(0.5), fx_dir(flowAngle)) + 0.5, 0.0, 1.0);
-        flow *= 0.25 + g * 1.5;
-    }
-    vec2 ctr = fx_px(centerPoint);
-    vec2 d = px - ctr;
-    float vortexFall = exp(-pow(length(d) / max(vortexRadius, 1.0), 1.6));
-    vec2 samplePx = px - flow - vec2(displacementX, displacementY);
-    samplePx = ctr + fx_rot(samplePx - ctr,
-                            radians(vortexAmount) * vortexFall);
-    if (rippleAmount > 0.05) {
-        float ph = length(d) / max(rippleScale, 10.0) * 6.2831853
-                 - aurea.time.x * rippleSpeed * 6.2831853;
-        samplePx += normalize(d + vec2(0.001)) * sin(ph) * rippleAmount
-                  * vortexFall;
-    }
-    samplePx -= flow * refraction * 0.006;
-    vec2 suv = own_edge_uv(fx_uv(samplePx), edgeMode);
-    vec4 col;
-    if (blurAmount > 0.25) {
-        int taps = own_taps(qualityMode);
-        vec4 acc = vec4(0.0);
-        for (int i = 0; i < 56; ++i) {
-            if (i >= taps) break;
-            float t = (float(i) + 0.5) / float(taps);
-            float ang = float(i) * 2.39996323;
-            acc += fx_src(own_edge_uv(suv + fx_uv(vec2(cos(ang), sin(ang))
-                                      * blurAmount * sqrt(t)), edgeMode));
-        }
-        col = acc / float(taps);
+    vec2 px = fx_px(uv) + vec2(offsetX, offsetY);
+    vec2 p = px / max(flowScale, 1.0);
+    p *= vec2(100.0 / max(scaleX, 1.0), 100.0 / max(scaleY, 1.0));
+    p = fx_rot(p, -flowAngle * (noiseType < 0.5 ? 0.0 : 1.0));
+    float t = aurea.time.x * flowSpeed;
+    vec2 timeOff;
+    if (looping > 0.5) {
+        float ph = fract(aurea.time.x / max(loopDuration, 0.1)) * 6.2831853;
+        timeOff = vec2(cos(ph), sin(ph)) * (0.35 + flowSpeed * 0.55);
     } else {
-        col = fx_src(suv);
+        timeOff = vec2(t * 0.22, t * 0.13);
     }
-    if (chromaSplit > 0.05) {
-        vec2 off = fx_uv(normalize(flow + vec2(0.001)) * chromaSplit);
-        col.r = fx_src(own_edge_uv(suv + off, edgeMode)).r;
-        col.b = fx_src(own_edge_uv(suv - off, edgeMode)).b;
+    // Semi-Lagrangian backtrace along the velocity field + domain warp.
+    vec2 q = p;
+    int steps = int(clamp(advectionSteps, 1.0, 8.0));
+    float stepLen = flowStrength * 0.01 * 0.34 / float(steps);
+    vec2 vel = vec2(0.0);
+    for (int i = 0; i < 8; ++i) {
+        if (i >= steps) break;
+        vel = fluid_velocity(q, timeOff);
+        q -= vel * stepLen * 2.2;
     }
-    vec4 straight = fx_straight(col);
-    if (causticsAmount > 0.5) {
-        vec2 cp = px / max(causticsScale, 10.0)
-                + fluid_time_offset() * 1.7 + float(seed) * 0.17;
-        float c1 = fx_fbm(cp + vec2(fx_fbm(cp, 3), fx_fbm(cp + 5.2, 3)), 4);
-        float caustic = pow(clamp(1.0 - abs(c1 - 0.52) * 2.4, 0.0, 1.0),
-                            causticsSharpness);
-        straight.rgb += causticsColor.rgb * caustic
-                      * causticsAmount * 0.01 * 0.55
-                      * (0.35 + 0.65 * clamp(fx_luma(straight.rgb), 0.0, 1.0));
+    vec2 warp = vec2(fx_fbm(q + timeOff, 4),
+                     fx_fbm(q + vec2(5.2, 1.3) + timeOff, 4)) - vec2(0.5);
+    vec2 r = q + warp * flowStrength * 0.011;
+    float field = fx_fbm(r + timeOff * 0.6,
+                         int(clamp(detailOctaves, 1.0, 6.0)));
+    float field2 = fx_fbm(r * 2.3 + vec2(9.1, 2.8) - timeOff * 0.4, 4);
+    float map = field * 0.72 + field2 * 0.28;
+    // Partially sharp flow: ridged creases where the field crosses mid.
+    float ridge = 1.0 - abs(map * 2.0 - 1.0);
+    map = mix(map, pow(clamp(ridge, 0.0, 1.0), 1.6), sharpFlow * 0.0075);
+    float con = contrast * 0.01;
+    map = clamp((map - 0.5) * (0.55 + con * 1.9) + 0.5, 0.0, 1.0);
+    map = pow(map, 1.0 / max(mapGamma, 0.05)) * mapBrightness * 0.01;
+    if (invertMap > 0.5) map = 1.0 - clamp(map, 0.0, 1.0);
+    int outMode = int(floor(outputMode + 0.5));
+    vec4 src = fx_src(uv);
+    vec3 result;
+    float alpha = 1.0;
+    vec3 colourised = map < 0.5
+        ? mix(colorLow.rgb, colorMid.rgb, map * 2.0)
+        : mix(colorMid.rgb, colorHigh.rgb, map * 2.0 - 1.0);
+    if (outMode == 0) {
+        result = vec3(clamp(map, 0.0, 1.0));
+    } else if (outMode == 1) {
+        result = mix(vec3(clamp(map, 0.0, 1.0)), colourised,
+                     colorizeAmount * 0.01);
+    } else {
+        vec2 disp = vel * displaceAmount + warp * displaceAmount * 0.7;
+        vec2 duv = uv + fx_uv(disp);
+        vec4 displaced = fx_src(own_edge_uv(duv, edgeMode));
+        if (chromaSplit > 0.05) {
+            vec2 coff = fx_uv(normalize(vel + vec2(0.001)) * chromaSplit);
+            float rr = fx_src(own_edge_uv(duv + coff, edgeMode)).r;
+            float bb = fx_src(own_edge_uv(duv - coff, edgeMode)).b;
+            displaced = vec4(rr, displaced.g, bb, displaced.a);
+        }
+        vec3 dcol = fx_straight(displaced).rgb;
+        if (causticAmount > 0.5) {
+            float ca = pow(clamp(ridge, 0.0, 1.0), 5.0);
+            dcol += causticColor.rgb * ca * causticAmount * 0.01;
+        }
+        if (outMode == 2) {
+            result = dcol;
+            alpha = displaced.a;
+        } else {
+            result = mix(colourised, dcol, imageBlend * 0.01);
+            alpha = max(displaced.a, imageBlend * 0.01);
+        }
     }
-    straight.rgb = mix(straight.rgb,
-                       straight.rgb * tintColor.rgb * 2.2,
-                       tintAmount * 0.01 * 0.55);
-    vec4 outCol = fx_out(straight);
-    return mix(fx_src(uv), outCol, clamp(amount * 0.01, 0.0, 1.0));
+    vec4 outCol = fx_out(vec4(max(result, vec3(0.0)), clamp(alpha, 0.0, 1.0)));
+    return mix(src, outCol, clamp(amount * 0.01, 0.0, 1.0));
 }
 
 float own_master_mode(float q_m) {
@@ -255,45 +290,41 @@ vec4 own_finish(vec4 q_eff, vec2 q_uv) {
     vec4 q_src = fx_src(q_uv);
     vec4 q_base = fx_straight(q_src);
     vec4 q_c = fx_straight(q_eff);
-    if (bloomAmount > 0.5 && bloomRadius > 0.5) {
-        float q_th = bloomThreshold * 0.01;
-        vec4 q_b = fx_bright(q_eff, q_th, 0.25);
-        q_b += fx_bright(fx_src(q_uv + fx_uv(vec2(bloomRadius, 0.0))), q_th, 0.25);
-        q_b += fx_bright(fx_src(q_uv - fx_uv(vec2(bloomRadius, 0.0))), q_th, 0.25);
-        q_b += fx_bright(fx_src(q_uv + fx_uv(vec2(0.0, bloomRadius))), q_th, 0.25);
-        q_b += fx_bright(fx_src(q_uv - fx_uv(vec2(0.0, bloomRadius))), q_th, 0.25);
-        q_c.rgb += (q_b.rgb / 5.0) * (bloomAmount * 0.01);
+    if (bloomAmount > 0.5) {
+        vec4 q_acc = vec4(0.0);
+        float q_wsum = 0.0;
+        for (int q_i = 0; q_i < 16; ++q_i) {
+            float q_t = (float(q_i) + 0.5) / 16.0;
+            float q_a = float(q_i) * 2.39996323;
+            vec2 q_off = fx_uv(vec2(cos(q_a), sin(q_a)) * bloomRadius * sqrt(q_t));
+            float q_w = exp(-2.4 * q_t);
+            q_acc += fx_bright(fx_src(q_uv + q_off), bloomThreshold * 0.01, 0.35) * q_w;
+            q_wsum += q_w;
+        }
+        q_c.rgb += (q_acc.rgb / max(q_wsum, 1e-5)) * (bloomAmount * 0.01);
     }
-    float q_temp = gradeTemperature * 0.01;
-    float q_tint = gradeTint * 0.01;
-    q_c.rgb *= vec3(1.0 + q_temp * 0.35, 1.0 - q_tint * 0.22, 1.0 - q_temp * 0.35);
+    q_c.rgb *= vec3(1.0 + gradeTemperature * 0.003,
+                    1.0 - gradeTint * 0.0022,
+                    1.0 - gradeTemperature * 0.003);
     q_c.rgb *= gradeBrightness * 0.01;
-    q_c.rgb = (q_c.rgb - vec3(0.18)) * (gradeContrast * 0.01) + vec3(0.18);
     q_c.rgb = pow(max(q_c.rgb, vec3(0.0)), vec3(1.0 / max(gradeGamma, 0.05)));
-    q_c.rgb = own_sat(q_c.rgb, gradeSaturation * 0.01);
+    q_c.rgb = (q_c.rgb - vec3(0.18)) * (gradeContrast * 0.01) + vec3(0.18);
+    q_c.rgb = own_sat(max(q_c.rgb, vec3(0.0)), gradeSaturation * 0.01);
     if (abs(gradeHue) > 0.001) {
         vec3 q_hsv = fx_rgb2hsv(max(q_c.rgb, vec3(0.0)));
         q_hsv.x = fract(q_hsv.x + gradeHue / 6.2831853);
         q_c.rgb = fx_hsv2rgb(q_hsv);
     }
-    if (pulseAmount > 0.5) {
-        float q_p = sin(aurea.time.x * pulseSpeed * 6.2831853 + fx_hash1(seed) * 6.2831853);
-        q_c.rgb *= 1.0 + q_p * (pulseAmount * 0.01) * 0.45;
-    }
     if (vignetteAmount > 0.5) {
-        float q_d = length(q_uv - vec2(0.5)) * 1.4142;
-        float q_r = vignetteRadius * 0.01;
-        float q_v = smoothstep(q_r, q_r + max(vignetteSoftness * 0.01, 0.01), q_d);
-        q_c.rgb *= 1.0 - q_v * (vignetteAmount * 0.01);
+        float q_d = length((q_uv - vec2(0.5)) * vec2(1.0, 0.82)) * 1.55;
+        q_c.rgb *= 1.0 - smoothstep(vignetteRadius * 0.01, vignetteRadius * 0.01 + 0.65, q_d) * (vignetteAmount * 0.01);
     }
     if (grainAmount > 0.5) {
-        float q_frame = grainAnimated > 0.5 ? floor(aurea.time.x * 24.0) : 0.0;
-        vec2 q_cell = floor(fx_px(q_uv) / max(grainSize, 0.25));
-        float q_g = fx_hash(q_cell + vec2(seed, q_frame * 13.7));
-        float q_g2 = fx_hash(q_cell * 1.31 + vec2(q_frame * 7.1, seed));
-        vec3 q_grain = vec3(q_g, mix(q_g, q_g2, 0.5), q_g2) - vec3(0.5);
-        q_c.rgb += q_grain * (grainAmount * 0.01) * 0.35
-                 * (0.35 + 0.65 * (1.0 - clamp(fx_luma(q_c.rgb), 0.0, 1.0)));
+        float q_frame = floor(aurea.time.x * 24.0);
+        vec2 q_cell = floor(fx_px(q_uv) / max(grainSize, 0.3));
+        float q_g = fx_hash(q_cell + vec2(seed, q_frame * 13.7)) - 0.5;
+        float q_lum = clamp(fx_luma(q_c.rgb), 0.0, 1.0);
+        q_c.rgb += q_g * (grainAmount * 0.01) * 0.30 * (0.35 + 0.65 * (1.0 - q_lum));
     }
     float q_mix = clamp(masterMix * 0.01, 0.0, 1.0);
     vec3 q_blended = fx_blend(q_base.rgb, max(q_c.rgb, vec3(0.0)),

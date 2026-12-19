@@ -162,92 +162,245 @@ float ob_reflect(float q_x, float q_lo, float q_hi) {
     float q_t = mod(q_x - q_lo, q_w * 2.0);
     return q_lo + mix(q_t, q_w * 2.0 - q_t, step(q_w, q_t));
 }
-vec2 pb_bezier(float q_t) {
-    float u = 1.0 - q_t;
-    return u * u * u * pathPoint1 + 3.0 * u * u * q_t * pathPoint2
-         + 3.0 * u * q_t * q_t * pathPoint3 + q_t * q_t * q_t * pathPoint4;
+vec2 pb_bez(vec2 q_p0, vec2 q_p1, vec2 q_p2, vec2 q_p3, float q_t) {
+    float q_u = 1.0 - q_t;
+    return q_u * q_u * q_u * q_p0 + 3.0 * q_u * q_u * q_t * q_p1
+         + 3.0 * q_u * q_t * q_t * q_p2 + q_t * q_t * q_t * q_p3;
 }
-vec2 pb_tangent(float q_t) {
-    float u = 1.0 - q_t;
-    vec2 d = 3.0 * u * u * (pathPoint2 - pathPoint1)
-           + 6.0 * u * q_t * (pathPoint3 - pathPoint2)
-           + 3.0 * q_t * q_t * (pathPoint4 - pathPoint3);
-    return normalize(d + vec2(1e-6));
+vec2 pb_bez_d(vec2 q_p0, vec2 q_p1, vec2 q_p2, vec2 q_p3, float q_t) {
+    float q_u = 1.0 - q_t;
+    return 3.0 * q_u * q_u * (q_p1 - q_p0) + 6.0 * q_u * q_t * (q_p2 - q_p1)
+         + 3.0 * q_t * q_t * (q_p3 - q_p2);
 }
-vec4 aurea_main(vec2 uv) {
-    // Closest point on the bezier (24 samples).
-    float bestD = 1e9; float bestT = 0.0; vec2 bestP = pathPoint1;
-    for (int i = 0; i <= 24; ++i) {
-        float t = float(i) / 24.0;
-        vec2 p = pb_bezier(t);
-        float d = length(fx_px(uv - p));
-        if (d < bestD) { bestD = d; bestT = t; bestP = p; }
+vec4 ob_effect_main(vec2 uv) {
+    vec2 q_px = fx_px(uv);
+    vec2 q_dim = max(aurea.region.zw, vec2(1.0));
+    vec2 q_p0 = pathPoint1 * q_dim;
+    vec2 q_p1 = pathPoint2 * q_dim;
+    vec2 q_p2 = pathPoint3 * q_dim;
+    vec2 q_p3 = pathPoint4 * q_dim;
+    vec4 q_src = fx_src(uv);
+    // Nearest point on the curve: coarse search + two refinement rounds.
+    float q_best_t = 0.0;
+    float q_best_d2 = 1e18;
+    for (int q_i = 0; q_i <= 20; ++q_i) {
+        float q_t = float(q_i) / 20.0;
+        vec2 q_d = q_px - pb_bez(q_p0, q_p1, q_p2, q_p3, q_t);
+        float q_d2 = dot(q_d, q_d);
+        if (q_d2 < q_best_d2) { q_best_d2 = q_d2; q_best_t = q_t; }
     }
-    float phase = pathOffset * 0.01;
-    if (animatePath > 0.5) phase += aurea.time.x * animateSpeed;
-    float flowT = fract(bestT + phase);
-    vec2 tangent = pb_tangent(bestT);
-    int dm = int(floor(directionMode + 0.5));
-    vec2 dir;
-    if (dm == 1) dir = normalize(bestP - uv + vec2(1e-6));
-    else if (dm == 2) dir = normalize(uv - bestP + vec2(1e-6));
-    else if (dm == 3) dir = fx_dir(customAngle);
-    else dir = tangent;
-    if (reverseDirection > 0.5) dir = -dir;
-    // Strength: distance falloff, taper, luma/alpha influence.
-    float distK = exp(-pow(bestD / max(pathInfluence, 1.0), falloff) * 1.8);
-    float taper = mix(1.0 - taperStart * 0.01, 1.0,
-                      smoothstep(0.0, 0.35, flowT))
-                * mix(1.0, 1.0 - taperEnd * 0.01,
-                      smoothstep(0.65, 1.0, flowT));
-    vec4 src = fx_src(uv);
-    vec4 srcS = fx_straight(src);
-    float lum = fx_luma(srcS.rgb);
-    float speedK = 1.0 + speedMapAmount * 0.01 * (lum - 0.5) * 1.6
-                 + lumaInfluence * 0.01 * (lum - 0.5);
-    float alphaK = mix(1.0, src.a, alphaInfluence * 0.01);
-    float len = blurLength * (blurAmount * 0.01) * distK * taper
-              * max(speedK, 0.05) * alphaK;
-    int taps = ob_taps(quality);
-    vec4 acc = vec4(0.0); float wsum = 0.0;
-    float gamma = max(blurGamma, 0.1);
-    for (int i = 0; i < 64; ++i) {
-        if (i >= taps) break;
-        float tt = taps > 1 ? float(i) / float(taps - 1) : 0.5;
-        float off = (tt - 0.5) * len;
-        float w = exp(-pow(abs(tt - 0.5) * 2.0, 2.0)
-                      * (2.2 - centerWeight * 0.014));
-        vec2 jit = (fx_hash2(vec2(float(i), float(seed))) - 0.5)
-                 * jitterAmount;
-        vec2 sUv = uv + fx_uv(dir * off + jit);
-        vec4 s = fx_src(sUv);
-        if (chromaticAmount > 0.1) {
-            vec2 cOff = fx_uv(dir * chromaticAmount * (tt - 0.5) * 2.0);
-            vec4 sr = fx_src(sUv + cOff);
-            vec4 sb = fx_src(sUv - cOff);
-            s = vec4(sr.r, s.g, sb.b, s.a);
+    float q_step = 0.05;
+    for (int q_r = 0; q_r < 2; ++q_r) {
+        for (int q_k = -2; q_k <= 2; ++q_k) {
+            float q_t = clamp(q_best_t + float(q_k) * q_step * 0.5, 0.0, 1.0);
+            vec2 q_d = q_px - pb_bez(q_p0, q_p1, q_p2, q_p3, q_t);
+            float q_d2 = dot(q_d, q_d);
+            if (q_d2 < q_best_d2) { q_best_d2 = q_d2; q_best_t = q_t; }
         }
-        float hi = 1.0 + highlightBoost * 0.01
-                 * smoothstep(0.55, 1.0, fx_luma(s.rgb));
-        vec3 rgb = pow(max(s.rgb, vec3(0.0)), vec3(gamma)) * hi;
-        acc += vec4(rgb, pow(max(s.a, 0.0), gamma)) * w;
-        wsum += w;
+        q_step *= 0.25;
     }
-    vec4 blurred = acc / max(wsum, 1e-5);
-    blurred.rgb = pow(max(blurred.rgb, vec3(0.0)), vec3(1.0 / gamma));
-    blurred.a = pow(clamp(blurred.a, 0.0, 1.0), 1.0 / gamma);
-    // Edge protection: keep sharp where alpha edge is strong.
-    float edge = clamp(abs(src.a - blurred.a) * 2.5, 0.0, 1.0);
-    vec4 col = mix(blurred, src, edge * edgeProtect * 0.01);
-    if (noiseAmount > 0.5) {
-        vec4 st = fx_straight(col);
-        float n = fx_hash(fx_px(uv) + vec2(float(seed),
-                          floor(aurea.time.x * 24.0) * 3.1));
-        st.rgb += (n - 0.5) * noiseAmount * 0.01 * 0.3
-                * clamp(len / 160.0, 0.0, 1.0);
-        col = fx_out(st);
+    float q_t = q_best_t;
+    vec2 q_near = pb_bez(q_p0, q_p1, q_p2, q_p3, q_t);
+    float q_dist = length(q_px - q_near);
+    vec2 q_tan_raw = pb_bez_d(q_p0, q_p1, q_p2, q_p3, q_t);
+    float q_speed = max(length(q_tan_raw), 1.0);
+    vec2 q_tan = q_tan_raw / q_speed;
+    // Smoothing: blend tangent with neighbours along the path so sharp
+    // direction changes in the field soften.
+    float q_sm = clamp(smoothing * 0.01, 0.0, 1.0);
+    if (q_sm > 0.001) {
+        float q_delta = 0.02 + 0.20 * q_sm;
+        vec2 q_ta = pb_bez_d(q_p0, q_p1, q_p2, q_p3, clamp(q_t - q_delta, 0.0, 1.0));
+        vec2 q_tb = pb_bez_d(q_p0, q_p1, q_p2, q_p3, clamp(q_t + q_delta, 0.0, 1.0));
+        vec2 q_avg = q_ta / max(length(q_ta), 1.0) + q_tb / max(length(q_tb), 1.0);
+        if (length(q_avg) > 0.001) {
+            q_tan = normalize(mix(q_tan, normalize(q_avg), q_sm * 0.85));
+        }
     }
-    // Stash blur length in a spare way for pass 2: alpha is untouched;
-    // pass 2 recomputes the path distance itself.
-    return col;
+    vec2 q_nrm = vec2(-q_tan.y, q_tan.x);
+    float q_signed = dot(q_px - q_near, q_nrm);
+    int q_dmode = int(floor(blurDirection + 0.5));
+    vec2 q_dir = q_tan;
+    float q_sign = 1.0;
+    if (q_dmode == 1) { q_dir = -q_tan; q_sign = -1.0; }
+    if (q_dmode >= 2) {
+        vec2 q_rad = q_dist > 0.5 ? (q_px - q_near) / q_dist : q_nrm;
+        q_dir = q_dmode == 2 ? -q_rad : q_rad;
+    }
+    // Blur amount along the path: Start -> End inside the Offset window.
+    float q_t0 = offsetStart * 0.01;
+    float q_t1 = max(offsetEnd * 0.01, q_t0 + 0.001);
+    float q_u = clamp((q_t - q_t0) / (q_t1 - q_t0), 0.0, 1.0);
+    float q_amt = mix(blurStart, blurEnd, pow(q_u, max(blurGamma, 0.05))) * 0.01;
+    float q_ws = max(windowSoftness * 0.005, 0.001);
+    float q_window = smoothstep(q_t0 - q_ws, q_t0, q_t)
+                   * (1.0 - smoothstep(q_t1, q_t1 + q_ws, q_t));
+    float q_r = max(falloffRadius, 1.0);
+    float q_soft = clamp(falloffSoftness * 0.01, 0.0, 1.0);
+    float q_fall = 1.0 - smoothstep(q_r * (1.0 - q_soft * 0.92), q_r, q_dist);
+    float q_len = blurLength * q_amt * q_window * q_fall;
+    vec4 q_result = q_src;
+    if (q_len > 0.75) {
+        int q_qtaps = ob_taps(quality);
+        int q_taps = q_qtaps;
+        if (dynamicSampling > 0.5) {
+            // Dynamic Sampling: tap count follows blur length so sample
+            // density (spacing in px) stays consistent.
+            q_taps = int(clamp(floor(q_len / max(sampleSpacing, 1.0)) + 1.0,
+                               8.0, float(q_qtaps)));
+        }
+        int q_mode = int(floor(blurMode + 0.5));
+        int q_prof = int(floor(sampleProfile + 0.5));
+        float q_thr = clamp(alphaThreshold * 0.01, 0.0, 0.95);
+        vec2 q_melt_vec = fx_dir(meltAngle);
+        float q_droop = meltAmount * 0.01
+                      * (q_mode == 2 ? 1.0 : (q_mode == 1 ? 0.22 : 0.0));
+        vec3 q_acc = vec3(0.0);
+        vec3 q_wsum = vec3(0.0);
+        float q_acc_a = 0.0;
+        float q_wsum_a = 0.0;
+        for (int q_i = 0; q_i < 64; ++q_i) {
+            if (q_i >= q_taps) break;
+            float q_f = q_taps > 1 ? float(q_i) / float(q_taps - 1) : 0.5;
+            float q_s = q_f - 0.5 + shutterCenter * 0.005;
+            if (abs(flowSpeed) > 0.01) {
+                q_s = fract(q_f + aurea.time.x * flowSpeed * 0.01) - 0.5
+                    + shutterCenter * 0.005;
+            }
+            float q_w = 1.0;
+            if (q_prof == 1) q_w = exp(-5.0 * (q_f - 0.5) * (q_f - 0.5));
+            else if (q_prof == 2) q_w = pow(1.0 - q_f, 1.6) + 0.04;
+            else if (q_prof == 3) q_w = pow(q_f, 1.6) + 0.04;
+            else if (q_prof == 4) q_w = 1.0 - abs(q_f - 0.5) * 1.7;
+            vec2 q_pos;
+            if (q_dmode <= 1) {
+                // Sample along the curve itself, keeping the pixel's
+                // normal offset, so streaks bend with the path.
+                float q_tt = q_t + q_sign * q_s * q_len / q_speed;
+                float q_tc = clamp(q_tt, 0.0, 1.0);
+                vec2 q_ct = pb_bez_d(q_p0, q_p1, q_p2, q_p3, q_tc);
+                vec2 q_ctn = q_ct / max(length(q_ct), 1.0);
+                vec2 q_cn = vec2(-q_ctn.y, q_ctn.x);
+                q_pos = pb_bez(q_p0, q_p1, q_p2, q_p3, q_tc)
+                      + q_cn * q_signed
+                      + q_ctn * (q_tt - q_tc) * q_speed;
+            } else {
+                q_pos = q_px + q_dir * q_s * q_len;
+            }
+            if (q_droop > 0.001) {
+                q_pos -= q_melt_vec * q_droop * q_len
+                       * (0.16 + q_s * q_s * 1.1);
+            }
+            if (turbulence > 0.5) {
+                vec2 q_tp = q_pos / max(turbulenceScale, 4.0)
+                          + vec2(seed * 0.013, seed * 0.007)
+                          + vec2(aurea.time.x * flowSpeed * 0.002, 0.0);
+                float q_n1 = fx_fbm(q_tp, 3) - 0.5;
+                float q_n2 = fx_fbm(q_tp + vec2(17.3, 9.1), 3) - 0.5;
+                float q_ta = turbulence * 0.01 * q_len * 0.55;
+                q_pos += vec2(-q_dir.y, q_dir.x) * q_n1 * q_ta
+                       + q_dir * q_n2 * q_ta * 0.6;
+            }
+            vec4 q_c = fx_src(ob_edge_uv(fx_uv(q_pos), edgeMode));
+            float q_wa = q_w;
+            vec3 q_rgb;
+            if (q_mode == 0) {
+                q_rgb = q_c.rgb;
+                q_acc_a += q_c.a * q_w;
+            } else if (q_mode == 3) {
+                float q_l = fx_luma(fx_straight(q_c).rgb);
+                q_wa = q_w * (0.12 + pow(q_l, 2.0) * 2.4) * q_c.a;
+                q_rgb = fx_straight(q_c).rgb;
+                q_acc_a += q_c.a * q_w;
+            } else {
+                // Smear / Melt: alpha-weighted, ignores opacity.
+                float q_aw = pow(clamp((q_c.a - q_thr) / max(1.0 - q_thr, 0.05),
+                                       0.0, 1.0), 1.4);
+                q_wa = q_w * q_aw;
+                q_rgb = fx_straight(q_c).rgb;
+                q_acc_a += q_aw * q_w;
+            }
+            float q_ca = clamp(chromaticFringe / 24.0, 0.0, 1.6);
+            vec3 q_w3 = q_wa * max(vec3(1.0) + q_ca * q_s * vec3(1.6, 0.0, -1.6),
+                                   vec3(0.04));
+            q_acc += q_rgb * q_w3;
+            q_wsum += q_w3;
+            q_wsum_a += q_w;
+        }
+        vec3 q_col = q_acc / max(q_wsum, vec3(1e-5));
+        float q_alpha;
+        if (q_mode == 1 || q_mode == 2) {
+            q_alpha = smoothstep(0.015, 0.22, q_acc_a / max(q_wsum_a, 1e-5));
+        } else {
+            q_alpha = clamp(q_acc_a / max(q_wsum_a, 1e-5), 0.0, 1.0);
+        }
+        if (q_mode == 3) q_col *= 1.25;
+        q_col = ob_sat(q_col, streakSaturation * 0.01);
+        if (preserveAlpha > 0.5) q_alpha = q_src.a;
+        vec4 q_blur = vec4(max(q_col, vec3(0.0)) * q_alpha, q_alpha);
+        float q_k = smoothstep(0.0, 26.0, q_len);
+        q_result = mix(q_src, q_blur, q_k);
+    }
+    if (showPath > 0.5) {
+        float q_line = 1.0 - smoothstep(pathWidth * 0.5, pathWidth, q_dist);
+        float q_m0 = 1.0 - smoothstep(pathWidth * 2.2, pathWidth * 3.0,
+                                      length(q_px - q_p0));
+        float q_m1 = 1.0 - smoothstep(pathWidth * 2.2, pathWidth * 3.0,
+                                      length(q_px - q_p3));
+        float q_show = max(q_line, max(q_m0, q_m1));
+        vec4 q_guide = vec4(pathColor.rgb, 1.0);
+        q_result = mix(q_result, q_guide, q_show * 0.92);
+    }
+    return q_result;
 }
+
+vec4 ob_finish(vec4 q_eff, vec2 q_uv) {
+    vec4 q_src = fx_src(q_uv);
+    vec4 q_base = fx_straight(q_src);
+    vec4 q_c = fx_straight(q_eff);
+    if (bloomAmount > 0.5 && bloomRadius > 0.5) {
+        float q_th = bloomThreshold * 0.01;
+        vec4 q_b = fx_bright(q_eff, q_th, 0.25);
+        q_b += fx_bright(fx_src(q_uv + fx_uv(vec2(bloomRadius, 0.0))), q_th, 0.25);
+        q_b += fx_bright(fx_src(q_uv - fx_uv(vec2(bloomRadius, 0.0))), q_th, 0.25);
+        q_b += fx_bright(fx_src(q_uv + fx_uv(vec2(0.0, bloomRadius))), q_th, 0.25);
+        q_b += fx_bright(fx_src(q_uv - fx_uv(vec2(0.0, bloomRadius))), q_th, 0.25);
+        q_c.rgb += (q_b.rgb / 5.0) * (bloomAmount * 0.01);
+    }
+    float q_temp = gradeTemperature * 0.01;
+    float q_tint = gradeTint * 0.01;
+    q_c.rgb *= vec3(1.0 + q_temp * 0.35, 1.0 - q_tint * 0.22, 1.0 - q_temp * 0.35);
+    q_c.rgb *= gradeBrightness * 0.01;
+    q_c.rgb = (q_c.rgb - vec3(0.18)) * (gradeContrast * 0.01) + vec3(0.18);
+    q_c.rgb = pow(max(q_c.rgb, vec3(0.0)), vec3(1.0 / max(gradeGamma, 0.05)));
+    q_c.rgb = ob_sat(q_c.rgb, gradeSaturation * 0.01);
+    if (abs(gradeHue) > 0.001) q_c.rgb = ob_hue(q_c.rgb, gradeHue);
+    if (pulseAmount > 0.5) {
+        float q_p = sin(aurea.time.x * pulseSpeed * 6.2831853
+                        + fx_hash1(seed) * 6.2831853);
+        q_c.rgb *= 1.0 + q_p * (pulseAmount * 0.01) * 0.45;
+    }
+    if (vignetteAmount > 0.5) {
+        float q_d = length(q_uv - vec2(0.5)) * 1.4142;
+        float q_r = vignetteRadius * 0.01;
+        float q_soft = max(vignetteSoftness * 0.01, 0.01);
+        q_c.rgb *= 1.0 - smoothstep(q_r, q_r + q_soft, q_d) * (vignetteAmount * 0.01);
+    }
+    if (grainAmount > 0.5) {
+        float q_frame = grainAnimated > 0.5 ? floor(aurea.time.x * 24.0) : 0.0;
+        vec2 q_cell = floor(fx_px(q_uv) / max(grainSize, 0.25));
+        float q_g = fx_hash(q_cell + vec2(seed, q_frame * 13.7));
+        float q_g2 = fx_hash(q_cell * 1.31 + vec2(q_frame * 7.1, seed));
+        vec3 q_grain = vec3(q_g, mix(q_g, q_g2, 0.5), q_g2) - vec3(0.5);
+        q_c.rgb += q_grain * (grainAmount * 0.01) * 0.35
+                 * (0.35 + 0.65 * (1.0 - clamp(fx_luma(q_c.rgb), 0.0, 1.0)));
+    }
+    float q_mix = clamp(masterMix * 0.01, 0.0, 1.0);
+    vec3 q_blended = fx_blend(q_base.rgb, max(q_c.rgb, vec3(0.0)),
+                              ob_blend_mode(masterBlendMode));
+    vec3 q_col = mix(q_base.rgb, q_blended, q_mix);
+    float q_a = mix(q_src.a, q_c.a, q_mix);
+    if (masterBlendMode > 0.5) q_a = max(q_src.a, q_c.a * q_mix);
+    return fx_out(vec4(max(q_col, vec3(0.0)), clamp(q_a, 0.0, 1.0)));
+}
+vec4 aurea_main(vec2 uv) { return ob_finish(ob_effect_main(uv), uv); }

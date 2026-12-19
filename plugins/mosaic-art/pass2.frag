@@ -111,6 +111,7 @@ float fx_voronoi(vec2 q_p, out vec2 q_id, out float q_edge) {
 }
 
 vec4 aurea_main(vec2 uv) {
+    if (glowAmount < 0.01) return vec4(0.0);
     vec4 q_blur = fx_blur_tex(fxa, uv, glowRadius, int(glowQuality + 0.5));
     vec4 q_bright = fx_bright(q_blur, glowThreshold * 0.01,
                               0.02 + glowSoftness * 0.006);

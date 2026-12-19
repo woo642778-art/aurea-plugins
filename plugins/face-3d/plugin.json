@@ -1,0 +1,665 @@
+{
+  "aureaPlugin": 3.1,
+  "id": "community.nataworkstudio.face-3d",
+  "version": "1.0.0",
+  "author": "aurea-plugins (independent implementation)",
+  "name": {
+    "en": "Face 3D",
+    "pt-BR": "Face 3D"
+  },
+  "description": {
+    "en": "Brings a portrait photo to life: face-oval depth model plus image depth, parallax head turn and nod, normal-based relighting with key/fill/rim, background separation and depth/normal views. Shader approximation with no AI model and no mesh. Independent counterpart of the Nataworkstudio tool \"Face 3D\" for AUREA, written from scratch (own maths, presets and look; no original code, presets or assets). Not affiliated with or endorsed by Nataworkstudio.",
+    "pt-BR": "Brings a portrait photo to life: face-oval depth model plus image depth, parallax head turn and nod, normal-based relighting with key/fill/rim, background separation and depth/normal views. Shader approximation with no AI model and no mesh. Equivalente independente da ferramenta \"Face 3D\" (Nataworkstudio) para o AUREA, escrito do zero. Sem vinculo com Nataworkstudio."
+  },
+  "category": "Natawork 3D",
+  "kind": "shader",
+  "params": [
+    {
+      "id": "faceCenter",
+      "type": "point",
+      "label": "Face Center",
+      "default": [
+        0.5,
+        0.42
+      ]
+    },
+    {
+      "id": "faceWidth",
+      "type": "float",
+      "label": "Face Width (%)",
+      "default": 46,
+      "min": 10,
+      "max": 100
+    },
+    {
+      "id": "faceHeight",
+      "type": "float",
+      "label": "Face Height (%)",
+      "default": 62,
+      "min": 10,
+      "max": 120
+    },
+    {
+      "id": "headTurn",
+      "type": "float",
+      "label": "Head Turn (deg)",
+      "default": 0,
+      "min": -45,
+      "max": 45
+    },
+    {
+      "id": "headNod",
+      "type": "float",
+      "label": "Head Nod (deg)",
+      "default": 0,
+      "min": -35,
+      "max": 35
+    },
+    {
+      "id": "headTilt",
+      "type": "float",
+      "label": "Head Tilt (deg)",
+      "default": 0,
+      "min": -30,
+      "max": 30
+    },
+    {
+      "id": "autoAnimate",
+      "type": "bool",
+      "label": "Auto Animate Head",
+      "default": true
+    },
+    {
+      "id": "animateSpeed",
+      "type": "float",
+      "label": "Animate Speed (Hz)",
+      "default": 0.12,
+      "min": 0,
+      "max": 2
+    },
+    {
+      "id": "animateRange",
+      "type": "float",
+      "label": "Animate Range (deg)",
+      "default": 12,
+      "min": 0,
+      "max": 40
+    },
+    {
+      "id": "depthAmount",
+      "type": "float",
+      "label": "Depth Amount (%)",
+      "default": 80,
+      "min": 0,
+      "max": 200
+    },
+    {
+      "id": "depthMode",
+      "type": "enum",
+      "label": "Depth Mode",
+      "options": [
+        "Face Model",
+        "Image Depth",
+        "Model + Image",
+        "Luminance"
+      ],
+      "default": 2
+    },
+    {
+      "id": "depthContrast",
+      "type": "float",
+      "label": "Depth Contrast (%)",
+      "default": 115,
+      "min": 20,
+      "max": 300
+    },
+    {
+      "id": "noseHeight",
+      "type": "float",
+      "label": "Nose Height (%)",
+      "default": 70,
+      "min": 0,
+      "max": 200
+    },
+    {
+      "id": "cheekHeight",
+      "type": "float",
+      "label": "Cheek Height (%)",
+      "default": 45,
+      "min": 0,
+      "max": 200
+    },
+    {
+      "id": "browHeight",
+      "type": "float",
+      "label": "Brow Height (%)",
+      "default": 35,
+      "min": 0,
+      "max": 200
+    },
+    {
+      "id": "chinHeight",
+      "type": "float",
+      "label": "Chin Height (%)",
+      "default": 30,
+      "min": 0,
+      "max": 200
+    },
+    {
+      "id": "parallaxAmount",
+      "type": "float",
+      "label": "Parallax Amount (px)",
+      "default": 60,
+      "min": 0,
+      "max": 300
+    },
+    {
+      "id": "edgeSoftness",
+      "type": "float",
+      "label": "Edge Softness (%)",
+      "default": 40,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "backgroundBlur",
+      "type": "float",
+      "label": "Background Blur (px)",
+      "default": 18,
+      "min": 0,
+      "max": 120
+    },
+    {
+      "id": "backgroundDarken",
+      "type": "float",
+      "label": "Background Darken (%)",
+      "default": 25,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "backgroundSaturation",
+      "type": "float",
+      "label": "Background Saturation (%)",
+      "default": 70,
+      "min": 0,
+      "max": 200
+    },
+    {
+      "id": "removeBackground",
+      "type": "bool",
+      "label": "Remove Background",
+      "default": false
+    },
+    {
+      "id": "relightAmount",
+      "type": "float",
+      "label": "Relight Amount (%)",
+      "default": 45,
+      "min": 0,
+      "max": 150
+    },
+    {
+      "id": "keyLightPosition",
+      "type": "point",
+      "label": "Key Light Position",
+      "default": [
+        0.72,
+        0.3
+      ]
+    },
+    {
+      "id": "keyLightColor",
+      "type": "color",
+      "label": "Key Light Color",
+      "default": "#FFE7C4"
+    },
+    {
+      "id": "keyIntensity",
+      "type": "float",
+      "label": "Key Intensity (%)",
+      "default": 80,
+      "min": 0,
+      "max": 250
+    },
+    {
+      "id": "fillLightColor",
+      "type": "color",
+      "label": "Fill Light Color",
+      "default": "#B9D2FF"
+    },
+    {
+      "id": "fillIntensity",
+      "type": "float",
+      "label": "Fill Intensity (%)",
+      "default": 35,
+      "min": 0,
+      "max": 200
+    },
+    {
+      "id": "rimLightColor",
+      "type": "color",
+      "label": "Rim Light Color",
+      "default": "#FFFFFF"
+    },
+    {
+      "id": "rimIntensity",
+      "type": "float",
+      "label": "Rim Intensity (%)",
+      "default": 40,
+      "min": 0,
+      "max": 250
+    },
+    {
+      "id": "specularAmount",
+      "type": "float",
+      "label": "Specular (%)",
+      "default": 25,
+      "min": 0,
+      "max": 150
+    },
+    {
+      "id": "specularSharpness",
+      "type": "float",
+      "label": "Specular Sharpness",
+      "default": 28,
+      "min": 2,
+      "max": 128
+    },
+    {
+      "id": "skinSmooth",
+      "type": "float",
+      "label": "Skin Smooth (%)",
+      "default": 20,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "eyeSparkle",
+      "type": "float",
+      "label": "Eye Sparkle (%)",
+      "default": 30,
+      "min": 0,
+      "max": 150
+    },
+    {
+      "id": "viewMode",
+      "type": "enum",
+      "label": "View",
+      "options": [
+        "Result",
+        "Depth Map",
+        "Normals",
+        "Split Compare"
+      ],
+      "default": 0
+    },
+    {
+      "id": "amount",
+      "type": "float",
+      "label": "Amount (%)",
+      "default": 100,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "seed",
+      "type": "int",
+      "label": "Random Seed",
+      "default": 3,
+      "min": 0,
+      "max": 100000
+    },
+    {
+      "id": "gradeBrightness",
+      "type": "float",
+      "label": "Grade: Brightness (%)",
+      "default": 100,
+      "min": 0,
+      "max": 300
+    },
+    {
+      "id": "gradeContrast",
+      "type": "float",
+      "label": "Grade: Contrast (%)",
+      "default": 100,
+      "min": 0,
+      "max": 300
+    },
+    {
+      "id": "gradeSaturation",
+      "type": "float",
+      "label": "Grade: Saturation (%)",
+      "default": 100,
+      "min": 0,
+      "max": 300
+    },
+    {
+      "id": "gradeHue",
+      "type": "angle",
+      "label": "Grade: Hue Shift",
+      "default": 0,
+      "min": -360,
+      "max": 360
+    },
+    {
+      "id": "gradeGamma",
+      "type": "float",
+      "label": "Grade: Gamma",
+      "default": 1.0,
+      "min": 0.2,
+      "max": 3
+    },
+    {
+      "id": "gradeTemperature",
+      "type": "float",
+      "label": "Grade: Temperature (%)",
+      "default": 0,
+      "min": -100,
+      "max": 100
+    },
+    {
+      "id": "gradeTint",
+      "type": "float",
+      "label": "Grade: Tint G-M (%)",
+      "default": 0,
+      "min": -100,
+      "max": 100
+    },
+    {
+      "id": "bloomAmount",
+      "type": "float",
+      "label": "Finish Bloom (%)",
+      "default": 0,
+      "min": 0,
+      "max": 300
+    },
+    {
+      "id": "bloomRadius",
+      "type": "float",
+      "label": "Finish Bloom Radius (px)",
+      "default": 36,
+      "min": 0,
+      "max": 300
+    },
+    {
+      "id": "bloomThreshold",
+      "type": "float",
+      "label": "Finish Bloom Threshold (%)",
+      "default": 60,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "grainAmount",
+      "type": "float",
+      "label": "Film Grain (%)",
+      "default": 0,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "grainSize",
+      "type": "float",
+      "label": "Grain Size (px)",
+      "default": 1.5,
+      "min": 0.5,
+      "max": 8
+    },
+    {
+      "id": "grainAnimated",
+      "type": "bool",
+      "label": "Animated Grain",
+      "default": true
+    },
+    {
+      "id": "vignetteAmount",
+      "type": "float",
+      "label": "Vignette (%)",
+      "default": 0,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "vignetteRadius",
+      "type": "float",
+      "label": "Vignette Radius (%)",
+      "default": 68,
+      "min": 5,
+      "max": 150
+    },
+    {
+      "id": "vignetteSoftness",
+      "type": "float",
+      "label": "Vignette Softness (%)",
+      "default": 45,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "masterBlendMode",
+      "type": "enum",
+      "label": "Master Blend Mode",
+      "options": [
+        "Normal",
+        "Add",
+        "Screen",
+        "Overlay",
+        "Soft Light",
+        "Lighten",
+        "Multiply"
+      ],
+      "default": 0
+    },
+    {
+      "id": "masterMix",
+      "type": "float",
+      "label": "Master Mix With Original (%)",
+      "default": 100,
+      "min": 0,
+      "max": 100
+    }
+  ],
+  "presets": [
+    {
+      "id": "default",
+      "name": "Living Portrait",
+      "set": {
+        "faceCenter": [
+          0.5,
+          0.42
+        ],
+        "faceWidth": 46,
+        "faceHeight": 62,
+        "headTurn": 0,
+        "headNod": 0,
+        "headTilt": 0,
+        "autoAnimate": true,
+        "animateSpeed": 0.12,
+        "animateRange": 12,
+        "depthAmount": 80,
+        "depthMode": 2,
+        "depthContrast": 115,
+        "noseHeight": 70,
+        "cheekHeight": 45,
+        "browHeight": 35,
+        "chinHeight": 30,
+        "parallaxAmount": 60,
+        "edgeSoftness": 40,
+        "backgroundBlur": 18,
+        "backgroundDarken": 25,
+        "backgroundSaturation": 70,
+        "removeBackground": false,
+        "relightAmount": 45,
+        "keyLightPosition": [
+          0.72,
+          0.3
+        ],
+        "keyLightColor": "#FFE7C4",
+        "keyIntensity": 80,
+        "fillLightColor": "#B9D2FF",
+        "fillIntensity": 35,
+        "rimLightColor": "#FFFFFF",
+        "rimIntensity": 40,
+        "specularAmount": 25,
+        "specularSharpness": 28,
+        "skinSmooth": 20,
+        "eyeSparkle": 30,
+        "viewMode": 0,
+        "amount": 100,
+        "seed": 3,
+        "gradeBrightness": 100,
+        "gradeContrast": 100,
+        "gradeSaturation": 100,
+        "gradeHue": 0,
+        "gradeGamma": 1.0,
+        "gradeTemperature": 0,
+        "gradeTint": 0,
+        "bloomAmount": 0,
+        "bloomRadius": 36,
+        "bloomThreshold": 60,
+        "grainAmount": 0,
+        "grainSize": 1.5,
+        "grainAnimated": true,
+        "vignetteAmount": 0,
+        "vignetteRadius": 68,
+        "vignetteSoftness": 45,
+        "masterBlendMode": 0,
+        "masterMix": 100
+      }
+    },
+    {
+      "id": "look-left",
+      "name": "Look Left",
+      "set": {
+        "headTurn": -26,
+        "autoAnimate": false
+      }
+    },
+    {
+      "id": "look-right",
+      "name": "Look Right",
+      "set": {
+        "headTurn": 26,
+        "autoAnimate": false
+      }
+    },
+    {
+      "id": "gentle-sway",
+      "name": "Gentle Sway",
+      "set": {
+        "animateRange": 7,
+        "animateSpeed": 0.07,
+        "parallaxAmount": 45
+      }
+    },
+    {
+      "id": "studio-relight",
+      "name": "Studio Relight",
+      "set": {
+        "relightAmount": 95,
+        "keyIntensity": 130,
+        "fillIntensity": 55,
+        "rimIntensity": 80
+      }
+    },
+    {
+      "id": "golden-hour",
+      "name": "Golden Hour",
+      "set": {
+        "keyLightColor": "#FFB066",
+        "keyIntensity": 140,
+        "fillLightColor": "#7A86FF",
+        "gradeTemperature": 35,
+        "backgroundDarken": 40
+      }
+    },
+    {
+      "id": "noir-portrait",
+      "name": "Noir Portrait",
+      "set": {
+        "keyIntensity": 160,
+        "fillIntensity": 8,
+        "gradeSaturation": 35,
+        "backgroundDarken": 70,
+        "vignetteAmount": 55
+      }
+    },
+    {
+      "id": "cutout",
+      "name": "Background Cutout",
+      "set": {
+        "removeBackground": true,
+        "edgeSoftness": 25,
+        "animateRange": 16
+      }
+    },
+    {
+      "id": "dreamy-bg",
+      "name": "Dreamy Background",
+      "set": {
+        "backgroundBlur": 55,
+        "backgroundSaturation": 130,
+        "bloomAmount": 35
+      }
+    },
+    {
+      "id": "sculpted",
+      "name": "Sculpted Features",
+      "set": {
+        "noseHeight": 130,
+        "cheekHeight": 95,
+        "browHeight": 80,
+        "depthAmount": 130
+      }
+    },
+    {
+      "id": "depth-view",
+      "name": "Depth Map View",
+      "set": {
+        "viewMode": 1
+      }
+    },
+    {
+      "id": "normal-view",
+      "name": "Normals View",
+      "set": {
+        "viewMode": 2
+      }
+    },
+    {
+      "id": "beauty",
+      "name": "Beauty Retouch",
+      "set": {
+        "skinSmooth": 65,
+        "eyeSparkle": 80,
+        "relightAmount": 60,
+        "gradeSaturation": 112
+      }
+    },
+    {
+      "id": "dramatic-turn",
+      "name": "Dramatic Turn",
+      "set": {
+        "animateRange": 30,
+        "animateSpeed": 0.2,
+        "parallaxAmount": 110,
+        "rimIntensity": 110
+      }
+    }
+  ],
+  "passes": [
+    {
+      "shader": "pass1.frag",
+      "target": "fxa",
+      "scale": 0.5
+    },
+    {
+      "shader": "pass2.frag",
+      "inputs": {
+        "fxa": "fxa"
+      }
+    }
+  ],
+  "margin": 96
+}

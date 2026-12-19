@@ -112,22 +112,7 @@ float fx_voronoi(vec2 q_p, out vec2 q_id, out float q_edge) {
     return sqrt(q_f1);
 }
 
-vec3 hz_grade(vec3 rgb) {
-    rgb *= vec3(1.0 + temperature * 0.0022, 1.0 + tintShift * 0.0013,
-                1.0 - temperature * 0.0022);
-    float lum = fx_luma(rgb);
-    rgb = mix(vec3(lum), rgb, saturation * 0.01);
-    if (abs(hueShift) > 0.01) {
-        vec3 hsv = fx_rgb2hsv(fx_srgb(max(rgb, vec3(0.0))));
-        hsv.x = fract(hsv.x + hueShift / 360.0);
-        rgb = fx_lin(fx_hsv2rgb(hsv));
-    }
-    rgb = (rgb - 0.18) * (1.0 + contrast * 0.01) + 0.18 +
-          brightness * 0.004;
-    rgb = pow(max(rgb, vec3(0.0)), vec3(1.0 / max(gamma, 0.05)));
-    return rgb;
-}
-vec4 hz_finish(vec4 orig, vec3 rgb, float alpha) {
+vec4 bf_finish(vec4 orig, vec3 rgb, float alpha) {
     vec3 blended = fx_blend(orig.rgb, rgb, blendMode);
     vec3 mixed = mix(orig.rgb, blended, amount * 0.01);
     mixed = mix(mixed, orig.rgb, blendOriginal * 0.01);
@@ -135,93 +120,137 @@ vec4 hz_finish(vec4 orig, vec3 rgb, float alpha) {
     outA = mix(outA, orig.a, blendOriginal * 0.01);
     return fx_out(vec4(mixed, outA));
 }
-int hz_taps(float q) {
+int bf_taps(float q) {
     int qi = int(floor(q + 0.5));
     if (qi == 0) return 12;
     if (qi == 1) return 24;
     if (qi == 3) return 56;
     return 40;
 }
+vec3 bf_sat(vec3 rgb, float amt) {
+    return mix(vec3(fx_luma(rgb)), rgb, amt);
+}
+vec3 bf_wb(vec3 rgb, float tempAmt, float tintAmt) {
+    return rgb * vec3(1.0 + tempAmt * 0.004, 1.0 + tintAmt * 0.0025,
+                      1.0 - tempAmt * 0.004);
+}
+float bf_hash21(vec2 p) { return fx_hash(p); }
+vec3 bf_grain(vec2 px, float seedVal, float frame) {
+    vec2 g = px + vec2(seedVal * 17.31, seedVal * 9.17) +
+             vec2(frame * 61.7, frame * 37.3);
+    return vec3(fx_hash(g), fx_hash(g + vec2(19.19, 7.73)),
+                fx_hash(g + vec2(3.41, 27.97))) - 0.5;
+}
 
+void hz_style(out vec3 weights, out vec3 character) {
+    // weights: tight/mid/wide. character: shadowLift, saturation, warmth
+    int s = int(floor(filterStyle + 0.5));
+    weights = vec3(0.62, 0.30, 0.08); character = vec3(0.08, 1.0, 0.0);
+    if (s == 1) { weights = vec3(0.42, 0.40, 0.30);
+                  character = vec3(0.18, 1.12, 0.0); }
+    else if (s == 2) { weights = vec3(0.35, 0.45, 0.35);
+                  character = vec3(0.35, 0.92, 0.0); }
+    else if (s == 3) { weights = vec3(0.72, 0.22, 0.04);
+                  character = vec3(0.05, 1.0, 0.03); }
+    else if (s == 4) { weights = vec3(0.15, 0.40, 0.70);
+                  character = vec3(0.55, 0.88, 0.0); }
+    else if (s == 5) { weights = vec3(0.85, 0.18, 0.03);
+                  character = vec3(0.04, 1.05, 0.0); }
+    else if (s == 6) { weights = vec3(0.45, 0.42, 0.25);
+                  character = vec3(0.28, 0.95, 0.22); }
+    else if (s == 7) { weights = vec3(0.48, 0.40, 0.30);
+                  character = vec3(0.48, 0.94, 0.05); }
+    else if (s == 8) { weights = vec3(0.30, 0.48, 0.40);
+                  character = vec3(0.38, 0.90, 0.0); }
+    else if (s == 9) { weights = vec3(0.20, 0.42, 0.58);
+                  character = vec3(0.42, 0.55, -0.05); }
+    else if (s == 10) { weights = vec3(0.55, 0.38, 0.15);
+                  character = vec3(0.16, 0.98, 0.06); }
+}
 vec4 aurea_main(vec2 uv) {
     vec4 orig = fx_straight(fx_src(uv));
-    float lum = clamp(fx_luma(orig.rgb), 0.0, 1.0);
-    float aspect = aurea.region.z / max(aurea.region.w, 1.0);
-    vec2 rp = (uv - center) * vec2(aspect, 1.0);
-    float dRadial = clamp(length(rp) / max(radialSize * 0.01, 0.05),
-                          0.0, 1.0);
-    float horizon = horizonHeight * 0.01;
-    float dHorizon = clamp((horizon - uv.y) / max(horizon, 0.05) * 0.5 +
-                           0.25, 0.0, 1.0);
-    float dLuma = 1.0 - lum;
-    int mode = int(floor(falloffMode + 0.5));
-    float dist = dLuma;
-    if (mode == 1) dist = dRadial;
-    else if (mode == 2) dist = dHorizon;
-    else if (mode == 3) {
-        float wSum = lumaWeight + radialWeight + horizonWeight + 1.0;
-        dist = (dLuma * lumaWeight + dRadial * radialWeight +
-                dHorizon * horizonWeight) / wSum;
+    vec3 tight = textureLod(fxa, uv, 0.0).rgb;
+    vec3 wide = textureLod(fxb, uv, 0.0).rgb;
+    vec3 mid = mix(tight, wide, 0.55);
+    vec3 weights; vec3 character; hz_style(weights, character);
+    weights *= vec3(node1Intensity, node2Intensity, node3Intensity) *
+               0.01;
+    float strengthScale = filterStrength < 0.5 ? 0.45 :
+        (filterStrength < 1.5 ? 0.7 : (filterStrength < 2.5 ? 1.0 :
+        (filterStrength < 3.5 ? 1.45 : 1.9)));
+    float scatterAmt = clamp(intensity * 0.01 * strengthScale *
+                             (0.55 + spread * 0.008), 0.0, 1.6);
+    vec3 scattered = (tight * weights.x + mid * weights.y *
+                      node2Size * 0.01 + wide * weights.z) /
+                     max(weights.x + weights.y + weights.z, 0.01);
+    scattered *= vec3(redScatter, greenScatter, blueScatter) * 0.01;
+    scattered = bf_wb(scattered, mistTemperature, mistTint);
+    scattered = bf_wb(scattered, character.z * 60.0, 0.0);
+    if (saturationEnable > 0.5) {
+        vec3 avgCol = mix(scattered, wide, colorAveraging * 0.01);
+        float q = smoothstep(1.0 - saturationQualify * 0.01, 1.0,
+                             clamp(fx_luma(orig.rgb), 0.0, 1.0) +
+                             saturationQualify * 0.005);
+        scattered = mix(scattered,
+                        bf_sat(avgCol, mistSaturation * 0.01 *
+                               character.y), 0.35 + 0.65 * q);
     }
-    float fogF = smoothstep(fogNear * 0.01, max(fogFar * 0.01, 0.01), dist);
-    fogF = pow(fogF, max(falloffPower, 0.05));
-    float t = aurea.time.x * noiseSpeed * 0.01;
-    int oct = int(floor(noiseOctaves + 0.5));
-    float tex = fx_fbm(uv * noiseScale * 0.12 +
-                       vec2(t * 0.6, float(seed)), oct);
-    tex = clamp((tex - 0.5) * (0.5 + noiseContrast * 0.01) + 0.5,
-                0.0, 1.0);
-    fogF *= 1.0 + (tex - 0.5) * noiseAmount * 0.012;
-    fogF = clamp(fogF * hazeDensity * 0.01, 0.0, 1.0);
-    vec3 rgb = orig.rgb;
-    rgb = mix(vec3(lum), rgb, 1.0 - saturationLoss * 0.01 * fogF * 1.6);
-    rgb = mix(rgb, vec3(0.35), contrastLoss * 0.01 * fogF * 0.7);
-    rgb += vec3(brightnessLift * 0.004) * (0.35 + fogF);
-    rgb += vec3(blackLift * 0.002) * pow(1.0 - lum, 2.0);
-    vec3 fogCol = mix(hazeColor.rgb, hazeFarColor.rgb,
-                      clamp(dist, 0.0, 1.0));
-    if (hazeGradientAmount > 0.5) {
-        vec3 grad = hazeGradient(clamp(fogF, 0.0, 1.0)).rgb;
-        fogCol = mix(fogCol, grad, hazeGradientAmount * 0.01);
+    if (exposureEnable > 0.5) {
+        float q = smoothstep(1.0 - exposureQualify * 0.01, 1.0,
+                             clamp(fx_luma(orig.rgb), 0.0, 1.0) +
+                             exposureQualify * 0.005);
+        vec3 expGain = exp2(vec3(mistExposure + redExposure,
+                                 mistExposure + greenExposure,
+                                 mistExposure + blueExposure));
+        scattered *= mix(vec3(1.0), expGain, q);
     }
-    rgb = mix(rgb, fogCol, fogF);
-    vec4 glow = textureLod(fxa, uv, 0.0);
-    vec4 wide = textureLod(fxb, uv, 0.0);
-    vec2 toPx = (uv - center) * vec2(aspect, 1.0);
-    float lightGrad = 0.5 + 0.5 * dot(normalize(toPx + vec2(0.0001)),
-                                       fx_dir(lightDirection));
-    float glowF = glowAmount * 0.01 *
-                  mix(1.0, lightGrad * 1.6, lightStrength * 0.01);
-    rgb += glow.rgb * glowF * 0.55;
-    rgb += wide.rgb * wideGlowAmount * 0.0035;
-    rgb += fogCol * fogF * lightGrad * lightStrength * 0.0016;
-    vec2 sunVec = (uv - sunPoint) * vec2(aspect, 1.0);
-    float sunDist = length(sunVec);
-    float sunGlow = exp(-sunDist * sunDist /
-                        max(sunSize * 0.004, 0.001));
-    rgb += sunColor.rgb * sunGlow * sunAmount * 0.006 *
-           (0.35 + 0.65 * fogF + 0.3);
-    if (raysAmount > 0.5) {
-        int steps = hz_taps(raysQuality) / 2;
-        vec2 stepUv = (sunPoint - uv) / float(steps);
-        vec3 raySum = vec3(0.0);
-        float decay = 1.0;
-        vec2 rayUv = uv;
-        for (int i = 0; i < 28; ++i) {
-            if (i >= steps) break;
-            rayUv += stepUv;
-            raySum += textureLod(fxa, rayUv, 0.0).rgb * decay;
-            decay *= raysDecay * 0.01;
-        }
-        rgb += raySum / float(steps) * raysAmount * 0.012 *
-               sunColor.rgb;
+    scattered = mix(scattered, scattered * mistTintColour.rgb * 1.6,
+                    mistTintAmount * 0.01);
+    vec3 lin = orig.rgb;
+    if (inputGamma > 0.5 && inputGamma < 1.5)
+        lin = fx_lin(pow(clamp(fx_srgb(lin), 0.0, 1.0), vec3(1.5)));
+    else if (inputGamma > 2.5)
+        lin = lin * 0.85 + vec3(0.02);
+    float lum = clamp(fx_luma(lin), 0.0, 1.0);
+    float shadowLift = character.x * (1.0 - blackProtect * 0.008);
+    float veil = shadowLift * scatterAmt * (1.0 - lum) *
+                 (0.4 + fx_luma(wide) * 1.6);
+    float directKeep = 1.0 - scatterAmt * 0.22 *
+                       (1.0 - detailRetain * 0.007);
+    vec3 rgb = lin * directKeep + scattered * scatterAmt * 0.85 +
+               vec3(veil) * (0.5 + blackLift * 0.02);
+    vec3 hsv = fx_rgb2hsv(fx_srgb(orig.rgb));
+    float skin = smoothstep(0.10, 0.03,
+                 min(abs(hsv.x - 0.07), 1.0 - abs(hsv.x - 0.07))) *
+                 smoothstep(0.10, 0.30, hsv.y);
+    float styleSkin = filterStyle > 9.5 ? 1.0 :
+                      (filterStyle > 2.5 && filterStyle < 3.5 ? 0.7 :
+                       0.25);
+    rgb = mix(rgb, mix(rgb, tight + lin * 0.55, 0.5),
+              skin * skinSoftness * 0.006 * styleSkin);
+    float detail = abs(lum - clamp(fx_luma(tight), 0.0, 1.0));
+    float sparkle = pow(clamp(detail * 3.2, 0.0, 1.0), 3.0) *
+                    sparkleAmount * 0.01 *
+                    (filterStyle > 2.5 && filterStyle < 3.5 ? 1.6 :
+                     0.35);
+    rgb += vec3(sparkle * 0.35);
+    rgb = mix(rgb, lin, coreRetention * 0.004 *
+              smoothstep(0.75, 1.0, lum));
+    float contrastK = 1.0 - contrastLoss * 0.005 * scatterAmt;
+    rgb = (rgb - 0.18) * contrastK + 0.18 +
+          blackLift * 0.0008 * scatterAmt;
+    if (toneMappingEnable > 0.5) {
+        vec3 rolled = rgb / (1.0 + max(rgb - 0.72, vec3(0.0)) * 1.8);
+        rgb = mix(rgb, rolled, toneMapping * 0.01);
     }
-    float vd = length(rp);
-    float vig = smoothstep(vignetteSize * 0.007, vignetteSize * 0.016, vd);
-    rgb *= 1.0 - vig * vignetteAmount * 0.01;
-    vec2 cell = floor(fx_px(uv) / max(grainSize, 0.25)) +
-                vec2(floor(aurea.time.y) * 11.0, float(seed));
-    rgb += vec3(fx_hash(cell) - 0.5) * grainAmount * 0.0024;
-    rgb = hz_grade(rgb);
-    return hz_finish(orig, rgb, orig.a);
+    if (diffusionMap > 0.5) {
+        vec3 diff = abs(rgb - orig.rgb) * 3.2;
+        return bf_finish(orig, diff, orig.a);
+    }
+    vec3 gr = bf_grain(fx_px(uv) / max(grainSize, 0.25), float(seed),
+                       floor(aurea.time.y));
+    rgb += gr * grainAmount * 0.0016;
+    float vig = 1.0 - vignette * 0.01 *
+                smoothstep(0.35, 0.95, length(uv - 0.5) * 1.4);
+    return bf_finish(orig, rgb * vig, orig.a);
 }

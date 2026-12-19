@@ -162,134 +162,268 @@ float ob_reflect(float q_x, float q_lo, float q_hi) {
     float q_t = mod(q_x - q_lo, q_w * 2.0);
     return q_lo + mix(q_t, q_w * 2.0 - q_t, step(q_w, q_t));
 }
-vec3 pd_palette(float q_t) {
-    int m = int(floor(paletteMode + 0.5));
-    vec3 c1 = color1.rgb; vec3 c2 = color2.rgb;
-    vec3 c3 = color3.rgb; vec3 c4 = color4.rgb;
-    if (m == 1) { c1 = vec3(0.004); c2 = vec3(0.05);
-                  c3 = vec3(0.32); c4 = vec3(0.92); }
-    else if (m == 2) { c1 = fx_lin(vec3(0.05, 0.04, 0.16));
-                       c2 = fx_lin(vec3(0.16, 0.22, 0.45));
-                       c3 = fx_lin(vec3(0.85, 0.45, 0.28));
-                       c4 = fx_lin(vec3(0.98, 0.9, 0.72)); }
-    else if (m == 3) { c1 = fx_lin(vec3(0.06, 0.13, 0.06));
-                       c2 = fx_lin(vec3(0.19, 0.38, 0.19));
-                       c3 = fx_lin(vec3(0.55, 0.67, 0.06));
-                       c4 = fx_lin(vec3(0.61, 0.74, 0.06)); }
-    else if (m == 4) { c1 = fx_lin(vec3(0.0, 0.0, 0.0));
-                       c2 = fx_lin(vec3(0.0, 0.67, 0.67));
-                       c3 = fx_lin(vec3(0.67, 0.0, 0.67));
-                       c4 = fx_lin(vec3(1.0, 1.0, 1.0)); }
-    else if (m == 5) { c1 = fx_lin(vec3(0.13, 0.08, 0.04));
-                       c2 = fx_lin(vec3(0.42, 0.28, 0.16));
-                       c3 = fx_lin(vec3(0.76, 0.6, 0.4));
-                       c4 = fx_lin(vec3(0.96, 0.9, 0.78)); }
-    else if (m == 7) { c1 = fx_lin(vec3(0.02, 0.0, 0.1));
-                       c2 = fx_lin(vec3(0.45, 0.0, 0.85));
-                       c3 = fx_lin(vec3(0.0, 0.9, 1.0));
-                       c4 = fx_lin(vec3(1.0, 0.95, 0.4)); }
-    float t = clamp(q_t, 0.0, 1.0) * 3.0;
-    if (t < 1.0) return mix(c1, c2, t);
-    if (t < 2.0) return mix(c2, c3, t - 1.0);
-    return mix(c3, c4, t - 2.0);
+const int pd_pal[147] = int[147](0,16777215,8467256,7720648,9321623,5680205,3026075,15593841,9326633,5584896,12872817,4868682,8092539,11141023,7368171,11711154,0,1911635,8267091,34641,11227702,6248271,12764103,16773608,16711757,16753408,16772135,58422,2731519,8615580,16742312,16764074,997391,3170864,9153551,10206223,0,170,43520,43690,11141120,11141290,11162880,11184810,5592405,5592575,5635925,5636095,16733525,16733695,16777045,16777215,0,16579836,16316664,12369084,8158332,10806524,3980540,30968,252,12105976,6850812,22776,188,14203128,9992440,5781756,4466876,16300280,16283896,14155980,9699460,16295104,16275608,14942296,11010080,15782064,16283736,16267264,11014144,16572584,16556100,14965776,0,215,14090240,14090455,55040,55255,14145280,14145495,255,16711680,16711935,65280,65535,16776960,16777215,0,0,4110409,7655549,5854688,8419057,12148305,6675439,14378329,16746877,13419358,14602375,3842625,12019381,13421772,16777215,0,10291575,2763422,13125604,26944,8421504,3118565,12563455,8015104,14968065,8421504,16752848,3128346,12571482,7334080,16777215,0,16777215,7874862,8902365,11165622,5611593,4206989,12570226,11170889,15381641,12085602,13107199,15376374,9756809,8417740,16777138);
+const int pd_pal_start[9] = int[9](0,16,32,36,52,84,99,115,131);
+const int pd_pal_count[9] = int[9](16,16,4,16,32,15,16,16,16);
+
+vec3 pd_unpack(int q_v) {
+    return vec3(float((q_v >> 16) & 255), float((q_v >> 8) & 255),
+                float(q_v & 255)) / 255.0;
 }
-float pd_pattern(vec2 q_cell, vec2 q_local) {
-    int m = int(floor(ditherMode + 0.5));
-    float frame = animateDither > 0.5
-                ? floor(aurea.time.x * animateSpeed) : 0.0;
-    vec2 c = q_cell * (ditherScale * 0.01) + vec2(seed, frame * 7.0);
-    if (m == 0) return ob_bayer2(c);
-    if (m == 1) return ob_bayer4(c);
-    if (m == 2) return ob_bayer8(c);
-    if (m == 3) return fx_hash(c * 1.37);
-    if (m == 4) {
-        vec2 r = fx_rot(q_local - 0.5, halftoneAngle);
-        return clamp(length(r) * 1.9, 0.0, 1.0);
+vec3 pd_oklab(vec3 q_srgb) {
+    vec3 q_lin = fx_lin(q_srgb);
+    float q_l = 0.4122214708 * q_lin.r + 0.5363325363 * q_lin.g
+              + 0.0514459929 * q_lin.b;
+    float q_m = 0.2119034982 * q_lin.r + 0.6806995451 * q_lin.g
+              + 0.1073969566 * q_lin.b;
+    float q_s = 0.0883024619 * q_lin.r + 0.2817188376 * q_lin.g
+              + 0.6299787005 * q_lin.b;
+    vec3 q_c = pow(max(vec3(q_l, q_m, q_s), vec3(0.0)), vec3(1.0 / 3.0));
+    return vec3(0.2104542553 * q_c.x + 0.7936177850 * q_c.y
+              - 0.0040720468 * q_c.z,
+                1.9779984951 * q_c.x - 2.4285922050 * q_c.y
+              + 0.4505937099 * q_c.z,
+                0.0259040371 * q_c.x + 0.7827717662 * q_c.y
+              - 0.8086757660 * q_c.z);
+}
+float pd_dist(vec3 q_a, vec3 q_b) {
+    int q_m = int(floor(colorDistance + 0.5));
+    vec3 q_d = q_a - q_b;
+    float q_base;
+    if (q_m == 0) { vec3 q_e = pd_oklab(q_a) - pd_oklab(q_b);
+                    q_base = dot(q_e, q_e) * 4.0; }
+    else if (q_m == 1) q_base = dot(q_d * q_d, vec3(0.30, 0.59, 0.11));
+    else if (q_m == 2) {
+        float q_rm = (q_a.r + q_b.r) * 0.5;
+        q_base = (2.0 + q_rm) * q_d.r * q_d.r + 4.0 * q_d.g * q_d.g
+               + (3.0 - q_rm) * q_d.b * q_d.b;
+        q_base *= 0.25;
+    } else {
+        float q_dl = dot(q_d, vec3(0.299, 0.587, 0.114));
+        q_base = q_dl * q_dl * 3.0 + dot(q_d, q_d) * 0.05;
     }
-    if (m == 5) return mod(q_cell.x + q_cell.y, 2.0) * 0.85;
-    if (m == 6) {
-        float d1 = abs(fract((q_local.x + q_local.y) * 2.0) - 0.5);
-        float d2 = abs(fract((q_local.x - q_local.y) * 2.0) - 0.5);
-        return clamp(min(d1, d2) * 2.0, 0.0, 1.0);
+    if (hueLock > 0.5) {
+        vec3 q_ha = fx_rgb2hsv(max(q_a, vec3(0.0)));
+        vec3 q_hb = fx_rgb2hsv(max(q_b, vec3(0.0)));
+        float q_hd = abs(q_ha.x - q_hb.x);
+        q_hd = min(q_hd, 1.0 - q_hd);
+        q_base += q_hd * q_hd * q_ha.y * q_hb.y * hueLock * 0.01 * 0.8;
+    }
+    return q_base;
+}
+vec3 pd_custom(int q_i) {
+    if (q_i == 0) return fx_srgb(customColor1.rgb);
+    if (q_i == 1) return fx_srgb(customColor2.rgb);
+    if (q_i == 2) return fx_srgb(customColor3.rgb);
+    if (q_i == 3) return fx_srgb(customColor4.rgb);
+    if (q_i == 4) return fx_srgb(customColor5.rgb);
+    if (q_i == 5) return fx_srgb(customColor6.rgb);
+    if (q_i == 6) return fx_srgb(customColor7.rgb);
+    return fx_srgb(customColor8.rgb);
+}
+int pd_count() {
+    int q_p = int(floor(palette + 0.5));
+    if (q_p < 9) return pd_pal_count[q_p];
+    if (q_p == 16) return int(clamp(customCount, 2.0, 8.0));
+    return 0;
+}
+vec3 pd_entry(int q_i) {
+    int q_p = int(floor(palette + 0.5));
+    if (q_p < 9) return pd_unpack(pd_pal[pd_pal_start[q_p] + q_i]);
+    return pd_custom(q_i);
+}
+vec3 pd_generated(vec3 q_c) {
+    // Procedural palettes: gray / RGB level quantizers (sRGB space).
+    int q_p = int(floor(palette + 0.5));
+    vec3 q_v = clamp(q_c, 0.0, 1.0);
+    if (q_p >= 9 && q_p <= 11) {
+        float q_levels = q_p == 9 ? 1.0 : (q_p == 10 ? 3.0 : 15.0);
+        float q_l = dot(q_v, vec3(0.299, 0.587, 0.114));
+        if (q_p == 9) q_l = step(thresholdLevel * 0.01, q_l);
+        else q_l = floor(q_l * q_levels + 0.5) / q_levels;
+        return vec3(q_l);
+    }
+    float q_levels = q_p == 12 ? 1.0 : (q_p == 13 ? 3.0 : (q_p == 14 ? 2.0 : 5.0));
+    return floor(q_v * q_levels + 0.5) / q_levels;
+}
+vec3 pd_quantize(vec3 q_c, out int q_idx) {
+    int q_n = pd_count();
+    q_idx = 0;
+    if (q_n == 0) return pd_generated(q_c);
+    float q_best = 1e9;
+    vec3 q_out = vec3(0.0);
+    for (int q_i = 0; q_i < 32; ++q_i) {
+        if (q_i >= q_n) break;
+        vec3 q_e = pd_entry(q_i);
+        float q_d = pd_dist(q_c, q_e);
+        if (q_d < q_best) { q_best = q_d; q_out = q_e; q_idx = q_i; }
+    }
+    return q_out;
+}
+float pd_bayer16(vec2 q_p) {
+    return ob_bayer8(q_p * 0.5) * 0.25 + ob_bayer2(q_p);
+}
+float pd_threshold(vec2 q_cell, int q_method) {
+    vec2 q_p = q_cell / max(ditherScale * 0.01, 0.05)
+             + (offset - vec2(0.5)) * 16.0;
+    if (q_method == 0) return thresholdLevel * 0.01;
+    if (q_method == 9) return ob_bayer2(q_p);
+    if (q_method == 10) return ob_bayer4(q_p);
+    if (q_method == 11) return ob_bayer8(q_p);
+    if (q_method == 12) return pd_bayer16(q_p);
+    if (q_method == 13 || q_method == 14) {
+        float q_n = q_method == 13 ? 4.0 : 8.0;
+        vec2 q_f = fract(q_p / q_n) - 0.5;
+        return clamp(length(q_f) * 1.9, 0.0, 1.0);
+    }
+    if (q_method == 15) return fract(q_p.y * 0.5) * 0.5
+                             + step(0.5, fract(q_p.x * 0.5)) * 0.5;
+    if (q_method == 16) return fract(q_p.x * 0.5) * 0.5
+                             + step(0.5, fract(q_p.y * 0.5)) * 0.5;
+    if (q_method == 17) return fract((q_p.x + q_p.y) * 0.125);
+    if (q_method == 18) {
+        // Interleaved gradient noise: blue-noise-like threshold.
+        return fract(52.9829189 * fract(dot(q_p + vec2(seed),
+                                            vec2(0.06711056, 0.00583715))));
+    }
+    if (q_method == 19) {
+        vec2 q_r = fx_rot(q_p, 0.2617994);
+        vec2 q_f = fract(q_r / 6.0) - 0.5;
+        return clamp(length(q_f) * 1.8, 0.0, 1.0);
     }
     return 0.5;
 }
+vec3 pd_pre(vec3 q_lin) {
+    vec3 q_c = q_lin;
+    if (invert > 0.5) q_c = vec3(1.0) - clamp(q_c, 0.0, 1.0);
+    q_c *= preBrightness * 0.01;
+    q_c = (q_c - vec3(0.18)) * (preContrast * 0.01) + vec3(0.18);
+    q_c = pow(max(q_c, vec3(0.0)), vec3(1.0 / max(preGamma, 0.05)));
+    q_c = ob_sat(q_c, preSaturation * 0.01);
+    if (abs(preHue) > 0.001) q_c = ob_hue(q_c, preHue);
+    return fx_srgb(clamp(q_c, 0.0, 1.5));
+}
 vec4 ob_effect_main(vec2 uv) {
-    vec2 px = fx_px(uv) + vec2(offsetX, offsetY);
-    vec2 cellSize = vec2(max(pixelSize, 1.0),
-                         max(pixelSize * pixelAspect * 0.01, 1.0));
-    vec2 cell = floor(px / cellSize);
-    vec2 local = fract(px / cellSize);
-    vec2 centerPx = (cell + 0.5) * cellSize - vec2(offsetX, offsetY);
-    vec4 srcC = fx_straight(fx_src(fx_uv(centerPx)));
-    vec4 src = fx_src(uv);
-    vec3 rgb = srcC.rgb * (brightnessPre * 0.01);
-    rgb = (rgb - vec3(0.18)) * (contrastPre * 0.01) + vec3(0.18);
-    rgb = pow(max(rgb, vec3(0.0)), vec3(1.0 / max(gammaPre, 0.05)));
-    rgb = ob_sat(rgb, saturationPre * 0.01);
-    if (abs(hueRotate) > 0.001) rgb = ob_hue(rgb, hueRotate);
-    if (invertImage > 0.5) rgb = fx_lin(vec3(1.0) - fx_srgb(rgb));
-    float pat = pd_pattern(cell, local);
-    float noise = (fx_hash(cell + vec2(float(seed) * 3.1, 8.0)) - 0.5)
-                * noiseAmount * 0.01;
-    float dith = (pat - 0.5 + noise) * ditherStrength * 0.01;
-    float lv = max(float(levels) - 1.0, 1.0);
-    vec3 srgb = fx_srgb(rgb);
-    int cm = int(floor(channelMode + 0.5));
-    vec3 outRgb;
-    if (paletteMode > 0.5 || cm == 0) {
-        float lum = fx_luma(rgb);
-        float t = clamp(pow(max(lum, 0.0), 0.4545), 0.0, 1.0);
-        t = clamp((t - (threshold * 0.01 - 0.5)) + dith
-                  / max(lv, 1.0), 0.0, 1.0);
-        if (int(floor(ditherMode + 0.5)) == 4) {
-            t = step(pat * (1.6 - dotGain * 0.01), t) * 0.85 + t * 0.15;
+    vec2 q_px = fx_px(uv);
+    vec2 q_region = max(aurea.region.zw, vec2(1.0));
+    vec2 q_pix = vec2(max(pixelSize * pixelAspect * 0.01, 0.5),
+                      max(pixelSize, 0.5));
+    vec2 q_cell = floor(q_px / q_pix);
+    vec2 q_centerUv = ((q_cell + 0.5) * q_pix) / q_region;
+    vec4 q_srcC = preBlur > 0.5
+        ? fx_blur_src(ob_edge_uv(q_centerUv, edgeMode), preBlur, ob_taps(quality))
+        : fx_src(ob_edge_uv(q_centerUv, edgeMode));
+    vec4 q_src = fx_straight(q_srcC);
+    vec3 q_c = pd_pre(q_src.rgb);
+    int q_method = int(floor(method + 0.5));
+    float q_t = pd_threshold(q_cell, q_method);
+    vec3 q_work = q_c;
+    if (q_method >= 1 && q_method <= 8) {
+        // Error-diffusion approximation: quantize already-scanned
+        // neighbours and feed their kernel-weighted error forward.
+        float q_dir = (serpentine > 0.5 && mod(q_cell.y, 2.0) > 0.5)
+                    ? -1.0 : 1.0;
+        vec3 q_err = vec3(0.0);
+        float q_wsum = 0.0;
+        for (int q_i = 0; q_i < 4; ++q_i) {
+            vec2 q_off; float q_w;
+            if (q_method == 1) {        // Floyd-Steinberg
+                q_off = q_i == 0 ? vec2(-q_dir, 0.0) : q_i == 1 ? vec2(q_dir, -1.0)
+                      : q_i == 2 ? vec2(0.0, -1.0) : vec2(-q_dir, -1.0);
+                q_w = q_i == 0 ? 7.0 : q_i == 1 ? 3.0 : q_i == 2 ? 5.0 : 1.0;
+                q_w /= 16.0;
+            } else if (q_method == 2) { // False Floyd-Steinberg
+                q_off = q_i == 0 ? vec2(-q_dir, 0.0) : q_i == 1 ? vec2(0.0, -1.0)
+                      : q_i == 2 ? vec2(-q_dir, -1.0) : vec2(q_dir, -1.0);
+                q_w = q_i < 2 ? 3.0 / 8.0 : 1.0 / 8.0;
+            } else if (q_method == 3) { // Filter Lite
+                q_off = q_i == 0 ? vec2(-q_dir, 0.0) : q_i == 1 ? vec2(0.0, -1.0)
+                      : q_i == 2 ? vec2(-q_dir, -1.0) : vec2(q_dir, -1.0);
+                q_w = q_i == 0 ? 2.0 / 4.0 : q_i == 1 ? 1.0 / 4.0
+                    : q_i == 2 ? 0.0 : 1.0 / 4.0;
+            } else if (q_method == 4) { // Atkinson (4 of 6 taps)
+                q_off = q_i == 0 ? vec2(-q_dir, 0.0) : q_i == 1 ? vec2(0.0, -1.0)
+                      : q_i == 2 ? vec2(-q_dir, -1.0) : vec2(q_dir, -1.0);
+                q_w = 1.0 / 8.0;
+            } else if (q_method == 5 || q_method == 6) { // JJN / Stucki
+                q_off = q_i == 0 ? vec2(-q_dir, 0.0) : q_i == 1 ? vec2(-2.0 * q_dir, 0.0)
+                      : q_i == 2 ? vec2(0.0, -1.0) : vec2(q_dir, -1.0);
+                q_w = (q_i == 0 ? 7.0 : q_i == 1 ? 5.0 : q_i == 2 ? 5.0 : 3.0)
+                    / (q_method == 5 ? 48.0 : 42.0);
+            } else if (q_method == 7) { // Burkes
+                q_off = q_i == 0 ? vec2(-q_dir, 0.0) : q_i == 1 ? vec2(-2.0 * q_dir, 0.0)
+                      : q_i == 2 ? vec2(0.0, -1.0) : vec2(-q_dir, -1.0);
+                q_w = (q_i == 0 ? 8.0 : q_i == 1 ? 4.0 : q_i == 2 ? 8.0 : 4.0) / 32.0;
+            } else {                    // Sierra
+                q_off = q_i == 0 ? vec2(-q_dir, 0.0) : q_i == 1 ? vec2(-2.0 * q_dir, 0.0)
+                      : q_i == 2 ? vec2(0.0, -1.0) : vec2(q_dir, -1.0);
+                q_w = (q_i == 0 ? 5.0 : q_i == 1 ? 3.0 : q_i == 2 ? 5.0 : 2.0) / 32.0;
+            }
+            if (q_w <= 0.0) continue;
+            vec2 q_nUv = ((q_cell + q_off + 0.5) * q_pix) / q_region;
+            vec3 q_nC = pd_pre(fx_straight(fx_src(ob_edge_uv(q_nUv, edgeMode))).rgb);
+            int q_nIdx;
+            vec3 q_nQ = pd_quantize(q_nC, q_nIdx);
+            q_err += (q_nC - q_nQ) * q_w;
+            q_wsum += q_w;
         }
-        float qt = floor(t * lv + 0.5) / lv;
-        outRgb = paletteMode > 0.5 ? pd_palette(qt)
-                 : fx_lin(vec3(qt));
-        if (cm == 2 && paletteMode < 0.5) {
-            outRgb = mix(fx_lin(vec3(0.1, 0.16, 0.35)),
-                         fx_lin(vec3(1.0, 0.72, 0.42)), qt);
+        q_work = q_c + q_err * (errorStrength * 0.01)
+               * (ditherAmount * 0.01) * 1.6;
+        q_t = 0.5;
+    } else if (q_method != 0) {
+        float q_spread = pd_count() <= 4 ? 0.55 : 0.34;
+        q_work = q_c + vec3(q_t - 0.5) * q_spread * (ditherAmount * 0.01);
+    }
+    int q_idx;
+    vec3 q_q = pd_quantize(q_work, q_idx);
+    // Palette shift / cycling (table + custom palettes).
+    int q_n = pd_count();
+    float q_shiftF = paletteShift
+        + (cycleSpeed > 0.01 ? floor(aurea.time.x * cycleSpeed) : 0.0);
+    if (q_n > 0 && abs(q_shiftF) > 0.5) {
+        int q_ni = int(mod(float(q_idx) + q_shiftF, float(q_n)));
+        if (q_ni < 0) q_ni += q_n;
+        q_q = pd_entry(q_ni);
+        q_idx = q_ni;
+    }
+    vec3 q_col = fx_lin(q_q);
+    // CRT finish: scanlines + mask in display pixel space.
+    q_col *= 1.0 - scanlineAmount * 0.01 * 0.6
+           * step(0.5, mod(floor(q_px.y / max(pixelSize, 1.0)), 2.0));
+    int q_cm = int(floor(crtMask + 0.5));
+    if (q_cm > 0 && crtMaskAmount > 0.5) {
+        vec3 q_mask = vec3(1.0);
+        float q_mx = mod(q_px.x, 3.0);
+        if (q_cm == 1) q_mask = q_mx < 1.0 ? vec3(1.0, 0.55, 0.55)
+                             : q_mx < 2.0 ? vec3(0.55, 1.0, 0.55)
+                                          : vec3(0.55, 0.55, 1.0);
+        else if (q_cm == 2) {
+            float q_my = mod(q_px.y + floor(q_px.x / 3.0), 3.0);
+            q_mask = vec3(0.65) + 0.35 * step(q_my, 0.5);
+        } else {
+            float q_my = mod(q_px.y, 4.0);
+            q_mask = (q_mx < 1.0 ? vec3(1.0, 0.6, 0.6)
+                    : q_mx < 2.0 ? vec3(0.6, 1.0, 0.6) : vec3(0.6, 0.6, 1.0))
+                   * (q_my < 0.5 ? 0.55 : 1.0);
         }
-    } else {
-        vec3 q = floor(clamp(srgb + dith / lv, 0.0, 1.0) * lv + 0.5) / lv;
-        outRgb = fx_lin(q);
+        q_col *= mix(vec3(1.0), q_mask * 1.45, crtMaskAmount * 0.01);
     }
-    // Cell shape + gap mask.
-    int shape = int(floor(pixelShape + 0.5));
-    vec2 lc = abs(local - 0.5) * 2.0;
-    float shapeD = max(lc.x, lc.y);
-    if (shape == 1) shapeD = length(local - 0.5) * 2.0;
-    else if (shape == 2) shapeD = (lc.x + lc.y) * 0.72;
-    else if (shape == 3) shapeD = length(max(lc - 0.55, vec2(0.0))) + 0.55;
-    float gapK = smoothstep(1.0 - gapAmount * 0.01,
-                            1.0 - gapAmount * 0.01 + 0.08, shapeD);
-    outRgb = mix(outRgb, gapColor.rgb, clamp(gapK, 0.0, 1.0));
-    float alpha = srcC.a;
-    if (alpha < alphaThreshold * 0.01) alpha = 0.0;
-    // Edge outline from luma gradient between neighbouring cells.
-    if (edgeAmount > 0.5) {
-        vec4 right = fx_straight(fx_src(fx_uv(centerPx
-                                       + vec2(cellSize.x, 0.0))));
-        vec4 down = fx_straight(fx_src(fx_uv(centerPx
-                                      + vec2(0.0, cellSize.y))));
-        float grad = max(abs(fx_luma(srcC.rgb) - fx_luma(right.rgb)),
-                         abs(fx_luma(srcC.rgb) - fx_luma(down.rgb)));
-        float edgeK = smoothstep(edgeThreshold * 0.01,
-                                 edgeThreshold * 0.01 + 0.18, grad)
-                    * edgeAmount * 0.01;
-        outRgb = mix(outRgb, edgeColor.rgb, clamp(edgeK, 0.0, 1.0));
-        alpha = max(alpha, edgeK * max(srcC.a, 0.4));
+    vec4 q_orig = fx_straight(fx_src(uv));
+    float q_amt = amount * 0.01;
+    q_col = mix(q_orig.rgb, q_col, q_amt);
+    float q_alpha = q_orig.a;
+    int q_am = int(floor(alphaMode + 0.5));
+    if (q_am == 1) q_alpha = step(thresholdLevel * 0.01, q_orig.a);
+    else if (q_am == 2) q_alpha = step(q_t, q_orig.a);
+    q_alpha = mix(q_orig.a, q_alpha, q_amt);
+    int q_vm = int(floor(viewMode + 0.5));
+    if (q_vm == 1) return fx_out(vec4(vec3(q_t), 1.0));
+    if (q_vm == 2) return fx_out(vec4(abs(q_c - q_q) * 2.0, 1.0));
+    if (q_vm == 3) {
+        float q_iv = q_n > 1 ? float(q_idx) / float(q_n - 1) : 0.0;
+        return fx_out(vec4(fx_hsv2rgb(vec3(q_iv, 0.8, 0.9)), 1.0));
     }
-    if (scanlineAmount > 0.5) {
-        float scan = 0.5 + 0.5 * sin(fx_px(uv).y * 2.094);
-        outRgb *= 1.0 - scan * scanlineAmount * 0.01 * 0.55;
-    }
-    vec4 col = fx_out(vec4(max(outRgb, vec3(0.0)), clamp(alpha, 0.0, 1.0)));
-    col = mix(src, col, clamp(amount * 0.01, 0.0, 1.0));
-    col = mix(col, src, clamp(blendWithOriginal * 0.01, 0.0, 1.0));
-    return col;
+    return fx_out(vec4(max(q_col, vec3(0.0)), clamp(q_alpha, 0.0, 1.0)));
 }
 
 vec4 ob_finish(vec4 q_eff, vec2 q_uv) {

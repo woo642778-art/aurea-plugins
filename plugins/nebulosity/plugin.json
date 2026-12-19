@@ -1,263 +1,302 @@
 {
   "aureaPlugin": 3.1,
   "id": "community.irrealix.nebulosity",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "author": "aurea-plugins (independent implementation)",
   "name": {
     "en": "Nebulosity",
     "pt-BR": "Nebulosity"
   },
   "description": {
-    "en": "Nebula and starfield generator blended with the layer: fbm gas clouds in a three-colour palette, twinkling stars, dust lanes and vignette. Independent counterpart of the Irrealix tool \"Nebulosity\" for AUREA, written from scratch. Not affiliated with or endorsed by Irrealix.",
-    "pt-BR": "Nebula and starfield generator blended with the layer: fbm gas clouds in a three-colour palette, twinkling stars, dust lanes and vignette. Equivalente independente da ferramenta \"Nebulosity\" da Irrealix para o AUREA, escrito do zero. Sem vinculo com a Irrealix."
+    "en": "Raymarched volumetric nebula: sphere or box volume with three noise layers, light absorption, emission gradient, two point lights and generated stars. Use Screen blend to composite over footage. Independent counterpart of the Irrealix tool \"Nebulosity\" for AUREA, written from scratch. Not affiliated with or endorsed by Irrealix.",
+    "pt-BR": "Raymarched volumetric nebula: sphere or box volume with three noise layers, light absorption, emission gradient, two point lights and generated stars. Use Screen blend to composite over footage. Equivalente independente da ferramenta \"Nebulosity\" da Irrealix para o AUREA, escrito do zero. Sem vinculo com a Irrealix."
   },
-  "category": "Irrealix Generate",
+  "category": "Generate",
   "kind": "shader",
   "params": [
     {
-      "id": "gasDensity",
+      "id": "baseForm",
+      "type": "enum",
+      "label": "Base Form",
+      "options": [
+        "Sphere",
+        "Box"
+      ],
+      "default": 0
+    },
+    {
+      "id": "diameter",
       "type": "float",
-      "label": "Gas Density (%)",
-      "default": 70,
-      "min": 0,
+      "label": "Diameter (%)",
+      "default": 78,
+      "min": 10,
       "max": 200
     },
     {
-      "id": "gasScale",
+      "id": "formScaleY",
       "type": "float",
-      "label": "Gas Scale (px)",
-      "default": 340,
-      "min": 30,
-      "max": 2000
+      "label": "Form Scale Y (%)",
+      "default": 72,
+      "min": 10,
+      "max": 200
     },
     {
-      "id": "gasDetail",
-      "type": "int",
-      "label": "Gas Detail",
-      "default": 5,
-      "min": 1,
-      "max": 7
-    },
-    {
-      "id": "gasContrast",
+      "id": "densityFeather",
       "type": "float",
-      "label": "Gas Contrast (%)",
-      "default": 115,
-      "min": 0,
-      "max": 300
-    },
-    {
-      "id": "colorDeep",
-      "type": "color",
-      "label": "Deep Space Colour",
-      "default": "#070312"
-    },
-    {
-      "id": "colorGas1",
-      "type": "color",
-      "label": "Gas Colour 1",
-      "default": "#5B2EE5"
-    },
-    {
-      "id": "colorGas2",
-      "type": "color",
-      "label": "Gas Colour 2",
-      "default": "#E53C8A"
-    },
-    {
-      "id": "colorGas3",
-      "type": "color",
-      "label": "Gas Colour 3",
-      "default": "#2EC8E5"
-    },
-    {
-      "id": "paletteBalance",
-      "type": "float",
-      "label": "Palette Balance (%)",
-      "default": 50,
-      "min": 0,
-      "max": 100
-    },
-    {
-      "id": "starDensity",
-      "type": "float",
-      "label": "Star Density (%)",
+      "label": "Density Feather (%)",
       "default": 55,
       "min": 0,
       "max": 100
     },
     {
-      "id": "starSize",
-      "type": "float",
-      "label": "Star Size (px)",
-      "default": 2.2,
-      "min": 0.5,
-      "max": 12
-    },
-    {
-      "id": "starBrightness",
-      "type": "float",
-      "label": "Star Brightness (%)",
-      "default": 130,
-      "min": 0,
-      "max": 400
-    },
-    {
-      "id": "twinkle",
-      "type": "float",
-      "label": "Star Twinkle (%)",
-      "default": 40,
-      "min": 0,
-      "max": 100
-    },
-    {
-      "id": "dustLanes",
-      "type": "float",
-      "label": "Dust Lanes (%)",
-      "default": 45,
-      "min": 0,
-      "max": 100
-    },
-    {
-      "id": "driftSpeed",
-      "type": "float",
-      "label": "Drift Speed",
-      "default": 6,
-      "min": 0,
-      "max": 100
-    },
-    {
-      "id": "driftDirection",
-      "type": "angle",
-      "label": "Drift Direction",
-      "default": 90,
-      "min": -360,
-      "max": 360
-    },
-    {
-      "id": "blendMode",
+      "id": "layerMaskMode",
       "type": "enum",
-      "label": "Blend Mode",
+      "label": "Layer Mask Mode",
       "options": [
-        "Normal",
-        "Add",
-        "Multiply",
-        "Screen",
-        "Overlay",
-        "Soft Light",
-        "Hard Light",
-        "Darken",
-        "Lighten",
-        "Difference",
-        "Exclusion",
-        "Subtract"
+        "None",
+        "Cut",
+        "Extrude"
+      ],
+      "default": 0
+    },
+    {
+      "id": "maskLayer",
+      "type": "layerImage",
+      "label": "Mask Layer"
+    },
+    {
+      "id": "noise1Type",
+      "type": "enum",
+      "label": "Noise 1 Type",
+      "options": [
+        "Volume",
+        "Spiral",
+        "Worley",
+        "Inverted FBM"
+      ],
+      "default": 0
+    },
+    {
+      "id": "noise1Amount",
+      "type": "float",
+      "label": "Noise 1 Amount (%)",
+      "default": 100,
+      "min": 0,
+      "max": 200
+    },
+    {
+      "id": "noise2Type",
+      "type": "enum",
+      "label": "Noise 2 Type",
+      "options": [
+        "Volume",
+        "Spiral",
+        "Worley",
+        "Inverted FBM"
       ],
       "default": 3
     },
     {
-      "id": "mixLayer",
+      "id": "noise2Amount",
       "type": "float",
-      "label": "Mix With Layer (%)",
-      "default": 75,
-      "min": 0,
-      "max": 100
-    },
-    {
-      "id": "useLayerAlpha",
-      "type": "bool",
-      "label": "Use Layer Alpha",
-      "default": false
-    },
-    {
-      "id": "starColor",
-      "type": "color",
-      "label": "Star Colour",
-      "default": "#F2F6FF"
-    },
-    {
-      "id": "starSpikes",
-      "type": "float",
-      "label": "Star Spikes (%)",
-      "default": 25,
-      "min": 0,
-      "max": 100
-    },
-    {
-      "id": "spikeLength",
-      "type": "float",
-      "label": "Spike Length (px)",
-      "default": 14,
-      "min": 0,
-      "max": 80
-    },
-    {
-      "id": "gasWarp",
-      "type": "float",
-      "label": "Gas Warp (%)",
-      "default": 45,
+      "label": "Noise 2 Amount (%)",
+      "default": 55,
       "min": 0,
       "max": 200
     },
     {
-      "id": "gasSharpness",
+      "id": "noise3Type",
+      "type": "enum",
+      "label": "Noise 3 Type",
+      "options": [
+        "Volume",
+        "Spiral",
+        "Worley",
+        "Inverted FBM"
+      ],
+      "default": 2
+    },
+    {
+      "id": "noise3Amount",
       "type": "float",
-      "label": "Gas Sharpness (%)",
-      "default": 50,
-      "min": 0,
-      "max": 100
-    },
-    {
-      "id": "coreAmount",
-      "type": "float",
-      "label": "Bright Core Amount (%)",
-      "default": 35,
-      "min": 0,
-      "max": 200
-    },
-    {
-      "id": "coreColor",
-      "type": "color",
-      "label": "Bright Core Colour",
-      "default": "#FFE9C9"
-    },
-    {
-      "id": "corePoint",
-      "type": "point",
-      "label": "Bright Core Position",
-      "default": [
-        0.62,
-        0.38
-      ]
-    },
-    {
-      "id": "shootingStars",
-      "type": "float",
-      "label": "Shooting Stars (%)",
-      "default": 0,
-      "min": 0,
-      "max": 100
-    },
-    {
-      "id": "shootingSpeed",
-      "type": "float",
-      "label": "Shooting Star Speed",
+      "label": "Noise 3 Amount (%)",
       "default": 30,
       "min": 0,
       "max": 200
     },
     {
-      "id": "seed",
-      "type": "int",
-      "label": "Random Seed",
-      "default": 21,
+      "id": "noiseScale",
+      "type": "float",
+      "label": "Noise Scale",
+      "default": 2.4,
+      "min": 0.3,
+      "max": 12
+    },
+    {
+      "id": "densityOffset",
+      "type": "float",
+      "label": "Density Offset (%)",
+      "default": 8,
+      "min": -100,
+      "max": 100
+    },
+    {
+      "id": "densityContrast",
+      "type": "float",
+      "label": "Density Contrast (%)",
+      "default": 115,
       "min": 0,
-      "max": 100000
+      "max": 400
+    },
+    {
+      "id": "evolution",
+      "type": "float",
+      "label": "Evolution",
+      "default": 0,
+      "min": -100,
+      "max": 100
+    },
+    {
+      "id": "scatteringDensity",
+      "type": "float",
+      "label": "Scattering Density (%)",
+      "default": 62,
+      "min": 0,
+      "max": 300
+    },
+    {
+      "id": "absorptionColor",
+      "type": "color",
+      "label": "Absorption Colour",
+      "default": "#2B1B4D"
+    },
+    {
+      "id": "emissionMode",
+      "type": "enum",
+      "label": "Emission Source",
+      "options": [
+        "Gradient",
+        "Layer",
+        "Colour"
+      ],
+      "default": 0
+    },
+    {
+      "id": "emissionColor1",
+      "type": "color",
+      "label": "Emission Colour Low",
+      "default": "#1B2B8F"
+    },
+    {
+      "id": "emissionColor2",
+      "type": "color",
+      "label": "Emission Colour High",
+      "default": "#FF7A3C"
+    },
+    {
+      "id": "emissionLayer",
+      "type": "layerImage",
+      "label": "Emission Layer"
+    },
+    {
+      "id": "light1Position",
+      "type": "point",
+      "label": "Light 1 Position",
+      "default": [
+        0.72,
+        0.3
+      ]
+    },
+    {
+      "id": "light1Color",
+      "type": "color",
+      "label": "Light 1 Colour",
+      "default": "#FFD9A0"
+    },
+    {
+      "id": "light1Intensity",
+      "type": "float",
+      "label": "Light 1 Intensity (%)",
+      "default": 90,
+      "min": 0,
+      "max": 400
+    },
+    {
+      "id": "light2Position",
+      "type": "point",
+      "label": "Light 2 Position",
+      "default": [
+        0.24,
+        0.74
+      ]
+    },
+    {
+      "id": "light2Color",
+      "type": "color",
+      "label": "Light 2 Colour",
+      "default": "#4DC3FF"
+    },
+    {
+      "id": "light2Intensity",
+      "type": "float",
+      "label": "Light 2 Intensity (%)",
+      "default": 55,
+      "min": 0,
+      "max": 400
+    },
+    {
+      "id": "starsAmount",
+      "type": "float",
+      "label": "Stars Amount (%)",
+      "default": 65,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "starsSize",
+      "type": "float",
+      "label": "Stars Size (px)",
+      "default": 1.6,
+      "min": 0.5,
+      "max": 6
+    },
+    {
+      "id": "mosaicAmount",
+      "type": "float",
+      "label": "Mosaic Post (px)",
+      "default": 0,
+      "min": 0,
+      "max": 40
+    },
+    {
+      "id": "spiralAmount",
+      "type": "float",
+      "label": "Spiral Distortion (%)",
+      "default": 18,
+      "min": -100,
+      "max": 100
+    },
+    {
+      "id": "maxSteps",
+      "type": "int",
+      "label": "Render Max Steps",
+      "default": 32,
+      "min": 12,
+      "max": 56
+    },
+    {
+      "id": "seed",
+      "type": "float",
+      "label": "Seed",
+      "default": 4,
+      "min": 0,
+      "max": 1000
     },
     {
       "id": "glowAmount",
       "type": "float",
       "label": "Glow Amount (%)",
-      "default": 32,
+      "default": 35,
       "min": 0,
       "max": 300
     },
@@ -273,7 +312,7 @@
       "id": "glowThreshold",
       "type": "float",
       "label": "Glow Threshold (%)",
-      "default": 52,
+      "default": 45,
       "min": 0,
       "max": 100
     },
@@ -281,7 +320,7 @@
       "id": "glowSoftness",
       "type": "float",
       "label": "Glow Threshold Softness (%)",
-      "default": 28,
+      "default": 30,
       "min": 0,
       "max": 100
     },
@@ -295,7 +334,7 @@
       "id": "glowSaturation",
       "type": "float",
       "label": "Glow Saturation (%)",
-      "default": 105,
+      "default": 100,
       "min": 0,
       "max": 300
     },
@@ -403,7 +442,7 @@
       "id": "grainAmount",
       "type": "float",
       "label": "Grain Amount (%)",
-      "default": 7,
+      "default": 3,
       "min": 0,
       "max": 100
     },
@@ -441,7 +480,7 @@
       "id": "vignetteAmount",
       "type": "float",
       "label": "Vignette Amount (%)",
-      "default": 16,
+      "default": 22,
       "min": 0,
       "max": 100
     },
@@ -517,45 +556,50 @@
       "id": "default",
       "name": "Default",
       "set": {
-        "gasDensity": 70,
-        "gasScale": 340,
-        "gasDetail": 5,
-        "gasContrast": 115,
-        "colorDeep": "#070312",
-        "colorGas1": "#5B2EE5",
-        "colorGas2": "#E53C8A",
-        "colorGas3": "#2EC8E5",
-        "paletteBalance": 50,
-        "starDensity": 55,
-        "starSize": 2.2,
-        "starBrightness": 130,
-        "twinkle": 40,
-        "dustLanes": 45,
-        "driftSpeed": 6,
-        "driftDirection": 90,
-        "blendMode": 3,
-        "mixLayer": 75,
-        "useLayerAlpha": false,
-        "starColor": "#F2F6FF",
-        "starSpikes": 25,
-        "spikeLength": 14,
-        "gasWarp": 45,
-        "gasSharpness": 50,
-        "coreAmount": 35,
-        "coreColor": "#FFE9C9",
-        "corePoint": [
-          0.62,
-          0.38
+        "baseForm": 0,
+        "diameter": 78,
+        "formScaleY": 72,
+        "densityFeather": 55,
+        "layerMaskMode": 0,
+        "noise1Type": 0,
+        "noise1Amount": 100,
+        "noise2Type": 3,
+        "noise2Amount": 55,
+        "noise3Type": 2,
+        "noise3Amount": 30,
+        "noiseScale": 2.4,
+        "densityOffset": 8,
+        "densityContrast": 115,
+        "evolution": 0,
+        "scatteringDensity": 62,
+        "absorptionColor": "#2B1B4D",
+        "emissionMode": 0,
+        "emissionColor1": "#1B2B8F",
+        "emissionColor2": "#FF7A3C",
+        "light1Position": [
+          0.72,
+          0.3
         ],
-        "shootingStars": 0,
-        "shootingSpeed": 30,
-        "seed": 21,
-        "glowAmount": 32,
+        "light1Color": "#FFD9A0",
+        "light1Intensity": 90,
+        "light2Position": [
+          0.24,
+          0.74
+        ],
+        "light2Color": "#4DC3FF",
+        "light2Intensity": 55,
+        "starsAmount": 65,
+        "starsSize": 1.6,
+        "mosaicAmount": 0,
+        "spiralAmount": 18,
+        "maxSteps": 32,
+        "seed": 4,
+        "glowAmount": 35,
         "glowRadius": 30,
-        "glowThreshold": 52,
-        "glowSoftness": 28,
+        "glowThreshold": 45,
+        "glowSoftness": 30,
         "glowTint": "#FFD9A0",
-        "glowSaturation": 105,
+        "glowSaturation": 100,
         "glowBlendMode": 0,
         "glowQuality": 24,
         "gradeBrightness": 100,
@@ -568,12 +612,12 @@
         "gradeShadows": 0,
         "gradeHighlights": 0,
         "gradeVibrance": 0,
-        "grainAmount": 7,
+        "grainAmount": 3,
         "grainSize": 1.6,
         "grainColorAmount": 25,
         "grainAnimated": true,
         "grainSoftness": 35,
-        "vignetteAmount": 16,
+        "vignetteAmount": 22,
         "vignetteSize": 62,
         "vignetteSoftness": 58,
         "vignetteColor": "#000000",
@@ -584,157 +628,135 @@
       }
     },
     {
-      "id": "orion-purple",
-      "name": "Orion Purple",
+      "id": "classic-nebula",
+      "name": "Classic Nebula",
       "set": {
-        "gasDensity": 90,
-        "colorGas1": "#3B1D8F",
-        "colorGas2": "#B83CE5",
-        "colorGas3": "#3C8AE5",
-        "starDensity": 70
+        "glowAmount": 40
       }
     },
     {
-      "id": "ember-nebula",
-      "name": "Ember Nebula",
+      "id": "ember-cloud",
+      "name": "Ember Cloud",
       "set": {
-        "colorDeep": "#120503",
-        "colorGas1": "#8F2D0B",
-        "colorGas2": "#E56A1D",
-        "colorGas3": "#FFD166",
-        "gasContrast": 130
+        "emissionColor1": "#3C0B1B",
+        "emissionColor2": "#FFB35C",
+        "absorptionColor": "#1B0B2B",
+        "light1Color": "#FF9F4D"
       }
     },
     {
-      "id": "teal-deep-field",
-      "name": "Teal Deep Field",
+      "id": "ice-nebula",
+      "name": "Ice Nebula",
       "set": {
-        "colorGas1": "#063B4C",
-        "colorGas2": "#0E7C86",
-        "colorGas3": "#7BF1D3",
-        "starDensity": 85,
-        "dustLanes": 60
+        "emissionColor1": "#0B2B5C",
+        "emissionColor2": "#B6F4FF",
+        "absorptionColor": "#0B1B3C",
+        "light2Color": "#7AD4FF",
+        "starsAmount": 85
       }
     },
     {
-      "id": "sparse-stars-only",
-      "name": "Sparse Stars Only",
+      "id": "violet-deep-space",
+      "name": "Violet Deep Space",
       "set": {
-        "gasDensity": 12,
-        "starDensity": 90,
-        "starBrightness": 180,
-        "mixLayer": 40
+        "emissionColor1": "#2B0B5C",
+        "emissionColor2": "#FF2B8F",
+        "starsAmount": 90,
+        "densityContrast": 140
       }
     },
     {
-      "id": "dense-gas-cloud",
-      "name": "Dense Gas Cloud",
+      "id": "box-volume",
+      "name": "Box Volume",
       "set": {
-        "gasDensity": 160,
-        "gasScale": 200,
-        "dustLanes": 75,
-        "mixLayer": 95
+        "baseForm": 1,
+        "diameter": 88,
+        "formScaleY": 62
       }
     },
     {
-      "id": "screen-over-photo",
-      "name": "Screen Over Photo",
+      "id": "spiral-galaxy",
+      "name": "Spiral Galaxy",
       "set": {
-        "blendMode": 3,
-        "mixLayer": 55,
-        "vignetteAmount": 20
+        "spiralAmount": 75,
+        "formScaleY": 38,
+        "noise1Type": 1,
+        "noise1Amount": 120
       }
     },
     {
-      "id": "candy-cosmos",
-      "name": "Candy Cosmos",
+      "id": "worley-cells",
+      "name": "Worley Cells",
       "set": {
-        "colorGas1": "#FF5E7A",
-        "colorGas2": "#FFB35C",
-        "colorGas3": "#5E7AFF",
-        "gasDensity": 80
+        "noise1Type": 2,
+        "noise1Amount": 130,
+        "noise2Amount": 25,
+        "densityContrast": 150
       }
     },
     {
-      "id": "galactic-core",
-      "name": "Galactic Core",
+      "id": "thin-wisps",
+      "name": "Thin Wisps",
       "set": {
-        "coreAmount": 150,
-        "corePoint": [
-          0.5,
-          0.5
-        ],
-        "gasDensity": 95,
-        "dustLanes": 65,
-        "starDensity": 75,
-        "vignetteAmount": 45
+        "scatteringDensity": 30,
+        "densityOffset": -18,
+        "densityFeather": 85,
+        "starsAmount": 40
       }
     },
     {
-      "id": "spiked-star-cluster",
-      "name": "Spiked Star Cluster",
+      "id": "dense-core",
+      "name": "Dense Core",
       "set": {
-        "starSpikes": 95,
-        "spikeLength": 34,
-        "starDensity": 65,
-        "starBrightness": 190,
-        "gasDensity": 35,
-        "glowAmount": 80
+        "scatteringDensity": 120,
+        "densityOffset": 26,
+        "diameter": 62,
+        "glowAmount": 55
       }
     },
     {
-      "id": "meteor-shower",
-      "name": "Meteor Shower",
+      "id": "no-stars-studio",
+      "name": "No Stars Studio",
       "set": {
-        "shootingStars": 90,
-        "shootingSpeed": 55,
-        "starDensity": 80,
-        "gasDensity": 45,
-        "blendMode": 3,
-        "mixLayer": 85
+        "starsAmount": 0,
+        "light1Intensity": 150,
+        "light2Intensity": 20
       }
     },
     {
-      "id": "warped-filaments",
-      "name": "Warped Filaments",
+      "id": "mosaic-nebula",
+      "name": "Mosaic Nebula",
       "set": {
-        "gasWarp": 160,
-        "gasSharpness": 85,
-        "gasScale": 240,
-        "gasContrast": 140,
-        "dustLanes": 70
+        "mosaicAmount": 14,
+        "starsAmount": 30
       }
     },
     {
-      "id": "soft-diffuse-glow",
-      "name": "Soft Diffuse Glow",
+      "id": "green-aurora-gas",
+      "name": "Green Aurora Gas",
       "set": {
-        "gasSharpness": 12,
-        "gasWarp": 20,
-        "gasDensity": 60,
-        "glowAmount": 95,
-        "glowRadius": 70,
-        "starDensity": 30
+        "emissionColor1": "#0B3C2B",
+        "emissionColor2": "#2BFF9F",
+        "absorptionColor": "#0B2B1B",
+        "spiralAmount": 40
       }
     },
     {
-      "id": "golden-star-nursery",
-      "name": "Golden Star Nursery",
+      "id": "evolving-storm",
+      "name": "Evolving Storm",
       "set": {
-        "colorGas1": "#4A2405",
-        "colorGas2": "#C96A12",
-        "colorGas3": "#FFD166",
-        "coreColor": "#FFF3D6",
-        "coreAmount": 110,
-        "starColor": "#FFE9C9",
-        "grainAmount": 16
+        "evolution": 35,
+        "noiseScale": 3.4,
+        "densityContrast": 135,
+        "light1Intensity": 130
       }
     }
   ],
   "passes": [
     {
       "shader": "pass1.frag",
-      "target": "fxa"
+      "target": "fxa",
+      "scale": 0.5
     },
     {
       "shader": "pass2.frag",
@@ -752,5 +774,5 @@
       }
     }
   ],
-  "margin": 192
+  "margin": 0.1
 }

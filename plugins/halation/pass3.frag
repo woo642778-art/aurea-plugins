@@ -112,22 +112,7 @@ float fx_voronoi(vec2 q_p, out vec2 q_id, out float q_edge) {
     return sqrt(q_f1);
 }
 
-vec3 ha_grade(vec3 rgb) {
-    rgb *= vec3(1.0 + temperature * 0.0022, 1.0 + tintShift * 0.0013,
-                1.0 - temperature * 0.0022);
-    float lum = fx_luma(rgb);
-    rgb = mix(vec3(lum), rgb, saturation * 0.01);
-    if (abs(hueShift) > 0.01) {
-        vec3 hsv = fx_rgb2hsv(fx_srgb(max(rgb, vec3(0.0))));
-        hsv.x = fract(hsv.x + hueShift / 360.0);
-        rgb = fx_lin(fx_hsv2rgb(hsv));
-    }
-    rgb = (rgb - 0.18) * (1.0 + contrast * 0.01) + 0.18 +
-          brightness * 0.004;
-    rgb = pow(max(rgb, vec3(0.0)), vec3(1.0 / max(gamma, 0.05)));
-    return rgb;
-}
-vec4 ha_finish(vec4 orig, vec3 rgb, float alpha) {
+vec4 bf_finish(vec4 orig, vec3 rgb, float alpha) {
     vec3 blended = fx_blend(orig.rgb, rgb, blendMode);
     vec3 mixed = mix(orig.rgb, blended, amount * 0.01);
     mixed = mix(mixed, orig.rgb, blendOriginal * 0.01);
@@ -135,86 +120,105 @@ vec4 ha_finish(vec4 orig, vec3 rgb, float alpha) {
     outA = mix(outA, orig.a, blendOriginal * 0.01);
     return fx_out(vec4(mixed, outA));
 }
-int ha_taps(float q) {
+int bf_taps(float q) {
     int qi = int(floor(q + 0.5));
     if (qi == 0) return 12;
     if (qi == 1) return 24;
     if (qi == 3) return 56;
     return 40;
 }
+vec3 bf_sat(vec3 rgb, float amt) {
+    return mix(vec3(fx_luma(rgb)), rgb, amt);
+}
+vec3 bf_wb(vec3 rgb, float tempAmt, float tintAmt) {
+    return rgb * vec3(1.0 + tempAmt * 0.004, 1.0 + tintAmt * 0.0025,
+                      1.0 - tempAmt * 0.004);
+}
+float bf_hash21(vec2 p) { return fx_hash(p); }
+vec3 bf_grain(vec2 px, float seedVal, float frame) {
+    vec2 g = px + vec2(seedVal * 17.31, seedVal * 9.17) +
+             vec2(frame * 61.7, frame * 37.3);
+    return vec3(fx_hash(g), fx_hash(g + vec2(19.19, 7.73)),
+                fx_hash(g + vec2(3.41, 27.97))) - 0.5;
+}
 
+vec3 ha_extractCore(vec3 lin) {
+    float thresh = mix(0.92, 0.08, sensitivity * 0.01) * exp2(thresholdOffset);
+    float energy = max(lin.r * 1.18, max(lin.g * 0.78, lin.b * 0.42));
+    float soft = max(thresholdSoftness * 0.01, 0.02);
+    return vec3(smoothstep(thresh, thresh + soft, energy));
+}
 vec4 aurea_main(vec2 uv) {
     vec4 orig = fx_straight(fx_src(uv));
-    float aspect = aurea.region.z / max(aurea.region.w, 1.0);
-    vec2 radial = (uv - vec2(0.5)) * vec2(aspect, 1.0);
-    vec2 fringeOff = radial * fx_uv(vec2(chromaticFringe));
-    vec3 base = vec3(fx_straight(fx_src(uv + fringeOff)).r, orig.g,
-                     fx_straight(fx_src(uv - fringeOff)).b);
-    base = mix(orig.rgb, base, clamp(length(radial) * 1.7, 0.0, 1.0));
-    base *= exp2(baseExposure);
-    vec4 tight = textureLod(fxa, uv, 0.0);
-    vec4 wide = textureLod(fxb, uv, 0.0);
-    float lum = fx_luma(base);
-    float tightLum = pow(clamp(fx_luma(tight.rgb) * tight.a, 0.0, 1.5),
-                         max(falloff, 0.05));
-    float wideLum = pow(clamp(fx_luma(wide.rgb) * wide.a, 0.0, 1.5),
-                        max(falloff, 0.05));
-    float haloLum = tightLum * innerAmount * 0.01 +
-                    wideLum * wideAmount * 0.01;
-    vec3 tint = mix(tintColor.rgb, secondaryTint.rgb,
-                    clamp(haloLum, 0.0, 1.0) * tintMix * 0.01);
-    vec3 hsv = fx_rgb2hsv(fx_srgb(tint));
-    hsv.x = fract(hsv.x + tintHueShift / 360.0);
-    hsv.y = clamp(hsv.y * tintSaturation * 0.01, 0.0, 1.0);
-    tint = fx_lin(fx_hsv2rgb(hsv));
-    vec3 weights = vec3(redWeight, greenWeight, blueWeight) * 0.01;
-    float core = 1.0 - coreProtection * 0.01 *
-                 smoothstep(threshold * 0.01, 1.0, lum);
-    float shadowW = pow(clamp(1.0 - lum, 0.0, 1.0), 1.5);
-    float midW = 1.0 - abs(clamp(lum, 0.0, 1.0) - 0.5) * 2.0;
-    float bleed = 0.3 + shadowBleed * 0.01 * shadowW +
-                  midtoneBleed * 0.01 * midW;
-    vec3 wideHsv = fx_rgb2hsv(fx_srgb(tint));
-    wideHsv.x = fract(wideHsv.x + wideTintShift / 360.0);
-    vec3 wideTint = fx_lin(fx_hsv2rgb(wideHsv));
-    float tightPart = tightLum * innerAmount * 0.01;
-    float widePart = wideLum * wideAmount * 0.01;
-    vec3 haloCol = (tint * tightPart + wideTint * widePart) /
-                   max(tightPart + widePart, 0.0001) *
-                   weights * haloLum * intensity * 0.011 *
-                   core * bleed * haloOpacity * 0.01;
-    float roll = highlightRolloff * 0.01;
-    vec3 rgb = mix(base, base / (base + vec3(0.5)) * 1.5,
-                   roll * smoothstep(0.4, 1.2, lum));
+    vec3 tight = textureLod(fxa, uv, 0.0).rgb;
+    vec3 wide = textureLod(fxb, uv, 0.0).rgb;
+    vec3 lin = orig.rgb * exp2(baseExposure);
+    if (inputGamma > 0.5 && inputGamma < 1.5)
+        lin = fx_lin(pow(clamp(fx_srgb(lin), 0.0, 1.0), vec3(1.5)));
+    else if (inputGamma > 2.5)
+        lin = lin * 0.85 + vec3(0.02);
+    lin = bf_wb(lin, temperature, tintShift);
+    lin = bf_sat(lin, baseSaturation * 0.01);
+    lin = (lin - 0.18) * (1.0 + baseContrast * 0.01) + 0.18;
+    vec3 haloEnergy = tight * innerAmount * 0.01 +
+                      wide * wideAmount * 0.01;
+    float core = ha_extractCore(orig.rgb).r;
+    haloEnergy *= 1.0 - core * coreProtection * 0.009;
+    float lum = clamp(fx_luma(orig.rgb), 0.0, 1.0);
+    float midBand = 1.0 - abs(lum - 0.45) * 2.2;
+    float surround = mix(shadowBleed * 0.01 * (1.0 - lum) + 0.25 +
+                         midtoneBleed * 0.004 * max(midBand, 0.0),
+                         1.0, highlights * 0.01 * lum + 0.18);
+    haloEnergy *= clamp(surround, 0.0, 1.25);
+    haloEnergy = pow(max(haloEnergy, vec3(0.0)),
+                     vec3(max(falloff, 0.1) * 0.72));
+    float backing = 1.0 - antiHalation * 0.009;
+    vec3 channelReturn = vec3(redWeight * 0.01,
+                              greenChannel * 0.011,
+                              blueWeight * 0.01);
+    vec3 halo = haloEnergy * channelReturn * backing *
+                strength * 0.016;
+    halo *= 1.0 + boost * 0.012 * clamp(fx_luma(halo) * 6.0, 0.0, 1.5);
+    vec3 haloHsv = fx_rgb2hsv(fx_srgb(max(halo, vec3(0.0))));
+    haloHsv.x = fract(haloHsv.x + hue / 360.0);
+    haloHsv.y = clamp(haloHsv.y * saturation * 0.01, 0.0, 1.0);
+    halo = fx_lin(fx_hsv2rgb(haloHsv)) *
+           max(fx_luma(halo), 0.0001) /
+           max(fx_luma(fx_lin(fx_hsv2rgb(haloHsv))), 0.0001);
+    halo = mix(halo, halo * filmBaseTint.rgb * 2.4,
+               filmBaseAmount * 0.01);
+    float haloLuma = fx_luma(halo);
+    vec3 chromaOnly = max(halo - vec3(haloLuma), vec3(0.0)) +
+                      vec3(haloLuma * 0.22);
+    halo = mix(chromaOnly, halo, brightness * 0.01);
+    if (viewHalationAlone > 0.5)
+        return bf_finish(orig, halo * 2.6, orig.a);
+    vec3 rgb = lin + halo * haloOpacity * 0.01;
+    rgb += wide * diffusionAmount * 0.0022;
+    if (chromaticFringe > 0.5) {
+        vec2 foff = fx_uv(vec2(chromaticFringe * 0.06, 0.0));
+        rgb.r += fx_straight(fx_src(uv + foff)).r *
+                 chromaticFringe * 0.0012;
+        rgb.b += fx_straight(fx_src(uv - foff)).b *
+                 chromaticFringe * 0.0012;
+    }
+    if (sharpenAmount > 0.5) {
+        vec3 blurApprox = mix(lin, wide + lin * 0.6, 0.45);
+        rgb += (lin - blurApprox) * sharpenAmount * 0.008;
+    }
     float hiDesat = highlightDesat * 0.01 *
-                    smoothstep(0.55, 1.05, lum);
-    rgb = mix(rgb, vec3(fx_luma(rgb)), hiDesat);
-    rgb = mix(rgb, wide.rgb * (0.55 + lum * 0.75),
-              diffusionAmount * 0.006);
-    rgb += (base - wide.rgb) * sharpenAmount * 0.008;
-    rgb = mix(rgb, filmBaseTint.rgb,
-              filmBaseAmount * 0.01 * pow(clamp(1.0 - lum, 0.0, 1.0),
-                                          2.0));
-    int mode = int(floor(haloBlend + 0.5));
-    if (mode == 1) rgb = rgb + haloCol - rgb * clamp(haloCol, 0.0, 1.0);
-    else if (mode == 2) rgb = fx_blend(rgb, clamp(rgb + haloCol, 0.0, 1.0),
-                                       5.0);
-    else if (mode == 3) rgb = fx_blend(rgb, clamp(rgb + haloCol, 0.0, 1.0),
-                                       4.0);
-    else rgb = rgb + haloCol;
-    vec2 cell = floor(fx_px(uv) / max(grainSize, 0.25)) +
-                vec2(floor(aurea.time.y) * 13.0, float(seed));
-    vec3 gCol = vec3(fx_hash(cell + 1.7), fx_hash(cell + 4.3),
-                     fx_hash(cell + 8.9)) - 0.5;
-    vec3 grain = mix(vec3(fx_hash(cell) - 0.5), gCol,
-                     grainChroma * 0.01);
-    rgb += grain * grainAmount * 0.003 *
-           (1.0 - abs(clamp(lum, 0.0, 1.0) - 0.4) * 0.8);
-    float vd = length(radial);
-    float vig = smoothstep(vignetteSize * 0.007, vignetteSize * 0.016, vd);
-    rgb *= 1.0 - vig * vignetteAmount * 0.01;
-    rgb += vec3((fx_hash(fx_px(uv) + float(seed)) - 0.5) *
-                ditherAmount * 0.002);
-    rgb = ha_grade(rgb);
-    return ha_finish(orig, rgb, orig.a);
+                    smoothstep(0.62, 0.98, lum);
+    rgb = bf_sat(rgb, 1.0 - hiDesat * 0.7);
+    vec3 rolled = rgb / (1.0 + max(rgb - 0.78, vec3(0.0)) * 1.6);
+    rgb = mix(rgb, rolled, highlightRolloff * 0.01);
+    vec3 gr = bf_grain(fx_px(uv) / max(grainSize, 0.25), float(seed),
+                       floor(aurea.time.y));
+    float grMono = (gr.r + gr.g + gr.b) / 3.0;
+    rgb += mix(vec3(grMono), gr, grainChroma * 0.01) *
+           grainAmount * 0.0016;
+    float vig = 1.0 - vignette * 0.01 *
+                smoothstep(0.35, 0.95, length(uv - 0.5) * 1.4);
+    float dith = (fx_hash(fx_px(uv) + float(seed)) - 0.5) *
+                 ditherAmount * 0.002;
+    return bf_finish(orig, rgb * vig + vec3(dith), orig.a);
 }
