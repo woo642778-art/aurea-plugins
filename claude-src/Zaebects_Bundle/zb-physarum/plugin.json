@@ -1,0 +1,774 @@
+{
+  "aureaPlugin": 3.1,
+  "id": "community.zbfx.zb-physarum",
+  "version": "2.0.0",
+  "author": "aurea-plugins (independent implementation)",
+  "name": {
+    "en": "Physarum",
+    "pt-BR": "Physarum"
+  },
+  "description": {
+    "en": "Grows a slime-mould vein network from a spawn shape with sensor angle and distance, deposit and decay, attractors, layer guidance, colour ramps, relief shading and glow. Independent counterpart of the Zaebects tool \"Physarum\" for AUREA, written from scratch. Not affiliated with or endorsed by Zaebects.",
+    "pt-BR": "Grows a slime-mould vein network from a spawn shape with sensor angle and distance, deposit and decay, attractors, layer guidance, colour ramps, relief shading and glow. Equivalente independente da ferramenta \"Physarum\" da Zaebects para o AUREA, escrito do zero. Sem vinculo com a Zaebects."
+  },
+  "category": "Zaebects Generate",
+  "kind": "shader",
+  "params": [
+    {
+      "id": "growthRate",
+      "type": "float",
+      "label": "Growth Rate (px/s)",
+      "default": 26,
+      "min": 0,
+      "max": 400
+    },
+    {
+      "id": "density",
+      "type": "float",
+      "label": "Particle Density (%)",
+      "default": 55,
+      "min": 1,
+      "max": 100
+    },
+    {
+      "id": "spawnShape",
+      "type": "enum",
+      "label": "Spawn Shape",
+      "options": [
+        "Disc",
+        "Ring",
+        "Line",
+        "Full Frame",
+        "Colonies"
+      ],
+      "default": 0
+    },
+    {
+      "id": "spawnCenter",
+      "type": "point",
+      "label": "Spawn Centre",
+      "default": [
+        0.5,
+        0.5
+      ]
+    },
+    {
+      "id": "spawnSize",
+      "type": "float",
+      "label": "Spawn Size (% of height)",
+      "default": 38,
+      "min": 1,
+      "max": 200
+    },
+    {
+      "id": "colonies",
+      "type": "float",
+      "label": "Colony Grid",
+      "default": 5,
+      "min": 1,
+      "max": 16
+    },
+    {
+      "id": "headingAngle",
+      "type": "angle",
+      "label": "Growth Direction",
+      "default": 0,
+      "min": -360,
+      "max": 360
+    },
+    {
+      "id": "sensorAngle",
+      "type": "float",
+      "label": "Sensor Angle (deg)",
+      "default": 22.5,
+      "min": 1,
+      "max": 90
+    },
+    {
+      "id": "sensorDistance",
+      "type": "float",
+      "label": "Sensor Distance (cells)",
+      "default": 12,
+      "min": 1,
+      "max": 60
+    },
+    {
+      "id": "rotationAngle",
+      "type": "float",
+      "label": "Rotation Angle (deg)",
+      "default": 45,
+      "min": 0,
+      "max": 90
+    },
+    {
+      "id": "stepSize",
+      "type": "float",
+      "label": "Step Size (cells)",
+      "default": 1.0,
+      "min": 0,
+      "max": 8
+    },
+    {
+      "id": "jitter",
+      "type": "float",
+      "label": "Random Turn (%)",
+      "default": 18,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "deposit",
+      "type": "float",
+      "label": "Deposit",
+      "default": 5,
+      "min": 0,
+      "max": 20
+    },
+    {
+      "id": "decay",
+      "type": "float",
+      "label": "Decay (%)",
+      "default": 22,
+      "min": 0,
+      "max": 95
+    },
+    {
+      "id": "diffusion",
+      "type": "float",
+      "label": "Diffusion (%)",
+      "default": 40,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "veinStyle",
+      "type": "enum",
+      "label": "Vein Style",
+      "options": [
+        "Ridged Trails",
+        "Cellular Veins",
+        "Combined Network"
+      ],
+      "default": 2
+    },
+    {
+      "id": "veinSharpness",
+      "type": "float",
+      "label": "Vein Sharpness",
+      "default": 3.2,
+      "min": 0.5,
+      "max": 12
+    },
+    {
+      "id": "layerGuide",
+      "type": "float",
+      "label": "Layer Guidance (%)",
+      "default": 35,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "attr1On",
+      "type": "bool",
+      "label": "Attractor 1",
+      "default": false
+    },
+    {
+      "id": "attr1Pos",
+      "type": "point",
+      "label": "Attractor 1 Position",
+      "default": [
+        0.25,
+        0.5
+      ]
+    },
+    {
+      "id": "attr1Strength",
+      "type": "float",
+      "label": "Attractor 1 Strength (- repels)",
+      "default": 5,
+      "min": -20,
+      "max": 20
+    },
+    {
+      "id": "attr2On",
+      "type": "bool",
+      "label": "Attractor 2",
+      "default": false
+    },
+    {
+      "id": "attr2Pos",
+      "type": "point",
+      "label": "Attractor 2 Position",
+      "default": [
+        0.75,
+        0.5
+      ]
+    },
+    {
+      "id": "attr2Strength",
+      "type": "float",
+      "label": "Attractor 2 Strength (- repels)",
+      "default": 5,
+      "min": -20,
+      "max": 20
+    },
+    {
+      "id": "exposure",
+      "type": "float",
+      "label": "Exposure",
+      "default": 2.6,
+      "min": 0,
+      "max": 12
+    },
+    {
+      "id": "gammaV",
+      "type": "float",
+      "label": "Gamma",
+      "default": 1.0,
+      "min": 0.2,
+      "max": 3
+    },
+    {
+      "id": "invert",
+      "type": "bool",
+      "label": "Invert",
+      "default": false
+    },
+    {
+      "id": "colorMode",
+      "type": "enum",
+      "label": "Colour",
+      "options": [
+        "Mono",
+        "Ramp",
+        "Layer Colour"
+      ],
+      "default": 1
+    },
+    {
+      "id": "rampLow",
+      "type": "color",
+      "label": "Ramp Low",
+      "default": "#1B0F3A"
+    },
+    {
+      "id": "rampMidCol",
+      "type": "color",
+      "label": "Ramp Middle",
+      "default": "#F2A33A"
+    },
+    {
+      "id": "rampHigh",
+      "type": "color",
+      "label": "Ramp High",
+      "default": "#FFF6D6"
+    },
+    {
+      "id": "rampMid",
+      "type": "float",
+      "label": "Middle Position (%)",
+      "default": 45,
+      "min": 1,
+      "max": 99
+    },
+    {
+      "id": "monoColor",
+      "type": "color",
+      "label": "Mono Colour",
+      "default": "#F5E663"
+    },
+    {
+      "id": "shading",
+      "type": "float",
+      "label": "Relief Shading (%)",
+      "default": 30,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "relief",
+      "type": "float",
+      "label": "Relief Height",
+      "default": 6,
+      "min": 0,
+      "max": 30
+    },
+    {
+      "id": "lightAngle",
+      "type": "angle",
+      "label": "Light Direction",
+      "default": -45,
+      "min": -360,
+      "max": 360
+    },
+    {
+      "id": "specular",
+      "type": "float",
+      "label": "Specular (%)",
+      "default": 12,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "glowAmount",
+      "type": "float",
+      "label": "Glow (%)",
+      "default": 25,
+      "min": 0,
+      "max": 200
+    },
+    {
+      "id": "glowColor",
+      "type": "color",
+      "label": "Glow Colour",
+      "default": "#FFB347"
+    },
+    {
+      "id": "composite",
+      "type": "enum",
+      "label": "Composite",
+      "options": [
+        "Replace",
+        "Over Layer",
+        "Reveal Layer",
+        "Displace Layer",
+        "Multiply Layer"
+      ],
+      "default": 0
+    },
+    {
+      "id": "bgColor",
+      "type": "color",
+      "label": "Background",
+      "default": "#05070A"
+    },
+    {
+      "id": "displaceAmount",
+      "type": "float",
+      "label": "Displacement (px)",
+      "default": 20,
+      "min": 0,
+      "max": 120
+    },
+    {
+      "id": "edgeMode",
+      "type": "enum",
+      "label": "Edges",
+      "options": [
+        "Transparent",
+        "Extend Edge Pixels",
+        "Wrap Around",
+        "Mirror"
+      ],
+      "default": 2
+    },
+    {
+      "id": "seed",
+      "type": "int",
+      "label": "Random Seed",
+      "default": 1,
+      "min": 0,
+      "max": 9999
+    },
+    {
+      "id": "gradeBrightness",
+      "type": "float",
+      "label": "Grade: Brightness (%)",
+      "default": 100,
+      "min": 0,
+      "max": 300
+    },
+    {
+      "id": "gradeContrast",
+      "type": "float",
+      "label": "Grade: Contrast (%)",
+      "default": 100,
+      "min": 0,
+      "max": 300
+    },
+    {
+      "id": "gradeSaturation",
+      "type": "float",
+      "label": "Grade: Saturation (%)",
+      "default": 100,
+      "min": 0,
+      "max": 300
+    },
+    {
+      "id": "gradeHue",
+      "type": "angle",
+      "label": "Grade: Hue Shift",
+      "default": 0,
+      "min": -360,
+      "max": 360
+    },
+    {
+      "id": "gradeGamma",
+      "type": "float",
+      "label": "Grade: Gamma",
+      "default": 1.0,
+      "min": 0.2,
+      "max": 3
+    },
+    {
+      "id": "gradeTemperature",
+      "type": "float",
+      "label": "Grade: Temperature (%)",
+      "default": 0,
+      "min": -100,
+      "max": 100
+    },
+    {
+      "id": "gradeTint",
+      "type": "float",
+      "label": "Grade: Tint G-M (%)",
+      "default": 0,
+      "min": -100,
+      "max": 100
+    },
+    {
+      "id": "bloomAmount",
+      "type": "float",
+      "label": "Finish Bloom (%)",
+      "default": 0,
+      "min": 0,
+      "max": 300
+    },
+    {
+      "id": "bloomRadius",
+      "type": "float",
+      "label": "Finish Bloom Radius (px)",
+      "default": 36,
+      "min": 0,
+      "max": 300
+    },
+    {
+      "id": "bloomThreshold",
+      "type": "float",
+      "label": "Finish Bloom Threshold (%)",
+      "default": 60,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "grainAmount",
+      "type": "float",
+      "label": "Film Grain (%)",
+      "default": 0,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "grainSize",
+      "type": "float",
+      "label": "Grain Size (px)",
+      "default": 1.5,
+      "min": 0.5,
+      "max": 8
+    },
+    {
+      "id": "grainAnimated",
+      "type": "bool",
+      "label": "Animated Grain",
+      "default": true
+    },
+    {
+      "id": "vignetteAmount",
+      "type": "float",
+      "label": "Vignette (%)",
+      "default": 0,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "vignetteRadius",
+      "type": "float",
+      "label": "Vignette Radius (%)",
+      "default": 68,
+      "min": 5,
+      "max": 150
+    },
+    {
+      "id": "vignetteSoftness",
+      "type": "float",
+      "label": "Vignette Softness (%)",
+      "default": 45,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "pulseAmount",
+      "type": "float",
+      "label": "Pulse Animation (%)",
+      "default": 0,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "pulseSpeed",
+      "type": "float",
+      "label": "Pulse Speed (Hz)",
+      "default": 0.5,
+      "min": 0,
+      "max": 10
+    },
+    {
+      "id": "masterBlendMode",
+      "type": "enum",
+      "label": "Master Blend Mode",
+      "options": [
+        "Normal",
+        "Add",
+        "Screen",
+        "Overlay",
+        "Soft Light",
+        "Lighten",
+        "Multiply"
+      ],
+      "default": 0
+    },
+    {
+      "id": "masterMix",
+      "type": "float",
+      "label": "Master Mix With Original (%)",
+      "default": 100,
+      "min": 0,
+      "max": 100
+    }
+  ],
+  "presets": [
+    {
+      "id": "default",
+      "name": "Default",
+      "set": {
+        "growthRate": 26,
+        "density": 55,
+        "spawnShape": 0,
+        "spawnCenter": [
+          0.5,
+          0.5
+        ],
+        "spawnSize": 38,
+        "colonies": 5,
+        "headingAngle": 0,
+        "sensorAngle": 22.5,
+        "sensorDistance": 12,
+        "rotationAngle": 45,
+        "stepSize": 1.0,
+        "jitter": 18,
+        "deposit": 5,
+        "decay": 22,
+        "diffusion": 40,
+        "veinStyle": 2,
+        "veinSharpness": 3.2,
+        "layerGuide": 35,
+        "attr1On": false,
+        "attr1Pos": [
+          0.25,
+          0.5
+        ],
+        "attr1Strength": 5,
+        "attr2On": false,
+        "attr2Pos": [
+          0.75,
+          0.5
+        ],
+        "attr2Strength": 5,
+        "exposure": 2.6,
+        "gammaV": 1.0,
+        "invert": false,
+        "colorMode": 1,
+        "rampLow": "#1B0F3A",
+        "rampMidCol": "#F2A33A",
+        "rampHigh": "#FFF6D6",
+        "rampMid": 45,
+        "monoColor": "#F5E663",
+        "shading": 30,
+        "relief": 6,
+        "lightAngle": -45,
+        "specular": 12,
+        "glowAmount": 25,
+        "glowColor": "#FFB347",
+        "composite": 0,
+        "bgColor": "#05070A",
+        "displaceAmount": 20,
+        "edgeMode": 2,
+        "seed": 1,
+        "gradeBrightness": 100,
+        "gradeContrast": 100,
+        "gradeSaturation": 100,
+        "gradeHue": 0,
+        "gradeGamma": 1.0,
+        "gradeTemperature": 0,
+        "gradeTint": 0,
+        "bloomAmount": 0,
+        "bloomRadius": 36,
+        "bloomThreshold": 60,
+        "grainAmount": 0,
+        "grainSize": 1.5,
+        "grainAnimated": true,
+        "vignetteAmount": 0,
+        "vignetteRadius": 68,
+        "vignetteSoftness": 45,
+        "pulseAmount": 0,
+        "pulseSpeed": 0.5,
+        "masterBlendMode": 0,
+        "masterMix": 100
+      }
+    },
+    {
+      "id": "fine-veins",
+      "name": "Fine Veins",
+      "set": {
+        "sensorDistance": 6,
+        "veinSharpness": 5,
+        "density": 70,
+        "decay": 30
+      }
+    },
+    {
+      "id": "large-cells",
+      "name": "Large Cells",
+      "set": {
+        "sensorDistance": 30,
+        "veinStyle": 1,
+        "veinSharpness": 2
+      }
+    },
+    {
+      "id": "expanding-ring",
+      "name": "Expanding Ring",
+      "set": {
+        "spawnShape": 1,
+        "growthRate": 60,
+        "spawnSize": 12
+      }
+    },
+    {
+      "id": "colonies",
+      "name": "Colonies",
+      "set": {
+        "spawnShape": 4,
+        "colonies": 7,
+        "sensorDistance": 9
+      }
+    },
+    {
+      "id": "cellular-islands",
+      "name": "Cellular Islands",
+      "set": {
+        "veinStyle": 1,
+        "decay": 55,
+        "density": 40,
+        "colorMode": 0,
+        "monoColor": "#8FE3FF"
+      }
+    },
+    {
+      "id": "labyrinth",
+      "name": "Labyrinth",
+      "set": {
+        "sensorAngle": 55,
+        "rotationAngle": 80,
+        "veinStyle": 0,
+        "veinSharpness": 4.5
+      }
+    },
+    {
+      "id": "bioluminescent",
+      "name": "Bioluminescent",
+      "set": {
+        "rampLow": "#02141F",
+        "rampMidCol": "#12C2A0",
+        "rampHigh": "#E8FFF8",
+        "glowAmount": 90,
+        "glowColor": "#19E3C2",
+        "bgColor": "#010608"
+      }
+    },
+    {
+      "id": "relief-mould",
+      "name": "Relief Mould",
+      "set": {
+        "shading": 85,
+        "relief": 14,
+        "specular": 45,
+        "colorMode": 0,
+        "monoColor": "#E8D44D"
+      }
+    },
+    {
+      "id": "layer-reveal",
+      "name": "Layer Reveal",
+      "set": {
+        "composite": 2,
+        "layerGuide": 80,
+        "growthRate": 40
+      }
+    },
+    {
+      "id": "over-footage",
+      "name": "Over Footage",
+      "set": {
+        "composite": 1,
+        "layerGuide": 60,
+        "glowAmount": 40
+      }
+    },
+    {
+      "id": "melting-footage",
+      "name": "Melting Footage",
+      "set": {
+        "composite": 3,
+        "displaceAmount": 55,
+        "layerGuide": 50
+      }
+    },
+    {
+      "id": "food-sources",
+      "name": "Food Sources",
+      "set": {
+        "attr1On": true,
+        "attr2On": true,
+        "attr1Strength": 9,
+        "attr2Strength": 9,
+        "spawnShape": 3
+      }
+    },
+    {
+      "id": "golden-network",
+      "name": "Golden Network",
+      "set": {
+        "rampLow": "#140A02",
+        "rampMidCol": "#D98A1F",
+        "rampHigh": "#FFF3C4",
+        "exposure": 3.4,
+        "glowAmount": 55
+      }
+    }
+  ],
+  "passes": [
+    {
+      "shader": "pass1.frag",
+      "scale": 0.5,
+      "target": "phf"
+    },
+    {
+      "shader": "pass2.frag",
+      "scale": 0.25,
+      "inputs": {
+        "phf": "phf"
+      },
+      "target": "phg"
+    },
+    {
+      "shader": "pass3.frag",
+      "inputs": {
+        "phf": "phf",
+        "phg": "phg"
+      }
+    }
+  ],
+  "margin": 96
+}

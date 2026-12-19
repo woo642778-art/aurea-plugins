@@ -1,0 +1,638 @@
+{
+ "aureaPlugin": 3.1,
+ "id": "community.borisfx-continuum.blur-dissolve",
+ "version": "2.0.0",
+ "author": "aurea-plugins (independent implementation)",
+ "name": {
+  "en": "BCC Blur Dissolve",
+  "pt-BR": "BCC Blur Dissolve"
+ },
+ "description": {
+  "en": "Transition that dissolves through a heavy blur: the outgoing image blurs and blooms as the reveal layer sharpens in, driven by Percent Done. Independent counterpart of the Boris FX Continuum filter \"BCC Blur Dissolve\" for AUREA, written from scratch. Not affiliated with or endorsed by Boris FX.",
+  "pt-BR": "Transition that dissolves through a heavy blur: the outgoing image blurs and blooms as the reveal layer sharpens in, driven by Percent Done. Equivalente independente do filtro \"BCC Blur Dissolve\" do Boris FX Continuum para o AUREA, escrito do zero. Sem vinculo com a Boris FX."
+ },
+ "category": "BCC Transitions",
+ "kind": "shader",
+ "params": [
+  {
+   "id": "percentDone",
+   "type": "float",
+   "label": "Percent Done (%)",
+   "default": 50,
+   "min": 0,
+   "max": 100
+  },
+  {
+   "id": "revealLayer",
+   "type": "layerImage",
+   "label": "Layer to Reveal"
+  },
+  {
+   "id": "blurAmount",
+   "type": "float",
+   "label": "Blur Amount (px)",
+   "default": 60,
+   "min": 0,
+   "max": 300
+  },
+  {
+   "id": "blurCurve",
+   "type": "float",
+   "label": "Blur Curve (%)",
+   "default": 50,
+   "min": 0,
+   "max": 100
+  },
+  {
+   "id": "blurType",
+   "type": "enum",
+   "label": "Blur Type",
+   "options": [
+    "Gaussian",
+    "Box",
+    "Disc Bokeh",
+    "Directional"
+   ],
+   "default": 0
+  },
+  {
+   "id": "blurAngle",
+   "type": "angle",
+   "label": "Blur Angle (deg)",
+   "default": 0,
+   "min": -360,
+   "max": 360
+  },
+  {
+   "id": "brightnessPeak",
+   "type": "float",
+   "label": "Brightness Peak (%)",
+   "default": 25,
+   "min": 0,
+   "max": 200
+  },
+  {
+   "id": "saturationPeak",
+   "type": "float",
+   "label": "Saturation Peak (%)",
+   "default": 0,
+   "min": -100,
+   "max": 100
+  },
+  {
+   "id": "zoomAmt",
+   "type": "float",
+   "label": "Zoom Amount (%)",
+   "default": 8,
+   "min": 0,
+   "max": 60
+  },
+  {
+   "id": "zoomCenter",
+   "type": "point",
+   "label": "Zoom Center",
+   "default": [
+    0.5,
+    0.5
+   ]
+  },
+  {
+   "id": "crossfade",
+   "type": "float",
+   "label": "Crossfade Softness (%)",
+   "default": 60,
+   "min": 0,
+   "max": 100
+  },
+  {
+   "id": "glowAmt",
+   "type": "float",
+   "label": "Glow Amount (%)",
+   "default": 20,
+   "min": 0,
+   "max": 200
+  },
+  {
+   "id": "glowThresh",
+   "type": "float",
+   "label": "Glow Threshold (%)",
+   "default": 55,
+   "min": 0,
+   "max": 100
+  },
+  {
+   "id": "glowColor",
+   "type": "color",
+   "label": "Glow Color",
+   "default": "#ffffff"
+  },
+  {
+   "id": "chromaAmt",
+   "type": "float",
+   "label": "Chromatic Aberration (px)",
+   "default": 4,
+   "min": 0,
+   "max": 40
+  },
+  {
+   "id": "chromaAngle",
+   "type": "float",
+   "label": "Chromatic Angle (deg)",
+   "default": 0,
+   "min": -180,
+   "max": 180
+  },
+  {
+   "id": "animateAuto",
+   "type": "bool",
+   "label": "Auto Animate (clip length)",
+   "default": false
+  },
+  {
+   "id": "autoDuration",
+   "type": "float",
+   "label": "Auto Duration (s)",
+   "default": 2,
+   "min": 0.2,
+   "max": 10
+  },
+  {
+   "id": "holdIn",
+   "type": "float",
+   "label": "Hold In (%)",
+   "default": 0,
+   "min": 0,
+   "max": 50
+  },
+  {
+   "id": "holdOut",
+   "type": "float",
+   "label": "Hold Out (%)",
+   "default": 0,
+   "min": 0,
+   "max": 50
+  },
+  {
+   "id": "easing",
+   "type": "enum",
+   "label": "Easing",
+   "options": [
+    "Linear",
+    "Smooth",
+    "Ease In",
+    "Ease Out",
+    "Ease In Out"
+   ],
+   "default": 1
+  },
+  {
+   "id": "revealBlur",
+   "type": "float",
+   "label": "Reveal Blur Scale (%)",
+   "default": 80,
+   "min": 0,
+   "max": 200
+  },
+  {
+   "id": "sourceBlur",
+   "type": "float",
+   "label": "Source Blur Scale (%)",
+   "default": 100,
+   "min": 0,
+   "max": 200
+  },
+  {
+   "id": "alphaFade",
+   "type": "float",
+   "label": "Alpha Fade (%)",
+   "default": 0,
+   "min": 0,
+   "max": 100
+  },
+  {
+   "id": "grainAmt",
+   "type": "float",
+   "label": "Grain Amount (%)",
+   "default": 0,
+   "min": 0,
+   "max": 100
+  },
+  {
+   "id": "vignetteAmt",
+   "type": "float",
+   "label": "Vignette at Peak (%)",
+   "default": 0,
+   "min": 0,
+   "max": 100
+  },
+  {
+   "id": "blendMode",
+   "type": "enum",
+   "label": "Blend Mode",
+   "options": [
+    "Normal",
+    "Add",
+    "Multiply",
+    "Screen",
+    "Overlay",
+    "Soft Light",
+    "Hard Light",
+    "Darken",
+    "Lighten",
+    "Difference",
+    "Exclusion",
+    "Subtract"
+   ],
+   "default": 0
+  },
+  {
+   "id": "blendAmt",
+   "type": "float",
+   "label": "Blend Amount (%)",
+   "default": 100,
+   "min": 0,
+   "max": 100
+  },
+  {
+   "id": "reverse",
+   "type": "bool",
+   "label": "Reverse Direction",
+   "default": false
+  },
+  {
+   "id": "midpoint",
+   "type": "float",
+   "label": "Midpoint (%)",
+   "default": 50,
+   "min": 10,
+   "max": 90
+  },
+  {
+   "id": "compareMode",
+   "type": "enum",
+   "label": "Compare Mode",
+   "options": [
+    "Off",
+    "Side By Side",
+    "Wipe"
+   ],
+   "default": 0
+  },
+  {
+   "id": "comparePos",
+   "type": "float",
+   "label": "Compare Position (%)",
+   "default": 50,
+   "min": 0,
+   "max": 100
+  },
+  {
+   "id": "edgeMode",
+   "type": "enum",
+   "label": "Edge Mode",
+   "options": [
+    "Transparent",
+    "Extend Edge Pixels",
+    "Wrap Around",
+    "Mirror"
+   ],
+   "default": 1
+  },
+  {
+   "id": "quality",
+   "type": "enum",
+   "label": "Quality",
+   "options": [
+    "Fast (16 taps)",
+    "Medium (32 taps)",
+    "High (48 taps)",
+    "Ultra (64 taps)"
+   ],
+   "default": 2
+  },
+  {
+   "id": "seed",
+   "type": "float",
+   "label": "Random Seed",
+   "default": 7,
+   "min": 0,
+   "max": 999
+  },
+  {
+   "id": "autoAnimate",
+   "type": "bool",
+   "label": "Auto Animate",
+   "default": true
+  },
+  {
+   "id": "animSpeed",
+   "type": "float",
+   "label": "Animation Speed (x)",
+   "default": 1,
+   "min": 0,
+   "max": 4
+  },
+  {
+   "id": "animPhase",
+   "type": "float",
+   "label": "Animation Phase (s)",
+   "default": 0,
+   "min": 0,
+   "max": 60
+  },
+  {
+   "id": "finBrightness",
+   "type": "float",
+   "label": "Finish: Brightness (%)",
+   "default": 0,
+   "min": -100,
+   "max": 100
+  },
+  {
+   "id": "finContrast",
+   "type": "float",
+   "label": "Finish: Contrast (%)",
+   "default": 0,
+   "min": -100,
+   "max": 100
+  },
+  {
+   "id": "finSaturation",
+   "type": "float",
+   "label": "Finish: Saturation (%)",
+   "default": 0,
+   "min": -100,
+   "max": 100
+  },
+  {
+   "id": "finHue",
+   "type": "angle",
+   "label": "Finish: Hue Shift (deg)",
+   "default": 0,
+   "min": -360,
+   "max": 360
+  },
+  {
+   "id": "finGamma",
+   "type": "float",
+   "label": "Finish: Gamma",
+   "default": 1,
+   "min": 0.2,
+   "max": 3
+  },
+  {
+   "id": "finGlowAmt",
+   "type": "float",
+   "label": "Finish: Glow Amount (%)",
+   "default": 0,
+   "min": 0,
+   "max": 200
+  },
+  {
+   "id": "finGlowRadius",
+   "type": "float",
+   "label": "Finish: Glow Radius (px)",
+   "default": 24,
+   "min": 0,
+   "max": 200
+  },
+  {
+   "id": "finGlowThresh",
+   "type": "float",
+   "label": "Finish: Glow Threshold (%)",
+   "default": 60,
+   "min": 0,
+   "max": 100
+  },
+  {
+   "id": "finGrainAmt",
+   "type": "float",
+   "label": "Finish: Grain Amount (%)",
+   "default": 0,
+   "min": 0,
+   "max": 100
+  },
+  {
+   "id": "finGrainSize",
+   "type": "float",
+   "label": "Finish: Grain Size (px)",
+   "default": 1.5,
+   "min": 0.5,
+   "max": 8
+  },
+  {
+   "id": "finVignette",
+   "type": "float",
+   "label": "Finish: Vignette (%)",
+   "default": 0,
+   "min": -100,
+   "max": 100
+  },
+  {
+   "id": "mixOriginal",
+   "type": "float",
+   "label": "Mix with Original (%)",
+   "default": 0,
+   "min": 0,
+   "max": 100
+  }
+ ],
+ "presets": [
+  {
+   "id": "default",
+   "name": "Default",
+   "set": {
+    "percentDone": 50,
+    "blurAmount": 60,
+    "blurCurve": 50,
+    "blurType": 0,
+    "blurAngle": 0,
+    "brightnessPeak": 25,
+    "saturationPeak": 0,
+    "zoomAmt": 8,
+    "zoomCenter": [
+     0.5,
+     0.5
+    ],
+    "crossfade": 60,
+    "glowAmt": 20,
+    "glowThresh": 55,
+    "glowColor": "#ffffff",
+    "chromaAmt": 4,
+    "chromaAngle": 0,
+    "animateAuto": false,
+    "autoDuration": 2,
+    "holdIn": 0,
+    "holdOut": 0,
+    "easing": 1,
+    "revealBlur": 80,
+    "sourceBlur": 100,
+    "alphaFade": 0,
+    "grainAmt": 0,
+    "vignetteAmt": 0,
+    "blendMode": 0,
+    "blendAmt": 100,
+    "reverse": false,
+    "midpoint": 50,
+    "compareMode": 0,
+    "comparePos": 50,
+    "edgeMode": 1,
+    "quality": 2,
+    "seed": 7,
+    "autoAnimate": true,
+    "animSpeed": 1,
+    "animPhase": 0,
+    "finBrightness": 0,
+    "finContrast": 0,
+    "finSaturation": 0,
+    "finHue": 0,
+    "finGamma": 1,
+    "finGlowAmt": 0,
+    "finGlowRadius": 24,
+    "finGlowThresh": 60,
+    "finGrainAmt": 0,
+    "finGrainSize": 1.5,
+    "finVignette": 0,
+    "mixOriginal": 0
+   }
+  },
+  {
+   "id": "soft-dream",
+   "name": "Soft Dream",
+   "set": {
+    "percentDone": 50,
+    "blurAmount": 90,
+    "brightnessPeak": 45,
+    "glowAmt": 50,
+    "crossfade": 85
+   }
+  },
+  {
+   "id": "hard-cut-blur",
+   "name": "Hard Cut Blur",
+   "set": {
+    "percentDone": 50,
+    "blurAmount": 35,
+    "crossfade": 15,
+    "easing": 0
+   }
+  },
+  {
+   "id": "zoom-through",
+   "name": "Zoom Through",
+   "set": {
+    "percentDone": 50,
+    "zoomAmt": 35,
+    "blurAmount": 70,
+    "brightnessPeak": 35
+   }
+  },
+  {
+   "id": "bokeh-melt",
+   "name": "Bokeh Melt",
+   "set": {
+    "percentDone": 50,
+    "blurType": 2,
+    "blurAmount": 110,
+    "glowAmt": 35
+   }
+  },
+  {
+   "id": "directional-whip",
+   "name": "Directional Whip",
+   "set": {
+    "percentDone": 50,
+    "blurType": 3,
+    "blurAngle": 90,
+    "blurAmount": 140,
+    "zoomAmt": 15
+   }
+  },
+  {
+   "id": "flash-peak",
+   "name": "Flash Peak",
+   "set": {
+    "percentDone": 50,
+    "brightnessPeak": 130,
+    "blurAmount": 55,
+    "glowAmt": 70,
+    "glowThresh": 35
+   }
+  },
+  {
+   "id": "chromatic-split",
+   "name": "Chromatic Split",
+   "set": {
+    "percentDone": 50,
+    "chromaAmt": 22,
+    "blurAmount": 65,
+    "saturationPeak": 40
+   }
+  },
+  {
+   "id": "slow-auto",
+   "name": "Slow Auto",
+   "set": {
+    "animateAuto": true,
+    "autoDuration": 3.5,
+    "blurAmount": 75,
+    "easing": 4
+   }
+  },
+  {
+   "id": "early-midpoint",
+   "name": "Early Midpoint",
+   "set": {
+    "percentDone": 35,
+    "midpoint": 30,
+    "blurAmount": 80
+   }
+  },
+  {
+   "id": "late-midpoint",
+   "name": "Late Midpoint",
+   "set": {
+    "percentDone": 65,
+    "midpoint": 70,
+    "blurAmount": 80
+   }
+  },
+  {
+   "id": "desaturated-peak",
+   "name": "Desaturated Peak",
+   "set": {
+    "percentDone": 50,
+    "saturationPeak": -85,
+    "brightnessPeak": 20,
+    "blurAmount": 85
+   }
+  },
+  {
+   "id": "box-smear",
+   "name": "Box Smear",
+   "set": {
+    "percentDone": 50,
+    "blurType": 1,
+    "blurAmount": 95,
+    "crossfade": 70
+   }
+  },
+  {
+   "id": "subtle",
+   "name": "Subtle",
+   "set": {
+    "percentDone": 50,
+    "blurAmount": 28,
+    "brightnessPeak": 8,
+    "glowAmt": 5,
+    "zoomAmt": 3
+   }
+  }
+ ],
+ "passes": [
+  {
+   "shader": "pass1.frag"
+  }
+ ],
+ "margin": 256
+}

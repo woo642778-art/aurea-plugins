@@ -1,0 +1,639 @@
+{
+ "aureaPlugin": 3.1,
+ "id": "community.borisfx-continuum.burnt-film",
+ "version": "2.0.0",
+ "author": "aurea-plugins (independent implementation)",
+ "name": {
+  "en": "BCC Burnt Film",
+  "pt-BR": "BCC Burnt Film"
+ },
+ "description": {
+  "en": "Transition where the image burns away like film in a projector gate: a glowing char edge with smoke, embers and heat distortion reveals the next layer. Independent counterpart of the Boris FX Continuum filter \"BCC Burnt Film\" for AUREA, written from scratch. Not affiliated with or endorsed by Boris FX.",
+  "pt-BR": "Transition where the image burns away like film in a projector gate: a glowing char edge with smoke, embers and heat distortion reveals the next layer. Equivalente independente do filtro \"BCC Burnt Film\" do Boris FX Continuum para o AUREA, escrito do zero. Sem vinculo com a Boris FX."
+ },
+ "category": "BCC Transitions",
+ "kind": "shader",
+ "params": [
+  {
+   "id": "percentDone",
+   "type": "float",
+   "label": "Percent Done (%)",
+   "default": 50,
+   "min": 0,
+   "max": 100
+  },
+  {
+   "id": "revealLayer",
+   "type": "layerImage",
+   "label": "Layer to Reveal"
+  },
+  {
+   "id": "burnCenter",
+   "type": "point",
+   "label": "Burn Center",
+   "default": [
+    0.5,
+    0.5
+   ]
+  },
+  {
+   "id": "burnShape",
+   "type": "enum",
+   "label": "Burn Shape",
+   "options": [
+    "Radial",
+    "Linear Wipe",
+    "Noise Blobs",
+    "Edge Inward",
+    "Random Spots"
+   ],
+   "default": 0
+  },
+  {
+   "id": "burnAngle",
+   "type": "angle",
+   "label": "Burn Angle (deg)",
+   "default": 0,
+   "min": -360,
+   "max": 360
+  },
+  {
+   "id": "edgeWidth",
+   "type": "float",
+   "label": "Char Edge Width (px)",
+   "default": 26,
+   "min": 2,
+   "max": 120
+  },
+  {
+   "id": "edgeRoughness",
+   "type": "float",
+   "label": "Edge Roughness (%)",
+   "default": 55,
+   "min": 0,
+   "max": 100
+  },
+  {
+   "id": "noiseScale",
+   "type": "float",
+   "label": "Noise Scale (px)",
+   "default": 90,
+   "min": 10,
+   "max": 400
+  },
+  {
+   "id": "glowColor",
+   "type": "color",
+   "label": "Glow Color",
+   "default": "#ff7a1a"
+  },
+  {
+   "id": "hotColor",
+   "type": "color",
+   "label": "Hot Core Color",
+   "default": "#ffd76a"
+  },
+  {
+   "id": "charColor",
+   "type": "color",
+   "label": "Char Color",
+   "default": "#140c06"
+  },
+  {
+   "id": "glowIntensity",
+   "type": "float",
+   "label": "Glow Intensity (%)",
+   "default": 85,
+   "min": 0,
+   "max": 250
+  },
+  {
+   "id": "smokeAmt",
+   "type": "float",
+   "label": "Smoke Amount (%)",
+   "default": 35,
+   "min": 0,
+   "max": 100
+  },
+  {
+   "id": "smokeScale",
+   "type": "float",
+   "label": "Smoke Scale (px)",
+   "default": 140,
+   "min": 20,
+   "max": 500
+  },
+  {
+   "id": "smokeSpeed",
+   "type": "float",
+   "label": "Smoke Speed (x)",
+   "default": 1,
+   "min": 0,
+   "max": 4
+  },
+  {
+   "id": "emberAmt",
+   "type": "float",
+   "label": "Ember Amount (%)",
+   "default": 40,
+   "min": 0,
+   "max": 100
+  },
+  {
+   "id": "emberSize",
+   "type": "float",
+   "label": "Ember Size (px)",
+   "default": 3,
+   "min": 1,
+   "max": 12
+  },
+  {
+   "id": "heatDistort",
+   "type": "float",
+   "label": "Heat Distortion (px)",
+   "default": 10,
+   "min": 0,
+   "max": 60
+  },
+  {
+   "id": "heatSpeed",
+   "type": "float",
+   "label": "Heat Speed (x)",
+   "default": 1.4,
+   "min": 0,
+   "max": 5
+  },
+  {
+   "id": "darkenAhead",
+   "type": "float",
+   "label": "Darken Ahead of Burn (%)",
+   "default": 45,
+   "min": 0,
+   "max": 100
+  },
+  {
+   "id": "curlAmt",
+   "type": "float",
+   "label": "Film Curl (%)",
+   "default": 25,
+   "min": 0,
+   "max": 100
+  },
+  {
+   "id": "ashAmt",
+   "type": "float",
+   "label": "Ash Amount (%)",
+   "default": 20,
+   "min": 0,
+   "max": 100
+  },
+  {
+   "id": "ashColor",
+   "type": "color",
+   "label": "Ash Color",
+   "default": "#8a8378"
+  },
+  {
+   "id": "animateAuto",
+   "type": "bool",
+   "label": "Auto Animate (clip length)",
+   "default": false
+  },
+  {
+   "id": "autoDuration",
+   "type": "float",
+   "label": "Auto Duration (s)",
+   "default": 2.5,
+   "min": 0.2,
+   "max": 10
+  },
+  {
+   "id": "easing",
+   "type": "enum",
+   "label": "Easing",
+   "options": [
+    "Linear",
+    "Smooth",
+    "Ease In",
+    "Ease Out"
+   ],
+   "default": 1
+  },
+  {
+   "id": "seedOffset",
+   "type": "float",
+   "label": "Seed Offset",
+   "default": 3,
+   "min": 0,
+   "max": 99
+  },
+  {
+   "id": "brightnessPeak",
+   "type": "float",
+   "label": "Brightness Peak (%)",
+   "default": 20,
+   "min": 0,
+   "max": 150
+  },
+  {
+   "id": "blendMode",
+   "type": "enum",
+   "label": "Blend Mode",
+   "options": [
+    "Normal",
+    "Add",
+    "Multiply",
+    "Screen",
+    "Overlay",
+    "Soft Light",
+    "Hard Light",
+    "Darken",
+    "Lighten",
+    "Difference",
+    "Exclusion",
+    "Subtract"
+   ],
+   "default": 0
+  },
+  {
+   "id": "blendAmt",
+   "type": "float",
+   "label": "Blend Amount (%)",
+   "default": 100,
+   "min": 0,
+   "max": 100
+  },
+  {
+   "id": "reverse",
+   "type": "bool",
+   "label": "Reverse Direction",
+   "default": false
+  },
+  {
+   "id": "compareMode",
+   "type": "enum",
+   "label": "Compare Mode",
+   "options": [
+    "Off",
+    "Side By Side",
+    "Wipe"
+   ],
+   "default": 0
+  },
+  {
+   "id": "comparePos",
+   "type": "float",
+   "label": "Compare Position (%)",
+   "default": 50,
+   "min": 0,
+   "max": 100
+  },
+  {
+   "id": "edgeMode",
+   "type": "enum",
+   "label": "Edge Mode",
+   "options": [
+    "Transparent",
+    "Extend Edge Pixels",
+    "Wrap Around",
+    "Mirror"
+   ],
+   "default": 1
+  },
+  {
+   "id": "quality",
+   "type": "enum",
+   "label": "Quality",
+   "options": [
+    "Fast (16 taps)",
+    "Medium (32 taps)",
+    "High (48 taps)",
+    "Ultra (64 taps)"
+   ],
+   "default": 2
+  },
+  {
+   "id": "seed",
+   "type": "float",
+   "label": "Random Seed",
+   "default": 7,
+   "min": 0,
+   "max": 999
+  },
+  {
+   "id": "autoAnimate",
+   "type": "bool",
+   "label": "Auto Animate",
+   "default": true
+  },
+  {
+   "id": "animSpeed",
+   "type": "float",
+   "label": "Animation Speed (x)",
+   "default": 1,
+   "min": 0,
+   "max": 4
+  },
+  {
+   "id": "animPhase",
+   "type": "float",
+   "label": "Animation Phase (s)",
+   "default": 0,
+   "min": 0,
+   "max": 60
+  },
+  {
+   "id": "finBrightness",
+   "type": "float",
+   "label": "Finish: Brightness (%)",
+   "default": 0,
+   "min": -100,
+   "max": 100
+  },
+  {
+   "id": "finContrast",
+   "type": "float",
+   "label": "Finish: Contrast (%)",
+   "default": 0,
+   "min": -100,
+   "max": 100
+  },
+  {
+   "id": "finSaturation",
+   "type": "float",
+   "label": "Finish: Saturation (%)",
+   "default": 0,
+   "min": -100,
+   "max": 100
+  },
+  {
+   "id": "finHue",
+   "type": "angle",
+   "label": "Finish: Hue Shift (deg)",
+   "default": 0,
+   "min": -360,
+   "max": 360
+  },
+  {
+   "id": "finGamma",
+   "type": "float",
+   "label": "Finish: Gamma",
+   "default": 1,
+   "min": 0.2,
+   "max": 3
+  },
+  {
+   "id": "finGlowAmt",
+   "type": "float",
+   "label": "Finish: Glow Amount (%)",
+   "default": 0,
+   "min": 0,
+   "max": 200
+  },
+  {
+   "id": "finGlowRadius",
+   "type": "float",
+   "label": "Finish: Glow Radius (px)",
+   "default": 24,
+   "min": 0,
+   "max": 200
+  },
+  {
+   "id": "finGlowThresh",
+   "type": "float",
+   "label": "Finish: Glow Threshold (%)",
+   "default": 60,
+   "min": 0,
+   "max": 100
+  },
+  {
+   "id": "finGrainAmt",
+   "type": "float",
+   "label": "Finish: Grain Amount (%)",
+   "default": 0,
+   "min": 0,
+   "max": 100
+  },
+  {
+   "id": "finGrainSize",
+   "type": "float",
+   "label": "Finish: Grain Size (px)",
+   "default": 1.5,
+   "min": 0.5,
+   "max": 8
+  },
+  {
+   "id": "finVignette",
+   "type": "float",
+   "label": "Finish: Vignette (%)",
+   "default": 0,
+   "min": -100,
+   "max": 100
+  },
+  {
+   "id": "mixOriginal",
+   "type": "float",
+   "label": "Mix with Original (%)",
+   "default": 0,
+   "min": 0,
+   "max": 100
+  }
+ ],
+ "presets": [
+  {
+   "id": "default",
+   "name": "Default",
+   "set": {
+    "percentDone": 50,
+    "burnCenter": [
+     0.5,
+     0.5
+    ],
+    "burnShape": 0,
+    "burnAngle": 0,
+    "edgeWidth": 26,
+    "edgeRoughness": 55,
+    "noiseScale": 90,
+    "glowColor": "#ff7a1a",
+    "hotColor": "#ffd76a",
+    "charColor": "#140c06",
+    "glowIntensity": 85,
+    "smokeAmt": 35,
+    "smokeScale": 140,
+    "smokeSpeed": 1,
+    "emberAmt": 40,
+    "emberSize": 3,
+    "heatDistort": 10,
+    "heatSpeed": 1.4,
+    "darkenAhead": 45,
+    "curlAmt": 25,
+    "ashAmt": 20,
+    "ashColor": "#8a8378",
+    "animateAuto": false,
+    "autoDuration": 2.5,
+    "easing": 1,
+    "seedOffset": 3,
+    "brightnessPeak": 20,
+    "blendMode": 0,
+    "blendAmt": 100,
+    "reverse": false,
+    "compareMode": 0,
+    "comparePos": 50,
+    "edgeMode": 1,
+    "quality": 2,
+    "seed": 7,
+    "autoAnimate": true,
+    "animSpeed": 1,
+    "animPhase": 0,
+    "finBrightness": 0,
+    "finContrast": 0,
+    "finSaturation": 0,
+    "finHue": 0,
+    "finGamma": 1,
+    "finGlowAmt": 0,
+    "finGlowRadius": 24,
+    "finGlowThresh": 60,
+    "finGrainAmt": 0,
+    "finGrainSize": 1.5,
+    "finVignette": 0,
+    "mixOriginal": 0
+   }
+  },
+  {
+   "id": "projector-burn",
+   "name": "Projector Burn",
+   "set": {
+    "percentDone": 45,
+    "burnShape": 0,
+    "glowIntensity": 110,
+    "smokeAmt": 45
+   }
+  },
+  {
+   "id": "slow-smolder",
+   "name": "Slow Smolder",
+   "set": {
+    "percentDone": 30,
+    "edgeWidth": 45,
+    "glowIntensity": 55,
+    "darkenAhead": 70,
+    "smokeAmt": 60
+   }
+  },
+  {
+   "id": "flash-burn",
+   "name": "Flash Burn",
+   "set": {
+    "percentDone": 55,
+    "edgeWidth": 14,
+    "glowIntensity": 180,
+    "brightnessPeak": 60,
+    "emberAmt": 70
+   }
+  },
+  {
+   "id": "linear-flame-front",
+   "name": "Linear Flame Front",
+   "set": {
+    "percentDone": 50,
+    "burnShape": 1,
+    "burnAngle": 90,
+    "edgeRoughness": 75
+   }
+  },
+  {
+   "id": "blob-melt",
+   "name": "Blob Melt",
+   "set": {
+    "percentDone": 50,
+    "burnShape": 2,
+    "noiseScale": 150,
+    "edgeRoughness": 85
+   }
+  },
+  {
+   "id": "edge-inward",
+   "name": "Edge Inward",
+   "set": {
+    "percentDone": 50,
+    "burnShape": 3,
+    "curlAmt": 55,
+    "smokeAmt": 30
+   }
+  },
+  {
+   "id": "random-spots",
+   "name": "Random Spots",
+   "set": {
+    "percentDone": 50,
+    "burnShape": 4,
+    "emberAmt": 65,
+    "seedOffset": 11
+   }
+  },
+  {
+   "id": "heavy-smoke",
+   "name": "Heavy Smoke",
+   "set": {
+    "percentDone": 60,
+    "smokeAmt": 90,
+    "smokeScale": 220,
+    "ashAmt": 45
+   }
+  },
+  {
+   "id": "ember-storm",
+   "name": "Ember Storm",
+   "set": {
+    "percentDone": 55,
+    "emberAmt": 100,
+    "emberSize": 4.5,
+    "heatDistort": 22
+   }
+  },
+  {
+   "id": "blue-flame",
+   "name": "Blue Flame",
+   "set": {
+    "percentDone": 50,
+    "glowColor": "#2a7aff",
+    "hotColor": "#cfe8ff",
+    "charColor": "#05070c"
+   }
+  },
+  {
+   "id": "green-chemical",
+   "name": "Green Chemical",
+   "set": {
+    "percentDone": 50,
+    "glowColor": "#39ff6a",
+    "hotColor": "#e2ffd0"
+   }
+  },
+  {
+   "id": "auto-burn",
+   "name": "Auto Burn",
+   "set": {
+    "animateAuto": true,
+    "autoDuration": 3,
+    "percentDone": 50
+   }
+  },
+  {
+   "id": "almost-gone",
+   "name": "Almost Gone",
+   "set": {
+    "percentDone": 82,
+    "ashAmt": 60,
+    "smokeAmt": 55,
+    "glowIntensity": 70
+   }
+  }
+ ],
+ "passes": [
+  {
+   "shader": "pass1.frag"
+  }
+ ],
+ "margin": 128
+}

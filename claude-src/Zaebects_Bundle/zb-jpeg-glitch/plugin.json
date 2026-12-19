@@ -1,0 +1,684 @@
+{
+  "aureaPlugin": 3.1,
+  "id": "community.zbfx.zb-jpeg-glitch",
+  "version": "2.0.0",
+  "author": "aurea-plugins (independent implementation)",
+  "name": {
+    "en": "JPEG glitch",
+    "pt-BR": "JPEG glitch"
+  },
+  "description": {
+    "en": "Re-encodes the layer through a real 8x8 DCT and quantization table, then breaks the coefficient stream: edited quantizers, broken bytes, DC drift, desync shifts and AC garbage. Independent counterpart of the Zaebects tool \"JPEG glitch\" for AUREA, written from scratch. Not affiliated with or endorsed by Zaebects.",
+    "pt-BR": "Re-encodes the layer through a real 8x8 DCT and quantization table, then breaks the coefficient stream: edited quantizers, broken bytes, DC drift, desync shifts and AC garbage. Equivalente independente da ferramenta \"JPEG glitch\" da Zaebects para o AUREA, escrito do zero. Sem vinculo com a Zaebects."
+  },
+  "category": "Zaebects Stylize",
+  "kind": "shader",
+  "params": [
+    {
+      "id": "quality",
+      "type": "float",
+      "label": "Compression Quality",
+      "default": 30,
+      "min": 1,
+      "max": 100
+    },
+    {
+      "id": "subsampling",
+      "type": "enum",
+      "label": "Chroma Subsampling",
+      "options": [
+        "4:4:4",
+        "4:2:2",
+        "4:2:0",
+        "4:1:1"
+      ],
+      "default": 2
+    },
+    {
+      "id": "pixelScale",
+      "type": "int",
+      "label": "Pixel Scale",
+      "default": 1,
+      "min": 1,
+      "max": 8
+    },
+    {
+      "id": "chromaGain",
+      "type": "float",
+      "label": "Chroma Gain (%)",
+      "default": 100,
+      "min": 0,
+      "max": 300
+    },
+    {
+      "id": "lumaQuant",
+      "type": "float",
+      "label": "Luma Quantizer Scale (%)",
+      "default": 100,
+      "min": 10,
+      "max": 400
+    },
+    {
+      "id": "chromaQuant",
+      "type": "float",
+      "label": "Chroma Quantizer Scale (%)",
+      "default": 100,
+      "min": 10,
+      "max": 400
+    },
+    {
+      "id": "qtcEnable",
+      "type": "bool",
+      "label": "Edit Quantization Table",
+      "default": false
+    },
+    {
+      "id": "qtcPosition",
+      "type": "int",
+      "label": "QTC Position (zig-zag)",
+      "default": 0,
+      "min": 0,
+      "max": 63
+    },
+    {
+      "id": "qtcValue",
+      "type": "float",
+      "label": "QTC Value",
+      "default": 255,
+      "min": 1,
+      "max": 255
+    },
+    {
+      "id": "qtTarget",
+      "type": "enum",
+      "label": "Table",
+      "options": [
+        "Both",
+        "Luma",
+        "Chroma"
+      ],
+      "default": 0
+    },
+    {
+      "id": "qtcRandomCount",
+      "type": "int",
+      "label": "Random QTC Replacements",
+      "default": 0,
+      "min": 0,
+      "max": 64
+    },
+    {
+      "id": "qtcRandomMax",
+      "type": "float",
+      "label": "Random QTC Max Value",
+      "default": 255,
+      "min": 1,
+      "max": 255
+    },
+    {
+      "id": "brokenBytes",
+      "type": "int",
+      "label": "Broken Bytes",
+      "default": 10,
+      "min": 0,
+      "max": 512
+    },
+    {
+      "id": "brokenMax",
+      "type": "float",
+      "label": "Broken Bytes Max Value",
+      "default": 180,
+      "min": 1,
+      "max": 255
+    },
+    {
+      "id": "errorCount",
+      "type": "int",
+      "label": "Stream Errors",
+      "default": 6,
+      "min": 0,
+      "max": 16
+    },
+    {
+      "id": "errorBias",
+      "type": "float",
+      "label": "Error Position Bias",
+      "default": 1.0,
+      "min": 0.1,
+      "max": 4
+    },
+    {
+      "id": "dcAmount",
+      "type": "float",
+      "label": "DC Drift",
+      "default": 7,
+      "min": -40,
+      "max": 40
+    },
+    {
+      "id": "chromaDamage",
+      "type": "float",
+      "label": "Chroma Drift (%)",
+      "default": 150,
+      "min": 0,
+      "max": 400
+    },
+    {
+      "id": "shiftChance",
+      "type": "float",
+      "label": "Desync Chance (%)",
+      "default": 50,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "shiftMax",
+      "type": "float",
+      "label": "Desync Shift (blocks)",
+      "default": 6,
+      "min": 0,
+      "max": 32
+    },
+    {
+      "id": "acGarbage",
+      "type": "float",
+      "label": "AC Garbage (%)",
+      "default": 40,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "acGarbageSize",
+      "type": "float",
+      "label": "AC Garbage Size",
+      "default": 12,
+      "min": 0,
+      "max": 64
+    },
+    {
+      "id": "acGarbageReach",
+      "type": "float",
+      "label": "AC Garbage Reach (%)",
+      "default": 60,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "streakBlocks",
+      "type": "float",
+      "label": "Garbage Streak (blocks)",
+      "default": 6,
+      "min": 0,
+      "max": 64
+    },
+    {
+      "id": "restartRows",
+      "type": "int",
+      "label": "Restart Interval (block rows)",
+      "default": 0,
+      "min": 0,
+      "max": 64
+    },
+    {
+      "id": "truncateAt",
+      "type": "float",
+      "label": "Truncate At (%)",
+      "default": 100,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "overflow",
+      "type": "bool",
+      "label": "Overflow Wrap",
+      "default": false
+    },
+    {
+      "id": "freqCutoff",
+      "type": "float",
+      "label": "Kill AC Above Frequency",
+      "default": 14,
+      "min": 0,
+      "max": 14
+    },
+    {
+      "id": "hueDamage",
+      "type": "float",
+      "label": "Hue Damage (deg)",
+      "default": 0,
+      "min": -180,
+      "max": 180
+    },
+    {
+      "id": "invertChance",
+      "type": "float",
+      "label": "Invert Blocks (%)",
+      "default": 0,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "gridAmount",
+      "type": "float",
+      "label": "Block Grid (%)",
+      "default": 0,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "gridColor",
+      "type": "color",
+      "label": "Block Grid Colour",
+      "default": "#00FF88"
+    },
+    {
+      "id": "animateRate",
+      "type": "float",
+      "label": "Re-break Per Second",
+      "default": 0,
+      "min": 0,
+      "max": 30
+    },
+    {
+      "id": "alphaMode",
+      "type": "bool",
+      "label": "Opaque Output",
+      "default": false
+    },
+    {
+      "id": "edgeMode",
+      "type": "enum",
+      "label": "Edges",
+      "options": [
+        "Transparent",
+        "Extend Edge Pixels",
+        "Wrap Around",
+        "Mirror"
+      ],
+      "default": 1
+    },
+    {
+      "id": "seed",
+      "type": "int",
+      "label": "Random Seed",
+      "default": 1,
+      "min": 0,
+      "max": 9999
+    },
+    {
+      "id": "gradeBrightness",
+      "type": "float",
+      "label": "Grade: Brightness (%)",
+      "default": 100,
+      "min": 0,
+      "max": 300
+    },
+    {
+      "id": "gradeContrast",
+      "type": "float",
+      "label": "Grade: Contrast (%)",
+      "default": 100,
+      "min": 0,
+      "max": 300
+    },
+    {
+      "id": "gradeSaturation",
+      "type": "float",
+      "label": "Grade: Saturation (%)",
+      "default": 100,
+      "min": 0,
+      "max": 300
+    },
+    {
+      "id": "gradeHue",
+      "type": "angle",
+      "label": "Grade: Hue Shift",
+      "default": 0,
+      "min": -360,
+      "max": 360
+    },
+    {
+      "id": "gradeGamma",
+      "type": "float",
+      "label": "Grade: Gamma",
+      "default": 1.0,
+      "min": 0.2,
+      "max": 3
+    },
+    {
+      "id": "gradeTemperature",
+      "type": "float",
+      "label": "Grade: Temperature (%)",
+      "default": 0,
+      "min": -100,
+      "max": 100
+    },
+    {
+      "id": "gradeTint",
+      "type": "float",
+      "label": "Grade: Tint G-M (%)",
+      "default": 0,
+      "min": -100,
+      "max": 100
+    },
+    {
+      "id": "bloomAmount",
+      "type": "float",
+      "label": "Finish Bloom (%)",
+      "default": 0,
+      "min": 0,
+      "max": 300
+    },
+    {
+      "id": "bloomRadius",
+      "type": "float",
+      "label": "Finish Bloom Radius (px)",
+      "default": 36,
+      "min": 0,
+      "max": 300
+    },
+    {
+      "id": "bloomThreshold",
+      "type": "float",
+      "label": "Finish Bloom Threshold (%)",
+      "default": 60,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "grainAmount",
+      "type": "float",
+      "label": "Film Grain (%)",
+      "default": 0,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "grainSize",
+      "type": "float",
+      "label": "Grain Size (px)",
+      "default": 1.5,
+      "min": 0.5,
+      "max": 8
+    },
+    {
+      "id": "grainAnimated",
+      "type": "bool",
+      "label": "Animated Grain",
+      "default": true
+    },
+    {
+      "id": "vignetteAmount",
+      "type": "float",
+      "label": "Vignette (%)",
+      "default": 0,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "vignetteRadius",
+      "type": "float",
+      "label": "Vignette Radius (%)",
+      "default": 68,
+      "min": 5,
+      "max": 150
+    },
+    {
+      "id": "vignetteSoftness",
+      "type": "float",
+      "label": "Vignette Softness (%)",
+      "default": 45,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "pulseAmount",
+      "type": "float",
+      "label": "Pulse Animation (%)",
+      "default": 0,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "pulseSpeed",
+      "type": "float",
+      "label": "Pulse Speed (Hz)",
+      "default": 0.5,
+      "min": 0,
+      "max": 10
+    },
+    {
+      "id": "masterBlendMode",
+      "type": "enum",
+      "label": "Master Blend Mode",
+      "options": [
+        "Normal",
+        "Add",
+        "Screen",
+        "Overlay",
+        "Soft Light",
+        "Lighten",
+        "Multiply"
+      ],
+      "default": 0
+    },
+    {
+      "id": "masterMix",
+      "type": "float",
+      "label": "Master Mix With Original (%)",
+      "default": 100,
+      "min": 0,
+      "max": 100
+    }
+  ],
+  "presets": [
+    {
+      "id": "default",
+      "name": "Default",
+      "set": {
+        "quality": 30,
+        "subsampling": 2,
+        "pixelScale": 1,
+        "chromaGain": 100,
+        "lumaQuant": 100,
+        "chromaQuant": 100,
+        "qtcEnable": false,
+        "qtcPosition": 0,
+        "qtcValue": 255,
+        "qtTarget": 0,
+        "qtcRandomCount": 0,
+        "qtcRandomMax": 255,
+        "brokenBytes": 10,
+        "brokenMax": 180,
+        "errorCount": 6,
+        "errorBias": 1.0,
+        "dcAmount": 7,
+        "chromaDamage": 150,
+        "shiftChance": 50,
+        "shiftMax": 6,
+        "acGarbage": 40,
+        "acGarbageSize": 12,
+        "acGarbageReach": 60,
+        "streakBlocks": 6,
+        "restartRows": 0,
+        "truncateAt": 100,
+        "overflow": false,
+        "freqCutoff": 14,
+        "hueDamage": 0,
+        "invertChance": 0,
+        "gridAmount": 0,
+        "gridColor": "#00FF88",
+        "animateRate": 0,
+        "alphaMode": false,
+        "edgeMode": 1,
+        "seed": 1,
+        "gradeBrightness": 100,
+        "gradeContrast": 100,
+        "gradeSaturation": 100,
+        "gradeHue": 0,
+        "gradeGamma": 1.0,
+        "gradeTemperature": 0,
+        "gradeTint": 0,
+        "bloomAmount": 0,
+        "bloomRadius": 36,
+        "bloomThreshold": 60,
+        "grainAmount": 0,
+        "grainSize": 1.5,
+        "grainAnimated": true,
+        "vignetteAmount": 0,
+        "vignetteRadius": 68,
+        "vignetteSoftness": 45,
+        "pulseAmount": 0,
+        "pulseSpeed": 0.5,
+        "masterBlendMode": 0,
+        "masterMix": 100
+      }
+    },
+    {
+      "id": "low-quality-only",
+      "name": "Low Quality Only",
+      "set": {
+        "quality": 8,
+        "brokenBytes": 0,
+        "errorCount": 0,
+        "acGarbage": 0
+      }
+    },
+    {
+      "id": "colour-band-drift",
+      "name": "Colour Band Drift",
+      "set": {
+        "quality": 45,
+        "dcAmount": 14,
+        "chromaDamage": 320,
+        "errorCount": 9,
+        "brokenBytes": 4
+      }
+    },
+    {
+      "id": "desync-slide",
+      "name": "Desync Slide",
+      "set": {
+        "shiftChance": 90,
+        "shiftMax": 14,
+        "errorCount": 10,
+        "dcAmount": 2,
+        "acGarbage": 15
+      }
+    },
+    {
+      "id": "garbage-stripes",
+      "name": "Garbage Stripes",
+      "set": {
+        "acGarbage": 90,
+        "acGarbageSize": 26,
+        "streakBlocks": 18,
+        "brokenBytes": 30
+      }
+    },
+    {
+      "id": "quant-table-hit",
+      "name": "Quant Table Hit",
+      "set": {
+        "qtcEnable": true,
+        "qtcPosition": 3,
+        "qtcValue": 255,
+        "quality": 70,
+        "errorCount": 0,
+        "brokenBytes": 0
+      }
+    },
+    {
+      "id": "broken-bytes-mosaic",
+      "name": "Broken Bytes Mosaic",
+      "set": {
+        "brokenBytes": 220,
+        "brokenMax": 255,
+        "quality": 55,
+        "pixelScale": 2
+      }
+    },
+    {
+      "id": "neon-overflow",
+      "name": "Neon Overflow",
+      "set": {
+        "overflow": true,
+        "chromaGain": 220,
+        "quality": 22,
+        "dcAmount": 18,
+        "hueDamage": 40
+      }
+    },
+    {
+      "id": "truncated-file",
+      "name": "Truncated File",
+      "set": {
+        "truncateAt": 62,
+        "errorCount": 3
+      }
+    },
+    {
+      "id": "chunky-blocks",
+      "name": "Chunky Blocks",
+      "set": {
+        "pixelScale": 4,
+        "quality": 18,
+        "subsampling": 3
+      }
+    },
+    {
+      "id": "restart-markers",
+      "name": "Restart Markers",
+      "set": {
+        "restartRows": 4,
+        "errorCount": 12,
+        "dcAmount": 12,
+        "shiftChance": 70
+      }
+    },
+    {
+      "id": "animated-corruption",
+      "name": "Animated Corruption",
+      "set": {
+        "animateRate": 8,
+        "brokenBytes": 40,
+        "errorCount": 8
+      }
+    },
+    {
+      "id": "random-quantizers",
+      "name": "Random Quantizers",
+      "set": {
+        "qtcRandomCount": 24,
+        "qtcRandomMax": 255,
+        "quality": 60,
+        "brokenBytes": 0,
+        "errorCount": 0,
+        "acGarbage": 0
+      }
+    },
+    {
+      "id": "acid-inversion",
+      "name": "Acid Inversion",
+      "set": {
+        "invertChance": 35,
+        "hueDamage": 120,
+        "chromaGain": 180,
+        "overflow": true
+      }
+    }
+  ],
+  "passes": [
+    {
+      "shader": "pass1.frag",
+      "target": "zjc"
+    },
+    {
+      "shader": "pass2.frag",
+      "inputs": {
+        "zjc": "zjc"
+      }
+    }
+  ],
+  "margin": 32
+}
