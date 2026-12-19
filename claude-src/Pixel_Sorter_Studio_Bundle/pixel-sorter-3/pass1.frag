@@ -204,7 +204,7 @@ vec4 ps_sort(vec2 uv, vec2 q_dir) {
     vec4 q_src = fx_src(uv);
     vec2 q_px = fx_px(uv);
     // Resolution: chunky strips (and optionally chunky background).
-    float q_cell = mix(11.0, 1.0, resolution / 100.0);
+    float q_cell = mix(11.0, 1.0, cellResolution / 100.0);
     vec2 q_snap = (floor(q_px / q_cell) + 0.5) * q_cell;
     vec2 q_base_px = affectBackground > 0.5 ? q_snap : q_px;
     vec2 q_perp = vec2(-q_dir.y, q_dir.x);
@@ -226,8 +226,8 @@ vec4 ps_sort(vec2 uv, vec2 q_dir) {
     vec4 q_cols[53];
     float q_keys[53];
     float q_ins[53];
-    float q_lo = min(thresholdLow, thresholdHigh) / 100.0;
-    float q_hi = max(thresholdLow, thresholdHigh) / 100.0;
+    float q_lo = min(thresholdLow, thresholdHigh);
+    float q_hi = max(thresholdLow, thresholdHigh);
     float q_soft = thresholdSoftness / 100.0 * 0.22;
     for (int q_i = 0; q_i < 53; ++q_i) {
         float q_k = float(q_i - 26) * q_step;

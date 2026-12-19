@@ -179,7 +179,9 @@ float rb_seg(vec2 q_p, vec2 q_a, vec2 q_b) {
     return length(q_pa - q_ba * q_h);
 }
 
-vec3 rb_point(vec2 q_cell, float q_plane) {
+vec3 rb_point(vec2 q_cell, float q_plane, vec3 q_cosT, vec3 q_sinT) {
+    // q_cosT/q_sinT: (rotationAngle, orbitY, orbitX) trig, computed
+    // once per pixel in rb_plexus instead of per cached point (75x).
     // Plane grids are offset from each other so the volume reads as a
     // cloud of points, not three copies of one lattice.
     vec2 q_hash = fx_hash2(q_cell * 1.37 + vec2(q_plane * 17.31, seed));
@@ -189,23 +191,26 @@ vec3 rb_point(vec2 q_cell, float q_plane) {
     float q_z = (q_plane - 1.0) * pointSpacing * 2.1
               * (depthSpread * 0.01);
     // Noise effector: slow evolving flow (2 taps) + spherical field.
-    vec2 q_np = q_pos / max(noiseScale, 10.0)
-              + vec2(aurea.time.x * noiseSpeed, seed * 0.43);
-    q_pos += (vec2(fx_noise(q_np), fx_noise(q_np + vec2(7.3, 2.9)))
-              - vec2(0.5)) * 2.0 * noiseAmount;
-    vec2 q_fc = fx_px(fieldCentre - centrePoint);
-    vec2 q_fd = q_pos - q_fc;
-    float q_fl = length(q_fd);
-    q_pos += (q_fd / max(q_fl, 1.0)) * fieldStrength
-           * exp(-q_fl * q_fl / max(fieldRadius * fieldRadius, 100.0));
+    if (noiseAmount != 0.0) {
+        vec2 q_np = q_pos / max(noiseScale, 10.0)
+                  + vec2(aurea.time.x * noiseSpeed, seed * 0.43);
+        q_pos += (vec2(fx_noise(q_np), fx_noise(q_np + vec2(7.3, 2.9)))
+                  - vec2(0.5)) * 2.0 * noiseAmount;
+    }
+    if (fieldStrength != 0.0) {
+        vec2 q_fc = fx_px(fieldCentre - centrePoint);
+        vec2 q_fd = q_pos - q_fc;
+        float q_fl = length(q_fd);
+        q_pos += (q_fd / max(q_fl, 1.0)) * fieldStrength
+               * exp(-q_fl * q_fl / max(fieldRadius * fieldRadius, 100.0));
+    }
     // Orbit projection around the centre.
-    float q_oy = radians(orbitY);
-    float q_ox = radians(orbitX);
-    vec2 q_rot = fx_rot(q_pos, rotationAngle);
-    float q_x = q_rot.x * cos(q_oy) + q_z * sin(q_oy);
-    float q_z2 = -q_rot.x * sin(q_oy) + q_z * cos(q_oy);
-    float q_y = q_rot.y * cos(q_ox) - q_z2 * sin(q_ox);
-    float q_z3 = q_rot.y * sin(q_ox) + q_z2 * cos(q_ox);
+    vec2 q_rot = vec2(q_cosT.x * q_pos.x - q_sinT.x * q_pos.y,
+                      q_sinT.x * q_pos.x + q_cosT.x * q_pos.y);
+    float q_x = q_rot.x * q_cosT.y + q_z * q_sinT.y;
+    float q_z2 = -q_rot.x * q_sinT.y + q_z * q_cosT.y;
+    float q_y = q_rot.y * q_cosT.z - q_z2 * q_sinT.z;
+    float q_z3 = q_rot.y * q_sinT.z + q_z2 * q_cosT.z;
     float q_persp = perspectiveAware > 0.5
         ? clamp(900.0 / max(900.0 + q_z3, 200.0), 0.35, 2.4) : 1.0;
     return vec3(vec2(q_x, q_y) * q_persp, q_z3);
@@ -258,6 +263,17 @@ vec4 rb_plexus(vec2 q_uv, float q_soft) {
     float q_spacing = max(pointSpacing, 8.0);
     vec2 q_cell0 = floor(q_p / q_spacing);
     int q_planes = int(clamp(depthPlanes, 1.0, 3.0));
+    vec3 q_cosT = vec3(cos(rotationAngle), cos(radians(orbitY)),
+                       cos(radians(orbitX)));
+    vec3 q_sinT = vec3(sin(rotationAngle), sin(radians(orbitY)),
+                       sin(radians(orbitX)));
+    // A point farther than this from the pixel cannot contribute a
+    // line (segment midpoint bound), facet or sprite, so its
+    // existence/colour gathers and line loop are skipped exactly.
+    float q_reach = max(maxDistance, q_spacing * 2.0)
+                  + lineThickness * 7.2 + q_soft + dofAmount + 3.0
+                  + abs(noiseAmount) + abs(fieldStrength);
+    float q_reach2 = q_reach * q_reach;
     // Cache the 5x5 neighbourhood of every plane once (<=75 points);
     // lines then read the cache instead of re-evaluating neighbours.
     // At the default 36px spacing a 720p frame holds ~2000 points.
@@ -277,10 +293,14 @@ vec4 rb_plexus(vec2 q_uv, float q_soft) {
                     continue;
                 }
                 vec2 q_cell = q_cell0 + vec2(float(q_cx), float(q_cy));
-                vec3 q_a3 = rb_point(q_cell, q_plane);
-                float q_ex = rb_point_exists(q_cell, q_plane, q_a3.xy);
+                vec3 q_a3 = rb_point(q_cell, q_plane, q_cosT, q_sinT);
+                vec2 q_farD = q_p - q_a3.xy;
+                float q_ex = dot(q_farD, q_farD) > q_reach2 ? 0.0
+                    : rb_point_exists(q_cell, q_plane, q_a3.xy);
                 q_pts[q_idx] = vec4(q_a3, q_ex * q_vis);
-                q_cols[q_idx] = rb_vertex_color(q_a3.xy);
+                // Vertex colour is gathered lazily at use sites when
+                // colorFromVertices is on; otherwise it is a constant.
+                q_cols[q_idx] = linesColor.rgb;
             }
         }
     }
@@ -298,8 +318,11 @@ vec4 rb_plexus(vec2 q_uv, float q_soft) {
                 int q_idx = q_pl * 25 + (q_cy + 2) * 5 + (q_cx + 2);
                 vec4 q_a = q_pts[q_idx];
                 if (q_a.w < 0.01) continue;
+                vec2 q_da = q_p - q_a.xy;
+                bool q_far = dot(q_da, q_da) > q_reach2;
                 // Lines to near neighbours (subset, incl. cross-plane).
                 for (int q_dir = 0; q_dir < 9; ++q_dir) {
+                    if (q_far) break;
                     if (q_dir >= q_ndirs && q_dir < 8) break;
                     vec3 q_off = rb_dir(q_dir);
                     int q_bx = q_cx + int(q_off.x);
@@ -311,9 +334,12 @@ vec4 rb_plexus(vec2 q_uv, float q_soft) {
                     vec4 q_b = q_pts[q_bidx];
                     if (q_b.w < 0.01) continue;
                     vec2 q_ba = q_b.xy - q_a.xy;
-                    float q_len = length(q_ba);
-                    if (q_len > maxDistance || q_len < max(minDistance, 1.0))
+                    float q_len2 = dot(q_ba, q_ba);
+                    float q_minD = max(minDistance, 1.0);
+                    if (q_len2 > maxDistance * maxDistance
+                        || q_len2 < q_minD * q_minD)
                         continue;
+                    float q_len = sqrt(q_len2);
                     // Cheap reject: pixel far from the segment's midpoint.
                     // Depth cue: near lines thicker/brighter, far
                     // lines thin and fogged toward the background.
@@ -324,9 +350,10 @@ vec4 rb_plexus(vec2 q_uv, float q_soft) {
                     float q_th = lineThickness * q_perspL
                         * (1.0 - (thickOverDist * 0.01)
                            * clamp(q_len / max(maxDistance, 1.0), 0.0, 1.0));
-                    vec2 q_mid = (q_a.xy + q_b.xy) * 0.5;
-                    if (length(q_p - q_mid)
-                        > q_len * 0.5 + q_th * 3.0 + q_soft_px + 3.0)
+                    vec2 q_midD = q_p - (q_a.xy + q_b.xy) * 0.5;
+                    float q_midR = q_len * 0.5 + q_th * 3.0
+                                 + q_soft_px + 3.0;
+                    if (dot(q_midD, q_midD) > q_midR * q_midR)
                         continue;
                     vec2 q_pa = q_p - q_a.xy;
                     float q_h = clamp(dot(q_pa, q_ba)
@@ -338,13 +365,17 @@ vec4 rb_plexus(vec2 q_uv, float q_soft) {
                     float q_taper = 0.55 + 0.45 * sin(q_h * AUREA_PI);
                     float q_core = 1.0 - smoothstep(q_th * 0.5,
                         q_th * 0.5 + 1.0 + q_soft_px, q_d);
+                    float q_haloR = q_th * 2.4 + q_soft_px;
                     float q_halo = exp(-q_d * q_d
-                        / max(pow(q_th * 2.4 + q_soft_px, 2.0), 1.0))
+                        / max(q_haloR * q_haloR, 1.0))
                         * 0.30 * q_glow_k;
                     float q_line = (q_core * q_taper + q_halo)
                         * q_fade * (linesOpacity * 0.01)
                         * sqrt(q_a.w * q_b.w);
-                    vec3 q_lcol = mix(q_cols[q_idx], q_cols[q_bidx], q_h);
+                    vec3 q_lcol = colorFromVertices > 0.5
+                        ? mix(rb_vertex_color(q_a.xy),
+                              rb_vertex_color(q_b.xy), q_h)
+                        : q_cols[q_idx];
                     float q_fogK = clamp(q_midZ * 0.0016, 0.0, 0.62);
                     q_lcol = mix(q_lcol, q_lcol * vec3(0.55, 0.68, 0.95),
                                  q_fogK);
@@ -383,6 +414,7 @@ vec4 rb_plexus(vec2 q_uv, float q_soft) {
                     }
                 }
                 // Glowing point sprite, size/brightness by depth.
+                if (q_far) continue;
                 vec2 q_dp = q_p - q_a.xy;
                 float q_persp = perspectiveAware > 0.5
                     ? clamp(900.0 / max(900.0 + q_a.z, 200.0), 0.35, 2.4)
@@ -396,14 +428,17 @@ vec4 rb_plexus(vec2 q_uv, float q_soft) {
                 if (q_pd < q_rad * 4.5 + q_soft_px + 2.0) {
                     float q_core = (1.0 - smoothstep(q_rad * 0.55,
                         q_rad + 1.0 + q_soft_px, q_pd));
+                    float q_haloR2 = q_rad * 2.6 + q_soft_px;
                     float q_halo = exp(-q_pd * q_pd
-                        / max(pow(q_rad * 2.6 + q_soft_px, 2.0), 1.0))
+                        / max(q_haloR2 * q_haloR2, 1.0))
                         * 0.65 * q_glow_k;
                     float q_pt = (q_core + q_halo)
                         * (pointsOpacity * 0.01) * q_a.w
                         * clamp(1.10 - q_a.z * 0.0010, 0.40, 1.40);
                     q_acc += pointsColor.rgb * q_pt
-                           + q_cols[q_idx] * q_halo * 0.5
+                           + (colorFromVertices > 0.5
+                                  ? rb_vertex_color(q_a.xy)
+                                  : q_cols[q_idx]) * q_halo * 0.5
                              * (pointsOpacity * 0.01) * q_a.w;
                     q_alpha += (1.0 - q_alpha)
                              * clamp(q_pt, 0.0, 1.0);
@@ -416,7 +451,10 @@ vec4 rb_plexus(vec2 q_uv, float q_soft) {
 
 vec4 ob_effect_main(vec2 uv) {
     vec4 q_p = rb_plexus(uv, 0.0);
-    vec4 q_glow = fx_blur_tex(fxa, uv, 34.0, 20);
+    // Soft 34px halo from the quarter-res pass: tap count follows
+    // Max Points to Search (14 at the default 4, was a fixed 20).
+    vec4 q_glow = fx_blur_tex(fxa, uv, 34.0,
+                              6 + int(clamp(maxPointsSearch, 1.0, 4.0)) * 2);
     vec3 q_web = q_p.rgb + q_glow.rgb * 0.55;
     vec4 q_src = fx_src(uv);
     vec3 q_base = fx_straight(q_src).rgb;
