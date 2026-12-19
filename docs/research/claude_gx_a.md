@@ -110,3 +110,26 @@ no layer emitter sampling of arbitrary layers beyond a connected layerImage,
 particle counts capped by per-pixel loop budget (multi-pass splats), Lux light
 is placed by point controls instead of reading comp lights, Horizon camera is
 pan/tilt/roll/FOV controls. Own maths throughout; no original code/presets.
+
+## V3 pass (2026-12-19, group A)
+Researched full original control trees (Maxon help: Particular parameter
+overview/particle/sprite, Form summary/layer-maps/fractal-field/base-form,
+Mir interface/geometry, Tao interface/segment, Shine pre-process/source/
+shimmer/colorize/blend, Starglow main/pre-process, Lux interface, Horizon
+interface, 3D Stroke overview) and added missing original controls before
+FINISH/ext, wired into core shader variables: Particular 140->240,
+Form 137->214, Mir 137->192, Tao 138->194, 3D Stroke 130->158,
+Shine 128->154, Starglow 134->158, Lux 127->155, Horizon 127->157,
+Knoll 128->158, Optical 127->155, Chromatic 132->156.
+MatchNames (docs/aep/redgiant_a.json): only verified values recorded -
+"tc Particular", "tc Shine" (ProVideo Coalition match-name list examples),
+"tc 3DStrokePath" + Motion Blur param "tc 3DStrokePath-0041" (Adobe forum
+scripting thread). All other effect/param matchNames null (unverified,
+never invented); Particular property label tree cross-checked against the
+Adobe forum property dump. Needs a sample AEP / AE scripting dump to fill.
+Audit: Starglow streak taps 168->56 samples, Optical blur capped 20 taps
+x3 channels; defaults kept promo-neutral; premultiplied intermediates
+unchanged. Limits: analytic mappings (e.g. grid emitter counts quantise
+positions, audio-react uses synthetic spectrum without a layer, repeater
+ghosts are shading modulation not true instancing, Lux/Horizon camera and
+lights remain control-placed).
