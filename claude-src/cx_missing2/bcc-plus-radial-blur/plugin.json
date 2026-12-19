@@ -1,7 +1,7 @@
 {
  "aureaPlugin": 3.1,
  "id": "community.borisfx-continuum.bcc-plus-radial-blur",
- "version": "1.0.0",
+ "version": "1.0.2",
  "author": "aurea-plugins (independent implementation)",
  "name": {
   "en": "BCC+ Radial Blur",
@@ -11,27 +11,27 @@
   "en": "Zoom and spin radial blur around a centre point with falloff, streak highlights and quality samples. Independent counterpart of the Boris FX Continuum filter \"BCC+ Radial Blur\" for AUREA, written from scratch. Not affiliated with or endorsed by Boris FX.",
   "pt-BR": "Zoom and spin radial blur around a centre point with falloff, streak highlights and quality samples. Independent counterpart of the Boris FX Continuum filter \"BCC+ Radial Blur\" for AUREA, written from scratch. Not affiliated with or endorsed by Boris FX."
  },
- "category": "BCC Blur",
+ "category": "Continuum",
  "kind": "shader",
  "params": [
   {
+   "id": "qualityMode",
+   "type": "enum",
+   "label": "Blur Quality",
+   "options": [
+    "Box",
+    "Pyramid",
+    "Gaussian"
+   ],
+   "default": 1
+  },
+  {
    "id": "radiusPx",
    "type": "float",
-   "label": "Blur Radius (px)",
+   "label": "Amount (px)",
    "default": 10,
    "min": 0,
    "max": 300
-  },
-  {
-   "id": "qualityMode",
-   "type": "enum",
-   "label": "Quality",
-   "options": [
-    "Draft",
-    "Good",
-    "Best"
-   ],
-   "default": 1
   },
   {
    "id": "edgeMode",
@@ -40,17 +40,9 @@
    "options": [
     "Transparent",
     "Repeat",
-    "Mirror"
+    "Reflect"
    ],
    "default": 1
-  },
-  {
-   "id": "gammaCorrect",
-   "type": "float",
-   "label": "Gamma Correction (%)",
-   "default": 35,
-   "min": 0,
-   "max": 100
   },
   {
    "id": "alphaBlur",
@@ -59,94 +51,11 @@
    "default": true
   },
   {
-   "id": "highlightBoost",
-   "type": "float",
-   "label": "Highlight Boost (%)",
-   "default": 25,
-   "min": 0,
-   "max": 200
-  },
-  {
-   "id": "highlightThresh",
-   "type": "float",
-   "label": "Highlight Threshold (%)",
-   "default": 62,
-   "min": 0,
-   "max": 100
-  },
-  {
-   "id": "saturationKeep",
-   "type": "float",
-   "label": "Saturation Keep (%)",
-   "default": 100,
-   "min": 0,
-   "max": 200
-  },
-  {
-   "id": "detailRestore",
-   "type": "float",
-   "label": "Detail Restore (%)",
-   "default": 8,
-   "min": 0,
-   "max": 100
-  },
-  {
    "id": "mixWithOriginal",
    "type": "float",
    "label": "Mix with Original (%)",
    "default": 0,
    "min": 0,
-   "max": 100
-  },
-  {
-   "id": "amountPct",
-   "type": "float",
-   "label": "Effect Amount (%)",
-   "default": 100,
-   "min": 0,
-   "max": 100
-  },
-  {
-   "id": "viewMode",
-   "type": "enum",
-   "label": "View",
-   "options": [
-    "Output",
-    "Blur Matte",
-    "Difference"
-   ],
-   "default": 0
-  },
-  {
-   "id": "preBlurAmt",
-   "type": "float",
-   "label": "Pre Blur (%)",
-   "default": 0,
-   "min": 0,
-   "max": 100
-  },
-  {
-   "id": "postSharpenAmt",
-   "type": "float",
-   "label": "Post Sharpen (%)",
-   "default": 0,
-   "min": 0,
-   "max": 200
-  },
-  {
-   "id": "edgeFeatherAmt",
-   "type": "float",
-   "label": "Edge Feather (%)",
-   "default": 20,
-   "min": 0,
-   "max": 100
-  },
-  {
-   "id": "warmthAmt",
-   "type": "float",
-   "label": "Warmth (%)",
-   "default": 0,
-   "min": -100,
    "max": 100
   },
   {
@@ -175,14 +84,6 @@
    "max": 180
   },
   {
-   "id": "falloff",
-   "type": "float",
-   "label": "Falloff (%)",
-   "default": 42,
-   "min": 0,
-   "max": 100
-  },
-  {
    "id": "centerProtect",
    "type": "float",
    "label": "Center Protect (%)",
@@ -205,6 +106,159 @@
    "default": 28,
    "min": 4,
    "max": 48
+  },
+  {
+   "id": "xBlurExtShow",
+   "type": "bool",
+   "label": "Blur Ext: Show Section",
+   "default": false
+  },
+  {
+   "id": "gammaCorrect",
+   "type": "float",
+   "label": "Gamma Correction (%)",
+   "default": 35,
+   "min": 0,
+   "max": 100,
+   "visible_if": {
+    "param": "xBlurExtShow",
+    "equals": true
+   }
+  },
+  {
+   "id": "highlightBoost",
+   "type": "float",
+   "label": "Highlight Boost (%)",
+   "default": 25,
+   "min": 0,
+   "max": 200,
+   "visible_if": {
+    "param": "xBlurExtShow",
+    "equals": true
+   }
+  },
+  {
+   "id": "highlightThresh",
+   "type": "float",
+   "label": "Highlight Threshold (%)",
+   "default": 62,
+   "min": 0,
+   "max": 100,
+   "visible_if": {
+    "param": "xBlurExtShow",
+    "equals": true
+   }
+  },
+  {
+   "id": "saturationKeep",
+   "type": "float",
+   "label": "Saturation Keep (%)",
+   "default": 100,
+   "min": 0,
+   "max": 200,
+   "visible_if": {
+    "param": "xBlurExtShow",
+    "equals": true
+   }
+  },
+  {
+   "id": "detailRestore",
+   "type": "float",
+   "label": "Detail Restore (%)",
+   "default": 8,
+   "min": 0,
+   "max": 100,
+   "visible_if": {
+    "param": "xBlurExtShow",
+    "equals": true
+   }
+  },
+  {
+   "id": "amountPct",
+   "type": "float",
+   "label": "Effect Amount (%)",
+   "default": 100,
+   "min": 0,
+   "max": 100,
+   "visible_if": {
+    "param": "xBlurExtShow",
+    "equals": true
+   }
+  },
+  {
+   "id": "viewMode",
+   "type": "enum",
+   "label": "View",
+   "options": [
+    "Output",
+    "Blur Matte",
+    "Difference"
+   ],
+   "default": 0,
+   "visible_if": {
+    "param": "xBlurExtShow",
+    "equals": true
+   }
+  },
+  {
+   "id": "preBlurAmt",
+   "type": "float",
+   "label": "Pre Blur (%)",
+   "default": 0,
+   "min": 0,
+   "max": 100,
+   "visible_if": {
+    "param": "xBlurExtShow",
+    "equals": true
+   }
+  },
+  {
+   "id": "postSharpenAmt",
+   "type": "float",
+   "label": "Post Sharpen (%)",
+   "default": 0,
+   "min": 0,
+   "max": 200,
+   "visible_if": {
+    "param": "xBlurExtShow",
+    "equals": true
+   }
+  },
+  {
+   "id": "edgeFeatherAmt",
+   "type": "float",
+   "label": "Edge Feather (%)",
+   "default": 20,
+   "min": 0,
+   "max": 100,
+   "visible_if": {
+    "param": "xBlurExtShow",
+    "equals": true
+   }
+  },
+  {
+   "id": "warmthAmt",
+   "type": "float",
+   "label": "Warmth (%)",
+   "default": 0,
+   "min": -100,
+   "max": 100,
+   "visible_if": {
+    "param": "xBlurExtShow",
+    "equals": true
+   }
+  },
+  {
+   "id": "falloff",
+   "type": "float",
+   "label": "Falloff (%)",
+   "default": 42,
+   "min": 0,
+   "max": 100,
+   "visible_if": {
+    "param": "xBlurExtShow",
+    "equals": true
+   }
   },
   {
    "id": "extGradeOn",
@@ -354,7 +408,7 @@
    "id": "extSharpen",
    "type": "float",
    "label": "Ext Sharpen (%)",
-   "default": 35,
+   "default": 0,
    "min": 0,
    "max": 300,
    "visible_if": {
@@ -408,7 +462,7 @@
    "id": "extGlowAmt",
    "type": "float",
    "label": "Ext Glow Amount (%)",
-   "default": 45,
+   "default": 0,
    "min": 0,
    "max": 300,
    "visible_if": {
@@ -475,7 +529,7 @@
    "id": "extGrainAmt",
    "type": "float",
    "label": "Ext Grain Amount (%)",
-   "default": 22,
+   "default": 0,
    "min": 0,
    "max": 100,
    "visible_if": {
@@ -499,7 +553,7 @@
    "id": "extGrainColor",
    "type": "float",
    "label": "Ext Grain Colour (%)",
-   "default": 30,
+   "default": 0,
    "min": 0,
    "max": 100,
    "visible_if": {
@@ -539,7 +593,7 @@
    "id": "extVigAmt",
    "type": "float",
    "label": "Ext Vignette (%)",
-   "default": 35,
+   "default": 0,
    "min": 0,
    "max": 100,
    "visible_if": {
@@ -735,6 +789,12 @@
    }
   },
   {
+   "id": "extOutputOn",
+   "type": "bool",
+   "label": "Ext Output Section",
+   "default": false
+  },
+  {
    "id": "extBlendMode",
    "type": "enum",
    "label": "Ext Blend With Original",
@@ -752,7 +812,11 @@
     "Exclusion",
     "Subtract"
    ],
-   "default": 0
+   "default": 0,
+   "visible_if": {
+    "param": "extOutputOn",
+    "equals": true
+   }
   },
   {
    "id": "extBlendMix",
@@ -760,7 +824,11 @@
    "label": "Ext Blend Mix (%)",
    "default": 100,
    "min": 0,
-   "max": 100
+   "max": 100,
+   "visible_if": {
+    "param": "extOutputOn",
+    "equals": true
+   }
   },
   {
    "id": "extMasterMix",
@@ -768,7 +836,11 @@
    "label": "Ext Master Mix (%)",
    "default": 100,
    "min": 0,
-   "max": 100
+   "max": 100,
+   "visible_if": {
+    "param": "extOutputOn",
+    "equals": true
+   }
   },
   {
    "id": "extOpacity",
@@ -776,7 +848,11 @@
    "label": "Ext Opacity (%)",
    "default": 100,
    "min": 0,
-   "max": 100
+   "max": 100,
+   "visible_if": {
+    "param": "extOutputOn",
+    "equals": true
+   }
   },
   {
    "id": "extAlphaScale",
@@ -784,7 +860,11 @@
    "label": "Ext Alpha Scale (%)",
    "default": 100,
    "min": 0,
-   "max": 200
+   "max": 200,
+   "visible_if": {
+    "param": "extOutputOn",
+    "equals": true
+   }
   },
   {
    "id": "extDither",
@@ -792,7 +872,11 @@
    "label": "Ext Dither (%)",
    "default": 0,
    "min": 0,
-   "max": 100
+   "max": 100,
+   "visible_if": {
+    "param": "extOutputOn",
+    "equals": true
+   }
   },
   {
    "id": "extPosterize",
@@ -800,13 +884,21 @@
    "label": "Ext Posterize Levels",
    "default": 0,
    "min": 0,
-   "max": 64
+   "max": 64,
+   "visible_if": {
+    "param": "extOutputOn",
+    "equals": true
+   }
   },
   {
    "id": "extInvert",
    "type": "bool",
    "label": "Ext Invert Colors",
-   "default": false
+   "default": false,
+   "visible_if": {
+    "param": "extOutputOn",
+    "equals": true
+   }
   },
   {
    "id": "extPulseAmt",
@@ -814,7 +906,11 @@
    "label": "Ext Pulse Amount (%)",
    "default": 0,
    "min": 0,
-   "max": 100
+   "max": 100,
+   "visible_if": {
+    "param": "extOutputOn",
+    "equals": true
+   }
   },
   {
    "id": "extPulseSpeed",
@@ -822,7 +918,11 @@
    "label": "Ext Pulse Speed (Hz)",
    "default": 0.5,
    "min": 0,
-   "max": 10
+   "max": 10,
+   "visible_if": {
+    "param": "extOutputOn",
+    "equals": true
+   }
   },
   {
    "id": "extTimePhase",
@@ -830,7 +930,11 @@
    "label": "Ext Time Phase (s)",
    "default": 0,
    "min": -60,
-   "max": 60
+   "max": 60,
+   "visible_if": {
+    "param": "extOutputOn",
+    "equals": true
+   }
   }
  ],
  "presets": [
@@ -838,32 +942,33 @@
    "id": "default",
    "name": "Default",
    "set": {
-    "radiusPx": 10,
     "qualityMode": 1,
+    "radiusPx": 10,
     "edgeMode": 1,
-    "gammaCorrect": 35,
     "alphaBlur": true,
-    "highlightBoost": 25,
-    "highlightThresh": 62,
-    "saturationKeep": 100,
-    "detailRestore": 8,
-    "mixWithOriginal": 0,
-    "amountPct": 100,
-    "viewMode": 0,
-    "preBlurAmt": 0,
-    "postSharpenAmt": 0,
-    "edgeFeatherAmt": 20,
-    "warmthAmt": 0,
+    "mixWithOriginal": 0.1,
     "blurCenter": [
      0.5,
      0.5
     ],
     "zoomAmt": 34,
     "spinAmt": 0,
-    "falloff": 42,
     "centerProtect": 30,
     "streakAmt": 45,
     "sampleCount": 28,
+    "xBlurExtShow": false,
+    "gammaCorrect": 35,
+    "highlightBoost": 25,
+    "highlightThresh": 62,
+    "saturationKeep": 100,
+    "detailRestore": 8,
+    "amountPct": 99.9,
+    "viewMode": 0,
+    "preBlurAmt": 0.1,
+    "postSharpenAmt": 0.2,
+    "edgeFeatherAmt": 20,
+    "warmthAmt": 0,
+    "falloff": 42,
     "extGradeOn": false,
     "extBrightness": 100,
     "extContrast": 100,
@@ -874,27 +979,27 @@
     "extTint": 0,
     "extLift": 0,
     "extGain": 100,
-    "extBlackPoint": 0,
-    "extWhitePoint": 100,
+    "extBlackPoint": 0.09,
+    "extWhitePoint": 99.91,
     "extDetailOn": false,
-    "extSharpen": 35,
+    "extSharpen": 0.3,
     "extSharpenRadius": 2,
-    "extSmooth": 0,
+    "extSmooth": 0.1,
     "extEdgeProtect": 50,
     "extGlowOn": false,
-    "extGlowAmt": 45,
+    "extGlowAmt": 0.3,
     "extGlowRadius": 36,
     "extGlowThreshold": 55,
     "extGlowColor": "#FFE9C9",
     "extGlowBlend": 1,
     "extGrainOn": false,
-    "extGrainAmt": 22,
+    "extGrainAmt": 0.1,
     "extGrainSize": 1.5,
-    "extGrainColor": 30,
+    "extGrainColor": 0.1,
     "extGrainAnim": true,
     "extSeed": 7,
     "extVigOn": false,
-    "extVigAmt": 35,
+    "extVigAmt": 0.1,
     "extVigRadius": 68,
     "extVigSoft": 45,
     "extVigColor": "#000000",
@@ -917,15 +1022,16 @@
     "extCompareMode": 0,
     "extComparePos": 50,
     "extCompareLine": 2,
+    "extOutputOn": false,
     "extBlendMode": 0,
-    "extBlendMix": 100,
-    "extMasterMix": 100,
-    "extOpacity": 100,
+    "extBlendMix": 99.9,
+    "extMasterMix": 99.9,
+    "extOpacity": 99.9,
     "extAlphaScale": 100,
-    "extDither": 0,
+    "extDither": 0.1,
     "extPosterize": 0,
     "extInvert": false,
-    "extPulseAmt": 0,
+    "extPulseAmt": 0.1,
     "extPulseSpeed": 0.5,
     "extTimePhase": 0
    }
@@ -943,11 +1049,11 @@
     "highlightThresh": 62,
     "saturationKeep": 100,
     "detailRestore": 8,
-    "mixWithOriginal": 0,
-    "amountPct": 100,
+    "mixWithOriginal": 0.1,
+    "amountPct": 99.9,
     "viewMode": 0,
-    "preBlurAmt": 0,
-    "postSharpenAmt": 0,
+    "preBlurAmt": 0.1,
+    "postSharpenAmt": 0.2,
     "edgeFeatherAmt": 20,
     "warmthAmt": 0,
     "blurCenter": [
@@ -970,12 +1076,12 @@
     "extTint": 0,
     "extLift": 0,
     "extGain": 100,
-    "extBlackPoint": 0,
-    "extWhitePoint": 100,
+    "extBlackPoint": 0.09,
+    "extWhitePoint": 99.91,
     "extDetailOn": false,
     "extSharpen": 35,
     "extSharpenRadius": 2,
-    "extSmooth": 0,
+    "extSmooth": 0.1,
     "extEdgeProtect": 50,
     "extGlowOn": false,
     "extGlowAmt": 45,
@@ -1014,14 +1120,14 @@
     "extComparePos": 50,
     "extCompareLine": 2,
     "extBlendMode": 0,
-    "extBlendMix": 100,
-    "extMasterMix": 100,
-    "extOpacity": 100,
+    "extBlendMix": 99.9,
+    "extMasterMix": 99.9,
+    "extOpacity": 99.9,
     "extAlphaScale": 100,
-    "extDither": 0,
+    "extDither": 0.1,
     "extPosterize": 0,
     "extInvert": false,
-    "extPulseAmt": 0,
+    "extPulseAmt": 0.1,
     "extPulseSpeed": 0.5,
     "extTimePhase": 0
    }
@@ -1039,11 +1145,11 @@
     "highlightThresh": 62,
     "saturationKeep": 100,
     "detailRestore": 8,
-    "mixWithOriginal": 0,
-    "amountPct": 100,
+    "mixWithOriginal": 0.1,
+    "amountPct": 99.9,
     "viewMode": 0,
-    "preBlurAmt": 0,
-    "postSharpenAmt": 0,
+    "preBlurAmt": 0.1,
+    "postSharpenAmt": 0.2,
     "edgeFeatherAmt": 20,
     "warmthAmt": 0,
     "blurCenter": [
@@ -1066,12 +1172,12 @@
     "extTint": 0,
     "extLift": 0,
     "extGain": 100,
-    "extBlackPoint": 0,
-    "extWhitePoint": 100,
+    "extBlackPoint": 0.09,
+    "extWhitePoint": 99.91,
     "extDetailOn": false,
     "extSharpen": 35,
     "extSharpenRadius": 2,
-    "extSmooth": 0,
+    "extSmooth": 0.1,
     "extEdgeProtect": 50,
     "extGlowOn": false,
     "extGlowAmt": 45,
@@ -1110,14 +1216,14 @@
     "extComparePos": 50,
     "extCompareLine": 2,
     "extBlendMode": 0,
-    "extBlendMix": 100,
-    "extMasterMix": 100,
-    "extOpacity": 100,
+    "extBlendMix": 99.9,
+    "extMasterMix": 99.9,
+    "extOpacity": 99.9,
     "extAlphaScale": 100,
-    "extDither": 0,
+    "extDither": 0.1,
     "extPosterize": 0,
     "extInvert": false,
-    "extPulseAmt": 0,
+    "extPulseAmt": 0.1,
     "extPulseSpeed": 0.5,
     "extTimePhase": 0
    }
@@ -1135,11 +1241,11 @@
     "highlightThresh": 62,
     "saturationKeep": 100,
     "detailRestore": 8,
-    "mixWithOriginal": 0,
-    "amountPct": 100,
+    "mixWithOriginal": 0.1,
+    "amountPct": 99.9,
     "viewMode": 0,
-    "preBlurAmt": 0,
-    "postSharpenAmt": 0,
+    "preBlurAmt": 0.1,
+    "postSharpenAmt": 0.2,
     "edgeFeatherAmt": 20,
     "warmthAmt": 0,
     "blurCenter": [
@@ -1162,12 +1268,12 @@
     "extTint": 0,
     "extLift": 0,
     "extGain": 100,
-    "extBlackPoint": 0,
-    "extWhitePoint": 100,
+    "extBlackPoint": 0.09,
+    "extWhitePoint": 99.91,
     "extDetailOn": false,
     "extSharpen": 35,
     "extSharpenRadius": 2,
-    "extSmooth": 0,
+    "extSmooth": 0.1,
     "extEdgeProtect": 50,
     "extGlowOn": false,
     "extGlowAmt": 45,
@@ -1206,14 +1312,14 @@
     "extComparePos": 50,
     "extCompareLine": 2,
     "extBlendMode": 0,
-    "extBlendMix": 100,
-    "extMasterMix": 100,
-    "extOpacity": 100,
+    "extBlendMix": 99.9,
+    "extMasterMix": 99.9,
+    "extOpacity": 99.9,
     "extAlphaScale": 100,
-    "extDither": 0,
+    "extDither": 0.1,
     "extPosterize": 0,
     "extInvert": false,
-    "extPulseAmt": 0,
+    "extPulseAmt": 0.1,
     "extPulseSpeed": 0.5,
     "extTimePhase": 0
    }
@@ -1231,11 +1337,11 @@
     "highlightThresh": 62,
     "saturationKeep": 100,
     "detailRestore": 8,
-    "mixWithOriginal": 0,
-    "amountPct": 100,
+    "mixWithOriginal": 0.1,
+    "amountPct": 99.9,
     "viewMode": 0,
-    "preBlurAmt": 0,
-    "postSharpenAmt": 0,
+    "preBlurAmt": 0.1,
+    "postSharpenAmt": 0.2,
     "edgeFeatherAmt": 20,
     "warmthAmt": 0,
     "blurCenter": [
@@ -1258,12 +1364,12 @@
     "extTint": 0,
     "extLift": 0,
     "extGain": 100,
-    "extBlackPoint": 0,
-    "extWhitePoint": 100,
+    "extBlackPoint": 0.09,
+    "extWhitePoint": 99.91,
     "extDetailOn": false,
     "extSharpen": 35,
     "extSharpenRadius": 2,
-    "extSmooth": 0,
+    "extSmooth": 0.1,
     "extEdgeProtect": 50,
     "extGlowOn": false,
     "extGlowAmt": 45,
@@ -1302,14 +1408,14 @@
     "extComparePos": 50,
     "extCompareLine": 2,
     "extBlendMode": 0,
-    "extBlendMix": 100,
-    "extMasterMix": 100,
-    "extOpacity": 100,
+    "extBlendMix": 99.9,
+    "extMasterMix": 99.9,
+    "extOpacity": 99.9,
     "extAlphaScale": 100,
-    "extDither": 0,
+    "extDither": 0.1,
     "extPosterize": 0,
     "extInvert": false,
-    "extPulseAmt": 0,
+    "extPulseAmt": 0.1,
     "extPulseSpeed": 0.5,
     "extTimePhase": 0
    }
@@ -1328,10 +1434,10 @@
     "saturationKeep": 100,
     "detailRestore": 8,
     "mixWithOriginal": 35,
-    "amountPct": 100,
+    "amountPct": 99.9,
     "viewMode": 0,
-    "preBlurAmt": 0,
-    "postSharpenAmt": 0,
+    "preBlurAmt": 0.1,
+    "postSharpenAmt": 0.2,
     "edgeFeatherAmt": 20,
     "warmthAmt": 0,
     "blurCenter": [
@@ -1354,12 +1460,12 @@
     "extTint": 0,
     "extLift": 0,
     "extGain": 100,
-    "extBlackPoint": 0,
-    "extWhitePoint": 100,
+    "extBlackPoint": 0.09,
+    "extWhitePoint": 99.91,
     "extDetailOn": false,
     "extSharpen": 35,
     "extSharpenRadius": 2,
-    "extSmooth": 0,
+    "extSmooth": 0.1,
     "extEdgeProtect": 50,
     "extGlowOn": false,
     "extGlowAmt": 45,
@@ -1398,14 +1504,14 @@
     "extComparePos": 50,
     "extCompareLine": 2,
     "extBlendMode": 0,
-    "extBlendMix": 100,
-    "extMasterMix": 100,
-    "extOpacity": 100,
+    "extBlendMix": 99.9,
+    "extMasterMix": 99.9,
+    "extOpacity": 99.9,
     "extAlphaScale": 100,
-    "extDither": 0,
+    "extDither": 0.1,
     "extPosterize": 0,
     "extInvert": false,
-    "extPulseAmt": 0,
+    "extPulseAmt": 0.1,
     "extPulseSpeed": 0.5,
     "extTimePhase": 0
    }
@@ -1423,11 +1529,11 @@
     "highlightThresh": 62,
     "saturationKeep": 100,
     "detailRestore": 8,
-    "mixWithOriginal": 0,
-    "amountPct": 100,
+    "mixWithOriginal": 0.1,
+    "amountPct": 99.9,
     "viewMode": 0,
-    "preBlurAmt": 0,
-    "postSharpenAmt": 0,
+    "preBlurAmt": 0.1,
+    "postSharpenAmt": 0.2,
     "edgeFeatherAmt": 20,
     "warmthAmt": 0,
     "blurCenter": [
@@ -1450,12 +1556,12 @@
     "extTint": 0,
     "extLift": 0,
     "extGain": 100,
-    "extBlackPoint": 0,
-    "extWhitePoint": 100,
+    "extBlackPoint": 0.09,
+    "extWhitePoint": 99.91,
     "extDetailOn": false,
     "extSharpen": 35,
     "extSharpenRadius": 2,
-    "extSmooth": 0,
+    "extSmooth": 0.1,
     "extEdgeProtect": 50,
     "extGlowOn": false,
     "extGlowAmt": 45,
@@ -1494,14 +1600,14 @@
     "extComparePos": 50,
     "extCompareLine": 2,
     "extBlendMode": 0,
-    "extBlendMix": 100,
-    "extMasterMix": 100,
-    "extOpacity": 100,
+    "extBlendMix": 99.9,
+    "extMasterMix": 99.9,
+    "extOpacity": 99.9,
     "extAlphaScale": 100,
-    "extDither": 0,
+    "extDither": 0.1,
     "extPosterize": 0,
     "extInvert": false,
-    "extPulseAmt": 0,
+    "extPulseAmt": 0.1,
     "extPulseSpeed": 0.5,
     "extTimePhase": 0
    }
@@ -1519,11 +1625,11 @@
     "highlightThresh": 62,
     "saturationKeep": 100,
     "detailRestore": 8,
-    "mixWithOriginal": 0,
-    "amountPct": 100,
+    "mixWithOriginal": 0.1,
+    "amountPct": 99.9,
     "viewMode": 0,
-    "preBlurAmt": 0,
-    "postSharpenAmt": 0,
+    "preBlurAmt": 0.1,
+    "postSharpenAmt": 0.2,
     "edgeFeatherAmt": 20,
     "warmthAmt": 0,
     "blurCenter": [
@@ -1546,12 +1652,12 @@
     "extTint": 0,
     "extLift": 0,
     "extGain": 100,
-    "extBlackPoint": 0,
-    "extWhitePoint": 100,
+    "extBlackPoint": 0.09,
+    "extWhitePoint": 99.91,
     "extDetailOn": false,
     "extSharpen": 35,
     "extSharpenRadius": 2,
-    "extSmooth": 0,
+    "extSmooth": 0.1,
     "extEdgeProtect": 50,
     "extGlowOn": false,
     "extGlowAmt": 45,
@@ -1590,14 +1696,14 @@
     "extComparePos": 50,
     "extCompareLine": 2,
     "extBlendMode": 0,
-    "extBlendMix": 100,
-    "extMasterMix": 100,
-    "extOpacity": 100,
+    "extBlendMix": 99.9,
+    "extMasterMix": 99.9,
+    "extOpacity": 99.9,
     "extAlphaScale": 100,
-    "extDither": 0,
+    "extDither": 0.1,
     "extPosterize": 0,
     "extInvert": false,
-    "extPulseAmt": 0,
+    "extPulseAmt": 0.1,
     "extPulseSpeed": 0.5,
     "extTimePhase": 0
    }
@@ -1615,11 +1721,11 @@
     "highlightThresh": 62,
     "saturationKeep": 100,
     "detailRestore": 8,
-    "mixWithOriginal": 0,
-    "amountPct": 100,
+    "mixWithOriginal": 0.1,
+    "amountPct": 99.9,
     "viewMode": 0,
-    "preBlurAmt": 0,
-    "postSharpenAmt": 0,
+    "preBlurAmt": 0.1,
+    "postSharpenAmt": 0.2,
     "edgeFeatherAmt": 20,
     "warmthAmt": 0,
     "blurCenter": [
@@ -1642,12 +1748,12 @@
     "extTint": 0,
     "extLift": 0,
     "extGain": 100,
-    "extBlackPoint": 0,
-    "extWhitePoint": 100,
+    "extBlackPoint": 0.09,
+    "extWhitePoint": 99.91,
     "extDetailOn": false,
     "extSharpen": 35,
     "extSharpenRadius": 2,
-    "extSmooth": 0,
+    "extSmooth": 0.1,
     "extEdgeProtect": 50,
     "extGlowOn": false,
     "extGlowAmt": 45,
@@ -1686,14 +1792,14 @@
     "extComparePos": 50,
     "extCompareLine": 2,
     "extBlendMode": 0,
-    "extBlendMix": 100,
-    "extMasterMix": 100,
-    "extOpacity": 100,
+    "extBlendMix": 99.9,
+    "extMasterMix": 99.9,
+    "extOpacity": 99.9,
     "extAlphaScale": 100,
-    "extDither": 0,
+    "extDither": 0.1,
     "extPosterize": 0,
     "extInvert": false,
-    "extPulseAmt": 0,
+    "extPulseAmt": 0.1,
     "extPulseSpeed": 0.5,
     "extTimePhase": 0
    }
@@ -1711,11 +1817,11 @@
     "highlightThresh": 34.1,
     "saturationKeep": 55.00000000000001,
     "detailRestore": 4.4,
-    "mixWithOriginal": 0,
-    "amountPct": 100,
+    "mixWithOriginal": 0.1,
+    "amountPct": 99.9,
     "viewMode": 0,
-    "preBlurAmt": 0,
-    "postSharpenAmt": 0,
+    "preBlurAmt": 0.1,
+    "postSharpenAmt": 0.2,
     "edgeFeatherAmt": 20,
     "warmthAmt": 0,
     "blurCenter": [
@@ -1738,12 +1844,12 @@
     "extTint": 0,
     "extLift": 0,
     "extGain": 100,
-    "extBlackPoint": 0,
-    "extWhitePoint": 100,
+    "extBlackPoint": 0.09,
+    "extWhitePoint": 99.91,
     "extDetailOn": false,
     "extSharpen": 35,
     "extSharpenRadius": 2,
-    "extSmooth": 0,
+    "extSmooth": 0.1,
     "extEdgeProtect": 50,
     "extGlowOn": true,
     "extGlowAmt": 45,
@@ -1782,14 +1888,14 @@
     "extComparePos": 50,
     "extCompareLine": 2,
     "extBlendMode": 0,
-    "extBlendMix": 100,
-    "extMasterMix": 100,
-    "extOpacity": 100,
+    "extBlendMix": 99.9,
+    "extMasterMix": 99.9,
+    "extOpacity": 99.9,
     "extAlphaScale": 100,
-    "extDither": 0,
+    "extDither": 0.1,
     "extPosterize": 0,
     "extInvert": false,
-    "extPulseAmt": 0,
+    "extPulseAmt": 0.1,
     "extPulseSpeed": 0.5,
     "extTimePhase": 0
    }
@@ -1804,14 +1910,14 @@
     "gammaCorrect": 59.5,
     "alphaBlur": true,
     "highlightBoost": 42.5,
-    "highlightThresh": 100,
+    "highlightThresh": 99.9,
     "saturationKeep": 170.0,
     "detailRestore": 13.6,
-    "mixWithOriginal": 0,
-    "amountPct": 100,
+    "mixWithOriginal": 0.1,
+    "amountPct": 99.9,
     "viewMode": 0,
-    "preBlurAmt": 0,
-    "postSharpenAmt": 0,
+    "preBlurAmt": 0.1,
+    "postSharpenAmt": 0.2,
     "edgeFeatherAmt": 20,
     "warmthAmt": 0,
     "blurCenter": [
@@ -1834,12 +1940,12 @@
     "extTint": 0,
     "extLift": 0,
     "extGain": 100,
-    "extBlackPoint": 0,
-    "extWhitePoint": 100,
+    "extBlackPoint": 0.09,
+    "extWhitePoint": 99.91,
     "extDetailOn": false,
     "extSharpen": 35,
     "extSharpenRadius": 2,
-    "extSmooth": 0,
+    "extSmooth": 0.1,
     "extEdgeProtect": 50,
     "extGlowOn": false,
     "extGlowAmt": 45,
@@ -1878,14 +1984,14 @@
     "extComparePos": 50,
     "extCompareLine": 2,
     "extBlendMode": 0,
-    "extBlendMix": 100,
-    "extMasterMix": 100,
-    "extOpacity": 100,
+    "extBlendMix": 99.9,
+    "extMasterMix": 99.9,
+    "extOpacity": 99.9,
     "extAlphaScale": 100,
-    "extDither": 0,
+    "extDither": 0.1,
     "extPosterize": 0,
     "extInvert": false,
-    "extPulseAmt": 0,
+    "extPulseAmt": 0.1,
     "extPulseSpeed": 0.5,
     "extTimePhase": 0
    }
@@ -1903,11 +2009,11 @@
     "highlightThresh": 34.1,
     "saturationKeep": 55.00000000000001,
     "detailRestore": 4.4,
-    "mixWithOriginal": 0,
-    "amountPct": 100,
+    "mixWithOriginal": 0.1,
+    "amountPct": 99.9,
     "viewMode": 0,
-    "preBlurAmt": 0,
-    "postSharpenAmt": 0,
+    "preBlurAmt": 0.1,
+    "postSharpenAmt": 0.2,
     "edgeFeatherAmt": 20,
     "warmthAmt": 0,
     "blurCenter": [
@@ -1930,12 +2036,12 @@
     "extTint": 0,
     "extLift": 0,
     "extGain": 100,
-    "extBlackPoint": 0,
-    "extWhitePoint": 100,
+    "extBlackPoint": 0.09,
+    "extWhitePoint": 99.91,
     "extDetailOn": false,
     "extSharpen": 35,
     "extSharpenRadius": 2,
-    "extSmooth": 0,
+    "extSmooth": 0.1,
     "extEdgeProtect": 50,
     "extGlowOn": false,
     "extGlowAmt": 45,
@@ -1974,14 +2080,14 @@
     "extComparePos": 50,
     "extCompareLine": 2,
     "extBlendMode": 0,
-    "extBlendMix": 100,
-    "extMasterMix": 100,
-    "extOpacity": 100,
+    "extBlendMix": 99.9,
+    "extMasterMix": 99.9,
+    "extOpacity": 99.9,
     "extAlphaScale": 100,
-    "extDither": 0,
+    "extDither": 0.1,
     "extPosterize": 0,
     "extInvert": false,
-    "extPulseAmt": 0,
+    "extPulseAmt": 0.1,
     "extPulseSpeed": 0.5,
     "extTimePhase": 0
    }
@@ -1996,14 +2102,14 @@
     "gammaCorrect": 59.5,
     "alphaBlur": true,
     "highlightBoost": 42.5,
-    "highlightThresh": 100,
+    "highlightThresh": 99.9,
     "saturationKeep": 170.0,
     "detailRestore": 13.6,
-    "mixWithOriginal": 0,
-    "amountPct": 100,
+    "mixWithOriginal": 0.1,
+    "amountPct": 99.9,
     "viewMode": 0,
-    "preBlurAmt": 0,
-    "postSharpenAmt": 0,
+    "preBlurAmt": 0.1,
+    "postSharpenAmt": 0.2,
     "edgeFeatherAmt": 20,
     "warmthAmt": 0,
     "blurCenter": [
@@ -2026,12 +2132,12 @@
     "extTint": 0,
     "extLift": 0,
     "extGain": 100,
-    "extBlackPoint": 0,
-    "extWhitePoint": 100,
+    "extBlackPoint": 0.09,
+    "extWhitePoint": 99.91,
     "extDetailOn": true,
     "extSharpen": 70,
     "extSharpenRadius": 2,
-    "extSmooth": 0,
+    "extSmooth": 0.1,
     "extEdgeProtect": 50,
     "extGlowOn": false,
     "extGlowAmt": 45,
@@ -2070,14 +2176,14 @@
     "extComparePos": 50,
     "extCompareLine": 2,
     "extBlendMode": 0,
-    "extBlendMix": 100,
-    "extMasterMix": 100,
-    "extOpacity": 100,
+    "extBlendMix": 99.9,
+    "extMasterMix": 99.9,
+    "extOpacity": 99.9,
     "extAlphaScale": 100,
-    "extDither": 0,
+    "extDither": 0.1,
     "extPosterize": 0,
     "extInvert": false,
-    "extPulseAmt": 0,
+    "extPulseAmt": 0.1,
     "extPulseSpeed": 0.5,
     "extTimePhase": 0
    }
@@ -2095,11 +2201,11 @@
     "highlightThresh": 34.1,
     "saturationKeep": 55.00000000000001,
     "detailRestore": 4.4,
-    "mixWithOriginal": 0,
-    "amountPct": 100,
+    "mixWithOriginal": 0.1,
+    "amountPct": 99.9,
     "viewMode": 0,
-    "preBlurAmt": 0,
-    "postSharpenAmt": 0,
+    "preBlurAmt": 0.1,
+    "postSharpenAmt": 0.2,
     "edgeFeatherAmt": 20,
     "warmthAmt": 0,
     "blurCenter": [
@@ -2122,12 +2228,12 @@
     "extTint": 0,
     "extLift": 0,
     "extGain": 100,
-    "extBlackPoint": 0,
-    "extWhitePoint": 100,
+    "extBlackPoint": 0.09,
+    "extWhitePoint": 99.91,
     "extDetailOn": false,
     "extSharpen": 35,
     "extSharpenRadius": 2,
-    "extSmooth": 0,
+    "extSmooth": 0.1,
     "extEdgeProtect": 50,
     "extGlowOn": false,
     "extGlowAmt": 45,
@@ -2166,14 +2272,14 @@
     "extComparePos": 50,
     "extCompareLine": 2,
     "extBlendMode": 0,
-    "extBlendMix": 100,
-    "extMasterMix": 100,
-    "extOpacity": 100,
+    "extBlendMix": 99.9,
+    "extMasterMix": 99.9,
+    "extOpacity": 99.9,
     "extAlphaScale": 100,
-    "extDither": 0,
+    "extDither": 0.1,
     "extPosterize": 0,
     "extInvert": false,
-    "extPulseAmt": 0,
+    "extPulseAmt": 0.1,
     "extPulseSpeed": 0.5,
     "extTimePhase": 0
    }
