@@ -1,0 +1,613 @@
+{
+  "aureaPlugin": 3.1,
+  "id": "community.frischluft.depth-of-field",
+  "version": "1.0.0",
+  "author": "aurea-plugins (independent implementation)",
+  "name": {
+    "en": "Depth of Field",
+    "pt-BR": "Depth of Field"
+  },
+  "description": {
+    "en": "Camera-style depth of field: a focus point or tilt-shift band stays sharp while the rest melts into a soft shaped blur, with a depth preview and highlight-aware bokeh. Independent counterpart of the Frischluft tool \"Depth of Field\" for AUREA, written from scratch. Not affiliated with or endorsed by Frischluft.",
+    "pt-BR": "Camera-style depth of field: a focus point or tilt-shift band stays sharp while the rest melts into a soft shaped blur, with a depth preview and highlight-aware bokeh. Equivalente independente da ferramenta \"Depth of Field\" da Frischluft para o AUREA, escrito do zero. Sem vinculo com a Frischluft."
+  },
+  "category": "Frischluft Blur",
+  "kind": "shader",
+  "params": [
+    {
+      "id": "focusPoint",
+      "type": "point",
+      "label": "Focus Point",
+      "default": [
+        0.5,
+        0.5
+      ]
+    },
+    {
+      "id": "focusMode",
+      "type": "enum",
+      "label": "Focus Mode",
+      "options": [
+        "Radial",
+        "Tilt-Shift Band",
+        "Luminance Depth"
+      ],
+      "default": 0
+    },
+    {
+      "id": "focusRange",
+      "type": "float",
+      "label": "Focus Range (px)",
+      "default": 260,
+      "min": 1,
+      "max": 2000
+    },
+    {
+      "id": "focusDistance",
+      "type": "float",
+      "label": "Focus Distance (%)",
+      "default": 55,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "maxBlur",
+      "type": "float",
+      "label": "Max Blur Radius (px)",
+      "default": 38,
+      "min": 0,
+      "max": 300
+    },
+    {
+      "id": "transitionSoftness",
+      "type": "float",
+      "label": "Transition Softness (%)",
+      "default": 55,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "bandAngle",
+      "type": "angle",
+      "label": "Band Angle",
+      "default": 0,
+      "min": -360,
+      "max": 360
+    },
+    {
+      "id": "bandWidth",
+      "type": "float",
+      "label": "Band Width (px)",
+      "default": 220,
+      "min": 1,
+      "max": 2000
+    },
+    {
+      "id": "bokehShape",
+      "type": "enum",
+      "label": "Bokeh Shape",
+      "options": [
+        "Disc",
+        "Hexagon",
+        "Octagon",
+        "Square",
+        "Triangle"
+      ],
+      "default": 0
+    },
+    {
+      "id": "bokehRotation",
+      "type": "angle",
+      "label": "Bokeh Rotation",
+      "default": 0,
+      "min": -360,
+      "max": 360
+    },
+    {
+      "id": "highlightBoost",
+      "type": "float",
+      "label": "Highlight Boost (%)",
+      "default": 70,
+      "min": 0,
+      "max": 400
+    },
+    {
+      "id": "highlightThreshold",
+      "type": "float",
+      "label": "Highlight Threshold (%)",
+      "default": 65,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "gammaExpand",
+      "type": "float",
+      "label": "Bokeh Gamma",
+      "default": 1.6,
+      "min": 0.5,
+      "max": 3.5
+    },
+    {
+      "id": "foregroundBlur",
+      "type": "float",
+      "label": "Foreground Blur (%)",
+      "default": 100,
+      "min": 0,
+      "max": 300
+    },
+    {
+      "id": "backgroundBlur",
+      "type": "float",
+      "label": "Background Blur (%)",
+      "default": 100,
+      "min": 0,
+      "max": 300
+    },
+    {
+      "id": "saturationBoost",
+      "type": "float",
+      "label": "Blur Saturation (%)",
+      "default": 112,
+      "min": 0,
+      "max": 300
+    },
+    {
+      "id": "vignetteBlur",
+      "type": "float",
+      "label": "Edge Blur Boost (%)",
+      "default": 25,
+      "min": 0,
+      "max": 200
+    },
+    {
+      "id": "quality",
+      "type": "enum",
+      "label": "Quality",
+      "options": [
+        "Fast (16 taps)",
+        "Medium (32 taps)",
+        "High (48 taps)",
+        "Ultra (64 taps)"
+      ],
+      "default": 2
+    },
+    {
+      "id": "viewDepth",
+      "type": "bool",
+      "label": "View Depth / Focus Map",
+      "default": false
+    },
+    {
+      "id": "opacity",
+      "type": "float",
+      "label": "Opacity (%)",
+      "default": 100,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "blendWithOriginal",
+      "type": "float",
+      "label": "Blend With Original (%)",
+      "default": 0,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "protectAlpha",
+      "type": "bool",
+      "label": "Protect Alpha Edges",
+      "default": true
+    },
+    {
+      "id": "apertureAspect",
+      "type": "float",
+      "label": "Aperture Aspect (%)",
+      "default": 100,
+      "min": 20,
+      "max": 300
+    },
+    {
+      "id": "bokehEdgeBright",
+      "type": "float",
+      "label": "Bokeh Edge Brightness (%)",
+      "default": 20,
+      "min": 0,
+      "max": 200
+    },
+    {
+      "id": "onionRing",
+      "type": "float",
+      "label": "Onion Ring Bokeh (%)",
+      "default": 0,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "focusDrift",
+      "type": "float",
+      "label": "Focus Drift (px)",
+      "default": 0,
+      "min": 0,
+      "max": 400
+    },
+    {
+      "id": "focusDriftSpeed",
+      "type": "float",
+      "label": "Focus Drift Speed (Hz)",
+      "default": 0.15,
+      "min": 0,
+      "max": 5
+    },
+    {
+      "id": "bandAnimateSpeed",
+      "type": "float",
+      "label": "Band Rotation Speed (deg/s)",
+      "default": 0,
+      "min": -90,
+      "max": 90
+    },
+    {
+      "id": "depthGamma",
+      "type": "float",
+      "label": "Depth Gamma",
+      "default": 1.0,
+      "min": 0.2,
+      "max": 4
+    },
+    {
+      "id": "depthContrast",
+      "type": "float",
+      "label": "Depth Contrast (%)",
+      "default": 100,
+      "min": 20,
+      "max": 300
+    },
+    {
+      "id": "cocGamma",
+      "type": "float",
+      "label": "Blur Curve Gamma",
+      "default": 1.0,
+      "min": 0.3,
+      "max": 3
+    },
+    {
+      "id": "blurTint",
+      "type": "color",
+      "label": "Blur Tint",
+      "default": "#FFFFFF"
+    },
+    {
+      "id": "blurTintAmount",
+      "type": "float",
+      "label": "Blur Tint Amount (%)",
+      "default": 0,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "seed",
+      "type": "int",
+      "label": "Random Seed",
+      "default": 0,
+      "min": 0,
+      "max": 100000
+    },
+    {
+      "id": "gradeBrightness",
+      "type": "float",
+      "label": "Grade: Brightness (%)",
+      "default": 100,
+      "min": 0,
+      "max": 300
+    },
+    {
+      "id": "gradeContrast",
+      "type": "float",
+      "label": "Grade: Contrast (%)",
+      "default": 100,
+      "min": 0,
+      "max": 300
+    },
+    {
+      "id": "gradeSaturation",
+      "type": "float",
+      "label": "Grade: Saturation (%)",
+      "default": 100,
+      "min": 0,
+      "max": 300
+    },
+    {
+      "id": "gradeHue",
+      "type": "angle",
+      "label": "Grade: Hue Shift",
+      "default": 0,
+      "min": -360,
+      "max": 360
+    },
+    {
+      "id": "gradeGamma",
+      "type": "float",
+      "label": "Grade: Gamma",
+      "default": 1.0,
+      "min": 0.2,
+      "max": 3
+    },
+    {
+      "id": "gradeTemperature",
+      "type": "float",
+      "label": "Grade: Temperature (%)",
+      "default": 0,
+      "min": -100,
+      "max": 100
+    },
+    {
+      "id": "gradeTint",
+      "type": "float",
+      "label": "Grade: Tint G-M (%)",
+      "default": 0,
+      "min": -100,
+      "max": 100
+    },
+    {
+      "id": "bloomAmount",
+      "type": "float",
+      "label": "Finish Bloom (%)",
+      "default": 0,
+      "min": 0,
+      "max": 300
+    },
+    {
+      "id": "bloomRadius",
+      "type": "float",
+      "label": "Finish Bloom Radius (px)",
+      "default": 36,
+      "min": 0,
+      "max": 300
+    },
+    {
+      "id": "bloomThreshold",
+      "type": "float",
+      "label": "Finish Bloom Threshold (%)",
+      "default": 60,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "grainAmount",
+      "type": "float",
+      "label": "Film Grain (%)",
+      "default": 0,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "grainSize",
+      "type": "float",
+      "label": "Grain Size (px)",
+      "default": 1.5,
+      "min": 0.5,
+      "max": 8
+    },
+    {
+      "id": "grainAnimated",
+      "type": "bool",
+      "label": "Animated Grain",
+      "default": true
+    },
+    {
+      "id": "vignetteAmount",
+      "type": "float",
+      "label": "Vignette (%)",
+      "default": 0,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "vignetteRadius",
+      "type": "float",
+      "label": "Vignette Radius (%)",
+      "default": 68,
+      "min": 5,
+      "max": 150
+    },
+    {
+      "id": "vignetteSoftness",
+      "type": "float",
+      "label": "Vignette Softness (%)",
+      "default": 45,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "pulseAmount",
+      "type": "float",
+      "label": "Pulse Animation (%)",
+      "default": 0,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "pulseSpeed",
+      "type": "float",
+      "label": "Pulse Speed (Hz)",
+      "default": 0.5,
+      "min": 0,
+      "max": 10
+    },
+    {
+      "id": "masterBlendMode",
+      "type": "enum",
+      "label": "Master Blend Mode",
+      "options": [
+        "Normal",
+        "Add",
+        "Screen",
+        "Overlay",
+        "Soft Light",
+        "Lighten",
+        "Multiply"
+      ],
+      "default": 0
+    },
+    {
+      "id": "masterMix",
+      "type": "float",
+      "label": "Master Mix With Original (%)",
+      "default": 100,
+      "min": 0,
+      "max": 100
+    }
+  ],
+  "presets": [
+    {
+      "id": "default",
+      "name": "Default",
+      "set": {}
+    },
+    {
+      "id": "miniature-tilt-shift",
+      "name": "Miniature Tilt-Shift",
+      "set": {
+        "focusMode": 1,
+        "bandWidth": 150,
+        "maxBlur": 55,
+        "saturationBoost": 145,
+        "transitionSoftness": 35
+      }
+    },
+    {
+      "id": "portrait-focus",
+      "name": "Portrait Focus",
+      "set": {
+        "focusRange": 340,
+        "maxBlur": 60,
+        "highlightBoost": 130,
+        "bokehShape": 1
+      }
+    },
+    {
+      "id": "macro-melt",
+      "name": "Macro Melt",
+      "set": {
+        "focusRange": 110,
+        "maxBlur": 90,
+        "transitionSoftness": 30
+      }
+    },
+    {
+      "id": "luminance-depth-focus",
+      "name": "Luminance Depth Focus",
+      "set": {
+        "focusMode": 2,
+        "focusDistance": 45,
+        "maxBlur": 65
+      }
+    },
+    {
+      "id": "gentle-background-softness",
+      "name": "Gentle Background Softness",
+      "set": {
+        "maxBlur": 16,
+        "focusRange": 420,
+        "opacity": 85
+      }
+    },
+    {
+      "id": "dreamy-edge-blur",
+      "name": "Dreamy Edge Blur",
+      "set": {
+        "vignetteBlur": 120,
+        "maxBlur": 48,
+        "saturationBoost": 125
+      }
+    },
+    {
+      "id": "check-focus-map",
+      "name": "Check Focus Map",
+      "set": {
+        "viewDepth": true
+      }
+    },
+    {
+      "id": "anamorphic-portrait-melt",
+      "name": "Anamorphic Portrait Melt",
+      "set": {
+        "apertureAspect": 52,
+        "maxBlur": 72,
+        "bokehShape": 2,
+        "highlightBoost": 170,
+        "focusRange": 300
+      }
+    },
+    {
+      "id": "soap-bubble-background",
+      "name": "Soap Bubble Background",
+      "set": {
+        "bokehEdgeBright": 175,
+        "onionRing": 30,
+        "maxBlur": 62,
+        "highlightThreshold": 48
+      }
+    },
+    {
+      "id": "wandering-focus-point",
+      "name": "Wandering Focus Point",
+      "set": {
+        "focusDrift": 130,
+        "focusDriftSpeed": 0.12,
+        "focusRange": 190,
+        "maxBlur": 58
+      }
+    },
+    {
+      "id": "rotating-tilt-band",
+      "name": "Rotating Tilt Band",
+      "set": {
+        "focusMode": 1,
+        "bandWidth": 170,
+        "bandAnimateSpeed": 14,
+        "maxBlur": 60,
+        "saturationBoost": 135
+      }
+    },
+    {
+      "id": "golden-blur-wash",
+      "name": "Golden Blur Wash",
+      "set": {
+        "blurTint": "#FFB35C",
+        "blurTintAmount": 60,
+        "maxBlur": 66,
+        "bloomAmount": 50,
+        "gradeTemperature": 20
+      }
+    },
+    {
+      "id": "hard-miniature-diorama",
+      "name": "Hard Miniature Diorama",
+      "set": {
+        "focusMode": 1,
+        "bandWidth": 120,
+        "cocGamma": 1.9,
+        "transitionSoftness": 18,
+        "maxBlur": 78,
+        "saturationBoost": 160,
+        "vignetteAmount": 38
+      }
+    }
+  ],
+  "passes": [
+    {
+      "shader": "pass1.frag",
+      "scale": 0.5,
+      "target": "fxa"
+    },
+    {
+      "shader": "pass2.frag",
+      "inputs": {
+        "fxa": "fxa"
+      }
+    }
+  ],
+  "margin": 320
+}

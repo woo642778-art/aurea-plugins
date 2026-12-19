@@ -1,0 +1,612 @@
+{
+  "aureaPlugin": 3.1,
+  "id": "community.frischluft.box-blur",
+  "version": "1.0.0",
+  "author": "aurea-plugins (independent implementation)",
+  "name": {
+    "en": "Box Blur",
+    "pt-BR": "Box Blur"
+  },
+  "description": {
+    "en": "Fast separable box blur with separate horizontal and vertical radii, repeated-iteration smoothing, rotatable axes, edge handling and gamma-correct averaging. Independent counterpart of the Frischluft tool \"Box Blur\" for AUREA, written from scratch. Not affiliated with or endorsed by Frischluft.",
+    "pt-BR": "Fast separable box blur with separate horizontal and vertical radii, repeated-iteration smoothing, rotatable axes, edge handling and gamma-correct averaging. Equivalente independente da ferramenta \"Box Blur\" da Frischluft para o AUREA, escrito do zero. Sem vinculo com a Frischluft."
+  },
+  "category": "Frischluft Blur",
+  "kind": "shader",
+  "params": [
+    {
+      "id": "radiusX",
+      "type": "float",
+      "label": "Horizontal Radius (px)",
+      "default": 24,
+      "min": 0,
+      "max": 400
+    },
+    {
+      "id": "radiusY",
+      "type": "float",
+      "label": "Vertical Radius (px)",
+      "default": 24,
+      "min": 0,
+      "max": 400
+    },
+    {
+      "id": "linkRadii",
+      "type": "bool",
+      "label": "Link Radii",
+      "default": true
+    },
+    {
+      "id": "iterations",
+      "type": "enum",
+      "label": "Iterations",
+      "options": [
+        "1 (Box)",
+        "2 (Soft)",
+        "3 (Gaussian-like)",
+        "4 (Very Soft)"
+      ],
+      "default": 1
+    },
+    {
+      "id": "blurAngle",
+      "type": "angle",
+      "label": "Blur Angle",
+      "default": 0,
+      "min": -360,
+      "max": 360
+    },
+    {
+      "id": "edgeMode",
+      "type": "enum",
+      "label": "Edge Mode",
+      "options": [
+        "Transparent",
+        "Extend Edge Pixels",
+        "Wrap Around",
+        "Mirror"
+      ],
+      "default": 1
+    },
+    {
+      "id": "quality",
+      "type": "enum",
+      "label": "Quality",
+      "options": [
+        "Fast (17 taps)",
+        "Medium (33 taps)",
+        "High (49 taps)",
+        "Ultra (64 taps)"
+      ],
+      "default": 2
+    },
+    {
+      "id": "gammaCorrect",
+      "type": "bool",
+      "label": "Gamma-Correct Blur",
+      "default": true
+    },
+    {
+      "id": "premultiply",
+      "type": "bool",
+      "label": "Premultiply Colour",
+      "default": true
+    },
+    {
+      "id": "blurAlpha",
+      "type": "bool",
+      "label": "Blur Alpha Channel",
+      "default": true
+    },
+    {
+      "id": "sharpen",
+      "type": "float",
+      "label": "Post Sharpen (%)",
+      "default": 0,
+      "min": 0,
+      "max": 200
+    },
+    {
+      "id": "saturation",
+      "type": "float",
+      "label": "Saturation (%)",
+      "default": 100,
+      "min": 0,
+      "max": 300
+    },
+    {
+      "id": "brightness",
+      "type": "float",
+      "label": "Brightness (%)",
+      "default": 100,
+      "min": 0,
+      "max": 300
+    },
+    {
+      "id": "opacity",
+      "type": "float",
+      "label": "Opacity (%)",
+      "default": 100,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "blendWithOriginal",
+      "type": "float",
+      "label": "Blend With Original (%)",
+      "default": 0,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "horizontalOnly",
+      "type": "bool",
+      "label": "Horizontal Only",
+      "default": false
+    },
+    {
+      "id": "verticalOnly",
+      "type": "bool",
+      "label": "Vertical Only",
+      "default": false
+    },
+    {
+      "id": "centerBias",
+      "type": "float",
+      "label": "Centre Bias (%)",
+      "default": 0,
+      "min": -100,
+      "max": 100
+    },
+    {
+      "id": "falloffShape",
+      "type": "enum",
+      "label": "Falloff Shape",
+      "options": [
+        "Box (Flat)",
+        "Triangle",
+        "Gaussian",
+        "Cosine"
+      ],
+      "default": 2
+    },
+    {
+      "id": "blurPulse",
+      "type": "float",
+      "label": "Blur Radius Pulse (%)",
+      "default": 0,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "blurPulseSpeed",
+      "type": "float",
+      "label": "Pulse Speed (Hz)",
+      "default": 0.4,
+      "min": 0,
+      "max": 8
+    },
+    {
+      "id": "wideMix",
+      "type": "float",
+      "label": "Wide Blur Mix (%)",
+      "default": 0,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "wideRadius",
+      "type": "float",
+      "label": "Wide Blur Radius (px)",
+      "default": 90,
+      "min": 0,
+      "max": 600
+    },
+    {
+      "id": "highlightPreserve",
+      "type": "float",
+      "label": "Preserve Highlights (%)",
+      "default": 0,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "highlightThreshold",
+      "type": "float",
+      "label": "Highlight Threshold (%)",
+      "default": 70,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "blurTint",
+      "type": "color",
+      "label": "Blur Tint",
+      "default": "#FFFFFF"
+    },
+    {
+      "id": "blurTintAmount",
+      "type": "float",
+      "label": "Blur Tint Amount (%)",
+      "default": 0,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "maskMode",
+      "type": "enum",
+      "label": "Blur Mask",
+      "options": [
+        "None",
+        "Radial",
+        "Linear Gradient",
+        "Luminance"
+      ],
+      "default": 0
+    },
+    {
+      "id": "maskSoftness",
+      "type": "float",
+      "label": "Mask Softness (%)",
+      "default": 45,
+      "min": 1,
+      "max": 100
+    },
+    {
+      "id": "maskInvert",
+      "type": "bool",
+      "label": "Invert Blur Mask",
+      "default": false
+    },
+    {
+      "id": "seed",
+      "type": "int",
+      "label": "Random Seed",
+      "default": 0,
+      "min": 0,
+      "max": 100000
+    },
+    {
+      "id": "ditherAmount",
+      "type": "float",
+      "label": "Dither (%)",
+      "default": 12,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "gradeBrightness",
+      "type": "float",
+      "label": "Grade: Brightness (%)",
+      "default": 100,
+      "min": 0,
+      "max": 300
+    },
+    {
+      "id": "gradeContrast",
+      "type": "float",
+      "label": "Grade: Contrast (%)",
+      "default": 100,
+      "min": 0,
+      "max": 300
+    },
+    {
+      "id": "gradeSaturation",
+      "type": "float",
+      "label": "Grade: Saturation (%)",
+      "default": 100,
+      "min": 0,
+      "max": 300
+    },
+    {
+      "id": "gradeHue",
+      "type": "angle",
+      "label": "Grade: Hue Shift",
+      "default": 0,
+      "min": -360,
+      "max": 360
+    },
+    {
+      "id": "gradeGamma",
+      "type": "float",
+      "label": "Grade: Gamma",
+      "default": 1.0,
+      "min": 0.2,
+      "max": 3
+    },
+    {
+      "id": "gradeTemperature",
+      "type": "float",
+      "label": "Grade: Temperature (%)",
+      "default": 0,
+      "min": -100,
+      "max": 100
+    },
+    {
+      "id": "gradeTint",
+      "type": "float",
+      "label": "Grade: Tint G-M (%)",
+      "default": 0,
+      "min": -100,
+      "max": 100
+    },
+    {
+      "id": "bloomAmount",
+      "type": "float",
+      "label": "Finish Bloom (%)",
+      "default": 0,
+      "min": 0,
+      "max": 300
+    },
+    {
+      "id": "bloomRadius",
+      "type": "float",
+      "label": "Finish Bloom Radius (px)",
+      "default": 36,
+      "min": 0,
+      "max": 300
+    },
+    {
+      "id": "bloomThreshold",
+      "type": "float",
+      "label": "Finish Bloom Threshold (%)",
+      "default": 60,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "grainAmount",
+      "type": "float",
+      "label": "Film Grain (%)",
+      "default": 0,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "grainSize",
+      "type": "float",
+      "label": "Grain Size (px)",
+      "default": 1.5,
+      "min": 0.5,
+      "max": 8
+    },
+    {
+      "id": "grainAnimated",
+      "type": "bool",
+      "label": "Animated Grain",
+      "default": true
+    },
+    {
+      "id": "vignetteAmount",
+      "type": "float",
+      "label": "Vignette (%)",
+      "default": 0,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "vignetteRadius",
+      "type": "float",
+      "label": "Vignette Radius (%)",
+      "default": 68,
+      "min": 5,
+      "max": 150
+    },
+    {
+      "id": "vignetteSoftness",
+      "type": "float",
+      "label": "Vignette Softness (%)",
+      "default": 45,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "pulseAmount",
+      "type": "float",
+      "label": "Pulse Animation (%)",
+      "default": 0,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "pulseSpeed",
+      "type": "float",
+      "label": "Pulse Speed (Hz)",
+      "default": 0.5,
+      "min": 0,
+      "max": 10
+    },
+    {
+      "id": "masterBlendMode",
+      "type": "enum",
+      "label": "Master Blend Mode",
+      "options": [
+        "Normal",
+        "Add",
+        "Screen",
+        "Overlay",
+        "Soft Light",
+        "Lighten",
+        "Multiply"
+      ],
+      "default": 0
+    },
+    {
+      "id": "masterMix",
+      "type": "float",
+      "label": "Master Mix With Original (%)",
+      "default": 100,
+      "min": 0,
+      "max": 100
+    }
+  ],
+  "presets": [
+    {
+      "id": "default",
+      "name": "Default",
+      "set": {}
+    },
+    {
+      "id": "soft-gaussian-like",
+      "name": "Soft Gaussian-like",
+      "set": {
+        "radiusX": 45,
+        "radiusY": 45,
+        "iterations": 2
+      }
+    },
+    {
+      "id": "horizontal-speed-streak",
+      "name": "Horizontal Speed Streak",
+      "set": {
+        "radiusX": 140,
+        "radiusY": 2,
+        "linkRadii": false,
+        "horizontalOnly": true,
+        "iterations": 0
+      }
+    },
+    {
+      "id": "vertical-rain-blur",
+      "name": "Vertical Rain Blur",
+      "set": {
+        "radiusX": 2,
+        "radiusY": 110,
+        "linkRadii": false,
+        "verticalOnly": true,
+        "iterations": 1
+      }
+    },
+    {
+      "id": "diagonal-motion-smear",
+      "name": "Diagonal Motion Smear",
+      "set": {
+        "radiusX": 90,
+        "radiusY": 6,
+        "linkRadii": false,
+        "blurAngle": 35,
+        "iterations": 1
+      }
+    },
+    {
+      "id": "heavy-frosted-glass",
+      "name": "Heavy Frosted Glass",
+      "set": {
+        "radiusX": 120,
+        "radiusY": 120,
+        "iterations": 3,
+        "saturation": 125,
+        "brightness": 106
+      }
+    },
+    {
+      "id": "subtle-diffusion",
+      "name": "Subtle Diffusion",
+      "set": {
+        "radiusX": 9,
+        "radiusY": 9,
+        "iterations": 2,
+        "blendWithOriginal": 35,
+        "sharpen": 20
+      }
+    },
+    {
+      "id": "wrap-edge-tile-blur",
+      "name": "Wrap Edge Tile Blur",
+      "set": {
+        "radiusX": 60,
+        "radiusY": 60,
+        "edgeMode": 2
+      }
+    },
+    {
+      "id": "true-flat-box-blur",
+      "name": "True Flat Box Blur",
+      "set": {
+        "falloffShape": 0,
+        "iterations": 0,
+        "radiusX": 38,
+        "radiusY": 38
+      }
+    },
+    {
+      "id": "breathing-focus-blur",
+      "name": "Breathing Focus Blur",
+      "set": {
+        "blurPulse": 55,
+        "blurPulseSpeed": 0.3,
+        "radiusX": 42,
+        "radiusY": 42,
+        "iterations": 2
+      }
+    },
+    {
+      "id": "dual-radius-diffusion",
+      "name": "Dual Radius Diffusion",
+      "set": {
+        "wideMix": 55,
+        "wideRadius": 150,
+        "radiusX": 18,
+        "radiusY": 18,
+        "bloomAmount": 45
+      }
+    },
+    {
+      "id": "highlight-safe-softening",
+      "name": "Highlight Safe Softening",
+      "set": {
+        "highlightPreserve": 85,
+        "highlightThreshold": 62,
+        "radiusX": 55,
+        "radiusY": 55,
+        "blendWithOriginal": 20
+      }
+    },
+    {
+      "id": "radial-masked-blur",
+      "name": "Radial Masked Blur",
+      "set": {
+        "maskMode": 1,
+        "maskSoftness": 55,
+        "radiusX": 70,
+        "radiusY": 70,
+        "centerBias": -30
+      }
+    },
+    {
+      "id": "warm-frosted-panel",
+      "name": "Warm Frosted Panel",
+      "set": {
+        "blurTint": "#FFD9A8",
+        "blurTintAmount": 55,
+        "radiusX": 85,
+        "radiusY": 85,
+        "iterations": 3,
+        "saturation": 118,
+        "grainAmount": 10
+      }
+    }
+  ],
+  "passes": [
+    {
+      "shader": "pass1.frag",
+      "scale": 0.5,
+      "target": "fxa"
+    },
+    {
+      "shader": "pass2.frag",
+      "scale": 0.5,
+      "inputs": {
+        "fxa": "fxa"
+      },
+      "target": "fxb"
+    },
+    {
+      "shader": "pass3.frag",
+      "inputs": {
+        "fxb": "fxb"
+      }
+    }
+  ],
+  "margin": 448
+}

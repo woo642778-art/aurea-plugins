@@ -1,0 +1,603 @@
+{
+  "aureaPlugin": 3.1,
+  "id": "community.filmconvert.cinematch",
+  "version": "1.0.0",
+  "author": "aurea-plugins (independent implementation)",
+  "name": {
+    "en": "Cinematch",
+    "pt-BR": "Cinematch"
+  },
+  "description": {
+    "en": "Matches this layer's colours to one or two reference layers by comparing per-channel mean, spread, black/white points and chroma sampled on a grid in the shader, with white balance, zone saturation, lift/gamma/gain and skin-tone protection. Independent counterpart of the FilmConvert tool \"Cinematch\" for AUREA, written from scratch (own maths, presets and look; no original code, presets or assets). Not affiliated with or endorsed by FilmConvert.",
+    "pt-BR": "Matches this layer's colours to one or two reference layers by comparing per-channel mean, spread, black/white points and chroma sampled on a grid in the shader, with white balance, zone saturation, lift/gamma/gain and skin-tone protection. Equivalente independente da ferramenta \"Cinematch\" da FilmConvert para o AUREA, escrito do zero (matematica, presets e visual proprios). Sem vinculo com a FilmConvert."
+  },
+  "category": "FilmConvert Color",
+  "kind": "shader",
+  "params": [
+    {
+      "id": "reference",
+      "type": "layerImage",
+      "label": "Reference Layer"
+    },
+    {
+      "id": "reference2",
+      "type": "layerImage",
+      "label": "Reference Layer 2"
+    },
+    {
+      "id": "referenceBlend",
+      "type": "float",
+      "label": "Reference Blend (%)",
+      "default": 0,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "matchMode",
+      "type": "enum",
+      "label": "Match Mode",
+      "options": [
+        "Mean + Spread",
+        "Mean Only",
+        "Spread Only",
+        "White Balance Only",
+        "Black/White Points"
+      ],
+      "default": 0
+    },
+    {
+      "id": "viewMode",
+      "type": "enum",
+      "label": "View",
+      "options": [
+        "Result",
+        "Reference",
+        "Split",
+        "Reference 2",
+        "Stats"
+      ],
+      "default": 0
+    },
+    {
+      "id": "strength",
+      "type": "float",
+      "label": "Match Strength (%)",
+      "default": 85,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "matchColor",
+      "type": "float",
+      "label": "Colour Match (%)",
+      "default": 100,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "matchLuma",
+      "type": "float",
+      "label": "Luma Match (%)",
+      "default": 100,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "contrastMatch",
+      "type": "float",
+      "label": "Contrast Match (%)",
+      "default": 80,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "saturationMatch",
+      "type": "float",
+      "label": "Saturation Match (%)",
+      "default": 70,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "whiteBalance",
+      "type": "float",
+      "label": "White Balance (%)",
+      "default": 60,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "exposureMatch",
+      "type": "float",
+      "label": "Exposure Match (%)",
+      "default": 70,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "blackMatch",
+      "type": "float",
+      "label": "Black Point Match (%)",
+      "default": 50,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "whiteMatch",
+      "type": "float",
+      "label": "White Point Match (%)",
+      "default": 50,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "midtoneMatch",
+      "type": "float",
+      "label": "Midtone Match (%)",
+      "default": 45,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "sampleQuality",
+      "type": "enum",
+      "label": "Sample Grid",
+      "options": [
+        "3 x 3",
+        "4 x 4",
+        "5 x 5"
+      ],
+      "default": 2
+    },
+    {
+      "id": "sampleInset",
+      "type": "float",
+      "label": "Sample Inset (%)",
+      "default": 8,
+      "min": 0,
+      "max": 40
+    },
+    {
+      "id": "sampleCenterWeight",
+      "type": "float",
+      "label": "Centre Sample Weight (%)",
+      "default": 35,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "sampleAlphaThreshold",
+      "type": "float",
+      "label": "Sample Alpha Threshold (%)",
+      "default": 12,
+      "min": 0,
+      "max": 90
+    },
+    {
+      "id": "redTrim",
+      "type": "float",
+      "label": "Red Trim (%)",
+      "default": 100,
+      "min": 0,
+      "max": 200
+    },
+    {
+      "id": "greenTrim",
+      "type": "float",
+      "label": "Green Trim (%)",
+      "default": 100,
+      "min": 0,
+      "max": 200
+    },
+    {
+      "id": "blueTrim",
+      "type": "float",
+      "label": "Blue Trim (%)",
+      "default": 100,
+      "min": 0,
+      "max": 200
+    },
+    {
+      "id": "liftColor",
+      "type": "color",
+      "label": "Lift Colour",
+      "default": "#101820"
+    },
+    {
+      "id": "liftAmount",
+      "type": "float",
+      "label": "Lift Amount (%)",
+      "default": 0,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "gammaColor",
+      "type": "color",
+      "label": "Gamma Colour",
+      "default": "#808080"
+    },
+    {
+      "id": "gammaAmount",
+      "type": "float",
+      "label": "Gamma Colour Amount (%)",
+      "default": 0,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "gainColor",
+      "type": "color",
+      "label": "Gain Colour",
+      "default": "#FFFFFF"
+    },
+    {
+      "id": "gainAmount",
+      "type": "float",
+      "label": "Gain Amount (%)",
+      "default": 0,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "shadowSaturation",
+      "type": "float",
+      "label": "Shadow Saturation (%)",
+      "default": 100,
+      "min": 0,
+      "max": 250
+    },
+    {
+      "id": "midtoneSaturation",
+      "type": "float",
+      "label": "Midtone Saturation (%)",
+      "default": 100,
+      "min": 0,
+      "max": 250
+    },
+    {
+      "id": "highlightSaturation",
+      "type": "float",
+      "label": "Highlight Saturation (%)",
+      "default": 100,
+      "min": 0,
+      "max": 250
+    },
+    {
+      "id": "skinProtect",
+      "type": "float",
+      "label": "Skin Tone Protect (%)",
+      "default": 55,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "skinHueCenter",
+      "type": "float",
+      "label": "Skin Hue Centre (deg)",
+      "default": 24,
+      "min": 0,
+      "max": 90
+    },
+    {
+      "id": "skinHueWidth",
+      "type": "float",
+      "label": "Skin Hue Width (deg)",
+      "default": 32,
+      "min": 4,
+      "max": 90
+    },
+    {
+      "id": "highlightProtect",
+      "type": "float",
+      "label": "Highlight Protect (%)",
+      "default": 30,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "shadowProtect",
+      "type": "float",
+      "label": "Shadow Protect (%)",
+      "default": 30,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "gamutSoftClip",
+      "type": "float",
+      "label": "Gamut Soft Clip (%)",
+      "default": 35,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "clampAmount",
+      "type": "float",
+      "label": "Output Clamp",
+      "default": 1.6,
+      "min": 0.5,
+      "max": 4.0
+    },
+    {
+      "id": "splitPosition",
+      "type": "float",
+      "label": "Split Position (%)",
+      "default": 50,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "splitLineWidth",
+      "type": "float",
+      "label": "Split Line Width (px)",
+      "default": 2,
+      "min": 0,
+      "max": 20
+    },
+    {
+      "id": "splitLineColor",
+      "type": "color",
+      "label": "Split Line Colour",
+      "default": "#FFFFFF"
+    },
+    {
+      "id": "referenceOpacity",
+      "type": "float",
+      "label": "Reference Opacity (%)",
+      "default": 100,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "ditherAmount",
+      "type": "float",
+      "label": "Dither (%)",
+      "default": 3,
+      "min": 0,
+      "max": 50
+    },
+    {
+      "id": "seed",
+      "type": "int",
+      "label": "Random Seed",
+      "default": 6,
+      "min": 0,
+      "max": 100000
+    },
+    {
+      "id": "brightness",
+      "type": "float",
+      "label": "Brightness (%)",
+      "default": 0,
+      "min": -100,
+      "max": 100
+    },
+    {
+      "id": "contrast",
+      "type": "float",
+      "label": "Contrast (%)",
+      "default": 0,
+      "min": -100,
+      "max": 200
+    },
+    {
+      "id": "saturation",
+      "type": "float",
+      "label": "Saturation (%)",
+      "default": 100,
+      "min": 0,
+      "max": 300
+    },
+    {
+      "id": "hueShift",
+      "type": "float",
+      "label": "Hue Shift (deg)",
+      "default": 0,
+      "min": -180,
+      "max": 180
+    },
+    {
+      "id": "gamma",
+      "type": "float",
+      "label": "Gamma",
+      "default": 1.0,
+      "min": 0.2,
+      "max": 3.0
+    },
+    {
+      "id": "temperature",
+      "type": "float",
+      "label": "Temperature (%)",
+      "default": 0,
+      "min": -100,
+      "max": 100
+    },
+    {
+      "id": "tintShift",
+      "type": "float",
+      "label": "Tint (%)",
+      "default": 0,
+      "min": -100,
+      "max": 100
+    },
+    {
+      "id": "blendMode",
+      "type": "enum",
+      "label": "Blend Mode",
+      "options": [
+        "Normal",
+        "Add",
+        "Multiply",
+        "Screen",
+        "Overlay",
+        "Soft Light",
+        "Hard Light",
+        "Darken",
+        "Lighten",
+        "Difference",
+        "Exclusion",
+        "Subtract"
+      ],
+      "default": 0
+    },
+    {
+      "id": "amount",
+      "type": "float",
+      "label": "Amount (%)",
+      "default": 100,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "blendOriginal",
+      "type": "float",
+      "label": "Blend With Original (%)",
+      "default": 0,
+      "min": 0,
+      "max": 100
+    }
+  ],
+  "presets": [
+    {
+      "id": "default",
+      "name": "Default",
+      "set": {}
+    },
+    {
+      "id": "full-match",
+      "name": "Full Match",
+      "set": {
+        "strength": 100,
+        "contrastMatch": 100,
+        "saturationMatch": 100,
+        "whiteBalance": 100,
+        "exposureMatch": 100,
+        "blackMatch": 85,
+        "whiteMatch": 85
+      }
+    },
+    {
+      "id": "gentle-nudge",
+      "name": "Gentle Nudge",
+      "set": {
+        "strength": 45,
+        "contrastMatch": 40,
+        "saturationMatch": 40,
+        "exposureMatch": 35
+      }
+    },
+    {
+      "id": "white-balance-only",
+      "name": "White Balance Only",
+      "set": {
+        "matchMode": 3,
+        "whiteBalance": 100
+      }
+    },
+    {
+      "id": "luma-only",
+      "name": "Luma Only",
+      "set": {
+        "matchColor": 0,
+        "matchLuma": 100,
+        "saturationMatch": 0,
+        "whiteBalance": 0
+      }
+    },
+    {
+      "id": "colour-only",
+      "name": "Colour Only",
+      "set": {
+        "matchLuma": 0,
+        "matchColor": 100,
+        "exposureMatch": 0
+      }
+    },
+    {
+      "id": "black-white-points",
+      "name": "Black White Points",
+      "set": {
+        "matchMode": 4,
+        "blackMatch": 100,
+        "whiteMatch": 100,
+        "midtoneMatch": 70
+      }
+    },
+    {
+      "id": "protect-skin",
+      "name": "Protect Skin",
+      "set": {
+        "skinProtect": 92,
+        "strength": 90,
+        "skinHueWidth": 42
+      }
+    },
+    {
+      "id": "two-references",
+      "name": "Two References",
+      "set": {
+        "referenceBlend": 50,
+        "strength": 92
+      }
+    },
+    {
+      "id": "warm-trim",
+      "name": "Warm Trim",
+      "set": {
+        "redTrim": 112,
+        "blueTrim": 88,
+        "temperature": 14,
+        "gainAmount": 25,
+        "gainColor": "#FFE8CC"
+      }
+    },
+    {
+      "id": "cool-shadows",
+      "name": "Cool Shadows",
+      "set": {
+        "liftColor": "#12283C",
+        "liftAmount": 55,
+        "shadowSaturation": 80,
+        "highlightSaturation": 108
+      }
+    },
+    {
+      "id": "split-compare",
+      "name": "Split Compare",
+      "set": {
+        "viewMode": 2,
+        "splitPosition": 50,
+        "splitLineWidth": 3,
+        "strength": 95,
+        "saturationMatch": 85
+      }
+    },
+    {
+      "id": "stats-check",
+      "name": "Stats Check",
+      "set": {
+        "viewMode": 4,
+        "strength": 92,
+        "sampleQuality": 2,
+        "contrastMatch": 90
+      }
+    },
+    {
+      "id": "broadcast-safe",
+      "name": "Broadcast Safe",
+      "set": {
+        "gamutSoftClip": 85,
+        "clampAmount": 1.0,
+        "highlightProtect": 60,
+        "strength": 88
+      }
+    }
+  ],
+  "passes": [
+    {
+      "shader": "pass1.frag"
+    }
+  ],
+  "margin": 0
+}

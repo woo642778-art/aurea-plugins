@@ -30,7 +30,8 @@ Production, Animation & Rigging, Shake/Camera, Text, Shapes & Patterns 일부.
   Box Blur, Glas Sphere, Mosaic Plane, Highlight, Radical Blur,
   Volumetrics, Out of Focus
 
-검증: pack --check 38/38, GLSL 컴파일 (glslang 스텁) 61/61 패스.
+품질 업그레이드 후: 파라미터 52~65개, 프리셋 14개씩.
+검증: pack --check 38/38, GLSL 컴파일 (glslang 스텁) 95/95 패스.
 앱 실기 설치 테스트는 아직 안 함.
 
 ## 남은 것

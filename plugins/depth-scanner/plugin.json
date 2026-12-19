@@ -1,0 +1,665 @@
+{
+  "aureaPlugin": 3.1,
+  "id": "community.blace-plugins.depth-scanner",
+  "version": "1.0.0",
+  "author": "aurea-plugins (independent implementation)",
+  "name": {
+    "en": "Depth Scanner",
+    "pt-BR": "Depth Scanner"
+  },
+  "description": {
+    "en": "Estimates pseudo-depth from luma, detail, chroma, alpha, radial and horizon cues, then shows depth or false colour, adds layered fog, or depth-of-field blur with bokeh boost and edge overlay. Independent counterpart of the Blace Plugins tool \"Depth Scanner\" for AUREA, written from scratch (own maths, presets and look; no original code, presets or assets). Not affiliated with or endorsed by Blace Plugins.",
+    "pt-BR": "Estimates pseudo-depth from luma, detail, chroma, alpha, radial and horizon cues, then shows depth or false colour, adds layered fog, or depth-of-field blur with bokeh boost and edge overlay. Equivalente independente da ferramenta \"Depth Scanner\" da Blace Plugins para o AUREA, escrito do zero (matematica, presets e visual proprios). Sem vinculo com a Blace Plugins."
+  },
+  "category": "Blace Stylize",
+  "kind": "shader",
+  "params": [
+    {
+      "id": "viewMode",
+      "type": "enum",
+      "label": "View",
+      "options": [
+        "Depth Map",
+        "False Colour",
+        "Fog",
+        "Depth of Field",
+        "Depth + Edges",
+        "Split Compare"
+      ],
+      "default": 3
+    },
+    {
+      "id": "depthSource",
+      "type": "enum",
+      "label": "Depth Source",
+      "options": [
+        "Luma",
+        "Blur Difference",
+        "Radial",
+        "Horizon",
+        "Mixed",
+        "Chroma",
+        "Alpha"
+      ],
+      "default": 4
+    },
+    {
+      "id": "invertDepth",
+      "type": "bool",
+      "label": "Invert Depth",
+      "default": false
+    },
+    {
+      "id": "nearPoint",
+      "type": "float",
+      "label": "Near Point (%)",
+      "default": 95,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "farPoint",
+      "type": "float",
+      "label": "Far Point (%)",
+      "default": 5,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "depthContrast",
+      "type": "float",
+      "label": "Depth Contrast (%)",
+      "default": 20,
+      "min": -100,
+      "max": 200
+    },
+    {
+      "id": "depthGamma",
+      "type": "float",
+      "label": "Depth Gamma",
+      "default": 1.0,
+      "min": 0.2,
+      "max": 3.0
+    },
+    {
+      "id": "depthCurve",
+      "type": "curve",
+      "label": "Depth Curve"
+    },
+    {
+      "id": "curveAmount",
+      "type": "float",
+      "label": "Curve Amount (%)",
+      "default": 0,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "depthSmooth",
+      "type": "float",
+      "label": "Depth Smooth (%)",
+      "default": 35,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "lumaWeight",
+      "type": "float",
+      "label": "Luma Weight (%)",
+      "default": 60,
+      "min": 0,
+      "max": 200
+    },
+    {
+      "id": "detailWeight",
+      "type": "float",
+      "label": "Detail Weight (%)",
+      "default": 60,
+      "min": 0,
+      "max": 200
+    },
+    {
+      "id": "verticalWeight",
+      "type": "float",
+      "label": "Vertical Weight (%)",
+      "default": 45,
+      "min": 0,
+      "max": 200
+    },
+    {
+      "id": "radialWeight",
+      "type": "float",
+      "label": "Radial Weight (%)",
+      "default": 30,
+      "min": 0,
+      "max": 200
+    },
+    {
+      "id": "chromaWeight",
+      "type": "float",
+      "label": "Chroma Weight (%)",
+      "default": 25,
+      "min": 0,
+      "max": 200
+    },
+    {
+      "id": "alphaWeight",
+      "type": "float",
+      "label": "Alpha Weight (%)",
+      "default": 20,
+      "min": 0,
+      "max": 200
+    },
+    {
+      "id": "radialCenter",
+      "type": "point",
+      "label": "Radial Centre",
+      "default": [
+        0.5,
+        0.5
+      ]
+    },
+    {
+      "id": "radialFalloff",
+      "type": "float",
+      "label": "Radial Falloff (%)",
+      "default": 85,
+      "min": 5,
+      "max": 200
+    },
+    {
+      "id": "radialShape",
+      "type": "float",
+      "label": "Radial Shape",
+      "default": 1.0,
+      "min": 0.3,
+      "max": 3.0
+    },
+    {
+      "id": "horizonHeight",
+      "type": "float",
+      "label": "Horizon Height (%)",
+      "default": 35,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "horizonSoftness",
+      "type": "float",
+      "label": "Horizon Softness (%)",
+      "default": 50,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "focusDistance",
+      "type": "float",
+      "label": "Focus Distance (%)",
+      "default": 65,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "focusRange",
+      "type": "float",
+      "label": "Focus Range (%)",
+      "default": 25,
+      "min": 1,
+      "max": 100
+    },
+    {
+      "id": "focusFalloff",
+      "type": "float",
+      "label": "Focus Falloff",
+      "default": 1.4,
+      "min": 0.3,
+      "max": 4.0
+    },
+    {
+      "id": "blurAmount",
+      "type": "float",
+      "label": "Blur Amount (px)",
+      "default": 28,
+      "min": 0,
+      "max": 120
+    },
+    {
+      "id": "blurQuality",
+      "type": "enum",
+      "label": "Blur Quality",
+      "options": [
+        "Low",
+        "Medium",
+        "High",
+        "Ultra"
+      ],
+      "default": 2
+    },
+    {
+      "id": "foregroundBlur",
+      "type": "float",
+      "label": "Foreground Blur (%)",
+      "default": 80,
+      "min": 0,
+      "max": 200
+    },
+    {
+      "id": "backgroundBlur",
+      "type": "float",
+      "label": "Background Blur (%)",
+      "default": 100,
+      "min": 0,
+      "max": 200
+    },
+    {
+      "id": "bokehBoost",
+      "type": "float",
+      "label": "Bokeh Highlight Boost (%)",
+      "default": 35,
+      "min": 0,
+      "max": 200
+    },
+    {
+      "id": "edgeEnhance",
+      "type": "float",
+      "label": "Edge Enhance (%)",
+      "default": 25,
+      "min": 0,
+      "max": 200
+    },
+    {
+      "id": "edgeThreshold",
+      "type": "float",
+      "label": "Edge Threshold (%)",
+      "default": 12,
+      "min": 0,
+      "max": 90
+    },
+    {
+      "id": "edgeColor",
+      "type": "color",
+      "label": "Edge Colour",
+      "default": "#FFFFFF"
+    },
+    {
+      "id": "palette",
+      "type": "enum",
+      "label": "False Colour Palette",
+      "options": [
+        "Thermal",
+        "Spectrum",
+        "Ocean",
+        "Magma",
+        "Meadow",
+        "Custom"
+      ],
+      "default": 0
+    },
+    {
+      "id": "customGradient",
+      "type": "gradient",
+      "label": "Custom Palette"
+    },
+    {
+      "id": "paletteShift",
+      "type": "float",
+      "label": "Palette Shift (%)",
+      "default": 0,
+      "min": -100,
+      "max": 100
+    },
+    {
+      "id": "paletteBanding",
+      "type": "int",
+      "label": "Palette Bands",
+      "default": 0,
+      "min": 0,
+      "max": 32
+    },
+    {
+      "id": "fogAmount",
+      "type": "float",
+      "label": "Fog Amount (%)",
+      "default": 70,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "fogColor",
+      "type": "color",
+      "label": "Fog Colour (Near)",
+      "default": "#B8C7D9"
+    },
+    {
+      "id": "fogFarColor",
+      "type": "color",
+      "label": "Fog Colour (Far)",
+      "default": "#E8EEF4"
+    },
+    {
+      "id": "fogStart",
+      "type": "float",
+      "label": "Fog Start (%)",
+      "default": 35,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "fogEnd",
+      "type": "float",
+      "label": "Fog End (%)",
+      "default": 95,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "fogHeight",
+      "type": "float",
+      "label": "Fog Height Falloff (%)",
+      "default": 30,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "glowAmount",
+      "type": "float",
+      "label": "Glow Amount (%)",
+      "default": 18,
+      "min": 0,
+      "max": 200
+    },
+    {
+      "id": "ditherAmount",
+      "type": "float",
+      "label": "Dither (%)",
+      "default": 4,
+      "min": 0,
+      "max": 50
+    },
+    {
+      "id": "splitPosition",
+      "type": "float",
+      "label": "Split Position (%)",
+      "default": 50,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "seed",
+      "type": "int",
+      "label": "Random Seed",
+      "default": 7,
+      "min": 0,
+      "max": 100000
+    },
+    {
+      "id": "brightness",
+      "type": "float",
+      "label": "Brightness (%)",
+      "default": 0,
+      "min": -100,
+      "max": 100
+    },
+    {
+      "id": "contrast",
+      "type": "float",
+      "label": "Contrast (%)",
+      "default": 0,
+      "min": -100,
+      "max": 200
+    },
+    {
+      "id": "saturation",
+      "type": "float",
+      "label": "Saturation (%)",
+      "default": 100,
+      "min": 0,
+      "max": 300
+    },
+    {
+      "id": "hueShift",
+      "type": "float",
+      "label": "Hue Shift (deg)",
+      "default": 0,
+      "min": -180,
+      "max": 180
+    },
+    {
+      "id": "gamma",
+      "type": "float",
+      "label": "Gamma",
+      "default": 1.0,
+      "min": 0.2,
+      "max": 3.0
+    },
+    {
+      "id": "temperature",
+      "type": "float",
+      "label": "Temperature (%)",
+      "default": 0,
+      "min": -100,
+      "max": 100
+    },
+    {
+      "id": "tintShift",
+      "type": "float",
+      "label": "Tint (%)",
+      "default": 0,
+      "min": -100,
+      "max": 100
+    },
+    {
+      "id": "blendMode",
+      "type": "enum",
+      "label": "Blend Mode",
+      "options": [
+        "Normal",
+        "Add",
+        "Multiply",
+        "Screen",
+        "Overlay",
+        "Soft Light",
+        "Hard Light",
+        "Darken",
+        "Lighten",
+        "Difference",
+        "Exclusion",
+        "Subtract"
+      ],
+      "default": 0
+    },
+    {
+      "id": "amount",
+      "type": "float",
+      "label": "Amount (%)",
+      "default": 100,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "blendOriginal",
+      "type": "float",
+      "label": "Blend With Original (%)",
+      "default": 0,
+      "min": 0,
+      "max": 100
+    }
+  ],
+  "presets": [
+    {
+      "id": "default",
+      "name": "Default",
+      "set": {}
+    },
+    {
+      "id": "depth-map-clean",
+      "name": "Depth Map Clean",
+      "set": {
+        "viewMode": 0,
+        "depthContrast": 35,
+        "edgeEnhance": 0,
+        "curveAmount": 0
+      }
+    },
+    {
+      "id": "thermal-scan",
+      "name": "Thermal Scan",
+      "set": {
+        "viewMode": 1,
+        "palette": 0,
+        "depthContrast": 45,
+        "edgeEnhance": 60,
+        "paletteBanding": 0
+      }
+    },
+    {
+      "id": "banded-spectrum",
+      "name": "Banded Spectrum",
+      "set": {
+        "viewMode": 1,
+        "palette": 1,
+        "paletteBanding": 12,
+        "depthGamma": 0.8
+      }
+    },
+    {
+      "id": "ocean-depth",
+      "name": "Ocean Depth",
+      "set": {
+        "viewMode": 1,
+        "palette": 2,
+        "depthSource": 0,
+        "depthGamma": 1.3,
+        "saturation": 115
+      }
+    },
+    {
+      "id": "magma-relief",
+      "name": "Magma Relief",
+      "set": {
+        "viewMode": 4,
+        "palette": 3,
+        "edgeEnhance": 90,
+        "edgeColor": "#FFE9C9",
+        "detailWeight": 110
+      }
+    },
+    {
+      "id": "morning-fog",
+      "name": "Morning Fog",
+      "set": {
+        "viewMode": 2,
+        "fogAmount": 80,
+        "fogColor": "#D9E2EC",
+        "fogFarColor": "#F4F7FA",
+        "fogStart": 25,
+        "glowAmount": 30
+      }
+    },
+    {
+      "id": "night-fog",
+      "name": "Night Fog",
+      "set": {
+        "viewMode": 2,
+        "fogAmount": 85,
+        "fogColor": "#1C2733",
+        "fogFarColor": "#0D141C",
+        "depthSource": 3,
+        "brightness": -6
+      }
+    },
+    {
+      "id": "golden-valley-fog",
+      "name": "Golden Valley Fog",
+      "set": {
+        "viewMode": 2,
+        "fogAmount": 72,
+        "fogColor": "#E8C9A0",
+        "fogFarColor": "#F7E3C2",
+        "fogHeight": 65,
+        "temperature": 22
+      }
+    },
+    {
+      "id": "portrait-dof",
+      "name": "Portrait DOF",
+      "set": {
+        "viewMode": 3,
+        "focusDistance": 70,
+        "focusRange": 18,
+        "blurAmount": 42,
+        "bokehBoost": 60,
+        "foregroundBlur": 55
+      }
+    },
+    {
+      "id": "miniature-tilt",
+      "name": "Miniature Tilt",
+      "set": {
+        "viewMode": 3,
+        "depthSource": 3,
+        "focusDistance": 55,
+        "focusRange": 12,
+        "blurAmount": 55,
+        "depthContrast": 40,
+        "saturation": 130
+      }
+    },
+    {
+      "id": "foreground-melt",
+      "name": "Foreground Melt",
+      "set": {
+        "viewMode": 3,
+        "focusDistance": 38,
+        "focusRange": 16,
+        "foregroundBlur": 170,
+        "backgroundBlur": 35,
+        "blurAmount": 48
+      }
+    },
+    {
+      "id": "split-check",
+      "name": "Split Check",
+      "set": {
+        "viewMode": 5,
+        "splitPosition": 50,
+        "edgeEnhance": 45
+      }
+    },
+    {
+      "id": "chroma-depth-art",
+      "name": "Chroma Depth Art",
+      "set": {
+        "viewMode": 1,
+        "depthSource": 5,
+        "palette": 4,
+        "chromaWeight": 160,
+        "paletteShift": 18,
+        "saturation": 125
+      }
+    }
+  ],
+  "passes": [
+    {
+      "shader": "pass1.frag",
+      "target": "fxa",
+      "scale": 0.25
+    },
+    {
+      "shader": "pass2.frag",
+      "inputs": {
+        "fxa": "fxa"
+      },
+      "target": "fxb",
+      "scale": 0.5
+    },
+    {
+      "shader": "pass3.frag",
+      "inputs": {
+        "fxa": "fxa",
+        "fxb": "fxb"
+      }
+    }
+  ],
+  "margin": 160
+}

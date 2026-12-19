@@ -1,0 +1,708 @@
+{
+  "aureaPlugin": 3.1,
+  "id": "community.blace-plugins.mask-prompter",
+  "version": "1.0.0",
+  "author": "aurea-plugins (independent implementation)",
+  "name": {
+    "en": "Mask Prompter",
+    "pt-BR": "Mask Prompter"
+  },
+  "description": {
+    "en": "Point-prompt matte approximation: six include/exclude prompts sample colour, hue, luma and texture and build a soft matte with spatial falloff, edge refine, feather, decontamination and background treatment. Shader approximation only - no AI model runs in AUREA. Independent counterpart of the Blace Plugins tool \"Mask Prompter\" for AUREA, written from scratch (own maths, presets and look; no original code, presets or assets). Not affiliated with or endorsed by Blace Plugins.",
+    "pt-BR": "Point-prompt matte approximation: six include/exclude prompts sample colour, hue, luma and texture and build a soft matte with spatial falloff, edge refine, feather, decontamination and background treatment. Shader approximation only - no AI model runs in AUREA. Equivalente independente da ferramenta \"Mask Prompter\" da Blace Plugins para o AUREA, escrito do zero (matematica, presets e visual proprios). Sem vinculo com a Blace Plugins."
+  },
+  "category": "Blace Keying",
+  "kind": "shader",
+  "params": [
+    {
+      "id": "viewMode",
+      "type": "enum",
+      "label": "View",
+      "options": [
+        "Result",
+        "Matte",
+        "Overlay",
+        "Alpha",
+        "Split Compare"
+      ],
+      "default": 0
+    },
+    {
+      "id": "prompt1",
+      "type": "point",
+      "label": "Prompt 1 Point",
+      "default": [
+        0.5,
+        0.45
+      ]
+    },
+    {
+      "id": "prompt1Mode",
+      "type": "enum",
+      "label": "Prompt 1 Mode",
+      "options": [
+        "Off",
+        "Include",
+        "Exclude"
+      ],
+      "default": 1
+    },
+    {
+      "id": "prompt2",
+      "type": "point",
+      "label": "Prompt 2 Point",
+      "default": [
+        0.38,
+        0.6
+      ]
+    },
+    {
+      "id": "prompt2Mode",
+      "type": "enum",
+      "label": "Prompt 2 Mode",
+      "options": [
+        "Off",
+        "Include",
+        "Exclude"
+      ],
+      "default": 1
+    },
+    {
+      "id": "prompt3",
+      "type": "point",
+      "label": "Prompt 3 Point",
+      "default": [
+        0.62,
+        0.55
+      ]
+    },
+    {
+      "id": "prompt3Mode",
+      "type": "enum",
+      "label": "Prompt 3 Mode",
+      "options": [
+        "Off",
+        "Include",
+        "Exclude"
+      ],
+      "default": 0
+    },
+    {
+      "id": "prompt4",
+      "type": "point",
+      "label": "Prompt 4 Point",
+      "default": [
+        0.12,
+        0.15
+      ]
+    },
+    {
+      "id": "prompt4Mode",
+      "type": "enum",
+      "label": "Prompt 4 Mode",
+      "options": [
+        "Off",
+        "Include",
+        "Exclude"
+      ],
+      "default": 2
+    },
+    {
+      "id": "prompt5",
+      "type": "point",
+      "label": "Prompt 5 Point",
+      "default": [
+        0.88,
+        0.85
+      ]
+    },
+    {
+      "id": "prompt5Mode",
+      "type": "enum",
+      "label": "Prompt 5 Mode",
+      "options": [
+        "Off",
+        "Include",
+        "Exclude"
+      ],
+      "default": 0
+    },
+    {
+      "id": "prompt6",
+      "type": "point",
+      "label": "Prompt 6 Point",
+      "default": [
+        0.5,
+        0.12
+      ]
+    },
+    {
+      "id": "prompt6Mode",
+      "type": "enum",
+      "label": "Prompt 6 Mode",
+      "options": [
+        "Off",
+        "Include",
+        "Exclude"
+      ],
+      "default": 0
+    },
+    {
+      "id": "sampleRadius",
+      "type": "float",
+      "label": "Sample Radius (px)",
+      "default": 6,
+      "min": 0,
+      "max": 40
+    },
+    {
+      "id": "tolerance",
+      "type": "float",
+      "label": "Tolerance (%)",
+      "default": 32,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "softness",
+      "type": "float",
+      "label": "Softness (%)",
+      "default": 35,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "falloffCurve",
+      "type": "float",
+      "label": "Falloff Curve",
+      "default": 1.2,
+      "min": 0.3,
+      "max": 4.0
+    },
+    {
+      "id": "colorWeight",
+      "type": "float",
+      "label": "Colour Weight (%)",
+      "default": 100,
+      "min": 0,
+      "max": 300
+    },
+    {
+      "id": "lumaWeight",
+      "type": "float",
+      "label": "Luma Weight (%)",
+      "default": 60,
+      "min": 0,
+      "max": 300
+    },
+    {
+      "id": "chromaWeight",
+      "type": "float",
+      "label": "Chroma Weight (%)",
+      "default": 70,
+      "min": 0,
+      "max": 300
+    },
+    {
+      "id": "hueWeight",
+      "type": "float",
+      "label": "Hue Weight (%)",
+      "default": 45,
+      "min": 0,
+      "max": 300
+    },
+    {
+      "id": "satWeight",
+      "type": "float",
+      "label": "Saturation Weight (%)",
+      "default": 40,
+      "min": 0,
+      "max": 300
+    },
+    {
+      "id": "textureWeight",
+      "type": "float",
+      "label": "Texture Weight (%)",
+      "default": 35,
+      "min": 0,
+      "max": 300
+    },
+    {
+      "id": "spatialFalloff",
+      "type": "float",
+      "label": "Spatial Falloff (%)",
+      "default": 25,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "spatialRadius",
+      "type": "float",
+      "label": "Spatial Radius (%)",
+      "default": 65,
+      "min": 5,
+      "max": 200
+    },
+    {
+      "id": "includeStrength",
+      "type": "float",
+      "label": "Include Strength (%)",
+      "default": 100,
+      "min": 0,
+      "max": 200
+    },
+    {
+      "id": "excludeStrength",
+      "type": "float",
+      "label": "Exclude Strength (%)",
+      "default": 100,
+      "min": 0,
+      "max": 200
+    },
+    {
+      "id": "matteContrast",
+      "type": "float",
+      "label": "Matte Contrast (%)",
+      "default": 20,
+      "min": -100,
+      "max": 300
+    },
+    {
+      "id": "matteGamma",
+      "type": "float",
+      "label": "Matte Gamma",
+      "default": 1.0,
+      "min": 0.2,
+      "max": 3.0
+    },
+    {
+      "id": "matteBlackClip",
+      "type": "float",
+      "label": "Matte Black Clip (%)",
+      "default": 4,
+      "min": 0,
+      "max": 60
+    },
+    {
+      "id": "matteWhiteClip",
+      "type": "float",
+      "label": "Matte White Clip (%)",
+      "default": 96,
+      "min": 40,
+      "max": 100
+    },
+    {
+      "id": "invertMatte",
+      "type": "bool",
+      "label": "Invert Matte",
+      "default": false
+    },
+    {
+      "id": "edgeRefine",
+      "type": "float",
+      "label": "Edge Refine (px)",
+      "default": 0,
+      "min": -50,
+      "max": 50
+    },
+    {
+      "id": "edgeBlur",
+      "type": "float",
+      "label": "Edge Blur (px)",
+      "default": 3,
+      "min": 0,
+      "max": 40
+    },
+    {
+      "id": "featherAmount",
+      "type": "float",
+      "label": "Feather Amount (%)",
+      "default": 45,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "featherRadius",
+      "type": "float",
+      "label": "Feather Radius (px)",
+      "default": 9,
+      "min": 0,
+      "max": 60
+    },
+    {
+      "id": "decontaminate",
+      "type": "float",
+      "label": "Decontaminate Edge (%)",
+      "default": 35,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "spillSuppression",
+      "type": "float",
+      "label": "Spill Suppression (%)",
+      "default": 25,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "backgroundOpacity",
+      "type": "float",
+      "label": "Background Opacity (%)",
+      "default": 0,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "backgroundDim",
+      "type": "float",
+      "label": "Background Dim (%)",
+      "default": 70,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "backgroundBlur",
+      "type": "float",
+      "label": "Background Blur (px)",
+      "default": 0,
+      "min": 0,
+      "max": 60
+    },
+    {
+      "id": "backgroundSaturation",
+      "type": "float",
+      "label": "Background Saturation (%)",
+      "default": 55,
+      "min": 0,
+      "max": 200
+    },
+    {
+      "id": "backgroundTint",
+      "type": "color",
+      "label": "Background Tint",
+      "default": "#24304A"
+    },
+    {
+      "id": "backgroundTintAmount",
+      "type": "float",
+      "label": "Background Tint Amount (%)",
+      "default": 0,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "overlayColor",
+      "type": "color",
+      "label": "Overlay Colour",
+      "default": "#22CC66"
+    },
+    {
+      "id": "overlayOpacity",
+      "type": "float",
+      "label": "Overlay Opacity (%)",
+      "default": 55,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "overlayEdgeOnly",
+      "type": "bool",
+      "label": "Overlay Edge Only",
+      "default": false
+    },
+    {
+      "id": "edgeGlowAmount",
+      "type": "float",
+      "label": "Edge Glow (%)",
+      "default": 0,
+      "min": 0,
+      "max": 200
+    },
+    {
+      "id": "edgeGlowColor",
+      "type": "color",
+      "label": "Edge Glow Colour",
+      "default": "#7FE7FF"
+    },
+    {
+      "id": "edgeGlowWidth",
+      "type": "float",
+      "label": "Edge Glow Width (px)",
+      "default": 6,
+      "min": 0,
+      "max": 40
+    },
+    {
+      "id": "showPrompts",
+      "type": "bool",
+      "label": "Show Prompt Points",
+      "default": true
+    },
+    {
+      "id": "promptDotSize",
+      "type": "float",
+      "label": "Prompt Dot Size (px)",
+      "default": 7,
+      "min": 1,
+      "max": 40
+    },
+    {
+      "id": "splitPosition",
+      "type": "float",
+      "label": "Split Position (%)",
+      "default": 50,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "ditherAmount",
+      "type": "float",
+      "label": "Matte Dither (%)",
+      "default": 3,
+      "min": 0,
+      "max": 50
+    },
+    {
+      "id": "brightness",
+      "type": "float",
+      "label": "Brightness (%)",
+      "default": 0,
+      "min": -100,
+      "max": 100
+    },
+    {
+      "id": "contrast",
+      "type": "float",
+      "label": "Contrast (%)",
+      "default": 0,
+      "min": -100,
+      "max": 200
+    },
+    {
+      "id": "saturation",
+      "type": "float",
+      "label": "Saturation (%)",
+      "default": 100,
+      "min": 0,
+      "max": 300
+    },
+    {
+      "id": "hueShift",
+      "type": "float",
+      "label": "Hue Shift (deg)",
+      "default": 0,
+      "min": -180,
+      "max": 180
+    },
+    {
+      "id": "gamma",
+      "type": "float",
+      "label": "Gamma",
+      "default": 1.0,
+      "min": 0.2,
+      "max": 3.0
+    },
+    {
+      "id": "temperature",
+      "type": "float",
+      "label": "Temperature (%)",
+      "default": 0,
+      "min": -100,
+      "max": 100
+    },
+    {
+      "id": "tintShift",
+      "type": "float",
+      "label": "Tint (%)",
+      "default": 0,
+      "min": -100,
+      "max": 100
+    },
+    {
+      "id": "blendMode",
+      "type": "enum",
+      "label": "Blend Mode",
+      "options": [
+        "Normal",
+        "Add",
+        "Multiply",
+        "Screen",
+        "Overlay",
+        "Soft Light",
+        "Hard Light",
+        "Darken",
+        "Lighten",
+        "Difference",
+        "Exclusion",
+        "Subtract"
+      ],
+      "default": 0
+    },
+    {
+      "id": "amount",
+      "type": "float",
+      "label": "Amount (%)",
+      "default": 100,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "blendOriginal",
+      "type": "float",
+      "label": "Blend With Original (%)",
+      "default": 0,
+      "min": 0,
+      "max": 100
+    }
+  ],
+  "presets": [
+    {
+      "id": "default",
+      "name": "Default",
+      "set": {}
+    },
+    {
+      "id": "tight-subject",
+      "name": "Tight Subject",
+      "set": {
+        "tolerance": 18,
+        "softness": 18,
+        "matteContrast": 60,
+        "edgeRefine": -4,
+        "featherAmount": 25
+      }
+    },
+    {
+      "id": "loose-selection",
+      "name": "Loose Selection",
+      "set": {
+        "tolerance": 52,
+        "softness": 60,
+        "edgeBlur": 8,
+        "featherRadius": 18
+      }
+    },
+    {
+      "id": "colour-only",
+      "name": "Colour Only",
+      "set": {
+        "lumaWeight": 0,
+        "textureWeight": 0,
+        "colorWeight": 160,
+        "chromaWeight": 120,
+        "hueWeight": 90
+      }
+    },
+    {
+      "id": "luma-key",
+      "name": "Luma Key",
+      "set": {
+        "colorWeight": 10,
+        "chromaWeight": 0,
+        "hueWeight": 0,
+        "lumaWeight": 220,
+        "tolerance": 25
+      }
+    },
+    {
+      "id": "texture-match",
+      "name": "Texture Match",
+      "set": {
+        "textureWeight": 170,
+        "colorWeight": 55,
+        "tolerance": 38,
+        "sampleRadius": 12
+      }
+    },
+    {
+      "id": "local-prompt",
+      "name": "Local Prompt",
+      "set": {
+        "spatialFalloff": 85,
+        "spatialRadius": 38,
+        "tolerance": 45
+      }
+    },
+    {
+      "id": "strong-exclude",
+      "name": "Strong Exclude",
+      "set": {
+        "excludeStrength": 180,
+        "includeStrength": 90,
+        "softness": 25
+      }
+    },
+    {
+      "id": "matte-check",
+      "name": "Matte Check",
+      "set": {
+        "viewMode": 1,
+        "matteContrast": 40,
+        "showPrompts": false,
+        "matteBlackClip": 10,
+        "matteWhiteClip": 90,
+        "featherAmount": 20
+      }
+    },
+    {
+      "id": "overlay-check",
+      "name": "Overlay Check",
+      "set": {
+        "viewMode": 2,
+        "overlayOpacity": 70
+      }
+    },
+    {
+      "id": "edge-outline",
+      "name": "Edge Outline",
+      "set": {
+        "viewMode": 2,
+        "overlayEdgeOnly": true,
+        "overlayOpacity": 95,
+        "edgeGlowAmount": 80
+      }
+    },
+    {
+      "id": "dim-background",
+      "name": "Dim Background",
+      "set": {
+        "backgroundOpacity": 100,
+        "backgroundDim": 85,
+        "edgeBlur": 5,
+        "backgroundSaturation": 35
+      }
+    },
+    {
+      "id": "blurred-background",
+      "name": "Blurred Background",
+      "set": {
+        "backgroundOpacity": 100,
+        "backgroundBlur": 34,
+        "backgroundDim": 25,
+        "backgroundTintAmount": 30
+      }
+    },
+    {
+      "id": "alpha-preview",
+      "name": "Alpha Preview",
+      "set": {
+        "viewMode": 3,
+        "featherAmount": 60
+      }
+    }
+  ],
+  "passes": [
+    {
+      "shader": "pass1.frag",
+      "target": "fxa"
+    },
+    {
+      "shader": "pass2.frag",
+      "inputs": {
+        "fxa": "fxa"
+      }
+    }
+  ],
+  "margin": 96
+}

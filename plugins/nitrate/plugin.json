@@ -1,0 +1,691 @@
+{
+  "aureaPlugin": 3.1,
+  "id": "community.filmconvert.nitrate",
+  "version": "1.0.0",
+  "author": "aurea-plugins (independent implementation)",
+  "name": {
+    "en": "Nitrate",
+    "pt-BR": "Nitrate"
+  },
+  "description": {
+    "en": "Film emulation with eight own stock looks, exposure, tone curve, split toning, colour grain with shadow/highlight weighting, halation, bloom, diffusion, vignette, gate weave, dust, scratches, flicker and fringe. Independent counterpart of the FilmConvert tool \"Nitrate\" for AUREA, written from scratch (own maths, presets and look; no original code, presets or assets). Not affiliated with or endorsed by FilmConvert.",
+    "pt-BR": "Film emulation with eight own stock looks, exposure, tone curve, split toning, colour grain with shadow/highlight weighting, halation, bloom, diffusion, vignette, gate weave, dust, scratches, flicker and fringe. Equivalente independente da ferramenta \"Nitrate\" da FilmConvert para o AUREA, escrito do zero (matematica, presets e visual proprios). Sem vinculo com a FilmConvert."
+  },
+  "category": "FilmConvert Color",
+  "kind": "shader",
+  "params": [
+    {
+      "id": "filmStock",
+      "type": "enum",
+      "label": "Film Stock",
+      "options": [
+        "Daylight 250 (own look)",
+        "Tungsten 500 (own look)",
+        "Vintage 100 (own look)",
+        "Mono 400 (own look)",
+        "Faded 70s (own look)",
+        "Vivid Slide (own look)",
+        "Bleach Bypass (own look)",
+        "Sepia Archive (own look)"
+      ],
+      "default": 0
+    },
+    {
+      "id": "stockAmount",
+      "type": "float",
+      "label": "Stock Amount (%)",
+      "default": 100,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "exposure",
+      "type": "float",
+      "label": "Exposure (EV)",
+      "default": 0,
+      "min": -3,
+      "max": 3
+    },
+    {
+      "id": "blackPoint",
+      "type": "float",
+      "label": "Black Point (%)",
+      "default": 0,
+      "min": -50,
+      "max": 50
+    },
+    {
+      "id": "whitePoint",
+      "type": "float",
+      "label": "White Point (%)",
+      "default": 100,
+      "min": 50,
+      "max": 150
+    },
+    {
+      "id": "shadowLift",
+      "type": "float",
+      "label": "Shadow Lift (%)",
+      "default": 8,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "shadowTint",
+      "type": "color",
+      "label": "Shadow Tint",
+      "default": "#2A3B52"
+    },
+    {
+      "id": "shadowTintAmount",
+      "type": "float",
+      "label": "Shadow Tint Amount (%)",
+      "default": 18,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "highlightRolloff",
+      "type": "float",
+      "label": "Highlight Rolloff (%)",
+      "default": 45,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "highlightTint",
+      "type": "color",
+      "label": "Highlight Tint",
+      "default": "#FFE3C2"
+    },
+    {
+      "id": "highlightTintAmount",
+      "type": "float",
+      "label": "Highlight Tint Amount (%)",
+      "default": 14,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "splitToneBalance",
+      "type": "float",
+      "label": "Split Tone Balance (%)",
+      "default": 50,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "fadeAmount",
+      "type": "float",
+      "label": "Fade (%)",
+      "default": 6,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "toneCurve",
+      "type": "curve",
+      "label": "Tone Curve"
+    },
+    {
+      "id": "curveAmount",
+      "type": "float",
+      "label": "Curve Amount (%)",
+      "default": 0,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "grainAmount",
+      "type": "float",
+      "label": "Grain Amount (%)",
+      "default": 32,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "grainSize",
+      "type": "float",
+      "label": "Grain Size (px)",
+      "default": 1.6,
+      "min": 0.5,
+      "max": 8
+    },
+    {
+      "id": "grainChroma",
+      "type": "float",
+      "label": "Colour Grain (%)",
+      "default": 35,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "grainAnimated",
+      "type": "bool",
+      "label": "Animated Grain",
+      "default": true
+    },
+    {
+      "id": "grainSpeed",
+      "type": "float",
+      "label": "Grain Speed (%)",
+      "default": 100,
+      "min": 0,
+      "max": 300
+    },
+    {
+      "id": "grainShadowWeight",
+      "type": "float",
+      "label": "Grain in Shadows (%)",
+      "default": 80,
+      "min": 0,
+      "max": 200
+    },
+    {
+      "id": "grainHighlightWeight",
+      "type": "float",
+      "label": "Grain in Highlights (%)",
+      "default": 45,
+      "min": 0,
+      "max": 200
+    },
+    {
+      "id": "grainSoftness",
+      "type": "float",
+      "label": "Grain Softness (%)",
+      "default": 30,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "halationAmount",
+      "type": "float",
+      "label": "Halation Amount (%)",
+      "default": 35,
+      "min": 0,
+      "max": 200
+    },
+    {
+      "id": "halationRadius",
+      "type": "float",
+      "label": "Halation Radius (px)",
+      "default": 34,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "halationThreshold",
+      "type": "float",
+      "label": "Halation Threshold (%)",
+      "default": 55,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "halationSoftness",
+      "type": "float",
+      "label": "Halation Softness (%)",
+      "default": 55,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "halationTint",
+      "type": "color",
+      "label": "Halation Tint",
+      "default": "#FF5A26"
+    },
+    {
+      "id": "halationQuality",
+      "type": "enum",
+      "label": "Halation Quality",
+      "options": [
+        "Low",
+        "Medium",
+        "High",
+        "Ultra"
+      ],
+      "default": 1
+    },
+    {
+      "id": "bloomAmount",
+      "type": "float",
+      "label": "Bloom Amount (%)",
+      "default": 22,
+      "min": 0,
+      "max": 200
+    },
+    {
+      "id": "bloomRadius",
+      "type": "float",
+      "label": "Bloom Radius (px)",
+      "default": 52,
+      "min": 0,
+      "max": 140
+    },
+    {
+      "id": "bloomThreshold",
+      "type": "float",
+      "label": "Bloom Threshold (%)",
+      "default": 60,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "diffusionAmount",
+      "type": "float",
+      "label": "Diffusion (%)",
+      "default": 12,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "sharpenAmount",
+      "type": "float",
+      "label": "Sharpen (%)",
+      "default": 10,
+      "min": 0,
+      "max": 200
+    },
+    {
+      "id": "fringeAmount",
+      "type": "float",
+      "label": "Colour Fringe (px)",
+      "default": 1.2,
+      "min": 0,
+      "max": 20
+    },
+    {
+      "id": "vignetteAmount",
+      "type": "float",
+      "label": "Vignette Amount (%)",
+      "default": 28,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "vignetteSize",
+      "type": "float",
+      "label": "Vignette Size (%)",
+      "default": 75,
+      "min": 10,
+      "max": 150
+    },
+    {
+      "id": "vignetteSoftness",
+      "type": "float",
+      "label": "Vignette Softness (%)",
+      "default": 60,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "vignetteCenter",
+      "type": "point",
+      "label": "Vignette Centre",
+      "default": [
+        0.5,
+        0.5
+      ]
+    },
+    {
+      "id": "gateWeave",
+      "type": "float",
+      "label": "Gate Weave (px)",
+      "default": 1.2,
+      "min": 0,
+      "max": 12
+    },
+    {
+      "id": "weaveSpeed",
+      "type": "float",
+      "label": "Weave Speed (%)",
+      "default": 60,
+      "min": 0,
+      "max": 300
+    },
+    {
+      "id": "weaveRotation",
+      "type": "float",
+      "label": "Weave Rotation (deg)",
+      "default": 0.4,
+      "min": 0,
+      "max": 5
+    },
+    {
+      "id": "dustAmount",
+      "type": "float",
+      "label": "Dust (%)",
+      "default": 12,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "dustSize",
+      "type": "float",
+      "label": "Dust Size (%)",
+      "default": 50,
+      "min": 5,
+      "max": 200
+    },
+    {
+      "id": "dustDarkness",
+      "type": "float",
+      "label": "Dust Darkness (%)",
+      "default": 80,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "scratchAmount",
+      "type": "float",
+      "label": "Scratches (%)",
+      "default": 8,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "scratchBrightness",
+      "type": "float",
+      "label": "Scratch Brightness (%)",
+      "default": 55,
+      "min": 0,
+      "max": 200
+    },
+    {
+      "id": "flickerAmount",
+      "type": "float",
+      "label": "Flicker (%)",
+      "default": 6,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "flickerSpeed",
+      "type": "float",
+      "label": "Flicker Speed (%)",
+      "default": 100,
+      "min": 0,
+      "max": 300
+    },
+    {
+      "id": "seed",
+      "type": "int",
+      "label": "Random Seed",
+      "default": 11,
+      "min": 0,
+      "max": 100000
+    },
+    {
+      "id": "brightness",
+      "type": "float",
+      "label": "Brightness (%)",
+      "default": 0,
+      "min": -100,
+      "max": 100
+    },
+    {
+      "id": "contrast",
+      "type": "float",
+      "label": "Contrast (%)",
+      "default": 18,
+      "min": -100,
+      "max": 200
+    },
+    {
+      "id": "saturation",
+      "type": "float",
+      "label": "Saturation (%)",
+      "default": 105,
+      "min": 0,
+      "max": 300
+    },
+    {
+      "id": "hueShift",
+      "type": "float",
+      "label": "Hue Shift (deg)",
+      "default": 0,
+      "min": -180,
+      "max": 180
+    },
+    {
+      "id": "gamma",
+      "type": "float",
+      "label": "Gamma",
+      "default": 1.0,
+      "min": 0.2,
+      "max": 3.0
+    },
+    {
+      "id": "temperature",
+      "type": "float",
+      "label": "Temperature (%)",
+      "default": 0,
+      "min": -100,
+      "max": 100
+    },
+    {
+      "id": "tintShift",
+      "type": "float",
+      "label": "Tint (%)",
+      "default": 0,
+      "min": -100,
+      "max": 100
+    },
+    {
+      "id": "blendMode",
+      "type": "enum",
+      "label": "Blend Mode",
+      "options": [
+        "Normal",
+        "Add",
+        "Multiply",
+        "Screen",
+        "Overlay",
+        "Soft Light",
+        "Hard Light",
+        "Darken",
+        "Lighten",
+        "Difference",
+        "Exclusion",
+        "Subtract"
+      ],
+      "default": 0
+    },
+    {
+      "id": "amount",
+      "type": "float",
+      "label": "Amount (%)",
+      "default": 100,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "blendOriginal",
+      "type": "float",
+      "label": "Blend With Original (%)",
+      "default": 0,
+      "min": 0,
+      "max": 100
+    }
+  ],
+  "presets": [
+    {
+      "id": "default",
+      "name": "Default",
+      "set": {}
+    },
+    {
+      "id": "clean-daylight",
+      "name": "Clean Daylight",
+      "set": {
+        "grainAmount": 14,
+        "dustAmount": 0,
+        "scratchAmount": 0,
+        "gateWeave": 0.4,
+        "flickerAmount": 0,
+        "saturation": 102,
+        "contrast": 12
+      }
+    },
+    {
+      "id": "tungsten-night",
+      "name": "Tungsten Night",
+      "set": {
+        "filmStock": 1,
+        "exposure": 0.3,
+        "grainAmount": 45,
+        "halationAmount": 55,
+        "bloomAmount": 40,
+        "saturation": 100
+      }
+    },
+    {
+      "id": "vintage-reel",
+      "name": "Vintage Reel",
+      "set": {
+        "filmStock": 2,
+        "fadeAmount": 22,
+        "dustAmount": 45,
+        "scratchAmount": 35,
+        "gateWeave": 3.5,
+        "flickerAmount": 18,
+        "saturation": 92
+      }
+    },
+    {
+      "id": "mono-newsreel",
+      "name": "Mono Newsreel",
+      "set": {
+        "filmStock": 3,
+        "contrast": 35,
+        "grainAmount": 55,
+        "grainChroma": 0,
+        "scratchAmount": 25,
+        "saturation": 100
+      }
+    },
+    {
+      "id": "faded-seventies",
+      "name": "Faded Seventies",
+      "set": {
+        "filmStock": 4,
+        "fadeAmount": 30,
+        "saturation": 80,
+        "temperature": 18,
+        "shadowTintAmount": 30
+      }
+    },
+    {
+      "id": "vivid-slide",
+      "name": "Vivid Slide",
+      "set": {
+        "filmStock": 5,
+        "saturation": 135,
+        "contrast": 28,
+        "grainAmount": 10,
+        "sharpenAmount": 35
+      }
+    },
+    {
+      "id": "bleach-bypass",
+      "name": "Bleach Bypass",
+      "set": {
+        "filmStock": 6,
+        "contrast": 42,
+        "saturation": 62,
+        "grainAmount": 38,
+        "shadowLift": 2
+      }
+    },
+    {
+      "id": "sepia-archive",
+      "name": "Sepia Archive",
+      "set": {
+        "filmStock": 7,
+        "fadeAmount": 26,
+        "dustAmount": 55,
+        "scratchAmount": 42,
+        "gateWeave": 4.5,
+        "vignetteAmount": 55
+      }
+    },
+    {
+      "id": "heavy-halation",
+      "name": "Heavy Halation",
+      "set": {
+        "halationAmount": 110,
+        "halationRadius": 60,
+        "halationThreshold": 40,
+        "exposure": 0.2,
+        "bloomAmount": 45
+      }
+    },
+    {
+      "id": "dream-diffusion",
+      "name": "Dream Diffusion",
+      "set": {
+        "diffusionAmount": 55,
+        "bloomAmount": 70,
+        "bloomRadius": 85,
+        "contrast": 2,
+        "grainAmount": 18
+      }
+    },
+    {
+      "id": "split-tone-teal",
+      "name": "Split Tone Teal",
+      "set": {
+        "shadowTint": "#173F4A",
+        "shadowTintAmount": 55,
+        "highlightTint": "#FFD9A8",
+        "highlightTintAmount": 45,
+        "splitToneBalance": 42
+      }
+    },
+    {
+      "id": "crushed-noir",
+      "name": "Crushed Noir",
+      "set": {
+        "filmStock": 3,
+        "blackPoint": 14,
+        "contrast": 55,
+        "shadowLift": 0,
+        "vignetteAmount": 60,
+        "grainAmount": 48
+      }
+    },
+    {
+      "id": "soft-portrait-film",
+      "name": "Soft Portrait Film",
+      "set": {
+        "diffusionAmount": 32,
+        "highlightRolloff": 70,
+        "saturation": 96,
+        "contrast": 6,
+        "grainAmount": 20,
+        "sharpenAmount": 0
+      }
+    }
+  ],
+  "passes": [
+    {
+      "shader": "pass1.frag",
+      "target": "fxa",
+      "scale": 0.25
+    },
+    {
+      "shader": "pass2.frag",
+      "target": "fxb",
+      "scale": 0.25
+    },
+    {
+      "shader": "pass3.frag",
+      "inputs": {
+        "fxa": "fxa",
+        "fxb": "fxb"
+      }
+    }
+  ],
+  "margin": 160
+}

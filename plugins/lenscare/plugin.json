@@ -1,0 +1,649 @@
+{
+  "aureaPlugin": 3.1,
+  "id": "community.frischluft.lenscare",
+  "version": "1.0.0",
+  "author": "aurea-plugins (independent implementation)",
+  "name": {
+    "en": "Lenscare",
+    "pt-BR": "Lenscare"
+  },
+  "description": {
+    "en": "Depth-of-field blur with shaped bokeh: focus distance and range, depth from luminance, a depth layer or a radial falloff, highlight boost for bright bokeh discs and foreground/background balance. Independent counterpart of the Frischluft tool \"Lenscare\" for AUREA, written from scratch. Not affiliated with or endorsed by Frischluft.",
+    "pt-BR": "Depth-of-field blur with shaped bokeh: focus distance and range, depth from luminance, a depth layer or a radial falloff, highlight boost for bright bokeh discs and foreground/background balance. Equivalente independente da ferramenta \"Lenscare\" da Frischluft para o AUREA, escrito do zero. Sem vinculo com a Frischluft."
+  },
+  "category": "Frischluft Blur",
+  "kind": "shader",
+  "params": [
+    {
+      "id": "depthSource",
+      "type": "enum",
+      "label": "Depth Source",
+      "options": [
+        "Luminance",
+        "Depth Layer",
+        "Radial"
+      ],
+      "default": 0
+    },
+    {
+      "id": "depthMap",
+      "type": "layerImage",
+      "label": "Depth Layer"
+    },
+    {
+      "id": "depthChannel",
+      "type": "enum",
+      "label": "Depth Channel",
+      "options": [
+        "Red",
+        "Green",
+        "Blue",
+        "Alpha",
+        "Luminance"
+      ],
+      "default": 4
+    },
+    {
+      "id": "invertDepth",
+      "type": "bool",
+      "label": "Invert Depth",
+      "default": false
+    },
+    {
+      "id": "focusDistance",
+      "type": "float",
+      "label": "Focus Distance (%)",
+      "default": 55,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "focusRange",
+      "type": "float",
+      "label": "Focus Range (%)",
+      "default": 18,
+      "min": 0.5,
+      "max": 100
+    },
+    {
+      "id": "blurRadius",
+      "type": "float",
+      "label": "Blur Radius (px)",
+      "default": 42,
+      "min": 0,
+      "max": 300
+    },
+    {
+      "id": "bokehShape",
+      "type": "enum",
+      "label": "Bokeh Shape",
+      "options": [
+        "Disc",
+        "Hexagon",
+        "Octagon",
+        "Square",
+        "Triangle"
+      ],
+      "default": 0
+    },
+    {
+      "id": "bokehRotation",
+      "type": "angle",
+      "label": "Bokeh Rotation",
+      "default": 0,
+      "min": -360,
+      "max": 360
+    },
+    {
+      "id": "highlightBoost",
+      "type": "float",
+      "label": "Highlight Boost (%)",
+      "default": 90,
+      "min": 0,
+      "max": 400
+    },
+    {
+      "id": "highlightThreshold",
+      "type": "float",
+      "label": "Highlight Threshold (%)",
+      "default": 60,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "foregroundBalance",
+      "type": "float",
+      "label": "Foreground Balance (%)",
+      "default": 100,
+      "min": 0,
+      "max": 300
+    },
+    {
+      "id": "backgroundBalance",
+      "type": "float",
+      "label": "Background Balance (%)",
+      "default": 100,
+      "min": 0,
+      "max": 300
+    },
+    {
+      "id": "maxBlurMix",
+      "type": "float",
+      "label": "Max Blur Mix (%)",
+      "default": 100,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "transitionSoftness",
+      "type": "float",
+      "label": "Transition Softness (%)",
+      "default": 45,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "depthGamma",
+      "type": "float",
+      "label": "Depth Gamma",
+      "default": 1.0,
+      "min": 0.2,
+      "max": 4
+    },
+    {
+      "id": "depthSoftness",
+      "type": "float",
+      "label": "Depth Softness (px)",
+      "default": 6,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "radialCentre",
+      "type": "point",
+      "label": "Radial Centre",
+      "default": [
+        0.5,
+        0.5
+      ]
+    },
+    {
+      "id": "radialFalloff",
+      "type": "float",
+      "label": "Radial Falloff",
+      "default": 1.0,
+      "min": 0.1,
+      "max": 4
+    },
+    {
+      "id": "gammaExpand",
+      "type": "float",
+      "label": "Bokeh Gamma",
+      "default": 1.7,
+      "min": 0.5,
+      "max": 3.5
+    },
+    {
+      "id": "chromaticFringe",
+      "type": "float",
+      "label": "Chromatic Fringe (px)",
+      "default": 1.5,
+      "min": 0,
+      "max": 30
+    },
+    {
+      "id": "saturation",
+      "type": "float",
+      "label": "Saturation (%)",
+      "default": 105,
+      "min": 0,
+      "max": 300
+    },
+    {
+      "id": "quality",
+      "type": "enum",
+      "label": "Quality",
+      "options": [
+        "Fast (16 taps)",
+        "Medium (32 taps)",
+        "High (48 taps)",
+        "Ultra (64 taps)"
+      ],
+      "default": 2
+    },
+    {
+      "id": "viewDepth",
+      "type": "bool",
+      "label": "View Depth Map",
+      "default": false
+    },
+    {
+      "id": "opacity",
+      "type": "float",
+      "label": "Opacity (%)",
+      "default": 100,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "blendWithOriginal",
+      "type": "float",
+      "label": "Blend With Original (%)",
+      "default": 0,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "protectAlpha",
+      "type": "bool",
+      "label": "Protect Alpha Edges",
+      "default": true
+    },
+    {
+      "id": "apertureAspect",
+      "type": "float",
+      "label": "Aperture Aspect (%)",
+      "default": 100,
+      "min": 20,
+      "max": 300
+    },
+    {
+      "id": "bokehEdgeBright",
+      "type": "float",
+      "label": "Bokeh Edge Brightness (%)",
+      "default": 25,
+      "min": 0,
+      "max": 200
+    },
+    {
+      "id": "onionRing",
+      "type": "float",
+      "label": "Onion Ring Bokeh (%)",
+      "default": 0,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "focusBreathing",
+      "type": "float",
+      "label": "Focus Breathing (%)",
+      "default": 0,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "breathingSpeed",
+      "type": "float",
+      "label": "Breathing Speed (Hz)",
+      "default": 0.3,
+      "min": 0,
+      "max": 5
+    },
+    {
+      "id": "depthContrast",
+      "type": "float",
+      "label": "Depth Contrast (%)",
+      "default": 100,
+      "min": 20,
+      "max": 300
+    },
+    {
+      "id": "depthOffset",
+      "type": "float",
+      "label": "Depth Offset (%)",
+      "default": 0,
+      "min": -50,
+      "max": 50
+    },
+    {
+      "id": "cocGamma",
+      "type": "float",
+      "label": "Blur Curve Gamma",
+      "default": 1.0,
+      "min": 0.3,
+      "max": 3
+    },
+    {
+      "id": "bokehTint",
+      "type": "color",
+      "label": "Bokeh Tint",
+      "default": "#FFFFFF"
+    },
+    {
+      "id": "bokehTintAmount",
+      "type": "float",
+      "label": "Bokeh Tint Amount (%)",
+      "default": 0,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "seed",
+      "type": "int",
+      "label": "Random Seed",
+      "default": 0,
+      "min": 0,
+      "max": 100000
+    },
+    {
+      "id": "gradeBrightness",
+      "type": "float",
+      "label": "Grade: Brightness (%)",
+      "default": 100,
+      "min": 0,
+      "max": 300
+    },
+    {
+      "id": "gradeContrast",
+      "type": "float",
+      "label": "Grade: Contrast (%)",
+      "default": 100,
+      "min": 0,
+      "max": 300
+    },
+    {
+      "id": "gradeSaturation",
+      "type": "float",
+      "label": "Grade: Saturation (%)",
+      "default": 100,
+      "min": 0,
+      "max": 300
+    },
+    {
+      "id": "gradeHue",
+      "type": "angle",
+      "label": "Grade: Hue Shift",
+      "default": 0,
+      "min": -360,
+      "max": 360
+    },
+    {
+      "id": "gradeGamma",
+      "type": "float",
+      "label": "Grade: Gamma",
+      "default": 1.0,
+      "min": 0.2,
+      "max": 3
+    },
+    {
+      "id": "gradeTemperature",
+      "type": "float",
+      "label": "Grade: Temperature (%)",
+      "default": 0,
+      "min": -100,
+      "max": 100
+    },
+    {
+      "id": "gradeTint",
+      "type": "float",
+      "label": "Grade: Tint G-M (%)",
+      "default": 0,
+      "min": -100,
+      "max": 100
+    },
+    {
+      "id": "bloomAmount",
+      "type": "float",
+      "label": "Finish Bloom (%)",
+      "default": 0,
+      "min": 0,
+      "max": 300
+    },
+    {
+      "id": "bloomRadius",
+      "type": "float",
+      "label": "Finish Bloom Radius (px)",
+      "default": 36,
+      "min": 0,
+      "max": 300
+    },
+    {
+      "id": "bloomThreshold",
+      "type": "float",
+      "label": "Finish Bloom Threshold (%)",
+      "default": 60,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "grainAmount",
+      "type": "float",
+      "label": "Film Grain (%)",
+      "default": 0,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "grainSize",
+      "type": "float",
+      "label": "Grain Size (px)",
+      "default": 1.5,
+      "min": 0.5,
+      "max": 8
+    },
+    {
+      "id": "grainAnimated",
+      "type": "bool",
+      "label": "Animated Grain",
+      "default": true
+    },
+    {
+      "id": "vignetteAmount",
+      "type": "float",
+      "label": "Vignette (%)",
+      "default": 0,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "vignetteRadius",
+      "type": "float",
+      "label": "Vignette Radius (%)",
+      "default": 68,
+      "min": 5,
+      "max": 150
+    },
+    {
+      "id": "vignetteSoftness",
+      "type": "float",
+      "label": "Vignette Softness (%)",
+      "default": 45,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "pulseAmount",
+      "type": "float",
+      "label": "Pulse Animation (%)",
+      "default": 0,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "pulseSpeed",
+      "type": "float",
+      "label": "Pulse Speed (Hz)",
+      "default": 0.5,
+      "min": 0,
+      "max": 10
+    },
+    {
+      "id": "masterBlendMode",
+      "type": "enum",
+      "label": "Master Blend Mode",
+      "options": [
+        "Normal",
+        "Add",
+        "Screen",
+        "Overlay",
+        "Soft Light",
+        "Lighten",
+        "Multiply"
+      ],
+      "default": 0
+    },
+    {
+      "id": "masterMix",
+      "type": "float",
+      "label": "Master Mix With Original (%)",
+      "default": 100,
+      "min": 0,
+      "max": 100
+    }
+  ],
+  "presets": [
+    {
+      "id": "default",
+      "name": "Default",
+      "set": {}
+    },
+    {
+      "id": "portrait-bokeh",
+      "name": "Portrait Bokeh",
+      "set": {
+        "depthSource": 2,
+        "focusDistance": 80,
+        "focusRange": 35,
+        "blurRadius": 65,
+        "bokehShape": 1,
+        "highlightBoost": 160
+      }
+    },
+    {
+      "id": "macro-shallow-focus",
+      "name": "Macro Shallow Focus",
+      "set": {
+        "focusDistance": 50,
+        "focusRange": 7,
+        "blurRadius": 85,
+        "transitionSoftness": 25
+      }
+    },
+    {
+      "id": "hexagonal-night-bokeh",
+      "name": "Hexagonal Night Bokeh",
+      "set": {
+        "bokehShape": 1,
+        "blurRadius": 55,
+        "highlightBoost": 260,
+        "highlightThreshold": 45,
+        "gammaExpand": 2.2
+      }
+    },
+    {
+      "id": "depth-layer-focus-pull",
+      "name": "Depth Layer Focus Pull",
+      "set": {
+        "depthSource": 1,
+        "focusDistance": 40,
+        "focusRange": 12,
+        "blurRadius": 70
+      }
+    },
+    {
+      "id": "background-melt-only",
+      "name": "Background Melt Only",
+      "set": {
+        "foregroundBalance": 15,
+        "backgroundBalance": 160,
+        "blurRadius": 75
+      }
+    },
+    {
+      "id": "foreground-blur-frame",
+      "name": "Foreground Blur Frame",
+      "set": {
+        "foregroundBalance": 190,
+        "backgroundBalance": 25,
+        "blurRadius": 60
+      }
+    },
+    {
+      "id": "check-depth-map",
+      "name": "Check Depth Map",
+      "set": {
+        "viewDepth": true
+      }
+    },
+    {
+      "id": "anamorphic-oval-bokeh",
+      "name": "Anamorphic Oval Bokeh",
+      "set": {
+        "apertureAspect": 55,
+        "blurRadius": 70,
+        "bokehShape": 2,
+        "highlightBoost": 190,
+        "chromaticFringe": 5
+      }
+    },
+    {
+      "id": "soap-bubble-bokeh",
+      "name": "Soap Bubble Bokeh",
+      "set": {
+        "bokehEdgeBright": 165,
+        "onionRing": 35,
+        "blurRadius": 58,
+        "highlightBoost": 150,
+        "gammaExpand": 2.1
+      }
+    },
+    {
+      "id": "vintage-onion-ring-lens",
+      "name": "Vintage Onion Ring Lens",
+      "set": {
+        "onionRing": 85,
+        "bokehEdgeBright": 70,
+        "blurRadius": 48,
+        "grainAmount": 16,
+        "gradeTemperature": 18,
+        "vignetteAmount": 42
+      }
+    },
+    {
+      "id": "breathing-focus-pull",
+      "name": "Breathing Focus Pull",
+      "set": {
+        "focusBreathing": 70,
+        "breathingSpeed": 0.22,
+        "focusRange": 14,
+        "blurRadius": 75
+      }
+    },
+    {
+      "id": "warm-sunset-bokeh",
+      "name": "Warm Sunset Bokeh",
+      "set": {
+        "bokehTint": "#FFB35C",
+        "bokehTintAmount": 65,
+        "highlightBoost": 220,
+        "saturation": 125,
+        "bloomAmount": 55
+      }
+    },
+    {
+      "id": "hard-depth-cutout",
+      "name": "Hard Depth Cutout",
+      "set": {
+        "depthContrast": 210,
+        "depthOffset": -8,
+        "cocGamma": 1.8,
+        "transitionSoftness": 12,
+        "blurRadius": 62
+      }
+    }
+  ],
+  "passes": [
+    {
+      "shader": "pass1.frag",
+      "scale": 0.5,
+      "target": "fxa"
+    },
+    {
+      "shader": "pass2.frag",
+      "inputs": {
+        "fxa": "fxa"
+      }
+    }
+  ],
+  "margin": 320
+}

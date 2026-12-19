@@ -1,0 +1,735 @@
+{
+  "aureaPlugin": 3.1,
+  "id": "community.andrewyang.yy-ramp",
+  "version": "1.0.0",
+  "author": "aurea-plugins (independent implementation)",
+  "name": {
+    "en": "YY_Ramp",
+    "pt-BR": "YY_Ramp"
+  },
+  "description": {
+    "en": "Gradient ramp generator: linear, radial, conical, diamond and square ramps from dual custom gradients with repeat, banding, warp, dither, animation, glow and a full colour finish over the layer. Independent counterpart of the AndrewYang tool \"YY_Ramp\" for AUREA, written from scratch. Not affiliated with or endorsed by AndrewYang.",
+    "pt-BR": "Gradient ramp generator: linear, radial, conical, diamond and square ramps from dual custom gradients with repeat, banding, warp, dither, animation, glow and a full colour finish over the layer. Equivalente independente da ferramenta \"YY_Ramp\" da AndrewYang para o AUREA, escrito do zero. Sem vinculo com a AndrewYang."
+  },
+  "category": "AndrewYang Generate",
+  "kind": "shader",
+  "params": [
+    {
+      "id": "rampGradient",
+      "type": "gradient",
+      "label": "Gradient"
+    },
+    {
+      "id": "secondGradient",
+      "type": "gradient",
+      "label": "Second Gradient"
+    },
+    {
+      "id": "gradientMix",
+      "type": "float",
+      "label": "Second Gradient Mix (%)",
+      "default": 0,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "startPoint",
+      "type": "point",
+      "label": "Start Point",
+      "default": [
+        0.2,
+        0.5
+      ]
+    },
+    {
+      "id": "endPoint",
+      "type": "point",
+      "label": "End Point",
+      "default": [
+        0.8,
+        0.5
+      ]
+    },
+    {
+      "id": "rampShape",
+      "type": "enum",
+      "label": "Ramp Shape",
+      "options": [
+        "Linear",
+        "Radial",
+        "Conical",
+        "Diamond",
+        "Square"
+      ],
+      "default": 0
+    },
+    {
+      "id": "repeatMode",
+      "type": "enum",
+      "label": "Repeat Mode",
+      "options": [
+        "Clamp",
+        "Repeat",
+        "Mirror"
+      ],
+      "default": 0
+    },
+    {
+      "id": "repeatCount",
+      "type": "float",
+      "label": "Repeat Count",
+      "default": 1,
+      "min": 1,
+      "max": 24
+    },
+    {
+      "id": "rampOffset",
+      "type": "float",
+      "label": "Offset (%)",
+      "default": 0,
+      "min": -100,
+      "max": 100
+    },
+    {
+      "id": "midpoint",
+      "type": "float",
+      "label": "Midpoint (%)",
+      "default": 50,
+      "min": 1,
+      "max": 99
+    },
+    {
+      "id": "rampGamma",
+      "type": "float",
+      "label": "Ramp Gamma",
+      "default": 1,
+      "min": 0.2,
+      "max": 3
+    },
+    {
+      "id": "invertRamp",
+      "type": "bool",
+      "label": "Invert Ramp",
+      "default": false
+    },
+    {
+      "id": "rampRotation",
+      "type": "angle",
+      "label": "Ramp Rotation",
+      "default": 0,
+      "min": -360,
+      "max": 360
+    },
+    {
+      "id": "aspectX",
+      "type": "float",
+      "label": "Aspect X (%)",
+      "default": 100,
+      "min": 20,
+      "max": 400
+    },
+    {
+      "id": "aspectY",
+      "type": "float",
+      "label": "Aspect Y (%)",
+      "default": 100,
+      "min": 20,
+      "max": 400
+    },
+    {
+      "id": "innerRadius",
+      "type": "float",
+      "label": "Inner Radius (%)",
+      "default": 0,
+      "min": 0,
+      "max": 90
+    },
+    {
+      "id": "outerFade",
+      "type": "float",
+      "label": "Outer Fade (%)",
+      "default": 0,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "bandSteps",
+      "type": "int",
+      "label": "Band Steps (0 = Smooth)",
+      "default": 0,
+      "min": 0,
+      "max": 64
+    },
+    {
+      "id": "bandSoftness",
+      "type": "float",
+      "label": "Band Softness (%)",
+      "default": 25,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "ditherAmount",
+      "type": "float",
+      "label": "Dither Amount (%)",
+      "default": 35,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "ditherMode",
+      "type": "enum",
+      "label": "Dither Type",
+      "options": [
+        "Hash",
+        "Ordered",
+        "Blue Noise",
+        "None"
+      ],
+      "default": 0
+    },
+    {
+      "id": "noiseAmount",
+      "type": "float",
+      "label": "Noise Amount (%)",
+      "default": 0,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "noiseScale",
+      "type": "float",
+      "label": "Noise Scale (px)",
+      "default": 64,
+      "min": 4,
+      "max": 512
+    },
+    {
+      "id": "noiseDetail",
+      "type": "int",
+      "label": "Noise Detail (Octaves)",
+      "default": 3,
+      "min": 1,
+      "max": 6
+    },
+    {
+      "id": "warpAmount",
+      "type": "float",
+      "label": "Warp Amount (px)",
+      "default": 0,
+      "min": 0,
+      "max": 300
+    },
+    {
+      "id": "warpScale",
+      "type": "float",
+      "label": "Warp Scale (px)",
+      "default": 160,
+      "min": 16,
+      "max": 900
+    },
+    {
+      "id": "warpSpeed",
+      "type": "float",
+      "label": "Warp Speed",
+      "default": 0.15,
+      "min": 0,
+      "max": 3
+    },
+    {
+      "id": "animateSpeed",
+      "type": "float",
+      "label": "Animate Speed (cycles/s)",
+      "default": 0,
+      "min": -2,
+      "max": 2
+    },
+    {
+      "id": "animatePhase",
+      "type": "float",
+      "label": "Animate Phase (%)",
+      "default": 0,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "pingPong",
+      "type": "bool",
+      "label": "Ping-Pong Animation",
+      "default": false
+    },
+    {
+      "id": "hueCycleSpeed",
+      "type": "float",
+      "label": "Hue Cycle (deg/s)",
+      "default": 0,
+      "min": -180,
+      "max": 180
+    },
+    {
+      "id": "rampOpacity",
+      "type": "float",
+      "label": "Ramp Opacity (%)",
+      "default": 100,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "alphaFromGradient",
+      "type": "bool",
+      "label": "Alpha From Gradient",
+      "default": true
+    },
+    {
+      "id": "respectLayerAlpha",
+      "type": "bool",
+      "label": "Respect Layer Alpha",
+      "default": false
+    },
+    {
+      "id": "edgeFeather",
+      "type": "float",
+      "label": "Edge Feather (px)",
+      "default": 0,
+      "min": 0,
+      "max": 300
+    },
+    {
+      "id": "glowAmount",
+      "type": "float",
+      "label": "Glow Amount (%)",
+      "default": 0,
+      "min": 0,
+      "max": 300
+    },
+    {
+      "id": "glowRadius",
+      "type": "float",
+      "label": "Glow Radius (px)",
+      "default": 48,
+      "min": 0,
+      "max": 220
+    },
+    {
+      "id": "glowThreshold",
+      "type": "float",
+      "label": "Glow Threshold (%)",
+      "default": 22,
+      "min": 0,
+      "max": 95
+    },
+    {
+      "id": "glowSoftness",
+      "type": "float",
+      "label": "Glow Softness (%)",
+      "default": 45,
+      "min": 1,
+      "max": 100
+    },
+    {
+      "id": "glowColor",
+      "type": "color",
+      "label": "Glow Tint Color",
+      "default": "#FFFFFF"
+    },
+    {
+      "id": "glowTint",
+      "type": "float",
+      "label": "Glow Tint Amount (%)",
+      "default": 0,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "ccHue",
+      "type": "float",
+      "label": "Finish Hue Shift (deg)",
+      "default": 0,
+      "min": -180,
+      "max": 180
+    },
+    {
+      "id": "ccSaturation",
+      "type": "float",
+      "label": "Finish Saturation (%)",
+      "default": 100,
+      "min": 0,
+      "max": 250
+    },
+    {
+      "id": "ccBrightness",
+      "type": "float",
+      "label": "Finish Brightness (%)",
+      "default": 100,
+      "min": 0,
+      "max": 250
+    },
+    {
+      "id": "ccContrast",
+      "type": "float",
+      "label": "Finish Contrast (%)",
+      "default": 100,
+      "min": 0,
+      "max": 250
+    },
+    {
+      "id": "ccGamma",
+      "type": "float",
+      "label": "Finish Gamma",
+      "default": 1,
+      "min": 0.2,
+      "max": 3
+    },
+    {
+      "id": "ccTemperature",
+      "type": "float",
+      "label": "Finish Temperature",
+      "default": 0,
+      "min": -100,
+      "max": 100
+    },
+    {
+      "id": "ccTint",
+      "type": "float",
+      "label": "Finish Tint (G/M)",
+      "default": 0,
+      "min": -100,
+      "max": 100
+    },
+    {
+      "id": "ccLift",
+      "type": "float",
+      "label": "Finish Lift (%)",
+      "default": 0,
+      "min": -50,
+      "max": 50
+    },
+    {
+      "id": "ccGain",
+      "type": "float",
+      "label": "Finish Gain (%)",
+      "default": 100,
+      "min": 0,
+      "max": 250
+    },
+    {
+      "id": "grainAmount",
+      "type": "float",
+      "label": "Grain Amount (%)",
+      "default": 0,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "grainSize",
+      "type": "float",
+      "label": "Grain Size (px)",
+      "default": 1.5,
+      "min": 0.5,
+      "max": 8
+    },
+    {
+      "id": "grainAnimated",
+      "type": "bool",
+      "label": "Animated Grain",
+      "default": true
+    },
+    {
+      "id": "vignetteAmount",
+      "type": "float",
+      "label": "Vignette Amount (%)",
+      "default": 0,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "vignetteRadius",
+      "type": "float",
+      "label": "Vignette Radius (%)",
+      "default": 72,
+      "min": 10,
+      "max": 150
+    },
+    {
+      "id": "vignetteSoftness",
+      "type": "float",
+      "label": "Vignette Softness (%)",
+      "default": 45,
+      "min": 1,
+      "max": 100
+    },
+    {
+      "id": "vignetteColor",
+      "type": "color",
+      "label": "Vignette Color",
+      "default": "#000000"
+    },
+    {
+      "id": "blendMode",
+      "type": "enum",
+      "label": "Blend Mode",
+      "options": [
+        "Normal",
+        "Add",
+        "Multiply",
+        "Screen",
+        "Overlay",
+        "Soft Light",
+        "Hard Light",
+        "Darken",
+        "Lighten",
+        "Difference",
+        "Exclusion",
+        "Subtract"
+      ],
+      "default": 0
+    },
+    {
+      "id": "amount",
+      "type": "float",
+      "label": "Amount / Mix With Original (%)",
+      "default": 100,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "seed",
+      "type": "int",
+      "label": "Random Seed",
+      "default": 0,
+      "min": 0,
+      "max": 100000
+    }
+  ],
+  "presets": [
+    {
+      "id": "default",
+      "name": "Default",
+      "set": {}
+    },
+    {
+      "id": "sunset-radial",
+      "name": "Sunset Radial",
+      "set": {
+        "rampShape": 1,
+        "startPoint": [
+          0.5,
+          0.65
+        ],
+        "endPoint": [
+          0.5,
+          0.05
+        ],
+        "midpoint": 35,
+        "ccSaturation": 125,
+        "ccTemperature": 28,
+        "vignetteAmount": 32
+      }
+    },
+    {
+      "id": "neon-bands",
+      "name": "Neon Bands",
+      "set": {
+        "repeatMode": 1,
+        "repeatCount": 6,
+        "blendMode": 3,
+        "ccSaturation": 145,
+        "glowAmount": 70,
+        "glowRadius": 60,
+        "bandSteps": 12
+      }
+    },
+    {
+      "id": "conical-sweep",
+      "name": "Conical Sweep",
+      "set": {
+        "rampShape": 2,
+        "startPoint": [
+          0.5,
+          0.5
+        ],
+        "endPoint": [
+          0.5,
+          0.1
+        ],
+        "animateSpeed": 0.1,
+        "repeatMode": 1,
+        "repeatCount": 2
+      }
+    },
+    {
+      "id": "diamond-glow",
+      "name": "Diamond Glow",
+      "set": {
+        "rampShape": 3,
+        "startPoint": [
+          0.5,
+          0.5
+        ],
+        "endPoint": [
+          0.9,
+          0.5
+        ],
+        "blendMode": 3,
+        "amount": 85,
+        "glowAmount": 90,
+        "outerFade": 35
+      }
+    },
+    {
+      "id": "subtle-overlay",
+      "name": "Subtle Overlay",
+      "set": {
+        "blendMode": 4,
+        "rampOpacity": 55,
+        "ditherAmount": 60,
+        "ccContrast": 92
+      }
+    },
+    {
+      "id": "mono-dither",
+      "name": "Mono Dither",
+      "set": {
+        "ccSaturation": 0,
+        "ditherAmount": 95,
+        "ditherMode": 1,
+        "noiseAmount": 25,
+        "ccContrast": 122,
+        "grainAmount": 18
+      }
+    },
+    {
+      "id": "mirror-waves",
+      "name": "Mirror Waves",
+      "set": {
+        "repeatMode": 2,
+        "repeatCount": 4,
+        "noiseAmount": 15,
+        "animateSpeed": 0.05,
+        "warpAmount": 42,
+        "warpSpeed": 0.3
+      }
+    },
+    {
+      "id": "square-portal",
+      "name": "Square Portal",
+      "set": {
+        "rampShape": 4,
+        "startPoint": [
+          0.5,
+          0.5
+        ],
+        "endPoint": [
+          0.85,
+          0.5
+        ],
+        "innerRadius": 28,
+        "repeatMode": 2,
+        "repeatCount": 3,
+        "glowAmount": 55,
+        "rampRotation": 18
+      }
+    },
+    {
+      "id": "dual-gradient",
+      "name": "Dual Gradient Blend",
+      "set": {
+        "gradientMix": 55,
+        "rampShape": 1,
+        "startPoint": [
+          0.3,
+          0.4
+        ],
+        "endPoint": [
+          0.75,
+          0.65
+        ],
+        "noiseAmount": 22,
+        "noiseScale": 220,
+        "blendMode": 5
+      }
+    },
+    {
+      "id": "poster-bands",
+      "name": "Poster Bands",
+      "set": {
+        "bandSteps": 6,
+        "bandSoftness": 4,
+        "ccSaturation": 130,
+        "ccContrast": 118,
+        "ditherAmount": 12
+      }
+    },
+    {
+      "id": "warped-aurora",
+      "name": "Warped Aurora",
+      "set": {
+        "warpAmount": 130,
+        "warpScale": 260,
+        "warpSpeed": 0.22,
+        "noiseAmount": 34,
+        "noiseDetail": 5,
+        "blendMode": 3,
+        "hueCycleSpeed": 14,
+        "glowAmount": 65,
+        "amount": 88
+      }
+    },
+    {
+      "id": "film-grade-ramp",
+      "name": "Film Grade Ramp",
+      "set": {
+        "blendMode": 4,
+        "rampOpacity": 62,
+        "ccTemperature": 18,
+        "ccLift": 7,
+        "ccGamma": 1.08,
+        "grainAmount": 26,
+        "vignetteAmount": 42,
+        "vignetteSoftness": 60
+      }
+    },
+    {
+      "id": "pingpong-pulse",
+      "name": "Ping-Pong Pulse",
+      "set": {
+        "rampShape": 1,
+        "startPoint": [
+          0.5,
+          0.5
+        ],
+        "endPoint": [
+          0.95,
+          0.5
+        ],
+        "animateSpeed": 0.22,
+        "pingPong": true,
+        "innerRadius": 12,
+        "glowAmount": 48,
+        "outerFade": 22
+      }
+    }
+  ],
+  "passes": [
+    {
+      "shader": "pass1.frag",
+      "target": "fxa"
+    },
+    {
+      "shader": "pass2.frag",
+      "target": "fxb",
+      "scale": 0.25,
+      "inputs": {
+        "fxa": "fxa"
+      }
+    },
+    {
+      "shader": "pass3.frag",
+      "inputs": {
+        "fxa": "fxa",
+        "fxb": "fxb"
+      }
+    }
+  ],
+  "margin": 96
+}

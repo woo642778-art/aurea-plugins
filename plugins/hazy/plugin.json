@@ -1,0 +1,665 @@
+{
+  "aureaPlugin": 3.1,
+  "id": "community.filmconvert.hazy",
+  "version": "1.0.0",
+  "author": "aurea-plugins (independent implementation)",
+  "name": {
+    "en": "Hazy",
+    "pt-BR": "Hazy"
+  },
+  "description": {
+    "en": "Atmospheric haze and fog glow: layered distance falloff from luma, radial and horizon cues, two-scale highlight bloom, sun glow with light rays, drifting haze texture, contrast and saturation loss. Independent counterpart of the FilmConvert tool \"Hazy\" for AUREA, written from scratch (own maths, presets and look; no original code, presets or assets). Not affiliated with or endorsed by FilmConvert.",
+    "pt-BR": "Atmospheric haze and fog glow: layered distance falloff from luma, radial and horizon cues, two-scale highlight bloom, sun glow with light rays, drifting haze texture, contrast and saturation loss. Equivalente independente da ferramenta \"Hazy\" da FilmConvert para o AUREA, escrito do zero (matematica, presets e visual proprios). Sem vinculo com a FilmConvert."
+  },
+  "category": "FilmConvert Color",
+  "kind": "shader",
+  "params": [
+    {
+      "id": "hazeDensity",
+      "type": "float",
+      "label": "Haze Density (%)",
+      "default": 45,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "hazeColor",
+      "type": "color",
+      "label": "Haze Colour (Near)",
+      "default": "#C9D6E4"
+    },
+    {
+      "id": "hazeFarColor",
+      "type": "color",
+      "label": "Haze Colour (Far)",
+      "default": "#E6EEF6"
+    },
+    {
+      "id": "hazeGradient",
+      "type": "gradient",
+      "label": "Haze Gradient"
+    },
+    {
+      "id": "hazeGradientAmount",
+      "type": "float",
+      "label": "Gradient Amount (%)",
+      "default": 0,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "falloffMode",
+      "type": "enum",
+      "label": "Falloff Mode",
+      "options": [
+        "Luma",
+        "Radial",
+        "Horizon",
+        "Mixed"
+      ],
+      "default": 3
+    },
+    {
+      "id": "falloffPower",
+      "type": "float",
+      "label": "Falloff Power",
+      "default": 1.2,
+      "min": 0.2,
+      "max": 4.0
+    },
+    {
+      "id": "fogNear",
+      "type": "float",
+      "label": "Fog Near (%)",
+      "default": 20,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "fogFar",
+      "type": "float",
+      "label": "Fog Far (%)",
+      "default": 95,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "lumaWeight",
+      "type": "float",
+      "label": "Luma Weight (%)",
+      "default": 40,
+      "min": 0,
+      "max": 200
+    },
+    {
+      "id": "radialWeight",
+      "type": "float",
+      "label": "Radial Weight (%)",
+      "default": 30,
+      "min": 0,
+      "max": 200
+    },
+    {
+      "id": "horizonWeight",
+      "type": "float",
+      "label": "Horizon Weight (%)",
+      "default": 30,
+      "min": 0,
+      "max": 200
+    },
+    {
+      "id": "glowAmount",
+      "type": "float",
+      "label": "Glow Amount (%)",
+      "default": 55,
+      "min": 0,
+      "max": 200
+    },
+    {
+      "id": "glowThreshold",
+      "type": "float",
+      "label": "Glow Threshold (%)",
+      "default": 45,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "glowRadius",
+      "type": "float",
+      "label": "Glow Radius (px)",
+      "default": 55,
+      "min": 0,
+      "max": 140
+    },
+    {
+      "id": "glowSoftness",
+      "type": "float",
+      "label": "Glow Softness (%)",
+      "default": 60,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "glowQuality",
+      "type": "enum",
+      "label": "Glow Quality",
+      "options": [
+        "Low",
+        "Medium",
+        "High",
+        "Ultra"
+      ],
+      "default": 1
+    },
+    {
+      "id": "wideGlowAmount",
+      "type": "float",
+      "label": "Wide Glow Amount (%)",
+      "default": 35,
+      "min": 0,
+      "max": 200
+    },
+    {
+      "id": "wideGlowRadius",
+      "type": "float",
+      "label": "Wide Glow Radius (px)",
+      "default": 120,
+      "min": 0,
+      "max": 240
+    },
+    {
+      "id": "contrastLoss",
+      "type": "float",
+      "label": "Contrast Loss (%)",
+      "default": 30,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "saturationLoss",
+      "type": "float",
+      "label": "Saturation Loss (%)",
+      "default": 35,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "brightnessLift",
+      "type": "float",
+      "label": "Brightness Lift (%)",
+      "default": 12,
+      "min": -50,
+      "max": 100
+    },
+    {
+      "id": "blackLift",
+      "type": "float",
+      "label": "Black Lift (%)",
+      "default": 10,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "lightDirection",
+      "type": "angle",
+      "label": "Light Direction",
+      "default": -35,
+      "min": -360,
+      "max": 360
+    },
+    {
+      "id": "lightStrength",
+      "type": "float",
+      "label": "Light Strength (%)",
+      "default": 45,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "sunPoint",
+      "type": "point",
+      "label": "Sun Point",
+      "default": [
+        0.72,
+        0.24
+      ]
+    },
+    {
+      "id": "sunAmount",
+      "type": "float",
+      "label": "Sun Glow (%)",
+      "default": 35,
+      "min": 0,
+      "max": 200
+    },
+    {
+      "id": "sunSize",
+      "type": "float",
+      "label": "Sun Size (%)",
+      "default": 42,
+      "min": 2,
+      "max": 150
+    },
+    {
+      "id": "sunColor",
+      "type": "color",
+      "label": "Sun Colour",
+      "default": "#FFE9C4"
+    },
+    {
+      "id": "raysAmount",
+      "type": "float",
+      "label": "Light Rays (%)",
+      "default": 22,
+      "min": 0,
+      "max": 200
+    },
+    {
+      "id": "raysDecay",
+      "type": "float",
+      "label": "Rays Decay (%)",
+      "default": 82,
+      "min": 10,
+      "max": 100
+    },
+    {
+      "id": "raysQuality",
+      "type": "enum",
+      "label": "Rays Quality",
+      "options": [
+        "Low",
+        "Medium",
+        "High",
+        "Ultra"
+      ],
+      "default": 1
+    },
+    {
+      "id": "center",
+      "type": "point",
+      "label": "Centre",
+      "default": [
+        0.5,
+        0.42
+      ]
+    },
+    {
+      "id": "radialSize",
+      "type": "float",
+      "label": "Radial Size (%)",
+      "default": 80,
+      "min": 5,
+      "max": 200
+    },
+    {
+      "id": "horizonHeight",
+      "type": "float",
+      "label": "Horizon Height (%)",
+      "default": 40,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "noiseAmount",
+      "type": "float",
+      "label": "Haze Texture (%)",
+      "default": 30,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "noiseScale",
+      "type": "float",
+      "label": "Texture Scale (%)",
+      "default": 30,
+      "min": 1,
+      "max": 200
+    },
+    {
+      "id": "noiseSpeed",
+      "type": "float",
+      "label": "Texture Drift (%)",
+      "default": 25,
+      "min": 0,
+      "max": 200
+    },
+    {
+      "id": "noiseOctaves",
+      "type": "int",
+      "label": "Texture Detail (octaves)",
+      "default": 3,
+      "min": 1,
+      "max": 6
+    },
+    {
+      "id": "noiseContrast",
+      "type": "float",
+      "label": "Texture Contrast (%)",
+      "default": 50,
+      "min": 0,
+      "max": 200
+    },
+    {
+      "id": "vignetteAmount",
+      "type": "float",
+      "label": "Vignette Amount (%)",
+      "default": 12,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "vignetteSize",
+      "type": "float",
+      "label": "Vignette Size (%)",
+      "default": 85,
+      "min": 10,
+      "max": 180
+    },
+    {
+      "id": "grainAmount",
+      "type": "float",
+      "label": "Grain Amount (%)",
+      "default": 8,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "grainSize",
+      "type": "float",
+      "label": "Grain Size (px)",
+      "default": 1.5,
+      "min": 0.5,
+      "max": 8
+    },
+    {
+      "id": "seed",
+      "type": "int",
+      "label": "Random Seed",
+      "default": 5,
+      "min": 0,
+      "max": 100000
+    },
+    {
+      "id": "brightness",
+      "type": "float",
+      "label": "Brightness (%)",
+      "default": 0,
+      "min": -100,
+      "max": 100
+    },
+    {
+      "id": "contrast",
+      "type": "float",
+      "label": "Contrast (%)",
+      "default": 0,
+      "min": -100,
+      "max": 200
+    },
+    {
+      "id": "saturation",
+      "type": "float",
+      "label": "Saturation (%)",
+      "default": 100,
+      "min": 0,
+      "max": 300
+    },
+    {
+      "id": "hueShift",
+      "type": "float",
+      "label": "Hue Shift (deg)",
+      "default": 0,
+      "min": -180,
+      "max": 180
+    },
+    {
+      "id": "gamma",
+      "type": "float",
+      "label": "Gamma",
+      "default": 1.0,
+      "min": 0.2,
+      "max": 3.0
+    },
+    {
+      "id": "temperature",
+      "type": "float",
+      "label": "Temperature (%)",
+      "default": 0,
+      "min": -100,
+      "max": 100
+    },
+    {
+      "id": "tintShift",
+      "type": "float",
+      "label": "Tint (%)",
+      "default": 0,
+      "min": -100,
+      "max": 100
+    },
+    {
+      "id": "blendMode",
+      "type": "enum",
+      "label": "Blend Mode",
+      "options": [
+        "Normal",
+        "Add",
+        "Multiply",
+        "Screen",
+        "Overlay",
+        "Soft Light",
+        "Hard Light",
+        "Darken",
+        "Lighten",
+        "Difference",
+        "Exclusion",
+        "Subtract"
+      ],
+      "default": 0
+    },
+    {
+      "id": "amount",
+      "type": "float",
+      "label": "Amount (%)",
+      "default": 100,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "blendOriginal",
+      "type": "float",
+      "label": "Blend With Original (%)",
+      "default": 0,
+      "min": 0,
+      "max": 100
+    }
+  ],
+  "presets": [
+    {
+      "id": "default",
+      "name": "Default",
+      "set": {}
+    },
+    {
+      "id": "morning-mist",
+      "name": "Morning Mist",
+      "set": {
+        "hazeDensity": 60,
+        "hazeColor": "#E3EBF2",
+        "hazeFarColor": "#F2F6FA",
+        "falloffMode": 2,
+        "glowAmount": 40,
+        "sunAmount": 55
+      }
+    },
+    {
+      "id": "golden-haze",
+      "name": "Golden Haze",
+      "set": {
+        "hazeColor": "#F2D8A8",
+        "hazeFarColor": "#FAEBC8",
+        "hazeDensity": 50,
+        "glowAmount": 85,
+        "lightStrength": 70,
+        "brightnessLift": 18,
+        "sunAmount": 90,
+        "temperature": 16
+      }
+    },
+    {
+      "id": "city-smog",
+      "name": "City Smog",
+      "set": {
+        "hazeColor": "#B9B4A6",
+        "hazeFarColor": "#CFC9BA",
+        "hazeDensity": 70,
+        "saturationLoss": 60,
+        "contrastLoss": 45,
+        "sunAmount": 12
+      }
+    },
+    {
+      "id": "dream-glow",
+      "name": "Dream Glow",
+      "set": {
+        "hazeDensity": 30,
+        "glowAmount": 120,
+        "glowRadius": 90,
+        "glowThreshold": 30,
+        "wideGlowAmount": 80,
+        "contrastLoss": 20
+      }
+    },
+    {
+      "id": "blue-hour-fog",
+      "name": "Blue Hour Fog",
+      "set": {
+        "hazeColor": "#5E7694",
+        "hazeFarColor": "#7E97B4",
+        "hazeDensity": 65,
+        "brightnessLift": -8,
+        "glowAmount": 35,
+        "temperature": -18
+      }
+    },
+    {
+      "id": "light-leak-haze",
+      "name": "Light Leak Haze",
+      "set": {
+        "lightDirection": -70,
+        "lightStrength": 95,
+        "hazeColor": "#F5E3C2",
+        "glowAmount": 90,
+        "sunPoint": [
+          0.12,
+          0.18
+        ],
+        "sunAmount": 120
+      }
+    },
+    {
+      "id": "thick-fog",
+      "name": "Thick Fog",
+      "set": {
+        "hazeDensity": 92,
+        "fogNear": 5,
+        "fogFar": 70,
+        "noiseAmount": 50,
+        "noiseContrast": 90
+      }
+    },
+    {
+      "id": "god-rays-forest",
+      "name": "God Rays Forest",
+      "set": {
+        "raysAmount": 95,
+        "raysDecay": 88,
+        "sunAmount": 80,
+        "hazeDensity": 38,
+        "glowThreshold": 55,
+        "contrastLoss": 12
+      }
+    },
+    {
+      "id": "sunset-atmosphere",
+      "name": "Sunset Atmosphere",
+      "set": {
+        "hazeColor": "#E8A37C",
+        "hazeFarColor": "#F6C79B",
+        "sunColor": "#FFB37A",
+        "sunAmount": 110,
+        "sunPoint": [
+          0.5,
+          0.62
+        ],
+        "temperature": 24,
+        "saturation": 112
+      }
+    },
+    {
+      "id": "gradient-dusk",
+      "name": "Gradient Dusk",
+      "set": {
+        "hazeGradientAmount": 75,
+        "hazeDensity": 58,
+        "brightnessLift": -4,
+        "vignetteAmount": 30
+      }
+    },
+    {
+      "id": "studio-diffusion",
+      "name": "Studio Diffusion",
+      "set": {
+        "hazeDensity": 18,
+        "glowAmount": 95,
+        "glowRadius": 70,
+        "wideGlowAmount": 55,
+        "contrastLoss": 16,
+        "noiseAmount": 8
+      }
+    },
+    {
+      "id": "mountain-layers",
+      "name": "Mountain Layers",
+      "set": {
+        "falloffMode": 2,
+        "horizonHeight": 30,
+        "hazeDensity": 66,
+        "horizonWeight": 160,
+        "noiseAmount": 42,
+        "raysAmount": 40
+      }
+    },
+    {
+      "id": "night-mist",
+      "name": "Night Mist",
+      "set": {
+        "hazeColor": "#33465E",
+        "hazeFarColor": "#4A6076",
+        "hazeDensity": 62,
+        "brightnessLift": -14,
+        "sunColor": "#BFD4FF",
+        "sunAmount": 45,
+        "grainAmount": 22
+      }
+    }
+  ],
+  "passes": [
+    {
+      "shader": "pass1.frag",
+      "target": "fxa",
+      "scale": 0.25
+    },
+    {
+      "shader": "pass2.frag",
+      "target": "fxb",
+      "scale": 0.125
+    },
+    {
+      "shader": "pass3.frag",
+      "inputs": {
+        "fxa": "fxa",
+        "fxb": "fxb"
+      }
+    }
+  ],
+  "margin": 220
+}
