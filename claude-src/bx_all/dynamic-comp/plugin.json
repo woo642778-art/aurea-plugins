@@ -1,267 +1,659 @@
 {
-  "aureaPlugin": 3.1,
-  "id": "community.bao.dynamic-comp",
-  "version": "2.0.0",
-  "author": "aurea-plugins (independent implementation)",
-  "name": {
-    "en": "BAO Dynamic Comp 2",
-    "pt-BR": "BAO Dynamic Comp 2"
-  },
-  "description": {
-    "en": "Share compositions between projects: export a reference package, link it elsewhere and update either way, with collect-files, nested pre-comp and version options. Independent counterpart of the BAO Plugins tool \"BAO Dynamic Comp 2\" for AUREA, written from scratch. Not affiliated with or endorsed by BAO Plugins.",
-    "pt-BR": "Share compositions between projects: export a reference package, link it elsewhere and update either way, with collect-files, nested pre-comp and version options. Equivalente independente da ferramenta \"BAO Dynamic Comp 2\" da BAO Plugins para o AUREA, escrito do zero. Sem vinculo com a BAO Plugins."
-  },
-  "category": "BAO Workflow",
-  "kind": "panel",
-  "script": "main.js",
-  "ui": {
-    "panels": [
-      {
-        "id": "dcMain",
-        "title": "BAO Dynamic Comp 2",
-        "icon": "layers",
-        "placement": [
-          "editor.panel"
-        ],
-        "onOpen": "dcOpened",
-        "controls": [
-          {
-            "id": "dcStatus",
-            "type": "label",
-            "text": "Export a composition to share it, or link one from a reference package."
-          },
-          {
-            "id": "dcSecExport",
-            "type": "section",
-            "title": "Export Composition",
-            "collapsed": false,
-            "children": [
-              {
-                "id": "dcExportName",
-                "type": "text",
-                "label": "Reference Name",
-                "default": "",
-                "placeholder": "Defaults to the composition name",
-                "maxLength": 200
-              },
-              {
-                "id": "dcCollect",
-                "type": "toggle",
-                "label": "Collect Files (list dependencies)",
-                "default": true
-              },
-              {
-                "id": "dcLinkNested",
-                "type": "toggle",
-                "label": "Link Nested Pre-Comps",
-                "default": true
-              },
-              {
-                "id": "dcIncrement",
-                "type": "toggle",
-                "label": "Use Incremented Versions",
-                "default": true
-              },
-              {
-                "id": "dcNote",
-                "type": "text",
-                "label": "Version Note",
-                "default": "",
-                "placeholder": "What changed in this version",
-                "maxLength": 500
-              },
-              {
-                "id": "dcExport",
-                "type": "button",
-                "label": "Export Composition",
-                "onClick": "dcExportComp",
-                "style": "primary"
-              },
-              {
-                "id": "dcExpRow",
-                "type": "row",
-                "children": [
-                  {
-                    "id": "dcCopyPkg",
-                    "type": "button",
-                    "label": "Copy Package JSON",
-                    "onClick": "dcCopyPackage",
-                    "style": "secondary"
-                  },
-                  {
-                    "id": "dcBatch",
-                    "type": "button",
-                    "label": "Export All Comps",
-                    "onClick": "dcExportAll",
-                    "style": "secondary"
-                  }
-                ]
-              }
-            ]
-          },
-          {
-            "id": "dcSecLinked",
-            "type": "section",
-            "title": "Linked Compositions",
-            "collapsed": false,
-            "children": [
-              {
-                "id": "dcList",
-                "type": "list",
-                "label": "References in library",
-                "items": [],
-                "onSelect": "dcOnSelect"
-              },
-              {
-                "id": "dcVersionList",
-                "type": "list",
-                "label": "Versions (newest first)",
-                "items": [],
-                "onSelect": "dcOnVersion"
-              },
-              {
-                "id": "dcUpdRow",
-                "type": "row",
-                "children": [
-                  {
-                    "id": "dcUpdate",
-                    "type": "button",
-                    "label": "Update From Reference",
-                    "onClick": "dcUpdateFromRef",
-                    "style": "primary"
-                  },
-                  {
-                    "id": "dcPush",
-                    "type": "button",
-                    "label": "Push To Reference",
-                    "onClick": "dcPushToRef",
-                    "style": "secondary"
-                  }
-                ]
-              },
-              {
-                "id": "dcLinkRow",
-                "type": "row",
-                "children": [
-                  {
-                    "id": "dcInsert",
-                    "type": "button",
-                    "label": "Insert Linked Comp",
-                    "onClick": "dcInsertLinked",
-                    "style": "secondary"
-                  },
-                  {
-                    "id": "dcRelink",
-                    "type": "button",
-                    "label": "Relink",
-                    "onClick": "dcRelink",
-                    "style": "secondary"
-                  }
-                ]
-              },
-              {
-                "id": "dcDelRow",
-                "type": "row",
-                "children": [
-                  {
-                    "id": "dcRemoveVer",
-                    "type": "button",
-                    "label": "Remove Version",
-                    "onClick": "dcRemoveVersion",
-                    "style": "secondary"
-                  },
-                  {
-                    "id": "dcRemove",
-                    "type": "button",
-                    "label": "Remove Reference",
-                    "onClick": "dcRemoveRef",
-                    "style": "danger"
-                  }
-                ]
-              },
-              {
-                "id": "dcInfo",
-                "type": "label",
-                "text": ""
-              }
-            ]
-          },
-          {
-            "id": "dcSecImport",
-            "type": "section",
-            "title": "Import Reference Package",
-            "collapsed": true,
-            "children": [
-              {
-                "id": "dcImportText",
-                "type": "text",
-                "label": "Package JSON",
-                "default": "",
-                "placeholder": "Paste a Dynamic Comp package",
-                "multiline": true,
-                "maxLength": 100000
-              },
-              {
-                "id": "dcImpRow",
-                "type": "row",
-                "children": [
-                  {
-                    "id": "dcImport",
-                    "type": "button",
-                    "label": "Import Package",
-                    "onClick": "dcImportPackage",
-                    "style": "primary"
-                  },
-                  {
-                    "id": "dcPaste",
-                    "type": "button",
-                    "label": "Paste From Clipboard",
-                    "onClick": "dcPastePackage",
-                    "style": "secondary"
-                  }
-                ]
-              },
-              {
-                "id": "dcCheck",
-                "type": "toggle",
-                "label": "Check For Newer Versions On Open",
-                "default": true
-              },
-              {
-                "id": "dcRefresh",
-                "type": "button",
-                "label": "Refresh Library",
-                "onClick": "dcRefresh",
-                "style": "secondary"
-              }
-            ]
-          }
-        ]
-      }
+ "aureaPlugin": 3.1,
+ "id": "community.bao.dynamic-comp",
+ "version": "3.0.0",
+ "author": "aurea-plugins (independent implementation)",
+ "name": {
+  "en": "BAO Dynamic Comp 2",
+  "pt-BR": "BAO Dynamic Comp 2"
+ },
+ "description": {
+  "en": "Share compositions between projects: export a reference package, link it elsewhere and update either way, with collect-files, nested pre-comp and version options. Independent counterpart of the BAO Plugins tool \"BAO Dynamic Comp 2\" for AUREA, written from scratch. Not affiliated with or endorsed by BAO Plugins.",
+  "pt-BR": "Share compositions between projects: export a reference package, link it elsewhere and update either way, with collect-files, nested pre-comp and version options. Equivalente independente da ferramenta \"BAO Dynamic Comp 2\" da BAO Plugins para o AUREA, escrito do zero. Sem vinculo com a BAO Plugins."
+ },
+ "category": "BAO Workflow",
+ "kind": "panel",
+ "script": "main.js",
+ "ui": {
+  "panels": [
+   {
+    "id": "dcMain",
+    "title": "BAO Dynamic Comp 2",
+    "icon": "layers",
+    "placement": [
+     "editor.panel"
     ],
-    "actions": [
-      {
-        "id": "dcOpen",
-        "title": "BAO Dynamic Comp 2",
-        "placement": "editor.menu",
-        "panel": "dcMain"
-      },
-      {
-        "id": "dcQuickExport",
-        "title": "Dynamic Comp: Export Composition",
-        "placement": "layer.menu",
-        "call": "dcExportComp"
-      },
-      {
-        "id": "dcQuickUpdate",
-        "title": "Dynamic Comp: Update From Reference",
-        "placement": "layer.menu",
-        "call": "dcUpdateFromRef"
-      }
+    "onOpen": "dcOpened",
+    "controls": [
+     {
+      "id": "dcStatus",
+      "type": "label",
+      "text": "Export a composition to share it, or link one from a reference package."
+     },
+     {
+      "id": "dcSecExport",
+      "type": "section",
+      "title": "Export Composition",
+      "collapsed": false,
+      "children": [
+       {
+        "id": "dcExportName",
+        "type": "text",
+        "label": "Reference Name",
+        "default": "",
+        "placeholder": "Defaults to the composition name",
+        "maxLength": 200
+       },
+       {
+        "id": "dcCollect",
+        "type": "toggle",
+        "label": "Collect Files (list dependencies)",
+        "default": true
+       },
+       {
+        "id": "dcLinkNested",
+        "type": "toggle",
+        "label": "Link Nested Pre-Comps",
+        "default": true
+       },
+       {
+        "id": "dcIncrement",
+        "type": "toggle",
+        "label": "Use Incremented Versions",
+        "default": true
+       },
+       {
+        "id": "dcNote",
+        "type": "text",
+        "label": "Version Note",
+        "default": "",
+        "placeholder": "What changed in this version",
+        "maxLength": 500
+       },
+       {
+        "id": "dcExport",
+        "type": "button",
+        "label": "Export Composition",
+        "onClick": "dcExportComp",
+        "style": "primary"
+       },
+       {
+        "id": "dcExpRow",
+        "type": "row",
+        "children": [
+         {
+          "id": "dcCopyPkg",
+          "type": "button",
+          "label": "Copy Package JSON",
+          "onClick": "dcCopyPackage",
+          "style": "secondary"
+         },
+         {
+          "id": "dcBatch",
+          "type": "button",
+          "label": "Export All Comps",
+          "onClick": "dcExportAll",
+          "style": "secondary"
+         }
+        ]
+       }
+      ]
+     },
+     {
+      "id": "dcSecLinked",
+      "type": "section",
+      "title": "Linked Compositions",
+      "collapsed": false,
+      "children": [
+       {
+        "id": "dcList",
+        "type": "list",
+        "label": "References in library",
+        "items": [],
+        "onSelect": "dcOnSelect"
+       },
+       {
+        "id": "dcVersionList",
+        "type": "list",
+        "label": "Versions (newest first)",
+        "items": [],
+        "onSelect": "dcOnVersion"
+       },
+       {
+        "id": "dcUpdRow",
+        "type": "row",
+        "children": [
+         {
+          "id": "dcUpdate",
+          "type": "button",
+          "label": "Update From Reference",
+          "onClick": "dcUpdateFromRef",
+          "style": "primary"
+         },
+         {
+          "id": "dcPush",
+          "type": "button",
+          "label": "Push To Reference",
+          "onClick": "dcPushToRef",
+          "style": "secondary"
+         }
+        ]
+       },
+       {
+        "id": "dcLinkRow",
+        "type": "row",
+        "children": [
+         {
+          "id": "dcInsert",
+          "type": "button",
+          "label": "Insert Linked Comp",
+          "onClick": "dcInsertLinked",
+          "style": "secondary"
+         },
+         {
+          "id": "dcRelink",
+          "type": "button",
+          "label": "Relink",
+          "onClick": "dcRelink",
+          "style": "secondary"
+         }
+        ]
+       },
+       {
+        "id": "dcDelRow",
+        "type": "row",
+        "children": [
+         {
+          "id": "dcRemoveVer",
+          "type": "button",
+          "label": "Remove Version",
+          "onClick": "dcRemoveVersion",
+          "style": "secondary"
+         },
+         {
+          "id": "dcRemove",
+          "type": "button",
+          "label": "Remove Reference",
+          "onClick": "dcRemoveRef",
+          "style": "danger"
+         }
+        ]
+       },
+       {
+        "id": "dcInfo",
+        "type": "label",
+        "text": ""
+       }
+      ]
+     },
+     {
+      "id": "dcSecImport",
+      "type": "section",
+      "title": "Import Reference Package",
+      "collapsed": true,
+      "children": [
+       {
+        "id": "dcImportText",
+        "type": "text",
+        "label": "Package JSON",
+        "default": "",
+        "placeholder": "Paste a Dynamic Comp package",
+        "multiline": true,
+        "maxLength": 100000
+       },
+       {
+        "id": "dcImpRow",
+        "type": "row",
+        "children": [
+         {
+          "id": "dcImport",
+          "type": "button",
+          "label": "Import Package",
+          "onClick": "dcImportPackage",
+          "style": "primary"
+         },
+         {
+          "id": "dcPaste",
+          "type": "button",
+          "label": "Paste From Clipboard",
+          "onClick": "dcPastePackage",
+          "style": "secondary"
+         }
+        ]
+       },
+       {
+        "id": "dcCheck",
+        "type": "toggle",
+        "label": "Check For Newer Versions On Open",
+        "default": true
+       },
+       {
+        "id": "dcRefresh",
+        "type": "button",
+        "label": "Refresh Library",
+        "onClick": "dcRefresh",
+        "style": "secondary"
+       }
+      ]
+     },
+     {
+      "id": "dcSecAdvanced",
+      "type": "section",
+      "title": "Advanced Package Options",
+      "collapsed": true,
+      "children": [
+       {
+        "id": "dcAdvIncludeText",
+        "type": "toggle",
+        "label": "Include Text Layers",
+        "default": true
+       },
+       {
+        "id": "dcAdvIncludeShape",
+        "type": "toggle",
+        "label": "Include Shape Layers",
+        "default": true
+       },
+       {
+        "id": "dcAdvIncludeNull",
+        "type": "toggle",
+        "label": "Include Null Layers",
+        "default": true
+       },
+       {
+        "id": "dcAdvIncludeSolid",
+        "type": "toggle",
+        "label": "Include Solid Layers",
+        "default": true
+       },
+       {
+        "id": "dcAdvIncludeCamera",
+        "type": "toggle",
+        "label": "Include Cameras",
+        "default": true
+       },
+       {
+        "id": "dcAdvIncludeLight",
+        "type": "toggle",
+        "label": "Include Lights",
+        "default": true
+       },
+       {
+        "id": "dcAdvIncludeEffects",
+        "type": "toggle",
+        "label": "Include Effects",
+        "default": true
+       },
+       {
+        "id": "dcAdvIncludeKeys",
+        "type": "toggle",
+        "label": "Include Keyframes",
+        "default": true
+       },
+       {
+        "id": "dcAdvIncludeMasks",
+        "type": "toggle",
+        "label": "Include Masks",
+        "default": true
+       },
+       {
+        "id": "dcAdvIncludeMarkers",
+        "type": "toggle",
+        "label": "Include Markers",
+        "default": true
+       },
+       {
+        "id": "dcAdvIncludeAudio",
+        "type": "toggle",
+        "label": "Include Audio Layers",
+        "default": true
+       },
+       {
+        "id": "dcAdvIncludeHidden",
+        "type": "toggle",
+        "label": "Include Hidden Layers",
+        "default": false
+       },
+       {
+        "id": "dcAdvIncludeLocked",
+        "type": "toggle",
+        "label": "Include Locked Layers",
+        "default": true
+       },
+       {
+        "id": "dcAdvIncludeGuide",
+        "type": "toggle",
+        "label": "Include Guide Layers",
+        "default": false
+       },
+       {
+        "id": "dcAdvMaxVersions",
+        "type": "slider",
+        "label": "Max Stored Versions",
+        "default": 20,
+        "min": 0,
+        "max": 400,
+        "step": 1
+       },
+       {
+        "id": "dcAdvVersionPad",
+        "type": "slider",
+        "label": "Version Number Padding",
+        "default": 2,
+        "min": 0,
+        "max": 400,
+        "step": 1
+       },
+       {
+        "id": "dcAdvNamePrefix",
+        "type": "text",
+        "label": "Name Prefix",
+        "default": ""
+       },
+       {
+        "id": "dcAdvNameSuffix",
+        "type": "text",
+        "label": "Name Suffix",
+        "default": ""
+       },
+       {
+        "id": "dcAdvAuthor",
+        "type": "text",
+        "label": "Package Author",
+        "default": ""
+       },
+       {
+        "id": "dcAdvProject",
+        "type": "text",
+        "label": "Project Tag",
+        "default": ""
+       },
+       {
+        "id": "dcAdvScale",
+        "type": "slider",
+        "label": "Import Scale (%)",
+        "default": 100,
+        "min": 0,
+        "max": 400,
+        "step": 1
+       },
+       {
+        "id": "dcAdvOffsetX",
+        "type": "slider",
+        "label": "Import Offset X (px)",
+        "default": 0,
+        "min": -2000,
+        "max": 2000,
+        "step": 1
+       },
+       {
+        "id": "dcAdvOffsetY",
+        "type": "slider",
+        "label": "Import Offset Y (px)",
+        "default": 0,
+        "min": -2000,
+        "max": 2000,
+        "step": 1
+       },
+       {
+        "id": "dcAdvTimeOffset",
+        "type": "slider",
+        "label": "Import Time Offset (s)",
+        "default": 0,
+        "min": -2000,
+        "max": 2000,
+        "step": 1
+       },
+       {
+        "id": "dcAdvOpacity",
+        "type": "slider",
+        "label": "Import Opacity (%)",
+        "default": 100,
+        "min": 0,
+        "max": 400,
+        "step": 1
+       },
+       {
+        "id": "dcAdvReplaceExisting",
+        "type": "toggle",
+        "label": "Replace Existing Layers",
+        "default": true
+       },
+       {
+        "id": "dcAdvKeepNames",
+        "type": "toggle",
+        "label": "Keep Original Layer Names",
+        "default": true
+       },
+       {
+        "id": "dcAdvAutoUpdate",
+        "type": "toggle",
+        "label": "Auto-Update On Open",
+        "default": false
+       },
+       {
+        "id": "dcAdvConfirmOverwrite",
+        "type": "toggle",
+        "label": "Confirm Before Overwrite",
+        "default": true
+       },
+       {
+        "id": "dcAdvBackup",
+        "type": "toggle",
+        "label": "Keep Backup Version",
+        "default": true
+       },
+       {
+        "id": "dcAdvCompress",
+        "type": "toggle",
+        "label": "Compress Package JSON",
+        "default": false
+       },
+       {
+        "id": "dcAdvPretty",
+        "type": "toggle",
+        "label": "Pretty-Print JSON",
+        "default": true
+       },
+       {
+        "id": "dcAdvIncludeFonts",
+        "type": "toggle",
+        "label": "List Fonts Used",
+        "default": true
+       },
+       {
+        "id": "dcAdvIncludeFootage",
+        "type": "toggle",
+        "label": "List Footage Used",
+        "default": true
+       },
+       {
+        "id": "dcAdvIncludeSolids",
+        "type": "toggle",
+        "label": "List Solids Used",
+        "default": true
+       },
+       {
+        "id": "dcAdvChecksum",
+        "type": "toggle",
+        "label": "Store Package Checksum",
+        "default": true
+       },
+       {
+        "id": "dcAdvColorLabel",
+        "type": "slider",
+        "label": "Imported Layer Label",
+        "default": 0,
+        "min": 0,
+        "max": 400,
+        "step": 1
+       },
+       {
+        "id": "dcAdvParentNull",
+        "type": "toggle",
+        "label": "Parent Imports To Null",
+        "default": false
+       },
+       {
+        "id": "dcAdvPrecomp",
+        "type": "toggle",
+        "label": "Wrap Import In Pre-Comp",
+        "default": false
+       },
+       {
+        "id": "dcAdvMatchSize",
+        "type": "toggle",
+        "label": "Match Comp Size On Import",
+        "default": true
+       },
+       {
+        "id": "dcAdvMatchRate",
+        "type": "toggle",
+        "label": "Match Frame Rate On Import",
+        "default": true
+       },
+       {
+        "id": "dcAdvMatchDuration",
+        "type": "toggle",
+        "label": "Match Duration On Import",
+        "default": false
+       },
+       {
+        "id": "dcAdvSkipMissing",
+        "type": "toggle",
+        "label": "Skip Missing Footage",
+        "default": true
+       },
+       {
+        "id": "dcAdvPlaceholder",
+        "type": "toggle",
+        "label": "Placeholder For Missing",
+        "default": true
+       },
+       {
+        "id": "dcAdvRelinkByName",
+        "type": "toggle",
+        "label": "Relink By Name",
+        "default": true
+       },
+       {
+        "id": "dcAdvRelinkByPath",
+        "type": "toggle",
+        "label": "Relink By Path",
+        "default": true
+       },
+       {
+        "id": "dcAdvNotes",
+        "type": "toggle",
+        "label": "Include Layer Notes",
+        "default": true
+       },
+       {
+        "id": "dcAdvComments",
+        "type": "toggle",
+        "label": "Include Comments",
+        "default": true
+       },
+       {
+        "id": "dcAdvExpressions",
+        "type": "toggle",
+        "label": "Include Expressions",
+        "default": true
+       },
+       {
+        "id": "dcAdvTrackMattes",
+        "type": "toggle",
+        "label": "Include Track Mattes",
+        "default": true
+       },
+       {
+        "id": "dcAdvBlendModes",
+        "type": "toggle",
+        "label": "Include Blend Modes",
+        "default": true
+       },
+       {
+        "id": "dcAdvStyles",
+        "type": "toggle",
+        "label": "Include Layer Styles",
+        "default": true
+       },
+       {
+        "id": "dcAdvQuality",
+        "type": "toggle",
+        "label": "Include Layer Quality",
+        "default": true
+       },
+       {
+        "id": "dcAdvSampling",
+        "type": "toggle",
+        "label": "Include Sampling Settings",
+        "default": true
+       },
+       {
+        "id": "dcAdvMotionBlur",
+        "type": "toggle",
+        "label": "Include Motion Blur Settings",
+        "default": true
+       },
+       {
+        "id": "dcAdvCollapse",
+        "type": "toggle",
+        "label": "Include Collapse Transform",
+        "default": true
+       },
+       {
+        "id": "dcAdvShy",
+        "type": "toggle",
+        "label": "Include Shy Flags",
+        "default": true
+       },
+       {
+        "id": "dcAdvSolo",
+        "type": "toggle",
+        "label": "Include Solo Flags",
+        "default": false
+       },
+       {
+        "id": "dcAdvVerbose",
+        "type": "toggle",
+        "label": "Verbose Status Messages",
+        "default": false
+       },
+       {
+        "id": "dcAdvToast",
+        "type": "toggle",
+        "label": "Toast On Complete",
+        "default": true
+       }
+      ]
+     }
     ]
-  },
-  "permissions": {
-    "clipboard": true,
-    "files": true
-  }
+   }
+  ],
+  "actions": [
+   {
+    "id": "dcOpen",
+    "title": "BAO Dynamic Comp 2",
+    "placement": "editor.menu",
+    "panel": "dcMain"
+   },
+   {
+    "id": "dcQuickExport",
+    "title": "Dynamic Comp: Export Composition",
+    "placement": "layer.menu",
+    "call": "dcExportComp"
+   },
+   {
+    "id": "dcQuickUpdate",
+    "title": "Dynamic Comp: Update From Reference",
+    "placement": "layer.menu",
+    "call": "dcUpdateFromRef"
+   }
+  ]
+ },
+ "permissions": {
+  "clipboard": true,
+  "files": true
+ }
 }

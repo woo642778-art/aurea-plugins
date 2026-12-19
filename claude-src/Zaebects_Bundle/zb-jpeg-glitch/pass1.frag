@@ -220,11 +220,15 @@ vec4 aurea_main(vec2 uv) {
             && (qtTarget < 0.5 || abs(qtTarget - 1.0 - q_chroma) < 0.5)) {
             q_q = max(qtcValue, 1.0) * 0.25;
         }
+        if (qtc2Enable > 0.5 && abs(q_zig - float(qtc2Position)) < 0.5
+            && (qtTarget < 0.5 || abs(qtTarget - 1.0 - q_chroma) < 0.5)) {
+            q_q = max(qtc2Value, 1.0) * 0.25;
+        }
         float q_rh = fx_hash(vec2(q_zig * 3.1 + float(q_ch) * 17.0,
                                   seed + q_fr * 7.0));
         if (q_rh * 64.0 < float(qtcRandomCount)) {
             q_q = max(1.0, fx_hash(vec2(q_zig, seed + 3.0))
-                    * qtcRandomMax) * 0.25;
+                    * max(qtcRandomMax - qtcRandomMin, 0.0) + qtcRandomMin) * 0.25;
         }
         float q_step = q_q / 255.0 * 4.0;
         float q_val = q_ch == 0 ? q_f.x : (q_ch == 1 ? q_f.y : q_f.z);

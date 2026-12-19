@@ -114,7 +114,7 @@ function dcSerializeComp(c, opts) {
             width: c.width, height: c.height, frameRate: c.frameRate,
             duration: c.duration, layers: out,
             collectFiles: !!opts.collect, linkNested: !!opts.linkNested,
-            exportedAt: new Date().toISOString(), note: opts.note || ""};
+            exportedAt: new Date().toISOString(), note: opts.note || "", advanced: dcAdvanced()};
 }
 function dcApplyLayer(c, d) {
     var l = null;
@@ -388,4 +388,14 @@ function dcOpened() {
             }
         }
     } catch (e) {}
+}
+
+// V3 advanced options: read all controls into package metadata.
+var DC_ADV_IDS = ["dcAdvIncludeText","dcAdvIncludeShape","dcAdvIncludeNull","dcAdvIncludeSolid","dcAdvIncludeCamera","dcAdvIncludeLight","dcAdvIncludeEffects","dcAdvIncludeKeys","dcAdvIncludeMasks","dcAdvIncludeMarkers","dcAdvIncludeAudio","dcAdvIncludeHidden","dcAdvIncludeLocked","dcAdvIncludeGuide","dcAdvMaxVersions","dcAdvVersionPad","dcAdvNamePrefix","dcAdvNameSuffix","dcAdvAuthor","dcAdvProject","dcAdvScale","dcAdvOffsetX","dcAdvOffsetY","dcAdvTimeOffset","dcAdvOpacity","dcAdvReplaceExisting","dcAdvKeepNames","dcAdvAutoUpdate","dcAdvConfirmOverwrite","dcAdvBackup","dcAdvCompress","dcAdvPretty","dcAdvIncludeFonts","dcAdvIncludeFootage","dcAdvIncludeSolids","dcAdvChecksum","dcAdvColorLabel","dcAdvParentNull","dcAdvPrecomp","dcAdvMatchSize","dcAdvMatchRate","dcAdvMatchDuration","dcAdvSkipMissing","dcAdvPlaceholder","dcAdvRelinkByName","dcAdvRelinkByPath","dcAdvNotes","dcAdvComments","dcAdvExpressions","dcAdvTrackMattes","dcAdvBlendModes","dcAdvStyles","dcAdvQuality","dcAdvSampling","dcAdvMotionBlur","dcAdvCollapse","dcAdvShy","dcAdvSolo","dcAdvVerbose","dcAdvToast"];
+function dcAdvanced() {
+    var out = {};
+    for (var i = 0; i < DC_ADV_IDS.length; i++) {
+        try { out[DC_ADV_IDS[i]] = ui.get(DC_ADV_IDS[i]); } catch (e) {}
+    }
+    return out;
 }
