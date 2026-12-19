@@ -1,0 +1,626 @@
+{
+ "aureaPlugin": 3.1,
+ "id": "community.ae-presets.animation-presets",
+ "version": "1.0.0",
+ "author": "aurea-plugins (independent implementation)",
+ "name": {
+  "en": "AE Animation Presets",
+  "pt-BR": "AE Animation Presets"
+ },
+ "description": {
+  "en": "Searchable panel of 492 independent recreations of classic After Effects animation presets: Backgrounds, Behaviors, Image, Shapes, Sound, Synthetics, Text, Transitions and Transform. Applies keyframes, expressions and generated layers. Not affiliated with or endorsed by Adobe.",
+  "pt-BR": "Painel pesquisavel com 492 recriacoes independentes dos presets classicos de animacao do After Effects: Backgrounds, Behaviors, Image, Shapes, Sound, Synthetics, Text, Transitions e Transform. Aplica keyframes, expressoes e camadas geradas. Sem vinculo com a Adobe."
+ },
+ "kind": "panel",
+ "script": "main.js",
+ "category": "AE Native",
+ "ui": {
+  "panels": [
+   {
+    "id": "apMain",
+    "title": "AE Animation Presets",
+    "icon": "sparkles",
+    "placement": [
+     "editor.panel"
+    ],
+    "onOpen": "apInit",
+    "controls": [
+     {
+      "id": "apTitle",
+      "type": "label",
+      "text": "AE Animation Presets - 492 presets, independent recreation"
+     },
+     {
+      "id": "apSearch",
+      "type": "text",
+      "label": "Search",
+      "default": "",
+      "placeholder": "type to filter, then Refresh",
+      "maxLength": 80
+     },
+     {
+      "id": "apRowFolder",
+      "type": "row",
+      "children": [
+       {
+        "id": "apFolder",
+        "type": "choice",
+        "label": "Folder",
+        "options": [
+         "All Folders",
+         "Backgrounds",
+         "Behaviors",
+         "Image - Creative",
+         "Image - Special Effects",
+         "Image - Utilities",
+         "Shapes",
+         "Sound Effects",
+         "Synthetics",
+         "Text - 3D Text",
+         "Text - Animate In",
+         "Text - Animate Out",
+         "Text - Blurs",
+         "Text - Curves and Spins",
+         "Text - Expressions",
+         "Text - Fill and Stroke",
+         "Text - Graphical",
+         "Text - Lights and Optical",
+         "Text - Mechanical",
+         "Text - Miscellaneous",
+         "Text - Multi-Line",
+         "Text - Organic",
+         "Text - Paths",
+         "Text - Rotation",
+         "Text - Scale",
+         "Text - Tracking",
+         "Transitions - Dissolves",
+         "Transitions - Movement",
+         "Transitions - Wipes",
+         "Transform",
+         "Synthetic Aperture"
+        ],
+        "default": 0,
+        "onChange": "apRefresh"
+       },
+       {
+        "id": "apKind",
+        "type": "choice",
+        "label": "Kind",
+        "options": [
+         "All Kinds",
+         "text-in",
+         "text-out",
+         "behavior",
+         "background",
+         "image",
+         "transition",
+         "shape",
+         "sound",
+         "synthetic"
+        ],
+        "default": 0,
+        "onChange": "apRefresh"
+       }
+      ]
+     },
+     {
+      "id": "apRowBtns",
+      "type": "row",
+      "children": [
+       {
+        "id": "apRefreshBtn",
+        "type": "button",
+        "label": "Refresh List",
+        "onClick": "apRefresh",
+        "style": "secondary"
+       },
+       {
+        "id": "apClearBtn",
+        "type": "button",
+        "label": "Clear Search",
+        "onClick": "apClearSearch",
+        "style": "secondary"
+       },
+       {
+        "id": "apRandomBtn",
+        "type": "button",
+        "label": "Random Preset",
+        "onClick": "apRandom",
+        "style": "secondary"
+       }
+      ]
+     },
+     {
+      "id": "apList",
+      "type": "list",
+      "label": "Presets",
+      "items": [],
+      "onSelect": "apPick"
+     },
+     {
+      "id": "apCurrent",
+      "type": "label",
+      "text": "Preset: -"
+     },
+     {
+      "id": "apInfo",
+      "type": "label",
+      "text": "Select a preset. Backgrounds create layers; text presets use selected layers."
+     },
+     {
+      "id": "apRowApply",
+      "type": "row",
+      "children": [
+       {
+        "id": "apApplyBtn",
+        "type": "button",
+        "label": "Apply Preset",
+        "onClick": "apApply",
+        "style": "primary"
+       },
+       {
+        "id": "apApplyOutBtn",
+        "type": "button",
+        "label": "Apply As Out",
+        "onClick": "apApplyOut",
+        "style": "secondary"
+       },
+       {
+        "id": "apFavBtn",
+        "type": "button",
+        "label": "Toggle Favorite",
+        "onClick": "apFav",
+        "style": "secondary"
+       }
+      ]
+     },
+     {
+      "id": "apTabs",
+      "type": "tabs",
+      "children": [
+       {
+        "id": "apTabTiming",
+        "type": "section",
+        "label": "Timing",
+        "collapsed": false,
+        "children": [
+         {
+          "id": "apStart",
+          "type": "choice",
+          "label": "Start At",
+          "options": [
+           "Playhead",
+           "Layer In Point",
+           "Comp Start"
+          ],
+          "default": 0
+         },
+         {
+          "id": "apRowDur",
+          "type": "row",
+          "children": [
+           {
+            "id": "apDurScale",
+            "type": "ruler",
+            "label": "Duration Scale",
+            "default": 100,
+            "unit": "%",
+            "step": 5,
+            "min": 10,
+            "max": 400
+           },
+           {
+            "id": "apStagger",
+            "type": "ruler",
+            "label": "Extra Stagger",
+            "default": 0,
+            "unit": "s",
+            "step": 0.01,
+            "min": 0,
+            "max": 2
+           }
+          ]
+         },
+         {
+          "id": "apRowEase",
+          "type": "row",
+          "children": [
+           {
+            "id": "apEase",
+            "type": "choice",
+            "label": "Easing",
+            "options": [
+             "Preset",
+             "Linear",
+             "Ease In",
+             "Ease Out",
+             "Ease In-Out",
+             "Overshoot",
+             "Bounce"
+            ],
+            "default": 0
+           },
+           {
+            "id": "apSeed",
+            "type": "ruler",
+            "label": "Random Seed",
+            "default": 7,
+            "unit": "",
+            "step": 1,
+            "min": 1,
+            "max": 9999
+           }
+          ]
+         },
+         {
+          "id": "apReverse",
+          "type": "toggle",
+          "label": "Reverse Unit Order",
+          "default": false
+         },
+         {
+          "id": "apRandomOrder",
+          "type": "toggle",
+          "label": "Random Unit Order",
+          "default": false
+         },
+         {
+          "id": "apLoop",
+          "type": "toggle",
+          "label": "Loop / Hold End State",
+          "default": false
+         },
+         {
+          "id": "apMarkers",
+          "type": "toggle",
+          "label": "Add Comp Marker",
+          "default": true
+         }
+        ]
+       },
+       {
+        "id": "apTabMotion",
+        "type": "section",
+        "label": "Motion",
+        "collapsed": false,
+        "children": [
+         {
+          "id": "apRowAmt",
+          "type": "row",
+          "children": [
+           {
+            "id": "apAmount",
+            "type": "ruler",
+            "label": "Amount",
+            "default": 100,
+            "unit": "%",
+            "step": 5,
+            "min": 0,
+            "max": 300
+           },
+           {
+            "id": "apDistance",
+            "type": "ruler",
+            "label": "Distance Scale",
+            "default": 100,
+            "unit": "%",
+            "step": 5,
+            "min": 0,
+            "max": 300
+           }
+          ]
+         },
+         {
+          "id": "apRowRot",
+          "type": "row",
+          "children": [
+           {
+            "id": "apRotScale",
+            "type": "ruler",
+            "label": "Rotation Scale",
+            "default": 100,
+            "unit": "%",
+            "step": 5,
+            "min": 0,
+            "max": 300
+           },
+           {
+            "id": "apScaleAmt",
+            "type": "ruler",
+            "label": "Scale Amount",
+            "default": 100,
+            "unit": "%",
+            "step": 5,
+            "min": 0,
+            "max": 300
+           }
+          ]
+         },
+         {
+          "id": "apFade",
+          "type": "toggle",
+          "label": "Include Fade",
+          "default": true
+         },
+         {
+          "id": "apMove",
+          "type": "toggle",
+          "label": "Include Position",
+          "default": true
+         },
+         {
+          "id": "apSpin",
+          "type": "toggle",
+          "label": "Include Rotation",
+          "default": true
+         },
+         {
+          "id": "apZoom",
+          "type": "toggle",
+          "label": "Include Scale",
+          "default": true
+         },
+         {
+          "id": "apExpr",
+          "type": "toggle",
+          "label": "Use Expressions (behaviors)",
+          "default": true
+         },
+         {
+          "id": "apClearKeys",
+          "type": "toggle",
+          "label": "Clear Existing Keys First",
+          "default": false
+         }
+        ]
+       },
+       {
+        "id": "apTabText",
+        "type": "section",
+        "label": "Text",
+        "collapsed": false,
+        "children": [
+         {
+          "id": "apSplit",
+          "type": "toggle",
+          "label": "Split Text Layers",
+          "default": true
+         },
+         {
+          "id": "apSplitUnit",
+          "type": "choice",
+          "label": "Split By",
+          "options": [
+           "Preset Unit",
+           "Characters",
+           "Words",
+           "Lines"
+          ],
+          "default": 0
+         },
+         {
+          "id": "apHideOrig",
+          "type": "toggle",
+          "label": "Hide Original After Split",
+          "default": true
+         },
+         {
+          "id": "apRowText",
+          "type": "row",
+          "children": [
+           {
+            "id": "apCharSpace",
+            "type": "ruler",
+            "label": "Unit Spacing",
+            "default": 100,
+            "unit": "%",
+            "step": 5,
+            "min": 20,
+            "max": 300
+           },
+           {
+            "id": "apLineSpace",
+            "type": "ruler",
+            "label": "Line Spacing",
+            "default": 120,
+            "unit": "%",
+            "step": 5,
+            "min": 50,
+            "max": 300
+           }
+          ]
+         },
+         {
+          "id": "apSampleText",
+          "type": "text",
+          "label": "Sample Text",
+          "default": "Animation Presets",
+          "placeholder": "sample",
+          "maxLength": 120
+         },
+         {
+          "id": "apSampleBtn",
+          "type": "button",
+          "label": "Create Sample Text Layer",
+          "onClick": "apSample",
+          "style": "secondary"
+         },
+         {
+          "id": "apScrambleChars",
+          "type": "text",
+          "label": "Scramble Characters",
+          "default": "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789",
+          "placeholder": "chars",
+          "maxLength": 80
+         }
+        ]
+       },
+       {
+        "id": "apTabLook",
+        "type": "section",
+        "label": "Look",
+        "collapsed": false,
+        "children": [
+         {
+          "id": "apUseFx",
+          "type": "toggle",
+          "label": "Try Adding Effect (if API allows)",
+          "default": true
+         },
+         {
+          "id": "apFxAmt",
+          "type": "ruler",
+          "label": "Effect Amount",
+          "default": 100,
+          "unit": "%",
+          "step": 5,
+          "min": 0,
+          "max": 300
+         },
+         {
+          "id": "apTint",
+          "type": "color",
+          "label": "Tint / Generate Color",
+          "default": "#3BD1FF"
+         },
+         {
+          "id": "apUseTint",
+          "type": "toggle",
+          "label": "Override Preset Color",
+          "default": false
+         },
+         {
+          "id": "apRowGen",
+          "type": "row",
+          "children": [
+           {
+            "id": "apGenCount",
+            "type": "ruler",
+            "label": "Generated Layers",
+            "default": 14,
+            "unit": "",
+            "step": 1,
+            "min": 1,
+            "max": 60
+           },
+           {
+            "id": "apGenOpacity",
+            "type": "ruler",
+            "label": "Generated Opacity",
+            "default": 85,
+            "unit": "%",
+            "step": 5,
+            "min": 5,
+            "max": 100
+           }
+          ]
+         },
+         {
+          "id": "apGenDur",
+          "type": "ruler",
+          "label": "Background Duration",
+          "default": 5,
+          "unit": "s",
+          "step": 0.5,
+          "min": 0.5,
+          "max": 60
+         }
+        ]
+       },
+       {
+        "id": "apTabTools",
+        "type": "section",
+        "label": "Tools",
+        "collapsed": false,
+        "children": [
+         {
+          "id": "apFavOnly",
+          "type": "toggle",
+          "label": "Favorites Only",
+          "default": false,
+          "onChange": "apRefresh"
+         },
+         {
+          "id": "apRowTools",
+          "type": "row",
+          "children": [
+           {
+            "id": "apCopyBtn",
+            "type": "button",
+            "label": "Copy Catalog",
+            "onClick": "apCopyCatalog",
+            "style": "secondary"
+           },
+           {
+            "id": "apSaveBtn",
+            "type": "button",
+            "label": "Save Settings",
+            "onClick": "apSaveSettings",
+            "style": "secondary"
+           },
+           {
+            "id": "apLoadBtn",
+            "type": "button",
+            "label": "Load Settings",
+            "onClick": "apLoadSettings",
+            "style": "secondary"
+           }
+          ]
+         },
+         {
+          "id": "apRowTools2",
+          "type": "row",
+          "children": [
+           {
+            "id": "apResetBtn",
+            "type": "button",
+            "label": "Reset Panel",
+            "onClick": "apReset",
+            "style": "secondary"
+           },
+           {
+            "id": "apInfoBtn",
+            "type": "button",
+            "label": "Preset Details",
+            "onClick": "apDetails",
+            "style": "secondary"
+           }
+          ]
+         },
+         {
+          "id": "apRecent",
+          "type": "label",
+          "text": "Recent: -"
+         }
+        ]
+       }
+      ]
+     },
+     {
+      "id": "status",
+      "type": "label",
+      "text": "Ready."
+     }
+    ]
+   }
+  ],
+  "actions": [
+   {
+    "id": "apOpen",
+    "title": "AE Animation Presets",
+    "placement": "editor.menu",
+    "panel": "apMain"
+   },
+   {
+    "id": "apBar",
+    "title": "AE Animation Presets",
+    "placement": "layer.toolbar",
+    "icon": "sparkles",
+    "panel": "apMain"
+   }
+  ]
+ },
+ "permissions": {
+  "clipboard": true
+ }
+}

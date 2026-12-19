@@ -218,15 +218,15 @@ vec4 v3_core(vec2 uv) {
     else if (srcRotation > 2.5) srcPx = vec2(aurea.region.z - srcPx.y, srcPx.x);
     if (flipSource > 0.5) srcPx.x = aurea.region.z - srcPx.x;
     vec2 srcUv = fx_uv(srcPx);
-    float reveal = smoothstep(revealStart / 100.0 - 0.02, revealStart / 100.0 + revealSoft / 100.0, t)
+    float reveal = smoothstep(revealStart / 100.0 - 0.02, revealStart / 100.0 + revealSoft / 100.0 * (100.0 / max(meshDefAmt, 10.0)), t)
                  * (1.0 - smoothstep(revealEnd / 100.0 - revealSoft / 100.0, revealEnd / 100.0 + 0.02, t));
     float inSrc = step(0.0, srcUv.x) * step(srcUv.x, 1.0) *
                   step(0.0, srcUv.y) * step(srcUv.y, 1.0);
     vec4 warped = fx_src(srcUv) * inSrc * reveal;
     // extrusion: darkened offset copies behind
-    if (extrude > 0.5) {
+    if (extrude + extrusionAmt > 0.5) {
         vec2 eoff = fx_uv(vec2(extrudeX, extrudeY));
-        vec4 ex = fx_src(srcUv - eoff * (extrude / 100.0)) * inSrc * reveal;
+        vec4 ex = fx_src(srcUv - eoff * ((extrude + extrusionAmt) / 100.0)) * inSrc * reveal;
         vec3 exRgb = fx_straight(ex).rgb * extrudeShade / 100.0;
         warped = fx_composite(warped, vec4(exRgb * ex.a, ex.a), 0.0);
     }
