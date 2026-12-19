@@ -170,7 +170,7 @@ vec4 sx_core(vec2 uv) {
     vec4 q_src = sx_srcS(uv);
     vec3 q_c = pow(clamp(q_src.rgb, 0.0, 1.0), vec3(1.0 / max(gammaAdj, 0.05)));
     vec3 q_h = fx_rgb2hsv(q_c);
-    float q_shift = hueShift / 360.0
+    float q_shift = hueShift
         + sx_hueWeight(q_h.x, 0.0) * redHue / 360.0
         + sx_hueWeight(q_h.x, 0.167) * yellowHue / 360.0
         + sx_hueWeight(q_h.x, 0.333) * greenHue / 360.0
