@@ -363,7 +363,7 @@ vec4 aurea_main(vec2 uv) {
     vec3 q_c = max(q_col.rgb, vec3(0.0));
     float q_a = clamp(q_col.a, 0.0, 1.0);
     float q_matte = xMatteShow > 0.5 ? cxv3_matte(uv, q_orig) : 1.0;
-    if (xOutShow > 0.5 && xViewMatte > 0.5) return fx_out(vec4(vec3(q_matte), 1.0));
+    if (xViewMatte > 0.5) return fx_out(vec4(vec3(q_matte), 1.0));
     // grade: lift / gamma / gain per channel + temp/tint/contrast/sat/vibrance
     vec3 q_preGrade = q_c;
     q_c = pow(max(q_c, vec3(0.0)), vec3(1.0 / max(xGammaR, 0.05), 1.0 / max(xGammaG, 0.05), 1.0 / max(xGammaB, 0.05)));
@@ -409,7 +409,7 @@ vec4 aurea_main(vec2 uv) {
     q_c = mix(max(q_c, vec3(0.0)), q_orig.rgb, q_mo);
     q_a = mix(q_a, q_orig.a, q_mo);
     if (xOutShow > 0.5) q_a = clamp(q_a * (xAlphaScale / 100.0) * (xOpacity / 100.0), 0.0, 1.0);
-    int q_cm = xOutShow > 0.5 ? int(floor(xCompareMode + 0.5)) : 0;
+    int q_cm = int(floor(xCompareMode + 0.5));
     if (q_cm == 1) { float q_s = step(xComparePos / 100.0, uv.x); q_c = mix(q_orig.rgb, q_c, q_s); q_a = mix(q_orig.a, q_a, q_s); }
     if (q_cm == 2) { float q_s = smoothstep(xComparePos / 100.0 - 0.002, xComparePos / 100.0 + 0.002, uv.x); q_c = mix(q_orig.rgb, q_c, q_s); q_a = mix(q_orig.a, q_a, q_s); }
     return fx_out(vec4(max(q_c, vec3(0.0)), q_a));

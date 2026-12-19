@@ -1,7 +1,7 @@
 {
  "aureaPlugin": 3.1,
  "id": "community.borisfx-continuum.primatte-studio",
- "version": "1.0.0",
+ "version": "1.1.0",
  "author": "aurea-plugins (independent implementation)",
  "name": {
   "en": "BCC+ Primatte Studio",
@@ -11,9 +11,28 @@
   "en": "Full chroma-key studio: screen key with foreground/background cleanup, primary and secondary spill control, matte refinement, edge and global colour correction, light wrap and hybrid key. ML denoise approximated with edge-aware smoothing. Independent counterpart of the Boris FX Continuum filter \"BCC+ Primatte Studio\" for AUREA, written from scratch. Not affiliated with or endorsed by Boris FX.",
   "pt-BR": "Full chroma-key studio: screen key with foreground/background cleanup, primary and secondary spill control, matte refinement, edge and global colour correction, light wrap and hybrid key. ML denoise approximated with edge-aware smoothing. Equivalente independente do filtro \"BCC+ Primatte Studio\" do Boris FX Continuum para o AUREA, escrito do zero. Sem vinculo com a Boris FX."
  },
- "category": "BCC Key and Blend",
+ "category": "Continuum",
  "kind": "shader",
  "params": [
+  {
+   "id": "xCompareMode",
+   "type": "enum",
+   "label": "Compare Mode",
+   "options": [
+    "Off",
+    "Side By Side",
+    "Wipe"
+   ],
+   "default": 0
+  },
+  {
+   "id": "xComparePos",
+   "type": "float",
+   "label": "Wipe/Slide",
+   "default": 50,
+   "min": 0,
+   "max": 100
+  },
   {
    "id": "viewMode",
    "type": "enum",
@@ -151,7 +170,7 @@
    "id": "matteChoke",
    "type": "float",
    "label": "Matte: Choke (px)",
-   "default": 0,
+   "default": 0.5,
    "min": -32,
    "max": 32
   },
@@ -162,6 +181,12 @@
    "default": 1.5,
    "min": 0,
    "max": 32
+  },
+  {
+   "id": "autoClip",
+   "type": "bool",
+   "label": "Auto Clip Black/White",
+   "default": true
   },
   {
    "id": "edgeClean",
@@ -183,13 +208,13 @@
    "id": "hybridKey",
    "type": "bool",
    "label": "Hybrid Key: Enable",
-   "default": false
+   "default": true
   },
   {
    "id": "hybridAmt",
    "type": "float",
    "label": "Hybrid Key: Amount (%)",
-   "default": 50,
+   "default": 35,
    "min": 0,
    "max": 100
   },
@@ -291,7 +316,7 @@
    "id": "wrapSpillEnable",
    "type": "bool",
    "label": "Light Wrap Spill: Enable",
-   "default": false
+   "default": true
   },
   {
    "id": "wrapSpillAmt",
@@ -1193,33 +1218,6 @@
    }
   },
   {
-   "id": "xCompareMode",
-   "type": "enum",
-   "label": "Output: Compare Mode",
-   "options": [
-    "Off",
-    "Side By Side",
-    "Wipe"
-   ],
-   "default": 0,
-   "visible_if": {
-    "param": "xOutShow",
-    "equals": true
-   }
-  },
-  {
-   "id": "xComparePos",
-   "type": "float",
-   "label": "Output: Compare Position (%)",
-   "default": 50,
-   "min": 0,
-   "max": 100,
-   "visible_if": {
-    "param": "xOutShow",
-    "equals": true
-   }
-  },
-  {
    "id": "xEdgeMode",
    "type": "enum",
    "label": "Output: Edge Mode",
@@ -1267,6 +1265,8 @@
    "id": "default",
    "name": "Default",
    "set": {
+    "xCompareMode": 0,
+    "xComparePos": 50,
     "viewMode": 0,
     "bgColor": "#2A3440",
     "keyColor": "#00B140",
@@ -1283,12 +1283,12 @@
     "matteBlack": 6,
     "matteWhite": 94,
     "matteGamma": 1,
-    "matteChoke": 0,
+    "matteChoke": 0.5,
     "matteBlur": 1.5,
     "edgeClean": 55,
     "edgeWidth": 7,
-    "hybridKey": false,
-    "hybridAmt": 50,
+    "hybridKey": true,
+    "hybridAmt": 35,
     "fgHue": 0,
     "fgSaturation": 0,
     "fgBrightness": 0,
@@ -1301,15 +1301,15 @@
     "wrapWidth": 18,
     "wrapSoftness": 16,
     "wrapLightness": 20,
-    "wrapSpillEnable": false,
+    "wrapSpillEnable": true,
     "wrapSpillAmt": 40,
     "fgScale": 100,
     "fgPosition": [
      0.5,
      0.5
     ],
-    "fgOpacity": 100,
-    "mixOriginal": 0,
+    "fgOpacity": 99.9,
+    "mixOriginal": 0.1,
     "gpuRendering": 0,
     "xMatteShow": false,
     "xMatteMode": 0,
@@ -1320,8 +1320,8 @@
     "xMatteRadius": 60,
     "xMatteFeather": 25,
     "xMatteInvert": false,
-    "xMatteLumaLo": 0,
-    "xMatteLumaHi": 100,
+    "xMatteLumaLo": 0.1,
+    "xMatteLumaHi": 99.9,
     "xMatteChroma": "#00FF00",
     "xMatteChromaTol": 25,
     "xMatteChromaSoft": 20,
@@ -1357,16 +1357,16 @@
     "xDetailShow": false,
     "xDetailAmt": 0,
     "xDetailRadius": 2,
-    "xDetailThresh": 0,
+    "xDetailThresh": 0.05,
     "xClarity": 0,
-    "xEdgeProtect": 0,
+    "xEdgeProtect": 0.1,
     "xGlowShow": false,
-    "xGlowAmt": 0,
+    "xGlowAmt": 0.3,
     "xGlowRadius": 32,
     "xGlowThresh": 60,
     "xGlowSoft": 40,
     "xGlowColor": "#FFFFFF",
-    "xGlowTintAmt": 0,
+    "xGlowTintAmt": 0.1,
     "xXformShow": false,
     "xOffsetX": 0,
     "xOffsetY": 0,
@@ -1381,20 +1381,19 @@
     "xAnimShow": false,
     "xAnimSpeed": 1,
     "xAnimPhase": 0,
-    "xPulseAmt": 0,
+    "xPulseAmt": 0.1,
     "xPulseSpeed": 1,
     "xSeed": 7,
     "xOutShow": false,
-    "xOpacity": 100,
-    "xMixOriginal": 0,
+    "xOpacity": 99.9,
+    "xMixOriginal": 0.1,
     "xBlendMode": 0,
-    "xBlendAmt": 100,
+    "xBlendAmt": 99.9,
     "xAlphaScale": 100,
-    "xCompareMode": 0,
-    "xComparePos": 50,
     "xEdgeMode": 1,
     "xQuality": 2,
-    "xViewMatte": false
+    "xViewMatte": false,
+    "autoClip": true
    }
   },
   {
@@ -1418,7 +1417,8 @@
     "wrapLightness": 11.0,
     "wrapSpillEnable": true,
     "wrapSpillAmt": 22.0,
-    "mixOriginal": 0
+    "mixOriginal": 0.1,
+    "autoClip": false
    }
   },
   {
@@ -1430,7 +1430,7 @@
     "denoiseAmt": 59.5,
     "spillPrimary": 86.25,
     "spillProtect": 17.0,
-    "matteWhite": 100,
+    "matteWhite": 99.91,
     "matteChoke": 5.376,
     "edgeClean": 63.25,
     "hybridKey": true,
@@ -1441,7 +1441,8 @@
     "wrapEnable": false,
     "wrapSoftness": 27.2,
     "fgScale": 170.0,
-    "fgOpacity": 100
+    "fgOpacity": 99.9,
+    "autoClip": false
    }
   },
   {
@@ -1469,7 +1470,8 @@
     "xGradeShow": true,
     "xTemp": 35,
     "xSaturation": 15,
-    "xContrast": 10
+    "xContrast": 10,
+    "autoClip": false
    }
   },
   {
@@ -1480,9 +1482,9 @@
     "keySensitivity": 46.75,
     "bgCleanup": 94.5,
     "denoiseAmt": 29.75,
-    "spillPrimary": 100,
+    "spillPrimary": 99.9,
     "spillProtect": 8.5,
-    "matteWhite": 100,
+    "matteWhite": 99.91,
     "matteChoke": -1.152,
     "edgeClean": 86.625,
     "fgHue": -6.48,
@@ -1491,11 +1493,12 @@
     "edgeSaturation": -12.75,
     "wrapSoftness": 13.6,
     "fgScale": 85.0,
-    "fgOpacity": 100,
+    "fgOpacity": 99.9,
     "xGradeShow": true,
     "xTemp": -35,
     "xSaturation": 5,
-    "xContrast": 10
+    "xContrast": 10,
+    "autoClip": false
    }
   },
   {
@@ -1523,7 +1526,8 @@
      0.62,
      0.44
     ],
-    "mixOriginal": 0
+    "mixOriginal": 0.1,
+    "autoClip": false
    }
   },
   {
@@ -1531,7 +1535,7 @@
    "name": "Bright Screen",
    "set": {
     "bgColor": "#FF8C7A",
-    "keySensitivity": 100,
+    "keySensitivity": 99.9,
     "bgCleanup": 57.0,
     "denoiseAmt": 73.5,
     "spillPrimary": 71.25,
@@ -1550,7 +1554,8 @@
      0.38,
      0.56
     ],
-    "fgOpacity": 95.0
+    "fgOpacity": 95.0,
+    "autoClip": false
    }
   },
   {
@@ -1575,7 +1580,8 @@
     "wrapWidth": 16.2,
     "wrapLightness": 18.0,
     "wrapSpillAmt": 36.0,
-    "mixOriginal": 0
+    "mixOriginal": 0.1,
+    "autoClip": false
    }
   },
   {
@@ -1584,11 +1590,11 @@
    "set": {
     "bgColor": "#F2F2F2",
     "keySensitivity": 24.75,
-    "bgCleanup": 100,
+    "bgCleanup": 99.9,
     "denoiseAmt": 15.75,
-    "spillPrimary": 100,
+    "spillPrimary": 99.9,
     "spillProtect": 4.5,
-    "matteWhite": 100,
+    "matteWhite": 99.91,
     "matteChoke": -4.224,
     "edgeClean": 97.625,
     "fgHue": -23.76,
@@ -1597,10 +1603,11 @@
     "edgeSaturation": -6.75,
     "wrapSoftness": 7.2,
     "fgScale": 45.0,
-    "fgOpacity": 100,
+    "fgOpacity": 99.9,
     "xDetailShow": true,
     "xDetailAmt": 35,
-    "xClarity": 20
+    "xClarity": 20,
+    "autoClip": false
    }
   },
   {
@@ -1626,7 +1633,8 @@
     "mixOriginal": 5.4,
     "xDetailShow": true,
     "xDetailAmt": -25,
-    "xClarity": 0
+    "xClarity": 0,
+    "autoClip": false
    }
   },
   {
@@ -1635,24 +1643,25 @@
    "set": {
     "autoAnalyze": false,
     "keySensitivity": 19.25,
-    "bgCleanup": 100,
+    "bgCleanup": 99.9,
     "denoiseAmt": 12.25,
-    "spillPrimary": 100,
+    "spillPrimary": 99.9,
     "spillProtect": 3.5,
-    "matteWhite": 100,
+    "matteWhite": 99.91,
     "matteChoke": -4.992,
-    "edgeClean": 100,
+    "edgeClean": 99.9,
     "fgHue": -28.08,
     "fgBrightness": -15.6,
     "colorLink": 45.625,
     "edgeSaturation": -5.25,
     "wrapSoftness": 5.6,
     "fgScale": 35.0,
-    "fgOpacity": 100,
+    "fgOpacity": 99.9,
     "xGradeShow": true,
     "xTemp": 45,
     "xSaturation": 20,
-    "xContrast": 15
+    "xContrast": 15,
+    "autoClip": false
    }
   },
   {
@@ -1661,14 +1670,14 @@
    "set": {
     "bgColor": "#FF6A8C",
     "keySoftness": 57.2,
-    "fgCleanup": 100,
+    "fgCleanup": 99.9,
     "denoiseRadius": 7.8,
-    "spillSecondary": 100,
+    "spillSecondary": 99.9,
     "matteBlack": 15.6,
     "matteGamma": 2.6,
     "matteBlur": 3.9,
     "edgeWidth": 18.2,
-    "hybridAmt": 100,
+    "hybridAmt": 99.9,
     "fgSaturation": 57.6,
     "fgContrast": 57.6,
     "edgeHue": 69.12,
@@ -1676,12 +1685,13 @@
     "wrapWidth": 46.8,
     "wrapLightness": 52.0,
     "wrapSpillEnable": true,
-    "wrapSpillAmt": 100,
+    "wrapSpillAmt": 99.9,
     "mixOriginal": 19.2,
     "xGradeShow": true,
     "xTemp": -45,
     "xSaturation": 10,
-    "xContrast": 15
+    "xContrast": 15,
+    "autoClip": false
    }
   },
   {
@@ -1689,11 +1699,11 @@
    "name": "Broadcast Safe",
    "set": {
     "keySensitivity": 35.75,
-    "bgCleanup": 100,
+    "bgCleanup": 99.9,
     "denoiseAmt": 22.75,
-    "spillPrimary": 100,
+    "spillPrimary": 99.9,
     "spillProtect": 6.5,
-    "matteWhite": 100,
+    "matteWhite": 99.91,
     "matteChoke": -2.688,
     "edgeClean": 92.125,
     "hybridKey": true,
@@ -1708,7 +1718,8 @@
      0.56,
      0.47
     ],
-    "fgOpacity": 100
+    "fgOpacity": 99.9,
+    "autoClip": false
    }
   },
   {
@@ -1731,7 +1742,8 @@
     "wrapWidth": 22.5,
     "wrapLightness": 25.0,
     "wrapSpillAmt": 50.0,
-    "mixOriginal": 3.0
+    "mixOriginal": 3.0,
+    "autoClip": false
    }
   }
  ],

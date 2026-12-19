@@ -300,6 +300,56 @@ vec3 b4_grain(vec3 q_c, vec2 q_uv, float q_amt, float q_size, float q_seed) {
     return max(q_c + vec3(q_n * q_amt * 0.3), vec3(0.0));
 }
 
+
+// ---- Auto key (one-click defaults) ----
+// Border dominant-chroma screen estimate: 16 perimeter samples weighted by
+// green/blue excess over the other channels. Confidence scales with how
+// much of the border is a green/blue screen; with no such screen (white,
+// black or busy background) the manual colour is kept, so manual pickers
+// remain an optional refinement rather than a required first step.
+vec3 ak_border_screen(vec3 q_manual, out float q_conf) {
+    vec3 q_sum = vec3(0.0); float q_wsum = 0.0;
+    for (int q_i = 0; q_i < 16; ++q_i) {
+        float q_t = 0.08 + 0.28 * float(q_i - (q_i / 4) * 4);
+        vec2 q_p = q_i < 4 ? vec2(q_t, 0.035)
+                 : q_i < 8 ? vec2(q_t, 0.965)
+                 : q_i < 12 ? vec2(0.035, q_t) : vec2(0.965, q_t);
+        vec4 q_s = fx_straight(fx_src(aurea_uv_from_layer(q_p)));
+        float q_ex = max(q_s.g - max(q_s.r, q_s.b),
+                         q_s.b - max(q_s.r, q_s.g));
+        float q_w = smoothstep(0.015, 0.16, q_ex)
+                  * clamp(q_s.a, 0.0, 1.0);
+        q_sum += q_s.rgb * q_w; q_wsum += q_w;
+    }
+    q_conf = clamp(q_wsum / 7.0, 0.0, 1.0);
+    if (q_wsum < 0.35) return q_manual;
+    return mix(q_manual, q_sum / q_wsum, q_conf);
+}
+
+// Auto clip black/white: matte histogram approx from a 4x4 grid of
+// screen-distance matte values. Clip points come from the low/high
+// cluster means, blended 30% toward the manual clip settings so those
+// controls still refine the result when Auto Clip is on.
+void ak_auto_levels(vec3 q_screen, float q_manLo, float q_manHi,
+                    out float q_lo, out float q_hi) {
+    float q_lowSum = 0.0; float q_lowN = 0.0;
+    float q_highSum = 0.0; float q_highN = 0.0;
+    for (int q_y = 0; q_y < 4; ++q_y)
+    for (int q_x = 0; q_x < 4; ++q_x) {
+        vec2 q_p = (vec2(float(q_x), float(q_y)) + 0.5) * 0.25;
+        vec3 q_c = fx_straight(fx_src(aurea_uv_from_layer(q_p))).rgb;
+        float q_m = smoothstep(0.07, 0.52, length(q_c - q_screen));
+        if (q_m < 0.4) { q_lowSum += q_m; q_lowN += 1.0; }
+        else if (q_m > 0.6) { q_highSum += q_m; q_highN += 1.0; }
+    }
+    float q_aLo = q_lowN > 1.5
+        ? clamp(q_lowSum / q_lowN + 0.05, 0.02, 0.24) : q_manLo;
+    float q_aHi = q_highN > 1.5
+        ? clamp(q_highSum / q_highN - 0.05, 0.76, 0.98) : q_manHi;
+    q_lo = clamp(mix(q_aLo, q_manLo, 0.3), 0.0, 0.45);
+    q_hi = clamp(mix(q_aHi, q_manHi, 0.3), q_lo + 0.25, 1.0);
+}
+
 vec4 b4_core(vec2 uv) {
     vec4 orig = b4_src(uv);
     vec4 bg = b4_layer(background, background_connected, uv, bgColor.rgb);
@@ -312,9 +362,8 @@ vec4 b4_core(vec2 uv) {
     }
     vec3 key = keyColor.rgb;
     if (autoAnalyze > 0.5) {
-        vec3 corners = (b4_blur(vec2(0.04, 0.04), 24.0).rgb + b4_blur(vec2(0.96, 0.04), 24.0).rgb
-                      + b4_blur(vec2(0.04, 0.96), 24.0).rgb + b4_blur(vec2(0.96, 0.96), 24.0).rgb) * 0.25;
-        key = mix(key, corners, 0.65);
+        float akConf = 0.0;
+        key = ak_border_screen(keyColor.rgb, akConf);
     }
     float dist = b4_keyDist(src.rgb, key, vec3(1.0, 1.15, 1.0), 4.0);
     float sim = (1.0 - keySensitivity / 100.0) * 0.55 + 0.08;
@@ -326,7 +375,9 @@ vec4 b4_core(vec2 uv) {
         float lumaKey = smoothstep(0.12, 0.5, fx_luma(src.rgb));
         matte = mix(matte, max(matte, lumaKey * matte), hybridAmt / 100.0);
     }
-    matte = b4_levels(matte, matteBlack / 100.0, matteWhite / 100.0, matteGamma);
+    float akLo = matteBlack / 100.0; float akHi = matteWhite / 100.0;
+    if (autoClip > 0.5) ak_auto_levels(key, akLo, akHi, akLo, akHi);
+    matte = b4_levels(matte, akLo, akHi, matteGamma);
     if (abs(matteChoke) > 0.25)
         matte = mix(matte, b4_ringAlpha(fuv, abs(matteChoke), matteChoke > 0.0) * 0.5 + matte * 0.5,
                     clamp(abs(matteChoke) / 16.0, 0.0, 0.6));
@@ -476,7 +527,7 @@ vec4 aurea_main(vec2 uv) {
     q_c = mix(max(q_c, vec3(0.0)), q_orig.rgb, q_mo);
     q_a = mix(q_a, q_orig.a, q_mo);
     if (xOutShow > 0.5) q_a = clamp(q_a * (xAlphaScale / 100.0) * (xOpacity / 100.0), 0.0, 1.0);
-    int q_cm = xOutShow > 0.5 ? int(floor(xCompareMode + 0.5)) : 0;
+    int q_cm = int(floor(xCompareMode + 0.5));
     if (q_cm == 1) { float q_s = step(xComparePos / 100.0, uv.x); q_c = mix(q_orig.rgb, q_c, q_s); q_a = mix(q_orig.a, q_a, q_s); }
     if (q_cm == 2) { float q_s = smoothstep(xComparePos / 100.0 - 0.002, xComparePos / 100.0 + 0.002, uv.x); q_c = mix(q_orig.rgb, q_c, q_s); q_a = mix(q_orig.a, q_a, q_s); }
     return fx_out(vec4(max(q_c, vec3(0.0)), q_a));

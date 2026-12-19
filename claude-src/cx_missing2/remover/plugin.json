@@ -1,7 +1,7 @@
 {
  "aureaPlugin": 3.1,
  "id": "community.borisfx-continuum.remover",
- "version": "1.0.0",
+ "version": "1.0.2",
  "author": "aurea-plugins (independent implementation)",
  "name": {
   "en": "BCC Remover",
@@ -11,9 +11,39 @@
   "en": "Removes a spot or shaped region by auto-fill inpainting from its surroundings or by cloning a source area over it, with feather, colour match and grain restoration. Independent counterpart of the Boris FX Continuum filter \"BCC Remover\" for AUREA, written from scratch. Not affiliated with or endorsed by Boris FX.",
   "pt-BR": "Removes a spot or shaped region by auto-fill inpainting from its surroundings or by cloning a source area over it, with feather, colour match and grain restoration. Equivalente independente do filtro \"BCC Remover\" do Boris FX Continuum para o AUREA, escrito do zero. Sem vinculo com a Boris FX."
  },
- "category": "BCC Image Restoration",
+ "category": "Continuum",
  "kind": "shader",
  "params": [
+  {
+   "id": "xCompareMode",
+   "type": "enum",
+   "label": "Compare Mode",
+   "options": [
+    "Off",
+    "Side By Side",
+    "Wipe"
+   ],
+   "default": 0
+  },
+  {
+   "id": "xComparePos",
+   "type": "float",
+   "label": "Wipe/Slide",
+   "default": 50,
+   "min": 0,
+   "max": 100
+  },
+  {
+   "id": "viewMode",
+   "type": "enum",
+   "label": "View",
+   "options": [
+    "Render",
+    "Preview Area",
+    "Mask"
+   ],
+   "default": 0
+  },
   {
    "id": "removalMethod",
    "type": "enum",
@@ -216,17 +246,6 @@
    "default": 7,
    "min": 0,
    "max": 999
-  },
-  {
-   "id": "viewMode",
-   "type": "enum",
-   "label": "View",
-   "options": [
-    "Render",
-    "Preview Area",
-    "Mask"
-   ],
-   "default": 0
   },
   {
    "id": "mixOriginal",
@@ -1095,33 +1114,6 @@
    }
   },
   {
-   "id": "xCompareMode",
-   "type": "enum",
-   "label": "Output: Compare Mode",
-   "options": [
-    "Off",
-    "Side By Side",
-    "Wipe"
-   ],
-   "default": 0,
-   "visible_if": {
-    "param": "xOutShow",
-    "equals": true
-   }
-  },
-  {
-   "id": "xComparePos",
-   "type": "float",
-   "label": "Output: Compare Position (%)",
-   "default": 50,
-   "min": 0,
-   "max": 100,
-   "visible_if": {
-    "param": "xOutShow",
-    "equals": true
-   }
-  },
-  {
    "id": "xEdgeMode",
    "type": "enum",
    "label": "Output: Edge Mode",
@@ -1169,6 +1161,9 @@
    "id": "default",
    "name": "Default",
    "set": {
+    "xCompareMode": 0,
+    "xComparePos": 50,
+    "viewMode": 0,
     "removalMethod": 2,
     "removeArea": true,
     "destCenter": [
@@ -1191,7 +1186,7 @@
     "fillRadius": 48,
     "fillSmooth": 50,
     "fillDetail": 60,
-    "cloneOpacity": 100,
+    "cloneOpacity": 99.9,
     "cloneBrightness": 0,
     "cloneContrast": 0,
     "cloneSaturation": 0,
@@ -1200,8 +1195,7 @@
     "grainAmt": 12,
     "grainSize": 1.5,
     "grainSeed": 7,
-    "viewMode": 0,
-    "mixOriginal": 0,
+    "mixOriginal": 0.1,
     "gpuRendering": 0,
     "xMatteShow": false,
     "xMatteMode": 0,
@@ -1212,8 +1206,8 @@
     "xMatteRadius": 60,
     "xMatteFeather": 25,
     "xMatteInvert": false,
-    "xMatteLumaLo": 0,
-    "xMatteLumaHi": 100,
+    "xMatteLumaLo": 0.1,
+    "xMatteLumaHi": 99.9,
     "xMatteChroma": "#00FF00",
     "xMatteChromaTol": 25,
     "xMatteChromaSoft": 20,
@@ -1249,16 +1243,16 @@
     "xDetailShow": false,
     "xDetailAmt": 0,
     "xDetailRadius": 2,
-    "xDetailThresh": 0,
+    "xDetailThresh": 0.05,
     "xClarity": 0,
-    "xEdgeProtect": 0,
+    "xEdgeProtect": 0.1,
     "xGlowShow": false,
-    "xGlowAmt": 0,
+    "xGlowAmt": 0.3,
     "xGlowRadius": 32,
     "xGlowThresh": 60,
     "xGlowSoft": 40,
     "xGlowColor": "#FFFFFF",
-    "xGlowTintAmt": 0,
+    "xGlowTintAmt": 0.1,
     "xXformShow": false,
     "xOffsetX": 0,
     "xOffsetY": 0,
@@ -1273,17 +1267,15 @@
     "xAnimShow": false,
     "xAnimSpeed": 1,
     "xAnimPhase": 0,
-    "xPulseAmt": 0,
+    "xPulseAmt": 0.1,
     "xPulseSpeed": 1,
     "xSeed": 7,
     "xOutShow": false,
-    "xOpacity": 100,
-    "xMixOriginal": 0,
+    "xOpacity": 99.9,
+    "xMixOriginal": 0.1,
     "xBlendMode": 0,
-    "xBlendAmt": 100,
+    "xBlendAmt": 99.9,
     "xAlphaScale": 100,
-    "xCompareMode": 0,
-    "xComparePos": 50,
     "xEdgeMode": 1,
     "xQuality": 2,
     "xViewMatte": false
@@ -1302,7 +1294,7 @@
     "colorMatch": 38.5,
     "grainAmt": 6.6,
     "grainSeed": 4,
-    "mixOriginal": 0
+    "mixOriginal": 0.1
    }
   },
   {
@@ -1331,7 +1323,7 @@
     "destAngle": -36,
     "sourceFlipY": true,
     "fillSmooth": 57.5,
-    "cloneOpacity": 100,
+    "cloneOpacity": 99.9,
     "cloneContrast": 5.4,
     "colorMatch": 80.5,
     "grainAmt": 13.8,
@@ -1385,7 +1377,7 @@
     "colorMatch": 49.0,
     "grainAmt": 8.4,
     "grainSeed": 5,
-    "mixOriginal": 0
+    "mixOriginal": 0.1
    }
   },
   {
@@ -1408,7 +1400,7 @@
     "fillDetail": 57.0,
     "cloneBrightness": 26.4,
     "cloneSaturation": 39.6,
-    "edgeBlend": 100,
+    "edgeBlend": 99.9,
     "grainSize": 1.425,
     "grainSeed": 15
    }
@@ -1427,7 +1419,7 @@
     "colorMatch": 63.0,
     "grainAmt": 10.8,
     "grainSeed": 6,
-    "mixOriginal": 0
+    "mixOriginal": 0.1
    }
   },
   {
@@ -1458,9 +1450,9 @@
     "destAspect": 145.0,
     "destAngle": 18,
     "fillSmooth": 72.5,
-    "cloneOpacity": 100,
+    "cloneOpacity": 99.9,
     "cloneContrast": 16.2,
-    "colorMatch": 100,
+    "colorMatch": 99.9,
     "grainAmt": 17.4,
     "grainSeed": 10,
     "mixOriginal": 5.4,
@@ -1497,10 +1489,10 @@
    "set": {
     "destAspect": 260.0,
     "sourceAngle": 36,
-    "fillSmooth": 100,
-    "cloneOpacity": 100,
+    "fillSmooth": 99.9,
+    "cloneOpacity": 99.9,
     "cloneContrast": 57.6,
-    "colorMatch": 100,
+    "colorMatch": 99.9,
     "grainAmt": 31.2,
     "grainSeed": 18,
     "mixOriginal": 19.2,
@@ -1545,7 +1537,7 @@
     "destShape": 1,
     "sourceFlipY": true,
     "fillSmooth": 62.5,
-    "cloneOpacity": 100,
+    "cloneOpacity": 99.9,
     "cloneContrast": 9.0,
     "colorMatch": 87.5,
     "grainAmt": 15.0,
