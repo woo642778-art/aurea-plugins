@@ -232,6 +232,96 @@ vec2 cx_vel_dir(vec2 q_home_px, vec2 q_rand, float q_type,
                                    + q_radial * 0.45);
     return normalize(q_rand * 2.0 - 1.0 + vec2(1e-4));
 }
+
+float cx_hash1(float q_n) {
+    vec2 q_p = fract(vec2(q_n) * vec2(0.1031, 0.1030));
+    q_p += dot(q_p, q_p.yx + 33.33);
+    return fract((q_p.x + q_p.y) * q_p.x);
+}
+// 512 additive glow sprites: continuous emitter at Center of Velocity,
+// ballistic gravity, sinusoidal turbulence, velocity streaks. Colour is
+// sampled from the layer so the burst carries the image's palette.
+vec3 cx_sprites(vec2 q_uv, float q_scatter_k) {
+    if (q_scatter_k <= 0.001) return vec3(0.0);
+    vec2 q_px = fx_px(q_uv);
+    vec2 q_emit = fx_px(centerOfVelocity);
+    float q_seed = extPartOn > 0.5 ? float(extSeedPart) : 9.0;
+    float q_glow = extPartOn > 0.5 ? extGlowAmtPart * 0.01 : 0.9;
+    float q_trail_k = extPartOn > 0.5 ? extTrailAmt * 0.01 : 0.35;
+    vec3 q_sum = vec3(0.0);
+    float q_time = aurea.time.x + (extPartOn > 0.5 ? extTimePhase : 0.0);
+    for (int q_i = 0; q_i < 512; ++q_i) {
+        float q_id = float(q_i) + q_seed * 131.0;
+        float q_h1 = cx_hash1(q_id * 1.13);
+        float q_h2 = cx_hash1(q_id * 2.71 + 17.0);
+        float q_h3 = cx_hash1(q_id * 4.37 + 43.0);
+        float q_h4 = cx_hash1(q_id * 6.91 + 71.0);
+        float q_life = mix(1.6, 3.4, q_h3);
+        float q_age01 = fract(q_time / q_life + q_h1 * 7.0);
+        float q_age = q_age01 * q_life;
+        // Initial velocity: radial burst biased by Velocity Type/Angle.
+        float q_ang = q_h2 * 6.2831853;
+        vec2 q_dir = vec2(cos(q_ang), sin(q_ang));
+        int q_vt = int(floor(velocityType + 0.5));
+        if (q_vt == 1) q_dir = normalize(fx_dir(velocityAngle)
+                                         + q_dir * velocityVariance * 0.012);
+        else if (q_vt == 4) q_dir = normalize(vec2(-q_dir.y, q_dir.x)
+                                              + q_dir * 0.4);
+        else if (q_vt == 5) q_dir = normalize(vec2(q_dir.y, -q_dir.x)
+                                              + q_dir * 0.4);
+        else if (q_vt == 2) q_dir = -q_dir;
+        float q_speed = movementSpeed * mix(0.35, 1.25,
+                            mix(0.7, q_h4, velocityVariance * 0.01)) * 1.5;
+        vec2 q_vel = q_dir * q_speed;
+        vec2 q_grav = fx_dir(gravityAngle) * gravity * 1.6;
+        if (extPartOn > 0.5) q_grav += vec2(extWindX, extWindY) * 0.8;
+        float q_drag = exp(-q_age * (extPartOn > 0.5
+                                     ? extDrag * 0.012 : 0.25));
+        vec2 q_pos = q_emit + q_vel * q_age * (0.35 + 0.65 * q_drag)
+                   + 0.5 * q_grav * q_age * q_age * 0.45;
+        // Turbulence: two counter-rotating sine fields, grows with age.
+        float q_turb = (14.0 + velocityVariance * 0.35) * q_age01;
+        q_pos += vec2(sin(q_pos.y * 0.021 + q_time * 2.1 + q_h1 * 40.0),
+                      cos(q_pos.x * 0.019 - q_time * 1.7 + q_h2 * 40.0))
+               * q_turb;
+        vec2 q_rel = q_px - q_pos;
+        float q_size = (2.0 + q_h3 * 5.0) * particleSize * 0.01
+                     * (1.0 + (q_h4 - 0.5) * sizeVariance * 0.02);
+        float q_glow_r = q_size * (2.6 + q_glow * 2.2);
+        float q_trail_len = q_trail_k * (30.0 + q_speed * 0.22);
+        float q_reach = q_glow_r + q_trail_len;
+        if (dot(q_rel, q_rel) > q_reach * q_reach) continue;
+        float q_fade = smoothstep(0.0, 0.08, q_age01)
+                     * pow(1.0 - q_age01, 1.4);
+        float q_d2 = dot(q_rel, q_rel);
+        float q_core = exp(-q_d2 / max(q_size * q_size, 0.25));
+        float q_halo = exp(-q_d2 / max(q_glow_r * q_glow_r, 1.0))
+                     * 0.5 * q_glow;
+        // Streak behind the particle along its velocity.
+        vec2 q_vdir = normalize(q_vel + q_grav * q_age + vec2(1e-4));
+        float q_along = dot(-q_rel, q_vdir);
+        float q_perp = dot(q_rel, vec2(-q_vdir.y, q_vdir.x));
+        float q_streak = exp(-q_perp * q_perp
+                             / max(q_size * q_size * 0.6, 0.25))
+                       * exp(-max(q_along, 0.0)
+                             / max(q_trail_len, 1.0))
+                       * step(0.0, q_along) * q_trail_k * 0.8;
+        // Colour from the layer near the emitter, lit and tinted.
+        vec2 q_home_uv = centerOfVelocity
+            + (vec2(q_h1, q_h4) - 0.5) * 0.75;
+        vec4 q_tex = fx_src(clamp(q_home_uv, vec2(0.001), vec2(0.999)));
+        vec3 q_col = fx_straight(q_tex).rgb * q_tex.a
+                   + lightColor.rgb * (1.0 - q_tex.a) * 0.85;
+        q_col *= 0.8 + light * 0.012;
+        if (extPartOn > 0.5)
+            q_col = mix(q_col, q_col * extTintPart.rgb * 1.6,
+                        extTintAmtPart * 0.01);
+        q_sum += q_col * (q_core * 1.6 + q_halo + q_streak)
+               * q_fade * q_scatter_k;
+    }
+    return q_sum * (opacity * 0.01);
+}
+
 vec4 aurea_main(vec2 uv) {
     float q_scatter = scatter;
     if (automateScatter > 0.5) {
@@ -246,9 +336,8 @@ vec4 aurea_main(vec2 uv) {
     }
     float q_px_mult = particleX < 0.5 ? 1.0 : particleX < 1.5 ? 2.0
                     : particleX < 2.5 ? 4.0 : particleX < 3.5 ? 8.0 : 16.0;
-    float q_cell_px = clamp(900.0 / max(gridSpacing * q_px_mult, 1.0),
-                            3.0, 90.0);
-    q_cell_px *= 100.0 / max(density, 1.0);
+    float q_cell_px = clamp(gridSpacing * 100.0 / max(density, 1.0)
+                            / sqrt(q_px_mult), 4.0, 160.0);
     vec2 q_cell = vec2(q_cell_px, q_cell_px * 100.0 / max(xyRatio, 1.0));
     vec2 q_px = fx_px(uv);
     // Explosion easing on scatter amount.
@@ -258,11 +347,15 @@ vec4 aurea_main(vec2 uv) {
                  : q_ex == 1 ? 1.0 - exp(-q_s * 1.5)
                  : q_ex == 2 ? min(q_s, 1.6)
                  : q_ex == 3 ? q_s * q_s * 0.8 : q_s * q_s * 1.4;
-    float q_travel = q_ease * movementSpeed * 1.4;
+    float q_travel = q_ease * movementSpeed * 0.6;
     vec4 q_acc = vec4(0.0);
-    // Gather particles from neighbouring cells (inverse mapping approx).
-    for (int q_gy = -2; q_gy <= 2; ++q_gy)
-    for (int q_gx = -2; q_gx <= 2; ++q_gx) {
+    // Gather shards from neighbouring cells; the search radius grows
+    // with the displacement so scattered shards are not lost.
+    float q_disp = q_travel + abs(gravity) * 0.3 + q_cell_px;
+    int q_rad = int(clamp(ceil(q_disp / max(q_cell_px, 1.0)), 2.0, 4.0));
+    for (int q_gy = -4; q_gy <= 4; ++q_gy)
+    for (int q_gx = -4; q_gx <= 4; ++q_gx) {
+        if (abs(q_gx) > q_rad || abs(q_gy) > q_rad) continue;
         vec2 q_id = floor(q_px / q_cell) + vec2(float(q_gx), float(q_gy));
         vec2 q_home = (q_id + 0.5) * q_cell;
         float q_seed = extPartOn > 0.5 ? float(extSeedPart) : 9.0;
@@ -300,7 +393,7 @@ vec4 aurea_main(vec2 uv) {
         vec2 q_gdir = cx_vel_dir(q_home, q_rand2, gravityType,
                                  centerOfGravity, gravityAngle);
         float q_drag = extPartOn > 0.5 ? 1.0 - extDrag * 0.004 : 0.92;
-        q_pos += q_gdir * gravity * q_ease * q_ease * 0.55 * q_drag
+        q_pos += q_gdir * gravity * q_ease * q_ease * 0.3 * q_drag
                * q_wipe_k;
         if (extPartOn > 0.5)
             q_pos += vec2(extWindX, extWindY) * q_ease * q_wipe_k;
@@ -388,6 +481,10 @@ vec4 aurea_main(vec2 uv) {
     vec3 q_col = q_acc.rgb / max(q_acc.a, 1e-5);
     if (extPartOn > 0.5 && extGlowAmtPart > 0.01)
         q_col += q_col * extGlowAmtPart * 0.01 * 0.5 * q_a;
+    // Additive glow sprites over the shards.
+    vec3 q_spr = cx_sprites(uv, clamp(q_scatter / 140.0, 0.0, 1.0));
+    q_col += q_spr;
+    q_a = max(q_a, clamp(fx_luma(q_spr) * 1.4, 0.0, 1.0));
     if (q_scatter <= 0.0 && scatterWipe < 0.5) {
         // Intact image at zero scatter (original default behaviour).
         vec4 q_src = fx_src(uv);

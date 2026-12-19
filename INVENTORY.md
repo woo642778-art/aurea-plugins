@@ -110,3 +110,5 @@ DigiEffects/IgnitePro/OLM/Omino 46, 작은 벤더 56, AutoKroma/Mocha/CC Rain·S
 1000개 불가), 원본 컨트롤 세트 완비 우선 + visible_if 확장 섹션.
 AEP 매핑 docs/aep/*.json (matchName 공개 검증된 것만 기록, 나머지는
 샘플 AEP 필요). 번들 39개 Drive 교체 완료.
+
+> ⚠️ 2026-12-19 quality rebuild (flare/glow, particles, other families): plugin folders edited directly; generators in tools/batches/ NOT synced. Regenerating will revert rebuilds. Re-run tools/fix_install_failures.py after any regeneration.

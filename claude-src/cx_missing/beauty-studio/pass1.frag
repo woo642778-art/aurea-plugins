@@ -156,41 +156,75 @@ vec3 sx_tone(vec3 q_c, float q_black, float q_white, float q_gamma) {
 
 
 
-// V3 core: skin-matte isolation + 5-level detail smoothing (own maths).
+float b3_skin(vec3 lin, float sens) {
+    // YCbCr skin locus: rotated ellipse along the Cb/Cr line skin tones
+    // follow across depth (own fit, sRGB space). No face detection.
+    vec3 s = fx_srgb(clamp(lin, 0.0, 1.0));
+    float y = dot(s, vec3(0.299, 0.587, 0.114));
+    vec2 cbcr = vec2((s.b - y) * 0.564, (s.r - y) * 0.713);
+    vec2 d = cbcr - vec2(-0.075, 0.095);
+    vec2 q = vec2(dot(d, vec2(-0.6, 0.8)), dot(d, vec2(-0.8, -0.6)))
+             / (vec2(0.082, 0.034) * sens);
+    float m = exp(-dot(q, q) * 1.25);
+    float sat = max(s.r, max(s.g, s.b)) - min(s.r, min(s.g, s.b));
+    m *= smoothstep(0.025, 0.09, sat) * (1.0 - smoothstep(0.58, 0.82, sat));
+    m *= smoothstep(0.035, 0.15, y) * (1.0 - smoothstep(0.93, 1.02, y));
+    // Lip / eye guard: saturated red-pink and neutral dark/bright are
+    // not skin even when their chroma lands near the ellipse.
+    float lip = smoothstep(0.14, 0.22, cbcr.y) * smoothstep(0.30, 0.55, sat);
+    float neutral = (1.0 - smoothstep(0.05, 0.13, sat))
+                  * (smoothstep(0.75, 0.95, y) + (1.0 - smoothstep(0.05, 0.18, y)));
+    m *= 1.0 - clamp(lip * 0.9 + neutral * 0.8, 0.0, 1.0);
+    return clamp(m, 0.0, 1.0);
+}
+
+// V3 core: YCbCr skin matte + 5-band frequency separation (own maths).
 vec4 sx_core(vec2 uv) {
     float t = aurea.time.x * animSpeed + timePhase;
     vec2 asp = vec2(aurea.region.z / max(aurea.region.w, 1.0), 1.0);
     vec2 pc = (uv - centerPt) * asp;
     vec4 src = sx_srcS(uv);
     float lum = sx_lum(src.rgb);
-    // Skin isolation matte: warm-hue / moderate-saturation colour key.
-    vec3 hsv = fx_rgb2hsv(max(src.rgb, vec3(0.0)));
-    float hueD = abs(fract(hsv.x - 0.065 + 0.5) - 0.5) * 2.0;
-    float skin = (1.0 - smoothstep(0.05, 0.22, hueD))
-               * smoothstep(0.06, 0.28, hsv.y)
-               * (1.0 - smoothstep(0.55, 0.9, hsv.y))
-               * smoothstep(0.05, 0.3, hsv.z);
+    // Skin isolation matte: YCbCr ellipse with lip/eye guard.
+    float skin = b3_skin(src.rgb, 1.0);
     float e = sx_edge(uv, 2.0);
     skin *= 1.0 - smoothstep(threshold, threshold + softness, e * 3.0) * s2;
     float master = clamp(masterAmount / 100.0, 0.0, 2.0) * clamp(s3, 0.0, 1.0);
     float ds = max(detailScale / 100.0, 0.05) * s1;
-    vec3 c = src.rgb;
     float levels = detailsLevel + 1.0;
     float wts[5];
     wts[0] = smoothSmallest; wts[1] = smoothSmall; wts[2] = smoothMedium;
     wts[3] = smoothLarge; wts[4] = smoothLargest;
+    // Frequency separation: 5 blur bands, each attenuated by its own
+    // Smooth control inside the skin matte. The finest band (pores)
+    // is kept most; mid bands (blemishes, blotch) go first. Outside
+    // skin every band is kept, so hair/eyes/background stay sharp.
+    vec3 bl[5];
     for (int i = 0; i < 5; ++i) {
-        if (float(i) >= levels) break;
         float r = radius * 0.08 * ds * pow(2.0, float(i)) + 1.0;
-        vec3 bl = fx_straight(fx_blur_src(uv, r, 24)).rgb;
-        float w = clamp(wts[i] / 100.0, 0.0, 1.0) * master * skin;
-        c = mix(c, bl, clamp(w, 0.0, 0.92));
+        bl[i] = fx_straight(fx_blur_src(uv, r, 16)).rgb;
     }
-    // Preserve contrast: restore source local luma contrast.
-    vec3 wide = fx_straight(fx_blur_src(uv, radius * 0.6 * ds + 2.0, 24)).rgb;
+    vec3 c = bl[4];
+    vec3 prev = src.rgb;
+    for (int i = 0; i < 5; ++i) {
+        vec3 band = (i == 4) ? (bl[3] - bl[4]) : (prev - bl[i]);
+        if (i < 4) prev = bl[i];
+        float amt = (float(i) < levels) ? clamp(wts[i] / 100.0, 0.0, 1.0)
+                                        : 0.0;
+        float bandK = (i == 0) ? 0.38 : 0.88;
+        float keep = 1.0 - amt * master * skin * bandK;
+        c += band * clamp(keep, 0.06, 1.0);
+    }
+    // Chroma evening inside skin (luma texture untouched).
+    float cL = sx_lum(c);
+    c = vec3(cL) + mix(c - vec3(cL), bl[4] - vec3(sx_lum(bl[4])),
+                       skin * master * 0.45);
+    // Preserve contrast: restore local LUMA contrast only, so it
+    // does not re-inject the colour blemishes just removed.
+    vec3 wide = bl[4];
     float pcAmt = preserveContrast / 100.0;
-    c += (src.rgb - wide) * pcAmt * skin * 0.7;
-    c += (src.rgb - wide) * s4 * 0.5;
+    c += vec3(sx_lum(src.rgb - wide)) * pcAmt * skin * 0.38;
+    c += vec3(sx_lum(src.rgb - wide)) * s4 * 0.3;
     // Colour correction group (optionally confined to skin mask).
     if (colorCorrectionOn > 0.5) {
         vec3 cc = c * (1.0 + ccBrightness / 100.0);

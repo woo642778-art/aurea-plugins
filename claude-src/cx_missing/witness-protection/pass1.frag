@@ -179,18 +179,48 @@ vec3 cxv3_apply(vec3 q_base, vec3 q_top, float q_mode, float q_mix) {
 }
 float cxv3_time() { return aurea.time.x * xAnimSpeed + xAnimPhase; }
 
+float cxv3_region_mask(vec2 uv, vec2 ctr, float radPx, float soft) {
+    vec2 d = fx_px(uv - ctr);
+    vec2 ell = d / max(vec2(radPx * (1.0 + stretchDirection / 100.0),
+                            radPx * (1.0 - stretchDirection / 200.0)), vec2(1.0));
+    return 1.0 - smoothstep(1.0 - soft, 1.0 + soft * 0.3, length(ell));
+}
 vec4 cxv3_core(vec2 uv) {
     vec4 orig = cxv3_straight(uv);
-    vec2 ctr = trackerCenter + fx_uv(vec2(offsetX, offsetY));
-    if (trackOnTheFly > 0.5) ctr += vec2(sin(aurea.time.x * 0.7), cos(aurea.time.x * 0.53)) * 0.012;
-    vec2 d = fx_px(uv - ctr);
-    float aspect = aurea.region.z / max(aurea.region.w, 1.0);
+    // manual tracking points: keyframe/blend between two centres
+    vec2 ctr = mix(trackerCenter, trackPointB, clamp(trackBlend / 100.0, 0.0, 1.0))
+             + fx_uv(vec2(offsetX, offsetY));
+    if (trackOnTheFly > 0.5) {
+        // honest block-match: search the current frame around the tracker
+        // centre for the patch that was there in the history frame
+        vec2 bestShift = vec2(0.0); float bestErr = 1e9;
+        for (int ci = 0; ci < 9; ++ci) {
+            vec2 cand = ci == 0 ? vec2(0.0)
+                : ci == 1 ? vec2(10.0, 0.0) : ci == 2 ? vec2(-10.0, 0.0)
+                : ci == 3 ? vec2(0.0, 10.0) : ci == 4 ? vec2(0.0, -10.0)
+                : ci == 5 ? vec2(7.0, 7.0) : ci == 6 ? vec2(-7.0, 7.0)
+                : ci == 7 ? vec2(7.0, -7.0) : vec2(-7.0, -7.0);
+            float err = 0.0;
+            for (int pi = 0; pi < 5; ++pi) {
+                vec2 po = pi == 0 ? vec2(0.0)
+                    : pi == 1 ? vec2(6.0, 0.0) : pi == 2 ? vec2(-6.0, 0.0)
+                    : pi == 3 ? vec2(0.0, 6.0) : vec2(0.0, -6.0);
+                vec3 cur = fx_straight(fx_src(ctr + fx_uv(po + cand))).rgb;
+                vec3 prev = fx_straight(textureLod(aurea_history,
+                                    ctr + fx_uv(po), 0.0)).rgb;
+                err += length(cur - prev);
+            }
+            if (err < bestErr) { bestErr = err; bestShift = cand; }
+        }
+        if (bestErr < 1.2) ctr += fx_uv(bestShift);
+    }
     float radPx = regionRadius / 100.0 * aurea.region.w * 0.5;
     if (trackOnTheFly > 0.5) radPx = mix(radPx, targetSize / 100.0 * aurea.region.w * 0.5, 0.35);
-    vec2 ell = d / max(vec2(radPx * (1.0 + stretchDirection / 100.0), radPx * (1.0 - stretchDirection / 200.0)), vec2(1.0));
-    float dist = length(ell);
     float soft = max(softness / 100.0, 0.01);
-    float mask = 1.0 - smoothstep(1.0 - soft, 1.0 + soft * 0.3, dist);
+    float mask = cxv3_region_mask(uv, ctr, radPx, soft);
+    if (region2Enable > 0.5)
+        mask = max(mask, cxv3_region_mask(uv, region2Center,
+                     region2Radius / 100.0 * aurea.region.w * 0.5, soft));
     if (invertMask > 0.5) mask = 1.0 - mask;
     int vm = int(floor(viewMask + 0.5));
     if (vm == 1) return vec4(vec3(mask), 1.0);
@@ -200,14 +230,22 @@ vec4 cxv3_core(vec2 uv) {
     int m = int(floor(effectMethod + 0.5));
     float amt = amountBrightness;
     if (m == 0) {
-        effected = fx_straight(cxv3_blur(uv, max(amt, 0.0) * 0.6));
+        float br = max(amt, 0.0) * 0.6;
+        effected = fx_straight(mix(cxv3_blur(uv, br),
+                                   cxv3_blur(uv, br * 2.4), 0.45));
     } else if (m == 1) {
         float cell = exp2(clamp(amt / 12.0, 1.0, 7.0));
         vec2 cellId = floor(fx_px(uv) / cell);
         vec2 scrambleOff = (fx_hash2(cellId + float(seed)) - 0.5) * cell * (contrastScramble / 25.0);
         vec2 cellUv = (cellId * cell + cell * 0.5 + scrambleOff) / aurea.region.zw;
-        effected = cxv3_straight(cellUv);
-        effected = fx_straight(cxv3_blur(cellUv, cell * 0.22));
+        // true cell average (4 sub-samples) so faces do not leak detail
+        vec4 acc = vec4(0.0);
+        for (int si = 0; si < 4; ++si) {
+            vec2 so = vec2(mod(float(si), 2.0) - 0.5,
+                           floor(float(si) / 2.0) - 0.5) * cell * 0.5;
+            acc += cxv3_straight(cellUv + fx_uv(so));
+        }
+        effected = acc / 4.0;
     } else if (m == 2) {
         effected.rgb = (orig.rgb - 0.18) * (1.0 + contrastScramble / 100.0) + 0.18;
         effected.rgb *= 1.0 + amt / 100.0;

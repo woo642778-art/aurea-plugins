@@ -157,13 +157,13 @@ vec3 ze_ycbcr2rgb(vec3 q_c) {
 }
 float ze_gate() {
     if (alwaysOn > 0.5) return glitchAmount * 0.01;
-    float q_t = (aurea.time.x + timeOffset) * max(speed, 0.001);
+    float q_t = (aurea.time.x + timeOffset) * max(speed, 0.001) + 0.37;
     float q_cycle = floor(q_t);
     float q_f = fract(q_t);
     float q_on = step(fx_hash(vec2(q_cycle, seed * 7.0)),
                       oscillation * 0.01);
     float q_env = smoothstep(0.0, 0.12, q_f) * smoothstep(1.0, 0.55, q_f);
-    return glitchAmount * 0.01 * q_on * max(q_env, 0.15);
+    return glitchAmount * 0.01 * q_on * max(q_env, 0.4);
 }
 float ze_block_frame() {
     return floor((aurea.time.x + timeOffset) * max(blockSpeed, 0.001));

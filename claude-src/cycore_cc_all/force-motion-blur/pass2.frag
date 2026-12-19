@@ -165,6 +165,13 @@ float ob_reflect(float q_x, float q_lo, float q_hi) {
 vec4 ob_effect_main(vec2 uv) {
     vec4 flow = textureLod(fxa, uv, 0.0);
     vec2 vel = (flow.rg - 0.5) * 2.0 * maxVelocity;
+    for (int q_i = 0; q_i < 4; ++q_i) {
+        vec2 q_off = fx_uv(vec2(q_i == 0 ? 6.0 : q_i == 1 ? -6.0 : 0.0,
+                                q_i == 2 ? 6.0 : q_i == 3 ? -6.0 : 0.0));
+        vec2 q_v = (textureLod(fxa, uv + q_off, 0.0).rg - 0.5) * 2.0
+                 * maxVelocity;
+        if (length(q_v) > length(vel)) vel = q_v;
+    }
     float speed = length(vel);
     vel *= min(1.0, blurLimit / max(speed, 1e-4));
     float conf = clamp(flow.b * (1.0 + confidenceBoost * 0.01), 0.0, 1.0);
@@ -175,13 +182,18 @@ vec4 ob_effect_main(vec2 uv) {
     if (vm == 2) return fx_out(vec4(vec3(conf), 1.0));
     float frac = overrideShutterAngle > 0.5 ? shutterAngle / 360.0 : 0.5;
     float phase = shutterPhase / 360.0;
-    int n = int(clamp(float(motionBlurSamples), 2.0, 32.0));
+    // Sample count adapts to shutter travel: long streaks get the
+    // full budget, still areas stay cheap and clean.
+    float q_travel = length(vel) * frac;
+    int n = int(clamp(max(float(motionBlurSamples), q_travel * 1.4),
+                      2.0, 32.0));
     vec4 sum = vec4(0.0); float wsum = 0.0;
     int curve = int(floor(shutterCurve + 0.5));
     for (int i = 0; i < 32; ++i) {
         if (i >= n) break;
         float t01 = (float(i) + 0.5) / float(n);
-        float jit = (fx_hash(vec2(float(i), seed)) - 0.5)
+        float jit = (fx_hash(floor(fx_px(uv))
+                             + vec2(float(i) * 7.1, seed)) - 0.5)
                     * sampleJitter * 0.01 / float(n);
         float tt = clamp(t01 + jit, 0.0, 1.0);
         float shaped = tt;

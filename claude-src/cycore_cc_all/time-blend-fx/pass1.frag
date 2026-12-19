@@ -164,16 +164,19 @@ float ob_reflect(float q_x, float q_lo, float q_hi) {
 }
 vec4 f_history_sample(vec2 uv) {
     vec2 huv = uv - 0.5;
-    huv = fx_rot(huv, radians(feedbackRotate));
+    float q_asp = aurea.region.z / max(aurea.region.w, 1.0);
+    huv.x *= q_asp;
+    huv = fx_rot(huv, -radians(feedbackRotate));
     huv /= max(feedbackZoom * 0.01, 0.2);
-    huv += 0.5 + fx_uv(vec2(driftX, driftY));
+    huv.x /= q_asp;
+    huv += 0.5 - fx_uv(vec2(driftX, driftY));
     vec4 h = textureLod(aurea_history, huv, 0.0);
     if (feedbackBlur > 0.5) {
         vec4 sum = h;
         for (int i = 0; i < 8; ++i) {
             float ang = float(i) * 2.39996323 + fx_hash1(seed);
-            vec2 off = vec2(cos(ang), sin(ang)) * feedbackBlur
-                       / max(aurea.region.z, 1.0);
+            vec2 off = fx_uv(vec2(cos(ang), sin(ang)) * feedbackBlur
+                             * (0.35 + 0.65 * float(i) / 7.0));
             sum += textureLod(aurea_history, huv + off, 0.0);
         }
         h = sum / 9.0;
@@ -185,6 +188,7 @@ vec4 f_transfer(vec4 cur, vec4 hist, float acc) {
     vec4 cs = fx_straight(cur);
     vec4 hs = fx_straight(hist);
     vec3 hcol = hs.rgb * historyBrightness * 0.01;
+    hcol = hcol / (1.0 + max(hcol - vec3(1.0), vec3(0.0)) * 0.6);
     hcol = (hcol - vec3(0.18)) * (historyContrast * 0.01) + vec3(0.18);
     hcol += hcol * trailGlowAmount * 0.01
             * smoothstep(0.45, 1.0, fx_luma(hcol));
@@ -199,7 +203,7 @@ vec4 f_transfer(vec4 cur, vec4 hist, float acc) {
     float ha = hs.a * alphaAccumulation * 0.01;
     vec3 col; float alpha;
     if (mode == 0 || mode == 14) {
-        float k = mode == 14 ? acc : pow(acc, decayCurve);
+        float k = acc;
         col = mix(cs.rgb, hcol, k * ha);
         alpha = mix(cs.a, ha, k);
         if (mode == 0) alpha = max(cs.a, ha * k);
@@ -240,7 +244,8 @@ vec4 ob_effect_main(vec2 uv) {
         return clearTo > 0.5 ? cur : vec4(0.0);
     }
     vec4 hist = f_history_sample(uv);
-    float acc = pow(accumulation * 0.01, decayCurve);
+    float acc = pow(clamp(accumulation * 0.01, 0.0, 0.99), decayCurve);
+    if (hist.a < 0.004 && fx_luma(hist.rgb) < 0.004) acc = 0.0;
     vec4 cs = fx_straight(cur);
     vec4 hs = fx_straight(hist);
     float diff = length(cs.rgb - hs.rgb) + abs(cs.a - hs.a);

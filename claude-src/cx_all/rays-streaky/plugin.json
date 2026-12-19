@@ -1,1499 +1,1499 @@
 {
- "aureaPlugin": 3.1,
- "id": "community.borisfx-continuum.rays-streaky",
- "version": "3.0.0",
- "author": "aurea-plugins (independent implementation)",
- "name": {
-  "en": "BCC Rays Streaky",
-  "pt-BR": "BCC Rays Streaky"
- },
- "description": {
-  "en": "Streaky volumetric light rays spreading from a source point, with strings/shimmer texture. Independent counterpart of the Boris FX Continuum filter \"BCC Rays Streaky\" for AUREA, written from scratch. Not affiliated with or endorsed by Boris FX.",
-  "pt-BR": "Streaky volumetric light rays spreading from a source point, with strings/shimmer texture. Equivalente independente do filtro \"BCC Rays Streaky\" do Boris FX Continuum para o AUREA, escrito do zero. Sem vinculo com a Boris FX."
- },
- "category": "BCC Lights",
- "kind": "shader",
- "params": [
-  {
-   "id": "lightSource",
-   "type": "point",
-   "label": "Light Source",
-   "default": [
-    0.5,
-    0.42
-   ]
-  },
-  {
-   "id": "intensity",
-   "type": "float",
-   "label": "Intensity",
-   "default": 90,
-   "min": 0,
-   "max": 300
-  },
-  {
-   "id": "rayLength",
-   "type": "float",
-   "label": "Ray Length",
-   "default": 120,
-   "min": 0,
-   "max": 500
-  },
-  {
-   "id": "rayStyle",
-   "type": "enum",
-   "label": "Ray Style",
-   "options": [
-    "Detailed",
-    "Fat"
-   ],
-   "default": 0
-  },
-  {
-   "id": "look",
-   "type": "enum",
-   "label": "Look",
-   "options": [
-    "Default",
-    "Custom",
-    "Extended 1",
-    "Extended 2",
-    "Extended Bloom",
-    "Extend and Contract",
-    "Tight",
-    "Tight and Extend",
-    "Tight Bloom"
-   ],
-   "default": 0
-  },
-  {
-   "id": "extendRays",
-   "type": "float",
-   "label": "Extend Rays",
-   "default": 50,
-   "min": 0,
-   "max": 100,
-   "visible_if": {
-    "param": "look",
-    "equals": 1
-   }
-  },
-  {
-   "id": "contractRays",
-   "type": "float",
-   "label": "Contract Rays",
-   "default": 20,
-   "min": 0,
-   "max": 100,
-   "visible_if": {
-    "param": "look",
-    "equals": 1
-   }
-  },
-  {
-   "id": "holdoutRadius",
-   "type": "float",
-   "label": "Holdout Radius",
-   "default": 10,
-   "min": -100,
-   "max": 300,
-   "visible_if": {
-    "param": "look",
-    "equals": 1
-   }
-  },
-  {
-   "id": "colorMode",
-   "type": "enum",
-   "label": "Color",
-   "options": [
-    "Colorize",
-    "Image",
-    "Light Matte",
-    "Inverse Light Matte",
-    "Alpha",
-    "View Source"
-   ],
-   "default": 1
-  },
-  {
-   "id": "colorSourceLayer",
-   "type": "layerImage",
-   "label": "Color Source Layer"
-  },
-  {
-   "id": "colorPreset",
-   "type": "enum",
-   "label": "Color Preset",
-   "options": [
-    "Warm",
-    "Cool",
-    "Sunset",
-    "Rainbow",
-    "Mono",
-    "Custom Gradient"
-   ],
-   "default": 0
-  },
-  {
-   "id": "gradient",
-   "type": "gradient",
-   "label": "Gradient"
-  },
-  {
-   "id": "applyMode",
-   "type": "enum",
-   "label": "Apply Mode",
-   "options": [
-    "Normal",
-    "Add",
-    "Subtract",
-    "Multiply",
-    "Screen",
-    "Overlay",
-    "Soft Light",
-    "Hard Light",
-    "Vivid Light",
-    "Linear Light",
-    "Pin Light",
-    "Hard Mix",
-    "Darken",
-    "Lighten",
-    "Difference",
-    "Exclusion",
-    "Hue",
-    "Saturation",
-    "Color",
-    "Luminosity",
-    "Divide",
-    "Color Dodge",
-    "Color Burn",
-    "Linear Dodge",
-    "Linear Burn",
-    "Darker Color",
-    "Lighter Color"
-   ],
-   "default": 4
-  },
-  {
-   "id": "sourceThreshold",
-   "type": "float",
-   "label": "Source Threshold",
-   "default": 25,
-   "min": 0,
-   "max": 100
-  },
-  {
-   "id": "lightThreshold",
-   "type": "float",
-   "label": "Light Threshold",
-   "default": 10,
-   "min": 0,
-   "max": 100
-  },
-  {
-   "id": "sourceOpacity",
-   "type": "float",
-   "label": "Source Opacity",
-   "default": 100,
-   "min": 0,
-   "max": 100
-  },
-  {
-   "id": "lightOpacity",
-   "type": "float",
-   "label": "Light Opacity",
-   "default": 100,
-   "min": 0,
-   "max": 300
-  },
-  {
-   "id": "reduceFlicker",
-   "type": "enum",
-   "label": "Reduce Flicker",
-   "options": [
-    "Off",
-    "1-2-1",
-    "2-3-2",
-    "1-1-1"
-   ],
-   "default": 0
-  },
-  {
-   "id": "mixWithOriginal",
-   "type": "float",
-   "label": "Mix with Original",
-   "default": 0,
-   "min": 0,
-   "max": 100
-  },
-  {
-   "id": "lightFrom",
-   "type": "enum",
-   "label": "Light From",
-   "options": [
-    "Luma",
-    "Red",
-    "Green",
-    "Blue",
-    "Luma Inverse",
-    "Unmultiplied Luma",
-    "Alpha",
-    "Luma Cartoon Edges",
-    "Alpha Cartoon Edges",
-    "Luma Edges",
-    "Alpha Edges",
-    "PixelChooser"
-   ],
-   "default": 0
-  },
-  {
-   "id": "thicknessIntensity",
-   "type": "float",
-   "label": "Thickness/Intensity",
-   "default": 50,
-   "min": 0,
-   "max": 100
-  },
-  {
-   "id": "smoothDetails",
-   "type": "float",
-   "label": "Smooth Details",
-   "default": 30,
-   "min": 0,
-   "max": 100
-  },
-  {
-   "id": "edgeBloom",
-   "type": "float",
-   "label": "Edge Bloom",
-   "default": 30,
-   "min": 0,
-   "max": 100
-  },
-  {
-   "id": "cartoonThreshold",
-   "type": "float",
-   "label": "Cartoon Threshold",
-   "default": 50,
-   "min": 0,
-   "max": 100
-  },
-  {
-   "id": "edgeFloor",
-   "type": "float",
-   "label": "Edge Floor",
-   "default": 20,
-   "min": 0,
-   "max": 100
-  },
-  {
-   "id": "textureMode",
-   "type": "enum",
-   "label": "Texture",
-   "options": [
-    "Strings",
-    "Contracted Strings",
-    "Shimmer",
-    "Shimmer and Strings",
-    "Shimmer and Contracted Strings",
-    "Off"
-   ],
-   "default": 3
-  },
-  {
-   "id": "textureIntensity",
-   "type": "float",
-   "label": "Texture Intensity",
-   "default": 60,
-   "min": 0,
-   "max": 100
-  },
-  {
-   "id": "stringiness",
-   "type": "float",
-   "label": "Stringiness",
-   "default": 60,
-   "min": 0,
-   "max": 100
-  },
-  {
-   "id": "stringSoftness",
-   "type": "float",
-   "label": "String Softness",
-   "default": 40,
-   "min": 0,
-   "max": 100
-  },
-  {
-   "id": "stringSeed",
-   "type": "float",
-   "label": "String Seed",
-   "default": 3,
-   "min": 0,
-   "max": 1000
-  },
-  {
-   "id": "stringMorphRate",
-   "type": "float",
-   "label": "String Morph Rate",
-   "default": 30,
-   "min": 0,
-   "max": 100
-  },
-  {
-   "id": "shimmerIntensity",
-   "type": "float",
-   "label": "Shimmer Intensity",
-   "default": 50,
-   "min": 0,
-   "max": 100
-  },
-  {
-   "id": "shimmerDetail",
-   "type": "float",
-   "label": "Shimmer Detail",
-   "default": 50,
-   "min": 0,
-   "max": 100
-  },
-  {
-   "id": "shimmerRotate",
-   "type": "angle",
-   "label": "Shimmer Rotate",
-   "default": 0,
-   "min": -360,
-   "max": 360
-  },
-  {
-   "id": "shimmerSeed",
-   "type": "float",
-   "label": "Shimmer Seed",
-   "default": 5,
-   "min": 0,
-   "max": 1000
-  },
-  {
-   "id": "shimmerMorphRate",
-   "type": "float",
-   "label": "Shimmer Morph Rate",
-   "default": 30,
-   "min": 0,
-   "max": 100
-  },
-  {
-   "id": "expandSource",
-   "type": "float",
-   "label": "Expand Source %",
-   "default": 100,
-   "min": 0,
-   "max": 300
-  },
-  {
-   "id": "pixelChooserTarget",
-   "type": "enum",
-   "label": "PixelChooser Target",
-   "options": [
-    "Light",
-    "Mix",
-    "Source Light",
-    "Attenuation",
-    "Attenuation Boost",
-    "Off"
-   ],
-   "default": 5
-  },
-  {
-   "id": "extRaysOn",
-   "type": "bool",
-   "label": "Ext Rays Section",
-   "default": false
-  },
-  {
-   "id": "extRayColor",
-   "type": "color",
-   "label": "Ext Ray Color",
-   "default": "#FFE6B8",
-   "visible_if": {
-    "param": "extRaysOn",
-    "equals": true
-   }
-  },
-  {
-   "id": "extColorizeAmt",
-   "type": "float",
-   "label": "Ext Colorize Amount (%)",
-   "default": 40,
-   "min": 0,
-   "max": 100,
-   "visible_if": {
-    "param": "extRaysOn",
-    "equals": true
-   }
-  },
-  {
-   "id": "extFlickerAmt",
-   "type": "float",
-   "label": "Ext Flicker Amount (%)",
-   "default": 0,
-   "min": 0,
-   "max": 100,
-   "visible_if": {
-    "param": "extRaysOn",
-    "equals": true
-   }
-  },
-  {
-   "id": "extFlickerSpeedR",
-   "type": "float",
-   "label": "Ext Flicker Speed (Hz)",
-   "default": 7,
-   "min": 0,
-   "max": 30,
-   "visible_if": {
-    "param": "extRaysOn",
-    "equals": true
-   }
-  },
-  {
-   "id": "extRotationSpeedR",
-   "type": "float",
-   "label": "Ext Rotation Speed (deg/s)",
-   "default": 0,
-   "min": -60,
-   "max": 60,
-   "visible_if": {
-    "param": "extRaysOn",
-    "equals": true
-   }
-  },
-  {
-   "id": "extWarmthR",
-   "type": "float",
-   "label": "Ext Warmth (%)",
-   "default": 20,
-   "min": -100,
-   "max": 100,
-   "visible_if": {
-    "param": "extRaysOn",
-    "equals": true
-   }
-  },
-  {
-   "id": "extDiffusionR",
-   "type": "float",
-   "label": "Ext Diffusion (%)",
-   "default": 30,
-   "min": 0,
-   "max": 100,
-   "visible_if": {
-    "param": "extRaysOn",
-    "equals": true
-   }
-  },
-  {
-   "id": "extGlowAmtR",
-   "type": "float",
-   "label": "Ext Glow Amount (%)",
-   "default": 30,
-   "min": 0,
-   "max": 200,
-   "visible_if": {
-    "param": "extRaysOn",
-    "equals": true
-   }
-  },
-  {
-   "id": "extGlowRadiusR",
-   "type": "float",
-   "label": "Ext Glow Radius (px)",
-   "default": 60,
-   "min": 1,
-   "max": 300,
-   "visible_if": {
-    "param": "extRaysOn",
-    "equals": true
-   }
-  },
-  {
-   "id": "extChromaticRays",
-   "type": "float",
-   "label": "Ext Chromatic Rays (px)",
-   "default": 0,
-   "min": -40,
-   "max": 40,
-   "visible_if": {
-    "param": "extRaysOn",
-    "equals": true
-   }
-  },
-  {
-   "id": "extDetailKeepR",
-   "type": "float",
-   "label": "Ext Detail Keep (%)",
-   "default": 60,
-   "min": 0,
-   "max": 100,
-   "visible_if": {
-    "param": "extRaysOn",
-    "equals": true
-   }
-  },
-  {
-   "id": "extRaySteps",
-   "type": "int",
-   "label": "Ext Ray Steps",
-   "default": 28,
-   "min": 8,
-   "max": 48,
-   "visible_if": {
-    "param": "extRaysOn",
-    "equals": true
-   }
-  },
-  {
-   "id": "extDecay",
-   "type": "float",
-   "label": "Ext Decay (%)",
-   "default": 55,
-   "min": 0,
-   "max": 100,
-   "visible_if": {
-    "param": "extRaysOn",
-    "equals": true
-   }
-  },
-  {
-   "id": "extSourceGlow",
-   "type": "float",
-   "label": "Ext Source Glow (%)",
-   "default": 40,
-   "min": 0,
-   "max": 200,
-   "visible_if": {
-    "param": "extRaysOn",
-    "equals": true
-   }
-  },
-  {
-   "id": "extSourceGlowSize",
-   "type": "float",
-   "label": "Ext Source Glow Size (px)",
-   "default": 90,
-   "min": 1,
-   "max": 400,
-   "visible_if": {
-    "param": "extRaysOn",
-    "equals": true
-   }
-  },
-  {
-   "id": "extGradeOn",
-   "type": "bool",
-   "label": "Ext Grade Section",
-   "default": false
-  },
-  {
-   "id": "extBrightness",
-   "type": "float",
-   "label": "Ext Brightness (%)",
-   "default": 100,
-   "min": 0,
-   "max": 300,
-   "visible_if": {
-    "param": "extGradeOn",
-    "equals": true
-   }
-  },
-  {
-   "id": "extContrast",
-   "type": "float",
-   "label": "Ext Contrast (%)",
-   "default": 100,
-   "min": 0,
-   "max": 300,
-   "visible_if": {
-    "param": "extGradeOn",
-    "equals": true
-   }
-  },
-  {
-   "id": "extSaturation",
-   "type": "float",
-   "label": "Ext Saturation (%)",
-   "default": 100,
-   "min": 0,
-   "max": 300,
-   "visible_if": {
-    "param": "extGradeOn",
-    "equals": true
-   }
-  },
-  {
-   "id": "extHue",
-   "type": "angle",
-   "label": "Ext Hue Shift",
-   "default": 0,
-   "min": -360,
-   "max": 360,
-   "visible_if": {
-    "param": "extGradeOn",
-    "equals": true
-   }
-  },
-  {
-   "id": "extGamma",
-   "type": "float",
-   "label": "Ext Gamma",
-   "default": 1,
-   "min": 0.2,
-   "max": 3,
-   "visible_if": {
-    "param": "extGradeOn",
-    "equals": true
-   }
-  },
-  {
-   "id": "extTemperature",
-   "type": "float",
-   "label": "Ext Temperature (%)",
-   "default": 0,
-   "min": -100,
-   "max": 100,
-   "visible_if": {
-    "param": "extGradeOn",
-    "equals": true
-   }
-  },
-  {
-   "id": "extTint",
-   "type": "float",
-   "label": "Ext Tint G-M (%)",
-   "default": 0,
-   "min": -100,
-   "max": 100,
-   "visible_if": {
-    "param": "extGradeOn",
-    "equals": true
-   }
-  },
-  {
-   "id": "extLift",
-   "type": "float",
-   "label": "Ext Lift (%)",
-   "default": 0,
-   "min": -50,
-   "max": 50,
-   "visible_if": {
-    "param": "extGradeOn",
-    "equals": true
-   }
-  },
-  {
-   "id": "extGain",
-   "type": "float",
-   "label": "Ext Gain (%)",
-   "default": 100,
-   "min": 0,
-   "max": 300,
-   "visible_if": {
-    "param": "extGradeOn",
-    "equals": true
-   }
-  },
-  {
-   "id": "extBlackPoint",
-   "type": "float",
-   "label": "Ext Black Point (%)",
-   "default": 0,
-   "min": 0,
-   "max": 90,
-   "visible_if": {
-    "param": "extGradeOn",
-    "equals": true
-   }
-  },
-  {
-   "id": "extWhitePoint",
-   "type": "float",
-   "label": "Ext White Point (%)",
-   "default": 100,
-   "min": 10,
-   "max": 100,
-   "visible_if": {
-    "param": "extGradeOn",
-    "equals": true
-   }
-  },
-  {
-   "id": "extDetailOn",
-   "type": "bool",
-   "label": "Ext Detail Section",
-   "default": false
-  },
-  {
-   "id": "extSharpen",
-   "type": "float",
-   "label": "Ext Sharpen (%)",
-   "default": 0,
-   "min": 0,
-   "max": 300,
-   "visible_if": {
-    "param": "extDetailOn",
-    "equals": true
-   }
-  },
-  {
-   "id": "extSharpenRadius",
-   "type": "float",
-   "label": "Ext Sharpen Radius (px)",
-   "default": 2,
-   "min": 0.5,
-   "max": 24,
-   "visible_if": {
-    "param": "extDetailOn",
-    "equals": true
-   }
-  },
-  {
-   "id": "extSmooth",
-   "type": "float",
-   "label": "Ext Smooth (%)",
-   "default": 0,
-   "min": 0,
-   "max": 100,
-   "visible_if": {
-    "param": "extDetailOn",
-    "equals": true
-   }
-  },
-  {
-   "id": "extEdgeProtect",
-   "type": "float",
-   "label": "Ext Edge Protect (%)",
-   "default": 50,
-   "min": 0,
-   "max": 100,
-   "visible_if": {
-    "param": "extDetailOn",
-    "equals": true
-   }
-  },
-  {
-   "id": "extGlowOn",
-   "type": "bool",
-   "label": "Ext Glow Section",
-   "default": false
-  },
-  {
-   "id": "extGlowAmt",
-   "type": "float",
-   "label": "Ext Glow Amount (%)",
-   "default": 0,
-   "min": 0,
-   "max": 300,
-   "visible_if": {
-    "param": "extGlowOn",
-    "equals": true
-   }
-  },
-  {
-   "id": "extGlowRadius",
-   "type": "float",
-   "label": "Ext Glow Radius (px)",
-   "default": 36,
-   "min": 1,
-   "max": 300,
-   "visible_if": {
-    "param": "extGlowOn",
-    "equals": true
-   }
-  },
-  {
-   "id": "extGlowThreshold",
-   "type": "float",
-   "label": "Ext Glow Threshold (%)",
-   "default": 60,
-   "min": 0,
-   "max": 100,
-   "visible_if": {
-    "param": "extGlowOn",
-    "equals": true
-   }
-  },
-  {
-   "id": "extGlowColor",
-   "type": "color",
-   "label": "Ext Glow Color",
-   "default": "#FFFFFF",
-   "visible_if": {
-    "param": "extGlowOn",
-    "equals": true
-   }
-  },
-  {
-   "id": "extGlowBlend",
-   "type": "enum",
-   "label": "Ext Glow Blend",
-   "options": [
-    "Add",
-    "Screen",
-    "Lighten"
-   ],
-   "default": 0,
-   "visible_if": {
-    "param": "extGlowOn",
-    "equals": true
-   }
-  },
-  {
-   "id": "extGrainOn",
-   "type": "bool",
-   "label": "Ext Grain Section",
-   "default": false
-  },
-  {
-   "id": "extGrainAmt",
-   "type": "float",
-   "label": "Ext Grain Amount (%)",
-   "default": 0,
-   "min": 0,
-   "max": 100,
-   "visible_if": {
-    "param": "extGrainOn",
-    "equals": true
-   }
-  },
-  {
-   "id": "extGrainSize",
-   "type": "float",
-   "label": "Ext Grain Size (px)",
-   "default": 1.5,
-   "min": 0.5,
-   "max": 8,
-   "visible_if": {
-    "param": "extGrainOn",
-    "equals": true
-   }
-  },
-  {
-   "id": "extGrainColor",
-   "type": "float",
-   "label": "Ext Grain Colour (%)",
-   "default": 30,
-   "min": 0,
-   "max": 100,
-   "visible_if": {
-    "param": "extGrainOn",
-    "equals": true
-   }
-  },
-  {
-   "id": "extGrainAnim",
-   "type": "bool",
-   "label": "Ext Animated Grain",
-   "default": true,
-   "visible_if": {
-    "param": "extGrainOn",
-    "equals": true
-   }
-  },
-  {
-   "id": "extSeed",
-   "type": "float",
-   "label": "Ext Random Seed",
-   "default": 7,
-   "min": 0,
-   "max": 1000,
-   "visible_if": {
-    "param": "extGrainOn",
-    "equals": true
-   }
-  },
-  {
-   "id": "extVigOn",
-   "type": "bool",
-   "label": "Ext Vignette Section",
-   "default": false
-  },
-  {
-   "id": "extVigAmt",
-   "type": "float",
-   "label": "Ext Vignette (%)",
-   "default": 0,
-   "min": 0,
-   "max": 100,
-   "visible_if": {
-    "param": "extVigOn",
-    "equals": true
-   }
-  },
-  {
-   "id": "extVigRadius",
-   "type": "float",
-   "label": "Ext Vignette Radius (%)",
-   "default": 68,
-   "min": 5,
-   "max": 150,
-   "visible_if": {
-    "param": "extVigOn",
-    "equals": true
-   }
-  },
-  {
-   "id": "extVigSoft",
-   "type": "float",
-   "label": "Ext Vignette Softness (%)",
-   "default": 45,
-   "min": 0,
-   "max": 100,
-   "visible_if": {
-    "param": "extVigOn",
-    "equals": true
-   }
-  },
-  {
-   "id": "extVigColor",
-   "type": "color",
-   "label": "Ext Vignette Color",
-   "default": "#000000",
-   "visible_if": {
-    "param": "extVigOn",
-    "equals": true
-   }
-  },
-  {
-   "id": "extVigCenter",
-   "type": "point",
-   "label": "Ext Vignette Center",
-   "default": [
-    0.5,
-    0.5
-   ],
-   "visible_if": {
-    "param": "extVigOn",
-    "equals": true
-   }
-  },
-  {
-   "id": "extMaskOn",
-   "type": "bool",
-   "label": "Ext Mask Section",
-   "default": false
-  },
-  {
-   "id": "extMaskMode",
-   "type": "enum",
-   "label": "Ext Mask Mode",
-   "options": [
-    "Ellipse",
-    "Rectangle",
-    "Luma",
-    "Alpha",
-    "Gradient"
-   ],
-   "default": 0,
-   "visible_if": {
-    "param": "extMaskOn",
-    "equals": true
-   }
-  },
-  {
-   "id": "extMaskCenter",
-   "type": "point",
-   "label": "Ext Mask Center",
-   "default": [
-    0.5,
-    0.5
-   ],
-   "visible_if": {
-    "param": "extMaskOn",
-    "equals": true
-   }
-  },
-  {
-   "id": "extMaskSize",
-   "type": "float",
-   "label": "Ext Mask Size (%)",
-   "default": 60,
-   "min": 1,
-   "max": 200,
-   "visible_if": {
-    "param": "extMaskOn",
-    "equals": true
-   }
-  },
-  {
-   "id": "extMaskFeather",
-   "type": "float",
-   "label": "Ext Mask Feather (%)",
-   "default": 25,
-   "min": 0,
-   "max": 100,
-   "visible_if": {
-    "param": "extMaskOn",
-    "equals": true
-   }
-  },
-  {
-   "id": "extMaskInvert",
-   "type": "bool",
-   "label": "Ext Mask Invert",
-   "default": false,
-   "visible_if": {
-    "param": "extMaskOn",
-    "equals": true
-   }
-  },
-  {
-   "id": "extMaskLow",
-   "type": "float",
-   "label": "Ext Mask Luma Low (%)",
-   "default": 20,
-   "min": 0,
-   "max": 100,
-   "visible_if": {
-    "param": "extMaskOn",
-    "equals": true
-   }
-  },
-  {
-   "id": "extMaskHigh",
-   "type": "float",
-   "label": "Ext Mask Luma High (%)",
-   "default": 80,
-   "min": 0,
-   "max": 100,
-   "visible_if": {
-    "param": "extMaskOn",
-    "equals": true
-   }
-  },
-  {
-   "id": "extCompareOn",
-   "type": "bool",
-   "label": "Ext Compare Section",
-   "default": false
-  },
-  {
-   "id": "extCompareMode",
-   "type": "enum",
-   "label": "Ext Compare Mode",
-   "options": [
-    "Wipe Vertical",
-    "Wipe Horizontal",
-    "Side By Side",
-    "Difference"
-   ],
-   "default": 0,
-   "visible_if": {
-    "param": "extCompareOn",
-    "equals": true
-   }
-  },
-  {
-   "id": "extComparePos",
-   "type": "float",
-   "label": "Ext Compare Position (%)",
-   "default": 50,
-   "min": 0,
-   "max": 100,
-   "visible_if": {
-    "param": "extCompareOn",
-    "equals": true
-   }
-  },
-  {
-   "id": "extCompareLine",
-   "type": "float",
-   "label": "Ext Compare Line (px)",
-   "default": 2,
-   "min": 0,
-   "max": 12,
-   "visible_if": {
-    "param": "extCompareOn",
-    "equals": true
-   }
-  },
-  {
-   "id": "extBlendMode",
-   "type": "enum",
-   "label": "Ext Blend With Original",
-   "options": [
-    "Normal",
-    "Add",
-    "Subtract",
-    "Multiply",
-    "Screen",
-    "Overlay",
-    "Soft Light",
-    "Hard Light",
-    "Vivid Light",
-    "Linear Light",
-    "Pin Light",
-    "Hard Mix",
-    "Darken",
-    "Lighten",
-    "Difference",
-    "Exclusion",
-    "Hue",
-    "Saturation",
-    "Color",
-    "Luminosity",
-    "Divide",
-    "Color Dodge",
-    "Color Burn",
-    "Linear Dodge",
-    "Linear Burn",
-    "Darker Color",
-    "Lighter Color"
-   ],
-   "default": 0
-  },
-  {
-   "id": "extBlendMix",
-   "type": "float",
-   "label": "Ext Blend Mix (%)",
-   "default": 100,
-   "min": 0,
-   "max": 100
-  },
-  {
-   "id": "extMasterMix",
-   "type": "float",
-   "label": "Ext Master Mix (%)",
-   "default": 100,
-   "min": 0,
-   "max": 100
-  },
-  {
-   "id": "extOpacity",
-   "type": "float",
-   "label": "Ext Opacity (%)",
-   "default": 100,
-   "min": 0,
-   "max": 100
-  },
-  {
-   "id": "extAlphaScale",
-   "type": "float",
-   "label": "Ext Alpha Scale (%)",
-   "default": 100,
-   "min": 0,
-   "max": 200
-  },
-  {
-   "id": "extDither",
-   "type": "float",
-   "label": "Ext Dither (%)",
-   "default": 0,
-   "min": 0,
-   "max": 100
-  },
-  {
-   "id": "extPosterize",
-   "type": "int",
-   "label": "Ext Posterize Levels",
-   "default": 0,
-   "min": 0,
-   "max": 64
-  },
-  {
-   "id": "extInvert",
-   "type": "bool",
-   "label": "Ext Invert Colors",
-   "default": false
-  },
-  {
-   "id": "extPulseAmt",
-   "type": "float",
-   "label": "Ext Pulse Amount (%)",
-   "default": 0,
-   "min": 0,
-   "max": 100
-  },
-  {
-   "id": "extPulseSpeed",
-   "type": "float",
-   "label": "Ext Pulse Speed (Hz)",
-   "default": 0.5,
-   "min": 0,
-   "max": 10
-  },
-  {
-   "id": "extTimePhase",
-   "type": "float",
-   "label": "Ext Time Phase (s)",
-   "default": 0,
-   "min": -60,
-   "max": 60
-  }
- ],
- "presets": [
-  {
-   "id": "default",
-   "name": "Default",
-   "set": {
-    "lightSource": [
-     0.5,
-     0.42
-    ],
-    "intensity": 90,
-    "rayLength": 120,
-    "rayStyle": 0,
-    "look": 0,
-    "extendRays": 50,
-    "contractRays": 20,
-    "holdoutRadius": 10,
-    "colorMode": 1,
-    "colorPreset": 0,
-    "applyMode": 4,
-    "sourceThreshold": 25,
-    "lightThreshold": 10,
-    "sourceOpacity": 100,
-    "lightOpacity": 100,
-    "reduceFlicker": 0,
-    "mixWithOriginal": 0,
-    "lightFrom": 0,
-    "thicknessIntensity": 50,
-    "smoothDetails": 30,
-    "edgeBloom": 30,
-    "cartoonThreshold": 50,
-    "edgeFloor": 20,
-    "textureMode": 3,
-    "textureIntensity": 60,
-    "stringiness": 60,
-    "stringSoftness": 40,
-    "stringSeed": 3,
-    "stringMorphRate": 30,
-    "shimmerIntensity": 50,
-    "shimmerDetail": 50,
-    "shimmerRotate": 0,
-    "shimmerSeed": 5,
-    "shimmerMorphRate": 30,
-    "expandSource": 100,
-    "pixelChooserTarget": 5,
-    "extRaysOn": false,
-    "extRayColor": "#FFE6B8",
-    "extColorizeAmt": 40,
-    "extFlickerAmt": 0,
-    "extFlickerSpeedR": 7,
-    "extRotationSpeedR": 0,
-    "extWarmthR": 20,
-    "extDiffusionR": 30,
-    "extGlowAmtR": 30,
-    "extGlowRadiusR": 60,
-    "extChromaticRays": 0,
-    "extDetailKeepR": 60,
-    "extRaySteps": 28,
-    "extDecay": 55,
-    "extSourceGlow": 40,
-    "extSourceGlowSize": 90,
-    "extGradeOn": false,
-    "extBrightness": 100,
-    "extContrast": 100,
-    "extSaturation": 100,
-    "extHue": 0,
-    "extGamma": 1,
-    "extTemperature": 0,
-    "extTint": 0,
-    "extLift": 0,
-    "extGain": 100,
-    "extBlackPoint": 0,
-    "extWhitePoint": 100,
-    "extDetailOn": false,
-    "extSharpen": 0,
-    "extSharpenRadius": 2,
-    "extSmooth": 0,
-    "extEdgeProtect": 50,
-    "extGlowOn": false,
-    "extGlowAmt": 0,
-    "extGlowRadius": 36,
-    "extGlowThreshold": 60,
-    "extGlowColor": "#FFFFFF",
-    "extGlowBlend": 0,
-    "extGrainOn": false,
-    "extGrainAmt": 0,
-    "extGrainSize": 1.5,
-    "extGrainColor": 30,
-    "extGrainAnim": true,
-    "extSeed": 7,
-    "extVigOn": false,
-    "extVigAmt": 0,
-    "extVigRadius": 68,
-    "extVigSoft": 45,
-    "extVigColor": "#000000",
-    "extVigCenter": [
-     0.5,
-     0.5
-    ],
-    "extMaskOn": false,
-    "extMaskMode": 0,
-    "extMaskCenter": [
-     0.5,
-     0.5
-    ],
-    "extMaskSize": 60,
-    "extMaskFeather": 25,
-    "extMaskInvert": false,
-    "extMaskLow": 20,
-    "extMaskHigh": 80,
-    "extCompareOn": false,
-    "extCompareMode": 0,
-    "extComparePos": 50,
-    "extCompareLine": 2,
-    "extBlendMode": 0,
-    "extBlendMix": 100,
-    "extMasterMix": 100,
-    "extOpacity": 100,
-    "extAlphaScale": 100,
-    "extDither": 0,
-    "extPosterize": 0,
-    "extInvert": false,
-    "extPulseAmt": 0,
-    "extPulseSpeed": 0.5,
-    "extTimePhase": 0
-   }
-  },
-  {
-   "id": "god-rays",
-   "name": "God Rays",
-   "set": {
-    "intensity": 130,
-    "rayLength": 220,
-    "extRaysOn": true,
-    "extSourceGlow": 70
-   }
-  },
-  {
-   "id": "tight-beams",
-   "name": "Tight Beams",
-   "set": {
-    "look": 6,
-    "rayLength": 90,
-    "textureMode": 0,
-    "stringiness": 85
-   }
-  },
-  {
-   "id": "fat-glow-rays",
-   "name": "Fat Glow Rays",
-   "set": {
-    "rayStyle": 1,
-    "look": 4,
-    "intensity": 110,
-    "extRaysOn": true,
-    "extGlowAmtR": 80,
-    "extDiffusionR": 80
-   }
-  },
-  {
-   "id": "sunset-colorize",
-   "name": "Sunset Colorize",
-   "set": {
-    "colorMode": 0,
-    "colorPreset": 2,
-    "intensity": 120
-   }
-  },
-  {
-   "id": "cool-colorize",
-   "name": "Cool Colorize",
-   "set": {
-    "colorMode": 0,
-    "colorPreset": 1,
-    "extRaysOn": true,
-    "extWarmthR": -60
-   }
-  },
-  {
-   "id": "rainbow-rays",
-   "name": "Rainbow Rays",
-   "set": {
-    "colorMode": 0,
-    "colorPreset": 3,
-    "extRaysOn": true,
-    "extChromaticRays": 14
-   }
-  },
-  {
-   "id": "edge-rays",
-   "name": "Edge Rays",
-   "set": {
-    "lightFrom": 9,
-    "thicknessIntensity": 80,
-    "edgeBloom": 70,
-    "intensity": 140
-   }
-  },
-  {
-   "id": "cartoon-edge-rays",
-   "name": "Cartoon Edge Rays",
-   "set": {
-    "lightFrom": 7,
-    "cartoonThreshold": 35,
-    "thicknessIntensity": 75
-   }
-  },
-  {
-   "id": "shimmer-only",
-   "name": "Shimmer Only",
-   "set": {
-    "textureMode": 2,
-    "shimmerIntensity": 85,
-    "shimmerDetail": 80,
-    "textureIntensity": 90
-   }
-  },
-  {
-   "id": "strings-only",
-   "name": "Strings Only",
-   "set": {
-    "textureMode": 0,
-    "stringiness": 90,
-    "textureIntensity": 95
-   }
-  },
-  {
-   "id": "no-texture",
-   "name": "No Texture",
-   "set": {
-    "textureMode": 5,
-    "intensity": 100,
-    "rayLength": 160
-   }
-  },
-  {
-   "id": "custom-long",
-   "name": "Custom Long",
-   "set": {
-    "look": 1,
-    "extendRays": 95,
-    "contractRays": 5,
-    "holdoutRadius": -30,
-    "rayLength": 260
-   }
-  },
-  {
-   "id": "light-matte-view",
-   "name": "Light Matte View",
-   "set": {
-    "colorMode": 2,
-    "intensity": 120
-   }
-  }
- ],
- "passes": [
-  {
-   "shader": "pass1.frag",
-   "target": "fxa"
-  },
-  {
-   "shader": "pass2.frag",
-   "inputs": {
-    "fxa": "fxa"
-   }
-  }
- ],
- "margin": 640
+  "aureaPlugin": 3.1,
+  "id": "community.borisfx-continuum.rays-streaky",
+  "version": "3.1.0",
+  "author": "aurea-plugins (independent implementation)",
+  "name": {
+    "en": "BCC Rays Streaky",
+    "pt-BR": "BCC Rays Streaky"
+  },
+  "description": {
+    "en": "Streaky volumetric light rays spreading from a source point, with strings/shimmer texture. Independent counterpart of the Boris FX Continuum filter \"BCC Rays Streaky\" for AUREA, written from scratch. Not affiliated with or endorsed by Boris FX.",
+    "pt-BR": "Streaky volumetric light rays spreading from a source point, with strings/shimmer texture. Equivalente independente do filtro \"BCC Rays Streaky\" do Boris FX Continuum para o AUREA, escrito do zero. Sem vinculo com a Boris FX."
+  },
+  "category": "BCC Lights",
+  "kind": "shader",
+  "params": [
+    {
+      "id": "lightSource",
+      "type": "point",
+      "label": "Light Source",
+      "default": [
+        0.5,
+        0.42
+      ]
+    },
+    {
+      "id": "intensity",
+      "type": "float",
+      "label": "Intensity",
+      "default": 140,
+      "min": 0,
+      "max": 300
+    },
+    {
+      "id": "rayLength",
+      "type": "float",
+      "label": "Ray Length",
+      "default": 190,
+      "min": 0,
+      "max": 500
+    },
+    {
+      "id": "rayStyle",
+      "type": "enum",
+      "label": "Ray Style",
+      "options": [
+        "Detailed",
+        "Fat"
+      ],
+      "default": 0
+    },
+    {
+      "id": "look",
+      "type": "enum",
+      "label": "Look",
+      "options": [
+        "Default",
+        "Custom",
+        "Extended 1",
+        "Extended 2",
+        "Extended Bloom",
+        "Extend and Contract",
+        "Tight",
+        "Tight and Extend",
+        "Tight Bloom"
+      ],
+      "default": 0
+    },
+    {
+      "id": "extendRays",
+      "type": "float",
+      "label": "Extend Rays",
+      "default": 50,
+      "min": 0,
+      "max": 100,
+      "visible_if": {
+        "param": "look",
+        "equals": 1
+      }
+    },
+    {
+      "id": "contractRays",
+      "type": "float",
+      "label": "Contract Rays",
+      "default": 20,
+      "min": 0,
+      "max": 100,
+      "visible_if": {
+        "param": "look",
+        "equals": 1
+      }
+    },
+    {
+      "id": "holdoutRadius",
+      "type": "float",
+      "label": "Holdout Radius",
+      "default": 10,
+      "min": -100,
+      "max": 300,
+      "visible_if": {
+        "param": "look",
+        "equals": 1
+      }
+    },
+    {
+      "id": "colorMode",
+      "type": "enum",
+      "label": "Color",
+      "options": [
+        "Colorize",
+        "Image",
+        "Light Matte",
+        "Inverse Light Matte",
+        "Alpha",
+        "View Source"
+      ],
+      "default": 1
+    },
+    {
+      "id": "colorSourceLayer",
+      "type": "layerImage",
+      "label": "Color Source Layer"
+    },
+    {
+      "id": "colorPreset",
+      "type": "enum",
+      "label": "Color Preset",
+      "options": [
+        "Warm",
+        "Cool",
+        "Sunset",
+        "Rainbow",
+        "Mono",
+        "Custom Gradient"
+      ],
+      "default": 0
+    },
+    {
+      "id": "gradient",
+      "type": "gradient",
+      "label": "Gradient"
+    },
+    {
+      "id": "applyMode",
+      "type": "enum",
+      "label": "Apply Mode",
+      "options": [
+        "Normal",
+        "Add",
+        "Subtract",
+        "Multiply",
+        "Screen",
+        "Overlay",
+        "Soft Light",
+        "Hard Light",
+        "Vivid Light",
+        "Linear Light",
+        "Pin Light",
+        "Hard Mix",
+        "Darken",
+        "Lighten",
+        "Difference",
+        "Exclusion",
+        "Hue",
+        "Saturation",
+        "Color",
+        "Luminosity",
+        "Divide",
+        "Color Dodge",
+        "Color Burn",
+        "Linear Dodge",
+        "Linear Burn",
+        "Darker Color",
+        "Lighter Color"
+      ],
+      "default": 4
+    },
+    {
+      "id": "sourceThreshold",
+      "type": "float",
+      "label": "Source Threshold",
+      "default": 16,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "lightThreshold",
+      "type": "float",
+      "label": "Light Threshold",
+      "default": 10,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "sourceOpacity",
+      "type": "float",
+      "label": "Source Opacity",
+      "default": 100,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "lightOpacity",
+      "type": "float",
+      "label": "Light Opacity",
+      "default": 100,
+      "min": 0,
+      "max": 300
+    },
+    {
+      "id": "reduceFlicker",
+      "type": "enum",
+      "label": "Reduce Flicker",
+      "options": [
+        "Off",
+        "1-2-1",
+        "2-3-2",
+        "1-1-1"
+      ],
+      "default": 0
+    },
+    {
+      "id": "mixWithOriginal",
+      "type": "float",
+      "label": "Mix with Original",
+      "default": 0,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "lightFrom",
+      "type": "enum",
+      "label": "Light From",
+      "options": [
+        "Luma",
+        "Red",
+        "Green",
+        "Blue",
+        "Luma Inverse",
+        "Unmultiplied Luma",
+        "Alpha",
+        "Luma Cartoon Edges",
+        "Alpha Cartoon Edges",
+        "Luma Edges",
+        "Alpha Edges",
+        "PixelChooser"
+      ],
+      "default": 0
+    },
+    {
+      "id": "thicknessIntensity",
+      "type": "float",
+      "label": "Thickness/Intensity",
+      "default": 50,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "smoothDetails",
+      "type": "float",
+      "label": "Smooth Details",
+      "default": 30,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "edgeBloom",
+      "type": "float",
+      "label": "Edge Bloom",
+      "default": 30,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "cartoonThreshold",
+      "type": "float",
+      "label": "Cartoon Threshold",
+      "default": 50,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "edgeFloor",
+      "type": "float",
+      "label": "Edge Floor",
+      "default": 20,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "textureMode",
+      "type": "enum",
+      "label": "Texture",
+      "options": [
+        "Strings",
+        "Contracted Strings",
+        "Shimmer",
+        "Shimmer and Strings",
+        "Shimmer and Contracted Strings",
+        "Off"
+      ],
+      "default": 3
+    },
+    {
+      "id": "textureIntensity",
+      "type": "float",
+      "label": "Texture Intensity",
+      "default": 75,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "stringiness",
+      "type": "float",
+      "label": "Stringiness",
+      "default": 70,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "stringSoftness",
+      "type": "float",
+      "label": "String Softness",
+      "default": 40,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "stringSeed",
+      "type": "float",
+      "label": "String Seed",
+      "default": 3,
+      "min": 0,
+      "max": 1000
+    },
+    {
+      "id": "stringMorphRate",
+      "type": "float",
+      "label": "String Morph Rate",
+      "default": 30,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "shimmerIntensity",
+      "type": "float",
+      "label": "Shimmer Intensity",
+      "default": 50,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "shimmerDetail",
+      "type": "float",
+      "label": "Shimmer Detail",
+      "default": 50,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "shimmerRotate",
+      "type": "angle",
+      "label": "Shimmer Rotate",
+      "default": 0,
+      "min": -360,
+      "max": 360
+    },
+    {
+      "id": "shimmerSeed",
+      "type": "float",
+      "label": "Shimmer Seed",
+      "default": 5,
+      "min": 0,
+      "max": 1000
+    },
+    {
+      "id": "shimmerMorphRate",
+      "type": "float",
+      "label": "Shimmer Morph Rate",
+      "default": 30,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "expandSource",
+      "type": "float",
+      "label": "Expand Source %",
+      "default": 100,
+      "min": 0,
+      "max": 300
+    },
+    {
+      "id": "pixelChooserTarget",
+      "type": "enum",
+      "label": "PixelChooser Target",
+      "options": [
+        "Light",
+        "Mix",
+        "Source Light",
+        "Attenuation",
+        "Attenuation Boost",
+        "Off"
+      ],
+      "default": 5
+    },
+    {
+      "id": "extRaysOn",
+      "type": "bool",
+      "label": "Ext Rays Section",
+      "default": false
+    },
+    {
+      "id": "extRayColor",
+      "type": "color",
+      "label": "Ext Ray Color",
+      "default": "#FFE6B8",
+      "visible_if": {
+        "param": "extRaysOn",
+        "equals": true
+      }
+    },
+    {
+      "id": "extColorizeAmt",
+      "type": "float",
+      "label": "Ext Colorize Amount (%)",
+      "default": 40,
+      "min": 0,
+      "max": 100,
+      "visible_if": {
+        "param": "extRaysOn",
+        "equals": true
+      }
+    },
+    {
+      "id": "extFlickerAmt",
+      "type": "float",
+      "label": "Ext Flicker Amount (%)",
+      "default": 0,
+      "min": 0,
+      "max": 100,
+      "visible_if": {
+        "param": "extRaysOn",
+        "equals": true
+      }
+    },
+    {
+      "id": "extFlickerSpeedR",
+      "type": "float",
+      "label": "Ext Flicker Speed (Hz)",
+      "default": 7,
+      "min": 0,
+      "max": 30,
+      "visible_if": {
+        "param": "extRaysOn",
+        "equals": true
+      }
+    },
+    {
+      "id": "extRotationSpeedR",
+      "type": "float",
+      "label": "Ext Rotation Speed (deg/s)",
+      "default": 0,
+      "min": -60,
+      "max": 60,
+      "visible_if": {
+        "param": "extRaysOn",
+        "equals": true
+      }
+    },
+    {
+      "id": "extWarmthR",
+      "type": "float",
+      "label": "Ext Warmth (%)",
+      "default": 20,
+      "min": -100,
+      "max": 100,
+      "visible_if": {
+        "param": "extRaysOn",
+        "equals": true
+      }
+    },
+    {
+      "id": "extDiffusionR",
+      "type": "float",
+      "label": "Ext Diffusion (%)",
+      "default": 30,
+      "min": 0,
+      "max": 100,
+      "visible_if": {
+        "param": "extRaysOn",
+        "equals": true
+      }
+    },
+    {
+      "id": "extGlowAmtR",
+      "type": "float",
+      "label": "Ext Glow Amount (%)",
+      "default": 30,
+      "min": 0,
+      "max": 200,
+      "visible_if": {
+        "param": "extRaysOn",
+        "equals": true
+      }
+    },
+    {
+      "id": "extGlowRadiusR",
+      "type": "float",
+      "label": "Ext Glow Radius (px)",
+      "default": 60,
+      "min": 1,
+      "max": 300,
+      "visible_if": {
+        "param": "extRaysOn",
+        "equals": true
+      }
+    },
+    {
+      "id": "extChromaticRays",
+      "type": "float",
+      "label": "Ext Chromatic Rays (px)",
+      "default": 0,
+      "min": -40,
+      "max": 40,
+      "visible_if": {
+        "param": "extRaysOn",
+        "equals": true
+      }
+    },
+    {
+      "id": "extDetailKeepR",
+      "type": "float",
+      "label": "Ext Detail Keep (%)",
+      "default": 60,
+      "min": 0,
+      "max": 100,
+      "visible_if": {
+        "param": "extRaysOn",
+        "equals": true
+      }
+    },
+    {
+      "id": "extRaySteps",
+      "type": "int",
+      "label": "Ext Ray Steps",
+      "default": 28,
+      "min": 8,
+      "max": 48,
+      "visible_if": {
+        "param": "extRaysOn",
+        "equals": true
+      }
+    },
+    {
+      "id": "extDecay",
+      "type": "float",
+      "label": "Ext Decay (%)",
+      "default": 55,
+      "min": 0,
+      "max": 100,
+      "visible_if": {
+        "param": "extRaysOn",
+        "equals": true
+      }
+    },
+    {
+      "id": "extSourceGlow",
+      "type": "float",
+      "label": "Ext Source Glow (%)",
+      "default": 40,
+      "min": 0,
+      "max": 200,
+      "visible_if": {
+        "param": "extRaysOn",
+        "equals": true
+      }
+    },
+    {
+      "id": "extSourceGlowSize",
+      "type": "float",
+      "label": "Ext Source Glow Size (px)",
+      "default": 90,
+      "min": 1,
+      "max": 400,
+      "visible_if": {
+        "param": "extRaysOn",
+        "equals": true
+      }
+    },
+    {
+      "id": "extGradeOn",
+      "type": "bool",
+      "label": "Ext Grade Section",
+      "default": false
+    },
+    {
+      "id": "extBrightness",
+      "type": "float",
+      "label": "Ext Brightness (%)",
+      "default": 100,
+      "min": 0,
+      "max": 300,
+      "visible_if": {
+        "param": "extGradeOn",
+        "equals": true
+      }
+    },
+    {
+      "id": "extContrast",
+      "type": "float",
+      "label": "Ext Contrast (%)",
+      "default": 100,
+      "min": 0,
+      "max": 300,
+      "visible_if": {
+        "param": "extGradeOn",
+        "equals": true
+      }
+    },
+    {
+      "id": "extSaturation",
+      "type": "float",
+      "label": "Ext Saturation (%)",
+      "default": 100,
+      "min": 0,
+      "max": 300,
+      "visible_if": {
+        "param": "extGradeOn",
+        "equals": true
+      }
+    },
+    {
+      "id": "extHue",
+      "type": "angle",
+      "label": "Ext Hue Shift",
+      "default": 0,
+      "min": -360,
+      "max": 360,
+      "visible_if": {
+        "param": "extGradeOn",
+        "equals": true
+      }
+    },
+    {
+      "id": "extGamma",
+      "type": "float",
+      "label": "Ext Gamma",
+      "default": 1,
+      "min": 0.2,
+      "max": 3,
+      "visible_if": {
+        "param": "extGradeOn",
+        "equals": true
+      }
+    },
+    {
+      "id": "extTemperature",
+      "type": "float",
+      "label": "Ext Temperature (%)",
+      "default": 0,
+      "min": -100,
+      "max": 100,
+      "visible_if": {
+        "param": "extGradeOn",
+        "equals": true
+      }
+    },
+    {
+      "id": "extTint",
+      "type": "float",
+      "label": "Ext Tint G-M (%)",
+      "default": 0,
+      "min": -100,
+      "max": 100,
+      "visible_if": {
+        "param": "extGradeOn",
+        "equals": true
+      }
+    },
+    {
+      "id": "extLift",
+      "type": "float",
+      "label": "Ext Lift (%)",
+      "default": 0,
+      "min": -50,
+      "max": 50,
+      "visible_if": {
+        "param": "extGradeOn",
+        "equals": true
+      }
+    },
+    {
+      "id": "extGain",
+      "type": "float",
+      "label": "Ext Gain (%)",
+      "default": 100,
+      "min": 0,
+      "max": 300,
+      "visible_if": {
+        "param": "extGradeOn",
+        "equals": true
+      }
+    },
+    {
+      "id": "extBlackPoint",
+      "type": "float",
+      "label": "Ext Black Point (%)",
+      "default": 0,
+      "min": 0,
+      "max": 90,
+      "visible_if": {
+        "param": "extGradeOn",
+        "equals": true
+      }
+    },
+    {
+      "id": "extWhitePoint",
+      "type": "float",
+      "label": "Ext White Point (%)",
+      "default": 100,
+      "min": 10,
+      "max": 100,
+      "visible_if": {
+        "param": "extGradeOn",
+        "equals": true
+      }
+    },
+    {
+      "id": "extDetailOn",
+      "type": "bool",
+      "label": "Ext Detail Section",
+      "default": false
+    },
+    {
+      "id": "extSharpen",
+      "type": "float",
+      "label": "Ext Sharpen (%)",
+      "default": 0,
+      "min": 0,
+      "max": 300,
+      "visible_if": {
+        "param": "extDetailOn",
+        "equals": true
+      }
+    },
+    {
+      "id": "extSharpenRadius",
+      "type": "float",
+      "label": "Ext Sharpen Radius (px)",
+      "default": 2,
+      "min": 0.5,
+      "max": 24,
+      "visible_if": {
+        "param": "extDetailOn",
+        "equals": true
+      }
+    },
+    {
+      "id": "extSmooth",
+      "type": "float",
+      "label": "Ext Smooth (%)",
+      "default": 0,
+      "min": 0,
+      "max": 100,
+      "visible_if": {
+        "param": "extDetailOn",
+        "equals": true
+      }
+    },
+    {
+      "id": "extEdgeProtect",
+      "type": "float",
+      "label": "Ext Edge Protect (%)",
+      "default": 50,
+      "min": 0,
+      "max": 100,
+      "visible_if": {
+        "param": "extDetailOn",
+        "equals": true
+      }
+    },
+    {
+      "id": "extGlowOn",
+      "type": "bool",
+      "label": "Ext Glow Section",
+      "default": false
+    },
+    {
+      "id": "extGlowAmt",
+      "type": "float",
+      "label": "Ext Glow Amount (%)",
+      "default": 0,
+      "min": 0,
+      "max": 300,
+      "visible_if": {
+        "param": "extGlowOn",
+        "equals": true
+      }
+    },
+    {
+      "id": "extGlowRadius",
+      "type": "float",
+      "label": "Ext Glow Radius (px)",
+      "default": 36,
+      "min": 1,
+      "max": 300,
+      "visible_if": {
+        "param": "extGlowOn",
+        "equals": true
+      }
+    },
+    {
+      "id": "extGlowThreshold",
+      "type": "float",
+      "label": "Ext Glow Threshold (%)",
+      "default": 60,
+      "min": 0,
+      "max": 100,
+      "visible_if": {
+        "param": "extGlowOn",
+        "equals": true
+      }
+    },
+    {
+      "id": "extGlowColor",
+      "type": "color",
+      "label": "Ext Glow Color",
+      "default": "#FFFFFF",
+      "visible_if": {
+        "param": "extGlowOn",
+        "equals": true
+      }
+    },
+    {
+      "id": "extGlowBlend",
+      "type": "enum",
+      "label": "Ext Glow Blend",
+      "options": [
+        "Add",
+        "Screen",
+        "Lighten"
+      ],
+      "default": 0,
+      "visible_if": {
+        "param": "extGlowOn",
+        "equals": true
+      }
+    },
+    {
+      "id": "extGrainOn",
+      "type": "bool",
+      "label": "Ext Grain Section",
+      "default": false
+    },
+    {
+      "id": "extGrainAmt",
+      "type": "float",
+      "label": "Ext Grain Amount (%)",
+      "default": 0,
+      "min": 0,
+      "max": 100,
+      "visible_if": {
+        "param": "extGrainOn",
+        "equals": true
+      }
+    },
+    {
+      "id": "extGrainSize",
+      "type": "float",
+      "label": "Ext Grain Size (px)",
+      "default": 1.5,
+      "min": 0.5,
+      "max": 8,
+      "visible_if": {
+        "param": "extGrainOn",
+        "equals": true
+      }
+    },
+    {
+      "id": "extGrainColor",
+      "type": "float",
+      "label": "Ext Grain Colour (%)",
+      "default": 30,
+      "min": 0,
+      "max": 100,
+      "visible_if": {
+        "param": "extGrainOn",
+        "equals": true
+      }
+    },
+    {
+      "id": "extGrainAnim",
+      "type": "bool",
+      "label": "Ext Animated Grain",
+      "default": true,
+      "visible_if": {
+        "param": "extGrainOn",
+        "equals": true
+      }
+    },
+    {
+      "id": "extSeed",
+      "type": "float",
+      "label": "Ext Random Seed",
+      "default": 7,
+      "min": 0,
+      "max": 1000,
+      "visible_if": {
+        "param": "extGrainOn",
+        "equals": true
+      }
+    },
+    {
+      "id": "extVigOn",
+      "type": "bool",
+      "label": "Ext Vignette Section",
+      "default": false
+    },
+    {
+      "id": "extVigAmt",
+      "type": "float",
+      "label": "Ext Vignette (%)",
+      "default": 0,
+      "min": 0,
+      "max": 100,
+      "visible_if": {
+        "param": "extVigOn",
+        "equals": true
+      }
+    },
+    {
+      "id": "extVigRadius",
+      "type": "float",
+      "label": "Ext Vignette Radius (%)",
+      "default": 68,
+      "min": 5,
+      "max": 150,
+      "visible_if": {
+        "param": "extVigOn",
+        "equals": true
+      }
+    },
+    {
+      "id": "extVigSoft",
+      "type": "float",
+      "label": "Ext Vignette Softness (%)",
+      "default": 45,
+      "min": 0,
+      "max": 100,
+      "visible_if": {
+        "param": "extVigOn",
+        "equals": true
+      }
+    },
+    {
+      "id": "extVigColor",
+      "type": "color",
+      "label": "Ext Vignette Color",
+      "default": "#000000",
+      "visible_if": {
+        "param": "extVigOn",
+        "equals": true
+      }
+    },
+    {
+      "id": "extVigCenter",
+      "type": "point",
+      "label": "Ext Vignette Center",
+      "default": [
+        0.5,
+        0.5
+      ],
+      "visible_if": {
+        "param": "extVigOn",
+        "equals": true
+      }
+    },
+    {
+      "id": "extMaskOn",
+      "type": "bool",
+      "label": "Ext Mask Section",
+      "default": false
+    },
+    {
+      "id": "extMaskMode",
+      "type": "enum",
+      "label": "Ext Mask Mode",
+      "options": [
+        "Ellipse",
+        "Rectangle",
+        "Luma",
+        "Alpha",
+        "Gradient"
+      ],
+      "default": 0,
+      "visible_if": {
+        "param": "extMaskOn",
+        "equals": true
+      }
+    },
+    {
+      "id": "extMaskCenter",
+      "type": "point",
+      "label": "Ext Mask Center",
+      "default": [
+        0.5,
+        0.5
+      ],
+      "visible_if": {
+        "param": "extMaskOn",
+        "equals": true
+      }
+    },
+    {
+      "id": "extMaskSize",
+      "type": "float",
+      "label": "Ext Mask Size (%)",
+      "default": 60,
+      "min": 1,
+      "max": 200,
+      "visible_if": {
+        "param": "extMaskOn",
+        "equals": true
+      }
+    },
+    {
+      "id": "extMaskFeather",
+      "type": "float",
+      "label": "Ext Mask Feather (%)",
+      "default": 25,
+      "min": 0,
+      "max": 100,
+      "visible_if": {
+        "param": "extMaskOn",
+        "equals": true
+      }
+    },
+    {
+      "id": "extMaskInvert",
+      "type": "bool",
+      "label": "Ext Mask Invert",
+      "default": false,
+      "visible_if": {
+        "param": "extMaskOn",
+        "equals": true
+      }
+    },
+    {
+      "id": "extMaskLow",
+      "type": "float",
+      "label": "Ext Mask Luma Low (%)",
+      "default": 20,
+      "min": 0,
+      "max": 100,
+      "visible_if": {
+        "param": "extMaskOn",
+        "equals": true
+      }
+    },
+    {
+      "id": "extMaskHigh",
+      "type": "float",
+      "label": "Ext Mask Luma High (%)",
+      "default": 80,
+      "min": 0,
+      "max": 100,
+      "visible_if": {
+        "param": "extMaskOn",
+        "equals": true
+      }
+    },
+    {
+      "id": "extCompareOn",
+      "type": "bool",
+      "label": "Ext Compare Section",
+      "default": false
+    },
+    {
+      "id": "extCompareMode",
+      "type": "enum",
+      "label": "Ext Compare Mode",
+      "options": [
+        "Wipe Vertical",
+        "Wipe Horizontal",
+        "Side By Side",
+        "Difference"
+      ],
+      "default": 0,
+      "visible_if": {
+        "param": "extCompareOn",
+        "equals": true
+      }
+    },
+    {
+      "id": "extComparePos",
+      "type": "float",
+      "label": "Ext Compare Position (%)",
+      "default": 50,
+      "min": 0,
+      "max": 100,
+      "visible_if": {
+        "param": "extCompareOn",
+        "equals": true
+      }
+    },
+    {
+      "id": "extCompareLine",
+      "type": "float",
+      "label": "Ext Compare Line (px)",
+      "default": 2,
+      "min": 0,
+      "max": 12,
+      "visible_if": {
+        "param": "extCompareOn",
+        "equals": true
+      }
+    },
+    {
+      "id": "extBlendMode",
+      "type": "enum",
+      "label": "Ext Blend With Original",
+      "options": [
+        "Normal",
+        "Add",
+        "Subtract",
+        "Multiply",
+        "Screen",
+        "Overlay",
+        "Soft Light",
+        "Hard Light",
+        "Vivid Light",
+        "Linear Light",
+        "Pin Light",
+        "Hard Mix",
+        "Darken",
+        "Lighten",
+        "Difference",
+        "Exclusion",
+        "Hue",
+        "Saturation",
+        "Color",
+        "Luminosity",
+        "Divide",
+        "Color Dodge",
+        "Color Burn",
+        "Linear Dodge",
+        "Linear Burn",
+        "Darker Color",
+        "Lighter Color"
+      ],
+      "default": 0
+    },
+    {
+      "id": "extBlendMix",
+      "type": "float",
+      "label": "Ext Blend Mix (%)",
+      "default": 100,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "extMasterMix",
+      "type": "float",
+      "label": "Ext Master Mix (%)",
+      "default": 100,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "extOpacity",
+      "type": "float",
+      "label": "Ext Opacity (%)",
+      "default": 100,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "extAlphaScale",
+      "type": "float",
+      "label": "Ext Alpha Scale (%)",
+      "default": 100,
+      "min": 0,
+      "max": 200
+    },
+    {
+      "id": "extDither",
+      "type": "float",
+      "label": "Ext Dither (%)",
+      "default": 0,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "extPosterize",
+      "type": "int",
+      "label": "Ext Posterize Levels",
+      "default": 0,
+      "min": 0,
+      "max": 64
+    },
+    {
+      "id": "extInvert",
+      "type": "bool",
+      "label": "Ext Invert Colors",
+      "default": false
+    },
+    {
+      "id": "extPulseAmt",
+      "type": "float",
+      "label": "Ext Pulse Amount (%)",
+      "default": 0,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "extPulseSpeed",
+      "type": "float",
+      "label": "Ext Pulse Speed (Hz)",
+      "default": 0.5,
+      "min": 0,
+      "max": 10
+    },
+    {
+      "id": "extTimePhase",
+      "type": "float",
+      "label": "Ext Time Phase (s)",
+      "default": 0,
+      "min": -60,
+      "max": 60
+    }
+  ],
+  "presets": [
+    {
+      "id": "default",
+      "name": "Default",
+      "set": {
+        "lightSource": [
+          0.5,
+          0.42
+        ],
+        "intensity": 140,
+        "rayLength": 190,
+        "rayStyle": 0,
+        "look": 0,
+        "extendRays": 50,
+        "contractRays": 20,
+        "holdoutRadius": 10,
+        "colorMode": 1,
+        "colorPreset": 0,
+        "applyMode": 4,
+        "sourceThreshold": 16,
+        "lightThreshold": 10,
+        "sourceOpacity": 100,
+        "lightOpacity": 100,
+        "reduceFlicker": 0,
+        "mixWithOriginal": 0,
+        "lightFrom": 0,
+        "thicknessIntensity": 50,
+        "smoothDetails": 30,
+        "edgeBloom": 30,
+        "cartoonThreshold": 50,
+        "edgeFloor": 20,
+        "textureMode": 3,
+        "textureIntensity": 75,
+        "stringiness": 70,
+        "stringSoftness": 40,
+        "stringSeed": 3,
+        "stringMorphRate": 30,
+        "shimmerIntensity": 50,
+        "shimmerDetail": 50,
+        "shimmerRotate": 0,
+        "shimmerSeed": 5,
+        "shimmerMorphRate": 30,
+        "expandSource": 100,
+        "pixelChooserTarget": 5,
+        "extRaysOn": false,
+        "extRayColor": "#FFE6B8",
+        "extColorizeAmt": 40,
+        "extFlickerAmt": 0,
+        "extFlickerSpeedR": 7,
+        "extRotationSpeedR": 0,
+        "extWarmthR": 20,
+        "extDiffusionR": 30,
+        "extGlowAmtR": 30,
+        "extGlowRadiusR": 60,
+        "extChromaticRays": 0,
+        "extDetailKeepR": 60,
+        "extRaySteps": 28,
+        "extDecay": 55,
+        "extSourceGlow": 40,
+        "extSourceGlowSize": 90,
+        "extGradeOn": false,
+        "extBrightness": 100,
+        "extContrast": 100,
+        "extSaturation": 100,
+        "extHue": 0,
+        "extGamma": 1,
+        "extTemperature": 0,
+        "extTint": 0,
+        "extLift": 0,
+        "extGain": 100,
+        "extBlackPoint": 0,
+        "extWhitePoint": 100,
+        "extDetailOn": false,
+        "extSharpen": 0,
+        "extSharpenRadius": 2,
+        "extSmooth": 0,
+        "extEdgeProtect": 50,
+        "extGlowOn": false,
+        "extGlowAmt": 0,
+        "extGlowRadius": 36,
+        "extGlowThreshold": 60,
+        "extGlowColor": "#FFFFFF",
+        "extGlowBlend": 0,
+        "extGrainOn": false,
+        "extGrainAmt": 0,
+        "extGrainSize": 1.5,
+        "extGrainColor": 30,
+        "extGrainAnim": true,
+        "extSeed": 7,
+        "extVigOn": false,
+        "extVigAmt": 0,
+        "extVigRadius": 68,
+        "extVigSoft": 45,
+        "extVigColor": "#000000",
+        "extVigCenter": [
+          0.5,
+          0.5
+        ],
+        "extMaskOn": false,
+        "extMaskMode": 0,
+        "extMaskCenter": [
+          0.5,
+          0.5
+        ],
+        "extMaskSize": 60,
+        "extMaskFeather": 25,
+        "extMaskInvert": false,
+        "extMaskLow": 20,
+        "extMaskHigh": 80,
+        "extCompareOn": false,
+        "extCompareMode": 0,
+        "extComparePos": 50,
+        "extCompareLine": 2,
+        "extBlendMode": 0,
+        "extBlendMix": 100,
+        "extMasterMix": 100,
+        "extOpacity": 100,
+        "extAlphaScale": 100,
+        "extDither": 0,
+        "extPosterize": 0,
+        "extInvert": false,
+        "extPulseAmt": 0,
+        "extPulseSpeed": 0.5,
+        "extTimePhase": 0
+      }
+    },
+    {
+      "id": "god-rays",
+      "name": "God Rays",
+      "set": {
+        "intensity": 130,
+        "rayLength": 220,
+        "extRaysOn": true,
+        "extSourceGlow": 70
+      }
+    },
+    {
+      "id": "tight-beams",
+      "name": "Tight Beams",
+      "set": {
+        "look": 6,
+        "rayLength": 90,
+        "textureMode": 0,
+        "stringiness": 85
+      }
+    },
+    {
+      "id": "fat-glow-rays",
+      "name": "Fat Glow Rays",
+      "set": {
+        "rayStyle": 1,
+        "look": 4,
+        "intensity": 110,
+        "extRaysOn": true,
+        "extGlowAmtR": 80,
+        "extDiffusionR": 80
+      }
+    },
+    {
+      "id": "sunset-colorize",
+      "name": "Sunset Colorize",
+      "set": {
+        "colorMode": 0,
+        "colorPreset": 2,
+        "intensity": 120
+      }
+    },
+    {
+      "id": "cool-colorize",
+      "name": "Cool Colorize",
+      "set": {
+        "colorMode": 0,
+        "colorPreset": 1,
+        "extRaysOn": true,
+        "extWarmthR": -60
+      }
+    },
+    {
+      "id": "rainbow-rays",
+      "name": "Rainbow Rays",
+      "set": {
+        "colorMode": 0,
+        "colorPreset": 3,
+        "extRaysOn": true,
+        "extChromaticRays": 14
+      }
+    },
+    {
+      "id": "edge-rays",
+      "name": "Edge Rays",
+      "set": {
+        "lightFrom": 9,
+        "thicknessIntensity": 80,
+        "edgeBloom": 70,
+        "intensity": 140
+      }
+    },
+    {
+      "id": "cartoon-edge-rays",
+      "name": "Cartoon Edge Rays",
+      "set": {
+        "lightFrom": 7,
+        "cartoonThreshold": 35,
+        "thicknessIntensity": 75
+      }
+    },
+    {
+      "id": "shimmer-only",
+      "name": "Shimmer Only",
+      "set": {
+        "textureMode": 2,
+        "shimmerIntensity": 85,
+        "shimmerDetail": 80,
+        "textureIntensity": 90
+      }
+    },
+    {
+      "id": "strings-only",
+      "name": "Strings Only",
+      "set": {
+        "textureMode": 0,
+        "stringiness": 90,
+        "textureIntensity": 95
+      }
+    },
+    {
+      "id": "no-texture",
+      "name": "No Texture",
+      "set": {
+        "textureMode": 5,
+        "intensity": 100,
+        "rayLength": 160
+      }
+    },
+    {
+      "id": "custom-long",
+      "name": "Custom Long",
+      "set": {
+        "look": 1,
+        "extendRays": 95,
+        "contractRays": 5,
+        "holdoutRadius": -30,
+        "rayLength": 260
+      }
+    },
+    {
+      "id": "light-matte-view",
+      "name": "Light Matte View",
+      "set": {
+        "colorMode": 2,
+        "intensity": 120
+      }
+    }
+  ],
+  "passes": [
+    {
+      "shader": "pass1.frag",
+      "target": "fxa"
+    },
+    {
+      "shader": "pass2.frag",
+      "inputs": {
+        "fxa": "fxa"
+      }
+    }
+  ],
+  "margin": 768
 }

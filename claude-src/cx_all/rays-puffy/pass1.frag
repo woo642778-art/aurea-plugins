@@ -145,18 +145,21 @@ vec4 cx_quantize(vec4 q_c, float q_gpu) {
 }
 
 vec4 aurea_main(vec2 uv) {
-    vec4 q_src = cx_src(uv);
-    vec4 q_st = fx_straight(q_src);
+    // Half-res emission pass: soft-knee perceptual bright-pass in rgb,
+    // occlusion density (dark opaque matter) in alpha for the march.
+    vec4 q_p = cx_src(uv);
+    if (smoothDetails > 1.0)
+        q_p = mix(q_p, fx_blur_src(uv, smoothDetails * 0.35, 16), 0.65);
+    vec4 q_st = fx_straight(q_p);
     int q_from = int(floor(lightFrom + 0.5));
-    float q_v = 0.0;
-    if (q_from == 0) q_v = fx_luma(q_st.rgb) * q_st.a;
-    else if (q_from == 1) q_v = q_st.r * q_st.a;
+    float q_v;
+    if (q_from == 1) q_v = q_st.r * q_st.a;
     else if (q_from == 2) q_v = q_st.g * q_st.a;
     else if (q_from == 3) q_v = q_st.b * q_st.a;
     else if (q_from == 4) q_v = (1.0 - fx_luma(q_st.rgb)) * q_st.a;
     else if (q_from == 5) q_v = fx_luma(q_st.rgb);
     else if (q_from == 6) q_v = q_st.a;
-    else {
+    else if (q_from >= 7) {
         float q_e = 0.004 + smoothDetails / 100.0 * 0.02;
         vec4 q_l = cx_straight(uv - vec2(q_e, 0.0));
         vec4 q_r = cx_straight(uv + vec2(q_e, 0.0));
@@ -168,12 +171,22 @@ vec4 aurea_main(vec2 uv) {
         float q_gu = q_alpha_edge ? q_u.a : fx_luma(q_u.rgb);
         float q_gd = q_alpha_edge ? q_d.a : fx_luma(q_d.rgb);
         q_v = length(vec2(q_gr - q_gl, q_gd - q_gu)) * edgeThickness / 25.0;
-        if (q_from == 7 || q_from == 8) {
-            q_v = smoothstep(cartoonThreshold / 200.0, cartoonThreshold / 100.0 + 0.01, q_v);
-        }
+        if (q_from == 7 || q_from == 8)
+            q_v = smoothstep(cartoonThreshold / 200.0,
+                             cartoonThreshold / 100.0 + 0.01, q_v);
+        float q_thE = sourceThreshold / 100.0;
+        float q_kE = smoothstep(q_thE - 0.1, q_thE + 0.2, q_v);
+        vec3 q_colE = colorSource_connected
+            ? fx_straight(textureLod(colorSource, uv, 0.0)).rgb : q_st.rgb;
+        return vec4(q_colE * q_kE * (0.35 + q_v), q_p.a * 0.4);
     }
-    q_v = max(q_v - sourceThreshold / 100.0, 0.0);
+    else q_v = fx_luma(q_st.rgb) * q_st.a;
+    float q_pv = pow(max(q_v, 0.0), 0.4545);
+    float q_th = sourceThreshold / 100.0;
+    float q_k = smoothstep(q_th - 0.12, q_th + 0.18, q_pv);
     vec3 q_col = colorSource_connected
         ? fx_straight(textureLod(colorSource, uv, 0.0)).rgb : q_st.rgb;
-    return vec4(q_col * q_v, q_v);
+    vec3 q_emit = q_col * q_k * (0.3 + q_pv * q_pv * 1.5);
+    float q_density = q_p.a * pow(clamp(1.0 - q_pv, 0.0, 1.0), 3.0);
+    return vec4(q_emit, clamp(q_density, 0.0, 1.0));
 }

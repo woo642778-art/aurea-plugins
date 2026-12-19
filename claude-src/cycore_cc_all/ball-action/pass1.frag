@@ -353,140 +353,185 @@ float ob_displace_value(vec4 q_c, vec2 q_rel) {
     return clamp(1.0 - length(q_rel) * length(q_rel), 0.0, 1.0);  // Spherize
 }
 vec4 ob_effect_main(vec2 uv) {
+    // Dense ball grid: spacing/scatter/displace scale with frame width
+    // (gridSpacing 20 -> 48 columns at any resolution, ~48x27 at 16:9).
+    // 7x7 neighbourhood + golden-spiral scatter probes, one hash per
+    // candidate, distance culling before any source sampling, glossy
+    // hot specular core + additive halo glow around each ball.
     vec2 q_px = fx_px(uv);
     vec2 q_center = fx_px(vec2(0.5));
-    float q_spacing = max(gridSpacing, 1.5);
+    float q_scale = max(aurea.region.z, 1.0) / 960.0;
+    float q_spacing = max(gridSpacing * q_scale, 1.5);
+    float q_scatter = scatter * q_scale;
+    float q_displace = displace * q_scale;
     float q_time = aurea.time.x * animSpeed * 0.01;
-    // Inverse twist/rotation of the lookup point (approx. forward effect).
-    vec2 q_lookup = q_px;
-    float q_tw = twistAngle * ob_twist_value(q_px, q_center);
-    q_lookup = q_center + fx_rot(q_lookup - q_center, -q_tw);
     int q_axis = int(floor(rotationAxis + 0.5));
     float q_rot = rotation;
-    vec2 q_rel_l = q_lookup - q_center;
-    if (q_axis == 0 || q_axis == 3 || q_axis == 4 || q_axis == 6
-        || q_axis == 7 || q_axis == 8)
-        q_rel_l.y /= max(abs(cos(q_rot)), 0.12) * sign(cos(q_rot) + 1e-4);
-    if (q_axis == 1 || q_axis == 3 || q_axis == 5 || q_axis == 6
-        || q_axis == 8)
-        q_rel_l.x /= max(abs(cos(q_rot)), 0.12) * sign(cos(q_rot) + 1e-4);
-    if (q_axis == 2 || q_axis == 4 || q_axis == 5 || q_axis == 6)
-        q_rel_l = fx_rot(q_rel_l, -q_rot);
-    if (q_axis == 7 || q_axis == 8)
-        q_rel_l = fx_rot(q_rel_l, -q_rot * 15.0);
-    q_lookup = q_center + q_rel_l;
-
+    float q_cos_rot = cos(q_rot);
+    float q_sin_rot = sin(q_rot);
+    bool q_has_twist = abs(twistAngle) > 0.0005;
+    bool q_has_rot = abs(q_rot) > 0.0005;
+    // Inverse twist/rotation of the lookup point (approx. forward effect).
+    vec2 q_lookup = q_px;
+    if (q_has_twist) {
+        float q_tw = twistAngle * ob_twist_value(q_px, q_center);
+        q_lookup = q_center + fx_rot(q_lookup - q_center, -q_tw);
+    }
+    if (q_has_rot) {
+        vec2 q_rel_l = q_lookup - q_center;
+        if (q_axis == 0 || q_axis == 3 || q_axis == 4 || q_axis == 6
+            || q_axis == 7 || q_axis == 8)
+            q_rel_l.y /= max(abs(q_cos_rot), 0.12)
+                       * sign(q_cos_rot + 1e-4);
+        if (q_axis == 1 || q_axis == 3 || q_axis == 5 || q_axis == 6
+            || q_axis == 8)
+            q_rel_l.x /= max(abs(q_cos_rot), 0.12)
+                       * sign(q_cos_rot + 1e-4);
+        if (q_axis == 2 || q_axis == 4 || q_axis == 5 || q_axis == 6)
+            q_rel_l = fx_rot(q_rel_l, -q_rot);
+        if (q_axis == 7 || q_axis == 8)
+            q_rel_l = fx_rot(q_rel_l, -q_rot * 15.0);
+        q_lookup = q_center + q_rel_l;
+    }
     vec2 q_cell = floor(q_lookup / q_spacing);
     vec4 q_best = vec4(0.0);
     float q_best_z = -1e9;
+    vec3 q_glow = vec3(0.0);
     float q_inst = instabilityState + q_time * scatterMotion;
-    for (int q_n = 0; q_n < 49; ++q_n) {
-        {
-            vec2 q_id;
-            if (q_n < 25) {
-                q_id = q_cell + vec2(float(q_n % 5 - 2),
-                                     float(q_n / 5 - 2));
-            } else {
-                float q_k = float(q_n - 25);
-                float q_ang = q_k * 2.39996323;
-                float q_rad_c = scatter * scatterSpread * 0.01
-                              * (0.2 + 0.9 * fract(q_k * 0.618));
-                vec2 q_cand = q_px - vec2(cos(q_ang), sin(q_ang)) * q_rad_c;
-                q_id = floor(q_cand / q_spacing);
-            }
-            vec2 q_home = (q_id + 0.5) * q_spacing;
-            vec2 q_r = fx_hash2(q_id + seed * 0.37);
-            vec2 q_r2 = fx_hash2(q_id * 1.71 + seed * 0.91 + 7.0);
-            // Forward transform of this ball (twist then scatter).
-            vec2 q_pos = q_home;
+    float q_rad_base = q_spacing * 0.5 * (ballSize * 0.01);
+    float q_var_max = mix(1.0, 1.55, sizeVariation * 0.01);
+    float q_persp_max = clamp(1.0 + (abs(q_displace)
+        + length(aurea.region.zw) * abs(q_sin_rot))
+        * 0.000016 * depthScale, 1.0, 2.2);
+    float q_cull_rad = q_rad_base * q_var_max * q_persp_max * 1.5;
+    int q_probes = q_scatter > 1.0 ? 81 : 49;
+    for (int q_n = 0; q_n < 81; ++q_n) {
+        if (q_n >= q_probes) break;
+        vec2 q_id;
+        if (q_n < 49) {
+            q_id = q_cell + vec2(float(q_n % 7 - 3),
+                                 float(q_n / 7 - 3));
+        } else {
+            float q_k = float(q_n - 49);
+            float q_ang = q_k * 2.39996323;
+            float q_rad_c = q_scatter * scatterSpread * 0.01
+                          * (0.2 + 0.9 * fract(q_k * 0.618));
+            vec2 q_cand = q_px - vec2(cos(q_ang), sin(q_ang)) * q_rad_c;
+            q_id = floor(q_cand / q_spacing);
+        }
+        vec2 q_home = (q_id + 0.5) * q_spacing;
+        vec2 q_r = fx_hash2(q_id + seed * 0.37);
+        vec2 q_r2 = fract(q_r * vec2(7.31, 3.97) + vec2(0.13, 0.57));
+        vec2 q_pos = q_home;
+        if (q_has_twist) {
             float q_tw2 = twistAngle * ob_twist_value(q_home, q_center);
             q_pos = q_center + fx_rot(q_pos - q_center, q_tw2);
-            float q_scat = scatter * (0.25 + 0.75 * q_r2.x);
-            vec2 q_off = vec2(cos(q_r.x * 6.2831853 + q_inst),
-                              sin(q_r.x * 6.2831853 + q_inst))
-                       * q_scat * scatterSpread * 0.01;
-            q_off += vec2(sin(q_time * 1.7 + q_r.y * 6.2831853),
+        }
+        if (q_scatter > 0.01) {
+            float q_scat = q_scatter * (0.25 + 0.75 * q_r2.x);
+            float q_sang = q_r.x * 6.2831853 + q_inst;
+            q_pos += vec2(cos(q_sang), sin(q_sang))
+                   * q_scat * scatterSpread * 0.01;
+        }
+        if (wobbleAmount > 0.01) {
+            q_pos += vec2(sin(q_time * 1.7 + q_r.y * 6.2831853),
                           cos(q_time * 1.3 + q_r.x * 6.2831853))
-                   * wobbleAmount;
-            q_pos += q_off;
-            // Rotation-axis foreshortening of the ball position.
-            vec2 q_rel = q_pos - q_center;
-            float q_z = 0.0;
+                   * wobbleAmount * q_scale;
+        }
+        vec2 q_rel = q_pos - q_center;
+        float q_z = 0.0;
+        if (q_has_rot) {
             if (q_axis == 0 || q_axis == 3 || q_axis == 4 || q_axis == 6
                 || q_axis == 7 || q_axis == 8) {
-                q_z += sin(q_rot) * q_rel.y;
-                q_rel.y *= cos(q_rot);
+                q_z += q_sin_rot * q_rel.y;
+                q_rel.y *= q_cos_rot;
             }
             if (q_axis == 1 || q_axis == 3 || q_axis == 5 || q_axis == 6
                 || q_axis == 8) {
-                q_z += sin(q_rot) * q_rel.x;
-                q_rel.x *= cos(q_rot);
+                q_z += q_sin_rot * q_rel.x;
+                q_rel.x *= q_cos_rot;
             }
             if (q_axis == 2 || q_axis == 4 || q_axis == 5 || q_axis == 6)
                 q_rel = fx_rot(q_rel, q_rot);
             if (q_axis == 7 || q_axis == 8)
                 q_rel = fx_rot(q_rel, q_rot * 15.0);
             q_pos = q_center + q_rel;
-
-            vec4 q_src_c = fx_src(fx_uv(q_home));
-            vec2 q_rel_n = (q_home - q_center)
-                         / max(aurea.region.zw * 0.5, vec2(1.0));
-            q_z += displace * ob_displace_value(q_src_c, q_rel_n);
-            float q_persp = clamp(1.0 + q_z * 0.0016 * depthScale, 0.15, 4.0);
-            float q_rad = q_spacing * 0.5 * (ballSize * 0.01) * q_persp
-                        * mix(1.0, 0.45 + q_r2.y * 1.1, sizeVariation * 0.01);
-            if (q_rad < 0.2) continue;
-            vec2 q_local = (q_px - q_pos) / q_rad;
-            float q_d2 = dot(q_local, q_local);
-            if (q_d2 > 1.44) continue;
-            float q_cover = smoothstep(1.0, 1.0 - max(edgeSoftness, 0.001) / q_rad,
-                                       sqrt(q_d2));
-            if (q_cover <= 0.001) continue;
-            // Colouring: Crisp / Medium / Smooth cell average.
-            vec4 q_col = q_src_c;
-            int q_cm = int(floor(coloring + 0.5));
-            if (q_cm == 0) {
-                q_col = fx_src(fx_uv(q_home + q_local * q_spacing * 0.4));
-            } else if (q_cm == 2) {
-                q_col = fx_blur_src(fx_uv(q_home), q_spacing * 0.55,
-                                    ob_taps(quality) / 2);
-            }
-            vec4 q_s = fx_straight(q_col);
-            float q_alpha = q_s.a * q_cover * (ballOpacity * 0.01);
-            if (q_alpha <= 0.001) continue;
-            vec3 q_n = vec3(q_local, sqrt(max(1.0 - q_d2, 0.0)));
-            vec2 q_ld = fx_dir(lightAngle);
-            vec3 q_l = normalize(vec3(q_ld * 0.62, 0.78));
-            float q_sh_amt = shading / -75.0;
-            float q_diff = 0.32 + 0.85 * max(dot(q_n, q_l), 0.0);
-            float q_spec = pow(max(dot(q_n, normalize(q_l + vec3(0.0, 0.0, 1.0))), 0.0),
-                               mix(90.0, 6.0, glossiness * 0.01))
-                         * (highlight * 0.01);
-            float q_rim = pow(1.0 - q_n.z, 3.0) * (rimLight * 0.01);
-            vec3 q_rgb = q_s.rgb * mix(1.0, q_diff, clamp(q_sh_amt, -2.0, 2.0));
-            if (q_sh_amt < 0.0) q_rgb = q_s.rgb * (2.0 - q_diff * abs(q_sh_amt));
-            q_rgb += (vec3(q_spec) + rimColor.rgb * q_rim) * abs(q_sh_amt);
-            q_rgb = ob_sat(q_rgb, colorSaturation * 0.01);
-            q_rgb *= mix(1.0, clamp(q_persp, 0.3, 1.6), depthFade * 0.01);
-            float q_depth_key = q_z + q_alpha * 8.0;
-            if (q_depth_key > q_best_z) {
-                q_best_z = q_depth_key;
-                q_best = vec4(max(q_rgb, vec3(0.0)), clamp(q_alpha, 0.0, 1.0));
-            }
+        }
+        // Early cull before sampling the source for this ball.
+        vec2 q_delta = q_px - q_pos;
+        if (dot(q_delta, q_delta) > q_cull_rad * q_cull_rad) continue;
+        vec4 q_src_c = fx_src(fx_uv(q_home));
+        vec2 q_rel_n = (q_home - q_center)
+                     / max(aurea.region.zw * 0.5, vec2(1.0));
+        q_z += q_displace * ob_displace_value(q_src_c, q_rel_n);
+        float q_persp = clamp(1.0 + q_z * 0.000016 * depthScale,
+                              0.15, 2.2);
+        float q_rad = q_rad_base * q_persp
+                    * mix(1.0, 0.45 + q_r2.y * 1.1,
+                          sizeVariation * 0.01);
+        if (q_rad < 0.2) continue;
+        vec2 q_local = q_delta / q_rad;
+        float q_d2 = dot(q_local, q_local);
+        if (q_d2 > 2.1) continue;
+        float q_d = sqrt(q_d2);
+        vec4 q_col = q_src_c;
+        int q_cm = int(floor(coloring + 0.5));
+        if (q_cm == 0) {
+            q_col = fx_src(fx_uv(q_home + q_local * q_spacing * 0.4));
+        } else if (q_cm == 2) {
+            q_col = fx_blur_src(fx_uv(q_home), q_spacing * 0.55,
+                                ob_taps(quality) / 2);
+        }
+        vec4 q_s = fx_straight(q_col);
+        // Additive halo glow (neighbourhood candidates only, so scatter
+        // probes cannot double-count the same ball).
+        if (q_n < 49)
+            q_glow += q_s.rgb * exp(-q_d2 * 2.0) * 0.30
+                    * (ballOpacity * 0.01) * q_s.a;
+        float q_cover = smoothstep(1.0,
+            1.0 - max(edgeSoftness, 0.001) / q_rad, q_d);
+        if (q_cover <= 0.001) continue;
+        float q_alpha = q_s.a * q_cover * (ballOpacity * 0.01);
+        if (q_alpha <= 0.001) continue;
+        vec3 q_nrm = vec3(q_local, sqrt(max(1.0 - q_d2, 0.0)));
+        vec2 q_ld = fx_dir(lightAngle);
+        vec3 q_l = normalize(vec3(q_ld * 0.62, 0.78));
+        float q_sh_amt = shading / -75.0;
+        float q_diff = 0.32 + 0.85 * max(dot(q_nrm, q_l), 0.0);
+        float q_ndh = max(dot(q_nrm,
+                              normalize(q_l + vec3(0.0, 0.0, 1.0))),
+                          0.0);
+        float q_spec = pow(q_ndh, mix(90.0, 6.0, glossiness * 0.01))
+                     * (highlight * 0.01)
+                     + pow(q_ndh, 180.0) * (highlight * 0.01) * 1.6;
+        float q_rim = pow(1.0 - q_nrm.z, 3.0) * (rimLight * 0.01);
+        vec3 q_rgb = q_s.rgb * mix(1.0, q_diff,
+                                   clamp(q_sh_amt, -2.0, 2.0));
+        if (q_sh_amt < 0.0)
+            q_rgb = q_s.rgb * (2.0 - q_diff * abs(q_sh_amt));
+        q_rgb += (vec3(q_spec) + rimColor.rgb * q_rim) * abs(q_sh_amt);
+        q_rgb = ob_sat(q_rgb, colorSaturation * 0.01);
+        q_rgb *= mix(1.0, clamp(q_persp, 0.3, 1.6), depthFade * 0.01);
+        float q_depth_key = q_z + q_alpha * 8.0;
+        if (q_depth_key > q_best_z) {
+            q_best_z = q_depth_key;
+            q_best = vec4(max(q_rgb, vec3(0.0)),
+                          clamp(q_alpha, 0.0, 1.0));
         }
     }
     vec4 q_orig = fx_src(uv);
     vec4 q_bg = fx_straight(q_orig);
     q_bg.a *= backgroundOpacity * 0.01;
     vec4 q_out = fx_out(q_bg);
-    q_out = vec4(q_best.rgb * q_best.a + q_out.rgb * (1.0 - q_best.a),
-                 q_best.a + q_out.a * (1.0 - q_best.a));
+    vec3 q_rgb = q_best.rgb * q_best.a + q_out.rgb * (1.0 - q_best.a)
+               + q_glow * (1.0 - q_best.a * 0.65);
+    float q_a = clamp(q_best.a + q_out.a * (1.0 - q_best.a), 0.0, 1.0);
     if (viewMode > 0.5) {
         float q_v = viewMode > 1.5 ? clamp(q_best_z * 0.004 + 0.5, 0.0, 1.0)
                                    : q_best.a;
         return fx_out(vec4(vec3(q_v), 1.0));
     }
-    return q_out;
+    return vec4(max(q_rgb, vec3(0.0)), q_a);
 }
 
 vec4 ob_finish(vec4 q_eff, vec2 q_uv) {

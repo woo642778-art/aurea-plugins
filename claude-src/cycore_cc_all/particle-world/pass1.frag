@@ -332,26 +332,41 @@ vec3 ob_rot3(vec3 q_p, vec3 q_ang) {
     return q_p;
 }
 vec4 ob_effect_main(vec2 uv) {
-    vec2 q_px = fx_px(uv);
+    // Dense analytic 3D particles: up to 512 (birthRate x longevity
+    // x 128), one hash each, camera matrix hoisted out of the loop,
+    // early screen-space culling before shape/colour/texture work,
+    // hot core + glow halo, velocity streaks + trail ghosts.
     vec2 q_ndc = (uv - 0.5) * vec2(aurea.region.z / max(aurea.region.w, 1.0),
                                    1.0) * 2.0;
     float q_time = aurea.time.x * animSpeed * 0.01;
     float q_life = max(longevity, 0.02);
-    float q_active = clamp(birthRate * q_life * 48.0, 1.0, 64.0);
+    float q_active = clamp(birthRate * q_life * 128.0, 0.0, 512.0);
+    float q_comp = clamp(sqrt(110.0 / max(q_active, 1.0)), 0.30, 1.0);
     float q_focal = 1.0 / max(tan(cameraFov * 0.00872665), 0.05);
     vec3 q_cam_ang = vec3(cameraRotationX, cameraRotationY, cameraRotationZ);
+    mat3 q_rot_m = mat3(ob_rot3(vec3(1.0, 0.0, 0.0), q_cam_ang),
+                        ob_rot3(vec3(0.0, 1.0, 0.0), q_cam_ang),
+                        ob_rot3(vec3(0.0, 0.0, 1.0), q_cam_ang));
     vec3 q_prod = vec3(producerX, producerY, producerZ);
     vec2 q_da = fx_dir(directionAngle);
     vec3 q_dir_axis = normalize(vec3(q_da.x, q_da.y, 0.35));
     vec3 q_grav = vec3(0.0, gravity, 0.0);
+    int q_anim = int(floor(animation + 0.5));
+    int q_tm = int(floor(transferMode + 0.5));
+    int q_cm = int(floor(colorMap + 0.5));
+    int q_pt = int(floor(particleType + 0.5));
+    int q_dc = int(floor(depthCue + 0.5));
+    int q_floor = int(floor(floorIs + 0.5));
+    float q_shape_type = particleType > 18.5 ? 12.0 : particleType;
+    float q_streak_k = (q_pt <= 5) ? 1.0 : 0.35;
     vec4 q_acc = vec4(0.0);
+    vec3 q_glow = vec3(0.0);
     float q_best_depth = 1e9;
-    // Floor grid (Grid & Guides) drawn in perspective.
     if (grid > 0.5) {
         vec3 q_ray = normalize(vec3(q_ndc / q_focal, 1.0));
         vec3 q_ray_w = ob_rot3(q_ray, -q_cam_ang);
         if (abs(q_ray_w.y) > 0.02) {
-            float q_t = (floorLevel - 0.0) / q_ray_w.y;
+            float q_t = floorLevel / q_ray_w.y;
             if (q_t > 0.0 && q_t < 30.0) {
                 vec3 q_hit = q_ray_w * q_t + vec3(0.0, 0.0, -cameraDistance);
                 vec2 q_g = abs(fract(q_hit.xz * 2.0) - 0.5);
@@ -362,120 +377,127 @@ vec4 ob_effect_main(vec2 uv) {
             }
         }
     }
-    for (int q_i = 0; q_i < 64; ++q_i) {
+    for (int q_i = 0; q_i < 512; ++q_i) {
         if (float(q_i) >= q_active) break;
-        vec2 q_r = fx_hash2(vec2(float(q_i) * 1.618, seed * 0.47));
-        vec2 q_r2 = fx_hash2(vec2(float(q_i) * 2.39 + 13.0, seed * 0.83));
-        vec2 q_r3 = fx_hash2(vec2(float(q_i) * 3.71 + 29.0, seed * 0.19));
+        float q_fi = float(q_i);
+        vec2 q_r = fx_hash2(vec2(q_fi * 1.618 + seed * 0.47,
+                                 seed * 0.83 + 5.7));
+        vec2 q_r2 = fract(q_r * vec2(7.31, 3.97) + vec2(0.13, 0.57));
+        vec2 q_r3 = fract(q_r * vec2(3.97, 9.31) + vec2(0.73, 0.29));
         float q_age = fract(q_time / q_life + q_r2.x) * q_life;
         float q_t01 = q_age / q_life;
         vec3 q_birth = q_prod + vec3((q_r.x - 0.5) * 2.0 * radiusX,
                                      (q_r.y - 0.5) * 2.0 * radiusY,
                                      (q_r3.x - 0.5) * 2.0 * radiusZ);
-        // Animation menu (3D): 0 Explosive 1 Direction Axis 2 Cone Axis
-        // 3 Viscouse 4 Twirl 5 Twirly 6 Vortex 7 Fire 8 Jet Sideways
-        // 9 Fractal Omni 10 Fractal Uni
-        int q_m = int(floor(animation + 0.5));
         float q_th = q_r2.y * 6.2831853;
-        float q_ph = acos(clamp(q_r3.y * 2.0 - 1.0, -1.0, 1.0));
-        vec3 q_sphere = vec3(sin(q_ph) * cos(q_th), cos(q_ph),
-                             sin(q_ph) * sin(q_th));
+        float q_zy = clamp(q_r3.y * 2.0 - 1.0, -1.0, 1.0);
+        float q_sph = sqrt(max(1.0 - q_zy * q_zy, 0.0));
+        vec3 q_sphere = vec3(q_sph * cos(q_th), q_zy, q_sph * sin(q_th));
         vec3 q_vel;
-        if (q_m == 0) q_vel = q_sphere * (0.4 + q_r.y);
-        else if (q_m == 1) q_vel = q_dir_axis * (0.6 + q_r.y * 0.7)
+        if (q_anim == 0) q_vel = q_sphere * (0.4 + q_r.y);
+        else if (q_anim == 1) q_vel = q_dir_axis * (0.6 + q_r.y * 0.7)
             + q_sphere * extra * 0.14;
-        else if (q_m == 2) q_vel = normalize(q_dir_axis
+        else if (q_anim == 2) q_vel = normalize(q_dir_axis
             + q_sphere * extra * 0.75) * (0.6 + q_r.y * 0.6);
-        else if (q_m == 3) q_vel = q_sphere * 0.22
+        else if (q_anim == 3) q_vel = q_sphere * 0.22
             + vec3(0.0, -0.25, 0.0) * extra;
-        else if (q_m == 4 || q_m == 5 || q_m == 6) {
+        else if (q_anim == 4 || q_anim == 5 || q_anim == 6) {
             vec3 q_tan = normalize(cross(q_dir_axis, q_sphere)
                                    + vec3(0.001));
             q_vel = q_tan * (0.55 + extra * 0.35)
-                  + q_dir_axis * (q_m == 6 ? 0.05 : -0.3)
+                  + q_dir_axis * (q_anim == 6 ? 0.05 : -0.3)
                   + q_sphere * 0.18;
         }
-        else if (q_m == 7) q_vel = vec3((q_r.x - 0.5) * 0.5 * extra,
+        else if (q_anim == 7) q_vel = vec3((q_r.x - 0.5) * 0.5 * extra,
                                         -0.8 - q_r.y * 0.6,
                                         (q_r3.x - 0.5) * 0.5 * extra);
-        else if (q_m == 8) q_vel = normalize(cross(q_dir_axis,
+        else if (q_anim == 8) q_vel = normalize(cross(q_dir_axis,
             vec3(0.0, 0.0, 1.0)) + vec3(0.001)) * (0.7 + q_r.y * 0.6)
             * sign(q_r.x - 0.5);
-        else if (q_m == 9) q_vel = q_sphere * (0.3 + 1.5 * q_r.y * q_r.y)
+        else if (q_anim == 9) q_vel = q_sphere * (0.3 + 1.5 * q_r.y * q_r.y)
             + vec3(fx_noise(q_r * 8.0 + q_age) - 0.5,
                    fx_noise(q_r * 8.0 + 19.0 - q_age) - 0.5,
                    fx_noise(q_r * 8.0 + 41.0 + q_age * 0.7) - 0.5) * extra;
         else q_vel = q_dir_axis * (0.4 + 1.3 * q_r.y * q_r.y)
             + q_sphere * extra * 0.3;
         q_vel *= velocity;
-        q_vel.x += inheritVelocity * 0.01 * 0.4;
+        q_vel.x += inheritVelocity * 0.004;
         float q_drag = exp(-resistance * 0.45 * q_age);
         vec3 q_pos = q_birth + q_vel * q_age * q_drag
                    + q_grav * q_age * q_age * 0.5;
-        if (q_m == 4 || q_m == 5 || q_m == 6) {
+        if (q_anim == 4 || q_anim == 5 || q_anim == 6) {
             float q_ang = q_age * (0.8 + extra * 0.5)
                         + extraAngle * 0.02;
-            vec2 q_xz = fx_rot(q_pos.xz - q_prod.xz, q_ang);
-            q_pos.xz = q_prod.xz + q_xz;
+            q_pos.xz = q_prod.xz + fx_rot(q_pos.xz - q_prod.xz, q_ang);
         }
-        // Floor interaction.
-        int q_floor = int(floor(floorIs + 0.5));
         if (q_floor > 0 && q_pos.y > floorLevel) {
-            if (q_floor == 1) {        // Ice: slide
+            if (q_floor == 1) {
                 q_pos.y = floorLevel;
-            } else if (q_floor == 2) { // Glue: stick
+            } else if (q_floor == 2) {
                 q_pos.y = floorLevel;
                 q_pos.xz = q_birth.xz + q_vel.xz * q_age * 0.35;
-            } else {                   // Bounce (analytic reflection)
+            } else {
                 float q_over = q_pos.y - floorLevel;
                 q_pos.y = floorLevel - abs(q_over)
-                        * (bounceAmount * 0.01)
-                        * (1.0 - 0.1 * q_r.x);
+                        * (bounceAmount * 0.01) * (1.0 - 0.1 * q_r.x);
                 q_pos.x += q_over * 0.08 * (q_r.y - 0.5);
             }
         }
-        // Camera transform + perspective projection.
-        vec3 q_cam = ob_rot3(q_pos, q_cam_ang)
-                   + vec3(0.0, 0.0, cameraDistance);
+        vec3 q_cam = q_rot_m * q_pos + vec3(0.0, 0.0, cameraDistance);
         if (q_cam.z < 0.08) continue;
         vec2 q_screen = q_cam.xy / q_cam.z * q_focal;
-        vec2 q_local_ndc = q_ndc - q_screen;
         float q_size_w = mix(birthSize, deathSize, q_t01)
-                       * mix(1.0, 0.35 + q_r3.y * 1.3, sizeVariation * 0.01)
+                       * mix(1.0, 0.35 + q_r3.y * 1.3,
+                             sizeVariation * 0.01)
                        * particleScale * 0.01;
         float q_size_ndc = max(q_size_w * q_focal / q_cam.z, 0.0005);
-        vec2 q_local = q_local_ndc / q_size_ndc;
-        if (dot(q_local, q_local) > 2.6) continue;
-        // Map Particle World types onto the shared sprite shapes.
-        float q_shape_type = particleType;
-        if (particleType > 18.5) q_shape_type = 12.0;  // textured square/disc
-        vec2 q_vdir = length(q_vel.xy) > 0.01 ? normalize(q_vel.xy)
-                                              : vec2(0.0, -1.0);
+        vec2 q_svel = q_vel.xy * (q_focal / q_cam.z);
+        float q_svel_len = length(q_svel);
+        float q_stretch = 1.0 + q_streak_k
+            * clamp(q_svel_len * 0.55, 0.0, 1.5) * (0.35 + 0.65 * q_t01);
+        vec2 q_delta = q_ndc - q_screen;
+        float q_cull = q_size_ndc * 2.4 * q_stretch + q_svel_len * 0.055;
+        if (dot(q_delta, q_delta) > q_cull * q_cull) continue;
+        vec2 q_vdir = q_svel_len > 0.01 ? q_svel / q_svel_len
+                                        : vec2(0.0, -1.0);
+        vec2 q_local;
+        vec2 q_shape_dir = q_vdir;
+        if (q_streak_k > 0.9) {
+            float q_along = dot(q_delta, q_vdir);
+            float q_perp = dot(q_delta, vec2(-q_vdir.y, q_vdir.x));
+            q_local = vec2(q_along / (q_size_ndc * q_stretch),
+                           q_perp / q_size_ndc);
+            q_shape_dir = vec2(1.0, 0.0);
+        } else {
+            q_local = q_delta / q_size_ndc;
+        }
+        float q_d2 = dot(q_local, q_local);
+        if (q_d2 > 5.8) continue;
         float q_spin = 6.2831853 * q_r.x
                      + q_age * rotationSpeed * (q_r.y - 0.5);
         if (alignToDirection > 0.5) q_spin = atan(q_vdir.y, q_vdir.x);
-        vec2 q_shape = ob_particle_shape(q_shape_type, q_local, q_vdir,
-                                         q_spin);
-        if (q_shape.x <= 0.001) continue;
-        float q_op = (maxOpacity * 0.01)
-                   * ob_opacity_map(opacityMap > 0.5 ? opacityMap - 1.0 : 2.0,
-                                    q_t01);
-        // Depth cue: fade / fog.
-        float q_depth_f = clamp((q_cam.z - cameraDistance)
-                                * 0.5 + 0.5,
+        vec2 q_shape = ob_particle_shape(q_shape_type, q_local,
+                                         q_shape_dir, q_spin);
+        float q_core = (q_pt == 0 || q_pt == 1 || q_pt == 3)
+                     ? exp(-q_d2 * 6.0) * 0.95 : 0.0;
+        float q_halo = exp(-q_d2 * 1.35) * 0.42;
+        if (q_shape.x + q_core + q_halo <= 0.002) continue;
+        float q_op = (maxOpacity * 0.01) * q_comp
+                   * ob_opacity_map(opacityMap > 0.5 ? opacityMap - 1.0
+                                                     : 2.0, q_t01);
+        float q_depth_f = clamp((q_cam.z - cameraDistance) * 0.5 + 0.5,
                                 0.0, 1.0);
-        int q_dc = int(floor(depthCue + 0.5));
         if (q_dc == 1) q_op *= 1.0 - q_depth_f * 0.8;
-        vec3 q_col = mix(birthColor.rgb, deathColor.rgb, q_t01);
-        int q_cm = int(floor(colorMap + 0.5));
+        vec3 q_col;
         if (q_cm >= 2) {
             vec3 q_origin = fx_straight(fx_src(uv)).rgb;
             if (q_cm == 2) q_col = mix(q_origin, deathColor.rgb, q_t01);
-            else if (q_cm == 3) q_col = mix(birthColor.rgb, q_origin, q_t01);
-            else if (q_cm == 4) q_col = q_origin;
+            else if (q_cm == 3)
+                q_col = mix(birthColor.rgb, q_origin, q_t01);
+            else q_col = q_origin;
+        } else {
+            q_col = mix(birthColor.rgb, deathColor.rgb, q_t01);
         }
-        // Textured types sample the Texture Layer (or source).
-        int q_pt = int(floor(particleType + 0.5));
         if (q_pt == 10 || q_pt == 11 || q_pt >= 19) {
             vec2 q_tuv = clamp(q_local * 0.5 + 0.5, 0.0, 1.0);
             vec4 q_tex = textureLayer_connected
@@ -487,10 +509,9 @@ vec4 ob_effect_main(vec2 uv) {
             if (q_pt == 20) q_op *= smoothstep(1.0, 0.1, length(q_local));
             if (q_pt == 21) q_op *= smoothstep(1.0, 0.05, length(q_local));
         }
-        q_col *= q_shape.y;
+        q_col *= q_shape.y + q_core * 0.8;
         if (q_dc == 2) q_col = mix(q_col, fogColor.rgb, q_depth_f * 0.75);
-        float q_a = clamp(q_shape.x * q_op, 0.0, 1.0);
-        int q_tm = int(floor(transferMode + 0.5));
+        float q_a = clamp((q_shape.x + q_core) * q_op, 0.0, 1.0);
         if (q_tm == 1) {
             q_acc.rgb = 1.0 - (1.0 - q_acc.rgb) * (1.0 - q_col * q_a);
             q_acc.a = max(q_acc.a, q_a);
@@ -505,14 +526,40 @@ vec4 ob_effect_main(vec2 uv) {
                          q_a + q_acc.a * (1.0 - q_a));
             q_best_depth = min(q_best_depth, q_cam.z);
         }
+        if (q_tm != 3) {
+            vec3 q_hot = mix(q_col, vec3(1.0, 0.97, 0.92),
+                             clamp(q_core * 0.45, 0.0, 0.6));
+            q_glow += q_hot * q_halo * q_op * 1.5;
+            if (q_svel_len > 0.25) {
+                for (int q_g = 1; q_g <= 2; ++q_g) {
+                    vec2 q_gp = q_screen - q_svel * (0.038 * float(q_g));
+                    vec2 q_gl = (q_ndc - q_gp) / q_size_ndc;
+                    float q_gd2 = dot(q_gl, q_gl);
+                    if (q_gd2 < 4.0)
+                        q_glow += q_col * exp(-q_gd2 * 2.4) * q_op
+                                * (q_g == 1 ? 0.36 : 0.18);
+                }
+            }
+        }
     }
     vec4 q_orig = fx_src(uv);
     vec4 q_bg = fx_straight(q_orig);
-    q_bg.a *= compositeWithOriginal > 0.5 ? backgroundOpacity * 0.01 : 0.0;
-    vec4 q_out = fx_out(q_bg);
-    q_out = vec4(q_acc.rgb + q_out.rgb * (1.0 - q_acc.a),
-                 clamp(q_acc.a + q_out.a * (1.0 - q_acc.a), 0.0, 1.0));
-    return q_out;
+    float q_bg_k = compositeWithOriginal > 0.5
+                 ? backgroundOpacity * 0.01 : 0.0;
+    vec3 q_bg_pre = q_bg.rgb * q_bg.a * q_bg_k;
+    vec3 q_rgb;
+    if (q_tm == 2) {
+        q_rgb = q_bg_pre + q_acc.rgb / (vec3(1.0) + q_acc.rgb * 0.16)
+              + q_glow;
+    } else if (q_tm == 1) {
+        q_rgb = q_bg_pre + (q_acc.rgb + q_glow)
+              * (vec3(1.0) - clamp(q_bg_pre, vec3(0.0), vec3(1.0)));
+    } else {
+        q_rgb = q_acc.rgb + q_bg_pre * (1.0 - q_acc.a)
+              + q_glow * (1.0 - q_acc.a * 0.6);
+    }
+    float q_out_a = clamp(max(q_bg.a * q_bg_k, q_acc.a), 0.0, 1.0);
+    return vec4(max(q_rgb, vec3(0.0)), q_out_a);
 }
 
 vec4 ob_finish(vec4 q_eff, vec2 q_uv) {

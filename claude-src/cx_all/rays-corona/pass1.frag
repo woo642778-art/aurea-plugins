@@ -179,28 +179,51 @@ vec3 cxv3_apply(vec3 q_base, vec3 q_top, float q_mode, float q_mix) {
 }
 float cxv3_time() { return aurea.time.x * xAnimSpeed + xAnimPhase; }
 
+
+// ---- Corona core (own maths): soft-knee perceptual emission, volumetric
+// radial march toward the light source with transmittance occlusion
+// (dark opaque matter between pixel and source eats the rays), angular
+// string/shimmer breakup, corona ring + halo driven by the actual
+// luminance around the source point, HDR rolloff.
+float rc_perc(float q_x) { return pow(max(q_x, 0.0), 0.4545); }
 float cxv3_light_chan(vec2 uv) {
     int m = int(floor(lightFrom + 0.5));
-    vec2 suv = smoothDetails > 0.5 ? uv : uv;
-    vec4 c = cxv3_straight(suv);
-    if (smoothDetails > 0.5 && m >= 7) c = fx_straight(cxv3_blur(uv, smoothDetails));
+    vec4 c = cxv3_straight(uv);
     float v;
-    if (m == 1) v = c.r * c.a; else if (m == 2) v = c.g * c.a; else if (m == 3) v = c.b * c.a;
+    if (m == 1) v = c.r * c.a; else if (m == 2) v = c.g * c.a;
+    else if (m == 3) v = c.b * c.a;
     else if (m == 4) v = (1.0 - fx_luma(c.rgb)) * c.a;
     else if (m == 5) v = fx_luma(c.rgb);
     else if (m == 6) v = c.a;
     else if (m >= 7 && m <= 10) {
-        float e = cxv3_edge(uv, 1.5);
-        if (m == 8 || m == 10) e = abs(cxv3_straight(uv + fx_uv(vec2(1.5,0.0))).a - cxv3_straight(uv - fx_uv(vec2(1.5,0.0))).a)
-                                 + abs(cxv3_straight(uv + fx_uv(vec2(0.0,1.5))).a - cxv3_straight(uv - fx_uv(vec2(0.0,1.5))).a);
+        float e = cxv3_edge(uv, 1.5 + smoothDetails * 0.3);
+        if (m == 8 || m == 10)
+            e = abs(cxv3_straight(uv + fx_uv(vec2(1.5, 0.0))).a
+                  - cxv3_straight(uv - fx_uv(vec2(1.5, 0.0))).a)
+              + abs(cxv3_straight(uv + fx_uv(vec2(0.0, 1.5))).a
+                  - cxv3_straight(uv - fx_uv(vec2(0.0, 1.5))).a);
         e *= thicknessIntensity / 50.0;
         if (edgeBloom > 0.5) e = max(e, cxv3_edge(uv, edgeBloom) * 0.6);
-        if (m == 7 || m == 8) v = smoothstep(cartoonThreshold / 100.0 * 0.4, cartoonThreshold / 100.0 * 0.4 + 0.1, e);
+        if (m == 7 || m == 8)
+            v = smoothstep(cartoonThreshold / 100.0 * 0.4,
+                           cartoonThreshold / 100.0 * 0.4 + 0.1, e);
         else v = clamp((e - edgeFloor / 200.0) * 2.0, 0.0, 1.5);
+        float thE = sourceThreshold / 100.0;
+        return smoothstep(thE - 0.1, thE + 0.2, v) * (0.35 + v);
     }
-    else if (m == 11) v = fx_luma(c.rgb) * c.a;
     else v = fx_luma(c.rgb) * c.a;
-    return max(v - sourceThreshold / 100.0, 0.0);
+    float pv = rc_perc(v);
+    float th = sourceThreshold / 100.0;
+    return smoothstep(th - 0.12, th + 0.18, pv) * (0.3 + pv * pv * 1.5);
+}
+vec3 rc_emit(vec2 q_uv, out float q_density) {
+    vec4 q_p = fx_src(q_uv);
+    vec3 q_c = colorSourceLayer_connected
+        ? fx_straight(textureLod(colorSourceLayer, q_uv, 0.0)).rgb
+        : fx_straight(q_p).rgb;
+    float q_pv = rc_perc(fx_luma(fx_straight(q_p).rgb));
+    q_density = q_p.a * pow(clamp(1.0 - q_pv, 0.0, 1.0), 3.0);
+    return q_c * cxv3_light_chan(q_uv);
 }
 vec4 cxv3_core(vec2 uv) {
     vec4 orig = cxv3_straight(uv);
@@ -214,65 +237,99 @@ vec4 cxv3_core(vec2 uv) {
     else if (lk == 7) { con = 60.0; ext = 80.0; }
     else if (lk == 8) { con = 70.0; ext = 65.0; }
     vec2 toSrc = lightSource - uv;
-    float dist = length(fx_px(toSrc));
-    float ang = atan(toSrc.y, toSrc.x);
-    // texture: strings (angular) + shimmer
+    float distPx = length(fx_px(toSrc));
+    vec2 dirVec = distPx > 0.5 ? fx_px(toSrc) / distPx : vec2(1.0, 0.0);
+    float h = max(aurea.region.w, 1.0);
+    float lenPx = rayLength / 100.0 * h * 0.62 * lenK
+                * (0.7 + ext / 100.0) / (1.0 + con / 160.0);
+    // Angular texture: strings + shimmer, continuous via direction vector.
     int tm = int(floor(textureMode + 0.5));
     float tex = 1.0;
     float tSec = aurea.time.x;
     if (tm != 5) {
         if (tm == 0 || tm == 1 || tm == 3 || tm == 4) {
-            float freq = tm == 1 || tm == 4 ? 90.0 : 45.0;
-            float str = fx_noise(vec2(ang * freq / 6.28 + float(stringSeed), tSec * stringMorphRate / 20.0));
-            str = mix(str, 0.5, stringSoftness / 200.0);
-            tex *= 1.0 + (str - 0.5) * (stringiness / 50.0) * (textureIntensity / 100.0);
+            float freq = tm == 1 || tm == 4 ? 26.0 : 15.0;
+            float str = fx_fbm(dirVec * freq + vec2(float(stringSeed),
+                               tSec * stringMorphRate / 20.0), 3);
+            str = smoothstep(0.28, 0.82, str);
+            str = mix(str, 0.55, stringSoftness / 200.0);
+            tex *= mix(1.0, 0.35 + str * 1.5,
+                       clamp(stringiness / 100.0 * textureIntensity / 100.0, 0.0, 1.0));
         }
         if (tm >= 2 && tm <= 4) {
-            vec2 sp = fx_rot(vec2(ang * (10.0 + shimmerDetail / 2.0), dist / 60.0), shimmerRotate);
-            float shim = fx_fbm(sp + vec2(float(shimmerSeed), tSec * shimmerMorphRate / 15.0), 3);
-            tex *= 1.0 + (shim - 0.5) * (shimmerIntensity / 50.0) * (textureIntensity / 100.0);
+            vec2 sp = fx_rot(dirVec * (6.0 + shimmerDetail * 0.12)
+                             + vec2(distPx / h * 2.0, 0.0), shimmerRotate);
+            float shim = fx_fbm(sp + vec2(float(shimmerSeed),
+                                tSec * shimmerMorphRate / 15.0), 3);
+            tex *= mix(1.0, 0.5 + shim * 1.3,
+                       clamp(shimmerIntensity / 100.0 * textureIntensity / 100.0, 0.0, 1.0));
         }
     }
-    // radial march toward source accumulating light (attenuation model)
-    int steps = rayStyle > 0.5 ? 18 : 32;
-    float reach = clamp(rayLength / 100.0 * lenK, 0.02, 2.5);
-    vec3 accum = vec3(0.0); float wsum = 0.0;
-    float hold = holdoutRadius / 100.0;
-    for (int i = 0; i < 32; ++i) {
+    int steps = rayStyle > 0.5 ? 24 : 40;
+    float reach = clamp(lenPx / max(distPx, 1.0), 0.0, 1.0);
+    float stepPx = reach * distPx / float(steps);
+    vec2 perp = vec2(-dirVec.y, dirVec.x);
+    float spread = (rayStyle > 0.5 ? 7.0 : 2.5) + smoothDetails * 0.5;
+    vec3 accum = vec3(0.0);
+    float trans = 1.0;
+    float hold = holdoutRadius / 100.0 * h * 0.5;
+    float jitter = fx_hash(fx_px(uv)) / float(steps);
+    for (int i = 0; i < 40; ++i) {
         if (i >= steps) break;
-        float t = float(i) / float(steps - 1);
+        float t = (float(i) + 0.5) / float(steps) + jitter;
         vec2 suv = mix(uv, lightSource, t * reach);
-        if (expandSource > 0.5) suv = clamp(suv, vec2(-expandSource / 200.0), vec2(1.0 + expandSource / 200.0));
-        float v = cxv3_light_chan(suv);
-        vec3 col = cxv3_straight(suv).rgb;
-        if (colorSourceLayer_connected) col = fx_straight(textureLod(colorSourceLayer, suv, 0.0)).rgb;
-        float atten = pow(1.0 - t, mix(0.4, 2.2, con / 100.0)) * exp(-t * mix(2.5, 0.3, ext / 100.0));
-        float holdK = smoothstep(hold - 0.1, hold + 0.25, t);
-        float w = atten * holdK;
-        accum += col * v * w; wsum += w;
+        if (expandSource > 0.5)
+            suv = clamp(suv, vec2(-expandSource / 200.0),
+                        vec2(1.0 + expandSource / 200.0));
+        float dens1; float dens2;
+        vec3 e1 = rc_emit(suv + fx_uv(perp * spread * t), dens1);
+        vec3 e2 = rc_emit(suv - fx_uv(perp * spread * t), dens2);
+        vec3 emit = (e1 + e2) * 0.5;
+        float distFromSrc = distPx * (1.0 - t * reach);
+        float w = exp(-distFromSrc / max(lenPx, 1.0)
+                      * mix(2.4, 0.65, clamp(ext / 100.0, 0.0, 1.0)))
+                * smoothstep(hold - 20.0, hold + 60.0, distPx);
+        accum += trans * emit * w;
+        float dens = (dens1 + dens2) * 0.5;
+        trans *= exp(-dens * stepPx / 75.0);
+        trans = mix(trans, 1.0, 0.015);
     }
-    vec3 rays = accum / max(wsum, 1e-5) * (intensity / 40.0) * tex;
-    rays = max(rays - lightThreshold / 100.0, vec3(0.0));
-    // corona ring around source
-    float ring = exp(-pow((dist - 60.0) / 45.0, 2.0)) * 0.35 + exp(-dist / 90.0) * 0.5;
-    rays += colorizeColor.rgb * ring * (intensity / 100.0) * tex;
+    vec3 rays = accum * (2.7 / float(steps)) * (intensity / 100.0) * tex;
+    // Corona ring + halo, driven by luminance actually at the source.
+    float srcGlow = cxv3_light_chan(lightSource);
+    for (int i = 0; i < 8; ++i) {
+        float a = float(i) * 0.78539816;
+        srcGlow += cxv3_light_chan(lightSource
+                   + fx_uv(vec2(cos(a), sin(a)) * h * 0.035));
+    }
+    srcGlow /= 9.0;
+    float ringR = h * (0.05 + rayLength / 100.0 * 0.09);
+    float ring = exp(-pow((distPx - ringR) / max(ringR * 0.6, 1.0), 2.0));
+    float halo = exp(-distPx / max(lenPx * 0.42, 1.0));
+    vec3 ringCol = mix(colorizeColor.rgb, vec3(0.62, 0.78, 1.1),
+                       clamp((distPx - ringR) / max(ringR, 1.0), 0.0, 1.0) * 0.55);
+    rays += ringCol * (ring * 0.55 + halo * 0.7) * srcGlow
+          * (intensity / 100.0) * tex;
+    rays = max(rays - lightThreshold / 100.0 * 0.5, vec3(0.0));
+    rays = rays / (1.0 + max(rays - 0.9, vec3(0.0)) * 0.35);
     if (reduceFlicker > 0.5) {
-        vec3 up = cxv3_straight(uv - fx_uv(vec2(0.0, 1.0))).rgb;
-        vec3 dn = cxv3_straight(uv + fx_uv(vec2(0.0, 1.0))).rgb;
         float k = reduceFlicker < 1.5 ? 0.25 : (reduceFlicker < 2.5 ? 0.375 : 0.333);
-        rays = mix(rays, (up + dn) * 0.5 * fx_luma(rays) + rays * 0.5, k * 0.4);
+        vec3 vert = (cxv3_straight(uv - fx_uv(vec2(0.0, 1.0))).rgb
+                   + cxv3_straight(uv + fx_uv(vec2(0.0, 1.0))).rgb) * 0.5;
+        rays = mix(rays, vert * fx_luma(rays) + rays * 0.5, k * 0.35);
     }
     int cm = int(floor(colorMode + 0.5));
     vec3 lightCol = rays;
-    if (cm == 0) lightCol = colorizeColor.rgb * fx_luma(rays) * 1.6;
-    if (cm == 2) return vec4(vec3(clamp(fx_luma(rays), 0.0, 1.0)), 1.0);
-    if (cm == 3) return vec4(vec3(1.0 - clamp(fx_luma(rays), 0.0, 1.0)), 1.0);
+    if (cm == 0) lightCol = colorizeColor.rgb * fx_luma(rays) * 1.7;
+    if (cm == 2) return vec4(vec3(clamp(fx_luma(rays) * 1.6, 0.0, 1.0)), 1.0);
+    if (cm == 3) return vec4(vec3(1.0 - clamp(fx_luma(rays) * 1.6, 0.0, 1.0)), 1.0);
     vec3 base = orig.rgb * sourceOpacity / 100.0;
     vec3 c = cxv3_apply(base, base + lightCol * lightOpacity / 100.0, applyMode, 1.0);
     if (applyMode < 0.5) c = base + lightCol * lightOpacity / 100.0;
+    c = c / (1.0 + max(c - 0.95, vec3(0.0)) * 0.3);
     float a = orig.a;
     if (cm == 4) a = clamp(orig.a + fx_luma(rays), 0.0, 1.0);
-    a = max(a, clamp(fx_luma(lightCol) * 0.7, 0.0, 1.0) * step(0.01, lightOpacity));
+    a = max(a, clamp(fx_luma(lightCol) * 0.8, 0.0, 1.0) * step(0.01, lightOpacity));
     float mo = clamp(mixOriginal / 100.0, 0.0, 1.0);
     return vec4(mix(max(c, vec3(0.0)), orig.rgb, mo), mix(a, orig.a, mo));
 }

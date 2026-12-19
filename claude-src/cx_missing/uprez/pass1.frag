@@ -149,30 +149,59 @@ vec3 sx_tone(vec3 q_c, float q_black, float q_white, float q_gamma) {
 }
 
 vec4 sx_core(vec2 uv) {
-    float t = aurea.time.x * animSpeed + timePhase;
-    vec2 asp = vec2(aurea.region.z / max(aurea.region.w,1.0), 1.0);
-    vec2 pc = (uv - centerPt) * asp;
+    // B2 edge-directed upscale core (was generic glow/noise): guided base
+    // + cored multi-band detail, steered along the local edge tangent,
+    // with a local-extrema halo limiter. No ML model is claimed.
     vec4 src = sx_srcS(uv);
     float lum = sx_lum(src.rgb);
-
-    vec4 bl = fx_straight(fx_blur_src(uv, radius*radiusScale, 32));
-    float e = sx_edge(uv, 2.0);
-    float keep = smoothstep(threshold, threshold+softness, e*3.0);
-    vec3 c = mix(bl.rgb, src.rgb, clamp(keep*edgePreserve + (1.0-smoothingAmt), 0.0, 1.0));
-    c += (src.rgb - bl.rgb) * detailEnhance;
-    c = sx_hsvAdj(max(c,vec3(0.0)), hueShiftDeg, saturationAmt) * brightnessAmt + liftAmt*0.03;
-    c = mix(c, colorA.rgb*sx_lum(c), clamp(highlightTint,0.0,1.0)*smoothstep(0.7,1.0,lum));
-    c += colorB.rgb * glowAmt * glowStrength * 0.05;
-    c += (fx_noise(fx_px(uv)*0.08*scaleAmt+seed)-0.5)*noiseAmt*0.06;
-    vec4 q = vec4(max(c,vec3(0.0)), src.a);
-
-    q.rgb += mix(colorB.rgb, colorA.rgb, lum) * glowAmt * softness * 0.04;
-    if (invertAmt > 0.5) q.rgb = mix(q.rgb, vec3(1.0) - clamp(q.rgb,0.0,1.0), 0.85);
+    float rad = max(radius * radiusScale, 0.6);
+    vec4 bl = fx_straight(fx_blur_src(uv, rad * 2.2, 24));
+    vec4 blWide = fx_straight(fx_blur_src(uv, rad * 6.0, 16));
+    vec2 grad = sx_grad(uv, 2.0);
+    float gLen = length(grad);
+    float e = gLen;
+    float keep = smoothstep(threshold, threshold + softness, e * 3.0);
+    // tangent detail: sample along the edge, not across it
+    vec2 tangent = gLen > 0.001 ? vec2(-grad.y, grad.x) / gLen
+                                : vec2(1.0, 0.0);
+    vec2 toff = fx_uv(tangent * rad * 1.6);
+    vec3 tangentAvg = (sx_srcS(uv + toff).rgb + sx_srcS(uv - toff).rgb) * 0.5;
+    vec3 edgeBase = mix(bl.rgb, tangentAvg, clamp(keep * edgePreserve, 0.0, 1.0));
+    vec3 c = mix(edgeBase, src.rgb,
+                 clamp(keep * edgePreserve + (1.0 - smoothingAmt), 0.0, 1.0));
+    // cored detail bands (noise floor from threshold/softness)
+    vec3 mid = src.rgb - bl.rgb;
+    vec3 low = bl.rgb - blWide.rgb;
+    float core = threshold * 0.35 + softness * 0.08;
+    vec3 midCored = sign(mid) * max(abs(mid) - vec3(core), vec3(0.0));
+    c += midCored * detailEnhance * (0.55 + 0.45 * keep);
+    c += low * detailEnhance * 0.35;
+    // directional sharpening across the edge only where an edge exists
+    vec2 noff = fx_uv((gLen > 0.001 ? grad / gLen : vec2(1.0, 0.0)) * rad);
+    vec3 normalAvg = (sx_srcS(uv + noff).rgb + sx_srcS(uv - noff).rgb) * 0.5;
+    c += (src.rgb - normalAvg) * detailEnhance * 0.4 * keep;
+    // halo limiter vs local extrema
+    vec2 he = fx_uv(vec2(max(rad * 1.5, 1.5)));
+    vec3 lo = src.rgb; vec3 hi = src.rgb;
+    vec3 n1 = sx_srcS(uv + vec2(he.x, 0.0)).rgb;
+    vec3 n2 = sx_srcS(uv - vec2(he.x, 0.0)).rgb;
+    vec3 n3 = sx_srcS(uv + vec2(0.0, he.y)).rgb;
+    vec3 n4 = sx_srcS(uv - vec2(0.0, he.y)).rgb;
+    lo = min(lo, min(min(n1, n2), min(n3, n4)));
+    hi = max(hi, max(max(n1, n2), max(n3, n4)));
+    float allow = 0.03 + detailEnhance * 0.05;
+    c = clamp(c, lo - vec3(allow), hi + vec3(allow));
+    c = sx_hsvAdj(max(c, vec3(0.0)), hueShiftDeg, saturationAmt)
+        * brightnessAmt + liftAmt * 0.03;
+    c = mix(c, colorA.rgb * sx_lum(c),
+            clamp(highlightTint, 0.0, 1.0) * smoothstep(0.7, 1.0, lum));
+    vec4 q = vec4(max(c, vec3(0.0)), src.a);
+    if (invertAmt > 0.5) q.rgb = mix(q.rgb, vec3(1.0) - clamp(q.rgb, 0.0, 1.0), 0.85);
     if (modeSel > 2.5) q.rgb = mix(q.rgb, vec3(sx_lum(q.rgb)), 0.7);
     else if (modeSel > 1.5) q.rgb = mix(q.rgb, q.rgb.bgr, 0.55);
     else if (modeSel > 0.5) q.rgb = sx_hsvAdj(q.rgb, angleCtrl * 0.35, 1.0 + edgeAmt * 0.25);
     q.rgb = mix(src.rgb, q.rgb, clamp(amount, 0.0, 1.0));
-    q.a = clamp(mix(src.a, q.a, clamp(amount,0.0,1.0)) * alphaAmt, 0.0, 1.0);
+    q.a = clamp(mix(src.a, q.a, clamp(amount, 0.0, 1.0)) * alphaAmt, 0.0, 1.0);
     return fx_out(q);
 }
 

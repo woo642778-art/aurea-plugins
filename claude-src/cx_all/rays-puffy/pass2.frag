@@ -164,6 +164,9 @@ vec3 grad6(float q_t) {
     return q_out;
 }
 vec4 aurea_main(vec2 uv) {
+    // Volumetric puffy march: wide perpendicular spread growing along the
+    // ray (soft billowing shafts), transmittance occlusion from the
+    // emission pass density, cloud/string angular breakup, HDR rolloff.
     float t = cx_time();
     vec4 src = cx_straight(uv);
     float q_extend = extendRays; float q_contract = contractRays;
@@ -173,72 +176,87 @@ vec4 aurea_main(vec2 uv) {
     if (q_look == 2) { q_extend = 40.0; q_contract = 45.0; q_holdout = 0.0; }
     if (q_look == 3) { q_extend = 130.0; q_contract = 0.0; q_holdout = -20.0; }
     if (q_look == 4) { q_extend = 70.0; q_contract = 60.0; q_holdout = 45.0; }
-    float q_len = rayLength / 100.0 * (0.6 + q_extend / 100.0)
-                  / (1.0 + q_contract / 120.0) * expandSource / 100.0;
-    int q_steps = extRaysOn > 0.5 ? int(extRaySteps) : 24;
-    if (rayStyle > 0.5) q_steps = min(q_steps, 16);
-    vec2 q_to_src = lightSource - uv;
-    float q_dist = length(q_to_src * vec2(aurea.region.z / max(aurea.region.w, 1.0), 1.0));
-    vec3 q_light = vec3(0.0);
-    float q_wsum = 0.0;
+    float q_h = max(aurea.region.w, 1.0);
+    float q_lenPx = rayLength / 100.0 * q_h * 0.45
+                  * (0.65 + q_extend / 100.0) / (1.0 + q_contract / 170.0)
+                  * expandSource / 100.0;
+    int q_steps = extRaysOn > 0.5 ? int(clamp(extRaySteps, 8.0, 48.0)) : 28;
+    if (rayStyle > 0.5) q_steps = min(q_steps, 22);
+    vec2 q_relPx = fx_px(uv - lightSource);
+    float q_distPx = length(q_relPx);
+    vec2 q_dirVec = q_distPx > 0.5 ? q_relPx / q_distPx : vec2(1.0, 0.0);
+    vec2 q_perp = vec2(-q_dirVec.y, q_dirVec.x);
+    float q_reach = clamp(q_lenPx / max(q_distPx, 1.0), 0.0, 1.0);
+    float q_stepPx = q_reach * q_distPx / float(q_steps);
     float q_falloff = extRaysOn > 0.5 ? extRayFalloff / 100.0 : 0.6;
+    float q_occ = extRaysOn > 0.5 ? 0.4 + extOcclusionBoost / 100.0 : 0.9;
+    vec3 q_light = vec3(0.0);
+    float q_trans = 1.0;
+    float q_jitter = fx_hash(fx_px(uv)) / float(q_steps);
     for (int q_i = 0; q_i < 48; ++q_i) {
         if (q_i >= q_steps) break;
-        float q_f = float(q_i) / float(q_steps);
-        vec2 q_suv = uv + q_to_src * q_f * clamp(q_len, 0.0, 1.6);
-        vec4 q_s = textureLod(fxa, q_suv, 0.0);
-        float q_w = pow(1.0 - q_f, 1.0 + q_falloff * 2.0);
-        if (rayStyle > 0.5) q_w = pow(q_w, 0.55);
-        q_light += q_s.rgb * q_w;
-        q_wsum += q_w;
+        float q_f = (float(q_i) + 0.5) / float(q_steps) + q_jitter;
+        vec2 q_suv = mix(uv, lightSource, q_f * q_reach);
+        float q_spread = (rayStyle > 0.5 ? 16.0 : 8.0) * q_f
+                       + (extRaysOn > 0.5 ? extRaySoftness * 0.4 : 0.0);
+        vec4 q_s0 = textureLod(fxa, q_suv, 0.0);
+        vec4 q_s1 = textureLod(fxa, q_suv + fx_uv(q_perp * q_spread), 0.0);
+        vec4 q_s2 = textureLod(fxa, q_suv - fx_uv(q_perp * q_spread), 0.0);
+        vec3 q_emit = q_s0.rgb * 0.5 + (q_s1.rgb + q_s2.rgb) * 0.25;
+        float q_distFromSrc = q_distPx * (1.0 - q_f * q_reach);
+        float q_w = exp(-q_distFromSrc / max(q_lenPx, 1.0)
+                        * mix(2.5, 0.6, clamp(q_extend / 100.0, 0.0, 1.0))
+                        * (0.6 + q_falloff))
+                  * smoothstep(q_holdout * 1.5 - 20.0, q_holdout * 1.5 + 70.0, q_distPx);
+        q_light += q_trans * q_emit * q_w;
+        float q_dens = (q_s0.a * 0.5 + (q_s1.a + q_s2.a) * 0.25) * q_occ;
+        q_trans *= exp(-q_dens * q_stepPx / 85.0);
+        q_trans = mix(q_trans, 1.0, 0.02);
     }
-    q_light /= max(q_wsum, 0.001);
-    float q_hold = smoothstep(q_holdout / 300.0, q_holdout / 300.0 + 0.25, q_dist);
-    q_light *= mix(0.25, 1.0, q_hold);
-    float q_atten = exp(-q_dist * mix(1.6, 0.35, clamp(q_len, 0.0, 1.4)));
-    q_light *= q_atten * intensity / 100.0;
-    if (edgeBloom > 0.5 && lightFrom > 6.5) {
-        q_light += fx_blur_tex(fxa, uv, edgeBloom * 0.5, 16).rgb * 0.4 * intensity / 100.0;
-    }
-    float q_luma_light = fx_luma(q_light);
-    q_light = max(q_light - lightThreshold / 100.0, vec3(0.0));
+    q_light *= (2.8 / float(q_steps)) * (intensity / 100.0);
+    if (edgeBloom > 0.5 && lightFrom > 6.5)
+        q_light += fx_blur_tex(fxa, uv, edgeBloom * 0.5, 16).rgb
+                 * 0.5 * intensity / 100.0;
+    // Cloud breakup: billowing angular noise + strings + shimmer.
     if (textureIntensity > 0.5) {
-        vec2 q_sp = fx_rot(uv - lightSource, shimmerRotate);
-        float q_string = fx_fbm(vec2(atan(q_sp.y, q_sp.x) * 14.0 + stringSeed,
-                                     q_dist * 3.0 - t * stringMorphRate / 60.0), 3);
+        float q_cloud = fx_fbm(q_dirVec * 5.0 + vec2(q_distPx / q_h * 1.6,
+                               t * stringMorphRate / 90.0 + stringSeed), 4);
+        float q_string = fx_fbm(q_dirVec * (10.0 + stringiness * 0.25)
+                         + vec2(stringSeed, t * stringMorphRate / 60.0), 3);
         q_string = mix(1.0, smoothstep(0.25, 0.85, q_string),
-                       stringiness / 100.0 * textureIntensity / 100.0);
+                       stringiness / 100.0);
         q_string = mix(q_string, 1.0, stringSoftness / 100.0 * 0.5);
-        float q_shimmer = fx_fbm(fx_px(uv) * 0.02 * (0.4 + shimmerDetail / 60.0)
-                                 + shimmerSeed + t * shimmerMorphRate / 80.0, 3);
-        q_shimmer = mix(1.0, 0.55 + q_shimmer, shimmerIntensity / 100.0
-                        * textureIntensity / 100.0);
-        q_light *= q_string * q_shimmer;
+        vec2 q_sp = fx_rot(q_dirVec * (5.0 + shimmerDetail * 0.1)
+                    + vec2(q_distPx / q_h * 2.2, 0.0), shimmerRotate);
+        float q_shimmer = fx_fbm(q_sp + vec2(shimmerSeed,
+                                 t * shimmerMorphRate / 80.0), 3);
+        float q_tex = (0.45 + q_cloud * 1.25) * (0.5 + q_string)
+                    * mix(1.0, 0.55 + q_shimmer, shimmerIntensity / 100.0);
+        q_light *= mix(1.0, q_tex, clamp(textureIntensity / 100.0, 0.0, 1.0));
     }
+    q_light = max(q_light - lightThreshold / 100.0 * 0.4, vec3(0.0));
+    float q_luma_light = fx_luma(q_light);
     if (extRaysOn > 0.5) {
-        if (extRaySoftness > 0.5) {
-            q_light = mix(q_light, fx_blur_tex(fxa, uv, extRaySoftness, 16).rgb
-                          * intensity / 100.0 * q_atten, 0.35);
-        }
-        q_light = mix(q_light, vec3(fx_luma(q_light)) * extRayTint.rgb * 1.6,
+        q_light = mix(q_light, vec3(q_luma_light) * extRayTint.rgb * 1.7,
                       extRayTintAmt / 100.0);
         if (extDustInLight > 0.01) {
             float q_dust = fx_hash(floor(fx_px(uv) / 2.5) + floor(t * 6.0));
             q_light += vec3(step(1.0 - extDustInLight / 100.0 * 0.05, q_dust))
-                       * q_luma_light * 0.8;
+                     * q_luma_light * 0.8;
         }
-        q_light *= 0.6 + extOcclusionBoost / 100.0 * 0.4;
     }
+    q_light = q_light / (1.0 + max(q_light - 0.9, vec3(0.0)) * 0.35);
+    q_luma_light = fx_luma(q_light);
     int q_cm = int(floor(colorMode + 0.5));
     vec3 q_light_col = q_light;
-    if (q_cm == 0) q_light_col = grad6(clamp(q_luma_light * 1.6, 0.0, 1.0))
-                                 * clamp(q_luma_light * 2.2, 0.0, 1.6);
+    if (q_cm == 0) q_light_col = grad6(clamp(q_luma_light * 1.5, 0.0, 1.0))
+                               * clamp(q_luma_light * 2.0, 0.0, 1.7);
     vec4 col;
     if (q_cm == 2) {
-        float q_m = clamp(q_luma_light * lightOpacity / 100.0, 0.0, 1.0);
+        float q_m = clamp(q_luma_light * lightOpacity / 100.0 * 1.6, 0.0, 1.0);
         col = vec4(vec3(q_m), max(src.a, 0.001));
     } else if (q_cm == 3) {
-        float q_m = 1.0 - clamp(q_luma_light * lightOpacity / 100.0, 0.0, 1.0);
+        float q_m = 1.0 - clamp(q_luma_light * lightOpacity / 100.0 * 1.6, 0.0, 1.0);
         col = vec4(vec3(q_m), max(src.a, 0.001));
     } else if (q_cm == 5) {
         vec4 q_emit = textureLod(fxa, uv, 0.0);
@@ -247,18 +265,15 @@ vec4 aurea_main(vec2 uv) {
         vec3 q_base = src.rgb * sourceOpacity / 100.0;
         vec3 q_applied = fx_blend(q_base, q_base + q_light_col, applyMode);
         col = vec4(mix(q_base, q_applied, lightOpacity / 100.0), src.a);
-        if (q_cm == 4) {
-            col.a = clamp(src.a + q_luma_light * lightOpacity / 100.0, 0.0, 1.0);
-        } else {
-            col.a = clamp(src.a + q_luma_light * 0.35 * (1.0 - src.a), 0.0, 1.0);
-        }
+        if (q_cm == 4) col.a = clamp(src.a + q_luma_light * lightOpacity / 100.0, 0.0, 1.0);
+        else col.a = clamp(src.a + q_luma_light * 0.4 * (1.0 - src.a), 0.0, 1.0);
     }
     if (extRaysOn > 0.5 && extSourceGlow > 0.01) {
-        float q_aspect = aurea.region.z / max(aurea.region.w, 1.0);
-        float q_sd = length((uv - lightSource) * vec2(q_aspect, 1.0));
-        float q_glow = exp(-q_sd * q_sd / max(extSourceGlowSize / 100.0 * 0.08, 0.0005));
-        col.rgb += vec3(1.0, 0.95, 0.88) * q_glow * extSourceGlow / 100.0;
-        col.a = clamp(col.a + q_glow * 0.4, 0.0, 1.0);
+        float q_srcGlow = fx_luma(textureLod(fxa, lightSource, 0.0).rgb);
+        float q_glow = exp(-q_distPx / max(extSourceGlowSize * 1.6, 1.0));
+        col.rgb += vec3(1.0, 0.95, 0.88) * q_glow * q_srcGlow
+                 * extSourceGlow / 100.0;
+        col.a = clamp(col.a + q_glow * q_srcGlow * 0.3, 0.0, 1.0);
     }
     int q_rf = int(floor(reduceFlicker + 0.5));
     if (q_rf > 0) {
@@ -266,8 +281,9 @@ vec4 aurea_main(vec2 uv) {
         vec3 q_up = cx_straight(uv - q_off).rgb;
         vec3 q_dn = cx_straight(uv + q_off).rgb;
         float q_amt = q_rf == 1 ? 0.25 : (q_rf == 2 ? 0.375 : 0.333);
-        col.rgb = mix(col.rgb, (q_up + q_dn) * 0.5, q_amt);
+        col.rgb = mix(col.rgb, (q_up + q_dn) * 0.5 + q_light_col * 0.5, q_amt * 0.6);
     }
+    col.rgb = col.rgb / (1.0 + max(col.rgb - 0.95, vec3(0.0)) * 0.3);
     col = mix(col, src, mixWithOriginal / 100.0);
     return fx_out(col);
 }

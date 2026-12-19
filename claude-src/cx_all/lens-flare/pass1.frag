@@ -144,154 +144,306 @@ vec4 cx_quantize(vec4 q_c, float q_gpu) {
     return q_c;
 }
 
+// ---- BCC Lens Flare core (own maths) ----
+// Element-based flare in pixel space: HDR hot spot, translucent disc,
+// rainbow halo ring, chroma ring/bands, disc + polygonal iris ghosts
+// along the position-pivot axis with secondary reflections, a family
+// of diffraction elements (spikes, star, caustics, fan/radial/spiral
+// rays), anamorphic stripe with chromatic split, gate edge streak and
+// lens dirt. Ext controls (ghost count/size/spread/saturation, halo
+// width, streak, iris blades, chroma, dirt, seed, warmth) are always
+// honoured; Ext: Flare Detail adds the secondary-reflection layer.
+// Brightness follows the occlusion channel sampled at the light with
+// a floor when no occlusion layer is connected, and fades off-screen.
 float poly_shape(vec2 q_p, float q_sides, float q_rot) {
-    float q_a = atan(q_p.y, q_p.x) + q_rot;
+    vec2 q = fx_rot(q_p, -q_rot);
     float q_seg = 6.2831853 / q_sides;
-    float q_d = cos(mod(q_a, q_seg) - q_seg * 0.5);
-    return length(q_p) * q_d;
+    float q_a = mod(atan(q.y, q.x), q_seg) - q_seg * 0.5;
+    return length(q) * cos(q_a) - cos(q_seg * 0.5);
+}
+vec3 cx_coat(vec3 base, float hueShift, float satBoost) {
+    vec3 hsv = fx_rgb2hsv(max(base, vec3(0.0)));
+    hsv.x = fract(hsv.x + hueShift);
+    hsv.y = clamp(hsv.y * satBoost, 0.0, 1.0);
+    hsv.z = max(hsv.z, 0.6);
+    return fx_hsv2rgb(hsv);
+}
+float cx_streak_prof(float y, float th) {
+    return exp(-pow(y / th, 2.0))
+         + 0.42 * exp(-pow(y / (th * 3.5), 2.0))
+         + 0.10 * exp(-abs(y) / (th * 9.0));
 }
 vec4 aurea_main(vec2 uv) {
     float t = cx_time();
     vec4 src = cx_straight(uv);
     if (inputIsLinear < 0.5) src.rgb = fx_lin(fx_srgb(src.rgb));
-    float q_aspect = aurea.region.z / max(aurea.region.w, 1.0);
-    vec2 q_p = (uv - position) * vec2(q_aspect, 1.0);
-    q_p = fx_rot(q_p, angle);
-    q_p.x *= 100.0 / max(aspect, 1.0);
-    float q_scale = scale / 100.0;
-    float q_r = length(q_p) / max(q_scale, 0.01);
-    float q_ang = atan(q_p.y, q_p.x);
-    float q_soft = mix(0.6, 3.0, softness / 100.0);
-    vec3 q_flare = vec3(0.0);
-    vec3 q_tint = flareColor.rgb;
-    if (extFlareOn > 0.5) q_tint = cx_temp(q_tint, extWarmth / 100.0);
-    float q_seed = extFlareOn > 0.5 ? extSeedFlare : 7.0;
-    float q_blades = extFlareOn > 0.5 ? float(extIrisBlades) : 6.0;
+    vec2 p = fx_px(uv);
+    vec2 fp = fx_px(position);
+    vec2 cp = fx_px(pivot);
+    float res = clamp(aurea.region.w / 1080.0, 0.45, 2.0);
+    float sc = (scale / 100.0) * res;
+    float softK = mix(0.55, 1.9, clamp(softness / 100.0, 0.0, 1.0));
+    vec2 d = p - fp;
+    vec2 dAsp = vec2(d.x * 100.0 / max(aspect, 1.0), d.y);
+    float dist = length(dAsp);
+    float ang = atan(dAsp.y, dAsp.x) + angle;
+    vec3 tint = cx_temp(flareColor.rgb, extWarmth / 100.0);
+    float seedF = extSeedFlare;
+    float blades = clamp(float(extIrisBlades), 3.0, 16.0);
+    float chromaK = extChromaAmount / 100.0;
+    vec3 flare = vec3(0.0);
+
+    // Veiling glow under everything, cooling outward.
+    {
+        float gs = max(430.0 * sc * softK, 1.0);
+        float g = 0.8 * exp(-pow(dist / (gs * 0.32), 1.6))
+                + 0.34 * exp(-dist / (gs * 0.9))
+                + 0.09 * exp(-dist / (gs * 2.3));
+        vec3 gc = mix(tint * vec3(1.06, 0.98, 0.9),
+                      tint * vec3(0.7, 0.84, 1.2),
+                      clamp(dist / gs, 0.0, 1.0));
+        flare += gc * g * 0.30;
+    }
     if (elHotSpot > 0.5) {
-        q_flare += q_tint * exp(-q_r * q_r * 90.0 / q_soft) * 2.2;
-        q_flare += q_tint * exp(-q_r * 7.0 / q_soft) * 0.55;
+        float cs = max(46.0 * sc * softK, 0.5);
+        float core = 2.3 * exp(-pow(dist / (cs * 0.42), 2.0))
+                   + 0.8 * exp(-dist / (cs * 0.92))
+                   + 0.30 / (1.0 + pow(dist / (cs * 1.65), 2.2));
+        flare += tint * core * 0.62;
     }
     if (elDisc > 0.5) {
-        float q_d = smoothstep(0.34, 0.30, q_r) * (0.35 + 0.65 * smoothstep(0.05, 0.32, q_r));
-        q_flare += mix(q_tint, vec3(0.45, 0.65, 1.0), 0.45) * q_d * 0.35;
+        float dr = max(295.0 * sc, 1.0);
+        float pd = dist - dr;
+        float soft = dr * 0.30 * softK;
+        float fill = 1.0 - smoothstep(-soft, soft, pd);
+        float rim = exp(-pow(pd / max(dr * 0.07 * softK, 1.0), 2.0));
+        float inner = 0.35 + 0.65 * smoothstep(-dr, -dr * 0.15, pd);
+        vec3 dc = mix(tint, vec3(0.45, 0.65, 1.0), 0.5);
+        flare += dc * (fill * inner * 0.13 + rim * 0.20);
     }
     if (elRing > 0.5) {
-        float q_hw = extFlareOn > 0.5 ? extHaloWidth / 30.0 : 1.0;
-        float q_ring = exp(-pow((q_r - 0.42) * 14.0 / (q_soft * q_hw), 2.0));
-        q_flare += mix(q_tint, vec3(1.0, 0.6, 0.35), 0.4) * q_ring * 0.5;
+        float hr = 435.0 * sc;
+        float hw = max(extHaloWidth * sc * softK, 0.5);
+        float sep = hw * 0.4 * chromaK;
+        vec3 rings = vec3(
+            exp(-pow((dist - hr + sep) / (hw * 0.62), 2.0)),
+            exp(-pow((dist - hr) / (hw * 0.62), 2.0)),
+            exp(-pow((dist - hr - sep) / (hw * 0.62), 2.0)));
+        float soft = exp(-pow((dist - hr) / (hw * 2.0), 2.0));
+        float coat = 0.72 + 0.28 * cos(ang * 2.0)
+                   + 0.18 * fx_noise(vec2(cos(ang), sin(ang)) * 2.4 + seedF);
+        flare += cx_coat(mix(tint, vec3(1.0, 0.62, 0.36), 0.35),
+                         clamp((dist - hr) / (hw * 3.0), -1.0, 1.0) * 0.08,
+                         1.3) * (rings + vec3(soft * 0.32)) * coat * 0.30;
     }
     if (elChromaRing > 0.5) {
-        float q_ca = extFlareOn > 0.5 ? extChromaAmount / 100.0 : 0.5;
-        vec3 q_cr = vec3(exp(-pow((q_r - 0.50) * 16.0, 2.0)),
-                         exp(-pow((q_r - 0.53) * 16.0, 2.0)),
-                         exp(-pow((q_r - 0.56) * 16.0, 2.0)));
-        q_flare += q_cr * q_ca * 0.6;
+        float hr = 545.0 * sc;
+        float hw = max(13.0 * sc * softK, 0.5);
+        float sep = hw * (0.6 + chromaK * 0.9);
+        vec3 rings = vec3(
+            exp(-pow((dist - hr + sep) / hw, 2.0)),
+            exp(-pow((dist - hr) / hw, 2.0)),
+            exp(-pow((dist - hr - sep) / hw, 2.0)));
+        flare += rings * chromaK * 0.16;
     }
     if (elChromaBands > 0.5) {
-        float q_bands = 0.5 + 0.5 * sin(q_r * 46.0);
-        q_flare += fx_hsv2rgb(vec3(fract(q_r * 1.7), 0.75, 1.0)) * q_bands
-                   * exp(-q_r * 2.4) * 0.22;
+        float bands = 0.5 + 0.5 * sin(dist / max(14.0 * sc, 1.0));
+        flare += fx_hsv2rgb(vec3(fract(dist / max(620.0 * sc, 1.0) + 0.55),
+                                 0.8, 1.0))
+               * bands * exp(-dist / max(560.0 * sc, 1.0))
+               * chromaK * 0.10;
     }
     if (elCircle > 0.5) {
-        vec2 q_c = (uv - mix(position, pivot, 0.55)) * vec2(q_aspect, 1.0);
-        float q_cr2 = length(q_c) / max(q_scale, 0.01);
-        q_flare += vec3(0.5, 0.75, 1.0) * exp(-pow((q_cr2 - 0.16) * 22.0, 2.0)) * 0.4;
+        vec2 cc = mix(fp, cp, 0.55);
+        float cd = length(p - cc) - 150.0 * sc;
+        float ring = exp(-pow(cd / max(9.0 * sc * softK, 0.5), 2.0));
+        float fill = 1.0 - smoothstep(-40.0 * sc, 10.0 * sc, cd);
+        flare += vec3(0.5, 0.75, 1.0) * (ring * 0.22 + fill * 0.05);
     }
-    float q_ghosts = extFlareOn > 0.5 ? extGhostCount : 6.0;
+    // Ghosts: soft discs and/or polygonal iris shapes on the axis.
     if (elCircles > 0.5 || elPolygons > 0.5) {
-        for (int q_i = 0; q_i < 16; ++q_i) {
-            if (float(q_i) >= q_ghosts) break;
-            float q_f = (float(q_i) + 1.0) / (q_ghosts + 1.0);
-            float q_spread = extFlareOn > 0.5 ? extGhostSpread / 100.0 : 1.0;
-            vec2 q_c = (uv - mix(position, pivot * 2.0 - position, q_f * q_spread))
-                       * vec2(q_aspect, 1.0);
-            float q_gs = (extFlareOn > 0.5 ? extGhostSize / 100.0 : 0.6)
-                         * (0.10 + 0.16 * fx_hash1(float(q_i) + q_seed));
-            float q_d = elPolygons > 0.5
-                ? poly_shape(q_c, q_blades, float(q_i) * 0.4)
-                : length(q_c);
-            float q_g = smoothstep(q_gs, q_gs * 0.72, q_d / max(q_scale, 0.01));
-            vec3 q_gc = fx_hsv2rgb(vec3(fract(0.55 + float(q_i) * 0.13 + q_seed * 0.01),
-                                        extFlareOn > 0.5 ? extGhostSaturation / 160.0 : 0.4, 1.0));
-            q_flare += q_gc * q_g * 0.16 * (1.0 - q_f * 0.45);
+        vec2 axis = cp - fp;
+        vec2 axisN = axis / max(length(axis), 1.0);
+        vec2 perp = vec2(-axisN.y, axisN.x);
+        int n = int(clamp(extGhostCount, 0.0, 16.0));
+        for (int i = 0; i < 16; ++i) {
+            if (i >= n) break;
+            float fi = float(i);
+            float tt = n > 1 ? fi / float(n - 1) : 0.5;
+            float h1 = fx_hash(vec2(fi * 3.1, seedF));
+            float h2 = fx_hash(vec2(fi * 7.7 + 4.0, seedF));
+            float h3 = fx_hash(vec2(fi * 13.3 + 9.0, seedF));
+            float k = mix(-0.05, 1.7 * extGhostSpread / 100.0,
+                          pow(tt, 1.1)) + (h1 - 0.5) * 0.06;
+            vec2 gp = cp + axis * k;
+            vec2 gout = max(-gp, gp - aurea.region.zw);
+            float gfade = 1.0 - smoothstep(0.0, 420.0 * res,
+                                           max(gout.x, gout.y));
+            if (gfade < 0.01) continue;
+            float gr = max(extGhostSize * sc * (0.38 + 1.35 * h2) *
+                           (0.7 + 0.5 * abs(k)), 1.0);
+            vec3 gc = cx_coat(tint, 0.52 + (h1 - 0.5) * 0.36 + fi * 0.045,
+                              extGhostSaturation / 55.0);
+            float strength = (0.45 + 0.95 * h3) / (1.0 + fi * 0.10) * gfade;
+            float soft = gr * 0.34 * softK * (0.5 + h3);
+            if (elCircles > 0.5) {
+                vec2 gd = p - gp;
+                if (length(gd) < gr * 2.6) {
+                    float pd = length(gd) - gr;
+                    float fill = 1.0 - smoothstep(-soft, soft, pd);
+                    float rim = exp(-pow(pd / max(soft * 0.45, 1.2), 2.0));
+                    float inner = 0.4 + 0.6 * smoothstep(-gr, -gr * 0.1, pd);
+                    flare += (gc * fill * inner * 0.26
+                            + cx_coat(gc, 0.1 * chromaK, 1.5) * rim * 0.8)
+                           * strength * 0.42;
+                }
+            }
+            if (elPolygons > 0.5) {
+                vec2 gp2 = cp + axis * (k + 0.045)
+                         + perp * (h2 - 0.5) * 30.0 * sc;
+                vec2 gd = p - gp2;
+                float pr = gr * 0.72;
+                if (length(gd) < pr * 2.6) {
+                    float pd = poly_shape(gd / pr, blades,
+                                          radians(extIrisRotation)
+                                          + h1 * 0.9) * pr;
+                    float fill = 1.0 - smoothstep(-soft * 0.7,
+                                                  soft * 0.7, pd);
+                    float rim = exp(-pow(pd / max(soft * 0.32, 1.0), 2.0));
+                    flare += (cx_coat(gc, 0.16, 1.4) * fill * 0.22
+                            + cx_coat(gc, -0.12, 1.55) * rim * 0.85)
+                           * strength * 0.40;
+                }
+            }
+            if (extFlareOn > 0.5) {
+                vec2 sp = gp + axis * 0.055
+                        + perp * (h2 - 0.5) * 64.0 * sc;
+                float sr = gr * (0.15 + 0.22 * h1);
+                vec2 sdd = p - sp;
+                if (length(sdd) < sr * 3.0) {
+                    float spd = poly_shape(sdd / sr, blades, -h2) * sr;
+                    float sfill = 1.0 - smoothstep(-sr * 0.35, sr * 0.35,
+                                                   spd);
+                    float srim = exp(-pow(spd / max(sr * 0.16, 1.0), 2.0));
+                    flare += cx_coat(tint, (h2 - 0.5) * 0.55 + 0.5, 1.5) *
+                             (sfill * 0.2 + srim * 0.7) * strength * 0.26;
+                }
+            }
         }
     }
     if (elPolygon > 0.5) {
-        vec2 q_c = (uv - mix(position, pivot, 1.35)) * vec2(q_aspect, 1.0);
-        float q_d = poly_shape(q_c, q_blades,
-                               extFlareOn > 0.5 ? radians(extIrisRotation) : 0.0);
-        q_flare += mix(q_tint, vec3(0.4, 0.9, 0.6), 0.5)
-                   * smoothstep(0.20, 0.16, q_d / max(q_scale, 0.01)) * 0.28;
+        vec2 pc = cp + (cp - fp) * 0.35;
+        vec2 gd = p - pc;
+        float pr = max(195.0 * sc, 1.0);
+        float pd = poly_shape(gd / pr, blades,
+                              radians(extIrisRotation)) * pr;
+        float soft = pr * 0.22 * softK;
+        float fill = 1.0 - smoothstep(-soft, soft, pd);
+        float rim = exp(-pow(pd / max(soft * 0.4, 1.2), 2.0));
+        float inner = 0.4 + 0.6 * smoothstep(-pr, -pr * 0.1, pd);
+        flare += cx_coat(mix(tint, vec3(0.4, 0.9, 0.6), 0.5), 0.0, 1.3)
+               * (fill * inner * 0.20 + rim * 0.42);
     }
     if (elEllipse > 0.5) {
-        float q_e = length(q_p * vec2(0.55, 1.6)) / max(q_scale, 0.01);
-        q_flare += q_tint * exp(-pow((q_e - 0.3) * 10.0, 2.0)) * 0.3;
+        float ed = length(vec2(dAsp.x * 0.55, dAsp.y * 1.6)) - 320.0 * sc;
+        flare += tint * exp(-pow(ed / max(16.0 * sc * softK, 0.5), 2.0))
+               * 0.20;
     }
-    if (elCaustic > 0.5) {
-        float q_ca2 = pow(abs(sin(q_ang * 3.0 + q_r * 9.0)), 6.0) * exp(-q_r * 3.2);
-        q_flare += q_tint * q_ca2 * 0.5;
+    // Diffraction family.
+    float rl = max(620.0 * sc, 1.0);
+    float rfall = exp(-dist / (rl * 0.95)) /
+                  (1.0 + pow(dist / (rl * 0.32), 2.0));
+    if (elSpikes > 0.5 || elStar > 0.5 || elRandomSpikes > 0.5) {
+        float nn = elStar > 0.5 ? blades : 4.0;
+        float spikeId = floor((ang / 6.2831853 + 0.5) * nn);
+        float rnd = elRandomSpikes > 0.5
+            ? 0.45 + 0.95 * fx_hash(vec2(spikeId, seedF)) : 0.85;
+        float spike = pow(abs(cos(ang * nn * 0.5)), 46.0)
+                    + 0.45 * pow(abs(cos(ang * nn * 0.5 + 1.5708)), 110.0);
+        flare += tint * spike * rfall * rnd * 0.85;
     }
     if (elStarCaustic > 0.5) {
-        float q_sc = pow(abs(cos(q_ang * q_blades * 0.5)), 24.0) * exp(-q_r * 2.2);
-        q_flare += q_tint * q_sc * 0.7;
+        float sc2 = pow(abs(cos(ang * blades * 0.5)), 22.0);
+        flare += cx_coat(tint, 0.12, 1.3) * sc2
+               * exp(-dist / max(480.0 * sc, 1.0)) * 0.5;
     }
-    if (elStar > 0.5 || elSpikes > 0.5 || elRandomSpikes > 0.5) {
-        float q_n = elStar > 0.5 ? q_blades : 4.0;
-        float q_spike = pow(abs(cos(q_ang * q_n * 0.5)), 60.0);
-        if (elRandomSpikes > 0.5) {
-            q_spike *= 0.5 + fx_hash(vec2(floor((q_ang + 3.14159) * 4.0), q_seed));
-        }
-        q_flare += q_tint * q_spike * exp(-q_r * 1.7) * 0.85;
+    if (elCaustic > 0.5) {
+        float ca = pow(abs(sin(ang * 3.0 + dist / max(46.0 * sc, 1.0))),
+                       6.0);
+        flare += tint * ca * exp(-dist / max(520.0 * sc, 1.0)) * 0.35;
     }
     if (elFanRays > 0.5) {
-        float q_fan = pow(0.5 + 0.5 * sin(q_ang * 18.0 + q_seed), 3.0);
-        q_flare += q_tint * q_fan * exp(-q_r * 2.6) * 0.35;
+        float fan = pow(0.5 + 0.5 * sin(ang * 18.0 + seedF), 3.0);
+        flare += tint * fan * exp(-dist / max(560.0 * sc, 1.0)) * 0.22;
     }
     if (elRadialStreaks > 0.5) {
-        float q_rs = pow(0.5 + 0.5 * sin(q_ang * 42.0), 8.0);
-        q_flare += q_tint * q_rs * exp(-q_r * 3.4) * 0.4;
+        float rs = pow(0.5 + 0.5 * sin(ang * 42.0 + seedF), 8.0);
+        flare += tint * rs * exp(-dist / max(480.0 * sc, 1.0)) * 0.28;
     }
     if (elSpiralRays > 0.5) {
-        float q_sp = pow(0.5 + 0.5 * sin(q_ang * 5.0 + q_r * 22.0), 4.0);
-        q_flare += q_tint * q_sp * exp(-q_r * 2.8) * 0.35;
+        float sp = pow(0.5 + 0.5 * sin(ang * 5.0
+                                       + dist / max(38.0 * sc, 1.0)), 4.0);
+        flare += tint * sp * exp(-dist / max(540.0 * sc, 1.0)) * 0.24;
     }
+    // Anamorphic stripe + gate edge streak.
     if (elStripe > 0.5 || elEdgeStreak > 0.5) {
-        float q_len = extFlareOn > 0.5 ? extStreakLength / 100.0 : 1.6;
-        float q_amt = extFlareOn > 0.5 ? extStreakAmount / 100.0 : 0.5;
-        float q_streak = exp(-abs(q_p.y) * 90.0 / q_soft)
-                         * exp(-abs(q_p.x) / max(q_len * q_scale, 0.01));
-        q_flare += mix(q_tint, vec3(0.55, 0.75, 1.0), 0.45) * q_streak * q_amt * 1.4;
+        vec2 sd = fx_rot(d, -angle);
+        float len = max(extStreakLength * 9.0 * sc, 1.0);
+        float th = max(4.2 * sc * softK, 0.3);
+        float along = 1.0 / (1.0 + pow(abs(sd.x) / (len * 0.34), 2.6));
+        vec3 prof = vec3(cx_streak_prof(sd.y + th * 0.85, th),
+                         cx_streak_prof(sd.y, th),
+                         cx_streak_prof(sd.y - th * 0.85, th));
+        vec3 scol = mix(tint, vec3(0.55, 0.75, 1.0), 0.5);
+        if (elStripe > 0.5)
+            flare += scol * prof * along
+                   * (extStreakAmount / 100.0) * 0.75;
         if (elEdgeStreak > 0.5) {
-            float q_edge = exp(-abs(uv.y - position.y) * 60.0)
-                           * smoothstep(0.0, 0.25, abs(uv.x - position.x));
-            q_flare += vec3(0.6, 0.8, 1.0) * q_edge * 0.3;
+            vec2 edgeDist = min(fp, aurea.region.zw - fp);
+            float gate = 1.0 - smoothstep(0.0, aurea.region.w * 0.35,
+                                          min(edgeDist.x, edgeDist.y));
+            flare += vec3(0.6, 0.8, 1.0) * prof * along
+                   * (0.25 + gate * 0.85) * 0.6;
         }
     }
-    if (extFlareOn > 0.5 && extDirtAmount > 0.01) {
-        float q_dirt = fx_fbm(fx_px(uv) / max(extDirtSize, 1.0) + q_seed, 4);
-        q_flare *= 1.0 + smoothstep(0.55, 0.9, q_dirt) * extDirtAmount / 100.0 * 1.6
-                   * exp(-q_r * 1.5);
+    // Lens dirt lit by the glow.
+    if (extDirtAmount > 0.5) {
+        vec2 dp = p / max(extDirtSize * res, 1.0) + vec2(seedF * 5.3);
+        vec2 id; float edgeD;
+        float cd = fx_voronoi(dp, id, edgeD);
+        float speck = (1.0 - smoothstep(0.04, 0.40, cd)) *
+                      step(0.42, fx_hash(id + seedF));
+        float smudge = smoothstep(0.55, 0.95,
+            fx_fbm(p / max(extDirtSize * res * 2.6, 1.0) + seedF, 4));
+        float lit = exp(-dist / max(430.0 * sc, 1.0));
+        flare += tint * (speck * 0.8 + smudge * speck * 0.85
+                         + smudge * 0.09) * lit
+               * (extDirtAmount / 100.0) * 0.55;
     }
-    float q_occ = 1.0;
-    vec4 q_occ_src = occlusionSource_connected
-        ? fx_straight(textureLod(occlusionSource, position, 0.0)) : cx_straight(position);
-    float q_occ_v = cx_chan(q_occ_src, occlusionChannel == 4.0 ? 4.0 : occlusionChannel + 0.0);
-    if (occlusionChannel < 0.5) q_occ_v = fx_luma(q_occ_src.rgb);
-    if (occlusionInvert > 0.5) q_occ_v = 1.0 - q_occ_v;
-    q_occ = smoothstep(occlusionThreshold / 100.0 - occlusionSoftness / 200.0,
-                       occlusionThreshold / 100.0 + occlusionSoftness / 200.0 + 0.001,
-                       q_occ_v);
-    q_occ = mix(0.25, 1.0, q_occ);
-    float q_flick = 1.0 + (fx_noise(vec2(t * flickerSpeed / 10.0, q_seed)) - 0.5)
-                    * flickerAmount / 100.0;
-    q_flare *= brightness / 100.0 * q_occ * q_flick;
-    vec3 col = blend < 0.5 ? src.rgb + q_flare : fx_blend(src.rgb, q_flare, 3.0);
-    float q_a = src.a;
-    if (extFlareOn > 0.5) {
-        q_a = clamp(src.a + fx_luma(q_flare) * extPreserveAlpha / 100.0 * (1.0 - src.a), 0.0, 1.0);
-        col = mix(col, src.rgb, extMixOriginalFlare / 100.0);
-    } else {
-        q_a = clamp(src.a + fx_luma(q_flare) * (1.0 - src.a), 0.0, 1.0);
-    }
+    // Occlusion from the chosen channel at the light position.
+    vec4 occSrc = occlusionSource_connected
+        ? fx_straight(textureLod(occlusionSource, position, 0.0))
+        : cx_straight(position);
+    float occV = cx_chan(occSrc, occlusionChannel);
+    if (occlusionInvert > 0.5) occV = 1.0 - occV;
+    float occK = smoothstep(occlusionThreshold / 100.0
+                            - occlusionSoftness / 200.0,
+                            occlusionThreshold / 100.0
+                            + occlusionSoftness / 200.0 + 0.001, occV);
+    float occ = occlusionSource_connected
+        ? mix(0.05, 1.15, occK)
+        : mix(0.58, 1.28, occK);
+    vec2 outside = max(-fp, fp - aurea.region.zw);
+    float edge = 1.0 - smoothstep(0.0, aurea.region.w * 0.45,
+                                  max(outside.x, outside.y));
+    float flick = 1.0 + (fx_noise(vec2(t * flickerSpeed / 10.0, seedF))
+                         - 0.5) * flickerAmount / 100.0;
+    flare *= (brightness / 100.0) * 1.15 * occ * edge * flick;
+    flare = flare / (1.0 + max(flare - vec3(1.7), vec3(0.0)) * 0.30);
+    vec3 col = blend < 0.5 ? src.rgb + flare
+                           : fx_blend(src.rgb, flare, 3.0);
+    float q_a = clamp(src.a + fx_luma(flare) * extPreserveAlpha / 100.0
+                      * (1.0 - src.a), 0.0, 1.0);
+    col = mix(col, src.rgb, extMixOriginalFlare / 100.0);
     return fx_out(vec4(col, q_a));
 }

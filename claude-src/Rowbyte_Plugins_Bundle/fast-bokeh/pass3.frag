@@ -132,10 +132,10 @@ vec3 ob_hue(vec3 q_c, float q_ang) {
 }
 int ob_taps(float q_quality) {
     int q_i = int(floor(q_quality + 0.5));
-    if (q_i == 0) return 16;
-    if (q_i == 1) return 32;
-    if (q_i == 2) return 48;
-    return 64;
+    if (q_i == 0) return 48;
+    if (q_i == 1) return 96;
+    if (q_i == 2) return 144;
+    return 192;
 }
 vec2 ob_edge_uv(vec2 q_uv, float q_mode) {
     int q_m = int(floor(q_mode + 0.5));
@@ -202,12 +202,20 @@ float rb_depth_raw(vec2 q_uv) {
 float rb_depth(vec2 q_uv) {
     int q_m = int(floor(depthSource + 0.5));
     if (q_m == 0 && !depthLayer_connected) {
-        // No map connected: blend luminance relief around the flat layer
-        // distance so the effect still reads immediately.
-        float q_v = fx_luma(fx_straight(fx_src(q_uv)).rgb);
-        if (invertDepth > 0.5) q_v = 1.0 - q_v;
-        q_v = pow(clamp(q_v, 0.0, 1.0), depthGamma);
-        return layerDistance + (q_v - 0.5) * (mapWhite - mapBlack);
+        // No map connected: pseudo-depth with the focal plane at the
+        // radial centre, background falling away to the edges and a
+        // foreground band along the bottom (ground plane). Reads as
+        // real defocus immediately instead of luminance relief.
+        vec2 q_d = (q_uv - radialCentre)
+                 * vec2(aurea.region.z / max(aurea.region.w, 1.0), 1.0);
+        float q_r = clamp(length(q_d) * 1.45, 0.0, 1.0);
+        float q_dist = focusDistance
+                     + pow(q_r, 1.5) * (mapWhite - mapBlack) * 0.62
+                     - smoothstep(0.68, 1.0, q_uv.y)
+                       * (mapWhite - mapBlack) * 0.30;
+        if (invertDepth > 0.5)
+            q_dist = 2.0 * focusDistance - q_dist;
+        return q_dist + (layerDistance - 1000.0) * 0.25;
     }
     return rb_depth_raw(q_uv);
 }
@@ -231,14 +239,17 @@ float rb_seg(vec2 q_p, vec2 q_a, vec2 q_b) {
 
 float rb_coc(float q_dist, float q_focus) {
     float q_off = q_dist - q_focus;
-    float q_c = clamp((abs(q_off) - focusRange * 0.5)
-                      / max(1400.0 - focusRange * 0.5, 60.0), 0.0, 1.0);
+    float q_c = pow(clamp((abs(q_off) - focusRange * 0.5)
+                      / 620.0, 0.0, 1.0), 0.8);
     q_c *= q_off < 0.0 ? nearBlurScale * 0.01 : farBlurScale * 0.01;
     float q_zone = q_dist < q_focus - focusRange
         ? zoneNear : (q_dist > q_focus + focusRange ? zoneFar : zoneMid);
     return clamp(q_c * (q_zone * 0.01), 0.0, 1.6);
 }
 vec4 ob_effect_main(vec2 uv) {
+    // C1 optics: fg/bg separated aperture gather from the full-res
+    // highlight prep. Foreground discs cover sharp background with
+    // proper coverage; background never bleeds over sharp foreground.
     float q_focus = focusDistance;
     if (useFocusPoint > 0.5) q_focus = rb_depth(focusPoint);
     float q_dist = rb_depth(uv);
@@ -251,15 +262,19 @@ vec4 ob_effect_main(vec2 uv) {
     if (q_vm == 2) return fx_out(vec4(vec3(clamp(q_coc, 0.0, 1.0)), 1.0));
     float q_radius = blurRadius * q_coc;
     vec4 q_sharp = fx_src(uv);
-    if (q_radius < 0.6) return q_sharp;
     int q_taps = ob_taps(qualityMode);
-    if (irisShape > 2.5 && irisShape < 3.5) q_taps = 64;
-    vec2 q_centre_d = uv - vec2(0.5);
-    float q_cat = 1.0 - (catEye * 0.01) * clamp(length(q_centre_d) * 1.6, 0.0, 1.0) * 0.55;
-    vec4 q_sum = vec4(0.0);
-    float q_wsum = 0.0;
-    float q_seed_a = fx_hash(vec2(seed, 4.0)) * 6.2831853;
-    for (int q_i = 0; q_i < 64; ++q_i) {
+    if (hqRendering > 0.5) q_taps = 192;
+    vec2 q_luv = aurea_layer_uv(uv);
+    vec2 q_radial = (q_luv - vec2(0.5))
+                  * vec2(aurea.region.z / max(aurea.region.w, 1.0), 1.0);
+    float q_edge = smoothstep(0.18, 0.85, length(q_radial) * 1.35);
+    vec2 q_rdir = length(q_radial) > 0.001 ? normalize(q_radial) : vec2(1.0, 0.0);
+    float q_cat = 1.0 - (catEye * 0.01) * q_edge * 0.55;
+    vec4 q_bg_acc = vec4(0.0); float q_bg_w = 0.0;
+    vec4 q_fg_acc = vec4(0.0); float q_fg_w = 0.0; float q_fg_cov = 0.0;
+    float q_seed_a = fx_hash(floor(fx_px(uv) * 0.5) + seed) * 6.2831853;
+    float q_rmax = max(blurRadius * 1.6, 0.001);
+    for (int q_i = 0; q_i < 192; ++q_i) {
         if (q_i >= q_taps) break;
         float q_t = (float(q_i) + 0.5) / float(q_taps);
         float q_ang = float(q_i) * 2.39996323 + q_seed_a;
@@ -267,17 +282,18 @@ vec4 ob_effect_main(vec2 uv) {
         float q_iris = rb_iris(q_ang - polygonRotation, irisShape,
                                float(polygonSides), polygonCurvature * 0.01);
         vec2 q_off = vec2(cos(q_ang), sin(q_ang) * irisAspect)
-                   * q_rr * q_radius * q_iris * q_cat;
+                   * q_rr * q_rmax * q_iris;
+        float q_along = dot(q_off, q_rdir);
+        q_off += q_rdir * (q_along * (q_cat - 1.0) - q_edge * (catEye * 0.01) * q_rmax * 0.16);
         vec2 q_suv = uv + fx_uv(q_off);
-        float q_tap_coc = rb_coc(rb_depth(q_suv), q_focus);
-        // Scatter approximation: a tap contributes fully only if its own
-        // circle of confusion reaches this pixel; edgeExpand softens it.
-        float q_reach = blurRadius * q_tap_coc;
-        float q_w = mix(0.25, 1.0, edgeExpand * 0.01)
-                  + (1.0 - mix(0.25, 1.0, edgeExpand * 0.01))
-                  * smoothstep(q_reach + 2.0, max(q_reach - 6.0, 0.0),
-                               length(q_off));
+        float q_tap_dist = rb_depth(q_suv);
+        float q_tap_coc = rb_coc(q_tap_dist, q_focus);
+        float q_reach = blurRadius * q_tap_coc * q_iris;
+        float q_soft = max(2.0, q_reach * 0.12);
+        float q_w = clamp((q_reach - length(q_off)) / q_soft + 0.5, 0.0, 1.0);
+        q_w = mix(q_w, 1.0, (edgeExpand * 0.01) * 0.25);
         if (irisShape < 0.5) q_w *= exp(-2.4 * q_t);
+        if (q_w <= 0.001) continue;
         if (irisShape > 3.5 && shapeLayer_connected) {
             vec2 q_shape_uv = vec2(cos(q_ang), sin(q_ang)) * q_rr * 0.5
                             + vec2(0.5);
@@ -287,19 +303,43 @@ vec4 ob_effect_main(vec2 uv) {
             q_w = max(q_w, 0.02);
         }
         vec4 q_tap = textureLod(fxa, q_suv, 0.0);
+        float q_q = clamp(length(q_off) / max(q_reach, 0.001), 0.0, 1.0);
+        float q_rim = 1.0 + 0.45 * pow(smoothstep(0.5, 1.0, q_q), 2.0)
+                    * smoothstep(highlightThresh * 0.01, 1.0,
+                                 fx_luma(q_tap.rgb));
+        q_tap.rgb *= q_rim;
         if (chromaAberr > 0.5) {
             vec2 q_ca = fx_uv(q_off * (chromaAberr * 0.01) * 0.35);
-            q_tap.r = textureLod(fxa, q_suv + q_ca, 0.0).r;
-            q_tap.b = textureLod(fxa, q_suv - q_ca, 0.0).b;
+            q_tap.r = textureLod(fxa, q_suv + q_ca, 0.0).r * q_rim;
+            q_tap.b = textureLod(fxa, q_suv - q_ca, 0.0).b * q_rim;
         }
-        q_sum += q_tap * q_w;
-        q_wsum += q_w;
+        if (q_tap_dist < q_focus - focusRange * 0.5) {
+            float q_act = smoothstep(1.2, 3.5, q_reach);
+            q_fg_acc += q_tap * (q_w * q_act);
+            q_fg_w += q_w * q_act;
+            float q_frac = clamp((q_reach / q_rmax) * (q_reach / q_rmax),
+                                 0.006, 1.0);
+            q_fg_cov += q_w * q_act / (float(q_taps) * q_frac);
+        } else {
+            q_bg_acc += q_tap * q_w;
+            q_bg_w += q_w;
+        }
     }
-    vec4 q_gather = q_sum / max(q_wsum, 1e-5);
+    vec4 q_bg = q_bg_w > 0.0001 ? q_bg_acc / q_bg_w : q_sharp;
+    vec4 q_fg = q_fg_w > 0.0001 ? q_fg_acc / q_fg_w : q_sharp;
+    float q_cov = clamp(q_fg_cov, 0.0, 1.0);
+    if (q_dist < q_focus - focusRange * 0.5) {
+        q_fg = mix(q_sharp, q_fg, clamp(q_fg_w * 2.5, 0.0, 1.0));
+        q_cov = clamp(max(q_cov, smoothstep(1.5, 7.0, q_radius) * 0.92),
+                      0.0, 1.0);
+    }
+    vec4 q_gather = mix(q_bg, q_fg, q_cov);
     vec4 q_far = textureLod(fxb, uv, 0.0);
     vec4 q_blur = mix(q_gather, q_far,
-                      clamp((q_radius - 30.0) / 70.0, 0.0, 0.65));
-    float q_mixk = clamp(q_coc * 1.35, 0.0, 1.0);
+                      clamp((q_radius - 42.0) / 80.0, 0.0, 0.5));
+    float q_mixk = clamp(q_coc * 1.6, 0.0, 1.0);
+    if (q_dist >= q_focus - focusRange * 0.5)
+        q_mixk = max(q_mixk, q_cov);
     vec4 q_out = mix(q_sharp, q_blur, q_mixk);
     q_out.a = max(q_sharp.a, q_blur.a * q_mixk);
     return q_out;

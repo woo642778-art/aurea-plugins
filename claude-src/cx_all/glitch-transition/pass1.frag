@@ -190,6 +190,7 @@ float cxv3_glitch_env(float phase, float peak, float minI, float rand, float see
 }
 vec4 cxv3_core(vec2 uv) {
     float prog = animation > 0.5 ? percentDone / 100.0 : fract(aurea.time.x / 3.0 + 0.5);
+    float pctMode = animation > 0.5 ? 1.0 : 0.0;
     float ease = prog;
     ease = mix(ease, ease * ease * (3.0 - 2.0 * ease), (easeIn + easeOut) / 200.0);
     ease = pow(clamp(ease, 0.0, 1.0), mix(0.6, 1.6, easeMid / 100.0));
@@ -198,13 +199,16 @@ vec4 cxv3_core(vec2 uv) {
     float cycle = startAt0 > 0.5 ? frame / interval : (frame + interval * 0.5) / interval;
     float durFrac = clamp(glitchDuration / 100.0 * (durationMode > 0.5 ? 1.0 : 0.8), 0.02, 2.0);
     durFrac *= 1.0 + (durationRandomness / 100.0) * (fx_hash(vec2(floor(cycle), float(intervalSeed) + 3.0)) - 0.5);
-    float phase = fract(cycle) / max(durFrac, 0.02);
-    float actK = phase <= 1.0 ? 1.0 : 0.0;
+    float phase = pctMode > 0.5 ? clamp(ease, 0.0, 1.0)
+                                : fract(cycle) / max(durFrac, 0.02);
+    float actK = pctMode > 0.5 ? 1.0 : (phase <= 1.0 ? 1.0 : 0.0);
     float trig = 1.0;
     if (triggerMode > 0.5) trig = smoothstep(intensityTriggerThreshold, intensityTriggerThreshold + 20.0, glitchIntensity);
     float globalI = (glitchIntensity / 100.0) * trig * actK;
     globalI *= 1.0 - (intensityRandomness / 100.0) * 0.6 * fx_hash(vec2(floor(cycle), float(intensitySeed)));
-    globalI *= sin(clamp(ease, 0.0, 1.0) * 3.14159265) * 0.85 + 0.15;
+    float progEnv = sin(clamp(ease, 0.0, 1.0) * 3.14159265);
+    globalI *= pctMode > 0.5 ? pow(max(progEnv, 0.0), 0.75)
+                             : progEnv * 0.85 + 0.15;
     float seedFrame = freezeSource > 0.5 ? floor(frame / max(interval, 1.0)) * interval : frame;
     vec2 suv = uv;
     // Shake group
@@ -232,10 +236,26 @@ vec4 cxv3_core(vec2 uv) {
     int eh = int(floor(edgeHandling + 0.5));
     vec2 euv = eh == 0 ? fract(suv) : (eh == 1 ? cxv3_edge_uv(suv, 3.0) : suv);
     vec4 col = cxv3_straight(euv);
-    if (rgbSplit > 0.01 && shakeK > 0.001) {
-        vec2 off = fx_uv(shakeOff * rgbSplit * shakeK + vec2(rgbSplit * shakeK * 0.5, 0.0));
+    float splitK = max(shakeK, shiftK);
+    if (rgbSplit > 0.01 && splitK > 0.001) {
+        vec2 off = fx_uv(shakeOff * rgbSplit * shakeK
+                         + vec2(rgbSplit * splitK * 0.5
+                                + bandOn * (bandHash - 0.5) * rgbSplit
+                                  * shiftK * 2.0, 0.0));
         col.r = cxv3_straight(euv + off).r;
         col.b = cxv3_straight(euv - off).b;
+        col.a = max(col.a, max(cxv3_straight(euv + off).a,
+                               cxv3_straight(euv - off).a) * bandOn);
+    }
+    if (shiftK > 0.001 && bandOn > 0.5) {
+        float bh2 = fx_hash(vec2(band * 3.17, float(shiftIntensitySeed) + 4.0));
+        float sk = clamp(shiftK, 0.0, 1.0);
+        col.rgb = cxv3_hue(col.rgb, (bh2 - 0.5) * 1.5 * sk);
+        col.rgb *= 1.0 + (bh2 - 0.5) * 0.85 * sk;
+        col.rgb = cxv3_sat(col.rgb, 1.0 + 0.55 * sk);
+        float bandFrac = fract(fx_px(suv).y / bandH);
+        float sliceEdge = 1.0 - smoothstep(0.0, 0.10, min(bandFrac, 1.0 - bandFrac));
+        if (col.a > 0.01) col.rgb *= 1.0 - sliceEdge * 0.35 * sk;
     }
     // line drop
     float dropOn = step(1.0 - abs(lineDropDensity) / 100.0, fx_hash(vec2(line, 3.0)));

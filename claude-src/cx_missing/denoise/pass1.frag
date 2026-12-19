@@ -154,6 +154,47 @@ vec4 cx_v3_core(vec2 uv) {
         vec3 sb = fx_straight(fx_blur_src(uv, softenRadius, 16)).rgb;
         col = mix(col, sb, 0.35);
     }
+    // B2 temporal: motion-compensated blend with the previous frame
+    // (patch block search + motion gate). Replaces the old spatial-only
+    // "temporal" approximation, which never looked at another frame.
+    if (temporalAmount > 0.5) {
+        vec2 bestOff = vec2(0.0); float bestErr = 1e6;
+        float stepSz = 6.0;
+        for (int level = 0; level < 4; ++level) {
+            for (int i = 0; i < 9; ++i) {
+                if (i >= 4 && i < 8 && level > 0) continue;
+                float ang = float(i - (i / 4) * 4) * AUREA_PI * 0.5 + (i >= 4 ? AUREA_PI * 0.25 : 0.0);
+                vec2 off = i == 8 ? vec2(0.0)
+                    : bestOff + vec2(cos(ang), sin(ang)) * stepSz;
+                float err = 0.0;
+                for (int k = 0; k < 5; ++k) {
+                    vec2 po = vec2(0.0);
+                    if (k == 1) po = vec2(3.0, 0.0);
+                    if (k == 2) po = vec2(-3.0, 0.0);
+                    if (k == 3) po = vec2(0.0, 3.0);
+                    if (k == 4) po = vec2(0.0, -3.0);
+                    vec3 a = fx_straight(fx_src(uv + fx_uv(po))).rgb;
+                    vec3 h = fx_straight(textureLod(aurea_history,
+                                         uv + fx_uv(po + off), 0.0)).rgb;
+                    err += abs(fx_luma(a) - fx_luma(h))
+                         + length(a - h) * 0.3;
+                }
+                err += length(off) * 0.0008;
+                if (err < bestErr) { bestErr = err; bestOff = off; }
+            }
+            stepSz *= 0.5;
+        }
+        vec4 histC = fx_straight(textureLod(aurea_history,
+                                 uv + fx_uv(bestOff), 0.0));
+        float gate = exp(-bestErr * bestErr * 6.0)
+                   * clamp(histC.a + 0.25, 0.0, 1.0);
+        float tw = clamp(temporalAmount / 100.0 * 0.75 * gate, 0.0, 0.85);
+        // chroma trusts history more than luma (chroma noise is temporal)
+        float lumNow = fx_luma(col);
+        vec3 blended = mix(col, histC.rgb, tw);
+        col = vec3(mix(lumNow, fx_luma(blended), 0.85))
+            + (blended - vec3(fx_luma(blended)));
+    }
     int vm = int(floor(viewMode + 0.5));
     if (vm == 1) col = clamp((src.rgb - col) * 4.0 + 0.18, vec3(0.0), vec3(1.0));
     else if (vm == 2) col = abs(src.rgb - col) * 6.0;
