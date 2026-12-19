@@ -268,7 +268,22 @@ vec4 aurea_main(vec2 uv) {
                         (blackMatch + whiteMatch) * 0.0025);
         lin = cm_fromOpp(blended);
     }
-    if (applyRec709 < 0.5 || targetProfile > 0.5)
+    else if (matchStrength > 0.5) {
+        // No reference connected: match toward a built-in warm,
+        // contrasty target look so the default is never identity.
+        vec3 oppB = cm_opp(lin);
+        vec3 tgtB = oppB;
+        tgtB.x = clamp((oppB.x - 0.46) * 1.24 + 0.49, 0.0, 1.0);
+        tgtB.y = oppB.y * 1.20 + 0.042;
+        tgtB.z = oppB.z * 1.14 - 0.038;
+        int mmB = int(floor(matchMode + 0.5));
+        if (mmB == 3) tgtB.x = oppB.x;
+        else if (mmB == 4) { tgtB.y = oppB.y; tgtB.z = oppB.z; }
+        vec3 zoneB = clamp(vec3(lumaMatch, colourMatch, colourMatch) *
+                           0.01 * matchStrength * 0.01, 0.0, 1.0);
+        lin = cm_fromOpp(mix(oppB, tgtB, zoneB));
+    }
+    if (applyRec709 < 0.5 && targetProfile > 0.5)
         lin = cm_profile(lin, targetProfile, 0.0);
     lin *= vec3(1.0 + redTrim * 0.01, 1.0 + greenTrim * 0.01,
                 1.0 + blueTrim * 0.01);

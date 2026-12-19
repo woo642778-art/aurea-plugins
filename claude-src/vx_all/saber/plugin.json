@@ -1,0 +1,1839 @@
+{
+  "aureaPlugin": 3.1,
+  "id": "community.video-copilot.saber",
+  "version": "2.0.0",
+  "author": "aurea-plugins (independent implementation)",
+  "name": {
+    "en": "Saber",
+    "pt-BR": "Saber"
+  },
+  "description": {
+    "en": "Energy beams, neon and electric arcs from a saber core, path, shape or layer mask/text, with preset styles, Start/End Offset trim and taper, multi-lobe glow falloff, distortion types and flicker. Independent counterpart of the Video Copilot tool \"Saber\" for AUREA, written from scratch. Not affiliated with or endorsed by Video Copilot.",
+    "pt-BR": "Energy beams, neon and electric arcs from a saber core, path, shape or layer mask/text, with preset styles, Start/End Offset trim and taper, multi-lobe glow falloff, distortion types and flicker. Equivalente independente da ferramenta \"Saber\" da Video Copilot para o AUREA, escrito do zero. Sem vinculo com a Video Copilot."
+  },
+  "category": "Video Copilot",
+  "kind": "shader",
+  "params": [
+    {
+      "id": "presetStyle",
+      "type": "enum",
+      "label": "Preset Style",
+      "options": [
+        "Energy Blade",
+        "Neon",
+        "Electric",
+        "Fire",
+        "Laser",
+        "Plasma",
+        "Ghost",
+        "Rainbow"
+      ],
+      "default": 0
+    },
+    {
+      "id": "glowColor",
+      "type": "color",
+      "label": "Glow Color",
+      "default": "#1E7BFF"
+    },
+    {
+      "id": "glowIntensity",
+      "type": "float",
+      "label": "Glow Intensity (%)",
+      "min": 0,
+      "max": 400,
+      "default": 110,
+      "step": 1
+    },
+    {
+      "id": "glowSpread",
+      "type": "float",
+      "label": "Glow Spread (px)",
+      "min": 1,
+      "max": 400,
+      "default": 46,
+      "step": 1
+    },
+    {
+      "id": "glowBias",
+      "type": "float",
+      "label": "Glow Bias (%)",
+      "min": 0,
+      "max": 100,
+      "default": 45,
+      "step": 1
+    },
+    {
+      "id": "falloffPow",
+      "type": "float",
+      "label": "Glow Falloff Power",
+      "min": 0.3,
+      "max": 4,
+      "default": 1.35,
+      "step": 0.01
+    },
+    {
+      "id": "ambientGlow",
+      "type": "float",
+      "label": "Ambient Glow (%)",
+      "min": 0,
+      "max": 200,
+      "default": 22,
+      "step": 1
+    },
+    {
+      "id": "coreSize",
+      "type": "float",
+      "label": "Core Size (px)",
+      "min": 0,
+      "max": 120,
+      "default": 7,
+      "step": 0.1
+    },
+    {
+      "id": "coreSoftness",
+      "type": "float",
+      "label": "Core Softness (%)",
+      "min": 0,
+      "max": 100,
+      "default": 30,
+      "step": 1
+    },
+    {
+      "id": "coreBrightness",
+      "type": "float",
+      "label": "Core Brightness (%)",
+      "min": 0,
+      "max": 600,
+      "default": 260,
+      "step": 1
+    },
+    {
+      "id": "coreColor",
+      "type": "color",
+      "label": "Core Color",
+      "default": "#FFFFFF"
+    },
+    {
+      "id": "coreTint",
+      "type": "float",
+      "label": "Core Tint (%)",
+      "min": 0,
+      "max": 100,
+      "default": 22,
+      "step": 1
+    },
+    {
+      "id": "coreType",
+      "type": "enum",
+      "label": "Core Type",
+      "options": [
+        "Saber",
+        "Path Points",
+        "Shape",
+        "Layer Masks / Text"
+      ],
+      "default": 0
+    },
+    {
+      "id": "startPoint",
+      "type": "point",
+      "label": "Start Point",
+      "default": [
+        0.16,
+        0.62
+      ]
+    },
+    {
+      "id": "endPoint",
+      "type": "point",
+      "label": "End Point",
+      "default": [
+        0.84,
+        0.38
+      ]
+    },
+    {
+      "id": "pathP3",
+      "type": "point",
+      "label": "Path Point 3",
+      "default": [
+        0.68,
+        0.24
+      ]
+    },
+    {
+      "id": "pathP4",
+      "type": "point",
+      "label": "Path Point 4",
+      "default": [
+        0.82,
+        0.68
+      ]
+    },
+    {
+      "id": "pathP5",
+      "type": "point",
+      "label": "Path Point 5",
+      "default": [
+        0.5,
+        0.82
+      ]
+    },
+    {
+      "id": "pathP6",
+      "type": "point",
+      "label": "Path Point 6",
+      "default": [
+        0.3,
+        0.7
+      ]
+    },
+    {
+      "id": "pointCount",
+      "type": "int",
+      "label": "Path Point Count",
+      "min": 2,
+      "max": 6,
+      "default": 4,
+      "step": 1
+    },
+    {
+      "id": "closedPath",
+      "type": "bool",
+      "label": "Close Path",
+      "default": false
+    },
+    {
+      "id": "shapeType",
+      "type": "enum",
+      "label": "Shape",
+      "options": [
+        "Ellipse",
+        "Rectangle",
+        "Polygon",
+        "Star",
+        "Arc"
+      ],
+      "default": 0
+    },
+    {
+      "id": "shapeCenter",
+      "type": "point",
+      "label": "Shape Center",
+      "default": [
+        0.5,
+        0.5
+      ]
+    },
+    {
+      "id": "shapeWidth",
+      "type": "float",
+      "label": "Shape Width (px)",
+      "min": 10,
+      "max": 4000,
+      "default": 760,
+      "step": 1
+    },
+    {
+      "id": "shapeHeight",
+      "type": "float",
+      "label": "Shape Height (px)",
+      "min": 10,
+      "max": 4000,
+      "default": 760,
+      "step": 1
+    },
+    {
+      "id": "shapeRot",
+      "type": "angle",
+      "label": "Shape Rotation",
+      "default": 0,
+      "min": -3600,
+      "max": 3600
+    },
+    {
+      "id": "cornerRadius",
+      "type": "float",
+      "label": "Corner Radius (px)",
+      "min": 0,
+      "max": 500,
+      "default": 60,
+      "step": 1
+    },
+    {
+      "id": "polySides",
+      "type": "int",
+      "label": "Polygon Sides",
+      "min": 3,
+      "max": 12,
+      "default": 6,
+      "step": 1
+    },
+    {
+      "id": "starInner",
+      "type": "float",
+      "label": "Star Inner Radius (%)",
+      "min": 5,
+      "max": 95,
+      "default": 48,
+      "step": 1
+    },
+    {
+      "id": "coreLayer",
+      "type": "layerImage",
+      "label": "Mask / Text Layer",
+      "default": null
+    },
+    {
+      "id": "layerThreshold",
+      "type": "float",
+      "label": "Layer Threshold (%)",
+      "min": 0,
+      "max": 100,
+      "default": 50,
+      "step": 1
+    },
+    {
+      "id": "startOffset",
+      "type": "float",
+      "label": "Start Offset (%)",
+      "min": 0,
+      "max": 100,
+      "default": 0,
+      "step": 0.1
+    },
+    {
+      "id": "endOffset",
+      "type": "float",
+      "label": "End Offset (%)",
+      "min": 0,
+      "max": 100,
+      "default": 100,
+      "step": 0.1
+    },
+    {
+      "id": "offsetShift",
+      "type": "float",
+      "label": "Offset Shift (%)",
+      "min": -100,
+      "max": 100,
+      "default": 0,
+      "step": 0.1
+    },
+    {
+      "id": "startSize",
+      "type": "float",
+      "label": "Start Size (%)",
+      "min": 0,
+      "max": 300,
+      "default": 100,
+      "step": 1
+    },
+    {
+      "id": "endSize",
+      "type": "float",
+      "label": "End Size (%)",
+      "min": 0,
+      "max": 300,
+      "default": 100,
+      "step": 1
+    },
+    {
+      "id": "taperSoft",
+      "type": "float",
+      "label": "Taper Softness (%)",
+      "min": 0,
+      "max": 100,
+      "default": 35,
+      "step": 1
+    },
+    {
+      "id": "distType",
+      "type": "enum",
+      "label": "Distortion Type",
+      "options": [
+        "None",
+        "Turbulent",
+        "Electric",
+        "Smoke",
+        "Waves"
+      ],
+      "default": 1
+    },
+    {
+      "id": "distAmount",
+      "type": "float",
+      "label": "Distortion Amount (px)",
+      "min": 0,
+      "max": 200,
+      "default": 7,
+      "step": 0.5
+    },
+    {
+      "id": "distScale",
+      "type": "float",
+      "label": "Distortion Scale (px)",
+      "min": 10,
+      "max": 1000,
+      "default": 180,
+      "step": 1
+    },
+    {
+      "id": "distSpeed",
+      "type": "float",
+      "label": "Distortion Speed",
+      "min": 0,
+      "max": 20,
+      "default": 2.2,
+      "step": 0.1
+    },
+    {
+      "id": "distDetail",
+      "type": "int",
+      "label": "Distortion Detail",
+      "min": 1,
+      "max": 5,
+      "default": 3,
+      "step": 1
+    },
+    {
+      "id": "strands",
+      "type": "int",
+      "label": "Strands",
+      "min": 1,
+      "max": 4,
+      "default": 1,
+      "step": 1
+    },
+    {
+      "id": "strandSpread",
+      "type": "float",
+      "label": "Strand Spread (px)",
+      "min": 0,
+      "max": 120,
+      "default": 18,
+      "step": 1
+    },
+    {
+      "id": "flickerAmt",
+      "type": "float",
+      "label": "Flicker Intensity (%)",
+      "min": 0,
+      "max": 100,
+      "default": 6,
+      "step": 1
+    },
+    {
+      "id": "flickerSpeed",
+      "type": "float",
+      "label": "Flicker Speed",
+      "min": 0,
+      "max": 40,
+      "default": 9,
+      "step": 0.1
+    },
+    {
+      "id": "seed",
+      "type": "int",
+      "label": "Random Seed",
+      "min": 0,
+      "max": 9999,
+      "default": 3,
+      "step": 1
+    },
+    {
+      "id": "renderMode",
+      "type": "enum",
+      "label": "Render / Composite",
+      "options": [
+        "Composite",
+        "Transparent",
+        "Saber Only",
+        "Glow Only"
+      ],
+      "default": 0
+    },
+    {
+      "id": "layerOpacity",
+      "type": "float",
+      "label": "Layer Opacity (%)",
+      "min": 0,
+      "max": 100,
+      "default": 100,
+      "step": 1
+    },
+    {
+      "id": "softClip",
+      "type": "bool",
+      "label": "Soft Clip Highlights",
+      "default": true
+    },
+    {
+      "id": "mixAmt",
+      "type": "float",
+      "label": "Mix With Original (%)",
+      "min": 0,
+      "max": 100,
+      "default": 100,
+      "step": 1
+    },
+    {
+      "id": "blendMode",
+      "type": "enum",
+      "label": "Blend With Original",
+      "options": [
+        "Normal",
+        "Add",
+        "Multiply",
+        "Screen",
+        "Overlay",
+        "Soft Light",
+        "Hard Light",
+        "Darken",
+        "Lighten",
+        "Difference",
+        "Exclusion",
+        "Subtract"
+      ],
+      "default": 0
+    },
+    {
+      "id": "brightness",
+      "type": "float",
+      "label": "Brightness",
+      "min": -1,
+      "max": 1,
+      "default": 0,
+      "step": 0.01
+    },
+    {
+      "id": "contrast",
+      "type": "float",
+      "label": "Contrast",
+      "min": -1,
+      "max": 1,
+      "default": 0,
+      "step": 0.01
+    },
+    {
+      "id": "saturation",
+      "type": "float",
+      "label": "Saturation (%)",
+      "min": 0,
+      "max": 300,
+      "default": 100,
+      "step": 1
+    },
+    {
+      "id": "hueShift",
+      "type": "float",
+      "label": "Hue Shift (deg)",
+      "min": -180,
+      "max": 180,
+      "default": 0,
+      "step": 1
+    },
+    {
+      "id": "gamma",
+      "type": "float",
+      "label": "Gamma",
+      "min": 0.2,
+      "max": 3,
+      "default": 1,
+      "step": 0.01
+    },
+    {
+      "id": "glowAmt",
+      "type": "float",
+      "label": "Glow (%)",
+      "min": 0,
+      "max": 200,
+      "default": 0,
+      "step": 1
+    },
+    {
+      "id": "glowRadius",
+      "type": "float",
+      "label": "Glow Radius (px)",
+      "min": 0,
+      "max": 200,
+      "default": 40,
+      "step": 1
+    },
+    {
+      "id": "grainAmt",
+      "type": "float",
+      "label": "Grain (%)",
+      "min": 0,
+      "max": 100,
+      "default": 0,
+      "step": 1
+    },
+    {
+      "id": "vignetteAmt",
+      "type": "float",
+      "label": "Vignette (%)",
+      "min": 0,
+      "max": 100,
+      "default": 0,
+      "step": 1
+    },
+    {
+      "id": "opacity",
+      "type": "float",
+      "label": "Opacity (%)",
+      "min": 0,
+      "max": 100,
+      "default": 100,
+      "step": 1
+    }
+  ],
+  "presets": [
+    {
+      "id": "default",
+      "name": "Default",
+      "set": {
+        "presetStyle": 0,
+        "glowColor": "#1E7BFF",
+        "glowIntensity": 110,
+        "glowSpread": 46,
+        "glowBias": 45,
+        "falloffPow": 1.35,
+        "ambientGlow": 22,
+        "coreSize": 7,
+        "coreSoftness": 30,
+        "coreBrightness": 260,
+        "coreColor": "#FFFFFF",
+        "coreTint": 22,
+        "coreType": 0,
+        "startPoint": [
+          0.16,
+          0.62
+        ],
+        "endPoint": [
+          0.84,
+          0.38
+        ],
+        "pathP3": [
+          0.68,
+          0.24
+        ],
+        "pathP4": [
+          0.82,
+          0.68
+        ],
+        "pathP5": [
+          0.5,
+          0.82
+        ],
+        "pathP6": [
+          0.3,
+          0.7
+        ],
+        "pointCount": 4,
+        "closedPath": false,
+        "shapeType": 0,
+        "shapeCenter": [
+          0.5,
+          0.5
+        ],
+        "shapeWidth": 760,
+        "shapeHeight": 760,
+        "shapeRot": 0,
+        "cornerRadius": 60,
+        "polySides": 6,
+        "starInner": 48,
+        "layerThreshold": 50,
+        "startOffset": 0,
+        "endOffset": 100,
+        "offsetShift": 0,
+        "startSize": 100,
+        "endSize": 100,
+        "taperSoft": 35,
+        "distType": 1,
+        "distAmount": 7,
+        "distScale": 180,
+        "distSpeed": 2.2,
+        "distDetail": 3,
+        "strands": 1,
+        "strandSpread": 18,
+        "flickerAmt": 6,
+        "flickerSpeed": 9,
+        "seed": 3,
+        "renderMode": 0,
+        "layerOpacity": 100,
+        "softClip": true,
+        "mixAmt": 100,
+        "blendMode": 0,
+        "brightness": 0,
+        "contrast": 0,
+        "saturation": 100,
+        "hueShift": 0,
+        "gamma": 1,
+        "glowAmt": 0,
+        "glowRadius": 40,
+        "grainAmt": 0,
+        "vignetteAmt": 0,
+        "opacity": 100
+      }
+    },
+    {
+      "id": "red-blade-unstable",
+      "name": "Red Blade Unstable",
+      "set": {
+        "presetStyle": 2,
+        "glowColor": "#FF1E1E",
+        "glowIntensity": 130,
+        "glowSpread": 46,
+        "glowBias": 45,
+        "falloffPow": 1.35,
+        "ambientGlow": 22,
+        "coreSize": 7,
+        "coreSoftness": 30,
+        "coreBrightness": 260,
+        "coreColor": "#FFFFFF",
+        "coreTint": 22,
+        "coreType": 0,
+        "startPoint": [
+          0.16,
+          0.62
+        ],
+        "endPoint": [
+          0.84,
+          0.38
+        ],
+        "pathP3": [
+          0.68,
+          0.24
+        ],
+        "pathP4": [
+          0.82,
+          0.68
+        ],
+        "pathP5": [
+          0.5,
+          0.82
+        ],
+        "pathP6": [
+          0.3,
+          0.7
+        ],
+        "pointCount": 4,
+        "closedPath": false,
+        "shapeType": 0,
+        "shapeCenter": [
+          0.5,
+          0.5
+        ],
+        "shapeWidth": 760,
+        "shapeHeight": 760,
+        "shapeRot": 0,
+        "cornerRadius": 60,
+        "polySides": 6,
+        "starInner": 48,
+        "layerThreshold": 50,
+        "startOffset": 0,
+        "endOffset": 100,
+        "offsetShift": 0,
+        "startSize": 100,
+        "endSize": 100,
+        "taperSoft": 35,
+        "distType": 1,
+        "distAmount": 16,
+        "distScale": 180,
+        "distSpeed": 2.2,
+        "distDetail": 3,
+        "strands": 1,
+        "strandSpread": 18,
+        "flickerAmt": 22,
+        "flickerSpeed": 9,
+        "seed": 3,
+        "renderMode": 0,
+        "layerOpacity": 100,
+        "softClip": true,
+        "mixAmt": 100,
+        "blendMode": 0,
+        "brightness": 0,
+        "contrast": 0,
+        "saturation": 100,
+        "hueShift": 0,
+        "gamma": 1,
+        "glowAmt": 0,
+        "glowRadius": 40,
+        "grainAmt": 0,
+        "vignetteAmt": 0,
+        "opacity": 100
+      }
+    },
+    {
+      "id": "green-blade",
+      "name": "Green Blade",
+      "set": {
+        "presetStyle": 0,
+        "glowColor": "#2EFF5E",
+        "glowIntensity": 110,
+        "glowSpread": 38,
+        "glowBias": 45,
+        "falloffPow": 1.35,
+        "ambientGlow": 22,
+        "coreSize": 6,
+        "coreSoftness": 30,
+        "coreBrightness": 260,
+        "coreColor": "#FFFFFF",
+        "coreTint": 22,
+        "coreType": 0,
+        "startPoint": [
+          0.16,
+          0.62
+        ],
+        "endPoint": [
+          0.84,
+          0.38
+        ],
+        "pathP3": [
+          0.68,
+          0.24
+        ],
+        "pathP4": [
+          0.82,
+          0.68
+        ],
+        "pathP5": [
+          0.5,
+          0.82
+        ],
+        "pathP6": [
+          0.3,
+          0.7
+        ],
+        "pointCount": 4,
+        "closedPath": false,
+        "shapeType": 0,
+        "shapeCenter": [
+          0.5,
+          0.5
+        ],
+        "shapeWidth": 760,
+        "shapeHeight": 760,
+        "shapeRot": 0,
+        "cornerRadius": 60,
+        "polySides": 6,
+        "starInner": 48,
+        "layerThreshold": 50,
+        "startOffset": 0,
+        "endOffset": 100,
+        "offsetShift": 0,
+        "startSize": 100,
+        "endSize": 100,
+        "taperSoft": 35,
+        "distType": 1,
+        "distAmount": 3,
+        "distScale": 180,
+        "distSpeed": 2.2,
+        "distDetail": 3,
+        "strands": 1,
+        "strandSpread": 18,
+        "flickerAmt": 6,
+        "flickerSpeed": 9,
+        "seed": 3,
+        "renderMode": 0,
+        "layerOpacity": 100,
+        "softClip": true,
+        "mixAmt": 100,
+        "blendMode": 0,
+        "brightness": 0,
+        "contrast": 0,
+        "saturation": 100,
+        "hueShift": 0,
+        "gamma": 1,
+        "glowAmt": 0,
+        "glowRadius": 40,
+        "grainAmt": 0,
+        "vignetteAmt": 0,
+        "opacity": 100
+      }
+    },
+    {
+      "id": "neon-sign-pink",
+      "name": "Neon Sign Pink",
+      "set": {
+        "presetStyle": 1,
+        "glowColor": "#FF2E9E",
+        "glowIntensity": 95,
+        "glowSpread": 46,
+        "glowBias": 45,
+        "falloffPow": 1.35,
+        "ambientGlow": 22,
+        "coreSize": 5,
+        "coreSoftness": 30,
+        "coreBrightness": 260,
+        "coreColor": "#FFFFFF",
+        "coreTint": 22,
+        "coreType": 2,
+        "startPoint": [
+          0.16,
+          0.62
+        ],
+        "endPoint": [
+          0.84,
+          0.38
+        ],
+        "pathP3": [
+          0.68,
+          0.24
+        ],
+        "pathP4": [
+          0.82,
+          0.68
+        ],
+        "pathP5": [
+          0.5,
+          0.82
+        ],
+        "pathP6": [
+          0.3,
+          0.7
+        ],
+        "pointCount": 4,
+        "closedPath": false,
+        "shapeType": 1,
+        "shapeCenter": [
+          0.5,
+          0.5
+        ],
+        "shapeWidth": 760,
+        "shapeHeight": 760,
+        "shapeRot": 0,
+        "cornerRadius": 60,
+        "polySides": 6,
+        "starInner": 48,
+        "layerThreshold": 50,
+        "startOffset": 0,
+        "endOffset": 100,
+        "offsetShift": 0,
+        "startSize": 100,
+        "endSize": 100,
+        "taperSoft": 35,
+        "distType": 1,
+        "distAmount": 2,
+        "distScale": 180,
+        "distSpeed": 2.2,
+        "distDetail": 3,
+        "strands": 1,
+        "strandSpread": 18,
+        "flickerAmt": 6,
+        "flickerSpeed": 9,
+        "seed": 3,
+        "renderMode": 0,
+        "layerOpacity": 100,
+        "softClip": true,
+        "mixAmt": 100,
+        "blendMode": 0,
+        "brightness": 0,
+        "contrast": 0,
+        "saturation": 100,
+        "hueShift": 0,
+        "gamma": 1,
+        "glowAmt": 0,
+        "glowRadius": 40,
+        "grainAmt": 0,
+        "vignetteAmt": 0,
+        "opacity": 100
+      }
+    },
+    {
+      "id": "neon-ring-cyan",
+      "name": "Neon Ring Cyan",
+      "set": {
+        "presetStyle": 1,
+        "glowColor": "#19E3FF",
+        "glowIntensity": 110,
+        "glowSpread": 46,
+        "glowBias": 45,
+        "falloffPow": 1.35,
+        "ambientGlow": 22,
+        "coreSize": 6,
+        "coreSoftness": 30,
+        "coreBrightness": 260,
+        "coreColor": "#FFFFFF",
+        "coreTint": 22,
+        "coreType": 2,
+        "startPoint": [
+          0.16,
+          0.62
+        ],
+        "endPoint": [
+          0.84,
+          0.38
+        ],
+        "pathP3": [
+          0.68,
+          0.24
+        ],
+        "pathP4": [
+          0.82,
+          0.68
+        ],
+        "pathP5": [
+          0.5,
+          0.82
+        ],
+        "pathP6": [
+          0.3,
+          0.7
+        ],
+        "pointCount": 4,
+        "closedPath": false,
+        "shapeType": 0,
+        "shapeCenter": [
+          0.5,
+          0.5
+        ],
+        "shapeWidth": 620,
+        "shapeHeight": 620,
+        "shapeRot": 0,
+        "cornerRadius": 60,
+        "polySides": 6,
+        "starInner": 48,
+        "layerThreshold": 50,
+        "startOffset": 0,
+        "endOffset": 100,
+        "offsetShift": 0,
+        "startSize": 100,
+        "endSize": 100,
+        "taperSoft": 35,
+        "distType": 1,
+        "distAmount": 7,
+        "distScale": 180,
+        "distSpeed": 2.2,
+        "distDetail": 3,
+        "strands": 1,
+        "strandSpread": 18,
+        "flickerAmt": 6,
+        "flickerSpeed": 9,
+        "seed": 3,
+        "renderMode": 0,
+        "layerOpacity": 100,
+        "softClip": true,
+        "mixAmt": 100,
+        "blendMode": 0,
+        "brightness": 0,
+        "contrast": 0,
+        "saturation": 100,
+        "hueShift": 0,
+        "gamma": 1,
+        "glowAmt": 0,
+        "glowRadius": 40,
+        "grainAmt": 0,
+        "vignetteAmt": 0,
+        "opacity": 100
+      }
+    },
+    {
+      "id": "electric-arc",
+      "name": "Electric Arc",
+      "set": {
+        "presetStyle": 2,
+        "glowColor": "#9ED8FF",
+        "glowIntensity": 110,
+        "glowSpread": 46,
+        "glowBias": 45,
+        "falloffPow": 1.35,
+        "ambientGlow": 22,
+        "coreSize": 3.5,
+        "coreSoftness": 30,
+        "coreBrightness": 260,
+        "coreColor": "#FFFFFF",
+        "coreTint": 22,
+        "coreType": 0,
+        "startPoint": [
+          0.16,
+          0.62
+        ],
+        "endPoint": [
+          0.84,
+          0.38
+        ],
+        "pathP3": [
+          0.68,
+          0.24
+        ],
+        "pathP4": [
+          0.82,
+          0.68
+        ],
+        "pathP5": [
+          0.5,
+          0.82
+        ],
+        "pathP6": [
+          0.3,
+          0.7
+        ],
+        "pointCount": 4,
+        "closedPath": false,
+        "shapeType": 0,
+        "shapeCenter": [
+          0.5,
+          0.5
+        ],
+        "shapeWidth": 760,
+        "shapeHeight": 760,
+        "shapeRot": 0,
+        "cornerRadius": 60,
+        "polySides": 6,
+        "starInner": 48,
+        "layerThreshold": 50,
+        "startOffset": 0,
+        "endOffset": 100,
+        "offsetShift": 0,
+        "startSize": 100,
+        "endSize": 100,
+        "taperSoft": 35,
+        "distType": 2,
+        "distAmount": 34,
+        "distScale": 180,
+        "distSpeed": 2.2,
+        "distDetail": 3,
+        "strands": 3,
+        "strandSpread": 18,
+        "flickerAmt": 35,
+        "flickerSpeed": 18,
+        "seed": 3,
+        "renderMode": 0,
+        "layerOpacity": 100,
+        "softClip": true,
+        "mixAmt": 100,
+        "blendMode": 0,
+        "brightness": 0,
+        "contrast": 0,
+        "saturation": 100,
+        "hueShift": 0,
+        "gamma": 1,
+        "glowAmt": 0,
+        "glowRadius": 40,
+        "grainAmt": 0,
+        "vignetteAmt": 0,
+        "opacity": 100
+      }
+    },
+    {
+      "id": "fire-line",
+      "name": "Fire Line",
+      "set": {
+        "presetStyle": 3,
+        "glowColor": "#FF5A00",
+        "glowIntensity": 110,
+        "glowSpread": 70,
+        "glowBias": 45,
+        "falloffPow": 1.35,
+        "ambientGlow": 22,
+        "coreSize": 10,
+        "coreSoftness": 30,
+        "coreBrightness": 260,
+        "coreColor": "#FFFFFF",
+        "coreTint": 22,
+        "coreType": 0,
+        "startPoint": [
+          0.16,
+          0.62
+        ],
+        "endPoint": [
+          0.84,
+          0.38
+        ],
+        "pathP3": [
+          0.68,
+          0.24
+        ],
+        "pathP4": [
+          0.82,
+          0.68
+        ],
+        "pathP5": [
+          0.5,
+          0.82
+        ],
+        "pathP6": [
+          0.3,
+          0.7
+        ],
+        "pointCount": 4,
+        "closedPath": false,
+        "shapeType": 0,
+        "shapeCenter": [
+          0.5,
+          0.5
+        ],
+        "shapeWidth": 760,
+        "shapeHeight": 760,
+        "shapeRot": 0,
+        "cornerRadius": 60,
+        "polySides": 6,
+        "starInner": 48,
+        "layerThreshold": 50,
+        "startOffset": 0,
+        "endOffset": 100,
+        "offsetShift": 0,
+        "startSize": 100,
+        "endSize": 100,
+        "taperSoft": 35,
+        "distType": 3,
+        "distAmount": 26,
+        "distScale": 180,
+        "distSpeed": 2.2,
+        "distDetail": 3,
+        "strands": 1,
+        "strandSpread": 18,
+        "flickerAmt": 18,
+        "flickerSpeed": 9,
+        "seed": 3,
+        "renderMode": 0,
+        "layerOpacity": 100,
+        "softClip": true,
+        "mixAmt": 100,
+        "blendMode": 0,
+        "brightness": 0,
+        "contrast": 0,
+        "saturation": 100,
+        "hueShift": 0,
+        "gamma": 1,
+        "glowAmt": 0,
+        "glowRadius": 40,
+        "grainAmt": 0,
+        "vignetteAmt": 0,
+        "opacity": 100
+      }
+    },
+    {
+      "id": "laser-beam",
+      "name": "Laser Beam",
+      "set": {
+        "presetStyle": 4,
+        "glowColor": "#FF2040",
+        "glowIntensity": 110,
+        "glowSpread": 18,
+        "glowBias": 45,
+        "falloffPow": 1.35,
+        "ambientGlow": 22,
+        "coreSize": 2.5,
+        "coreSoftness": 30,
+        "coreBrightness": 420,
+        "coreColor": "#FFFFFF",
+        "coreTint": 22,
+        "coreType": 0,
+        "startPoint": [
+          0.16,
+          0.62
+        ],
+        "endPoint": [
+          0.84,
+          0.38
+        ],
+        "pathP3": [
+          0.68,
+          0.24
+        ],
+        "pathP4": [
+          0.82,
+          0.68
+        ],
+        "pathP5": [
+          0.5,
+          0.82
+        ],
+        "pathP6": [
+          0.3,
+          0.7
+        ],
+        "pointCount": 4,
+        "closedPath": false,
+        "shapeType": 0,
+        "shapeCenter": [
+          0.5,
+          0.5
+        ],
+        "shapeWidth": 760,
+        "shapeHeight": 760,
+        "shapeRot": 0,
+        "cornerRadius": 60,
+        "polySides": 6,
+        "starInner": 48,
+        "layerThreshold": 50,
+        "startOffset": 0,
+        "endOffset": 100,
+        "offsetShift": 0,
+        "startSize": 100,
+        "endSize": 100,
+        "taperSoft": 35,
+        "distType": 0,
+        "distAmount": 0,
+        "distScale": 180,
+        "distSpeed": 2.2,
+        "distDetail": 3,
+        "strands": 1,
+        "strandSpread": 18,
+        "flickerAmt": 6,
+        "flickerSpeed": 9,
+        "seed": 3,
+        "renderMode": 0,
+        "layerOpacity": 100,
+        "softClip": true,
+        "mixAmt": 100,
+        "blendMode": 0,
+        "brightness": 0,
+        "contrast": 0,
+        "saturation": 100,
+        "hueShift": 0,
+        "gamma": 1,
+        "glowAmt": 0,
+        "glowRadius": 40,
+        "grainAmt": 0,
+        "vignetteAmt": 0,
+        "opacity": 100
+      }
+    },
+    {
+      "id": "plasma-portal",
+      "name": "Plasma Portal",
+      "set": {
+        "presetStyle": 5,
+        "glowColor": "#8A2EFF",
+        "glowIntensity": 110,
+        "glowSpread": 46,
+        "glowBias": 45,
+        "falloffPow": 1.35,
+        "ambientGlow": 45,
+        "coreSize": 7,
+        "coreSoftness": 30,
+        "coreBrightness": 260,
+        "coreColor": "#FFFFFF",
+        "coreTint": 22,
+        "coreType": 2,
+        "startPoint": [
+          0.16,
+          0.62
+        ],
+        "endPoint": [
+          0.84,
+          0.38
+        ],
+        "pathP3": [
+          0.68,
+          0.24
+        ],
+        "pathP4": [
+          0.82,
+          0.68
+        ],
+        "pathP5": [
+          0.5,
+          0.82
+        ],
+        "pathP6": [
+          0.3,
+          0.7
+        ],
+        "pointCount": 4,
+        "closedPath": false,
+        "shapeType": 0,
+        "shapeCenter": [
+          0.5,
+          0.5
+        ],
+        "shapeWidth": 700,
+        "shapeHeight": 700,
+        "shapeRot": 0,
+        "cornerRadius": 60,
+        "polySides": 6,
+        "starInner": 48,
+        "layerThreshold": 50,
+        "startOffset": 0,
+        "endOffset": 100,
+        "offsetShift": 0,
+        "startSize": 100,
+        "endSize": 100,
+        "taperSoft": 35,
+        "distType": 1,
+        "distAmount": 20,
+        "distScale": 180,
+        "distSpeed": 2.2,
+        "distDetail": 3,
+        "strands": 2,
+        "strandSpread": 18,
+        "flickerAmt": 6,
+        "flickerSpeed": 9,
+        "seed": 3,
+        "renderMode": 0,
+        "layerOpacity": 100,
+        "softClip": true,
+        "mixAmt": 100,
+        "blendMode": 0,
+        "brightness": 0,
+        "contrast": 0,
+        "saturation": 100,
+        "hueShift": 0,
+        "gamma": 1,
+        "glowAmt": 0,
+        "glowRadius": 40,
+        "grainAmt": 0,
+        "vignetteAmt": 0,
+        "opacity": 100
+      }
+    },
+    {
+      "id": "ghost-blade",
+      "name": "Ghost Blade",
+      "set": {
+        "presetStyle": 6,
+        "glowColor": "#BFE8FF",
+        "glowIntensity": 60,
+        "glowSpread": 46,
+        "glowBias": 45,
+        "falloffPow": 1.35,
+        "ambientGlow": 40,
+        "coreSize": 7,
+        "coreSoftness": 30,
+        "coreBrightness": 120,
+        "coreColor": "#FFFFFF",
+        "coreTint": 22,
+        "coreType": 0,
+        "startPoint": [
+          0.16,
+          0.62
+        ],
+        "endPoint": [
+          0.84,
+          0.38
+        ],
+        "pathP3": [
+          0.68,
+          0.24
+        ],
+        "pathP4": [
+          0.82,
+          0.68
+        ],
+        "pathP5": [
+          0.5,
+          0.82
+        ],
+        "pathP6": [
+          0.3,
+          0.7
+        ],
+        "pointCount": 4,
+        "closedPath": false,
+        "shapeType": 0,
+        "shapeCenter": [
+          0.5,
+          0.5
+        ],
+        "shapeWidth": 760,
+        "shapeHeight": 760,
+        "shapeRot": 0,
+        "cornerRadius": 60,
+        "polySides": 6,
+        "starInner": 48,
+        "layerThreshold": 50,
+        "startOffset": 0,
+        "endOffset": 100,
+        "offsetShift": 0,
+        "startSize": 100,
+        "endSize": 100,
+        "taperSoft": 35,
+        "distType": 1,
+        "distAmount": 7,
+        "distScale": 180,
+        "distSpeed": 2.2,
+        "distDetail": 3,
+        "strands": 1,
+        "strandSpread": 18,
+        "flickerAmt": 12,
+        "flickerSpeed": 9,
+        "seed": 3,
+        "renderMode": 0,
+        "layerOpacity": 100,
+        "softClip": true,
+        "mixAmt": 100,
+        "blendMode": 0,
+        "brightness": 0,
+        "contrast": 0,
+        "saturation": 100,
+        "hueShift": 0,
+        "gamma": 1,
+        "glowAmt": 0,
+        "glowRadius": 40,
+        "grainAmt": 0,
+        "vignetteAmt": 0,
+        "opacity": 100
+      }
+    },
+    {
+      "id": "rainbow-star",
+      "name": "Rainbow Star",
+      "set": {
+        "presetStyle": 7,
+        "glowColor": "#1E7BFF",
+        "glowIntensity": 120,
+        "glowSpread": 46,
+        "glowBias": 45,
+        "falloffPow": 1.35,
+        "ambientGlow": 22,
+        "coreSize": 6,
+        "coreSoftness": 30,
+        "coreBrightness": 260,
+        "coreColor": "#FFFFFF",
+        "coreTint": 22,
+        "coreType": 2,
+        "startPoint": [
+          0.16,
+          0.62
+        ],
+        "endPoint": [
+          0.84,
+          0.38
+        ],
+        "pathP3": [
+          0.68,
+          0.24
+        ],
+        "pathP4": [
+          0.82,
+          0.68
+        ],
+        "pathP5": [
+          0.5,
+          0.82
+        ],
+        "pathP6": [
+          0.3,
+          0.7
+        ],
+        "pointCount": 4,
+        "closedPath": false,
+        "shapeType": 3,
+        "shapeCenter": [
+          0.5,
+          0.5
+        ],
+        "shapeWidth": 760,
+        "shapeHeight": 760,
+        "shapeRot": 0,
+        "cornerRadius": 60,
+        "polySides": 5,
+        "starInner": 48,
+        "layerThreshold": 50,
+        "startOffset": 0,
+        "endOffset": 100,
+        "offsetShift": 0,
+        "startSize": 100,
+        "endSize": 100,
+        "taperSoft": 35,
+        "distType": 1,
+        "distAmount": 7,
+        "distScale": 180,
+        "distSpeed": 2.2,
+        "distDetail": 3,
+        "strands": 1,
+        "strandSpread": 18,
+        "flickerAmt": 6,
+        "flickerSpeed": 9,
+        "seed": 3,
+        "renderMode": 0,
+        "layerOpacity": 100,
+        "softClip": true,
+        "mixAmt": 100,
+        "blendMode": 0,
+        "brightness": 0,
+        "contrast": 0,
+        "saturation": 100,
+        "hueShift": 0,
+        "gamma": 1,
+        "glowAmt": 0,
+        "glowRadius": 40,
+        "grainAmt": 0,
+        "vignetteAmt": 0,
+        "opacity": 100
+      }
+    },
+    {
+      "id": "write-on-trail",
+      "name": "Write On Trail",
+      "set": {
+        "presetStyle": 0,
+        "glowColor": "#FFC21E",
+        "glowIntensity": 110,
+        "glowSpread": 46,
+        "glowBias": 45,
+        "falloffPow": 1.35,
+        "ambientGlow": 22,
+        "coreSize": 5,
+        "coreSoftness": 30,
+        "coreBrightness": 260,
+        "coreColor": "#FFFFFF",
+        "coreTint": 22,
+        "coreType": 0,
+        "startPoint": [
+          0.16,
+          0.62
+        ],
+        "endPoint": [
+          0.84,
+          0.38
+        ],
+        "pathP3": [
+          0.68,
+          0.24
+        ],
+        "pathP4": [
+          0.82,
+          0.68
+        ],
+        "pathP5": [
+          0.5,
+          0.82
+        ],
+        "pathP6": [
+          0.3,
+          0.7
+        ],
+        "pointCount": 4,
+        "closedPath": false,
+        "shapeType": 0,
+        "shapeCenter": [
+          0.5,
+          0.5
+        ],
+        "shapeWidth": 760,
+        "shapeHeight": 760,
+        "shapeRot": 0,
+        "cornerRadius": 60,
+        "polySides": 6,
+        "starInner": 48,
+        "layerThreshold": 50,
+        "startOffset": 15,
+        "endOffset": 72,
+        "offsetShift": 0,
+        "startSize": 25,
+        "endSize": 110,
+        "taperSoft": 35,
+        "distType": 1,
+        "distAmount": 7,
+        "distScale": 180,
+        "distSpeed": 2.2,
+        "distDetail": 3,
+        "strands": 1,
+        "strandSpread": 18,
+        "flickerAmt": 6,
+        "flickerSpeed": 9,
+        "seed": 3,
+        "renderMode": 0,
+        "layerOpacity": 100,
+        "softClip": true,
+        "mixAmt": 100,
+        "blendMode": 0,
+        "brightness": 0,
+        "contrast": 0,
+        "saturation": 100,
+        "hueShift": 0,
+        "gamma": 1,
+        "glowAmt": 0,
+        "glowRadius": 40,
+        "grainAmt": 0,
+        "vignetteAmt": 0,
+        "opacity": 100
+      }
+    },
+    {
+      "id": "text-outline-glow",
+      "name": "Text Outline Glow",
+      "set": {
+        "presetStyle": 1,
+        "glowColor": "#2E9EFF",
+        "glowIntensity": 110,
+        "glowSpread": 34,
+        "glowBias": 45,
+        "falloffPow": 1.35,
+        "ambientGlow": 22,
+        "coreSize": 4,
+        "coreSoftness": 30,
+        "coreBrightness": 260,
+        "coreColor": "#FFFFFF",
+        "coreTint": 22,
+        "coreType": 3,
+        "startPoint": [
+          0.16,
+          0.62
+        ],
+        "endPoint": [
+          0.84,
+          0.38
+        ],
+        "pathP3": [
+          0.68,
+          0.24
+        ],
+        "pathP4": [
+          0.82,
+          0.68
+        ],
+        "pathP5": [
+          0.5,
+          0.82
+        ],
+        "pathP6": [
+          0.3,
+          0.7
+        ],
+        "pointCount": 4,
+        "closedPath": false,
+        "shapeType": 0,
+        "shapeCenter": [
+          0.5,
+          0.5
+        ],
+        "shapeWidth": 760,
+        "shapeHeight": 760,
+        "shapeRot": 0,
+        "cornerRadius": 60,
+        "polySides": 6,
+        "starInner": 48,
+        "layerThreshold": 50,
+        "startOffset": 0,
+        "endOffset": 100,
+        "offsetShift": 0,
+        "startSize": 100,
+        "endSize": 100,
+        "taperSoft": 35,
+        "distType": 1,
+        "distAmount": 7,
+        "distScale": 180,
+        "distSpeed": 2.2,
+        "distDetail": 3,
+        "strands": 1,
+        "strandSpread": 18,
+        "flickerAmt": 6,
+        "flickerSpeed": 9,
+        "seed": 3,
+        "renderMode": 0,
+        "layerOpacity": 100,
+        "softClip": true,
+        "mixAmt": 100,
+        "blendMode": 0,
+        "brightness": 0,
+        "contrast": 0,
+        "saturation": 100,
+        "hueShift": 0,
+        "gamma": 1,
+        "glowAmt": 0,
+        "glowRadius": 40,
+        "grainAmt": 0,
+        "vignetteAmt": 0,
+        "opacity": 100
+      }
+    },
+    {
+      "id": "thick-energy-sword",
+      "name": "Thick Energy Sword",
+      "set": {
+        "presetStyle": 0,
+        "glowColor": "#1E7BFF",
+        "glowIntensity": 150,
+        "glowSpread": 85,
+        "glowBias": 45,
+        "falloffPow": 1.35,
+        "ambientGlow": 22,
+        "coreSize": 16,
+        "coreSoftness": 30,
+        "coreBrightness": 340,
+        "coreColor": "#FFFFFF",
+        "coreTint": 22,
+        "coreType": 0,
+        "startPoint": [
+          0.16,
+          0.62
+        ],
+        "endPoint": [
+          0.84,
+          0.38
+        ],
+        "pathP3": [
+          0.68,
+          0.24
+        ],
+        "pathP4": [
+          0.82,
+          0.68
+        ],
+        "pathP5": [
+          0.5,
+          0.82
+        ],
+        "pathP6": [
+          0.3,
+          0.7
+        ],
+        "pointCount": 4,
+        "closedPath": false,
+        "shapeType": 0,
+        "shapeCenter": [
+          0.5,
+          0.5
+        ],
+        "shapeWidth": 760,
+        "shapeHeight": 760,
+        "shapeRot": 0,
+        "cornerRadius": 60,
+        "polySides": 6,
+        "starInner": 48,
+        "layerThreshold": 50,
+        "startOffset": 0,
+        "endOffset": 100,
+        "offsetShift": 0,
+        "startSize": 130,
+        "endSize": 45,
+        "taperSoft": 35,
+        "distType": 1,
+        "distAmount": 10,
+        "distScale": 180,
+        "distSpeed": 2.2,
+        "distDetail": 3,
+        "strands": 1,
+        "strandSpread": 18,
+        "flickerAmt": 6,
+        "flickerSpeed": 9,
+        "seed": 3,
+        "renderMode": 0,
+        "layerOpacity": 100,
+        "softClip": true,
+        "mixAmt": 100,
+        "blendMode": 0,
+        "brightness": 0,
+        "contrast": 0,
+        "saturation": 100,
+        "hueShift": 0,
+        "gamma": 1,
+        "glowAmt": 0,
+        "glowRadius": 40,
+        "grainAmt": 0,
+        "vignetteAmt": 0,
+        "opacity": 100
+      }
+    }
+  ],
+  "passes": [
+    {
+      "shader": "pass1.frag",
+      "target": "sbr"
+    },
+    {
+      "shader": "pass2.frag",
+      "inputs": {
+        "sbr": "sbr"
+      }
+    }
+  ],
+  "margin": 512
+}

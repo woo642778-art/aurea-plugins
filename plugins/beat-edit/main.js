@@ -1,4 +1,10 @@
 
+function withUndo(name, fn) {
+  return function () {
+    try { app.beginUndoGroup(name); } catch (e) {}
+    try { fn(); } finally { try { app.endUndoGroup(); } catch (e2) {} }
+  };
+}
 var tapTimes = [];
 function status(msg) { ui.setText("status", msg); }
 function onOpen() {
@@ -53,7 +59,8 @@ function beatTimes(comp) {
   }
   return times;
 }
-function createMarkers() {
+var createMarkers = withUndo("BeatEdit Markers", createMarkersInner);
+function createMarkersInner() {
   var comp = app.project.activeItem;
   if (!comp) { ui.alert("Open a composition first."); return; }
   var times = beatTimes(comp);
@@ -66,7 +73,8 @@ function createMarkers() {
   status("Created " + times.length + " beat marker(s).");
   ui.toast(times.length + " beat markers created");
 }
-function clearMarkers() {
+var clearMarkers = withUndo("BeatEdit Clear Markers", clearMarkersInner);
+function clearMarkersInner() {
   var comp = app.project.activeItem;
   if (!comp) { ui.alert("Open a composition first."); return; }
   var name = ui.get("markerName") || "Beat";
@@ -92,7 +100,8 @@ function patternScale(index) {
   if (pattern === 4) return 1.2 - (index % 4) * 0.22;
   return 1;
 }
-function beatWiggle() {
+var beatWiggle = withUndo("BeatEdit Wiggle", beatWiggleInner);
+function beatWiggleInner() {
   var comp = app.project.activeItem;
   if (!comp) { ui.alert("Open a composition first."); return; }
   var layers = comp.selectedLayers;
@@ -136,7 +145,8 @@ function beatWiggle() {
   }
   status("Beat wiggle: " + times.length + " beats on " + layers.length + " layer(s).");
 }
-function repeatAnimation() {
+var repeatAnimation = withUndo("BeatEdit Repeat", repeatAnimationInner);
+function repeatAnimationInner() {
   var comp = app.project.activeItem;
   if (!comp) { ui.alert("Open a composition first."); return; }
   var layers = comp.selectedLayers;
@@ -157,7 +167,8 @@ function repeatAnimation() {
   status("Repeated animation over " + times.length + " beats" +
          (continuous ? " (continuous)" : "") + ".");
 }
-function staggerLayers() {
+var staggerLayers = withUndo("BeatEdit Stagger", staggerLayersInner);
+function staggerLayersInner() {
   var comp = app.project.activeItem;
   if (!comp) { ui.alert("Open a composition first."); return; }
   var layers = comp.selectedLayers;
