@@ -1,0 +1,679 @@
+{
+  "aureaPlugin": 3.1,
+  "id": "community.ccfx.light-sweep",
+  "version": "3.2.0",
+  "author": "aurea-plugins (independent implementation)",
+  "name": {
+    "en": "CC Light Sweep",
+    "pt-BR": "CC Light Sweep"
+  },
+  "description": {
+    "en": "Sweeps a band of light across the layer, embossing its edges as the band passes over them. Independent counterpart of the Cycore CC effect \"CC Light Sweep\" for AUREA, written from scratch. Not affiliated with or endorsed by Cycore Systems, Boris FX or Adobe.",
+    "pt-BR": "Sweeps a band of light across the layer, embossing its edges as the band passes over them. Equivalente independente do efeito Cycore CC \"CC Light Sweep\" para o AUREA, escrito do zero. Sem vinculo com Cycore Systems, Boris FX ou Adobe."
+  },
+  "category": "CC Generate",
+  "kind": "shader",
+  "params": [
+    {
+      "id": "center",
+      "type": "point",
+      "label": "Center",
+      "default": [
+        0.5,
+        0.5
+      ]
+    },
+    {
+      "id": "direction",
+      "type": "angle",
+      "label": "Direction",
+      "default": -30,
+      "min": -360,
+      "max": 360
+    },
+    {
+      "id": "shape",
+      "type": "enum",
+      "label": "Shape",
+      "options": [
+        "Linear",
+        "Smooth",
+        "Sharp"
+      ],
+      "default": 1
+    },
+    {
+      "id": "width",
+      "type": "float",
+      "label": "Width",
+      "default": 50,
+      "min": 0,
+      "max": 4000
+    },
+    {
+      "id": "sweepIntensity",
+      "type": "float",
+      "label": "Sweep Intensity",
+      "default": 50,
+      "min": 0,
+      "max": 500
+    },
+    {
+      "id": "edgeIntensity",
+      "type": "float",
+      "label": "Edge Intensity",
+      "default": 100,
+      "min": 0,
+      "max": 500
+    },
+    {
+      "id": "edgeThickness",
+      "type": "float",
+      "label": "Edge Thickness",
+      "default": 1,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "lightColor",
+      "type": "color",
+      "label": "Light Color",
+      "default": "#FFFFFF"
+    },
+    {
+      "id": "lightReception",
+      "type": "enum",
+      "label": "Light Reception",
+      "options": [
+        "Add",
+        "Composite",
+        "Cutout"
+      ],
+      "default": 0
+    },
+    {
+      "id": "bandColor2",
+      "type": "color",
+      "label": "Band End Color",
+      "default": "#7FD4FF"
+    },
+    {
+      "id": "bandGradient",
+      "type": "float",
+      "label": "Band Color Gradient (%)",
+      "default": 0,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "falloffCurve",
+      "type": "float",
+      "label": "Falloff Curve",
+      "default": 1.0,
+      "min": 0.2,
+      "max": 4
+    },
+    {
+      "id": "edgeColor",
+      "type": "color",
+      "label": "Edge Color",
+      "default": "#FFFFFF"
+    },
+    {
+      "id": "edgeColorAmount",
+      "type": "float",
+      "label": "Edge Color Amount (%)",
+      "default": 0,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "glowAmount",
+      "type": "float",
+      "label": "Band Glow (%)",
+      "default": 22,
+      "min": 0,
+      "max": 200
+    },
+    {
+      "id": "animateAmount",
+      "type": "float",
+      "label": "Animate Sweep (%)",
+      "default": 0,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "animateSpeed",
+      "type": "float",
+      "label": "Animate Speed (Hz)",
+      "default": 0.35,
+      "min": 0,
+      "max": 5
+    },
+    {
+      "id": "sweepRepeat",
+      "type": "int",
+      "label": "Sweep Repeats",
+      "default": 1,
+      "min": 1,
+      "max": 8
+    },
+    {
+      "id": "repeatSpacing",
+      "type": "float",
+      "label": "Repeat Spacing (px)",
+      "default": 220,
+      "min": 20,
+      "max": 2000
+    },
+    {
+      "id": "luminanceEdge",
+      "type": "float",
+      "label": "Luminance Edge (%)",
+      "default": 25,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "sparkleAmount",
+      "type": "float",
+      "label": "Sparkle (%)",
+      "default": 0,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "sparkleScale",
+      "type": "float",
+      "label": "Sparkle Scale (px)",
+      "default": 4,
+      "min": 1,
+      "max": 32
+    },
+    {
+      "id": "bandSoftness",
+      "type": "float",
+      "label": "Band Softness (%)",
+      "default": 50,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "alphaOnly",
+      "type": "bool",
+      "label": "Alpha Edges Only",
+      "default": false
+    },
+    {
+      "id": "shadowSide",
+      "type": "float",
+      "label": "Shadow Side (%)",
+      "default": 18,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "bandOpacity",
+      "type": "float",
+      "label": "Band Opacity (%)",
+      "default": 100,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "secondaryBand",
+      "type": "float",
+      "label": "Secondary Band (%)",
+      "default": 0,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "secondaryOffset",
+      "type": "float",
+      "label": "Secondary Offset (px)",
+      "default": 90,
+      "min": -1000,
+      "max": 1000
+    },
+    {
+      "id": "edgeGlow",
+      "type": "float",
+      "label": "Edge Glow (%)",
+      "default": 0,
+      "min": 0,
+      "max": 200
+    },
+    {
+      "id": "bandSaturation",
+      "type": "float",
+      "label": "Band Saturation (%)",
+      "default": 100,
+      "min": 0,
+      "max": 300
+    },
+    {
+      "id": "trailAmount",
+      "type": "float",
+      "label": "Light Trail (%)",
+      "default": 0,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "seed",
+      "type": "int",
+      "label": "Random Seed",
+      "default": 1,
+      "min": 0,
+      "max": 9999
+    },
+    {
+      "id": "quality",
+      "type": "enum",
+      "label": "Quality",
+      "options": [
+        "Fast (16 taps)",
+        "Medium (32 taps)",
+        "High (48 taps)",
+        "Ultra (64 taps)"
+      ],
+      "default": 1
+    },
+    {
+      "id": "viewMode",
+      "type": "enum",
+      "label": "View",
+      "options": [
+        "Result",
+        "Band Only",
+        "Edge Map",
+        "Source"
+      ],
+      "default": 0
+    },
+    {
+      "id": "gradeBrightness",
+      "type": "float",
+      "label": "Grade: Brightness (%)",
+      "default": 100,
+      "min": 0,
+      "max": 300
+    },
+    {
+      "id": "gradeContrast",
+      "type": "float",
+      "label": "Grade: Contrast (%)",
+      "default": 100,
+      "min": 0,
+      "max": 300
+    },
+    {
+      "id": "gradeSaturation",
+      "type": "float",
+      "label": "Grade: Saturation (%)",
+      "default": 100,
+      "min": 0,
+      "max": 300
+    },
+    {
+      "id": "gradeHue",
+      "type": "angle",
+      "label": "Grade: Hue Shift",
+      "default": 0,
+      "min": -360,
+      "max": 360
+    },
+    {
+      "id": "gradeGamma",
+      "type": "float",
+      "label": "Grade: Gamma",
+      "default": 1.0,
+      "min": 0.2,
+      "max": 3
+    },
+    {
+      "id": "gradeTemperature",
+      "type": "float",
+      "label": "Grade: Temperature (%)",
+      "default": 0,
+      "min": -100,
+      "max": 100
+    },
+    {
+      "id": "gradeTint",
+      "type": "float",
+      "label": "Grade: Tint G-M (%)",
+      "default": 0,
+      "min": -100,
+      "max": 100
+    },
+    {
+      "id": "bloomAmount",
+      "type": "float",
+      "label": "Finish Bloom (%)",
+      "default": 0,
+      "min": 0,
+      "max": 300
+    },
+    {
+      "id": "bloomRadius",
+      "type": "float",
+      "label": "Finish Bloom Radius (px)",
+      "default": 36,
+      "min": 0,
+      "max": 300
+    },
+    {
+      "id": "bloomThreshold",
+      "type": "float",
+      "label": "Finish Bloom Threshold (%)",
+      "default": 60,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "grainAmount",
+      "type": "float",
+      "label": "Film Grain (%)",
+      "default": 0,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "grainSize",
+      "type": "float",
+      "label": "Grain Size (px)",
+      "default": 1.5,
+      "min": 0.5,
+      "max": 8
+    },
+    {
+      "id": "grainAnimated",
+      "type": "bool",
+      "label": "Animated Grain",
+      "default": true
+    },
+    {
+      "id": "vignetteAmount",
+      "type": "float",
+      "label": "Vignette (%)",
+      "default": 0,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "vignetteRadius",
+      "type": "float",
+      "label": "Vignette Radius (%)",
+      "default": 68,
+      "min": 5,
+      "max": 150
+    },
+    {
+      "id": "vignetteSoftness",
+      "type": "float",
+      "label": "Vignette Softness (%)",
+      "default": 45,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "pulseAmount",
+      "type": "float",
+      "label": "Pulse Animation (%)",
+      "default": 0,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "pulseSpeed",
+      "type": "float",
+      "label": "Pulse Speed (Hz)",
+      "default": 0.5,
+      "min": 0,
+      "max": 10
+    },
+    {
+      "id": "masterBlendMode",
+      "type": "enum",
+      "label": "Master Blend Mode",
+      "options": [
+        "Normal",
+        "Add",
+        "Screen",
+        "Overlay",
+        "Soft Light",
+        "Lighten",
+        "Multiply"
+      ],
+      "default": 0
+    },
+    {
+      "id": "masterMix",
+      "type": "float",
+      "label": "Master Mix With Original (%)",
+      "default": 100,
+      "min": 0,
+      "max": 100
+    }
+  ],
+  "presets": [
+    {
+      "id": "default",
+      "name": "Default",
+      "set": {
+        "center": [
+          0.5,
+          0.5
+        ],
+        "direction": -30,
+        "shape": 1,
+        "width": 50,
+        "sweepIntensity": 50,
+        "edgeIntensity": 100,
+        "edgeThickness": 1,
+        "lightColor": "#FFFFFF",
+        "lightReception": 0,
+        "bandColor2": "#7FD4FF",
+        "bandGradient": 0,
+        "falloffCurve": 1.0,
+        "edgeColor": "#FFFFFF",
+        "edgeColorAmount": 0,
+        "glowAmount": 22,
+        "animateAmount": 0,
+        "animateSpeed": 0.35,
+        "sweepRepeat": 1,
+        "repeatSpacing": 220,
+        "luminanceEdge": 25,
+        "sparkleAmount": 0,
+        "sparkleScale": 4,
+        "bandSoftness": 50,
+        "alphaOnly": false,
+        "shadowSide": 18,
+        "bandOpacity": 100,
+        "secondaryBand": 0,
+        "secondaryOffset": 90,
+        "edgeGlow": 0,
+        "bandSaturation": 100,
+        "trailAmount": 0,
+        "seed": 1,
+        "quality": 1,
+        "viewMode": 0,
+        "gradeBrightness": 100,
+        "gradeContrast": 100,
+        "gradeSaturation": 100,
+        "gradeHue": 0,
+        "gradeGamma": 1.0,
+        "gradeTemperature": 0,
+        "gradeTint": 0,
+        "bloomAmount": 0,
+        "bloomRadius": 36,
+        "bloomThreshold": 60,
+        "grainAmount": 0,
+        "grainSize": 1.5,
+        "grainAnimated": true,
+        "vignetteAmount": 0,
+        "vignetteRadius": 68,
+        "vignetteSoftness": 45,
+        "pulseAmount": 0,
+        "pulseSpeed": 0.5,
+        "masterBlendMode": 0,
+        "masterMix": 100
+      }
+    },
+    {
+      "id": "logo-shine",
+      "name": "Logo Shine",
+      "set": {
+        "shape": 2,
+        "width": 34,
+        "sweepIntensity": 85,
+        "edgeIntensity": 150,
+        "animateAmount": 80,
+        "animateSpeed": 0.5
+      }
+    },
+    {
+      "id": "warm-glint",
+      "name": "Warm Glint",
+      "set": {
+        "lightColor": "#FFD9A0",
+        "width": 64,
+        "sweepIntensity": 70,
+        "edgeColor": "#FFB35C",
+        "edgeColorAmount": 60
+      }
+    },
+    {
+      "id": "edge-glow-outline",
+      "name": "Edge Glow Outline",
+      "set": {
+        "sweepIntensity": 0,
+        "edgeIntensity": 190,
+        "edgeThickness": 5,
+        "lightReception": 2,
+        "width": 900
+      }
+    },
+    {
+      "id": "neon-sweep",
+      "name": "Neon Sweep",
+      "set": {
+        "lightColor": "#38E0FF",
+        "bandColor2": "#FF4AD8",
+        "bandGradient": 85,
+        "glowAmount": 80,
+        "shape": 2
+      }
+    },
+    {
+      "id": "wide-wash",
+      "name": "Wide Wash",
+      "set": {
+        "width": 260,
+        "sweepIntensity": 38,
+        "shape": 1,
+        "bandSoftness": 85
+      }
+    },
+    {
+      "id": "sharp-blade",
+      "name": "Sharp Blade",
+      "set": {
+        "shape": 2,
+        "width": 16,
+        "sweepIntensity": 130,
+        "edgeIntensity": 60,
+        "falloffCurve": 2.2
+      }
+    },
+    {
+      "id": "double-sweep",
+      "name": "Double Sweep",
+      "set": {
+        "sweepRepeat": 2,
+        "repeatSpacing": 260,
+        "animateAmount": 65,
+        "width": 44
+      }
+    },
+    {
+      "id": "triple-sparkle",
+      "name": "Triple Sparkle",
+      "set": {
+        "sweepRepeat": 3,
+        "sparkleAmount": 70,
+        "sweepIntensity": 75,
+        "edgeIntensity": 130
+      }
+    },
+    {
+      "id": "composite-plate",
+      "name": "Composite Plate",
+      "set": {
+        "lightReception": 1,
+        "width": 120,
+        "sweepIntensity": 90,
+        "glowAmount": 55
+      }
+    },
+    {
+      "id": "cutout-light",
+      "name": "Cutout Light",
+      "set": {
+        "lightReception": 2,
+        "width": 150,
+        "edgeIntensity": 160,
+        "edgeThickness": 3
+      }
+    },
+    {
+      "id": "embossed-metal",
+      "name": "Embossed Metal",
+      "set": {
+        "edgeIntensity": 220,
+        "edgeThickness": 2.2,
+        "sweepIntensity": 25,
+        "shadowSide": 55,
+        "luminanceEdge": 60
+      }
+    },
+    {
+      "id": "slow-cinematic",
+      "name": "Slow Cinematic",
+      "set": {
+        "animateAmount": 90,
+        "animateSpeed": 0.16,
+        "width": 110,
+        "sweepIntensity": 60,
+        "bandSoftness": 75
+      }
+    },
+    {
+      "id": "linear-wipe-light",
+      "name": "Linear Wipe Light",
+      "set": {
+        "shape": 0,
+        "width": 90,
+        "direction": 0,
+        "sweepIntensity": 80
+      }
+    }
+  ],
+  "passes": [
+    {
+      "shader": "pass1.frag",
+      "scale": 0.5,
+      "target": "fxa"
+    },
+    {
+      "shader": "pass2.frag",
+      "inputs": {
+        "fxa": "fxa"
+      }
+    }
+  ],
+  "margin": 128
+}

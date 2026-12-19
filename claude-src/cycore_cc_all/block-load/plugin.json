@@ -1,0 +1,666 @@
+{
+  "aureaPlugin": 3.1,
+  "id": "community.ccfx.block-load",
+  "version": "3.2.0",
+  "author": "aurea-plugins (independent implementation)",
+  "name": {
+    "en": "CC Block Load",
+    "pt-BR": "CC Block Load"
+  },
+  "description": {
+    "en": "Loads the layer in progressive refinement scans, from coarse blocks down to full detail like an old image download. Independent counterpart of the Cycore CC effect \"CC Block Load\" for AUREA, written from scratch. Not affiliated with or endorsed by Cycore Systems, Boris FX or Adobe.",
+    "pt-BR": "Loads the layer in progressive refinement scans, from coarse blocks down to full detail like an old image download. Equivalente independente do efeito Cycore CC \"CC Block Load\" para o AUREA, escrito do zero. Sem vinculo com Cycore Systems, Boris FX ou Adobe."
+  },
+  "category": "CC Stylize",
+  "kind": "shader",
+  "params": [
+    {
+      "id": "completion",
+      "type": "float",
+      "label": "Completion",
+      "default": 45,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "scans",
+      "type": "int",
+      "label": "Scans",
+      "default": 5,
+      "min": 1,
+      "max": 16
+    },
+    {
+      "id": "startCleared",
+      "type": "bool",
+      "label": "Start Cleared",
+      "default": true
+    },
+    {
+      "id": "bilinear",
+      "type": "bool",
+      "label": "Bilinear",
+      "default": false
+    },
+    {
+      "id": "scanDirection",
+      "type": "enum",
+      "label": "Scan Direction",
+      "options": [
+        "Top to Bottom",
+        "Bottom to Top",
+        "Left to Right",
+        "Right to Left",
+        "Center Out",
+        "Edges In",
+        "Random Blocks",
+        "Luminance Order"
+      ],
+      "default": 0
+    },
+    {
+      "id": "blockAspect",
+      "type": "float",
+      "label": "Block Aspect (%)",
+      "default": 100,
+      "min": 10,
+      "max": 400
+    },
+    {
+      "id": "smoothing",
+      "type": "float",
+      "label": "Level Smoothing (%)",
+      "default": 35,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "gridAmount",
+      "type": "float",
+      "label": "Block Grid (%)",
+      "default": 0,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "gridColor",
+      "type": "color",
+      "label": "Grid Color",
+      "default": "#101418"
+    },
+    {
+      "id": "gridWidth",
+      "type": "float",
+      "label": "Grid Width (px)",
+      "default": 1,
+      "min": 0,
+      "max": 8
+    },
+    {
+      "id": "scanlineAmount",
+      "type": "float",
+      "label": "Scanlines (%)",
+      "default": 0,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "scanlineScale",
+      "type": "float",
+      "label": "Scanline Scale (px)",
+      "default": 3,
+      "min": 1,
+      "max": 32
+    },
+    {
+      "id": "jitterAmount",
+      "type": "float",
+      "label": "Block Jitter (%)",
+      "default": 0,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "blockHueShift",
+      "type": "float",
+      "label": "Per-Block Hue Shift (deg)",
+      "default": 0,
+      "min": 0,
+      "max": 180
+    },
+    {
+      "id": "posterizeLevels",
+      "type": "float",
+      "label": "Posterize Levels",
+      "default": 0,
+      "min": 0,
+      "max": 32
+    },
+    {
+      "id": "edgeGlow",
+      "type": "float",
+      "label": "Scan Front Glow (%)",
+      "default": 18,
+      "min": 0,
+      "max": 200
+    },
+    {
+      "id": "frontColor",
+      "type": "color",
+      "label": "Scan Front Color",
+      "default": "#7FD4FF"
+    },
+    {
+      "id": "showProgress",
+      "type": "bool",
+      "label": "Show Progress Bar",
+      "default": false
+    },
+    {
+      "id": "progressColor",
+      "type": "color",
+      "label": "Progress Color",
+      "default": "#38E08A"
+    },
+    {
+      "id": "progressHeight",
+      "type": "float",
+      "label": "Progress Bar Height (px)",
+      "default": 6,
+      "min": 1,
+      "max": 64
+    },
+    {
+      "id": "backgroundMode",
+      "type": "enum",
+      "label": "Unloaded Area",
+      "options": [
+        "Transparent",
+        "Background Color",
+        "Coarse Preview",
+        "Checker"
+      ],
+      "default": 0
+    },
+    {
+      "id": "backgroundColor",
+      "type": "color",
+      "label": "Background Color",
+      "default": "#0B0E14"
+    },
+    {
+      "id": "flickerAmount",
+      "type": "float",
+      "label": "Flicker (%)",
+      "default": 0,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "flickerSpeed",
+      "type": "float",
+      "label": "Flicker Speed (Hz)",
+      "default": 9,
+      "min": 0,
+      "max": 30
+    },
+    {
+      "id": "chromaSplit",
+      "type": "float",
+      "label": "Chroma Split (px)",
+      "default": 0,
+      "min": 0,
+      "max": 32
+    },
+    {
+      "id": "preserveAlpha",
+      "type": "bool",
+      "label": "Preserve Alpha",
+      "default": true
+    },
+    {
+      "id": "minBlock",
+      "type": "float",
+      "label": "Minimum Block (px)",
+      "default": 1,
+      "min": 1,
+      "max": 64
+    },
+    {
+      "id": "maxBlock",
+      "type": "float",
+      "label": "Maximum Block (px)",
+      "default": 256,
+      "min": 8,
+      "max": 1024
+    },
+    {
+      "id": "blockOpacity",
+      "type": "float",
+      "label": "Block Opacity (%)",
+      "default": 100,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "frontWidth",
+      "type": "float",
+      "label": "Scan Front Width (%)",
+      "default": 50,
+      "min": 1,
+      "max": 200
+    },
+    {
+      "id": "colorDrift",
+      "type": "float",
+      "label": "Color Drift (%)",
+      "default": 0,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "seed",
+      "type": "int",
+      "label": "Random Seed",
+      "default": 1,
+      "min": 0,
+      "max": 9999
+    },
+    {
+      "id": "quality",
+      "type": "enum",
+      "label": "Quality",
+      "options": [
+        "Fast (16 taps)",
+        "Medium (32 taps)",
+        "High (48 taps)",
+        "Ultra (64 taps)"
+      ],
+      "default": 1
+    },
+    {
+      "id": "viewMode",
+      "type": "enum",
+      "label": "View",
+      "options": [
+        "Result",
+        "Scan Map",
+        "Block Grid Only",
+        "Source"
+      ],
+      "default": 0
+    },
+    {
+      "id": "gradeBrightness",
+      "type": "float",
+      "label": "Grade: Brightness (%)",
+      "default": 100,
+      "min": 0,
+      "max": 300
+    },
+    {
+      "id": "gradeContrast",
+      "type": "float",
+      "label": "Grade: Contrast (%)",
+      "default": 100,
+      "min": 0,
+      "max": 300
+    },
+    {
+      "id": "gradeSaturation",
+      "type": "float",
+      "label": "Grade: Saturation (%)",
+      "default": 100,
+      "min": 0,
+      "max": 300
+    },
+    {
+      "id": "gradeHue",
+      "type": "angle",
+      "label": "Grade: Hue Shift",
+      "default": 0,
+      "min": -360,
+      "max": 360
+    },
+    {
+      "id": "gradeGamma",
+      "type": "float",
+      "label": "Grade: Gamma",
+      "default": 1.0,
+      "min": 0.2,
+      "max": 3
+    },
+    {
+      "id": "gradeTemperature",
+      "type": "float",
+      "label": "Grade: Temperature (%)",
+      "default": 0,
+      "min": -100,
+      "max": 100
+    },
+    {
+      "id": "gradeTint",
+      "type": "float",
+      "label": "Grade: Tint G-M (%)",
+      "default": 0,
+      "min": -100,
+      "max": 100
+    },
+    {
+      "id": "bloomAmount",
+      "type": "float",
+      "label": "Finish Bloom (%)",
+      "default": 0,
+      "min": 0,
+      "max": 300
+    },
+    {
+      "id": "bloomRadius",
+      "type": "float",
+      "label": "Finish Bloom Radius (px)",
+      "default": 36,
+      "min": 0,
+      "max": 300
+    },
+    {
+      "id": "bloomThreshold",
+      "type": "float",
+      "label": "Finish Bloom Threshold (%)",
+      "default": 60,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "grainAmount",
+      "type": "float",
+      "label": "Film Grain (%)",
+      "default": 0,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "grainSize",
+      "type": "float",
+      "label": "Grain Size (px)",
+      "default": 1.5,
+      "min": 0.5,
+      "max": 8
+    },
+    {
+      "id": "grainAnimated",
+      "type": "bool",
+      "label": "Animated Grain",
+      "default": true
+    },
+    {
+      "id": "vignetteAmount",
+      "type": "float",
+      "label": "Vignette (%)",
+      "default": 0,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "vignetteRadius",
+      "type": "float",
+      "label": "Vignette Radius (%)",
+      "default": 68,
+      "min": 5,
+      "max": 150
+    },
+    {
+      "id": "vignetteSoftness",
+      "type": "float",
+      "label": "Vignette Softness (%)",
+      "default": 45,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "pulseAmount",
+      "type": "float",
+      "label": "Pulse Animation (%)",
+      "default": 0,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "pulseSpeed",
+      "type": "float",
+      "label": "Pulse Speed (Hz)",
+      "default": 0.5,
+      "min": 0,
+      "max": 10
+    },
+    {
+      "id": "masterBlendMode",
+      "type": "enum",
+      "label": "Master Blend Mode",
+      "options": [
+        "Normal",
+        "Add",
+        "Screen",
+        "Overlay",
+        "Soft Light",
+        "Lighten",
+        "Multiply"
+      ],
+      "default": 0
+    },
+    {
+      "id": "masterMix",
+      "type": "float",
+      "label": "Master Mix With Original (%)",
+      "default": 100,
+      "min": 0,
+      "max": 100
+    }
+  ],
+  "presets": [
+    {
+      "id": "default",
+      "name": "Default",
+      "set": {
+        "completion": 45,
+        "scans": 5,
+        "startCleared": true,
+        "bilinear": false,
+        "scanDirection": 0,
+        "blockAspect": 100,
+        "smoothing": 35,
+        "gridAmount": 0,
+        "gridColor": "#101418",
+        "gridWidth": 1,
+        "scanlineAmount": 0,
+        "scanlineScale": 3,
+        "jitterAmount": 0,
+        "blockHueShift": 0,
+        "posterizeLevels": 0,
+        "edgeGlow": 18,
+        "frontColor": "#7FD4FF",
+        "showProgress": false,
+        "progressColor": "#38E08A",
+        "progressHeight": 6,
+        "backgroundMode": 0,
+        "backgroundColor": "#0B0E14",
+        "flickerAmount": 0,
+        "flickerSpeed": 9,
+        "chromaSplit": 0,
+        "preserveAlpha": true,
+        "minBlock": 1,
+        "maxBlock": 256,
+        "blockOpacity": 100,
+        "frontWidth": 50,
+        "colorDrift": 0,
+        "seed": 1,
+        "quality": 1,
+        "viewMode": 0,
+        "gradeBrightness": 100,
+        "gradeContrast": 100,
+        "gradeSaturation": 100,
+        "gradeHue": 0,
+        "gradeGamma": 1.0,
+        "gradeTemperature": 0,
+        "gradeTint": 0,
+        "bloomAmount": 0,
+        "bloomRadius": 36,
+        "bloomThreshold": 60,
+        "grainAmount": 0,
+        "grainSize": 1.5,
+        "grainAnimated": true,
+        "vignetteAmount": 0,
+        "vignetteRadius": 68,
+        "vignetteSoftness": 45,
+        "pulseAmount": 0,
+        "pulseSpeed": 0.5,
+        "masterBlendMode": 0,
+        "masterMix": 100
+      }
+    },
+    {
+      "id": "dial-up-1998",
+      "name": "Dial-Up 1998",
+      "set": {
+        "completion": 32,
+        "scans": 7,
+        "scanlineAmount": 35,
+        "flickerAmount": 18,
+        "showProgress": true
+      }
+    },
+    {
+      "id": "pixel-art",
+      "name": "Pixel Art",
+      "set": {
+        "completion": 0,
+        "scans": 3,
+        "startCleared": false,
+        "gridAmount": 55,
+        "posterizeLevels": 8
+      }
+    },
+    {
+      "id": "quick-refine",
+      "name": "Quick Refine",
+      "set": {
+        "completion": 68,
+        "scans": 3,
+        "bilinear": true,
+        "smoothing": 70
+      }
+    },
+    {
+      "id": "random-decode",
+      "name": "Random Decode",
+      "set": {
+        "scanDirection": 6,
+        "completion": 55,
+        "scans": 6,
+        "jitterAmount": 30,
+        "blockHueShift": 40
+      }
+    },
+    {
+      "id": "center-reveal",
+      "name": "Center Reveal",
+      "set": {
+        "scanDirection": 4,
+        "completion": 50,
+        "scans": 6,
+        "edgeGlow": 60
+      }
+    },
+    {
+      "id": "luminance-load",
+      "name": "Luminance Load",
+      "set": {
+        "scanDirection": 7,
+        "completion": 48,
+        "scans": 5,
+        "backgroundMode": 2
+      }
+    },
+    {
+      "id": "crt-scan",
+      "name": "CRT Scan",
+      "set": {
+        "scanlineAmount": 60,
+        "scanlineScale": 2,
+        "chromaSplit": 3,
+        "completion": 58,
+        "scans": 8
+      }
+    },
+    {
+      "id": "chunky-blocks",
+      "name": "Chunky Blocks",
+      "set": {
+        "completion": 22,
+        "scans": 4,
+        "minBlock": 8,
+        "gridAmount": 40,
+        "gridWidth": 2
+      }
+    },
+    {
+      "id": "soft-bilinear",
+      "name": "Soft Bilinear",
+      "set": {
+        "bilinear": true,
+        "smoothing": 90,
+        "completion": 52,
+        "scans": 6
+      }
+    },
+    {
+      "id": "glitch-load",
+      "name": "Glitch Load",
+      "set": {
+        "jitterAmount": 65,
+        "chromaSplit": 8,
+        "blockHueShift": 90,
+        "flickerAmount": 35,
+        "completion": 44
+      }
+    },
+    {
+      "id": "dark-terminal",
+      "name": "Dark Terminal",
+      "set": {
+        "backgroundMode": 1,
+        "backgroundColor": "#03140A",
+        "gridAmount": 30,
+        "gridColor": "#0E3A22",
+        "frontColor": "#38E08A",
+        "showProgress": true,
+        "completion": 62
+      }
+    },
+    {
+      "id": "checker-waiting",
+      "name": "Checker Waiting",
+      "set": {
+        "backgroundMode": 3,
+        "completion": 18,
+        "scans": 5,
+        "edgeGlow": 40
+      }
+    },
+    {
+      "id": "nearly-there",
+      "name": "Nearly There",
+      "set": {
+        "completion": 92,
+        "scans": 9,
+        "bilinear": true,
+        "edgeGlow": 25
+      }
+    }
+  ],
+  "passes": [
+    {
+      "shader": "pass1.frag"
+    }
+  ],
+  "margin": 0
+}

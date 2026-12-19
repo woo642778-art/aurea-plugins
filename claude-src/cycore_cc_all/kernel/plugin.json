@@ -1,0 +1,701 @@
+{
+  "aureaPlugin": 3.1,
+  "id": "community.ccfx.kernel",
+  "version": "3.2.0",
+  "author": "aurea-plugins (independent implementation)",
+  "name": {
+    "en": "CC Kernel",
+    "pt-BR": "CC Kernel"
+  },
+  "description": {
+    "en": "Applies a custom 3x3 convolution kernel for blur, sharpen, emboss and edge effects. Independent counterpart of the Cycore CC effect \"CC Kernel\" for AUREA, written from scratch. Not affiliated with or endorsed by Cycore Systems, Boris FX or Adobe.",
+    "pt-BR": "Applies a custom 3x3 convolution kernel for blur, sharpen, emboss and edge effects. Equivalente independente do efeito Cycore CC \"CC Kernel\" para o AUREA, escrito do zero. Sem vinculo com Cycore Systems, Boris FX ou Adobe."
+  },
+  "category": "CC Color Correction",
+  "kind": "shader",
+  "params": [
+    {
+      "id": "l1p1",
+      "type": "float",
+      "label": "1 - L1",
+      "default": 0,
+      "min": -100,
+      "max": 100
+    },
+    {
+      "id": "l1p2",
+      "type": "float",
+      "label": "2 - L1",
+      "default": -1,
+      "min": -100,
+      "max": 100
+    },
+    {
+      "id": "l1p3",
+      "type": "float",
+      "label": "3 - L1",
+      "default": 0,
+      "min": -100,
+      "max": 100
+    },
+    {
+      "id": "l2p1",
+      "type": "float",
+      "label": "1 - L2",
+      "default": -1,
+      "min": -100,
+      "max": 100
+    },
+    {
+      "id": "l2p2",
+      "type": "float",
+      "label": "2 - L2",
+      "default": 5,
+      "min": -100,
+      "max": 100
+    },
+    {
+      "id": "l2p3",
+      "type": "float",
+      "label": "3 - L2",
+      "default": -1,
+      "min": -100,
+      "max": 100
+    },
+    {
+      "id": "l3p1",
+      "type": "float",
+      "label": "1 - L3",
+      "default": 0,
+      "min": -100,
+      "max": 100
+    },
+    {
+      "id": "l3p2",
+      "type": "float",
+      "label": "2 - L3",
+      "default": -1,
+      "min": -100,
+      "max": 100
+    },
+    {
+      "id": "l3p3",
+      "type": "float",
+      "label": "3 - L3",
+      "default": 0,
+      "min": -100,
+      "max": 100
+    },
+    {
+      "id": "divider",
+      "type": "float",
+      "label": "Divider",
+      "default": 1,
+      "min": -100,
+      "max": 100
+    },
+    {
+      "id": "absoluteValues",
+      "type": "bool",
+      "label": "Absolute Values",
+      "default": false
+    },
+    {
+      "id": "blendWithOriginal",
+      "type": "float",
+      "label": "Blend w. Original",
+      "default": 0,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "offset",
+      "type": "float",
+      "label": "Offset (Bias)",
+      "default": 0,
+      "min": -100,
+      "max": 100
+    },
+    {
+      "id": "normalizeKernel",
+      "type": "bool",
+      "label": "Normalize by Kernel Sum",
+      "default": false
+    },
+    {
+      "id": "kernelAmount",
+      "type": "float",
+      "label": "Kernel Amount (%)",
+      "default": 100,
+      "min": 0,
+      "max": 200
+    },
+    {
+      "id": "spacingX",
+      "type": "float",
+      "label": "Sample Spacing X (px)",
+      "default": 1,
+      "min": 0,
+      "max": 16
+    },
+    {
+      "id": "spacingY",
+      "type": "float",
+      "label": "Sample Spacing Y (px)",
+      "default": 1,
+      "min": 0,
+      "max": 16
+    },
+    {
+      "id": "kernelRotation",
+      "type": "angle",
+      "label": "Kernel Rotation",
+      "default": 0,
+      "min": -360,
+      "max": 360
+    },
+    {
+      "id": "channelMode",
+      "type": "enum",
+      "label": "Apply To",
+      "options": [
+        "RGB",
+        "Red Only",
+        "Green Only",
+        "Blue Only",
+        "Luminance",
+        "Alpha"
+      ],
+      "default": 0
+    },
+    {
+      "id": "edgeMode",
+      "type": "enum",
+      "label": "Edge Mode",
+      "options": [
+        "Transparent",
+        "Extend Edge Pixels",
+        "Wrap Around",
+        "Mirror"
+      ],
+      "default": 1
+    },
+    {
+      "id": "secondKernelMix",
+      "type": "float",
+      "label": "Second Kernel Mix (%)",
+      "default": 0,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "secondStyle",
+      "type": "enum",
+      "label": "Second Kernel",
+      "options": [
+        "Gaussian Blur",
+        "Find Edges",
+        "Emboss",
+        "Sharpen",
+        "Sobel X",
+        "Sobel Y"
+      ],
+      "default": 1
+    },
+    {
+      "id": "softClip",
+      "type": "float",
+      "label": "Soft Clip (%)",
+      "default": 30,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "ditherAmount",
+      "type": "float",
+      "label": "Dither (%)",
+      "default": 25,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "alphaKernel",
+      "type": "bool",
+      "label": "Apply Kernel to Alpha",
+      "default": false
+    },
+    {
+      "id": "invertMix",
+      "type": "float",
+      "label": "Invert Result Mix (%)",
+      "default": 0,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "posterize",
+      "type": "float",
+      "label": "Posterize Steps",
+      "default": 0,
+      "min": 0,
+      "max": 32
+    },
+    {
+      "id": "viewMode",
+      "type": "enum",
+      "label": "View",
+      "options": [
+        "Final Result",
+        "Kernel Response",
+        "Edge Matte"
+      ],
+      "default": 0
+    },
+    {
+      "id": "responseGain",
+      "type": "float",
+      "label": "Response Gain (%)",
+      "default": 100,
+      "min": 0,
+      "max": 400
+    },
+    {
+      "id": "seed",
+      "type": "int",
+      "label": "Random Seed",
+      "default": 1,
+      "min": 0,
+      "max": 9999
+    },
+    {
+      "id": "gradeBrightness",
+      "type": "float",
+      "label": "Grade: Brightness (%)",
+      "default": 100,
+      "min": 0,
+      "max": 300
+    },
+    {
+      "id": "gradeContrast",
+      "type": "float",
+      "label": "Grade: Contrast (%)",
+      "default": 100,
+      "min": 0,
+      "max": 300
+    },
+    {
+      "id": "gradeSaturation",
+      "type": "float",
+      "label": "Grade: Saturation (%)",
+      "default": 100,
+      "min": 0,
+      "max": 300
+    },
+    {
+      "id": "gradeHue",
+      "type": "angle",
+      "label": "Grade: Hue Shift",
+      "default": 0,
+      "min": -360,
+      "max": 360
+    },
+    {
+      "id": "gradeGamma",
+      "type": "float",
+      "label": "Grade: Gamma",
+      "default": 1.0,
+      "min": 0.2,
+      "max": 3
+    },
+    {
+      "id": "gradeTemperature",
+      "type": "float",
+      "label": "Grade: Temperature (%)",
+      "default": 0,
+      "min": -100,
+      "max": 100
+    },
+    {
+      "id": "gradeTint",
+      "type": "float",
+      "label": "Grade: Tint G-M (%)",
+      "default": 0,
+      "min": -100,
+      "max": 100
+    },
+    {
+      "id": "bloomAmount",
+      "type": "float",
+      "label": "Finish Bloom (%)",
+      "default": 0,
+      "min": 0,
+      "max": 300
+    },
+    {
+      "id": "bloomRadius",
+      "type": "float",
+      "label": "Finish Bloom Radius (px)",
+      "default": 36,
+      "min": 0,
+      "max": 300
+    },
+    {
+      "id": "bloomThreshold",
+      "type": "float",
+      "label": "Finish Bloom Threshold (%)",
+      "default": 60,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "grainAmount",
+      "type": "float",
+      "label": "Film Grain (%)",
+      "default": 0,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "grainSize",
+      "type": "float",
+      "label": "Grain Size (px)",
+      "default": 1.5,
+      "min": 0.5,
+      "max": 8
+    },
+    {
+      "id": "grainAnimated",
+      "type": "bool",
+      "label": "Animated Grain",
+      "default": true
+    },
+    {
+      "id": "vignetteAmount",
+      "type": "float",
+      "label": "Vignette (%)",
+      "default": 0,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "vignetteRadius",
+      "type": "float",
+      "label": "Vignette Radius (%)",
+      "default": 68,
+      "min": 5,
+      "max": 150
+    },
+    {
+      "id": "vignetteSoftness",
+      "type": "float",
+      "label": "Vignette Softness (%)",
+      "default": 45,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "pulseAmount",
+      "type": "float",
+      "label": "Pulse Animation (%)",
+      "default": 0,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "pulseSpeed",
+      "type": "float",
+      "label": "Pulse Speed (Hz)",
+      "default": 0.5,
+      "min": 0,
+      "max": 10
+    },
+    {
+      "id": "masterBlendMode",
+      "type": "enum",
+      "label": "Master Blend Mode",
+      "options": [
+        "Normal",
+        "Add",
+        "Screen",
+        "Overlay",
+        "Soft Light",
+        "Lighten",
+        "Multiply"
+      ],
+      "default": 0
+    },
+    {
+      "id": "masterMix",
+      "type": "float",
+      "label": "Master Mix With Original (%)",
+      "default": 100,
+      "min": 0,
+      "max": 100
+    }
+  ],
+  "presets": [
+    {
+      "id": "default",
+      "name": "Default",
+      "set": {
+        "l1p1": 0,
+        "l1p2": -1,
+        "l1p3": 0,
+        "l2p1": -1,
+        "l2p2": 5,
+        "l2p3": -1,
+        "l3p1": 0,
+        "l3p2": -1,
+        "l3p3": 0,
+        "divider": 1,
+        "absoluteValues": false,
+        "blendWithOriginal": 0,
+        "offset": 0,
+        "normalizeKernel": false,
+        "kernelAmount": 100,
+        "spacingX": 1,
+        "spacingY": 1,
+        "kernelRotation": 0,
+        "channelMode": 0,
+        "edgeMode": 1,
+        "secondKernelMix": 0,
+        "secondStyle": 1,
+        "softClip": 30,
+        "ditherAmount": 25,
+        "alphaKernel": false,
+        "invertMix": 0,
+        "posterize": 0,
+        "viewMode": 0,
+        "responseGain": 100,
+        "seed": 1,
+        "gradeBrightness": 100,
+        "gradeContrast": 100,
+        "gradeSaturation": 100,
+        "gradeHue": 0,
+        "gradeGamma": 1.0,
+        "gradeTemperature": 0,
+        "gradeTint": 0,
+        "bloomAmount": 0,
+        "bloomRadius": 36,
+        "bloomThreshold": 60,
+        "grainAmount": 0,
+        "grainSize": 1.5,
+        "grainAnimated": true,
+        "vignetteAmount": 0,
+        "vignetteRadius": 68,
+        "vignetteSoftness": 45,
+        "pulseAmount": 0,
+        "pulseSpeed": 0.5,
+        "masterBlendMode": 0,
+        "masterMix": 100
+      }
+    },
+    {
+      "id": "gaussian-blur",
+      "name": "Gaussian Blur",
+      "set": {
+        "l1p1": 1,
+        "l1p2": 2,
+        "l1p3": 1,
+        "l2p1": 2,
+        "l2p2": 4,
+        "l2p3": 2,
+        "l3p1": 1,
+        "l3p2": 2,
+        "l3p3": 1,
+        "divider": 16
+      }
+    },
+    {
+      "id": "strong-sharpen",
+      "name": "Strong Sharpen",
+      "set": {
+        "l1p1": 0,
+        "l1p2": -2,
+        "l1p3": 0,
+        "l2p1": -2,
+        "l2p2": 9,
+        "l2p3": -2,
+        "l3p1": 0,
+        "l3p2": -2,
+        "l3p3": 0,
+        "kernelAmount": 120
+      }
+    },
+    {
+      "id": "emboss",
+      "name": "Emboss",
+      "set": {
+        "l1p1": -2,
+        "l1p2": -1,
+        "l1p3": 0,
+        "l2p1": -1,
+        "l2p2": 1,
+        "l2p3": 1,
+        "l3p1": 0,
+        "l3p2": 1,
+        "l3p3": 2,
+        "offset": 32
+      }
+    },
+    {
+      "id": "find-edges",
+      "name": "Find Edges",
+      "set": {
+        "l1p1": -1,
+        "l1p2": -1,
+        "l1p3": -1,
+        "l2p1": -1,
+        "l2p2": 8,
+        "l2p3": -1,
+        "l3p1": -1,
+        "l3p2": -1,
+        "l3p3": -1,
+        "absoluteValues": true,
+        "responseGain": 160
+      }
+    },
+    {
+      "id": "sobel-outline",
+      "name": "Sobel Outline",
+      "set": {
+        "secondKernelMix": 100,
+        "secondStyle": 4,
+        "absoluteValues": true,
+        "channelMode": 4,
+        "viewMode": 2
+      }
+    },
+    {
+      "id": "wide-blur-spacing",
+      "name": "Wide Blur Spacing",
+      "set": {
+        "l1p1": 1,
+        "l1p2": 2,
+        "l1p3": 1,
+        "l2p1": 2,
+        "l2p2": 4,
+        "l2p3": 2,
+        "l3p1": 1,
+        "l3p2": 2,
+        "l3p3": 1,
+        "divider": 16,
+        "spacingX": 6,
+        "spacingY": 6
+      }
+    },
+    {
+      "id": "rotated-emboss",
+      "name": "Rotated Emboss",
+      "set": {
+        "l1p1": -2,
+        "l1p2": -1,
+        "l1p3": 0,
+        "l2p1": -1,
+        "l2p2": 1,
+        "l2p3": 1,
+        "l3p1": 0,
+        "l3p2": 1,
+        "l3p3": 2,
+        "kernelRotation": 45,
+        "offset": 28
+      }
+    },
+    {
+      "id": "red-channel-edges",
+      "name": "Red Channel Edges",
+      "set": {
+        "channelMode": 1,
+        "l1p1": -1,
+        "l1p2": -1,
+        "l1p3": -1,
+        "l2p1": -1,
+        "l2p2": 8,
+        "l2p3": -1,
+        "l3p1": -1,
+        "l3p2": -1,
+        "l3p3": -1,
+        "absoluteValues": true
+      }
+    },
+    {
+      "id": "alpha-erode",
+      "name": "Alpha Erode",
+      "set": {
+        "channelMode": 5,
+        "alphaKernel": true,
+        "l1p1": 1,
+        "l1p2": 1,
+        "l1p3": 1,
+        "l2p1": 1,
+        "l2p2": -8,
+        "l2p3": 1,
+        "l3p1": 1,
+        "l3p2": 1,
+        "l3p3": 1,
+        "absoluteValues": true
+      }
+    },
+    {
+      "id": "poster-edge-graphic",
+      "name": "Poster Edge Graphic",
+      "set": {
+        "secondKernelMix": 70,
+        "secondStyle": 1,
+        "posterize": 5,
+        "absoluteValues": true,
+        "invertMix": 30
+      }
+    },
+    {
+      "id": "motion-smear-kernel",
+      "name": "Motion Smear Kernel",
+      "set": {
+        "l1p1": 0,
+        "l1p2": 0,
+        "l1p3": 0,
+        "l2p1": 1,
+        "l2p2": 1,
+        "l2p3": 1,
+        "l3p1": 0,
+        "l3p2": 0,
+        "l3p3": 0,
+        "divider": 3,
+        "spacingX": 10,
+        "spacingY": 1
+      }
+    },
+    {
+      "id": "kernel-response-view",
+      "name": "Kernel Response View",
+      "set": {
+        "viewMode": 1,
+        "responseGain": 220,
+        "absoluteValues": true
+      }
+    },
+    {
+      "id": "normalized-custom",
+      "name": "Normalized Custom",
+      "set": {
+        "l1p1": 2,
+        "l1p2": 3,
+        "l1p3": 2,
+        "l2p1": 3,
+        "l2p2": 6,
+        "l2p3": 3,
+        "l3p1": 2,
+        "l3p2": 3,
+        "l3p3": 2,
+        "normalizeKernel": true,
+        "divider": 1
+      }
+    }
+  ],
+  "passes": [
+    {
+      "shader": "pass1.frag"
+    }
+  ],
+  "margin": 24
+}

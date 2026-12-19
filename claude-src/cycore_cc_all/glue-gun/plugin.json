@@ -1,0 +1,776 @@
+{
+  "aureaPlugin": 3.1,
+  "id": "community.ccfx.glue-gun",
+  "version": "3.2.0",
+  "author": "aurea-plugins (independent implementation)",
+  "name": {
+    "en": "CC Glue Gun",
+    "pt-BR": "CC Glue Gun"
+  },
+  "description": {
+    "en": "Paints a glossy blobby glue stroke along the brush path, mirroring the layer in its wet surface. Independent counterpart of the Cycore CC effect \"CC Glue Gun\" for AUREA, written from scratch. Not affiliated with or endorsed by Cycore Systems, Boris FX or Adobe.",
+    "pt-BR": "Paints a glossy blobby glue stroke along the brush path, mirroring the layer in its wet surface. Equivalente independente do efeito Cycore CC \"CC Glue Gun\" para o AUREA, escrito do zero. Sem vinculo com Cycore Systems, Boris FX ou Adobe."
+  },
+  "category": "CC Generate",
+  "kind": "shader",
+  "params": [
+    {
+      "id": "brushPosition",
+      "type": "point",
+      "label": "Brush Position",
+      "default": [
+        0.78,
+        0.58
+      ]
+    },
+    {
+      "id": "strokeWidth",
+      "type": "float",
+      "label": "Stroke Width",
+      "default": 30,
+      "min": 1,
+      "max": 400
+    },
+    {
+      "id": "density",
+      "type": "float",
+      "label": "Density",
+      "default": 60,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "timeSpan",
+      "type": "float",
+      "label": "Time Span (sec)",
+      "default": 0,
+      "min": 0,
+      "max": 60
+    },
+    {
+      "id": "reflection",
+      "type": "float",
+      "label": "Reflection",
+      "default": 60,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "strength",
+      "type": "float",
+      "label": "Strength",
+      "default": 60,
+      "min": 0,
+      "max": 200
+    },
+    {
+      "id": "paintStyle",
+      "type": "enum",
+      "label": "Paint Style",
+      "options": [
+        "Plain",
+        "Wobbly"
+      ],
+      "default": 0
+    },
+    {
+      "id": "wobbleWidth",
+      "type": "float",
+      "label": "Wobble Width",
+      "default": 30,
+      "min": 0,
+      "max": 200
+    },
+    {
+      "id": "wobbleHeight",
+      "type": "float",
+      "label": "Wobble Height",
+      "default": 30,
+      "min": 0,
+      "max": 200
+    },
+    {
+      "id": "wobbleSpeed",
+      "type": "float",
+      "label": "Wobble Speed",
+      "default": 50,
+      "min": 0,
+      "max": 400
+    },
+    {
+      "id": "lightUsing",
+      "type": "enum",
+      "label": "Using",
+      "options": [
+        "Effect Light",
+        "AE Lights"
+      ],
+      "default": 0
+    },
+    {
+      "id": "lightIntensity",
+      "type": "float",
+      "label": "Light Intensity",
+      "default": 100,
+      "min": 0,
+      "max": 400
+    },
+    {
+      "id": "lightColor",
+      "type": "color",
+      "label": "Light Color",
+      "default": "#FFFFFF"
+    },
+    {
+      "id": "lightType",
+      "type": "enum",
+      "label": "Light Type",
+      "options": [
+        "Distant Light",
+        "Point Light"
+      ],
+      "default": 0
+    },
+    {
+      "id": "lightHeight",
+      "type": "float",
+      "label": "Light Height",
+      "default": 45,
+      "min": -100,
+      "max": 100
+    },
+    {
+      "id": "lightPosition",
+      "type": "point",
+      "label": "Light Position",
+      "default": [
+        0.25,
+        0.25
+      ]
+    },
+    {
+      "id": "lightDirection",
+      "type": "angle",
+      "label": "Light Direction",
+      "default": -45,
+      "min": -360,
+      "max": 360
+    },
+    {
+      "id": "ambient",
+      "type": "float",
+      "label": "Ambient",
+      "default": 80,
+      "min": -200,
+      "max": 200
+    },
+    {
+      "id": "diffuse",
+      "type": "float",
+      "label": "Diffuse",
+      "default": 40,
+      "min": 0,
+      "max": 200
+    },
+    {
+      "id": "specular",
+      "type": "float",
+      "label": "Specular",
+      "default": 100,
+      "min": 0,
+      "max": 200
+    },
+    {
+      "id": "roughness",
+      "type": "float",
+      "label": "Roughness",
+      "default": 0.06,
+      "min": 0.001,
+      "max": 0.5
+    },
+    {
+      "id": "metal",
+      "type": "float",
+      "label": "Metal",
+      "default": 0,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "strokeStart",
+      "type": "point",
+      "label": "Stroke Start",
+      "default": [
+        0.18,
+        0.42
+      ]
+    },
+    {
+      "id": "pathStyle",
+      "type": "enum",
+      "label": "Path Style",
+      "options": [
+        "Straight",
+        "Arc",
+        "Sine Writing",
+        "Circle",
+        "Lissajous"
+      ],
+      "default": 2
+    },
+    {
+      "id": "arcHeight",
+      "type": "float",
+      "label": "Path Height (px)",
+      "default": 90,
+      "min": -600,
+      "max": 600
+    },
+    {
+      "id": "sineWaves",
+      "type": "float",
+      "label": "Path Waves",
+      "default": 2.5,
+      "min": 0,
+      "max": 12
+    },
+    {
+      "id": "pathPhase",
+      "type": "float",
+      "label": "Path Phase (rad)",
+      "default": 0,
+      "min": -6.3,
+      "max": 6.3
+    },
+    {
+      "id": "strokeComplete",
+      "type": "float",
+      "label": "Stroke Complete (%)",
+      "default": 100,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "paintColor",
+      "type": "color",
+      "label": "Paint Color",
+      "default": "#F4F1EA"
+    },
+    {
+      "id": "paintOpacity",
+      "type": "float",
+      "label": "Paint Opacity (%)",
+      "default": 100,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "sourceTint",
+      "type": "float",
+      "label": "Source Tint (%)",
+      "default": 0,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "backgroundOpacity",
+      "type": "float",
+      "label": "Background Opacity (%)",
+      "default": 100,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "taperEnds",
+      "type": "float",
+      "label": "Taper Ends (%)",
+      "default": 35,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "headSwell",
+      "type": "float",
+      "label": "Brush Head Swell (%)",
+      "default": 25,
+      "min": 0,
+      "max": 200
+    },
+    {
+      "id": "blobScatter",
+      "type": "float",
+      "label": "Blob Scatter (px)",
+      "default": 0,
+      "min": 0,
+      "max": 80
+    },
+    {
+      "id": "blobVariation",
+      "type": "float",
+      "label": "Blob Size Variation (%)",
+      "default": 30,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "normalStrength",
+      "type": "float",
+      "label": "Surface Relief (%)",
+      "default": 100,
+      "min": 0,
+      "max": 300
+    },
+    {
+      "id": "glossHighlight",
+      "type": "float",
+      "label": "Gloss Highlight (%)",
+      "default": 45,
+      "min": 0,
+      "max": 300
+    },
+    {
+      "id": "glossiness",
+      "type": "float",
+      "label": "Glossiness (%)",
+      "default": 30,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "edgeSoftness",
+      "type": "float",
+      "label": "Edge Softness (%)",
+      "default": 18,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "animSpeed",
+      "type": "float",
+      "label": "Animation Speed (%)",
+      "default": 100,
+      "min": -400,
+      "max": 400
+    },
+    {
+      "id": "viewMode",
+      "type": "enum",
+      "label": "View",
+      "options": [
+        "Result",
+        "Stroke Mask",
+        "Blob Field"
+      ],
+      "default": 0
+    },
+    {
+      "id": "seed",
+      "type": "int",
+      "label": "Random Seed",
+      "default": 1,
+      "min": 0,
+      "max": 9999
+    },
+    {
+      "id": "gradeBrightness",
+      "type": "float",
+      "label": "Grade: Brightness (%)",
+      "default": 100,
+      "min": 0,
+      "max": 300
+    },
+    {
+      "id": "gradeContrast",
+      "type": "float",
+      "label": "Grade: Contrast (%)",
+      "default": 100,
+      "min": 0,
+      "max": 300
+    },
+    {
+      "id": "gradeSaturation",
+      "type": "float",
+      "label": "Grade: Saturation (%)",
+      "default": 100,
+      "min": 0,
+      "max": 300
+    },
+    {
+      "id": "gradeHue",
+      "type": "angle",
+      "label": "Grade: Hue Shift",
+      "default": 0,
+      "min": -360,
+      "max": 360
+    },
+    {
+      "id": "gradeGamma",
+      "type": "float",
+      "label": "Grade: Gamma",
+      "default": 1.0,
+      "min": 0.2,
+      "max": 3
+    },
+    {
+      "id": "gradeTemperature",
+      "type": "float",
+      "label": "Grade: Temperature (%)",
+      "default": 0,
+      "min": -100,
+      "max": 100
+    },
+    {
+      "id": "gradeTint",
+      "type": "float",
+      "label": "Grade: Tint G-M (%)",
+      "default": 0,
+      "min": -100,
+      "max": 100
+    },
+    {
+      "id": "bloomAmount",
+      "type": "float",
+      "label": "Finish Bloom (%)",
+      "default": 0,
+      "min": 0,
+      "max": 300
+    },
+    {
+      "id": "bloomRadius",
+      "type": "float",
+      "label": "Finish Bloom Radius (px)",
+      "default": 36,
+      "min": 0,
+      "max": 300
+    },
+    {
+      "id": "bloomThreshold",
+      "type": "float",
+      "label": "Finish Bloom Threshold (%)",
+      "default": 60,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "grainAmount",
+      "type": "float",
+      "label": "Film Grain (%)",
+      "default": 0,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "grainSize",
+      "type": "float",
+      "label": "Grain Size (px)",
+      "default": 1.5,
+      "min": 0.5,
+      "max": 8
+    },
+    {
+      "id": "grainAnimated",
+      "type": "bool",
+      "label": "Animated Grain",
+      "default": true
+    },
+    {
+      "id": "vignetteAmount",
+      "type": "float",
+      "label": "Vignette (%)",
+      "default": 0,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "vignetteRadius",
+      "type": "float",
+      "label": "Vignette Radius (%)",
+      "default": 68,
+      "min": 5,
+      "max": 150
+    },
+    {
+      "id": "vignetteSoftness",
+      "type": "float",
+      "label": "Vignette Softness (%)",
+      "default": 45,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "pulseAmount",
+      "type": "float",
+      "label": "Pulse Animation (%)",
+      "default": 0,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "pulseSpeed",
+      "type": "float",
+      "label": "Pulse Speed (Hz)",
+      "default": 0.5,
+      "min": 0,
+      "max": 10
+    },
+    {
+      "id": "masterBlendMode",
+      "type": "enum",
+      "label": "Master Blend Mode",
+      "options": [
+        "Normal",
+        "Add",
+        "Screen",
+        "Overlay",
+        "Soft Light",
+        "Lighten",
+        "Multiply"
+      ],
+      "default": 0
+    },
+    {
+      "id": "masterMix",
+      "type": "float",
+      "label": "Master Mix With Original (%)",
+      "default": 100,
+      "min": 0,
+      "max": 100
+    }
+  ],
+  "presets": [
+    {
+      "id": "default",
+      "name": "Default",
+      "set": {
+        "brushPosition": [
+          0.78,
+          0.58
+        ],
+        "strokeWidth": 30,
+        "density": 60,
+        "timeSpan": 0,
+        "reflection": 60,
+        "strength": 60,
+        "paintStyle": 0,
+        "wobbleWidth": 30,
+        "wobbleHeight": 30,
+        "wobbleSpeed": 50,
+        "lightUsing": 0,
+        "lightIntensity": 100,
+        "lightColor": "#FFFFFF",
+        "lightType": 0,
+        "lightHeight": 45,
+        "lightPosition": [
+          0.25,
+          0.25
+        ],
+        "lightDirection": -45,
+        "ambient": 80,
+        "diffuse": 40,
+        "specular": 100,
+        "roughness": 0.06,
+        "metal": 0,
+        "strokeStart": [
+          0.18,
+          0.42
+        ],
+        "pathStyle": 2,
+        "arcHeight": 90,
+        "sineWaves": 2.5,
+        "pathPhase": 0,
+        "strokeComplete": 100,
+        "paintColor": "#F4F1EA",
+        "paintOpacity": 100,
+        "sourceTint": 0,
+        "backgroundOpacity": 100,
+        "taperEnds": 35,
+        "headSwell": 25,
+        "blobScatter": 0,
+        "blobVariation": 30,
+        "normalStrength": 100,
+        "glossHighlight": 45,
+        "glossiness": 30,
+        "edgeSoftness": 18,
+        "animSpeed": 100,
+        "viewMode": 0,
+        "seed": 1,
+        "gradeBrightness": 100,
+        "gradeContrast": 100,
+        "gradeSaturation": 100,
+        "gradeHue": 0,
+        "gradeGamma": 1.0,
+        "gradeTemperature": 0,
+        "gradeTint": 0,
+        "bloomAmount": 0,
+        "bloomRadius": 36,
+        "bloomThreshold": 60,
+        "grainAmount": 0,
+        "grainSize": 1.5,
+        "grainAnimated": true,
+        "vignetteAmount": 0,
+        "vignetteRadius": 68,
+        "vignetteSoftness": 45,
+        "pulseAmount": 0,
+        "pulseSpeed": 0.5,
+        "masterBlendMode": 0,
+        "masterMix": 100
+      }
+    },
+    {
+      "id": "toothpaste",
+      "name": "Toothpaste",
+      "set": {
+        "paintStyle": 0,
+        "pathStyle": 1,
+        "strokeWidth": 44,
+        "density": 85,
+        "reflection": 18,
+        "paintColor": "#FFFFFF",
+        "taperEnds": 55
+      }
+    },
+    {
+      "id": "liquid-wobble",
+      "name": "Liquid Wobble",
+      "set": {
+        "paintStyle": 1,
+        "wobbleWidth": 70,
+        "wobbleHeight": 55,
+        "wobbleSpeed": 90,
+        "reflection": 85,
+        "pathStyle": 2
+      }
+    },
+    {
+      "id": "chrome-writing",
+      "name": "Chrome Writing",
+      "set": {
+        "reflection": 100,
+        "metal": 100,
+        "strokeWidth": 26,
+        "pathStyle": 2,
+        "sineWaves": 3.5,
+        "specular": 160
+      }
+    },
+    {
+      "id": "honey-drip",
+      "name": "Honey Drip",
+      "set": {
+        "paintColor": "#D98A1F",
+        "reflection": 35,
+        "paintStyle": 1,
+        "wobbleSpeed": 22,
+        "strokeWidth": 38,
+        "glossHighlight": 90
+      }
+    },
+    {
+      "id": "neon-gel",
+      "name": "Neon Gel",
+      "set": {
+        "paintColor": "#22E6C8",
+        "reflection": 25,
+        "backgroundOpacity": 25,
+        "pathStyle": 4,
+        "strokeWidth": 22,
+        "glossHighlight": 120
+      }
+    },
+    {
+      "id": "circle-seal",
+      "name": "Circle Seal",
+      "set": {
+        "pathStyle": 3,
+        "sineWaves": 1,
+        "arcHeight": 170,
+        "strokeWidth": 34,
+        "reflection": 70
+      }
+    },
+    {
+      "id": "thin-icing",
+      "name": "Thin Icing",
+      "set": {
+        "strokeWidth": 13,
+        "density": 95,
+        "pathStyle": 2,
+        "sineWaves": 4,
+        "taperEnds": 70,
+        "paintColor": "#FFF6EC"
+      }
+    },
+    {
+      "id": "fat-slug",
+      "name": "Fat Slug",
+      "set": {
+        "strokeWidth": 95,
+        "density": 45,
+        "blobVariation": 60,
+        "paintStyle": 1,
+        "wobbleWidth": 40,
+        "wobbleHeight": 25
+      }
+    },
+    {
+      "id": "writing-reveal",
+      "name": "Writing Reveal",
+      "set": {
+        "timeSpan": 3,
+        "strokeComplete": 0,
+        "pathStyle": 2,
+        "headSwell": 70
+      }
+    },
+    {
+      "id": "mirror-ribbon",
+      "name": "Mirror Ribbon",
+      "set": {
+        "reflection": 95,
+        "strokeWidth": 58,
+        "pathStyle": 1,
+        "arcHeight": 180,
+        "normalStrength": 160
+      }
+    },
+    {
+      "id": "red-wax",
+      "name": "Red Wax",
+      "set": {
+        "paintColor": "#9E1420",
+        "reflection": 30,
+        "specular": 70,
+        "roughness": 0.22,
+        "pathStyle": 1
+      }
+    },
+    {
+      "id": "splatter-trail",
+      "name": "Splatter Trail",
+      "set": {
+        "blobScatter": 42,
+        "density": 80,
+        "strokeWidth": 24,
+        "blobVariation": 85,
+        "pathStyle": 0
+      }
+    },
+    {
+      "id": "ghost-glue",
+      "name": "Ghost Glue",
+      "set": {
+        "paintOpacity": 45,
+        "reflection": 80,
+        "backgroundOpacity": 100,
+        "strokeWidth": 40,
+        "pathStyle": 4
+      }
+    }
+  ],
+  "passes": [
+    {
+      "shader": "pass1.frag"
+    }
+  ],
+  "margin": 200
+}

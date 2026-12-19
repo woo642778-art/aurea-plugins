@@ -1,0 +1,702 @@
+{
+  "aureaPlugin": 3.1,
+  "id": "community.ccfx.lens",
+  "version": "3.2.0",
+  "author": "aurea-plugins (independent implementation)",
+  "name": {
+    "en": "CC Lens",
+    "pt-BR": "CC Lens"
+  },
+  "description": {
+    "en": "A circular virtual lens that magnifies or pinches the image inside it, with a compressed rim like a glass ball. Independent counterpart of the Cycore CC effect \"CC Lens\" for AUREA, written from scratch. Not affiliated with or endorsed by Cycore Systems, Boris FX or Adobe.",
+    "pt-BR": "A circular virtual lens that magnifies or pinches the image inside it, with a compressed rim like a glass ball. Equivalente independente do efeito Cycore CC \"CC Lens\" para o AUREA, escrito do zero. Sem vinculo com Cycore Systems, Boris FX ou Adobe."
+  },
+  "category": "CC Distort",
+  "kind": "shader",
+  "params": [
+    {
+      "id": "center",
+      "type": "point",
+      "label": "Center",
+      "default": [
+        0.5,
+        0.5
+      ]
+    },
+    {
+      "id": "size",
+      "type": "float",
+      "label": "Size",
+      "default": 50,
+      "min": 0,
+      "max": 400
+    },
+    {
+      "id": "convergence",
+      "type": "float",
+      "label": "Convergence",
+      "default": 55,
+      "min": -100,
+      "max": 100
+    },
+    {
+      "id": "outsideMode",
+      "type": "enum",
+      "label": "Outside Lens",
+      "options": [
+        "Original",
+        "Transparent",
+        "Full Distort"
+      ],
+      "default": 0
+    },
+    {
+      "id": "lensShape",
+      "type": "enum",
+      "label": "Lens Shape",
+      "options": [
+        "Circle",
+        "Ellipse",
+        "Rounded Square",
+        "Squircle"
+      ],
+      "default": 0
+    },
+    {
+      "id": "lensAspect",
+      "type": "float",
+      "label": "Lens Aspect (%)",
+      "default": 100,
+      "min": 10,
+      "max": 600
+    },
+    {
+      "id": "cornerRadius",
+      "type": "float",
+      "label": "Corner Radius (%)",
+      "default": 35,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "magnification",
+      "type": "float",
+      "label": "Magnification (%)",
+      "default": 100,
+      "min": 10,
+      "max": 600
+    },
+    {
+      "id": "fisheyeCurve",
+      "type": "float",
+      "label": "Fisheye Curve (%)",
+      "default": 50,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "dispersion",
+      "type": "float",
+      "label": "Dispersion (px)",
+      "default": 0,
+      "min": -60,
+      "max": 60
+    },
+    {
+      "id": "rimWidth",
+      "type": "float",
+      "label": "Rim Width (px)",
+      "default": 3,
+      "min": 0,
+      "max": 80
+    },
+    {
+      "id": "rimColor",
+      "type": "color",
+      "label": "Rim Color",
+      "default": "#DCE8F5"
+    },
+    {
+      "id": "rimOpacity",
+      "type": "float",
+      "label": "Rim Opacity (%)",
+      "default": 45,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "glassTint",
+      "type": "color",
+      "label": "Glass Tint",
+      "default": "#BFD9E8"
+    },
+    {
+      "id": "tintAmount",
+      "type": "float",
+      "label": "Tint Amount (%)",
+      "default": 8,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "reflectionAmount",
+      "type": "float",
+      "label": "Reflection (%)",
+      "default": 22,
+      "min": 0,
+      "max": 200
+    },
+    {
+      "id": "reflectionAngle",
+      "type": "angle",
+      "label": "Reflection Angle",
+      "default": -45,
+      "min": -360,
+      "max": 360
+    },
+    {
+      "id": "highlightAmount",
+      "type": "float",
+      "label": "Highlight (%)",
+      "default": 35,
+      "min": 0,
+      "max": 300
+    },
+    {
+      "id": "highlightSize",
+      "type": "float",
+      "label": "Highlight Size (%)",
+      "default": 35,
+      "min": 1,
+      "max": 100
+    },
+    {
+      "id": "innerVignette",
+      "type": "float",
+      "label": "Inner Vignette (%)",
+      "default": 18,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "pulseAmountExt",
+      "type": "float",
+      "label": "Size Pulse (%)",
+      "default": 0,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "pulseSpeedExt",
+      "type": "float",
+      "label": "Pulse Speed (Hz)",
+      "default": 0.5,
+      "min": 0,
+      "max": 10
+    },
+    {
+      "id": "seed",
+      "type": "int",
+      "label": "Random Seed",
+      "default": 1,
+      "min": 0,
+      "max": 9999
+    },
+    {
+      "id": "quality",
+      "type": "enum",
+      "label": "Quality",
+      "options": [
+        "Fast (16 taps)",
+        "Medium (32 taps)",
+        "High (48 taps)",
+        "Ultra (64 taps)"
+      ],
+      "default": 1
+    },
+    {
+      "id": "edgeMode",
+      "type": "enum",
+      "label": "Edge Mode",
+      "options": [
+        "Transparent",
+        "Extend Edge Pixels",
+        "Wrap Around",
+        "Mirror"
+      ],
+      "default": 0
+    },
+    {
+      "id": "edgeFeather",
+      "type": "float",
+      "label": "Edge Feather (px)",
+      "default": 1,
+      "min": 0,
+      "max": 40
+    },
+    {
+      "id": "sampleSoftness",
+      "type": "float",
+      "label": "Sample Softness (px)",
+      "default": 0,
+      "min": 0,
+      "max": 40
+    },
+    {
+      "id": "chromaticAberration",
+      "type": "float",
+      "label": "Chromatic Aberration (px)",
+      "default": 0,
+      "min": -40,
+      "max": 40
+    },
+    {
+      "id": "sharpenAmount",
+      "type": "float",
+      "label": "Sharpen (%)",
+      "default": 0,
+      "min": 0,
+      "max": 300
+    },
+    {
+      "id": "effectOpacity",
+      "type": "float",
+      "label": "Effect Opacity (%)",
+      "default": 100,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "noiseWarp",
+      "type": "float",
+      "label": "Noise Warp (px)",
+      "default": 0,
+      "min": 0,
+      "max": 200
+    },
+    {
+      "id": "noiseScale",
+      "type": "float",
+      "label": "Noise Scale (%)",
+      "default": 100,
+      "min": 5,
+      "max": 800
+    },
+    {
+      "id": "noiseSpeed",
+      "type": "float",
+      "label": "Noise Speed (Hz)",
+      "default": 0,
+      "min": 0,
+      "max": 10
+    },
+    {
+      "id": "viewMode",
+      "type": "enum",
+      "label": "View",
+      "options": [
+        "Result",
+        "Displacement",
+        "Alpha Matte",
+        "Original"
+      ],
+      "default": 0
+    },
+    {
+      "id": "backgroundMode",
+      "type": "enum",
+      "label": "Background",
+      "options": [
+        "Transparent",
+        "Color",
+        "Original Layer"
+      ],
+      "default": 0
+    },
+    {
+      "id": "backgroundColor",
+      "type": "color",
+      "label": "Background Color",
+      "default": "#101418"
+    },
+    {
+      "id": "backgroundOpacity",
+      "type": "float",
+      "label": "Background Opacity (%)",
+      "default": 100,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "gradeBrightness",
+      "type": "float",
+      "label": "Grade: Brightness (%)",
+      "default": 100,
+      "min": 0,
+      "max": 300
+    },
+    {
+      "id": "gradeContrast",
+      "type": "float",
+      "label": "Grade: Contrast (%)",
+      "default": 100,
+      "min": 0,
+      "max": 300
+    },
+    {
+      "id": "gradeSaturation",
+      "type": "float",
+      "label": "Grade: Saturation (%)",
+      "default": 100,
+      "min": 0,
+      "max": 300
+    },
+    {
+      "id": "gradeHue",
+      "type": "angle",
+      "label": "Grade: Hue Shift",
+      "default": 0,
+      "min": -360,
+      "max": 360
+    },
+    {
+      "id": "gradeGamma",
+      "type": "float",
+      "label": "Grade: Gamma",
+      "default": 1.0,
+      "min": 0.2,
+      "max": 3
+    },
+    {
+      "id": "gradeTemperature",
+      "type": "float",
+      "label": "Grade: Temperature (%)",
+      "default": 0,
+      "min": -100,
+      "max": 100
+    },
+    {
+      "id": "gradeTint",
+      "type": "float",
+      "label": "Grade: Tint G-M (%)",
+      "default": 0,
+      "min": -100,
+      "max": 100
+    },
+    {
+      "id": "bloomAmount",
+      "type": "float",
+      "label": "Finish Bloom (%)",
+      "default": 0,
+      "min": 0,
+      "max": 300
+    },
+    {
+      "id": "bloomRadius",
+      "type": "float",
+      "label": "Finish Bloom Radius (px)",
+      "default": 36,
+      "min": 0,
+      "max": 300
+    },
+    {
+      "id": "bloomThreshold",
+      "type": "float",
+      "label": "Finish Bloom Threshold (%)",
+      "default": 60,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "grainAmount",
+      "type": "float",
+      "label": "Film Grain (%)",
+      "default": 0,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "grainSize",
+      "type": "float",
+      "label": "Grain Size (px)",
+      "default": 1.5,
+      "min": 0.5,
+      "max": 8
+    },
+    {
+      "id": "grainAnimated",
+      "type": "bool",
+      "label": "Animated Grain",
+      "default": true
+    },
+    {
+      "id": "vignetteAmount",
+      "type": "float",
+      "label": "Vignette (%)",
+      "default": 0,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "vignetteRadius",
+      "type": "float",
+      "label": "Vignette Radius (%)",
+      "default": 68,
+      "min": 5,
+      "max": 150
+    },
+    {
+      "id": "vignetteSoftness",
+      "type": "float",
+      "label": "Vignette Softness (%)",
+      "default": 45,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "pulseAmount",
+      "type": "float",
+      "label": "Pulse Animation (%)",
+      "default": 0,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "pulseSpeed",
+      "type": "float",
+      "label": "Pulse Speed (Hz)",
+      "default": 0.5,
+      "min": 0,
+      "max": 10
+    },
+    {
+      "id": "masterBlendMode",
+      "type": "enum",
+      "label": "Master Blend Mode",
+      "options": [
+        "Normal",
+        "Add",
+        "Screen",
+        "Overlay",
+        "Soft Light",
+        "Lighten",
+        "Multiply"
+      ],
+      "default": 0
+    },
+    {
+      "id": "masterMix",
+      "type": "float",
+      "label": "Master Mix With Original (%)",
+      "default": 100,
+      "min": 0,
+      "max": 100
+    }
+  ],
+  "presets": [
+    {
+      "id": "default",
+      "name": "Default",
+      "set": {
+        "center": [
+          0.5,
+          0.5
+        ],
+        "size": 50,
+        "convergence": 55,
+        "outsideMode": 0,
+        "lensShape": 0,
+        "lensAspect": 100,
+        "cornerRadius": 35,
+        "magnification": 100,
+        "fisheyeCurve": 50,
+        "dispersion": 0,
+        "rimWidth": 3,
+        "rimColor": "#DCE8F5",
+        "rimOpacity": 45,
+        "glassTint": "#BFD9E8",
+        "tintAmount": 8,
+        "reflectionAmount": 22,
+        "reflectionAngle": -45,
+        "highlightAmount": 35,
+        "highlightSize": 35,
+        "innerVignette": 18,
+        "pulseAmountExt": 0,
+        "pulseSpeedExt": 0.5,
+        "seed": 1,
+        "quality": 1,
+        "edgeMode": 0,
+        "edgeFeather": 1,
+        "sampleSoftness": 0,
+        "chromaticAberration": 0,
+        "sharpenAmount": 0,
+        "effectOpacity": 100,
+        "noiseWarp": 0,
+        "noiseScale": 100,
+        "noiseSpeed": 0,
+        "viewMode": 0,
+        "backgroundMode": 0,
+        "backgroundColor": "#101418",
+        "backgroundOpacity": 100,
+        "gradeBrightness": 100,
+        "gradeContrast": 100,
+        "gradeSaturation": 100,
+        "gradeHue": 0,
+        "gradeGamma": 1.0,
+        "gradeTemperature": 0,
+        "gradeTint": 0,
+        "bloomAmount": 0,
+        "bloomRadius": 36,
+        "bloomThreshold": 60,
+        "grainAmount": 0,
+        "grainSize": 1.5,
+        "grainAnimated": true,
+        "vignetteAmount": 0,
+        "vignetteRadius": 68,
+        "vignetteSoftness": 45,
+        "pulseAmount": 0,
+        "pulseSpeed": 0.5,
+        "masterBlendMode": 0,
+        "masterMix": 100
+      }
+    },
+    {
+      "id": "magnifying-glass",
+      "name": "Magnifying Glass",
+      "set": {
+        "size": 42,
+        "convergence": 72,
+        "rimWidth": 7,
+        "rimOpacity": 80,
+        "highlightAmount": 70
+      }
+    },
+    {
+      "id": "fisheye",
+      "name": "Fisheye",
+      "set": {
+        "size": 150,
+        "convergence": -55,
+        "outsideMode": 2,
+        "dispersion": 5
+      }
+    },
+    {
+      "id": "pinch",
+      "name": "Pinch",
+      "set": {
+        "size": 65,
+        "convergence": -80,
+        "innerVignette": 40
+      }
+    },
+    {
+      "id": "glass-orb",
+      "name": "Glass Orb",
+      "set": {
+        "outsideMode": 1,
+        "size": 58,
+        "convergence": 88,
+        "reflectionAmount": 70,
+        "highlightAmount": 110,
+        "tintAmount": 22
+      }
+    },
+    {
+      "id": "liquid-glass-pill",
+      "name": "Liquid Glass Pill",
+      "set": {
+        "lensShape": 1,
+        "lensAspect": 230,
+        "size": 34,
+        "convergence": 62,
+        "rimWidth": 2,
+        "highlightAmount": 55
+      }
+    },
+    {
+      "id": "rounded-window",
+      "name": "Rounded Window",
+      "set": {
+        "lensShape": 2,
+        "size": 70,
+        "convergence": 38,
+        "cornerRadius": 30
+      }
+    },
+    {
+      "id": "squircle-lens",
+      "name": "Squircle Lens",
+      "set": {
+        "lensShape": 3,
+        "size": 62,
+        "convergence": 58
+      }
+    },
+    {
+      "id": "tiny-bubble",
+      "name": "Tiny Bubble",
+      "set": {
+        "size": 18,
+        "convergence": 80,
+        "center": [
+          0.68,
+          0.34
+        ]
+      }
+    },
+    {
+      "id": "huge-soft-lens",
+      "name": "Huge Soft Lens",
+      "set": {
+        "size": 190,
+        "convergence": 30,
+        "sampleSoftness": 2
+      }
+    },
+    {
+      "id": "chromatic-lens",
+      "name": "Chromatic Lens",
+      "set": {
+        "dispersion": 14,
+        "convergence": 66,
+        "size": 72
+      }
+    },
+    {
+      "id": "dark-crystal",
+      "name": "Dark Crystal",
+      "set": {
+        "glassTint": "#2A3550",
+        "tintAmount": 55,
+        "convergence": 78,
+        "innerVignette": 55
+      }
+    },
+    {
+      "id": "breathing-lens",
+      "name": "Breathing Lens",
+      "set": {
+        "pulseAmountExt": 22,
+        "pulseSpeedExt": 0.7,
+        "convergence": 60
+      }
+    },
+    {
+      "id": "impact-warp",
+      "name": "Impact Warp",
+      "set": {
+        "size": 110,
+        "convergence": 100,
+        "dispersion": 9,
+        "chromaticAberration": 6
+      }
+    }
+  ],
+  "passes": [
+    {
+      "shader": "pass1.frag"
+    }
+  ],
+  "margin": 400
+}

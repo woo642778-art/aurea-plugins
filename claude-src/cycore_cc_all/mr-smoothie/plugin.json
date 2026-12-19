@@ -1,0 +1,692 @@
+{
+  "aureaPlugin": 3.1,
+  "id": "community.ccfx.mr-smoothie",
+  "version": "3.2.0",
+  "author": "aurea-plugins (independent implementation)",
+  "name": {
+    "en": "CC Mr. Smoothie",
+    "pt-BR": "CC Mr. Smoothie"
+  },
+  "description": {
+    "en": "Repaints the layer with flowing color sampled along a line, indexed by a smoothed property of the flow layer. Independent counterpart of the Cycore CC effect \"CC Mr. Smoothie\" for AUREA, written from scratch. Not affiliated with or endorsed by Cycore Systems, Boris FX or Adobe.",
+    "pt-BR": "Repaints the layer with flowing color sampled along a line, indexed by a smoothed property of the flow layer. Equivalente independente do efeito Cycore CC \"CC Mr. Smoothie\" para o AUREA, escrito do zero. Sem vinculo com Cycore Systems, Boris FX ou Adobe."
+  },
+  "category": "CC Stylize",
+  "kind": "shader",
+  "params": [
+    {
+      "id": "flowLayer",
+      "type": "layerImage",
+      "label": "Flow Layer"
+    },
+    {
+      "id": "property",
+      "type": "enum",
+      "label": "Property",
+      "options": [
+        "Red",
+        "Green",
+        "Blue",
+        "Alpha",
+        "Luminance",
+        "Hue",
+        "Lightness",
+        "Saturation"
+      ],
+      "default": 4
+    },
+    {
+      "id": "smoothness",
+      "type": "float",
+      "label": "Smoothness",
+      "default": 20,
+      "min": 0,
+      "max": 200
+    },
+    {
+      "id": "sampleA",
+      "type": "point",
+      "label": "Sample A",
+      "default": [
+        0.25,
+        0.5
+      ]
+    },
+    {
+      "id": "sampleB",
+      "type": "point",
+      "label": "Sample B",
+      "default": [
+        0.75,
+        0.5
+      ]
+    },
+    {
+      "id": "phase",
+      "type": "angle",
+      "label": "Phase",
+      "default": 0,
+      "min": -360,
+      "max": 360
+    },
+    {
+      "id": "colorLoop",
+      "type": "enum",
+      "label": "Color Loop",
+      "options": [
+        "AB",
+        "BA",
+        "ABA",
+        "BAB"
+      ],
+      "default": 0
+    },
+    {
+      "id": "loopCount",
+      "type": "float",
+      "label": "Color Cycles",
+      "default": 1,
+      "min": 0.1,
+      "max": 12
+    },
+    {
+      "id": "gradientMidpoint",
+      "type": "float",
+      "label": "Gradient Midpoint (%)",
+      "default": 50,
+      "min": 1,
+      "max": 99
+    },
+    {
+      "id": "sampleRadius",
+      "type": "float",
+      "label": "Sample Radius (px)",
+      "default": 6,
+      "min": 0,
+      "max": 120
+    },
+    {
+      "id": "useCustomColors",
+      "type": "bool",
+      "label": "Use Custom Colors",
+      "default": false
+    },
+    {
+      "id": "colorA",
+      "type": "color",
+      "label": "Custom Color A",
+      "default": "#1B3A8F"
+    },
+    {
+      "id": "colorB",
+      "type": "color",
+      "label": "Custom Color B",
+      "default": "#FFD23A"
+    },
+    {
+      "id": "colorMid",
+      "type": "color",
+      "label": "Custom Mid Color",
+      "default": "#E84A8A"
+    },
+    {
+      "id": "midColorAmount",
+      "type": "float",
+      "label": "Mid Color Amount (%)",
+      "default": 0,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "invertProperty",
+      "type": "float",
+      "label": "Invert Property (%)",
+      "default": 0,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "propertyGamma",
+      "type": "float",
+      "label": "Property Gamma",
+      "default": 1.0,
+      "min": 0.2,
+      "max": 3
+    },
+    {
+      "id": "propertyContrast",
+      "type": "float",
+      "label": "Property Contrast (%)",
+      "default": 100,
+      "min": 0,
+      "max": 300
+    },
+    {
+      "id": "flowWarp",
+      "type": "float",
+      "label": "Flow Warp (%)",
+      "default": 0,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "warpScale",
+      "type": "float",
+      "label": "Warp Scale (%)",
+      "default": 45,
+      "min": 1,
+      "max": 200
+    },
+    {
+      "id": "warpSpeed",
+      "type": "float",
+      "label": "Warp Speed",
+      "default": 0.4,
+      "min": 0,
+      "max": 5
+    },
+    {
+      "id": "phaseSpeed",
+      "type": "float",
+      "label": "Phase Animation (deg/s)",
+      "default": 0,
+      "min": -360,
+      "max": 360
+    },
+    {
+      "id": "posterizeBands",
+      "type": "float",
+      "label": "Posterize Bands",
+      "default": 0,
+      "min": 0,
+      "max": 32
+    },
+    {
+      "id": "hueRotate",
+      "type": "float",
+      "label": "Gradient Hue Rotate (deg)",
+      "default": 0,
+      "min": -180,
+      "max": 180
+    },
+    {
+      "id": "alphaMode",
+      "type": "enum",
+      "label": "Alpha Mode",
+      "options": [
+        "Source Alpha",
+        "Flow Alpha",
+        "Opaque"
+      ],
+      "default": 0
+    },
+    {
+      "id": "detailMix",
+      "type": "float",
+      "label": "Source Detail Mix (%)",
+      "default": 12,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "gradientSaturation",
+      "type": "float",
+      "label": "Gradient Saturation (%)",
+      "default": 100,
+      "min": 0,
+      "max": 300
+    },
+    {
+      "id": "gradientContrast",
+      "type": "float",
+      "label": "Gradient Contrast (%)",
+      "default": 100,
+      "min": 0,
+      "max": 300
+    },
+    {
+      "id": "flowOffset",
+      "type": "point",
+      "label": "Flow Offset",
+      "default": [
+        0.0,
+        0.0
+      ]
+    },
+    {
+      "id": "bandSoftness",
+      "type": "float",
+      "label": "Band Softness (%)",
+      "default": 50,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "flowOpacity",
+      "type": "float",
+      "label": "Flow Opacity (%)",
+      "default": 100,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "seed",
+      "type": "int",
+      "label": "Random Seed",
+      "default": 1,
+      "min": 0,
+      "max": 9999
+    },
+    {
+      "id": "quality",
+      "type": "enum",
+      "label": "Quality",
+      "options": [
+        "Fast (16 taps)",
+        "Medium (32 taps)",
+        "High (48 taps)",
+        "Ultra (64 taps)"
+      ],
+      "default": 1
+    },
+    {
+      "id": "viewMode",
+      "type": "enum",
+      "label": "View",
+      "options": [
+        "Result",
+        "Flow Property",
+        "Gradient Line",
+        "Source"
+      ],
+      "default": 0
+    },
+    {
+      "id": "gradeBrightness",
+      "type": "float",
+      "label": "Grade: Brightness (%)",
+      "default": 100,
+      "min": 0,
+      "max": 300
+    },
+    {
+      "id": "gradeContrast",
+      "type": "float",
+      "label": "Grade: Contrast (%)",
+      "default": 100,
+      "min": 0,
+      "max": 300
+    },
+    {
+      "id": "gradeSaturation",
+      "type": "float",
+      "label": "Grade: Saturation (%)",
+      "default": 100,
+      "min": 0,
+      "max": 300
+    },
+    {
+      "id": "gradeHue",
+      "type": "angle",
+      "label": "Grade: Hue Shift",
+      "default": 0,
+      "min": -360,
+      "max": 360
+    },
+    {
+      "id": "gradeGamma",
+      "type": "float",
+      "label": "Grade: Gamma",
+      "default": 1.0,
+      "min": 0.2,
+      "max": 3
+    },
+    {
+      "id": "gradeTemperature",
+      "type": "float",
+      "label": "Grade: Temperature (%)",
+      "default": 0,
+      "min": -100,
+      "max": 100
+    },
+    {
+      "id": "gradeTint",
+      "type": "float",
+      "label": "Grade: Tint G-M (%)",
+      "default": 0,
+      "min": -100,
+      "max": 100
+    },
+    {
+      "id": "bloomAmount",
+      "type": "float",
+      "label": "Finish Bloom (%)",
+      "default": 0,
+      "min": 0,
+      "max": 300
+    },
+    {
+      "id": "bloomRadius",
+      "type": "float",
+      "label": "Finish Bloom Radius (px)",
+      "default": 36,
+      "min": 0,
+      "max": 300
+    },
+    {
+      "id": "bloomThreshold",
+      "type": "float",
+      "label": "Finish Bloom Threshold (%)",
+      "default": 60,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "grainAmount",
+      "type": "float",
+      "label": "Film Grain (%)",
+      "default": 0,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "grainSize",
+      "type": "float",
+      "label": "Grain Size (px)",
+      "default": 1.5,
+      "min": 0.5,
+      "max": 8
+    },
+    {
+      "id": "grainAnimated",
+      "type": "bool",
+      "label": "Animated Grain",
+      "default": true
+    },
+    {
+      "id": "vignetteAmount",
+      "type": "float",
+      "label": "Vignette (%)",
+      "default": 0,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "vignetteRadius",
+      "type": "float",
+      "label": "Vignette Radius (%)",
+      "default": 68,
+      "min": 5,
+      "max": 150
+    },
+    {
+      "id": "vignetteSoftness",
+      "type": "float",
+      "label": "Vignette Softness (%)",
+      "default": 45,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "pulseAmount",
+      "type": "float",
+      "label": "Pulse Animation (%)",
+      "default": 0,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "pulseSpeed",
+      "type": "float",
+      "label": "Pulse Speed (Hz)",
+      "default": 0.5,
+      "min": 0,
+      "max": 10
+    },
+    {
+      "id": "masterBlendMode",
+      "type": "enum",
+      "label": "Master Blend Mode",
+      "options": [
+        "Normal",
+        "Add",
+        "Screen",
+        "Overlay",
+        "Soft Light",
+        "Lighten",
+        "Multiply"
+      ],
+      "default": 0
+    },
+    {
+      "id": "masterMix",
+      "type": "float",
+      "label": "Master Mix With Original (%)",
+      "default": 100,
+      "min": 0,
+      "max": 100
+    }
+  ],
+  "presets": [
+    {
+      "id": "default",
+      "name": "Default",
+      "set": {
+        "property": 4,
+        "smoothness": 20,
+        "sampleA": [
+          0.25,
+          0.5
+        ],
+        "sampleB": [
+          0.75,
+          0.5
+        ],
+        "phase": 0,
+        "colorLoop": 0,
+        "loopCount": 1,
+        "gradientMidpoint": 50,
+        "sampleRadius": 6,
+        "useCustomColors": false,
+        "colorA": "#1B3A8F",
+        "colorB": "#FFD23A",
+        "colorMid": "#E84A8A",
+        "midColorAmount": 0,
+        "invertProperty": 0,
+        "propertyGamma": 1.0,
+        "propertyContrast": 100,
+        "flowWarp": 0,
+        "warpScale": 45,
+        "warpSpeed": 0.4,
+        "phaseSpeed": 0,
+        "posterizeBands": 0,
+        "hueRotate": 0,
+        "alphaMode": 0,
+        "detailMix": 12,
+        "gradientSaturation": 100,
+        "gradientContrast": 100,
+        "flowOffset": [
+          0.0,
+          0.0
+        ],
+        "bandSoftness": 50,
+        "flowOpacity": 100,
+        "seed": 1,
+        "quality": 1,
+        "viewMode": 0,
+        "gradeBrightness": 100,
+        "gradeContrast": 100,
+        "gradeSaturation": 100,
+        "gradeHue": 0,
+        "gradeGamma": 1.0,
+        "gradeTemperature": 0,
+        "gradeTint": 0,
+        "bloomAmount": 0,
+        "bloomRadius": 36,
+        "bloomThreshold": 60,
+        "grainAmount": 0,
+        "grainSize": 1.5,
+        "grainAnimated": true,
+        "vignetteAmount": 0,
+        "vignetteRadius": 68,
+        "vignetteSoftness": 45,
+        "pulseAmount": 0,
+        "pulseSpeed": 0.5,
+        "masterBlendMode": 0,
+        "masterMix": 100
+      }
+    },
+    {
+      "id": "liquid-flow",
+      "name": "Liquid Flow",
+      "set": {
+        "smoothness": 42,
+        "colorLoop": 2,
+        "phaseSpeed": 36
+      }
+    },
+    {
+      "id": "psychedelic-bands",
+      "name": "Psychedelic Bands",
+      "set": {
+        "smoothness": 7,
+        "colorLoop": 3,
+        "loopCount": 3.5,
+        "posterizeBands": 9
+      }
+    },
+    {
+      "id": "hue-flow",
+      "name": "Hue Flow",
+      "set": {
+        "property": 6,
+        "smoothness": 26,
+        "loopCount": 1.6
+      }
+    },
+    {
+      "id": "liquid-metal",
+      "name": "Liquid Metal",
+      "set": {
+        "smoothness": 30,
+        "sampleA": [
+          0.12,
+          0.2
+        ],
+        "sampleB": [
+          0.88,
+          0.85
+        ],
+        "detailMix": 30
+      }
+    },
+    {
+      "id": "custom-sunset",
+      "name": "Custom Sunset",
+      "set": {
+        "useCustomColors": true,
+        "colorA": "#2A1A5E",
+        "colorMid": "#E84A8A",
+        "colorB": "#FFD23A",
+        "midColorAmount": 70,
+        "smoothness": 34
+      }
+    },
+    {
+      "id": "custom-ocean",
+      "name": "Custom Ocean",
+      "set": {
+        "useCustomColors": true,
+        "colorA": "#062A4A",
+        "colorMid": "#12A5B8",
+        "colorB": "#D8FFF2",
+        "midColorAmount": 60,
+        "flowWarp": 35,
+        "warpSpeed": 0.7
+      }
+    },
+    {
+      "id": "alpha-flow",
+      "name": "Alpha Flow",
+      "set": {
+        "property": 3,
+        "smoothness": 38,
+        "alphaMode": 1,
+        "colorLoop": 2
+      }
+    },
+    {
+      "id": "warped-marble",
+      "name": "Warped Marble",
+      "set": {
+        "flowWarp": 72,
+        "warpScale": 30,
+        "smoothness": 24,
+        "loopCount": 2.2
+      }
+    },
+    {
+      "id": "poster-flow",
+      "name": "Poster Flow",
+      "set": {
+        "posterizeBands": 6,
+        "smoothness": 16,
+        "propertyContrast": 150
+      }
+    },
+    {
+      "id": "reverse-stream",
+      "name": "Reverse Stream",
+      "set": {
+        "colorLoop": 1,
+        "phaseSpeed": -48,
+        "smoothness": 36
+      }
+    },
+    {
+      "id": "ping-pong-silk",
+      "name": "Ping Pong Silk",
+      "set": {
+        "colorLoop": 2,
+        "loopCount": 2.6,
+        "smoothness": 48,
+        "detailMix": 6
+      }
+    },
+    {
+      "id": "saturation-map",
+      "name": "Saturation Map",
+      "set": {
+        "property": 7,
+        "smoothness": 22,
+        "hueRotate": 70
+      }
+    },
+    {
+      "id": "soft-pastel",
+      "name": "Soft Pastel",
+      "set": {
+        "useCustomColors": true,
+        "colorA": "#B8C8FF",
+        "colorMid": "#FFC8E2",
+        "colorB": "#FFF3C4",
+        "midColorAmount": 65,
+        "smoothness": 55
+      }
+    }
+  ],
+  "passes": [
+    {
+      "shader": "pass1.frag",
+      "scale": 0.5,
+      "target": "fxa"
+    },
+    {
+      "shader": "pass2.frag",
+      "inputs": {
+        "fxa": "fxa"
+      }
+    }
+  ],
+  "margin": 64
+}
