@@ -269,6 +269,7 @@ vec4 cx_motion_sample(vec2 q_uv, vec2 q_flow, float q_amt, float q_type,
     return q_sum / max(q_w, 1e-5);
 }
 vec4 aurea_main(vec2 uv) {
+    float _showExtControls = showExtControls;
     float q_smooth = 3.0;
     if (opticalFlowMethod > 0.5) {
         q_smooth = mix(14.0, 2.0, imageDetail * 0.01)

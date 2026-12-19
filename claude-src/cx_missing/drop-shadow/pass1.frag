@@ -254,6 +254,7 @@ float cx_shadow_alpha(vec2 q_uv, float q_dist, float q_angle,
     return (q_sum / max(q_w, 1e-5)).a;
 }
 vec4 aurea_main(vec2 uv) {
+    float _showExtControls = showExtControls;
     int q_taps = blurQuality < 0.5 ? 12 : blurQuality < 1.5 ? 16
                : blurQuality < 2.5 ? 24 : blurQuality < 3.5 ? 32
                : blurQuality < 4.5 ? 40 : 48;

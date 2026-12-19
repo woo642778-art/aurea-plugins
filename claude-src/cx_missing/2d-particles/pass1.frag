@@ -323,6 +323,7 @@ vec3 cx_sprites(vec2 q_uv, float q_scatter_k) {
 }
 
 vec4 aurea_main(vec2 uv) {
+    float _showExtControls = showExtControls;
     float q_scatter = scatter;
     if (automateScatter > 0.5) {
         float q_dur = extPartOn > 0.5 ? max(extAutoDurationP, 0.2) : 2.5;

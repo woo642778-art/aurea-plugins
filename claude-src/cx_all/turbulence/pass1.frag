@@ -266,6 +266,7 @@ float cx_mod_value(vec2 q_uv) {
     return q_m;
 }
 vec4 aurea_main(vec2 uv) {
+    float _showExtControls = showExtControls;
     float q_time = aurea.time.x;
     if (extTurbOn > 0.5 && extSeamlessLoop > 0.5) {
         float q_ph = fract(q_time / max(extLoopDuration, 0.1));

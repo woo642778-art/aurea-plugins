@@ -229,6 +229,7 @@ vec3 cx_bw_filter(vec3 q_c, float q_mode) {
     return vec3(dot(q_c, q_w));
 }
 vec4 aurea_main(vec2 uv) {
+    float _showExtControls = showExtControls;
     vec4 q_src = fx_src(uv);
     vec3 q_c = fx_straight(q_src).rgb;
     // Original Color Correct group runs before BW + mist.

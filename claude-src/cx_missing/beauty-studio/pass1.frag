@@ -294,4 +294,5 @@ vec4 sx_detail(vec4 q_in, vec2 q_uv) {
     return fx_out(q_c);
 }
 
-vec4 aurea_main(vec2 uv) { return sx_detail(sx_core(uv), uv); }
+vec4 aurea_main(vec2 uv) {
+    float _showExtControls = showExtControls; return sx_detail(sx_core(uv), uv); }
