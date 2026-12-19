@@ -5,7 +5,7 @@ Independent from-scratch AUREA counterparts. Research:
 docs/research/claude_gx_f.md. Run from repo root:
     python3 tools/batches/claude_gx_f.py
 Writes claude-src/gx_all/<slug>/ in place via claude_gx_common.emit().
-Transition design: Transition Progress (%) + Transition Layer (B clip) first,
+Transition design: Mix (%) + Transition B first (original Universe order),
 original direction/mode/feather controls next, effect-specific core, shared
 peak-grade tail, FINISH last. Unconnected B clip reveals Background choice.
 """
@@ -18,11 +18,13 @@ from claude_gx_common import (  # noqa: E402
 
 CAT = "Universe Transitions"
 VENDOR = "Red Giant Universe"
-EASE_OPTS = ["Linear", "Ease In", "Ease Out", "Ease In Out", "Smootherstep",
-             "Overshoot"]
+EASE_OPTS = ["Linear Tween", "Ease In Quad", "Ease Out Quad",
+             "Ease In Out Quad", "Ease In Out Cubic", "Overshoot"]
+MB_OPTS = ["Off", "Low", "Medium", "High"]
+ES_OPTS = ["None", "Low", "Medium", "High"]
 BG_OPTS = ["Transparent", "Black", "White", "Background Color"]
 VIEW_OPTS = ["Result", "Progress Mask", "Incoming Only", "Outgoing Only"]
-NEED_B = ("Connect Transition Layer for clip-to-clip; unconnected reveals "
+NEED_B = ("Connect Transition B for clip-to-clip; unconnected reveals "
           "the chosen background.")
 
 
@@ -36,16 +38,21 @@ def _apply(params, overrides):
 def head(over=None):
     """Shared transition head: progress, B layer, background, easing."""
     return _apply([
-        F("progress", "Transition Progress (%)", 45, 0, 100),
-        L("toLayer", "Transition Layer (B Clip)"),
+        F("progress", "Mix (%)", 50, 0, 100),
+        L("toLayer", "Transition B"),
         E("background", "Background (No B Clip)", BG_OPTS, 1),
         C("bgColor", "Background Color", "#101018"),
         F("bgAlpha", "Background Opacity (%)", 100, 0, 100),
-        E("animCurve", "Animation Curve", EASE_OPTS, 3),
+        E("animCurve", "Animation", EASE_OPTS, 3),
         F("easeAmount", "Easing Amount (%)", 100, 0, 100),
         B("reverseTrans", "Reverse Transition", False),
         F("dissolveStart", "Dissolve Start (%)", 0, 0, 100),
         F("dissolveEnd", "Dissolve End (%)", 100, 0, 100),
+        B("holdAB", "Hold A/B Frames", True),
+        E("motionBlurMode", "Motion Blur", MB_OPTS, 0),
+        F("motionBlurShutter", "Motion Blur Shutter (deg)", 180, 0, 720),
+        E("edgeSmoothing", "Edge Smoothing", ES_OPTS, 0),
+        B("unmult", "Unmult", False),
     ], over or {})
 
 
@@ -68,8 +75,100 @@ def tail(over=None):
     ], over or {})
 
 
-def params(specific, head_over=None, tail_over=None):
-    return head(head_over) + specific + tail(tail_over) + FINISH
+
+# V3: missing original controls (Warp channel distortions / VHS Color
+# Controls / Exposure-Blur exposure / Blinds lights etc.) plus clearly
+# labelled finishing extensions where the original set was already complete
+# (Clock/Shape/Glitch/Mosaic). Shared slot ids, per-effect AE labels,
+# wired once in tr_done() below. Defaults neutral: promo look unchanged.
+def _v3(slug):
+    table = {
+      "blur-dissolve": [("v3Exposure","Exposure (stops)",0,-3,3),
+        ("v3Sat","Saturation (%)",100,0,300),("v3Contrast","Contrast (%)",100,0,300),
+        ("v3Chroma","Chromatic Aberration (px)",0,-80,80),
+        ("v3Vig","Vignette (%)",0,0,100),("v3Grain","Grain (%)",0,0,100)],
+      "clock-wipe": [("v3Exposure","Exposure (stops)",0,-3,3),
+        ("v3Sat","Saturation (%)",100,0,300),("v3Contrast","Contrast (%)",100,0,300),
+        ("v3Hue","Hue Shift (deg)",0,-180,180),("v3Vig","Vignette (%)",0,0,100),
+        ("v3Grain","Grain (%)",0,0,100)],
+      "flash-dissolve": [("v3Exposure","Exposure (stops)",0,-3,3),
+        ("v3Sat","Saturation (%)",100,0,300),("v3Contrast","Contrast (%)",100,0,300),
+        ("v3Chroma","Chromatic Aberration (px)",0,-80,80),
+        ("v3Vig","Vignette (%)",0,0,100),("v3Grain","Grain (%)",0,0,100)],
+      "glitch-transition": [("v3Exposure","Exposure (stops)",0,-3,3),
+        ("v3Contrast","Contrast (%)",100,0,300),("v3Hue","Hue Shift (deg)",0,-180,180),
+        ("v3Soft","Compression Softness (%)",0,0,100),("v3Vig","Vignette (%)",0,0,100),
+        ("v3Grain","Grain (%)",0,0,100)],
+      "glow-dissolve": [("v3Exposure","Exposure (stops)",0,-3,3),
+        ("v3Contrast","Contrast (%)",100,0,300),("v3Hue","Hue Shift (deg)",0,-180,180),
+        ("v3Chroma","Chromatic Aberration (px)",0,-80,80),
+        ("v3Vig","Vignette (%)",0,0,100),("v3Grain","Grain (%)",0,0,100)],
+      "lens-transition": [("v3Chroma","Red Distortion (px)",0,-120,120),
+        ("v3ChromaB","Blue Distortion (px)",0,-120,120),
+        ("v3Soft","Slide Blur (%)",0,0,100),("v3Exposure","Exposure (stops)",0,-3,3),
+        ("v3Sat","Saturation (%)",100,0,300),("v3Vig","Vignette (%)",0,0,100)],
+      "light-leaks-transition": [("v3Exposure","Brightness (stops)",0,-3,3),
+        ("v3Contrast","Contrast (%)",100,0,300),
+        ("v3Chroma","Chromatic Aberration (px)",0,-80,80),
+        ("v3Vig","Vignette (%)",0,0,100),("v3Grain","Grain (%)",0,0,100),
+        ("v3Soft","Leak Softness (%)",0,0,100)],
+      "mosaic-transition": [("v3Exposure","Exposure (stops)",0,-3,3),
+        ("v3Contrast","Contrast (%)",100,0,300),("v3Hue","Hue Shift (deg)",0,-180,180),
+        ("v3Chroma","Chromatic Aberration (px)",0,-80,80),
+        ("v3Vig","Vignette (%)",0,0,100),("v3Grain","Grain (%)",0,0,100)],
+      "prism-transition": [("v3Exposure","Exposure (stops)",0,-3,3),
+        ("v3Contrast","Contrast (%)",100,0,300),("v3Soft","Prism Softness (%)",0,0,100),
+        ("v3Vig","Vignette (%)",0,0,100),("v3Grain","Grain (%)",0,0,100),
+        ("v3Hue","Hue Shift (deg)",0,-180,180)],
+      "ripple-transition": [("v3Exposure","Exposure (stops)",0,-3,3),
+        ("v3Sat","Saturation (%)",100,0,300),("v3Contrast","Contrast (%)",100,0,300),
+        ("v3Vig","Vignette (%)",0,0,100),("v3Grain","Grain (%)",0,0,100),
+        ("v3Hue","Hue Shift (deg)",0,-180,180)],
+      "shape-wipe": [("v3Exposure","Exposure (stops)",0,-3,3),
+        ("v3Sat","Saturation (%)",100,0,300),("v3Contrast","Contrast (%)",100,0,300),
+        ("v3Hue","Hue Shift (deg)",0,-180,180),("v3Vig","Vignette (%)",0,0,100),
+        ("v3Grain","Grain (%)",0,0,100)],
+      "spin-transition": [("v3Chroma","Red Distortion (px)",0,-120,120),
+        ("v3ChromaB","Blue Distortion (px)",0,-120,120),
+        ("v3Soft","Slide Blur (%)",0,0,100),("v3Exposure","Exposure (stops)",0,-3,3),
+        ("v3Sat","Saturation (%)",100,0,300),("v3Vig","Vignette (%)",0,0,100)],
+      "stripe-wipe": [("v3Exposure","Light Exposure (stops)",0,-3,3),
+        ("v3Sat","Saturation (%)",100,0,300),("v3Contrast","Contrast (%)",100,0,300),
+        ("v3Chroma","Chromatic Aberration (px)",0,-80,80),
+        ("v3Grain","Grain (%)",0,0,100),("v3Hue","Hue Shift (deg)",0,-180,180)],
+      "swish-pan": [("v3Contrast","Contrast (%)",100,0,300),
+        ("v3Sat","Saturation (%)",100,0,300),("v3Hue","Hue Shift (deg)",0,-180,180),
+        ("v3Vig","Vignette (%)",0,0,100),("v3Grain","Grain (%)",0,0,100),
+        ("v3Soft","Pan Softness (%)",0,0,100)],
+      "vhs-transition": [("v3Sat","Color Controls: Saturation (%)",100,0,300),
+        ("v3Exposure","Color Controls: Brightness (stops)",0,-3,3),
+        ("v3Contrast","Color Controls: Contrast (%)",100,0,300),
+        ("v3Hue","Color Controls: Hue (deg)",0,-180,180),
+        ("v3Vig","Vignette (%)",0,0,100),("v3Soft","Tape Softness (%)",0,0,100)],
+      "zoom-transition": [("v3Chroma","Red Distortion (px)",0,-120,120),
+        ("v3ChromaB","Blue Distortion (px)",0,-120,120),
+        ("v3Soft","Slide Blur (%)",0,0,100),("v3Exposure","Exposure (stops)",0,-3,3),
+        ("v3Contrast","Contrast (%)",100,0,300),("v3Grain","Grain (%)",0,0,100)],
+    }
+    listed = {i: (lab, d, lo, hi) for (i, lab, d, lo, hi) in table[slug]}
+    rest = [("v3Soft","Extension: Softness (%)",0,0,100),
+            ("v3Chroma","Extension: Chroma (px)",0,-80,80),
+            ("v3ChromaB","Extension: Chroma B (px)",0,-80,80),
+            ("v3Exposure","Extension: Exposure (stops)",0,-3,3),
+            ("v3Sat","Extension: Saturation (%)",100,0,300),
+            ("v3Contrast","Extension: Contrast (%)",100,0,300),
+            ("v3Hue","Extension: Hue (deg)",0,-180,180),
+            ("v3Vig","Extension: Vignette (%)",0,0,100),
+            ("v3Grain","Extension: Grain (%)",0,0,100)]
+    out = [F(i, lab, d, lo, hi) for (i, lab, d, lo, hi) in table[slug]]
+    out += [F(i, lab, d, lo, hi) for (i, lab, d, lo, hi) in rest
+            if i not in listed]
+    return out
+
+
+def params(specific, head_over=None, tail_over=None, v3=None):
+    return (head(head_over) + specific + (_v3(v3) if v3 else [])
+            + tail(tail_over) + FINISH)
 
 
 # Shared transition GLSL (own maths). Straight-alpha clip sampling, eased
@@ -91,7 +190,12 @@ float tr_ease(float q_t) {
 float tr_t() {
     float q_t = clamp(progress * 0.01, 0.0, 1.0);
     if (reverseTrans > 0.5) q_t = 1.0 - q_t;
-    return clamp(tr_ease(q_t), 0.0, 1.0);
+    float q_e = clamp(tr_ease(q_t), 0.0, 1.0);
+    if (holdAB > 0.5) {
+        if (q_t <= 0.001) q_e = 0.0;
+        else if (q_t >= 0.999) q_e = 1.0;
+    }
+    return q_e;
 }
 float tr_peak(float q_t) {
     return pow(max(sin(3.14159265 * clamp(q_t, 0.0, 1.0)), 0.0),
@@ -151,7 +255,47 @@ vec4 tr_done(vec4 q_res, vec2 q_uv, float q_peak, float q_mask) {
                             + floor(aurea.time.y) * 0.61) - 0.5;
         q_c = max(q_c + q_g * peakGrain * 0.005 * q_peak, vec3(0.0));
     }
-    vec4 q_out = vec4(q_c, q_a);
+    // V3 originals/extensions (neutral defaults) + Motion Blur /
+    // Edge Smoothing / Unmult. Blur taps only when enabled (perf).
+    q_c *= exp2(v3Exposure * q_peak);
+    q_c = gx_contrast(q_c, (v3Contrast - 100.0) * 0.01 * q_peak);
+    q_c = gx_sat(q_c, mix(1.0, v3Sat * 0.01, q_peak));
+    q_c = gx_hue(q_c, v3Hue * q_peak);
+    float q_mb = motionBlurMode * 0.34
+                 * clamp(motionBlurShutter / 360.0, 0.0, 2.0) * q_peak;
+    float q_soft_amt = clamp(v3Soft * 0.01, 0.0, 1.0) * q_peak
+                       + edgeSmoothing * 0.08;
+    if (q_mb > 0.01 || q_soft_amt > 0.01) {
+        vec4 q_bl = fx_straight(fx_blur_src(q_uv,
+                              6.0 + 30.0 * max(q_mb, q_soft_amt), 16));
+        float q_mixb = clamp(max(q_mb, q_soft_amt), 0.0, 1.0);
+        q_c = mix(q_c, q_bl.rgb, q_mixb * 0.65);
+        q_a = clamp(mix(q_a, q_bl.a, q_mixb * 0.5), 0.0, 1.0);
+    }
+    if ((abs(v3Chroma) > 0.05 || abs(v3ChromaB) > 0.05) && q_peak > 0.01) {
+        vec4 q_r = tr_from(q_uv + fx_uv(vec2(v3Chroma * q_peak, 0.0)));
+        vec4 q_b = tr_from(q_uv + fx_uv(vec2(v3ChromaB * q_peak, 0.0)));
+        q_c.r = mix(q_c.r, q_r.r, clamp(abs(v3Chroma) * 0.02, 0.0, 0.85)
+                    * q_peak);
+        q_c.b = mix(q_c.b, q_b.b, clamp(abs(v3ChromaB) * 0.02, 0.0, 0.85)
+                    * q_peak);
+    }
+    if (v3Vig > 0.1) {
+        vec2 q_d2 = (q_uv - 0.5) * vec2(tr_aspect(), 1.0);
+        float q_v2 = smoothstep(1.0, 0.3, length(q_d2) * 1.3);
+        q_c *= mix(1.0, q_v2, v3Vig * 0.01 * q_peak);
+    }
+    if (v3Grain > 0.1) {
+        float q_g2 = fx_hash(floor(fx_px(q_uv)) + float(seed) * 31.7
+                             + floor(aurea.time.y) * 0.83) - 0.5;
+        q_c = max(q_c + q_g2 * v3Grain * 0.005 * q_peak, vec3(0.0));
+    }
+    if (unmult > 0.5) {
+        float q_l2 = clamp(fx_luma(q_c), 0.0, 1.0);
+        q_a = clamp(max(q_a, q_l2), 0.0, 1.0);
+        q_c = q_c / max(q_a, 0.001) * clamp(q_a, 0.0, 1.0);
+    }
+    vec4 q_out = vec4(max(q_c, vec3(0.0)), clamp(q_a, 0.0, 1.0));
     int q_vm = int(floor(viewMode + 0.5));
     if (q_vm == 1) q_out = vec4(vec3(clamp(q_mask, 0.0, 1.0)), 1.0);
     else if (q_vm == 2) q_out = tr_to(q_uv);
@@ -285,7 +429,7 @@ vec4 aurea_main(vec2 uv) {
     emit("blur-dissolve", "Uni.Blur Dissolve", CAT,
          "Defocus blur dissolve with bokeh highlights and focus pull. "
          + NEED_B, "Blur Dissolve", VENDOR,
-         params(spec, tail_over={"peakExposure": 0.5}),
+         params(spec, v3="blur-dissolve", tail_over={"peakExposure": 0.5}),
          pr(("Soft Defocus", dict(progress=45, blurAmount=60)),
             ("Heavy Bokeh", dict(progress=50, blurAmount=170, bokehShape=1,
                                  highlightBoost=320)),
@@ -415,7 +559,7 @@ vec4 aurea_main(vec2 uv) {
 """
     emit("clock-wipe", "Uni.Clock Wipe", CAT,
          "Classic radial clock wipe with feathering and dual-clock mirror. "
-         + NEED_B, "Clock Wipe", VENDOR, params(spec),
+         + NEED_B, "Clock Wipe", VENDOR, params(spec, v3="clock-wipe"),
          pr(("Classic Sweep", dict(progress=45)),
             ("Dual Clock", dict(progress=50, mirror=True)),
             ("Dual Flipped", dict(progress=50, mirror=True, mirrorType=1)),
@@ -535,7 +679,7 @@ vec4 aurea_main(vec2 uv) {
 """
     emit("flash-dissolve", "Uni.Flash Dissolve", CAT,
          "Exposure flash dissolve peaking mid-transition with glow. "
-         + NEED_B, "Flash Dissolve", VENDOR, params(spec),
+         + NEED_B, "Flash Dissolve", VENDOR, params(spec, v3="flash-dissolve"),
          pr(("White Flash", dict(progress=50)),
             ("Soft Flash", dict(progress=50, flashBrightness=1.2,
                                 flashDuration=70, whiteCore=35)),
@@ -687,7 +831,7 @@ vec4 aurea_main(vec2 uv) {
 """
     emit("glitch-transition", "Uni.Glitch Transition", CAT,
          "Compressed-video glitch transition with blocks, RGB split and "
-         "slices. " + NEED_B, "Glitch Transition", VENDOR, params(spec),
+         "slices. " + NEED_B, "Glitch Transition", VENDOR, params(spec, v3="glitch-transition"),
          pr(("Broadcast Glitch", dict(progress=50)),
             ("Compression Melt", dict(progress=50, transStyle=1,
                                       compressionMax=92, pixelate=14)),
@@ -814,7 +958,7 @@ vec4 aurea_main(vec2 uv) {
 """
     emit("glow-dissolve", "Uni.Glow Dissolve", CAT,
          "Bloom glow dissolve: highlights flare as clips crossfade. "
-         + NEED_B, "Glow Dissolve", VENDOR, params(spec),
+         + NEED_B, "Glow Dissolve", VENDOR, params(spec, v3="glow-dissolve"),
          pr(("Warm Bloom", dict(progress=50)),
             ("Soft Halo", dict(progress=50, glowIntensity=90, glowRadius=140,
                                glowThresh=30)),
@@ -954,7 +1098,7 @@ vec4 aurea_main(vec2 uv) {
     emit("lens-transition", "Uni.Lens Transition", CAT,
          "Lens distortion warp transition with chromatic aberration and "
          "flare. " + NEED_B, "Lens Transition", VENDOR,
-         params(spec, tail_over={"edgeMode": 1}),
+         params(spec, v3="lens-transition", tail_over={"edgeMode": 1}),
          pr(("Barrel Warp", dict(progress=50)),
             ("Fisheye Punch", dict(progress=50, distortType=2,
                                    lensDistortion=110, zoomPunch=60)),
@@ -1090,7 +1234,7 @@ vec4 aurea_main(vec2 uv) {
 """
     emit("light-leaks-transition", "Uni.Light Leaks Transition", CAT,
          "Filmic light-leak transition with crash, beam and edge-burn "
-         "styles. " + NEED_B, "Light Leaks Transition", VENDOR, params(spec),
+         "styles. " + NEED_B, "Light Leaks Transition", VENDOR, params(spec, v3="light-leaks-transition"),
          pr(("Warm Crash", dict(progress=50)),
             ("Beam Wipe", dict(progress=50, leakStyle=1)),
             ("Edge Burn", dict(progress=50, leakStyle=2, intensity=160)),
@@ -1206,7 +1350,7 @@ vec4 aurea_main(vec2 uv) {
 """
     emit("mosaic-transition", "Uni.Color Mosaic Transition", CAT,
          "Colorful mosaic overlay and pixel-block switch between clips. "
-         + NEED_B, "Color Mosaic Transition", VENDOR, params(spec),
+         + NEED_B, "Color Mosaic Transition", VENDOR, params(spec, v3="mosaic-transition"),
          pr(("Sunset Mosaic", dict(progress=50, colorMap=4)),
             ("Neon Tiles", dict(progress=50, colorMap=1, mosaicScale=42)),
             ("Pastel Blocks", dict(progress=50, colorMap=2, mosaicScale=72)),
@@ -1324,7 +1468,7 @@ vec4 aurea_main(vec2 uv) {
 """
     emit("prism-transition", "Uni.Prism Transition", CAT,
          "Prism dispersion transition splitting clips into a spectrum. "
-         + NEED_B, "Prism Transition", VENDOR, params(spec),
+         + NEED_B, "Prism Transition", VENDOR, params(spec, v3="prism-transition"),
          pr(("Spectrum Split", dict(progress=50)),
             ("Radial Prism", dict(progress=50, radialMode=True)),
             ("Vertical Prism", dict(progress=50, direction=0)),
@@ -1455,7 +1599,7 @@ vec4 aurea_main(vec2 uv) {
     emit("ripple-transition", "Uni.Ripple Transition", CAT,
          "Water ripple transition with expanding rings and refraction. "
          + NEED_B, "Ripple Transition", VENDOR,
-         params(spec, tail_over={"edgeMode": 1}),
+         params(spec, v3="ripple-transition", tail_over={"edgeMode": 1}),
          pr(("Pond Ripple", dict(progress=50)),
             ("Shockwave Ring", dict(progress=50, rippleType=3,
                                     amplitude=55, rippleWidth=30)),
@@ -1588,7 +1732,7 @@ vec4 aurea_main(vec2 uv) {
 """
     emit("shape-wipe", "Uni.Shape Wipe", CAT,
          "Shape wipe growing a star, circle or rectangle with glowing "
-         "stroke. " + NEED_B, "Shape Wipe", VENDOR, params(spec),
+         "stroke. " + NEED_B, "Shape Wipe", VENDOR, params(spec, v3="shape-wipe"),
          pr(("Star Wipe", dict(progress=50)),
             ("Circle Iris", dict(progress=50, shape=1)),
             ("Square Wipe", dict(progress=50, shape=2, rotationSpeed=90)),
@@ -1725,7 +1869,7 @@ vec4 aurea_main(vec2 uv) {
     emit("spin-transition", "Uni.Spin Transition", CAT,
          "Spinning zoom transition with angular motion blur and trails. "
          + NEED_B, "Spin Transition", VENDOR,
-         params(spec, tail_over={"edgeMode": 1}),
+         params(spec, v3="spin-transition", tail_over={"edgeMode": 1}),
          pr(("Half Spin", dict(progress=50)),
             ("Full Spin", dict(progress=50, spinAmount=360, spinBlur=55)),
             ("Counter Spin", dict(progress=50, spinDirection=1)),
@@ -1868,7 +2012,7 @@ vec4 aurea_main(vec2 uv) {
 """
     emit("stripe-wipe", "Uni.Color Stripe", CAT,
          "Color stripe and blinds transition with staggered tiles. "
-         + NEED_B, "Color Stripe", VENDOR, params(spec),
+         + NEED_B, "Color Stripe", VENDOR, params(spec, v3="stripe-wipe"),
          pr(("Color Stripes", dict(progress=50)),
             ("Blinds Flip", dict(progress=50, stripeStyle=1, tiles=7)),
             ("Stagger Wipe", dict(progress=50, stripeStyle=2, tiles=14,
@@ -2003,7 +2147,7 @@ vec4 aurea_main(vec2 uv) {
     emit("swish-pan", "Uni.Swish Pan", CAT,
          "Fast camera swish pan with directional motion blur and exposure "
          "lift. " + NEED_B, "Swish Pan", VENDOR,
-         params(spec, tail_over={"edgeMode": 1}),
+         params(spec, v3="swish-pan", tail_over={"edgeMode": 1}),
          pr(("Pan Right", dict(progress=50)),
             ("Pan Left", dict(progress=50, direction=1)),
             ("Pan Down", dict(progress=50, direction=2)),
@@ -2170,7 +2314,7 @@ vec4 aurea_main(vec2 uv) {
 """
     emit("vhs-transition", "Uni.VHS Transition", CAT,
          "Recorded-over VHS transition with tracking errors and tape "
-         "noise. " + NEED_B, "VHS Transition", VENDOR, params(spec),
+         "noise. " + NEED_B, "VHS Transition", VENDOR, params(spec, v3="vhs-transition"),
          pr(("Bad Tracking", dict(progress=50)),
             ("Very Bad Tracking", dict(progress=50, noiseType=3,
                                        tapeNoise=130, tapeDistortion=320)),
@@ -2311,7 +2455,7 @@ vec4 aurea_main(vec2 uv) {
     emit("zoom-transition", "Uni.Zoom Transition", CAT,
          "Zoom through transition with radial blur and chromatic fringe. "
          + NEED_B, "Zoom Transition", VENDOR,
-         params(spec, tail_over={"edgeMode": 1, "peakExposure": 0.35}),
+         params(spec, v3="zoom-transition", tail_over={"edgeMode": 1, "peakExposure": 0.35}),
          pr(("Zoom In", dict(progress=50)),
             ("Zoom Out", dict(progress=50, zoomDirection=1)),
             ("Zoom Through", dict(progress=50, zoomDirection=2,

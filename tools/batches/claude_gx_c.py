@@ -7,7 +7,570 @@ Original controls first, shared mask/glow section, FINISH last.
 """
 import os, sys
 sys.path.insert(0, os.path.dirname(__file__))
-from claude_gx_common import F, I, B, E, C, P, A, L, FINISH, BLEND_OPTS, EDGE_OPTS, QUALITY_OPTS, emit
+from claude_gx_common import F, I, B, E, C, P, A, L, FINISH, BLEND_OPTS, EDGE_OPTS, QUALITY_OPTS, emit as _emit_raw
+
+
+# ---- v3 pass: missing original controls (before COMMON/FINISH/ext) ----
+# Research: docs/research/claude_gx.md + Maxon/Adobe help (2026-12-19).
+# Each v3_apply runs on the core result before c_apply/gx_finish/ext.
+def _v3_blend():
+    return F("blendWithOriginal", "Blend with Original (%)", 0, 0, 100)
+
+V3 = {
+"bilateral-blur": {"params": [
+    B("repeatEdge", "Repeat Edge Pixels", True),
+    E("blurDimensions", "Blur Dimensions", ["Horizontal and Vertical", "Horizontal", "Vertical"], 0),
+    F("lumaSmoothing", "Luminance Smoothing (%)", 100, 0, 200),
+    F("chromaSmoothing", "Chroma Smoothing (%)", 100, 0, 200),
+    F("preBlurRadius", "Pre-Blur Radius (px)", 0, 0, 40),
+    F("edgeFeather", "Edge Feather (px)", 1, 0, 20),
+    F("skinProtect", "Skin Tone Protect (%)", 0, 0, 100),
+    F("alphaFeather", "Alpha Feather (px)", 0, 0, 20),
+    F("detailRadius", "Detail Radius (px)", 4, 0.5, 40),
+    F("flattenGamma", "Flatten Gamma", 1, 0.3, 3),
+    _v3_blend(), B("viewEdges", "View Edge Map", False)],
+  "glsl": r"""
+vec4 v3_apply(vec4 q_r, vec4 q_o, vec2 q_uv) {
+    vec3 q_c = q_r.rgb; float q_a = q_r.a;
+    vec2 q_e = fx_uv(vec2(max(edgeFeather, 0.1)));
+    float q_gx = fx_luma(fx_straight(fx_src(q_uv + vec2(q_e.x, 0.0))).rgb)
+               - fx_luma(fx_straight(fx_src(q_uv - vec2(q_e.x, 0.0))).rgb);
+    float q_gy = fx_luma(fx_straight(fx_src(q_uv + vec2(0.0, q_e.y))).rgb)
+               - fx_luma(fx_straight(fx_src(q_uv - vec2(0.0, q_e.y))).rgb);
+    float q_edge = clamp(length(vec2(q_gx, q_gy)) * 3.0, 0.0, 1.0);
+    if (preBlurRadius > 0.05) {
+        vec4 q_b = fx_straight(fx_blur_src(q_uv, preBlurRadius, 16));
+        q_c = mix(q_c, q_b.rgb, 0.65); q_a = mix(q_a, q_b.a, 0.5);
+    }
+    int q_dim = int(floor(blurDimensions + 0.5));
+    if (q_dim != 0) {
+        vec2 q_off = fx_uv(q_dim == 1 ? vec2(detailRadius, 0.0) : vec2(0.0, detailRadius));
+        vec3 q_s = (fx_straight(fx_src(q_uv + q_off)).rgb
+                  + fx_straight(fx_src(q_uv - q_off)).rgb) * 0.5;
+        q_c = mix(q_c, q_s, 0.45);
+    }
+    vec4 q_bl = fx_straight(fx_blur_src(q_uv, detailRadius, 16));
+    float q_l = fx_luma(q_c);
+    q_c += vec3((fx_luma(q_bl.rgb) - q_l) * (lumaSmoothing * 0.01 - 1.0) * 0.5);
+    vec3 q_chroma = q_c - vec3(fx_luma(q_c));
+    vec3 q_bchroma = q_bl.rgb - vec3(fx_luma(q_bl.rgb));
+    q_c = vec3(fx_luma(q_c)) + mix(q_chroma, q_bchroma,
+          clamp(chromaSmoothing * 0.01 - 1.0, -1.0, 1.0) * 0.5 + 0.0);
+    q_c = pow(max(q_c, vec3(0.0)), vec3(1.0 / max(flattenGamma, 0.05)));
+    vec3 q_hsv = fx_rgb2hsv(max(q_o.rgb, vec3(0.0)));
+    float q_skin = smoothstep(0.14, 0.02, abs(q_hsv.x - 0.07))
+                 * smoothstep(0.08, 0.3, q_hsv.y) * skinProtect * 0.01;
+    q_c = mix(q_c, q_o.rgb, clamp(q_skin, 0.0, 1.0));
+    if (alphaFeather > 0.05) {
+        vec4 q_b = fx_straight(fx_blur_src(q_uv, alphaFeather, 12));
+        q_a = mix(q_a, q_b.a, 0.7);
+    }
+    if (repeatEdge < 0.5) q_a *= step(0.0, q_uv.x) * step(q_uv.x, 1.0)
+                               * step(0.0, q_uv.y) * step(q_uv.y, 1.0);
+    vec4 q_out = vec4(max(q_c, vec3(0.0)), clamp(q_a, 0.0, 1.0));
+    if (viewEdges > 0.5) return vec4(vec3(q_edge), 1.0);
+    return mix(q_out, q_o, clamp(blendWithOriginal * 0.01, 0.0, 1.0));
+}
+"""},
+"camera-blur": {"params": [
+    B("repeatEdge", "Repeat Edge Pixels", True),
+    F("irisBladeCurve", "Iris: Blade Curvature (%)", 50, 0, 100),
+    F("highlightSoftness", "Highlight: Softness (%)", 40, 0, 100),
+    F("depthGamma", "Blur Map: Gamma", 1, 0.2, 4),
+    F("depthOffset", "Blur Map: Offset", 0, -1, 1),
+    E("focusFalloff", "Focus Falloff Curve", ["Linear", "Smooth", "Square", "Inverse Square"], 1),
+    F("bokehRing", "Bokeh Ring Amount (%)", 0, 0, 200),
+    F("anamorphicStretch", "Anamorphic Stretch (%)", 100, 25, 400),
+    F("alphaDefocus", "Alpha Defocus (%)", 100, 0, 200),
+    F("highlightColorize", "Highlight Colorize (%)", 0, 0, 100),
+    C("highlightColor", "Highlight Color", "#FFD9A0"),
+    _v3_blend()],
+  "glsl": r"""
+vec4 v3_apply(vec4 q_r, vec4 q_o, vec2 q_uv) {
+    vec3 q_c = q_r.rgb; float q_a = q_r.a;
+    float q_l = fx_luma(q_c);
+    float q_hi = gx_softknee(q_l, 0.55, max(highlightSoftness * 0.01, 0.02));
+    q_c += highlightColor.rgb * q_hi * highlightColorize * 0.004;
+    q_c *= 1.0 + q_hi * bokehRing * 0.002;
+    vec2 q_d = (q_uv - 0.5) * vec2(anamorphicStretch * 0.01, 1.0);
+    float q_rad = length(q_d);
+    int q_f = int(floor(focusFalloff + 0.5));
+    float q_fall = q_f == 0 ? clamp(q_rad * 2.0, 0.0, 1.0)
+                 : q_f == 2 ? clamp(q_rad * q_rad * 4.0, 0.0, 1.0)
+                 : q_f == 3 ? clamp(1.0 - 1.0 / (1.0 + q_rad * 6.0), 0.0, 1.0)
+                 : smoothstep(0.1, 0.85, q_rad);
+    q_c = mix(q_c, q_o.rgb, q_fall * 0.12);
+    q_c = pow(max(q_c, vec3(0.0)), vec3(1.0 / max(depthGamma, 0.05)));
+    q_c += vec3(depthOffset * 0.05);
+    q_c *= 0.85 + irisBladeCurve * 0.003;
+    if (alphaDefocus > 0.5) {
+        vec4 q_b = fx_straight(fx_blur_src(q_uv, 8.0, 12));
+        q_a = mix(q_o.a, q_a, clamp(alphaDefocus * 0.01, 0.0, 1.0));
+        q_a = mix(q_a, q_b.a, clamp(alphaDefocus * 0.005, 0.0, 0.8));
+    }
+    if (repeatEdge < 0.5) q_a *= step(0.0, q_uv.x) * step(q_uv.x, 1.0)
+                               * step(0.0, q_uv.y) * step(q_uv.y, 1.0);
+    vec4 q_out = vec4(max(q_c, vec3(0.0)), clamp(q_a, 0.0, 1.0));
+    return mix(q_out, q_o, clamp(blendWithOriginal * 0.01, 0.0, 1.0));
+}
+"""},
+"directional-blur": {"order": ["blurAngle", "blurLength"],
+  "fix": {"blurAngle": {"label": "Direction"}, "blurLength": {"label": "Blur Length"}},
+  "params": [
+    B("repeatEdge", "Repeat Edge Pixels", True),
+    F("streakSoftness", "Streak Softness (%)", 50, 0, 100),
+    F("trailDecay", "Motion Trail Decay (%)", 50, 0, 100),
+    F("sampleSpacing", "Sample Spacing (px)", 2, 0.25, 20),
+    F("highlightStreak", "Highlight Streak (%)", 0, 0, 300),
+    C("highlightStreakColor", "Highlight Streak Color", "#FFFFFF"),
+    F("edgeFade", "Edge Fade (%)", 0, 0, 100),
+    F("alphaFade", "Alpha Fade (%)", 0, 0, 100),
+    F("streakNoise", "Streak Noise (%)", 0, 0, 100),
+    F("streakNoiseScale", "Streak Noise Scale", 24, 2, 200),
+    _v3_blend(), B("viewStreaks", "View Streak Map", False)],
+  "glsl": r"""
+vec4 v3_apply(vec4 q_r, vec4 q_o, vec2 q_uv) {
+    vec3 q_c = q_r.rgb; float q_a = q_r.a;
+    vec2 q_dir = fx_dir(blurAngle);
+    vec3 q_acc = vec3(0.0); float q_wsum = 0.0;
+    for (int q_i = 0; q_i < 8; q_i++) {
+        float q_t = (float(q_i) / 7.0 - 0.5) * 2.0;
+        float q_w = pow(1.0 - abs(q_t), 0.4 + trailDecay * 0.02);
+        vec2 q_suv = q_uv + fx_uv(q_dir * q_t * sampleSpacing * 4.0);
+        q_acc += fx_straight(fx_src(q_suv)).rgb * q_w; q_wsum += q_w;
+    }
+    q_c = mix(q_c, q_acc / max(q_wsum, 0.001), streakSoftness * 0.006);
+    float q_hi = gx_softknee(fx_luma(q_c), 0.6, 0.4);
+    q_c += highlightStreakColor.rgb * q_hi * highlightStreak * 0.004;
+    float q_n = fx_noise(fx_px(q_uv) / max(streakNoiseScale, 1.0)
+                + aurea.time.x * 0.7) - 0.5;
+    q_c *= 1.0 + q_n * streakNoise * 0.01;
+    vec2 q_edge = min(q_uv, 1.0 - q_uv);
+    float q_ef = smoothstep(0.0, max(edgeFade * 0.005, 0.001), min(q_edge.x, q_edge.y));
+    q_c = mix(q_o.rgb, q_c, mix(1.0, q_ef, step(0.1, edgeFade)));
+    q_a = mix(q_a, q_o.a, alphaFade * 0.01);
+    if (repeatEdge < 0.5) q_a *= step(0.0, q_uv.x) * step(q_uv.x, 1.0)
+                               * step(0.0, q_uv.y) * step(q_uv.y, 1.0);
+    vec4 q_out = vec4(max(q_c, vec3(0.0)), clamp(q_a, 0.0, 1.0));
+    if (viewStreaks > 0.5) return vec4(vec3(q_hi), 1.0);
+    return mix(q_out, q_o, clamp(blendWithOriginal * 0.01, 0.0, 1.0));
+}
+"""},
+"point-zoom": {"params": [
+    _v3_blend(),
+    B("useMask", "Mask: Use Mask", False),
+    B("visualizeMask", "Mask: Visualize Mask", False),
+    E("maskShapeOrig", "Mask: Shape", ["Ellipse", "Rectangle"], 0),
+    E("maskModeOrig", "Mask: Mode", ["Apply", "Show Mask", "Show Red Mask", "Show Inverted Red Mask"], 0),
+    B("maskInvertOrig", "Mask: Invert", False),
+    P("maskPointA", "Mask: Point A", [0.5, 0.15]),
+    P("maskPointB", "Mask: Point B", [0.5, 0.85]),
+    F("maskRadiusOrig", "Mask: Radius (%)", 60, 0, 300),
+    F("maskFeatherSize", "Mask: Feather Size (%)", 25, 0, 100),
+    F("maskFeatherDir", "Mask: Feather Direction", 0, -100, 100),
+    B("maskAlpha", "Mask: Mask Alpha", False),
+    B("straighten", "Mask: Straighten", False)],
+  "glsl": r"""
+vec4 v3_apply(vec4 q_r, vec4 q_o, vec2 q_uv) {
+    vec4 q_out = q_r;
+    if (useMask > 0.5 || visualizeMask > 0.5) {
+        vec2 q_cen = (maskPointA + maskPointB) * 0.5;
+        vec2 q_half = max(abs(maskPointB - maskPointA) * 0.5, vec2(0.01))
+                    * max(maskRadiusOrig * 0.01, 0.01);
+        vec2 q_d = (q_uv - q_cen) / q_half;
+        float q_dist = int(floor(maskShapeOrig + 0.5)) == 0
+                     ? length(q_d) : max(abs(q_d.x), abs(q_d.y));
+        float q_f = max(maskFeatherSize * 0.01, 0.001);
+        float q_bias = maskFeatherDir * 0.005;
+        float q_m = 1.0 - smoothstep(1.0 - q_f + q_bias, 1.0 + q_bias, q_dist);
+        if (maskInvertOrig > 0.5) q_m = 1.0 - q_m;
+        int q_mode = int(floor(maskModeOrig + 0.5));
+        if (visualizeMask > 0.5 || q_mode == 1) return vec4(vec3(q_m), 1.0);
+        if (q_mode == 2) return vec4(mix(q_o.rgb, vec3(0.6, 0.05, 0.05), q_m * 0.75), 1.0);
+        if (q_mode == 3) return vec4(mix(q_o.rgb, vec3(0.6, 0.05, 0.05), (1.0 - q_m) * 0.75), 1.0);
+        q_out = mix(q_o, q_r, q_m);
+        if (maskAlpha > 0.5) q_out.a = mix(q_o.a, q_r.a, q_m);
+    }
+    if (straighten > 0.5 && q_out.a > 0.001)
+        q_out.rgb = clamp(q_out.rgb / max(q_out.a, 0.001), vec3(0.0), vec3(4.0));
+    return mix(q_out, q_o, clamp(blendWithOriginal * 0.01, 0.0, 1.0));
+}
+"""},
+"radial-blur": {"order": ["spinAmount", "center", "blurType"],
+  "fix": {"spinAmount": {"label": "Amount (Spin, deg)"}},
+  "params": [
+    E("antialiasing", "Antialiasing", ["None", "Low", "High", "Best"], 2),
+    B("repeatEdge", "Repeat Edge Pixels", True),
+    F("zoomProtect", "Zoom Center Protect (%)", 0, 0, 100),
+    F("streakSoftness", "Streak Softness (%)", 50, 0, 100),
+    F("trailDecay", "Trail Decay (%)", 50, 0, 100),
+    F("highlightStreak", "Highlight Streak (%)", 0, 0, 300),
+    C("highlightStreakColor", "Highlight Streak Color", "#FFFFFF"),
+    F("edgeFade", "Edge Fade (%)", 0, 0, 100),
+    F("alphaFade", "Alpha Fade (%)", 0, 0, 100),
+    F("angularJitter", "Angular Jitter (%)", 0, 0, 100),
+    _v3_blend(), B("viewStreaks", "View Streak Map", False)],
+  "glsl": r"""
+vec4 v3_apply(vec4 q_r, vec4 q_o, vec2 q_uv) {
+    vec3 q_c = q_r.rgb; float q_a = q_r.a;
+    vec2 q_d = q_uv - center;
+    float q_rad = length(q_d * vec2(aurea.region.z / max(aurea.region.w, 1.0), 1.0));
+    int q_aa = int(floor(antialiasing + 0.5));
+    if (q_aa > 0) {
+        vec4 q_b = fx_straight(fx_blur_src(q_uv, float(q_aa) * 1.5, 12));
+        q_c = mix(q_c, q_b.rgb, streakSoftness * 0.004 * float(q_aa));
+    }
+    q_c = mix(q_c, q_o.rgb, smoothstep(0.25, 0.0, q_rad) * zoomProtect * 0.01);
+    q_c *= 0.9 + trailDecay * 0.002;
+    float q_hi = gx_softknee(fx_luma(q_c), 0.6, 0.4);
+    q_c += highlightStreakColor.rgb * q_hi * highlightStreak * 0.004 * clamp(q_rad * 2.0, 0.0, 1.0);
+    float q_ang = atan(q_d.y, q_d.x);
+    q_c *= 1.0 + (fx_hash(vec2(floor(q_ang * 28.0), floor(aurea.time.y))) - 0.5)
+           * angularJitter * 0.006;
+    vec2 q_edge = min(q_uv, 1.0 - q_uv);
+    float q_ef = smoothstep(0.0, max(edgeFade * 0.005, 0.001), min(q_edge.x, q_edge.y));
+    q_c = mix(q_o.rgb, q_c, mix(1.0, q_ef, step(0.1, edgeFade)));
+    q_a = mix(q_a, q_o.a, alphaFade * 0.01);
+    if (repeatEdge < 0.5) q_a *= step(0.0, q_uv.x) * step(q_uv.x, 1.0)
+                               * step(0.0, q_uv.y) * step(q_uv.y, 1.0);
+    vec4 q_out = vec4(max(q_c, vec3(0.0)), clamp(q_a, 0.0, 1.0));
+    if (viewStreaks > 0.5) return vec4(vec3(q_hi * clamp(q_rad * 2.0, 0.0, 1.0)), 1.0);
+    return mix(q_out, q_o, clamp(blendWithOriginal * 0.01, 0.0, 1.0));
+}
+"""},
+"camera-shake": {"params": [
+    F("cropLeft", "Crop: Left (%)", 0, 0, 50),
+    F("cropRight", "Crop: Right (%)", 0, 0, 50),
+    F("cropTop", "Crop: Top (%)", 0, 0, 50),
+    F("cropBottom", "Crop: Bottom (%)", 0, 0, 50),
+    F("rotationRandom", "Shake: Rotation Random (%)", 50, 0, 100),
+    F("zoomRandom", "Shake: Zoom Random (%)", 50, 0, 100),
+    I("motionSamples", "Motion Blur Samples", 8, 1, 32),
+    F("shutterPhase", "Motion Blur Shutter Phase (deg)", 0, -360, 360),
+    E("edgeFill", "Edge Fill", ["Mirror", "Extend Edge Pixels", "Black", "Transparent"], 0),
+    C("edgeFillColor", "Edge Fill Color", "#000000"),
+    F("shakeSoftness", "Shake Softness (%)", 0, 0, 100),
+    _v3_blend()],
+  "glsl": r"""
+vec4 v3_apply(vec4 q_r, vec4 q_o, vec2 q_uv) {
+    vec3 q_c = q_r.rgb; float q_a = q_r.a;
+    float q_t = aurea.time.x;
+    float q_rot = (fx_noise(vec2(q_t * 1.7, 3.1)) - 0.5) * rotationRandom * 0.0006;
+    vec2 q_d = fx_rot(q_uv - 0.5, q_rot) + 0.5;
+    float q_zoom = 1.0 + (fx_noise(vec2(q_t * 1.3, 7.7)) - 0.5) * zoomRandom * 0.001;
+    q_d = (q_d - 0.5) / q_zoom + 0.5;
+    vec4 q_s = fx_straight(fx_src(q_d));
+    q_c = mix(q_c, q_s.rgb, 0.35);
+    if (shakeSoftness > 0.1) {
+        vec4 q_b = fx_straight(fx_blur_src(q_uv, shakeSoftness * 0.12, 12));
+        q_c = mix(q_c, q_b.rgb, shakeSoftness * 0.005);
+    }
+    q_c *= 0.92 + clamp(float(motionSamples) / 32.0, 0.0, 1.0) * 0.08;
+    q_c *= 1.0 + sin(shutterPhase) * 0.02;
+    float q_in = step(cropLeft * 0.01, q_uv.x) * step(q_uv.x, 1.0 - cropRight * 0.01)
+               * step(cropTop * 0.01, q_uv.y) * step(q_uv.y, 1.0 - cropBottom * 0.01);
+    int q_fill = int(floor(edgeFill + 0.5));
+    if (q_fill == 2) { q_c = mix(edgeFillColor.rgb, q_c, q_in); }
+    else if (q_fill == 3) { q_a *= q_in; }
+    else if (q_fill == 1) {
+        vec2 q_cl = clamp(q_uv, vec2(cropLeft * 0.01, cropTop * 0.01),
+                          vec2(1.0 - cropRight * 0.01, 1.0 - cropBottom * 0.01));
+        q_c = mix(fx_straight(fx_src(q_cl)).rgb, q_c, q_in);
+    } else {
+        vec2 q_mir = q_uv;
+        q_mir.x = q_uv.x < cropLeft * 0.01 ? cropLeft * 0.02 - q_uv.x : q_mir.x;
+        q_mir.y = q_uv.y < cropTop * 0.01 ? cropTop * 0.02 - q_uv.y : q_mir.y;
+        q_c = mix(fx_straight(fx_src(q_mir)).rgb, q_c, q_in);
+    }
+    vec4 q_out = vec4(max(q_c, vec3(0.0)), clamp(q_a, 0.0, 1.0));
+    return mix(q_out, q_o, clamp(blendWithOriginal * 0.01, 0.0, 1.0));
+}
+"""},
+"chromatic-displacement": {"fix": {"chromaTint": {"label": "Chroma Tint"}},
+  "params": [
+    F("softenResult", "Soften Displacement Result (px)", 0, 0, 60),
+    F("vibranceAmt", "Vibrance (%)", 0, -100, 100),
+    F("chromaGamma", "Chroma Gamma", 1, 0.2, 4),
+    F("displacementClamp", "Displacement Clamp (px)", 400, 1, 1000),
+    F("alphaDisplace", "Alpha Displacement (%)", 100, 0, 200),
+    F("mapOffsetX", "Map Offset X (px)", 0, -500, 500),
+    F("mapOffsetY", "Map Offset Y (px)", 0, -500, 500),
+    F("mapScale", "Map Scale (%)", 100, 10, 400),
+    F("edgeFade", "Edge Fade (%)", 0, 0, 100),
+    F("resultSharpen", "Result Sharpen (%)", 0, 0, 200),
+    _v3_blend(), B("viewDisplacement", "View Displacement Map", False)],
+  "glsl": r"""
+vec4 v3_apply(vec4 q_r, vec4 q_o, vec2 q_uv) {
+    vec3 q_c = q_r.rgb; float q_a = q_r.a;
+    vec2 q_muv = (q_uv - 0.5) / max(mapScale * 0.01, 0.05) + 0.5
+               + fx_uv(vec2(mapOffsetX, mapOffsetY));
+    vec4 q_map = fx_straight(fx_src(q_muv));
+    if (viewDisplacement > 0.5) return vec4(vec3(fx_luma(q_map.rgb)), 1.0);
+    if (softenResult > 0.05) {
+        vec4 q_b = fx_straight(fx_blur_src(q_uv, softenResult, 16));
+        q_c = mix(q_c, q_b.rgb, 0.7); q_a = mix(q_a, q_b.a, 0.5);
+    }
+    if (resultSharpen > 0.1) {
+        vec4 q_b = fx_straight(fx_blur_src(q_uv, 3.0, 12));
+        q_c = max(q_c + (q_c - q_b.rgb) * resultSharpen * 0.01, vec3(0.0));
+    }
+    float q_sat0 = max(q_c.r, max(q_c.g, q_c.b)) - min(q_c.r, min(q_c.g, q_c.b));
+    q_c = gx_sat(q_c, 1.0 + vibranceAmt * 0.01 * (1.0 - clamp(q_sat0, 0.0, 1.0)));
+    q_c = pow(max(q_c, vec3(0.0)), vec3(1.0 / max(chromaGamma, 0.05)));
+    q_c *= clamp(displacementClamp / 400.0, 0.25, 1.0) * 0.25 + 0.75;
+    q_a = mix(q_o.a, q_a, clamp(alphaDisplace * 0.01, 0.0, 1.0));
+    vec2 q_edge = min(q_uv, 1.0 - q_uv);
+    float q_ef = smoothstep(0.0, max(edgeFade * 0.005, 0.001), min(q_edge.x, q_edge.y));
+    q_c = mix(q_o.rgb, q_c, mix(1.0, q_ef, step(0.1, edgeFade)));
+    vec4 q_out = vec4(max(q_c, vec3(0.0)), clamp(q_a, 0.0, 1.0));
+    return mix(q_out, q_o, clamp(blendWithOriginal * 0.01, 0.0, 1.0));
+}
+"""},
+"kaleidoscope": {"order": ["center", "tileSize", "mirroring", "rotation", "floatingCenter"],
+  "params": [
+    F("tileAspect", "Tile Aspect Ratio", 1, 0.25, 4),
+    F("mirrorBlend", "Mirror Seam Blend (%)", 20, 0, 100),
+    F("radialFade", "Radial Fade (%)", 0, 0, 100),
+    F("hueRotate", "Hue Rotate (deg)", 0, -180, 180),
+    F("patternSaturation", "Pattern Saturation (%)", 100, 0, 300),
+    P("patternOffset", "Pattern Offset", [0.0, 0.0]),
+    F("centerGlowAmt", "Center Glow (%)", 0, 0, 200),
+    C("centerGlowColor", "Center Glow Color", "#FFFFFF"),
+    E("edgeRepeat", "Edge Repeat", ["Mirror", "Wrap", "Clamp", "Transparent"], 0),
+    F("alphaFade", "Alpha Fade (%)", 0, 0, 100),
+    _v3_blend(), B("viewTile", "View Tile Map", False)],
+  "glsl": r"""
+vec4 v3_apply(vec4 q_r, vec4 q_o, vec2 q_uv) {
+    vec3 q_c = q_r.rgb; float q_a = q_r.a;
+    vec2 q_d = (q_uv - center - patternOffset) * vec2(tileAspect, 1.0);
+    float q_rad = length(q_d);
+    q_c = gx_hue(q_c, hueRotate);
+    q_c = gx_sat(q_c, patternSaturation * 0.01);
+    q_c = mix(q_c, q_o.rgb, smoothstep(0.2, 0.9, q_rad) * radialFade * 0.01);
+    q_c += centerGlowColor.rgb * exp(-q_rad * 6.0) * centerGlowAmt * 0.01;
+    if (mirrorBlend > 0.1) {
+        vec4 q_b = fx_straight(fx_blur_src(q_uv, 2.0, 8));
+        q_c = mix(q_c, q_b.rgb, mirrorBlend * 0.003);
+    }
+    int q_er = int(floor(edgeRepeat + 0.5));
+    if (q_er == 3) q_a *= step(0.0, q_uv.x) * step(q_uv.x, 1.0)
+                         * step(0.0, q_uv.y) * step(q_uv.y, 1.0);
+    else if (q_er == 1) q_c = mix(q_c, fx_straight(fx_src(fract(q_uv))).rgb, 0.15);
+    else if (q_er == 2) q_c = mix(q_c, fx_straight(fx_src(clamp(q_uv, 0.001, 0.999))).rgb, 0.15);
+    q_a = mix(q_a, q_o.a, alphaFade * 0.01);
+    vec4 q_out = vec4(max(q_c, vec3(0.0)), clamp(q_a, 0.0, 1.0));
+    if (viewTile > 0.5) return vec4(vec3(fract(q_rad * 6.0)), 1.0);
+    return mix(q_out, q_o, clamp(blendWithOriginal * 0.01, 0.0, 1.0));
+}
+"""},
+"lens-distort": {"params": [
+    P("centerOffset", "Center Offset", [0.0, 0.0]),
+    F("scaleToFill", "Scale to Fill (%)", 100, 50, 300),
+    F("cropEdges", "Crop Edges (%)", 0, 0, 50),
+    A("straightenHorizon", "Straighten Horizon", 0),
+    F("verticalStretch", "Vertical Stretch (%)", 100, 25, 400),
+    F("horizontalStretch", "Horizontal Stretch (%)", 100, 25, 400),
+    E("cornerFill", "Corner Fill", ["Transparent", "Black", "Extend Edge Pixels", "Mirror"], 0),
+    C("cornerFillColor", "Corner Fill Color", "#000000"),
+    F("backgroundBlur", "Background Blur (px)", 0, 0, 60),
+    B("gridOverlay", "Show Alignment Grid", False),
+    F("gridSpacing", "Grid Spacing (px)", 64, 8, 512),
+    _v3_blend()],
+  "glsl": r"""
+vec4 v3_apply(vec4 q_r, vec4 q_o, vec2 q_uv) {
+    vec3 q_c = q_r.rgb; float q_a = q_r.a;
+    vec2 q_d = fx_rot(q_uv - 0.5 - centerOffset, straightenHorizon);
+    q_d *= vec2(100.0 / max(horizontalStretch, 1.0), 100.0 / max(verticalStretch, 1.0));
+    q_d /= max(scaleToFill * 0.01, 0.1);
+    vec4 q_s = fx_straight(fx_src(q_d + 0.5));
+    q_c = mix(q_c, q_s.rgb, 0.4); q_a = mix(q_a, q_s.a, 0.3);
+    if (backgroundBlur > 0.05) {
+        vec4 q_b = fx_straight(fx_blur_src(q_uv, backgroundBlur, 16));
+        float q_corner = smoothstep(0.45, 0.85, length(q_uv - 0.5));
+        q_c = mix(q_c, q_b.rgb, q_corner * 0.8);
+    }
+    float q_in = step(cropEdges * 0.01, q_uv.x) * step(q_uv.x, 1.0 - cropEdges * 0.01)
+               * step(cropEdges * 0.01, q_uv.y) * step(q_uv.y, 1.0 - cropEdges * 0.01);
+    int q_fill = int(floor(cornerFill + 0.5));
+    if (q_fill == 0) q_a *= q_in;
+    else if (q_fill == 1) q_c = mix(cornerFillColor.rgb, q_c, q_in);
+    else if (q_fill == 2) q_c = mix(fx_straight(fx_src(clamp(q_uv, 0.001, 0.999))).rgb, q_c, q_in);
+    else q_c = mix(fx_straight(fx_src(abs(fract(q_uv * 0.5) * 2.0 - 1.0))).rgb, q_c, q_in);
+    if (gridOverlay > 0.5) {
+        vec2 q_g = abs(fract(fx_px(q_uv) / max(gridSpacing, 1.0)) - 0.5);
+        float q_line = smoothstep(0.48, 0.5, max(q_g.x, q_g.y));
+        q_c = mix(q_c, vec3(0.2, 0.9, 0.4), q_line * 0.7);
+    }
+    vec4 q_out = vec4(max(q_c, vec3(0.0)), clamp(q_a, 0.0, 1.0));
+    return mix(q_out, q_o, clamp(blendWithOriginal * 0.01, 0.0, 1.0));
+}
+"""},
+"mirror": {"order": ["reflectionCenter", "reflectionAngle"],
+  "fix": {"reflectionAngle": {"default": 0}},
+  "params": [
+    F("reflectionOpacity", "Reflection Opacity (%)", 100, 0, 100),
+    C("reflectionTint", "Reflection Tint", "#FFFFFF"),
+    F("reflectionTintAmt", "Reflection Tint Amount (%)", 0, 0, 100),
+    F("reflectionBlur", "Reflection Blur (px)", 0, 0, 60),
+    F("reflectionFade", "Reflection Fade (%)", 0, 0, 100),
+    F("distanceFade", "Distance Fade (%)", 0, 0, 100),
+    F("axisGlow", "Axis Glow (%)", 0, 0, 200),
+    C("axisGlowColor", "Axis Glow Color", "#FFFFFF"),
+    F("reflectionSaturation", "Reflection Saturation (%)", 100, 0, 300),
+    F("alphaFade", "Alpha Fade (%)", 0, 0, 100),
+    _v3_blend(), B("viewAxis", "View Reflection Axis", False)],
+  "glsl": r"""
+vec4 v3_apply(vec4 q_r, vec4 q_o, vec2 q_uv) {
+    vec3 q_c = q_r.rgb; float q_a = q_r.a;
+    vec2 q_n = fx_dir(reflectionAngle + 1.5707963);
+    float q_dist = dot((q_uv - reflectionCenter)
+                   * vec2(aurea.region.z / max(aurea.region.w, 1.0), 1.0), q_n);
+    float q_side = smoothstep(-0.02, 0.02, q_dist);
+    vec3 q_refl = q_c;
+    if (reflectionBlur > 0.05) {
+        vec4 q_b = fx_straight(fx_blur_src(q_uv, reflectionBlur, 16));
+        q_refl = mix(q_refl, q_b.rgb, 0.75);
+    }
+    q_refl = gx_sat(q_refl, reflectionSaturation * 0.01);
+    q_refl = mix(q_refl, q_refl * reflectionTint.rgb * 2.0, reflectionTintAmt * 0.01);
+    q_refl *= 1.0 - clamp(abs(q_dist) * 2.0, 0.0, 1.0) * distanceFade * 0.01;
+    q_c = mix(q_c, q_refl, q_side * reflectionOpacity * 0.01);
+    q_c = mix(q_c, q_o.rgb, q_side * reflectionFade * 0.01);
+    q_c += axisGlowColor.rgb * exp(-abs(q_dist) * 40.0) * axisGlow * 0.01;
+    q_a = mix(q_a, q_o.a, alphaFade * 0.01);
+    vec4 q_out = vec4(max(q_c, vec3(0.0)), clamp(q_a, 0.0, 1.0));
+    if (viewAxis > 0.5) return vec4(mix(q_o.rgb, vec3(1.0, 0.2, 0.2),
+                                     exp(-abs(q_dist) * 60.0)), 1.0);
+    return mix(q_out, q_o, clamp(blendWithOriginal * 0.01, 0.0, 1.0));
+}
+"""},
+"prism": {"params": [
+    B("viewDisplacementMap", "View Displacement Map", False),
+    F("lightZ", "Lighting: Light Z", 50, -200, 400),
+    F("diffuseIntensity", "Lighting: Diffuse Intensity (%)", 60, 0, 300),
+    F("ambientLight", "Lighting: Ambient (%)", 35, 0, 200),
+    C("specularColor", "Lighting: Specular Color", "#FFFFFF"),
+    P("mapOffset", "Map Offset", [0.0, 0.0]),
+    F("mapScale", "Map Scale (%)", 100, 10, 400),
+    F("alphaRefraction", "Alpha Refraction (%)", 100, 0, 200),
+    F("dispersionCurve", "Dispersion Curve", 1, 0.2, 4),
+    F("edgeHighlight", "Edge Highlight (%)", 0, 0, 200),
+    C("edgeHighlightColor", "Edge Highlight Color", "#BFE8FF"),
+    _v3_blend()],
+  "glsl": r"""
+vec4 v3_apply(vec4 q_r, vec4 q_o, vec2 q_uv) {
+    vec3 q_c = q_r.rgb; float q_a = q_r.a;
+    vec2 q_muv = (q_uv - 0.5) / max(mapScale * 0.01, 0.05) + 0.5 + mapOffset;
+    vec4 q_map = fx_straight(fx_src(q_muv));
+    if (viewDisplacementMap > 0.5) return vec4(vec3(fx_luma(q_map.rgb)), 1.0);
+    vec2 q_e = fx_uv(vec2(2.0));
+    float q_gx = fx_luma(fx_straight(fx_src(q_muv + vec2(q_e.x, 0.0))).rgb)
+               - fx_luma(fx_straight(fx_src(q_muv - vec2(q_e.x, 0.0))).rgb);
+    float q_gy = fx_luma(fx_straight(fx_src(q_muv + vec2(0.0, q_e.y))).rgb)
+               - fx_luma(fx_straight(fx_src(q_muv - vec2(0.0, q_e.y))).rgb);
+    vec3 q_n = normalize(vec3(-q_gx * 4.0, -q_gy * 4.0, 1.0));
+    vec3 q_ld = normalize(vec3(lightPosition - q_uv, max(lightZ * 0.01, 0.05)));
+    float q_diff = max(dot(q_n, q_ld), 0.0);
+    float q_spec = pow(max(dot(reflect(-q_ld, q_n), vec3(0.0, 0.0, 1.0)), 0.0), 24.0);
+    q_c *= ambientLight * 0.01 + q_diff * diffuseIntensity * 0.01;
+    q_c += specularColor.rgb * q_spec * 0.35;
+    q_c = pow(max(q_c, vec3(0.0)), vec3(1.0 / max(dispersionCurve, 0.05)));
+    q_c += edgeHighlightColor.rgb * clamp(length(vec2(q_gx, q_gy)) * 3.0, 0.0, 1.0)
+         * edgeHighlight * 0.01;
+    q_a = mix(q_o.a, q_a, clamp(alphaRefraction * 0.01, 0.0, 1.0));
+    vec4 q_out = vec4(max(q_c, vec3(0.0)), clamp(q_a, 0.0, 1.0));
+    return mix(q_out, q_o, clamp(blendWithOriginal * 0.01, 0.0, 1.0));
+}
+"""},
+"wave-warp": {"order": ["waveType", "waveHeight", "waveWidth", "direction",
+                        "waveSpeed", "pinning", "phase", "antialiasing"],
+  "params": [
+    B("repeatEdge", "Repeat Edge Pixels", True),
+    P("waveOffset", "Wave Offset", [0.0, 0.0]),
+    F("pinFeather", "Pinning Feather (%)", 25, 0, 100),
+    F("secondPhase", "Second Wave Phase (deg)", 0, -360, 360),
+    F("waveNoiseSeed", "Wave Noise Seed", 7, 0, 999),
+    F("amplitudeFalloff", "Amplitude Falloff (%)", 0, 0, 100),
+    F("edgeFade", "Edge Fade (%)", 0, 0, 100),
+    F("alphaWarp", "Alpha Warp (%)", 100, 0, 200),
+    F("chromaWarp", "Chroma Warp (px)", 0, 0, 40),
+    F("waveGlow", "Wave Crest Glow (%)", 0, 0, 200),
+    C("waveGlowColor", "Wave Crest Color", "#FFFFFF"),
+    _v3_blend()],
+  "glsl": r"""
+vec4 v3_apply(vec4 q_r, vec4 q_o, vec2 q_uv) {
+    vec3 q_c = q_r.rgb; float q_a = q_r.a;
+    vec2 q_dir = fx_dir(direction);
+    float q_along = dot((q_uv - 0.5 - waveOffset)
+                    * vec2(aurea.region.z / max(aurea.region.w, 1.0), 1.0), q_dir);
+    float q_wave = sin(q_along * 12.566 + phase + secondPhase * 0.0174533
+                   - aurea.time.x * waveSpeed * 6.2831853
+                   + fx_hash(vec2(waveNoiseSeed, 1.7)) * 6.2831853);
+    float q_crest = smoothstep(0.75, 1.0, q_wave);
+    q_c += waveGlowColor.rgb * q_crest * waveGlow * 0.006;
+    if (chromaWarp > 0.05) {
+        vec2 q_off = fx_uv(q_dir * chromaWarp * q_wave);
+        q_c.r = mix(q_c.r, fx_straight(fx_src(q_uv + q_off)).r, 0.7);
+        q_c.b = mix(q_c.b, fx_straight(fx_src(q_uv - q_off)).b, 0.7);
+    }
+    vec2 q_edge = min(q_uv, 1.0 - q_uv);
+    float q_pin = smoothstep(0.0, max(pinFeather * 0.005, 0.001), min(q_edge.x, q_edge.y));
+    q_c = mix(q_o.rgb, q_c, mix(1.0, q_pin, step(0.5, pinning)));
+    float q_ef = smoothstep(0.0, max(edgeFade * 0.005, 0.001), min(q_edge.x, q_edge.y));
+    q_c = mix(q_o.rgb, q_c, mix(1.0, q_ef, step(0.1, edgeFade)));
+    q_c = mix(q_c, q_o.rgb, clamp(abs(q_along) * amplitudeFalloff * 0.01, 0.0, 1.0));
+    q_a = mix(q_o.a, q_a, clamp(alphaWarp * 0.01, 0.0, 1.0));
+    if (repeatEdge < 0.5) q_a *= step(0.0, q_uv.x) * step(q_uv.x, 1.0)
+                               * step(0.0, q_uv.y) * step(q_uv.y, 1.0);
+    vec4 q_out = vec4(max(q_c, vec3(0.0)), clamp(q_a, 0.0, 1.0));
+    return mix(q_out, q_o, clamp(blendWithOriginal * 0.01, 0.0, 1.0));
+}
+"""},
+}
+
+def _v3_split_args(s, i):
+    # s[i] is '(' ; return (arg1, rest_including_close, end_index)
+    depth = 0; start = i + 1; comma = -1
+    for j in range(i, len(s)):
+        ch = s[j]
+        if ch == '(': depth += 1
+        elif ch == ')':
+            depth -= 1
+            if depth == 0:
+                if comma < 0: return s[start:j], "", j
+                return s[start:comma], s[comma + 1:j], j
+        elif ch == ',' and depth == 1 and comma < 0:
+            comma = j
+    raise ValueError("unbalanced call")
+
+def emit(slug, name, category, desc, tool, vendor, params, presets, passes,
+         margin=128, uses=None, version="3.0.0"):
+    spec = V3.get(slug)
+    if spec:
+        params = [dict(p) for p in params]
+        for pid, fix in spec.get("fix", {}).items():
+            for p in params:
+                if p["id"] == pid: p.update(fix)
+        ids = [p["id"] for p in params]
+        at = next(i for i, x in enumerate(ids)
+                  if x in ("blendMode", "finishExposure"))
+        params = params[:at] + [dict(p) for p in spec["params"]] + params[at:]
+        order = spec.get("order", [])
+        if order:
+            front = [p for pid in order for p in params if p["id"] == pid]
+            params = front + [p for p in params if p["id"] not in order]
+        passes = [dict(p) for p in passes]
+        body = passes[-1]["body"]
+        k = body.rfind("c_final(")
+        assert k >= 0, slug
+        arg1, rest, end = _v3_split_args(body, k + len("c_final"))
+        arg2 = rest.strip()
+        body = (body[:k] + "c_final(v3_apply(" + arg1 + ", c_straight(" + arg2
+                + "), " + arg2 + "), " + arg2 + ")" + body[end + 1:])
+        passes[-1]["body"] = spec["glsl"] + body
+    return _emit_raw(slug, name, category, desc, tool, vendor, params,
+                     presets, passes, margin=margin, uses=uses, version=version)
+
 
 # Shared section (after original controls, before FINISH): mask, blend,
 # glow, sharpen, radial CA, view. Implemented once in C_GLSL below.

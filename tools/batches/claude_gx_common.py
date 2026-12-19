@@ -11,6 +11,9 @@ import json
 import re
 import shutil
 from pathlib import Path
+import sys as _sys
+_sys.path.insert(0, str(Path(__file__).parent))
+from gx_v3_ext import ext_params, EXT_GLSL
 
 ROOT = Path(__file__).resolve().parents[2]
 SHARED = (ROOT / "tools" / "shared.glsl").read_text(encoding="utf-8")
@@ -150,7 +153,7 @@ vec4 gx_finish(vec4 q_res, vec4 q_orig, vec2 q_uv) {
         float q_f = finishFade * 0.01;
         q_c = q_c * (1.0 - q_f * 0.55) + vec3(0.09) * q_f;
     }
-    vec4 q_out = vec4(q_c, q_a);
+    vec4 q_out = gx_v3_apply(vec4(q_c, q_a), q_orig, q_uv);
     float q_m = clamp(mixAmount * 0.01, 0.0, 1.0);
     return mix(q_orig, q_out, q_m);
 }
@@ -167,11 +170,13 @@ def _defaults(params):
 
 
 def emit(slug, name, category, desc, tool, vendor, params, presets, passes,
-         margin=128, uses=None, version="2.0.0"):
+         margin=128, uses=None, version="3.0.0"):
     """passes: list of dicts {body, scale?, inputs? list of target names}.
     Intermediate passes get targets fxa, fxb...; final pass has no target.
     presets: 13 (name, overrides) tuples; Default is added automatically."""
-    assert 50 <= len(params) <= 65, f"{slug}: {len(params)} params"
+    if "x3ShowGrade" not in [p["id"] for p in params]:
+        params = list(params) + ext_params()
+    assert 80 <= len(params) <= 252, f"{slug}: {len(params)} params"
     assert len(presets) == 13, f"{slug}: {len(presets)} variant presets"
     assert len(category) <= 32, f"{slug}: category {category!r}"
     assert len(name) <= 64
@@ -188,7 +193,7 @@ def emit(slug, name, category, desc, tool, vendor, params, presets, passes,
           f"{vendor} para o AUREA, escrito do zero. Sem vinculo com a Maxon "
           f"ou a Red Giant.")
     assert len(en) <= 512 and len(pt) <= 512, f"{slug}: desc {len(en)}/{len(pt)}"
-    shader_text = GX_COMMON + "\n".join(p["body"] for p in passes)
+    shader_text = EXT_GLSL + GX_COMMON + "\n".join(p["body"] for p in passes)
     for pid in ids:
         assert re.search(rf"\b{re.escape(pid)}\b", shader_text), \
             f"{slug}: param {pid} unused in shader"
@@ -221,7 +226,7 @@ def emit(slug, name, category, desc, tool, vendor, params, presets, passes,
     targets = ["fxa", "fxb", "fxc", "fxd", "fxe", "fxf"]
     for i, pas in enumerate(passes):
         fname = f"pass{i + 1}.frag"
-        (d / fname).write_text(SHARED + GX_COMMON + pas["body"], encoding="utf-8")
+        (d / fname).write_text(SHARED + EXT_GLSL + GX_COMMON + pas["body"], encoding="utf-8")
         spec = {"shader": fname}
         if pas.get("scale"):
             spec["scale"] = pas["scale"]

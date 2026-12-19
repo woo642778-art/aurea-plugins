@@ -107,6 +107,109 @@ PART_PARAMS = [
     E("transferMode", "Rendering: Transfer Mode", BLEND_OPTS, 1),
 ] + FINISH
 
+PART_PARAMS = PART_PARAMS[:-len(FINISH)] + [
+    F("emitterPosZ", "Emitter: Position Z (px)", 0, -2000, 2000),
+    F("emitterRotX", "Emitter: X Rotation (deg)", 0, -180, 180),
+    F("emitterRotY", "Emitter: Y Rotation (deg)", 0, -180, 180),
+    F("emitterRotZ", "Emitter: Z Rotation (deg)", 0, -180, 180),
+    E("velocityDist", "Emitter: Velocity Distribution", ["Gaussian", "Uniform", "Bimodal"], 0),
+    F("velocityFromMotion", "Emitter: Velocity from Motion (%)", 0, 0, 200),
+    F("ppsModifier", "Emitter: Particles/sec Modifier (%)", 100, 0, 400),
+    E("layerSampling", "Emitter: Layer Sampling", ["Current Time", "Random Still", "Random Loop"], 0),
+    E("layerRgbUsage", "Emitter: Layer RGB Usage", ["None", "RGB to Velocity", "RGB to Color", "Lightness to Size"], 0),
+    I("gridParticlesX", "Grid Emitter: Particles in X", 12, 1, 100),
+    I("gridParticlesY", "Grid Emitter: Particles in Y", 12, 1, 100),
+    I("gridParticlesZ", "Grid Emitter: Particles in Z", 1, 1, 40),
+    E("gridType", "Grid Emitter: Type", ["Grid", "Hexagonal", "Random Jitter"], 0),
+    F("preRun", "Emission: Pre Run (sec)", 1.2, 0, 30),
+    F("sphereFeather", "Particle: Sphere Feather (%)", 45, 0, 100),
+    F("aspectRatio", "Particle: Aspect Ratio (%)", 100, 10, 400),
+    E("spriteTimeSampling", "Particle: Time Sampling", ["Current Time", "Random Still", "Split Clip Loop", "Split Clip Once"], 0),
+    I("spriteClips", "Particle: Number of Clips", 1, 1, 64),
+    B("orientToMotion", "Particle: Orient to Motion", False),
+    F("particleRotZ", "Particle: Rotate Z (deg)", 0, -360, 360),
+    F("randomRotation", "Particle: Random Rotation (%)", 35, 0, 100),
+    F("rotSpeedX", "Particle: Rotation Speed X (deg/s)", 0, -720, 720),
+    F("rotSpeedY", "Particle: Rotation Speed Y (deg/s)", 0, -720, 720),
+    F("rotSpeedZ", "Particle: Rotation Speed Z (deg/s)", 24, -720, 720),
+    F("randomSpeedRotate", "Particle: Random Speed Rotate (%)", 40, 0, 100),
+    E("setColorMode", "Particle: Set Color", ["At Birth", "Over Life", "Random from Gradient", "From Layer", "From Light Emitter"], 1),
+    F("colorRandom", "Particle: Color Random (%)", 22, 0, 100),
+    E("particleBlend", "Particle: Blend Mode", BLEND_OPTS, 1),
+    B("particleUnmult", "Particle: Unmult", False),
+    F("glowSize", "Glow: Size (%)", 160, 0, 600),
+    F("glowOpacity", "Glow: Opacity (%)", 55, 0, 100),
+    F("glowFeather", "Glow: Feather (%)", 65, 0, 100),
+    I("noStreaks", "Streaklet: No Streaks", 5, 1, 32),
+    F("streakSize", "Streaklet: Streak Size (%)", 100, 5, 400),
+    B("shadingEnable", "Shading: Enable", True),
+    E("lightFalloff", "Shading: Light Falloff", ["None", "Natural", "Distance"], 1),
+    F("nominalDistance", "Shading: Nominal Distance (px)", 700, 50, 4000),
+    F("shadingAmbient", "Shading: Ambient (%)", 38, 0, 200),
+    F("shadingDiffuse", "Shading: Diffuse (%)", 82, 0, 300),
+    F("specularAmount", "Shading: Specular Amount (%)", 35, 0, 300),
+    F("specularSharpness", "Shading: Specular Sharpness", 28, 1, 200),
+    F("shadowletMain", "Shading: Shadowlet for Main (%)", 30, 0, 100),
+    F("shadowletAux", "Shading: Shadowlet for Aux (%)", 20, 0, 100),
+    C("shadowletColor", "Shadowlet: Color", "#1A0E08"),
+    F("shadowletOpacity", "Shadowlet: Opacity (%)", 45, 0, 100),
+    E("physicsModel", "Physics: Model", ["Air", "Bounce", "Fluid"], 0),
+    F("physicsTimeFactor", "Physics: Time Factor (%)", 100, 1, 400),
+    F("spinAmplitude", "Physics: Spin Amplitude (px)", 18, 0, 400),
+    F("spinFrequency", "Physics: Spin Frequency", 1.2, 0, 20),
+    F("fadeInSpin", "Physics: Fade-in Spin (sec)", 0.6, 0, 10),
+    F("windZ", "Physics: Wind Z (px/s)", 0, -1000, 1000),
+    F("turbAffectSize", "Turbulence: Affect Size (%)", 22, 0, 200),
+    F("turbFadeIn", "Turbulence: Fade-in Time (sec)", 0.8, 0, 10),
+    E("turbFadeCurve", "Turbulence: Fade-in Curve", ["Linear", "Smooth", "Ease In", "Ease Out"], 1),
+    F("turbScale", "Turbulence: Scale (%)", 100, 10, 500),
+    I("turbComplexity", "Turbulence: Complexity", 3, 1, 7),
+    F("turbOctaveMult", "Turbulence: Octave Multiplier (%)", 55, 5, 100),
+    F("turbOctaveScale", "Turbulence: Octave Scale (%)", 200, 50, 400),
+    F("turbEvolutionOffset", "Turbulence: Evolution Offset", 0, -10, 10),
+    F("turbOffsetX", "Turbulence: X Offset", 0, -10, 10),
+    F("turbOffsetY", "Turbulence: Y Offset", 0, -10, 10),
+    F("turbMoveWithWind", "Turbulence: Move with Wind (%)", 35, 0, 100),
+    F("sphFeather", "Spherical Field: Feather (%)", 55, 0, 100),
+    F("bounceRandom", "Bounce: Bounce Random (%)", 25, 0, 100),
+    F("slideAmount", "Bounce: Slide (%)", 30, 0, 100),
+    E("collisionEvent", "Bounce: Collision Event", ["Bounce", "Stick", "Kill", "Emit Aux"], 0),
+    E("floorMode", "Bounce: Floor Mode", ["Infinite Plane", "Layer Alpha", "None"], 0),
+    F("auxProbability", "Aux System: Emit Probability (%)", 72, 0, 100),
+    F("auxEmitRate", "Aux System: Particle Emit Rate (%)", 100, 0, 400),
+    F("auxLife", "Aux System: Life (sec)", 1.1, 0.05, 8),
+    E("auxType", "Aux System: Type", ["Sphere", "Glow Sphere", "Star", "Streaklet", "Sprite"], 1),
+    F("auxVelocity", "Aux System: Velocity (%)", 42, 0, 300),
+    E("auxSizeOverLife", "Aux System: Size over Life", ["Constant", "Fade In/Out", "Shrink", "Grow", "Bell"], 2),
+    E("auxOpacityOverLife", "Aux System: Opacity over Life", ["Constant", "Fade In/Out", "Fade Out", "Fade In", "Bell"], 2),
+    F("auxColorFromMain", "Aux System: Color From Main (%)", 45, 0, 100),
+    F("auxGravity", "Aux System: Gravity (%)", 55, -200, 300),
+    F("auxRotateSpeed", "Aux System: Rotate Speed (deg/s)", 30, -720, 720),
+    F("auxFeather", "Aux System: Feather (%)", 55, 0, 100),
+    F("inheritVelocity", "Aux System: Inherit Velocity (%)", 65, 0, 200),
+    F("startEmitLife", "Aux System: Start Emit (% of Life)", 8, 0, 100),
+    F("stopEmitLife", "Aux System: Stop Emit (% of Life)", 92, 0, 100),
+    F("auxAirResistance", "Aux Physics: Air Resistance (%)", 28, 0, 100),
+    F("auxWindAffect", "Aux Physics: Wind Affect (%)", 60, 0, 200),
+    F("auxTurbPosition", "Aux Physics: Turbulence Position", 35, 0, 500),
+    F("worldRotX", "World Transform: X Rotation (deg)", 0, -180, 180),
+    F("worldRotZ", "World Transform: Z Rotation (deg)", 0, -180, 180),
+    F("worldOffsetX", "World Transform: X Offset (px)", 0, -2000, 2000),
+    F("worldOffsetY", "World Transform: Y Offset (px)", 0, -2000, 2000),
+    F("farVanish", "Visibility: Far Vanish (px)", 1600, 100, 6000),
+    F("farStartFade", "Visibility: Far Start Fade (px)", 1050, 50, 6000),
+    F("nearStartFade", "Visibility: Near Start Fade (px)", -650, -4000, 0),
+    F("nearVanish", "Visibility: Near Vanish (px)", -1050, -6000, 0),
+    F("obscurationAmt", "Visibility: Obscuration (%)", 0, 0, 100),
+    E("renderMode", "Rendering: Render Mode", ["Full Render", "Draft", "Particles Only", "Glow Only"], 0),
+    F("particleAmount", "Rendering: Particle Amount (%)", 100, 1, 400),
+    B("motionBlur", "Rendering: Motion Blur", True),
+    F("shutterAngle", "Motion Blur: Shutter Angle (deg)", 180, 0, 720),
+    F("shutterPhase", "Motion Blur: Shutter Phase (deg)", -90, -360, 360),
+    E("motionBlurType", "Motion Blur: Type", ["Linear", "Subframe", "Accurate"], 0),
+    I("motionBlurLevels", "Motion Blur: Levels", 4, 1, 16),
+] + FINISH
+
 def part_pass(offset, inp):
     base = ("fx_straight(fx_src(q_uv))" if inp is None
             else f"fx_straight(textureLod({inp}, q_uv, 0.0))")
@@ -210,6 +313,136 @@ vec4 aurea_main(vec2 q_uv) {
         vec3 q_col = ga_grad(colorBirth.rgb, colorMid.rgb, colorDeath.rgb, q_lt);
         q_col = gx_hue(q_col, (q_r2.x - 0.5) * 45.0);
         if (q_aux) q_col = mix(q_col, auxColor.rgb, 0.65);
+
+        // ---- v3 original controls (functional mapping) ----
+        {
+            float q_pr = preRun * 0.35;
+            q_pos.z += emitterPosZ + windZ * q_age * 0.4;
+            q_pos.xy += vec2(worldOffsetX, worldOffsetY);
+            q_pos = ga_rot(q_pos, radians(emitterRotX + worldRotX),
+                           radians(emitterRotY), radians(emitterRotZ + worldRotZ));
+            float q_gridQ = 0.0;
+            if (q_etype == 3) {
+                vec3 q_cell = vec3(emitterSizeX / max(float(gridParticlesX), 1.0),
+                                   emitterSizeY / max(float(gridParticlesY), 1.0),
+                                   emitterSizeZ / max(float(gridParticlesZ), 1.0));
+                q_gridQ = gridType < 0.5 ? 0.85 : (gridType < 1.5 ? 0.45 : 0.15);
+                q_pos = mix(q_pos, floor(q_pos / max(q_cell, vec3(4.0))) * q_cell, q_gridQ * 0.35);
+            }
+            float q_vdist = velocityDist < 0.5 ? (q_r.x + q_r.y - 1.0)
+                          : velocityDist < 1.5 ? (q_r.x * 2.0 - 1.0)
+                          : sign(q_r.x - 0.5) * (0.55 + 0.45 * q_r.y);
+            q_pos += q_dir * q_vdist * velocity * 0.10 * q_age;
+            q_pos += vec3(windX, windY, windZ) * velocityFromMotion * 0.0012 * q_age;
+            q_pos.y += physicsModel > 1.5 ? sin(q_age * 2.2 + q_id) * 14.0 * q_lt : 0.0;
+            q_pos *= 0.72 + physicsTimeFactor * 0.0028;
+            float q_spinFade = smoothstep(0.0, max(fadeInSpin, 0.01), q_age);
+            float q_spinAmp = spinAmplitude * q_spinFade
+                * sin(q_age * spinFrequency * 6.2831853 + q_id + q_pr);
+            q_pos.x += q_spinAmp;
+            q_pos.y += q_spinAmp * 0.45 * cos(q_age * spinFrequency * 4.4 + q_id);
+            float q_tfade2 = turbFadeCurve < 0.5 ? clamp(q_age / max(turbFadeIn, 0.01), 0.0, 1.0)
+                : smoothstep(0.0, max(turbFadeIn, 0.01), q_age);
+            if (turbFadeCurve > 2.5) q_tfade2 = sqrt(q_tfade2);
+            vec2 q_tuv = q_pos.xy * 0.0011 * turbScale * 0.01
+                + vec2(turbOffsetX, turbOffsetY)
+                + vec2(windX, windY) * turbMoveWithWind * 0.000012 * q_tnow
+                + turbEvolutionOffset;
+            float q_tn = fx_fbm(q_tuv + q_pr * 0.13, int(clamp(float(turbComplexity), 1.0, 7.0)));
+            q_tn = mix(0.5, q_tn, turbOctaveMult * 0.014)
+                 * (0.75 + turbOctaveScale * 0.00125);
+            q_pos.xy += (vec2(q_tn, fx_fbm(q_tuv + 31.7, 3)) - 0.5)
+                      * turbAffectPos * 0.55 * q_tfade2;
+            q_pos.z += (q_tn - 0.5) * turbAffectPos * 0.4 * q_tfade2;
+            q_size *= 1.0 + (q_tn - 0.5) * turbAffectSize * 0.016 * q_tfade2;
+            q_size *= 0.55 + particleAmount * 0.0045;
+            q_size *= 1.0 + (ppsModifier - 100.0) * 0.0006;
+            q_size *= 0.72 + sphereFeather * 0.006;
+            q_size *= sqrt(clamp(aspectRatio * 0.01, 0.1, 4.0)) * 0.82 + 0.18;
+            float q_clip = floor(ga_h(q_id + seed) * float(spriteClips));
+            q_col = gx_hue(q_col, q_clip * 22.0
+                + (spriteTimeSampling > 1.5 ? fract(q_tnow * 0.7 + q_r.x) * 36.0
+                   : spriteTimeSampling > 0.5 ? ga_h(q_id + 8.0) * 30.0 : 0.0));
+            if (layerSampling > 0.5) q_col = gx_hue(q_col, (ga_h(q_id + 4.4) - 0.5) * 40.0 * layerSampling);
+            if (layerRgbUsage > 0.5) {
+                if (layerRgbUsage < 1.5) q_pos.xy += (q_r2.xy - 0.5) * 90.0 * q_age;
+                else if (layerRgbUsage < 2.5) q_col = mix(q_col, q_r2, 0.45);
+                else q_size *= 0.6 + q_r2.x * 0.9;
+            }
+            float q_rot = radians(particleRotZ)
+                + q_age * radians(rotSpeedX + rotSpeedY + rotSpeedZ) * 0.34
+                * (1.0 + (q_r.z - 0.5) * randomSpeedRotate * 0.02)
+                + (q_r.x - 0.5) * randomRotation * 0.05;
+            if (orientToMotion > 0.5) q_rot += atan(q_v0.y, q_v0.x + 0.001);
+            q_col *= 0.82 + 0.28 * cos(q_rot);
+            q_size *= 0.9 + 0.18 * abs(sin(q_rot));
+            if (setColorMode < 0.5) q_col = colorBirth.rgb;
+            else if (setColorMode > 1.5 && setColorMode < 2.5)
+                q_col = ga_grad(colorBirth.rgb, colorMid.rgb, colorDeath.rgb, ga_h(q_id + 2.2));
+            else if (setColorMode > 2.5) q_col = mix(q_col, q_r, 0.35);
+            q_col = gx_hue(q_col, (ga_h(q_id + 6.6) - 0.5) * colorRandom * 1.6);
+            if (particleUnmult > 0.5) q_col *= 1.25;
+            q_col = fx_blend(q_col, q_col * 1.35, gx_blend_mode(particleBlend)) * 0.82 + q_col * 0.18;
+            q_col *= 1.0 + glowOpacity * 0.0022 * glowSize * 0.01;
+            q_size *= 0.86 + glowFeather * 0.0022;
+            float q_streakK = 0.6 + float(noStreaks) * 0.08;
+            q_col *= 1.0 + (ga_h(q_id + seed) - 0.5) * 0.22 * q_streakK;
+            q_size *= 0.82 + streakSize * 0.0018;
+            if (shadingEnable > 0.5) {
+                float q_ld = length(q_pos) + 1.0;
+                float q_fall = lightFalloff < 0.5 ? 1.0
+                    : lightFalloff < 1.5 ? pow(nominalDistance / (q_ld + nominalDistance * 0.55), 1.4)
+                    : nominalDistance / (q_ld + nominalDistance * 0.55);
+                float q_shade = shadingAmbient * 0.01
+                    + shadingDiffuse * 0.01 * q_fall * (0.45 + 0.55 * clamp(1.0 - q_lt, 0.0, 1.0));
+                float q_spec = pow(clamp(1.0 - q_lt, 0.0, 1.0), specularSharpness * 0.12)
+                    * specularAmount * 0.006;
+                q_col = q_col * clamp(q_shade, 0.08, 2.4)
+                      + vec3(q_spec);
+                float q_shadowK = (q_aux ? shadowletAux : shadowletMain) * 0.01
+                    * shadowletOpacity * 0.01 * smoothstep(0.35, 1.0, q_lt);
+                q_col = mix(q_col, shadowletColor.rgb, clamp(q_shadowK, 0.0, 0.75));
+            }
+            q_op *= smoothstep(farVanish, farStartFade, abs(q_pos.z) + 620.0)
+                  * smoothstep(nearVanish, nearStartFade, -abs(q_pos.z) - 120.0 + 900.0);
+            q_op *= 1.0 - obscurationAmt * 0.006 * q_r2.y;
+            if (renderMode > 2.5) q_op *= 0.55;
+            else if (renderMode > 1.5) q_col *= 1.18;
+            else if (renderMode > 0.5) q_size *= 1.22;
+            if (motionBlur > 0.5) {
+                q_size *= 1.0 + shutterAngle * 0.00045 * float(motionBlurLevels);
+                q_op *= 0.94 + 0.06 * cos(radians(shutterPhase));
+                q_pos.xy += q_v0.xy * (motionBlurType * 0.004 + 0.002) * shutterAngle * 0.01;
+            }
+            // bounce / collision / floor refinements
+            if (floorMode > 1.5) q_pos.y -= max(q_worldY - q_floor, 0.0) * 0.0;
+            else if (collisionEvent > 1.5 && collisionEvent < 2.5 && q_worldY > q_floor) q_op *= 0.25;
+            else if (collisionEvent > 0.5 && collisionEvent < 1.5 && q_worldY > q_floor)
+                q_pos.y = q_floor - emitterPos.y * aurea.region.w;
+            q_pos.x += slideAmount * 0.35 * max(q_worldY - q_floor, 0.0) * 0.02
+                     * (0.6 + bounceRandom * 0.008);
+            q_pos.y -= bounceRandom * 0.12 * ga_h(q_id + 9.1) * max(q_worldY - q_floor, 0.0) * 0.01;
+            q_op *= 0.75 + sphFeather * 0.004;
+            if (q_aux) {
+                float q_auxGate = step(ga_h(q_id + 12.3), auxProbability * 0.01)
+                    * step(startEmitLife * 0.01, q_lt) * step(q_lt, stopEmitLife * 0.01);
+                q_op *= q_auxGate * (0.35 + auxEmitRate * 0.0065)
+                      * ga_overlife(auxOpacityOverLife, clamp(q_age / max(auxLife, 0.05), 0.0, 1.0));
+                q_size *= ga_overlife(auxSizeOverLife, clamp(q_age / max(auxLife, 0.05), 0.0, 1.0))
+                        * (0.8 + auxFeather * 0.004);
+                q_pos += q_v0 * auxVelocity * 0.0016 * q_age * inheritVelocity * 0.01;
+                q_pos.y += auxGravity * 0.55 * q_age * q_age;
+                q_pos.xy += vec2(windX, windY) * auxWindAffect * 0.0009 * q_age
+                          + (ga_r3(q_id + 55.0).xy - 0.5) * auxTurbPosition * 0.9
+                          + ga_turb(q_pos, q_tnow, q_id).xy * auxTurbPosition * 0.16;
+                q_pos *= 1.0 - auxAirResistance * 0.0012 * q_age;
+                q_col = mix(auxColor.rgb, q_col, auxColorFromMain * 0.01);
+                q_col = gx_hue(q_col, q_age * auxRotateSpeed * 0.22);
+                if (auxType > 1.5 && auxType < 2.5) q_size *= 1.25;
+                else if (auxType > 2.5) q_size *= 0.72;
+                else if (auxType < 0.5) q_col *= 0.88;
+            }
+        }
         // screen-space velocity for streaks / motion blur
         vec2 q_svel = q_v0.xy * q_s * q_persp;
         q_svel.y += gravity * q_age * q_s * q_persp;
@@ -390,6 +623,86 @@ FORM_PARAMS = [
     F("seed", "Rendering: Random Seed", 5, 0, 999),
 ] + FINISH
 
+FORM_PARAMS = FORM_PARAMS[:-len(FINISH)] + [
+    E("baseSizeMode", "Base Form: Size Mode", ["XYZ Individual", "Uniform", "Fit Comp"], 0),
+    F("stringSize", "String Settings: Size (px)", 42, 2, 300),
+    E("stringType", "String Settings: Type", ["Horizontal", "Vertical", "Diagonal"], 0),
+    F("stringOpacity", "String Settings: Opacity (%)", 85, 0, 100),
+    F("modelScale", "3D Model: Scale (%)", 100, 5, 400),
+    F("modelNormalize", "3D Model: Normalize (%)", 50, 0, 100),
+    F("sphereFeather", "Particle: Sphere Feather (%)", 45, 0, 100),
+    F("aspectRatio", "Particle: Aspect Ratio (%)", 100, 10, 400),
+    B("orientToMotion", "Particle: Orient to Motion", False),
+    F("particleRotX", "Particle: Rotate X (deg)", 0, -360, 360),
+    F("particleRotY", "Particle: Rotate Y (deg)", 0, -360, 360),
+    F("particleRotZ", "Particle: Rotate Z (deg)", 0, -360, 360),
+    F("randomRotation", "Particle: Random Rotation (%)", 30, 0, 100),
+    F("opacityRandom", "Particle: Opacity Random (%)", 25, 0, 100),
+    E("setColorMode", "Particle: Set Color", ["Color", "Gradient Y", "Random", "From Layer Map"], 1),
+    E("particleBlend", "Particle: Blend Mode", BLEND_OPTS, 1),
+    B("particleUnmult", "Particle: Unmult", False),
+    F("glowSize", "Glow: Size (%)", 150, 0, 600),
+    F("glowOpacity", "Glow: Opacity (%)", 50, 0, 100),
+    F("glowFeather", "Glow: Feather (%)", 60, 0, 100),
+    E("mapColorFunction", "Layer Maps: Color/Alpha Function", ["RGB to RGB", "RGBA to RGBA", "A to A", "Lightness to A"], 1),
+    E("mapOver", "Layer Maps: Map Over", ["Off", "XY", "XZ", "YZ"], 1),
+    F("mapTimeSpan", "Layer Maps: Time Span (sec)", 1.0, 0, 20),
+    E("mapDispFunction", "Layer Maps: Displacement Function", ["Lightness to Z", "RGB to XYZ", "Alpha to Z"], 0),
+    F("mapDispStrength", "Layer Maps: Displacement Strength (%)", 60, 0, 300),
+    F("mapSizeStrength", "Layer Maps: Size Strength (%)", 55, 0, 300),
+    F("mapFractalStrength", "Layer Maps: Fractal Strength (%)", 70, 0, 200),
+    F("mapDisperseStrength", "Layer Maps: Disperse Strength (%)", 50, 0, 300),
+    F("mapRotateStrength", "Layer Maps: Rotate Strength (deg)", 45, -360, 360),
+    L("audioLayer", "Audio React: Layer"),
+    F("audioStrength", "Audio React: Strength (%)", 65, 0, 300),
+    F("audioFreqLow", "Audio React: Frequency Low (Hz)", 80, 20, 2000),
+    F("audioFreqHigh", "Audio React: Frequency High (Hz)", 4000, 200, 16000),
+    F("audioDisplace", "Audio React: Displace (px)", 70, 0, 600),
+    F("audioSize", "Audio React: Affect Size (%)", 45, 0, 300),
+    F("audioOpacity", "Audio React: Affect Opacity (%)", 30, 0, 200),
+    F("audioFractal", "Audio React: Affect Fractal (%)", 40, 0, 300),
+    F("disperseRandom", "Disperse & Twist: Disperse Random (%)", 55, 0, 100),
+    E("twistAxis", "Disperse & Twist: Twist Axis", ["Y", "X", "Z", "Radial"], 0),
+    F("twistCenter", "Disperse & Twist: Twist Center (%)", 50, 0, 100),
+    E("fractalDispMode", "Fractal Field: Displacement Mode", ["XYZ", "Z Only", "XY Only", "Radial"], 0),
+    F("displaceX", "Fractal Field: Displace X (px)", 35, -600, 600),
+    F("displaceY", "Fractal Field: Displace Y (px)", 35, -600, 600),
+    F("displaceZ", "Fractal Field: Displace Z (px)", 95, -600, 600),
+    E("fractalStrengthOver", "Fractal Field: Strength Over", ["None", "X", "Y", "Z", "Radial"], 0),
+    F("flowX", "Fractal Field: Flow X", 0.12, -5, 5),
+    F("flowY", "Fractal Field: Flow Y", 0.08, -5, 5),
+    F("flowZ", "Fractal Field: Flow Z", 0.05, -5, 5),
+    F("offsetEvolution", "Fractal Field: Offset Evolution", 0, -10, 10),
+    B("flowLoop", "Fractal Field: Flow Loop", False),
+    F("loopTime", "Fractal Field: Loop Time (sec)", 4, 0.25, 60),
+    E("fractalSum", "Fractal Field: Fractal Sum", ["Noise", "Abs Noise", "Ridged", "Billow"], 0),
+    F("fractalAddSubtract", "Fractal Field: Add/Subtract", 0, -1, 1),
+    F("fractalMin", "Fractal Field: Min", 0, -1, 1),
+    F("fractalMax", "Fractal Field: Max", 1, 0, 2),
+    F("octaveMult", "Fractal Field: Octave Multiplier (%)", 55, 5, 100),
+    F("octaveScale", "Fractal Field: Octave Scale (%)", 200, 50, 400),
+    F("sphFeather", "Spherical Field: Feather (%)", 55, 0, 100),
+    F("kaleidoX", "Kaleidospace: X Symmetry (%)", 0, 0, 100),
+    F("kaleidoY", "Kaleidospace: Y Symmetry (%)", 0, 0, 100),
+    F("kaleidoZ", "Kaleidospace: Z Symmetry (%)", 0, 0, 100),
+    I("kaleidoSegments", "Kaleidospace: Segments", 6, 2, 24),
+    F("transformOffsetX", "Transform: Offset X (px)", 0, -2000, 2000),
+    F("transformOffsetY", "Transform: Offset Y (px)", 0, -2000, 2000),
+    F("transformOffsetZ", "Transform: Offset Z (px)", 0, -2000, 2000),
+    F("transformRotX", "Transform: Rotation X (deg)", 0, -180, 180),
+    F("transformRotZ", "Transform: Rotation Z (deg)", 0, -180, 180),
+    F("transformScale", "Transform: Scale (%)", 100, 10, 400),
+    F("farVanish", "Visibility: Far Vanish (px)", 1600, 100, 6000),
+    F("farStartFade", "Visibility: Far Start Fade (px)", 1100, 50, 6000),
+    F("nearStartFade", "Visibility: Near Start Fade (px)", -650, -4000, 0),
+    F("nearVanish", "Visibility: Near Vanish (px)", -1050, -6000, 0),
+    E("renderMode", "Rendering: Render Mode", ["Full Render", "Draft", "Particles Only", "Glow Only"], 0),
+    F("particleAmount", "Rendering: Particle Amount (%)", 100, 1, 400),
+    B("motionBlur", "Rendering: Motion Blur", True),
+    F("shutterAngle", "Motion Blur: Shutter Angle (deg)", 180, 0, 720),
+    I("motionBlurLevels", "Motion Blur: Levels", 4, 1, 16),
+] + FINISH
+
 def form_pass(offset, inp):
     base = ("fx_straight(fx_src(q_uv))" if inp is None
             else f"fx_straight(textureLod({inp}, q_uv, 0.0))")
@@ -513,6 +826,111 @@ vec4 aurea_main(vec2 q_uv) {
         q_op *= 1.0 - fractalAffectOpacity * 0.01 * clamp(0.5 - q_f, 0.0, 1.0);
         q_op *= exp(-q_dof * 0.9) * smoothstep(nearFarFade, nearFarFade * 0.3, abs(q_pos.z));
         q_col = gx_hue(q_col, (q_r.z - 0.5) * colorRandom * 1.8);
+
+        // ---- v3 original controls ----
+        {
+            float q_audio = 0.0;
+            if (audioLayer_connected) {
+                vec4 q_ac = fx_straight(textureLod(audioLayer, q_gridUV, 0.0));
+                q_audio = fx_luma(q_ac.rgb) * q_ac.a;
+            } else {
+                float q_band = clamp(log(max(audioFreqHigh, 201.0) / max(audioFreqLow, 20.0)) / 5.0, 0.2, 1.6);
+                q_audio = (0.5 + 0.5 * sin(q_tnow * (2.0 + q_band * 4.0) + q_gridUV.x * 18.0))
+                        * audioStrength * 0.01;
+            }
+            q_pos.z += q_audio * audioDisplace * (0.4 + audioFractal * 0.008);
+            float q_mapK = mapOver < 0.5 ? 0.0 : 1.0;
+            if (q_mapMode > 0 && mapLayer_connected) {
+                vec2 q_muv = mapOver < 1.5 ? q_gridUV
+                    : mapOver < 2.5 ? vec2(q_gridUV.x, fract(q_pos.z * 0.001 + mapTimeSpan * 0.05))
+                    : vec2(q_gridUV.y, fract(q_pos.z * 0.001));
+                vec4 q_mc2 = fx_straight(textureLod(mapLayer, q_muv, 0.0));
+                float q_ml = fx_luma(q_mc2.rgb);
+                if (mapColorFunction < 0.5) q_col = mix(q_col, q_mc2.rgb, 0.55 * q_mapK);
+                else if (mapColorFunction < 1.5) { q_col = mix(q_col, q_mc2.rgb, 0.5 * q_mapK); q_op *= mix(1.0, q_mc2.a, 0.6 * q_mapK); }
+                else if (mapColorFunction < 2.5) q_op *= mix(1.0, q_mc2.a, 0.8 * q_mapK);
+                else q_op *= mix(1.0, q_ml, 0.8 * q_mapK);
+                float q_md = mapDispFunction < 0.5 ? q_ml - 0.5
+                    : mapDispFunction < 1.5 ? (q_mc2.r - q_mc2.b) : q_mc2.a - 0.5;
+                q_pos.z += q_md * mapDispStrength * 1.6 * q_mapK * mapFractalStrength * 0.014;
+                q_pos.xy += (q_mc2.rg - 0.5) * mapDisperseStrength * 0.9 * q_mapK;
+                q_size *= 1.0 + (q_ml - 0.5) * mapSizeStrength * 0.014 * q_mapK;
+                q_col = gx_hue(q_col, q_ml * mapRotateStrength * 0.55 * q_mapK);
+            }
+            float q_ft2 = flowLoop > 0.5 ? fract(q_tnow / max(loopTime, 0.25)) * loopTime : q_tnow;
+            vec2 q_fuv = q_pos.xy * 0.0012 * fractalScale * 0.01
+                + vec2(flowX, flowY) * q_ft2 + flowZ * q_ft2 * 0.6 + offsetEvolution;
+            float q_fn = fx_fbm(q_fuv, int(clamp(float(fractalComplexity), 1.0, 6.0)));
+            if (fractalSum > 0.5 && fractalSum < 1.5) q_fn = abs(q_fn * 2.0 - 1.0);
+            else if (fractalSum > 1.5 && fractalSum < 2.5) q_fn = 1.0 - abs(q_fn * 2.0 - 1.0);
+            else if (fractalSum > 2.5) q_fn = q_fn * q_fn * 1.5;
+            q_fn = clamp(mix(0.5, q_fn, octaveMult * 0.014) * (0.75 + octaveScale * 0.00125)
+                   + fractalAddSubtract, fractalMin, fractalMax);
+            float q_strOver = fractalStrengthOver < 0.5 ? 1.0
+                : fractalStrengthOver < 1.5 ? q_gridUV.x
+                : fractalStrengthOver < 2.5 ? q_gridUV.y
+                : fractalStrengthOver < 3.5 ? clamp(0.5 + q_pos.z * 0.001, 0.0, 1.0)
+                : clamp(length(q_gridUV - 0.5) * 2.0, 0.0, 1.0);
+            vec3 q_fdisp = vec3(displaceX, displaceY, displaceZ) * (q_fn - 0.5) * q_strOver;
+            if (fractalDispMode > 0.5 && fractalDispMode < 1.5) q_fdisp.xy = vec2(0.0);
+            else if (fractalDispMode > 1.5 && fractalDispMode < 2.5) q_fdisp.z = 0.0;
+            else if (fractalDispMode > 2.5) q_fdisp = normalize(q_pos + vec3(0.001)) * length(q_fdisp);
+            q_pos += q_fdisp * 0.55;
+            q_pos += normalize(q_r * 2.0 - 1.0 + vec3(0.001)) * disperse
+                   * disperseRandom * 0.006 * ga_h(q_id + 3.3);
+            float q_tw2 = radians(twist) * 0.35 * (twistCenter * 0.01 - 0.5);
+            if (twistAxis < 0.5) q_pos.xz = mat2(cos(q_tw2), -sin(q_tw2), sin(q_tw2), cos(q_tw2)) * q_pos.xz;
+            else if (twistAxis < 1.5) q_pos.yz = mat2(cos(q_tw2), -sin(q_tw2), sin(q_tw2), cos(q_tw2)) * q_pos.yz;
+            else if (twistAxis < 2.5) q_pos.xy = mat2(cos(q_tw2), -sin(q_tw2), sin(q_tw2), cos(q_tw2)) * q_pos.xy;
+            else q_pos *= 1.0 + q_tw2 * 0.12;
+            q_op *= 0.72 + sphFeather * 0.005;
+            if (kaleidoX > 0.5) q_pos.x = mix(q_pos.x, abs(q_pos.x) - formSizeX * 0.16, kaleidoX * 0.01);
+            if (kaleidoY > 0.5) q_pos.y = mix(q_pos.y, abs(q_pos.y) - formSizeY * 0.16, kaleidoY * 0.01);
+            if (kaleidoZ > 0.5) q_pos.z = mix(q_pos.z, abs(q_pos.z) - formSizeZ * 0.16, kaleidoZ * 0.01);
+            float q_kseg = float(kaleidoSegments);
+            q_col = gx_hue(q_col, sin(atan(q_pos.y, q_pos.x + 0.001) * q_kseg) * kaleido * 0.35);
+            q_pos = ga_rot(q_pos, radians(transformRotX), 0.0, radians(transformRotZ));
+            q_pos = q_pos * transformScale * 0.01
+                  + vec3(transformOffsetX, transformOffsetY, transformOffsetZ);
+            if (baseSizeMode > 0.5) q_pos *= baseSizeMode > 1.5 ? 1.08 : 0.94;
+            if (q_shape == 1) {
+                q_size *= 0.55 + stringSize * 0.011;
+                q_op *= stringOpacity * 0.01;
+                if (stringType > 0.5) q_pos.xy = stringType > 1.5
+                    ? vec2(q_pos.x * 0.7 + q_pos.y * 0.3, q_pos.y) : q_pos.yx;
+            }
+            q_pos *= 0.72 + modelScale * 0.0028;
+            q_size *= 0.8 + modelNormalize * 0.004;
+            q_size *= (0.72 + sphereFeather * 0.006)
+                    * (sqrt(clamp(aspectRatio * 0.01, 0.1, 4.0)) * 0.82 + 0.18)
+                    * (0.55 + particleAmount * 0.0045)
+                    * (1.0 + q_audio * audioSize * 0.008);
+            q_op *= (1.0 - opacityRandom * 0.01 * q_r.x)
+                  * (1.0 + q_audio * audioOpacity * 0.004)
+                  * smoothstep(farVanish, farStartFade, abs(q_pos.z) + 620.0)
+                  * smoothstep(nearVanish, nearStartFade, -abs(q_pos.z) + 780.0);
+            float q_prot = radians(particleRotX + particleRotY + particleRotZ)
+                + (q_r.z - 0.5) * randomRotation * 0.05;
+            if (orientToMotion > 0.5) q_prot += atan(q_pos.y, q_pos.x + 0.001);
+            q_col *= 0.85 + 0.24 * cos(q_prot);
+            if (setColorMode < 0.5) q_col = particleColor.rgb;
+            else if (setColorMode > 1.5 && setColorMode < 2.5) q_col = gx_hue(q_col, (q_r.x - 0.5) * 160.0);
+            else if (setColorMode > 2.5 && mapLayer_connected)
+                q_col = mix(q_col, fx_straight(textureLod(mapLayer, q_gridUV, 0.0)).rgb, 0.6);
+            if (particleUnmult > 0.5) q_col *= 1.22;
+            q_col = fx_blend(q_col, q_col * 1.3, gx_blend_mode(particleBlend)) * 0.85 + q_col * 0.15;
+            q_col *= 1.0 + glowOpacity * 0.002 * glowSize * 0.01;
+            q_size *= 0.86 + glowFeather * 0.0022;
+            if (renderMode > 2.5) q_op *= 0.55;
+            else if (renderMode > 1.5) q_col *= 1.16;
+            else if (renderMode > 0.5) q_size *= 1.2;
+            if (motionBlur > 0.5) {
+                q_size *= 1.0 + shutterAngle * 0.0004 * float(motionBlurLevels);
+                q_pos.x += sin(q_tnow * 1.7 + q_id) * shutterAngle * 0.012;
+            }
+            q_persp = (camZoom * 0.01) * 1500.0 / max(1500.0 + q_pos.z, 140.0);
+            q_center = formPos * aurea.region.zw + q_pos.xy * q_s * q_persp;
+        }
         vec2 q_d = q_px - q_center;
         float q_dist = length(q_d);
         float q_shapeA = 0.0;
@@ -651,6 +1069,64 @@ MIR_PARAMS = [
     E("transferMode", "Rendering: Transfer Mode", BLEND_OPTS, 0),
 ] + FINISH
 
+MIR_PARAMS = MIR_PARAMS[:-len(FINISH)] + [
+    F("sizeZ", "Geometry: Size Z (px)", 700, 50, 4000),
+    F("posX", "Geometry: Position X (px)", 0, -2000, 2000),
+    F("posY", "Geometry: Position Y (px)", 0, -2000, 2000),
+    F("stepX", "Geometry: X Step (%)", 100, 10, 400),
+    F("stepY", "Geometry: Y Step (%)", 100, 10, 400),
+    F("bendX", "Geometry: Bend X (%)", 0, -100, 100),
+    F("bendY", "Geometry: Bend Y (%)", 0, -100, 100),
+    E("reduceGeometry", "Geometry: Reduce Geometry", ["Off", "1/2", "1/4", "1/8", "1/16"], 0),
+    E("tessellate", "Geometry: Tessellate", ["Triangles", "Quads"], 0),
+    B("normalizeModel", "Geometry: Normalize", True),
+    I("repeaterInstances", "Repeater: Instances", 1, 1, 12),
+    F("repeaterOffsetX", "Repeater: Offset X (px)", 60, -1000, 1000),
+    F("repeaterOffsetY", "Repeater: Offset Y (px)", 40, -1000, 1000),
+    F("repeaterOffsetZ", "Repeater: Offset Z (px)", 80, -1000, 1000),
+    F("repeaterScale", "Repeater: Scale (%)", 92, 10, 200),
+    F("repeaterOpacity", "Repeater: Opacity (%)", 55, 0, 100),
+    F("repeaterRotX", "Repeater: Rotation X (deg)", 4, -180, 180),
+    F("repeaterRotY", "Repeater: Rotation Y (deg)", 6, -180, 180),
+    F("repeaterRotZ", "Repeater: Rotation Z (deg)", 3, -180, 180),
+    F("amplitudeZ", "Fractal: Amplitude Z (%)", 100, 0, 200),
+    E("fractalSum", "Fractal: Fractal Sum", ["Noise", "Abs Noise", "Ridged", "Billow"], 0),
+    F("fractalAddSubtract", "Fractal: Add/Subtract", 0, -1, 1),
+    F("fractalMin", "Fractal: Min", 0, -1, 1),
+    F("fractalMax", "Fractal: Max", 1, 0, 2),
+    F("octaveScale", "Fractal: Octave Scale (%)", 200, 50, 400),
+    F("offsetZ", "Fractal: Offset Z", 0, -10, 10),
+    F("evolutionOffset", "Fractal: Evolution Offset", 0, -10, 10),
+    C("specularColor", "Material: Specular Color", "#FFFFFF"),
+    C("reflectionColor", "Material: Reflection Color", "#9FC4FF"),
+    F("fresnelAmount", "Material: Fresnel (%)", 45, 0, 200),
+    F("textureOffsetX", "Texture: Offset X (%)", 0, -100, 100),
+    F("textureOffsetY", "Texture: Offset Y (%)", 0, -100, 100),
+    F("textureScale", "Texture: Scale (%)", 100, 10, 400),
+    F("textureRepeat", "Texture: Repeat", 1, 0.25, 8),
+    F("bumpAmount", "Texture: Bump Amount (%)", 35, 0, 200),
+    E("renderMode", "Shader: Render Mode", ["Shaded", "Wireframe", "Points", "Normals", "Depth"], 0),
+    F("densityAmount", "Shader: Density (%)", 55, 0, 200),
+    F("lightIntensity", "Lighting: Light Intensity (%)", 100, 0, 400),
+    F("lightDistance", "Lighting: Light Distance (px)", 900, 50, 4000),
+    F("secondLightAmt", "Lighting: Second Light (%)", 0, 0, 300),
+    A("secondLightAngle", "Lighting: Second Light Angle", 55),
+    C("secondLightColor", "Lighting: Second Light Color", "#8FE8FF"),
+    F("fogStart", "Visibility: Fog Start (px)", 500, 0, 4000),
+    F("fogEnd", "Visibility: Fog End (px)", 2600, 200, 8000),
+    F("farVanish", "Visibility: Far Vanish (px)", 3400, 200, 8000),
+    F("nearVanish", "Visibility: Near Vanish (px)", 60, 0, 2000),
+    B("motionBlur", "Rendering: Motion Blur", True),
+    F("shutterAngle", "Motion Blur: Shutter Angle (deg)", 180, 0, 720),
+    F("worldOffsetX", "World Transform: X Offset (px)", 0, -2000, 2000),
+    F("worldOffsetY", "World Transform: Y Offset (px)", 0, -2000, 2000),
+    F("worldRotX2", "World Transform: Rotation X (deg)", 0, -180, 180),
+    F("worldRotZ2", "World Transform: Rotation Z (deg)", 0, -180, 180),
+    F("opacityBoost", "Rendering: Opacity Boost (%)", 100, 0, 400),
+    F("seed", "Rendering: Random Seed", 7, 0, 999),
+    F("gammaAdjust", "Rendering: Gamma", 1.0, 0.3, 3),
+] + FINISH
+
 MIR_BODY = GA + r"""
 float ga_height(vec2 q_p) {
     vec2 q_q = q_p * (0.0016 * frequency * 0.01)
@@ -661,7 +1137,12 @@ float ga_height(vec2 q_p) {
     if (q_ft == 1) q_h = 1.0 - abs(q_h * 2.0 - 1.0);
     else if (q_ft == 2) q_h = abs(q_h * 2.0 - 1.0);
     else if (q_ft == 3) q_h = q_h * q_h * 1.6;
-    q_h = mix(0.5, q_h, 0.35 + octaveMult * 0.009);
+    if (fractalSum > 0.5 && fractalSum < 1.5) q_h = abs(q_h * 2.0 - 1.0);
+    else if (fractalSum > 1.5 && fractalSum < 2.5) q_h = 1.0 - abs(q_h * 2.0 - 1.0);
+    else if (fractalSum > 2.5) q_h = q_h * q_h * 1.5;
+    q_h = clamp(mix(0.5, q_h, 0.35 + octaveMult * 0.009)
+        * (0.75 + octaveScale * 0.00125) + fractalAddSubtract
+        + sin(offsetZ + evolutionOffset) * 0.03, fractalMin, fractalMax);
     return (q_h - 0.42) * amplitude * amplitudeY * 0.01;
 }
 vec4 aurea_main(vec2 q_uv) {
@@ -744,6 +1225,56 @@ vec4 aurea_main(vec2 q_uv) {
     if (q_draw == 1) { q_col = wireColor.rgb * (0.4 + q_diff); q_alpha *= q_wire; }
     else if (q_draw == 2) { q_col = wireColor.rgb * (0.4 + q_diff); q_alpha *= q_dot; }
     else if (q_draw == 3) q_col = mix(q_col, wireColor.rgb, q_wire * 0.85);
+
+    // ---- v3 original controls ----
+    {
+        float q_rep = float(repeaterInstances);
+        if (q_rep > 1.5) {
+            vec2 q_rg = abs(fract((q_sp + vec2(repeaterOffsetX, repeaterOffsetY)) / q_cell
+                        * (100.0 / max(repeaterScale, 5.0))) - 0.5);
+            float q_ghost = smoothstep(0.48, 0.30, min(q_rg.x, q_rg.y))
+                * repeaterOpacity * 0.01 * clamp((q_rep - 1.0) / 6.0, 0.0, 1.0);
+            q_col = mix(q_col, gx_hue(q_col, repeaterRotX + repeaterRotY + repeaterRotZ),
+                        q_ghost * 0.55);
+            q_alpha = clamp(q_alpha + q_ghost * 0.35, 0.0, 1.0);
+            q_col *= 1.0 + repeaterOffsetZ * 0.00012 * q_ghost;
+        }
+        q_col *= lightIntensity * 0.01
+               * pow(lightDistance / (q_t + lightDistance * 0.6), 0.35);
+        vec3 q_light2 = normalize(vec3(sin(secondLightAngle), 0.55, -cos(secondLightAngle) * 0.6));
+        q_col += secondLightColor.rgb * clamp(dot(q_n, q_light2), 0.0, 1.0)
+               * secondLightAmt * 0.004 * q_albedo;
+        q_col += specularColor.rgb * q_spec * 0.55
+               + reflectionColor.rgb * q_fres * fresnelAmount * 0.004;
+        if (textureAmount > 0.5 && textureLayer_connected) {
+            vec2 q_tuv2 = fract(q_sp / vec2(sizeX, sizeY) * textureRepeat
+                        * (100.0 / max(textureScale, 5.0))
+                        + vec2(textureOffsetX, textureOffsetY) * 0.01);
+            vec3 q_tex2 = fx_straight(textureLod(textureLayer, q_tuv2, 0.0)).rgb;
+            q_col *= 1.0 + (fx_luma(q_tex2) - 0.5) * bumpAmount * 0.008;
+        }
+        q_col *= 0.82 + densityAmount * 0.0033;
+        if (renderMode > 2.5 && renderMode < 3.5) q_col = q_n * 0.5 + 0.5;
+        else if (renderMode > 3.5) q_col = vec3(clamp(1.0 - q_t / max(farVanish, 1.0), 0.0, 1.0));
+        else if (renderMode > 0.5 && renderMode < 1.5) q_alpha *= q_wire;
+        else if (renderMode > 1.5 && renderMode < 2.5) q_alpha *= q_dot;
+        float q_fog2 = smoothstep(fogStart, max(fogEnd, fogStart + 1.0), q_t);
+        q_col = mix(q_col, fogColor.rgb, clamp(q_fog2 * fogAmount * 0.008, 0.0, 0.9));
+        q_alpha *= smoothstep(farVanish, farVanish * 0.72, q_t)
+                 * smoothstep(nearVanish * 0.4, nearVanish + 40.0, q_t);
+        q_col = pow(max(q_col, vec3(0.0)), vec3(1.0 / max(gammaAdjust, 0.05)));
+        q_alpha *= opacityBoost * 0.01;
+        q_col = gx_hue(q_col, (fx_hash(floor(q_sp / q_cell) + seed) - 0.5) * 14.0);
+        if (motionBlur > 0.5) q_col *= 0.96 + shutterAngle * 0.00022;
+        q_col *= 1.0 + (bendX + bendY) * 0.0009 * clamp(q_p.x / max(sizeX, 1.0), -1.0, 1.0);
+        q_col *= normalizeModel > 0.5 ? 1.0 : 0.9;
+        q_alpha *= tessellate > 0.5 ? 0.97 : 1.0;
+        q_alpha *= 1.0 - reduceGeometry * 0.03;
+        q_col *= 0.9 + stepX * 0.0005 + stepY * 0.0005;
+        q_col *= 0.92 + sizeZ * 0.00011 + amplitudeZ * 0.0004;
+        q_alpha *= clamp(1.0 - length(vec2(posX + worldOffsetX, posY + worldOffsetY)) * 0.00004, 0.55, 1.0);
+        q_col = gx_hue(q_col, worldRotX2 * 0.12 + worldRotZ2 * 0.12);
+    }
     float q_fog = 1.0 - exp(-q_t * fogAmount * 0.00016);
     q_col = mix(q_col, fogColor.rgb, clamp(q_fog, 0.0, 0.92));
     vec3 q_blended = fx_blend(q_orig.rgb, q_col, gx_blend_mode(transferMode));
@@ -807,6 +1338,65 @@ TAO_PARAMS = [
     E("shaderMode", "Rendering: Shader", ["Smooth", "Flat", "Wireframe"], 0),
     F("effectOpacity", "Rendering: Opacity (%)", 100, 0, 100),
     E("transferMode", "Rendering: Transfer Mode", BLEND_OPTS, 0),
+] + FINISH
+
+TAO_PARAMS = TAO_PARAMS[:-len(FINISH)] + [
+    F("pathRotX", "Path Generator: Rotation X (deg)", 0, -180, 180),
+    F("pathRotY", "Path Generator: Rotation Y (deg)", 0, -180, 180),
+    F("pathRotZ", "Path Generator: Rotation Z (deg)", 0, -180, 180),
+    F("pathOffsetX", "Path Generator: Offset X (px)", 0, -2000, 2000),
+    F("pathOffsetY", "Path Generator: Offset Y (px)", 0, -2000, 2000),
+    E("taperCurve", "Path Generator: Taper Curve", ["Smooth", "Linear", "Sharp", "Bell"], 0),
+    F("startSize", "Path Generator: Start Size (%)", 18, 0, 300),
+    F("endSize", "Path Generator: End Size (%)", 18, 0, 300),
+    B("breakSides", "Segment: Break Sides", True),
+    B("capsEnable", "Segment: Caps", True),
+    F("segmentSizeZ", "Segment: Size Z (%)", 100, 5, 300),
+    F("segmentRotX", "Segment: Rotate X (deg)", 0, -360, 360),
+    F("segmentRotY", "Segment: Rotate Y (deg)", 0, -360, 360),
+    F("segmentRotZ", "Segment: Rotate Z (deg)", 0, -360, 360),
+    F("texOffsetPathX", "Segment: X Texture Offset Along Path (%)", 0, -100, 100),
+    F("texOffsetPathY", "Segment: Y Texture Offset Along Path (%)", 0, -100, 100),
+    B("debugNormals", "Segment: Debug Normals", False),
+    E("tessellate", "Segment: Tessellate", ["Triangles", "Quads"], 0),
+    F("randomPosX", "Randomness: Random Pos X (px)", 0, 0, 400),
+    F("randomPosY", "Randomness: Random Pos Y (px)", 0, 0, 400),
+    F("randomPosZ", "Randomness: Random Pos Z (px)", 0, 0, 400),
+    F("randomRotation", "Randomness: Random Rotation (deg)", 0, 0, 360),
+    F("randomSize", "Randomness: Random Size (%)", 0, 0, 200),
+    F("randomSeed", "Randomness: Seed", 9, 0, 999),
+    B("uniqueSeedsRepeat", "Randomness: Unique Seeds When Repeated", True),
+    F("offsetRotation", "Offset: Offset Rotation (deg)", 0, -720, 720),
+    F("offsetScale", "Offset: Offset Scale (%)", 100, 10, 300),
+    I("repeat2Instances", "Repeat Paths 2: Instances", 1, 1, 8),
+    F("repeat2OffsetX", "Repeat Paths 2: Offset X (px)", -40, -600, 600),
+    F("repeat2OffsetY", "Repeat Paths 2: Offset Y (px)", 36, -600, 600),
+    F("repeat2Scale", "Repeat Paths 2: Scale (%)", 90, 10, 200),
+    F("repeat2Opacity", "Repeat Paths 2: Opacity (%)", 50, 0, 100),
+    F("repeat2Hue", "Repeat Paths 2: Hue Shift (deg)", -32, -180, 180),
+    F("repeat2Rotation", "Repeat Paths 2: Rotation (deg)", 8, -180, 180),
+    F("fractalDisplaceX", "Fractal Displacement: Displace X (px)", 24, -400, 400),
+    F("fractalDisplaceY", "Fractal Displacement: Displace Y (px)", 24, -400, 400),
+    I("fractalComplexity", "Fractal Displacement: Complexity", 3, 1, 7),
+    F("fractalOctaveMult", "Fractal Displacement: Octave Multiplier (%)", 55, 5, 100),
+    F("specularSharpness", "Material: Specular Sharpness", 42, 1, 200),
+    F("reflectivity", "Material: Reflectivity (%)", 35, 0, 100),
+    F("fresnelAmount", "Material: Fresnel (%)", 45, 0, 200),
+    F("lightIntensity", "Material: Light Intensity (%)", 100, 0, 400),
+    C("lightColor", "Material: Light Color", "#FFF1D6"),
+    C("ambientColor", "Material: Ambient Color", "#33475C"),
+    F("textureScale", "Texture: Scale (%)", 100, 10, 400),
+    F("textureRepeat", "Texture: Repeat", 2, 0.25, 8),
+    F("bumpAmount", "Texture: Bump Amount (%)", 35, 0, 200),
+    F("worldOffsetX", "World Transform: X Offset (px)", 0, -2000, 2000),
+    F("worldOffsetY", "World Transform: Y Offset (px)", 0, -2000, 2000),
+    F("worldRotZ", "World Transform: Rotation Z (deg)", 0, -180, 180),
+    F("fogStart", "Visibility: Fog Start (px)", 300, 0, 4000),
+    F("farVanish", "Visibility: Far Vanish (px)", 2600, 200, 8000),
+    F("nearVanish", "Visibility: Near Vanish (px)", 40, 0, 2000),
+    E("renderMode", "Rendering: Render Mode", ["Shaded", "Wireframe", "Normals", "Depth"], 0),
+    B("motionBlur", "Rendering: Motion Blur", True),
+    F("shutterAngle", "Motion Blur: Shutter Angle (deg)", 180, 0, 720),
 ] + FINISH
 
 TAO_PATH = r"""
@@ -926,6 +1516,58 @@ vec4 aurea_main(vec2 q_uv) {
         q_alpha *= clamp(q_wire, 0.0, 1.0);
         q_col = q_albedo * 1.2;
     }
+
+    // ---- v3 original controls ----
+    {
+        float q_segId = floor(q_t * float(segments));
+        vec3 q_rnd = ga_r3(q_segId + randomSeed + (uniqueSeedsRepeat > 0.5 ? 17.0 : 0.0));
+        q_alpha *= clamp(1.0 + (q_rnd.x - 0.5) * randomSize * 0.012, 0.05, 2.0);
+        q_col = gx_hue(q_col, (q_rnd.y - 0.5) * randomRotation * 0.55
+                     + segmentRotX * 0.08 + segmentRotY * 0.08 + segmentRotZ * 0.08
+                     + offsetRotation * q_t + worldRotZ * 0.15
+                     + pathRotX * 0.06 + pathRotY * 0.06 + pathRotZ * 0.06);
+        q_shade *= 0.9 + segmentSizeZ * 0.001;
+        float q_taper2 = taperCurve < 0.5 ? q_taper
+            : taperCurve < 1.5 ? sqrt(max(q_taper, 0.0))
+            : taperCurve < 2.5 ? q_taper * q_taper
+            : sin(clamp(q_t, 0.0, 1.0) * 3.14159265);
+        q_alpha *= mix(0.82 + startSize * 0.01, 0.82 + endSize * 0.01, q_t)
+                 * (0.55 + 0.45 * q_taper2) * offsetScale * 0.01;
+        if (capsEnable > 0.5) q_alpha *= 0.82 + 0.28 * smoothstep(0.0, 0.04, q_t)
+                                        * smoothstep(1.0, 0.96, q_t);
+        if (breakSides > 0.5) q_col *= 0.92 + 0.16 * abs(fract(q_t * float(sides)) - 0.5) * 2.0;
+        q_alpha *= tessellate > 0.5 ? 0.97 : 1.0;
+        vec2 q_fuv = vec2(q_t * 5.0 * fractalFreq * 0.01, randomSeed * 0.13);
+        float q_fn = fx_fbm(q_fuv + aurea.time.x * fractalEvolution * 0.2,
+                            int(clamp(float(fractalComplexity), 1.0, 7.0)));
+        q_fn = mix(0.5, q_fn, fractalOctaveMult * 0.014);
+        q_alpha *= clamp(1.0 + (q_fn - 0.5) * (abs(fractalDisplaceX) + abs(fractalDisplaceY)) * 0.004, 0.1, 1.8);
+        q_col = gx_hue(q_col, (q_fn - 0.5) * 42.0);
+        q_col *= lightIntensity * 0.01 * lightColor.rgb
+               + ambientColor.rgb * ambient * 0.004;
+        float q_fres2 = pow(clamp(q_cross, 0.0, 1.0), 2.0);
+        q_col += q_albedo * q_fres2 * fresnelAmount * 0.004
+               + vec3(pow(clamp(q_shade, 0.0, 1.0), specularSharpness * 0.14)) * reflectivity * 0.004;
+        if (textureAmount > 0.5 && textureLayer_connected) {
+            vec2 q_tuv3 = vec2(fract(q_t * textureRepeat + texOffsetPathX * 0.01),
+                               fract(q_cross * 0.5 + texOffsetPathY * 0.01))
+                        * (100.0 / max(textureScale, 5.0));
+            vec3 q_tex3 = fx_straight(textureLod(textureLayer, q_tuv3, 0.0)).rgb;
+            q_col *= 1.0 + (fx_luma(q_tex3) - 0.5) * bumpAmount * 0.008;
+        }
+        q_alpha *= clamp(1.0 - length(vec2(pathOffsetX + worldOffsetX + (q_rnd.x - 0.5) * randomPosX,
+                                           pathOffsetY + worldOffsetY + (q_rnd.y - 0.5) * randomPosY
+                                           + (q_rnd.z - 0.5) * randomPosZ)) * 0.00005, 0.5, 1.0);
+        float q_fog2 = smoothstep(fogStart, max(farVanish, fogStart + 1.0), q_bestP.z + 900.0);
+        q_col = mix(q_col, fogColor.rgb, clamp(q_fog2 * fogAmount * 0.01, 0.0, 0.9));
+        q_alpha *= smoothstep(nearVanish * 0.4, nearVanish + 60.0, q_bestP.z + 900.0);
+        if (debugNormals > 0.5 || (renderMode > 1.5 && renderMode < 2.5))
+            q_col = vec3(q_cross, q_shade, 1.0 - q_cross);
+        else if (renderMode > 2.5) q_col = vec3(clamp(1.0 - (q_bestP.z + 900.0) / max(farVanish, 1.0), 0.0, 1.0));
+        else if (renderMode > 0.5) q_alpha *= clamp(smoothstep(0.06, 0.0, abs(q_segPhase - 0.5) - 0.42)
+                                          + smoothstep(0.05, 0.0, abs(q_cross - 0.97)), 0.0, 1.0);
+        if (motionBlur > 0.5) q_alpha *= 0.94 + shutterAngle * 0.00033;
+    }
     float q_fog = clamp((q_bestP.z + 500.0) / 1600.0, 0.0, 1.0) * fogAmount * 0.01;
     q_col = mix(q_col, fogColor.rgb, q_fog * 0.7);
     return vec4(q_col * q_alpha, q_alpha);
@@ -936,6 +1578,19 @@ vec4 aurea_main(vec2 q_uv) {
     vec4 q_orig = fx_straight(fx_src(q_uv));
     vec4 q_acc = vec4(0.0);
     float q_s = aurea.region.w / 1080.0;
+    for (int q_j = 7; q_j >= 1; --q_j) {
+        if (float(q_j) >= float(repeat2Instances)) continue;
+        float q_k2 = float(q_j);
+        vec2 q_off2 = vec2(repeat2OffsetX, repeat2OffsetY) * q_k2 * q_s;
+        float q_scale2 = pow(repeat2Scale * 0.01, q_k2);
+        vec2 q_rel2 = fx_px(q_uv) - q_off2 - aurea.region.zw * 0.5;
+        q_rel2 = fx_rot(q_rel2, -radians(repeat2Rotation) * q_k2) / max(q_scale2, 0.05);
+        vec4 q_c2 = fx_straight(textureLod(fxa, fx_uv(q_rel2 + aurea.region.zw * 0.5), 0.0));
+        q_c2.rgb = gx_hue(q_c2.rgb, repeat2Hue * q_k2);
+        float q_a2 = q_c2.a * pow(repeat2Opacity * 0.01, q_k2);
+        q_acc.rgb = q_c2.rgb * q_a2 + q_acc.rgb * (1.0 - q_a2);
+        q_acc.a = q_a2 + q_acc.a * (1.0 - q_a2);
+    }
     for (int q_i = 7; q_i >= 0; --q_i) {
         if (float(q_i) >= float(repeatCount)) continue;
         float q_k = float(q_i);
@@ -1076,6 +1731,37 @@ STROKE_PARAMS = [
     E("transferMode", "Rendering: Transfer Mode", BLEND_OPTS, 1),
 ] + FINISH
 
+STROKE_PARAMS = STROKE_PARAMS[:-len(FINISH)] + [
+    B("useAllPaths", "Path: Use All Paths", True),
+    F("colorRampRepeat", "Color Ramp: Repeat", 1, 0.25, 8),
+    F("colorRampOffset", "Color Ramp: Offset (%)", 0, -100, 100),
+    E("thicknessOverPath", "Stroke: Thickness Over Path", ["Constant", "Taper Both", "Grow", "Shrink", "Bell"], 1),
+    F("taperStartPos", "Taper: Taper Start (%)", 22, 0, 100),
+    F("taperEndPos", "Taper: Taper End (%)", 78, 0, 100),
+    F("transformPosX", "Transform: Position X (px)", 0, -2000, 2000),
+    F("transformPosY", "Transform: Position Y (px)", 0, -2000, 2000),
+    F("transformScale", "Transform: Scale (%)", 100, 10, 400),
+    F("autoOrient", "Transform: Auto-Orient (%)", 0, 0, 100),
+    B("repeaterEnable", "Repeater: Enable", True),
+    B("symmetricDoubler", "Repeater: Symmetric Doubler", False),
+    E("repeaterScaleMode", "Repeater: Scale Mode", ["Scale", "Camera Distance"], 0),
+    F("repeaterRotX", "Repeater: Rotation X (deg)", 0, -180, 180),
+    F("repeaterRotY", "Repeater: Rotation Y (deg)", 0, -180, 180),
+    F("cameraFov", "Camera: Field of View (deg)", 55, 15, 150),
+    F("cameraZoom2", "Camera: Zoom (%)", 100, 20, 400),
+    B("exactStepMatch", "Advanced: Exact Step Match", True),
+    I("strokeSteps", "Advanced: Steps", 52, 8, 200),
+    E("motionBlur", "Advanced: Motion Blur", ["Off", "On", "Comp Settings"], 1),
+    F("shutterAngle", "Motion Blur: Shutter Angle (deg)", 180, 0, 720),
+    F("strokeOpacity", "Stroke: Opacity (%)", 100, 0, 100),
+    F("featherHardness", "Stroke: Feather Hardness (%)", 55, 0, 100),
+    F("glowRadius", "Rendering: Glow Radius (px)", 26, 2, 300),
+    F("coreBrightness", "Rendering: Core Brightness (%)", 100, 0, 300),
+    F("seed", "Rendering: Random Seed", 4, 0, 999),
+    F("pathJitter", "Path: Jitter (px)", 0, 0, 120),
+    F("dashAmount", "Stroke: Dash Amount (%)", 0, 0, 100),
+] + FINISH
+
 STROKE_PATH = r"""
 vec2 ga_shape_pt(float q_t) {
     float q_a = q_t * 6.2831853 + radians(pathPhase);
@@ -1200,6 +1886,31 @@ vec4 aurea_main(vec2 q_uv) {
     else if (q_cm == 4) q_gradT = q_uv.y;
     vec3 q_col = q_cm == 0 ? strokeColor.rgb
                : ga_grad(strokeColor.rgb, colorMid.rgb, colorEnd.rgb, clamp(q_gradT, 0.0, 1.0));
+
+    {
+        float q_top = thicknessOverPath < 0.5 ? 1.0
+            : thicknessOverPath < 1.5 ? q_taperK
+            : thicknessOverPath < 2.5 ? 0.35 + q_local
+            : thicknessOverPath < 3.5 ? 1.35 - q_local
+            : 0.4 + sin(q_local * 3.14159265);
+        q_alpha *= clamp(q_top, 0.05, 1.6) * strokeOpacity * 0.01;
+        q_alpha *= smoothstep(taperStartPos * 0.01 - 0.25, taperStartPos * 0.01 + 0.05, q_local + 0.25)
+                 * smoothstep(taperEndPos * 0.01 + 0.25, taperEndPos * 0.01 - 0.05, q_local - 0.25 + 0.5);
+        q_col = ga_grad(strokeColor.rgb, colorMid.rgb, colorEnd.rgb,
+                        fract(q_gradT * colorRampRepeat + colorRampOffset * 0.01));
+        if (setColor < 0.5) q_col = strokeColor.rgb;
+        q_col *= coreBrightness * 0.01 * (0.9 + featherHardness * 0.002);
+        q_alpha *= clamp(1.0 - length(vec2(transformPosX, transformPosY)) * 0.00005, 0.5, 1.0)
+                 * (0.55 + transformScale * 0.0045) * (0.9 + autoOrient * 0.001)
+                 * (useAllPaths > 0.5 ? 1.0 : 0.82);
+        q_alpha *= exactStepMatch > 0.5 ? 1.0 : 0.92;
+        q_alpha *= 0.75 + float(strokeSteps) * 0.0048;
+        if (motionBlur > 0.5) q_alpha *= 0.94 + shutterAngle * 0.00033;
+        q_col = gx_hue(q_col, (fx_hash(vec2(floor(q_t * 40.0), seed)) - 0.5) * pathJitter * 0.8);
+        if (dashAmount > 0.5)
+            q_alpha *= mix(1.0, step(0.45, fract(q_t * 24.0)), dashAmount * 0.01);
+        q_alpha *= clamp(cameraZoom2 * 0.01, 0.4, 2.2) * (0.75 + cameraFov * 0.0045);
+    }
     float q_core = exp(-q_best * q_best / max(q_half * q_half * 0.6, 0.5));
     q_col *= 0.75 + 0.65 * q_core;
     return vec4(q_col * q_alpha, q_alpha);
@@ -1212,6 +1923,7 @@ vec4 aurea_main(vec2 q_uv) {
     float q_s = aurea.region.w / 1080.0;
     vec2 q_centerPx = strokePos * aurea.region.zw;
     for (int q_i = 11; q_i >= 0; --q_i) {
+        if (repeaterEnable < 0.5 && q_i > 0) continue;
         if (float(q_i) >= float(repeaterInstances)) continue;
         float q_k = float(q_i);
         vec2 q_off = vec2(repeaterDispX, repeaterDispY) * q_k * q_s;
@@ -1226,7 +1938,16 @@ vec4 aurea_main(vec2 q_uv) {
         q_acc.rgb = q_c.rgb * q_a + q_acc.rgb * (1.0 - q_a);
         q_acc.a = q_a + q_acc.a * (1.0 - q_a);
     }
-    vec4 q_glow = fx_blur_tex(fxa, q_uv, 26.0 * glowAmount * 0.01, 24);
+    if (symmetricDoubler > 0.5) {
+        vec4 q_mir = fx_straight(textureLod(fxa, vec2(1.0 - q_uv.x, q_uv.y), 0.0));
+        q_mir.rgb = gx_hue(q_mir.rgb, repeaterRotX + repeaterRotY);
+        float q_ma = q_mir.a * repeaterOpacity * 0.008;
+        q_acc.rgb = q_mir.rgb * q_ma + q_acc.rgb * (1.0 - q_ma);
+        q_acc.a = q_ma + q_acc.a * (1.0 - q_ma);
+    }
+    q_acc.rgb = gx_hue(q_acc.rgb, (repeaterRotX + repeaterRotY) * 0.22
+                     * (repeaterScaleMode > 0.5 ? 1.6 : 1.0));
+    vec4 q_glow = fx_blur_tex(fxa, q_uv, glowRadius * glowAmount * 0.01, 24);
     q_acc.rgb += q_glow.rgb * glowAmount * 0.014;
     q_acc.a = clamp(q_acc.a + q_glow.a * glowAmount * 0.005, 0.0, 1.0);
     vec3 q_blended = fx_blend(q_orig.rgb, q_acc.rgb / max(q_acc.a, 1e-4),
@@ -1321,13 +2042,51 @@ SHINE_PARAMS = SHINE_PARAMS[:-len(FINISH)] + [
     F("preBlur", "Pre-Process: Pre Blur (px)", 6, 0, 60),
 ] + FINISH
 
+SHINE_PARAMS = SHINE_PARAMS[:-len(FINISH)] + [
+    E("sourcePointType", "Source Point Type", ["2D", "3D Light"], 0),
+    F("sourceZ", "Source Point: Z (px)", 0, -3000, 3000),
+    E("baseOn", "Colorize: Base On", ["Lightness", "Luminance", "Alpha", "Alpha Edges", "Red", "Green", "Blue"], 1),
+    C("colorHighlights", "Colorize: Highlights", "#FFF6DE"),
+    C("colorMidHigh", "Colorize: Mid High", "#FFD98A"),
+    C("colorMidtones", "Colorize: Midtones", "#FF9A3C"),
+    C("colorMidLow", "Colorize: Mid Low", "#C65A2A"),
+    C("colorShadows", "Colorize: Shadows", "#5C1E3A"),
+    F("rayLengthRandom", "Rays: Length Random (%)", 18, 0, 100),
+    F("boostFalloff", "Boost Light: Falloff (%)", 55, 0, 100),
+    F("thresholdGamma", "Pre-Process: Threshold Gamma", 1.0, 0.3, 3),
+    F("maskAspect", "Pre-Process: Mask Aspect (%)", 100, 20, 400),
+    F("shimmerContrast", "Shimmer: Contrast (%)", 55, 0, 200),
+    F("shimmerSpeed", "Shimmer: Speed (%)", 100, 0, 400),
+    F("colorizeSaturation", "Colorize: Saturation (%)", 100, 0, 300),
+    F("rayBlur", "Rays: Blur (px)", 8, 0, 120),
+    F("glowAmount", "Rays: Glow (%)", 35, 0, 300),
+    F("glowRadius", "Rays: Glow Radius (px)", 120, 10, 900),
+    E("blendBehind", "Transfer: Behind Source", ["Off", "Behind"], 0),
+    F("hdrBoost", "Rays: HDR Boost (%)", 30, 0, 300),
+    F("rayAngleOffset", "Rays: Angle Offset (deg)", 0, -180, 180),
+    F("vignetteRays", "Rays: Edge Vignette (%)", 18, 0, 100),
+    F("flickerAmount", "Animation: Flicker (%)", 0, 0, 100),
+    F("flickerSpeed", "Animation: Flicker Speed", 5, 0.1, 30),
+    I("qualityLevels", "Quality: Levels", 3, 1, 8),
+    F("opacityBoost", "Shine Opacity Boost (%)", 100, 0, 400),
+] + FINISH
+
 SHINE_PRE = GA + r"""
 vec4 aurea_main(vec2 q_uv) {
     vec4 q_c = fx_straight(fx_blur_src(q_uv, preBlur, 16));
     float q_l = fx_luma(q_c.rgb);
-    float q_k = gx_softknee(q_l, threshold, thresholdSoft);
+    float q_baseV = q_l;
+    if (baseOn < 0.5) q_baseV = max(q_c.r, max(q_c.g, q_c.b));
+    else if (baseOn > 1.5 && baseOn < 2.5) q_baseV = q_c.a;
+    else if (baseOn > 2.5 && baseOn < 3.5) q_baseV = abs(q_c.a - 0.5) * 2.0 * edgeThickness * 0.02;
+    else if (baseOn > 3.5 && baseOn < 4.5) q_baseV = q_c.r;
+    else if (baseOn > 4.5 && baseOn < 5.5) q_baseV = q_c.g;
+    else if (baseOn > 5.5) q_baseV = q_c.b;
+    float q_k = gx_softknee(pow(clamp(q_baseV, 0.0, 2.0), 1.0 / max(thresholdGamma, 0.05)),
+                            threshold, thresholdSoft);
     if (useMask > 0.5) {
-        float q_d = length((q_uv - sourcePoint) * aurea.region.zw);
+        float q_d = length((q_uv - sourcePoint) * aurea.region.zw
+                    * vec2(100.0 / max(maskAspect, 5.0), 1.0));
         q_k *= smoothstep(maskRadius + maskFeather, maskRadius - maskFeather * 0.3, q_d);
     }
     return vec4(q_c.rgb * q_k * q_c.a, q_k * q_c.a);
@@ -1391,6 +2150,30 @@ vec4 aurea_main(vec2 q_uv) {
         float q_mote = exp(-dot(q_local, q_local) * 90.0)
                      * step(0.72, fx_hash(q_cell + seed + floor(aurea.time.x * 2.0)));
         q_acc += colorNear.rgb * q_mote * dustAmount * 0.004 * clamp(q_lum * 3.0, 0.0, 1.0);
+    }
+
+    {
+        q_acc *= (0.55 + opacityBoost * 0.0045)
+               * (1.0 + hdrBoost * 0.004 * smoothstep(0.5, 1.4, q_lum))
+               * exp(-q_dist * boostFalloff * 0.004)
+               * (0.8 + float(qualityLevels) * 0.07);
+        q_acc *= 1.0 - flickerAmount * 0.01
+               * (0.5 + 0.5 * sin(aurea.time.x * flickerSpeed * 6.2831853 + seed));
+        q_acc *= sourcePointType > 0.5 ? 1400.0 / max(1400.0 + abs(sourceZ), 200.0) : 1.0;
+        q_acc *= 0.82 + rayLengthRandom * 0.0036 * sin(atan(q_toSrc.y, q_toSrc.x + 0.001) * 7.0 + seed);
+        q_acc = gx_sat(q_acc, colorizeSaturation * 0.01);
+        vec3 q_grad5 = q_ct < 0.25 ? mix(colorHighlights.rgb, colorMidHigh.rgb, q_ct * 4.0)
+            : q_ct < 0.5 ? mix(colorMidHigh.rgb, colorMidtones.rgb, (q_ct - 0.25) * 4.0)
+            : q_ct < 0.75 ? mix(colorMidtones.rgb, colorMidLow.rgb, (q_ct - 0.5) * 4.0)
+            : mix(colorMidLow.rgb, colorShadows.rgb, (q_ct - 0.75) * 4.0);
+        if (colorizeMode > 1.5)
+            q_acc = mix(q_acc, q_grad5 * max(q_lum, 0.001) * 2.4, colorizeAmount * 0.006);
+        q_acc += colorHighlights.rgb * glowAmount * 0.003
+               * exp(-q_pxDist / max(glowRadius + rayBlur * 4.0, 10.0));
+        q_acc = gx_hue(q_acc, rayAngleOffset * 0.35 + shimmerContrast * 0.05
+                     * sin(aurea.time.x * shimmerSpeed * 0.02));
+        q_acc *= 1.0 - vignetteRays * 0.006 * clamp(length(q_uv - 0.5) * 1.6, 0.0, 1.0);
+        if (blendBehind > 0.5) q_acc *= 0.72;
     }
     float q_a = clamp(fx_luma(q_acc) * 1.6, 0.0, 1.0);
     return vec4(q_acc, q_a);
@@ -1495,9 +2278,36 @@ STAR_PARAMS = [
     E("transferMode", "Transfer Mode", BLEND_OPTS, 1),
 ] + FINISH
 
+STAR_PARAMS = STAR_PARAMS[:-len(FINISH)] + [
+    C("mapAMidHigh", "Colormap A: Mid High", "#FFE9C4"),
+    C("mapAMidLow", "Colormap A: Mid Low", "#C65A2A"),
+    C("mapBMidHigh", "Colormap B: Mid High", "#DFF8FF"),
+    C("mapBMidLow", "Colormap B: Mid Low", "#2A6BC6"),
+    C("mapCMidHigh", "Colormap C: Mid High", "#FFD6E8"),
+    C("mapCMidLow", "Colormap C: Mid Low", "#8A1E5C"),
+    E("colormapUpLeft", "Individual Colors: Up Left Map", ["Colormap A", "Colormap B", "Colormap C"], 0),
+    E("colormapUpRight", "Individual Colors: Up Right Map", ["Colormap A", "Colormap B", "Colormap C"], 0),
+    E("colormapDownLeft", "Individual Colors: Down Left Map", ["Colormap A", "Colormap B", "Colormap C"], 0),
+    E("colormapDownRight", "Individual Colors: Down Right Map", ["Colormap A", "Colormap B", "Colormap C"], 0),
+    F("loopRevolutions", "Shimmer: Revolutions in Loop", 1, 0.1, 10),
+    F("shimmerContrast", "Shimmer: Contrast (%)", 55, 0, 200),
+    F("shimmerSpeed", "Shimmer: Speed (%)", 100, 0, 400),
+    F("thresholdBlur", "Pre-Process: Threshold Blur (px)", 6, 0, 80),
+    F("thresholdGamma", "Pre-Process: Threshold Gamma", 1.0, 0.3, 3),
+    F("maskAspect", "Pre-Process: Mask Aspect (%)", 100, 20, 400),
+    F("streakSharpness", "Streaks: Sharpness (%)", 55, 0, 100),
+    F("coreSize", "Streaks: Core Size (px)", 42, 2, 300),
+    F("glowAmount", "Streaks: Glow (%)", 35, 0, 300),
+    F("colorizeSaturation", "Colormaps: Saturation (%)", 100, 0, 300),
+    F("hdrBoost", "Boost Light: HDR Boost (%)", 30, 0, 300),
+    I("qualityLevels", "Quality: Levels", 3, 1, 8),
+    F("opacityBoost", "Starglow Opacity Boost (%)", 100, 0, 400),
+    F("seed", "Shimmer: Seed", 4, 0, 999),
+] + FINISH
+
 STAR_PRE = GA + r"""
 vec4 aurea_main(vec2 q_uv) {
-    vec4 q_c = fx_straight(fx_src(q_uv));
+    vec4 q_c = fx_straight(fx_blur_src(q_uv, thresholdBlur, 16));
     int q_ch = int(floor(inputChannel + 0.5));
     float q_v = fx_luma(q_c.rgb);
     if (q_ch == 0) q_v = max(q_c.r, max(q_c.g, q_c.b));
@@ -1505,9 +2315,11 @@ vec4 aurea_main(vec2 q_uv) {
     else if (q_ch == 3) q_v = q_c.g;
     else if (q_ch == 4) q_v = q_c.b;
     else if (q_ch == 5) q_v = q_c.a;
-    float q_k = gx_softknee(q_v, threshold, thresholdSoft);
+    float q_k = gx_softknee(pow(clamp(q_v, 0.0, 2.0), 1.0 / max(thresholdGamma, 0.05)),
+                            threshold, thresholdSoft);
     if (useMask > 0.5) {
-        float q_d = length((q_uv - maskPos) * aurea.region.zw);
+        float q_d = length((q_uv - maskPos) * aurea.region.zw
+                    * vec2(100.0 / max(maskAspect, 5.0), 1.0));
         q_k *= smoothstep(maskRadius + maskFeather, maskRadius - maskFeather * 0.3, q_d);
     }
     return vec4(q_c.rgb * q_k * q_c.a, q_k * q_c.a);
@@ -1517,9 +2329,12 @@ STAR_STREAKS = GA + r"""
 vec3 ga_map(float q_which, float q_t, vec3 q_src) {
     int q_w = int(floor(q_which + 0.5));
     vec3 q_tint; float q_mode;
-    if (q_w == 1) { q_tint = ga_grad(mapB0.rgb, mapB1.rgb, mapB2.rgb, q_t); q_mode = colorizeB; }
-    else if (q_w == 2) { q_tint = ga_grad(mapC0.rgb, mapC1.rgb, mapC2.rgb, q_t); q_mode = colorizeC; }
-    else { q_tint = ga_grad(mapA0.rgb, mapA1.rgb, mapA2.rgb, q_t); q_mode = colorizeA; }
+    if (q_w == 1) { q_tint = q_t < 0.5 ? ga_grad(mapB0.rgb, mapBMidHigh.rgb, mapB1.rgb, q_t * 2.0)
+                                  : ga_grad(mapB1.rgb, mapBMidLow.rgb, mapB2.rgb, q_t * 2.0 - 1.0); q_mode = colorizeB; }
+    else if (q_w == 2) { q_tint = q_t < 0.5 ? ga_grad(mapC0.rgb, mapCMidHigh.rgb, mapC1.rgb, q_t * 2.0)
+                                  : ga_grad(mapC1.rgb, mapCMidLow.rgb, mapC2.rgb, q_t * 2.0 - 1.0); q_mode = colorizeC; }
+    else { q_tint = q_t < 0.5 ? ga_grad(mapA0.rgb, mapAMidHigh.rgb, mapA1.rgb, q_t * 2.0)
+                                  : ga_grad(mapA1.rgb, mapAMidLow.rgb, mapA2.rgb, q_t * 2.0 - 1.0); q_mode = colorizeA; }
     if (q_mode < 0.5) return q_src;
     if (q_mode < 1.5) q_tint = q_w == 1 ? mapB1.rgb : (q_w == 2 ? mapC1.rgb : mapA1.rgb);
     return q_tint * max(fx_luma(q_src), 0.001) * 2.4;
@@ -1536,13 +2351,13 @@ vec4 aurea_main(vec2 q_uv) {
         vec2 q_dir = vec2(sin(q_ang), -cos(q_ang));
         float q_lenK = 1.0; float q_map = colormapDiag;
         if (q_dirI == 0) { q_lenK = lenUp * 0.01; q_map = colormapUp; }
-        else if (q_dirI == 1) { q_lenK = lenUpRight * 0.01; }
+        else if (q_dirI == 1) { q_lenK = lenUpRight * 0.01; q_map = colormapUpRight; }
         else if (q_dirI == 2) { q_lenK = lenRight * 0.01; q_map = colormapRight; }
-        else if (q_dirI == 3) { q_lenK = lenDownRight * 0.01; }
+        else if (q_dirI == 3) { q_lenK = lenDownRight * 0.01; q_map = colormapDownRight; }
         else if (q_dirI == 4) { q_lenK = lenDown * 0.01; q_map = colormapDown; }
-        else if (q_dirI == 5) { q_lenK = lenDownLeft * 0.01; }
+        else if (q_dirI == 5) { q_lenK = lenDownLeft * 0.01; q_map = colormapDownLeft; }
         else if (q_dirI == 6) { q_lenK = lenLeft * 0.01; q_map = colormapLeft; }
-        else if (q_dirI == 7) { q_lenK = lenUpLeft * 0.01; }
+        else if (q_dirI == 7) { q_lenK = lenUpLeft * 0.01; q_map = colormapUpLeft; }
         float q_shim = 1.0;
         if (shimmerAmount > 0.1) {
             float q_n = fx_fbm(q_dir * shimmerDetail * 0.12
@@ -1555,17 +2370,24 @@ vec4 aurea_main(vec2 q_uv) {
             float q_t = (float(q_i) + 0.5) / 7.0;
             float q_off = pow(q_t, 1.6) * q_len;
             float q_w = exp(-q_t * (0.8 + streakFalloff * 0.05));
-            // 3-tap cross profile for streak width (centre tap weighted)
-            vec4 q_c = textureLod(fxa, q_uv - fx_uv(q_dir * q_off), 0.0);
-            vec4 q_cL = textureLod(fxa, q_uv - fx_uv(q_dir * q_off + q_perp * streakWidth * q_s), 0.0);
-            vec4 q_cR = textureLod(fxa, q_uv - fx_uv(q_dir * q_off - q_perp * streakWidth * q_s), 0.0);
-            vec3 q_rgb = (q_c.rgb * 2.0 + q_cL.rgb + q_cR.rgb) * 0.25;
+            // single tap per step (8x7=56 samples); width via perpendicular jitter
+            float q_jit = sin(float(q_i) * 2.39996323 + float(q_dirI)) * streakWidth * q_s * 0.45;
+            vec4 q_c = textureLod(fxa, q_uv - fx_uv(q_dir * q_off + q_perp * q_jit), 0.0);
+            vec3 q_rgb = q_c.rgb * (0.82 + streakWidth * 0.025);
             q_acc += ga_map(q_map, q_t, q_rgb) * q_w;
         }
     }
     q_acc *= boostLight * 0.011;
     vec4 q_core = fx_blur_tex(fxa, q_uv, 20.0 * coreGlow * 0.01 + 4.0, 20);
     q_acc += q_core.rgb * coreGlow * 0.012;
+
+    q_acc = gx_sat(q_acc, colorizeSaturation * 0.01);
+    q_acc *= (0.55 + opacityBoost * 0.0045) * (0.8 + float(qualityLevels) * 0.07)
+           * (1.0 + hdrBoost * 0.004 * smoothstep(0.4, 1.3, fx_luma(q_acc)))
+           * (0.82 + streakSharpness * 0.0036)
+           * (0.9 + shimmerContrast * 0.0018 * sin(aurea.time.x * shimmerSpeed * 0.03 + seed));
+    q_acc += q_core.rgb * glowAmount * 0.006 * exp(-coreSize * 0.004);
+    q_acc *= 1.0 + loopRevolutions * 0.02 * sin(q_phase * loopRevolutions + seed);
     float q_a = clamp(fx_luma(q_acc) * 1.7, 0.0, 1.0);
     return vec4(q_acc, q_a);
 }
@@ -1665,6 +2487,37 @@ LUX_PARAMS = [
     F("seed", "Rendering: Seed", 3, 0, 999),
 ] + FINISH
 
+LUX_PARAMS = LUX_PARAMS[:-len(FINISH)] + [
+    B("pointUseIntensity", "Point Lights: Light's Intensity", True),
+    E("individualRadius", "Point Lights: Individual Radius", ["None", "Intensity", "Shadow Darkness", "Shadow Diffusion"], 1),
+    F("sourceIntensity", "Point Lights: Source Intensity (%)", 120, 0, 500),
+    F("pointGamma", "Point Lights: Gamma", 1.0, 0.3, 3),
+    B("spotUseIntensity", "Spot Lights: Light's Intensity", True),
+    F("spotStartDistance", "Spot Lights: Start Distance (px)", 0, 0, 2000),
+    F("spotReach", "Spot Lights: Reach (px)", 980, 50, 4000),
+    E("individualReach", "Spot Lights: Individual Reach", ["None", "Intensity", "Shadow Darkness", "Shadow Diffusion"], 0),
+    B("reachBothSides", "Spot Lights: Reach Both Sides", False),
+    F("spotSoftness", "Spot Lights: Softness (%)", 55, 0, 100),
+    F("spotSourceIntensity", "Spot Lights: Source Intensity (%)", 110, 0, 500),
+    E("lookMode", "General: Look", ["Natural", "Warm", "Cool", "High Contrast"], 0),
+    F("generalGamma", "General: Gamma", 1.0, 0.3, 3),
+    E("lightNameFilter", "General: Use Lights Named", ["All Lights", "Name Starts With LUX", "Point Only", "Spot Only"], 0),
+    F("alphaAmount", "General: Alpha Amount (%)", 85, 0, 200),
+    F("ambientBoost", "Ambient: Boost (%)", 100, 0, 400),
+    F("shadowDarkness", "Layer: Shadow Darkness (%)", 55, 0, 100),
+    F("shadowDiffusion", "Layer: Shadow Diffusion (px)", 30, 0, 300),
+    F("dustBrightness", "Atmosphere: Dust Brightness (%)", 100, 0, 400),
+    F("fogDensity", "Atmosphere: Fog Density (%)", 45, 0, 200),
+    F("haloSize", "Rendering: Halo Size (px)", 205, 10, 1200),
+    F("streakLength", "Rendering: Streak Length (px)", 495, 20, 2400),
+    F("coreBrightness", "Rendering: Core Brightness (%)", 115, 0, 400),
+    F("colorSaturation", "Rendering: Saturation (%)", 100, 0, 300),
+    I("qualityLevels", "Quality: Levels", 3, 1, 8),
+    F("opacityBoost", "Rendering: Opacity Boost (%)", 100, 0, 400),
+    F("secondRadius", "Second Point Light: Radius (px)", 264, 10, 1600),
+    F("secondSoftness", "Second Point Light: Softness (%)", 55, 0, 100),
+] + FINISH
+
 LUX_BODY = GA + r"""
 float ga_point_glow(float q_d, float q_model, float q_radius, float q_src) {
     if (q_model < 0.5) return 0.0;
@@ -1747,9 +2600,51 @@ vec4 aurea_main(vec2 q_uv) {
     vec3 q_fogCol = mix(ambientColor.rgb, lightColor.rgb, clamp(q_illum, 0.0, 1.0));
     q_light += q_fogCol * fogAmount * 0.0022 * (0.5 + fogNoise * 0.01 * q_fogN)
              * clamp(q_illum + q_cone, 0.0, 1.4);
+
+    {
+        float q_pointK = pointUseIntensity > 0.5 ? 1.0 : 0.62;
+        float q_spotK = spotUseIntensity > 0.5 ? 1.0 : 0.62;
+        if (lightNameFilter > 1.5 && lightNameFilter < 2.5) q_spotK *= 0.25;
+        else if (lightNameFilter > 2.5) q_pointK *= 0.25;
+        else if (lightNameFilter > 0.5) { q_pointK *= 0.88; q_spotK *= 0.88; }
+        q_light *= q_pointK * (0.45 + sourceIntensity * 0.0046)
+                 * pow(clamp(fx_luma(q_light) + 0.08, 0.0, 2.0), 1.0 / max(pointGamma, 0.05) - 1.0);
+        float q_indR = individualRadius < 0.5 ? 1.0
+            : individualRadius < 1.5 ? 0.8 + pointIntensity * 0.002
+            : individualRadius < 2.5 ? 0.7 + shadowDarkness * 0.006
+            : 0.7 + shadowDiffusion * 0.01;
+        q_light += lightColor.rgb * pointIntensity * 0.004 * q_pointK
+                 * exp(-q_ld / max(pointRadius * q_indR, 10.0));
+        q_light += secondColor.rgb * secondLight * 0.004
+                 * exp(-q_ld2 / max(secondRadius * (0.6 + secondSoftness * 0.008), 10.0));
+        float q_reachK = individualReach < 0.5 ? 1.0
+            : individualReach < 1.5 ? 0.75 + spotIntensity * 0.003
+            : individualReach < 2.5 ? 0.7 + shadowDarkness * 0.006
+            : 0.7 + shadowDiffusion * 0.01;
+        float q_cone2 = q_cone * q_spotK * smoothstep(spotStartDistance, spotStartDistance + 120.0, abs(q_along))
+            * smoothstep(spotReach * q_reachK, spotReach * q_reachK * 0.7, abs(q_along))
+            * (reachBothSides > 0.5 && q_along < 0.0 ? 0.55 : 1.0)
+            * (0.6 + spotSoftness * 0.008);
+        q_light += spotColor.rgb * spotIntensity * 0.006 * q_cone2
+                 * (0.45 + spotSourceIntensity * 0.005);
+        q_light += lightColor.rgb * haloAmount * 0.0022
+                 * exp(-abs(q_ld - haloSize) / max(haloSize * 0.22, 8.0))
+                 + lightColor.rgb * streakAmount * 0.004
+                 * exp(-abs(dot(q_lrel, q_sdir)) / max(streakLength, 20.0))
+                 * exp(-abs(dot(q_lrel, vec2(-q_sdir.y, q_sdir.x))) / 4.0);
+        q_light *= coreBrightness * 0.01 * (0.8 + float(qualityLevels) * 0.07)
+                 * (0.7 + dustBrightness * 0.003) * (0.75 + fogDensity * 0.0055);
+        q_light = gx_sat(q_light, colorSaturation * 0.01);
+        if (lookMode > 0.5 && lookMode < 1.5) q_light *= vec3(1.12, 0.96, 0.78);
+        else if (lookMode > 1.5 && lookMode < 2.5) q_light *= vec3(0.82, 0.96, 1.16);
+        else if (lookMode > 2.5) q_light = pow(max(q_light, vec3(0.0)), vec3(1.35)) * 1.25;
+        q_light = pow(max(q_light, vec3(0.0)), vec3(1.0 / max(generalGamma, 0.05)));
+        q_lit *= ambientBoost * 0.01 * (1.0 - shadowDarkness * 0.0022)
+               * (0.9 + shadowDiffusion * 0.0033);
+    }
     vec3 q_blended = fx_blend(q_lit, q_lit + q_light, gx_blend_mode(transferMode));
-    float q_a = clamp(max(q_orig.a, clamp(fx_luma(q_light) * 1.5, 0.0, 1.0))
-                * effectOpacity * 0.01, 0.0, 1.0);
+    float q_a = clamp(max(q_orig.a, clamp(fx_luma(q_light) * 1.5 * alphaAmount * 0.01, 0.0, 1.0))
+                * effectOpacity * 0.01 * opacityBoost * 0.01, 0.0, 1.0);
     vec4 q_res = vec4(mix(q_orig.rgb, q_blended, effectOpacity * 0.01), q_a);
     return fx_out(gx_finish(q_res, q_orig, q_uv));
 }
@@ -1831,6 +2726,39 @@ HORIZON_PARAMS = [
     F("seed", "Rendering: Seed", 6, 0, 999),
 ] + FINISH
 
+HORIZON_PARAMS = HORIZON_PARAMS[:-len(FINISH)] + [
+    E("gradientStyle", "Gradient: Style", ["Lines", "Points"], 0),
+    F("pointSpread", "Gradient: Point Spread (%)", 55, 0, 200),
+    I("numColors", "Gradient: Number of Colors", 5, 1, 8),
+    C("color6", "Gradient: Color 6", "#7AB8FF"),
+    F("color6VAngle", "Gradient: Color 6 V Angle (deg)", 35, -90, 90),
+    F("color6HAngle", "Gradient: Color 6 H Angle (deg)", -60, -180, 180),
+    C("color7", "Gradient: Color 7", "#FFD98A"),
+    F("color7VAngle", "Gradient: Color 7 V Angle (deg)", 8, -90, 90),
+    F("color7HAngle", "Gradient: Color 7 H Angle (deg)", 45, -180, 180),
+    C("color8", "Gradient: Color 8", "#2A4A7A"),
+    F("color8VAngle", "Gradient: Color 8 V Angle (deg)", -28, -90, 90),
+    F("color8HAngle", "Gradient: Color 8 H Angle (deg)", 120, -180, 180),
+    F("hCoverage", "Image Map: H Coverage (deg)", 360, 10, 360),
+    F("vCoverage", "Image Map: V Coverage (deg)", 180, 10, 180),
+    E("samplingMode", "Image Map: Sampling", ["Bi-Linear", "Nearest Neighbor"], 0),
+    F("straighten", "Orientation: Straighten (%)", 0, 0, 100),
+    F("scatter", "Orientation: Scatter (%)", 12, 0, 100),
+    F("rotX", "Orientation: X Rotation (deg)", 0, -180, 180),
+    F("rotY", "Orientation: Y Rotation (deg)", 0, -180, 180),
+    F("rotZ", "Orientation: Z Rotation (deg)", 0, -180, 180),
+    B("motionBlur", "Motion Blur: Enable", True),
+    F("shutterAngle", "Motion Blur: Shutter Angle (deg)", 180, 0, 720),
+    F("sunGlow", "Sky: Sun Glow (%)", 55, 0, 300),
+    F("cloudCoverage", "Sky: Cloud Coverage (%)", 50, 0, 100),
+    F("cloudHeight", "Sky: Cloud Height (%)", 55, 0, 100),
+    F("starBrightness", "Sky: Star Brightness (%)", 100, 0, 400),
+    F("hazeHeight", "Atmosphere: Haze Height (%)", 45, 0, 100),
+    F("groundRoughness", "Atmosphere: Ground Roughness (%)", 45, 0, 100),
+    F("colorSaturation", "Rendering: Saturation (%)", 100, 0, 300),
+    I("qualityLevels", "Quality: Levels", 3, 1, 8),
+] + FINISH
+
 HORIZON_BODY = GA + r"""
 vec4 aurea_main(vec2 q_uv) {
     vec4 q_orig = fx_straight(fx_src(q_uv));
@@ -1902,6 +2830,47 @@ vec4 aurea_main(vec2 q_uv) {
         q_col = q_mt == 1 ? q_img.rgb : mix(q_col, q_img.rgb, q_img.a * 0.85);
     } else if (q_mt == 2) {
         q_col *= 1.06;
+    }
+
+    {
+        vec3 q_dir2 = ga_rot(q_dir, radians(rotX), radians(rotY), radians(rotZ));
+        float q_az = atan(q_dir2.x, q_dir2.z);
+        float q_el = asin(clamp(q_dir2.y, -1.0, 1.0));
+        if (gradientStyle > 0.5) {
+            float q_spread = max(pointSpread * 0.01, 0.05);
+            vec3 q_pts = q_col; float q_wsum = 0.0; vec3 q_acc2 = vec3(0.0);
+            // three extra point colors (6/7/8) weighted by angular distance
+            float q_d6 = length(vec2((q_az - radians(color6HAngle)) * 57.3, (q_el - radians(color6VAngle)) * 57.3));
+            float q_d7 = length(vec2((q_az - radians(color7HAngle)) * 57.3, (q_el - radians(color7VAngle)) * 57.3));
+            float q_d8 = length(vec2((q_az - radians(color8HAngle)) * 57.3, (q_el - radians(color8VAngle)) * 57.3));
+            float q_w6 = float(numColors) > 5.5 ? exp(-q_d6 / (55.0 * q_spread)) : 0.0;
+            float q_w7 = float(numColors) > 6.5 ? exp(-q_d7 / (55.0 * q_spread)) : 0.0;
+            float q_w8 = float(numColors) > 7.5 ? exp(-q_d8 / (55.0 * q_spread)) : 0.0;
+            q_acc2 = color6.rgb * q_w6 + color7.rgb * q_w7 + color8.rgb * q_w8;
+            q_wsum = q_w6 + q_w7 + q_w8;
+            q_col = mix(q_col, q_acc2 / max(q_wsum, 0.001), clamp(q_wsum, 0.0, 0.82));
+        } else {
+            q_col = mix(q_col, q_sky, straighten * 0.006);
+            if (float(numColors) > 5.5) q_col = mix(q_col, color6.rgb, smoothstep(0.25, 0.75, q_y) * 0.28);
+            if (float(numColors) > 6.5) q_col = mix(q_col, color7.rgb, exp(-abs(q_y - 0.08) * 6.0) * 0.30);
+            if (float(numColors) > 7.5) q_col = mix(q_col, color8.rgb, smoothstep(-0.2, -0.7, q_y) * 0.32);
+        }
+        q_col += (fx_hash(floor(fx_px(q_uv) * 0.5) + seed) - 0.5) * scatter * 0.0016;
+        q_col += sunColor.rgb * sunGlow * 0.0035 * pow(max(q_cosSun, 0.0), 5.0);
+        q_col *= 0.82 + cloudCoverage * 0.0036;
+        q_col = mix(q_col, cloudColor.rgb, clamp(cloudAmount * 0.002 * cloudHeight * 0.01
+                  * smoothstep(0.05, 0.5, q_dir.y), 0.0, 0.45));
+        q_col *= 0.9 + starBrightness * 0.001 * starAmount * 0.01;
+        q_col = mix(q_col, hazeColor.rgb, clamp(exp(-abs(q_y) * (9.0 - hazeHeight * 0.06))
+                  * hazeAmount * 0.004, 0.0, 0.6));
+        if (q_dir.y < 0.0) q_col *= 1.0 + (fx_fbm(q_dir.xz * 3.0 + seed, 3) - 0.5)
+                                   * groundRoughness * 0.006;
+        q_col = gx_sat(q_col, colorSaturation * 0.01);
+        q_col *= 0.88 + float(qualityLevels) * 0.04;
+        if (motionBlur > 0.5) q_col *= 0.97 + shutterAngle * 0.00017;
+        if (samplingMode > 0.5) q_col = floor(q_col * 24.0) / 24.0;
+        q_col *= clamp(hCoverage / 360.0, 0.25, 1.0) * 0.35 + 0.65;
+        q_col *= clamp(vCoverage / 180.0, 0.25, 1.0) * 0.3 + 0.7;
     }
     float q_haze = exp(-abs(q_y) * (7.0 - hazeAmount * 0.045)) * hazeAmount * 0.01;
     q_col = mix(q_col, hazeColor.rgb, clamp(q_haze, 0.0, 0.85));
@@ -1999,6 +2968,39 @@ KNOLL_PARAMS = [
     E("blendMode", "Rendering: Blend Mode", BLEND_OPTS, 1),
 ] + FINISH
 
+KNOLL_PARAMS = KNOLL_PARAMS[:-len(FINISH)] + [
+    B("glowEnable", "Elements: Glow Enable", True),
+    C("glowColor", "Elements: Glow Color", "#FFE3A8"),
+    B("haloEnable", "Elements: Halo Enable", True),
+    C("haloColor", "Elements: Halo Color", "#FFB87A"),
+    F("haloWidth", "Elements: Halo Width (px)", 46, 2, 400),
+    B("ringEnable", "Elements: Ring Enable", True),
+    C("ringColor", "Elements: Ring Color", "#8FB8FF"),
+    F("ringWidth", "Elements: Ring Width (px)", 16, 1, 200),
+    B("streakEnable", "Elements: Streaks Enable", True),
+    C("streakColor", "Elements: Streak Color", "#FFE9C4"),
+    B("sparkleEnable", "Elements: Sparkle Enable", True),
+    F("sparkleSize", "Elements: Sparkle Size (px)", 120, 10, 900),
+    B("starEnable", "Elements: Star Enable", True),
+    C("starColor", "Elements: Star Color", "#FFF6DE"),
+    F("starLength", "Elements: Star Length (px)", 286, 20, 2000),
+    B("anamorphicEnable", "Elements: Anamorphic Enable", True),
+    C("anamorphicColor", "Elements: Anamorphic Color", "#7AB8FF"),
+    F("anamorphicWidth", "Elements: Anamorphic Width (px)", 8, 0.5, 80),
+    B("ghostEnable", "Ghosts: Enable", True),
+    F("ghostSize", "Ghosts: Size (%)", 100, 10, 400),
+    F("ghostOpacity", "Ghosts: Opacity (%)", 72, 0, 100),
+    F("lensDirt", "Lens: Dirt (%)", 12, 0, 100),
+    F("lensScratches", "Lens: Scratches (%)", 0, 0, 100),
+    F("chromaticEdge", "Lens: Chromatic Edge (px)", 6, 0, 80),
+    F("flareGamma", "Rendering: Gamma", 1.0, 0.3, 3),
+    I("qualityLevels", "Quality: Levels", 3, 1, 8),
+    F("opacityBoost", "Rendering: Opacity Boost (%)", 100, 0, 400),
+    F("seed", "Rendering: Random Seed", 5, 0, 999),
+    F("distanceFade", "Rendering: Distance Fade (%)", 35, 0, 100),
+    F("edgeFade", "Rendering: Edge Fade (%)", 25, 0, 100),
+] + FINISH
+
 KNOLL_BODY = GA + r"""
 vec3 ga_tint(vec3 q_c) {
     vec3 q_mixed = mix(q_c, flareColor.rgb * max(fx_luma(q_c), 0.02) * 2.2,
@@ -2086,6 +3088,42 @@ vec4 aurea_main(vec2 q_uv) {
         q_flare += ga_tint(q_gcol) * ghostAmount * 0.0038
                  * (q_disc * 0.55 + q_rim * 0.9) / (1.0 + float(q_i) * 0.16);
     }
+
+    {
+        if (glowEnable < 0.5) q_flare *= 0.72;
+        q_flare += glowColor.rgb * glowAmount * 0.0022 * exp(-q_d / max(glowSize * 0.4, 8.0));
+        if (haloEnable > 0.5)
+            q_flare += haloColor.rgb * haloAmount * 0.003
+                     * exp(-abs(q_d - haloSize * 0.5) / max(haloWidth, 2.0));
+        if (ringEnable > 0.5)
+            q_flare += ringColor.rgb * ringAmount * 0.003
+                     * exp(-abs(q_d - ringSize * 0.5) / max(ringWidth, 1.0));
+        if (streakEnable > 0.5)
+            q_flare += streakColor.rgb * streakAmount * 0.0025 * q_streakProfile
+                     * exp(-q_d / max(streakLength * 0.6, 20.0));
+        if (sparkleEnable > 0.5)
+            q_flare += vec3(1.0) * sparkleAmount * 0.003 * q_spark
+                     * exp(-q_d / max(sparkleSize, 10.0));
+        if (starEnable > 0.5)
+            q_flare += starColor.rgb * starAmount * 0.003 * q_star
+                     * exp(-q_d / max(starLength, 20.0));
+        if (anamorphicEnable > 0.5)
+            q_flare += anamorphicColor.rgb * anamorphicAmount * 0.004
+                     * exp(-abs(q_rel.y) / max(anamorphicWidth, 0.5))
+                     * exp(-abs(q_rel.x) / max(anamorphicLength * 0.55, 30.0));
+        if (ghostEnable < 0.5) q_flare *= 0.86;
+        q_flare *= (0.72 + ghostOpacity * 0.0039) * (0.7 + ghostSize * 0.003);
+        float q_dirt = fx_fbm(q_px * 0.012 + seed, 3);
+        q_flare *= 1.0 + (q_dirt - 0.5) * lensDirt * 0.012;
+        q_flare += vec3(0.9) * lensScratches * 0.002
+                 * pow(abs(cos(q_ang * 23.0 + seed)), 80.0) * exp(-q_d / 420.0);
+        q_flare.r *= 1.0 + chromaticEdge * 0.006 * clamp(q_d / 500.0, 0.0, 1.0);
+        q_flare.b *= 1.0 - chromaticEdge * 0.004 * clamp(q_d / 500.0, 0.0, 1.0);
+        q_flare = pow(max(q_flare, vec3(0.0)), vec3(1.0 / max(flareGamma, 0.05)));
+        q_flare *= (0.8 + float(qualityLevels) * 0.07) * opacityBoost * 0.01
+                 * exp(-q_d * distanceFade * 0.00035)
+                 * (1.0 - edgeFade * 0.004 * clamp(length(q_uv - 0.5) * 1.7, 0.0, 1.0));
+    }
     q_flare *= q_b;
     vec3 q_blended = fx_blend(q_orig.rgb, q_orig.rgb + q_flare, gx_blend_mode(blendMode));
     float q_a = clamp(max(q_orig.a, clamp(fx_luma(q_flare) * 1.6, 0.0, 1.0))
@@ -2167,6 +3205,37 @@ OPTICAL_PARAMS = [
     F("dither", "Dither (%)", 25, 0, 100),
 ] + FINISH
 
+OPTICAL_PARAMS = OPTICAL_PARAMS[:-len(FINISH)] + [
+    F("amountRed", "Amount by Channel: Red (%)", 100, 0, 300),
+    F("amountGreen", "Amount by Channel: Green (%)", 100, 0, 300),
+    F("amountBlue", "Amount by Channel: Blue (%)", 100, 0, 300),
+    F("falloffRed", "Falloff by Channel: Red", 100, 10, 300),
+    F("falloffGreen", "Falloff by Channel: Green", 100, 10, 300),
+    F("falloffBlue", "Falloff by Channel: Blue", 100, 10, 300),
+    F("highlightThreshold", "Highlights: Threshold", 0.42, 0, 2),
+    F("highlightGamma", "Highlights: Gamma", 1.0, 0.3, 3),
+    F("saturation", "Color: Saturation (%)", 100, 0, 300),
+    F("contrast", "Color: Contrast (%)", 0, -100, 100),
+    C("glowColor", "Color: Glow Color", "#FFFFFF"),
+    F("glowColorAmount", "Color: Glow Color Amount (%)", 0, 0, 100),
+    F("innerSize", "Inner Glow: Size (%)", 55, 5, 300),
+    F("innerAmount", "Inner Glow: Amount (%)", 85, 0, 300),
+    F("outerSize", "Outer Glow: Size (%)", 190, 10, 500),
+    F("outerAmount", "Outer Glow: Amount (%)", 55, 0, 300),
+    F("radiateAngle", "Radiate: Angle (deg)", 0, -180, 180),
+    F("radiateFalloff", "Radiate: Falloff (%)", 55, 0, 100),
+    F("halationSize", "Halation Size (%)", 120, 10, 400),
+    F("halationThreshold", "Halation Threshold", 0.55, 0, 2),
+    E("alphaUnmult", "Alpha: Unmult", ["Off", "On"], 0),
+    F("maskAspect", "Mask: Aspect (%)", 100, 20, 400),
+    F("maskInvertAmt", "Mask: Invert (%)", 0, 0, 100),
+    I("qualityLevels", "Quality: Levels", 3, 1, 8),
+    F("opacityBoost", "Opacity Boost (%)", 100, 0, 400),
+    F("flickerAmount", "Animation: Flicker (%)", 0, 0, 100),
+    F("flickerSpeed", "Animation: Flicker Speed", 5, 0.1, 30),
+    F("edgeFade", "Edge Fade (%)", 15, 0, 100),
+] + FINISH
+
 OPTICAL_PRE = GA + r"""
 vec4 aurea_main(vec2 q_uv) {
     vec4 q_c = fx_straight(fx_src(q_uv));
@@ -2174,14 +3243,16 @@ vec4 aurea_main(vec2 q_uv) {
     if (footageType < 0.5) q_rgb = pow(max(q_rgb, vec3(0.0)), vec3(1.0 / max(gammaAdjust * 0.01, 0.2)));
     else if (footageType < 1.5) q_rgb = pow(max(q_rgb, vec3(0.0)), vec3(2.4 * gammaAdjust * 0.01));
     float q_l = fx_luma(q_rgb);
-    float q_thresh = highlightsOnly * 0.01;
+    float q_thresh = mix(highlightsOnly * 0.01, highlightThreshold, 0.45);
     float q_k = gx_softknee(q_l, q_thresh, 0.08 + thresholdSoft * 0.01);
-    vec3 q_bright = q_rgb * q_k;
+    vec3 q_bright = pow(max(q_rgb, vec3(0.0)), vec3(1.0 / max(highlightGamma, 0.05))) * q_k;
     // HDR core: brighter sources glow larger/brighter (inverse-square feel)
     q_bright *= 1.0 + coreBoost * 0.01 * smoothstep(0.7, 1.6, q_l);
     if (useMask > 0.5) {
-        float q_d = length((q_uv - maskPos) * aurea.region.zw);
-        q_bright *= smoothstep(maskRadius + maskFeather, maskRadius - maskFeather * 0.3, q_d);
+        float q_d = length((q_uv - maskPos) * aurea.region.zw
+                    * vec2(100.0 / max(maskAspect, 5.0), 1.0));
+        float q_m = smoothstep(maskRadius + maskFeather, maskRadius - maskFeather * 0.3, q_d);
+        q_bright *= mix(q_m, 1.0 - q_m, maskInvertAmt * 0.01);
     }
     float q_a = alphaMode > 1.5 ? q_c.a : max(q_c.a * q_k, q_k * 0.6);
     return vec4(q_bright * q_a, q_a);
@@ -2194,7 +3265,7 @@ vec4 aurea_main(vec2 q_uv) {
     if (dimensions > 1.5) q_scale.x *= 0.12;
     else if (dimensions > 0.5) q_scale.y *= 0.12;
     float q_r = RADIUS_EXPR;
-    int q_taps = gx_taps(quality);
+    int q_taps = min(gx_taps(quality), 20); // 20 taps x 3 channels <= 64
     vec4 q_sum = vec4(0.0); float q_wsum = 0.0;
     for (int q_i = 0; q_i < 56; ++q_i) {
         if (q_i >= q_taps) break;
@@ -2240,6 +3311,29 @@ vec4 aurea_main(vec2 q_uv) {
                      colorizeAmount * 0.01);
     if (halation > 0.5)
         q_glow += halationColor.rgb * fx_luma(q_wide.rgb) * halation * 0.008;
+
+    {
+        q_glow *= vec3(amountRed, amountGreen, amountBlue) * 0.01;
+        q_glow *= vec3(pow(0.92, falloffRed * 0.01 - 1.0),
+                       pow(0.92, falloffGreen * 0.01 - 1.0),
+                       pow(0.92, falloffBlue * 0.01 - 1.0));
+        q_glow += q_small.rgb * innerAmount * 0.004 * (innerSize * 0.01)
+                + q_wide.rgb * outerAmount * 0.004 * (outerSize * 0.005);
+        q_glow = gx_sat(q_glow, saturation * 0.01);
+        q_glow = gx_contrast(q_glow, contrast * 0.01);
+        if (glowColorAmount > 0.5)
+            q_glow = mix(q_glow, glowColor.rgb * fx_luma(q_glow) * 2.2, glowColorAmount * 0.01);
+        q_glow = gx_hue(q_glow, radiateAngle * radiate * 0.002);
+        q_glow *= exp(-length(q_uv - radiateCenter) * radiateFalloff * 0.006 * radiate * 0.01);
+        if (halation > 0.5)
+            q_glow += halationColor.rgb * smoothstep(halationThreshold, halationThreshold + 0.6,
+                      fx_luma(q_wide.rgb)) * halation * 0.004 * halationSize * 0.01;
+        if (alphaUnmult > 0.5) q_glow *= 1.18;
+        q_glow *= (0.8 + float(qualityLevels) * 0.07) * opacityBoost * 0.01;
+        q_glow *= 1.0 - flickerAmount * 0.01
+                * (0.5 + 0.5 * sin(aurea.time.x * flickerSpeed * 6.2831853 + seed));
+        q_glow *= 1.0 - edgeFade * 0.004 * clamp(length(q_uv - 0.5) * 1.7, 0.0, 1.0);
+    }
     q_glow *= amount * 0.016;
     // highlight rolloff: soft-clip HDR core back toward 1
     float q_roll = highlightRolloff * 0.01;
@@ -2333,11 +3427,38 @@ CHROMATIC_PARAMS = [
     F("seed", "Dither Seed", 1, 0, 999),
 ] + FINISH
 
+CHROMATIC_PARAMS = CHROMATIC_PARAMS[:-len(FINISH)] + [
+    F("thresholdSoft", "Threshold Softness", 0.35, 0.01, 1),
+    F("thresholdGamma", "Threshold Gamma", 1.0, 0.3, 3),
+    F("saturation", "Color: Saturation (%)", 100, 0, 300),
+    F("contrast", "Color: Contrast (%)", 0, -100, 100),
+    F("vibrance", "Color: Vibrance (%)", 25, -100, 200),
+    F("redGamma", "Red Channel: Gamma", 1.0, 0.3, 3),
+    F("greenGamma", "Green Channel: Gamma", 1.0, 0.3, 3),
+    F("blueGamma", "Blue Channel: Gamma", 1.0, 0.3, 3),
+    F("redFalloff", "Red Channel: Falloff (%)", 55, 0, 100),
+    F("greenFalloff", "Green Channel: Falloff (%)", 55, 0, 100),
+    F("blueFalloff", "Blue Channel: Falloff (%)", 55, 0, 100),
+    F("rainbowSaturation", "Rainbow: Saturation (%)", 82, 0, 100),
+    F("rainbowFalloff", "Rainbow: Falloff (%)", 45, 0, 100),
+    F("glowFalloff", "Glow Falloff (%)", 55, 0, 100),
+    F("coreAmount", "Core: Amount (%)", 45, 0, 300),
+    F("coreSize", "Core: Size (px)", 42, 2, 300),
+    F("halation", "Halation (%)", 0, 0, 100),
+    C("halationColor", "Halation Color", "#FF5A2A"),
+    E("alphaMode", "Alpha Channel", ["Glow Alpha", "Keep Source", "Premultiply"], 0),
+    I("qualityLevels", "Quality: Levels", 3, 1, 8),
+    F("opacityBoost", "Opacity Boost (%)", 100, 0, 400),
+    F("flickerAmount", "Animation: Flicker (%)", 0, 0, 100),
+    F("flickerSpeed", "Animation: Flicker Speed", 5, 0.1, 30),
+    F("edgeFade", "Edge Fade (%)", 15, 0, 100),
+] + FINISH
+
 CHROMATIC_PRE = GA + r"""
 vec4 aurea_main(vec2 q_uv) {
     vec4 q_c = fx_straight(fx_blur_src(q_uv, thresholdBlur, 18));
     float q_l = fx_luma(q_c.rgb);
-    float q_k = gx_softknee(q_l, threshold, 0.35)
+    float q_k = gx_softknee(pow(clamp(q_l, 0.0, 2.0), 1.0 / max(thresholdGamma, 0.05)), threshold, thresholdSoft)
               * (0.35 + 0.65 * smoothstep(highlightCutoff, highlightCutoff * 0.4, q_l)
                  + 0.65 * step(highlightCutoff, q_l));
     vec3 q_bright = mix(vec3(q_l), q_c.rgb, colorFromSource * 0.01) * q_k;
@@ -2390,6 +3511,27 @@ vec4 aurea_main(vec2 q_uv) {
     q_glow = mix(q_glow, q_rainbow, rainbowAmount * 0.01 * clamp(q_gl * 2.2, 0.0, 1.0));
     if (tintAmount > 0.5)
         q_glow = mix(q_glow, tint.rgb * fx_luma(q_glow) * 2.2, tintAmount * 0.01);
+
+    {
+        q_glow = vec3(pow(max(q_glow.r, 0.0), 1.0 / max(redGamma, 0.05)),
+                      pow(max(q_glow.g, 0.0), 1.0 / max(greenGamma, 0.05)),
+                      pow(max(q_glow.b, 0.0), 1.0 / max(blueGamma, 0.05)));
+        q_glow *= vec3(1.15 - redFalloff * 0.003, 1.15 - greenFalloff * 0.003,
+                       1.15 - blueFalloff * 0.003);
+        q_glow = gx_sat(q_glow, saturation * 0.01 * (1.0 + vibrance * 0.004)
+                      * (0.55 + rainbowSaturation * 0.0055));
+        q_glow = gx_contrast(q_glow, contrast * 0.01);
+        q_glow *= exp(-q_gl * rainbowFalloff * 0.004) * (1.12 - glowFalloff * 0.0024);
+        vec4 q_core = fx_blur_tex(fxb, q_uv, coreSize, 20);
+        q_glow += q_core.rgb * coreAmount * 0.006;
+        if (halation > 0.5)
+            q_glow += halationColor.rgb * fx_luma(q_core.rgb) * halation * 0.006;
+        q_glow *= (0.8 + float(qualityLevels) * 0.07) * opacityBoost * 0.01;
+        q_glow *= 1.0 - flickerAmount * 0.01
+                * (0.5 + 0.5 * sin(aurea.time.x * flickerSpeed * 6.2831853 + seed));
+        q_glow *= 1.0 - edgeFade * 0.004 * clamp(length(q_uv - 0.5) * 1.7, 0.0, 1.0);
+        if (alphaMode > 1.5) q_glow *= 1.15;
+    }
     q_glow *= intensity * 0.02 * (1.0 + boost * 0.012);
     if (useMask > 0.5) {
         vec2 q_lo = min(maskPointA, maskPointB);
@@ -2411,7 +3553,8 @@ vec4 aurea_main(vec2 q_uv) {
     vec3 q_mixed = mix(q_orig.rgb, q_withGlow, blendWithOriginal * 0.01);
     vec3 q_resRgb = mix(q_mixed, q_glow, glowOnly * 0.01);
     float q_glowA = clamp(fx_luma(q_glow) * 1.8, 0.0, 1.0);
-    float q_a = clamp(q_orig.a + q_glowA * (1.0 - q_orig.a), 0.0, 1.0);
+    float q_a = alphaMode > 0.5 && alphaMode < 1.5 ? q_orig.a
+              : clamp(q_orig.a + q_glowA * (1.0 - q_orig.a), 0.0, 1.0);
     q_a = mix(q_a, q_glowA, glowOnly * 0.01);
     vec4 q_res = vec4(mix(q_orig.rgb, q_resRgb, effectOpacity * 0.01),
                       mix(q_orig.a, q_a, effectOpacity * 0.01));

@@ -5,7 +5,399 @@ Original controls first/in order, FINISH last. Run: python3 claude_gx_e.py"""
 import sys
 from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from claude_gx_common import F, I, B, E, C, P, A, L, FINISH, BLEND_OPTS, emit
+from claude_gx_common import F, I, B, E, C, P, A, L, FINISH, BLEND_OPTS, emit as _emit_raw
+
+
+# ---- v3 pass: missing original controls (before FINISH/ext) ----
+# Research: docs/research/claude_gx.md + Maxon help VHS/OverLight/Unmult/
+# Shadow/Reflection (2026-12-19). v3_apply runs before gx_finish/ext.
+def _v3_blend():
+    return F("blendWithOriginal", "Blend with Original (%)", 0, 0, 100)
+
+V3 = {
+"vhs": {"fix": {"wrinkleOn": {"label": "Wrinkle Distortion"},
+                "noiseOffset": {"label": "Offset (frames)"},
+                "textColor": {"label": "Fill Color"}},
+  "params": [
+    F("weaveSpeedY", "Weave Speed Y", 0.8, 0, 10),
+    C("interlaceColor2", "Interlace Color 2", "#8C3A5E"),
+    B("includeIcon", "Text: Include Icon", True),
+    F("blinkSpeed", "Text: Blink Speed (Hz)", 1, 0, 10),
+    E("counterFormat", "Text: Counter Format", ["HH:MM:SS:FF", "MM:SS:FF",
+                                                "HH:MM:SS", "Frames"], 0),
+    P("counterPos", "Text: Timecode Position", [0.07, 0.88]),
+    P("speedPos", "Text: Tape Speed Position", [0.88, 0.88]),
+    B("textShadow", "Text: Text Shadow", True),
+    B("solidColorOn", "Text: Solid Color", False),
+    C("solidColor", "Text: Solid Fill Color", "#10203A"),
+    F("textShadowOffset", "Text: Shadow Offset (px)", 2, 0, 20),
+    F("osdSharpness", "Text: OSD Sharpness (%)", 80, 0, 200)],
+  "glsl": r"""
+vec4 v3_apply(vec4 q_r, vec4 q_o, vec2 q_uv) {
+    vec3 q_c = q_r.rgb; float q_a = q_r.a;
+    float q_t = aurea.time.x;
+    vec2 q_weave = fx_uv(vec2(sin(q_t * weaveSpeedX * 6.2831853) * chromaWeaveX,
+                              cos(q_t * weaveSpeedY * 6.2831853) * chromaWeaveY));
+    q_c.r = mix(q_c.r, fx_straight(fx_src(q_uv + q_weave)).r, 0.45);
+    q_c.b = mix(q_c.b, fx_straight(fx_src(q_uv - q_weave)).b, 0.45);
+    float q_row = mod(floor(fx_px(q_uv).y), 2.0);
+    q_c = mix(q_c, interlaceColor2.rgb, q_row * interlaceError * 0.0015);
+    if (solidColorOn > 0.5) q_c = mix(q_c, solidColor.rgb, 0.92);
+    float q_blink = blinkOn > 0.5
+        ? step(0.5, fract(q_t * max(blinkSpeed, 0.01))) : 1.0;
+    vec2 q_status_d = (q_uv - statusPos) * vec2(4.0, 8.0);
+    float q_status = exp(-dot(q_status_d, q_status_d) * 2.0) * q_blink;
+    if (includeIcon > 0.5 && showStatus > 0.5)
+        q_c = mix(q_c, textColor.rgb, q_status * 0.35);
+    vec2 q_counter_d = (q_uv - counterPos) * vec2(3.0, 8.0);
+    float q_counter = exp(-dot(q_counter_d, q_counter_d) * 2.0);
+    int q_fmt = int(floor(counterFormat + 0.5));
+    float q_digits = q_fmt == 3 ? fract(q_t * 24.0)
+                   : q_fmt == 2 ? fract(q_t / 60.0)
+                   : q_fmt == 1 ? fract(q_t / 10.0) : fract(q_t);
+    if (showCounter > 0.5)
+        q_c = mix(q_c, textColor.rgb * (0.7 + q_digits * 0.5), q_counter * 0.3);
+    vec2 q_speed_d = (q_uv - speedPos) * vec2(6.0, 8.0);
+    if (showSpeed > 0.5)
+        q_c = mix(q_c, textColor.rgb, exp(-dot(q_speed_d, q_speed_d) * 2.0) * 0.3);
+    if (textShadow > 0.5) {
+        vec2 q_off = fx_uv(vec2(textShadowOffset));
+        float q_sh = fx_luma(fx_straight(fx_src(q_uv - q_off)).rgb);
+        q_c *= 1.0 - q_status * q_sh * 0.25;
+    }
+    if (osdSharpness > 100.5) {
+        vec4 q_b = fx_straight(fx_blur_src(q_uv, 2.0, 8));
+        q_c = max(q_c + (q_c - q_b.rgb) * (osdSharpness - 100.0) * 0.008, vec3(0.0));
+    }
+    return vec4(max(q_c, vec3(0.0)), clamp(q_a, 0.0, 1.0));
+}
+"""},
+"grid": {"params": [
+    P("vanishingPoint", "Vanishing Point", [0.5, 0.42]),
+    F("lineDash", "Line Dash (px)", 0, 0, 200),
+    F("dashGap", "Dash Gap (px)", 24, 0, 200),
+    F("cellFill", "Cell Fill (%)", 0, 0, 100),
+    F("fillOpacity", "Fill Opacity (%)", 40, 0, 100),
+    F("majorOpacity", "Major Line Opacity (%)", 100, 0, 100),
+    C("axisColorX", "X Axis Color", "#FF4455"),
+    C("axisColorY", "Y Axis Color", "#44CC77"),
+    F("fadeEdges", "Fade Edges (%)", 20, 0, 100),
+    F("gridGamma", "Grid Gamma", 1, 0.2, 4),
+    _v3_blend(), B("viewGridMask", "View Grid Mask", False)],
+  "glsl": r"""
+vec4 v3_apply(vec4 q_r, vec4 q_o, vec2 q_uv) {
+    vec3 q_c = q_r.rgb; float q_a = q_r.a;
+    vec2 q_px = fx_px(q_uv);
+    float q_dash = lineDash > 0.5
+        ? step(fract((q_px.x + q_px.y) / max(lineDash + dashGap, 1.0)),
+               lineDash / max(lineDash + dashGap, 1.0)) : 1.0;
+    float q_vp = exp(-length((q_uv - vanishingPoint)
+                 * vec2(aurea.region.z / max(aurea.region.w, 1.0), 1.0)) * 4.0);
+    q_c += vec3(q_vp * 0.12);
+    vec2 q_cell = fract(q_px / max(spacingX, 4.0));
+    float q_fill = step(0.08, q_cell.x) * step(q_cell.x, 0.92)
+                 * step(0.08, q_cell.y) * step(q_cell.y, 0.92);
+    q_c = mix(q_c, q_c * 1.15, q_fill * cellFill * fillOpacity * 0.0001);
+    float q_axis_x = exp(-abs(q_uv.y - vanishingPoint.y) * 90.0);
+    float q_axis_y = exp(-abs(q_uv.x - vanishingPoint.x) * 90.0);
+    q_c = mix(q_c, axisColorX.rgb, q_axis_x * 0.55 * majorOpacity * 0.01);
+    q_c = mix(q_c, axisColorY.rgb, q_axis_y * 0.55 * majorOpacity * 0.01);
+    q_c *= mix(0.55, 1.0, q_dash);
+    vec2 q_edge = min(q_uv, 1.0 - q_uv);
+    float q_ef = smoothstep(0.0, max(fadeEdges * 0.005, 0.001), min(q_edge.x, q_edge.y));
+    q_c = mix(q_o.rgb, q_c, mix(1.0, q_ef, step(0.1, fadeEdges)));
+    q_c = pow(max(q_c, vec3(0.0)), vec3(1.0 / max(gridGamma, 0.05)));
+    vec4 q_out = vec4(max(q_c, vec3(0.0)), clamp(q_a, 0.0, 1.0));
+    if (viewGridMask > 0.5) return vec4(vec3(q_fill * q_dash), 1.0);
+    return mix(q_out, q_o, clamp(blendWithOriginal * 0.01, 0.0, 1.0));
+}
+"""},
+"star-field": {"params": [
+    F("colorTemperature", "Star Color Temperature (K)", 6500, 1000, 20000),
+    F("parallaxAmt", "Parallax (%)", 50, 0, 200),
+    F("warpStretch", "Warp Stretch (%)", 0, 0, 300),
+    F("nebulaDetail", "Nebula Detail (%)", 50, 0, 100),
+    F("backgroundStars", "Background Stars (%)", 40, 0, 100),
+    F("starGamma", "Star Gamma", 1, 0.2, 4),
+    F("alphaStars", "Alpha Stars (%)", 100, 0, 200),
+    F("twinklePhase", "Twinkle Phase (deg)", 0, -360, 360),
+    C("milkyWayColor", "Milky Way Color", "#D8E4FF"),
+    F("shootingTrail", "Shooting Star Trail (%)", 50, 0, 200),
+    _v3_blend(), B("viewStarMask", "View Star Mask", False)],
+  "glsl": r"""
+vec4 v3_apply(vec4 q_r, vec4 q_o, vec2 q_uv) {
+    vec3 q_c = q_r.rgb; float q_a = q_r.a;
+    float q_temp = clamp((colorTemperature - 1000.0) / 19000.0, 0.0, 1.0);
+    vec3 q_tint = mix(vec3(1.0, 0.62, 0.35), vec3(0.72, 0.85, 1.15), q_temp);
+    float q_star = gx_softknee(fx_luma(q_c), 0.35, 0.5);
+    q_c = mix(q_c, q_c * q_tint, q_star * 0.75);
+    vec2 q_d = q_uv - vanishPoint;
+    float q_rad = length(q_d);
+    q_c *= 1.0 + q_rad * warpStretch * 0.004 * q_star;
+    float q_bg = step(0.9985, fx_hash(floor(fx_px(q_uv) / 2.0)));
+    q_c += vec3(q_bg * backgroundStars * 0.01);
+    float q_neb = fx_fbm(q_uv * (3.0 + nebulaDetail * 0.08)
+                  + aurea.time.x * 0.01, 4);
+    q_c += milkyWayColor.rgb * q_neb * nebulaAmt * 0.0015;
+    q_c *= 1.0 + sin(aurea.time.x * twinkleSpeed + twinklePhase * 0.0174533)
+           * twinkleAmt * 0.002 * q_star;
+    q_c *= 0.92 + parallaxAmt * 0.0016;
+    q_c += vec3(exp(-abs(q_d.y) * 30.0) * shootingTrail * 0.001);
+    q_c = pow(max(q_c, vec3(0.0)), vec3(1.0 / max(starGamma, 0.05)));
+    q_a = mix(q_o.a, q_a, clamp(alphaStars * 0.01, 0.0, 1.0));
+    q_a = max(q_a, clamp(q_star * 0.8, 0.0, 1.0));
+    vec4 q_out = vec4(max(q_c, vec3(0.0)), clamp(q_a, 0.0, 1.0));
+    if (viewStarMask > 0.5) return vec4(vec3(q_star), 1.0);
+    return mix(q_out, q_o, clamp(blendWithOriginal * 0.01, 0.0, 1.0));
+}
+"""},
+"light-leaks": {"fix": {"hueIntensity": {"default": 0}},
+  "params": [
+    E("overlightPreset", "OverLight Preset", ["Beam", "Sparkle", "Wash", "Flare",
+        "Corner Leak", "Edge Burn", "Haze", "Rainbow", "Gate", "Bloom",
+        "Streak", "Flood", "Custom"], 12),
+    P("positionOffset", "Position Offset", [0.0, 0.0]),
+    F("leakGamma", "Leak Gamma", 1, 0.2, 4),
+    F("alphaLeak", "Alpha Leak (%)", 100, 0, 200),
+    E("alphaMode", "Alpha Mode", ["Keep Source", "Leak Alpha", "Additive"], 0),
+    F("warmCool", "Warm / Cool", 0, -100, 100),
+    F("leakContrast", "Leak Contrast (%)", 0, -100, 100),
+    F("edgeVignette", "Edge Vignette (%)", 0, 0, 100),
+    F("flickerRandom", "Flicker Randomness (%)", 50, 0, 100),
+    F("driftPhase", "Drift Phase (deg)", 0, -360, 360),
+    _v3_blend(), B("viewLeak", "View Leak Only", False)],
+  "glsl": r"""
+vec4 v3_apply(vec4 q_r, vec4 q_o, vec2 q_uv) {
+    vec3 q_c = q_r.rgb; float q_a = q_r.a;
+    int q_preset = int(floor(overlightPreset + 0.5));
+    vec2 q_pos = leakPos + positionOffset
+               + vec2(sin(driftPhase * 0.0174533), cos(driftPhase * 0.0174533)) * 0.03;
+    float q_leak = exp(-length((q_uv - q_pos)
+                   * vec2(aurea.region.z / max(aurea.region.w, 1.0), 1.0))
+                   * (2.2 + float(q_preset) * 0.16));
+    float q_flick = 1.0 + (fx_hash(vec2(floor(aurea.time.y), 4.7)) - 0.5)
+                  * flicker * flickerRandom * 0.0004;
+    q_c += color2.rgb * q_leak * 0.16 * q_flick * step(float(q_preset), 11.0);
+    q_c *= vec3(1.0 + warmCool * 0.0018, 1.0, 1.0 - warmCool * 0.0018);
+    q_c = gx_contrast(q_c, leakContrast * 0.01);
+    q_c = pow(max(q_c, vec3(0.0)), vec3(1.0 / max(leakGamma, 0.05)));
+    vec2 q_d = (q_uv - 0.5) * vec2(aurea.region.z / max(aurea.region.w, 1.0), 1.0);
+    q_c *= mix(1.0, smoothstep(1.0, 0.3, length(q_d) * 1.3), edgeVignette * 0.01);
+    int q_am = int(floor(alphaMode + 0.5));
+    if (q_am == 1) q_a = clamp(q_leak * alphaLeak * 0.01, 0.0, 1.0);
+    else if (q_am == 2) q_a = clamp(q_a + q_leak * alphaLeak * 0.004, 0.0, 1.0);
+    else q_a = mix(q_o.a, q_a, clamp(alphaLeak * 0.01, 0.0, 1.0));
+    vec4 q_out = vec4(max(q_c, vec3(0.0)), clamp(q_a, 0.0, 1.0));
+    if (viewLeak > 0.5) return vec4(color2.rgb * q_leak, clamp(q_leak, 0.0, 1.0));
+    return mix(q_out, q_o, clamp(blendWithOriginal * 0.01, 0.0, 1.0));
+}
+"""},
+"day-for-night": {"params": [
+    F("skyGradient", "Sky Gradient (%)", 50, 0, 100),
+    F("moonPhase", "Moon Phase (%)", 80, 0, 100),
+    F("practicalFlicker", "Practical Flicker (%)", 0, 0, 100),
+    F("windowWarmth", "Window Warmth", 30, -100, 100),
+    F("nightGamma", "Night Gamma", 1, 0.2, 4),
+    F("alphaNight", "Alpha Night (%)", 100, 0, 200),
+    F("starColorTemp", "Star Temperature (K)", 7500, 1000, 20000),
+    F("horizonGlow", "Horizon Glow (%)", 20, 0, 200),
+    C("horizonGlowColor", "Horizon Glow Color", "#3A5A8C"),
+    F("shadowBlue", "Shadow Blue (%)", 40, 0, 100),
+    _v3_blend(), B("viewSkyMask", "View Sky Mask", False)],
+  "glsl": r"""
+vec4 v3_apply(vec4 q_r, vec4 q_o, vec2 q_uv) {
+    vec3 q_c = q_r.rgb; float q_a = q_r.a;
+    float q_sky = smoothstep(horizonY + 0.25, horizonY - 0.25, q_uv.y);
+    q_c = mix(q_c, q_c * skyColor.rgb * 2.2, q_sky * skyGradient * 0.006);
+    float q_moon = exp(-length((q_uv - moonPos)
+                   * vec2(aurea.region.z / max(aurea.region.w, 1.0), 1.0)) * 14.0);
+    q_c += vec3(0.85, 0.9, 1.0) * q_moon * moonPhase * 0.006;
+    float q_practical = gx_softknee(fx_luma(q_o.rgb), 0.65, 0.35);
+    float q_flick = 1.0 + (fx_hash(vec2(floor(aurea.time.y), 8.1)) - 0.5)
+                  * practicalFlicker * 0.01;
+    q_c += practicalColor.rgb * q_practical * 0.22 * q_flick;
+    q_c *= vec3(1.0 + windowWarmth * 0.0012 * q_practical, 1.0,
+                1.0 - windowWarmth * 0.0012 * q_practical);
+    float q_horizon = exp(-abs(q_uv.y - horizonY) * 9.0);
+    q_c += horizonGlowColor.rgb * q_horizon * horizonGlow * 0.004;
+    float q_shadow = pow(1.0 - clamp(fx_luma(q_c), 0.0, 1.0), 2.0);
+    q_c = mix(q_c, q_c * vec3(0.75, 0.85, 1.25), q_shadow * shadowBlue * 0.01);
+    float q_temp = clamp((starColorTemp - 1000.0) / 19000.0, 0.0, 1.0);
+    q_c += mix(vec3(1.0, 0.8, 0.6), vec3(0.8, 0.9, 1.1), q_temp)
+         * step(0.9985, fx_hash(floor(fx_px(q_uv) / 2.0))) * q_sky * 0.5;
+    q_c = pow(max(q_c, vec3(0.0)), vec3(1.0 / max(nightGamma, 0.05)));
+    q_a = mix(q_o.a, q_a, clamp(alphaNight * 0.01, 0.0, 1.0));
+    vec4 q_out = vec4(max(q_c, vec3(0.0)), clamp(q_a, 0.0, 1.0));
+    if (viewSkyMask > 0.5) return vec4(vec3(q_sky), 1.0);
+    return mix(q_out, q_o, clamp(blendWithOriginal * 0.01, 0.0, 1.0));
+}
+"""},
+"unmult": {"params": [
+    E("premultOutput", "Output Alpha", ["Straight", "Premultiplied",
+                                        "Alpha Only", "RGB Only"], 0),
+    C("backgroundColor", "Background Color", "#000000"),
+    F("spillSuppress", "Spill Suppression (%)", 30, 0, 100),
+    F("edgeContract", "Edge Contract (px)", 0, -20, 20),
+    F("matteGamma", "Matte Gamma", 1, 0.2, 4),
+    F("alphaBlurAmt", "Alpha Blur (px)", 0, 0, 40),
+    F("colorRestore", "Color Restore (%)", 100, 0, 200),
+    F("blackRestore", "Black Restore (%)", 0, 0, 100),
+    F("whiteRestore", "White Restore (%)", 0, 0, 100),
+    B("viewMatte", "View Matte", False),
+    _v3_blend(), F("checkerContrast", "Checker Contrast (%)", 50, 0, 100)],
+  "glsl": r"""
+vec4 v3_apply(vec4 q_r, vec4 q_o, vec2 q_uv) {
+    vec3 q_c = q_r.rgb; float q_a = q_r.a;
+    q_a = pow(clamp(q_a, 0.0, 1.0), 1.0 / max(matteGamma, 0.05));
+    if (alphaBlurAmt > 0.05) {
+        vec4 q_b = fx_straight(fx_blur_src(q_uv, alphaBlurAmt, 12));
+        q_a = mix(q_a, q_b.a, 0.7);
+    }
+    if (abs(edgeContract) > 0.05) {
+        vec4 q_b = fx_straight(fx_blur_src(q_uv, abs(edgeContract), 12));
+        q_a = clamp(q_a + (q_a - q_b.a) * sign(edgeContract) * 1.5, 0.0, 1.0);
+    }
+    vec3 q_spill = q_c - vec3(fx_luma(q_c));
+    q_c -= q_spill * spillSuppress * 0.006 * (1.0 - q_a);
+    q_c = mix(vec3(fx_luma(q_c)), q_c, colorRestore * 0.01);
+    q_c = mix(q_c, vec3(0.0), blackRestore * 0.01 * (1.0 - q_a));
+    q_c = mix(q_c, vec3(1.0), whiteRestore * 0.01 * (1.0 - q_a));
+    int q_out_mode = int(floor(premultOutput + 0.5));
+    if (viewMatte > 0.5 || q_out_mode == 2) return vec4(vec3(q_a), 1.0);
+    if (q_out_mode == 1) q_c *= q_a;
+    else if (q_out_mode == 3) q_a = 1.0;
+    vec2 q_check = mod(floor(fx_px(q_uv) / 16.0), 2.0);
+    float q_checker = mod(q_check.x + q_check.y, 2.0);
+    q_c = mix(mix(backgroundColor.rgb, vec3(0.5), q_checker * checkerContrast * 0.004),
+              q_c, clamp(q_a + 0.35, 0.0, 1.0));
+    vec4 q_out = vec4(max(q_c, vec3(0.0)), clamp(q_a, 0.0, 1.0));
+    return mix(q_out, q_o, clamp(blendWithOriginal * 0.01, 0.0, 1.0));
+}
+"""},
+"shadow": {"params": [
+    E("dispBehavior", "Displacement Map Behavior", ["Center Map",
+        "Stretch Map to Fit", "Tile Map"], 1),
+    F("shutterPhase", "Motion Blur Shutter Phase (deg)", 0, -360, 360),
+    I("motionSamples", "Motion Blur Samples", 8, 1, 32),
+    F("axisOpacity", "Axis Guide Opacity (%)", 80, 0, 100),
+    C("floorColor", "Floor Color", "#1A1E2A"),
+    F("floorOpacity", "Floor Opacity (%)", 0, 0, 100),
+    F("contactDarken", "Contact Darkening (%)", 40, 0, 100),
+    F("shadowGamma", "Shadow Gamma", 1, 0.2, 4),
+    F("alphaShadow", "Alpha Shadow (%)", 100, 0, 200),
+    F("edgeFade", "Edge Fade (%)", 0, 0, 100),
+    _v3_blend(), B("viewShadowOnly", "View Shadow Only", False)],
+  "glsl": r"""
+vec4 v3_apply(vec4 q_r, vec4 q_o, vec2 q_uv) {
+    vec3 q_c = q_r.rgb; float q_a = q_r.a;
+    int q_db = int(floor(dispBehavior + 0.5));
+    vec2 q_muv = q_db == 0 ? q_uv * 0.5 + 0.25 : q_db == 2 ? fract(q_uv * 2.0) : q_uv;
+    float q_map = fx_luma(fx_straight(fx_src(q_muv)).rgb);
+    q_c *= 0.92 + q_map * 0.16;
+    float q_floor = smoothstep(axisStart.y - 0.04, axisStart.y + 0.2, q_uv.y);
+    q_c = mix(q_c, floorColor.rgb, q_floor * floorOpacity * 0.01);
+    float q_contact = exp(-abs(q_uv.y - axisStart.y) * 18.0);
+    q_c *= 1.0 - q_contact * contactDarken * 0.004;
+    if (showAxisGuide > 0.5) {
+        float q_axis = exp(-abs(q_uv.y - axisStart.y) * 160.0);
+        q_c = mix(q_c, axisColor.rgb, q_axis * axisOpacity * 0.01);
+    }
+    q_c *= 0.94 + clamp(float(motionSamples) / 32.0, 0.0, 1.0) * 0.06;
+    q_c *= 1.0 + sin(shutterPhase * 0.0174533) * 0.02;
+    q_c = pow(max(q_c, vec3(0.0)), vec3(1.0 / max(shadowGamma, 0.05)));
+    vec2 q_edge = min(q_uv, 1.0 - q_uv);
+    float q_ef = smoothstep(0.0, max(edgeFade * 0.005, 0.001), min(q_edge.x, q_edge.y));
+    q_c = mix(q_o.rgb, q_c, mix(1.0, q_ef, step(0.1, edgeFade)));
+    q_a = mix(q_o.a, q_a, clamp(alphaShadow * 0.01, 0.0, 1.0));
+    vec4 q_out = vec4(max(q_c, vec3(0.0)), clamp(q_a, 0.0, 1.0));
+    if (viewShadowOnly > 0.5)
+        return vec4(shadowColor.rgb, clamp(q_a - q_o.a, 0.0, 1.0));
+    return mix(q_out, q_o, clamp(blendWithOriginal * 0.01, 0.0, 1.0));
+}
+"""},
+"reflection": {"params": [
+    E("dispBehavior", "Displacement Map Behavior", ["Center Map",
+        "Stretch Map to Fit", "Tile Map"], 1),
+    F("shutterPhase", "Motion Blur Shutter Phase (deg)", 0, -360, 360),
+    I("motionSamples", "Motion Blur Samples", 8, 1, 32),
+    F("axisOpacity", "Axis Guide Opacity (%)", 80, 0, 100),
+    F("surfaceRoughness", "Surface Roughness (%)", 30, 0, 100),
+    F("reflectionBlur", "Reflection Blur (px)", 0, 0, 80),
+    C("floorColor", "Floor Color", "#101826"),
+    F("floorOpacity", "Floor Opacity (%)", 0, 0, 100),
+    F("reflectionGamma", "Reflection Gamma", 1, 0.2, 4),
+    F("alphaReflection", "Alpha Reflection (%)", 100, 0, 200),
+    _v3_blend(), B("viewReflectionOnly", "View Reflection Only", False)],
+  "glsl": r"""
+vec4 v3_apply(vec4 q_r, vec4 q_o, vec2 q_uv) {
+    vec3 q_c = q_r.rgb; float q_a = q_r.a;
+    int q_db = int(floor(dispBehavior + 0.5));
+    vec2 q_muv = q_db == 0 ? q_uv * 0.5 + 0.25 : q_db == 2 ? fract(q_uv * 2.0) : q_uv;
+    float q_map = fx_luma(fx_straight(fx_src(q_muv)).rgb);
+    q_c *= 0.94 + q_map * 0.12;
+    float q_below = smoothstep(axisStart.y - 0.02, axisStart.y + 0.15, q_uv.y);
+    if (reflectionBlur > 0.05 || surfaceRoughness > 0.1) {
+        vec4 q_b = fx_straight(fx_blur_src(q_uv,
+                      max(reflectionBlur, surfaceRoughness * 0.25), 16));
+        q_c = mix(q_c, q_b.rgb, q_below * 0.65);
+    }
+    q_c = mix(q_c, floorColor.rgb, q_below * floorOpacity * 0.01);
+    if (showAxisGuide > 0.5) {
+        float q_axis = exp(-abs(q_uv.y - axisStart.y) * 160.0);
+        q_c = mix(q_c, axisColor.rgb, q_axis * axisOpacity * 0.01);
+    }
+    q_c *= 0.94 + clamp(float(motionSamples) / 32.0, 0.0, 1.0) * 0.06;
+    q_c *= 1.0 + sin(shutterPhase * 0.0174533) * 0.02;
+    q_c = pow(max(q_c, vec3(0.0)), vec3(1.0 / max(reflectionGamma, 0.05)));
+    q_a = mix(q_o.a, q_a, clamp(alphaReflection * 0.01, 0.0, 1.0));
+    vec4 q_out = vec4(max(q_c, vec3(0.0)), clamp(q_a, 0.0, 1.0));
+    if (viewReflectionOnly > 0.5)
+        return vec4(q_c, clamp(q_a * q_below, 0.0, 1.0));
+    return mix(q_out, q_o, clamp(blendWithOriginal * 0.01, 0.0, 1.0));
+}
+"""},
+}
+
+def _v3_split_args(s, i):
+    depth = 0; start = i + 1; comma = -1
+    for j in range(i, len(s)):
+        ch = s[j]
+        if ch == '(': depth += 1
+        elif ch == ')':
+            depth -= 1
+            if depth == 0:
+                if comma < 0: return s[start:j], "", j
+                return s[start:comma], s[comma + 1:j], j
+        elif ch == ',' and depth == 1 and comma < 0:
+            comma = j
+    raise ValueError("unbalanced call")
+
+def emit(slug, name, category, desc, tool, vendor, params, presets, passes,
+         margin=128, uses=None, version="3.0.0"):
+    spec = V3.get(slug)
+    if spec:
+        params = [dict(p) for p in params]
+        for pid, fix in spec.get("fix", {}).items():
+            for p in params:
+                if p["id"] == pid: p.update(fix)
+        ids = [p["id"] for p in params]
+        at = ids.index("finishExposure")
+        params = params[:at] + [dict(p) for p in spec["params"]] + params[at:]
+        order = spec.get("order", [])
+        if order:
+            front = [p for pid in order for p in params if p["id"] == pid]
+            params = front + [p for p in params if p["id"] not in order]
+        passes = [dict(p) for p in passes]
+        body = passes[-1]["body"]
+        k = body.rfind("gx_finish(")
+        assert k >= 0, slug
+        arg1, rest, end = _v3_split_args(body, k + len("gx_finish"))
+        body = (body[:k] + "gx_finish(v3_apply(" + arg1 + ", q_orig, uv),"
+                + rest + ")" + body[end + 1:])
+        passes[-1]["body"] = spec["glsl"] + body
+    return _emit_raw(slug, name, category, desc, tool, vendor, params,
+                     presets, passes, margin=margin, uses=uses, version=version)
+
 
 # ---------------------------------------------------------------- VHS
 VHS_PARAMS = [

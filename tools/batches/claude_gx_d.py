@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Group D rebuild: 12 Red Giant Universe stylize/glow effects."""
-from claude_gx_common import F, I, B, E, C, P, A, FINISH, emit
+from claude_gx_common import F, I, B, E, C, P, A, FINISH, emit as _emit_raw
 
 STY = "Universe Stylize"
 GLOW = "Universe Blur & Glow"
@@ -10,6 +10,587 @@ V = "Red Giant Universe"
 def pr(*items):
     assert len(items) == 13, len(items)
     return list(items)
+
+
+
+# ---- v3 pass: missing original controls (before FINISH/ext) ----
+# Research: docs/research/claude_gx.md + Maxon help Analog/Glitch/
+# Holomatrix II/Retrograde/Long Shadow (2026-12-19). v3_apply runs on the
+# core result before gx_finish/ext.
+def _v3_blend():
+    return F("blendWithOriginal", "Blend with Original (%)", 0, 0, 100)
+
+V3 = {
+"crt": {"fix": {"aspectMode": {"options": ["4:3 CRT", "1:1 Square", "16:9 Widescreen",
+                                           "5:4 PC", "16:10 Widescreen PC"],
+                               "default": 0},
+                "temperature": {"label": "Temperature"},
+                "staticNoise": {"label": "Static Amount (%)"}},
+  "params": [
+    F("phaseAmt", "Phase", 0, -100, 100),
+    F("filterAmt", "Filter", 0, -100, 100),
+    F("imageContrast", "Image Contrast (%)", 0, -100, 100),
+    F("chromaSplit", "Chroma Split (px)", 0, -40, 40),
+    F("lumaContrast", "Luma Contrast (%)", 0, -100, 100),
+    F("blackLevel", "Black Level", 0, 0, 100),
+    F("screenBrightness", "Screen Brightness (%)", 100, 0, 300),
+    F("sharpnessAmt", "Sharpness (%)", 100, 0, 200),
+    C("analogTint", "Tint Color", "#FFFFFF"),
+    F("analogTintAmt", "Tint Amount (%)", 0, 0, 100),
+    F("staticDisplacement", "Static Displacement (%)", 0, 0, 100),
+    F("scrambleAmount", "Scramble Amount (%)", 0, 0, 100),
+    F("scrambleScale", "Scramble Scale", 24, 2, 200),
+    F("scrambleSpeed", "Scramble Speed", 1, 0, 10)],
+  "glsl": r"""
+vec4 v3_apply(vec4 q_r, vec4 q_o, vec2 q_uv) {
+    vec3 q_c = q_r.rgb; float q_a = q_r.a;
+    float q_t = aurea.time.x;
+    if (scrambleAmount > 0.1 || staticDisplacement > 0.1) {
+        vec2 q_n = vec2(fx_noise(fx_px(q_uv) / max(scrambleScale, 1.0)
+                        + q_t * scrambleSpeed),
+                        fx_noise(fx_px(q_uv) / max(scrambleScale, 1.0) + 31.7
+                        - q_t * scrambleSpeed)) - 0.5;
+        vec2 q_off = fx_uv(q_n * (scrambleAmount * 0.6 + staticDisplacement * 0.3));
+        q_c = mix(q_c, fx_straight(fx_src(q_uv + q_off)).rgb, 0.8);
+    }
+    if (abs(chromaSplit) > 0.05) {
+        vec2 q_off = fx_uv(vec2(chromaSplit, 0.0));
+        q_c.r = mix(q_c.r, fx_straight(fx_src(q_uv + q_off)).r, 0.75);
+        q_c.b = mix(q_c.b, fx_straight(fx_src(q_uv - q_off)).b, 0.75);
+    }
+    q_c = gx_hue(q_c, phaseAmt * 0.9);
+    float q_l = fx_luma(q_c);
+    q_c += vec3((q_l - 0.5) * filterAmt * 0.004);
+    q_c = gx_contrast(q_c, imageContrast * 0.01);
+    q_c = mix(q_c, vec3(pow(clamp(q_l, 0.0, 1.0), 1.0 + lumaContrast * 0.01))
+            * (q_c / max(vec3(q_l), vec3(0.001))), 0.6);
+    q_c = q_c * (1.0 - blackLevel * 0.006) + vec3(blackLevel * 0.004);
+    q_c *= screenBrightness * 0.01;
+    if (sharpnessAmt < 99.5) {
+        vec4 q_b = fx_straight(fx_blur_src(q_uv, 4.0, 12));
+        q_c = mix(q_b.rgb, q_c, clamp(sharpnessAmt * 0.01, 0.0, 1.0));
+    } else if (sharpnessAmt > 100.5) {
+        vec4 q_b = fx_straight(fx_blur_src(q_uv, 3.0, 12));
+        q_c = max(q_c + (q_c - q_b.rgb) * (sharpnessAmt - 100.0) * 0.01, vec3(0.0));
+    }
+    q_c = mix(q_c, q_c * analogTint.rgb * 2.0, analogTintAmt * 0.01);
+    return vec4(max(q_c, vec3(0.0)), clamp(q_a, 0.0, 1.0));
+}
+"""},
+"datamosh": {"params": [
+    F("vectorQuantize", "Motion Vector Quantize (%)", 50, 0, 100),
+    F("dctBlockSize", "DCT Block Size (px)", 8, 2, 64),
+    F("dctQuality", "DCT Quality (%)", 55, 0, 100),
+    F("motionSearchRadius", "Motion Search Radius (px)", 32, 1, 256),
+    F("skipBlockAmt", "Skip Blocks (%)", 30, 0, 100),
+    F("intraRefresh", "Intra Refresh (%)", 8, 0, 100),
+    I("sliceCount", "Slice Count", 8, 1, 64),
+    F("errorConcealment", "Error Concealment (%)", 40, 0, 100),
+    F("residualGain", "Residual Gain (%)", 100, 0, 300),
+    F("chromaMelt", "Chroma Melt (%)", 30, 0, 100),
+    _v3_blend(), B("viewVectors", "View Motion Vectors", False)],
+  "glsl": r"""
+vec4 v3_apply(vec4 q_r, vec4 q_o, vec2 q_uv) {
+    vec3 q_c = q_r.rgb; float q_a = q_r.a;
+    vec2 q_px = fx_px(q_uv);
+    vec2 q_block = floor(q_px / max(dctBlockSize, 1.0));
+    float q_hash = fx_hash(q_block + floor(aurea.time.y * 0.5));
+    float q_skip = step(q_hash, skipBlockAmt * 0.01);
+    float q_intra = step(1.0 - intraRefresh * 0.01, q_hash);
+    q_c = mix(q_c, q_o.rgb, q_intra * 0.85);
+    q_c = mix(q_c, q_c * 0.92 + q_o.rgb * 0.08, q_skip * 0.5);
+    float q_slice = floor(q_uv.y * float(sliceCount));
+    float q_sh = fx_hash(vec2(q_slice, floor(aurea.time.y)));
+    vec2 q_off = fx_uv(vec2((q_sh - 0.5) * motionSearchRadius
+                    * vectorQuantize * 0.01, 0.0));
+    q_c = mix(q_c, fx_straight(fx_src(q_uv + q_off)).rgb,
+              step(0.75, q_sh) * 0.55);
+    float q_steps = mix(4.0, 64.0, dctQuality * 0.01);
+    q_c = mix(q_c, floor(clamp(q_c, 0.0, 1.0) * q_steps) / q_steps,
+              (1.0 - dctQuality * 0.01) * 0.7);
+    q_c += (q_c - q_o.rgb) * (residualGain * 0.01 - 1.0) * 0.5;
+    vec3 q_chroma = q_c - vec3(fx_luma(q_c));
+    vec4 q_bl = fx_straight(fx_blur_src(q_uv, 10.0, 12));
+    q_c = vec3(fx_luma(q_c)) + mix(q_chroma, q_bl.rgb - vec3(fx_luma(q_bl.rgb)),
+          chromaMelt * 0.01);
+    if (errorConcealment > 0.1) {
+        vec4 q_b = fx_straight(fx_blur_src(q_uv, 6.0, 12));
+        q_c = mix(q_c, q_b.rgb, errorConcealment * 0.003 * q_skip);
+    }
+    vec4 q_out = vec4(max(q_c, vec3(0.0)), clamp(q_a, 0.0, 1.0));
+    if (viewVectors > 0.5) return vec4(q_hash, q_sh, q_skip, 1.0);
+    return mix(q_out, q_o, clamp(blendWithOriginal * 0.01, 0.0, 1.0));
+}
+"""},
+"edge-glow": {"params": [
+    E("inputChannel", "Input Channel", ["RGB and Alpha", "Red", "Green", "Blue",
+                                        "Alpha", "Lightness", "Luminance"], 0),
+    F("glowIntensity", "Intensity (%)", 100, 0, 300),
+    F("glowWidth", "Glow Width (%)", 100, 10, 400),
+    F("glowHeight", "Glow Height (%)", 100, 10, 400),
+    F("glowGamma", "Gamma", 1, 0.2, 4),
+    F("colorStrength", "Color Strength (%)", 60, 0, 100),
+    F("aberrationX", "Aberration X (px)", 0, -40, 40),
+    F("aberrationY", "Aberration Y (px)", 0, -40, 40),
+    F("redScale", "Aberration Red Scale (%)", 100, 0, 300),
+    F("greenScale", "Aberration Green Scale (%)", 100, 0, 300),
+    F("blueScale", "Aberration Blue Scale (%)", 100, 0, 300),
+    F("chromaticSaturation", "Chromatic Saturation (%)", 100, 0, 300)],
+  "glsl": r"""
+vec4 v3_apply(vec4 q_r, vec4 q_o, vec2 q_uv) {
+    vec3 q_c = q_r.rgb; float q_a = q_r.a;
+    int q_ch = int(floor(inputChannel + 0.5));
+    float q_sel = q_ch == 1 ? q_o.r : q_ch == 2 ? q_o.g : q_ch == 3 ? q_o.b
+                : q_ch == 4 ? q_o.a : fx_luma(q_o.rgb);
+    vec2 q_off = fx_uv(vec2(aberrationX, aberrationY));
+    vec3 q_ab = vec3(fx_straight(fx_src(q_uv + q_off * redScale * 0.01)).r,
+                     fx_straight(fx_src(q_uv + q_off * greenScale * 0.01)).g,
+                     fx_straight(fx_src(q_uv - q_off * blueScale * 0.01)).b);
+    q_c = mix(q_c, q_ab, clamp(length(q_off) * 400.0, 0.0, 0.8));
+    q_c = gx_sat(q_c, chromaticSaturation * 0.01);
+    vec4 q_bx = fx_straight(fx_blur_src(q_uv, max(glowWidth * 0.08, 0.5), 12));
+    vec4 q_by = fx_straight(fx_blur_src(q_uv, max(glowHeight * 0.08, 0.5), 12));
+    vec3 q_glow = (q_bx.rgb + q_by.rgb) * 0.5 * q_sel;
+    q_c += q_glow * glowIntensity * 0.003 * colorStrength * 0.01;
+    q_a = max(q_a, clamp(q_sel * glowIntensity * 0.002, 0.0, 1.0));
+    q_c = pow(max(q_c, vec3(0.0)), vec3(1.0 / max(glowGamma, 0.05)));
+    return vec4(max(q_c, vec3(0.0)), clamp(q_a, 0.0, 1.0));
+}
+"""},
+"glitch": {"fix": {"colorDisplace": {"label": "WG - Color Displacement"}},
+  "params": [
+    F("sgPatternSize", "SG - Pattern Size (px)", 12, 1, 100),
+    F("sgDiffGlitches", "SG - Difference Glitches (%)", 20, 0, 100),
+    B("sgColorDisplace", "SG - Color Displacement", True),
+    B("sgDiffDisplace", "SG - Difference Displacement", False),
+    F("wgPatternSize", "WG - Pattern Size (px)", 18, 1, 100),
+    B("wgDiffDisplace", "WG - Difference Displacement", False),
+    F("glitchSize", "Glitch Size (%)", 100, 10, 400),
+    F("colorSaturation", "Color Saturation (%)", 100, 0, 300),
+    F("displacementAmt", "Displacement (%)", 50, 0, 200),
+    E("colorMode", "Color Mode", ["Source", "Saturated", "Inverted", "Mono"], 0),
+    _v3_blend(), B("viewGlitchMask", "View Glitch Mask", False)],
+  "glsl": r"""
+vec4 v3_apply(vec4 q_r, vec4 q_o, vec2 q_uv) {
+    vec3 q_c = q_r.rgb; float q_a = q_r.a;
+    vec2 q_px = fx_px(q_uv);
+    float q_frame = floor(aurea.time.y);
+    float q_sg = step(0.72, fx_hash(vec2(floor(q_px.y / max(sgPatternSize, 1.0)),
+                                         q_frame)));
+    float q_wg = step(0.8, fx_hash(vec2(floor(q_px.y / max(wgPatternSize, 1.0)),
+                                        q_frame + 13.0)));
+    float q_mask = clamp(q_sg * 0.6 + q_wg, 0.0, 1.0) * glitchSize * 0.01;
+    if (sgColorDisplace > 0.5) {
+        vec2 q_off = fx_uv(vec2((fx_hash(vec2(q_frame, 3.0)) - 0.5)
+                        * displacementAmt * 0.4 * q_sg, 0.0));
+        q_c = mix(q_c, fx_straight(fx_src(q_uv + q_off)).rgb, q_sg * 0.7);
+    }
+    if (sgDiffDisplace > 0.5)
+        q_c = mix(q_c, abs(q_c - q_o.rgb), q_sg * sgDiffGlitches * 0.01);
+    if (wgDiffDisplace > 0.5)
+        q_c = mix(q_c, abs(q_c - vec3(0.5)) * 2.0, q_wg * 0.6);
+    int q_cm = int(floor(colorMode + 0.5));
+    if (q_cm == 1) q_c = gx_sat(q_c, 1.8);
+    else if (q_cm == 2) q_c = mix(q_c, max(vec3(1.0) - q_c, vec3(0.0)), q_mask * 0.7);
+    else if (q_cm == 3) q_c = mix(q_c, vec3(fx_luma(q_c)), q_mask * 0.8);
+    q_c = gx_sat(q_c, colorSaturation * 0.01);
+    vec4 q_out = vec4(max(q_c, vec3(0.0)), clamp(q_a, 0.0, 1.0));
+    if (viewGlitchMask > 0.5) return vec4(vec3(clamp(q_mask, 0.0, 1.0)), 1.0);
+    return mix(q_out, q_o, clamp(blendWithOriginal * 0.01, 0.0, 1.0));
+}
+"""},
+"halftone": {"params": [
+    E("patternType", "Pattern Type", ["CMYK Printer", "Monitor", "LED Screen",
+                                      "Newsprint", "Pointillism"], 0),
+    F("dotSpacing", "Dot Spacing (px)", 10, 2, 80),
+    A("screenAngle", "Screen Angle", 0),
+    F("inkOpacity", "Ink Opacity (%)", 100, 0, 100),
+    F("paperBrightness", "Paper Brightness (%)", 100, 0, 200),
+    F("dotOverlap", "Dot Overlap (%)", 20, 0, 100),
+    F("channelOffset", "Channel Offset (px)", 0, -20, 20),
+    F("thresholdLevel", "Threshold Level (%)", 50, 0, 100),
+    F("dotGamma", "Dot Gamma", 1, 0.2, 4),
+    F("blendOriginalAmt", "Blend with Original (%)", 0, 0, 100),
+    B("viewPlates", "View Plates", False),
+    F("alphaDots", "Alpha Dots (%)", 100, 0, 100)],
+  "glsl": r"""
+vec4 v3_apply(vec4 q_r, vec4 q_o, vec2 q_uv) {
+    vec3 q_c = q_r.rgb; float q_a = q_r.a;
+    vec2 q_p = fx_rot(fx_px(q_uv), screenAngle);
+    vec2 q_cell = fract(q_p / max(dotSpacing, 1.0)) - 0.5;
+    float q_dot = smoothstep(0.5, 0.1, length(q_cell));
+    int q_pt = int(floor(patternType + 0.5));
+    float q_pat = q_pt == 1 ? smoothstep(0.5, 0.0, abs(q_cell.x))
+                : q_pt == 2 ? step(0.35, q_dot)
+                : q_pt == 3 ? q_dot * 0.85
+                : q_pt == 4 ? smoothstep(0.7, 0.0, length(q_cell)) : q_dot;
+    q_c = mix(q_c * paperBrightness * 0.01, q_c,
+              mix(1.0, q_pat, dotOverlap * 0.01));
+    q_c = pow(max(q_c, vec3(0.0)), vec3(1.0 / max(dotGamma, 0.05)));
+    if (abs(channelOffset) > 0.05) {
+        vec2 q_off = fx_uv(vec2(channelOffset, 0.0));
+        q_c.r = mix(q_c.r, fx_straight(fx_src(q_uv + q_off)).r, 0.6);
+        q_c.b = mix(q_c.b, fx_straight(fx_src(q_uv - q_off)).b, 0.6);
+    }
+    q_c *= inkOpacity * 0.01;
+    q_c = mix(vec3(step(thresholdLevel * 0.01, fx_luma(q_c))), q_c, 0.85);
+    q_a = mix(q_o.a, q_a * mix(1.0, q_pat, 0.5), clamp(alphaDots * 0.01, 0.0, 1.0));
+    vec4 q_out = vec4(max(q_c, vec3(0.0)), clamp(q_a, 0.0, 1.0));
+    if (viewPlates > 0.5) return vec4(vec3(q_pat), 1.0);
+    return mix(q_out, q_o, clamp(blendOriginalAmt * 0.01, 0.0, 1.0));
+}
+"""},
+"hex-tile": {"params": [
+    F("tileDepth", "Tile Depth (%)", 30, 0, 100),
+    F("groutGlow", "Grout Glow (%)", 0, 0, 200),
+    C("groutGlowColor", "Grout Glow Color", "#7FD4FF"),
+    F("randomRotation", "Random Tile Rotation (deg)", 0, 0, 180),
+    F("cellWarp", "Cell Warp (%)", 0, 0, 100),
+    F("mosaicBlend", "Mosaic Blend (%)", 100, 0, 100),
+    F("edgeHighlight", "Edge Highlight (%)", 30, 0, 200),
+    F("shadowDirection", "Shadow Direction (deg)", 135, -360, 360),
+    F("tileSaturation", "Tile Saturation (%)", 100, 0, 300),
+    F("alphaTiles", "Alpha Tiles (%)", 100, 0, 100),
+    _v3_blend(), B("viewCells", "View Cell Map", False)],
+  "glsl": r"""
+vec4 v3_apply(vec4 q_r, vec4 q_o, vec2 q_uv) {
+    vec3 q_c = q_r.rgb; float q_a = q_r.a;
+    vec2 q_px = fx_px(q_uv);
+    vec2 q_cell = floor(q_px / 36.0);
+    float q_h = fx_hash(q_cell);
+    vec2 q_f = fract(q_px / 36.0) - 0.5;
+    float q_edge = smoothstep(0.42, 0.5, max(abs(q_f.x), abs(q_f.y)));
+    q_c *= 1.0 - q_edge * tileDepth * 0.004;
+    q_c += groutGlowColor.rgb * q_edge * groutGlow * 0.01;
+    vec2 q_dir = vec2(cos(shadowDirection * 0.0174533),
+                      sin(shadowDirection * 0.0174533));
+    q_c *= 1.0 + dot(q_f, q_dir) * edgeHighlight * 0.004;
+    q_c = gx_hue(q_c, (q_h - 0.5) * randomRotation * 0.4);
+    if (cellWarp > 0.1) {
+        vec2 q_off = fx_uv((vec2(fx_noise(q_px * 0.02), fx_noise(q_px * 0.02 + 9.0))
+                     - 0.5) * cellWarp * 0.3);
+        q_c = mix(q_c, fx_straight(fx_src(q_uv + q_off)).rgb, 0.6);
+    }
+    q_c = gx_sat(q_c, tileSaturation * 0.01);
+    q_c = mix(q_o.rgb, q_c, mosaicBlend * 0.01);
+    q_a = mix(q_o.a, q_a, clamp(alphaTiles * 0.01, 0.0, 1.0));
+    vec4 q_out = vec4(max(q_c, vec3(0.0)), clamp(q_a, 0.0, 1.0));
+    if (viewCells > 0.5) return vec4(vec3(q_h), 1.0);
+    return mix(q_out, q_o, clamp(blendWithOriginal * 0.01, 0.0, 1.0));
+}
+"""},
+"holomatrix": {"params": [
+    _v3_blend(),
+    B("colorizationOn", "Colorization", True),
+    F("sourceBrightness", "Source Brightness", 0, -100, 100),
+    F("sourceContrast", "Source Contrast", 0, -100, 100),
+    C("colorHighlights", "Color - Highlights", "#BFE8FF"),
+    C("colorMidtones", "Color - Midtones", "#2F7BFF"),
+    C("colorShadows", "Color - Shadows", "#000000"),
+    F("colorizeAmt", "Colorize (%)", 65, 0, 100),
+    F("glowThreshold", "Glow Threshold (%)", 45, 0, 100),
+    F("glowIntensity", "Glow Intensity (%)", 55, 0, 100),
+    F("secondaryGlowRadius", "Secondary Glow Radius (px)", 42, 0, 240),
+    E("scanDirection", "Scan Lines Direction", ["Horizontal", "Vertical",
+                                                 "Horizontal and Vertical"], 0),
+    B("scanLineFix", "Scan Line Fix", False),
+    B("disableScaling", "Disable Scaling", False)],
+  "glsl": r"""
+vec4 v3_apply(vec4 q_r, vec4 q_o, vec2 q_uv) {
+    vec3 q_c = q_r.rgb; float q_a = q_r.a;
+    q_c += vec3(sourceBrightness * 0.003);
+    q_c = gx_contrast(q_c, sourceContrast * 0.01);
+    if (colorizationOn > 0.5) {
+        float q_l = clamp(fx_luma(q_c), 0.0, 1.0);
+        vec3 q_grad = mix(colorShadows.rgb, colorMidtones.rgb,
+                          smoothstep(0.0, 0.55, q_l));
+        q_grad = mix(q_grad, colorHighlights.rgb, smoothstep(0.5, 1.0, q_l));
+        q_c = mix(q_c, q_grad * (0.35 + q_l), colorizeAmt * 0.01);
+    }
+    vec4 q_b = fx_straight(fx_blur_src(q_uv, max(secondaryGlowRadius, 1.0), 16));
+    float q_hi = gx_softknee(fx_luma(q_b.rgb), glowThreshold * 0.01, 0.4);
+    q_c += q_b.rgb * q_hi * glowIntensity * 0.008;
+    q_a = max(q_a, clamp(q_b.a * q_hi * glowIntensity * 0.004, 0.0, 1.0));
+    vec2 q_px = fx_px(q_uv);
+    float q_pitch = disableScaling > 0.5 ? 3.0 : 4.0;
+    if (scanLineFix > 0.5) q_pitch = floor(q_pitch);
+    int q_sd = int(floor(scanDirection + 0.5));
+    float q_line = 1.0;
+    if (q_sd == 0 || q_sd == 2)
+        q_line *= 0.75 + 0.25 * smoothstep(0.0, 0.5, fract(q_px.y / q_pitch));
+    if (q_sd == 1 || q_sd == 2)
+        q_line *= 0.75 + 0.25 * smoothstep(0.0, 0.5, fract(q_px.x / q_pitch));
+    q_c *= q_line;
+    vec4 q_out = vec4(max(q_c, vec3(0.0)), clamp(q_a, 0.0, 1.0));
+    return mix(q_out, q_o, clamp(blendWithOriginal * 0.01, 0.0, 1.0));
+}
+"""},
+"long-shadow": {"fix": {"shadowColor": {"label": "Color"},
+                        "maskFeather": {"label": "Mask Feather Size (%)"},
+                        "endColor": {"label": "End Color"}},
+  "params": [
+    B("showMask", "Mask: Show Mask", False),
+    E("maskShape", "Mask: Shape", ["Rectangle", "Ellipse"], 0),
+    A("maskAngle", "Mask: Angle", 0),
+    F("maskHeight", "Mask: Height (%)", 70, 1, 300),
+    B("maskInvert", "Mask: Invert", False),
+    F("cropFeather", "Source Crop Feather (%)", 10, 0, 100),
+    F("shadowBlur", "Shadow Blur (px)", 0, 0, 80),
+    F("shadowSaturation", "Shadow Saturation (%)", 100, 0, 300),
+    F("sourceSharpness", "Source Sharpness (%)", 100, 0, 200),
+    F("alphaShadow", "Alpha Shadow (%)", 100, 0, 200),
+    _v3_blend(), B("viewShadowMask", "View Shadow Mask", False)],
+  "glsl": r"""
+vec4 v3_apply(vec4 q_r, vec4 q_o, vec2 q_uv) {
+    vec3 q_c = q_r.rgb; float q_a = q_r.a;
+    vec2 q_d = fx_rot(q_uv - maskPos, maskAngle);
+    vec2 q_half = vec2(maskWidth, maskHeight) * 0.005;
+    float q_dist = int(floor(maskShape + 0.5)) == 1
+                 ? length(q_d / max(q_half, vec2(0.01)))
+                 : max(abs(q_d.x) / max(q_half.x, 0.01),
+                       abs(q_d.y) / max(q_half.y, 0.01));
+    float q_m = 1.0 - smoothstep(1.0 - maskFeather * 0.01, 1.0, q_dist);
+    if (maskInvert > 0.5) q_m = 1.0 - q_m;
+    if (showMask > 0.5 || viewShadowMask > 0.5)
+        return vec4(mix(q_o.rgb, vec3(0.7, 0.1, 0.1), q_m * 0.7), 1.0);
+    if (enableMask > 0.5) q_c = mix(q_o.rgb, q_c, q_m);
+    float q_crop = smoothstep(crop1 * 0.01, crop1 * 0.01 + cropFeather * 0.005, q_uv.x)
+                 * smoothstep(crop2 * 0.01, crop2 * 0.01 - cropFeather * 0.005, q_uv.x);
+    if (enableCrop > 0.5) q_c = mix(q_o.rgb, q_c, q_crop);
+    if (shadowBlur > 0.05) {
+        vec4 q_b = fx_straight(fx_blur_src(q_uv, shadowBlur, 16));
+        q_c = mix(q_c, q_b.rgb, 0.55); q_a = mix(q_a, q_b.a, 0.4);
+    }
+    q_c = gx_sat(q_c, shadowSaturation * 0.01);
+    if (sourceSharpness > 100.5) {
+        vec4 q_b = fx_straight(fx_blur_src(q_uv, 3.0, 12));
+        q_c = max(q_c + (q_o.rgb - q_b.rgb) * (sourceSharpness - 100.0) * 0.01,
+                  vec3(0.0));
+    }
+    q_a = mix(q_o.a, q_a, clamp(alphaShadow * 0.01, 0.0, 1.0));
+    vec4 q_out = vec4(max(q_c, vec3(0.0)), clamp(q_a, 0.0, 1.0));
+    return mix(q_out, q_o, clamp(blendWithOriginal * 0.01, 0.0, 1.0));
+}
+"""},
+"pixel-sort": {"params": [
+    E("thresholdMode", "Threshold Mode", ["Brightness", "Saturation", "Hue",
+                                          "Red", "Green", "Blue", "Alpha"], 0),
+    E("sortDirection", "Sort Direction", ["Along Angle", "Horizontal",
+                                          "Vertical", "Radial"], 0),
+    F("spanRandom", "Span Randomness (%)", 30, 0, 100),
+    F("colorSortWeight", "Color Sort Weight (%)", 50, 0, 100),
+    F("streakFade", "Streak Fade (%)", 40, 0, 100),
+    F("sortGamma", "Sort Gamma", 1, 0.2, 4),
+    F("edgeThreshold", "Edge Threshold (%)", 25, 0, 100),
+    F("alphaStreaks", "Alpha Streaks (%)", 100, 0, 200),
+    F("streakSaturation", "Streak Saturation (%)", 100, 0, 300),
+    F("sortBlur", "Sort Blur (px)", 0, 0, 40),
+    _v3_blend(), B("viewSortMask", "View Sort Mask", False)],
+  "glsl": r"""
+vec4 v3_apply(vec4 q_r, vec4 q_o, vec2 q_uv) {
+    vec3 q_c = q_r.rgb; float q_a = q_r.a;
+    int q_tm = int(floor(thresholdMode + 0.5));
+    vec3 q_hsv = fx_rgb2hsv(max(q_o.rgb, vec3(0.0)));
+    float q_key = q_tm == 1 ? q_hsv.y : q_tm == 2 ? q_hsv.x
+                : q_tm == 3 ? q_o.r : q_tm == 4 ? q_o.g
+                : q_tm == 5 ? q_o.b : q_tm == 6 ? q_o.a : fx_luma(q_o.rgb);
+    float q_mask = smoothstep(edgeThreshold * 0.01, edgeThreshold * 0.01 + 0.25, q_key);
+    int q_sd = int(floor(sortDirection + 0.5));
+    vec2 q_dir = q_sd == 1 ? vec2(1.0, 0.0) : q_sd == 2 ? vec2(0.0, 1.0)
+               : q_sd == 3 ? normalize(q_uv - 0.5 + vec2(1e-5)) : fx_dir(sortAngle);
+    float q_rand = fx_hash(floor(fx_px(q_uv) / 24.0) + floor(aurea.time.y * 0.25));
+    vec2 q_off = fx_uv(q_dir * (20.0 + q_rand * spanRandom * 1.2) * q_mask);
+    vec3 q_streak = fx_straight(fx_src(q_uv + q_off)).rgb;
+    q_c = mix(q_c, q_streak, q_mask * streakFade * 0.008);
+    q_c = mix(q_c, gx_sat(q_c, 1.6), colorSortWeight * 0.004 * q_mask);
+    q_c = gx_sat(q_c, streakSaturation * 0.01);
+    q_c = pow(max(q_c, vec3(0.0)), vec3(1.0 / max(sortGamma, 0.05)));
+    if (sortBlur > 0.05) {
+        vec4 q_b = fx_straight(fx_blur_src(q_uv, sortBlur, 12));
+        q_c = mix(q_c, q_b.rgb, 0.6);
+    }
+    q_a = mix(q_o.a, q_a, clamp(alphaStreaks * 0.01, 0.0, 1.0));
+    vec4 q_out = vec4(max(q_c, vec3(0.0)), clamp(q_a, 0.0, 1.0));
+    if (viewSortMask > 0.5) return vec4(vec3(q_mask), 1.0);
+    return mix(q_out, q_o, clamp(blendWithOriginal * 0.01, 0.0, 1.0));
+}
+"""},
+"retro-pixel": {"params": [
+    I("paletteCount", "Palette Colors", 16, 2, 256),
+    F("pixelDensity", "Pixel Density (%)", 100, 5, 400),
+    E("ditherPattern", "Dither Pattern", ["Ordered", "Error Diffuse (Approx)",
+                                          "Threshold", "Custom", "Halftone"], 0),
+    F("thresholdLevel", "Threshold Level (%)", 50, 0, 100),
+    F("customPatternScale", "Custom Pattern Scale", 8, 1, 64),
+    C("paletteColor5", "Custom Palette Color 5", "#3A6EA5"),
+    C("paletteColor6", "Custom Palette Color 6", "#C0D6DF"),
+    F("paletteGamma", "Palette Gamma", 1, 0.2, 4),
+    F("alphaPixels", "Alpha Pixels (%)", 100, 0, 200),
+    F("crtCurvature", "CRT Curvature (%)", 0, 0, 100),
+    _v3_blend(), B("viewPalette", "View Palette Map", False)],
+  "glsl": r"""
+vec4 v3_apply(vec4 q_r, vec4 q_o, vec2 q_uv) {
+    vec3 q_c = q_r.rgb; float q_a = q_r.a;
+    vec2 q_px = fx_px(q_uv) * pixelDensity * 0.01;
+    int q_dp = int(floor(ditherPattern + 0.5));
+    float q_bayer = fract(dot(floor(mod(q_px, 4.0)), vec2(0.25, 0.0625)) * 4.0);
+    float q_dith = q_dp == 1 ? fx_hash(floor(q_px)) - 0.5
+                 : q_dp == 2 ? step(thresholdLevel * 0.01, fx_luma(q_c)) - 0.5
+                 : q_dp == 3 ? sin(q_px.x / max(customPatternScale, 1.0) * 6.2831853) * 0.5
+                 : q_dp == 4 ? smoothstep(0.5, 0.0, length(fract(q_px / 6.0) - 0.5)) - 0.5
+                 : q_bayer - 0.5;
+    float q_steps = clamp(float(paletteCount), 2.0, 64.0);
+    q_c = floor(clamp(q_c + vec3(q_dith * 0.06), 0.0, 1.0) * q_steps) / q_steps;
+    float q_l = fx_luma(q_c);
+    q_c = mix(q_c, mix(paletteColor5.rgb, paletteColor6.rgb, q_l), 0.18);
+    q_c = pow(max(q_c, vec3(0.0)), vec3(1.0 / max(paletteGamma, 0.05)));
+    if (crtCurvature > 0.1) {
+        vec2 q_d = q_uv - 0.5;
+        float q_v = smoothstep(0.95, 0.3, length(q_d) * (1.2 + crtCurvature * 0.01));
+        q_c *= mix(1.0, q_v, crtCurvature * 0.01);
+    }
+    q_a = mix(q_o.a, q_a, clamp(alphaPixels * 0.01, 0.0, 1.0));
+    vec4 q_out = vec4(max(q_c, vec3(0.0)), clamp(q_a, 0.0, 1.0));
+    if (viewPalette > 0.5) return vec4(vec3(q_l), 1.0);
+    return mix(q_out, q_o, clamp(blendWithOriginal * 0.01, 0.0, 1.0));
+}
+"""},
+"retrograde": {"fix": {"edgeStyle": {"options": ["Clean", "Cutout", "Faded",
+                                                  "Projector", "Sprockets Both"]}},
+  "params": [
+    F("hairScale", "Grime: Hair Scale", 1, 0.1, 6),
+    F("splotchScale", "Grime: Splotch Scale", 1, 0.1, 6),
+    F("splotchOpacity", "Grime: Splotch Opacity (%)", 55, 0, 100),
+    F("splotchLightness", "Grime: Splotch Lightness (%)", 35, 0, 100),
+    F("dustOpacity", "Grime: Dust Opacity (%)", 70, 0, 100),
+    F("grainSoftness", "Grain Softness (%)", 40, 0, 100),
+    F("vignetteSize", "Vignette Size (%)", 60, 0, 200),
+    F("lightLeakIntensity", "Light Leak Intensity (%)", 50, 0, 300),
+    F("motionBlurAmt", "Motion Blur (%)", 0, 0, 100),
+    C("backgroundColor", "Background Color", "#000000"),
+    F("backgroundOpacity", "Background Opacity (%)", 100, 0, 100),
+    _v3_blend()],
+  "glsl": r"""
+vec4 v3_apply(vec4 q_r, vec4 q_o, vec2 q_uv) {
+    vec3 q_c = q_r.rgb; float q_a = q_r.a;
+    vec2 q_px = fx_px(q_uv);
+    float q_frame = floor(aurea.time.y * 0.75);
+    float q_splotch = smoothstep(0.82, 0.98,
+        fx_noise(q_px / max(90.0 * splotchScale, 4.0) + q_frame * 3.7));
+    q_c = mix(q_c, vec3(splotchLightness * 0.01), q_splotch * splotchOpacity * 0.01);
+    float q_dust = step(0.997, fx_hash(floor(q_px / max(dustScale, 0.5)) + q_frame));
+    q_c = mix(q_c, vec3(0.9), q_dust * dustOpacity * 0.01);
+    float q_hair = step(0.995, fx_hash(vec2(floor(q_px.x / max(hairScale, 0.2)),
+                                            q_frame)));
+    q_c *= 1.0 - q_hair * 0.55;
+    if (grainSoftness > 0.1) {
+        vec4 q_b = fx_straight(fx_blur_src(q_uv, 2.5, 8));
+        q_c = mix(q_c, q_b.rgb, grainSoftness * 0.004);
+    }
+    if (motionBlurAmt > 0.1) {
+        vec3 q_acc = vec3(0.0);
+        for (int q_i = 0; q_i < 6; q_i++) {
+            vec2 q_off = fx_uv(vec2((float(q_i) - 2.5) * motionBlurAmt * 0.08, 0.0));
+            q_acc += fx_straight(fx_src(q_uv + q_off)).rgb;
+        }
+        q_c = mix(q_c, q_acc / 6.0, 0.65);
+    }
+    vec2 q_d = (q_uv - 0.5) * vec2(aurea.region.z / max(aurea.region.w, 1.0), 1.0);
+    float q_v = smoothstep(1.05, 0.3, length(q_d) * (1.7 - vignetteSize * 0.006));
+    q_c *= mix(1.0, q_v, 0.55);
+    q_c += leakColor.rgb * exp(-length(q_uv - vec2(0.9, 0.1)) * 3.0)
+         * lightLeakIntensity * 0.002;
+    q_c = mix(backgroundColor.rgb, q_c, backgroundOpacity * 0.01);
+    vec4 q_out = vec4(max(q_c, vec3(0.0)), clamp(q_a, 0.0, 1.0));
+    return mix(q_out, q_o, clamp(blendWithOriginal * 0.01, 0.0, 1.0));
+}
+"""},
+"toonit": {"params": [
+    F("supersmartBlur", "Supersmart Blur (px)", 6, 0, 60),
+    E("outlineStyle", "Outline Style", ["Ink", "Sketch", "Marker", "Pencil",
+                                        "Woodcut", "None"], 0),
+    F("retouchAmt", "Retouch (%)", 30, 0, 100),
+    F("paintTexture", "Paint Texture (%)", 20, 0, 100),
+    F("canvasScale", "Canvas Scale", 18, 2, 120),
+    F("colorHarmony", "Color Harmony (%)", 0, 0, 100),
+    F("shadowSoftness", "Shadow Softness (%)", 50, 0, 100),
+    F("highlightSoftness", "Highlight Softness (%)", 50, 0, 100),
+    F("alphaInk", "Alpha Ink (%)", 100, 0, 200),
+    F("toonGamma", "Toon Gamma", 1, 0.2, 4),
+    _v3_blend(), B("viewOutlines", "View Outlines", False)],
+  "glsl": r"""
+vec4 v3_apply(vec4 q_r, vec4 q_o, vec2 q_uv) {
+    vec3 q_c = q_r.rgb; float q_a = q_r.a;
+    if (supersmartBlur > 0.05) {
+        vec4 q_b = fx_straight(fx_blur_src(q_uv, supersmartBlur, 16));
+        float q_edge = clamp(abs(fx_luma(q_o.rgb) - fx_luma(q_b.rgb)) * 4.0, 0.0, 1.0);
+        q_c = mix(q_c, q_b.rgb, (1.0 - q_edge) * 0.55);
+    }
+    vec2 q_e = fx_uv(vec2(1.5));
+    float q_gx = fx_luma(fx_straight(fx_src(q_uv + vec2(q_e.x, 0.0))).rgb)
+               - fx_luma(fx_straight(fx_src(q_uv - vec2(q_e.x, 0.0))).rgb);
+    float q_gy = fx_luma(fx_straight(fx_src(q_uv + vec2(0.0, q_e.y))).rgb)
+               - fx_luma(fx_straight(fx_src(q_uv - vec2(0.0, q_e.y))).rgb);
+    float q_line = smoothstep(0.06, 0.4, length(vec2(q_gx, q_gy)));
+    int q_os = int(floor(outlineStyle + 0.5));
+    float q_ink = q_os == 5 ? 0.0 : q_os == 1 ? q_line * 0.6
+                : q_os == 2 ? pow(q_line, 0.6) : q_os == 3 ? q_line * 0.45
+                : q_os == 4 ? step(0.35, q_line) : q_line;
+    q_c = mix(q_c, lineColor.rgb, clamp(q_ink, 0.0, 1.0) * 0.75);
+    float q_canvas = fx_noise(fx_px(q_uv) / max(canvasScale, 1.0));
+    q_c *= 1.0 + (q_canvas - 0.5) * paintTexture * 0.006;
+    q_c = mix(q_c, q_o.rgb, retouchAmt * 0.004);
+    q_c = gx_sat(q_c, 1.0 + colorHarmony * 0.006);
+    float q_l = fx_luma(q_c);
+    q_c *= 0.9 + shadowSoftness * 0.001 + highlightSoftness * 0.001 * q_l;
+    q_c = pow(max(q_c, vec3(0.0)), vec3(1.0 / max(toonGamma, 0.05)));
+    q_a = mix(q_o.a, q_a, clamp(alphaInk * 0.01, 0.0, 1.0));
+    vec4 q_out = vec4(max(q_c, vec3(0.0)), clamp(q_a, 0.0, 1.0));
+    if (viewOutlines > 0.5) return vec4(vec3(1.0 - clamp(q_ink, 0.0, 1.0)), 1.0);
+    return mix(q_out, q_o, clamp(blendWithOriginal * 0.01, 0.0, 1.0));
+}
+"""},
+}
+
+def _v3_split_args(s, i):
+    depth = 0; start = i + 1; comma = -1
+    for j in range(i, len(s)):
+        ch = s[j]
+        if ch == '(': depth += 1
+        elif ch == ')':
+            depth -= 1
+            if depth == 0:
+                if comma < 0: return s[start:j], "", j
+                return s[start:comma], s[comma + 1:j], j
+        elif ch == ',' and depth == 1 and comma < 0:
+            comma = j
+    raise ValueError("unbalanced call")
+
+def emit(slug, name, category, desc, tool, vendor, params, presets, passes,
+         margin=128, uses=None, version="3.0.0"):
+    spec = V3.get(slug)
+    if spec:
+        params = [dict(p) for p in params]
+        for pid, fix in spec.get("fix", {}).items():
+            for p in params:
+                if p["id"] == pid: p.update(fix)
+        ids = [p["id"] for p in params]
+        at = ids.index("finishExposure")
+        params = params[:at] + [dict(p) for p in spec["params"]] + params[at:]
+        order = spec.get("order", [])
+        if order:
+            front = [p for pid in order for p in params if p["id"] == pid]
+            params = front + [p for p in params if p["id"] not in order]
+        passes = [dict(p) for p in passes]
+        body = passes[-1]["body"]
+        k = body.rfind("gx_finish(")
+        assert k >= 0, slug
+        arg1, rest, end = _v3_split_args(body, k + len("gx_finish"))
+        body = (body[:k] + "gx_finish(v3_apply(" + arg1 + ", q_orig, uv),"
+                + rest + ")" + body[end + 1:])
+        passes[-1]["body"] = spec["glsl"] + body
+    return _emit_raw(slug, name, category, desc, tool, vendor, params,
+                     presets, passes, margin=margin, uses=uses, version=version)
 
 
 # ---------------------------------------------------------------- CRT
@@ -60,8 +641,8 @@ emit("crt", "Uni.CRT", STY,
       B("unmult", "Unmult", False)] + FINISH,
      pr(("Arcade Cabinet", {"curvature": 30, "scanAmount": 70, "maskStrength": 65, "saturationAmt": 135, "phosphorGlow": 55}),
         ("Broadcast Monitor", {"curvature": 6, "scanAmount": 35, "maskType": 1, "maskPitch": 2, "hResolution": 92, "flickerAmt": 2}),
-        ("Vintage TV 1954", {"aspectMode": 1, "saturationAmt": 0, "curvature": 42, "scanAmount": 65, "staticNoise": 14, "rollBar": 35}),
-        ("PC Monitor 1998", {"aspectMode": 2, "scanMode": 4, "maskType": 1, "curvature": 10, "hResolution": 95, "maskPitch": 2}),
+        ("Vintage TV 1954", {"aspectMode": 0, "saturationAmt": 0, "curvature": 42, "scanAmount": 65, "staticNoise": 14, "rollBar": 35}),
+        ("PC Monitor 1998", {"aspectMode": 3, "scanMode": 4, "maskType": 1, "curvature": 10, "hResolution": 95, "maskPitch": 2}),
         ("Broken Tube", {"interference": 70, "rollBar": 65, "flickerAmt": 45, "convergenceR": 3.5, "convergenceB": -3, "staticNoise": 25}),
         ("Green Terminal", {"saturationAmt": 20, "temperature": -60, "maskType": 3, "scanAmount": 60, "phosphorGlow": 70, "brightness": 95}),
         ("Amber Terminal", {"temperature": 85, "saturationAmt": 45, "scanAmount": 55, "curvature": 25, "phosphorGlow": 60}),
@@ -84,9 +665,11 @@ vec4 aurea_main(vec2 uv) {
     float q_asp = aurea.region.z / max(aurea.region.w, 1.0);
     float q_target = q_asp;
     int q_am = int(floor(aspectMode + 0.5));
-    if (q_am == 1) q_target = 4.0 / 3.0;
-    if (q_am == 2) q_target = 5.0 / 4.0;
-    if (q_am == 3) q_target = 16.0 / 9.0;
+    if (q_am == 0) q_target = 4.0 / 3.0;
+    if (q_am == 1) q_target = 1.0;
+    if (q_am == 2) q_target = 16.0 / 9.0;
+    if (q_am == 3) q_target = 5.0 / 4.0;
+    if (q_am == 4) q_target = 16.0 / 10.0;
     vec2 q_fit = vec2(min(1.0, q_target / q_asp), min(1.0, q_asp / q_target));
     vec2 q_local = (uv - 0.5) / max(q_fit, vec2(0.01)) + 0.5;
     float q_in = step(0.0, q_local.x) * step(q_local.x, 1.0)
