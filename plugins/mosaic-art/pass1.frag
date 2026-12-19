@@ -278,9 +278,9 @@ vec4 mosaic_block_color(vec2 q_origin, float q_size, mat2 q_rot, vec2 q_pivot) {
     for (int q_i = 0; q_i < 2; ++q_i) {
         vec2 q_p = q_origin + (vec2(float(q_i), float(q_j)) + 0.5) * q_size * 0.5;
         vec2 q_world = q_pivot + q_rot * q_p;
-        q_sum += fx_straight(fx_src(aurea_px_to_uv(q_world)));
+        q_sum += fx_src(aurea_px_to_uv(q_world));  // average premultiplied
     }
-    return q_sum * 0.25;
+    return fx_straight(q_sum * 0.25);  // unpremultiply once: no dark fringes
 }
 vec4 aurea_main(vec2 uv) {
     vec2 q_px = fx_px(uv);
@@ -372,6 +372,8 @@ vec4 aurea_main(vec2 uv) {
                      + q_rot * (q_warp * q_size));
         q_tile = fx_straight(fx_src(q_suv));
     }
+    q_tile.rgb = mix(vec3(fx_luma(q_tile.rgb)), q_tile.rgb,
+                     tileSaturation * 0.01);
     vec4 q_gap = vec4(fx_lin(gapColor.rgb), 1.0);
     vec4 q_back = mix(fx_straight(fx_src(uv)), q_gap, gapColorAmount * 0.01);
     vec4 q_res = mix(q_back, q_tile, clamp(q_inside, 0.0, 1.0));

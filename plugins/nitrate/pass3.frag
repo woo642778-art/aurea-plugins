@@ -147,7 +147,7 @@ vec3 bf_grain(vec2 px, float seedVal, float frame) {
 // documented character; they are not measured profiles.
 void ni_stock(out vec4 a, out vec4 b) {
     int s = int(floor(filmStock + 0.5));
-    a = vec4(1.00, 1.00, 0.10, 0.80); b = vec4(0.55, 0.60, 0.00, 0.0);
+    a = vec4(1.09, 1.15, 0.15, 0.98); b = vec4(0.55, 0.60, 0.00, 0.0);
     if (s == 1) { a = vec4(1.02, 0.98, -0.35, 0.85);
                   b = vec4(0.55, 0.60, 0.00, 0.0); }
     else if (s == 2) { a = vec4(1.16, 1.22, -0.10, 0.70);
@@ -219,7 +219,7 @@ vec4 aurea_main(vec2 uv) {
     vec3 haloCol = halo * vec3(1.0, 0.34 + halHue * 0.006,
                                0.05 + max(halHue, 0.0) * 0.002);
     if (halationEnable > 0.5)
-        lin += haloCol * halStrength * 0.011;
+        lin += haloCol * halStrength * 0.016;
     if (viewHalation > 0.5) {
         return bf_finish(orig, haloCol * halStrength * 0.03, orig.a);
     }
@@ -240,7 +240,7 @@ vec4 aurea_main(vec2 uv) {
                      ni_char(stops.g, sa.x, sb.x, sb.y),
                      ni_char(stops.b, sa.x, sb.x, sb.y));
     float resp = ni_grainResponse(fx_luma(fx_lin(yPre)));
-    stops += grainVec * grainStrength * 0.0038 * sa.w * gauge *
+    stops += grainVec * grainStrength * 0.0052 * sa.w * gauge *
              (0.25 + resp);
     float toeAmt = clamp(sb.x + (toe - 50.0) * 0.006, 0.05, 1.0);
     float shAmt = clamp(sb.y + (shoulder - 50.0) * 0.006, 0.05, 1.0);

@@ -284,7 +284,9 @@ vec4 aurea_main(vec2 uv) {
     vec2 q_pB = ir_bez(q_b1, q_b2, q_b3, q_b4, q_u);
     vec2 q_across = q_pB - q_pA;
     float q_v = dot(q_px - q_pA, q_across) / max(dot(q_across, q_across), 1.0);
-    float q_band = smoothstep(-0.06, 0.04, q_v) * smoothstep(1.06, 0.96, q_v);
+    float q_feather = 0.01 + edgeFeather * 0.0012;
+    float q_band = smoothstep(-q_feather, q_feather, q_v)
+                 * smoothstep(1.0 + q_feather, 1.0 - q_feather, q_v);
     float q_ramp = stretchRampAmount > 0.01
         ? mix(1.0, clamp(stretchRamp(q_u), 0.0, 1.5), stretchRampAmount * 0.01)
         : 1.0;

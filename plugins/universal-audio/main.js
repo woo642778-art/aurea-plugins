@@ -1,4 +1,10 @@
 
+function withUndo(name, fn) {
+  return function () {
+    try { app.beginUndoGroup(name); } catch (e) {}
+    try { fn(); } finally { try { app.endUndoGroup(); } catch (e2) {} }
+  };
+}
 function status(msg) { ui.setText("status", msg); }
 function guideName() { return ui.get("prefix") || "Universal Audio"; }
 function onOpen() {
@@ -48,7 +54,8 @@ function removeGuides(comp) {
   }
   return removed;
 }
-function universalize() {
+var universalize = withUndo("Universal Audio", universalizeInner);
+function universalizeInner() {
   var comp = app.project.activeItem;
   if (!comp) { ui.alert("Open a composition first."); return; }
   var excluded = isExcluded(comp);
@@ -91,7 +98,8 @@ function universalize() {
   ui.toast("Universal Audio guide created");
 }
 function refreshGuide() { universalize(); }
-function removeGuide() {
+var removeGuide = withUndo("Universal Audio Remove", removeGuideInner);
+function removeGuideInner() {
   var comp = app.project.activeItem;
   if (!comp) { ui.alert("Open a composition first."); return; }
   var removed = removeGuides(comp);

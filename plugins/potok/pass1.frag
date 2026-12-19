@@ -310,10 +310,14 @@ vec4 aurea_main(vec2 uv) {
     vec2 q_p = (q_luv - noiseOffset) * vec2(q_aspect, 1.0) * noiseScale
              + seed * 0.43;
     float q_h = potok_height(q_p, q_evo);
-    float q_e = 0.012 * noiseScale;
-    float q_hx = potok_height(q_p + vec2(q_e, 0.0), q_evo);
-    float q_hy = potok_height(q_p + vec2(0.0, q_e), q_evo);
-    vec2 q_grad = vec2(q_hx - q_h, q_hy - q_h) / max(q_e, 1e-4);
+    vec2 q_grad = vec2(0.0);
+    int q_cmEarly = int(floor(colorizeMode + 0.5));
+    if (linesAmount > 0.01 || q_cmEarly == 2 || q_cmEarly == 3) {
+        float q_e = 0.012 * noiseScale;
+        float q_hx = potok_height(q_p + vec2(q_e, 0.0), q_evo);
+        float q_hy = potok_height(q_p + vec2(0.0, q_e), q_evo);
+        q_grad = vec2(q_hx - q_h, q_hy - q_h) / max(q_e, 1e-4);
+    }
     float q_t = q_h * gradientScale * 0.01 + gradientOffset * 0.01;
     if (gradientRandomize > 0.01) {
         float q_band = floor(q_t * 9.0);

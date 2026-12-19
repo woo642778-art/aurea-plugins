@@ -1,4 +1,10 @@
 
+function withUndo(name, fn) {
+  return function () {
+    try { app.beginUndoGroup(name); } catch (e) {}
+    try { fn(); } finally { try { app.endUndoGroup(); } catch (e2) {} }
+  };
+}
 var palette = ["#FF5533", "#FFB020", "#FFE93B", "#3BD16F", "#1FA8C9", "#2B5CFF",
                "#7A3BFF", "#FF3BA7", "#FFFFFF", "#B8BDC7", "#4A4F5A", "#14161C"];
 function status(msg) { ui.setText("status", msg); }
@@ -31,7 +37,8 @@ function swatchChanged() {
   for (var j = 0; j < 12; j++) palette[j] = ui.get("swatch" + j);
   refreshList();
 }
-function applySwatch() {
+var applySwatch = withUndo("Ray Dynamic Color Apply", applySwatchInner);
+function applySwatchInner() {
   swatchChanged();
   var comp = app.project.activeItem;
   if (!comp) { ui.alert("Open a composition first."); return; }

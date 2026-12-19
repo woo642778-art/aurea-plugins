@@ -280,7 +280,7 @@ float neb_noise3(vec3 q_p, float q_type, float q_evo) {
         vec2 q_id; vec2 q_w = ir_worley(q_a * 1.6 + q_evo * 0.2, q_id);
         return clamp(1.0 - q_w.x, 0.0, 1.0);
     }
-    float q_n = ir_fbm(q_a + q_evo, 4) * 0.65 + ir_fbm(q_b - q_evo, 4) * 0.35;
+    float q_n = ir_fbm(q_a + q_evo, 3) * 0.65 + ir_fbm(q_b - q_evo, 3) * 0.35;
     if (q_t == 1) {
         float q_r = length(q_p.xz);
         q_n += 0.45 * sin(q_r * 5.0 - atan(q_p.z, q_p.x) * 2.0 + q_evo * 2.0);
@@ -300,11 +300,13 @@ float neb_density(vec3 q_p, float q_evo) {
     float q_shape = smoothstep(q_rad, q_rad * (1.0 - densityFeather * 0.009), q_r);
     if (q_shape <= 0.001) return 0.0;
     vec3 q_np = q_p * noiseScale + seed * 0.37;
-    float q_n = neb_noise3(q_np, noise1Type, q_evo) * noise1Amount * 0.01
-              + neb_noise3(q_np * 2.13 + 7.7, noise2Type, q_evo * 1.3)
-                * noise2Amount * 0.01
-              + neb_noise3(q_np * 4.31 + 19.1, noise3Type, q_evo * 0.7)
-                * noise3Amount * 0.01;
+    float q_n = neb_noise3(q_np, noise1Type, q_evo) * noise1Amount * 0.01;
+    if (noise2Amount > 0.5)
+        q_n += neb_noise3(q_np * 2.13 + 7.7, noise2Type, q_evo * 1.3)
+             * noise2Amount * 0.01;
+    if (noise3Amount > 0.5)
+        q_n += neb_noise3(q_np * 4.31 + 19.1, noise3Type, q_evo * 0.7)
+             * noise3Amount * 0.01;
     float q_d = (q_n - 0.62 + densityOffset * 0.01) * densityContrast * 0.01;
     return clamp(q_d, 0.0, 1.6) * q_shape;
 }
@@ -342,7 +344,7 @@ vec4 aurea_main(vec2 uv) {
         vec3 q_p = q_ro + q_rd * q_t;
         float q_dens = neb_density(q_p, q_evo) * q_mask;
         if (q_dens <= 0.001) continue;
-        float q_sigma = q_dens * scatteringDensity * 0.028;
+        float q_sigma = q_dens * scatteringDensity * 0.085;
         float q_alpha = 1.0 - exp(-q_sigma * q_dt * 3.2);
         vec3 q_em = mix(q_em1, q_em2, clamp(q_dens * 1.15, 0.0, 1.0));
         if (emissionMode > 0.5 && emissionMode < 1.5 && emissionLayer_connected) {

@@ -1,8 +1,15 @@
 
+function withUndo(name, fn) {
+  return function () {
+    try { app.beginUndoGroup(name); } catch (e) {}
+    try { fn(); } finally { try { app.endUndoGroup(); } catch (e2) {} }
+  };
+}
 function onOpen() {
   ui.setText("status", "Set EXP / GRAIN / FLICKER, select layers, press LAUNCH.");
 }
-function launchNovel() {
+var launchNovel = withUndo("NovelPro Launch", launchNovelInner);
+function launchNovelInner() {
   var comp = app.project.activeItem;
   if (!comp) { ui.alert("Open a composition first."); return; }
   var layers = comp.selectedLayers;

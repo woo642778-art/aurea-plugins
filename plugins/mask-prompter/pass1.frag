@@ -235,18 +235,18 @@ vec4 aurea_main(vec2 uv) {
     float spatial = exp(-nearest * nearest /
                         max(0.02 + (1.0 - spatialFalloff * 0.01) * 0.35,
                             0.01));
-    if (fgW > 0.01) score += (spatial - 0.45) * spatialFalloff * 0.045;
+    if (fgW > 0.01) score += (spatial - 0.45) * spatialFalloff * 0.065;
     if (multiple < 0.5) score += (spatial - 0.5) * 1.2;
     score += mp_box(uv, box1A, box1B, box1Active);
     score += mp_box(uv, box2A, box2B, box2Active);
     score += mp_concept(textPrompt1, uv, orig.rgb, opp) *
-             textStrength1 * 0.022;
+             textStrength1 * 0.032;
     score += mp_concept(textPrompt2, uv, orig.rgb, opp) *
-             textStrength2 * 0.022;
+             textStrength2 * 0.032;
     score += mp_concept(textPrompt3, uv, orig.rgb, opp) *
-             textStrength3 * 0.022;
-    score -= (detectionThreshold - 25.0) * 0.022;
-    float k = 2.6 - softness * 0.018;
+             textStrength3 * 0.032;
+    score -= (detectionThreshold - 25.0) * 0.032;
+    float k = 3.4 - softness * 0.022;
     float matte = 1.0 / (1.0 + exp(-score * max(k, 0.4)));
     float conf = clamp(abs(matte - 0.5) * 2.0, 0.0, 1.0);
     return vec4(matte, conf, spatial, orig.a);

@@ -331,7 +331,7 @@ vec4 aurea_main(vec2 uv) {
     float q_opProfile = mix(1.0,
         0.2 + clamp(opacityRamp(q_u), 0.0, 1.5) * 0.9,
         opacityRampAmount * 0.01);
-    float q_alpha = clamp(q_cover * q_opProfile, 0.0, 1.0);
+    float q_alpha = clamp(q_cover * q_opProfile * strokeOpacity * 0.01, 0.0, 1.0);
     float q_gt = q_u + gradientOffset * 0.01
                + (fx_hash(vec2(q_k, seed)) - 0.5) * 0.08;
     q_gt = mix(q_gt, q_kNorm, crossLinesAmount * 0.01);
