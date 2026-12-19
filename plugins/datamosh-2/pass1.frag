@@ -185,41 +185,87 @@ float sb_seg_digit(vec2 q_p, float q_digit) {
 }
 
 vec2 dm_field(vec2 uv, vec2 blockId, float t) {
+    // 56 named algorithms (documented families): Default 0-3, Zoom 4-6,
+    // Random Blocks 7-10, Spatial 11-22, Average 23-34, Mirror 35-39,
+    // Sweep 40-43, Sin/Cos 44-54, Experimental Swap 55. Each variant
+    // changes axis mask, sign, scale or waveform of its family field.
     int algo = int(floor(algorithm + 0.5));
     vec2 center = vec2(zoomCenterX, zoomCenterY) * 0.01;
     float rnd = fx_hash(blockId + seed * 0.37);
     float rnd2 = fx_hash(blockId * 1.71 + seed * 0.53);
     float accel = 1.0 + acceleration * 0.01 * fract(t * 0.5);
     vec2 dir = vec2(cos(motionAngle), sin(motionAngle));
+    vec2 d = uv - center;
     vec2 v = dir * 0.5;
-    if (algo == 0) {            // Default: coherent drift + block variance
-        v = dir * (0.4 + rnd * 0.6) + vec2(rnd2 - 0.5, rnd - 0.5) * 0.35;
-    } else if (algo == 1) {     // Zoom In
-        v = (uv - center) * 2.2;
-    } else if (algo == 2) {     // Zoom Out
-        v = (center - uv) * 2.2;
-    } else if (algo == 3) {     // Random Blocks
-        v = vec2(rnd - 0.5, rnd2 - 0.5) * 2.4;
-    } else if (algo == 4) {     // Spatial: smooth curl-like field
-        float a = fx_noise(uv * 3.0 + seed * 0.11) * 6.2831853;
-        v = vec2(cos(a), sin(a)) * 0.9;
-    } else if (algo == 5) {     // Average: gentle global pull
-        v = (center - uv) * 0.7 + dir * 0.2;
-    } else if (algo == 6) {     // Mirror: reflect across centre lines
-        v = vec2(sign(uv.x - center.x), sign(uv.y - center.y)) * 0.55;
-    } else if (algo == 7) {     // Sin / Cos waves
-        v = vec2(sin(uv.y * 22.0 + t * 2.0), cos(uv.x * 18.0 - t * 1.7)) * 0.8;
-    } else if (algo == 8) {     // Sweep Right
-        v = vec2(1.2, (rnd - 0.5) * 0.2);
-    } else if (algo == 9) {     // Sweep Left
-        v = vec2(-1.2, (rnd - 0.5) * 0.2);
-    } else if (algo == 10) {    // Swap Hijack: blocks trade places
+    if (algo < 4) {             // Default
+        if (algo == 0) v = dir * (0.4 + rnd * 0.6)
+                         + vec2(rnd2 - 0.5, rnd - 0.5) * 0.35;
+        else if (algo == 1) v = vec2(rnd - 0.5, rnd2 - 0.5) * 1.4 + dir * 0.4;
+        else if (algo == 2) v = vec2(0.0, (rnd - 0.25) * 1.8);
+        else v = vec2((rnd2 - 0.25) * 1.8, 0.0);
+    } else if (algo < 7) {      // Zoom / Shear
+        if (algo == 4) v = d * 2.2;
+        else if (algo == 5) v = d * (1.4 + sin(t * 2.4) * 1.2);
+        else v = vec2(d.y * 2.4, d.x * 0.7);
+    } else if (algo < 11) {     // Random Blocks 1-4 (seed/scale variants)
+        float q_s = 1.2 + float(algo - 7) * 0.55;
+        float q_r = fx_hash(blockId * (1.0 + float(algo - 7) * 0.37)
+                            + seed * 0.53);
+        v = vec2(q_r - 0.5, rnd2 - 0.5) * q_s;
+        if (algo >= 9) v = floor(v * 4.0) / 4.0;
+    } else if (algo < 23) {     // Spatial multiply-by-position variants
+        vec2 q_m = vec2(uv.x, uv.y);
+        if (algo == 11) v = vec2(q_m.x * 1.6 - 0.4, 0.25);
+        else if (algo == 12) v = vec2(q_m.x * 1.8 - 0.5, 0.0);
+        else if (algo == 13) v = vec2(0.25, q_m.y * 1.6 - 0.4);
+        else if (algo == 14) v = vec2(0.0, q_m.y * 1.8 - 0.5);
+        else if (algo == 15) v = vec2((1.0 - q_m.x) * 1.6 - 0.4, 0.25);
+        else if (algo == 16) v = vec2((1.0 - q_m.x) * 1.8 - 0.5, 0.0);
+        else if (algo == 17) v = vec2(0.25, (1.0 - q_m.y) * 1.6 - 0.4);
+        else if (algo == 18) v = vec2(0.0, (1.0 - q_m.y) * 1.8 - 0.5);
+        else if (algo == 19) v = (q_m - 0.25) * 1.7;
+        else if (algo == 20) v = (0.75 - q_m) * 1.7;
+        else if (algo == 21) v = vec2(q_m.x - 0.25, 0.75 - q_m.y) * 1.7;
+        else v = vec2(0.75 - q_m.x, q_m.y - 0.25) * 1.7;
+        float q_a = fx_noise(uv * 3.0 + seed * 0.11) * 6.2831853;
+        v += vec2(cos(q_a), sin(q_a)) * 0.22;
+    } else if (algo < 35) {     // Average / Add previous & neighbours
+        float q_n = algo < 28 ? float(algo - 22) * 2.0
+                  : algo < 32 ? float(algo - 27) : float(algo - 29) * 3.0;
+        float q_pull = algo >= 32 ? -0.55 : 0.7;
+        v = -d * q_pull * (0.55 + q_n * 0.09) + dir * 0.2
+          + vec2(rnd - 0.5, rnd2 - 0.5) * (0.3 / max(q_n, 1.0));
+        if (algo >= 28 && algo < 32)
+            v += vec2(sin(uv.y * 14.0), cos(uv.x * 14.0)) * 0.12 * q_n;
+    } else if (algo < 40) {     // Mirror variants
+        if (algo == 35) v = vec2(sign(d.x), sign(d.y)) * 0.55;
+        else if (algo == 36) v = vec2(-abs(d.x) * 2.0, 0.1);
+        else if (algo == 37) v = vec2(abs(d.x) * 2.0, 0.1);
+        else if (algo == 38) v = vec2(0.1, -abs(d.y) * 2.0);
+        else v = vec2(0.1, abs(d.y) * 2.0);
+    } else if (algo < 44) {     // Sweep variants
+        if (algo == 40) v = vec2(1.2, (rnd - 0.5) * 0.2);
+        else if (algo == 41) v = vec2(-1.2, (rnd - 0.5) * 0.2);
+        else if (algo == 42) v = vec2((rnd2 - 0.5) * 0.2, 1.2);
+        else v = vec2((rnd2 - 0.5) * 0.2, -1.2);
+    } else if (algo < 55) {     // Sin / cos variants
+        float q_taper = smoothstep(0.0, 1.0, uv.x);
+        if (algo == 44) v = vec2(sin((uv.y - 0.5) * 18.0 + t * 2.0), 0.3) * 0.8;
+        else if (algo == 45) v = vec2(sin((uv.y - 0.5) * 18.0 + t * 2.0), 0.0) * 0.9;
+        else if (algo == 46) v = vec2(0.3, sin((uv.x - 0.5) * 18.0 - t * 1.7)) * 0.8;
+        else if (algo == 47) v = vec2(0.0, sin((uv.x - 0.5) * 18.0 - t * 1.7)) * 0.9;
+        else if (algo == 48) v = vec2(sin(t * 3.0 + uv.y * 9.0), 0.0) * 0.9;
+        else if (algo == 49) v = vec2(0.0, sin(t * 2.6 + uv.x * 9.0)) * 0.9;
+        else if (algo == 50) v = vec2(sin(uv.y * 22.0 + t * 2.0) * q_taper, 0.0);
+        else if (algo == 51) v = vec2(sin(uv.y * 34.0 - t * 3.0) * q_taper * q_taper, 0.15);
+        else if (algo == 52) v = vec2(sin(uv.y * 12.0 + t * 1.4) * pow(q_taper, 3.0), -0.15);
+        else if (algo == 53) v = vec2(cos(uv.x * 18.0 - t * 1.7),
+                                      sin(uv.y * 22.0 + t * 2.0)) * 0.8;
+        else v = vec2(sin(uv.y * 22.0 + t * 2.0),
+                      cos(uv.x * 18.0 - t * 1.7)) * 0.8;
+    } else {                    // Swap (Experimental)
         vec2 swapId = vec2(floor(rnd * 8.0), floor(rnd2 * 8.0)) / 8.0;
         v = (swapId - uv) * (swapAmount * 0.01) * 1.6;
-    } else {                    // Experimental: everything at once
-        float a = fx_noise(uv * 5.0 - t * 0.3 + seed) * 6.2831853;
-        v = vec2(cos(a), sin(a)) + (uv - center) * 1.4
-          + vec2(rnd - 0.5, rnd2 - 0.5);
     }
     if (hijackMotion > 0.5) v = vec2(v.y, -v.x) * 1.15;
     return v * accel * (motionScale * 0.01);

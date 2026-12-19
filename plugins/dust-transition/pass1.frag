@@ -201,7 +201,7 @@ vec3 ir_oklab2lin(vec3 q_c) {
                 -1.2684380046 * q_v.x + 2.6097574011 * q_v.y - 0.3413193965 * q_v.z,
                 -0.0041960863 * q_v.x - 0.7034186147 * q_v.y + 1.7076147010 * q_v.z);
 }
-// Interpolate two linear colours: 0 RGB, 1 OKLab, 2 HCL (hue path by q_hueDir)
+// Interpolate two linear colors: 0 RGB, 1 OKLab, 2 HCL (hue path by q_hueDir)
 vec3 ir_mix_col(vec3 q_a, vec3 q_b, float q_t, float q_space, float q_hueDir) {
     int q_s = int(floor(q_space + 0.5));
     if (q_s == 1) return ir_oklab2lin(mix(ir_lin2oklab(q_a), ir_lin2oklab(q_b), q_t));
@@ -296,24 +296,30 @@ float dust_field(vec2 q_uv) {
     return q_f;
 }
 vec2 dust_disp(vec2 q_uv, float q_age, float q_layerSeed) {
-    float q_t = aurea.time.x * distortionSpeed * 0.02;
+    float q_t = aurea.time.x * distortionSpeed * 0.02
+              + distortionEvolution * 0.05;
     vec2 q_luv = aurea_layer_uv(q_uv);
     vec2 q_p = (q_luv - 0.5) * distortionScale + q_layerSeed;
     vec2 q_curl = ir_curl(q_p, q_t);
     vec2 q_noise = ir_noise_type(q_p, distortionNoiseType, q_t) * vec2(0.7, 1.0)
                  + q_curl * 0.55;
+    if (turbulenceAmount > 0.01)
+        q_noise += ir_curl(q_p * turbulenceScale, q_t * 1.3)
+                 * turbulenceAmount * 0.008;
     vec2 q_px = q_noise * distortionAmplitude * q_age
               + vec2(wind, gravity * q_age) * q_age;
     return q_px / aurea.resolution.xy;
 }
-vec4 aurea_main(vec2 uv) {
+vec4 ir_core_main(vec2 uv) {
     float q_comp = transitionCompletion * 0.01;
+    if (reverseTransition > 0.5) q_comp = 1.0 - q_comp;
     float q_field = dust_field(uv);
     float q_age = q_comp - q_field;
     vec4 q_src = fx_src(uv);
     vec4 q_solid = q_age <= 0.0 ? q_src : vec4(0.0);
     // soft erosion right at the front
-    float q_edge = smoothstep(0.012, -0.012, q_age);
+    float q_ew = 0.002 + edgeAA * 0.0004;
+    float q_edge = smoothstep(q_ew, -q_ew, q_age);
     q_solid = q_src * q_edge;
     vec4 q_dust = vec4(0.0);
     int q_layers = int(particleLayers + 0.5);
@@ -331,7 +337,7 @@ vec4 aurea_main(vec2 uv) {
         if (q_a <= 0.001) continue;
         vec2 q_cell = floor(fx_px(q_guess) / max(dustSize, 0.5));
         float q_vis = fx_hash(q_cell + q_lseed * 1.7);
-        float q_life = 0.62;
+        float q_life = clamp(particleLife * 0.01, 0.05, 1.0);
         float q_fade = (1.0 - smoothstep(q_life * 0.45, q_life, q_a))
                      * smoothstep(0.0, 0.02, q_a);
         float q_prob = visibilityProbability * 0.01 * (1.0 - q_a / q_life * 0.75);
@@ -343,17 +349,59 @@ vec4 aurea_main(vec2 uv) {
         vec3 q_ramp = q_ageT < 0.5
             ? mix(fx_lin(dustColorStart.rgb), fx_lin(dustColorMid.rgb), q_ageT * 2.0)
             : mix(fx_lin(dustColorMid.rgb), fx_lin(dustColorEnd.rgb), q_ageT * 2.0 - 1.0);
-        q_col.rgb = mix(q_col.rgb, q_ramp * (0.35 + fx_luma(q_col.rgb)),
-                        gradientRampAmount * 0.01);
+        float q_gn = ir_fbm(aurea_layer_uv(q_cellUv) * gradientNoiseScale
+                            + q_lseed, 3);
+        float q_gamt = clamp(gradientRampAmount * 0.01
+                             * (1.0 + q_gn * gradientNoiseAmount * 0.02),
+                             0.0, 1.0);
+        vec3 q_rampCol = q_ramp * (0.35 + fx_luma(q_col.rgb));
+        int q_gb = int(floor(gradientBlendMode + 0.5));
+        if (q_gb == 1) q_rampCol = q_col.rgb + q_rampCol;
+        else if (q_gb == 2) q_rampCol = q_col.rgb * q_rampCol * 2.2;
+        else if (q_gb == 3)
+            q_rampCol = q_col.rgb + q_rampCol - q_col.rgb * q_rampCol;
+        q_col.rgb = mix(q_col.rgb, q_rampCol, q_gamt);
         float q_shine = step(1.0 - shineDensity * 0.01,
                              fx_hash(q_cell + q_lseed * 5.3 + 91.0));
         q_col.rgb += q_shine * shineAmount * 0.01 * q_fade
-                   * mix(vec3(1.0), q_ramp, 0.5);
+                   * mix(fx_lin(shineColor.rgb), q_ramp, 0.5);
         float q_z = 1.0 + windZ * 0.01 * q_a;
         float q_alpha = q_col.a * particleOpacity * 0.01 * q_fade * q_z;
         q_dust.rgb += q_col.rgb * q_alpha * (1.0 - q_dust.a);
         q_dust.a += q_alpha * (1.0 - q_dust.a);
     }
-    vec4 q_res = q_solid + q_dust * (1.0 - q_solid.a);
-    return q_res;
+    int q_dm = int(floor(drawMode + 0.5));
+    if (q_dm == 1) return q_dust;
+    if (q_dm == 2) return q_solid;
+    return q_solid + q_dust * (1.0 - q_solid.a);
+}
+
+vec4 aurea_main(vec2 uv) {
+    vec2 q_tuv = uv;
+    if (v3ShowTransform > 0.5) {
+        vec2 q_l = aurea_layer_uv(uv) - 0.5;
+        float q_aspect = aurea.layer.xy.x / max(aurea.layer.xy.y, 1.0);
+        q_l.x *= q_aspect;
+        if (v3KaleidoAmt > 0.01) {
+            float q_r = length(q_l);
+            float q_a = atan(q_l.y, q_l.x);
+            float q_sector = 6.2831853 / max(float(v3KaleidoSegments), 1.0);
+            float q_ka = abs(mod(q_a, q_sector) - q_sector * 0.5);
+            vec2 q_kp = vec2(cos(q_ka), sin(q_ka)) * q_r;
+            q_l = mix(q_l, q_kp, v3KaleidoAmt * 0.01);
+        }
+        if (abs(v3SwirlAmt) > 0.01) {
+            float q_r = length(q_l);
+            float q_fall = exp(-q_r * q_r
+                               / max(v3SwirlRadius * 0.01, 0.02));
+            q_l = fx_rot(q_l, radians(v3SwirlAmt) * q_fall);
+        }
+        q_l = fx_rot(q_l, -v3Rotation) / max(v3Scale * 0.01, 0.05);
+        q_l.x /= q_aspect;
+        if (v3FlipH > 0.5) q_l.x = -q_l.x;
+        if (v3FlipV > 0.5) q_l.y = -q_l.y;
+        q_l += vec2(v3OffsetX, v3OffsetY) * 0.01;
+        q_tuv = aurea_uv_from_layer(q_l + 0.5);
+    }
+    return ir_core_main(q_tuv);
 }

@@ -165,7 +165,10 @@ vec4 aurea_main(vec2 uv) {
     vec2 q_to_light = q_light_px - q_px;
     float q_dist = length(q_to_light);
     vec2 q_dir = q_dist > 0.001 ? q_to_light / q_dist : vec2(0.0, -1.0);
-    if (angleFromPosition < 0.5) {
+    if (useGlobalLight > 0.5) {
+        q_dir = fx_dir(globalLightAngle + 3.14159265);
+        q_dist = shadowLength;
+    } else if (angleFromPosition < 0.5) {
         q_dir = fx_dir(radians(sunAngle + 180.0));
         q_dist = shadowLength;
     } else {

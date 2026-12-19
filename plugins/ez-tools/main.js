@@ -300,3 +300,209 @@ function ezDelete() {
     });
 }
 function ezOpen() { saStatus("ezStatus", "Tap a button. New layers land above the selection, trimmed to it."); }
+
+
+function ezSplit(){
+    saGuard("EZ Tools Split", function(){
+        var c = saComp(), sel = saNeedSel(c), done = 0;
+        for (var i = 0; i < sel.length; i++) {
+            var l = sel[i];
+            if (c.time > l.inPoint && c.time < l.outPoint) {
+                var copy = l.duplicate();
+                saTrim(copy, c.time, copy.outPoint);
+                saTrim(l, l.inPoint, c.time);
+                copy.name = l.name + " (2)"; done++;
+            }
+        }
+        if (!done) throw new Error("Move the playhead inside a selected layer to split it.");
+        saStatus("ezStatus", "Split " + done + " layer(s) at the playhead.");
+    });
+}
+function ezSequence(){
+    saGuard("EZ Tools Sequence", function(){
+        var sel = saNeedSel(saComp()).slice().sort(function(a,b){ return a.inPoint - b.inPoint; });
+        var t = sel[0].inPoint;
+        for (var i = 0; i < sel.length; i++) {
+            var dur = sel[i].outPoint - sel[i].inPoint;
+            saTrim(sel[i], t, t + dur); t += dur;
+        }
+        saStatus("ezStatus", "Sequenced " + sel.length + " layer(s) end-to-end.");
+    });
+}
+function ezReverseOrder(){
+    saGuard("EZ Tools Reverse", function(){
+        var sel = saNeedSel(saComp());
+        for (var i = 0; i < sel.length; i++) { try { sel[i].moveTo(i + 1); } catch (e) {} }
+        saStatus("ezStatus", "Reversed stacking order of " + sel.length + " selected layer(s) to the top.");
+    });
+}
+function ezLockToggle(){
+    saGuard("EZ Tools Lock", function(){
+        var sel = saNeedSel(saComp()), n = 0;
+        for (var i = 0; i < sel.length; i++) { try { sel[i].locked = !sel[i].locked; n++; } catch (e) {} }
+        if (!n) throw new Error("Lock state is not writable for these layers.");
+        saStatus("ezStatus", "Toggled lock on " + n + " layer(s).");
+    });
+}
+function ezEnableToggle(){
+    saGuard("EZ Tools Enable", function(){
+        var sel = saNeedSel(saComp()), n = 0;
+        for (var i = 0; i < sel.length; i++) { try { sel[i].enabled = !sel[i].enabled; n++; } catch (e) {} }
+        if (!n) throw new Error("Enabled state is not writable for these layers.");
+        saStatus("ezStatus", "Toggled visibility/enabled on " + n + " layer(s).");
+    });
+}
+function ez3dToggle(){
+    saGuard("EZ Tools 3D", function(){
+        var sel = saNeedSel(saComp()), n = 0;
+        for (var i = 0; i < sel.length; i++) { try { sel[i].threeD = !sel[i].threeD; n++; } catch (e) {} }
+        if (!n) throw new Error("3D switch is not writable for these layers.");
+        saStatus("ezStatus", "Toggled 3D on " + n + " layer(s).");
+    });
+}
+function ezFitFill(fill){
+    saGuard("EZ Tools Fit", function(){
+        var c = saComp(), sel = saNeedSel(c), done = 0;
+        for (var i = 0; i < sel.length; i++) {
+            try { var w = sel[i].width || c.width, h = sel[i].height || c.height;
+                  var s = (fill ? Math.max(c.width/w, c.height/h) : Math.min(c.width/w, c.height/h)) * 100;
+                  sel[i].scale.setValue([s, s]); saCenter(c, sel[i]); done++; } catch (e) {}
+        }
+        if (!done) throw new Error("Could not read layer sizes to fit/fill.");
+        saStatus("ezStatus", (fill ? "Filled" : "Fitted") + " " + done + " layer(s) to comp.");
+    });
+}
+function ezFitComp(){ ezFitFill(false); }
+function ezFillComp(){ ezFitFill(true); }
+function ezMarker(){
+    saGuard("EZ Tools Marker", function(){
+        var c = saComp();
+        c.addMarker(c.time, "EZ Marker", "#FFCC00");
+        saStatus("ezStatus", "Marker added at " + c.time.toFixed(2) + "s.");
+    });
+}
+function ezRename(){
+    saGuard("EZ Tools Rename", function(){
+        var c = saComp(), sel = saNeedSel(c), tpl = ui.get("ezRenameTpl") || "{name} {index}";
+        for (var i = 0; i < sel.length; i++)
+            sel[i].name = tpl.split("{name}").join(sel[i].name)
+                             .split("{index}").join(String(i + 1))
+                             .split("{type}").join(sel[i].type)
+                             .split("{comp}").join(c.name);
+        saStatus("ezStatus", "Renamed " + sel.length + " layer(s).");
+    });
+}
+function ezSelectSameType(){
+    saGuard("EZ Tools Select Type", function(){
+        var c = saComp(), sel = saNeedSel(c), type = sel[0].type, all = saAll(c), n = 0;
+        for (var i = 0; i < all.length; i++) {
+            try { all[i].selected = (all[i].type === type); } catch (e) {}
+            if (all[i].type === type) n++;
+        }
+        saStatus("ezStatus", "Selected " + n + " " + type + " layer(s).");
+    });
+}
+function ezDupOffsetFn(){
+    saGuard("EZ Tools Duplicate Offset", function(){
+        var c = saComp(), sel = saNeedSel(c), dt = ui.get("ezDupOffset") * c.frameDuration;
+        for (var i = 0; i < sel.length; i++) {
+            var copy = sel[i].duplicate();
+            saTrim(copy, Math.max(0, copy.inPoint + dt), copy.outPoint + dt);
+        }
+        saStatus("ezStatus", "Duplicated " + sel.length + " layer(s) offset by " + ui.get("ezDupOffset") + "f.");
+    });
+}
+function ezFillFx(){
+    saGuard("EZ Tools Fill", function(){
+        var sel = saNeedSel(saComp()), done = 0;
+        for (var i = 0; i < sel.length; i++) { try { sel[i].fillColor = ui.get("ezColor"); done++; } catch (e) {} }
+        if (!done) throw new Error("Fill colour is only writable on shape/text layers here.");
+        saStatus("ezStatus", "Fill colour applied to " + done + " layer(s).");
+    });
+}
+function ezTintFx(){ ezFx("aurea.color.saturation", "Tint (via Saturation)"); }
+function ezCurvesFx(){
+    saGuard("EZ Tools Curves", function(){
+        var sel = saNeedSel(saComp()), done = 0;
+        for (var i = 0; i < sel.length; i++) {
+            if (saAddFx(sel[i], "aurea.color.exposure")) done++;
+            saAddFx(sel[i], "aurea.color.saturation");
+        }
+        if (!done) throw new Error("Built-in grade effects are not available.");
+        saStatus("ezStatus", "Curves approximation (Exposure+Saturation) added to " + done + " layer(s).");
+    });
+}
+function ezExpr(expr, label){
+    saGuard("EZ Tools " + label, function(){
+        var sel = saNeedSel(saComp()), prop = ui.get("ezExprProp"), done = 0;
+        for (var i = 0; i < sel.length; i++) {
+            var props = saProps(sel[i]);
+            for (var j = 0; j < props.length; j++)
+                if (props[j][0] === prop) { props[j][1].expression = expr;
+                                            props[j][1].expressionEnabled = true; done++; }
+        }
+        if (!done) throw new Error("Could not reach " + prop + " on the selection.");
+        saStatus("ezStatus", label + " expression on " + prop + " (" + done + " layer(s)).");
+    });
+}
+function ezWiggle(){ ezExpr("wiggle(2, 25)", "Wiggle"); }
+function ezLoop(){ ezExpr('loopOut("cycle")', "Loop Out"); }
+function ezBounce(){ ezExpr("var n=0; if(numKeys>0){var k=nearestKey(time); if(k.time<=time){var t=time-k.time; n=Math.abs(Math.sin(t*6))*Math.exp(-3*t)*40;}} value-[0,n]", "Bounce"); }
+function ezKeyInterp(type){
+    saGuard("EZ Tools Keys", function(){
+        var sel = saNeedSel(saComp()), n = 0;
+        for (var i = 0; i < sel.length; i++) {
+            var props = saProps(sel[i]);
+            for (var j = 0; j < props.length; j++)
+                for (var k = 1; k <= props[j][1].numKeys; k++) {
+                    try { props[j][1].setInterpolationTypeAtKey(k, type); n++; } catch (e) {}
+                }
+        }
+        if (!n) throw new Error("No keyframes on the selection.");
+        saStatus("ezStatus", "Set " + n + " keyframe(s) to " + type + ".");
+    });
+}
+function ezEaseKeys(){ ezKeyInterp("ease"); }
+function ezHoldKeys(){ ezKeyInterp("hold"); }
+function ezLinearKeys(){ ezKeyInterp("linear"); }
+function ezTrimHead(){
+    saGuard("EZ Tools Trim Head", function(){
+        var c = saComp(), sel = saNeedSel(c);
+        for (var i = 0; i < sel.length; i++) saTrim(sel[i], c.time, sel[i].outPoint);
+        saStatus("ezStatus", "Trimmed head of " + sel.length + " layer(s) to the playhead.");
+    });
+}
+function ezTrimTail(){
+    saGuard("EZ Tools Trim Tail", function(){
+        var c = saComp(), sel = saNeedSel(c);
+        for (var i = 0; i < sel.length; i++) saTrim(sel[i], sel[i].inPoint, c.time);
+        saStatus("ezStatus", "Trimmed tail of " + sel.length + " layer(s) to the playhead.");
+    });
+}
+function ezCompTrim(){
+    saGuard("EZ Tools Trim Comp", function(){
+        var c = saComp(), sel = saNeedSel(c);
+        c.duration = Math.max.apply(null, sel.map(function(x){ return x.outPoint; }));
+        saStatus("ezStatus", "Comp duration trimmed to selection end (" + c.duration.toFixed(2) + "s).");
+    });
+}
+function ezSelectAll(){ saGuard("EZ Tools Select All", function(){
+    var all = saAll(saComp());
+    for (var i = 0; i < all.length; i++) { try { all[i].selected = true; } catch (e) {} }
+    saStatus("ezStatus", "Selected all " + all.length + " layer(s).");
+});}
+function ezSelectNone(){ saGuard("EZ Tools Select None", function(){
+    var all = saAll(saComp());
+    for (var i = 0; i < all.length; i++) { try { all[i].selected = false; } catch (e) {} }
+    saStatus("ezStatus", "Selection cleared.");
+});}
+function ezInvertSel(){ saGuard("EZ Tools Invert", function(){
+    var all = saAll(saComp()), n = 0;
+    for (var i = 0; i < all.length; i++) { try { all[i].selected = !all[i].selected; if (all[i].selected) n++; } catch (e) {} }
+    saStatus("ezStatus", "Inverted selection; " + n + " layer(s) now selected.");
+});}
+function ezSaveSettings(){
+    saSet("ezSettings", {theme:ui.get("ezTheme"), color:ui.get("ezColor"),
+        shape:ui.get("ezShape"), trim:ui.get("ezTrim")});
+    saStatus("ezStatus", "Panel settings saved (theme recorded; AUREA controls panel appearance).");
+}
