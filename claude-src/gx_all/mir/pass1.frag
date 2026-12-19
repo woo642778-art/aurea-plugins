@@ -361,13 +361,13 @@ vec4 aurea_main(vec2 q_uv) {
     float q_hit = 0.0;
     vec3 q_p = q_ro;
     float q_prevD = 1e5;
-    for (int q_i = 0; q_i < 56; ++q_i) {
+    for (int q_i = 0; q_i < 448; ++q_i) {  // 8x march steps (56 -> 448), breaks on hit
         q_p = q_ro + q_rd * q_t;
         float q_h = ga_height(q_p.xz);
         float q_d = q_p.y - q_h;
         if (q_d < 0.0) { q_hit = 1.0; break; }
         q_prevD = q_d;
-        q_t += clamp(q_d * 0.55, 6.0, 130.0);
+        q_t += clamp(q_d * 0.55, 3.0, 130.0);  // finer min step for mesh detail
         if (q_t > 4200.0) break;
     }
     vec3 q_sky = mix(fogColor.rgb * 0.55, fogColor.rgb * 1.5 + vec3(0.03),
@@ -421,14 +421,20 @@ vec4 aurea_main(vec2 q_uv) {
     }
     // wireframe / points from surface grid
     vec2 q_g = abs(fract(q_sp / q_cell) - 0.5) * q_cell;
-    float q_wire = smoothstep(lineWidth * 1.6, lineWidth * 0.4, min(q_g.x, q_g.y));
+    float q_wireD = min(q_g.x, q_g.y);
+    // hot wire core + soft glow halo
+    float q_wire = max(smoothstep(lineWidth * 1.6, lineWidth * 0.4, q_wireD),
+                       exp(-q_wireD * q_wireD / max(lineWidth * lineWidth * 9.0, 1.0)) * 0.4);
     vec2 q_dotD = (fract(q_sp / q_cell) - 0.5) * q_cell;
-    float q_dot = smoothstep(pointSize, pointSize * 0.35, length(q_dotD));
+    float q_dotR = length(q_dotD);
+    // point sprite: hot core + halo + bokeh rim
+    float q_dot = max(smoothstep(pointSize, pointSize * 0.35, q_dotR),
+                      exp(-q_dotR * q_dotR / max(pointSize * pointSize * 2.2, 1.0)) * 0.55);
     int q_draw = int(floor(drawMode + 0.5));
     float q_alpha = materialOpacity * 0.01;
     if (q_draw == 1) { q_col = wireColor.rgb * (0.4 + q_diff); q_alpha *= q_wire; }
     else if (q_draw == 2) { q_col = wireColor.rgb * (0.4 + q_diff); q_alpha *= q_dot; }
-    else if (q_draw == 3) q_col = mix(q_col, wireColor.rgb, q_wire * 0.85);
+    else if (q_draw == 3) q_col = mix(q_col, wireColor.rgb * 1.35, clamp(q_wire, 0.0, 1.0) * 0.9);
 
     // ---- v3 original controls ----
     {

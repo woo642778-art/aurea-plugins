@@ -332,26 +332,23 @@ vec3 ga_turb(vec3 q_p, float q_t, float q_seed) {
         sin(q_p.x * 0.012 + q_t * 1.1 + q_seed * 2.3) + 0.5 * sin(q_p.y * 0.021 - q_t * 1.5));
 }
 
-vec4 aurea_main(vec2 q_uv) {
-    vec2 q_scale = uniformSize > 0.5 ? vec2(1.0) : vec2(sizeX, sizeY) * 0.01;
-    if (dimensions > 1.5) q_scale.x *= 0.12;
-    else if (dimensions > 0.5) q_scale.y *= 0.12;
-    float q_r = glowSize * 0.55;
-    int q_taps = min(gx_taps(quality), 20); // 20 taps x 3 channels <= 64
-    vec4 q_sum = vec4(0.0); float q_wsum = 0.0;
-    for (int q_i = 0; q_i < 56; ++q_i) {
-        if (q_i >= q_taps) break;
-        float q_t = (float(q_i) + 0.5) / float(q_taps);
-        float q_a = float(q_i) * 2.39996323;
-        float q_rr = q_r * sqrt(q_t);
-        float q_w = pow(exp(-2.4 * q_t), falloff * 0.01);
-        vec2 q_off = vec2(cos(q_a), sin(q_a)) * q_rr * q_scale;
-        // size-by-channel: sample each channel at its own radius
-        vec4 q_cr = textureLod(fxa, q_uv + fx_uv(q_off * sizeRed * 0.01), 0.0);
-        vec4 q_cg = textureLod(fxa, q_uv + fx_uv(q_off * sizeGreen * 0.01), 0.0);
-        vec4 q_cb = textureLod(fxa, q_uv + fx_uv(q_off * sizeBlue * 0.01), 0.0);
-        q_sum += vec4(q_cr.r, q_cg.g, q_cb.b, (q_cr.a + q_cg.a + q_cb.a) / 3.0) * q_w;
-        q_wsum += q_w;
+
+vec4 aurea_main(vec2 uv) {
+    float q_sigma = glowSize * 0.070 * (uniformSize > 0.5 ? 1.0 : sizeY * 0.01) * (dimensions > 0.5 && dimensions < 1.5 && 0 == 0 ? 0.03 : dimensions > 1.5 && 0 == 1 ? 0.03 : 1.0);
+    if (q_sigma < 0.30) return textureLod(fxa, uv, 0.0);
+    vec2 q_dir = vec2(0 == 1 ? 1.0 : 0.0, 0 == 1 ? 0.0 : 1.0);
+    int q_half = quality < 0.5 ? 4 : quality < 1.5 ? 6 : quality < 2.5 ? 8 : 10;
+    float q_tail = clamp(0.30 * falloff * 0.01, 0.02, 0.65);
+    vec4 q_sum = vec4(0.0);
+    float q_ws = 0.0;
+    for (int q_i = -10; q_i <= 10; ++q_i) {
+        if (q_i < -q_half || q_i > q_half) continue;
+        float q_t = float(q_i) / float(q_half) * 2.0;
+        float q_w = exp(-0.5 * q_t * q_t) + q_tail * exp(-1.45 * abs(q_t));
+        float q_off = q_t * q_sigma;
+        
+        q_sum += (textureLod(fxa, uv + fx_uv(q_dir * q_off), 0.0)) * q_w;
+        q_ws += q_w;
     }
-    return q_sum / max(q_wsum, 1e-4);
+    return q_sum / max(q_ws, 1e-5);
 }

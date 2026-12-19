@@ -332,23 +332,72 @@ vec3 ga_turb(vec3 q_p, float q_t, float q_seed) {
         sin(q_p.x * 0.012 + q_t * 1.1 + q_seed * 2.3) + 0.5 * sin(q_p.y * 0.021 - q_t * 1.5));
 }
 
+
+// Soft-knee excess over threshold (own maths): quadratic knee below/above
+// the threshold, linear excess above it. Scaling colour by excess/key keeps
+// the highlight hue/saturation instead of greying it toward white.
+float gx_excess(float q_key, float q_thr, float q_knee) {
+    float q_k = max(q_knee, 0.001);
+    float q_x = q_key - q_thr;
+    float q_soft = clamp((q_x + q_k) / (2.0 * q_k), 0.0, 1.0);
+    return max(max(q_x, q_soft * q_soft * q_k - q_k * 0.5 + q_x * q_soft), 0.0);
+}
+float gx_karis(vec3 q_c) { return 1.0 / (1.0 + fx_luma(max(q_c, vec3(0.0)))); }
+// Karis-weighted tent gather of the source: kills single-pixel fireflies
+// before the pyramid so highlights bloom as smooth energy, not sparkle noise.
+vec4 gx_tent_src(vec2 q_uv, float q_r) {
+    vec2 q_o = fx_uv(vec2(q_r));
+    vec4 q_c = fx_src(q_uv);
+    vec4 q_sum = q_c * 4.0 * gx_karis(q_c.rgb);
+    float q_w = 4.0 * gx_karis(q_c.rgb);
+    for (int q_i = 0; q_i < 4; ++q_i) {
+        vec2 q_d = vec2(q_i == 0 || q_i == 3 ? 1.0 : -1.0, q_i < 2 ? 1.0 : -1.0);
+        vec4 q_s = fx_src(q_uv + q_d * q_o);
+        float q_kw = gx_karis(q_s.rgb);
+        q_sum += q_s * q_kw; q_w += q_kw;
+    }
+    return q_sum / max(q_w, 1e-5);
+}
+// Tent upsample of a pyramid level (smooths the coarse texel grid).
+vec4 gx_tent(sampler2D q_s, vec2 q_uv, float q_r) {
+    vec2 q_o = fx_uv(vec2(max(q_r, 0.5)));
+    vec4 q_sum = textureLod(q_s, q_uv, 0.0) * 0.5;
+    q_sum += (textureLod(q_s, q_uv + vec2(q_o.x, 0.0), 0.0)
+            + textureLod(q_s, q_uv - vec2(q_o.x, 0.0), 0.0)
+            + textureLod(q_s, q_uv + vec2(0.0, q_o.y), 0.0)
+            + textureLod(q_s, q_uv - vec2(0.0, q_o.y), 0.0)) * 0.125;
+    return q_sum;
+}
+// Hue-preserving soft clip: roll the glow luminance off, keep its colour.
+vec3 gx_rolloff(vec3 q_c, float q_roll) {
+    float q_l = fx_luma(q_c);
+    return q_c / (1.0 + q_l * q_roll);
+}
+
 vec4 aurea_main(vec2 q_uv) {
-    vec4 q_c = fx_straight(fx_src(q_uv));
-    vec3 q_rgb = q_c.rgb;
-    if (footageType < 0.5) q_rgb = pow(max(q_rgb, vec3(0.0)), vec3(1.0 / max(gammaAdjust * 0.01, 0.2)));
-    else if (footageType < 1.5) q_rgb = pow(max(q_rgb, vec3(0.0)), vec3(2.4 * gammaAdjust * 0.01));
-    float q_l = fx_luma(q_rgb);
-    float q_thresh = mix(highlightsOnly * 0.01, highlightThreshold, 0.45);
-    float q_k = gx_softknee(q_l, q_thresh, 0.08 + thresholdSoft * 0.01);
-    vec3 q_bright = pow(max(q_rgb, vec3(0.0)), vec3(1.0 / max(highlightGamma, 0.05))) * q_k;
-    // HDR core: brighter sources glow larger/brighter (inverse-square feel)
-    q_bright *= 1.0 + coreBoost * 0.01 * smoothstep(0.7, 1.6, q_l);
+    vec4 q_src = gx_tent_src(q_uv, 1.0);
+    vec4 q_c = fx_straight(q_src);
+    vec3 q_rgb = max(q_c.rgb, vec3(0.0));
+    // Footage interpretation, neutral at Gamma Management 100.
+    if (footageType < 0.5) q_rgb = pow(q_rgb, vec3(100.0 / max(gammaAdjust, 20.0)));
+    else if (footageType < 1.5) q_rgb = pow(q_rgb, vec3(2.2 * gammaAdjust * 0.01));
+    else q_rgb = q_rgb * (gammaAdjust * 0.01);
+    float q_key = max(q_rgb.r, max(q_rgb.g, q_rgb.b));
+    float q_thr = clamp(0.55 * pow(highlightsOnly * 0.01, 2.2)
+                        + 0.45 * highlightThreshold * 0.55, 0.0, 1.5);
+    float q_knee = 0.02 + thresholdSoft * 0.0028;
+    float q_scale = gx_excess(q_key, q_thr, q_knee) / max(q_key, 1e-4);
+    q_scale = pow(clamp(q_scale, 0.0, 1.5), 1.0 / max(highlightGamma, 0.05));
     if (useMask > 0.5) {
         float q_d = length((q_uv - maskPos) * aurea.region.zw
                     * vec2(100.0 / max(maskAspect, 5.0), 1.0));
-        float q_m = smoothstep(maskRadius + maskFeather, maskRadius - maskFeather * 0.3, q_d);
-        q_bright *= mix(q_m, 1.0 - q_m, maskInvertAmt * 0.01);
+        float q_m = smoothstep(maskRadius + maskFeather,
+                               maskRadius - maskFeather * 0.3, q_d);
+        q_scale *= mix(q_m, 1.0 - q_m, maskInvertAmt * 0.01);
     }
-    float q_a = alphaMode > 1.5 ? q_c.a : max(q_c.a * q_k, q_k * 0.6);
-    return vec4(q_bright * q_a, q_a);
+    float q_hdr = 1.0 + (coreBoost * 0.01) * 1.4 * smoothstep(0.75, 1.50, q_key);
+    vec3 q_bright = q_rgb * q_scale * q_hdr;
+    float q_a = clamp(q_c.a * clamp(q_scale * 1.7, 0.0, 1.0), 0.0, 1.0);
+    if (alphaMode > 1.5) q_a = q_c.a;
+    return vec4(q_bright * q_c.a, q_a);
 }

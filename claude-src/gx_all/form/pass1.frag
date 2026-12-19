@@ -345,10 +345,10 @@ vec4 aurea_main(vec2 q_uv) {
     float q_ny = max(float(particlesY), 2.0);
     float q_nz = max(float(particlesZ), 1.0);
     float q_total = q_nx * q_ny * q_nz;
-    for (int q_i = 0; q_i < 56; ++q_i) {
+    for (int q_i = 0; q_i < 512; ++q_i) {  // 512/pass x 3 passes = 1536 analytic particles
         float q_slot = float(q_i + 0);
-        float q_idx = floor(q_slot * max(q_total, 168.0) / 168.0);
-        if (q_total < 168.0 && q_slot >= q_total) continue;
+        float q_idx = floor(q_slot * max(q_total, 1536.0) / 1536.0);
+        if (q_total < 1536.0 && q_slot >= q_total) continue;
         float q_id = q_idx + seed * 97.3;
         vec3 q_r = ga_r3(q_id);
         float q_gx = mod(q_idx, q_nx);
@@ -408,6 +408,20 @@ vec4 aurea_main(vec2 q_uv) {
             // fallback text-ish mask: ring + bar glyphs from source alpha
             vec4 q_sc = fx_src(q_gridUV);
             if (q_sc.a < mapThreshold * 0.01) continue;
+        }
+        // early distance cull (approx centre) before fractal fbm + v3 block;
+        // margin covers disperse/fractal/spherical/kaleido/v3 displacement
+        {
+            vec3 q_pre = ga_rot(q_pos, radians(formRotX),
+                                radians(formRotY + worldRotY), radians(formRotZ));
+            vec2 q_preC = formPos * aurea.region.zw + q_pre.xy * q_s;
+            float q_cullR = particleSize * 3.0 * q_s + (95.0 + abs(disperse)
+                + abs(fractalDisplace) * 0.4 + abs(sphStrength) + kaleido * 2.2
+                + length(vec2(transformOffsetX, transformOffsetY))
+                + abs(transformScale - 100.0) * 4.0 + abs(modelScale - 100.0) * 3.0
+                + (abs(displaceX) + abs(displaceY)) * 0.6
+                + abs(audioDisplace) * 0.5) * q_s;
+            if (length(q_px - q_preC) > q_cullR) continue;
         }
         // fractal field displacement
         vec2 q_fp = q_pos.xy * 0.0016 * fractalScale * 0.01
@@ -558,6 +572,11 @@ vec4 aurea_main(vec2 q_uv) {
         }
         vec2 q_d = q_px - q_center;
         float q_dist = length(q_d);
+        float q_rad = max(q_size, 0.6);
+        float q_extent = q_type == 2 ? q_rad * 4.0
+            : q_type == 3 ? q_rad * 5.0
+            : q_type == 4 ? q_rad * 2.0 : q_rad * 3.0;
+        if (q_dist > q_extent) continue;  // cull before sprite math
         float q_shapeA = 0.0;
         if (q_type == 2) {
             vec2 q_ad = abs(q_d);
@@ -579,16 +598,36 @@ vec4 aurea_main(vec2 q_uv) {
             float q_rr = q_dist / max(q_size, 0.6);
             if (q_rr > 1.0) continue;
             q_col *= 0.35 + 0.85 * sqrt(max(1.0 - q_rr * q_rr, 0.0));
-            q_shapeA = smoothstep(1.0, 0.9, q_rr);
+            q_shapeA = smoothstep(1.0, 0.9, q_rr)
+                     + exp(-q_rr * q_rr * 0.8) * 0.22 * (0.4 + glowAmount * 0.01);
         } else {
-            q_shapeA = exp(-q_dist * q_dist / max(q_size * q_size, 0.4));
-            q_col *= 1.0 + glowAmount * 0.012 * exp(-q_dist / max(q_size * 2.6, 1.0));
+            // hot core + soft glow halo + bokeh disc with bright rim
+            float q_rr2 = q_dist / q_rad;
+            float q_core = exp(-q_rr2 * q_rr2 * 5.5);
+            float q_halo = exp(-q_rr2 * q_rr2 * 0.55);
+            float q_bokeh = smoothstep(1.15, 0.95, q_rr2)
+                          * (0.30 + 0.70 * smoothstep(0.45, 1.0, q_rr2));
+            q_shapeA = q_core * 1.55 + q_halo * (0.38 + glowAmount * 0.006)
+                    + q_bokeh * 0.38 * (0.4 + aperture * 0.01);
+            float q_hot = max(q_col.r, max(q_col.g, q_col.b));
+            q_col = mix(q_col, vec3(1.0, 0.98, 0.94) * q_hot, q_core * 0.55);
+            q_col *= 1.0 + glowAmount * 0.012 * q_halo;
         }
         float q_a = clamp(q_shapeA * q_op * effectOpacity * 0.01, 0.0, 1.0);
         if (q_a < 0.0015) continue;
+        // additive over source for Add/Screen; premultiplied over otherwise
         vec3 q_under = q_acc.rgb / max(q_acc.a, 1e-4);
-        q_acc.rgb += fx_blend(q_under, q_col, gx_blend_mode(transferMode)) * q_a;
-        q_acc.a = clamp(q_acc.a + q_a, 0.0, 1.0);
+        int q_tm = int(floor(transferMode + 0.5));
+        if (q_tm == 1) {
+            q_acc.rgb += q_col * q_a;
+        } else if (q_tm == 2) {
+            q_acc.rgb += q_col * (1.0 - clamp(q_under, 0.0, 1.0)) * q_a;
+        } else {
+            vec3 q_blended = fx_blend(q_under, q_col, gx_blend_mode(transferMode));
+            float q_na = clamp(q_acc.a + q_a * (1.0 - q_acc.a), 0.0, 1.0);
+            q_acc.rgb = mix(q_acc.rgb, q_blended * q_na, q_a);
+        }
+        q_acc.a = clamp(q_acc.a + q_a * (1.0 - q_acc.a), 0.0, 1.0);
     }
     return q_acc;
 }

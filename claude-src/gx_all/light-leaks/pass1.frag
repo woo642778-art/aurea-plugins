@@ -293,7 +293,10 @@ vec4 gx_finish(vec4 q_res, vec4 q_orig, vec2 q_uv) {
     return mix(q_orig, q_out, q_m);
 }
 
-vec4 aurea_main(vec2 uv) { // quarter-res leak field, straight rgb + intensity in a
+vec4 aurea_main(vec2 uv) {
+    // Quarter-res leak field: warped anisotropic lobes (blob + elongated
+    // streak + mirrored ghost), film-gate / rainbow-edge shapes, palette
+    // ramp deep->mid->hot->core. rgb = colour*field, a = field.
     vec2 q_res = max(aurea.region.zw, vec2(1.0));
     float q_aspect = q_res.x / q_res.y;
     float q_t = aurea.time.x;
@@ -322,37 +325,63 @@ vec4 aurea_main(vec2 uv) { // quarter-res leak field, straight rgb + intensity i
         else if (q_style == 9) { q_c.x = 1.06; q_c.y = q_h.y * 0.7; }
         else if (q_style == 10) { q_c.y = 1.08; q_c.x = q_h.x; }
         else if (q_style == 11) { q_rad *= 2.4; q_c = mix(q_c, vec2(0.5), 0.6); }
-        // edge bias pulls centres toward nearest frame edge
         vec2 q_edge = vec2(q_c.x > 0.5 ? 1.04 : -0.04, q_c.y > 0.5 ? 1.04 : -0.04);
         if (q_style == 0 || q_style == 4 || q_style == 6)
             q_c = mix(q_c, q_edge, edgeBias * 0.01 * 0.7);
-        // slow organic drift on a fractal path
         float q_dt = q_t * driftSpeed;
         q_c += vec2(fx_noise(vec2(q_dt * 0.23, float(q_i) * 9.0 + seed)) - 0.5,
                     fx_noise(vec2(float(q_i) * 5.0 + seed, q_dt * 0.19)) - 0.5)
              * driftAmt * 0.01 * 0.45;
-        vec2 q_d = (q_uv - q_c) * vec2(q_aspect, 1.0);
+        // Domain warp (vector fbm) so edges look like film, not ellipses.
+        vec2 q_warp = vec2(
+            fx_fbm(q_uv * warpScale + vec2(seed, float(q_i) * 13.0)
+                   + q_t * driftSpeed * 0.05, 4),
+            fx_fbm(q_uv * warpScale + vec2(float(q_i) * 7.0, seed + 31.0)
+                   - q_t * driftSpeed * 0.04, 4)) - 0.5;
+        vec2 q_d = (q_uv + q_warp * warpAmt * 0.01 * 0.35 - q_c)
+                 * vec2(q_aspect, 1.0);
         q_d = fx_rot(q_d, -leakRotation);
         q_d.x *= 100.0 / max(leakAspect, 5.0);
         if (q_style == 3) q_d = fx_rot(q_d, 0.7);
-        // domain warp so edges look like film, not ellipses
-        float q_w = fx_fbm(q_uv * warpScale + vec2(seed, float(q_i) * 13.0)
-                           + q_t * driftSpeed * 0.05, 4) - 0.5;
-        float q_dist = length(q_d) + q_w * warpAmt * 0.01 * 0.55;
         float q_soft = mix(0.25, 1.6, softness * 0.01);
+        float q_dist = length(q_d);
         float q_blob = exp(-pow(q_dist / max(q_rad * q_soft, 0.01), 2.0));
         q_blob = pow(clamp(q_blob, 0.0, 1.0), mix(1.8, 0.75, softness * 0.01));
-        q_field += q_blob * mix(1.0, 0.55, float(q_i) / 5.0);
+        // Anisotropic streak lobe through the leak centre.
+        float q_streakAmt = q_style == 3 ? 1.1 : (q_style == 9 ? 0.9 : 0.45);
+        float q_streak = exp(-pow(q_d.y / max(q_rad * 0.17, 0.008), 2.0))
+                       * exp(-abs(q_d.x) / max(q_rad * 2.3, 0.01))
+                       * q_streakAmt;
+        // Mirrored ghost reflection through frame centre.
+        vec2 q_gd = (q_uv - (vec2(1.0) - q_c)) * vec2(q_aspect, 1.0);
+        float q_ghost = exp(-pow(length(q_gd) / max(q_rad * 0.55, 0.01), 2.0))
+                      * 0.32;
+        float q_lobe = q_blob + q_streak * (0.35 + q_blob) + q_ghost;
+        if (q_style == 5) {
+            // Film gate: rounded horizontal bands at top/bottom edges.
+            float q_band = exp(-pow(min(q_uv.y, 1.0 - q_uv.y)
+                               / max(q_rad * 0.5, 0.01), 2.0));
+            float q_gate = smoothstep(0.55, 0.15, abs(q_uv.x - 0.5));
+            q_lobe += q_band * q_gate * 0.9;
+        }
+        q_field += q_lobe * mix(1.0, 0.55, float(q_i) / 5.0);
     }
-    if (q_style == 6) { // rainbow edge: banded hue handled in pass 2 via field
-        float q_edgeD = min(min(q_uv.x, 1.0 - q_uv.x), min(q_uv.y, 1.0 - q_uv.y));
-        q_field += exp(-q_edgeD * 7.0) * 0.8;
+    if (q_style == 6) {
+        float q_edgeD = min(min(q_uv.x, 1.0 - q_uv.x),
+                            min(q_uv.y, 1.0 - q_uv.y));
+        q_field += exp(-q_edgeD * 6.0) * 0.95
+                 + exp(-abs(q_edgeD - 0.09) * 22.0) * 0.4;
     }
-    q_field = clamp(q_field, 0.0, 1.6);
-    // palette ramp deep -> mid -> hot -> core
+    q_field = clamp(q_field, 0.0, 1.7);
     vec3 q_col = mix(color1.rgb, color2.rgb, smoothstep(0.04, 0.45, q_field));
     q_col = mix(q_col, color3.rgb, smoothstep(0.42, 0.85, q_field));
     q_col = mix(q_col, coreColor.rgb,
                 smoothstep(0.85, 1.25, q_field) * clamp(hotCore * 0.01, 0.0, 1.0));
-    return fx_out(vec4(q_col, clamp(q_field, 0.0, 1.0)));
+    if (q_style == 6) {
+        float q_edgeD = min(min(q_uv.x, 1.0 - q_uv.x),
+                            min(q_uv.y, 1.0 - q_uv.y));
+        vec3 q_spec = fx_hsv2rgb(vec3(fract(q_edgeD * 2.6 + 0.02), 0.75, 1.0));
+        q_col = mix(q_col, q_spec, clamp(exp(-q_edgeD * 5.0), 0.0, 0.75));
+    }
+    return vec4(q_col * q_field, clamp(q_field, 0.0, 1.0));
 }

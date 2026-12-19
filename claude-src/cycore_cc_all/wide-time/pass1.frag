@@ -162,34 +162,65 @@ float ob_reflect(float q_x, float q_lo, float q_hi) {
     float q_t = mod(q_x - q_lo, q_w * 2.0);
     return q_lo + mix(q_t, q_w * 2.0 - q_t, step(q_w, q_t));
 }
-vec2 f_vel_at(vec2 uv, vec2 step) {
-    float cC = fx_luma(fx_src(uv).rgb);
-    float cX = fx_luma(fx_src(uv + vec2(step.x, 0.0)).rgb);
-    float cY = fx_luma(fx_src(uv + vec2(0.0, step.y)).rgb);
-    float hC = fx_luma(textureLod(aurea_history, uv, 0.0).rgb);
-    vec2 grad = vec2(cX - cC, cY - cC) / max(step.x, 1e-5);
-    float dt = cC - hC;
-    float denom = dot(grad, grad) + 0.08;
-    vec2 vel = -dt * grad / denom;
-    return vel / max(aurea.region.z, 1.0) * flowStrength;
-}
-vec4 aurea_main(vec2 uv) {
-    vec2 px = fx_uv(vec2(1.0));
-    vec2 step = px * max(flowDetail, 1.0);
-    vec2 sum = vec2(0.0); float wsum = 0.0;
-    float rad = max(flowSmoothing, 0.0);
-    for (int i = 0; i < 9; ++i) {
-        vec2 off = vec2(float(i % 3) - 1.0, float(i / 3) - 1.0)
-                   * px * rad;
-        float w = i == 4 ? 2.0 : 1.0;
-        sum += f_vel_at(uv + off, step) * w;
-        wsum += w;
+// Lucas-Kanade structure-tensor flow vs the history frame, with one
+// warp refinement iteration. Returns vec3(velocity px/frame in THIS
+// pass's pixels, confidence 0..1). Colour+alpha gradients, regularised
+// 2x2 solve: far stabler than single-pixel aperture flow.
+vec3 ha3_flow(vec2 uv, float detail, float rad) {
+    vec2 vel = vec2(0.0); float conf = 0.0;
+    for (int iter = 0; iter < 2; ++iter) {
+        float Axx = 0.0; float Axy = 0.0; float Ayy = 0.0;
+        float bx = 0.0; float by = 0.0;
+        for (int iy = -1; iy <= 1; ++iy)
+        for (int ix = -1; ix <= 1; ++ix) {
+            vec2 suv = uv + fx_uv(vec2(float(ix), float(iy)) * rad * 0.5);
+            vec4 c = fx_src(suv);
+            vec4 h = textureLod(aurea_history, suv - fx_uv(vel), 0.0);
+            vec2 ex = fx_uv(vec2(detail, 0.0));
+            vec2 ey = fx_uv(vec2(0.0, detail));
+            float lx = (fx_luma(fx_src(suv + ex).rgb)
+                      - fx_luma(fx_src(suv - ex).rgb)) / (2.0 * detail);
+            float ly = (fx_luma(fx_src(suv + ey).rgb)
+                      - fx_luma(fx_src(suv - ey).rgb)) / (2.0 * detail);
+            float ax = (fx_src(suv + ex).a - fx_src(suv - ex).a)
+                     / (2.0 * detail);
+            float ay = (fx_src(suv + ey).a - fx_src(suv - ey).a)
+                     / (2.0 * detail);
+            float dt = fx_luma(c.rgb) - fx_luma(h.rgb);
+            float dta = c.a - h.a;
+            float w = (ix == 0 && iy == 0) ? 2.0 : 1.0;
+            w *= 0.3 + 0.7 * max(c.a, h.a);
+            Axx += w * (lx * lx + 0.6 * ax * ax);
+            Axy += w * (lx * ly + 0.6 * ax * ay);
+            Ayy += w * (ly * ly + 0.6 * ay * ay);
+            bx += w * (lx * dt + 0.6 * ax * dta);
+            by += w * (ly * dt + 0.6 * ay * dta);
+        }
+        float trace = Axx + Ayy;
+        float lam = trace * 0.03 + 1e-5;
+        float det = (Axx + lam) * (Ayy + lam) - Axy * Axy;
+        vec2 dv = -vec2((Ayy + lam) * bx - Axy * by,
+                        (Axx + lam) * by - Axy * bx) / max(det, 1e-9);
+        float dl = length(dv);
+        float cap = iter == 0 ? 30.0 : 12.0;
+        if (dl > cap) dv *= cap / dl;
+        vel += dv;
+        float iso = clamp(det * 4.0 / (trace * trace + 1e-9), 0.0, 1.0);
+        conf = clamp(trace * 45.0, 0.0, 1.0) * (0.35 + 0.65 * iso);
     }
-    vec2 vel = sum / max(wsum, 1.0);
-    vel += vec2(manualVelocityX, manualVelocityY);
+    return vec3(vel, conf);
+}
+
+vec4 aurea_main(vec2 uv) {
+    vec3 fl = ha3_flow(uv, max(flowDetail, 1.0),
+                       clamp(flowSmoothing, 1.0, 16.0));
+    vec2 vel = fl.xy * 2.0 * (flowStrength * 0.01)
+             + vec2(manualVelocityX, manualVelocityY);
     float speed = length(vel);
-    if (speed < velocityThreshold) vel = vec2(0.0);
-    vel = vel * min(1.0, maxVelocity / max(speed, 1e-4));
-    float conf = clamp(speed / max(maxVelocity, 1.0), 0.0, 1.0);
+    // Soft velocity threshold (shrink, do not hard-cut: no popping).
+    vel *= clamp((speed - velocityThreshold) / max(speed, 1e-4), 0.0, 1.0);
+    speed = length(vel);
+    vel *= min(1.0, maxVelocity / max(speed, 1e-4));
+    float conf = fl.z * clamp(speed / 3.0, 0.0, 1.0);
     return vec4(vel / max(maxVelocity, 1.0) * 0.5 + 0.5, conf, 1.0);
 }

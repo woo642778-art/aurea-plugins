@@ -314,12 +314,14 @@ vec3 b_wheels(vec3 c, vec4 q_shC, float q_shS, float q_shL, vec4 q_midC, float q
               float q_midL, vec4 q_hiC, float q_hiS, float q_hiL, float q_balance){
     float l = pow(b01(fx_luma(c)), 0.4545);
     float bal = q_balance * 0.002;
-    float wSh = 1.0 - smoothstep(0.02, 0.58 + bal, l);
-    float wHi = smoothstep(0.42 + bal, 0.98, l);
+    // Wide tonal weights + stronger gains so split-toning is visible in
+    // the midtones, not only in near-black / near-white.
+    float wSh = 1.0 - smoothstep(0.02, 0.85 + bal, l);
+    float wHi = smoothstep(0.28 + bal, 0.95, l);
     float wMid = b01(1.0 - wSh - wHi) * 1.4;
-    c += (b_tintvec(q_shC) * q_shS * 0.0022 + vec3(q_shL * 0.0016)) * wSh;
-    c *= exp((b_tintvec(q_midC) * q_midS * 0.0035 + vec3(q_midL * 0.004)) * wMid);
-    c *= exp((b_tintvec(q_hiC) * q_hiS * 0.0035 + vec3(q_hiL * 0.004)) * wHi);
+    c += (b_tintvec(q_shC) * q_shS * 0.006 + vec3(q_shL * 0.003)) * wSh;
+    c *= exp((b_tintvec(q_midC) * q_midS * 0.008 + vec3(q_midL * 0.007)) * wMid);
+    c *= exp((b_tintvec(q_hiC) * q_hiS * 0.008 + vec3(q_hiL * 0.007)) * wHi);
     return max(c, vec3(0.0));
 }
 float b_skin(vec3 c, float q_hueDeg, float q_hueRange, float q_satLo, float q_satHi){
@@ -460,7 +462,11 @@ vec4 aurea_main(vec2 uv){
     float skin = b_skin(orig.rgb, 26.0, 42.0, 10.0, 82.0);
     c = mix(c, b_temp(c, 6.0, 0.0) * vec3(1.03, 1.0, 0.97),
             skin * skinProtect * 0.01);
-    c = b_filmcurve(c, 0.0, curveToe, curveShoulder, 0.0);
+    c = b_filmcurve(c, curveMaster, curveToe, curveShoulder, 0.0);
+    // Per-channel curves in the core grade (split-tone S-curves).
+    vec3 chanCurve = vec3(curveRed, curveGreen, curveBlue) * 0.01;
+    c = pow(max(c, vec3(0.0)) / 0.18,
+            vec3(1.0) + chanCurve * 0.55) * 0.18;
     // pop = local contrast vs blurred pass (negative softens)
     vec3 blurC = fx_straight(textureLod(fxa, uv, 0.0)).rgb;
     float popK = pop * 0.01;
@@ -508,9 +514,7 @@ vec4 aurea_main(vec2 uv){
         float v_sat0 = fx_rgb2hsv(max(c, vec3(0.0))).y;
         v_eq *= mix(satEqLowSat, satEqHighSat, smoothstep(0.1, 0.8, v_sat0)) * 0.01;
         c = gx_sat(c, v_eq * 0.01);
-        vec3 v_curve = vec3(curveRed, curveGreen, curveBlue) * 0.01
-                     + vec3(curveMaster * 0.01);
-        c = pow(max(c, vec3(0.0)) / 0.18, vec3(1.0) + v_curve * 0.55) * 0.18;
+        // Master/channel curves already applied in the core grade.
         if (km > 0.001) {
             vec3 v_kc = gx_contrast(c, keyContrast * 0.01);
             v_kc *= 1.0 + keyDensity * 0.006;

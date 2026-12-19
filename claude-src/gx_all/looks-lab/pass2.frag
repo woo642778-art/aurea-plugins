@@ -314,12 +314,14 @@ vec3 b_wheels(vec3 c, vec4 q_shC, float q_shS, float q_shL, vec4 q_midC, float q
               float q_midL, vec4 q_hiC, float q_hiS, float q_hiL, float q_balance){
     float l = pow(b01(fx_luma(c)), 0.4545);
     float bal = q_balance * 0.002;
-    float wSh = 1.0 - smoothstep(0.02, 0.58 + bal, l);
-    float wHi = smoothstep(0.42 + bal, 0.98, l);
+    // Wide tonal weights + stronger gains so split-toning is visible in
+    // the midtones, not only in near-black / near-white.
+    float wSh = 1.0 - smoothstep(0.02, 0.85 + bal, l);
+    float wHi = smoothstep(0.28 + bal, 0.95, l);
     float wMid = b01(1.0 - wSh - wHi) * 1.4;
-    c += (b_tintvec(q_shC) * q_shS * 0.0022 + vec3(q_shL * 0.0016)) * wSh;
-    c *= exp((b_tintvec(q_midC) * q_midS * 0.0035 + vec3(q_midL * 0.004)) * wMid);
-    c *= exp((b_tintvec(q_hiC) * q_hiS * 0.0035 + vec3(q_hiL * 0.004)) * wHi);
+    c += (b_tintvec(q_shC) * q_shS * 0.006 + vec3(q_shL * 0.003)) * wSh;
+    c *= exp((b_tintvec(q_midC) * q_midS * 0.008 + vec3(q_midL * 0.007)) * wMid);
+    c *= exp((b_tintvec(q_hiC) * q_hiS * 0.008 + vec3(q_hiL * 0.007)) * wHi);
     return max(c, vec3(0.0));
 }
 float b_skin(vec3 c, float q_hueDeg, float q_hueRange, float q_satLo, float q_satHi){
@@ -476,8 +478,8 @@ vec4 aurea_main(vec2 uv){
                  highlightColor, highlightStrength * ls, highlightLevel,
                  wheelBalance);
     float lum = pow(b01(fx_luma(c)), 0.4545);
-    c += (shTint * (1.0 - smoothstep(0.0, 0.55, lum))
-        + hiTint * smoothstep(0.45, 1.0, lum)) * 0.16 * ls;
+    c += (shTint * (1.0 - smoothstep(0.0, 0.85, lum))
+        + hiTint * smoothstep(0.30, 0.95, lum)) * 0.85 * ls;
     c = b_filmcurve(c, curveContrast * ls, curveToe, curveShoulder,
                     fadeBlacks + stFade * ls);
     c = b_sat_luma(c, shadowSat, highlightSat);

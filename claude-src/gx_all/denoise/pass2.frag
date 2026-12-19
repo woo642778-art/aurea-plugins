@@ -484,18 +484,35 @@ vec4 aurea_main(vec2 uv){
     float dith = fx_hash(floor(fx_px(uv)) + grainSeed * 7.7) - 0.5;
     c += vec3(dith) * bandingSmooth * 0.00045;
     // temporal: motion-compensated-ish history blend (block search)
-    vec3 histC = fx_straight(textureLod(aurea_history, uv, 0.0)).rgb;
+    // B2 patch-cost diamond search: single-pixel matching chases noise;
+    // a 5-tap patch SAD over shrinking steps aligns real motion.
     vec2 bestOff = vec2(0.0); float bestErr = 1e6;
-    float search = motionSearch;
-    for (int j = -1; j <= 1; ++j) {
-        for (int i = -1; i <= 1; ++i) {
-            vec2 off = vec2(float(i), float(j)) * search * 0.5;
-            vec3 h = fx_straight(textureLod(aurea_history,
-                                 uv + fx_uv(off), 0.0)).rgb;
-            float err = dot(h - c, h - c);
+    float search = max(motionSearch, 1.0);
+    float stepSz = search;
+    for (int level = 0; level < 4; ++level) {
+        for (int i = 0; i < 9; ++i) {
+            if (i >= 4 && i < 8 && level > 0) continue;
+                float ang = float(i - (i / 4) * 4) * AUREA_PI * 0.5 + (i >= 4 ? AUREA_PI * 0.25 : 0.0);
+            vec2 off = i == 8 ? vec2(0.0)
+                : bestOff + vec2(cos(ang), sin(ang)) * stepSz;
+            float err = 0.0;
+            for (int k = 0; k < 5; ++k) {
+                vec2 po = vec2(0.0);
+                if (k == 1) po = vec2(3.0, 0.0);
+                if (k == 2) po = vec2(-3.0, 0.0);
+                if (k == 3) po = vec2(0.0, 3.0);
+                if (k == 4) po = vec2(0.0, -3.0);
+                vec3 a = fx_straight(fx_src(uv + fx_uv(po))).rgb;
+                vec3 h = fx_straight(textureLod(aurea_history,
+                                     uv + fx_uv(po + off), 0.0)).rgb;
+                err += abs(fx_luma(a) - fx_luma(h)) + length(a - h) * 0.3;
+            }
+            err += length(off) * 0.0008;
             if (err < bestErr) { bestErr = err; bestOff = off; }
         }
+        stepSz *= 0.5;
     }
+    bestErr = bestErr * bestErr * 0.04;
     vec3 histBest = fx_straight(textureLod(aurea_history,
                                 uv + fx_uv(bestOff), 0.0)).rgb;
     float motion = sqrt(bestErr);

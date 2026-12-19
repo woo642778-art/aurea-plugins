@@ -433,31 +433,48 @@ vec3 b_sat_luma(vec3 c, float shSat, float hiSat){
 }
 
 vec2 b_quad_uv(vec2 p, vec2 tl, vec2 tr, vec2 br, vec2 bl){
-    // inverse bilinear quad mapping via Newton iterations (own maths)
-    vec2 q = vec2(0.5);
-    for (int i = 0; i < 8; ++i) {
-        vec2 top = mix(tl, tr, q.x);
-        vec2 bot = mix(bl, br, q.x);
-        vec2 pos = mix(top, bot, q.y);
-        vec2 dX = mix(tr - tl, br - bl, q.y);
-        vec2 dY = bot - top;
-        vec2 err = p - pos;
-        float det = dX.x * dY.y - dX.y * dY.x;
-        if (abs(det) < 1e-7) break;
-        q += vec2((err.x * dY.y - err.y * dX.y) / det,
-                  (dX.x * err.y - dY.x * err.x) / det);
-        q = clamp(q, vec2(-0.6), vec2(1.6));
+    // B2 true planar homography (projective), solved analytically:
+    // bilinear mapping bends straight lines under perspective; a corner
+    // pin on a plane must be projective. Standard 4-point homography
+    // inverse (own derivation): with d1=tr-br, d2=bl-br, s=tl-tr+br-bl,
+    // g,h from s = g*d1 + h*d2, then invert the 3x3.
+    vec2 d1 = tr - br; vec2 d2 = bl - br;
+    vec2 sv = tl - tr + br - bl;
+    float det = d1.x * d2.y - d1.y * d2.x;
+    float g = 0.0; float h = 0.0;
+    if (abs(det) > 1e-9) {
+        g = (sv.x * d2.y - sv.y * d2.x) / det;
+        h = (d1.x * sv.y - d1.y * sv.x) / det;
     }
-    return q;
+    // forward H columns: a=tr-tl+g*tr, b=bl-tl+h*bl, c=tl; w row (g,h,1)
+    vec2 a = tr - tl + g * tr;
+    vec2 b = bl - tl + h * bl;
+    vec2 c = tl;
+    // solve p*(g*u+h*v+1) = a*u + b*v + c  ->  [a-g*p, b-h*p] [u,v]^T = p-c
+    vec2 m0 = a - g * p; vec2 m1 = b - h * p;
+    vec2 rhs = p - c;
+    float mdet = m0.x * m1.y - m0.y * m1.x;
+    if (abs(mdet) < 1e-9) return vec2(-1.0);
+    return vec2((rhs.x * m1.y - rhs.y * m1.x) / mdet,
+                (m0.x * rhs.y - m0.y * rhs.x) / mdet);
+}
+vec2 b_grid_warp(vec2 q, float subdiv, float bulge){
+    // B2 mesh grid warp: smooth (C1) sinusoidal cell bulge whose
+    // amplitude fades at the quad border so pins stay exact.
+    vec2 cell = fract(q * subdiv);
+    float s = sin(cell.x * AUREA_PI) * sin(cell.y * AUREA_PI);
+    vec2 border = smoothstep(vec2(0.0), vec2(0.18), q)
+                * smoothstep(vec2(1.0), vec2(0.82), q);
+    float fade = border.x * border.y;
+    vec2 dir = (q - 0.5) * 2.0;
+    return q + dir * s * s * bulge * 0.0016 * fade;
 }
 vec4 aurea_main(vec2 uv){
     vec4 orig = fx_straight(fx_src(uv));
     vec2 q = b_quad_uv(uv, cornerTL, cornerTR, cornerBR, cornerBL);
     // mesh bulge: sinusoidal warp across subdivided mesh
     float subdiv = max(meshSubdiv, 1.0);
-    vec2 cell = fract(q * subdiv);
-    float bulge = sin(cell.x * AUREA_PI) * sin(cell.y * AUREA_PI);
-    vec2 qWarp = q + (q - 0.5) * bulge * meshBulge * 0.0012;
+    vec2 qWarp = b_grid_warp(q, subdiv, meshBulge);
     qWarp = mix(vec2(0.5), qWarp, perspectiveStrength * 0.01);
     vec2 insertUv = insertOffset + (qWarp - 0.5) / max(scaleInsert * 0.01, 0.05);
     float inside = step(0.0, q.x) * step(q.x, 1.0)
@@ -477,6 +494,30 @@ vec4 aurea_main(vec2 uv){
             ? fx_straight(textureLod(insertLayer, suv, 0.0))
             : fx_straight(fx_src(suv));
         insert += s / float(samples);
+    }
+    // B2 footprint AA: estimate minification from the homography Jacobian
+    // (screen-space derivatives of q) and prefilter the insert along the
+    // compressed axis instead of point-sampling (aliasing on tilted pins).
+    {
+        vec2 dqx = dFdx(q) * aurea.region.zw;
+        vec2 dqy = dFdy(q) * aurea.region.zw;
+        float foot = max(length(dqx), length(dqy));
+        if (foot > 1.6 && insertLayer_connected) {
+            vec2 axis = length(dqx) > length(dqy)
+                ? normalize(dqx + vec2(0.0001)) : normalize(dqy + vec2(0.0001));
+            vec2 stepUv = fx_uv(axis * min(foot * 0.35, 6.0))
+                        / max(scaleInsert * 0.01, 0.05);
+            vec4 acc = insert * 2.0;
+            acc += fx_straight(textureLod(insertLayer,
+                        insertUv + stepUv, 0.0));
+            acc += fx_straight(textureLod(insertLayer,
+                        insertUv - stepUv, 0.0));
+            acc += fx_straight(textureLod(insertLayer,
+                        insertUv + stepUv * 2.0, 0.0)) * 0.5;
+            acc += fx_straight(textureLod(insertLayer,
+                        insertUv - stepUv * 2.0, 0.0)) * 0.5;
+            insert = acc / 5.0;
+        }
     }
     if (blurMatch > 0.3 && !insertLayer_connected) {
         vec3 b = fx_straight(fx_blur_src(insertUv, blurMatch, 14)).rgb;

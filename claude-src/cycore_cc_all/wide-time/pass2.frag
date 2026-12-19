@@ -165,6 +165,15 @@ float ob_reflect(float q_x, float q_lo, float q_hi) {
 vec4 ob_effect_main(vec2 uv) {
     vec4 flow = textureLod(fxa, uv, 0.0);
     vec2 vel = (flow.rg - 0.5) * 2.0 * maxVelocity * stepScale * 0.01;
+    // Foreground dilation: fastest nearby vector wins, so moving
+    // subjects drag their echoes over the background, not vice versa.
+    for (int q_i = 0; q_i < 4; ++q_i) {
+        vec2 q_off = fx_uv(vec2(q_i == 0 ? 6.0 : q_i == 1 ? -6.0 : 0.0,
+                                q_i == 2 ? 6.0 : q_i == 3 ? -6.0 : 0.0));
+        vec2 q_v = (textureLod(fxa, uv + q_off, 0.0).rg - 0.5) * 2.0
+                 * maxVelocity * stepScale * 0.01;
+        if (length(q_v) > length(vel)) vel = q_v;
+    }
     if (nativeMotionBlur > 0.5) vel *= 0.55;
     vel *= 1.0 - velocityDampen * 0.01;
     float conf = flow.b;
@@ -188,11 +197,14 @@ vec4 ob_effect_main(vec2 uv) {
         if (curve == 1) spaced = sign(fk) * pow(abs(fk), 0.72) * 1.9;
         else if (curve == 2) spaced = fk * abs(fk) * 0.16;
         else if (curve == 3) spaced = sign(fk) * (exp(abs(fk) * 0.28) - 1.0);
-        float jit = (fx_hash(vec2(fk, seed)) - 0.5)
+        float jit = (fx_hash(floor(fx_px(uv)) + vec2(fk * 7.1, seed)) - 0.5)
                     * sampleJitter * 0.01;
-        vec2 off = fx_uv(vel * (spaced + jit));
-        vec4 s = k < 0 ? textureLod(aurea_history, uv - off, 0.0)
-                       : fx_src(uv - off);
+        // Backward: history IS frame -1 (echo -1 samples it directly);
+        // older echoes extrapolate from it. Forward: extrapolate source.
+        vec4 s = k < 0
+            ? textureLod(aurea_history,
+                         uv - fx_uv(vel * (spaced + jit + 1.0)), 0.0)
+            : fx_src(uv - fx_uv(vel * (spaced + jit)));
         float w = pow(stepDecay * 0.01, abs(fk)) * echoOpacity * 0.01;
         w = pow(max(w, 0.0), echoGamma)
             * mix(1.0, exp(-abs(fk) * 0.12), echoSoftness * 0.01);

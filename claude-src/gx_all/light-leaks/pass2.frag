@@ -319,46 +319,64 @@ vec4 v3_apply(vec4 q_r, vec4 q_o, vec2 q_uv) {
 }
 
 vec4 aurea_main(vec2 uv) {
+    // Composite the leak field as light over the plate (no double
+    // attenuation): screen/add of leak light, halation spread, chromatic
+    // fringe from field offsets, shadow lift / highlight burn interaction.
     vec4 q_orig = fx_straight(fx_src(uv));
     vec2 q_res = max(aurea.region.zw, vec2(1.0));
     float q_t = aurea.time.x;
-    vec4 q_leak = fx_straight(fx_blur_tex(fxa, uv, leakBlur, 16));
-    q_leak.a = smoothstep(leakThreshold * 0.01, leakThreshold * 0.01 + 0.55, q_leak.a)
-             * (0.35 + q_leak.a);
+    vec4 q_leak = fx_blur_tex(fxa, uv, leakBlur, 16);
+    float q_field = smoothstep(leakThreshold * 0.01,
+                               leakThreshold * 0.01 + 0.5, q_leak.a)
+                  * (0.3 + q_leak.a);
     float q_edgeD = min(min(uv.x, 1.0 - uv.x), min(uv.y, 1.0 - uv.y));
-    q_leak.a += exp(-q_edgeD * 9.0) * edgeGlow * 0.01 * 0.35;
-    // chromatic fringe: sample field offset per channel
-    vec2 q_fo = vec2(fringe, fringe * 0.4) / q_res;
-    float q_fr = fx_straight(textureLod(fxa, uv + q_fo, 0.0)).a;
-    float q_fb = fx_straight(textureLod(fxa, uv - q_fo, 0.0)).a;
-    vec3 q_leakRGB = q_leak.rgb * vec3(0.75 + q_fr * 0.5, 1.0, 0.75 + q_fb * 0.5);
-    float q_inten = q_leak.a;
-    // flicker: layered noise, never fully off unless pushed
-    float q_fl = fx_noise(vec2(q_t * flickerSpeed * 2.7, seed))
-               * 0.6 + fx_noise(vec2(q_t * flickerSpeed * 9.0, seed + 4.0)) * 0.4;
+    q_field += exp(-q_edgeD * 9.0) * edgeGlow * 0.01 * 0.4;
+    vec3 q_leakRGB = q_leak.rgb;
+    if (fringe > 0.01) {
+        vec2 q_fo = vec2(fringe, fringe * 0.4) / q_res;
+        q_leakRGB.r = fx_blur_tex(fxa, uv + q_fo, leakBlur, 8).r;
+        q_leakRGB.b = fx_blur_tex(fxa, uv - q_fo, leakBlur, 8).b;
+    }
+    float q_fl = fx_noise(vec2(q_t * flickerSpeed * 2.7, seed)) * 0.6
+               + fx_noise(vec2(q_t * flickerSpeed * 9.0, seed + 4.0)) * 0.4;
     float q_flick = 1.0 - flicker * 0.01 * (1.0 - q_fl) * 0.85;
     float q_pulse = 1.0 + pulseAmt * 0.01 * sin(q_t * pulseSpeed * 6.2831);
-    q_inten *= q_flick * q_pulse;
+    float q_inten = q_field * q_flick * q_pulse;
     q_leakRGB = gx_sat(q_leakRGB, saturation * 0.01);
     q_leakRGB = gx_hue(q_leakRGB, hueDrift * q_t + colorCycle * q_t * 36.0);
-    q_leakRGB = mix(q_leakRGB, hueColor.rgb * (0.35 + q_inten),
-                    hueIntensity * 0.01 * clamp(q_inten, 0.0, 1.0));
-    q_leakRGB *= brightness * 0.01;
-    // halation: soft red-ish spread of the leak itself
-    vec4 q_halo = fx_straight(fx_blur_tex(fxa, uv, 42.0, 20));
-    q_leakRGB += q_halo.rgb * vec3(1.0, 0.45, 0.3) * halation * 0.01 * 0.5;
-    float q_amt = clamp(q_inten * leakOpacity * 0.01, 0.0, 1.0);
-    vec3 q_top = q_orig.rgb + q_leakRGB * q_inten;
-    vec3 q_blended = fx_blend(q_orig.rgb, q_top, gx_blend_mode(blendMode));
-    vec3 q_rgb = mix(q_orig.rgb, q_blended, q_amt);
-    // shadow lift + highlight burn interaction with the plate
+    q_leakRGB = mix(q_leakRGB, hueColor.rgb * q_field,
+                    hueIntensity * 0.01 * clamp(q_field, 0.0, 1.0));
+    q_leakRGB *= brightness * 0.01 * q_flick * q_pulse;
+    // Halation: two-scale warm spread of the leak itself.
+    vec3 q_halo = fx_blur_tex(fxa, uv, 42.0, 16).rgb * 0.7
+                + fx_blur_tex(fxa, uv, 120.0, 16).rgb * 0.55;
+    q_leakRGB += q_halo * vec3(1.0, 0.45, 0.3) * halation * 0.01 * 0.8;
+    vec3 q_light = q_leakRGB * leakOpacity * 0.01 * 1.35;
+    q_light = q_light / (1.0 + max(q_light - 0.95, vec3(0.0)) * 0.3);
+    vec3 q_rgb;
+    int q_bm = int(floor(blendMode + 0.5));
+    if (q_bm == 0) {
+        q_rgb = mix(q_orig.rgb, q_orig.rgb + q_light,
+                    clamp(q_inten * leakOpacity * 0.01, 0.0, 1.0));
+    } else {
+        q_rgb = fx_blend(q_orig.rgb, q_light, gx_blend_mode(blendMode));
+        if (q_bm == 1 || q_bm == 2 || q_bm == 5)
+            q_rgb = q_orig.rgb + q_light
+                  - (q_bm == 2 ? q_orig.rgb * clamp(q_light, 0.0, 1.0) : vec3(0.0));
+    }
     float q_luma = fx_luma(q_orig.rgb);
-    q_rgb += q_leakRGB * (1.0 - q_luma) * shadowLift * 0.01 * q_amt * 0.35;
-    q_rgb += q_leakRGB * smoothstep(0.45, 1.0, q_luma) * highlightBurn * 0.01 * q_amt;
+    q_rgb += q_light * (1.0 - clamp(q_luma, 0.0, 1.0))
+           * shadowLift * 0.01 * 0.45;
+    q_rgb += q_light * smoothstep(0.45, 1.0, q_luma)
+           * highlightBurn * 0.01 * 0.7;
+    q_rgb = q_rgb / (1.0 + max(q_rgb - 0.95, vec3(0.0)) * 0.3);
     if (grainAmt > 0.1) {
         float q_g = fx_hash(floor(uv * q_res) + floor(aurea.time.y) * 0.61 + seed) - 0.5;
-        q_rgb += q_g * grainAmt * 0.01 * 0.14 * (0.4 + q_amt);
+        q_rgb += q_g * grainAmt * 0.01 * 0.14
+               * (0.4 + clamp(q_inten, 0.0, 1.0));
     }
-    float q_a = clamp(q_orig.a + q_amt * 0.5, 0.0, 1.0);
-    return fx_out(gx_finish(v3_apply(vec4(max(q_rgb, vec3(0.0)), q_a), q_orig, uv), q_orig, uv));
+    float q_a = clamp(q_orig.a + clamp(q_inten, 0.0, 1.0)
+                      * leakOpacity * 0.01 * 0.5, 0.0, 1.0);
+    return fx_out(gx_finish(v3_apply(vec4(max(q_rgb, vec3(0.0)), q_a),
+                                     q_orig, uv), q_orig, uv));
 }

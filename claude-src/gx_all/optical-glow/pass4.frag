@@ -332,67 +332,23 @@ vec3 ga_turb(vec3 q_p, float q_t, float q_seed) {
         sin(q_p.x * 0.012 + q_t * 1.1 + q_seed * 2.3) + 0.5 * sin(q_p.y * 0.021 - q_t * 1.5));
 }
 
-vec4 aurea_main(vec2 q_uv) {
-    vec4 q_orig = fx_straight(fx_src(q_uv));
-    vec4 q_small = textureLod(fxb, q_uv, 0.0);
-    vec4 q_wide = textureLod(fxc, q_uv, 0.0);
-    vec3 q_glow = q_small.rgb * 0.85 + q_wide.rgb * tailAmount * 0.014;
-    // radiate: radial smear of the wide bloom away from centre
-    if (radiate > 0.5) {
-        vec2 q_dir = (q_uv - radiateCenter) * vec2(ga_aspect(), 1.0);
-        vec3 q_rad = vec3(0.0);
-        for (int q_i = 0; q_i < 10; ++q_i) {
-            float q_t = float(q_i) / 10.0;
-            q_rad += textureLod(fxc, q_uv - q_dir * q_t * 0.22, 0.0).rgb;
-        }
-        q_glow += q_rad * 0.1 * radiate * 0.012;
-    }
-    float q_gl = fx_luma(q_glow);
-    vec3 q_tinted = q_glow * mix(outerTint.rgb, innerTint.rgb,
-                                 clamp(q_gl * 1.8, 0.0, 1.0)) * 1.7;
-    q_glow = mix(q_glow, q_tinted, tintAmount * 0.01);
-    q_glow = gx_sat(q_glow, 1.0 + vibrance * 0.01);
-    if (colorizeAmount > 0.5)
-        q_glow = mix(q_glow, colorize.rgb * fx_luma(q_glow) * 2.2,
-                     colorizeAmount * 0.01);
-    if (halation > 0.5)
-        q_glow += halationColor.rgb * fx_luma(q_wide.rgb) * halation * 0.008;
 
-    {
-        q_glow *= vec3(amountRed, amountGreen, amountBlue) * 0.01;
-        q_glow *= vec3(pow(0.92, falloffRed * 0.01 - 1.0),
-                       pow(0.92, falloffGreen * 0.01 - 1.0),
-                       pow(0.92, falloffBlue * 0.01 - 1.0));
-        q_glow += q_small.rgb * innerAmount * 0.004 * (innerSize * 0.01)
-                + q_wide.rgb * outerAmount * 0.004 * (outerSize * 0.005);
-        q_glow = gx_sat(q_glow, saturation * 0.01);
-        q_glow = gx_contrast(q_glow, contrast * 0.01);
-        if (glowColorAmount > 0.5)
-            q_glow = mix(q_glow, glowColor.rgb * fx_luma(q_glow) * 2.2, glowColorAmount * 0.01);
-        q_glow = gx_hue(q_glow, radiateAngle * radiate * 0.002);
-        q_glow *= exp(-length(q_uv - radiateCenter) * radiateFalloff * 0.006 * radiate * 0.01);
-        if (halation > 0.5)
-            q_glow += halationColor.rgb * smoothstep(halationThreshold, halationThreshold + 0.6,
-                      fx_luma(q_wide.rgb)) * halation * 0.004 * halationSize * 0.01;
-        if (alphaUnmult > 0.5) q_glow *= 1.18;
-        q_glow *= (0.8 + float(qualityLevels) * 0.07) * opacityBoost * 0.01;
-        q_glow *= 1.0 - flickerAmount * 0.01
-                * (0.5 + 0.5 * sin(aurea.time.x * flickerSpeed * 6.2831853 + seed));
-        q_glow *= 1.0 - edgeFade * 0.004 * clamp(length(q_uv - 0.5) * 1.7, 0.0, 1.0);
+vec4 aurea_main(vec2 uv) {
+    float q_sigma = glowSize * 0.166 * (uniformSize > 0.5 ? 1.0 : sizeY * 0.01) * (dimensions > 0.5 && dimensions < 1.5 && 0 == 0 ? 0.03 : dimensions > 1.5 && 0 == 1 ? 0.03 : 1.0);
+    if (q_sigma < 0.30) return textureLod(fxc, uv, 0.0);
+    vec2 q_dir = vec2(0 == 1 ? 1.0 : 0.0, 0 == 1 ? 0.0 : 1.0);
+    int q_half = quality < 0.5 ? 4 : quality < 1.5 ? 6 : quality < 2.5 ? 8 : 10;
+    float q_tail = clamp(0.30 * falloff * 0.01, 0.02, 0.65);
+    vec4 q_sum = vec4(0.0);
+    float q_ws = 0.0;
+    for (int q_i = -10; q_i <= 10; ++q_i) {
+        if (q_i < -q_half || q_i > q_half) continue;
+        float q_t = float(q_i) / float(q_half) * 2.0;
+        float q_w = exp(-0.5 * q_t * q_t) + q_tail * exp(-1.45 * abs(q_t));
+        float q_off = q_t * q_sigma;
+        
+        q_sum += (textureLod(fxc, uv + fx_uv(q_dir * q_off), 0.0)) * q_w;
+        q_ws += q_w;
     }
-    q_glow *= amount * 0.016;
-    // highlight rolloff: soft-clip HDR core back toward 1
-    float q_roll = highlightRolloff * 0.01;
-    q_glow = mix(q_glow, q_glow / (1.0 + q_glow * 0.55), q_roll);
-    if (dither > 0.5)
-        q_glow += (fx_hash(floor(fx_px(q_uv)) + seed) - 0.5) * dither * 0.0004;
-    vec3 q_withGlow = fx_blend(q_orig.rgb, q_orig.rgb + q_glow, gx_blend_mode(blendMode));
-    vec3 q_resRgb = mix(q_withGlow, q_glow, glowOnly * 0.01);
-    float q_glowA = clamp(max(q_small.a, q_wide.a) * amount * 0.012, 0.0, 1.0);
-    float q_a = alphaMode > 0.5 && alphaMode < 1.5 ? q_orig.a
-              : clamp(q_orig.a + q_glowA * (1.0 - q_orig.a), 0.0, 1.0);
-    q_a = mix(q_a, q_glowA, glowOnly * 0.01);
-    vec4 q_res = vec4(mix(q_orig.rgb, q_resRgb, effectOpacity * 0.01),
-                      mix(q_orig.a, q_a, effectOpacity * 0.01));
-    return fx_out(gx_finish(q_res, q_orig, q_uv));
+    return q_sum / max(q_ws, 1e-5);
 }

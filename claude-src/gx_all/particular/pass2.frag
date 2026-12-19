@@ -342,11 +342,11 @@ vec4 aurea_main(vec2 q_uv) {
     int q_etype = int(floor(emitterType + 0.5));
     int q_dmode = int(floor(directionMode + 0.5));
     int q_behav = int(floor(emitterBehavior + 0.5));
-    for (int q_i = 0; q_i < 56; ++q_i) {
-        float q_id = float(q_i + 56) + seed * 131.7;
-        float q_active = clamp(particlesPerSec / 420.0, 0.0, 1.6);
+    for (int q_i = 0; q_i < 512; ++q_i) {  // 512/pass x 3 passes = 1536 analytic particles
+        float q_id = float(q_i + 512) + seed * 131.7;
+        float q_active = clamp(particlesPerSec * lifeSec / 1536.0, 0.0, 1.0); // alive = pps*life, capped at 1536
         if (ga_h(q_id + 5.1) > q_active) continue;
-        bool q_aux = (56 >= 112) && (q_i >= 30) && (auxEmit > 0.5);
+        bool q_aux = (512 >= 1024) && (q_i >= 274) && (auxEmit > 0.5);
         vec3 q_r = ga_r3(q_id);
         vec3 q_r2 = ga_r3(q_id + 91.3);
         float q_life = lifeSec * (1.0 - lifeRandom * 0.01 * q_r.x);
@@ -366,9 +366,14 @@ vec4 aurea_main(vec2 q_uv) {
             vec3 q_d = normalize(q_r2 * 2.0 - 1.0 + vec3(0.001));
             q_org = q_d * pow(q_r.x, 0.333) * emitterSizeX * 0.5;
         } else if (q_etype == 3) {
-            float q_gx = mod(float(q_i + 56), 12.0) / 11.0 - 0.5;
-            float q_gy = floor(float(q_i + 56) / 12.0) / 11.0 - 0.5;
-            q_org = vec3(q_gx * emitterSizeX, q_gy * emitterSizeY, (q_r.z - 0.5) * emitterSizeZ);
+            float q_gnx = max(float(gridParticlesX), 1.0);
+            float q_gny = max(float(gridParticlesY), 1.0);
+            float q_gidx = float(q_i + 512);
+            float q_gx = mod(q_gidx, q_gnx) / max(q_gnx - 1.0, 1.0) - 0.5;
+            float q_gy = mod(floor(q_gidx / q_gnx), q_gny) / max(q_gny - 1.0, 1.0) - 0.5;
+            float q_gz = floor(q_gidx / (q_gnx * q_gny));
+            q_org = vec3(q_gx * emitterSizeX, q_gy * emitterSizeY,
+                         (fract(q_gz * 0.6180339 + q_r.z * 0.3) - 0.5) * emitterSizeZ);
         } else if (q_etype == 4 && emitterLayer_connected) {
             vec2 q_luv = q_r2.xy;
             vec4 q_lc = textureLod(emitterLayer, q_luv, 0.0);
@@ -431,6 +436,15 @@ vec4 aurea_main(vec2 q_uv) {
         vec3 q_col = ga_grad(colorBirth.rgb, colorMid.rgb, colorDeath.rgb, q_lt);
         q_col = gx_hue(q_col, (q_r2.x - 0.5) * 45.0);
         if (q_aux) q_col = mix(q_col, auxColor.rgb, 0.65);
+        if (q_op < 0.002) continue;
+        // early distance cull before the expensive v3/fbm block; margin covers
+        // v3 displacement (turb/spin/velocity-dist/world offset/rotations)
+        float q_cullR = q_size * 3.0 + (80.0 + turbAffectPos * 0.9
+            + abs(spinAmplitude) + abs(velocity) * 0.28
+            + length(vec2(worldOffsetX, worldOffsetY))
+            + (abs(emitterRotX) + abs(emitterRotY) + abs(emitterRotZ)
+               + abs(worldRotX) + abs(worldRotZ)) * 6.0) * q_s;
+        if (length(q_px - q_center) > q_cullR) continue;
 
         // ---- v3 original controls (functional mapping) ----
         {
@@ -562,10 +576,18 @@ vec4 aurea_main(vec2 q_uv) {
             }
         }
         // screen-space velocity for streaks / motion blur
+        q_persp = (camZoom * 0.01) * 1400.0 / max(1400.0 + q_pos.z, 120.0);
+        q_center = emitterPos * aurea.region.zw + q_pos.xy * q_s * q_persp;
         vec2 q_svel = q_v0.xy * q_s * q_persp;
         q_svel.y += gravity * q_age * q_s * q_persp;
         vec2 q_d = q_px - q_center;
         float q_dist = length(q_d);
+        float q_rad = max(q_size, 0.6);
+        float q_extent = q_type == 3
+            ? q_rad * 3.0 + length(q_svel) * (0.04 + streakLength * 0.0012)
+            : q_type == 2 ? q_rad * 4.0
+            : q_type == 4 ? q_rad * 2.0 : q_rad * 3.0;
+        if (q_dist > q_extent) continue;  // cull before sprite math
         float q_shape = 0.0;
         if (q_type == 3) {
             float q_tt;
@@ -593,17 +615,36 @@ vec4 aurea_main(vec2 q_uv) {
             if (q_rr > 1.0) continue;
             float q_nz = sqrt(max(1.0 - q_rr * q_rr, 0.0));
             q_col *= 0.35 + 0.85 * q_nz;
-            q_shape = smoothstep(1.0, 0.9, q_rr);
+            q_shape = smoothstep(1.0, 0.9, q_rr)
+                    + exp(-q_rr * q_rr * 0.8) * 0.22 * (0.4 + glowAmount * 0.01);
         } else {
-            q_shape = exp(-q_dist * q_dist / max(q_size * q_size, 0.4));
-            q_col *= 1.0 + glowAmount * 0.012 * exp(-q_dist / max(q_size * 2.6, 1.0));
+            // hot core + soft glow halo + bokeh disc with bright rim
+            float q_rr2 = q_dist / q_rad;
+            float q_core = exp(-q_rr2 * q_rr2 * 5.5);
+            float q_halo = exp(-q_rr2 * q_rr2 * 0.55);
+            float q_bokeh = smoothstep(1.15, 0.95, q_rr2)
+                          * (0.30 + 0.70 * smoothstep(0.45, 1.0, q_rr2));
+            q_shape = q_core * 1.55 + q_halo * (0.38 + glowAmount * 0.006)
+                    + q_bokeh * 0.38 * (0.4 + aperture * 0.01);
+            float q_hot = max(q_col.r, max(q_col.g, q_col.b));
+            q_col = mix(q_col, vec3(1.0, 0.98, 0.94) * q_hot, q_core * 0.55);
+            q_col *= 1.0 + glowAmount * 0.012 * q_halo;
         }
         float q_a = clamp(q_shape * q_op * effectOpacity * 0.01, 0.0, 1.0);
         if (q_a < 0.0015) continue;
+        // additive over source for Add/Screen; premultiplied over otherwise
         vec3 q_under = q_acc.rgb / max(q_acc.a, 1e-4);
-        vec3 q_blended = fx_blend(q_under, q_col, gx_blend_mode(transferMode));
-        q_acc.rgb += q_blended * q_a;
-        q_acc.a = clamp(q_acc.a + q_a, 0.0, 1.0);
+        int q_tm = int(floor(transferMode + 0.5));
+        if (q_tm == 1) {
+            q_acc.rgb += q_col * q_a;
+        } else if (q_tm == 2) {
+            q_acc.rgb += q_col * (1.0 - clamp(q_under, 0.0, 1.0)) * q_a;
+        } else {
+            vec3 q_blended = fx_blend(q_under, q_col, gx_blend_mode(transferMode));
+            float q_na = clamp(q_acc.a + q_a * (1.0 - q_acc.a), 0.0, 1.0);
+            q_acc.rgb = mix(q_acc.rgb, q_blended * q_na, q_a);
+        }
+        q_acc.a = clamp(q_acc.a + q_a * (1.0 - q_acc.a), 0.0, 1.0);
     }
     return q_acc;
 }
