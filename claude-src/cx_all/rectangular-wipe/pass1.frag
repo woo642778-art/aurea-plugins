@@ -235,7 +235,7 @@ float cx_rbox(vec2 p, vec2 b, float r) {
 vec4 cx_core(vec2 uv) {
     float t = cx_time();
     float p = percentDone / 100.0;
-    if (animateAuto > 0.5) p = clamp(aurea.time.x / max(autoDuration, 0.05), 0.0, 1.0);
+    if (animateAuto > 0.5 || animationMode > 0.5 && animationMode < 1.5) p = clamp(aurea.time.x / max(autoDuration, 0.05), 0.0, 1.0);
     if (reverse > 0.5) p = 1.0 - p;
     int ez = int(floor(easing + 0.5));
     if (ez == 1) p = p * p * (3.0 - 2.0 * p);
@@ -244,7 +244,7 @@ vec4 cx_core(vec2 uv) {
     vec2 px = fx_px(uv);
     vec2 ctr = fx_px(center);
     vec2 local = fx_rot(px - ctr, -rotation);
-    float aspect = aurea.region.z / max(aurea.region.w, 1.0);
+    float cx_aspect = aurea.region.z / max(aurea.region.w, 1.0);
     vec2 halfSize = aurea.region.zw * 0.5 * mix(vec2(widthScale, heightScale) / 100.0, vec2(1.0), aspectLock / 100.0);
     float grow = mix(-0.25, 1.45, p) + (midpoint / 100.0 - 0.5) * 0.2;
     float sdf = cx_rbox(local, halfSize * grow, cornerRadius * clamp(grow, 0.05, 1.2));
@@ -277,4 +277,276 @@ vec4 cx_core(vec2 uv) {
     vec3 blended = fx_blend(orig.rgb, max(col, vec3(0.0)), blendMode);
     return vec4(mix(orig.rgb, blended, blendAmt / 100.0), mix(orig.a, alpha, blendAmt / 100.0));
 }
-vec4 aurea_main(vec2 uv) { return cx_finish(uv, cx_core(uv)); }
+vec4 v3_core_main(vec2 uv) { return cx_finish(uv, cx_core(uv)); }
+
+// ===== V3 BEGIN (tools/batches/cx_v3_g0.py) =====
+float v3_hue_w(float v3_h, float v3_c, float v3_w) {
+    float v3_d = abs(fract(v3_h - v3_c + 0.5) - 0.5);
+    return 1.0 - smoothstep(v3_w * 0.5, v3_w, v3_d);
+}
+vec3 v3_sat(vec3 v3_c, float v3_a) {
+    float v3_l = fx_luma(v3_c);
+    return max(mix(vec3(v3_l), v3_c, v3_a), vec3(0.0));
+}
+vec3 v3_hue_shift(vec3 v3_c, float v3_rad) {
+    vec3 v3_h = fx_rgb2hsv(max(v3_c, vec3(0.0)));
+    v3_h.x = fract(v3_h.x + v3_rad / 6.2831853);
+    return fx_hsv2rgb(v3_h);
+}
+float v3_chan(vec4 v3_c, float v3_mode) {
+    int v3_m = int(floor(v3_mode + 0.5));
+    if (v3_m == 1) return v3_c.r; if (v3_m == 2) return v3_c.g;
+    if (v3_m == 3) return v3_c.b; if (v3_m == 4) return v3_c.a;
+    return fx_luma(v3_c.rgb);
+}
+
+float v3_matte_at(vec2 v3_uv) {
+    vec4 v3_s = fx_straight(fx_src(v3_uv));
+    int v3_m = int(floor(matteMode + 0.5));
+    float v3_v = 1.0;
+    if (v3_m == 1) v3_v = fx_luma(v3_s.rgb);
+    else if (v3_m == 2) v3_v = v3_s.a;
+    else if (v3_m == 3) {
+        vec3 v3_h = fx_rgb2hsv(max(v3_s.rgb, vec3(0.0)));
+        vec3 v3_k = fx_rgb2hsv(max(matteColor.rgb, vec3(0.0)));
+        float v3_dh = abs(fract(v3_h.x - v3_k.x + 0.5) - 0.5) * 2.0;
+        v3_v = 1.0 - clamp(v3_dh * 1.6 + abs(v3_h.y - v3_k.y) * 0.8
+                            + abs(v3_h.z - v3_k.z) * 0.35, 0.0, 1.0);
+    }
+    else if (v3_m == 4) {
+        vec2 v3_dir = fx_dir(matteAngle);
+        v3_v = dot(v3_uv - matteCenter, v3_dir) + 0.5;
+    }
+    else if (v3_m == 5) {
+        vec2 v3_d = (v3_uv - matteCenter)
+            * vec2(aurea.region.z / max(aurea.region.w, 1.0), 1.0);
+        v3_v = 1.0 - length(v3_d) / max(matteRadius / 100.0, 0.01);
+    }
+    else if (v3_m == 6) v3_v = fx_rgb2hsv(max(v3_s.rgb, vec3(0.0))).y;
+    else if (v3_m == 7) {
+        vec3 v3_h = fx_rgb2hsv(max(v3_s.rgb, vec3(0.0)));
+        vec3 v3_k = fx_rgb2hsv(max(matteColor.rgb, vec3(0.0)));
+        v3_v = v3_hue_w(v3_h.x, v3_k.x, 0.34) * smoothstep(0.04, 0.3, v3_h.y);
+    }
+    float v3_lo = min(matteFrom, matteTo) / 100.0;
+    float v3_hi = max(matteFrom, matteTo) / 100.0;
+    float v3_soft = max(matteSoft / 100.0, 0.001);
+    float v3_r = smoothstep(v3_lo - v3_soft, v3_lo + v3_soft, v3_v)
+               * (1.0 - smoothstep(v3_hi - v3_soft, v3_hi + v3_soft, v3_v));
+    if (matteMode < 0.5) v3_r = 1.0;
+    return matteInvert > 0.5 ? 1.0 - v3_r : v3_r;
+}
+
+vec4 aurea_main(vec2 uv) {
+    float v3_t = aurea.time.x;
+    vec2 v3_tuv = uv;
+    if (showXform > 0.5) {
+        int v3_mir = int(floor(xformMirror + 0.5));
+        if (v3_mir == 1 || v3_mir == 3) v3_tuv.x = 1.0 - v3_tuv.x;
+        if (v3_mir == 2 || v3_mir == 3) v3_tuv.y = 1.0 - v3_tuv.y;
+        if (v3_mir == 4) v3_tuv = abs(fract(v3_tuv) * 2.0 - 1.0);
+        vec2 v3_sc = vec2(xformScale * xformScaleX, xformScale * xformScaleY) / 10000.0;
+        v3_tuv = xformCenter + fx_rot(v3_tuv - xformCenter, -xformRotate)
+                 / max(v3_sc, vec2(0.01))
+                 - vec2(xformOffsetX, xformOffsetY) / 100.0;
+    }
+
+    vec4 v3_core = fx_straight(v3_core_main(v3_tuv));
+    vec4 v3_src = fx_straight(fx_src(uv));
+    vec3 v3_col = max(v3_core.rgb, vec3(0.0));
+    float v3_alpha = clamp(v3_core.a, 0.0, 1.0);
+
+    {   // Recompute wipe SDF (approx. core geometry) for borders/influence/
+        // texture/post/composite originals.
+        float v3_p = clamp(percentDone / 100.0, 0.0, 1.0);
+        if (animationMode < 0.5) v3_p = clamp(wipeWidth / 200.0, 0.0, 1.0);
+        float v3_ease = mix(easeIn, easeOut, v3_p) / 100.0;
+        v3_p = pow(v3_p, mix(1.6, 0.6, clamp(v3_ease, 0.0, 1.0)));
+        vec2 v3_px = fx_px(uv); vec2 v3_ctr = fx_px(center);
+        float v3_rot = rotation + radians(rotationRate) * aurea.time.x;
+        vec2 v3_local = fx_rot(v3_px - v3_ctr, -v3_rot);
+        float v3_asp = scaleAspectToImage > 0.5
+            ? aurea.region.z / max(aurea.region.w, 1.0) : aspect / 100.0;
+        vec2 v3_half = aurea.region.zw * 0.5
+            * vec2(v3_asp, 1.0) / max(v3_asp, 1.0)
+            * mix(-0.25, 1.45, v3_p);
+        if (distortion > 0.5)
+            v3_local *= 1.0 + 0.18 * length(v3_local) / max(aurea.region.w, 1.0);
+        if (gradientOn > 0.5)
+            v3_half *= 1.0 + dot(uv - 0.5, fx_dir(gradientAngle))
+                     * gradientAmount / 100.0;
+        vec2 v3_q = abs(v3_local) - v3_half;
+        float v3_sdf = length(max(v3_q, vec2(0.0)))
+                     + min(max(v3_q.x, v3_q.y), 0.0);
+        float v3_matte = smoothstep(feather, -feather, v3_sdf);
+        if (invert > 0.5) v3_matte = 1.0 - v3_matte;
+        // Influence
+        if (influenceMode > 0.5) {
+            vec4 v3_inf = influenceLayer_connected
+                ? fx_straight(textureLod(influenceLayer, uv, 0.0)) : v3_src;
+            if (infBlur > 0.5)
+                v3_inf = fx_straight(fx_blur_src(uv, infBlur, 16));
+            int v3_ic = int(floor(influenceChannel + 0.5));
+            float v3_iv = fx_luma(v3_inf.rgb);
+            if (v3_ic == 0) v3_iv = v3_inf.a;
+            else if (v3_ic == 2) v3_iv = v3_inf.r;
+            else if (v3_ic == 3) v3_iv = v3_inf.g;
+            else if (v3_ic == 4) v3_iv = v3_inf.b;
+            else if (v3_ic == 5) v3_iv = 1.0 - fx_luma(v3_inf.rgb);
+            else if (v3_ic == 6) v3_iv = 1.0 - v3_inf.a;
+            else if (v3_ic == 7) v3_iv = abs(fx_luma(v3_inf.rgb)
+                                           - fx_luma(v3_src.rgb));
+            else if (v3_ic == 8) v3_iv = max(fx_luma(v3_inf.rgb),
+                                             fx_luma(v3_src.rgb));
+            else if (v3_ic == 9) v3_iv = min(fx_luma(v3_inf.rgb),
+                                             fx_luma(v3_src.rgb));
+            float v3_k = smoothstep(infThreshold / 100.0 - infSoftness / 100.0,
+                                    infThreshold / 100.0 + infSoftness / 100.0,
+                                    v3_iv);
+            float v3_shift = (bidirectionalInfluence > 0.5 ? v3_k - 0.5 : v3_k)
+                           * influenceIntensity / 100.0;
+            if (influenceMode > 1.5) v3_col = vec3(v3_k);
+            else v3_col = mix(v3_col, v3_src.rgb, clamp(v3_shift, -1.0, 1.0)
+                              * 0.6 + infChoke / 400.0);
+        }
+        // Texture
+        if (textureMode > 0.5) {
+            float v3_ds = downsample > 0.5 ? 2.0 : 1.0;
+            vec2 v3_tp = floor(v3_px / v3_ds) * v3_ds;
+            float v3_frac = fx_fbm(v3_tp / max(fractalScale, 1.0)
+                + fractalMorphStart + aurea.time.x * fractalMorphRate / 100.0
+                + fx_dir(fractalFlowDirection) * aurea.time.x
+                  * fractalFlowRate / 100.0, 4);
+            if (fractalType > 1.5) v3_frac = abs(v3_frac * 2.0 - 1.0);
+            else if (fractalType > 0.5)
+                v3_frac = smoothstep(0.3, 0.7, v3_frac);
+            float v3_white = fx_hash(floor(v3_tp / max(noiseSoftness, 1.0))
+                + float(noiseSeed)
+                + floor(aurea.time.x * noiseMorphRate / 10.0) * 17.0);
+            float v3_tex = textureMode < 1.5
+                ? v3_frac * fractalIntensity / 100.0
+                : (textureMode < 2.5 ? v3_white * noiseIntensity / 100.0
+                   : (v3_frac * fractalIntensity + v3_white * noiseIntensity)
+                     / 200.0);
+            float v3_shift = (bidirectionalTextures > 0.5 ? v3_tex - 0.5
+                              : v3_tex) * textureIntensity / 100.0;
+            v3_col = mix(v3_col, v3_src.rgb, clamp(v3_shift, -1.0, 1.0) * 0.55);
+            v3_alpha = clamp(v3_alpha + v3_shift * 0.3, 0.0, 1.0);
+        }
+        // Borders 1-3
+        if (bordersOn > 0.5) {
+            float v3_mt = masterThickness / 100.0;
+            float v3_mo = masterOpacity / 100.0;
+            // border 1
+            if (border1On > 0.5) {
+                float v3_d = abs(v3_sdf - masterOffset - border1Offset);
+                float v3_w = max(border1Thickness * v3_mt, 0.1);
+                float v3_band = smoothstep(v3_w, v3_w * (1.0 - border1Softness / 100.0),
+                    v3_d + border1Balance * 0.05);
+                v3_col = mix(v3_col, border1Color.rgb,
+                             v3_band * border1Opacity / 100.0 * v3_mo);
+            }
+            if (border2On > 0.5) {
+                float v3_d = abs(v3_sdf - masterOffset - border2Offset);
+                float v3_w = max(border2Thickness * v3_mt, 0.1);
+                float v3_band = smoothstep(v3_w, v3_w * (1.0 - border2Softness / 100.0),
+                    v3_d + border2Balance * 0.05);
+                v3_col = mix(v3_col, border2Color.rgb,
+                             v3_band * border2Opacity / 100.0 * v3_mo);
+            }
+            if (border3On > 0.5) {
+                float v3_d = abs(v3_sdf - masterOffset - border3Offset);
+                float v3_w = max(border3Thickness * v3_mt, 0.1);
+                float v3_band = smoothstep(v3_w, v3_w * (1.0 - border3Softness / 100.0),
+                    v3_d + border3Balance * 0.05);
+                v3_col = mix(v3_col, border3Color.rgb,
+                             v3_band * border3Opacity / 100.0 * v3_mo);
+            }
+        }
+        // Post + composite + output
+        float v3_edge = smoothstep(feather + 40.0, 0.0, abs(v3_sdf));
+        v3_col = (v3_col - 0.18) * (1.0 + blendContrast / 100.0 * v3_edge)
+               + 0.18 + blendBrightness / 100.0 * 0.2 * v3_edge;
+        v3_alpha = pow(clamp(v3_alpha, 0.0, 1.0), 1.0 / max(postGamma, 0.05));
+        v3_alpha = clamp(v3_alpha + alphaOffset / 255.0
+                         - postChoke / 400.0, 0.0, 1.0);
+        if (postBlur > 0.5) {
+            vec2 v3_o = fx_uv(vec2(postBlur));
+            float v3_a = v3_alpha
+                + fx_straight(v3_core_main(uv + vec2(v3_o.x, 0.0))).a
+                + fx_straight(v3_core_main(uv - vec2(v3_o.x, 0.0))).a
+                + fx_straight(v3_core_main(uv + vec2(0.0, v3_o.y))).a
+                + fx_straight(v3_core_main(uv - vec2(0.0, v3_o.y))).a;
+            v3_alpha = clamp(v3_a / 5.0, 0.0, 1.0);
+        }
+        int v3_om = int(floor(outputMode + 0.5));
+        if (v3_om == 1) { v3_col = vec3(v3_matte); v3_alpha = 1.0; }
+        else if (v3_om == 2) v3_alpha = v3_matte;
+        else if (v3_om == 3) v3_alpha = 1.0 - (1.0 - v3_alpha) * (1.0 - v3_matte);
+        else if (v3_om == 4) v3_alpha = clamp(v3_src.a - v3_matte, 0.0, 1.0);
+        else if (v3_om == 5 || v3_om == 6) {
+            vec2 v3_zuv = center + (uv - center)
+                / max(mix(0.2, 1.4, v3_p), 0.05)
+                * (v3_om == 6 ? vec2(1.0, aspect / 100.0) : vec2(1.0));
+            v3_col = fx_straight(fx_src(v3_zuv)).rgb;
+        }
+        else if (v3_om == 7) {
+            float v3_band = smoothstep(30.0, 0.0, abs(v3_sdf));
+            v3_col *= v3_band; v3_alpha *= v3_band;
+        }
+        else if (v3_om == 8) {
+            float v3_band = smoothstep(30.0, 0.0, abs(v3_sdf));
+            v3_col = mix(v3_src.rgb, v3_col, v3_band);
+        }
+        if (viewEaseCurve > 0.5) {
+            float v3_curve = pow(v3_p, mix(2.0, 0.5, v3_ease * 0.5));
+            float v3_line = 1.0 - smoothstep(0.0, 0.012,
+                abs(uv.y - (1.0 - v3_curve)) * step(abs(uv.x - v3_p), 0.004));
+            v3_col = mix(v3_col, vec3(0.2, 1.0, 0.4), (1.0 - v3_line) * 0.8);
+        }
+    }
+    if (showMatte > 0.5) {
+        float v3_m = v3_matte_at(uv);
+        if (matteBlurAmt > 0.5) {
+            vec2 v3_o = fx_uv(vec2(matteBlurAmt));
+            v3_m = (v3_m + v3_matte_at(uv + vec2(v3_o.x, 0.0))
+                    + v3_matte_at(uv - vec2(v3_o.x, 0.0))
+                    + v3_matte_at(uv + vec2(0.0, v3_o.y))
+                    + v3_matte_at(uv - vec2(0.0, v3_o.y))) / 5.0;
+        }
+        v3_col = mix(v3_src.rgb, v3_col, clamp(v3_m, 0.0, 1.0));
+        v3_alpha = mix(v3_src.a, v3_alpha, clamp(v3_m, 0.0, 1.0));
+    }
+    if (showGrade > 0.5) {
+        v3_col = pow(max(v3_col, vec3(0.0)),
+                     vec3(1.0 / max(gammaR, 0.05), 1.0 / max(gammaG, 0.05),
+                          1.0 / max(gammaB, 0.05)));
+        v3_col = v3_col * vec3(gainR, gainG, gainB) / 100.0
+               + vec3(liftR, liftG, liftB) / 400.0
+                 * (1.0 - clamp(v3_col, 0.0, 1.0));
+        v3_col = max(v3_col, vec3(0.0));
+    }
+    if (showOutput > 0.5) {
+        v3_col *= exp2(outExposure);
+        if (outSoftClip > 0.01) {
+            float v3_k = outSoftClip / 100.0;
+            v3_col = mix(v3_col, v3_col / (v3_col + 0.35) * 1.35, v3_k);
+        }
+        if (outPosterize > 1.5) {
+            float v3_n = outPosterize;
+            v3_col = floor(clamp(v3_col, 0.0, 1.0) * (v3_n - 1.0) + 0.5)
+                   / (v3_n - 1.0);
+        }
+        if (outDither > 0.01) {
+            vec2 v3_gp = floor(fx_px(uv) / max(outDitherSize, 0.5));
+            float v3_evo = 0.0;
+            v3_col += (fx_hash(v3_gp + v3_evo * 13.7) - 0.5)
+                    * (outDither / 100.0) * 0.12;
+        }
+        vec3 v3_bl = fx_blend(v3_src.rgb, max(v3_col, vec3(0.0)), outBlendMode);
+        v3_col = mix(v3_col, v3_bl, clamp(outBlendAmt / 100.0, 0.0, 1.0));
+        v3_alpha = clamp(v3_alpha * outAlpha / 100.0, 0.0, 1.0);
+    }
+    return fx_out(vec4(max(v3_col, vec3(0.0)), clamp(v3_alpha, 0.0, 1.0)));
+}
+// ===== V3 END =====

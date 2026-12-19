@@ -148,31 +148,74 @@ vec3 sx_tone(vec3 q_c, float q_black, float q_white, float q_gamma) {
     return pow(q_v, vec3(1.0 / max(q_gamma, 0.05)));
 }
 
+
+
+
+
+
+
+
+
+// V3 core: skin-matte isolation + 5-level detail smoothing (own maths).
 vec4 sx_core(vec2 uv) {
     float t = aurea.time.x * animSpeed + timePhase;
-    vec2 asp = vec2(aurea.region.z / max(aurea.region.w,1.0), 1.0);
+    vec2 asp = vec2(aurea.region.z / max(aurea.region.w, 1.0), 1.0);
     vec2 pc = (uv - centerPt) * asp;
     vec4 src = sx_srcS(uv);
     float lum = sx_lum(src.rgb);
-
-    vec4 bl = fx_straight(fx_blur_src(uv, radius*s1, 32));
+    // Skin isolation matte: warm-hue / moderate-saturation colour key.
+    vec3 hsv = fx_rgb2hsv(max(src.rgb, vec3(0.0)));
+    float hueD = abs(fract(hsv.x - 0.065 + 0.5) - 0.5) * 2.0;
+    float skin = (1.0 - smoothstep(0.05, 0.22, hueD))
+               * smoothstep(0.06, 0.28, hsv.y)
+               * (1.0 - smoothstep(0.55, 0.9, hsv.y))
+               * smoothstep(0.05, 0.3, hsv.z);
     float e = sx_edge(uv, 2.0);
-    float keep = smoothstep(threshold, threshold+softness, e*3.0);
-    vec3 c = mix(bl.rgb, src.rgb, clamp(keep*s2 + (1.0-s3), 0.0, 1.0));
-    c += (src.rgb - bl.rgb) * s4;
-    c = sx_hsvAdj(max(c,vec3(0.0)), s7, s8) * s5 + s6*0.03;
-    c = mix(c, colorA.rgb*sx_lum(c), clamp(s9,0.0,1.0)*smoothstep(0.7,1.0,lum));
-    c += colorB.rgb * glowAmt * s10 * 0.05;
-    c += (fx_noise(fx_px(uv)*0.08*scaleAmt+seed)-0.5)*noiseAmt*0.06;
-    vec4 q = vec4(max(c,vec3(0.0)), src.a);
+    skin *= 1.0 - smoothstep(threshold, threshold + softness, e * 3.0) * s2;
+    float master = clamp(masterAmount / 100.0, 0.0, 2.0) * clamp(s3, 0.0, 1.0);
+    float ds = max(detailScale / 100.0, 0.05) * s1;
+    vec3 c = src.rgb;
+    float levels = detailsLevel + 1.0;
+    float wts[5];
+    wts[0] = smoothSmallest; wts[1] = smoothSmall; wts[2] = smoothMedium;
+    wts[3] = smoothLarge; wts[4] = smoothLargest;
+    for (int i = 0; i < 5; ++i) {
+        if (float(i) >= levels) break;
+        float r = radius * 0.08 * ds * pow(2.0, float(i)) + 1.0;
+        vec3 bl = fx_straight(fx_blur_src(uv, r, 24)).rgb;
+        float w = clamp(wts[i] / 100.0, 0.0, 1.0) * master * skin;
+        c = mix(c, bl, clamp(w, 0.0, 0.92));
+    }
+    // Preserve contrast: restore source local luma contrast.
+    vec3 wide = fx_straight(fx_blur_src(uv, radius * 0.6 * ds + 2.0, 24)).rgb;
+    float pcAmt = preserveContrast / 100.0;
+    c += (src.rgb - wide) * pcAmt * skin * 0.7;
+    c += (src.rgb - wide) * s4 * 0.5;
+    // Colour correction group (optionally confined to skin mask).
+    if (colorCorrectionOn > 0.5) {
+        vec3 cc = c * (1.0 + ccBrightness / 100.0);
+        cc = (cc - 0.18) * (1.0 + ccContrast / 100.0) + 0.18;
+        cc = sx_hsvAdj(max(cc, vec3(0.0)), 0.0, 1.0 + ccSaturation / 100.0);
+        c = mix(c, cc, useMask > 0.5 ? skin : 1.0);
+    }
+    c = sx_hsvAdj(max(c, vec3(0.0)), radians(s7), s8) * s5 + s6 * 0.03;
+    c = mix(c, colorA.rgb * sx_lum(c), clamp(s9, 0.0, 1.0)
+            * smoothstep(0.7, 1.0, lum) * 0.6);
+    c += colorB.rgb * glowAmt * s10 * 0.03;
+    vec4 q = vec4(max(c, vec3(0.0)), src.a);
+    q.rgb = mix(q.rgb, src.rgb, clamp(mixOriginal / 100.0, 0.0, 1.0));
 
     q.rgb += mix(colorB.rgb, colorA.rgb, lum) * glowAmt * softness * 0.04;
-    if (invertAmt > 0.5) q.rgb = mix(q.rgb, vec3(1.0) - clamp(q.rgb,0.0,1.0), 0.85);
+    q.rgb += (fx_noise(fx_px(uv) * 0.08 * scaleAmt + seed + t * 0.7) - 0.5)
+           * noiseAmt * 0.05;
+    if (invertAmt > 0.5) q.rgb = mix(q.rgb, vec3(1.0) - clamp(q.rgb, 0.0, 1.0), 0.85);
     if (modeSel > 2.5) q.rgb = mix(q.rgb, vec3(sx_lum(q.rgb)), 0.7);
     else if (modeSel > 1.5) q.rgb = mix(q.rgb, q.rgb.bgr, 0.55);
-    else if (modeSel > 0.5) q.rgb = sx_hsvAdj(q.rgb, angleCtrl * 0.35, 1.0 + edgeAmt * 0.25);
-    q.rgb = mix(src.rgb, q.rgb, clamp(amount, 0.0, 1.0));
-    q.a = clamp(mix(src.a, q.a, clamp(amount,0.0,1.0)) * alphaAmt, 0.0, 1.0);
+    else if (modeSel > 0.5) q.rgb = sx_hsvAdj(q.rgb, angleCtrl * 0.35,
+                                               1.0 + edgeAmt * 0.25);
+    float radFall = 1.0 - smoothstep(0.55, 1.15, length(pc)) * 0.25;
+    q.rgb = mix(src.rgb, q.rgb * radFall, clamp(amount, 0.0, 1.0));
+    q.a = clamp(mix(src.a, q.a, clamp(amount, 0.0, 1.0)) * alphaAmt, 0.0, 1.0);
     return fx_out(q);
 }
 
