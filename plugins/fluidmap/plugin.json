@@ -1,0 +1,673 @@
+{
+  "aureaPlugin": 3.1,
+  "id": "community.fluidmap.fluidmap",
+  "version": "1.0.0",
+  "author": "aurea-plugins (independent implementation)",
+  "name": {
+    "en": "FluidMap",
+    "pt-BR": "FluidMap"
+  },
+  "description": {
+    "en": "Fluid flow-field distortion with curl turbulence, viscosity smoothing, vortex, ripples, caustic light and seamless loop animation. Independent counterpart of the FluidMap tool \"FluidMap\" for AUREA, written from scratch. Not affiliated with or endorsed by FluidMap.",
+    "pt-BR": "Fluid flow-field distortion with curl turbulence, viscosity smoothing, vortex, ripples, caustic light and seamless loop animation. Equivalente independente da ferramenta \"FluidMap\" para o AUREA, escrito do zero. Sem vinculo com FluidMap."
+  },
+  "category": "FluidMap Distort",
+  "kind": "shader",
+  "params": [
+    {
+      "id": "flowAmount",
+      "type": "float",
+      "label": "Flow Amount (px)",
+      "default": 46,
+      "min": 0,
+      "max": 500
+    },
+    {
+      "id": "flowAngle",
+      "type": "angle",
+      "label": "Flow Direction",
+      "default": 24,
+      "min": -360,
+      "max": 360
+    },
+    {
+      "id": "flowScale",
+      "type": "float",
+      "label": "Flow Scale (px)",
+      "default": 300,
+      "min": 30,
+      "max": 1600
+    },
+    {
+      "id": "flowSpeed",
+      "type": "float",
+      "label": "Flow Speed",
+      "default": 0.55,
+      "min": 0,
+      "max": 6
+    },
+    {
+      "id": "viscosity",
+      "type": "float",
+      "label": "Viscosity (%)",
+      "default": 46,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "turbulence",
+      "type": "float",
+      "label": "Turbulence (px)",
+      "default": 34,
+      "min": 0,
+      "max": 400
+    },
+    {
+      "id": "turbulenceScale",
+      "type": "float",
+      "label": "Turbulence Scale (px)",
+      "default": 170,
+      "min": 20,
+      "max": 1200
+    },
+    {
+      "id": "curlAmount",
+      "type": "float",
+      "label": "Curl Amount (%)",
+      "default": 58,
+      "min": 0,
+      "max": 200
+    },
+    {
+      "id": "displacementX",
+      "type": "float",
+      "label": "Displacement X (px)",
+      "default": 0,
+      "min": -600,
+      "max": 600
+    },
+    {
+      "id": "displacementY",
+      "type": "float",
+      "label": "Displacement Y (px)",
+      "default": 0,
+      "min": -600,
+      "max": 600
+    },
+    {
+      "id": "mapSource",
+      "type": "enum",
+      "label": "Flow Map Source",
+      "options": [
+        "Noise Field",
+        "Luminance",
+        "Edges",
+        "Gradient"
+      ],
+      "default": 0
+    },
+    {
+      "id": "lumaInfluence",
+      "type": "float",
+      "label": "Luminance Influence (%)",
+      "default": 42,
+      "min": 0,
+      "max": 200
+    },
+    {
+      "id": "edgeInfluence",
+      "type": "float",
+      "label": "Edge Influence (%)",
+      "default": 38,
+      "min": 0,
+      "max": 200
+    },
+    {
+      "id": "causticsAmount",
+      "type": "float",
+      "label": "Caustics (%)",
+      "default": 26,
+      "min": 0,
+      "max": 200
+    },
+    {
+      "id": "causticsScale",
+      "type": "float",
+      "label": "Caustics Scale (px)",
+      "default": 130,
+      "min": 20,
+      "max": 900
+    },
+    {
+      "id": "causticsColor",
+      "type": "color",
+      "label": "Caustics Colour",
+      "default": "#9BE7FF"
+    },
+    {
+      "id": "causticsSharpness",
+      "type": "float",
+      "label": "Caustics Sharpness",
+      "default": 2.6,
+      "min": 0.5,
+      "max": 10
+    },
+    {
+      "id": "refraction",
+      "type": "float",
+      "label": "Refraction (%)",
+      "default": 34,
+      "min": 0,
+      "max": 200
+    },
+    {
+      "id": "chromaSplit",
+      "type": "float",
+      "label": "Chromatic Split (px)",
+      "default": 2.5,
+      "min": 0,
+      "max": 60
+    },
+    {
+      "id": "rippleAmount",
+      "type": "float",
+      "label": "Ripple Amount (px)",
+      "default": 10,
+      "min": 0,
+      "max": 200
+    },
+    {
+      "id": "rippleScale",
+      "type": "float",
+      "label": "Ripple Scale (px)",
+      "default": 190,
+      "min": 30,
+      "max": 1200
+    },
+    {
+      "id": "rippleSpeed",
+      "type": "float",
+      "label": "Ripple Speed",
+      "default": 0.8,
+      "min": 0,
+      "max": 8
+    },
+    {
+      "id": "centerPoint",
+      "type": "point",
+      "label": "Vortex Centre",
+      "default": [
+        0.5,
+        0.5
+      ]
+    },
+    {
+      "id": "vortexAmount",
+      "type": "float",
+      "label": "Vortex (deg)",
+      "default": 0,
+      "min": -360,
+      "max": 360
+    },
+    {
+      "id": "vortexRadius",
+      "type": "float",
+      "label": "Vortex Radius (px)",
+      "default": 460,
+      "min": 40,
+      "max": 2400
+    },
+    {
+      "id": "animateFlow",
+      "type": "bool",
+      "label": "Animate Flow",
+      "default": true
+    },
+    {
+      "id": "animSpeed",
+      "type": "float",
+      "label": "Animation Speed",
+      "default": 1.0,
+      "min": 0,
+      "max": 6
+    },
+    {
+      "id": "loopDuration",
+      "type": "float",
+      "label": "Loop Duration (s)",
+      "default": 6,
+      "min": 0.5,
+      "max": 60
+    },
+    {
+      "id": "seamlessLoop",
+      "type": "bool",
+      "label": "Seamless Loop",
+      "default": true
+    },
+    {
+      "id": "edgeMode",
+      "type": "enum",
+      "label": "Edge Mode",
+      "options": [
+        "Transparent",
+        "Extend Edge Pixels",
+        "Wrap Around",
+        "Mirror"
+      ],
+      "default": 1
+    },
+    {
+      "id": "blurAmount",
+      "type": "float",
+      "label": "Fluid Blur (px)",
+      "default": 0,
+      "min": 0,
+      "max": 50
+    },
+    {
+      "id": "qualityMode",
+      "type": "enum",
+      "label": "Quality",
+      "options": [
+        "Fast",
+        "Medium",
+        "High",
+        "Ultra"
+      ],
+      "default": 1
+    },
+    {
+      "id": "tintAmount",
+      "type": "float",
+      "label": "Water Tint (%)",
+      "default": 12,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "tintColor",
+      "type": "color",
+      "label": "Tint Colour",
+      "default": "#1D6F8E"
+    },
+    {
+      "id": "amount",
+      "type": "float",
+      "label": "Amount (%)",
+      "default": 100,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "seed",
+      "type": "int",
+      "label": "Random Seed",
+      "default": 13,
+      "min": 0,
+      "max": 100000
+    },
+    {
+      "id": "gradeBrightness",
+      "type": "float",
+      "label": "Grade: Brightness (%)",
+      "default": 100,
+      "min": 0,
+      "max": 300
+    },
+    {
+      "id": "gradeContrast",
+      "type": "float",
+      "label": "Grade: Contrast (%)",
+      "default": 100,
+      "min": 0,
+      "max": 300
+    },
+    {
+      "id": "gradeSaturation",
+      "type": "float",
+      "label": "Grade: Saturation (%)",
+      "default": 100,
+      "min": 0,
+      "max": 300
+    },
+    {
+      "id": "gradeHue",
+      "type": "angle",
+      "label": "Grade: Hue Shift",
+      "default": 0,
+      "min": -360,
+      "max": 360
+    },
+    {
+      "id": "gradeGamma",
+      "type": "float",
+      "label": "Grade: Gamma",
+      "default": 1.0,
+      "min": 0.2,
+      "max": 3
+    },
+    {
+      "id": "gradeTemperature",
+      "type": "float",
+      "label": "Grade: Temperature (%)",
+      "default": 0,
+      "min": -100,
+      "max": 100
+    },
+    {
+      "id": "gradeTint",
+      "type": "float",
+      "label": "Grade: Tint G-M (%)",
+      "default": 0,
+      "min": -100,
+      "max": 100
+    },
+    {
+      "id": "bloomAmount",
+      "type": "float",
+      "label": "Finish Bloom (%)",
+      "default": 0,
+      "min": 0,
+      "max": 300
+    },
+    {
+      "id": "bloomRadius",
+      "type": "float",
+      "label": "Finish Bloom Radius (px)",
+      "default": 36,
+      "min": 0,
+      "max": 300
+    },
+    {
+      "id": "bloomThreshold",
+      "type": "float",
+      "label": "Finish Bloom Threshold (%)",
+      "default": 60,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "grainAmount",
+      "type": "float",
+      "label": "Film Grain (%)",
+      "default": 0,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "grainSize",
+      "type": "float",
+      "label": "Grain Size (px)",
+      "default": 1.5,
+      "min": 0.5,
+      "max": 8
+    },
+    {
+      "id": "grainAnimated",
+      "type": "bool",
+      "label": "Animated Grain",
+      "default": true
+    },
+    {
+      "id": "vignetteAmount",
+      "type": "float",
+      "label": "Vignette (%)",
+      "default": 0,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "vignetteRadius",
+      "type": "float",
+      "label": "Vignette Radius (%)",
+      "default": 68,
+      "min": 5,
+      "max": 150
+    },
+    {
+      "id": "vignetteSoftness",
+      "type": "float",
+      "label": "Vignette Softness (%)",
+      "default": 45,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "pulseAmount",
+      "type": "float",
+      "label": "Pulse Animation (%)",
+      "default": 0,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "pulseSpeed",
+      "type": "float",
+      "label": "Pulse Speed (Hz)",
+      "default": 0.5,
+      "min": 0,
+      "max": 10
+    },
+    {
+      "id": "masterBlendMode",
+      "type": "enum",
+      "label": "Master Blend Mode",
+      "options": [
+        "Normal",
+        "Add",
+        "Screen",
+        "Overlay",
+        "Soft Light",
+        "Lighten",
+        "Multiply"
+      ],
+      "default": 0
+    },
+    {
+      "id": "masterMix",
+      "type": "float",
+      "label": "Master Mix With Original (%)",
+      "default": 100,
+      "min": 0,
+      "max": 100
+    }
+  ],
+  "presets": [
+    {
+      "id": "default",
+      "name": "Default",
+      "set": {
+        "flowAmount": 46,
+        "flowAngle": 24,
+        "flowScale": 300,
+        "flowSpeed": 0.55,
+        "viscosity": 46,
+        "turbulence": 34,
+        "turbulenceScale": 170,
+        "curlAmount": 58,
+        "displacementX": 0,
+        "displacementY": 0,
+        "mapSource": 0,
+        "lumaInfluence": 42,
+        "edgeInfluence": 38,
+        "causticsAmount": 26,
+        "causticsScale": 130,
+        "causticsColor": "#9BE7FF",
+        "causticsSharpness": 2.6,
+        "refraction": 34,
+        "chromaSplit": 2.5,
+        "rippleAmount": 10,
+        "rippleScale": 190,
+        "rippleSpeed": 0.8,
+        "centerPoint": [
+          0.5,
+          0.5
+        ],
+        "vortexAmount": 0,
+        "vortexRadius": 460,
+        "animateFlow": true,
+        "animSpeed": 1.0,
+        "loopDuration": 6,
+        "seamlessLoop": true,
+        "edgeMode": 1,
+        "blurAmount": 0,
+        "qualityMode": 1,
+        "tintAmount": 12,
+        "tintColor": "#1D6F8E",
+        "amount": 100,
+        "seed": 13,
+        "gradeBrightness": 100,
+        "gradeContrast": 100,
+        "gradeSaturation": 100,
+        "gradeHue": 0,
+        "gradeGamma": 1.0,
+        "gradeTemperature": 0,
+        "gradeTint": 0,
+        "bloomAmount": 0,
+        "bloomRadius": 36,
+        "bloomThreshold": 60,
+        "grainAmount": 0,
+        "grainSize": 1.5,
+        "grainAnimated": true,
+        "vignetteAmount": 0,
+        "vignetteRadius": 68,
+        "vignetteSoftness": 45,
+        "pulseAmount": 0,
+        "pulseSpeed": 0.5,
+        "masterBlendMode": 0,
+        "masterMix": 100
+      }
+    },
+    {
+      "id": "gentle-current",
+      "name": "Gentle Current",
+      "set": {
+        "flowAmount": 24,
+        "turbulence": 14,
+        "causticsAmount": 16
+      }
+    },
+    {
+      "id": "river-rush",
+      "name": "River Rush",
+      "set": {
+        "flowAmount": 110,
+        "flowAngle": 88,
+        "flowSpeed": 1.7,
+        "turbulence": 65
+      }
+    },
+    {
+      "id": "oil-slick",
+      "name": "Oil Slick",
+      "set": {
+        "viscosity": 88,
+        "flowScale": 520,
+        "tintAmount": 34,
+        "gradeSaturation": 125
+      }
+    },
+    {
+      "id": "whirlpool",
+      "name": "Whirlpool",
+      "set": {
+        "vortexAmount": 165,
+        "vortexRadius": 620,
+        "flowAmount": 30
+      }
+    },
+    {
+      "id": "counter-vortex",
+      "name": "Counter Vortex",
+      "set": {
+        "vortexAmount": -210,
+        "vortexRadius": 420,
+        "rippleAmount": 26
+      }
+    },
+    {
+      "id": "caustic-pool",
+      "name": "Caustic Pool",
+      "set": {
+        "causticsAmount": 95,
+        "causticsScale": 95,
+        "causticsSharpness": 4.2,
+        "tintAmount": 30
+      }
+    },
+    {
+      "id": "heat-haze",
+      "name": "Heat Haze",
+      "set": {
+        "flowAmount": 16,
+        "turbulence": 22,
+        "turbulenceScale": 90,
+        "flowAngle": 0,
+        "causticsAmount": 0
+      }
+    },
+    {
+      "id": "luma-melt",
+      "name": "Luma Melt",
+      "set": {
+        "mapSource": 1,
+        "lumaInfluence": 130,
+        "flowAmount": 70
+      }
+    },
+    {
+      "id": "edge-currents",
+      "name": "Edge Currents",
+      "set": {
+        "mapSource": 2,
+        "edgeInfluence": 140,
+        "flowAmount": 58
+      }
+    },
+    {
+      "id": "gradient-flow",
+      "name": "Gradient Flow",
+      "set": {
+        "mapSource": 3,
+        "flowAmount": 85,
+        "flowAngle": 45
+      }
+    },
+    {
+      "id": "psychedelic-fluid",
+      "name": "Psychedelic Fluid",
+      "set": {
+        "turbulence": 120,
+        "curlAmount": 150,
+        "chromaSplit": 11,
+        "gradeHue": 40
+      }
+    },
+    {
+      "id": "slow-loop",
+      "name": "Slow Loop",
+      "set": {
+        "loopDuration": 12,
+        "animSpeed": 0.6,
+        "flowAmount": 38
+      }
+    },
+    {
+      "id": "storm-surge",
+      "name": "Storm Surge",
+      "set": {
+        "flowAmount": 150,
+        "turbulence": 110,
+        "rippleAmount": 42,
+        "blurAmount": 5
+      }
+    }
+  ],
+  "passes": [
+    {
+      "shader": "pass1.frag"
+    }
+  ],
+  "margin": 460
+}

@@ -1,0 +1,654 @@
+{
+  "aureaPlugin": 3.1,
+  "id": "community.despill-maestro.despill-maestro",
+  "version": "1.0.0",
+  "author": "aurea-plugins (independent implementation)",
+  "name": {
+    "en": "Despill Maestro",
+    "pt-BR": "Despill Maestro"
+  },
+  "description": {
+    "en": "Advanced spill removal for green/blue/red screen work: five despill methods, luminance and saturation restore, edge treatment and views. Independent counterpart of the Despill Maestro tool \"Despill Maestro\" for AUREA, written from scratch. Not affiliated with or endorsed by Despill Maestro.",
+    "pt-BR": "Advanced spill removal for green/blue/red screen work: five despill methods, luminance and saturation restore, edge treatment and views. Equivalente independente da ferramenta \"Despill Maestro\" para o AUREA, escrito do zero. Sem vinculo com Despill Maestro."
+  },
+  "category": "Despill Maestro Keying",
+  "kind": "shader",
+  "params": [
+    {
+      "id": "keyColor",
+      "type": "color",
+      "label": "Key Colour",
+      "default": "#00B140"
+    },
+    {
+      "id": "keyMode",
+      "type": "enum",
+      "label": "Screen Colour",
+      "options": [
+        "Green Screen",
+        "Blue Screen",
+        "Red Screen",
+        "Custom Hue"
+      ],
+      "default": 0
+    },
+    {
+      "id": "spillAmount",
+      "type": "float",
+      "label": "Spill Removal (%)",
+      "default": 82,
+      "min": 0,
+      "max": 200
+    },
+    {
+      "id": "spillRange",
+      "type": "float",
+      "label": "Spill Range (%)",
+      "default": 58,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "spillSoftness",
+      "type": "float",
+      "label": "Spill Softness (%)",
+      "default": 34,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "luminanceRestore",
+      "type": "float",
+      "label": "Luminance Restore (%)",
+      "default": 46,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "saturationRestore",
+      "type": "float",
+      "label": "Saturation Restore (%)",
+      "default": 30,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "hueRestore",
+      "type": "float",
+      "label": "Hue Restore (%)",
+      "default": 22,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "edgeAmount",
+      "type": "float",
+      "label": "Edge Treatment (%)",
+      "default": 44,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "edgeWidth",
+      "type": "float",
+      "label": "Edge Width (px)",
+      "default": 5,
+      "min": 0,
+      "max": 60
+    },
+    {
+      "id": "edgeColor",
+      "type": "color",
+      "label": "Edge Colour",
+      "default": "#2A2E35"
+    },
+    {
+      "id": "edgeDesaturate",
+      "type": "float",
+      "label": "Edge Desaturate (%)",
+      "default": 52,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "coreProtection",
+      "type": "float",
+      "label": "Core Protection (%)",
+      "default": 38,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "shadowProtection",
+      "type": "float",
+      "label": "Shadow Protection (%)",
+      "default": 30,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "highlightProtection",
+      "type": "float",
+      "label": "Highlight Protection (%)",
+      "default": 26,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "chromaThreshold",
+      "type": "float",
+      "label": "Chroma Threshold (%)",
+      "default": 16,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "despillMode",
+      "type": "enum",
+      "label": "Despill Method",
+      "options": [
+        "Channel Cap",
+        "Desaturate",
+        "Hue Rotate",
+        "Channel Average",
+        "Subtract Spill"
+      ],
+      "default": 0
+    },
+    {
+      "id": "hueRotateAmount",
+      "type": "angle",
+      "label": "Hue Rotate Amount",
+      "default": -32,
+      "min": -360,
+      "max": 360
+    },
+    {
+      "id": "useAlphaMatte",
+      "type": "bool",
+      "label": "Use Alpha As Matte",
+      "default": true
+    },
+    {
+      "id": "matteRefine",
+      "type": "float",
+      "label": "Matte Refine (%)",
+      "default": 30,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "chokeAmount",
+      "type": "float",
+      "label": "Matte Choke (px)",
+      "default": 0,
+      "min": -20,
+      "max": 20
+    },
+    {
+      "id": "matteBlur",
+      "type": "float",
+      "label": "Matte Blur (px)",
+      "default": 1.2,
+      "min": 0,
+      "max": 30
+    },
+    {
+      "id": "viewMode",
+      "type": "enum",
+      "label": "View",
+      "options": [
+        "Result",
+        "Spill Map",
+        "Matte",
+        "Before / After Split"
+      ],
+      "default": 0
+    },
+    {
+      "id": "splitPosition",
+      "type": "float",
+      "label": "Split Position (%)",
+      "default": 50,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "backgroundColor",
+      "type": "color",
+      "label": "Preview Background",
+      "default": "#20242C"
+    },
+    {
+      "id": "previewOnBackground",
+      "type": "bool",
+      "label": "Preview On Background",
+      "default": false
+    },
+    {
+      "id": "fgBrightness",
+      "type": "float",
+      "label": "Foreground Brightness (%)",
+      "default": 100,
+      "min": 0,
+      "max": 300
+    },
+    {
+      "id": "fgSaturation",
+      "type": "float",
+      "label": "Foreground Saturation (%)",
+      "default": 100,
+      "min": 0,
+      "max": 300
+    },
+    {
+      "id": "fgContrast",
+      "type": "float",
+      "label": "Foreground Contrast (%)",
+      "default": 100,
+      "min": 0,
+      "max": 300
+    },
+    {
+      "id": "temperature",
+      "type": "float",
+      "label": "Temperature (%)",
+      "default": 0,
+      "min": -100,
+      "max": 100
+    },
+    {
+      "id": "tintAmount",
+      "type": "float",
+      "label": "Tint G-M (%)",
+      "default": 0,
+      "min": -100,
+      "max": 100
+    },
+    {
+      "id": "noiseCleanup",
+      "type": "float",
+      "label": "Noise Cleanup (%)",
+      "default": 14,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "qualityMode",
+      "type": "enum",
+      "label": "Quality",
+      "options": [
+        "Fast",
+        "Medium",
+        "High",
+        "Ultra"
+      ],
+      "default": 1
+    },
+    {
+      "id": "amount",
+      "type": "float",
+      "label": "Amount (%)",
+      "default": 100,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "seed",
+      "type": "int",
+      "label": "Random Seed",
+      "default": 9,
+      "min": 0,
+      "max": 100000
+    },
+    {
+      "id": "gradeBrightness",
+      "type": "float",
+      "label": "Grade: Brightness (%)",
+      "default": 100,
+      "min": 0,
+      "max": 300
+    },
+    {
+      "id": "gradeContrast",
+      "type": "float",
+      "label": "Grade: Contrast (%)",
+      "default": 100,
+      "min": 0,
+      "max": 300
+    },
+    {
+      "id": "gradeSaturation",
+      "type": "float",
+      "label": "Grade: Saturation (%)",
+      "default": 100,
+      "min": 0,
+      "max": 300
+    },
+    {
+      "id": "gradeHue",
+      "type": "angle",
+      "label": "Grade: Hue Shift",
+      "default": 0,
+      "min": -360,
+      "max": 360
+    },
+    {
+      "id": "gradeGamma",
+      "type": "float",
+      "label": "Grade: Gamma",
+      "default": 1.0,
+      "min": 0.2,
+      "max": 3
+    },
+    {
+      "id": "gradeTemperature",
+      "type": "float",
+      "label": "Grade: Temperature (%)",
+      "default": 0,
+      "min": -100,
+      "max": 100
+    },
+    {
+      "id": "gradeTint",
+      "type": "float",
+      "label": "Grade: Tint G-M (%)",
+      "default": 0,
+      "min": -100,
+      "max": 100
+    },
+    {
+      "id": "bloomAmount",
+      "type": "float",
+      "label": "Finish Bloom (%)",
+      "default": 0,
+      "min": 0,
+      "max": 300
+    },
+    {
+      "id": "bloomRadius",
+      "type": "float",
+      "label": "Finish Bloom Radius (px)",
+      "default": 36,
+      "min": 0,
+      "max": 300
+    },
+    {
+      "id": "bloomThreshold",
+      "type": "float",
+      "label": "Finish Bloom Threshold (%)",
+      "default": 60,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "grainAmount",
+      "type": "float",
+      "label": "Film Grain (%)",
+      "default": 0,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "grainSize",
+      "type": "float",
+      "label": "Grain Size (px)",
+      "default": 1.5,
+      "min": 0.5,
+      "max": 8
+    },
+    {
+      "id": "grainAnimated",
+      "type": "bool",
+      "label": "Animated Grain",
+      "default": true
+    },
+    {
+      "id": "vignetteAmount",
+      "type": "float",
+      "label": "Vignette (%)",
+      "default": 0,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "vignetteRadius",
+      "type": "float",
+      "label": "Vignette Radius (%)",
+      "default": 68,
+      "min": 5,
+      "max": 150
+    },
+    {
+      "id": "vignetteSoftness",
+      "type": "float",
+      "label": "Vignette Softness (%)",
+      "default": 45,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "pulseAmount",
+      "type": "float",
+      "label": "Pulse Animation (%)",
+      "default": 0,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "pulseSpeed",
+      "type": "float",
+      "label": "Pulse Speed (Hz)",
+      "default": 0.5,
+      "min": 0,
+      "max": 10
+    },
+    {
+      "id": "masterBlendMode",
+      "type": "enum",
+      "label": "Master Blend Mode",
+      "options": [
+        "Normal",
+        "Add",
+        "Screen",
+        "Overlay",
+        "Soft Light",
+        "Lighten",
+        "Multiply"
+      ],
+      "default": 0
+    },
+    {
+      "id": "masterMix",
+      "type": "float",
+      "label": "Master Mix With Original (%)",
+      "default": 100,
+      "min": 0,
+      "max": 100
+    }
+  ],
+  "presets": [
+    {
+      "id": "default",
+      "name": "Default",
+      "set": {
+        "keyColor": "#00B140",
+        "keyMode": 0,
+        "spillAmount": 82,
+        "spillRange": 58,
+        "spillSoftness": 34,
+        "luminanceRestore": 46,
+        "saturationRestore": 30,
+        "hueRestore": 22,
+        "edgeAmount": 44,
+        "edgeWidth": 5,
+        "edgeColor": "#2A2E35",
+        "edgeDesaturate": 52,
+        "coreProtection": 38,
+        "shadowProtection": 30,
+        "highlightProtection": 26,
+        "chromaThreshold": 16,
+        "despillMode": 0,
+        "hueRotateAmount": -32,
+        "useAlphaMatte": true,
+        "matteRefine": 30,
+        "chokeAmount": 0,
+        "matteBlur": 1.2,
+        "viewMode": 0,
+        "splitPosition": 50,
+        "backgroundColor": "#20242C",
+        "previewOnBackground": false,
+        "fgBrightness": 100,
+        "fgSaturation": 100,
+        "fgContrast": 100,
+        "temperature": 0,
+        "tintAmount": 0,
+        "noiseCleanup": 14,
+        "qualityMode": 1,
+        "amount": 100,
+        "seed": 9,
+        "gradeBrightness": 100,
+        "gradeContrast": 100,
+        "gradeSaturation": 100,
+        "gradeHue": 0,
+        "gradeGamma": 1.0,
+        "gradeTemperature": 0,
+        "gradeTint": 0,
+        "bloomAmount": 0,
+        "bloomRadius": 36,
+        "bloomThreshold": 60,
+        "grainAmount": 0,
+        "grainSize": 1.5,
+        "grainAnimated": true,
+        "vignetteAmount": 0,
+        "vignetteRadius": 68,
+        "vignetteSoftness": 45,
+        "pulseAmount": 0,
+        "pulseSpeed": 0.5,
+        "masterBlendMode": 0,
+        "masterMix": 100
+      }
+    },
+    {
+      "id": "green-screen-studio",
+      "name": "Green Screen Studio",
+      "set": {
+        "keyMode": 0,
+        "spillAmount": 95,
+        "edgeAmount": 55
+      }
+    },
+    {
+      "id": "blue-screen-studio",
+      "name": "Blue Screen Studio",
+      "set": {
+        "keyMode": 1,
+        "keyColor": "#0047BB",
+        "spillAmount": 95
+      }
+    },
+    {
+      "id": "red-screen",
+      "name": "Red Screen",
+      "set": {
+        "keyMode": 2,
+        "keyColor": "#C1272D",
+        "despillMode": 3
+      }
+    },
+    {
+      "id": "gentle-cleanup",
+      "name": "Gentle Cleanup",
+      "set": {
+        "spillAmount": 42,
+        "spillRange": 34,
+        "luminanceRestore": 70
+      }
+    },
+    {
+      "id": "aggressive-kill",
+      "name": "Aggressive Kill",
+      "set": {
+        "spillAmount": 165,
+        "despillMode": 4,
+        "edgeDesaturate": 85
+      }
+    },
+    {
+      "id": "desaturate-method",
+      "name": "Desaturate Method",
+      "set": {
+        "despillMode": 1,
+        "saturationRestore": 55,
+        "hueRestore": 40
+      }
+    },
+    {
+      "id": "hue-rotate-method",
+      "name": "Hue Rotate Method",
+      "set": {
+        "despillMode": 2,
+        "hueRotateAmount": -68,
+        "spillAmount": 110
+      }
+    },
+    {
+      "id": "hair-edge-care",
+      "name": "Hair Edge Care",
+      "set": {
+        "edgeWidth": 11,
+        "edgeAmount": 78,
+        "matteBlur": 2.6,
+        "chokeAmount": 1
+      }
+    },
+    {
+      "id": "dark-scene-protect",
+      "name": "Dark Scene Protect",
+      "set": {
+        "shadowProtection": 78,
+        "coreProtection": 62,
+        "spillRange": 42
+      }
+    },
+    {
+      "id": "bright-wardrobe",
+      "name": "Bright Wardrobe",
+      "set": {
+        "highlightProtection": 72,
+        "luminanceRestore": 75
+      }
+    },
+    {
+      "id": "spill-map-check",
+      "name": "Spill Map Check",
+      "set": {
+        "viewMode": 1,
+        "spillAmount": 120
+      }
+    },
+    {
+      "id": "split-compare",
+      "name": "Split Compare",
+      "set": {
+        "viewMode": 3,
+        "splitPosition": 46
+      }
+    },
+    {
+      "id": "comp-preview",
+      "name": "Comp Preview",
+      "set": {
+        "previewOnBackground": true,
+        "backgroundColor": "#3A4A5F",
+        "edgeAmount": 60
+      }
+    }
+  ],
+  "passes": [
+    {
+      "shader": "pass1.frag"
+    }
+  ],
+  "margin": 80
+}

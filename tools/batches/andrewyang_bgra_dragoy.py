@@ -2229,6 +2229,12 @@ def main():
     for slug, manifest, shaders in PLUGINS:
         folder = ROOT / "plugins" / slug
         folder.mkdir(parents=True, exist_ok=True)
+        # App rejects empty preset sets: list all defaults explicitly.
+        for _pr in manifest.get("presets", []):
+            if not _pr.get("set"):
+                _pr["set"] = {_p["id"]: _p["default"] for _p in manifest["params"]
+                              if _p["type"] not in ("curve", "gradient", "layerImage", "layer")
+                              and "default" in _p}
         (folder / "plugin.json").write_text(
             json.dumps(manifest, indent=2, ensure_ascii=False) + "\n")
         for fname, body in shaders.items():

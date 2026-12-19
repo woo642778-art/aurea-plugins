@@ -1,0 +1,781 @@
+{
+  "aureaPlugin": 3.1,
+  "id": "community.motion-boutique.newton",
+  "version": "1.0.0",
+  "author": "aurea-plugins (independent implementation)",
+  "name": {
+    "en": "Newton",
+    "pt-BR": "Newton"
+  },
+  "description": {
+    "en": "2D physics-look bodies with gravity, bounce, friction, spin and trails, computed analytically in the shader. Approximation only: no true rigid-body simulation or body-to-body collision. Independent counterpart of the Motion Boutique tool \"Newton\" for AUREA, written from scratch. Not affiliated with or endorsed by Motion Boutique.",
+    "pt-BR": "2D physics-look bodies with gravity, bounce, friction, spin and trails, computed analytically in the shader. Approximation only: no true rigid-body simulation or body-to-body collision. Equivalente independente da ferramenta \"Newton\" da Motion Boutique para o AUREA, escrito do zero. Sem vinculo com a Motion Boutique."
+  },
+  "category": "Motion Boutique Physics",
+  "kind": "shader",
+  "params": [
+    {
+      "id": "bodyCount",
+      "type": "int",
+      "label": "Body Count",
+      "default": 18,
+      "min": 1,
+      "max": 40
+    },
+    {
+      "id": "bodyShape",
+      "type": "enum",
+      "label": "Body Shape",
+      "options": [
+        "Circles",
+        "Boxes",
+        "Mixed",
+        "Layer Sprites"
+      ],
+      "default": 2
+    },
+    {
+      "id": "bodySize",
+      "type": "float",
+      "label": "Body Size (px)",
+      "default": 46,
+      "min": 4,
+      "max": 300
+    },
+    {
+      "id": "sizeRandom",
+      "type": "float",
+      "label": "Size Randomness (%)",
+      "default": 55,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "emitterPoint",
+      "type": "point",
+      "label": "Emitter Point",
+      "default": [
+        0.5,
+        0.18
+      ]
+    },
+    {
+      "id": "emitterWidth",
+      "type": "float",
+      "label": "Emitter Width (px)",
+      "default": 420,
+      "min": 0,
+      "max": 1600
+    },
+    {
+      "id": "gravity",
+      "type": "float",
+      "label": "Gravity (px/s^2)",
+      "default": 900,
+      "min": 0,
+      "max": 4000
+    },
+    {
+      "id": "gravityAngle",
+      "type": "angle",
+      "label": "Gravity Direction",
+      "default": 180,
+      "min": -360,
+      "max": 360
+    },
+    {
+      "id": "initialVelocity",
+      "type": "float",
+      "label": "Initial Velocity (px/s)",
+      "default": 160,
+      "min": 0,
+      "max": 1600
+    },
+    {
+      "id": "velocityAngle",
+      "type": "angle",
+      "label": "Velocity Direction",
+      "default": 0,
+      "min": -360,
+      "max": 360
+    },
+    {
+      "id": "velocityRandom",
+      "type": "float",
+      "label": "Velocity Randomness (%)",
+      "default": 60,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "bounce",
+      "type": "float",
+      "label": "Bounciness (%)",
+      "default": 62,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "friction",
+      "type": "float",
+      "label": "Floor Friction (%)",
+      "default": 35,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "floorY",
+      "type": "float",
+      "label": "Floor Position (%)",
+      "default": 88,
+      "min": 10,
+      "max": 110
+    },
+    {
+      "id": "wallBounce",
+      "type": "bool",
+      "label": "Bounce Off Walls",
+      "default": true
+    },
+    {
+      "id": "airDrag",
+      "type": "float",
+      "label": "Air Drag (%)",
+      "default": 12,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "spinAmount",
+      "type": "float",
+      "label": "Spin (deg/s)",
+      "default": 140,
+      "min": -1080,
+      "max": 1080
+    },
+    {
+      "id": "spinRandom",
+      "type": "float",
+      "label": "Spin Randomness (%)",
+      "default": 70,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "lifeTime",
+      "type": "float",
+      "label": "Life Time (s)",
+      "default": 5,
+      "min": 0.5,
+      "max": 30
+    },
+    {
+      "id": "loopTime",
+      "type": "bool",
+      "label": "Loop Time",
+      "default": true
+    },
+    {
+      "id": "timeScale",
+      "type": "float",
+      "label": "Time Scale (%)",
+      "default": 100,
+      "min": 0,
+      "max": 400
+    },
+    {
+      "id": "timeOffset",
+      "type": "float",
+      "label": "Time Offset (s)",
+      "default": 0,
+      "min": -60,
+      "max": 60
+    },
+    {
+      "id": "turbulence",
+      "type": "float",
+      "label": "Turbulence (px)",
+      "default": 26,
+      "min": 0,
+      "max": 300
+    },
+    {
+      "id": "turbulenceScale",
+      "type": "float",
+      "label": "Turbulence Scale",
+      "default": 1.0,
+      "min": 0.1,
+      "max": 6
+    },
+    {
+      "id": "windX",
+      "type": "float",
+      "label": "Wind X (px/s)",
+      "default": 0,
+      "min": -800,
+      "max": 800
+    },
+    {
+      "id": "windY",
+      "type": "float",
+      "label": "Wind Y (px/s)",
+      "default": 0,
+      "min": -800,
+      "max": 800
+    },
+    {
+      "id": "attractorPoint",
+      "type": "point",
+      "label": "Attractor Point",
+      "default": [
+        0.5,
+        0.5
+      ]
+    },
+    {
+      "id": "attractorStrength",
+      "type": "float",
+      "label": "Attractor Strength (%)",
+      "default": 0,
+      "min": -200,
+      "max": 200
+    },
+    {
+      "id": "colorMode",
+      "type": "enum",
+      "label": "Body Colour",
+      "options": [
+        "Palette",
+        "Source Colour",
+        "Age Gradient",
+        "Rainbow"
+      ],
+      "default": 0
+    },
+    {
+      "id": "bodyColor",
+      "type": "color",
+      "label": "Body Colour A",
+      "default": "#FFB03A"
+    },
+    {
+      "id": "bodyColor2",
+      "type": "color",
+      "label": "Body Colour B",
+      "default": "#3AC6FF"
+    },
+    {
+      "id": "bodyOpacity",
+      "type": "float",
+      "label": "Body Opacity (%)",
+      "default": 95,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "edgeSoftness",
+      "type": "float",
+      "label": "Edge Softness (px)",
+      "default": 2.5,
+      "min": 0.2,
+      "max": 30
+    },
+    {
+      "id": "trailAmount",
+      "type": "float",
+      "label": "Motion Trail (%)",
+      "default": 45,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "trailLength",
+      "type": "float",
+      "label": "Trail Length (s)",
+      "default": 0.16,
+      "min": 0,
+      "max": 1.5
+    },
+    {
+      "id": "shadowAmount",
+      "type": "float",
+      "label": "Floor Shadow (%)",
+      "default": 45,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "shadowOffsetX",
+      "type": "float",
+      "label": "Shadow Offset X (px)",
+      "default": 14,
+      "min": -200,
+      "max": 200
+    },
+    {
+      "id": "shadowOffsetY",
+      "type": "float",
+      "label": "Shadow Offset Y (px)",
+      "default": 10,
+      "min": -200,
+      "max": 200
+    },
+    {
+      "id": "backgroundMix",
+      "type": "float",
+      "label": "Background Mix (%)",
+      "default": 100,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "massRandom",
+      "type": "float",
+      "label": "Mass Randomness (%)",
+      "default": 40,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "restitutionRandom",
+      "type": "float",
+      "label": "Bounce Randomness (%)",
+      "default": 35,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "amount",
+      "type": "float",
+      "label": "Amount (%)",
+      "default": 100,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "blendWithOriginal",
+      "type": "float",
+      "label": "Blend With Original (%)",
+      "default": 0,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "seed",
+      "type": "int",
+      "label": "Random Seed",
+      "default": 0,
+      "min": 0,
+      "max": 100000
+    },
+    {
+      "id": "gradeBrightness",
+      "type": "float",
+      "label": "Grade: Brightness (%)",
+      "default": 100,
+      "min": 0,
+      "max": 300
+    },
+    {
+      "id": "gradeContrast",
+      "type": "float",
+      "label": "Grade: Contrast (%)",
+      "default": 100,
+      "min": 0,
+      "max": 300
+    },
+    {
+      "id": "gradeSaturation",
+      "type": "float",
+      "label": "Grade: Saturation (%)",
+      "default": 100,
+      "min": 0,
+      "max": 300
+    },
+    {
+      "id": "gradeHue",
+      "type": "angle",
+      "label": "Grade: Hue Shift",
+      "default": 0,
+      "min": -360,
+      "max": 360
+    },
+    {
+      "id": "gradeGamma",
+      "type": "float",
+      "label": "Grade: Gamma",
+      "default": 1.0,
+      "min": 0.2,
+      "max": 3
+    },
+    {
+      "id": "gradeTemperature",
+      "type": "float",
+      "label": "Grade: Temperature (%)",
+      "default": 0,
+      "min": -100,
+      "max": 100
+    },
+    {
+      "id": "gradeTint",
+      "type": "float",
+      "label": "Grade: Tint G-M (%)",
+      "default": 0,
+      "min": -100,
+      "max": 100
+    },
+    {
+      "id": "bloomAmount",
+      "type": "float",
+      "label": "Finish Bloom (%)",
+      "default": 0,
+      "min": 0,
+      "max": 300
+    },
+    {
+      "id": "bloomRadius",
+      "type": "float",
+      "label": "Finish Bloom Radius (px)",
+      "default": 36,
+      "min": 0,
+      "max": 300
+    },
+    {
+      "id": "bloomThreshold",
+      "type": "float",
+      "label": "Finish Bloom Threshold (%)",
+      "default": 60,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "grainAmount",
+      "type": "float",
+      "label": "Film Grain (%)",
+      "default": 0,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "grainSize",
+      "type": "float",
+      "label": "Grain Size (px)",
+      "default": 1.5,
+      "min": 0.5,
+      "max": 8
+    },
+    {
+      "id": "grainAnimated",
+      "type": "bool",
+      "label": "Animated Grain",
+      "default": true
+    },
+    {
+      "id": "vignetteAmount",
+      "type": "float",
+      "label": "Vignette (%)",
+      "default": 0,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "vignetteRadius",
+      "type": "float",
+      "label": "Vignette Radius (%)",
+      "default": 68,
+      "min": 5,
+      "max": 150
+    },
+    {
+      "id": "vignetteSoftness",
+      "type": "float",
+      "label": "Vignette Softness (%)",
+      "default": 45,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "pulseAmount",
+      "type": "float",
+      "label": "Pulse Animation (%)",
+      "default": 0,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "pulseSpeed",
+      "type": "float",
+      "label": "Pulse Speed (Hz)",
+      "default": 0.5,
+      "min": 0,
+      "max": 10
+    },
+    {
+      "id": "masterBlendMode",
+      "type": "enum",
+      "label": "Master Blend Mode",
+      "options": [
+        "Normal",
+        "Add",
+        "Screen",
+        "Overlay",
+        "Soft Light",
+        "Lighten",
+        "Multiply"
+      ],
+      "default": 0
+    },
+    {
+      "id": "masterMix",
+      "type": "float",
+      "label": "Master Mix With Original (%)",
+      "default": 100,
+      "min": 0,
+      "max": 100
+    }
+  ],
+  "presets": [
+    {
+      "id": "default",
+      "name": "Default",
+      "set": {
+        "bodyCount": 18,
+        "bodyShape": 2,
+        "bodySize": 46,
+        "sizeRandom": 55,
+        "emitterPoint": [
+          0.5,
+          0.18
+        ],
+        "emitterWidth": 420,
+        "gravity": 900,
+        "gravityAngle": 180,
+        "initialVelocity": 160,
+        "velocityAngle": 0,
+        "velocityRandom": 60,
+        "bounce": 62,
+        "friction": 35,
+        "floorY": 88,
+        "wallBounce": true,
+        "airDrag": 12,
+        "spinAmount": 140,
+        "spinRandom": 70,
+        "lifeTime": 5,
+        "loopTime": true,
+        "timeScale": 100,
+        "timeOffset": 0,
+        "turbulence": 26,
+        "turbulenceScale": 1.0,
+        "windX": 0,
+        "windY": 0,
+        "attractorPoint": [
+          0.5,
+          0.5
+        ],
+        "attractorStrength": 0,
+        "colorMode": 0,
+        "bodyColor": "#FFB03A",
+        "bodyColor2": "#3AC6FF",
+        "bodyOpacity": 95,
+        "edgeSoftness": 2.5,
+        "trailAmount": 45,
+        "trailLength": 0.16,
+        "shadowAmount": 45,
+        "shadowOffsetX": 14,
+        "shadowOffsetY": 10,
+        "backgroundMix": 100,
+        "massRandom": 40,
+        "restitutionRandom": 35,
+        "amount": 100,
+        "blendWithOriginal": 0,
+        "seed": 0,
+        "gradeBrightness": 100,
+        "gradeContrast": 100,
+        "gradeSaturation": 100,
+        "gradeHue": 0,
+        "gradeGamma": 1.0,
+        "gradeTemperature": 0,
+        "gradeTint": 0,
+        "bloomAmount": 0,
+        "bloomRadius": 36,
+        "bloomThreshold": 60,
+        "grainAmount": 0,
+        "grainSize": 1.5,
+        "grainAnimated": true,
+        "vignetteAmount": 0,
+        "vignetteRadius": 68,
+        "vignetteSoftness": 45,
+        "pulseAmount": 0,
+        "pulseSpeed": 0.5,
+        "masterBlendMode": 0,
+        "masterMix": 100
+      }
+    },
+    {
+      "id": "bouncing-balls",
+      "name": "Bouncing Balls",
+      "set": {
+        "bodyShape": 0,
+        "bodyCount": 24,
+        "bounce": 82,
+        "gravity": 1100,
+        "bodySize": 38
+      }
+    },
+    {
+      "id": "falling-crates",
+      "name": "Falling Crates",
+      "set": {
+        "bodyShape": 1,
+        "bodyCount": 16,
+        "bounce": 28,
+        "friction": 70,
+        "spinAmount": 60,
+        "bodySize": 64
+      }
+    },
+    {
+      "id": "confetti-burst",
+      "name": "Confetti Burst",
+      "set": {
+        "bodyShape": 2,
+        "bodyCount": 40,
+        "bodySize": 22,
+        "initialVelocity": 650,
+        "velocityAngle": 0,
+        "gravity": 520,
+        "colorMode": 3,
+        "trailAmount": 25
+      }
+    },
+    {
+      "id": "zero-gravity-drift",
+      "name": "Zero Gravity Drift",
+      "set": {
+        "gravity": 40,
+        "initialVelocity": 90,
+        "turbulence": 70,
+        "bounce": 95,
+        "timeScale": 60
+      }
+    },
+    {
+      "id": "heavy-rain-bodies",
+      "name": "Heavy Rain Bodies",
+      "set": {
+        "emitterPoint": [
+          0.5,
+          0.02
+        ],
+        "emitterWidth": 1400,
+        "gravity": 1900,
+        "bounce": 18,
+        "bodyCount": 36,
+        "bodySize": 26,
+        "trailAmount": 80
+      }
+    },
+    {
+      "id": "sprite-rain",
+      "name": "Sprite Rain",
+      "set": {
+        "bodyShape": 3,
+        "bodyCount": 20,
+        "bodySize": 72,
+        "bounce": 55,
+        "backgroundMix": 35
+      }
+    },
+    {
+      "id": "attractor-orbit",
+      "name": "Attractor Orbit",
+      "set": {
+        "attractorStrength": 130,
+        "gravity": 120,
+        "initialVelocity": 420,
+        "velocityAngle": 90,
+        "bodyCount": 26
+      }
+    },
+    {
+      "id": "repulsor-blast",
+      "name": "Repulsor Blast",
+      "set": {
+        "attractorStrength": -160,
+        "gravity": 300,
+        "bodyCount": 32,
+        "initialVelocity": 240
+      }
+    },
+    {
+      "id": "slow-motion-physics",
+      "name": "Slow Motion Physics",
+      "set": {
+        "timeScale": 28,
+        "trailLength": 0.5,
+        "trailAmount": 75,
+        "bodyCount": 22
+      }
+    },
+    {
+      "id": "windy-day",
+      "name": "Windy Day",
+      "set": {
+        "windX": 340,
+        "windY": -60,
+        "turbulence": 90,
+        "gravity": 760,
+        "spinAmount": 320
+      }
+    },
+    {
+      "id": "neon-bodies",
+      "name": "Neon Bodies",
+      "set": {
+        "bodyColor": "#00F5FF",
+        "bodyColor2": "#FF2BD6",
+        "bloomAmount": 90,
+        "bloomThreshold": 25,
+        "backgroundMix": 55,
+        "gradeSaturation": 135
+      }
+    },
+    {
+      "id": "mono-studio",
+      "name": "Mono Studio",
+      "set": {
+        "colorMode": 1,
+        "backgroundMix": 80,
+        "gradeSaturation": 35,
+        "shadowAmount": 70,
+        "vignetteAmount": 30
+      }
+    },
+    {
+      "id": "pile-up-illusion",
+      "name": "Pile Up Illusion",
+      "set": {
+        "floorY": 82,
+        "bounce": 12,
+        "friction": 88,
+        "bodyCount": 38,
+        "bodySize": 54,
+        "gravity": 1250,
+        "lifeTime": 8
+      }
+    }
+  ],
+  "passes": [
+    {
+      "shader": "pass1.frag",
+      "target": "fxa"
+    },
+    {
+      "shader": "pass2.frag",
+      "inputs": {
+        "fxa": "fxa"
+      }
+    }
+  ],
+  "margin": 384
+}

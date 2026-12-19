@@ -1,0 +1,686 @@
+{
+  "aureaPlugin": 3.1,
+  "id": "community.pathblurfx.pathblurfx",
+  "version": "1.0.0",
+  "author": "aurea-plugins (independent implementation)",
+  "name": {
+    "en": "PathBlurFX",
+    "pt-BR": "PathBlurFX"
+  },
+  "description": {
+    "en": "Motion blur that follows a four-point bezier path: tangent, inward or custom direction, distance falloff, taper, chromatic fringing and a path overlay for setup. Independent counterpart of the PathBlurFX tool \"PathBlurFX\" for AUREA, written from scratch. Not affiliated with or endorsed by PathBlurFX.",
+    "pt-BR": "Motion blur that follows a four-point bezier path: tangent, inward or custom direction, distance falloff, taper, chromatic fringing and a path overlay for setup. Equivalente independente da ferramenta \"PathBlurFX\" da PathBlurFX para o AUREA, escrito do zero. Sem vinculo com a PathBlurFX."
+  },
+  "category": "PathBlurFX Blur",
+  "kind": "shader",
+  "params": [
+    {
+      "id": "pathPoint1",
+      "type": "point",
+      "label": "Path Point 1 (Start)",
+      "default": [
+        0.12,
+        0.78
+      ]
+    },
+    {
+      "id": "pathPoint2",
+      "type": "point",
+      "label": "Path Point 2 (Control)",
+      "default": [
+        0.35,
+        0.18
+      ]
+    },
+    {
+      "id": "pathPoint3",
+      "type": "point",
+      "label": "Path Point 3 (Control)",
+      "default": [
+        0.68,
+        0.88
+      ]
+    },
+    {
+      "id": "pathPoint4",
+      "type": "point",
+      "label": "Path Point 4 (End)",
+      "default": [
+        0.9,
+        0.3
+      ]
+    },
+    {
+      "id": "blurLength",
+      "type": "float",
+      "label": "Blur Length (px)",
+      "default": 130,
+      "min": 0,
+      "max": 900
+    },
+    {
+      "id": "blurAmount",
+      "type": "float",
+      "label": "Blur Amount (%)",
+      "default": 85,
+      "min": 0,
+      "max": 150
+    },
+    {
+      "id": "directionMode",
+      "type": "enum",
+      "label": "Blur Direction",
+      "options": [
+        "Along Path Tangent",
+        "Toward Path",
+        "Away From Path",
+        "Custom Angle"
+      ],
+      "default": 0
+    },
+    {
+      "id": "customAngle",
+      "type": "angle",
+      "label": "Custom Angle",
+      "default": 90,
+      "min": -360,
+      "max": 360
+    },
+    {
+      "id": "reverseDirection",
+      "type": "bool",
+      "label": "Reverse Direction",
+      "default": false
+    },
+    {
+      "id": "pathInfluence",
+      "type": "float",
+      "label": "Path Influence Radius (px)",
+      "default": 340,
+      "min": 10,
+      "max": 1600
+    },
+    {
+      "id": "falloff",
+      "type": "float",
+      "label": "Distance Falloff",
+      "default": 1.8,
+      "min": 0.2,
+      "max": 6
+    },
+    {
+      "id": "centerWeight",
+      "type": "float",
+      "label": "Centre Weight (%)",
+      "default": 55,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "taperStart",
+      "type": "float",
+      "label": "Taper at Path Start (%)",
+      "default": 35,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "taperEnd",
+      "type": "float",
+      "label": "Taper at Path End (%)",
+      "default": 35,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "speedMapAmount",
+      "type": "float",
+      "label": "Speed Map From Luma (%)",
+      "default": 0,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "lumaInfluence",
+      "type": "float",
+      "label": "Luma Influence (%)",
+      "default": 0,
+      "min": -100,
+      "max": 100
+    },
+    {
+      "id": "alphaInfluence",
+      "type": "float",
+      "label": "Alpha Influence (%)",
+      "default": 30,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "chromaticAmount",
+      "type": "float",
+      "label": "Chromatic Fringe (px)",
+      "default": 5,
+      "min": 0,
+      "max": 60
+    },
+    {
+      "id": "highlightBoost",
+      "type": "float",
+      "label": "Highlight Boost (%)",
+      "default": 35,
+      "min": 0,
+      "max": 200
+    },
+    {
+      "id": "blurGamma",
+      "type": "float",
+      "label": "Blur Gamma",
+      "default": 1.25,
+      "min": 0.4,
+      "max": 3
+    },
+    {
+      "id": "jitterAmount",
+      "type": "float",
+      "label": "Sample Jitter (px)",
+      "default": 2.5,
+      "min": 0,
+      "max": 30
+    },
+    {
+      "id": "noiseAmount",
+      "type": "float",
+      "label": "Blur Noise (%)",
+      "default": 12,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "sharpenAmount",
+      "type": "float",
+      "label": "Post Sharpen (%)",
+      "default": 18,
+      "min": 0,
+      "max": 150
+    },
+    {
+      "id": "edgeProtect",
+      "type": "float",
+      "label": "Edge Protection (%)",
+      "default": 40,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "quality",
+      "type": "enum",
+      "label": "Quality",
+      "options": [
+        "Fast (16 taps)",
+        "Medium (32 taps)",
+        "High (48 taps)",
+        "Ultra (64 taps)"
+      ],
+      "default": 2
+    },
+    {
+      "id": "viewMode",
+      "type": "enum",
+      "label": "View",
+      "options": [
+        "Result",
+        "Path Overlay",
+        "Blur Map"
+      ],
+      "default": 0
+    },
+    {
+      "id": "pathColor",
+      "type": "color",
+      "label": "Path Colour",
+      "default": "#FFD23A"
+    },
+    {
+      "id": "pathWidth",
+      "type": "float",
+      "label": "Path Width (px)",
+      "default": 2.4,
+      "min": 0.4,
+      "max": 16
+    },
+    {
+      "id": "animatePath",
+      "type": "bool",
+      "label": "Animate Path Flow",
+      "default": false
+    },
+    {
+      "id": "animateSpeed",
+      "type": "float",
+      "label": "Flow Speed (cycles/s)",
+      "default": 0.4,
+      "min": 0,
+      "max": 5
+    },
+    {
+      "id": "pathOffset",
+      "type": "float",
+      "label": "Path Phase Offset (%)",
+      "default": 0,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "glowAmount",
+      "type": "float",
+      "label": "Path Glow (%)",
+      "default": 20,
+      "min": 0,
+      "max": 200
+    },
+    {
+      "id": "opacityAmount",
+      "type": "float",
+      "label": "Opacity (%)",
+      "default": 100,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "blendWithOriginal",
+      "type": "float",
+      "label": "Blend With Original (%)",
+      "default": 0,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "seed",
+      "type": "int",
+      "label": "Random Seed",
+      "default": 0,
+      "min": 0,
+      "max": 100000
+    },
+    {
+      "id": "gradeBrightness",
+      "type": "float",
+      "label": "Grade: Brightness (%)",
+      "default": 100,
+      "min": 0,
+      "max": 300
+    },
+    {
+      "id": "gradeContrast",
+      "type": "float",
+      "label": "Grade: Contrast (%)",
+      "default": 100,
+      "min": 0,
+      "max": 300
+    },
+    {
+      "id": "gradeSaturation",
+      "type": "float",
+      "label": "Grade: Saturation (%)",
+      "default": 100,
+      "min": 0,
+      "max": 300
+    },
+    {
+      "id": "gradeHue",
+      "type": "angle",
+      "label": "Grade: Hue Shift",
+      "default": 0,
+      "min": -360,
+      "max": 360
+    },
+    {
+      "id": "gradeGamma",
+      "type": "float",
+      "label": "Grade: Gamma",
+      "default": 1.0,
+      "min": 0.2,
+      "max": 3
+    },
+    {
+      "id": "gradeTemperature",
+      "type": "float",
+      "label": "Grade: Temperature (%)",
+      "default": 0,
+      "min": -100,
+      "max": 100
+    },
+    {
+      "id": "gradeTint",
+      "type": "float",
+      "label": "Grade: Tint G-M (%)",
+      "default": 0,
+      "min": -100,
+      "max": 100
+    },
+    {
+      "id": "bloomAmount",
+      "type": "float",
+      "label": "Finish Bloom (%)",
+      "default": 0,
+      "min": 0,
+      "max": 300
+    },
+    {
+      "id": "bloomRadius",
+      "type": "float",
+      "label": "Finish Bloom Radius (px)",
+      "default": 36,
+      "min": 0,
+      "max": 300
+    },
+    {
+      "id": "bloomThreshold",
+      "type": "float",
+      "label": "Finish Bloom Threshold (%)",
+      "default": 60,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "grainAmount",
+      "type": "float",
+      "label": "Film Grain (%)",
+      "default": 0,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "grainSize",
+      "type": "float",
+      "label": "Grain Size (px)",
+      "default": 1.5,
+      "min": 0.5,
+      "max": 8
+    },
+    {
+      "id": "grainAnimated",
+      "type": "bool",
+      "label": "Animated Grain",
+      "default": true
+    },
+    {
+      "id": "vignetteAmount",
+      "type": "float",
+      "label": "Vignette (%)",
+      "default": 0,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "vignetteRadius",
+      "type": "float",
+      "label": "Vignette Radius (%)",
+      "default": 68,
+      "min": 5,
+      "max": 150
+    },
+    {
+      "id": "vignetteSoftness",
+      "type": "float",
+      "label": "Vignette Softness (%)",
+      "default": 45,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "pulseAmount",
+      "type": "float",
+      "label": "Pulse Animation (%)",
+      "default": 0,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "pulseSpeed",
+      "type": "float",
+      "label": "Pulse Speed (Hz)",
+      "default": 0.5,
+      "min": 0,
+      "max": 10
+    },
+    {
+      "id": "masterBlendMode",
+      "type": "enum",
+      "label": "Master Blend Mode",
+      "options": [
+        "Normal",
+        "Add",
+        "Screen",
+        "Overlay",
+        "Soft Light",
+        "Lighten",
+        "Multiply"
+      ],
+      "default": 0
+    },
+    {
+      "id": "masterMix",
+      "type": "float",
+      "label": "Master Mix With Original (%)",
+      "default": 100,
+      "min": 0,
+      "max": 100
+    }
+  ],
+  "presets": [
+    {
+      "id": "default",
+      "name": "Default",
+      "set": {
+        "pathPoint1": [
+          0.12,
+          0.78
+        ],
+        "pathPoint2": [
+          0.35,
+          0.18
+        ],
+        "pathPoint3": [
+          0.68,
+          0.88
+        ],
+        "pathPoint4": [
+          0.9,
+          0.3
+        ],
+        "blurLength": 130,
+        "blurAmount": 85,
+        "directionMode": 0,
+        "customAngle": 90,
+        "reverseDirection": false,
+        "pathInfluence": 340,
+        "falloff": 1.8,
+        "centerWeight": 55,
+        "taperStart": 35,
+        "taperEnd": 35,
+        "speedMapAmount": 0,
+        "lumaInfluence": 0,
+        "alphaInfluence": 30,
+        "chromaticAmount": 5,
+        "highlightBoost": 35,
+        "blurGamma": 1.25,
+        "jitterAmount": 2.5,
+        "noiseAmount": 12,
+        "sharpenAmount": 18,
+        "edgeProtect": 40,
+        "quality": 2,
+        "viewMode": 0,
+        "pathColor": "#FFD23A",
+        "pathWidth": 2.4,
+        "animatePath": false,
+        "animateSpeed": 0.4,
+        "pathOffset": 0,
+        "glowAmount": 20,
+        "opacityAmount": 100,
+        "blendWithOriginal": 0,
+        "seed": 0,
+        "gradeBrightness": 100,
+        "gradeContrast": 100,
+        "gradeSaturation": 100,
+        "gradeHue": 0,
+        "gradeGamma": 1.0,
+        "gradeTemperature": 0,
+        "gradeTint": 0,
+        "bloomAmount": 0,
+        "bloomRadius": 36,
+        "bloomThreshold": 60,
+        "grainAmount": 0,
+        "grainSize": 1.5,
+        "grainAnimated": true,
+        "vignetteAmount": 0,
+        "vignetteRadius": 68,
+        "vignetteSoftness": 45,
+        "pulseAmount": 0,
+        "pulseSpeed": 0.5,
+        "masterBlendMode": 0,
+        "masterMix": 100
+      }
+    },
+    {
+      "id": "swoosh-trail",
+      "name": "Swoosh Trail",
+      "set": {
+        "blurLength": 320,
+        "blurAmount": 110,
+        "taperStart": 80,
+        "taperEnd": 10,
+        "highlightBoost": 70
+      }
+    },
+    {
+      "id": "gentle-flow",
+      "name": "Gentle Flow",
+      "set": {
+        "blurLength": 60,
+        "blurAmount": 55,
+        "pathInfluence": 600,
+        "falloff": 2.6
+      }
+    },
+    {
+      "id": "toward-path-suck",
+      "name": "Toward Path Suck",
+      "set": {
+        "directionMode": 1,
+        "blurLength": 210,
+        "blurAmount": 100
+      }
+    },
+    {
+      "id": "away-burst",
+      "name": "Away Burst",
+      "set": {
+        "directionMode": 2,
+        "blurLength": 240,
+        "chromaticAmount": 14
+      }
+    },
+    {
+      "id": "custom-angle-smear",
+      "name": "Custom Angle Smear",
+      "set": {
+        "directionMode": 3,
+        "customAngle": 35,
+        "blurLength": 280,
+        "pathInfluence": 1200
+      }
+    },
+    {
+      "id": "path-setup-overlay",
+      "name": "Path Setup Overlay",
+      "set": {
+        "viewMode": 1,
+        "pathWidth": 3.5
+      }
+    },
+    {
+      "id": "blur-map-check",
+      "name": "Blur Map Check",
+      "set": {
+        "viewMode": 2,
+        "blurLength": 200
+      }
+    },
+    {
+      "id": "animated-flow",
+      "name": "Animated Flow",
+      "set": {
+        "animatePath": true,
+        "animateSpeed": 1.1,
+        "blurLength": 180,
+        "glowAmount": 55
+      }
+    },
+    {
+      "id": "neon-path-glow",
+      "name": "Neon Path Glow",
+      "set": {
+        "glowAmount": 130,
+        "chromaticAmount": 18,
+        "bloomAmount": 70,
+        "bloomThreshold": 35,
+        "gradeSaturation": 130
+      }
+    },
+    {
+      "id": "luma-speed-map",
+      "name": "Luma Speed Map",
+      "set": {
+        "speedMapAmount": 85,
+        "lumaInfluence": 70,
+        "blurLength": 260
+      }
+    },
+    {
+      "id": "tight-ribbon",
+      "name": "Tight Ribbon",
+      "set": {
+        "pathInfluence": 130,
+        "falloff": 3.2,
+        "blurLength": 170,
+        "edgeProtect": 75
+      }
+    },
+    {
+      "id": "full-frame-wash",
+      "name": "Full Frame Wash",
+      "set": {
+        "pathInfluence": 1500,
+        "falloff": 0.7,
+        "blurLength": 150,
+        "blurAmount": 70,
+        "centerWeight": 15
+      }
+    },
+    {
+      "id": "reverse-trail",
+      "name": "Reverse Trail",
+      "set": {
+        "reverseDirection": true,
+        "blurLength": 300,
+        "taperStart": 5,
+        "taperEnd": 85
+      }
+    }
+  ],
+  "passes": [
+    {
+      "shader": "pass1.frag",
+      "target": "fxa"
+    },
+    {
+      "shader": "pass2.frag",
+      "inputs": {
+        "fxa": "fxa"
+      }
+    }
+  ],
+  "margin": 384
+}

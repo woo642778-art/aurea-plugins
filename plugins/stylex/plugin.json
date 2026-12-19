@@ -1,0 +1,808 @@
+{
+  "aureaPlugin": 3.1,
+  "id": "community.vimager.stylex",
+  "version": "1.0.0",
+  "author": "aurea-plugins (independent implementation)",
+  "name": {
+    "en": "StyleX",
+    "pt-BR": "StyleX"
+  },
+  "description": {
+    "en": "Painterly, anime, comic, oil, watercolour, pencil, neon poster and vintage print looks from bilateral smoothing, posterising, palette mapping, ink edges and paper texture. Independent shader approximation of the Vimager tool \"StyleX\" for AUREA, written from scratch (own maths and presets; no AI model, original code or assets). Not affiliated with or endorsed by Vimager.",
+    "pt-BR": "Painterly, anime, comic, oil, watercolour, pencil, neon poster and vintage print looks from bilateral smoothing, posterising, palette mapping, ink edges and paper texture. Aproximacao em shader, independente, da ferramenta \"StyleX\" da Vimager para o AUREA, escrita do zero (sem modelo de IA nem codigo original). Sem vinculo com a Vimager."
+  },
+  "category": "Vimager Stylize",
+  "kind": "shader",
+  "params": [
+    {
+      "id": "viewMode",
+      "type": "enum",
+      "label": "View",
+      "options": [
+        "Result",
+        "Edges Only",
+        "Palette Map",
+        "Split Compare"
+      ],
+      "default": 0
+    },
+    {
+      "id": "styleMode",
+      "type": "enum",
+      "label": "Style",
+      "options": [
+        "Painterly",
+        "Anime",
+        "Comic",
+        "Oil",
+        "Watercolour",
+        "Pencil",
+        "Neon Poster",
+        "Vintage Print"
+      ],
+      "default": 0
+    },
+    {
+      "id": "styleStrength",
+      "type": "float",
+      "label": "Style Strength (%)",
+      "default": 85,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "smoothAmount",
+      "type": "float",
+      "label": "Smoothing Amount (%)",
+      "default": 70,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "smoothRadius",
+      "type": "float",
+      "label": "Smoothing Radius (px)",
+      "default": 9,
+      "min": 1,
+      "max": 48
+    },
+    {
+      "id": "rangeSigma",
+      "type": "float",
+      "label": "Range Sigma (%)",
+      "default": 28,
+      "min": 2,
+      "max": 100
+    },
+    {
+      "id": "smoothIterations",
+      "type": "int",
+      "label": "Smoothing Iterations",
+      "default": 2,
+      "min": 1,
+      "max": 4
+    },
+    {
+      "id": "posterizeLevels",
+      "type": "int",
+      "label": "Posterize Levels",
+      "default": 14,
+      "min": 2,
+      "max": 32
+    },
+    {
+      "id": "posterizeAmount",
+      "type": "float",
+      "label": "Posterize Amount (%)",
+      "default": 45,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "paletteMode",
+      "type": "enum",
+      "label": "Palette Mode",
+      "options": [
+        "Original Colours",
+        "Palette Colours",
+        "Gradient Map",
+        "Duotone"
+      ],
+      "default": 0
+    },
+    {
+      "id": "paletteAmount",
+      "type": "float",
+      "label": "Palette Amount (%)",
+      "default": 70,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "paletteColor1",
+      "type": "color",
+      "label": "Palette Colour 1 (Shadow)",
+      "default": "#1B2436"
+    },
+    {
+      "id": "paletteColor2",
+      "type": "color",
+      "label": "Palette Colour 2",
+      "default": "#7A4A63"
+    },
+    {
+      "id": "paletteColor3",
+      "type": "color",
+      "label": "Palette Colour 3",
+      "default": "#E08E5A"
+    },
+    {
+      "id": "paletteColor4",
+      "type": "color",
+      "label": "Palette Colour 4 (Highlight)",
+      "default": "#F6E3C2"
+    },
+    {
+      "id": "paletteGradient",
+      "type": "gradient",
+      "label": "Palette Gradient"
+    },
+    {
+      "id": "gradientAmount",
+      "type": "float",
+      "label": "Gradient Amount (%)",
+      "default": 70,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "edgeAmount",
+      "type": "float",
+      "label": "Edge Amount (%)",
+      "default": 55,
+      "min": 0,
+      "max": 200
+    },
+    {
+      "id": "edgeThreshold",
+      "type": "float",
+      "label": "Edge Threshold (%)",
+      "default": 14,
+      "min": 0,
+      "max": 80
+    },
+    {
+      "id": "edgeWidth",
+      "type": "float",
+      "label": "Edge Width (px)",
+      "default": 2.0,
+      "min": 0.5,
+      "max": 12
+    },
+    {
+      "id": "edgeColor",
+      "type": "color",
+      "label": "Edge Colour",
+      "default": "#14100E"
+    },
+    {
+      "id": "edgeStyle",
+      "type": "enum",
+      "label": "Edge Style",
+      "options": [
+        "Ink",
+        "Pencil",
+        "Glow Line",
+        "Halftone Dots"
+      ],
+      "default": 0
+    },
+    {
+      "id": "brushScale",
+      "type": "float",
+      "label": "Brush Scale (px)",
+      "default": 14,
+      "min": 2,
+      "max": 80
+    },
+    {
+      "id": "brushDirection",
+      "type": "angle",
+      "label": "Brush Direction",
+      "default": 35,
+      "min": -360,
+      "max": 360
+    },
+    {
+      "id": "brushAmount",
+      "type": "float",
+      "label": "Brush Smear (%)",
+      "default": 35,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "paperAmount",
+      "type": "float",
+      "label": "Paper Texture (%)",
+      "default": 22,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "paperScale",
+      "type": "float",
+      "label": "Paper Scale (px)",
+      "default": 3.0,
+      "min": 0.5,
+      "max": 24
+    },
+    {
+      "id": "canvasAmount",
+      "type": "float",
+      "label": "Canvas Texture (%)",
+      "default": 12,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "washRadius",
+      "type": "float",
+      "label": "Wash Radius (px)",
+      "default": 26,
+      "min": 2,
+      "max": 120
+    },
+    {
+      "id": "washAmount",
+      "type": "float",
+      "label": "Wash Amount (%)",
+      "default": 30,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "detailKeep",
+      "type": "float",
+      "label": "Detail Keep (%)",
+      "default": 35,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "colorPop",
+      "type": "float",
+      "label": "Colour Pop (%)",
+      "default": 25,
+      "min": 0,
+      "max": 200
+    },
+    {
+      "id": "lineJitter",
+      "type": "float",
+      "label": "Line Jitter (%)",
+      "default": 18,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "splitPosition",
+      "type": "float",
+      "label": "Split Position (%)",
+      "default": 50,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "brightness",
+      "type": "float",
+      "label": "Brightness (%)",
+      "default": 0,
+      "min": -100,
+      "max": 100
+    },
+    {
+      "id": "contrast",
+      "type": "float",
+      "label": "Contrast (%)",
+      "default": 0,
+      "min": -100,
+      "max": 200
+    },
+    {
+      "id": "saturation",
+      "type": "float",
+      "label": "Saturation (%)",
+      "default": 100,
+      "min": 0,
+      "max": 300
+    },
+    {
+      "id": "hueShift",
+      "type": "float",
+      "label": "Hue Shift (deg)",
+      "default": 0,
+      "min": -180,
+      "max": 180
+    },
+    {
+      "id": "gamma",
+      "type": "float",
+      "label": "Gamma",
+      "default": 1.0,
+      "min": 0.2,
+      "max": 3.0
+    },
+    {
+      "id": "temperature",
+      "type": "float",
+      "label": "Temperature (%)",
+      "default": 0,
+      "min": -100,
+      "max": 100
+    },
+    {
+      "id": "tintShift",
+      "type": "float",
+      "label": "Tint (%)",
+      "default": 0,
+      "min": -100,
+      "max": 100
+    },
+    {
+      "id": "toneCurve",
+      "type": "curve",
+      "label": "Tone Curve"
+    },
+    {
+      "id": "curveAmount",
+      "type": "float",
+      "label": "Tone Curve Amount (%)",
+      "default": 0,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "glowAmount",
+      "type": "float",
+      "label": "Glow Amount (%)",
+      "default": 14,
+      "min": 0,
+      "max": 300
+    },
+    {
+      "id": "glowThreshold",
+      "type": "float",
+      "label": "Glow Threshold (%)",
+      "default": 65,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "glowRadius",
+      "type": "float",
+      "label": "Glow Radius (px)",
+      "default": 36,
+      "min": 0,
+      "max": 160
+    },
+    {
+      "id": "glowTint",
+      "type": "color",
+      "label": "Glow Tint",
+      "default": "#FFFFFF"
+    },
+    {
+      "id": "glowBlend",
+      "type": "enum",
+      "label": "Glow Blend",
+      "options": [
+        "Add",
+        "Screen",
+        "Soft Light",
+        "Overlay"
+      ],
+      "default": 0
+    },
+    {
+      "id": "grainAmount",
+      "type": "float",
+      "label": "Grain Amount (%)",
+      "default": 9,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "grainSize",
+      "type": "float",
+      "label": "Grain Size (px)",
+      "default": 1.4,
+      "min": 0.5,
+      "max": 8
+    },
+    {
+      "id": "grainChroma",
+      "type": "float",
+      "label": "Grain Colour (%)",
+      "default": 25,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "grainAnimate",
+      "type": "bool",
+      "label": "Animate Grain",
+      "default": true
+    },
+    {
+      "id": "vignetteAmount",
+      "type": "float",
+      "label": "Vignette Amount (%)",
+      "default": 14,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "vignetteSize",
+      "type": "float",
+      "label": "Vignette Size (%)",
+      "default": 72,
+      "min": 10,
+      "max": 150
+    },
+    {
+      "id": "vignetteSoftness",
+      "type": "float",
+      "label": "Vignette Softness (%)",
+      "default": 55,
+      "min": 1,
+      "max": 100
+    },
+    {
+      "id": "vignetteColor",
+      "type": "color",
+      "label": "Vignette Colour",
+      "default": "#000000"
+    },
+    {
+      "id": "pulseAmount",
+      "type": "float",
+      "label": "Pulse Amount (%)",
+      "default": 0,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "pulseSpeed",
+      "type": "float",
+      "label": "Pulse Speed (Hz)",
+      "default": 0.5,
+      "min": 0,
+      "max": 8
+    },
+    {
+      "id": "ditherAmount",
+      "type": "float",
+      "label": "Dither (%)",
+      "default": 5,
+      "min": 0,
+      "max": 50
+    },
+    {
+      "id": "quality",
+      "type": "enum",
+      "label": "Quality",
+      "options": [
+        "Low",
+        "Medium",
+        "High",
+        "Ultra"
+      ],
+      "default": 2
+    },
+    {
+      "id": "seed",
+      "type": "int",
+      "label": "Random Seed",
+      "default": 0,
+      "min": 0,
+      "max": 100000
+    },
+    {
+      "id": "blendMode",
+      "type": "enum",
+      "label": "Blend Mode",
+      "options": [
+        "Normal",
+        "Add",
+        "Multiply",
+        "Screen",
+        "Overlay",
+        "Soft Light",
+        "Hard Light",
+        "Darken",
+        "Lighten",
+        "Difference",
+        "Exclusion",
+        "Subtract"
+      ],
+      "default": 0
+    },
+    {
+      "id": "amount",
+      "type": "float",
+      "label": "Amount (%)",
+      "default": 100,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "blendOriginal",
+      "type": "float",
+      "label": "Blend With Original (%)",
+      "default": 0,
+      "min": 0,
+      "max": 100
+    }
+  ],
+  "presets": [
+    {
+      "id": "default",
+      "name": "Default",
+      "set": {
+        "viewMode": 0,
+        "styleMode": 0,
+        "styleStrength": 85,
+        "smoothAmount": 70,
+        "smoothRadius": 9,
+        "rangeSigma": 28,
+        "smoothIterations": 2,
+        "posterizeLevels": 14,
+        "posterizeAmount": 45,
+        "paletteMode": 0,
+        "paletteAmount": 70,
+        "paletteColor1": "#1B2436",
+        "paletteColor2": "#7A4A63",
+        "paletteColor3": "#E08E5A",
+        "paletteColor4": "#F6E3C2",
+        "gradientAmount": 70,
+        "edgeAmount": 55,
+        "edgeThreshold": 14,
+        "edgeWidth": 2.0,
+        "edgeColor": "#14100E",
+        "edgeStyle": 0,
+        "brushScale": 14,
+        "brushDirection": 35,
+        "brushAmount": 35,
+        "paperAmount": 22,
+        "paperScale": 3.0,
+        "canvasAmount": 12,
+        "washRadius": 26,
+        "washAmount": 30,
+        "detailKeep": 35,
+        "colorPop": 25,
+        "lineJitter": 18,
+        "splitPosition": 50,
+        "brightness": 0,
+        "contrast": 0,
+        "saturation": 100,
+        "hueShift": 0,
+        "gamma": 1.0,
+        "temperature": 0,
+        "tintShift": 0,
+        "curveAmount": 0,
+        "glowAmount": 14,
+        "glowThreshold": 65,
+        "glowRadius": 36,
+        "glowTint": "#FFFFFF",
+        "glowBlend": 0,
+        "grainAmount": 9,
+        "grainSize": 1.4,
+        "grainChroma": 25,
+        "grainAnimate": true,
+        "vignetteAmount": 14,
+        "vignetteSize": 72,
+        "vignetteSoftness": 55,
+        "vignetteColor": "#000000",
+        "pulseAmount": 0,
+        "pulseSpeed": 0.5,
+        "ditherAmount": 5,
+        "quality": 2,
+        "seed": 0,
+        "blendMode": 0,
+        "amount": 100,
+        "blendOriginal": 0
+      }
+    },
+    {
+      "id": "anime-cel",
+      "name": "Anime Cel",
+      "set": {
+        "styleMode": 1,
+        "posterizeLevels": 7,
+        "posterizeAmount": 85,
+        "edgeAmount": 110,
+        "edgeThreshold": 10,
+        "smoothAmount": 90,
+        "colorPop": 70,
+        "saturation": 122
+      }
+    },
+    {
+      "id": "comic-ink",
+      "name": "Comic Ink",
+      "set": {
+        "styleMode": 2,
+        "posterizeLevels": 6,
+        "posterizeAmount": 80,
+        "edgeAmount": 140,
+        "edgeStyle": 3,
+        "paletteMode": 1,
+        "paletteAmount": 55,
+        "contrast": 22
+      }
+    },
+    {
+      "id": "oil-canvas",
+      "name": "Oil Canvas",
+      "set": {
+        "styleMode": 3,
+        "brushAmount": 75,
+        "brushScale": 22,
+        "canvasAmount": 55,
+        "smoothRadius": 14,
+        "posterizeAmount": 35,
+        "paperAmount": 10
+      }
+    },
+    {
+      "id": "watercolour-wash",
+      "name": "Watercolour Wash",
+      "set": {
+        "styleMode": 4,
+        "washAmount": 75,
+        "washRadius": 44,
+        "paperAmount": 65,
+        "edgeAmount": 25,
+        "posterizeAmount": 30,
+        "saturation": 92,
+        "brightness": 7
+      }
+    },
+    {
+      "id": "pencil-sketch",
+      "name": "Pencil Sketch",
+      "set": {
+        "styleMode": 5,
+        "edgeStyle": 1,
+        "edgeAmount": 120,
+        "saturation": 8,
+        "paperAmount": 70,
+        "posterizeAmount": 20,
+        "contrast": 28
+      }
+    },
+    {
+      "id": "neon-poster",
+      "name": "Neon Poster",
+      "set": {
+        "styleMode": 6,
+        "paletteMode": 2,
+        "gradientAmount": 90,
+        "edgeStyle": 2,
+        "edgeColor": "#33E1FF",
+        "edgeAmount": 130,
+        "glowAmount": 90,
+        "glowThreshold": 30,
+        "saturation": 140
+      }
+    },
+    {
+      "id": "vintage-print",
+      "name": "Vintage Print",
+      "set": {
+        "styleMode": 7,
+        "paletteMode": 3,
+        "paletteAmount": 65,
+        "grainAmount": 42,
+        "paperAmount": 55,
+        "vignetteAmount": 45,
+        "temperature": 22,
+        "contrast": -8
+      }
+    },
+    {
+      "id": "soft-painterly",
+      "name": "Soft Painterly",
+      "set": {
+        "smoothAmount": 85,
+        "smoothRadius": 16,
+        "posterizeAmount": 35,
+        "edgeAmount": 30,
+        "brushAmount": 50,
+        "detailKeep": 20
+      }
+    },
+    {
+      "id": "bold-graphic",
+      "name": "Bold Graphic",
+      "set": {
+        "posterizeLevels": 5,
+        "posterizeAmount": 95,
+        "paletteMode": 1,
+        "paletteAmount": 85,
+        "edgeAmount": 90,
+        "colorPop": 80
+      }
+    },
+    {
+      "id": "duotone-art",
+      "name": "Duotone Art",
+      "set": {
+        "paletteMode": 3,
+        "paletteAmount": 100,
+        "paletteColor1": "#101E3C",
+        "paletteColor4": "#FFD9A0",
+        "posterizeAmount": 40,
+        "edgeAmount": 45
+      }
+    },
+    {
+      "id": "ink-outline",
+      "name": "Ink Outline",
+      "set": {
+        "viewMode": 1,
+        "edgeAmount": 160,
+        "edgeThreshold": 8,
+        "paperAmount": 40
+      }
+    },
+    {
+      "id": "dream-wash",
+      "name": "Dream Wash",
+      "set": {
+        "washAmount": 85,
+        "washRadius": 70,
+        "glowAmount": 65,
+        "glowThreshold": 40,
+        "saturation": 118,
+        "brightness": 9,
+        "edgeAmount": 18
+      }
+    },
+    {
+      "id": "subtle-stylize",
+      "name": "Subtle Stylize",
+      "set": {
+        "styleStrength": 45,
+        "smoothAmount": 45,
+        "posterizeAmount": 22,
+        "edgeAmount": 28,
+        "detailKeep": 65
+      }
+    }
+  ],
+  "passes": [
+    {
+      "shader": "pass1.frag",
+      "target": "fxa",
+      "scale": 0.5
+    },
+    {
+      "shader": "pass2.frag",
+      "inputs": {
+        "fxa": "fxa"
+      },
+      "target": "fxb",
+      "scale": 0.25
+    },
+    {
+      "shader": "pass3.frag",
+      "inputs": {
+        "fxa": "fxa",
+        "fxb": "fxb"
+      }
+    }
+  ],
+  "margin": 160
+}

@@ -1,0 +1,777 @@
+{
+  "aureaPlugin": 3.1,
+  "id": "community.vimager.facepro",
+  "version": "1.0.0",
+  "author": "aurea-plugins (independent implementation)",
+  "name": {
+    "en": "FacePro",
+    "pt-BR": "FacePro"
+  },
+  "description": {
+    "en": "Portrait enhancement from a skin-tone mask: smoothing with detail and freckle retention, blemish softening, face light, eye and teeth whitening, lip and blush colour, hair detail and background separation. Independent shader approximation of the Vimager tool \"FacePro\" for AUREA, written from scratch (own maths and presets; no AI model, original code or assets). Not affiliated with or endorsed by Vimager.",
+    "pt-BR": "Portrait enhancement from a skin-tone mask: smoothing with detail and freckle retention, blemish softening, face light, eye and teeth whitening, lip and blush colour, hair detail and background separation. Aproximacao em shader, independente, da ferramenta \"FacePro\" da Vimager para o AUREA, escrita do zero (sem modelo de IA nem codigo original). Sem vinculo com a Vimager."
+  },
+  "category": "Vimager Portrait",
+  "kind": "shader",
+  "params": [
+    {
+      "id": "viewMode",
+      "type": "enum",
+      "label": "View",
+      "options": [
+        "Result",
+        "Skin Mask",
+        "Detail Map",
+        "Split Compare"
+      ],
+      "default": 0
+    },
+    {
+      "id": "skinSmooth",
+      "type": "float",
+      "label": "Skin Smooth (%)",
+      "default": 55,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "skinRadius",
+      "type": "float",
+      "label": "Skin Smooth Radius (px)",
+      "default": 18,
+      "min": 2,
+      "max": 90
+    },
+    {
+      "id": "skinDetailKeep",
+      "type": "float",
+      "label": "Skin Detail Keep (%)",
+      "default": 45,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "blemishSoften",
+      "type": "float",
+      "label": "Blemish Soften (%)",
+      "default": 50,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "skinToneEven",
+      "type": "float",
+      "label": "Skin Tone Even (%)",
+      "default": 40,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "skinSensitivity",
+      "type": "float",
+      "label": "Skin Sensitivity (%)",
+      "default": 55,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "skinWarmth",
+      "type": "float",
+      "label": "Skin Warmth (%)",
+      "default": 12,
+      "min": -100,
+      "max": 100
+    },
+    {
+      "id": "skinBrightness",
+      "type": "float",
+      "label": "Skin Brightness (%)",
+      "default": 8,
+      "min": -50,
+      "max": 80
+    },
+    {
+      "id": "faceLightAmount",
+      "type": "float",
+      "label": "Face Light (%)",
+      "default": 35,
+      "min": 0,
+      "max": 150
+    },
+    {
+      "id": "faceLightCenter",
+      "type": "point",
+      "label": "Face Light Centre",
+      "default": [
+        0.5,
+        0.42
+      ]
+    },
+    {
+      "id": "faceLightRadius",
+      "type": "float",
+      "label": "Face Light Radius (%)",
+      "default": 55,
+      "min": 10,
+      "max": 150
+    },
+    {
+      "id": "faceLightColor",
+      "type": "color",
+      "label": "Face Light Colour",
+      "default": "#FFE9D2"
+    },
+    {
+      "id": "eyeWhiten",
+      "type": "float",
+      "label": "Eye Whiten (%)",
+      "default": 40,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "eyeSharpen",
+      "type": "float",
+      "label": "Eye Sharpen (%)",
+      "default": 45,
+      "min": 0,
+      "max": 200
+    },
+    {
+      "id": "teethWhiten",
+      "type": "float",
+      "label": "Teeth Whiten (%)",
+      "default": 40,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "lipColor",
+      "type": "color",
+      "label": "Lip Colour",
+      "default": "#C24A5E"
+    },
+    {
+      "id": "lipAmount",
+      "type": "float",
+      "label": "Lip Amount (%)",
+      "default": 35,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "blushColor",
+      "type": "color",
+      "label": "Blush Colour",
+      "default": "#E88A7A"
+    },
+    {
+      "id": "blushAmount",
+      "type": "float",
+      "label": "Blush Amount (%)",
+      "default": 25,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "cheekLeft",
+      "type": "point",
+      "label": "Cheek Left",
+      "default": [
+        0.38,
+        0.55
+      ]
+    },
+    {
+      "id": "cheekRight",
+      "type": "point",
+      "label": "Cheek Right",
+      "default": [
+        0.62,
+        0.55
+      ]
+    },
+    {
+      "id": "blushRadius",
+      "type": "float",
+      "label": "Blush Radius (%)",
+      "default": 22,
+      "min": 4,
+      "max": 80
+    },
+    {
+      "id": "hairDetail",
+      "type": "float",
+      "label": "Hair Detail (%)",
+      "default": 50,
+      "min": 0,
+      "max": 200
+    },
+    {
+      "id": "hairShine",
+      "type": "float",
+      "label": "Hair Shine (%)",
+      "default": 35,
+      "min": 0,
+      "max": 200
+    },
+    {
+      "id": "backgroundBlur",
+      "type": "float",
+      "label": "Background Blur (%)",
+      "default": 35,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "backgroundDesat",
+      "type": "float",
+      "label": "Background Desaturate (%)",
+      "default": 25,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "jawShadow",
+      "type": "float",
+      "label": "Jaw Shadow (%)",
+      "default": 20,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "foreheadShine",
+      "type": "float",
+      "label": "Forehead Shine Reduce (%)",
+      "default": 40,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "poreDetail",
+      "type": "float",
+      "label": "Pore Detail (%)",
+      "default": 35,
+      "min": 0,
+      "max": 200
+    },
+    {
+      "id": "freckleKeep",
+      "type": "float",
+      "label": "Freckle Keep (%)",
+      "default": 55,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "splitPosition",
+      "type": "float",
+      "label": "Split Position (%)",
+      "default": 50,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "brightness",
+      "type": "float",
+      "label": "Brightness (%)",
+      "default": 0,
+      "min": -100,
+      "max": 100
+    },
+    {
+      "id": "contrast",
+      "type": "float",
+      "label": "Contrast (%)",
+      "default": 0,
+      "min": -100,
+      "max": 200
+    },
+    {
+      "id": "saturation",
+      "type": "float",
+      "label": "Saturation (%)",
+      "default": 100,
+      "min": 0,
+      "max": 300
+    },
+    {
+      "id": "hueShift",
+      "type": "float",
+      "label": "Hue Shift (deg)",
+      "default": 0,
+      "min": -180,
+      "max": 180
+    },
+    {
+      "id": "gamma",
+      "type": "float",
+      "label": "Gamma",
+      "default": 1.0,
+      "min": 0.2,
+      "max": 3.0
+    },
+    {
+      "id": "temperature",
+      "type": "float",
+      "label": "Temperature (%)",
+      "default": 0,
+      "min": -100,
+      "max": 100
+    },
+    {
+      "id": "tintShift",
+      "type": "float",
+      "label": "Tint (%)",
+      "default": 0,
+      "min": -100,
+      "max": 100
+    },
+    {
+      "id": "toneCurve",
+      "type": "curve",
+      "label": "Tone Curve"
+    },
+    {
+      "id": "curveAmount",
+      "type": "float",
+      "label": "Tone Curve Amount (%)",
+      "default": 0,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "glowAmount",
+      "type": "float",
+      "label": "Glow Amount (%)",
+      "default": 18,
+      "min": 0,
+      "max": 300
+    },
+    {
+      "id": "glowThreshold",
+      "type": "float",
+      "label": "Glow Threshold (%)",
+      "default": 65,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "glowRadius",
+      "type": "float",
+      "label": "Glow Radius (px)",
+      "default": 36,
+      "min": 0,
+      "max": 160
+    },
+    {
+      "id": "glowTint",
+      "type": "color",
+      "label": "Glow Tint",
+      "default": "#FFFFFF"
+    },
+    {
+      "id": "glowBlend",
+      "type": "enum",
+      "label": "Glow Blend",
+      "options": [
+        "Add",
+        "Screen",
+        "Soft Light",
+        "Overlay"
+      ],
+      "default": 0
+    },
+    {
+      "id": "grainAmount",
+      "type": "float",
+      "label": "Grain Amount (%)",
+      "default": 5,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "grainSize",
+      "type": "float",
+      "label": "Grain Size (px)",
+      "default": 1.4,
+      "min": 0.5,
+      "max": 8
+    },
+    {
+      "id": "grainChroma",
+      "type": "float",
+      "label": "Grain Colour (%)",
+      "default": 25,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "grainAnimate",
+      "type": "bool",
+      "label": "Animate Grain",
+      "default": true
+    },
+    {
+      "id": "vignetteAmount",
+      "type": "float",
+      "label": "Vignette Amount (%)",
+      "default": 16,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "vignetteSize",
+      "type": "float",
+      "label": "Vignette Size (%)",
+      "default": 72,
+      "min": 10,
+      "max": 150
+    },
+    {
+      "id": "vignetteSoftness",
+      "type": "float",
+      "label": "Vignette Softness (%)",
+      "default": 55,
+      "min": 1,
+      "max": 100
+    },
+    {
+      "id": "vignetteColor",
+      "type": "color",
+      "label": "Vignette Colour",
+      "default": "#000000"
+    },
+    {
+      "id": "pulseAmount",
+      "type": "float",
+      "label": "Pulse Amount (%)",
+      "default": 0,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "pulseSpeed",
+      "type": "float",
+      "label": "Pulse Speed (Hz)",
+      "default": 0.5,
+      "min": 0,
+      "max": 8
+    },
+    {
+      "id": "ditherAmount",
+      "type": "float",
+      "label": "Dither (%)",
+      "default": 5,
+      "min": 0,
+      "max": 50
+    },
+    {
+      "id": "quality",
+      "type": "enum",
+      "label": "Quality",
+      "options": [
+        "Low",
+        "Medium",
+        "High",
+        "Ultra"
+      ],
+      "default": 2
+    },
+    {
+      "id": "seed",
+      "type": "int",
+      "label": "Random Seed",
+      "default": 0,
+      "min": 0,
+      "max": 100000
+    },
+    {
+      "id": "blendMode",
+      "type": "enum",
+      "label": "Blend Mode",
+      "options": [
+        "Normal",
+        "Add",
+        "Multiply",
+        "Screen",
+        "Overlay",
+        "Soft Light",
+        "Hard Light",
+        "Darken",
+        "Lighten",
+        "Difference",
+        "Exclusion",
+        "Subtract"
+      ],
+      "default": 0
+    },
+    {
+      "id": "amount",
+      "type": "float",
+      "label": "Amount (%)",
+      "default": 100,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "blendOriginal",
+      "type": "float",
+      "label": "Blend With Original (%)",
+      "default": 0,
+      "min": 0,
+      "max": 100
+    }
+  ],
+  "presets": [
+    {
+      "id": "default",
+      "name": "Default",
+      "set": {
+        "viewMode": 0,
+        "skinSmooth": 55,
+        "skinRadius": 18,
+        "skinDetailKeep": 45,
+        "blemishSoften": 50,
+        "skinToneEven": 40,
+        "skinSensitivity": 55,
+        "skinWarmth": 12,
+        "skinBrightness": 8,
+        "faceLightAmount": 35,
+        "faceLightCenter": [
+          0.5,
+          0.42
+        ],
+        "faceLightRadius": 55,
+        "faceLightColor": "#FFE9D2",
+        "eyeWhiten": 40,
+        "eyeSharpen": 45,
+        "teethWhiten": 40,
+        "lipColor": "#C24A5E",
+        "lipAmount": 35,
+        "blushColor": "#E88A7A",
+        "blushAmount": 25,
+        "cheekLeft": [
+          0.38,
+          0.55
+        ],
+        "cheekRight": [
+          0.62,
+          0.55
+        ],
+        "blushRadius": 22,
+        "hairDetail": 50,
+        "hairShine": 35,
+        "backgroundBlur": 35,
+        "backgroundDesat": 25,
+        "jawShadow": 20,
+        "foreheadShine": 40,
+        "poreDetail": 35,
+        "freckleKeep": 55,
+        "splitPosition": 50,
+        "brightness": 0,
+        "contrast": 0,
+        "saturation": 100,
+        "hueShift": 0,
+        "gamma": 1.0,
+        "temperature": 0,
+        "tintShift": 0,
+        "curveAmount": 0,
+        "glowAmount": 18,
+        "glowThreshold": 65,
+        "glowRadius": 36,
+        "glowTint": "#FFFFFF",
+        "glowBlend": 0,
+        "grainAmount": 5,
+        "grainSize": 1.4,
+        "grainChroma": 25,
+        "grainAnimate": true,
+        "vignetteAmount": 16,
+        "vignetteSize": 72,
+        "vignetteSoftness": 55,
+        "vignetteColor": "#000000",
+        "pulseAmount": 0,
+        "pulseSpeed": 0.5,
+        "ditherAmount": 5,
+        "quality": 2,
+        "seed": 0,
+        "blendMode": 0,
+        "amount": 100,
+        "blendOriginal": 0
+      }
+    },
+    {
+      "id": "natural-beauty",
+      "name": "Natural Beauty",
+      "set": {
+        "skinSmooth": 45,
+        "skinDetailKeep": 65,
+        "blemishSoften": 45,
+        "faceLightAmount": 30,
+        "eyeWhiten": 35,
+        "saturation": 105
+      }
+    },
+    {
+      "id": "studio-portrait",
+      "name": "Studio Portrait",
+      "set": {
+        "skinSmooth": 65,
+        "faceLightAmount": 70,
+        "backgroundBlur": 65,
+        "backgroundDesat": 45,
+        "eyeSharpen": 80,
+        "contrast": 16,
+        "vignetteAmount": 38
+      }
+    },
+    {
+      "id": "glamour",
+      "name": "Glamour",
+      "set": {
+        "skinSmooth": 85,
+        "skinDetailKeep": 25,
+        "lipAmount": 75,
+        "blushAmount": 55,
+        "eyeWhiten": 70,
+        "teethWhiten": 70,
+        "glowAmount": 55,
+        "saturation": 116
+      }
+    },
+    {
+      "id": "fresh-daylight",
+      "name": "Fresh Daylight",
+      "set": {
+        "skinBrightness": 16,
+        "skinWarmth": 18,
+        "faceLightAmount": 45,
+        "eyeWhiten": 50,
+        "brightness": 7,
+        "temperature": 10
+      }
+    },
+    {
+      "id": "warm-sunset",
+      "name": "Warm Sunset",
+      "set": {
+        "skinWarmth": 45,
+        "faceLightColor": "#FFC37A",
+        "faceLightAmount": 65,
+        "blushAmount": 45,
+        "temperature": 26,
+        "glowAmount": 50
+      }
+    },
+    {
+      "id": "cool-editorial",
+      "name": "Cool Editorial",
+      "set": {
+        "skinWarmth": -25,
+        "contrast": 24,
+        "saturation": 88,
+        "backgroundDesat": 60,
+        "jawShadow": 45,
+        "temperature": -16
+      }
+    },
+    {
+      "id": "freckle-keep",
+      "name": "Freckle Keep",
+      "set": {
+        "freckleKeep": 95,
+        "skinSmooth": 40,
+        "poreDetail": 70,
+        "blemishSoften": 25,
+        "skinDetailKeep": 80
+      }
+    },
+    {
+      "id": "hair-focus",
+      "name": "Hair Focus",
+      "set": {
+        "hairDetail": 110,
+        "hairShine": 85,
+        "skinSmooth": 40,
+        "backgroundBlur": 50
+      }
+    },
+    {
+      "id": "teeth-smile",
+      "name": "Teeth Smile",
+      "set": {
+        "teethWhiten": 90,
+        "lipAmount": 60,
+        "skinSmooth": 55,
+        "eyeWhiten": 65,
+        "brightness": 6
+      }
+    },
+    {
+      "id": "soft-dream",
+      "name": "Soft Dream",
+      "set": {
+        "skinSmooth": 75,
+        "glowAmount": 75,
+        "glowThreshold": 40,
+        "backgroundBlur": 70,
+        "brightness": 10,
+        "contrast": -12
+      }
+    },
+    {
+      "id": "mature-skin",
+      "name": "Mature Skin",
+      "set": {
+        "skinSmooth": 60,
+        "blemishSoften": 70,
+        "foreheadShine": 70,
+        "skinToneEven": 65,
+        "poreDetail": 20,
+        "faceLightAmount": 50
+      }
+    },
+    {
+      "id": "background-pop",
+      "name": "Background Pop",
+      "set": {
+        "backgroundBlur": 85,
+        "backgroundDesat": 70,
+        "faceLightAmount": 55,
+        "skinSmooth": 50,
+        "saturation": 112
+      }
+    },
+    {
+      "id": "mask-debug",
+      "name": "Mask Debug",
+      "set": {
+        "viewMode": 1,
+        "skinSensitivity": 70
+      }
+    }
+  ],
+  "passes": [
+    {
+      "shader": "pass1.frag",
+      "target": "fxa",
+      "scale": 0.5
+    },
+    {
+      "shader": "pass2.frag",
+      "inputs": {
+        "fxa": "fxa"
+      },
+      "target": "fxb",
+      "scale": 0.25
+    },
+    {
+      "shader": "pass3.frag",
+      "inputs": {
+        "fxa": "fxa",
+        "fxb": "fxb"
+      }
+    }
+  ],
+  "margin": 140
+}

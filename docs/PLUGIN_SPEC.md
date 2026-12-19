@@ -46,7 +46,9 @@ Limits that bite: description <= 512 chars per language, category <= 32,
 name <= 64, label <= 48, param id <= 32 chars, no GLSL reserved words as
 param ids (`distance`, `smooth`, `texture`, `filter`, `sample`, `input`,
 `output`, `time`, `color` is fine? no — avoid; use `tintColor` etc.),
-no `__`, no `aurea`/`gl_` prefix. Preset `set` keys must be real param ids
+no `__`, no `aurea`/`gl_` prefix. Preset `set` must be NON-EMPTY (the app rejects an empty set at install:
+"set precisa listar os parametros do preset") — the Default preset lists
+every param's default explicitly. Preset `set` keys must be real param ids
 with in-range values; color presets are `"#RRGGBB"`, point presets `[x, y]`.
 
 Param types: `float`, `int`, `bool`, `enum` (+`options`), `color`, `point`,

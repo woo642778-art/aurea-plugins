@@ -46,6 +46,8 @@ def main():
             if not re.search(rf"\b{re.escape(pid)}\b", shaders):
                 warnings.append(f"{d.name}: param {pid} never used in shader")
         for preset in m.get("presets", []):
+            if not preset.get("set"):
+                errors.append(f"{d.name}: preset {preset.get('id')} has empty set (app rejects it)")
             for pid, val in preset.get("set", {}).items():
                 if pid not in params:
                     errors.append(f"{d.name}: preset {preset.get('id')} sets unknown param {pid}")

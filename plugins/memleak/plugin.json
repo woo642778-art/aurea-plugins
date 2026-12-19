@@ -1,0 +1,741 @@
+{
+  "aureaPlugin": 3.1,
+  "id": "community.memleak.memleak",
+  "version": "1.0.0",
+  "author": "aurea-plugins (independent implementation)",
+  "name": {
+    "en": "Memleak",
+    "pt-BR": "Memleak"
+  },
+  "description": {
+    "en": "Memory-corruption glitch: leaking blocks, channel bleed, frozen regions held from the previous frame, data-moshing smear, tears, bit crush and scanline rot. Independent counterpart of the Memleak tool \"Memleak\" for AUREA, written from scratch. Not affiliated with or endorsed by Memleak.",
+    "pt-BR": "Memory-corruption glitch: leaking blocks, channel bleed, frozen regions held from the previous frame, data-moshing smear, tears, bit crush and scanline rot. Equivalente independente da ferramenta \"Memleak\" da Memleak para o AUREA, escrito do zero. Sem vinculo com a Memleak."
+  },
+  "category": "Memleak Glitch",
+  "kind": "shader",
+  "params": [
+    {
+      "id": "amount",
+      "type": "float",
+      "label": "Corruption Amount (%)",
+      "default": 70,
+      "min": 0,
+      "max": 200
+    },
+    {
+      "id": "glitchSpeed",
+      "type": "float",
+      "label": "Glitch Speed (Hz)",
+      "default": 7,
+      "min": 0,
+      "max": 60
+    },
+    {
+      "id": "burstRate",
+      "type": "float",
+      "label": "Burst Rate (Hz)",
+      "default": 1.4,
+      "min": 0,
+      "max": 20
+    },
+    {
+      "id": "burstDuty",
+      "type": "float",
+      "label": "Burst Duty (% of time)",
+      "default": 45,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "timeOffset",
+      "type": "float",
+      "label": "Time Offset (s)",
+      "default": 0,
+      "min": -100,
+      "max": 100
+    },
+    {
+      "id": "blockSizeX",
+      "type": "float",
+      "label": "Block Width (px)",
+      "default": 150,
+      "min": 4,
+      "max": 1200
+    },
+    {
+      "id": "blockSizeY",
+      "type": "float",
+      "label": "Block Height (px)",
+      "default": 42,
+      "min": 2,
+      "max": 600
+    },
+    {
+      "id": "blockDensity",
+      "type": "float",
+      "label": "Block Density (%)",
+      "default": 26,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "blockShiftX",
+      "type": "float",
+      "label": "Block Shift X (px)",
+      "default": 130,
+      "min": 0,
+      "max": 1200
+    },
+    {
+      "id": "blockShiftY",
+      "type": "float",
+      "label": "Block Shift Y (px)",
+      "default": 18,
+      "min": 0,
+      "max": 600
+    },
+    {
+      "id": "blockColorAmount",
+      "type": "float",
+      "label": "Block Data Colour (%)",
+      "default": 22,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "dataColor",
+      "type": "color",
+      "label": "Data Colour",
+      "default": "#27FF6A"
+    },
+    {
+      "id": "channelLeak",
+      "type": "float",
+      "label": "Channel Leak (px)",
+      "default": 16,
+      "min": 0,
+      "max": 300
+    },
+    {
+      "id": "channelLeakAngle",
+      "type": "angle",
+      "label": "Channel Leak Angle",
+      "default": 90,
+      "min": -360,
+      "max": 360
+    },
+    {
+      "id": "channelSwapChance",
+      "type": "float",
+      "label": "Channel Swap Blocks (%)",
+      "default": 16,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "invertChance",
+      "type": "float",
+      "label": "Invert Blocks (%)",
+      "default": 10,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "freezeAmount",
+      "type": "float",
+      "label": "Freeze Blocks (%)",
+      "default": 35,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "freezeBlockSize",
+      "type": "float",
+      "label": "Freeze Block Size (px)",
+      "default": 190,
+      "min": 8,
+      "max": 1200
+    },
+    {
+      "id": "historyAmount",
+      "type": "float",
+      "label": "Previous Frame Leak (%)",
+      "default": 55,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "historyShiftX",
+      "type": "float",
+      "label": "History Shift X (px)",
+      "default": 24,
+      "min": -600,
+      "max": 600
+    },
+    {
+      "id": "historyShiftY",
+      "type": "float",
+      "label": "History Shift Y (px)",
+      "default": 0,
+      "min": -600,
+      "max": 600
+    },
+    {
+      "id": "moshAmount",
+      "type": "float",
+      "label": "Data Mosh Smear (%)",
+      "default": 40,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "moshLength",
+      "type": "float",
+      "label": "Mosh Length (px)",
+      "default": 170,
+      "min": 0,
+      "max": 1200
+    },
+    {
+      "id": "moshAngle",
+      "type": "angle",
+      "label": "Mosh Angle",
+      "default": 90,
+      "min": -360,
+      "max": 360
+    },
+    {
+      "id": "tearAmount",
+      "type": "float",
+      "label": "Line Tears (px)",
+      "default": 55,
+      "min": 0,
+      "max": 800
+    },
+    {
+      "id": "tearDensity",
+      "type": "float",
+      "label": "Tear Density (%)",
+      "default": 14,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "rollAmount",
+      "type": "float",
+      "label": "Vertical Roll (px)",
+      "default": 0,
+      "min": -800,
+      "max": 800
+    },
+    {
+      "id": "rollSpeed",
+      "type": "float",
+      "label": "Roll Speed (px/s)",
+      "default": 0,
+      "min": -600,
+      "max": 600
+    },
+    {
+      "id": "scanlineAmount",
+      "type": "float",
+      "label": "Scanline Rot (%)",
+      "default": 28,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "scanlineSpacing",
+      "type": "float",
+      "label": "Scanline Spacing (px)",
+      "default": 3,
+      "min": 1,
+      "max": 32
+    },
+    {
+      "id": "noiseAmount",
+      "type": "float",
+      "label": "Digital Noise (%)",
+      "default": 30,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "noiseScale",
+      "type": "float",
+      "label": "Noise Scale (px)",
+      "default": 2.2,
+      "min": 0.5,
+      "max": 24
+    },
+    {
+      "id": "bitCrush",
+      "type": "float",
+      "label": "Bit Crush (%)",
+      "default": 24,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "posterizeLevels",
+      "type": "int",
+      "label": "Posterize Levels",
+      "default": 24,
+      "min": 2,
+      "max": 64
+    },
+    {
+      "id": "hueCorrupt",
+      "type": "float",
+      "label": "Hue Corruption (%)",
+      "default": 25,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "edgeSmear",
+      "type": "float",
+      "label": "Edge Smear (%)",
+      "default": 30,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "quality",
+      "type": "enum",
+      "label": "Quality",
+      "options": [
+        "Fast (16 taps)",
+        "Medium (32 taps)",
+        "High (48 taps)",
+        "Ultra (64 taps)"
+      ],
+      "default": 1
+    },
+    {
+      "id": "viewMode",
+      "type": "enum",
+      "label": "View",
+      "options": [
+        "Result",
+        "Blocks Only",
+        "Freeze Matte"
+      ],
+      "default": 0
+    },
+    {
+      "id": "opacityAmount",
+      "type": "float",
+      "label": "Opacity (%)",
+      "default": 100,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "blendWithOriginal",
+      "type": "float",
+      "label": "Blend With Original (%)",
+      "default": 0,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "seed",
+      "type": "int",
+      "label": "Random Seed",
+      "default": 0,
+      "min": 0,
+      "max": 100000
+    },
+    {
+      "id": "gradeBrightness",
+      "type": "float",
+      "label": "Grade: Brightness (%)",
+      "default": 100,
+      "min": 0,
+      "max": 300
+    },
+    {
+      "id": "gradeContrast",
+      "type": "float",
+      "label": "Grade: Contrast (%)",
+      "default": 100,
+      "min": 0,
+      "max": 300
+    },
+    {
+      "id": "gradeSaturation",
+      "type": "float",
+      "label": "Grade: Saturation (%)",
+      "default": 100,
+      "min": 0,
+      "max": 300
+    },
+    {
+      "id": "gradeHue",
+      "type": "angle",
+      "label": "Grade: Hue Shift",
+      "default": 0,
+      "min": -360,
+      "max": 360
+    },
+    {
+      "id": "gradeGamma",
+      "type": "float",
+      "label": "Grade: Gamma",
+      "default": 1.0,
+      "min": 0.2,
+      "max": 3
+    },
+    {
+      "id": "gradeTemperature",
+      "type": "float",
+      "label": "Grade: Temperature (%)",
+      "default": 0,
+      "min": -100,
+      "max": 100
+    },
+    {
+      "id": "gradeTint",
+      "type": "float",
+      "label": "Grade: Tint G-M (%)",
+      "default": 0,
+      "min": -100,
+      "max": 100
+    },
+    {
+      "id": "bloomAmount",
+      "type": "float",
+      "label": "Finish Bloom (%)",
+      "default": 0,
+      "min": 0,
+      "max": 300
+    },
+    {
+      "id": "bloomRadius",
+      "type": "float",
+      "label": "Finish Bloom Radius (px)",
+      "default": 36,
+      "min": 0,
+      "max": 300
+    },
+    {
+      "id": "bloomThreshold",
+      "type": "float",
+      "label": "Finish Bloom Threshold (%)",
+      "default": 60,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "grainAmount",
+      "type": "float",
+      "label": "Film Grain (%)",
+      "default": 0,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "grainSize",
+      "type": "float",
+      "label": "Grain Size (px)",
+      "default": 1.5,
+      "min": 0.5,
+      "max": 8
+    },
+    {
+      "id": "grainAnimated",
+      "type": "bool",
+      "label": "Animated Grain",
+      "default": true
+    },
+    {
+      "id": "vignetteAmount",
+      "type": "float",
+      "label": "Vignette (%)",
+      "default": 0,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "vignetteRadius",
+      "type": "float",
+      "label": "Vignette Radius (%)",
+      "default": 68,
+      "min": 5,
+      "max": 150
+    },
+    {
+      "id": "vignetteSoftness",
+      "type": "float",
+      "label": "Vignette Softness (%)",
+      "default": 45,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "pulseAmount",
+      "type": "float",
+      "label": "Pulse Animation (%)",
+      "default": 0,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "pulseSpeed",
+      "type": "float",
+      "label": "Pulse Speed (Hz)",
+      "default": 0.5,
+      "min": 0,
+      "max": 10
+    },
+    {
+      "id": "masterBlendMode",
+      "type": "enum",
+      "label": "Master Blend Mode",
+      "options": [
+        "Normal",
+        "Add",
+        "Screen",
+        "Overlay",
+        "Soft Light",
+        "Lighten",
+        "Multiply"
+      ],
+      "default": 0
+    },
+    {
+      "id": "masterMix",
+      "type": "float",
+      "label": "Master Mix With Original (%)",
+      "default": 100,
+      "min": 0,
+      "max": 100
+    }
+  ],
+  "presets": [
+    {
+      "id": "default",
+      "name": "Default",
+      "set": {
+        "amount": 70,
+        "glitchSpeed": 7,
+        "burstRate": 1.4,
+        "burstDuty": 45,
+        "timeOffset": 0,
+        "blockSizeX": 150,
+        "blockSizeY": 42,
+        "blockDensity": 26,
+        "blockShiftX": 130,
+        "blockShiftY": 18,
+        "blockColorAmount": 22,
+        "dataColor": "#27FF6A",
+        "channelLeak": 16,
+        "channelLeakAngle": 90,
+        "channelSwapChance": 16,
+        "invertChance": 10,
+        "freezeAmount": 35,
+        "freezeBlockSize": 190,
+        "historyAmount": 55,
+        "historyShiftX": 24,
+        "historyShiftY": 0,
+        "moshAmount": 40,
+        "moshLength": 170,
+        "moshAngle": 90,
+        "tearAmount": 55,
+        "tearDensity": 14,
+        "rollAmount": 0,
+        "rollSpeed": 0,
+        "scanlineAmount": 28,
+        "scanlineSpacing": 3,
+        "noiseAmount": 30,
+        "noiseScale": 2.2,
+        "bitCrush": 24,
+        "posterizeLevels": 24,
+        "hueCorrupt": 25,
+        "edgeSmear": 30,
+        "quality": 1,
+        "viewMode": 0,
+        "opacityAmount": 100,
+        "blendWithOriginal": 0,
+        "seed": 0,
+        "gradeBrightness": 100,
+        "gradeContrast": 100,
+        "gradeSaturation": 100,
+        "gradeHue": 0,
+        "gradeGamma": 1.0,
+        "gradeTemperature": 0,
+        "gradeTint": 0,
+        "bloomAmount": 0,
+        "bloomRadius": 36,
+        "bloomThreshold": 60,
+        "grainAmount": 0,
+        "grainSize": 1.5,
+        "grainAnimated": true,
+        "vignetteAmount": 0,
+        "vignetteRadius": 68,
+        "vignetteSoftness": 45,
+        "pulseAmount": 0,
+        "pulseSpeed": 0.5,
+        "masterBlendMode": 0,
+        "masterMix": 100
+      }
+    },
+    {
+      "id": "subtle-leak",
+      "name": "Subtle Leak",
+      "set": {
+        "amount": 28,
+        "blockDensity": 10,
+        "noiseAmount": 12,
+        "burstDuty": 22,
+        "channelLeak": 5
+      }
+    },
+    {
+      "id": "total-corruption",
+      "name": "Total Corruption",
+      "set": {
+        "amount": 165,
+        "blockDensity": 55,
+        "blockColorAmount": 55,
+        "invertChance": 30,
+        "bitCrush": 60,
+        "noiseAmount": 65,
+        "burstDuty": 85
+      }
+    },
+    {
+      "id": "frozen-buffer",
+      "name": "Frozen Buffer",
+      "set": {
+        "freezeAmount": 85,
+        "historyAmount": 90,
+        "amount": 55,
+        "moshAmount": 65,
+        "glitchSpeed": 2
+      }
+    },
+    {
+      "id": "datamosh-melt",
+      "name": "Datamosh Melt",
+      "set": {
+        "moshAmount": 95,
+        "moshLength": 520,
+        "blockDensity": 18,
+        "tearAmount": 90,
+        "historyAmount": 70
+      }
+    },
+    {
+      "id": "rgb-bleed",
+      "name": "RGB Bleed",
+      "set": {
+        "channelLeak": 64,
+        "channelSwapChance": 35,
+        "blockDensity": 14,
+        "hueCorrupt": 55
+      }
+    },
+    {
+      "id": "vhs-rot",
+      "name": "VHS Rot",
+      "set": {
+        "scanlineAmount": 70,
+        "rollAmount": 120,
+        "rollSpeed": 90,
+        "noiseAmount": 45,
+        "bitCrush": 35,
+        "gradeSaturation": 78
+      }
+    },
+    {
+      "id": "matrix-data",
+      "name": "Matrix Data",
+      "set": {
+        "dataColor": "#27FF6A",
+        "blockColorAmount": 70,
+        "blockSizeY": 18,
+        "noiseAmount": 40,
+        "gradeSaturation": 130
+      }
+    },
+    {
+      "id": "magenta-crash",
+      "name": "Magenta Crash",
+      "set": {
+        "dataColor": "#FF2BD6",
+        "blockColorAmount": 60,
+        "invertChance": 22,
+        "hueCorrupt": 70
+      }
+    },
+    {
+      "id": "slow-decay",
+      "name": "Slow Decay",
+      "set": {
+        "glitchSpeed": 1.2,
+        "burstRate": 0.4,
+        "burstDuty": 70,
+        "freezeAmount": 60,
+        "amount": 85
+      }
+    },
+    {
+      "id": "strobe-bursts",
+      "name": "Strobe Bursts",
+      "set": {
+        "burstRate": 6,
+        "burstDuty": 18,
+        "amount": 140,
+        "invertChance": 35,
+        "pulseAmount": 25,
+        "pulseSpeed": 6
+      }
+    },
+    {
+      "id": "blocks-debug",
+      "name": "Blocks Debug",
+      "set": {
+        "viewMode": 1,
+        "blockDensity": 45
+      }
+    },
+    {
+      "id": "freeze-matte-debug",
+      "name": "Freeze Matte Debug",
+      "set": {
+        "viewMode": 2,
+        "freezeAmount": 60
+      }
+    },
+    {
+      "id": "clean-broadcast-glitch",
+      "name": "Clean Broadcast Glitch",
+      "set": {
+        "amount": 45,
+        "bitCrush": 0,
+        "noiseAmount": 8,
+        "scanlineAmount": 0,
+        "blockDensity": 16,
+        "gradeContrast": 108
+      }
+    }
+  ],
+  "passes": [
+    {
+      "shader": "pass1.frag",
+      "target": "fxa"
+    },
+    {
+      "shader": "pass2.frag",
+      "inputs": {
+        "fxa": "fxa"
+      }
+    }
+  ],
+  "margin": 192,
+  "uses": [
+    "history"
+  ]
+}

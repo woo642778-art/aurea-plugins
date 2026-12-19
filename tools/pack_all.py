@@ -21,12 +21,25 @@ VENDORS = {
     "blace-plugins": "Blace_Plugins",
     "filmconvert": "FilmConvert",
     "frischluft": "Frischluft",
+    "baskl": "BASKl",
+    "vimager": "Vimager",
 }
+# Single-effect vendors from the "Other AE Plugins" list share one bundle.
+OTHER_VENDORS = {"bendio", "color-llama", "colour-scheme-generator",
+                 "composite-brush", "dehancerpro", "despill-maestro",
+                 "diopter", "dust-transition", "fluidmap", "furikake",
+                 "lockdown", "memleak", "neat-video-pro", "newton",
+                 "pathblurfx", "pixdither", "pixel-extender",
+                 "superluminal-stardust", "thesaucecode", "varifont",
+                 "xcloner", "chris-vranos", "motion-boutique", "neat-video",
+                 "superluminal"}
 
 
 def vendor_of(plugin_id):
     parts = plugin_id.split(".")
     key = parts[1] if len(parts) > 2 else "misc"
+    if key in OTHER_VENDORS:
+        return "Other_AE_Plugins"
     return VENDORS.get(key, key.replace("-", "_").title())
 
 

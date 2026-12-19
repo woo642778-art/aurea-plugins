@@ -1,0 +1,794 @@
+{
+  "aureaPlugin": 3.1,
+  "id": "community.vimager.colorx",
+  "version": "1.0.0",
+  "author": "aurea-plugins (independent implementation)",
+  "name": {
+    "en": "ColorX",
+    "pt-BR": "ColorX"
+  },
+  "description": {
+    "en": "Selective colour grading across six hue ranges plus skin tones, vibrance with neutral protection, split toning and gradient mapping, all feathered by hue distance. Independent shader approximation of the Vimager tool \"ColorX\" for AUREA, written from scratch (own maths and presets; no AI model, original code or assets). Not affiliated with or endorsed by Vimager.",
+    "pt-BR": "Selective colour grading across six hue ranges plus skin tones, vibrance with neutral protection, split toning and gradient mapping, all feathered by hue distance. Aproximacao em shader, independente, da ferramenta \"ColorX\" da Vimager para o AUREA, escrita do zero (sem modelo de IA nem codigo original). Sem vinculo com a Vimager."
+  },
+  "category": "Vimager Color",
+  "kind": "shader",
+  "params": [
+    {
+      "id": "viewMode",
+      "type": "enum",
+      "label": "View",
+      "options": [
+        "Result",
+        "Hue Map",
+        "Skin Mask",
+        "Split Compare"
+      ],
+      "default": 0
+    },
+    {
+      "id": "selectiveAmount",
+      "type": "float",
+      "label": "Selective Amount (%)",
+      "default": 100,
+      "min": 0,
+      "max": 200
+    },
+    {
+      "id": "hueRangeWidth",
+      "type": "float",
+      "label": "Hue Range Width (%)",
+      "default": 55,
+      "min": 10,
+      "max": 100
+    },
+    {
+      "id": "redsHue",
+      "type": "float",
+      "label": "Reds Hue Shift (deg)",
+      "default": 0,
+      "min": -90,
+      "max": 90
+    },
+    {
+      "id": "redsSat",
+      "type": "float",
+      "label": "Reds Saturation (%)",
+      "default": 100,
+      "min": 0,
+      "max": 300
+    },
+    {
+      "id": "redsLum",
+      "type": "float",
+      "label": "Reds Luminance (%)",
+      "default": 100,
+      "min": 20,
+      "max": 220
+    },
+    {
+      "id": "orangesHue",
+      "type": "float",
+      "label": "Oranges Hue Shift (deg)",
+      "default": 0,
+      "min": -90,
+      "max": 90
+    },
+    {
+      "id": "orangesSat",
+      "type": "float",
+      "label": "Oranges Saturation (%)",
+      "default": 100,
+      "min": 0,
+      "max": 300
+    },
+    {
+      "id": "orangesLum",
+      "type": "float",
+      "label": "Oranges Luminance (%)",
+      "default": 100,
+      "min": 20,
+      "max": 220
+    },
+    {
+      "id": "yellowsHue",
+      "type": "float",
+      "label": "Yellows Hue Shift (deg)",
+      "default": 0,
+      "min": -90,
+      "max": 90
+    },
+    {
+      "id": "yellowsSat",
+      "type": "float",
+      "label": "Yellows Saturation (%)",
+      "default": 100,
+      "min": 0,
+      "max": 300
+    },
+    {
+      "id": "yellowsLum",
+      "type": "float",
+      "label": "Yellows Luminance (%)",
+      "default": 100,
+      "min": 20,
+      "max": 220
+    },
+    {
+      "id": "greensHue",
+      "type": "float",
+      "label": "Greens Hue Shift (deg)",
+      "default": 0,
+      "min": -90,
+      "max": 90
+    },
+    {
+      "id": "greensSat",
+      "type": "float",
+      "label": "Greens Saturation (%)",
+      "default": 100,
+      "min": 0,
+      "max": 300
+    },
+    {
+      "id": "greensLum",
+      "type": "float",
+      "label": "Greens Luminance (%)",
+      "default": 100,
+      "min": 20,
+      "max": 220
+    },
+    {
+      "id": "bluesHue",
+      "type": "float",
+      "label": "Blues / Cyans Hue Shift (deg)",
+      "default": 0,
+      "min": -90,
+      "max": 90
+    },
+    {
+      "id": "bluesSat",
+      "type": "float",
+      "label": "Blues / Cyans Saturation (%)",
+      "default": 100,
+      "min": 0,
+      "max": 300
+    },
+    {
+      "id": "bluesLum",
+      "type": "float",
+      "label": "Blues / Cyans Luminance (%)",
+      "default": 100,
+      "min": 20,
+      "max": 220
+    },
+    {
+      "id": "magentasHue",
+      "type": "float",
+      "label": "Magentas Hue Shift (deg)",
+      "default": 0,
+      "min": -90,
+      "max": 90
+    },
+    {
+      "id": "magentasSat",
+      "type": "float",
+      "label": "Magentas Saturation (%)",
+      "default": 100,
+      "min": 0,
+      "max": 300
+    },
+    {
+      "id": "magentasLum",
+      "type": "float",
+      "label": "Magentas Luminance (%)",
+      "default": 100,
+      "min": 20,
+      "max": 220
+    },
+    {
+      "id": "skinHue",
+      "type": "float",
+      "label": "Skin Hue Shift (deg)",
+      "default": 0,
+      "min": -45,
+      "max": 45
+    },
+    {
+      "id": "skinSat",
+      "type": "float",
+      "label": "Skin Saturation (%)",
+      "default": 100,
+      "min": 0,
+      "max": 250
+    },
+    {
+      "id": "skinLum",
+      "type": "float",
+      "label": "Skin Luminance (%)",
+      "default": 100,
+      "min": 40,
+      "max": 180
+    },
+    {
+      "id": "vibrance",
+      "type": "float",
+      "label": "Vibrance (%)",
+      "default": 35,
+      "min": -100,
+      "max": 200
+    },
+    {
+      "id": "vibranceProtectSkin",
+      "type": "float",
+      "label": "Vibrance Skin Protect (%)",
+      "default": 60,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "protectNeutrals",
+      "type": "float",
+      "label": "Protect Neutrals (%)",
+      "default": 65,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "protectHighlights",
+      "type": "float",
+      "label": "Protect Highlights (%)",
+      "default": 40,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "splitShadowColor",
+      "type": "color",
+      "label": "Split Tone Shadows",
+      "default": "#274058"
+    },
+    {
+      "id": "splitHighlightColor",
+      "type": "color",
+      "label": "Split Tone Highlights",
+      "default": "#F2D8AE"
+    },
+    {
+      "id": "splitAmount",
+      "type": "float",
+      "label": "Split Tone Amount (%)",
+      "default": 22,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "splitBalance",
+      "type": "float",
+      "label": "Split Tone Balance (%)",
+      "default": 50,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "colorGradient",
+      "type": "gradient",
+      "label": "Gradient Map"
+    },
+    {
+      "id": "gradientAmount",
+      "type": "float",
+      "label": "Gradient Map Amount (%)",
+      "default": 0,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "chromaSmooth",
+      "type": "float",
+      "label": "Chroma Smooth (%)",
+      "default": 25,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "brightness",
+      "type": "float",
+      "label": "Brightness (%)",
+      "default": 0,
+      "min": -100,
+      "max": 100
+    },
+    {
+      "id": "contrast",
+      "type": "float",
+      "label": "Contrast (%)",
+      "default": 0,
+      "min": -100,
+      "max": 200
+    },
+    {
+      "id": "saturation",
+      "type": "float",
+      "label": "Saturation (%)",
+      "default": 100,
+      "min": 0,
+      "max": 300
+    },
+    {
+      "id": "hueShift",
+      "type": "float",
+      "label": "Hue Shift (deg)",
+      "default": 0,
+      "min": -180,
+      "max": 180
+    },
+    {
+      "id": "gamma",
+      "type": "float",
+      "label": "Gamma",
+      "default": 1.0,
+      "min": 0.2,
+      "max": 3.0
+    },
+    {
+      "id": "temperature",
+      "type": "float",
+      "label": "Temperature (%)",
+      "default": 0,
+      "min": -100,
+      "max": 100
+    },
+    {
+      "id": "tintShift",
+      "type": "float",
+      "label": "Tint (%)",
+      "default": 0,
+      "min": -100,
+      "max": 100
+    },
+    {
+      "id": "toneCurve",
+      "type": "curve",
+      "label": "Tone Curve"
+    },
+    {
+      "id": "curveAmount",
+      "type": "float",
+      "label": "Tone Curve Amount (%)",
+      "default": 0,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "glowAmount",
+      "type": "float",
+      "label": "Glow Amount (%)",
+      "default": 12,
+      "min": 0,
+      "max": 300
+    },
+    {
+      "id": "glowThreshold",
+      "type": "float",
+      "label": "Glow Threshold (%)",
+      "default": 65,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "glowRadius",
+      "type": "float",
+      "label": "Glow Radius (px)",
+      "default": 36,
+      "min": 0,
+      "max": 160
+    },
+    {
+      "id": "glowTint",
+      "type": "color",
+      "label": "Glow Tint",
+      "default": "#FFFFFF"
+    },
+    {
+      "id": "glowBlend",
+      "type": "enum",
+      "label": "Glow Blend",
+      "options": [
+        "Add",
+        "Screen",
+        "Soft Light",
+        "Overlay"
+      ],
+      "default": 0
+    },
+    {
+      "id": "grainAmount",
+      "type": "float",
+      "label": "Grain Amount (%)",
+      "default": 6,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "grainSize",
+      "type": "float",
+      "label": "Grain Size (px)",
+      "default": 1.4,
+      "min": 0.5,
+      "max": 8
+    },
+    {
+      "id": "grainChroma",
+      "type": "float",
+      "label": "Grain Colour (%)",
+      "default": 25,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "grainAnimate",
+      "type": "bool",
+      "label": "Animate Grain",
+      "default": true
+    },
+    {
+      "id": "vignetteAmount",
+      "type": "float",
+      "label": "Vignette Amount (%)",
+      "default": 12,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "vignetteSize",
+      "type": "float",
+      "label": "Vignette Size (%)",
+      "default": 72,
+      "min": 10,
+      "max": 150
+    },
+    {
+      "id": "vignetteSoftness",
+      "type": "float",
+      "label": "Vignette Softness (%)",
+      "default": 55,
+      "min": 1,
+      "max": 100
+    },
+    {
+      "id": "vignetteColor",
+      "type": "color",
+      "label": "Vignette Colour",
+      "default": "#000000"
+    },
+    {
+      "id": "pulseAmount",
+      "type": "float",
+      "label": "Pulse Amount (%)",
+      "default": 0,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "pulseSpeed",
+      "type": "float",
+      "label": "Pulse Speed (Hz)",
+      "default": 0.5,
+      "min": 0,
+      "max": 8
+    },
+    {
+      "id": "ditherAmount",
+      "type": "float",
+      "label": "Dither (%)",
+      "default": 5,
+      "min": 0,
+      "max": 50
+    },
+    {
+      "id": "quality",
+      "type": "enum",
+      "label": "Quality",
+      "options": [
+        "Low",
+        "Medium",
+        "High",
+        "Ultra"
+      ],
+      "default": 2
+    },
+    {
+      "id": "seed",
+      "type": "int",
+      "label": "Random Seed",
+      "default": 0,
+      "min": 0,
+      "max": 100000
+    },
+    {
+      "id": "blendMode",
+      "type": "enum",
+      "label": "Blend Mode",
+      "options": [
+        "Normal",
+        "Add",
+        "Multiply",
+        "Screen",
+        "Overlay",
+        "Soft Light",
+        "Hard Light",
+        "Darken",
+        "Lighten",
+        "Difference",
+        "Exclusion",
+        "Subtract"
+      ],
+      "default": 0
+    },
+    {
+      "id": "amount",
+      "type": "float",
+      "label": "Amount (%)",
+      "default": 100,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "blendOriginal",
+      "type": "float",
+      "label": "Blend With Original (%)",
+      "default": 0,
+      "min": 0,
+      "max": 100
+    }
+  ],
+  "presets": [
+    {
+      "id": "default",
+      "name": "Default",
+      "set": {
+        "viewMode": 0,
+        "selectiveAmount": 100,
+        "hueRangeWidth": 55,
+        "redsHue": 0,
+        "redsSat": 100,
+        "redsLum": 100,
+        "orangesHue": 0,
+        "orangesSat": 100,
+        "orangesLum": 100,
+        "yellowsHue": 0,
+        "yellowsSat": 100,
+        "yellowsLum": 100,
+        "greensHue": 0,
+        "greensSat": 100,
+        "greensLum": 100,
+        "bluesHue": 0,
+        "bluesSat": 100,
+        "bluesLum": 100,
+        "magentasHue": 0,
+        "magentasSat": 100,
+        "magentasLum": 100,
+        "skinHue": 0,
+        "skinSat": 100,
+        "skinLum": 100,
+        "vibrance": 35,
+        "vibranceProtectSkin": 60,
+        "protectNeutrals": 65,
+        "protectHighlights": 40,
+        "splitShadowColor": "#274058",
+        "splitHighlightColor": "#F2D8AE",
+        "splitAmount": 22,
+        "splitBalance": 50,
+        "gradientAmount": 0,
+        "chromaSmooth": 25,
+        "brightness": 0,
+        "contrast": 0,
+        "saturation": 100,
+        "hueShift": 0,
+        "gamma": 1.0,
+        "temperature": 0,
+        "tintShift": 0,
+        "curveAmount": 0,
+        "glowAmount": 12,
+        "glowThreshold": 65,
+        "glowRadius": 36,
+        "glowTint": "#FFFFFF",
+        "glowBlend": 0,
+        "grainAmount": 6,
+        "grainSize": 1.4,
+        "grainChroma": 25,
+        "grainAnimate": true,
+        "vignetteAmount": 12,
+        "vignetteSize": 72,
+        "vignetteSoftness": 55,
+        "vignetteColor": "#000000",
+        "pulseAmount": 0,
+        "pulseSpeed": 0.5,
+        "ditherAmount": 5,
+        "quality": 2,
+        "seed": 0,
+        "blendMode": 0,
+        "amount": 100,
+        "blendOriginal": 0
+      }
+    },
+    {
+      "id": "teal-orange",
+      "name": "Teal Orange",
+      "set": {
+        "bluesSat": 150,
+        "bluesHue": -12,
+        "orangesSat": 145,
+        "orangesLum": 108,
+        "splitAmount": 45,
+        "contrast": 18,
+        "vibrance": 55
+      }
+    },
+    {
+      "id": "golden-hour",
+      "name": "Golden Hour",
+      "set": {
+        "orangesSat": 160,
+        "yellowsSat": 145,
+        "redsLum": 110,
+        "temperature": 28,
+        "splitHighlightColor": "#FFC37A",
+        "splitAmount": 40,
+        "glowAmount": 45
+      }
+    },
+    {
+      "id": "forest-greens",
+      "name": "Forest Greens",
+      "set": {
+        "greensSat": 165,
+        "greensHue": 10,
+        "yellowsHue": -14,
+        "bluesSat": 80,
+        "vibrance": 60,
+        "contrast": 14
+      }
+    },
+    {
+      "id": "ocean-blues",
+      "name": "Ocean Blues",
+      "set": {
+        "bluesSat": 175,
+        "bluesHue": 8,
+        "greensHue": 22,
+        "orangesSat": 75,
+        "temperature": -18,
+        "vibrance": 65
+      }
+    },
+    {
+      "id": "skin-glow",
+      "name": "Skin Glow",
+      "set": {
+        "skinSat": 118,
+        "skinLum": 110,
+        "vibrance": 30,
+        "brightness": 5,
+        "glowAmount": 35
+      }
+    },
+    {
+      "id": "muted-film",
+      "name": "Muted Film",
+      "set": {
+        "redsSat": 72,
+        "greensSat": 68,
+        "bluesSat": 78,
+        "vibrance": -25,
+        "splitAmount": 50,
+        "grainAmount": 30,
+        "contrast": -6
+      }
+    },
+    {
+      "id": "vivid-pop",
+      "name": "Vivid Pop",
+      "set": {
+        "vibrance": 110,
+        "redsSat": 140,
+        "greensSat": 140,
+        "bluesSat": 145,
+        "magentasSat": 140,
+        "saturation": 112,
+        "contrast": 16
+      }
+    },
+    {
+      "id": "pastel-dream",
+      "name": "Pastel Dream",
+      "set": {
+        "redsSat": 65,
+        "bluesSat": 70,
+        "magentasSat": 75,
+        "brightness": 12,
+        "contrast": -18,
+        "glowAmount": 55,
+        "splitAmount": 35
+      }
+    },
+    {
+      "id": "autumn",
+      "name": "Autumn",
+      "set": {
+        "redsSat": 150,
+        "orangesSat": 165,
+        "yellowsHue": -18,
+        "greensHue": -28,
+        "temperature": 20,
+        "vibrance": 55
+      }
+    },
+    {
+      "id": "neon-night",
+      "name": "Neon Night",
+      "set": {
+        "magentasSat": 190,
+        "bluesSat": 185,
+        "magentasHue": 14,
+        "glowAmount": 80,
+        "glowThreshold": 35,
+        "contrast": 26,
+        "vignetteAmount": 42
+      }
+    },
+    {
+      "id": "mono-split",
+      "name": "Mono Split",
+      "set": {
+        "saturation": 12,
+        "splitAmount": 80,
+        "splitShadowColor": "#1E2A38",
+        "splitHighlightColor": "#E8DCC4",
+        "contrast": 24,
+        "grainAmount": 24
+      }
+    },
+    {
+      "id": "gradient-art",
+      "name": "Gradient Art",
+      "set": {
+        "gradientAmount": 75,
+        "selectiveAmount": 40,
+        "contrast": 20,
+        "vibrance": 45
+      }
+    },
+    {
+      "id": "skin-debug",
+      "name": "Skin Debug",
+      "set": {
+        "viewMode": 2
+      }
+    }
+  ],
+  "passes": [
+    {
+      "shader": "pass1.frag",
+      "target": "fxa",
+      "scale": 0.5
+    },
+    {
+      "shader": "pass2.frag",
+      "inputs": {
+        "fxa": "fxa"
+      },
+      "target": "fxb",
+      "scale": 0.25
+    },
+    {
+      "shader": "pass3.frag",
+      "inputs": {
+        "fxa": "fxa",
+        "fxb": "fxb"
+      }
+    }
+  ],
+  "margin": 64
+}

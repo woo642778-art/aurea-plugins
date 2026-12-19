@@ -1542,6 +1542,12 @@ def main():
     for p in PLUGINS:
         folder = os.path.join(ROOT, "plugins", p["slug"])
         os.makedirs(folder, exist_ok=True)
+        # App rejects empty preset sets: list all defaults explicitly.
+        for _pr in p["manifest"].get("presets", []):
+            if not _pr.get("set"):
+                _pr["set"] = {_p["id"]: _p["default"] for _p in p["manifest"]["params"]
+                              if _p["type"] not in ("curve", "gradient", "layerImage", "layer")
+                              and "default" in _p}
         with open(os.path.join(folder, "plugin.json"), "w") as fh:
             json.dump(p["manifest"], fh, indent=2, ensure_ascii=False)
             fh.write("\n")
