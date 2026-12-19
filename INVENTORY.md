@@ -128,3 +128,9 @@ Sapphire 나머지 208 (총 298), Continuum 나머지 298 (총 381), Ignite Pro 
 extra_missing 164 (AE 네이티브 47, DigiEffects Delirium, Silhouette, Universe/Trapcode,
 aescripts 패널 등). 총 1551개, 번들 41개 (AE_Native_Effects, aescripts_Tools 신규).
 신규 765개 일괄 설치 (docs/install_new_log.jsonl).
+
+## 최종 통합 (2026-12-20)
+총 2648개, 번들 58개. Sapphire 298, Continuum 381, Ignite 108, AE Native+Presets,
+extra_missing/2/3, templates 12, film_lut_pack 포함. 카테고리 66개 벤더로 재분류.
+Drive 58개 번들 크기 일치 검증 완료 (2026-12-20). 설치 오류 수정(fix_install_failures2) 후 재패키징·Drive 8개 교체.
+기기 설치/GitHub 푸시는 사용자 조치 대기: iPad Aurea 앱 foreground 유지, GitHub 승인 카드 승인(항상 허용 권장).

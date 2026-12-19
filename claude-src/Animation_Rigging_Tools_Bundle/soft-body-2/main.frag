@@ -333,16 +333,105 @@ void sb_quick(float q_t) {
     }
     sb_C = q_c + q_anchor - q_ax * dot(q_anchor, q_ax) * q_sq;
 }
+// Analytic Advance engine: closed-form ballistic motion with bounces,
+// impact squash and modal wobble (no compute buffers; the app rejects
+// loops in compute shaders, so the simulation is evaluated per frame).
 bool sb_advance() {
-#if AUREA_COMPUTE_VALID
-    if (int(engine + 0.5) == 1) {
-        for (int q_i = 0; q_i < 32; ++q_i) sb_Q[q_i] = aurea_load_sbP(uint(q_i)).xy;
-        vec4 q_st = aurea_load_sbP(32u);
-        sb_C = q_st.xy; sb_ang = q_st.z;
-        return true;
+    if (int(engine + 0.5) != 1) return false;
+    float q_t = max(aurea.time.x, 0.0);
+    vec2 q_gd = sb_down(gravityDir);
+    vec2 q_pd = vec2(q_gd.y, -q_gd.x);
+    vec2 q_c0 = sb_s(startPos);
+    vec2 q_v0 = sb_down(startDir) * startSpeed * 0.01;
+    float q_drag = exp(-airDrag * 0.01 * q_t);
+    float q_a = gravity * 0.01;
+    // coordinates along gravity (q_u) and across it (q_w)
+    float q_u = dot(q_c0, q_gd), q_w = dot(q_c0, q_pd);
+    float q_vu = dot(q_v0, q_gd), q_vw = dot(q_v0, q_pd);
+    float q_half = max(bodyH, bodyW) * 0.005;
+    float q_lo = ceilOn > 0.5 ? ceilY * 0.01 + q_half : -1e5;
+    float q_hi = floorOn > 0.5 ? floorY * 0.01 - q_half : 1e5;
+    float q_rest = max(q_hi, q_lo);
+    float q_impactV = 0.0, q_sinceHit = 1e3;
+    float q_tt = q_t;
+    for (int q_b = 0; q_b < 10; ++q_b) {
+        // time to hit either bound under constant acceleration
+        float q_th = 1e5; float q_bound = q_hi;
+        if (abs(q_a) > 1e-6) {
+            float q_d1 = q_vu * q_vu + 2.0 * q_a * (q_hi - q_u);
+            float q_d2 = q_vu * q_vu + 2.0 * q_a * (q_lo - q_u);
+            if (q_d1 >= 0.0) { float q_r = (-q_vu + sqrt(q_d1)) / q_a; if (q_r > 1e-4 && q_r < q_th) { q_th = q_r; q_bound = q_hi; } }
+            if (q_d2 >= 0.0) { float q_r = (-q_vu - sqrt(q_d2)) / q_a; if (q_r > 1e-4 && q_r < q_th) { q_th = q_r; q_bound = q_lo; } }
+        } else if (abs(q_vu) > 1e-6) {
+            float q_r = ((q_vu > 0.0 ? q_hi : q_lo) - q_u) / q_vu;
+            if (q_r > 1e-4) { q_th = q_r; q_bound = q_vu > 0.0 ? q_hi : q_lo; }
+        }
+        if (q_th >= q_tt) {
+            q_u += q_vu * q_tt + 0.5 * q_a * q_tt * q_tt;
+            q_vu += q_a * q_tt;
+            q_sinceHit += q_tt;
+            q_tt = 0.0;
+            break;
+        }
+        q_u = q_bound;
+        q_vu = (q_vu + q_a * q_th) * -(bounce * 0.01);
+        q_vw *= 1.0 - friction * 0.01;
+        q_impactV = abs(q_vu);
+        q_sinceHit = q_tt - q_th;
+        q_tt -= q_th;
+        if (q_impactV < 0.02 && abs(q_a) > 1e-6) { q_u = q_bound; q_vu = 0.0; q_sinceHit = q_tt; q_tt = 0.0; break; }
     }
-#endif
-    return false;
+    q_w += q_vw * q_t * q_drag;
+    if (wallsOn > 0.5) {
+        float q_wl = wallL * 0.01 * sb_asp() + q_half, q_wr = wallR * 0.01 * sb_asp() - q_half;
+        q_w = clamp(q_w, min(q_wl, q_wr), max(q_wl, q_wr));
+    }
+    vec2 q_c = q_gd * q_u + q_pd * q_w;
+    int q_drive = int(drive + 0.5);
+    if (q_drive == 1) {
+        float q_k = followStrength * 0.01;
+        float q_osc = exp(-damping * 0.03 * q_t) * cos(6.2831853 * (0.5 + q_k * 2.0) * q_t);
+        q_c = mix(q_c, sb_s(followPt), clamp(q_k * (1.0 - q_osc), 0.0, 1.0));
+    } else if (q_drive == 2) {
+        vec2 q_hd = sb_down(holdSide);
+        float q_jig = holdFocus * 0.0004 * exp(-damping * 0.02 * q_t) * sin(6.2831853 * max(wobbleFreq, 0.1) * q_t);
+        q_c = sb_s(followPt) + q_hd * q_jig;
+        q_sinceHit = min(q_sinceHit, q_t);
+        q_impactV = max(q_impactV, holdFocus * 0.004);
+    }
+    // simple collider push-out for the body centre
+    for (int q_ci = 0; q_ci < 3; ++q_ci) {
+        float q_type = q_ci == 0 ? c1Type : (q_ci == 1 ? c2Type : c3Type);
+        if (int(q_type + 0.5) == 0) continue;
+        vec2 q_cp = sb_s(q_ci == 0 ? c1Pos : (q_ci == 1 ? c2Pos : c3Pos));
+        vec2 q_cs = vec2(q_ci == 0 ? c1W : (q_ci == 1 ? c2W : c3W), q_ci == 0 ? c1H : (q_ci == 1 ? c2H : c3H)) * 0.005;
+        vec2 q_d = q_c - q_cp;
+        vec2 q_n = q_d / max(q_cs + vec2(q_half), vec2(1e-4));
+        float q_l = length(q_n);
+        if (q_l < 1.0 && q_l > 1e-5) q_c = q_cp + q_d / q_l;
+    }
+    float q_fric = 0.05 + friction * 0.01;
+    sb_ang = startRot + startSpin * (1.0 - exp(-q_fric * q_t)) / q_fric * 0.1;
+    // impact squash along gravity + modal wobble; pressure/stiffness set the ring
+    float q_stiff = 0.3 + (edgeStiff + shapeStiff + pressure) / 300.0;
+    float q_freq = (1.5 + 4.0 * q_stiff) * (0.5 + wobbleFreq * 0.34);
+    float q_sqAmp = clamp(q_impactV * 0.35, 0.0, 0.55) * (1.15 - q_stiff * 0.5);
+    float q_sq = q_sinceHit < 1e2 ? q_sqAmp * exp(-(1.0 + damping * 0.08) * q_sinceHit) * cos(6.2831853 * q_freq * q_sinceHit) : 0.0;
+    float q_modes = clamp(floor(wobbleModes + 0.5), 1.0, 8.0);
+    for (int q_i = 0; q_i < 32; ++q_i) {
+        float q_phi = 6.2831853 * float(q_i) / 32.0;
+        vec2 q_r = sb_rot(sb_rest(q_phi), sb_ang);
+        float q_wob = wobble * 0.0012 * sin(q_modes * q_phi + 6.2831853 * wobbleFreq * q_t)
+                    + abs(q_sq) * 0.10 * sin(2.0 * q_phi - 6.2831853 * q_freq * q_sinceHit);
+        q_r *= 1.0 + q_wob;
+        float q_along = dot(q_r, q_gd), q_across = dot(q_r, q_pd);
+        float q_press = 0.5 + pressure * 0.005;
+        q_along *= 1.0 - q_sq;
+        q_across *= 1.0 + q_sq * q_press;
+        sb_Q[q_i] = q_c + q_gd * q_along + q_pd * q_across;
+    }
+    sb_C = q_c;
+    return true;
 }
 vec2 sb_cr(vec2 q_a, vec2 q_b, vec2 q_c, vec2 q_d, float q_t) {
     float q_t2 = q_t * q_t, q_t3 = q_t2 * q_t;

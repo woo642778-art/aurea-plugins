@@ -162,6 +162,7 @@ vec4 v3_core(vec2 uv) {
     vec2 elbowFK = root + vec2(cos(fkUpper * 0.0174533), sin(fkUpper * 0.0174533)) * L1;
     vec2 endFK = elbowFK + vec2(cos((fkUpper + fkLower) * 0.0174533), sin((fkUpper + fkLower) * 0.0174533)) * L2;
     vec2 elbow = mix(elbowIK, elbowFK, fkBlend / 100.0);
+    elbow = mix(elbow, (root + ctrl) * 0.5, freeBlend / 100.0 * 0.5);
     vec2 endp = mix(ctrl, endFK, fkBlend / 100.0);
     // curved segments via quadratic bezier sampling (16 steps, distance to polyline)
     float best = 1e5; float bestT = 0.0; float bestSeg = 0.0;

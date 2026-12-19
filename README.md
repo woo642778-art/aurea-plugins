@@ -6,6 +6,8 @@ After Effects의 유명 이펙트들을 AUREA 앱에서 쓸 수 있게 다시 �
 새로 작성했습니다. 각 플러그인 설명에 원본 제작사와 무관하다는 문구가
 들어 있습니다.
 
+총 2648개 플러그인, 58개 벤더 번들 (2026-12-20).
+
 Independent, from-scratch AUREA counterparts of well-known After Effects
 effects: same searchable names and closely matching controls/look, own
 maths, presets and assets. Not affiliated with or endorsed by the original

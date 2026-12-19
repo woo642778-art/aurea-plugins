@@ -886,8 +886,8 @@ var WF_EXPR = [
     {id: "pulse", label: "Pulse Scale", prop: "scale", code: "s = 100 + 6 * Math.sin(time * 6.2832); [s, s]"},
     {id: "flicker", label: "Flicker Opacity", prop: "opacity", code: "random(40, 100)"},
     {id: "inertia", label: "Inertial Bounce", prop: "",
-     code: "amp = 0.06; freq = 2.5; decay = 6;\nn = 0;\nif (numKeys > 0) { n = nearestKey(time).index; if (key(n).time > time) n--; }\nif (n > 0 && time - key(n).time < 3) {\n  t = time - key(n).time;\n  v = velocityAtTime(key(n).time - thisComp.frameDuration / 10);\n  value + v * amp * Math.sin(freq * t * 2 * Math.PI) / Math.exp(decay * t);\n} else { value; }"},
-    {id: "timeOffset", label: "Follow Layer Above (delay)", prop: "", code: "d = 0.1;\nthisComp.layer(index - 1).transform(thisProperty.name).valueAtTime(time - d)"},
+     code: ("amp = 0.06; freq = 2.5; decay = 6;" + String.fromCharCode(10) + "n = 0;" + String.fromCharCode(10) + "if (numKeys > 0) { n = nearestKey(time).index; if (key(n).time > time) n--; }" + String.fromCharCode(10) + "if (n > 0 && time - key(n).time < 3) {" + String.fromCharCode(10) + "  t = time - key(n).time;" + String.fromCharCode(10) + "  v = velocityAtTime(key(n).time - thisComp.frameDuration / 10);" + String.fromCharCode(10) + "  value + v * amp * Math.sin(freq * t * 2 * Math.PI) / Math.exp(decay * t);" + String.fromCharCode(10) + "} else { value; }")},
+    {id: "timeOffset", label: "Follow Layer Above (delay)", prop: "", code: ("d = 0.1;" + String.fromCharCode(10) + "thisComp.layer(index - 1).transform(thisProperty.name).valueAtTime(time - d)")},
     {id: "random", label: "Random Seeded Value", prop: "", code: "seedRandom(index, true); random(value * 0.5, value * 1.5)"},
     {id: "smooth", label: "Smooth", prop: "", code: "smooth(0.2, 5)"},
 ];
@@ -1113,7 +1113,7 @@ wfCmd("textLower", "Text", "Text To Lower Case", function () { var ls = wfTextLa
 wfCmd("splitLines", "Text", "Split Text Into Lines", function () {
     var ls = wfTextLayers(), n = 0, t = wfComp().time;
     ls.forEach(function (l) {
-        var d = wfDoc(l, t), lines = String(d.text).split("\n");
+        var d = wfDoc(l, t), lines = String(d.text).split(String.fromCharCode(10));
         if (lines.length < 2) return;
         var lh = (Number(d.fontSize) || Number(l.fontSize) || 72) * 1.2;
         for (var i = lines.length - 1; i >= 0; i--) {
