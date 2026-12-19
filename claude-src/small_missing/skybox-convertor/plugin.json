@@ -1,0 +1,638 @@
+{
+  "aureaPlugin": 3.1,
+  "id": "community.mettle.skybox-convertor",
+  "version": "1.0.0",
+  "author": "aurea-plugins (independent implementation)",
+  "name": {
+    "en": "SkyBox Convertor",
+    "pt-BR": "SkyBox Convertor"
+  },
+  "description": {
+    "en": "Convert between 360 formats: equirectangular, cubemap cross, cubemap strip, little-planet stereographic and fisheye, with sphere rotation, stereo layouts and seam blending. Independent counterpart of the Mettle tool \"SkyBox Convertor\" for AUREA, written from scratch. Not affiliated with or endorsed by Mettle.",
+    "pt-BR": "Convert between 360 formats: equirectangular, cubemap cross, cubemap strip, little-planet stereographic and fisheye, with sphere rotation, stereo layouts and seam blending. Equivalente independente da ferramenta \"SkyBox Convertor\" da Mettle para o AUREA, escrito do zero. Sem vinculo com a Mettle."
+  },
+  "category": "Mettle SkyBox",
+  "kind": "shader",
+  "params": [
+    {
+      "id": "inputFormat",
+      "type": "enum",
+      "label": "Input Format",
+      "options": [
+        "Equirectangular",
+        "Cubemap Cross",
+        "Cubemap Strip",
+        "Little Planet",
+        "Fisheye 180"
+      ],
+      "default": 0
+    },
+    {
+      "id": "outputFormat",
+      "type": "enum",
+      "label": "Output Format",
+      "options": [
+        "Equirectangular",
+        "Cubemap Cross",
+        "Cubemap Strip",
+        "Little Planet",
+        "Fisheye 180"
+      ],
+      "default": 1
+    },
+    {
+      "id": "frameLayout",
+      "type": "enum",
+      "label": "Frame Layout",
+      "options": [
+        "Monoscopic 2:1",
+        "Stereoscopic Over-Under",
+        "Stereoscopic Side-by-Side",
+        "Rectilinear (Flat)"
+      ],
+      "default": 0
+    },
+    {
+      "id": "panY",
+      "type": "angle",
+      "label": "Pan (Y-axis)",
+      "default": 0,
+      "min": -360,
+      "max": 360
+    },
+    {
+      "id": "tiltX",
+      "type": "angle",
+      "label": "Tilt (X-axis)",
+      "default": 0,
+      "min": -360,
+      "max": 360
+    },
+    {
+      "id": "rollZ",
+      "type": "angle",
+      "label": "Roll (Z-axis)",
+      "default": 0,
+      "min": -360,
+      "max": 360
+    },
+    {
+      "id": "fovDeg",
+      "type": "float",
+      "label": "Fisheye / Planet FOV (deg)",
+      "default": 240,
+      "min": 60,
+      "max": 360
+    },
+    {
+      "id": "scalePct",
+      "type": "float",
+      "label": "Output Scale (%)",
+      "default": 100,
+      "min": 20,
+      "max": 200
+    },
+    {
+      "id": "center",
+      "type": "point",
+      "label": "Output Center",
+      "default": [
+        0.5,
+        0.5
+      ]
+    },
+    {
+      "id": "bgColor",
+      "type": "color",
+      "label": "Background Color",
+      "default": "#000000"
+    },
+    {
+      "id": "bgOpacity",
+      "type": "float",
+      "label": "Background Opacity (%)",
+      "default": 100,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "flipHorizontal",
+      "type": "bool",
+      "label": "Flip Horizontal",
+      "default": false
+    },
+    {
+      "id": "flipVertical",
+      "type": "bool",
+      "label": "Flip Vertical",
+      "default": false
+    },
+    {
+      "id": "seamBlend",
+      "type": "float",
+      "label": "Seam Blend (%)",
+      "default": 50,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "interpolate",
+      "type": "float",
+      "label": "Interpolate (%)",
+      "default": 100,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "seed",
+      "type": "int",
+      "label": "Random Seed",
+      "default": 7,
+      "min": 0,
+      "max": 999
+    },
+    {
+      "id": "quality",
+      "type": "enum",
+      "label": "Quality",
+      "options": [
+        "Fast (16 taps)",
+        "Medium (32 taps)",
+        "High (48 taps)",
+        "Ultra (64 taps)"
+      ],
+      "default": 1
+    },
+    {
+      "id": "edgeMode",
+      "type": "enum",
+      "label": "Edge Handling",
+      "options": [
+        "Transparent",
+        "Extend Edge Pixels",
+        "Wrap Around",
+        "Mirror"
+      ],
+      "default": 2
+    },
+    {
+      "id": "softenAmount",
+      "type": "float",
+      "label": "Soften With Source Blur (%)",
+      "default": 0,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "detailEnhance",
+      "type": "float",
+      "label": "Detail Enhance (%)",
+      "default": 0,
+      "min": -100,
+      "max": 200
+    },
+    {
+      "id": "detailRadius",
+      "type": "float",
+      "label": "Detail Radius (px)",
+      "default": 6,
+      "min": 1,
+      "max": 60
+    },
+    {
+      "id": "chromaAmount",
+      "type": "float",
+      "label": "Chromatic Shift (px)",
+      "default": 0,
+      "min": 0,
+      "max": 24
+    },
+    {
+      "id": "chromaAngle",
+      "type": "angle",
+      "label": "Chromatic Shift Angle",
+      "default": 90,
+      "min": -360,
+      "max": 360
+    },
+    {
+      "id": "highlightProtect",
+      "type": "float",
+      "label": "Highlight Protect (%)",
+      "default": 0,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "shadowLift",
+      "type": "float",
+      "label": "Shadow Lift (%)",
+      "default": 0,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "alphaFeather",
+      "type": "float",
+      "label": "Alpha Feather (%)",
+      "default": 0,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "viewMode",
+      "type": "enum",
+      "label": "View",
+      "options": [
+        "Result",
+        "Alpha",
+        "Luma",
+        "Edges",
+        "Split With Original"
+      ],
+      "default": 0
+    },
+    {
+      "id": "outBlackLevel",
+      "type": "float",
+      "label": "Output Black Level (%)",
+      "default": 0,
+      "min": -30,
+      "max": 60
+    },
+    {
+      "id": "outWhiteLevel",
+      "type": "float",
+      "label": "Output White Level (%)",
+      "default": 100,
+      "min": 40,
+      "max": 200
+    },
+    {
+      "id": "outAlphaGain",
+      "type": "float",
+      "label": "Output Alpha Gain (%)",
+      "default": 100,
+      "min": 0,
+      "max": 200
+    },
+    {
+      "id": "preSharpen",
+      "type": "float",
+      "label": "Pre Sharpen (%)",
+      "default": 0,
+      "min": 0,
+      "max": 150
+    },
+    {
+      "id": "preSharpenRadius",
+      "type": "float",
+      "label": "Pre Sharpen Radius (px)",
+      "default": 3,
+      "min": 0.5,
+      "max": 20
+    },
+    {
+      "id": "gradeBrightness",
+      "type": "float",
+      "label": "Grade: Brightness (%)",
+      "default": 100,
+      "min": 0,
+      "max": 300
+    },
+    {
+      "id": "gradeContrast",
+      "type": "float",
+      "label": "Grade: Contrast (%)",
+      "default": 100,
+      "min": 0,
+      "max": 300
+    },
+    {
+      "id": "gradeSaturation",
+      "type": "float",
+      "label": "Grade: Saturation (%)",
+      "default": 100,
+      "min": 0,
+      "max": 300
+    },
+    {
+      "id": "gradeHue",
+      "type": "angle",
+      "label": "Grade: Hue Shift",
+      "default": 0,
+      "min": -360,
+      "max": 360
+    },
+    {
+      "id": "gradeGamma",
+      "type": "float",
+      "label": "Grade: Gamma",
+      "default": 1.0,
+      "min": 0.2,
+      "max": 3
+    },
+    {
+      "id": "gradeTemperature",
+      "type": "float",
+      "label": "Grade: Temperature (%)",
+      "default": 0,
+      "min": -100,
+      "max": 100
+    },
+    {
+      "id": "gradeTint",
+      "type": "float",
+      "label": "Grade: Tint G-M (%)",
+      "default": 0,
+      "min": -100,
+      "max": 100
+    },
+    {
+      "id": "bloomAmount",
+      "type": "float",
+      "label": "Finish Bloom (%)",
+      "default": 0,
+      "min": 0,
+      "max": 300
+    },
+    {
+      "id": "bloomRadius",
+      "type": "float",
+      "label": "Finish Bloom Radius (px)",
+      "default": 36,
+      "min": 0,
+      "max": 300
+    },
+    {
+      "id": "bloomThreshold",
+      "type": "float",
+      "label": "Finish Bloom Threshold (%)",
+      "default": 60,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "grainAmount",
+      "type": "float",
+      "label": "Film Grain (%)",
+      "default": 0,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "grainSize",
+      "type": "float",
+      "label": "Grain Size (px)",
+      "default": 1.5,
+      "min": 0.5,
+      "max": 8
+    },
+    {
+      "id": "grainAnimated",
+      "type": "bool",
+      "label": "Animated Grain",
+      "default": true
+    },
+    {
+      "id": "vignetteAmount",
+      "type": "float",
+      "label": "Vignette (%)",
+      "default": 0,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "vignetteRadius",
+      "type": "float",
+      "label": "Vignette Radius (%)",
+      "default": 68,
+      "min": 5,
+      "max": 150
+    },
+    {
+      "id": "vignetteSoftness",
+      "type": "float",
+      "label": "Vignette Softness (%)",
+      "default": 45,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "pulseAmount",
+      "type": "float",
+      "label": "Pulse Animation (%)",
+      "default": 0,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "pulseSpeed",
+      "type": "float",
+      "label": "Pulse Speed (Hz)",
+      "default": 0.5,
+      "min": 0,
+      "max": 10
+    },
+    {
+      "id": "masterBlendMode",
+      "type": "enum",
+      "label": "Master Blend Mode",
+      "options": [
+        "Normal",
+        "Add",
+        "Screen",
+        "Overlay",
+        "Soft Light",
+        "Lighten",
+        "Multiply"
+      ],
+      "default": 0
+    },
+    {
+      "id": "masterMix",
+      "type": "float",
+      "label": "Master Mix With Original (%)",
+      "default": 100,
+      "min": 0,
+      "max": 100
+    }
+  ],
+  "presets": [
+    {
+      "id": "default",
+      "name": "Default",
+      "set": {
+        "inputFormat": 0,
+        "outputFormat": 1,
+        "frameLayout": 0,
+        "panY": 0,
+        "tiltX": 0,
+        "rollZ": 0,
+        "fovDeg": 240,
+        "scalePct": 100,
+        "center": [
+          0.5,
+          0.5
+        ],
+        "bgColor": "#000000",
+        "bgOpacity": 100,
+        "flipHorizontal": false,
+        "flipVertical": false,
+        "seamBlend": 50,
+        "interpolate": 100,
+        "seed": 7,
+        "quality": 1,
+        "edgeMode": 2,
+        "softenAmount": 0,
+        "detailEnhance": 0,
+        "detailRadius": 6,
+        "chromaAmount": 0,
+        "chromaAngle": 90,
+        "highlightProtect": 0,
+        "shadowLift": 0,
+        "alphaFeather": 0,
+        "viewMode": 0,
+        "outBlackLevel": 0,
+        "outWhiteLevel": 100,
+        "outAlphaGain": 100,
+        "preSharpen": 0,
+        "preSharpenRadius": 3,
+        "gradeBrightness": 100,
+        "gradeContrast": 100,
+        "gradeSaturation": 100,
+        "gradeHue": 0,
+        "gradeGamma": 1.0,
+        "gradeTemperature": 0,
+        "gradeTint": 0,
+        "bloomAmount": 0,
+        "bloomRadius": 36,
+        "bloomThreshold": 60,
+        "grainAmount": 0,
+        "grainSize": 1.5,
+        "grainAnimated": true,
+        "vignetteAmount": 0,
+        "vignetteRadius": 68,
+        "vignetteSoftness": 45,
+        "pulseAmount": 0,
+        "pulseSpeed": 0.5,
+        "masterBlendMode": 0,
+        "masterMix": 100
+      }
+    },
+    {
+      "id": "equirect-to-cube",
+      "name": "Equirect To Cube",
+      "set": {
+        "outputFormat": 1
+      }
+    },
+    {
+      "id": "cube-to-equirect",
+      "name": "Cube To Equirect",
+      "set": {
+        "inputFormat": 1,
+        "outputFormat": 0
+      }
+    },
+    {
+      "id": "equirect-to-strip",
+      "name": "Equirect To Strip",
+      "set": {
+        "outputFormat": 2
+      }
+    },
+    {
+      "id": "strip-to-equirect",
+      "name": "Strip To Equirect",
+      "set": {
+        "inputFormat": 2,
+        "outputFormat": 0
+      }
+    },
+    {
+      "id": "little-planet",
+      "name": "Little Planet",
+      "set": {
+        "outputFormat": 3,
+        "tiltX": 55,
+        "fovDeg": 300
+      }
+    },
+    {
+      "id": "planet-to-equirect",
+      "name": "Planet To Equirect",
+      "set": {
+        "inputFormat": 3,
+        "outputFormat": 0,
+        "fovDeg": 300
+      }
+    },
+    {
+      "id": "fisheye-dome",
+      "name": "Fisheye Dome",
+      "set": {
+        "outputFormat": 4,
+        "fovDeg": 180,
+        "tiltX": -20
+      }
+    },
+    {
+      "id": "fisheye-to-equirect",
+      "name": "Fisheye To Equirect",
+      "set": {
+        "inputFormat": 4,
+        "outputFormat": 0
+      }
+    },
+    {
+      "id": "rotated-cube",
+      "name": "Rotated Cube",
+      "set": {
+        "outputFormat": 1,
+        "panY": 45,
+        "tiltX": -15
+      }
+    },
+    {
+      "id": "cube-to-planet",
+      "name": "Cube To Planet",
+      "set": {
+        "inputFormat": 1,
+        "outputFormat": 3,
+        "fovDeg": 280
+      }
+    },
+    {
+      "id": "mirrored-equirect",
+      "name": "Mirrored Equirect",
+      "set": {
+        "outputFormat": 0,
+        "flipHorizontal": true
+      }
+    },
+    {
+      "id": "small-cube-cross",
+      "name": "Small Cube Cross",
+      "set": {
+        "outputFormat": 1,
+        "scalePct": 70,
+        "bgColor": "#101820"
+      }
+    },
+    {
+      "id": "stereo-convert",
+      "name": "Stereo Convert",
+      "set": {
+        "frameLayout": 1,
+        "outputFormat": 1
+      }
+    }
+  ],
+  "passes": [
+    {
+      "shader": "pass1.frag"
+    }
+  ],
+  "margin": 0
+}

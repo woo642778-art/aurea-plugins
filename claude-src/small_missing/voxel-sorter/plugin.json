@@ -1,0 +1,712 @@
+{
+  "aureaPlugin": 3.1,
+  "id": "community.pssx.voxel-sorter",
+  "version": "1.0.0",
+  "author": "aurea-plugins (independent implementation)",
+  "name": {
+    "en": "Voxel Sorter",
+    "pt-BR": "Voxel Sorter"
+  },
+  "description": {
+    "en": "Turns the clip into a 3D world of extruded blocks whose height comes from luma or a depth layer, then pixel-sorts the voxels along an axis, with bevels, roundness, specular, ambient occlusion and a tilt/orbit view. Depth is luma/layer based, no AI depth model. Independent counterpart of the Pixel Sorter Studio tool \"Voxel Sorter\" for AUREA, written from scratch. Not affiliated with or endorsed by Pixel Sorter Studio.",
+    "pt-BR": "Turns the clip into a 3D world of extruded blocks whose height comes from luma or a depth layer, then pixel-sorts the voxels along an axis, with bevels, roundness, specular, ambient occlusion and a tilt/orbit view. Depth is luma/layer based, no AI depth model. Equivalente independente da ferramenta \"Voxel Sorter\" da Pixel Sorter Studio para o AUREA, escrito do zero. Sem vinculo com a Pixel Sorter Studio."
+  },
+  "category": "Pixel Sorter Studio",
+  "kind": "shader",
+  "params": [
+    {
+      "id": "depthSource",
+      "type": "enum",
+      "label": "Depth",
+      "options": [
+        "Use Luma",
+        "Generate Depth (Approx)",
+        "External Layer"
+      ],
+      "default": 0
+    },
+    {
+      "id": "depthLayer",
+      "type": "layerImage",
+      "label": "Depth Layer"
+    },
+    {
+      "id": "softenDepth",
+      "type": "float",
+      "label": "Soften Depth (px)",
+      "default": 6,
+      "min": 0,
+      "max": 80
+    },
+    {
+      "id": "invertDepth",
+      "type": "bool",
+      "label": "Invert Depth",
+      "default": false
+    },
+    {
+      "id": "gridSize",
+      "type": "float",
+      "label": "Grid Size (voxels across)",
+      "default": 88,
+      "min": 16,
+      "max": 384
+    },
+    {
+      "id": "adaptiveDetail",
+      "type": "float",
+      "label": "Adaptive Detail (%)",
+      "default": 25,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "depthSteps",
+      "type": "float",
+      "label": "Depth Steps",
+      "default": 0,
+      "min": 0,
+      "max": 32
+    },
+    {
+      "id": "depthAmplitude",
+      "type": "float",
+      "label": "Depth Amplitude (%)",
+      "default": 130,
+      "min": -500,
+      "max": 500
+    },
+    {
+      "id": "fillMode",
+      "type": "enum",
+      "label": "Fill Mode",
+      "options": [
+        "Skirt",
+        "Solid",
+        "Surface"
+      ],
+      "default": 0
+    },
+    {
+      "id": "sortEnabled",
+      "type": "bool",
+      "label": "Voxel Sort Enabled",
+      "default": true
+    },
+    {
+      "id": "sortAxis",
+      "type": "enum",
+      "label": "Sort Axis",
+      "options": [
+        "X",
+        "Y",
+        "Z (Depth)"
+      ],
+      "default": 0
+    },
+    {
+      "id": "sortMinLuma",
+      "type": "float",
+      "label": "Sort Min Luma",
+      "default": 0.15,
+      "min": 0,
+      "max": 1
+    },
+    {
+      "id": "sortMaxLuma",
+      "type": "float",
+      "label": "Sort Max Luma",
+      "default": 0.95,
+      "min": 0,
+      "max": 1
+    },
+    {
+      "id": "sortReverse",
+      "type": "bool",
+      "label": "Sort Reverse",
+      "default": false
+    },
+    {
+      "id": "sortNoise",
+      "type": "float",
+      "label": "Sort Noise (%)",
+      "default": 8,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "voxelSize",
+      "type": "float",
+      "label": "Voxel Size (%)",
+      "default": 92,
+      "min": 10,
+      "max": 130
+    },
+    {
+      "id": "bevel",
+      "type": "float",
+      "label": "Bevel (%)",
+      "default": 35,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "roundness",
+      "type": "float",
+      "label": "Roundness (%)",
+      "default": 18,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "specular",
+      "type": "float",
+      "label": "Specular (%)",
+      "default": 45,
+      "min": 0,
+      "max": 200
+    },
+    {
+      "id": "specTint",
+      "type": "color",
+      "label": "Spec Tint",
+      "default": "#FFFFFF"
+    },
+    {
+      "id": "ambientOcclusion",
+      "type": "float",
+      "label": "Ambient Occlusion (%)",
+      "default": 55,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "voxelSaturation",
+      "type": "float",
+      "label": "Voxel Saturation (%)",
+      "default": 112,
+      "min": 0,
+      "max": 300
+    },
+    {
+      "id": "worldRotX",
+      "type": "angle",
+      "label": "World Rotation X",
+      "default": -18,
+      "min": -360,
+      "max": 360
+    },
+    {
+      "id": "worldRotY",
+      "type": "angle",
+      "label": "World Rotation Y",
+      "default": 12,
+      "min": -360,
+      "max": 360
+    },
+    {
+      "id": "blendPct",
+      "type": "float",
+      "label": "Blend With Original (%)",
+      "default": 0,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "seed",
+      "type": "int",
+      "label": "Random Seed",
+      "default": 7,
+      "min": 0,
+      "max": 999
+    },
+    {
+      "id": "quality",
+      "type": "enum",
+      "label": "Quality",
+      "options": [
+        "Fast (16 taps)",
+        "Medium (32 taps)",
+        "High (48 taps)",
+        "Ultra (64 taps)"
+      ],
+      "default": 1
+    },
+    {
+      "id": "edgeMode",
+      "type": "enum",
+      "label": "Edge Handling",
+      "options": [
+        "Transparent",
+        "Extend Edge Pixels",
+        "Wrap Around",
+        "Mirror"
+      ],
+      "default": 1
+    },
+    {
+      "id": "softenAmount",
+      "type": "float",
+      "label": "Soften With Source Blur (%)",
+      "default": 0,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "detailEnhance",
+      "type": "float",
+      "label": "Detail Enhance (%)",
+      "default": 0,
+      "min": -100,
+      "max": 200
+    },
+    {
+      "id": "detailRadius",
+      "type": "float",
+      "label": "Detail Radius (px)",
+      "default": 6,
+      "min": 1,
+      "max": 60
+    },
+    {
+      "id": "chromaAmount",
+      "type": "float",
+      "label": "Chromatic Shift (px)",
+      "default": 0,
+      "min": 0,
+      "max": 24
+    },
+    {
+      "id": "chromaAngle",
+      "type": "angle",
+      "label": "Chromatic Shift Angle",
+      "default": 90,
+      "min": -360,
+      "max": 360
+    },
+    {
+      "id": "highlightProtect",
+      "type": "float",
+      "label": "Highlight Protect (%)",
+      "default": 0,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "shadowLift",
+      "type": "float",
+      "label": "Shadow Lift (%)",
+      "default": 0,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "alphaFeather",
+      "type": "float",
+      "label": "Alpha Feather (%)",
+      "default": 0,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "viewMode",
+      "type": "enum",
+      "label": "View",
+      "options": [
+        "Result",
+        "Alpha",
+        "Luma",
+        "Edges",
+        "Split With Original"
+      ],
+      "default": 0
+    },
+    {
+      "id": "outBlackLevel",
+      "type": "float",
+      "label": "Output Black Level (%)",
+      "default": 0,
+      "min": -30,
+      "max": 60
+    },
+    {
+      "id": "outWhiteLevel",
+      "type": "float",
+      "label": "Output White Level (%)",
+      "default": 100,
+      "min": 40,
+      "max": 200
+    },
+    {
+      "id": "outAlphaGain",
+      "type": "float",
+      "label": "Output Alpha Gain (%)",
+      "default": 100,
+      "min": 0,
+      "max": 200
+    },
+    {
+      "id": "preSharpen",
+      "type": "float",
+      "label": "Pre Sharpen (%)",
+      "default": 0,
+      "min": 0,
+      "max": 150
+    },
+    {
+      "id": "preSharpenRadius",
+      "type": "float",
+      "label": "Pre Sharpen Radius (px)",
+      "default": 3,
+      "min": 0.5,
+      "max": 20
+    },
+    {
+      "id": "gradeBrightness",
+      "type": "float",
+      "label": "Grade: Brightness (%)",
+      "default": 100,
+      "min": 0,
+      "max": 300
+    },
+    {
+      "id": "gradeContrast",
+      "type": "float",
+      "label": "Grade: Contrast (%)",
+      "default": 100,
+      "min": 0,
+      "max": 300
+    },
+    {
+      "id": "gradeSaturation",
+      "type": "float",
+      "label": "Grade: Saturation (%)",
+      "default": 100,
+      "min": 0,
+      "max": 300
+    },
+    {
+      "id": "gradeHue",
+      "type": "angle",
+      "label": "Grade: Hue Shift",
+      "default": 0,
+      "min": -360,
+      "max": 360
+    },
+    {
+      "id": "gradeGamma",
+      "type": "float",
+      "label": "Grade: Gamma",
+      "default": 1.0,
+      "min": 0.2,
+      "max": 3
+    },
+    {
+      "id": "gradeTemperature",
+      "type": "float",
+      "label": "Grade: Temperature (%)",
+      "default": 0,
+      "min": -100,
+      "max": 100
+    },
+    {
+      "id": "gradeTint",
+      "type": "float",
+      "label": "Grade: Tint G-M (%)",
+      "default": 0,
+      "min": -100,
+      "max": 100
+    },
+    {
+      "id": "bloomAmount",
+      "type": "float",
+      "label": "Finish Bloom (%)",
+      "default": 0,
+      "min": 0,
+      "max": 300
+    },
+    {
+      "id": "bloomRadius",
+      "type": "float",
+      "label": "Finish Bloom Radius (px)",
+      "default": 36,
+      "min": 0,
+      "max": 300
+    },
+    {
+      "id": "bloomThreshold",
+      "type": "float",
+      "label": "Finish Bloom Threshold (%)",
+      "default": 60,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "grainAmount",
+      "type": "float",
+      "label": "Film Grain (%)",
+      "default": 0,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "grainSize",
+      "type": "float",
+      "label": "Grain Size (px)",
+      "default": 1.5,
+      "min": 0.5,
+      "max": 8
+    },
+    {
+      "id": "grainAnimated",
+      "type": "bool",
+      "label": "Animated Grain",
+      "default": true
+    },
+    {
+      "id": "vignetteAmount",
+      "type": "float",
+      "label": "Vignette (%)",
+      "default": 0,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "vignetteRadius",
+      "type": "float",
+      "label": "Vignette Radius (%)",
+      "default": 68,
+      "min": 5,
+      "max": 150
+    },
+    {
+      "id": "vignetteSoftness",
+      "type": "float",
+      "label": "Vignette Softness (%)",
+      "default": 45,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "pulseAmount",
+      "type": "float",
+      "label": "Pulse Animation (%)",
+      "default": 0,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "pulseSpeed",
+      "type": "float",
+      "label": "Pulse Speed (Hz)",
+      "default": 0.5,
+      "min": 0,
+      "max": 10
+    },
+    {
+      "id": "masterBlendMode",
+      "type": "enum",
+      "label": "Master Blend Mode",
+      "options": [
+        "Normal",
+        "Add",
+        "Screen",
+        "Overlay",
+        "Soft Light",
+        "Lighten",
+        "Multiply"
+      ],
+      "default": 0
+    },
+    {
+      "id": "masterMix",
+      "type": "float",
+      "label": "Master Mix With Original (%)",
+      "default": 100,
+      "min": 0,
+      "max": 100
+    }
+  ],
+  "presets": [
+    {
+      "id": "default",
+      "name": "Default",
+      "set": {
+        "depthSource": 0,
+        "softenDepth": 6,
+        "invertDepth": false,
+        "gridSize": 88,
+        "adaptiveDetail": 25,
+        "depthSteps": 0,
+        "depthAmplitude": 130,
+        "fillMode": 0,
+        "sortEnabled": true,
+        "sortAxis": 0,
+        "sortMinLuma": 0.15,
+        "sortMaxLuma": 0.95,
+        "sortReverse": false,
+        "sortNoise": 8,
+        "voxelSize": 92,
+        "bevel": 35,
+        "roundness": 18,
+        "specular": 45,
+        "specTint": "#FFFFFF",
+        "ambientOcclusion": 55,
+        "voxelSaturation": 112,
+        "worldRotX": -18,
+        "worldRotY": 12,
+        "blendPct": 0,
+        "seed": 7,
+        "quality": 1,
+        "edgeMode": 1,
+        "softenAmount": 0,
+        "detailEnhance": 0,
+        "detailRadius": 6,
+        "chromaAmount": 0,
+        "chromaAngle": 90,
+        "highlightProtect": 0,
+        "shadowLift": 0,
+        "alphaFeather": 0,
+        "viewMode": 0,
+        "outBlackLevel": 0,
+        "outWhiteLevel": 100,
+        "outAlphaGain": 100,
+        "preSharpen": 0,
+        "preSharpenRadius": 3,
+        "gradeBrightness": 100,
+        "gradeContrast": 100,
+        "gradeSaturation": 100,
+        "gradeHue": 0,
+        "gradeGamma": 1.0,
+        "gradeTemperature": 0,
+        "gradeTint": 0,
+        "bloomAmount": 0,
+        "bloomRadius": 36,
+        "bloomThreshold": 60,
+        "grainAmount": 0,
+        "grainSize": 1.5,
+        "grainAnimated": true,
+        "vignetteAmount": 0,
+        "vignetteRadius": 68,
+        "vignetteSoftness": 45,
+        "pulseAmount": 0,
+        "pulseSpeed": 0.5,
+        "masterBlendMode": 0,
+        "masterMix": 100
+      }
+    },
+    {
+      "id": "chunky-blocks",
+      "name": "Chunky Blocks",
+      "set": {
+        "gridSize": 40,
+        "depthAmplitude": 180
+      }
+    },
+    {
+      "id": "fine-voxels",
+      "name": "Fine Voxels",
+      "set": {
+        "gridSize": 200,
+        "voxelSize": 98,
+        "bevel": 15
+      }
+    },
+    {
+      "id": "sorted-x",
+      "name": "Sorted X",
+      "set": {
+        "sortAxis": 0,
+        "sortMinLuma": 0.05
+      }
+    },
+    {
+      "id": "sorted-y",
+      "name": "Sorted Y",
+      "set": {
+        "sortAxis": 1,
+        "sortReverse": true
+      }
+    },
+    {
+      "id": "sorted-depth",
+      "name": "Sorted Depth",
+      "set": {
+        "sortAxis": 2,
+        "depthAmplitude": 220
+      }
+    },
+    {
+      "id": "terraces",
+      "name": "Terraces",
+      "set": {
+        "depthSteps": 7,
+        "gridSize": 72
+      }
+    },
+    {
+      "id": "sphere-voxels",
+      "name": "Sphere Voxels",
+      "set": {
+        "roundness": 100,
+        "voxelSize": 104,
+        "specular": 90
+      }
+    },
+    {
+      "id": "gappy-grid",
+      "name": "Gappy Grid",
+      "set": {
+        "voxelSize": 58,
+        "gridSize": 64
+      }
+    },
+    {
+      "id": "inverted-relief",
+      "name": "Inverted Relief",
+      "set": {
+        "invertDepth": true,
+        "depthAmplitude": 160
+      }
+    },
+    {
+      "id": "top-down",
+      "name": "Top Down",
+      "set": {
+        "worldRotX": 0,
+        "worldRotY": 0,
+        "sortEnabled": false
+      }
+    },
+    {
+      "id": "steep-orbit",
+      "name": "Steep Orbit",
+      "set": {
+        "worldRotX": -38,
+        "worldRotY": 34
+      }
+    },
+    {
+      "id": "solid-volume",
+      "name": "Solid Volume",
+      "set": {
+        "fillMode": 1,
+        "depthAmplitude": 260
+      }
+    },
+    {
+      "id": "surface-only",
+      "name": "Surface Only",
+      "set": {
+        "fillMode": 2,
+        "ambientOcclusion": 20
+      }
+    }
+  ],
+  "passes": [
+    {
+      "shader": "pass1.frag"
+    }
+  ],
+  "margin": 192
+}

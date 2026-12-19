@@ -1,0 +1,677 @@
+{
+  "aureaPlugin": 3.1,
+  "id": "community.silhouette.regrain",
+  "version": "1.0.0",
+  "author": "aurea-plugins (independent implementation)",
+  "name": {
+    "en": "Regrain",
+    "pt-BR": "Regrain"
+  },
+  "description": {
+    "en": "Sample, regenerate and re-apply film grain: extract grain from a sample layer or synthesise gaussian, uniform, blue-noise or clumped grain with per-channel amounts and shadow / midtone / highlight response. Independent counterpart of the Boris FX Silhouette node \"Regrain\" for AUREA, written from scratch. Not affiliated with or endorsed by Boris FX.",
+    "pt-BR": "Sample, regenerate and re-apply film grain: extract grain from a sample layer or synthesise gaussian, uniform, blue-noise or clumped grain with per-channel amounts and shadow / midtone / highlight response. Independent counterpart of the Boris FX Silhouette node \"Regrain\" for AUREA, written from scratch. Not affiliated with or endorsed by Boris FX."
+  },
+  "category": "Silhouette Film Lab",
+  "kind": "shader",
+  "params": [
+    {
+      "id": "sampleLayer",
+      "type": "layerImage",
+      "label": "Grain Sample Layer"
+    },
+    {
+      "id": "amount",
+      "type": "float",
+      "label": "Grain Amount (%)",
+      "default": 55,
+      "min": 0,
+      "max": 300
+    },
+    {
+      "id": "size",
+      "type": "float",
+      "label": "Grain Size (px)",
+      "default": 1.6,
+      "min": 0.4,
+      "max": 12
+    },
+    {
+      "id": "grainSizeX",
+      "type": "float",
+      "label": "Grain Size X (%)",
+      "default": 100,
+      "min": 20,
+      "max": 400
+    },
+    {
+      "id": "grainSizeY",
+      "type": "float",
+      "label": "Grain Size Y (%)",
+      "default": 100,
+      "min": 20,
+      "max": 400
+    },
+    {
+      "id": "grainSoftness",
+      "type": "float",
+      "label": "Grain Softness (%)",
+      "default": 35,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "colorAmount",
+      "type": "float",
+      "label": "Color Grain (%)",
+      "default": 42,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "redAmount",
+      "type": "float",
+      "label": "Red Channel Amount (%)",
+      "default": 100,
+      "min": 0,
+      "max": 200
+    },
+    {
+      "id": "greenAmount",
+      "type": "float",
+      "label": "Green Channel Amount (%)",
+      "default": 92,
+      "min": 0,
+      "max": 200
+    },
+    {
+      "id": "blueAmount",
+      "type": "float",
+      "label": "Blue Channel Amount (%)",
+      "default": 115,
+      "min": 0,
+      "max": 200
+    },
+    {
+      "id": "shadowResponse",
+      "type": "float",
+      "label": "Shadow Response (%)",
+      "default": 75,
+      "min": 0,
+      "max": 200
+    },
+    {
+      "id": "midResponse",
+      "type": "float",
+      "label": "Midtone Response (%)",
+      "default": 100,
+      "min": 0,
+      "max": 200
+    },
+    {
+      "id": "highlightResponse",
+      "type": "float",
+      "label": "Highlight Response (%)",
+      "default": 45,
+      "min": 0,
+      "max": 200
+    },
+    {
+      "id": "responseGamma",
+      "type": "float",
+      "label": "Response Gamma",
+      "default": 1.0,
+      "min": 0.3,
+      "max": 3
+    },
+    {
+      "id": "seed",
+      "type": "float",
+      "label": "Seed",
+      "default": 11,
+      "min": 0,
+      "max": 999
+    },
+    {
+      "id": "animationRate",
+      "type": "float",
+      "label": "Animation Rate (fps)",
+      "default": 24,
+      "min": 0,
+      "max": 60
+    },
+    {
+      "id": "freezeGrain",
+      "type": "bool",
+      "label": "Freeze Grain",
+      "default": false
+    },
+    {
+      "id": "regenerateAmount",
+      "type": "float",
+      "label": "Regenerate / Randomize (%)",
+      "default": 100,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "sampleOffset",
+      "type": "point",
+      "label": "Sample Offset",
+      "default": [
+        0.5,
+        0.5
+      ]
+    },
+    {
+      "id": "sampleScale",
+      "type": "float",
+      "label": "Sample Scale (%)",
+      "default": 100,
+      "min": 10,
+      "max": 400
+    },
+    {
+      "id": "sampleExtract",
+      "type": "float",
+      "label": "Sample Extract Radius (px)",
+      "default": 3,
+      "min": 0.5,
+      "max": 24
+    },
+    {
+      "id": "preserveDetail",
+      "type": "float",
+      "label": "Preserve Detail (%)",
+      "default": 55,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "compositeMode",
+      "type": "enum",
+      "label": "Composite Mode",
+      "options": [
+        "Add",
+        "Overlay",
+        "Soft Light",
+        "Screen",
+        "Multiply"
+      ],
+      "default": 0
+    },
+    {
+      "id": "luminanceOnly",
+      "type": "bool",
+      "label": "Luminance Only",
+      "default": false
+    },
+    {
+      "id": "chromaAmount",
+      "type": "float",
+      "label": "Chroma Grain (%)",
+      "default": 60,
+      "min": 0,
+      "max": 200
+    },
+    {
+      "id": "distribution",
+      "type": "enum",
+      "label": "Distribution",
+      "options": [
+        "Gaussian",
+        "Uniform",
+        "Blue Noise",
+        "Clumped"
+      ],
+      "default": 0
+    },
+    {
+      "id": "clumpAmount",
+      "type": "float",
+      "label": "Clumping (%)",
+      "default": 30,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "streakAmount",
+      "type": "float",
+      "label": "Streak Amount (%)",
+      "default": 0,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "streakAngle",
+      "type": "angle",
+      "label": "Streak Angle",
+      "default": 90,
+      "min": -360,
+      "max": 360
+    },
+    {
+      "id": "grainContrast",
+      "type": "float",
+      "label": "Grain Contrast (%)",
+      "default": 100,
+      "min": 10,
+      "max": 300
+    },
+    {
+      "id": "grainBrightness",
+      "type": "float",
+      "label": "Grain Brightness (%)",
+      "default": 0,
+      "min": -50,
+      "max": 50
+    },
+    {
+      "id": "alphaGrain",
+      "type": "bool",
+      "label": "Grain in Alpha",
+      "default": false
+    },
+    {
+      "id": "viewMode",
+      "type": "enum",
+      "label": "View",
+      "options": [
+        "Result",
+        "Grain Only",
+        "Difference"
+      ],
+      "default": 0
+    },
+    {
+      "id": "grainRotation",
+      "type": "angle",
+      "label": "Grain Rotation",
+      "default": 0,
+      "min": -360,
+      "max": 360
+    },
+    {
+      "id": "grainOffset",
+      "type": "point",
+      "label": "Grain Offset",
+      "default": [
+        0.5,
+        0.5
+      ]
+    },
+    {
+      "id": "responseSoftness",
+      "type": "float",
+      "label": "Response Softness (%)",
+      "default": 40,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "highlightClip",
+      "type": "float",
+      "label": "Highlight Grain Clip (%)",
+      "default": 25,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "gradeBrightness",
+      "type": "float",
+      "label": "Grade: Brightness (%)",
+      "default": 100,
+      "min": 0,
+      "max": 300
+    },
+    {
+      "id": "gradeContrast",
+      "type": "float",
+      "label": "Grade: Contrast (%)",
+      "default": 100,
+      "min": 0,
+      "max": 300
+    },
+    {
+      "id": "gradeSaturation",
+      "type": "float",
+      "label": "Grade: Saturation (%)",
+      "default": 100,
+      "min": 0,
+      "max": 300
+    },
+    {
+      "id": "gradeHue",
+      "type": "angle",
+      "label": "Grade: Hue Shift",
+      "default": 0,
+      "min": -360,
+      "max": 360
+    },
+    {
+      "id": "gradeGamma",
+      "type": "float",
+      "label": "Grade: Gamma",
+      "default": 1.0,
+      "min": 0.2,
+      "max": 3
+    },
+    {
+      "id": "gradeTemperature",
+      "type": "float",
+      "label": "Grade: Temperature (%)",
+      "default": 0,
+      "min": -100,
+      "max": 100
+    },
+    {
+      "id": "gradeTint",
+      "type": "float",
+      "label": "Grade: Tint G-M (%)",
+      "default": 0,
+      "min": -100,
+      "max": 100
+    },
+    {
+      "id": "highlightGlow",
+      "type": "float",
+      "label": "Finish Highlight Glow (%)",
+      "default": 0,
+      "min": 0,
+      "max": 300
+    },
+    {
+      "id": "glowThreshold",
+      "type": "float",
+      "label": "Finish Glow Threshold (%)",
+      "default": 65,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "grainAmount",
+      "type": "float",
+      "label": "Finish Film Grain (%)",
+      "default": 0,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "grainSize",
+      "type": "float",
+      "label": "Finish Grain Size (px)",
+      "default": 1.5,
+      "min": 0.5,
+      "max": 8
+    },
+    {
+      "id": "vignetteAmount",
+      "type": "float",
+      "label": "Vignette (%)",
+      "default": 0,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "vignetteRadius",
+      "type": "float",
+      "label": "Vignette Radius (%)",
+      "default": 70,
+      "min": 5,
+      "max": 150
+    },
+    {
+      "id": "pulseAmount",
+      "type": "float",
+      "label": "Pulse Animation (%)",
+      "default": 0,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "masterBlendMode",
+      "type": "enum",
+      "label": "Master Blend Mode",
+      "options": [
+        "Normal",
+        "Add",
+        "Screen",
+        "Overlay",
+        "Soft Light",
+        "Lighten",
+        "Multiply"
+      ],
+      "default": 0
+    },
+    {
+      "id": "masterMix",
+      "type": "float",
+      "label": "Master Mix With Original (%)",
+      "default": 100,
+      "min": 0,
+      "max": 100
+    }
+  ],
+  "presets": [
+    {
+      "id": "default",
+      "name": "Default",
+      "set": {
+        "amount": 55,
+        "size": 1.6,
+        "grainSizeX": 100,
+        "grainSizeY": 100,
+        "grainSoftness": 35,
+        "colorAmount": 42,
+        "redAmount": 100,
+        "greenAmount": 92,
+        "blueAmount": 115,
+        "shadowResponse": 75,
+        "midResponse": 100,
+        "highlightResponse": 45,
+        "responseGamma": 1.0,
+        "seed": 11,
+        "animationRate": 24,
+        "freezeGrain": false,
+        "regenerateAmount": 100,
+        "sampleOffset": [
+          0.5,
+          0.5
+        ],
+        "sampleScale": 100,
+        "sampleExtract": 3,
+        "preserveDetail": 55,
+        "compositeMode": 0,
+        "luminanceOnly": false,
+        "chromaAmount": 60,
+        "distribution": 0,
+        "clumpAmount": 30,
+        "streakAmount": 0,
+        "streakAngle": 90,
+        "grainContrast": 100,
+        "grainBrightness": 0,
+        "alphaGrain": false,
+        "viewMode": 0,
+        "grainRotation": 0,
+        "grainOffset": [
+          0.5,
+          0.5
+        ],
+        "responseSoftness": 40,
+        "highlightClip": 25,
+        "gradeBrightness": 100,
+        "gradeContrast": 100,
+        "gradeSaturation": 100,
+        "gradeHue": 0,
+        "gradeGamma": 1.0,
+        "gradeTemperature": 0,
+        "gradeTint": 0,
+        "highlightGlow": 0,
+        "glowThreshold": 65,
+        "grainAmount": 0,
+        "grainSize": 1.5,
+        "vignetteAmount": 0,
+        "vignetteRadius": 70,
+        "pulseAmount": 0,
+        "masterBlendMode": 0,
+        "masterMix": 100
+      }
+    },
+    {
+      "id": "35mm-film-grain",
+      "name": "35mm Film Grain",
+      "set": {
+        "amount": 70,
+        "size": 1.8,
+        "colorAmount": 35,
+        "shadowResponse": 85,
+        "highlightResponse": 38,
+        "distribution": 0
+      }
+    },
+    {
+      "id": "16mm-gritty",
+      "name": "16mm Gritty",
+      "set": {
+        "amount": 125,
+        "size": 2.6,
+        "clumpAmount": 55,
+        "distribution": 3,
+        "colorAmount": 48,
+        "grainContrast": 125
+      }
+    },
+    {
+      "id": "fine-digital-sensor",
+      "name": "Fine Digital Sensor",
+      "set": {
+        "amount": 38,
+        "size": 1.1,
+        "colorAmount": 65,
+        "blueAmount": 145,
+        "shadowResponse": 120,
+        "highlightResponse": 22,
+        "distribution": 1
+      }
+    },
+    {
+      "id": "mono-newsprint-grain",
+      "name": "Mono Newsprint Grain",
+      "set": {
+        "luminanceOnly": true,
+        "amount": 85,
+        "size": 2.2,
+        "colorAmount": 0,
+        "distribution": 2,
+        "grainContrast": 135
+      }
+    },
+    {
+      "id": "shadow-only-grain",
+      "name": "Shadow-Only Grain",
+      "set": {
+        "shadowResponse": 165,
+        "midResponse": 35,
+        "highlightResponse": 5,
+        "amount": 80,
+        "responseGamma": 1.4
+      }
+    },
+    {
+      "id": "highlight-sparkle",
+      "name": "Highlight Sparkle",
+      "set": {
+        "shadowResponse": 15,
+        "midResponse": 55,
+        "highlightResponse": 150,
+        "amount": 65,
+        "size": 1.3,
+        "compositeMode": 3
+      }
+    },
+    {
+      "id": "frozen-plate-grain",
+      "name": "Frozen Plate Grain",
+      "set": {
+        "freezeGrain": true,
+        "amount": 60,
+        "regenerateAmount": 25,
+        "size": 1.7
+      }
+    },
+    {
+      "id": "slow-boiling-grain",
+      "name": "Slow Boiling Grain",
+      "set": {
+        "animationRate": 8,
+        "amount": 95,
+        "size": 2.4,
+        "clumpAmount": 65,
+        "distribution": 3
+      }
+    },
+    {
+      "id": "vertical-streak-grain",
+      "name": "Vertical Streak Grain",
+      "set": {
+        "streakAmount": 85,
+        "streakAngle": 0,
+        "amount": 75,
+        "size": 1.5,
+        "colorAmount": 30
+      }
+    },
+    {
+      "id": "chroma-noise-burst",
+      "name": "Chroma Noise Burst",
+      "set": {
+        "colorAmount": 100,
+        "chromaAmount": 185,
+        "amount": 90,
+        "redAmount": 130,
+        "blueAmount": 160,
+        "greenAmount": 70
+      }
+    },
+    {
+      "id": "subtle-composite-match",
+      "name": "Subtle Composite Match",
+      "set": {
+        "amount": 30,
+        "size": 1.4,
+        "preserveDetail": 85,
+        "shadowResponse": 70,
+        "midResponse": 85,
+        "highlightResponse": 50
+      }
+    },
+    {
+      "id": "grain-only-plate",
+      "name": "Grain Only Plate",
+      "set": {
+        "viewMode": 1,
+        "amount": 110,
+        "size": 2.0,
+        "colorAmount": 55
+      }
+    },
+    {
+      "id": "coarse-push-process",
+      "name": "Coarse Push Process",
+      "set": {
+        "amount": 150,
+        "size": 3.4,
+        "grainContrast": 145,
+        "shadowResponse": 110,
+        "midResponse": 125,
+        "gradeContrast": 118,
+        "gradeSaturation": 82
+      }
+    }
+  ],
+  "passes": [
+    {
+      "shader": "pass1.frag"
+    }
+  ],
+  "margin": 16
+}

@@ -1,0 +1,727 @@
+{
+  "aureaPlugin": 3.1,
+  "id": "community.zbfx.zb-lorenz-system",
+  "version": "1.0.0",
+  "author": "aurea-plugins (independent implementation)",
+  "name": {
+    "en": "Lorenz System",
+    "pt-BR": "Lorenz System"
+  },
+  "description": {
+    "en": "Strange attractors as glowing paths: Lorenz, Rossler, Thomas and Aizawa systems integrated live in the shader, projected with rotation, trail fade, colour-by-depth and composite over the layer, like the script that turns attractors into paths. Independent counterpart of the Zaebects tool \"Lorenz System\" for AUREA, written from scratch. Not affiliated with or endorsed by Zaebects.",
+    "pt-BR": "Strange attractors as glowing paths: Lorenz, Rossler, Thomas and Aizawa systems integrated live in the shader, projected with rotation, trail fade, colour-by-depth and composite over the layer, like the script that turns attractors into paths. Equivalente independente da ferramenta \"Lorenz System\" da Zaebects para o AUREA, escrito do zero. Sem vinculo com a Zaebects."
+  },
+  "category": "Zaebects Generate",
+  "kind": "shader",
+  "params": [
+    {
+      "id": "attractor",
+      "type": "enum",
+      "label": "Attractor",
+      "options": [
+        "Lorenz",
+        "Rossler",
+        "Thomas",
+        "Aizawa"
+      ],
+      "default": 0
+    },
+    {
+      "id": "sigma",
+      "type": "float",
+      "label": "Sigma",
+      "default": 10,
+      "min": 0.5,
+      "max": 30
+    },
+    {
+      "id": "rho",
+      "type": "float",
+      "label": "Rho",
+      "default": 28,
+      "min": 1,
+      "max": 60
+    },
+    {
+      "id": "beta",
+      "type": "float",
+      "label": "Beta",
+      "default": 2.667,
+      "min": 0.2,
+      "max": 8
+    },
+    {
+      "id": "trailSteps",
+      "type": "float",
+      "label": "Trail Steps",
+      "default": 56,
+      "min": 8,
+      "max": 64
+    },
+    {
+      "id": "stepSize",
+      "type": "float",
+      "label": "Step Size",
+      "default": 0.008,
+      "min": 0.001,
+      "max": 0.05
+    },
+    {
+      "id": "drawSpeed",
+      "type": "float",
+      "label": "Draw Speed",
+      "default": 1.0,
+      "min": 0,
+      "max": 6
+    },
+    {
+      "id": "lineWidthLor",
+      "type": "float",
+      "label": "Line Width (px)",
+      "default": 2.4,
+      "min": 0.4,
+      "max": 20
+    },
+    {
+      "id": "colorMode",
+      "type": "enum",
+      "label": "Colour Mode",
+      "options": [
+        "Gradient By Depth",
+        "Mono",
+        "Speed"
+      ],
+      "default": 0
+    },
+    {
+      "id": "colorA",
+      "type": "color",
+      "label": "Colour A",
+      "default": "#4DD8FF"
+    },
+    {
+      "id": "colorB",
+      "type": "color",
+      "label": "Colour B",
+      "default": "#FF5DA2"
+    },
+    {
+      "id": "rotationX",
+      "type": "angle",
+      "label": "Rotation X",
+      "default": -18,
+      "min": -360,
+      "max": 360
+    },
+    {
+      "id": "rotationY",
+      "type": "angle",
+      "label": "Rotation Y",
+      "default": 24,
+      "min": -360,
+      "max": 360
+    },
+    {
+      "id": "scaleLor",
+      "type": "float",
+      "label": "Scale (%)",
+      "default": 100,
+      "min": 20,
+      "max": 260
+    },
+    {
+      "id": "centerLor",
+      "type": "point",
+      "label": "Centre",
+      "default": [
+        0.5,
+        0.5
+      ]
+    },
+    {
+      "id": "glowLor",
+      "type": "float",
+      "label": "Glow (%)",
+      "default": 65,
+      "min": 0,
+      "max": 200
+    },
+    {
+      "id": "trajectories",
+      "type": "float",
+      "label": "Trajectories",
+      "default": 2,
+      "min": 1,
+      "max": 3
+    },
+    {
+      "id": "backgroundMode",
+      "type": "enum",
+      "label": "Background",
+      "options": [
+        "Black",
+        "Dark Source",
+        "Original",
+        "Transparent"
+      ],
+      "default": 1
+    },
+    {
+      "id": "compositeOriginal",
+      "type": "float",
+      "label": "Composite On Original (%)",
+      "default": 35,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "seed",
+      "type": "int",
+      "label": "Random Seed",
+      "default": 7,
+      "min": 0,
+      "max": 999
+    },
+    {
+      "id": "quality",
+      "type": "enum",
+      "label": "Quality",
+      "options": [
+        "Fast (16 taps)",
+        "Medium (32 taps)",
+        "High (48 taps)",
+        "Ultra (64 taps)"
+      ],
+      "default": 1
+    },
+    {
+      "id": "edgeMode",
+      "type": "enum",
+      "label": "Edge Handling",
+      "options": [
+        "Transparent",
+        "Extend Edge Pixels",
+        "Wrap Around",
+        "Mirror"
+      ],
+      "default": 1
+    },
+    {
+      "id": "softenAmount",
+      "type": "float",
+      "label": "Soften With Source Blur (%)",
+      "default": 0,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "detailEnhance",
+      "type": "float",
+      "label": "Detail Enhance (%)",
+      "default": 0,
+      "min": -100,
+      "max": 200
+    },
+    {
+      "id": "detailRadius",
+      "type": "float",
+      "label": "Detail Radius (px)",
+      "default": 6,
+      "min": 1,
+      "max": 60
+    },
+    {
+      "id": "chromaAmount",
+      "type": "float",
+      "label": "Chromatic Shift (px)",
+      "default": 0,
+      "min": 0,
+      "max": 24
+    },
+    {
+      "id": "chromaAngle",
+      "type": "angle",
+      "label": "Chromatic Shift Angle",
+      "default": 90,
+      "min": -360,
+      "max": 360
+    },
+    {
+      "id": "highlightProtect",
+      "type": "float",
+      "label": "Highlight Protect (%)",
+      "default": 0,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "shadowLift",
+      "type": "float",
+      "label": "Shadow Lift (%)",
+      "default": 0,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "alphaFeather",
+      "type": "float",
+      "label": "Alpha Feather (%)",
+      "default": 0,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "viewMode",
+      "type": "enum",
+      "label": "View",
+      "options": [
+        "Result",
+        "Alpha",
+        "Luma",
+        "Edges",
+        "Split With Original"
+      ],
+      "default": 0
+    },
+    {
+      "id": "outBlackLevel",
+      "type": "float",
+      "label": "Output Black Level (%)",
+      "default": 0,
+      "min": -30,
+      "max": 60
+    },
+    {
+      "id": "outWhiteLevel",
+      "type": "float",
+      "label": "Output White Level (%)",
+      "default": 100,
+      "min": 40,
+      "max": 200
+    },
+    {
+      "id": "outAlphaGain",
+      "type": "float",
+      "label": "Output Alpha Gain (%)",
+      "default": 100,
+      "min": 0,
+      "max": 200
+    },
+    {
+      "id": "preSharpen",
+      "type": "float",
+      "label": "Pre Sharpen (%)",
+      "default": 0,
+      "min": 0,
+      "max": 150
+    },
+    {
+      "id": "preSharpenRadius",
+      "type": "float",
+      "label": "Pre Sharpen Radius (px)",
+      "default": 3,
+      "min": 0.5,
+      "max": 20
+    },
+    {
+      "id": "gradeBrightness",
+      "type": "float",
+      "label": "Grade: Brightness (%)",
+      "default": 100,
+      "min": 0,
+      "max": 300
+    },
+    {
+      "id": "gradeContrast",
+      "type": "float",
+      "label": "Grade: Contrast (%)",
+      "default": 100,
+      "min": 0,
+      "max": 300
+    },
+    {
+      "id": "gradeSaturation",
+      "type": "float",
+      "label": "Grade: Saturation (%)",
+      "default": 100,
+      "min": 0,
+      "max": 300
+    },
+    {
+      "id": "gradeHue",
+      "type": "angle",
+      "label": "Grade: Hue Shift",
+      "default": 0,
+      "min": -360,
+      "max": 360
+    },
+    {
+      "id": "gradeGamma",
+      "type": "float",
+      "label": "Grade: Gamma",
+      "default": 1.0,
+      "min": 0.2,
+      "max": 3
+    },
+    {
+      "id": "gradeTemperature",
+      "type": "float",
+      "label": "Grade: Temperature (%)",
+      "default": 0,
+      "min": -100,
+      "max": 100
+    },
+    {
+      "id": "gradeTint",
+      "type": "float",
+      "label": "Grade: Tint G-M (%)",
+      "default": 0,
+      "min": -100,
+      "max": 100
+    },
+    {
+      "id": "bloomAmount",
+      "type": "float",
+      "label": "Finish Bloom (%)",
+      "default": 0,
+      "min": 0,
+      "max": 300
+    },
+    {
+      "id": "bloomRadius",
+      "type": "float",
+      "label": "Finish Bloom Radius (px)",
+      "default": 36,
+      "min": 0,
+      "max": 300
+    },
+    {
+      "id": "bloomThreshold",
+      "type": "float",
+      "label": "Finish Bloom Threshold (%)",
+      "default": 60,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "grainAmount",
+      "type": "float",
+      "label": "Film Grain (%)",
+      "default": 0,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "grainSize",
+      "type": "float",
+      "label": "Grain Size (px)",
+      "default": 1.5,
+      "min": 0.5,
+      "max": 8
+    },
+    {
+      "id": "grainAnimated",
+      "type": "bool",
+      "label": "Animated Grain",
+      "default": true
+    },
+    {
+      "id": "vignetteAmount",
+      "type": "float",
+      "label": "Vignette (%)",
+      "default": 0,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "vignetteRadius",
+      "type": "float",
+      "label": "Vignette Radius (%)",
+      "default": 68,
+      "min": 5,
+      "max": 150
+    },
+    {
+      "id": "vignetteSoftness",
+      "type": "float",
+      "label": "Vignette Softness (%)",
+      "default": 45,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "pulseAmount",
+      "type": "float",
+      "label": "Pulse Animation (%)",
+      "default": 0,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "pulseSpeed",
+      "type": "float",
+      "label": "Pulse Speed (Hz)",
+      "default": 0.5,
+      "min": 0,
+      "max": 10
+    },
+    {
+      "id": "masterBlendMode",
+      "type": "enum",
+      "label": "Master Blend Mode",
+      "options": [
+        "Normal",
+        "Add",
+        "Screen",
+        "Overlay",
+        "Soft Light",
+        "Lighten",
+        "Multiply"
+      ],
+      "default": 0
+    },
+    {
+      "id": "masterMix",
+      "type": "float",
+      "label": "Master Mix With Original (%)",
+      "default": 100,
+      "min": 0,
+      "max": 100
+    }
+  ],
+  "presets": [
+    {
+      "id": "default",
+      "name": "Default",
+      "set": {
+        "attractor": 0,
+        "sigma": 10,
+        "rho": 28,
+        "beta": 2.667,
+        "trailSteps": 56,
+        "stepSize": 0.008,
+        "drawSpeed": 1.0,
+        "lineWidthLor": 2.4,
+        "colorMode": 0,
+        "colorA": "#4DD8FF",
+        "colorB": "#FF5DA2",
+        "rotationX": -18,
+        "rotationY": 24,
+        "scaleLor": 100,
+        "centerLor": [
+          0.5,
+          0.5
+        ],
+        "glowLor": 65,
+        "trajectories": 2,
+        "backgroundMode": 1,
+        "compositeOriginal": 35,
+        "seed": 7,
+        "quality": 1,
+        "edgeMode": 1,
+        "softenAmount": 0,
+        "detailEnhance": 0,
+        "detailRadius": 6,
+        "chromaAmount": 0,
+        "chromaAngle": 90,
+        "highlightProtect": 0,
+        "shadowLift": 0,
+        "alphaFeather": 0,
+        "viewMode": 0,
+        "outBlackLevel": 0,
+        "outWhiteLevel": 100,
+        "outAlphaGain": 100,
+        "preSharpen": 0,
+        "preSharpenRadius": 3,
+        "gradeBrightness": 100,
+        "gradeContrast": 100,
+        "gradeSaturation": 100,
+        "gradeHue": 0,
+        "gradeGamma": 1.0,
+        "gradeTemperature": 0,
+        "gradeTint": 0,
+        "bloomAmount": 0,
+        "bloomRadius": 36,
+        "bloomThreshold": 60,
+        "grainAmount": 0,
+        "grainSize": 1.5,
+        "grainAnimated": true,
+        "vignetteAmount": 0,
+        "vignetteRadius": 68,
+        "vignetteSoftness": 45,
+        "pulseAmount": 0,
+        "pulseSpeed": 0.5,
+        "masterBlendMode": 0,
+        "masterMix": 100
+      }
+    },
+    {
+      "id": "classic-butterfly",
+      "name": "Classic Butterfly",
+      "set": {
+        "attractor": 0,
+        "sigma": 10,
+        "rho": 28,
+        "beta": 2.667,
+        "trailSteps": 56,
+        "stepSize": 0.008,
+        "drawSpeed": 1.0,
+        "lineWidthLor": 2.4,
+        "colorMode": 0,
+        "colorA": "#4DD8FF",
+        "colorB": "#FF5DA2",
+        "rotationX": -18,
+        "rotationY": 24,
+        "scaleLor": 100,
+        "centerLor": [
+          0.5,
+          0.5
+        ],
+        "glowLor": 65,
+        "trajectories": 2,
+        "backgroundMode": 1,
+        "compositeOriginal": 35,
+        "seed": 7,
+        "quality": 1,
+        "edgeMode": 1,
+        "softenAmount": 0,
+        "detailEnhance": 0,
+        "detailRadius": 6,
+        "chromaAmount": 0,
+        "chromaAngle": 90,
+        "highlightProtect": 0,
+        "shadowLift": 0,
+        "alphaFeather": 0,
+        "viewMode": 0,
+        "outBlackLevel": 0,
+        "outWhiteLevel": 100,
+        "outAlphaGain": 100,
+        "preSharpen": 0,
+        "preSharpenRadius": 3,
+        "gradeBrightness": 100,
+        "gradeContrast": 100,
+        "gradeSaturation": 100,
+        "gradeHue": 0,
+        "gradeGamma": 1.0,
+        "gradeTemperature": 0,
+        "gradeTint": 0,
+        "bloomAmount": 0,
+        "bloomRadius": 36,
+        "bloomThreshold": 60,
+        "grainAmount": 0,
+        "grainSize": 1.5,
+        "grainAnimated": true,
+        "vignetteAmount": 0,
+        "vignetteRadius": 68,
+        "vignetteSoftness": 45,
+        "pulseAmount": 0,
+        "pulseSpeed": 0.5,
+        "masterBlendMode": 0,
+        "masterMix": 100
+      }
+    },
+    {
+      "id": "rossler-band",
+      "name": "Rossler Band",
+      "set": {
+        "attractor": 1,
+        "colorA": "#FFD23D",
+        "colorB": "#FF5D3D"
+      }
+    },
+    {
+      "id": "thomas-lattice",
+      "name": "Thomas Lattice",
+      "set": {
+        "attractor": 2,
+        "stepSize": 0.03,
+        "scaleLor": 130
+      }
+    },
+    {
+      "id": "aizawa-sphere",
+      "name": "Aizawa Sphere",
+      "set": {
+        "attractor": 3,
+        "stepSize": 0.012
+      }
+    },
+    {
+      "id": "high-rho-chaos",
+      "name": "High Rho Chaos",
+      "set": {
+        "rho": 44,
+        "sigma": 13
+      }
+    },
+    {
+      "id": "near-fixed-point",
+      "name": "Near Fixed Point",
+      "set": {
+        "rho": 24.5,
+        "drawSpeed": 0.5
+      }
+    },
+    {
+      "id": "mono-neon",
+      "name": "Mono Neon",
+      "set": {
+        "colorMode": 1,
+        "colorA": "#5DFF8A",
+        "backgroundMode": 0
+      }
+    },
+    {
+      "id": "speed-colours",
+      "name": "Speed Colours",
+      "set": {
+        "colorMode": 2
+      }
+    },
+    {
+      "id": "thick-ribbon",
+      "name": "Thick Ribbon",
+      "set": {
+        "lineWidthLor": 7,
+        "glowLor": 110
+      }
+    },
+    {
+      "id": "fine-filament",
+      "name": "Fine Filament",
+      "set": {
+        "lineWidthLor": 1.1,
+        "trailSteps": 64
+      }
+    },
+    {
+      "id": "triple-trajectory",
+      "name": "Triple Trajectory",
+      "set": {
+        "trajectories": 3
+      }
+    },
+    {
+      "id": "top-view",
+      "name": "Top View",
+      "set": {
+        "rotationX": -78,
+        "rotationY": 0
+      }
+    },
+    {
+      "id": "over-footage",
+      "name": "Over Footage",
+      "set": {
+        "backgroundMode": 2,
+        "compositeOriginal": 80
+      }
+    }
+  ],
+  "passes": [
+    {
+      "shader": "pass1.frag"
+    }
+  ],
+  "margin": 96
+}

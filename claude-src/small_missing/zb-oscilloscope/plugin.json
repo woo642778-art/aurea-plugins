@@ -1,0 +1,722 @@
+{
+  "aureaPlugin": 3.1,
+  "id": "community.zbfx.zb-oscilloscope",
+  "version": "1.0.0",
+  "author": "aurea-plugins (independent implementation)",
+  "name": {
+    "en": "Oscilloscope",
+    "pt-BR": "Oscilloscope"
+  },
+  "description": {
+    "en": "Renders the picture, a test signal or a path as a glowing phosphor CRT beam trace: signal gain/threshold, trace construction, beam width and flicker, phosphor fade, curvature and graticule. Audio input is approximated from image columns (no audio in shader). Independent counterpart of the Zaebects tool \"Oscilloscope\" for AUREA, written from scratch. Not affiliated with or endorsed by Zaebects.",
+    "pt-BR": "Renders the picture, a test signal or a path as a glowing phosphor CRT beam trace: signal gain/threshold, trace construction, beam width and flicker, phosphor fade, curvature and graticule. Audio input is approximated from image columns (no audio in shader). Equivalente independente da ferramenta \"Oscilloscope\" da Zaebects para o AUREA, escrito do zero. Sem vinculo com a Zaebects."
+  },
+  "category": "Zaebects Generate",
+  "kind": "shader",
+  "params": [
+    {
+      "id": "signalSource",
+      "type": "enum",
+      "label": "Signal Source",
+      "options": [
+        "Picture",
+        "Test Signal (Lissajous)",
+        "Audio (Approx)",
+        "Path (Rose)"
+      ],
+      "default": 0
+    },
+    {
+      "id": "pictureGain",
+      "type": "float",
+      "label": "Picture Gain (%)",
+      "default": 120,
+      "min": 0,
+      "max": 400
+    },
+    {
+      "id": "pictureThreshold",
+      "type": "float",
+      "label": "Picture Threshold (%)",
+      "default": 32,
+      "min": 0,
+      "max": 95
+    },
+    {
+      "id": "audioGain",
+      "type": "float",
+      "label": "Audio Gain (%)",
+      "default": 100,
+      "min": 0,
+      "max": 400
+    },
+    {
+      "id": "pathGain",
+      "type": "float",
+      "label": "Path Gain (%)",
+      "default": 100,
+      "min": 0,
+      "max": 400
+    },
+    {
+      "id": "signalResolution",
+      "type": "float",
+      "label": "Signal Resolution",
+      "default": 180,
+      "min": 24,
+      "max": 640
+    },
+    {
+      "id": "stepsPerLoop",
+      "type": "float",
+      "label": "Steps Per Loop",
+      "default": 220,
+      "min": 24,
+      "max": 720
+    },
+    {
+      "id": "beamDensity",
+      "type": "float",
+      "label": "Beam Point Density (%)",
+      "default": 70,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "traceFrequency",
+      "type": "float",
+      "label": "Trace Frequency (Hz)",
+      "default": 1.2,
+      "min": 0,
+      "max": 12
+    },
+    {
+      "id": "phosphorFade",
+      "type": "float",
+      "label": "Phosphor Fade (%)",
+      "default": 62,
+      "min": 0,
+      "max": 98
+    },
+    {
+      "id": "beamWidth",
+      "type": "float",
+      "label": "Beam Width (px)",
+      "default": 2.6,
+      "min": 0.4,
+      "max": 24
+    },
+    {
+      "id": "beamBrightness",
+      "type": "float",
+      "label": "Beam Brightness (%)",
+      "default": 125,
+      "min": 0,
+      "max": 300
+    },
+    {
+      "id": "flickerAmt",
+      "type": "float",
+      "label": "Intensity Flicker (%)",
+      "default": 22,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "curvatureGain",
+      "type": "float",
+      "label": "Curvature Gain (%)",
+      "default": 28,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "transparentOutput",
+      "type": "bool",
+      "label": "Transparent Output",
+      "default": false
+    },
+    {
+      "id": "beamColor",
+      "type": "color",
+      "label": "Beam Color",
+      "default": "#5DFF8A"
+    },
+    {
+      "id": "backgroundColor",
+      "type": "color",
+      "label": "Background Color",
+      "default": "#04140A"
+    },
+    {
+      "id": "graticule",
+      "type": "bool",
+      "label": "Graticule",
+      "default": true
+    },
+    {
+      "id": "graticuleColor",
+      "type": "color",
+      "label": "Graticule Color",
+      "default": "#1E5C38"
+    },
+    {
+      "id": "compositeOriginal",
+      "type": "float",
+      "label": "Composite On Original (%)",
+      "default": 12,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "seed",
+      "type": "int",
+      "label": "Random Seed",
+      "default": 7,
+      "min": 0,
+      "max": 999
+    },
+    {
+      "id": "quality",
+      "type": "enum",
+      "label": "Quality",
+      "options": [
+        "Fast (16 taps)",
+        "Medium (32 taps)",
+        "High (48 taps)",
+        "Ultra (64 taps)"
+      ],
+      "default": 1
+    },
+    {
+      "id": "edgeMode",
+      "type": "enum",
+      "label": "Edge Handling",
+      "options": [
+        "Transparent",
+        "Extend Edge Pixels",
+        "Wrap Around",
+        "Mirror"
+      ],
+      "default": 1
+    },
+    {
+      "id": "softenAmount",
+      "type": "float",
+      "label": "Soften With Source Blur (%)",
+      "default": 0,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "detailEnhance",
+      "type": "float",
+      "label": "Detail Enhance (%)",
+      "default": 0,
+      "min": -100,
+      "max": 200
+    },
+    {
+      "id": "detailRadius",
+      "type": "float",
+      "label": "Detail Radius (px)",
+      "default": 6,
+      "min": 1,
+      "max": 60
+    },
+    {
+      "id": "chromaAmount",
+      "type": "float",
+      "label": "Chromatic Shift (px)",
+      "default": 0,
+      "min": 0,
+      "max": 24
+    },
+    {
+      "id": "chromaAngle",
+      "type": "angle",
+      "label": "Chromatic Shift Angle",
+      "default": 90,
+      "min": -360,
+      "max": 360
+    },
+    {
+      "id": "highlightProtect",
+      "type": "float",
+      "label": "Highlight Protect (%)",
+      "default": 0,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "shadowLift",
+      "type": "float",
+      "label": "Shadow Lift (%)",
+      "default": 0,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "alphaFeather",
+      "type": "float",
+      "label": "Alpha Feather (%)",
+      "default": 0,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "viewMode",
+      "type": "enum",
+      "label": "View",
+      "options": [
+        "Result",
+        "Alpha",
+        "Luma",
+        "Edges",
+        "Split With Original"
+      ],
+      "default": 0
+    },
+    {
+      "id": "outBlackLevel",
+      "type": "float",
+      "label": "Output Black Level (%)",
+      "default": 0,
+      "min": -30,
+      "max": 60
+    },
+    {
+      "id": "outWhiteLevel",
+      "type": "float",
+      "label": "Output White Level (%)",
+      "default": 100,
+      "min": 40,
+      "max": 200
+    },
+    {
+      "id": "outAlphaGain",
+      "type": "float",
+      "label": "Output Alpha Gain (%)",
+      "default": 100,
+      "min": 0,
+      "max": 200
+    },
+    {
+      "id": "preSharpen",
+      "type": "float",
+      "label": "Pre Sharpen (%)",
+      "default": 0,
+      "min": 0,
+      "max": 150
+    },
+    {
+      "id": "preSharpenRadius",
+      "type": "float",
+      "label": "Pre Sharpen Radius (px)",
+      "default": 3,
+      "min": 0.5,
+      "max": 20
+    },
+    {
+      "id": "gradeBrightness",
+      "type": "float",
+      "label": "Grade: Brightness (%)",
+      "default": 100,
+      "min": 0,
+      "max": 300
+    },
+    {
+      "id": "gradeContrast",
+      "type": "float",
+      "label": "Grade: Contrast (%)",
+      "default": 100,
+      "min": 0,
+      "max": 300
+    },
+    {
+      "id": "gradeSaturation",
+      "type": "float",
+      "label": "Grade: Saturation (%)",
+      "default": 100,
+      "min": 0,
+      "max": 300
+    },
+    {
+      "id": "gradeHue",
+      "type": "angle",
+      "label": "Grade: Hue Shift",
+      "default": 0,
+      "min": -360,
+      "max": 360
+    },
+    {
+      "id": "gradeGamma",
+      "type": "float",
+      "label": "Grade: Gamma",
+      "default": 1.0,
+      "min": 0.2,
+      "max": 3
+    },
+    {
+      "id": "gradeTemperature",
+      "type": "float",
+      "label": "Grade: Temperature (%)",
+      "default": 0,
+      "min": -100,
+      "max": 100
+    },
+    {
+      "id": "gradeTint",
+      "type": "float",
+      "label": "Grade: Tint G-M (%)",
+      "default": 0,
+      "min": -100,
+      "max": 100
+    },
+    {
+      "id": "bloomAmount",
+      "type": "float",
+      "label": "Finish Bloom (%)",
+      "default": 0,
+      "min": 0,
+      "max": 300
+    },
+    {
+      "id": "bloomRadius",
+      "type": "float",
+      "label": "Finish Bloom Radius (px)",
+      "default": 36,
+      "min": 0,
+      "max": 300
+    },
+    {
+      "id": "bloomThreshold",
+      "type": "float",
+      "label": "Finish Bloom Threshold (%)",
+      "default": 60,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "grainAmount",
+      "type": "float",
+      "label": "Film Grain (%)",
+      "default": 0,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "grainSize",
+      "type": "float",
+      "label": "Grain Size (px)",
+      "default": 1.5,
+      "min": 0.5,
+      "max": 8
+    },
+    {
+      "id": "grainAnimated",
+      "type": "bool",
+      "label": "Animated Grain",
+      "default": true
+    },
+    {
+      "id": "vignetteAmount",
+      "type": "float",
+      "label": "Vignette (%)",
+      "default": 0,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "vignetteRadius",
+      "type": "float",
+      "label": "Vignette Radius (%)",
+      "default": 68,
+      "min": 5,
+      "max": 150
+    },
+    {
+      "id": "vignetteSoftness",
+      "type": "float",
+      "label": "Vignette Softness (%)",
+      "default": 45,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "pulseAmount",
+      "type": "float",
+      "label": "Pulse Animation (%)",
+      "default": 0,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "pulseSpeed",
+      "type": "float",
+      "label": "Pulse Speed (Hz)",
+      "default": 0.5,
+      "min": 0,
+      "max": 10
+    },
+    {
+      "id": "masterBlendMode",
+      "type": "enum",
+      "label": "Master Blend Mode",
+      "options": [
+        "Normal",
+        "Add",
+        "Screen",
+        "Overlay",
+        "Soft Light",
+        "Lighten",
+        "Multiply"
+      ],
+      "default": 0
+    },
+    {
+      "id": "masterMix",
+      "type": "float",
+      "label": "Master Mix With Original (%)",
+      "default": 100,
+      "min": 0,
+      "max": 100
+    }
+  ],
+  "presets": [
+    {
+      "id": "default",
+      "name": "Default",
+      "set": {
+        "signalSource": 0,
+        "pictureGain": 120,
+        "pictureThreshold": 32,
+        "audioGain": 100,
+        "pathGain": 100,
+        "signalResolution": 180,
+        "stepsPerLoop": 220,
+        "beamDensity": 70,
+        "traceFrequency": 1.2,
+        "phosphorFade": 62,
+        "beamWidth": 2.6,
+        "beamBrightness": 125,
+        "flickerAmt": 22,
+        "curvatureGain": 28,
+        "transparentOutput": false,
+        "beamColor": "#5DFF8A",
+        "backgroundColor": "#04140A",
+        "graticule": true,
+        "graticuleColor": "#1E5C38",
+        "compositeOriginal": 12,
+        "seed": 7,
+        "quality": 1,
+        "edgeMode": 1,
+        "softenAmount": 0,
+        "detailEnhance": 0,
+        "detailRadius": 6,
+        "chromaAmount": 0,
+        "chromaAngle": 90,
+        "highlightProtect": 0,
+        "shadowLift": 0,
+        "alphaFeather": 0,
+        "viewMode": 0,
+        "outBlackLevel": 0,
+        "outWhiteLevel": 100,
+        "outAlphaGain": 100,
+        "preSharpen": 0,
+        "preSharpenRadius": 3,
+        "gradeBrightness": 100,
+        "gradeContrast": 100,
+        "gradeSaturation": 100,
+        "gradeHue": 0,
+        "gradeGamma": 1.0,
+        "gradeTemperature": 0,
+        "gradeTint": 0,
+        "bloomAmount": 0,
+        "bloomRadius": 36,
+        "bloomThreshold": 60,
+        "grainAmount": 0,
+        "grainSize": 1.5,
+        "grainAnimated": true,
+        "vignetteAmount": 0,
+        "vignetteRadius": 68,
+        "vignetteSoftness": 45,
+        "pulseAmount": 0,
+        "pulseSpeed": 0.5,
+        "masterBlendMode": 0,
+        "masterMix": 100
+      }
+    },
+    {
+      "id": "picture-trace",
+      "name": "Picture Trace",
+      "set": {
+        "signalSource": 0,
+        "pictureGain": 120,
+        "pictureThreshold": 32,
+        "audioGain": 100,
+        "pathGain": 100,
+        "signalResolution": 180,
+        "stepsPerLoop": 220,
+        "beamDensity": 70,
+        "traceFrequency": 1.2,
+        "phosphorFade": 62,
+        "beamWidth": 2.6,
+        "beamBrightness": 125,
+        "flickerAmt": 22,
+        "curvatureGain": 28,
+        "transparentOutput": false,
+        "beamColor": "#5DFF8A",
+        "backgroundColor": "#04140A",
+        "graticule": true,
+        "graticuleColor": "#1E5C38",
+        "compositeOriginal": 12,
+        "seed": 7,
+        "quality": 1,
+        "edgeMode": 1,
+        "softenAmount": 0,
+        "detailEnhance": 0,
+        "detailRadius": 6,
+        "chromaAmount": 0,
+        "chromaAngle": 90,
+        "highlightProtect": 0,
+        "shadowLift": 0,
+        "alphaFeather": 0,
+        "viewMode": 0,
+        "outBlackLevel": 0,
+        "outWhiteLevel": 100,
+        "outAlphaGain": 100,
+        "preSharpen": 0,
+        "preSharpenRadius": 3,
+        "gradeBrightness": 100,
+        "gradeContrast": 100,
+        "gradeSaturation": 100,
+        "gradeHue": 0,
+        "gradeGamma": 1.0,
+        "gradeTemperature": 0,
+        "gradeTint": 0,
+        "bloomAmount": 0,
+        "bloomRadius": 36,
+        "bloomThreshold": 60,
+        "grainAmount": 0,
+        "grainSize": 1.5,
+        "grainAnimated": true,
+        "vignetteAmount": 0,
+        "vignetteRadius": 68,
+        "vignetteSoftness": 45,
+        "pulseAmount": 0,
+        "pulseSpeed": 0.5,
+        "masterBlendMode": 0,
+        "masterMix": 100
+      }
+    },
+    {
+      "id": "lissajous-test",
+      "name": "Lissajous Test",
+      "set": {
+        "signalSource": 1,
+        "traceFrequency": 2.5
+      }
+    },
+    {
+      "id": "audio-waveform",
+      "name": "Audio Waveform",
+      "set": {
+        "signalSource": 2,
+        "audioGain": 160
+      }
+    },
+    {
+      "id": "rose-path",
+      "name": "Rose Path",
+      "set": {
+        "signalSource": 3,
+        "pathGain": 130,
+        "beamColor": "#FFD23D"
+      }
+    },
+    {
+      "id": "amber-scope",
+      "name": "Amber Scope",
+      "set": {
+        "beamColor": "#FFB03D",
+        "backgroundColor": "#140B02",
+        "graticuleColor": "#5C3A12"
+      }
+    },
+    {
+      "id": "blue-phosphor",
+      "name": "Blue Phosphor",
+      "set": {
+        "beamColor": "#4DD8FF",
+        "backgroundColor": "#020A18"
+      }
+    },
+    {
+      "id": "thick-beam",
+      "name": "Thick Beam",
+      "set": {
+        "beamWidth": 7,
+        "beamBrightness": 160
+      }
+    },
+    {
+      "id": "fine-trace",
+      "name": "Fine Trace",
+      "set": {
+        "beamWidth": 1.2,
+        "signalResolution": 420,
+        "pictureThreshold": 18
+      }
+    },
+    {
+      "id": "long-phosphor",
+      "name": "Long Phosphor",
+      "set": {
+        "phosphorFade": 92,
+        "traceFrequency": 0.6
+      }
+    },
+    {
+      "id": "flickery-old-tube",
+      "name": "Flickery Old Tube",
+      "set": {
+        "flickerAmt": 75,
+        "curvatureGain": 60
+      }
+    },
+    {
+      "id": "transparent-beam",
+      "name": "Transparent Beam",
+      "set": {
+        "transparentOutput": true,
+        "compositeOriginal": 0
+      }
+    },
+    {
+      "id": "over-footage",
+      "name": "Over Footage",
+      "set": {
+        "compositeOriginal": 75,
+        "beamBrightness": 150
+      }
+    },
+    {
+      "id": "no-graticule",
+      "name": "No Graticule",
+      "set": {
+        "graticule": false,
+        "curvatureGain": 0
+      }
+    }
+  ],
+  "passes": [
+    {
+      "shader": "pass1.frag"
+    }
+  ],
+  "margin": 64,
+  "uses": [
+    "history"
+  ]
+}

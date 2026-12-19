@@ -1,0 +1,693 @@
+{
+  "aureaPlugin": 3.1,
+  "id": "community.vxfx.orb",
+  "version": "1.0.0",
+  "author": "aurea-plugins (independent implementation)",
+  "name": {
+    "en": "ORB",
+    "pt-BR": "ORB"
+  },
+  "description": {
+    "en": "3D sphere and planet generator: the layer wraps as an equirect surface map with bump, built-in illumination, terminator, atmosphere rim, environment reflection and starfield background. Independent counterpart of the Video Copilot tool \"ORB\" for AUREA, written from scratch. Not affiliated with or endorsed by Video Copilot.",
+    "pt-BR": "3D sphere and planet generator: the layer wraps as an equirect surface map with bump, built-in illumination, terminator, atmosphere rim, environment reflection and starfield background. Equivalente independente da ferramenta \"ORB\" da Video Copilot para o AUREA, escrito do zero. Sem vinculo com a Video Copilot."
+  },
+  "category": "Video Copilot 3D",
+  "kind": "shader",
+  "params": [
+    {
+      "id": "sphereCenter",
+      "type": "point",
+      "label": "Sphere Center",
+      "default": [
+        0.5,
+        0.5
+      ]
+    },
+    {
+      "id": "sphereRadius",
+      "type": "float",
+      "label": "Radius (%)",
+      "default": 38,
+      "min": 5,
+      "max": 90
+    },
+    {
+      "id": "rotationLon",
+      "type": "float",
+      "label": "Rotation Longitude (deg)",
+      "default": 0,
+      "min": -360,
+      "max": 360
+    },
+    {
+      "id": "rotationLat",
+      "type": "float",
+      "label": "Rotation Latitude (deg)",
+      "default": 0,
+      "min": -85,
+      "max": 85
+    },
+    {
+      "id": "rotateSpeed",
+      "type": "float",
+      "label": "Rotate Speed (deg/s)",
+      "default": 4,
+      "min": -90,
+      "max": 90
+    },
+    {
+      "id": "bumpAmt",
+      "type": "float",
+      "label": "Bump Amount (%)",
+      "default": 45,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "diffuseAmt",
+      "type": "float",
+      "label": "Diffuse (%)",
+      "default": 85,
+      "min": 0,
+      "max": 150
+    },
+    {
+      "id": "specularAmt",
+      "type": "float",
+      "label": "Specular (%)",
+      "default": 35,
+      "min": 0,
+      "max": 150
+    },
+    {
+      "id": "specularSize",
+      "type": "float",
+      "label": "Specular Size (%)",
+      "default": 30,
+      "min": 1,
+      "max": 100
+    },
+    {
+      "id": "lightAngle",
+      "type": "angle",
+      "label": "Light Angle",
+      "default": 55,
+      "min": -360,
+      "max": 360
+    },
+    {
+      "id": "lightElevation",
+      "type": "float",
+      "label": "Light Elevation (%)",
+      "default": 35,
+      "min": -90,
+      "max": 90
+    },
+    {
+      "id": "lightColor",
+      "type": "color",
+      "label": "Light Color",
+      "default": "#FFF2DC"
+    },
+    {
+      "id": "ambientAmt",
+      "type": "float",
+      "label": "Ambient / Night Side (%)",
+      "default": 14,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "terminatorSoft",
+      "type": "float",
+      "label": "Terminator Softness (%)",
+      "default": 35,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "atmosphereAmt",
+      "type": "float",
+      "label": "Atmosphere (%)",
+      "default": 45,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "atmosphereColor",
+      "type": "color",
+      "label": "Atmosphere Color",
+      "default": "#4DA6FF"
+    },
+    {
+      "id": "envReflection",
+      "type": "float",
+      "label": "Environment Reflection (%)",
+      "default": 25,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "shadowMask",
+      "type": "float",
+      "label": "Shadow Masking (%)",
+      "default": 40,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "starfieldAmt",
+      "type": "float",
+      "label": "Starfield Background (%)",
+      "default": 55,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "surfaceTintAmt",
+      "type": "float",
+      "label": "Surface Tint (%)",
+      "default": 0,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "surfaceTint",
+      "type": "color",
+      "label": "Surface Tint Color",
+      "default": "#FFB03A"
+    },
+    {
+      "id": "seed",
+      "type": "int",
+      "label": "Random Seed",
+      "default": 7,
+      "min": 0,
+      "max": 999
+    },
+    {
+      "id": "quality",
+      "type": "enum",
+      "label": "Quality",
+      "options": [
+        "Fast (16 taps)",
+        "Medium (32 taps)",
+        "High (48 taps)",
+        "Ultra (64 taps)"
+      ],
+      "default": 1
+    },
+    {
+      "id": "edgeMode",
+      "type": "enum",
+      "label": "Edge Handling",
+      "options": [
+        "Transparent",
+        "Extend Edge Pixels",
+        "Wrap Around",
+        "Mirror"
+      ],
+      "default": 1
+    },
+    {
+      "id": "softenAmount",
+      "type": "float",
+      "label": "Soften With Source Blur (%)",
+      "default": 0,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "detailEnhance",
+      "type": "float",
+      "label": "Detail Enhance (%)",
+      "default": 0,
+      "min": -100,
+      "max": 200
+    },
+    {
+      "id": "detailRadius",
+      "type": "float",
+      "label": "Detail Radius (px)",
+      "default": 6,
+      "min": 1,
+      "max": 60
+    },
+    {
+      "id": "chromaAmount",
+      "type": "float",
+      "label": "Chromatic Shift (px)",
+      "default": 0,
+      "min": 0,
+      "max": 24
+    },
+    {
+      "id": "chromaAngle",
+      "type": "angle",
+      "label": "Chromatic Shift Angle",
+      "default": 90,
+      "min": -360,
+      "max": 360
+    },
+    {
+      "id": "highlightProtect",
+      "type": "float",
+      "label": "Highlight Protect (%)",
+      "default": 0,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "shadowLift",
+      "type": "float",
+      "label": "Shadow Lift (%)",
+      "default": 0,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "alphaFeather",
+      "type": "float",
+      "label": "Alpha Feather (%)",
+      "default": 0,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "viewMode",
+      "type": "enum",
+      "label": "View",
+      "options": [
+        "Result",
+        "Alpha",
+        "Luma",
+        "Edges",
+        "Split With Original"
+      ],
+      "default": 0
+    },
+    {
+      "id": "outBlackLevel",
+      "type": "float",
+      "label": "Output Black Level (%)",
+      "default": 0,
+      "min": -30,
+      "max": 60
+    },
+    {
+      "id": "outWhiteLevel",
+      "type": "float",
+      "label": "Output White Level (%)",
+      "default": 100,
+      "min": 40,
+      "max": 200
+    },
+    {
+      "id": "outAlphaGain",
+      "type": "float",
+      "label": "Output Alpha Gain (%)",
+      "default": 100,
+      "min": 0,
+      "max": 200
+    },
+    {
+      "id": "preSharpen",
+      "type": "float",
+      "label": "Pre Sharpen (%)",
+      "default": 0,
+      "min": 0,
+      "max": 150
+    },
+    {
+      "id": "preSharpenRadius",
+      "type": "float",
+      "label": "Pre Sharpen Radius (px)",
+      "default": 3,
+      "min": 0.5,
+      "max": 20
+    },
+    {
+      "id": "gradeBrightness",
+      "type": "float",
+      "label": "Grade: Brightness (%)",
+      "default": 100,
+      "min": 0,
+      "max": 300
+    },
+    {
+      "id": "gradeContrast",
+      "type": "float",
+      "label": "Grade: Contrast (%)",
+      "default": 100,
+      "min": 0,
+      "max": 300
+    },
+    {
+      "id": "gradeSaturation",
+      "type": "float",
+      "label": "Grade: Saturation (%)",
+      "default": 100,
+      "min": 0,
+      "max": 300
+    },
+    {
+      "id": "gradeHue",
+      "type": "angle",
+      "label": "Grade: Hue Shift",
+      "default": 0,
+      "min": -360,
+      "max": 360
+    },
+    {
+      "id": "gradeGamma",
+      "type": "float",
+      "label": "Grade: Gamma",
+      "default": 1.0,
+      "min": 0.2,
+      "max": 3
+    },
+    {
+      "id": "gradeTemperature",
+      "type": "float",
+      "label": "Grade: Temperature (%)",
+      "default": 0,
+      "min": -100,
+      "max": 100
+    },
+    {
+      "id": "gradeTint",
+      "type": "float",
+      "label": "Grade: Tint G-M (%)",
+      "default": 0,
+      "min": -100,
+      "max": 100
+    },
+    {
+      "id": "bloomAmount",
+      "type": "float",
+      "label": "Finish Bloom (%)",
+      "default": 0,
+      "min": 0,
+      "max": 300
+    },
+    {
+      "id": "bloomRadius",
+      "type": "float",
+      "label": "Finish Bloom Radius (px)",
+      "default": 36,
+      "min": 0,
+      "max": 300
+    },
+    {
+      "id": "bloomThreshold",
+      "type": "float",
+      "label": "Finish Bloom Threshold (%)",
+      "default": 60,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "grainAmount",
+      "type": "float",
+      "label": "Film Grain (%)",
+      "default": 0,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "grainSize",
+      "type": "float",
+      "label": "Grain Size (px)",
+      "default": 1.5,
+      "min": 0.5,
+      "max": 8
+    },
+    {
+      "id": "grainAnimated",
+      "type": "bool",
+      "label": "Animated Grain",
+      "default": true
+    },
+    {
+      "id": "vignetteAmount",
+      "type": "float",
+      "label": "Vignette (%)",
+      "default": 0,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "vignetteRadius",
+      "type": "float",
+      "label": "Vignette Radius (%)",
+      "default": 68,
+      "min": 5,
+      "max": 150
+    },
+    {
+      "id": "vignetteSoftness",
+      "type": "float",
+      "label": "Vignette Softness (%)",
+      "default": 45,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "pulseAmount",
+      "type": "float",
+      "label": "Pulse Animation (%)",
+      "default": 0,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "pulseSpeed",
+      "type": "float",
+      "label": "Pulse Speed (Hz)",
+      "default": 0.5,
+      "min": 0,
+      "max": 10
+    },
+    {
+      "id": "masterBlendMode",
+      "type": "enum",
+      "label": "Master Blend Mode",
+      "options": [
+        "Normal",
+        "Add",
+        "Screen",
+        "Overlay",
+        "Soft Light",
+        "Lighten",
+        "Multiply"
+      ],
+      "default": 0
+    },
+    {
+      "id": "masterMix",
+      "type": "float",
+      "label": "Master Mix With Original (%)",
+      "default": 100,
+      "min": 0,
+      "max": 100
+    }
+  ],
+  "presets": [
+    {
+      "id": "default",
+      "name": "Default",
+      "set": {
+        "sphereCenter": [
+          0.5,
+          0.5
+        ],
+        "sphereRadius": 38,
+        "rotationLon": 0,
+        "rotationLat": 0,
+        "rotateSpeed": 4,
+        "bumpAmt": 45,
+        "diffuseAmt": 85,
+        "specularAmt": 35,
+        "specularSize": 30,
+        "lightAngle": 55,
+        "lightElevation": 35,
+        "lightColor": "#FFF2DC",
+        "ambientAmt": 14,
+        "terminatorSoft": 35,
+        "atmosphereAmt": 45,
+        "atmosphereColor": "#4DA6FF",
+        "envReflection": 25,
+        "shadowMask": 40,
+        "starfieldAmt": 55,
+        "surfaceTintAmt": 0,
+        "surfaceTint": "#FFB03A",
+        "seed": 7,
+        "quality": 1,
+        "edgeMode": 1,
+        "softenAmount": 0,
+        "detailEnhance": 0,
+        "detailRadius": 6,
+        "chromaAmount": 0,
+        "chromaAngle": 90,
+        "highlightProtect": 0,
+        "shadowLift": 0,
+        "alphaFeather": 0,
+        "viewMode": 0,
+        "outBlackLevel": 0,
+        "outWhiteLevel": 100,
+        "outAlphaGain": 100,
+        "preSharpen": 0,
+        "preSharpenRadius": 3,
+        "gradeBrightness": 100,
+        "gradeContrast": 100,
+        "gradeSaturation": 100,
+        "gradeHue": 0,
+        "gradeGamma": 1.0,
+        "gradeTemperature": 0,
+        "gradeTint": 0,
+        "bloomAmount": 0,
+        "bloomRadius": 36,
+        "bloomThreshold": 60,
+        "grainAmount": 0,
+        "grainSize": 1.5,
+        "grainAnimated": true,
+        "vignetteAmount": 0,
+        "vignetteRadius": 68,
+        "vignetteSoftness": 45,
+        "pulseAmount": 0,
+        "pulseSpeed": 0.5,
+        "masterBlendMode": 0,
+        "masterMix": 100
+      }
+    },
+    {
+      "id": "earth-from-map",
+      "name": "Earth From Map",
+      "set": {
+        "atmosphereAmt": 65,
+        "bumpAmt": 35,
+        "rotateSpeed": 3
+      }
+    },
+    {
+      "id": "mars",
+      "name": "Mars",
+      "set": {
+        "surfaceTint": "#E86A3A",
+        "surfaceTintAmt": 65,
+        "atmosphereColor": "#FF9A5C",
+        "atmosphereAmt": 25
+      }
+    },
+    {
+      "id": "moon",
+      "name": "Moon",
+      "set": {
+        "surfaceTint": "#C8C8D2",
+        "surfaceTintAmt": 55,
+        "ambientAmt": 6,
+        "specularAmt": 5,
+        "bumpAmt": 80
+      }
+    },
+    {
+      "id": "gas-giant",
+      "name": "Gas Giant",
+      "set": {
+        "sphereRadius": 46,
+        "atmosphereAmt": 30,
+        "rotationLat": 12,
+        "specularAmt": 15
+      }
+    },
+    {
+      "id": "chrome-ball",
+      "name": "Chrome Ball",
+      "set": {
+        "envReflection": 95,
+        "diffuseAmt": 25,
+        "specularAmt": 120,
+        "specularSize": 18
+      }
+    },
+    {
+      "id": "eclipse",
+      "name": "Eclipse",
+      "set": {
+        "lightAngle": 180,
+        "ambientAmt": 4,
+        "atmosphereAmt": 80,
+        "atmosphereColor": "#FFCF7A"
+      }
+    },
+    {
+      "id": "sunrise-terminator",
+      "name": "Sunrise Terminator",
+      "set": {
+        "lightAngle": 95,
+        "terminatorSoft": 65,
+        "atmosphereAmt": 75
+      }
+    },
+    {
+      "id": "night-side-city",
+      "name": "Night Side City",
+      "set": {
+        "ambientAmt": 30,
+        "lightElevation": -20,
+        "atmosphereAmt": 55
+      }
+    },
+    {
+      "id": "fast-spin",
+      "name": "Fast Spin",
+      "set": {
+        "rotateSpeed": 35,
+        "bumpAmt": 25
+      }
+    },
+    {
+      "id": "tilted-axis",
+      "name": "Tilted Axis",
+      "set": {
+        "rotationLat": 32,
+        "rotateSpeed": 6
+      }
+    },
+    {
+      "id": "studio-sphere",
+      "name": "Studio Sphere",
+      "set": {
+        "starfieldAmt": 0,
+        "envReflection": 60,
+        "specularAmt": 80
+      }
+    },
+    {
+      "id": "ice-planet",
+      "name": "Ice Planet",
+      "set": {
+        "surfaceTint": "#BFE8FF",
+        "surfaceTintAmt": 60,
+        "specularAmt": 90,
+        "atmosphereColor": "#9AE8FF"
+      }
+    },
+    {
+      "id": "lava-world",
+      "name": "Lava World",
+      "set": {
+        "surfaceTint": "#FF4A1E",
+        "surfaceTintAmt": 70,
+        "ambientAmt": 38,
+        "atmosphereColor": "#FF7A1E"
+      }
+    }
+  ],
+  "passes": [
+    {
+      "shader": "pass1.frag"
+    }
+  ],
+  "margin": 96
+}

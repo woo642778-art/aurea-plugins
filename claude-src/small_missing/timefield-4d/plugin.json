@@ -1,0 +1,803 @@
+{
+  "aureaPlugin": 3.1,
+  "id": "community.pssx.timefield-4d",
+  "version": "1.0.0",
+  "author": "aurea-plugins (independent implementation)",
+  "name": {
+    "en": "Timefield 4D",
+    "pt-BR": "Timefield 4D"
+  },
+  "description": {
+    "en": "Stacks the frames around the current time into a 3D volume of time: solid block, translucent smoke, separated slice cards or a cross-section through time, with glass/frost, bend into a ring, point cloud and trail tint. Slices interpolate between the current and history frames available to the shader. Independent counterpart of the Pixel Sorter Studio tool \"Timefield 4D\" for AUREA, written from scratch. Not affiliated with or endorsed by Pixel Sorter Studio.",
+    "pt-BR": "Stacks the frames around the current time into a 3D volume of time: solid block, translucent smoke, separated slice cards or a cross-section through time, with glass/frost, bend into a ring, point cloud and trail tint. Slices interpolate between the current and history frames available to the shader. Equivalente independente da ferramenta \"Timefield 4D\" da Pixel Sorter Studio para o AUREA, escrito do zero. Sem vinculo com a Pixel Sorter Studio."
+  },
+  "category": "Pixel Sorter Studio",
+  "kind": "shader",
+  "params": [
+    {
+      "id": "renderMode",
+      "type": "enum",
+      "label": "Render Mode",
+      "options": [
+        "Solid",
+        "Translucent Volume",
+        "Separated Slices",
+        "Cross Section"
+      ],
+      "default": 1
+    },
+    {
+      "id": "blendModeTF",
+      "type": "enum",
+      "label": "Blend Mode",
+      "options": [
+        "Over",
+        "Additive",
+        "Maximum",
+        "Average"
+      ],
+      "default": 0
+    },
+    {
+      "id": "opacityFrom",
+      "type": "enum",
+      "label": "Opacity From",
+      "options": [
+        "Brightness",
+        "Luminance",
+        "Saturation",
+        "Alpha"
+      ],
+      "default": 1
+    },
+    {
+      "id": "opacityThreshold",
+      "type": "float",
+      "label": "Opacity Threshold (%)",
+      "default": 22,
+      "min": 0,
+      "max": 95
+    },
+    {
+      "id": "opacitySoftness",
+      "type": "float",
+      "label": "Opacity Softness (%)",
+      "default": 42,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "motionOnly",
+      "type": "bool",
+      "label": "Motion Only",
+      "default": false
+    },
+    {
+      "id": "glassAmt",
+      "type": "float",
+      "label": "Glass (%)",
+      "default": 25,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "frostAmt",
+      "type": "float",
+      "label": "Frost (%)",
+      "default": 18,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "edgeGlow",
+      "type": "float",
+      "label": "Edge Glow (%)",
+      "default": 40,
+      "min": 0,
+      "max": 200
+    },
+    {
+      "id": "iridescence",
+      "type": "float",
+      "label": "Iridescence (%)",
+      "default": 30,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "framesBefore",
+      "type": "float",
+      "label": "Frames Before",
+      "default": 24,
+      "min": 0,
+      "max": 96
+    },
+    {
+      "id": "framesAfter",
+      "type": "float",
+      "label": "Frames After",
+      "default": 24,
+      "min": 0,
+      "max": 96
+    },
+    {
+      "id": "frameStep",
+      "type": "float",
+      "label": "Frame Step",
+      "default": 1,
+      "min": 1,
+      "max": 12
+    },
+    {
+      "id": "cutMode",
+      "type": "enum",
+      "label": "Cut",
+      "options": [
+        "None",
+        "Hide Future",
+        "Hide Past"
+      ],
+      "default": 0
+    },
+    {
+      "id": "trailFade",
+      "type": "float",
+      "label": "Trail Fade (%)",
+      "default": 55,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "trailTint",
+      "type": "color",
+      "label": "Trail Tint",
+      "default": "#4DD8FF"
+    },
+    {
+      "id": "lengthDepth",
+      "type": "float",
+      "label": "Length (depth %)",
+      "default": 62,
+      "min": 0,
+      "max": 200
+    },
+    {
+      "id": "bendDeg",
+      "type": "float",
+      "label": "Bend (deg)",
+      "default": 0,
+      "min": -360,
+      "max": 360
+    },
+    {
+      "id": "rotationX",
+      "type": "angle",
+      "label": "Rotation X",
+      "default": -14,
+      "min": -360,
+      "max": 360
+    },
+    {
+      "id": "rotationY",
+      "type": "angle",
+      "label": "Rotation Y",
+      "default": 22,
+      "min": -360,
+      "max": 360
+    },
+    {
+      "id": "scaleTF",
+      "type": "float",
+      "label": "Scale (%)",
+      "default": 92,
+      "min": 20,
+      "max": 200
+    },
+    {
+      "id": "transitionCompletion",
+      "type": "float",
+      "label": "Transition Completion (%)",
+      "default": 0,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "pointCloudMode",
+      "type": "enum",
+      "label": "Point Cloud",
+      "options": [
+        "Off",
+        "Points Only",
+        "Points Over Render"
+      ],
+      "default": 0
+    },
+    {
+      "id": "pointDensity",
+      "type": "float",
+      "label": "Point Density",
+      "default": 90,
+      "min": 12,
+      "max": 320
+    },
+    {
+      "id": "pointSize",
+      "type": "float",
+      "label": "Point Size (px)",
+      "default": 3,
+      "min": 0.5,
+      "max": 16
+    },
+    {
+      "id": "sliceGap",
+      "type": "float",
+      "label": "Slice Gap (%)",
+      "default": 45,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "seed",
+      "type": "int",
+      "label": "Random Seed",
+      "default": 7,
+      "min": 0,
+      "max": 999
+    },
+    {
+      "id": "quality",
+      "type": "enum",
+      "label": "Quality",
+      "options": [
+        "Fast (16 taps)",
+        "Medium (32 taps)",
+        "High (48 taps)",
+        "Ultra (64 taps)"
+      ],
+      "default": 1
+    },
+    {
+      "id": "edgeMode",
+      "type": "enum",
+      "label": "Edge Handling",
+      "options": [
+        "Transparent",
+        "Extend Edge Pixels",
+        "Wrap Around",
+        "Mirror"
+      ],
+      "default": 1
+    },
+    {
+      "id": "softenAmount",
+      "type": "float",
+      "label": "Soften With Source Blur (%)",
+      "default": 0,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "detailEnhance",
+      "type": "float",
+      "label": "Detail Enhance (%)",
+      "default": 0,
+      "min": -100,
+      "max": 200
+    },
+    {
+      "id": "detailRadius",
+      "type": "float",
+      "label": "Detail Radius (px)",
+      "default": 6,
+      "min": 1,
+      "max": 60
+    },
+    {
+      "id": "chromaAmount",
+      "type": "float",
+      "label": "Chromatic Shift (px)",
+      "default": 0,
+      "min": 0,
+      "max": 24
+    },
+    {
+      "id": "chromaAngle",
+      "type": "angle",
+      "label": "Chromatic Shift Angle",
+      "default": 90,
+      "min": -360,
+      "max": 360
+    },
+    {
+      "id": "highlightProtect",
+      "type": "float",
+      "label": "Highlight Protect (%)",
+      "default": 0,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "shadowLift",
+      "type": "float",
+      "label": "Shadow Lift (%)",
+      "default": 0,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "alphaFeather",
+      "type": "float",
+      "label": "Alpha Feather (%)",
+      "default": 0,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "viewMode",
+      "type": "enum",
+      "label": "View",
+      "options": [
+        "Result",
+        "Alpha",
+        "Luma",
+        "Edges",
+        "Split With Original"
+      ],
+      "default": 0
+    },
+    {
+      "id": "outBlackLevel",
+      "type": "float",
+      "label": "Output Black Level (%)",
+      "default": 0,
+      "min": -30,
+      "max": 60
+    },
+    {
+      "id": "outWhiteLevel",
+      "type": "float",
+      "label": "Output White Level (%)",
+      "default": 100,
+      "min": 40,
+      "max": 200
+    },
+    {
+      "id": "outAlphaGain",
+      "type": "float",
+      "label": "Output Alpha Gain (%)",
+      "default": 100,
+      "min": 0,
+      "max": 200
+    },
+    {
+      "id": "preSharpen",
+      "type": "float",
+      "label": "Pre Sharpen (%)",
+      "default": 0,
+      "min": 0,
+      "max": 150
+    },
+    {
+      "id": "preSharpenRadius",
+      "type": "float",
+      "label": "Pre Sharpen Radius (px)",
+      "default": 3,
+      "min": 0.5,
+      "max": 20
+    },
+    {
+      "id": "gradeBrightness",
+      "type": "float",
+      "label": "Grade: Brightness (%)",
+      "default": 100,
+      "min": 0,
+      "max": 300
+    },
+    {
+      "id": "gradeContrast",
+      "type": "float",
+      "label": "Grade: Contrast (%)",
+      "default": 100,
+      "min": 0,
+      "max": 300
+    },
+    {
+      "id": "gradeSaturation",
+      "type": "float",
+      "label": "Grade: Saturation (%)",
+      "default": 100,
+      "min": 0,
+      "max": 300
+    },
+    {
+      "id": "gradeHue",
+      "type": "angle",
+      "label": "Grade: Hue Shift",
+      "default": 0,
+      "min": -360,
+      "max": 360
+    },
+    {
+      "id": "gradeGamma",
+      "type": "float",
+      "label": "Grade: Gamma",
+      "default": 1.0,
+      "min": 0.2,
+      "max": 3
+    },
+    {
+      "id": "gradeTemperature",
+      "type": "float",
+      "label": "Grade: Temperature (%)",
+      "default": 0,
+      "min": -100,
+      "max": 100
+    },
+    {
+      "id": "gradeTint",
+      "type": "float",
+      "label": "Grade: Tint G-M (%)",
+      "default": 0,
+      "min": -100,
+      "max": 100
+    },
+    {
+      "id": "bloomAmount",
+      "type": "float",
+      "label": "Finish Bloom (%)",
+      "default": 0,
+      "min": 0,
+      "max": 300
+    },
+    {
+      "id": "bloomRadius",
+      "type": "float",
+      "label": "Finish Bloom Radius (px)",
+      "default": 36,
+      "min": 0,
+      "max": 300
+    },
+    {
+      "id": "bloomThreshold",
+      "type": "float",
+      "label": "Finish Bloom Threshold (%)",
+      "default": 60,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "grainAmount",
+      "type": "float",
+      "label": "Film Grain (%)",
+      "default": 0,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "grainSize",
+      "type": "float",
+      "label": "Grain Size (px)",
+      "default": 1.5,
+      "min": 0.5,
+      "max": 8
+    },
+    {
+      "id": "grainAnimated",
+      "type": "bool",
+      "label": "Animated Grain",
+      "default": true
+    },
+    {
+      "id": "vignetteAmount",
+      "type": "float",
+      "label": "Vignette (%)",
+      "default": 0,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "vignetteRadius",
+      "type": "float",
+      "label": "Vignette Radius (%)",
+      "default": 68,
+      "min": 5,
+      "max": 150
+    },
+    {
+      "id": "vignetteSoftness",
+      "type": "float",
+      "label": "Vignette Softness (%)",
+      "default": 45,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "pulseAmount",
+      "type": "float",
+      "label": "Pulse Animation (%)",
+      "default": 0,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "pulseSpeed",
+      "type": "float",
+      "label": "Pulse Speed (Hz)",
+      "default": 0.5,
+      "min": 0,
+      "max": 10
+    },
+    {
+      "id": "masterBlendMode",
+      "type": "enum",
+      "label": "Master Blend Mode",
+      "options": [
+        "Normal",
+        "Add",
+        "Screen",
+        "Overlay",
+        "Soft Light",
+        "Lighten",
+        "Multiply"
+      ],
+      "default": 0
+    },
+    {
+      "id": "masterMix",
+      "type": "float",
+      "label": "Master Mix With Original (%)",
+      "default": 100,
+      "min": 0,
+      "max": 100
+    }
+  ],
+  "presets": [
+    {
+      "id": "default",
+      "name": "Default",
+      "set": {
+        "renderMode": 1,
+        "blendModeTF": 0,
+        "opacityFrom": 1,
+        "opacityThreshold": 22,
+        "opacitySoftness": 42,
+        "motionOnly": false,
+        "glassAmt": 25,
+        "frostAmt": 18,
+        "edgeGlow": 40,
+        "iridescence": 30,
+        "framesBefore": 24,
+        "framesAfter": 24,
+        "frameStep": 1,
+        "cutMode": 0,
+        "trailFade": 55,
+        "trailTint": "#4DD8FF",
+        "lengthDepth": 62,
+        "bendDeg": 0,
+        "rotationX": -14,
+        "rotationY": 22,
+        "scaleTF": 92,
+        "transitionCompletion": 0,
+        "pointCloudMode": 0,
+        "pointDensity": 90,
+        "pointSize": 3,
+        "sliceGap": 45,
+        "seed": 7,
+        "quality": 1,
+        "edgeMode": 1,
+        "softenAmount": 0,
+        "detailEnhance": 0,
+        "detailRadius": 6,
+        "chromaAmount": 0,
+        "chromaAngle": 90,
+        "highlightProtect": 0,
+        "shadowLift": 0,
+        "alphaFeather": 0,
+        "viewMode": 0,
+        "outBlackLevel": 0,
+        "outWhiteLevel": 100,
+        "outAlphaGain": 100,
+        "preSharpen": 0,
+        "preSharpenRadius": 3,
+        "gradeBrightness": 100,
+        "gradeContrast": 100,
+        "gradeSaturation": 100,
+        "gradeHue": 0,
+        "gradeGamma": 1.0,
+        "gradeTemperature": 0,
+        "gradeTint": 0,
+        "bloomAmount": 0,
+        "bloomRadius": 36,
+        "bloomThreshold": 60,
+        "grainAmount": 0,
+        "grainSize": 1.5,
+        "grainAnimated": true,
+        "vignetteAmount": 0,
+        "vignetteRadius": 68,
+        "vignetteSoftness": 45,
+        "pulseAmount": 0,
+        "pulseSpeed": 0.5,
+        "masterBlendMode": 0,
+        "masterMix": 100
+      }
+    },
+    {
+      "id": "translucent-smoke",
+      "name": "Translucent Smoke",
+      "set": {
+        "renderMode": 1,
+        "blendModeTF": 0,
+        "opacityFrom": 1,
+        "opacityThreshold": 22,
+        "opacitySoftness": 42,
+        "motionOnly": false,
+        "glassAmt": 25,
+        "frostAmt": 18,
+        "edgeGlow": 40,
+        "iridescence": 30,
+        "framesBefore": 24,
+        "framesAfter": 24,
+        "frameStep": 1,
+        "cutMode": 0,
+        "trailFade": 55,
+        "trailTint": "#4DD8FF",
+        "lengthDepth": 62,
+        "bendDeg": 0,
+        "rotationX": -14,
+        "rotationY": 22,
+        "scaleTF": 92,
+        "transitionCompletion": 0,
+        "pointCloudMode": 0,
+        "pointDensity": 90,
+        "pointSize": 3,
+        "sliceGap": 45,
+        "seed": 7,
+        "quality": 1,
+        "edgeMode": 1,
+        "softenAmount": 0,
+        "detailEnhance": 0,
+        "detailRadius": 6,
+        "chromaAmount": 0,
+        "chromaAngle": 90,
+        "highlightProtect": 0,
+        "shadowLift": 0,
+        "alphaFeather": 0,
+        "viewMode": 0,
+        "outBlackLevel": 0,
+        "outWhiteLevel": 100,
+        "outAlphaGain": 100,
+        "preSharpen": 0,
+        "preSharpenRadius": 3,
+        "gradeBrightness": 100,
+        "gradeContrast": 100,
+        "gradeSaturation": 100,
+        "gradeHue": 0,
+        "gradeGamma": 1.0,
+        "gradeTemperature": 0,
+        "gradeTint": 0,
+        "bloomAmount": 0,
+        "bloomRadius": 36,
+        "bloomThreshold": 60,
+        "grainAmount": 0,
+        "grainSize": 1.5,
+        "grainAnimated": true,
+        "vignetteAmount": 0,
+        "vignetteRadius": 68,
+        "vignetteSoftness": 45,
+        "pulseAmount": 0,
+        "pulseSpeed": 0.5,
+        "masterBlendMode": 0,
+        "masterMix": 100
+      }
+    },
+    {
+      "id": "solid-time-block",
+      "name": "Solid Time Block",
+      "set": {
+        "renderMode": 0,
+        "rotationY": 32,
+        "glassAmt": 10
+      }
+    },
+    {
+      "id": "slice-cards",
+      "name": "Slice Cards",
+      "set": {
+        "renderMode": 2,
+        "sliceGap": 70,
+        "rotationY": 28
+      }
+    },
+    {
+      "id": "cross-section",
+      "name": "Cross Section",
+      "set": {
+        "renderMode": 3,
+        "rotationY": 18
+      }
+    },
+    {
+      "id": "glass-panes",
+      "name": "Glass Panes",
+      "set": {
+        "glassAmt": 90,
+        "frostAmt": 8,
+        "edgeGlow": 90
+      }
+    },
+    {
+      "id": "frosted-slabs",
+      "name": "Frosted Slabs",
+      "set": {
+        "frostAmt": 85,
+        "glassAmt": 40
+      }
+    },
+    {
+      "id": "time-ring",
+      "name": "Time Ring",
+      "set": {
+        "bendDeg": 320,
+        "lengthDepth": 110
+      }
+    },
+    {
+      "id": "point-cloud-data",
+      "name": "Point Cloud Data",
+      "set": {
+        "pointCloudMode": 1,
+        "pointDensity": 150
+      }
+    },
+    {
+      "id": "points-over-volume",
+      "name": "Points Over Volume",
+      "set": {
+        "pointCloudMode": 2,
+        "pointDensity": 110
+      }
+    },
+    {
+      "id": "motion-trail-only",
+      "name": "Motion Trail Only",
+      "set": {
+        "motionOnly": true,
+        "trailFade": 25
+      }
+    },
+    {
+      "id": "additive-echoes",
+      "name": "Additive Echoes",
+      "set": {
+        "blendModeTF": 1,
+        "opacityThreshold": 35
+      }
+    },
+    {
+      "id": "long-exposure-max",
+      "name": "Long Exposure Max",
+      "set": {
+        "blendModeTF": 2,
+        "framesBefore": 60
+      }
+    },
+    {
+      "id": "snap-front-transition",
+      "name": "Snap Front Transition",
+      "set": {
+        "transitionCompletion": 65,
+        "rotationX": 0,
+        "rotationY": 0
+      }
+    }
+  ],
+  "passes": [
+    {
+      "shader": "pass1.frag"
+    }
+  ],
+  "margin": 192,
+  "uses": [
+    "history"
+  ]
+}
