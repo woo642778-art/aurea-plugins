@@ -1,0 +1,370 @@
+{
+ "aureaPlugin": 3.1,
+ "id": "community.anfx.flow",
+ "version": "2.0.0",
+ "author": "aurea-plugins (independent implementation)",
+ "name": {
+  "en": "Flow",
+  "pt-BR": "Flow"
+ },
+ "description": {
+  "en": "Curve editor for keyframe easing without the graph editor: cubic curve with live picture, 42 built-in curves in two libraries, your own libraries (save, delete, export, import), read the curve of existing keys, CSS cubic-bezier copy and paste, mirror, apply to the segment at the. Independent counterpart of the After Effects tool \"Flow\" for AUREA, written from scratch (own shaders, scripts and interface; no code, presets, icons or assets of the original). Not affiliated with or endorsed by its author.",
+  "pt-BR": "Curve editor for keyframe easing without the graph editor: cubic curve with live picture, 42 built-in curves in two libraries, your own libraries (save, delete, export, import), read the curve of existing keys, CSS cubic-bezier copy and paste, mirror, apply to the segment at the playhead or every segment, exact overshoot and anticipation by. Equivalente independente da ferramenta \"Flow\" do After Effects para o AUREA, escrito do zero (shaders, scripts e interface proprios). Sem vinculo com o autor original."
+ },
+ "kind": "panel",
+ "script": "main.js",
+ "ui": {
+  "panels": [
+   {
+    "id": "flMain",
+    "title": "Flow",
+    "icon": "wand",
+    "placement": [
+     "editor.panel"
+    ],
+    "onOpen": "flInit",
+    "controls": [
+     {
+      "id": "flTabs",
+      "type": "tabs",
+      "children": [
+       {
+        "id": "flTabCurve",
+        "type": "section",
+        "title": "Curve",
+        "collapsed": false,
+        "children": [
+         {
+          "id": "flImg",
+          "type": "image",
+          "src": "curves/05.png",
+          "aspect": 1.5
+         },
+         {
+          "id": "flSpark",
+          "type": "label",
+          "text": ""
+         },
+         {
+          "id": "flInfo",
+          "type": "label",
+          "text": ""
+         },
+         {
+          "id": "flR1",
+          "type": "row",
+          "children": [
+           {
+            "id": "flX1",
+            "type": "slider",
+            "label": "Out X",
+            "min": 0,
+            "max": 1,
+            "default": 0.33,
+            "step": 0.01,
+            "unit": "",
+            "onChange": "flChanged"
+           },
+           {
+            "id": "flY1",
+            "type": "slider",
+            "label": "Out Y",
+            "min": -1,
+            "max": 2,
+            "default": 0,
+            "step": 0.01,
+            "unit": "",
+            "onChange": "flChanged"
+           }
+          ]
+         },
+         {
+          "id": "flR2",
+          "type": "row",
+          "children": [
+           {
+            "id": "flX2",
+            "type": "slider",
+            "label": "In X",
+            "min": 0,
+            "max": 1,
+            "default": 0.67,
+            "step": 0.01,
+            "unit": "",
+            "onChange": "flChanged"
+           },
+           {
+            "id": "flY2",
+            "type": "slider",
+            "label": "In Y",
+            "min": -1,
+            "max": 2,
+            "default": 1,
+            "step": 0.01,
+            "unit": "",
+            "onChange": "flChanged"
+           }
+          ]
+         },
+         {
+          "id": "flR3",
+          "type": "row",
+          "children": [
+           {
+            "id": "flApplyB",
+            "type": "button",
+            "label": "Apply",
+            "onClick": "flApply",
+            "style": "primary"
+           },
+           {
+            "id": "flReadB",
+            "type": "button",
+            "label": "Read From Keys",
+            "onClick": "flRead",
+            "style": "secondary"
+           }
+          ]
+         },
+         {
+          "id": "flR4",
+          "type": "row",
+          "children": [
+           {
+            "id": "flCopyB",
+            "type": "button",
+            "label": "Copy CSS",
+            "onClick": "flCopy",
+            "style": "secondary"
+           },
+           {
+            "id": "flPasteB",
+            "type": "button",
+            "label": "Paste CSS",
+            "onClick": "flPaste",
+            "style": "secondary"
+           },
+           {
+            "id": "flMirB",
+            "type": "button",
+            "label": "Mirror",
+            "onClick": "flMirror",
+            "style": "secondary"
+           }
+          ]
+         }
+        ]
+       },
+       {
+        "id": "flTabLib",
+        "type": "section",
+        "title": "Library",
+        "collapsed": false,
+        "children": [
+         {
+          "id": "flLib",
+          "type": "choice",
+          "label": "Library",
+          "options": [
+           "Flow Basics",
+           "Classic",
+           "My Curves"
+          ],
+          "default": 0,
+          "onChange": "flLibChanged"
+         },
+         {
+          "id": "flAuto",
+          "type": "toggle",
+          "label": "Apply On Tap",
+          "default": true
+         },
+         {
+          "id": "flList",
+          "type": "list",
+          "label": "Curves",
+          "items": [],
+          "onSelect": "flPick"
+         },
+         {
+          "id": "flR5",
+          "type": "row",
+          "children": [
+           {
+            "id": "flName",
+            "type": "text",
+            "label": "Name",
+            "default": "",
+            "placeholder": "curve or library name"
+           },
+           {
+            "id": "flSaveB",
+            "type": "button",
+            "label": "Save",
+            "onClick": "flSave",
+            "style": "primary"
+           }
+          ]
+         },
+         {
+          "id": "flR6",
+          "type": "row",
+          "children": [
+           {
+            "id": "flDelB",
+            "type": "button",
+            "label": "Delete",
+            "onClick": "flDelete",
+            "style": "danger"
+           },
+           {
+            "id": "flNewB",
+            "type": "button",
+            "label": "New Library",
+            "onClick": "flNewLib",
+            "style": "secondary"
+           }
+          ]
+         },
+         {
+          "id": "flR7",
+          "type": "row",
+          "children": [
+           {
+            "id": "flExpB",
+            "type": "button",
+            "label": "Export",
+            "onClick": "flExport",
+            "style": "secondary"
+           },
+           {
+            "id": "flImpB",
+            "type": "button",
+            "label": "Import",
+            "onClick": "flImport",
+            "style": "secondary"
+           }
+          ]
+         }
+        ]
+       },
+       {
+        "id": "flTabTarget",
+        "type": "section",
+        "title": "Target",
+        "collapsed": false,
+        "children": [
+         {
+          "id": "flSeg",
+          "type": "choice",
+          "label": "Segments",
+          "options": [
+           "Around The Playhead",
+           "All Segments",
+           "Ending Before The Playhead",
+           "Starting After The Playhead"
+          ],
+          "default": 0
+         },
+         {
+          "id": "flProp",
+          "type": "choice",
+          "label": "Properties",
+          "options": [
+           "All Animated Properties",
+           "Position",
+           "Scale",
+           "Rotation",
+           "Opacity",
+           "Anchor Point",
+           "Effect Properties"
+          ],
+          "default": 0
+         },
+         {
+          "id": "flOver",
+          "type": "choice",
+          "label": "Overshoot (curve outside 0..1)",
+          "options": [
+           "Clamp",
+           "Speed (1D) / Extra Keys (others)",
+           "Extra Keys (exact, every property)"
+          ],
+          "default": 1
+         },
+         {
+          "id": "flBakeSec",
+          "type": "section",
+          "title": "Baked Curves",
+          "collapsed": true,
+          "children": [
+           {
+            "id": "flBakeHelp",
+            "type": "label",
+            "text": "Elastic, bounce, spring and steps cannot be one cubic segment: they are baked into keys."
+           },
+           {
+            "id": "flBakeA",
+            "type": "ruler",
+            "label": "Frequency / Steps",
+            "default": 1,
+            "unit": "",
+            "step": 0.1,
+            "min": 0.1
+           },
+           {
+            "id": "flBakeB",
+            "type": "ruler",
+            "label": "Damping (spring)",
+            "default": 0.25,
+            "unit": "",
+            "step": 0.01,
+            "min": 0.01,
+            "max": 0.99
+           },
+           {
+            "id": "flBakeStep",
+            "type": "ruler",
+            "label": "Key Every (frames)",
+            "default": 1,
+            "unit": "f",
+            "step": 1,
+            "min": 1
+           },
+           {
+            "id": "flBakeB2",
+            "type": "button",
+            "label": "Apply Baked Curve",
+            "onClick": "flApplyBaked",
+            "style": "secondary"
+           }
+          ]
+         }
+        ]
+       }
+      ]
+     }
+    ]
+   }
+  ],
+  "actions": [
+   {
+    "id": "flOpen",
+    "title": "Flow",
+    "placement": "editor.menu",
+    "panel": "flMain"
+   },
+   {
+    "id": "flBarA",
+    "title": "Flow",
+    "placement": "layer.toolbar",
+    "icon": "wand",
+    "panel": "flMain"
+   }
+  ]
+ },
+ "permissions": {
+  "clipboard": true
+ },
+ "category": "Animation Easing"
+}

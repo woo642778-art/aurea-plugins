@@ -1,0 +1,107 @@
+// Soft Body 2 - sim2.comp
+// ---- effect ----
+float sb_asp() { return max(layerAspect, 0.05); }
+vec2 sb_s(vec2 q_uv) { return q_uv * vec2(sb_asp(), 1.0); }                 // layer uv -> simulation units
+vec2 sb_unS(vec2 q_s) { return q_s / vec2(sb_asp(), 1.0); }
+float sb_exp() { return int(bodyShape + 0.5) == 0 ? 2.0 : mix(16.0, 3.0, roundness * 0.01); }
+vec2 sb_rest(float q_phi) {                                                    // rest outline (superellipse)
+    float q_c = cos(q_phi), q_s = sin(q_phi), q_e = 2.0 / sb_exp();
+    return vec2(sign(q_c) * pow(abs(q_c), q_e), sign(q_s) * pow(abs(q_s), q_e)) * vec2(bodyW, bodyH) * 0.005;
+}
+vec2 sb_restI(uint q_i) { return sb_rest(6.2831853 * float(q_i) / 32.0); }
+vec2 sb_rot(vec2 q_p, float q_a) { float q_c = cos(q_a), q_s = sin(q_a); return vec2(q_c * q_p.x - q_s * q_p.y, q_s * q_p.x + q_c * q_p.y); }
+vec2 sb_down(float q_a) { return vec2(-sin(q_a), cos(q_a)); }                // 0 = down, clockwise positive
+
+void sb_resp(inout vec2 q_v, vec2 q_n) {                 // restitution and Coulomb friction against normal q_n
+    float q_vn = dot(q_v, q_n);
+    if (q_vn >= 0.0) return;
+    float q_e = bounce * 0.01;
+    vec2 q_vt = q_v - q_n * q_vn;
+    float q_l = length(q_vt);
+    float q_jt = min(q_l, friction * 0.01 * (1.0 + q_e) * (-q_vn) * 1.5);
+    if (q_l > 1e-7) q_vt *= 1.0 - q_jt / q_l;
+    q_v = q_vt - q_n * q_vn * q_e;
+}
+void sb_plane(inout vec2 q_p, inout vec2 q_v, vec2 q_n, float q_d) {
+    float q_pen = q_d - dot(q_p, q_n);
+    if (q_pen > 0.0) { q_p += q_n * q_pen; sb_resp(q_v, q_n); }
+}
+void sb_collider(inout vec2 q_p, inout vec2 q_v, float q_type, vec2 q_pos, float q_w, float q_h, float q_r) {
+    int q_t = int(q_type + 0.5);
+    if (q_t == 0) return;
+    vec2 q_c = sb_s(q_pos);
+    if (q_t == 1) {
+        float q_rad = q_w * 0.005;
+        vec2 q_d = q_p - q_c;
+        float q_l = length(q_d);
+        if (q_l < q_rad) { vec2 q_n = q_l > 1e-6 ? q_d / q_l : vec2(0.0, -1.0); q_p = q_c + q_n * q_rad; sb_resp(q_v, q_n); }
+        return;
+    }
+    vec2 q_q = sb_rot(q_p - q_c, -q_r);
+    vec2 q_hs = vec2(q_w, q_h) * 0.005;
+    vec2 q_in = q_hs - abs(q_q);
+    if (q_in.x > 0.0 && q_in.y > 0.0) {
+        vec2 q_nl = q_in.x < q_in.y ? vec2(sign(q_q.x), 0.0) : vec2(0.0, sign(q_q.y));
+        float q_pen = min(q_in.x, q_in.y);
+        vec2 q_n = sb_rot(q_nl, q_r);
+        q_p += q_n * q_pen;
+        sb_resp(q_v, q_n);
+    }
+}
+vec2 sb_spring(vec2 q_p, vec2 q_v, vec4 q_o, float q_l0, float q_k, float q_kd) {
+    vec2 q_d = q_o.xy - q_p;
+    float q_l = max(length(q_d), 1e-6);
+    vec2 q_u = q_d / q_l;
+    return q_u * (q_k * (q_l - q_l0) + q_kd * dot(q_o.zw - q_v, q_u));
+}
+void aurea_compute(uint index) {
+    if (index >= 32u) { aurea_store_sbP(index, aurea_load_sbP(index)); return; }
+    uint q_ip = (index + 31u) % 32u, q_in = (index + 1u) % 32u;
+    vec4 q_P = aurea_load_sbP(index), q_Pp = aurea_load_sbP(q_ip), q_Pn = aurea_load_sbP(q_in);
+    vec4 q_S = aurea_load_sbP(32u), q_V = aurea_load_sbP(33u);
+    vec2 q_p = q_P.xy, q_v = q_P.zw, q_c = q_S.xy, q_vm = q_V.xy;
+    float q_A = max(q_S.w, 1e-6), q_A0 = max(q_V.w, 1e-6);
+    float q_h = AUREA_SIM_DT * 0.5;
+    vec2 q_r = sb_restI(index), q_rp = sb_restI(q_ip), q_rn = sb_restI(q_in);
+    vec2 q_F = sb_down(gravityDir) * gravity * 0.01;
+    // edges
+    float q_ke = edgeStiff * edgeStiff * 0.3, q_kd = 2.0 * sqrt(q_ke) * 0.25;
+    q_F += sb_spring(q_p, q_v, q_Pp, length(q_r - q_rp), q_ke, q_kd);
+    q_F += sb_spring(q_p, q_v, q_Pn, length(q_rn - q_r), q_ke, q_kd);
+    // shape matching (best rigid fit of the rest shape)
+    float q_ks = shapeStiff * shapeStiff * 0.15;
+    vec2 q_goal = q_c + sb_rot(q_r, q_S.z);
+    q_F += q_ks * (q_goal - q_p) + 2.0 * sqrt(q_ks) * 0.2 * (q_vm - q_v);
+    // gas pressure
+    vec2 q_t = q_Pn.xy - q_Pp.xy;
+    vec2 q_n = normalize(vec2(q_t.y, -q_t.x) + vec2(1e-7, 0.0));
+    if (dot(q_n, q_p - q_c) < 0.0) q_n = -q_n;
+    q_F += q_n * pressure * 30.0 * (q_A0 / q_A - 1.0) * length(q_t) * 0.5 / max(sqrt(q_A0), 1e-3);
+    // auto wobble
+    float q_phi = 6.2831853 * float(index) / 32.0;
+    q_F += q_n * wobble * 0.08 * sin(6.2831853 * wobbleFreq * AUREA_SIM_TIME) * cos(floor(wobbleModes + 0.5) * q_phi);   // standing wave: no net spin
+    // drive
+    int q_dm = int(drive + 0.5);
+    if (q_dm > 0) {
+        float q_kf = followStrength * followStrength * (q_dm == 1 ? 0.04 : 0.4);
+        vec2 q_hd = sb_down(holdSide);
+        float q_w = mix(1.0, 3.0 * pow(max(dot(normalize(q_r + vec2(1e-6, 0.0)), q_hd), 0.0), 3.0), holdFocus * 0.01);
+        vec2 q_T = sb_s(followPt);
+        q_F += q_w * (q_kf * (q_T - q_c) - 2.0 * sqrt(q_kf) * q_vm * (q_dm == 1 ? 0.6 : 1.0));
+    }
+    q_F -= airDrag * 0.05 * q_v;
+    q_v += q_F * q_h;
+    q_v /= 1.0 + damping * 0.08 * q_h;
+    float q_sp = length(q_v);
+    if (q_sp > 30.0) q_v *= 30.0 / q_sp;
+    q_p += q_v * q_h;
+    // collisions
+    float q_as = sb_asp();
+    if (floorOn > 0.5) sb_plane(q_p, q_v, vec2(0.0, -1.0), -floorY * 0.01);
+    if (ceilOn > 0.5) sb_plane(q_p, q_v, vec2(0.0, 1.0), ceilY * 0.01);
+    if (wallsOn > 0.5) { sb_plane(q_p, q_v, vec2(1.0, 0.0), wallL * 0.01 * q_as); sb_plane(q_p, q_v, vec2(-1.0, 0.0), -wallR * 0.01 * q_as); }
+    sb_collider(q_p, q_v, c1Type, c1Pos, c1W, c1H, c1Rot);
+    sb_collider(q_p, q_v, c2Type, c2Pos, c2W, c2H, c2Rot);
+    sb_collider(q_p, q_v, c3Type, c3Pos, c3W, c3H, c3Rot);
+    aurea_store_sbP(index, vec4(q_p, q_v));
+}

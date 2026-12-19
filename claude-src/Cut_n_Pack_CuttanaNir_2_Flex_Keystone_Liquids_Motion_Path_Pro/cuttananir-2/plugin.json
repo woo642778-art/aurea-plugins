@@ -1,0 +1,907 @@
+{
+ "aureaPlugin": 3.1,
+ "id": "community.c6fx.cuttananir-2",
+ "version": "1.1.0",
+ "author": "aurea-plugins (independent implementation)",
+ "name": {
+  "en": "CuttanaNir 2",
+  "pt-BR": "CuttanaNir 2"
+ },
+ "description": {
+  "en": "Write-on stroke reveal: breaks the layer alpha into ordered stroke bands that draw on with a pen tip, then fill. Independent AUREA counterpart of \"CuttanaNir 2\", written from scratch. Not affiliated with or endorsed by its author.",
+  "pt-BR": "Write-on stroke reveal: breaks the layer alpha into ordered stroke bands that draw on with a pen tip, then fill. Equivalente independente de \"CuttanaNir 2\" para o AUREA, escrito do zero. Sem vinculo com o autor original."
+ },
+ "category": "Shape Text",
+ "kind": "shader",
+ "params": [
+  {
+   "id": "progress",
+   "type": "float",
+   "label": "Write On (%)",
+   "default": 60,
+   "min": 0,
+   "max": 100
+  },
+  {
+   "id": "autoTime",
+   "type": "bool",
+   "label": "Time By Layer",
+   "default": false
+  },
+  {
+   "id": "startTime",
+   "type": "float",
+   "label": "Start (s)",
+   "default": 0,
+   "min": -10,
+   "max": 600,
+   "visible_if": {
+    "param": "autoTime",
+    "equals": true
+   }
+  },
+  {
+   "id": "totalTime",
+   "type": "float",
+   "label": "Duration (s)",
+   "default": 2,
+   "min": 0.01,
+   "max": 600,
+   "visible_if": {
+    "param": "autoTime",
+    "equals": true
+   }
+  },
+  {
+   "id": "writeMode",
+   "type": "enum",
+   "label": "Mode",
+   "options": [
+    "Fill Write On",
+    "Outline Then Fill",
+    "Tracing Band",
+    "Write On (alpha only)"
+   ],
+   "default": 0
+  },
+  {
+   "id": "writeAngle",
+   "type": "angle",
+   "label": "Start Side (direction)",
+   "default": 0,
+   "min": -360,
+   "max": 360
+  },
+  {
+   "id": "direction",
+   "type": "enum",
+   "label": "Direction",
+   "options": [
+    "Write On",
+    "Erase"
+   ],
+   "default": 0
+  },
+  {
+   "id": "order",
+   "type": "enum",
+   "label": "Part Order",
+   "options": [
+    "Along Direction",
+    "Reverse",
+    "Random",
+    "All Together"
+   ],
+   "default": 0
+  },
+  {
+   "id": "stagger",
+   "type": "float",
+   "label": "Stagger (%)",
+   "default": 120,
+   "min": 0,
+   "max": 1000
+  },
+  {
+   "id": "partDuration",
+   "type": "float",
+   "label": "Part Duration (%)",
+   "default": 100,
+   "min": 1,
+   "max": 1000
+  },
+  {
+   "id": "easing",
+   "type": "enum",
+   "label": "Easing",
+   "options": [
+    "Linear",
+    "Ease Out",
+    "Ease In Out",
+    "Back",
+    "Elastic",
+    "Bounce"
+   ],
+   "default": 2
+  },
+  {
+   "id": "softness",
+   "type": "float",
+   "label": "Pen Softness",
+   "default": 6,
+   "min": 0,
+   "max": 200
+  },
+  {
+   "id": "strokeWidth",
+   "type": "float",
+   "label": "Outline Width",
+   "default": 5,
+   "min": 0.5,
+   "max": 100,
+   "visible_if": {
+    "param": "writeMode",
+    "equals": 1
+   }
+  },
+  {
+   "id": "strokeColor",
+   "type": "color",
+   "label": "Outline Color",
+   "default": "#FFFFFF",
+   "visible_if": {
+    "param": "writeMode",
+    "equals": 1
+   }
+  },
+  {
+   "id": "fillDelay",
+   "type": "float",
+   "label": "Fill Starts At (%)",
+   "default": 70,
+   "min": 0,
+   "max": 99,
+   "visible_if": {
+    "param": "writeMode",
+    "equals": 1
+   }
+  },
+  {
+   "id": "bandLength",
+   "type": "float",
+   "label": "Band Length",
+   "default": 120,
+   "min": 2,
+   "max": 4000,
+   "visible_if": {
+    "param": "writeMode",
+    "equals": 2
+   }
+  },
+  {
+   "id": "penTip",
+   "type": "float",
+   "label": "Pen Tip Glow (%)",
+   "default": 0,
+   "min": 0,
+   "max": 300
+  },
+  {
+   "id": "penSize",
+   "type": "float",
+   "label": "Pen Tip Size",
+   "default": 10,
+   "min": 1,
+   "max": 400
+  },
+  {
+   "id": "penColor",
+   "type": "color",
+   "label": "Pen Tip Color",
+   "default": "#FFFFFF"
+  },
+  {
+   "id": "alphaThreshold",
+   "type": "float",
+   "label": "Alpha Threshold (%)",
+   "default": 50,
+   "min": 1,
+   "max": 99
+  },
+  {
+   "id": "seed",
+   "type": "float",
+   "label": "Random Seed",
+   "default": 1,
+   "min": 0,
+   "max": 10000
+  },
+  {
+   "id": "finMix",
+   "type": "float",
+   "label": "Finish: Mix (%)",
+   "default": 100,
+   "min": 0,
+   "max": 100
+  },
+  {
+   "id": "finBright",
+   "type": "float",
+   "label": "Finish: Brightness",
+   "default": 0,
+   "min": -1,
+   "max": 1
+  },
+  {
+   "id": "finContrast",
+   "type": "float",
+   "label": "Finish: Contrast (%)",
+   "default": 0,
+   "min": -100,
+   "max": 200
+  },
+  {
+   "id": "finSat",
+   "type": "float",
+   "label": "Finish: Saturation (%)",
+   "default": 0,
+   "min": -100,
+   "max": 300
+  },
+  {
+   "id": "finOpacity",
+   "type": "float",
+   "label": "Finish: Opacity (%)",
+   "default": 100,
+   "min": 0,
+   "max": 100
+  },
+  {
+   "id": "finHue",
+   "type": "float",
+   "label": "Finish: Hue Shift (deg)",
+   "default": 0,
+   "min": -180,
+   "max": 180
+  },
+  {
+   "id": "finGamma",
+   "type": "float",
+   "label": "Finish: Gamma",
+   "default": 1,
+   "min": 0.2,
+   "max": 3
+  },
+  {
+   "id": "finTemp",
+   "type": "float",
+   "label": "Finish: Temperature",
+   "default": 0,
+   "min": -1,
+   "max": 1
+  },
+  {
+   "id": "finTint",
+   "type": "float",
+   "label": "Finish: Tint",
+   "default": 0,
+   "min": -1,
+   "max": 1
+  },
+  {
+   "id": "finBlack",
+   "type": "float",
+   "label": "Finish: Black Point",
+   "default": 0,
+   "min": -0.5,
+   "max": 0.5
+  },
+  {
+   "id": "finWhite",
+   "type": "float",
+   "label": "Finish: White Point",
+   "default": 1,
+   "min": 0.5,
+   "max": 2
+  },
+  {
+   "id": "finFade",
+   "type": "float",
+   "label": "Finish: Fade (%)",
+   "default": 0,
+   "min": 0,
+   "max": 100
+  },
+  {
+   "id": "finBloom",
+   "type": "float",
+   "label": "Finish: Highlight Bloom (%)",
+   "default": 0,
+   "min": 0,
+   "max": 200
+  },
+  {
+   "id": "finBloomThresh",
+   "type": "float",
+   "label": "Finish: Bloom Threshold",
+   "default": 0.7,
+   "min": 0,
+   "max": 1.5
+  },
+  {
+   "id": "finGrain",
+   "type": "float",
+   "label": "Finish: Grain (%)",
+   "default": 0,
+   "min": 0,
+   "max": 100
+  },
+  {
+   "id": "finGrainSize",
+   "type": "float",
+   "label": "Finish: Grain Size (px)",
+   "default": 1,
+   "min": 0.5,
+   "max": 8
+  },
+  {
+   "id": "finVig",
+   "type": "float",
+   "label": "Finish: Vignette (%)",
+   "default": 0,
+   "min": 0,
+   "max": 100
+  },
+  {
+   "id": "finVigRad",
+   "type": "float",
+   "label": "Finish: Vignette Radius (%)",
+   "default": 75,
+   "min": 10,
+   "max": 150
+  },
+  {
+   "id": "finChroma",
+   "type": "float",
+   "label": "Finish: Chromatic Shift (px)",
+   "default": 0,
+   "min": 0,
+   "max": 20
+  },
+  {
+   "id": "finBlendAmt",
+   "type": "float",
+   "label": "Finish: Blend With Original (%)",
+   "default": 0,
+   "min": 0,
+   "max": 100
+  },
+  {
+   "id": "frameScale",
+   "type": "float",
+   "label": "Frame: Scale (%)",
+   "default": 100,
+   "min": 10,
+   "max": 400
+  },
+  {
+   "id": "frameX",
+   "type": "float",
+   "label": "Frame: Offset X (px)",
+   "default": 0,
+   "min": -1000,
+   "max": 1000
+  },
+  {
+   "id": "frameY",
+   "type": "float",
+   "label": "Frame: Offset Y (px)",
+   "default": 0,
+   "min": -1000,
+   "max": 1000
+  },
+  {
+   "id": "frameRot",
+   "type": "float",
+   "label": "Frame: Rotation (deg)",
+   "default": 0,
+   "min": -180,
+   "max": 180
+  },
+  {
+   "id": "frameMirror",
+   "type": "enum",
+   "label": "Frame: Mirror",
+   "default": 0,
+   "options": [
+    "None",
+    "Horizontal",
+    "Vertical",
+    "Both"
+   ]
+  },
+  {
+   "id": "frameEdgeFade",
+   "type": "float",
+   "label": "Frame: Edge Fade (%)",
+   "default": 0,
+   "min": 0,
+   "max": 50
+  },
+  {
+   "id": "frameCorner",
+   "type": "float",
+   "label": "Frame: Corner Radius (%)",
+   "default": 0,
+   "min": 0,
+   "max": 50
+  },
+  {
+   "id": "frameSoft",
+   "type": "float",
+   "label": "Frame: Mask Softness (%)",
+   "default": 0,
+   "min": 0,
+   "max": 20
+  },
+  {
+   "id": "bgColor",
+   "type": "color",
+   "label": "Background: Color",
+   "default": "#000000"
+  },
+  {
+   "id": "bgOpacity",
+   "type": "float",
+   "label": "Background: Opacity (%)",
+   "default": 0,
+   "min": 0,
+   "max": 100
+  },
+  {
+   "id": "shadowAmt",
+   "type": "float",
+   "label": "Shadow: Amount (%)",
+   "default": 0,
+   "min": 0,
+   "max": 100
+  },
+  {
+   "id": "shadowX",
+   "type": "float",
+   "label": "Shadow: Offset X (px)",
+   "default": 12,
+   "min": -200,
+   "max": 200
+  },
+  {
+   "id": "shadowY",
+   "type": "float",
+   "label": "Shadow: Offset Y (px)",
+   "default": 16,
+   "min": -200,
+   "max": 200
+  },
+  {
+   "id": "shadowColor",
+   "type": "color",
+   "label": "Shadow: Color",
+   "default": "#000000"
+  }
+ ],
+ "presets": [
+  {
+   "id": "default",
+   "name": "Default",
+   "set": {
+    "progress": 60,
+    "autoTime": false,
+    "startTime": 0,
+    "totalTime": 2,
+    "writeMode": 0,
+    "writeAngle": 0,
+    "direction": 0,
+    "order": 0,
+    "stagger": 120,
+    "partDuration": 100,
+    "easing": 2,
+    "softness": 6,
+    "strokeWidth": 5,
+    "strokeColor": "#FFFFFF",
+    "fillDelay": 70,
+    "bandLength": 120,
+    "penTip": 0,
+    "penSize": 10,
+    "penColor": "#FFFFFF",
+    "alphaThreshold": 50,
+    "seed": 1,
+    "finMix": 100,
+    "finBright": 0,
+    "finContrast": 0,
+    "finSat": 0,
+    "finOpacity": 100,
+    "finHue": 0,
+    "finGamma": 1,
+    "finTemp": 0,
+    "finTint": 0,
+    "finBlack": 0,
+    "finWhite": 1,
+    "finFade": 0,
+    "finBloom": 0,
+    "finBloomThresh": 0.7,
+    "finGrain": 0,
+    "finGrainSize": 1,
+    "finVig": 0,
+    "finVigRad": 75,
+    "finChroma": 0,
+    "finBlendAmt": 0,
+    "frameScale": 100,
+    "frameX": 0,
+    "frameY": 0,
+    "frameRot": 0,
+    "frameMirror": 0,
+    "frameEdgeFade": 0,
+    "frameCorner": 0,
+    "frameSoft": 0,
+    "bgColor": "#000000",
+    "bgOpacity": 0,
+    "shadowAmt": 0,
+    "shadowX": 12,
+    "shadowY": 16,
+    "shadowColor": "#000000"
+   }
+  },
+  {
+   "name": "Handwriting",
+   "set": {
+    "writeMode": 0,
+    "stagger": 140,
+    "partDuration": 100,
+    "softness": 4
+   },
+   "id": "handwriting"
+  },
+  {
+   "name": "Outline Then Fill",
+   "set": {
+    "writeMode": 1,
+    "strokeWidth": 4,
+    "fillDelay": 75
+   },
+   "id": "outline-then-fill"
+  },
+  {
+   "name": "Tracing Light",
+   "set": {
+    "writeMode": 2,
+    "bandLength": 160,
+    "penTip": 150,
+    "penColor": "#80E8FF"
+   },
+   "id": "tracing-light"
+  },
+  {
+   "name": "Sparkler",
+   "set": {
+    "penTip": 220,
+    "penSize": 14,
+    "penColor": "#FFD27A",
+    "softness": 2
+   },
+   "id": "sparkler"
+  },
+  {
+   "name": "All At Once",
+   "set": {
+    "order": 3,
+    "partDuration": 100
+   },
+   "id": "all-at-once"
+  },
+  {
+   "name": "Random Parts",
+   "set": {
+    "order": 2,
+    "stagger": 200
+   },
+   "id": "random-parts"
+  },
+  {
+   "name": "Erase",
+   "set": {
+    "direction": 1
+   },
+   "id": "erase"
+  },
+  {
+   "name": "Top Down",
+   "set": {
+    "writeAngle": 90
+   },
+   "id": "top-down"
+  },
+  {
+   "id": "soft-glow-0",
+   "name": "Soft Glow",
+   "set": {
+    "writeMode": 0,
+    "stagger": 140,
+    "partDuration": 100,
+    "softness": 4,
+    "finBloom": 60,
+    "finSat": 15
+   }
+  },
+  {
+   "id": "high-contrast-1",
+   "name": "High Contrast",
+   "set": {
+    "writeMode": 1,
+    "strokeWidth": 4,
+    "fillDelay": 75,
+    "finContrast": 45,
+    "finSat": 25,
+    "finBlack": 0.03
+   }
+  },
+  {
+   "id": "warm-film-2",
+   "name": "Warm Film",
+   "set": {
+    "writeMode": 2,
+    "bandLength": 160,
+    "penTip": 150,
+    "penColor": "#80E8FF",
+    "finTemp": 0.5,
+    "finFade": 25,
+    "finGrain": 30,
+    "finVig": 35
+   }
+  },
+  {
+   "id": "mono-3",
+   "name": "Mono",
+   "set": {
+    "penTip": 220,
+    "penSize": 14,
+    "penColor": "#FFD27A",
+    "softness": 2,
+    "finSat": -100,
+    "finContrast": 20
+   }
+  },
+  {
+   "id": "clean-bright-4",
+   "name": "Clean Bright",
+   "set": {
+    "order": 3,
+    "partDuration": 100,
+    "finBright": 0.06,
+    "finSat": 10,
+    "finGamma": 1.1
+   }
+  }
+ ],
+ "passes": [
+  {
+   "shader": "pass1.frag",
+   "target": "cnD",
+   "scale": 0.25
+  },
+  {
+   "shader": "pass2.frag",
+   "target": "cnL1",
+   "scale": 0.25,
+   "inputs": {
+    "cnD": "cnD"
+   }
+  },
+  {
+   "shader": "pass3.frag",
+   "target": "cnL2",
+   "scale": 0.25,
+   "inputs": {
+    "cnL1": "cnL1"
+   }
+  },
+  {
+   "shader": "pass4.frag",
+   "target": "cnL3",
+   "scale": 0.25,
+   "inputs": {
+    "cnL2": "cnL2"
+   }
+  },
+  {
+   "shader": "pass5.frag",
+   "target": "cnL4",
+   "scale": 0.25,
+   "inputs": {
+    "cnL3": "cnL3"
+   }
+  },
+  {
+   "shader": "pass6.frag",
+   "target": "cnL5",
+   "scale": 0.25,
+   "inputs": {
+    "cnL4": "cnL4"
+   }
+  },
+  {
+   "shader": "pass7.frag",
+   "target": "cnL",
+   "scale": 0.25,
+   "inputs": {
+    "cnL5": "cnL5"
+   }
+  },
+  {
+   "shader": "pass8.frag",
+   "target": "cnG0",
+   "scale": 0.25,
+   "inputs": {
+    "cnL": "cnL"
+   }
+  },
+  {
+   "shader": "pass9.frag",
+   "target": "cnG1",
+   "scale": 0.25,
+   "inputs": {
+    "cnG0": "cnG0"
+   }
+  },
+  {
+   "shader": "pass10.frag",
+   "target": "cnG2",
+   "scale": 0.25,
+   "inputs": {
+    "cnG1": "cnG1"
+   }
+  },
+  {
+   "shader": "pass11.frag",
+   "target": "cnG3",
+   "scale": 0.25,
+   "inputs": {
+    "cnG2": "cnG2"
+   }
+  },
+  {
+   "shader": "pass12.frag",
+   "target": "cnG4",
+   "scale": 0.25,
+   "inputs": {
+    "cnG3": "cnG3"
+   }
+  },
+  {
+   "shader": "pass13.frag",
+   "target": "cnG5",
+   "scale": 0.25,
+   "inputs": {
+    "cnG4": "cnG4"
+   }
+  },
+  {
+   "shader": "pass14.frag",
+   "target": "cnG6",
+   "scale": 0.25,
+   "inputs": {
+    "cnG5": "cnG5"
+   }
+  },
+  {
+   "shader": "pass15.frag",
+   "target": "cnG7",
+   "scale": 0.25,
+   "inputs": {
+    "cnG6": "cnG6"
+   }
+  },
+  {
+   "shader": "pass16.frag",
+   "target": "cnG8",
+   "scale": 0.25,
+   "inputs": {
+    "cnG7": "cnG7"
+   }
+  },
+  {
+   "shader": "pass17.frag",
+   "target": "cnG9",
+   "scale": 0.25,
+   "inputs": {
+    "cnG8": "cnG8"
+   }
+  },
+  {
+   "shader": "pass18.frag",
+   "target": "cnG10",
+   "scale": 0.25,
+   "inputs": {
+    "cnG9": "cnG9"
+   }
+  },
+  {
+   "shader": "pass19.frag",
+   "target": "cnG11",
+   "scale": 0.25,
+   "inputs": {
+    "cnG10": "cnG10"
+   }
+  },
+  {
+   "shader": "pass20.frag",
+   "target": "cnG",
+   "scale": 0.25,
+   "inputs": {
+    "cnG11": "cnG11"
+   }
+  },
+  {
+   "shader": "pass21.frag",
+   "target": "cnM0",
+   "scale": 0.25,
+   "inputs": {
+    "cnG": "cnG"
+   }
+  },
+  {
+   "shader": "pass22.frag",
+   "target": "cnM1",
+   "scale": 0.25,
+   "inputs": {
+    "cnM0": "cnM0"
+   }
+  },
+  {
+   "shader": "pass23.frag",
+   "target": "cnM2",
+   "scale": 0.25,
+   "inputs": {
+    "cnM1": "cnM1"
+   }
+  },
+  {
+   "shader": "pass24.frag",
+   "target": "cnM3",
+   "scale": 0.25,
+   "inputs": {
+    "cnM2": "cnM2"
+   }
+  },
+  {
+   "shader": "pass25.frag",
+   "target": "cnM4",
+   "scale": 0.25,
+   "inputs": {
+    "cnM3": "cnM3"
+   }
+  },
+  {
+   "shader": "pass26.frag",
+   "target": "cnM5",
+   "scale": 0.25,
+   "inputs": {
+    "cnM4": "cnM4"
+   }
+  },
+  {
+   "shader": "pass27.frag",
+   "target": "cnM",
+   "scale": 0.25,
+   "inputs": {
+    "cnM5": "cnM5"
+   }
+  },
+  {
+   "shader": "pass28.frag",
+   "inputs": {
+    "cnM": "cnM"
+   }
+  }
+ ],
+ "margin": 256
+}

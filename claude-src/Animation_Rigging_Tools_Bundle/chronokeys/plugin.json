@@ -1,0 +1,283 @@
+{
+ "aureaPlugin": 3.1,
+ "id": "community.anfx.chronokeys",
+ "version": "2.0.0",
+ "author": "aurea-plugins (independent implementation)",
+ "name": {
+  "en": "ChronoKeys",
+  "pt-BR": "ChronoKeys"
+ },
+ "description": {
+  "en": "Keyframe retiming: add or remove frames, scale by percent or fit to a length, globally, per layer or per property, around the first key, playhead, layer in / out or last key, with easing kept. Independent counterpart of the After Effects tool \"ChronoKeys\" for AUREA, written from scratch (own shaders, scripts and interface; no code, presets, icons or assets of the original). Not affiliated with or endorsed by its author.",
+  "pt-BR": "Keyframe retiming: add or remove frames, scale by percent or fit to a length, globally, per layer or per property, around the first key, playhead, layer in / out or last key, with easing kept. Link keys to a layer's duration (Lock In, Lock Out, Stretch, Protect) and sync after trimming. Equivalente independente da ferramenta \"ChronoKeys\" do After Effects para o AUREA, escrito do zero (shaders, scripts e interface proprios). Sem vinculo com o autor original."
+ },
+ "kind": "panel",
+ "script": "main.js",
+ "ui": {
+  "panels": [
+   {
+    "id": "ckMain",
+    "title": "ChronoKeys",
+    "icon": "clock",
+    "placement": [
+     "editor.panel"
+    ],
+    "onOpen": "ckRefresh",
+    "controls": [
+     {
+      "id": "ckTabs",
+      "type": "tabs",
+      "children": [
+       {
+        "id": "ckTabRe",
+        "type": "section",
+        "title": "Retime",
+        "collapsed": false,
+        "children": [
+         {
+          "id": "ckMode",
+          "type": "choice",
+          "label": "Mode",
+          "options": [
+           "Global (all layers)",
+           "Layer (selected layers)",
+           "Property (selected layers)"
+          ],
+          "default": 1
+         },
+         {
+          "id": "ckProp",
+          "type": "choice",
+          "label": "Property (Property mode)",
+          "options": [
+           "All Animated Properties",
+           "Position",
+           "Scale",
+           "Rotation",
+           "Opacity",
+           "Anchor Point",
+           "Effect Properties"
+          ],
+          "default": 0
+         },
+         {
+          "id": "ckPivot",
+          "type": "choice",
+          "label": "Pivot",
+          "options": [
+           "First Key",
+           "Playhead",
+           "Layer In",
+           "Layer Out",
+           "Last Key"
+          ],
+          "default": 0
+         },
+         {
+          "id": "ckR1",
+          "type": "row",
+          "children": [
+           {
+            "id": "ckM5",
+            "type": "button",
+            "label": "-5 f",
+            "onClick": "ckMinus5",
+            "style": "secondary"
+           },
+           {
+            "id": "ckM1",
+            "type": "button",
+            "label": "-1 f",
+            "onClick": "ckMinus1",
+            "style": "secondary"
+           },
+           {
+            "id": "ckP1",
+            "type": "button",
+            "label": "+1 f",
+            "onClick": "ckPlus1",
+            "style": "secondary"
+           },
+           {
+            "id": "ckP5",
+            "type": "button",
+            "label": "+5 f",
+            "onClick": "ckPlus5",
+            "style": "secondary"
+           }
+          ]
+         },
+         {
+          "id": "ckR2",
+          "type": "row",
+          "children": [
+           {
+            "id": "ckFrames",
+            "type": "ruler",
+            "label": "Frames",
+            "default": 10,
+            "unit": "f",
+            "step": 1
+           },
+           {
+            "id": "ckFrB",
+            "type": "button",
+            "label": "Add Frames",
+            "onClick": "ckFrames",
+            "style": "primary"
+           }
+          ]
+         },
+         {
+          "id": "ckR3",
+          "type": "row",
+          "children": [
+           {
+            "id": "ckPct",
+            "type": "ruler",
+            "label": "Percent",
+            "default": 120,
+            "unit": "%",
+            "step": 1,
+            "min": 1
+           },
+           {
+            "id": "ckPcB",
+            "type": "button",
+            "label": "Scale",
+            "onClick": "ckPercent",
+            "style": "primary"
+           }
+          ]
+         },
+         {
+          "id": "ckR4",
+          "type": "row",
+          "children": [
+           {
+            "id": "ckFitFrames",
+            "type": "ruler",
+            "label": "Total length",
+            "default": 30,
+            "unit": "f",
+            "step": 1,
+            "min": 1
+           },
+           {
+            "id": "ckFitB",
+            "type": "button",
+            "label": "Fit",
+            "onClick": "ckFitTo",
+            "style": "secondary"
+           }
+          ]
+         },
+         {
+          "id": "ckHelp1",
+          "type": "label",
+          "text": "Easing is kept: speeds are rescaled so curves keep their shape."
+         }
+        ]
+       },
+       {
+        "id": "ckTabSync",
+        "type": "section",
+        "title": "Sync",
+        "collapsed": false,
+        "children": [
+         {
+          "id": "ckSync",
+          "type": "choice",
+          "label": "Link Mode",
+          "options": [
+           "Lock In (keys follow the in point)",
+           "Lock Out (keys follow the out point)",
+           "Stretch (keys scale with the duration)",
+           "Protect (intro follows in, outro follows out)"
+          ],
+          "default": 2
+         },
+         {
+          "id": "ckR5",
+          "type": "row",
+          "children": [
+           {
+            "id": "ckLinkB",
+            "type": "button",
+            "label": "Link Selected",
+            "onClick": "ckLink",
+            "style": "primary"
+           },
+           {
+            "id": "ckUnB",
+            "type": "button",
+            "label": "Unlink",
+            "onClick": "ckUnlink",
+            "style": "secondary"
+           }
+          ]
+         },
+         {
+          "id": "ckR6",
+          "type": "row",
+          "children": [
+           {
+            "id": "ckInB",
+            "type": "button",
+            "label": "In To Playhead",
+            "onClick": "ckInHere",
+            "style": "secondary"
+           },
+           {
+            "id": "ckOutB",
+            "type": "button",
+            "label": "Out To Playhead",
+            "onClick": "ckOutHere",
+            "style": "secondary"
+           }
+          ]
+         },
+         {
+          "id": "ckSyncB",
+          "type": "button",
+          "label": "Sync After Trimming",
+          "onClick": "ckSync",
+          "style": "primary"
+         },
+         {
+          "id": "ckLinks",
+          "type": "list",
+          "label": "Linked Layers",
+          "items": [],
+          "onSelect": "ckPickLink"
+         },
+         {
+          "id": "ckHelp2",
+          "type": "label",
+          "text": "Trim linked layers anywhere, then tap Sync; the trim buttons here sync at once."
+         }
+        ]
+       }
+      ]
+     }
+    ]
+   }
+  ],
+  "actions": [
+   {
+    "id": "ckOpen",
+    "title": "ChronoKeys",
+    "placement": "editor.menu",
+    "panel": "ckMain"
+   },
+   {
+    "id": "ckBarA",
+    "title": "ChronoKeys",
+    "placement": "layer.toolbar",
+    "icon": "clock",
+    "panel": "ckMain"
+   }
+  ]
+ },
+ "category": "Animation Timing"
+}

@@ -1,0 +1,1983 @@
+{
+ "aureaPlugin": 3.2,
+ "id": "community.anfx.soft-body-2",
+ "version": "2.0.0",
+ "author": "aurea-plugins (independent implementation)",
+ "name": {
+  "en": "Soft Body 2",
+  "pt-BR": "Soft Body 2"
+ },
+ "description": {
+  "en": "Soft-body jelly simulation: pressure, stiffness, gravity, bounce, colliders, impact squash and wobble, rendered from the layer shape. Independent counterpart of the Soft Body tool \"Soft Body 2\" for AUREA, written from scratch. Not affiliated with or endorsed by Soft Body.",
+  "pt-BR": "Soft-body jelly simulation: pressure, stiffness, gravity, bounce, colliders, impact squash and wobble, rendered from the layer shape. Equivalente independente da ferramenta \"Soft Body 2\" (Soft Body) para o AUREA, escrito do zero. Sem vinculo com Soft Body."
+ },
+ "category": "Animation Simulation",
+ "kind": "shader",
+ "params": [
+  {
+   "id": "engine",
+   "type": "enum",
+   "label": "Engine",
+   "options": [
+    "Quick (no simulation)",
+    "Advance (physics)"
+   ],
+   "default": 1
+  },
+  {
+   "id": "bodyCenter",
+   "type": "point",
+   "label": "Body Center (artwork at rest)",
+   "default": [
+    0.5,
+    0.45
+   ]
+  },
+  {
+   "id": "bodyW",
+   "type": "float",
+   "label": "Body Width (% of height)",
+   "default": 34,
+   "min": 1,
+   "max": 400
+  },
+  {
+   "id": "bodyH",
+   "type": "float",
+   "label": "Body Height (% of height)",
+   "default": 34,
+   "min": 1,
+   "max": 400
+  },
+  {
+   "id": "bodyShape",
+   "type": "enum",
+   "label": "Body Shape",
+   "options": [
+    "Ellipse",
+    "Rounded Box"
+   ],
+   "default": 0
+  },
+  {
+   "id": "roundness",
+   "type": "float",
+   "label": "Corner Roundness (%)",
+   "default": 40,
+   "min": 0,
+   "max": 100
+  },
+  {
+   "id": "outsideMode",
+   "type": "bool",
+   "label": "Bend Pixels Outside the Body",
+   "default": true
+  },
+  {
+   "id": "startPos",
+   "type": "point",
+   "label": "Start Position",
+   "default": [
+    0.5,
+    0.3
+   ],
+   "visible_if": {
+    "param": "engine",
+    "equals": 1
+   }
+  },
+  {
+   "id": "startRot",
+   "type": "angle",
+   "label": "Start Rotation",
+   "default": 0,
+   "min": -360,
+   "max": 360,
+   "visible_if": {
+    "param": "engine",
+    "equals": 1
+   }
+  },
+  {
+   "id": "startSpeed",
+   "type": "float",
+   "label": "Start Speed (% of height / s)",
+   "default": 0,
+   "min": 0,
+   "max": 2000,
+   "visible_if": {
+    "param": "engine",
+    "equals": 1
+   }
+  },
+  {
+   "id": "startDir",
+   "type": "angle",
+   "label": "Start Direction (0 = down)",
+   "default": 0,
+   "min": -360,
+   "max": 360,
+   "visible_if": {
+    "param": "engine",
+    "equals": 1
+   }
+  },
+  {
+   "id": "startSpin",
+   "type": "angle",
+   "label": "Start Spin (per s)",
+   "default": 0,
+   "min": -3600,
+   "max": 3600,
+   "visible_if": {
+    "param": "engine",
+    "equals": 1
+   }
+  },
+  {
+   "id": "gravity",
+   "type": "float",
+   "label": "Gravity (% of height / s2)",
+   "default": 300,
+   "min": -3000,
+   "max": 3000,
+   "visible_if": {
+    "param": "engine",
+    "equals": 1
+   }
+  },
+  {
+   "id": "gravityDir",
+   "type": "angle",
+   "label": "Gravity Direction (0 = down)",
+   "default": 0,
+   "min": -360,
+   "max": 360,
+   "visible_if": {
+    "param": "engine",
+    "equals": 1
+   }
+  },
+  {
+   "id": "pressure",
+   "type": "float",
+   "label": "Pressure (volume)",
+   "default": 70,
+   "min": 0,
+   "max": 100,
+   "visible_if": {
+    "param": "engine",
+    "equals": 1
+   }
+  },
+  {
+   "id": "edgeStiff",
+   "type": "float",
+   "label": "Skin Stiffness",
+   "default": 55,
+   "min": 0,
+   "max": 100,
+   "visible_if": {
+    "param": "engine",
+    "equals": 1
+   }
+  },
+  {
+   "id": "shapeStiff",
+   "type": "float",
+   "label": "Shape Memory",
+   "default": 45,
+   "min": 0,
+   "max": 100,
+   "visible_if": {
+    "param": "engine",
+    "equals": 1
+   }
+  },
+  {
+   "id": "damping",
+   "type": "float",
+   "label": "Damping",
+   "default": 25,
+   "min": 0,
+   "max": 100,
+   "visible_if": {
+    "param": "engine",
+    "equals": 1
+   }
+  },
+  {
+   "id": "airDrag",
+   "type": "float",
+   "label": "Air Drag",
+   "default": 5,
+   "min": 0,
+   "max": 100,
+   "visible_if": {
+    "param": "engine",
+    "equals": 1
+   }
+  },
+  {
+   "id": "bounce",
+   "type": "float",
+   "label": "Bounce (%)",
+   "default": 35,
+   "min": 0,
+   "max": 100,
+   "visible_if": {
+    "param": "engine",
+    "equals": 1
+   }
+  },
+  {
+   "id": "friction",
+   "type": "float",
+   "label": "Friction (%)",
+   "default": 40,
+   "min": 0,
+   "max": 100,
+   "visible_if": {
+    "param": "engine",
+    "equals": 1
+   }
+  },
+  {
+   "id": "drive",
+   "type": "enum",
+   "label": "Drive",
+   "options": [
+    "Free",
+    "Follow Point (spring)",
+    "Hold at Point (jiggle)"
+   ],
+   "default": 0,
+   "visible_if": {
+    "param": "engine",
+    "equals": 1
+   }
+  },
+  {
+   "id": "followPt",
+   "type": "point",
+   "label": "Follow / Hold Point",
+   "default": [
+    0.5,
+    0.45
+   ],
+   "visible_if": {
+    "param": "engine",
+    "equals": 1
+   }
+  },
+  {
+   "id": "followStrength",
+   "type": "float",
+   "label": "Follow Strength",
+   "default": 40,
+   "min": 0,
+   "max": 100,
+   "visible_if": {
+    "param": "engine",
+    "equals": 1
+   }
+  },
+  {
+   "id": "holdSide",
+   "type": "angle",
+   "label": "Held Side (0 = bottom)",
+   "default": 0,
+   "min": -360,
+   "max": 360,
+   "visible_if": {
+    "param": "engine",
+    "equals": 1
+   }
+  },
+  {
+   "id": "holdFocus",
+   "type": "float",
+   "label": "Hold Focus (%)",
+   "default": 60,
+   "min": 0,
+   "max": 100,
+   "visible_if": {
+    "param": "engine",
+    "equals": 1
+   }
+  },
+  {
+   "id": "wobble",
+   "type": "float",
+   "label": "Auto Wobble",
+   "default": 0,
+   "min": 0,
+   "max": 100,
+   "visible_if": {
+    "param": "engine",
+    "equals": 1
+   }
+  },
+  {
+   "id": "wobbleFreq",
+   "type": "float",
+   "label": "Wobble Frequency (Hz)",
+   "default": 1.5,
+   "min": 0,
+   "max": 20,
+   "visible_if": {
+    "param": "engine",
+    "equals": 1
+   }
+  },
+  {
+   "id": "wobbleModes",
+   "type": "float",
+   "label": "Wobble Lobes",
+   "default": 3,
+   "min": 1,
+   "max": 8,
+   "visible_if": {
+    "param": "engine",
+    "equals": 1
+   }
+  },
+  {
+   "id": "floorOn",
+   "type": "bool",
+   "label": "Floor",
+   "default": true,
+   "visible_if": {
+    "param": "engine",
+    "equals": 1
+   }
+  },
+  {
+   "id": "floorY",
+   "type": "float",
+   "label": "Floor Height (% from top)",
+   "default": 92,
+   "min": -100,
+   "max": 300,
+   "visible_if": {
+    "param": "engine",
+    "equals": 1
+   }
+  },
+  {
+   "id": "ceilOn",
+   "type": "bool",
+   "label": "Ceiling",
+   "default": false,
+   "visible_if": {
+    "param": "engine",
+    "equals": 1
+   }
+  },
+  {
+   "id": "ceilY",
+   "type": "float",
+   "label": "Ceiling Height (% from top)",
+   "default": 2,
+   "min": -100,
+   "max": 300,
+   "visible_if": {
+    "param": "engine",
+    "equals": 1
+   }
+  },
+  {
+   "id": "wallsOn",
+   "type": "bool",
+   "label": "Walls",
+   "default": false,
+   "visible_if": {
+    "param": "engine",
+    "equals": 1
+   }
+  },
+  {
+   "id": "wallL",
+   "type": "float",
+   "label": "Left Wall (%)",
+   "default": 2,
+   "min": -100,
+   "max": 300,
+   "visible_if": {
+    "param": "engine",
+    "equals": 1
+   }
+  },
+  {
+   "id": "wallR",
+   "type": "float",
+   "label": "Right Wall (%)",
+   "default": 98,
+   "min": -100,
+   "max": 300,
+   "visible_if": {
+    "param": "engine",
+    "equals": 1
+   }
+  },
+  {
+   "id": "c1Type",
+   "type": "enum",
+   "label": "Collider 1",
+   "options": [
+    "None",
+    "Circle",
+    "Box"
+   ],
+   "default": 0,
+   "visible_if": {
+    "param": "engine",
+    "equals": 1
+   }
+  },
+  {
+   "id": "c1Pos",
+   "type": "point",
+   "label": "Collider 1 Position",
+   "default": [
+    0.3,
+    0.75
+   ],
+   "visible_if": {
+    "param": "engine",
+    "equals": 1
+   }
+  },
+  {
+   "id": "c1W",
+   "type": "float",
+   "label": "Collider 1 Width / Diameter (% of height)",
+   "default": 20,
+   "min": 0.5,
+   "max": 400,
+   "visible_if": {
+    "param": "engine",
+    "equals": 1
+   }
+  },
+  {
+   "id": "c1H",
+   "type": "float",
+   "label": "Collider 1 Height (% of height)",
+   "default": 20,
+   "min": 0.5,
+   "max": 400,
+   "visible_if": {
+    "param": "engine",
+    "equals": 1
+   }
+  },
+  {
+   "id": "c1Rot",
+   "type": "angle",
+   "label": "Collider 1 Rotation",
+   "default": 0,
+   "min": -360,
+   "max": 360,
+   "visible_if": {
+    "param": "engine",
+    "equals": 1
+   }
+  },
+  {
+   "id": "c2Type",
+   "type": "enum",
+   "label": "Collider 2",
+   "options": [
+    "None",
+    "Circle",
+    "Box"
+   ],
+   "default": 0,
+   "visible_if": {
+    "param": "engine",
+    "equals": 1
+   }
+  },
+  {
+   "id": "c2Pos",
+   "type": "point",
+   "label": "Collider 2 Position",
+   "default": [
+    0.7,
+    0.7
+   ],
+   "visible_if": {
+    "param": "engine",
+    "equals": 1
+   }
+  },
+  {
+   "id": "c2W",
+   "type": "float",
+   "label": "Collider 2 Width / Diameter (% of height)",
+   "default": 30,
+   "min": 0.5,
+   "max": 400,
+   "visible_if": {
+    "param": "engine",
+    "equals": 1
+   }
+  },
+  {
+   "id": "c2H",
+   "type": "float",
+   "label": "Collider 2 Height (% of height)",
+   "default": 6,
+   "min": 0.5,
+   "max": 400,
+   "visible_if": {
+    "param": "engine",
+    "equals": 1
+   }
+  },
+  {
+   "id": "c2Rot",
+   "type": "angle",
+   "label": "Collider 2 Rotation",
+   "default": 0,
+   "min": -360,
+   "max": 360,
+   "visible_if": {
+    "param": "engine",
+    "equals": 1
+   }
+  },
+  {
+   "id": "c3Type",
+   "type": "enum",
+   "label": "Collider 3",
+   "options": [
+    "None",
+    "Circle",
+    "Box"
+   ],
+   "default": 0,
+   "visible_if": {
+    "param": "engine",
+    "equals": 1
+   }
+  },
+  {
+   "id": "c3Pos",
+   "type": "point",
+   "label": "Collider 3 Position",
+   "default": [
+    0.5,
+    0.6
+   ],
+   "visible_if": {
+    "param": "engine",
+    "equals": 1
+   }
+  },
+  {
+   "id": "c3W",
+   "type": "float",
+   "label": "Collider 3 Width / Diameter (% of height)",
+   "default": 12,
+   "min": 0.5,
+   "max": 400,
+   "visible_if": {
+    "param": "engine",
+    "equals": 1
+   }
+  },
+  {
+   "id": "c3H",
+   "type": "float",
+   "label": "Collider 3 Height (% of height)",
+   "default": 12,
+   "min": 0.5,
+   "max": 400,
+   "visible_if": {
+    "param": "engine",
+    "equals": 1
+   }
+  },
+  {
+   "id": "c3Rot",
+   "type": "angle",
+   "label": "Collider 3 Rotation",
+   "default": 0,
+   "min": -360,
+   "max": 360,
+   "visible_if": {
+    "param": "engine",
+    "equals": 1
+   }
+  },
+  {
+   "id": "impactTime",
+   "type": "float",
+   "label": "Impact Time (s)",
+   "default": 0.3,
+   "min": -3600,
+   "max": 3600,
+   "visible_if": {
+    "param": "engine",
+    "equals": 0
+   }
+  },
+  {
+   "id": "impact",
+   "type": "float",
+   "label": "Impact Strength (%)",
+   "default": 60,
+   "min": -200,
+   "max": 200,
+   "visible_if": {
+    "param": "engine",
+    "equals": 0
+   }
+  },
+  {
+   "id": "impactDecay",
+   "type": "float",
+   "label": "Settle Speed",
+   "default": 3.5,
+   "min": 0,
+   "max": 30,
+   "visible_if": {
+    "param": "engine",
+    "equals": 0
+   }
+  },
+  {
+   "id": "quickFreq",
+   "type": "float",
+   "label": "Wobble Frequency (Hz)",
+   "default": 3,
+   "min": 0,
+   "max": 30,
+   "visible_if": {
+    "param": "engine",
+    "equals": 0
+   }
+  },
+  {
+   "id": "squashAxis",
+   "type": "angle",
+   "label": "Squash Axis (0 = vertical)",
+   "default": 0,
+   "min": -360,
+   "max": 360,
+   "visible_if": {
+    "param": "engine",
+    "equals": 0
+   }
+  },
+  {
+   "id": "squashAnchor",
+   "type": "enum",
+   "label": "Squash Anchor",
+   "options": [
+    "Center",
+    "Bottom of Axis"
+   ],
+   "default": 1,
+   "visible_if": {
+    "param": "engine",
+    "equals": 0
+   }
+  },
+  {
+   "id": "modeMix",
+   "type": "float",
+   "label": "Lobe Wobble (%)",
+   "default": 50,
+   "min": 0,
+   "max": 200,
+   "visible_if": {
+    "param": "engine",
+    "equals": 0
+   }
+  },
+  {
+   "id": "idleWobble",
+   "type": "float",
+   "label": "Idle Jiggle (%)",
+   "default": 0,
+   "min": 0,
+   "max": 100,
+   "visible_if": {
+    "param": "engine",
+    "equals": 0
+   }
+  },
+  {
+   "id": "showSim",
+   "type": "bool",
+   "label": "Show Body and Colliders",
+   "default": false
+  },
+  {
+   "id": "layerAspect",
+   "type": "float",
+   "label": "Layer Aspect (width / height)",
+   "default": 1.7778,
+   "min": 0.05,
+   "max": 20
+  }
+ ],
+ "presets": [
+  {
+   "id": "default",
+   "name": "Default",
+   "set": {
+    "engine": 1,
+    "bodyCenter": [
+     0.5,
+     0.45
+    ],
+    "bodyW": 34,
+    "bodyH": 34,
+    "bodyShape": 0,
+    "roundness": 40,
+    "outsideMode": true,
+    "startPos": [
+     0.5,
+     0.3
+    ],
+    "startRot": 0,
+    "startSpeed": 0,
+    "startDir": 0,
+    "startSpin": 0,
+    "gravity": 300,
+    "gravityDir": 0,
+    "pressure": 70,
+    "edgeStiff": 55,
+    "shapeStiff": 45,
+    "damping": 25,
+    "airDrag": 5,
+    "bounce": 35,
+    "friction": 40,
+    "drive": 0,
+    "followPt": [
+     0.5,
+     0.45
+    ],
+    "followStrength": 40,
+    "holdSide": 0,
+    "holdFocus": 60,
+    "wobble": 0,
+    "wobbleFreq": 1.5,
+    "wobbleModes": 3,
+    "floorOn": true,
+    "floorY": 92,
+    "ceilOn": false,
+    "ceilY": 2,
+    "wallsOn": false,
+    "wallL": 2,
+    "wallR": 98,
+    "c1Type": 0,
+    "c1Pos": [
+     0.3,
+     0.75
+    ],
+    "c1W": 20,
+    "c1H": 20,
+    "c1Rot": 0,
+    "c2Type": 0,
+    "c2Pos": [
+     0.7,
+     0.7
+    ],
+    "c2W": 30,
+    "c2H": 6,
+    "c2Rot": 0,
+    "c3Type": 0,
+    "c3Pos": [
+     0.5,
+     0.6
+    ],
+    "c3W": 12,
+    "c3H": 12,
+    "c3Rot": 0,
+    "impactTime": 0.3,
+    "impact": 60,
+    "impactDecay": 3.5,
+    "quickFreq": 3,
+    "squashAxis": 0,
+    "squashAnchor": 1,
+    "modeMix": 50,
+    "idleWobble": 0,
+    "showSim": false,
+    "layerAspect": 1.7778
+   }
+  },
+  {
+   "id": "jelly-drop",
+   "name": "Jelly Drop",
+   "set": {
+    "engine": 1,
+    "bodyCenter": [
+     0.5,
+     0.45
+    ],
+    "bodyW": 34,
+    "bodyH": 34,
+    "bodyShape": 0,
+    "roundness": 40,
+    "outsideMode": true,
+    "startPos": [
+     0.5,
+     0.3
+    ],
+    "startRot": 0,
+    "startSpeed": 0,
+    "startDir": 0,
+    "startSpin": 0,
+    "gravity": 160,
+    "gravityDir": 0,
+    "pressure": 40,
+    "edgeStiff": 55,
+    "shapeStiff": 45,
+    "damping": 25,
+    "airDrag": 5,
+    "bounce": 35,
+    "friction": 40,
+    "drive": 0,
+    "followPt": [
+     0.5,
+     0.45
+    ],
+    "followStrength": 40,
+    "holdSide": 0,
+    "holdFocus": 60,
+    "wobble": 80,
+    "wobbleFreq": 1.5,
+    "wobbleModes": 3,
+    "floorOn": true,
+    "floorY": 92,
+    "ceilOn": false,
+    "ceilY": 2,
+    "wallsOn": false,
+    "wallL": 2,
+    "wallR": 98,
+    "c1Type": 0,
+    "c1Pos": [
+     0.3,
+     0.75
+    ],
+    "c1W": 20,
+    "c1H": 20,
+    "c1Rot": 0,
+    "c2Type": 0,
+    "c2Pos": [
+     0.7,
+     0.7
+    ],
+    "c2W": 30,
+    "c2H": 6,
+    "c2Rot": 0,
+    "c3Type": 0,
+    "c3Pos": [
+     0.5,
+     0.6
+    ],
+    "c3W": 12,
+    "c3H": 12,
+    "c3Rot": 0,
+    "impactTime": 0.3,
+    "impact": 60,
+    "impactDecay": 3.5,
+    "quickFreq": 3,
+    "squashAxis": 0,
+    "squashAnchor": 1,
+    "modeMix": 50,
+    "idleWobble": 0,
+    "showSim": false,
+    "layerAspect": 1.7778
+   }
+  },
+  {
+   "id": "bouncy-ball",
+   "name": "Bouncy Ball",
+   "set": {
+    "engine": 1,
+    "bodyCenter": [
+     0.5,
+     0.45
+    ],
+    "bodyW": 34,
+    "bodyH": 34,
+    "bodyShape": 0,
+    "roundness": 40,
+    "outsideMode": true,
+    "startPos": [
+     0.5,
+     0.3
+    ],
+    "startRot": 0,
+    "startSpeed": 0,
+    "startDir": 0,
+    "startSpin": 0,
+    "gravity": 140,
+    "gravityDir": 0,
+    "pressure": 80,
+    "edgeStiff": 55,
+    "shapeStiff": 45,
+    "damping": 25,
+    "airDrag": 5,
+    "bounce": 85,
+    "friction": 40,
+    "drive": 0,
+    "followPt": [
+     0.5,
+     0.45
+    ],
+    "followStrength": 40,
+    "holdSide": 0,
+    "holdFocus": 60,
+    "wobble": 0,
+    "wobbleFreq": 1.5,
+    "wobbleModes": 3,
+    "floorOn": true,
+    "floorY": 92,
+    "ceilOn": false,
+    "ceilY": 2,
+    "wallsOn": false,
+    "wallL": 2,
+    "wallR": 98,
+    "c1Type": 0,
+    "c1Pos": [
+     0.3,
+     0.75
+    ],
+    "c1W": 20,
+    "c1H": 20,
+    "c1Rot": 0,
+    "c2Type": 0,
+    "c2Pos": [
+     0.7,
+     0.7
+    ],
+    "c2W": 30,
+    "c2H": 6,
+    "c2Rot": 0,
+    "c3Type": 0,
+    "c3Pos": [
+     0.5,
+     0.6
+    ],
+    "c3W": 12,
+    "c3H": 12,
+    "c3Rot": 0,
+    "impactTime": 0.3,
+    "impact": 60,
+    "impactDecay": 3.5,
+    "quickFreq": 3,
+    "squashAxis": 0,
+    "squashAnchor": 1,
+    "modeMix": 50,
+    "idleWobble": 0,
+    "showSim": false,
+    "layerAspect": 1.7778
+   }
+  },
+  {
+   "id": "slow-squish",
+   "name": "Slow Squish",
+   "set": {
+    "engine": 1,
+    "bodyCenter": [
+     0.5,
+     0.45
+    ],
+    "bodyW": 34,
+    "bodyH": 34,
+    "bodyShape": 0,
+    "roundness": 40,
+    "outsideMode": true,
+    "startPos": [
+     0.5,
+     0.3
+    ],
+    "startRot": 0,
+    "startSpeed": 0,
+    "startDir": 0,
+    "startSpin": 0,
+    "gravity": 60,
+    "gravityDir": 0,
+    "pressure": 70,
+    "edgeStiff": 55,
+    "shapeStiff": 45,
+    "damping": 55,
+    "airDrag": 5,
+    "bounce": 35,
+    "friction": 40,
+    "drive": 0,
+    "followPt": [
+     0.5,
+     0.45
+    ],
+    "followStrength": 40,
+    "holdSide": 0,
+    "holdFocus": 60,
+    "wobble": 0,
+    "wobbleFreq": 1.2,
+    "wobbleModes": 3,
+    "floorOn": true,
+    "floorY": 92,
+    "ceilOn": false,
+    "ceilY": 2,
+    "wallsOn": false,
+    "wallL": 2,
+    "wallR": 98,
+    "c1Type": 0,
+    "c1Pos": [
+     0.3,
+     0.75
+    ],
+    "c1W": 20,
+    "c1H": 20,
+    "c1Rot": 0,
+    "c2Type": 0,
+    "c2Pos": [
+     0.7,
+     0.7
+    ],
+    "c2W": 30,
+    "c2H": 6,
+    "c2Rot": 0,
+    "c3Type": 0,
+    "c3Pos": [
+     0.5,
+     0.6
+    ],
+    "c3W": 12,
+    "c3H": 12,
+    "c3Rot": 0,
+    "impactTime": 0.3,
+    "impact": 60,
+    "impactDecay": 3.5,
+    "quickFreq": 3,
+    "squashAxis": 0,
+    "squashAnchor": 1,
+    "modeMix": 50,
+    "idleWobble": 0,
+    "showSim": false,
+    "layerAspect": 1.7778
+   }
+  },
+  {
+   "id": "stiff-rubber",
+   "name": "Stiff Rubber",
+   "set": {
+    "engine": 1,
+    "bodyCenter": [
+     0.5,
+     0.45
+    ],
+    "bodyW": 34,
+    "bodyH": 34,
+    "bodyShape": 0,
+    "roundness": 40,
+    "outsideMode": true,
+    "startPos": [
+     0.5,
+     0.3
+    ],
+    "startRot": 0,
+    "startSpeed": 0,
+    "startDir": 0,
+    "startSpin": 0,
+    "gravity": 300,
+    "gravityDir": 0,
+    "pressure": 70,
+    "edgeStiff": 85,
+    "shapeStiff": 80,
+    "damping": 25,
+    "airDrag": 5,
+    "bounce": 35,
+    "friction": 40,
+    "drive": 0,
+    "followPt": [
+     0.5,
+     0.45
+    ],
+    "followStrength": 40,
+    "holdSide": 0,
+    "holdFocus": 60,
+    "wobble": 25,
+    "wobbleFreq": 1.5,
+    "wobbleModes": 3,
+    "floorOn": true,
+    "floorY": 92,
+    "ceilOn": false,
+    "ceilY": 2,
+    "wallsOn": false,
+    "wallL": 2,
+    "wallR": 98,
+    "c1Type": 0,
+    "c1Pos": [
+     0.3,
+     0.75
+    ],
+    "c1W": 20,
+    "c1H": 20,
+    "c1Rot": 0,
+    "c2Type": 0,
+    "c2Pos": [
+     0.7,
+     0.7
+    ],
+    "c2W": 30,
+    "c2H": 6,
+    "c2Rot": 0,
+    "c3Type": 0,
+    "c3Pos": [
+     0.5,
+     0.6
+    ],
+    "c3W": 12,
+    "c3H": 12,
+    "c3Rot": 0,
+    "impactTime": 0.3,
+    "impact": 60,
+    "impactDecay": 3.5,
+    "quickFreq": 3,
+    "squashAxis": 0,
+    "squashAnchor": 1,
+    "modeMix": 50,
+    "idleWobble": 0,
+    "showSim": false,
+    "layerAspect": 1.7778
+   }
+  },
+  {
+   "id": "water-balloon",
+   "name": "Water Balloon",
+   "set": {
+    "engine": 1,
+    "bodyCenter": [
+     0.5,
+     0.45
+    ],
+    "bodyW": 34,
+    "bodyH": 34,
+    "bodyShape": 0,
+    "roundness": 40,
+    "outsideMode": true,
+    "startPos": [
+     0.5,
+     0.3
+    ],
+    "startRot": 0,
+    "startSpeed": 0,
+    "startDir": 0,
+    "startSpin": 0,
+    "gravity": 300,
+    "gravityDir": 0,
+    "pressure": 25,
+    "edgeStiff": 55,
+    "shapeStiff": 45,
+    "damping": 25,
+    "airDrag": 5,
+    "bounce": 35,
+    "friction": 40,
+    "drive": 0,
+    "followPt": [
+     0.5,
+     0.45
+    ],
+    "followStrength": 40,
+    "holdSide": 0,
+    "holdFocus": 60,
+    "wobble": 95,
+    "wobbleFreq": 1.5,
+    "wobbleModes": 3,
+    "floorOn": true,
+    "floorY": 92,
+    "ceilOn": false,
+    "ceilY": 2,
+    "wallsOn": false,
+    "wallL": 2,
+    "wallR": 98,
+    "c1Type": 0,
+    "c1Pos": [
+     0.3,
+     0.75
+    ],
+    "c1W": 20,
+    "c1H": 20,
+    "c1Rot": 0,
+    "c2Type": 0,
+    "c2Pos": [
+     0.7,
+     0.7
+    ],
+    "c2W": 30,
+    "c2H": 6,
+    "c2Rot": 0,
+    "c3Type": 0,
+    "c3Pos": [
+     0.5,
+     0.6
+    ],
+    "c3W": 12,
+    "c3H": 12,
+    "c3Rot": 0,
+    "impactTime": 0.3,
+    "impact": 60,
+    "impactDecay": 3.5,
+    "quickFreq": 3,
+    "squashAxis": 0,
+    "squashAnchor": 1,
+    "modeMix": 50,
+    "idleWobble": 40,
+    "showSim": false,
+    "layerAspect": 1.7778
+   }
+  },
+  {
+   "id": "zero-gravity",
+   "name": "Zero Gravity",
+   "set": {
+    "engine": 1,
+    "bodyCenter": [
+     0.5,
+     0.45
+    ],
+    "bodyW": 34,
+    "bodyH": 34,
+    "bodyShape": 0,
+    "roundness": 40,
+    "outsideMode": true,
+    "startPos": [
+     0.5,
+     0.3
+    ],
+    "startRot": 0,
+    "startSpeed": 60,
+    "startDir": 0,
+    "startSpin": 0,
+    "gravity": 0,
+    "gravityDir": 0,
+    "pressure": 70,
+    "edgeStiff": 55,
+    "shapeStiff": 45,
+    "damping": 25,
+    "airDrag": 5,
+    "bounce": 35,
+    "friction": 40,
+    "drive": 0,
+    "followPt": [
+     0.5,
+     0.45
+    ],
+    "followStrength": 40,
+    "holdSide": 0,
+    "holdFocus": 60,
+    "wobble": 0,
+    "wobbleFreq": 1.5,
+    "wobbleModes": 3,
+    "floorOn": true,
+    "floorY": 92,
+    "ceilOn": false,
+    "ceilY": 2,
+    "wallsOn": false,
+    "wallL": 2,
+    "wallR": 98,
+    "c1Type": 0,
+    "c1Pos": [
+     0.3,
+     0.75
+    ],
+    "c1W": 20,
+    "c1H": 20,
+    "c1Rot": 0,
+    "c2Type": 0,
+    "c2Pos": [
+     0.7,
+     0.7
+    ],
+    "c2W": 30,
+    "c2H": 6,
+    "c2Rot": 0,
+    "c3Type": 0,
+    "c3Pos": [
+     0.5,
+     0.6
+    ],
+    "c3W": 12,
+    "c3H": 12,
+    "c3Rot": 0,
+    "impactTime": 0.3,
+    "impact": 60,
+    "impactDecay": 3.5,
+    "quickFreq": 3,
+    "squashAxis": 0,
+    "squashAnchor": 1,
+    "modeMix": 50,
+    "idleWobble": 50,
+    "showSim": false,
+    "layerAspect": 1.7778
+   }
+  },
+  {
+   "id": "floor-slam",
+   "name": "Floor Slam",
+   "set": {
+    "engine": 1,
+    "bodyCenter": [
+     0.5,
+     0.45
+    ],
+    "bodyW": 34,
+    "bodyH": 34,
+    "bodyShape": 0,
+    "roundness": 40,
+    "outsideMode": true,
+    "startPos": [
+     0.5,
+     0.3
+    ],
+    "startRot": 0,
+    "startSpeed": 0,
+    "startDir": 0,
+    "startSpin": 0,
+    "gravity": 200,
+    "gravityDir": 0,
+    "pressure": 70,
+    "edgeStiff": 55,
+    "shapeStiff": 45,
+    "damping": 25,
+    "airDrag": 5,
+    "bounce": 35,
+    "friction": 40,
+    "drive": 0,
+    "followPt": [
+     0.5,
+     0.45
+    ],
+    "followStrength": 40,
+    "holdSide": 0,
+    "holdFocus": 60,
+    "wobble": 0,
+    "wobbleFreq": 1.5,
+    "wobbleModes": 3,
+    "floorOn": true,
+    "floorY": 92,
+    "ceilOn": false,
+    "ceilY": 2,
+    "wallsOn": false,
+    "wallL": 2,
+    "wallR": 98,
+    "c1Type": 0,
+    "c1Pos": [
+     0.3,
+     0.75
+    ],
+    "c1W": 20,
+    "c1H": 20,
+    "c1Rot": 0,
+    "c2Type": 0,
+    "c2Pos": [
+     0.7,
+     0.7
+    ],
+    "c2W": 30,
+    "c2H": 6,
+    "c2Rot": 0,
+    "c3Type": 0,
+    "c3Pos": [
+     0.5,
+     0.6
+    ],
+    "c3W": 12,
+    "c3H": 12,
+    "c3Rot": 0,
+    "impactTime": 0.6,
+    "impact": 90,
+    "impactDecay": 3.5,
+    "quickFreq": 3,
+    "squashAxis": 0,
+    "squashAnchor": 1,
+    "modeMix": 50,
+    "idleWobble": 0,
+    "showSim": false,
+    "layerAspect": 1.7778
+   }
+  },
+  {
+   "id": "follow-point",
+   "name": "Follow Point",
+   "set": {
+    "engine": 1,
+    "bodyCenter": [
+     0.5,
+     0.45
+    ],
+    "bodyW": 34,
+    "bodyH": 34,
+    "bodyShape": 0,
+    "roundness": 40,
+    "outsideMode": true,
+    "startPos": [
+     0.5,
+     0.3
+    ],
+    "startRot": 0,
+    "startSpeed": 0,
+    "startDir": 0,
+    "startSpin": 0,
+    "gravity": 300,
+    "gravityDir": 0,
+    "pressure": 70,
+    "edgeStiff": 55,
+    "shapeStiff": 45,
+    "damping": 25,
+    "airDrag": 5,
+    "bounce": 35,
+    "friction": 40,
+    "drive": 1,
+    "followPt": [
+     0.5,
+     0.45
+    ],
+    "followStrength": 80,
+    "holdSide": 0,
+    "holdFocus": 60,
+    "wobble": 0,
+    "wobbleFreq": 1.5,
+    "wobbleModes": 3,
+    "floorOn": true,
+    "floorY": 92,
+    "ceilOn": false,
+    "ceilY": 2,
+    "wallsOn": false,
+    "wallL": 2,
+    "wallR": 98,
+    "c1Type": 0,
+    "c1Pos": [
+     0.3,
+     0.75
+    ],
+    "c1W": 20,
+    "c1H": 20,
+    "c1Rot": 0,
+    "c2Type": 0,
+    "c2Pos": [
+     0.7,
+     0.7
+    ],
+    "c2W": 30,
+    "c2H": 6,
+    "c2Rot": 0,
+    "c3Type": 0,
+    "c3Pos": [
+     0.5,
+     0.6
+    ],
+    "c3W": 12,
+    "c3H": 12,
+    "c3Rot": 0,
+    "impactTime": 0.3,
+    "impact": 60,
+    "impactDecay": 3.5,
+    "quickFreq": 3,
+    "squashAxis": 0,
+    "squashAnchor": 1,
+    "modeMix": 50,
+    "idleWobble": 0,
+    "showSim": false,
+    "layerAspect": 1.7778
+   }
+  },
+  {
+   "id": "held-corner",
+   "name": "Held Corner",
+   "set": {
+    "engine": 1,
+    "bodyCenter": [
+     0.5,
+     0.45
+    ],
+    "bodyW": 34,
+    "bodyH": 34,
+    "bodyShape": 0,
+    "roundness": 40,
+    "outsideMode": true,
+    "startPos": [
+     0.5,
+     0.3
+    ],
+    "startRot": 0,
+    "startSpeed": 0,
+    "startDir": 0,
+    "startSpin": 0,
+    "gravity": 150,
+    "gravityDir": 0,
+    "pressure": 70,
+    "edgeStiff": 55,
+    "shapeStiff": 45,
+    "damping": 25,
+    "airDrag": 5,
+    "bounce": 35,
+    "friction": 40,
+    "drive": 0,
+    "followPt": [
+     0.5,
+     0.45
+    ],
+    "followStrength": 40,
+    "holdSide": 1,
+    "holdFocus": 60,
+    "wobble": 0,
+    "wobbleFreq": 1.5,
+    "wobbleModes": 3,
+    "floorOn": true,
+    "floorY": 92,
+    "ceilOn": false,
+    "ceilY": 2,
+    "wallsOn": false,
+    "wallL": 2,
+    "wallR": 98,
+    "c1Type": 0,
+    "c1Pos": [
+     0.3,
+     0.75
+    ],
+    "c1W": 20,
+    "c1H": 20,
+    "c1Rot": 0,
+    "c2Type": 0,
+    "c2Pos": [
+     0.7,
+     0.7
+    ],
+    "c2W": 30,
+    "c2H": 6,
+    "c2Rot": 0,
+    "c3Type": 0,
+    "c3Pos": [
+     0.5,
+     0.6
+    ],
+    "c3W": 12,
+    "c3H": 12,
+    "c3Rot": 0,
+    "impactTime": 0.3,
+    "impact": 60,
+    "impactDecay": 3.5,
+    "quickFreq": 3,
+    "squashAxis": 0,
+    "squashAnchor": 1,
+    "modeMix": 50,
+    "idleWobble": 0,
+    "showSim": false,
+    "layerAspect": 1.7778
+   }
+  },
+  {
+   "id": "box-room",
+   "name": "Box Room",
+   "set": {
+    "engine": 1,
+    "bodyCenter": [
+     0.5,
+     0.45
+    ],
+    "bodyW": 34,
+    "bodyH": 34,
+    "bodyShape": 0,
+    "roundness": 40,
+    "outsideMode": true,
+    "startPos": [
+     0.5,
+     0.3
+    ],
+    "startRot": 0,
+    "startSpeed": 0,
+    "startDir": 0,
+    "startSpin": 0,
+    "gravity": 300,
+    "gravityDir": 0,
+    "pressure": 70,
+    "edgeStiff": 55,
+    "shapeStiff": 45,
+    "damping": 25,
+    "airDrag": 5,
+    "bounce": 70,
+    "friction": 40,
+    "drive": 0,
+    "followPt": [
+     0.5,
+     0.45
+    ],
+    "followStrength": 40,
+    "holdSide": 0,
+    "holdFocus": 60,
+    "wobble": 0,
+    "wobbleFreq": 1.5,
+    "wobbleModes": 3,
+    "floorOn": 1,
+    "floorY": 92,
+    "ceilOn": 1,
+    "ceilY": 2,
+    "wallsOn": 1,
+    "wallL": 2,
+    "wallR": 98,
+    "c1Type": 0,
+    "c1Pos": [
+     0.3,
+     0.75
+    ],
+    "c1W": 20,
+    "c1H": 20,
+    "c1Rot": 0,
+    "c2Type": 0,
+    "c2Pos": [
+     0.7,
+     0.7
+    ],
+    "c2W": 30,
+    "c2H": 6,
+    "c2Rot": 0,
+    "c3Type": 0,
+    "c3Pos": [
+     0.5,
+     0.6
+    ],
+    "c3W": 12,
+    "c3H": 12,
+    "c3Rot": 0,
+    "impactTime": 0.3,
+    "impact": 60,
+    "impactDecay": 3.5,
+    "quickFreq": 3,
+    "squashAxis": 0,
+    "squashAnchor": 1,
+    "modeMix": 50,
+    "idleWobble": 0,
+    "showSim": false,
+    "layerAspect": 1.7778
+   }
+  },
+  {
+   "id": "squash-loop",
+   "name": "Squash Loop",
+   "set": {
+    "engine": 1,
+    "bodyCenter": [
+     0.5,
+     0.45
+    ],
+    "bodyW": 34,
+    "bodyH": 34,
+    "bodyShape": 0,
+    "roundness": 40,
+    "outsideMode": true,
+    "startPos": [
+     0.5,
+     0.3
+    ],
+    "startRot": 0,
+    "startSpeed": 0,
+    "startDir": 0,
+    "startSpin": 0,
+    "gravity": 300,
+    "gravityDir": 0,
+    "pressure": 70,
+    "edgeStiff": 55,
+    "shapeStiff": 45,
+    "damping": 25,
+    "airDrag": 5,
+    "bounce": 35,
+    "friction": 40,
+    "drive": 0,
+    "followPt": [
+     0.5,
+     0.45
+    ],
+    "followStrength": 40,
+    "holdSide": 0,
+    "holdFocus": 60,
+    "wobble": 60,
+    "wobbleFreq": 1.5,
+    "wobbleModes": 3,
+    "floorOn": true,
+    "floorY": 92,
+    "ceilOn": false,
+    "ceilY": 2,
+    "wallsOn": false,
+    "wallL": 2,
+    "wallR": 98,
+    "c1Type": 0,
+    "c1Pos": [
+     0.3,
+     0.75
+    ],
+    "c1W": 20,
+    "c1H": 20,
+    "c1Rot": 0,
+    "c2Type": 0,
+    "c2Pos": [
+     0.7,
+     0.7
+    ],
+    "c2W": 30,
+    "c2H": 6,
+    "c2Rot": 0,
+    "c3Type": 0,
+    "c3Pos": [
+     0.5,
+     0.6
+    ],
+    "c3W": 12,
+    "c3H": 12,
+    "c3Rot": 0,
+    "impactTime": 0.3,
+    "impact": 60,
+    "impactDecay": 3.5,
+    "quickFreq": 2.2,
+    "squashAxis": 1,
+    "squashAnchor": 1,
+    "modeMix": 50,
+    "idleWobble": 0,
+    "showSim": false,
+    "layerAspect": 1.7778
+   }
+  },
+  {
+   "id": "calm-idle",
+   "name": "Calm Idle",
+   "set": {
+    "engine": 1,
+    "bodyCenter": [
+     0.5,
+     0.45
+    ],
+    "bodyW": 34,
+    "bodyH": 34,
+    "bodyShape": 0,
+    "roundness": 40,
+    "outsideMode": true,
+    "startPos": [
+     0.5,
+     0.3
+    ],
+    "startRot": 0,
+    "startSpeed": 0,
+    "startDir": 0,
+    "startSpin": 0,
+    "gravity": 80,
+    "gravityDir": 0,
+    "pressure": 70,
+    "edgeStiff": 55,
+    "shapeStiff": 45,
+    "damping": 25,
+    "airDrag": 5,
+    "bounce": 35,
+    "friction": 40,
+    "drive": 0,
+    "followPt": [
+     0.5,
+     0.45
+    ],
+    "followStrength": 40,
+    "holdSide": 0,
+    "holdFocus": 60,
+    "wobble": 20,
+    "wobbleFreq": 1.5,
+    "wobbleModes": 3,
+    "floorOn": true,
+    "floorY": 92,
+    "ceilOn": false,
+    "ceilY": 2,
+    "wallsOn": false,
+    "wallL": 2,
+    "wallR": 98,
+    "c1Type": 0,
+    "c1Pos": [
+     0.3,
+     0.75
+    ],
+    "c1W": 20,
+    "c1H": 20,
+    "c1Rot": 0,
+    "c2Type": 0,
+    "c2Pos": [
+     0.7,
+     0.7
+    ],
+    "c2W": 30,
+    "c2H": 6,
+    "c2Rot": 0,
+    "c3Type": 0,
+    "c3Pos": [
+     0.5,
+     0.6
+    ],
+    "c3W": 12,
+    "c3H": 12,
+    "c3Rot": 0,
+    "impactTime": 0.3,
+    "impact": 60,
+    "impactDecay": 3.5,
+    "quickFreq": 3,
+    "squashAxis": 0,
+    "squashAnchor": 1,
+    "modeMix": 50,
+    "idleWobble": 25,
+    "showSim": false,
+    "layerAspect": 1.7778
+   }
+  },
+  {
+   "id": "chaos",
+   "name": "Chaos",
+   "set": {
+    "engine": 1,
+    "bodyCenter": [
+     0.5,
+     0.45
+    ],
+    "bodyW": 34,
+    "bodyH": 34,
+    "bodyShape": 0,
+    "roundness": 40,
+    "outsideMode": true,
+    "startPos": [
+     0.5,
+     0.3
+    ],
+    "startRot": 0,
+    "startSpeed": 0,
+    "startDir": 0,
+    "startSpin": 120,
+    "gravity": 180,
+    "gravityDir": 0,
+    "pressure": 70,
+    "edgeStiff": 55,
+    "shapeStiff": 45,
+    "damping": 25,
+    "airDrag": 5,
+    "bounce": 35,
+    "friction": 40,
+    "drive": 0,
+    "followPt": [
+     0.5,
+     0.45
+    ],
+    "followStrength": 40,
+    "holdSide": 0,
+    "holdFocus": 60,
+    "wobble": 100,
+    "wobbleFreq": 1.5,
+    "wobbleModes": 3,
+    "floorOn": true,
+    "floorY": 92,
+    "ceilOn": false,
+    "ceilY": 2,
+    "wallsOn": false,
+    "wallL": 2,
+    "wallR": 98,
+    "c1Type": 0,
+    "c1Pos": [
+     0.3,
+     0.75
+    ],
+    "c1W": 20,
+    "c1H": 20,
+    "c1Rot": 0,
+    "c2Type": 0,
+    "c2Pos": [
+     0.7,
+     0.7
+    ],
+    "c2W": 30,
+    "c2H": 6,
+    "c2Rot": 0,
+    "c3Type": 0,
+    "c3Pos": [
+     0.5,
+     0.6
+    ],
+    "c3W": 12,
+    "c3H": 12,
+    "c3Rot": 0,
+    "impactTime": 0.3,
+    "impact": 70,
+    "impactDecay": 3.5,
+    "quickFreq": 3,
+    "squashAxis": 0,
+    "squashAnchor": 1,
+    "modeMix": 50,
+    "idleWobble": 0,
+    "showSim": false,
+    "layerAspect": 1.7778
+   }
+  }
+ ],
+ "passes": [
+  {
+   "shader": "main.frag"
+  }
+ ],
+ "buffers": [
+  {
+   "name": "sbP",
+   "type": "vec4",
+   "count": 34
+  }
+ ],
+ "compute": {
+  "stepsPerFrame": 4,
+  "checkpointInterval": 15,
+  "resetOnParameterChange": false,
+  "passes": [
+   {
+    "shader": "sim1.comp",
+    "workgroupSize": 64,
+    "elements": 34,
+    "reads": [
+     "sbP"
+    ],
+    "writes": [
+     "sbP"
+    ]
+   },
+   {
+    "shader": "sim2.comp",
+    "workgroupSize": 64,
+    "elements": 34,
+    "reads": [
+     "sbP"
+    ],
+    "writes": [
+     "sbP"
+    ]
+   },
+   {
+    "shader": "sim3.comp",
+    "workgroupSize": 64,
+    "elements": 34,
+    "reads": [
+     "sbP"
+    ],
+    "writes": [
+     "sbP"
+    ]
+   },
+   {
+    "shader": "sim4.comp",
+    "workgroupSize": 64,
+    "elements": 34,
+    "reads": [
+     "sbP"
+    ],
+    "writes": [
+     "sbP"
+    ]
+   }
+  ]
+ }
+}

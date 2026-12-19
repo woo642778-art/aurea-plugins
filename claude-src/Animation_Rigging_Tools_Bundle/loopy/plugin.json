@@ -1,0 +1,297 @@
+{
+ "aureaPlugin": 3.1,
+ "id": "community.anfx.loopy",
+ "version": "2.0.0",
+ "author": "aurea-plugins (independent implementation)",
+ "name": {
+  "en": "Loopy",
+  "pt-BR": "Loopy"
+ },
+ "description": {
+  "en": "Looping made simple: cycle, ping-pong, offset or continue after, before or around the keys, as a live loop expression or baked keys (to the layer end or N cycles, eases kept), and seamless loop generators: wiggle, float, orbit, spin, pendulum, pulse, blink and bounce. Independent counterpart of the After Effects tool \"Loopy\" for AUREA, written from scratch (own shaders, scripts and interface; no code, presets, icons or assets of the original). Not affiliated with or endorsed by its author.",
+  "pt-BR": "Looping made simple: cycle, ping-pong, offset or continue after, before or around the keys, as a live loop expression or baked keys (to the layer end or N cycles, eases kept), and seamless loop generators: wiggle, float, orbit, spin, pendulum, pulse, blink and bounce. Equivalente independente da ferramenta \"Loopy\" do After Effects para o AUREA, escrito do zero (shaders, scripts e interface proprios). Sem vinculo com o autor original."
+ },
+ "kind": "panel",
+ "script": "main.js",
+ "ui": {
+  "panels": [
+   {
+    "id": "lpMain",
+    "title": "Loopy",
+    "icon": "speed",
+    "placement": [
+     "editor.panel"
+    ],
+    "controls": [
+     {
+      "id": "lpTabs",
+      "type": "tabs",
+      "children": [
+       {
+        "id": "lpTabLoop",
+        "type": "section",
+        "title": "Loop Keys",
+        "collapsed": false,
+        "children": [
+         {
+          "id": "lpType",
+          "type": "choice",
+          "label": "Loop Type",
+          "options": [
+           "Cycle",
+           "Ping-Pong",
+           "Offset (accumulate)",
+           "Continue (keep velocity)"
+          ],
+          "default": 0
+         },
+         {
+          "id": "lpSide",
+          "type": "choice",
+          "label": "Where",
+          "options": [
+           "After The Last Key",
+           "Before The First Key",
+           "Both"
+          ],
+          "default": 0
+         },
+         {
+          "id": "lpProp",
+          "type": "choice",
+          "label": "Properties",
+          "options": [
+           "All Animated Properties",
+           "Position",
+           "Scale",
+           "Rotation",
+           "Opacity",
+           "Anchor Point",
+           "Effect Properties"
+          ],
+          "default": 0
+         },
+         {
+          "id": "lpHow",
+          "type": "choice",
+          "label": "Method",
+          "options": [
+           "Live Expression (falls back to keys)",
+           "Bake Keys"
+          ],
+          "default": 0
+         },
+         {
+          "id": "lpR1",
+          "type": "row",
+          "children": [
+           {
+            "id": "lpUntil",
+            "type": "choice",
+            "label": "Bake Until",
+            "options": [
+             "Layer In / Out",
+             "Number Of Cycles"
+            ],
+            "default": 0
+           },
+           {
+            "id": "lpCycles",
+            "type": "ruler",
+            "label": "Cycles",
+            "default": 4,
+            "unit": "",
+            "step": 1,
+            "min": 1,
+            "max": 500
+           }
+          ]
+         },
+         {
+          "id": "lpR2",
+          "type": "row",
+          "children": [
+           {
+            "id": "lpApB",
+            "type": "button",
+            "label": "Loop",
+            "onClick": "lpApply",
+            "style": "primary"
+           },
+           {
+            "id": "lpRmB",
+            "type": "button",
+            "label": "Remove Loop Expressions",
+            "onClick": "lpRemove",
+            "style": "secondary"
+           }
+          ]
+         }
+        ]
+       },
+       {
+        "id": "lpTabGen",
+        "type": "section",
+        "title": "Generate",
+        "collapsed": false,
+        "children": [
+         {
+          "id": "lpGenHelp",
+          "type": "label",
+          "text": "Seamless loops from the playhead: the last key equals the first and the tangents match."
+         },
+         {
+          "id": "lpR3",
+          "type": "row",
+          "children": [
+           {
+            "id": "lpLen",
+            "type": "ruler",
+            "label": "Loop Length",
+            "default": 48,
+            "unit": "f",
+            "step": 1,
+            "min": 2
+           },
+           {
+            "id": "lpGenCycles",
+            "type": "ruler",
+            "label": "Cycles In Loop",
+            "default": 1,
+            "unit": "",
+            "step": 1,
+            "min": 1,
+            "max": 32
+           }
+          ]
+         },
+         {
+          "id": "lpR4",
+          "type": "row",
+          "children": [
+           {
+            "id": "lpAmt",
+            "type": "ruler",
+            "label": "Amount",
+            "default": 40,
+            "unit": "",
+            "step": 1
+           },
+           {
+            "id": "lpSeed",
+            "type": "ruler",
+            "label": "Seed",
+            "default": 1,
+            "unit": "",
+            "step": 1
+           }
+          ]
+         },
+         {
+          "id": "lpWigFreq",
+          "type": "ruler",
+          "label": "Wiggle Points Per Second",
+          "default": 3,
+          "unit": "",
+          "step": 0.5,
+          "min": 0.5
+         },
+         {
+          "id": "lpR5",
+          "type": "row",
+          "children": [
+           {
+            "id": "lpWB",
+            "type": "button",
+            "label": "Wiggle",
+            "onClick": "lpWiggle",
+            "style": "secondary"
+           },
+           {
+            "id": "lpFB",
+            "type": "button",
+            "label": "Float",
+            "onClick": "lpFloat",
+            "style": "secondary"
+           },
+           {
+            "id": "lpOB",
+            "type": "button",
+            "label": "Orbit",
+            "onClick": "lpOrbit",
+            "style": "secondary"
+           }
+          ]
+         },
+         {
+          "id": "lpR6",
+          "type": "row",
+          "children": [
+           {
+            "id": "lpSB",
+            "type": "button",
+            "label": "Spin",
+            "onClick": "lpSpin",
+            "style": "secondary"
+           },
+           {
+            "id": "lpPB",
+            "type": "button",
+            "label": "Pendulum",
+            "onClick": "lpPendulum",
+            "style": "secondary"
+           },
+           {
+            "id": "lpPuB",
+            "type": "button",
+            "label": "Pulse",
+            "onClick": "lpPulse",
+            "style": "secondary"
+           }
+          ]
+         },
+         {
+          "id": "lpR7",
+          "type": "row",
+          "children": [
+           {
+            "id": "lpBlB",
+            "type": "button",
+            "label": "Blink",
+            "onClick": "lpBlink",
+            "style": "secondary"
+           },
+           {
+            "id": "lpBoB",
+            "type": "button",
+            "label": "Bounce",
+            "onClick": "lpBounce",
+            "style": "secondary"
+           }
+          ]
+         }
+        ]
+       }
+      ]
+     }
+    ]
+   }
+  ],
+  "actions": [
+   {
+    "id": "lpOpen",
+    "title": "Loopy",
+    "placement": "editor.menu",
+    "panel": "lpMain"
+   },
+   {
+    "id": "lpBarA",
+    "title": "Loopy",
+    "placement": "layer.toolbar",
+    "icon": "speed",
+    "panel": "lpMain"
+   }
+  ]
+ },
+ "category": "Animation Timing"
+}

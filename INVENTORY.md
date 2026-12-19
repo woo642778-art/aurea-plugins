@@ -92,3 +92,15 @@ Fractal Noise Browser, BeatEdit, Universal Audio, NovelPro.
 
 총 107개. 검증: validate.py 0 errors/0 warnings, GLSL 206/206 패스,
 main.js node --check 전부 통과. 실기 룩 검증 대기 중.
+
+## Claude 전수 재작업 + 누락분 구현 (2026-12-19)
+클로드 478개 감사: 빈 프리셋 126개(설치 거부), 파라미터 중앙값 20,
+프리셋 중앙값 4, CX/GX/SX 등 임의 접두사 이름, 패널 카테고리 없음.
+전부 원본 AE 이름(BCC/S_/Uni./CC/Crates/BAO/Mantra 등)으로 개명,
+50~65 파라미터, 프리셋 14개, 원본 컨트롤 맨 앞, 프로모 기본값으로 재작업
+(claude-src/). 누락분 신규: Sapphire 32, Continuum 30, Red Giant 30,
+DigiEffects/IgnitePro/OLM/Omino 46, 작은 벤더 56, AutoKroma/Mocha/CC Rain·Snow 7.
+중복 이름 4쌍 제거. 총 786개, 번들 39개 원본 벤더명으로 재구성
+(tools/pack_all_v2.py). 검증: pack 786/786, GLSL 1405/1423
+(실패 18은 shader3d 스텁 차이, 3D 스텁으로 검증됨), 빈 프리셋 0, 중복 0.
+잔여 누락(Continuum ~220, Sapphire 208 등)은 docs/research/*missing*.md 참조.
