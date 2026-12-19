@@ -245,8 +245,8 @@ vec4 cxv3_core(vec2 uv) {
     vec2 px = fx_px(uv);
     float t = aurea.time.x * animSpeed;
     vec2 p = px / max(causticScale, 1.0) * 3.0 + vec2(float(seed) * 4.9, float(seed) * 1.7);
-    float c1 = b7_caustic(p, t, octaves);
-    float c2 = b7_caustic(p * 1.63 + 11.0, -t * 0.8, octaves);
+    float c1 = b7_caustic(p, t, octavesN);
+    float c2 = b7_caustic(p * 1.63 + 11.0, -t * 0.8, octavesN);
     float web = c1 + c2 * secondLayer / 100.0;
     web = pow(clamp(web, 0.0, 1.6), 0.6 + sharpness / 45.0);
     web *= exp(-uv.y * depthFade / 60.0);
