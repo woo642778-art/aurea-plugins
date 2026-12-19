@@ -1222,3 +1222,118 @@ function apInfo() {
     var ls = wfSel(1), bs = ls.map(function (l) { return wfBounds(l, apM()); }), u = wfUnion(bs);
     ui.setText("apInfoL", ls.length + " layer(s): x " + u.x0.toFixed(1) + " to " + u.x1.toFixed(1) + ", y " + u.y0.toFixed(1) + " to " + u.y1.toFixed(1) + " (" + (u.x1 - u.x0).toFixed(1) + " x " + (u.y1 - u.y0).toFixed(1) + ")");
 }
+
+// ---- V3 group C additions (own code) ----
+function v3Num(id, d) { var v = Number(ui.get(id)); return isFinite(v) ? v : d; }
+function v3Int(id, d) { return Math.round(v3Num(id, d)); }
+function v3Sel(min, what) { return wfSel(min || 1, what); }
+function v3Status() {
+    var c = wfComp();
+    var s = c.selectedLayers || [];
+    var names = [];
+    for (var i = 0; i < s.length && i < 6; i++) names.push(s[i].name);
+    wfMsg((c.name || "Comp") + ": " + c.width + "x" + c.height + ", " +
+        (Math.round(c.duration * 100) / 100) + " s, playhead " +
+        (Math.round(c.time * 100) / 100) + " s, " + s.length + " selected" +
+        (names.length ? " (" + names.join(", ") + (s.length > 6 ? ", ..." : "") + ")" : ". Select layers to work on."));
+}
+function v3KeyTotal(ls) {
+    var n = 0;
+    ls.forEach(function (l) { wfAllProps(l, true).forEach(function (p) { n += wfKeys(p); }); });
+    return n;
+}
+function v3ShiftKeys(ls, dt, afterPlayhead) {
+    var from = afterPlayhead ? wfComp().time : -1e9, n = 0;
+    ls.forEach(function (l) {
+        wfAllProps(l, true).forEach(function (p) { n += wfShiftKeys(p, from, dt); });
+    });
+    return n;
+}
+function v3DeleteKeys(ls, mode) {
+    // mode: 0 before playhead, 1 after playhead, 2 all
+    var t = wfComp().time, n = 0;
+    ls.forEach(function (l) {
+        wfAllProps(l, true).forEach(function (p) {
+            var list = wfKeyList(p);
+            var keep = list.filter(function (k) {
+                if (mode === 2) return false;
+                return mode === 0 ? k.t >= t - WF_EPS : k.t <= t + WF_EPS;
+            });
+            if (keep.length !== list.length) { wfWriteKeys(p, keep); n += list.length - keep.length; }
+        });
+    });
+    return n;
+}
+function v3Fade(ls, frames, mode) {
+    // mode: 0 in, 1 out, 2 both; opacity keys, existing opacity keys kept outside
+    var f = wfFrame(), dur = Math.max(1, Math.round(frames)) * f, n = 0;
+    ls.forEach(function (l) {
+        var p = wfTProp(l, "opacity");
+        if (!p) return;
+        var cur = Number(wfGet(p));
+        if (!isFinite(cur) || cur <= 0) cur = 100;
+        if (mode === 0 || mode === 2) {
+            p.setValueAtTime(l.inPoint, 0);
+            p.setValueAtTime(Math.min(l.outPoint, l.inPoint + dur), cur);
+        }
+        if (mode === 1 || mode === 2) {
+            p.setValueAtTime(Math.max(l.inPoint, l.outPoint - dur), cur);
+            p.setValueAtTime(l.outPoint, 0);
+        }
+        n++;
+    });
+    return n;
+}
+function v3SelectWhere(pred, label) {
+    var c = wfComp(), n = 0;
+    wfLayers(c).forEach(function (l) {
+        var yes = false;
+        try { yes = !!pred(l); } catch (err) { yes = false; }
+        l.selected = yes;
+        if (yes) n++;
+    });
+    if (!n) throw new Error("No " + label + " in this comp.");
+    wfMsg("Selected " + n + " " + label + ".");
+    return n;
+}
+function v3Markers() {
+    var c = wfComp();
+    if (!c.markers) throw new Error("This version does not list comp markers.");
+    return c.markers.slice().sort(function (a, b) { return a.time - b.time; });
+}
+function v3NeedKeys(ls, what) {
+    if (v3KeyTotal(ls) === 0)
+        throw new Error("No keyframes on the selected layers. Add keys first, then " + what + ".");
+}
+
+function v3ApGrid() {
+    var ls = wfSortByIndex(v3Sel(2, "at least 2 layers for a grid"));
+    var cols = Math.max(1, v3Int("v3ApCols", 3)), gap = Math.max(0, v3Num("v3ApGap", 24));
+    var bs = ls.map(function (l) { return wfBounds(l, 0); });
+    var cellW = 0, cellH = 0;
+    bs.forEach(function (b) { cellW = Math.max(cellW, b.x1 - b.x0); cellH = Math.max(cellH, b.y1 - b.y0); });
+    var x0 = Math.min.apply(null, bs.map(function (b) { return b.x0; }));
+    var y0 = Math.min.apply(null, bs.map(function (b) { return b.y0; }));
+    ls.forEach(function (l, i) {
+        var col = i % cols, row = Math.floor(i / cols);
+        var b = bs[i];
+        wfMoveBy(l, [x0 + col * (cellW + gap) - b.x0, y0 + row * (cellH + gap) - b.y0]);
+    });
+    wfMsg("Arranged " + ls.length + " layers in " + cols + " columns.");
+}
+function v3ApNudgeR() { var ls = v3Sel(1); ls.forEach(function (l) { wfMoveBy(l, [v3Num("v3ApNudge", 10), 0]); }); wfMsg("Nudged " + ls.length + " layers right."); }
+function v3ApNudgeD() { var ls = v3Sel(1); ls.forEach(function (l) { wfMoveBy(l, [0, v3Num("v3ApNudge", 10)]); }); wfMsg("Nudged " + ls.length + " layers down."); }
+function v3ApMatchW() {
+    var ls = v3Sel(2, "a reference layer plus layers to match");
+    var ref = wfBounds(ls[0], 0), refW = ref.x1 - ref.x0;
+    if (refW < 1) throw new Error("Reference layer has no measurable width.");
+    ls.slice(1).forEach(function (l) {
+        var b = wfBounds(l, 0), w = b.x1 - b.x0;
+        if (w < 1) return;
+        var sc = wfTProp(l, "scale"), v = wfGet(sc).slice(), k = refW / w;
+        for (var i = 0; i < v.length; i++) v[i] = Number(v[i]) * k;
+        wfSet(sc, v);
+    });
+    wfMsg("Matched width of " + (ls.length - 1) + " layers to \"" + ls[0].name + "\".");
+}
+
