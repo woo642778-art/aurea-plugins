@@ -113,7 +113,8 @@ float fx_voronoi(vec2 q_p, out vec2 q_id, out float q_edge) {
 
 // ---- Silhouette-node common helpers (own maths) ----
 vec4 hx_finish(vec4 q_col, vec2 q_uv, vec4 q_orig) {
-    vec3 q_rgb = q_col.rgb;
+    // q_col arrives premultiplied when premultOut is on; grade in straight.
+    vec3 q_rgb = premultOut > 0.5 ? fx_straight(q_col).rgb : q_col.rgb;
     if (finGlow > 0.01) {
         vec4 q_bl = fx_blur_src(q_uv, finGlowRad, 12);
         q_rgb += fx_bright(q_bl, 0.35, 0.5).rgb * (finGlow / 100.0);
@@ -139,6 +140,12 @@ vec4 hx_finish(vec4 q_col, vec2 q_uv, vec4 q_orig) {
         q_rgb *= 1.0 - (finVig / 100.0) * smoothstep(0.35, 1.1, length(q_d) * 1.4);
     }
     vec4 q_graded = vec4(max(q_rgb, vec3(0.0)), q_col.a * (finOpacity / 100.0));
+    if (finBlend < 0.5) {
+        // Normal: preserve the keyed alpha (compositing over the original
+        // would resurrect keyed-out pixels). premultOut off = raw straight.
+        vec4 q_out = premultOut > 0.5 ? fx_out(q_graded) : q_graded;
+        return mix(q_orig, q_out, clamp(finMix / 100.0, 0.0, 1.0));
+    }
     vec4 q_comp = fx_composite(q_graded, q_orig, finBlend);
     return mix(q_orig, q_comp, clamp(finMix / 100.0, 0.0, 1.0));
 }
@@ -214,10 +221,13 @@ vec3 hx_despill(vec3 q_rgb, float q_screen, float q_amount, float q_balance,
 vec3 hx_sat(vec3 q_rgb, float q_amt2) {
     return mix(vec3(fx_luma(q_rgb)), q_rgb, q_amt2);
 }
-float hx_hue_dist(float q_h1, float q_h2) {
-    float q_d = abs(fract(q_h1) - fract(q_h2));
-    return min(q_d, 1.0 - q_d) * 360.0;
+float hx_hue_dist(float q_deg1, float q_deg2) {
+    float q_d = abs(mod(q_deg1 - q_deg2 + 180.0, 360.0) - 180.0);
+    return q_d;
 }
+vec2 hx_cbcr(vec3 c){ vec3 s=fx_srgb(max(c,vec3(0.0)));
+  float y=dot(s,vec3(0.299,0.587,0.114));
+  return vec2((s.b-y)*0.564,(s.r-y)*0.713); }
 vec4 hx_view(vec4 q_result, float q_matte, float q_band, vec4 q_orig, float q_view) {
     if (q_view < 0.5) return q_result;
     if (q_view < 1.5) return vec4(vec3(q_matte), 1.0);
@@ -232,11 +242,17 @@ float hx_key_alpha(vec3 rgb) {
     float soft = max(softness / 100.0, 0.001);
     float a = 1.0;
     if (keyType < 0.5) {
-        vec3 d = (rgb - key) * screenGain;
-        float chromaD = length(d - vec3(fx_luma(d))) * chromaWeight / 100.0;
-        float lumaD = abs(fx_luma(d)) * lumaWeight / 100.0;
+        float chromaD = length(hx_cbcr(rgb) - hx_cbcr(key)) * screenGain
+                      * chromaWeight / 100.0 * 1.6;
+        float lumaD = abs(pow(clamp(fx_luma(rgb),0.0,1.0),0.4545)
+                        - pow(clamp(fx_luma(key),0.0,1.0),0.4545))
+                    * screenGain * lumaWeight / 100.0;
         float dist = sqrt(chromaD * chromaD + lumaD * lumaD);
         a = smoothstep(tol, tol + soft, dist);
+        float greyKey = 1.0 - smoothstep(0.02, 0.10, length(hx_cbcr(key)));
+        float aLuma = smoothstep(tol * 0.5, tol * 0.5 + soft + 0.08,
+                                 abs(fx_luma(rgb) - fx_luma(key)));
+        a = mix(a, aLuma, greyKey * lumaKeyAmt / 100.0);
     } else if (keyType < 1.5) {
         float l = fx_luma(rgb);
         float lo = lumaLow / 100.0; float hi = lumaHigh / 100.0;
@@ -288,6 +304,16 @@ vec4 v3_core(vec2 uv) {
         if (edgeShrink > 0.1) a = mix(a, mn, clamp(edgeShrink / 20.0, 0.0, 1.0));
         if (edgeShrink < -0.1) a = mix(a, mx, clamp(-edgeShrink / 20.0, 0.0, 1.0));
         a = mix(a, avg, clamp(edgeBlur / 30.0, 0.0, 0.85));
+        if (edgeBlur > 0.5) {  // second, wider ring = real feather falloff
+            float sum2 = 0.0;
+            for (int i = 0; i < 8; i++) {
+                float ang2 = float(i) * 0.78539816 + 0.39;
+                vec2 suv2 = uv + fx_uv(vec2(cos(ang2), sin(ang2)) * rad * 2.2);
+                vec4 s2 = fx_straight(fx_src(suv2));
+                sum2 += hx_key_alpha(s2.rgb) * s2.a;
+            }
+            a = mix(a, sum2 / 8.0, clamp(edgeBlur / 60.0, 0.0, 0.5));
+        }
         float medianish = clamp(avg * 1.6 - 0.3, 0.0, 1.0);
         a = mix(a, medianish, noiseClean / 100.0 * 0.7);
         a = mix(a, max(a, avg), holeFill / 100.0);
@@ -301,6 +327,21 @@ vec4 v3_core(vec2 uv) {
     a = pow(a, 1.0 / max(matteGamma, 0.05));
     if (garbageThresh > 0.1)
         a *= smoothstep(0.0, garbageThresh / 100.0, a);
+    if (garbageAmt > 0.1) {  // garbage-matte vignette (elliptical, feathered)
+        vec2 gd = (uv - garbageCenter)
+            * vec2(aurea.region.z / max(aurea.region.w, 1.0), 1.0);
+        float gm = 1.0 - smoothstep(garbageSize * 0.005,
+            garbageSize * 0.005 + max(garbageFeather * 0.005, 0.02), length(gd));
+        a *= mix(1.0, gm, garbageAmt / 100.0);
+    }
+    if (temporalMatte > 0.5) {
+        vec4 hist = fx_straight(textureLod(aurea_history, uv, 0.0));
+        if (hist.a > 0.01) {
+            float prevA = hx_key_alpha(hist.rgb) * hist.a;
+            float similar = exp(-length(hist.rgb - rgb) * 6.0);
+            a = mix(a, prevA, temporalMatte / 100.0 * 0.6 * similar);
+        }
+    }
     if (invert > 0.5) a = 1.0 - a;
     a = pow(clamp(a, 0.0, 1.0), 1.0 / max(alphaGamma, 0.05));
     float spill;
@@ -314,6 +355,8 @@ vec4 v3_core(vec2 uv) {
               despillBiasAmt / 100.0);
     fg = hx_sat(fg, fgSatRestore / 100.0) * fgGain;
     float band = a * (1.0 - a) * 4.0;
+    fg = mix(fg, spillReplaceColor.rgb * (0.25 + fx_luma(fg) * 1.4),
+             spillReplaceAmt / 100.0 * band * clamp(spill * 3.0, 0.0, 1.0) * 0.8);
     fg = mix(fg, edgeColor.rgb, edgeColorAmt / 100.0 * band);
     vec4 keyed = premultOut > 0.5 ? vec4(fg * a, a) : vec4(fg, a);
     vec4 result = mix(orig, keyed, mixAmt / 100.0);

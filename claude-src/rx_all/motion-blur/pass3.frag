@@ -304,6 +304,17 @@ vec4 v3_core(vec2 uv) {
         float w = 1.0 + (highlightBoost / 100.0) *
                   pow(fx_luma(ss), 2.0) * 3.0;
         vec3 g = pow(max(ss, vec3(0.0)), vec3(1.0 / max(blurGamma, 0.05)));
+        // B2 gather weighting: taps whose own flow disagrees with the
+        // centre flow (other side of a motion boundary) contribute less,
+        // which keeps foreground streaks from bleeding into background.
+        vec2 flowS = rx_decode_flow(textureLod(fxb,
+            rx_edge_uv(uv + off, edgeMode), 0.0));
+        float flowDev = length(flowS - flow) / max(flen * 0.6, 3.0);
+        w *= mix(1.0, exp(-flowDev * flowDev * 1.6),
+                 clamp(occlusionProtect / 100.0, 0.0, 1.0));
+        // nearer/faster content wins ties along the streak (soft ordering)
+        w *= 1.0 + clamp(length(flowS) - flen, 0.0, 40.0) * 0.004
+                 * clamp(occlusionProtect / 100.0, 0.0, 1.0);
         sum += vec4(g * s.a, s.a) * w;
         wsum += w;
     }

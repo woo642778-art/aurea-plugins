@@ -343,15 +343,19 @@ vec3 ga_map(float q_which, float q_t, vec3 q_src) {
                                   : ga_grad(mapA1.rgb, mapAMidLow.rgb, mapA2.rgb, q_t * 2.0 - 1.0); q_mode = colorizeA; }
     if (q_mode < 0.5) return q_src;
     if (q_mode < 1.5) q_tint = q_w == 1 ? mapB1.rgb : (q_w == 2 ? mapC1.rgb : mapA1.rgb);
-    return q_tint * max(fx_luma(q_src), 0.001) * 2.4;
+    // Preserve emission magnitude (incl. HDR weight), tint by the ramp.
+    return q_tint * fx_luma(q_src) * 1.7 + q_src * 0.25;
 }
 vec4 aurea_main(vec2 q_uv) {
-    float q_s = aurea.region.w / 1080.0;
+    // 8 one-sided streak gathers from the half-res bright-pass: geometric
+    // taps, perpendicular spread widening with distance, two decay layers,
+    // shimmer as angular noise breakup along each streak.
+    float q_s = max(aurea.region.w, 1.0) / 1080.0;
     vec3 q_acc = vec3(0.0);
     float q_phase = radians(shimmerPhase)
-        + (useLoop > 0.5 ? fract(aurea.time.x * 0.25) * 6.2831853
-                         : aurea.time.x * 0.8);
-    // 8 directions x 7 taps; sample back along each streak direction
+        + (useLoop > 0.5 ? fract(aurea.time.x * 0.25 * loopRevolutions) * 6.2831853
+                         : aurea.time.x * shimmerSpeed * 0.01);
+    float q_fall = 0.7 + streakFalloff * 0.045 + streakSharpness * 0.012;
     for (int q_dirI = 0; q_dirI < 8; ++q_dirI) {
         float q_ang = float(q_dirI) * 0.78539816 + streakAngle;
         vec2 q_dir = vec2(sin(q_ang), -cos(q_ang));
@@ -364,36 +368,47 @@ vec4 aurea_main(vec2 q_uv) {
         else if (q_dirI == 5) { q_lenK = lenDownLeft * 0.01; q_map = colormapDownLeft; }
         else if (q_dirI == 6) { q_lenK = lenLeft * 0.01; q_map = colormapLeft; }
         else if (q_dirI == 7) { q_lenK = lenUpLeft * 0.01; q_map = colormapUpLeft; }
-        float q_shim = 1.0;
-        if (shimmerAmount > 0.1) {
-            float q_n = fx_fbm(q_dir * shimmerDetail * 0.12
-                        + vec2(cos(q_phase), sin(q_phase)) * 1.3, 3);
-            q_shim = clamp(1.0 + (q_n - 0.5) * shimmerAmount * 0.02, 0.1, 2.6);
-        }
-        float q_len = streakLength * q_lenK * q_shim * q_s;
+        float q_len = streakLength * q_lenK * q_s;
         vec2 q_perp = vec2(-q_dir.y, q_dir.x);
-        for (int q_i = 0; q_i < 7; ++q_i) {
-            float q_t = (float(q_i) + 0.5) / 7.0;
-            float q_off = pow(q_t, 1.6) * q_len;
-            float q_w = exp(-q_t * (0.8 + streakFalloff * 0.05));
-            // single tap per step (8x7=56 samples); width via perpendicular jitter
-            float q_jit = sin(float(q_i) * 2.39996323 + float(q_dirI)) * streakWidth * q_s * 0.45;
-            vec4 q_c = textureLod(fxa, q_uv - fx_uv(q_dir * q_off + q_perp * q_jit), 0.0);
-            vec3 q_rgb = q_c.rgb * (0.82 + streakWidth * 0.025);
-            q_acc += ga_map(q_map, q_t, q_rgb) * q_w;
+        vec3 q_accS = vec3(0.0); vec3 q_accL = vec3(0.0);
+        float q_wS = 0.0; float q_wL = 0.0;
+        for (int q_i = 0; q_i < 16; ++q_i) {
+            float q_t = (float(q_i) + 0.5) / 16.0;
+            float q_tt = pow(q_t, 1.3);
+            float q_off = q_tt * q_len;
+            float q_spread = streakWidth * q_s * (0.25 + q_tt * 1.1);
+            float q_ax = q_len * 0.04 * (0.35 + q_tt);
+            vec3 q_smp = (textureLod(fxa, q_uv - fx_uv(q_dir * (q_off + q_ax) + q_perp * q_spread), 0.0).rgb
+                        + textureLod(fxa, q_uv - fx_uv(q_dir * (q_off - q_ax) - q_perp * q_spread), 0.0).rgb) * 0.5;
+            float q_shim = 1.0;
+            if (shimmerAmount > 0.1) {
+                float q_n = fx_fbm(q_dir * shimmerDetail * 0.14
+                            + vec2(q_tt * 3.0 - q_phase, float(q_dirI) * 1.7 + seed), 3);
+                q_shim = clamp(1.0 + (q_n - 0.5) * shimmerAmount * 0.035
+                               * (0.5 + shimmerContrast * 0.01), 0.05, 2.8);
+            }
+            vec3 q_col = ga_map(q_map, q_tt, q_smp) * q_shim;
+            float q_ws = exp(-q_tt * q_fall);
+            q_accS += q_col * q_ws; q_wS += q_ws;
+            float q_wl = exp(-q_tt * q_fall * 0.38);
+            q_accL += q_col * q_wl; q_wL += q_wl;
         }
+        q_acc += q_accS / max(q_wS, 1e-4) * 0.85 + q_accL / max(q_wL, 1e-4) * 0.65;
     }
-    q_acc *= boostLight * 0.011;
-    vec4 q_core = fx_blur_tex(fxa, q_uv, 20.0 * coreGlow * 0.01 + 4.0, 20);
-    q_acc += q_core.rgb * coreGlow * 0.012;
-
+    q_acc *= boostLight * 0.0085;
+    // Core glow: multi-radius rings of the bright-pass.
+    vec3 q_core = textureLod(fxa, q_uv, 0.0).rgb * 0.8;
+    for (int q_i = 0; q_i < 8; ++q_i) {
+        float q_a = float(q_i) * 0.78539816;
+        vec2 q_d = vec2(cos(q_a), sin(q_a));
+        q_core += textureLod(fxa, q_uv + fx_uv(q_d * coreSize * q_s * 0.5), 0.0).rgb * 0.35;
+        q_core += textureLod(fxa, q_uv + fx_uv(q_d * coreSize * q_s * 1.4), 0.0).rgb * 0.22;
+    }
+    q_acc += q_core * (coreGlow * 0.006 + glowAmount * 0.0035);
     q_acc = gx_sat(q_acc, colorizeSaturation * 0.01);
-    q_acc *= (0.55 + opacityBoost * 0.0045) * (0.8 + float(qualityLevels) * 0.07)
-           * (1.0 + hdrBoost * 0.004 * smoothstep(0.4, 1.3, fx_luma(q_acc)))
-           * (0.82 + streakSharpness * 0.0036)
-           * (0.9 + shimmerContrast * 0.0018 * sin(aurea.time.x * shimmerSpeed * 0.03 + seed));
-    q_acc += q_core.rgb * glowAmount * 0.006 * exp(-coreSize * 0.004);
-    q_acc *= 1.0 + loopRevolutions * 0.02 * sin(q_phase * loopRevolutions + seed);
-    float q_a = clamp(fx_luma(q_acc) * 1.7, 0.0, 1.0);
+    q_acc *= (0.55 + opacityBoost * 0.0045) * (0.85 + float(qualityLevels) * 0.05)
+           * (1.0 + hdrBoost * 0.006 * smoothstep(0.3, 1.2, fx_luma(q_acc)));
+    q_acc = q_acc / (1.0 + max(q_acc - 0.9, vec3(0.0)) * 0.35);
+    float q_a = clamp(fx_luma(q_acc) * 1.8, 0.0, 1.0);
     return vec4(q_acc, q_a);
 }

@@ -367,21 +367,45 @@ vec4 aurea_main(vec2 q_uv) {
     float q_best = 1e6; float q_bestT = 0.0; vec3 q_bestP = vec3(0.0);
     vec2 q_prev = vec2(0.0); bool q_first = true;
     float q_start = startPath * 0.01; float q_end = endPath * 0.01;
-    for (int q_i = 0; q_i <= 48; ++q_i) {
-        float q_t = float(q_i) / 48.0;
+    // coarse-to-fine path sampling: 64 coarse segments locate the nearest
+    // stretch, then 48 refine segments inside it -> effective path resolution
+    // 1/1536 (32x the old 1/48) for ~112 path evals instead of 1536.
+    for (int q_i = 0; q_i <= 64; ++q_i) {
+        float q_t = float(q_i) / 64.0;
         vec3 q_p3 = ga_path(q_t);
         float q_persp = (camZoom * 0.01) * 1500.0 / max(1500.0 + q_p3.z, 160.0);
         vec2 q_sp = q_center + q_p3.xy * q_s * q_persp;
-        if (!q_first && q_t >= q_start && q_t <= q_end + 0.021) {
+        if (!q_first && q_t >= q_start && q_t <= q_end + 0.016) {
             float q_tt;
             float q_d = ga_seg(q_px, q_prev, q_sp, q_tt);
             if (q_d < q_best) {
                 q_best = q_d;
-                q_bestT = mix(q_t - 1.0 / 48.0, q_t, q_tt);
+                q_bestT = mix(q_t - 1.0 / 64.0, q_t, q_tt);
                 q_bestP = q_p3;
             }
         }
         q_prev = q_sp; q_first = false;
+    }
+    {
+        float q_lo = clamp(q_bestT - 1.0 / 64.0, q_start, q_end);
+        float q_hi = clamp(q_bestT + 1.0 / 64.0, q_start, q_end);
+        vec2 q_rprev = vec2(0.0); bool q_rfirst = true;
+        for (int q_i = 0; q_i <= 48; ++q_i) {
+            float q_t = mix(q_lo, q_hi, float(q_i) / 48.0);
+            vec3 q_p3 = ga_path(q_t);
+            float q_persp = (camZoom * 0.01) * 1500.0 / max(1500.0 + q_p3.z, 160.0);
+            vec2 q_sp = q_center + q_p3.xy * q_s * q_persp;
+            if (!q_rfirst) {
+                float q_tt;
+                float q_d = ga_seg(q_px, q_rprev, q_sp, q_tt);
+                if (q_d < q_best) {
+                    q_best = q_d;
+                    q_bestT = mix(q_t - (q_hi - q_lo) / 48.0, q_t, q_tt);
+                    q_bestP = q_p3;
+                }
+            }
+            q_rprev = q_sp; q_rfirst = false;
+        }
     }
     float q_t = q_bestT;
     float q_taper = 1.0;
@@ -438,6 +462,12 @@ vec4 aurea_main(vec2 q_uv) {
     }
     vec3 q_col = q_albedo * (ambient * 0.01 + diffuse * 0.01 * q_shade
                * (0.55 + 0.45 * q_light));
+    q_col += q_albedo * pow(clamp(q_shade, 0.0, 1.0), 3.0) * 0.4;  // hot core
+    // soft glow halo outside the silhouette (bokeh-ish falloff)
+    float q_halo = exp(-pow(max(q_cross - 1.0, 0.0) * 1.8, 2.0)) * 0.32
+                 * (0.35 + finishGlow * 0.01);
+    if (q_alpha < q_halo) q_col = mix(q_col, q_albedo * 1.7, 0.65);
+    q_alpha = max(q_alpha, q_halo);
     float q_spec = pow(clamp(q_shade, 0.0, 1.0), 6.0) * specular * 0.01
                  * (0.4 + 0.6 * q_light);
     q_col += mix(vec3(1.0), q_albedo, metal * 0.01) * q_spec;

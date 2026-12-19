@@ -158,10 +158,10 @@ float lb_soft(float q_x, float q_th, float q_soft) {
     return smoothstep(q_th, q_th + max(q_soft, 0.001), q_x);
 }
 vec4 aurea_main(vec2 uv) {
+    // Half-res emission: soft-knee perceptual bright-pass in rgb,
+    // occlusion density in alpha (dark opaque matter + occluder layer).
     vec4 q_src = fx_src(uv);
-    if (blurring > 0.5) {
-        q_src = fx_blur_src(uv, blurring, 24);
-    }
+    if (blurring > 0.5) q_src = fx_blur_src(uv, blurring, 24);
     vec3 q_st = fx_straight(q_src).rgb;
     float q_key;
     int q_m = int(floor(thresholdMode + 0.5));
@@ -169,18 +169,21 @@ vec4 aurea_main(vec2 uv) {
         float q_mx = max(q_st.r, max(q_st.g, q_st.b));
         float q_mn = min(q_st.r, min(q_st.g, q_st.b));
         q_key = q_mx - q_mn;
-    } else if (q_m == 2) {
-        q_key = q_src.a;
-    } else {
-        q_key = fx_luma(q_st);
-    }
-    float q_k = lb_soft(q_key, threshold * 0.01,
-                        thresholdSmooth * 0.01 + 0.001);
-    vec3 q_emit = q_st * q_k;
+    } else if (q_m == 2) q_key = q_src.a;
+    else q_key = fx_luma(q_st);
+    float q_pv = q_m == 2 ? q_key : pow(max(q_key, 0.0), 0.4545);
+    float q_th = threshold * 0.01;
+    float q_soft = max(thresholdSmooth * 0.01, 0.01);
+    float q_k = smoothstep(q_th - q_soft * 0.6, q_th + q_soft * 0.6, q_pv);
+    vec3 q_emit = q_st * q_k * (0.3 + q_pv * q_pv * 1.6) * q_src.a;
+    q_emit = lb_sat(q_emit, raySaturation * 0.01);
+    float q_lumP = pow(max(fx_luma(q_st), 0.0), 0.4545);
+    float q_density = q_src.a * pow(clamp(1.0 - q_lumP, 0.0, 1.0), 3.0);
     if (occLayer_connected) {
         float q_occ = textureLod(occLayer, uv, 0.0).a;
-        q_emit *= 1.0 - q_occ * clamp(occStrength * 0.01, 0.0, 1.0);
+        q_density = clamp(q_density + q_occ * clamp(occStrength * 0.01, 0.0, 1.0),
+                          0.0, 1.0);
+        q_emit *= 1.0 - q_occ * clamp(occStrength * 0.01, 0.0, 1.0) * 0.85;
     }
-    q_emit = lb_sat(q_emit, raySaturation * 0.01);
-    return vec4(q_emit, q_k * q_src.a);
+    return vec4(q_emit, clamp(q_density, 0.0, 1.0));
 }

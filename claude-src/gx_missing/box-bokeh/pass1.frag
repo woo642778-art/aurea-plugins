@@ -149,35 +149,63 @@ vec3 sx_tone(vec3 q_c, float q_black, float q_white, float q_gamma) {
 }
 
 vec4 sx_core(vec2 uv) {
-    float t = aurea.time.x * animSpeed + timePhase;
-    vec2 asp = vec2(aurea.region.z / max(aurea.region.w,1.0), 1.0);
-    vec2 pc = (uv - centerPt) * asp;
+    // C1 optics: true box (square-aperture) bokeh. Stratified jittered
+    // grid over a rotated superellipse aperture; highlight energy is
+    // boosted in the numerator only so bright points form luminous
+    // squares with a rim, cat-eye clipped toward the frame centre.
     vec4 src = sx_srcS(uv);
-    float lum = sx_lum(src.rgb);
-
-    vec2 dirv = fx_dir(angleCtrl + s7);
+    float half_sz = max(radius * s1 * scaleAmt, 0.001);
+    if (half_sz < 0.75) return fx_out(src);
+    float rot = s7 + angleCtrl * 0.0174533 + (aurea.time.x * animSpeed + timePhase) * 0.02;
+    vec2 ax = vec2(cos(rot), sin(rot));
+    vec2 ay = vec2(-sin(rot), cos(rot));
+    float p_exp = mix(2.0, 9.0, clamp(s5 / 3.0, 0.0, 1.0));
+    vec2 luv = aurea_layer_uv(uv);
+    vec2 radial = (luv - centerPt) * vec2(aurea.region.z / max(aurea.region.w, 1.0), 1.0);
+    float edge = smoothstep(0.18, 0.85, length(radial) * 1.35);
+    vec2 rdir = length(radial) > 0.001 ? normalize(radial) : vec2(1.0, 0.0);
+    vec2 jit = fx_hash2(floor(fx_px(uv) * 0.5) + seed);
     vec4 acc = vec4(0.0); float wsum = 0.0;
-    for (int i=0;i<24;i++) {
-        float f = (float(i)/23.0 - 0.5) * 2.0;
-        vec2 off = dirv * f * radius * s1 + vec2(-dirv.y,dirv.x) * sin(f*3.14159*s5) * radius * s6;
-        float w = exp(-f*f*3.0/max(softness,0.05)) * (1.0 + s8*f);
-        acc += fx_src(uv + fx_uv(off)) * w; wsum += w;
+    const int N = 13;
+    for (int iy = 0; iy < N; ++iy) {
+        for (int ix = 0; ix < N; ++ix) {
+            vec2 g = (vec2(float(ix), float(iy)) + 0.5 + (jit - 0.5) * 0.8)
+                   / float(N) * 2.0 - 1.0;
+            float se = pow(pow(abs(g.x), p_exp) + pow(abs(g.y), p_exp),
+                           1.0 / p_exp);
+            float w = 1.0 - smoothstep(1.02 - softness * 0.35, 1.02, se);
+            if (w <= 0.001) continue;
+            float cross_w = exp(-abs(g.x) * 3.5) + exp(-abs(g.y) * 3.5);
+            w *= mix(1.0, 0.55 + 0.75 * cross_w, clamp(s6 * 0.5, 0.0, 1.0));
+            vec2 off = (ax * g.x + ay * g.y) * half_sz;
+            float along = dot(off, rdir);
+            off += rdir * (along * (-0.38 * edge) - edge * half_sz * 0.13);
+            vec4 s = fx_src(uv + fx_uv(off));
+            float lum = sx_lum(s.rgb);
+            float hl = smoothstep(threshold + s8 * 0.25,
+                                  threshold + s8 * 0.25 + 0.3, lum);
+            float boost = 1.0 + hl * hl * s10 * 1.6;
+            float rim = 1.0 + 0.5 * hl * smoothstep(0.55, 1.0, se);
+            acc += vec4(s.rgb * boost * rim, s.a) * w;
+            wsum += w;
+        }
     }
-    vec4 bl = fx_straight(acc / max(wsum,1e-5));
-    vec3 c = mix(src.rgb, bl.rgb, clamp(s2,0.0,1.0));
+    vec4 bl = fx_straight(acc / max(wsum, 1e-5));
+    bl.a = clamp(bl.a, 0.0, 1.0);
+    vec3 c = mix(src.rgb, bl.rgb, clamp(s2, 0.0, 1.0));
     c = sx_hsvAdj(c, s9, s3) * s4;
-    c += vec3(smoothstep(threshold,1.0,sx_lum(bl.rgb))) * glowAmt * s10 * 0.25;
-    c += (fx_noise(fx_px(uv)*0.05*scaleAmt+seed)-0.5)*noiseAmt*0.1;
-    vec4 q = vec4(max(c,vec3(0.0)), mix(src.a, bl.a, clamp(s2,0.0,1.0)));
-
-    q.rgb += mix(colorB.rgb, colorA.rgb, lum) * glowAmt * softness * 0.04;
-    if (invertAmt > 0.5) q.rgb = mix(q.rgb, vec3(1.0) - clamp(q.rgb,0.0,1.0), 0.85);
-    if (modeSel > 2.5) q.rgb = mix(q.rgb, vec3(sx_lum(q.rgb)), 0.7);
-    else if (modeSel > 1.5) q.rgb = mix(q.rgb, q.rgb.bgr, 0.55);
-    else if (modeSel > 0.5) q.rgb = sx_hsvAdj(q.rgb, angleCtrl * 0.35, 1.0 + edgeAmt * 0.25);
-    q.rgb = mix(src.rgb, q.rgb, clamp(amount, 0.0, 1.0));
-    q.a = clamp(mix(src.a, q.a, clamp(amount,0.0,1.0)) * alphaAmt, 0.0, 1.0);
-    return fx_out(q);
+    if (invertAmt > 0.5) c = mix(c, vec3(1.0) - clamp(c, 0.0, 1.0), 0.85);
+    if (modeSel > 2.5) c = mix(c, vec3(sx_lum(c)), 0.7);
+    else if (modeSel > 1.5) c = mix(c, c.bgr, 0.55);
+    else if (modeSel > 0.5) c = sx_hsvAdj(c, angleCtrl * 0.35, 1.0 + edgeAmt * 0.25);
+    float q_lum = sx_lum(c);
+    c *= mix(colorB.rgb * 1.6, colorA.rgb * 1.6, clamp(q_lum, 0.0, 1.0))
+         * 0.22 + 0.78;
+    c += vec3(smoothstep(threshold, 1.0, q_lum)) * glowAmt * 0.18;
+    c += (fx_hash(floor(fx_px(uv)) + seed) - 0.5) * noiseAmt * 0.08;
+    c = mix(src.rgb, c, clamp(amount, 0.0, 1.0));
+    float a = clamp(mix(src.a, bl.a, clamp(s2, 0.0, 1.0)) * alphaAmt, 0.0, 1.0);
+    return fx_out(vec4(max(c, vec3(0.0)), a));
 }
 
 vec4 sx_extra(vec4 q_in, vec2 q_uv) {

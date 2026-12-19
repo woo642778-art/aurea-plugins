@@ -148,33 +148,223 @@ vec3 sx_tone(vec3 q_c, float q_black, float q_white, float q_gamma) {
     return pow(q_v, vec3(1.0 / max(q_gamma, 0.05)));
 }
 
+// ---- Real Lens Flares core (own maths) ----
+// Lens-simulation style elements derived from one light source: a
+// light ball with glowball falloff, aperture starburst with diffraction
+// ripple, multi-ring rainbow halo, coating-coloured reflection ghosts
+// (discs and polygonal iris shapes) along the light-centre axis with
+// small secondary reflections, a faint anamorphic streak, veiling
+// glare and schmutz (lens dirt) lit by the glow. s1..s10 map to
+// density / ghost falloff / amount / diffusion / drift / source blur /
+// highlight glow / hue / saturation. Brightness follows the source
+// luminance at the light position and fades off-screen.
+float rl_poly(vec2 p, float r, float sides, float rot) {
+    vec2 q = fx_rot(p, -rot);
+    float seg = 6.2831853 / sides;
+    float a = mod(atan(q.y, q.x), seg) - seg * 0.5;
+    return length(q) * cos(a) - r * cos(seg * 0.5);
+}
+vec3 rl_coat(vec3 base, float hueShift, float satBoost) {
+    vec3 hsv = fx_rgb2hsv(max(base, vec3(0.0)));
+    hsv.x = fract(hsv.x + hueShift);
+    hsv.y = clamp(hsv.y * satBoost, 0.0, 1.0);
+    hsv.z = max(hsv.z, 0.6);
+    return fx_hsv2rgb(hsv);
+}
+float rl_streak_prof(float y, float th) {
+    return exp(-pow(y / th, 2.0))
+         + 0.4 * exp(-pow(y / (th * 3.6), 2.0))
+         + 0.09 * exp(-abs(y) / (th * 10.0));
+}
 vec4 sx_core(vec2 uv) {
     float t = aurea.time.x * animSpeed + timePhase;
-    vec2 asp = vec2(aurea.region.z / max(aurea.region.w,1.0), 1.0);
-    vec2 pc = (uv - centerPt) * asp;
+    vec2 p = fx_px(uv);
+    float res = clamp(aurea.region.w / 1080.0, 0.45, 2.0);
+    float sc = max(scaleAmt, 0.05) * res;
+    vec2 fp = fx_px(centerPt);
+    vec2 cp = fx_px(xPos);
+    // Slow source drift (zero at t = 0).
+    fp += vec2(sin(t * 0.23) * s5, (cos(t * 0.17) - 1.0) * s6)
+        * 12.0 * res;
     vec4 src = sx_srcS(uv);
-    float lum = sx_lum(src.rgb);
+    // Diffusion: a whisper of blurred source under the flare.
+    vec3 base = src.rgb;
+    if (s7 > 0.01) {
+        vec4 bl = fx_straight(fx_blur_src(uv, max(radius * s4 * 0.7, 1.0), 16));
+        base = mix(base, bl.rgb, clamp(s7, 0.0, 1.0) * 0.65);
+    }
+    // Occlusion / off-screen behaviour from the plate itself.
+    float lumAt = 0.0;
+    for (int i = 0; i < 5; ++i) {
+        vec2 off = i == 0 ? vec2(0.0)
+                 : vec2(i == 1 || i == 2 ? (i == 1 ? 16.0 : -16.0) : 0.0,
+                        i >= 3 ? (i == 3 ? 16.0 : -16.0) : 0.0);
+        vec4 c = fx_straight(fx_src(fx_uv(fp + off * res)));
+        lumAt += fx_luma(c.rgb) * c.a;
+    }
+    lumAt *= 0.2;
+    float occ = mix(0.55, 1.3,
+                    smoothstep(threshold * 0.12, threshold + 0.28, lumAt));
+    vec2 outside = max(-fp, fp - aurea.region.zw);
+    float edge = 1.0 - smoothstep(0.0, aurea.region.w * 0.45,
+                                  max(outside.x, outside.y));
+    // Gate flare: elements swell as the light nears the frame edge.
+    vec2 edgeDist = min(fp, aurea.region.zw - fp);
+    float gate = 1.0 + 0.55 * (1.0 - smoothstep(0.0, aurea.region.w * 0.30,
+                                                min(edgeDist.x, edgeDist.y)));
+    float master = s3 * 1.9 * occ * edge;
+    vec2 d = p - fp;
+    float dist = length(d);
+    float ang = atan(d.y, d.x);
+    vec3 coreCol = fx_straight(colorA).rgb;
+    vec3 ghostCol = fx_straight(colorB).rgb;
+    vec3 flare = vec3(0.0);
 
-    float n = fx_fbm(uv*4.0*scaleAmt + vec2(t*0.05*s5, -t*0.03*s6) + seed, 4);
-    float m = smoothstep(threshold-softness, threshold+softness, n*s1 + (1.0-lum)*s2);
-    vec3 fog = mix(colorB.rgb, colorA.rgb, n);
-    vec3 c = mix(src.rgb, fog, clamp(m*s3,0.0,1.0));
-    vec4 bl = fx_straight(fx_blur_src(uv, radius*s4, 24));
-    c = mix(c, bl.rgb, clamp(s7,0.0,1.0));
-    c += vec3(smoothstep(0.6,1.0,lum)) * glowAmt * s8 * 0.4;
-    c = sx_hsvAdj(max(c,vec3(0.0)), s9, s10);
-    c += (fx_hash(floor(fx_px(uv)/3.0)+seed+floor(t*12.0))-0.5)*noiseAmt*0.15;
-    c += vec3(sx_edge(uv,2.0))*edgeAmt*0.08;
-    vec4 q = vec4(max(c,vec3(0.0)), src.a);
-
-    q.rgb += mix(colorB.rgb, colorA.rgb, lum) * glowAmt * softness * 0.04;
-    if (invertAmt > 0.5) q.rgb = mix(q.rgb, vec3(1.0) - clamp(q.rgb,0.0,1.0), 0.85);
-    if (modeSel > 2.5) q.rgb = mix(q.rgb, vec3(sx_lum(q.rgb)), 0.7);
-    else if (modeSel > 1.5) q.rgb = mix(q.rgb, q.rgb.bgr, 0.55);
-    else if (modeSel > 0.5) q.rgb = sx_hsvAdj(q.rgb, angleCtrl * 0.35, 1.0 + edgeAmt * 0.25);
-    q.rgb = mix(src.rgb, q.rgb, clamp(amount, 0.0, 1.0));
-    q.a = clamp(mix(src.a, q.a, clamp(amount,0.0,1.0)) * alphaAmt, 0.0, 1.0);
-    return fx_out(q);
+    // Glowball + veiling glare, sized by diffusion.
+    float gs = max(radius * 9.0 * s4 * sc, 1.0);
+    float glow = 0.85 * exp(-pow(dist / (gs * 0.30), 1.6))
+               + 0.36 * exp(-dist / (gs * 0.85))
+               + 0.10 * exp(-dist / (gs * 2.3));
+    vec3 glowCol = mix(coreCol, ghostCol * 1.6, clamp(dist / gs, 0.0, 1.0));
+    flare += glowCol * glow * glowAmt * s8 * 0.38;
+    // Light ball: soft-edged disc with HDR centre and power skirt.
+    {
+        float cs = max(radius * sc, 0.5);
+        float soft = mix(0.25, 1.6, clamp(softness, 0.0, 1.0));
+        float ball = 1.0 - smoothstep(cs * (0.55 - soft * 0.18),
+                                      cs * (0.55 + soft * 0.55), dist);
+        float core = 2.3 * exp(-pow(dist / (cs * 0.40), 2.0))
+                   + 0.8 * exp(-dist / (cs * 0.95))
+                   + 0.30 / (1.0 + pow(dist / (cs * 1.7), 2.2));
+        flare += coreCol * (core + ball * 0.55) * 0.62;
+    }
+    // Starburst: aperture-blade spikes with per-spike length variation
+    // and a faint diffraction ripple along each spike.
+    {
+        float blades = 6.0 + mod(floor(seed), 5.0);
+        float spikeId = floor((ang / 6.2831853 + 0.5) * blades);
+        float rnd = 0.6 + 0.7 * fx_hash(vec2(spikeId, seed));
+        float spike = pow(abs(cos(ang * blades * 0.5)), 42.0)
+                    + 0.4 * pow(abs(cos(ang * blades * 0.5 + 1.5708)), 90.0);
+        float sl = max(radius * 13.0 * sc * rnd, 1.0);
+        float fall = exp(-dist / (sl * 0.85)) /
+                     (1.0 + pow(dist / (sl * 0.30), 2.0));
+        float ripple = 0.85 + 0.15 * sin(dist * 0.30 / res - t * 1.5);
+        flare += mix(coreCol, vec3(1.0), 0.35) * spike * fall * ripple
+               * s8 * 0.55;
+    }
+    // Anamorphic streak, blue-leaning, chromatic split, gate-boosted.
+    {
+        vec2 sd = fx_rot(d, -angleCtrl);
+        float len = aurea.region.z * 0.62 * sc;
+        float th = max(3.2 * res * (0.6 + s4 * 0.4), 0.3);
+        float along = 1.0 / (1.0 + pow(abs(sd.x) / (len * 0.34), 2.6));
+        vec3 prof = vec3(rl_streak_prof(sd.y + th * 0.85, th),
+                         rl_streak_prof(sd.y, th),
+                         rl_streak_prof(sd.y - th * 0.85, th));
+        vec3 scol = mix(ghostCol * 1.7, vec3(0.75, 0.85, 1.0), 0.45);
+        flare += scol * prof * along * s8 * 0.26 * gate;
+    }
+    // Halo: three rainbow rings around the light, diffusion-widened,
+    // coating variation around the circumference.
+    {
+        float hr = 350.0 * sc;
+        float hw = max(16.0 * s4 * sc, 0.5);
+        vec3 rings = vec3(0.0);
+        for (int i = 0; i < 3; ++i) {
+            float fi = float(i);
+            float rr = hr * (0.82 + fi * 0.17);
+            rings += vec3(
+                exp(-pow((dist - rr + hw * 0.4) / (hw * 0.62), 2.0)),
+                exp(-pow((dist - rr) / (hw * 0.62), 2.0)),
+                exp(-pow((dist - rr - hw * 0.4) / (hw * 0.62), 2.0)))
+                * (0.55 - fi * 0.14);
+        }
+        float coat = 0.7 + 0.3 * cos(ang * 2.0 + seed)
+                   + 0.2 * fx_noise(vec2(cos(ang), sin(ang)) * 2.2 + seed);
+        flare += rl_coat(ghostCol, clamp((dist - hr) / (hw * 4.0),
+                                         -1.0, 1.0) * 0.09, 1.35)
+               * rings * coat * (0.16 + edgeAmt * 0.22) * gate;
+    }
+    // Reflection ghosts along the axis: count from density, alpha
+    // decay from ghost falloff, mixed disc / iris shapes, coating hues,
+    // plus small secondary reflections offset off-axis.
+    {
+        vec2 axis = cp - fp;
+        vec2 axisN = axis / max(length(axis), 1.0);
+        vec2 perp = vec2(-axisN.y, axisN.x);
+        int n = int(clamp(4.0 + s1 * 3.5, 2.0, 14.0));
+        float sides = 6.0 + mod(floor(seed * 1.7), 3.0) * 2.0;
+        for (int i = 0; i < 14; ++i) {
+            if (i >= n) break;
+            float fi = float(i);
+            float tt = n > 1 ? fi / float(n - 1) : 0.5;
+            float h1 = fx_hash(vec2(fi * 3.7, seed));
+            float h2 = fx_hash(vec2(fi * 8.3 + 2.0, seed));
+            float h3 = fx_hash(vec2(fi * 14.9 + 6.0, seed));
+            float k = mix(-0.08, 1.75, pow(tt, 1.1)) + (h1 - 0.5) * 0.06;
+            vec2 gp = cp + axis * k;
+            vec2 gout = max(-gp, gp - aurea.region.zw);
+            float gfade = 1.0 - smoothstep(0.0, 420.0 * res,
+                                           max(gout.x, gout.y));
+            if (gfade < 0.01) continue;
+            float gr = max(radius * 2.1 * sc * (0.35 + 1.5 * h2) *
+                           (0.7 + 0.55 * abs(k)), 1.0);
+            vec2 gd = p - gp;
+            if (length(gd) > gr * 2.6) continue;
+            float soft = gr * mix(0.08, 0.6, clamp(softness, 0.0, 1.0))
+                       * (0.45 + s4 * 0.45) * (0.5 + h3);
+            float pd = mix(length(gd) - gr,
+                           rl_poly(gd, gr, sides, h1 * 1.2 + angleCtrl),
+                           step(0.4, h3));
+            float fill = 1.0 - smoothstep(-soft, soft, pd);
+            float rim = exp(-pow(pd / max(soft * 0.45, 1.2), 2.0));
+            float inner = 0.4 + 0.6 * smoothstep(-gr, -gr * 0.1, pd);
+            vec3 gc = rl_coat(ghostCol, (h1 - 0.5) * 0.38 + fi * 0.05, 1.4);
+            float decay = pow(1.0 / (1.0 + fi * 0.22), 0.4 + s2 * 1.6);
+            float strength = (0.5 + 0.95 * h3) * decay * gfade;
+            flare += (gc * fill * inner * 0.30
+                    + rl_coat(gc, 0.10, 1.5) * rim * 0.85
+                      * (0.5 + edgeAmt * 0.7)) * strength * 0.42;
+            vec2 sp = gp + axis * 0.05 + perp * (h2 - 0.5) * 70.0 * sc;
+            float sr = gr * (0.15 + 0.22 * h1);
+            vec2 sdd = p - sp;
+            if (length(sdd) < sr * 3.0) {
+                float spd = rl_poly(sdd, sr, sides, -h2);
+                float sfill = 1.0 - smoothstep(-sr * 0.35, sr * 0.35, spd);
+                float srim = exp(-pow(spd / max(sr * 0.16, 1.0), 2.0));
+                flare += rl_coat(ghostCol, (h2 - 0.5) * 0.55, 1.5) *
+                         (sfill * 0.22 + srim * 0.7) * strength * 0.28;
+            }
+        }
+    }
+    // Schmutz: specks and smudges sparkling inside the glow.
+    if (noiseAmt > 0.01) {
+        vec2 dp = p / max(46.0 * res, 1.0) + vec2(seed * 5.3);
+        vec2 id; float edgeD;
+        float cd = fx_voronoi(dp, id, edgeD);
+        float speck = (1.0 - smoothstep(0.04, 0.40, cd)) *
+                      step(0.4, fx_hash(id + seed));
+        float smudge = smoothstep(0.52, 0.95,
+            fx_fbm(p / (120.0 * res) + seed, 4));
+        float lit = exp(-dist / max(gs * 0.8, 1.0));
+        flare += mix(coreCol, vec3(1.0), 0.4) *
+                 (speck * 0.8 + smudge * speck * 0.9 + smudge * 0.10) *
+                 lit * noiseAmt * 1.1;
+    }
+    flare = sx_hsvAdj(max(flare, vec3(0.0)), s9, s10);
+    flare *= master;
+    flare = flare / (1.0 + max(flare - vec3(1.7), vec3(0.0)) * 0.30);
+    vec3 c = base + flare;
+    if (invertAmt > 0.5) c = mix(c, vec3(1.0) - clamp(c, 0.0, 1.0), 0.85);
+    if (modeSel > 2.5) c = mix(c, vec3(sx_lum(c)), 0.7);
+    else if (modeSel > 1.5) c = mix(c, c.bgr, 0.55);
+    else if (modeSel > 0.5) c = sx_hsvAdj(c, angleCtrl * 0.35,
+                                           1.0 + edgeAmt * 0.25);
+    c = mix(src.rgb, c, clamp(amount, 0.0, 1.0));
+    float a = clamp(src.a + clamp(fx_luma(flare), 0.0, 1.0) * (1.0 - src.a),
+                    0.0, 1.0) * alphaAmt;
+    return fx_out(vec4(max(c, vec3(0.0)), clamp(a, 0.0, 1.0)));
 }
 
 vec4 sx_extra(vec4 q_in, vec2 q_uv) {

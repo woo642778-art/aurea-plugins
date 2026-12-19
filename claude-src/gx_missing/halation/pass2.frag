@@ -111,7 +111,50 @@ float fx_voronoi(vec2 q_p, out vec2 q_id, out float q_edge) {
 }
 
 
+
+float gxh_energy(vec3 lin) {
+    float m = max(max(lin.r * 1.12, lin.g * 0.92), lin.b * 0.55);
+    return pow(max(m, 0.0), 0.4545);
+}
+float gxh_knee(float e, float thr, float knee) {
+    float x = clamp((e - thr) / max(knee, 0.02) * 0.5 + 0.5, 0.0, 1.0);
+    float s = x * x * (3.0 - 2.0 * x);
+    float over = max(e - thr, 0.0);
+    return s * (0.14 + 1.90 * over + 1.10 * over * over);
+}
+vec4 gxh_extract(vec3 lin, float thr, float knee) {
+    float amt = gxh_knee(gxh_energy(lin), thr, knee);
+    float mx = max(max(lin.r, lin.g), max(lin.b, 1e-4));
+    vec3 tint = mix(vec3(1.0), lin / mx, 0.35);
+    return vec4(tint * amt, amt);
+}
+float gxh_lift(float e, float g) { return pow(clamp(e, 0.0, 1.6), g); }
+vec3 gxh_tintN(vec3 c) {
+    float m = max(max(c.r, c.g), max(c.b, 1e-4));
+    return c / m;
+}
+
+vec2 gxh_drift() {
+    float t = aurea.time.x * animSpeed + timePhase;
+    vec2 d = vec2(s5, s6) * 7.0;
+    d += vec2(sin(t * 0.7), cos(t * 0.53)) * 2.5;
+    return fx_rot(d, angleCtrl);
+}
 vec4 aurea_main(vec2 uv) {
-    vec4 q_c = textureLod(fxa, uv, 0.0);
-    return fx_bright(q_c, 0.55, 0.35);
+    // Wide red skirt: two-radius gather of tight energy (quarter res).
+    float radiusW = min(radius * scaleAmt * (2.0 + s4 * 1.1), 320.0);
+    vec2 drift = gxh_drift() * 1.6;
+    vec4 sum = vec4(0.0); float wsum = 0.0;
+    for (int i = 0; i < 24; ++i) {
+        float t = (float(i) + 0.5) / 24.0;
+        float ang = float(i) * 2.39996323;
+        vec2 dir = vec2(cos(ang), sin(ang));
+        float w = 1.0 / (1.0 + 2.2 * t);
+        vec4 a = textureLod(fxa, uv + fx_uv(dir * radiusW * 0.48 * sqrt(t)
+                                            + drift), 0.0);
+        vec4 b = textureLod(fxa, uv + fx_uv(dir * radiusW * sqrt(t)
+                                            + drift), 0.0);
+        sum += (a * 0.45 + b * 0.55) * w; wsum += w;
+    }
+    return sum / max(wsum, 1e-5);
 }

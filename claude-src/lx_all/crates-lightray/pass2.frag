@@ -157,60 +157,85 @@ float lb_tnoise(float q_t, float q_seed) {
 float lb_soft(float q_x, float q_th, float q_soft) {
     return smoothstep(q_th, q_th + max(q_soft, 0.001), q_x);
 }
+
 vec4 lb_effect_main(vec2 uv) {
+    // Volumetric radial/parallel march toward the light with
+    // transmittance occlusion (silhouettes carve real shadow shafts),
+    // angular noise breakup, chromatic radial split, HDR rolloff.
     int q_steps = 12 + int(floor(quality + 0.5)) * 12;
     float q_len = rayLength * 0.01;
-    vec2 q_delta;
+    float q_sign = q_len < 0.0 ? -1.0 : 1.0;
+    vec2 q_delta; float q_distPx; vec2 q_dirVec;
     if (directionMode > 0.5) {
-        q_delta = fx_dir(rayAngle) * fx_uv(vec2(rayReach, rayReach))
-                * q_len;
+        q_dirVec = fx_dir(rayAngle);
+        q_delta = fx_uv(q_dirVec * rayReach) * abs(q_len);
+        q_distPx = rayReach * abs(q_len);
     } else {
-        q_delta = (uv - center) * q_len;
+        q_delta = (center - uv) * abs(q_len);
+        q_distPx = length(fx_px(center - uv));
+        q_dirVec = q_distPx > 0.5 ? fx_px(uv - center) / q_distPx : vec2(1.0, 0.0);
     }
-    vec3 q_sum = vec3(0.0);
-    float q_wsum = 0.0;
-    float q_jit = fx_hash(fx_px(uv) + seed) / float(q_steps);
+    float q_reachPx = directionMode > 0.5 ? q_distPx
+                    : q_distPx * abs(q_len);
+    float q_stepPx = q_reachPx / float(q_steps);
     float q_ch = chromaAmount * 0.01;
+    float q_jit = fx_hash(fx_px(uv) + seed) / float(q_steps);
+    vec3 q_sum = vec3(0.0);
+    float q_trans = 1.0;
+    float q_occK = 0.35 + clamp(occStrength * 0.01, 0.0, 1.0) * 1.1;
     for (int q_i = 0; q_i < 48; ++q_i) {
         if (q_i >= q_steps) break;
         float q_t = (float(q_i) + 0.5) / float(q_steps) + q_jit;
-        float q_w = pow(max(1.0 - q_t, 0.0), max(decay, 0.05) * 2.0);
-        float q_noise = 1.0 + (fx_noise(vec2(q_t * noiseScale,
-                        fx_hash(floor(fx_px(uv) * 0.02) + seed) * 40.0
-                        + aurea.time.x * noiseSpeed)) - 0.5)
-                        * (rayNoise * 0.01) * 1.6;
-        vec2 q_p = uv - q_delta * q_t;
+        vec2 q_p = uv + q_delta * q_t * q_sign;
+        vec4 q_s0 = textureLod(fxa, q_p, 0.0);
         vec3 q_s;
-        q_s.r = textureLod(fxa, uv - q_delta * q_t * (1.0 + q_ch), 0.0).r;
-        q_s.g = textureLod(fxa, q_p, 0.0).g;
-        q_s.b = textureLod(fxa, uv - q_delta * q_t * (1.0 - q_ch), 0.0).b;
-        q_sum += q_s * q_w * max(q_noise, 0.0);
-        q_wsum += q_w;
+        q_s.r = textureLod(fxa, uv + q_delta * q_t * q_sign * (1.0 + q_ch), 0.0).r;
+        q_s.g = q_s0.g;
+        q_s.b = textureLod(fxa, uv + q_delta * q_t * q_sign * (1.0 - q_ch), 0.0).b;
+        float q_distFromSrc = directionMode > 0.5
+            ? (1.0 - q_t) * q_reachPx
+            : q_distPx * (1.0 - q_t * abs(q_len));
+        float q_w = exp(-max(q_distFromSrc, 0.0)
+                        / max(centerReach * 0.55, 1.0)
+                        * max(decay, 0.05) * 1.6);
+        q_sum += q_trans * q_s * q_w;
+        q_trans *= exp(-q_s0.a * q_occK * q_stepPx / 80.0);
+        q_trans = mix(q_trans, 1.0, 0.02);
     }
-    vec3 q_rays = q_sum / max(q_wsum, 1e-4);
+    vec3 q_rays = q_sum * (2.9 / float(q_steps));
+    // Angular breakup: shafts separated by drifting noise lanes.
+    float q_break = fx_fbm(q_dirVec * noiseScale * 1.6
+                    + vec2(seed, aurea.time.x * noiseSpeed), 4);
+    q_break = smoothstep(0.28, 0.85, q_break);
+    q_rays *= mix(1.0, 0.35 + q_break * 1.5, clamp(rayNoise * 0.01, 0.0, 1.0));
     float q_center_fade = 1.0;
-    if (directionMode < 0.5) {
-        float q_d = length((uv - center) * aurea.region.zw);
-        q_center_fade = exp(-q_d / max(centerReach, 1.0)
-                            * (centerFalloff * 0.01));
-    }
+    if (directionMode < 0.5)
+        q_center_fade = exp(-q_distPx / max(centerReach, 1.0)
+                            * (centerFalloff * 0.01) * 1.6);
     float q_flick = 1.0 + lb_tnoise(aurea.time.x * flickerSpeed, seed)
                   * (flickerAmount * 0.01) * 0.5;
     q_rays *= (exposure * 0.01) * q_center_fade * q_flick;
+    // Source glow driven by emission actually at the light position.
+    if (directionMode < 0.5) {
+        float q_srcGlow = fx_luma(textureLod(fxa, center, 0.0).rgb);
+        q_rays += tintColor.rgb * exp(-q_distPx / max(centerReach * 0.16, 1.0))
+                * q_srcGlow * 0.55;
+    }
     q_rays *= mix(vec3(1.0), tintColor.rgb * 1.7,
                   clamp(tintAmount * 0.01, 0.0, 1.0));
     if (abs(rayHue) > 0.001) q_rays = lb_hue(q_rays, rayHue);
+    q_rays = q_rays / (1.0 + max(q_rays - 0.9, vec3(0.0)) * 0.35);
     vec4 q_src = fx_src(uv);
     vec3 q_base = fx_straight(q_src).rgb;
     int q_vm = int(floor(viewMode + 0.5));
-    if (q_vm == 1) {
+    if (q_vm == 1)
         return fx_out(vec4(q_rays, clamp(fx_luma(q_rays) * 2.0, 0.0, 1.0)));
-    }
     float q_bm = blendMode > 0.5 ? 1.0 : 3.0;
     vec3 q_col = fx_blend(q_base, q_base + q_rays, q_bm);
     q_col = mix(q_base, q_col, clamp(rayOpacity * 0.01, 0.0, 1.0));
+    q_col = q_col / (1.0 + max(q_col - 0.95, vec3(0.0)) * 0.3);
     float q_a = max(q_src.a, clamp(fx_luma(q_rays), 0.0, 1.0)
-                              * clamp(rayOpacity * 0.01, 0.0, 1.0));
+                    * clamp(rayOpacity * 0.01, 0.0, 1.0));
     return fx_out(vec4(max(q_col, vec3(0.0)), q_a));
 }
 

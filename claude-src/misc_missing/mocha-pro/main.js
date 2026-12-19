@@ -129,7 +129,19 @@ function moRemovePlate() {
   });
 }
 function moExport() {
+  var corners = {};
+  try {
+    var c = mmComp(), layers = moCornerLayers(c), names = ["UL","UR","LR","LL"];
+    for (var i = 0; i < 4; i++) {
+      if (!layers[i]) continue;
+      var p = layers[i].position, keys = [];
+      for (var k = 1; k <= (p.numKeys || 0); k++)
+        keys.push({t: p.keyTime(k), pos: p.keyValue(k)});
+      corners[names[i]] = keys;
+    }
+  } catch (e) {}
   var payload = {tool:"Mocha Pro (AUREA panel)", shape:moShapeName(),
+    cornerKeys: corners,
     shapeType:ui.get("moShape"), widthPct:ui.get("moWidth"), heightPct:ui.get("moHeight"),
     feather:ui.get("moFeather"), drift:[ui.get("moDriftX"), ui.get("moDriftY")],
     note:"Manual keyframe track; no planar/PowerMesh/AI tracking in AUREA."};
@@ -191,7 +203,7 @@ function v3ApplySettings(s) {
     return n;
 }
 function v3PresetName() {
-    var name = String(ui.get("v3PresetName") || "").replace(/^\s+|\s+$/g, "");
+    var name = String(ui.get("v3PresetName") || "").trim();
     if (!name) throw new Error("Type a preset name first.");
     return name;
 }
@@ -350,3 +362,103 @@ function v3ActionA() { v3Run(V3_OPA, "Studio action A"); }
 function v3ActionB() { v3Run(V3_OPB, "Studio action B"); }
 function v3ActionC() { v3Run(V3_OPC || "summary", "Studio action C"); }
 function v3Summary() { v3Run("summary", "Summary"); }
+
+// ---- B2 manual point refinement helpers (no automatic tracking) ----
+function moCornerLayers(c) {
+    var names = ["UL", "UR", "LR", "LL"], out = [], all = mmAll(c);
+    for (var i = 0; i < names.length; i++) {
+        var want = moShapeName() + " Corner " + names[i], found = null;
+        for (var k = 0; k < all.length; k++)
+            if (all[k].name === want) { found = all[k]; break; }
+        out.push(found);
+    }
+    return out;
+}
+function moRefineTargets(c) {
+    var idx = Math.round(Number(ui.get("moCorner")) || 0);
+    if (idx >= 4) return mmNeedSel(c);
+    var corners = moCornerLayers(c);
+    if (!corners[idx])
+        throw new Error("Corner null not found. Create Corner-Pin Nulls first (same shape name), or choose Selected layer(s).");
+    return [corners[idx]];
+}
+function moPosAt(layer, t) {
+    var p = layer.position;
+    try { if (p.valueAtTime) return p.valueAtTime(t); } catch (e) {}
+    return p.value;
+}
+function moNudgeKey() {
+    mmGuard("Mocha Pro Nudge + Key", function () {
+        var c = mmComp(), targets = moRefineTargets(c);
+        var dx = Number(ui.get("moNudgeX")) || 0;
+        var dy = Number(ui.get("moNudgeY")) || 0;
+        for (var i = 0; i < targets.length; i++) {
+            var cur = moPosAt(targets[i], c.time);
+            targets[i].position.setValueAtTime(c.time,
+                [cur[0] + dx, cur[1] + dy]);
+        }
+        mmStatus("moStatus", "Nudged " + targets.length + " point(s) by (" +
+            dx.toFixed(1) + ", " + dy.toFixed(1) +
+            ") px and keyframed at the playhead. Step a frame and repeat to hand-track.");
+    });
+}
+function moKeyCorners() {
+    mmGuard("Mocha Pro Key Corners", function () {
+        var c = mmComp(), corners = moCornerLayers(c), done = 0;
+        for (var i = 0; i < corners.length; i++) {
+            if (!corners[i]) continue;
+            var cur = moPosAt(corners[i], c.time);
+            corners[i].position.setValueAtTime(c.time, [cur[0], cur[1]]);
+            done++;
+        }
+        if (!done) throw new Error("No corner nulls found for this shape name. Create Corner-Pin Nulls first.");
+        mmStatus("moStatus", "Keyframed " + done +
+            " corner null(s) at the playhead. Move the playhead, drag/nudge the nulls onto the plane corners, key again.");
+    });
+}
+function moSmoothKeys() {
+    mmGuard("Mocha Pro Smooth Keys", function () {
+        var c = mmComp(), targets = moRefineTargets(c);
+        var amt = Math.max(0, Math.min(100,
+            Number(ui.get("moSmoothAmt")) || 0)) / 100;
+        var total = 0;
+        for (var i = 0; i < targets.length; i++) {
+            var p = targets[i].position, n = p.numKeys || 0;
+            if (n < 3) continue;
+            var ts = [], vs = [], k;
+            for (k = 1; k <= n; k++) {
+                ts.push(p.keyTime(k)); vs.push(p.keyValue(k));
+            }
+            for (k = 1; k < n - 1; k++) {
+                var sx = 0.25 * vs[k - 1][0] + 0.5 * vs[k][0]
+                       + 0.25 * vs[k + 1][0];
+                var sy = 0.25 * vs[k - 1][1] + 0.5 * vs[k][1]
+                       + 0.25 * vs[k + 1][1];
+                p.setValueAtTime(ts[k], [
+                    vs[k][0] + (sx - vs[k][0]) * amt,
+                    vs[k][1] + (sy - vs[k][1]) * amt]);
+                total++;
+            }
+        }
+        if (!total)
+            throw new Error("Need at least 3 position keys on the target to smooth. Key the corner at several frames first.");
+        mmStatus("moStatus", "Smoothed " + total +
+            " interior key(s) at " + Math.round(amt * 100) +
+            "% (endpoints untouched). Undo if the plane really moves that fast.");
+    });
+}
+function moBezierKeys() {
+    mmGuard("Mocha Pro Bezier Keys", function () {
+        var c = mmComp(), targets = moRefineTargets(c), total = 0;
+        for (var i = 0; i < targets.length; i++) {
+            var p = targets[i].position, n = p.numKeys || 0;
+            for (var k = 1; k <= n; k++) {
+                try { p.setInterpolationTypeAtKey(k, "bezier"); total++; }
+                catch (e) {}
+            }
+        }
+        if (!total) throw new Error("No position keys on the target yet.");
+        mmStatus("moStatus", "Set " + total +
+            " key(s) to Bezier interpolation for smoother manual tracks.");
+    });
+}

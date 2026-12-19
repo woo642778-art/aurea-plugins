@@ -187,35 +187,74 @@ float px_chan(vec4 q_c, float q_mode) {
     if (q_m == 6) return q_h.y;
     return q_h.z;
 }
+
+// Soft-knee excess over threshold (own maths): quadratic knee below/above
+// the threshold, linear excess above it. Scaling colour by excess/key keeps
+// the highlight hue/saturation instead of greying it toward white.
+float px_excess(float q_key, float q_thr, float q_knee) {
+    float q_k = max(q_knee, 0.001);
+    float q_x = q_key - q_thr;
+    float q_soft = clamp((q_x + q_k) / (2.0 * q_k), 0.0, 1.0);
+    return max(max(q_x, q_soft * q_soft * q_k - q_k * 0.5 + q_x * q_soft), 0.0);
+}
+float px_karis(vec3 q_c) { return 1.0 / (1.0 + fx_luma(max(q_c, vec3(0.0)))); }
+// Karis-weighted tent gather of the source: kills single-pixel fireflies
+// before the pyramid so highlights bloom as smooth energy, not sparkle noise.
+vec4 px_tent_src(vec2 q_uv, float q_r) {
+    vec2 q_o = fx_uv(vec2(q_r));
+    vec4 q_c = fx_src(q_uv);
+    vec4 q_sum = q_c * 4.0 * px_karis(q_c.rgb);
+    float q_w = 4.0 * px_karis(q_c.rgb);
+    for (int q_i = 0; q_i < 4; ++q_i) {
+        vec2 q_d = vec2(q_i == 0 || q_i == 3 ? 1.0 : -1.0, q_i < 2 ? 1.0 : -1.0);
+        vec4 q_s = fx_src(q_uv + q_d * q_o);
+        float q_kw = px_karis(q_s.rgb);
+        q_sum += q_s * q_kw; q_w += q_kw;
+    }
+    return q_sum / max(q_w, 1e-5);
+}
+// Tent upsample of a pyramid level (smooths the coarse texel grid).
+vec4 px_tent(sampler2D q_s, vec2 q_uv, float q_r) {
+    vec2 q_o = fx_uv(vec2(max(q_r, 0.5)));
+    vec4 q_sum = textureLod(q_s, q_uv, 0.0) * 0.5;
+    q_sum += (textureLod(q_s, q_uv + vec2(q_o.x, 0.0), 0.0)
+            + textureLod(q_s, q_uv - vec2(q_o.x, 0.0), 0.0)
+            + textureLod(q_s, q_uv + vec2(0.0, q_o.y), 0.0)
+            + textureLod(q_s, q_uv - vec2(0.0, q_o.y), 0.0)) * 0.125;
+    return q_sum;
+}
+// Hue-preserving soft clip: roll the glow luminance off, keep its colour.
+vec3 px_rolloff(vec3 q_c, float q_roll) {
+    float q_l = fx_luma(q_c);
+    return q_c / (1.0 + q_l * q_roll);
+}
+
 vec4 aurea_main(vec2 uv) {
-    vec4 q_src = fx_src(uv);
+    // Anti-firefly tent gather; Downsample widens it (stylised, grainier glow).
+    vec4 q_src = px_tent_src(uv, 1.0 + downsample * downsample * 1.6);
     vec4 q_s = fx_straight(q_src);
     vec3 q_col = pow(max(q_s.rgb, vec3(0.0)), vec3(1.0));
     int q_sm = int(floor(sourceMode + 0.5));
     if (q_sm == 1) q_col = vec3(fx_luma(q_col));
     if (q_sm == 2) q_col = vec3(q_src.a);
     if (unmult > 0.5) q_col = q_src.rgb / max(q_src.a, 0.001) * step(0.001, q_src.a);
-    // Downsample stylisation: pre-blur the glow source (grainy/stylised glow).
-    float q_ds = downsample * downsample * 2.0;
-    if (q_ds > 0.5) {
-        vec4 q_b = fx_blur_src(uv, q_ds, 24);
-        q_col = mix(q_col, fx_straight(q_b).rgb, 0.85);
-    }
-    float q_key;
     int q_tm = int(floor(thresholdMode + 0.5));
-    if (q_tm == 1) q_key = fx_luma(q_col);
-    else q_key = max(q_col.r, max(q_col.g, q_col.b));  // chrominance key
+    float q_key = q_tm == 1 ? fx_luma(q_col)
+                              : max(q_col.r, max(q_col.g, q_col.b));
     float q_thr = threshold / 100.0;
-    float q_soft = max(thresholdSmooth / 100.0, 0.001);
-    float q_k = smoothstep(q_thr, q_thr + q_soft, q_key);
-    q_k = pow(q_k, max(thresholdCurve, 0.05));
+    float q_knee = 0.015 + (thresholdSmooth / 100.0) * 0.30;
+    float q_scale = px_excess(q_key, q_thr, q_knee) / max(q_key, 1e-4);
+    q_scale = pow(clamp(q_scale, 0.0, 1.5), max(thresholdCurve, 0.05));
     if (maskAmount > 0.01 && maskLayer_connected) {
         float q_m = px_chan(textureLod(maskLayer, uv, 0.0), maskChannel);
         if (maskInvert > 0.5) q_m = 1.0 - q_m;
-        q_k *= mix(1.0, q_m, clamp(maskAmount / 100.0, 0.0, 1.0));
+        q_scale *= mix(1.0, clamp(q_m, 0.0, 1.0), clamp(maskAmount / 100.0, 0.0, 1.0));
     }
-    vec3 q_glow = q_col * q_k;
-    q_glow = px_sat(q_glow, glowSaturation / 100.0);
-    float q_a = clamp(q_k * max(q_src.a, fx_luma(q_glow)), 0.0, 1.0);
-    return vec4(q_glow, q_a);
+    // HDR-ish energy: near-white / over-white sources carry extra glow energy.
+    float q_hdr = 1.0 + 0.50 * smoothstep(0.80, 1.60, q_key);
+    vec3 q_glow = q_col * q_scale * q_hdr;
+    q_glow = px_sat(q_glow, (glowSaturation / 100.0) * 1.12);
+    float q_premult = unmult > 0.5 ? 1.0 : q_src.a;
+    float q_a = clamp(q_premult * clamp(q_scale * 1.7, 0.0, 1.0), 0.0, 1.0);
+    return vec4(q_glow * q_premult, q_a);
 }

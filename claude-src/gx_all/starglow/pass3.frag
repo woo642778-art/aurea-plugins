@@ -336,10 +336,17 @@ vec4 aurea_main(vec2 q_uv) {
     vec4 q_orig = fx_straight(fx_src(q_uv));
     vec4 q_glow = textureLod(fxb, q_uv, 0.0);
     vec3 q_base = q_orig.rgb * sourceOpacity * 0.01;
-    vec3 q_blended = fx_blend(q_base, q_glow.rgb, gx_blend_mode(transferMode));
-    float q_k = clamp(starglowOpacity * 0.01
-                * clamp(fx_luma(q_glow.rgb) * 2.4, 0.0, 1.0), 0.0, 1.0);
-    vec4 q_res = vec4(mix(q_base, q_blended, q_k),
-                      clamp(q_orig.a + q_glow.a * starglowOpacity * 0.01 * (1.0 - q_orig.a), 0.0, 1.0));
+    float q_op = clamp(starglowOpacity * 0.01, 0.0, 1.0);
+    vec3 q_rgb;
+    if (transferMode < 0.5) {
+        q_rgb = mix(q_base, q_glow.rgb, clamp(fx_luma(q_glow.rgb) * 1.6, 0.0, 1.0) * q_op);
+    } else {
+        vec3 q_blended = fx_blend(q_base, q_base + q_glow.rgb * q_op,
+                                  gx_blend_mode(transferMode));
+        q_rgb = mix(q_base, q_blended, q_op);
+    }
+    q_rgb = q_rgb / (1.0 + max(q_rgb - 0.95, vec3(0.0)) * 0.3);
+    vec4 q_res = vec4(q_rgb,
+        clamp(q_orig.a + q_glow.a * q_op * (1.0 - q_orig.a), 0.0, 1.0));
     return fx_out(gx_finish(q_res, q_orig, q_uv));
 }

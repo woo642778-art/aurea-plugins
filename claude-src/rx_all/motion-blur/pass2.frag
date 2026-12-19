@@ -262,6 +262,27 @@ vec4 rx_encode_flow(vec3 q_f) {
 vec4 aurea_main(vec2 uv) {
     vec4 center = textureLod(fxa, uv, 0.0);
     vec2 flow = rx_decode_flow(center);
+    // B2 outlier rejection: low-confidence vectors that disagree with the
+    // cardinal-neighbourhood median-ish mean are pulled toward it (kills
+    // isolated block-match errors before the edge-aware smoothing below).
+    {
+        float q_r = max(smoothing, 2.0);
+        vec2 q_sum = vec2(0.0); float q_w = 0.0;
+        for (int q_i = 0; q_i < 4; ++q_i) {
+            vec2 q_dir = q_i == 0 ? vec2(1.0, 0.0) : q_i == 1 ? vec2(-1.0, 0.0)
+                       : q_i == 2 ? vec2(0.0, 1.0) : vec2(0.0, -1.0);
+            vec4 q_s = textureLod(fxa,
+                rx_edge_uv(uv + fx_uv(q_dir * q_r), edgeMode), 0.0);
+            float q_cw = 0.25 + q_s.b;
+            q_sum += rx_decode_flow(q_s) * q_cw; q_w += q_cw;
+        }
+        vec2 q_med = q_sum / max(q_w, 0.001);
+        float q_dev = length(flow - q_med);
+        float q_pull = smoothstep(3.0, 14.0, q_dev)
+                     * (1.0 - center.b * 0.75)
+                     * clamp(edgeAware / 100.0, 0.0, 1.0);
+        flow = mix(flow, q_med, clamp(q_pull, 0.0, 0.9));
+    }
     if (smoothing > 0.1) {
         vec2 sum = flow * 2.0; float wsum = 2.0;
         float cl = center.a;

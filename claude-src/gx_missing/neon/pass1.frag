@@ -150,30 +150,70 @@ vec3 sx_tone(vec3 q_c, float q_black, float q_white, float q_gamma) {
 
 vec4 sx_core(vec2 uv) {
     float t = aurea.time.x * animSpeed + timePhase;
-    vec2 asp = vec2(aurea.region.z / max(aurea.region.w,1.0), 1.0);
+    vec2 asp = vec2(aurea.region.z / max(aurea.region.w, 1.0), 1.0);
     vec2 pc = (uv - centerPt) * asp;
     vec4 src = sx_srcS(uv);
-    float lum = sx_lum(src.rgb);
-
-    vec2 g = sx_grad(uv, max(radius*0.1,1.0));
-    float e = length(g);
-    vec3 nrm = normalize(vec3(-g.x*s1, -g.y*s1, s2));
-    vec3 ldir = normalize(vec3(fx_dir(angleCtrl+s7), s3));
-    float dif = clamp(dot(nrm,ldir)*0.5+0.5, 0.0, 1.0);
-    vec3 c = src.rgb * (s4 + dif * s5);
-    c = mix(c, colorA.rgb * dif, clamp(s6,0.0,1.0) * smoothstep(threshold, threshold+softness, e*4.0));
-    c += colorB.rgb * pow(dif, max(s8,1.0)) * glowAmt * s9;
-    c = sx_hsvAdj(max(c,vec3(0.0)), s10, scaleAmt);
-    c += (fx_noise(fx_px(uv)*0.1+seed)-0.5)*noiseAmt*0.12;
-    vec4 q = vec4(max(c,vec3(0.0)), src.a);
-
-    q.rgb += mix(colorB.rgb, colorA.rgb, lum) * glowAmt * softness * 0.04;
-    if (invertAmt > 0.5) q.rgb = mix(q.rgb, vec3(1.0) - clamp(q.rgb,0.0,1.0), 0.85);
+    vec4 prem = fx_src(uv);
+    // Multi-scale edge fields on premultiplied colour, so the alpha
+    // silhouette counts as an edge too: a tight field for the tube core,
+    // a wide field for its halo. A flat solid still gets a full neon
+    // outline; interior detail edges light up the same way.
+    float tubePx = 1.5 + s2 * 3.0;                    // Tube Depth -> width
+    vec4 blurTube = fx_blur_src(uv, tubePx, 16);
+    vec4 blurHalo = fx_blur_src(uv, max(radius, 4.0), 20);
+    float tubeField = length(prem.rgb - blurTube.rgb)
+                    + abs(prem.a - blurTube.a) * 0.8;
+    float haloField = length(prem.rgb - blurHalo.rgb)
+                    + abs(prem.a - blurHalo.a) * 0.8;
+    float core = smoothstep(threshold, threshold + softness * 0.5,
+                            tubeField * s1 * 0.9);
+    core = pow(core, 0.5 + clamp(s8, 1.0, 128.0) / 64.0);  // Tube Sharpness
+    float halo = smoothstep(threshold * 0.5, threshold * 0.5 + softness,
+                            haloField * s1 * 0.38);
+    halo = pow(halo, 1.6);
+    // Gradient direction for light shading across the tube wall.
+    vec2 go = fx_uv(vec2(max(tubePx, 1.0)));
+    vec2 grad = vec2(
+        sx_lum(fx_src(uv + vec2(go.x, 0.0)).rgb)
+            - sx_lum(fx_src(uv - vec2(go.x, 0.0)).rgb),
+        sx_lum(fx_src(uv + vec2(0.0, go.y)).rgb)
+            - sx_lum(fx_src(uv - vec2(0.0, go.y)).rgb));
+    vec3 nrm = normalize(vec3(-grad.x * s1, -grad.y * s1, s2 + 0.35));
+    vec3 ldir = normalize(vec3(fx_dir(angleCtrl + s7), s3));
+    float dif = clamp(dot(nrm, ldir) * 0.5 + 0.5, 0.0, 1.0);
+    // Flicker: mains hum peaking on whole seconds plus seeded dropouts
+    // that never take the tube below ~60% brightness.
+    float seg = floor(t * 9.0 + seed);
+    float drop = 0.72 + 0.28 * fx_hash(vec2(seg, seed * 3.7));
+    float flick = (0.86 + 0.14 * cos(t * 12.566371)) * drop;
+    // Neon colour sweeps Color B -> Color A across the frame; Neon
+    // Colorize blends it against the source's own colour.
+    float gpos = 0.5 + 0.5 * sin((pc.x * 1.6 + pc.y * 0.9) * 3.14159265
+                                  * scaleAmt + s10 * 2.0 + t * 0.15);
+    vec3 neonCol = mix(colorB.rgb, colorA.rgb, gpos);
+    neonCol = mix(src.rgb * 1.3 + vec3(0.02), neonCol, clamp(s6, 0.0, 1.0));
+    // Dark ambient interior so the tubes read as the light source.
+    vec3 c = src.rgb * (s4 + s5 * 0.16 * dif);
+    c += colorB.rgb * 0.035 * src.a * (0.5 + 0.5 * dif);
+    c += neonCol * halo * glowAmt * 0.85 * flick * (0.55 + 0.45 * dif);
+    vec3 coreCol = mix(neonCol * 1.7, vec3(1.25),
+                       clamp(s9 * 0.32, 0.0, 0.8));   // Tube Highlight
+    c += coreCol * core * (0.55 + edgeAmt * 0.75) * flick
+         * (0.7 + 0.5 * dif);
+    c = sx_hsvAdj(max(c, vec3(0.0)), s10, 1.15);
+    c += (fx_noise(fx_px(uv) * 0.35 + seed + floor(t * 12.0) * 7.3) - 0.5)
+         * noiseAmt * 0.10;
+    // Halo and core spill outside the layer silhouette into the margin.
+    float a = clamp(max(src.a,
+                        max(core, halo * 0.75) * clamp(amount, 0.0, 1.0)),
+                    0.0, 1.0);
+    vec4 q = vec4(max(c, vec3(0.0)), a);
+    if (invertAmt > 0.5) q.rgb = mix(q.rgb, vec3(1.0) - clamp(q.rgb, 0.0, 1.0), 0.85);
     if (modeSel > 2.5) q.rgb = mix(q.rgb, vec3(sx_lum(q.rgb)), 0.7);
     else if (modeSel > 1.5) q.rgb = mix(q.rgb, q.rgb.bgr, 0.55);
     else if (modeSel > 0.5) q.rgb = sx_hsvAdj(q.rgb, angleCtrl * 0.35, 1.0 + edgeAmt * 0.25);
     q.rgb = mix(src.rgb, q.rgb, clamp(amount, 0.0, 1.0));
-    q.a = clamp(mix(src.a, q.a, clamp(amount,0.0,1.0)) * alphaAmt, 0.0, 1.0);
+    q.a = clamp(mix(src.a, q.a, clamp(amount, 0.0, 1.0)) * alphaAmt, 0.0, 1.0);
     return fx_out(q);
 }
 

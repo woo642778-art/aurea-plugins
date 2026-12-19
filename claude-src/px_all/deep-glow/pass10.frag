@@ -187,92 +187,151 @@ float px_chan(vec4 q_c, float q_mode) {
     if (q_m == 6) return q_h.y;
     return q_h.z;
 }
+
+// Soft-knee excess over threshold (own maths): quadratic knee below/above
+// the threshold, linear excess above it. Scaling colour by excess/key keeps
+// the highlight hue/saturation instead of greying it toward white.
+float px_excess(float q_key, float q_thr, float q_knee) {
+    float q_k = max(q_knee, 0.001);
+    float q_x = q_key - q_thr;
+    float q_soft = clamp((q_x + q_k) / (2.0 * q_k), 0.0, 1.0);
+    return max(max(q_x, q_soft * q_soft * q_k - q_k * 0.5 + q_x * q_soft), 0.0);
+}
+float px_karis(vec3 q_c) { return 1.0 / (1.0 + fx_luma(max(q_c, vec3(0.0)))); }
+// Karis-weighted tent gather of the source: kills single-pixel fireflies
+// before the pyramid so highlights bloom as smooth energy, not sparkle noise.
+vec4 px_tent_src(vec2 q_uv, float q_r) {
+    vec2 q_o = fx_uv(vec2(q_r));
+    vec4 q_c = fx_src(q_uv);
+    vec4 q_sum = q_c * 4.0 * px_karis(q_c.rgb);
+    float q_w = 4.0 * px_karis(q_c.rgb);
+    for (int q_i = 0; q_i < 4; ++q_i) {
+        vec2 q_d = vec2(q_i == 0 || q_i == 3 ? 1.0 : -1.0, q_i < 2 ? 1.0 : -1.0);
+        vec4 q_s = fx_src(q_uv + q_d * q_o);
+        float q_kw = px_karis(q_s.rgb);
+        q_sum += q_s * q_kw; q_w += q_kw;
+    }
+    return q_sum / max(q_w, 1e-5);
+}
+// Tent upsample of a pyramid level (smooths the coarse texel grid).
+vec4 px_tent(sampler2D q_s, vec2 q_uv, float q_r) {
+    vec2 q_o = fx_uv(vec2(max(q_r, 0.5)));
+    vec4 q_sum = textureLod(q_s, q_uv, 0.0) * 0.5;
+    q_sum += (textureLod(q_s, q_uv + vec2(q_o.x, 0.0), 0.0)
+            + textureLod(q_s, q_uv - vec2(q_o.x, 0.0), 0.0)
+            + textureLod(q_s, q_uv + vec2(0.0, q_o.y), 0.0)
+            + textureLod(q_s, q_uv - vec2(0.0, q_o.y), 0.0)) * 0.125;
+    return q_sum;
+}
+// Hue-preserving soft clip: roll the glow luminance off, keep its colour.
+vec3 px_rolloff(vec3 q_c, float q_roll) {
+    float q_l = fx_luma(q_c);
+    return q_c / (1.0 + q_l * q_roll);
+}
+
 vec4 v3_core(vec2 uv) {
     vec4 q_src = fx_src(uv);
-    // Octave weights: Spread 33 pct = equal energy per octave (inverse-square).
-    float q_spread = (spread / 100.0 - 0.33) * 2.4;
-    vec2 q_ca_dir = normalize(uv - caCenter + vec2(1e-5));
-    float q_ca = chromaticAberration * 0.6;
-    vec4 q_levels[4];
-    q_levels[0] = textureLod(dgL0, uv, 0.0);
-    q_levels[1] = textureLod(dgL1, uv, 0.0);
-    q_levels[2] = textureLod(dgL2, uv, 0.0);
-    q_levels[3] = textureLod(dgL3, uv, 0.0);
+    // Octave weights: bright core falling to a long tail; Spread tilts the
+    // balance (33 = promo balance), Core/Halo Boost trim the end octaves.
+    float q_spread = (spread / 100.0 - 0.33) * 1.7;
+    vec2 q_ca_dir = (uv - caCenter) * aurea.region.zw;
+    q_ca_dir = q_ca_dir / max(length(q_ca_dir), 1.0);
+    float q_ca = (0.55 + chromaticAberration * 0.30)
+               * clamp(radius / 150.0, 0.6, 1.8);
     vec3 q_glow = vec3(0.0);
     float q_ga = 0.0;
-    float q_inner = 0.0;
-    float q_outer = 0.0;
-    float q_wsum = 0.0;
     for (int q_k = 0; q_k < 4; ++q_k) {
-        float q_w = exp2(q_spread * (float(q_k) - 1.5));
+        float q_w = exp2(q_spread * (float(q_k) - 1.5))
+                  * (q_k == 0 ? 1.00 : q_k == 1 ? 0.85 : q_k == 2 ? 0.70 : 0.60);
         if (q_k == 0) q_w *= coreBoost / 100.0;
         if (q_k == 3) q_w *= haloBoost / 100.0;
-        vec4 q_lv = q_levels[q_k];
-        if (q_ca > 0.01) {
-            float q_off = q_ca * (0.35 + 0.65 * float(q_k) / 3.0);
-            vec2 q_o = fx_uv(q_ca_dir * q_off * aurea.region.w / 1080.0 * 10.0);
-            if (q_k == 0) { q_lv.r = textureLod(dgL0, uv + q_o, 0.0).r;
-                            q_lv.b = textureLod(dgL0, uv - q_o, 0.0).b; }
-            if (q_k == 1) { q_lv.r = textureLod(dgL1, uv + q_o, 0.0).r;
-                            q_lv.b = textureLod(dgL1, uv - q_o, 0.0).b; }
-            if (q_k == 2) { q_lv.r = textureLod(dgL2, uv + q_o, 0.0).r;
-                            q_lv.b = textureLod(dgL2, uv - q_o, 0.0).b; }
-            if (q_k == 3) { q_lv.r = textureLod(dgL3, uv + q_o, 0.0).r;
-                            q_lv.b = textureLod(dgL3, uv - q_o, 0.0).b; }
-        }
-        q_glow += q_lv.rgb * q_w;
+        vec3 q_wvec = vec3(q_w);
+        // Tent radius capped near the level's texel size (2/4/8/8 px at
+        // scales .5/.25/.125/.125): a wider cross-tent comb-samples the
+        // coarse level and punches holes in the halo.
+        float q_tent_r = clamp(radius * (q_k == 0 ? 0.010 : q_k == 1 ? 0.026
+                                     : q_k == 2 ? 0.062 : 0.145), 1.5,
+                               q_k == 0 ? 2.5 : q_k == 1 ? 5.0 : 9.0);
+        vec2 q_o = fx_uv(q_ca_dir * q_ca * (0.45 + 0.55 * float(q_k) / 3.0));
+        vec4 q_lv;
+        if (q_k == 0) { q_lv = px_tent(dgL0, uv, q_tent_r);
+            q_lv.r = mix(q_lv.r, textureLod(dgL0, uv + q_o, 0.0).r, 0.65);
+            q_lv.b = mix(q_lv.b, textureLod(dgL0, uv - q_o, 0.0).b, 0.65); }
+        else if (q_k == 1) { q_lv = px_tent(dgL1, uv, q_tent_r);
+            q_lv.r = mix(q_lv.r, textureLod(dgL1, uv + q_o, 0.0).r, 0.65);
+            q_lv.b = mix(q_lv.b, textureLod(dgL1, uv - q_o, 0.0).b, 0.65); }
+        else if (q_k == 2) { q_lv = px_tent(dgL2, uv, q_tent_r);
+            q_lv.r = mix(q_lv.r, textureLod(dgL2, uv + q_o, 0.0).r, 0.65);
+            q_lv.b = mix(q_lv.b, textureLod(dgL2, uv - q_o, 0.0).b, 0.65); }
+        else { q_lv = px_tent(dgL3, uv, q_tent_r);
+            q_lv.r = mix(q_lv.r, textureLod(dgL3, uv + q_o, 0.0).r, 0.65);
+            q_lv.b = mix(q_lv.b, textureLod(dgL3, uv - q_o, 0.0).b, 0.65); }
+        
+        q_glow += max(q_lv.rgb, vec3(0.0)) * q_wvec;
         q_ga += q_lv.a * q_w;
-        if (q_k < 2) q_inner += fx_luma(q_lv.rgb) * q_w;
-        else q_outer += fx_luma(q_lv.rgb) * q_w;
-        q_wsum += q_w;
     }
-    q_glow /= max(q_wsum, 1e-5);
-    q_ga = clamp(q_ga / max(q_wsum, 1e-5), 0.0, 1.0);
-    float q_gain = pow(exp2(exposure) * (intensity / 100.0) * 2.4, exposureCurve);
+    q_ga = clamp(q_ga * 0.55, 0.0, 1.0);
+    float q_gain = pow(max(exp2(exposure) * (intensity / 100.0), 0.0),
+                       max(exposureCurve, 0.05)) * 0.34;
     q_glow *= q_gain;
     q_glow = px_hue(q_glow, radians(glowHueShift));
+    q_glow = pow(max(q_glow, vec3(0.0)),
+                 vec3(mix(1.0, 0.86, falloffSoftness / 100.0)));
     q_ga = mix(q_ga, smoothstep(0.0, 0.85, q_ga), falloffSoftness / 100.0);
-
+    
     if (tintAmount > 0.01) {
         vec3 q_tint = fx_lin(tintColor.rgb);
         int q_tm2 = int(floor(tintMode + 0.5));
         float q_l = fx_luma(q_glow);
-        vec3 q_tinted = q_tint * q_l * 2.2;
-        if (q_tm2 == 1) q_tinted = q_glow * q_tint * 2.0;
-        if (q_tm2 == 2) q_tinted = mix(q_glow, q_tint, clamp(q_l, 0.0, 1.0));
+        vec3 q_tinted = q_tint * q_l * 2.4;
+        if (q_tm2 == 1) q_tinted = q_glow * q_tint * 2.2;
+        if (q_tm2 == 2) q_tinted = mix(q_glow, q_tint * max(q_l, 0.15),
+                                       clamp(q_l, 0.0, 1.0));
         q_glow = mix(q_glow, q_tinted, clamp(tintAmount / 100.0, 0.0, 1.0));
     }
     if (gammaCorrection > 0.5) {
-        q_glow = pow(max(q_glow, vec3(0.0)), vec3(1.0 / max(gammaValue, 0.1)) * 0.55 + 0.45);
+        // Gamma shapes the halo falloff (higher = lifted, dreamier tail),
+        // neutral at 2.2 instead of washing the whole glow out.
+        float q_ge = pow(2.2 / max(gammaValue, 0.1), 0.35);
+        q_glow = pow(max(q_glow, vec3(0.0)), vec3(q_ge));
     }
+    // Saturation preservation: faint halo keeps its colour, core stays clean.
+    float q_gl = fx_luma(q_glow);
+    q_glow = px_sat(q_glow, 1.0 + 0.24 * (1.0 - clamp(q_gl, 0.0, 1.0)));
+    q_glow = px_rolloff(q_glow, smoothBlending > 0.5 ? 0.20 : 0.05);
     q_glow *= glowOpacity / 100.0;
+    // Premultiplied composite (SDK soft-glow / Optical Flares pattern):
+    // q_glow is already premultiplied energy (blurred premultiplied
+    // extract), so it is added to the premultiplied base and alpha
+    // expands by the glow's own coverage. The old straight-alpha screen
+    // + fx_out multiplied the halo by its alpha a second time (halo fell
+    // off quadratically, corners cut into a blob), the blurred-alpha
+    // q_ga ran ~2.6x the glow rgb at the edge so the halo was a
+    // semi-opaque grey veil occluding the background, and the
+    // smoothBlending rolloff on the composite greyed the white core.
+    float q_glow_a = clamp(max(q_glow.r, max(q_glow.g, q_glow.b)), 0.0, 1.0);
     int q_view = int(floor(viewMode + 0.5));
-    if (q_view == 1) return px_finish(fx_out(vec4(q_glow, clamp(fx_luma(q_glow) + q_ga, 0.0, 1.0))), uv);
+    if (q_view == 1) return px_finish(vec4(max(q_glow, vec3(0.0)), q_glow_a), uv);
     if (q_view == 2) return px_finish(textureLod(dgE, uv, 0.0), uv);
     vec4 q_base = q_src * (sourceOpacity / 100.0);
-    vec3 q_base_rgb = fx_straight(q_base).rgb;
     vec3 q_comp;
     int q_bm = int(floor(blendMode + 0.5));
-    if (q_bm == 1) q_comp = q_base_rgb + q_glow;                       // Add
-    else if (q_bm == 2) q_comp = max(q_base_rgb, q_glow);              // Lighten
-    else q_comp = 1.0 - (1.0 - clamp(q_base_rgb, 0.0, 1.0)) *
-                        (1.0 - clamp(q_glow, 0.0, 1.0));               // Screen
-    if (smoothBlending > 0.5) {
-        q_comp = q_comp / (1.0 + max(q_comp - 1.0, vec3(0.0)) * 0.6);
-    }
+    if (q_bm == 1) q_comp = q_base.rgb + q_glow;
+    else if (q_bm == 2) q_comp = max(q_base.rgb, q_glow);
+    else q_comp = q_base.rgb + q_glow * (1.0 - clamp(q_base.rgb, 0.0, 1.0));
     float q_alpha = q_base.a;
     int q_am = int(floor(glowAlphaMode + 0.5));
-    if (q_am == 0) q_alpha = clamp(q_base.a + q_ga * (glowOpacity / 100.0), 0.0, 1.0);
-    if (q_am == 2) q_alpha = clamp(max(q_base.a, fx_luma(q_glow)), 0.0, 1.0);
-    vec4 q_out = fx_out(vec4(max(q_comp, vec3(0.0)), q_alpha));
+    if (q_am == 0) q_alpha = clamp(q_base.a + q_glow_a * (1.0 - q_base.a),
+                                   0.0, 1.0);
+    if (q_am == 2) q_alpha = clamp(max(q_base.a, q_glow_a), 0.0, 1.0);
+    vec4 q_out = vec4(max(q_comp, vec3(0.0)), q_alpha);
     if (ditherAmount > 0.01) {
-        float q_d = (fx_hash(fx_px(uv) + float(ditherSeed)) - 0.5) *
-                    (ditherAmount / 100.0) / 255.0 * 4.0;
+        float q_d = (fx_hash(floor(fx_px(uv)) + float(ditherSeed)) - 0.5)
+                  * (ditherAmount / 100.0) / 255.0 * 2.0;
         q_out.rgb += q_d * q_out.a;
     }
     return px_finish(q_out, uv);
 }
-
 
 // ---- V3 extension pipeline (own maths, neutral defaults) ----
 float v3_lum(vec3 q_c){return dot(max(q_c,vec3(0.0)),vec3(0.2126,0.7152,0.0722));}

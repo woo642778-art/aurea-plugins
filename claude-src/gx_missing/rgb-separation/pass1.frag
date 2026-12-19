@@ -150,33 +150,49 @@ vec3 sx_tone(vec3 q_c, float q_black, float q_white, float q_gamma) {
 
 vec4 sx_core(vec2 uv) {
     float t = aurea.time.x * animSpeed + timePhase;
-    vec2 asp = vec2(aurea.region.z / max(aurea.region.w,1.0), 1.0);
+    vec2 asp = vec2(aurea.region.z / max(aurea.region.w, 1.0), 1.0);
     vec2 pc = (uv - centerPt) * asp;
     vec4 src = sx_srcS(uv);
     float lum = sx_lum(src.rgb);
-
-    float r2 = dot(pc,pc);
-    vec2 wuv = uv + fx_uv(pc * (s1*r2 + s2) * radius * 0.4 / asp);
-    wuv += fx_uv(vec2(fx_noise(uv*6.0*scaleAmt+seed+t*0.3*s5)-0.5,
-                      fx_noise(uv*6.0*scaleAmt+seed+40.0-t*0.3*s5)-0.5) * radius * s3);
-    vec3 c;
-    c.r = sx_srcS(wuv + fx_uv(pc*s4*radius*0.1/asp)).r;
-    c.g = sx_srcS(wuv).g;
-    c.b = sx_srcS(wuv - fx_uv(pc*s4*radius*0.1/asp)).b;
-    float a = sx_srcS(wuv).a;
-    c = sx_hsvAdj(c, s7, s8) * s9;
-    c += colorA.rgb * smoothstep(threshold,1.0,sx_lum(c)) * glowAmt * s10 * 0.3;
-    c = mix(c, colorB.rgb, clamp(s6,0.0,1.0)*smoothstep(0.6,1.2,length(pc)));
-    c += (fx_noise(fx_px(uv)*0.06+seed)-0.5)*noiseAmt*0.1;
-    vec4 q = vec4(max(c,vec3(0.0)), a);
-
-    q.rgb += mix(colorB.rgb, colorA.rgb, lum) * glowAmt * softness * 0.04;
-    if (invertAmt > 0.5) q.rgb = mix(q.rgb, vec3(1.0) - clamp(q.rgb,0.0,1.0), 0.85);
+    // Gentle lens warp underneath the split (Separation Scale / Offset /
+    // Distortion); the split itself is a constant directional offset so
+    // fringes show everywhere, not only away from the centre.
+    float r2 = dot(pc, pc);
+    vec2 wuv = uv + fx_uv(pc * (s1 * r2 + s2) * radius * 0.10 / asp);
+    wuv += fx_uv(vec2(fx_noise(uv * 6.0 * scaleAmt + seed + t * 0.3 * s5) - 0.5,
+                      fx_noise(uv * 6.0 * scaleAmt + seed + 40.0 - t * 0.3 * s5) - 0.5)
+                 * radius * s3 * 0.30);
+    float ang = angleCtrl + sin(t * 1.7) * 0.18 * clamp(s5, 0.0, 1.0);
+    vec2 dir = vec2(cos(ang), sin(ang));
+    float splitPx = radius * (0.30 + s4 * 0.32) * scaleAmt;  // Channel Split
+    splitPx *= 0.62 + 0.38 * smoothstep(0.05, 0.75, length(pc));
+    splitPx *= mix(1.0, 0.88 + 0.22 * cos(t * 6.2831853),
+                   clamp(s5, 0.0, 1.0));                    // Animation pulse
+    // Premultiplied per-channel samples: R pushed one way, B the other,
+    // G nudged across, so a flat edge fringes red / green / blue.
+    vec4 sR = fx_src(wuv + fx_uv(dir * splitPx));
+    vec4 sG = fx_src(wuv + fx_uv(vec2(-dir.y, dir.x) * splitPx * 0.18));
+    vec4 sB = fx_src(wuv - fx_uv(dir * splitPx));
+    float a = max(sR.a, max(sG.a, sB.a));
+    vec3 c = clamp(vec3(sR.r, sG.g, sB.b) / max(a, 0.001), vec3(0.0),
+                   vec3(1.6));
+    float fringe = clamp(abs(sR.a - sB.a) + abs(sR.a - sG.a), 0.0, 1.0);
+    float fringeMask = smoothstep(threshold * 0.4,
+                                  threshold * 0.4 + softness,
+                                  fringe + abs(sR.r - sB.b) * 0.5);
+    // Edge Tint colours the two fringe sides; Glow blooms the fringe.
+    c += (colorA.rgb * max(sR.a - sB.a, 0.0)
+          + colorB.rgb * max(sB.a - sR.a, 0.0)) * s6 * 0.35;
+    c += mix(colorB.rgb, colorA.rgb, lum) * fringeMask * glowAmt * s10 * 0.45;
+    c = sx_hsvAdj(max(c, vec3(0.0)), s7, s8) * s9;
+    c += (fx_noise(fx_px(uv) * 0.06 + seed) - 0.5) * noiseAmt * 0.08;
+    vec4 q = vec4(max(c, vec3(0.0)), a);
+    if (invertAmt > 0.5) q.rgb = mix(q.rgb, vec3(1.0) - clamp(q.rgb, 0.0, 1.0), 0.85);
     if (modeSel > 2.5) q.rgb = mix(q.rgb, vec3(sx_lum(q.rgb)), 0.7);
     else if (modeSel > 1.5) q.rgb = mix(q.rgb, q.rgb.bgr, 0.55);
     else if (modeSel > 0.5) q.rgb = sx_hsvAdj(q.rgb, angleCtrl * 0.35, 1.0 + edgeAmt * 0.25);
     q.rgb = mix(src.rgb, q.rgb, clamp(amount, 0.0, 1.0));
-    q.a = clamp(mix(src.a, q.a, clamp(amount,0.0,1.0)) * alphaAmt, 0.0, 1.0);
+    q.a = clamp(mix(src.a, q.a, clamp(amount, 0.0, 1.0)) * alphaAmt, 0.0, 1.0);
     return fx_out(q);
 }
 

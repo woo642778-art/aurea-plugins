@@ -187,26 +187,25 @@ float px_chan(vec4 q_c, float q_mode) {
     if (q_m == 6) return q_h.y;
     return q_h.z;
 }
+
 vec4 aurea_main(vec2 uv) {
-    float q_sigma = radius * 0.03500;
-    float q_ax = (1 == 0) ? clamp(aspectRatio, 0.0, 2.0) : clamp(2.0 - aspectRatio, 0.0, 2.0);
-    int q_dim = int(floor(glowDimensions + 0.5));
-    if (q_dim == 1 && 1 == 1) q_ax = 0.0;
-    if (q_dim == 2 && 1 == 0) q_ax = 0.0;
-    q_sigma *= q_ax;
-    if (q_sigma < 0.35) return textureLod(dgT0, uv, 0.0);
+    float q_sigma = radius * 0.050 * max(1 == 1 ? clamp(aspectRatio, 0.0, 2.0) : clamp(2.0 - aspectRatio, 0.0, 2.0), 0.02);
+    if (glowDimensions > 0.5 && glowDimensions < 1.5 && 1 == 0) q_sigma = 0.0;
+    if (glowDimensions > 1.5 && 1 == 1) q_sigma = 0.0;
+    if (q_sigma < 0.30) return textureLod(dgT0, uv, 0.0);
     vec2 q_dir = fx_dir(angle + float(1) * 1.5707963);
-    // Quality: lower quality jitters taps (stylised/grainy), high is clean.
-    float q_jit = (3.0 - clamp(quality, 0.0, 3.0)) * 0.35;
+    int q_half = quality < 0.5 ? 6 : quality < 1.5 ? 8 : 10;
+    float q_tail = 0.24;
     vec4 q_sum = vec4(0.0);
-    float q_wsum = 0.0;
-    for (int q_i = -8; q_i <= 8; ++q_i) {
-        float q_t = float(q_i) / 4.0;
-        float q_w = exp(-0.5 * q_t * q_t);
+    float q_ws = 0.0;
+    for (int q_i = -10; q_i <= 10; ++q_i) {
+        if (q_i < -q_half || q_i > q_half) continue;
+        float q_t = float(q_i) / float(q_half) * 2.0;
+        float q_w = exp(-0.5 * q_t * q_t) + q_tail * exp(-1.45 * abs(q_t));
         float q_off = q_t * q_sigma;
-        q_off += (fx_hash(uv * 913.7 + float(q_i)) - 0.5) * q_jit * q_sigma * 0.25;
-        q_sum += textureLod(dgT0, uv + fx_uv(q_dir * q_off), 0.0) * q_w;
-        q_wsum += q_w;
+        
+        q_sum += (textureLod(dgT0, uv + fx_uv(q_dir * q_off), 0.0)) * q_w;
+        q_ws += q_w;
     }
-    return q_sum / max(q_wsum, 1e-5);
+    return q_sum / max(q_ws, 1e-5);
 }

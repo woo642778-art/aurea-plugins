@@ -148,26 +148,97 @@ vec3 sx_tone(vec3 q_c, float q_black, float q_white, float q_gamma) {
     return pow(q_v, vec3(1.0 / max(q_gamma, 0.05)));
 }
 
+const int c4_glyph_rows[518] = int[518](14,17,17,31,17,17,17,30,17,17,30,17,17,30,14,17,16,16,16,17,14,28,18,17,17,17,18,28,31,16,16,30,16,16,31,31,16,16,30,16,16,16,14,17,16,23,17,17,15,17,17,17,31,17,17,17,14,4,4,4,4,4,14,7,2,2,2,2,18,12,17,18,20,24,20,18,17,16,16,16,16,16,16,31,17,27,21,21,17,17,17,17,25,21,19,17,17,17,14,17,17,17,17,17,14,30,17,17,30,16,16,16,14,17,17,17,21,18,13,30,17,17,30,20,18,17,15,16,16,14,1,1,30,31,4,4,4,4,4,4,17,17,17,17,17,17,14,17,17,17,17,17,10,4,17,17,17,21,21,27,17,17,10,4,4,4,10,17,17,10,4,4,4,4,4,31,1,2,4,8,16,31,14,17,19,21,25,17,14,4,12,4,4,4,4,14,14,17,1,6,8,16,31,31,2,4,2,1,17,14,2,6,10,18,31,2,2,31,16,30,1,1,17,14,6,8,16,30,17,17,14,31,1,2,4,8,8,8,14,17,17,14,17,17,14,14,17,17,15,1,2,12,10,10,31,10,31,10,10,14,17,23,21,22,16,14,4,15,20,14,5,30,4,25,26,2,4,8,11,19,12,18,20,8,21,18,13,0,21,14,31,14,21,0,0,4,4,14,4,4,0,0,0,31,0,31,0,0,2,4,8,16,8,4,2,8,4,2,1,2,4,8,1,2,2,4,8,8,16,14,17,1,6,4,0,4,4,4,4,4,4,0,4,14,8,8,8,8,8,14,14,2,2,2,2,2,14,6,8,8,28,8,8,6,12,2,2,7,2,2,12,0,12,12,0,12,12,0,0,12,12,0,12,4,8,0,0,0,14,0,0,0,0,0,0,0,0,0,31,0,0,9,22,0,0,0,4,10,17,0,0,0,0,16,8,8,4,2,2,1,4,4,4,4,4,4,4,0,0,0,0,0,12,12,0,0,0,0,12,4,8,2,4,8,8,8,4,2,8,4,2,2,2,4,8,31,4,4,14,4,10,17,17,17,31,4,4,4,14,14,1,6,8,16,16,14,30,1,14,1,1,17,14,4,31,4,14,21,17,0,16,16,30,17,17,17,30,14,17,2,4,8,16,31,21,21,31,4,14,21,17,31,31,31,31,31,31,31);
+// glyph order: A B C D E F G H I J K L M N O P Q R S T U V W X Y Z 0 1 2 3 4 5 6 7 8 9 # @ $ % & * + = < > / ? ! [ ] { } : ; - _ ~ ^ \ | . , ( ) KANA1 KANA2 KANA3 KANA4 KANA5 KANA6 KANA7 KANA8 BLOCK
+
+float c4_bit(int q_g, int q_x, int q_y) {
+    if (q_x < 0 || q_x > 4 || q_y < 0 || q_y > 6) return 0.0;
+    int q_row = c4_glyph_rows[q_g * 7 + q_y];
+    return float((q_row >> (4 - q_x)) & 1);
+}
+float c4_glyph(int q_g, vec2 q_local, float q_weight) {
+    // q_local 0..1 in cell; bilinear bitmap + threshold = anti-aliased glyph.
+    vec2 q_p = q_local * vec2(5.0, 7.0) - vec2(0.5);
+    vec2 q_i = floor(q_p); vec2 q_f = q_p - q_i;
+    int q_x = int(q_i.x); int q_y = int(q_i.y);
+    float q_a = mix(c4_bit(q_g, q_x, q_y), c4_bit(q_g, q_x + 1, q_y), q_f.x);
+    float q_b = mix(c4_bit(q_g, q_x, q_y + 1), c4_bit(q_g, q_x + 1, q_y + 1), q_f.x);
+    float q_v = mix(q_a, q_b, q_f.y);
+    float q_th = clamp(0.52 - (q_weight - 1.0) * 0.5, 0.12, 0.85);
+    return smoothstep(q_th - 0.18, q_th + 0.18, q_v);
+}
+
 vec4 sx_core(vec2 uv) {
     float t = aurea.time.x * animSpeed + timePhase;
-    vec2 asp = vec2(aurea.region.z / max(aurea.region.w,1.0), 1.0);
-    vec2 pc = (uv - centerPt) * asp;
     vec4 src = sx_srcS(uv);
-    float lum = sx_lum(src.rgb);
-
-    vec2 gp = floor(uv * vec2(48.0,27.0) * scaleAmt * s1);
-    vec2 cell = fract(uv * vec2(48.0,27.0) * scaleAmt * s1);
-    float h = fx_hash(gp + seed + floor(t*s5)*7.0);
-    float on = step(threshold, h) * step(abs(cell.y-0.5), s2*0.5) * step(abs(cell.x-0.5), s3*0.5);
-    float bar = smoothstep(softness,0.0,abs(uv.y - (0.5+sin(t*s6+uv.x*6.28*s7)*0.2*s4)));
-    vec3 c = src.rgb * s8;
-    c += mix(colorA.rgb,colorB.rgb,h) * on * s9 * (0.5+glowAmt);
-    c += colorA.rgb * bar * s10 * 0.6;
-    c = sx_hsvAdj(max(c,vec3(0.0)), angleCtrl*0.2, 1.0+edgeAmt*0.2);
-    c += (fx_noise(fx_px(uv)*0.09+seed)-0.5)*noiseAmt*0.1;
-    vec4 q = vec4(max(c,vec3(0.0)), max(src.a, on*0.8));
-
-    q.rgb += mix(colorB.rgb, colorA.rgb, lum) * glowAmt * softness * 0.04;
+    // Tile the layer itself: Columns (xGrid, legacy large values remapped)
+    // across, rows from Row Height / Column Width. Each tile shows the
+    // whole layer, brick-offset and scrolling, alternate tiles mirrored.
+    float colsF = xGrid <= 12.0 ? max(xGrid, 1.0)
+                                : clamp(round(sqrt(xGrid) * 0.58), 2.0, 12.0);
+    colsF = clamp(round(colsF / max(scaleAmt, 0.1)), 1.0, 16.0);
+    vec2 luv = aurea_layer_uv(uv);
+    float aspect = aurea.layer.x / max(aurea.layer.y, 1.0);
+    float rowsF = clamp(round(colsF / max(aspect, 0.2)
+                              * clamp(s3 / max(s2, 0.05), 0.4, 2.5)),
+                        1.0, 16.0);
+    vec2 grid = vec2(colsF, rowsF);
+    // Scroll: rows drift horizontally at alternating speeds (Scroll Amount
+    // / Speed / Frequency), with a gentle sine wobble per row.
+    float scroll = t * 0.045 * s6 * clamp(s4, 0.0, 2.0);
+    vec2 tilePos = luv * grid;
+    float rowId = floor(tilePos.y);
+    float rowDir = mod(rowId, 2.0) < 0.5 ? 1.0 : -1.0;
+    tilePos.x += scroll * rowDir * grid.x
+        + sin(t * (0.4 + s7 * 0.5) + rowId * 1.7) * 0.03 * clamp(s4, 0.0, 2.0)
+        + mod(rowId, 2.0) * 0.5;
+    vec2 tileId = floor(tilePos);
+    vec2 local = fract(tilePos);
+    // Mirror alternate tiles so edges meet seamlessly.
+    vec2 mLocal = local;
+    if (mod(tileId.x, 2.0) > 0.5) mLocal.x = 1.0 - mLocal.x;
+    if (mod(tileId.y, 2.0) > 0.5) mLocal.y = 1.0 - mLocal.y;
+    // Sample the whole layer inside the tile (Tile Scale zooms the crop),
+    // rotated slightly per tile when Angle is set.
+    vec2 inTile = (mLocal - 0.5) / max(s1, 0.05);
+    if (abs(angleCtrl) > 0.001) inTile = fx_rot(inTile, angleCtrl * 0.25);
+    vec2 sampleLayer = vec2(0.5) + inTile
+        + (centerPt - vec2(0.5)) * 0.5;
+    vec4 tile = sx_srcS(aurea_uv_from_layer(sampleLayer));
+    // Per-tile tint cycling between the two text colours; refresh jumps.
+    float refreshTick = floor(t * max(s5, 0.0) * 2.0);
+    float tileHash = fx_hash(tileId * 1.91 + seed
+                             + (s5 > 0.01 ? refreshTick * step(0.85,
+                                fx_hash(tileId + refreshTick)) : 0.0));
+    vec3 tint = mix(colorA.rgb, colorB.rgb, tileHash);
+    float tintLum = max(sx_lum(tint), 0.001);
+    vec3 tileCol = tile.rgb * mix(vec3(1.0), tint / tintLum, 0.42)
+        * s9 * (0.82 + 0.36 * tileHash);
+    // Dark backdrop inside tile where the layer is transparent, so the
+    // tiling reads over any background; Source Dim controls it.
+    vec3 backdrop = mix(colorB.rgb, colorA.rgb, tileHash * 0.5)
+        * 0.14 * clamp(s8, 0.0, 2.0);
+    vec3 c = mix(backdrop, tileCol, tile.a);
+    // Tile seams / bars.
+    vec2 seamD = min(local, 1.0 - local) * (aurea.region.zw / grid);
+    float seam = 1.0 - smoothstep(0.0, max(radius * 0.06, 1.0),
+                                  min(seamD.x, seamD.y));
+    c *= 1.0 - seam * clamp(s10, 0.0, 1.5) * 0.85;
+    c += tint * seam * glowAmt * 0.25;
+    // Small index glyph in each tile corner.
+    vec2 corner = (local - vec2(0.045, 0.06)) / vec2(0.075, 0.11);
+    if (corner.x > 0.0 && corner.x < 1.0 && corner.y > 0.0 && corner.y < 1.0) {
+        int idx = int(mod(tileId.x + tileId.y * colsF, 36.0));
+        float gm = c4_glyph(idx, corner, 1.1);
+        c = mix(c, tint * 1.4, gm * 0.8);
+    }
+    // Highlight band sweeping across the tile wall.
+    float band = exp(-abs(fract(luv.x * 0.7 - t * 0.07 * max(s6, 0.01)) - 0.5) * 9.0);
+    c += tint * band * s10 * 0.18;
+    c = sx_hsvAdj(max(c, vec3(0.0)), angleCtrl * 0.15, 1.0 + edgeAmt * 0.15);
+    c += (fx_noise(fx_px(uv) * 0.09 + seed) - 0.5) * noiseAmt * 0.04;
+    float alpha = clamp(max(tile.a, 0.92) * (1.0 - seam * 0.25), 0.0, 1.0);
+    vec4 q = vec4(max(c, vec3(0.0)), alpha);
     if (invertAmt > 0.5) q.rgb = mix(q.rgb, vec3(1.0) - clamp(q.rgb,0.0,1.0), 0.85);
     if (modeSel > 2.5) q.rgb = mix(q.rgb, vec3(sx_lum(q.rgb)), 0.7);
     else if (modeSel > 1.5) q.rgb = mix(q.rgb, q.rgb.bgr, 0.55);
@@ -210,13 +281,7 @@ vec4 sx_extra(vec4 q_in, vec2 q_uv) {
     }
     if (xScan > 0.1) {
         float q_s = 0.5 + 0.5 * sin(q_uv.y * aurea.region.w * 3.14159265);
-        q.rgb *= 1.0 - xScan * 0.01 * q_s * 0.6;
-    }
-    if (xGrid > 0.5) {
-        vec2 q_g = abs(fract(q_uv * xGrid) - 0.5);
-        float q_line = smoothstep(0.46, 0.5, max(q_g.x, q_g.y));
-        q.rgb *= 1.0 - q_line * 0.35;
-        q.a = clamp(max(q.a, q_line * 0.35), 0.0, 1.0);
+        q.rgb *= 1.0 - xScan * 0.01 * q_s * 0.38;
     }
     if (xGrain > 0.1) {
         float q_n = fx_hash(floor(fx_px(q_uv)) + seed * 13.7

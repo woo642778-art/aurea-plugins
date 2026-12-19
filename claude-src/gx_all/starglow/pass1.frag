@@ -333,6 +333,8 @@ vec3 ga_turb(vec3 q_p, float q_t, float q_seed) {
 }
 
 vec4 aurea_main(vec2 q_uv) {
+    // Half-res soft-knee bright-pass in perceptual domain, HDR-weighted so
+    // true highlights streak far harder than merely bright areas.
     vec4 q_c = fx_straight(fx_blur_src(q_uv, thresholdBlur, 16));
     int q_ch = int(floor(inputChannel + 0.5));
     float q_v = fx_luma(q_c.rgb);
@@ -341,12 +343,15 @@ vec4 aurea_main(vec2 q_uv) {
     else if (q_ch == 3) q_v = q_c.g;
     else if (q_ch == 4) q_v = q_c.b;
     else if (q_ch == 5) q_v = q_c.a;
-    float q_k = gx_softknee(pow(clamp(q_v, 0.0, 2.0), 1.0 / max(thresholdGamma, 0.05)),
-                            threshold, thresholdSoft);
+    float q_perc = pow(clamp(q_v, 0.0, 4.0), 0.4545 / max(thresholdGamma, 0.05));
+    float q_soft = max(thresholdSoft, 0.01);
+    float q_k = smoothstep(threshold - q_soft * 0.6, threshold + q_soft * 0.6, q_perc);
     if (useMask > 0.5) {
         float q_d = length((q_uv - maskPos) * aurea.region.zw
                     * vec2(100.0 / max(maskAspect, 5.0), 1.0));
         q_k *= smoothstep(maskRadius + maskFeather, maskRadius - maskFeather * 0.3, q_d);
     }
-    return vec4(q_c.rgb * q_k * q_c.a, q_k * q_c.a);
+    float q_hdr = 0.3 + q_perc * q_perc * 1.6;
+    vec3 q_emit = (q_ch == 5 ? vec3(q_c.a) : q_c.rgb) * q_k * q_hdr * max(q_c.a, q_ch == 5 ? 1.0 : 0.0);
+    return vec4(q_emit, clamp(q_k * q_c.a, 0.0, 1.0));
 }

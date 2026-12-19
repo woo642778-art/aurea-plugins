@@ -432,20 +432,32 @@ vec3 b_sat_luma(vec3 c, float shSat, float hiSat){
     return gx_sat(c, s);
 }
 
+
+vec2 b1_cbcr(vec3 c){ vec3 s=fx_srgb(max(c,vec3(0.0)));
+  float y=dot(s,vec3(0.299,0.587,0.114));
+  return vec2((s.b-y)*0.564,(s.r-y)*0.713); }
 float b_matte_of(vec3 c, vec3 screen, float balance, float lumaW){
-    // chroma distance in a screen-dominant opponent space (own maths)
+    // CbCr chroma distance (sRGB space) + dominance + luma terms.
+    vec2 cc = b1_cbcr(c); vec2 sc = b1_cbcr(screen);
+    float chromaDist = length(cc - sc);
+    float screenSat = length(sc);
+    float mChroma = smoothstep(0.015, 0.16 + screenSat * 0.55, chromaDist);
     float sMax = max(screen.r, max(screen.g, screen.b));
     vec3 w = screen / max(sMax, 0.01);
     float keyChan = dot(c, w) / max(dot(w, w), 0.01);
     float other = (c.r + c.g + c.b - keyChan * (w.r + w.g + w.b)) * 0.5;
-    float chromaKey = keyChan - other;
-    float screenChroma = dot(screen, w) / max(dot(w, w), 0.01)
-                       - (screen.r + screen.g + screen.b
-                          - dot(screen, w) / max(dot(w, w), 0.01)
-                            * (w.r + w.g + w.b)) * 0.5;
-    float m = 1.0 - chromaKey / max(screenChroma, 0.02);
-    float lumDist = abs(fx_luma(c) - fx_luma(screen));
-    m = mix(m, m * 0.6 + lumDist * 1.6, lumaW * 0.01 * 0.55);
+    float screenDom = max(dot(screen, w) / max(dot(w, w), 0.01)
+        - (screen.r + screen.g + screen.b
+           - dot(screen, w) / max(dot(w, w), 0.01) * (w.r + w.g + w.b)) * 0.5, 0.02);
+    float mDom = clamp(1.0 - (keyChan - other) / screenDom, 0.0, 1.0);
+    float lumDist = abs(pow(clamp(fx_luma(c),0.0,1.0),0.4545)
+                      - pow(clamp(fx_luma(screen),0.0,1.0),0.4545));
+    float m = mix(mDom, mChroma, 0.55);
+    m = mix(m, clamp(m * 0.55 + lumDist * 1.7, 0.0, 1.0), lumaW * 0.01 * 0.55);
+    // Luminance-key fallback: a near-grey backing has no chroma to key on.
+    float greyScreen = 1.0 - smoothstep(0.02, 0.10, screenSat);
+    float mLuma = smoothstep(0.03, 0.34, lumDist);
+    m = mix(m, mLuma, greyScreen * lumaKeyAmt * 0.01);
     m = (m - (balance - 50.0) * 0.004);
     return clamp(m, 0.0, 1.0);
 }
@@ -456,13 +468,17 @@ vec4 aurea_main(vec2 uv){
     // screen colour: picked, or auto-estimated from frame corners/edges
     vec3 screen = backingColor.rgb;
     if (autoScreen > 0.5) {
-        vec3 corners = fx_straight(fx_src(vec2(0.03, 0.03))).rgb
-                     + fx_straight(fx_src(vec2(0.97, 0.03))).rgb
-                     + fx_straight(fx_src(vec2(0.03, 0.97))).rgb
-                     + fx_straight(fx_src(vec2(0.97, 0.97))).rgb;
+        vec3 corners = fx_straight(fx_src(aurea_uv_from_layer(vec2(0.03, 0.03)))).rgb
+                     + fx_straight(fx_src(aurea_uv_from_layer(vec2(0.97, 0.03)))).rgb
+                     + fx_straight(fx_src(aurea_uv_from_layer(vec2(0.03, 0.97)))).rgb
+                     + fx_straight(fx_src(aurea_uv_from_layer(vec2(0.97, 0.97)))).rgb;
         corners *= 0.25;
         float cs = fx_rgb2hsv(max(corners, vec3(0.0))).y;
-        if (cs > 0.18) screen = corners;
+        bool greenish = corners.g > corners.r * 1.15
+                     && corners.g > corners.b * 1.05;
+        bool blueish = corners.b > corners.r * 1.15
+                    && corners.b > corners.g * 1.05;
+        if (cs > 0.18 && (greenish || blueish)) screen = corners;
     }
     // adjust light: even out screen by low-frequency plate
     vec3 work = mix(orig.rgb, orig.rgb
@@ -494,9 +510,17 @@ vec4 aurea_main(vec2 uv){
     matte = mix(matte, smoothstep(0.08, 0.92, matte),
                 edgeSoftness * 0.01 * 0.6);
     matte *= orig.a;
+    if (temporalMatte > 0.5) {
+        vec4 hist = fx_straight(textureLod(aurea_history, uv, 0.0));
+        if (hist.a > 0.01) {
+            float prevM = b_matte_of(hist.rgb, screen, screenBalance, lumaWeighting) * hist.a;
+            float similar = exp(-length(hist.rgb - orig.rgb) * 6.0);
+            matte = mix(matte, prevM, temporalMatte * 0.01 * 0.6 * similar);
+        }
+    }
     // keep semi-transparency (glass/smoke): partial matte in screen areas
     matte = max(matte, (1.0 - matte) * transparencyKeep * 0.01
-                * smoothstep(0.25, 0.75, fx_luma(orig.rgb)) * 0.35);
+                * smoothstep(0.25, 0.75, fx_luma(orig.rgb)) * 0.35 * orig.a);
     // spill suppression
     vec3 fg = orig.rgb;
     float sMax = max(screen.r, max(screen.g, screen.b));
@@ -523,6 +547,9 @@ vec4 aurea_main(vec2 uv){
         fg += vec3(fx_luma(fg)) * spillK * b01(spillAmt * 2.0) * 0.12;
     }
     fg = max(fg, vec3(0.0));
+    // spill replacement: edge pixels take a chosen clean colour, luma-kept
+    float replK = spillReplaceAmt * 0.01 * edgeBand * b01(spillAmt * 3.0);
+    fg = mix(fg, spillReplaceColor.rgb * (0.25 + fx_luma(fg) * 1.4), replK * 0.8);
     // restore detail lost to keying
     vec3 detail = orig.rgb - softC;
     fg = max(fg + detail * restoreDetail * 0.01 * matte, vec3(0.0));
@@ -530,21 +557,36 @@ vec4 aurea_main(vec2 uv){
     fg = b_temp(fg, fgTemperature, 0.0);
     fg = gx_sat(gx_contrast(fg, fgContrast * 0.01), fgSaturation * 0.01);
     // background + light wrap + colour match
-    vec4 bg = vec4(backgroundColor.rgb, 1.0);
+    vec4 bg = vec4(backgroundColor.rgb,
+                   backgroundLayer_connected ? 1.0 : 0.0);
     if (backgroundLayer_connected)
         bg = fx_straight(textureLod(backgroundLayer, uv, 0.0));
     vec3 matchTint = bg.rgb / max(fx_luma(bg.rgb), 0.01);
     fg *= mix(vec3(1.0), matchTint, colorMatch * 0.01 * 0.5);
     fg += bg.rgb * edgeBand * matte * lightWrap * 0.01 * 0.8;
-    vec3 comp = fg * matte + bg.rgb * (1.0 - matte);
+    vec3 comp = backgroundLayer_connected
+              ? fg * matte + bg.rgb * (1.0 - matte) : fg;
     // screen shadows: darken bg where plate was darker than screen
     float shadow = b01((fx_luma(screen) - fx_luma(orig.rgb)) * 2.2)
                  * (1.0 - matte);
-    comp *= 1.0 - shadow * shadowDensity * 0.01 * 0.6;
+    if (backgroundLayer_connected)
+        comp *= 1.0 - shadow * shadowDensity * 0.01 * 0.6;
     comp = b_grain(comp, uv, grainMatch, grainSize, 18.0, grainSeed, 1.0,
                    vec3(0.9, 1.0, 0.55));
     comp = mix(orig.rgb, comp, strength * 0.01);
-    float alpha = max(matte, bg.a * strength * 0.01);
+    float alpha = backgroundLayer_connected
+                ? max(matte, bg.a * strength * 0.01) : matte;
+    if (garbageMatteAmt > 0.1) {
+        vec2 gd = (uv - garbageCenter)
+            * vec2(aurea.region.z / max(aurea.region.w, 1.0), 1.0);
+        float gm = 1.0 - smoothstep(garbageSize * 0.005,
+            garbageSize * 0.005 + max(garbageFeather * 0.005, 0.02), length(gd));
+        if (garbageInvert > 0.5) gm = 1.0 - gm;
+        float gk = (1.0 - gm) * garbageMatteAmt * 0.01;
+        comp = mix(comp, bg.rgb, gk);
+        alpha = mix(alpha, backgroundLayer_connected ? bg.a : 0.0, gk);
+        matte = mix(matte, 0.0, gk);
+    }
     int view = int(floor(viewMode + 0.5));
     if (view == 1) { comp = vec3(matte * 0.85); alpha = 1.0; }
     if (view == 2) { comp = fg; alpha = matte; }
@@ -569,7 +611,8 @@ vec4 aurea_main(vec2 uv){
             + matteSpongeAmt * 0.01 * smoothstep(0.25, 0.85, matteSoft)
             - decreaseOpacityAmt * 0.01 * smoothstep(0.7, 1.0, matte)
             - fineTransparencyAmt * 0.004, 0.0, 1.0);
-        comp += (fg - bg.rgb) * (v_matte2 - matte);
+        if (backgroundLayer_connected)
+            comp += (fg - bg.rgb) * (v_matte2 - matte);
         alpha = clamp(alpha + (v_matte2 - matte) * (1.0 - bg.a), 0.0, 1.0);
         float v_spillK = clamp(spillAmt * 2.6, 0.0, 1.0);
         comp = gx_sat(comp, 1.0 - (spillSpongeAmt + spillDesatAmt) * 0.01
@@ -604,16 +647,6 @@ vec4 aurea_main(vec2 uv){
             * ((adjustLightRange - 50.0) * 0.004
                + (adjustLightSoftness - 50.0) * 0.002);
         comp *= 1.0 + v_al * (fx_luma(screen) - fx_luma(softC));
-        if (garbageMatteAmt > 0.1) {
-            vec2 v_gd = (uv - garbageCenter)
-                * vec2(aurea.region.z / max(aurea.region.w, 1.0), 1.0);
-            float v_gm = 1.0 - smoothstep(garbageSize * 0.005,
-                garbageSize * 0.005 + max(garbageFeather * 0.005, 0.02),
-                length(v_gd));
-            if (garbageInvert > 0.5) v_gm = 1.0 - v_gm;
-            comp = mix(comp, bg.rgb, (1.0 - v_gm) * garbageMatteAmt * 0.01);
-            alpha = mix(alpha, bg.a, (1.0 - v_gm) * garbageMatteAmt * 0.01);
-        }
         if (splitScreen > 0.5 && uv.x > splitPosition * 0.01) {
             int v_rs = int(floor(rightSideShow + 0.5));
             if (v_rs == 1) { comp = vec3(v_matte2 * 0.85); alpha = 1.0; }
