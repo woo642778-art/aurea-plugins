@@ -180,21 +180,42 @@ float yy_seg(vec2 p, vec2 a, vec2 b) {
     return length(pa - ba * h);
 }
 
+float bv_shape(vec2 q_uv) {
+    vec4 q_src = fx_straight(fx_src(q_uv));
+    int q_source = int(floor(shapeSource + 0.5));
+    float q_h;
+    if (q_source == 0) q_h = fx_luma(q_src.rgb) * q_src.a;
+    else if (q_source == 2 && heightMapLayer_connected) {
+        vec4 q_hm = fx_straight(textureLod(heightMapLayer, q_uv, 0.0));
+        q_h = fx_luma(q_hm.rgb) * q_hm.a;
+    } else q_h = q_src.a;
+    float q_thresh = shapeThreshold * 0.01;
+    return smoothstep(q_thresh - 0.18, q_thresh + 0.18, q_h);
+}
 vec4 aurea_main(vec2 uv) {
     vec4 src = fx_straight(fx_src(uv));
-    int source = int(floor(shapeSource + 0.5));
-    float h;
-    if (source == 0) {
-        h = fx_luma(src.rgb);
-    } else if (source == 2 && heightMapLayer_connected) {
-        vec4 hm = fx_straight(textureLod(heightMapLayer, uv, 0.0));
-        h = fx_luma(hm.rgb) * hm.a;
-    } else {
-        h = src.a;
+    float h0 = bv_shape(uv);
+    // Approximate signed distance to the shape edge by ring sampling:
+    // height rises smoothly over bevelSize px from the edge to a plateau,
+    // giving a real domed bevel instead of a blurred-alpha rim.
+    float dist = 0.0;
+    if (h0 > 0.001) {
+        float acc = 0.0;
+        for (int ring = 0; ring < 4; ++ring) {
+            float r = bevelSize * (0.22 + 0.26 * float(ring));
+            float mn = 1.0;
+            for (int k = 0; k < 8; ++k) {
+                float a = float(k) * 0.7853981 + float(ring) * 0.39;
+                mn = min(mn, bv_shape(uv + fx_uv(vec2(cos(a), sin(a)) * r)));
+            }
+            acc += mn;
+        }
+        dist = acc * 0.25;
     }
-    float thresh = shapeThreshold * 0.01;
-    h = smoothstep(thresh - 0.18, thresh + 0.18, h);
+    float h = clamp(h0 * (0.18 + 0.82 * dist), 0.0, 1.0);
+    h = sin(h * 1.5707963);  // rounded profile
     float curved = clamp(bevelCurve(clamp(h, 0.0, 1.0)), 0.0, 1.0);
     h = mix(h, curved, curveMix * 0.01);
-    return fx_out(vec4(vec3(h), src.a));
+    return vec4(h, h0, src.a, 1.0);
 }
+

@@ -142,46 +142,307 @@ vec3 bf_grain(vec2 px, float seedVal, float frame) {
                 fx_hash(g + vec2(3.41, 27.97))) - 0.5;
 }
 
-vec3 mp_opp(vec3 rgb) {
-    vec3 s = fx_srgb(rgb);
-    return vec3(dot(s, vec3(0.299, 0.587, 0.114)), s.r - s.g,
-                s.b - 0.5 * (s.r + s.g));
+// ---- Classical CV core (own maths; no AI model runs) ----
+// CIE Lab (D65) scaled: L 0..1, a/b roughly +-0.5.
+float cv_f(float t) {
+    return t > 0.008856 ? pow(t, 0.3333333) : 7.787 * t + 0.137931;
 }
-vec3 mp_sample(vec2 uv) {
-    vec3 sum = vec3(0.0);
-    sum += mp_opp(fx_straight(fx_src(uv)).rgb);
-    sum += mp_opp(fx_straight(fx_src(uv + fx_uv(vec2(6.0, 0.0)))).rgb);
-    sum += mp_opp(fx_straight(fx_src(uv - fx_uv(vec2(6.0, 0.0)))).rgb);
-    sum += mp_opp(fx_straight(fx_src(uv + fx_uv(vec2(0.0, 6.0)))).rgb);
-    sum += mp_opp(fx_straight(fx_src(uv - fx_uv(vec2(0.0, 6.0)))).rgb);
-    return sum / 5.0;
+float cv_finv(float t) {
+    float t3 = t * t * t;
+    return t3 > 0.008856 ? t3 : (t - 0.137931) / 7.787;
 }
-float mp_concept(float concept, vec2 uv, vec3 rgb, vec3 opp) {
+vec3 cv_lab(vec3 lin) {
+    vec3 xyz = mat3(0.4124, 0.2126, 0.0193,
+                    0.3576, 0.7152, 0.1192,
+                    0.1805, 0.0722, 0.9505) * max(lin, vec3(0.0));
+    vec3 f = vec3(cv_f(xyz.x / 0.95047), cv_f(xyz.y),
+                  cv_f(xyz.z / 1.08883));
+    return vec3((116.0 * f.y - 16.0) * 0.01,
+                5.0 * (f.x - f.y), 2.0 * (f.y - f.z));
+}
+vec3 cv_lab2rgb(vec3 lab) {
+    float fy = (lab.x * 100.0 + 16.0) / 116.0;
+    float fx = fy + lab.y * 0.2;
+    float fz = fy - lab.z * 0.5;
+    vec3 xyz = vec3(cv_finv(fx) * 0.95047, cv_finv(fy),
+                    cv_finv(fz) * 1.08883);
+    return mat3(3.2406, -0.9689, 0.0557,
+                -1.5372, 1.8758, -0.2040,
+                -0.4986, 0.0415, 1.0570) * xyz;
+}
+float cv_aspect() { return aurea.region.z / max(aurea.region.w, 1.0); }
+float cv_sigmoid(float x) { return 1.0 / (1.0 + exp(-clamp(x, -18.0, 18.0))); }
+float cv_logit(float m) {
+    float c = clamp(m, 0.001, 0.999);
+    return log(c / (1.0 - c));
+}
+vec3 cv_src_lab(vec2 uv) {
+    return cv_lab(fx_straight(fx_src(uv)).rgb);
+}
+// Skin / face-tone prior: YCbCr skin-locus Gaussian (own fit).
+float cv_skin(vec3 lin) {
+    vec3 s = fx_srgb(clamp(lin, vec3(0.0), vec3(1.0)));
+    float y = dot(s, vec3(0.299, 0.587, 0.114));
+    vec2 cbcr = vec2((s.b - y) * 0.564, (s.r - y) * 0.713);
+    vec2 dd = cbcr - vec2(-0.075, 0.095);
+    vec2 ax = vec2(-0.6, 0.8);
+    vec2 qq = vec2(dot(dd, ax), dot(dd, vec2(-ax.y, ax.x)))
+            / vec2(0.085, 0.036);
+    return clamp(exp(-dot(qq, qq) * 1.2)
+                 * smoothstep(0.03, 0.16, y)
+                 * (1.0 - smoothstep(0.92, 1.02, y)), 0.0, 1.0);
+}
+// Robust seed colour: centre-weighted Lab average over a small cross.
+vec3 cv_seed_lab(vec2 uv, float rPx) {
+    vec3 sum = cv_src_lab(uv) * 2.0;
+    sum += cv_src_lab(uv + fx_uv(vec2(rPx, 0.0)));
+    sum += cv_src_lab(uv - fx_uv(vec2(rPx, 0.0)));
+    sum += cv_src_lab(uv + fx_uv(vec2(0.0, rPx)));
+    sum += cv_src_lab(uv - fx_uv(vec2(0.0, rPx)));
+    return sum / 6.0;
+}
+// Multi-component Gaussian colour model.  comps[i].xyz = Lab mean,
+// comps[i].w = isotropic variance (weighted-Lab space); wts = priors.
+float cv_gmm(vec3 lab, mat4 comps, vec4 wts, vec3 axisW) {
+    float mx = -1e9;
+    float terms[4];
+    for (int i = 0; i < 4; ++i) {
+        vec3 d = (lab - comps[i].xyz) * axisW;
+        float variance = max(comps[i].w, 0.0008);
+        float t = log(max(wts[i], 1e-5))
+                - 0.5 * (dot(d, d) / variance + 3.0 * log(variance));
+        terms[i] = t;
+        mx = max(mx, t);
+    }
+    float s = 0.0;
+    for (int i = 0; i < 4; ++i) s += exp(terms[i] - mx);
+    return mx + log(max(s, 1e-9));
+}
+// Border background model: 4 side components, trimmed so a subject
+// touching one edge does not poison that side's mean.
+void cv_border_model(out mat4 comps, out vec4 wts, float inset) {
+    for (int side = 0; side < 4; ++side) {
+        vec3 mean = vec3(0.0);
+        vec3 samples[4];
+        for (int i = 0; i < 4; ++i) {
+            float t = 0.14 + float(i) * 0.24;
+            vec2 p;
+            if (side == 0) p = vec2(t, inset);
+            else if (side == 1) p = vec2(t, 1.0 - inset);
+            else if (side == 2) p = vec2(inset, t);
+            else p = vec2(1.0 - inset, t);
+            samples[i] = cv_src_lab(p);
+            mean += samples[i];
+        }
+        mean *= 0.25;
+        vec3 sum = vec3(0.0); float wsum = 0.0; float variance = 0.0;
+        for (int i = 0; i < 4; ++i) {
+            vec3 d = (samples[i] - mean) * vec3(1.0, 1.6, 1.6);
+            float w = exp(-dot(d, d) * 22.0) + 0.05;
+            sum += samples[i] * w; wsum += w;
+            variance += dot(d, d) * w;
+        }
+        comps[side] = vec4(sum / max(wsum, 1e-5),
+                           clamp(variance / max(wsum, 1e-5) * 0.7 + 0.004,
+                                 0.004, 0.09));
+        wts[side] = 0.25;
+    }
+}
+// Saliency: centre prior + multi-scale centre-surround contrast +
+// colour uniqueness vs the frame mean + skin prior.  Returns 0..1 and
+// (via out) the surround Lab for reuse.
+float cv_saliency(vec2 uv, vec3 lab, vec3 lin, out vec3 surround) {
+    vec3 nearS = vec3(0.0); vec3 farS = vec3(0.0);
+    for (int i = 0; i < 8; ++i) {
+        float a = float(i) * 0.78539816;
+        vec2 dir = vec2(cos(a), sin(a));
+        nearS += cv_src_lab(uv + fx_uv(dir * 20.0));
+        farS += cv_src_lab(uv + fx_uv(dir * 64.0));
+    }
+    nearS *= 0.125; farS *= 0.125;
+    surround = farS;
+    vec3 axisW = vec3(1.0, 1.6, 1.6);
+    float csContrast = length((lab - nearS) * axisW) * 1.5
+                   + length((nearS - farS) * axisW) * 1.1;
+    // Colour uniqueness: distance from the frame-average colour,
+    // sampled on a coarse grid (rarer colour = more salient).
+    vec3 gMean = vec3(0.0);
+    for (int gy = 0; gy < 4; ++gy) {
+        for (int gx = 0; gx < 4; ++gx) {
+            vec2 g = (vec2(float(gx), float(gy)) + 0.5) * 0.25;
+            gMean += cv_src_lab(g);
+        }
+    }
+    gMean *= 0.0625;
+    float uniq = length((lab - gMean) * axisW);
+    vec2 rp = (uv - vec2(0.5, 0.52)) * vec2(cv_aspect(), 1.0);
+    float centre = exp(-dot(rp, rp) * 2.4);
+    float skin = cv_skin(lin);
+    float sal = csContrast * 0.85 + uniq * 0.55 + skin * 0.38;
+    sal = sal * (0.45 + 0.85 * centre) + centre * 0.16 + skin * 0.10;
+    return clamp(sal, 0.0, 1.0);
+}
+// GrabCut EM re-fit: one soft-assignment step over a grid, FG/BG
+// component means/variances/priors re-estimated from the current
+// matte, then this pixel's log-likelihood ratio is returned.
+// fg0/bg0 are the seed models (kept as pseudo-counts against drift).
+float cv_refit_logit(vec2 uv, sampler2D field, mat4 fg0, vec4 fgW0,
+                     mat4 bg0, vec4 bgW0, vec3 axisW, int gridN) {
+    vec3 fgMean[4]; vec3 bgMean[4];
+    float fgVar[4]; float bgVar[4];
+    float fgW[4]; float bgW[4];
+    for (int i = 0; i < 4; ++i) {
+        fgMean[i] = fg0[i].xyz * 3.0; fgVar[i] = fg0[i].w * 3.0;
+        fgW[i] = 3.0 * fgW0[i] * 4.0;
+        bgMean[i] = bg0[i].xyz * 3.0; bgVar[i] = bg0[i].w * 3.0;
+        bgW[i] = 3.0 * bgW0[i] * 4.0;
+    }
+    for (int gy = 0; gy < 9; ++gy) {
+        if (gy >= gridN) break;
+        for (int gx = 0; gx < 9; ++gx) {
+            if (gx >= gridN) break;
+            vec2 g = (vec2(float(gx), float(gy)) + 0.5) / float(gridN);
+            float m = textureLod(field, g, 0.0).r;
+            vec3 lab = cv_src_lab(g);
+            float respF[4]; float respB[4];
+            float sumF = 0.0; float sumB = 0.0;
+            for (int i = 0; i < 4; ++i) {
+                vec3 dF = (lab - fg0[i].xyz) * axisW;
+                respF[i] = fgW0[i]
+                    * exp(-dot(dF, dF) / (2.0 * max(fg0[i].w, 0.001)));
+                sumF += respF[i];
+                vec3 dB = (lab - bg0[i].xyz) * axisW;
+                respB[i] = bgW0[i]
+                    * exp(-dot(dB, dB) / (2.0 * max(bg0[i].w, 0.001)));
+                sumB += respB[i];
+            }
+            for (int i = 0; i < 4; ++i) {
+                float wf = m * respF[i] / max(sumF, 1e-9);
+                float wb = (1.0 - m) * respB[i] / max(sumB, 1e-9);
+                vec3 dF = (lab - fg0[i].xyz) * axisW;
+                vec3 dB = (lab - bg0[i].xyz) * axisW;
+                fgMean[i] += lab * wf; fgVar[i] += dot(dF, dF) * wf;
+                fgW[i] += wf;
+                bgMean[i] += lab * wb; bgVar[i] += dot(dB, dB) * wb;
+                bgW[i] += wb;
+            }
+        }
+    }
+    mat4 fg; mat4 bg; vec4 fw; vec4 bw;
+    float totF = 0.0; float totB = 0.0;
+    for (int i = 0; i < 4; ++i) { totF += fgW[i]; totB += bgW[i]; }
+    for (int i = 0; i < 4; ++i) {
+        fg[i] = vec4(fgMean[i] / max(fgW[i], 1e-5),
+                     clamp(fgVar[i] / max(fgW[i], 1e-5) * 0.55 + 0.003,
+                           0.003, 0.09));
+        bg[i] = vec4(bgMean[i] / max(bgW[i], 1e-5),
+                     clamp(bgVar[i] / max(bgW[i], 1e-5) * 0.55 + 0.003,
+                           0.003, 0.09));
+        fw[i] = fgW[i] / max(totF, 1e-5);
+        bw[i] = bgW[i] / max(totB, 1e-5);
+    }
+    vec3 lab = cv_src_lab(uv);
+    return cv_gmm(lab, fg, fw, axisW) - cv_gmm(lab, bg, bw, axisW);
+}
+// Potts mean-field propagation step (graph-cut smoothness term,
+// approximated): neighbours vote with bilateral colour weights, so
+// labels flood along similar-colour regions and stop at real edges.
+// Field layout: R matte, G unary logit encoded logit/9+0.5, B saliency.
+vec4 cv_propagate(vec2 uv, sampler2D field, float radiusPx,
+                  float lambda, float unaryScale, float patchK) {
+    vec4 centre = textureLod(field, uv, 0.0);
+    float unary = (centre.g - 0.5) * 9.0;
+    vec3 lab0 = cv_src_lab(uv);
+    float msg = 0.0; float wsum = 0.0;
+    for (int i = 0; i < 12; ++i) {
+        float t = (float(i) + 0.5) / 12.0;
+        float a = float(i) * 2.39996323;
+        vec2 off = vec2(cos(a), sin(a)) * radiusPx * sqrt(t);
+        vec2 suv = uv + fx_uv(off);
+        float m = textureLod(field, suv, 0.0).r;
+        vec3 d = (cv_src_lab(suv) - lab0) * vec3(1.0, 1.6, 1.6);
+        float w = exp(-2.0 * t) * exp(-dot(d, d) / 0.018);
+        msg += w * (2.0 * m - 1.0); wsum += w;
+    }
+    msg /= max(wsum, 1e-5);
+    float uncertain = 1.0 - abs(2.0 * centre.r - 1.0);
+    float lam = lambda * mix(1.0, 0.3 + 1.4 * uncertain, patchK);
+    float logit = unary * unaryScale + lam * msg;
+    return vec4(cv_sigmoid(logit), centre.g, centre.b, 1.0);
+}
+// Guided-filter matte refinement at full res + local FG/BG colours
+// (for decontamination with the *local* background, not frame corners).
+float cv_guided_matte(vec2 uv, sampler2D field, float radiusPx,
+                      float eps, int taps, out vec3 fgCol,
+                      out vec3 bgCol) {
+    vec4 orig = fx_straight(fx_src(uv));
+    float guide0 = fx_luma(orig.rgb);
+    float matte0 = textureLod(field, uv, 0.0).r;
+    float sumM = matte0 * 2.0; float sumG = guide0 * 2.0;
+    float sumGG = guide0 * guide0 * 2.0;
+    float sumGM = guide0 * matte0 * 2.0; float wsum = 2.0;
+    vec3 fgSum = orig.rgb * matte0; float fgW = matte0;
+    vec3 bgSum = orig.rgb * (1.0 - matte0); float bgW = 1.0 - matte0;
+    for (int i = 0; i < 40; ++i) {
+        if (i >= taps) break;
+        float t = (float(i) + 0.5) / float(taps);
+        float a = float(i) * 2.39996323;
+        vec2 suv = uv + fx_uv(vec2(cos(a), sin(a)) * radiusPx * sqrt(t));
+        vec4 s = fx_straight(fx_src(suv));
+        float sm = textureLod(field, suv, 0.0).r;
+        float dc = length(fx_srgb(s.rgb) - fx_srgb(orig.rgb));
+        float w = exp(-2.2 * t) * exp(-dc * dc / 0.014);
+        float g = fx_luma(s.rgb);
+        sumM += sm * w; sumG += g * w;
+        sumGG += g * g * w; sumGM += g * sm * w; wsum += w;
+        fgSum += s.rgb * sm * w; fgW += sm * w;
+        bgSum += s.rgb * (1.0 - sm) * w; bgW += (1.0 - sm) * w;
+    }
+    float meanM = sumM / wsum; float meanG = sumG / wsum;
+    float varG = max(sumGG / wsum - meanG * meanG, 0.0);
+    float covGM = sumGM / wsum - meanG * meanM;
+    float slope = covGM / (varG + eps);
+    fgCol = fgSum / max(fgW, 1e-5);
+    bgCol = bgSum / max(bgW, 1e-5);
+    return clamp(meanM + slope * (guide0 - meanG), 0.0, 1.0);
+}
+// Decontaminate + despill edge pixels against the local background.
+vec3 cv_decontaminate(vec3 rgb, float matte, vec3 bgCol,
+                      float decontamK, float despillK) {
+    vec3 fg = rgb;
+    if (decontamK > 0.003 && matte > 0.02) {
+        vec3 unmixed = (rgb - bgCol * (1.0 - matte)) / max(matte, 0.08);
+        fg = mix(rgb, clamp(unmixed, vec3(0.0), vec3(1.6)),
+                 decontamK * smoothstep(0.92, 0.25, matte));
+    }
+    float edgeK = smoothstep(0.92, 0.3, matte) * despillK;
+    if (bgCol.g >= bgCol.b && bgCol.g >= bgCol.r)
+        fg.g = min(fg.g, mix(fg.g, (fg.r + fg.b) * 0.5, edgeK));
+    else if (bgCol.b >= bgCol.r)
+        fg.b = min(fg.b, mix(fg.b, (fg.r + fg.g) * 0.5, edgeK));
+    else if (bgCol.r >= bgCol.g)
+        fg.r = min(fg.r, mix(fg.r, (fg.g + fg.b) * 0.5, edgeK));
+    return fg;
+}
+
+float mp_concept(float concept, vec2 uv, vec3 rgb, vec3 lab) {
     int c = int(floor(concept + 0.5));
     if (c == 0) return 0.0;
-    vec3 hsv = fx_rgb2hsv(fx_srgb(rgb));
-    float aspect = aurea.region.z / max(aurea.region.w, 1.0);
     if (c == 1) {
-        vec2 rp = (uv - vec2(0.5, 0.52)) * vec2(aspect, 1.0);
+        vec2 rp = (uv - vec2(0.5, 0.52)) * vec2(cv_aspect(), 1.0);
         return clamp(1.0 - length(rp) * 1.7, 0.0, 1.0) * 2.0 - 0.7;
     }
-    if (c == 2) {  // skin: warm hue, moderate sat/value
-        float hueD = min(abs(hsv.x - 0.07), 1.0 - abs(hsv.x - 0.07));
-        return (smoothstep(0.09, 0.02, hueD) *
-                smoothstep(0.08, 0.25, hsv.y) *
-                smoothstep(0.12, 0.35, hsv.z)) * 2.2 - 0.7;
-    }
-    if (c == 3) {  // sky: blue, upper frame
-        return (smoothstep(0.02, 0.16, -opp.z) *
-                smoothstep(0.85, 0.25, uv.y) +
-                smoothstep(0.55, 0.9, opp.x) * 0.4) * 2.0 - 0.7;
-    }
-    if (c == 4)  // vegetation: green dominant
-        return smoothstep(0.0, 0.18, -opp.y) * 2.2 - 0.7;
+    if (c == 2) return cv_skin(rgb) * 2.4 - 0.7;
+    if (c == 3)  // sky: blue (negative b), upper frame, bright
+        return (smoothstep(0.02, 0.16, -lab.z)
+                * smoothstep(0.85, 0.25, uv.y)
+                + smoothstep(0.55, 0.9, lab.x) * 0.35) * 2.0 - 0.7;
+    if (c == 4)  // vegetation: green (negative a)
+        return smoothstep(0.0, 0.14, -lab.y) * 2.2 - 0.7;
     if (c == 5)  // warm object
-        return smoothstep(0.0, 0.22, opp.y - opp.z) * 2.2 - 0.7;
-    if (c == 6) return smoothstep(0.45, 0.85, opp.x) * 2.2 - 0.7;
-    return smoothstep(0.45, 0.08, opp.x) * 2.2 - 0.7;
+        return smoothstep(0.0, 0.16, lab.y - lab.z * 0.5) * 2.2 - 0.7;
+    if (c == 6) return smoothstep(0.45, 0.85, lab.x) * 2.2 - 0.7;
+    return smoothstep(0.45, 0.08, lab.x) * 2.2 - 0.7;
 }
 float mp_box(vec2 uv, vec2 a, vec2 b, float isActive) {
     if (isActive < 0.5) return 0.0;
@@ -193,86 +454,152 @@ float mp_box(vec2 uv, vec2 a, vec2 b, float isActive) {
     float inside = min(max(d.x, d.y), 0.0);
     return clamp(-(outside + inside) * 6.0, -1.2, 1.2);
 }
+// FG model: one Gaussian per prompt (points, then boxes, then the
+// colour blobCentre of each concept's high-scoring region).  BG model:
+// trimmed border sides, pulled toward negative-point colours.
+void mp_models(out mat4 fg, out vec4 fgW, out mat4 bg, out vec4 bgW) {
+    vec3 seeds[8]; float seedW[8]; int nSeed = 0;
+    if (nSeed < 8 && point1Mode > 0.5) { seeds[nSeed] = cv_seed_lab(point1, 6.0); seedW[nSeed] = 1.0; nSeed++; }
+    if (nSeed < 8 && point2Mode > 0.5) { seeds[nSeed] = cv_seed_lab(point2, 6.0); seedW[nSeed] = 1.0; nSeed++; }
+    if (nSeed < 8 && point3Mode > 0.5) { seeds[nSeed] = cv_seed_lab(point3, 6.0); seedW[nSeed] = 1.0; nSeed++; }
+    if (nSeed < 8 && point4Mode > 0.5) { seeds[nSeed] = cv_seed_lab(point4, 6.0); seedW[nSeed] = 1.0; nSeed++; }
+    if (nSeed < 8 && point5Mode > 0.5) { seeds[nSeed] = cv_seed_lab(point5, 6.0); seedW[nSeed] = 1.0; nSeed++; }
+    if (nSeed < 8 && box1Active > 0.5) { seeds[nSeed] = cv_seed_lab((box1A + box1B) * 0.5, 10.0); seedW[nSeed] = 0.85; nSeed++; }
+    if (nSeed < 8 && box2Active > 0.5) { seeds[nSeed] = cv_seed_lab((box2A + box2B) * 0.5, 10.0); seedW[nSeed] = 0.85; nSeed++; }
+    if (nSeed < 8 && box3Active > 0.5) { seeds[nSeed] = cv_seed_lab((box3A + box3B) * 0.5, 10.0); seedW[nSeed] = 0.85; nSeed++; }
+    if (nSeed < 8 && box4Active > 0.5) { seeds[nSeed] = cv_seed_lab((box4A + box4B) * 0.5, 10.0); seedW[nSeed] = 0.85; nSeed++; }
+    if (nSeed < 8 && box5Active > 0.5) { seeds[nSeed] = cv_seed_lab((box5A + box5B) * 0.5, 10.0); seedW[nSeed] = 0.85; nSeed++; }
+    // Concept colour centroids (first two active concepts with a slot).
+    float concepts[5];
+    concepts[0] = textPrompt1; concepts[1] = textPrompt2;
+    concepts[2] = textPrompt3; concepts[3] = textPrompt4;
+    concepts[4] = textPrompt5;
+    int conceptSeeds = 0;
+    for (int ci = 0; ci < 5; ++ci) {
+        if (concepts[ci] < 0.5 || nSeed >= 7 || conceptSeeds >= 2) continue;
+        vec3 sum = vec3(0.0); float wsum = 0.0;
+        for (int gy = 0; gy < 5; ++gy) {
+            for (int gx = 0; gx < 5; ++gx) {
+                vec2 g = (vec2(float(gx), float(gy)) + 0.5) * 0.2;
+                vec4 s = fx_straight(fx_src(g));
+                float w = max(mp_concept(concepts[ci], g, s.rgb,
+                                         cv_lab(s.rgb)), 0.0);
+                w *= w;
+                sum += cv_lab(s.rgb) * w; wsum += w;
+            }
+        }
+        if (wsum > 0.02) {
+            seeds[nSeed] = sum / wsum; seedW[nSeed] = 0.7;
+            nSeed++; conceptSeeds++;
+        }
+    }
+    if (nSeed == 0) {
+        seeds[0] = cv_seed_lab(vec2(0.5, 0.5), 8.0);
+        seedW[0] = 1.0; nSeed = 1;
+    }
+    // Merge seeds into 4 components (extras join their nearest slot).
+    vec3 compMean[4]; float compW[4];
+    for (int i = 0; i < 4; ++i) { compMean[i] = vec3(0.0); compW[i] = 0.0; }
+    for (int s = 0; s < 8; ++s) {
+        if (s >= nSeed) break;
+        int slot = s;
+        if (s >= 4) {
+            float best = 1e9; slot = 0;
+            for (int i = 0; i < 4; ++i) {
+                vec3 d = (seeds[s] - compMean[i] / max(compW[i], 1e-5))
+                       * vec3(1.0, 1.6, 1.6);
+                float dd = dot(d, d);
+                if (dd < best) { best = dd; slot = i; }
+            }
+        }
+        compMean[slot] += seeds[s] * seedW[s];
+        compW[slot] += seedW[s];
+    }
+    float totW = 0.0;
+    for (int i = 0; i < 4; ++i) totW += compW[i];
+    for (int i = 0; i < 4; ++i) {
+        if (compW[i] > 0.001) {
+            fg[i] = vec4(compMean[i] / compW[i], 0.012);
+            fgW[i] = compW[i] / max(totW, 1e-5);
+        } else {
+            fg[i] = fg[0]; fgW[i] = 0.001;
+        }
+    }
+    cv_border_model(bg, bgW, 0.035);
+    // Negative points pull the nearest BG component to their colour.
+    for (int n = 0; n < 2; ++n) {
+        float negActive = n == 0 ? negative1Active : negative2Active;
+        if (negActive < 0.5) continue;
+        vec2 np = n == 0 ? negative1 : negative2;
+        vec3 nLab = cv_seed_lab(np, 6.0);
+        int best = 0; float bestD = 1e9;
+        for (int i = 0; i < 4; ++i) {
+            vec3 d = (nLab - bg[i].xyz) * vec3(1.0, 1.6, 1.6);
+            if (dot(d, d) < bestD) { bestD = dot(d, d); best = i; }
+        }
+        bg[best].xyz = mix(bg[best].xyz, nLab, 0.65);
+        bgW[best] *= 1.8;
+    }
+    float totB = bgW.x + bgW.y + bgW.z + bgW.w;
+    bgW /= max(totB, 1e-5);
+}
+float mp_logit_scale() {
+    float tolK = mix(1.7, 0.45, clamp(tolerance * 0.01, 0.0, 1.0));
+    float softK = mix(1.5, 0.55, clamp(softness * 0.01, 0.0, 1.0));
+    return tolK * softK;
+}
+
 vec4 aurea_main(vec2 uv) {
     vec4 orig = fx_straight(fx_src(uv));
-    vec3 opp = mp_opp(orig.rgb);
-    vec3 fg = vec3(0.0); float fgW = 0.0;
+    vec3 lab = cv_lab(orig.rgb);
+    vec3 surround;
+    float sal = cv_saliency(uv, lab, orig.rgb, surround);
+    mat4 fg; vec4 fgW; mat4 bg; vec4 bgW;
+    mp_models(fg, fgW, bg, bgW);
+    vec3 axisW = vec3(1.0, 1.6, 1.6);
+    float llr = cv_gmm(lab, fg, fgW, axisW)
+              - cv_gmm(lab, bg, bgW, axisW);
+    float logit = llr * mp_logit_scale();
     float nearest = 10.0;
-    if (point1Mode > 0.5) { fg += mp_sample(point1); fgW += 1.0;
-        nearest = min(nearest, length(uv - point1)); }
-    if (point2Mode > 0.5) { fg += mp_sample(point2); fgW += 1.0;
-        nearest = min(nearest, length(uv - point2)); }
-    if (point3Mode > 0.5) { fg += mp_sample(point3); fgW += 1.0;
-        nearest = min(nearest, length(uv - point3)); }
-    if (point4Mode > 0.5) { fg += mp_sample(point4); fgW += 1.0;
-        nearest = min(nearest, length(uv - point4)); }
-    if (point5Mode > 0.5) { fg += mp_sample(point5); fgW += 1.0;
-        nearest = min(nearest, length(uv - point5)); }
-    if (box1Active > 0.5) {
-        fg += mp_sample((box1A + box1B) * 0.5); fgW += 0.8;
+    if (point1Mode > 0.5) nearest = min(nearest, length(uv - point1));
+    if (point2Mode > 0.5) nearest = min(nearest, length(uv - point2));
+    if (point3Mode > 0.5) nearest = min(nearest, length(uv - point3));
+    if (point4Mode > 0.5) nearest = min(nearest, length(uv - point4));
+    if (point5Mode > 0.5) nearest = min(nearest, length(uv - point5));
+    if (box1Active > 0.5) nearest = min(nearest, length(uv - (box1A + box1B) * 0.5));
+    if (box2Active > 0.5) nearest = min(nearest, length(uv - (box2A + box2B) * 0.5));
+    if (box3Active > 0.5) nearest = min(nearest, length(uv - (box3A + box3B) * 0.5));
+    if (box4Active > 0.5) nearest = min(nearest, length(uv - (box4A + box4B) * 0.5));
+    if (box5Active > 0.5) nearest = min(nearest, length(uv - (box5A + box5B) * 0.5));
+    float spatial = exp(-nearest * nearest
+        / max(0.02 + (1.0 - spatialFalloff * 0.01) * 0.35, 0.01));
+    logit += (spatial - 0.45) * spatialFalloff * 0.045;
+    if (multiple < 0.5) logit += (spatial - 0.5) * 2.2;
+    logit += mp_box(uv, box1A, box1B, box1Active) * 1.6;
+    logit += mp_box(uv, box2A, box2B, box2Active) * 1.6;
+    logit += mp_box(uv, box3A, box3B, box3Active) * 1.6;
+    logit += mp_box(uv, box4A, box4B, box4Active) * 1.6;
+    logit += mp_box(uv, box5A, box5B, box5Active) * 1.6;
+    logit += mp_concept(textPrompt1, uv, orig.rgb, lab) * textStrength1 * 0.022;
+    logit += mp_concept(textPrompt2, uv, orig.rgb, lab) * textStrength2 * 0.022;
+    logit += mp_concept(textPrompt3, uv, orig.rgb, lab) * textStrength3 * 0.022;
+    logit += mp_concept(textPrompt4, uv, orig.rgb, lab) * textStrength4 * 0.022;
+    logit += mp_concept(textPrompt5, uv, orig.rgb, lab) * textStrength5 * 0.022;
+    logit += (sal - 0.45) * 0.55;
+    float detail = abs(lab.x - surround.x);
+    logit -= detail * textureWeight * 0.05;
+    // Negative points: local colour-similar repulsion.
+    if (negative1Active > 0.5) {
+        vec3 d = (lab - cv_seed_lab(negative1, 6.0)) * axisW;
+        logit -= exp(-dot(d, d) / 0.02)
+               * exp(-dot(uv - negative1, uv - negative1) / 0.08) * 2.4;
     }
-    if (box2Active > 0.5) {
-        fg += mp_sample((box2A + box2B) * 0.5); fgW += 0.8;
+    if (negative2Active > 0.5) {
+        vec3 d = (lab - cv_seed_lab(negative2, 6.0)) * axisW;
+        logit -= exp(-dot(d, d) / 0.02)
+               * exp(-dot(uv - negative2, uv - negative2) / 0.08) * 2.4;
     }
-    if (box3Active > 0.5) {
-        fg += mp_sample((box3A + box3B) * 0.5); fgW += 0.8;
-        nearest = min(nearest, length(uv - (box3A + box3B) * 0.5));
-    }
-    if (box4Active > 0.5) {
-        fg += mp_sample((box4A + box4B) * 0.5); fgW += 0.8;
-        nearest = min(nearest, length(uv - (box4A + box4B) * 0.5));
-    }
-    if (box5Active > 0.5) {
-        fg += mp_sample((box5A + box5B) * 0.5); fgW += 0.8;
-        nearest = min(nearest, length(uv - (box5A + box5B) * 0.5));
-    }
-    if (box1Active > 0.5)
-        nearest = min(nearest, length(uv - (box1A + box1B) * 0.5));
-    if (box2Active > 0.5)
-        nearest = min(nearest, length(uv - (box2A + box2B) * 0.5));
-    vec3 bg = mp_sample(vec2(0.04, 0.04)) + mp_sample(vec2(0.96, 0.04)) +
-              mp_sample(vec2(0.04, 0.96)) + mp_sample(vec2(0.96, 0.96));
-    float bgW = 4.0;
-    if (negative1Active > 0.5) { bg += mp_sample(negative1) * 2.0;
-        bgW += 2.0; }
-    if (negative2Active > 0.5) { bg += mp_sample(negative2) * 2.0;
-        bgW += 2.0; }
-    bg /= bgW;
-    float score = 0.0;
-    if (fgW > 0.01) {
-        fg /= fgW;
-        vec3 wgt = vec3(1.4, 2.6, 2.6);
-        float dFg = length((opp - fg) * wgt);
-        float dBg = length((opp - bg) * wgt);
-        float tol = 0.10 + tolerance * 0.006;
-        score += (dBg - dFg) / tol;
-        vec4 blurC = fx_blur_src(uv, 5.0, 12);
-        float detail = abs(opp.x - mp_opp(fx_straight(blurC).rgb).x);
-        score -= detail * textureWeight * 0.06;
-    }
-    float spatial = exp(-nearest * nearest /
-                        max(0.02 + (1.0 - spatialFalloff * 0.01) * 0.35,
-                            0.01));
-    if (fgW > 0.01) score += (spatial - 0.45) * spatialFalloff * 0.065;
-    if (multiple < 0.5) score += (spatial - 0.5) * 1.2;
-    score += mp_box(uv, box1A, box1B, box1Active);
-    score += mp_box(uv, box2A, box2B, box2Active);
-    score += mp_box(uv, box3A, box3B, box3Active);
-    score += mp_box(uv, box4A, box4B, box4Active);
-    score += mp_box(uv, box5A, box5B, box5Active);
-    score += mp_concept(textPrompt1, uv, orig.rgb, opp) *
-             textStrength1 * 0.032;
-    score += mp_concept(textPrompt2, uv, orig.rgb, opp) *
-             textStrength2 * 0.032;
-    score += mp_concept(textPrompt3, uv, orig.rgb, opp) *
-             textStrength3 * 0.032;
-    score += mp_concept(textPrompt4, uv, orig.rgb, opp) *
-             textStrength4 * 0.032;
-    score += mp_concept(textPrompt5, uv, orig.rgb, opp) *
-             textStrength5 * 0.032;
-    score -= (detectionThreshold - 25.0) * 0.032;
-    float k = 3.4 - softness * 0.022;
-    float matte = 1.0 / (1.0 + exp(-score * max(k, 0.4)));
-    float conf = clamp(abs(matte - 0.5) * 2.0, 0.0, 1.0);
-    return vec4(matte, conf, spatial, orig.a);
+    logit -= (detectionThreshold - 25.0) * 0.045;
+    logit = clamp(logit, -4.5, 4.5);
+    return vec4(cv_sigmoid(logit), logit / 9.0 + 0.5, sal, 1.0);
 }

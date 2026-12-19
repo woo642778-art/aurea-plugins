@@ -1,14 +1,14 @@
 {
   "aureaPlugin": 3.1,
   "id": "community.frischluft.out-of-focus",
-  "version": "3.1.0",
+  "version": "3.2.0",
   "author": "aurea-plugins (independent implementation)",
   "name": {
     "en": "Out of Focus",
     "pt-BR": "Out of Focus"
   },
   "description": {
-    "en": "Constant-radius camera defocus: a shaped aperture (round, bladed, square, triangle or a custom aperture image) gathers the whole frame with highlight-boosted bokeh, background distortion through semi-transparent areas and border growing so edges do not darken. Independent counterpart of the Frischluft tool \"Out of Focus\" for AUREA, written from scratch. Not affiliated with or endorsed by Frischluft.",
+    "en": "Constant-radius camera defocus: a shaped aperture (round, bladed, square, triangle or custom image) gathers the whole frame with highlight-boosted bokeh. A classical depth estimate (no AI model) separates foreground/background so foreground discs spread without background bleed or dark halos; border growing keeps edges clean. Independent counterpart of the Frischluft tool \"Out of Focus\" for AUREA, written from scratch. Not affiliated with or endorsed by Frischluft.",
     "pt-BR": "Constant-radius camera defocus: a shaped aperture (round, bladed, square, triangle or a custom aperture image) gathers the whole frame with highlight-boosted bokeh, background distortion through semi-transparent areas and border growing so edges do not darken. Equivalente independente da ferramenta \"Out of Focus\" da Frischluft para o AUREA, escrito do zero. Sem vinculo com a Frischluft."
   },
   "category": "Frischluft Blur",
@@ -1922,12 +1922,65 @@
       "target": "prep"
     },
     {
-      "shader": "pass2.frag",
-      "target": "blurred",
+      "shader": "dc_cue.frag",
+      "scale": 0.5,
+      "target": "dcA"
+    },
+    {
+      "shader": "dc_ref1.frag",
       "scale": 0.5,
       "inputs": {
-        "prep": "prep"
-      }
+        "dcIn": "dcA"
+      },
+      "target": "dcB"
+    },
+    {
+      "shader": "dc_ref2.frag",
+      "scale": 0.5,
+      "inputs": {
+        "dcIn": "dcB"
+      },
+      "target": "dcC"
+    },
+    {
+      "shader": "dc_ref3.frag",
+      "scale": 0.5,
+      "inputs": {
+        "dcIn": "dcC"
+      },
+      "target": "dcD"
+    },
+    {
+      "shader": "dc_ref4.frag",
+      "scale": 0.5,
+      "inputs": {
+        "dcIn": "dcD"
+      },
+      "target": "dcE"
+    },
+    {
+      "shader": "dc_ref5.frag",
+      "scale": 0.5,
+      "inputs": {
+        "dcIn": "dcE"
+      },
+      "target": "dcF"
+    },
+    {
+      "shader": "dc_full.frag",
+      "inputs": {
+        "dcIn": "dcF"
+      },
+      "target": "dcDepth"
+    },
+    {
+      "shader": "pass2.frag",
+      "scale": 0.5,
+      "inputs": {
+        "prep": "prep",
+        "dcDepth": "dcDepth"
+      },
+      "target": "blurred"
     },
     {
       "shader": "pass3.frag",

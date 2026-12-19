@@ -181,8 +181,8 @@ float yy_seg(vec2 p, vec2 a, vec2 b) {
 }
 
 vec4 aurea_main(vec2 uv) {
-    float radius = mix(1.0, 42.0, smoothness * 0.01) *
-                   clamp(bevelSize / 22.0, 0.4, 3.0);
+    float radius = mix(0.5, 9.0, smoothness * 0.01) *
+                   clamp(bevelSize / 22.0, 0.4, 2.0);
     vec4 blurred = fx_blur_tex(fxa, uv, radius, 40);
-    return fx_out(vec4(vec3(blurred.r), blurred.a));
+    return vec4(blurred.r, blurred.g, blurred.b, 1.0);
 }

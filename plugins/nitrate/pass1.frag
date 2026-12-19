@@ -135,15 +135,49 @@ vec3 bf_wb(vec3 rgb, float tempAmt, float tintAmt) {
                       1.0 - tempAmt * 0.004);
 }
 float bf_hash21(vec2 p) { return fx_hash(p); }
+
+// ---- C2 quality pass: crystalline multi-scale dye-cloud grain (own maths) ----
+float c2_vn(vec2 p) {
+    vec2 i = floor(p); vec2 f = fract(p);
+    vec2 u = f * f * (3.0 - 2.0 * f);
+    return mix(mix(aurea_hash(i), aurea_hash(i + vec2(1.0, 0.0)), u.x),
+               mix(aurea_hash(i + vec2(0.0, 1.0)),
+                   aurea_hash(i + vec2(1.0, 1.0)), u.x), u.y);
+}
+float c2_g1(vec2 p) {
+    float n = c2_vn(p) * 0.62 + c2_vn(p * 2.63 + 19.7) * 0.38;
+    float d = n - 0.5;
+    return sign(d) * pow(abs(d) * 2.0, 0.72) * 0.5;
+}
+vec3 c2_grain(vec2 px, float size, float frame, float seedv, float colorAmt) {
+    vec2 foff = vec2(mod(frame * 0.7548776662, 1.0),
+                     mod(frame * 0.5698402909, 1.0)) * 113.0;
+    vec2 base = px / max(size, 0.35) + vec2(seedv * 13.73, seedv * 7.91) + foff;
+    float mono = c2_g1(base);
+    float clump = c2_vn(base * 0.31 + 7.3) - 0.5;
+    vec3 ch = vec3(c2_g1(base + vec2(31.7, 11.3)),
+                   c2_g1(base + vec2(57.1, 43.9)),
+                   c2_g1(base + vec2(83.3, 67.7)));
+    vec3 g = mix(vec3(mono), ch, clamp(colorAmt, 0.0, 1.0) * 0.85);
+    return g + vec3(clump) * 0.35;
+}
+vec3 c2_grain_apply(vec3 col, vec3 g, float amt, float respFloor) {
+    float lum = clamp(aurea_luma(max(col, vec3(0.0))), 0.0, 1.0);
+    float disp = sqrt(lum);
+    float bell = pow(clamp(4.0 * disp * (1.0 - disp), 0.0, 1.0), 0.75);
+    float resp = respFloor + (1.0 - respFloor) * bell;
+    vec3 s = sqrt(max(col, vec3(0.0)));
+    s = max(s + g * amt * resp, vec3(0.0));
+    return s * s;
+}
+
 vec3 bf_grain(vec2 px, float seedVal, float frame) {
-    vec2 g = px + vec2(seedVal * 17.31, seedVal * 9.17) +
-             vec2(frame * 61.7, frame * 37.3);
-    return vec3(fx_hash(g), fx_hash(g + vec2(19.19, 7.73)),
-                fx_hash(g + vec2(3.41, 27.97))) - 0.5;
+    // px is already divided by grain cell size in the caller.
+    return c2_grain(px, 1.0, frame, seedVal, 1.0) * 1.15;
 }
 
 vec4 aurea_main(vec2 uv) {
     float gauge = filmSize < 0.5 ? 2.2 : (filmSize < 1.5 ? 1.5 :
                   (filmSize < 2.5 ? 1.0 : 0.6));
-    return fx_blur_src(uv, max(imageSoftness * 0.22 * gauge, 2.0), 28);
+    return fx_blur_src(uv, imageSoftness * 0.20 * gauge, 28);
 }

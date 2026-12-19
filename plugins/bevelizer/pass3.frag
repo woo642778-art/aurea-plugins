@@ -258,12 +258,12 @@ vec4 yy_core_main(vec2 uv) {
     vec4 src = fx_straight(fx_src(uv));
     vec4 heightTex = textureLod(fxa, uv, 0.0);
     float h = bv_height(uv);
-    float stepPx = max(bevelSize * 0.32, 1.0);
+    float stepPx = max(bevelSize * 0.14, 1.5);
     vec2 ex = fx_uv(vec2(stepPx, 0.0));
     vec2 ey = fx_uv(vec2(0.0, stepPx));
     float hx = bv_height(uv + ex) - bv_height(uv - ex);
     float hy = bv_height(uv + ey) - bv_height(uv - ey);
-    float strength = bevelHeight * 0.045;
+    float strength = bevelHeight * 0.016;
     vec3 normal = normalize(vec3(-hx * strength * 8.0, hy * strength * 8.0, 1.0));
     int family = int(floor(matcapFamily + 0.5));
     int style = int(floor(matcapStyle + 0.5));
@@ -292,7 +292,7 @@ vec4 yy_core_main(vec2 uv) {
         float lum = fx_luma(rgb);
         rgb = mix(rgb, src.rgb * (0.35 + lum * 1.3), originalColorMix * 0.01);
     }
-    float alpha = clamp(heightTex.r * 1.6, 0.0, 1.0);
+    float alpha = clamp(textureLod(fxb, uv, 0.0).g * 1.15, 0.0, 1.0);
     alpha = max(alpha, src.a * backgroundOpacity * 0.01);
     vec4 result = vec4(rgb, alpha);
     if (shadowAmount > 0.01) {

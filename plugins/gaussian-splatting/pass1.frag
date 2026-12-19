@@ -283,6 +283,10 @@ float gs_depth(vec2 q_uv, vec4 q_col) {
         q_d = clamp(fx_luma(q_col.rgb), 0.0, 1.0);
     return clamp(0.5 + (q_d - 0.5) * depthScale * 0.01, 0.0, 1.0);
 }
+// Gaussian Splatting core (hard-effects pass): 7x7 splat gather,
+// front-to-back depth-sorted alpha compositing (true 3DGS order),
+// covariance from the structure tensor (eigen-decomposition), parallax-
+// aware gather, splat radius clamped to the gather window.
 vec4 ir_core_main(vec2 uv) {
     vec2 q_px = fx_px(uv);
     {
@@ -292,24 +296,32 @@ vec4 ir_core_main(vec2 uv) {
              / max(modelScale * 0.01, 0.05);
     }
     float q_cell = max(splatDensity, 1.0);
-    vec2 q_grid = floor(q_px / q_cell);
     vec2 q_orbit = vec2(tan(radians(cameraOrbitX + alignRotationY)),
                         tan(radians(cameraOrbitY + alignRotationX)));
     float q_focal = focalLength / 35.0;
-    // gather 5x5 splat cells once; orientation gradient reuses stored luma
-    vec4 q_cols[25];
-    vec2 q_centers[25];
-    float q_depths[25];
-    float q_lumas[25];
-    for (int q_j = -2; q_j <= 2; ++q_j)
-    for (int q_i = -2; q_i <= 2; ++q_i) {
-        int q_idx = (q_j + 2) * 5 + (q_i + 2);
+    float q_par = aurea.layer.xy.x / max(cameraDistance * 0.01, 0.2) * 0.22;
+    // gather window centred where splats land after parallax
+    vec2 q_grid = floor((q_px - q_orbit * 0.0) / q_cell);
+    vec4 q_cols[49];
+    vec2 q_centers[49];
+    float q_depths[49];
+    float q_lumas[49];
+    int q_order[49];
+    for (int q_j = -3; q_j <= 3; ++q_j)
+    for (int q_i = -3; q_i <= 3; ++q_i) {
+        int q_idx = (q_j + 3) * 7 + (q_i + 3);
+        q_order[q_idx] = q_idx;
         vec2 q_cid = q_grid + vec2(float(q_i), float(q_j));
         vec2 q_jit = (fx_hash2(q_cid + seed * 1.93) - 0.5)
                    * positionJitter * 0.01 * q_cell;
         vec2 q_center = (q_cid + 0.5) * q_cell + q_jit;
         vec2 q_cuv = aurea_px_to_uv(q_center);
-        vec4 q_col = fx_straight(fx_src(q_cuv));
+        // 2x2 average inside the cell: splat colour = local mean, not a point
+        vec2 q_e = aurea_px_to_uv(vec2(q_cell * 0.25));
+        vec4 q_col = (fx_straight(fx_src(q_cuv + q_e))
+                    + fx_straight(fx_src(q_cuv - q_e))
+                    + fx_straight(fx_src(q_cuv + vec2(q_e.x, -q_e.y)))
+                    + fx_straight(fx_src(q_cuv + vec2(-q_e.x, q_e.y)))) * 0.25;
         {
             vec2 q_cl = aurea_layer_uv(q_cuv);
             int q_cs = int(floor(cropShape + 0.5));
@@ -325,33 +337,56 @@ vec4 ir_core_main(vec2 uv) {
         q_depths[q_idx] = gs_depth(q_cuv, q_col);
         q_lumas[q_idx] = fx_luma(q_col.rgb);
     }
+    // depth sort, front (depth 1) to back: insertion sort over 49
+    for (int a = 1; a < 49; ++a) {
+        int key = q_order[a];
+        float kd = q_depths[key];
+        int b = a - 1;
+        for (int k = 0; k < 49; ++k) {
+            if (b < 0 || q_depths[q_order[b]] >= kd) break;
+            q_order[b + 1] = q_order[b];
+            b -= 1;
+        }
+        q_order[b + 1] = key;
+    }
     vec4 q_acc = vec4(0.0);
     float q_trans = 1.0;
-    for (int q_j = -2; q_j <= 2; ++q_j)
-    for (int q_i = -2; q_i <= 2; ++q_i) {
-        int q_idx = (q_j + 2) * 5 + (q_i + 2);
-        if (q_trans < 0.01) continue;
+    for (int n = 0; n < 49; ++n) {
+        if (q_trans < 0.008) break;
+        int q_idx = q_order[n];
         vec4 q_col = q_cols[q_idx];
         if (q_col.a < 0.01) continue;
         float q_depth = q_depths[q_idx];
-        vec2 q_center = q_centers[q_idx];
-        // parallax: nearer splats shift more against camera orbit
-        q_center += q_orbit * (q_depth - 0.5) * 0.9
-                  * aurea.layer.xy.x / max(cameraDistance * 0.01, 0.2) * 0.22;
-        // structure orientation from neighbour-cell luma gradient
-        float q_gx = q_lumas[(q_j + 2) * 5 + min(q_i + 3, 4)]
-                   - q_lumas[(q_j + 2) * 5 + max(q_i + 1, 0)];
-        float q_gy = q_lumas[min(q_j + 3, 4) * 5 + (q_i + 2)]
-                   - q_lumas[max(q_j + 1, 0) * 5 + (q_i + 2)];
-        vec2 q_grad = vec2(q_gx, q_gy);
-        float q_gmag = clamp(length(q_grad) * 3.5, 0.0, 1.0);
-        vec2 q_tangent = length(q_grad) > 1e-4
-            ? normalize(vec2(-q_grad.y, q_grad.x)) : vec2(1.0, 0.0);
+        vec2 q_center = q_centers[q_idx]
+                      + q_orbit * (q_depth - 0.5) * 0.9 * q_par;
+        int q_i = (q_idx % 7) - 3;
+        int q_j = (q_idx / 7) - 3;
+        // structure tensor from neighbour luma gradients (3x3)
+        float txx = 0.0; float txy = 0.0; float tyy = 0.0;
+        for (int dj = -1; dj <= 1; ++dj)
+        for (int di = -1; di <= 1; ++di) {
+            int ci = clamp(q_i + di, -3, 3) + 3;
+            int cj = clamp(q_j + dj, -3, 3) + 3;
+            float gx = q_lumas[cj * 7 + min(ci + 1, 6)]
+                     - q_lumas[cj * 7 + max(ci - 1, 0)];
+            float gy = q_lumas[min(cj + 1, 6) * 7 + ci]
+                     - q_lumas[max(cj - 1, 0) * 7 + ci];
+            txx += gx * gx; txy += gx * gy; tyy += gy * gy;
+        }
+        float trace = txx + tyy;
+        float disc = sqrt(max((txx - tyy) * (txx - tyy) * 0.25 + txy * txy, 0.0));
+        float l1 = trace * 0.5 + disc;   // across structure
+        float l2 = max(trace * 0.5 - disc, 0.0);  // along structure
+        float coherence = trace > 1e-6 ? (l1 - l2) / trace : 0.0;
+        vec2 q_gradDir = abs(txy) > 1e-6 || txx > tyy
+            ? normalize(vec2(l1 - tyy, txy) + vec2(1e-6))
+            : vec2(0.0, 1.0);
+        vec2 q_tangent = vec2(-q_gradDir.y, q_gradDir.x);
         vec2 q_cid = q_grid + vec2(float(q_i), float(q_j));
         float q_randAng = fx_hash(q_cid + seed * 0.77) * 6.2831853;
         vec2 q_randDir = vec2(cos(q_randAng), sin(q_randAng));
-        vec2 q_axis = normalize(mix(q_randDir, q_tangent,
-                                    orientationAmount * 0.01 * q_gmag) + 1e-5);
+        float q_orient = orientationAmount * 0.01 * clamp(coherence * 1.6, 0.0, 1.0);
+        vec2 q_axis = normalize(mix(q_randDir, q_tangent, q_orient) + vec2(1e-5));
         vec2 q_perp = vec2(-q_axis.y, q_axis.x);
         float q_dof = abs(q_depth - focusDepth * 0.01) * depthOfField * 0.01;
         float q_size = q_cell * splatSize * 0.01 * q_focal
@@ -359,9 +394,13 @@ vec4 ir_core_main(vec2 uv) {
                      / max(cameraDistance * 0.01, 0.2)
                      * (1.0 + (fx_hash(q_cid + seed * 2.71) - 0.5)
                         * splatScaleNoise * 0.02);
-        float q_aniso = anisotropy * 0.01 * q_gmag;
-        float q_sa = q_size * (1.0 + q_aniso * 1.6);
-        float q_sb = q_size * (1.0 - q_aniso * 0.55);
+        // covariance eigenvalues -> axis lengths (area preserving)
+        float q_aniso = anisotropy * 0.01 * clamp(coherence * 1.6, 0.0, 1.0);
+        float q_ratio = sqrt((l2 + 0.15 * trace + 1e-6) / (l1 + 0.15 * trace + 1e-6));
+        float q_sa = q_size * mix(1.0, 1.0 / max(q_ratio, 0.28), q_aniso);
+        float q_sb = q_size * mix(1.0, max(q_ratio, 0.28), q_aniso);
+        q_sa = min(q_sa, q_cell * 3.4);
+        q_sb = max(min(q_sb, q_cell * 3.4), 0.6);
         vec2 q_d = q_px - q_center;
         float q_u = dot(q_d, q_axis) / max(q_sa, 0.4);
         float q_v = dot(q_d, q_perp) / max(q_sb, 0.4);

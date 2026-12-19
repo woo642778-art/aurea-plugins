@@ -258,16 +258,337 @@ float bk_seg_dist(vec2 p, vec2 a, vec2 b) {
     return length(pa - ba * h);
 }
 
-vec3 cm_to_opp(vec3 rgb) {
-    float y = fx_luma(rgb);
-    return vec3(y, (rgb.b - y) * 0.72, (rgb.r - y) * 0.72);
+// ---- Classical CV core (own maths; no AI model runs) ----
+// CIE Lab (D65) scaled: L 0..1, a/b roughly +-0.5.
+float cv_f(float t) {
+    return t > 0.008856 ? pow(t, 0.3333333) : 7.787 * t + 0.137931;
 }
-vec3 cm_from_opp(vec3 o) {
-    float r = o.x + o.z / 0.72;
-    float b = o.x + o.y / 0.72;
-    float g = (o.x - 0.2126 * r - 0.0722 * b) / 0.7152;
-    return vec3(r, g, b);
+float cv_finv(float t) {
+    float t3 = t * t * t;
+    return t3 > 0.008856 ? t3 : (t - 0.137931) / 7.787;
 }
+vec3 cv_lab(vec3 lin) {
+    vec3 xyz = mat3(0.4124, 0.2126, 0.0193,
+                    0.3576, 0.7152, 0.1192,
+                    0.1805, 0.0722, 0.9505) * max(lin, vec3(0.0));
+    vec3 f = vec3(cv_f(xyz.x / 0.95047), cv_f(xyz.y),
+                  cv_f(xyz.z / 1.08883));
+    return vec3((116.0 * f.y - 16.0) * 0.01,
+                5.0 * (f.x - f.y), 2.0 * (f.y - f.z));
+}
+vec3 cv_lab2rgb(vec3 lab) {
+    float fy = (lab.x * 100.0 + 16.0) / 116.0;
+    float fx = fy + lab.y * 0.2;
+    float fz = fy - lab.z * 0.5;
+    vec3 xyz = vec3(cv_finv(fx) * 0.95047, cv_finv(fy),
+                    cv_finv(fz) * 1.08883);
+    return mat3(3.2406, -0.9689, 0.0557,
+                -1.5372, 1.8758, -0.2040,
+                -0.4986, 0.0415, 1.0570) * xyz;
+}
+float cv_aspect() { return aurea.region.z / max(aurea.region.w, 1.0); }
+float cv_sigmoid(float x) { return 1.0 / (1.0 + exp(-clamp(x, -18.0, 18.0))); }
+float cv_logit(float m) {
+    float c = clamp(m, 0.001, 0.999);
+    return log(c / (1.0 - c));
+}
+vec3 cv_src_lab(vec2 uv) {
+    return cv_lab(fx_straight(fx_src(uv)).rgb);
+}
+// Skin / face-tone prior: YCbCr skin-locus Gaussian (own fit).
+float cv_skin(vec3 lin) {
+    vec3 s = fx_srgb(clamp(lin, vec3(0.0), vec3(1.0)));
+    float y = dot(s, vec3(0.299, 0.587, 0.114));
+    vec2 cbcr = vec2((s.b - y) * 0.564, (s.r - y) * 0.713);
+    vec2 dd = cbcr - vec2(-0.075, 0.095);
+    vec2 ax = vec2(-0.6, 0.8);
+    vec2 qq = vec2(dot(dd, ax), dot(dd, vec2(-ax.y, ax.x)))
+            / vec2(0.085, 0.036);
+    return clamp(exp(-dot(qq, qq) * 1.2)
+                 * smoothstep(0.03, 0.16, y)
+                 * (1.0 - smoothstep(0.92, 1.02, y)), 0.0, 1.0);
+}
+// Robust seed colour: centre-weighted Lab average over a small cross.
+vec3 cv_seed_lab(vec2 uv, float rPx) {
+    vec3 sum = cv_src_lab(uv) * 2.0;
+    sum += cv_src_lab(uv + fx_uv(vec2(rPx, 0.0)));
+    sum += cv_src_lab(uv - fx_uv(vec2(rPx, 0.0)));
+    sum += cv_src_lab(uv + fx_uv(vec2(0.0, rPx)));
+    sum += cv_src_lab(uv - fx_uv(vec2(0.0, rPx)));
+    return sum / 6.0;
+}
+// Multi-component Gaussian colour model.  comps[i].xyz = Lab mean,
+// comps[i].w = isotropic variance (weighted-Lab space); wts = priors.
+float cv_gmm(vec3 lab, mat4 comps, vec4 wts, vec3 axisW) {
+    float mx = -1e9;
+    float terms[4];
+    for (int i = 0; i < 4; ++i) {
+        vec3 d = (lab - comps[i].xyz) * axisW;
+        float variance = max(comps[i].w, 0.0008);
+        float t = log(max(wts[i], 1e-5))
+                - 0.5 * (dot(d, d) / variance + 3.0 * log(variance));
+        terms[i] = t;
+        mx = max(mx, t);
+    }
+    float s = 0.0;
+    for (int i = 0; i < 4; ++i) s += exp(terms[i] - mx);
+    return mx + log(max(s, 1e-9));
+}
+// Border background model: 4 side components, trimmed so a subject
+// touching one edge does not poison that side's mean.
+void cv_border_model(out mat4 comps, out vec4 wts, float inset) {
+    for (int side = 0; side < 4; ++side) {
+        vec3 mean = vec3(0.0);
+        vec3 samples[4];
+        for (int i = 0; i < 4; ++i) {
+            float t = 0.14 + float(i) * 0.24;
+            vec2 p;
+            if (side == 0) p = vec2(t, inset);
+            else if (side == 1) p = vec2(t, 1.0 - inset);
+            else if (side == 2) p = vec2(inset, t);
+            else p = vec2(1.0 - inset, t);
+            samples[i] = cv_src_lab(p);
+            mean += samples[i];
+        }
+        mean *= 0.25;
+        vec3 sum = vec3(0.0); float wsum = 0.0; float variance = 0.0;
+        for (int i = 0; i < 4; ++i) {
+            vec3 d = (samples[i] - mean) * vec3(1.0, 1.6, 1.6);
+            float w = exp(-dot(d, d) * 22.0) + 0.05;
+            sum += samples[i] * w; wsum += w;
+            variance += dot(d, d) * w;
+        }
+        comps[side] = vec4(sum / max(wsum, 1e-5),
+                           clamp(variance / max(wsum, 1e-5) * 0.7 + 0.004,
+                                 0.004, 0.09));
+        wts[side] = 0.25;
+    }
+}
+// Saliency: centre prior + multi-scale centre-surround contrast +
+// colour uniqueness vs the frame mean + skin prior.  Returns 0..1 and
+// (via out) the surround Lab for reuse.
+float cv_saliency(vec2 uv, vec3 lab, vec3 lin, out vec3 surround) {
+    vec3 nearS = vec3(0.0); vec3 farS = vec3(0.0);
+    for (int i = 0; i < 8; ++i) {
+        float a = float(i) * 0.78539816;
+        vec2 dir = vec2(cos(a), sin(a));
+        nearS += cv_src_lab(uv + fx_uv(dir * 20.0));
+        farS += cv_src_lab(uv + fx_uv(dir * 64.0));
+    }
+    nearS *= 0.125; farS *= 0.125;
+    surround = farS;
+    vec3 axisW = vec3(1.0, 1.6, 1.6);
+    float csContrast = length((lab - nearS) * axisW) * 1.5
+                   + length((nearS - farS) * axisW) * 1.1;
+    // Colour uniqueness: distance from the frame-average colour,
+    // sampled on a coarse grid (rarer colour = more salient).
+    vec3 gMean = vec3(0.0);
+    for (int gy = 0; gy < 4; ++gy) {
+        for (int gx = 0; gx < 4; ++gx) {
+            vec2 g = (vec2(float(gx), float(gy)) + 0.5) * 0.25;
+            gMean += cv_src_lab(g);
+        }
+    }
+    gMean *= 0.0625;
+    float uniq = length((lab - gMean) * axisW);
+    vec2 rp = (uv - vec2(0.5, 0.52)) * vec2(cv_aspect(), 1.0);
+    float centre = exp(-dot(rp, rp) * 2.4);
+    float skin = cv_skin(lin);
+    float sal = csContrast * 0.85 + uniq * 0.55 + skin * 0.38;
+    sal = sal * (0.45 + 0.85 * centre) + centre * 0.16 + skin * 0.10;
+    return clamp(sal, 0.0, 1.0);
+}
+// GrabCut EM re-fit: one soft-assignment step over a grid, FG/BG
+// component means/variances/priors re-estimated from the current
+// matte, then this pixel's log-likelihood ratio is returned.
+// fg0/bg0 are the seed models (kept as pseudo-counts against drift).
+float cv_refit_logit(vec2 uv, sampler2D field, mat4 fg0, vec4 fgW0,
+                     mat4 bg0, vec4 bgW0, vec3 axisW, int gridN) {
+    vec3 fgMean[4]; vec3 bgMean[4];
+    float fgVar[4]; float bgVar[4];
+    float fgW[4]; float bgW[4];
+    for (int i = 0; i < 4; ++i) {
+        fgMean[i] = fg0[i].xyz * 3.0; fgVar[i] = fg0[i].w * 3.0;
+        fgW[i] = 3.0 * fgW0[i] * 4.0;
+        bgMean[i] = bg0[i].xyz * 3.0; bgVar[i] = bg0[i].w * 3.0;
+        bgW[i] = 3.0 * bgW0[i] * 4.0;
+    }
+    for (int gy = 0; gy < 9; ++gy) {
+        if (gy >= gridN) break;
+        for (int gx = 0; gx < 9; ++gx) {
+            if (gx >= gridN) break;
+            vec2 g = (vec2(float(gx), float(gy)) + 0.5) / float(gridN);
+            float m = textureLod(field, g, 0.0).r;
+            vec3 lab = cv_src_lab(g);
+            float respF[4]; float respB[4];
+            float sumF = 0.0; float sumB = 0.0;
+            for (int i = 0; i < 4; ++i) {
+                vec3 dF = (lab - fg0[i].xyz) * axisW;
+                respF[i] = fgW0[i]
+                    * exp(-dot(dF, dF) / (2.0 * max(fg0[i].w, 0.001)));
+                sumF += respF[i];
+                vec3 dB = (lab - bg0[i].xyz) * axisW;
+                respB[i] = bgW0[i]
+                    * exp(-dot(dB, dB) / (2.0 * max(bg0[i].w, 0.001)));
+                sumB += respB[i];
+            }
+            for (int i = 0; i < 4; ++i) {
+                float wf = m * respF[i] / max(sumF, 1e-9);
+                float wb = (1.0 - m) * respB[i] / max(sumB, 1e-9);
+                vec3 dF = (lab - fg0[i].xyz) * axisW;
+                vec3 dB = (lab - bg0[i].xyz) * axisW;
+                fgMean[i] += lab * wf; fgVar[i] += dot(dF, dF) * wf;
+                fgW[i] += wf;
+                bgMean[i] += lab * wb; bgVar[i] += dot(dB, dB) * wb;
+                bgW[i] += wb;
+            }
+        }
+    }
+    mat4 fg; mat4 bg; vec4 fw; vec4 bw;
+    float totF = 0.0; float totB = 0.0;
+    for (int i = 0; i < 4; ++i) { totF += fgW[i]; totB += bgW[i]; }
+    for (int i = 0; i < 4; ++i) {
+        fg[i] = vec4(fgMean[i] / max(fgW[i], 1e-5),
+                     clamp(fgVar[i] / max(fgW[i], 1e-5) * 0.55 + 0.003,
+                           0.003, 0.09));
+        bg[i] = vec4(bgMean[i] / max(bgW[i], 1e-5),
+                     clamp(bgVar[i] / max(bgW[i], 1e-5) * 0.55 + 0.003,
+                           0.003, 0.09));
+        fw[i] = fgW[i] / max(totF, 1e-5);
+        bw[i] = bgW[i] / max(totB, 1e-5);
+    }
+    vec3 lab = cv_src_lab(uv);
+    return cv_gmm(lab, fg, fw, axisW) - cv_gmm(lab, bg, bw, axisW);
+}
+// Potts mean-field propagation step (graph-cut smoothness term,
+// approximated): neighbours vote with bilateral colour weights, so
+// labels flood along similar-colour regions and stop at real edges.
+// Field layout: R matte, G unary logit encoded logit/9+0.5, B saliency.
+vec4 cv_propagate(vec2 uv, sampler2D field, float radiusPx,
+                  float lambda, float unaryScale, float patchK) {
+    vec4 centre = textureLod(field, uv, 0.0);
+    float unary = (centre.g - 0.5) * 9.0;
+    vec3 lab0 = cv_src_lab(uv);
+    float msg = 0.0; float wsum = 0.0;
+    for (int i = 0; i < 12; ++i) {
+        float t = (float(i) + 0.5) / 12.0;
+        float a = float(i) * 2.39996323;
+        vec2 off = vec2(cos(a), sin(a)) * radiusPx * sqrt(t);
+        vec2 suv = uv + fx_uv(off);
+        float m = textureLod(field, suv, 0.0).r;
+        vec3 d = (cv_src_lab(suv) - lab0) * vec3(1.0, 1.6, 1.6);
+        float w = exp(-2.0 * t) * exp(-dot(d, d) / 0.018);
+        msg += w * (2.0 * m - 1.0); wsum += w;
+    }
+    msg /= max(wsum, 1e-5);
+    float uncertain = 1.0 - abs(2.0 * centre.r - 1.0);
+    float lam = lambda * mix(1.0, 0.3 + 1.4 * uncertain, patchK);
+    float logit = unary * unaryScale + lam * msg;
+    return vec4(cv_sigmoid(logit), centre.g, centre.b, 1.0);
+}
+// Guided-filter matte refinement at full res + local FG/BG colours
+// (for decontamination with the *local* background, not frame corners).
+float cv_guided_matte(vec2 uv, sampler2D field, float radiusPx,
+                      float eps, int taps, out vec3 fgCol,
+                      out vec3 bgCol) {
+    vec4 orig = fx_straight(fx_src(uv));
+    float guide0 = fx_luma(orig.rgb);
+    float matte0 = textureLod(field, uv, 0.0).r;
+    float sumM = matte0 * 2.0; float sumG = guide0 * 2.0;
+    float sumGG = guide0 * guide0 * 2.0;
+    float sumGM = guide0 * matte0 * 2.0; float wsum = 2.0;
+    vec3 fgSum = orig.rgb * matte0; float fgW = matte0;
+    vec3 bgSum = orig.rgb * (1.0 - matte0); float bgW = 1.0 - matte0;
+    for (int i = 0; i < 40; ++i) {
+        if (i >= taps) break;
+        float t = (float(i) + 0.5) / float(taps);
+        float a = float(i) * 2.39996323;
+        vec2 suv = uv + fx_uv(vec2(cos(a), sin(a)) * radiusPx * sqrt(t));
+        vec4 s = fx_straight(fx_src(suv));
+        float sm = textureLod(field, suv, 0.0).r;
+        float dc = length(fx_srgb(s.rgb) - fx_srgb(orig.rgb));
+        float w = exp(-2.2 * t) * exp(-dc * dc / 0.014);
+        float g = fx_luma(s.rgb);
+        sumM += sm * w; sumG += g * w;
+        sumGG += g * g * w; sumGM += g * sm * w; wsum += w;
+        fgSum += s.rgb * sm * w; fgW += sm * w;
+        bgSum += s.rgb * (1.0 - sm) * w; bgW += (1.0 - sm) * w;
+    }
+    float meanM = sumM / wsum; float meanG = sumG / wsum;
+    float varG = max(sumGG / wsum - meanG * meanG, 0.0);
+    float covGM = sumGM / wsum - meanG * meanM;
+    float slope = covGM / (varG + eps);
+    fgCol = fgSum / max(fgW, 1e-5);
+    bgCol = bgSum / max(bgW, 1e-5);
+    return clamp(meanM + slope * (guide0 - meanG), 0.0, 1.0);
+}
+// Decontaminate + despill edge pixels against the local background.
+vec3 cv_decontaminate(vec3 rgb, float matte, vec3 bgCol,
+                      float decontamK, float despillK) {
+    vec3 fg = rgb;
+    if (decontamK > 0.003 && matte > 0.02) {
+        vec3 unmixed = (rgb - bgCol * (1.0 - matte)) / max(matte, 0.08);
+        fg = mix(rgb, clamp(unmixed, vec3(0.0), vec3(1.6)),
+                 decontamK * smoothstep(0.92, 0.25, matte));
+    }
+    float edgeK = smoothstep(0.92, 0.3, matte) * despillK;
+    if (bgCol.g >= bgCol.b && bgCol.g >= bgCol.r)
+        fg.g = min(fg.g, mix(fg.g, (fg.r + fg.b) * 0.5, edgeK));
+    else if (bgCol.b >= bgCol.r)
+        fg.b = min(fg.b, mix(fg.b, (fg.r + fg.g) * 0.5, edgeK));
+    else if (bgCol.r >= bgCol.g)
+        fg.r = min(fg.r, mix(fg.r, (fg.g + fg.b) * 0.5, edgeK));
+    return fg;
+}
+
+mat3 cv_chol(mat3 c) {
+    float l00 = sqrt(max(c[0][0], 1e-6));
+    float l10 = c[0][1] / l00;
+    float l20 = c[0][2] / l00;
+    float l11 = sqrt(max(c[1][1] - l10 * l10, 1e-6));
+    float l21 = (c[1][2] - l20 * l10) / l11;
+    float l22 = sqrt(max(c[2][2] - l20 * l20 - l21 * l21, 1e-6));
+    return mat3(l00, l10, l20,
+                0.0, l11, l21,
+                0.0, 0.0, l22);
+}
+vec3 cv_solve_lower(mat3 l, vec3 b) {
+    float x0 = b.x / max(l[0][0], 1e-6);
+    float x1 = (b.y - l[0][1] * x0) / max(l[1][1], 1e-6);
+    float x2 = (b.z - l[0][2] * x0 - l[1][2] * x1)
+             / max(l[2][2], 1e-6);
+    return vec3(x0, x1, x2);
+}
+float cv_bin12(vec4 b0, vec4 b1, vec4 b2, int i) {
+    if (i < 4) return b0[i];
+    if (i < 8) return b1[i - 4];
+    return b2[i - 8];
+}
+float cv_hist_cdf(float x, vec4 b0, vec4 b1, vec4 b2) {
+    float tot = 0.0;
+    for (int i = 0; i < 12; ++i) tot += cv_bin12(b0, b1, b2, i);
+    float cdf = 0.0;
+    float fx = clamp(x, 0.0, 0.9999) * 12.0;
+    for (int i = 0; i < 12; ++i) {
+        cdf += cv_bin12(b0, b1, b2, i)
+             * clamp(fx - float(i), 0.0, 1.0);
+    }
+    return cdf / max(tot, 1e-9);
+}
+float cv_hist_inv(float q, vec4 b0, vec4 b1, vec4 b2) {
+    float tot = 0.0;
+    for (int i = 0; i < 12; ++i) tot += cv_bin12(b0, b1, b2, i);
+    float acc = 0.0;
+    float outV = q;
+    for (int i = 0; i < 12; ++i) {
+        float w = cv_bin12(b0, b1, b2, i) / max(tot, 1e-9);
+        if (w > 1e-6 && q >= acc && q <= acc + w)
+            outV = (float(i) + (q - acc) / w) / 12.0;
+        acc += w;
+    }
+    return clamp(outV, 0.0, 1.0);
+}
+
 void cm_style_target(out vec3 mean, out vec3 std, out vec3 sh,
                      out vec3 mid, out vec3 hi) {
     int s = int(floor(styleTarget + 0.5));
@@ -305,57 +626,67 @@ void cm_style_target(out vec3 mean, out vec3 std, out vec3 sh,
 vec4 v3_core(vec2 uv) {
     vec4 orig = fx_straight(fx_src(uv));
     vec4 blurredSrc = fx_straight(textureLod(fxa, uv, 0.0));
-    // Sampled-grid statistics over the downscaled passes (fxa/fxb
-    // are 0.25-scale, so each tap already averages a neighbourhood).
-    int grid = quality < 0.5 ? 4 : (quality < 1.5 ? 6 : 8);
-    vec3 srcMean = vec3(0.0); vec3 srcSq = vec3(0.0);
-    vec3 refMean = vec3(0.0); vec3 refSq = vec3(0.0);
+    int grid = quality < 0.5 ? 4
+             : (quality < 1.5 ? 6 : (quality < 2.5 ? 8 : 10));
+    vec3 srcMean = vec3(0.0); vec3 refMean = vec3(0.0);
+    mat3 srcCov = mat3(0.0); mat3 refCov = mat3(0.0);
     vec3 srcSh = vec3(0.0); vec3 refSh = vec3(0.0);
     vec3 srcMid = vec3(0.0); vec3 refMid = vec3(0.0);
     vec3 srcHi = vec3(0.0); vec3 refHi = vec3(0.0);
-    float wSh = 0.0; float wMid = 0.0; float wHi = 0.0; float wSum = 0.0;
+    float wSh = 0.0; float wMid = 0.0; float wHi = 0.0;
     float wShR = 0.0; float wMidR = 0.0; float wHiR = 0.0;
-    float wSumR = 0.0;
-    float srcHist[8]; float refHist[8];
+    float wSum = 0.0; float wSumR = 0.0;
+    float srcHistL[12]; float refHistL[12];
+    float srcHistA[12]; float refHistA[12];
+    float srcHistB[12]; float refHistB[12];
     vec3 srcPal[6]; vec3 refPal[6]; float palW[6]; float palWR[6];
-    for (int i = 0; i < 8; ++i) { srcHist[i] = 0.0; refHist[i] = 0.0; }
+    for (int i = 0; i < 12; ++i) {
+        srcHistL[i] = 0.0; refHistL[i] = 0.0;
+        srcHistA[i] = 0.0; refHistA[i] = 0.0;
+        srcHistB[i] = 0.0; refHistB[i] = 0.0;
+    }
     for (int i = 0; i < 6; ++i) {
         srcPal[i] = vec3(0.0); refPal[i] = vec3(0.0);
         palW[i] = 0.0; palWR[i] = 0.0;
     }
     float area = sampleArea * 0.01;
-    for (int gy = 0; gy < 8; ++gy) {
+    for (int gy = 0; gy < 10; ++gy) {
         if (gy >= grid) break;
-        for (int gx = 0; gx < 8; ++gx) {
+        for (int gx = 0; gx < 10; ++gx) {
             if (gx >= grid) break;
             vec2 g = (vec2(float(gx), float(gy)) + 0.5) / float(grid);
             vec2 guv = vec2(0.5) + (g - 0.5) * area;
-            float w = 1.0 - sampleCenterBias * 0.01 *
-                      clamp(length(g - 0.5) * 1.6, 0.0, 1.0);
+            float w = 1.0 - sampleCenterBias * 0.01
+                    * clamp(length(g - 0.5) * 1.6, 0.0, 1.0);
             vec4 s = fx_straight(textureLod(fxa, guv, 0.0));
             vec4 r = fx_straight(textureLod(fxb, guv, 0.0));
             r.rgb *= 1.0 + referenceExposure * 0.01;
             float rl0 = fx_luma(r.rgb);
             r.rgb = mix(vec3(rl0), r.rgb, referenceSaturation * 0.01);
-            vec3 so = cm_to_opp(s.rgb); vec3 ro = cm_to_opp(r.rgb);
-            // Alpha-weighted: transparent pixels carry no colour.
+            vec3 sl = cv_lab(s.rgb); vec3 rl = cv_lab(r.rgb);
             float wS = w * s.a; float wR = w * r.a;
-            srcMean += so * wS; srcSq += so * so * wS;
-            refMean += ro * wR; refSq += ro * ro * wR;
-            float sl = clamp(fx_luma(s.rgb), 0.0, 1.0);
-            float rl = clamp(fx_luma(r.rgb), 0.0, 1.0);
-            int sb = int(clamp(floor(pow(sl, 0.4545) * 8.0), 0.0, 7.0));
-            int rb = int(clamp(floor(pow(rl, 0.4545) * 8.0), 0.0, 7.0));
-            srcHist[sb] += wS; refHist[rb] += wR;
+            srcMean += sl * wS; refMean += rl * wR;
+            srcCov[0] += vec3(sl.x * sl.x, sl.x * sl.y, sl.x * sl.z) * wS;
+            srcCov[1] += vec3(sl.y * sl.x, sl.y * sl.y, sl.y * sl.z) * wS;
+            srcCov[2] += vec3(sl.z * sl.x, sl.z * sl.y, sl.z * sl.z) * wS;
+            refCov[0] += vec3(rl.x * rl.x, rl.x * rl.y, rl.x * rl.z) * wR;
+            refCov[1] += vec3(rl.y * rl.x, rl.y * rl.y, rl.y * rl.z) * wR;
+            refCov[2] += vec3(rl.z * rl.x, rl.z * rl.y, rl.z * rl.z) * wR;
+            int sbL = int(clamp(floor(sl.x * 12.0), 0.0, 11.0));
+            int rbL = int(clamp(floor(rl.x * 12.0), 0.0, 11.0));
+            int sbA = int(clamp(floor((sl.y + 0.5) * 12.0), 0.0, 11.0));
+            int rbA = int(clamp(floor((rl.y + 0.5) * 12.0), 0.0, 11.0));
+            int sbB = int(clamp(floor((sl.z + 0.5) * 12.0), 0.0, 11.0));
+            int rbB = int(clamp(floor((rl.z + 0.5) * 12.0), 0.0, 11.0));
+            srcHistL[sbL] += wS; refHistL[rbL] += wR;
+            srcHistA[sbA] += wS; refHistA[rbA] += wR;
+            srcHistB[sbB] += wS; refHistB[rbB] += wR;
             float soft = max(zoneSoftness * 0.01, 0.05);
-            // Zones are classified per image: reference shadows are
-            // the reference's own dark pixels, not the pixels that
-            // happen to be dark in the source at the same position.
-            float zSh = (1.0 - smoothstep(0.10, 0.10 + soft * 0.5, sl)) * wS;
-            float zHi = smoothstep(0.55 - soft * 0.3, 0.85, sl) * wS;
+            float zSh = (1.0 - smoothstep(0.10, 0.10 + soft * 0.5, sl.x)) * wS;
+            float zHi = smoothstep(0.55 - soft * 0.3, 0.85, sl.x) * wS;
             float zMid = max(wS - zSh - zHi, 0.0);
-            float zShR = (1.0 - smoothstep(0.10, 0.10 + soft * 0.5, rl)) * wR;
-            float zHiR = smoothstep(0.55 - soft * 0.3, 0.85, rl) * wR;
+            float zShR = (1.0 - smoothstep(0.10, 0.10 + soft * 0.5, rl.x)) * wR;
+            float zHiR = smoothstep(0.55 - soft * 0.3, 0.85, rl.x) * wR;
             float zMidR = max(wR - zShR - zHiR, 0.0);
             srcSh += s.rgb * zSh; refSh += r.rgb * zShR;
             wSh += zSh; wShR += zShR;
@@ -363,22 +694,19 @@ vec4 v3_core(vec2 uv) {
             wMid += zMid; wMidR += zMidR;
             srcHi += s.rgb * zHi; refHi += r.rgb * zHiR;
             wHi += zHi; wHiR += zHiR;
-            vec3 hsv = fx_rgb2hsv(fx_srgb(max(s.rgb, vec3(0.0))));
-            float hb = hsv.x * 6.0;
-            int h0 = int(floor(hb)) % 6;
-            int h1 = (h0 + 1) % 6;
+            float hueS = atan(sl.z, sl.y) / 6.28318 + 0.5;
+            float hueR = atan(rl.z, rl.y) / 6.28318 + 0.5;
+            float hb = hueS * 6.0;
+            int h0 = int(floor(hb)) % 6; int h1 = (h0 + 1) % 6;
             float hf = fract(hb);
-            float pw = wS * smoothstep(0.08, 0.45, hsv.y);
+            float pw = wS * smoothstep(0.02, 0.10, length(sl.yz));
             srcPal[h0] += s.rgb * pw * (1.0 - hf);
             srcPal[h1] += s.rgb * pw * hf;
             palW[h0] += pw * (1.0 - hf); palW[h1] += pw * hf;
-            // Reference palette binned by the reference's own hues.
-            vec3 hsvR = fx_rgb2hsv(fx_srgb(max(r.rgb, vec3(0.0))));
-            float hbR = hsvR.x * 6.0;
-            int hr0 = int(floor(hbR)) % 6;
-            int hr1 = (hr0 + 1) % 6;
+            float hbR = hueR * 6.0;
+            int hr0 = int(floor(hbR)) % 6; int hr1 = (hr0 + 1) % 6;
             float hfR = fract(hbR);
-            float pwR = wR * smoothstep(0.08, 0.45, hsvR.y);
+            float pwR = wR * smoothstep(0.02, 0.10, length(rl.yz));
             refPal[hr0] += r.rgb * pwR * (1.0 - hfR);
             refPal[hr1] += r.rgb * pwR * hfR;
             palWR[hr0] += pwR * (1.0 - hfR);
@@ -387,95 +715,86 @@ vec4 v3_core(vec2 uv) {
         }
     }
     srcMean /= max(wSum, 1e-4); refMean /= max(wSumR, 1e-4);
-    vec3 srcStd = sqrt(max(srcSq / max(wSum, 1e-4)
-                           - srcMean * srcMean, vec3(0.0006)));
-    vec3 refStd = sqrt(max(refSq / max(wSumR, 1e-4)
-                           - refMean * refMean, vec3(0.0006)));
+    for (int i = 0; i < 3; ++i) {
+        srcCov[i] = srcCov[i] / max(wSum, 1e-4)
+                  - srcMean[i] * srcMean;
+        refCov[i] = refCov[i] / max(wSumR, 1e-4)
+                  - refMean[i] * refMean;
+    }
     srcSh /= max(wSh, 0.001); refSh /= max(wShR, 0.001);
     srcMid /= max(wMid, 0.001); refMid /= max(wMidR, 0.001);
     srcHi /= max(wHi, 0.001); refHi /= max(wHiR, 0.001);
     if (!reference_connected) {
         vec3 m; vec3 sd; vec3 sh; vec3 mid; vec3 hi;
         cm_style_target(m, sd, sh, mid, hi);
-        refMean = cm_to_opp(m); refStd = vec3(sd.x, sd.y, sd.z);
+        refMean = cv_lab(m);
+        refCov = mat3(sd.x * sd.x * 2.2, 0.0, 0.0,
+                      0.0, 0.012, 0.0,
+                      0.0, 0.0, 0.012);
         refSh = sh; refMid = mid; refHi = hi;
-        for (int i = 0; i < 6; ++i) {
+        for (int i = 0; i < 6; ++i)
             refPal[i] = mix(sh, hi, float(i) / 5.0)
                       * max(palWR[i], 0.001);
-        }
-        for (int i = 0; i < 8; ++i) {
-            float c = (float(i) + 0.5) / 8.0;
-            refHist[i] = exp(-pow((c - pow(m.x, 0.4545)) * 2.4, 2.0));
+        for (int i = 0; i < 12; ++i) {
+            float c = (float(i) + 0.5) / 12.0;
+            refHistL[i] = exp(-pow((c - refMean.x) * 2.6, 2.0));
+            refHistA[i] = exp(-pow((c - 0.5 - refMean.y) * 3.2, 2.0));
+            refHistB[i] = exp(-pow((c - 0.5 - refMean.z) * 3.2, 2.0));
         }
     }
+    // Regularise covariances (flat source/reference must not explode).
+    srcCov[0][0] += 0.0012; srcCov[1][1] += 0.0006; srcCov[2][2] += 0.0006;
+    refCov[0][0] += 0.0012; refCov[1][1] += 0.0006; refCov[2][2] += 0.0006;
     float ts = 1.0 - temporalSmooth * 0.006;
     int mode = int(floor(matchMode + 0.5));
-    float lum0 = clamp(fx_luma(orig.rgb), 0.0, 1.0);
+    vec3 lab = cv_lab(orig.rgb);
+    float lum0 = clamp(lab.x, 0.0, 1.0);
     vec3 rgb = orig.rgb;
-    if (mode == 0 || mode == 1) {
-        vec3 opp = cm_to_opp(rgb);
-        vec3 spread = clamp(refStd / srcStd, vec3(0.4), vec3(2.4));
-        spread.x = mix(1.0, spread.x, contrastAmount * 0.01 * ts);
-        spread.yz = mix(vec2(1.0), spread.yz,
-                        saturationAmount * 0.01 * ts);
-        vec3 meanMix = vec3(
-            mix(srcMean.x, refMean.x, exposureAmount * 0.01),
-            mix(srcMean.y, refMean.y, whiteBalanceAmount * 0.01),
-            mix(srcMean.z, refMean.z, whiteBalanceAmount * 0.01));
-        vec3 matched = (opp - srcMean) * spread + meanMix;
-        vec3 matchedRgb = cm_from_opp(matched);
+    if (mode == 0 || mode == 1 || mode == 2) {
+        mat3 ls = cv_chol(srcCov);
+        mat3 lr = cv_chol(refCov);
+        // Contrast amount interpolates the colouring transform.
+        mat3 lrMix = mat3(mix(ls[0], lr[0], contrastAmount * 0.01),
+                          mix(ls[1], lr[1], contrastAmount * 0.01),
+                          mix(ls[2], lr[2], contrastAmount * 0.01));
+        vec3 white = cv_solve_lower(ls, lab - srcMean);
+        vec3 covMatched = refMean + lrMix * white;
+        vec3 cdfMatched = vec3(
+            cv_hist_inv(cv_hist_cdf(lab.x, vec4(srcHistL[0], srcHistL[1], srcHistL[2], srcHistL[3]), vec4(srcHistL[4], srcHistL[5], srcHistL[6], srcHistL[7]), vec4(srcHistL[8], srcHistL[9], srcHistL[10], srcHistL[11])), vec4(refHistL[0], refHistL[1], refHistL[2], refHistL[3]), vec4(refHistL[4], refHistL[5], refHistL[6], refHistL[7]), vec4(refHistL[8], refHistL[9], refHistL[10], refHistL[11])),
+            cv_hist_inv(cv_hist_cdf(lab.y + 0.5, vec4(srcHistA[0], srcHistA[1], srcHistA[2], srcHistA[3]), vec4(srcHistA[4], srcHistA[5], srcHistA[6], srcHistA[7]), vec4(srcHistA[8], srcHistA[9], srcHistA[10], srcHistA[11])), vec4(refHistA[0], refHistA[1], refHistA[2], refHistA[3]), vec4(refHistA[4], refHistA[5], refHistA[6], refHistA[7]), vec4(refHistA[8], refHistA[9], refHistA[10], refHistA[11])) - 0.5,
+            cv_hist_inv(cv_hist_cdf(lab.z + 0.5, vec4(srcHistB[0], srcHistB[1], srcHistB[2], srcHistB[3]), vec4(srcHistB[4], srcHistB[5], srcHistB[6], srcHistB[7]), vec4(srcHistB[8], srcHistB[9], srcHistB[10], srcHistB[11])), vec4(refHistB[0], refHistB[1], refHistB[2], refHistB[3]), vec4(refHistB[4], refHistB[5], refHistB[6], refHistB[7]), vec4(refHistB[8], refHistB[9], refHistB[10], refHistB[11])) - 0.5);
+        vec3 matched = mode == 2 ? cdfMatched
+                     : (mode == 1 ? covMatched
+                                  : mix(covMatched, cdfMatched, 0.35));
+        vec3 delta = matched - lab;
+        delta.x *= exposureAmount * 0.01 * (0.4 + lumaAmount * 0.006);
+        delta.yz *= whiteBalanceAmount * 0.01
+                  * (0.35 + saturationAmount * 0.0065);
+        vec3 matchedRgb = max(cv_lab2rgb(lab + delta * ts), vec3(0.0));
         rgb = mix(rgb, matchedRgb, colorAmount * 0.01);
-        float lNow = max(fx_luma(rgb), 0.001);
-        float lWant = mix(lNow, lNow * clamp(refMean.x /
-                          max(srcMean.x, 0.01), 0.45, 2.2),
-                          lumaAmount * 0.006);
-        rgb *= lWant / lNow;
-    }
-    if (mode == 0 || mode == 2) {
-        float disp = pow(lum0, 0.4545);
-        float cdfS = 0.0; float totS = 0.0; float totR = 0.0;
-        for (int i = 0; i < 8; ++i) { totS += srcHist[i]; totR += refHist[i]; }
-        for (int i = 0; i < 8; ++i) {
-            float lo = float(i) / 8.0; float hi = float(i + 1) / 8.0;
-            cdfS += srcHist[i] * clamp((disp - lo) / max(hi - lo, 0.001),
-                                       0.0, 1.0);
-        }
-        float q = cdfS / max(totS, 0.001);
-        float acc = 0.0; float mapped = disp;
-        for (int i = 0; i < 8; ++i) {
-            float binW = refHist[i] / max(totR, 0.001);
-            if (q >= acc && q <= acc + binW && binW > 0.0001) {
-                mapped = (float(i) + (q - acc) / binW) / 8.0;
-            }
-            acc += binW;
-        }
-        float newLum = pow(clamp(mapped, 0.0, 1.0), 2.2);
-        float k = (mode == 2 ? 0.85 : 0.38) * lumaAmount * 0.01 * ts;
-        rgb *= mix(1.0, newLum / max(lum0, 0.01), clamp(k, 0.0, 1.0));
     }
     if (mode == 0 || mode == 3) {
         float soft = max(zoneSoftness * 0.01, 0.05);
         float zSh = 1.0 - smoothstep(0.10, 0.10 + soft * 0.5, lum0);
         float zHi = smoothstep(0.55 - soft * 0.3, 0.85, lum0);
         float zMid = clamp(1.0 - zSh - zHi, 0.0, 1.0);
-        vec3 shift = (refSh - srcSh) * zSh * shadowZoneAmount +
-                     (refMid - srcMid) * zMid * midtoneZoneAmount +
-                     (refHi - srcHi) * zHi * highlightZoneAmount;
+        vec3 shift = (refSh - srcSh) * zSh * shadowZoneAmount
+                   + (refMid - srcMid) * zMid * midtoneZoneAmount
+                   + (refHi - srcHi) * zHi * highlightZoneAmount;
         rgb += shift * 0.0075 * ts;
     }
     if (mode == 0 || mode == 4) {
-        vec3 hsv = fx_rgb2hsv(fx_srgb(max(orig.rgb, vec3(0.0))));
-        float hb = hsv.x * 6.0;
-        int h0 = int(floor(hb)) % 6;
-        int h1 = (h0 + 1) % 6;
+        float hue = atan(lab.z, lab.y) / 6.28318 + 0.5;
+        float hb = hue * 6.0;
+        int h0 = int(floor(hb)) % 6; int h1 = (h0 + 1) % 6;
         float hf = fract(hb);
         vec3 palSrc = mix(srcPal[h0] / max(palW[h0], 0.001),
                           srcPal[h1] / max(palW[h1], 0.001), hf);
         vec3 palRef = mix(refPal[h0] / max(palWR[h0], 0.001),
                           refPal[h1] / max(palWR[h1], 0.001), hf);
-        float pw = paletteAmount * 0.01 *
-                   mix(1.0, 0.5, paletteSoftness * 0.01) *
-                   smoothstep(0.05, 0.4, hsv.y) * ts;
+        float pw = paletteAmount * 0.01
+                 * mix(1.0, 0.5, paletteSoftness * 0.01)
+                 * smoothstep(0.02, 0.10, length(lab.yz)) * ts;
         rgb += (palRef - palSrc) * pw * (mode == 4 ? 1.4 : 0.8);
     }
     rgb = mix(rgb, rgb + (refSh - srcSh),
@@ -483,9 +802,6 @@ vec4 v3_core(vec2 uv) {
     rgb = mix(rgb, rgb + (refHi - srcHi),
               whitePointMatch * 0.005 * lum0);
     if (skinProtect > 0.5) {
-        // YCbCr skin-locus ellipse (rotated by Skin Hue Center,
-        // scaled by Skin Hue Width), not a hue wedge: saturated
-        // oranges/reds outside the locus are not protected.
         vec3 sS = fx_srgb(clamp(orig.rgb, 0.0, 1.0));
         float sY = dot(sS, vec3(0.299, 0.587, 0.114));
         vec2 cbcr = vec2((sS.b - sY) * 0.564, (sS.r - sY) * 0.713);
@@ -509,19 +825,27 @@ vec4 v3_core(vec2 uv) {
     float curveLum = matchCurve(clamp(fx_luma(rgb), 0.0, 1.0));
     rgb = mix(rgb, rgb * curveLum / max(fx_luma(rgb), 0.01),
               curveAmount * 0.01);
-    float eff = intensity <= 100.0 ? intensity * 0.01 :
-                1.0 + (intensity - 100.0) * 0.005;
+    float eff = intensity <= 100.0 ? intensity * 0.01
+                : 1.0 + (intensity - 100.0) * 0.005;
     rgb = orig.rgb + (rgb - orig.rgb) * eff;
+    // Gamut handling in Lab: pull chroma toward the L axis instead
+    // of hard-clamping channels (keeps hue, avoids clipping casts).
+    vec3 outLab = cv_lab(max(rgb, vec3(0.0)));
     float over = max(max(rgb.r, rgb.g), rgb.b) - 1.0;
-    if (over > 0.0) {
-        rgb = mix(rgb, rgb / (1.0 + over), gamutProtect * 0.01);
+    float under = -min(min(rgb.r, rgb.g), rgb.b);
+    float gamutK = clamp(max(over, under) * 2.2, 0.0, 0.85)
+                 * gamutProtect * 0.01;
+    if (gamutK > 0.003) {
+        outLab.yz *= 1.0 - gamutK;
+        outLab.x = clamp(outLab.x, 0.0, 1.0);
+        rgb = max(cv_lab2rgb(outLab), vec3(0.0));
     }
     rgb = max(rgb, vec3(0.0));
     int view = int(floor(viewMode + 0.5));
     float alpha = orig.a;
     if (view == 1 || (view == 2 && uv.x > splitPosition * 0.01)) {
-        vec4 ref = reference_connected ?
-            fx_straight(textureLod(reference, uv, 0.0)) : orig;
+        vec4 ref = reference_connected
+            ? fx_straight(textureLod(reference, uv, 0.0)) : orig;
         rgb = mix(orig.rgb, ref.rgb, referenceOpacity * 0.01);
         alpha = mix(orig.a, ref.a, referenceOpacity * 0.01);
     } else if (view == 3) {
@@ -540,7 +864,6 @@ vec4 v3_core(vec2 uv) {
     rgb = bk_texture(uv, rgb);
     return bk_finish(orig, rgb, alpha);
 }
-
 
 // ---- V3 extension pipeline (own maths, neutral defaults) ----
 float v3_lum(vec3 q_c) { return dot(max(q_c, vec3(0.0)), vec3(0.2126, 0.7152, 0.0722)); }

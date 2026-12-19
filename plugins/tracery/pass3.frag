@@ -305,55 +305,82 @@ vec4 yy_core_main(vec2 uv) {
     if (estCells > float(maxObjects))
         cellSize *= sqrt(estCells / max(float(maxObjects), 1.0));
     vec2 cellId = floor(p / cellSize);
-    vec2 cellOrigin = cellId * cellSize;
-    vec2 bboxMin; vec2 bboxMax;
-    vec4 blob = tr_cellBlob(cellOrigin, cellSize, bboxMin, bboxMax);
-    float coverage = blob.z;
-    bool blobActive = coverage * 100.0 >= minBlobCoverage && coverage > 0.004;
+    float overlay = overlayOpacity * 0.01;
     vec3 rgb = src.rgb * (1.0 - sourceDim * 0.01);
     float alpha = src.a;
-    float overlay = overlayOpacity * 0.01;
     int connMode = int(floor(connectionMode + 0.5));
-    if (blobActive) {
-        // Connection lines to neighbour cell centroids.
-        if (connMode != 4 && lineWidth > 0.01) {
-            vec2 offsets[4];
-            offsets[0] = vec2(1.0, 0.0); offsets[1] = vec2(0.0, 1.0);
-            offsets[2] = vec2(1.0, 1.0); offsets[3] = vec2(-1.0, 1.0);
-            int linkCount = connMode == 0 ? 1 : (connMode == 3 ? 2 : 4);
-            for (int i = 0; i < 4; ++i) {
-                if (i >= linkCount) break;
-                vec2 nOrigin = cellOrigin + offsets[i] * cellSize;
-                vec2 nMin; vec2 nMax;
-                vec4 nBlob = tr_cellBlob(nOrigin, cellSize, nMin, nMax);
-                if (nBlob.z * 100.0 < minBlobCoverage) continue;
-                vec2 target = connMode == 1
-                    ? aurea.region.zw * 0.5 : nBlob.xy;
-                float lineDist = yy_seg(p, blob.xy, target);
-                float lineMask = 1.0 - smoothstep(lineWidth * 0.5 - 1.0,
-                                                  lineWidth * 0.5 + 1.0, lineDist);
-                rgb = mix(rgb, lineColor.rgb,
-                          lineMask * lineOpacity * 0.01 * overlay);
-                alpha = max(alpha, lineMask * overlay);
+    // Evaluate the 3x3 neighbourhood of tracking cells so boxes, markers,
+    // labels and connection lines are not clipped at cell borders (the
+    // old single-cell version cut every overlay at the grid lines).
+    vec4 blobs[9];
+    vec2 bMins[9];
+    vec2 bMaxs[9];
+    float blobOn[9];
+    for (int j = -1; j <= 1; ++j) {
+        for (int i = -1; i <= 1; ++i) {
+            int idx = (j + 1) * 3 + (i + 1);
+            vec2 origin = (cellId + vec2(float(i), float(j))) * cellSize;
+            vec2 mn; vec2 mx;
+            blobs[idx] = tr_cellBlob(origin, cellSize, mn, mx);
+            bMins[idx] = mn; bMaxs[idx] = mx;
+            blobOn[idx] = (blobs[idx].z * 100.0 >= minBlobCoverage
+                           && blobs[idx].z > 0.004) ? 1.0 : 0.0;
+        }
+    }
+    // Connection lines first (under boxes): sequential = right+down,
+    // full mesh adds diagonals, star links to frame centre, nearest =
+    // right only.
+    if (connMode != 4 && lineWidth > 0.01) {
+        for (int idx = 0; idx < 9; ++idx) {
+            if (blobOn[idx] < 0.5) continue;
+            vec2 from = blobs[idx].xy;
+            if (connMode == 1) {
+                float d = yy_seg(p, from, aurea.region.zw * 0.5);
+                float lm = 1.0 - smoothstep(lineWidth * 0.5 - 1.0,
+                                            lineWidth * 0.5 + 1.0, d);
+                rgb = mix(rgb, lineColor.rgb, lm * lineOpacity * 0.01 * overlay);
+                alpha = max(alpha, lm * overlay);
+                continue;
+            }
+            int col = idx - (idx / 3) * 3;
+            int row = idx / 3;
+            for (int k = 0; k < 4; ++k) {
+                int dc = k == 0 ? 1 : k == 1 ? 0 : k == 2 ? 1 : -1;
+                int dr = k == 0 ? 0 : 1;
+                if (connMode == 3 && k > 0) break;
+                if (connMode == 0 && k > 1) break;
+                int nc = col + dc; int nr = row + dr;
+                if (nc < 0 || nc > 2 || nr > 2) continue;
+                int nidx = nr * 3 + nc;
+                if (blobOn[nidx] < 0.5) continue;
+                vec2 target = blobs[nidx].xy;
+                float d = yy_seg(p, from, target);
+                float lm = 1.0 - smoothstep(lineWidth * 0.5 - 1.0,
+                                            lineWidth * 0.5 + 1.0, d);
+                rgb = mix(rgb, lineColor.rgb, lm * lineOpacity * 0.01 * overlay);
+                alpha = max(alpha, lm * overlay);
                 if (showArrows > 0.5) {
-                    vec2 dir = normalize(target - blob.xy + vec2(1e-4));
-                    vec2 tip = mix(blob.xy, target, arrowPosition * 0.01);
+                    vec2 dir = normalize(target - from + vec2(1e-4));
+                    vec2 tip = mix(from, target, arrowPosition * 0.01);
                     float halfAng = radians(arrowAngle);
                     vec2 wing1 = tip - fx_rot(dir, halfAng) * arrowSize;
                     vec2 wing2 = tip - fx_rot(dir, -halfAng) * arrowSize;
-                    float arrowDist = min(yy_seg(p, tip, wing1),
-                                          yy_seg(p, tip, wing2));
-                    if (arrowFilled > 0.5)
-                        arrowDist = min(arrowDist, yy_seg(p, wing1, wing2));
-                    float arrowMask = 1.0 - smoothstep(lineWidth * 0.5,
-                                                       lineWidth * 0.5 + 1.5,
-                                                       arrowDist);
-                    rgb = mix(rgb, lineColor.rgb, arrowMask * overlay);
-                    alpha = max(alpha, arrowMask * overlay);
+                    float ad = min(yy_seg(p, tip, wing1), yy_seg(p, tip, wing2));
+                    if (arrowFilled > 0.5) ad = min(ad, yy_seg(p, wing1, wing2));
+                    float am = 1.0 - smoothstep(lineWidth * 0.5,
+                                                lineWidth * 0.5 + 1.5, ad);
+                    rgb = mix(rgb, lineColor.rgb, am * overlay);
+                    alpha = max(alpha, am * overlay);
                 }
             }
         }
-        // Bounding box fill + border (or corner brackets).
+    }
+    // Boxes, markers, labels for every active blob in the neighbourhood.
+    for (int idx = 0; idx < 9; ++idx) {
+        if (blobOn[idx] < 0.5) continue;
+        vec2 bboxMin = bMins[idx];
+        vec2 bboxMax = bMaxs[idx];
+        vec2 blobCenter = blobs[idx].xy;
         vec2 inBox = step(bboxMin, p) * step(p, bboxMax);
         float fillMask = inBox.x * inBox.y;
         rgb = mix(rgb, bboxColor.rgb, fillMask * bboxFillOpacity * 0.01 * overlay);
@@ -362,47 +389,47 @@ vec4 yy_core_main(vec2 uv) {
             vec2 boxSize = bboxMax - bboxMin;
             float cl = cornerLength * 0.01;
             vec2 rel = (p - bboxMin) / max(boxSize, vec2(1.0));
-            float nearCornerX = step(rel.x, cl) + step(1.0 - cl, rel.x);
-            float nearCornerY = step(rel.y, cl) + step(1.0 - cl, rel.y);
-            border *= clamp(nearCornerX + nearCornerY - 1.0, 0.0, 1.0) +
-                      step(0.5, nearCornerX) * step(0.5, nearCornerY);
-            border = clamp(border, 0.0, 1.0);
+            float nearX = clamp(step(rel.x, cl) + step(1.0 - cl, rel.x), 0.0, 1.0);
+            float nearY = clamp(step(rel.y, cl) + step(1.0 - cl, rel.y), 0.0, 1.0);
+            border *= clamp(nearX + nearY - 1.0, 0.0, 1.0);
         }
-        rgb = mix(rgb, bboxColor.rgb,
-                  border * bboxBorderOpacity * 0.01 * overlay);
+        rgb = mix(rgb, bboxColor.rgb, border * bboxBorderOpacity * 0.01 * overlay);
         alpha = max(alpha, border * overlay);
-        // Centre marker.
         int marker = int(floor(centerMarker + 0.5));
-        vec2 mp = p - blob.xy;
+        vec2 mp = p - blobCenter;
         float markerMask = 0.0;
         if (marker == 0)
             markerMask = 1.0 - smoothstep(markerSize * 0.5 - 1.0,
                                           markerSize * 0.5 + 1.0, length(mp));
         else if (marker == 1)
             markerMask = max(1.0 - smoothstep(1.5, 2.5, abs(mp.x)),
-                             1.0 - smoothstep(1.5, 2.5, abs(mp.y))) *
-                         step(length(mp), markerSize);
+                             1.0 - smoothstep(1.5, 2.5, abs(mp.y)))
+                       * step(length(mp), markerSize)
+                       + (1.0 - smoothstep(markerSize * 0.55, markerSize * 0.55 + 1.5,
+                                           abs(length(mp) - markerSize * 0.55)));
         else if (marker == 2) {
             float d1 = abs(mp.x - mp.y) * 0.7071;
             float d2 = abs(mp.x + mp.y) * 0.7071;
-            markerMask = (1.0 - smoothstep(1.5, 2.5, min(d1, d2))) *
-                         step(length(mp), markerSize);
+            markerMask = (1.0 - smoothstep(1.5, 2.5, min(d1, d2)))
+                       * step(length(mp), markerSize);
         } else if (marker == 3)
             markerMask = 1.0 - smoothstep(1.5, 2.5,
                                           abs(length(mp) - markerSize * 0.7));
+        markerMask = clamp(markerMask, 0.0, 1.0);
         rgb = mix(rgb, markerColor.rgb, markerMask * overlay);
         alpha = max(alpha, markerMask * overlay);
-        // Coordinate + ID readouts above the box.
         if (showCoordinates > 0.5) {
             vec2 textOrigin = vec2(bboxMin.x, bboxMin.y - textSize - 6.0);
-            float textMask = tr_number(blob.x, p, textOrigin, textSize);
-            textMask = max(textMask, tr_number(blob.y, p,
+            float textMask = tr_number(blobCenter.x, p, textOrigin, textSize);
+            textMask = max(textMask, tr_number(blobCenter.y, p,
                 textOrigin + vec2(textSize * 3.4, 0.0), textSize));
             rgb = mix(rgb, textColor.rgb, textMask * overlay);
             alpha = max(alpha, textMask * overlay);
         }
         if (showIds > 0.5) {
-            float idValue = mod(cellId.x * 7.0 + cellId.y * 13.0, 100.0);
+            vec2 cid = cellId + vec2(float(idx - (idx / 3) * 3 - 1),
+                                     float(idx / 3 - 1));
+            float idValue = mod(cid.x * 7.0 + cid.y * 13.0, 100.0);
             vec2 idOrigin = vec2(bboxMax.x - textSize * 1.7,
                                  bboxMin.y - textSize - 6.0);
             float idMask = tr_number(idValue, p, idOrigin, textSize);
@@ -423,6 +450,7 @@ vec4 yy_core_main(vec2 uv) {
     if (blendMode < 0.5) comp = result;
     return fx_out(mix(src, comp, clamp(amount * 0.01, 0.0, 1.0)));
 }
+
 
 vec4 yy_pro(vec4 res, vec4 src, vec2 uv) {
     if (proShowHud < 0.5) return res;

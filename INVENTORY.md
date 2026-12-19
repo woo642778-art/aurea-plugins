@@ -112,3 +112,13 @@ AEP 매핑 docs/aep/*.json (matchName 공개 검증된 것만 기록, 나머지�
 샘플 AEP 필요). 번들 39개 Drive 교체 완료.
 
 > ⚠️ 2026-12-19 quality rebuild (flare/glow, particles, other families): plugin folders edited directly; generators in tools/batches/ NOT synced. Regenerating will revert rebuilds. Re-run tools/fix_install_failures.py after any regeneration.
+
+## Hard-effects + AI/depth quality passes (2026-12-19 evening)
+A(3D/sim 31) + B(keying/tracking/AI 30) + C(optics/film/stylize 38) +
+AI/depth(29) 코어 재작성, 폴더 직접 수정(생성기 미동기화 주의 위 경고 동일).
+AureaMCP로 수정 폴더 103개 재설치 전부 성공, 기기 플러그인 852개 중
+작동 불가 0. 감사: 786개, 중복 이름/ID 0, 빈 프리셋 0.
+번들 39개 재패키징, Drive 폴더 전량 교체·크기 일치 검증, GitHub 푸시.
+QA 테스트 프로젝트 다수 기기에 잔존(delete는 사용자 승인 필요).
+AEP: 플러그인 aeMatchName 필드는 앱이 무시함을 실측 — AEP 가져오기는
+공식 내장 이펙트만 매핑됨(앱 측 한계).
