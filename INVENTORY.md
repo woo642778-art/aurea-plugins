@@ -134,3 +134,15 @@ aescripts 패널 등). 총 1551개, 번들 41개 (AE_Native_Effects, aescripts_T
 extra_missing/2/3, templates 12, film_lut_pack 포함. 카테고리 66개 벤더로 재분류.
 Drive 58개 번들 크기 일치 검증 완료 (2026-12-20). 설치 오류 수정(fix_install_failures2) 후 재패키징·Drive 8개 교체.
 기기 설치/GitHub 푸시는 사용자 조치 대기: iPad Aurea 앱 foreground 유지, GitHub 승인 카드 승인(항상 허용 권장).
+
+## Mobile Motion + Premiere/Resolve + catalog limit (2026-12-20)
+Mobile Motion 453, Premiere/Resolve native 518 + third-party 475 (총 4094, 번들 61).
+기기 설치: Mobile 453 완료, Premiere/Resolve 798/993 후 이펙트 카탈로그 가득 참.
+중복 제거: Resolve Sapphire/Continuum/RE:Vision 등 중복 벤더 셰이더 66 + Premiere 네이티브 AE 중복 107
++ Resolve 네이티브 generic 중복 17 + Premiere obsolete 42 + Premiere transition 중복 33 + 패널/오디오 프로브 2
+= 267개를 기기·소스 폴더·Premiere_Pro/DaVinci_Resolve 번들·Drive에서 삭제 (목록 docs/removed_duplicate_plugins.md,
+로그 docs/device_removed_catalog.jsonl). Resolve-only/Premiere-only 유니크(Krokodove, Vonk, MotionVFX,
+MrAlexTech, DCTL, Knights, FireCut 등)는 유지. 번들 Premiere_Pro 396개, DaVinci_Resolve 330개로 재패킹,
+Drive 교체·크기 일치 검증 완료. 소스 총 3827개.
+주의: 셰이더 265개를 제거해도 카탈로그가 여전히 가득 참으로 보고됨 — 남은 195개는 아직 미설치.
+앱 재시작 후 카탈로그 재계산 확인 또는 추가 중복 제거(약 300개 추정) 결정 필요.
