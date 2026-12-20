@@ -156,7 +156,7 @@ vec4 gx_v3_apply(vec4 q_res, vec4 q_orig, vec2 q_uv) {
     }
     if (x3ShowDetail > 0.5) {
         if (x3Sharpen > 0.01 || x3SoftBlur > 0.01) {
-            vec4 q_b = fx_straight(fx_blur_src(q_uv, max(x3SharpenRadius, x3SoftRadius * step(0.01, x3SoftBlur)), 20));
+            vec4 q_b = fx_straight(fx_blur_src(q_uv, max(x3SharpenRadius, x3SoftRadius * step(0.01, x3SoftBlur)), 14));
             vec3 q_diff = q_c - q_b.rgb;
             q_diff *= smoothstep(0.0, max(x3SharpenThresh, 0.001), length(q_diff));
             q_c += q_diff * x3Sharpen * 0.01;
@@ -168,7 +168,7 @@ vec4 gx_v3_apply(vec4 q_res, vec4 q_orig, vec2 q_uv) {
             q_c.b = mix(q_c.b, fx_straight(fx_src(q_uv - q_off)).b, 0.65);
         }
         if (x3GlowAmt2 > 0.01) {
-            vec4 q_g = fx_straight(fx_blur_src(q_uv, x3GlowRadius, 24));
+            vec4 q_g = fx_straight(fx_blur_src(q_uv, x3GlowRadius, 16));
             vec3 q_br = q_g.rgb * smoothstep(x3GlowThresh, x3GlowThresh + 0.5, fx_luma(q_g.rgb));
             q_c += q_br * x3GlowColor.rgb * x3GlowAmt2 * 0.01;
             q_a = max(q_a, clamp(q_g.a * x3GlowAmt2 * 0.003, 0.0, 1.0));
@@ -268,7 +268,7 @@ vec4 gx_finish(vec4 q_res, vec4 q_orig, vec2 q_uv) {
     q_c = gx_sat(q_c, finishSaturation * 0.01);
     q_c = gx_hue(q_c, finishHue);
     if (finishGlow > 0.1) {
-        vec4 q_blur = fx_straight(fx_blur_src(q_uv, 26.0, 20));
+        vec4 q_blur = fx_straight(fx_blur_src(q_uv, 26.0, 12));
         vec3 q_bright = q_blur.rgb * gx_softknee(fx_luma(q_blur.rgb), 0.25, 0.6);
         q_c += q_bright * finishGlow * 0.01;
         q_a = max(q_a, clamp(q_blur.a * finishGlow * 0.004, 0.0, 1.0));
@@ -332,11 +332,11 @@ vec3 ga_turb(vec3 q_p, float q_t, float q_seed) {
         sin(q_p.x * 0.012 + q_t * 1.1 + q_seed * 2.3) + 0.5 * sin(q_p.y * 0.021 - q_t * 1.5));
 }
 
-float ga_height(vec2 q_p) {
+float ga_height_oct(vec2 q_p, int q_oct) {
     vec2 q_q = q_p * (0.0016 * frequency * 0.01)
              + vec2(offsetX, offsetY + aurea.time.x * scrollY * 0.35);
     float q_h = fx_fbm(q_q + vec2(0.0, aurea.time.x * evolution * 0.18),
-                       int(complexity + 0.5));
+                       q_oct);
     int q_ft = int(floor(fractalType + 0.5));
     if (q_ft == 1) q_h = 1.0 - abs(q_h * 2.0 - 1.0);
     else if (q_ft == 2) q_h = abs(q_h * 2.0 - 1.0);
@@ -349,6 +349,9 @@ float ga_height(vec2 q_p) {
         + sin(offsetZ + evolutionOffset) * 0.03, fractalMin, fractalMax);
     return (q_h - 0.42) * amplitude * amplitudeY * 0.01;
 }
+float ga_height(vec2 q_p) {
+    return ga_height_oct(q_p, int(complexity + 0.5));
+}
 vec4 aurea_main(vec2 q_uv) {
     vec4 q_orig = fx_straight(fx_src(q_uv));
     vec2 q_c = ga_c(q_uv - (meshPos - 0.5));
@@ -356,18 +359,37 @@ vec4 aurea_main(vec2 q_uv) {
     vec3 q_rd = normalize(vec3(q_c.x * q_fov, -q_c.y * q_fov, 1.0));
     q_rd = ga_rot(q_rd, radians(rotX) - 0.62, radians(rotY), radians(rotZ));
     vec3 q_ro = vec3(0.0, 260.0, -780.0 + meshZ);
-    // march the heightfield y = h(x,z), bounded by mesh size
+    // march the heightfield y = h(x,z), bounded by mesh size.
+    // Perf: ga_height clamps its fractal term to [fractalMin, fractalMax],
+    // so the surface lies in a known y-slab. Start the march at slab entry
+    // (skips the empty approach), cull rays that can never enter the slab
+    // or that leave the mesh footprint above the slab (any later crossing
+    // is outside the mesh and shades as sky anyway), and grow the minimum
+    // step with distance (far terrain is fogged; pixel footprint grows).
+    float q_hScale = amplitude * amplitudeY * 0.01;
+    float q_hMax = max((fractalMin - 0.42) * q_hScale,
+                       (fractalMax - 0.42) * q_hScale);
     float q_t = 60.0;
+    if (q_rd.y < -0.0001)
+        q_t = max(q_t, (q_hMax - q_ro.y) / q_rd.y);
     float q_hit = 0.0;
-    vec3 q_p = q_ro;
+    vec3 q_p = q_ro + q_rd * q_t;
     float q_tPrev = q_t;
-    for (int q_i = 0; q_i < 448; ++q_i) {
+    bool q_sky = q_rd.y > 0.001 && q_ro.y > q_hMax;
+    for (int q_i = 0; q_i < 176; ++q_i) {
+        if (q_sky) break;
         q_p = q_ro + q_rd * q_t;
+        if (q_p.y > q_hMax
+            && ((abs(q_p.x) > sizeX * 0.62 && sign(q_rd.x) == sign(q_p.x))
+                || (q_p.z - 500.0 > sizeY * 0.95 && q_rd.z > 0.0)
+                || (q_p.z - 500.0 < -sizeY * 0.95 && q_rd.z < 0.0)))
+            break;
         float q_h = ga_height(q_p.xz);
         float q_d = q_p.y - q_h;
         if (q_d < 0.0) { q_hit = 1.0; break; }
         q_tPrev = q_t;
-        q_t += clamp(q_d * 0.55, 3.0, 130.0);
+        float q_k = mix(0.55, 0.80, clamp(q_t / 2500.0, 0.0, 1.0));
+        q_t += clamp(q_d * q_k, 2.5 + q_t * 0.01, 130.0);
         if (q_t > 4200.0) break;
     }
     if (q_hit > 0.5) {
@@ -375,7 +397,7 @@ vec4 aurea_main(vec2 q_uv) {
         // and surface swimming of the raw march hit.
         float q_lo = q_tPrev;
         float q_hi = q_t;
-        for (int q_i = 0; q_i < 7; ++q_i) {
+        for (int q_i = 0; q_i < 6; ++q_i) {
             float q_mid = 0.5 * (q_lo + q_hi);
             vec3 q_mp = q_ro + q_rd * q_mid;
             if (q_mp.y - ga_height(q_mp.xz) < 0.0) q_hi = q_mid;
@@ -384,15 +406,17 @@ vec4 aurea_main(vec2 q_uv) {
         q_t = 0.5 * (q_lo + q_hi);
         q_p = q_ro + q_rd * q_t;
     }
-    vec3 q_sky = mix(fogColor.rgb * 0.55, fogColor.rgb * 1.5 + vec3(0.03),
+    vec3 q_skyCol = mix(fogColor.rgb * 0.55, fogColor.rgb * 1.5 + vec3(0.03),
                      clamp(0.5 - q_c.y, 0.0, 1.0));
     float q_inMesh = step(abs(q_p.x), sizeX * 0.62) * step(abs(q_p.z - 500.0), sizeY * 0.95);
     if (q_hit < 0.5 || q_inMesh < 0.5) {
-        vec4 q_bg = vec4(q_sky, q_orig.a);
+        vec4 q_bg = vec4(q_skyCol, q_orig.a);
         vec4 q_res = mix(q_orig, q_bg, effectOpacity * 0.01 * step(0.001, q_orig.a));
-        if (q_orig.a < 0.001) q_res = vec4(q_sky, effectOpacity * 0.01);
+        if (q_orig.a < 0.001) q_res = vec4(q_skyCol, effectOpacity * 0.01);
         return fx_out(gx_finish(q_res, q_orig, q_uv));
     }
+    if (q_t >= farVanish)  // alpha fades to 0: shading cannot contribute
+        return fx_out(gx_finish(q_orig, q_orig, q_uv));
     // refine + normal from height gradient (vertex density quantises flat mode)
     vec2 q_cell = vec2(sizeX / max(float(verticesX), 4.0),
                        sizeY / max(float(verticesY), 4.0));
@@ -401,10 +425,13 @@ vec4 aurea_main(vec2 q_uv) {
         q_sp = (floor(q_sp / q_cell) + 0.5) * q_cell;
     float q_e = max(q_cell.x * 0.35, 2.5);
     float q_hC = ga_height(q_sp);
-    float q_hX = ga_height(q_sp + vec2(q_e, 0.0));
-    float q_hXm = ga_height(q_sp - vec2(q_e, 0.0));
-    float q_hZ = ga_height(q_sp + vec2(0.0, q_e));
-    float q_hZm = ga_height(q_sp - vec2(0.0, q_e));
+    int q_octN = int(complexity + 0.5)
+               - (q_t > 1600.0 ? 2 : (q_t > 800.0 ? 1 : 0));
+    q_octN = max(q_octN, 1);
+    float q_hX = ga_height_oct(q_sp + vec2(q_e, 0.0), q_octN);
+    float q_hXm = ga_height_oct(q_sp - vec2(q_e, 0.0), q_octN);
+    float q_hZ = ga_height_oct(q_sp + vec2(0.0, q_e), q_octN);
+    float q_hZm = ga_height_oct(q_sp - vec2(0.0, q_e), q_octN);
     vec3 q_n = normalize(vec3(-(q_hX - q_hXm) / (2.0 * q_e), 1.0,
                               -(q_hZ - q_hZm) / (2.0 * q_e)));
     float q_slope = clamp(1.0 - q_n.y, 0.0, 1.0);
@@ -420,10 +447,12 @@ vec4 aurea_main(vec2 q_uv) {
     float q_shadow = 1.0;
     if (q_diff > 0.02) {
         float q_clear = 1e5;
-        for (int q_i = 1; q_i <= 12; ++q_i) {
-            float q_st = float(q_i) * 26.0;
+        int q_octS = max(int(complexity + 0.5) - 2, 1);
+        float q_st = 20.0;
+        for (int q_i = 0; q_i < 8; ++q_i) {
+            q_st *= 1.38;
             vec3 q_sp2 = q_p + q_n * 3.0 + q_lightDir * q_st;
-            float q_above = q_sp2.y - ga_height(q_sp2.xz);
+            float q_above = q_sp2.y - ga_height_oct(q_sp2.xz, q_octS);
             q_clear = min(q_clear, q_above / max(q_st, 1.0));
             if (q_above < 0.0) break;
         }
