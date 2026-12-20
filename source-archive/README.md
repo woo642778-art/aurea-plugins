@@ -1,4 +1,4 @@
-# Full source archive — 3,827 plugins (Newton 3.3.1, 2026-12-20)
-cat aurea-plugins-3827.tar.xz.b64.part-* | base64 -d > aurea.tar.xz && tar xJf aurea.tar.xz
-Newton 3.3.1 included; see INVENTORY.md inside archive.
+# Full source archive — 3,827 plugins (quality pass 2026-12-20)
+cat aurea-plugins-3827-quality.tar.xz.b64.part-* | base64 -d > aurea.tar.xz && tar xJf aurea.tar.xz
+Quality audit/fixes: docs/quality_audit_2026-12-20.md and INVENTORY.md inside archive.
 Removed list: docs/removed_duplicate_plugins.md (inside archive)
