@@ -18,9 +18,6 @@ PACK = {'maki-classics': 'Maki Classics', 'nova-151': 'Nova 151', 'compositor-fx
 KNOWN = {'color', 'drawing', 'blur', 'distort', 'procedural', '3d', 'move', 'repeat', 'key', 'opacity', 'text', 'other'}
 CATEGORY = {'stylize': 'drawing', 'noise': 'procedural', 'beat': 'move'}
 
-# Two plugins ship with an opacity of 0, so the layer would vanish as soon as they are added.
-DEFAULTS = {'digieffects-channel-noise': {'alphaAmt': 100}, 'borisfx-sapphire-warp-drops': {'alphaScale': 1}}
-
 # One direction of a gaussian. A first small pair hides the steps between the samples of the second one.
 LAZY = '/*lazy*/'          # engine/lazy.c compiles these when a layer first uses them
 BLUR = '''uniform shader %(src)s;uniform float3x3 fromLayer;uniform float %(id)s;
@@ -88,8 +85,6 @@ def main():
         if d['id'] in skip:
             seen.add(d['id'])
             continue
-        for p in d['params']:
-            p['default'] = DEFAULTS.get(d['id'], {}).get(p['id'], p['default'])
         items.append((d, {'from': 'ours', 'slug': d['id']}))
     if skip - seen:
         print('exclude.json names unknown effects:', sorted(skip - seen))

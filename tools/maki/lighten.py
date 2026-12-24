@@ -5,7 +5,10 @@ Nearly every plugin carries the same finishing block (grain, vignette, colour gr
 for those, and thousands of copies cost the engine about 900 MB. This script fixes the settings of the shared block at their defaults, lets slim.py
 remove the code behind them, and keeps every setting that belongs to the effect itself. The picture at the defaults does not change.
 
-  lighten.py --effects mk/effects --out ab/ours --shard 0/4
+  lighten.py --effects mk/effects --out ab/ours --shard 0/4 [--before older/effects]
+
+Overall7 moved the settings of the effects themselves into sections too, so counting names no longer tells them from the shared block. With --before,
+an older conversion decides: what was shared there is fixed, what it did not have is fixed only when it is a switch that shows a section.
 """
 import argparse
 import collections
@@ -58,11 +61,19 @@ def common_prefix(a, b):
     return n
 
 
-def lighten(d, common):
+def candidates(d, common):
+    return {p['id'] for p in d['params'] if p.get('section') and p['type'] != 'text'
+            and (label(p['label']) in common or p.get('header') or 'show' in p['label'].lower() and p['type'] == 'switch')}
+
+
+def lighten(d, common, before=None):
+    pick = candidates(d, common)
+    if before:
+        had = {p['id'] for p in before['params']}
+        pick = candidates(before, common) | {p['id'] for p in d['params'] if p['type'] == 'switch' and 'show' in p['label'].lower() and p['id'] not in had}
     fixed = {n for p in d.get('passes', []) for n in [(p.get('when') or {}).get('param'), p.get('blur')] if isinstance(n, str)}
     fixed |= {d.get('repeat'), (d.get('when') or {}).get('param')}
-    frozen = {p['id']: (p, p['default']) for p in d['params'] if p.get('section') and p['id'] not in fixed and p['type'] != 'text'
-              and (label(p['label']) in common or p.get('header') or 'show' in p['label'].lower() and p['type'] == 'switch')}
+    frozen = {p['id']: (p, p['default']) for p in d['params'] if p['id'] in pick and p['id'] not in fixed}
     _, before = run(d, {})
     texts, alive = run(d, frozen)
     kept = [p['id'] for p in d['params'] if p['id'] not in frozen]
@@ -112,9 +123,10 @@ def main():
     a.add_argument('--out', required=True)
     a.add_argument('--shard', default='0/1')
     a.add_argument('--only')
+    a.add_argument('--before', help='effects folder of an older conversion')
     o = a.parse_args()
     files = sorted(glob.glob(o.effects + '/*/*.json'))
-    common = shared(files)
+    common = shared(sorted(glob.glob(o.before + '/*/*.json')) if o.before else files)
     i, n = map(int, o.shard.split('/'))
     os.makedirs(o.out, exist_ok=True)
     log = []
@@ -125,7 +137,8 @@ def main():
         if o.only and not re.search(o.only, key):
             continue
         try:
-            r, s = lighten(d, common)
+            old = f'{o.before}/{pack}/{os.path.basename(f)}'
+            r, s = lighten(d, common, json.load(open(old)) if o.before and os.path.exists(old) else None)
             r['id'] = key
             json.dump(r, open(f'{o.out}/{key}.json', 'w'), ensure_ascii=False, separators=(',', ':'))
             log.append(dict(s, key=key))

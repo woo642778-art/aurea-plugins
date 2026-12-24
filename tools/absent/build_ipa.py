@@ -4,7 +4,7 @@
   build_ipa.py --base AbsentMotion-5.7.1-ios.ipa --effects ab/all --info ab/info.json --renders ab/renders --maki MakiMotion.app/assets \
                --packs maki_online.json --engine AmEngine.patched --out AbsentMotion-5.7.1-plus.ipa
 
-For True Motion add: --product "True Motion v2.9 (GPL-3.0)" --newer <folder with effect files of AbsentMotion 5.7.1> --plugin tm_plugin --title "True Motion+"
+For True Motion add: --product "True Motion v2.9.4 (GPL-3.0)" --newer <folder with effect files of AbsentMotion 5.7.1> --plugin tm_plugin --title "True Motion+"
 """
 import argparse
 import collections

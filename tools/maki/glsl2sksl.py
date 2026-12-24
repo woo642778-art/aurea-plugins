@@ -157,12 +157,13 @@ PATCHES = [
 
 
 def source(path):
-    """Plugin source with one known defect repaired.
+    """Plugin source with one known defect of versions before Overall7 repaired, and one derivative that SkSL does not have.
 
     The highlight roll-off of 664 Continuum and Sapphire plugins starts from the threshold instead of
     min(colour, threshold), which pulls every darker pixel up to about 0.88 and washes the picture out.
     """
-    return re.sub(r"vec3 (q_limited|q_rolled) = (vec3\([\d.]+\)) \+ q_hi /", r"vec3 \1 = min(q_c, \2) + q_hi /", path.read_text(encoding="utf-8-sig"))
+    text = re.sub(r"vec3 (q_limited|q_rolled) = (vec3\([\d.]+\)) \+ q_hi /", r"vec3 \1 = min(q_c, \2) + q_hi /", path.read_text(encoding="utf-8-sig"))
+    return text.replace("fwidth(signedD)", "1.0")     # Mask Avenger: a distance in pixels changes by 1 to 1.41 per pixel
 
 
 def preprocess(path, defines):

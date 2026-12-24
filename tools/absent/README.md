@@ -7,7 +7,7 @@
 | 단계 | 도구 | 하는 일 |
 |---|---|---|
 | 1 | `../maki/build_packs.py` | AUREA GLSL 플러그인을 SkSL JSON으로 변환 |
-| 2 | `../maki/lighten.py` | 셰이더 최적화, 여러 플러그인이 공유하는 마무리 설정을 기본값으로 고정 |
+| 2 | `../maki/lighten.py` | 셰이더 최적화, 여러 플러그인이 공유하는 마무리 설정을 기본값으로 고정. Overall7부터는 고유 설정도 섹션 안에 있으므로 이전 변환 결과를 `--before`로 줍니다 |
 | 3 | `truemotion.py` | True Motion 이펙트를 AbsentMotion 형식으로 변환 |
 | 4 | `collect.py` | 전부 한 폴더로 모으고 이름 충돌, 분류, 반복문 문법을 정리 |
 | 5 | `look.py` | 렌더링 결과에서 빈 화면, 변화 없음, 중복을 찾음 |
@@ -40,14 +40,14 @@
 
 ## True Motion에 넣기
 
-`build_ipa.py`는 True Motion v2.9(엔진 AbsentMotion 5.6.5)도 받습니다. 앱 코드는 그대로 두고 데이터와 엔진 세 곳만 바꿉니다. v2.9의 소스가 공개되어 있지 않아 앱 자체를 5.7.1 위에 다시 빌드할 수는 없습니다.
+`build_ipa.py`는 True Motion v2.9.4(AbsentMotion 5.7.0 기반)와 v2.9(5.6.5 기반)도 받습니다. 앱 코드는 그대로 두고 데이터와 엔진 세 곳만 바꿉니다. 두 버전 모두 전체 소스가 공개되어 있지 않아 앱 자체를 다시 빌드할 수는 없습니다.
 
 ```
-build_ipa.py --base "True Motion v2.9 iOS.ipa.zip" ... --product "True Motion v2.9 (GPL-3.0)" --newer newer571 --plugin tm_plugin --title "True Motion+"
+build_ipa.py --base "True Motion v2.9.4 iOS.ipa" ... --product "True Motion v2.9.4 (GPL-3.0)" --newer newer571 --plugin tm_plugin --title "True Motion+"
 ```
 
-- 이펙트: 원래의 2,608개에 5,111개(Maki Motion 2,204, 이 저장소 2,907)를 더해 7,719개입니다. True Motion에서 변환한 975개는 원본이 이미 있으므로 넣지 않고, True Motion 이펙트와 이름과 결과가 같은 154개도 뺍니다.
-- `--newer`: 5.7.1에서 고쳐졌고 5.6.5 엔진에서도 같은 그림이 나오는 `bend`, `oscillate`, `tile`, `tiles`입니다. `textphysics`는 5.7.1 엔진이 있어야 합니다.
+- 이펙트: v2.9.4의 2,609개에 5,111개(Maki Motion 2,204, 이 저장소 2,907)를 더해 7,720개입니다(v2.9는 2,608개라 7,719개). True Motion에서 변환한 975개는 원본이 이미 있으므로 넣지 않고, True Motion 이펙트와 이름과 결과가 같은 154개도 뺍니다.
+- `--newer`: 5.7.1에서 고쳐졌고 5.6.5 엔진에서도 같은 그림이 나오는 `bend`, `oscillate`, `tile`, `tiles`입니다. v2.9.4에는 앞의 셋이 이미 들어 있어 `tiles`만 넣습니다.
 - `tm_plugin/`: True Motion에 없는 도구를 담은 플러그인입니다(모든 키프레임 제거, 키프레임마다 멈춤, 프레임 끊어 움직이기, 다른 레이어의 값 가져오기, 단어별 자막). `test.js`는 True Motion의 플러그인 실행 코드로 시험합니다.
 
 ## 목록 파일
@@ -64,4 +64,5 @@ build_ipa.py --base "True Motion v2.9 iOS.ipa.zip" ... --product "True Motion v2
 - 5.7.1의 253개에 6,240개를 더해 6,493개입니다: Maki Motion 2,356, True Motion 975, 이 저장소 2,909.
 - 리눅스용 5.7.1 엔진의 CPU 경로와 GPU 경로에서 그려 확인했습니다. 실제 iPhone에서 확인한 것은 아닙니다.
 - 옮길 수 없는 것: 스크립트나 앱의 전용 기능으로 동작하는 이펙트, 암호화된 NodeMotion 팩, 컴파일된 Metal 셰이더만 있는 AUREA 내장 이펙트.
+- 이 저장소의 이펙트는 `source-archive`의 Overall7(2026-12-24)에서 변환했습니다.
 - 다른 앱의 이펙트에는 각자의 이용 조건이 있습니다. 출처와 조건은 IPA의 `assets/licenses.txt`에 적힙니다.

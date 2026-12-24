@@ -91,6 +91,8 @@ def params(conv, used):
     alive = {i for i in used} | {i[:-10] for i in used if i.endswith("_connected")}
     for p in m["params"]:
         v = p.get("visible_if")
+        if v and v["param"] == p["id"]:
+            v = None   # a switch that is only shown while it is on could never be turned on (12 plugins)
         if v and p["type"] not in ("curve", "gradient"):
             vis[p["id"]] = (v["param"], v["equals"])
     need = set()

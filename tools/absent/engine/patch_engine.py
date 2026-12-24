@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Changes three places in AmEngine (iOS: AbsentMotion 5.7.1 or True Motion v2.9) and puts lazy.c into unused bytes of the file.
+"""Changes three places in AmEngine (iOS: AbsentMotion 5.7.1 or True Motion v2.9, v2.9.4) and puts lazy.c into unused bytes of the file.
 
   1. built-in effects may have passes, repeat and when, as added effects do   (one branch becomes nop)
   2. the one call of EffectRuntime::load goes through lazy_load
@@ -31,6 +31,11 @@ BUILDS = {
         CODE=0x16cd980, CODE_END=0x16d0000, STATE=0x201e900, STATE_END=0x2020000, BUCKETS=512,
         STUBS={'cxx_delete': 0xed49e0, 'cxx_new': 0xed4a10, 'compare': 0xed50f4, 'copy': 0xed510c},
         HASH=0xbf654, COPY2=0xed5100, STRLEN=0xed56b8, TEXT=0x1611ec, ANSWER=0x179d40, ENTRY=0x1619b8, RUNTIME=0xb0),
+    'True Motion v2.9.4': dict(
+        SIZE=29595472, PASSES=(0x84534, bytes.fromhex('34230034')), LOAD=0x82b0c, LOAD_CALL=0x163d60, FIND=0xc5210,
+        CODE=0x16d0600, CODE_END=0x16d4000, STATE=0x2022900, STATE_END=0x2024000, BUCKETS=512,
+        STUBS={'cxx_delete': 0xed7570, 'cxx_new': 0xed75a0, 'compare': 0xed7c84, 'copy': 0xed7c9c},
+        HASH=0xbfbc8, COPY2=0xed7c90, STRLEN=0xed8248, TEXT=0x163544, ANSWER=0x17c5d8, ENTRY=0x163d10, RUNTIME=0xb0),
 }
 
 
