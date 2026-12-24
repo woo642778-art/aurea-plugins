@@ -1,8 +1,10 @@
 #!/usr/bin/env python3
-"""Puts the collected effects into the official AbsentMotion IPA. Every other file is copied byte for byte.
+"""Puts the collected effects into the official AbsentMotion IPA, or into True Motion's. Every other file is copied byte for byte.
 
   build_ipa.py --base AbsentMotion-5.7.1-ios.ipa --effects ab/all --info ab/info.json --renders ab/renders --maki MakiMotion.app/assets \
                --packs maki_online.json --engine AmEngine.patched --out AbsentMotion-5.7.1-plus.ipa
+
+For True Motion add: --product "True Motion v2.9 (GPL-3.0)" --newer <folder with effect files of AbsentMotion 5.7.1> --plugin tm_plugin --title "True Motion+"
 """
 import argparse
 import collections
@@ -10,6 +12,7 @@ import html
 import io
 import json
 import os
+import plistlib
 import re
 import struct
 import zipfile
@@ -26,11 +29,12 @@ NOTE = '''
 
 
 ================================================================================
-Effects added to this build (not part of the official AbsentMotion release)
+Effects added to this build (not part of the official release)
 ================================================================================
-This is a changed copy of AbsentMotion 5.7.1 (Apache License 2.0). It is not made or supported by the AbsentMotion project.
+This is a changed copy of {product}. It is not made or supported by that project.
 Changed: assets/effects, assets/help/effects, this file, and Frameworks/AmEngine (built-in effects may have passes; effects compile when they are first used).
-
+The tools that made the changes: github.com/woo642778-art/aurea-plugins, tools/absent.
+{more}
 '''
 
 APP_NOTE = '''
@@ -118,6 +122,10 @@ def main():
     for x in ('base', 'effects', 'info', 'renders', 'maki', 'packs', 'engine', 'out'):
         a.add_argument('--' + x, required=True)
     a.add_argument('--app', help='AmApp built by .github/workflows/absent-ios.yml')
+    a.add_argument('--product', default='AbsentMotion 5.7.1 (Apache License 2.0)')
+    a.add_argument('--newer', help='folder with index.json and newer files of effects the app already has')
+    a.add_argument('--plugin', help='folder of a True Motion plugin that is added to the bundled ones')
+    a.add_argument('--title', help='name under the app icon')
     o = a.parse_args()
     info, keys = json.load(open(o.info)), json.load(open(o.effects + '/index.json'))
     licence = {}
@@ -156,6 +164,27 @@ def main():
     if clash:
         raise SystemExit(f'would replace files of the app: {clash[:5]}')
     # from here on files that exist and grow
+    more = []
+    if o.newer:
+        fresh = json.load(open(o.newer + '/index.json'))
+        assert set(fresh) <= set(old)
+        for k in fresh:
+            new[E + k + '.json'] = open(f'{o.newer}/{k}.json', 'rb').read()
+        more.append('Brought up to AbsentMotion 5.7.1 (Apache License 2.0): ' + ', '.join(fresh) + '.\n')
+    if o.plugin:
+        q, at = json.load(open(o.plugin + '/plugin.json'))['id'], ROOT + 'assets/true-plugins/bundled/'
+        buf = io.BytesIO()
+        with zipfile.ZipFile(buf, 'w', zipfile.ZIP_DEFLATED) as z:
+            for f in ('plugin.json', 'main.js', 'NOTICE.txt'):
+                z.writestr(zipfile.ZipInfo(f, STAMP), open(f'{o.plugin}/{f}', 'rb').read(), zipfile.ZIP_DEFLATED)
+        assert at + q + '.tmplugin' not in names
+        new[at + q + '.tmplugin'] = buf.getvalue()
+        new[at + 'index.json'] = json.dumps(json.loads(base.read(at + 'index.json')) + [q + '.tmplugin'], indent=2).encode()
+        more.append('Added plugin: ' + q + ' (MIT License).\n')
+    if o.title:
+        t = plistlib.loads(base.read(ROOT + 'Info.plist'))
+        t['CFBundleDisplayName'] = o.title
+        new[ROOT + 'Info.plist'] = plistlib.dumps(t, fmt=plistlib.FMT_BINARY, sort_keys=False)
     new[E + 'index.json'] = json.dumps(old + keys, indent=1).encode()
     core = [k for k in keys if info[k].get('src') == 'core']
     for f in sorted(names):
@@ -164,7 +193,7 @@ def main():
             t, s = json.loads(base.read(f)), json.load(open(f'{o.maki}/effects/i18n/{m[1]}.json'))
             t['effects'].update({k: s['effects'][k] for k in core if k in s['effects']})
             new[f] = json.dumps(t, ensure_ascii=False, separators=(',', ':')).encode()
-    note = NOTE + '\n'.join(f'{s}{": " + w if w else ""}{" [" + c + "]" if c else ""}: {len(n)} effects\n  ' + ', '.join(sorted(n, key=str.lower)) + '\n'
+    note = NOTE.replace('{product}', o.product).replace('{more}', ''.join(more)) + '\n'.join(f'{s}{": " + w if w else ""}{" [" + c + "]" if c else ""}: {len(n)} effects\n  ' + ', '.join(sorted(n, key=str.lower)) + '\n'
                             for (s, w, c), n in sorted(credits.items()))
     gpl = '\n' + open(os.path.join(os.path.dirname(os.path.abspath(__file__)), 'GPL-3.0.txt')).read()
     new[ROOT + 'assets/licenses.txt'] = base.read(ROOT + 'assets/licenses.txt') + (note + gpl).encode()

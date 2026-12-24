@@ -2,6 +2,7 @@
 """check_ipa.py base.ipa new.ipa engine.patched [AmApp]   compares both and looks at everything that was added."""
 import io
 import json
+import plistlib
 import re
 import sys
 import zipfile
@@ -32,6 +33,24 @@ for k in new[len(old):]:
         print('no help page', k, repr(d['name']))
 for f, x in zip(('AmEngine', 'AmApp'), sys.argv[3:]):
     assert b.read(f'{R}Frameworks/{f}.framework/{f}') == open(x, 'rb').read(), f
+for f in changed:
+    f = f[len(R):]
+    assert f in ('Info.plist', 'assets/licenses.txt', 'assets/effects/index.json', 'assets/true-plugins/bundled/index.json') \
+        or f.startswith(('assets/effects/i18n/', 'Frameworks/')) or re.fullmatch(r'assets/effects/\w+\.json', f), f
+for f in set(nb) - set(na):
+    assert re.match(r'assets/(effects/([\w.-]+\.json|thumb/)|help/effects/|true-plugins/bundled/)', f[len(R):]), f
+if 'Info.plist' in ''.join(changed):
+    p, q = (plistlib.loads(z.read(R + 'Info.plist')) for z in (a, b))
+    print('Info.plist:', {k: (p.get(k), q.get(k)) for k in p.keys() | q.keys() if p.get(k) != q.get(k)})
+P = R + 'assets/true-plugins/bundled/'
+if P + 'index.json' in have:
+    plug = json.loads(b.read(P + 'index.json'))
+    assert {P + x for x in plug} == {f for f in nb if f.startswith(P) and f.endswith('.tmplugin')}
+    for x in plug:
+        z = zipfile.ZipFile(io.BytesIO(b.read(P + x)))
+        m = json.loads(z.read('plugin.json'))
+        assert z.testzip() is None and m['id'] + '.tmplugin' == x and m['entry'] in z.namelist(), x
+    print('plugins:', len(plug), plug[-1])
 binaries = {f for f in changed if b.read(f)[:4] == b'\xcf\xfa\xed\xfe'}
 assert binaries == {f'{R}Frameworks/{f}.framework/{f}' for f in ('AmEngine', 'AmApp')[:len(sys.argv) - 3]}, binaries
 print(len(old), '->', len(new), 'effects, files', len(na), '->', len(nb), ', effects without a help page', bad)

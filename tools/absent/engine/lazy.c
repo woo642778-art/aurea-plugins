@@ -15,7 +15,9 @@ typedef unsigned int u32;
 typedef unsigned char u8;
 
 #define MARK "/*lazy*/"
+#ifndef BUCKETS
 #define BUCKETS 1024
+#endif
 #define RUNTIMES 32
 
 #ifdef __aarch64__

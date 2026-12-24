@@ -38,6 +38,18 @@
 
 `.github/workflows/absent-ios.yml`이 macOS에서 `AmApp`만 다시 빌드해 초안 릴리스에 올립니다. 그 파일을 `build_ipa.py --app`에 주면 IPA에 들어갑니다. `tests/`의 시험은 리눅스용 5.7.1 엔진으로 돌립니다.
 
+## True Motion에 넣기
+
+`build_ipa.py`는 True Motion v2.9(엔진 AbsentMotion 5.6.5)도 받습니다. 앱 코드는 그대로 두고 데이터와 엔진 세 곳만 바꿉니다. v2.9의 소스가 공개되어 있지 않아 앱 자체를 5.7.1 위에 다시 빌드할 수는 없습니다.
+
+```
+build_ipa.py --base "True Motion v2.9 iOS.ipa.zip" ... --product "True Motion v2.9 (GPL-3.0)" --newer newer571 --plugin tm_plugin --title "True Motion+"
+```
+
+- 이펙트: 원래의 2,608개에 5,111개(Maki Motion 2,204, 이 저장소 2,907)를 더해 7,719개입니다. True Motion에서 변환한 975개는 원본이 이미 있으므로 넣지 않고, True Motion 이펙트와 이름과 결과가 같은 154개도 뺍니다.
+- `--newer`: 5.7.1에서 고쳐졌고 5.6.5 엔진에서도 같은 그림이 나오는 `bend`, `oscillate`, `tile`, `tiles`입니다. `textphysics`는 5.7.1 엔진이 있어야 합니다.
+- `tm_plugin/`: True Motion에 없는 도구를 담은 플러그인입니다(모든 키프레임 제거, 키프레임마다 멈춤, 프레임 끊어 움직이기, 다른 레이어의 값 가져오기, 단어별 자막). `test.js`는 True Motion의 플러그인 실행 코드로 시험합니다.
+
 ## 목록 파일
 
 | 파일 | 내용 |
