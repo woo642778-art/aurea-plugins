@@ -1,0 +1,58 @@
+# Builds only the Kotlin part (AmApp.framework) of AbsentMotion 5.7.1 for iPhones, from its public source plus the
+# patches in tools/absent/app. The engine it links to is taken from the official IPA. No app file is committed here.
+name: AbsentMotion iOS code
+on:
+  push:
+    branches: [claude/epic-hamilton-hze3w6]
+    paths: ['tools/absent/app/**', '.github/workflows/absent-ios.yml']
+permissions:
+  contents: read
+concurrency:
+  group: absent-ios
+  cancel-in-progress: true
+jobs:
+  amapp:
+    runs-on: macos-26
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with: {distribution: temurin, java-version: '21'}
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.konan
+            ~/.gradle/caches/modules-2
+          key: konan-2.4.21-1
+      - name: Source
+        run: |
+          git clone -q --depth 1 --branch v5.7.1 https://github.com/Comett1225/absentmotion.git "$RUNNER_TEMP/am"
+          cd "$RUNNER_TEMP/am"
+          for p in "$GITHUB_WORKSPACE"/tools/absent/app/*.patch; do [ -f "$p" ] && git apply --whitespace=nowarn "$p"; done
+          git status --short | head -200
+      - name: Engine of the official IPA
+        run: |
+          cd "$RUNNER_TEMP"
+          curl -fsSL -o am.ipa https://github.com/Comett1225/AbsentMotion/releases/download/v5.7.1/AbsentMotion-5.7.1-ios.ipa
+          echo "$(cat "$GITHUB_WORKSPACE/tools/absent/app/base.sha256")  am.ipa" | shasum -a 256 -c
+          unzip -q am.ipa 'Payload/AbsentMotion.app/Frameworks/AmEngine.framework/*' -d ipa
+          mkdir -p native/iphoneos
+          mv ipa/Payload/AbsentMotion.app/Frameworks/AmEngine.framework native/iphoneos/
+      - name: Build
+        run: |
+          xcodebuild -version; sysctl -n hw.memsize hw.ncpu
+          cd "$RUNNER_TEMP/am/ios"
+          sh ./gradlew --console=plain :linkReleaseFrameworkIosArm64 -PamNativeOut="$RUNNER_TEMP/native" 2>&1 | tee "$RUNNER_TEMP/build.log"
+          test "${PIPESTATUS[0]}" = 0
+      - name: Strip
+        run: |
+          cd "$RUNNER_TEMP/am/ios/build/bin/iosArm64/releaseFramework"
+          xcrun strip -S -x AmApp.framework/AmApp
+          mkdir -p "$RUNNER_TEMP/out"; cp AmApp.framework/AmApp AmApp.framework/Info.plist "$RUNNER_TEMP/out/"
+          ls -la "$RUNNER_TEMP/out"; shasum -a 256 "$RUNNER_TEMP/out/"*
+      - uses: actions/upload-artifact@v4
+        if: success()
+        with: {name: AmApp, path: '${{ runner.temp }}/out', retention-days: 7}
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: {name: log, path: '${{ runner.temp }}/build.log', retention-days: 7}
