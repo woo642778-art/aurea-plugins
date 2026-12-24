@@ -1,0 +1,133 @@
+// Glass Emboss - ported to AUREA GLSL from SkSL.
+// Source: AbsentMotion team (Studio FX). Licence: CC BY 4.0. Changes: automatic SkSL to GLSL port, AUREA inputs.
+float sk_saturate(float x) { return clamp(x, 0.0, 1.0); }
+vec2 sk_saturate(vec2 x) { return clamp(x, 0.0, 1.0); }
+vec3 sk_saturate(vec3 x) { return clamp(x, 0.0, 1.0); }
+vec4 sk_saturate(vec4 x) { return clamp(x, 0.0, 1.0); }
+vec4 sk_layer(vec2 p) {
+    vec4 c = textureLod(aurea_source, p / aurea.region.zw, 0.0);
+    return vec4(c.rgb * c.a, c.a);
+}
+
+vec4 sk_image(vec2 p) { return sk_layer(p); }
+vec4 screen;
+vec4 sk_heightMap(vec2 p) { return textureLod(t0_heightMap, p / aurea.region.zw, 0.0); }
+vec2 size;
+float bevelSmooth;
+float bevelHeight;
+float refraction;
+float dispersion;
+float specular;
+float lightAngle;
+vec4 glassTint;
+float mixAmount;
+float sk_pow(float x, float y) { return x <= 0.0 ? 0.0 : x == 1.0 ? 1.0 : min(pow(x, y), 1e18); }
+vec2 sk_pow(vec2 x, vec2 y) { return vec2(sk_pow(x.x, y.x), sk_pow(x.y, y.y)); }
+vec3 sk_pow(vec3 x, vec3 y) { return vec3(sk_pow(x.xy, y.xy), sk_pow(x.z, y.z)); }
+vec4 sk_pow(vec4 x, vec4 y) { return vec4(sk_pow(x.xy, y.xy), sk_pow(x.zw, y.zw)); }
+
+
+
+
+
+
+
+
+
+
+
+
+float pxu() { return max(min(screen.z, screen.w), 1.0) / 1080.0; }
+
+vec3 toRgb(vec4 c) {
+    float a = float(c.a);
+    return a > 1e-5 ? vec3(c.rgb) / a : vec3(0.0);
+}
+
+float heightAt(vec2 p, vec2 maxP) {
+    return float(sk_heightMap(clamp(p, vec2(0.5), maxP)).r);
+}
+
+vec4 wholePicture(vec2 coord) {
+    vec2 maxP = max(size - 0.5, vec2(0.5));
+    vec4 orig = sk_image(clamp(coord, vec2(0.5), maxP));
+    float origA = float(orig.a);
+    vec3 origRgb = toRgb(orig);
+
+    float sc = max(pxu(), 1e-4);
+    float d = max((1.0 + bevelSmooth * 0.4) * sc, 1.0);
+    float tl = heightAt(coord + vec2(-d, -d), maxP);
+    float tc = heightAt(coord + vec2(0.0, -d), maxP);
+    float tr = heightAt(coord + vec2(d, -d), maxP);
+    float ml = heightAt(coord + vec2(-d, 0.0), maxP);
+    float mr = heightAt(coord + vec2(d, 0.0), maxP);
+    float bl = heightAt(coord + vec2(-d, d), maxP);
+    float bc = heightAt(coord + vec2(0.0, d), maxP);
+    float br = heightAt(coord + vec2(d, d), maxP);
+
+    float gx = (-tl - 2.0 * ml - bl + tr + 2.0 * mr + br) * 0.25;
+    float gy = (-tl - 2.0 * tc - tr + bl + 2.0 * bc + br) * 0.25;
+
+    vec3 nRaw = vec3(-gx * bevelHeight * 4.8, -gy * bevelHeight * 4.8, 1.0);
+    vec3 N = nRaw / max(length(nRaw), 1e-5);
+
+    vec2 refractOff = N.xy * refraction * 30.0 * sc;
+    float spread = dispersion * 0.45;
+    vec4 sR = sk_image(clamp(coord + refractOff * (1.0 + spread), vec2(0.5), maxP));
+    vec4 sG = sk_image(clamp(coord + refractOff, vec2(0.5), maxP));
+    vec4 sB = sk_image(clamp(coord + refractOff * (1.0 - spread), vec2(0.5), maxP));
+
+    vec3 refracted = vec3(toRgb(sR).r, toRgb(sG).g, toRgb(sB).b);
+    float refA = clamp((float(sR.a) + float(sG.a) + float(sB.a)) / 3.0, 0.0, 1.0);
+
+    vec3 tint = vec3(glassTint.rgb);
+    float steep = clamp(1.0 - N.z, 0.0, 1.0);
+    vec3 glassCol = refracted * mix(vec3(1.0), tint, 0.12 + steep * 0.48);
+
+    float rad = radians(lightAngle);
+    vec3 L1 = vec3(cos(rad) * 0.74, sin(rad) * 0.74, 0.67);
+    L1 /= max(length(L1), 1e-5);
+    vec3 L2 = vec3(-L1.x, -L1.y, 0.72);
+    L2 /= max(length(L2), 1e-5);
+    vec3 V = vec3(0.0, 0.0, 1.0);
+    vec3 H1 = (L1 + V) / max(length(L1 + V), 1e-5);
+    vec3 H2 = (L2 + V) / max(length(L2 + V), 1e-5);
+
+    float shadowEdge = 1.0 - clamp(-dot(N.xy, L1.xy), 0.0, 1.0) * 0.26;
+    glassCol *= shadowEdge;
+
+    float fresnel = sk_pow(max(1.0 - clamp(N.z, 0.0, 1.0), 1e-5), 2.1);
+    float spec1 = sk_pow(max(dot(N, H1), 1e-5), 54.0) * specular * 1.25;
+    float sheen1 = sk_pow(max(dot(N, H1), 1e-5), 14.0) * specular * 0.20;
+    float spec2 = sk_pow(max(dot(N, H2), 1e-5), 36.0) * specular * 0.38;
+
+    glassCol += mix(vec3(1.0), tint, 0.35) * fresnel * (0.48 + 0.35 * specular);
+    glassCol += vec3(spec1) + tint * (sheen1 + spec2);
+    glassCol = clamp(glassCol, 0.0, 1.0);
+
+    float outA = mix(origA, max(origA, refA), mixAmount);
+    vec3 res = mix(origRgb, glassCol, mixAmount);
+    return vec4(vec3(clamp(res, 0.0, 1.0) * outA), float(clamp(outA, 0.0, 1.0)));
+}
+vec4 sk_main(vec2 coord) {
+    vec2 edge = clamp(min(coord, size - coord) + 0.5, 0.0, 1.0);
+    if (edge.x * edge.y <= 0.0) return vec4(0.0);
+    return vec4(wholePicture(coord)) * float(edge.x * edge.y);
+}
+
+vec4 aurea_main(vec2 uv) {
+    screen = vec4(-aurea.region.xy, aurea.layer.xy);
+    size = aurea.region.zw;
+    bevelSmooth = p_bevelSmooth;
+    bevelHeight = p_bevelHeight;
+    refraction = p_refraction;
+    dispersion = p_dispersion;
+    specular = p_specular;
+    lightAngle = degrees(p_lightAngle);
+    glassTint = p_glassTint;
+    mixAmount = p_mixAmount;
+    vec2 sk_coord = uv * aurea.region.zw;
+    vec4 r = sk_main(sk_coord);
+    r.a = clamp(r.a, 0.0, 1.0);
+    return vec4(r.a > 0.0001 ? clamp(r.rgb / r.a, 0.0, 1.0) : vec3(0.0), r.a);
+}

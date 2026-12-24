@@ -24,6 +24,9 @@ vendors.
   (`npm install @webgpu/glslang` 필요)
 - `tools/pack_all.py` — `dist/<Vendor>.zip` 번들 생성 (zip 안에
   `.aureaplugin` 파일들이 들어 있는 형태)
+- `community/<pack>--<slug>/` — 공개 라이선스 커뮤니티 이펙트 519개를 AUREA로
+  변환한 것 (독립 구현이 아닌 포트; 폴더마다 `NOTICE.txt`에 저작자·라이선스)
+- `tools/ipa/` — 통합 IPA 조립 도구
 - `docs/PLUGIN_SPEC.md` — 작성 규격
 - `INVENTORY.md` — 완료/남은 작업 목록
 

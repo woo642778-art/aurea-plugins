@@ -1,0 +1,44 @@
+// Band Pass Filter - ported to AUREA GLSL from SkSL.
+// Source: AbsentMotion team (Studio FX). Licence: CC BY 4.0. Changes: automatic SkSL to GLSL port, AUREA inputs.
+float sk_saturate(float x) { return clamp(x, 0.0, 1.0); }
+vec2 sk_saturate(vec2 x) { return clamp(x, 0.0, 1.0); }
+vec3 sk_saturate(vec3 x) { return clamp(x, 0.0, 1.0); }
+vec4 sk_saturate(vec4 x) { return clamp(x, 0.0, 1.0); }
+vec4 sk_layer(vec2 p) {
+    vec4 c = textureLod(aurea_source, p / aurea.region.zw, 0.0);
+    return vec4(c.rgb * c.a, c.a);
+}
+
+vec4 sk_innerH(vec2 p) { return textureLod(t0_innerH, p / aurea.region.zw, 0.0); }
+vec4 screen;
+vec2 size;
+float innerRadius;
+float pxu() { return max(min(screen.z, screen.w), 1.0) / 1080.0; }
+
+vec4 sk_main(vec2 coord) {
+    vec2 maxC = max(size - vec2(0.5), vec2(0.5));
+    float rPx = innerRadius * pxu();
+    if (rPx < 0.05) {
+        return sk_innerH(clamp(coord, vec2(0.5), maxC));
+    }
+    float st = rPx / 4.0;
+    vec4 acc = vec4(0.0);
+    float wSum = 0.0;
+    for (int i = -6; i <= 6; i++) {
+        float fi = float(i);
+        float w = exp(-0.11 * fi * fi);
+        vec2 p = clamp(coord + vec2(0.0, fi * st), vec2(0.5), maxC);
+        acc += vec4(sk_innerH(p)) * w;
+        wSum += w;
+    }
+    return vec4(acc / max(wSum, 1e-5));
+}
+
+vec4 aurea_main(vec2 uv) {
+    screen = vec4(-aurea.region.xy, aurea.layer.xy);
+    size = aurea.region.zw;
+    innerRadius = p_innerRadius;
+    vec2 sk_coord = uv * aurea.region.zw;
+    vec4 r = sk_main(sk_coord);
+    return clamp(r, 0.0, 1.0);
+}
