@@ -6,7 +6,7 @@ on:
     branches: [claude/epic-hamilton-hze3w6]
     paths: ['tools/absent/app/**', '.github/workflows/absent-ios.yml']
 permissions:
-  contents: read
+  contents: write
 concurrency:
   group: absent-ios
   cancel-in-progress: true
@@ -50,9 +50,9 @@ jobs:
           xcrun strip -S -x AmApp.framework/AmApp
           mkdir -p "$RUNNER_TEMP/out"; cp AmApp.framework/AmApp AmApp.framework/Info.plist "$RUNNER_TEMP/out/"
           ls -la "$RUNNER_TEMP/out"; shasum -a 256 "$RUNNER_TEMP/out/"*
-      - uses: actions/upload-artifact@v4
-        if: success()
-        with: {name: AmApp, path: '${{ runner.temp }}/out', retention-days: 7}
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with: {name: log, path: '${{ runner.temp }}/build.log', retention-days: 7}
+      - name: Hand over (a draft release: only people who can write to this repository see it)
+        env: {GH_TOKEN: '${{ github.token }}'}
+        run: |
+          cd "$RUNNER_TEMP/out"; zip -9 -q AmApp.zip AmApp Info.plist
+          for id in $(gh api "repos/$GITHUB_REPOSITORY/releases" --jq '.[]|select(.draft and .name=="absent-ios build")|.id'); do gh api -X DELETE "repos/$GITHUB_REPOSITORY/releases/$id"; done
+          gh release create "absent-ios-$GITHUB_RUN_ID" --repo "$GITHUB_REPOSITORY" --draft --title "absent-ios build" --notes "Temporary build output for commit $GITHUB_SHA" AmApp.zip

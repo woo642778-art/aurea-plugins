@@ -1,0 +1,72 @@
+diff --git a/ios/native/am_desktopnative.h b/ios/native/am_desktopnative.h
+index f152f94..0c1b2f1 100644
+--- a/ios/native/am_desktopnative.h
++++ b/ios/native/am_desktopnative.h
+@@ -11,6 +11,7 @@ jint Java_app_absentmotion_pc_engine_DesktopNative_gpuState(JNIEnv* a0, jobject
+ void Java_app_absentmotion_pc_engine_DesktopNative_useSoftware(JNIEnv* a0, jobject a1, jboolean on);
+ jboolean Java_app_absentmotion_pc_engine_DesktopNative_gpuLost(JNIEnv* a0, jobject a1, jlong h);
+ void Java_app_absentmotion_pc_engine_DesktopNative_trim(JNIEnv* a0, jobject a1, jlong h);
++void Java_app_absentmotion_pc_engine_DesktopNative_release(JNIEnv* e, jobject o, jlong h);
+ jlong Java_app_absentmotion_pc_engine_DesktopNative_gpuBytes(JNIEnv* a0, jobject a1, jlong h);
+ jstring Java_app_absentmotion_pc_engine_DesktopNative_gpuName(JNIEnv* e, jobject a1);
+ void Java_app_absentmotion_pc_engine_DesktopNative_destroy(JNIEnv* a0, jobject a1, jlong h);
+@@ -47,6 +48,8 @@ jfloatArray Java_app_absentmotion_pc_engine_DesktopNative_propertyNumbers(JNIEnv
+ jfloatArray Java_app_absentmotion_pc_engine_DesktopNative_layerMatrix(JNIEnv* e, jobject a1, jlong h, jlong id, jdouble t);
+ jfloatArray Java_app_absentmotion_pc_engine_DesktopNative_layerBounds(JNIEnv* e, jobject a1, jlong h, jlong id, jdouble t);
+ jfloatArray Java_app_absentmotion_pc_engine_DesktopNative_modelJoints(JNIEnv* e, jobject a1, jlong h, jlong id, jdouble t);
++jfloatArray Java_app_absentmotion_pc_engine_DesktopNative_textGlyphs(JNIEnv* e, jobject a1, jlong h, jlong id, jdouble t);
++jboolean Java_app_absentmotion_pc_engine_DesktopNative_setTextGlyphs(JNIEnv* e, jobject a1, jlong h, jlong id, jfloatArray values);
+ jstring Java_app_absentmotion_pc_engine_DesktopNative_layerOutline(JNIEnv* e, jobject a1, jlong h, jlong id, jdouble t);
+ jbyteArray Java_app_absentmotion_pc_engine_DesktopNative_shapeIcon(JNIEnv* e, jobject a1, jlong h, jstring xml, jint size, jint color);
+ jlong Java_app_absentmotion_pc_engine_DesktopNative_hitTest(JNIEnv* a0, jobject a1, jlong h, jfloat x, jfloat y, jdouble t);
+diff --git a/ios/native/am_ffampnative.h b/ios/native/am_ffampnative.h
+index 2173ac0..4713313 100644
+--- a/ios/native/am_ffampnative.h
++++ b/ios/native/am_ffampnative.h
+@@ -20,6 +20,7 @@ jboolean Java_app_absentmotion_media_FfampNative_framesRead(JNIEnv* e, jobject a
+ void Java_app_absentmotion_media_FfampNative_framesClose(JNIEnv* a0, jobject a1, jlong h);
+ jstring Java_app_absentmotion_media_FfampNative_openProblem(JNIEnv* e, jobject a1, jstring path);
+ jboolean Java_app_absentmotion_media_FfampNative_divxDecoder(JNIEnv* a0, jobject a1);
++void Java_app_absentmotion_media_FfampNative_disableSystemEncoder(JNIEnv* a0, jobject a1);
+ jstring Java_app_absentmotion_media_FfampNative_encoders(JNIEnv* e, jobject a1);
+ jboolean Java_app_absentmotion_media_FfampNative_encoderWorks(JNIEnv* e, jobject a1, jstring codec, jint width, jint height, jint fps, jint bitrate, jboolean software);
+ jlong Java_app_absentmotion_media_FfampNative_exportOpen(JNIEnv* e, jobject a1, jstring path, jstring codec, jint width, jint height, jint fps, jint bitrate, jint sound, jint soundBitrate, jint rate, jint channels, jstring pcmPath, jboolean software);
+diff --git a/ios/src/standins/kotlin/app/absentmotion/media/FfampNative.kt b/ios/src/standins/kotlin/app/absentmotion/media/FfampNative.kt
+index daf0f73..a9fe832 100644
+--- a/ios/src/standins/kotlin/app/absentmotion/media/FfampNative.kt
++++ b/ios/src/standins/kotlin/app/absentmotion/media/FfampNative.kt
+@@ -19,6 +19,7 @@ internal object FfampNative {
+     fun framesRead(handle: Long, index: Int, out: ByteArray): Boolean = jni { Java_app_absentmotion_media_FfampNative_framesRead(jniEnv, null, handle, index, b(out)).jni() }
+     fun framesClose(handle: Long): Unit = Java_app_absentmotion_media_FfampNative_framesClose(jniEnv, null, handle)
+     fun framesSteady(handle: Long, start: Double, fps: Double, length: Double): IntArray = jniInts(Java_app_absentmotion_media_FfampNative_framesSteady(jniEnv, null, handle, start, fps, length)) ?: IntArray(0)
++    fun disableSystemEncoder(): Unit = Java_app_absentmotion_media_FfampNative_disableSystemEncoder(jniEnv, null)
+     fun encoders(): String = jniText(Java_app_absentmotion_media_FfampNative_encoders(jniEnv, null)) ?: ""
+     fun divxDecoder(): Boolean = Java_app_absentmotion_media_FfampNative_divxDecoder(jniEnv, null).jni()
+     fun openProblem(path: String): String? = jni { jniText(Java_app_absentmotion_media_FfampNative_openProblem(jniEnv, null, s(path))) }
+diff --git a/ios/src/standins/kotlin/app/absentmotion/pc/engine/DesktopNative.kt b/ios/src/standins/kotlin/app/absentmotion/pc/engine/DesktopNative.kt
+index 6bb439e..5ac15ab 100644
+--- a/ios/src/standins/kotlin/app/absentmotion/pc/engine/DesktopNative.kt
++++ b/ios/src/standins/kotlin/app/absentmotion/pc/engine/DesktopNative.kt
+@@ -15,6 +15,7 @@ object DesktopNative {
+     fun useSoftware(on: Boolean): Unit = Java_app_absentmotion_pc_engine_DesktopNative_useSoftware(jniEnv, null, on.jni())
+     fun gpuLost(handle: Long): Boolean = Java_app_absentmotion_pc_engine_DesktopNative_gpuLost(jniEnv, null, handle).jni()
+     fun trim(handle: Long): Unit = Java_app_absentmotion_pc_engine_DesktopNative_trim(jniEnv, null, handle)
++    fun release(handle: Long): Unit = Java_app_absentmotion_pc_engine_DesktopNative_release(jniEnv, null, handle)
+     fun exportPriority(low: Boolean): Unit = Java_app_absentmotion_pc_engine_DesktopNative_exportPriority(jniEnv, null, low.jni())
+     fun lowerThread(): Unit = Java_app_absentmotion_pc_engine_DesktopNative_lowerThread(jniEnv, null)
+     fun gpuBytes(handle: Long): Long = Java_app_absentmotion_pc_engine_DesktopNative_gpuBytes(jniEnv, null, handle)
+@@ -56,6 +57,8 @@ object DesktopNative {
+     fun layerBounds(handle: Long, id: Long, timeMs: Double): FloatArray? = jniFloats(Java_app_absentmotion_pc_engine_DesktopNative_layerBounds(jniEnv, null, handle, id, timeMs))
+     fun modelJoints(handle: Long, id: Long, timeMs: Double): FloatArray? = jniFloats(Java_app_absentmotion_pc_engine_DesktopNative_modelJoints(jniEnv, null, handle, id, timeMs))
+     fun layerOutline(handle: Long, id: Long, timeMs: Double): String? = jniText(Java_app_absentmotion_pc_engine_DesktopNative_layerOutline(jniEnv, null, handle, id, timeMs))
++    fun textGlyphs(handle: Long, id: Long, timeMs: Double): FloatArray? = jniFloats(Java_app_absentmotion_pc_engine_DesktopNative_textGlyphs(jniEnv, null, handle, id, timeMs))
++    fun setTextGlyphs(handle: Long, id: Long, values: FloatArray?): Boolean = jni { Java_app_absentmotion_pc_engine_DesktopNative_setTextGlyphs(jniEnv, null, handle, id, f(values)).jni() }
+     fun shapeIcon(handle: Long, xml: String, size: Int, color: Int): ByteArray? = jni { jniBytes(Java_app_absentmotion_pc_engine_DesktopNative_shapeIcon(jniEnv, null, handle, s(xml), size, color)) }
+     fun ease(easing: String, u: Float): Float = jni { Java_app_absentmotion_pc_engine_DesktopNative_ease(jniEnv, null, s(easing), u) }
+     fun fontOpens(data: ByteArray, faces: Int): Boolean = jni { Java_app_absentmotion_pc_engine_DesktopNative_fontOpens(jniEnv, null, b(data), faces).jni() }
+@@ -73,4 +76,5 @@ object DesktopNative {
+     fun pickFiles(owner: Long, mode: Int, multiple: Boolean, title: String, name: String, filters: Array<String>): Array<String>? = null
+     fun exportFolder(root: String): String? = null
+     fun systemMenu(window: Long): Boolean = false
++    fun suppressKeyMenu(window: Long): Boolean = false
+ }
