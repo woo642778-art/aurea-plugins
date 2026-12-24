@@ -132,6 +132,8 @@ def main():
     for k in keys:
         d, i = json.load(open(f'{o.effects}/{k}.json')), dict(info[k])
         who, lic = licence.get((i.get('src'), i['slug']), ('', ''))
+        if i['from'] == 'tm':
+            lic = 'GPL-3.0, https://github.com/Mushroom65/TrueMotion, converted to this format'
         i['credit'] = f'Added from {SOURCE[i["from"]]}' + (f', by {who}' if who else '')
         credits[SOURCE[i['from']], who, lic].append(d['name'])
         new[E + k + '.json'] = open(f'{o.effects}/{k}.json', 'rb').read()
@@ -164,7 +166,8 @@ def main():
             new[f] = json.dumps(t, ensure_ascii=False, separators=(',', ':')).encode()
     note = NOTE + '\n'.join(f'{s}{": " + w if w else ""}{" [" + c + "]" if c else ""}: {len(n)} effects\n  ' + ', '.join(sorted(n, key=str.lower)) + '\n'
                             for (s, w, c), n in sorted(credits.items()))
-    new[ROOT + 'assets/licenses.txt'] = base.read(ROOT + 'assets/licenses.txt') + note.encode()
+    gpl = '\n' + open(os.path.join(os.path.dirname(os.path.abspath(__file__)), 'GPL-3.0.txt')).read()
+    new[ROOT + 'assets/licenses.txt'] = base.read(ROOT + 'assets/licenses.txt') + (note + gpl).encode()
     new[ENGINE] = open(o.engine, 'rb').read()
     assert len(new[ENGINE]) == base.getinfo(ENGINE).file_size
     if o.app:

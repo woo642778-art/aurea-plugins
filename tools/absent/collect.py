@@ -54,6 +54,7 @@ def main():
     a = argparse.ArgumentParser()
     for x in ('maki', 'tm', 'ours', 'absent', 'out'):
         a.add_argument('--' + x, required=True)
+    a.add_argument('--ours-raw', help='the plugins before lighten.py, for the names in not_slimmed.json')
     o = a.parse_args()
     lists = json.load(open(HERE + '/exclude.json'))
     skip, app = set(lists['keys']), set(lists['true_motion'])
@@ -81,6 +82,8 @@ def main():
         items.append((d, {'from': 'tm', 'slug': d['id']}))
     seen = set()
     for f in sorted(glob.glob(o.ours + '/*.json')):
+        if o.ours_raw and os.path.basename(f)[:-5] in plain:
+            f = f'{o.ours_raw}/{os.path.basename(f)}'
         d = json.load(open(f))
         if d['id'] in skip:
             seen.add(d['id'])
