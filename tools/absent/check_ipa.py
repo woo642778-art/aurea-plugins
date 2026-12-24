@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""check_ipa.py base.ipa new.ipa engine.patched   compares both and looks at everything that was added."""
+"""check_ipa.py base.ipa new.ipa engine.patched [AmApp]   compares both and looks at everything that was added."""
 import io
 import json
 import re
@@ -30,5 +30,8 @@ for k in new[len(old):]:
     if f'{R}assets/help/effects/{p}.html' not in have:
         bad += 1
         print('no help page', k, repr(d['name']))
-assert b.read(R + 'Frameworks/AmEngine.framework/AmEngine') == open(sys.argv[3], 'rb').read()
+for f, x in zip(('AmEngine', 'AmApp'), sys.argv[3:]):
+    assert b.read(f'{R}Frameworks/{f}.framework/{f}') == open(x, 'rb').read(), f
+binaries = {f for f in changed if b.read(f)[:4] == b'\xcf\xfa\xed\xfe'}
+assert binaries == {f'{R}Frameworks/{f}.framework/{f}' for f in ('AmEngine', 'AmApp')[:len(sys.argv) - 3]}, binaries
 print(len(old), '->', len(new), 'effects, files', len(na), '->', len(nb), ', effects without a help page', bad)

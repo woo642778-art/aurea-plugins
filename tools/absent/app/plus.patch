@@ -31,6 +31,19 @@ index 2173ac0..4713313 100644
  jstring Java_app_absentmotion_media_FfampNative_encoders(JNIEnv* e, jobject a1);
  jboolean Java_app_absentmotion_media_FfampNative_encoderWorks(JNIEnv* e, jobject a1, jstring codec, jint width, jint height, jint fps, jint bitrate, jboolean software);
  jlong Java_app_absentmotion_media_FfampNative_exportOpen(JNIEnv* e, jobject a1, jstring path, jstring codec, jint width, jint height, jint fps, jint bitrate, jint sound, jint soundBitrate, jint rate, jint channels, jstring pcmPath, jboolean software);
+diff --git a/ios/src/standins/kotlin/app/absentmotion/ios/IosApp.kt b/ios/src/standins/kotlin/app/absentmotion/ios/IosApp.kt
+index 1a23d2f..1b0c97c 100644
+--- a/ios/src/standins/kotlin/app/absentmotion/ios/IosApp.kt
++++ b/ios/src/standins/kotlin/app/absentmotion/ios/IosApp.kt
+@@ -614,7 +614,7 @@ fun MainViewController(): UIViewController {
+         app.editor?.let { it.playing = false; app.engine.audio?.stop() }
+     }
+     return ComposeUIViewController(configure = { onFocusBehavior = androidx.compose.ui.uikit.OnFocusBehavior.DoNothing }) {
+-        DeskTyping.Track { IosApp(app) }
++        app.absentmotion.plus.PlusFrame { DeskTyping.Track { IosApp(app) } }
+     }
+ }
+ 
 diff --git a/ios/src/standins/kotlin/app/absentmotion/media/FfampNative.kt b/ios/src/standins/kotlin/app/absentmotion/media/FfampNative.kt
 index daf0f73..a9fe832 100644
 --- a/ios/src/standins/kotlin/app/absentmotion/media/FfampNative.kt
@@ -287,6 +300,480 @@ index 0000000..c05bd08
 +    val before = (copy.endTime - copy.startTime).coerceAtLeast(1).toFloat()
 +    val keys = bare.keyframes.map { k -> k.copy(t = if (timing == PasteTiming.Fit) k.t else k.t * before / length, v = moved(k.v)) }
 +    return withElement(ref, bare.withKeyframes(keys))
++}
+diff --git a/shared/kotlin/app/absentmotion/plus/Choreo.kt b/shared/kotlin/app/absentmotion/plus/Choreo.kt
+new file mode 100644
+index 0000000..3b13f9d
+--- /dev/null
++++ b/shared/kotlin/app/absentmotion/plus/Choreo.kt
+@@ -0,0 +1,276 @@
++package app.absentmotion.plus
++
++import app.absentmotion.editor.Affine
++import app.absentmotion.editor.layerAffine
++import app.absentmotion.editor.rebased
++import app.absentmotion.model.HoldEasing
++import app.absentmotion.model.Keyframe
++import app.absentmotion.model.Layer
++import app.absentmotion.model.PropRef
++import app.absentmotion.model.Scene
++import app.absentmotion.model.XmlNode
++import app.absentmotion.model.formatFloats
++import app.absentmotion.model.isKeyframed
++import app.absentmotion.model.withKeyframes
++import app.absentmotion.model.layerSpeed
++import app.absentmotion.model.withLayerSpeed
++import kotlin.math.PI
++import kotlin.math.abs
++import kotlin.math.acos
++import kotlin.math.atan2
++import kotlin.math.ceil
++import kotlin.math.cos
++import kotlin.math.exp
++import kotlin.math.hypot
++import kotlin.math.sin
++import kotlin.math.sqrt
++
++// formations
++
++/** Shapes a group of layers can stand in. Every place is given from -1 to 1 in both directions, with y pointing down. */
++internal enum class Formation(val words: Words) {
++    Ring(Words("Ring", "원")), Row(Words("Row", "가로줄")), Column(Words("Column", "세로줄")), Grid(Words("Grid", "격자")), Wave(Words("Wave", "물결")), Infinity(Words("Infinity", "무한대")),
++    Heart(Words("Heart", "하트")), Spiral(Words("Spiral", "나선")), Star(Words("Star", "별")), Triangle(Words("Triangle", "삼각형")), Scatter(Words("Scatter", "흩어짐")), Together(Words("Together", "한곳에 모임"));
++
++    fun place(i: Int, n: Int): Pair<Double, Double> {
++        val u = if (n < 2) 0.0 else i / (n - 1.0) * 2 - 1
++        val turn = 2 * PI * i / maxOf(n, 1)
++        return when (this) {
++            Ring -> sin(turn) to -cos(turn)
++            Row -> u to 0.0
++            Column -> 0.0 to u
++            Grid -> {
++                val columns = ceil(sqrt(n.toDouble())).toInt().coerceAtLeast(1)
++                val rows = (n + columns - 1) / columns
++                val step = 2.0 / maxOf(columns - 1, rows - 1, 1)
++                val here = if (i / columns == rows - 1) n - (rows - 1) * columns else columns
++                (i % columns - (here - 1) / 2.0) * step to (i / columns - (rows - 1) / 2.0) * step
++            }
++            Wave -> u to 0.45 * sin(u * 2 * PI)
++            Infinity -> { val d = 1 + sin(turn) * sin(turn); cos(turn) / d to 1.4 * sin(turn) * cos(turn) / d }
++            Heart -> 16 * sin(turn) * sin(turn) * sin(turn) / 17 to -(13 * cos(turn) - 5 * cos(2 * turn) - 2 * cos(3 * turn) - cos(4 * turn) + 2.5) / 17
++            Spiral -> { val r = sqrt((i + 0.5) / n); r * cos(i * 2.399963) to r * sin(i * 2.399963) }
++            Star -> outline(i, n, List(10) { k -> (if (k % 2 == 0) 1.0 else 0.42).let { r -> r * sin(k * PI / 5) to -r * cos(k * PI / 5) } })
++            Triangle -> outline(i, n, List(3) { k -> sin(k * 2 * PI / 3) to -cos(k * 2 * PI / 3) })
++            Scatter -> { val r = kotlin.random.Random(i * 7919 + 13); r.nextDouble() * 2 - 1 to r.nextDouble() * 2 - 1 }
++            Together -> 0.0 to 0.0
++        }
++    }
++
++    /** Spreads [n] places evenly along a closed line. */
++    private fun outline(i: Int, n: Int, corners: List<Pair<Double, Double>>): Pair<Double, Double> {
++        val sides = corners.indices.map { k -> corners[k] to corners[(k + 1) % corners.size] }
++        val lengths = sides.map { (a, b) -> hypot(b.first - a.first, b.second - a.second) }
++        var at = lengths.sum() * i / n
++        for ((k, side) in sides.withIndex()) {
++            if (at <= lengths[k] || k == sides.lastIndex) {
++                val f = (at / lengths[k]).coerceIn(0.0, 1.0)
++                return side.first.first + (side.second.first - side.first.first) * f to side.first.second + (side.second.second - side.first.second) * f
++            }
++            at -= lengths[k]
++        }
++        return corners[0]
++    }
++}
++
++internal enum class Glide(val words: Words) {
++    Smooth(Words("Smooth", "부드럽게")), Spring(Words("Spring", "스프링")), Snap(Words("Snap", "빠르게")), Even(Words("Even", "일정하게"));
++
++    fun of(x: Double): Double {
++        val t = x.coerceIn(0.0, 1.0)
++        return when (this) {
++            Smooth -> if (t < 0.5) 4 * t * t * t else 1 - (2 - 2 * t).let { it * it * it } / 2
++            Spring -> if (t >= 1.0) 1.0 else 1 - exp(-6 * t) * cos(t * 4 * PI) * (1 - t * t * t)
++            Snap -> 1 - (1 - t).let { it * it * it * it * it }
++            Even -> t
++        }
++    }
++}
++
++/** [times] holds the frame at which each formation has to stand. [travel] is the part of the gap before it that is used to get there. */
++internal class Dance(
++    val poses: List<Formation>, val times: List<Int>, val spreadX: Float, val spreadY: Float, val turn: Float, val travel: Float, val stagger: Float,
++    val arc: Float, val spins: Float, val glide: Glide, val home: Boolean,
++)
++
++/** Moves the layers of [ids] from formation to formation. [centres] holds the middle of each one in the scene at [fromFrame]. */
++internal fun Scene.withDance(ids: List<Long>, centres: Map<Long, FloatArray>, fromFrame: Int, how: Dance): Scene {
++    val cast = ids.filter { it in centres }
++    val stops = how.times.take(how.poses.size + if (how.home) 1 else 0)
++    if (cast.isEmpty() || stops.isEmpty()) return this
++    var out = this
++    cast.forEachIndexed { i, id ->
++        val layer = out.layer(id)?.let { if (it.node["parent"] == null) it else out.rebased(it, null) } ?: return@forEachIndexed
++        val frames = framesOf(layer).filter { it >= fromFrame }
++        if (frames.size < 2) return@forEachIndexed
++        val c = centres.getValue(id)
++        val spots = ArrayList<DoubleArray>()
++        spots += doubleArrayOf(c[0].toDouble(), c[1].toDouble())
++        for (k in stops.indices) {
++            val pose = how.poses.getOrNull(k)
++            if (pose == null) { spots += spots[0]; continue }
++            val (px, py) = pose.place(i, cast.size)
++            val a = Math.toRadians(how.turn.toDouble() * k)
++            spots += doubleArrayOf(width / 2.0 + (px * cos(a) - py * sin(a)) * how.spreadX, height / 2.0 + (px * sin(a) + py * cos(a)) * how.spreadY)
++        }
++        /** The number of the formation that is being reached and how far the way there is done. */
++        fun way(f: Int): Pair<Int, Double> {
++            for (k in stops.indices) {
++                val since = if (k == 0) fromFrame else stops[k - 1]
++                val gap = (stops[k] - since).coerceAtLeast(1)
++                val late = how.stagger.toDouble() * (if (cast.size < 2) 0.0 else i / (cast.size - 1.0)) * gap * (1 - how.travel.coerceIn(0.05f, 1f))
++                val move = gap * how.travel.coerceIn(0.05f, 1f).toDouble()
++                if (f < stops[k]) return k to ((f - (stops[k] - move - late.coerceAtMost(gap - move)) - 0.0) / move).coerceIn(0.0, 1.0)
++            }
++            return stops.lastIndex to 1.0
++        }
++        val at = frameStart(fromFrame).coerceAtLeast(layer.startTime)
++        val place = layer.rawAt(Channel.Position, at, fps)
++        val moved = out.baked(layer, PropRef.Location, frames, 0.4f) { f ->
++            val (k, x) = way(f)
++            val e = how.glide.of(x)
++            val a = spots[k]
++            val b = spots[k + 1]
++            val bow = how.arc / 100.0 * sin(PI * x)
++            val px = a[0] + (b[0] - a[0]) * e - (b[1] - a[1]) * bow
++            val py = a[1] + (b[1] - a[1]) * e + (b[0] - a[0]) * bow
++            floatArrayOf((place[0] + px - spots[0][0]).toFloat(), (place[1] + py - spots[0][1]).toFloat(), place.getOrElse(2) { 0f })
++        }
++        out = out.update(id) {
++            if (how.spins == 0f) moved else {
++                val turned = moved.rawAt(Channel.Rotation, at, fps)[0]
++                out.baked(moved, PropRef.Rotation, frames, 0.25f) { f -> val (k, x) = way(f); floatArrayOf((turned + 360.0 * how.spins * (k + how.glide.of(x))).toFloat()) }
++            }
++        }
++    }
++    return out
++}
++
++// two joints
++
++/** The point of a layer that stays where it is when the layer turns, in the layer's own coordinates. */
++private fun Scene.hinge(layer: Layer, ms: Int): Pair<Double, Double>? {
++    fun turned(by: Float) = layerAffine(layer.withElement(PropRef.Rotation, XmlNode("rotation", mapOf("value" to formatFloats(floatArrayOf(by))))), ms)
++    val p = turned(0f)
++    val q = turned(90f)
++    val a = p.a - q.a
++    val b = p.b - q.b
++    val c = p.c - q.c
++    val d = p.d - q.d
++    val x = q.tx - p.tx
++    val y = q.ty - p.ty
++    val det = a * d - b * c
++    return if (abs(det) < 1e-12) null else (x * d - y * c) / det to (a * y - b * x) / det
++}
++
++private fun Affine.at(p: Pair<Double, Double>) = a * p.first + c * p.second + tx to b * p.first + d * p.second + ty
++
++/** The tip of an arm or leg: the middle of the side of its box that is farthest from the joint. [quad] is the box in the scene. */
++internal fun farEnd(quad: FloatArray, x: Double, y: Double): Pair<Double, Double> =
++    (0 until 4).map { i -> val j = (i + 1) % 4; (quad[2 * i] + quad[2 * j]) / 2.0 to (quad[2 * i + 1] + quad[2 * j + 1]) / 2.0 }.maxByOrNull { hypot(it.first - x, it.second - y) }!!
++
++/**
++ * Turns [upper] and [lower] on every frame so that the tip of [lower] reaches the middle of [target]. [lower] becomes a child of [upper].
++ * [quad] is the box of [lower] in the scene at [atMs], where the limb has its natural shape. Both turn around their own pivot.
++ */
++internal fun Scene.withLimb(upper: Long, lower: Long, target: Long, quad: FloatArray, atMs: Int, flip: Boolean): Scene? {
++    val first = layer(upper) ?: return null
++    val scene = layer(lower)?.let { l -> if (l.node["parent"]?.toLongOrNull() == upper) this else rebased(l, upper, atMs)?.let { r -> update(lower) { r } } } ?: return null
++    val second = scene.layer(lower) ?: return null
++    val goal = scene.layer(target) ?: return null
++    if (target == upper || target == lower) return null
++    fun inside(l: Layer, ms: Int) = ms.coerceIn(l.startTime, (l.endTime - 1).coerceAtLeast(l.startTime))
++    val restA = scene.layerAffine(first, inside(first, atMs))
++    val restB = scene.layerAffine(second, inside(second, atMs))
++    val shoulder = scene.hinge(first, inside(first, atMs)) ?: return null
++    val joint = scene.hinge(second, inside(second, atMs)) ?: return null
++    val elbowNow = restB.at(joint)
++    val elbow = restA.inverse()?.at(elbowNow) ?: return null
++    val tip = restB.inverse()?.at(farEnd(quad, elbowNow.first, elbowNow.second)) ?: return null
++    val middle = scene.hinge(goal, inside(goal, atMs)) ?: return null
++    fun angle(p: Pair<Double, Double>, q: Pair<Double, Double>) = Math.toDegrees(atan2(q.second - p.second, q.first - p.first))
++    fun far(p: Pair<Double, Double>, q: Pair<Double, Double>) = hypot(q.first - p.first, q.second - p.second)
++    fun near(v: Double, before: Double) = v - 360 * Math.round((v - before) / 360)
++    val frames = scene.framesOf(first).toList()
++    val both = (scene.framesOf(second).toList() + frames).distinct().sorted()
++    val upperTurn = HashMap<Int, Float>()
++    val lowerTurn = HashMap<Int, Float>()
++    var lastA = first.rawAt(Channel.Rotation, inside(first, atMs), fps)[0].toDouble()
++    var lastB = second.rawAt(Channel.Rotation, inside(second, atMs), fps)[0].toDouble()
++    for (f in both) {
++        val ms = scene.frameStart(f)
++        val msA = inside(first, ms)
++        val a = scene.layerAffine(first, msA)
++        val b = scene.layerAffine(second, inside(second, ms))
++        val s = a.at(shoulder)
++        val e = a.at(elbow)
++        val t = scene.layerAffine(goal, inside(goal, ms)).at(middle)
++        val one = far(s, e)
++        val two = far(b.at(joint), b.at(tip))
++        if (one < 1e-3 || two < 1e-3) return null
++        val d = far(s, t).coerceIn(abs(one - two) + 1e-3, one + two - 1e-3)
++        val aim = angle(s, t)
++        val bend = Math.toDegrees(acos(((one * one + d * d - two * two) / (2 * one * d)).coerceIn(-1.0, 1.0)))
++        val upperAim = if (flip) aim - bend else aim + bend
++        val turnA = near(first.rawAt(Channel.Rotation, msA, fps)[0] + upperAim - angle(s, e), lastA)
++        lastA = turnA
++        val newElbow = s.first + one * cos(Math.toRadians(upperAim)) to s.second + one * sin(Math.toRadians(upperAim))
++        val reached = s.first + d * cos(Math.toRadians(aim)) to s.second + d * sin(Math.toRadians(aim))
++        val lowerAim = angle(newElbow, reached)
++        val carried = angle(b.at(joint), b.at(tip)) + upperAim - angle(s, e)
++        val turnB = near(second.rawAt(Channel.Rotation, inside(second, ms), fps)[0] + lowerAim - carried, lastB)
++        lastB = turnB
++        upperTurn[f] = turnA.toFloat()
++        lowerTurn[f] = turnB.toFloat()
++    }
++    val withA = scene.baked(first, PropRef.Rotation, frames, 0.03f) { floatArrayOf(upperTurn.getValue(it)) }
++    val withB = scene.baked(second, PropRef.Rotation, scene.framesOf(second).toList(), 0.03f) { floatArrayOf(lowerTurn.getValue(it)) }
++    return scene.update(upper) { withA }.update(lower) { withB }
++}
++
++// stepped motion
++
++/** Lets the movement of a layer jump every [every] frames, like a drawing shown for two or three frames. */
++internal fun Scene.withSteps(id: Long, every: Int): Scene {
++    val layer = layer(id) ?: return this
++    if (every < 2) return this
++    val all = framesOf(layer)
++    val frames = all.filter { (it - all.first) % every == 0 }
++    var next = layer
++    for (channel in Channel.entries) {
++        val element = layer.element(channel.ref)?.takeIf { it.isKeyframed } ?: continue
++        val keys = frames.mapIndexed { i, f -> Keyframe(layer.at(frameStart(f), fps, drawn = true).t, formatFloats(layer.rawAt(channel, frameStart(f), fps)), if (i == 0) null else HoldEasing) }
++        val kept = keys.filterIndexed { i, k -> i == 0 || i == keys.lastIndex || k.v != keys[i - 1].v }
++        next = next.withElement(channel.ref, element.copy(attrs = element.attrs - "loop" - "loopPause", children = element.children.filterNot { it.name == "kf" }).withKeyframes(kept))
++    }
++    return update(id) { next }
++}
++
++// two songs
++
++/** How much faster the second sound has to play to have the tempo of the first. Half and double tempo count as the same. */
++internal fun tempoRatio(first: Float, second: Float): Float {
++    var r = first / second
++    while (r > 1.42f) r /= 2
++    while (r < 0.71f) r *= 2
++    return r
++}
++
++/**
++ * Gives sound [b] the tempo of sound [a] and moves it so that the beats fall together. The first beats are counted in milliseconds from the start of each layer.
++ * The place nearest to where the layer is now is used, or the start of [a] when [together] is set.
++ */
++internal fun Scene.withTempoOf(a: Long, b: Long, ratio: Float, beatMs: Double, firstA: Double, firstB: Double, together: Boolean, repeat: Boolean): Scene {
++    val lead = layer(a) ?: return this
++    val second = layer(b) ?: return this
++    val paced = second.withLayerSpeed(second.layerSpeed() * ratio)
++    var next = paced.copy(node = paced.node.with("keepPitch", "true"))
++    val lag = firstB / ratio
++    val wanted = if (together) lead.startTime.toDouble() else second.startTime.toDouble()
++    val k = Math.round((wanted + lag - lead.startTime - firstA) / beatMs)
++    var start = lead.startTime + firstA + k * beatMs - lag
++    while (start < 0) start += beatMs
++    next = movedClip(next, Math.round(start).toInt())
++    if (repeat && next.endTime < lead.endTime) next = next.copy(node = next.node.with("loop", "true").with("endTime", "${lead.endTime}"))
++    return update(b) { next }
++}
+diff --git a/shared/kotlin/app/absentmotion/plus/ChoreoSheets.kt b/shared/kotlin/app/absentmotion/plus/ChoreoSheets.kt
+new file mode 100644
+index 0000000..a2377bf
+--- /dev/null
++++ b/shared/kotlin/app/absentmotion/plus/ChoreoSheets.kt
+@@ -0,0 +1,186 @@
++package app.absentmotion.plus
++
++import androidx.compose.runtime.Composable
++import androidx.compose.runtime.LaunchedEffect
++import androidx.compose.runtime.getValue
++import androidx.compose.runtime.mutableStateListOf
++import androidx.compose.runtime.mutableStateOf
++import androidx.compose.runtime.remember
++import androidx.compose.runtime.rememberCoroutineScope
++import androidx.compose.runtime.setValue
++import app.absentmotion.audio.BeatBand
++import app.absentmotion.audio.BeatMode
++import app.absentmotion.editor.EditorState
++import app.absentmotion.editor.analyzeLayerBeats
++import app.absentmotion.editor.chosenLayers
++import app.absentmotion.model.shownName
++import app.absentmotion.model.Layer
++import app.absentmotion.model.Scene
++import app.absentmotion.platform.LocalContext
++import app.absentmotion.ui.editor.BeatSegmentedRow
++import kotlinx.coroutines.CancellationException
++import kotlinx.coroutines.Dispatchers
++import kotlinx.coroutines.launch
++import kotlinx.coroutines.withContext
++
++private fun Layer.standsInPicture() = kind != "audio" && kind != "camera"
++
++@Composable
++internal fun DanceSheet(state: EditorState, back: () -> Unit) {
++    val scope = rememberCoroutineScope()
++    val chosen = state.chosenLayers.filter { it.standsInPicture() && !it.locked }
++    val poses = remember { mutableStateListOf(Formation.Ring, Formation.Heart, Formation.Row) }
++    var byBookmarks by remember { mutableStateOf(false) }
++    var gap by remember { mutableStateOf(1000f) }
++    var size by remember { mutableStateOf(70f) }
++    var turn by remember { mutableStateOf(0f) }
++    var travel by remember { mutableStateOf(60f) }
++    var stagger by remember { mutableStateOf(50f) }
++    var arc by remember { mutableStateOf(15f) }
++    var spins by remember { mutableStateOf(0f) }
++    var glide by remember { mutableStateOf(Glide.Smooth) }
++    var home by remember { mutableStateOf(false) }
++    var busy by remember { mutableStateOf(false) }
++    val scene = state.scene
++    val from = state.frame
++    val steps = poses.size + if (home) 1 else 0
++    val marks = remember(scene.node, from) { scene.bookmarks.map { scene.frameAt(it) }.filter { it > from }.distinct() }
++    val times = if (byBookmarks) marks.take(steps) else (1..steps).map { scene.frameAt(scene.frameStart(from) + (gap * it).toInt()).coerceAtLeast(from + it) }
++    PlusSheet(PlusTool.Dance, say("Layers: ${chosen.size}", "레이어 ${chosen.size}개"), back, {
++        Buttons(back, say(applyWords), !busy && chosen.isNotEmpty() && times.isNotEmpty() && poses.isNotEmpty()) {
++            busy = true
++            scope.launch {
++                val at = scene.frameStart(from)
++                val centres = HashMap<Long, FloatArray>()
++                for (l in chosen) state.engine.layerQuad(l.id, at.coerceIn(l.startTime, l.endTime - 1))?.takeIf { it.size >= 8 }?.let { q -> centres[l.id] = floatArrayOf((q[0] + q[2] + q[4] + q[6]) / 4, (q[1] + q[3] + q[5] + q[7]) / 4) }
++                val reach = minOf(scene.width, scene.height) / 2f * size / 100f
++                val how = Dance(poses.toList(), times, reach, reach, turn, travel / 100f, stagger / 100f, arc, spins, glide, home)
++                val next = withContext(Dispatchers.Default) { scene.withDance(chosen.map { it.id }, centres, from, how) }
++                busy = false
++                if (state.scene.node === scene.node) { state.edit { next }; Plus.close() }
++            }
++        }
++    }) {
++        if (chosen.size < 2) Note(say("Select the layers that dance: hold a layer in the timeline. Repeated copies is a quick way to make many.", "함께 움직일 레이어를 선택하세요. 타임라인에서 레이어를 길게 누르면 여러 개를 고를 수 있고, 반복 복제로 여러 개를 빠르게 만들 수 있습니다."), true)
++        Note(say("Starts at the playhead, from where the layers are now.", "재생 헤드 위치에서, 레이어가 지금 있는 자리부터 시작합니다."))
++        Label(say("Order of the shapes. Tap one to take it out.", "대형 순서입니다. 누르면 빠집니다."))
++        if (poses.isNotEmpty()) Chips(poses.mapIndexed { i, p -> "${i + 1}. ${say(p.words)}" }, { true }) { poses.removeAt(it) }
++        Label(say("Add a shape", "대형 추가"))
++        Chips(Formation.entries.map { say(it.words) }, { false }) { if (poses.size < 40) poses += Formation.entries[it] }
++        Label(say("Change on", "바꾸는 때"))
++        BeatSegmentedRow(listOf(say("Even time", "같은 간격"), say("Bookmarks", "북마크")), if (byBookmarks) 1 else 0, { byBookmarks = it == 1 })
++        if (byBookmarks) { if (marks.size < steps) Note(say("${steps - marks.size} more bookmarks are needed after the playhead. The other shapes are left out.", "재생 헤드 뒤에 북마크가 ${steps - marks.size}개 더 필요합니다. 남는 대형은 빠집니다."), true) }
++        else Amount(say("Time for each shape", "대형마다 걸리는 시간"), gap, 200f..4000f, " ms", 50f, 40f, 60000f) { gap = it }
++        Label(say("Movement", "움직임"))
++        BeatSegmentedRow(Glide.entries.map { say(it.words) }, glide.ordinal, { glide = Glide.entries[it] })
++        Amount(say("Size", "크기"), size, 10f..150f, "%", 1f, 0f, 1000f) { size = it }
++        Amount(say("Turn with each shape", "대형마다 회전"), turn, -180f..180f, "°", 1f, -3600f, 3600f) { turn = it }
++        Amount(say("Part of the time in motion", "움직이는 시간의 비율"), travel, 5f..100f, "%") { travel = it }
++        Amount(say("One after the other", "차례로 출발"), stagger, 0f..100f, "%") { stagger = it }
++        Amount(say("Curved way", "휘어진 경로"), arc, -100f..100f, "%", 1f, -500f, 500f) { arc = it }
++        Amount(say("Spins on each change", "바뀔 때마다 도는 횟수"), spins, -3f..3f, "", 0.5f, -50f, 50f) { spins = it }
++        Toggle(say("Go back to the start at the end", "마지막에 처음 자리로"), home) { home = it }
++    }
++}
++
++@Composable
++internal fun LimbSheet(state: EditorState, back: () -> Unit) {
++    val scope = rememberCoroutineScope()
++    val scene = state.scene
++    val layers = remember(scene.node) { scene.layers.filter { it.standsInPicture() }.reversed() }
++    val picked = remember { state.chosenLayers.filter { it.standsInPicture() }.map { it.id } }
++    var upper by remember { mutableStateOf(picked.getOrNull(0)) }
++    var lower by remember { mutableStateOf(picked.getOrNull(1)) }
++    var goal by remember { mutableStateOf(picked.getOrNull(2)) }
++    var flip by remember { mutableStateOf(false) }
++    var busy by remember { mutableStateOf(false) }
++    var problem by remember { mutableStateOf<Words?>(null) }
++    val ready = setOf(upper, lower, goal).let { null !in it && it.size == 3 } && layers.count { it.id in setOf(upper, lower, goal) } == 3
++    PlusSheet(PlusTool.Limb, "", back, {
++        Buttons(back, say(applyWords), ready && !busy) {
++            busy = true
++            problem = null
++            scope.launch {
++                val at = scene.frameStart(state.frame)
++                val l = scene.layer(lower!!)!!
++                val quad = state.engine.layerQuad(l.id, at.coerceIn(l.startTime, l.endTime - 1))?.takeIf { it.size >= 8 }
++                val next = quad?.let { q -> withContext(Dispatchers.Default) { runCatching { scene.withLimb(upper!!, lower!!, goal!!, q, at, flip) }.getOrNull() } }
++                busy = false
++                if (next == null) problem = failedWords else if (state.scene.node === scene.node) { state.edit { next }; Plus.close() }
++            }
++        }
++    }) {
++        Note(say("Put the pivot of the upper part on the shoulder and the pivot of the lower part on the elbow. The far end of the lower part becomes the hand.", "윗마디의 피벗은 어깨에, 아랫마디의 피벗은 팔꿈치에 두세요. 아랫마디의 반대쪽 끝이 손이 됩니다."))
++        problem?.let { Note(say(it), true) }
++        if (layers.size < 3) return@PlusSheet Note(say("Three layers are needed: upper part, lower part and target. A null object works well as the target.", "윗마디, 아랫마디, 목표까지 레이어 세 개가 필요합니다. 목표로는 널 오브젝트가 알맞습니다."), true)
++        val names = layers.map { it.shownName() }
++        Label(say("Upper part", "윗마디"))
++        Chips(names, { layers[it].id == upper }) { upper = layers[it].id }
++        Label(say("Lower part", "아랫마디"))
++        Chips(names, { layers[it].id == lower }) { lower = layers[it].id }
++        Label(say("Target", "목표"))
++        Chips(names, { layers[it].id == goal }) { goal = layers[it].id }
++        Toggle(say("Bend the other way", "반대로 굽히기"), flip) { flip = it }
++        Note(say("Written as rotation keyframes. Apply again after the target has been moved.", "회전 키프레임으로 기록됩니다. 목표를 옮긴 뒤에는 다시 적용하세요."))
++    }
++}
++
++internal class SongBeat(val bpm: Float, val first: Float)
++
++@Composable
++private fun rememberTempo(scene: Scene, layer: Layer?): Pair<SongBeat?, Words?> {
++    val context = LocalContext.current
++    var beat by remember { mutableStateOf<SongBeat?>(null) }
++    var problem by remember { mutableStateOf<Words?>(null) }
++    LaunchedEffect(layer?.node) {
++        beat = null
++        problem = null
++        if (layer == null) return@LaunchedEffect
++        try {
++            beat = tempoOf(analyzeLayerBeats(context, scene, layer).pick(BeatBand.All, BeatMode.Beats, 0.5f).map { it.atMs })?.let { SongBeat(it.first, it.second) }
++            if (beat == null) problem = Words("No steady beat was found.", "일정한 박자를 찾지 못했습니다.")
++        } catch (e: CancellationException) {
++            throw e
++        } catch (e: Exception) {
++            problem = noSound
++        }
++    }
++    return beat to problem
++}
++
++@Composable
++internal fun TempoSheet(state: EditorState, back: () -> Unit) {
++    val scene = state.scene
++    val songs = remember(scene.node) { soundLayers(scene).sortedByDescending { it.kind == "audio" } }
++    var a by remember { mutableStateOf(songs.getOrNull(0)?.id) }
++    var b by remember { mutableStateOf(state.selectedId?.takeIf { id -> id != a && songs.any { it.id == id } } ?: songs.getOrNull(1)?.id) }
++    var together by remember { mutableStateOf(false) }
++    var repeat by remember { mutableStateOf(false) }
++    var typedA by remember(a) { mutableStateOf<Float?>(null) }
++    var typedB by remember(b) { mutableStateOf<Float?>(null) }
++    val (foundA, problemA) = rememberTempo(scene, songs.firstOrNull { it.id == a })
++    val (foundB, problemB) = rememberTempo(scene, songs.firstOrNull { it.id == b })
++    val bpmA = typedA ?: foundA?.bpm
++    val bpmB = typedB ?: foundB?.bpm
++    val ratio = if (bpmA != null && bpmB != null) tempoRatio(bpmA, bpmB) else null
++    PlusSheet(PlusTool.Tempo, ratio?.let { say("Speed of the second: ${(it * 1000).toInt() / 1000f}×", "두 번째 소리의 속도: ${(it * 1000).toInt() / 1000f}배") } ?: "", back, {
++        Buttons(back, say(applyWords), ratio != null && a != b && songs.firstOrNull { it.id == b }?.locked == false) {
++            state.edit { it.withTempoOf(a!!, b!!, ratio!!, 60000.0 / bpmA!!, (foundA?.first ?: 0f).toDouble(), (foundB?.first ?: 0f).toDouble(), together, repeat) }
++            Plus.close()
++        }
++    }) {
++        if (songs.size < 2) return@PlusSheet Note(say("Add two layers with sound first.", "먼저 소리가 있는 레이어를 두 개 추가하세요."), true)
++        Label(say("Keeps its tempo", "템포를 유지할 소리"))
++        Chips(songs.map { it.shownName() }, { songs[it].id == a }) { a = songs[it].id }
++        problemA?.let { Note(say(it), true) }
++        if (bpmA != null) Amount("BPM", bpmA, 40f..220f, "", 0.01f, 20f, 400f) { typedA = it } else if (problemA == null) Note(say("Finding the beats…", "비트를 찾는 중…")) else Chips(listOf(say("Type the tempo", "템포 직접 입력")), { false }) { typedA = 120f }
++        Label(say("Is changed", "바뀔 소리"))
++        Chips(songs.map { it.shownName() }, { songs[it].id == b }) { b = songs[it].id }
++        if (a == b) Note(say("Choose two different sounds.", "서로 다른 소리를 고르세요."), true)
++        problemB?.let { Note(say(it), true) }
++        if (bpmB != null) Amount("BPM", bpmB, 40f..220f, "", 0.01f, 20f, 400f) { typedB = it } else if (problemB == null) Note(say("Finding the beats…", "비트를 찾는 중…")) else Chips(listOf(say("Type the tempo", "템포 직접 입력")), { false }) { typedB = 120f }
++        Toggle(say("Start both together", "둘을 함께 시작"), together) { together = it }
++        Toggle(say("Repeat the second until the first ends", "첫 소리가 끝날 때까지 두 번째 반복"), repeat) { repeat = it }
++        Note(say("The pitch stays the same. Half and double tempo count as equal.", "음높이는 그대로 유지됩니다. 절반이나 두 배 템포는 같은 것으로 봅니다."))
++    }
 +}
 diff --git a/shared/kotlin/app/absentmotion/plus/Expression.kt b/shared/kotlin/app/absentmotion/plus/Expression.kt
 new file mode 100644
@@ -867,6 +1354,180 @@ index 0000000..0a79a01
 +}
 +
 +private fun app.absentmotion.editor.Affine.spot(x: Float, y: Float): FloatArray = floatArrayOf((a * x + c * y + tx).toFloat(), (b * x + d * y + ty).toFloat())
+diff --git a/shared/kotlin/app/absentmotion/plus/Interface.kt b/shared/kotlin/app/absentmotion/plus/Interface.kt
+new file mode 100644
+index 0000000..8ab5a37
+--- /dev/null
++++ b/shared/kotlin/app/absentmotion/plus/Interface.kt
+@@ -0,0 +1,168 @@
++package app.absentmotion.plus
++
++import androidx.compose.foundation.background
++import androidx.compose.foundation.border
++import androidx.compose.foundation.clickable
++import androidx.compose.foundation.layout.Box
++import androidx.compose.foundation.layout.Column
++import androidx.compose.foundation.layout.fillMaxSize
++import androidx.compose.foundation.layout.fillMaxWidth
++import androidx.compose.foundation.layout.padding
++import androidx.compose.foundation.shape.RoundedCornerShape
++import androidx.compose.foundation.text.BasicTextField
++import androidx.compose.material3.Text
++import androidx.compose.runtime.Composable
++import androidx.compose.runtime.CompositionLocalProvider
++import androidx.compose.runtime.getValue
++import androidx.compose.runtime.mutableIntStateOf
++import androidx.compose.runtime.mutableStateMapOf
++import androidx.compose.runtime.mutableStateOf
++import androidx.compose.runtime.remember
++import androidx.compose.runtime.setValue
++import androidx.compose.ui.Modifier
++import androidx.compose.ui.draw.clip
++import androidx.compose.ui.draw.drawWithContent
++import androidx.compose.ui.geometry.Offset
++import androidx.compose.ui.graphics.Color
++import androidx.compose.ui.graphics.SolidColor
++import androidx.compose.ui.graphics.drawscope.Stroke
++import androidx.compose.ui.input.pointer.PointerEventPass
++import androidx.compose.ui.input.pointer.pointerInput
++import androidx.compose.ui.platform.LocalDensity
++import androidx.compose.ui.res.stringResource
++import androidx.compose.ui.text.TextStyle
++import androidx.compose.ui.unit.Density
++import androidx.compose.ui.unit.dp
++import androidx.compose.ui.unit.sp
++import app.absentmotion.R
++import app.absentmotion.globalState
++import app.absentmotion.platform.Context
++import app.absentmotion.platform.LocalContext
++import app.absentmotion.ui.home.Divider
++import app.absentmotion.ui.home.SettingsSection
++import app.absentmotion.ui.home.SwitchRow
++import app.absentmotion.ui.theme.Am
++
++/** Choices about the app itself that are not in its own settings. */
++internal object InterfacePrefs {
++    private var loaded = false
++    private var sizeState by globalState { mutableIntStateOf(100) }
++    private var touchesState by globalState { mutableStateOf(false) }
++    private var startState by globalState { mutableIntStateOf(-1) }
++    val sizes = listOf(80, 90, 100, 110, 120)
++
++    private fun prefs(context: Context) = context.getSharedPreferences("plusInterface", Context.MODE_PRIVATE)
++
++    fun load(context: Context) {
++        if (loaded) return
++        loaded = true
++        val p = prefs(context)
++        sizeState = p.getInt("size", 100).coerceIn(70, 140)
++        touchesState = p.getBoolean("touches", false)
++        startState = p.getInt("start", -1)
++    }
++
++    val size: Int get() = sizeState
++    val touches: Boolean get() = touchesState
++    val start: Int get() = startState
++
++    fun setSize(context: Context, v: Int) { sizeState = v; prefs(context).edit().putInt("size", v).apply() }
++    fun setTouches(context: Context, v: Boolean) { touchesState = v; prefs(context).edit().putBoolean("touches", v).apply() }
++    fun setStart(context: Context, v: Int) { startState = v; prefs(context).edit().putInt("start", v).apply() }
++}
++
++/** Which part of the home screen shows when the app opens. After that the app goes back to where the person was. */
++internal object StartPlace {
++    private var pageUsed = false
++    private var tabUsed = false
++    fun page(last: Int): Int = if (pageUsed) last else { pageUsed = true; when (InterfacePrefs.start) { 2 -> 1; 3 -> 2; 4 -> 3; else -> last } }
++    fun tab(last: Int): Int = if (tabUsed) last else { tabUsed = true; if (InterfacePrefs.start == 1) 1 else last }
++}
++
++/** Wraps the whole app: the size of the interface and the dots under the fingers. */
++@Composable
++internal fun PlusFrame(content: @Composable () -> Unit) {
++    val context = LocalContext.current
++    remember { InterfacePrefs.load(context) }
++    val base = LocalDensity.current
++    val scale = InterfacePrefs.size / 100f
++    CompositionLocalProvider(LocalDensity provides if (scale == 1f) base else Density(base.density * scale, base.fontScale)) {
++        val dots = remember { mutableStateMapOf<Long, Offset>() }
++        val show = InterfacePrefs.touches
++        Box(
++            Modifier.fillMaxSize().then(
++                if (!show) Modifier else Modifier.pointerInput(Unit) {
++                    awaitPointerEventScope {
++                        while (true) for (c in awaitPointerEvent(PointerEventPass.Initial).changes) if (c.pressed) dots[c.id.value] = c.position else dots.remove(c.id.value)
++                    }
++                }.drawWithContent {
++                    drawContent()
++                    for (p in dots.values) {
++                        drawCircle(Color.White.copy(alpha = 0.45f), 22.dp.toPx(), p)
++                        drawCircle(Color.Black.copy(alpha = 0.35f), 22.dp.toPx(), p, style = Stroke(1.5.dp.toPx()))
++                    }
++                },
++            ),
++        ) { content() }
++    }
++}
++
++@Composable
++private fun Heading(text: String) = Text(text, Modifier.padding(start = 18.dp, end = 18.dp, top = 12.dp, bottom = 8.dp), color = Am.HomeInk, fontSize = 15.sp)
++
++@Composable
++internal fun InterfaceRows() {
++    val context = LocalContext.current
++    Heading(say("Size of the interface", "화면 요소 크기"))
++    Column(Modifier.padding(horizontal = 18.dp).padding(bottom = 12.dp)) {
++        HomeChips(InterfacePrefs.sizes.map { "$it%" }, InterfacePrefs.sizes.indexOf(InterfacePrefs.size)) { InterfacePrefs.setSize(context, InterfacePrefs.sizes[it]) }
++    }
++    Divider(16.dp)
++    Heading(say("Show first when the app opens", "앱을 열 때 먼저 보일 화면"))
++    Column(Modifier.padding(horizontal = 18.dp).padding(bottom = 12.dp)) {
++        HomeChips(listOf(stringResource(R.string.home_tab_projects), stringResource(R.string.home_tab_assets), stringResource(R.string.home_tab_templates), stringResource(R.string.home_tab_tools), stringResource(R.string.home_tab_community)),
++            InterfacePrefs.start.coerceAtLeast(0)) { InterfacePrefs.setStart(context, it) }
++    }
++    Divider(16.dp)
++    SwitchRow(say("Show touches (for screen recordings)", "터치 위치 표시(화면 녹화용)"), InterfacePrefs.touches, enabled = true) { InterfacePrefs.setTouches(context, it) }
++}
++
++@OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
++@Composable
++private fun HomeChips(labels: List<String>, chosen: Int, pick: (Int) -> Unit) {
++    androidx.compose.foundation.layout.FlowRow(horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(8.dp), verticalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(8.dp)) {
++        labels.forEachIndexed { i, label ->
++            Box(Modifier.clip(RoundedCornerShape(12.dp)).background(if (i == chosen) Am.Navy else Am.HomePanel).clickable { pick(i) }.padding(horizontal = 14.dp, vertical = 9.dp)) {
++                Text(label, color = if (i == chosen) Am.OnNavy else Am.HomeInk, fontSize = 14.sp, maxLines = 1)
++            }
++        }
++    }
++}
++
++@Composable
++internal fun SettingsSearch(text: String, change: (String) -> Unit) {
++    val shape = RoundedCornerShape(16.dp)
++    BasicTextField(text, change, Modifier.fillMaxWidth().clip(shape).background(Am.Card).border(1.dp, Am.HomeLine.copy(alpha = 0.45f), shape).padding(horizontal = 16.dp, vertical = 14.dp), singleLine = true,
++        textStyle = TextStyle(color = Am.HomeInk, fontSize = 15.sp), cursorBrush = SolidColor(Am.HomeAccent),
++        decorationBox = { inner -> Box { if (text.isEmpty()) Text(say("Search settings", "설정 검색"), color = Am.HomeDim, fontSize = 15.sp); inner() } })
++}
++
++private val Index = listOf(
++    SettingsSection.Customization to listOf(R.string.theme_select, R.string.settings_import_theme, R.string.theme_create, R.string.settings_theme_color, R.string.settings_app_font, R.string.settings_scrim_closes,
++        R.string.settings_allow_landscape, R.string.settings_quick_customize, R.string.tools_customize),
++    SettingsSection.Editor to listOf(R.string.new_layer_length, R.string.settings_timeline_snap, R.string.settings_legacy_rotation_dial, R.string.settings_vibration, R.string.settings_scrub_snap,
++        R.string.settings_transition_in_preview, R.string.settings_packs_in_categories, R.string.settings_drag_past_edge, R.string.settings_emoji),
++    SettingsSection.Playback to listOf(R.string.settings_lighter_preview, R.string.preview_quality, R.string.settings_background_preview, R.string.settings_auto_proxies, R.string.settings_proxy_size, R.string.settings_proxy_limit),
++    SettingsSection.Projects to listOf(R.string.settings_open_xml, R.string.settings_keep_media_copies, R.string.settings_ask_mobile_data),
++    SettingsSection.Ai to listOf(R.string.settings_cutout_quality),
++    SettingsSection.Advanced to listOf(R.string.update_check_on_open, R.string.settings_model_detail, R.string.playback_resampling, R.string.settings_ai_gpu),
++)
++private val OwnIndex = listOf(Words("Size of the interface", "화면 요소 크기"), Words("Show first when the app opens", "앱을 열 때 먼저 보일 화면"), Words("Show touches (for screen recordings)", "터치 위치 표시(화면 녹화용)"))
++
++/** The settings whose name, or whose page, holds every word of [query]. */
++@Composable
++internal fun findSettings(query: String): List<Pair<String, SettingsSection>> {
++    val words = query.lowercase().split(' ').filter { it.isNotBlank() }
++    val all = Index.flatMap { (section, ids) -> ids.map { stringResource(it) to section } } + OwnIndex.map { say(it) to SettingsSection.Customization } + SettingsSection.entries.map { stringResource(it.title) to it }
++    return all.filter { (label, section) -> val text = (label + " " + stringResource(section.title)).lowercase(); words.all { it in text } }.distinctBy { it.first }.take(24)
++}
 diff --git a/shared/kotlin/app/absentmotion/plus/Looks.kt b/shared/kotlin/app/absentmotion/plus/Looks.kt
 new file mode 100644
 index 0000000..bd14db8
@@ -1709,10 +2370,10 @@ index 0000000..3e86bcd
 +}
 diff --git a/shared/kotlin/app/absentmotion/plus/PlusSheets.kt b/shared/kotlin/app/absentmotion/plus/PlusSheets.kt
 new file mode 100644
-index 0000000..b10dc0c
+index 0000000..6d87643
 --- /dev/null
 +++ b/shared/kotlin/app/absentmotion/plus/PlusSheets.kt
-@@ -0,0 +1,1023 @@
+@@ -0,0 +1,1034 @@
 +package app.absentmotion.plus
 +
 +import androidx.activity.result.contract.ActivityResultContracts
@@ -1815,6 +2476,9 @@ index 0000000..b10dc0c
 +    Wiggle(1, Words("Wiggle editor", "위글 편집기"), Words("Random motion with speed, amount and detail", "속도, 세기, 세부를 정하는 무작위 움직임")),
 +    Keys(1, Words("Keyframe tools", "키프레임 도구"), Words("Remove all keyframes or play them backwards", "모든 키프레임 제거, 거꾸로 재생")),
 +    Paste(1, Words("Copy and paste values", "값 복사와 붙여넣기"), Words("Position, rotation, scale, skew, pivot, opacity or volume on their own", "위치, 회전, 크기, 기울이기, 피벗, 불투명도, 볼륨을 따로 붙여넣습니다")),
++    Dance(1, Words("Formations", "대형 안무"), Words("A group of layers moves from shape to shape on the beat", "여러 레이어가 박자에 맞춰 대형을 바꾸며 움직입니다")),
++    Limb(1, Words("Two-joint limb (IK)", "두 마디 관절(IK)"), Words("An arm or leg reaches for another layer", "팔이나 다리가 다른 레이어를 향해 뻗습니다")),
++    Tempo(0, Words("Match two songs", "두 곡 템포 맞추기"), Words("Gives one sound the tempo and beat of another", "한 소리의 템포와 박자를 다른 소리에 맞춥니다")),
 +    Copies(2, Words("Repeated copies", "반복 복제"), Words("A grid or a ring, with delay and linked copies", "격자나 원형 배열, 지연과 연결된 복제본")),
 +    Sequence(2, Words("Sequence layers", "레이어 순서대로 놓기"), Words("Puts the selected layers one after the other", "선택한 레이어를 차례로 이어 놓습니다")),
 +    Links(2, Words("Value links", "값 연결"), Words("A value follows another layer, with multiplier, offset and delay", "다른 레이어의 값을 배율, 오프셋, 지연으로 따라갑니다")),
@@ -1826,16 +2490,16 @@ index 0000000..b10dc0c
 +    Psd(3, Words("Import a PSD", "PSD 가져오기"), Words("Every layer keeps its place, blend mode and opacity", "레이어마다 위치, 블렌드, 불투명도를 유지합니다")),
 +    Photo(3, Words("Frame to photo layer", "프레임을 사진 레이어로"), Words("Captures the whole scene at the playhead", "재생 헤드 위치의 전체 장면을 담습니다"));
 +
-+    val needsLayer: Boolean get() = this !in setOf(BeatCut, Folders, Psd, Photo, Lut, Sequence)
++    val needsLayer: Boolean get() = this !in setOf(BeatCut, Dance, Limb, Tempo, Folders, Psd, Photo, Lut, Sequence)
 +}
 +
 +private val Groups = listOf(Words("Smart editing", "스마트 편집"), Words("Animation", "애니메이션"), Words("Layers", "레이어"), Words("Files", "파일"))
 +
 +private fun PlusTool.icon(): ImageVector = when (this) {
 +    PlusTool.Silence, PlusTool.SoundMotion -> AudioIcons.Speaker
-+    PlusTool.BeatCut, PlusTool.BeatGrid -> AudioIcons.BeatMarker
++    PlusTool.BeatCut, PlusTool.BeatGrid, PlusTool.Tempo -> AudioIcons.BeatMarker
 +    PlusTool.Follow -> PanelIcons.Camera
-+    PlusTool.Expression, PlusTool.Wiggle, PlusTool.Keys, PlusTool.Physics -> PanelIcons.Animate
++    PlusTool.Expression, PlusTool.Wiggle, PlusTool.Keys, PlusTool.Physics, PlusTool.Dance, PlusTool.Limb -> PanelIcons.Animate
 +    PlusTool.Paste, PlusTool.Copies -> ChromeIcons.PasteStyle
 +    PlusTool.Sequence, PlusTool.Links, PlusTool.Parent -> ChromeIcons.NullObject
 +    PlusTool.Folders, PlusTool.WordByWord -> SelectionIcons.Group
@@ -1882,6 +2546,9 @@ index 0000000..b10dc0c
 +        PlusTool.Wiggle -> WiggleSheet(state, layer!!, back)
 +        PlusTool.Keys -> KeysSheet(state, layer!!, back)
 +        PlusTool.Paste -> PasteSheet(state, layer!!, back)
++        PlusTool.Dance -> DanceSheet(state, back)
++        PlusTool.Limb -> LimbSheet(state, back)
++        PlusTool.Tempo -> TempoSheet(state, back)
 +        PlusTool.Copies -> CopiesSheet(state, layer!!, back)
 +        PlusTool.Sequence -> SequenceSheet(state, back)
 +        PlusTool.Links -> LinksSheet(state, layer!!, back)
@@ -1923,7 +2590,7 @@ index 0000000..b10dc0c
 +// parts
 +
 +@Composable
-+private fun PlusSheet(tool: PlusTool, status: String, back: () -> Unit, footer: @Composable ColumnScope.() -> Unit = {}, content: @Composable ColumnScope.() -> Unit) {
++internal fun PlusSheet(tool: PlusTool, status: String, back: () -> Unit, footer: @Composable ColumnScope.() -> Unit = {}, content: @Composable ColumnScope.() -> Unit) {
 +    BeatSheetShell(back, footer) {
 +        BeatSheetHeader(say(tool.words), say(tool.about), "", back)
 +        if (status.isNotEmpty()) Text(status, Modifier.padding(top = 8.dp), color = Am.Accent, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
@@ -1933,13 +2600,13 @@ index 0000000..b10dc0c
 +}
 +
 +@Composable
-+private fun Label(text: String) = Text(text, Modifier.padding(top = 12.dp, bottom = 5.dp), color = Am.OnDarkDim, fontSize = 12.sp, fontWeight = FontWeight.Medium)
++internal fun Label(text: String) = Text(text, Modifier.padding(top = 12.dp, bottom = 5.dp), color = Am.OnDarkDim, fontSize = 12.sp, fontWeight = FontWeight.Medium)
 +
 +@Composable
-+private fun Note(text: String, strong: Boolean = false) = Text(text, Modifier.fillMaxWidth().padding(vertical = 6.dp), color = if (strong) Am.Warning else Am.OnDarkDim, fontSize = 12.sp, lineHeight = 16.sp)
++internal fun Note(text: String, strong: Boolean = false) = Text(text, Modifier.fillMaxWidth().padding(vertical = 6.dp), color = if (strong) Am.Warning else Am.OnDarkDim, fontSize = 12.sp, lineHeight = 16.sp)
 +
 +@Composable
-+private fun Toggle(text: String, on: Boolean, change: (Boolean) -> Unit) {
++internal fun Toggle(text: String, on: Boolean, change: (Boolean) -> Unit) {
 +    Row(Modifier.fillMaxWidth().clickable { change(!on) }.padding(vertical = 9.dp), verticalAlignment = Alignment.CenterVertically) {
 +        Text(text, Modifier.weight(1f).padding(end = 10.dp), color = Am.OnDark, fontSize = 14.sp)
 +        PanelSwitch(on, onChange = change)
@@ -1950,7 +2617,7 @@ index 0000000..b10dc0c
 +
 +/** A slider whose number can be tapped to type any value from [least] to [most]. The slider itself runs over [range]. */
 +@Composable
-+private fun Amount(label: String, value: Float, range: ClosedFloatingPointRange<Float>, unit: String = "", step: Float = 1f, least: Float = range.start, most: Float = range.endInclusive, change: (Float) -> Unit) {
++internal fun Amount(label: String, value: Float, range: ClosedFloatingPointRange<Float>, unit: String = "", step: Float = 1f, least: Float = range.start, most: Float = range.endInclusive, change: (Float) -> Unit) {
 +    var typing by remember { mutableStateOf(false) }
 +    Row(Modifier.fillMaxWidth().padding(top = 8.dp), verticalAlignment = Alignment.Bottom) {
 +        val span = range.endInclusive - range.start
@@ -1964,7 +2631,7 @@ index 0000000..b10dc0c
 +
 +@OptIn(ExperimentalLayoutApi::class)
 +@Composable
-+private fun Chips(labels: List<String>, on: (Int) -> Boolean, pick: (Int) -> Unit) {
++internal fun Chips(labels: List<String>, on: (Int) -> Boolean, pick: (Int) -> Unit) {
 +    FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
 +        labels.forEachIndexed { i, label ->
 +            val chosen = on(i)
@@ -1976,7 +2643,7 @@ index 0000000..b10dc0c
 +}
 +
 +@Composable
-+private fun Buttons(back: () -> Unit, label: String, enabled: Boolean, cancel: String? = null, apply: () -> Unit) {
++internal fun Buttons(back: () -> Unit, label: String, enabled: Boolean, cancel: String? = null, apply: () -> Unit) {
 +    Row(Modifier.fillMaxWidth().padding(top = 14.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
 +        Action(cancel ?: stringResource(R.string.cancel), Modifier.weight(1f)) { back() }
 +        Action(label, Modifier.weight(1f), primary = true, enabled = enabled) { apply() }
@@ -1992,11 +2659,11 @@ index 0000000..b10dc0c
 +}
 +
 +private val changedWords = Words("The project changed in the meantime. Try again.", "그사이 프로젝트가 바뀌었습니다. 다시 시도하세요.")
-+private val noSound = Words("This layer has no sound", "이 레이어에는 소리가 없습니다")
-+private val failedWords = Words("That did not work", "처리하지 못했습니다")
-+private val applyWords = Words("Apply", "적용")
++internal val noSound = Words("This layer has no sound", "이 레이어에는 소리가 없습니다")
++internal val failedWords = Words("That did not work", "처리하지 못했습니다")
++internal val applyWords = Words("Apply", "적용")
 +
-+private fun soundLayers(scene: Scene): List<Layer> = scene.layers.filter { it.soundUri != null && it.endTime > it.startTime }
++internal fun soundLayers(scene: Scene): List<Layer> = scene.layers.filter { it.soundUri != null && it.endTime > it.startTime }
 +
 +/** Reads the sound of a layer once for as long as the layer is the same. */
 +@Composable
@@ -2417,6 +3084,11 @@ index 0000000..b10dc0c
 +            Plus.close()
 +        }
 +        Action(say("Extend or trim the ends to the playhead", "레이어 끝을 재생 헤드에 맞추기"), Modifier.fillMaxWidth().padding(top = 8.dp)) { state.endChosenAtPlayhead(); Plus.close() }
++        Label(say("Hold each picture (stepped motion)", "프레임 보류(끊어지는 움직임)"))
++        Chips(listOf(2, 3, 4, 6).map { say("$it frames", "${it}프레임") }, { false }) { i ->
++            state.edit { s -> ids.fold(s) { acc, id -> acc.withSteps(id, listOf(2, 3, 4, 6)[i]) } }
++            Plus.close()
++        }
 +    }
 +}
 +
@@ -3669,6 +4341,21 @@ index fa53855..d7995b7 100644
      }
  }
  
+diff --git a/shared/kotlin/app/absentmotion/ui/home/HomeScreen.kt b/shared/kotlin/app/absentmotion/ui/home/HomeScreen.kt
+index e089533..8106f87 100644
+--- a/shared/kotlin/app/absentmotion/ui/home/HomeScreen.kt
++++ b/shared/kotlin/app/absentmotion/ui/home/HomeScreen.kt
+@@ -213,8 +213,8 @@ fun HomeScreen(
+     var projects by remember { mutableStateOf<List<ProjectInfo>>(emptyList()) }
+     var loaded by remember { mutableStateOf(false) }
+     var version by remember { mutableIntStateOf(0) }
+-    var tab by rememberSaveable { mutableIntStateOf(lastTab) }
+-    var page by rememberSaveable { mutableIntStateOf(lastPage) }
++    var tab by rememberSaveable { mutableIntStateOf(app.absentmotion.plus.StartPlace.tab(lastTab)) }
++    var page by rememberSaveable { mutableIntStateOf(app.absentmotion.plus.StartPlace.page(lastPage)) }
+     var customizingTools by remember { mutableStateOf(false) }
+     var chosen by remember { mutableStateOf<Set<String>>(emptySet()) }
+     var deletingMany by remember { mutableStateOf<List<ProjectInfo>?>(null) }
 diff --git a/shared/kotlin/app/absentmotion/ui/home/SettingsDrawer.kt b/shared/kotlin/app/absentmotion/ui/home/SettingsDrawer.kt
 index 12c342e..01c0ebd 100644
 --- a/shared/kotlin/app/absentmotion/ui/home/SettingsDrawer.kt
@@ -3700,6 +4387,33 @@ index 12c342e..01c0ebd 100644
              Box(Modifier.fillMaxWidth().height(1.dp).background(ListLineColor))
              ThemeItem(stringResource(R.string.accent_custom), current != null && preset < 0, current?.takeIf { preset < 0 }?.let(::Color)) { open = false; picking = true }
          }
+diff --git a/shared/kotlin/app/absentmotion/ui/home/SettingsPage.kt b/shared/kotlin/app/absentmotion/ui/home/SettingsPage.kt
+index ee16bb6..85e2612 100644
+--- a/shared/kotlin/app/absentmotion/ui/home/SettingsPage.kt
++++ b/shared/kotlin/app/absentmotion/ui/home/SettingsPage.kt
+@@ -239,6 +239,14 @@ private fun Main(
+     Column(Modifier.fillMaxSize()) {
+         Header(stringResource(R.string.settings), scroll, onClose)
+         Column(Modifier.fillMaxSize().verticalScroll(scroll).padding(horizontal = 16.dp).padding(top = 8.dp, bottom = 28.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
++            var query by remember { mutableStateOf("") }
++            app.absentmotion.plus.SettingsSearch(query) { query = it }
++            if (query.isNotBlank()) {
++                val found = app.absentmotion.plus.findSettings(query)
++                if (found.isEmpty()) Text(app.absentmotion.plus.say("Nothing found", "찾는 설정이 없습니다"), Modifier.padding(8.dp), color = Am.HomeDim, fontSize = 14.sp)
++                else SettingsBubble { found.forEachIndexed { i, (label, section) -> if (i > 0) BubbleDivider(); ActionRow(label, stringResource(section.title)) { onOpen(section) } } }
++                return@Column
++            }
+             Appear(0) { AppCard(settings, onWhatsNew) }
+             Appear(1) { WideTile(SettingsSection.Customization, swatches = true) { onOpen(SettingsSection.Customization) } }
+             Appear(2) {
+@@ -375,6 +383,7 @@ private fun Page(
+                 SettingsSection.Customization -> {
+                     Appear(1) { SettingsBubble { Column(Modifier.padding(vertical = 4.dp)) { CustomizationAppearanceRows(settings) } } }
+                     Appear(2) { SettingsBubble { Column(Modifier.padding(vertical = 4.dp)) { CustomizationBehaviorRows(settings) } } }
++                    Appear(3) { SettingsBubble { Column(Modifier.padding(vertical = 4.dp)) { app.absentmotion.plus.InterfaceRows() } } }
+                 }
+                 SettingsSection.Editor -> {
+                     Appear(1) { SettingsBubble { Column(Modifier.padding(vertical = 4.dp)) { EditorBehaviorRows(settings) } } }
 diff --git a/shared/kotlin/app/absentmotion/ui/theme/Am.kt b/shared/kotlin/app/absentmotion/ui/theme/Am.kt
 index 2e208bc..d3f8972 100644
 --- a/shared/kotlin/app/absentmotion/ui/theme/Am.kt

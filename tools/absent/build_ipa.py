@@ -18,6 +18,7 @@ from PIL import Image
 
 ROOT = 'Payload/AbsentMotion.app/'
 ENGINE = ROOT + 'Frameworks/AmEngine.framework/AmEngine'
+APP = ROOT + 'Frameworks/AmApp.framework/AmApp'
 STAMP = (2026, 12, 24, 0, 0, 0)
 SOURCE = {'maki': 'Maki Motion', 'tm': 'True Motion', 'ours': 'AUREA Plugins'}
 KIND = {'float': 'Number', 'angle': 'Angle', 'choice': 'Choice', 'switch': 'Switch', 'color': 'Colour', 'point': 'Point', 'text': 'Text'}
@@ -30,6 +31,14 @@ Effects added to this build (not part of the official AbsentMotion release)
 This is a changed copy of AbsentMotion 5.7.1 (Apache License 2.0). It is not made or supported by the AbsentMotion project.
 Changed: assets/effects, assets/help/effects, this file, and Frameworks/AmEngine (built-in effects may have passes; effects compile when they are first used).
 
+'''
+
+APP_NOTE = '''
+================================================================================
+Tools added to this build
+================================================================================
+Frameworks/AmApp was built again from the public AbsentMotion 5.7.1 source with tools/absent/app/plus.patch from
+github.com/woo642778-art/aurea-plugins. The added tools are newly written; no code of Maki Motion, True Motion, AUREA or NodeMotion is in them.
 '''
 
 
@@ -108,6 +117,7 @@ def main():
     a = argparse.ArgumentParser()
     for x in ('base', 'effects', 'info', 'renders', 'maki', 'packs', 'engine', 'out'):
         a.add_argument('--' + x, required=True)
+    a.add_argument('--app', help='AmApp built by .github/workflows/absent-ios.yml')
     o = a.parse_args()
     info, keys = json.load(open(o.info)), json.load(open(o.effects + '/index.json'))
     licence = {}
@@ -157,6 +167,10 @@ def main():
     new[ROOT + 'assets/licenses.txt'] = base.read(ROOT + 'assets/licenses.txt') + note.encode()
     new[ENGINE] = open(o.engine, 'rb').read()
     assert len(new[ENGINE]) == base.getinfo(ENGINE).file_size
+    if o.app:
+        new[APP] = open(o.app, 'rb').read()
+        assert new[APP][:4] == b'\xcf\xfa\xed\xfe'
+        new[ROOT + 'assets/licenses.txt'] += APP_NOTE.encode()
     with zipfile.ZipFile(o.out, 'w', zipfile.ZIP_DEFLATED, compresslevel=9) as z:
         for i in base.infolist():
             if i.filename not in new:
