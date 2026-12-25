@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Assemble the merged AUREA IPA.
 
-  * raises the effect registry from 4,096 to 8,192 slots (built-ins plus the
+  * raises the effect registry from 4,096 to 16,384 slots (built-ins plus the
     bundled plugins no longer fit in 4,096),
   * loads Frameworks/AureaBundle.dylib, which installs the bundled plugins
     through AUREA's own installer (see loader/),
@@ -11,7 +11,10 @@ Purchase, account and licence code is not touched. The result has to be signed
 by the sideloading tool, like any modified IPA.
 
 usage: build_ipa.py --ipa AUREA.ipa --dylib AureaBundle.dylib --out merged.ipa
-                    --zips DIR --ports DIR --exclude exclude.txt
+                    --zips DIR --ports DIR [DIR ...] [--exclude exclude.txt]
+
+Installation follows the index: panels and core effects, the packs in PACKS, the
+plugins of --zips, then the rest.
 """
 import argparse
 import hashlib
@@ -22,6 +25,7 @@ import subprocess
 import sys
 import tempfile
 import zipfile
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 APP = "Payload/Aurea.app/"
@@ -29,12 +33,12 @@ BASE = 0x100000000
 DYLIB = "@executable_path/Frameworks/AureaBundle.dylib"
 # AUREA 1.2.5 (2251): address, instruction there now, replacement.
 PATCHES = [
-    (0x101667E70, 0x52900000, 0x52A00020, "operator new(0x8000) -> 0x10000 bytes for the slot table"),
-    (0x101667E7C, 0x52900001, 0x52A00021, "bzero size"),
-    (0x101667EBC, 0xF140211F, 0xF140411F, "slot initialisation loop bound"),
-    (0x101668060, 0x7140071F, 0x71400B1F, "register: table full check (reused slot)"),
-    (0x101668080, 0x7140071F, 0x71400B1F, "register: table full check (new slot)"),
-    (0x101668320, 0x7140051F, 0x7140091F, "can register: table full check"),
+    (0x101667E70, 0x52900000, 0x52A00040, "operator new(0x8000) -> 0x20000 bytes for the slot table"),
+    (0x101667E7C, 0x52900001, 0x52A00041, "bzero size"),
+    (0x101667EBC, 0xF140211F, 0xF140811F, "slot initialisation loop bound"),
+    (0x101668060, 0x7140071F, 0x7140131F, "register: table full check (reused slot)"),
+    (0x101668080, 0x7140071F, 0x7140131F, "register: table full check (new slot)"),
+    (0x101668320, 0x7140051F, 0x7140111F, "can register: table full check"),
 ]
 
 
@@ -78,8 +82,16 @@ def plugin_id(data):
         return json.loads(z.read(n).decode("utf-8-sig"))["id"]
 
 
+PACKS = ("panel", "core", "toji-motion", "ultra-motion", "studio-fx", "compositor-fx", "classic-fx", "nova-151", "afterz", "legacy")
+
+
+def rank(folder):
+    pack = folder.split("--")[0]
+    return PACKS.index(pack) if pack in PACKS else len(PACKS) + 1
+
+
 def collect(zips, ports, exclude):
-    out = {}
+    out, order = {}, {}
     for zp in sorted(Path(zips).glob("*.zip")):
         with zipfile.ZipFile(zp) as z:
             for n in sorted(z.namelist()):
@@ -89,28 +101,37 @@ def collect(zips, ports, exclude):
                     if pid in out:
                         sys.exit(f"duplicate id {pid} in {zp.name}")
                     out[pid] = d
+                    order[pid] = (len(PACKS), len(order))
     vendor = len(out)
     packer = Path(__file__).resolve().parent.parent / "pack_plugin.py"
     with tempfile.TemporaryDirectory() as t:
-        for f in sorted(Path(ports).iterdir()):
-            if not f.is_dir() or f.name in exclude:
-                continue
+        def pack(f):
             o = Path(t) / f"{f.name}.aureaplugin"
             subprocess.run([sys.executable, str(packer), str(f), "-o", str(o)], check=True, stdout=subprocess.DEVNULL)
-            d = o.read_bytes()
+            return f, o.read_bytes()
+
+        folders = [f for p in ports for f in sorted(Path(p).iterdir()) if f.is_dir() and f.name not in exclude]
+        with ThreadPoolExecutor(8) as ex:
+            packed = list(ex.map(pack, folders))
+        for f, d in packed:
             pid = plugin_id(d)
             if pid in out:
                 sys.exit(f"duplicate id {pid}")
             out[pid] = d
-    return out, vendor
+            order[pid] = (rank(f.name), len(order))
+    if len(out) > 15000:
+        sys.exit("more plugins than the effect registry holds")
+    return {k: out[k] for k in sorted(out, key=order.get)}, vendor
 
 
 def main():
     ap = argparse.ArgumentParser()
-    for a in ("--ipa", "--dylib", "--out", "--zips", "--ports", "--exclude"):
+    for a in ("--ipa", "--dylib", "--out", "--zips"):
         ap.add_argument(a, required=True)
+    ap.add_argument("--ports", nargs="+", required=True)
+    ap.add_argument("--exclude")
     a = ap.parse_args()
-    exclude = {x.split("#")[0].strip() for x in open(a.exclude)} - {""}
+    exclude = {x.split("#")[0].strip() for x in open(a.exclude)} - {""} if a.exclude else set()
     plugins, vendor = collect(a.zips, a.ports, exclude)
     here = Path(__file__).resolve().parent
     with zipfile.ZipFile(a.ipa) as src, zipfile.ZipFile(a.out, "w", zipfile.ZIP_DEFLATED, compresslevel=6) as dst:

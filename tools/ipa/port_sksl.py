@@ -46,11 +46,11 @@ TYPES = {
     "float4x4": "mat4", "half2x2": "mat2", "half3x3": "mat3", "half4x4": "mat4", "short": "int",
 }
 GLSL_RESERVED = set("""active asm atomic_uint attribute buffer cast centroid class coherent common
-default double dvec2 dvec3 dvec4 enum extern external filter fixed flat fvec2 fvec3 fvec4 goto
+double dvec2 dvec3 dvec4 enum extern external filter fixed flat fvec2 fvec3 fvec4 goto
 highp hvec2 hvec3 hvec4 image1D image2D image3D input interface invariant isampler2D layout long
 lowp mediump namespace noinline noperspective output packed partition patch precise precision
 public readonly resource restrict sample sampler sampler1D sampler2D sampler3D shared sizeof
-smooth static subroutine superp switch template texture texture2D this typedef uint union unsigned
+smooth static subroutine superp template texture texture2D this typedef uint union unsigned
 using uvec2 uvec3 uvec4 varying volatile writeonly""".split())
 TOKEN = re.compile(r"//[^\n]*|/\*.*?\*/|[A-Za-z_]\w*|\d+\.\d*(?:[eE][-+]?\d+)?|\.\d+(?:[eE][-+]?\d+)?|\d+(?:[eE][-+]?\d+)?|\s+|.", re.S)
 
@@ -126,6 +126,8 @@ def convert_source(src, samplers):
                 t = "aurea_unpremultiply"
             elif "__" in t:
                 t = t.replace("__", "_u_")
+        elif prev == "." and t in GLSL_RESERVED:
+            t = t + "_k"
         if t.strip():
             prev = t
         out.append(t)
@@ -179,6 +181,13 @@ def safe_builtins(body):
                  "vec2 sk_pow(vec2 x, vec2 y) { return vec2(sk_pow(x.x, y.x), sk_pow(x.y, y.y)); }\n"
                  "vec3 sk_pow(vec3 x, vec3 y) { return vec3(sk_pow(x.xy, y.xy), sk_pow(x.z, y.z)); }\n"
                  "vec4 sk_pow(vec4 x, vec4 y) { return vec4(sk_pow(x.xy, y.xy), sk_pow(x.zw, y.zw)); }\n")
+    # Rounding can push these just outside their domain. Skia still returns a number there, a GPU returns NaN.
+    for f, e in (("asin", "clamp(x, -1.0, 1.0)"), ("acos", "clamp(x, -1.0, 1.0)"), ("log", "MAX"), ("log2", "MAX")):
+        if re.search(rf"\b{f}\s*\(", body):
+            body = re.sub(rf"\b{f}\s*\(", f"sk_{f}(", body)
+            for v in ("float", "vec2", "vec3", "vec4"):
+                x = e.replace("MAX", "x > 0.0 ? x : 1e-7" if v == "float" else f"mix(vec{v[3]}(1e-7), x, greaterThan(x, vec{v[3]}(0.0)))" if v != "float" else "")
+                head += f"{v} sk_{f}({v} x) {{ return {f}({x}); }}\n"
     return head + body
 
 

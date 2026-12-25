@@ -8,10 +8,11 @@
 static NSString *const kFolder = @"BundledPlugins";
 enum { kPrompt, kProgress, kMessage };
 #ifndef AB_BATCH
-#define AB_BATCH 1500
+#define AB_BATCH 2000
 #endif
 enum { kBatch = AB_BATCH, kMaxCrashes = 2, kMaxErrors = 2, kSaveEvery = 10 };
-static const double kSlowStart = 8.0;      // seconds spent starting the engine
+static const double kSlowStart = 8.0;      // seconds spent starting the engine: from here on the card warns
+static const double kTooSlow = 13.0;       // and from here on nothing more is installed (iOS closes an app after about 20 s)
 #ifdef AB_HOST_TEST
 static const double kFirstPromptDelay = 0.05;
 #else
@@ -144,7 +145,12 @@ static BOOL Korean(void) {
     NSUInteger there = [have count];
     double projected = there > 200 ? startSeconds * (there + [pending count]) / there : startSeconds;
     NSString *msg;
-    if (startSeconds > kSlowStart) {
+    BOOL stop = startSeconds > kTooSlow;
+    if (!stop && startSeconds > kSlowStart) {
+        msg = [NSString stringWithFormat:TR(@"플러그인 %lu개가 남았습니다. AUREA 시작에 이미 %.0f초가 걸리며, 더 설치하면 더 느려집니다.",
+                                            @"%lu plugins left. AUREA already takes %.0f s to start and gets slower with more."),
+                                         (unsigned long)[pending count], startSeconds];
+    } else if (stop) {
         msg = [NSString stringWithFormat:TR(@"플러그인 %lu개가 남았지만, AUREA 시작에 %.0f초가 걸립니다. 더 설치하면 앱이 열리지 않을 수 있습니다.",
                                             @"%lu plugins left, but AUREA already takes %.0f s to start. Installing more may stop it from opening."),
                                          (unsigned long)[pending count], startSeconds];
@@ -152,10 +158,11 @@ static BOOL Korean(void) {
         msg = [NSString stringWithFormat:TR(@"내장 플러그인 %lu개를 설치합니다 (이번 실행에서 최대 %lu개). 끝날 때까지 AUREA를 화면에 켜 두세요.%@",
                                             @"Install %lu bundled plugins (up to %lu in this launch). Keep AUREA on the screen until it ends.%@"),
                                          (unsigned long)[pending count], (unsigned long)kBatch,
-                                         projected > kSlowStart ? TR(@"\n시작이 느려지면 설치를 멈춥니다.", @"\nIt stops if AUREA starts slowly.") : @""];
+                                         projected > kSlowStart ? TR(@"\n시작이 느려지면 먼저 묻습니다.", @"\nIt asks first if AUREA starts slowly.") : @""];
     }
-    [self show:startSeconds > kSlowStart ? kMessage : kPrompt text:msg yes:startSeconds > kSlowStart ? TR(@"확인", @"OK") : TR(@"설치", @"Install")
-          no:startSeconds > kSlowStart ? @"" : TR(@"나중에", @"Later")];
+    [self show:stop ? kMessage : kPrompt text:msg
+           yes:stop ? TR(@"확인", @"OK") : startSeconds > kSlowStart ? TR(@"그래도 설치", @"Install anyway") : TR(@"설치", @"Install")
+            no:stop ? @"" : TR(@"나중에", @"Later")];
 }
 
 // ---- small floating card ----
