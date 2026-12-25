@@ -7,6 +7,15 @@ NSArray *ABTestPaths(NSUInteger d, NSUInteger m, BOOL e) {
     NSString *n = d == NSDocumentDirectory ? @"Documents" : @"Library";
     return [NSArray arrayWithObject:[[NSString stringWithUTF8String:getenv("HOME")] stringByAppendingPathComponent:n]];
 }
+// The app runs convert.js in JavaScriptCore; here node does it.
+NSString *ABTestConvert(NSString *json) {
+    static int n; int k;
+    @synchronized([NSNull null]) { k = ++n; }
+    NSString *i = [NSString stringWithFormat:@"%s/in%d.json", getenv("HOME"), k], *o = [i stringByAppendingString:@".out"];
+    [json writeToFile:i atomically:NO encoding:NSUTF8StringEncoding error:NULL];
+    if (system([[NSString stringWithFormat:@"node '%s' '%@' '%@'", getenv("NODE_CONVERT"), i, o] UTF8String])) return nil;
+    return [NSString stringWithContentsOfFile:o encoding:NSUTF8StringEncoding error:NULL];
+}
 // GNUstep places a tool's bundle elsewhere; an iOS app's is its own folder.
 @implementation NSBundle (Host)
 - (NSString *)bundlePath { return [NSString stringWithUTF8String:getenv("APP")]; }
@@ -79,9 +88,22 @@ static NSString *Docs(void) { return [[NSSearchPathForDirectoriesInDomains(NSDoc
     return YES;
 }
 - (BOOL)pluginsSafeMode { return getenv("SAFE") != NULL; }
+// The id of a real package (one plugin.json at the top or in its only folder), or of a test file that holds just the id.
+- (NSString *)idOf:(NSString *)path {
+    NSString *t = [NSString stringWithFormat:@"%s/id.txt", getenv("HOME")];
+    if (!system([[NSString stringWithFormat:@"python3 -I '%s' '%@' > '%@'", getenv("PACKAGE_ID"), path, t] UTF8String]))
+        return [NSString stringWithContentsOfFile:t encoding:NSUTF8StringEncoding error:NULL];
+    return nil;
+}
+- (NSString *)inspectPlugin:(NSString *)path {
+    NSString *i = [self idOf:path];
+    return i ? [NSString stringWithFormat:@"{\"ok\":true,\"id\":\"%@\"}", i] : @"{\"ok\":false,\"error\":\"AUREA: not a package\"}";
+}
 - (NSString *)installPlugin:(NSString *)path {
     static int calls, background; calls++;
-    NSString *pid = [[NSString stringWithContentsOfFile:path encoding:NSUTF8StringEncoding error:NULL] stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]];
+    NSString *pid = getenv("PACKAGES") ? [self idOf:path] : [[NSString stringWithContentsOfFile:path encoding:NSUTF8StringEncoding error:NULL] stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]];
+    if (!pid) return @"error:not a package";
+    if (getenv("KEEP")) [[NSFileManager defaultManager] copyItemAtPath:path toPath:[NSString stringWithFormat:@"%s/%@.aureaplugin", getenv("KEEP"), pid] error:NULL];
     if (background) return @"error:background GPU";
     if (getenv("CRASH") && [pid isEqual:[NSString stringWithUTF8String:getenv("CRASH")]]) { printf("CRASH %s\n", [pid UTF8String]); fflush(stdout); _exit(42); }
     if ([pid hasSuffix:@"bad"]) return @"error:shader";
@@ -107,6 +129,13 @@ int main(void) {
         NSError *e = nil;
         if (![[AureaEngine new] startWithDevice:nil refreshRate:120.0 debug:YES error:&e]) return 1;
         [[NSRunLoop currentRunLoop] runUntilDate:[NSDate dateWithTimeIntervalSinceNow:0.6]];
+        if (getenv("PICK")) {
+            NSString *f = [NSString stringWithUTF8String:getenv("PICK")];
+            id eng = [AureaEngine new];
+            printf("INSPECT %s\n", [[eng inspectPlugin:f] UTF8String]);
+            printf("INSTALL %s\n", [[eng installPlugin:f] UTF8String]);
+            [[NSRunLoop currentRunLoop] runUntilDate:[NSDate dateWithTimeIntervalSinceNow:1.3]];
+        }
         if (!gYes) { printf("NO PROMPT\n"); return 0; }
         if (getenv("LATER")) { [gYesTarget performSelector:gNoAction]; return 0; }
         [gYesTarget performSelector:gYesAction];

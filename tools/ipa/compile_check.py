@@ -24,6 +24,11 @@ def header(m, pas, idx, desktop=False):
     s += STUB.read_text()
     if "audio" in m.get("uses", []):
         s += "float aurea_audio(float x){return 0.5;}\n#define AUREA_AUDIO_PEAK 0.5\n#define AUREA_AUDIO_VALID true\n"
+        s += f"layout(binding={b}) uniform sampler2D aurea_audio_spectrum;\n#define AUREA_AUDIO 1\n"
+        b += 1
+    if "history" in m.get("uses", []):
+        s += f"layout(binding={b}) uniform sampler2D aurea_history;\n#define AUREA_HISTORY 1\n#define AUREA_HISTORY_VALID true\n"
+        b += 1
     slot = 0
     for p in m.get("params", []):
         i, t = p["id"], p["type"]

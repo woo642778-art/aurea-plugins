@@ -5,7 +5,9 @@
     bundled plugins no longer fit in 4,096),
   * loads Frameworks/AureaBundle.dylib, which installs the bundled plugins
     through AUREA's own installer (see loader/),
-  * adds BundledPlugins/ with an index.
+  * lets heavier plugins pass AUREA's test frame (3 s instead of 1 s),
+  * adds BundledPlugins/ with an index and convert.js, which turns ISF, GLSL,
+    Pixel Bender, DCTL and .cube files into plugins on the phone.
 
 Purchase, account and licence code is not touched. The result has to be signed
 by the sideloading tool, like any modified IPA.
@@ -39,7 +41,14 @@ PATCHES = [
     (0x101668060, 0x7140071F, 0x7140131F, "register: table full check (reused slot)"),
     (0x101668080, 0x7140071F, 0x7140131F, "register: table full check (new slot)"),
     (0x101668320, 0x7140051F, 0x7140111F, "can register: table full check"),
+    (0x101899BAC, 0x52A88F48, 0x52A8A768, "test frame limit when installing: 1000 -> 2992 ms"),
+    (0x101899BE8, 0xD2C80009, 0xD2CC0009, "the limit in its message"),
+    (0x101899BEC, 0xF2E811E9, 0xF2E814E9, "the limit in its message"),
+    (0x10189C2D0, 0x52A88F48, 0x52A8A768, "test frame limit for drafts and passes"),
+    (0x10189C2EC, 0xD2C80009, 0xD2CC0009, "the limit in its message"),
+    (0x10189C2F0, 0xF2E811E9, 0xF2E814E9, "the limit in its message"),
 ]
+CONVERTER = ("core", "isf", "glsl", "pixelbender", "lut", "dctl", "main")  # joined into BundledPlugins/convert.js
 
 
 def patch_binary(data):
@@ -160,6 +169,7 @@ def main():
             index.append([pid, f"{pid}.aureaplugin"])
             add(f"BundledPlugins/{pid}.aureaplugin", d, stored=True)
         add("BundledPlugins/index.json", json.dumps(index, ensure_ascii=False))
+        add("BundledPlugins/convert.js", "".join((here / f"loader/convert/{n}.js").read_text("utf-8") for n in CONVERTER))
         for f in sorted((here / "licences").iterdir()):
             add(f"BundledPlugins/licences/{f.name}", f.read_bytes())
     h = hashlib.sha256(Path(a.out).read_bytes()).hexdigest()

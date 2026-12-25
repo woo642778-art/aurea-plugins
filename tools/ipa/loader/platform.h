@@ -2,10 +2,14 @@
 #ifdef AB_HOST_TEST
 #import <Foundation/Foundation.h>
 #include <objc/runtime.h>
+#include <zlib.h>
+#include <pthread.h>
 typedef NSRect CGRect;
 #define CGRectMake NSMakeRect
 NSArray *ABTestPaths(NSUInteger d, NSUInteger m, BOOL e);
+NSString *ABTestConvert(NSString *json);
 #define NSSearchPathForDirectoriesInDomains ABTestPaths
+#define NSTemporaryDirectory() [NSString stringWithFormat:@"%s/tmp", getenv("HOME")]
 #else
 #include <stddef.h>
 #include "ios/objc_min.h"
@@ -69,5 +73,14 @@ NSArray *ABTestPaths(NSUInteger d, NSUInteger m, BOOL e);
 
 @interface NSObject (AureaEngine)
 - (NSString *)installPlugin:(NSString *)path;
+- (NSString *)inspectPlugin:(NSString *)path;
 - (BOOL)pluginsSafeMode;
+@end
+// JavaScriptCore, reached at run time
+@interface NSObject (JSCore)
+- (id)evaluateScript:(NSString *)s;
+- (id)objectForKeyedSubscript:(id)k;
+- (id)invokeMethod:(NSString *)m withArguments:(NSArray *)a;
+- (BOOL)isString;
+- (NSString *)toString;
 @end
