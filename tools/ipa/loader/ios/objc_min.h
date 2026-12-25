@@ -159,6 +159,7 @@ __attribute__((objc_root_class)) @interface NSObject { Class isa; }
 @interface NSThread : NSObject
 + (void)detachNewThreadSelector:(SEL)s toTarget:(id)t withObject:(id)o;
 + (BOOL)setThreadPriority:(double)p;
++ (BOOL)isMainThread;
 + (void)sleepForTimeInterval:(NSTimeInterval)t;
 @end
 @interface NSDate : NSObject

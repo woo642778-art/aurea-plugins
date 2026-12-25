@@ -11,8 +11,9 @@ static NSString *const kInbox = @"PluginInbox";  // in Documents, seen in the Fi
 enum { kProgress, kMessage, kPackPrompt, kInboxPrompt, kFewerPrompt };
 #ifdef AB_HOST_TEST
 static const double kFirstCardDelay = 0.05;
+#define kUnpackWait atof(getenv("UNPACK_WAIT") ?: "6")
 #else
-static const double kFirstCardDelay = 4.0;
+static const double kFirstCardDelay = 4.0, kUnpackWait = 6;
 #endif
 
 typedef BOOL (*StartIMP)(id, SEL, id, double, BOOL, NSError **);
@@ -33,17 +34,24 @@ __attribute__((used)) id gStarter;
 #include "Import.m"
 #include "Builtin.m"
 
+// The unpacked files can be written again any time, so they stay out of the iCloud backup.
+static void ABNoBackup(NSString *path) {
+    id u = [objc_getClass("NSURL") fileURLWithPath:path];
+    if ([u respondsToSelector:@selector(setResourceValue:forKey:error:)]) [u setResourceValue:[NSNumber numberWithBool:YES] forKey:@"NSURLIsExcludedFromBackupKey" error:NULL];
+}
+
 static NSString *Install(id engine, NSString *path) { return gOriginalInstall(engine, @selector(installPlugin:), path); }
 
 @interface ABInstaller : NSObject {
     id engine;
     NSMutableDictionary *state;
-    NSString *installed, *statePath, *markerPath, *startPath, *oldPath, *madePath;
+    NSString *installed, *statePath, *markerPath, *startPath, *oldPath, *packsPath;
     UIWindow *window;
     UILabel *label;
     UIButton *yes, *no;
     NSUInteger doneNow, failedNow, batch;
     int loaded;  // shipped plugins in this start
+    BOOL early;  // some were not unpacked yet
     NSMutableArray *queue, *log;  // queue: ABPick, packs waiting for the worker
     NSString *inbox;
     BOOL inboxAsked, readInbox, cardShown;
@@ -85,7 +93,7 @@ static NSString *Install(id engine, NSString *path) { return gOriginalInstall(en
         statePath = [[dir stringByAppendingPathComponent:@"state.plist"] retain];
         markerPath = [[dir stringByAppendingPathComponent:@"current.txt"] retain];
         startPath = [[dir stringByAppendingPathComponent:@"starting.txt"] retain];
-        madePath = [[dir stringByAppendingPathComponent:@"made"] retain];
+        packsPath = [[dir stringByAppendingPathComponent:@"packs"] retain];
         oldPath = [[dir stringByAppendingPathComponent:@"old"] retain];
         state = [[NSMutableDictionary alloc] initWithContentsOfFile:statePath];
         if (!state) state = [[NSMutableDictionary alloc] init];
@@ -124,8 +132,15 @@ static NSString *Install(id engine, NSString *path) { return gOriginalInstall(en
     // This file is there only while AUREA loads its plugins. Still there: iOS ended the app meanwhile, so load half.
     NSString *last = [NSString stringWithContentsOfFile:startPath encoding:NSUTF8StringEncoding error:NULL];
     if ([last length]) [state setObject:[NSNumber numberWithInt:[last intValue] / 2] forKey:@"limit"];
-    ABMake([[NSBundle mainBundle] bundlePath], from, madePath, state);
-    loaded = ABLink(from, installed, madePath, oldPath, state, ABMemoryKB([[NSProcessInfo processInfo] physicalMemory]));
+    unsigned long long memory = [[NSProcessInfo processInfo] physicalMemory];
+    NSString *files = [packsPath stringByAppendingPathComponent:gBuild];
+    // iOS ends an app that blocks its first screen for 20 seconds, so the wait has a limit. What is not there by then
+    // comes with the next start.
+    ABUnpackAll(from, files, memory < 3500000000ULL ? 2 : 4, [NSThread isMainThread] ? kUnpackWait : 60);
+    ABNoBackup(packsPath);
+    ABPictures([[NSBundle mainBundle] bundlePath], from, files);
+    loaded = ABLink(files, installed, oldPath, state, ABMemoryKB(memory));
+    early = ABPacksIn(1) < gPacks;
     [self save];
     [[NSString stringWithFormat:@"%d", loaded] writeToFile:startPath atomically:NO encoding:NSUTF8StringEncoding error:NULL];
 }
@@ -150,17 +165,30 @@ static NSString *Install(id engine, NSString *path) { return gOriginalInstall(en
     [self performSelector:@selector(plan) withObject:nil afterDelay:kFirstCardDelay];
 }
 
-// Folders an older version of this loader had installed; the shipped ones replaced them.
+// Folders an older version of this loader had installed, and the unpacked files of another IPA.
 - (void)clean {
     @autoreleasepool {
         [NSThread setThreadPriority:0.1];
-        [[NSFileManager defaultManager] removeItemAtPath:oldPath error:NULL];
+        NSFileManager *fm = [NSFileManager defaultManager];
+        [fm removeItemAtPath:oldPath error:NULL];
+        NSArray *builds = [fm contentsOfDirectoryAtPath:packsPath error:NULL];
+        for (NSUInteger i = 0; gBuild && i < [builds count]; i++)
+            if (![[builds objectAtIndex:i] isEqual:gBuild]) [fm removeItemAtPath:[packsPath stringByAppendingPathComponent:[builds objectAtIndex:i]] error:NULL];
     }
 }
 
 // Says once when not everything is loaded.
 - (void)plan {
     int all = gShippedCount - (int)[[state objectForKey:@"removed"] count] - gOwn;
+    if (early && ![self safeMode] && ![self cardBusy]) {
+        if (ABPacksIn(0)) return [self performSelector:@selector(plan) withObject:nil afterDelay:1];  // still at it
+        BOOL failed = ABPacksIn(2) > 0;
+        return [self show:kMessage text:[NSString stringWithFormat:failed ? TR(@"내장 플러그인 %d개 중 %d개만 풀었습니다. 저장 공간을 1GB 이상 비우고 AUREA를 다시 열어 주세요.",
+                                                                               @"Of %d built-in plugins only %d could be unpacked. Free at least 1 GB of storage and open AUREA again.")
+                                                                          : TR(@"내장 플러그인 %d개를 모두 준비했습니다. 지금은 %d개가 켜져 있고, AUREA를 완전히 닫았다가 다시 열면 전부 나타납니다.",
+                                                                               @"All %d built-in plugins are ready. %d are on now; close AUREA completely and open it again for the rest."), all, loaded]
+                      yes:TR(@"확인", @"OK") no:@""];
+    }
     NSString *told = [NSString stringWithFormat:@"%d", loaded];
     if ([self safeMode] || !gShippedCount || loaded >= all || [[state objectForKey:@"told"] isEqual:told] || [self cardBusy]) return [self checkInbox];
     [state setObject:told forKey:@"told"];

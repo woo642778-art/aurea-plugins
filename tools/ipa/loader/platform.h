@@ -76,6 +76,10 @@ NSString *ABTestConvert(NSString *json);
 - (NSString *)inspectPlugin:(NSString *)path;
 - (BOOL)pluginsSafeMode;
 @end
+@interface NSObject (ABURL)
+- (id)fileURLWithPath:(NSString *)p;
+- (BOOL)setResourceValue:(id)v forKey:(NSString *)k error:(NSError **)e;
+@end
 // JavaScriptCore, reached at run time
 @interface NSObject (JSCore)
 - (id)evaluateScript:(NSString *)s;

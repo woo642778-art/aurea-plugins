@@ -3,9 +3,9 @@
 
   * raises the effect registry from 4,096 to 16,384 slots (built-ins plus the
     bundled plugins no longer fit in 4,096),
-  * adds BuiltInPlugins/ with every plugin as a folder, repaired where AUREA's
-    own checks would refuse it (repair.py), with its shaders compiled and its
-    group in AUREA's effect browser (groups.py),
+  * adds BuiltInPlugins/ with every plugin, repaired where AUREA's own checks
+    would refuse it (repair.py), with its shaders compiled and its group in
+    AUREA's effect browser (groups.py), in packs the first start unpacks,
   * loads Frameworks/AureaBundle.dylib, which hands those folders to AUREA
     before it reads its plugins, so there is nothing to install (see loader/),
   * lets heavier plugins pass AUREA's test frame (3 s instead of 1 s),
@@ -40,7 +40,6 @@ import sys
 import tempfile
 import zipfile
 import zlib
-from collections import Counter
 from concurrent.futures import ProcessPoolExecutor, ThreadPoolExecutor
 from pathlib import Path
 
@@ -231,15 +230,25 @@ def prepared(data):
     return m, files, notice, changed
 
 
+PACK = 40_000_000  # bytes of plugin files in one pack
+
+
+def packed(files):
+    """files: [(path, bytes)] as the zstd stream loader/Unpack.c reads"""
+    import zstandard
+    files = sorted(files, key=lambda f: (f[0].rsplit(".", 1)[-1], f[0]))  # alike next to alike
+    data = b"".join(b"%s\t%d\n%s" % (n.encode(), len(d), d) for n, d in files)
+    how = zstandard.ZstdCompressionParameters.from_level(19, window_log=27, enable_ldm=True, write_content_size=True)
+    return zstandard.ZstdCompressor(compression_params=how).compress(data)
+
+
 def built_in(plugins, cache, tools, add):
-    """Writes every plugin as a folder AUREA loads as it is, repaired where AUREA would refuse it, with its compiled shaders."""
+    """Writes the packs with every plugin as a folder AUREA loads as it is, repaired where AUREA would refuse it, with its compiled shaders."""
     index, notices, changed, stamp = [], [], 0, hashlib.sha256()
-    # A picture several plugins (or the tools page) use is stored once; Builtin.m links it into their folders.
-    picture = lambda n, d: n.count("/") < 2 and n.endswith(".png") and len(d) > 20000
+    # Pictures do not get smaller in a pack. Each is stored once; Builtin.m links it into the folders that use it.
     ready = {pid: prepared(d) for pid, d in plugins.items()}
-    uses = Counter(hashlib.md5(d).hexdigest() for _, f, _, _ in ready.values() for n, d in f.items() if picture(n, d))
     once = {hashlib.md5(d).hexdigest(): n for n, (d, _) in tools.items() if n.startswith("assets/effects/") and n.endswith(".png")}
-    shared = []
+    shared, packs, size = [], [[]], 0
     for pid, (m, files, notice, repaired) in ready.items():
         changed += repaired
         notices += [f"== {pid}\n{n}\n" for n in notice]
@@ -249,23 +258,31 @@ def built_in(plugins, cache, tools, add):
             sys.exit(f"{pid}: no compiled shaders in {cache}")
         files.update(shaders)
         kb += sum(map(len, shaders.values()))
-        links = len(shared)
+        if size > PACK:
+            packs.append([])
+            size = 0
         for n, d in files.items():
-            key = hashlib.md5(d).hexdigest()
             if n.endswith(".png"):
                 w, h = struct.unpack(">2I", d[16:24])
                 kb += w * h * 4
             if ".." in n.split("/") or n.startswith("/"):
                 sys.exit(f"{pid}: bad path {n}")
             stamp.update(f"{pid}/{n}\0{len(d)}\0".encode() + d)
-            if picture(n, d) and (uses[key] > 1 or key in once):
+            if n.endswith(".png"):
+                key = hashlib.md5(d).hexdigest()
                 if key not in once:
                     once[key] = f"SharedPictures/{key}.png"
                     add(once[key], smaller(d), stored=True)
                 shared.append(f"{pid}\t{n}\t{once[key]}\n")
             else:
-                add(f"BuiltInPlugins/{pid}/{n}", smaller(d) if n.endswith(".png") else d, stored=n.endswith((".png", ".jpg")))
-        index.append(f"{pid}\t{m['version']}\t{groups.group(m)}\t{int(kb / 1000)}\t{int(len(shared) > links)}\n")
+                packs[-1].append((f"{pid}/{n}", d))
+                size += len(d)
+        index.append(f"{pid}\t{m['version']}\t{groups.group(m)}\t{int(kb / 1000)}\t{len(packs) - 1}\n")
+    if len(packs) > 64:
+        sys.exit("more packs than Builtin.m takes")
+    with ProcessPoolExecutor() as ex:
+        for i, d in enumerate(ex.map(packed, packs)):
+            add(f"BuiltInPlugins/packs/{i}.zst", d, stored=True)
     add("BuiltInPlugins/index.tsv", stamp.hexdigest()[:16] + "\n" + "".join(index))
     add("BuiltInPlugins/shared.tsv", "".join(shared))
     add("BuiltInPlugins/NOTICES.txt", "\n".join(notices))
