@@ -50,9 +50,41 @@ if (typeof require !== "undefined") { var AX = require("./core.js"); ["isf", "gl
             return { ok: false, error: AX.base(ctx.name) + ": " + (e && e.message || e), bug: String(e && e.stack || "") };
         }
     };
+    // The rules of repair.py: what AUREA checks in a plugin.json and refuses the whole plugin for. Returns the repaired text, or "" when it is fine.
+    AX.repair = function (text) {
+        var m = JSON.parse(text.replace(/^\uFEFF/, "")), by = Object.create(null), changed = false;
+        var params = (Array.isArray(m.params) ? m.params : []).filter(function (p) { return p && typeof p.id === "string"; });
+        params.forEach(function (p) { by[p.id] = p; });
+        params.forEach(function (p) {
+            var v = p.visible_if, c = v && by[v.param];
+            if (!v) return;
+            if (c && (c.type === "bool" ? typeof v.equals === "boolean" : c.type === "enum" && v.equals === Math.floor(v.equals) && v.equals >= 0 && v.equals < (c.options || []).length)) return;
+            delete p.visible_if;
+            changed = true;
+        });
+        params.forEach(function (p) {
+            var c = p.visible_if && by[p.visible_if.param];
+            if (c && c.visible_if) { delete c.visible_if; changed = true; }
+        });
+        (Array.isArray(m.presets) ? m.presets : []).forEach(function (s) {
+            Object.keys(s && s.set || {}).forEach(function (k) {
+                var p = by[k] || {}, v = s.set[k], w = v;
+                if (typeof v === "number" && (p.type === "float" || p.type === "int" || p.type === "angle")) {
+                    if (typeof p.min === "number") w = Math.max(w, Math.fround(p.min));
+                    if (typeof p.max === "number") w = Math.min(w, Math.fround(p.max));
+                    if (w !== v) { s.set[k] = w; changed = true; }
+                } else if (p.type === "point" && Array.isArray(v) && !v.every(function (x) { return x >= -1 && x <= 2; })) { delete s.set[k]; changed = true; }
+            });
+        });
+        return changed ? JSON.stringify(m) : "";
+    };
     // The call the app makes. taken: ids already used by the same pack, so equal names do not replace each other.
     AX.convertJson = function (s) {
-        var ctx = JSON.parse(s), r = AX.convert(ctx);
+        var ctx = JSON.parse(s), r;
+        if (ctx.repair !== undefined) {
+            try { return JSON.stringify({ ok: true, manifest: AX.repair(ctx.repair) }); } catch (e) { return JSON.stringify({ ok: true, manifest: "" }); }
+        }
+        r = AX.convert(ctx);
         if (r.ok && r.files) {
             var m = JSON.parse(r.files["plugin.json"]), k = 2, id = m.id;
             while ((ctx.taken || []).indexOf(m.id) >= 0) m.id = id + "-" + k++;

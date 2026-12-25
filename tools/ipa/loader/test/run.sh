@@ -1,5 +1,5 @@
 #!/bin/bash
-# run.sh [loader|import|slow]
+# run.sh [loader|import]
 # Host test of the loader logic. Needs clang, libgnustep-base-dev and gobjc.
 set -e
 cd "$(dirname "$0")"
@@ -7,32 +7,45 @@ w="${W:-$(mktemp -d)}"; [ -n "$W" ] || trap 'rm -rf "$w"' EXIT
 inc="$(dirname "$(find /usr/lib/gcc -name objc.h | head -1)")/.."
 flags="$(gnustep-config --objc-flags | tr ' ' '\n' | grep -E '^-(D|I)' | tr '\n' ' ')"
 mkdir -p "$w/bin/BundledPlugins"
-clang $SAN $flags -DAB_HOST_TEST -DAB_BATCH=20 -fobjc-runtime=gcc -fexceptions -fobjc-exceptions -fconstant-string-class=NSConstantString \
+clang $SAN $flags -DAB_HOST_TEST -fobjc-runtime=gcc -fexceptions -fobjc-exceptions -fconstant-string-class=NSConstantString \
   -I"$inc" -w host.m ../AureaBundle.m -o "$w/bin/host" $(gnustep-config --base-libs) -L"$(dirname "$inc")" -L"$inc/.." -lobjc -lz -lpthread
-python3 - "$w/bin/BundledPlugins" <<'P'
-import json,sys
-ids=[f"p.{i:02d}" for i in range(26)]+["p.x.bad","p.y.throw"]
-for i in ids: open(f"{sys.argv[1]}/{i}.aureaplugin","w").write(i)
-json.dump([[i,i+".aureaplugin"] for i in ids],open(sys.argv[1]+"/index.json","w"))
-P
+mkdir -p "$w/bin/BuiltInPlugins"
+ship() {  # ship build id:version...
+  rm -rf "$w/bin/BuiltInPlugins"/*; printf '%s\n' "$1" > "$w/bin/BuiltInPlugins/index.tsv"; shift
+  for p; do mkdir "$w/bin/BuiltInPlugins/${p%:*}"; printf '{"id":"%s","version":"%s"}' "${p%:*}" "${p#*:}" > "$w/bin/BuiltInPlugins/${p%:*}/plugin.json"
+    printf '%s\t%s\t4\t100000\n' "${p%:*}" "${p#*:}" >> "$w/bin/BuiltInPlugins/index.tsv"; done; }
 run() { echo "== $1"; shift; env APP="$w/bin" HOME="$w/home" GNUSTEP_USER_ROOT="$w/home/GNUstep" "$@" "$w/bin/host" 2>&1 || echo "exit $?"; }
 fresh() { rm -rf "$w/home"; mkdir -p "$w/home/tmp"; }
 if [ "$1" != import ]; then
-fresh; run "later" LATER=1; run "safe mode" SAFE=1
-run "first batch of 20, app leaves the screen at the 5th" BACKGROUND=1 WAIT=3
-run "second batch: 6 left + 2 failing" A=1
-docs="$w/home/Documents/Plugins"; rm -r "$docs/p.03"
-run "failing ones get one retry; removed plugin stays removed" A=1
-run "nothing left" A=1
-fresh; for i in 1 2; do run "crash $i on p.02" CRASH=p.02; done
-run "p.02 is now skipped" CRASH=p.02
+docs="$w/home/Documents/Plugins"; lib="$w/home/Library/Application Support/AureaBundle"
+show() { (cd "$docs"; for f in *; do [ -L "$f" ] && { [ -f "$f/plugin.json" ] && echo "$f -> ok" || echo "$f -> broken"; } || echo "$f folder $(cat "$f/plugin.json")"; done; ls "$lib" | tr '\n' ' '; echo) 2>&1; }
+ten="$(for i in 0 1 2 3 4 5 6 7 8 9; do echo p.$i:1.0.0; done)"
+fresh; ship A $ten; run "first start: all there, no question" ; show
+rm "$docs/p.3"; run "p.3 removed in AUREA stays removed"; show
+mv "$w/bin" "$w/bin2"; run2() { echo "== $1"; shift; env APP="$w/bin2" HOME="$w/home" GNUSTEP_USER_ROOT="$w/home/GNUstep" "$@" "$w/bin2/host" 2>&1 || echo "exit $?"; }
+run2 "the app moved to another folder (update)"; show; mv "$w/bin2" "$w/bin"
+run "AUREA dies while loading" DIE=1; run "then half of them, with an explanation" ; show
+run "turned on again: all of them"; show
+ship B $ten p.new:1.0.0; run "another IPA: all again"; show
+ship C p.0:1.0.0; run "an IPA without most of them"; show
+fresh; mkdir -p "$docs/p.0" "$docs/p.1" "$docs/p.2" "$lib"; for i in 0 1 2; do echo "{\"id\":\"p.$i\",\"version\":\"1.0.$((i * 9))\"}" > "$docs/p.$i/plugin.json"; done
+cat > "$lib/state.plist" <<'P'
+<?xml version="1.0" encoding="UTF-8"?><plist version="1.0"><dict><key>done</key><dict><key>p.0</key><string>installed</string><key>p.1</key><string>installed</string><key>p.2</key><string>present</string></dict></dict></plist>
+P
+ship D p.0:1.0.1 p.1:1.0.1 p.2:1.0.1 p.3:1.0.1; run "after the older loader: p.0 replaced, p.1 is newer, p.2 is the user's"; show
+fresh; ship S p.0:1.0.0 p.1:1.0.0; sed -i '/^p.1/s/$/\t1/' "$w/bin/BuiltInPlugins/index.tsv"; echo pic > "$w/bin/pic.png"; mkdir "$w/bin/BuiltInPlugins/p.1/t"; echo own > "$w/bin/BuiltInPlugins/p.1/t/own.png"
+printf 'p.1\ttex.png\tpic.png\np.1\tt/a.png\tpic.png\np.1\tu/b.png\tpic.png\n' > "$w/bin/BuiltInPlugins/shared.tsv"
+run "p.1 uses a shared picture"; show; (cd "$docs/p.1"; ls; cat tex.png t/own.png t/a.png u/b.png)
+mv "$w/bin" "$w/bin2"; run2 "and after an update"; cat "$docs/p.1/tex.png" "$docs/p.1/plugin.json"; echo; mv "$w/bin2" "$w/bin"
+fresh; ship E $ten; run "a device with 3 GB" MEMORY=2900000000; run "says it once" MEMORY=2900000000; show
+fresh; run "safe mode" SAFE=1
 fi
 [ "$1" = loader ] && exit 0
 
 # ---- import: real packages, packs and other formats, converted by convert.js in node ----
 cat ../convert/{core,isf,glsl,pixelbender,lut,dctl,main}.js > "$w/convert.js"
 export CONVERT_JS="$w/convert.js" NODE_CONVERT="$PWD/convert.mjs" PACKAGE_ID="$PWD/package_id.py" PACKAGES=1 KEEP="${KEEP:-$w/keep}"
-mkdir -p "$KEEP" "$w/pick"; echo '[]' > "$w/bin/BundledPlugins/index.json"
+mkdir -p "$KEEP" "$w/pick"; rm -rf "$w/bin/BuiltInPlugins"
 python3 import_files.py "$w/pick"
 one() { mkdir -p "$w/h/$1/tmp"; env APP="$w/bin" HOME="$w/h/$1" GNUSTEP_USER_ROOT="$w/h/$1/GNUstep" PICK="$w/pick/$1" WAIT=4 "$w/bin/host" > "$w/h/$1.log" 2>&1 || echo "exit $?" >> "$w/h/$1.log"; }
 export w; export -f one
@@ -40,4 +53,3 @@ ls "$w/pick" | xargs -d '\n' -P 4 -I{} bash -c 'one "$1"' _ {}
 for f in "$w"/pick/*; do echo "== pick ${f##*/}"; cat "$w/h/${f##*/}.log"; done
 fresh; mkdir -p "$w/home/Documents/PluginInbox"; cp "$w"/pick/* "$w/home/Documents/PluginInbox/"
 run "PluginInbox with all of them" WAIT=12; (cd "$w/home/Documents/PluginInbox"; find . -type f | sort; cat Result.txt)
-[ "$1" = slow ] && { fresh; run "slow start" SLOW=1; } || true

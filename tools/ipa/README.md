@@ -14,11 +14,17 @@ IPA와 앱 바이너리는 저장소에 올리지 않습니다. 본인이 가진
 | `self_backdrop.txt` | 아래 레이어를 고르기 전에는 자기 레이어를 읽는 이펙트 |
 | `compile_check.py` | 모든 패스를 `glslangValidator`로 컴파일 |
 | `compare_render.py` | 원본(Skia)과 포트(OpenGL)를 렌더해 픽셀 차이 측정. `--vary N`은 컨트롤을 무작위로 바꿔 비교 |
-| `loader/` | 첫 실행 때 내장 플러그인을 AUREA 자체 설치 기능으로 넣고, 플러그인 가져오기가 읽는 형식을 늘리는 dylib (`build.sh`, `test/run.sh [loader\|import]`) |
+| `repair.py` | AUREA가 거부하는 `plugin.json`을 규칙에 맞게 수정 (`visible_if` 연결, 프리셋 값 범위). `tools/pack_plugin.py`도 사용 |
+| `groups.py` | 플러그인마다 AUREA 이펙트 브라우저의 어느 묶음에 들어갈지 결정 |
+| `truemotion.py` | 도구 페이지: True Motion+ 앱을 필요할 때만 여는 부품으로 변환 |
+| `python_runtime.py` | 동영상 다운로더: iOS용 CPython 3.14와 yt-dlp |
+| `loader/` | 내장 플러그인을 설치 과정 없이 연결하고, 묶음에 나눠 넣고, 가져오기 형식을 늘리고, 도구 페이지를 여는 dylib (`build.sh`, `test/run.sh [loader\|import]`) |
+| `loader/Builtin.m` | 내장 플러그인 연결과 묶음 등록 |
+| `loader/Tools.m`, `PyCore.c`, `python/`, `ui/` | 도구 페이지, 동영상 다운로더, 결과를 타임라인에 바로 넣기 |
 | `loader/Import.m` | 가져온 파일 판별, ZIP 묶음 해제, 변환, 패키지 작성 |
 | `loader/convert/` | ISF, GL Transitions, Shadertoy, GLSL, Pixel Bender, DCTL, .cube를 플러그인으로 바꾸는 변환기 (iPhone에서는 JavaScriptCore, PC에서는 `cli.mjs`) |
 | `loader/convert/test/` | 변환 결과를 원본과 비교: `glsl_ref.py`(원본 GLSL), `dctl_ref.py`(CPU에서 실행한 DCTL) |
-| `build_ipa.py` | 조립: 이펙트 슬롯 4,096 → 16,384, 설치 때 시험 프레임 제한 1초 → 약 3초, dylib 로드 명령, `BundledPlugins/` 추가 |
+| `build_ipa.py` | 조립: 이펙트 슬롯 4,096 → 16,384, 설치 때 시험 프레임 제한 1초 → 약 3초, dylib 로드 명령, `BuiltInPlugins/` 추가 |
 | `exclude.txt` | AUREA에 같은 이름으로 이미 있는 이펙트 |
 
 ```sh
@@ -28,17 +34,33 @@ python3 tools/ipa/compare_render.py --maki MakiMotion.app --tm AbsentMotion.app 
 python3 tools/ipa/port_all.py --tm AbsentMotion.app --maki maki.json --assets effects --engine effects.cpp --out ports --report ports.json
 python3 tools/ipa/text_panel.py --tm AbsentMotion.app --out panels
 tools/ipa/loader/build.sh AureaBundle.dylib && tools/ipa/loader/test/run.sh
-python3 tools/ipa/build_ipa.py --ipa AUREA.ipa --dylib AureaBundle.dylib --zips zips --ports ports panels tools/ipa/bundled --out merged.ipa
+python3 tools/ipa/build_ipa.py --ipa AUREA.ipa --dylib AureaBundle.dylib --zips zips --ports ports panels tools/ipa/bundled --cache cache \
+  --truemotion TRUEMOTION.ipa --python-support Python-3.14-iOS-support --wheels wheels --python python3.14 --out merged.ipa
 ```
 
-로더 동작: AUREA가 켜지고 약 4초 뒤 설치 여부를 묻고, 한 번 실행에 최대 2,000개씩 설치합니다. 앱이 화면에서 벗어나면 멈추고,
-설치 중 앱을 두 번 종료시킨 플러그인은 건너뛰며, 사용자가 지운 플러그인은 다시 넣지 않습니다. 엔진 시작이 8초를 넘으면 느려진다고 알리고, 13초를 넘으면 더 설치하지 않습니다.
+## 내장 플러그인
+
+- 플러그인은 `Aurea.app/BuiltInPlugins/<id>/`에 풀린 상태로 들어 있고, 셰이더는 AUREA의 컴파일러가 만든 `.cache/*.spv`까지 함께 있습니다. 기기에서 설치하거나 컴파일하지 않습니다. 시뮬레이션을 쓰는 플러그인만 AUREA가 켜질 때마다 컴파일합니다.
+- AUREA가 플러그인을 읽기 직전에 로더가 `Documents/Plugins/<id>`에 심볼릭 링크를 만듭니다. 사용자가 AUREA에서 지운 것은 다시 만들지 않고, 사용자가 직접 설치한 폴더는 건드리지 않습니다.
+- 여러 플러그인이 함께 쓰는 그림은 앱에 한 번만 들어 있고(`shared.tsv`), 로더가 그 플러그인의 폴더를 `Application Support/AureaBundle/made`에 링크로 만듭니다.
+- 이전 버전의 로더가 설치한 폴더는 링크로 바꿉니다. 버전이 더 높으면 그대로 둡니다.
+- 플러그인을 읽는 도중 앱이 꺼지면 다음 실행에서는 절반만 연결하고 그 사실을 알립니다. 메모리가 3GB 이하인 기기에서는 처음부터 줄여서 연결합니다.
+- 이펙트 브라우저의 "Plugins" 묶음 대신 색, 블러, 왜곡 같은 AUREA 기본 묶음에 들어갑니다(`groups.py`). 앱 코드가 예상과 다르면 이 단계만 건너뜁니다.
+
+`--cache`는 `<id>/.cache/*.spv`가 있는 폴더입니다. 먼저 `--prepare DIR`로 앱에 들어갈 상태의 플러그인을 쓰고, AUREA가 그 폴더를 한 번 읽게 해서 만듭니다. 파일 이름에 소스의 해시가 들어가므로 셰이더를 고치면 다시 만들어야 합니다.
+
+IPA 크기를 줄이는 처리: 자체 제작 셰이더의 주석 제거(다른 저작자의 소스는 그대로), PNG 무손실 재압축, 도구 페이지의 이펙트 미리보기 그림 축소, 도구 페이지의 도움말과 이펙트 이름은 영어와 한국어만 포함. `Pillow`가 필요하고, `deflate`와 `pyoxipng`가 있으면 더 작아집니다.
+
+## 도구 페이지
+
+Collaboration, Compress, Trim, Extract Audio, Make a GIF, Merge, Video Downloader, Enhance Image, Split into layers, Smooth Slowmo, Convert Image, Alight Motion 가져오기. iOS 17 이상이 필요하고, 동영상 다운로더는 iOS 16.3부터 동작합니다.
+다운로더는 yt-dlp로 받은 파일을 사진 앱을 거치지 않고 타임라인에 넣습니다. DRM이 걸린 영상은 받지 않습니다.
 
 ## 가져오기 확장
 
 AUREA의 플러그인 가져오기에서 파일을 고르면 먼저 `Import.m`이 읽습니다.
 
-- `.aureaplugin`과 패키지 ZIP은 그대로 AUREA에 넘깁니다.
+- `.aureaplugin`과 패키지 ZIP은 그대로 AUREA에 넘깁니다. AUREA가 거부할 `plugin.json`이면 `repair.py`와 같은 규칙으로 수정한 사본을 넘깁니다.
 - 플러그인이 여러 개인 ZIP(ZIP 안의 ZIP, 풀린 폴더, 셰이더 포함)은 첫 번째를 AUREA의 확인 화면으로 설치하고 나머지는 한 번 물은 뒤 이어서 설치합니다.
 - `.fs`(ISF), `.glsl`, `.frag`, `.pbk`, `.dctl`, `.cube`, Shadertoy JSON은 iPhone 안에서 변환합니다. 이미지나 다른 파일을 쓰면 ZIP 하나로 묶어야 합니다.
 - 파일 앱의 `AUREA/PluginInbox` 폴더에 넣은 파일은 앱을 열 때 한꺼번에 설치합니다. 결과는 `Installed`, `Failed`, `Result.txt`에 남습니다.

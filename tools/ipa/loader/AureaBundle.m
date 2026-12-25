@@ -1,6 +1,6 @@
-// AureaBundle: installs the plugins shipped in Aurea.app/BundledPlugins through
-// AUREA's own -[AureaEngine installPlugin:], and lets the plugin import of AUREA
-// read packs and other shader formats (Import.m).
+// AureaBundle: makes the plugins shipped in Aurea.app/BuiltInPlugins part of AUREA from the first start, in the groups
+// of its effect browser they belong to (Builtin.m), and lets the plugin import of AUREA read packs and other shader
+// formats (Import.m).
 //
 // Written without ARC and without blocks so the same file also builds against
 // GNUstep for the host test (test/run.sh).
@@ -8,17 +8,11 @@
 
 static NSString *const kFolder = @"BundledPlugins";
 static NSString *const kInbox = @"PluginInbox";  // in Documents, seen in the Files app
-enum { kPrompt, kProgress, kMessage, kPackPrompt, kInboxPrompt };
-#ifndef AB_BATCH
-#define AB_BATCH 2000
-#endif
-enum { kBatch = AB_BATCH, kMaxCrashes = 2, kMaxErrors = 2, kSaveEvery = 10 };
-static const double kSlowStart = 8.0;      // seconds spent starting the engine: from here on the card warns
-static const double kTooSlow = 13.0;       // and from here on nothing more is installed (iOS closes an app after about 20 s)
+enum { kProgress, kMessage, kPackPrompt, kInboxPrompt, kFewerPrompt };
 #ifdef AB_HOST_TEST
-static const double kFirstPromptDelay = 0.05;
+static const double kFirstCardDelay = 0.05;
 #else
-static const double kFirstPromptDelay = 4.0;
+static const double kFirstCardDelay = 4.0;
 #endif
 
 typedef BOOL (*StartIMP)(id, SEL, id, double, BOOL, NSError **);
@@ -31,22 +25,25 @@ static BOOL Korean(void) {
     return [l isKindOfClass:[NSArray class]] && [l count] && [[l objectAtIndex:0] hasPrefix:@"ko"];
 }
 #define TR(ko, en) (Korean() ? ko : en)
+#ifndef AB_HOST_TEST
+BOOL ABKorean(void) { return Korean(); }
+void ABToolsEngine(id engine, id model);  // Tools.m
+__attribute__((used)) id gStarter;
+#endif
 #include "Import.m"
+#include "Builtin.m"
 
 static NSString *Install(id engine, NSString *path) { return gOriginalInstall(engine, @selector(installPlugin:), path); }
 
 @interface ABInstaller : NSObject {
     id engine;
-    NSArray *index;
     NSMutableDictionary *state;
-    NSMutableArray *pending;
-    NSString *source, *installed, *statePath, *markerPath;
+    NSString *installed, *statePath, *markerPath, *startPath, *oldPath, *madePath;
     UIWindow *window;
     UILabel *label;
     UIButton *yes, *no;
-    double startSeconds;
-    NSUInteger total, doneNow, failedNow, batch;
-    NSUInteger next, limit;       // position in pending and how far this run goes
+    NSUInteger doneNow, failedNow, batch;
+    int loaded;  // shipped plugins in this start
     NSMutableArray *queue, *log;  // queue: ABPick, packs waiting for the worker
     NSString *inbox;
     BOOL inboxAsked, readInbox, cardShown;
@@ -56,7 +53,9 @@ static NSString *Install(id engine, NSString *path) { return gOriginalInstall(en
 + (ABInstaller *)shared;
 - (void)offer:(ABPick *)p;
 - (void)tell:(NSString *)text;
-- (void)engineStarted:(id)e seconds:(double)s;
+- (void)beforeStart;
+- (void)engineStarted:(id)e;
+- (void)startEnded;
 @end
 
 @implementation ABInstaller
@@ -77,7 +76,6 @@ static NSString *Install(id engine, NSString *path) { return gOriginalInstall(en
         NSString *lib = [NSSearchPathForDirectoriesInDomains(NSLibraryDirectory, NSUserDomainMask, YES) objectAtIndex:0];
         NSString *dir = [[lib stringByAppendingPathComponent:@"Application Support"] stringByAppendingPathComponent:@"AureaBundle"];
         [fm createDirectoryAtPath:dir withIntermediateDirectories:YES attributes:nil error:NULL];
-        source = [[[[NSBundle mainBundle] bundlePath] stringByAppendingPathComponent:kFolder] retain];
         installed = [[docs stringByAppendingPathComponent:@"Plugins"] retain];
         inbox = [[docs stringByAppendingPathComponent:kInbox] retain];
         queue = [[NSMutableArray alloc] init];
@@ -86,25 +84,16 @@ static NSString *Install(id engine, NSString *path) { return gOriginalInstall(en
         [self prepareInbox];
         statePath = [[dir stringByAppendingPathComponent:@"state.plist"] retain];
         markerPath = [[dir stringByAppendingPathComponent:@"current.txt"] retain];
+        startPath = [[dir stringByAppendingPathComponent:@"starting.txt"] retain];
+        madePath = [[dir stringByAppendingPathComponent:@"made"] retain];
+        oldPath = [[dir stringByAppendingPathComponent:@"old"] retain];
         state = [[NSMutableDictionary alloc] initWithContentsOfFile:statePath];
         if (!state) state = [[NSMutableDictionary alloc] init];
-        // done: ids handled once (never reinstalled, so removing a plugin sticks).
-        // errors / crashes: id -> count.
-        NSArray *keys = [NSArray arrayWithObjects:@"done", @"errors", @"crashes", @"messages", nil];
-        for (NSUInteger i = 0; i < [keys count]; i++) {
-            NSString *k = [keys objectAtIndex:i];
-            NSDictionary *old = [state objectForKey:k];
-            NSMutableDictionary *d = [old isKindOfClass:[NSDictionary class]]
-                ? [NSMutableDictionary dictionaryWithDictionary:old] : [NSMutableDictionary dictionary];
-            [state setObject:d forKey:k];
-        }
         // A marker left behind means the app died while installing that plugin.
         NSString *stuck = [NSString stringWithContentsOfFile:markerPath encoding:NSUTF8StringEncoding error:NULL];
         if ([stuck length]) {
             if ([stuck hasPrefix:@"inbox/"]) [self file:[stuck substringFromIndex:6] into:@"Failed"];
-            else [self bump:@"crashes" id:stuck];
             [fm removeItemAtPath:markerPath error:NULL];
-            [self save];
         }
         NSNotificationCenter *c = [NSNotificationCenter defaultCenter];
         [c addObserver:self selector:@selector(becameActive:) name:@"UIApplicationDidBecomeActiveNotification" object:nil];
@@ -117,25 +106,73 @@ static NSString *Install(id engine, NSString *path) { return gOriginalInstall(en
 - (void)becameActive:(NSNotification *)n { active = YES; [self checkInbox]; }
 - (void)resigned:(NSNotification *)n { active = NO; }
 
-- (void)bump:(NSString *)key id:(NSString *)pid {
-    NSMutableDictionary *d = [state objectForKey:key];
-    [d setObject:[NSNumber numberWithInt:[[d objectForKey:pid] intValue] + 1] forKey:pid];
-}
-- (int)count:(NSString *)key id:(NSString *)pid { return [[[state objectForKey:key] objectForKey:pid] intValue]; }
 - (void)save { [state writeToFile:statePath atomically:YES]; }
 
-- (void)engineStarted:(id)e seconds:(double)s {
+// ---- the shipped plugins ----
+
+- (void)beforeStart {
+    if (loaded) return;
+    NSString *from = [[[NSBundle mainBundle] bundlePath] stringByAppendingPathComponent:kShipped];
+    ABReadShipped(from);
+    if (!gShippedCount) return;
+    if (![[state objectForKey:@"build"] isEqual:gBuild]) {  // another IPA: forget what the last one could not load
+        [state setObject:gBuild forKey:@"build"];
+        [state removeObjectForKey:@"limit"];
+        [state removeObjectForKey:@"told"];
+        [[NSFileManager defaultManager] removeItemAtPath:startPath error:NULL];
+    }
+    // This file is there only while AUREA loads its plugins. Still there: iOS ended the app meanwhile, so load half.
+    NSString *last = [NSString stringWithContentsOfFile:startPath encoding:NSUTF8StringEncoding error:NULL];
+    if ([last length]) [state setObject:[NSNumber numberWithInt:[last intValue] / 2] forKey:@"limit"];
+    ABMake([[NSBundle mainBundle] bundlePath], from, madePath, state);
+    loaded = ABLink(from, installed, madePath, oldPath, state, ABMemoryKB([[NSProcessInfo processInfo] physicalMemory]));
+    [self save];
+    [[NSString stringWithFormat:@"%d", loaded] writeToFile:startPath atomically:NO encoding:NSUTF8StringEncoding error:NULL];
+}
+
+- (void)startEnded { [[NSFileManager defaultManager] removeItemAtPath:startPath error:NULL]; }
+
+- (void)engineStarted:(id)e {
     @synchronized(self) {
+        BOOL first = !engine;
         [engine autorelease];
         engine = [e retain];
-        startSeconds = s;
-        if (running || pending) return;
-        pending = [[NSMutableArray alloc] init];
+        if (!first) return;
     }
     [self performSelectorOnMainThread:@selector(schedule) withObject:nil waitUntilDone:NO];
 }
 
-- (void)schedule { [self performSelector:@selector(plan) withObject:nil afterDelay:kFirstPromptDelay]; }
+- (void)schedule {
+#ifndef AB_HOST_TEST
+    ABGroups();
+#endif
+    [NSThread detachNewThreadSelector:@selector(clean) toTarget:self withObject:nil];
+    [self performSelector:@selector(plan) withObject:nil afterDelay:kFirstCardDelay];
+}
+
+// Folders an older version of this loader had installed; the shipped ones replaced them.
+- (void)clean {
+    @autoreleasepool {
+        [NSThread setThreadPriority:0.1];
+        [[NSFileManager defaultManager] removeItemAtPath:oldPath error:NULL];
+    }
+}
+
+// Says once when not everything is loaded.
+- (void)plan {
+    int all = gShippedCount - (int)[[state objectForKey:@"removed"] count] - gOwn;
+    NSString *told = [NSString stringWithFormat:@"%d", loaded];
+    if ([self safeMode] || !gShippedCount || loaded >= all || [[state objectForKey:@"told"] isEqual:told] || [self cardBusy]) return [self checkInbox];
+    [state setObject:told forKey:@"told"];
+    [self save];
+    if ([state objectForKey:@"limit"])
+        [self show:kFewerPrompt text:[NSString stringWithFormat:TR(@"지난번에 AUREA를 여는 도중 앱이 꺼져서 내장 플러그인 %d개 중 %d개만 켰습니다. 다음에 열 때 모두 다시 켤 수 있습니다.",
+                                                                    @"AUREA was closed while it was opening last time, so %d built-in plugins were cut to %d. All of them can be turned on again for the next start."), all, loaded]
+               yes:TR(@"모두 켜기", @"Turn all on") no:TR(@"그대로", @"Leave it")];
+    else
+        [self show:kMessage text:[NSString stringWithFormat:TR(@"이 기기의 메모리에 맞춰 내장 플러그인 %d개 중 %d개를 켰습니다.", @"%d built-in plugins were cut to %d to fit the memory of this device."), all, loaded]
+               yes:TR(@"확인", @"OK") no:@""];
+}
 
 // ---- PluginInbox: many files at once through the Files app ----
 
@@ -200,54 +237,6 @@ static NSString *Install(id engine, NSString *path) { return gOriginalInstall(en
 - (void)showText:(NSString *)t { if (![self cardBusy]) [self show:kMessage text:t yes:TR(@"확인", @"OK") no:@""]; }
 - (void)tell:(NSString *)t { [self performSelectorOnMainThread:@selector(showText:) withObject:t waitUntilDone:NO]; }
 
-- (void)plan {
-    NSData *d = [NSData dataWithContentsOfFile:[source stringByAppendingPathComponent:@"index.json"]];
-    index = d ? [[NSJSONSerialization JSONObjectWithData:d options:0 error:NULL] retain] : nil;
-    if ([self safeMode]) return;
-    if (![index isKindOfClass:[NSArray class]]) { [self checkInbox]; return; }
-    NSFileManager *fm = [NSFileManager defaultManager];
-    NSSet *have = [NSSet setWithArray:[fm contentsOfDirectoryAtPath:installed error:NULL] ?: [NSArray array]];
-    NSMutableDictionary *done = [state objectForKey:@"done"];
-    for (NSUInteger i = 0; i < [index count]; i++) {
-        NSArray *e = [index objectAtIndex:i];  // [id, file]
-        NSString *pid = [e objectAtIndex:0];
-        if ([done objectForKey:pid]) continue;
-        if ([have containsObject:pid]) {
-            [done setObject:@"present" forKey:pid];
-            continue;
-        }
-        if ([self count:@"crashes" id:pid] >= kMaxCrashes || [self count:@"errors" id:pid] >= kMaxErrors) continue;
-        [pending addObject:e];
-    }
-    [self save];
-    total = [index count];
-    if (![pending count]) { [self checkInbox]; return; }
-    if ([self cardBusy]) return;  // a pack came first; the next launch asks again
-
-    // Stop before opening AUREA could get slow enough for iOS to close it.
-    NSUInteger there = [have count];
-    double projected = there > 200 ? startSeconds * (there + [pending count]) / there : startSeconds;
-    NSString *msg;
-    BOOL stop = startSeconds > kTooSlow;
-    if (!stop && startSeconds > kSlowStart) {
-        msg = [NSString stringWithFormat:TR(@"플러그인 %lu개가 남았습니다. AUREA 시작에 이미 %.0f초가 걸리며, 더 설치하면 더 느려집니다.",
-                                            @"%lu plugins left. AUREA already takes %.0f s to start and gets slower with more."),
-                                         (unsigned long)[pending count], startSeconds];
-    } else if (stop) {
-        msg = [NSString stringWithFormat:TR(@"플러그인 %lu개가 남았지만, AUREA 시작에 %.0f초가 걸립니다. 더 설치하면 앱이 열리지 않을 수 있습니다.",
-                                            @"%lu plugins left, but AUREA already takes %.0f s to start. Installing more may stop it from opening."),
-                                         (unsigned long)[pending count], startSeconds];
-    } else {
-        msg = [NSString stringWithFormat:TR(@"내장 플러그인 %lu개를 설치합니다 (이번 실행에서 최대 %lu개). 끝날 때까지 AUREA를 화면에 켜 두세요.%@",
-                                            @"Install %lu bundled plugins (up to %lu in this launch). Keep AUREA on the screen until it ends.%@"),
-                                         (unsigned long)[pending count], (unsigned long)kBatch,
-                                         projected > kSlowStart ? TR(@"\n시작이 느려지면 먼저 묻습니다.", @"\nIt asks first if AUREA starts slowly.") : @""];
-    }
-    [self show:stop ? kMessage : kPrompt text:msg
-           yes:stop ? TR(@"확인", @"OK") : startSeconds > kSlowStart ? TR(@"그래도 설치", @"Install anyway") : TR(@"설치", @"Install")
-            no:stop ? @"" : TR(@"나중에", @"Later")];
-}
-
 // ---- small floating card ----
 
 - (UIWindowScene *)scene {
@@ -284,10 +273,8 @@ static NSString *Install(id engine, NSString *path) { return gOriginalInstall(en
             if (m == kInboxPrompt) inboxAsked = NO;
             if (m == kPackPrompt) return [self performSelector:@selector(offerNow) withObject:nil afterDelay:1];
             if (m == kMessage) return [self performSelector:@selector(showText:) withObject:text afterDelay:1];
-            [pending release];
-            pending = [[NSMutableArray alloc] init];
-            [self schedule];
-            return;
+            [state removeObjectForKey:@"told"];
+            return [self performSelector:@selector(plan) withObject:nil afterDelay:1];
         }
         window = [[UIWindow alloc] initWithWindowScene:s];
         UIViewController *vc = [[[UIViewController alloc] init] autorelease];
@@ -331,21 +318,24 @@ static NSString *Install(id engine, NSString *path) { return gOriginalInstall(en
     int m = mode;
     if (m == kPackPrompt) @synchronized(queue) { while ([queue count]) [queue removeObjectAtIndex:0]; }
     [self hide];
-    if (m == kPrompt) [self checkInbox];
+    if (m == kFewerPrompt) [self checkInbox];
 }
 
 - (void)tapYes {
     if (mode == kProgress) {
         paused = !paused;
         [self progress];
+    } else if (mode == kFewerPrompt) {
+        [state removeObjectForKey:@"limit"];
+        [state removeObjectForKey:@"told"];
+        [self save];
+        [self hide];
+        [self checkInbox];
     } else if (mode != kMessage && !running) {
-        limit = next;
         doneNow = failedNow = batch = 0;
         [ABInstaller cancelPreviousPerformRequestsWithTarget:self selector:@selector(offerNow) object:nil];
         paused = NO;
-        if (mode == kPrompt) limit = MIN([pending count], next + (NSUInteger)kBatch);
         readInbox = mode == kInboxPrompt;
-        batch = limit - next;
         running = YES;
         mode = kProgress;
         [yes setTitle:@"" forState:0];
@@ -369,10 +359,7 @@ static NSString *Install(id engine, NSString *path) { return gOriginalInstall(en
 - (void)finished {
     running = NO;
     [[UIApplication sharedApplication] setIdleTimerDisabled:NO];
-    NSUInteger left = limit && limit == next ? [pending count] - next : 0;
-    NSString *more = left ? [NSString stringWithFormat:TR(@"\n%lu개가 남았습니다. AUREA를 완전히 닫았다가 다시 열면 이어서 설치합니다.",
-                                                          @"\n%lu left. Close AUREA fully and open it again to continue."), (unsigned long)left]
-                   : doneNow ? TR(@"\nAUREA를 닫았다가 다시 열면 목록에 모두 나타납니다.", @"\nClose and reopen AUREA to see them all.") : @"";
+    NSString *more = @"";
     if ([log count]) {
         NSString *all = @"";
         for (NSUInteger i = 0; i < [log count]; i++) all = [[all stringByAppendingString:[log objectAtIndex:i]] stringByAppendingString:@"\n"];
@@ -418,26 +405,6 @@ static NSString *Install(id engine, NSString *path) { return gOriginalInstall(en
     [NSThread sleepForTimeInterval:0.02];  // let the editor breathe
 }
 
-- (void)workBundled {
-    NSFileManager *fm = [NSFileManager defaultManager];
-    NSString *tmp = [NSTemporaryDirectory() stringByAppendingPathComponent:@"aurea-bundle.aureaplugin"];
-    NSArray *e = [pending objectAtIndex:next];
-    NSString *pid = [e objectAtIndex:0], *r = @"error:copy";
-    [fm removeItemAtPath:tmp error:NULL];
-    if ([fm copyItemAtPath:[source stringByAppendingPathComponent:[e objectAtIndex:1]] toPath:tmp error:NULL]) r = [self put:tmp marker:pid];
-    [fm removeItemAtPath:tmp error:NULL];
-    if ([r hasPrefix:@"ok"]) {
-        [[state objectForKey:@"done"] setObject:@"installed" forKey:pid];
-        doneNow++;
-    } else {
-        [self bump:@"errors" id:pid];
-        [[state objectForKey:@"messages"] setObject:r forKey:pid];
-        failedNow++;
-    }
-    if (++next % kSaveEvery == 0) [self save];
-    [self step];
-}
-
 - (void)workItem:(ABItem *)it of:(ABPick *)p results:(NSMutableDictionary *)tops {
     struct ABJob j = {it, p->taken, nil, nil};
     ABDeep(ABPrepareJob, &j);
@@ -447,7 +414,7 @@ static NSString *Install(id engine, NSString *path) { return gOriginalInstall(en
     if (j.path) {
         NSString *r = [self put:j.path marker:tops ? [@"inbox/" stringByAppendingString:it->top] : nil];
         if (![r hasPrefix:@"ok"]) error = [NSString stringWithFormat:@"%@: %@", name, [r hasPrefix:@"error:"] ? [r substringFromIndex:6] : r];
-        if (it->kind != kNative) [[NSFileManager defaultManager] removeItemAtPath:[j.path stringByDeletingLastPathComponent] error:NULL];
+        if (![j.path isEqualToString:ABJoin(it->root, it->name)]) [[NSFileManager defaultManager] removeItemAtPath:[j.path stringByDeletingLastPathComponent] error:NULL];
     }
     if (error) { failedNow++; [log addObject:error]; }
     else if (j.path) doneNow++;
@@ -499,11 +466,9 @@ static NSString *Install(id engine, NSString *path) { return gOriginalInstall(en
                     p->taken = [[NSMutableArray alloc] init];
                     ABScan(inbox, p->rest, 0, nil, YES);
                     [self workPack:p fromInbox:YES];
-                } else if (next < limit) [self workBundled];
-                else break;
+                } else break;
             }
         }
-        [self save];
         [self performSelectorOnMainThread:@selector(finished) withObject:nil waitUntilDone:NO];
     }
 }
@@ -511,16 +476,32 @@ static NSString *Install(id engine, NSString *path) { return gOriginalInstall(en
 @end
 
 static BOOL StartHook(id self, SEL cmd, id device, double refresh, BOOL debug, NSError **error) {
-    NSTimeInterval t = [NSDate timeIntervalSinceReferenceDate];
+#ifndef AB_HOST_TEST
+    id starter = gStarter;
+#endif
+    @try { [[ABInstaller shared] beforeStart]; } @catch (...) { }
     BOOL ok = gOriginalStart(self, cmd, device, refresh, debug, error);
+    @try { [[ABInstaller shared] startEnded]; } @catch (...) { }
     if (ok) {
         @try {
-            [[ABInstaller shared] engineStarted:self seconds:[NSDate timeIntervalSinceReferenceDate] - t];
+            [[ABInstaller shared] engineStarted:self];
         } @catch (...) {
         }
+#ifndef AB_HOST_TEST
+        @try { ABToolsEngine(self, starter); } @catch (...) { }
+#endif
     }
     return ok;
 }
+
+#ifndef AB_HOST_TEST
+// AUREA starts its engine from a method of AureaModel; Swift keeps that object in x20.
+__attribute__((naked, used)) static BOOL StartEntry(id self, SEL cmd, id device, double refresh, BOOL debug, NSError **error) {
+    __asm__("adrp x16, _gStarter@PAGE\n str x20, [x16, _gStarter@PAGEOFF]\n b %0" :: "S"(StartHook));
+}
+#else
+#define StartEntry StartHook
+#endif
 
 static NSString *InspectHook(id self, SEL cmd, NSString *path) {
     @try {
@@ -563,7 +544,7 @@ __attribute__((constructor)) static void AureaBundleInit(void) {
     // Hook only when the methods are exactly what this file expects.
     Method in = c ? class_getInstanceMethod(c, sel_registerName("installPlugin:")) : NULL;
     if (!m || !in || method_getNumberOfArguments(m) != 6 || method_getNumberOfArguments(in) != 3) return;
-    gOriginalStart = (StartIMP)method_setImplementation(m, (IMP)StartHook);
+    gOriginalStart = (StartIMP)method_setImplementation(m, (IMP)StartEntry);
     gOriginalInstall = (PathIMP)method_getImplementation(in);
     Method ins = class_getInstanceMethod(c, sel_registerName("inspectPlugin:"));
     if (!ins || method_getNumberOfArguments(ins) != 3) return;

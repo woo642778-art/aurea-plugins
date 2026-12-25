@@ -22,6 +22,9 @@ dctl = "DEFINE_LUT(L, t.cube)\nDEFINE_UI_PARAMS(g, Gain, DCTLUI_SLIDER_FLOAT, 1.
 cube = "LUT_3D_SIZE 2\n" + "".join(f"{r} {g} {b}\n" for b in (0, 1) for g in (0, 1) for r in (0, 1))
 W = lambda n, d: (out / n).write_bytes(d if isinstance(d, bytes) else d.encode())
 W("one.aureaplugin", zipped(native("n.one")))
+bad = {"id": "n.repair", "name": "x", "params": [{"id": "a", "type": "bool"}, {"id": "b", "type": "bool", "visible_if": {"param": "a", "equals": True}},
+       {"id": "c", "type": "float", "min": 0.1, "max": 2, "visible_if": {"param": "b", "equals": True}}], "presets": [{"id": "p", "set": {"c": 0.1}}]}
+W("repair.aureaplugin", zipped({"plugin.json": json.dumps(bad), "a.frag": "//"}, prefix="top/"))
 W("folder.zip", zipped(native("n.folder"), prefix="folder/"))
 W("dot.zip", zipped(native("n.dot"), prefix="./"))
 W("Effect.fs.aureaplugin", isf)          # AUREA adds the ending when it does not know the type

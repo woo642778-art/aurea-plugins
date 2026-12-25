@@ -3,32 +3,51 @@
 
   * raises the effect registry from 4,096 to 16,384 slots (built-ins plus the
     bundled plugins no longer fit in 4,096),
-  * loads Frameworks/AureaBundle.dylib, which installs the bundled plugins
-    through AUREA's own installer (see loader/),
+  * adds BuiltInPlugins/ with every plugin as a folder, repaired where AUREA's
+    own checks would refuse it (repair.py), with its shaders compiled and its
+    group in AUREA's effect browser (groups.py),
+  * loads Frameworks/AureaBundle.dylib, which hands those folders to AUREA
+    before it reads its plugins, so there is nothing to install (see loader/),
   * lets heavier plugins pass AUREA's test frame (3 s instead of 1 s),
-  * adds BundledPlugins/ with an index and convert.js, which turns ISF, GLSL,
-    Pixel Bender, DCTL and .cube files into plugins on the phone.
+  * adds BundledPlugins/ with convert.js, which turns ISF, GLSL,
+    Pixel Bender, DCTL and .cube files into plugins on the phone,
+  * adds the tools page: the True Motion+ app as a part that loads on demand
+    (truemotion.py) and yt-dlp with a Python for iOS (python_runtime.py).
 
 Purchase, account and licence code is not touched. The result has to be signed
 by the sideloading tool, like any modified IPA.
 
 usage: build_ipa.py --ipa AUREA.ipa --dylib AureaBundle.dylib --out merged.ipa
-                    --zips DIR --ports DIR [DIR ...] [--exclude exclude.txt]
+                    --zips DIR --ports DIR [DIR ...] [--exclude exclude.txt] --cache DIR
+                    --truemotion TRUEMOTION.ipa --python-support DIR --wheels DIR --python python3.14
 
-Installation follows the index: panels and core effects, the packs in PACKS, the
-plugins of --zips, then the rest.
+--cache holds ID/.cache/*.spv as AUREA itself writes them when it loads a plugin
+for the first time. --prepare DIR only writes the plugins as they go into the app;
+let AUREA load those and pass that folder as --cache.
+
+A device without the memory for everything loads from the top of the index: panels
+and core effects, the packs in PACKS, the plugins of --zips, then the rest.
 """
 import argparse
 import hashlib
 import io
 import json
+import plistlib
+import re
 import struct
 import subprocess
 import sys
 import tempfile
 import zipfile
-from concurrent.futures import ThreadPoolExecutor
+import zlib
+from collections import Counter
+from concurrent.futures import ProcessPoolExecutor, ThreadPoolExecutor
 from pathlib import Path
+
+import groups
+import python_runtime
+import repair
+import truemotion
 
 APP = "Payload/Aurea.app/"
 BASE = 0x100000000
@@ -85,6 +104,14 @@ def patch_binary(data):
     return bytes(b)
 
 
+def patch_plist(data):
+    p = plistlib.loads(data)
+    p["CADisableMinimumFrameDurationOnPhone"] = True  # Compose, the interface of True Motion+, refuses to start without it
+    p.setdefault("NSAppleMusicUsageDescription", "음악 보관함에서 프로젝트에 넣을 곡을 고릅니다.")
+    p.setdefault("NSLocalNetworkUsageDescription", "같은 네트워크의 다른 기기와 함께 편집합니다.")
+    return plistlib.dumps(p, fmt=plistlib.FMT_BINARY if data[:6] == b"bplist" else plistlib.FMT_XML)
+
+
 def plugin_id(data):
     with zipfile.ZipFile(io.BytesIO(data)) as z:
         n = min((x for x in z.namelist() if x.split("/")[-1] == "plugin.json"), key=len)
@@ -133,47 +160,179 @@ def collect(zips, ports, exclude):
     return {k: out[k] for k in sorted(out, key=order.get)}, vendor
 
 
+def unpack(data):
+    """The files of a package below its plugin.json."""
+    with zipfile.ZipFile(io.BytesIO(data)) as z:
+        root = min((x for x in z.namelist() if x.split("/")[-1] == "plugin.json"), key=len)[:-len("plugin.json")]
+        return {n[len(root):]: z.read(n) for n in z.namelist() if n.startswith(root) and not n.endswith("/")}
+
+
+def deflated(data):
+    """The smallest raw deflate stream at hand (libdeflate from the "deflate" package, or zlib)."""
+    try:
+        import deflate
+        return bytes(deflate.deflate_compress(data, 12))
+    except ImportError:
+        c = zlib.compressobj(9, zlib.DEFLATED, -15)
+        return c.compress(data) + c.flush()
+
+
+def smaller(png):
+    """The same pixels in a smaller PNG where the pyoxipng package is there."""
+    try:
+        import oxipng
+        return min(png, oxipng.optimize_from_memory(png, level=2), key=len)
+    except ImportError:
+        return png
+
+
+class Ready:
+    """Stands in for zipfile's compressor and gives the stream made before."""
+    def __init__(self, stream):
+        self.stream = stream
+
+    def compress(self, data):
+        return b""
+
+    def flush(self):
+        return self.stream
+
+
+def write(path, entries):
+    """entries: [(ZipInfo, bytes)]; compressed on all cores."""
+    small = [d for i, d in entries if i.compress_type == zipfile.ZIP_DEFLATED]
+    with ProcessPoolExecutor() as ex:
+        streams = ex.map(deflated, small, chunksize=32)
+        original = zipfile._get_compressor
+        zipfile._get_compressor = lambda kind, level=None: Ready(next(streams)) if kind == zipfile.ZIP_DEFLATED else original(kind, level)
+        try:
+            with zipfile.ZipFile(path, "w") as z:
+                for i, d in entries:
+                    z.writestr(i, d)
+        finally:
+            zipfile._get_compressor = original
+
+
+def shorter(glsl):
+    """GLSL without comments, indentation and empty lines; it compiles to the same SPIR-V."""
+    s = re.sub(rb"/\*.*?\*/", b" ", re.sub(rb"//[^\n]*", b"", glsl), flags=re.S)
+    return re.sub(rb"[ \t\r]*\n\s*", b"\n", s).strip() + b"\n"
+
+
+def prepared(data):
+    """manifest, {path: bytes}, notice and whether the manifest was repaired, of a package"""
+    files = unpack(data)
+    m = json.loads(files["plugin.json"].decode("utf-8-sig"))
+    changed = bool(repair.repair(m))
+    files["plugin.json"] = json.dumps(m, ensure_ascii=False, separators=(",", ":")).encode()
+    notice = [files.pop(n).decode("utf-8", "replace").strip() for n in list(files) if re.fullmatch(r"(NOTICE|LICEN[CS]E|CREDITS)(\.txt|\.md)?", n)]
+    if not notice:  # the sources of others stay as they are
+        files.update({n: shorter(d) for n, d in files.items() if n.endswith((".frag", ".comp"))})
+    return m, files, notice, changed
+
+
+def built_in(plugins, cache, tools, add):
+    """Writes every plugin as a folder AUREA loads as it is, repaired where AUREA would refuse it, with its compiled shaders."""
+    index, notices, changed, stamp = [], [], 0, hashlib.sha256()
+    # A picture several plugins (or the tools page) use is stored once; Builtin.m links it into their folders.
+    picture = lambda n, d: n.count("/") < 2 and n.endswith(".png") and len(d) > 20000
+    ready = {pid: prepared(d) for pid, d in plugins.items()}
+    uses = Counter(hashlib.md5(d).hexdigest() for _, f, _, _ in ready.values() for n, d in f.items() if picture(n, d))
+    once = {hashlib.md5(d).hexdigest(): n for n, (d, _) in tools.items() if n.startswith("assets/effects/") and n.endswith(".png")}
+    shared = []
+    for pid, (m, files, notice, repaired) in ready.items():
+        changed += repaired
+        notices += [f"== {pid}\n{n}\n" for n in notice]
+        kb = len(files["plugin.json"]) * 5.5
+        shaders = {f".cache/{f.name}": f.read_bytes() for f in sorted((Path(cache) / pid / ".cache").glob("*.spv"))}
+        if len(shaders) != len(m.get("passes", [])) and "compute" not in m:  # AUREA keeps none for a simulation
+            sys.exit(f"{pid}: no compiled shaders in {cache}")
+        files.update(shaders)
+        kb += sum(map(len, shaders.values()))
+        links = len(shared)
+        for n, d in files.items():
+            key = hashlib.md5(d).hexdigest()
+            if n.endswith(".png"):
+                w, h = struct.unpack(">2I", d[16:24])
+                kb += w * h * 4
+            if ".." in n.split("/") or n.startswith("/"):
+                sys.exit(f"{pid}: bad path {n}")
+            stamp.update(f"{pid}/{n}\0{len(d)}\0".encode() + d)
+            if picture(n, d) and (uses[key] > 1 or key in once):
+                if key not in once:
+                    once[key] = f"SharedPictures/{key}.png"
+                    add(once[key], smaller(d), stored=True)
+                shared.append(f"{pid}\t{n}\t{once[key]}\n")
+            else:
+                add(f"BuiltInPlugins/{pid}/{n}", smaller(d) if n.endswith(".png") else d, stored=n.endswith((".png", ".jpg")))
+        index.append(f"{pid}\t{m['version']}\t{groups.group(m)}\t{int(kb / 1000)}\t{int(len(shared) > links)}\n")
+    add("BuiltInPlugins/index.tsv", stamp.hexdigest()[:16] + "\n" + "".join(index))
+    add("BuiltInPlugins/shared.tsv", "".join(shared))
+    add("BuiltInPlugins/NOTICES.txt", "\n".join(notices))
+    return changed
+
+
 def main():
     ap = argparse.ArgumentParser()
     for a in ("--ipa", "--dylib", "--out", "--zips"):
         ap.add_argument(a, required=True)
     ap.add_argument("--ports", nargs="+", required=True)
     ap.add_argument("--exclude")
+    ap.add_argument("--prepare")
+    for x in ("--cache", "--truemotion", "--python-support", "--wheels", "--python"):
+        ap.add_argument(x, required=True)
     a = ap.parse_args()
     exclude = {x.split("#")[0].strip() for x in open(a.exclude)} - {""} if a.exclude else set()
     plugins, vendor = collect(a.zips, a.ports, exclude)
+    if a.prepare:
+        for pid, d in plugins.items():
+            for n, b in prepared(d)[1].items():
+                f = Path(a.prepare) / pid / n
+                f.parent.mkdir(parents=True, exist_ok=True)
+                f.write_bytes(b)
+        return
     here = Path(__file__).resolve().parent
-    with zipfile.ZipFile(a.ipa) as src, zipfile.ZipFile(a.out, "w", zipfile.ZIP_DEFLATED, compresslevel=6) as dst:
+    tools, modules = python_runtime.parts(a.python_support, a.wheels, a.python)
+    motion = truemotion.parts(a.truemotion, small=True)
+    if tools.keys() & motion.keys():
+        sys.exit("file name clash between the tools")
+    tools.update(motion)
+    tools["PythonApp/downloader.html"] = ((here / "loader/ui/downloader.html").read_bytes(), 0o100644)
+    entries = []
+    with zipfile.ZipFile(a.ipa) as src:
         for i in src.infolist():
             if not i.filename.startswith(APP) or i.filename.startswith(APP + "_CodeSignature/"):
                 continue
             d = src.read(i)
             if i.filename == APP + "Aurea":
                 d = patch_binary(d)
+            if i.filename == APP + "Info.plist":
+                d = patch_plist(d)
+            if i.filename[len(APP):] in tools:
+                sys.exit(f"{i.filename} is already in AUREA")
             z = zipfile.ZipInfo(i.filename, i.date_time)
             z.external_attr = i.external_attr
             z.compress_type = i.compress_type
             z.create_system = i.create_system
-            dst.writestr(z, d)
+            entries.append((z, d))
 
         def add(name, data, mode=0o100644, stored=False):
             z = zipfile.ZipInfo(APP + name, (2024, 1, 1, 0, 0, 0))
             z.external_attr = mode << 16
             z.create_system = 3
             z.compress_type = zipfile.ZIP_STORED if stored else zipfile.ZIP_DEFLATED
-            dst.writestr(z, data)
+            entries.append((z, data.encode() if isinstance(data, str) else data))
 
         add("Frameworks/AureaBundle.dylib", Path(a.dylib).read_bytes(), 0o100755)
-        index = []
-        for pid, d in plugins.items():
-            index.append([pid, f"{pid}.aureaplugin"])
-            add(f"BundledPlugins/{pid}.aureaplugin", d, stored=True)
-        add("BundledPlugins/index.json", json.dumps(index, ensure_ascii=False))
+        for name, (d, mode) in tools.items():
+            add(name, d, mode, stored=name.endswith((".png", ".webp", ".jpg", ".mp4", ".mp3", ".ogg")))
+        changed = built_in(plugins, a.cache, tools, add)
         add("BundledPlugins/convert.js", "".join((here / f"loader/convert/{n}.js").read_text("utf-8") for n in CONVERTER))
         for f in sorted((here / "licences").iterdir()):
             add(f"BundledPlugins/licences/{f.name}", f.read_bytes())
+    write(a.out, entries)
     h = hashlib.sha256(Path(a.out).read_bytes()).hexdigest()
-    print(f"{vendor} vendor + {len(plugins) - vendor} ported plugins; {Path(a.out).stat().st_size / 1e6:.0f} MB; sha256 {h}")
+    print(f"{vendor} vendor + {len(plugins) - vendor} ported plugins ({changed} repaired), {len(tools)} files for the tools page ({modules} Python modules); {Path(a.out).stat().st_size / 1e6:.0f} MB; sha256 {h}")
 
 
 if __name__ == "__main__":

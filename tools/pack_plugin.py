@@ -24,6 +24,9 @@ import sys
 import zipfile
 from pathlib import Path
 
+sys.path.append(str(Path(__file__).resolve().parent / "ipa"))
+from repair import repair  # as regras de visible_if e presets que o app confere (docstring de repair.py)
+
 # 0.4.6 ("plugin sem limites"): os mesmos tetos de engine/include/aurea/plugins/Plugin.hpp.
 MAX_PARAMS = 1024         # "stack" e "audio"
 MAX_SHADER_PARAMS = 252  # "shader": o bloco de uniformes de 4 KB
@@ -672,7 +675,10 @@ def pack(folder, output):
             info = zipfile.ZipInfo(rel, date_time=(2026, 1, 1, 0, 0, 0))   # pacote reprodutível
             info.compress_type = zipfile.ZIP_DEFLATED
             info.external_attr = 0o644 << 16
-            z.writestr(info, (Path(folder) / rel).read_bytes())
+            data = (Path(folder) / rel).read_bytes()
+            if rel == "plugin.json" and repair(m):  # sem isto o app recusa o plugin inteiro
+                data = json.dumps(m, ensure_ascii=False, indent=1).encode("utf-8")
+            z.writestr(info, data)
     if output.stat().st_size > MAX_PACKAGE_BYTES:
         output.unlink()
         raise Invalid("pacote maior que 512 MB")
@@ -689,6 +695,8 @@ def main():
     try:
         if args.check:
             m, files = check(folder)
+            for change in repair(m):
+                raise Invalid(f"o app recusaria este plugin; ao empacotar vira: {change}")
             print(f"ok: {m['id']} {m['version']} ({m['kind']}, {len(files)} arquivos)")
             return 0
         output = Path(args.output) if args.output else folder.with_suffix(".aureaplugin")

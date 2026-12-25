@@ -21,6 +21,10 @@ NSString *ABTestConvert(NSString *json) {
 - (NSString *)bundlePath { return [NSString stringWithUTF8String:getenv("APP")]; }
 @end
 
+@implementation NSProcessInfo (Host)
+- (unsigned long long)physicalMemory { return strtoull(getenv("MEMORY") ?: "8000000000", NULL, 10); }
+@end
+
 @implementation UIColor
 + (UIColor *)colorWithRed:(CGFloat)r green:(CGFloat)g blue:(CGFloat)b alpha:(CGFloat)a { return [[self new] autorelease]; }
 + (UIColor *)whiteColor { return [[self new] autorelease]; }
@@ -84,7 +88,7 @@ static NSString *Docs(void) { return [[NSSearchPathForDirectoriesInDomains(NSDoc
 @implementation AureaEngine
 - (BOOL)startWithDevice:(id)d refreshRate:(double)r debug:(BOOL)b error:(NSError **)e {
     if (r != 120.0 || !b) { printf("BAD ARGS\n"); exit(9); }
-    if (getenv("SLOW")) sleep(9);
+    if (getenv("DIE")) _exit(42);
     return YES;
 }
 - (BOOL)pluginsSafeMode { return getenv("SAFE") != NULL; }
@@ -128,7 +132,7 @@ int main(void) {
     @autoreleasepool {
         NSError *e = nil;
         if (![[AureaEngine new] startWithDevice:nil refreshRate:120.0 debug:YES error:&e]) return 1;
-        [[NSRunLoop currentRunLoop] runUntilDate:[NSDate dateWithTimeIntervalSinceNow:0.6]];
+        [[NSRunLoop currentRunLoop] runUntilDate:[NSDate dateWithTimeIntervalSinceNow:getenv("PICK") ? 0.6 : 1.5]];
         if (getenv("PICK")) {
             NSString *f = [NSString stringWithUTF8String:getenv("PICK")];
             id eng = [AureaEngine new];

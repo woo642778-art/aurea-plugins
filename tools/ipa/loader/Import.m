@@ -332,27 +332,60 @@ static void ABNeighbours(ABItem *it, NSString *text, NSMutableDictionary *files,
 }
 
 // Returns the path of a package for AUREA, or nil with *error (nil error: not a plugin at all).
+// The plugin.json in a folder, changed where AUREA would refuse the plugin for it; nil when it is fine as it is.
+static NSString *ABRepairedManifest(NSString *folder) {
+    NSString *text = ABText([NSData dataWithContentsOfFile:[folder stringByAppendingPathComponent:@"plugin.json"]]);
+    if (!text) return nil;
+    NSMutableDictionary *c = [NSMutableDictionary dictionary];
+    [c setObject:text forKey:@"repair"];
+    NSData *j = [NSJSONSerialization dataWithJSONObject:c options:0 error:NULL];
+    NSString *a = j ? ABRunConverter([[[NSString alloc] initWithBytes:[j bytes] length:[j length] encoding:NSUTF8StringEncoding] autorelease]) : nil;
+    NSDictionary *r = a ? [NSJSONSerialization JSONObjectWithData:[a dataUsingEncoding:NSUTF8StringEncoding] options:0 error:NULL] : nil;
+    NSString *m = [r isKindOfClass:[NSDictionary class]] ? [r objectForKey:@"manifest"] : nil;
+    return [m isKindOfClass:[NSString class]] && [m length] ? m : nil;
+}
+
+static NSString *ABPackFolder(NSString *path, NSString *manifest) {
+    NSFileManager *fm = [NSFileManager defaultManager];
+    NSString *out = [ABNewFolder() stringByAppendingPathComponent:@"plugin.aureaplugin"];
+    NSMutableArray *names = [NSMutableArray array], *datas = [NSMutableArray array];
+    NSArray *all = [fm subpathsAtPath:path];
+    for (NSUInteger i = 0; i < [all count]; i++) {
+        NSString *n = [all objectAtIndex:i];
+        BOOL dir = NO;
+        if (ABHidden(n) || ![fm fileExistsAtPath:ABJoin(path, n) isDirectory:&dir] || dir) continue;
+        NSData *d = manifest && [n isEqualToString:@"plugin.json"] ? [manifest dataUsingEncoding:NSUTF8StringEncoding] : [NSData dataWithContentsOfFile:ABJoin(path, n)];
+        if (!d) continue;
+        [names addObject:n];
+        [datas addObject:d];
+    }
+    return ABZip(out, names, datas) ? out : nil;
+}
+
+// A package AUREA reads by itself: the path of a repaired copy, or nil when nothing had to change.
+static NSString *ABRepaired(NSString *path) {
+    NSFileManager *fm = [NSFileManager defaultManager];
+    NSString *dir = ABNewFolder(), *root = dir, *out = nil;
+    if (!ABUnzip(path, dir)) {
+        if (![fm fileExistsAtPath:[dir stringByAppendingPathComponent:@"plugin.json"]]) {
+            NSArray *in = [fm contentsOfDirectoryAtPath:dir error:NULL];
+            if ([in count]) root = [dir stringByAppendingPathComponent:[in objectAtIndex:0]];
+        }
+        NSString *m = ABRepairedManifest(root);
+        if (m) out = ABPackFolder(root, m);
+    }
+    [fm removeItemAtPath:dir error:NULL];
+    return out;
+}
+
 static NSString *ABPrepare(ABItem *it, NSMutableArray *taken, NSString **error) {
     NSString *path = ABJoin(it->root, it->name);
     *error = it->kind == kBroken ? it->name : nil;
     if (it->kind == kBroken) return nil;
-    if (it->kind == kNative) return path;
+    if (it->kind == kNative) return ABRepaired(path) ?: path;
     NSString *out = [ABNewFolder() stringByAppendingPathComponent:@"plugin.aureaplugin"];
     NSMutableArray *names = [NSMutableArray array], *datas = [NSMutableArray array];
-    NSFileManager *fm = [NSFileManager defaultManager];
-    if (it->kind == kUnpacked) {
-        NSArray *all = [fm subpathsAtPath:path];
-        for (NSUInteger i = 0; i < [all count]; i++) {
-            NSString *n = [all objectAtIndex:i];
-            BOOL dir = NO;
-            if (ABHidden(n) || ![fm fileExistsAtPath:ABJoin(path, n) isDirectory:&dir] || dir) continue;
-            NSData *d = [NSData dataWithContentsOfFile:ABJoin(path, n)];
-            if (!d) continue;
-            [names addObject:n];
-            [datas addObject:d];
-        }
-        return ABZip(out, names, datas) ? out : nil;
-    }
+    if (it->kind == kUnpacked) return ABPackFolder(path, ABRepairedManifest(path));
     NSMutableDictionary *c = [NSMutableDictionary dictionary], *files = [NSMutableDictionary dictionary], *images = [NSMutableDictionary dictionary];
     NSString *text = @"";
     if (it->kind == kShader) {
@@ -435,7 +468,10 @@ static void ABRead(ABPick *r, NSString *path) {
     r->taken = [[NSMutableArray alloc] init];
     if (n < 8) return;
     if (ABDirectory(d, &at) >= 0) {
-        if (ABIsPackage(d)) return;
+        if (ABIsPackage(d)) {
+            r->path = [ABRepaired(path) retain];
+            return;
+        }
         NSString *dir = ABNewFolder();
         NSMutableArray *items = [NSMutableArray array];
         err = ABUnzip(path, dir);

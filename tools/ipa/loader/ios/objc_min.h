@@ -1,4 +1,5 @@
 // Minimal Objective-C runtime and Foundation declarations for arm64 iOS.
+#define AB_OBJC_MIN
 typedef struct objc_class *Class;
 typedef struct objc_object { Class isa; } *id;
 typedef struct objc_selector *SEL;
@@ -38,6 +39,7 @@ __attribute__((objc_root_class)) @interface NSObject { Class isa; }
 - (void)dealloc;
 - (NSString *)description;
 - (BOOL)isKindOfClass:(Class)c;
+- (BOOL)isEqual:(id)o;
 - (BOOL)respondsToSelector:(SEL)s;
 + (void)cancelPreviousPerformRequestsWithTarget:(id)t selector:(SEL)s object:(id)o;
 - (void)performSelector:(SEL)s withObject:(id)o afterDelay:(NSTimeInterval)d;
@@ -64,6 +66,7 @@ __attribute__((objc_root_class)) @interface NSObject { Class isa; }
 - (NSData *)dataUsingEncoding:(NSUInteger)e;
 - (const char *)UTF8String;
 - (NSInteger)compare:(NSString *)s;
+- (int)intValue;
 - (NSString *)stringByAppendingPathComponent:(NSString *)s;
 - (BOOL)writeToFile:(NSString *)p atomically:(BOOL)a encoding:(NSUInteger)e error:(NSError **)r;
 @end
@@ -97,6 +100,7 @@ __attribute__((objc_root_class)) @interface NSObject { Class isa; }
 + (id)dictionary;
 + (id)dictionaryWithDictionary:(NSDictionary *)d;
 - (void)setObject:(id)o forKey:(id)k;
+- (void)removeObjectForKey:(id)k;
 @end
 @interface NSNumber : NSObject
 + (NSNumber *)numberWithInt:(int)i;
@@ -127,6 +131,10 @@ __attribute__((objc_root_class)) @interface NSObject { Class isa; }
 @interface NSUserDefaults : NSObject
 + (NSUserDefaults *)standardUserDefaults;
 - (id)objectForKey:(NSString *)k;
+@end
+@interface NSProcessInfo : NSObject
++ (NSProcessInfo *)processInfo;
+- (unsigned long long)physicalMemory;
 @end
 @interface NSBundle : NSObject
 + (NSBundle *)mainBundle;
