@@ -1,0 +1,190 @@
+# iOS unsigned IPA build for the AbsentMotion-based editor (batches 11-12).
+#
+# LOCAL FILE ONLY -- do not push as-is. The Muse GitHub App granted to
+# this repository does not have the `workflows` permission, so any push
+# that creates or updates a file under .github/workflows/ is rejected
+# by GitHub ("refusing to allow a GitHub App to create or update
+# workflow ... without `workflows` permission"). The repository owner
+# adds this file manually as .github/workflows/editor-ios.yml; see
+# editor/docs/IPA.md for the exact procedure. Until then this copy in
+# editor/ci/ is the source of truth and is excluded from push batches.
+#
+# What it does: clones AbsentMotion v5.7.1 (Apache-2.0), applies host
+# patches 0001-0008 in order, stages the compat catalog assets
+# (catalog-index.json + catalog.zip into shared/assets/aurea/), builds
+# Skia for iphoneos arm64 (cached), then builds the app unsigned via
+# upstream ios/build.sh, which writes ios/build/AbsentMotion.ipa.
+# Signing is left to sideloading (AltStore/SideStore/Sideloadly).
+name: editor-ios-ipa
+
+on:
+  workflow_dispatch:
+    inputs:
+      configuration:
+        description: "Xcode configuration"
+        type: choice
+        options: [Release, Debug]
+        default: Release
+      catalog_pack_url:
+        description: "Optional URL of a prebuilt catalog.zip (else built from editor/converted or regenerated)"
+        type: string
+        default: ""
+
+permissions:
+  contents: read
+
+jobs:
+  ios-ipa:
+    # Upstream iOS uses recent SDK features (see ios/SPIKE.md); if the
+    # runner's Xcode is too old the app build step fails first -- bump
+    # the runner image rather than patching upstream.
+    runs-on: macos-15
+    timeout-minutes: 240
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Clone AbsentMotion v5.7.1
+        run: |
+          git clone --branch v5.7.1 --depth 1 \
+            https://github.com/Comett1225/AbsentMotion.git upstream
+          cd upstream
+          git submodule update --init --recursive || \
+            echo "::warning::submodule init incomplete (FFamp relative URL?)"
+
+      - name: Apply host patches 0001-0008
+        run: |
+          cd upstream
+          for patch in ../editor/host/patches/*.patch; do
+            echo "== $patch"
+            git apply --check "$patch"
+            git apply "$patch"
+          done
+          git diff --stat
+
+      - name: Stage compat catalog assets
+        env:
+          CATALOG_PACK_URL: ${{ inputs.catalog_pack_url }}
+        run: |
+          mkdir -p upstream/shared/assets/aurea
+          if [ -n "$CATALOG_PACK_URL" ]; then
+            curl -fL "$CATALOG_PACK_URL" -o upstream/shared/assets/aurea/catalog.zip
+            cp editor/catalog/catalog-index.json upstream/shared/assets/aurea/
+          else
+            count=$(ls editor/converted/*.json 2>/dev/null | wc -l | tr -d ' ')
+            if [ "$count" -lt 2000 ]; then
+              echo "::warning::editor/converted not in repo ($count files); regenerating base catalog. ML metadata / reintroduced effects need the restored archive step in editor/docs/IPA.md."
+              python3 editor/tools/convert.py --catalog --root "$PWD" editor/converted
+            fi
+            python3 editor/tools/build_catalog.py \
+              --pack upstream/shared/assets/aurea/catalog.zip --check
+            cp editor/catalog/catalog-index.json upstream/shared/assets/aurea/
+          fi
+          ls -lh upstream/shared/assets/aurea/
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+
+      - name: Cache Skia iphoneos build
+        id: skia-cache
+        uses: actions/cache@v4
+        with:
+          path: upstream/third_party/skia/out/ios-arm64
+          key: skia-ios-arm64-95ee33d7ec7791ab9c071675710a14fe6408ae4f-v1
+
+      - name: Build Skia for iphoneos
+        if: steps.skia-cache.outputs.cache-hit != 'true'
+        run: |
+          cd upstream
+          SKIA=third_party/skia
+          COMMIT=95ee33d7ec7791ab9c071675710a14fe6408ae4f
+          if [ ! -d "$SKIA" ]; then
+            git init -q "$SKIA"
+            git -C "$SKIA" remote add origin https://skia.googlesource.com/skia
+            git -C "$SKIA" fetch -q --depth 1 origin "$COMMIT"
+            git -C "$SKIA" checkout -q FETCH_HEAD
+          fi
+          python3 tools/skia_sync.py "$SKIA"
+          for p in tools/skia-patches/*.patch; do
+            git -C "$SKIA" apply --check "$GITHUB_WORKSPACE/upstream/$p" 2>/dev/null && \
+              git -C "$SKIA" apply "$GITHUB_WORKSPACE/upstream/$p" || true
+          done
+          GN="$(tools/build_gn.sh | tail -n 1)"
+          mkdir -p "$SKIA/out/ios-arm64"
+          cat > "$SKIA/out/ios-arm64/args.gn" <<'ARGS'
+          target_os = "ios"
+          target_cpu = "arm64"
+          ios_use_simulator = false
+          ios_min_target = "17.0"
+          skia_ios_use_signing = false
+          is_official_build = true
+          is_debug = false
+          is_component_build = false
+          skia_enable_ganesh = true
+          skia_enable_graphite = true
+          skia_use_metal = true
+          skia_use_gl = false
+          skia_use_vulkan = false
+          skia_use_dawn = false
+          skia_enable_tools = false
+          skia_enable_pdf = false
+          skia_use_dng_sdk = false
+          skia_use_piex = false
+          skia_use_libavif = false
+          skia_use_libjxl_decode = false
+          skia_use_perfetto = false
+          skia_enable_skottie = false
+          skia_use_icu = true
+          skia_use_harfbuzz = true
+          skia_enable_skshaper = true
+          skia_enable_skparagraph = true
+          skia_use_system_expat = false
+          skia_use_system_freetype2 = false
+          skia_use_system_harfbuzz = false
+          skia_use_system_icu = false
+          skia_use_system_libjpeg_turbo = false
+          skia_use_system_libpng = false
+          skia_use_system_libwebp = false
+          skia_use_system_zlib = false
+          skia_use_partition_alloc = false
+          ARGS
+          "$GN" gen "$SKIA/out/ios-arm64" --root="$SKIA"
+          ninja -C "$SKIA/out/ios-arm64" -j4 \
+            libskia.a libskshaper.a libskparagraph.a libskunicode_icu.a \
+            libskunicode_core.a pathops libskcms.a libharfbuzz.a libicu.a \
+            libpng.a libjpeg.a libwebp.a libwuffs.a libzlib.a libexpat.a \
+            libfreetype2.a
+
+      - name: Build unsigned IPA (iphoneos)
+        env:
+          CONFIGURATION: ${{ inputs.configuration }}
+        run: |
+          cd upstream
+          brew list ninja >/dev/null 2>&1 || brew install ninja
+          brew list cmake >/dev/null 2>&1 || brew install cmake
+          AM_UNSIGNED=1 \
+          AM_SKIA_LIBS="$PWD/third_party/skia/out/ios-arm64" \
+            sh ios/build.sh iphoneos "$CONFIGURATION"
+          ls -lh ios/build/AbsentMotion.ipa
+
+      - name: Verify IPA contents
+        run: |
+          IPA=upstream/ios/build/AbsentMotion.ipa
+          unzip -l "$IPA" | grep -E "Payload/[^/]+\.app/Info.plist" 
+          unzip -l "$IPA" | grep "assets/aurea/catalog-index.json"
+          unzip -l "$IPA" | grep "assets/aurea/catalog.zip"
+          if unzip -l "$IPA" | grep -q "_CodeSignature"; then
+            echo "::error::IPA is signed; expected unsigned for sideloading"
+            exit 1
+          fi
+          shasum -a 256 "$IPA" | tee upstream/ios/build/AbsentMotion.ipa.sha256
+
+      - name: Upload unsigned IPA
+        uses: actions/upload-artifact@v4
+        with:
+          name: editor-unsigned-ipa
+          path: |
+            upstream/ios/build/AbsentMotion.ipa
+            upstream/ios/build/AbsentMotion.ipa.sha256
+          if-no-files-found: error
