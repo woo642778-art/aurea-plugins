@@ -1,0 +1,299 @@
+diff --git a/shared/cpp/color_lut.h b/shared/cpp/color_lut.h
+new file mode 100644
+index 0000000..9360d23
+--- /dev/null
++++ b/shared/cpp/color_lut.h
+@@ -0,0 +1,123 @@
++#pragma once
++
++// Added 2026-12-27 (aurea-plugins editor, batch 10 colour/LUT).
++// AbsentMotion is Apache-2.0; LICENSE/NOTICE are preserved and this
++// file is an addition by the aurea-plugins editor project.
++//
++// Colour-space contract (editor/docs/COLOR_SPACE.md): converted
++// compat shaders assume linear premultiplied input; the host surface
++// is sRGB premultiplied. Definitions declare x-compat.colorSpace
++// ("linear" default, "srgb" when the source manifest said so). A
++// chain containing a linear effect is meant to render on an
++// RGBA_F16 linear surface: sRGB -> linear on entry, F16 pass
++// buffers, tonemap shoulder then linear -> sRGB on exit. The
++// surface switch itself lives in engine.cpp and is not in this
++// patch; the conversion maths below is the shared implementation
++// that switch (and the offline HDR measurement model) uses.
++//
++// Curve/gradient LUTs: a curve parameter value is JSON
++// [[x, y], ...], a gradient [[pos, "#RRGGBBAA"], ...]. The host
++// builds a 256x2 LUT (row 0 value/colour, row 1 gradient alpha in
++// R) and binds it as the <param>_lut child, clamp-to-edge, sampled
++// in normalized coordinates. The converter embeds the default
++// points' LUT as an <image>, so binding works before any edit;
++// editing regenerates the image. LUT texels are data: no colour
++// conversion is applied to them.
++//
++// Package textures: x-compat.textures.<name> wrap
++// (repeat/clamp/mirror), colorSpace (data/srgb) and mipmap are
++// honoured when binding the embedded image.
++
++#include <algorithm>
++#include <cmath>
++#include <cstdint>
++#include <string>
++#include <utility>
++#include <vector>
++
++namespace am::color_lut {
++
++inline float SrgbToLinear(float c) {
++    return c <= 0.04045f ? c / 12.92f
++                         : std::pow((c + 0.055f) / 1.055f, 2.4f);
++}
++inline float LinearToSrgb(float c) {
++    c = std::max(c, 0.0f);
++    return c <= 0.0031308f ? c * 12.92f
++                           : 1.055f * std::pow(c, 1.0f / 2.4f) - 0.055f;
++}
++// Highlight shoulder: identity at and below 1, asymptotic to 1.5
++// above it, so additive flare energy rolls off instead of clipping
++// at the sRGB encode. Not a substitute for sane defaults on effects
++// whose whole frame is above 1 (see flare-elements batch notes).
++inline float TonemapShoulder(float x) {
++    if (x <= 1.0f) return x;
++    return 1.0f + 0.5f * (1.0f - std::exp(-(x - 1.0f) / 1.5f));
++}
++
++struct TextureMeta {
++    std::string wrap = "repeat";       // repeat | clamp | mirror
++    std::string colorSpace = "data";   // data | srgb
++    bool mipmap = false;
++};
++
++// Build the 256x2 RGBA LUT rows for curve points (x, y in 0..1,
++// piecewise linear, clamped outside the end points).
++inline std::vector<uint8_t> CurveLut(
++        std::vector<std::pair<float, float>> points) {
++    if (points.empty()) points = {{0, 0}, {1, 1}};
++    std::sort(points.begin(), points.end());
++    std::vector<uint8_t> rgba(256 * 2 * 4, 255);
++    for (int i = 0; i < 256; i++) {
++        const float t = i / 255.0f;
++        float v = points.back().second;
++        if (t <= points.front().first) v = points.front().second;
++        else for (size_t k = 1; k < points.size(); k++) {
++            if (t > points[k].first) continue;
++            const auto [x0, y0] = points[k - 1];
++            const auto [x1, y1] = points[k];
++            v = x1 == x0 ? y1 : y0 + (y1 - y0) * (t - x0) / (x1 - x0);
++            break;
++        }
++        const auto g = (uint8_t)std::clamp(std::lround(v * 255), 0L, 255L);
++        rgba[i * 4] = rgba[i * 4 + 1] = rgba[i * 4 + 2] = g;
++    }
++    return rgba;
++}
++
++// Gradient stops: (position, RRGGBBAA packed). Row 0 holds RGB with
++// alpha 255 (straight colour survives premultiplied decode), row 1
++// holds the stop alpha in R.
++inline std::vector<uint8_t> GradientLut(
++        std::vector<std::pair<float, uint32_t>> stops) {
++    if (stops.empty()) stops = {{0, 0x00000000}, {1, 0xFFFFFFFF}};
++    std::sort(stops.begin(), stops.end());
++    auto channel = [](uint32_t c, int shift) {
++        return (float)((c >> shift) & 0xFF);
++    };
++    std::vector<uint8_t> rgba(256 * 2 * 4, 255);
++    for (int i = 0; i < 256; i++) {
++        const float t = i / 255.0f;
++        uint32_t a = stops.front().second, b = stops.back().second;
++        float f = t <= stops.front().first ? 0.0f : 1.0f;
++        for (size_t k = 1; k < stops.size(); k++) {
++            if (t > stops[k].first) continue;
++            a = stops[k - 1].second; b = stops[k].second;
++            const float x0 = stops[k - 1].first, x1 = stops[k].first;
++            f = x1 == x0 ? 1.0f : (t - x0) / (x1 - x0);
++            break;
++        }
++        for (int ch = 0; ch < 3; ch++) {
++            const int shift = 24 - ch * 8;
++            rgba[i * 4 + ch] = (uint8_t)std::lround(
++                channel(a, shift) + (channel(b, shift) - channel(a, shift)) * f);
++        }
++        const auto alpha = (uint8_t)std::lround(
++            channel(a, 0) + (channel(b, 0) - channel(a, 0)) * f);
++        uint8_t* row1 = &rgba[(256 + i) * 4];
++        row1[0] = row1[1] = row1[2] = alpha;
++    }
++    return rgba;
++}
++
++}  // namespace am::color_lut
+diff --git a/shared/cpp/effects.cpp b/shared/cpp/effects.cpp
+index 87858aa..f9ea755 100644
+--- a/shared/cpp/effects.cpp
++++ b/shared/cpp/effects.cpp
+@@ -2,6 +2,7 @@
+ #include "audio_spectrum.h"  // Added 2026-12-27 (batch 8 audio)
+ #include "depth.h"
+ 
++#include "color_lut.h"
+ #include "particles.h"
+ #include "pieces3d.h"
+ #include "scene_binding.h"
+@@ -2233,6 +2234,40 @@ std::string EffectRuntime::load(const std::string& xml) {
+             at = comma + 1;
+         }
+     }
++    // Batch 10 (colour/LUT): declared colour space, per-texture
++    // wrap/colorSpace/mipmap, and curve/gradient LUT children.
++    // See color_lut.h and editor/docs/COLOR_SPACE.md.
++    if (const char* cs = root->attr("colorSpace")) d.colorSpace = cs;
++    if (const char* meta = root->attr("textureMeta")) {
++        std::string list = meta;
++        for (size_t at = 0; at <= list.size();) {
++            const size_t comma = list.find(',', at);
++            const std::string item = list.substr(at, comma == std::string::npos ? comma : comma - at);
++            std::string parts[4];
++            size_t p = 0;
++            for (int k = 0; k < 4; k++) {
++                const size_t colon = item.find(':', p);
++                parts[k] = item.substr(p, colon == std::string::npos ? colon : colon - p);
++                p = colon == std::string::npos ? item.size() : colon + 1;
++            }
++            if (!parts[0].empty())
++                d.textureMeta[parts[0]] = {parts[1].empty() ? "repeat" : parts[1],
++                                           parts[2].empty() ? "data" : parts[2],
++                                           parts[3] == "1"};
++            if (comma == std::string::npos) break;
++            at = comma + 1;
++        }
++    }
++    if (const char* luts = root->attr("luts")) {
++        std::string list = luts;
++        for (size_t at = 0; at <= list.size();) {
++            const size_t comma = list.find(',', at);
++            const std::string name = list.substr(at, comma == std::string::npos ? comma : comma - at);
++            if (!name.empty()) d.lutNames.push_back(name);
++            if (comma == std::string::npos) break;
++            at = comma + 1;
++        }
++    }
+     if (const char* layers = root->attr("layerInputs")) {
+         std::string list = layers;
+         for (size_t at = 0; at <= list.size();) {
+@@ -2272,6 +2307,7 @@ std::string EffectRuntime::load(const std::string& xml) {
+         std::vector<std::string> inputs = {"image", "backdrop", "aurea_history", "aurea_audio_spectrum", "aurea_depth_map"};
+         inputs.insert(inputs.end(), d.layerInputs.begin(), d.layerInputs.end());
+         inputs.insert(inputs.end(), d.textureNames.begin(), d.textureNames.end());
++        inputs.insert(inputs.end(), d.lutNames.begin(), d.lutNames.end());
+         // ML passes (batch 2): <mlpass> children declare a model node
+         // whose target shader passes may sample like any external input.
+         // Parsing/validation only here; execution is async with a
+@@ -2402,7 +2438,8 @@ std::string EffectRuntime::load(const std::string& xml) {
+         // Pass targets stay strict: they may not reuse any input name.
+         const auto fresh = [&](const char* s, bool image = false) {
+             const bool ownTexture = image && s &&
+-                std::find(d.textureNames.begin(), d.textureNames.end(), s) != d.textureNames.end();
++                (std::find(d.textureNames.begin(), d.textureNames.end(), s) != d.textureNames.end() ||
++                 std::find(d.lutNames.begin(), d.lutNames.end(), s) != d.lutNames.end());
+             return s && std::isalpha((unsigned char)*s) && std::strlen(s) <= 32 &&
+                    std::all_of(s, s + std::strlen(s), [](char c) { return std::isalnum((unsigned char)c) || c == '_'; }) &&
+                    !d.images.count(s) && (ownTexture || std::find(inputs.begin(), inputs.end(), s) == inputs.end());
+@@ -2785,7 +2822,28 @@ sk_sp<SkImageFilter> EffectRuntime::staged(const Definition& d, const LayerEffec
+                 if (!image) image = picture->second;
+                 if (!image || image->width() <= 0 || image->height() <= 0) continue;
+                 const SkMatrix unit = SkMatrix::Scale(1.0f / image->width(), 1.0f / image->height());
+-                b.child(child.name) = image->makeShader(SkTileMode::kRepeat, SkTileMode::kRepeat, linear, &unit);
++                // Batch 10: LUT children clamp and sample normalized
++                // coordinates; package textures honour declared wrap/mipmap.
++                const std::string imageName(child.name);
++                const bool isLut = std::find(d.lutNames.begin(), d.lutNames.end(),
++                                             imageName) != d.lutNames.end();
++                if (isLut) {
++                    const SkMatrix norm = SkMatrix::Scale(1.0f / image->width(),
++                                                          1.0f / image->height());
++                    b.child(child.name) = image->makeShader(
++                        SkTileMode::kClamp, SkTileMode::kClamp, linear, &norm);
++                } else {
++                    const auto meta = d.textureMeta.find(imageName);
++                    const std::string wrap = meta != d.textureMeta.end()
++                        ? meta->second.wrap : "repeat";
++                    const SkTileMode tile = wrap == "clamp" ? SkTileMode::kClamp
++                        : wrap == "mirror" ? SkTileMode::kMirror : SkTileMode::kRepeat;
++                    const SkSamplingOptions sampling(
++                        SkFilterMode::kLinear,
++                        meta != d.textureMeta.end() && meta->second.mipmap
++                            ? SkMipmapMode::kLinear : SkMipmapMode::kNone);
++                    b.child(child.name) = image->makeShader(tile, tile, sampling, &unit);
++                }
+                 continue;
+             }
+             const auto mapped = mapping.find(name);
+diff --git a/shared/cpp/effects.h b/shared/cpp/effects.h
+index 594073c..cb6a8cc 100644
+--- a/shared/cpp/effects.h
++++ b/shared/cpp/effects.h
+@@ -1,4 +1,5 @@
+ #pragma once
++#include "color_lut.h"  // batch 10: TextureMeta in Definition
+ 
+ // Modified 2026-12-27 (aurea-plugins editor host extension): compat pass graph,
+ // layer inputs, history cache. Batch 5 (time direction) adds the deterministic
+@@ -158,6 +159,12 @@ private:
+         bool audio = false;
+         std::vector<std::string> layerInputs;
+         std::vector<std::string> textureNames;
++        // Batch 10 (colour/LUT, see color_lut.h): declared colour
++        // space ("linear" default / "srgb"), per-texture sampling
++        // metadata, and curve/gradient LUT child names.
++        std::string colorSpace = "linear";
++        std::map<std::string, color_lut::TextureMeta> textureMeta;
++        std::vector<std::string> lutNames;
+         std::map<std::string, std::string> paramKinds;
+         std::map<std::string, std::string> paramUnits;
+         std::vector<MlPass> mlPasses;
+diff --git a/shared/kotlin/app/absentmotion/effects/EffectDefinition.kt b/shared/kotlin/app/absentmotion/effects/EffectDefinition.kt
+index d3c0a44..24193c1 100644
+--- a/shared/kotlin/app/absentmotion/effects/EffectDefinition.kt
++++ b/shared/kotlin/app/absentmotion/effects/EffectDefinition.kt
+@@ -206,6 +206,12 @@ data class EffectDefinition(
+     val textureNames: List<String> = emptyList(),
+     // Scene binding (3D batch): depth channel declaration; camera/light/
+     // null uniforms need no declaration, the host fills them by name.
++    // Batch 10 (colour/LUT): declared colour space, texture sampling
++    // metadata ("name:wrap:colorSpace:mipmap") and LUT child names,
++    // forwarded to the C++ runtime; see color_lut.h.
++    val colorSpace: String = "linear",
++    val textureMeta: List<String> = emptyList(),
++    val lutNames: List<String> = emptyList(),
+     val sceneDepth: Boolean = false,
+     val depthInput: String = "",
+     val depthNear: Float = 1f,
+@@ -290,6 +296,9 @@ data class EffectDefinition(
+         if (timeSelf.isNotEmpty()) "timeSelf" to timeSelf.joinToString(",") else null,
+         if (usesAudio) "audio" to "true" else null,
+         if (textureNames.isNotEmpty()) "textures" to textureNames.joinToString(",") else null,
++        if (compat) "colorSpace" to colorSpace else null,
++        if (textureMeta.isNotEmpty()) "textureMeta" to textureMeta.joinToString(",") else null,
++        if (lutNames.isNotEmpty()) "luts" to lutNames.joinToString(",") else null,
+         if (sceneDepth) "sceneDepth" to "true" else null,
+         if (sceneDepth && depthInput.isNotEmpty()) "depthInput" to depthInput else null,
+         if (sceneDepth) "depthNear" to depthNear.toString() else null,
+@@ -479,6 +488,18 @@ data class EffectDefinition(
+                 textureNames = compat?.optJSONObject("textures")?.keys()?.asSequence()?.toList().orEmpty(),
+                 elementGroups = elementGroups, mlPasses = mlPasses,
+                 simulation = simulation,
++                colorSpace = compat?.optString("colorSpace", "linear") ?: "linear",
++                textureMeta = compat?.optJSONObject("textures")?.let { o ->
++                    o.keys().asSequence().map { name ->
++                        val m = o.optJSONObject(name)
++                        "$name:${m?.optString("wrap", "repeat") ?: "repeat"}" +
++                            ":${m?.optString("colorSpace", "data") ?: "data"}" +
++                            ":${if (m?.optBoolean("mipmap") == true) 1 else 0}"
++                    }.toList()
++                }.orEmpty(),
++                lutNames = compat?.optJSONArray("luts")?.let { a ->
++                    List(a.length()) { a.getJSONObject(it).getString("image") }
++                }.orEmpty(),
+                 sceneDepth = compat?.optBoolean("sceneDepth") ?: false,
+                 depthInput = compat?.optString("depthInput").orEmpty(),
+                 depthNear = compat?.optDouble("depthNear", 1.0)?.toFloat() ?: 1f,

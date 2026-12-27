@@ -1,0 +1,887 @@
+diff --git a/shared/cpp/effects.cpp b/shared/cpp/effects.cpp
+index b2b6343..b207523 100644
+--- a/shared/cpp/effects.cpp
++++ b/shared/cpp/effects.cpp
+@@ -58,6 +58,9 @@ namespace am {
+ // resolution/tiling planner, async frame cache, fallback binding.
+ // Modified 2026-12-27 (aurea-plugins editor, 3D batch): scene binding
+ // uniforms (camera/light/null) and depth channel; see scene_binding.h.
++// Modified 2026-12-27 (aurea-plugins editor, batch 6 particle/compute):
++// simulation declaration parsing, checkpointed deterministic
++// resimulation, aurea_sim_* state-buffer uniforms; see simulation.h.
+ namespace {
+ 
+ const char* const kLift = "absent.backdrop";
+@@ -2302,6 +2305,63 @@ std::string EffectRuntime::load(const std::string& xml) {
+                 d.mlPasses.push_back(std::move(pass));
+             }
+         }
++        // Simulation declaration (batch 6): <simulation> + <simbuffer> +
++        // <simcompute> children from x-compat.simulation. Buffers bind
++        // as uniform arrays (aurea_sim_<name>), not shader children, so
++        // they do not join `inputs`. Validation is simulation.h's.
++        if (d.compat) {
++            const auto splitNames = [](const char* list) {
++                std::vector<std::string> names;
++                if (!list) return names;
++                std::string rest = list;
++                for (size_t at = 0; at <= rest.size();) {
++                    const size_t comma = rest.find(',', at);
++                    const std::string name = rest.substr(
++                        at, comma == std::string::npos ? comma : comma - at);
++                    if (!name.empty()) names.push_back(name);
++                    if (comma == std::string::npos) break;
++                    at = comma + 1;
++                }
++                return names;
++            };
++            for (const auto& c : root->children) {
++                if (c->name == "simulation") {
++                    if (const char* v = c->attr("tier")) d.simulation.tier = v;
++                    if (const char* v = c->attr("kind")) d.simulation.kind = v;
++                    if (const char* v = c->attr("resim")) d.simulation.resim = v;
++                    if (const char* v = c->attr("checkpointInterval"))
++                        d.simulation.checkpointInterval = std::atoi(v);
++                    if (const char* v = c->attr("stepsPerFrame"))
++                        d.simulation.stepsPerFrame = std::atoi(v);
++                    if (const char* v = c->attr("resetOnParameterChange"))
++                        d.simulation.resetOnParameterChange =
++                            std::string(v) == "true";
++                    if (const char* v = c->attr("deterministic"))
++                        d.simulation.deterministic = std::string(v) == "true";
++                } else if (c->name == "simbuffer") {
++                    simulation::BufferDecl buffer;
++                    if (const char* v = c->attr("name")) buffer.name = v;
++                    if (const char* v = c->attr("count")) buffer.count = std::atoi(v);
++                    d.simulation.buffers.push_back(std::move(buffer));
++                } else if (c->name == "simcompute") {
++                    simulation::ComputePassDecl pass;
++                    if (const char* v = c->attr("shader")) pass.shader = v;
++                    if (const char* v = c->attr("workgroupSize"))
++                        pass.workgroupSize = std::atoi(v);
++                    if (const char* v = c->attr("elements"))
++                        pass.elements = std::atoi(v);
++                    pass.reads = splitNames(c->attr("reads"));
++                    pass.writes = splitNames(c->attr("writes"));
++                    d.simulation.passes.push_back(std::move(pass));
++                }
++            }
++            if (!d.simulation.kind.empty()) {
++                std::string simError;
++                if (!simulation::Validate(d.simulation, &simError))
++                    return "shader error: bad simulation declaration: " + simError;
++                if (d.simulation.stateful()) d.timed = true;
++            }
++        }
+         const auto reads = [&](const SkRuntimeEffect& shader) {
+             for (const auto& child : shader.children()) {
+                 const std::string name(child.name);
+@@ -2521,6 +2581,10 @@ bool EffectRuntime::behind(const Layer& layer) const {
+     });
+ }
+ 
++void EffectRuntime::setSimBackend(SimBackend backend) {
++    fSimBackend = std::move(backend);
++}
++
+ void EffectRuntime::setMlBackend(MlBackend backend) {
+     std::lock_guard<std::mutex> lock(fMl->lock);
+     fMl->backend = std::move(backend);
+@@ -2547,6 +2611,7 @@ void EffectRuntime::forgetHeld(bool caches) {
+     }
+     fTimeCache.clear();
+     fTimeOrder.clear();
++    fSimCheckpoints.Clear();
+     if (!caches) return;
+     {
+         std::lock_guard<std::mutex> lock(PaletteLock());
+@@ -2890,6 +2955,11 @@ sk_sp<SkImageFilter> EffectRuntime::chain(const Scene& scene, const Layer& layer
+             // ML pass availability for <target>_available_f (batch 2):
+             // 1 only on a frame-cache hit; filled before staged() runs.
+             std::map<std::string, float> mlAvailable;
++            // Simulation state for aurea_sim_* uniforms (batch 6),
++            // filled before staged() runs; empty = analytic fallback
++            // (aurea_sim_valid_f = 0).
++            std::optional<simulation::State> simState;
++            float simDt = 0;
+             // Scene binding values, built on first use (3D batch).
+             std::optional<scene_binding::Binding> sceneBinding;
+             const auto binding = [&]() -> const scene_binding::Binding& {
+@@ -2969,6 +3039,22 @@ sk_sp<SkImageFilter> EffectRuntime::chain(const Scene& scene, const Layer& layer
+                     }
+                     else if (automatic && sv == "u_fps") put({30.0f});
+                     else if (automatic && sv == "u_frame") put({seconds * 30.0f});
++                    else if (automatic && sv.rfind("aurea_sim_", 0) == 0) {
++                        // State-buffer uniforms (batch 6, simulation.h):
++                        // aurea_sim_valid_f/_frame/_dt scalars and
++                        // aurea_sim_<buffer>[count] float4 arrays.
++                        if (sv == "aurea_sim_valid_f")
++                            put({simState && simState->valid() ? 1.0f : 0.0f});
++                        else if (sv == "aurea_sim_frame")
++                            put({simState ? (float)simState->frame : 0.0f});
++                        else if (sv == "aurea_sim_dt")
++                            put({simDt});
++                        else if (simState) {
++                            const auto hit = simState->buffers.find(
++                                std::string(sv.substr(10)));
++                            if (hit != simState->buffers.end()) putVec(hit->second);
++                        }
++                    }
+                     else if (automatic && sv.size() > 12 && sv.substr(sv.size() - 12) == "_available_f") {
+                         // ML result present for this frame (batch 2);
+                         // shaders keep their classical path at 0.
+@@ -3030,7 +3116,7 @@ sk_sp<SkImageFilter> EffectRuntime::chain(const Scene& scene, const Layer& layer
+                 }
+             };
+             const auto fill = [&](SkRuntimeShaderBuilder& b, float s) { fillCommon(b, s); };
+-            if (!d->passes.empty() || !d->images.empty() || !d->repeat.empty() || !d->when.empty() || !d->mlPasses.empty()) {
++            if (!d->passes.empty() || !d->images.empty() || !d->repeat.empty() || !d->when.empty() || !d->mlPasses.empty() || d->simulation.stateful()) {
+                 flushColor();
+                 // Batch 5 time-cache state for this effect, filled below.
+                 bool timeHistory = false, timeStopAfter = false;
+@@ -3244,6 +3330,93 @@ sk_sp<SkImageFilter> EffectRuntime::chain(const Scene& scene, const Layer& layer
+                             ? SkImageFilters::Image(result, SkSamplingOptions(SkFilterMode::kLinear))
+                             : BlankFilter();
+                     }
++                    // Simulation state (batch 6, simulation.h):
++                    // deterministic resimulation from the nearest
++                    // checkpoint. Sequential playback steps one frame;
++                    // a scrub jump replays from a checkpoint or the
++                    // reset state, so the state at a frame does not
++                    // depend on the path taken to reach it. Parameter
++                    // values are read at the target frame (keyframed
++                    // emitter motion during replay is the documented
++                    // approximation; the hash still invalidates
++                    // checkpoints across edits unless the declaration
++                    // opts out). Loop duration wraps the frame, as the
++                    // original compute shader's mod(t, loopT) does.
++                    if (d->simulation.stateful()) {
++                        const int fps = scene.fps > 0 ? scene.fps : 30;
++                        int64_t frame = std::llround(
++                            (timeMs - layer.startTime) * fps / 1000.0);
++                        if (frame < 0) frame = 0;
++                        const float loop = Value(e, defaults, "loopDuration", 0, t, 0);
++                        if (loop > 0.5f) {
++                            const int64_t loopFrames = std::max<int64_t>(
++                                1, std::llround(loop * fps));
++                            frame %= loopFrames;
++                        }
++                        const uint64_t hash = TimeParamHash(layer, (int)k, t, area);
++                        simulation::BodyParams body;
++                        body.count = (int)std::lround(
++                            Value(e, defaults, "bodyCount", 0, t, 16));
++                        body.seed = Value(e, defaults, "seed", 0, t, 11);
++                        body.gravity = Value(e, defaults, "gravity", 0, t, 1350);
++                        body.gravityAngle = Value(e, defaults, "gravityAngle", 0, t, 180) *
++                                            3.14159265358979f / 180.0f;
++                        body.gravityScale = Value(e, defaults, "gravityScale", 0, t, 1);
++                        body.ground = Value(e, defaults, "groundLevel", 0, t, 88) * 0.01f;
++                        body.restitution = Value(e, defaults, "bounciness", 0, t, 0.58f);
++                        body.friction = Value(e, defaults, "friction", 0, t, 0.45f);
++                        body.density = Value(e, defaults, "density", 0, t, 1);
++                        body.linearDamping = Value(e, defaults, "ntLinearDamping", 0, t, 0);
++                        body.angularDamping = Value(e, defaults, "ntAngularDamping", 0, t, 0);
++                        body.bodySize = Value(e, defaults, "bodySize", 0, t, 54);
++                        body.sizeRandom = Value(e, defaults, "sizeRandom", 0, t, 55);
++                        body.spawnX = Value(e, defaults, "spawnPoint", 0, t, 0.5f);
++                        body.spawnY = Value(e, defaults, "spawnPoint", 1, t, 0.14f);
++                        body.spawnWidth = Value(e, defaults, "spawnWidth", 0, t, 620);
++                        body.velocity = Value(e, defaults, "velocityMagnitude", 0, t, 210);
++                        body.velocityDirection =
++                            Value(e, defaults, "velocityDirection", 0, t, 115) *
++                            3.14159265358979f / 180.0f;
++                        body.velocitySpread = Value(e, defaults, "velocitySpread", 0, t, 190);
++                        body.angularVelocity = Value(e, defaults, "angularVelocity", 0, t, 150);
++                        body.spawnStagger = Value(e, defaults, "spawnStagger", 0, t, 0.06f);
++                        body.timeDivider = Value(e, defaults, "ntTimeDivider", 0, t, 1);
++                        const simulation::State* checkpoint = fSimCheckpoints.Nearest(
++                            layer.id, (int)k, frame, hash,
++                            d->simulation.resetOnParameterChange);
++                        const simulation::Plan plan = simulation::PlanResim(
++                            frame, checkpoint ? checkpoint->frame : -1);
++                        simulation::State state = plan.reset || !checkpoint
++                            ? simulation::ResetBodies(d->simulation, body, hash)
++                            : *checkpoint;
++                        if (plan.reset && plan.fromFrame > 1) {
++                            // Truncated span: replay starts at the cap
++                            // from a reset state (Plan::truncated).
++                            state.frame = plan.fromFrame - 1;
++                        }
++                        const float dt = 1.0f / fps;
++                        simDt = dt / std::max(d->simulation.stepsPerFrame, 1);
++                        for (int64_t n = plan.fromFrame; n <= frame; n++) {
++                            for (int step = 0; step < d->simulation.stepsPerFrame; step++) {
++                                const float at = (n - 1 + (float)(step + 1) /
++                                                  d->simulation.stepsPerFrame) * dt;
++                                if (!fSimBackend ||
++                                    !fSimBackend(d->simulation, body, state, simDt, at))
++                                    simulation::StepBodies(state, body, simDt, at);
++                            }
++                            state.frame = n;
++                            state.hash = hash;
++                            if (n % d->simulation.checkpointInterval == 0)
++                                fSimCheckpoints.Put(layer.id, (int)k, state,
++                                                    d->simulation.checkpointInterval);
++                        }
++                        if (frame == 0) {
++                            state.frame = 0;
++                            fSimCheckpoints.Put(layer.id, (int)k, state,
++                                                d->simulation.checkpointInterval);
++                        }
++                        simState = std::move(state);
++                    }
+                 }
+                 f = staged(*d, e, t, f, (int)k <= lastWrap ? wrapReach : reach, graphBounds, fill, externals);
+                 f = SkImageFilters::Crop(kept(k), f);
+diff --git a/shared/cpp/effects.h b/shared/cpp/effects.h
+index 802b977..594073c 100644
+--- a/shared/cpp/effects.h
++++ b/shared/cpp/effects.h
+@@ -7,8 +7,12 @@
+ // time cache: declared timeAccess offsets, (layer, effect, frame, parameter
+ // hash) keys, frame(-1) re-render and feedback checkpoints. See
+ // editor/batches/time-cache.md in aurea-plugins. Apache-2.0; NOTICE preserved.
++// Modified 2026-12-27 (aurea-plugins editor, batch 6 particle/compute):
++// simulation declaration, state-buffer checkpoints, deterministic
++// resimulation; see simulation.h and editor/batches/particle-compute.md.
+ 
+ #include "scene.h"
++#include "simulation.h"
+ #include "include/core/SkMatrix.h"
+ #include "include/core/SkRect.h"
+ #include "include/effects/SkRuntimeEffect.h"
+@@ -69,8 +73,18 @@ struct MlResult {
+ // Return true and fill `result` on success. Called off the render thread.
+ using MlBackend = std::function<bool(const MlRequest&, MlResult*)>;
+ 
++// Compute backend for declared simulation passes (batch 6): step the
++// state buffers by one substep. Return true when handled; false (or no
++// backend registered) runs the CPU reference step in simulation.h.
++// A Metal compute backend registers here on iOS with the same
++// buffers/reads/writes contract the declaration carries.
++using SimBackend = std::function<bool(const simulation::Decl&,
++                                      const simulation::BodyParams&,
++                                      simulation::State&, float dt, float time)>;
++
+ class EffectRuntime {
+ public:
++    void setSimBackend(SimBackend backend);
+     // Register (or clear, with nullptr) the ML inference backend and the
+     // resolution policy: preview caps inference size per MlPass, export
+     // uses the export cap / full size. Default: no backend, preview.
+@@ -153,6 +167,9 @@ private:
+         std::string depthInput;
+         float depthNear = 1;
+         float depthFar = 10000;
++        // Simulation declaration (batch 6): state buffers / feedback /
++        // analytic tier from x-compat.simulation; see simulation.h.
++        simulation::Decl simulation;
+     };
+     const Definition* find(const std::string& id) const;
+     int liftAt(const Layer& layer) const;
+@@ -213,6 +230,10 @@ private:
+         std::set<std::string> pending;
+     };
+     std::shared_ptr<MlState> fMl = std::make_shared<MlState>();
++    // Simulation checkpoints + optional compute backend (batch 6).
++    // Cleared with the other caches in forgetHeld().
++    mutable simulation::Checkpoints fSimCheckpoints;
++    SimBackend fSimBackend;
+ };
+ 
+ }
+diff --git a/shared/cpp/simulation.h b/shared/cpp/simulation.h
+new file mode 100644
+index 0000000..eb29709
+--- /dev/null
++++ b/shared/cpp/simulation.h
+@@ -0,0 +1,450 @@
++#pragma once
++
++// Added 2026-12-27 (aurea-plugins editor, batch 6 particle/compute):
++// state-buffer / feedback / deterministic resimulation interface for
++// compat (converted AUREA) particle and compute effects. AbsentMotion
++// is Apache-2.0; this file is an addition under the same licence.
++// Design and the per-effect inventory: editor/batches/
++// particle-compute.md in aurea-plugins.
++//
++// Why this exists: in AUREA only one catalogue effect (Newton) could
++// declare compute passes and state buffers, capped at a 2048-instruction
++// compute shader with no loops; every other particle system was a
++// closed-form fragment evaluation plus, for six of them, a history
++// trail blend. The new host removes that ceiling by declaring the
++// simulation in x-compat.simulation and letting the host own the state:
++//
++//   kind "state-buffer"    buffers below are allocated by the host,
++//                          stepped deterministically, checkpointed, and
++//                          bound to shaders as uniform arrays
++//                          aurea_sim_<name>[count] (float4 each) plus
++//                          aurea_sim_valid_f / _frame / _dt. Shaders
++//                          gate on aurea_sim_valid_f and keep their
++//                          analytic fallback at 0, so a missing backend
++//                          is exact, never a black frame.
++//   kind "feedback-texture" self-output accumulation; the ping-pong
++//                          slot is a pure function of the frame number
++//                          (FeedbackSlot), never of render order, and
++//                          checkpoints follow batch 5 semantics.
++//   kind "analytic*"       closed-form evaluation, no state allocated;
++//                          the declaration still records determinism and
++//                          the upgrade path (birth-time sampling).
++//
++// Deterministic resimulation contract: the state at frame T is a pure
++// function of (declaration, parameter hash, seed, T). Sequential
++// playback steps from the previous frame; a scrub jump re-simulates
++// from the nearest checkpoint at or before T (checkpoint frames are
++// evicted last), or from the reset state when no checkpoint validates.
++// A parameter edit changes the hash and invalidates checkpoints unless
++// the declaration sets resetOnParameterChange=false (Newton), in which
++// case sequential playback may continue from the old state but scrub
++// determinism is only guaranteed within one hash. One request
++// re-simulates at most kMaxResimFrames frames; beyond that the
++// simulation restarts at the cap (documented approximation, surfaced
++// in Plan::truncated).
++//
++// Compute execution: a backend may register for the declared compute
++// passes (Metal compute on iOS is the intended one; it receives the
++// same buffers/reads/writes contract). Until one registers, the CPU
++// reference step below runs the rigid-body buffer layout Newton
++// declares (bodies/spin/aux/force): spawn, gravity, damping, ground
++// and wall bounce, pair collision impulse with positional correction,
++// spin. It deliberately does not reproduce every force in the
++// original .comp shaders (magnetism, joints, buoyancy); those remain
++// backend work and are listed as such in particle-compute.md. The
++// step order is fixed and single-threaded, so results are bit-stable
++// across scrub paths on one platform.
++
++#include <algorithm>
++#include <cmath>
++#include <cstdint>
++#include <map>
++#include <string>
++#include <tuple>
++#include <vector>
++
++namespace am {
++namespace simulation {
++
++constexpr int kMaxBuffers = 8;
++constexpr int kMaxBufferCount = 256;   // uniform-array binding cap
++constexpr int kMaxComputePasses = 16;
++constexpr int64_t kMaxResimFrames = 900;
++constexpr size_t kMaxCheckpoints = 256;
++
++struct BufferDecl {
++    std::string name;
++    int count = 0;
++    int components = 4;
++};
++
++struct ComputePassDecl {
++    std::string shader;
++    int workgroupSize = 1;
++    int elements = 0;
++    std::vector<std::string> reads, writes;
++};
++
++struct Decl {
++    std::string tier, kind;
++    bool deterministic = true;
++    std::string resim;  // "checkpoint" | "closed-form"
++    int checkpointInterval = 15;
++    int stepsPerFrame = 1;
++    bool resetOnParameterChange = true;
++    std::vector<BufferDecl> buffers;
++    std::vector<ComputePassDecl> passes;
++    bool stateful() const { return kind == "state-buffer" && !buffers.empty(); }
++};
++
++inline bool ValidName(const std::string& s) {
++    if (s.empty() || s.size() > 32) return false;
++    if (!((s[0] >= 'a' && s[0] <= 'z') || (s[0] >= 'A' && s[0] <= 'Z'))) return false;
++    return std::all_of(s.begin(), s.end(), [](char c) {
++        return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') ||
++               (c >= '0' && c <= '9') || c == '_';
++    });
++}
++
++inline bool Validate(const Decl& d, std::string* error) {
++    const auto fail = [&](const char* why) {
++        if (error) *error = why;
++        return false;
++    };
++    if ((int)d.buffers.size() > kMaxBuffers) return fail("too many sim buffers");
++    if ((int)d.passes.size() > kMaxComputePasses) return fail("too many sim compute passes");
++    if (d.checkpointInterval < 1 || d.checkpointInterval > 240) return fail("bad checkpoint interval");
++    if (d.stepsPerFrame < 1 || d.stepsPerFrame > 64) return fail("bad steps per frame");
++    std::vector<std::string> names;
++    for (const BufferDecl& b : d.buffers) {
++        if (!ValidName(b.name)) return fail("bad sim buffer name");
++        if (b.count < 1 || b.count > kMaxBufferCount) return fail("bad sim buffer count");
++        if (b.components != 4) return fail("sim buffers are float4");
++        if (std::find(names.begin(), names.end(), b.name) != names.end())
++            return fail("duplicate sim buffer");
++        names.push_back(b.name);
++    }
++    for (const ComputePassDecl& p : d.passes) {
++        if (p.workgroupSize < 1 || p.workgroupSize > 1024) return fail("bad workgroup size");
++        if (p.elements < 0 || p.elements > 65536) return fail("bad compute elements");
++        for (const std::string& n : p.reads)
++            if (std::find(names.begin(), names.end(), n) == names.end())
++                return fail("compute pass reads undeclared buffer");
++        for (const std::string& n : p.writes)
++            if (std::find(names.begin(), names.end(), n) == names.end())
++                return fail("compute pass writes undeclared buffer");
++    }
++    if (d.kind == "state-buffer" && d.buffers.empty())
++        return fail("state-buffer simulation declares no buffers");
++    return true;
++}
++
++// One simulation state: frame it represents, parameter hash it was
++// produced under, and float4 buffers by name (count * 4 floats each).
++struct State {
++    int64_t frame = -1;
++    uint64_t hash = 0;
++    std::map<std::string, std::vector<float>> buffers;
++    bool valid() const { return frame >= 0 && !buffers.empty(); }
++};
++
++struct Plan {
++    int64_t fromFrame = 0;  // first frame to (re)simulate
++    int64_t frames = 0;     // frames to step, including the target
++    bool reset = true;      // start from the reset state, not a checkpoint
++    bool truncated = false; // span cap hit: restart at the cap
++};
++
++// Where a request for `target` starts. `checkpointFrame` is the nearest
++// validated checkpoint frame <= target, or -1. Frame 0 is the reset
++// state itself, so a target of 0 needs no stepping.
++inline Plan PlanResim(int64_t target, int64_t checkpointFrame) {
++    Plan plan;
++    if (target <= 0) {
++        plan.fromFrame = 0;
++        plan.frames = 0;
++        plan.reset = true;
++        return plan;
++    }
++    if (checkpointFrame >= 0 && checkpointFrame <= target) {
++        plan.fromFrame = checkpointFrame + 1;
++        plan.reset = false;
++    } else {
++        plan.fromFrame = 1;
++        plan.reset = true;
++    }
++    if (target - plan.fromFrame + 1 > kMaxResimFrames) {
++        plan.fromFrame = target - kMaxResimFrames + 1;
++        plan.reset = true;
++        plan.truncated = true;
++    }
++    plan.frames = target - plan.fromFrame + 1;
++    if (plan.frames < 0) plan.frames = 0;
++    return plan;
++}
++
++// Feedback ping-pong slot: pure function of frame, so scrubbing to a
++// frame always reads the slot sequential playback would have written.
++inline int FeedbackSlot(int64_t frame) {
++    return (int)(((frame % 2) + 2) % 2);
++}
++
++// Checkpoint store keyed by (layer id, effect index, frame, hash).
++// Checkpoint-interval frames are evicted last, mirroring batch 5.
++class Checkpoints {
++public:
++    void Put(int64_t layer, int effect, const State& state, int interval) {
++        if (!state.valid()) return;
++        const Key key{layer, effect, state.frame, state.hash};
++        if (!fEntries.count(key)) fOrder.push_back(key);
++        fEntries[key] = Entry{state, interval};
++        while (fEntries.size() > kMaxCheckpoints) {
++            auto it = std::find_if(fOrder.begin(), fOrder.end(), [&](const Key& k) {
++                const auto e = fEntries.find(k);
++                return e == fEntries.end() || e->second.interval <= 1 ||
++                       std::get<2>(k) % e->second.interval != 0;
++            });
++            if (it == fOrder.end()) it = fOrder.begin();
++            fEntries.erase(*it);
++            fOrder.erase(it);
++        }
++    }
++    // Nearest state at or before `target` for this layer/effect.
++    // requireHash=false implements resetOnParameterChange=false for
++    // sequential playback (see header contract).
++    const State* Nearest(int64_t layer, int effect, int64_t target,
++                         uint64_t hash, bool requireHash) const {
++        const State* best = nullptr;
++        for (const auto& [key, entry] : fEntries) {
++            const auto& [lid, ei, fr, hh] = key;
++            if (lid != layer || ei != effect || fr > target) continue;
++            if (requireHash && hh != hash) continue;
++            if (!best || fr > best->frame) best = &entry.state;
++        }
++        return best;
++    }
++    void Clear() {
++        fEntries.clear();
++        fOrder.clear();
++    }
++    size_t size() const { return fEntries.size(); }
++
++private:
++    using Key = std::tuple<int64_t, int, int64_t, uint64_t>;
++    struct Entry {
++        State state;
++        int interval = 15;
++    };
++    std::map<Key, Entry> fEntries;
++    std::vector<Key> fOrder;
++};
++
++// --- CPU reference step for the rigid-body buffer layout -------------
++// Units match Newton's compute shaders: y in 0..1, x in 0..1.7778
++// (1080px = 1 unit), velocities in units/sec.
++//   bodies: pos.xy vel.xy | spin: rot omega squash alpha
++//   aux:    radius kind shape seedv | force: radius kind alpha invMass
++struct BodyParams {
++    int count = 16;
++    float seed = 11;
++    float gravity = 1350;        // px/s^2, converted by /1080 in step
++    float gravityAngle = 3.14159265f;  // radians, 180deg = down
++    float gravityScale = 1;
++    float ground = 0.88f;        // y of the floor, units
++    float restitution = 0.58f;
++    float friction = 0.45f;
++    float density = 1;
++    float linearDamping = 0;     // percent-ish, as in the .comp shader
++    float angularDamping = 0;
++    float bodySize = 54;         // px
++    float sizeRandom = 55;       // percent
++    float spawnX = 0.5f, spawnY = 0.14f;  // 0..1 layer space
++    float spawnWidth = 620;      // px
++    float velocity = 210;        // px/s
++    float velocityDirection = 2.007f;  // radians
++    float velocitySpread = 190;  // px/s
++    float angularVelocity = 150; // deg/s
++    float spawnStagger = 0.06f;  // sec per body
++    float timeDivider = 1;
++};
++
++inline float Hash01(float n, float seed) {
++    const float x = n * 0.7548776662f + seed * 0.1731f;
++    return x - std::floor(x);
++}
++
++inline float Finite(float v, float fallback) {
++    return std::isfinite(v) ? v : fallback;
++}
++
++// Reset state (frame 0): deterministic spawn, zero spin alpha until a
++// body's stagger delay passes (alpha is raised in Step).
++inline State ResetBodies(const Decl& decl, const BodyParams& p, uint64_t hash) {
++    State state;
++    state.frame = 0;
++    state.hash = hash;
++    const int count = std::clamp(p.count, 0, kMaxBufferCount);
++    for (const BufferDecl& b : decl.buffers)
++        state.buffers[b.name].assign((size_t)b.count * 4, 0.0f);
++    auto& bodies = state.buffers["bodies"];
++    auto& spin = state.buffers["spin"];
++    auto& aux = state.buffers["aux"];
++    auto& force = state.buffers["force"];
++    const float n = std::max((float)count, 1.0f);
++    for (int i = 0; i < count; i++) {
++        const float fi = (float)i;
++        const float h1 = Hash01(fi * 1.37f + 0.7f, p.seed);
++        const float h2 = Hash01(fi * 2.91f + 4.1f, p.seed);
++        const float h3 = Hash01(fi * 3.7f + 1.3f, p.seed);
++        const float h4 = Hash01(fi * 5.3f + 2.9f, p.seed);
++        const float frac = n > 1 ? fi / (n - 1) : 0.5f;
++        const float x = p.spawnX * 1.7778f +
++                        ((frac - 0.5f) * p.spawnWidth +
++                         (h1 - 0.5f) * p.spawnWidth * 0.16f) / 1080.0f;
++        const float y = p.spawnY +
++                        ((h2 - 0.5f) * 150.0f -
++                         std::floor(std::fmod(fi, 3.0f)) * p.bodySize * 0.9f) / 1080.0f;
++        const float rad = std::max(p.bodySize * 0.5f *
++                                       (1.0f + (h3 - 0.5f) * p.sizeRandom * 0.01f) *
++                                       (0.82f + p.density * 0.10f),
++                                   4.0f) / 1080.0f;
++        const float vx = (std::sin(p.velocityDirection) * p.velocity +
++                          (h1 - 0.5f) * p.velocitySpread) / 1080.0f;
++        const float vy = (-std::cos(p.velocityDirection) * p.velocity +
++                          (h4 - 0.5f) * p.velocitySpread) / 1080.0f;
++        if ((size_t)(i * 4 + 3) < bodies.size()) {
++            bodies[i * 4 + 0] = x; bodies[i * 4 + 1] = y;
++            bodies[i * 4 + 2] = vx; bodies[i * 4 + 3] = vy;
++        }
++        if ((size_t)(i * 4 + 3) < spin.size()) {
++            spin[i * 4 + 0] = h4 * 6.2831853f;
++            spin[i * 4 + 1] = p.angularVelocity * 0.0174533f *
++                              (0.4f + Hash01(fi * 9.7f + 1.1f, p.seed) * 1.2f) *
++                              (h1 >= 0.49f ? 1.0f : -1.0f);
++            spin[i * 4 + 2] = 0;
++            spin[i * 4 + 3] = 0;  // alpha, raised after stagger
++        }
++        if ((size_t)(i * 4 + 3) < aux.size()) {
++            aux[i * 4 + 0] = rad; aux[i * 4 + 1] = 0;
++            aux[i * 4 + 2] = std::floor(h4 * 2.99f); aux[i * 4 + 3] = h1;
++        }
++        if ((size_t)(i * 4 + 3) < force.size()) {
++            const float invM = 1.0f / std::max(p.density * rad * rad * 900.0f, 0.05f);
++            force[i * 4 + 0] = rad; force[i * 4 + 1] = 0;
++            force[i * 4 + 2] = 0; force[i * 4 + 3] = invM;
++        }
++    }
++    return state;
++}
++
++// Advance one substep of dt seconds at simulation time `time`
++// (seconds since reset; stagger alpha is a function of it).
++inline void StepBodies(State& state, const BodyParams& p, float dt, float time) {
++    auto bodiesIt = state.buffers.find("bodies");
++    auto spinIt = state.buffers.find("spin");
++    auto auxIt = state.buffers.find("aux");
++    auto forceIt = state.buffers.find("force");
++    if (bodiesIt == state.buffers.end() || spinIt == state.buffers.end() ||
++        auxIt == state.buffers.end() || forceIt == state.buffers.end())
++        return;
++    std::vector<float>& bodies = bodiesIt->second;
++    std::vector<float>& spin = spinIt->second;
++    std::vector<float>& aux = auxIt->second;
++    std::vector<float>& force = forceIt->second;
++    const int count = std::clamp(p.count, 0, (int)(bodies.size() / 4));
++    dt = std::clamp(Finite(dt, 1.0f / 30.0f), 0.0001f, 0.05f) /
++         std::max(Finite(p.timeDivider, 1.0f), 0.1f);
++    const float ax = std::sin(p.gravityAngle) * p.gravity * p.gravityScale / 1080.0f;
++    const float ay = -std::cos(p.gravityAngle) * p.gravity * p.gravityScale / 1080.0f;
++    const float damp = std::exp(-p.linearDamping * 0.016f * dt);
++    const float angDamp = std::exp(-p.angularDamping * 0.022f * dt);
++    for (int i = 0; i < count; i++) {
++        float& x = bodies[i * 4 + 0];
++        float& y = bodies[i * 4 + 1];
++        float& vx = bodies[i * 4 + 2];
++        float& vy = bodies[i * 4 + 3];
++        const float rad = aux[i * 4 + 0];
++        const float delay = i * p.spawnStagger;
++        float alpha = std::clamp((time - delay) / 0.12f, 0.0f, 1.0f);
++        alpha = alpha * alpha * (3 - 2 * alpha);
++        spin[i * 4 + 3] = alpha;
++        force[i * 4 + 2] = alpha;
++        if (time <= delay) continue;  // held at spawn until its stagger
++        vx = (vx + ax * dt) * damp;
++        vy = (vy + ay * dt) * damp;
++        x += vx * dt;
++        y += vy * dt;
++        spin[i * 4 + 1] *= angDamp;
++        spin[i * 4 + 0] += spin[i * 4 + 1] * dt;
++        spin[i * 4 + 2] *= std::exp(-9.0f * dt);
++        const float rest = std::clamp(p.restitution, 0.0f, 0.98f);
++        const float fric = std::clamp(p.friction, 0.0f, 1.0f);
++        if (y > p.ground - rad) {
++            const float impact = vy;
++            y = p.ground - rad;
++            if (impact > 0.055f && rest > 0.03f) {
++                vy = -impact * rest;
++                vx *= 1.0f - fric * 0.35f;
++                spin[i * 4 + 2] = std::clamp(impact * 1.2f, 0.0f, 1.0f) * 0.5f;
++            } else {
++                vy = 0;
++                vx *= std::exp(-fric * 7.0f * dt);
++                const float roll = vx / std::max(rad, 0.004f);
++                spin[i * 4 + 1] += (roll - spin[i * 4 + 1]) *
++                                   std::clamp(fric * 9.0f * dt, 0.0f, 1.0f);
++                if (std::fabs(vx) < 0.004f) vx = 0;
++            }
++        }
++        if (x < rad) { x = rad; if (vx < 0) vx = -vx * rest; }
++        if (x > 1.7778f - rad) { x = 1.7778f - rad; if (vx > 0) vx = -vx * rest; }
++        x = Finite(x, 0.8889f); y = Finite(y, 0.5f);
++        vx = Finite(vx, 0); vy = Finite(vy, 0);
++    }
++    // Pair collisions: fixed i<j order, impulse + positional split by
++    // inverse mass, mirroring collide.comp's snapshot semantics.
++    for (int i = 0; i < count; i++) {
++        if (spin[i * 4 + 3] < 0.35f) continue;
++        for (int j = i + 1; j < count; j++) {
++            if (spin[j * 4 + 3] < 0.35f) continue;
++            const float ri = aux[i * 4 + 0], rj = aux[j * 4 + 0];
++            const float minDist = (ri + rj) * 0.94f;
++            float dx = bodies[i * 4 + 0] - bodies[j * 4 + 0];
++            float dy = bodies[i * 4 + 1] - bodies[j * 4 + 1];
++            const float dist2 = dx * dx + dy * dy;
++            if (dist2 >= minDist * minDist || dist2 < 1e-10f) continue;
++            const float dist = std::sqrt(dist2);
++            dx /= dist; dy /= dist;
++            const float invI = force[i * 4 + 3], invJ = force[j * 4 + 3];
++            const float invSum = invI + invJ;
++            if (invSum < 0.0001f) continue;
++            const float push = (minDist - dist) * 0.82f;
++            bodies[i * 4 + 0] += dx * push * (invI / invSum);
++            bodies[i * 4 + 1] += dy * push * (invI / invSum);
++            bodies[j * 4 + 0] -= dx * push * (invJ / invSum);
++            bodies[j * 4 + 1] -= dy * push * (invJ / invSum);
++            const float rvx = bodies[i * 4 + 2] - bodies[j * 4 + 2];
++            const float rvy = bodies[i * 4 + 3] - bodies[j * 4 + 3];
++            const float vn = rvx * dx + rvy * dy;
++            if (vn >= 0) continue;
++            const float rest = vn < -0.09f ? std::clamp(p.restitution, 0.0f, 0.95f) : 0.0f;
++            const float impulse = -(1.0f + rest) * vn / invSum;
++            bodies[i * 4 + 2] += dx * impulse * invI;
++            bodies[i * 4 + 3] += dy * impulse * invI;
++            bodies[j * 4 + 2] -= dx * impulse * invJ;
++            bodies[j * 4 + 3] -= dy * impulse * invJ;
++            const float tx = -dy, ty = dx;
++            const float vt = rvx * tx + rvy * ty;
++            float jt = -vt / invSum * std::clamp(p.friction, 0.0f, 1.0f);
++            jt = std::clamp(jt, -std::fabs(impulse) * 0.6f, std::fabs(impulse) * 0.6f);
++            bodies[i * 4 + 2] += tx * jt * invI;
++            bodies[i * 4 + 3] += ty * jt * invI;
++            bodies[j * 4 + 2] -= tx * jt * invJ;
++            bodies[j * 4 + 3] -= ty * jt * invJ;
++            spin[i * 4 + 1] += jt * invI / std::max(ri, 0.004f) * 0.45f;
++            spin[j * 4 + 1] -= jt * invJ / std::max(rj, 0.004f) * 0.45f;
++        }
++    }
++}
++
++}  // namespace simulation
++}  // namespace am
+diff --git a/shared/kotlin/app/absentmotion/effects/EffectDefinition.kt b/shared/kotlin/app/absentmotion/effects/EffectDefinition.kt
+index f4dff11..d3c0a44 100644
+--- a/shared/kotlin/app/absentmotion/effects/EffectDefinition.kt
++++ b/shared/kotlin/app/absentmotion/effects/EffectDefinition.kt
+@@ -5,6 +5,9 @@ package app.absentmotion.effects
+ // Modified 2026-12-27 (aurea-plugins editor, batch 2 AI): x-compat.ml pass
+ // declarations parsed and forwarded to the C++ runtime as <mlpass>.
+ // Modified 2026-12-27 (aurea-plugins editor, 3D batch): scene-depth metadata.
++// Modified 2026-12-27 (aurea-plugins editor, batch 6 particle/compute):
++// x-compat.simulation declarations parsed and forwarded to the C++
++// runtime as <simulation>/<simbuffer>/<simcompute>.
+ 
+ import app.absentmotion.model.Keyframe
+ import app.absentmotion.model.XmlNode
+@@ -138,6 +141,28 @@ data class MlPass(
+     val keyParams: List<String> = emptyList(),
+ )
+ 
++// Simulation declaration from x-compat.simulation (batch 6). Kinds:
++// "state-buffer" (host allocates buffers, steps deterministically with
++// checkpoints, binds aurea_sim_<name> uniform arrays; shaders gate on
++// aurea_sim_valid_f and keep their analytic fallback at 0),
++// "feedback-texture" (self-output accumulation, batch 5 checkpoints),
++// and analytic tiers (closed-form, no state allocated). The contract
++// lives in shared/cpp/simulation.h; inventory in
++// editor/batches/particle-compute.md.
++data class SimBuffer(val name: String, val count: Int)
++data class SimComputePass(
++    val shader: String, val workgroupSize: Int, val elements: Int,
++    val reads: List<String>, val writes: List<String>,
++)
++data class SimulationDecl(
++    val tier: String, val kind: String, val resim: String,
++    val deterministic: Boolean = true,
++    val checkpointInterval: Int = 15, val stepsPerFrame: Int = 1,
++    val resetOnParameterChange: Boolean = true,
++    val buffers: List<SimBuffer> = emptyList(),
++    val computePasses: List<SimComputePass> = emptyList(),
++)
++
+ data class EffectPreset(
+     val name: String, val values: Map<String, String>, val keys: Map<String, List<Keyframe>>,
+     val slug: String = name.lowercase(Locale.US).replace(Regex("[^a-z0-9]+"), "-").trim('-'),
+@@ -193,6 +218,8 @@ data class EffectDefinition(
+     // checkpoints); empty lists with usesHistory mean legacy input [-1].
+     val timeInput: List<Int> = emptyList(),
+     val timeSelf: List<Int> = emptyList(),
++    // Batch 6: particle/compute simulation declaration, if any.
++    val simulation: SimulationDecl? = null,
+ ) {
+     val available: Boolean get() = status == "ok"
+     val isAdded: Boolean get() = id.startsWith(AddedEffectPrefix)
+@@ -287,6 +314,25 @@ data class EffectDefinition(
+                     if (p.overlap > 0) "overlap" to p.overlap.toString() else null,
+                     if (p.keyParams.isNotEmpty()) "keyParams" to p.keyParams.joinToString(",") else null).toMap())
+             } +
++            (simulation?.let { sim ->
++                listOf(XmlNode("simulation", mapOf(
++                    "tier" to sim.tier, "kind" to sim.kind, "resim" to sim.resim,
++                    "deterministic" to sim.deterministic.toString(),
++                    "checkpointInterval" to sim.checkpointInterval.toString(),
++                    "stepsPerFrame" to sim.stepsPerFrame.toString(),
++                    "resetOnParameterChange" to sim.resetOnParameterChange.toString()))) +
++                    sim.buffers.map { b ->
++                        XmlNode("simbuffer", mapOf("name" to b.name, "count" to b.count.toString()))
++                    } +
++                    sim.computePasses.map { p ->
++                        XmlNode("simcompute", mapOf(
++                            "shader" to p.shader,
++                            "workgroupSize" to p.workgroupSize.toString(),
++                            "elements" to p.elements.toString(),
++                            "reads" to p.reads.joinToString(","),
++                            "writes" to p.writes.joinToString(",")))
++                    }
++            } ?: emptyList()) +
+             images.map { (name, png) -> XmlNode("image", mapOf("name" to name, "png" to png)) }).toXml()
+ 
+     companion object {
+@@ -372,6 +418,52 @@ data class EffectDefinition(
+                     )
+                 }
+             }.orEmpty()
++            // Batch 6: x-compat.simulation {tier, kind, resim, buffers,
++            // computePasses, ...}. Bounds mirror simulation.h Validate.
++            val simulation = compat?.optJSONObject("simulation")?.let { sim ->
++                val buffers = sim.optJSONArray("buffers")?.let { a ->
++                    require(a.length() <= 8) { "$key: too many sim buffers" }
++                    List(a.length()) { i ->
++                        val b = a.getJSONObject(i)
++                        val name = b.getString("name")
++                        require(Regex("[A-Za-z][A-Za-z0-9_]{0,31}").matches(name)) {
++                            "$key: sim buffer $name"
++                        }
++                        SimBuffer(name, b.optInt("count", 0).also {
++                            require(it in 1..256) { "$key: sim buffer count $it" }
++                        })
++                    }
++                }.orEmpty()
++                val bufferNames = buffers.map { it.name }.toSet()
++                val computePasses = sim.optJSONArray("computePasses")?.let { a ->
++                    require(a.length() <= 16) { "$key: too many sim compute passes" }
++                    List(a.length()) { i ->
++                        val p = a.getJSONObject(i)
++                        fun names(field: String) = p.optJSONArray(field)?.let { arr ->
++                            List(arr.length()) { arr.getString(it) }
++                        }.orEmpty().also {
++                            require(it.all { n -> n in bufferNames }) {
++                                "$key: sim compute pass names an undeclared buffer"
++                            }
++                        }
++                        SimComputePass(
++                            shader = p.optString("shader"),
++                            workgroupSize = p.optInt("workgroupSize", 1).coerceIn(1, 1024),
++                            elements = p.optInt("elements", 0).coerceIn(0, 65536),
++                            reads = names("reads"), writes = names("writes"),
++                        )
++                    }
++                }.orEmpty()
++                SimulationDecl(
++                    tier = sim.optString("tier"), kind = sim.optString("kind"),
++                    resim = sim.optString("resim"),
++                    deterministic = sim.optBoolean("deterministic", true),
++                    checkpointInterval = sim.optInt("checkpointInterval", 15).coerceIn(1, 240),
++                    stepsPerFrame = sim.optInt("stepsPerFrame", 1).coerceIn(1, 64),
++                    resetOnParameterChange = sim.optBoolean("resetOnParameterChange", true),
++                    buffers = buffers, computePasses = computePasses,
++                )
++            }
+             val presets = json.optJSONArray("presets") ?: JSONArray()
+             val shortcuts = json.optJSONArray("shortcuts") ?: JSONArray()
+             val aliases = json.optJSONArray("aliases") ?: JSONArray()
+@@ -386,6 +478,7 @@ data class EffectDefinition(
+                 usesAudio = "audio" in uses, timeInput = timeInput, timeSelf = timeSelf,
+                 textureNames = compat?.optJSONObject("textures")?.keys()?.asSequence()?.toList().orEmpty(),
+                 elementGroups = elementGroups, mlPasses = mlPasses,
++                simulation = simulation,
+                 sceneDepth = compat?.optBoolean("sceneDepth") ?: false,
+                 depthInput = compat?.optString("depthInput").orEmpty(),
+                 depthNear = compat?.optDouble("depthNear", 1.0)?.toFloat() ?: 1f,
