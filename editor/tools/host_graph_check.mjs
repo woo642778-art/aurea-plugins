@@ -12,12 +12,26 @@
 // and does not exercise the C++ host code path.
 //
 // Usage: node tools/host_graph_check.mjs [effectsDir] [--out report.json]
-//        [--list ids.txt] [--png-dir dir] [--probe]
+//        [--list ids.txt] [--png-dir dir] [--probe] [--hdr]
+//        [--set param=value ...] [--texture-file dirt.png]
+//        [--probe-kind layer|texture|both]
 // --list: one effect id (or .json filename) per line, resolved in effectsDir.
 // --png-dir: write <id>.black.png / <id>.sunset.png renders there.
-// --probe: extra sunset variants with layerInputs bound to a test image
-//   (<id>_connected_f=1) and package textures bound to procedural noise,
-//   to measure what connecting them changes at defaults vs blank.
+// --probe: extra variants with layerInputs bound to a test image
+//   (<id>_connected_f=1, sunset) and package textures bound to procedural
+//   noise or --texture-file (sunset and black), to measure what connecting
+//   them changes at defaults. Embedded package textures (def.images) bind
+//   in every variant like the host; --no-embedded forces blank for A/B.
+// --hdr: linear/HDR assumption. The scene is linearized (sRGB -> linear)
+//   and every pass renders into an RGBA_F16 surface, so additive flare
+//   energy above 1.0 is measured instead of clipped at the 8-bit surface.
+//   Reports mean/max/p99 linear luma, fraction of pixels with a channel
+//   above 1/2/4, and the mean after clamp-to-1 and after sRGB encode.
+//   This is an offline measurement model, NOT the host colour pipeline:
+//   the patched host surface is still sRGB premultiplied (colour-space
+//   matching is the host's remaining task, HOST_EXTENSION.md).
+// --set: override a parameter default for this run (repeatable), e.g.
+//   --set threshold=30. Booleans accept true/false/1/0.
 // CanvasKit lookup matches tools/sksl_check.mjs.
 import fs from "node:fs";
 import os from "node:os";
@@ -30,12 +44,22 @@ const PROTO = path.dirname(HERE);
 const args = process.argv.slice(2);
 let dir = path.join(PROTO, "effects");
 let out = null, listFile = null, pngDir = null, probe = false, sizeArg = null;
+let hdr = false, textureFile = null, probeKind = "both", noEmbedded = false;
+const overrides = new Map();
 for (let i = 0; i < args.length; i++) {
   if (args[i] === "--out") out = args[++i];
   else if (args[i] === "--size") sizeArg = args[++i];
   else if (args[i] === "--list") listFile = args[++i];
   else if (args[i] === "--png-dir") pngDir = args[++i];
   else if (args[i] === "--probe") probe = true;
+  else if (args[i] === "--hdr") hdr = true;
+  else if (args[i] === "--texture-file") textureFile = args[++i];
+  else if (args[i] === "--probe-kind") probeKind = args[++i];
+  else if (args[i] === "--no-embedded") noEmbedded = true;
+  else if (args[i] === "--set") {
+    const kv = args[++i], eq = kv.indexOf("=");
+    overrides.set(kv.slice(0, eq), kv.slice(eq + 1));
+  }
   else dir = path.resolve(args[i]);
 }
 
@@ -88,7 +112,12 @@ function paramValues(def) {
   const values = new Map();
   for (const p of def.params || []) {
     const name = p.uniformName || p.id;
-    const d = p.default;
+    let d = p.default;
+    if (overrides.has(p.id)) {
+      const raw = overrides.get(p.id);
+      d = raw === "true" ? true : raw === "false" ? false
+        : Number.isFinite(Number(raw)) ? Number(raw) : raw;
+    }
     if (p.type === "color" && typeof d === "string") {
       const hex = d.replace("#", "");
       const rgb = [0, 2, 4].map(i => srgbToLinear(parseInt(hex.substr(i, 2), 16) / 255));
@@ -117,7 +146,27 @@ async function main() {
     files = wanted.filter(f => have.has(f));
   }
   if (pngDir) fs.mkdirSync(pngDir, { recursive: true });
-  const report = { tool: "host_graph_check", size: [W, H], effects: [] };
+  const report = { tool: "host_graph_check", size: [W, H], hdr,
+    overrides: Object.fromEntries(overrides), textureFile, effects: [] };
+
+  // HDR surfaces: RGBA_F16 raster-direct (MakeSurface is 8-bit only).
+  // Malloc'd backing is freed per variant once its images are deleted.
+  let variantMems = [];
+  function makeSurface(w, h) {
+    if (!hdr) return CK.MakeSurface(w, h);
+    const mem = CK.Malloc(Uint8Array, w * h * 8);
+    variantMems.push(mem);
+    return CK.MakeRasterDirectSurface(
+      { width: w, height: h, colorType: CK.ColorType.RGBA_F16,
+        alphaType: CK.AlphaType.Premul, colorSpace: CK.ColorSpace.SRGB },
+      mem, w * 8);
+  }
+  const linearizeEffect = hdr ? CK.RuntimeEffect.Make(`
+    uniform shader image;
+    half lin(half c) { c = max(c, half(0)); return c <= 0.04045 ? c / 12.92
+      : pow((c + 0.055) / 1.055, half(2.4)); }
+    half4 main(float2 xy) { half4 c = image.eval(xy);
+      return half4(lin(c.r), lin(c.g), lin(c.b), c.a); }`) : null;
 
   function sceneImage(kind) {
     const surface = CK.MakeSurface(W, H);
@@ -138,7 +187,20 @@ async function main() {
     }
     const img = surface.makeImageSnapshot();
     surface.delete();
-    return img;
+    if (!hdr) return img;
+    // Linear workflow: the shader contract is linear premultiplied input,
+    // so convert the sRGB scene once and hand over an F16 image.
+    const linSurface = makeSurface(W, H);
+    const paint = new CK.Paint();
+    const shader = linearizeEffect.makeShaderWithChildren([], [
+      img.makeShaderOptions(CK.TileMode.Clamp, CK.TileMode.Clamp,
+        CK.FilterMode.Nearest, CK.MipmapMode.None, CK.Matrix.identity())]);
+    paint.setShader(shader);
+    paint.setBlendMode(CK.BlendMode.Src); // F16 backing is uninitialized
+    linSurface.getCanvas().drawRect(CK.XYWHRect(0, 0, W, H), paint);
+    const lin = linSurface.makeImageSnapshot();
+    paint.delete(); shader.delete(); linSurface.delete(); img.delete();
+    return lin;
   }
   function blankImage() {
     const surface = CK.MakeSurface(1, 1);
@@ -177,7 +239,15 @@ async function main() {
     return img;
   }
   const layerProbe = probeImage("layer");
-  const textureProbe = probeImage("texture");
+  // --texture-file binds the real packaged asset (e.g. the generated dirt
+  // map) instead of the noise stand-in, at its native resolution.
+  const textureProbe = textureFile
+    ? CK.MakeImageFromEncoded(fs.readFileSync(path.resolve(textureFile)))
+    : probeImage("texture");
+  if (textureFile && !textureProbe) {
+    console.error("could not decode --texture-file", textureFile);
+    process.exit(2);
+  }
 
   for (const file of files) {
     const def = JSON.parse(fs.readFileSync(path.join(dir, file), "utf8"));
@@ -185,8 +255,15 @@ async function main() {
     const compat = def["x-compat"] || {};
     const layerIds = new Set((compat.layerInputs || []).map(l => l.id));
     const textureIds = new Set(Object.keys(compat.textures || {}));
+    const embeddedImages = new Map();
+    for (const [name, b64] of Object.entries(def.images || {})) {
+      const img = CK.MakeImageFromEncoded(Buffer.from(b64, "base64"));
+      if (img) embeddedImages.set(name, img);
+    }
     const entry = { id: def.id, name: def.name, file, passes: def.passes.length,
-      layerInputs: [...layerIds], textures: [...textureIds], scenes: {} };
+      layerInputs: [...layerIds], textures: [...textureIds],
+      embeddedTextures: [...embeddedImages.keys()],
+      elementGroups: compat.elementGroups || [], scenes: {} };
     const compiled = def.passes.map(pass => {
       let error = null;
       let effect = null;
@@ -199,9 +276,13 @@ async function main() {
       { key: "black", scene: "black" },
       { key: "sunset", scene: "sunset" },
     ];
-    if (probe && layerIds.size) variants.push({ key: "sunset+layer", scene: "sunset", bindLayer: true });
-    if (probe && textureIds.size) variants.push({ key: "sunset+texture", scene: "sunset", bindTexture: true });
+    if (probe && probeKind !== "texture" && layerIds.size) variants.push({ key: "sunset+layer", scene: "sunset", bindLayer: true });
+    if (probe && probeKind !== "layer" && textureIds.size) variants.push({ key: "sunset+texture", scene: "sunset", bindTexture: true });
+    // Texture probe also on black: dirt reveals near the source, which the
+    // sunset plate can mask.
+    if (probe && probeKind !== "layer" && textureIds.size) variants.push({ key: "black+texture", scene: "black", bindTexture: true });
     for (const variant of variants) {
+      variantMems = [];
       const scene = variant.key;
       const source = sceneImage(variant.scene);
       const buffers = new Map(); // target -> {image, scale}
@@ -239,11 +320,24 @@ async function main() {
         // children
         const children = childNames(pass.sksl).map(name => {
           const mapped = (pass.inputs || {})[name] || name;
+          // Package textures follow the host images path: Repeat tiling
+          // and a unit local matrix, with the converted shader sampling
+          // normalized uv (eval(uv)). Embedded images (def.images, the
+          // converter's base64 asset) bind by default like the host;
+          // --probe binds --texture-file/noise instead, --no-embedded
+          // forces the old transparent-blank behaviour for A/B deltas.
+          const embedded = !noEmbedded && embeddedImages.get(mapped);
+          if (textureIds.has(mapped) && (embedded || variant.bindTexture)) {
+            const image = variant.bindTexture && textureFile ? textureProbe
+              : embedded || textureProbe;
+            return image.makeShaderOptions(CK.TileMode.Repeat, CK.TileMode.Repeat,
+              CK.FilterMode.Linear, CK.MipmapMode.None,
+              CK.Matrix.scaled(1 / image.width(), 1 / image.height()));
+          }
           let image = blank, imageScale = 1;
           if (mapped === "image" || mapped === "aurea_history") image = source;
           else if (buffers.has(mapped)) { image = buffers.get(mapped).image; imageScale = buffers.get(mapped).scale; }
           else if (variant.bindLayer && layerIds.has(mapped)) image = layerProbe;
-          else if (variant.bindTexture && textureIds.has(mapped)) image = textureProbe;
           // SkShader local matrix maps destination (pass) coords into the
           // child's coordinate space inversely: a child rendered at
           // imageScale sampled from a pass at `scale` needs scale/imageScale.
@@ -257,9 +351,10 @@ async function main() {
           children.forEach(c => c.delete()); break;
         }
         const shader = effect.makeShaderWithChildren(uniforms, children);
-        const surface = CK.MakeSurface(pw, ph);
+        const surface = makeSurface(pw, ph);
         const paint = new CK.Paint();
         paint.setShader(shader);
+        paint.setBlendMode(CK.BlendMode.Src); // F16 backing is uninitialized
         surface.getCanvas().drawRect(CK.XYWHRect(0, 0, pw, ph), paint);
         const image = surface.makeImageSnapshot();
         paint.delete(); shader.delete(); surface.delete();
@@ -271,56 +366,96 @@ async function main() {
         entry.scenes[scene] = { ok: false, error: error || "no final pass" };
       } else {
         // Upscale final to W x H and measure.
-        const surface = CK.MakeSurface(W, H);
+        const surface = makeSurface(W, H);
         const paint = new CK.Paint();
         paint.setShader(result.image.makeShaderOptions(CK.TileMode.Decal, CK.TileMode.Decal,
           CK.FilterMode.Linear, CK.MipmapMode.None,
           CK.Matrix.scaled(1 / result.scale, 1 / result.scale)));
+        paint.setBlendMode(CK.BlendMode.Src);
         surface.getCanvas().drawRect(CK.XYWHRect(0, 0, W, H), paint);
         const img = surface.makeImageSnapshot();
+        // CanvasKit F32 readback over-allocates (4x length, zero tail);
+        // slice to the real pixel count.
         const pixels = img.readPixels(0, 0, {
-          width: W, height: H, colorType: CK.ColorType.RGBA_8888,
+          width: W, height: H,
+          colorType: hdr ? CK.ColorType.RGBA_F32 : CK.ColorType.RGBA_8888,
           alphaType: CK.AlphaType.Premul, colorSpace: CK.ColorSpace.SRGB,
-        });
-        // readPixels scale varies with surface colour type (normalized
-        // floats vs bytes); detect and normalize to 0..1.
+        }).subarray(0, W * H * 4);
+        // LDR readPixels scale varies (normalized floats vs bytes); HDR
+        // F32 readback is already linear float, unclamped.
         let scale = 1;
-        for (let i = 0; i < pixels.length; i++) if (pixels[i] > 10) { scale = 255; break; }
-        let sum = 0, max = 0, nan = 0, edgeAlpha = 1, edgeLuma = 0, bright = 0;
-        for (let i = 0; i < pixels.length; i += 4) {
-          const lum = (pixels[i] + pixels[i + 1] + pixels[i + 2]) / (3 * scale);
+        if (!hdr) for (let i = 0; i < pixels.length; i++) if (pixels[i] > 10) { scale = 255; break; }
+        const linearToSrgb = c => c <= 0.0031308 ? c * 12.92
+          : 1.055 * Math.pow(Math.max(c, 0), 1 / 2.4) - 0.055;
+        let sum = 0, sumClamped = 0, sumSrgb = 0, max = 0, maxChannel = 0;
+        let nan = 0, bright = 0, above1 = 0, above2 = 0, above4 = 0;
+        let alphaMin = 1, alphaMinAt = [0, 0];
+        const lumas = new Float32Array(W * H);
+        for (let i = 0, px = 0; i < pixels.length; i += 4, px++) {
+          const r = pixels[i] / scale, g = pixels[i + 1] / scale, b = pixels[i + 2] / scale;
+          const a = pixels[i + 3] / scale;
+          const lum = (r + g + b) / 3;
+          lumas[px] = Number.isFinite(lum) ? lum : 0;
+          if (!Number.isFinite(lum) || !Number.isFinite(a)) { nan++; continue; }
           sum += lum; max = Math.max(max, lum);
+          maxChannel = Math.max(maxChannel, r, g, b);
+          const cl = v => Math.min(Math.max(v, 0), 1);
+          sumClamped += (cl(r) + cl(g) + cl(b)) / 3;
+          sumSrgb += (linearToSrgb(cl(r)) + linearToSrgb(cl(g)) + linearToSrgb(cl(b))) / 3;
           if (lum > 0.5) bright++;
-          if (!Number.isFinite(lum)) nan++;
+          const mc = Math.max(r, g, b);
+          if (mc > 1.001) above1++;
+          if (mc > 2) above2++;
+          if (mc > 4) above4++;
+          if (a < alphaMin) { alphaMin = a; alphaMinAt = [px % W, Math.floor(px / W)]; }
         }
+        const sorted = Float32Array.from(lumas).sort();
+        const p99 = sorted[Math.min(sorted.length - 1, Math.floor(sorted.length * 0.99))];
+        let edgeAlpha = 1, edgeLuma = 0;
+        const edgeAlphaSides = { top: 1, bottom: 1, left: 1, right: 1 };
         const edgeLum = i => (pixels[i] + pixels[i + 1] + pixels[i + 2]) / (3 * scale);
         for (let x = 0; x < W; x++) {
-          edgeAlpha = Math.min(edgeAlpha, pixels[x * 4 + 3] / scale,
-            pixels[((H - 1) * W + x) * 4 + 3] / scale);
+          edgeAlphaSides.top = Math.min(edgeAlphaSides.top, pixels[x * 4 + 3] / scale);
+          edgeAlphaSides.bottom = Math.min(edgeAlphaSides.bottom, pixels[((H - 1) * W + x) * 4 + 3] / scale);
           edgeLuma = Math.max(edgeLuma, edgeLum(x * 4), edgeLum(((H - 1) * W + x) * 4));
         }
         for (let y = 0; y < H; y++) {
-          edgeAlpha = Math.min(edgeAlpha, pixels[y * W * 4 + 3] / scale,
-            pixels[(y * W + W - 1) * 4 + 3] / scale);
+          edgeAlphaSides.left = Math.min(edgeAlphaSides.left, pixels[y * W * 4 + 3] / scale);
+          edgeAlphaSides.right = Math.min(edgeAlphaSides.right, pixels[(y * W + W - 1) * 4 + 3] / scale);
           edgeLuma = Math.max(edgeLuma, edgeLum(y * W * 4), edgeLum((y * W + W - 1) * 4));
         }
+        edgeAlpha = Math.min(...Object.values(edgeAlphaSides));
         entry.scenes[scene] = {
           ok: true, meanLuma: +(sum / (W * H)).toFixed(6),
-          maxLuma: +max.toFixed(4), edgeAlphaMin: +edgeAlpha.toFixed(4),
+          maxLuma: +max.toFixed(4), maxChannel: +maxChannel.toFixed(4),
+          p99Luma: +p99.toFixed(4),
+          meanLumaClamped: +(sumClamped / (W * H)).toFixed(6),
+          meanLumaSrgb: +(sumSrgb / (W * H)).toFixed(6),
+          fracAbove1: +(above1 / (W * H)).toFixed(6),
+          fracAbove2: +(above2 / (W * H)).toFixed(6),
+          fracAbove4: +(above4 / (W * H)).toFixed(6),
+          edgeAlphaMin: +edgeAlpha.toFixed(4),
+          edgeAlphaSides: Object.fromEntries(Object.entries(edgeAlphaSides)
+            .map(([k, v]) => [k, +v.toFixed(4)])),
+          alphaMin: +alphaMin.toFixed(4), alphaMinAt,
           edgeLumaMax: +edgeLuma.toFixed(4),
           brightFrac: +(bright / (W * H)).toFixed(6), nan,
         };
-        if (pngDir && (scene === "black" || scene === "sunset")) {
+        if (pngDir && (scene === "black" || scene === "sunset"
+            || scene === "black+texture" || scene === "sunset+texture")) {
           const bytes = img.encodeToBytes(CK.ImageFormat.PNG);
-          if (bytes) fs.writeFileSync(path.join(pngDir, `${def.id}.${scene}.png`), bytes);
+          if (bytes) fs.writeFileSync(path.join(pngDir, `${def.id}.${scene.replace("+", "-")}.png`), bytes);
         }
         paint.delete(); img.delete(); surface.delete();
       }
       for (const b of buffers.values()) b.image.delete();
       if (result) result.image.delete();
       source.delete();
+      for (const mem of variantMems) CK.Free(mem);
+      variantMems = [];
     }
     compiled.forEach(c => c.effect && c.effect.delete());
+    for (const img of embeddedImages.values()) img.delete();
     report.effects.push(entry);
     console.log(entry.id, JSON.stringify(entry.scenes));
   }

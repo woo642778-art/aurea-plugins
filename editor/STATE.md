@@ -49,9 +49,23 @@ IPA(macOS CI unsigned, 서명은 사이드로딩 기본)를 만든다.
          오프라인 검증 44/44 컴파일·렌더 통과(NaN 0, 가장자리 알파
          <1은 Lens Flare뿐), layer/텍스처 연결 프로브 완료.
          `editor/batches/flare-star.md`,
-         `editor/render/flare-star-results.json`. 남은 것: 요소 UI,
-         더트 텍스처, HDR/리니어 재측정, 입력별 layer 프로브,
-         마진 실동작 검증, 글로우 1b 스윕.
+         `editor/render/flare-star-results.json`.
+       - 1b 완료(2026-12-27, 판정 배치): 글로우 63 + Sparkles 2
+         렌더 검증 65/65 통과(NaN 0, 가장자리 알파<1 글로우 8개,
+         클리핑 7개, 약함 후보 7개). 인접 Halo 6/Rays 21/Bloom 2는
+         포함 판정, 렌더는 미실행(인벤토리만).
+         `editor/batches/glow.md`, `editor/render/glow-results.json`.
+       - 1 잔여 진행(2026-12-27): 요소별 편집 UI 스키마
+         (x-compat.elementGroups) + 호스트 패치 0002(toggle-list
+         칩 UI), 자체 생성 더트 텍스처 동봉+호스트 연결, HDR
+         재측정 도구(--hdr)와 클리핑 18개 재측정, Lens Flare
+         가장자리 알파 원인 확정(squeeze 샘플 위치), BCC
+         Glare/Glint 약함 원인 분리. `editor/batches/flare-elements.md`.
+         남은 것: control-group UI 렌더링, 색 공간 정합(호스트
+         리니어 표면/톤맵), 입력별 layer 프로브, 마진 실동작
+         검증, Halo/Rays/Bloom 29개 렌더, Kotlin/C++ 컴파일 검증.
+       - 다음 배치 준비 인벤토리 완료: `editor/batches/next-batches.md`
+         (AI 59, 트래킹 30, 3D 15, 시간 125 판정·설계 입력).
 2. [ ] AI 계열 재도입 (제거했던 Topaz/Roto/깊이/얼굴): Core ML 공개 모델
 3. [ ] 트래킹·안정화 (제거했던 30개): 자체 트래커 연동
 4. [ ] 3D (shader3d 15개): glTF 임포트, 라이트/카메라/깊이 입력

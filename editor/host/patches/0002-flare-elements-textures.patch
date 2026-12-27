@@ -1,0 +1,194 @@
+diff --git a/shared/cpp/effects.cpp b/shared/cpp/effects.cpp
+index 8610341..bd4ed60 100644
+--- a/shared/cpp/effects.cpp
++++ b/shared/cpp/effects.cpp
+@@ -1980,16 +1980,23 @@ std::string EffectRuntime::load(const std::string& xml) {
+             }
+             return true;
+         };
+-        const auto fresh = [&](const char* s) {
++        // Modified 2026-12-27 (aurea-plugins editor, batch 1 remainder): a
++        // compat package texture is listed in `inputs` (so shaders may read
++        // it while unbound) AND supplied as an <image>; the image must not
++        // be rejected as a name clash with its own texture declaration.
++        // Pass targets stay strict: they may not reuse any input name.
++        const auto fresh = [&](const char* s, bool image = false) {
++            const bool ownTexture = image && s &&
++                std::find(d.textureNames.begin(), d.textureNames.end(), s) != d.textureNames.end();
+             return s && std::isalpha((unsigned char)*s) && std::strlen(s) <= 32 &&
+                    std::all_of(s, s + std::strlen(s), [](char c) { return std::isalnum((unsigned char)c) || c == '_'; }) &&
+-                   !d.images.count(s) && std::find(inputs.begin(), inputs.end(), s) == inputs.end();
++                   !d.images.count(s) && (ownTexture || std::find(inputs.begin(), inputs.end(), s) == inputs.end());
+         };
+         for (const auto& c : root->children) {
+             if (c->name != "image") continue;
+             const char* name = c->attr("name");
+             const char* png = c->attr("png");
+-            if (!fresh(name) || !png || d.images.size() >= 8) return "shader error: bad image";
++            if (!fresh(name, true) || !png || d.images.size() >= 8) return "shader error: bad image";
+             size_t size = 0;
+             if (SkBase64::Decode(png, std::strlen(png), nullptr, &size) != SkBase64::kNoError) return "shader error: bad image " + std::string(name);
+             sk_sp<SkData> data = SkData::MakeUninitialized(size);
+@@ -2606,7 +2613,14 @@ sk_sp<SkImageFilter> EffectRuntime::chain(const Scene& scene, const Layer& layer
+                         put({picked && !picked->text.empty() ? 1.0f : 0.0f});
+                     }
+                     else if (automatic && sv.size() > 5 && sv.substr(sv.size() - 5) == "_size") {
+-                        put({std::max(shaderArea.width() * s, 1.0f), std::max(shaderArea.height() * s, 1.0f)});
++                        // Package textures report their own pixel size (the
++                        // converter's textureSize() rewrite reads <name>_size);
++                        // pass/layer inputs report the pass size.
++                        const auto picture = d->images.find(std::string(sv.substr(0, sv.size() - 5)));
++                        if (picture != d->images.end() && picture->second)
++                            put({(float)picture->second->width(), (float)picture->second->height()});
++                        else
++                            put({std::max(shaderArea.width() * s, 1.0f), std::max(shaderArea.height() * s, 1.0f)});
+                     }
+                     else if (automatic && sv == "beat") put({particles::Envelope(beatNow().since, Value(e, defaults, "decay", 0, t, 0.4f))});
+                     else if (automatic && sv == "beatTime") put({(float)beatNow().since});
+@@ -2654,9 +2668,11 @@ sk_sp<SkImageFilter> EffectRuntime::chain(const Scene& scene, const Layer& layer
+                         }
+                         externals[input] = bound ? bound : BlankFilter();
+                     }
+-                    // Audio spectrum / packaged textures: interface reserved,
+-                    // bound transparent until the host supplies data
+-                    // (see HOST_EXTENSION.md panel/audio interface design).
++                    // Audio spectrum: interface reserved, bound transparent
++                    // until the host supplies data. Package textures with an
++                    // embedded <image> bind in staged() via d.images (Repeat
++                    // tiling, unit matrix, normalized-uv sampling); only
++                    // textures without an image fall back to blank here.
+                     if (d->audio) externals["aurea_audio_spectrum"] = BlankFilter();
+                     for (const std::string& texture : d->textureNames)
+                         if (!d->images.count(texture)) externals[texture] = BlankFilter();
+diff --git a/shared/kotlin/app/absentmotion/effects/EffectDefinition.kt b/shared/kotlin/app/absentmotion/effects/EffectDefinition.kt
+index 2415886..d34d662 100644
+--- a/shared/kotlin/app/absentmotion/effects/EffectDefinition.kt
++++ b/shared/kotlin/app/absentmotion/effects/EffectDefinition.kt
+@@ -106,6 +106,18 @@ data class EffectPass(
+ 
+ data class EffectShortcut(val key: String, val name: String, val description: String, val since: String? = null, val also: List<String> = emptyList())
+ 
++// Modified 2026-12-27 (aurea-plugins editor, batch 1 remainder): optical
++// element groups from x-compat.elementGroups. "toggle-list" groups (the
++// BCC lens flares' 20 Element switches) render as a chip list inside their
++// section; "control-group" groups (ghost/halo controls) are metadata for
++// grouping/labelling and render as ordinary rows. Parameter ids, order
++// and defaults are untouched either way.
++data class ElementGroup(
++    val id: String, val label: String, val kind: String,
++    val params: List<String>, val labels: Map<String, String> = emptyMap(),
++    val toggle: String? = null, val section: String? = null,
++)
++
+ data class EffectPreset(
+     val name: String, val values: Map<String, String>, val keys: Map<String, List<Keyframe>>,
+     val slug: String = name.lowercase(Locale.US).replace(Regex("[^a-z0-9]+"), "-").trim('-'),
+@@ -147,6 +159,7 @@ data class EffectDefinition(
+     val usesHistory: Boolean = false,
+     val usesAudio: Boolean = false,
+     val textureNames: List<String> = emptyList(),
++    val elementGroups: List<ElementGroup> = emptyList(),
+ ) {
+     val available: Boolean get() = status == "ok"
+     val isAdded: Boolean get() = id.startsWith(AddedEffectPrefix)
+@@ -252,6 +265,22 @@ data class EffectDefinition(
+                 List(a.length()) { a.getJSONObject(it).getString("id") }
+             } ?: parsed.filter { it.kind == "layerImage" || it.kind == "layer" }.map { it.id }
+             val uses = compat?.optJSONArray("uses")?.let { a -> List(a.length()) { a.optString(it) }.toSet() }.orEmpty()
++            val elementGroups = compat?.optJSONArray("elementGroups")?.let { a ->
++                List(a.length()) { i ->
++                    val g = a.getJSONObject(i)
++                    val members = g.optJSONArray("params")?.let { p -> List(p.length()) { p.getString(it) } }.orEmpty()
++                    require(members.all { id -> parsed.any { it.id == id } }) { "$key: element group ${g.optString("id")} names an unknown parameter" }
++                    ElementGroup(
++                        id = g.getString("id"), label = g.optString("label", g.getString("id")),
++                        kind = g.optString("kind", "control-group"), params = members,
++                        labels = g.optJSONObject("labels")?.let { o ->
++                            o.keys().asSequence().associateWith { o.getString(it) }
++                        }.orEmpty(),
++                        toggle = g.optString("toggle").takeIf { it.isNotBlank() },
++                        section = g.optString("section").takeIf { it.isNotBlank() },
++                    )
++                }
++            }.orEmpty()
+             val presets = json.optJSONArray("presets") ?: JSONArray()
+             val shortcuts = json.optJSONArray("shortcuts") ?: JSONArray()
+             val aliases = json.optJSONArray("aliases") ?: JSONArray()
+@@ -264,6 +293,7 @@ data class EffectDefinition(
+                 compat = compat != null, margin = compat?.optInt("margin", 0)?.coerceIn(0, 8192) ?: 0,
+                 layerInputs = layerInputs, usesHistory = "history" in uses, usesAudio = "audio" in uses,
+                 textureNames = compat?.optJSONObject("textures")?.keys()?.asSequence()?.toList().orEmpty(),
++                elementGroups = elementGroups,
+                 alsoIn = (json.optJSONArray("also") ?: JSONArray()).let { a -> List(a.length()) { a.getString(it) } }.onEach { require(it in EffectCatalog.Categories && it != category) { "$key: unknown also category $it" } },
+                 shortcuts = List(shortcuts.length()) { i ->
+                     shortcuts.getJSONObject(i).let { s ->
+diff --git a/shared/kotlin/app/absentmotion/ui/editor/panels/EffectSettings.kt b/shared/kotlin/app/absentmotion/ui/editor/panels/EffectSettings.kt
+index d7b4182..b95b566 100644
+--- a/shared/kotlin/app/absentmotion/ui/editor/panels/EffectSettings.kt
++++ b/shared/kotlin/app/absentmotion/ui/editor/panels/EffectSettings.kt
+@@ -157,13 +157,29 @@ internal fun EffectSettings(state: EditorState, layer: Layer, instance: XmlNode,
+             val members = visible.filter { it.section == section }
+             val toggle = members.firstOrNull { it.header }
+             val open = EffectSections.isOpen(definition.key, section)
++            // Modified 2026-12-27 (aurea-plugins editor, batch 1 remainder):
++            // an element toggle-list section (BCC lens flare elements)
++            // shows its on-count in the bar and renders as a chip list
++            // instead of one full switch row per element. Each chip writes
++            // through the same set() path as a switch row, so values,
++            // keyframing and undo behaviour are unchanged.
++            val group = definition.elementGroups.firstOrNull { it.section == section && it.kind == "toggle-list" }
++            val title = if (group != null) {
++                val on = members.count { raw(it) == "true" }
++                "${group.label} ($on/${members.size} on)"
++            } else toggle?.label ?: sectionTitle(section)
+             key("section:$section") {
+-                SectionBar(toggle?.label ?: sectionTitle(section), open, toggle?.let { raw(it) == "true" }, enabled, { on -> toggle?.let { set(it, on.toString()) } }) {
++                SectionBar(title, open, toggle?.let { raw(it) == "true" }, enabled, { on -> toggle?.let { set(it, on.toString()) } }) {
+                     EffectSections.toggle(definition.key, section)
+                     if (open && active?.section == section) select(null)
+                 }
+             }
+-            if (open) members.filterNot { it.header }.forEach { member ->
++            if (open && group != null) {
++                key("elements:$section") {
++                    ElementChipList(members.filterNot { it.header }, group.labels, enabled,
++                        raw = { raw(it) }) { member, on -> set(member, on.toString(), false) }
++                }
++            } else if (open) members.filterNot { it.header }.forEach { member ->
+                 key(member.id) { EffectRow(state, layer, instance, definition, member, raw(member), enabled, active, select, ::set, effectIndex = index) }
+             }
+         }
+@@ -171,6 +187,33 @@ internal fun EffectSettings(state: EditorState, layer: Layer, instance: XmlNode,
+     if (mix && deskLayout) MixPiecesRow(state, layer, enabled)
+ }
+ 
++// Element toggle list: two chips per row, accent-filled when the element
++// is on. Labels come from the element group (short names without the
++// "Element: " prefix) with the full parameter label as fallback.
++@Composable
++private fun ElementChipList(members: List<EffectParam>, labels: Map<String, String>, enabled: Boolean,
++                            raw: (EffectParam) -> String, set: (EffectParam, Boolean) -> Unit) {
++    val rail = LocalRail.current
++    Column(Modifier.fillMaxWidth().padding(horizontal = if (rail) 12.dp else 8.dp, vertical = 4.dp)
++        .alpha(if (enabled) 1f else 0.35f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
++        members.chunked(2).forEach { pair ->
++            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
++                pair.forEach { member ->
++                    val on = raw(member) == "true"
++                    Box(Modifier.weight(1f).height(if (rail) 36.dp else 32.dp).clip(PanelShape)
++                        .background(if (on) Am.AccentDeep else Color(0x33000000))
++                        .clickable(enabled = enabled, role = Role.Switch) { set(member, !on) }
++                        .padding(horizontal = 8.dp), contentAlignment = Alignment.CenterStart) {
++                        Text(labels[member.id] ?: member.label, color = if (on) Am.AccentLit else Am.OnDark,
++                            fontSize = if (rail) 14.sp else 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
++                    }
++                }
++                if (pair.size == 1) Spacer(Modifier.weight(1f))
++            }
++        }
++    }
++}
++
+ @Composable
+ private fun EffectRow(state: EditorState, layer: Layer, instance: XmlNode, definition: EffectDefinition, param: EffectParam, raw: String, enabled: Boolean,
+                       active: EffectParam?, select: (EffectParam?) -> Unit, set: (EffectParam, String, Boolean) -> Unit, effectIndex: Int) {
