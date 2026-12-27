@@ -83,14 +83,37 @@ IPA(macOS CI unsigned, 서명은 사이드로딩 기본)를 만든다.
        배치 6 분리), 패치 0003 결정적 재렌더+피드백 체크포인트,
        대표 5개 순차 vs 스크럽 픽셀 완전 일치. 다중 자식 재배선·
        비디오 과거 프레임 잔여. `editor/batches/time-cache.md`.
-6. [ ] 파티클/컴퓨트 (Newton 외): Metal compute, 상태 버퍼
-7. [ ] 도구류 panel 446개: 패널 API 어댑터 구현
-8. [ ] audio 115개: DSP 그래프, 스펙트럼 데이터 공급
-9. [ ] 템플릿 재도입 (제거했던 10개): 실제 에셋 동봉
-10. [ ] 나머지 셰이더: 색 공간 정합, curve/gradient LUT, 텍스처 로딩,
-        기본값/프리셋 다듬기
-11. [ ] 카탈로그 통합 UI (2,533개 + 어댑터분을 앱에 싣기)
-12. [ ] IPA 빌드 (macOS CI unsigned) + 사이드로딩 안내
+6. [x] 파티클/컴퓨트 (2026-12-27): 인벤토리 107개, 패치 0007
+       (결정적 재시뮬레이션·체크포인트·Newton CPU 레퍼런스),
+       SkSL 193/193, simulation.h 20/20. Metal 백엔드 실구현 잔여.
+       `editor/batches/particle-compute.md`.
+7. [x] 도구류 panel 446개 (2026-12-27): 변환 446/446, 패치 0011
+       (QuickJS 런타임+컨트롤 13종+파일/렌더큐/코덱 API 개방),
+       시뮬레이션 핸들러 4,554/4,638. Kotlin 컴파일·디바이스 미검증.
+       `editor/batches/panel.md`.
+8. [x] audio 115개 (2026-12-27): 변환 115/115, 참조 DSP+패치 0008
+       (그래프 실행기+스펙트럼 공급), 전수 렌더 유한·피크 -1.0dBFS.
+       ml-required 30개는 플레이스홀더. `editor/batches/audio.md`.
+9. [x] 템플릿 재도입 10개 (2026-12-27): 아카이브 복원, 템플릿
+       296개·요소 5,652개 자체 생성 에셋 동봉. 호스트 삽입 실행 잔여.
+10. [x] 나머지 셰이더 (2026-12-27): Halo/Rays/Bloom 29/29,
+        curve/gradient LUT 24개, 색 공간 계약+패치 0012.
+        리니어 F16 표면 전환·기본값 조정 잔여.
+        `editor/batches/templates-remaining.md`.
+11. [x] 카탈로그 통합 UI (2026-12-27): 인덱스 3,126항목
+        (shader 2,540/shader3d 15/panel 446/audio 115/template 10,
+        pending 0), 패치 0009 브라우저+지연 로딩, 패치 0010 잔여
+        인터페이스(ML 브리지/트랙 패널/씬 패스 스켈레톤).
+        `editor/batches/catalog-ipa.md`, `editor/docs/CATALOG.md`.
+12. [ ] IPA 빌드: 워크플로 완성(`editor/ci/editor-ios.yml`, 로컬),
+        GitHub App workflows 권한이 없어 푸시 불가. 사용자가
+        `editor/docs/IPA.md` 절차로 1회 직접 추가하면 CI 실행 가능.
+        Kotlin/C++ 컴파일·IPA 생성·디바이스 검증은 그때까지 미검증.
+
+패치 스택: 0001~0012 전부 깨끗한 v5.7.1에 순서 적용 검증 완료
+(2026-12-27 통합 시 번호 재배정: 0007 particle, 0008 audio,
+0009 catalog, 0010 residual, 0011 panel, 0012 color-lut).
+True Motion은 소스 링크 대기 중(APK만 받음, 추출 안 함).
 
 ## 규칙
 

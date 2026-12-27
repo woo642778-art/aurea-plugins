@@ -50,6 +50,7 @@ const args = process.argv.slice(2);
 let dir = path.join(PROTO, "effects");
 let out = null, listFile = null, pngDir = null, probe = false, sizeArg = null;
 let hdr = false, textureFile = null, probeKind = "both", noEmbedded = false;
+let timeSeconds = 0; // --time: host time uniform (particle age etc.)
 const overrides = new Map();
 for (let i = 0; i < args.length; i++) {
   if (args[i] === "--out") out = args[++i];
@@ -61,6 +62,7 @@ for (let i = 0; i < args.length; i++) {
   else if (args[i] === "--texture-file") textureFile = args[++i];
   else if (args[i] === "--probe-kind") probeKind = args[++i];
   else if (args[i] === "--no-embedded") noEmbedded = true;
+  else if (args[i] === "--time") timeSeconds = Number(args[++i]) || 0;
   else if (args[i] === "--set") {
     const kv = args[++i], eq = kv.indexOf("=");
     overrides.set(kv.slice(0, eq), kv.slice(eq + 1));
@@ -370,8 +372,8 @@ async function main() {
           let v = values.get(d.name);
           if (!v) {
             if (d.name === "size") v = [pw, ph];
-            else if (d.name === "time") v = [0];
-            else if (d.name === "u_frame") v = [0];
+            else if (d.name === "time") v = [timeSeconds];
+            else if (d.name === "u_frame") v = [timeSeconds * 30];
             else if (d.name === "u_fps") v = [30];
             else if (d.name === "u_resolution") v = [pw, ph, 1 / pw, 1 / ph];
             else if (d.name === "u_region") v = [0, 0, W, H];
@@ -379,6 +381,7 @@ async function main() {
             else if (d.name.startsWith("aurea_scene_") || d.name.startsWith("aurea_depth_") || d.name === "screen")
               v = sceneUniform(d.name, def, variant.bindLayer);
             else if (d.name.endsWith("_available_f")) v = [0]; // ml fallback
+            else if (d.name.startsWith("aurea_sim_")) v = [0]; // sim fallback (batch 6)
             else if (d.name.endsWith("_connected_f"))
               v = [variant.bindLayer && layerIds.has(d.name.slice(0, -"_connected_f".length)) ? 1 : 0];
             else if (d.name.endsWith("_size")) v = [pw, ph];
@@ -397,6 +400,13 @@ async function main() {
           // --probe binds --texture-file/noise instead, --no-embedded
           // forces the old transparent-blank behaviour for A/B deltas.
           const embedded = !noEmbedded && embeddedImages.get(mapped);
+          // Batch 10: curve/gradient LUT children bind their embedded
+          // 256x2 default LUT, clamp-to-edge, normalized coords.
+          if (mapped.endsWith("_lut") && embedded) {
+            return embedded.makeShaderOptions(CK.TileMode.Clamp,
+              CK.TileMode.Clamp, CK.FilterMode.Linear, CK.MipmapMode.None,
+              CK.Matrix.scaled(1 / embedded.width(), 1 / embedded.height()));
+          }
           if (textureIds.has(mapped) && (embedded || variant.bindTexture)) {
             const image = variant.bindTexture && textureFile ? textureProbe
               : embedded || textureProbe;

@@ -1,0 +1,3416 @@
+diff --git a/shared/assets/panels/panel_shim.js b/shared/assets/panels/panel_shim.js
+new file mode 100644
+index 0000000..7901a8b
+--- /dev/null
++++ b/shared/assets/panels/panel_shim.js
+@@ -0,0 +1,996 @@
++// Panel runtime shim (aurea-plugins editor, batch 7, 2026-12-27).
++// New work for the panel API adapter; see editor/batches/panel.md and
++// host/patches/0010-panel-adapter.patch (which ships this file verbatim
++// as shared/assets/panels/panel_shim.js).
++//
++// The host builds one QuickJS source per handler invocation:
++//   panel_shim.js + __panelScript(){ <panel main.js>; return handlers }
++//   and panelMain dispatch (this file's
++//   panelMain is called by the host with (payload, am)).
++// Top-level code in main.js only defines functions, so the globals below
++// can be installed before it runs; state is bound in panelMain.
++//
++// Model: a synchronous mirror of the comp snapshot in the payload.
++// Scripts read/write AE-style objects (app.project.activeItem, layers,
++// properties with keyframes, effects); mutations are recorded as ops
++// and committed to the host at endUndoGroup depth 0, before any
++// scene-dependent side effect (renderFrame/export/save), and at handler
++// end. A throwing handler discards uncommitted ops, which is what makes
++// beginUndoGroup/endUndoGroup an atomic undo step on the host.
++// Units follow the scripts (AE conventions): seconds, position px,
++// scale/opacity percent, rotation degrees, colours [r,g,b] 0..1 or
++// "#rrggbb" depending on the property (both accepted on write).
++
++var __panel = {
++    am: null, payload: null, values: {}, ops: [], undoDepth: 0,
++    layers: [], byId: {}, tempSeq: 0, selection: [], timeMs: 0,
++    comp: null, project: null, committed: 0, nowMs: 0
++};
++
++function __pCall(name, args) {
++    if (!__panel.am || !__panel.am.panel || !__panel.am.panel[name])
++        throw new Error("panel host call unavailable: " + name);
++    return __panel.am.panel[name].apply(null, args || []);
++}
++function __pOp(op) { __panel.ops.push(op); }
++function __pClone(v) {
++    if (v === null || v === undefined) return v;
++    return JSON.parse(JSON.stringify(v));
++}
++function __pNum(v, dflt) {
++    var n = Number(v);
++    return isFinite(n) ? n : (dflt || 0);
++}
++function __pColorArray(v) {
++    if (Array.isArray(v)) return [__pNum(v[0]), __pNum(v[1]), __pNum(v[2])];
++    if (typeof v === "string") {
++        var h = v.replace("#", "");
++        if (h.length === 3) h = h[0] + h[0] + h[1] + h[1] + h[2] + h[2];
++        if (h.length >= 6) return [parseInt(h.substr(0, 2), 16) / 255,
++            parseInt(h.substr(2, 2), 16) / 255,
++            parseInt(h.substr(4, 2), 16) / 255];
++    }
++    return [0, 0, 0];
++}
++function __pColorHex(v) {
++    var a = __pColorArray(v), out = "#";
++    for (var i = 0; i < 3; i++) {
++        var s = Math.round(Math.max(0, Math.min(1, a[i])) * 255).toString(16);
++        out += (s.length < 2 ? "0" : "") + s;
++    }
++    return out;
++}
++
++// ---------------------------------------------------------------- commit
++function __pCommit() {
++    if (!__panel.ops.length && !__panel.selectionDirty && !__panel.timeDirty)
++        return;
++    var result = __pCall("commit", [{
++        ops: __panel.ops,
++        selection: __panel.selection.slice(),
++        timeMs: Math.round(__panel.timeMs)
++    }]) || {};
++    __panel.ops = [];
++    __panel.selectionDirty = false;
++    __panel.timeDirty = false;
++    __panel.committed++;
++    var map = result.idMap || {};
++    for (var temp in map) {
++        var layer = __panel.byId[temp];
++        if (!layer) continue;
++        delete __panel.byId[temp];
++        layer.__data.id = map[temp];
++        __panel.byId[map[temp]] = layer;
++        __panel.selection = __panel.selection.map(function (id) {
++            return String(id) === String(temp) ? map[temp] : id;
++        });
++        __panel.layers.forEach(function (l) {
++            if (String(l.__data.parentId) === String(temp))
++                l.__data.parentId = map[temp];
++        });
++    }
++}
++function __pFlushForSideEffect() { __pCommit(); }
++
++// ------------------------------------------------------------ properties
++// A property mirrors {value, keys:[{tMs,v,interp,easeIn,easeOut}],
++// expression, expressionEnabled}. owner = layer mirror, path identifies
++// the host slot ("position", "effect:2:amount", "prop:size", ...).
++function __pProperty(owner, path, data, kind) {
++    data = data || {};
++    var prop = {
++        __owner: owner, __path: path, __kind: kind || "number",
++        __value: data.value, __keys: __pClone(data.keys || []),
++        expression: data.expression || "",
++        expressionEnabled: !!data.expressionEnabled
++    };
++    function norm(v) {
++        if (prop.__kind === "color") return __pColorArray(v);
++        if (Array.isArray(v)) return v.map(function (x) { return __pNum(x); });
++        if (typeof v === "boolean" || typeof v === "string") return v;
++        return __pNum(v);
++    }
++    function sendKeys() {
++        __pOp({op: "keys", id: owner.__data.id, prop: path,
++               keys: __pClone(prop.__keys)});
++    }
++    Object.defineProperty(prop, "value", {
++        get: function () { return prop.valueAtTime(__panel.timeMs / 1000); },
++        set: function (v) { prop.setValue(v); }
++    });
++    Object.defineProperty(prop, "numKeys", {
++        get: function () { return prop.__keys.length; }
++    });
++    prop.setValue = function (v) {
++        v = norm(v);
++        if (prop.__keys.length) { prop.setValueAtTime(__panel.timeMs / 1000, v); return; }
++        prop.__value = v;
++        __pOp({op: "value", id: owner.__data.id, prop: path, value: __pClone(v),
++               timeMs: Math.round(__panel.timeMs)});
++    };
++    prop.valueAtTime = function (t) {
++        var tMs = __pNum(t) * 1000, keys = prop.__keys;
++        if (!keys.length) return __pClone(prop.__value);
++        if (tMs <= keys[0].tMs) return __pClone(keys[0].v);
++        for (var i = 1; i < keys.length; i++) {
++            if (tMs <= keys[i].tMs) {
++                var a = keys[i - 1], b = keys[i];
++                if (b.interp === "hold" || a.interp === "hold")
++                    return __pClone(a.v);
++                var u = (tMs - a.tMs) / Math.max(1, b.tMs - a.tMs);
++                var e = __pEase(u, a.easeOut, b.easeIn, b.interp);
++                return __pLerpValue(a.v, b.v, e);
++            }
++        }
++        return __pClone(keys[keys.length - 1].v);
++    };
++    prop.setValueAtTime = function (t, v) {
++        var tMs = Math.round(__pNum(t) * 1000);
++        v = norm(v);
++        var found = null;
++        prop.__keys.forEach(function (k) { if (k.tMs === tMs) found = k; });
++        if (found) found.v = v;
++        else {
++            prop.__keys.push({tMs: tMs, v: v, interp: "bezier",
++                              easeIn: null, easeOut: null});
++            prop.__keys.sort(function (a, b) { return a.tMs - b.tMs; });
++        }
++        sendKeys();
++    };
++    prop.setValuesAtTimes = function (times, values) {
++        for (var i = 0; i < times.length; i++)
++            prop.setValueAtTime(times[i], values[i]);
++    };
++    prop.keyTime = function (i) {
++        var k = prop.__keys[i - 1];
++        if (!k) throw new Error("no keyframe " + i);
++        return k.tMs / 1000;
++    };
++    prop.keyValue = function (i) {
++        var k = prop.__keys[i - 1];
++        if (!k) throw new Error("no keyframe " + i);
++        return __pClone(k.v);
++    };
++    prop.nearestKeyIndex = function (t) {
++        var tMs = __pNum(t) * 1000, best = 0, dist = Infinity;
++        prop.__keys.forEach(function (k, i) {
++            var d = Math.abs(k.tMs - tMs);
++            if (d < dist) { dist = d; best = i; }
++        });
++        return best + 1;
++    };
++    prop.removeKey = function (i) {
++        if (!prop.__keys[i - 1]) throw new Error("no keyframe " + i);
++        prop.__keys.splice(i - 1, 1);
++        sendKeys();
++    };
++    prop.setTemporalEaseAtKey = function (i, easeIn, easeOut) {
++        var k = prop.__keys[i - 1];
++        if (!k) throw new Error("no keyframe " + i);
++        k.easeIn = __pEaseNorm(easeIn);
++        k.easeOut = __pEaseNorm(easeOut);
++        if (k.interp === "linear") k.interp = "bezier";
++        sendKeys();
++    };
++    prop.keyInTemporalEase = function (i) {
++        var k = prop.__keys[i - 1];
++        return k && k.easeIn ? __pClone(k.easeIn) : [{speed: 0, influence: 33.333}];
++    };
++    prop.keyOutTemporalEase = function (i) {
++        var k = prop.__keys[i - 1];
++        return k && k.easeOut ? __pClone(k.easeOut) : [{speed: 0, influence: 33.333}];
++    };
++    prop.setInterpolationTypeAtKey = function (i, type) {
++        var k = prop.__keys[i - 1];
++        if (!k) throw new Error("no keyframe " + i);
++        k.interp = __pInterpNorm(type);
++        sendKeys();
++    };
++    prop.setInterpolation = function (type) {
++        prop.__keys.forEach(function (k) { k.interp = __pInterpNorm(type); });
++        sendKeys();
++    };
++    // Expression writes are recorded; the host stores them on the
++    // property node (not evaluated yet - see batches/panel.md stubs).
++    var expr = prop.expression, exprOn = prop.expressionEnabled;
++    Object.defineProperty(prop, "expression", {
++        get: function () { return expr; },
++        set: function (v) {
++            expr = String(v || "");
++            __pOp({op: "expression", id: owner.__data.id, prop: path,
++                   expression: expr, enabled: exprOn});
++        }
++    });
++    Object.defineProperty(prop, "expressionEnabled", {
++        get: function () { return exprOn; },
++        set: function (v) {
++            exprOn = !!v;
++            __pOp({op: "expression", id: owner.__data.id, prop: path,
++                   expression: expr, enabled: exprOn});
++        }
++    });
++    return prop;
++}
++function __pInterpNorm(type) {
++    var t = String(type || "bezier").toLowerCase();
++    if (t.indexOf("hold") >= 0 || t === "3") return "hold";
++    if (t.indexOf("linear") >= 0 || t === "1") return "linear";
++    return "bezier";
++}
++function __pEaseNorm(ease) {
++    if (ease === null || ease === undefined) return null;
++    if (typeof ease === "number")
++        return [{speed: 0, influence: Math.max(0, Math.min(100, ease * 100))}];
++    if (Array.isArray(ease)) return ease.map(function (e) {
++        return {speed: __pNum(e && e.speed),
++                influence: __pNum(e && e.influence, 33.333)};
++    });
++    return [{speed: __pNum(ease.speed),
++             influence: __pNum(ease.influence, 33.333)}];
++}
++function __pEase(u, easeOut, easeIn, interp) {
++    if (interp === "linear" || (!easeOut && !easeIn)) return u;
++    var x1 = easeOut && easeOut[0] ? easeOut[0].influence / 100 : 0.42;
++    var x2 = 1 - (easeIn && easeIn[0] ? easeIn[0].influence / 100 : 0.58);
++    // Cubic bezier (x1,0,x2,1) solved by bisection; matches the host's
++    // cubicBezier easing conversion in PanelOps.
++    var lo = 0, hi = 1, t = u;
++    for (var i = 0; i < 24; i++) {
++        var x = 3 * (1 - t) * (1 - t) * t * x1 +
++                3 * (1 - t) * t * t * x2 + t * t * t;
++        if (x < u) lo = t; else hi = t;
++        t = (lo + hi) / 2;
++    }
++    return 3 * (1 - t) * t * t + t * t * t;
++}
++function __pLerpValue(a, b, u) {
++    if (Array.isArray(a) && Array.isArray(b))
++        return a.map(function (x, i) { return x + (__pNum(b[i], x) - x) * u; });
++    if (typeof a === "number" && typeof b === "number")
++        return a + (b - a) * u;
++    return u < 1 ? __pClone(a) : __pClone(b);
++}
++
++// ---------------------------------------------------------------- effects
++function __pEffect(owner, data, index) {
++    var fx = {__owner: owner, __data: data, __index: index};
++    Object.defineProperty(fx, "name", {
++        get: function () { return data.name; },
++        set: function (v) {
++            data.name = String(v);
++            __pOp({op: "effectField", id: owner.__data.id, index: fx.__index,
++                   field: "name", value: data.name});
++        }
++    });
++    Object.defineProperty(fx, "matchName", {
++        get: function () { return data.id; }
++    });
++    Object.defineProperty(fx, "enabled", {
++        get: function () { return data.enabled !== false; },
++        set: function (v) {
++            data.enabled = !!v;
++            __pOp({op: "effectField", id: owner.__data.id, index: fx.__index,
++                   field: "enabled", value: data.enabled});
++        }
++    });
++    fx.property = function (id) {
++        var param = (data.params || {})[id];
++        if (!param) {
++            // Match by display name as a fallback (AE allows both).
++            for (var key in data.params || {})
++                if (data.params[key].name === id) { id = key; param = data.params[key]; break; }
++        }
++        if (!param) throw new Error("effect has no property " + id);
++        if (!param.__prop)
++            param.__prop = __pProperty(owner, "effect:" + fx.__index + ":" + id,
++                                       param, param.type);
++        return param.__prop;
++    };
++    fx.remove = function () {
++        var i = owner.__data.effects.indexOf(data);
++        if (i < 0) return;
++        owner.__data.effects.splice(i, 1);
++        __pReindexEffects(owner);
++        __pOp({op: "removeEffect", id: owner.__data.id, index: i});
++    };
++    fx.duplicate = function () {
++        var i = owner.__data.effects.indexOf(data);
++        var copy = __pClone(data);
++        owner.__data.effects.splice(i + 1, 0, copy);
++        __pReindexEffects(owner);
++        __pOp({op: "duplicateEffect", id: owner.__data.id, index: i});
++        return owner.__effectObjects[i + 1];
++    };
++    return fx;
++}
++function __pReindexEffects(owner) {
++    owner.__effectObjects = owner.__data.effects.map(function (data, i) {
++        var fx = __pEffect(owner, data, i);
++        for (var key in data.params || {}) delete data.params[key].__prop;
++        return fx;
++    });
++}
++
++// ----------------------------------------------------------------- layers
++var __pTransformKinds = {
++    position: "vec", scale: "vec", rotation: "number", opacity: "number",
++    anchorPoint: "vec", skew: "vec", tilt: "vec"
++};
++function __pLayer(data) {
++    var layer = {__data: data, __props: {}, __effectObjects: []};
++    __panel.byId[data.id] = layer;
++    function field(name, get, set) {
++        Object.defineProperty(layer, name, {get: get, set: set,
++                                            enumerable: true});
++    }
++    function stored(name, hostField, conv) {
++        field(name,
++            function () { return data[name]; },
++            function (v) {
++                data[name] = conv ? conv(v) : v;
++                __pOp({op: "layerField", id: data.id,
++                       field: hostField || name, value: __pClone(data[name])});
++            });
++    }
++    field("id", function () { return data.id; });
++    field("index", function () { return __panel.layers.indexOf(layer) + 1; });
++    stored("name");
++    field("type", function () { return data.type; });
++    field("kind", function () { return data.kind; });
++    stored("inPoint", "inPoint", function (v) { return __pNum(v); });
++    stored("outPoint", "outPoint", function (v) { return __pNum(v); });
++    stored("startTime", "startTime", function (v) { return __pNum(v); });
++    field("duration", function () { return data.outPoint - data.inPoint; },
++        function (v) { layer.outPoint = data.inPoint + __pNum(v); });
++    field("selected",
++        function () { return __panel.selection.indexOf(data.id) >= 0; },
++        function (v) {
++            var i = __panel.selection.indexOf(data.id);
++            if (v && i < 0) __panel.selection.push(data.id);
++            if (!v && i >= 0) __panel.selection.splice(i, 1);
++            __panel.selectionDirty = true;
++        });
++    field("enabled",
++        function () { return !data.hidden; },
++        function (v) {
++            data.hidden = !v;
++            __pOp({op: "layerField", id: data.id, field: "hidden",
++                   value: data.hidden});
++        });
++    stored("locked", "locked", function (v) { return !!v; });
++    stored("blendMode", "blendMode", function (v) { return String(v); });
++    stored("adjustment", "adjustment", function (v) { return !!v; });
++    stored("guideLayer", "guide", function (v) { return !!v; });
++    stored("label", "label", function (v) { return String(v); });
++    stored("labelColor", "labelColor", function (v) { return v; });
++    stored("stretch", "stretch", function (v) { return __pNum(v, 100); });
++    stored("threeD", "threeD", function (v) { return !!v; });
++    field("nullLayer", function () { return data.type === "null"; });
++    field("camera", function () {
++        return data.type === "camera" ? layer : null;
++    });
++    field("parent",
++        function () {
++            return data.parentId !== null && data.parentId !== undefined
++                ? (__panel.byId[data.parentId] || null) : null;
++        },
++        function (v) {
++            data.parentId = v ? v.__data.id : null;
++            __pOp({op: "layerField", id: data.id, field: "parentId",
++                   value: data.parentId});
++        });
++    field("width", function () { return data.width; });
++    field("height", function () { return data.height; });
++    field("source", function () { return data.source || null; });
++    field("shape", function () {
++        return data.type === "shape" ? (data.shape || {type: "shape"}) : null;
++    });
++    field("audioLevels", function () {
++        return data.type === "audio" ? (data.audioLevels || [0, 0]) : null;
++    });
++    field("audioLevel", function () {
++        return data.type === "audio" ? (data.audioLevels || [0, 0]) : null;
++    });
++    // Text conveniences (scripts assign these directly).
++    stored("text", "text", function (v) { return String(v); });
++    stored("fontSize", "fontSize", function (v) { return __pNum(v); });
++    stored("font", "font", function (v) { return String(v); });
++    field("fillColor",
++        function () { return __pColorProp(layer, "fillColor"); },
++        function (v) {
++            data.fillColor = __pColorHex(v);
++            __pOp({op: "layerField", id: data.id, field: "fillColor",
++                   value: data.fillColor});
++        });
++    field("strokeColor",
++        function () { return __pColorProp(layer, "strokeColor"); },
++        function (v) {
++            data.strokeColor = __pColorHex(v);
++            __pOp({op: "layerField", id: data.id, field: "strokeColor",
++                   value: data.strokeColor});
++        });
++    // Transform + named properties.
++    ["position", "scale", "rotation", "opacity", "anchorPoint",
++     "skew", "tilt"].forEach(function (name) {
++        field(name, function () {
++            if (!layer.__props[name])
++                layer.__props[name] = __pProperty(
++                    layer, name, (data.transform || {})[name],
++                    __pTransformKinds[name]);
++            return layer.__props[name];
++        });
++    });
++    field("sourceText", function () {
++        if (!layer.__props.sourceText)
++            layer.__props.sourceText = __pProperty(
++                layer, "sourceText", {value: data.text || ""}, "string");
++        return layer.__props.sourceText;
++    });
++    layer.property = function (name) {
++        var aliases = {Position: "position", Scale: "scale",
++                       Rotation: "rotation", Opacity: "opacity",
++                       "Anchor Point": "anchorPoint",
++                       "Source Text": "sourceText"};
++        if (aliases[name]) return layer[aliases[name]];
++        if (name === "Mask Path" || name === "maskPath") {
++            var mask = (data.masks || [])[0];
++            if (!mask) throw new Error("layer has no mask");
++            return mask.__pathProp || (mask.__pathProp = __pProperty(
++                layer, "mask:0:path", {value: mask.path}, "path"));
++        }
++        var param = (data.props || {})[name];
++        if (!param) throw new Error("layer has no property " + name);
++        if (!layer.__props["prop:" + name])
++            layer.__props["prop:" + name] =
++                __pProperty(layer, "prop:" + name, param, param.type);
++        return layer.__props["prop:" + name];
++    };
++    // Effects collection: 0-based array-like + numProperties (scripts
++    // probe both conventions; see saEffects in the panel sources).
++    field("effects", function () {
++        var list = layer.__effectObjects.slice();
++        list.numProperties = list.length;
++        list.property = function (i) { return list[i - 1] || list[i]; };
++        return list;
++    });
++    layer.effect = function (nameOrIndex) {
++        if (typeof nameOrIndex === "number")
++            return layer.__effectObjects[nameOrIndex - 1] ||
++                   layer.__effectObjects[nameOrIndex] || null;
++        for (var i = 0; i < data.effects.length; i++)
++            if (data.effects[i].name === nameOrIndex ||
++                data.effects[i].id === nameOrIndex)
++                return layer.__effectObjects[i];
++        return null;
++    };
++    layer.addEffect = function (key) {
++        var def = __pCall("effectDef", [String(key)]);
++        if (!def) throw new Error("unknown effect: " + key);
++        var params = {};
++        (def.params || []).forEach(function (p) {
++            params[p.id] = {name: p.name || p.id, type: p.type || "number",
++                            value: __pClone(p.default), keys: []};
++        });
++        var fxData = {id: def.id, name: def.name, enabled: true,
++                      params: params};
++        data.effects.push(fxData);
++        __pReindexEffects(layer);
++        __pOp({op: "addEffect", id: data.id, effectId: def.id,
++               index: data.effects.length - 1});
++        return layer.__effectObjects[data.effects.length - 1];
++    };
++    layer.duplicate = function () {
++        var copyData = __pClone(data);
++        copyData.id = --__panel.tempSeq;
++        copyData.name = data.name + " copy";
++        var copy = __pLayer(copyData);
++        var at = __panel.layers.indexOf(layer);
++        __panel.layers.splice(at + 1, 0, copy);
++        __pOp({op: "duplicateLayer", id: data.id, tempId: copyData.id});
++        return copy;
++    };
++    layer.remove = function () {
++        var at = __panel.layers.indexOf(layer);
++        if (at < 0) return;
++        __panel.layers.splice(at, 1);
++        delete __panel.byId[data.id];
++        __panel.selection = __panel.selection.filter(function (id) {
++            return id !== data.id;
++        });
++        __panel.selectionDirty = true;
++        __pOp({op: "removeLayer", id: data.id});
++    };
++    layer.moveTo = function (index) {
++        // Scripts pass a 1-based AE index (saPlaceAbove: ref.index).
++        var to = Math.max(0, Math.min(__panel.layers.length - 1,
++                                      Math.round(__pNum(index, 1)) - 1));
++        var from = __panel.layers.indexOf(layer);
++        if (from < 0 || from === to) return;
++        __panel.layers.splice(from, 1);
++        __panel.layers.splice(to, 0, layer);
++        __pOp({op: "moveLayer", id: data.id, index: to});
++    };
++    layer.moveToBeginning = function () { layer.moveTo(1); };
++    layer.moveToEnd = function () { layer.moveTo(__panel.layers.length); };
++    layer.moveBefore = function (other) {
++        if (other) layer.moveTo(other.index);
++    };
++    layer.addMarker = function (time, comment) {
++        data.markers = data.markers || [];
++        data.markers.push({tMs: Math.round(__pNum(time) * 1000),
++                           comment: String(comment || ""), durationMs: 0});
++        data.markers.sort(function (a, b) { return a.tMs - b.tMs; });
++        __pOp({op: "markers", id: data.id, markers: __pClone(data.markers)});
++    };
++    layer.removeMarker = function (time) {
++        var tMs = Math.round(__pNum(time) * 1000);
++        data.markers = (data.markers || []).filter(function (m) {
++            return m.tMs !== tMs;
++        });
++        __pOp({op: "markers", id: data.id, markers: __pClone(data.markers)});
++    };
++    field("markers", function () {
++        return (data.markers || []).map(function (m) {
++            return {time: m.tMs / 1000, comment: m.comment,
++                    duration: (m.durationMs || 0) / 1000};
++        });
++    });
++    field("marker", function () { return layer.markers; });
++    layer.addMask = function () {
++        data.masks = data.masks || [];
++        var mask = {name: "Mask " + (data.masks.length + 1), mode: "add",
++                    inverted: false, feather: [0, 0], opacity: 100,
++                    expansion: 0,
++                    path: {vertices: [], inTangents: [], outTangents: [],
++                           closed: true}};
++        data.masks.push(mask);
++        __pOp({op: "masks", id: data.id, masks: __pClone(data.masks)});
++        return __pMask(layer, mask);
++    };
++    field("masks", function () {
++        var list = (data.masks || []).map(function (m) {
++            return __pMask(layer, m);
++        });
++        list.numProperties = list.length;
++        return list;
++    });
++    field("mask", function () { return layer.masks; });
++    __pReindexEffects(layer);
++    return layer;
++}
++function __pColorProp(layer, name) {
++    var value = __pColorArray(layer.__data[name]);
++    value.setValue = function (v) { layer[name] = v; };
++    Object.defineProperty(value, "value", {
++        get: function () { return __pColorArray(layer.__data[name]); }
++    });
++    return value;
++}
++function __pMask(owner, data) {
++    var mask = {__data: data};
++    ["name", "mode", "inverted", "feather", "opacity", "expansion"]
++        .forEach(function (name) {
++            Object.defineProperty(mask, name, {
++                get: function () { return data[name]; },
++                set: function (v) {
++                    data[name] = v;
++                    __pOp({op: "masks", id: owner.__data.id,
++                           masks: __pClone(owner.__data.masks)});
++                }
++            });
++        });
++    Object.defineProperty(mask, "path", {
++        get: function () { return data.path; },
++        set: function (v) {
++            data.path = v;
++            __pOp({op: "masks", id: owner.__data.id,
++                   masks: __pClone(owner.__data.masks)});
++        }
++    });
++    mask.property = function (name) {
++        if (name === "Mask Path" || name === "maskPath")
++            return owner.property("Mask Path");
++        throw new Error("mask has no property " + name);
++    };
++    mask.remove = function () {
++        var i = owner.__data.masks.indexOf(data);
++        if (i >= 0) owner.__data.masks.splice(i, 1);
++        __pOp({op: "masks", id: owner.__data.id,
++               masks: __pClone(owner.__data.masks)});
++    };
++    return mask;
++}
++
++// ------------------------------------------------------------------- comp
++function __pAddLayer(kind, fields) {
++    var comp = __panel.comp.__data;
++    var data = {
++        id: --__panel.tempSeq, kind: kind, type: fields.type || kind,
++        name: fields.name || kind,
++        inPoint: __panel.timeMs / 1000,
++        outPoint: Math.max(comp.duration, __panel.timeMs / 1000 + 1),
++        startTime: __panel.timeMs / 1000,
++        hidden: false, locked: false, parentId: null, blendMode: "normal",
++        adjustment: !!fields.adjustment, guideLayer: false, label: "",
++        labelColor: null, stretch: 100, threeD: false,
++        width: fields.width || comp.width, height: fields.height || comp.height,
++        fillColor: fields.fillColor || "#ffffff",
++        strokeColor: "#000000", text: fields.text || "",
++        fontSize: fields.fontSize || 48, font: fields.font || "",
++        source: null, shape: fields.shape || null,
++        transform: {
++            position: {value: [comp.width / 2, comp.height / 2, 0], keys: []},
++            scale: {value: [100, 100], keys: []},
++            rotation: {value: 0, keys: []},
++            opacity: {value: 100, keys: []},
++            anchorPoint: {value: [0, 0], keys: []},
++            skew: {value: [0, 0], keys: []},
++            tilt: {value: [0, 0], keys: []}
++        },
++        props: fields.props || {}, effects: [], masks: [], markers: []
++    };
++    var layer = __pLayer(data);
++    __panel.layers.push(layer);
++    __pOp({op: "addLayer", tempId: data.id, kind: kind,
++           fields: __pClone(fields), layer: __pClone(data)});
++    return layer;
++}
++function __pComp(data) {
++    var comp = {__data: data};
++    function field(name, get, set) {
++        Object.defineProperty(comp, name, {get: get, set: set,
++                                           enumerable: true});
++    }
++    function compField(name, hostField, conv) {
++        field(name, function () { return data[name]; }, function (v) {
++            data[name] = conv ? conv(v) : v;
++            var fields = {};
++            fields[hostField || name] = data[name];
++            __pOp({op: "comp", fields: fields});
++        });
++    }
++    compField("name", "name", String);
++    compField("width", "width", function (v) { return Math.round(__pNum(v)); });
++    compField("height", "height", function (v) { return Math.round(__pNum(v)); });
++    compField("frameRate", "fps", function (v) { return __pNum(v, 30); });
++    compField("duration", "durationMs",
++              function (v) { return Math.round(__pNum(v) * 1000); });
++    field("time", function () { return __panel.timeMs / 1000; },
++        function (v) {
++            __panel.timeMs = Math.round(__pNum(v) * 1000);
++            __panel.timeDirty = true;
++        });
++    field("numLayers", function () { return __panel.layers.length; });
++    field("allLayers", function () { return __panel.layers.slice(); });
++    field("selectedLayers", function () {
++        return __panel.layers.filter(function (l) { return l.selected; });
++    });
++    field("layers", function () {
++        var list = __panel.layers.slice();
++        list.toArray = function () { return __panel.layers.slice(); };
++        list.addSolid = function (color, name, width, height) {
++            return __pAddLayer("solid", {
++                type: "shape", name: name || "Solid",
++                width: width, height: height,
++                fillColor: __pColorHex(color),
++                shape: {type: "rect"}});
++        };
++        list.addShape = function (name) {
++            return __pAddLayer("shape", {type: "shape",
++                name: name || "Shape Layer", shape: {type: "rect"}});
++        };
++        list.addText = function (text) {
++            return __pAddLayer("text", {type: "text",
++                name: String(text || "Text").substr(0, 40),
++                text: String(text || "")});
++        };
++        list.addNull = function () {
++            return __pAddLayer("null", {type: "null", name: "Null"});
++        };
++        list.addCamera = function (name) {
++            return __pAddLayer("camera", {type: "camera",
++                name: name || "Camera",
++                props: {fov: {type: "number", value: 60, keys: []}}});
++        };
++        list.addLight = function (name) {
++            return __pAddLayer("light", {type: "light",
++                name: name || "Light",
++                props: {intensity: {type: "number", value: 1, keys: []},
++                        color: {type: "color", value: [1, 1, 1], keys: []}}});
++        };
++        list.addAdjustment = function (name) {
++            var layer = __pAddLayer("solid", {type: "shape",
++                name: name || "Adjustment", adjustment: true,
++                shape: {type: "rect"}});
++            return layer;
++        };
++        return list;
++    });
++    comp.layer = function (indexOrName) {
++        if (typeof indexOrName === "number")
++            return __panel.layers[indexOrName - 1] || null;
++        for (var i = 0; i < __panel.layers.length; i++)
++            if (__panel.layers[i].name === indexOrName)
++                return __panel.layers[i];
++        return null;
++    };
++    field("markers", function () {
++        return (data.markers || []).map(function (m) {
++            return {time: m.tMs / 1000, comment: m.comment,
++                    duration: (m.durationMs || 0) / 1000};
++        });
++    });
++    comp.addMarker = function (time, comment) {
++        data.markers = data.markers || [];
++        data.markers.push({tMs: Math.round(__pNum(time) * 1000),
++                           comment: String(comment || ""), durationMs: 0});
++        data.markers.sort(function (a, b) { return a.tMs - b.tMs; });
++        __pOp({op: "markers", id: null, markers: __pClone(data.markers)});
++    };
++    comp.removeMarker = function (time) {
++        var tMs = Math.round(__pNum(time) * 1000);
++        data.markers = (data.markers || []).filter(function (m) {
++            return m.tMs !== tMs;
++        });
++        __pOp({op: "markers", id: null, markers: __pClone(data.markers)});
++    };
++    comp.renderFrame = function (options) {
++        __pFlushForSideEffect();
++        var frame = __pCall("renderFrame", [options || {}]);
++        frame.average = function () { return frame.averageColor; };
++        frame.pixel = function (x, y) {
++            return __pCall("framePixel", [frame.id, x, y]);
++        };
++        return frame;
++    };
++    return comp;
++}
++
++// ---------------------------------------------------------------- globals
++var app = {
++    get project() {
++        return {
++            name: __panel.project ? __panel.project.name : "",
++            activeItem: __panel.comp,
++            numItems: 1,
++            items: __panel.comp ? [__panel.comp] : []
++        };
++    },
++    beginUndoGroup: function (name) {
++        if (__panel.undoDepth === 0) __panel.undoName = String(name || "");
++        __panel.undoDepth++;
++    },
++    endUndoGroup: function () {
++        if (__panel.undoDepth > 0) __panel.undoDepth--;
++        if (__panel.undoDepth === 0) __pCommit();
++    },
++    alert: function (msg) { __pCall("alert", [String(msg)]); }
++};
++var ui = {
++    get: function (id, dflt) {
++        var v = __panel.values[id];
++        return v === undefined || v === null ? dflt : v;
++    },
++    set: function (id, value) {
++        __panel.values[id] = value;
++        __pCall("uiSet", [id, value === undefined ? null : value]);
++    },
++    setText: function (id, text) {
++        __panel.values[id] = String(text);
++        __pCall("uiSetText", [id, String(text)]);
++    },
++    setLabel: function (id, text) { ui.setText(id, text); },
++    setItems: function (id, items) {
++        __pCall("uiSetItems", [id, items || []]);
++    },
++    setImage: function (id, frame) {
++        __pCall("uiSetImage", [id, frame && frame.id ? frame.id : frame]);
++    },
++    setVisible: function (id, visible) {
++        __pCall("uiSetVisible", [id, !!visible]);
++    },
++    alert: function (msg) { __pCall("alert", [String(msg)]); },
++    toast: function (msg) { __pCall("toast", [String(msg)]); },
++    progress: function (fraction, label) {
++        __pCall("progress", [__pNum(fraction), String(label || "")]);
++    }
++};
++var storage = {
++    get: function (key, dflt) {
++        var v = __pCall("storageGet", [String(key)]);
++        return v === null || v === undefined ? dflt : v;
++    },
++    set: function (key, value) {
++        __pCall("storageSet", [String(key),
++                               value === undefined ? null : value]);
++    },
++    remove: function (key) { __pCall("storageRemove", [String(key)]); }
++};
++var clipboard = {
++    writeText: function (text) {
++        __pCall("clipboardWriteText", [String(text)]);
++    },
++    readText: function () { return __pCall("clipboardReadText", []); },
++    setText: function (text) { clipboard.writeText(text); },
++    getText: function () { return clipboard.readText(); },
++    // New-host capability (blocked in AUREA): image clipboard.
++    writeImage: function (frame) {
++        __pFlushForSideEffect();
++        __pCall("clipboardWriteImage", [frame && frame.id ? frame.id : frame]);
++    },
++    readImage: function () { return __pCall("clipboardReadImage", []); }
++};
++function prompt(message, dflt) {
++    return __pCall("prompt", [String(message || ""),
++                              dflt === undefined ? "" : String(dflt)]);
++}
++function confirm(message) {
++    return !!__pCall("confirm", [String(message || "")]);
++}
++function alert(message) { ui.alert(message); }
++// AE scripting globals some panels construct directly.
++function KeyframeEase(speed, influence) {
++    this.speed = __pNum(speed);
++    this.influence = __pNum(influence, 16.67);
++}
++var KeyframeInterpolationType = {LINEAR: 1, BEZIER: 2, HOLD: 3};
++
++// New-host APIs that AUREA blocked (files, render queue, codecs).
++// Every call is permission-gated on the host: file pick/save and
++// export show the system picker/approval, so the user's gesture is
++// the consent; see PanelSession in the host patch.
++var editor = {
++    files: {
++        pick: function (options) { return __pCall("filesPick", [options || {}]); },
++        readText: function (handle) { return __pCall("filesReadText", [handle]); },
++        saveText: function (name, text) {
++            return __pCall("filesSaveText", [String(name), String(text)]);
++        },
++        saveFrame: function (name, frame) {
++            __pFlushForSideEffect();
++            return __pCall("filesSaveFrame",
++                           [String(name), frame && frame.id ? frame.id : frame]);
++        },
++        importMedia: function (handle, options) {
++            __pFlushForSideEffect();
++            return __pCall("filesImportMedia", [handle, options || {}]);
++        }
++    },
++    renderQueue: {
++        add: function (options) {
++            __pFlushForSideEffect();
++            return __pCall("renderQueueAdd", [options || {}]);
++        },
++        list: function () { return __pCall("renderQueueList", []); },
++        remove: function (id) { return __pCall("renderQueueRemove", [id]); }
++    },
++    export: {
++        codecs: function () { return __pCall("exportCodecs", []); },
++        video: function (options) {
++            __pFlushForSideEffect();
++            return __pCall("exportVideo", [options || {}]);
++        },
++        frame: function (options) {
++            __pFlushForSideEffect();
++            return __pCall("exportFrame", [options || {}]);
++        }
++    },
++    project: {
++        save: function () {
++            __pFlushForSideEffect();
++            return __pCall("projectSave", []);
++        },
++        info: function () { return __pCall("projectInfo", []); }
++    }
++};
++
++// Date is not in the host QuickJS context (tool_core.c installs base
++// objects + RegExp + JSON + Map/Set only); polyfill the surface the
++// panels use from the payload clock.
++if (typeof Date === "undefined") {
++    var __NativeDate = null;
++    Date = function (value) {
++        var ms = value === undefined ? __panel.nowMs
++            : (typeof value === "number" ? value : __panel.nowMs);
++        var d = new __pDateParts(ms);
++        return d;
++    };
++    Date.now = function () { return __panel.nowMs; };
++    Date.parse = function () { return NaN; };
++}
++function __pDateParts(ms) { this.__ms = ms; }
++__pDateParts.prototype.getTime = function () { return this.__ms; };
++__pDateParts.prototype.valueOf = function () { return this.__ms; };
++function __pCivil(ms) {
++    // UTC civil-from-days (Howard Hinnant's algorithm); panels only
++    // format dates for file names, timezone offset comes in payload.
++    var shifted = ms + (__panel.tzOffsetMs || 0);
++    var days = Math.floor(shifted / 86400000);
++    var rem = shifted - days * 86400000;
++    var z = days + 719468;
++    var era = Math.floor(z / 146097);
++    var doe = z - era * 146097;
++    var yoe = Math.floor((doe - Math.floor(doe / 1460) +
++        Math.floor(doe / 36524) - Math.floor(doe / 146096)) / 365);
++    var y = yoe + era * 400;
++    var doy = doe - (365 * yoe + Math.floor(yoe / 4) - Math.floor(yoe / 100));
++    var mp = Math.floor((5 * doy + 2) / 153);
++    var d = doy - Math.floor((153 * mp + 2) / 5) + 1;
++    var m = mp < 10 ? mp + 3 : mp - 9;
++    return {y: m <= 2 ? y + 1 : y, mo: m - 1, da: d,
++            h: Math.floor(rem / 3600000),
++            mi: Math.floor(rem / 60000) % 60,
++            s: Math.floor(rem / 1000) % 60};
++}
++["getFullYear", "getMonth", "getDate", "getHours", "getMinutes",
++ "getSeconds"].forEach(function (name, i) {
++    var keys = ["y", "mo", "da", "h", "mi", "s"];
++    __pDateParts.prototype[name] = function () {
++        return __pCivil(this.__ms)[keys[i]];
++    };
++});
++__pDateParts.prototype.toISOString = function () {
++    var c = __pCivil(this.__ms - (__panel.tzOffsetMs || 0));
++    function p(n, w) { var s = String(n); while (s.length < w) s = "0" + s; return s; }
++    return p(c.y, 4) + "-" + p(c.mo + 1, 2) + "-" + p(c.da, 2) + "T" +
++           p(c.h, 2) + ":" + p(c.mi, 2) + ":" + p(c.s, 2) + ".000Z";
++};
++
++// --------------------------------------------------------------- dispatch
++// Called by the host as panelMain(payload, am). payload:
++// {handler, arg, values, snapshot:{project, comp, layers, selection,
++//  timeMs}, nowMs, tzOffsetMs}
++function panelMain(payload, am) {
++    __panel.am = am;
++    __panel.payload = payload;
++    __panel.values = payload.values || {};
++    __panel.ops = [];
++    __panel.undoDepth = 0;
++    __panel.tempSeq = 0;
++    __panel.byId = {};
++    __panel.nowMs = payload.nowMs || 0;
++    __panel.tzOffsetMs = payload.tzOffsetMs || 0;
++    var snap = payload.snapshot || {};
++    __panel.project = snap.project || {name: ""};
++    __panel.timeMs = snap.timeMs || 0;
++    __panel.selection = (snap.selection || []).slice();
++    __panel.selectionDirty = false;
++    __panel.timeDirty = false;
++    __panel.comp = __pComp(snap.comp || {name: "", width: 1920,
++        height: 1080, frameRate: 30, duration: 0, markers: []});
++    __panel.layers = (snap.layers || []).map(function (data) {
++        return __pLayer(data);
++    });
++    // The host wraps main.js in __panelScript() (returning a handler
++    // map) so top-level init code runs after the bridge is bound;
++    // unwrapped scripts fall back to global handler lookup.
++    var handlers = typeof __panelScript === "function"
++        ? __panelScript() : globalThis;
++    var handler = handlers[payload.handler];
++    if (typeof handler !== "function")
++        throw new Error("panel handler not found: " + payload.handler);
++    var result = handler(payload.arg);
++    __pCommit();
++    return {ok: true, commits: __panel.committed,
++            result: result === undefined ? null : result};
++}
+diff --git a/shared/kotlin/app/absentmotion/editor/EditorState.kt b/shared/kotlin/app/absentmotion/editor/EditorState.kt
+index 1157c8e..0db703c 100644
+--- a/shared/kotlin/app/absentmotion/editor/EditorState.kt
++++ b/shared/kotlin/app/absentmotion/editor/EditorState.kt
+@@ -1,5 +1,7 @@
+ package app.absentmotion.editor
+ 
++// Modified 2026-12-27 (batch 7 panel adapter): compatPanelId state.
++
+ import android.view.Choreographer
+ import androidx.annotation.StringRes
+ import app.absentmotion.R
+@@ -289,6 +291,9 @@ class EditorState(
+ 
+ 
+     var toolOpen by mutableStateOf(0)
++
++    /** Open converted panel tool id (batch 7 panel adapter), if any. */
++    var compatPanelId by mutableStateOf<String?>(null)
+     var userTool by mutableStateOf<String?>(null)
+     var userPanel by mutableStateOf<String?>(null)
+     var splitLayer by mutableStateOf<Long?>(null)
+diff --git a/shared/kotlin/app/absentmotion/effects/CompatCatalog.kt b/shared/kotlin/app/absentmotion/effects/CompatCatalog.kt
+index 16ff5d8..d9185b1 100644
+--- a/shared/kotlin/app/absentmotion/effects/CompatCatalog.kt
++++ b/shared/kotlin/app/absentmotion/effects/CompatCatalog.kt
+@@ -1,5 +1,7 @@
+ package app.absentmotion.effects
+ 
++// Modified 2026-12-27 (batch 7 panel adapter): panelDefinition loader.
++
+ // Added 2026-12-27 (aurea-plugins editor, batch 11 catalog integration).
+ // AbsentMotion is Apache-2.0; LICENSE/NOTICE are preserved and this file
+ // is a modification/addition by the aurea-plugins editor project. The
+@@ -154,6 +156,21 @@ class CompatCatalog private constructor(
+         return parsed
+     }
+ 
++    /** Lazily load one converted panel definition (batch 7 panel
++     *  adapter). Same pack/hash path as shader definitions; the panel
++     *  JSON is parsed by the panel runtime, not EffectDefinition. */
++    fun panelDefinition(id: String): app.absentmotion.panels.PanelDefinition? {
++        val entry = entry(id) ?: return null
++        if (!entry.available || entry.file == null || entry.kind != "panel") return null
++        val raw = readDefinitionBytes(entry) ?: return null
++        if (entry.sha256 != null && sha256(raw) != entry.sha256) return null
++        return runCatching {
++            app.absentmotion.panels.PanelDefinition.parse(
++                JSONObject(String(raw, Charsets.UTF_8)),
++            )
++        }.getOrNull()
++    }
++
+     private fun registerLocked(definition: EffectDefinition) {
+         val hook = register ?: return
+         if (registered.add(definition.id)) {
+diff --git a/shared/kotlin/app/absentmotion/panels/PanelDefinition.kt b/shared/kotlin/app/absentmotion/panels/PanelDefinition.kt
+new file mode 100644
+index 0000000..42b54d5
+--- /dev/null
++++ b/shared/kotlin/app/absentmotion/panels/PanelDefinition.kt
+@@ -0,0 +1,173 @@
++package app.absentmotion.panels
++
++// Added 2026-12-27 (aurea-plugins editor, batch 7 panel adapter).
++// AbsentMotion is Apache-2.0; LICENSE/NOTICE are preserved and this file
++// is an addition by the aurea-plugins editor project. The "AbsentMotion"
++// trademark is not used for the derived app.
++//
++// A converted AUREA panel definition (editor/tools/convert_panels.py,
++// format "aurea-panel/1"): control tree copied verbatim from the source
++// plugin.json (ids, order, defaults, handler names preserved), the
++// panel script embedded verbatim, and the declared permissions.
++// Definitions ship inside the compat catalog pack and are loaded lazily
++// through CompatCatalog.panelDefinition, like shader definitions.
++
++import org.json.JSONArray
++import org.json.JSONObject
++
++data class PanelControl(
++    val id: String,
++    val type: String,
++    val label: String,
++    val raw: JSONObject,
++    val children: List<PanelControl>,
++) {
++    val onClick: String? get() = raw.optString("onClick").ifEmpty { null }
++    val onChange: String? get() = raw.optString("onChange").ifEmpty { null }
++    val onSelect: String? get() = raw.optString("onSelect").ifEmpty { null }
++    val defaultValue: Any? get() = jsonValue(raw.opt("default"))
++    val options: List<String>
++        get() = raw.optJSONArray("options")?.let { arr ->
++            List(arr.length()) { arr.optString(it) }
++        } ?: emptyList()
++    val items: List<Pair<String, String>>
++        get() = raw.optJSONArray("items")?.let { arr ->
++            List(arr.length()) { i ->
++                val item = arr.optJSONObject(i)
++                (item?.optString("id") ?: "") to
++                    (item?.optString("label") ?: item?.optString("id") ?: "")
++            }
++        } ?: emptyList()
++
++    fun walk(): List<PanelControl> = listOf(this) + children.flatMap { it.walk() }
++}
++
++data class PanelPage(
++    val id: String,
++    val title: String,
++    val icon: String,
++    val placement: List<String>,
++    val onOpen: String?,
++    val controls: List<PanelControl>,
++)
++
++data class PanelAction(
++    val id: String,
++    val title: String,
++    val placement: String,
++    val panel: String?,
++    val call: String?,
++)
++
++data class PanelDefinition(
++    val id: String,
++    val name: String,
++    val version: String,
++    val category: String,
++    val description: String,
++    val permissions: Set<String>,
++    val pages: List<PanelPage>,
++    val actions: List<PanelAction>,
++    val handlers: List<String>,
++    val script: String,
++) {
++    val allControls: List<PanelControl>
++        get() = pages.flatMap { page -> page.controls.flatMap { it.walk() } }
++
++    /** Initial control values from declared defaults (list controls
++     *  start unselected, labels carry their text). */
++    fun initialValues(): Map<String, Any?> = allControls.associate { control ->
++        control.id to when (control.type) {
++            "list" -> null
++            "label" -> control.raw.optString("text")
++            else -> control.defaultValue
++        }
++    }
++
++    companion object {
++        fun parse(json: JSONObject): PanelDefinition? {
++            if (json.optString("format") != "aurea-panel/1") return null
++            val id = json.optString("id").ifEmpty { return null }
++            fun control(obj: JSONObject): PanelControl = PanelControl(
++                id = obj.optString("id"),
++                type = obj.optString("type"),
++                label = obj.optString("label"),
++                raw = obj,
++                children = obj.optJSONArray("children")?.let { arr ->
++                    List(arr.length()) { control(arr.getJSONObject(it)) }
++                } ?: emptyList(),
++            )
++            val pages = json.optJSONArray("panels")?.let { arr ->
++                List(arr.length()) { i ->
++                    val page = arr.getJSONObject(i)
++                    PanelPage(
++                        id = page.optString("id"),
++                        title = page.optString("title"),
++                        icon = page.optString("icon"),
++                        placement = page.optJSONArray("placement")?.let { p ->
++                            List(p.length()) { p.optString(it) }
++                        } ?: emptyList(),
++                        onOpen = page.optString("onOpen").ifEmpty { null },
++                        controls = page.optJSONArray("controls")?.let { c ->
++                            List(c.length()) { control(c.getJSONObject(it)) }
++                        } ?: emptyList(),
++                    )
++                }
++            } ?: emptyList()
++            val actions = json.optJSONArray("actions")?.let { arr ->
++                List(arr.length()) { i ->
++                    val action = arr.getJSONObject(i)
++                    PanelAction(
++                        id = action.optString("id"),
++                        title = action.optString("title"),
++                        placement = action.optString("placement"),
++                        panel = action.optString("panel").ifEmpty { null },
++                        call = action.optString("call").ifEmpty { null },
++                    )
++                }
++            } ?: emptyList()
++            val permissions = json.optJSONObject("permissions")?.let { obj ->
++                obj.keys().asSequence().filter { obj.optBoolean(it) }.toSet()
++            } ?: emptySet()
++            val description = when (val raw = json.opt("description")) {
++                is JSONObject -> raw.optString("en")
++                is String -> raw
++                else -> ""
++            }
++            return PanelDefinition(
++                id = id,
++                name = json.optString("name", id),
++                version = json.optString("version"),
++                category = json.optString("category"),
++                description = description,
++                permissions = permissions,
++                pages = pages,
++                actions = actions,
++                handlers = json.optJSONArray("handlers")?.let { arr ->
++                    List(arr.length()) { arr.getJSONObject(it).optString("name") }
++                } ?: emptyList(),
++                script = json.optJSONObject("script")?.optString("source") ?: "",
++            )
++        }
++    }
++}
++
++/** org.json value -> plain Kotlin value (JSONObject.NULL becomes null). */
++internal fun jsonValue(value: Any?): Any? = when (value) {
++    null, JSONObject.NULL -> null
++    is JSONObject -> value.keys().asSequence().associateWith { jsonValue(value.opt(it)) }
++    is JSONArray -> List(value.length()) { jsonValue(value.opt(it)) }
++    else -> value
++}
++
++/** Plain Kotlin value -> org.json value. */
++internal fun jsonOf(value: Any?): Any = when (value) {
++    null -> JSONObject.NULL
++    is Map<*, *> -> JSONObject().also { obj ->
++        value.forEach { (k, v) -> obj.put(k.toString(), jsonOf(v)) }
++    }
++    is Iterable<*> -> JSONArray().also { arr -> value.forEach { arr.put(jsonOf(it)) } }
++    is FloatArray -> JSONArray().also { arr -> value.forEach { arr.put(it.toDouble()) } }
++    is DoubleArray -> JSONArray().also { arr -> value.forEach { arr.put(it) } }
++    else -> value
++}
+diff --git a/shared/kotlin/app/absentmotion/panels/PanelOps.kt b/shared/kotlin/app/absentmotion/panels/PanelOps.kt
+new file mode 100644
+index 0000000..c1a51af
+--- /dev/null
++++ b/shared/kotlin/app/absentmotion/panels/PanelOps.kt
+@@ -0,0 +1,535 @@
++package app.absentmotion.panels
++
++// Added 2026-12-27 (aurea-plugins editor, batch 7 panel adapter).
++// AbsentMotion is Apache-2.0; LICENSE/NOTICE are preserved and this file
++// is an addition by the aurea-plugins editor project. The "AbsentMotion"
++// trademark is not used for the derived app.
++//
++// Applies the shim's recorded ops to a Scene, in order, as one undo
++// step (the caller wraps this in EditorState.oneStep/edit). Script
++// units (seconds, percent, degrees) are converted back to host units
++// here; PanelSnapshot performs the inverse conversion. Adjustment
++// layers map onto the host's backdrop-lift effect (absent.backdrop):
++// effects after the lift run on the composite below, which is exactly
++// adjustment-layer semantics. The lift is hidden from scripts, so
++// effect indices are offset by one on adjustment layers.
++
++import app.absentmotion.effects.EffectCatalog
++import app.absentmotion.model.HoldEasing
++import app.absentmotion.model.Keyframe
++import app.absentmotion.model.Layer
++import app.absentmotion.model.PropRef
++import app.absentmotion.model.Scene
++import app.absentmotion.model.XmlNode
++import app.absentmotion.model.addEffect
++import app.absentmotion.model.copyLayers
++import app.absentmotion.model.duplicateEffect
++import app.absentmotion.model.effects
++import app.absentmotion.model.formatColor
++import app.absentmotion.model.formatFloats
++import app.absentmotion.model.moveEffect
++import app.absentmotion.model.removeEffect
++import app.absentmotion.model.withBlend
++import app.absentmotion.model.withContent
++import app.absentmotion.model.withEffect
++import app.absentmotion.model.withFont
++import app.absentmotion.model.withKeyframes
++import app.absentmotion.model.withStrokeEnabled
++import app.absentmotion.model.withTextSize
++import org.json.JSONArray
++import org.json.JSONObject
++import kotlin.math.roundToInt
++
++internal const val PanelLiftEffect = "absent.backdrop"
++
++internal class PanelOpResult(
++    val scene: Scene,
++    val idMap: Map<String, Long>,
++    val selection: List<Long>,
++    val timeMs: Int,
++)
++
++internal fun applyPanelOps(
++    scene: Scene,
++    envelope: JSONObject,
++    catalog: EffectCatalog?,
++): PanelOpResult {
++    var current = scene
++    val idMap = LinkedHashMap<String, Long>()
++    val ops = envelope.optJSONArray("ops") ?: JSONArray()
++    fun resolve(id: Long): Long = idMap[id.toString()] ?: id
++    for (i in 0 until ops.length()) {
++        val op = ops.optJSONObject(i) ?: continue
++        current = applyOp(current, op, catalog, idMap, ::resolve)
++    }
++    val selection = envelope.optJSONArray("selection")?.let { arr ->
++        List(arr.length()) { resolve(arr.optLong(it)) }
++            .filter { current.layer(it) != null }
++    } ?: emptyList()
++    return PanelOpResult(
++        current, idMap, selection,
++        envelope.optInt("timeMs", 0).coerceAtLeast(0),
++    )
++}
++
++private fun applyOp(
++    scene: Scene,
++    op: JSONObject,
++    catalog: EffectCatalog?,
++    idMap: MutableMap<String, Long>,
++    resolve: (Long) -> Long,
++): Scene {
++    val id = resolve(op.optLong("id", Long.MIN_VALUE))
++    return when (op.optString("op")) {
++        "comp" -> compOp(scene, op.optJSONObject("fields") ?: JSONObject())
++        "layerField" -> scene.update(id) { layer ->
++            layerField(scene, layer, op.optString("field"), op.opt("value"), resolve)
++        }
++        "addLayer" -> addLayerOp(scene, op, idMap)
++        "duplicateLayer" -> {
++            val source = scene.layer(id) ?: return scene
++            val copy = copyLayers(listOf(source), preserveOutsideParents = true)
++                .single()
++            idMap[op.optLong("tempId").toString()] = copy.id
++            val index = scene.layers.indexOfFirst { it.id == id }
++            scene.add(copy).move(copy.id, index + 1)
++        }
++        "removeLayer" -> scene.remove(id)
++        "moveLayer" -> scene.move(id, op.optInt("index"))
++        "value" -> valueOp(scene, id, op, catalog)
++        "keys" -> keysOp(scene, id, op, catalog)
++        "expression" -> expressionOp(scene, id, op)
++        "addEffect" -> addEffectOp(scene, id, op, catalog)
++        "removeEffect" -> scene.update(id) { layer ->
++            layer.removeEffect(hostEffectIndex(layer, op.optInt("index")))
++        }
++        "duplicateEffect" -> scene.update(id) { layer ->
++            layer.duplicateEffect(hostEffectIndex(layer, op.optInt("index")))
++        }
++        "moveEffect" -> scene.update(id) { layer ->
++            layer.moveEffect(
++                hostEffectIndex(layer, op.optInt("from")),
++                hostEffectIndex(layer, op.optInt("to")),
++            )
++        }
++        "effectField" -> scene.update(id) { layer ->
++            val index = hostEffectIndex(layer, op.optInt("index"))
++            layer.withEffect(index) { effect ->
++                when (op.optString("field")) {
++                    "enabled" -> effect.with(
++                        "hidden", if (op.optBoolean("value")) "false" else "true",
++                    )
++                    "name" -> effect.with("panelName", op.optString("value"))
++                    else -> effect
++                }
++            }
++        }
++        "markers" -> markersOp(scene, op, resolve)
++        "masks" -> scene.update(id) { layer ->
++            layer.copy(
++                node = layer.node.withChild(
++                    "panelMasks",
++                    XmlNode("panelMasks", text = op.optJSONArray("masks")?.toString() ?: "[]"),
++                ),
++            )
++        }
++        else -> scene
++    }
++}
++
++private fun compOp(scene: Scene, fields: JSONObject): Scene {
++    var node = scene.node
++    if (fields.has("name")) node = node.with("title", fields.optString("name"))
++    if (fields.has("width")) node = node.with("width", fields.optInt("width").toString())
++    if (fields.has("height")) node = node.with("height", fields.optInt("height").toString())
++    if (fields.has("fps")) node = node.with("fps", fields.optDouble("fps").roundToInt().toString())
++    // Duration is derived from layer ends on the host; a comp duration
++    // write is recorded but does not pad the timeline (documented stub).
++    if (fields.has("durationMs"))
++        node = node.with("panelDurationMs", fields.optInt("durationMs").toString())
++    return Scene(node)
++}
++
++private fun layerField(
++    scene: Scene,
++    layer: Layer,
++    field: String,
++    value: Any?,
++    resolve: (Long) -> Long,
++): Layer = when (field) {
++    "name" -> layer.withLabel(value.toString())
++    "inPoint" -> layer.withTimes(
++        (seconds(value) * 1000).roundToInt().coerceAtLeast(0), layer.endTime,
++    )
++    "outPoint" -> layer.withTimes(
++        layer.startTime,
++        (seconds(value) * 1000).roundToInt().coerceAtLeast(layer.startTime + 1),
++    )
++    "startTime" -> layer.movedTo((seconds(value) * 1000).roundToInt().coerceAtLeast(0))
++    "hidden" -> layer.withHidden(value == true)
++    "locked" -> layer.withLock(if (value == true) "all" else null)
++    "blendMode" -> if (value.toString() == "adjustment") {
++        setAdjustment(layer, true)
++    } else {
++        layer.withBlend(value.toString())
++    }
++    "adjustment" -> setAdjustment(layer, value == true)
++    "guide" -> layer.copy(node = layer.node.with(
++        "panelGuide", if (value == true) "true" else null,
++    ))
++    "label" -> layer.copy(node = layer.node.with("tag", value.toString().ifEmpty { null }))
++    "labelColor" -> layer.copy(node = layer.node.with(
++        "tag", value?.takeIf { it != JSONObject.NULL }?.toString(),
++    ))
++    "stretch" -> layer.copy(node = layer.node.with("panelStretch", value.toString()))
++    "threeD" -> layer.copy(node = layer.node.with(
++        "panelThreeD", if (value == true) "true" else null,
++    ))
++    "parentId" -> layer.copy(node = layer.node.with(
++        "parent",
++        (value as? Number)?.toLong()?.let { resolve(it).toString() },
++    ))
++    "fillColor" -> layer.withFill("color", parseHexColor(value.toString()))
++    "strokeColor" -> layer.withStrokeEnabled(true).let { stroked ->
++        val stroke = stroked.node.child("path-stroke") ?: return@let stroked
++        stroked.copy(node = stroked.node.withChild(
++            "path-stroke",
++            stroke.withChild(
++                "color",
++                XmlNode("color", mapOf("value" to formatColor(parseHexColor(value.toString())))),
++            ),
++        ))
++    }
++    "text" -> layer.withContent(value.toString())
++    "fontSize" -> layer.withTextSize((value as? Number)?.toFloat() ?: 18f)
++    "font" -> layer.withFont(value.toString())
++    else -> layer
++}
++
++private fun seconds(value: Any?): Double = (value as? Number)?.toDouble() ?: 0.0
++
++private fun parseHexColor(text: String): Int {
++    val hex = text.removePrefix("#")
++    val rgb = when (hex.length) {
++        8 -> hex.substring(2)
++        6 -> hex
++        3 -> hex.map { "$it$it" }.joinToString("")
++        else -> "000000"
++    }
++    return (0xFF000000L or (rgb.toLongOrNull(16) ?: 0)).toInt()
++}
++
++private fun setAdjustment(layer: Layer, on: Boolean): Layer {
++    val hasLift = layer.effects.firstOrNull()?.get("id") == PanelLiftEffect
++    val marked = layer.copy(node = layer.node.with(
++        "panelAdjustment", if (on) "true" else null,
++    ))
++    return when {
++        on && !hasLift -> marked.copy(
++            node = marked.node.copy(
++                children = listOf(
++                    XmlNode("effect", mapOf("id" to PanelLiftEffect, "hidden" to "false")),
++                ) + marked.node.children,
++            ),
++        )
++        !on && hasLift -> marked.removeEffect(0)
++        else -> marked
++    }
++}
++
++internal fun hostEffectIndex(layer: Layer, shimIndex: Int): Int =
++    shimIndex + if (layer.effects.firstOrNull()?.get("id") == PanelLiftEffect) 1 else 0
++
++private fun addLayerOp(
++    scene: Scene,
++    op: JSONObject,
++    idMap: MutableMap<String, Long>,
++): Scene {
++    val fields = op.optJSONObject("fields") ?: JSONObject()
++    val data = op.optJSONObject("layer") ?: JSONObject()
++    val id = scene.freeLayerId()
++    idMap[op.optLong("tempId").toString()] = id
++    val startMs = (data.optDouble("inPoint") * 1000).roundToInt().coerceAtLeast(0)
++    val endMs = (data.optDouble("outPoint") * 1000).roundToInt()
++        .coerceAtLeast(startMs + 1)
++    val attrs = linkedMapOf(
++        "id" to "$id",
++        "label" to data.optString("name", op.optString("kind")),
++        "startTime" to "$startMs",
++        "endTime" to "$endMs",
++    )
++    val kind = op.optString("kind")
++    val node = when (kind) {
++        "text" -> XmlNode(
++            "text", attrs + mapOf(
++                "fillType" to "color", "mediaFillMode" to "fill",
++                "size" to formatFloats(floatArrayOf(data.optDouble("fontSize", 48.0).toFloat())),
++                "font" to data.optString("font").ifEmpty { "googlefonts?name=Roboto&weight=400" },
++                "wrapWidth" to "512", "align" to "left", "textMetrics" to "pixel",
++            ),
++            listOf(
++                transformNode(scene),
++                XmlNode("fillColor", mapOf("value" to formatColor(parseHexColor(data.optString("fillColor", "#ffffff"))))),
++                XmlNode("content", text = data.optString("text")),
++            ),
++        )
++        "null" -> XmlNode("nullobj", attrs, listOf(transformNode(scene)))
++        "camera" -> XmlNode(
++            "camera", attrs + ("type" to "perspective"),
++            listOf(
++                transformNode(scene),
++                XmlNode("fov", mapOf("value" to "60.000000")),
++            ),
++        )
++        "light" -> XmlNode(
++            "light", attrs + ("type" to "directional"),
++            listOf(
++                transformNode(scene),
++                XmlNode("property", mapOf("name" to "color", "type" to "color", "value" to "#ffffffff")),
++                XmlNode("property", mapOf("name" to "intensity", "type" to "float", "value" to "1")),
++                XmlNode("property", mapOf("name" to "falloff", "type" to "float", "value" to "1")),
++            ),
++        )
++        else -> XmlNode(
++            // solid / shape / adjustment: a rect shape layer. Width and
++            // height become the shape size property (half-extents).
++            "shape", attrs + mapOf(
++                "fillType" to "color", "mediaFillMode" to "fill", "s" to ".rect",
++            ),
++            listOf(
++                transformNode(scene),
++                XmlNode("fillColor", mapOf("value" to formatColor(parseHexColor(data.optString("fillColor", "#ffffff"))))),
++                XmlNode(
++                    "property", mapOf(
++                        "name" to "size", "type" to "vec2",
++                        "value" to formatFloats(floatArrayOf(
++                            (fields.optDouble("width", scene.width.toDouble()) / 2).toFloat(),
++                            (fields.optDouble("height", scene.height.toDouble()) / 2).toFloat(),
++                        )),
++                    ),
++                ),
++            ),
++        )
++    }
++    var layer = Layer(node)
++    if (fields.optBoolean("adjustment")) layer = setAdjustment(layer, true)
++    return scene.add(layer)
++}
++
++private fun transformNode(scene: Scene) = XmlNode(
++    "transform", children = listOf(
++        XmlNode(
++            "location", mapOf(
++                "value" to formatFloats(
++                    floatArrayOf(scene.width / 2f, scene.height / 2f, 0f),
++                ),
++            ),
++        ),
++    ),
++)
++
++/** Script property path -> host PropRef + stored-value converter. */
++private class PropTarget(val ref: PropRef, val convert: (Any?) -> String)
++
++private fun propTarget(
++    layer: Layer,
++    path: String,
++    catalog: EffectCatalog?,
++): PropTarget? = when {
++    path == "position" -> PropTarget(PropRef.Location) { floats(it, 1.0, 3) }
++    path == "scale" -> PropTarget(PropRef.Scale) { floats(it, 0.01, 2) }
++    path == "rotation" -> PropTarget(PropRef.Rotation) { floats(it, -1.0, 1) }
++    path == "opacity" -> PropTarget(PropRef.Opacity) { floats(it, 0.01, 1) }
++    path == "anchorPoint" -> PropTarget(PropRef.Pivot) { floats(it, 1.0, 2) }
++    path == "skew" -> PropTarget(PropRef.Skew) { floats(it, Math.PI / 180.0, 2) }
++    path == "tilt" -> PropTarget(PropRef.Tilt) { floats(it, 1.0, 2) }
++    path.startsWith("effect:") -> {
++        val parts = path.split(":", limit = 3)
++        val shimIndex = parts.getOrNull(1)?.toIntOrNull() ?: return null
++        val paramId = parts.getOrNull(2) ?: return null
++        val hostIndex = hostEffectIndex(layer, shimIndex)
++        val effectId = layer.effects.getOrNull(hostIndex)?.get("id")
++        val param = effectId?.let { catalog?.find(it) }
++            ?.params?.firstOrNull { it.id == paramId }
++        PropTarget(PropRef.effect(hostIndex, paramId)) { value ->
++            storedValue(param?.kind, value)
++        }
++    }
++    path.startsWith("prop:") -> {
++        val name = path.removePrefix("prop:")
++        val type = layer.node.children
++            .firstOrNull { it.name == "property" && it["name"] == name }
++            ?.get("type")
++        PropTarget(PropRef.shape(name)) { value -> storedValue(type, value) }
++    }
++    else -> null
++}
++
++private fun floats(value: Any?, scale: Double, count: Int): String {
++    val raw = when (value) {
++        is JSONArray -> List(value.length()) { value.optDouble(it) }
++        is Number -> listOf(value.toDouble())
++        else -> listOf(0.0)
++    }
++    return formatFloats(FloatArray(count) { i ->
++        ((raw.getOrElse(i) { raw.lastOrNull() ?: 0.0 }) * scale).toFloat()
++    })
++}
++
++private fun storedValue(kind: String?, value: Any?): String = when (kind) {
++    "color" -> {
++        val rgb = when (value) {
++            is JSONArray -> List(3) { value.optDouble(it) }
++            is String -> return formatColor(parseHexColor(value))
++            else -> listOf(0.0, 0.0, 0.0)
++        }
++        formatColor(
++            (0xFF000000L or
++                ((rgb[0].coerceIn(0.0, 1.0) * 255).roundToInt().toLong() shl 16) or
++                ((rgb[1].coerceIn(0.0, 1.0) * 255).roundToInt().toLong() shl 8) or
++                (rgb[2].coerceIn(0.0, 1.0) * 255).roundToInt().toLong()).toInt(),
++        )
++    }
++    "switch", "bool" -> (value == true).toString()
++    "choice" -> ((value as? Number)?.toDouble()?.roundToInt() ?: 0).toString()
++    "text", "string", "layerImage", "layer", "curve", "gradient" -> value.toString()
++    else -> when (value) {
++        is JSONArray -> formatFloats(
++            FloatArray(value.length()) { value.optDouble(it).toFloat() },
++        )
++        is Number -> formatFloats(floatArrayOf(value.toFloat()))
++        is Boolean -> value.toString()
++        else -> value.toString()
++    }
++}
++
++private fun valueOp(
++    scene: Scene,
++    id: Long,
++    op: JSONObject,
++    catalog: EffectCatalog?,
++): Scene {
++    val path = op.optString("prop")
++    if (path == "sourceText") {
++        return scene.update(id) { it.withContent(op.opt("value").toString()) }
++    }
++    if (path.startsWith("mask:")) return scene // stored via masks op
++    val layer = scene.layer(id) ?: return scene
++    val target = propTarget(layer, path, catalog) ?: return scene
++    val timeMs = op.optInt("timeMs", layer.startTime)
++    return scene.update(id, timeMs, drawn = true) { current ->
++        current.withValue(target.ref, target.convert(op.opt("value")))
++    }
++}
++
++private fun keysOp(
++    scene: Scene,
++    id: Long,
++    op: JSONObject,
++    catalog: EffectCatalog?,
++): Scene {
++    val path = op.optString("prop")
++    val layer = scene.layer(id) ?: return scene
++    if (path == "sourceText" || path.startsWith("mask:")) {
++        // Text/mask-path keyframes have no host property node; the key
++        // list is stored on the layer for round-tripping (stub).
++        return scene.update(id) { current ->
++            current.copy(node = current.node.withChild(
++                "panelKeys",
++                XmlNode("panelKeys", mapOf("prop" to path), text = op.optJSONArray("keys")?.toString() ?: "[]"),
++            ))
++        }
++    }
++    val target = propTarget(layer, path, catalog) ?: return scene
++    val rawKeys = op.optJSONArray("keys") ?: JSONArray()
++    val start = layer.startTime
++    val length = (layer.endTime - layer.startTime).coerceAtLeast(1)
++    val parsed = List(rawKeys.length()) { i -> rawKeys.getJSONObject(i) }
++        .sortedBy { it.optInt("tMs") }
++    val keys = parsed.mapIndexed { i, key ->
++        val easing = when {
++            i == 0 -> null
++            key.optString("interp") == "hold" ||
++                parsed[i - 1].optString("interp") == "hold" -> HoldEasing
++            else -> {
++                val outInf = influence(parsed[i - 1].optJSONArray("easeOut"))
++                val inInf = influence(key.optJSONArray("easeIn"))
++                if (outInf == null && inInf == null) null
++                else "cubicBezier ${(outInf ?: 42.0) / 100} 0 ${1 - (inInf ?: 58.0) / 100} 1"
++            }
++        }
++        Keyframe(
++            t = ((key.optInt("tMs") - start).toFloat() / length).coerceIn(0f, 1f),
++            v = target.convert(key.opt("v")),
++            e = easing,
++        )
++    }
++    return scene.update(id) { current ->
++        val element = current.element(target.ref) ?: XmlNode(target.ref.name)
++        current.withElement(target.ref, element.withKeyframes(keys))
++    }
++}
++
++private fun influence(ease: JSONArray?): Double? =
++    ease?.optJSONObject(0)?.optDouble("influence")?.takeIf { it.isFinite() }
++
++private fun expressionOp(scene: Scene, id: Long, op: JSONObject): Scene {
++    val layer = scene.layer(id) ?: return scene
++    val target = propTarget(layer, op.optString("prop"), null) ?: return scene
++    // Expressions are stored on the property node, not evaluated yet
++    // (no host expression engine; see batches/panel.md stubs).
++    return scene.update(id) { current ->
++        val element = current.element(target.ref) ?: XmlNode(target.ref.name)
++        current.withElement(
++            target.ref,
++            element.with("panelExpr", op.optString("expression"))
++                .with("panelExprEnabled", op.optBoolean("enabled").toString()),
++        )
++    }
++}
++
++private fun addEffectOp(
++    scene: Scene,
++    id: Long,
++    op: JSONObject,
++    catalog: EffectCatalog?,
++): Scene {
++    val layer = scene.layer(id) ?: return scene
++    val key = op.optString("effectId")
++    val definition = catalog?.find(key)
++        ?: catalog?.find("absent.$key")
++        ?: catalog?.compat?.entries?.firstOrNull {
++            it.id == key || it.name.equals(key, ignoreCase = true)
++        }?.let { catalog.find(it.runtimeId) }
++        ?: return scene
++    return scene.update(id) { it.addEffect(definition.instance()) }
++}
++
++private fun markersOp(
++    scene: Scene,
++    op: JSONObject,
++    resolve: (Long) -> Long,
++): Scene {
++    val markers = op.optJSONArray("markers") ?: JSONArray()
++    if (op.isNull("id")) {
++        // Comp markers are host bookmarks; comments ride in a scene attr.
++        val times = List(markers.length()) { markers.getJSONObject(it).optInt("tMs") }
++        val comments = JSONObject()
++        for (i in 0 until markers.length()) {
++            val marker = markers.getJSONObject(i)
++            val comment = marker.optString("comment")
++            if (comment.isNotEmpty()) comments.put(marker.optInt("tMs").toString(), comment)
++        }
++        val cleared = scene.withoutBookmarks()
++        return Scene(
++            cleared.withBookmarks(times).node
++                .with("panelMarkerComments", comments.toString()),
++        )
++    }
++    val id = resolve(op.optLong("id"))
++    return scene.update(id) { layer ->
++        layer.copy(node = layer.node.withChild(
++            "panelMarkers", XmlNode("panelMarkers", text = markers.toString()),
++        ))
++    }
++}
+diff --git a/shared/kotlin/app/absentmotion/panels/PanelRunner.kt b/shared/kotlin/app/absentmotion/panels/PanelRunner.kt
+new file mode 100644
+index 0000000..fac6200
+--- /dev/null
++++ b/shared/kotlin/app/absentmotion/panels/PanelRunner.kt
+@@ -0,0 +1,109 @@
++package app.absentmotion.panels
++
++// Added 2026-12-27 (aurea-plugins editor, batch 7 panel adapter).
++// AbsentMotion is Apache-2.0; LICENSE/NOTICE are preserved and this file
++// is an addition by the aurea-plugins editor project. The "AbsentMotion"
++// trademark is not used for the derived app.
++//
++// Runs one panel handler in the host QuickJS engine (the same
++// tool_core runtime custom tools use, via ToolJs): source is
++// panel_shim.js + the panel script wrapped in __panelScript() so
++// top-level init code runs after the bridge is bound, and the wrapper
++// returns the handler map. Each invocation is a fresh context - panel
++// state persists through storage, not JS globals (documented limit).
++
++import android.content.Context
++import app.absentmotion.tools.custom.JsLimits
++import app.absentmotion.tools.custom.JsOutcome
++import app.absentmotion.tools.custom.ToolJs
++import app.absentmotion.tools.custom.ToolJsHost
++import org.json.JSONArray
++import org.json.JSONObject
++import java.util.TimeZone
++
++sealed interface PanelRunResult {
++    data class Done(val commits: Int) : PanelRunResult
++    data class Failed(val message: String) : PanelRunResult
++}
++
++object PanelRunner {
++    @Volatile
++    private var shimSource: String? = null
++
++    private fun shim(context: Context): String =
++        shimSource ?: context.assets.open("panels/panel_shim.js")
++            .bufferedReader().use { it.readText() }
++            .also { shimSource = it }
++
++    /** Full QuickJS source for one panel (shim + wrapped script). */
++    internal fun source(shim: String, definition: PanelDefinition): String {
++        val map = definition.handlers.joinToString(",") { handler ->
++            "${JSONObject.quote(handler)}:$handler"
++        }
++        return buildString {
++            append(shim)
++            append("\nfunction __panelScript(){\n")
++            append(definition.script)
++            append("\n;return {")
++            append(map)
++            append("};\n}\n")
++        }
++    }
++
++    /**
++     * Run [handler] with control [values] and a comp [snapshot].
++     * Blocking: call from a background dispatcher. Host calls arrive
++     * on the QuickJS thread through [session].
++     */
++    fun run(
++        context: Context,
++        definition: PanelDefinition,
++        handler: String,
++        arg: Any?,
++        values: Map<String, Any?>,
++        snapshot: JSONObject,
++        session: PanelSession,
++    ): PanelRunResult {
++        val payload = JSONObject()
++            .put("handler", handler)
++            .put("arg", jsonOf(arg))
++            .put("values", jsonOf(values))
++            .put("snapshot", snapshot)
++            .put("nowMs", System.currentTimeMillis())
++            .put("tzOffsetMs", TimeZone.getDefault().getOffset(System.currentTimeMillis()))
++        val host = ToolJsHost(answer = { index, raw ->
++            val call = PanelCalls.getOrNull(index)
++            val text = try {
++                if (call == null) throw PanelException("unknown panel host call")
++                val args = JSONArray(String(raw, Charsets.UTF_8))
++                "R" + jsonOf(session.dispatch(call, args)).toString()
++            } catch (e: PanelException) {
++                "E" + e.message
++            } catch (e: Exception) {
++                "E" + (e.message ?: e.javaClass.simpleName).take(300)
++            }
++            text.toByteArray(Charsets.UTF_8)
++        })
++        val outcome = ToolJs.call(
++            source = source(shim(context), definition),
++            function = "panelMain",
++            args = JSONArray().put(payload).toString(),
++            calls = PanelCalls,
++            host = host,
++            limits = JsLimits(
++                ticksBetweenCalls = 100_000,
++                ticksTotal = 4_000_000,
++                msBetweenCalls = 30_000,
++            ),
++        )
++        return when (outcome) {
++            is JsOutcome.Done -> PanelRunResult.Done(
++                runCatching { JSONObject(outcome.json).optInt("commits") }
++                    .getOrDefault(0),
++            )
++            is JsOutcome.Failed -> PanelRunResult.Failed(outcome.message)
++            is JsOutcome.Limit -> PanelRunResult.Failed(outcome.message)
++            JsOutcome.Stopped -> PanelRunResult.Failed("panel handler stopped")
++        }
++    }
++}
+diff --git a/shared/kotlin/app/absentmotion/panels/PanelSession.kt b/shared/kotlin/app/absentmotion/panels/PanelSession.kt
+new file mode 100644
+index 0000000..802c79c
+--- /dev/null
++++ b/shared/kotlin/app/absentmotion/panels/PanelSession.kt
+@@ -0,0 +1,199 @@
++package app.absentmotion.panels
++
++// Added 2026-12-27 (aurea-plugins editor, batch 7 panel adapter).
++// AbsentMotion is Apache-2.0; LICENSE/NOTICE are preserved and this file
++// is an addition by the aurea-plugins editor project. The "AbsentMotion"
++// trademark is not used for the derived app.
++//
++// Host side of the panel bridge: the shim calls am.panel.<name>(...),
++// which lands here as dispatch(name, args) on the QuickJS thread.
++// Scene mutation is delegated to PanelHostBridge.commit (the editor
++// applies ops as one undo step); UI updates go through PanelUiBridge.
++// Permission model: clipboard requires the panel's declared
++// "clipboard" permission (446-panel inventory: 318 declare it, and
++// scripts already try/catch around it); file pick/save and export go
++// through system pickers / the export sheet, so the user's gesture is
++// the consent and no declared permission is needed - this is what
++// opens the APIs AUREA blocked (files, render queue, codecs, image
++// clipboard). Storage is private per panel id. No network surface.
++
++import android.content.ClipData
++import android.content.ClipboardManager
++import android.content.Context
++import app.absentmotion.platform.copyPictureToClipboard
++import kotlinx.coroutines.runBlocking
++import org.json.JSONArray
++import org.json.JSONObject
++import java.io.File
++
++class PanelException(message: String) : Exception(message)
++
++/** UI surface implemented by the Compose sheet. prompt/confirm block
++ *  the script thread until the user answers (dialog + latch). */
++interface PanelUiBridge {
++    fun setValue(id: String, value: Any?)
++    fun setText(id: String, text: String)
++    fun setItems(id: String, items: JSONArray)
++    fun setImage(id: String, frameId: String?)
++    fun setVisible(id: String, visible: Boolean)
++    fun alert(message: String)
++    fun toast(message: String)
++    fun progress(fraction: Double, label: String)
++    fun prompt(message: String, default: String): String?
++    fun confirm(message: String): Boolean
++}
++
++/** Scene/file/export surface implemented by the editor sheet. */
++interface PanelHostBridge {
++    /** Apply ops as one undo step; returns {idMap, selection, timeMs}. */
++    fun commit(envelope: JSONObject): JSONObject
++    fun effectDef(key: String): JSONObject?
++    /** Render current comp frame; returns {id,width,height,averageColor}. */
++    fun renderFrame(options: JSONObject): JSONObject
++    fun framePixel(frameId: String, x: Int, y: Int): JSONArray
++    fun frameFile(frameId: String): File?
++    fun filesPick(options: JSONObject): JSONArray
++    fun filesReadText(handle: String): String
++    fun filesSaveText(name: String, text: String): JSONObject
++    fun filesSaveFrame(name: String, frameId: String): JSONObject
++    fun filesImportMedia(handle: String, options: JSONObject): JSONObject
++    fun renderQueueAdd(options: JSONObject): JSONObject
++    fun renderQueueList(): JSONArray
++    fun renderQueueRemove(id: String): Boolean
++    fun exportCodecs(): JSONArray
++    fun exportVideo(options: JSONObject): JSONObject
++    fun exportFrame(options: JSONObject): JSONObject
++    fun projectSave(): Boolean
++    fun projectInfo(): JSONObject
++}
++
++/** Host call names installed as am.panel.* (one dot level, max 64). */
++internal val PanelCalls = listOf(
++    "panel.commit", "panel.effectDef", "panel.renderFrame", "panel.framePixel",
++    "panel.uiSet", "panel.uiSetText", "panel.uiSetItems", "panel.uiSetImage",
++    "panel.uiSetVisible", "panel.alert", "panel.toast", "panel.progress",
++    "panel.prompt", "panel.confirm",
++    "panel.storageGet", "panel.storageSet", "panel.storageRemove",
++    "panel.clipboardWriteText", "panel.clipboardReadText",
++    "panel.clipboardWriteImage", "panel.clipboardReadImage",
++    "panel.filesPick", "panel.filesReadText", "panel.filesSaveText",
++    "panel.filesSaveFrame", "panel.filesImportMedia",
++    "panel.renderQueueAdd", "panel.renderQueueList", "panel.renderQueueRemove",
++    "panel.exportCodecs", "panel.exportVideo", "panel.exportFrame",
++    "panel.projectSave", "panel.projectInfo",
++)
++
++internal class PanelSession(
++    private val context: Context,
++    private val definition: PanelDefinition,
++    private val ui: PanelUiBridge,
++    private val host: PanelHostBridge,
++) {
++    private val storageFile: File
++        get() = File(
++            File(context.filesDir, "panel-storage").apply { mkdirs() },
++            definition.id.replace(Regex("[^A-Za-z0-9._-]"), "_") + ".json",
++        )
++
++    @Synchronized
++    private fun storageRead(): JSONObject = runCatching {
++        JSONObject(storageFile.readText())
++    }.getOrDefault(JSONObject())
++
++    @Synchronized
++    private fun storageWrite(values: JSONObject) {
++        val tmp = File(storageFile.parentFile, storageFile.name + ".tmp")
++        tmp.writeText(values.toString())
++        tmp.renameTo(storageFile)
++    }
++
++    private fun requireClipboard() {
++        if ("clipboard" !in definition.permissions)
++            throw PanelException("clipboard permission is off for this plugin")
++    }
++
++    private fun clipboardManager(): ClipboardManager =
++        context.getSystemService(ClipboardManager::class.java)
++            ?: throw PanelException("clipboard unavailable")
++
++    fun dispatch(call: String, args: JSONArray): Any? {
++        val name = call.removePrefix("panel.")
++        fun obj(at: Int) = args.optJSONObject(at) ?: JSONObject()
++        fun str(at: Int) = args.optString(at)
++        return when (name) {
++            "commit" -> host.commit(obj(0))
++            "effectDef" -> host.effectDef(str(0)) ?: JSONObject.NULL
++            "renderFrame" -> host.renderFrame(obj(0))
++            "framePixel" -> host.framePixel(str(0), args.optInt(1), args.optInt(2))
++            "uiSet" -> ui.setValue(str(0), jsonValue(args.opt(1)))
++            "uiSetText" -> ui.setText(str(0), str(1))
++            "uiSetItems" -> ui.setItems(str(0), args.optJSONArray(1) ?: JSONArray())
++            "uiSetImage" -> ui.setImage(str(0), str(1).ifEmpty { null })
++            "uiSetVisible" -> ui.setVisible(str(0), args.optBoolean(1))
++            "alert" -> ui.alert(str(0))
++            "toast" -> ui.toast(str(0))
++            "progress" -> ui.progress(args.optDouble(0), str(1))
++            "prompt" -> ui.prompt(str(0), str(1)) ?: JSONObject.NULL
++            "confirm" -> ui.confirm(str(0))
++            "storageGet" -> storageRead().opt(str(0)) ?: JSONObject.NULL
++            "storageSet" -> {
++                val values = storageRead()
++                values.put(str(0), args.opt(1) ?: JSONObject.NULL)
++                if (values.toString().length > MAX_STORAGE_BYTES)
++                    throw PanelException("panel storage is full")
++                storageWrite(values)
++                null
++            }
++            "storageRemove" -> {
++                val values = storageRead()
++                values.remove(str(0))
++                storageWrite(values)
++                null
++            }
++            "clipboardWriteText" -> {
++                requireClipboard()
++                clipboardManager().setPrimaryClip(
++                    ClipData.newPlainText(definition.name, str(0)),
++                )
++                null
++            }
++            "clipboardReadText" -> {
++                requireClipboard()
++                val clip = clipboardManager().primaryClip
++                if (clip == null || clip.itemCount == 0) ""
++                else clip.getItemAt(0).coerceToText(context)?.toString() ?: ""
++            }
++            "clipboardWriteImage" -> {
++                requireClipboard()
++                val file = host.frameFile(str(0))
++                    ?: throw PanelException("no rendered frame to copy")
++                runBlocking { copyPictureToClipboard(context, file) }
++                null
++            }
++            "clipboardReadImage" -> {
++                requireClipboard()
++                // Image paste goes through filesPick/importMedia in this
++                // host; direct clipboard image read is not exposed yet.
++                JSONObject.NULL
++            }
++            "filesPick" -> host.filesPick(obj(0))
++            "filesReadText" -> host.filesReadText(str(0))
++            "filesSaveText" -> host.filesSaveText(str(0), str(1))
++            "filesSaveFrame" -> host.filesSaveFrame(str(0), str(1))
++            "filesImportMedia" -> host.filesImportMedia(str(0), obj(1))
++            "renderQueueAdd" -> host.renderQueueAdd(obj(0))
++            "renderQueueList" -> host.renderQueueList()
++            "renderQueueRemove" -> host.renderQueueRemove(str(0))
++            "exportCodecs" -> host.exportCodecs()
++            "exportVideo" -> host.exportVideo(obj(0))
++            "exportFrame" -> host.exportFrame(obj(0))
++            "projectSave" -> host.projectSave()
++            "projectInfo" -> host.projectInfo()
++            else -> throw PanelException("unknown panel host call: $call")
++        }
++    }
++
++    private companion object {
++        const val MAX_STORAGE_BYTES = 4 shl 20
++    }
++}
+diff --git a/shared/kotlin/app/absentmotion/panels/PanelSnapshot.kt b/shared/kotlin/app/absentmotion/panels/PanelSnapshot.kt
+new file mode 100644
+index 0000000..c9e9d6e
+--- /dev/null
++++ b/shared/kotlin/app/absentmotion/panels/PanelSnapshot.kt
+@@ -0,0 +1,295 @@
++package app.absentmotion.panels
++
++// Added 2026-12-27 (aurea-plugins editor, batch 7 panel adapter).
++// AbsentMotion is Apache-2.0; LICENSE/NOTICE are preserved and this file
++// is an addition by the aurea-plugins editor project. The "AbsentMotion"
++// trademark is not used for the derived app.
++//
++// Scene -> panel snapshot JSON: the synchronous mirror the JS shim
++// (assets/panels/panel_shim.js) exposes as app.project.activeItem.
++// Units are converted to the AE conventions the panel scripts were
++// written against: seconds, position px, scale/opacity percent,
++// rotation degrees, colours "#rrggbb" / [r,g,b]. Keyframe times are
++// absolute comp milliseconds; the host stores them layer-relative.
++
++import app.absentmotion.effects.EffectCatalog
++import app.absentmotion.model.HoldEasing
++import app.absentmotion.model.Layer
++import app.absentmotion.model.Scene
++import app.absentmotion.model.blend
++import app.absentmotion.model.content
++import app.absentmotion.model.effects
++import app.absentmotion.model.finiteFloat
++import app.absentmotion.model.font
++import app.absentmotion.model.keyframes
++import app.absentmotion.model.stroke
++import app.absentmotion.model.textSize
++import org.json.JSONArray
++import org.json.JSONObject
++import kotlin.math.roundToInt
++
++internal fun panelSnapshot(
++    scene: Scene,
++    projectName: String,
++    projectId: String,
++    selection: List<Long>,
++    timeMs: Int,
++    catalog: EffectCatalog?,
++): JSONObject = JSONObject()
++    .put("project", JSONObject().put("name", projectName).put("id", projectId))
++    .put(
++        "comp", JSONObject()
++            .put("name", scene.title)
++            .put("width", scene.width)
++            .put("height", scene.height)
++            .put("frameRate", scene.fps)
++            .put("duration", scene.totalTime / 1000.0)
++            .put("markers", compMarkersJson(scene)),
++    )
++    .put("layers", JSONArray().also { arr ->
++        scene.layers.forEach { arr.put(layerJson(scene, it, catalog)) }
++    })
++    .put("selection", JSONArray(selection))
++    .put("timeMs", timeMs)
++
++internal fun compMarkersJson(scene: Scene): JSONArray {
++    val comments = runCatching {
++        JSONObject(scene.node["panelMarkerComments"] ?: "{}")
++    }.getOrDefault(JSONObject())
++    return JSONArray().also { arr ->
++        scene.bookmarks.forEach { tMs ->
++            arr.put(
++                JSONObject().put("tMs", tMs)
++                    .put("comment", comments.optString(tMs.toString()))
++                    .put("durationMs", 0),
++            )
++        }
++    }
++}
++
++private fun publicType(layer: Layer): String = when {
++    layer.kind == "embedScene" -> "group"
++    layer.kind == "nullobj" -> "null"
++    layer.mediaFill?.video == true -> "video"
++    layer.mediaFill != null -> "image"
++    else -> layer.kind
++}
++
++private fun argbHex(argb: Int): String =
++    "#%06x".format(argb and 0xFFFFFF)
++
++private fun colorArray(text: String?): JSONArray {
++    val hex = (text ?: "").removePrefix("#")
++    val rgb = when (hex.length) {
++        8 -> hex.substring(2)
++        6 -> hex
++        else -> "000000"
++    }
++    return JSONArray()
++        .put(rgb.substring(0, 2).toIntOrNull(16)?.div(255.0) ?: 0.0)
++        .put(rgb.substring(2, 4).toIntOrNull(16)?.div(255.0) ?: 0.0)
++        .put(rgb.substring(4, 6).toIntOrNull(16)?.div(255.0) ?: 0.0)
++}
++
++/** Stored value string -> script value, by declared type. */
++internal fun scriptValue(type: String, text: String?): Any = when {
++    text == null -> JSONObject.NULL
++    type == "color" -> colorArray(text)
++    type == "bool" || type == "switch" -> text == "true"
++    type == "string" || type == "text" -> text
++    else -> {
++        val parts = text.split(',').map { it.trim().finiteFloat() }
++        when {
++            parts.size > 1 && parts.all { it != null } ->
++                JSONArray(parts.map { it!!.toDouble() })
++            parts.singleOrNull() != null -> parts.single()!!.toDouble()
++            else -> text
++        }
++    }
++}
++
++/** One keyframed property node -> {value, keys, expression...}.
++ *  [convert] maps a stored value string to script units. */
++private fun propertyJson(
++    layer: Layer,
++    node: app.absentmotion.model.XmlNode?,
++    fallback: Any,
++    convert: (String?) -> Any,
++): JSONObject {
++    val out = JSONObject()
++    out.put("value", if (node == null) fallback else convert(node["value"]))
++    val start = layer.startTime
++    val length = (layer.endTime - layer.startTime).coerceAtLeast(1)
++    out.put("keys", JSONArray().also { arr ->
++        node?.keyframes?.forEach { key ->
++            arr.put(
++                JSONObject()
++                    .put("tMs", start + (key.t * length).roundToInt())
++                    .put("v", convert(key.v))
++                    .put(
++                        "interp", when {
++                            key.e == HoldEasing -> "hold"
++                            key.e.isNullOrEmpty() -> "linear"
++                            else -> "bezier"
++                        },
++                    )
++                    .put("easeIn", easeJson(key.e, incoming = true))
++                    .put("easeOut", easeJson(key.e, incoming = false)),
++            )
++        }
++    })
++    out.put("expression", node?.get("panelExpr") ?: "")
++    out.put("expressionEnabled", node?.get("panelExprEnabled") == "true")
++    return out
++}
++
++/** cubicBezier easing string -> temporal-ease influence (speed is not
++ *  recoverable from the stored curve; reported as 0). */
++private fun easeJson(easing: String?, incoming: Boolean): Any {
++    val parts = easing?.split(' ') ?: return JSONObject.NULL
++    if (parts.firstOrNull() != "cubicBezier" || parts.size < 5) return JSONObject.NULL
++    val x = if (incoming) 1.0 - (parts[3].toDoubleOrNull() ?: 0.42)
++    else parts[1].toDoubleOrNull() ?: 0.42
++    return JSONArray().put(
++        JSONObject().put("speed", 0)
++            .put("influence", (x * 100).coerceIn(0.1, 100.0)),
++    )
++}
++
++private fun floatsValue(scale: Double): (String?) -> Any = { text ->
++    val parts = (text ?: "").split(',').map { it.trim().finiteFloat() }
++    if (parts.size > 1) JSONArray(parts.map { (it ?: 0f) * scale })
++    else (parts.singleOrNull() ?: 0f) * scale
++}
++
++private fun layerJson(scene: Scene, layer: Layer, catalog: EffectCatalog?): JSONObject {
++    val node = layer.node
++    val transform = node.child("transform")
++    fun tr(name: String, fallback: Any, convert: (String?) -> Any) =
++        propertyJson(layer, transform?.child(name), fallback, convert)
++    val media = layer.mediaFill?.uri?.let { scene.media(it) }
++        ?: node["src"]?.let { scene.media(it) }
++    val out = JSONObject()
++        .put("id", layer.id)
++        .put("kind", layer.kind)
++        .put("type", publicType(layer))
++        .put("name", layer.label)
++        .put("inPoint", layer.startTime / 1000.0)
++        .put("outPoint", layer.endTime / 1000.0)
++        .put("startTime", layer.startTime / 1000.0)
++        .put("hidden", layer.hidden)
++        .put("locked", layer.locked)
++        .put("parentId", node["parent"]?.toLongOrNull() ?: JSONObject.NULL)
++        .put("blendMode", layer.blend)
++        .put("adjustment", node["panelAdjustment"] == "true" ||
++            layer.effects.firstOrNull()?.get("id") == PanelLiftEffect)
++        .put("guideLayer", node["panelGuide"] == "true")
++        .put("label", node["tag"] ?: "")
++        .put("labelColor", node["tag"] ?: JSONObject.NULL)
++        .put("stretch", node["panelStretch"]?.toDoubleOrNull() ?: 100.0)
++        .put("threeD", node["panelThreeD"] == "true")
++        .put("width", media?.width?.takeIf { it > 0 } ?: scene.width)
++        .put("height", media?.height?.takeIf { it > 0 } ?: scene.height)
++        .put("fillColor", argbHex(layer.fillColor))
++        .put("strokeColor", argbHex(layer.stroke.color))
++        .put("text", if (layer.kind == "text") layer.content else "")
++        .put("fontSize", layer.textSize.toDouble())
++        .put("font", layer.font)
++        .put(
++            "source", media?.let {
++                JSONObject().put("name", it.title)
++                    .put("width", it.width).put("height", it.height)
++                    .put("duration", (it.duration.coerceAtLeast(0)) / 1000.0)
++                    .put("type", it.type)
++            } ?: JSONObject.NULL,
++        )
++        .put(
++            "shape", if (layer.kind == "shape") JSONObject()
++                .put("type", layer.shape.ifEmpty { "rect" }) else JSONObject.NULL,
++        )
++        .put(
++            "transform", JSONObject()
++                .put("position", tr("location", JSONArray(listOf(scene.width / 2.0, scene.height / 2.0, 0.0)), floatsValue(1.0)))
++                .put("scale", tr("scale", JSONArray(listOf(100.0, 100.0)), floatsValue(100.0)))
++                .put("rotation", tr("rotation", 0.0, floatsValue(-1.0)))
++                .put("opacity", tr("opacity", 100.0, floatsValue(100.0)))
++                .put("anchorPoint", tr("pivot", JSONArray(listOf(0.0, 0.0)), floatsValue(1.0)))
++                .put("skew", tr("skew", JSONArray(listOf(0.0, 0.0)), floatsValue(180.0 / Math.PI)))
++                .put("tilt", tr("tilt", JSONArray(listOf(0.0, 0.0)), floatsValue(1.0))),
++        )
++    // Named layer properties (shape size, camera fov, light intensity…).
++    out.put("props", JSONObject().also { props ->
++        node.children.filter { it.name == "property" }.forEach { prop ->
++            val name = prop["name"] ?: return@forEach
++            val type = prop["type"] ?: "float"
++            props.put(
++                name, propertyJson(layer, prop, scriptValue(type, prop["value"])) {
++                    scriptValue(type, it)
++                }.put("name", name).put("type", type),
++            )
++        }
++    })
++    out.put("effects", JSONArray().also { arr ->
++        // The backdrop lift backing adjustment layers is host-internal.
++        layer.effects.filterIndexed { i, effect ->
++            !(i == 0 && effect["id"] == PanelLiftEffect)
++        }.forEach { effect -> arr.put(effectJson(layer, effect, catalog)) }
++    })
++    out.put("masks", runCatching {
++        JSONArray(node.child("panelMasks")?.text ?: "[]")
++    }.getOrDefault(JSONArray()))
++    out.put("markers", runCatching {
++        JSONArray(node.child("panelMarkers")?.text ?: "[]")
++    }.getOrDefault(JSONArray()))
++    if (layer.kind == "audio") out.put("audioLevels", JSONArray(listOf(0.0, 0.0)))
++    return out
++}
++
++private fun effectJson(
++    layer: Layer,
++    effect: app.absentmotion.model.XmlNode,
++    catalog: EffectCatalog?,
++): JSONObject {
++    val effectId = effect["id"] ?: ""
++    val definition = catalog?.find(effectId)
++    val params = JSONObject()
++    val stored = effect.children.filter { it.name == "property" }
++        .associateBy { it["name"] }
++    if (definition != null) {
++        definition.params.forEach { param ->
++            val node = stored[param.id]
++            val type = when (param.kind) {
++                "color" -> "color"
++                "switch" -> "bool"
++                "choice" -> "number"
++                "point" -> "vec"
++                "text", "layerImage", "layer", "curve", "gradient" -> "string"
++                else -> "number"
++            }
++            params.put(
++                param.id,
++                propertyJson(layer, node, scriptValue(type, param.default)) {
++                    scriptValue(type, it ?: param.default)
++                }.put("name", param.label).put("type", type),
++            )
++        }
++    }
++    // Stored params the definition does not declare (or no definition):
++    // keep them addressable so scripts can still read/write them.
++    stored.forEach { (name, node) ->
++        if (name != null && !params.has(name)) {
++            val type = node["type"] ?: "float"
++            params.put(
++                name,
++                propertyJson(layer, node, scriptValue(type, node["value"])) {
++                    scriptValue(type, it)
++                }.put("name", name).put("type", type),
++            )
++        }
++    }
++    return JSONObject()
++        .put("id", effectId)
++        .put("name", effect["panelName"] ?: definition?.name ?: effectId)
++        .put("enabled", effect["hidden"] != "true")
++        .put("params", params)
++}
+diff --git a/shared/kotlin/app/absentmotion/ui/editor/EditorScreen.kt b/shared/kotlin/app/absentmotion/ui/editor/EditorScreen.kt
+index b6c600e..051673e 100644
+--- a/shared/kotlin/app/absentmotion/ui/editor/EditorScreen.kt
++++ b/shared/kotlin/app/absentmotion/ui/editor/EditorScreen.kt
+@@ -1,5 +1,9 @@
+ package app.absentmotion.ui.editor
+ 
++// Modified 2026-12-27 (aurea-plugins editor, batch 7 panel adapter):
++// compat panel sheet host. AbsentMotion is Apache-2.0; LICENSE/NOTICE
++// preserved, trademark not used.
++
+ import kotlinx.coroutines.flow.drop
+ import app.absentmotion.ui.AppDialog
+ import kotlinx.coroutines.flow.collectLatest
+@@ -204,6 +208,7 @@ private fun EditorBody(state: EditorState, onExit: () -> Unit) {
+             SlideOver(state.presetsOpen) { PhoneScreen { PresetScreen(state) } }
+             SlideOver(state.toolOpen != 0 || state.userTool != null) { PhoneScreen(fillWidth = 720.dp) { EditorTools(state, LocalEditorScope.current) } }
+             UserToolPanel(state)
++            CompatPanelHost(state)
+             SplitHost(state)
+             SmoothSlowmoHost(state)
+             if (state.quickEffectsOpen) app.absentmotion.ui.editor.panels.NativeOverlayLayer { app.absentmotion.ui.editor.effects.QuickEffectsPalette(state) { state.quickEffectsOpen = false } }
+@@ -278,6 +283,31 @@ internal fun UserToolPanel(state: EditorState) {
+     }
+ }
+ 
++// Converted panel tools (batch 7 panel adapter): opened from the
++// compat catalog browser; definition loads lazily from the pack.
++@Composable
++internal fun CompatPanelHost(state: EditorState) {
++    val panelId = state.compatPanelId ?: return
++    val catalog = state.engine.effects.value
++    val definition = androidx.compose.runtime.remember(panelId, catalog) {
++        catalog.compat?.panelDefinition(panelId)
++    }
++    SlideOver(definition != null) {
++        PhoneScreen(fillWidth = 720.dp) {
++            if (definition != null) {
++                androidx.compose.runtime.key(definition.id) {
++                    app.absentmotion.ui.editor.panels.CompatPanelSheet(
++                        state, catalog, definition,
++                    ) { state.compatPanelId = null }
++                }
++            }
++        }
++    }
++    if (definition == null) {
++        LaunchedEffect(panelId) { state.compatPanelId = null }
++    }
++}
++
+ @Composable
+ internal fun EditorTools(state: EditorState, scope: kotlinx.coroutines.CoroutineScope) {
+     val context = LocalContext.current
+diff --git a/shared/kotlin/app/absentmotion/ui/editor/effects/CompatCatalogBrowser.kt b/shared/kotlin/app/absentmotion/ui/editor/effects/CompatCatalogBrowser.kt
+index c9c4b9a..3ef212e 100644
+--- a/shared/kotlin/app/absentmotion/ui/editor/effects/CompatCatalogBrowser.kt
++++ b/shared/kotlin/app/absentmotion/ui/editor/effects/CompatCatalogBrowser.kt
+@@ -1,5 +1,7 @@
+ package app.absentmotion.ui.editor.effects
+ 
++// Modified 2026-12-27 (batch 7 panel adapter): panel entries open the panel sheet.
++
+ // Added 2026-12-27 (aurea-plugins editor, batch 11 catalog integration).
+ // AbsentMotion is Apache-2.0; LICENSE/NOTICE are preserved and this file
+ // is an addition by the aurea-plugins editor project. The "AbsentMotion"
+@@ -46,6 +48,7 @@ internal fun CompatCatalogBrowser(
+     catalog: EffectCatalog,
+     onPick: (EffectDefinition) -> Unit,
+     onDetail: (EffectDefinition) -> Unit,
++    onPanel: (CompatEntry) -> Unit = {},
+ ) {
+     val compat = catalog.compat
+     if (compat == null) {
+@@ -64,6 +67,12 @@ internal fun CompatCatalogBrowser(
+ 
+     fun open(entry: CompatEntry, detail: Boolean) {
+         if (!entry.available || loading != null) return
++        // Panels open in the panel sheet, not as layer effects
++        // (batch 7 panel adapter).
++        if (entry.kind == "panel") {
++            onPanel(entry)
++            return
++        }
+         loading = entry.runtimeId
+         failed = null
+         scope.launch {
+@@ -142,7 +151,9 @@ internal fun CompatCatalogBrowser(
+                         Text(entry.name, color = Am.OnDark, fontSize = 15.sp,
+                             maxLines = 1, overflow = TextOverflow.Ellipsis)
+                         Text(
+-                            if (entry.available)
++                            if (entry.available && entry.kind == "panel")
++                                "${entry.category} · panel tool"
++                            else if (entry.available)
+                                 "${entry.category} · ${entry.kind} · ${entry.params} params · ${entry.presets} presets"
+                             else "${entry.category} · ${entry.kind} · pending adapter",
+                             color = Am.OnDarkDim, fontSize = 12.sp,
+diff --git a/shared/kotlin/app/absentmotion/ui/editor/effects/EffectBrowser.kt b/shared/kotlin/app/absentmotion/ui/editor/effects/EffectBrowser.kt
+index dfb6182..7e53621 100644
+--- a/shared/kotlin/app/absentmotion/ui/editor/effects/EffectBrowser.kt
++++ b/shared/kotlin/app/absentmotion/ui/editor/effects/EffectBrowser.kt
+@@ -1,5 +1,7 @@
+ package app.absentmotion.ui.editor.effects
+ 
++// Modified 2026-12-27 (batch 7 panel adapter): panel open wiring.
++
+ import app.absentmotion.ui.tutorial.tutorialGuard
+ import app.absentmotion.ui.AppDialog
+ import app.absentmotion.ui.tutorial.tutorialTarget
+@@ -624,7 +626,10 @@ private fun BrowserBody(state: EditorState, pickFile: () -> Unit) {
+         } else if (!searching && category == CompatCatalogCategory) {
+             // Compat catalog browser (batch 11): search, categories,
+             // lazy definition load, same add() path as native effects.
+-            CompatCatalogBrowser(catalog, onPick = { add(it) }, onDetail = { detail = it })
++            CompatCatalogBrowser(catalog, onPick = { add(it) }, onDetail = { detail = it }, onPanel = { entry ->
++                state.compatPanelId = entry.id
++                state.effectBrowserOpen = false
++            })
+         } else if (searching || category != null) {
+             val (byName, byPreset) = remember(catalog, query, audio, searching) {
+                 val found = if (audio || !searching) emptyList() else catalog.search(query)
+diff --git a/shared/kotlin/app/absentmotion/ui/editor/panels/CompatPanelSheet.kt b/shared/kotlin/app/absentmotion/ui/editor/panels/CompatPanelSheet.kt
+new file mode 100644
+index 0000000..7575000
+--- /dev/null
++++ b/shared/kotlin/app/absentmotion/ui/editor/panels/CompatPanelSheet.kt
+@@ -0,0 +1,889 @@
++package app.absentmotion.ui.editor.panels
++
++// Added 2026-12-27 (aurea-plugins editor, batch 7 panel adapter).
++// AbsentMotion is Apache-2.0; LICENSE/NOTICE are preserved and this file
++// is an addition by the aurea-plugins editor project. The "AbsentMotion"
++// trademark is not used for the derived app.
++//
++// Renders a converted AUREA panel (control tree from PanelDefinition)
++// and runs its handlers through PanelRunner. Control order, ids,
++// defaults and handler names are the source plugin's, unchanged.
++// Scene commits land as one EditorState undo step per shim commit;
++// prompt/confirm/file pickers block the script thread on a latch
++// while the dialog/picker is shown.
++
++import android.graphics.BitmapFactory
++import android.net.Uri
++import android.widget.Toast
++import androidx.activity.compose.rememberLauncherForActivityResult
++import androidx.activity.result.contract.ActivityResultContracts
++import androidx.compose.foundation.Image
++import androidx.compose.foundation.background
++import androidx.compose.foundation.border
++import androidx.compose.foundation.clickable
++import androidx.compose.foundation.horizontalScroll
++import androidx.compose.foundation.layout.*
++import androidx.compose.foundation.rememberScrollState
++import androidx.compose.foundation.shape.RoundedCornerShape
++import androidx.compose.foundation.text.BasicTextField
++import androidx.compose.foundation.verticalScroll
++import androidx.compose.material3.Text
++import androidx.compose.runtime.*
++import androidx.compose.ui.Alignment
++import androidx.compose.ui.Modifier
++import androidx.compose.ui.draw.alpha
++import androidx.compose.ui.draw.clip
++import androidx.compose.ui.graphics.Color
++import androidx.compose.ui.graphics.asImageBitmap
++import androidx.compose.ui.layout.ContentScale
++import androidx.compose.ui.platform.LocalContext
++import androidx.compose.ui.text.TextStyle
++import androidx.compose.ui.text.font.FontWeight
++import androidx.compose.ui.text.input.TextFieldValue
++import androidx.compose.ui.text.style.TextOverflow
++import androidx.compose.ui.unit.dp
++import androidx.compose.ui.unit.sp
++import app.absentmotion.editor.EditorState
++import app.absentmotion.editor.MultiSelect
++import app.absentmotion.effects.EffectCatalog
++import app.absentmotion.panels.PanelControl
++import app.absentmotion.panels.PanelDefinition
++import app.absentmotion.panels.PanelException
++import app.absentmotion.panels.PanelHostBridge
++import app.absentmotion.panels.PanelRunResult
++import app.absentmotion.panels.PanelRunner
++import app.absentmotion.panels.PanelSession
++import app.absentmotion.panels.PanelUiBridge
++import app.absentmotion.panels.applyPanelOps
++import app.absentmotion.panels.jsonValue
++import app.absentmotion.panels.panelSnapshot
++import app.absentmotion.panels.scriptValue
++import app.absentmotion.ui.editor.addPicked
++import app.absentmotion.ui.editor.frameSize
++import app.absentmotion.ui.theme.Am
++import kotlinx.coroutines.Dispatchers
++import kotlinx.coroutines.launch
++import kotlinx.coroutines.runBlocking
++import kotlinx.coroutines.withContext
++import org.json.JSONArray
++import org.json.JSONObject
++import java.io.File
++import java.util.concurrent.CountDownLatch
++import java.util.concurrent.TimeUnit
++import kotlin.math.roundToInt
++
++private class PanelDialogRequest(
++    val message: String,
++    val default: String?,
++    val confirmOnly: Boolean,
++) {
++    val latch = CountDownLatch(1)
++    @Volatile var answer: String? = null
++    @Volatile var confirmed: Boolean = false
++}
++
++@Composable
++internal fun CompatPanelSheet(
++    state: EditorState,
++    catalog: EffectCatalog?,
++    definition: PanelDefinition,
++    onClose: () -> Unit,
++) {
++    val context = LocalContext.current
++    val scope = rememberCoroutineScope()
++    val values = remember(definition.id) {
++        mutableStateMapOf<String, Any?>().apply { putAll(definition.initialValues()) }
++    }
++    val listItems = remember(definition.id) {
++        mutableStateMapOf<String, List<Triple<String, String, String>>>()
++    }
++    val images = remember(definition.id) { mutableStateMapOf<String, File>() }
++    val hidden = remember(definition.id) { mutableStateMapOf<String, Boolean>() }
++    var running by remember(definition.id) { mutableStateOf(false) }
++    var dialog by remember(definition.id) { mutableStateOf<PanelDialogRequest?>(null) }
++    var alertText by remember(definition.id) { mutableStateOf<String?>(null) }
++    var pageIndex by remember(definition.id) { mutableIntStateOf(0) }
++
++    // File picker / saver latches (script thread waits).
++    val pickedHandles = remember(definition.id) { HashMap<String, Uri>() }
++    var pickLatch by remember(definition.id) { mutableStateOf<CountDownLatch?>(null) }
++    var pickedUri by remember(definition.id) { mutableStateOf<Uri?>(null) }
++    val documentPicker = rememberLauncherForActivityResult(
++        ActivityResultContracts.OpenDocument(),
++    ) { uri ->
++        pickedUri = uri
++        pickLatch?.countDown()
++    }
++    var saveLatch by remember(definition.id) { mutableStateOf<CountDownLatch?>(null) }
++    var savedUri by remember(definition.id) { mutableStateOf<Uri?>(null) }
++    var pendingSave by remember(definition.id) { mutableStateOf<ByteArray?>(null) }
++    val documentSaver = rememberLauncherForActivityResult(
++        ActivityResultContracts.CreateDocument("*/*"),
++    ) { uri ->
++        savedUri = uri
++        if (uri != null) {
++            pendingSave?.let { bytes ->
++                runCatching {
++                    context.contentResolver.openOutputStream(uri)?.use { it.write(bytes) }
++                }
++            }
++        }
++        pendingSave = null
++        saveLatch?.countDown()
++    }
++
++    fun awaitPicker(launch: () -> Unit): Uri? {
++        val latch = CountDownLatch(1)
++        runBlocking(Dispatchers.Main) {
++            pickedUri = null
++            pickLatch = latch
++            launch()
++        }
++        latch.await(5, TimeUnit.MINUTES)
++        return pickedUri
++    }
++
++    fun awaitSaver(name: String, bytes: ByteArray): Uri? {
++        val latch = CountDownLatch(1)
++        runBlocking(Dispatchers.Main) {
++            savedUri = null
++            pendingSave = bytes
++            saveLatch = latch
++            documentSaver.launch(name)
++        }
++        latch.await(5, TimeUnit.MINUTES)
++        return savedUri
++    }
++
++    val uiBridge = remember(definition.id) {
++        object : PanelUiBridge {
++            override fun setValue(id: String, value: Any?) {
++                runBlocking(Dispatchers.Main) { values[id] = value }
++            }
++            override fun setText(id: String, text: String) = setValue(id, text)
++            override fun setItems(id: String, items: JSONArray) {
++                val parsed = List(items.length()) { i ->
++                    val item = items.optJSONObject(i)
++                    Triple(
++                        item?.optString("id") ?: "",
++                        item?.optString("label") ?: item?.optString("id") ?: "",
++                        item?.optString("detail") ?: "",
++                    )
++                }
++                runBlocking(Dispatchers.Main) { listItems[id] = parsed }
++            }
++            override fun setImage(id: String, frameId: String?) {
++                val file = frameId?.let { frameFile(context, definition.id, it) }
++                runBlocking(Dispatchers.Main) {
++                    if (file != null && file.isFile) images[id] = file
++                }
++            }
++            override fun setVisible(id: String, visible: Boolean) {
++                runBlocking(Dispatchers.Main) { hidden[id] = !visible }
++            }
++            override fun alert(message: String) {
++                runBlocking(Dispatchers.Main) { alertText = message }
++            }
++            override fun toast(message: String) {
++                runBlocking(Dispatchers.Main) {
++                    Toast.makeText(context, message, Toast.LENGTH_SHORT).show()
++                }
++            }
++            override fun progress(fraction: Double, label: String) {}
++            override fun prompt(message: String, default: String): String? {
++                val request = PanelDialogRequest(message, default, confirmOnly = false)
++                runBlocking(Dispatchers.Main) { dialog = request }
++                request.latch.await(5, TimeUnit.MINUTES)
++                return request.answer
++            }
++            override fun confirm(message: String): Boolean {
++                val request = PanelDialogRequest(message, null, confirmOnly = true)
++                runBlocking(Dispatchers.Main) { dialog = request }
++                request.latch.await(5, TimeUnit.MINUTES)
++                return request.confirmed
++            }
++        }
++    }
++
++    val hostBridge = remember(definition.id, state) {
++        object : PanelHostBridge {
++            override fun commit(envelope: JSONObject): JSONObject {
++                var result: JSONObject? = null
++                runBlocking(Dispatchers.Main) {
++                    state.oneStep {
++                        val applied = applyPanelOps(state.scene, envelope, catalog)
++                        if (applied.scene.node !== state.scene.node) {
++                            state.edit { applied.scene }
++                        }
++                        if (applied.selection.size > 1) {
++                            MultiSelect.active = true
++                            MultiSelect.ids = applied.selection.toSet()
++                            state.selectedId = applied.selection.firstOrNull()
++                        } else {
++                            MultiSelect.clear()
++                            state.selectedId = applied.selection.firstOrNull()
++                        }
++                        if (applied.timeMs != state.timeMs) {
++                            state.frame = state.scene.frameAt(applied.timeMs)
++                                .coerceIn(0, maxOf(state.scene.lastFrame, 0))
++                        }
++                        result = JSONObject()
++                            .put("idMap", JSONObject(applied.idMap))
++                            .put("selection", JSONArray(applied.selection))
++                            .put("timeMs", applied.timeMs)
++                    }
++                }
++                return result ?: JSONObject()
++            }
++
++            override fun effectDef(key: String): JSONObject? {
++                val bare = key.removePrefix("plugin.")
++                val definitionFound = catalog?.find(bare)
++                    ?: catalog?.find("absent.$bare")
++                    ?: catalog?.compat?.entries?.firstOrNull {
++                        it.id == bare || it.name.equals(bare, ignoreCase = true)
++                    }?.let { catalog.find(it.runtimeId) }
++                    ?: return null
++                return JSONObject()
++                    .put("id", definitionFound.id)
++                    .put("name", definitionFound.name)
++                    .put("params", JSONArray().also { arr ->
++                        definitionFound.params.forEach { param ->
++                            val type = when (param.kind) {
++                                "color" -> "color"
++                                "switch" -> "bool"
++                                "choice" -> "number"
++                                "point" -> "vec"
++                                "text", "layerImage", "layer", "curve", "gradient" -> "string"
++                                else -> "number"
++                            }
++                            arr.put(
++                                JSONObject().put("id", param.id)
++                                    .put("name", param.label)
++                                    .put("type", type)
++                                    .put("default", scriptValue(type, param.default)),
++                            )
++                        }
++                    })
++            }
++
++            override fun renderFrame(options: JSONObject): JSONObject {
++                val maxSize = options.optInt("maxSize", 640).coerceIn(64, 4096)
++                val scene = state.scene
++                val (fullW, fullH) = scene.frameSize()
++                val scale = minOf(1f, maxSize.toFloat() / maxOf(fullW, fullH, 1))
++                val width = maxOf(1, (fullW * scale).roundToInt())
++                val height = maxOf(1, (fullH * scale).roundToInt())
++                val file = frameFile(context, definition.id, "frame")
++                val ok = runBlocking {
++                    state.engine.stillPng(
++                        scene,
++                        state.timeMs.coerceIn(0, maxOf(scene.totalTime - 1, 0)),
++                        width, height, file,
++                    )
++                }
++                if (!ok || !file.isFile) throw PanelException("could not render the frame")
++                return JSONObject()
++                    .put("id", "frame")
++                    .put("width", width)
++                    .put("height", height)
++                    .put("averageColor", averageColor(file))
++            }
++
++            override fun framePixel(frameId: String, x: Int, y: Int): JSONArray {
++                val file = frameFile(context, definition.id, frameId)
++                val bitmap = BitmapFactory.decodeFile(file.path)
++                    ?: throw PanelException("no rendered frame")
++                val pixel = bitmap.getPixel(
++                    x.coerceIn(0, bitmap.width - 1),
++                    y.coerceIn(0, bitmap.height - 1),
++                )
++                bitmap.recycle()
++                return JSONArray(listOf(
++                    ((pixel shr 16) and 0xFF) / 255.0,
++                    ((pixel shr 8) and 0xFF) / 255.0,
++                    (pixel and 0xFF) / 255.0,
++                    ((pixel ushr 24) and 0xFF) / 255.0,
++                ))
++            }
++
++            override fun frameFile(frameId: String): File? =
++                frameFile(context, definition.id, frameId).takeIf { it.isFile }
++
++            override fun filesPick(options: JSONObject): JSONArray {
++                val uri = awaitPicker { documentPicker.launch(arrayOf("*/*")) }
++                    ?: return JSONArray()
++                val handle = "f${pickedHandles.size + 1}"
++                pickedHandles[handle] = uri
++                return JSONArray().put(
++                    JSONObject().put("handle", handle)
++                        .put("name", uri.lastPathSegment ?: "file")
++                        .put("mime", context.contentResolver.getType(uri) ?: ""),
++                )
++            }
++
++            override fun filesReadText(handle: String): String {
++                val uri = pickedHandles[handle]
++                    ?: throw PanelException("unknown file handle: $handle")
++                return context.contentResolver.openInputStream(uri)
++                    ?.bufferedReader()?.use { it.readText().take(4 shl 20) }
++                    ?: throw PanelException("could not read the picked file")
++            }
++
++            override fun filesSaveText(name: String, text: String): JSONObject {
++                val uri = awaitSaver(name, text.toByteArray(Charsets.UTF_8))
++                    ?: throw PanelException("save cancelled")
++                return JSONObject().put("name", name).put("uri", uri.toString())
++            }
++
++            override fun filesSaveFrame(name: String, frameId: String): JSONObject {
++                val file = frameFile(frameId)
++                    ?: throw PanelException("no rendered frame to save")
++                val uri = awaitSaver(name, file.readBytes())
++                    ?: throw PanelException("save cancelled")
++                return JSONObject().put("name", name).put("uri", uri.toString())
++            }
++
++            override fun filesImportMedia(handle: String, options: JSONObject): JSONObject {
++                val uri = pickedHandles[handle]
++                    ?: throw PanelException("unknown file handle: $handle")
++                runBlocking(Dispatchers.Main) { state.addPicked(context, uri) }
++                return JSONObject().put("imported", true)
++            }
++
++            override fun renderQueueAdd(options: JSONObject): JSONObject {
++                val queue = readRenderQueue(context)
++                val job = JSONObject(options.toString())
++                    .put("id", "job${System.currentTimeMillis()}")
++                    .put("panel", definition.id)
++                    .put("project", state.project.title)
++                    .put("status", "queued")
++                queue.put(job)
++                writeRenderQueue(context, queue)
++                // Encoding runs through the existing export sheet so the
++                // user confirms codec/resolution (see panel.md).
++                runBlocking(Dispatchers.Main) { state.exportOpen = true }
++                return job
++            }
++
++            override fun renderQueueList(): JSONArray = readRenderQueue(context)
++
++            override fun renderQueueRemove(id: String): Boolean {
++                val queue = readRenderQueue(context)
++                val kept = JSONArray()
++                var removed = false
++                for (i in 0 until queue.length()) {
++                    val job = queue.optJSONObject(i)
++                    if (job?.optString("id") == id) removed = true
++                    else if (job != null) kept.put(job)
++                }
++                writeRenderQueue(context, kept)
++                return removed
++            }
++
++            override fun exportCodecs(): JSONArray = JSONArray()
++                .put(JSONObject().put("id", "video").put("name", "Video (MP4)"))
++                .put(JSONObject().put("id", "gif").put("name", "GIF"))
++                .put(JSONObject().put("id", "frame").put("name", "Frame (PNG)"))
++                .put(JSONObject().put("id", "sequence").put("name", "PNG sequence"))
++                .put(JSONObject().put("id", "audio").put("name", "Audio"))
++
++            override fun exportVideo(options: JSONObject): JSONObject =
++                renderQueueAdd(options.put("kind", "video"))
++
++            override fun exportFrame(options: JSONObject): JSONObject {
++                val frame = renderFrame(options)
++                return filesSaveFrame(
++                    options.optString("name", "frame.png"),
++                    frame.optString("id", "frame"),
++                )
++            }
++
++            override fun projectSave(): Boolean {
++                runBlocking(Dispatchers.Main) { state.endGesture() }
++                return true
++            }
++
++            override fun projectInfo(): JSONObject = JSONObject()
++                .put("id", state.projectId)
++                .put("name", state.project.title)
++                .put("width", state.scene.width)
++                .put("height", state.scene.height)
++                .put("fps", state.scene.fps)
++                .put("durationMs", state.scene.totalTime)
++                .put("timeMs", state.timeMs)
++        }
++    }
++
++    fun runHandler(handler: String, arg: Any? = null) {
++        if (running) return
++        running = true
++        val snapshotValues = values.toMap()
++        scope.launch {
++            val result = withContext(Dispatchers.Default) {
++                val selection = if (MultiSelect.active) {
++                    MultiSelect.ids.toList()
++                } else {
++                    listOfNotNull(state.selectedId)
++                }
++                PanelRunner.run(
++                    context = context,
++                    definition = definition,
++                    handler = handler,
++                    arg = arg,
++                    values = snapshotValues,
++                    snapshot = panelSnapshot(
++                        scene = state.scene,
++                        projectName = state.project.title,
++                        projectId = state.projectId,
++                        selection = selection,
++                        timeMs = state.timeMs,
++                        catalog = catalog,
++                    ),
++                    session = PanelSession(context, definition, uiBridge, hostBridge),
++                )
++            }
++            running = false
++            if (result is PanelRunResult.Failed) alertText = result.message
++        }
++    }
++
++    LaunchedEffect(definition.id) {
++        definition.pages.firstOrNull()?.onOpen?.let { runHandler(it) }
++    }
++
++    Column(
++        Modifier.fillMaxSize().background(Am.Panel)
++            .alpha(if (running) 0.85f else 1f),
++    ) {
++        Row(
++            Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp),
++            verticalAlignment = Alignment.CenterVertically,
++        ) {
++            Column(Modifier.weight(1f)) {
++                Text(
++                    definition.name, color = Am.OnDark, fontSize = 17.sp,
++                    fontWeight = FontWeight.SemiBold, maxLines = 1,
++                    overflow = TextOverflow.Ellipsis,
++                )
++                Text(
++                    "${definition.category} · panel", color = Am.OnDarkDim,
++                    fontSize = 12.sp, maxLines = 1,
++                )
++            }
++            Text(
++                "Close",
++                Modifier.clip(RoundedCornerShape(8.dp))
++                    .clickable { onClose() }.padding(8.dp),
++                color = Am.Accent, fontSize = 14.sp,
++            )
++        }
++        if (definition.pages.size > 1) {
++            Row(
++                Modifier.fillMaxWidth().horizontalScroll(rememberScrollState())
++                    .padding(horizontal = 12.dp),
++                horizontalArrangement = Arrangement.spacedBy(6.dp),
++            ) {
++                definition.pages.forEachIndexed { i, page ->
++                    Text(
++                        page.title.ifEmpty { page.id },
++                        Modifier.clip(RoundedCornerShape(14.dp))
++                            .background(if (i == pageIndex) Am.Accent else Am.Well)
++                            .clickable {
++                                pageIndex = i
++                                page.onOpen?.let { runHandler(it) }
++                            }
++                            .padding(horizontal = 12.dp, vertical = 6.dp),
++                        color = Am.OnDark, fontSize = 13.sp,
++                    )
++                }
++            }
++        }
++        val page = definition.pages.getOrNull(pageIndex)
++        Column(
++            Modifier.weight(1f).fillMaxWidth()
++                .verticalScroll(rememberScrollState())
++                .padding(horizontal = 16.dp, vertical = 8.dp),
++            verticalArrangement = Arrangement.spacedBy(8.dp),
++        ) {
++            page?.controls?.forEach { control ->
++                PanelControlView(
++                    control = control,
++                    values = values,
++                    listItems = listItems,
++                    images = images,
++                    hidden = hidden,
++                    enabled = !running,
++                    onHandler = { handler, arg -> runHandler(handler, arg) },
++                )
++            }
++        }
++    }
++
++    dialog?.let { request ->
++        var text by remember(request) {
++            mutableStateOf(TextFieldValue(request.default ?: ""))
++        }
++        app.absentmotion.ui.AppDialog(
++            onDismissRequest = {
++                request.answer = null
++                request.confirmed = false
++                request.latch.countDown()
++                dialog = null
++            },
++            title = { Text(definition.name) },
++            text = {
++                Column {
++                    Text(request.message)
++                    if (!request.confirmOnly) {
++                        Spacer(Modifier.height(8.dp))
++                        BasicTextField(
++                            text, { text = it },
++                            Modifier.fillMaxWidth()
++                                .clip(RoundedCornerShape(8.dp))
++                                .background(Am.Well).padding(12.dp),
++                            textStyle = TextStyle(color = Am.OnDark, fontSize = 15.sp),
++                        )
++                    }
++                }
++            },
++            confirmButton = {
++                Text("OK", Modifier.clip(RoundedCornerShape(8.dp)).clickable {
++                    request.answer = text.text
++                    request.confirmed = true
++                    request.latch.countDown()
++                    dialog = null
++                }.padding(10.dp), color = Am.Accent, fontSize = 14.sp)
++            },
++            dismissButton = {
++                Text("Cancel", Modifier.clip(RoundedCornerShape(8.dp)).clickable {
++                    request.answer = null
++                    request.confirmed = false
++                    request.latch.countDown()
++                    dialog = null
++                }.padding(10.dp), color = Am.Accent, fontSize = 14.sp)
++            },
++        )
++    }
++    alertText?.let { message ->
++        app.absentmotion.ui.AppDialog(
++            onDismissRequest = { alertText = null },
++            title = { Text(definition.name) },
++            text = { Text(message) },
++            confirmButton = {
++                Text("OK", Modifier.clip(RoundedCornerShape(8.dp)).clickable { alertText = null }.padding(10.dp), color = Am.Accent, fontSize = 14.sp)
++            },
++        )
++    }
++}
++
++private fun frameFile(context: android.content.Context, panelId: String, frameId: String): File =
++    File(
++        File(context.cacheDir, "panel-frames").apply { mkdirs() },
++        panelId.replace(Regex("[^A-Za-z0-9._-]"), "_") + "-" +
++            frameId.replace(Regex("[^A-Za-z0-9._-]"), "_") + ".png",
++    )
++
++private fun averageColor(file: File): JSONArray {
++    val options = BitmapFactory.Options().apply { inSampleSize = 16 }
++    val bitmap = BitmapFactory.decodeFile(file.path, options)
++        ?: return JSONArray(listOf(0.0, 0.0, 0.0, 1.0))
++    var r = 0L; var g = 0L; var b = 0L; var a = 0L; var n = 0L
++    for (y in 0 until bitmap.height) {
++        for (x in 0 until bitmap.width) {
++            val pixel = bitmap.getPixel(x, y)
++            r += (pixel shr 16) and 0xFF
++            g += (pixel shr 8) and 0xFF
++            b += pixel and 0xFF
++            a += (pixel ushr 24) and 0xFF
++            n++
++        }
++    }
++    bitmap.recycle()
++    if (n == 0L) return JSONArray(listOf(0.0, 0.0, 0.0, 1.0))
++    return JSONArray(listOf(r / (255.0 * n), g / (255.0 * n), b / (255.0 * n), a / (255.0 * n)))
++}
++
++private fun renderQueueFile(context: android.content.Context) =
++    File(context.filesDir, "panel-render-queue.json")
++
++private fun readRenderQueue(context: android.content.Context): JSONArray =
++    runCatching { JSONArray(renderQueueFile(context).readText()) }
++        .getOrDefault(JSONArray())
++
++private fun writeRenderQueue(context: android.content.Context, queue: JSONArray) {
++    runCatching { renderQueueFile(context).writeText(queue.toString()) }
++}
++
++@Composable
++private fun PanelControlView(
++    control: PanelControl,
++    values: MutableMap<String, Any?>,
++    listItems: Map<String, List<Triple<String, String, String>>>,
++    images: Map<String, File>,
++    hidden: Map<String, Boolean>,
++    enabled: Boolean,
++    onHandler: (String, Any?) -> Unit,
++) {
++    if (hidden[control.id] == true) return
++    when (control.type) {
++        "row" -> Row(
++            Modifier.fillMaxWidth(),
++            horizontalArrangement = Arrangement.spacedBy(8.dp),
++        ) {
++            control.children.forEach { child ->
++                Box(Modifier.weight(1f)) {
++                    PanelControlView(child, values, listItems, images, hidden, enabled, onHandler)
++                }
++            }
++        }
++        "tabs", "section" -> {
++            var collapsed by remember(control.id) {
++                mutableStateOf(control.raw.optBoolean("collapsed"))
++            }
++            if (control.label.isNotEmpty()) {
++                Text(
++                    (if (collapsed) "▸ " else "▾ ") + control.label,
++                    Modifier.fillMaxWidth().clip(RoundedCornerShape(6.dp))
++                        .clickable { collapsed = !collapsed }
++                        .padding(vertical = 6.dp),
++                    color = Am.OnDark, fontSize = 14.sp,
++                    fontWeight = FontWeight.SemiBold,
++                )
++            }
++            if (!collapsed) {
++                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
++                    control.children.forEach { child ->
++                        PanelControlView(child, values, listItems, images, hidden, enabled, onHandler)
++                    }
++                }
++            }
++        }
++        "button" -> {
++            val primary = control.raw.optString("style") == "primary"
++            Box(
++                Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp))
++                    .background(if (primary) Am.Accent else Am.Well)
++                    .clickable(enabled = enabled) {
++                        control.onClick?.let { onHandler(it, null) }
++                    }
++                    .padding(horizontal = 12.dp, vertical = 10.dp),
++                contentAlignment = Alignment.Center,
++            ) {
++                Text(
++                    control.label, color = Am.OnDark, fontSize = 14.sp,
++                    fontWeight = FontWeight.Medium, maxLines = 2,
++                    overflow = TextOverflow.Ellipsis,
++                )
++            }
++        }
++        "label" -> Text(
++            (values[control.id] as? String) ?: control.raw.optString("text"),
++            color = Am.OnDarkDim, fontSize = 13.sp,
++        )
++        "ruler" -> Box(Modifier.fillMaxWidth().height(1.dp).background(Am.Well))
++        "slider" -> {
++            val min = control.raw.optDouble("min", 0.0)
++            val max = control.raw.optDouble("max", 100.0)
++            val step = control.raw.optDouble("step", 0.0)
++            val value = (values[control.id] as? Number)?.toDouble()
++                ?: control.raw.optDouble("default", min)
++            Column {
++                Row(Modifier.fillMaxWidth()) {
++                    Text(control.label, Modifier.weight(1f), color = Am.OnDark, fontSize = 13.sp)
++                    Text(
++                        formatPanelNumber(value) + control.raw.optString("unit"),
++                        color = Am.OnDarkDim, fontSize = 13.sp,
++                    )
++                }
++                ThinSlider(
++                    value.toFloat(),
++                    { f ->
++                        var next = f.toDouble()
++                        if (step > 0) next = min + ((next - min) / step).roundToInt() * step
++                        values[control.id] = next.coerceIn(min, max)
++                    },
++                    Modifier.fillMaxWidth(), enabled = enabled,
++                    valueRange = min.toFloat()..max.toFloat(),
++                    onValueChangeFinished = {
++                        control.onChange?.let { onHandler(it, values[control.id]) }
++                    },
++                )
++            }
++        }
++        "toggle" -> {
++            val checked = values[control.id] == true
++            Row(
++                Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp))
++                    .background(Am.Well)
++                    .clickable(enabled = enabled) {
++                        values[control.id] = !checked
++                        control.onChange?.let { onHandler(it, !checked) }
++                    }
++                    .padding(horizontal = 12.dp, vertical = 10.dp),
++                verticalAlignment = Alignment.CenterVertically,
++            ) {
++                Text(control.label, Modifier.weight(1f), color = Am.OnDark, fontSize = 14.sp)
++                Text(
++                    if (checked) "On" else "Off",
++                    color = if (checked) Am.Accent else Am.OnDarkDim,
++                    fontSize = 13.sp, fontWeight = FontWeight.SemiBold,
++                )
++            }
++        }
++        "choice" -> {
++            val selected = (values[control.id] as? Number)?.toInt() ?: 0
++            Column {
++                if (control.label.isNotEmpty())
++                    Text(control.label, color = Am.OnDark, fontSize = 13.sp)
++                Row(
++                    Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
++                    horizontalArrangement = Arrangement.spacedBy(6.dp),
++                ) {
++                    control.options.forEachIndexed { i, option ->
++                        Text(
++                            option,
++                            Modifier.clip(RoundedCornerShape(14.dp))
++                                .background(if (i == selected) Am.Accent else Am.Well)
++                                .clickable(enabled = enabled) {
++                                    values[control.id] = i
++                                    control.onChange?.let { onHandler(it, i) }
++                                }
++                                .padding(horizontal = 12.dp, vertical = 6.dp),
++                            color = Am.OnDark, fontSize = 13.sp,
++                        )
++                    }
++                }
++            }
++        }
++        "text" -> {
++            val multiline = control.raw.optBoolean("multiline")
++            val maxLength = control.raw.optInt("maxLength", 2000)
++            Column {
++                if (control.label.isNotEmpty())
++                    Text(control.label, color = Am.OnDark, fontSize = 13.sp)
++                BasicTextField(
++                    (values[control.id] as? String) ?: "",
++                    { text ->
++                        values[control.id] = text.take(maxLength)
++                    },
++                    Modifier.fillMaxWidth()
++                        .heightIn(min = if (multiline) 96.dp else 44.dp)
++                        .clip(RoundedCornerShape(10.dp))
++                        .background(Am.Well).padding(12.dp),
++                    enabled = enabled,
++                    textStyle = TextStyle(color = Am.OnDark, fontSize = 14.sp),
++                    singleLine = !multiline,
++                )
++                if (control.onChange != null) {
++                    Text(
++                        "Apply",
++                        Modifier.clip(RoundedCornerShape(6.dp))
++                            .clickable(enabled = enabled) {
++                                onHandler(control.onChange!!, values[control.id])
++                            }
++                            .padding(6.dp),
++                        color = Am.Accent, fontSize = 13.sp,
++                    )
++                }
++            }
++        }
++        "color" -> {
++            val current = (values[control.id] as? String) ?: "#000000"
++            Column {
++                if (control.label.isNotEmpty())
++                    Text(control.label, color = Am.OnDark, fontSize = 13.sp)
++                Row(
++                    verticalAlignment = Alignment.CenterVertically,
++                    horizontalArrangement = Arrangement.spacedBy(8.dp),
++                ) {
++                    Box(
++                        Modifier.size(36.dp).clip(RoundedCornerShape(8.dp))
++                            .background(parsePanelColor(current))
++                            .border(1.dp, Am.OnDarkDim, RoundedCornerShape(8.dp)),
++                    )
++                    BasicTextField(
++                        current,
++                        { text ->
++                            values[control.id] = text.take(7)
++                            if (Regex("#[0-9A-Fa-f]{6}").matches(text)) {
++                                control.onChange?.let { onHandler(it, text) }
++                            }
++                        },
++                        Modifier.weight(1f).clip(RoundedCornerShape(10.dp))
++                            .background(Am.Well).padding(12.dp),
++                        enabled = enabled, singleLine = true,
++                        textStyle = TextStyle(color = Am.OnDark, fontSize = 14.sp),
++                    )
++                }
++            }
++        }
++        "list" -> {
++            val items = listItems[control.id] ?: control.items.map {
++                Triple(it.first, it.second, "")
++            }
++            val selected = values[control.id]?.toString()
++            Column {
++                if (control.label.isNotEmpty())
++                    Text(control.label, color = Am.OnDark, fontSize = 13.sp)
++                if (items.isEmpty()) {
++                    Text("(empty)", color = Am.OnDarkDim, fontSize = 13.sp)
++                }
++                items.take(200).forEach { (itemId, label, detail) ->
++                    Column(
++                        Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp))
++                            .background(if (itemId == selected) Am.Accent else Am.Well)
++                            .clickable(enabled = enabled) {
++                                values[control.id] = itemId
++                                control.onSelect?.let { onHandler(it, itemId) }
++                            }
++                            .padding(horizontal = 12.dp, vertical = 8.dp),
++                    ) {
++                        Text(
++                            label, color = Am.OnDark, fontSize = 14.sp,
++                            maxLines = 1, overflow = TextOverflow.Ellipsis,
++                        )
++                        if (detail.isNotEmpty()) Text(
++                            detail, color = Am.OnDarkDim, fontSize = 12.sp,
++                            maxLines = 1, overflow = TextOverflow.Ellipsis,
++                        )
++                    }
++                    Spacer(Modifier.height(4.dp))
++                }
++            }
++        }
++        "image" -> {
++            val file = images[control.id]
++            if (file != null && file.isFile) {
++                val bitmap = remember(file.path, file.lastModified()) {
++                    BitmapFactory.decodeFile(file.path)?.asImageBitmap()
++                }
++                if (bitmap != null) Image(
++                    bitmap, control.label,
++                    Modifier.fillMaxWidth().heightIn(max = 240.dp)
++                        .clip(RoundedCornerShape(10.dp)),
++                    contentScale = ContentScale.Fit,
++                )
++            } else if (control.label.isNotEmpty()) {
++                Text(control.label, color = Am.OnDarkDim, fontSize = 13.sp)
++            }
++        }
++        else -> {
++            if (control.label.isNotEmpty())
++                Text(control.label, color = Am.OnDarkDim, fontSize = 13.sp)
++            control.children.forEach { child ->
++                PanelControlView(child, values, listItems, images, hidden, enabled, onHandler)
++            }
++        }
++    }
++}
++
++private fun formatPanelNumber(value: Double): String =
++    if (value == value.roundToInt().toDouble()) value.roundToInt().toString()
++    else "%.2f".format(value)
++
++private fun parsePanelColor(text: String): Color {
++    val hex = text.removePrefix("#")
++    val rgb = hex.toLongOrNull(16) ?: return Color.Black
++    return Color(0xFF000000L or rgb)
++}
