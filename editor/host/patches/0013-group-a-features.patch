@@ -1,0 +1,60 @@
+diff --git a/shared/kotlin/app/absentmotion/features/GroupA.kt b/shared/kotlin/app/absentmotion/features/GroupA.kt
+new file mode 100644
+index 0000000..5903104
+--- /dev/null
++++ b/shared/kotlin/app/absentmotion/features/GroupA.kt
+@@ -0,0 +1,54 @@
++// Group A feature contracts: particle presets/force fields, audio-animation
++// binds, color-grading tools, user-plugin manifest. Reference logic and
++// numeric tests live in editor/features/group-a/ (Python); this file fixes
++// the host-side data shapes only. UI/renderer wiring is a later step.
++// Original code for this editor; base AbsentMotion is Apache-2.0.
++package app.absentmotion.features
++
++data class ParticlePreset(val name: String, val overrides: Map<String, Double>, val kind: String)
++
++enum class ForceFieldKind { ATTRACTOR, REPELLER, VORTEX, TURBULENCE, DRAG_ZONE, FLOOR, WALLS }
++
++data class ForceField(
++    val kind: ForceFieldKind,
++    val centerX: Float = 0f, val centerY: Float = 0f,
++    val strength: Float = 100f, val radius: Float = 300f, val falloff: Float = 1f,
++    val restitution: Float = 0.45f, val friction: Float = 0.25f,
++)
++
++data class SubEmitter(val count: Int = 6, val speed: Float = 90f,
++                      val lifeScale: Float = 0.35f, val maxGeneration: Int = 1)
++
++sealed interface AudioSource {
++    data object Envelope : AudioSource
++    data object Onset : AudioSource
++    data class Band(val freqHz: Float) : AudioSource
++}
++
++data class AudioBind(
++    val name: String, val property: String, val source: AudioSource,
++    val outMin: Float, val outMax: Float,
++    val gate: Float = 0f, val gamma: Float = 1f, val smoothingMs: Float = 0f,
++)
++
++data class BakedKey(val frame: Int, val value: Float)
++
++data class CurvePoint(val x: Float, val y: Float)
++
++data class GradeNode(
++    val name: String, val enabled: Boolean = true,
++    val masterCurve: List<CurvePoint> = emptyList(),
++    val temperature: Float = 0f, val tint: Float = 0f,
++    val cubeLutPath: String? = null,
++)
++
++data class PluginManifest(
++    val id: String, val name: String, val version: String,
++    val kind: String, val entry: String,
++    val permissions: List<String> = emptyList(),
++    val minHostVersion: String? = null, val maxHostVersion: String? = null,
++)
++
++data class InstalledPlugin(
++    val manifest: PluginManifest, val sha256: String, val enabled: Boolean = true,
++)

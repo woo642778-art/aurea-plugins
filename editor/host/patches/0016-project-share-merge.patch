@@ -1,0 +1,98 @@
+diff --git a/shared/cpp/project_share.h b/shared/cpp/project_share.h
+new file mode 100644
+index 0000000..0000000
+--- /dev/null
++++ b/shared/cpp/project_share.h
+@@ -0,0 +1,92 @@
++#pragma once
++
++// Added 2026-12-27 (aurea-plugins editor, True Motion group D:
++// collaboration / project sharing & merge). AbsentMotion is
++// Apache-2.0; LICENSE/NOTICE are preserved and this file is an
++// addition by the aurea-plugins editor project. Original
++// implementation; no True Motion source was available or used.
++//
++// There is no server: collaboration is local package exchange.
++// A share package is a deterministic ZIP (manifest.json with
++// per-file SHA-256 + version vector + change-log head,
++// project.json, changelog.json, assets/...). Concurrent copies
++// (version vectors incomparable) are reconciled by a 3-way merge
++// against their common base; conflicts are surfaced, never
++// silently dropped. Reference implementation + tests:
++// editor/features/group-d/ (package.py, merge.py, versioning.py).
++// This header is the host-side contract that implementation
++// mirrors; the merge/package bodies land with the host JSON layer.
++
++#include <algorithm>
++#include <cstdint>
++#include <map>
++#include <string>
++#include <vector>
++
++namespace am::project_share {
++
++using VersionVector = std::map<std::string, uint64_t>;
++
++enum class VectorRelation { Equal, Dominates, Dominated, Concurrent };
++
++inline VectorRelation Compare(const VersionVector& a, const VersionVector& b) {
++    bool ge = true, le = true;
++    for (const auto& [actor, n] : a) {
++        auto it = b.find(actor);
++        uint64_t m = it == b.end() ? 0 : it->second;
++        ge &= n >= m; le &= n <= m;
++    }
++    for (const auto& [actor, m] : b)
++        if (!a.count(actor)) { ge &= 0 >= m; le &= 0 <= m; }
++    if (ge && le) return VectorRelation::Equal;
++    if (ge) return VectorRelation::Dominates;
++    if (le) return VectorRelation::Dominated;
++    return VectorRelation::Concurrent;  // -> 3-way merge required
++}
++
++inline VersionVector Merged(const VersionVector& a, const VersionVector& b) {
++    VersionVector out = a;
++    for (const auto& [actor, n] : b)
++        out[actor] = std::max(out[actor], n);
++    return out;
++}
++
++struct PackageFile { std::string path; uint64_t bytes; std::string sha256; };
++struct Manifest {
++    std::string format = "tm-share-package";  // formatVersion 1
++    int format_version = 1;
++    std::string project_id, project_name;
++    VersionVector version_vector;
++    std::string change_log_head;  // hash-chain head, see versioning.py
++    std::vector<PackageFile> files;
++};
++
++enum class MergePolicy { Manual, Ours, Theirs };
++struct Conflict {
++    std::string path;  // e.g. $.layers[L1].keyframes.position[1].value
++    std::string kind;  // value | both-added | delete-vs-modify | order
++    std::string base_json, ours_json, theirs_json, resolution;
++};
++
++// Implemented host-side over the project JSON document; semantics
++// (id-keyed layers/effects/keyframes, delete-vs-modify, layer
++// order conflicts) match editor/features/group-d/merge.py exactly.
++struct MergeResult { std::string project_json; std::vector<Conflict> conflicts; };
++MergeResult ThreeWayMerge(const std::string& base_json,
++                          const std::string& ours_json,
++                          const std::string& theirs_json,
++                          MergePolicy policy = MergePolicy::Manual);
++
++// Export/import verify every manifest hash, reject path traversal,
++// duplicate and unlisted entries, and verify the change-log chain.
++bool ExportPackage(const std::string& project_json,
++                   const std::map<std::string, std::string>& assets,
++                   const VersionVector& vector,
++                   const std::string& changelog_json,
++                   std::string* out_package_bytes, std::string* error);
++bool ImportPackage(const std::string& package_bytes,
++                   Manifest* manifest, std::string* project_json,
++                   std::map<std::string, std::string>* assets,
++                   std::string* error);
++
++}  // namespace am::project_share

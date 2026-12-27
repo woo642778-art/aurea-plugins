@@ -1,0 +1,688 @@
+diff --git a/shared/kotlin/app/absentmotion/features/GroupB.kt b/shared/kotlin/app/absentmotion/features/GroupB.kt
+new file mode 100644
+index 0000000..64cb91c
+--- /dev/null
++++ b/shared/kotlin/app/absentmotion/features/GroupB.kt
+@@ -0,0 +1,682 @@
++package app.absentmotion.features
++
++// Added 2026-12-27 (aurea-plugins editor, True Motion group B).
++// AbsentMotion is Apache-2.0; LICENSE/NOTICE are preserved and this
++// file is an addition by the aurea-plugins editor project.
++//
++// Original implementation of the group-B feature set, mirroring the
++// reference implementation and numeric tests in
++// editor/features/group-b/ of the aurea-plugins repository:
++//   * path morphing with arc-length resampling and point
++//     correspondence (cyclic shift + winding search), which the base
++//     shape-key animation (knot-index only) does not provide;
++//   * a 2D bone rig (hierarchy, FK, two-bone IK, FABRIK, inverse-
++//     distance skinning weights + linear blend skinning); the base
++//     has bones only for imported 3D models plus puppet pins;
++//   * vector editing operations the base lacks (node typing,
++//     simplify by outline deviation, reverse/split/join);
++//   * character poses: blend (shortest arc), additive layering,
++//     left/right mirroring, pose-to-pose baking to keyframes.
++// UI wiring (panels/gestures) is intentionally not in this patch; it
++// consumes these functions the same way PointActions consumes
++// VectorEdit.
++
++import app.absentmotion.model.Contour
++import app.absentmotion.model.Knot
++import app.absentmotion.model.Pt
++import kotlin.math.PI
++import kotlin.math.abs
++import kotlin.math.acos
++import kotlin.math.atan2
++import kotlin.math.cos
++import kotlin.math.max
++import kotlin.math.min
++import kotlin.math.sin
++
++private fun lerp(a: Pt, b: Pt, t: Float): Pt = a + (b - a) * t
++
++private fun wrapAngle(angle: Float): Float {
++    var a = angle % (2f * PI.toFloat())
++    if (a > PI) a -= 2f * PI.toFloat()
++    if (a < -PI) a += 2f * PI.toFloat()
++    return a
++}
++
++fun smoothEase(t: Float): Float {
++    val x = t.coerceIn(0f, 1f)
++    return x * x * (3f - 2f * x)
++}
++
++// ---------------------------------------------------------------------
++// Path morphing
++// ---------------------------------------------------------------------
++
++fun flattenContour(contour: Contour, stepsPerSegment: Int = 24): List<Pt> {
++    if (contour.knots.isEmpty()) return emptyList()
++    val out = ArrayList<Pt>()
++    out.add(contour.knots[0].p)
++    val n = contour.knots.size
++    val segments = if (contour.closed) n else n - 1
++    for (i in 0 until max(segments, 0)) {
++        val a = contour.knots[i]
++        val b = contour.knots[(i + 1) % n]
++        if (a.outHandle == null && b.inHandle == null) {
++            out.add(b.p)
++        } else {
++            val c1 = a.outHandle ?: a.p
++            val c2 = b.inHandle ?: b.p
++            for (k in 1..stepsPerSegment) {
++                val t = k / stepsPerSegment.toFloat()
++                val u = 1f - t
++                out.add(
++                    a.p * (u * u * u) + c1 * (3f * u * u * t) +
++                        c2 * (3f * u * t * t) + b.p * (t * t * t),
++                )
++            }
++        }
++    }
++    if (contour.closed && out.size > 1 && out.first().distanceTo(out.last()) < 1e-6f) {
++        out.removeAt(out.lastIndex)
++    }
++    return out
++}
++
++fun resampleContour(contour: Contour, count: Int): List<Pt> {
++    if (count <= 0) return emptyList()
++    val pts = flattenContour(contour)
++    if (pts.isEmpty()) return emptyList()
++    if (pts.size == 1 || count == 1) return List(count) { pts[0] }
++    val n = pts.size
++    val edges = if (contour.closed) n else n - 1
++    val cum = FloatArray(edges + 1)
++    for (i in 0 until edges) {
++        cum[i + 1] = cum[i] + pts[i % n].distanceTo(pts[(i + 1) % n])
++    }
++    val total = cum[edges]
++    if (total < 1e-9f) return List(count) { pts[0] }
++    fun at(sIn: Float): Pt {
++        val s = if (contour.closed) ((sIn % total) + total) % total
++        else sIn.coerceIn(0f, total)
++        var lo = 0
++        var hi = edges
++        while (lo < hi - 1) {
++            val mid = (lo + hi) / 2
++            if (cum[mid] <= s) lo = mid else hi = mid
++        }
++        val seg = cum[lo + 1] - cum[lo]
++        val t = if (seg < 1e-9f) 0f else (s - cum[lo]) / seg
++        return lerp(pts[lo % n], pts[(lo + 1) % n], t)
++    }
++    return if (contour.closed) {
++        List(count) { at(total * it / count) }
++    } else {
++        List(count) { at(total * it / (count - 1)) }
++    }
++}
++
++/** Reorder [dst] for minimum total squared travel from [src]. */
++fun bestCorrespondence(src: List<Pt>, dst: List<Pt>, closed: Boolean): List<Pt> {
++    require(src.isNotEmpty() && src.size == dst.size)
++    if (src.size == 1) return dst
++    fun cost(candidate: List<Pt>): Float {
++        var sum = 0f
++        for (i in src.indices) {
++            val d = src[i] - candidate[i]
++            sum += d.x * d.x + d.y * d.y
++        }
++        return sum
++    }
++    var best: List<Pt> = dst
++    var bestCost = Float.MAX_VALUE
++    val windings = if (closed) listOf(dst, dst.reversed())
++    else listOf(dst, dst.reversed())
++    for (winding in windings) {
++        val shifts = if (closed) winding.indices else listOf(0)
++        for (shift in shifts) {
++            val candidate = winding.drop(shift) + winding.take(shift)
++            val c = cost(candidate)
++            if (c < bestCost) {
++                bestCost = c
++                best = candidate
++            }
++        }
++    }
++    return best
++}
++
++fun morphContour(a: Contour, b: Contour, t: Float, count: Int = 64): Contour {
++    val closed = a.closed && b.closed
++    val src = resampleContour(a, count)
++    val dst = bestCorrespondence(src, resampleContour(b, count), closed)
++    val e = smoothEase(t)
++    return Contour(
++        src.indices.map { Knot(lerp(src[it], dst[it], e)) },
++        closed,
++        a.exclude,
++    )
++}
++
++// ---------------------------------------------------------------------
++// Vector editing operations missing from the base
++// ---------------------------------------------------------------------
++
++enum class NodeType { Corner, Smooth, Symmetric }
++
++fun nodeType(knot: Knot): NodeType {
++    val inH = knot.inHandle ?: return NodeType.Corner
++    val outH = knot.outHandle ?: return NodeType.Corner
++    val vin = knot.p - inH
++    val vout = outH - knot.p
++    if (vin.length < 1e-6f || vout.length < 1e-6f) return NodeType.Corner
++    val cosang = (vin.x * vout.x + vin.y * vout.y) / (vin.length * vout.length)
++    if (cosang < 0.999f) return NodeType.Corner
++    return if (abs(vin.length - vout.length) < 1e-4f) NodeType.Symmetric
++    else NodeType.Smooth
++}
++
++fun Contour.withNodeCorner(i: Int): Contour =
++    copy(knots = knots.mapIndexed { j, k -> if (j == i) Knot(k.p) else k })
++
++fun Contour.withNodeSmooth(i: Int, symmetric: Boolean = false): Contour {
++    val n = knots.size
++    val k = knots[i]
++    val prev = if (closed || i > 0) knots[(i - 1 + n) % n].p else k.p
++    val next = if (closed || i < n - 1) knots[(i + 1) % n].p else k.p
++    var dir = next - prev
++    if (dir.length < 1e-9f) dir = next - k.p
++    if (dir.length < 1e-9f) dir = Pt(1f, 0f)
++    dir = dir * (1f / dir.length)
++    var lenIn = k.inHandle?.distanceTo(k.p) ?: (prev.distanceTo(k.p) / 3f)
++    var lenOut = k.outHandle?.distanceTo(k.p) ?: (next.distanceTo(k.p) / 3f)
++    if (symmetric) {
++        val m = (lenIn + lenOut) / 2f
++        lenIn = m
++        lenOut = m
++    }
++    return copy(
++        knots = knots.mapIndexed { j, old ->
++            if (j == i) Knot(k.p, k.p - dir * lenIn, k.p + dir * lenOut) else old
++        },
++    )
++}
++
++fun Contour.reversedContour(): Contour = copy(
++    knots = knots.reversed().map { Knot(it.p, it.outHandle, it.inHandle) },
++)
++
++fun Contour.splitOpenAt(i: Int): Contour {
++    if (!closed) return this
++    val rotated = knots.drop(i) + knots.take(i)
++    val out = ArrayList<Knot>()
++    rotated.forEachIndexed { index, k ->
++        out.add(if (index == 0) Knot(k.p, null, k.outHandle) else k)
++    }
++    out.add(Knot(rotated[0].p, rotated[0].inHandle, null))
++    return Contour(out, false, exclude)
++}
++
++fun joinContours(a: Contour, bIn: Contour, tolerance: Float = 1e-4f): Contour {
++    require(!a.closed && !bIn.closed && a.knots.isNotEmpty() && bIn.knots.isNotEmpty())
++    val end = a.knots.last().p
++    val b = if (end.distanceTo(bIn.knots.last().p) <
++        end.distanceTo(bIn.knots.first().p)
++    ) bIn.reversedContour() else bIn
++    val knots = if (end.distanceTo(b.knots.first().p) <= tolerance) {
++        a.knots.dropLast(1) +
++            Knot(end, a.knots.last().inHandle, b.knots.first().outHandle) +
++            b.knots.drop(1)
++    } else {
++        a.knots + b.knots
++    }
++    return Contour(knots, false, a.exclude)
++}
++
++private fun outlineDeviation(original: Contour, simplified: Contour): Float {
++    val simp = flattenContour(simplified, 32)
++    if (simp.isEmpty()) return Float.MAX_VALUE
++    var worst = 0f
++    val m = simp.size
++    val edges = max(if (simplified.closed) m else m - 1, 1)
++    for (p in flattenContour(original, 32)) {
++        var best = Float.MAX_VALUE
++        for (i in 0 until edges) {
++            val a = simp[i % m]
++            val b = simp[(i + 1) % m]
++            val ab = b - a
++            val denom = ab.x * ab.x + ab.y * ab.y
++            val t = if (denom < 1e-12f) 0f else
++                (((p.x - a.x) * ab.x + (p.y - a.y) * ab.y) / denom)
++                    .coerceIn(0f, 1f)
++            best = min(best, p.distanceTo(a + ab * t))
++        }
++        worst = max(worst, best)
++    }
++    return worst
++}
++
++/** Remove knots while the outline moves by at most [tolerance]. */
++fun Contour.simplified(tolerance: Float): Contour {
++    var current = this
++    val minimum = if (closed) 3 else 2
++    while (current.knots.size > minimum) {
++        var bestIndex = -1
++        var bestDev = Float.MAX_VALUE
++        for (i in current.knots.indices) {
++            if (!current.closed && (i == 0 || i == current.knots.lastIndex)) {
++                continue
++            }
++            val candidate = current.copy(
++                knots = current.knots.filterIndexed { j, _ -> j != i },
++            )
++            val dev = outlineDeviation(current, candidate)
++            if (dev < bestDev) {
++                bestDev = dev
++                bestIndex = i
++            }
++        }
++        if (bestIndex < 0 || bestDev > tolerance) break
++        current = current.copy(
++            knots = current.knots.filterIndexed { j, _ -> j != bestIndex },
++        )
++    }
++    return current
++}
++
++// ---------------------------------------------------------------------
++// 2D bone rig: FK / IK / skinning
++// ---------------------------------------------------------------------
++
++data class Bone2D(
++    val name: String,
++    val head: Pt,
++    val tail: Pt,
++    val parent: String? = null,
++    val minAngle: Float? = null,
++    val maxAngle: Float? = null,
++) {
++    val length: Float get() = head.distanceTo(tail)
++    val bindAngle: Float get() = atan2(tail.y - head.y, tail.x - head.x)
++}
++
++data class BonePose2D(
++    val angle: Float = 0f,
++    val offset: Pt = Pt(0f, 0f),
++    val scale: Pt = Pt(1f, 1f),
++)
++
++// Affine as FloatArray(6): x' = m0*x + m2*y + m4, y' = m1*x + m3*y + m5
++private fun affineMul(m: FloatArray, n: FloatArray): FloatArray = floatArrayOf(
++    m[0] * n[0] + m[2] * n[1],
++    m[1] * n[0] + m[3] * n[1],
++    m[0] * n[2] + m[2] * n[3],
++    m[1] * n[2] + m[3] * n[3],
++    m[0] * n[4] + m[2] * n[5] + m[4],
++    m[1] * n[4] + m[3] * n[5] + m[5],
++)
++
++private fun affineApply(m: FloatArray, p: Pt): Pt =
++    Pt(m[0] * p.x + m[2] * p.y + m[4], m[1] * p.x + m[3] * p.y + m[5])
++
++private fun affineInvert(m: FloatArray): FloatArray {
++    val det = m[0] * m[3] - m[1] * m[2]
++    require(abs(det) > 1e-12f) { "singular transform" }
++    val ia = m[3] / det
++    val ib = -m[1] / det
++    val ic = -m[2] / det
++    val id = m[0] / det
++    return floatArrayOf(ia, ib, ic, id, -(ia * m[4] + ic * m[5]),
++        -(ib * m[4] + id * m[5]))
++}
++
++private fun frameAffine(origin: Pt, angle: Float, scale: Pt): FloatArray {
++    val c = cos(angle)
++    val s = sin(angle)
++    return floatArrayOf(c * scale.x, s * scale.x, -s * scale.y, c * scale.y,
++        origin.x, origin.y)
++}
++
++class Rig2D {
++    val bones = LinkedHashMap<String, Bone2D>()
++
++    fun add(bone: Bone2D): Bone2D {
++        require(bone.name !in bones) { "duplicate bone ${bone.name}" }
++        require(bone.parent == null || bone.parent in bones) {
++            "parent ${bone.parent} not added yet"
++        }
++        require(bone.length > 1e-6f) { "bone has zero length" }
++        bones[bone.name] = bone
++        return bone
++    }
++
++    fun chain(root: String, tip: String): List<String> {
++        val path = ArrayList<String>()
++        var cur: String? = tip
++        while (cur != null) {
++            path.add(cur)
++            if (cur == root) return path.reversed()
++            cur = bones[cur]?.parent
++        }
++        throw IllegalArgumentException("$tip is not under $root")
++    }
++
++    private fun clamped(bone: Bone2D, angle: Float): Float {
++        var a = angle
++        bone.minAngle?.let { a = max(a, it) }
++        bone.maxAngle?.let { a = min(a, it) }
++        return a
++    }
++
++    /** World affine per bone: bind-pose rig space -> posed space. */
++    fun worldTransforms(pose: Map<String, BonePose2D>): Map<String, FloatArray> {
++        val world = LinkedHashMap<String, FloatArray>()
++        val frames = HashMap<String, FloatArray>()
++        for ((name, bone) in bones) {
++            val p = pose[name] ?: BonePose2D()
++            val angle = clamped(bone, p.angle)
++            val head: Pt
++            val total: Float
++            if (bone.parent == null) {
++                head = bone.head + p.offset
++                total = bone.bindAngle + angle
++            } else {
++                val parent = bones.getValue(bone.parent)
++                val parentFrame = frames.getValue(bone.parent)
++                val rel = bone.head - parent.head
++                val c = cos(-parent.bindAngle)
++                val s = sin(-parent.bindAngle)
++                val local = Pt(rel.x * c - rel.y * s, rel.x * s + rel.y * c)
++                head = affineApply(parentFrame, local + p.offset)
++                total = atan2(parentFrame[1], parentFrame[0]) +
++                    (bone.bindAngle - parent.bindAngle) + angle
++            }
++            val frame = frameAffine(head, total, p.scale)
++            frames[name] = frame
++            val bind = frameAffine(bone.head, bone.bindAngle, Pt(1f, 1f))
++            world[name] = affineMul(frame, affineInvert(bind))
++        }
++        return world
++    }
++
++    fun jointPositions(
++        pose: Map<String, BonePose2D>,
++    ): Map<String, Pair<Pt, Pt>> {
++        val world = worldTransforms(pose)
++        return bones.mapValues { (name, bone) ->
++            affineApply(world.getValue(name), bone.head) to
++                affineApply(world.getValue(name), bone.tail)
++        }
++    }
++
++    /** Analytic two-bone IK; [bend] picks the elbow side. */
++    fun twoBoneIk(
++        root: String,
++        mid: String,
++        target: Pt,
++        pose: Map<String, BonePose2D>,
++        bend: Int = 1,
++    ): Map<String, BonePose2D> {
++        require(bones.getValue(mid).parent == root)
++        val joints = jointPositions(pose)
++        val origin = joints.getValue(root).first
++        val l1 = joints.getValue(root).first
++            .distanceTo(joints.getValue(root).second)
++        val l2 = joints.getValue(mid).first
++            .distanceTo(joints.getValue(mid).second)
++        val toTarget = target - origin
++        val reach = toTarget.length
++        val clampedReach = reach.coerceIn(
++            abs(l1 - l2) + 1e-6f, max(l1 + l2 - 1e-6f, abs(l1 - l2) + 1e-6f),
++        )
++        val dir = if (reach < 1e-9f) Pt(1f, 0f) else toTarget * (1f / reach)
++        val cosA = ((l1 * l1 + clampedReach * clampedReach - l2 * l2) /
++            (2f * l1 * clampedReach)).coerceIn(-1f, 1f)
++        val a = acos(cosA)
++        val cosB = ((l1 * l1 + l2 * l2 - clampedReach * clampedReach) /
++            (2f * l1 * l2)).coerceIn(-1f, 1f)
++        val interior = acos(cosB)
++        val base = atan2(dir.y, dir.x)
++        val dir1 = base + bend * a
++        val dir2 = dir1 - bend * (PI.toFloat() - interior)
++        val rootBone = bones.getValue(root)
++        val midBone = bones.getValue(mid)
++        val rootLocal = if (rootBone.parent == null) {
++            wrapAngle(dir1 - rootBone.bindAngle)
++        } else {
++            val parent = bones.getValue(rootBone.parent)
++            val pj = jointPositions(pose).getValue(parent.name)
++            val parentAngle = atan2(pj.second.y - pj.first.y,
++                pj.second.x - pj.first.x)
++            wrapAngle(dir1 - parentAngle -
++                (rootBone.bindAngle - parent.bindAngle))
++        }
++        val midLocal = wrapAngle(dir2 - dir1 -
++            (midBone.bindAngle - rootBone.bindAngle))
++        val out = LinkedHashMap(pose)
++        val rp = out[root] ?: BonePose2D()
++        val mp = out[mid] ?: BonePose2D()
++        out[root] = rp.copy(angle = clamped(rootBone, rootLocal))
++        out[mid] = mp.copy(angle = clamped(midBone, midLocal))
++        return out
++    }
++
++    /** FABRIK for a connected chain of any length. */
++    fun fabrik(
++        root: String,
++        tip: String,
++        target: Pt,
++        pose: Map<String, BonePose2D>,
++        iterations: Int = 32,
++    ): Map<String, BonePose2D> {
++        val names = chain(root, tip)
++        val joints = jointPositions(pose)
++        val pts = ArrayList<Pt>()
++        pts.add(joints.getValue(names[0]).first)
++        names.forEach { pts.add(joints.getValue(it).second) }
++        val seg = FloatArray(names.size) { pts[it].distanceTo(pts[it + 1]) }
++        val origin = pts[0]
++        if (origin.distanceTo(target) >= seg.sum()) {
++            var d = target - origin
++            d = if (d.length < 1e-9f) Pt(1f, 0f) else d * (1f / d.length)
++            for (i in seg.indices) pts[i + 1] = pts[i] + d * seg[i]
++        } else {
++            repeat(iterations) {
++                pts[pts.lastIndex] = target
++                for (i in pts.lastIndex - 1 downTo 0) {
++                    var d = pts[i] - pts[i + 1]
++                    d = if (d.length < 1e-9f) Pt(1f, 0f)
++                    else d * (seg[i] / d.length)
++                    pts[i] = pts[i + 1] + d
++                }
++                pts[0] = origin
++                for (i in 0 until pts.lastIndex) {
++                    var d = pts[i + 1] - pts[i]
++                    d = if (d.length < 1e-9f) Pt(1f, 0f)
++                    else d * (seg[i] / d.length)
++                    pts[i + 1] = pts[i] + d
++                }
++                if (pts.last().distanceTo(target) < 1e-4f) return@repeat
++            }
++        }
++        val out = LinkedHashMap(pose)
++        var parentDir: Float? = null
++        var parentBind = 0f
++        val rootParent = bones.getValue(root).parent
++        if (rootParent != null) {
++            val pj = joints.getValue(rootParent)
++            parentDir = atan2(pj.second.y - pj.first.y,
++                pj.second.x - pj.first.x)
++            parentBind = bones.getValue(rootParent).bindAngle
++        }
++        names.forEachIndexed { i, name ->
++            val bone = bones.getValue(name)
++            val direction = atan2(pts[i + 1].y - pts[i].y,
++                pts[i + 1].x - pts[i].x)
++            val local = if (parentDir == null) {
++                wrapAngle(direction - bone.bindAngle)
++            } else {
++                wrapAngle(direction - parentDir - (bone.bindAngle - parentBind))
++            }
++            val old = out[name] ?: BonePose2D()
++            out[name] = old.copy(angle = clamped(bone, local))
++            parentDir = direction
++            parentBind = bone.bindAngle
++        }
++        return out
++    }
++
++    fun autoWeights(
++        points: List<Pt>,
++        power: Float = 2f,
++        maxInfluences: Int = 4,
++        falloff: Float = 0f,
++    ): List<List<Pair<String, Float>>> = points.map { p ->
++        val scored = bones.values.map { bone ->
++            val ab = bone.tail - bone.head
++            val denom = ab.x * ab.x + ab.y * ab.y
++            val t = if (denom < 1e-12f) 0f else
++                (((p.x - bone.head.x) * ab.x + (p.y - bone.head.y) * ab.y) /
++                    denom).coerceIn(0f, 1f)
++            val d = p.distanceTo(bone.head + ab * t)
++            bone.name to (1f / Math.pow((d + falloff + 1e-6f).toDouble(),
++                power.toDouble()).toFloat())
++        }.sortedByDescending { it.second }.take(maxInfluences)
++        val total = scored.sumOf { it.second.toDouble() }.toFloat()
++        scored.map { it.first to it.second / total }
++    }
++
++    fun skinPoints(
++        points: List<Pt>,
++        weights: List<List<Pair<String, Float>>>,
++        pose: Map<String, BonePose2D>,
++    ): List<Pt> {
++        val world = worldTransforms(pose)
++        return points.mapIndexed { i, p ->
++            var acc = Pt(0f, 0f)
++            for ((name, w) in weights[i]) {
++                acc += affineApply(world.getValue(name), p) * w
++            }
++            acc
++        }
++    }
++}
++
++// ---------------------------------------------------------------------
++// Character poses
++// ---------------------------------------------------------------------
++
++fun blendPoses(
++    a: Map<String, BonePose2D>,
++    b: Map<String, BonePose2D>,
++    t: Float,
++): Map<String, BonePose2D> {
++    val w = t.coerceIn(0f, 1f)
++    val out = LinkedHashMap(a)
++    for ((name, bp) in b) {
++        val ap = a[name] ?: BonePose2D()
++        fun geo(x: Float, y: Float): Float =
++            if (x <= 0f || y <= 0f) x + (y - x) * w
++            else Math.exp(
++                Math.log(x.toDouble()) +
++                    (Math.log(y.toDouble()) - Math.log(x.toDouble())) * w,
++            ).toFloat()
++        out[name] = BonePose2D(
++            ap.angle + wrapAngle(bp.angle - ap.angle) * w,
++            lerp(ap.offset, bp.offset, w),
++            Pt(geo(ap.scale.x, bp.scale.x), geo(ap.scale.y, bp.scale.y)),
++        )
++    }
++    return out
++}
++
++fun additivePose(
++    base: Map<String, BonePose2D>,
++    delta: Map<String, BonePose2D>,
++    weight: Float = 1f,
++): Map<String, BonePose2D> {
++    val out = LinkedHashMap(base)
++    for ((name, dp) in delta) {
++        val bp = out[name] ?: BonePose2D()
++        out[name] = BonePose2D(
++            bp.angle + dp.angle * weight,
++            bp.offset + dp.offset * weight,
++            Pt(
++                bp.scale.x * (1f + (dp.scale.x - 1f) * weight),
++                bp.scale.y * (1f + (dp.scale.y - 1f) * weight),
++            ),
++        )
++    }
++    return out
++}
++
++fun mirrorBoneName(name: String): String {
++    val patterns = listOf(
++        Regex("(?i)\\bleft\\b") to "right",
++        Regex("(?i)\\bright\\b") to "left",
++        Regex("(?i)(^|[._\\- ])l($|[._\\- ])") to "$1r$2",
++        Regex("(?i)(^|[._\\- ])r($|[._\\- ])") to "$1l$2",
++    )
++    for ((pattern, replacement) in patterns) {
++        val match = pattern.find(name) ?: continue
++        val swapped = pattern.replaceFirst(name, replacement)
++        val marker = match.value.firstOrNull { it.isLetter() }
++        if (marker != null && marker.isUpperCase()) {
++            val idx = swapped.indexOfFirst { it.isLetter() }
++            // capitalise the swapped marker, not an earlier letter:
++            // find where the match started and scan from there
++            val from = match.range.first
++            for (i in from until swapped.length) {
++                if (swapped[i].isLetter()) {
++                    return swapped.substring(0, i) +
++                        swapped[i].uppercaseChar() + swapped.substring(i + 1)
++                }
++            }
++            if (idx >= 0) return swapped
++        }
++        return swapped
++    }
++    return name
++}
++
++fun mirrorPose(pose: Map<String, BonePose2D>): Map<String, BonePose2D> =
++    pose.entries.associate { (name, p) ->
++        mirrorBoneName(name) to BonePose2D(
++            -p.angle,
++            Pt(-p.offset.x, p.offset.y),
++            p.scale,
++        )
++    }
++
++/** Sample a timed pose sequence; returns per-bone (time, pose) keys. */
++fun bakePoseSequence(
++    sequence: List<Pair<Float, Map<String, BonePose2D>>>,
++    times: List<Float>,
++): Map<String, List<Pair<Float, BonePose2D>>> {
++    require(sequence.isNotEmpty())
++    val keys = sequence.sortedBy { it.first }
++    val boneNames = keys.flatMap { it.second.keys }.toSortedSet()
++    val out = boneNames.associateWith { ArrayList<Pair<Float, BonePose2D>>() }
++    for (time in times) {
++        val pose = when {
++            time <= keys.first().first -> keys.first().second
++            time >= keys.last().first -> keys.last().second
++            else -> {
++                var result = keys.last().second
++                for (i in 0 until keys.lastIndex) {
++                    val (t0, p0) = keys[i]
++                    val (t1, p1) = keys[i + 1]
++                    if (time in t0..t1) {
++                        val local = if (t1 == t0) 0f
++                        else (time - t0) / (t1 - t0)
++                        result = blendPoses(p0, p1, smoothEase(local))
++                        break
++                    }
++                }
++                result
++            }
++        }
++        for (name in boneNames) {
++            out.getValue(name).add(time to (pose[name] ?: BonePose2D()))
++        }
++    }
++    return out
++}

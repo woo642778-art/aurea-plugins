@@ -113,7 +113,7 @@ IPA(macOS CI unsigned, 서명은 사이드로딩 기본)를 만든다.
 패치 스택: 0001~0012 전부 깨끗한 v5.7.1에 순서 적용 검증 완료
 (2026-12-27 통합 시 번호 재배정: 0007 particle, 0008 audio,
 0009 catalog, 0010 residual, 0011 panel, 0012 color-lut).
-True Motion은 소스 링크 대기 중(APK만 받음, 추출 안 함).
+True Motion 기능 전 항목 자체 구현 완료(2026-12-27, group-a~d, 테스트 100개, 패치 0013~0016). UI 연결·컴파일·디바이스 검증 잔여.
 
 ## 규칙
 

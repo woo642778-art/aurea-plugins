@@ -1,0 +1,380 @@
+diff --git a/shared/kotlin/app/absentmotion/features/groupc/GroupCFeatures.kt b/shared/kotlin/app/absentmotion/features/groupc/GroupCFeatures.kt
+new file mode 100644
+--- /dev/null
++++ b/shared/kotlin/app/absentmotion/features/groupc/GroupCFeatures.kt
+@@ -0,0 +1,180 @@
++package app.absentmotion.features.groupc
++
++// Added 2026-12-27 (aurea-plugins editor, True Motion group C).
++// AbsentMotion is Apache-2.0; LICENSE/NOTICE are preserved and this
++// file is an addition by the aurea-plugins editor project. Original
++// implementation; reference model + tests live in
++// editor/features/group-c/ (Python). Keep semantics in sync with it.
++//
++// Host-side contracts for: AE JSON / Lottie import, asset library,
++// download queue (local state machine + hash verification only; the
++// transport that performs network I/O is supplied by the host), and
++// home-screen customization. JSON parsing/serialisation uses the
++// host's existing JSON layer; these types are the normalised model.
++
++data class ImportedKeyframe(
++    val timeSeconds: Double,
++    val value: DoubleArray,
++    val hold: Boolean = false,
++    // Cubic-bezier easing control points (x1, y1, x2, y2).
++    val easing: DoubleArray = doubleArrayOf(0.0, 0.0, 1.0, 1.0),
++)
++
++data class ImportedProperty(
++    val staticValue: DoubleArray? = null,
++    val keyframes: List<ImportedKeyframe> = emptyList(),
++)
++
++data class ImportedLayer(
++    val id: String,
++    val name: String,
++    val kind: String, // solid|image|shape|text|null|precomp|audio
++    val parentId: String? = null,
++    val inSeconds: Double = 0.0,
++    val outSeconds: Double = 0.0,
++    val opacity: ImportedProperty = ImportedProperty(doubleArrayOf(1.0)),
++    val rotationDeg: ImportedProperty = ImportedProperty(doubleArrayOf(0.0)),
++    val position: ImportedProperty = ImportedProperty(doubleArrayOf(0.0, 0.0)),
++    val scale: ImportedProperty = ImportedProperty(doubleArrayOf(1.0, 1.0)),
++    val anchor: ImportedProperty = ImportedProperty(doubleArrayOf(0.0, 0.0)),
++    val text: String? = null,
++    val assetId: String? = null,
++    val blendMode: String = "normal",
++    val hidden: Boolean = false,
++)
++
++data class ImportedComposition(
++    val name: String,
++    val width: Int,
++    val height: Int,
++    val fps: Double,
++    val durationSeconds: Double,
++    val layers: List<ImportedLayer>,
++    val warnings: List<String> = emptyList(),
++    val sourceFormat: String = "", // "lottie" | "ae-json"
++)
++
++/** Implemented by the host JSON layer following the reference parser. */
++interface CompositionImporter {
++    fun canImport(jsonText: String): Boolean
++    fun import(jsonText: String): List<ImportedComposition>
++}
++
++// ---- Asset library ----------------------------------------------------
++
++data class AssetRecord(
++    val id: String,
++    val path: String,
++    val name: String,
++    val kind: String, // image|video|audio|font|project|model3d|lut|other
++    val sizeBytes: Long = 0,
++    val sha256: String = "",
++    val tags: List<String> = emptyList(),
++    val favorite: Boolean = false,
++    val useCount: Int = 0,
++    val lastUsedAtMs: Long = 0,
++)
++
++interface AssetLibraryStore {
++    fun all(): List<AssetRecord>
++    fun search(query: String, kind: String? = null,
++               tags: List<String> = emptyList()): List<AssetRecord>
++    fun upsert(record: AssetRecord)
++    fun remove(id: String): Boolean
++    fun collections(): Map<String, List<String>>
++}
++
++// ---- Download queue -----------------------------------------------------
++
++enum class DownloadState {
++    QUEUED, RESOLVING, DOWNLOADING, VERIFYING,
++    PAUSED, COMPLETED, FAILED, CANCELLED
++}
++
++val downloadTransitions: Map<DownloadState, Set<DownloadState>> = mapOf(
++    DownloadState.QUEUED to setOf(
++        DownloadState.RESOLVING, DownloadState.PAUSED,
++        DownloadState.CANCELLED),
++    DownloadState.RESOLVING to setOf(
++        DownloadState.DOWNLOADING, DownloadState.FAILED,
++        DownloadState.PAUSED, DownloadState.CANCELLED),
++    DownloadState.DOWNLOADING to setOf(
++        DownloadState.VERIFYING, DownloadState.FAILED,
++        DownloadState.PAUSED, DownloadState.CANCELLED),
++    DownloadState.VERIFYING to setOf(
++        DownloadState.COMPLETED, DownloadState.FAILED,
++        DownloadState.CANCELLED),
++    DownloadState.PAUSED to setOf(
++        DownloadState.QUEUED, DownloadState.CANCELLED),
++    DownloadState.FAILED to setOf(
++        DownloadState.QUEUED, DownloadState.CANCELLED),
++    DownloadState.COMPLETED to emptySet(),
++    DownloadState.CANCELLED to setOf(DownloadState.QUEUED),
++)
++
++data class DownloadItem(
++    val id: String,
++    var url: String,
++    val filename: String,
++    var state: DownloadState = DownloadState.QUEUED,
++    var totalBytes: Long? = null,
++    var receivedBytes: Long = 0,
++    val expectedSha256: String = "",
++    var actualSha256: String = "",
++    val priority: Int = 0,
++    var attempts: Int = 0,
++    val maxAttempts: Int = 3,
++    var error: String = "",
++) {
++    val progress: Float?
++        get() = totalBytes?.takeIf { it > 0 }
++            ?.let { (receivedBytes.toFloat() / it).coerceAtMost(1f) }
++
++    fun transition(to: DownloadState) {
++        require(to in downloadTransitions.getValue(state)) {
++            "$id: $state -> $to not allowed"
++        }
++        state = to
++    }
++}
++
++/** Transport supplied by the host; the queue itself does no I/O. */
++interface DownloadTransport {
++    fun start(item: DownloadItem, resumeFromBytes: Long,
++              onChunk: (ByteArray) -> Unit,
++              onDone: () -> Unit, onError: (String) -> Unit)
++    fun cancel(item: DownloadItem)
++}
++
++// ---- Home customization ---------------------------------------------------
++
++data class HomeTheme(
++    val background: String = "#101014",
++    val surface: String = "#1b1b22",
++    val text: String = "#f2f2f5",
++    val mutedText: String = "#a7a7b3",
++    val accent: String = "#7c5cff",
++    val onAccent: String = "#ffffff",
++    val cornerRadiusDp: Float = 16f,
++)
++
++data class HomeConfig(
++    val version: Int = 2,
++    val sectionOrder: List<String> = listOf(
++        "greeting", "quick_actions", "recent_projects", "templates",
++        "tools", "assets", "downloads", "community", "tips"),
++    val hiddenSections: List<String> = emptyList(),
++    val widgets: List<String> = emptyList(),
++    val pinnedTools: List<String> = listOf(
++        "new_project", "import", "templates", "downloader", "assets"),
++    val theme: HomeTheme = HomeTheme(),
++    val columns: Int = 2,
++    val density: String = "comfortable",
++    val greetingName: String = "",
++    val backgroundImage: String? = null,
++    val backgroundDim: Float = 0.4f,
++    val recentLimit: Int = 12,
++) {
++    val visibleSections: List<String>
++        get() = sectionOrder.filter { it !in hiddenSections }
++}
+diff --git a/shared/kotlin/app/absentmotion/features/groupc/NodeGraph.kt b/shared/kotlin/app/absentmotion/features/groupc/NodeGraph.kt
+new file mode 100644
+--- /dev/null
++++ b/shared/kotlin/app/absentmotion/features/groupc/NodeGraph.kt
+@@ -0,0 +1,190 @@
++package app.absentmotion.features.groupc
++
++// Added 2026-12-27 (aurea-plugins editor, True Motion group C).
++// AbsentMotion is Apache-2.0; LICENSE/NOTICE are preserved and this
++// file is an addition by the aurea-plugins editor project. Original
++// implementation; reference model + tests live in
++// editor/features/group-c/ (Python). Keep semantics in sync with it.
++//
++// Node editor core: typed ports, one wire per input, cycle rejection
++// with rollback, topological evaluation, dirty-only recomputation.
++
++enum class PortType { FLOAT, VEC2, VEC3, VEC4, COLOR, BOOL, ANY }
++
++fun portTypesCompatible(src: PortType, dst: PortType): Boolean =
++    src == dst || src == PortType.ANY || dst == PortType.ANY ||
++        (src == PortType.FLOAT && dst in setOf(
++            PortType.VEC2, PortType.VEC3, PortType.VEC4, PortType.COLOR)) ||
++        setOf(src, dst) == setOf(PortType.VEC4, PortType.COLOR)
++
++data class NodeDef(
++    val id: String,
++    val type: String,
++    val params: MutableMap<String, Double> = mutableMapOf(),
++    var x: Float = 0f,
++    var y: Float = 0f,
++    var muted: Boolean = false,
++)
++
++data class WireDef(
++    val srcNode: String, val srcPort: String,
++    val dstNode: String, val dstPort: String,
++)
++
++data class NodeTypeDef(
++    val name: String,
++    val inputs: Map<String, PortType>,
++    val outputs: Map<String, PortType>,
++    val defaults: Map<String, Double> = emptyMap(),
++    // (input values by port, params) -> output values by port.
++    // Values are Double, DoubleArray (vec/color) or Boolean.
++    val fn: (Map<String, Any>, Map<String, Double>) -> Map<String, Any>,
++)
++
++class NodeGraph(val types: Map<String, NodeTypeDef>) {
++    val nodes = linkedMapOf<String, NodeDef>()
++    val wires = mutableListOf<WireDef>()
++    private val cache = mutableMapOf<String, Map<String, Any>>()
++    private val dirty = mutableSetOf<String>()
++
++    fun addNode(type: String, id: String): NodeDef {
++        val def = types[type] ?: error("unknown node type $type")
++        require(id !in nodes) { "duplicate node id $id" }
++        val node = NodeDef(id, type, def.defaults.toMutableMap())
++        nodes[id] = node
++        dirty += id
++        return node
++    }
++
++    fun removeNode(id: String) {
++        val downstream = downstream(id)
++        wires.removeAll { it.srcNode == id || it.dstNode == id }
++        nodes.remove(id)
++        cache.remove(id)
++        dirty += downstream intersect nodes.keys
++    }
++
++    fun connect(src: String, srcPort: String, dst: String, dstPort: String) {
++        val s = types[nodes[src]?.type] ?: error("no node $src")
++        val d = types[nodes[dst]?.type] ?: error("no node $dst")
++        val st = s.outputs[srcPort] ?: error("$src has no output $srcPort")
++        val dt = d.inputs[dstPort] ?: error("$dst has no input $dstPort")
++        require(portTypesCompatible(st, dt)) { "type mismatch $st -> $dt" }
++        val replaced = wires.filter { it.dstNode == dst && it.dstPort == dstPort }
++        wires.removeAll(replaced)
++        val wire = WireDef(src, srcPort, dst, dstPort)
++        wires += wire
++        findCycle()?.let { cycle ->
++            wires.remove(wire)
++            wires += replaced
++            error("cycle: " + cycle.joinToString(" -> "))
++        }
++        markDirty(dst)
++    }
++
++    fun setParam(id: String, key: String, value: Double) {
++        val node = nodes[id] ?: error("no node $id")
++        if (node.params[key] != value) {
++            node.params[key] = value
++            markDirty(id)
++        }
++    }
++
++    private fun edges(): Map<String, List<String>> =
++        nodes.keys.associateWith { n ->
++            wires.filter { it.srcNode == n }.map { it.dstNode }
++        }
++
++    fun downstream(id: String): Set<String> {
++        val edges = edges()
++        val seen = mutableSetOf<String>()
++        val stack = mutableListOf(id)
++        while (stack.isNotEmpty()) {
++            val cur = stack.removeAt(stack.lastIndex)
++            for (next in edges[cur].orEmpty()) {
++                if (seen.add(next)) stack += next
++            }
++        }
++        return seen
++    }
++
++    fun findCycle(): List<String>? {
++        val edges = edges()
++        val state = mutableMapOf<String, Int>()
++        val stack = mutableListOf<String>()
++        fun visit(n: String): List<String>? {
++            state[n] = 1
++            stack += n
++            for (m in edges[n].orEmpty()) {
++                if (state[m] == 1) {
++                    return stack.subList(stack.indexOf(m), stack.size) + m
++                }
++                if (state[m] == null) visit(m)?.let { return it }
++            }
++            stack.removeAt(stack.lastIndex)
++            state[n] = 2
++            return null
++        }
++        for (n in nodes.keys) {
++            if (state[n] == null) visit(n)?.let { return it }
++        }
++        return null
++    }
++
++    fun topologicalOrder(): List<String> {
++        findCycle()?.let { error("cycle: " + it.joinToString(" -> ")) }
++        val edges = edges()
++        val indeg = nodes.keys.associateWith { n ->
++            wires.count { it.dstNode == n }
++        }.toMutableMap()
++        val ready = nodes.keys.filter { indeg[it] == 0 }.toMutableList()
++        val order = mutableListOf<String>()
++        while (ready.isNotEmpty()) {
++            val cur = ready.removeAt(0)
++            order += cur
++            for (next in edges[cur].orEmpty()) {
++                indeg[next] = indeg.getValue(next) - 1
++                if (indeg[next] == 0) ready += next
++            }
++        }
++        return order
++    }
++
++    private fun markDirty(id: String) {
++        dirty += id
++        dirty += downstream(id)
++    }
++
++    fun evaluate(force: Boolean = false): Map<String, Map<String, Any>> {
++        if (force) dirty += nodes.keys
++        val incoming = wires.associateBy { it.dstNode to it.dstPort }
++        val results = mutableMapOf<String, Map<String, Any>>()
++        for (id in topologicalOrder()) {
++            val node = nodes.getValue(id)
++            if (id !in dirty && cache.containsKey(id)) {
++                results[id] = cache.getValue(id)
++                continue
++            }
++            val def = types.getValue(node.type)
++            val inputs = def.inputs.keys.associateWith { port ->
++                val wire = incoming[id to port]
++                when {
++                    wire != null -> results.getValue(wire.srcNode)
++                        .getValue(wire.srcPort)
++                    node.params.containsKey(port) -> node.params.getValue(port)
++                    else -> 0.0
++                }
++            }
++            val out = if (node.muted) {
++                val pass = inputs.values.firstOrNull() ?: 0.0
++                def.outputs.keys.associateWith { pass }
++            } else {
++                def.fn(inputs, node.params)
++            }
++            cache[id] = out
++            results[id] = out
++        }
++        dirty.clear()
++        return results
++    }
++}
