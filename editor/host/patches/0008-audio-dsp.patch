@@ -1,0 +1,926 @@
+diff --git a/android/src/test/kotlin/app/absentmotion/audio/GraphFxTest.kt b/android/src/test/kotlin/app/absentmotion/audio/GraphFxTest.kt
+new file mode 100644
+index 0000000..a29b34a
+--- /dev/null
++++ b/android/src/test/kotlin/app/absentmotion/audio/GraphFxTest.kt
+@@ -0,0 +1,74 @@
++package app.absentmotion.audio
++
++// Added 2026-12-27 (aurea-plugins editor, batch 8 audio): graph DSP
++// effect parsing/processing and spectrum tap tests. AbsentMotion is
++// Apache-2.0; this test file is new work.
++
++import org.json.JSONObject
++import org.junit.Assert.assertEquals
++import org.junit.Assert.assertNotNull
++import org.junit.Assert.assertTrue
++import org.junit.Test
++import kotlin.math.PI
++import kotlin.math.abs
++import kotlin.math.sin
++
++class GraphFxTest {
++    private val gainGraph = """
++        {"id":"test.gain","kind":"audio",
++         "params":[{"id":"level","type":"float","default":50}],
++         "presets":[],
++         "audio":{"tailMs":0,"output":"out","nodes":[
++           {"id":"dry","type":"input","inputs":[],"controls":{}},
++           {"id":"g","type":"gain","inputs":["dry"],
++            "controls":{"gain":{"param":"level","scale":0.01}}},
++           {"id":"out","type":"mix","inputs":["g"],"controls":{"gains":[1]}}
++         ]},
++         "x-audio":{"status":"reference"}}
++    """.trimIndent()
++
++    @Test fun parsesConvertedGraphAndDefaults() {
++        val effect = GraphEffect.parse(JSONObject(gainGraph))
++        assertNotNull(effect)
++        assertEquals("test.gain", effect!!.pluginId)
++        assertEquals(50.0, effect.defaults["level"]!!, 0.0)
++        assertEquals(3, effect.nodes.size)
++        assertEquals("out", effect.output)
++    }
++
++    @Test fun gainBindingScalesSignal() {
++        val effect = GraphEffect.parse(JSONObject(gainGraph))!!
++        val processor = GraphProcessor(
++            GraphFxInstance(effect, emptyMap(), 1f, false), 48000)
++        val buf = FloatArray(8) { 0.4f }
++        processor.process(buf, 4)
++        for (v in buf) assertEquals(0.2f, v, 1e-6f)
++    }
++
++    @Test fun valueOverrideWinsOverDefault() {
++        val effect = GraphEffect.parse(JSONObject(gainGraph))!!
++        val processor = GraphProcessor(
++            GraphFxInstance(effect, mapOf("level" to 100.0), 1f, false), 48000)
++        val buf = FloatArray(4) { 0.4f }
++        processor.process(buf, 2)
++        for (v in buf) assertEquals(0.4f, v, 1e-6f)
++    }
++
++    @Test fun spectrumPeaksAtSineBand() {
++        SpectrumTap.rate = 48000
++        val frames = 4096
++        val buf = FloatArray(2 * frames)
++        for (n in 0 until frames) {
++            val v = (0.5 * sin(2 * PI * 1000.0 * n / 48000)).toFloat()
++            buf[2 * n] = v
++            buf[2 * n + 1] = v
++        }
++        repeat(4) { SpectrumTap.publish(buf, frames) }
++        val bands = SpectrumTap.bands
++        assertEquals(SpectrumTap.BANDS, bands.size)
++        val peak = bands.indices.maxByOrNull { bands[it] }!!
++        // 1 kHz sits in band 36 of the 20 Hz..20 kHz log grid.
++        assertTrue("peak band $peak", abs(peak - 36) <= 1)
++        assertTrue(bands[peak] > 0.8f)
++    }
++}
+diff --git a/shared/cpp/audio_fx_jni.cpp b/shared/cpp/audio_fx_jni.cpp
+index b94b78e..c519cef 100644
+--- a/shared/cpp/audio_fx_jni.cpp
++++ b/shared/cpp/audio_fx_jni.cpp
+@@ -5,6 +5,7 @@
+ #include <vector>
+ 
+ #include "audio_dsp.h"
++#include "audio_spectrum.h"  // Added 2026-12-27 (batch 8 audio)
+ 
+ namespace {
+ 
+@@ -209,3 +210,17 @@ extern "C" JNIEXPORT void JNICALL
+ Java_app_absentmotion_audio_NativeFx_nativeDestroy(JNIEnv*, jclass, jlong handle) {
+     delete rackOf(handle);
+ }
++
++// Added 2026-12-27 (aurea-plugins editor, batch 8 audio): Kotlin
++// SpectrumTap pushes 64 normalised band levels here; effects.cpp reads
++// them back as the aurea_audio_spectrum shader child image.
++extern "C" JNIEXPORT void JNICALL
++Java_app_absentmotion_audio_NativeFx_nativeSetSpectrum(JNIEnv* env, jclass, jfloatArray bands) {
++    if (!bands) return;
++    const jint count = env->GetArrayLength(bands);
++    if (count <= 0) return;
++    auto* data = static_cast<float*>(env->GetPrimitiveArrayCritical(bands, nullptr));
++    if (!data) return;
++    am::audio_spectrum::Set(data, static_cast<std::size_t>(count));
++    env->ReleasePrimitiveArrayCritical(bands, data, JNI_ABORT);
++}
+diff --git a/shared/cpp/audio_spectrum.h b/shared/cpp/audio_spectrum.h
+new file mode 100644
+index 0000000..4f0ee77
+--- /dev/null
++++ b/shared/cpp/audio_spectrum.h
+@@ -0,0 +1,49 @@
++#pragma once
++
++// Added 2026-12-27 (aurea-plugins editor, batch 8 audio).
++// AbsentMotion is Apache-2.0; this header is new work.
++//
++// Shared 64-band spectrum state: Kotlin SpectrumTap (audio/GraphFx.kt)
++// computes log-spaced band levels from the master mix and pushes them
++// through NativeFx.nativeSetSpectrum (audio_fx_jni.cpp); effects.cpp
++// binds them as the 64x1 aurea_audio_spectrum image for compat shader
++// effects. Bands are normalised 0..1 (-90..0 dBFS). Before the first
++// publish (or with no audio playing) bands read as 0, which shader
++// effects see as silence rather than the previous transparent blank.
++
++#include <array>
++#include <cstddef>
++#include <mutex>
++
++namespace am {
++namespace audio_spectrum {
++
++inline constexpr std::size_t kBands = 64;
++
++inline std::mutex& Mutex() {
++    static std::mutex mutex;
++    return mutex;
++}
++
++inline std::array<float, kBands>& Bands() {
++    static std::array<float, kBands> bands{};
++    return bands;
++}
++
++inline void Set(const float* values, std::size_t count) {
++    std::lock_guard<std::mutex> lock(Mutex());
++    auto& bands = Bands();
++    const std::size_t n = count < kBands ? count : kBands;
++    for (std::size_t i = 0; i < n; ++i) {
++        const float v = values[i];
++        bands[i] = v < 0.0f ? 0.0f : (v > 1.0f ? 1.0f : v);
++    }
++}
++
++inline std::array<float, kBands> Snapshot() {
++    std::lock_guard<std::mutex> lock(Mutex());
++    return Bands();
++}
++
++}  // namespace audio_spectrum
++}  // namespace am
+diff --git a/shared/cpp/effects.cpp b/shared/cpp/effects.cpp
+index b2b6343..91a3866 100644
+--- a/shared/cpp/effects.cpp
++++ b/shared/cpp/effects.cpp
+@@ -1,4 +1,5 @@
+ #include "effects.h"
++#include "audio_spectrum.h"  // Added 2026-12-27 (batch 8 audio)
+ #include "depth.h"
+ 
+ #include "particles.h"
+@@ -1697,6 +1698,31 @@ sk_sp<SkImage> Owned(std::vector<uint8_t>&& pixels, int w, int h) {
+     return SkImages::RasterFromData(info, std::move(data), (size_t)w * 4);
+ }
+ 
++// Added 2026-12-27 (aurea-plugins editor, batch 8 audio): 64x1 spectrum
++// image for the aurea_audio_spectrum shader child. R/G/B carry the band
++// level (normalised -90..0 dBFS), alpha is opaque so effects sampling
++// rgb see the level and effects sampling alpha see a valid texture.
++// Bands come from Kotlin SpectrumTap via audio_spectrum::Set; silence
++// (no publish yet) is all-zero levels, not a transparent blank.
++sk_sp<SkImageFilter> SpectrumFilter() {
++    const auto bands = audio_spectrum::Snapshot();
++    std::vector<uint8_t> pixels(audio_spectrum::kBands * 4);
++    for (size_t i = 0; i < audio_spectrum::kBands; ++i) {
++        const uint8_t level = (uint8_t)std::lround(
++            std::clamp(bands[i], 0.0f, 1.0f) * 255.0f);
++        pixels[i * 4 + 0] = level;
++        pixels[i * 4 + 1] = level;
++        pixels[i * 4 + 2] = level;
++        pixels[i * 4 + 3] = 255;
++    }
++    sk_sp<SkImage> image = Rgba((int)audio_spectrum::kBands, 1, pixels.data(),
++                                kUnpremul_SkAlphaType, SkColorSpace::MakeSRGB());
++    if (!image) return BlankFilter();
++    const SkRect whole = SkRect::MakeWH((float)audio_spectrum::kBands, 1.0f);
++    return SkImageFilters::Image(std::move(image), whole, whole,
++                                 SkSamplingOptions(SkFilterMode::kLinear));
++}
++
+ int Gap(uint32_t c, int r, int g, int b) {
+     const int dr = (int)(c >> 16 & 255) - r, dg = (int)(c >> 8 & 255) - g, db = (int)(c & 255) - b;
+     return dr * dr + dg * dg + db * db;
+@@ -3059,7 +3085,7 @@ sk_sp<SkImageFilter> EffectRuntime::chain(const Scene& scene, const Layer& layer
+                     // embedded <image> bind in staged() via d.images (Repeat
+                     // tiling, unit matrix, normalized-uv sampling); only
+                     // textures without an image fall back to blank here.
+-                    if (d->audio) externals["aurea_audio_spectrum"] = BlankFilter();
++                    if (d->audio) externals["aurea_audio_spectrum"] = SpectrumFilter(); // batch 8 audio
+                     if (d->sceneDepth) {
+                         // Depth channel (scene_binding.h): a picked depth
+                         // layer renders alone; unconnected binds blank and
+diff --git a/shared/kotlin/app/absentmotion/audio/AudioClip.kt b/shared/kotlin/app/absentmotion/audio/AudioClip.kt
+index a4720dd..d41f1b0 100644
+--- a/shared/kotlin/app/absentmotion/audio/AudioClip.kt
++++ b/shared/kotlin/app/absentmotion/audio/AudioClip.kt
+@@ -47,6 +47,8 @@ internal class AudioClip(layer: Layer, val uri: String, private val track: Layer
+     val loop = layer.node["loop"] == "true"
+     val keepPitch = layer.keepPitch
+     val fx = layer.audioEffects.spec()
++    // Added 2026-12-27 (batch 8 audio): DSP graph effects on this layer.
++    val graphEffects = layer.graphEffects()
+     private val effects = layer.audioEffects
+     private val fxKeyed = effects.any { it.animated }
+     private val timing = layer.videoTiming
+diff --git a/shared/kotlin/app/absentmotion/audio/FxRack.kt b/shared/kotlin/app/absentmotion/audio/FxRack.kt
+index 7387e36..49002e9 100644
+--- a/shared/kotlin/app/absentmotion/audio/FxRack.kt
++++ b/shared/kotlin/app/absentmotion/audio/FxRack.kt
+@@ -33,6 +33,10 @@ internal object NativeFx {
+     @JvmStatic external fun nativeReset(handle: Long)
+     @JvmStatic external fun nativeLatency(handle: Long): Int
+     @JvmStatic external fun nativeDestroy(handle: Long)
++
++    // Added 2026-12-27 (batch 8 audio): 64-band spectrum for
++    // aurea_audio_spectrum shader child; see GraphFx.kt SpectrumTap.
++    @JvmStatic external fun nativeSetSpectrum(bands: FloatArray)
+ }
+ 
+ private class NativeChain(private val kinds: IntArray, private var handle: Long) : ClipFx {
+@@ -55,7 +59,26 @@ internal object FullScale : ClipFx {
+     override fun close() {}
+ }
+ 
++// Modified 2026-12-27 (aurea-plugins editor, batch 8 audio): graph DSP
++// effects (GraphFx.kt) run after the native chain in the same scratch
++// buffer, so live playback and offline export share one path.
+ internal class FxRack(private val rate: Int, private val make: FxMaker = NativeFx::chain) : Closeable {
++    init { SpectrumTap.rate = rate }
++
++    private class GraphSlot(val signature: String, val processors: List<GraphProcessor>) { var tail = 0 }
++    private val graphSlots = HashMap<Long, GraphSlot>()
++
++    private fun graphProcessors(clip: AudioClip): List<GraphProcessor> {
++        val instances = clip.graphEffects
++        if (instances.isEmpty()) { graphSlots.remove(clip.id); return emptyList() }
++        val signature = instances.joinToString(";") { it.signature }
++        val existing = graphSlots[clip.id]
++        if (existing != null && existing.signature == signature) return existing.processors
++        val processors = instances.map { GraphProcessor(it, rate) }
++        graphSlots[clip.id] = GraphSlot(signature, processors)
++        return processors
++    }
++
+     private class Slot(val fx: ClipFx?) {
+         var values: FloatArray? = null
+         var tail = 0
+@@ -71,7 +94,7 @@ internal class FxRack(private val rate: Int, private val make: FxMaker = NativeF
+     private val quietFrames = rate * QUIET_S
+ 
+     fun target(clip: AudioClip, out: FloatArray, frames: Int): FloatArray {
+-        if (clip.fx == null) return out
++        if (clip.fx == null && clip.graphEffects.isEmpty()) return out
+         if (scratch.size < 2 * frames) scratch = FloatArray(2 * frames)
+         java.util.Arrays.fill(scratch, 0, 2 * frames, 0f)
+         return scratch
+@@ -85,7 +108,21 @@ internal class FxRack(private val rate: Int, private val make: FxMaker = NativeF
+             slots.remove(clip.id)
+             slot = null
+         }
+-        if (spec == null) return
++        if (spec == null && clip.graphEffects.isEmpty()) return
++        if (spec == null) {
++            // Graph-only clip: no native chain, graph runs on scratch.
++            // Tail: keep processing silent scratch after the clip ends
++            // so delay/reverb tails ring out like the native path.
++            val processors = graphProcessors(clip)
++            val graphSlot = graphSlots[clip.id]
++            if (rendered) graphSlot?.tail = rate * TAIL_S
++            if (rendered || (graphSlot?.tail ?: 0) > 0) {
++                for (processor in processors) processor.process(scratch, frames)
++                for (i in 0 until 2 * frames) out[i] += scratch[i]
++                if (!rendered && graphSlot != null) graphSlot.tail -= frames
++            }
++            return
++        }
+         if (slot == null) {
+             if (!rendered) return
+             slot = Slot(make(spec, rate)).also { slots[clip.id] = it }
+@@ -103,6 +140,7 @@ internal class FxRack(private val rate: Int, private val make: FxMaker = NativeF
+             if (slot.values !== spec.values) { fx.set(spec.values); slot.values = spec.values }
+             fx.process(scratch, frames)
+         }
++        for (processor in graphProcessors(clip)) processor.process(scratch, frames)
+         if (rendered) {
+             slot.tail = tailFrames
+             slot.quiet = 0
+@@ -123,6 +161,8 @@ internal class FxRack(private val rate: Int, private val make: FxMaker = NativeF
+     }
+ 
+     fun sweep() {
++        // Graph slots are keyed by clip id and replaced on signature
++        // change; they are cleared on close (bounded by clip count).
+         val it = slots.values.iterator()
+         while (it.hasNext()) {
+             val slot = it.next()
+@@ -132,6 +172,7 @@ internal class FxRack(private val rate: Int, private val make: FxMaker = NativeF
+     }
+ 
+     fun reset() {
++        graphSlots.values.forEach { slot -> slot.processors.forEach { it.reset() } }
+         for (slot in slots.values) {
+             slot.fx?.reset()
+             slot.tail = 0
+@@ -142,6 +183,7 @@ internal class FxRack(private val rate: Int, private val make: FxMaker = NativeF
+     override fun close() {
+         slots.values.forEach { it.fx?.close() }
+         slots.clear()
++        graphSlots.clear()
+     }
+ 
+     private companion object {
+diff --git a/shared/kotlin/app/absentmotion/audio/GraphFx.kt b/shared/kotlin/app/absentmotion/audio/GraphFx.kt
+new file mode 100644
+index 0000000..3e824f9
+--- /dev/null
++++ b/shared/kotlin/app/absentmotion/audio/GraphFx.kt
+@@ -0,0 +1,570 @@
++package app.absentmotion.audio
++
++// Added 2026-12-27 (aurea-plugins editor, batch 8 audio): DSP node-graph
++// audio effects. AbsentMotion is Apache-2.0; this file is new work that
++// executes the converted-audio graph format (editor/converted-audio/*.json,
++// produced by editor/tools/convert_audio.py) on a layer's audio chain and
++// supplies the 64-band spectrum that compat shader effects read through
++// the aurea_audio_spectrum child. Reference semantics: editor/tools/audio_dsp.py.
++//
++// Storage: a graph effect lives in the layer's <audioEffects> as
++// <fx type="aurea-graph" plugin="..." mix="1" bypass="true" p.<paramId>="v">
++//   <graph>{...converted JSON...}</graph></fx>
++// so projects are self-contained; parameter values override the graph
++// defaults by id, preserving the source plugin's ids/order/defaults.
++
++import app.absentmotion.model.Layer
++import app.absentmotion.model.XmlNode
++import org.json.JSONObject
++import kotlin.math.PI
++import kotlin.math.abs
++import kotlin.math.cos
++import kotlin.math.exp
++import kotlin.math.log10
++import kotlin.math.max
++import kotlin.math.min
++import kotlin.math.pow
++import kotlin.math.sin
++import kotlin.math.sqrt
++import kotlin.math.tan
++
++const val GRAPH_FX_TYPE = "aurea-graph"
++
++class GraphBinding(val param: String?, val scale: Double, val offset: Double, val constant: Double) {
++    fun eval(values: Map<String, Double>): Double =
++        if (param == null) constant else (values[param] ?: 0.0) * scale + offset
++}
++
++class GraphNode(
++    val id: String,
++    val type: String,
++    val inputs: List<String>,
++    val controls: Map<String, GraphBinding>,
++    val gains: List<GraphBinding>,
++)
++
++class GraphEffect(
++    val pluginId: String,
++    val defaults: Map<String, Double>,
++    val nodes: List<GraphNode>,
++    val output: String,
++    val tailMs: Double,
++    val status: String,
++) {
++    companion object {
++        fun parse(json: JSONObject): GraphEffect? = runCatching {
++            val defaults = LinkedHashMap<String, Double>()
++            val params = json.optJSONArray("params")
++            if (params != null) for (i in 0 until params.length()) {
++                val p = params.getJSONObject(i)
++                val d = p.opt("default")
++                defaults[p.getString("id")] = when (d) {
++                    is Boolean -> if (d) 1.0 else 0.0
++                    is Number -> d.toDouble()
++                    else -> 0.0
++                }
++            }
++            val audio = json.getJSONObject("audio")
++            val nodesJson = audio.getJSONArray("nodes")
++            val nodes = ArrayList<GraphNode>(nodesJson.length())
++            for (i in 0 until nodesJson.length()) {
++                val n = nodesJson.getJSONObject(i)
++                val inputs = ArrayList<String>()
++                val inputsJson = n.optJSONArray("inputs")
++                if (inputsJson != null) for (j in 0 until inputsJson.length()) {
++                    inputs += inputsJson.getString(j)
++                }
++                val controls = HashMap<String, GraphBinding>()
++                var gains: List<GraphBinding> = emptyList()
++                val controlsJson = n.optJSONObject("controls")
++                if (controlsJson != null) {
++                    val keys = controlsJson.keys()
++                    while (keys.hasNext()) {
++                        val key = keys.next()
++                        if (key == "gains") {
++                            val arr = controlsJson.getJSONArray(key)
++                            gains = List(arr.length()) { binding(arr.get(it)) }
++                        } else {
++                            controls[key] = binding(controlsJson.get(key))
++                        }
++                    }
++                }
++                nodes += GraphNode(n.getString("id"), n.getString("type"), inputs, controls, gains)
++            }
++            GraphEffect(
++                pluginId = json.optString("id"),
++                defaults = defaults,
++                nodes = nodes,
++                output = audio.getString("output"),
++                tailMs = audio.optDouble("tailMs", 0.0),
++                status = json.optJSONObject("x-audio")?.optString("status", "") ?: "",
++            )
++        }.getOrNull()
++
++        private fun binding(value: Any): GraphBinding = when (value) {
++            is JSONObject -> GraphBinding(
++                value.optString("param").ifEmpty { null },
++                value.optDouble("scale", 1.0),
++                value.optDouble("offset", 0.0),
++                0.0,
++            )
++            is Boolean -> GraphBinding(null, 1.0, 0.0, if (value) 1.0 else 0.0)
++            is Number -> GraphBinding(null, 1.0, 0.0, value.toDouble())
++            else -> GraphBinding(null, 1.0, 0.0, 0.0)
++        }
++    }
++}
++
++/** One graph effect instance on a layer: definition + value overrides. */
++class GraphFxInstance(val effect: GraphEffect, val values: Map<String, Double>,
++                      val mix: Float, val bypass: Boolean) {
++    fun resolvedValues(): Map<String, Double> = effect.defaults + values
++    val signature: String get() = effect.pluginId + "|" + values.toSortedMap().toString() +
++        "|" + mix + "|" + bypass
++}
++
++fun Layer.graphEffects(): List<GraphFxInstance> =
++    node.child(AUDIO_FX_TAG)?.children.orEmpty()
++        .filter { it.name == "fx" && it["type"] == GRAPH_FX_TYPE }
++        .mapNotNull { fx ->
++            val text = fx.children.firstOrNull { it.name == "graph" }?.text ?: return@mapNotNull null
++            val effect = GraphEffect.parse(runCatching { JSONObject(text) }.getOrNull()
++                ?: return@mapNotNull null) ?: return@mapNotNull null
++            val values = fx.attrs.entries
++                .filter { it.key.startsWith("p.") }
++                .mapNotNull { (k, v) -> v.toDoubleOrNull()?.let { k.removePrefix("p.") to it } }
++                .toMap()
++            GraphFxInstance(
++                effect, values,
++                fx["mix"]?.toFloatOrNull()?.coerceIn(0f, 1f) ?: 1f,
++                fx["bypass"] == "true",
++            )
++        }
++
++fun Layer.withGraphEffect(effectJson: String, values: Map<String, Double> = emptyMap()): Layer {
++    val effect = GraphEffect.parse(runCatching { JSONObject(effectJson) }.getOrNull()
++        ?: return this) ?: return this
++    val attrs = LinkedHashMap<String, String>()
++    attrs["type"] = GRAPH_FX_TYPE
++    attrs["plugin"] = effect.pluginId
++    for ((k, v) in values) attrs["p.$k"] = v.toString()
++    val fx = XmlNode("fx", attrs, listOf(XmlNode("graph", text = effectJson)))
++    val old = node.child(AUDIO_FX_TAG)
++    val next = (old ?: XmlNode(AUDIO_FX_TAG)).copy(children = (old?.children ?: emptyList()) + fx)
++    return copy(node = node.withChild(AUDIO_FX_TAG, next))
++}
++
++// ------------------------------------------------------------ spectrum tap
++/**
++ * 64 log-spaced band levels (20 Hz..20 kHz, normalised 0..1 for
++ * -90..0 dBFS) computed from the master mix and pushed to the native
++ * renderer, where effects.cpp binds them as the 64x1
++ * aurea_audio_spectrum image. Goertzel per band centre over the last
++ * 4096 mono frames, throttled to every 4th block.
++ */
++object SpectrumTap {
++    const val BANDS = 64
++    @Volatile var rate: Int = 48000
++    @Volatile var bands: FloatArray = FloatArray(BANDS)
++        private set
++    private val ring = FloatArray(4096)
++    private var write = 0
++    private var blocks = 0
++
++    @Synchronized
++    fun publish(buf: FloatArray, frames: Int) {
++        for (k in 0 until frames) {
++            ring[write] = (buf[2 * k] + buf[2 * k + 1]) * 0.5f
++            write = (write + 1) and 4095
++        }
++        if (++blocks % 4 != 0) return
++        val sr = rate.coerceAtLeast(8000)
++        val out = FloatArray(BANDS)
++        val logMin = kotlin.math.ln(20.0)
++        val logMax = kotlin.math.ln(min(20000.0, sr / 2.0))
++        for (band in 0 until BANDS) {
++            val centre = exp(logMin + (logMax - logMin) * (band + 0.5) / BANDS)
++            val w = 2 * PI * centre / sr
++            val coeff = 2 * cos(w)
++            var s0 = 0.0
++            var s1 = 0.0
++            var s2 = 0.0
++            for (i in 0 until 4096) {
++                val sample = ring[(write + i) and 4095].toDouble() *
++                    (0.5 - 0.5 * cos(2 * PI * i / 4095.0))
++                s0 = sample + coeff * s1 - s2
++                s2 = s1
++                s1 = s0
++            }
++            val power = s1 * s1 + s2 * s2 - coeff * s1 * s2
++            val mag = 4.0 * sqrt(max(power, 0.0)) / 4096.0
++            val db = 20 * log10(max(mag, 1e-9))
++            out[band] = ((db + 90.0) / 90.0).coerceIn(0.0, 1.0).toFloat()
++        }
++        bands = out
++        runCatching { NativeFx.nativeSetSpectrum(out) }
++    }
++}
++
++// -------------------------------------------------------------- processor
++/**
++ * Stateful per-sample graph executor. Control bindings are evaluated
++ * once per block; node state (biquad history, delay rings, envelopes)
++ * persists across blocks and is cleared by reset(). Node semantics
++ * mirror editor/tools/audio_dsp.py. denoise/pitch nodes pass through
++ * in this host version: denoise routes to the existing ML noise
++ * reduction (ai/NoiseReduction.kt) at clip level, pitch to the native
++ * PitchShifter unit; neither appears in the current 115 graphs.
++ * convolution uses a Schroeder comb/allpass network honouring mix
++ * (true FFT convolution with a supplied IR is the reference behaviour).
++ */
++internal class GraphProcessor(
++    private val instance: GraphFxInstance,
++    private val rate: Int,
++) {
++    private class NodeState {
++        var b = DoubleArray(3)
++        var a = DoubleArray(3)
++        var coeffKey: String = ""
++        val xHist = Array(2) { DoubleArray(2) }
++        val yHist = Array(2) { DoubleArray(2) }
++        var ring: Array<DoubleArray>? = null
++        var ringWrite = 0
++        var envelope = 0.0
++        var gain = 1.0
++        var phase = 0.0
++        val low = DoubleArray(2)
++        // Schroeder reverb state for convolution/reverb nodes.
++        var combs: Array<Array<DoubleArray>>? = null
++        var combIdx: Array<IntArray>? = null
++        var combLow: Array<DoubleArray>? = null
++        var allpasses: Array<Array<DoubleArray>>? = null
++        var allpassIdx: Array<IntArray>? = null
++    }
++
++    private val states = HashMap<String, NodeState>()
++    private val values = instance.resolvedValues()
++    private val signals = HashMap<String, DoubleArray>()
++
++    fun reset() = states.clear()
++
++    private fun state(id: String) = states.getOrPut(id) { NodeState() }
++
++    private fun ring(st: NodeState, maxDelayMs: Double): Array<DoubleArray> {
++        val frames = max(2, (rate * maxDelayMs / 1000.0).toInt() + 2)
++        val existing = st.ring
++        if (existing == null || existing[0].size < frames) {
++            st.ring = Array(2) { DoubleArray(frames) }
++            st.ringWrite = 0
++        }
++        return st.ring!!
++    }
++
++    private fun readRing(buf: DoubleArray, write: Int, delayFrames: Double): Double {
++        val size = buf.size
++        val pos = write - delayFrames
++        val i = kotlin.math.floor(pos).toInt()
++        val frac = pos - i
++        val a = buf[((i % size) + size) % size]
++        val b = buf[(((i + 1) % size) + size) % size]
++        return a * (1 - frac) + b * frac
++    }
++
++    private fun setBiquad(st: NodeState, shape: String, freq: Double, q: Double, gainDb: Double) {
++        val key = "$shape|$freq|$q|$gainDb"
++        if (st.coeffKey == key) return
++        st.coeffKey = key
++        val f = freq.coerceIn(10.0, rate * 0.495)
++        val qq = q.coerceIn(0.05, 40.0)
++        val w = 2 * PI * f / rate
++        val cw = cos(w)
++        val alpha = sin(w) / (2 * qq)
++        val b: DoubleArray
++        val a: DoubleArray
++        when (shape) {
++            "peaking" -> {
++                val amp = 10.0.pow(gainDb / 40.0)
++                b = doubleArrayOf(1 + alpha * amp, -2 * cw, 1 - alpha * amp)
++                a = doubleArrayOf(1 + alpha / amp, -2 * cw, 1 - alpha / amp)
++            }
++            "lowpass" -> {
++                b = doubleArrayOf((1 - cw) / 2, 1 - cw, (1 - cw) / 2)
++                a = doubleArrayOf(1 + alpha, -2 * cw, 1 - alpha)
++            }
++            else -> { // highpass
++                b = doubleArrayOf((1 + cw) / 2, -(1 + cw), (1 + cw) / 2)
++                a = doubleArrayOf(1 + alpha, -2 * cw, 1 - alpha)
++            }
++        }
++        st.b = DoubleArray(3) { b[it] / a[0] }
++        st.a = DoubleArray(3) { a[it] / a[0] }
++    }
++
++    private fun biquad(st: NodeState, input: DoubleArray): DoubleArray {
++        val out = DoubleArray(2)
++        for (ch in 0..1) {
++            val y = st.b[0] * input[ch] + st.b[1] * st.xHist[ch][0] +
++                st.b[2] * st.xHist[ch][1] - st.a[1] * st.yHist[ch][0] -
++                st.a[2] * st.yHist[ch][1]
++            st.xHist[ch][1] = st.xHist[ch][0]
++            st.xHist[ch][0] = input[ch]
++            st.yHist[ch][1] = st.yHist[ch][0]
++            st.yHist[ch][0] = y
++            out[ch] = y
++        }
++        return out
++    }
++
++    private fun envelope(st: NodeState, level: Double, attackMs: Double, releaseMs: Double): Double {
++        val atk = exp(-1.0 / max(1.0, rate * attackMs / 1000.0))
++        val rel = exp(-1.0 / max(1.0, rate * releaseMs / 1000.0))
++        val c = if (level > st.envelope) atk else rel
++        st.envelope = c * st.envelope + (1 - c) * level
++        return st.envelope
++    }
++
++    private fun reverbSample(st: NodeState, input: DoubleArray, room: Double,
++                             damping: Double): DoubleArray {
++        if (st.combs == null) {
++            val scale = rate / 44100.0
++            val combBase = intArrayOf(1116, 1188, 1277, 1356, 1422, 1491, 1557, 1617)
++            val apBase = intArrayOf(556, 441, 341, 225)
++            st.combs = Array(2) { ch -> Array(8) { DoubleArray(max(2, ((combBase[it] + if (ch == 1) 23 else 0) * scale).toInt())) } }
++            st.combIdx = Array(2) { IntArray(8) }
++            st.combLow = Array(2) { DoubleArray(8) }
++            st.allpasses = Array(2) { ch -> Array(4) { DoubleArray(max(2, ((apBase[it] + if (ch == 1) 23 else 0) * scale).toInt())) } }
++            st.allpassIdx = Array(2) { IntArray(4) }
++        }
++        val fb = 0.70 + 0.28 * room.coerceIn(0.0, 1.0)
++        val damp = damping.coerceIn(0.0, 1.0) * 0.4
++        val out = DoubleArray(2)
++        for (ch in 0..1) {
++            var acc = 0.0
++            for (i in 0 until 8) {
++                val buf = st.combs!![ch][i]
++                val idx = st.combIdx!![ch][i]
++                val tap = buf[idx]
++                st.combLow!![ch][i] = tap * (1 - damp) + st.combLow!![ch][i] * damp
++                buf[idx] = input[ch] + st.combLow!![ch][i] * fb
++                st.combIdx!![ch][i] = (idx + 1) % buf.size
++                acc += tap
++            }
++            for (i in 0 until 4) {
++                val buf = st.allpasses!![ch][i]
++                val idx = st.allpassIdx!![ch][i]
++                val tap = buf[idx]
++                val v = acc + 0.5 * tap
++                buf[idx] = v
++                st.allpassIdx!![ch][i] = (idx + 1) % buf.size
++                acc = tap - 0.5 * v
++            }
++            out[ch] = acc * 0.08
++        }
++        return out
++    }
++
++    /** Process interleaved stereo in place. */
++    fun process(buf: FloatArray, frames: Int) {
++        if (instance.bypass) return
++        val effect = instance.effect
++        // Evaluate controls once per block.
++        val controls = HashMap<String, Map<String, Double>>()
++        val mixGains = HashMap<String, List<Double>>()
++        for (node in effect.nodes) {
++            controls[node.id] = node.controls.mapValues { it.value.eval(values) }
++            mixGains[node.id] = node.gains.map { it.eval(values) }
++        }
++        val dry = if (instance.mix < 1f) buf.copyOf(2 * frames) else null
++        for (n in 0 until frames) {
++            val inputSample = doubleArrayOf(buf[2 * n].toDouble(), buf[2 * n + 1].toDouble())
++            for (node in effect.nodes) {
++                val c = controls[node.id] ?: emptyMap()
++                val ins = node.inputs.map { signals[it] ?: DoubleArray(2) }
++                val st = state(node.id)
++                val y: DoubleArray = when (node.type) {
++                    "input" -> inputSample
++                    "gain" -> {
++                        val g = c["gain"] ?: 1.0
++                        doubleArrayOf(ins[0][0] * g, ins[0][1] * g)
++                    }
++                    "mix" -> {
++                        val out = DoubleArray(2)
++                        val gains = mixGains[node.id] ?: emptyList()
++                        for (i in ins.indices) {
++                            val g = gains.getOrElse(i) { 1.0 }
++                            out[0] += ins[i][0] * g
++                            out[1] += ins[i][1] * g
++                        }
++                        out
++                    }
++                    "eq" -> {
++                        val gainDb = c["gainDb"] ?: 0.0
++                        if (abs(gainDb) < 1e-9) ins[0] else {
++                            setBiquad(st, "peaking", c["frequency"] ?: 1000.0,
++                                c["q"] ?: 1.0, gainDb)
++                            biquad(st, ins[0])
++                        }
++                    }
++                    "lowpass", "highpass" -> {
++                        setBiquad(st, node.type, c["frequency"] ?: 1000.0,
++                            c["q"] ?: 0.70710678, 0.0)
++                        biquad(st, ins[0])
++                    }
++                    "compressor" -> {
++                        val ratio = max(1.0, c["ratio"] ?: 1.0)
++                        val makeup = c["makeupDb"] ?: 0.0
++                        if (ratio <= 1.0001 && makeup == 0.0) ins[0] else {
++                            val level = max(abs(ins[0][0]), abs(ins[0][1]))
++                            val env = envelope(st, level, c["attackMs"] ?: 10.0,
++                                c["releaseMs"] ?: 100.0)
++                            val envDb = 20 * log10(max(env, 1e-12))
++                            val over = envDb - (c["thresholdDb"] ?: 0.0)
++                            val knee = c["kneeDb"] ?: 6.0
++                            val slope = 1.0 / ratio - 1.0
++                            val gr = when {
++                                over <= -knee / 2 -> 0.0
++                                over >= knee / 2 -> slope * over
++                                else -> slope * (over + knee / 2).pow(2) / (2 * max(knee, 1e-6))
++                            }
++                            val g = 10.0.pow((gr + makeup) / 20.0)
++                            doubleArrayOf(ins[0][0] * g, ins[0][1] * g)
++                        }
++                    }
++                    "limiter" -> {
++                        val ceiling = 10.0.pow((c["thresholdDb"] ?: 0.0) / 20.0)
++                        val level = max(abs(ins[0][0]), abs(ins[0][1]))
++                        val target = min(1.0, ceiling / max(level, 1e-12))
++                        val rel = exp(-1.0 / max(1.0, rate * (c["releaseMs"] ?: 100.0) / 1000.0))
++                        st.gain = if (target < st.gain) target else rel * st.gain + (1 - rel) * target
++                        doubleArrayOf(ins[0][0] * st.gain, ins[0][1] * st.gain)
++                    }
++                    "gate" -> {
++                        val level = max(abs(ins[0][0]), abs(ins[0][1]))
++                        val env = envelope(st, level, c["attackMs"] ?: 5.0,
++                            c["releaseMs"] ?: 100.0)
++                        val open = 20 * log10(max(env, 1e-12)) >= (c["thresholdDb"] ?: -50.0)
++                        val floor = 10.0.pow(-abs(c["rangeDb"] ?: 80.0) / 20.0)
++                        val target = if (open) 1.0 else floor
++                        val atk = exp(-1.0 / max(1.0, rate * (c["attackMs"] ?: 5.0) / 1000.0))
++                        val rel = exp(-1.0 / max(1.0, rate * (c["releaseMs"] ?: 100.0) / 1000.0))
++                        val coeff = if (target > st.gain) atk else rel
++                        st.gain = coeff * st.gain + (1 - coeff) * target
++                        doubleArrayOf(ins[0][0] * st.gain, ins[0][1] * st.gain)
++                    }
++                    "delay", "allpass" -> {
++                        val maxMs = c["maxDelayMs"] ?: if (node.type == "delay") 8000.0 else 2000.0
++                        val bufRing = ring(st, max(maxMs, c["timeMs"] ?: 250.0))
++                        val d = max(1.0, rate * (c["timeMs"] ?: 250.0) / 1000.0)
++                        val fb = (c["feedback"] ?: 0.0).coerceIn(-0.98, 0.98)
++                        val out = DoubleArray(2)
++                        if (node.type == "delay") {
++                            val damp = 1.0 - exp(-2 * PI * min(c["dampingHz"] ?: 8000.0, rate / 2.0) / rate)
++                            for (ch in 0..1) {
++                                val tap = readRing(bufRing[ch], st.ringWrite, d)
++                                st.low[ch] += damp * (tap - st.low[ch])
++                                bufRing[ch][st.ringWrite] = ins[0][ch] + fb * st.low[ch]
++                                out[ch] = tap
++                            }
++                        } else {
++                            for (ch in 0..1) {
++                                val tap = readRing(bufRing[ch], st.ringWrite, d)
++                                val v = ins[0][ch] + fb * tap
++                                bufRing[ch][st.ringWrite] = v
++                                out[ch] = tap - fb * v
++                            }
++                        }
++                        st.ringWrite = (st.ringWrite + 1) % bufRing[0].size
++                        out
++                    }
++                    "convolution" -> {
++                        val mix = (c["mix"] ?: 1.0).coerceIn(0.0, 1.0)
++                        val wet = reverbSample(st, ins[0], 0.6, 0.4)
++                        doubleArrayOf(
++                            ins[0][0] * (1 - mix) + wet[0] * mix * 4,
++                            ins[0][1] * (1 - mix) + wet[1] * mix * 4,
++                        )
++                    }
++                    "reverb" -> {
++                        val wet = reverbSample(st, ins[0], c["room"] ?: 0.5,
++                            c["damping"] ?: 0.5)
++                        val wetGain = c["wet"] ?: 0.3
++                        val dryGain = c["dry"] ?: 1.0
++                        doubleArrayOf(ins[0][0] * dryGain + wet[0] * wetGain,
++                            ins[0][1] * dryGain + wet[1] * wetGain)
++                    }
++                    "chorus", "flanger" -> {
++                        val baseMs = c["baseMs"] ?: if (node.type == "chorus") 12.0 else 2.5
++                        val depthMs = c["depthMs"] ?: if (node.type == "chorus") 2.0 else 1.0
++                        val bufRing = ring(st, baseMs + depthMs + 5)
++                        val fb = (c["feedback"] ?: 0.0).coerceIn(-0.95, 0.95)
++                        val mix = (c["mix"] ?: 0.5).coerceIn(0.0, 1.0)
++                        val out = DoubleArray(2)
++                        for (ch in 0..1) {
++                            val lfo = sin(2 * PI * (st.phase + 0.25 * ch))
++                            val d = max(1.0, rate * (baseMs + depthMs * lfo) / 1000.0)
++                            val tap = readRing(bufRing[ch], st.ringWrite, d)
++                            bufRing[ch][st.ringWrite] = ins[0][ch] + fb * tap
++                            out[ch] = ins[0][ch] * (1 - mix) + tap * mix
++                        }
++                        st.ringWrite = (st.ringWrite + 1) % bufRing[0].size
++                        st.phase += (c["rateHz"] ?: 0.5) / rate
++                        out
++                    }
++                    "phaser" -> {
++                        // Single swept allpass pair approximation of the
++                        // reference cascade; mix honoured.
++                        val mix = (c["mix"] ?: 0.5).coerceIn(0.0, 1.0)
++                        val lfo = 0.5 + 0.5 * sin(2 * PI * st.phase)
++                        val freq = 200.0 * 20.0.pow((c["depth"] ?: 0.7) * lfo)
++                        val t = tan(PI * min(freq, rate * 0.45) / rate)
++                        val coeff = (t - 1) / (t + 1)
++                        val out = DoubleArray(2)
++                        for (ch in 0..1) {
++                            val sig = ins[0][ch] + (c["feedback"] ?: 0.3) * st.yHist[ch][0]
++                            val y = coeff * sig + st.xHist[ch][0] - coeff * st.yHist[ch][0]
++                            st.xHist[ch][0] = sig
++                            st.yHist[ch][0] = y
++                            out[ch] = ins[0][ch] * (1 - mix) + y * mix
++                        }
++                        st.phase += (c["rateHz"] ?: 0.5) / rate
++                        out
++                    }
++                    "tremolo" -> {
++                        val depth = (c["depth"] ?: 0.5).coerceIn(0.0, 1.0)
++                        val g = 1.0 - depth * (0.5 + 0.5 * sin(2 * PI * st.phase))
++                        st.phase += (c["rateHz"] ?: 5.0) / rate
++                        doubleArrayOf(ins[0][0] * g, ins[0][1] * g)
++                    }
++                    "ringmod" -> {
++                        val mix = (c["mix"] ?: 1.0).coerceIn(0.0, 1.0)
++                        val carrier = sin(2 * PI * st.phase)
++                        st.phase += (c["frequency"] ?: 100.0) / rate
++                        doubleArrayOf(
++                            ins[0][0] * (1 - mix) + ins[0][0] * carrier * mix,
++                            ins[0][1] * (1 - mix) + ins[0][1] * carrier * mix,
++                        )
++                    }
++                    "distortion" -> {
++                        val drive = 10.0.pow((c["driveDb"] ?: 12.0) / 20.0)
++                        val mix = (c["mix"] ?: 1.0).coerceIn(0.0, 1.0)
++                        val norm = max(1e-9, kotlin.math.tanh(drive * 0.5))
++                        doubleArrayOf(
++                            ins[0][0] * (1 - mix) + kotlin.math.tanh(ins[0][0] * drive) / norm * mix,
++                            ins[0][1] * (1 - mix) + kotlin.math.tanh(ins[0][1] * drive) / norm * mix,
++                        )
++                    }
++                    // denoise / pitch: see class doc; pass through here.
++                    else -> ins[0]
++                }
++                signals[node.id] = y
++            }
++            val outSample = signals[effect.output] ?: inputSample
++            buf[2 * n] = outSample[0].toFloat()
++            buf[2 * n + 1] = outSample[1].toFloat()
++        }
++        if (dry != null) {
++            val mix = instance.mix
++            for (i in 0 until 2 * frames) buf[i] = dry[i] * (1 - mix) + buf[i] * mix
++        }
++    }
++}
+diff --git a/shared/kotlin/app/absentmotion/audio/LiveMix.kt b/shared/kotlin/app/absentmotion/audio/LiveMix.kt
+index c8ea4a3..003748e 100644
+--- a/shared/kotlin/app/absentmotion/audio/LiveMix.kt
++++ b/shared/kotlin/app/absentmotion/audio/LiveMix.kt
+@@ -29,6 +29,9 @@ class LiveMix {
+             right = maxOf(right, abs(buf[2 * k + 1]))
+         }
+         master(left, right)
++        // Added 2026-12-27 (batch 8 audio): master spectrum for
++        // aurea_audio_spectrum shader effects.
++        SpectrumTap.publish(buf, frames)
+         val top = truePeak.of(buf, frames)
+         if (top > highest) highest = top
+     }

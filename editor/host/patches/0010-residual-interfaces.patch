@@ -1,0 +1,412 @@
+diff --git a/shared/cpp/ml_backend_bridge.h b/shared/cpp/ml_backend_bridge.h
+new file mode 100644
+index 0000000..5f74c8a
+--- /dev/null
++++ b/shared/cpp/ml_backend_bridge.h
+@@ -0,0 +1,67 @@
++#pragma once
++
++// Added 2026-12-27 (aurea-plugins editor, batches 11-12 residual
++// interfaces). AbsentMotion is Apache-2.0; LICENSE/NOTICE are preserved
++// and this file is an addition by the aurea-plugins editor project.
++//
++// Frame readback + ML backend registration contract.
++//
++// State after patch 0004: ml passes are declared, planned (resolution /
++// tiling), cached asynchronously and fall back to the classical shader
++// (<target>_available_f == 0). What is missing for real inference:
++//   1. frame readback: MlRequest.rgba is never filled, because the
++//      effect graph renders with SkImageFilters and never rasterises
++//      the graph input at the planned size;
++//   2. backend registration: EffectRuntime::setMlBackend exists but
++//      nothing registers a backend (amengine does not link ncnn; the
++//      ncnn stack lives in the absent_ai library behind AiNative).
++//
++// Chosen route (no new link dependency for amengine): the Kotlin side
++// registers a backend through the JNI shim. The shim owns an AiNet
++// (ncnn) per manifest model and answers MlRequest-shaped calls; the
++// C++ side only needs the readback below. Registering the backend from
++// C++ directly would require linking absent_ai into amengine on every
++// platform shell, which is the rejected alternative.
++//
++// This header fixes the contract; the rasterising implementation and
++// the JNI registration are the residual work (see
++// editor/batches/catalog-ipa.md). Nothing here changes behaviour until
++// a provider and a backend are installed: with neither, every ml pass
++// keeps the exact classical fallback.
++
++#include <cstdint>
++#include <functional>
++#include <string>
++#include <vector>
++
++#include "effects.h"  // MlPass / MlRequest / MlResult / MlBackend
++
++namespace am::mlbridge {
++
++// Rasterise the graph source named by `source` (a pass target or host
++// input such as "image") at the planned size into tightly packed
++// RGBA8, row-major, top-left origin, premultiplied linear values
++// clamped to [0,1] * 255. Returns false when the source cannot be
++// rasterised this frame (caller keeps the fallback and retries on the
++// next render; it must not block the render thread on inference).
++// Called on the ML worker thread, never during chain() construction.
++using FrameReadback = std::function<bool(const std::string& source,
++                                         int width, int height,
++                                         std::vector<uint8_t>* rgba)>;
++
++// Install (or clear with nullptr) the readback provider. The provider
++// is captured by the same shared state as the backend, so in-flight
++// requests keep a consistent pair.
++void SetFrameReadback(FrameReadback readback);
++FrameReadback GetFrameReadback();
++
++// Convenience for the engine shells: install both halves at once.
++// `backend` is the Kotlin/ncnn shim described above; passing nullptr
++// for either half restores the pure-fallback behaviour.
++inline void RegisterMlStack(EffectRuntime& runtime, MlBackend backend,
++                            FrameReadback readback) {
++    SetFrameReadback(std::move(readback));
++    runtime.setMlBackend(std::move(backend));
++}
++
++}  // namespace am::mlbridge
+diff --git a/shared/cpp/scene_pass.h b/shared/cpp/scene_pass.h
+new file mode 100644
+index 0000000..0db6648
+--- /dev/null
++++ b/shared/cpp/scene_pass.h
+@@ -0,0 +1,90 @@
++#pragma once
++
++// Added 2026-12-27 (aurea-plugins editor, batches 11-12 residual
++// interfaces). AbsentMotion is Apache-2.0; LICENSE/NOTICE are preserved
++// and this file is an addition by the aurea-plugins editor project.
++//
++// Element-style scene pass renderer contract.
++//
++// State after patch 0006: compat shader3d effects receive camera /
++// light / null-slot uniforms and a depth child whose producer is still
++// an 8-bit layer image interpreted as normalised depth. The base app
++// already imports glTF/OBJ (media/Models.kt) and rasterises models on
++// the CPU (model.cpp DrawModel, vertex-colour shading), but there is
++// no scene pass a shader can sample: no colour/depth/normal targets,
++// no PBR materials, no true R32F depth producer.
++//
++// This header fixes the target contract the renderer must produce so
++// shader-side work does not change when it lands:
++//   - colour: RGBA16F, linear premultiplied, composition size;
++//   - depth:  R32F, linear distance from the camera plane in
++//             composition pixels, sky/invalid = +inf (shaders already
++//             test >= 1e19), matching aurea_depth_near/far/valid_f;
++//   - normal: RGBA16F, view-space normal in rgb, roughness in a.
++// Coordinate rule is the one fixed in patch 0006: shader world =
++// composition pixels, origin top-left, +x right, +y down, +z toward
++// the viewer; the engine z sign flips once at this boundary.
++//
++// Residual work: the rasteriser itself (reuse DrawModel's triangle
++// pipeline with per-fragment PBR + the three targets above, or a
++// Metal/Ganesh pass), material/texture upload from GltfReader output,
++// and wiring the depth target into the aurea_depth_map child. Until
++// then depth stays on the layer-image producer and Element-class
++// effects keep their procedural look.
++
++#include <cstdint>
++#include <memory>
++#include <string>
++#include <vector>
++
++#include "include/core/SkImage.h"
++#include "include/core/SkRect.h"
++
++namespace am::scenepass {
++
++struct Material {
++    float baseColor[4] = {1, 1, 1, 1};  // linear, premultiplied by a
++    float metallic = 0.0f;
++    float roughness = 0.5f;
++    float emissive[3] = {0, 0, 0};
++    std::string baseColorTexture;  // asset/cache key, empty = none
++    std::string normalTexture;
++};
++
++struct MeshInstance {
++    std::string modelKey;        // GltfReader/ObjReader cache key
++    float transform[16] = {};    // column-major, shader-world space
++    std::vector<Material> materials;  // per material slot, may be empty
++    bool castShadow = false;     // reserved; no shadow pass yet
++};
++
++struct Targets {
++    sk_sp<SkImage> color;   // RGBA16F linear premultiplied
++    sk_sp<SkImage> depth;   // R32F linear distance, sky = +inf
++    sk_sp<SkImage> normal;  // RGBA16F view normal + roughness
++    float depthNear = 0.0f;
++    float depthFar = 0.0f;
++    bool valid = false;
++};
++
++// Render the scene's model layers (plus any compat-supplied instances)
++// into the targets above at composition size. Implementations must be
++// deterministic for a given (scene, timeMs) so the time-cache and
++// history rules from patches 0003/0006 keep holding.
++class ScenePassRenderer {
++public:
++    virtual ~ScenePassRenderer() = default;
++    virtual Targets render(const std::vector<MeshInstance>& instances,
++                           SkISize size, double timeMs) = 0;
++};
++
++// Null renderer used until the real one lands: reports invalid targets
++// so callers keep the layer-image depth producer and procedural path.
++class NullScenePassRenderer final : public ScenePassRenderer {
++public:
++    Targets render(const std::vector<MeshInstance>&, SkISize, double) override {
++        return Targets{};
++    }
++};
++
++}  // namespace am::scenepass
+diff --git a/shared/kotlin/app/absentmotion/ai/MlEffectBackend.kt b/shared/kotlin/app/absentmotion/ai/MlEffectBackend.kt
+new file mode 100644
+index 0000000..bcdbf3f
+--- /dev/null
++++ b/shared/kotlin/app/absentmotion/ai/MlEffectBackend.kt
+@@ -0,0 +1,117 @@
++package app.absentmotion.ai
++
++// Added 2026-12-27 (aurea-plugins editor, batches 11-12 residual
++// interfaces). AbsentMotion is Apache-2.0; LICENSE/NOTICE are preserved
++// and this file is an addition by the aurea-plugins editor project.
++//
++// ncnn backend registration seam for compat ml passes (patch 0004).
++//
++// The effect graph (amengine) does not link ncnn; inference lives here
++// behind AiNative/AiNet. The registration route is therefore a JNI
++// shim: native code calls back into [MlEffectBackend.run] with the
++// MlRequest fields (model id, planned size, tiles, RGBA snapshot once
++// frame readback lands) and receives output pixels for the target
++// texture. This file fixes the Kotlin half of that contract and the
++// model registry; the JNI shim itself and the readback provider
++// (shared/cpp/ml_backend_bridge.h) are the residual work. Until both
++// exist, no backend is registered and every ml pass uses its classical
++// fallback exactly as today.
++//
++// Model ids are the editor manifest ids (editor/models/models.json).
++// Only models the base already downloads on demand are mapped here;
++// depth/face/NAFNet/MODNet entries join the registry when their ncnn
++// conversions and download entries (sha256-pinned, like AiModels) are
++// added. Weights are never bundled.
++
++import android.content.Context
++
++/** One inference request, mirroring C++ MlRequest (effects.h). */
++internal class MlEffectRequest(
++    val model: String,
++    val task: String,
++    val inputWidth: Int,
++    val inputHeight: Int,
++    /** Planned-size RGBA8 snapshot; empty until frame readback lands. */
++    val rgba: ByteArray,
++    /** Tile rects as x,y,w,h quads; empty = whole frame. */
++    val tiles: IntArray,
++    val params: Map<String, Float>,
++)
++
++/** Output texture pixels, mirroring C++ MlResult. */
++internal class MlEffectResult(
++    val width: Int,
++    val height: Int,
++    /** RGBA8, row-major, top-left origin. Landmark outputs use the
++     *  32x16 RG normalised-xy encoding fixed in patch 0004. */
++    val rgba: ByteArray,
++)
++
++internal object MlEffectBackend {
++    /** Manifest model id -> base model that already downloads it. */
++    private val baseModels: Map<String, AiModel> = mapOf(
++        "realesrgan-x4plus" to AiModel.DetailMax,
++        "realesr-general-x4v3" to AiModel.Detail,
++        "practical-rife-4.25" to AiModel.SmoothMedium,
++        "lama-big" to AiModel.RemoveStrong,
++        "mobilesam" to AiModel.SplitParts,
++    )
++
++    fun supports(model: String): Boolean = model in baseModels
++
++    /**
++     * Run one request on the caller's (worker) thread. Returns null to
++     * keep the classical fallback: unknown model, no readback snapshot
++     * yet, model not downloaded, or inference failure. The generic
++     * tensor path is AiNet.forward; task-specific native paths
++     * (upscale/interpolate/inpaint) are preferred where they exist
++     * because they already handle tiling and overlap blending.
++     *
++     * Residual: per-task input normalisation (mean/std, letterbox),
++     * tile stitching for forward-path models, and output range mapping
++     * per manifest output kind. Those need the converted weights to
++     * validate against, so they land with each model's adoption.
++     */
++    suspend fun run(context: Context, request: MlEffectRequest): MlEffectResult? {
++        val model = baseModels[request.model] ?: return null
++        if (request.rgba.isEmpty()) return null // readback not landed yet
++        if (!AiNative.loaded) return null
++        // TODO(batch 2 residual): open AiNet for [model], convert
++        // request.rgba to the task tensor, run forward/upscale/etc.,
++        // convert back to MlEffectResult. Deliberately not faked: a
++        // wrong-normalisation result would silently replace the
++        // classical fallback with garbage.
++        return null
++    }
++
++    /** RGBA8 -> planar float tensor in [0,1], the layout AiNet.forward
++     *  expects (channel planes, row-major). Alpha is dropped. */
++    internal fun rgbaToTensor(rgba: ByteArray, width: Int, height: Int): Tensor {
++        val plane = width * height
++        val data = FloatArray(plane * 3)
++        for (i in 0 until plane) {
++            data[i] = (rgba[i * 4].toInt() and 0xFF) / 255f
++            data[plane + i] = (rgba[i * 4 + 1].toInt() and 0xFF) / 255f
++            data[plane * 2 + i] = (rgba[i * 4 + 2].toInt() and 0xFF) / 255f
++        }
++        return Tensor(data, width, height, 3)
++    }
++
++    /** Planar float tensor -> RGBA8, clamped to [0,1], alpha opaque.
++     *  Single-channel outputs (depth/mask) replicate into rgb. */
++    internal fun tensorToRgba(tensor: Tensor): MlEffectResult {
++        val plane = tensor.w * tensor.h
++        val rgba = ByteArray(plane * 4)
++        fun channel(c: Int, i: Int): Byte {
++            val v = tensor.data[(if (tensor.c > c) c else 0) * plane + i]
++            return (v.coerceIn(0f, 1f) * 255f + 0.5f).toInt().toByte()
++        }
++        for (i in 0 until plane) {
++            rgba[i * 4] = channel(0, i)
++            rgba[i * 4 + 1] = channel(1, i)
++            rgba[i * 4 + 2] = channel(2, i)
++            rgba[i * 4 + 3] = 0xFF.toByte()
++        }
++        return MlEffectResult(tensor.w, tensor.h, rgba)
++    }
++}
+diff --git a/shared/kotlin/app/absentmotion/ui/editor/TrackPanel.kt b/shared/kotlin/app/absentmotion/ui/editor/TrackPanel.kt
+new file mode 100644
+index 0000000..b2480b4
+--- /dev/null
++++ b/shared/kotlin/app/absentmotion/ui/editor/TrackPanel.kt
+@@ -0,0 +1,114 @@
++package app.absentmotion.ui.editor
++
++// Added 2026-12-27 (aurea-plugins editor, batches 11-12 residual
++// interfaces). AbsentMotion is Apache-2.0; LICENSE/NOTICE are preserved
++// and this file is an addition by the aurea-plugins editor project.
++//
++// Tracking panel skeleton on top of patch 0005 (TrackSession/TrackData
++// + keyframe baking). What exists: method/apply-mode selection, seed
++// point count per method, confidence summary of an analysed TrackData,
++// and bake callbacks. What is residual (needs editor-state wiring, not
++// just UI): seed point placement on the preview canvas, running the
++// analysis (MotionTrack.trackFrames / ObjectTrack / FaceTrack /
++// Stabilize) with progress + cancel, per-frame confidence graph with
++// lost-frame markers, and navigation entry from the layer tools.
++// CameraSolve and GeoTracker stay listed but disabled: the base has no
++// solver/mesh tracker (batch 3 classification C, later work).
++
++import androidx.compose.foundation.background
++import androidx.compose.foundation.clickable
++import androidx.compose.foundation.layout.*
++import androidx.compose.foundation.shape.RoundedCornerShape
++import androidx.compose.material3.Text
++import androidx.compose.runtime.*
++import androidx.compose.ui.Alignment
++import androidx.compose.ui.Modifier
++import androidx.compose.ui.draw.alpha
++import androidx.compose.ui.draw.clip
++import androidx.compose.ui.unit.dp
++import androidx.compose.ui.unit.sp
++import app.absentmotion.editor.TrackApplyMode
++import app.absentmotion.editor.TrackData
++import app.absentmotion.editor.TrackMethod
++import app.absentmotion.ui.theme.Am
++
++/** Seed points each method needs before analysis can start. */
++internal fun trackSeedCount(method: TrackMethod): Int = when (method) {
++    TrackMethod.Point -> 1
++    TrackMethod.CornerPin, TrackMethod.Planar -> 4 // TL, TR, BR, BL
++    TrackMethod.Face, TrackMethod.Object -> 1 // centre / box seed
++    TrackMethod.Stabilize -> 0 // whole-frame camera path
++    TrackMethod.CameraSolve, TrackMethod.GeoTracker -> 0 // not available
++}
++
++internal fun trackMethodAvailable(method: TrackMethod): Boolean =
++    method != TrackMethod.CameraSolve && method != TrackMethod.GeoTracker
++
++@Composable
++internal fun TrackPanel(
++    data: TrackData?,
++    onAnalyse: (TrackMethod) -> Unit,
++    onBake: (TrackData, TrackApplyMode) -> Unit,
++    modifier: Modifier = Modifier,
++) {
++    var method by remember { mutableStateOf(TrackMethod.Point) }
++    var applyMode by remember { mutableStateOf(TrackApplyMode.Bake) }
++    Column(modifier.fillMaxWidth().padding(12.dp),
++        verticalArrangement = Arrangement.spacedBy(8.dp)) {
++        Text("Tracking", color = Am.OnDark, fontSize = 15.sp)
++        for (candidate in TrackMethod.entries) {
++            val available = trackMethodAvailable(candidate)
++            Row(Modifier.fillMaxWidth().height(40.dp)
++                .alpha(if (available) 1f else 0.4f)
++                .clip(RoundedCornerShape(6.dp))
++                .background(if (candidate == method) Am.Panel else Am.PanelInset)
++                .clickable(enabled = available) { method = candidate }
++                .padding(horizontal = 12.dp),
++                verticalAlignment = Alignment.CenterVertically) {
++                Text(candidate.name, Modifier.weight(1f),
++                    color = Am.OnDark, fontSize = 14.sp)
++                Text(
++                    when {
++                        !available -> "later"
++                        trackSeedCount(candidate) > 0 ->
++                            "${trackSeedCount(candidate)} seed point(s)"
++                        else -> "whole frame"
++                    },
++                    color = Am.OnDarkDim, fontSize = 12.sp)
++            }
++        }
++        Text("Analyse", Modifier.clip(RoundedCornerShape(6.dp))
++            .background(Am.Button).clickable { onAnalyse(method) }
++            .padding(horizontal = 14.dp, vertical = 9.dp),
++            color = Am.OnDark, fontSize = 14.sp)
++        if (data != null) {
++            val good = data.samples.count {
++                !it.lost && it.confidence >= data.session.options.minConfidence
++            }
++            val mean = if (data.samples.isEmpty()) 0f
++                else data.samples.map { it.confidence }.average().toFloat()
++            Text("${data.samples.size} frames · $good confident · " +
++                "mean confidence ${"%.2f".format(mean)}",
++                color = Am.OnDarkDim, fontSize = 13.sp)
++            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
++                for (mode in TrackApplyMode.entries) {
++                    Text(mode.name, Modifier.clip(RoundedCornerShape(14.dp))
++                        .background(if (mode == applyMode) Am.Accent else Am.Panel)
++                        .clickable { applyMode = mode }
++                        .padding(horizontal = 12.dp, vertical = 6.dp),
++                        color = Am.OnDark, fontSize = 13.sp)
++                }
++            }
++            // Bake is the only implemented apply mode (patch 0005);
++            // LiveLink/CreateCamera are reserved enum values.
++            Text("Bake keyframes", Modifier.clip(RoundedCornerShape(6.dp))
++                .background(Am.Button)
++                .alpha(if (applyMode == TrackApplyMode.Bake) 1f else 0.4f)
++                .clickable(enabled = applyMode == TrackApplyMode.Bake) {
++                    onBake(data, applyMode)
++                }
++                .padding(horizontal = 14.dp, vertical = 9.dp),
++                color = Am.OnDark, fontSize = 14.sp)
++        }
++    }
++}
