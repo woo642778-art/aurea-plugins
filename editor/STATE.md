@@ -1,0 +1,73 @@
+# 에디터 작업 상태 (재개용)
+
+갱신: 2026-12-27. 저장소: aurea-plugins 하나만 쓴다. 플러그인 소스는
+기존 위치(`plugins/`, `claude-src/`) 그대로, 에디터 작업은 `editor/`
+디렉터리에 둔다. vine-editor 저장소는 더 이상 사용하지 않는다.
+
+목표: AbsentMotion v5.7.1(Apache-2.0) 베이스 에디터에서 우리 플러그인
+전부를 제약 없이 쓸 수 있게 하고, 이펙트를 하나하나 확인하면서 AUREA
+제약에 걸린 부분을 풀어 업데이트된 이펙트를 적용한 뒤, 전부 끝나면
+IPA(macOS CI unsigned, 서명은 사이드로딩 기본)를 만든다.
+
+## 완료
+
+- [x] 설계 (`~/workspace/absentmotion-editor/docs/DESIGN.md`)
+- [x] 대표 5개 프로토타입 변환·렌더 비교 (`editor/docs/CONVERSION.md`)
+- [x] 전수 변환기: 셰이더 계열 2,533개 변환, SkSL 컴파일 100% (3,707/3,707 패스)
+      (`editor/docs/CATALOG_CONVERSION.md`)
+- [x] 호스트 확장 패치 (`editor/host/patches/0001-host-extension.patch`,
+      적용 검증 완료): 패스 그래프(최대 64, 분수 스케일, 입력 매핑,
+      최종 패스, 투명 보더, 마진), layerImage 피커 UI + 선택 레이어
+      렌더 바인딩 + `_connected_f`, 히스토리 캐시(직전 렌더 입력),
+      compat uniform 채움, deg→rad, 오디오 스펙트럼/텍스처 이름 허용
+      (데이터는 blank), panel/audio 어댑터 인터페이스 설계
+      (`editor/docs/HOST_EXTENSION.md`)
+- [x] iOS 빌드 CI 워크플로 (`.github/workflows/editor-ios.yml`)
+- [x] 제약 인벤토리 (`editor/constraint-inventory.json`): 변환본
+      2,533개 기준 마진>0 2,529 / layerInput 보유 1,566 / 히스토리
+      125 / 오디오 12 / 컴퓨트 1 / curve 14 / gradient 12 / 텍스처 1 /
+      멀티패스 573 / 파라미터 150개 초과 120
+
+## 진행 중 / 검증 대기
+
+- [ ] 호스트 그래프 오프라인 실행 검증 (`editor/tools/host_graph_check.mjs`,
+      대표 5개 CanvasKit 렌더) — 결과 `editor/render/host-graph-results.json`
+- [ ] SkSL 컴파일 실패 5개 변환기 수정 (flowers-bloom, mazefx, tao,
+      3d-composite, superluminal-stardust)
+- [ ] CI 첫 실행 결과 확인 (푸시 후)
+- [ ] C++/Kotlin 실제 컴파일 검증 (CI가 담당, 로컬 환경 불가)
+
+## 이펙트 제약 해제 배치 (우선순위 순)
+
+각 배치는: 제약 확인 → 업데이트 적용 → SkSL 컴파일 + 렌더 직접 확인 →
+상태 갱신. ID/파라미터 순서/enum/프리셋 ID는 보존한다.
+
+1. [ ] 플레어/스타 (이름 기준 44개 + 글로우 계열): 요소별 편집 UI,
+       더트 텍스처, HDR 가산, 마진 무제한 활용
+       - 1a 진행(2026-12-27, 완료 아님): 코어 44개 확정(글린트/글레어
+         포함, 글로우 63개는 1b 분리), 제약 표 + 호스트 그래프
+         오프라인 검증 44/44 컴파일·렌더 통과(NaN 0, 가장자리 알파
+         <1은 Lens Flare뿐), layer/텍스처 연결 프로브 완료.
+         `editor/batches/flare-star.md`,
+         `editor/render/flare-star-results.json`. 남은 것: 요소 UI,
+         더트 텍스처, HDR/리니어 재측정, 입력별 layer 프로브,
+         마진 실동작 검증, 글로우 1b 스윕.
+2. [ ] AI 계열 재도입 (제거했던 Topaz/Roto/깊이/얼굴): Core ML 공개 모델
+3. [ ] 트래킹·안정화 (제거했던 30개): 자체 트래커 연동
+4. [ ] 3D (shader3d 15개): glTF 임포트, 라이트/카메라/깊이 입력
+5. [ ] 시간 방향 (히스토리 125개): 결정적 frame(-1) 재렌더, 앞 프레임
+6. [ ] 파티클/컴퓨트 (Newton 외): Metal compute, 상태 버퍼
+7. [ ] 도구류 panel 446개: 패널 API 어댑터 구현
+8. [ ] audio 115개: DSP 그래프, 스펙트럼 데이터 공급
+9. [ ] 템플릿 재도입 (제거했던 10개): 실제 에셋 동봉
+10. [ ] 나머지 셰이더: 색 공간 정합, curve/gradient LUT, 텍스처 로딩,
+        기본값/프리셋 다듬기
+11. [ ] 카탈로그 통합 UI (2,533개 + 어댑터분을 앱에 싣기)
+12. [ ] IPA 빌드 (macOS CI unsigned) + 사이드로딩 안내
+
+## 규칙
+
+- 승인 카드는 최소화하고 푸시는 마지막에 몰아서 한다.
+- 완료했다고 과장하지 않는다. 컴파일/오프라인 렌더/디바이스 렌더를
+  구분해 보고한다.
+- DustTransition 원본 소스는 건드리지 않는다.

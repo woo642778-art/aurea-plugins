@@ -1,0 +1,723 @@
+diff --git a/shared/cpp/effects.cpp b/shared/cpp/effects.cpp
+index 2dd47f9..8610341 100644
+--- a/shared/cpp/effects.cpp
++++ b/shared/cpp/effects.cpp
+@@ -50,6 +50,8 @@
+ #include <vector>
+ 
+ namespace am {
++// Modified 2026-12-27 (aurea-plugins editor host extension): compat pass graph
++// execution, layer inputs, history cache, compat uniform filling.
+ namespace {
+ 
+ const char* const kLift = "absent.backdrop";
+@@ -1915,6 +1917,32 @@ std::string EffectRuntime::load(const std::string& xml) {
+         if (c->name != "param" || !c->attr("name")) continue;
+         d.defaults[c->attr("name")] = ParseAnimNode(c.get());
+         if (c->attr("value")) d.texts[c->attr("name")] = c->attr("value");
++        if (c->attr("kind")) d.paramKinds[c->attr("name")] = c->attr("kind");
++        if (c->attr("unit")) d.paramUnits[c->attr("name")] = c->attr("unit");
++    }
++    d.compat = root->attr("compat") && std::string(root->attr("compat")) == "true";
++    if (const char* margin = root->attr("margin")) d.margin = std::clamp(std::strtof(margin, nullptr), 0.0f, 8192.0f);
++    d.history = root->attr("history") && std::string(root->attr("history")) == "true";
++    d.audio = root->attr("audio") && std::string(root->attr("audio")) == "true";
++    if (const char* textures = root->attr("textures")) {
++        std::string list = textures;
++        for (size_t at = 0; at <= list.size();) {
++            const size_t comma = list.find(',', at);
++            const std::string name = list.substr(at, comma == std::string::npos ? comma : comma - at);
++            if (!name.empty()) d.textureNames.push_back(name);
++            if (comma == std::string::npos) break;
++            at = comma + 1;
++        }
++    }
++    if (const char* layers = root->attr("layerInputs")) {
++        std::string list = layers;
++        for (size_t at = 0; at <= list.size();) {
++            const size_t comma = list.find(',', at);
++            const std::string name = list.substr(at, comma == std::string::npos ? comma : comma - at);
++            if (!name.empty()) d.layerInputs.push_back(name);
++            if (comma == std::string::npos) break;
++            at = comma + 1;
++        }
+     }
+     const std::string id = root->attr("id");
+     const bool added = id.compare(0, 5, "user.") == 0;
+@@ -1942,7 +1970,9 @@ std::string EffectRuntime::load(const std::string& xml) {
+             const std::string error = result.errorText.c_str();
+             return result.effect ? std::string() : "shader error: " + error.substr(0, error.find('\n')) + "\n" + error;
+         };
+-        std::vector<std::string> inputs = {"image", "backdrop"};
++        std::vector<std::string> inputs = {"image", "backdrop", "aurea_history", "aurea_audio_spectrum"};
++        inputs.insert(inputs.end(), d.layerInputs.begin(), d.layerInputs.end());
++        inputs.insert(inputs.end(), d.textureNames.begin(), d.textureNames.end());
+         const auto reads = [&](const SkRuntimeEffect& shader) {
+             for (const auto& child : shader.children()) {
+                 const std::string name(child.name);
+@@ -1970,13 +2000,29 @@ std::string EffectRuntime::load(const std::string& xml) {
+             if (!image) return "shader error: bad image " + std::string(name);
+             d.images[name] = std::move(image);
+         }
+-        if (added) {
++        if (added || d.compat) {
+             for (const auto& c : root->children) {
+                 if (c->name != "pass") continue;
+                 Pass p;
+                 const char* target = c->attr("target");
+-                if (!fresh(target) || d.passes.size() >= 8) return "shader error: bad pass";
+-                p.target = target;
++                const bool finalPass = d.compat && (!target || !*target);
++                if ((!finalPass && !fresh(target)) || d.passes.size() >= (d.compat ? 64u : 8u)) return "shader error: bad pass";
++                p.target = finalPass ? "" : target;
++                if (const char* scale = c->attr("scale")) {
++                    p.scale = std::strtof(scale, nullptr);
++                    if (!std::isfinite(p.scale) || p.scale < 0.01f || p.scale > 4.0f) return "shader error: bad pass scale";
++                }
++                if (const char* map = c->attr("inputs")) {
++                    std::string list = map;
++                    for (size_t at = 0; at <= list.size();) {
++                        const size_t comma = list.find(',', at);
++                        const std::string pair = list.substr(at, comma == std::string::npos ? comma : comma - at);
++                        const size_t eq = pair.find('=');
++                        if (eq != std::string::npos && eq > 0) p.inputs[pair.substr(0, eq)] = pair.substr(eq + 1);
++                        if (comma == std::string::npos) break;
++                        at = comma + 1;
++                    }
++                }
+                 if (const char* blur = c->attr("blur")) p.blur = blur;
+                 else if (const char* text = c->attr("sksl")) {
+                     const std::string error = compile(text, &p.shader);
+@@ -1986,7 +2032,7 @@ std::string EffectRuntime::load(const std::string& xml) {
+                 if (const char* down = c->attr("downsample")) p.downsample = std::clamp(std::atoi(down), 1, 8);
+                 if (const char* when = c->attr("when")) p.when = when;
+                 if (const char* above = c->attr("above")) p.above = std::strtof(above, nullptr);
+-                inputs.push_back(p.target);
++                if (!p.target.empty()) inputs.push_back(p.target);
+                 d.passes.push_back(std::move(p));
+             }
+             if (const char* repeat = root->attr("repeat")) d.repeat = repeat;
+@@ -1997,7 +2043,7 @@ std::string EffectRuntime::load(const std::string& xml) {
+         const std::string error = compile(sksl, &shader);
+         if (!shader) return error;
+         if (!shader->findChild("image")) return "shader error: no 'uniform shader image'";
+-        if ((added || !d.images.empty()) && !reads(*shader)) return "shader error: unknown shader input";
++        if ((added || d.compat || !d.images.empty()) && !reads(*shader)) return "shader error: unknown shader input";
+         d.brightPass = shader->findChild("bright") != nullptr;
+         d.plainBlur = shader->findChild("blurred") != nullptr;
+         d.wide = shader->findChild("wide") != nullptr && shader->findChild("wider") != nullptr;
+@@ -2011,7 +2057,7 @@ std::string EffectRuntime::load(const std::string& xml) {
+         d.below = shader->findChild("below") != nullptr;
+         d.extent = shader->findChild("extent") != nullptr;
+         d.pointwise = Pointwise(sksl) && d.passes.empty() && d.repeat.empty();
+-        d.timed = (shader->findUniform("time") && Mentions(sksl, "time") > 1) || shader->findUniform("beat") ||
++        d.timed = d.compat || d.history || (shader->findUniform("time") && Mentions(sksl, "time") > 1) || shader->findUniform("beat") ||
+                   shader->findUniform("beatTime") || shader->findUniform("beatIndex") || anyPass("time", nullptr);
+         const bool oriented = shader->findUniform("orient") != nullptr || anyPass("orient", nullptr);
+         if (added || oriented) NoteOrientedEffect(id, oriented);
+@@ -2144,6 +2190,7 @@ void EffectRuntime::forgetHeld(bool caches) {
+         std::lock_guard<std::mutex> lock(fHeldLock);
+         fHeld.clear();
+     }
++    fHistory.clear();
+     if (!caches) return;
+     {
+         std::lock_guard<std::mutex> lock(PaletteLock());
+@@ -2264,13 +2311,21 @@ bool EffectRuntime::turnCorners(const Layer& layer, double timeMs, SkPoint corne
+ }
+ 
+ sk_sp<SkImageFilter> EffectRuntime::staged(const Definition& d, const LayerEffect& e, float t, sk_sp<SkImageFilter> f, float radius,
+-                                           const SkRect& bounds, const std::function<void(SkRuntimeShaderBuilder&, float)>& fill) const {
++                                           const SkRect& bounds, const std::function<void(SkRuntimeShaderBuilder&, float)>& fill,
++                                           const std::map<std::string, sk_sp<SkImageFilter>>& externals) const {
+     const SkSamplingOptions linear(SkFilterMode::kLinear);
+     const auto on = [&](const std::string& when, float above) { return when.empty() || Value(e, &d.defaults, when, 0, t, 0) > above; };
+-    const auto run = [&](const sk_sp<SkRuntimeEffect>& shader, const sk_sp<SkImageFilter>& input, const std::map<std::string, sk_sp<SkImageFilter>>& buffers,
+-                         int down) {
+-        const float s = 1.0f / down;
+-        const auto shrink = [&](sk_sp<SkImageFilter> x) { return down > 1 ? SkImageFilters::MatrixTransform(SkMatrix::Scale(s, s), linear, std::move(x)) : x; };
++    // Compat graphs: fractional scale, named inputs, external inputs (layer
++    // images, history), transparent (decal) borders matching the source
++    // sampler semantics. Native definitions keep the original behaviour:
++    // integer downsample, child name == buffer target, no decal crop.
++    const auto run = [&](const sk_sp<SkRuntimeEffect>& shader, const sk_sp<SkImageFilter>& input,
++                         const std::map<std::string, sk_sp<SkImageFilter>>& buffers, float scale,
++                         const std::map<std::string, std::string>& mapping) {
++        const float s = scale;
++        const auto shrink = [&](sk_sp<SkImageFilter> x) {
++            return s != 1.0f ? SkImageFilters::MatrixTransform(SkMatrix::Scale(s, s), linear, std::move(x)) : x;
++        };
+         SkRuntimeShaderBuilder b(shader);
+         fill(b, s);
+         std::vector<std::string_view> names;
+@@ -2286,30 +2341,47 @@ sk_sp<SkImageFilter> EffectRuntime::staged(const Definition& d, const LayerEffec
+                 b.child(child.name) = image->makeShader(SkTileMode::kRepeat, SkTileMode::kRepeat, linear, &unit);
+                 continue;
+             }
+-            const auto buffer = buffers.find(name);
++            const auto mapped = mapping.find(name);
++            const std::string source = mapped != mapping.end() ? mapped->second : name;
++            const auto buffer = buffers.find(source);
++            const auto external = externals.find(source);
++            sk_sp<SkImageFilter> bound = source == "image" ? input
++                : buffer != buffers.end() ? buffer->second
++                : external != externals.end() ? external->second
++                : nullptr;
++            if (d.compat && !bound) bound = BlankFilter();  // unconnected layer input / no history yet
++            if (d.compat && bound && source != "image") bound = SkImageFilters::Crop(bounds, SkTileMode::kDecal, std::move(bound));
+             names.push_back(child.name);
+-            inputs.push_back(shrink(name == "image" ? input : buffer != buffers.end() ? buffer->second : nullptr));
++            inputs.push_back(shrink(std::move(bound)));
+         }
+         sk_sp<SkImageFilter> out = inputs.empty() ? SkImageFilters::Shader(b.makeShader())
+                                                   : SkImageFilters::RuntimeShader(b, radius * s, names.data(), inputs.data(), (int)inputs.size());
+-        return down > 1 ? SkImageFilters::MatrixTransform(SkMatrix::Scale(down, down), linear, std::move(out)) : out;
++        return s != 1.0f ? SkImageFilters::MatrixTransform(SkMatrix::Scale(1.0f / s, 1.0f / s), linear, std::move(out)) : out;
+     };
+     const int rounds = d.repeat.empty() ? 1 : std::clamp((int)std::lround(Value(e, &d.defaults, d.repeat, 0, t, 1)), 1, 10);
+     for (int round = 0; round < rounds; round++) {
+         std::map<std::string, sk_sp<SkImageFilter>> buffers;
++        bool finalRan = false;
+         for (const Pass& p : d.passes) {
+             sk_sp<SkImageFilter> out = BlankFilter();
+-            if (on(p.when, p.above) && p.shader) out = SkImageFilters::Crop(bounds, run(p.shader, f, buffers, p.downsample));
+-            else if (on(p.when, p.above)) {
++            const float scale = d.compat ? p.scale : 1.0f / p.downsample;
++            if (on(p.when, p.above) && p.shader) out = SkImageFilters::Crop(bounds, run(p.shader, f, buffers, scale, p.inputs));
++            else if (on(p.when, p.above) && !p.blur.empty()) {
+                 char* end = nullptr;
+                 const float fixed = std::strtof(p.blur.c_str(), &end);
+                 const float strength = end && *end == 0 && end != p.blur.c_str() ? fixed : Value(e, &d.defaults, p.blur, 0, t, 0);
+                 out = BuiltInFilter("absent.gaussianblur", [&](const char* name, int, float fallback) { return std::strcmp(name, "strength") ? fallback : strength; },
+                                     f, bounds);
+             }
+-            buffers[p.target] = std::move(out);
++            if (p.target.empty()) {
++                // Compat final pass: its output is the effect result.
++                if (on(p.when, p.above)) f = std::move(out);
++                finalRan = true;
++            } else {
++                buffers[p.target] = std::move(out);
++            }
+         }
+-        if (on(d.when, d.above)) f = SkImageFilters::Crop(bounds, run(d.shader, f, buffers, 1));
++        if (!finalRan && on(d.when, d.above)) f = SkImageFilters::Crop(bounds, run(d.shader, f, buffers, 1, {}));
+     }
+     return f;
+ }
+@@ -2516,6 +2588,26 @@ sk_sp<SkImageFilter> EffectRuntime::chain(const Scene& scene, const Layer& layer
+                     else if (automatic && sv == "pixel") put({e.id == "absent.hexgrid" ? tEffectScale : (tPixel > 0 ? tPixel : 1.0f) * ((int)k == from ? sourceScale : 1.0f)});
+                     else if (automatic && sv == "sourceInset" && (e.id == "absent.box" || e.id == "absent.flip")) put({any ? 0.0f : sourceInset});
+                     else if (automatic && sv == "screen") put({-area.left() * s, -area.top() * s, sceneW * s, sceneH * s});
++                    else if (automatic && sv == "u_resolution") {
++                        const float w = std::max(shaderArea.width() * s, 1.0f), h = std::max(shaderArea.height() * s, 1.0f);
++                        put({w, h, 1.0f / w, 1.0f / h});
++                    }
++                    else if (automatic && sv == "u_region") put({0, 0, std::max(tiled.width(), 1.0f), std::max(tiled.height(), 1.0f)});
++                    else if (automatic && sv == "u_layer") {
++                        const float w = std::max(tiled.width(), 1.0f), h = std::max(tiled.height(), 1.0f);
++                        put({w, h, 1.0f / w, 1.0f / h});
++                    }
++                    else if (automatic && sv == "u_fps") put({30.0f});
++                    else if (automatic && sv == "u_frame") put({seconds * 30.0f});
++                    else if (automatic && sv.size() > 12 && sv.substr(sv.size() - 12) == "_connected_f") {
++                        // Connected when the user picked a layer for this input.
++                        const std::string input(sv.substr(0, sv.size() - 12));
++                        const Property* picked = e.prop(input.c_str());
++                        put({picked && !picked->text.empty() ? 1.0f : 0.0f});
++                    }
++                    else if (automatic && sv.size() > 5 && sv.substr(sv.size() - 5) == "_size") {
++                        put({std::max(shaderArea.width() * s, 1.0f), std::max(shaderArea.height() * s, 1.0f)});
++                    }
+                     else if (automatic && sv == "beat") put({particles::Envelope(beatNow().since, Value(e, defaults, "decay", 0, t, 0.4f))});
+                     else if (automatic && sv == "beatTime") put({(float)beatNow().since});
+                     else if (automatic && sv == "beatIndex") put({(float)beatNow().index});
+@@ -2525,7 +2617,11 @@ sk_sp<SkImageFilter> EffectRuntime::chain(const Scene& scene, const Layer& layer
+                             put({Value(e, defaults, uniformName, 1, t, 0), Value(e, defaults, uniformName, 2, t, 0),
+                                  Value(e, defaults, uniformName, 3, t, 0), Value(e, defaults, uniformName, 0, t, 1)});
+                         } else {
+-                            const float paramScale = e.id == "absent.flip" && (sv == "position" || sv == "pivot") ? tEffectScale : 1;
++                            float paramScale = e.id == "absent.flip" && (sv == "position" || sv == "pivot") ? tEffectScale : 1;
++                            if (d && d->compat) {
++                                const auto unit = d->paramUnits.find(uniformName);
++                                if (unit != d->paramUnits.end() && unit->second == "deg") paramScale *= 3.14159265358979f / 180.0f;
++                            }
+                             for (int i = 0; i < n; i++) v[i] = Value(e, defaults, uniformName, i, t, 0) * paramScale;
+                         }
+                     }
+@@ -2541,7 +2637,38 @@ sk_sp<SkImageFilter> EffectRuntime::chain(const Scene& scene, const Layer& layer
+             const auto fill = [&](SkRuntimeShaderBuilder& b, float s) { fillCommon(b, s); };
+             if (!d->passes.empty() || !d->images.empty() || !d->repeat.empty() || !d->when.empty()) {
+                 flushColor();
+-                f = staged(*d, e, t, f, (int)k <= lastWrap ? wrapReach : reach, bounds, fill);
++                std::map<std::string, sk_sp<SkImageFilter>> externals;
++                SkRect graphBounds = bounds;
++                if (d->compat) {
++                    if (d->margin > 0) graphBounds = bounds.makeOutset(d->margin, d->margin);
++                    // Layer inputs: a picked layer renders alone via the
++                    // host renderLayer callback (recorded in draw());
++                    // unconnected or unresolvable inputs bind transparent
++                    // blank, and <id>_connected_f reports the pick.
++                    for (const std::string& input : d->layerInputs) {
++                        sk_sp<SkImageFilter> bound;
++                        if (const Property* picked = e.prop(input.c_str()); picked && !picked->text.empty() && fLayerFilter) {
++                            char* end = nullptr;
++                            const long long id = std::strtoll(picked->text.c_str(), &end, 10);
++                            if (end && *end == 0) bound = fLayerFilter((int64_t)id);
++                        }
++                        externals[input] = bound ? bound : BlankFilter();
++                    }
++                    // Audio spectrum / packaged textures: interface reserved,
++                    // bound transparent until the host supplies data
++                    // (see HOST_EXTENSION.md panel/audio interface design).
++                    if (d->audio) externals["aurea_audio_spectrum"] = BlankFilter();
++                    for (const std::string& texture : d->textureNames)
++                        if (!d->images.count(texture)) externals[texture] = BlankFilter();
++                    if (d->history) {
++                        const auto key = std::make_tuple(layer.id, (int)k);
++                        const auto held = fHistory.find(key);
++                        externals["aurea_history"] = held != fHistory.end() && held->second ? held->second : f;
++                        if (fHistory.size() > 256) fHistory.clear();
++                        fHistory[key] = f;
++                    }
++                }
++                f = staged(*d, e, t, f, (int)k <= lastWrap ? wrapReach : reach, graphBounds, fill, externals);
+                 f = SkImageFilters::Crop(kept(k), f);
+                 any = true;
+                 continue;
+@@ -2738,7 +2865,8 @@ sk_sp<SkImageFilter> EffectRuntime::chain(const Scene& scene, const Layer& layer
+ 
+ bool EffectRuntime::draw(SkCanvas* canvas, const Scene& scene, const Layer& layer, double timeMs, const SkRect& area, const SkMatrix& placed,
+                          const std::function<void(SkCanvas*)>& source, const std::function<void(SkCanvas*)>& below, const Grab& grab,
+-                         const Upload& upload, float sourceInset, const std::function<void(SkCanvas*)>& over) const {
++                         const Upload& upload, float sourceInset, const std::function<void(SkCanvas*)>& over,
++                         const std::function<std::function<void(SkCanvas*)>(int64_t)>& renderLayer) const {
+     struct Keep {
+         Upload upload = tUpload;
+         float pixel = tPixel, scale = tEffectScale, zoom = tZoom;
+@@ -2832,7 +2960,7 @@ bool EffectRuntime::draw(SkCanvas* canvas, const Scene& scene, const Layer& laye
+         canvas->scale(1 / z, 1 / z);
+         (z > 1 ? tZoomNext : tOuter) = z;
+         const bool done = draw(canvas, scene, layer, timeMs, resized.mapRect(area), resized * placed, up(source, texture), up(below, resized),
+-                               grab, upload, inset, up(over, resized));
++                               grab, upload, inset, up(over, resized), renderLayer);
+         canvas->restore();
+         return done;
+     }
+@@ -2915,6 +3043,20 @@ bool EffectRuntime::draw(SkCanvas* canvas, const Scene& scene, const Layer& laye
+         if (bounded) *bounded = drawn.isEmpty() ? SkRect::MakeEmpty() : drawn.makeOffset(at.left(), at.top());
+         return SkImageFilters::Picture(std::move(picture), drawn);
+     };
++    // Compat layerImage inputs: record the picked layer as a picture filter.
++    // Stored on the runtime for the duration of this draw (chain() reads it);
++    // restored by the caller-visible scope guard below via fLayerFilter.
++    const auto previousLayerFilter = fLayerFilter;
++    fLayerFilter = [this, &record, &renderLayer](int64_t id) -> sk_sp<SkImageFilter> {
++        if (!renderLayer) return nullptr;
++        const auto paint = renderLayer(id);
++        return paint ? record(paint) : nullptr;
++    };
++    struct LayerFilterScope {
++        const EffectRuntime* self;
++        std::function<sk_sp<SkImageFilter>(int64_t)> previous;
++        ~LayerFilterScope() { self->fLayerFilter = previous; }
++    } layerFilterScope{this, previousLayerFilter};
+     const auto pieces = [&](const LayerEffect& e) {
+         if (e.hidden || !pieces3d::IsEffect(e.id) || !(at.width() > 0 && at.height() > 0)) return false;
+         if (e.id != "absent.fracture3d") return true;
+diff --git a/shared/cpp/effects.h b/shared/cpp/effects.h
+index cab3e62..4d1e220 100644
+--- a/shared/cpp/effects.h
++++ b/shared/cpp/effects.h
+@@ -1,5 +1,8 @@
+ #pragma once
+ 
++// Modified 2026-12-27 (aurea-plugins editor host extension): compat pass graph,
++// layer inputs, history cache. See docs in aurea-plugins editor/.
++
+ #include "scene.h"
+ #include "include/core/SkMatrix.h"
+ #include "include/core/SkRect.h"
+@@ -38,7 +41,8 @@ public:
+     bool turnCorners(const Layer& layer, double timeMs, SkPoint corners[4]) const;
+     bool draw(SkCanvas* canvas, const Scene& scene, const Layer& layer, double timeMs, const SkRect& area, const SkMatrix& placed,
+               const std::function<void(SkCanvas*)>& source, const std::function<void(SkCanvas*)>& below, const Grab& grab = nullptr,
+-              const Upload& upload = nullptr, float sourceInset = 0, const std::function<void(SkCanvas*)>& over = nullptr) const;
++              const Upload& upload = nullptr, float sourceInset = 0, const std::function<void(SkCanvas*)>& over = nullptr,
++              const std::function<std::function<void(SkCanvas*)>(int64_t)>& renderLayer = nullptr) const;
+     void forgetHeld(bool caches = false);
+ 
+ private:
+@@ -53,6 +57,11 @@ private:
+         sk_sp<SkRuntimeEffect> shader;
+         float above = 0;
+         int downsample = 1;
++        // Compat pass graph (converted effects): fractional render scale and
++        // named inputs (child shader name -> earlier target / host input).
++        // An empty target marks the final pass, whose output is the result.
++        float scale = 1;
++        std::map<std::string, std::string> inputs;
+     };
+     struct Definition {
+         sk_sp<SkRuntimeEffect> shader;
+@@ -75,6 +84,15 @@ private:
+         bool glyphs = false;
+         std::map<std::string, Anim> defaults;
+         std::map<std::string, std::string> texts;
++        // Compat (converted) definitions.
++        bool compat = false;
++        float margin = 0;
++        bool history = false;
++        bool audio = false;
++        std::vector<std::string> layerInputs;
++        std::vector<std::string> textureNames;
++        std::map<std::string, std::string> paramKinds;
++        std::map<std::string, std::string> paramUnits;
+     };
+     const Definition* find(const std::string& id) const;
+     int liftAt(const Layer& layer) const;
+@@ -92,6 +110,12 @@ private:
+     sk_sp<SkImage> held(SkCanvas* canvas, const Scene& scene, const Layer& layer, double timeMs, const SkRect& bounds, SkIRect* taken,
+                         SkIRect* subset, SkMatrix* fromDevice) const;
+     std::unordered_map<std::string, Definition> fDefinitions;
++    // Previous rendered input per (layer id, effect index) for compat
++    // history effects. Sequential rendering approximates frame(-1); see
++    // HOST_EXTENSION.md for the exact semantics and limits.
++    mutable std::map<std::tuple<int64_t, int>, sk_sp<SkImageFilter>> fHistory;
++    // Set for the duration of draw(): picked layer id -> recorded filter.
++    mutable std::function<sk_sp<SkImageFilter>(int64_t)> fLayerFilter;
+     mutable std::mutex fHeldLock;
+     mutable std::map<std::tuple<int64_t, int, int>, Held> fHeld;
+ };
+diff --git a/shared/cpp/engine.cpp b/shared/cpp/engine.cpp
+index 0eb6633..5959973 100644
+--- a/shared/cpp/engine.cpp
++++ b/shared/cpp/engine.cpp
+@@ -308,12 +308,14 @@ private:
+         fx.upload = [this](const sk_sp<SkImage>& image, bool mipmapped) { return this->upload(image, mipmapped); };
+         fx.past = [this](const std::string& uri, int64_t id, int copy, float gain) { return fTrails.at(uri, id, copy, gain); };
+         fx.slice = [this](const std::string& uri, int64_t id, int slice, int slices) { return fTrails.slice(uri, id, slice, slices); };
++        // Modified 2026-12-27 (aurea-plugins editor host extension): forward renderLayer.
+         fx.draw = [this](SkCanvas* canvas, const Scene& scene, const Layer& layer, double time, const SkRect& area, const SkMatrix& placed,
+-                         const std::function<void(SkCanvas*)>& source, const std::function<void(SkCanvas*)>& below, const std::function<void(SkCanvas*)>& over) {
++                         const std::function<void(SkCanvas*)>& source, const std::function<void(SkCanvas*)>& below, const std::function<void(SkCanvas*)>& over,
++                         const std::function<std::function<void(SkCanvas*)>(int64_t)>& renderLayer) {
+             return fEffects.draw(canvas, scene, layer, time, area, placed, source, below,
+                                  [this](int w, int h, const std::function<void(SkCanvas*)>& paint, std::vector<uint8_t>* rgba) {
+                                      return this->grab(w, h, paint, rgba);
+-                                 }, [this](const sk_sp<SkImage>& image) { return this->upload(image, false); }, 0, over);
++                                 }, [this](const sk_sp<SkImage>& image) { return this->upload(image, false); }, 0, over, renderLayer);
+         };
+         return fx;
+     }
+diff --git a/shared/cpp/scene.h b/shared/cpp/scene.h
+index 8bafa63..61b8058 100644
+--- a/shared/cpp/scene.h
++++ b/shared/cpp/scene.h
+@@ -455,8 +455,12 @@ struct LayerEffects {
+     std::function<bool(const Layer&)> behind;
+     std::function<float(const Layer&, double)> reach;
+     std::function<bool(const Layer&)> wraps;
++    // Modified 2026-12-27 (aurea-plugins editor host extension): draw gains a
++    // renderLayer callback (layer id -> paint callback) for compat
++    // layerImage inputs. Empty callback = layer not found / cycle.
+     std::function<bool(SkCanvas*, const Scene&, const Layer&, double, const SkRect&, const SkMatrix&, const std::function<void(SkCanvas*)>&,
+-                       const std::function<void(SkCanvas*)>&, const std::function<void(SkCanvas*)>&)> draw;
++                       const std::function<void(SkCanvas*)>&, const std::function<void(SkCanvas*)>&,
++                       const std::function<std::function<void(SkCanvas*)>(int64_t)>&)> draw;
+     std::function<bool(const Layer&, float, float)> steady;
+     std::function<sk_sp<SkImage>(const sk_sp<SkImage>&, bool)> upload;
+     std::function<sk_sp<SkImage>(const std::string&, int64_t, int, float)> past;
+diff --git a/shared/cpp/styles.cpp b/shared/cpp/styles.cpp
+index 132d743..16f9ac5 100644
+--- a/shared/cpp/styles.cpp
++++ b/shared/cpp/styles.cpp
+@@ -1497,7 +1497,27 @@ void DrawContent(SkCanvas* canvas, const std::vector<Layer>& siblings, const Lay
+             effectMatrix = SkMatrix::RectToRect(path.getBounds(), body);
+         }
+     }
+-    if (!effects || !gEffects->draw(canvas, *gScene, l, timeMs, effectArea, effectMatrix, picture, below, over)) picture(canvas);
++    // Modified 2026-12-27 (aurea-plugins editor host extension): renderLayer renders a
++    // picked sibling layer alone (unit opacity, like `below`) for compat
++    // layerImage inputs. Self-reference and reference cycles return empty;
++    // only top-level siblings are addressable for now.
++    static thread_local std::vector<int64_t> renderingLayers;
++    const std::function<std::function<void(SkCanvas*)>(int64_t)> renderLayer =
++        [&](int64_t id) -> std::function<void(SkCanvas*)> {
++        if (id == l.id) return nullptr;
++        const Layer* target = nullptr;
++        for (const Layer& candidate : siblings) if (candidate.id == id && !candidate.hidden) target = &candidate;
++        if (!target) return nullptr;
++        return [&, target](SkCanvas* c) {
++            if (std::find(renderingLayers.begin(), renderingLayers.end(), target->id) != renderingLayers.end()) return;
++            renderingLayers.push_back(target->id);
++            Override plain;
++            plain.unitOpacity = true;
++            DrawOne(c, siblings, *target, timeMs, pictures, plain);
++            renderingLayers.pop_back();
++        };
++    };
++    if (!effects || !gEffects->draw(canvas, *gScene, l, timeMs, effectArea, effectMatrix, picture, below, over, renderLayer)) picture(canvas);
+     if (onPlane) {
+         gGroupDepth--;
+         canvas->restore();
+diff --git a/shared/kotlin/app/absentmotion/effects/EffectDefinition.kt b/shared/kotlin/app/absentmotion/effects/EffectDefinition.kt
+index 29f0077..2415886 100644
+--- a/shared/kotlin/app/absentmotion/effects/EffectDefinition.kt
++++ b/shared/kotlin/app/absentmotion/effects/EffectDefinition.kt
+@@ -1,5 +1,8 @@
+ package app.absentmotion.effects
+ 
++// Modified 2026-12-27 (aurea-plugins editor host extension): compat effect definitions
++// (multi-pass graph, layerImage/layer/curve/gradient params, x-compat metadata).
++
+ import app.absentmotion.model.Keyframe
+ import app.absentmotion.model.XmlNode
+ import app.absentmotion.model.withKeyframes
+@@ -34,7 +37,7 @@ data class EffectParam(
+     val slider: Pair<Float, Float>? = null,
+     val drag: Float = 0f,
+ ) {
+-    val type: String get() = when (kind) { "point" -> "vec2"; "wheel" -> "vec3"; "color" -> "color"; "switch" -> "bool"; "text" -> "string"; else -> "float" }
++    val type: String get() = when (kind) { "point" -> "vec2"; "wheel" -> "vec3"; "color" -> "color"; "switch" -> "bool"; "text", "layerImage", "layer", "curve", "gradient" -> "string"; else -> "float" }
+     val missingDefault: String get() = legacyDefault ?: default
+     val rulerStep: Float get() = when {
+         drag > 0f -> drag
+@@ -45,7 +48,7 @@ data class EffectParam(
+     fun format(value: Any?): String = format(id, kind, value)
+ 
+     companion object {
+-        val Kinds = setOf("float", "angle", "point", "wheel", "color", "switch", "choice", "text")
++        val Kinds = setOf("float", "angle", "point", "wheel", "color", "switch", "choice", "text", "layerImage", "layer", "curve", "gradient")
+ 
+         fun format(id: String, kind: String, d: Any?): String = when (kind) {
+             "point" -> (d as JSONArray).let { formatFloats(floatArrayOf(it.getDouble(0).toFloat(), it.getDouble(1).toFloat())) }
+@@ -54,6 +57,10 @@ data class EffectParam(
+                 .also { require(Regex("#[0-9a-f]{8}").matches(it)) { "$id: colour $d" } }
+             "switch" -> (d == true || (d as? Number)?.toInt() == 1).toString()
+             "text" -> d as String
++            // Compat kinds: layerImage/layer hold a layer id ("" = unconnected);
++            // curve/gradient hold their serialized control points.
++            "layerImage", "layer" -> (d as? String).orEmpty()
++            "curve", "gradient" -> when (d) { null -> ""; is String -> d; else -> d.toString() }
+             else -> formatFloats(floatArrayOf((d as Number).toFloat()))
+         }
+ 
+@@ -90,7 +97,12 @@ data class EffectParam(
+     }
+ }
+ 
+-data class EffectPass(val target: String, val sksl: String?, val blur: String?, val downsample: Int, val condition: Pair<String, Float>?)
++data class EffectPass(
++    val target: String, val sksl: String?, val blur: String?, val downsample: Int, val condition: Pair<String, Float>?,
++    // Compat pass graph: fractional render scale (1 = full) and named inputs
++    // (child shader name -> earlier pass target / host input name).
++    val scale: Float = 1f, val inputs: Map<String, String> = emptyMap(),
++)
+ 
+ data class EffectShortcut(val key: String, val name: String, val description: String, val since: String? = null, val also: List<String> = emptyList())
+ 
+@@ -128,6 +140,13 @@ data class EffectDefinition(
+     val images: Map<String, String> = emptyMap(),
+     val repeat: String? = null,
+     val condition: Pair<String, Float>? = null,
++    // Compat (converted AUREA) metadata; defaults keep native definitions unchanged.
++    val compat: Boolean = false,
++    val margin: Int = 0,
++    val layerInputs: List<String> = emptyList(),
++    val usesHistory: Boolean = false,
++    val usesAudio: Boolean = false,
++    val textureNames: List<String> = emptyList(),
+ ) {
+     val available: Boolean get() = status == "ok"
+     val isAdded: Boolean get() = id.startsWith(AddedEffectPrefix)
+@@ -189,10 +208,18 @@ data class EffectDefinition(
+     }
+ 
+     fun runtimeXml(): String = XmlNode("effect", listOfNotNull("id" to id, sksl?.let { "sksl" to it }, repeat?.let { "repeat" to it },
+-        condition?.let { "when" to it.first }, condition?.let { "above" to it.second.toString() }).toMap(),
+-        params.map { XmlNode("param", mapOf("name" to it.id, "value" to it.missingDefault)) } +
++        condition?.let { "when" to it.first }, condition?.let { "above" to it.second.toString() },
++        if (compat) "compat" to "true" else null,
++        if (margin > 0) "margin" to margin.toString() else null,
++        if (layerInputs.isNotEmpty()) "layerInputs" to layerInputs.joinToString(",") else null,
++        if (usesHistory) "history" to "true" else null,
++        if (usesAudio) "audio" to "true" else null,
++        if (textureNames.isNotEmpty()) "textures" to textureNames.joinToString(",") else null).toMap(),
++        params.map { XmlNode("param", mapOf("name" to it.id, "value" to it.missingDefault, "kind" to it.kind, "unit" to it.unit)) } +
+             passes.map { p ->
+                 XmlNode("pass", listOfNotNull("target" to p.target, p.sksl?.let { "sksl" to it }, p.blur?.let { "blur" to it }, "downsample" to "${p.downsample}",
++                    if (p.scale != 1f) "scale" to p.scale.toString() else null,
++                    if (p.inputs.isNotEmpty()) "inputs" to p.inputs.entries.joinToString(",") { "${it.key}=${it.value}" } else null,
+                     p.condition?.let { "when" to it.first }, p.condition?.let { "above" to it.second.toString() }).toMap())
+             } +
+             images.map { (name, png) -> XmlNode("image", mapOf("name" to name, "png" to png)) }).toXml()
+@@ -202,7 +229,7 @@ data class EffectDefinition(
+ 
+         fun parse(json: JSONObject, openImage: ((String) -> InputStream)?): EffectDefinition {
+             val category = json.getString("category")
+-            require(category in EffectCatalog.Categories) { "${json.getString("id")}: unknown category $category" }
++            require(category in EffectCatalog.Categories || json.has("x-compat")) { "${json.getString("id")}: unknown category $category" }
+             return parse(json, category, openImage)
+         }
+ 
+@@ -212,11 +239,19 @@ data class EffectDefinition(
+             val key = json.getString("id")
+             val params = json.optJSONArray("params") ?: JSONArray()
+             val native = json.optBoolean("native")
+-            val sksl = json.optString("sksl").takeIf { it.isNotBlank() }
+-            require(native || sksl != null) { "$key: no shader" }
++            val compat = json.optJSONObject("x-compat")
++            var sksl = json.optString("sksl").takeIf { it.isNotBlank() }
++            require(native || sksl != null || compat != null) { "$key: no shader" }
+             val parsed = List(params.length()) { EffectParam.parse(params.getJSONObject(it)) }
+             parsed.forEachIndexed { i, p -> require(p.after == null || parsed.take(i).any { it.id == p.after }) { "$key.${p.id}: after ${p.after} is not an earlier parameter" } }
+-            val stages = stages(key, json, parsed, openImage)
++            val stages = stages(key, json, parsed, openImage, compat != null)
++            // Compat pass graph: the final pass (target == null) is the main shader.
++            if (sksl == null) sksl = stages.finalSksl
++            require(native || sksl != null) { "$key: no shader" }
++            val layerInputs = compat?.optJSONArray("layerInputs")?.let { a ->
++                List(a.length()) { a.getJSONObject(it).getString("id") }
++            } ?: parsed.filter { it.kind == "layerImage" || it.kind == "layer" }.map { it.id }
++            val uses = compat?.optJSONArray("uses")?.let { a -> List(a.length()) { a.optString(it) }.toSet() }.orEmpty()
+             val presets = json.optJSONArray("presets") ?: JSONArray()
+             val shortcuts = json.optJSONArray("shortcuts") ?: JSONArray()
+             val aliases = json.optJSONArray("aliases") ?: JSONArray()
+@@ -226,6 +261,9 @@ data class EffectDefinition(
+                 page = json.optString("name", key).lowercase(Locale.US).replace(Regex("[^a-z0-9]"), ""),
+                 aliases = List(aliases.length()) { aliases.optString(it) }.filter { it.isNotBlank() },
+                 passes = stages.passes, images = stages.images, repeat = stages.repeat, condition = stages.condition,
++                compat = compat != null, margin = compat?.optInt("margin", 0)?.coerceIn(0, 8192) ?: 0,
++                layerInputs = layerInputs, usesHistory = "history" in uses, usesAudio = "audio" in uses,
++                textureNames = compat?.optJSONObject("textures")?.keys()?.asSequence()?.toList().orEmpty(),
+                 alsoIn = (json.optJSONArray("also") ?: JSONArray()).let { a -> List(a.length()) { a.getString(it) } }.onEach { require(it in EffectCatalog.Categories && it != category) { "$key: unknown also category $it" } },
+                 shortcuts = List(shortcuts.length()) { i ->
+                     shortcuts.getJSONObject(i).let { s ->
+@@ -236,9 +274,9 @@ data class EffectDefinition(
+                 })
+         }
+ 
+-        private class Stages(val passes: List<EffectPass>, val images: Map<String, String>, val repeat: String?, val condition: Pair<String, Float>?)
++        private class Stages(val passes: List<EffectPass>, val images: Map<String, String>, val repeat: String?, val condition: Pair<String, Float>?, val finalSksl: String? = null)
+ 
+-        private fun stages(key: String, json: JSONObject, params: List<EffectParam>, openImage: ((String) -> InputStream)?): Stages {
++        private fun stages(key: String, json: JSONObject, params: List<EffectParam>, openImage: ((String) -> InputStream)?, compat: Boolean = false): Stages {
+             val name = Regex("[A-Za-z][A-Za-z0-9_]{0,31}")
+             val pngFile = Regex("[a-z0-9_-]+\\.png")
+             val numbers = params.filter { it.kind == "float" || it.kind == "angle" || it.kind == "choice" || it.kind == "switch" }.map { it.id }.toSet()
+@@ -256,22 +294,42 @@ data class EffectDefinition(
+             }.orEmpty()
+             require(pictures.size <= 8) { "$key: too many images" }
+             val list = json.optJSONArray("passes") ?: JSONArray()
+-            require(list.length() <= 8) { "$key: too many passes" }
+-            val passes = List(list.length()) { i ->
++            // Compat graphs are unbounded in the source format; cap only as a
++            // sanity guard (catalog maximum is 32 passes).
++            require(list.length() <= if (compat) 64 else 8) { "$key: too many passes" }
++            var finalSksl: String? = null
++            val passes = mutableListOf<EffectPass>()
++            for (i in 0 until list.length()) {
+                 val p = list.getJSONObject(i)
+-                val target = p.getString("target").also { require(name.matches(it) && taken.add(it)) { "$key: pass target $it" } }
+                 val sksl = p.optString("sksl").takeIf { it.isNotBlank() }
+                 val raw = p.opt("blur")
+-                val blur = if (raw is Number) raw.toDouble().also { require(it.isFinite()) { "$key: pass $target blur" } }.toString() else (raw as? String)?.let(::number)
+-                require((sksl == null) != (blur == null) && (sksl?.toByteArray()?.size ?: 0) <= 64 * 1024) { "$key: pass $target needs one shader or blur" }
+-                EffectPass(target, sksl, blur, p.optInt("downsample", 1).coerceIn(1, 8), condition(p.optJSONObject("when")))
++                val blur = if (raw is Number) raw.toDouble().also { require(it.isFinite()) { "$key: pass blur" } }.toString() else (raw as? String)?.let(::number)
++                require((sksl == null) != (blur == null) && (sksl?.toByteArray()?.size ?: 0) <= 256 * 1024) { "$key: pass needs one shader or blur" }
++                val inputs = p.optJSONObject("inputs")?.let { o ->
++                    o.keys().asSequence().associateWith { o.getString(it) }
++                }.orEmpty()
++                val scale = p.optDouble("scale", 1.0).toFloat().also {
++                    require(it.isFinite() && it in 0.01f..4f) { "$key: pass scale $it" }
++                }
++                if (p.isNull("target")) {
++                    require(compat && i == list.length() - 1 && sksl != null) { "$key: final pass must be last" }
++                    finalSksl = sksl
++                    // The final pass still carries inputs/scale; keep it as a
++                    // pass with an empty target so the host graph sees it, and
++                    // mirror its shader as the definition shader for fallbacks.
++                    passes += EffectPass("", sksl, null, 1, condition(p.optJSONObject("when")), scale, inputs)
++                } else {
++                    val target = p.getString("target").also { require(name.matches(it) && taken.add(it)) { "$key: pass target $it" } }
++                    passes += EffectPass(target, sksl, blur, p.optInt("downsample", 1).coerceIn(1, 8),
++                        condition(p.optJSONObject("when")), scale, inputs)
++                }
+             }
+-            return Stages(passes, pictures, json.optString("repeat").takeIf { it.isNotBlank() }?.let(::number), condition(json.optJSONObject("when")))
++            return Stages(passes, pictures, json.optString("repeat").takeIf { it.isNotBlank() }?.let(::number), condition(json.optJSONObject("when")), finalSksl)
+         }
+ 
+         private fun preset(key: String, params: List<EffectParam>, json: JSONObject): EffectPreset {
+             val name = json.getString("name")
+-            val settings = json.getJSONObject("params")
++            val settings = json.optJSONObject("params") ?: json.getJSONObject("values")
+             val values = linkedMapOf<String, String>()
+             val keys = linkedMapOf<String, List<Keyframe>>()
+             for (id in settings.keys()) {
+diff --git a/shared/kotlin/app/absentmotion/ui/editor/panels/EffectSettings.kt b/shared/kotlin/app/absentmotion/ui/editor/panels/EffectSettings.kt
+index b7e13b3..d7b4182 100644
+--- a/shared/kotlin/app/absentmotion/ui/editor/panels/EffectSettings.kt
++++ b/shared/kotlin/app/absentmotion/ui/editor/panels/EffectSettings.kt
+@@ -1,5 +1,7 @@
+ package app.absentmotion.ui.editor.panels
+ 
++// Modified 2026-12-27 (aurea-plugins editor host extension): layerImage/layer picker row.
++
+ import app.absentmotion.model.shownName
+ import app.absentmotion.ui.editor.deskSp
+ import app.absentmotion.globalState
+@@ -183,6 +185,7 @@ private fun EffectRow(state: EditorState, layer: Layer, instance: XmlNode, defin
+         "color" -> key(layer.id, effectIndex, param.id) { EffectColor(state, layer.id, effectIndex, definition.category == "key", param, raw, enabled, active == param, keyed, { select(param) }) { text, gesture -> set(param, text, gesture) } }
+         "choice" -> if (definition.key == "textblips" && param.id == "voice") BlipVoice(state, param, raw, instance["src"] != null, enabled, effectIndex = effectIndex) { set(param, it, false) }
+             else EffectChoice(param, raw, enabled, definition.key) { set(param, it, false) }
++        "layerImage", "layer" -> LayerInputRow(state, layer, param, raw, enabled) { set(param, it, false) }
+         "text" -> if (definition.key == "textphysics" && param.id == "colliderLayer") TextPhysicsColliderRow(state, layer, param, raw, enabled) { set(param, it, false) }
+             else if (param.palette) EffectPalette(param, raw, enabled, "${layer.id}:$effectIndex") { set(param, it, false) }
+             else EffectText(param, raw, enabled, state::endGesture) { set(param, it, true) }
+@@ -596,6 +599,43 @@ private fun BlipVoice(state: EditorState, param: EffectParam, raw: String, picke
+     }
+ }
+ 
++// Compat layer input picker: stores the chosen layer id ("" = unconnected),
++// mirroring the text-physics collider row. The host binds the picked layer
++// as a shader child and reports <id>_connected_f.
++@Composable
++private fun LayerInputRow(state: EditorState, layer: Layer, param: EffectParam, raw: String, enabled: Boolean, set: (String) -> Unit) {
++    val candidates = remember(state.scene, layer.id) {
++        state.scene.layers.filter { it.id != layer.id && !it.hidden && it.kind != "audio" }
++    }
++    val chosenId = raw.toLongOrNull()
++    val none = stringResource(R.string.text_physics_collider_none)
++    val chosenLabel = candidates.firstOrNull { it.id == chosenId }?.shownName() ?: none
++    var open by remember(param.id) { mutableStateOf(false) }
++    val rail = LocalRail.current
++    Row(Modifier.fillMaxWidth().height(if (rail) 46.dp else 38.dp).padding(start = if (rail) 12.dp else 8.dp, end = if (rail) 10.dp else 2.dp).alpha(if (enabled) 1f else 0.35f), verticalAlignment = Alignment.CenterVertically) {
++        Text(param.label, Modifier.width(if (rail) 96.dp else 70.dp).padding(end = 4.dp), color = Am.OnDark, maxLines = 2, lineHeight = if (rail) 16.sp else 13.sp,
++            autoSize = androidx.compose.foundation.text.TextAutoSize.StepBased(9.sp, if (rail) 14.sp else 12.sp, 0.5.sp))
++        Spacer(Modifier.width(4.dp))
++        Box(Modifier.weight(1f).height(if (rail) 34.dp else 30.dp)) {
++            Row(Modifier.fillMaxSize().clip(PanelShape).background(Color(0x33000000)).clickable(enabled = enabled, role = Role.DropdownList) { open = true }
++                .padding(start = 10.dp, end = 6.dp), verticalAlignment = Alignment.CenterVertically) {
++                Text(chosenLabel, Modifier.weight(1f), color = Am.Accent, fontSize = if (rail) 15.sp else 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.End)
++                Icon(app.absentmotion.ui.editor.ChromeIcons.ChevronDown, null, Modifier.padding(start = 4.dp).size(16.dp), tint = Am.Accent)
++            }
++            Presence(open) {
++                MenuPopup(DropOrRise, { open = false }) {
++                    Column(Modifier.heightIn(max = 360.dp).deskVerticalScroll()) {
++                        MenuRow(none) { set(""); open = false }
++                        candidates.forEach { target ->
++                            MenuRow(target.shownName()) { set(target.id.toString()); open = false }
++                        }
++                    }
++                }
++            }
++        }
++    }
++}
++
+ @Composable
+ private fun TextPhysicsColliderRow(state: EditorState, layer: Layer, param: EffectParam, raw: String, enabled: Boolean, set: (String) -> Unit) {
+     val candidates = remember(state.scene, layer.id) {
