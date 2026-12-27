@@ -1,0 +1,477 @@
+diff --git a/shared/cpp/effects.cpp b/shared/cpp/effects.cpp
+index bb1b31c..1eef6e8 100644
+--- a/shared/cpp/effects.cpp
++++ b/shared/cpp/effects.cpp
+@@ -46,12 +46,15 @@
+ #include <memory>
+ #include <mutex>
+ #include <optional>
++#include <thread>
+ #include <string_view>
+ #include <vector>
+ 
+ namespace am {
+ // Modified 2026-12-27 (aurea-plugins editor host extension): compat pass graph
+ // execution, layer inputs, history cache, compat uniform filling.
++// Modified 2026-12-27 (aurea-plugins editor, batch 2 AI): ml pass parsing,
++// resolution/tiling planner, async frame cache, fallback binding.
+ namespace {
+ 
+ const char* const kLift = "absent.backdrop";
+@@ -144,6 +147,47 @@ sk_sp<SkImageFilter> BlankFilter() {
+     return SkImageFilters::Shader(clear);
+ }
+ 
++// ML resolution/tiling planner (batch 2). Fixed-size models letterbox to
++// their declared size; capped models downscale the long edge (preview cap
++// while scrubbing, export cap when rendering out); the result is rounded
++// to the model's multiple. Tiling splits the planned input into
++// tile-sized rects stepped by (tile - overlap); the backend blends the
++// overlap. Depth/flow models declare no tiling (global context) and rely
++// on the cap alone.
++struct MlPlan {
++    int width = 0, height = 0;
++    std::vector<SkIRect> tiles;
++};
++MlPlan PlanMl(const MlPass& pass, int width, int height, bool exportQuality) {
++    MlPlan plan;
++    if (width <= 0 || height <= 0) return plan;
++    int w = width, h = height;
++    if (pass.fixedWidth > 0 && pass.fixedHeight > 0) {
++        w = pass.fixedWidth;
++        h = pass.fixedHeight;
++    } else {
++        const int cap = exportQuality ? pass.exportMaxLongEdge : pass.previewMaxLongEdge;
++        const int longest = std::max(w, h);
++        if (cap > 0 && longest > cap) {
++            w = std::max(1, (int)std::lround((double)w * cap / longest));
++            h = std::max(1, (int)std::lround((double)h * cap / longest));
++        }
++        if (pass.multipleOf > 1) {
++            w = std::max(pass.multipleOf, (w / pass.multipleOf) * pass.multipleOf);
++            h = std::max(pass.multipleOf, (h / pass.multipleOf) * pass.multipleOf);
++        }
++    }
++    plan.width = w;
++    plan.height = h;
++    if (pass.tile > 0 && (w > pass.tile || h > pass.tile)) {
++        const int step = std::max(1, pass.tile - std::max(0, pass.overlap));
++        for (int y = 0; y < h; y += step)
++            for (int x = 0; x < w; x += step)
++                plan.tiles.push_back(SkIRect::MakeXYWH(x, y, std::min(pass.tile, w - x), std::min(pass.tile, h - y)));
++    }
++    return plan;
++}
++
+ sk_sp<SkBlender> CopyBlender(bool punched) {
+     const auto make = [](const char* sksl) {
+         auto result = SkRuntimeEffect::MakeForBlender(SkString(sksl));
+@@ -2021,6 +2065,65 @@ std::string EffectRuntime::load(const std::string& xml) {
+         std::vector<std::string> inputs = {"image", "backdrop", "aurea_history", "aurea_audio_spectrum"};
+         inputs.insert(inputs.end(), d.layerInputs.begin(), d.layerInputs.end());
+         inputs.insert(inputs.end(), d.textureNames.begin(), d.textureNames.end());
++        // ML passes (batch 2): <mlpass> children declare a model node
++        // whose target shader passes may sample like any external input.
++        // Parsing/validation only here; execution is async with a
++        // classical-shader fallback (see chain()).
++        if (d.compat) {
++            for (const auto& c : root->children) {
++                if (c->name != "mlpass") continue;
++                MlPass pass;
++                const char* target = c->attr("target");
++                const char* model = c->attr("model");
++                const bool nameOk = target && std::isalpha((unsigned char)*target) && std::strlen(target) <= 32 &&
++                    std::all_of(target, target + std::strlen(target),
++                                [](char ch) { return std::isalnum((unsigned char)ch) || ch == '_'; }) &&
++                    std::find(inputs.begin(), inputs.end(), target) == inputs.end();
++                if (!nameOk || !model || !*model || d.mlPasses.size() >= 4) return "shader error: bad ml pass";
++                pass.target = target;
++                pass.model = model;
++                if (const char* task = c->attr("task")) pass.task = task;
++                if (const char* kind = c->attr("outputKind")) {
++                    pass.outputKind = kind;
++                    if (pass.outputKind != "texture" && pass.outputKind != "mask" && pass.outputKind != "landmarks")
++                        return "shader error: bad ml output kind";
++                }
++                if (const char* map = c->attr("inputs")) {
++                    std::string list = map;
++                    for (size_t at = 0; at <= list.size();) {
++                        const size_t comma = list.find(',', at);
++                        const std::string pair = list.substr(at, comma == std::string::npos ? comma : comma - at);
++                        const size_t eq = pair.find('=');
++                        if (eq != std::string::npos && eq > 0) pass.inputs[pair.substr(0, eq)] = pair.substr(eq + 1);
++                        if (comma == std::string::npos) break;
++                        at = comma + 1;
++                    }
++                }
++                const auto number = [&](const char* name, int lo, int hi) {
++                    const char* v = c->attr(name);
++                    return v ? std::clamp(std::atoi(v), lo, hi) : 0;
++                };
++                pass.previewMaxLongEdge = number("previewMax", 0, 8192);
++                pass.exportMaxLongEdge = number("exportMax", 0, 8192);
++                pass.multipleOf = std::max(1, number("multipleOf", 1, 64));
++                pass.fixedWidth = number("fixedWidth", 0, 4096);
++                pass.fixedHeight = number("fixedHeight", 0, 4096);
++                pass.tile = number("tile", 0, 4096);
++                pass.overlap = number("overlap", 0, 1024);
++                if (const char* keys = c->attr("keyParams")) {
++                    std::string list = keys;
++                    for (size_t at = 0; at <= list.size();) {
++                        const size_t comma = list.find(',', at);
++                        const std::string name = list.substr(at, comma == std::string::npos ? comma : comma - at);
++                        if (!name.empty()) pass.keyParams.push_back(name);
++                        if (comma == std::string::npos) break;
++                        at = comma + 1;
++                    }
++                }
++                inputs.push_back(pass.target);
++                d.mlPasses.push_back(std::move(pass));
++            }
++        }
+         const auto reads = [&](const SkRuntimeEffect& shader) {
+             for (const auto& child : shader.children()) {
+                 const std::string name(child.name);
+@@ -2240,12 +2343,30 @@ bool EffectRuntime::behind(const Layer& layer) const {
+     });
+ }
+ 
++void EffectRuntime::setMlBackend(MlBackend backend) {
++    std::lock_guard<std::mutex> lock(fMl->lock);
++    fMl->backend = std::move(backend);
++}
++
++void EffectRuntime::setMlExportQuality(bool exportQuality) {
++    std::lock_guard<std::mutex> lock(fMl->lock);
++    fMl->exportQuality = exportQuality;
++}
++
+ void EffectRuntime::forgetHeld(bool caches) {
+     {
+         std::lock_guard<std::mutex> lock(fHeldLock);
+         fHeld.clear();
+     }
+     fHistory.clear();
++    {
++        // ML results key on (layer, frame, params) only -- the input
++        // content hash arrives with frame readback -- so a held-cache
++        // reset is also the ml invalidation point.
++        std::lock_guard<std::mutex> lock(fMl->lock);
++        fMl->cache.clear();
++        fMl->pending.clear();
++    }
+     fTimeCache.clear();
+     fTimeOrder.clear();
+     if (!caches) return;
+@@ -2588,6 +2709,9 @@ sk_sp<SkImageFilter> EffectRuntime::chain(const Scene& scene, const Layer& layer
+             std::string uniformName;
+             std::vector<float> uniformHeap;
+             std::vector<int> uniformInts;
++            // ML pass availability for <target>_available_f (batch 2):
++            // 1 only on a frame-cache hit; filled before staged() runs.
++            std::map<std::string, float> mlAvailable;
+             const auto fillCommon = [&](auto& builder, float s) {
+                 const SkMatrix toShader = SkMatrix::Scale(s, s) * (backdropTiles ? SkMatrix::I() : fromTile);
+                 float small[16];
+@@ -2656,6 +2780,12 @@ sk_sp<SkImageFilter> EffectRuntime::chain(const Scene& scene, const Layer& layer
+                     }
+                     else if (automatic && sv == "u_fps") put({30.0f});
+                     else if (automatic && sv == "u_frame") put({seconds * 30.0f});
++                    else if (automatic && sv.size() > 12 && sv.substr(sv.size() - 12) == "_available_f") {
++                        // ML result present for this frame (batch 2);
++                        // shaders keep their classical path at 0.
++                        const auto hit = mlAvailable.find(std::string(sv.substr(0, sv.size() - 12)));
++                        put({hit != mlAvailable.end() ? hit->second : 0.0f});
++                    }
+                     else if (automatic && sv.size() > 12 && sv.substr(sv.size() - 12) == "_connected_f") {
+                         // Connected when the user picked a layer for this input.
+                         const std::string input(sv.substr(0, sv.size() - 12));
+@@ -2699,7 +2829,7 @@ sk_sp<SkImageFilter> EffectRuntime::chain(const Scene& scene, const Layer& layer
+                 }
+             };
+             const auto fill = [&](SkRuntimeShaderBuilder& b, float s) { fillCommon(b, s); };
+-            if (!d->passes.empty() || !d->images.empty() || !d->repeat.empty() || !d->when.empty()) {
++            if (!d->passes.empty() || !d->images.empty() || !d->repeat.empty() || !d->when.empty() || !d->mlPasses.empty()) {
+                 flushColor();
+                 // Batch 5 time-cache state for this effect, filled below.
+                 bool timeHistory = false, timeStopAfter = false;
+@@ -2838,6 +2968,70 @@ sk_sp<SkImageFilter> EffectRuntime::chain(const Scene& scene, const Layer& layer
+                                 if (frame + warm[i].second >= 0) resolve(warm[i].first, frame + warm[i].second);
+                         }
+                     }
++                    // ML passes (batch 2): cache hit binds the result
++                    // image; a miss binds blank with availability 0 so
++                    // the shader's classical path runs, and enqueues an
++                    // async inference (scrubbing never blocks on it).
++                    // With no backend registered -- the default until
++                    // frame readback + an ncnn link land -- every frame
++                    // is a miss and the fallback is exact.
++                    for (const MlPass& pass : d->mlPasses) {
++                        const int inputW = std::max(1, (int)std::lround(graphBounds.width()));
++                        const int inputH = std::max(1, (int)std::lround(graphBounds.height()));
++                        bool exportQuality = false;
++                        {
++                            std::lock_guard<std::mutex> lock(fMl->lock);
++                            exportQuality = fMl->exportQuality;
++                        }
++                        const MlPlan plan = PlanMl(pass, inputW, inputH, exportQuality);
++                        std::string key = std::to_string(layer.id) + "|" + std::to_string((int)k) + "|" + pass.target +
++                                          "|" + pass.model + "|" + std::to_string((long long)std::llround(timeMs)) +
++                                          "|" + std::to_string(plan.width) + "x" + std::to_string(plan.height);
++                        std::map<std::string, float> keyValues;
++                        for (const std::string& name : pass.keyParams) {
++                            const float v = Value(e, defaults, name, 0, t, 0);
++                            keyValues[name] = v;
++                            key += "|" + name + "=" + std::to_string(v);
++                        }
++                        sk_sp<SkImage> result;
++                        {
++                            std::lock_guard<std::mutex> lock(fMl->lock);
++                            const auto hit = fMl->cache.find(key);
++                            if (hit != fMl->cache.end()) result = hit->second.image;
++                            else if (fMl->backend && !fMl->pending.count(key)) {
++                                fMl->pending.insert(key);
++                                MlRequest request;
++                                request.pass = pass;
++                                request.cacheKey = key;
++                                request.inputWidth = plan.width;
++                                request.inputHeight = plan.height;
++                                request.tiles = plan.tiles;
++                                request.params = keyValues;
++                                // request.rgba stays empty until frame
++                                // readback supplies the input snapshot.
++                                const std::shared_ptr<MlState> state = fMl;
++                                std::thread([state, request] {
++                                    MlBackend backend;
++                                    {
++                                        std::lock_guard<std::mutex> lock(state->lock);
++                                        backend = state->backend;
++                                    }
++                                    MlResult out;
++                                    const bool ok = backend && backend(request, &out) && out.image;
++                                    std::lock_guard<std::mutex> lock(state->lock);
++                                    state->pending.erase(request.cacheKey);
++                                    if (ok) {
++                                        if (state->cache.size() > 128) state->cache.clear();
++                                        state->cache[request.cacheKey] = std::move(out);
++                                    }
++                                }).detach();
++                            }
++                        }
++                        mlAvailable[pass.target] = result ? 1.0f : 0.0f;
++                        externals[pass.target] = result
++                            ? SkImageFilters::Image(result, SkSamplingOptions(SkFilterMode::kLinear))
++                            : BlankFilter();
++                    }
+                 }
+                 f = staged(*d, e, t, f, (int)k <= lastWrap ? wrapReach : reach, graphBounds, fill, externals);
+                 f = SkImageFilters::Crop(kept(k), f);
+diff --git a/shared/cpp/effects.h b/shared/cpp/effects.h
+index 08e6236..52b3a11 100644
+--- a/shared/cpp/effects.h
++++ b/shared/cpp/effects.h
+@@ -2,6 +2,8 @@
+ 
+ // Modified 2026-12-27 (aurea-plugins editor host extension): compat pass graph,
+ // layer inputs, history cache. Batch 5 (time direction) adds the deterministic
++// Modified 2026-12-27 (aurea-plugins editor, batch 2 AI): ml pass declarations,
++// async frame cache, classical-shader fallback. See editor/batches/ai.md.
+ // time cache: declared timeAccess offsets, (layer, effect, frame, parameter
+ // hash) keys, frame(-1) re-render and feedback checkpoints. See
+ // editor/batches/time-cache.md in aurea-plugins. Apache-2.0; NOTICE preserved.
+@@ -13,6 +15,7 @@
+ #include <cstdint>
+ #include <deque>
+ #include <functional>
++#include <set>
+ #include <map>
+ #include <memory>
+ #include <mutex>
+@@ -31,8 +34,48 @@ struct Palette;
+ using Grab = std::function<bool(int, int, const std::function<void(SkCanvas*)>&, std::vector<uint8_t>*)>;
+ using Upload = std::function<sk_sp<SkImage>(const sk_sp<SkImage>&)>;
+ 
++// ML pass declaration (batch 2): a node in the compat pass graph that a
++// model backend may fill asynchronously. Shader passes sample `target`
++// like any external input and must gate on the `<target>_available_f`
++// uniform, keeping their classical-CV path for 0 -- that gate is what
++// makes the no-backend / cache-miss fallback exact. Output kinds:
++// "texture" (RGB result), "mask" (single-channel alpha/saliency/class),
++// "landmarks" (points encoded as a 32x16 RG normalized-xy texture).
++struct MlPass {
++    std::string target, model, task;
++    std::map<std::string, std::string> inputs;  // model input -> graph source
++    std::string outputKind = "texture";
++    int previewMaxLongEdge = 0, exportMaxLongEdge = 0, multipleOf = 1;
++    int fixedWidth = 0, fixedHeight = 0;        // fixed-size models (letterbox)
++    int tile = 0, overlap = 0;                  // 0 = no tiling
++    std::vector<std::string> keyParams;         // params hashed into the cache key
++};
++// One inference request handed to the backend on its worker thread.
++// `rgba` is the planned-size input snapshot; it stays empty until the
++// host gains frame readback in the effect graph (amengine does not link
++// ncnn in v5.7.1), so no backend is registered by default and every ml
++// pass falls back. The fields are the contract that readback fills.
++struct MlRequest {
++    MlPass pass;
++    std::string cacheKey;
++    int inputWidth = 0, inputHeight = 0;
++    std::vector<SkIRect> tiles;                 // empty = whole frame
++    std::vector<uint8_t> rgba;                  // inputWidth*inputHeight*4 when supplied
++    std::map<std::string, float> params;        // keyParams values at frame time
++};
++struct MlResult {
++    sk_sp<SkImage> image;                       // bound as the target filter
++};
++// Return true and fill `result` on success. Called off the render thread.
++using MlBackend = std::function<bool(const MlRequest&, MlResult*)>;
++
+ class EffectRuntime {
+ public:
++    // Register (or clear, with nullptr) the ML inference backend and the
++    // resolution policy: preview caps inference size per MlPass, export
++    // uses the export cap / full size. Default: no backend, preview.
++    void setMlBackend(MlBackend backend);
++    void setMlExportQuality(bool exportQuality);
+     std::string load(const std::string& xml);
+     bool active(const Layer& layer) const;
+     bool lifted(const Layer& layer) const;
+@@ -103,6 +146,7 @@ private:
+         std::vector<std::string> textureNames;
+         std::map<std::string, std::string> paramKinds;
+         std::map<std::string, std::string> paramUnits;
++        std::vector<MlPass> mlPasses;
+     };
+     const Definition* find(const std::string& id) const;
+     int liftAt(const Layer& layer) const;
+@@ -150,6 +194,19 @@ private:
+     mutable std::function<sk_sp<SkImageFilter>(int64_t)> fLayerFilter;
+     mutable std::mutex fHeldLock;
+     mutable std::map<std::tuple<int64_t, int, int>, Held> fHeld;
++    // ML frame cache + async queue (batch 2). Shared so worker threads
++    // outlive a single draw; keyed by (layer, effect index, target,
++    // model, frame time, input size, keyParams hash) -- see effects.cpp.
++    // Scrubbing shows cache hits only; a miss binds blank with
++    // <target>_available_f = 0 (classical fallback) and enqueues.
++    struct MlState {
++        std::mutex lock;
++        MlBackend backend;
++        bool exportQuality = false;
++        std::map<std::string, MlResult> cache;
++        std::set<std::string> pending;
++    };
++    std::shared_ptr<MlState> fMl = std::make_shared<MlState>();
+ };
+ 
+ }
+diff --git a/shared/kotlin/app/absentmotion/effects/EffectDefinition.kt b/shared/kotlin/app/absentmotion/effects/EffectDefinition.kt
+index 84f27e0..efd2ed5 100644
+--- a/shared/kotlin/app/absentmotion/effects/EffectDefinition.kt
++++ b/shared/kotlin/app/absentmotion/effects/EffectDefinition.kt
+@@ -2,6 +2,8 @@ package app.absentmotion.effects
+ 
+ // Modified 2026-12-27 (aurea-plugins editor host extension): compat effect definitions
+ // (multi-pass graph, layerImage/layer/curve/gradient params, x-compat metadata).
++// Modified 2026-12-27 (aurea-plugins editor, batch 2 AI): x-compat.ml pass
++// declarations parsed and forwarded to the C++ runtime as <mlpass>.
+ 
+ import app.absentmotion.model.Keyframe
+ import app.absentmotion.model.XmlNode
+@@ -118,6 +120,23 @@ data class ElementGroup(
+     val toggle: String? = null, val section: String? = null,
+ )
+ 
++// ML pass declaration from x-compat.ml (batch 2). A model node in the
++// compat pass graph: shader passes may sample `target` and must gate on
++// `<target>_available_f`, keeping their classical path at 0. Models are
++// licence-checked candidates (editor/models/models.json); no weights are
++// bundled or downloaded by this declaration. Resolution policy: preview
++// caps the inference long edge, export uses the export cap; fixed-size
++// models letterbox; tiling (tile/overlap, 0 = none) is host-blended.
++data class MlPass(
++    val target: String, val model: String, val task: String,
++    val inputs: Map<String, String> = emptyMap(),
++    val outputKind: String = "texture",
++    val previewMaxLongEdge: Int = 0, val exportMaxLongEdge: Int = 0,
++    val multipleOf: Int = 1, val fixedWidth: Int = 0, val fixedHeight: Int = 0,
++    val tile: Int = 0, val overlap: Int = 0,
++    val keyParams: List<String> = emptyList(),
++)
++
+ data class EffectPreset(
+     val name: String, val values: Map<String, String>, val keys: Map<String, List<Keyframe>>,
+     val slug: String = name.lowercase(Locale.US).replace(Regex("[^a-z0-9]+"), "-").trim('-'),
+@@ -160,6 +179,7 @@ data class EffectDefinition(
+     val usesAudio: Boolean = false,
+     val textureNames: List<String> = emptyList(),
+     val elementGroups: List<ElementGroup> = emptyList(),
++    val mlPasses: List<MlPass> = emptyList(),
+     // Batch 5 (time direction): declared frame offsets of this effect's
+     // input / own output from x-compat.timeAccess. The C++ runtime binds
+     // aurea_history deterministically (frame(-1) re-render, feedback
+@@ -243,6 +263,19 @@ data class EffectDefinition(
+                     if (p.inputs.isNotEmpty()) "inputs" to p.inputs.entries.joinToString(",") { "${it.key}=${it.value}" } else null,
+                     p.condition?.let { "when" to it.first }, p.condition?.let { "above" to it.second.toString() }).toMap())
+             } +
++            mlPasses.map { p ->
++                XmlNode("mlpass", listOfNotNull("target" to p.target, "model" to p.model, "task" to p.task,
++                    "outputKind" to p.outputKind,
++                    if (p.inputs.isNotEmpty()) "inputs" to p.inputs.entries.joinToString(",") { "${it.key}=${it.value}" } else null,
++                    if (p.previewMaxLongEdge > 0) "previewMax" to p.previewMaxLongEdge.toString() else null,
++                    if (p.exportMaxLongEdge > 0) "exportMax" to p.exportMaxLongEdge.toString() else null,
++                    if (p.multipleOf > 1) "multipleOf" to p.multipleOf.toString() else null,
++                    if (p.fixedWidth > 0) "fixedWidth" to p.fixedWidth.toString() else null,
++                    if (p.fixedHeight > 0) "fixedHeight" to p.fixedHeight.toString() else null,
++                    if (p.tile > 0) "tile" to p.tile.toString() else null,
++                    if (p.overlap > 0) "overlap" to p.overlap.toString() else null,
++                    if (p.keyParams.isNotEmpty()) "keyParams" to p.keyParams.joinToString(",") else null).toMap())
++            } +
+             images.map { (name, png) -> XmlNode("image", mapOf("name" to name, "png" to png)) }).toXml()
+ 
+     companion object {
+@@ -298,6 +331,36 @@ data class EffectDefinition(
+                     )
+                 }
+             }.orEmpty()
++            val mlPasses = compat?.optJSONObject("ml")?.optJSONArray("passes")?.let { a ->
++                require(a.length() <= 4) { "$key: too many ml passes" }
++                List(a.length()) { i ->
++                    val p = a.getJSONObject(i)
++                    val target = p.getString("target")
++                    require(Regex("[A-Za-z][A-Za-z0-9_]{0,31}").matches(target)) { "$key: ml target $target" }
++                    val resolution = p.optJSONObject("resolution")
++                    val fixed = resolution?.optJSONArray("fixedSize")
++                    val tiling = p.optJSONObject("tiling")
++                    val keyParams = p.optJSONObject("cache")?.optJSONArray("keyParams")
++                        ?.let { k -> List(k.length()) { k.getString(it) } }.orEmpty()
++                    require(keyParams.all { id -> parsed.any { it.id == id } }) { "$key: ml keyParams names an unknown parameter" }
++                    MlPass(
++                        target = target, model = p.getString("model"),
++                        task = p.optString("task"),
++                        inputs = p.optJSONObject("inputs")?.let { o ->
++                            o.keys().asSequence().associateWith { o.getString(it) }
++                        }.orEmpty(),
++                        outputKind = p.optJSONArray("outputs")?.optJSONObject(0)?.optString("kind", "texture") ?: "texture",
++                        previewMaxLongEdge = resolution?.optInt("previewMaxLongEdge", 0)?.coerceIn(0, 8192) ?: 0,
++                        exportMaxLongEdge = resolution?.optInt("exportMaxLongEdge", 0)?.coerceIn(0, 8192) ?: 0,
++                        multipleOf = resolution?.optInt("multipleOf", 1)?.coerceIn(1, 64) ?: 1,
++                        fixedWidth = fixed?.optInt(0, 0)?.coerceIn(0, 4096) ?: 0,
++                        fixedHeight = fixed?.optInt(1, 0)?.coerceIn(0, 4096) ?: 0,
++                        tile = tiling?.optInt("tile", 0)?.coerceIn(0, 4096) ?: 0,
++                        overlap = tiling?.optInt("overlap", 0)?.coerceIn(0, 1024) ?: 0,
++                        keyParams = keyParams,
++                    )
++                }
++            }.orEmpty()
+             val presets = json.optJSONArray("presets") ?: JSONArray()
+             val shortcuts = json.optJSONArray("shortcuts") ?: JSONArray()
+             val aliases = json.optJSONArray("aliases") ?: JSONArray()
+@@ -311,7 +374,7 @@ data class EffectDefinition(
+                 layerInputs = layerInputs, usesHistory = "history" in uses || timeInput.isNotEmpty() || timeSelf.isNotEmpty(),
+                 usesAudio = "audio" in uses, timeInput = timeInput, timeSelf = timeSelf,
+                 textureNames = compat?.optJSONObject("textures")?.keys()?.asSequence()?.toList().orEmpty(),
+-                elementGroups = elementGroups,
++                elementGroups = elementGroups, mlPasses = mlPasses,
+                 alsoIn = (json.optJSONArray("also") ?: JSONArray()).let { a -> List(a.length()) { a.getString(it) } }.onEach { require(it in EffectCatalog.Categories && it != category) { "$key: unknown also category $it" } },
+                 shortcuts = List(shortcuts.length()) { i ->
+                     shortcuts.getJSONObject(i).let { s ->

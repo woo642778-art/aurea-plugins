@@ -1,0 +1,504 @@
+diff --git a/shared/cpp/effects.cpp b/shared/cpp/effects.cpp
+index 1eef6e8..b2b6343 100644
+--- a/shared/cpp/effects.cpp
++++ b/shared/cpp/effects.cpp
+@@ -3,6 +3,7 @@
+ 
+ #include "particles.h"
+ #include "pieces3d.h"
++#include "scene_binding.h"
+ #include "text.h"
+ #include "textanim.h"
+ #include "warp.h"
+@@ -55,6 +56,8 @@ namespace am {
+ // execution, layer inputs, history cache, compat uniform filling.
+ // Modified 2026-12-27 (aurea-plugins editor, batch 2 AI): ml pass parsing,
+ // resolution/tiling planner, async frame cache, fallback binding.
++// Modified 2026-12-27 (aurea-plugins editor, 3D batch): scene binding
++// uniforms (camera/light/null) and depth channel; see scene_binding.h.
+ namespace {
+ 
+ const char* const kLift = "absent.backdrop";
+@@ -1098,6 +1101,177 @@ SkM44 SpinOf(float degrees) {
+     return Columns3(std::cos(a), -std::sin(a), 0, std::sin(a), std::cos(a), 0, 0, 0, 1);
+ }
+ 
++
++// Scene binding (3D batch): build the camera/light/null uniform values
++// for one compat effect instance. Slot order is the definition's
++// layer-kind parameters in layerInputs order, matching the converter's
++// x-compat.sceneBindings metadata. See scene_binding.h.
++scene_binding::Binding BuildSceneBinding(const Scene& scene, const Layer& layer, const LayerEffect& e,
++                                         const std::vector<std::string>& layerInputs,
++                                         const std::map<std::string, std::string>& paramKinds,
++                                         bool sceneDepth, const std::string& depthInput,
++                                         float depthNear, float depthFar, double timeMs) {
++    using namespace scene_binding;
++    Binding binding;
++    binding.depthNear = depthNear;
++    binding.depthFar = depthFar;
++    const std::vector<Layer>& siblings = layer.sight.layers ? *layer.sight.layers : scene.layers;
++    const float t = layer.localTime(timeMs);
++    (void)t;
++    // Camera: active camera layer, else the engine default view
++    // (centred eye, 60 degree fov; camera.cpp DefaultView).
++    const float width = std::max(scene.width, 1), height = std::max(scene.height, 1);
++    const Layer* camera = ActiveCamera(siblings, timeMs);
++    float fovDegrees = 60;
++    Vec3 eye{width / 2, height / 2, 0};
++    SkM44 view = SkM44();  // world offset -> view (x right, y down, z away)
++    if (camera) {
++        const Placement p = EffectivePlacement(siblings, *camera, timeMs);
++        eye = {p.location.x(), p.location.y(), p.z};
++        fovDegrees = camera->camera.fov.get(0, camera->localTime(timeMs), 60);
++        const float r = p.rotation * 3.14159265f / 180;
++        view = p.tilt * SkM44::Rotate({0, 0, 1}, -r);
++        binding.cameraValid = true;
++    }
++    const float half = std::clamp(fovDegrees, 0.1f, 179.9f) * 0.5f * 3.14159265f / 180;
++    binding.cameraFocal = std::max(width, height) / (2 * std::tan(half));
++    if (!camera) eye.z = -binding.cameraFocal;
++    binding.cameraPos = FlipZ(eye);
++    binding.cameraFovRadians = std::clamp(fovDegrees, 0.1f, 179.9f) * 3.14159265f / 180;
++    // View axes are the rows of the view matrix; flip z into shader world.
++    const auto row = [&](int i, Vec3 fallback) {
++        return Normalise(FlipZ({view.rc(i, 0), view.rc(i, 1), view.rc(i, 2)}), fallback);
++    };
++    binding.cameraRight = row(0, {1, 0, 0});
++    binding.cameraDown = row(1, {0, 1, 0});
++    binding.cameraForward = row(2, {0, 0, -1});
++    // Lights: the engine's own set (max 4), z flipped once.
++    const LightSet lights = SceneLights(siblings, timeMs);
++    binding.lightCount = std::min(lights.count, kMaxLights);
++    for (int i = 0; i < binding.lightCount; i++) {
++        const ::am::Light& from = lights.lights[i];
++        scene_binding::Light& to = binding.lights[i];
++        to.position = FlipZ({from.position.x, from.position.y, from.position.z});
++        to.direction = Normalise(FlipZ({from.direction.x, from.direction.y, from.direction.z}), {0, 0, -1});
++        to.color[0] = from.color.x; to.color[1] = from.color.y; to.color[2] = from.color.z;
++        to.type = (float)from.type;
++        to.intensity = from.intensity;
++        to.falloff = from.falloff;
++    }
++    // Picked layer slots (null/light/camera/model/...).
++    int slot = 0;
++    for (const std::string& input : layerInputs) {
++        const auto kind = paramKinds.find(input);
++        if (kind == paramKinds.end() || kind->second != "layer") continue;
++        if (slot >= kMaxLayerSlots) break;
++        LayerSlot& to = binding.layers[slot++];
++        const Property* picked = e.prop(input.c_str());
++        if (!picked || picked->text.empty()) continue;
++        char* end = nullptr;
++        const long long id = std::strtoll(picked->text.c_str(), &end, 10);
++        if (!end || *end != 0) continue;
++        const Layer* target = scene.layer((int64_t)id);
++        if (!target) {
++            for (const Layer& candidate : siblings) if (candidate.id == id) { target = &candidate; break; }
++        }
++        if (!target) continue;
++        const Placement p = EffectivePlacement(siblings, *target, timeMs);
++        to.valid = true;
++        to.position = FlipZ({p.location.x(), p.location.y(), p.z});
++        const float r = p.rotation * 3.14159265f / 180;
++        const SkM44 own = SkM44::Rotate({0, 0, 1}, r) * p.tilt;
++        for (int axis = 0; axis < 3; axis++) {
++            const Vec3 fallback = axis == 0 ? Vec3{1, 0, 0} : axis == 1 ? Vec3{0, 1, 0} : Vec3{0, 0, 1};
++            to.axis[axis] = Normalise(FlipZ({own.rc(0, axis), own.rc(1, axis), own.rc(2, axis)}), fallback);
++        }
++        to.kind = target->kind == "nullobj" ? kKindNull
++            : target->kind == "light" ? kKindLight
++            : target->kind == "camera" ? kKindCamera
++            : target->kind == "model" ? kKindModel : kKindOther;
++        const float lt = target->localTime(timeMs);
++        if (target->kind == "camera")
++            to.fovRadians = std::clamp(target->camera.fov.get(0, lt, 60), 0.1f, 179.9f) * 3.14159265f / 180;
++        if (target->kind == "light") {
++            to.intensity = std::clamp(target->value("intensity", 0, lt, 1), 0.0f, 4.0f);
++            to.falloff = std::clamp(target->value("falloff", 0, lt, 0), 0.0f, 100.0f);
++            for (int c = 0; c < 3; c++) to.color[c] = std::clamp(target->value("color", c + 1, lt, 1), 0.0f, 1.0f);
++        }
++        to.color[3] = std::clamp(target->opacity.get(0, lt, 1), 0.0f, 1.0f);
++    }
++    if (sceneDepth && !depthInput.empty()) {
++        const Property* picked = e.prop(depthInput.c_str());
++        binding.depthValid = picked && !picked->text.empty();
++    }
++    return binding;
++}
++
++// Fill one scene-binding uniform by name; false when the name is not
++// part of the contract (caller falls through to parameter filling).
++bool FillSceneUniform(std::string_view name, const scene_binding::Binding& b, float* v, int n) {
++    using namespace scene_binding;
++    const auto put = [&](std::initializer_list<float> vals) {
++        int i = 0;
++        for (float x : vals) if (i < n) v[i++] = x;
++        return true;
++    };
++    const auto putVec = [&](const float* vals, int count) {
++        for (int i = 0; i < count && i < n; i++) v[i] = vals[i];
++        return true;
++    };
++    if (name == "aurea_scene_camera_pos") return put({b.cameraPos.x, b.cameraPos.y, b.cameraPos.z});
++    if (name == "aurea_scene_camera_right") return put({b.cameraRight.x, b.cameraRight.y, b.cameraRight.z});
++    if (name == "aurea_scene_camera_down") return put({b.cameraDown.x, b.cameraDown.y, b.cameraDown.z});
++    if (name == "aurea_scene_camera_forward") return put({b.cameraForward.x, b.cameraForward.y, b.cameraForward.z});
++    if (name == "aurea_scene_camera_fov") return put({b.cameraFovRadians});
++    if (name == "aurea_scene_camera_focal") return put({b.cameraFocal});
++    if (name == "aurea_scene_camera_valid_f") return put({b.cameraValid ? 1.0f : 0.0f});
++    if (name == "aurea_scene_light_count_f") return put({(float)b.lightCount});
++    if (name == "aurea_depth_near") return put({b.depthNear});
++    if (name == "aurea_depth_far") return put({b.depthFar});
++    if (name == "aurea_depth_valid_f") return put({b.depthValid ? 1.0f : 0.0f});
++    if (name.rfind("aurea_scene_light_", 0) == 0 || name.rfind("aurea_scene_layer_", 0) == 0) {
++        float packed[kMaxLayerSlots * 4] = {};
++        if (name == "aurea_scene_light_pos")
++            for (int i = 0; i < kMaxLights; i++) {
++                packed[4 * i] = b.lights[i].position.x; packed[4 * i + 1] = b.lights[i].position.y;
++                packed[4 * i + 2] = b.lights[i].position.z; packed[4 * i + 3] = b.lights[i].type;
++            }
++        else if (name == "aurea_scene_light_dir")
++            for (int i = 0; i < kMaxLights; i++) {
++                packed[4 * i] = b.lights[i].direction.x; packed[4 * i + 1] = b.lights[i].direction.y;
++                packed[4 * i + 2] = b.lights[i].direction.z; packed[4 * i + 3] = b.lights[i].intensity;
++            }
++        else if (name == "aurea_scene_light_color")
++            for (int i = 0; i < kMaxLights; i++) {
++                packed[4 * i] = b.lights[i].color[0]; packed[4 * i + 1] = b.lights[i].color[1];
++                packed[4 * i + 2] = b.lights[i].color[2]; packed[4 * i + 3] = b.lights[i].falloff;
++            }
++        else if (name == "aurea_scene_layer_pos")
++            for (int i = 0; i < kMaxLayerSlots; i++) {
++                packed[4 * i] = b.layers[i].position.x; packed[4 * i + 1] = b.layers[i].position.y;
++                packed[4 * i + 2] = b.layers[i].position.z; packed[4 * i + 3] = b.layers[i].valid ? 1.0f : 0.0f;
++            }
++        else if (name == "aurea_scene_layer_axis0" || name == "aurea_scene_layer_axis1" || name == "aurea_scene_layer_axis2") {
++            const int axis = name.back() - '0';
++            for (int i = 0; i < kMaxLayerSlots; i++) {
++                packed[3 * i] = b.layers[i].axis[axis].x; packed[3 * i + 1] = b.layers[i].axis[axis].y;
++                packed[3 * i + 2] = b.layers[i].axis[axis].z;
++            }
++            return putVec(packed, kMaxLayerSlots * 3);
++        } else if (name == "aurea_scene_layer_misc")
++            for (int i = 0; i < kMaxLayerSlots; i++) {
++                packed[4 * i] = b.layers[i].kind; packed[4 * i + 1] = b.layers[i].fovRadians;
++                packed[4 * i + 2] = b.layers[i].intensity; packed[4 * i + 3] = b.layers[i].falloff;
++            }
++        else if (name == "aurea_scene_layer_color")
++            for (int i = 0; i < kMaxLayerSlots; i++)
++                for (int c = 0; c < 4; c++) packed[4 * i + c] = b.layers[i].color[c];
++        else return false;
++        return putVec(packed, kMaxLayerSlots * 4);
++    }
++    return false;
++}
++
+ std::vector<float> columns3(const SkM44& m) {
+     return {m.rc(0, 0), m.rc(1, 0), m.rc(2, 0), m.rc(0, 1), m.rc(1, 1), m.rc(2, 1), m.rc(0, 2), m.rc(1, 2), m.rc(2, 2)};
+ }
+@@ -2016,6 +2190,10 @@ std::string EffectRuntime::load(const std::string& xml) {
+     }
+     if (!d.timeInput.empty() || !d.timeSelf.empty()) d.history = true;
+     d.audio = root->attr("audio") && std::string(root->attr("audio")) == "true";
++    d.sceneDepth = root->attr("sceneDepth") && std::string(root->attr("sceneDepth")) == "true";
++    if (const char* depthInput = root->attr("depthInput")) d.depthInput = depthInput;
++    if (const char* near_ = root->attr("depthNear")) d.depthNear = std::max(0.0f, std::strtof(near_, nullptr));
++    if (const char* far_ = root->attr("depthFar")) d.depthFar = std::max(d.depthNear + 1.0f, std::strtof(far_, nullptr));
+     if (const char* textures = root->attr("textures")) {
+         std::string list = textures;
+         for (size_t at = 0; at <= list.size();) {
+@@ -2062,7 +2240,7 @@ std::string EffectRuntime::load(const std::string& xml) {
+             const std::string error = result.errorText.c_str();
+             return result.effect ? std::string() : "shader error: " + error.substr(0, error.find('\n')) + "\n" + error;
+         };
+-        std::vector<std::string> inputs = {"image", "backdrop", "aurea_history", "aurea_audio_spectrum"};
++        std::vector<std::string> inputs = {"image", "backdrop", "aurea_history", "aurea_audio_spectrum", "aurea_depth_map"};
+         inputs.insert(inputs.end(), d.layerInputs.begin(), d.layerInputs.end());
+         inputs.insert(inputs.end(), d.textureNames.begin(), d.textureNames.end());
+         // ML passes (batch 2): <mlpass> children declare a model node
+@@ -2712,6 +2890,17 @@ sk_sp<SkImageFilter> EffectRuntime::chain(const Scene& scene, const Layer& layer
+             // ML pass availability for <target>_available_f (batch 2):
+             // 1 only on a frame-cache hit; filled before staged() runs.
+             std::map<std::string, float> mlAvailable;
++            // Scene binding values, built on first use (3D batch).
++            std::optional<scene_binding::Binding> sceneBinding;
++            const auto binding = [&]() -> const scene_binding::Binding& {
++                if (!sceneBinding) {
++                    sceneBinding = d && d->compat
++                        ? BuildSceneBinding(scene, layer, e, d->layerInputs, d->paramKinds,
++                                            d->sceneDepth, d->depthInput, d->depthNear, d->depthFar, timeMs)
++                        : scene_binding::Binding{};
++                }
++                return *sceneBinding;
++            };
+             const auto fillCommon = [&](auto& builder, float s) {
+                 const SkMatrix toShader = SkMatrix::Scale(s, s) * (backdropTiles ? SkMatrix::I() : fromTile);
+                 float small[16];
+@@ -2802,6 +2991,7 @@ sk_sp<SkImageFilter> EffectRuntime::chain(const Scene& scene, const Layer& layer
+                         else
+                             put({std::max(shaderArea.width() * s, 1.0f), std::max(shaderArea.height() * s, 1.0f)});
+                     }
++                    else if (automatic && d && d->compat && FillSceneUniform(sv, binding(), v, n)) {}
+                     else if (automatic && sv == "beat") put({particles::Envelope(beatNow().since, Value(e, defaults, "decay", 0, t, 0.4f))});
+                     else if (automatic && sv == "beatTime") put({(float)beatNow().since});
+                     else if (automatic && sv == "beatIndex") put({(float)beatNow().index});
+@@ -2810,6 +3000,17 @@ sk_sp<SkImageFilter> EffectRuntime::chain(const Scene& scene, const Layer& layer
+                         if (u.isColor() && n == 4) {
+                             put({Value(e, defaults, uniformName, 1, t, 0), Value(e, defaults, uniformName, 2, t, 0),
+                                  Value(e, defaults, uniformName, 3, t, 0), Value(e, defaults, uniformName, 0, t, 1)});
++                        } else if (d && d->compat && d->paramKinds.count(uniformName) && d->paramKinds.at(uniformName) == "layer") {
++                            // Layer-kind parameter: the int uniform is the
++                            // scene-binding slot index (scene_binding.h).
++                            int slot = -1, next = 0;
++                            for (const std::string& input : d->layerInputs) {
++                                const auto kind = d->paramKinds.find(input);
++                                if (kind == d->paramKinds.end() || kind->second != "layer") continue;
++                                if (input == uniformName) { slot = next; break; }
++                                next++;
++                            }
++                            if (n > 0) v[0] = (float)slot;
+                         } else {
+                             float paramScale = e.id == "absent.flip" && (sv == "position" || sv == "pivot") ? tEffectScale : 1;
+                             if (d && d->compat) {
+@@ -2859,6 +3060,17 @@ sk_sp<SkImageFilter> EffectRuntime::chain(const Scene& scene, const Layer& layer
+                     // tiling, unit matrix, normalized-uv sampling); only
+                     // textures without an image fall back to blank here.
+                     if (d->audio) externals["aurea_audio_spectrum"] = BlankFilter();
++                    if (d->sceneDepth) {
++                        // Depth channel (scene_binding.h): a picked depth
++                        // layer renders alone; unconnected binds blank and
++                        // aurea_depth_valid_f reports 0.
++                        sk_sp<SkImageFilter> bound;
++                        if (!d->depthInput.empty()) {
++                            const auto found = externals.find(d->depthInput);
++                            if (found != externals.end()) bound = found->second;
++                        }
++                        externals["aurea_depth_map"] = bound ? bound : BlankFilter();
++                    }
+                     for (const std::string& texture : d->textureNames)
+                         if (!d->images.count(texture)) externals[texture] = BlankFilter();
+                     if (d->history) {
+diff --git a/shared/cpp/effects.h b/shared/cpp/effects.h
+index 52b3a11..802b977 100644
+--- a/shared/cpp/effects.h
++++ b/shared/cpp/effects.h
+@@ -147,6 +147,12 @@ private:
+         std::map<std::string, std::string> paramKinds;
+         std::map<std::string, std::string> paramUnits;
+         std::vector<MlPass> mlPasses;
++        // Scene binding (3D batch): camera/light/null uniforms and the
++        // depth channel; see scene_binding.h for the uniform contract.
++        bool sceneDepth = false;
++        std::string depthInput;
++        float depthNear = 1;
++        float depthFar = 10000;
+     };
+     const Definition* find(const std::string& id) const;
+     int liftAt(const Layer& layer) const;
+diff --git a/shared/cpp/scene_binding.h b/shared/cpp/scene_binding.h
+new file mode 100644
+index 0000000..b3aeb45
+--- /dev/null
++++ b/shared/cpp/scene_binding.h
+@@ -0,0 +1,151 @@
++#pragma once
++
++// Added 2026-12-27 (aurea-plugins editor, 3D batch): camera / light /
++// null layer binding uniforms and the depth-channel format for compat
++// (converted AUREA shader3d) effects. AbsentMotion is Apache-2.0; this
++// file is an addition under the same licence. Design and the per-effect
++// mapping table: editor/batches/tracking-3d.md in aurea-plugins.
++//
++// World space exposed to shaders ("AUREA world"): composition pixels,
++// origin top-left, +x right, +y down, +z toward the viewer. The base
++// engine uses +z away from the viewer (camera eye z = -focal), so every
++// position/direction crossing this interface flips z exactly once, here.
++//
++// Uniform contract (filled by EffectRuntime when a compat shader
++// declares them; names are reserved, never effect parameters):
++//   float3 aurea_scene_camera_pos / _right / _down / _forward
++//   float  aurea_scene_camera_fov        radians
++//   float  aurea_scene_camera_focal      pixels
++//   float  aurea_scene_camera_valid_f    1 when a camera layer is active
++//   float  aurea_scene_light_count_f     0..4
++//   float4 aurea_scene_light_pos[4]      xyz + type (0 ambient,
++//                                        1 directional, 2 point)
++//   float4 aurea_scene_light_dir[4]      xyz + intensity
++//   float4 aurea_scene_light_color[4]    rgb + falloff
++//   float4 aurea_scene_layer_pos[8]      xyz + valid (1 = picked layer
++//                                        resolved); slot order is the
++//                                        definition's layer-kind params
++//   float3 aurea_scene_layer_axis0/1/2[8]  world axes of the picked layer
++//   float4 aurea_scene_layer_misc[8]     kind, fov radians, light
++//                                        intensity, light falloff
++//   float4 aurea_scene_layer_color[8]    rgb + opacity (light colour for
++//                                        light layers)
++//   shader aurea_depth_map               depth channel, see below
++//   float  aurea_depth_near / _far / _valid_f
++// A layer-kind parameter's own int uniform carries its slot index, so
++// aurea_layer_valid(centerNull) style calls keep working. SkSL uniform
++// arrays need constant indices, so converted shaders read slots through
++// generated *_at(int) helpers with literal indices.
++//
++// Depth channel format: R32F, linear distance from the camera plane in
++// composition pixels, near/far carried as metadata uniforms above.
++// Invalid/sky pixels are >= 1e19 in shader space (the convention the
++// converted effects already test). The current producer binds a picked
++// layer image whose red channel is normalised depth in [near, far]
++// (alpha < 0.5 = invalid); a native R32F producer (scene pass or ML
++// depth, batches 2/4) plugs into the same child name and sets
++// aurea_depth_valid_f without changing shader code. Until then depth
++// precision is the producer image's, not float32.
++
++#include <array>
++#include <cmath>
++
++namespace am {
++namespace scene_binding {
++
++constexpr int kMaxLights = 4;
++constexpr int kMaxLayerSlots = 8;
++
++// Layer kind codes for aurea_scene_layer_misc[i].x.
++constexpr float kKindNone = 0;
++constexpr float kKindNull = 1;
++constexpr float kKindLight = 2;
++constexpr float kKindCamera = 3;
++constexpr float kKindModel = 4;
++constexpr float kKindOther = 5;
++
++struct Vec3 {
++    float x = 0, y = 0, z = 0;
++};
++
++// Engine (+z away) -> shader world (+z toward viewer).
++inline Vec3 FlipZ(Vec3 v) { return {v.x, v.y, -v.z}; }
++
++inline Vec3 Normalise(Vec3 v, Vec3 fallback) {
++    const float length = std::sqrt(v.x * v.x + v.y * v.y + v.z * v.z);
++    if (!(length > 1e-6f) || !std::isfinite(length)) return fallback;
++    return {v.x / length, v.y / length, v.z / length};
++}
++
++struct Light {
++    Vec3 position;   // shader world
++    Vec3 direction;  // shader world, normalised where meaningful
++    float color[3] = {1, 1, 1};
++    float type = 0;  // 0 ambient, 1 directional, 2 point
++    float intensity = 1;
++    float falloff = 0;
++};
++
++struct LayerSlot {
++    bool valid = false;
++    Vec3 position;                    // shader world
++    Vec3 axis[3] = {{1, 0, 0}, {0, 1, 0}, {0, 0, 1}};
++    float kind = kKindNone;
++    float fovRadians = 0;             // camera layers
++    float intensity = 1;              // light layers
++    float falloff = 0;                // light layers
++    float color[4] = {1, 1, 1, 1};   // rgb + opacity
++};
++
++struct Binding {
++    bool cameraValid = false;
++    Vec3 cameraPos{0, 0, 1000};
++    Vec3 cameraRight{1, 0, 0};
++    Vec3 cameraDown{0, 1, 0};
++    Vec3 cameraForward{0, 0, -1};
++    float cameraFovRadians = 1.0471976f;  // 60 degrees, engine default
++    float cameraFocal = 1;                // pixels
++    std::array<Light, kMaxLights> lights{};
++    int lightCount = 0;
++    std::array<LayerSlot, kMaxLayerSlots> layers{};
++    bool depthValid = false;
++    float depthNear = 1;
++    float depthFar = 10000;
++};
++
++}  // namespace scene_binding
++}  // namespace am
++
++namespace am {
++namespace scene_binding {
++
++// Element-style glTF scene pass: interface only in this batch.
++// The base already imports glTF/GLB/OBJ (media/Models.kt GltfReader:
++// positions/normals/uvs/vertex colours, material slots with textures,
++// skinning) and renders model layers with a CPU triangle rasteriser
++// (model.cpp DrawModel, vertex-colour shading, no PBR, no depth/normal
++// output buffers, 50k triangle budget). A scene pass that an effect's
++// pass graph can sample needs that rasteriser extracted behind this
++// descriptor with colour + R32F depth + normal outputs; that extraction
++// is not done here, so no effect may declare a scene pass yet. The
++// descriptor fixes the contract the extraction must meet.
++struct ScenePassMesh {
++    const char* modelUri = nullptr;  // project asset (glTF/GLB/OBJ)
++    int group = 0;                   // Element group index
++    float transform[16] = {1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1};
++    int materialSlot = -1;           // -1 = model materials as authored
++    int instanceCount = 1;           // replicator; instancing design open
++};
++
++struct ScenePass {
++    const ScenePassMesh* meshes = nullptr;
++    int meshCount = 0;
++    bool outputDepth = true;   // R32F linear, depthNear/depthFar metadata
++    bool outputNormal = false;
++    float depthNear = 1;
++    float depthFar = 10000;
++    // Camera and lights come from Binding, not from the pass.
++};
++
++}  // namespace scene_binding
++}  // namespace am
+diff --git a/shared/kotlin/app/absentmotion/effects/EffectDefinition.kt b/shared/kotlin/app/absentmotion/effects/EffectDefinition.kt
+index efd2ed5..f4dff11 100644
+--- a/shared/kotlin/app/absentmotion/effects/EffectDefinition.kt
++++ b/shared/kotlin/app/absentmotion/effects/EffectDefinition.kt
+@@ -4,6 +4,7 @@ package app.absentmotion.effects
+ // (multi-pass graph, layerImage/layer/curve/gradient params, x-compat metadata).
+ // Modified 2026-12-27 (aurea-plugins editor, batch 2 AI): x-compat.ml pass
+ // declarations parsed and forwarded to the C++ runtime as <mlpass>.
++// Modified 2026-12-27 (aurea-plugins editor, 3D batch): scene-depth metadata.
+ 
+ import app.absentmotion.model.Keyframe
+ import app.absentmotion.model.XmlNode
+@@ -178,6 +179,12 @@ data class EffectDefinition(
+     val usesHistory: Boolean = false,
+     val usesAudio: Boolean = false,
+     val textureNames: List<String> = emptyList(),
++    // Scene binding (3D batch): depth channel declaration; camera/light/
++    // null uniforms need no declaration, the host fills them by name.
++    val sceneDepth: Boolean = false,
++    val depthInput: String = "",
++    val depthNear: Float = 1f,
++    val depthFar: Float = 10000f,
+     val elementGroups: List<ElementGroup> = emptyList(),
+     val mlPasses: List<MlPass> = emptyList(),
+     // Batch 5 (time direction): declared frame offsets of this effect's
+@@ -255,7 +262,11 @@ data class EffectDefinition(
+         if (timeInput.isNotEmpty()) "timeInput" to timeInput.joinToString(",") else null,
+         if (timeSelf.isNotEmpty()) "timeSelf" to timeSelf.joinToString(",") else null,
+         if (usesAudio) "audio" to "true" else null,
+-        if (textureNames.isNotEmpty()) "textures" to textureNames.joinToString(",") else null).toMap(),
++        if (textureNames.isNotEmpty()) "textures" to textureNames.joinToString(",") else null,
++        if (sceneDepth) "sceneDepth" to "true" else null,
++        if (sceneDepth && depthInput.isNotEmpty()) "depthInput" to depthInput else null,
++        if (sceneDepth) "depthNear" to depthNear.toString() else null,
++        if (sceneDepth) "depthFar" to depthFar.toString() else null).toMap(),
+         params.map { XmlNode("param", mapOf("name" to it.id, "value" to it.missingDefault, "kind" to it.kind, "unit" to it.unit)) } +
+             passes.map { p ->
+                 XmlNode("pass", listOfNotNull("target" to p.target, p.sksl?.let { "sksl" to it }, p.blur?.let { "blur" to it }, "downsample" to "${p.downsample}",
+@@ -375,6 +386,10 @@ data class EffectDefinition(
+                 usesAudio = "audio" in uses, timeInput = timeInput, timeSelf = timeSelf,
+                 textureNames = compat?.optJSONObject("textures")?.keys()?.asSequence()?.toList().orEmpty(),
+                 elementGroups = elementGroups, mlPasses = mlPasses,
++                sceneDepth = compat?.optBoolean("sceneDepth") ?: false,
++                depthInput = compat?.optString("depthInput").orEmpty(),
++                depthNear = compat?.optDouble("depthNear", 1.0)?.toFloat() ?: 1f,
++                depthFar = compat?.optDouble("depthFar", 10000.0)?.toFloat() ?: 10000f,
+                 alsoIn = (json.optJSONArray("also") ?: JSONArray()).let { a -> List(a.length()) { a.getString(it) } }.onEach { require(it in EffectCatalog.Categories && it != category) { "$key: unknown also category $it" } },
+                 shortcuts = List(shortcuts.length()) { i ->
+                     shortcuts.getJSONObject(i).let { s ->

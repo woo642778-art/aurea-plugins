@@ -1,0 +1,562 @@
+diff --git a/android/src/test/kotlin/app/absentmotion/editor/TrackBakeTest.kt b/android/src/test/kotlin/app/absentmotion/editor/TrackBakeTest.kt
+new file mode 100644
+index 0000000..c386f45
+--- /dev/null
++++ b/android/src/test/kotlin/app/absentmotion/editor/TrackBakeTest.kt
+@@ -0,0 +1,101 @@
++package app.absentmotion.editor
++
++// Added 2026-12-27 (aurea-plugins editor, tracking batch): synthetic
++// track -> keyframe conversion checks for TrackBake.kt. The same numbers
++// are verified offline by editor/tools/track_bake_check.py in
++// aurea-plugins (no Kotlin toolchain in that environment); this test is
++// the in-tree version for CI.
++
++import app.absentmotion.model.Pt
++import org.junit.Assert.assertEquals
++import org.junit.Assert.assertNotNull
++import org.junit.Assert.assertTrue
++import org.junit.Test
++import kotlin.math.cos
++import kotlin.math.sin
++
++class TrackBakeTest {
++    private fun session(method: TrackMethod, smooth: Float = 0f) = TrackSession(
++        "t1", 1L, method, 0, 9, 1920, 1080,
++        options = TrackOptions(minConfidence = 0.6f, smoothingFrames = smooth),
++    )
++
++    @Test fun similarityMotionRecoversRotationScaleTranslation() {
++        val r = Math.toRadians(30.0)
++        val seed = listOf(Pt(100f, 100f), Pt(300f, 100f), Pt(300f, 300f), Pt(100f, 300f))
++        val moved = seed.map { p ->
++            Pt(
++                (1.5 * (p.x * cos(r) - p.y * sin(r)) + 40).toFloat(),
++                (1.5 * (p.x * sin(r) + p.y * cos(r)) - 25).toFloat(),
++            )
++        }
++        val data = TrackData(
++            session(TrackMethod.Planar),
++            listOf(TrackSample(0, 0.95f, seed), TrackSample(1, 0.95f, moved)),
++        )
++        val motion = data.similarityMotion { Affine.translate(0.0, 0.0) }
++        val s = motion.getValue(1)
++        assertEquals(30.0, s.degrees, 1e-3)
++        assertEquals(1.5, s.scale, 1e-5)
++        seed.zip(moved).forEach { (a, b) ->
++            val m = s.map(a)
++            assertEquals(b.x.toDouble(), m.x.toDouble(), 1e-2)
++            assertEquals(b.y.toDouble(), m.y.toDouble(), 1e-2)
++        }
++    }
++
++    @Test fun lowConfidenceFramesAreInterpolatedNotBaked() {
++        val data = TrackData(
++            session(TrackMethod.Point),
++            listOf(
++                TrackSample(0, 0.9f, listOf(Pt(0f, 0f))),
++                TrackSample(1, 0.2f, listOf(Pt(999f, 999f))),
++                TrackSample(2, 0.9f, listOf(Pt(20f, 10f))),
++                TrackSample(3, 0.1f, listOf(Pt(999f, 999f)), lost = true),
++            ),
++        )
++        val repaired = data.repaired()
++        assertEquals(listOf(0, 1, 2), repaired.map { it.frame })
++        assertEquals(10f, repaired[1].points[0].x, 1e-4f)
++        assertEquals(5f, repaired[1].points[0].y, 1e-4f)
++    }
++
++    @Test fun homographyMapsQuadExactly() {
++        val from = listOf(Pt(0f, 0f), Pt(100f, 0f), Pt(100f, 100f), Pt(0f, 100f))
++        val to = listOf(Pt(10f, 20f), Pt(130f, 5f), Pt(120f, 140f), Pt(0f, 110f))
++        val h = homography(from, to)
++        assertNotNull(h)
++        from.zip(to).forEach { (a, b) ->
++            val m = applyHomography(h!!, a)
++            assertEquals(b.x.toDouble(), m.x.toDouble(), 1e-3)
++            assertEquals(b.y.toDouble(), m.y.toDouble(), 1e-3)
++        }
++    }
++
++    @Test fun stabilizePathCancelsShakeAndZoomsToCover() {
++        // Pure sinusoidal shake, no intended camera move: with smoothing
++        // the fix must oppose the shake and zoom must exceed 1.
++        val samples = (0..30).map { f ->
++            TrackSample(f, 0.95f, listOf(Pt(0.01f * sin(f * 0.9f), 0.008f * cos(f * 0.7f))), rotation = 0.01f * sin(f * 0.5f))
++        }
++        val data = TrackData(session(TrackMethod.Stabilize, smooth = 6f), samples)
++        val (path, zoom) = data.stabilizePath(1080f / 1920f, 30, 0, 1000)
++        assertTrue(path.isNotEmpty())
++        assertTrue("zoom $zoom", zoom > 1f && zoom <= 1.6f)
++    }
++
++    @Test fun trackDataRoundTripsThroughXmlNode() {
++        val data = TrackData(
++            session(TrackMethod.CornerPin),
++            listOf(
++                TrackSample(0, 0.9f, listOf(Pt(1f, 2f), Pt(3f, 4f), Pt(5f, 6f), Pt(7f, 8f))),
++                TrackSample(1, 0.8f, listOf(Pt(2f, 3f), Pt(4f, 5f), Pt(6f, 7f), Pt(8f, 9f))),
++            ),
++        )
++        val back = TrackData.fromNode(data.node())
++        assertNotNull(back)
++        assertEquals(TrackMethod.CornerPin, back!!.session.method)
++        assertEquals(2, back.samples.size)
++        assertEquals(8f, back.samples[1].points[3].x, 1e-3f)
++    }
++}
+diff --git a/shared/kotlin/app/absentmotion/editor/MotionTrack.kt b/shared/kotlin/app/absentmotion/editor/MotionTrack.kt
+index c5bd562..ae17498 100644
+--- a/shared/kotlin/app/absentmotion/editor/MotionTrack.kt
++++ b/shared/kotlin/app/absentmotion/editor/MotionTrack.kt
+@@ -156,7 +156,9 @@ internal fun sourceOrder(pts: List<Long>, stamps: LongArray, maxGap: Int = MAX_F
+     return out
+ }
+ 
+-internal class TrackStep(val frame: Int, val points: List<Pt>)
++// Modified 2026-12-27 (aurea-plugins editor, tracking batch): carry the
++// weakest point confidence through to the bake layer (TrackBake.kt).
++internal class TrackStep(val frame: Int, val points: List<Pt>, val confidence: Float = 1f)
+ 
+ internal class TrackOutcome(val steps: List<TrackStep>, val lostAt: Int?, val lostPoints: List<Pt>)
+ 
+@@ -191,7 +193,7 @@ internal suspend fun trackFrames(
+                 if (result.lost) { lostPoints = points; break@run }
+                 found[p] = points
+                 done++
+-                firstFrame[p]?.let { progress(TrackStep(it, points), done.toFloat() / order.size) }
++                firstFrame[p]?.let { progress(TrackStep(it, points, result.confidences.minOrNull() ?: 1f), done.toFloat() / order.size) }
+             }
+         }
+     } finally {
+diff --git a/shared/kotlin/app/absentmotion/editor/TrackBake.kt b/shared/kotlin/app/absentmotion/editor/TrackBake.kt
+new file mode 100644
+index 0000000..b04971e
+--- /dev/null
++++ b/shared/kotlin/app/absentmotion/editor/TrackBake.kt
+@@ -0,0 +1,397 @@
++package app.absentmotion.editor
++
++// Added 2026-12-27 (aurea-plugins editor, tracking batch): TrackSession /
++// TrackData schema and keyframe baking for point, corner-pin, planar and
++// stabilize tracks on top of the existing motion/face/object trackers.
++// AbsentMotion is Apache-2.0; this file is a modification/addition under
++// the same licence. See editor/batches/tracking-3d.md in aurea-plugins.
++//
++// Coordinate rules (fixed here, adapters absorb vendor differences):
++//  - Track samples live in source-media pixels, origin top-left,
++//    +x right, +y down. Conversion to composition space happens exactly
++//    once, at bake time, through the caller-supplied Affine (normally
++//    Scene.videoToScene for the source layer at that frame).
++//  - Corner order is always TL, TR, BR, BL.
++//  - Stabilize samples are the camera path: points[0] is the accumulated
++//    translation normalised by media width, rotation is radians (the
++//    GlobalMotion.stepFrom convention already used by absent.stabilizer).
++//  - Baking writes ordinary keyframes; after baking the result no longer
++//    depends on the tracker (the After Effects workflow). Live-link and
++//    camera-solve application are reserved, see TrackApplyMode.
++
++import app.absentmotion.model.Keyframe
++import app.absentmotion.model.Layer
++import app.absentmotion.model.Pt
++import app.absentmotion.model.Scene
++import app.absentmotion.model.XmlNode
++import app.absentmotion.model.effects
++import app.absentmotion.model.formatFloats
++import app.absentmotion.model.keyframes
++import app.absentmotion.model.withEffect
++import app.absentmotion.model.withKeyframes
++import java.util.Locale
++import kotlin.math.abs
++import kotlin.math.exp
++
++enum class TrackMethod { Point, CornerPin, Planar, Face, Object, Stabilize, CameraSolve, GeoTracker }
++
++enum class TrackApplyMode {
++    /** Write keyframes to a layer/null/effect property. Implemented. */
++    Bake,
++
++    /** Effect parameters read the stored track at render time. Reserved:
++     *  needs a render-side track store; not implemented in this batch. */
++    LiveLink,
++
++    /** Create a 3D camera layer + point nulls from a camera solve.
++     *  Reserved: no solver in the base; separate large work item. */
++    CreateCamera,
++}
++
++data class TrackOptions(
++    val patchRadius: Int = 16,
++    val searchRadius: Int = 64,
++    val minConfidence: Float = 0.6f,
++    /** Gaussian path-smoothing sigma in frames; 0 disables (stabilize). */
++    val smoothingFrames: Float = 0f,
++)
++
++data class TrackSession(
++    val id: String,
++    val sourceLayerId: Long,
++    val method: TrackMethod,
++    val inFrame: Int,
++    val outFrame: Int,
++    val mediaWidth: Int,
++    val mediaHeight: Int,
++    /** Seed points in media pixels: 1-2 for Point, 4 (TL,TR,BR,BL) for
++     *  CornerPin/Planar, centre for Face/Object. */
++    val seedPoints: List<Pt> = emptyList(),
++    val options: TrackOptions = TrackOptions(),
++)
++
++/** One analysed frame. [points] is media pixels (see header rules);
++ *  [size] is the face/object box size in media pixels, 0 otherwise;
++ *  [rotation] is radians, used by Stabilize (and planar reporting);
++ *  [maskRef] is a project-cache key for mask tracks, null otherwise. */
++data class TrackSample(
++    val frame: Int,
++    val confidence: Float,
++    val points: List<Pt>,
++    val size: Float = 0f,
++    val rotation: Float = 0f,
++    val lost: Boolean = false,
++    val maskRef: String? = null,
++)
++
++/** The TrackResult schema: a session plus its per-frame samples, stored
++ *  in the project so reopening never re-analyses. (Named TrackData, not
++ *  TrackResult, because media.TrackResult already exists and the editor
++ *  test package imports it.) */
++data class TrackData(val session: TrackSession, val samples: List<TrackSample>) {
++
++    /** Samples with lost/low-confidence frames repaired by linear
++     *  interpolation between the nearest good neighbours. Leading and
++     *  trailing bad frames are dropped (no extrapolation: a baked key
++     *  there would be invented motion). Repaired samples keep the lower
++     *  neighbour confidence so the UI can still flag them. */
++    fun repaired(): List<TrackSample> {
++        val good = samples.filter { !it.lost && it.confidence >= session.options.minConfidence && it.points.isNotEmpty() }
++        if (good.size < 2) return good
++        val out = ArrayList<TrackSample>()
++        var gi = 0
++        for (s in samples) {
++            if (s.frame < good.first().frame || s.frame > good.last().frame) continue
++            while (gi + 1 < good.size && good[gi + 1].frame <= s.frame) gi++
++            val a = good[gi]
++            if (a.frame == s.frame) {
++                out += a
++                continue
++            }
++            val b = good[gi + 1]
++            val u = (s.frame - a.frame).toFloat() / (b.frame - a.frame)
++            val n = minOf(a.points.size, b.points.size)
++            out += TrackSample(
++                s.frame, minOf(a.confidence, b.confidence),
++                List(n) { i -> Pt(a.points[i].x + (b.points[i].x - a.points[i].x) * u, a.points[i].y + (b.points[i].y - a.points[i].y) * u) },
++                a.size + (b.size - a.size) * u,
++                a.rotation + (b.rotation - a.rotation) * u,
++                lost = false, maskRef = s.maskRef,
++            )
++        }
++        return out
++    }
++
++    /** Point/face/object/planar motion as similarity transforms in
++     *  composition space, relative to the first good sample, ready for
++     *  the existing Scene.withTrack bake (location/rotation/scale keys).
++     *  [toScene] maps media pixels to composition pixels per frame;
++     *  frames it cannot map are skipped. One point gives translation
++     *  only; two or more give a least-squares similarity. */
++    fun similarityMotion(toScene: (Int) -> Affine?): Map<Int, Sim> {
++        val steps = repaired()
++        val reference = steps.firstOrNull() ?: return emptyMap()
++        val refMap = toScene(reference.frame) ?: return emptyMap()
++        val from = reference.points.map(refMap::map)
++        val out = LinkedHashMap<Int, Sim>()
++        for (step in steps) {
++            val map = toScene(step.frame) ?: continue
++            val to = step.points.map(map::map)
++            out[step.frame] = similarityBetween(from, to)
++        }
++        return out
++    }
++
++    /** Corner-pin corners in composition space per frame (TL,TR,BR,BL). */
++    fun cornerPinCorners(toScene: (Int) -> Affine?): Map<Int, List<Pt>> {
++        val out = LinkedHashMap<Int, List<Pt>>()
++        for (step in repaired()) {
++            if (step.points.size < 4) continue
++            val map = toScene(step.frame) ?: continue
++            out[step.frame] = step.points.take(4).map(map::map)
++        }
++        return out
++    }
++
++    /** Planar affine (reference quad -> current quad) in composition
++     *  space per frame, for surface/mesh-warp consumers that need shear
++     *  a similarity cannot express. */
++    fun planarAffines(toScene: (Int) -> Affine?): Map<Int, Affine> {
++        val steps = repaired().filter { it.points.size >= 4 }
++        val reference = steps.firstOrNull() ?: return emptyMap()
++        val refMap = toScene(reference.frame) ?: return emptyMap()
++        val from = reference.points.take(4).map(refMap::map)
++        val out = LinkedHashMap<Int, Affine>()
++        for (step in steps) {
++            val map = toScene(step.frame) ?: continue
++            affineFit(from, step.points.take(4).map(map::map))?.let { out[step.frame] = it }
++        }
++        return out
++    }
++
++    /** Stabilize bake: inverse of the smoothed camera path plus the
++     *  smallest constant zoom that keeps the frame covered, in the same
++     *  "t,dx,dy,degrees" path format absent.stabilizer already consumes
++     *  (Stabilize.kt stabPath), so reintroduced stabilizer effects share
++     *  one render path. [aspect] is media height / width. Times are
++     *  normalised to [layerStartMs]..[layerStartMs]+[layerLengthMs]. */
++    fun stabilizePath(aspect: Float, fps: Int, layerStartMs: Int, layerLengthMs: Int): Pair<String, Float> {
++        val steps = repaired()
++        if (steps.size < 2 || layerLengthMs <= 0) return "" to 1f
++        val raw = steps.map { floatArrayOf(it.points[0].x, it.points[0].y, it.rotation) }
++        val sigma = session.options.smoothingFrames
++        val smooth = if (sigma > 0f) smoothPath(raw, sigma) else raw
++        val fixes = raw.indices.map { steadyFix(raw[it], smooth[it]) }
++        val zoom = fixes.maxOf { steadyZoom(it, aspect) }.coerceIn(1f, 1.6f)
++        val times = FloatArray(steps.size) {
++            ((steps[it].frame * 1000f / fps) - layerStartMs) / layerLengthMs
++        }
++        val kept = simplifyKeys(times, fixes, 0.0002f)
++        val path = kept.joinToString(" ") { i ->
++            String.format(Locale.US, "%.6f,%.6f,%.6f,%.5f", times[i], fixes[i][0], fixes[i][1], Math.toDegrees(fixes[i][2].toDouble()))
++        }
++        return path to zoom
++    }
++
++    fun node(): XmlNode = XmlNode(
++        "trackdata",
++        linkedMapOf(
++            "id" to session.id, "layer" to "${session.sourceLayerId}",
++            "method" to session.method.name, "in" to "${session.inFrame}", "out" to "${session.outFrame}",
++            "w" to "${session.mediaWidth}", "h" to "${session.mediaHeight}",
++            "minConf" to "${session.options.minConfidence}", "smooth" to "${session.options.smoothingFrames}",
++            "seed" to session.seedPoints.joinToString(" ") { "${it.x},${it.y}" },
++            "src" to samples.joinToString(" ") { s ->
++                val pts = s.points.joinToString(";") { p -> String.format(Locale.US, "%.3f,%.3f", p.x, p.y) }
++                String.format(Locale.US, "%d,%.4f,%.3f,%.6f,%d:%s", s.frame, s.confidence, s.size, s.rotation, if (s.lost) 1 else 0, pts)
++            },
++        ),
++    )
++
++    companion object {
++        fun fromNode(node: XmlNode): TrackData? {
++            if (node.name != "trackdata") return null
++            val method = TrackMethod.values().firstOrNull { it.name == node["method"] } ?: return null
++            fun pt(text: String): Pt? {
++                val p = text.split(',')
++                val x = p.getOrNull(0)?.toFloatOrNull() ?: return null
++                val y = p.getOrNull(1)?.toFloatOrNull() ?: return null
++                return if (x.isFinite() && y.isFinite()) Pt(x, y) else null
++            }
++            val samples = node["src"].orEmpty().split(' ').filter { it.isNotEmpty() }.mapNotNull { entry ->
++                val head = entry.substringBefore(':').split(',')
++                if (head.size < 5) return@mapNotNull null
++                val frame = head[0].toIntOrNull() ?: return@mapNotNull null
++                val conf = head[1].toFloatOrNull() ?: return@mapNotNull null
++                val points = entry.substringAfter(':', "").split(';').filter { it.isNotEmpty() }.mapNotNull(::pt)
++                TrackSample(frame, conf, points, head[2].toFloatOrNull() ?: 0f, head[3].toFloatOrNull() ?: 0f, head[4] == "1")
++            }
++            if (samples.isEmpty()) return null
++            return TrackData(
++                TrackSession(
++                    node["id"] ?: "", node["layer"]?.toLongOrNull() ?: 0L, method,
++                    node["in"]?.toIntOrNull() ?: samples.first().frame,
++                    node["out"]?.toIntOrNull() ?: samples.last().frame,
++                    node["w"]?.toIntOrNull() ?: 0, node["h"]?.toIntOrNull() ?: 0,
++                    node["seed"].orEmpty().split(' ').filter { it.isNotEmpty() }.mapNotNull(::pt),
++                    TrackOptions(
++                        minConfidence = node["minConf"]?.toFloatOrNull() ?: 0.6f,
++                        smoothingFrames = node["smooth"]?.toFloatOrNull() ?: 0f,
++                    ),
++                ),
++                samples,
++            )
++        }
++    }
++}
++
++/** Least-squares similarity (uniform scale + rotation + translation)
++ *  mapping [from] onto [to]. Generalises Sim.between (first two points)
++ *  to the 4-point corner/planar case; identical result for 1-2 points. */
++internal fun similarityBetween(from: List<Pt>, to: List<Pt>): Sim {
++    val n = minOf(from.size, to.size)
++    if (n == 0) return Sim()
++    if (n == 1) return Sim(tx = (to[0].x - from[0].x).toDouble(), ty = (to[0].y - from[0].y).toDouble())
++    var fx = 0.0; var fy = 0.0; var tx = 0.0; var ty = 0.0
++    for (i in 0 until n) { fx += from[i].x; fy += from[i].y; tx += to[i].x; ty += to[i].y }
++    fx /= n; fy /= n; tx /= n; ty /= n
++    var cross = 0.0; var dot = 0.0; var norm = 0.0
++    for (i in 0 until n) {
++        val ax = from[i].x - fx; val ay = from[i].y - fy
++        val bx = to[i].x - tx; val by = to[i].y - ty
++        cross += ax * by - ay * bx
++        dot += ax * bx + ay * by
++        norm += ax * ax + ay * ay
++    }
++    if (norm < 1e-9) return Sim(tx = tx - fx, ty = ty - fy)
++    val a = dot / norm
++    val b = cross / norm
++    return Sim(a, b, tx - (a * fx - b * fy), ty - (b * fx + a * fy))
++}
++
++/** Least-squares affine mapping [from] onto [to] (needs >= 3 points). */
++internal fun affineFit(from: List<Pt>, to: List<Pt>): Affine? {
++    val n = minOf(from.size, to.size)
++    if (n < 3) return null
++    // Normal equations for [a c tx] and [b d ty] share the Gram matrix.
++    var sxx = 0.0; var sxy = 0.0; var sx = 0.0; var syy = 0.0; var sy = 0.0
++    var rx0 = 0.0; var rx1 = 0.0; var rx2 = 0.0; var ry0 = 0.0; var ry1 = 0.0; var ry2 = 0.0
++    for (i in 0 until n) {
++        val x = from[i].x.toDouble(); val y = from[i].y.toDouble()
++        sxx += x * x; sxy += x * y; sx += x; syy += y * y; sy += y
++        rx0 += x * to[i].x; rx1 += y * to[i].x; rx2 += to[i].x
++        ry0 += x * to[i].y; ry1 += y * to[i].y; ry2 += to[i].y
++    }
++    val gram = arrayOf(
++        doubleArrayOf(sxx, sxy, sx), doubleArrayOf(sxy, syy, sy), doubleArrayOf(sx, sy, n.toDouble()),
++    )
++    val px = solveLinear(gram, doubleArrayOf(rx0, rx1, rx2)) ?: return null
++    val py = solveLinear(gram, doubleArrayOf(ry0, ry1, ry2)) ?: return null
++    return Affine(px[0], py[0], px[1], py[1], px[2], py[2])
++}
++
++/** Homography (3x3 row-major, h[8] = 1) mapping quad [from] onto quad
++ *  [to], both TL,TR,BR,BL. DLT with Gaussian elimination; null when the
++ *  quad is degenerate. This is the transform a corner-pin effect
++ *  applies; baking usually writes the four corners directly, the matrix
++ *  serves mesh-warp consumers and verification. */
++internal fun homography(from: List<Pt>, to: List<Pt>): DoubleArray? {
++    if (from.size < 4 || to.size < 4) return null
++    val a = Array(8) { DoubleArray(8) }
++    val r = DoubleArray(8)
++    for (i in 0 until 4) {
++        val x = from[i].x.toDouble(); val y = from[i].y.toDouble()
++        val u = to[i].x.toDouble(); val v = to[i].y.toDouble()
++        a[2 * i] = doubleArrayOf(x, y, 1.0, 0.0, 0.0, 0.0, -u * x, -u * y)
++        r[2 * i] = u
++        a[2 * i + 1] = doubleArrayOf(0.0, 0.0, 0.0, x, y, 1.0, -v * x, -v * y)
++        r[2 * i + 1] = v
++    }
++    val h = solveLinear(a, r) ?: return null
++    return doubleArrayOf(h[0], h[1], h[2], h[3], h[4], h[5], h[6], h[7], 1.0)
++}
++
++internal fun applyHomography(h: DoubleArray, p: Pt): Pt {
++    val w = h[6] * p.x + h[7] * p.y + h[8]
++    return Pt(((h[0] * p.x + h[1] * p.y + h[2]) / w).toFloat(), ((h[3] * p.x + h[4] * p.y + h[5]) / w).toFloat())
++}
++
++private fun solveLinear(matrix: Array<DoubleArray>, rhs: DoubleArray): DoubleArray? {
++    val n = rhs.size
++    val a = Array(n) { i -> DoubleArray(n + 1) { j -> if (j < n) matrix[i][j] else rhs[i] } }
++    for (col in 0 until n) {
++        var pivot = col
++        for (row in col + 1 until n) if (abs(a[row][col]) > abs(a[pivot][col])) pivot = row
++        if (abs(a[pivot][col]) < 1e-12) return null
++        if (pivot != col) { val t = a[col]; a[col] = a[pivot]; a[pivot] = t }
++        for (row in 0 until n) {
++            if (row == col) continue
++            val f = a[row][col] / a[col][col]
++            for (j in col..n) a[row][j] -= f * a[col][j]
++        }
++    }
++    return DoubleArray(n) { a[it][n] / a[it][it] }
++}
++
++private fun smoothPath(raw: List<FloatArray>, sigma: Float): List<FloatArray> {
++    val reach = kotlin.math.ceil(3 * sigma).toInt().coerceAtLeast(1)
++    val kernel = FloatArray(2 * reach + 1) { exp(-((it - reach) * (it - reach)) / (2 * sigma * sigma)) }
++    return raw.indices.map { i ->
++        val acc = FloatArray(3)
++        var total = 0f
++        for (k in -reach..reach) {
++            val j = (i + k).coerceIn(0, raw.size - 1)
++            val w = kernel[k + reach]
++            total += w
++            for (c in 0..2) acc[c] += w * raw[j][c]
++        }
++        FloatArray(3) { acc[it] / total }
++    }
++}
++
++/** Bake corner-pin corners into four point properties of one effect
++ *  (e.g. BCC Corner Pin Studio pinUpperLeft/... or S_WarpCornerPin
++ *  cornerTL/...; caller passes the original property names in
++ *  TL,TR,BR,BL order). Existing keys outside the baked range survive,
++ *  mirroring Scene.withTrack. */
++internal fun Scene.withCornerPinTrack(
++    layerId: Long, effectIndex: Int, propertyNames: List<String>, corners: Map<Int, List<Pt>>,
++): Scene {
++    require(propertyNames.size == 4) { "corner pin needs four properties" }
++    val target = layer(layerId) ?: return this
++    if (effectIndex !in target.effects.indices) return this
++    val length = (target.endTime - target.startTime).coerceAtLeast(1)
++    val frames = corners.keys.sorted().filter { frameStart(it) in target.startTime..target.endTime }
++    if (frames.isEmpty()) return this
++    val times = FloatArray(frames.size) { (frameStart(frames[it]) - target.startTime).toFloat() / length }
++    val snap = 250f / fps / length
++    return update(layerId) { layer ->
++        layer.withEffect(effectIndex) { effect ->
++            var next = effect
++            for (corner in 0..3) {
++                val values = frames.map { f -> corners.getValue(f)[corner].let { floatArrayOf(it.x, it.y) } }
++                val kept = simplifyKeys(times, values, LOCATION_TOLERANCE)
++                val name = propertyNames[corner]
++                val old = next.effectProperty(name)
++                val property = old ?: XmlNode("property", mapOf("name" to name, "type" to "vec2"))
++                val outside = property.keyframes.filter { it.t < times.first() - snap || it.t > times.last() + snap }
++                val keys = outside + kept.map { Keyframe(times[it], formatFloats(values[it])) }
++                val updated = property.withKeyframes(keys)
++                next = next.copy(
++                    children = if (old == null) next.children + updated
++                    else next.children.map { if (it === old) updated else it },
++                )
++            }
++            next
++        }
++    }
++}
++
++private fun XmlNode.effectProperty(name: String): XmlNode? =
++    children.firstOrNull { it.name == "property" && it["name"] == name }
++
++/** Adapt the existing point-tracker run (1-4 points; the native tracker
++ *  already supports four, the current UI seeds one or two) into the
++ *  stored schema. A four-point run is a corner-pin/planar track. */
++internal fun trackData(session: TrackSession, steps: List<TrackStep>): TrackData =
++    TrackData(session, steps.map { TrackSample(it.frame, it.confidence, it.points) })
+diff --git a/shared/kotlin/app/absentmotion/media/MotionTracker.kt b/shared/kotlin/app/absentmotion/media/MotionTracker.kt
+index 6f33022..8e69d7a 100644
+--- a/shared/kotlin/app/absentmotion/media/MotionTracker.kt
++++ b/shared/kotlin/app/absentmotion/media/MotionTracker.kt
+@@ -3,7 +3,10 @@ package app.absentmotion.media
+ import app.absentmotion.model.Pt
+ import java.io.Closeable
+ 
+-internal class TrackResult(val points: List<Pt>, val lost: Boolean)
++// Modified 2026-12-27 (aurea-plugins editor, tracking batch): expose the
++// per-point confidence the native tracker already computes (it was
++// dropped here), so bake/UI can flag and repair low-confidence frames.
++internal class TrackResult(val points: List<Pt>, val lost: Boolean, val confidences: List<Float> = emptyList())
+ 
+ internal interface PointTracker : Closeable {
+     fun track(luma: LumaFrame): TrackResult
+@@ -17,7 +20,10 @@ internal class MotionTracker(start: List<Pt>) : PointTracker {
+     @Synchronized override fun track(luma: LumaFrame): TrackResult {
+         check(handle != 0L) { "The tracker is closed" }
+         val found = nativeTrack(handle, luma.pixels, luma.width, luma.height, out)
+-        return TrackResult(List(count) { Pt(out[3 * it].toFloat(), out[3 * it + 1].toFloat()) }, !found)
++        return TrackResult(
++            List(count) { Pt(out[3 * it].toFloat(), out[3 * it + 1].toFloat()) }, !found,
++            List(count) { out[3 * it + 2].toFloat() },
++        )
+     }
+ 
+     @Synchronized override fun close() {

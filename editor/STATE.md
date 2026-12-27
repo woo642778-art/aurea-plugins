@@ -30,10 +30,8 @@ IPA(macOS CI unsigned, 서명은 사이드로딩 기본)를 만든다.
 
 ## 진행 중 / 검증 대기
 
-- [ ] 호스트 그래프 오프라인 실행 검증 (`editor/tools/host_graph_check.mjs`,
-      대표 5개 CanvasKit 렌더) — 결과 `editor/render/host-graph-results.json`
-- [ ] SkSL 컴파일 실패 5개 변환기 수정 (flowers-bloom, mazefx, tao,
-      3d-composite, superluminal-stardust)
+- [x] 호스트 그래프 오프라인 실행 검증 (대표 5개 + 배치별 렌더)
+- [x] SkSL 컴파일 실패 5개 변환기 수정 (전수 3,707/3,707 패스)
 - [ ] CI 첫 실행 결과 확인 (푸시 후)
 - [ ] C++/Kotlin 실제 컴파일 검증 (CI가 담당, 로컬 환경 불가)
 
@@ -66,10 +64,25 @@ IPA(macOS CI unsigned, 서명은 사이드로딩 기본)를 만든다.
          검증, Halo/Rays/Bloom 29개 렌더, Kotlin/C++ 컴파일 검증.
        - 다음 배치 준비 인벤토리 완료: `editor/batches/next-batches.md`
          (AI 59, 트래킹 30, 3D 15, 시간 125 판정·설계 입력).
-2. [ ] AI 계열 재도입 (제거했던 Topaz/Roto/깊이/얼굴): Core ML 공개 모델
-3. [ ] 트래킹·안정화 (제거했던 30개): 자체 트래커 연동
-4. [ ] 3D (shader3d 15개): glTF 임포트, 라이트/카메라/깊이 입력
-5. [ ] 시간 방향 (히스토리 125개): 결정적 frame(-1) 재렌더, 앞 프레임
+2. [ ] AI 계열 재도입: 인터페이스 완료(2026-12-27) — ML 패스 패치
+       0004(비동기 캐시·타일링·폴백), 모델 매니페스트(라이선스 확인
+       12개, 가중치 미동봉), 59개 매핑(ML 패스 46개·60패스, 셰이더만
+       13개), 재도입 22개 변환본 복원(카탈로그 2,557개). 실추론은
+       프레임 리드백+백엔드 등록(ncnn) 잔여. `editor/batches/ai.md`.
+3. [ ] 트래킹·안정화: 인터페이스 완료(2026-12-27) — 패치 0005
+       (TrackSession/TrackData, 신뢰도 노출, 코너핀/플래너/안정화
+       베이크, 수치 테스트 14/14). 30개 중 A등급 13개 바로 가능,
+       카메라 솔브 3+GeoTracker는 C 후순위. UI 잔여.
+       `editor/batches/tracking-3d.md`.
+4. [ ] 3D: 바인딩 완료(2026-12-27) — 패치 0006(카메라/라이트/널
+       슬롯 8 uniform, 깊이 R32F 계약), shader3d 15개 SkSL 49/49,
+       직접 바인딩 14개+Element. Element 씬 패스 렌더러·PBR·
+       진짜 R32F 생산자 잔여. `editor/batches/tracking-3d.md`.
+5. [ ] 시간 방향: 캐시 인터페이스 완료(2026-12-27) — timeAccess
+       선언 125개(declared 90/conservative 35, 상태 시뮬레이션 6개
+       배치 6 분리), 패치 0003 결정적 재렌더+피드백 체크포인트,
+       대표 5개 순차 vs 스크럽 픽셀 완전 일치. 다중 자식 재배선·
+       비디오 과거 프레임 잔여. `editor/batches/time-cache.md`.
 6. [ ] 파티클/컴퓨트 (Newton 외): Metal compute, 상태 버퍼
 7. [ ] 도구류 panel 446개: 패널 API 어댑터 구현
 8. [ ] audio 115개: DSP 그래프, 스펙트럼 데이터 공급

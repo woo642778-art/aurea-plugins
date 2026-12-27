@@ -1,0 +1,502 @@
+diff --git a/shared/cpp/effects.cpp b/shared/cpp/effects.cpp
+index bd4ed60..bb1b31c 100644
+--- a/shared/cpp/effects.cpp
++++ b/shared/cpp/effects.cpp
+@@ -615,6 +615,37 @@ float Value(const LayerEffect& e, const std::map<std::string, Anim>* defaults, c
+     return fallback;
+ }
+ 
++// Batch 5 (time direction): hash of everything a history entry depends
++// on at a given frame -- the chain prefix up to and including effect
++// `upto` (ids, hidden flags, property values at local time t, text
++// picks such as layer inputs) plus layer span and render area. A user
++// edit changes the hash and misses the cache; keyframed animation
++// hashes identically when recomputed for the same frame, which is what
++// lets a checkpoint entry be validated before reuse. Source media
++// identity is not hashed (forgetHeld covers project changes).
++uint64_t TimeParamHash(const Layer& layer, int upto, float t, const SkRect& area) {
++    uint64_t h = 1469598103934665603ull;
++    const auto mix = [&](uint64_t v) { h ^= v; h *= 1099511628211ull; };
++    const auto text = [&](const std::string& s) { for (char c : s) mix((uint64_t)(unsigned char)c); mix(0xff); };
++    const auto real = [&](float v) { uint32_t bits; std::memcpy(&bits, &v, 4); mix(bits); };
++    mix((uint64_t)(int64_t)layer.startTime);
++    mix((uint64_t)(int64_t)layer.endTime);
++    mix((uint64_t)(int64_t)std::lround(area.width()));
++    mix((uint64_t)(int64_t)std::lround(area.height()));
++    const int end = std::min(upto + 1, (int)layer.effects.size());
++    for (int i = 0; i < end; i++) {
++        const LayerEffect& e = layer.effects[i];
++        text(e.id);
++        mix(e.hidden ? 1 : 0);
++        for (const Property& p : e.props) {
++            text(p.name);
++            text(p.text);
++            for (int c = 0; c < 4; c++) real(p.anim.get(c, t, 0));
++        }
++    }
++    return h;
++}
++
+ const int kGlowCells = 24;
+ const float kGlowReach = 0.345f;
+ const float kEdgeSpread = 0.042f;
+@@ -1923,6 +1954,23 @@ std::string EffectRuntime::load(const std::string& xml) {
+     d.compat = root->attr("compat") && std::string(root->attr("compat")) == "true";
+     if (const char* margin = root->attr("margin")) d.margin = std::clamp(std::strtof(margin, nullptr), 0.0f, 8192.0f);
+     d.history = root->attr("history") && std::string(root->attr("history")) == "true";
++    // Batch 5: declared time-access offsets ("-1,1"), see time-cache.md.
++    for (const auto& [attr, offsets] : {std::pair{"timeInput", &d.timeInput}, std::pair{"timeSelf", &d.timeSelf}}) {
++        if (const char* list = root->attr(attr)) {
++            std::string rest = list;
++            for (size_t at = 0; at <= rest.size();) {
++                const size_t comma = rest.find(',', at);
++                const std::string item = rest.substr(at, comma == std::string::npos ? comma : comma - at);
++                if (!item.empty()) {
++                    const int offset = std::atoi(item.c_str());
++                    if (offset != 0 && offset >= -240 && offset <= 240) offsets->push_back(offset);
++                }
++                if (comma == std::string::npos) break;
++                at = comma + 1;
++            }
++        }
++    }
++    if (!d.timeInput.empty() || !d.timeSelf.empty()) d.history = true;
+     d.audio = root->attr("audio") && std::string(root->attr("audio")) == "true";
+     if (const char* textures = root->attr("textures")) {
+         std::string list = textures;
+@@ -2198,6 +2246,8 @@ void EffectRuntime::forgetHeld(bool caches) {
+         fHeld.clear();
+     }
+     fHistory.clear();
++    fTimeCache.clear();
++    fTimeOrder.clear();
+     if (!caches) return;
+     {
+         std::lock_guard<std::mutex> lock(PaletteLock());
+@@ -2651,6 +2701,11 @@ sk_sp<SkImageFilter> EffectRuntime::chain(const Scene& scene, const Layer& layer
+             const auto fill = [&](SkRuntimeShaderBuilder& b, float s) { fillCommon(b, s); };
+             if (!d->passes.empty() || !d->images.empty() || !d->repeat.empty() || !d->when.empty()) {
+                 flushColor();
++                // Batch 5 time-cache state for this effect, filled below.
++                bool timeHistory = false, timeStopAfter = false;
++                int64_t timeFrame = 0;
++                uint64_t timeHash = 0;
++                std::function<void(int, int64_t, uint64_t, const sk_sp<SkImageFilter>&)> timeStore;
+                 std::map<std::string, sk_sp<SkImageFilter>> externals;
+                 SkRect graphBounds = bounds;
+                 if (d->compat) {
+@@ -2677,16 +2732,120 @@ sk_sp<SkImageFilter> EffectRuntime::chain(const Scene& scene, const Layer& layer
+                     for (const std::string& texture : d->textureNames)
+                         if (!d->images.count(texture)) externals[texture] = BlankFilter();
+                     if (d->history) {
+-                        const auto key = std::make_tuple(layer.id, (int)k);
+-                        const auto held = fHistory.find(key);
+-                        externals["aurea_history"] = held != fHistory.end() && held->second ? held->second : f;
++                        // Deterministic time cache (batch 5, time-cache.md).
++                        // Sequential rendering hits the previous frame's
++                        // entry; a scrub jump re-renders the missing frame
++                        // (input: chain prefix only via the stop below;
++                        // self output: sequentially from the nearest valid
++                        // checkpoint, checkpoints evicted last). Without a
++                        // past source (video layers) this falls back to the
++                        // legacy sequential held input.
++                        const int fps = scene.fps > 0 ? scene.fps : 30;
++                        const int64_t frame = std::llround((timeMs - layer.startTime) * fps / 1000.0);
++                        const int64_t endFrame = layer.endTime > layer.startTime
++                            ? std::llround((layer.endTime - layer.startTime) * fps / 1000.0) : frame;
++                        const auto frameMs = [&](int64_t n) { return layer.startTime + n * 1000.0 / fps; };
++                        const auto hashAt = [&](int64_t n) {
++                            return TimeParamHash(layer, (int)k, layer.localTime(frameMs(n)), area);
++                        };
++                        timeHistory = true;
++                        timeFrame = frame;
++                        timeHash = hashAt(frame);
++                        // Chain input may be implicit (null = source); the
++                        // cache needs an explicit filter, so record the
++                        // body at this frame in that case.
++                        sk_sp<SkImageFilter> inputFilter = f;
++                        if (!inputFilter && fSourceFilter) inputFilter = fSourceFilter(frameMs(frame));
++                        timeStore = [&](int kind, int64_t at, uint64_t hash, const sk_sp<SkImageFilter>& value) {
++                            if (!value) return;
++                            const TimeKey key{layer.id, (int)k, at, hash, kind};
++                            if (!fTimeCache.count(key)) fTimeOrder.push_back(key);
++                            fTimeCache[key] = value;
++                            while (fTimeCache.size() > 1024) {
++                                auto it = std::find_if(fTimeOrder.begin(), fTimeOrder.end(),
++                                                       [](const TimeKey& x) { return std::get<2>(x) % 30 != 0; });
++                                if (it == fTimeOrder.end()) it = fTimeOrder.begin();
++                                fTimeCache.erase(*it);
++                                fTimeOrder.erase(it);
++                            }
++                        };
++                        timeStore(0, frame, timeHash, inputFilter);
++                        const bool stopHere = fTimeStop.active && fTimeStop.layer == layer.id &&
++                                              fTimeStop.effect == (int)k && fTimeStop.frame == frame;
++                        if (stopHere && fTimeStop.mode == 0) break;  // input populated; prefix only
++                        timeStopAfter = stopHere && fTimeStop.mode == 1;
++                        const auto resolve = [&](int kind, int64_t target) -> sk_sp<SkImageFilter> {
++                            if (target < 0) return inputFilter;  // before layer start: first-frame semantics
++                            target = std::min(target, endFrame);
++                            const auto lookup = [&]() -> sk_sp<SkImageFilter> {
++                                const auto it = fTimeCache.find(TimeKey{layer.id, (int)k, target, hashAt(target), kind});
++                                return it == fTimeCache.end() ? nullptr : it->second;
++                            };
++                            if (const auto hit = lookup()) return hit;
++                            if (!fTimeRender || fTimeDepth >= 4) return nullptr;
++                            const TimeStop saved = fTimeStop;
++                            if (kind == 0) {
++                                fTimeStop = {true, layer.id, (int)k, target, 0};
++                                fTimeRender(frameMs(target));
++                            } else {
++                                // Feedback: sequential from the nearest entry
++                                // whose hash still validates (an edit
++                                // invalidates it; animation rehashes equal).
++                                int64_t from = 0;
++                                for (auto it = fTimeCache.lower_bound(TimeKey{layer.id, (int)k, 0, 0, 0});
++                                     it != fTimeCache.end(); ++it) {
++                                    const auto& [lid, ei, fr, hh, kd] = it->first;
++                                    if (lid != layer.id || ei != (int)k || fr >= target) break;
++                                    if (kd == 1 && hh == hashAt(fr)) from = fr + 1;
++                                }
++                                // Cap one request's re-render span; beyond it
++                                // feedback restarts at the cap (documented
++                                // approximation, time-cache.md).
++                                if (target - from > 900) from = target - 900;
++                                for (int64_t n = from; n <= target; n++) {
++                                    fTimeStop = {true, layer.id, (int)k, n, 1};
++                                    fTimeRender(frameMs(n));
++                                }
++                            }
++                            fTimeStop = saved;
++                            return lookup();
++                        };
++                        const auto declared = [](const std::vector<int>& v, int offset) {
++                            return std::find(v.begin(), v.end(), offset) != v.end();
++                        };
++                        int primaryKind = 0, primaryOffset = -1;
++                        if (declared(d->timeSelf, -1)) primaryKind = 1;
++                        else if (!declared(d->timeInput, -1) && !d->timeInput.empty()) primaryOffset = d->timeInput.front();
++                        const auto bound = resolve(primaryKind, frame + primaryOffset);
++                        const auto heldKey = std::make_tuple(layer.id, (int)k);
++                        const auto held = fHistory.find(heldKey);
++                        externals["aurea_history"] = bound ? bound
++                            : held != fHistory.end() && held->second ? held->second : inputFilter;
+                         if (fHistory.size() > 256) fHistory.clear();
+-                        fHistory[key] = f;
++                        fHistory[heldKey] = inputFilter;
++                        // Cache-warm other declared offsets (nearest 8) so
++                        // they are deterministically available; shaders
++                        // still sample only aurea_history today.
++                        if (fTimeDepth == 0) {
++                            std::vector<std::pair<int, int>> warm;
++                            for (int offset : d->timeInput)
++                                if (primaryKind != 0 || offset != primaryOffset) warm.emplace_back(0, offset);
++                            for (int offset : d->timeSelf)
++                                if (primaryKind != 1 || offset != primaryOffset) warm.emplace_back(1, offset);
++                            std::sort(warm.begin(), warm.end(),
++                                      [](const auto& a, const auto& b) { return std::abs(a.second) < std::abs(b.second); });
++                            for (size_t i = 0; i < warm.size() && i < 8; i++)
++                                if (frame + warm[i].second >= 0) resolve(warm[i].first, frame + warm[i].second);
++                        }
+                     }
+                 }
+                 f = staged(*d, e, t, f, (int)k <= lastWrap ? wrapReach : reach, graphBounds, fill, externals);
+                 f = SkImageFilters::Crop(kept(k), f);
+                 any = true;
++                if (timeHistory && timeStore) {
++                    timeStore(1, timeFrame, timeHash, f);  // self output entry
++                    if (timeStopAfter) break;  // populate render done
++                }
+                 continue;
+             }
+             const bool cells = KeepsEdges(e.id) && area.width() > 2 && area.height() > 2;
+@@ -2882,7 +3041,8 @@ sk_sp<SkImageFilter> EffectRuntime::chain(const Scene& scene, const Layer& layer
+ bool EffectRuntime::draw(SkCanvas* canvas, const Scene& scene, const Layer& layer, double timeMs, const SkRect& area, const SkMatrix& placed,
+                          const std::function<void(SkCanvas*)>& source, const std::function<void(SkCanvas*)>& below, const Grab& grab,
+                          const Upload& upload, float sourceInset, const std::function<void(SkCanvas*)>& over,
+-                         const std::function<std::function<void(SkCanvas*)>(int64_t)>& renderLayer) const {
++                         const std::function<std::function<void(SkCanvas*)>(int64_t)>& renderLayer,
++                         const std::function<std::function<void(SkCanvas*)>(double)>& sourceAt) const {
+     struct Keep {
+         Upload upload = tUpload;
+         float pixel = tPixel, scale = tEffectScale, zoom = tZoom;
+@@ -2976,7 +3136,7 @@ bool EffectRuntime::draw(SkCanvas* canvas, const Scene& scene, const Layer& laye
+         canvas->scale(1 / z, 1 / z);
+         (z > 1 ? tZoomNext : tOuter) = z;
+         const bool done = draw(canvas, scene, layer, timeMs, resized.mapRect(area), resized * placed, up(source, texture), up(below, resized),
+-                               grab, upload, inset, up(over, resized), renderLayer);
++                               grab, upload, inset, up(over, resized), renderLayer, sourceAt);
+         canvas->restore();
+         return done;
+     }
+@@ -3073,6 +3233,41 @@ bool EffectRuntime::draw(SkCanvas* canvas, const Scene& scene, const Layer& laye
+         std::function<sk_sp<SkImageFilter>(int64_t)> previous;
+         ~LayerFilterScope() { self->fLayerFilter = previous; }
+     } layerFilterScope{this, previousLayerFilter};
++    // Batch 5: deterministic re-render plumbing. fTimeRender re-enters
++    // draw() at another time into a discarded picture; the time-cache
++    // entries chain() stores during that pass are the result. The past
++    // source comes from sourceAt (layer body alone at that time); below/
++    // over are the current frame's, so backdrop/lift paths approximate.
++    // Empty sourceAt (video layers) leaves both empty and history keeps
++    // the sequential-cache fallback in chain().
++    const auto previousTimeRender = fTimeRender;
++    const auto previousSourceFilter = fSourceFilter;
++    if (sourceAt) {
++        fSourceFilter = [this, &record, sourceAt](double atMs) -> sk_sp<SkImageFilter> {
++            const auto paint = sourceAt(atMs);
++            return paint ? record(paint) : nullptr;
++        };
++        fTimeRender = [this, &scene, &layer, area, placed, below, grab, upload, sourceInset, over, renderLayer, sourceAt](double atMs) {
++            const auto paint = sourceAt(atMs);
++            if (!paint) return;
++            SkPictureRecorder recorder;
++            const SkRect box = area.isEmpty() ? SkRect::MakeWH((float)scene.width, (float)scene.height) : area;
++            SkCanvas* c = recorder.beginRecording(box);
++            fTimeDepth++;
++            draw(c, scene, layer, atMs, area, placed, paint, below, grab, upload, sourceInset, over, renderLayer, sourceAt);
++            fTimeDepth--;
++            recorder.finishRecordingAsPicture();
++        };
++    } else {
++        fSourceFilter = nullptr;
++        fTimeRender = nullptr;
++    }
++    struct TimeRenderScope {
++        const EffectRuntime* self;
++        std::function<void(double)> previousRender;
++        std::function<sk_sp<SkImageFilter>(double)> previousFilter;
++        ~TimeRenderScope() { self->fTimeRender = previousRender; self->fSourceFilter = previousFilter; }
++    } timeRenderScope{this, previousTimeRender, previousSourceFilter};
+     const auto pieces = [&](const LayerEffect& e) {
+         if (e.hidden || !pieces3d::IsEffect(e.id) || !(at.width() > 0 && at.height() > 0)) return false;
+         if (e.id != "absent.fracture3d") return true;
+diff --git a/shared/cpp/effects.h b/shared/cpp/effects.h
+index 4d1e220..08e6236 100644
+--- a/shared/cpp/effects.h
++++ b/shared/cpp/effects.h
+@@ -1,13 +1,17 @@
+ #pragma once
+ 
+ // Modified 2026-12-27 (aurea-plugins editor host extension): compat pass graph,
+-// layer inputs, history cache. See docs in aurea-plugins editor/.
++// layer inputs, history cache. Batch 5 (time direction) adds the deterministic
++// time cache: declared timeAccess offsets, (layer, effect, frame, parameter
++// hash) keys, frame(-1) re-render and feedback checkpoints. See
++// editor/batches/time-cache.md in aurea-plugins. Apache-2.0; NOTICE preserved.
+ 
+ #include "scene.h"
+ #include "include/core/SkMatrix.h"
+ #include "include/core/SkRect.h"
+ #include "include/effects/SkRuntimeEffect.h"
+ #include <cstdint>
++#include <deque>
+ #include <functional>
+ #include <map>
+ #include <memory>
+@@ -42,7 +46,8 @@ public:
+     bool draw(SkCanvas* canvas, const Scene& scene, const Layer& layer, double timeMs, const SkRect& area, const SkMatrix& placed,
+               const std::function<void(SkCanvas*)>& source, const std::function<void(SkCanvas*)>& below, const Grab& grab = nullptr,
+               const Upload& upload = nullptr, float sourceInset = 0, const std::function<void(SkCanvas*)>& over = nullptr,
+-              const std::function<std::function<void(SkCanvas*)>(int64_t)>& renderLayer = nullptr) const;
++              const std::function<std::function<void(SkCanvas*)>(int64_t)>& renderLayer = nullptr,
++              const std::function<std::function<void(SkCanvas*)>(double)>& sourceAt = nullptr) const;
+     void forgetHeld(bool caches = false);
+ 
+ private:
+@@ -88,6 +93,11 @@ private:
+         bool compat = false;
+         float margin = 0;
+         bool history = false;
++        // Declared time access (batch 5): frame offsets of this effect's
++        // input / own output the host must supply deterministically.
++        // Empty with history=true means the legacy default input [-1].
++        std::vector<int> timeInput;
++        std::vector<int> timeSelf;
+         bool audio = false;
+         std::vector<std::string> layerInputs;
+         std::vector<std::string> textureNames;
+@@ -105,7 +115,8 @@ private:
+                                int before = -1, int from = -1, const SkRect* window = nullptr, float sourceInset = 0,
+                                const std::vector<SkRect>* stepCrops = nullptr, const std::vector<float>* stepRadii = nullptr, float sourceScale = 1) const;
+     sk_sp<SkImageFilter> staged(const Definition& d, const LayerEffect& e, float t, sk_sp<SkImageFilter> f, float radius, const SkRect& bounds,
+-                                const std::function<void(SkRuntimeShaderBuilder&, float)>& fill) const;
++                                const std::function<void(SkRuntimeShaderBuilder&, float)>& fill,
++                                const std::map<std::string, sk_sp<SkImageFilter>>& externals) const;
+     bool reaches(const Layer& layer) const;
+     sk_sp<SkImage> held(SkCanvas* canvas, const Scene& scene, const Layer& layer, double timeMs, const SkRect& bounds, SkIRect* taken,
+                         SkIRect* subset, SkMatrix* fromDevice) const;
+@@ -114,6 +125,27 @@ private:
+     // history effects. Sequential rendering approximates frame(-1); see
+     // HOST_EXTENSION.md for the exact semantics and limits.
+     mutable std::map<std::tuple<int64_t, int>, sk_sp<SkImageFilter>> fHistory;
++    // Deterministic time cache (batch 5). Key: (layer id, effect index,
++    // frame, parameter hash, kind) with kind 0 = effect input at that
++    // frame, 1 = effect output at that frame. Sequential rendering hits
++    // the previous frame's entry; a scrub jump re-renders the missing
++    // frame (input: chain prefix only; self output: sequentially from
++    // the nearest checkpoint, frame % 30 == 0 entries evicted last).
++    using TimeKey = std::tuple<int64_t, int, int64_t, uint64_t, int>;
++    mutable std::map<TimeKey, sk_sp<SkImageFilter>> fTimeCache;
++    mutable std::deque<TimeKey> fTimeOrder;
++    // Set for the duration of draw(): re-render this layer at a time
++    // (picture discarded; cache entries are the side effect), and record
++    // the layer body alone at a time as a filter. Empty when the host
++    // cannot supply a past source (e.g. video layers today).
++    mutable std::function<void(double)> fTimeRender;
++    mutable std::function<sk_sp<SkImageFilter>(double)> fSourceFilter;
++    mutable int fTimeDepth = 0;
++    // Populate-render stop: chain() stores the requested entry for
++    // (layer, effect, frame) and stops; mode 0 = input only (prefix),
++    // mode 1 = through the effect (its output).
++    struct TimeStop { bool active = false; int64_t layer = 0; int effect = -1; int64_t frame = 0; int mode = 0; };
++    mutable TimeStop fTimeStop;
+     // Set for the duration of draw(): picked layer id -> recorded filter.
+     mutable std::function<sk_sp<SkImageFilter>(int64_t)> fLayerFilter;
+     mutable std::mutex fHeldLock;
+diff --git a/shared/cpp/engine.cpp b/shared/cpp/engine.cpp
+index 5959973..d25e6ed 100644
+--- a/shared/cpp/engine.cpp
++++ b/shared/cpp/engine.cpp
+@@ -308,14 +308,16 @@ private:
+         fx.upload = [this](const sk_sp<SkImage>& image, bool mipmapped) { return this->upload(image, mipmapped); };
+         fx.past = [this](const std::string& uri, int64_t id, int copy, float gain) { return fTrails.at(uri, id, copy, gain); };
+         fx.slice = [this](const std::string& uri, int64_t id, int slice, int slices) { return fTrails.slice(uri, id, slice, slices); };
+-        // Modified 2026-12-27 (aurea-plugins editor host extension): forward renderLayer.
++        // Modified 2026-12-27 (aurea-plugins editor host extension): forward
++        // renderLayer; batch 5 also forwards sourceAt (past-time body paint).
+         fx.draw = [this](SkCanvas* canvas, const Scene& scene, const Layer& layer, double time, const SkRect& area, const SkMatrix& placed,
+                          const std::function<void(SkCanvas*)>& source, const std::function<void(SkCanvas*)>& below, const std::function<void(SkCanvas*)>& over,
+-                         const std::function<std::function<void(SkCanvas*)>(int64_t)>& renderLayer) {
++                         const std::function<std::function<void(SkCanvas*)>(int64_t)>& renderLayer,
++                         const std::function<std::function<void(SkCanvas*)>(double)>& sourceAt) {
+             return fEffects.draw(canvas, scene, layer, time, area, placed, source, below,
+                                  [this](int w, int h, const std::function<void(SkCanvas*)>& paint, std::vector<uint8_t>* rgba) {
+                                      return this->grab(w, h, paint, rgba);
+-                                 }, [this](const sk_sp<SkImage>& image) { return this->upload(image, false); }, 0, over, renderLayer);
++                                 }, [this](const sk_sp<SkImage>& image) { return this->upload(image, false); }, 0, over, renderLayer, sourceAt);
+         };
+         return fx;
+     }
+diff --git a/shared/cpp/scene.h b/shared/cpp/scene.h
+index 61b8058..a500c37 100644
+--- a/shared/cpp/scene.h
++++ b/shared/cpp/scene.h
+@@ -458,9 +458,13 @@ struct LayerEffects {
+     // Modified 2026-12-27 (aurea-plugins editor host extension): draw gains a
+     // renderLayer callback (layer id -> paint callback) for compat
+     // layerImage inputs. Empty callback = layer not found / cycle.
++    // Batch 5 adds sourceAt (timeMs -> paint callback for the layer body
++    // alone at that time, no effects) for deterministic frame(-1)
++    // re-render; empty result = past source unavailable (video layers).
+     std::function<bool(SkCanvas*, const Scene&, const Layer&, double, const SkRect&, const SkMatrix&, const std::function<void(SkCanvas*)>&,
+                        const std::function<void(SkCanvas*)>&, const std::function<void(SkCanvas*)>&,
+-                       const std::function<std::function<void(SkCanvas*)>(int64_t)>&)> draw;
++                       const std::function<std::function<void(SkCanvas*)>(int64_t)>&,
++                       const std::function<std::function<void(SkCanvas*)>(double)>&)> draw;
+     std::function<bool(const Layer&, float, float)> steady;
+     std::function<sk_sp<SkImage>(const sk_sp<SkImage>&, bool)> upload;
+     std::function<sk_sp<SkImage>(const std::string&, int64_t, int, float)> past;
+diff --git a/shared/cpp/styles.cpp b/shared/cpp/styles.cpp
+index 16f9ac5..ed0f51a 100644
+--- a/shared/cpp/styles.cpp
++++ b/shared/cpp/styles.cpp
+@@ -584,6 +584,10 @@ void DrawGroupBorders(SkCanvas* canvas, const Layer& l, float t, bool pixelEdged
+ }
+ 
+ thread_local const LayerEffects* gEffects = nullptr;
++// Modified 2026-12-27 (aurea-plugins editor, batch 5): layers currently
++// being painted body-only (no effects) for deterministic frame(-1)
++// re-render via the sourceAt callback below.
++thread_local std::vector<int64_t> gBodyOnlyLayers;
+ thread_local const Scene* gScene = nullptr;
+ thread_local bool gWorld = false;
+ thread_local int gGroupDepth = 0;
+@@ -1305,7 +1309,8 @@ void DrawContent(SkCanvas* canvas, const std::vector<Layer>& siblings, const Lay
+     const SkPath path = BodyPath(l, t);
+     Drawn drawn;
+     const SkPath scenePath = path.makeTransform(m);
+-    const bool effects = EffectsApply(siblings, l);
++    const bool effects = EffectsApply(siblings, l) &&
++        std::find(gBodyOnlyLayers.begin(), gBodyOnlyLayers.end(), l.id) == gBodyOnlyLayers.end();
+     const bool pixelEdged = decorate && EdgedByPixels(siblings, l, pictures);
+     const bool bordered = decorate && std::any_of(l.borders.begin(), l.borders.end(), [&](const Edge& e) { return ShaderBorder(l, e, t, pixelEdged); });
+     const bool early = pixelEdged && bordered && SeesPrevious(siblings, l) && !gEffects->lifted(l);
+@@ -1517,7 +1522,24 @@ void DrawContent(SkCanvas* canvas, const std::vector<Layer>& siblings, const Lay
+             renderingLayers.pop_back();
+         };
+     };
+-    if (!effects || !gEffects->draw(canvas, *gScene, l, timeMs, effectArea, effectMatrix, picture, below, over, renderLayer)) picture(canvas);
++    // Batch 5: sourceAt paints this layer's body alone (no effects, no
++    // decoration, single copy) at another time, so the effect runtime can
++    // deterministically re-render frame(-1) after a scrub jump. Video /
++    // media layers return empty: the past media frame is not available to
++    // this callback today (the Trails past-frame plan is registered only
++    // for native echo/feedback), so history there keeps the sequential
++    // cache semantics. Alpha is 1, matching the effects path above where
++    // layer opacity is applied outside DrawContent.
++    const std::function<std::function<void(SkCanvas*)>(double)> sourceAt =
++        [&](double atMs) -> std::function<void(SkCanvas*)> {
++        if (l.video || !l.mediaUri.empty()) return nullptr;
++        return [&, atMs](SkCanvas* c) {
++            gBodyOnlyLayers.push_back(l.id);
++            DrawContent(c, siblings, l, atMs, 1, false, pictures, nullptr);
++            gBodyOnlyLayers.pop_back();
++        };
++    };
++    if (!effects || !gEffects->draw(canvas, *gScene, l, timeMs, effectArea, effectMatrix, picture, below, over, renderLayer, sourceAt)) picture(canvas);
+     if (onPlane) {
+         gGroupDepth--;
+         canvas->restore();
+diff --git a/shared/kotlin/app/absentmotion/effects/EffectDefinition.kt b/shared/kotlin/app/absentmotion/effects/EffectDefinition.kt
+index d34d662..84f27e0 100644
+--- a/shared/kotlin/app/absentmotion/effects/EffectDefinition.kt
++++ b/shared/kotlin/app/absentmotion/effects/EffectDefinition.kt
+@@ -160,6 +160,12 @@ data class EffectDefinition(
+     val usesAudio: Boolean = false,
+     val textureNames: List<String> = emptyList(),
+     val elementGroups: List<ElementGroup> = emptyList(),
++    // Batch 5 (time direction): declared frame offsets of this effect's
++    // input / own output from x-compat.timeAccess. The C++ runtime binds
++    // aurea_history deterministically (frame(-1) re-render, feedback
++    // checkpoints); empty lists with usesHistory mean legacy input [-1].
++    val timeInput: List<Int> = emptyList(),
++    val timeSelf: List<Int> = emptyList(),
+ ) {
+     val available: Boolean get() = status == "ok"
+     val isAdded: Boolean get() = id.startsWith(AddedEffectPrefix)
+@@ -226,6 +232,8 @@ data class EffectDefinition(
+         if (margin > 0) "margin" to margin.toString() else null,
+         if (layerInputs.isNotEmpty()) "layerInputs" to layerInputs.joinToString(",") else null,
+         if (usesHistory) "history" to "true" else null,
++        if (timeInput.isNotEmpty()) "timeInput" to timeInput.joinToString(",") else null,
++        if (timeSelf.isNotEmpty()) "timeSelf" to timeSelf.joinToString(",") else null,
+         if (usesAudio) "audio" to "true" else null,
+         if (textureNames.isNotEmpty()) "textures" to textureNames.joinToString(",") else null).toMap(),
+         params.map { XmlNode("param", mapOf("name" to it.id, "value" to it.missingDefault, "kind" to it.kind, "unit" to it.unit)) } +
+@@ -265,6 +273,15 @@ data class EffectDefinition(
+                 List(a.length()) { a.getJSONObject(it).getString("id") }
+             } ?: parsed.filter { it.kind == "layerImage" || it.kind == "layer" }.map { it.id }
+             val uses = compat?.optJSONArray("uses")?.let { a -> List(a.length()) { a.optString(it) }.toSet() }.orEmpty()
++            // Batch 5: x-compat.timeAccess {input:[...], selfOutput:[...]}.
++            // Offsets are frames from current; 0 is always available and is
++            // dropped, absurd ranges are clamped to a sanity bound.
++            val timeAccess = compat?.optJSONObject("timeAccess")
++            fun offsets(name: String): List<Int> = timeAccess?.optJSONArray(name)?.let { a ->
++                List(a.length()) { a.optInt(it) }.filter { it != 0 && it in -240..240 }.distinct().sorted()
++            }.orEmpty()
++            val timeInput = offsets("input")
++            val timeSelf = offsets("selfOutput")
+             val elementGroups = compat?.optJSONArray("elementGroups")?.let { a ->
+                 List(a.length()) { i ->
+                     val g = a.getJSONObject(i)
+@@ -291,7 +308,8 @@ data class EffectDefinition(
+                 aliases = List(aliases.length()) { aliases.optString(it) }.filter { it.isNotBlank() },
+                 passes = stages.passes, images = stages.images, repeat = stages.repeat, condition = stages.condition,
+                 compat = compat != null, margin = compat?.optInt("margin", 0)?.coerceIn(0, 8192) ?: 0,
+-                layerInputs = layerInputs, usesHistory = "history" in uses, usesAudio = "audio" in uses,
++                layerInputs = layerInputs, usesHistory = "history" in uses || timeInput.isNotEmpty() || timeSelf.isNotEmpty(),
++                usesAudio = "audio" in uses, timeInput = timeInput, timeSelf = timeSelf,
+                 textureNames = compat?.optJSONObject("textures")?.keys()?.asSequence()?.toList().orEmpty(),
+                 elementGroups = elementGroups,
+                 alsoIn = (json.optJSONArray("also") ?: JSONArray()).let { a -> List(a.length()) { a.getString(it) } }.onEach { require(it in EffectCatalog.Categories && it != category) { "$key: unknown also category $it" } },

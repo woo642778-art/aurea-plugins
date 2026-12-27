@@ -6,6 +6,11 @@
 // transparent (history = source, matching render_qa semantics), compat
 // host uniforms (size/time/u_resolution/u_region/u_layer/u_frame/u_fps,
 // <input>_size, <input>_connected_f), angle params converted deg -> rad.
+// Scene binding (3D batch, host patch 0006): aurea_scene_* camera/light/
+// null uniforms are filled with the engine default camera (centred eye,
+// 60 degree fov); --probe layer variants also resolve the picked slots
+// (null at comp centre, light upper-right) and one scene light, so the
+// follow paths actually run. aurea_depth_* stays invalid (no producer).
 //
 // Rendering uses CanvasKit WASM (real Skia SkSL). This verifies the graph
 // semantics and SkSL execution offline; it is NOT an iPad/device render
@@ -108,6 +113,56 @@ function childNames(sksl) {
   return [...sksl.matchAll(/uniform\s+shader\s+(\w+)\s*;/g)].map(m => m[1]);
 }
 
+// Scene-binding uniform values mirroring host patch 0006
+// (scene_binding.h): comp pixels, +z toward the viewer.
+function sceneUniform(name, def, bindSlots) {
+  const focal = Math.max(W, H) / (2 * Math.tan(Math.PI / 6)); // 60 deg
+  const bindings = (def["x-compat"] || {}).sceneBindings || [];
+  const slotPos = i => {
+    if (!bindSlots || i >= bindings.length) return [0, 0, 0, 0];
+    const accept = bindings[i].accept || [];
+    const light = accept.includes("light");
+    return light ? [W * 0.75, H * 0.25, 200, 1] : [W / 2, H / 2, 0, 1];
+  };
+  switch (name) {
+    case "screen": return [0, 0, W, H];
+    case "aurea_scene_camera_pos": return [W / 2, H / 2, focal];
+    case "aurea_scene_camera_right": return [1, 0, 0];
+    case "aurea_scene_camera_down": return [0, 1, 0];
+    case "aurea_scene_camera_forward": return [0, 0, -1];
+    case "aurea_scene_camera_fov": return [Math.PI / 3];
+    case "aurea_scene_camera_focal": return [focal];
+    case "aurea_scene_camera_valid_f": return [0];
+    case "aurea_scene_light_count_f": return [bindSlots ? 1 : 0];
+    case "aurea_scene_light_pos":
+      return [W * 0.75, H * 0.25, 200, 2, ...Array(12).fill(0)];
+    case "aurea_scene_light_dir":
+      return [0, 0, -1, 1, ...Array(12).fill(0)];
+    case "aurea_scene_light_color":
+      return [1, 1, 1, 0, ...Array(12).fill(0)];
+    case "aurea_scene_layer_pos":
+      return Array.from({ length: 8 }, (_, i) => slotPos(i)).flat();
+    case "aurea_scene_layer_axis0":
+      return Array.from({ length: 8 }, () => [1, 0, 0]).flat();
+    case "aurea_scene_layer_axis1":
+      return Array.from({ length: 8 }, () => [0, 1, 0]).flat();
+    case "aurea_scene_layer_axis2":
+      return Array.from({ length: 8 }, () => [0, 0, 1]).flat();
+    case "aurea_scene_layer_misc":
+      return Array.from({ length: 8 }, (_, i) => {
+        const accept = (bindings[i] || {}).accept || [];
+        const kind = accept.includes("light") ? 2 : accept.includes("null") ? 1 : 5;
+        return [bindSlots && i < bindings.length ? kind : 0, 0, 1, 0];
+      }).flat();
+    case "aurea_scene_layer_color":
+      return Array.from({ length: 8 }, () => [1, 1, 1, 1]).flat();
+    case "aurea_depth_near": return [1];
+    case "aurea_depth_far": return [10000];
+    case "aurea_depth_valid_f": return [0];
+    default: return [0];
+  }
+}
+
 function paramValues(def) {
   const values = new Map();
   for (const p of def.params || []) {
@@ -128,6 +183,10 @@ function paramValues(def) {
       values.set(name, [p.unit === "deg" ? d * Math.PI / 180 : d]);
     } else if (typeof d === "boolean") {
       values.set(name, [d ? 1 : 0]);
+    } else if (p.type === "layer") {
+      const bindings = (def["x-compat"] || {}).sceneBindings || [];
+      const found = bindings.find(b => b.param === p.id);
+      values.set(name, [found ? found.slot : -1]);
     }
   }
   return values;
@@ -263,7 +322,15 @@ async function main() {
     const entry = { id: def.id, name: def.name, file, passes: def.passes.length,
       layerInputs: [...layerIds], textures: [...textureIds],
       embeddedTextures: [...embeddedImages.keys()],
-      elementGroups: compat.elementGroups || [], scenes: {} };
+      elementGroups: compat.elementGroups || [],
+      // Batch 2 (AI): ml passes run in fallback here -- targets bind
+      // transparent blank and <target>_available_f is 0, exactly the
+      // host's no-backend/cache-miss semantics (patch 0004). The render
+      // measured is therefore the classical-shader path.
+      mlPasses: (compat.ml?.passes || []).map(p => ({
+        target: p.target, model: p.model, task: p.task, fallback: "blank+available_f=0" })),
+      mlStatus: compat.ml?.status || null,
+      scenes: {} };
     const compiled = def.passes.map(pass => {
       let error = null;
       let effect = null;
@@ -309,6 +376,9 @@ async function main() {
             else if (d.name === "u_resolution") v = [pw, ph, 1 / pw, 1 / ph];
             else if (d.name === "u_region") v = [0, 0, W, H];
             else if (d.name === "u_layer") v = [W, H, 1 / W, 1 / H];
+            else if (d.name.startsWith("aurea_scene_") || d.name.startsWith("aurea_depth_") || d.name === "screen")
+              v = sceneUniform(d.name, def, variant.bindLayer);
+            else if (d.name.endsWith("_available_f")) v = [0]; // ml fallback
             else if (d.name.endsWith("_connected_f"))
               v = [variant.bindLayer && layerIds.has(d.name.slice(0, -"_connected_f".length)) ? 1 : 0];
             else if (d.name.endsWith("_size")) v = [pw, ph];

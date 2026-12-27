@@ -21,6 +21,16 @@ they need a panel API adapter / audio DSP graph, see DESIGN.md).
 import argparse, ast, json, re, sys
 from pathlib import Path
 
+# Batch 2 (AI): x-compat.ml metadata for the 37 catalogue ML effects and
+# the 22 reintroduced Topaz/Roto Brush effects. Mapping + contract live in
+# ml_mapping.py; models in ../models/models.json. Optional so the
+# converter still runs if the mapping file is absent.
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+try:
+    import ml_mapping
+except Exception:
+    ml_mapping = None
+
 # ---------------------------------------------------------------- types
 TYPE_MAP = [  # GLSL -> SkSL, word-boundary replaced in order
     (r"\bvec2\b", "float2"), (r"\bvec3\b", "float3"), (r"\bvec4\b", "float4"),
@@ -168,26 +178,104 @@ int3 aurea_shr(int3 a, int n) { return int3(aurea_shr(a.x, n), aurea_shr(a.y, n)
 int4 aurea_shr(int4 a, int n) { return int4(aurea_shr(a.x, n), aurea_shr(a.y, n), aurea_shr(a.z, n), aurea_shr(a.w, n)); }
 """
 
-STUB_3D = """
-// 3D/light layer inputs have no host equivalent yet: always invalid,
-// so 2D positioning paths run. Host gap, see docs/CONVERSION.md.
-bool aurea_layer_valid(int i) { return false; }
-float3 aurea_layer_position(int i) { return float3(0.0); }
-float3 aurea_layer_axis(int i, int a) { return float3(0.0, 0.0, 1.0); }
-float3 aurea_camera_position() { return float3(0.0, 0.0, 1000.0); }
+def _slot_helper(name, decl, ret, fallback):
+    # SkSL uniform arrays need constant indices: read slots through a
+    # generated if-chain with literal indices (host contract:
+    # scene_binding.h, 8 layer slots).
+    body = " ".join(f"if (i == {i}) return {name}[{i}];" for i in range(8))
+    return f"{decl}\n{ret} {name}_at(int i) {{ {body} return {fallback}; }}"
+
+# Scene binding (3D batch): camera/light/null uniforms filled by the
+# host (editor/host/patches/0006-scene-binding.patch, scene_binding.h).
+# World space: comp pixels, origin top-left, +z toward the viewer.
+# Unconnected slots report valid=false, so the 2D positioning paths the
+# old stub forced still run until the user picks a layer.
+SCENE_3D = "\n".join([
+    "uniform float3 aurea_scene_camera_pos;",
+    "uniform float3 aurea_scene_camera_right;",
+    "uniform float3 aurea_scene_camera_down;",
+    "uniform float3 aurea_scene_camera_forward;",
+    "uniform float aurea_scene_camera_fov;",
+    "uniform float aurea_scene_camera_focal;",
+    "uniform float aurea_scene_camera_valid_f;",
+    "uniform float aurea_scene_light_count_f;",
+    "uniform float4 aurea_scene_light_pos[4];",
+    "uniform float4 aurea_scene_light_dir[4];",
+    "uniform float4 aurea_scene_light_color[4];",
+    "uniform float4 screen;",
+    _slot_helper("aurea_scene_layer_pos",
+                 "uniform float4 aurea_scene_layer_pos[8];",
+                 "float4", "float4(0.0)"),
+    _slot_helper("aurea_scene_layer_axis0",
+                 "uniform float3 aurea_scene_layer_axis0[8];",
+                 "float3", "float3(1.0, 0.0, 0.0)"),
+    _slot_helper("aurea_scene_layer_axis1",
+                 "uniform float3 aurea_scene_layer_axis1[8];",
+                 "float3", "float3(0.0, 1.0, 0.0)"),
+    _slot_helper("aurea_scene_layer_axis2",
+                 "uniform float3 aurea_scene_layer_axis2[8];",
+                 "float3", "float3(0.0, 0.0, 1.0)"),
+    _slot_helper("aurea_scene_layer_misc",
+                 "uniform float4 aurea_scene_layer_misc[8];",
+                 "float4", "float4(0.0)"),
+    _slot_helper("aurea_scene_layer_color",
+                 "uniform float4 aurea_scene_layer_color[8];",
+                 "float4", "float4(1.0)"),
+    """
+bool aurea_layer_valid(int i) { return aurea_scene_layer_pos_at(i).w > 0.5; }
+float3 aurea_layer_position(int i) { return aurea_scene_layer_pos_at(i).xyz; }
+float3 aurea_layer_axis(int i, int a) {
+    if (a == 0) return aurea_scene_layer_axis0_at(i);
+    if (a == 1) return aurea_scene_layer_axis1_at(i);
+    return aurea_scene_layer_axis2_at(i);
+}
+int aurea_layer_kind(int i) { return int(aurea_scene_layer_misc_at(i).x + 0.5); }
+float aurea_layer_fov(int i) {
+    float f = aurea_scene_layer_misc_at(i).y;
+    return f > 0.0 ? f : aurea_scene_camera_fov;
+}
+float4x4 aurea_layer_matrix(int i) {
+    return float4x4(float4(aurea_scene_layer_axis0_at(i), 0.0),
+                    float4(aurea_scene_layer_axis1_at(i), 0.0),
+                    float4(aurea_scene_layer_axis2_at(i), 0.0),
+                    float4(aurea_scene_layer_pos_at(i).xyz, 1.0));
+}
+float3 aurea_camera_position() { return aurea_scene_camera_pos; }
+float3 aurea_camera_right() { return aurea_scene_camera_right; }
+float3 aurea_camera_down() { return aurea_scene_camera_down; }
+float3 aurea_camera_forward() { return aurea_scene_camera_forward; }
 float2 aurea_comp_px(float2 p) { return p * u_region.zw + u_region.xy; }
-float3 aurea_world_to_comp(float3 p) { return float3(p.xy, 1.0); }
-float3 aurea_world_to_view(float3 p) { return p; }
-float3 aurea_world_pos(float2 p) { return float3(0.0); }
+float3 aurea_world_to_view(float3 p) {
+    float3 d = p - aurea_scene_camera_pos;
+    return float3(dot(d, aurea_scene_camera_right),
+                  dot(d, aurea_scene_camera_down),
+                  dot(d, aurea_scene_camera_forward));
+}
+float3 aurea_world_to_comp(float3 p) {
+    float3 v = aurea_world_to_view(p);
+    float z = max(v.z, 1.0);
+    float f = max(aurea_scene_camera_focal, 1.0);
+    return float3(screen.z * 0.5 + f * v.x / z,
+                  screen.w * 0.5 + f * v.y / z, v.z);
+}
+void aurea_ray(float2 p, out float3 ro, out float3 rd) {
+    ro = aurea_scene_camera_pos;
+    float2 px = screen.xy + p * size;
+    float2 c = float2(screen.z, screen.w) * 0.5;
+    rd = normalize(aurea_scene_camera_right * (px.x - c.x)
+                 + aurea_scene_camera_down * (px.y - c.y)
+                 + aurea_scene_camera_forward * max(aurea_scene_camera_focal, 1.0));
+}
+float3 aurea_world_pos(float2 p) {
+    float3 ro; float3 rd;
+    aurea_ray(p, ro, rd);
+    float t = max(aurea_scene_camera_focal, 1.0)
+            / max(dot(rd, aurea_scene_camera_forward), 1e-4);
+    return ro + rd * t;
+}
 float3 aurea_normal(float2 p) { return float3(0.0, 0.0, 1.0); }
-float4x4 aurea_layer_matrix(int i) { return float4x4(1.0); }
-int aurea_layer_kind(int i) { return 0; }
-float aurea_layer_fov(int i) { return 0.8; }
-float3 aurea_camera_right() { return float3(1.0, 0.0, 0.0); }
-float3 aurea_camera_down() { return float3(0.0, 1.0, 0.0); }
-float3 aurea_camera_forward() { return float3(0.0, 0.0, -1.0); }
-void aurea_ray(float2 p, out float3 ro, out float3 rd) { ro = float3(0.0, 0.0, 1000.0); rd = float3(0.0, 0.0, -1.0); }
-"""
+""",
+])
 
 # ---------------------------------------------------------------- helpers
 def strip_comments(src):
@@ -1649,12 +1737,33 @@ def convert_shader(src, manifest, pass_index, param_uniforms, pass_inputs,
                   "float aurea_audio(float x) { return 0.0; }\n"
                   "const float AUREA_AUDIO_PEAK = 0.0;\n")
         issues.append("audio-spectrum-stub: host uniform needed")
-    if manifest.get("sceneDepth"):
-        extra += "\nfloat aurea_depth(float2 p) { return 0.5; }\n"
-        issues.append("scene-depth-stub: host depth input needed")
     if manifest.get("kind") == "shader3d":
-        extra += STUB_3D
-        issues.append("shader3d-stub: 3D/light layer host inputs needed")
+        extra += SCENE_3D
+        issues.append("scene-binding: camera/light/null uniforms from "
+                      "host patch 0006; unconnected slots stay invalid")
+    if manifest.get("sceneDepth"):
+        # Depth channel: R32F linear comp-pixel distance with near/far
+        # metadata (scene_binding.h). The bound producer image carries
+        # normalised depth in .r, alpha < 0.5 = invalid/sky (>= 1e19,
+        # the convention these effects already test). screen/size come
+        # from SCENE_3D (sceneDepth effects are shader3d today).
+        extra += """
+uniform shader aurea_depth_map;
+uniform float aurea_depth_near;
+uniform float aurea_depth_far;
+uniform float aurea_depth_valid_f;
+float aurea_depth(float2 p) {
+    if (aurea_depth_valid_f < 0.5) return 1e20;
+    float2 px = screen.xy + p * size;
+    float4 d = aurea_depth_map.eval(px);
+    if (d.a < 0.5) return 1e20;
+    return aurea_depth_near + clamp(d.r, 0.0, 1.0)
+         * (aurea_depth_far - aurea_depth_near);
+}
+"""
+        issues.append("scene-depth: host depth producer needed "
+                      "(bound layer image until scene/ML depth lands)")
+
     if manifest.get("compute"):
         extra += ("\nfloat4 aurea_load_bodies(int i) { return float4(0.0); }\n"
                   "float4 aurea_load_spin(int i) { return float4(0.0); }\n"
@@ -1787,6 +1896,202 @@ def element_groups(manifest):
         })
     return groups
 
+# ------------------------------------------------------------ time access
+# Batch 5 (time direction): x-compat.timeAccess declaration for history
+# effects. Offsets are frame offsets from the current frame; 0 (current
+# input) is always available and never listed. "input" offsets need the
+# effect's input (chain prefix output) at that frame; "selfOutput"
+# offsets need this effect's own output at that frame (feedback).
+# The host binds the single aurea_history child to selfOutput[-1] when
+# declared, else input[-1] (else the first declared input offset), and
+# cache-warms every other declared offset deterministically; shaders
+# still sample only aurea_history, so extra offsets are availability,
+# not yet extra shader children (see batches/time-cache.md).
+# Classification is by effect id, from the original's known behaviour
+# plus parameter evidence in the manifest (Prev*/accumulation/feedback*
+# controls, Temporal* amounts, frame-count defaults). Anything not
+# classified with confidence falls back to conservative input [-1] and
+# is listed as such in batches/time-cache.md. Ids/params/enums/presets
+# are untouched; this only adds x-compat metadata.
+def _offsets(lo, hi):
+    return [n for n in range(lo, hi + 1) if n != 0]
+
+_TIME_SELF = {  # feedback / trail accumulation / datamosh: prev = own output
+    "community.borisfx-sapphire.feedback",
+    "community.borisfx-sapphire.feedback-bubble",
+    "community.borisfx-sapphire.feedback-distort",
+    "community.borisfx-sapphire.trails",
+    "community.borisfx-continuum.trails",
+    "community.borisfx-continuum.trails-basic",
+    "community.fxhome.motion-trails",
+    "community.gxfx.datamosh",
+    "community.studio-autodidact.datamosh-2",
+    "community.borisfx-sapphire.pixel-mosh",
+    "community.pssx.motion-mosh",
+    "community.ccfx.time-blend",
+    "community.ccfx.time-blend-fx",
+}
+_TIME_RETIME = {  # retiming / interpolation / deinterlace: both neighbours
+    "community.ae-native.timewarp",
+    "community.revisionfx.retime",
+    "community.extra3.kronos",
+    "community.borisfx-continuum.retimer-ml",
+    "community.vimager.speedx",
+    "community.borisfx-sapphire.get-frame",
+    "community.borisfx-sapphire.reverse-clip",
+    "community.borisfx-sapphire.reverse-edits",
+    "community.fxhome.time-reverse",
+    "community.fxhome.speed",
+    "community.rxfx.vfr2cfr",
+    "community.revisionfx.smoothkit",
+    "community.revisionfx.fieldskit",
+    "community.borisfx-sapphire.field-remove",
+    "community.borisfx-continuum.deinterlace",
+    "community.borisfx-continuum.deinterlace-ml",
+}
+_TIME_DENOISE = {  # temporal denoise / deflicker / repair: both neighbours
+    "community.borisfx-continuum.denoise",
+    "community.borisfx-continuum.denoise-ml",
+    "community.borisfx-continuum.dropout-fixer",
+    "community.borisfx-continuum.dust-and-scratches",
+    "community.borisfx-continuum.flicker-fixer",
+    "community.borisfx-continuum.frame-fixer-ml",
+    "community.borisfx-continuum.pixel-fixer",
+    "community.borisfx-continuum.vr-flicker-fixer",
+    "community.borisfx-continuum.witness-protection",
+    "community.fxhome.grain-removal",
+    "community.fxhome.chroma-uv-blur",
+    "community.fxhome.fxhome-bilateral-blur",
+    "community.revisionfx.de-noise",
+    "community.revisionfx.de-flicker",
+    "community.revisionfx.re-fill",
+    "community.revisionfx.re-match",
+    "community.extra3.f-rigremoval",
+    "community.borisfx-sapphire.flicker-match-color",
+    "community.borisfx-sapphire.flicker-match-matte",
+    "community.borisfx-sapphire.flicker-match",
+    "community.borisfx-sapphire.flicker-mch-matte-color",
+    "community.borisfx-sapphire.flicker-remove-color",
+    "community.borisfx-sapphire.flicker-remove-matte",
+    "community.borisfx-sapphire.flicker-remove",
+    "community.borisfx-sapphire.flicker-rm-matte-color",
+    "community.vimager.clearplus",
+    "community.vimager.deepclear",
+}
+_TIME_SMOOTH = {  # Temporal* matte/depth stabilisation controls
+    "community.baskl.diffusae",
+    "community.baskl.quick-matte",
+    "community.blace-plugins.depth-scanner",
+    "community.composite-brush.composite-brush",
+    "community.gxfx.primatte-keyer",
+    "community.silhouette.keyer",
+}
+_TIME_MOTIONBLUR = {  # shutter centred on the current frame
+    "community.ae-native.pixel-motion-blur",
+    "community.ae-native.camera-shake-deblur",
+    "community.ccfx.force-motion-blur",
+    "community.revisionfx.motion-blur",
+    "community.borisfx-continuum.temporal-blur",
+}
+_TIME_SINGLE = {  # previous input frame only, by name/parameter evidence
+    "community.ae-native.echo":
+        "Echo Time default -0.033s, Number Of Echoes 1: previous input",
+    "community.ae-native.time-difference":
+        "Time Offset default 1 frame: previous input",
+    "community.borisfx-sapphire.motion-detect":
+        "motion detection differences against the previous input frame",
+    "community.borisfx-sapphire.lens-flare-auto-track":
+        "auto-track follows the previous input frame",
+}
+_TIME_RANGE = {  # id -> (input offsets, basis from parameter defaults)
+    "community.ae-native.time-displacement":
+        (_offsets(-30, -1), "Max Displacement Time 1s at 30fps, past only"),
+    "community.borisfx-continuum.time-displacement":
+        (_offsets(-20, -1), "Max Displacement default 20 frames, past only"),
+    "community.borisfx-continuum.time-displacement-plus":
+        (_offsets(-12, -1), "Max Displacement default 12 frames, past only"),
+    "community.fxhome.fxhome-time-displacement":
+        (_offsets(-8, -1), "Trail Length default 8 frames"),
+    "community.ccfx.wide-time":
+        (_offsets(-3, 3), "Forward/Backward Steps default 3 each"),
+    "community.zbfx.zb-slitscan":
+        (_offsets(-30, -1), "slit row delay; 30-frame cap assumed, verify"),
+    "community.safx.time-bend":
+        (_offsets(-24, -1), "Frame Count 12 x Time Step -2 frames"),
+    "community.pssx.motion-extractor":
+        (_offsets(-14, -1), "Frames default 14"),
+    "community.pssx.timefield-4d":
+        (_offsets(-24, 24), "Frames Before/After default 24 each"),
+    "community.fxhome.channel-time-shift":
+        (_offsets(-8, -1), "Trail Length 8; per-channel delays may exceed"),
+    "community.fxhome.fxhome-echo":
+        (_offsets(-8, -1), "Trail Length default 8 frames"),
+    "community.borisfx-continuum.looper":
+        (_offsets(-48, -1), "Loop Period default 48 frames"),
+    "community.borisfx-sapphire.freeze-frame":
+        (_offsets(-10, -1), "Freeze Frames default 10"),
+    "community.borisfx-sapphire.jitter-frames":
+        (_offsets(-5, 5), "Jitter Frame Dist default 5, both directions"),
+    "community.borisfx-sapphire.random-edits":
+        (_offsets(-12, 12), "Edit Frame Length default 12, both directions"),
+    "community.ae-native.posterize-time":
+        (_offsets(-2, -1), "Frame Rate 24 held against 30fps host frames"),
+    "community.borisfx-continuum.posterize-time":
+        (_offsets(-3, -1), "Frame Separation / hold default 3 frames"),
+    "community.neat-video.neat-video-pro":
+        (_offsets(-2, 2), "Temporal Filter Radius default 2"),
+    "community.gxfx.denoise":
+        (_offsets(-3, 3), "Temporal Frames default 3"),
+}
+_TIME_STATEFUL = {  # frame(-1) does not solve these; batch 6 state buffers
+    "community.gxfx.particular",
+    "community.gxfx.form",
+    "community.gxfx.tao",
+    "community.rbfx.plexus",
+    "community.superluminal.superluminal-stardust",
+    "community.motion-boutique.newton",
+}
+
+def time_access(manifest):
+    """x-compat.timeAccess for history effects, else None."""
+    if "history" not in (manifest.get("uses") or []):
+        return None
+    eid = manifest.get("id", "")
+    if eid in _TIME_SELF:
+        return {"selfOutput": [-1], "confidence": "declared",
+                "basis": "feedback/trail/datamosh accumulation: Prev/"
+                         "accumulation controls read the previous output"}
+    if eid in _TIME_RETIME:
+        return {"input": [-1, 1], "confidence": "declared",
+                "basis": "retiming/interpolation/deinterlace needs both "
+                         "neighbour input frames (+1 clamps at clip end)"}
+    if eid in _TIME_DENOISE:
+        return {"input": [-1, 1], "confidence": "declared",
+                "basis": "temporal denoise/deflicker/repair (Temporal* "
+                         "controls) is bidirectional in the original"}
+    if eid in _TIME_SMOOTH:
+        return {"input": [-1, 1], "confidence": "declared",
+                "basis": "Temporal* stabilisation control; smoothing "
+                         "window spans both neighbours"}
+    if eid in _TIME_MOTIONBLUR:
+        return {"input": [-1, 1], "confidence": "declared",
+                "basis": "motion blur/deblur shutter is centred on the "
+                         "current frame; flow from both neighbours"}
+    if eid in _TIME_RANGE:
+        offsets, basis = _TIME_RANGE[eid]
+        return {"input": offsets, "confidence": "declared", "basis": basis}
+    if eid in _TIME_SINGLE:
+        return {"input": [-1], "confidence": "declared",
+                "basis": _TIME_SINGLE[eid]}
+    if eid in _TIME_STATEFUL:
+        return {"input": [-1], "confidence": "conservative",
+                "stateful": True,
+                "basis": "state simulation: frame(-1) input is a "
+                         "stand-in only; needs batch 6 state buffers"}
+    return {"input": [-1], "confidence": "conservative",
+            "basis": "history use confirmed, exact time pattern not "
+                     "classified; previous input only"}
+
 def convert(folder):
     folder = Path(folder)
     m = json.loads((folder / "plugin.json").read_text())
@@ -1855,7 +2160,23 @@ def convert(folder):
             "layerInputs": layer_inputs,
             "textures": texture_meta,
             "elementGroups": groups,
-            "sceneDepth": m.get("sceneDepth"),
+            "timeAccess": time_access(m),
+            "sceneDepth": bool(m.get("sceneDepth")),
+            "sceneBindings": [
+                {"slot": slot, "param": p["id"],
+                 "label": p.get("label", p["id"]),
+                 "accept": p.get("accept") or []}
+                for slot, p in enumerate(
+                    q for q in (m.get("params") or [])
+                    if q["type"] == "layer")],
+            "depthInput": next(
+                (p["id"] for p in (m.get("params") or [])
+                 if p["type"] == "layerImage"
+                 and "depth" in (p["id"] + " "
+                                 + str(p.get("label", ""))).lower()),
+                ""),
+            "depthNear": 1,
+            "depthFar": 10000,
             "compute": bool(m.get("compute")),
             "buffers": m.get("buffers") or [],
             "issues": sorted(set(all_issues)),
@@ -1863,6 +2184,10 @@ def convert(folder):
     }
     if images:
         effect["images"] = images
+    # Batch 2 (AI): attach ml pass declarations (interface + classical
+    # shader fallback). Touches only x-compat.ml / x-compat.uses.
+    if ml_mapping is not None:
+        ml_mapping.attach(effect)
     return effect
 
 def verify_preserved(manifest, effect):
