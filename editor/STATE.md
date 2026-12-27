@@ -121,3 +121,15 @@ True Motion 기능 전 항목 자체 구현 완료(2026-12-27, group-a~d, 테스
 - 완료했다고 과장하지 않는다. 컴파일/오프라인 렌더/디바이스 렌더를
   구분해 보고한다.
 - DustTransition 원본 소스는 건드리지 않는다.
+
+## 장기 작업 2026-12-27 밤 (Maki/Nova/NodeVideo/AUREA/Keyflow/Blender/FL)
+
+- IPA CI 실행 #1 실패: Build Skia 단계. 수정본 editor/ci/build_skia_ios.sh
+  + editor/ci/editor-ios.yml (사용자가 워크플로 파일 교체 커밋 필요).
+  상세 editor/docs/IPA.md.
+- 계획서 editor/docs/MASTER_PLAN.md, 검증 editor/docs/VERIFICATION.md +
+  editor/tools/verify_all.py (빠른 등급 10스위트 292테스트 통과).
+- 토대 editor/foundation/ (ae/blender/flstudio, 테스트 63개 통과).
+- 앱 코어 editor/apps/ (maki/nova/nodevideo/aurea/keyflow, 테스트 78개 통과).
+- 남은 것: 워크플로 교체 후 CI 재실행, 호스트 패치 0017 연결,
+  UI 연결, 실추론, 디바이스 검증. 전 완료 아님.

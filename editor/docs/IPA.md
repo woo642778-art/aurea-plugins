@@ -302,3 +302,20 @@ jobs:
             upstream/ios/build/AbsentMotion.ipa.sha256
           if-no-files-found: error
 ```
+
+## CI 실행 #1 실패 (2026-12-27) 와 수정
+
+- 실행 #1 (run 52123590282, head ff7e8f3f): 패치 적용·카탈로그
+  스테이징까지 성공, **Build Skia for iphoneos** 단계에서 2분 11초 만에
+  실패. 로그 본문은 커넥터/API 무인증으로 조회 불가(403), 단계·시간·
+  주석으로 특정했다.
+- 추정 원인: 워크플로에 인라인으로 지어낸 Skia GN 인자 집합이
+  업스트림이 검증한 인자(`tools/skia-args.gn` + SPIKE.md iOS 조정)와
+  달랐고, ninja/cmake 설치가 Skia 단계 뒤에 있었다.
+- 수정: Skia 빌드를 `editor/ci/build_skia_ios.sh`로 분리(저장소
+  파일이라 workflows 권한 없이 푸시 가능), 인자를 업스트림
+  `tools/skia-args.gn`에서 유도해 iOS 디바이스로 재타깃, ninja/cmake
+  선행 설치, `set -ex`로 로그 가시성 확보, 캐시 키 v2.
+- 남은 사용자 작업: `.github/workflows/editor-ios.yml` 내용을
+  `editor/ci/editor-ios.yml` 최신본으로 교체해 커밋하고 다시 실행.
+  이후 Skia 수정은 스크립트만 고치면 된다.
